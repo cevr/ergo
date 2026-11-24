@@ -1,27 +1,11 @@
-// Package script drives the keypad from a script of lines, one signal
-// per line, as a screen would send them, and tells what the board does.
-
 import keypad/keypad
 import strconv
 import strings
 
-// Line is a line of a script: a key press, another signal, the clock
-// moving on, or nothing.
 type Line = Press{Key keypad.Key} | Other{Signal keypad.Signal} | Wait{For duration} | Blank{}
 
-// BadLine is a line the script cannot read.
 type BadLine { Text string, Why string }
 
-// Parse reads one line:
-//
-//	key C            the character key C (one character)
-//	space            the space bar
-//	back | shift | return
-//	wait MS          the clock moves on MS milliseconds
-//	focus ID | remove ID | close
-//	add ID LAYOUT MIN MAX   LAYOUT is digits, letters or any
-//
-// A blank line or a line that starts with # is Blank.
 func Parse(line string) Line fails BadLine {
 	let text = strings.TrimSpace(line)
 	let words = strings.Fields(text)

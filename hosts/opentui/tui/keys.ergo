@@ -1,16 +1,9 @@
-// Keys: the names of OpenTUI's key codes, as the web names them, and the
-// terminal bytes of a key (what Play feeds the screen). Key codes are
-// Unicode scalars; functional keys use the Kitty keyboard protocol's
-// numbers (opentui.h, OT_INPUT_KEY_*).
-
 import strconv
 import ui
 import utf8
 
-// named is a functional key: its code and its name.
 type named { code int, name string }
 
-// namedKeys are the codes that have a name of their own.
 func namedKeys() []named {
 	let mut out = []named{
 		named{code: 27, name: "Escape"},
@@ -34,9 +27,6 @@ func namedKeys() []named {
 	out
 }
 
-// KeyName is the name of the key of code: a functional key's name, else
-// the key's text (text, or the code's rune when the terminal sent none);
-// a code with neither is "Unidentified".
 func KeyName(code int, text string) string {
 	for k in namedKeys() {
 		if k.code == code {
@@ -46,7 +36,6 @@ func KeyName(code int, text string) string {
 	if text != "" {
 		return text
 	}
-	// A printable code below the private-use area, not a surrogate.
 	if code > 32 && code < 55296 {
 		return utf8.RuneText(rune(code))
 	}
@@ -56,8 +45,6 @@ func KeyName(code int, text string) string {
 	"Unidentified"
 }
 
-// KeyNameIsTotal: every code has a name, a functional key's name is not
-// the text of a typed key, and no two named codes share a name.
 law KeyNameIsTotal(code int, other int) {
 	let keys = namedKeys()
 	let c = (code%70000 + 70000) % 70000
@@ -76,10 +63,6 @@ law KeyNameIsTotal(code int, other int) {
 	true
 }
 
-// Bytes is what a terminal sends for the key press k: a functional key's
-// sequence, a character's text, Ctrl and a letter as its control byte,
-// Alt as an Escape before the key, and any other chord in the Kitty
-// keyboard protocol's CSI u form.
 func Bytes(k ui.KeyPress) string {
 	let m = k.Mods
 	let plain = !m.Shift && !m.Ctrl && !m.Alt && !m.Meta
@@ -108,7 +91,6 @@ func Bytes(k ui.KeyPress) string {
 	"\x1b[\(strconv.Itoa(code));\(strconv.Itoa(bits + 1))u"
 }
 
-// sequence is the legacy sequence of a functional key, "" for another.
 func sequence(name string) string {
 	match name {
 	case "Enter":
@@ -144,8 +126,6 @@ func sequence(name string) string {
 	}
 }
 
-// codeOf is the code of the key named name: a named key's, else its first
-// rune's.
 func codeOf(name string) int {
 	for k in namedKeys() {
 		if k.name == name {

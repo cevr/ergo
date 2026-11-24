@@ -1,6 +1,3 @@
-// The manifest's tests: examples of each line. Its laws run under ergo
-// test.
-
 func failure(text string) string {
 	let _ = Read(text) catch {
 	case BadLine as b:

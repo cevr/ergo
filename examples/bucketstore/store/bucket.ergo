@@ -1,25 +1,15 @@
-// Package store keeps named buckets of counters in one sync.Ref. A bump
-// changes one counter of one bucket inside the Ref's owned callback: the
-// callback owns the Map it is given, so the lookup copies nothing and the
-// write replaces one entry (the entry rule, docs/spec/types.md, Bindings).
-
 import sync
 
-// Bucket is the counters of one name and the labels each counter carries.
 type Bucket { counts Map[string, int], labels Map[string, Map[string, int]] }
 
-// Store is the Ref that owns every bucket.
 type Store { cell sync.Ref[Map[string, Bucket]] }
 
-// New is an empty store.
 func New() Store { Store{cell: sync.NewRef[Map[string, Bucket]](Map[string, Bucket]{})} }
 
-// fresh is a bucket with no counter yet, labelled as new.
 func fresh() Bucket {
 	Bucket{counts: Map[string, int]{}, labels: Map[string, Map[string, int]]{"state": Map[string, int]{"new": 1}}}
 }
 
-// Bump adds one to counter c of bucket b and returns the new count.
 func Bump(s Store, b string, c string) int {
 	sync.Modify(s.cell, func(all Map[string, Bucket]) (int, Map[string, Bucket]) {
 		let mut m = all
@@ -41,7 +31,6 @@ func Bump(s Store, b string, c string) int {
 	})
 }
 
-// BumpCounts: a counter bumped n times counts n, and its neighbours stay 0.
 law BumpCounts(b int, c int, n int) {
 	let s = New()
 	let times = 1 + (if n < 0 { -(n + 1) } else { n })%6
@@ -52,7 +41,6 @@ law BumpCounts(b int, c int, n int) {
 	last == times && Count(s, "b\(b)", "c\(c)") == times && Count(s, "b\(b)", "other") == 0 && Buckets(s) == 1
 }
 
-// Count is counter c of bucket b, 0 when it was never bumped.
 func Count(s Store, b string, c string) int {
 	match s.cell.Get().Get(b) {
 	case Some[Bucket] as v:
@@ -67,10 +55,8 @@ func Count(s Store, b string, c string) int {
 	}
 }
 
-// Buckets is the number of buckets.
 func Buckets(s Store) int { len(s.cell.Get()) }
 
-// BucketsApart: a bump of one bucket leaves another unchanged.
 law BucketsApart(b int, c int) {
 	let s = New()
 	let _ = Bump(s, "x\(b)", "c\(c)")

@@ -4,39 +4,24 @@ import twig/resolve
 import rand
 import twig/syntax
 
-// Pos is a place in the source.
 type Pos = resolve.Pos
 
-// RunError is a run-time error: what went wrong and where.
 type RunError { At Pos, Msg string }
 
-// Returned is a return on its way to the call that owns it.
 type Returned { V Value }
 
-// Broke is a break on its way to its loop.
 type Broke {}
 
-// Continued is a continue on its way to its loop.
 type Continued {}
 
-// Flow is how a statement can end other than by running to its end.
 type Flow = RunError | Returned | Broke | Continued
 
-// MaxDepth is how deep calls may nest: one more is a RunError, not a
-// stack overflow of the host.
 let MaxDepth = 2000
 
-// Frame is the variables of one call, and the frame of the function that
-// made the callee.
 type Frame { Slots []Value, Parent int }
 
-// Record is a record: its field numbers and their values, in the order
-// of its literal.
 type Record { Keys []int, Vals []Value }
 
-// Machine is the state of a run: the frames, the frames free for reuse,
-// the lists and records, what print wrote, and two counters: the nodes
-// evaluated (each expression and each statement) and the calls.
 type Machine {
 	frames []Frame,
 	free   []int,
@@ -48,15 +33,12 @@ type Machine {
 	calls  int,
 }
 
-// End is how a run ended.
 type End = Finished | Crashed{At Pos, Msg string}
 
 type Finished {}
 
-// Report is a run: what it printed, how it ended, and its counters.
 type Report { Out string, End End, Nodes int, Calls int }
 
-// Run runs the program p.
 func Run(p resolve.Program) Report {
 	let main = p.Funcs[resolve.Main]
 	let mut m = Machine{
@@ -79,9 +61,6 @@ func Run(p resolve.Program) Report {
 	Report{Out: m.out.String(), End: end, Nodes: m.nodes, Calls: m.calls}
 }
 
-// ArithmeticAgreesWithModel: twig prints what the model computes for an
-// int expression, and fails with a division by zero where the model
-// divides by zero.
 law ArithmeticAgreesWithModel(seed int) {
 	with context { Random: rand.Seeded(uint64(seed)) } {
 		for _ in 0..20 {
@@ -113,8 +92,6 @@ law ArithmeticAgreesWithModel(seed int) {
 
 let nowhere = syntax.Pos{Line: 0, Col: 0}
 
-// genInt is an expression of ints of depth at most depth: literals near
-// 0, 1 and the extremes, negations and the arithmetic operators.
 func genInt(depth int) syntax.Expr needs Random {
 	if depth <= 0 || Random.IntN(4) == 0 {
 		let n = match Random.IntN(6) {
@@ -136,11 +113,8 @@ func genInt(depth int) syntax.Expr needs Random {
 	syntax.Binary{Op: ops[Random.IntN(len(ops))], L: genInt(depth - 1), R: genInt(depth - 1), At: nowhere}
 }
 
-// Model is the outcome of an int expression: its value, or a division
-// by zero.
 type Model = Folded{N int} | ByZero{}
 
-// model is the value of e, an expression genInt makes.
 func model(e syntax.Expr) Model {
 	match e {
 	case syntax.IntLit as x:
@@ -177,10 +151,6 @@ func model(e syntax.Expr) Model {
 	}
 }
 
-// enter is a frame of size slots, each nil, whose parent is env: a free
-// one when there is one, else a new one. A slot read before its let (a
-// function a block binds at its start can be called before the let of a
-// name it reads) is nil, never a value of an earlier call.
 func enter(m mut Machine, slots int, env int) int {
 	if len(m.free) == 0 {
 		m.frames = m.frames.Append(Frame{Slots: slices.Repeat([]Value{Nil}, slots), Parent: env})
@@ -199,7 +169,6 @@ func enter(m mut Machine, slots int, env int) int {
 	id
 }
 
-// frameOf is the frame hops parents up from env.
 func frameOf(m mut Machine, env int, hops int) int {
 	let mut f = env
 	for _ in 0..hops {

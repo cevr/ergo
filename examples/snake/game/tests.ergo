@@ -1,16 +1,11 @@
-// The game's tests: examples of each transition. `ergo test` runs the
-// laws.
-
 import machines
 import rand
 import strings
 
-// world is a playing world of 6 by 4 cells with the body and the food.
 func world(body []Point, heading Dir, food Point) World {
 	World{Width: 6, Height: 4, Body: body, Heading: heading, Moved: heading, Food: food, Score: 0}
 }
 
-// row is the cells (x, y) for each x of xs.
 func row(y int, xs []int) []Point {
 	let mut out = []Point{}
 	for x in xs {
@@ -30,7 +25,6 @@ test ATickMovesTheHead {
 	}
 }
 
-// Key is the text of one mode, short enough to read in a test.
 func Key(m Mode) string {
 	match m {
 	case Title as t:
@@ -52,7 +46,6 @@ func worldKey(w World) string {
 	"\(w.Score) food \(w.Food.X),\(w.Food.Y) body " + strings.Join(cells, " ") + " " + dirName(w.Heading) + dirName(w.Moved)
 }
 
-// dirName is the letter of d.
 func dirName(d Dir) string {
 	match d {
 	case Up:
@@ -66,7 +59,6 @@ func dirName(d Dir) string {
 	}
 }
 
-// causeName is the word of c.
 func causeName(c Cause) string {
 	match c {
 	case Wall:
@@ -89,7 +81,6 @@ test EatingGrowsAndScores {
 	}
 }
 
-// causeOf is the cause of the end of the tick of w, or "playing".
 func causeOf(w World) string {
 	with context { Random: rand.Seeded(1) } {
 		match Advance(w) {
@@ -103,10 +94,8 @@ func causeOf(w World) string {
 
 test TheWallAndTheBodyEndTheGame {
 	assert causeOf(world(row(0, []int{5, 4, 3}), Right, Point{X: 0, Y: 3})) == "wall"
-	// A snake curled so that its head moves onto its own body.
 	let curled = []Point{Point{X: 1, Y: 1}, Point{X: 2, Y: 1}, Point{X: 2, Y: 2}, Point{X: 1, Y: 2}, Point{X: 0, Y: 2}}
 	assert causeOf(world(curled, Down, Point{X: 5, Y: 0})) == "bitten"
-	// The tail moves away, so the head may take its cell.
 	let ring = []Point{Point{X: 1, Y: 1}, Point{X: 2, Y: 1}, Point{X: 2, Y: 2}, Point{X: 1, Y: 2}}
 	assert causeOf(world(ring, Down, Point{X: 5, Y: 0})) == "playing"
 }
@@ -135,9 +124,6 @@ test PauseHoldsTheGame {
 	}
 }
 
-// The seeded games end at the wall and eat, so the laws see a game
-// end and a snake grow. A random game seldom bites itself and never fills
-// a board of 20 cells: the examples above reach those ends.
 test ReplaysReachTheWallAndEat {
 	let mut ends = Map[string, bool]{}
 	let mut best = 0

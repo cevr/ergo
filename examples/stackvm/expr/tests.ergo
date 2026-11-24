@@ -1,5 +1,3 @@
-// The tree walk and the compiler: examples. The law runs under ergo test.
-
 import stackvm/vm
 
 test EvalWalksTheTree {
@@ -23,8 +21,6 @@ test DivisionByZeroFailsBoth {
 	assert v == -1
 }
 
-// The generator reaches every kind of expression and both outcomes, so
-// the property is not vacuous.
 test GeneratorCoversTheLanguage {
 	let mut kinds = Map[string, bool]{}
 	for seed in 0..300 {
@@ -39,7 +35,6 @@ test GeneratorCoversTheLanguage {
 	assert len(kinds) == 6
 }
 
-// kindOf names the kind of e's root.
 func kindOf(e Expr) string {
 	match e {
 	case Lit:

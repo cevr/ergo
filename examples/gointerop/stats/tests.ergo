@@ -1,5 +1,3 @@
-// The summary's tests: examples (the laws run in laws.ergo).
-
 test SummaryOfAKnownList {
 	let s = try Summarize([]float64{2, 4, 4, 4, 5, 5, 7, 9})
 	assert s.Count == 8 && s.Min == 2 && s.Max == 9 && s.Mean == 5 && s.StdDev == 2
@@ -14,7 +12,6 @@ test NoNumbersIsEmpty {
 	assert n.Count == -1
 }
 
-// readFailure names the failure of Read(text), or "".
 func readFailure(text string) string {
 	let _ = Read(text) catch {
 	case NotANumber as n:
@@ -35,8 +32,6 @@ test TextTrims {
 	assert Text(2.5) == "2.5" && Text(3) == "3" && Text(-0.125) == "-0.125" && Text(1.0/3.0) == "0.333333"
 }
 
-// Positive lists, so the geometric mean is present and the law's first
-// arm runs (the generated ints are mostly of mixed sign).
 test GeoMeanAtMostMeanOnPositives(xs []int) {
 	let mut pos = []int{}
 	for x in xs {

@@ -1,25 +1,3 @@
-// Package script is the host of stage b: it runs the program as an actor
-// on a manual clock, shows its screen on std ui's test host, whose
-// history is the browser's, plays a script of the user's acts, and shows
-// after each what changed: the address and the screen. A line is one of:
-//
-//	start PATH    open the program at PATH (the first line only)
-//	visit PATH    type PATH in the address bar
-//	link LABEL    click the link named LABEL
-//	click LABEL   click the button named LABEL
-//	type TEXT     type TEXT in the search field (the rest of the line)
-//	key KEYS      a shortcut: GH, GP, GF or GN
-//	back          the browser's Back
-//	wait MS       let MS milliseconds pass
-//	stats         print the work of the act before it
-//
-// A blank line or one that starts with # is skipped. The program asks to
-// navigate (app.Go) when a link, a shortcut or Search is clicked; the host
-// follows it as a browser follows a link: a push of the history, then the
-// address change, which the screen's OnURL gives the program as
-// app.Navigated. The shortcuts are the host's, as key bindings
-// are a subscription, not the view's: a key sends app.Pressed.
-
 import actor
 import addressroutes/app
 import addressroutes/route
@@ -32,18 +10,12 @@ import strings
 import time
 import ui
 
-// Program is the running program.
 type Program = actor.Actor[app.App, app.Signal, Decision[app.App, app.Go]]
 
-// Host is the program on the test host.
 type Host = ui.TestHost[app.App, app.Signal, Decision[app.App, app.Go]]
 
-// Bad is a script line the host cannot read.
 type Bad { Why string }
 
-// Run plays the script on standard input, with the program's timer on
-// clock, which only a wait moves. It returns the exit status: 0, or 1 for
-// a line it cannot read or a screen that fails.
 func Run(clock time.Manual) int needs Console | io.Stdin | Scheduler {
 	let mut lines = []string{}
 	for raw in io.Stdin.Lines() {
@@ -112,8 +84,6 @@ func play(p Program, gone queue.Queue[app.Go], clock time.Manual, start string, 
 	0
 }
 
-// follow is the host following each navigation the program asked for:
-// a push of the history, then the address change.
 func follow(h mut Host, gone queue.Queue[app.Go]) fails actor.Stopped | ui.BadPatch {
 	for {
 		match gone.Poll() {
@@ -126,16 +96,10 @@ func follow(h mut Host, gone queue.Queue[app.Go]) fails actor.Stopped | ui.BadPa
 	}
 }
 
-// navs are the navigation's links, by label, and their paths.
 let navs = []string{"Home", "People", "Files", "Nested"}
 
 let places = []string{"/", "/people?searchText=dev", "/people/3", "/files/photos", "/nested/route/is/very/nested", "/nowhere"}
 
-// BackRestoresRoute: over generated walks of typed addresses, links
-// followed in the navigation and Backs, on the test host, the history is
-// a stack of the routes shown: after each step the program shows the
-// route of the address it is at, and a Back shows again the route shown
-// there before.
 law BackRestoresRoute(picks []int) {
 	let clock = time.NewManual(0)
 	with context { Scheduler: clock } {
@@ -156,7 +120,6 @@ law BackRestoresRoute(picks []int) {
 
 func backs(p Program, gone queue.Queue[app.Go], clock time.Manual, picks []int) bool fails actor.Stopped | ui.BadPatch needs Scheduler {
 	let mut h = try ui.NewTestHost(p, screen.Screen, clock, 16)
-	// The tab opens at "/", where the program starts.
 	ui.OpenAt(&h, "/")
 	let mut seen = []route.Route{route.Home}
 	for k in picks {
@@ -203,8 +166,6 @@ func navRoute(label string) route.Route {
 	}
 }
 
-// act does one line's act, and is false when it shows nothing new (a
-// control that is not on the screen, a Back at the start, stats).
 func act(p Program, h mut Host, line string) bool fails Bad | actor.Stopped | ui.BadPatch needs Console | Scheduler {
 	let words = strings.Fields(line)
 	let rest = strings.TrimSpace(strings.TrimPrefix(line, words[0]))
@@ -269,7 +230,6 @@ func act(p Program, h mut Host, line string) bool fails Bad | actor.Stopped | ui
 	true
 }
 
-// show prints the lines of now that differ from shown, and is now.
 func show(shown []string, now []string) []string needs Console {
 	for k, l in now {
 		if k >= len(shown) || shown[k] != l {
@@ -279,8 +239,6 @@ func show(shown []string, now []string) []string needs Console {
 	now
 }
 
-// view is what the host shows, a line per part: the address and its
-// depth, the navigation, and the page.
 func view(h mut Host) []string {
 	let all = tokens(ui.Screen(h))
 	let mut nav = []string{}
@@ -291,8 +249,6 @@ func view(h mut Host) []string {
 	[]string{"address: \(ui.Href(ui.Current(ui.History(h)))) (\(ui.Depth(ui.History(h))) behind)", "nav: " + strings.Join(nav, " "), "page: " + strings.Join(page, " | ")}
 }
 
-// tokens is the screen in screen order: a heading as # NAME, a link as
-// <NAME>, a button as [LABEL], the search field as ?TEXT?, and each text.
 func tokens(shapes []ui.Shape[app.Signal]) []string {
 	let mut out = []string{}
 	for s in shapes {

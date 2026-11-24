@@ -1,9 +1,5 @@
-// The reference engine's tests: examples. ergo test runs the
-// engine.Engine and engine.Matcher laws here, against Engine and Tree.
-
 import regex/syntax
 
-// matches reports whether backtrack matches the tree n on text.
 func matches(n syntax.Node, text string) bool { Compile(Engine, n).Matches(text) }
 
 test MatchesByDefinition {
@@ -12,7 +8,6 @@ test MatchesByDefinition {
 	assert matches(try syntax.Parse("(a*)*"), "aaaa")
 	assert !matches(try syntax.Parse("(a*)*b"), "aaaa")
 	assert matches(try syntax.Parse("(a|ab)(c|bcd)"), "abcd")
-	// No lazy repeats: x+? is (x+)?.
 	assert matches(try syntax.Parse("x+?"), "") && !matches(try syntax.Parse("x+"), "")
 	assert matches(try syntax.Parse("(x+)?"), "")
 }

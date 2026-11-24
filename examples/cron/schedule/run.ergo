@@ -2,15 +2,10 @@ import cron
 import time
 import tz
 
-// Job is one line of a table: a name and when it fires.
 type Job { Name string, When cron.Expr }
 
-// Firing is a job that fired: the instant it was due, and the minute the
-// clock read when it fired.
 type Firing { Job string, Due time.Time, Woke time.Time }
 
-// Upcoming is the first n instants after t at which e fires in z, fewer
-// when e stops firing within cron's horizon.
 func Upcoming(e cron.Expr, z tz.Zone, t time.Time, n int) []time.Time {
 	let mut out = []time.Time{}
 	let mut at = t
@@ -26,11 +21,6 @@ func Upcoming(e cron.Expr, z tz.Zone, t time.Time, n int) []time.Time {
 	out
 }
 
-// Run fires the jobs in the zone z on the clock of its context until the
-// instant until: it sleeps on the Scheduler to the next instant that a
-// job is due, then calls fire for each job due then, in table order. The
-// first instant it considers is the one after the clock's time when it
-// starts.
 func Run[R](jobs []Job, z tz.Zone, until time.Time, fire func(f Firing) needs R) needs time.Clock | Scheduler | R {
 	let mut cursor = time.Clock.Now()
 	for {

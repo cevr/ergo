@@ -1,7 +1,3 @@
-// The test build's bindings: the domains.Registry laws run over RPC
-// (overSample) and through the hub client (overHub), each against a
-// sample registry (types.md, Laws 10, Under a context).
-
 import domain-search/domains
 import domain-search/sample
 

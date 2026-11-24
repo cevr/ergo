@@ -1,12 +1,6 @@
 import dense
 import vt/vt
 
-// The screen's work guard: Print and clearRow update the holder counts of
-// the styles once per run of cells that held one style, not once per
-// cell, so a regression back to per-cell updates shows as a count, not a
-// time. ScreenMatchesPlain holds that the counts stay right.
-
-// line is a full row of the 80-column screen below.
 let line = "0123456789012345678901234567890123456789012345678901234567890123456789012345678x"
 
 test StyleRunsRecountOnce {
@@ -19,8 +13,6 @@ test StyleRunsRecountOnce {
 	s.SetPen(bold)
 	s.Print(line.Slice(0, 40))
 	s.EraseDisplay(2)
-	// One run of default cells taking red, one of red taking bold, and the
-	// cleared row's two runs: bold, then red.
 	assert s.Recounts() == 4
 	assert dense.Live(s.styles) == 1
 }

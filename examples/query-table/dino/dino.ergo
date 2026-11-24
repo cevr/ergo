@@ -1,22 +1,13 @@
-// Package dino is the table's data: the dinosaurs, a constant.
-
-// Diet is what a dinosaur ate.
 type Diet = Carnivore{} | Herbivore{} | Omnivore{}
 
-// Period is when a dinosaur lived.
 type Period = Triassic{} | Jurassic{} | Cretaceous{}
 
-// Dinosaur is a row of the table. Its length is in tenths of a metre, so
-// 12.3 m is 123.
 type Dinosaur { Name string, Period Period, Diet Diet, Length int, Weight int }
 
-// Diets and Periods are every diet and period, in the order the filters
-// list them.
 let Diets = []Diet{Carnivore, Herbivore, Omnivore}
 
 let Periods = []Period{Triassic, Jurassic, Cretaceous}
 
-// DietName is d's name, as the URL and the table write it.
 func DietName(d Diet) string {
 	match d {
 	case Carnivore:
@@ -28,7 +19,6 @@ func DietName(d Diet) string {
 	}
 }
 
-// PeriodName is p's name, as the URL and the table write it.
 func PeriodName(p Period) string {
 	match p {
 	case Triassic:
@@ -40,7 +30,6 @@ func PeriodName(p Period) string {
 	}
 }
 
-// All is every dinosaur, in the table's unsorted order.
 let All = []Dinosaur{
 	Dinosaur{Name: "Tyrannosaurus Rex", Period: Cretaceous, Diet: Carnivore, Length: 123, Weight: 8400},
 	Dinosaur{Name: "Triceratops", Period: Cretaceous, Diet: Herbivore, Length: 90, Weight: 6000},

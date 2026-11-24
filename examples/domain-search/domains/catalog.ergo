@@ -1,16 +1,9 @@
-// The catalog (MIT, Copyright (c) 2025 Devin Jameson; conformance/upstream
-// records its source): the TLDs a label is offered under, in the order a
-// search lists them. Generated.
-
-// Featured are the 24 TLDs every search lists first, in this order.
 let Featured = []string{
 	"com", "dev", "app", "io", "ai", "xyz", "org", "me",
 	"net", "tech", "space", "cloud", "studio", "sh", "design", "co",
 	"site", "online", "store", "agency", "world", "run", "page", "tools",
 }
 
-// others are the supported TLDs that are not featured, in alphabetical
-// order.
 let others = []string{
 	"ac", "academy", "accountant", "accountants", "actor", "adult", "ag", "airforce",
 	"am", "apartments", "archi", "army", "art", "asia", "associates", "attorney",
@@ -81,7 +74,6 @@ let others = []string{
 	"you", "za.com", "zip", "zone",
 }
 
-// Catalog is every TLD a search lists: Featured, then the others.
 let Catalog = catalog()
 
 func catalog() []string {

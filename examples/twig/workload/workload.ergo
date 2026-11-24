@@ -1,19 +1,12 @@
-// Package workload writes the twig program that the receipts run: n
-// rounds of recursive calls, a closure, a step of a small n-body system
-// over records in a list, and a string built from a list. The seed draws
-// the constants, so two seeds give two programs of the same shape.
-
 import rand
 import strings
 
-// Program is the workload of n rounds for seed.
 func Program(seed int, n int) string {
 	with context { Random: rand.Seeded(uint64(seed)) } {
 		write(seed, n)
 	}
 }
 
-// coord is a float literal of twig drawn from Random: an int over 1000.
 func coord() string needs Random { "float(\(Random.IntN(4001) - 2000)) / 1000.0" }
 
 func write(seed int, n int) string needs Random {

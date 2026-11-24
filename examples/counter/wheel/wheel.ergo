@@ -1,6 +1,5 @@
 import counter
 
-// Wheel owns its state as an ordinary value. It has no shared runtime cell.
 type Wheel { at counter.Digit } implements counter.Counter
 
 func NewWheel() Wheel                  { Wheel{at: 0} }

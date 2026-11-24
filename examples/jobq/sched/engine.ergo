@@ -1,21 +1,8 @@
-// Package sched runs a job queue on a virtual clock: a fixed number of
-// workers take jobs in the order they became ready, each start takes a
-// token from the rate limiter, and a failed try waits its backoff before
-// it queues again. Time moves only from one event to the next, so a run
-// of a thousand jobs over an hour of virtual time takes milliseconds, and
-// a run replays exactly. It is pure, except that each try's result comes
-// from the jobs.Worker contract.
-
 import jobq/jobs
 import jobq/limit
 
-// Config is a queue's shape: its workers, its retry policy and its rate,
-// Burst starts at once and then one each Every.
 type Config { Workers int, Policy jobs.Policy, Burst int, Every duration }
 
-// StartsKeepTheRate: in any window from one start to another, the starts
-// are at most Burst, and one more for each token that can arrive in it
-// (limit.RateHolds).
 law StartsKeepTheRate(c int, ns []int) {
 	let s = Shape(c)
 	if s.Every <= 0s {
@@ -32,7 +19,6 @@ law StartsKeepTheRate(c int, ns []int) {
 	true
 }
 
-// starts is the times of the Started events of es.
 func starts(es []Event) []duration {
 	let mut out = []duration{}
 	for e in es {
@@ -47,10 +33,8 @@ func starts(es []Event) []duration {
 	out
 }
 
-// Event is what happened in a run, at a time on the virtual clock.
 type Event = Started{At duration, ID int, N int, Worker int} | Succeeded{At duration, ID int, N int} | Retrying{At duration, ID int, N int, Until duration} | GaveUp{At duration, ID int, N int, Why string}
 
-// NoJobLost: every job ends exactly once, as a success or a give-up.
 law NoJobLost(c int, ns []int) {
 	let ends = Ends(Ran(c, ns))
 	for i in 1..len(ns)+1 {
@@ -61,8 +45,6 @@ law NoJobLost(c int, ns []int) {
 	len(ends) == len(ns)
 }
 
-// Load is the jobs of ns: each n gives a job of 0 to 500ms that fails 0
-// to 3 times, and one in seven fails for good after that.
 func Load(ns []int) []jobs.Job {
 	let mut out = []jobs.Job{}
 	for i, n in ns {
@@ -72,21 +54,15 @@ func Load(ns []int) []jobs.Job {
 	out
 }
 
-// Shape is a Config of 1 to 4 workers, 1 to 4 attempts, a backoff of
-// 50ms to 400ms, and a rate of a burst of 1 to 3 and one each 0 to 200ms,
-// from c.
 func Shape(c int) Config {
 	let k = if c < 0 { -(c % 1000003) } else { c % 1000003 }
 	Config{Workers: 1 + k%4, Policy: jobs.Policy{Attempts: 1 + k/4%4, Base: 50ms, Max: 400ms}, Burst: 1 + k/16%3, Every: duration(int64(k/48%5) * int64(50ms))}
 }
 
-// Ran is the events of a run of Load(ns) under Shape(c) on the script.
 func Ran(c int, ns []int) []Event {
 	with context { jobs.Worker: jobs.Script } { Run(Shape(c), Load(ns)) }
 }
 
-// Ends is how many terminal events (Succeeded or GaveUp) each job ID of
-// es has, by ID.
 func Ends(es []Event) Map[int, int] {
 	let mut ends = Map[int, int]{}
 	for e in es {
@@ -102,7 +78,6 @@ func Ends(es []Event) Map[int, int] {
 	ends
 }
 
-// count is m[k], or 0.
 func count(m Map[int, int], k int) int {
 	match m.Get(k) {
 	case Some[int] as v:
@@ -112,15 +87,11 @@ func count(m Map[int, int], k int) int {
 	}
 }
 
-// AtMostNInFlight: no more than Workers jobs run at once, and a worker
-// runs one job at a time.
 law AtMostNInFlight(c int, ns []int) {
 	let n = InFlight(Ran(c, ns), Shape(c).Workers)
 	n >= 0 && n <= Shape(c).Workers
 }
 
-// InFlight is the most jobs running at once in es, or -1 when a worker
-// outside 1 to n starts a job or starts one while it runs another.
 func InFlight(es []Event, n int) int {
 	let mut on = Map[int, int]{}
 	let mut most = 0
@@ -145,7 +116,6 @@ func InFlight(es []Event, n int) int {
 	most
 }
 
-// drop is m without the worker that runs id.
 func drop(m Map[int, int], id int) Map[int, int] {
 	let mut out = Map[int, int]{}
 	for w, j in m {
@@ -156,14 +126,10 @@ func drop(m Map[int, int], id int) Map[int, int] {
 	out
 }
 
-// State is a job's place in a run: alive in its life machine, on a
-// worker when it runs (worker 0 when not), or over.
 type State = Live{P jobs.Phase, Worker int} | Over{O jobs.Outcome}
 
-// Entry is one job of a run and its state.
 type Entry { Job jobs.Job, S State }
 
-// AtOf is the time of e.
 func AtOf(e Event) duration {
 	match e {
 	case Started as s:
@@ -177,8 +143,6 @@ func AtOf(e Event) duration {
 	}
 }
 
-// RetriesWait: a job's next try starts no sooner than the Until of its
-// Retrying, and the times of the events never go back.
 law RetriesWait(c int, ns []int) {
 	let mut until = Map[int, duration]{}
 	let mut last = 0s
@@ -205,7 +169,6 @@ law RetriesWait(c int, ns []int) {
 	true
 }
 
-// busy reports whether worker w runs a job of es.
 func busy(es []Entry, w int) bool {
 	for e in es {
 		match e.S {
@@ -219,7 +182,6 @@ func busy(es []Entry, w int) bool {
 	false
 }
 
-// free is the lowest worker of 1 to n that runs nothing, or 0.
 func free(es []Entry, n int) int {
 	for w in 1..n+1 {
 		if !busy(es, w) {
@@ -229,8 +191,6 @@ func free(es []Entry, n int) int {
 	0
 }
 
-// ready is the place in es of the queued job that has waited longest at
-// now (the lowest Ready, then the lowest place), or -1.
 func ready(es []Entry, now duration) int {
 	let mut best = -1
 	let mut at = now
@@ -251,7 +211,6 @@ func ready(es []Entry, now duration) int {
 	best
 }
 
-// replaced is es with the entry at i replaced by e, in a new slice.
 func replaced(es []Entry, i int, e Entry) []Entry {
 	let mut out = []Entry{}
 	for k, old in es {
@@ -260,8 +219,6 @@ func replaced(es []Entry, i int, e Entry) []Entry {
 	out
 }
 
-// finish ends every try of es that ends at or before now, in the order of
-// es, and is the entries after and the events.
 func finish(es []Entry, now duration, p jobs.Policy) ([]Entry, []Event) needs jobs.Worker {
 	let mut out = es
 	let mut log = []Event{}
@@ -294,7 +251,6 @@ func finish(es []Entry, now duration, p jobs.Policy) ([]Entry, []Event) needs jo
 	(out, log)
 }
 
-// ended is the event of a job's outcome.
 func ended(id int, o jobs.Outcome) Event {
 	match o {
 	case jobs.Succeeded as s:
@@ -304,7 +260,6 @@ func ended(id int, o jobs.Outcome) Event {
 	}
 }
 
-// readyOf is the time a phase is ready to start.
 func readyOf(p jobs.Phase) duration {
 	match p {
 	case jobs.Queued as q:
@@ -314,8 +269,6 @@ func readyOf(p jobs.Phase) duration {
 	}
 }
 
-// start puts ready jobs of es on free workers at now while the bucket has
-// tokens, and is the entries, the bucket and the events.
 func start(es []Entry, now duration, workers int, b limit.Bucket) ([]Entry, limit.Bucket, []Event) {
 	let mut out = es
 	let mut bucket = b
@@ -352,7 +305,6 @@ func start(es []Entry, now duration, workers int, b limit.Bucket) ([]Entry, limi
 	(out, bucket, log)
 }
 
-// tryOf is the try a phase is at.
 func tryOf(p jobs.Phase) int {
 	match p {
 	case jobs.Queued as q:
@@ -362,10 +314,6 @@ func tryOf(p jobs.Phase) int {
 	}
 }
 
-// next is the time of the next event after now: the first try to end,
-// the first job to become ready, or, when a job is ready and a worker is
-// free but the bucket is empty, the bucket's next token. None when every
-// job is over.
 func next(es []Entry, now duration, workers int, b limit.Bucket) Option[duration] {
 	let mut best Option[duration] = None
 	for e in es {
@@ -374,7 +322,6 @@ func next(es []Entry, now duration, workers int, b limit.Bucket) Option[duration
 		case Live as l:
 			match l.P {
 			case jobs.Running as r:
-				// a try of no time ends now, in the next round
 				if r.Ends >= now {
 					best = earlier(best, r.Ends)
 				}
@@ -389,7 +336,6 @@ func next(es []Entry, now duration, workers int, b limit.Bucket) Option[duration
 	best
 }
 
-// earlier is the earlier of o and t.
 func earlier(o Option[duration], t duration) Option[duration] {
 	match o {
 	case Some[duration] as s:
@@ -399,8 +345,6 @@ func earlier(o Option[duration], t duration) Option[duration] {
 	}
 }
 
-// Run is the events of a run of js under c, from time 0, until every job
-// is over.
 func Run(c Config, js []jobs.Job) []Event needs jobs.Worker {
 	let mut es = []Entry{}
 	for j in js {

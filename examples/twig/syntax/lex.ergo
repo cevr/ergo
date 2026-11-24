@@ -1,17 +1,10 @@
 import strconv
 import strings
 
-// LexError is a text that is no token.
 type LexError { At Pos, Msg string }
 
-// Puncts are the punctuation tokens, the two-byte ones first, so that <=
-// is one token and not < and =.
 let Puncts = []string{"<=", ">=", "==", "!=", "(", ")", "{", "}", "[", "]", ",", ":", ".", "+", "-", "*", "/", "%", "<", ">", "="}
 
-// Lex is the tokens of src, ended by an End token. Spaces, tabs, returns
-// and newlines separate tokens; // starts a comment that runs to the end
-// of the line. A number is a run of digits, with a fraction when a dot
-// and a digit follow it.
 func Lex(src string) []Token fails LexError {
 	let mut toks = []Token{}
 	let mut i = 0
@@ -76,8 +69,6 @@ func Lex(src string) []Token fails LexError {
 	toks.Append(Token{Kind: End, Text: "", At: Pos{Line: line, Col: len(src) - lineStart + 1}, Fresh: fresh})
 }
 
-// TokensStandInOrder: the tokens of a text stand in order, each after the
-// one before it, and End is last, after them all.
 law TokensStandInOrder(src string) {
 	let toks = Lex(src) catch {
 	case LexError:
@@ -103,9 +94,6 @@ law TokensStandInOrder(src string) {
 	true
 }
 
-// quoted reads a string literal whose body starts at byte from of src,
-// with the machine Quoting: it is the literal's value and the byte after
-// its closing quote.
 func quoted(src string, from int, at Pos) (string, int) fails LexError {
 	let mut value = strings.NewBuilder()
 	let mut q Quote = Body
@@ -137,7 +125,6 @@ func quoted(src string, from int, at Pos) (string, int) fails LexError {
 	LexError{At: at, Msg: "a string has no closing quote"}
 }
 
-// punctAt is the punctuation token that starts at byte i of src, or "".
 func punctAt(src string, i int) string {
 	for p in Puncts {
 		if i+len(p) <= len(src) && strings.Slice(src, i, i+len(p)) == p {

@@ -7,7 +7,6 @@ let note = flag.OptionalString("note", "an optional note").WithAlias("n")
 let priority = flag.OptionalInt("priority", "an optional priority").WithAlias("p")
 let targets = flag.String("target", "", "a target").Repeated().WithAlias("t")
 
-// AddRequiresName: parsed values without the route name cannot build an Add.
 law AddRequiresName() {
 	let v = try flag.Parse(flag.Set{Name: "empty", Usage: "", Flags: []flag.Flag{}, Args: []flag.ArgSpec{}}, []string{})
 	let build func(flag.Values) routing.Command fails flag.Missing = add

@@ -1,13 +1,7 @@
-// Glyphs the specimens draw. Plus, ArrowRight, Search, Copy, ChevronLeft and ChevronRight are Lucide's (ISC; derived from Feather,
-// MIT: README.md, Licences), drawn with a stroke of 1.5; Eight is the
-// busy glyph, a figure eight traced by a dash.
-
 import ergo.dev/fluid/part
 
-// Glyph is a glyph a specimen draws.
 type Glyph = Plus{} | ArrowRight{} | Search{} | Copy{} | ChevronLeft{} | ChevronRight{} | Eight{}
 
-// pathsOf is a glyph's paths.
 func pathsOf(g Glyph) string {
 	match g {
 	case Plus:
@@ -27,8 +21,6 @@ func pathsOf(g Glyph) string {
 	}
 }
 
-// stroked reports whether a glyph's paths take their stroke from the glyph (Eight's path sets
-// its own).
 func stroked(g Glyph) bool {
 	match g {
 	case Eight:
@@ -38,11 +30,8 @@ func stroked(g Glyph) bool {
 	}
 }
 
-// glyphOf is a glyph as a part with skin s.
 func glyphOf(g Glyph, s part.Skin) part.Node[int] { part.Glyph{Paths: pathsOf(g), Stroked: stroked(g), Skin: s} }
 
-// markup is a glyph's SVG markup, with class on its root (the docs page's glyphs, outside the
-// part tree).
 func markup(g Glyph, class string) string {
 	if !stroked(g) {
 		return "<svg class=\"" + class + "\" viewBox=\"0 0 24 24\" fill=\"none\">" + pathsOf(g) + "</svg>"

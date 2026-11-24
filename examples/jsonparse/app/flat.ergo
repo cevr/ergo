@@ -1,10 +1,6 @@
-// The commands over the flat tree (`-flat`): the same output and the same
-// failure lines as the commands over the pointer tree.
-
 import jsonparse/flat
 import jsonparse/json
 
-// LoadFlat is the flat tree of the document at path.
 func LoadFlat(path string) flat.Tree fails Failed needs Documents {
 	let src = Documents.Read(path) catch {
 	case Unreadable as u:
@@ -16,7 +12,6 @@ func LoadFlat(path string) flat.Tree fails Failed needs Documents {
 	}
 }
 
-// FlatFmt is Fmt over the flat tree.
 func FlatFmt(path string) Outcome needs Documents {
 	let t = LoadFlat(path) catch {
 	case Failed as f:
@@ -25,7 +20,6 @@ func FlatFmt(path string) Outcome needs Documents {
 	Outcome{Out: flat.Indent(t, t.Root) + "\n", Err: "", Status: 0}
 }
 
-// FlatMin is Min over the flat tree.
 func FlatMin(path string) Outcome needs Documents {
 	let t = LoadFlat(path) catch {
 	case Failed as f:
@@ -34,7 +28,6 @@ func FlatMin(path string) Outcome needs Documents {
 	Outcome{Out: flat.Compact(t, t.Root) + "\n", Err: "", Status: 0}
 }
 
-// FlatGet is Get over the flat tree.
 func FlatGet(ptr string, path string) Outcome needs Documents {
 	let t = LoadFlat(path) catch {
 	case Failed as f:
@@ -49,7 +42,6 @@ func FlatGet(ptr string, path string) Outcome needs Documents {
 	Outcome{Out: flat.Indent(t, at) + "\n", Err: "", Status: 0}
 }
 
-// FlatCheck is Check over the flat tree.
 func FlatCheck(path string) Outcome needs Documents {
 	let t = LoadFlat(path) catch {
 	case Failed as f:

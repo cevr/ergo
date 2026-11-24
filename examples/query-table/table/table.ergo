@@ -1,20 +1,10 @@
-// Package table is the table as a machine whose state is the address:
-// every control asks the host to replace the address, and the table
-// follows the address it is told. Rows is the table's rows for a query.
-
 import querytable/dino
 import querytable/query
 import slices
 import strings
 
-// Signal is what the table reads: the address changed (the host replaced
-// it, or the user typed one), the search typed, a column header clicked,
-// and a filter chosen (None for all).
 type Signal = Navigated{Path string} | Searched{Text string} | Clicked{Column query.Column} | ChoseDiet{Diet Option[dino.Diet]} | ChosePeriod{Period Option[dino.Period]}
 
-// UrlIsAFunctionOfTheControls: a control changes nothing itself and asks
-// for the address of the controls with that one changed, from the table
-// or from a path it is not at; a new address is the state.
 law UrlIsAFunctionOfTheControls(q query.Query, lost bool, sig Signal) {
 	let r = if lost { query.NotFound{Path: "/elsewhere"} } else { query.Browse{Query: q} }
 	let shown = if lost { query.Default } else { q }
@@ -38,20 +28,12 @@ law UrlIsAFunctionOfTheControls(q query.Query, lost bool, sig Signal) {
 	}
 }
 
-// Replace is the table's request to replace the address with Path, which
-// the host does, then tells the table Navigated; the history gets no new
-// entry.
 type Replace { Path string }
 
-// Action is either a new address from the host or a request for the host
-// to replace it. A request does not change the route.
 type Action = AddressChanged{Next query.Route} | Replace
 
-// Open is the table at the address path.
 func Open(path string) query.Route { query.Decode(path) }
 
-// Controls is the query the controls show: the route's, or the defaults
-// on a path the table is not at.
 func Controls(r query.Route) query.Query {
 	match r {
 	case query.Browse as b:
@@ -61,9 +43,6 @@ func Controls(r query.Route) query.Query {
 	}
 }
 
-// Step is the table's transition. A new address is the state. A control
-// asks for the address of the controls with that one changed, and leaves
-// the state to the address.
 func Step(r query.Route, sig Signal) Action {
 	match sig {
 	case Navigated as n:
@@ -89,14 +68,11 @@ func decide(r query.Route, sig Signal) Decision[query.Route, Replace] {
 	}
 }
 
-// Table is the table as a machine; its input is the address it opens at.
 type Table machine[query.Route, Signal] {
 	initial: Open,
 	step:    decide,
 }
 
-// Matches is whether d passes q's search (a part of its name, in any
-// case) and filters.
 func Matches(q query.Query, d dino.Dinosaur) bool {
 	if !strings.Contains(strings.ToLower(d.Name), strings.ToLower(q.Search)) {
 		return false
@@ -118,8 +94,6 @@ func Matches(q query.Query, d dino.Dinosaur) bool {
 	true
 }
 
-// Compare orders a and b by column c: names, periods and diets by their
-// names' text, lengths and weights by number.
 func Compare(c query.Column, a dino.Dinosaur, b dino.Dinosaur) int {
 	match c {
 	case query.Name:
@@ -135,8 +109,6 @@ func Compare(c query.Column, a dino.Dinosaur, b dino.Dinosaur) int {
 	}
 }
 
-// Rows is the table for q: the dinosaurs that match it, sorted by its
-// sorting; rows that tie keep the listed order.
 func Rows(q query.Query) []dino.Dinosaur {
 	let kept = slices.Filter(dino.All, func(d dino.Dinosaur) bool { Matches(q, d) })
 	match q.Sorting {
@@ -149,11 +121,7 @@ func Rows(q query.Query) []dino.Dinosaur {
 	}
 }
 
-// RowsAreTheMatches: the rows are exactly the dinosaurs that match the
-// query, each once, in the sorting's order, and rows that tie keep the
-// listed order.
 law RowsAreTheMatches(drawn query.Query, part int) {
-	// The search is a part of a listed name, or none, so rows show.
 	let parts = []string{"", "", "saurus", "RAPTOR", "o", "x"}
 	let q = query.Query{..drawn, Search: parts[((part%len(parts))+len(parts))%len(parts)]}
 	let rows = Rows(q)

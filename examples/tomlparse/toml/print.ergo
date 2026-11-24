@@ -1,5 +1,3 @@
-// The printers: a tree as toml-test's tagged JSON, and as TOML.
-
 import math
 import slices
 import strconv
@@ -7,9 +5,6 @@ import strings
 
 let hexDigits = "0123456789abcdef"
 
-// WriteQuoted writes s as a quoted string that JSON and TOML's basic
-// strings read the same: ", \ and the bytes below 0x20 and DEL escaped
-// (the short escapes where both have one), every other byte as it is.
 func WriteQuoted(b mut strings.Builder, s string) {
 	b.WriteByte('"')
 	for i in 0..len(s) {
@@ -42,15 +37,12 @@ func WriteQuoted(b mut strings.Builder, s string) {
 	b.WriteByte('"')
 }
 
-// Quoted is s as WriteQuoted writes it.
 func Quoted(s string) string {
 	let mut b = strings.NewBuilder()
 	WriteQuoted(&b, s)
 	b.String()
 }
 
-// FloatText is f as both printers write it: inf, -inf and nan as TOML
-// spells them, and any other float in Go's shortest form.
 func FloatText(f float64) string {
 	if math.IsNaN(f) {
 		return "nan"
@@ -64,14 +56,10 @@ func FloatText(f float64) string {
 	strconv.FormatFloat(f, 'g', -1)
 }
 
-// sorted is the members of a table in the byte order of their keys.
 func sorted(members []Member) []Member {
 	slices.SortFunc(members, func(a Member, b Member) int { strings.Compare(a.Key, b.Key) })
 }
 
-// Tagged is v as toml-test's tagged JSON on one line: a table is an
-// object with its keys in byte order, an array an array, and a scalar
-// {"type":T,"value":V} with V its text.
 func Tagged(v Value) string {
 	let mut b = strings.NewBuilder()
 	tagged(&b, v)
@@ -129,9 +117,6 @@ func tagged(b mut strings.Builder, v Value) {
 	}
 }
 
-// Print is the table t as TOML: its plain members as key/value pairs,
-// then each table member under its [header] and each array of tables as
-// [[header]] sections, keys in the text's order.
 func Print(t Value) string {
 	let mut b = strings.NewBuilder()
 	match t {
@@ -144,10 +129,6 @@ func Print(t Value) string {
 	b.String()
 }
 
-// PrintParsesBack: a tree printed as TOML reads back as the tree: for the
-// samples of seed, Tagged(Parse(Print(v))) is Tagged(v). A printer that
-// quotes a key or escapes a byte the parser reads as another, or a parser
-// that puts a member in the wrong table, breaks it.
 law PrintParsesBack(seed int) {
 	for v in Samples(seed) {
 		let back = Parse(Print(v)) catch {
@@ -161,8 +142,6 @@ law PrintParsesBack(seed int) {
 	true
 }
 
-// sections says whether v prints as sections of its own: a table, or a
-// non-empty array whose items are all tables.
 func sections(v Value) bool {
 	match v {
 	case Table:
@@ -215,7 +194,6 @@ func section(b mut strings.Builder, t Table, path string) {
 	}
 }
 
-// inlineValue writes v as a value on one line.
 func inlineValue(b mut strings.Builder, v Value) {
 	match v {
 	case Str as s:

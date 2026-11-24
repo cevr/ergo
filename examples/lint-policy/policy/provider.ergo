@@ -1,15 +1,8 @@
 import json
 import lint
 
-// providerOptions are provider-boundary's options: the provider type and
-// the functions that may bind it, each as PKG.Name.
 type providerOptions { Provider string, Allow []string }
 
-// ProviderBoundary restricts a configured provider to the configured
-// composition functions. It reads the provider each with binds, resolved
-// by the checker: a local of another name that holds the provider, or a
-// named context that binds it, matches; a local spelled like the provider
-// that holds another value, or a capability value passed on, does not.
 let ProviderBoundary = lint.Rule{
 	Name:            "provider-boundary",
 	Version:         "2",
@@ -56,8 +49,6 @@ func providerBoundary(s lint.Snapshot, options json.Value) []lint.Finding fails 
 	out
 }
 
-// entryPlace is the context entry that binds the provider, as a related
-// place, when it stands outside the with: in a named context.
 func entryPlace(entry lint.ContextEntry, outer lint.Span) []lint.Related {
 	match entry.Span {
 	case None:
@@ -71,7 +62,6 @@ func entryPlace(entry lint.ContextEntry, outer lint.Span) []lint.Related {
 	}
 }
 
-// within reports whether span a lies within span b of the same file.
 func within(a lint.Span, b lint.Span) bool {
 	a.File == b.File && a.Offset >= b.Offset && a.Offset+a.Length <= b.Offset+b.Length
 }

@@ -2,12 +2,6 @@ import jsonparse/json
 import strconv
 import strings
 
-// builder is the tree being read and the parser's place. Parse owns it.
-// stack holds the ids of the children of the open containers, the
-// innermost last; top is how many of its entries are live. A container
-// that closes copies its children from the stack to extras and lowers
-// top, so stack keeps its storage and grows only to the deepest
-// document's need.
 type builder {
 	src    string,
 	pos    int,
@@ -19,8 +13,6 @@ type builder {
 	top    int,
 }
 
-// Parse is the flat tree of the JSON text src, with json.Parse's failure
-// where json.Parse fails.
 func Parse(src string) Tree fails json.Malformed {
 	let mut b = builder{src: src, pos: 0, depth: 0, nodes: []Node{}, extras: []NodeId{}, pool: []string{}, stack: []NodeId{}, top: 0}
 	skip(&b)
@@ -32,8 +24,6 @@ func Parse(src string) Tree fails json.Malformed {
 	Tree{Src: src, Nodes: b.nodes, Extras: b.extras, Pool: b.pool, Root: root}
 }
 
-// PrintsAsTheTree: for the samples of seed, both printed forms read flat
-// print as json prints the value, and count and nest as it does.
 law PrintsAsTheTree(seed int) {
 	for v in json.Samples(seed) {
 		for form in []string{json.Compact(v), json.Indent(v)} {
@@ -52,14 +42,9 @@ law PrintsAsTheTree(seed int) {
 	true
 }
 
-// FailsWhereTheTreeFails: a sample's text with the byte at at replaced
-// by c reads flat as it reads into a tree: the same failure at the same
-// place, or the same value.
 law FailsWhereTheTreeFails(seed int, at int, c byte) {
 	for v in json.Samples(seed) {
 		let text = json.Compact(v)
-		// at's remainder, made non-negative by adding the modulus: -at
-		// overflows at the least int.
 		let r = at % (len(text) + 1)
 		let k = if r < 0 { r + len(text) + 1 } else { r }
 		let mut b = strings.NewBuilder()
@@ -89,8 +74,6 @@ law FailsWhereTheTreeFails(seed int, at int, c byte) {
 	true
 }
 
-// PointersReachTheTreesPlaces: each place of a sample, got flat by its
-// pointer, prints as the place.
 law PointersReachTheTreesPlaces(seed int) {
 	for v in json.Samples(seed) {
 		let t = Parse(json.Compact(v)) catch {
@@ -129,13 +112,11 @@ func skip(b mut builder) {
 	}
 }
 
-// add appends n and is its id.
 func add(b mut builder, n Node) NodeId {
 	b.nodes = b.nodes.Append(n)
 	NodeId(int32(len(b.nodes) - 1))
 }
 
-// push puts id on the stack of open children.
 func push(b mut builder, id NodeId) {
 	if b.top < len(b.stack) {
 		b.stack[b.top] = id
@@ -145,8 +126,6 @@ func push(b mut builder, id NodeId) {
 	b.top += 1
 }
 
-// close copies the stack's entries from mark to extras, lowers top to
-// mark, and is where they start in extras.
 func close(b mut builder, mark int) int32 {
 	let start = len(b.extras)
 	for k in mark..b.top {
@@ -194,7 +173,6 @@ func word(b mut builder, w string) fails json.Malformed {
 	}
 }
 
-// numeral reads a number with json's machine and keeps its span.
 func numeral(b mut builder) NodeId fails json.Malformed {
 	let start = b.pos
 	let (n, broken) = json.Scan(strings.Slice(b.src, start, len(b.src)))
@@ -207,8 +185,6 @@ func numeral(b mut builder) NodeId fails json.Malformed {
 	}
 }
 
-// text reads a string: a span of the source when it has no escape and
-// only ASCII, else json's decoding, kept in the pool.
 func text(b mut builder) NodeId fails json.Malformed {
 	let start = b.pos + 1
 	let mut i = start
@@ -229,7 +205,6 @@ func text(b mut builder) NodeId fails json.Malformed {
 	add(b, Node{Kind: Pooled, A: int32(len(b.pool) - 1), B: 0})
 }
 
-// enter opens a container: one level deeper, at most json.MaxDepth.
 func enter(b mut builder) fails json.Malformed {
 	b.depth += 1
 	if b.depth > json.MaxDepth {

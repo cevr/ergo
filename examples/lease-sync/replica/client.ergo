@@ -3,29 +3,14 @@ import lease-sync/lease
 import slices
 import time
 
-// Status is what a view may show: Loading has no state to read, so a view
-// cannot show a base that lacks the client's own confirmed commands.
 type Loading {}
 type Ready[S] { View S, Base S }
 type Status[S] = Loading | Ready[S]
 
-// Conn is what the push and pull loops last saw. A transport failure is a
-// Conn, never a refusal: Offline is retried; NeedsAuth waits for the
-// program; Broken (an IDConflict) waits for an explicit reset.
 type Conn = Connecting{} | Live{} | Offline{Attempt int} | NeedsAuth{} | Broken{Why string}
 
-// Refusal is one of the client's commands the authority refused, with the
-// typed reason. It stays until the program dismisses it.
 type Refusal[C, F] { Envelope domain.Envelope[C], Why F }
 
-// State is a replica's whole state: a value a machine holds and a journal
-// keeps. Pending is the outbox: the commands the authority has not
-// confirmed, in order. The rest is the library's: the confirmed base, the
-// cursor (the last log position read), the floor (the cursor when Pending
-// was last pruned: until the cursor is back at it the base lacks
-// confirmed commands that Pending no longer holds, so the status is
-// Loading), the next command number, who the client is, and the time the
-// loops last stamped (the At of a command made now).
 type State[S, C, F] {
 	Status  Status[S],
 	Pending []domain.Envelope[C],
@@ -40,17 +25,8 @@ type State[S, C, F] {
 	now     time.Time,
 }
 
-// Outbox is the most commands a client keeps unconfirmed: a Submit past
-// it is Reject, which the view shows.
 let Outbox = 64
 
-// The signals of a replica. Hello names the client (the loops send it
-// first; a client that has an id keeps it). Submit is a press: the command
-// joins the outbox and shows at once. Pulled is a frame the pull loop read
-// at At. Link is what the loops saw of the connection. Dismiss drops a
-// refusal the view showed. DropCache forgets the base and the cursor (a
-// new schema, an unreadable cache) and keeps the outbox, the next number
-// and the floor.
 type Hello { ID ClientID, By string, At time.Time }
 type Submit[C] { Cmd C }
 type Pulled[S, E, F] { Frame Frame[S, E, F], At time.Time }
@@ -59,7 +35,6 @@ type Dismiss { ID domain.CommandID }
 type DropCache {}
 type Signal[S, C, E, F] = Hello | Submit[C] | Pulled[S, E, F] | Link | Dismiss | DropCache
 
-// Fresh is a client that has read nothing, made nothing and has no id.
 func Fresh[S, C, F](initial S) State[S, C, F] {
 	State[S, C, F]{
 		Status:  Ready[S]{View: initial, Base: initial},
@@ -76,19 +51,12 @@ func Fresh[S, C, F](initial S) State[S, C, F] {
 	}
 }
 
-// Inner is the library's part of a state, for the loops and for tests:
-// the base, the cursor (a pull loop reads from it), the floor, the next
-// command number and the client's id.
 type Inner[S] { Base S, Cursor int, Floor int, Next int, ID ClientID }
 
-// Peek is st's Inner.
 func Peek[S, C, F](st State[S, C, F]) Inner[S] {
 	Inner[S]{Base: st.base, Cursor: st.cursor, Floor: st.floor, Next: st.next, ID: st.id}
 }
 
-// Step is the replica's pure step for the source src. A program declares
-// its machine with a step that calls it (a generic function cannot start a
-// machine from a record of functions yet).
 func Step[S wire, C, E, F, R](src Source[S, C, E, R], st State[S, C, F], sig Signal[S, C, E, F]) Decision[State[S, C, F], None] {
 	match sig {
 	case Hello as h:
@@ -146,9 +114,6 @@ func Step[S wire, C, E, F, R](src Source[S, C, E, R], st State[S, C, F], sig Sig
 
 func stay[S, C, F](st own State[S, C, F]) Decision[State[S, C, F], None] { Stay[State[S, C, F]]{Next: st} }
 
-// delta is st after the records of d past its cursor: each Did event
-// moves the base, each Refused of a pending command of the client joins
-// Refused, and the commands the records confirm leave Pending.
 func delta[S wire, C, E, F, R](src Source[S, C, E, R], st own State[S, C, F], d Delta[E, F]) State[S, C, F] {
 	let mut base = st.base
 	let mut cursor = st.cursor
@@ -181,9 +146,6 @@ func delta[S wire, C, E, F, R](src Source[S, C, E, R], st own State[S, C, F], d 
 	}
 }
 
-// tell is refused with the refusal of the pending command id, when the
-// client still waits for it: a refusal the client was told, or dismissed,
-// is never told twice.
 func tell[C, F](pending []domain.Envelope[C], refused own []Refusal[C, F], id domain.CommandID, why own F) []Refusal[C, F] {
 	for m in pending {
 		if m.ID == id {
@@ -193,7 +155,6 @@ func tell[C, F](pending []domain.Envelope[C], refused own []Refusal[C, F], id do
 	refused
 }
 
-// above is the commands of pending whose number is past seq.
 func above[C](pending []domain.Envelope[C], seq int, id ClientID) []domain.Envelope[C] {
 	let mut out = []domain.Envelope[C]{}
 	for m in pending {
@@ -204,8 +165,6 @@ func above[C](pending []domain.Envelope[C], seq int, id ClientID) []domain.Envel
 	out
 }
 
-// settle is st with its status: Ready with the view, the base plus a rerun
-// of Pending, once the cursor is at the floor; else Loading.
 func settle[S wire, C, E, F, R](src Source[S, C, E, R], st own State[S, C, F]) State[S, C, F] {
 	if st.cursor < st.floor {
 		return State[S, C, F]{..st, Status: Loading}
@@ -213,8 +172,6 @@ func settle[S wire, C, E, F, R](src Source[S, C, E, R], st own State[S, C, F]) S
 	State[S, C, F]{..st, Status: Ready[S]{View: Rerun(src, st.base, st.Pending), Base: st.base}}
 }
 
-// Rerun is s after the commands, each decided on the state the one before
-// it left; a refused prediction changes nothing (the authority decides).
 func Rerun[S wire, C, E, R](src Source[S, C, E, R], s S, cs []domain.Envelope[C]) S {
 	let mut out = s
 	for c in cs {
@@ -229,20 +186,10 @@ func Rerun[S wire, C, E, R](src Source[S, C, E, R], s S, cs []domain.Envelope[C]
 	out
 }
 
-// The laws of Step. They run on the lease pool (package lease) against
-// book, a pure authority written apart from the library, so a law compares
-// the step with an independent reference: the model models/replica's
-// push, replay and rerun. drive plays a generated schedule of one client
-// "a" and another sender "b": presses, deliveries in any order, b's
-// commands, deltas from any position, snapshots, a dropped cache, links
-// and dismissals.
-
 let leases = Source[lease.Pool, lease.Cmd, lease.Event, lease.Refusal]{Initial: lease.Empty(2), Decide: lease.Decide, Evolve: lease.Evolve, Schema: "lease/1"}
 
 type book { Records []domain.Recorded[Fact[lease.Event, lease.Refusal]], State lease.Pool }
 
-// lastSeq is the highest number of origin's commands among the records
-// of b up to the position upto.
 func lastSeq(b book, upto int, origin ClientID) int {
 	let mut out = 0
 	for r in b.Records {
@@ -254,9 +201,6 @@ func lastSeq(b book, upto int, origin ClientID) int {
 	out
 }
 
-// decided is b after the authority takes m of origin: an id that is not
-// origin's next is not taken; else decide on the state, and the record is
-// the events or the refusal.
 func decided(b book, origin ClientID, m domain.Envelope[lease.Cmd]) book {
 	if SeqOf(m.ID, origin) != lastSeq(b, len(b.Records), origin)+1 {
 		return b
@@ -276,7 +220,6 @@ func decided(b book, origin ClientID, m domain.Envelope[lease.Cmd]) book {
 	book{Records: b.Records.Append(domain.Recorded[Fact[lease.Event, lease.Refusal]]{Position: at, ID: m.ID, Events: facts}), State: s}
 }
 
-// replayTo is the pool after the records of b up to upto.
 func replayTo(b book, upto int) lease.Pool {
 	let mut s = lease.Empty(2)
 	for r in b.Records {
@@ -294,8 +237,6 @@ func replayTo(b book, upto int) lease.Pool {
 	s
 }
 
-// rerunRef is s after the commands, each decided on the state the one
-// before it left.
 func rerunRef(s lease.Pool, cs []domain.Envelope[lease.Cmd]) lease.Pool {
 	let mut out = s
 	for c in cs {
@@ -310,8 +251,6 @@ func rerunRef(s lease.Pool, cs []domain.Envelope[lease.Cmd]) lease.Pool {
 	out
 }
 
-// snapshotOf is the snapshot of b for the client by that has read up to
-// from: the state, by's last number, and by's refusals after from.
 func snapshotOf(b book, by ClientID, from int) Frame[lease.Pool, lease.Event, lease.Refusal] {
 	let mut told = []Told[lease.Refusal]{}
 	for r in b.Records {
@@ -329,7 +268,6 @@ func snapshotOf(b book, by ClientID, from int) Frame[lease.Pool, lease.Event, le
 	Snapshot[lease.Pool, lease.Refusal]{At: len(b.Records), State: b.State, LastSeq: lastSeq(b, len(b.Records), by), Refused: told}
 }
 
-// deltaOf is the records of b after from.
 func deltaOf(b book, from int) Frame[lease.Pool, lease.Event, lease.Refusal] {
 	let mut out = []domain.Recorded[Fact[lease.Event, lease.Refusal]]{}
 	for r in b.Records {
@@ -340,9 +278,6 @@ func deltaOf(b book, from int) Frame[lease.Pool, lease.Event, lease.Refusal] {
 	Delta[lease.Event, lease.Refusal]{From: from, Records: out}
 }
 
-// move is one signal of a drive: the state before and after it, the
-// authority's log then, every command the client made so far, and the
-// refusals it dismissed.
 type move {
 	Before    State[lease.Pool, lease.Cmd, lease.Refusal],
 	Sig       Signal[lease.Pool, lease.Cmd, lease.Event, lease.Refusal],
@@ -361,8 +296,6 @@ func after(st State[lease.Pool, lease.Cmd, lease.Refusal], sig Signal[lease.Pool
 	}
 }
 
-// drive plays ops: each op's low three bits pick the action and the rest
-// its argument.
 func drive(ops []int) []move {
 	let a = ClientID("a")
 	let at = time.Unix(0, 0)
@@ -420,12 +353,6 @@ func drive(ops []int) []move {
 	out
 }
 
-// ViewIsCommittedPlusPending (C6, with C1, C8 and C9): after any signals
-// the outbox is exactly the client's commands that the log up to its
-// floor does not hold, in order (no command is lost or kept twice); the
-// base is the replay of the log prefix it has read; and a client is Ready,
-// with the view the base plus a rerun of the outbox, exactly when its
-// cursor is at its floor (models/replica, mutant 7).
 law ViewIsCommittedPlusPending(ops []int) {
 	for m in drive(ops) {
 		let inner = Peek(m.After)
@@ -447,8 +374,6 @@ law ViewIsCommittedPlusPending(ops []int) {
 	true
 }
 
-// ReadyIsStable (C7): a Ready client stays Ready under every signal but
-// DropCache: no frame moves its cursor back below its floor.
 law ReadyIsStable(ops []int) {
 	for m in drive(ops) {
 		let dropped = match m.Sig {
@@ -473,9 +398,6 @@ func isReady(st State[lease.Pool, lease.Cmd, lease.Refusal]) bool {
 	}
 }
 
-// RefusalIsTold (C10; models/replica RefusalIsTold): each refused command
-// of the client in the log prefix it has read, a snapshot's skipped range
-// included, is in Refused with its reason, or the client dismissed it.
 law RefusalIsTold(ops []int) {
 	for m in drive(ops) {
 		let inner = Peek(m.After)

@@ -1,23 +1,9 @@
-// Package piece is a piece table: a text kept as the original text, an
-// append-only buffer of added text, and a list of pieces that each name a
-// run of one of the two. An insert appends to the added buffer and splits
-// one piece; a delete cuts pieces; no edit copies the text. Positions and
-// lengths are bytes, as len of a string is.
-//
-// The line index is the offsets of the line breaks of each buffer, in
-// order: the original's are found once, the added buffer's are appended
-// as it grows. A piece's breaks are a range of its buffer's offsets, found
-// by binary search, so finding a line walks the pieces and reads no text.
-
 import strings
 
-// Origin is the buffer a piece reads from.
 type Origin = Original{} | Added{}
 
-// Piece is Size bytes of an origin, from Start.
 type Piece { Origin Origin, Start int, Size int }
 
-// Buffer is a text as pieces. Only New and the edits make one.
 type Buffer {
 	original       string,
 	added          string,
@@ -27,14 +13,11 @@ type Buffer {
 	addedBreaks    []int,
 }
 
-// New is the buffer of text.
 func New(text string) Buffer {
 	let pieces = if text == "" { []Piece{} } else { []Piece{Piece{Origin: Original, Start: 0, Size: len(text)}} }
 	Buffer{original: text, added: "", pieces: pieces, size: len(text), originalBreaks: breaks([]int{}, text, 0), addedBreaks: []int{}}
 }
 
-// breaks is into with the offsets of text's line breaks appended, each
-// plus base.
 func breaks(into []int, text string, base int) []int {
 	let mut out = into
 	let mut at = 0
@@ -49,7 +32,6 @@ func breaks(into []int, text string, base int) []int {
 	out
 }
 
-// below is how many of the ascending offsets are below v.
 func below(offsets []int, v int) int {
 	let mut lo = 0
 	let mut hi = len(offsets)
@@ -73,8 +55,6 @@ func breaksOf(b Buffer, p Piece) []int {
 	}
 }
 
-// LineOf is the number of the line that holds byte at, from 1: one more
-// than the line breaks before it.
 func LineOf(b Buffer, at int) int {
 	let mut n = 1
 	let mut offset = 0
@@ -90,8 +70,6 @@ func LineOf(b Buffer, at int) int {
 	n
 }
 
-// LineStart is the offset where line n starts, from 1: 0 for the first
-// line, the text's length for a line past the last.
 func LineStart(b Buffer, n int) int {
 	if n <= 1 {
 		return 0
@@ -111,8 +89,6 @@ func LineStart(b Buffer, n int) int {
 	b.size
 }
 
-// LineEnd is the offset of the line break that ends line n, or the
-// text's length for the last line.
 func LineEnd(b Buffer, n int) int {
 	if n >= Lines(b) {
 		return b.size
@@ -121,16 +97,12 @@ func LineEnd(b Buffer, n int) int {
 	LineStart(b, line+1) - 1
 }
 
-// Lines is how many lines the text has: one more than its line breaks.
 func Lines(b Buffer) int { LineOf(b, b.size) }
 
-// Len is the length of the text in bytes.
 func Len(b Buffer) int { b.size }
 
-// Pieces is how many pieces hold the text.
 func Pieces(b Buffer) int { len(b.pieces) }
 
-// AddedLen is the length of the added buffer, which only grows.
 func AddedLen(b Buffer) int { len(b.added) }
 
 func source(b Buffer, p Piece) string {
@@ -142,10 +114,8 @@ func source(b Buffer, p Piece) string {
 	}
 }
 
-// Text is the whole text.
 func Text(b Buffer) string { Slice(b, 0, b.size) }
 
-// Slice is the bytes from to to of the text, both clamped to it.
 func Slice(b Buffer, from int, to int) string {
 	let lo = if from < 0 { 0 } else { from }
 	let hi = if to > b.size { b.size } else { to }
@@ -170,17 +140,8 @@ func Slice(b Buffer, from int, to int) string {
 	out.String()
 }
 
-// Index is the offset of the first match of query at or after from
-// (clamped to the text), or -1 when there is none. It reads the text in
-// place: each piece's bytes are searched where they lie, and a match
-// that starts in a piece and ends past it is found in the bytes around
-// the piece's end, a window under twice the query's length, so no search
-// copies the text.
 func Index(b Buffer, query string, from int) int { seek(b, query, from, 0, 0).at }
 
-// Matches is the offsets of the matches of query, left to right, none
-// overlapping, as strings.ReplaceAll finds them. The empty query matches
-// nothing.
 func Matches(b Buffer, query string) []int {
 	let mut out = []int{}
 	if query == "" {
@@ -194,7 +155,6 @@ func Matches(b Buffer, query string) []int {
 	out
 }
 
-// Count is how many matches Matches finds.
 func Count(b Buffer, query string) int {
 	if query == "" {
 		return 0
@@ -208,12 +168,8 @@ func Count(b Buffer, query string) int {
 	n
 }
 
-// hit is a match at at (-1 for none) that starts in piece k, which starts
-// at offset: where the next search may start walking the pieces.
 type hit { at int, k int, offset int }
 
-// seek is the first match of query at or after from, walking the pieces
-// from piece k, which starts at offset (at most from).
 func seek(b Buffer, query string, from int, k int, offset int) hit {
 	let lo = clampTo(from, 0, b.size)
 	if query == "" {
@@ -230,8 +186,6 @@ func seek(b Buffer, query string, from int, k int, offset int) hit {
 			if inside >= 0 {
 				return hit{at: at + skip + inside, k: i, offset: at}
 			}
-			// No match lies inside the piece, so one that starts in it
-			// ends past it, and starts in the query's length before end.
 			let w = if end-len(query)+1 > lo { end - len(query) + 1 } else { lo }
 			let across = strings.Index(Slice(b, w, end+len(query)-1), query)
 			if across >= 0 {
@@ -244,9 +198,6 @@ func seek(b Buffer, query string, from int, k int, offset int) hit {
 	hit{at: -1, k: i, offset: at}
 }
 
-// Insert is b with text put at at (clamped to the text). Typing at the end
-// of the last added run grows that piece, so a run of typed letters is
-// one piece.
 func Insert(b Buffer, at int, text string) Buffer {
 	if text == "" {
 		return b
@@ -285,7 +236,6 @@ func Insert(b Buffer, at int, text string) Buffer {
 	Buffer{..b, added: added, pieces: out, size: b.size + len(text), addedBreaks: breaks(b.addedBreaks, text, start)}
 }
 
-// Delete is b without the n bytes from at (both clamped to the text).
 func Delete(b Buffer, at int, n int) Buffer {
 	let lo = clampTo(at, 0, b.size)
 	let hi = clampTo(at+clampTo(n, 0, b.size), lo, b.size)
@@ -330,11 +280,8 @@ func clampTo(v int, lo int, hi int) int {
 	v
 }
 
-// Op is one edit of the model laws: an insert of Text at At, or a delete
-// of N bytes from At. Positions are taken modulo the text's length.
 type Op = Put{At int, Text string} | Cut{At int, N int}
 
-// model is op applied to a plain string, the reference of a Buffer.
 func model(text string, op Op) string {
 	match op {
 	case Put as p:
@@ -347,7 +294,6 @@ func model(text string, op Op) string {
 	}
 }
 
-// edit is op applied to a buffer.
 func edit(b Buffer, op Op) Buffer {
 	match op {
 	case Put as p:
@@ -359,8 +305,6 @@ func edit(b Buffer, op Op) Buffer {
 
 func mod(v int, n int) int { ((v % n) + n) % n }
 
-// BufferEqualsModel: after any edits, the buffer's text, its length and
-// every slice of it are the plain string's.
 law BufferEqualsModel(base string, ops []Op, from int, to int) {
 	let mut b = New(base)
 	let mut text = base
@@ -377,9 +321,6 @@ law BufferEqualsModel(base string, ops []Op, from int, to int) {
 	Slice(b, lo, hi) == want
 }
 
-// LinesEqualModel: after any edits, the line index finds the lines that
-// splitting the plain string at its line breaks finds: the line of a
-// byte, and where each line starts and ends.
 law LinesEqualModel(base string, ops []Op, at int) {
 	let mut b = New(base)
 	let mut text = base
@@ -403,12 +344,6 @@ law LinesEqualModel(base string, ops []Op, at int) {
 	LineOf(b, pos) == strings.Count(strings.Slice(text, 0, pos), "\n")+1
 }
 
-// SearchEqualsModel: after any edits, Index finds from any offset what
-// strings.Index finds in the plain string, and Matches and Count find the
-// matches the plain string's left-to-right search finds. The text starts
-// as base and a unit three times over; the query is a run of one to six
-// bytes of the text (so it matches, often across pieces), the unit twice
-// (so its matches overlap), or any string.
 law SearchEqualsModel(base string, unit string, ops []Op, from int, start int, size int, other string, pick int) {
 	let mut b = New(base + unit + unit + unit)
 	let mut text = base + unit + unit + unit
@@ -442,8 +377,6 @@ law SearchEqualsModel(base string, unit string, ops []Op, from int, start int, s
 	true
 }
 
-// matchesIn is the reference of Matches: the plain string searched left
-// to right, each search after the last match.
 func matchesIn(text string, query string) []int {
 	let mut out = []int{}
 	if query == "" {
@@ -461,8 +394,6 @@ func matchesIn(text string, query string) []int {
 	out
 }
 
-// InsertThenDeleteRestores: deleting what was just inserted gives the
-// text back.
 law InsertThenDeleteRestores(base string, ops []Op, at int, text string) {
 	let mut b = New(base)
 	for op in ops {
@@ -473,8 +404,6 @@ law InsertThenDeleteRestores(base string, ops []Op, at int, text string) {
 	Text(Delete(Insert(b, pos, text), pos, len(text))) == before
 }
 
-// AddedOnlyGrows: no edit writes the added buffer below its end, so a
-// piece's bytes never change.
 law AddedOnlyGrows(base string, ops []Op) {
 	let mut b = New(base)
 	for op in ops {

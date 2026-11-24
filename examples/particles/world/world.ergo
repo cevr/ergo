@@ -1,57 +1,31 @@
-// Package world is the particle box: particles on a grid of cells that
-// move by whole cells each step, bounce off the four walls and trade
-// velocities when they meet. It is pure, except Spawn, which draws the
-// first particles from Random. Every number is an int, so a run is exact
-// and a seed replays it on every host.
-
 import rand
 
-// Particle is one particle: its number, its cell and its velocity in
-// cells per step.
 type Particle { ID int, X int, Y int, VX int, VY int }
 
-// World is the box at one tick. Its fields are unexported, so only this
-// package builds one, through Spawn and Step: outside world, every World
-// keeps its particles inside the box.
 type World { width int, height int, loss int, tick int, ps []Particle }
 
-// The failures of a box that cannot be made.
-
-// BadSize is a box smaller than MinSide or larger than MaxSide on a side.
 type BadSize { Width int, Height int }
 
-// BadLoss is a negative loss: a wall would add speed.
 type BadLoss { Loss int }
 
-// TooMany is more particles than the box has cells.
 type TooMany { Count int, Cells int }
 
-// MinSide is the smallest side of a box: one more than MaxSpeed, so a
-// particle that bounces lands inside.
 let MinSide = MaxSpeed + 1
 
-// MaxSide is the largest side of a box.
 let MaxSide = 200
 
-// MaxSpeed is the largest speed of a spawned particle, per axis.
 let MaxSpeed = 2
 
-// Width is the number of columns of w.
 func Width(w World) int { w.width }
 
-// Height is the number of rows of w.
 func Height(w World) int { w.height }
 
-// Tick is the number of steps that made w.
 func Tick(w World) int { w.tick }
 
-// Loss is the speed a particle loses at each wall.
 func Loss(w World) int { w.loss }
 
-// Count is the number of particles of w.
 func Count(w World) int { len(w.ps) }
 
-// Particles is the particles of w by ID, in a new slice.
 func Particles(w World) []Particle {
 	let mut out = []Particle{}
 	for p in w.ps {
@@ -60,7 +34,6 @@ func Particles(w World) []Particle {
 	out
 }
 
-// Empty is a box with no particles.
 func Empty(width int, height int, loss int) World fails BadSize | BadLoss {
 	if width < MinSide || height < MinSide || width > MaxSide || height > MaxSide {
 		return BadSize{Width: width, Height: height}
@@ -71,14 +44,10 @@ func Empty(width int, height int, loss int) World fails BadSize | BadLoss {
 	World{width: width, height: height, loss: loss, tick: 0, ps: []Particle{}}
 }
 
-// Blank is the smallest box, with no particles: a value that needs no
-// numbers, for a machine's first state.
 func Blank() World {
 	World{width: MinSide, height: MinSide, loss: 0, tick: 0, ps: []Particle{}}
 }
 
-// Spawn is a box of n particles, each in a cell and with a velocity that
-// Random draws, in ID order: x, y, vx, vy. Two particles may share a cell.
 func Spawn(width int, height int, n int, loss int) World fails BadSize | BadLoss | TooMany needs Random {
 	let empty = try Empty(width, height, loss)
 	if n < 0 || n > width*height {
@@ -95,8 +64,6 @@ func Spawn(width int, height int, n int, loss int) World fails BadSize | BadLoss
 	World{..empty, ps: ps}
 }
 
-// Energy is twice the kinetic energy of w, with every mass 1: the sum of
-// vx² + vy². It is an int, so a law compares it exactly.
 func Energy(w World) int {
 	let mut e = 0
 	for p in w.ps {
@@ -105,24 +72,18 @@ func Energy(w World) int {
 	e
 }
 
-// EnergyNeverRises: a step never adds energy. Walls may take some away.
 law EnergyNeverRises(seed uint64, size int, n int, loss int) {
 	let w = newWorld(seed, size, n, loss)
 	let next, _ = Step(w)
 	Energy(next) <= Energy(w)
 }
 
-// within maps any n into lo..hi, both included.
 func within(n int, lo int, hi int) int {
 	let span = hi - lo + 1
 	let m = n % span
 	lo + (if m < 0 { m + span } else { m })
 }
 
-// newWorld is a box from a seed and any numbers: a side of 3 to 24, up to
-// 40 particles, a loss of 0 to 2. It never fails, because the numbers
-// are mapped into range first. It is World's constructor, so a generator
-// builds each World it draws with it (a test screen's frames hold one).
 func newWorld(seed uint64, size int, n int, loss int) World {
 	let width = within(size, MinSide, 24)
 	let height = within(size/7, MinSide, 12)
@@ -135,15 +96,12 @@ func newWorld(seed uint64, size int, n int, loss int) World {
 	}
 }
 
-// ElasticKeepsEnergy: with no loss at the walls, a run of steps keeps the
-// energy exactly: a bounce turns a velocity and a meeting passes it on.
 law ElasticKeepsEnergy(seed uint64, size int, n int, steps int) {
 	let w = newWorld(seed, size, n, 0)
 	let after, _ = Run(w, within(steps, 0, 50))
 	Energy(after) == Energy(w)
 }
 
-// Inside reports whether every particle of w is in a cell of the box.
 func Inside(w World) bool {
 	for p in w.ps {
 		if p.X < 0 || p.X >= w.width || p.Y < 0 || p.Y >= w.height {

@@ -3,8 +3,6 @@ import fs
 import http
 import strconv
 
-// Remote is the Downloader over the host network. Save writes below root,
-// which main opened and still owns: Remote only borrows it.
 type Remote { net http.Remote, root fs.HostRoot } implements domain.Downloader
 func New(net http.Remote, root fs.HostRoot) Remote { Remote{net: net, root: root} }
 
@@ -26,8 +24,6 @@ func Read(d Remote, url string) string fails domain.Denied | domain.Failed {
 	response.Body
 }
 
-// Save streams the body into the file: the memory it takes is one part,
-// whatever the size of the body; the response budget still bounds it.
 func Save(d Remote, url string, path string) fails domain.Denied | domain.Failed {
 	let _ = with context { http.Network: d.net } { http.FetchFile(d.root, path, request(url)) } catch {
 	case http.OriginRefused as o:

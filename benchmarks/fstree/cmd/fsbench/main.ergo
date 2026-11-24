@@ -1,21 +1,7 @@
-// fsbench holds std fs's tree functions' counted probe (CAP-FS2), with a
-// hand Go twin in ../../testdata/control; the workload is ../../walk
-// (go run ./scripts/opcount -control -rounds 5 benchmarks/fstree/walk).
-//
-//	fsbench bench N
-//
-// N files, ten to a directory, appended under tree/ in the working
-// directory, then one fs.Walk of tree and one fs.RemoveAll of it; one unit
-// is one file. It prints the number of paths the walk listed, so the
-// twin's output is checked against it. Walk and RemoveAll are functions
-// over fs.Files and fs.Writes (decision O8), so this is their cost
-// against Go's filepath.WalkDir and os.RemoveAll.
-
 import fs
 import os
 import strconv
 
-// bench makes the tree, walks it, removes it and gives the walk's length.
 func bench(n int) int fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes {
 	for i in 0..n {
 		let dir = "tree/d" + strconv.Itoa(i / 10)

@@ -1,25 +1,13 @@
-// Package threads files the messages of an inbox into threads: a Map from
-// a thread's name to its messages, in the order they came, and a count of
-// the unread ones. Filing a message reads its thread out of the Map,
-// appends to it and stores it back; the lowering moves the thread out and
-// back in place (the entry move-out, docs/spec/types.md, Bindings), so
-// filing costs the same however long the thread is.
-
 import maps
 
-// Msg is one message.
 type Msg { Thread string, From string, Body string }
 
-// Inbox is the threads and the unread count of each.
 type Inbox { threads Map[string, []Msg], unread Map[string, int] }
 
-// New is an empty inbox.
 func New() Inbox {
 	Inbox{threads: Map[string, []Msg]{}, unread: Map[string, int]{}}
 }
 
-// InOrder: the messages of a thread are kept in the order they are filed,
-// and each after the first joins the thread with its new count.
 law InOrder(n int) {
 	let k = 1 + (if n < 0 { -(n + 1) } else { n })%12
 	let mut b = New()
@@ -45,8 +33,6 @@ law InOrder(n int) {
 	ok
 }
 
-// ThreadsApart: filing into one thread leaves every other thread, and a
-// copy of the inbox taken before, as they were.
 law ThreadsApart(n int) {
 	let k = 1 + (if n < 0 { -(n + 1) } else { n })%6
 	let mut b = New()
@@ -59,7 +45,6 @@ law ThreadsApart(n int) {
 	len(Thread(b, "x")) == k+1 && len(Thread(b, "y")) == 1 && len(Thread(before, "x")) == 1 && Unread(before, "x") == 1
 }
 
-// EmptyRefused: a message with no body is refused and changes nothing.
 law EmptyRefused(n int) {
 	let mut b = New()
 	let name = "t\(n)"
@@ -71,8 +56,6 @@ law EmptyRefused(n int) {
 	}
 }
 
-// ReadClears: reading a thread returns its unread count and clears it,
-// keeping its messages.
 law ReadClears(n int) {
 	let k = 1 + (if n < 0 { -(n + 1) } else { n })%5
 	let mut b = New()
@@ -82,11 +65,8 @@ law ReadClears(n int) {
 	MarkRead(&b, "t") == k && Unread(b, "t") == 0 && len(Thread(b, "t")) == k
 }
 
-// Filed is the outcome of filing a message: it opened a thread, joined
-// one, or was refused for an empty body.
 type Filed = Opened{Thread string} | Joined{Thread string, Count int} | EmptyBody{}
 
-// File puts m at the end of its thread.
 func File(b mut Inbox, m Msg) Filed {
 	if len(m.Body) == 0 {
 		return EmptyBody
@@ -108,10 +88,6 @@ func File(b mut Inbox, m Msg) Filed {
 	Joined{Thread: m.Thread, Count: count}
 }
 
-// Forward adds m to the end of thread to as an upsert, without touching
-// the unread counts, and returns the thread's new length. maps.Update
-// hands the Map over and gets it back (b.threads = maps.Update(b.threads,
-// …)), and the callback's thread is fresh, so the Map is written in place.
 func Forward(b mut Inbox, to string, m Msg) int {
 	b.threads = maps.Update(b.threads, to, func(old Option[[]Msg]) []Msg {
 		match old {
@@ -124,8 +100,6 @@ func Forward(b mut Inbox, to string, m Msg) int {
 	len(Thread(*b, to))
 }
 
-// ForwardIsFile: forwarding k messages builds the thread filing them
-// would, and leaves a copy of the inbox taken before as it was.
 law ForwardIsFile(n int) {
 	let k = 1 + (if n < 0 { -(n + 1) } else { n })%6
 	let mut a = New()
@@ -148,8 +122,6 @@ law ForwardIsFile(n int) {
 	ok
 }
 
-// Thread is the messages of a thread, oldest first; empty when there are
-// none.
 func Thread(b Inbox, name string) []Msg {
 	match b.threads.Get(name) {
 	case Some[[]Msg] as t:
@@ -159,7 +131,6 @@ func Thread(b Inbox, name string) []Msg {
 	}
 }
 
-// Unread is the number of messages of a thread not yet read.
 func Unread(b Inbox, name string) int {
 	match b.unread.Get(name) {
 	case Some[int] as n:
@@ -169,13 +140,10 @@ func Unread(b Inbox, name string) int {
 	}
 }
 
-// MarkRead reads a thread: its unread count goes to zero, and the count
-// it had is returned.
 func MarkRead(b mut Inbox, name string) int {
 	let n = Unread(*b, name)
 	b.unread[name] = 0
 	n
 }
 
-// Threads is the number of threads.
 func Threads(b Inbox) int { len(b.threads) }

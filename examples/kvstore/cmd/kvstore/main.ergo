@@ -1,13 +1,3 @@
-// kvstore is a key-value store on the command line. It answers one
-// command from its arguments, or a session of commands from standard
-// input, one per line: put KEY VALUE, get KEY, del KEY, keys, dump and
-// compact. -store chooses the store: file (the default) keeps the entries
-// in DIR/kv.log, and memory keeps them for one run. -pace chooses when
-// Go's collector runs: default (Go's own pace), percent (GOGC=400) or
-// edges (between requests). This binary is the only place that chooses
-// the providers: the store, the pacing, the host's file system and its
-// standard streams.
-
 import flag
 import fstest
 import fs
@@ -25,18 +15,10 @@ let commandArgs = flag.Remaining("command", "one command; none reads commands fr
 
 let set = flag.Set{Name: "kvstore", Usage: "", Flags: []flag.Flag{storeFlag, dirFlag, paceFlag}, Args: []flag.ArgSpec{commandArgs}}
 
-// Usage is the text of a usage failure.
 let Usage = "usage: kvstore [-store file|memory] [-dir DIR] [-pace default|percent|edges] [COMMAND...]"
 
-// PaceLimit is the memory limit of the edges pacing. A session's live heap
-// is its entries; an edge collects once the heap has grown by a quarter of
-// the limit since the last collection, and Go collects by itself as the
-// heap nears the limit, inside a request too: the memory bound holds
-// whatever a request allocates.
 let PaceLimit = int64(256 << 20)
 
-// pacing is the provider the -pace flag of args names; an args that does
-// not parse gets Go's own pace, and run reports the error.
 func pacing(args []string) pace.Pacing needs go.Foreign {
 	let v = flag.Parse(set, args) catch {
 	case _:
@@ -52,11 +34,8 @@ func pacing(args []string) pace.Pacing needs go.Foreign {
 	}
 }
 
-// Memory binds the memory store.
 let Memory = context { kv.Store: memory.NewTable() }
 
-// run is kvstore on args, with the file system files and writes for the
-// file store. A broken store ends it with status 1.
 func run(args []string, files fs.Files, writes fs.Writes) fails os.Exit needs io.Stdout | io.Stdin | pace.Pacing {
 	let v = flag.Parse(set, args) catch {
 	case err:
@@ -64,8 +43,6 @@ func run(args []string, files fs.Files, writes fs.Writes) fails os.Exit needs io
 		return
 	}
 	let command = flag.Rest(v)
-	// A Choice is read as a string, so the match needs a case _ although
-	// the set has two choices (Limits found: a choice is not a union).
 	match storeFlag.Get(v) {
 	case "memory":
 		with Memory {
@@ -82,8 +59,6 @@ func run(args []string, files fs.Files, writes fs.Writes) fails os.Exit needs io
 	}
 }
 
-// serve answers command, or each line of standard input when command is
-// empty, from the Store in the context.
 func serve(command []string) fails os.Exit needs kv.Store | io.Stdout | io.Stdin | pace.Pacing {
 	if len(command) == 0 {
 		kv.Session() catch {
@@ -98,8 +73,6 @@ func serve(command []string) fails os.Exit needs kv.Store | io.Stdout | io.Stdin
 	}
 }
 
-// broken is the end of a run on a broken store: status 1. A caller fails
-// with it: return broken(b).
 func broken(b kv.Broken) os.Exit { os.Exit{Code: 1, Message: "kvstore: the store is broken: " + b.Reason} }
 
 func main() fails os.Exit needs Ambient | go.Foreign {
@@ -112,10 +85,6 @@ func main() fails os.Exit needs Ambient | go.Foreign {
 	}
 }
 
-// The tests run over a fstest.Memory and an io.Recorder, with no host.
-
-// ran is run on args with input as standard input, over disk, with a
-// failure printed as "exit CODE: MESSAGE".
 func ran(out io.Recorder, disk fstest.Memory, input string, args []string) {
 	with context { io.Stdout: out, io.Stdin: io.Input{Text: input}, pace.Pacing: pace.Default } {
 		run(args, disk, disk) catch {

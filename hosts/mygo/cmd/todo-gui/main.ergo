@@ -1,20 +1,3 @@
-// todo-gui is examples/todo-gui in a MyGo window: the example's model and
-// view (a required Ergo module, hosts/mygo/go.mod) on the desktop driver.
-// It is the only place that chooses: the window and the live clock, or,
-// with -headless, a window with no screen that plays a script from
-// standard input and prints what the example's own binary prints.
-//
-//	todo-gui                 open the window
-//	todo-gui -headless -script f [-tree] [-png p]  play the JSON act list in f (ui.ParseActs);
-//				-tree prints the screen after it, a JSON line a node (ui.TreeLine),
-//				and -png writes its picture to p
-//	todo-gui -headless [-tree] < s  play the script s through the window's input
-//				(-tree: then the screen, as with -script)
-//	todo-gui -headless -drive ADDR  play the lines one connection to ADDR sends
-//	ERGO_DRIVE=ADDR todo-gui open the window and play, first, the lines one
-//				connection to ADDR sends (on a phone: the property
-//				debug.ergo.drive, screen.DriveAddr)
-
 import actor
 import ergo.local/prototype/examples/todogui/script
 import ergo.local/prototype/examples/todogui/todo
@@ -64,8 +47,6 @@ func main() fails os.Exit needs Ambient | go.Foreign {
 	}
 }
 
-// listen listens on addr for the script a test drives the window with
-// (desktop.Drive, desktop.Answer).
 func listen(addr string) net.Listener fails os.Exit needs Ambient {
 	net.Listen(net.NewHost(), addr) catch {
 	case net.ListenFailed as f:
@@ -73,7 +54,6 @@ func listen(addr string) net.Listener fails os.Exit needs Ambient {
 	}
 }
 
-// parse is the steps of one script line; a line that is no step has none.
 func parse(line string) []ui.Act {
 	script.Parse(line) catch {
 	case script.BadLine:
@@ -81,9 +61,6 @@ func parse(line string) []ui.Act {
 	}
 }
 
-// answer plays the script lines one connection to addr sends through a
-// window with no screen, and answers each with the list after each step
-// (desktop.Answer). It prints the address it listens on first.
 func answer(addr string) fails os.Exit needs Ambient | go.Foreign {
 	let ln = try listen(addr)
 	io.NewHost().Println("listening \(ln.Addr())")
@@ -111,10 +88,6 @@ func answer(addr string) fails os.Exit needs Ambient | go.Foreign {
 	ln.Close()
 }
 
-// headless plays the script on standard input through a window with no
-// screen: a tap is a press and a release at the node's place, a typed text
-// is a tap on the field, Backspaces and the text. It prints the list after
-// each step.
 func headless(args []string) fails os.Exit needs Ambient | go.Foreign {
 	let mut tree = false
 	let mut file = ""
@@ -154,9 +127,6 @@ func headless(args []string) fails os.Exit needs Ambient | go.Foreign {
 	try play(steps, tree, "")
 }
 
-// play plays acts through a window with no screen and prints the state
-// after each, then, with tree, the screen as JSON lines, and, with a
-// picture path, the screen as a PNG there.
 func play(acts []ui.Act, tree bool, picture string) fails os.Exit needs Ambient | go.Foreign {
 	let out = io.NewHost()
 	with context { Scheduler: time.NewManual(0) } {

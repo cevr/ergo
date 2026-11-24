@@ -1,18 +1,7 @@
-// Package sortkey makes fractional sort keys: text keys that order cards
-// by plain string comparison, where a key can always be made between two
-// others, so a move rewrites the key of the card that moved and of no
-// other: fractional indexing in a small form. A key is a string of the 62 Digits, never empty
-// and never ending in the smallest digit "0", so between any two keys
-// there is room.
-
 import strings
 
-// Digits are the digits of a key, in ascending byte order.
 let Digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 
-// Between is a key after lo and before hi. None for lo is the start, and
-// None for hi the end, so Between(None, None) is a first key. lo must be
-// before hi, and both must be keys (Valid).
 func Between(lo Option[string], hi Option[string]) string {
 	let a = match lo {
 	case Some[string] as l:
@@ -23,10 +12,6 @@ func Between(lo Option[string], hi Option[string]) string {
 	mid(a, hi)
 }
 
-// BetweenIsStrictlyBetween: a list of keys grown by drawn inserts, each
-// key made between its neighbours (None at an end), is valid and strictly
-// increasing after every insert. The draws reach the start, the end and
-// every gap, so keys grow long where the inserts crowd.
 law BetweenIsStrictlyBetween(at []int) {
 	let mut keys = []string{}
 	for x in at {
@@ -57,12 +42,8 @@ law BetweenIsStrictlyBetween(at []int) {
 	true
 }
 
-// After is a key after lo.
 func After(lo string) string { mid(lo, None) }
 
-// mid is a key after a (where "" is the start) and before b. a is padded
-// with the smallest digit; the keys share b's prefix as far as a matches
-// it, and differ in the first digit after it.
 func mid(a string, b Option[string]) string {
 	match b {
 	case Some[string] as hb:
@@ -103,7 +84,6 @@ func mid(a string, b Option[string]) string {
 	digit(da) + mid(rest, None)
 }
 
-// digitAt is the digit of s at i, or 0 past its end.
 func digitAt(s string, i int) int {
 	if i >= len(s) {
 		return 0
@@ -113,8 +93,6 @@ func digitAt(s string, i int) int {
 
 func digit(d int) string { Digits[d : d+1] }
 
-// Valid is whether k is a key: not empty, every byte a digit, and not
-// ending in "0".
 func Valid(k string) bool {
 	if k == "" || strings.HasSuffix(k, "0") {
 		return false

@@ -1,13 +1,3 @@
-// Package tree is flattree's plain twin: it reads JSON text (RFC 8259)
-// into a tree of values, one box per value, and writes a tree back as
-// text. It is examples/jsonparse's package json, unchanged but for its
-// name and Stats, and it is the reference that package flat is held to.
-// Parse fails with the offset, the line and the column of the first byte
-// that is not JSON. A number keeps its text; a string is its decoded
-// bytes, decoded as Go's encoding/json does: an invalid UTF-8 byte and a
-// lone surrogate escape are U+FFFD.
-
-// Value is a JSON value.
 type Value =
 	| Null{}
 	| Bool{B bool}
@@ -16,15 +6,10 @@ type Value =
 	| Array{Items []Value}
 	| Object{Members []Member}
 
-// Member is a name and its value, in the order of the text. An object may
-// name a key twice; both members stay.
 type Member { Key string, Val Value }
 
-// MaxDepth is how deep arrays and objects may nest, as in Go's
-// encoding/json: one more is a failure, not a stack overflow.
 let MaxDepth = 10000
 
-// Count is the number of values in v, v itself included.
 func Count(v Value) int {
 	match v {
 	case Array as a:
@@ -44,8 +29,6 @@ func Count(v Value) int {
 	}
 }
 
-// Depth is how deep v nests: 0 for a scalar, 1 for an array or object of
-// scalars.
 func Depth(v Value) int {
 	match v {
 	case Array as a:

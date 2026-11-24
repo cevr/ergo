@@ -1,28 +1,12 @@
-// A canvas's paint list (ui.Canvas, H5c) replayed on the window. The
-// list's paths are flattened to straight lines under the transforms in
-// effect: a fill is one rectangle when its path is a rectangle on the
-// axes, else spans of one DIP's height under the nonzero rule; a stroke's
-// contour is one Window stroke (StrokeBegin, StrokeTo, StrokeEnd), with
-// round caps and joins, which the window rasterizes once into a mask it
-// keeps while the points do not change; a clip is the box around
-// its transformed rectangle; an image is the window's, under the transform
-// in effect. The window has no path of its own to fill,
-// so a fill's edges are not smoothed.
-
 import ui
 import ui/layout
 
-// pt is a point in the window's DIPs.
 type pt { X float64, Y float64 }
 
-// pushed is what a PopPaint undoes: the transform before it, and whether
-// it opened a clip.
 type pushed { was ui.Affine, clip bool }
 
-// curveSteps is how many lines a quadratic or cubic segment becomes.
 let curveSteps = 16
 
-// paintCanvas replays ops in the canvas's box b, inside clip.
 func paintCanvas[S, E, D, F](d mut Driver[S, E, D, F], ops []ui.PaintOp, b layout.Box, clip layout.Box) needs go.Foreign {
 	let inner = cut(clip, b)
 	d.w.Clip(float64(inner.X), float64(inner.Y), float64(inner.W), float64(inner.H))
@@ -69,12 +53,10 @@ func paintCanvas[S, E, D, F](d mut Driver[S, E, D, F], ops []ui.PaintOp, b layou
 	d.w.Unclip()
 }
 
-// colorOf is c as 0xRRGGBBAA.
 func colorOf(c ui.Color) uint32 {
 	uint32(c.R)<<24 | uint32(c.G)<<16 | uint32(c.B)<<8 | uint32(c.A)
 }
 
-// compose is outer after inner: a point goes through inner, then outer.
 func compose(o ui.Affine, i ui.Affine) ui.Affine {
 	ui.Affine{
 		A: o.A*i.A + o.C*i.B,
@@ -88,8 +70,6 @@ func compose(o ui.Affine, i ui.Affine) ui.Affine {
 
 func apply(m ui.Affine, x float64, y float64) pt { pt{X: m.A*x + m.C*y + m.E, Y: m.B*x + m.D*y + m.F} }
 
-// scaleOf is how much m scales a length: the square root of its
-// determinant's size.
 func scaleOf(m ui.Affine) float64 {
 	let mut det = m.A*m.D - m.B*m.C
 	if det < 0 {
@@ -98,7 +78,6 @@ func scaleOf(m ui.Affine) float64 {
 	sqrt(det)
 }
 
-// sqrt is the square root of x >= 0 by Newton's method.
 func sqrt(x float64) float64 {
 	if x <= 0 {
 		return 0
@@ -114,11 +93,6 @@ func sqrt(x float64) float64 {
 	r
 }
 
-// strokePath sends path, under m, to the window width wide in color: each
-// contour flatten would make one Window stroke, sent point by point as it
-// walks the path, with no contour built. A contour of one point is left
-// out, as flatten leaves it out: a stroke begins with a contour's second
-// point.
 func strokePath[S, E, D, F](d mut Driver[S, E, D, F], path ui.Path, m ui.Affine, width float64, color uint32) needs go.Foreign {
 	let mut c = contour{n: 0, first: pt{X: 0, Y: 0}, width: width, color: color}
 	let mut at = pt{X: 0, Y: 0}
@@ -156,13 +130,8 @@ func strokePath[S, E, D, F](d mut Driver[S, E, D, F], path ui.Path, m ui.Affine,
 	let _ = end(d, c)
 }
 
-// contour is the contour strokePath walks: how many points it has, its
-// first, which begins its stroke with the second, and the stroke's width
-// and color.
 type contour { n int, first pt, width float64, color uint32 }
 
-// add is c with point p, sent to the window: the contour's stroke begins
-// with its second point.
 func add[S, E, D, F](d mut Driver[S, E, D, F], c contour, p pt) contour needs go.Foreign {
 	if c.n == 0 {
 		return contour{..c, n: 1, first: p}
@@ -175,7 +144,6 @@ func add[S, E, D, F](d mut Driver[S, E, D, F], c contour, p pt) contour needs go
 	contour{..c, n: c.n + 1}
 }
 
-// end ends c's stroke, if it began, and is the next contour's start.
 func end[S, E, D, F](d mut Driver[S, E, D, F], c contour) contour needs go.Foreign {
 	if c.n > 1 {
 		d.w.StrokeEnd()
@@ -183,8 +151,6 @@ func end[S, E, D, F](d mut Driver[S, E, D, F], c contour) contour needs go.Forei
 	contour{..c, n: 0}
 }
 
-// flatten is path's contours as lines under m, each from its MoveTo; a
-// ClosePath ends its contour at the contour's first point.
 func flatten(path ui.Path, m ui.Affine) [][]pt {
 	let mut out = [][]pt{}
 	let mut cur = []pt{}
@@ -233,7 +199,6 @@ func flatten(path ui.Path, m ui.Affine) [][]pt {
 	out
 }
 
-// bounds is the box around every point of cs.
 func bounds(cs [][]pt) (pt, pt) {
 	let mut lo = pt{X: 0, Y: 0}
 	let mut hi = pt{X: 0, Y: 0}
@@ -252,7 +217,6 @@ func bounds(cs [][]pt) (pt, pt) {
 	(lo, hi)
 }
 
-// axisRect is whether cs is one rectangle with sides on the axes.
 func axisRect(cs [][]pt) bool {
 	if len(cs) != 1 {
 		return false
@@ -272,10 +236,8 @@ func axisRect(cs [][]pt) bool {
 	true
 }
 
-// crossing is where a contour's edge crosses a scan line, and which way.
 type crossing { x float64, wind int }
 
-// fillPath fills the contours cs with color, inside clip.
 func fillPath[S, E, D, F](d mut Driver[S, E, D, F], cs [][]pt, color uint32, clip layout.Box) needs go.Foreign {
 	if len(cs) == 0 {
 		return
@@ -310,7 +272,6 @@ func fillPath[S, E, D, F](d mut Driver[S, E, D, F], cs [][]pt, color uint32, cli
 	}
 }
 
-// insert puts c into xs, which is in order of x.
 func insert(xs []crossing, c crossing) []crossing {
 	let mut out = xs.Append(c)
 	let mut i = len(out) - 1
@@ -333,12 +294,8 @@ func ceil(x float64) int {
 	if float64(i) < x { i + 1 } else { i }
 }
 
-// shown is a color at a place.
 type shown { at pt, color uint32 }
 
-// canvasProbe is where a canvas's last op shows its color: when the last
-// op that is not a PopPaint is an opaque fill, the centre of its path's
-// box (the agreement apps' fills are convex), in the window's DIPs.
 func canvasProbe(ops []ui.PaintOp, b layout.Box) Option[shown] {
 	let mut m = ui.Translate(float64(b.X), float64(b.Y))
 	let mut stack = []ui.Affine{}

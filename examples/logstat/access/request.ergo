@@ -1,16 +1,6 @@
-// Package access is the domain of a web server's access log: one
-// Request per line, in the combined format cut to the fields logstat
-// reads, with the time the request took at the end:
-//
-//	203.0.113.9 - - [08/Nov/2026:10:00:00 +0000] "GET /a?b=1 HTTP/1.1" 200 512 0.123
-//
-// Parse reads a line and fails with the column of the first field it
-// cannot read; Format writes a Request back as a line.
-
 import strings
 import time
 
-// Request is one line of the log.
 type Request {
 	Addr   string,
 	At     time.Time,
@@ -22,9 +12,6 @@ type Request {
 	Micros int,
 }
 
-// ColumnIsInTheLine: a line that does not parse fails at a column of
-// the line, or just after its end: any line, and the line of r made
-// Valid and damaged at i, j and cut.
 law ColumnIsInTheLine(line string, r Request, i int, j int, cut int) {
 	for l in []string{line, Damaged(Plain(r), i, j, cut)} {
 		let c = column(l)
@@ -35,11 +22,8 @@ law ColumnIsInTheLine(line string, r Request, i int, j int, cut int) {
 	true
 }
 
-// inLine reports whether column is a column of line or the one after it.
 func inLine(column int, line string) bool { column >= 1 && column <= len(line)+1 }
 
-// column is the column a failure of Parse of line names, or 0 when the
-// line parses.
 func column(line string) int {
 	let _ = Parse(line) catch {
 	case err:
@@ -48,7 +32,6 @@ func column(line string) int {
 	0
 }
 
-// Class is the class of a status code, by its first digit.
 type Class = Informational | Success | Redirection | ClientError | ServerError | Unknown
 
 type Informational {}
@@ -58,10 +41,8 @@ type ClientError {}
 type ServerError {}
 type Unknown {}
 
-// Classes are the classes in the order a report lists them.
 let Classes = []Class{Informational, Success, Redirection, ClientError, ServerError, Unknown}
 
-// ClassOf is the class of status.
 func ClassOf(status int) Class {
 	match status / 100 {
 	case 1:
@@ -79,7 +60,6 @@ func ClassOf(status int) Class {
 	}
 }
 
-// ClassName is the name a report gives c.
 func ClassName(c Class) string {
 	match c {
 	case Informational:
@@ -97,7 +77,6 @@ func ClassName(c Class) string {
 	}
 }
 
-// Path is the target of r without its query.
 func Path(r Request) string {
 	let q = strings.Index(r.Target, "?")
 	if q < 0 { r.Target } else { strings.Slice(r.Target, 0, q) }

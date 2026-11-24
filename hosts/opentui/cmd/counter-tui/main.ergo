@@ -1,13 +1,3 @@
-// counter-tui is examples/counter-gui in a terminal: the example's model
-// and view (a required Ergo module, hosts/opentui/go.mod) on the OpenTUI
-// driver. It is the only place that chooses: the terminal and the live
-// clock, or, with -headless, a screen with no terminal that plays a
-// script from standard input and prints what the example's own binary
-// prints.
-//
-//	counter-tui                 run in the terminal (Ctrl+C quits)
-//	counter-tui -headless < s   play the script s through the screen's input
-
 import actor
 import ergo.local/prototype/examples/countergui/counter
 import ergo.local/prototype/examples/countergui/script
@@ -29,7 +19,6 @@ func main() fails os.Exit needs Ambient | go.Foreign {
 	with context { Scheduler: NewLiveScheduler(), term.Terminal: term.NewHost() } {
 		let a = actor.StartMachine(counter.Counter{}, 8, func(c counter.Count) {})
 		tui.RunTerminal(a, view.View, tui.DefaultOptions()) catch {
-		// ergo-lint-disable-next-line silent-catch -- the app stopped: the program ends as the example's own binary does
 		case actor.Stopped:
 		case term.NotTerminal:
 			return os.Exit{Code: 1, Message: "counter-tui: standard input is not a terminal (try -headless)"}
@@ -41,10 +30,6 @@ func main() fails os.Exit needs Ambient | go.Foreign {
 	}
 }
 
-// headless plays the script on standard input through a screen with no
-// terminal, 45 by 14 cells (the window of counter-gui at 8 by 16 DIPs a
-// cell): a tap is a mouse press and release at the node's first cell. It
-// prints the count after each step.
 func headless() fails os.Exit needs Ambient | go.Foreign {
 	let text = io.NewStdin().ReadAll() catch {
 	case io.ReadFailed:

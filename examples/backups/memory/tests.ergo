@@ -1,11 +1,5 @@
-// ergo test runs the laws of backup.Backups here, against Log (NewLog), over
-// generated commands. These properties check them again over scripts
-// drawn from a seed, which reach accepted commands far more often: each
-// command of a script is sent in turn, and each law is checked after it.
-
 import backups/backup
 
-// sent is the events and the rejection's name of c, sent to the store.
 func sent(c backup.Command) ([]backup.Event, string) needs backup.Backups {
 	let events = backup.Backups.Send(c) catch {
 	case backup.UnknownBackup:
@@ -60,8 +54,6 @@ test ReplayRebuildsStateHolds(seed int) {
 	}
 }
 
-// The store records what the reference records: Simulate's log of each
-// backup is the store's history of it.
 test TheStoreAgreesWithTheReference(seed int) {
 	let script = backup.Script(seed, 40)
 	let log = backup.Simulate(script)

@@ -1,4 +1,3 @@
-// uptime prints nanoseconds since its entry sampled the host clock.
 import go time
 import gointerop/uptime
 

@@ -1,10 +1,3 @@
-// The kv.Store laws on the real disk: onDisk binds a Log over
-// fs.NewTestHost, the host file system confined to a fresh folder for
-// each case (TestAmbient), so every law case writes, renames and reads
-// kv.log on the host, as the binary does, and no case sees another's log.
-// fstest.Confined's laws state the confinement itself: a write out of the
-// folder is Denied, and each case starts in an empty one.
-
 import fs
 import fstest
 import kvstore/kv
@@ -15,8 +8,6 @@ let onDisk = context needs TestAmbient {
 	fstest.Confined: fstest.NewFolder(),
 }
 
-// The store is the file on the disk: what a Log wrote is in kv.log, in
-// the case's folder, after a compaction too.
 test TheLogIsOnTheDisk {
 	with onDisk {
 		try kv.Store.Put("lang", "Ergo")

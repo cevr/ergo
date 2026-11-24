@@ -1,8 +1,3 @@
-// The saga's stories, on the desk over the memory store, and its law as
-// a property test. A law can bind a context, but a law in package keeper
-// that binds memory.NewLog() would make the domain import its provider, so
-// EveryBackupSettles is a test only.
-
 import backups/memory
 import backups/backup
 
@@ -12,7 +7,6 @@ func plan(id string) backup.Command {
 	backup.Plan{Backup: id, Host: "alpha", Files: []backup.File{small}}
 }
 
-// verified reports whether the outcomes record a verify.
 func verified(outcomes []Outcome) bool {
 	for o in outcomes {
 		match o {
@@ -62,9 +56,6 @@ test AnAbortedBackupEndsItsSaga {
 	}
 }
 
-// EveryBackupSettles: run a drawn script a minute per command, then let
-// every deadline pass. No backup is left open or stored: each is verified,
-// aborted, or never planned.
 test EveryBackupSettlesHolds(seed int) {
 	with context { backup.Backups: memory.NewLog() } {
 		let mut d = Open()

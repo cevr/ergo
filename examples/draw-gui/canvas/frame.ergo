@@ -1,14 +1,7 @@
-// A frame as text: what a window over the tool shows, written so a
-// headless script can compare it byte for byte. The first line is the
-// status; then the paint list: each shape that the screen shows, in paint
-// order, in screen units.
-
 import strings
 
-// Screen is the size of the window, in screen units.
 let Screen = Point{X: 800, Y: 600}
 
-// Frame is the lines of s's window.
 func Frame(s State) []string {
 	let c = CanvasOf(s)
 	let mut out = []string{Status(s)}
@@ -23,7 +16,6 @@ func Frame(s State) []string {
 	out
 }
 
-// Paint is the paint list's line of one shape, in screen units.
 func Paint(v View, p Placed) string {
 	let head = "\(p.Id) L\(p.Layer) "
 	match p.Shape {
@@ -41,7 +33,6 @@ func Paint(v View, p Placed) string {
 
 func pair(p Point) string { "\(p.X),\(p.Y)" }
 
-// Status is the first line of a frame.
 func Status(s State) string {
 	let c = CanvasOf(s)
 	let mut ids = []string{}
@@ -62,7 +53,6 @@ func Status(s State) string {
 	}
 }
 
-// ToolName is the script's name of a tool.
 func ToolName(k Kind) string {
 	match k {
 	case PenTool:
@@ -78,7 +68,6 @@ func ToolName(k Kind) string {
 	}
 }
 
-// ToolNamed is the tool of a script's name.
 func ToolNamed(name string) Option[Kind] {
 	for k in []Kind{PenTool, RectTool, EllipseTool, LineTool, SelectTool} {
 		if ToolName(k) == name {

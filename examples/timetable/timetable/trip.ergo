@@ -1,16 +1,8 @@
-// A trip: one service on one date, from boarding to arrival, as a
-// machine over the clock's ticks and an operator's delays and
-// cancellations. Its states carry the times still to come, so a delay
-// moves them and the step reads no clock.
-
 import machines
 import time
 
-// BoardingOpens is how long before it leaves a train takes passengers.
 let BoardingOpens = 20m
 
-// Leg is where a trip is: Due holds the instant of each stop still to
-// come, the next first.
 type Scheduled { Due []time.Time }
 type Boarding { Due []time.Time }
 type Running { Next int, Due []time.Time }
@@ -18,14 +10,11 @@ type Arrived { At time.Time }
 type Cancelled { Reason string }
 type Leg = Scheduled | Boarding | Running | Arrived | Cancelled
 
-// Cue is what reaches a trip: the clock at an instant, a delay of the
-// rest of the trip, a cancellation.
 type Tick { At time.Time }
 type Delay { By duration }
 type Cancel { Reason string }
 type Cue = Tick | Delay | Cancel
 
-// Notice is what a trip announces as it moves.
 type BoardingOpen { At time.Time }
 type LeftFirst { At time.Time }
 type Called { Stop int, At time.Time }
@@ -34,15 +23,8 @@ type Late { By duration }
 type Withdrawn { Reason string }
 type Notice = BoardingOpen | LeftFirst | Called | Reached | Late | Withdrawn
 
-// Plan is the trip's first state: scheduled at calls, the instant of each
-// stop, first to last (Calls).
 func Plan(calls []time.Time) Leg { Scheduled{Due: calls} }
 
-// Step is the trip. A tick at or after the next instant moves it on, one
-// stop at a time: boarding opens BoardingOpens before it leaves, it
-// leaves, it calls at each stop, it arrives at the last. A delay moves
-// every instant still to come; one of no time, or after arrival, is
-// rejected. A train is cancelled before it leaves, never on the way.
 func Step(l Leg, c Cue) Decision[Leg, Notice] {
 	match (l, c) {
 	case (Scheduled as s, Tick as t):
@@ -91,7 +73,6 @@ func Step(l Leg, c Cue) Decision[Leg, Notice] {
 	}
 }
 
-// later is due with each instant moved by d.
 func later(due []time.Time, d duration) []time.Time {
 	let mut out = []time.Time{}
 	for t in due {
@@ -100,14 +81,11 @@ func later(due []time.Time, d duration) []time.Time {
 	out
 }
 
-// Trip is one trip as a machine; its input is the instants of its calls.
 type Trip machine[Leg, Cue] {
 	initial: Plan,
 	step:    Step,
 }
 
-// Waits is the instant l waits for, the one a tick must reach to move it
-// on; an ended trip waits for none.
 func Waits(l Leg) Option[time.Time] {
 	match l {
 	case Scheduled as s:
@@ -121,7 +99,6 @@ func Waits(l Leg) Option[time.Time] {
 	}
 }
 
-// Name is the word for where l is.
 func Name(l Leg) string {
 	match l {
 	case Scheduled:
@@ -137,8 +114,6 @@ func Name(l Leg) string {
 	}
 }
 
-// progress is l's place on the way: scheduled, boarding, past each stop,
-// at the end; cancelled is an end too.
 func progress(l Leg) int {
 	match l {
 	case Scheduled:
@@ -154,8 +129,6 @@ func progress(l Leg) int {
 	}
 }
 
-// lawCalls is a trip of two to four stops from an instant s seconds from
-// 2026, each leg a whole number of minutes.
 func lawCalls(s int64, legs []int64) []time.Time {
 	let mut t = time.Unix(1767225600+within(s, 0, 315360000), 0)
 	let mut out = []time.Time{t}
@@ -169,8 +142,6 @@ func lawCalls(s int64, legs []int64) []time.Time {
 	out
 }
 
-// lawCue is a cue at an instant up to a day and a half from the trip's
-// start, a delay of up to two hours (none when 0), or a cancellation.
 func lawCue(start time.Time, k int64) Cue {
 	match within(k, 0, 9) {
 	case 0:
@@ -182,7 +153,6 @@ func lawCue(start time.Time, k int64) Cue {
 	}
 }
 
-// NeverGoesBack: no cue moves a trip back, and an ended trip stays ended.
 law NeverGoesBack(s int64, legs []int64, cues []int64) {
 	let calls = lawCalls(s, legs)
 	let mut l = Plan(calls)
@@ -196,9 +166,6 @@ law NeverGoesBack(s int64, legs []int64, cues []int64) {
 	true
 }
 
-// TicksAtEachCallArrive: ticking at each instant of the trip, in order,
-// opens boarding, leaves, calls at each stop between and arrives at the
-// last instant, with one notice for each.
 law TicksAtEachCallArrive(s int64, legs []int64) {
 	let calls = lawCalls(s, legs)
 	let mut ticks = []Cue{Tick{At: time.Add(calls[0], -BoardingOpens)}}
@@ -222,8 +189,6 @@ law TicksAtEachCallArrive(s int64, legs []int64) {
 	}
 }
 
-// DelayMovesTheRest: a delay of d moves every instant still to come by d
-// and keeps where the trip is.
 law DelayMovesTheRest(s int64, legs []int64, k int64, m int64) {
 	let calls = lawCalls(s, legs)
 	let by = time.Times(1m, int(within(m, 1, 600)))
@@ -259,8 +224,6 @@ law DelayMovesTheRest(s int64, legs []int64, k int64, m int64) {
 	true
 }
 
-// CancelOnlyBeforeLeaving: a cancellation ends a trip that has not left
-// and is refused once it runs.
 law CancelOnlyBeforeLeaving(s int64, legs []int64, k int64) {
 	let calls = lawCalls(s, legs)
 	let mut l = Plan(calls)

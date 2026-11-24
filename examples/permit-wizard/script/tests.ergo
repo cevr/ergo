@@ -4,8 +4,6 @@ import permitwizard/screen
 import time
 import ui
 
-// tourToFiling is cases/tour's script up to its `stats` line: the walk
-// from an overnight trip to a filed permit.
 let tourToFiling = []string{
 	"click Continue", "click Continue", "click Back", "click Back",
 	"check Day trip", "click Continue", "click Back",
@@ -15,12 +13,6 @@ let tourToFiling = []string{
 	"click File permit · $20.00", "check Accept the park rules", "click File permit · $20.00",
 }
 
-// TourWorkIsBounded is the tour's work guard (STATS-GUARD): the filing
-// click's pass makes the tour's ops (3 insert, 12 remove, 3 set) running
-// at most 27 nodes and 4 component groups and visiting at most 9, as
-// measured at main 500a4577d. The tour's golden prints only the ops;
-// these counters move with the lowering and std ui, so the bounds may
-// only fall: lower them when a change lowers the work.
 test TourWorkIsBounded {
 	let clock = time.NewManual(0)
 	with context { Scheduler: clock } {

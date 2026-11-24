@@ -1,19 +1,9 @@
-// router-model plays a script of router signals and requests read from
-// stdin and prints what the server does. Package route is the route table
-// and the server machine, all pure; this binary reads the script, which is
-// the only part that needs a capability.
-//
-// The script's lines are a signal (`begin`, `end`, `reload`, `loaded`,
-// `drain`, `halt`) or a request `get|put|delete PATH`, which the table
-// answers. A blank line or a line that starts with # is skipped.
-
 import io
 import machines
 import os
 import routermodel/route
 import strings
 
-// BadLine is a line the script cannot read.
 type BadLine { Line int, Why string }
 
 func signalOf(n int, word string) route.Signal fails BadLine {
@@ -48,7 +38,6 @@ func methodOf(word string) Option[route.Method] {
 	}
 }
 
-// told is what the step d prints.
 func told(d Decision[route.Server, route.Event]) string {
 	match d {
 	case Enter[route.Server] as e:
@@ -71,7 +60,6 @@ func told(d Decision[route.Server, route.Event]) string {
 	}
 }
 
-// play runs the script's lines and returns what it prints.
 func play(lines []string) []string fails BadLine {
 	let mut s route.Server = route.Serving{Gen: route.Blue, InFlight: 0}
 	let mut out = []string{}

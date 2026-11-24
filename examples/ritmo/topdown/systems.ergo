@@ -1,14 +1,7 @@
-// The game's systems, each a function from the world to the next world,
-// and the two schedules that run them in ritmo's order. A system's
-// signature is its access: no system needs Random or a clock, so none
-// can read one (ritmo's lint rules, checked here by the rows).
-
 import machines
 import rand
 import ritmo/ecs
 
-// Setup spawns the player, the walls and the pickups (ritmo's
-// setupWorldSchedule: SetupWorld, then applyDeferred).
 func Setup(w World) World {
 	let mut q = w.Queue.Append(ecs.Spawn[Draft]{Draft: Start})
 	for d in WallLayout {
@@ -20,17 +13,11 @@ func Setup(w World) World {
 	Apply(World{..w, Queue: q})
 }
 
-// Update is one fixed step on input c (ritmo's simulationSchedule):
-// capture the input, plan and make the player's move, focus and collect
-// a pickup, signal the machines, then apply the queued commands and
-// commit the machines.
 func Update(w World, c Controls) World {
 	let captured = World{..w, Tick: w.Tick + 1, Input: c}
 	Commit(Apply(Signal(Collect(Aim(Move(Plan(captured)))))))
 }
 
-// Plan sets the player's velocity from the input: Speed along an axis,
-// Diagonal along each of two (ritmo's PlanPlayerVelocity).
 func Plan(w World) World {
 	match PlayerOf(w) {
 	case None:
@@ -42,8 +29,6 @@ func Plan(w World) World {
 	}
 }
 
-// Move moves the player one step of its velocity, one axis at a time,
-// stopping at each wall it would enter (ritmo's MovePlayer).
 func Move(w World) World {
 	match PlayerOf(w) {
 	case None:
@@ -62,9 +47,6 @@ func Move(w World) World {
 	}
 }
 
-// Aim focuses the nearest pickup in its reach, or none (ritmo's
-// UpdateFocusedCollectable). Of two at one distance the first spawned
-// wins.
 func Aim(w World) World {
 	match PlayerOf(w) {
 	case None:
@@ -89,10 +71,6 @@ func Aim(w World) World {
 	}
 }
 
-// Collect collects the focused pickup when interact went down: it
-// queues the pickup's despawn and counts it (ritmo's
-// CollectFocusedCollectable). A focus on a pickup already gone is only
-// cleared.
 func Collect(w World) World {
 	if !w.Input.Interact {
 		return w
@@ -108,8 +86,6 @@ func Collect(w World) World {
 	}
 }
 
-// Signal queues the facing and the gait signals of the player's
-// velocity (ritmo's ResolveFacing and ResolveLocomotion).
 func Signal(w World) World {
 	match PlayerOf(w) {
 	case None:
@@ -120,8 +96,6 @@ func Signal(w World) World {
 	}
 }
 
-// Apply makes the queued commands, in the order they were queued
-// (ritmo's applyDeferred).
 func Apply(w World) World {
 	let mut at = World{..w, Queue: []ecs.Command[Draft]{}}
 	for c in w.Queue {
@@ -135,8 +109,6 @@ func Apply(w World) World {
 	at
 }
 
-// Commit steps each machine on its queued signal (ritmo's
-// applyStateTransitions).
 func Commit(w World) World {
 	let facing = match w.TurnQueued {
 	case Some[Turn] as t:
@@ -153,10 +125,8 @@ func Commit(w World) World {
 	World{..w, Facing: facing, Gait: gait, TurnQueued: None, StepQueued: None}
 }
 
-// Block is a wall's box: its centre and size.
 type Block { At Vec, Box Size }
 
-// WallsOf is every wall's box, in spawn order.
 func WallsOf(w World) []Block {
 	let mut out = []Block{}
 	for e in w.Walls.Ents {
@@ -165,15 +135,10 @@ func WallsOf(w World) []Block {
 	out
 }
 
-// Overlaps reports whether two centred boxes overlap; touching edges do
-// not (ritmo's intersects).
 func Overlaps(a Vec, s Size, b Vec, t Size) bool {
 	abs(a.X-b.X)*2 < s.W+t.W && abs(a.Y-b.Y)*2 < s.H+t.H
 }
 
-// Across is the x the box at at reaches moving dx: inside the room, and
-// against the near side of each wall it would enter (ritmo's
-// resolveHorizontalMovement).
 func Across(at Vec, dx int, box Size, walls []Block) int {
 	if dx == 0 {
 		return at.X
@@ -189,7 +154,6 @@ func Across(at Vec, dx int, box Size, walls []Block) int {
 	clamp(x, half, WorldWidth-half)
 }
 
-// Along is Across for y (ritmo's resolveVerticalMovement).
 func Along(at Vec, dy int, box Size, walls []Block) int {
 	if dy == 0 {
 		return at.Y
@@ -209,7 +173,6 @@ func clamp(n int, lo int, hi int) int {
 	if n < lo { lo } else if n > hi { hi } else { n }
 }
 
-// Root is the square root of n rounded down, for n of 0 or more.
 func Root(n int) int {
 	if n < 2 {
 		return n
@@ -226,15 +189,6 @@ func Root(n int) int {
 	x
 }
 
-// ritmo's invariants (integration/top-down/invariants.ts) and its fuzzer
-// (fuzz.ts) as laws: each plays 400 ticks of input drawn from a seeded
-// Random and checks every world on the way. ergo test runs each over
-// many seeds and prints a failing seed's replay.
-
-// Fuzz is n ticks of input drawn from Random: a direction on each axis
-// and, one tick in four, interact. An input is held for 1 to 30 ticks,
-// as a person holds a key, so the walk reaches the walls and the
-// pickups.
 func Fuzz(n int) []Controls needs Random {
 	let mut out = []Controls{}
 	for _ in 0..n {
@@ -249,7 +203,6 @@ func Fuzz(n int) []Controls needs Random {
 	out[0:n]
 }
 
-// Play is the world after each tick of inputs, from the start.
 func Play(inputs []Controls) []World {
 	let mut w = Setup(Empty())
 	let mut out = []World{w}
@@ -260,15 +213,12 @@ func Play(inputs []Controls) []World {
 	out
 }
 
-// Run is the worlds of 400 ticks of fuzzed input from seed.
 func Run(seed int) []World {
 	with context { Random: rand.Seeded(uint64(seed)) } {
 		Play(Fuzz(400))
 	}
 }
 
-// PlayerStaysInTheWorld: the player's box is inside the room after
-// every tick (ritmo's PlayerInsideWorld, which checks the centre).
 law PlayerStaysInTheWorld(seed int) {
 	for w in Run(seed) {
 		match PlayerOf(w) {
@@ -285,8 +235,6 @@ law PlayerStaysInTheWorld(seed int) {
 	true
 }
 
-// NeverInsideAWall: no tick leaves the player's box overlapping a
-// wall's.
 law NeverInsideAWall(seed int) {
 	for w in Run(seed) {
 		match PlayerOf(w) {
@@ -305,9 +253,6 @@ law NeverInsideAWall(seed int) {
 	true
 }
 
-// CollectedMatchesTheRoom: the count of collected pickups is the
-// pickups gone from the room, never more than there were (ritmo's
-// CollectedAtMostTotal, made exact).
 law CollectedMatchesTheRoom(seed int) {
 	for w in Run(seed) {
 		if w.Collected > w.Total || w.Collected+w.Pickups.Size() != w.Total {
@@ -317,7 +262,6 @@ law CollectedMatchesTheRoom(seed int) {
 	true
 }
 
-// FocusIsInReach: a focused pickup is in the room and within its reach.
 law FocusIsInReach(seed int) {
 	for w in Run(seed) {
 		match w.Focus {
@@ -331,9 +275,6 @@ law FocusIsInReach(seed int) {
 	true
 }
 
-// MachinesFollowTheWalk: after a tick, the gait walks exactly when the
-// player has a velocity, and a tick that moves along one axis more than
-// the other faces that way.
 law MachinesFollowTheWalk(seed int) {
 	for w in Run(seed) {
 		match PlayerOf(w) {

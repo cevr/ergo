@@ -1,28 +1,11 @@
-// Package board is the domain of the sudoku solver: a grid of 81 cells,
-// the rules a solution keeps, and the contract of a solver. It is pure.
-// Cells are numbered 0 to 80, row by row; a cell holds 0 when it is
-// empty, else a digit from 1 to 9.
-
 import strings
 
-// Grid is the 81 cells of a sudoku. Its field is unexported, so only this
-// package builds one, through Parse and With: outside board, a Grid
-// always holds cells of 0 to 9. The 81 cells are a fixed array, a value:
-// a copy of a Grid copies its cells, and the length is the type's (196y,
-// G-ex-e-7 closed).
 type Grid { cells [81]int }
 
-// The failures of Parse.
-
-// BadLength is a text with fewer or more than 81 cells.
 type BadLength { Cells int }
 
-// BadCell is a byte that is not a digit, "." or "0".
 type BadCell { At int, Text string }
 
-// Parse reads text as a grid: 81 cells, each a digit 1 to 9, or "." or
-// "0" for an empty cell. Spaces, line feeds and "|", "-", "+" between
-// cells are layout and are skipped.
 func Parse(text string) Grid fails BadLength | BadCell {
 	let mut cells [81]int
 	let mut n = 0
@@ -45,20 +28,14 @@ func Parse(text string) Grid fails BadLength | BadCell {
 	Grid{cells: cells}
 }
 
-// At is the value of cell i, 0 to 80: 0 when it is empty.
 func At(g Grid, i int) int { g.cells[i] }
 
-// With is g with cell i set to v, a digit 1 to 9 or 0 to empty it, in a
-// new grid.
 func With(g Grid, i int, v int) Grid {
 	let mut cells = g.cells
 	cells[i] = v
 	Grid{cells: cells}
 }
 
-// OfCells is the grid of 81 values, each 0 to 9. A solver of another
-// package builds its answer so; it fails with BadLength or BadCell as
-// Parse does when cells are not 81 values from 0 to 9.
 func OfCells(cells []int) Grid fails BadLength | BadCell {
 	if len(cells) != 81 {
 		return BadLength{Cells: len(cells)}
@@ -73,11 +50,8 @@ func OfCells(cells []int) Grid fails BadLength | BadCell {
 	Grid{cells: out}
 }
 
-// Cells is the 81 values of g, in a new slice: a slice of an array is a
-// copy of its elements.
 func Cells(g Grid) []int { g.cells[0:81] }
 
-// Filled is the number of cells of g that hold a digit.
 func Filled(g Grid) int {
 	let mut n = 0
 	for c in g.cells {
@@ -88,7 +62,6 @@ func Filled(g Grid) int {
 	n
 }
 
-// Line is g in 81 bytes, "." for an empty cell: the form Parse reads.
 func Line(g Grid) string {
 	let mut out = strings.NewBuilder()
 	out.Grow(81)
@@ -98,13 +71,11 @@ func Line(g Grid) string {
 	out.String()
 }
 
-// LineRoundTrip: a grid's line parses back to the grid.
 law LineRoundTrip(seed int, blanks int) {
 	let p = Puzzle(seed, if blanks < 0 { 0 } else { blanks % 82 })
 	try Parse(Line(p)) == p
 }
 
-// Picture is g as 11 lines of text, with a rule between boxes.
 func Picture(g Grid) []string {
 	let mut out = []string{}
 	for r in 0..9 {

@@ -1,37 +1,14 @@
-// Package content reads the journal's entries from files: one note a
-// file, entries/SLUG.txt, read one line at a time by a machine whose
-// state is the part of the note being read.
-//
-//	title: A walk to the marsh
-//	day: 2026-10-03
-//	related: heron-count, first-frost
-//
-//	The first paragraph, which may run
-//	over several lines.
-//
-//	The second paragraph.
-//
-// The head is key: value lines up to the first blank line; title and day
-// are required, related is optional. Each paragraph after it is its lines
-// joined by a space.
-
 import fieldnotes/journal
 import fs
 import strconv
 import strings
 
-// BadLine is a line of a note that cannot be read; No counts from 1, and
-// 0 is the end of the note.
 type BadLine { No int, Reason string }
 
-// Part is where the reader is: in the head, or in the body with the
-// lines of the paragraph it is reading. Each holds the entry read so far.
 type Part = Head{E journal.Entry} | Body{E journal.Entry, Lines []string}
 
-// Signal is a line of the note, or its end.
 type Signal = Line{No int, Text string} | End{}
 
-// Reader reads a note one line at a time.
 type Reader machine[Part, Signal] {
 	initial: start(""),
 	step:    decide,
@@ -41,8 +18,6 @@ func start(slug string) Part {
 	Head{E: journal.Entry{Slug: slug, Title: "", Day: "", Body: []string{}, Related: []string{}}}
 }
 
-// Step reads one line. A blank line after a complete head opens the
-// body; within the body a blank line ends the current paragraph.
 func Step(p Part, l Line) Part fails BadLine {
 	let text = strings.TrimSpace(l.Text)
 	match p {
@@ -60,8 +35,6 @@ func Step(p Part, l Line) Part fails BadLine {
 	}
 }
 
-// Finish returns the entry, keeping the final paragraph even without a
-// blank line. A note that ends in its head still needs a title and a day.
 func Finish(p Part) journal.Entry fails BadLine {
 	match p {
 	case Head as h:
@@ -87,7 +60,6 @@ func decide(p Part, s Signal) Decision[Part, journal.Entry] fails BadLine {
 	}
 }
 
-// headDone fails when the head e ends at line no without a title or a day.
 func headDone(e journal.Entry, no int) fails BadLine {
 	if e.Title == "" {
 		return BadLine{No: no, Reason: "the note has no title line"}
@@ -97,7 +69,6 @@ func headDone(e journal.Entry, no int) fails BadLine {
 	}
 }
 
-// field is e with the head line l read into it.
 func field(e journal.Entry, l Line) journal.Entry fails BadLine {
 	let h = match strings.Cut(l.Text, ":") {
 	case Some[strings.Halves] as h:
@@ -134,8 +105,6 @@ func field(e journal.Entry, l Line) journal.Entry fails BadLine {
 	}
 }
 
-// paragraph is e with lines, joined by a space, as its next paragraph;
-// no lines add none.
 func paragraph(e journal.Entry, lines []string) journal.Entry {
 	if len(lines) == 0 {
 		return e
@@ -143,8 +112,6 @@ func paragraph(e journal.Entry, lines []string) journal.Entry {
 	journal.Entry{..e, Body: e.Body.Append(strings.Join(lines, " "))}
 }
 
-// IsDay is whether s is a day as YYYY-MM-DD writes it: four digits, a
-// dash, two digits, a dash, two digits.
 func IsDay(s string) bool {
 	if len(s) != 10 || s[4] != '-' || s[7] != '-' {
 		return false
@@ -157,7 +124,6 @@ func IsDay(s string) bool {
 	true
 }
 
-// Read is the entry of slug that text holds.
 func Read(slug string, text string) journal.Entry fails BadLine {
 	let mut p = start(slug)
 	let mut no = 0
@@ -168,8 +134,6 @@ func Read(slug string, text string) journal.Entry fails BadLine {
 	try Finish(p)
 }
 
-// Format is e as a note: Read(e.Slug, Format(e)) is e when e's title,
-// day and paragraphs are each one line of text (law FormatThenRead).
 func Format(e journal.Entry) string {
 	let mut lines = []string{"title: " + e.Title, "day: " + e.Day}
 	if len(e.Related) > 0 {
@@ -182,9 +146,6 @@ func Format(e journal.Entry) string {
 	strings.Join(lines, "\n") + "\n"
 }
 
-// Note is e made a note Format can write and Read read back: its title
-// and each paragraph one line of words (none empty), a day made from day,
-// and related slugs.
 func Note(e journal.Entry, day int) journal.Entry {
 	let title = strings.Join(strings.Fields(e.Title), " ")
 	let mut body = []string{}
@@ -208,8 +169,6 @@ func Note(e journal.Entry, day int) journal.Entry {
 	}
 }
 
-// FormatThenRead: a note Format writes reads back as the entry it was
-// written from.
 law FormatThenRead(e journal.Entry, day int) {
 	let n = Note(e, day)
 	let back = Read(n.Slug, Format(n)) catch {
@@ -219,12 +178,8 @@ law FormatThenRead(e journal.Entry, day int) {
 	journal.Same(back, n)
 }
 
-// BadNote is a note of the folder that cannot be read: its file, and the
-// line and reason.
 type BadNote { File string, No int, Reason string }
 
-// ReadFolder is the entries of the notes in the folder dir: each file
-// SLUG.txt, its name a slug. Other files are not notes and are skipped.
 func ReadFolder(dir string) []journal.Entry fails BadNote | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
 	let mut out = []journal.Entry{}
 	for name in try fs.Files.ReadDir(dir) {

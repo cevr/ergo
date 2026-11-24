@@ -1,15 +1,9 @@
-// The small apps of the agreement, as hosts/mygo's hostagree has them: a
-// counter with keys, a keyed list with deletes, a form of fields and
-// checks, and a load whose key changes (the pointer pad and the virtual
-// list are in pointer.ergo; the sketch comes with canvases, OT5).
-
 import ui
 
 func none[S, E](s S) Option[Timeout[E]] { None }
 
 func idle[S, E](s S) Option[func(send func(e E))] { None }
 
-// counter: a signal adds to the count; 0 resets it.
 func counterStep(s int, e int) Decision[int, int] {
 	if e == 0 {
 		return Enter[int]{Next: 0}
@@ -55,8 +49,6 @@ func counterView(f mut ui.Frame[int], s int) {
 	}
 }
 
-// shelf: rows by key; signal 0 adds one at the end, -1 one at the start
-// (an Insert before a row), k removes row k.
 type shelf { rows []int, next int }
 
 func shelfStep(s shelf, e int) Decision[shelf, int] {
@@ -95,8 +87,6 @@ func shelfMachine() Machine[shelf, int, int] {
 	Machine[shelf, int, int]{Initial: shelf{rows: []int{}, next: 1}, Step: shelfStep, After: none[shelf, int], Work: idle[shelf, int], Exit: func(s shelf) Option[func()] { None }}
 }
 
-// shelfView: row k's delete button is labelled "del k"; the list is 64
-// DIPs high (4 cells), so a tap on a row past it scrolls it into view.
 func shelfView(f mut ui.Frame[int], s shelf) {
 	ui.Column(f, ui.Plain()) {
 		ui.Text(f, "\(len(s.rows)) rows")
@@ -124,8 +114,6 @@ func shelfView(f mut ui.Frame[int], s shelf) {
 	}
 }
 
-// form: a name field, a done check, a send button, and the view's own
-// note field and bold toggle (cells of the frame, not of the app).
 type form { name string, done bool, sent int }
 
 type formEvent = Named{Text string} | Flipped{} | Sent{}
@@ -164,8 +152,6 @@ func formView(f mut ui.Frame[formEvent], s form) {
 	}
 }
 
-// load: "next" moves the key; the view loads the key's value, which comes
-// back as a negative signal.
 type chosen { key int, ready int }
 
 func chosenStep(s chosen, e int) Decision[chosen, int] {

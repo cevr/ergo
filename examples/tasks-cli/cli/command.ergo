@@ -1,24 +1,17 @@
-// Package cli is the command line of tasks-cli: its commands and flags, the
-// text and JSON it prints, the confirm prompt and the shell completions.
-
 import flag
 import strconv
 import strings
 import taskscli/tasks
 
-// Shell is a shell that completions are written for.
 type Shell = Bash{} | Zsh{} | Fish{}
 
-// Cmd is one command line of tasks.
 type Cmd = List{Which tasks.Which, Min tasks.Priority, JSON bool} | Create{Title string, Priority tasks.Priority, JSON bool} | Close{ID int, Yes bool, JSON bool} | Completion{Shell Shell}
 
-// ArgsRoundTrip: the command line Args writes parses back to the command.
 law ArgsRoundTrip(c Cmd) {
 	let s = Sane(c)
 	try Parse(Args(s)) == s
 }
 
-// Args is a command line that parses to c.
 func Args(c Cmd) []string {
 	match c {
 	case List as l:
@@ -47,8 +40,6 @@ func Args(c Cmd) []string {
 	}
 }
 
-// Sane is c as a command line can carry it: a title of words with single
-// spaces, and not empty.
 func Sane(c Cmd) Cmd {
 	match c {
 	case Create as n:
@@ -67,7 +58,6 @@ let titleArgs = flag.Remaining("title", "the title of the task, its words joined
 let idArg = flag.Arg("id", "the number of the task")
 let shellArg = flag.Arg("shell", "bash, zsh or fish")
 
-// Commands are the commands of tasks-cli, each parsed into a Cmd.
 let Commands = []flag.Command[Cmd]{
 	flag.Command[Cmd]{Name: "list", Usage: "list tasks, the most urgent first", Set: flag.Set{Name: "tasks-cli list", Usage: "", Flags: []flag.Flag{stateFlag, minFlag, jsonFlag}, Args: []flag.ArgSpec{}}, Build: buildList, Commands: []flag.Command[Cmd]{}},
 	flag.Command[Cmd]{Name: "create", Usage: "create a task", Set: flag.Set{Name: "tasks-cli create", Usage: "", Flags: []flag.Flag{priorityFlag, jsonFlag}, Args: []flag.ArgSpec{titleArgs}}, Build: buildCreate, Commands: []flag.Command[Cmd]{}},
@@ -75,13 +65,11 @@ let Commands = []flag.Command[Cmd]{
 	flag.Command[Cmd]{Name: "completion", Usage: "print the completion script of a shell", Set: flag.Set{Name: "tasks-cli completion", Usage: "", Flags: []flag.Flag{}, Args: []flag.ArgSpec{shellArg}}, Build: buildCompletion, Commands: []flag.Command[Cmd]{}},
 }
 
-// Parse reads args as a command line of tasks.
 func Parse(args []string) Cmd fails flag.Failure {
 	try flag.ParseCommand("tasks-cli", "tasks keeps a list of tasks in a file", Commands, args)
 }
 
 func buildList(v flag.Values) Cmd fails flag.Failure {
-	// A Choice reads a string, so each match needs a case _ (G-ex-c-6).
 	let which = match stateFlag.Get(v) {
 	case "closed":
 		tasks.ClosedOnly
@@ -123,7 +111,6 @@ func buildCompletion(v flag.Values) Cmd fails flag.Failure {
 	}
 }
 
-// priority is the priority of a name the parser has checked.
 func priority(name string) tasks.Priority {
 	match tasks.PriorityNamed(name) {
 	case Some[tasks.Priority] as p:
@@ -133,7 +120,6 @@ func priority(name string) tasks.Priority {
 	}
 }
 
-// text is the value of a required positional argument.
 func text(a flag.ArgSpec, v flag.Values) string {
 	match a.Get(v) {
 	case Some[string] as s:

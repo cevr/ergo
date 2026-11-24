@@ -1,20 +1,9 @@
-// Captures: what a match of a pattern with named groups records. The
-// record is the history of the match, every Open and Close of a group in
-// the order the match met them, so every occurrence of a repeated group
-// stays (Occurrences), and the last occurrence is a separate projection
-// (Last). A group that took no part in the match has no events; a group
-// that matched the empty text has an Open and a Close at one offset.
-
 import strings
 
-// Event is a group opening or closing at a byte offset of the text.
 type Event = Open{Name string, At int} | Close{Name string, At int}
 
-// History is the events of a match so far, the last first. It is never
-// changed, so two paths of a match share the events they have in common.
 type History = Start{} | Then{Before History, Event Event}
 
-// Events is the events of h, the first first.
 func Events(h History) []Event {
 	let mut back = []Event{}
 	let mut at = h
@@ -35,12 +24,8 @@ func Events(h History) []Event {
 	out
 }
 
-// Found is a match inside a text: the bytes from Start to End, and the
-// events of the match, at offsets of the whole text.
 type Found { Start int, End int, Events []Event }
 
-// ShowEvents is events as text, for messages: (X@1 for an Open of X at 1,
-// )X@3 for a Close.
 func ShowEvents(events []Event) string {
 	let mut out = ""
 	for e in events {
@@ -54,8 +39,6 @@ func ShowEvents(events []Event) string {
 	out
 }
 
-// ShowParse is the result of a parse with captures as text: "none", or
-// "match" and its events.
 func ShowParse(r Option[[]Event]) string {
 	match r {
 	case Some[[]Event] as s:
@@ -65,8 +48,6 @@ func ShowParse(r Option[[]Event]) string {
 	}
 }
 
-// ShowFound is the result of a find as text: "none", or the span and its
-// events.
 func ShowFound(r Option[Found]) string {
 	match r {
 	case Some[Found] as s:
@@ -76,11 +57,8 @@ func ShowFound(r Option[Found]) string {
 	}
 }
 
-// Occurrence is the text from Start to End that a group captured once.
 type Occurrence { Start int, End int }
 
-// Occurrences is every occurrence of the group name in events, in the
-// order they close. A group that took no part has none.
 func Occurrences(events []Event, name string) []Occurrence {
 	let mut opened = []int{}
 	let mut out = []Occurrence{}
@@ -100,9 +78,6 @@ func Occurrences(events []Event, name string) []Occurrence {
 	out
 }
 
-// Last is the last occurrence of the group name in events, what Go's
-// regexp reports for a repeated group, or None when the group took no
-// part.
 func Last(events []Event, name string) Option[Occurrence] {
 	let all = Occurrences(events, name)
 	if len(all) == 0 {
@@ -111,49 +86,22 @@ func Last(events []Event, name string) Option[Occurrence] {
 	Some{Value: all[len(all)-1]}
 }
 
-// The failures of Check: a tree whose captures are not defined. Each
-// names the text of the subtree it is about.
 type CaptureError = NullableRepeat | EmptyClass | DuplicateName | BadCount | ParallelGroups
 
-// NullableRepeat is a repeat whose operand matches the empty text: how
-// often it captured would be a choice of the engine.
 type NullableRepeat { Text string }
 
-// EmptyClass is a class that matches no byte.
 type EmptyClass { Text string }
 
-// DuplicateName is a second group of a name that an earlier group has.
-// Second is the second group's place among the groups in the order they
-// open, from 1, and Text is its text.
 type DuplicateName { Name string, Second int, Text string }
 
-// BadCount is a Count that Parse does not make: counts outside 0 to
-// 1000, a Max below its Min, copies of more than 4096 nodes, or an As
-// that is not its Counted.
 type BadCount { Text string }
 
-// ParallelGroups is a repeat whose operand holds two or more groups that
-// no group of the operand holds (patterns.md, Shapes 4): each occurrence
-// would split into parallel slices that lose which values went together.
-// Text is the repeat's text, Names the groups' names.
 type ParallelGroups { Text string, Names []string }
 
-// Pattern is a tree that Check accepted: each of its group names is
-// written once, no repeat's operand matches the empty text, every class
-// matches a byte, every Count is one Parse makes, and no repeat that may
-// run more than once holds two groups side by side. Only Check makes
-// one.
 type Pattern { tree Node }
 
-// Tree is the tree of p.
 func Tree(p Pattern) Node { p.tree }
 
-// Check is the Pattern of n, or the first reason its captures are not
-// defined. Two groups of one name are refused anywhere, across an Alt
-// too: (?<X>a)|(?<X>a) is refused at its second group, as patterns.md
-// (Diagnostics 1) and RC3's plan compiler refuse it. The copies of a
-// counted repeat are not written groups: Groups reads a Count's Of, so
-// (?<X>a){2} has one group, which captures once per copy.
 func Check(n Node) Pattern fails CaptureError {
 	try checkNode(n)
 	let groups = Groups(n)
@@ -167,7 +115,6 @@ func Check(n Node) Pattern fails CaptureError {
 	Pattern{tree: n}
 }
 
-// plus is a, then b.
 func plus(a []Group, b []Group) []Group {
 	let mut out = []Group{}
 	for g in a {
@@ -179,7 +126,6 @@ func plus(a []Group, b []Group) []Group {
 	out
 }
 
-// Groups is the groups of n, in the order they open.
 func Groups(n Node) []Group {
 	match n {
 	case Empty, Lit, Any, Class:
@@ -205,7 +151,6 @@ func Groups(n Node) []Group {
 	}
 }
 
-// checkNode checks the repeats and classes of n.
 func checkNode(n Node) fails CaptureError {
 	match n {
 	case Empty, Lit, Any:
@@ -244,9 +189,6 @@ func checkNode(n Node) fails CaptureError {
 	}
 }
 
-// repeated checks the repeat n of the operand of; many says n may
-// repeat of more than once (Star, Plus, a Count whose Max is above 1 or
-// unbounded), so that of's groups give slices.
 func repeated(n Node, of Node, many bool) fails CaptureError {
 	if Nullable(of) {
 		return NullableRepeat{Text: Print(n)}
@@ -262,8 +204,6 @@ func repeated(n Node, of Node, many bool) fails CaptureError {
 	try checkNode(of)
 }
 
-// Outer is the groups of n that no other group of n holds, in the order
-// they open.
 func Outer(n Node) []Group {
 	match n {
 	case Empty, Lit, Any, Class:
@@ -289,7 +229,6 @@ func Outer(n Node) []Group {
 	}
 }
 
-// Nullable reports whether n matches the empty text.
 func Nullable(n Node) bool {
 	match n {
 	case Empty:
@@ -315,7 +254,6 @@ func Nullable(n Node) bool {
 	}
 }
 
-// DescribeCapture is the message of a failure of Check.
 func DescribeCapture(e CaptureError) string {
 	match e {
 	case NullableRepeat as r:

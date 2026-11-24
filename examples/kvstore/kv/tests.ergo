@@ -1,9 +1,5 @@
-// The domain's tests: Parse's examples (its laws run in laws.ergo). The
-// Store laws run in the tests of each provider, in memory and file.
-
 import slices
 
-// parsed is the command of line, or the text of its failure.
 func parsed(line string) string {
 	match Parse(line) catch {
 	case Unknown as u:

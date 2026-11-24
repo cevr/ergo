@@ -1,17 +1,9 @@
-// The contract that keeps a board between runs, read at start.
-
-// Broken is a store that cannot read or write the board, and why.
 type Broken { Why string }
 
-// Store keeps one board.
 type Store {
-	// Load is the board saved last, or None when none was saved.
 	Load() Option[[]Column] fails Broken,
-	// Save keeps columns as the board.
 	Save(columns []Column) fails Broken,
 
-	// LoadGivesTheLastSave: after two saves, a load gives the second board,
-	// card for card and key for key.
 	law LoadGivesTheLastSave(a int, b int) {
 		try Save(Sample(a))
 		try Save(Sample(b))
@@ -19,9 +11,6 @@ type Store {
 	},
 }
 
-// Sample is a board drawn from n: the default board after a few moves
-// that n chooses, with a card whose texts hold a tab, a line feed and a
-// quote, so a store's form is tried on every text.
 func Sample(n int) []Column {
 	let mut columns = Defaults
 	let mut x = if n < 0 { -(n / 2) } else { n }

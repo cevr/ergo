@@ -1,14 +1,3 @@
-// sessionbench is AU2's receipt program: N checks of tokens against a std
-// session/memory store of 1024 sessions, each one SHA-256 of the token
-// and one Verify. Its hand Go twin and the Go floor are in ../../testdata;
-// the workload is ../../verify (go run ./scripts/opcount -control -rounds
-// 5 benchmarks/session/verify).
-//
-//	sessionbench bench verify N
-//
-// One unit is one check. Check i verifies token i%1024 at a time within
-// its session's renewal window. It prints how many checks were Valid.
-
 import os
 import session
 import session/memory

@@ -1,18 +1,9 @@
-// mcpbench is the Ergo side of the MCP receipt (API-FIRST spec §3): it
-// answers a cycle of tools/call lines with module mcp's Handle over the
-// generated tools of counter.Counter, as many times as asked, and prints a
-// checksum of the answers.
-//
-//	mcpbench bench N    answer N lines; print "N calls, sum S"
-
 import mcpbench/counter
 import mcpbench/counter/countermcp
 import mcp
 import os
 import strconv
 
-// lines are the messages of the cycle: two values, two typed failures,
-// arguments outside the schema, and a tool that does not exist.
 func lines() []string {
 	[]string{
 		"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"add\",\"arguments\":{\"key\":\"apple\",\"n\":3}}}",
@@ -24,8 +15,6 @@ func lines() []string {
 	}
 }
 
-// Bench is the checksum of n answers: the length of each result, or of
-// each error's message plus one.
 func Bench(n int) int {
 	let cycle = lines()
 	with context { counter.Counter: counter.Tally } {

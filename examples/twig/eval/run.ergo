@@ -3,7 +3,6 @@ import strings
 import twig/resolve
 import twig/syntax
 
-// exec runs the statements body in the frame env.
 func exec(m mut Machine, p resolve.Program, body []resolve.Code, env int) fails Flow {
 	for c in body {
 		m.nodes += 1
@@ -48,7 +47,6 @@ func exec(m mut Machine, p resolve.Program, body []resolve.Code, env int) fails 
 	}
 }
 
-// loop runs a while loop: its body while its test is true, until a break.
 func loop(m mut Machine, p resolve.Program, l resolve.Loop, env int) fails Flow {
 	for try truth(m, p, l.Test, env, l.At) {
 		exec(m, p, l.Body, env) catch {
@@ -63,8 +61,6 @@ func loop(m mut Machine, p resolve.Program, l resolve.Loop, env int) fails Flow 
 	}
 }
 
-// each runs a for loop: its body once for each element of a list, by
-// index, while the index is inside the list as it is then.
 func each(m mut Machine, p resolve.Program, e resolve.Each, env int) fails Flow {
 	let over = try eval(m, p, e.Over, env)
 	match over {
@@ -88,7 +84,6 @@ func each(m mut Machine, p resolve.Program, e resolve.Each, env int) fails Flow 
 	}
 }
 
-// truth is the bool that n gives, which must be one.
 func truth(m mut Machine, p resolve.Program, n resolve.Node, env int, at Pos) bool fails RunError {
 	let v = try eval(m, p, n, env)
 	match v {
@@ -99,7 +94,6 @@ func truth(m mut Machine, p resolve.Program, n resolve.Node, env int, at Pos) bo
 	}
 }
 
-// eval is the value of n in the frame env.
 func eval(m mut Machine, p resolve.Program, n resolve.Node, env int) Value fails RunError {
 	m.nodes += 1
 	match n {
@@ -196,7 +190,6 @@ func eval(m mut Machine, p resolve.Program, n resolve.Node, env int) Value fails
 	}
 }
 
-// boolean is v, which the operator op needs to be a bool.
 func boolean(v Value, op string, at Pos) Value fails RunError {
 	match v {
 	case Bool:
@@ -206,8 +199,6 @@ func boolean(v Value, op string, at Pos) Value fails RunError {
 	}
 }
 
-// Binary is l op r, for an operator that evaluates both operands. An int
-// wraps on overflow; an int division or remainder by zero fails.
 func Binary(op syntax.BinOp, l Value, r Value, at Pos) Value fails RunError {
 	match op {
 	case syntax.Eq:
@@ -291,7 +282,6 @@ func mismatch(op syntax.BinOp, l Value, r Value, at Pos) RunError {
 	RunError{At: at, Msg: syntax.Symbol(op) + " cannot take " + KindOf(l) + " and " + KindOf(r)}
 }
 
-// call calls f with args.
 func call(m mut Machine, p resolve.Program, f Value, args []Value, at Pos) Value fails RunError {
 	m.calls += 1
 	match f {
@@ -334,12 +324,10 @@ func call(m mut Machine, p resolve.Program, f Value, args []Value, at Pos) Value
 	}
 }
 
-// count is n arguments, in words.
 func count(n int) string {
 	if n == 1 { "1 argument" } else { "\(n) arguments" }
 }
 
-// builtin runs the builtin op on args, which are as many as it takes.
 func builtin(m mut Machine, p resolve.Program, op resolve.Builtin, args []Value, at Pos) Value fails RunError {
 	let v = args[0]
 	match op {
@@ -398,7 +386,6 @@ func builtin(m mut Machine, p resolve.Program, op resolve.Builtin, args []Value,
 	}
 }
 
-// elem is x[i].
 func elem(m mut Machine, x Value, i Value, at Pos) Value fails RunError {
 	let k = try index(i, at)
 	match x {
@@ -417,7 +404,6 @@ func elem(m mut Machine, x Value, i Value, at Pos) Value fails RunError {
 	}
 }
 
-// setElem is x[i] = v.
 func setElem(m mut Machine, x Value, i Value, v Value, at Pos) fails RunError {
 	let k = try index(i, at)
 	match x {
@@ -431,7 +417,6 @@ func setElem(m mut Machine, x Value, i Value, v Value, at Pos) fails RunError {
 	}
 }
 
-// index is the int i, which an index must be.
 func index(i Value, at Pos) int fails RunError {
 	match i {
 	case Int as n:
@@ -441,7 +426,6 @@ func index(i Value, at Pos) int fails RunError {
 	}
 }
 
-// slot is where the field key is in the record id, or -1.
 func slot(m mut Machine, id int, key int) int {
 	for i, k in m.recs[id].Keys {
 		if k == key {
@@ -451,7 +435,6 @@ func slot(m mut Machine, id int, key int) int {
 	-1
 }
 
-// field is x.key.
 func field(m mut Machine, p resolve.Program, x Value, key int, at Pos) Value fails RunError {
 	match x {
 	case Rec as r:
@@ -465,7 +448,6 @@ func field(m mut Machine, p resolve.Program, x Value, key int, at Pos) Value fai
 	}
 }
 
-// setField is x.key = v, for a field the record has.
 func setField(m mut Machine, p resolve.Program, x Value, key int, v Value, at Pos) fails RunError {
 	match x {
 	case Rec as r:

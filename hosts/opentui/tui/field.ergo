@@ -1,16 +1,7 @@
-// A focused Input's keys (routing rule 3): they edit the field's text at
-// its caret in OpenTUI's edit buffer, and each change of the text is a
-// ui.Type with the whole text. The program has the last word: a value it
-// shows that differs from what was typed replaces the buffer's text.
-
 import actor
 import go ergo.local/prototype/hosts/opentui/screen
 import ui
 
-// EditOf is the edit a key makes in a focused field (screen.Edit*), None
-// for a key the field does not take (Enter, Escape, ArrowUp, ArrowDown, a
-// function key: they go on to the view's OnKey). A character typed with
-// no Ctrl, Alt or Meta inserts itself.
 func EditOf(name string, mods ui.Mods) Option[int] {
 	let chord = mods.Ctrl || mods.Alt || mods.Meta
 	if !chord {
@@ -63,9 +54,6 @@ func EditOf(name string, mods ui.Mods) Option[int] {
 	None
 }
 
-// EditOfIsTheTable: the keys rule 3 names edit the field and the keys it
-// passes on do not: Enter, Escape, ArrowUp and ArrowDown, with any
-// modifiers, and a character under Ctrl that is no editing chord.
 law EditOfIsTheTable(shift bool, ctrl bool, alt bool, meta bool) {
 	let plain = ui.Mods{Shift: shift, Ctrl: false, Alt: false, Meta: false}
 	let every = ui.Mods{Shift: shift, Ctrl: ctrl, Alt: alt, Meta: meta}
@@ -94,9 +82,6 @@ law EditOfIsTheTable(shift bool, ctrl bool, alt bool, meta bool) {
 		EditOf("F5", every) == None
 }
 
-// edited makes one edit in the field id, which shows value: a changed
-// text is a ui.Type; then the buffer takes the value the program shows,
-// if that differs from what was typed, and the screen shows the caret.
 func edited[E comparable, S, D, F](d mut Driver[S, E, D, F], id ui.Id[E], value string, op int, col int, text string) fails actor.Stopped | ui.BadPatch | ScreenFailed needs go.Foreign {
 	let n = numOf(d, id)
 	let now = try edit(d.s, n, op, col, text)
@@ -117,7 +102,6 @@ func edited[E comparable, S, D, F](d mut Driver[S, E, D, F], id ui.Id[E], value 
 	try present(d.s)
 }
 
-// fieldValue is the text of the Input id shows, None when id is no Input.
 func fieldValue[S, E, D, F](d mut Driver[S, E, D, F], id ui.Id[E]) Option[string] {
 	match nodeOf(d, id) {
 	case ui.InputNode as x:

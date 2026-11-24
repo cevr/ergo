@@ -1,27 +1,13 @@
-// Package memory holds Engine, a store.Engine and store.Leases whose keys
-// and leases live in memory. The keys are split into shards by a hash of
-// the key, each a Map behind its own sync.Ref, so two connections that
-// write different keys rarely wait for each other, and one operation on
-// a key is one Modify of its shard: Incr and a conditional Set read and
-// write with nothing between. An expiry is a time stored beside the
-// value and compared with the now each operation is given: there is no
-// timer per key, and an expired key is dropped when it is next written.
-
 import respd/store
 import sync
 import time
 
-// Entry is what a key holds: its value and its expiry, if any.
 type Entry { Value string, Until Option[time.Time] }
 
-// Shards is how many shards an Engine splits its keys into.
 let Shards = 16
 
-// Engine is a store.Engine and store.Leases in memory. Every copy of an
-// Engine is the same engine: its shards and its leases are sync.Refs.
 type Engine { shards []sync.Ref[Map[string, Entry]], leases sync.Ref[Map[string, store.Slot]] } implements store.Engine, store.Leases
 
-// NewEngine is an empty Engine.
 func NewEngine() Engine {
 	let mut shards = []sync.Ref[Map[string, Entry]]{}
 	for _ in 0..Shards {
@@ -30,7 +16,6 @@ func NewEngine() Engine {
 	Engine{shards: shards, leases: sync.NewRef[Map[string, store.Slot]](Map[string, store.Slot]{})}
 }
 
-// shard is the shard of key: FNV-1a of its bytes.
 func shard(e Engine, key string) sync.Ref[Map[string, Entry]] {
 	let mut h = uint32(2166136261)
 	for i in 0..len(key) {
@@ -39,7 +24,6 @@ func shard(e Engine, key string) sync.Ref[Map[string, Entry]] {
 	e.shards[int(h%uint32(len(e.shards)))]
 }
 
-// live is whether entry holds its value at now.
 func live(entry Entry, now time.Time) bool {
 	match entry.Until {
 	case Some[time.Time] as u:
@@ -49,7 +33,6 @@ func live(entry Entry, now time.Time) bool {
 	}
 }
 
-// find is the live entry of key in m at now.
 func find(m Map[string, Entry], key string, now time.Time) Option[Entry] {
 	match m.Get(key) {
 	case Some[Entry] as found:
@@ -62,7 +45,6 @@ func find(m Map[string, Entry], key string, now time.Time) Option[Entry] {
 	}
 }
 
-// Get is the value key holds at now.
 func Get(e Engine, key string, now time.Time) string fails store.Missing {
 	match find(shard(e, key).Get(), key, now) {
 	case Some[Entry] as found:
@@ -72,7 +54,6 @@ func Get(e Engine, key string, now time.Time) string fails store.Missing {
 	}
 }
 
-// Set makes key hold value until until, under the condition when.
 func Set(e Engine, key string, value string, when store.When, until Option[time.Time], now time.Time) fails store.Kept {
 	let set = sync.Modify(shard(e, key)) func(m Map[string, Entry]) (bool, Map[string, Entry]) {
 		let present = find(m, key, now) != None
@@ -94,7 +75,6 @@ func Set(e Engine, key string, value string, when store.When, until Option[time.
 	}
 }
 
-// Del removes key.
 func Del(e Engine, key string, now time.Time) fails store.Missing {
 	let found = sync.Modify(shard(e, key)) func(m Map[string, Entry]) (bool, Map[string, Entry]) {
 		let present = find(m, key, now) != None
@@ -105,7 +85,6 @@ func Del(e Engine, key string, now time.Time) fails store.Missing {
 	}
 }
 
-// Expire gives key the expiry in until; a time now or past removes it.
 func Expire(e Engine, key string, until Option[time.Time], now time.Time) fails store.Missing {
 	let found = sync.Modify(shard(e, key)) func(m Map[string, Entry]) (bool, Map[string, Entry]) {
 		match find(m, key, now) {
@@ -124,7 +103,6 @@ func Expire(e Engine, key string, until Option[time.Time], now time.Time) fails 
 	}
 }
 
-// TTL is the expiry of key at now.
 func TTL(e Engine, key string, now time.Time) store.Expiry fails store.Missing {
 	match find(shard(e, key).Get(), key, now) {
 	case Some[Entry] as found:
@@ -139,10 +117,8 @@ func TTL(e Engine, key string, now time.Time) store.Expiry fails store.Missing {
 	}
 }
 
-// Counted is the result of one Incr inside its shard's Modify.
 type Counted = Total{N int64} | Text{} | Over{}
 
-// Incr adds by to the integer key holds, in one Modify of its shard.
 func Incr(e Engine, key string, by int64, now time.Time) int64 fails store.NotInteger | store.Overflow {
 	let r = sync.Modify(shard(e, key)) func(m Map[string, Entry]) (Counted, Map[string, Entry]) {
 		let old = find(m, key, now)
@@ -174,8 +150,6 @@ func Incr(e Engine, key string, by int64, now time.Time) int64 fails store.NotIn
 	}
 }
 
-// ask is the answer of name's slot to a, under the leases' Ref: the slot's
-// Step, its next state kept.
 func ask(e Engine, name string, a store.Ask) store.Answer {
 	sync.Modify(e.leases) func(m Map[string, store.Slot]) (store.Answer, Map[string, store.Slot]) {
 		let s = match m.Get(name) {
@@ -203,7 +177,6 @@ func ask(e Engine, name string, a store.Ask) store.Answer {
 	}
 }
 
-// Acquire grants name to owner until until, when no grant holds it.
 func Acquire(e Engine, name string, owner string, until time.Time, now time.Time) store.Lease fails store.Held {
 	match ask(e, name, store.Take{Name: name, Owner: owner, Until: until, Now: now}) {
 	case store.Granted as g:
@@ -217,7 +190,6 @@ func Acquire(e Engine, name string, owner string, until time.Time, now time.Time
 	}
 }
 
-// Renew moves the end of lease to until, when it is its name's grant.
 func Renew(e Engine, lease store.Lease, until time.Time, now time.Time) store.Lease fails store.Lost {
 	match ask(e, lease.Name, store.Extend{Lease: lease, Until: until, Now: now}) {
 	case store.Granted as g:
@@ -231,7 +203,6 @@ func Renew(e Engine, lease store.Lease, until time.Time, now time.Time) store.Le
 	}
 }
 
-// Release frees lease's name, when it is its grant.
 func Release(e Engine, lease store.Lease, now time.Time) fails store.Lost {
 	match ask(e, lease.Name, store.Give{Lease: lease, Now: now}) {
 	case store.Freed:

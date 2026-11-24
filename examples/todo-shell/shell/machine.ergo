@@ -1,11 +1,7 @@
 import todoshell/todo
 
-// Signal is what the shell reads: a typed line, or the end of the input.
 type Signal = Typed{Line string} | Ended{}
 
-// Step is the machine's transition: on a line, the events Decide records,
-// folded into the mode by Apply; at the end of the input, Done with the
-// list, in any mode.
 func Step(m Mode, s Signal) Decision[Mode, todo.List] fails Unknown | BadNumber | MissingText | todo.NoSuchItem {
 	match s {
 	case Typed as t:
@@ -15,17 +11,11 @@ func Step(m Mode, s Signal) Decision[Mode, todo.List] fails Unknown | BadNumber 
 	}
 }
 
-// Shell is the todo shell as a machine: it starts at Start() and moves by
-// Step, one signal at a time, until quit or the end of the input is Done
-// with the list.
 type Shell machine[Mode, Signal] {
 	initial: Start(),
 	step:    Step,
 }
 
-// Apply is the decision of the events es in m: no event is Ignore; a
-// quit is Done with the list; a list or a help is Stay, since only the
-// output changes; any other events Enter the mode that Evolve reaches.
 func Apply(m Mode, es []Event) Decision[Mode, todo.List] {
 	if len(es) == 0 {
 		return Ignore

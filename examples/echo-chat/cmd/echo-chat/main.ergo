@@ -1,12 +1,3 @@
-// echo-chat is a chat program (stage a: the
-// model, with no view): a chat with an echo server over one connection,
-// which the chat's state owns from the dial to its end. It plays a script
-// of the user's acts and the server's on an in-process server and shows
-// the chat after each. Package talk is the chat and its contract
-// Channel; package memory is the server; package script plays the
-// script. This binary is the only place that chooses the scheduler (a
-// time.Manual, since the chat sets no timers) and the server.
-
 import echochat/memory
 import echochat/script
 import echochat/talk

@@ -1,7 +1,6 @@
 import strings
 import todoshell/todo
 
-// HelpText is the shell's help, one line per command.
 let HelpText = []string{
 	"add TEXT     add an item",
 	"note TITLE   add an item with a note: type its lines, then a line .",
@@ -14,7 +13,6 @@ let HelpText = []string{
 	"quit         leave",
 }
 
-// Say is the lines that tell the event e, which led to the mode m.
 func Say(m Mode, e Event) []string {
 	match e {
 	case Added as a:
@@ -46,8 +44,6 @@ func Say(m Mode, e Event) []string {
 	}
 }
 
-// Table is the lines that show l: each item with its number and a box,
-// [x] when it is done, and its note's lines under it.
 func Table(l todo.List) []string {
 	if l.Count() == 0 {
 		return []string{"no items"}

@@ -1,36 +1,17 @@
 import machines
 
-// Search is the machine's state. Every state holds the pins, the entries
-// added so far.
-//
-//	Idle       nothing typed
-//	Typing     a query typed; the search waits for a pause (Pause)
-//	Searching  the search of Query runs (its work)
-//	Showing    the hits of Query
-//	Problem    a search or an add failed; Message says why
 type Search = Idle{Pins []Entry} | Typing{Query string, Pins []Entry} | Searching{Query string, Pins []Entry} | Showing{Query string, Hits []Entry, Pins []Entry} | Problem{Query string, Hits []Entry, Pins []Entry, Message string}
 
-// Signal is what the machine reads. Key, Clear, Pin, Back and Open
-// come from the user; Paused from the state's timer; Found and IndexDown
-// are the results of Searching's work, which the runner sends only to the
-// entry that started it.
 type Signal = Key{Text string} | Clear{} | Pin{Hit int} | Back{} | Open{} | Paused{} | Found{Hits []Entry} | IndexDown
 
-// Output is what the machine tells: the hits of a query, an entry pinned,
-// and the pinned entries at Open.
 type Output = Shown{Query string, Count int} | Pinned{Name string} | Opened{Entries []Entry}
 
-// NoSuchHit is a Pin of a hit the screen does not show.
 type NoSuchHit { Hit int, Count int }
 
-// Pause is how long Typing waits with no key before it searches.
 let Pause = 250ms
 
-// Room is how many entries the pins hold.
 let Room = 3
 
-// PinsHoldRoom: a hit is pinned and told, unless the
-// pins hold Room entries; then the screen shows the problem.
 law PinsHoldRoom(n int) {
 	let have = ((n % 5) + 5) % 5
 	let mut pins = []Entry{}
@@ -57,16 +38,8 @@ law PinsHoldRoom(n int) {
 	}
 }
 
-// Latency is how long a search takes: the work waits it on the Scheduler,
-// then asks the Index.
 let Latency = 100ms
 
-// find is the work of each state: Searching searches its query in the
-// Index, which takes Latency. The work's row is both capabilities it
-// needs, Index | Scheduler (MB F8). The runner starts it when the entry
-// opens and interrupts it when the entry ends, so a key during a search
-// stops it and its result never reaches a later entry. IndexDown is a
-// failure of the Index and also a signal, so the work needs no failure map.
 func find(s Search) Option[machines.Work[Signal, Index | Scheduler]] {
 	match s {
 	case Searching as q:
@@ -88,7 +61,6 @@ func find(s Search) Option[machines.Work[Signal, Index | Scheduler]] {
 	}
 }
 
-// Timer is the timer of each state: Typing waits Pause, then searches.
 func Timer(s Search) Option[Timeout[Signal]] {
 	match s {
 	case Typing:
@@ -104,8 +76,6 @@ func Timer(s Search) Option[Timeout[Signal]] {
 	}
 }
 
-// Busy reports whether s runs work: a reader that waits for a state that
-// is not busy sees the work's answer.
 func Busy(s Search) bool {
 	match s {
 	case Searching:
@@ -121,7 +91,6 @@ func Busy(s Search) bool {
 	}
 }
 
-// PinsOf is the pins of s.
 func PinsOf(s Search) []Entry {
 	match s {
 	case Idle as i:
@@ -137,7 +106,6 @@ func PinsOf(s Search) []Entry {
 	}
 }
 
-// QueryOf is the query of s, "" in Idle.
 func QueryOf(s Search) string {
 	match s {
 	case Idle:
@@ -155,15 +123,10 @@ func QueryOf(s Search) string {
 
 func enter(s Search) Decision[Search, Output] { Enter[Search]{Next: s} }
 
-// typed is the decision of the key k in s: a key always enters Typing
-// with the longer query, so it restarts the pause and stops any running
-// search: the last query wins.
 func typed(s Search, k Key) Decision[Search, Output] {
 	enter(Typing{Query: QueryOf(s) + k.Text, Pins: PinsOf(s)})
 }
 
-// pinned is the decision of Pin c in Showing w: the hit goes into the
-// pins, or the pins are full.
 func pinned(w Showing, c Pin) Decision[Search, Output] fails NoSuchHit {
 	if c.Hit < 1 || c.Hit > len(w.Hits) {
 		return NoSuchHit{Hit: c.Hit, Count: len(w.Hits)}
@@ -175,15 +138,8 @@ func pinned(w Showing, c Pin) Decision[Search, Output] fails NoSuchHit {
 	Emit[Search, Output]{Next: Showing{..w, Pins: w.Pins.Append(entry)}, Output: Pinned{Name: entry.Name}}
 }
 
-// Start is the machine's start function: the pins it begins with are its
-// input (V4).
 func Start(pins []Entry) Search { Idle{Pins: pins} }
 
-// Step is the search's transition. A key types; Clear goes back to Idle;
-// a pause searches; the search's result shows; Pin adds a hit;
-// Open is Done with the pinned entries. A result in a state that has no work
-// is Ignore: the runner never sends one (rule 6), and the step does not
-// trust that.
 func Step(s Search, sig Signal) Decision[Search, Output] fails NoSuchHit {
 	let pins = PinsOf(s)
 	match sig {
@@ -272,8 +228,6 @@ func Step(s Search, sig Signal) Decision[Search, Output] fails NoSuchHit {
 	}
 }
 
-// Finder is the search as a machine: its input is the pins it begins
-// with, its timer is the pause after a key, and its work is the search.
 type Finder machine[Search, Signal] {
 	initial: Start,
 	step:    Step,
@@ -281,7 +235,6 @@ type Finder machine[Search, Signal] {
 	work:    find,
 }
 
-// Name is the word of a state.
 func Name(s Search) string {
 	match s {
 	case Idle:
@@ -297,7 +250,6 @@ func Name(s Search) string {
 	}
 }
 
-// Said is the line for an output.
 func Said(o Output) string {
 	match o {
 	case Shown as s:
@@ -309,7 +261,6 @@ func Said(o Output) string {
 	}
 }
 
-// Hits is the words for n hits.
 func Hits(n int) string {
 	if n == 1 { "1 hit" } else { "\(n) hits" }
 }

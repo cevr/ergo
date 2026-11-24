@@ -1,8 +1,5 @@
-// The cache's tests: examples (the laws run in laws.ergo and model.ergo).
-
 import slices
 
-// refused is the capacity that New(n) refuses, or -1 when it makes a cache.
 func refused(n int) int {
 	let _ = New[string, int](n) catch {
 	case BadCapacity as b:

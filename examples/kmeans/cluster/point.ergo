@@ -1,20 +1,9 @@
-// Package cluster is k-means clustering by Lloyd's algorithm with
-// k-means++ seeding, on points of eight integer coordinates. The
-// coordinates, the sums and the means are integers, so a sum is the same
-// in any grouping and order: the assignment step runs on chunks in
-// parallel, and the chunks' Sums merge by an operation whose laws make the
-// result the same for every split.
-
-// Dims is the number of coordinates of a point.
 let Dims = 8
 
-// MaxCoord is the largest coordinate.
 let MaxCoord = 4095
 
-// Point is a point: eight coordinates, 0 to MaxCoord.
 type Point [8]int32
 
-// Dist is the squared Euclidean distance of p and q.
 func Dist(p Point, q Point) int {
 	let d0 = int(p[0]) - int(q[0])
 	let d1 = int(p[1]) - int(q[1])
@@ -27,8 +16,6 @@ func Dist(p Point, q Point) int {
 	d0*d0 + d1*d1 + d2*d2 + d3*d3 + d4*d4 + d5*d5 + d6*d6 + d7*d7
 }
 
-// Flat is the coordinates of cents in one slice, centroid j's at j*Dims:
-// the form Nearest reads, with no copy of a centroid per distance.
 func Flat(cents []Point) []int32 {
 	let mut flat = []int32{}
 	for c in cents {
@@ -39,10 +26,6 @@ func Flat(cents []Point) []int32 {
 	flat
 }
 
-// Nearest is the index of the centroid nearest to p and its distance: the
-// first of equally near ones. flat holds the centroids (Flat), at least
-// one. The distance is Dist, written out over the window of eight
-// coordinates, so the loop calls nothing.
 func Nearest(p Point, flat []int32) (int, int) {
 	let mut best = 0
 	let mut bestDist = 9223372036854775807
@@ -66,9 +49,6 @@ func Nearest(p Point, flat []int32) (int, int) {
 	(best, bestDist)
 }
 
-// NearestIsTheClosest: Nearest's distance is Dist to its centroid, and no
-// centroid before it is as near and none after it nearer. Every centroid
-// is in the list twice, so each case has a tie to break.
 law NearestIsTheClosest(xs []int, ys []int) {
 	let p = PointOf(xs)
 	let once = pointsOfWindows(ys)
@@ -92,7 +72,6 @@ law NearestIsTheClosest(xs []int, ys []int) {
 	true
 }
 
-// pointsOfWindows is a point of every window of eight values of xs.
 func pointsOfWindows(xs []int) []Point {
 	let mut ps = []Point{}
 	let mut i = 0
@@ -103,8 +82,6 @@ func pointsOfWindows(xs []int) []Point {
 	ps
 }
 
-// PointOf is the point of the first eight values of xs, each brought into
-// 0..MaxCoord; missing values are 0. Laws build points with it.
 func PointOf(xs []int) Point {
 	let mut p = Point{}
 	for d in 0..Dims {

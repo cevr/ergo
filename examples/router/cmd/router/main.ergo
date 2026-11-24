@@ -1,14 +1,3 @@
-// router is a message router. Its route table changes one request at a
-// time, under a supervisor, over a journal; while it is idle it carries
-// messages by the table, with a courier child per route. It reads a script of
-// clients, the operator's answers, messages and faults from stdin and
-// shows what the router does. Package route is the machines and the
-// registry contract; package memory holds the registry; package script
-// reads the script and plays it. This binary is the only place that
-// chooses them: it binds route.Registry to a memory directory, the
-// journal to std's memory journal, and the clock to a manual one that no
-// one moves (nothing here waits on time).
-
 import io
 import embed
 import fs
@@ -30,8 +19,6 @@ func readHelp() string fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files 
 	fs.Files.ReadFile("help/usage.txt")
 }
 
-// Kills an emitted tree that retains its private namespace, or a consumer
-// that bypasses fs.Files and reads the embedded provider directly.
 test HelpUsesTheChosenFiles {
 	assert try with context { fs.Files: Assets } { readHelp() } == HelpText
 	assert try Assets.ReadFile("help/usage.txt") == HelpText

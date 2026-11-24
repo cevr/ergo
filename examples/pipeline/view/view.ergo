@@ -1,8 +1,3 @@
-// Package view is the one view of the screen (PX3a): a function of the
-// screen's state, whose loads call the pipeline.Pipeline it is given. It
-// serves every host: the test host here, and the terminal, the desktop
-// and the page hosts later (PX3b, PX4).
-
 import pipeline/pipeline
 import pipeline/pipeline/pipelineapi
 import pipeline/run
@@ -16,8 +11,6 @@ import github.com/cevr/ergo/modules/domain/memory
 import time
 import pipeline/board
 
-// SubmitOf, CancelOf, RetryOf and ShowOf are the requests of the form: what
-// the buttons "submit", "cancel", "retry" and "show" ask.
 func SubmitOf(f screen.Form) screen.Request {
 	pipelineapi.SubmitRequest{C: pipeline.SubmitRun{ID: f.ID, Run: f.Run, Stages: screen.Number(f)}}
 }
@@ -32,8 +25,6 @@ func RetryOf(f screen.Form) screen.Request {
 
 func ShowOf(f screen.Form) screen.Request { pipelineapi.RunOfRequest{Id: f.Run} }
 
-// Call is the reply of api to the command r. A read is not a command: its
-// reply is Unavailable (the step never sends one).
 func Call(r screen.Request) screen.Reply needs pipeline.Pipeline {
 	let receipt = match r {
 	case pipelineapi.SubmitRequest as x:
@@ -61,7 +52,6 @@ func Call(r screen.Request) screen.Reply needs pipeline.Pipeline {
 	screen.Took{Receipt: receipt}
 }
 
-// Describe is the line the screen shows for a notice.
 func Describe(n screen.Notice) string {
 	match n {
 	case screen.Quiet:
@@ -93,7 +83,6 @@ func rejection(r screen.Rejection) string {
 	}
 }
 
-// Sending is the line the screen shows while the command r is in flight.
 func Sending(r screen.Request) string {
 	match r {
 	case pipelineapi.SubmitRequest as x:
@@ -107,12 +96,10 @@ func Sending(r screen.Request) string {
 	}
 }
 
-// Columns are the board's lines, one per column: "running: build, docs".
 func Columns(l screen.Lines) []string {
 	[]string{"queued: " + l.Queued, "running: " + l.Running, "failing: " + l.Failing, "passed: " + l.Passed, "stopped: " + l.Stopped}
 }
 
-// RunLine is the line of the picked run.
 func RunLine(id string, r ui.Async[run.Run, pipeline.NoSuchRun]) string {
 	match r {
 	case ui.Loading:
@@ -146,12 +133,8 @@ func runText(r run.Run) string {
 	}
 }
 
-// View is the view of the screen on the Pipeline in force: the view a host shows.
 func View(f mut ui.Frame[screen.Signal], s screen.Screen) needs pipeline.Pipeline { Board(f, s) }
 
-// ReplyIsShown: the view of a screen whose last command got reply shows a
-// line that says so: "took ID at POSITION" for a receipt, "refused: " and
-// the reason for a rejection.
 law ReplyIsShown(reply screen.Reply) {
 	let api = testing.Script[pipeline.Pipeline]{}
 	let s = screen.Showing{Shown: screen.Shown{..screen.ShownOf(screen.Fresh), Notice: screen.Said{Reply: reply}}}
@@ -172,7 +155,6 @@ law ReplyIsShown(reply screen.Reply) {
 	false
 }
 
-// texts are the values of the text nodes of shapes, in tree order.
 func texts(shapes []ui.Shape[screen.Signal]) []string {
 	let mut out = []string{}
 	for s in shapes {
@@ -188,10 +170,6 @@ func texts(shapes []ui.Shape[screen.Signal]) []string {
 	out
 }
 
-// HeldTryShowsRunningThenPassed: the screen of the in-process context
-// whose runner holds its try submits a run of one stage; the board shows
-// the run running (the busy state) while the try is held. Once a Release
-// passes the try and the context settles, a refresh shows it passed.
 law HeldTryShowsRunningThenPassed(pick int) {
 	let name = pipeline.Names[((pick%3)+3)%3]
 	let runner = testing.Script[pipeline.Runner]{}
@@ -229,21 +207,14 @@ law HeldTryShowsRunningThenPassed(pick int) {
 	}
 }
 
-// shows is whether the screen of h shows the line.
 func shows[D, F](h mut ui.TestHost[screen.Screen, screen.Signal, D, F], line string) bool { ui.Find(h, line) != None }
 
-// stop stops the screen's actor.
 func stop[S, E, D, F](a actor.Actor[S, E, D, F]) {
 	a.Stop() catch {
 	case _:
 	}
 }
 
-// HeldAskShowsSendingThenReceipt: while the Api holds the screen's submit,
-// the screen shows it sending; once a Release answers it, the screen
-// shows the receipt, and the Api got the command the form holds. The id
-// field is one line: it keeps id with its newlines dropped (ui.OneLine),
-// and that is the id the screen sends and shows.
 law HeldAskShowsSendingThenReceipt(id string, at int) {
 	let kept = ui.OneLine(ui.Editing{Text: id, Caret: len(id), Anchor: len(id)}, 1).Text
 	let api = testing.Script[pipeline.Pipeline]{}
@@ -276,11 +247,6 @@ law HeldAskShowsSendingThenReceipt(id string, at int) {
 	}
 }
 
-// Board shows s: the form and its buttons, the notice (or the command in
-// flight), the board, and the picked run. The board is a load keyed by the
-// version, so an answer or a refresh fetches it again; the picked run is
-// one keyed by its name and the version; a command in flight is a load
-// whose fetch calls the Api, keyed by the version it was sent at.
 func Board(f mut ui.Frame[screen.Signal], s screen.Screen) needs pipeline.Pipeline {
 	let sh = screen.ShownOf(s)
 	ui.Load(f, ui.ByInt(sh.Version), func() screen.Signal { screen.Loaded{Board: screen.LinesOf(pipeline.Pipeline.Board())} })
@@ -338,7 +304,6 @@ func Board(f mut ui.Frame[screen.Signal], s screen.Screen) needs pipeline.Pipeli
 	}
 }
 
-// button is a button labelled label that asks r.
 func button(f mut ui.Frame[screen.Signal], label string, r screen.Request) {
 	ui.Pressable(f, label, screen.Ask{Req: r}) {
 		ui.Text(f, label)

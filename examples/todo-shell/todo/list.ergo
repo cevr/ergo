@@ -1,22 +1,11 @@
-// Package todo is the domain of the todo shell: a list of items, each
-// open or done, and the operations on it. It is pure: no function needs a
-// capability. Items are numbered from 1, in the order they were added.
-
-// Item is one thing to do. Note is its note, empty when it has none.
 type Item { Text string, Note string, Done bool }
 
-// List is the items of a todo list. Its field is unexported, so only this
-// package builds one, through Empty and the operations: outside todo, a
-// List is always one that the operations made.
 type List { items []Item }
 
-// NoSuchItem is a number that names no item of a list of Count items.
 type NoSuchItem { At int, Count int }
 
-// Empty is the list with no items.
 func Empty() List { List{items: []Item{}} }
 
-// Of is the list of texts, each an open item with no note, in order.
 func Of(texts []string) List {
 	let mut l = Empty()
 	for t in texts {
@@ -25,10 +14,8 @@ func Of(texts []string) List {
 	l
 }
 
-// Add is l with an open item of text at the end.
 func Add(l List, text string) List { l.AddNote(text, "") }
 
-// AddCountsOne: an added item is one more item, open, at the end.
 law AddCountsOne(texts []string, text string) {
 	let l = Of(texts).Add(text)
 	let last = l.At(l.Count()) catch {
@@ -38,7 +25,6 @@ law AddCountsOne(texts []string, text string) {
 	l.Count() == len(texts)+1 && last.Text == text && !last.Done
 }
 
-// AddNote is l with an open item of text and note at the end.
 func AddNote(l List, text string, note string) List {
 	let mut items = []Item{}
 	for it in l.items {
@@ -47,10 +33,8 @@ func AddNote(l List, text string, note string) List {
 	List{items: items.Append(Item{Text: text, Note: note, Done: false})}
 }
 
-// Complete is l with item at done. An item already done stays done.
 func Complete(l List, at int) List fails NoSuchItem { try l.mark(at, true) }
 
-// CompleteIsIdempotent: completing an item twice is completing it once.
 law CompleteIsIdempotent(texts []string, at int) {
 	let once = Of(texts).Complete(at) catch {
 	case NoSuchItem:
@@ -63,11 +47,8 @@ law CompleteIsIdempotent(texts []string, at int) {
 	once == twice
 }
 
-// Reopen is l with item at open again.
 func Reopen(l List, at int) List fails NoSuchItem { try l.mark(at, false) }
 
-// ReopenUndoesComplete: reopening an open item that was completed gives
-// the list back.
 law ReopenUndoesComplete(texts []string, at int) {
 	let l = Of(texts)
 	let back = Complete(l, at) catch {
@@ -81,7 +62,6 @@ law ReopenUndoesComplete(texts []string, at int) {
 	again == l
 }
 
-// mark is l with the item at set to done.
 func mark(l List, at int, done bool) List fails NoSuchItem {
 	let _ = try l.At(at)
 	let mut items = []Item{}
@@ -91,7 +71,6 @@ func mark(l List, at int, done bool) List fails NoSuchItem {
 	List{items: items}
 }
 
-// Drop is l without item at; the items after it move up one number.
 func Drop(l List, at int) List fails NoSuchItem {
 	let _ = try l.At(at)
 	let mut items = []Item{}
@@ -103,7 +82,6 @@ func Drop(l List, at int) List fails NoSuchItem {
 	List{items: items}
 }
 
-// DropRemovesOne: dropping an item keeps every other item, in order.
 law DropRemovesOne(texts []string, at int) {
 	let l = Of(texts).Drop(at) catch {
 	case NoSuchItem:
@@ -118,7 +96,6 @@ law DropRemovesOne(texts []string, at int) {
 	l == Of(kept)
 }
 
-// At is the item at, from 1.
 func At(l List, at int) Item fails NoSuchItem {
 	if at < 1 || at > len(l.items) {
 		return NoSuchItem{At: at, Count: len(l.items)}
@@ -126,7 +103,6 @@ func At(l List, at int) Item fails NoSuchItem {
 	l.items[at-1]
 }
 
-// Items is the items of l, in order, in a new slice.
 func Items(l List) []Item {
 	let mut out = []Item{}
 	for it in l.items {
@@ -135,10 +111,8 @@ func Items(l List) []Item {
 	out
 }
 
-// Count is the number of items of l.
 func Count(l List) int { len(l.items) }
 
-// Open is the number of items of l that are not done.
 func Open(l List) int {
 	let mut n = 0
 	for it in l.items {
@@ -149,7 +123,6 @@ func Open(l List) int {
 	n
 }
 
-// OpenAtMostCount: a list never has more open items than items.
 law OpenAtMostCount(texts []string, at int) {
 	let l = Of(texts).Complete(at) catch {
 	case NoSuchItem:

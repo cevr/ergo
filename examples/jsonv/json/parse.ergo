@@ -1,24 +1,16 @@
 import json
 
-// MaxDepth is the deepest nesting of arrays and objects Parse reads.
 let MaxDepth = 1000
 
-// Parse reads text as exactly one JSON value, with white space around it:
-// std json's Decode of a Value. A text that is not JSON fails Malformed
-// with the byte offset where it breaks the grammar and the rule it breaks.
 func Parse(text string) json.Value fails json.Malformed {
 	json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: MaxDepth}, text) catch {
 	case json.Malformed as m:
 		return m
 	case _:
-		// Decode checks the whole text first, and a Value reads every
-		// kind, so its shape cannot fail: a valid text is always a Value.
 		return json.Malformed{Offset: 0, Reason: "not a JSON value"}
 	}
 }
 
-// FailuresPointIntoTheText: a text that does not parse fails at an
-// offset inside it or at its end.
 law FailuresPointIntoTheText(text string) {
 	let _ = Parse(text) catch {
 	case json.Malformed as m:
@@ -27,11 +19,8 @@ law FailuresPointIntoTheText(text string) {
 	true
 }
 
-// Position is a line and a column of a text, both from 1; the column
-// counts bytes.
 type Position { Line int, Col int }
 
-// Locate is the position of the byte at offset in text.
 func Locate(text string, offset int) Position {
 	let mut line = 1
 	let mut col = 1

@@ -1,11 +1,5 @@
-// The dispatch loop.
-
-// Trap is a run that stopped at the instruction PC for the reason Why.
-// One failure type with a union inside carries the PC once, and a match
-// on Why is exhaustive.
 type Trap { PC int, Why Cause }
 
-// Cause is why a run trapped.
 type Cause =
 	| Underflow{}
 	| DivideByZero{}
@@ -14,17 +8,10 @@ type Cause =
 	| TooDeep{}
 	| OutOfFuel{}
 
-// Result is a run that halted: what it printed, the stack it left, top
-// last, and the instructions it ran.
 type Result { Printed []int, Stack []int, Steps int }
 
-// MaxFrames is the deepest a run may call.
 let MaxFrames = 10000
 
-// Run runs program from instruction 0 until Halt or the end of the
-// program, for at most fuel instructions. It verifies program once: a
-// program that Verify accepts runs on Exec's loop, any other on Checked's
-// (verify.ergo).
 func Run(program []Instr, fuel int) Result fails Trap {
 	match Verify(program) {
 	case Some[Verified] as v:
@@ -34,18 +21,12 @@ func Run(program []Instr, fuel int) Result fails Trap {
 	}
 }
 
-// Checked is Run with every check on every instruction: the loop for a
-// program that Verify refuses, and the reference that Exec agrees with.
 func Checked(program []Instr, fuel int) Result fails Trap {
 	try resume(program, fuel, paused{stack: []int{}, frames: []int{}, printed: []int{}, pc: 0, steps: 0})
 }
 
-// paused is a run stopped before instruction pc: the stack, top last,
-// the return points of the open calls, innermost last, what it printed
-// and the instructions it ran.
 type paused { stack []int, frames []int, printed []int, pc int, steps int }
 
-// resume runs program on the checked loop from where.
 func resume(program []Instr, fuel int, where paused) Result fails Trap {
 	let mut stack = where.stack
 	let mut sp = len(stack)
@@ -206,8 +187,6 @@ func resume(program []Instr, fuel int, where paused) Result fails Trap {
 	Result{Printed: printed, Stack: left, Steps: steps}
 }
 
-// jumpTo is to, when it is an instruction of a program of size
-// instructions or its end.
 func jumpTo(at int, to int, size int) int fails Trap {
 	if to < 0 || to > size {
 		return Trap{PC: at, Why: BadTarget{To: to}}
@@ -215,7 +194,6 @@ func jumpTo(at int, to int, size int) int fails Trap {
 	to
 }
 
-// Describe is the text of a trap.
 func Describe(t Trap) string {
 	let why = match t.Why {
 	case Underflow:

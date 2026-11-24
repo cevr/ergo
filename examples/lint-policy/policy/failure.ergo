@@ -1,16 +1,8 @@
 import json
 import lint
 
-// failureOptions are forbidden-failure's options: the failure type and the
-// functions it must not escape, each as PKG.Name.
 type failureOptions { Failure string, Functions []string }
 
-// ForbiddenFailure forbids a configured failure from escaping the selected
-// functions. It reads each function's checked failure row: a failure a
-// helper passes on escapes, one the body recovers does not, and the rows
-// of timeout and Go interop count as declared. Each call whose row holds
-// the failure is a related place: where it enters the body. A local, a
-// field, a string or a comment spelled like the failure is in no row.
 let ForbiddenFailure = lint.Rule{
 	Name:            "forbidden-failure",
 	Version:         "2",

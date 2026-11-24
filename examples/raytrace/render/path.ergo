@@ -1,31 +1,17 @@
-// A path of light, traced back from the camera: each bounce meets the sky,
-// a light, or a surface that absorbs or scatters it. The machine Bounces
-// says when a path ends.
-
 import machines
 import math
 import raytrace/geom
 
-// Material is how a surface turns light: a diffuse surface scatters it
-// anywhere, a metal mirrors it with some blur, glass reflects or bends it,
-// and a light gives its own.
 type Material = Diffuse{Albedo geom.Vec} | Metal{Albedo geom.Vec, Fuzz float64} | Glass{Index float64} | Light{Emit geom.Vec}
 
-// MaxBounces is the most surfaces a path meets.
 let MaxBounces = 8
 
-// Path is how far a path has gone: Bounce surfaces met so far.
 type Path = Bouncing{Bounce int}
 
-// Event is what a bounce met: the sky (with its color), a light (with its
-// color), a surface that absorbed the light, or one that scattered it on.
 type Event = Escaped{Sky geom.Vec} | Emitted{Glow geom.Vec} | Absorbed{} | Scattered{}
 
-// Ended is a finished path: how many bounces it took.
 type Ended = Over{Bounces int}
 
-// PathStep is the transition: the sky, a light or an absorbing surface
-// ends the path; a scattering surface goes on, up to MaxBounces.
 func PathStep(p Path, e Event) Decision[Path, Ended] {
 	match (p, e) {
 	case (Bouncing as b, Scattered):
@@ -39,16 +25,12 @@ func PathStep(p Path, e Event) Decision[Path, Ended] {
 	}
 }
 
-// Start is a path at the camera.
 func Start() Path { Bouncing{Bounce: 0} }
 
-// Bounces is a path as a machine.
 type Bounces machine[Path, Event] {
 	initial: Start(),
 	step:    PathStep,
 
-	// EndsByMaxBounces: a path that keeps scattering ends after exactly
-	// MaxBounces surfaces.
 	law EndsByMaxBounces() {
 		let mut events = []Event{}
 		for _ in 0..MaxBounces {
@@ -66,7 +48,6 @@ type Bounces machine[Path, Event] {
 		}
 	},
 
-	// LightEndsThePath: the first light met ends the path, at that bounce.
 	law LightEndsThePath(n int) {
 		let k = (n%MaxBounces + MaxBounces) % MaxBounces
 		let mut events = []Event{}
@@ -87,18 +68,12 @@ type Bounces machine[Path, Event] {
 	},
 }
 
-// Scene is what a camera sees: the shapes in their tree, the materials
-// the shapes name, and the camera.
 type Scene { Tree geom.Tree, Materials []Material, Camera Camera }
 
-// Far is farther than any shape.
 let Far = 1e300
 
-// Near is how far from a surface a bounced ray starts, so it does not
-// meet the surface it leaves.
 let Near = 0.001
 
-// Trace is the light that comes back along r, its bounces drawn from s.
 func Trace(sc Scene, r geom.Ray, s mut Stream) geom.Vec {
 	let mut color = geom.V(0.0, 0.0, 0.0)
 	let mut through = geom.V(1.0, 1.0, 1.0)
@@ -122,8 +97,6 @@ func Trace(sc Scene, r geom.Ray, s mut Stream) geom.Vec {
 	}
 }
 
-// bounce follows ray to what it meets: for a surface that scatters, ray
-// becomes the scattered ray and through takes the surface's color.
 func bounce(sc Scene, ray mut geom.Ray, through mut geom.Vec, s mut Stream) Event {
 	let r = *ray
 	match geom.Nearest(sc.Tree, r, Near, Far) {
@@ -185,10 +158,8 @@ func bounce(sc Scene, ray mut geom.Ray, through mut geom.Vec, s mut Stream) Even
 	}
 }
 
-// reflect is v mirrored about the surface of normal n.
 func reflect(v geom.Vec, n geom.Vec) geom.Vec { geom.Sub(v, geom.Scale(n, 2.0*geom.Dot(v, n))) }
 
-// schlick is the share of light glass reflects at the angle of cosine cos.
 func schlick(cos float64, ratio float64) float64 {
 	let mut r0 = (1.0 - ratio) / (1.0 + ratio)
 	r0 = r0 * r0

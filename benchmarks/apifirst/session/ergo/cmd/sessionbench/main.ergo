@@ -1,11 +1,3 @@
-// sessionbench is the Ergo side of AF3's session receipt (API-FIRST spec
-// §3, the CLI row for a script): it runs a script on standard input
-// through api.Session and the generated command line of counter.Counter,
-// and prints a checksum of what each line gives.
-//
-//	sessionbench gen N     print a script of N command lines
-//	sessionbench session   run the script on standard input; print "N steps, sum S"
-
 import api
 import io
 import os
@@ -14,8 +6,6 @@ import sessionbench/counter/counterapi
 import sessionbench/counter/countercli
 import strconv
 
-// cycle is the script's lines: values, --json, typed failures, a
-// positional argument, a quoted word, a comment and a blank line.
 func cycle() []string {
 	[]string{
 		"add -key=apple -n=3",
@@ -29,14 +19,11 @@ func cycle() []string {
 	}
 }
 
-// policy goes on after a typed failure: a script's refusals are answers.
 func policy() countercli.Policy {
 	let d = countercli.Defaults()
 	countercli.Policy{..d, Code: func(f counterapi.Failure) int { 0 }}
 }
 
-// Sum is the checksum of the steps: each status, the length of its
-// standard output, and 1 when it wrote to standard error.
 func Sum(steps []api.Step) int {
 	let mut sum = 0
 	for s in steps {

@@ -1,6 +1,3 @@
-// The resolver's tests: a small registry by hand. The laws run under ergo
-// test over generated registries.
-
 import semver
 
 func v(text string) semver.Version {
@@ -45,9 +42,6 @@ test PicksTheNewestThatFits {
 }
 
 test AWantOfTheProjectHoldsBack {
-	// The search pins log to 1.2.0, the newest below 1.3; web 2.3.1 then
-	// wants log ^1.4, so it steps back and takes web 2.1.0. With web ^2.3
-	// there is nothing to step back to, and log is to blame.
 	assert resolved([]Requirement{req("web", "^2.1"), req("log", "<1.3")}) == "log 1.2.0;web 2.1.0;"
 	assert resolved([]Requirement{req("web", "^2.3"), req("log", "<1.3")}) == "no version of log"
 	assert resolved([]Requirement{req("web", "2.1"), req("log", "<1.3")}) == "log 1.2.0;web 2.1.0;"

@@ -1,10 +1,3 @@
-// Package workload writes the TOML document the receipts parse: a
-// header table and n [[record]] tables. Each record has every string
-// form, integers in each base, floats, booleans, each date and time form,
-// an array over lines with comments, an inline table, dotted keys and a
-// sub-table, so the parser's every path runs. The seed draws the values,
-// so two seeds give two documents of one shape.
-
 import rand
 import strings
 import tomlparse/toml
@@ -13,15 +6,12 @@ let words = []string{"alpha", "beta", "gamma", "tab\\there", "quote \\\"q\\\"", 
 
 let raws = []string{"C:\\path\\to", "no \"escapes\" here", "regex [a-z]+\\d"}
 
-// Document is the workload of n records for seed.
 func Document(seed int, n int) string {
 	with context { Random: rand.Seeded(uint64(seed)) } {
 		write(n)
 	}
 }
 
-// DocumentIsTOML: the workload of every seed is TOML, so the receipts
-// time the parse of a document and not a failure at its first value.
 law DocumentIsTOML(seed int) {
 	let _ = toml.Parse(Document(seed, 40)) catch {
 	case toml.Malformed, toml.Duplicate, toml.Clash:

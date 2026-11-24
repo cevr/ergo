@@ -1,11 +1,3 @@
-// search is search as you type over a index, with a pause before each
-// search, last-query-wins, and pins. It plays a script of timed keys
-// against the search, run as an actor on a manual clock, and shows what
-// the search does. Package search is the machine; package script reads
-// the script and plays it; package memory holds the index. This binary
-// is the only place that chooses them: Live binds search.Index to
-// memory's provider, and main binds the clock and io to the host.
-
 import io
 import os
 import time

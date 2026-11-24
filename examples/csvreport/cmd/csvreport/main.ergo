@@ -1,10 +1,3 @@
-// csvreport prints a report of a meter CSV file: the readings grouped by
-// site or device, with their count, hours and energy, then the total.
-// The file's header names site, device, hours and kw, in any order.
-// Package report is the domain; package files reads the file into a
-// memory.Shelf. This binary is the only place that chooses the providers:
-// the host's file system, arguments and standard output.
-
 import csv
 import csvreport/files
 import csvreport/report
@@ -23,10 +16,8 @@ let set = flag.Set{Name: "csvreport", Usage: "", Flags: []flag.Flag{byFlag, site
 
 let usage = "usage: csvreport [-by site|device] [-site name] [-min hours] file"
 
-// Query is what a command line asks: a file, the filters, and the key.
 type Query { File string, Keeps []report.Keep, Key report.Key }
 
-// parse reads args as csvreport's command line.
 func parse(args []string) Query fails flag.Help | flag.Unknown | flag.NeedsValue | flag.Invalid | flag.Missing | flag.Extra {
 	let v = try flag.Parse(set, args)
 	let mut keeps = []report.Keep{}
@@ -47,10 +38,6 @@ func parse(args []string) Query fails flag.Help | flag.Unknown | flag.NeedsValue
 	Query{File: file, Keeps: keeps, Key: key}
 }
 
-// run is csvreport on args. Each failure of the domain ends it with
-// status 1 and a line on standard error; its catch names every failure,
-// with no case _, so a new failure of Report stops the build until run
-// handles it.
 func run(args []string) fails os.Exit needs io.Stdout | fs.Files {
 	let q = parse(args) catch {
 	case err:
@@ -82,11 +69,6 @@ func main() fails os.Exit needs Ambient {
 	}
 }
 
-// The tests run run over an fstest.Memory and an io.Recorder, with no
-// host.
-
-// ran is run on args over the test files, with a failure printed as
-// "exit CODE: MESSAGE".
 func ran(args []string) string fails fs.NotFound | fs.Denied | fs.Failed {
 	let disk = fstest.NewMemory()
 	try disk.WriteFile("meters.csv", "site,device,hours,kw\nnorth,hub,3,2.50\nsouth,hub,1,2.50\nnorth,fan,2,4.00\n")

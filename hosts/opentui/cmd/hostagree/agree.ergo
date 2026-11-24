@@ -8,13 +8,8 @@ import time
 import ui
 import utf8
 
-// result is how a step ended on one host: done, or the label it found no
-// node for, or how it failed; Failed is the terminal's screen failing,
-// which ends the run (TestTuiFailuresAgree).
 type result = Done{} | Missing{Label string} | Broke{Why string} | Failed{Failure tui.ScreenFailed}
 
-// failLine is the line hostagree prints for a screen failure: the call,
-// the node, the library's status ("-" for none) and the message.
 func failLine(e tui.ScreenFailed) string {
 	let st = match e.Status {
 	case Some[int] as s:
@@ -25,17 +20,12 @@ func failLine(e tui.ScreenFailed) string {
 	"failed \(tui.CallName(e.Call)) \(e.Node) \(st) \(e.Why)"
 }
 
-// agree plays steps on both hosts and prints whether they agree after
-// each. The screen is 60 by 40 cells (480 by 640 DIPs, the window of
-// hosts/mygo's hostagree). A screen failure ends the run; the screen is
-// quit however it ends (tui.Headless).
 func agree[E comparable, S](m Machine[S, E, int], view own func(f mut ui.Frame[E], s S), same func(a S, b S) bool, steps []string) fails tui.ScreenFailed needs Console | Scheduler | go.Foreign {
 	try tui.Headless(60, 40, func(s go.Ref[screen.Screen]) fails tui.ScreenFailed needs Console | Scheduler | go.Foreign {
 		try agreeOn(s, m, view, same, steps)
 	})
 }
 
-// agreeOn is agree on the screen s.
 func agreeOn[E comparable, S](s go.Ref[screen.Screen], m Machine[S, E, int], view own func(f mut ui.Frame[E], s S), same func(a S, b S) bool, steps []string) fails tui.ScreenFailed needs Console | Scheduler | go.Foreign {
 	let ta = actor.StartMachine(m, 1, func(o int) {})
 	let da = actor.StartMachine(m, 1, func(o int) {})
@@ -60,14 +50,11 @@ func agreeOn[E comparable, S](s go.Ref[screen.Screen], m Machine[S, E, int], vie
 	for i, line in steps {
 		let n = i + 1
 		if line == "screen" {
-			// For a person replaying a seed: the screen's rows.
 			for r in s.Rows() {
 				Console.Println("| \(r)")
 			}
 			continue
 		}
-		// For the plain Scrolls' edge scroll, which TestHost does not
-		// model (TestPlainScrollEdges): their offsets on the terminal.
 		if line == "scrolls" {
 			let mut at = "scrolls"
 			for o in tui.ScrollsAt(&d) {
@@ -76,7 +63,6 @@ func agreeOn[E comparable, S](s go.Ref[screen.Screen], m Machine[S, E, int], vie
 			Console.Println(at)
 			continue
 		}
-		// "cost STEP" plays STEP and prints the library calls it made.
 		let costed = strings.HasPrefix(line, "cost ")
 		let before = s.Calls()
 		let wrote = s.Bytes()
@@ -116,10 +102,6 @@ func said(r result) string {
 	}
 }
 
-// compare is why the hosts differ now, None when they agree: the tree,
-// the app state, whether an Area holds the pointer, each list's rows in
-// their places, and each text's place on the screen. First TestHost takes
-// the viewport the terminal reported for each list (follow).
 func compare[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut tui.Driver[S, E, D, F], s go.Ref[screen.Screen], same func(a S, b S) bool) Option[string] needs go.Foreign {
 	match looked(ui.Screen(h)) {
 	case Some[string] as why:
@@ -132,7 +114,6 @@ func compare[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut tui.Dri
 	case None:
 	}
 	follow(h, d, tui.Screen(d))
-	// A Readout shows as the Text of its reading on both (ui.ShownIn).
 	if !ui.SameShapes(ui.Screen(h), tui.Shown(d)) {
 		return Some{Value: "trees differ:\n\(ui.Screenshot(h))terminal:\n\(shot(tui.Shown(d), ""))"}
 	}
@@ -173,11 +154,6 @@ func compare[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut tui.Dri
 	shown(d, s, tui.Screen(d), rows)
 }
 
-// read is why a Readout's row does not show its reading, None when each
-// does (OT-READOUT): the box is the reserve's width, one row, and the
-// screen's row there holds the reading cut or padded to that width
-// (readout.ergo: a reading never moves its siblings; a wider one is
-// clipped to the box).
 func read[E comparable, S, D, F](d mut tui.Driver[S, E, D, F], rows []string) Option[string] needs go.Foreign {
 	for r in tui.Readouts(d) {
 		let w = utf8.RuneCount(r.Reserve)
@@ -202,7 +178,6 @@ func read[E comparable, S, D, F](d mut tui.Driver[S, E, D, F], rows []string) Op
 	None
 }
 
-// runes is the text of each rune of s.
 func runes(s string) []string {
 	let mut out = []string{}
 	let mut at = 0
@@ -214,11 +189,6 @@ func runes(s string) []string {
 	out
 }
 
-// kept is why a list does not show the offset its pass chose, None when
-// each does: a list's node carries the offset the pass used (RowsKeeping
-// moves it to bring a row into view), and the viewport the terminal
-// reported after the step has that offset, or the list's last offset when
-// the pass's is past it (the scene keeps a scroll inside the content).
 func kept[E comparable, S, D, F](d mut tui.Driver[S, E, D, F], shapes []ui.Shape[E]) Option[string] {
 	for sh in shapes {
 		match sh.Node {
@@ -243,10 +213,6 @@ func kept[E comparable, S, D, F](d mut tui.Driver[S, E, D, F], shapes []ui.Shape
 	None
 }
 
-// looked names a node of TestHost's tree that has a look of its own
-// (Style.Look other than its kind's default), which this host does not
-// show yet (gap OT-LOOKS: the driver takes Define and reads no
-// Style.Look); None when no node has one.
 func looked[E](shapes []ui.Shape[E]) Option[string] {
 	for sh in shapes {
 		match ui.StyleOf(sh.Node) {
@@ -265,11 +231,6 @@ func looked[E](shapes []ui.Shape[E]) Option[string] {
 	None
 }
 
-// degraded names a node of TestHost's tree of a kind the terminal shows
-// degraded (OT-TOTAL: tui's matches name each kind and say what the
-// terminal does instead), so a script that reaches one fails loudly as
-// the gap it is; None when none is in the tree. Every kind is named, so a
-// new ui node kind is a check error here as in tui.
 func degraded[E](shapes []ui.Shape[E]) Option[string] {
 	for sh in shapes {
 		let why Option[string] = match sh.Node {
@@ -286,9 +247,6 @@ func degraded[E](shapes []ui.Shape[E]) Option[string] {
 				None
 			}
 		case ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.ScrollNode, ui.TextNode, ui.PressableNode[E], ui.CheckNode[E], ui.InputNode, ui.ToggleNode, ui.AreaNode, ui.RowsNode, ui.FieldsetNode, ui.ZoneNode, ui.LiveNode, ui.SemanticNode[E], ui.ReadoutNode:
-			// Shown as TestHost shows them: a Semantic that sends is focused
-			// and pressed (OT-SEMANTIC), a Readout shows its reading in its
-			// reserve's box (OT-READOUT, held by read).
 			None
 		}
 		match why {
@@ -305,7 +263,6 @@ func degraded[E](shapes []ui.Shape[E]) Option[string] {
 	None
 }
 
-// hasImage is whether a canvas's paint draws an image.
 func hasImage(ops []ui.PaintOp) bool {
 	for op in ops {
 		match op {
@@ -317,15 +274,8 @@ func hasImage(ops []ui.PaintOp) bool {
 	false
 }
 
-// cellH is the DIPs of a cell's height (the driver's default Cell).
 let cellH = 16.0
 
-// placed is why a list is not where it shows, None when each is: the
-// viewport the terminal reported is the list's box height and an offset
-// inside its content, and each row it wrote (a button, by label) is at
-// the list's top plus its index's rows, less the offset, one row high, at
-// the list's left edge, and its label is on the screen's row there when
-// that row is in the list's box.
 func placed[E comparable, S, D, F](d mut tui.Driver[S, E, D, F], s go.Ref[screen.Screen], shapes []ui.Shape[E], rows []string) Option[string] needs go.Foreign {
 	for sh in shapes {
 		match sh.Node {
@@ -349,7 +299,6 @@ func placed[E comparable, S, D, F](d mut tui.Driver[S, E, D, F], s go.Ref[screen
 					case Some[int] as n:
 						let b = s.BoxOf(n.Value)
 						let want = float64(lb.Y) + float64(x.First+i)*rh - off
-						// As wide as the list, less the bar's column.
 						if float64(b.Y) != want || float64(b.Height) != rh || b.X != lb.X || b.Width < lb.Width-1 || b.Width > lb.Width {
 							return Some{Value: "\(p.Label) shows at \(b.X),\(b.Y) \(b.Width)x\(b.Height); want row \(want), \(rh) high, at the list's left edge \(lb.X) (the list at \(lb.X),\(lb.Y) \(lb.Width)x\(lb.Height), offset \(off))"}
 						}
@@ -373,10 +322,6 @@ func placed[E comparable, S, D, F](d mut tui.Driver[S, E, D, F], s go.Ref[screen
 	None
 }
 
-// follow scrolls each list of TestHost to the viewport the terminal
-// reported for it: the terminal decides a list's height and where a
-// person scrolled it, and TestHost, which has no screen, takes it as a
-// host's report (ui.ScrollTo). Then both write the same rows.
 func follow[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut tui.Driver[S, E, D, F], shapes []ui.Shape[E]) {
 	for sh in shapes {
 		match sh.Node {
@@ -384,7 +329,6 @@ func follow[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut tui.Driv
 			match (tui.Viewport(d, x.Label), ui.Find(h, x.Label)) {
 			case (Some[ui.Viewport] as v, Some[ui.Id[E]] as id):
 				ui.ScrollTo(h, id.Value, v.Value.Offset, v.Value.Height) catch {
-				// ergo-lint-disable-next-line silent-catch -- a TestHost that cannot take the viewport differs from the terminal in the trees compare reads next
 				case actor.Stopped, ui.BadPatch:
 				}
 			case _:
@@ -395,9 +339,6 @@ func follow[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut tui.Driv
 	}
 }
 
-// maxOffset is how far the list labelled label scrolls in a viewport
-// height high (DIPs): its content less the height, at least 0; -1 for no
-// such list.
 func maxOffset[E](shapes []ui.Shape[E], label string, height float64) float64 {
 	for sh in shapes {
 		match sh.Node {
@@ -416,8 +357,6 @@ func maxOffset[E](shapes []ui.Shape[E], label string, height float64) float64 {
 	-1
 }
 
-// shot is the driver's tree as text, one node a line by its kind and
-// label: what a differing step prints beside TestHost's screenshot.
 func shot[E](shapes []ui.Shape[E], indent string) string {
 	let mut out = ""
 	for sh in shapes {
@@ -438,10 +377,6 @@ func shot[E](shapes []ui.Shape[E], indent string) string {
 	out
 }
 
-// shown is why a text is not where the scene says it is, None when each
-// is: every word of a text (the first node of that value, outside a
-// Scroll or a list, whose rows can scroll away) is on the screen's rows
-// that its box covers.
 func shown[E comparable, S, D, F](d mut tui.Driver[S, E, D, F], s go.Ref[screen.Screen], shapes []ui.Shape[E], rows []string) Option[string] needs go.Foreign {
 	for sh in shapes {
 		match sh.Node {
@@ -475,7 +410,6 @@ func shown[E comparable, S, D, F](d mut tui.Driver[S, E, D, F], s go.Ref[screen.
 	None
 }
 
-// run does one step on each host.
 func run[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut tui.Driver[S, E, D, F], s go.Ref[screen.Screen], line string) (result, result) needs go.Foreign {
 	let (verb, rest) = match strings.Cut(line, " ") {
 	case Some[strings.Halves] as c:
@@ -495,10 +429,6 @@ func run[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut tui.Driver[
 		}
 	case "key":
 		let act = ui.KeyIn{Press: ui.KeyPress{Name: rest, Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}
-		// A character typed with a field focused goes into the field on the
-		// terminal, at its caret (here moved to the end with Ctrl+E first:
-		// TestFieldFollowsTheLineEditor holds the caret); TestHost, which
-		// has no focus, appends it there too.
 		match (tui.FocusId(d), tui.FocusNode(d)) {
 		case (Some[ui.Id[E]] as id, Some[ui.Node[E]] as n):
 			match n.Value {
@@ -549,9 +479,6 @@ func run[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut tui.Driver[
 		})
 		(a, b)
 	case "leave":
-		// The pointer moves where no node takes input (OT-PHASES): on
-		// TestHost a move nowhere, on the terminal a move with no button
-		// to the screen's last cell, which no app here draws on.
 		let b = played(func() fails ui.NoNode | ui.Ambiguous | actor.Stopped | ui.BadPatch | ui.Closed | ui.Mismatch | tui.ScreenFailed needs go.Foreign {
 			try tui.Send(d, tui.Mouse(35, 59, 39, true))
 		})
@@ -570,8 +497,6 @@ func run[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut tui.Driver[
 		})
 		(found(h, f[0]), landed(d, f[0], b, to))
 	case "wheel":
-		// K turns of the wheel at the list's centre (down for K > 0): the
-		// list moves WheelRows rows a turn, as far as its content goes.
 		let f = strings.Fields(rest)
 		if len(f) != 2 {
 			return (Broke{Why: "wheel LABEL K"}, Broke{Why: "wheel LABEL K"})
@@ -593,11 +518,8 @@ func run[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut tui.Driver[
 	case "settle":
 		both(h, d, ui.SettleAll)
 	case "click":
-		// A radio by its role and name: a Semantic has no label to tap.
 		both(h, d, ui.ClickOn{At: ui.WithRole{Role: ui.Radio, Name: rest}})
 	case "publish":
-		// A new reading of the reading app's readout, from outside any
-		// pass ("-" for the empty text); each host takes its Published.
 		ui.Publish(dial, if rest == "-" { "" } else { rest })
 		both(h, d, ui.SettleAll)
 	case "frames":
@@ -620,14 +542,8 @@ func run[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut tui.Driver[
 	}
 }
 
-// zoned is a Zone under a pointer on TestHost: the Area, the Zone, and
-// the Zone's box in the Area's box (DIPs).
 type zoned[E] { area ui.Id[E], zone ui.Id[E], box ui.Rect }
 
-// zoneAt is TestHost's hit test of a pointer at x, y (DIPs) in the Area
-// labelled label: the pad's Zone (key 7) when the pointer is in the box
-// the terminal laid it out in, None otherwise. The terminal finds the
-// Zone by its own hit test, through the scene; here it is the box.
 func zoneAt[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut tui.Driver[S, E, D, F], label string, x float64, y float64) Option[zoned[E]] needs go.Foreign {
 	let (area, zone, mine) = match (ui.Find(h, label), ui.Locate(h, ui.WithZone{Key: ui.ByInt(7)}), tui.Find(d, label), tui.Locate(d, ui.WithZone{Key: ui.ByInt(7)})) {
 	case (Some[ui.Id[E]] as a, zs, Some[ui.Id[E]] as da, dz):
@@ -646,7 +562,6 @@ func zoneAt[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut tui.Driv
 	None
 }
 
-// found is whether TestHost holds a node labelled label.
 func found[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], label string) result {
 	match ui.Find(h, label) {
 	case Some[ui.Id[E]]:
@@ -656,8 +571,6 @@ func found[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], label string) r
 	}
 }
 
-// landed is b, unless the list labelled label is not where a step that
-// scrolled it to offset to left it: at to, or as far as its content goes.
 func landed[E comparable, S, D, F](d mut tui.Driver[S, E, D, F], label string, b result, to float64) result {
 	match (b, tui.Viewport(d, label)) {
 	case (Done, Some[ui.Viewport] as v):
@@ -674,13 +587,11 @@ func landed[E comparable, S, D, F](d mut tui.Driver[S, E, D, F], label string, b
 
 func atoi(s string) int {
 	strconv.Atoi(s) catch {
-	// ergo-lint-disable-next-line silent-catch -- a count that is no number is no Tab
 	case strconv.Malformed, strconv.OutOfRange:
 		0
 	}
 }
 
-// both plays one act on each host.
 func both[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut tui.Driver[S, E, D, F], act ui.Act) (result, result) needs go.Foreign {
 	let a = played(func() fails ui.NoNode | ui.Ambiguous | actor.Stopped | ui.BadPatch | ui.Closed | ui.Mismatch | tui.ScreenFailed needs go.Foreign {
 		try ui.Play(h, []ui.Act{act})
@@ -711,9 +622,6 @@ func played(f func() fails ui.NoNode | ui.Ambiguous | actor.Stopped | ui.BadPatc
 	Done
 }
 
-// focusOrder is the label of each node Tab visits in shapes, in tree
-// order: a Pressable, a Check, a Toggle or an Input, none under a
-// disabled Fieldset.
 func focusOrder[E](shapes []ui.Shape[E], into []Option[string]) []Option[string] {
 	let mut out = into
 	for sh in shapes {
@@ -725,7 +633,6 @@ func focusOrder[E](shapes []ui.Shape[E], into []Option[string]) []Option[string]
 		case ui.PressableNode[E], ui.CheckNode[E], ui.ToggleNode, ui.InputNode:
 			out = out.Append(labelOfNode(sh.Node))
 		case ui.SemanticNode[E]:
-			// ui.Focusable: a Semantic that sends and is not disabled.
 			if ui.Focusable(sh.Node) {
 				out = out.Append(labelOfNode(sh.Node))
 			}
@@ -736,13 +643,9 @@ func focusOrder[E](shapes []ui.Shape[E], into []Option[string]) []Option[string]
 	out
 }
 
-// twin is TestHost's node of the terminal's node n (id on the terminal):
-// the first with n's label. An Id is the host's (an arena's place), so a
-// row a list wrote in other passes on the two hosts has another Id.
 func twin[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], n ui.Node[E], id ui.Id[E]) ui.Id[E] {
 	match n {
 	case ui.SemanticNode[E] as x:
-		// A Semantic has no label: its role and name find it.
 		let ids = ui.Locate(h, ui.WithRole{Role: x.Access.Role, Name: x.Access.Name})
 		if len(ids) > 0 {
 			return ids[0]
@@ -763,7 +666,6 @@ func twin[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], n ui.Node[E], id
 	}
 }
 
-// labelOfNode is the label of a node that takes the focus.
 func labelOfNode[E](n ui.Node[E]) Option[string] {
 	match n {
 	case ui.PressableNode[E] as x:
@@ -775,7 +677,6 @@ func labelOfNode[E](n ui.Node[E]) Option[string] {
 	case ui.InputNode as x:
 		Some{Value: x.Placeholder}
 	case ui.SemanticNode[E] as x:
-		// its accessible name, which twin finds it by
 		Some{Value: x.Access.Name}
 	case ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.ScrollNode, ui.TextNode, ui.AreaNode, ui.CanvasNode, ui.RowsNode, ui.FieldsetNode, ui.ZoneNode, ui.LiveNode, ui.TransitionNode, ui.ReadoutNode, ui.LayerNode[E], ui.TrackNode:
 		None
@@ -791,18 +692,8 @@ func named(l Option[string]) string {
 	}
 }
 
-// focusPress clears the focus with a click on the screen's last cell
-// (empty in every app), moves it with Tab k times and presses the focused
-// node with Enter (types "z" into a field); TestHost presses (or types
-// into) the node the terminal focused. The focus order is the tree's:
-// after k Tabs the focus is on the (k-1 mod n)-th of the n focusable
-// nodes.
 func focusPress[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut tui.Driver[S, E, D, F], s go.Ref[screen.Screen], k int) (result, result) needs go.Foreign {
 	let (cx, cy) = (s.Cols() - 1, s.Lines() - 1)
-	// The click is a pointer event on both hosts (OT-PHASES): where no node
-	// takes the mouse it is TestHost's click nowhere (the hover leaves every
-	// Area); on an Area that fills the screen (drag) it is that Area's Down
-	// and Up at the same place.
 	let hit = tui.TargetAt(d, cx, cy)
 	let mut keys = tui.Click(cx, cy)
 	for _ in 0..k {
@@ -821,7 +712,6 @@ func focusPress[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut tui.
 		case Some[(ui.Id[E], ui.Node[E])] as t:
 			let (id, n) = t.Value
 			let box = tui.Box(d, id)
-			// An Area is found by its label (twin finds focusable nodes).
 			let at = match n {
 			case ui.AreaNode as a:
 				match ui.Find(h, a.Label) {
@@ -846,7 +736,6 @@ func focusPress[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut tui.
 	case _:
 		return (clicked, b)
 	}
-	// The order is TestHost's tree's, not the driver's.
 	let order = focusOrder(ui.Screen(h), []Option[string]{})
 	let mut want Option[string] = None
 	if k > 0 && len(order) > 0 {
@@ -877,9 +766,6 @@ func focusPress[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut tui.
 				try tui.Send(d, "\r")
 			})
 			let a = played(func() fails ui.NoNode | ui.Ambiguous | actor.Stopped | ui.BadPatch | ui.Closed | ui.Mismatch | tui.ScreenFailed needs go.Foreign {
-				// Enter presses the focused node with no pointer, so the
-				// hover stays where it was: TestHost's press that leaves the
-				// hover is a finger's (TapWith, MB4), not the mouse's Tap.
 				try ui.TapWith(h, twin(h, n.Value, id.Value), ui.Pointer{Id: 1, Kind: ui.Finger})
 			})
 			return (a, b2)

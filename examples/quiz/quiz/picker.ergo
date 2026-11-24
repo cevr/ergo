@@ -1,11 +1,6 @@
-// The rules of the picker as laws of its machine, Picker (MU6). The laws
-// draw question sets from integers (setOf), so that answers meet tags and
-// questions repeat, and walks through the machine from integers (walk).
-
 import machines
 import strings
 
-// Tried is Step(q, s), or Reject when the signal is refused.
 func Tried(q Quiz, s Signal) Decision[Quiz, Picked] {
 	Step(q, s) catch {
 	case NoSuchChoice:
@@ -23,8 +18,6 @@ func Tried(q Quiz, s Signal) Decision[Quiz, Picked] {
 	}
 }
 
-// Key is q as a text to compare: Ergo has no == on a record that holds a
-// slice (M29).
 func Key(q Quiz) string {
 	let mut parts = []string{}
 	for a in AnswersOf(q) {
@@ -43,9 +36,6 @@ func Key(q Quiz) string {
 
 func pick(n int, count int) int { ((n % count) + count) % count }
 
-// setOf is a question set drawn from integers: each item has an "a" tag
-// and a "b" tag of three each; each question asks about a or b, and may
-// offer "no preference".
 func setOf(items []int, questions []int) Set {
 	let mut its = []Item{}
 	for k, n in items {
@@ -66,8 +56,6 @@ func setOf(items []int, questions []int) Set {
 	Set{Name: "drawn", Questions: qs, Items: its}
 }
 
-// signalOf is a signal drawn from n: mostly Choose, sometimes Back, Pick
-// or Restart.
 func signalOf(n int) Signal {
 	let k = pick(n, 10)
 	if k < 6 {
@@ -82,8 +70,6 @@ func signalOf(n int) Signal {
 	Restart
 }
 
-// walk is the state after the signals drawn from steps, from Begin(set);
-// a Done keeps the state it ended in.
 func walk(set Set, steps []int) Quiz {
 	let mut q = Begin(set)
 	for n in steps {
@@ -92,25 +78,12 @@ func walk(set Set, steps []int) Quiz {
 	q
 }
 
-// Picker is the guided picker as a machine: its input is a question set,
-// it starts at Begin(set) and moves by Step until a Pick. Its laws follow
-// (MU6). The reachability law runs over generated sets and signals, and
-// the others draw question sets and walks from integers: a question set
-// holds strings and integers, which cannot be listed, so ergo test samples
-// every law of Picker and proves none (types.md Laws 10).
 type Picker machine[Quiz, Signal] {
 	initial: Begin,
 	step:    Step,
 
-	// Settles: no signal leaves the picker in Calculating, the eventless
-	// state, from any start: Begin and Step settle it.
 	law Settles never reaches Calculating,
 
-	// SettleIsStable: Settle stops at a state that the eventless step would
-	// not leave. It asks the first question from Next on that narrows what
-	// is left, after skipping only ones that do not; it shows the results
-	// only when at most one item is left or no later question narrows. So a
-	// state that a signal sees is never one to skip.
 	law SettleIsStable(items []int, questions []int, next int, steps []int) {
 		let set = setOf(items, questions)
 		let from = pick(next, len(questions)+1)
@@ -140,7 +113,6 @@ type Picker machine[Quiz, Signal] {
 		}
 	},
 
-	// BackUndoes: an answer, then Back, gives the state before the answer.
 	law BackUndoes(items []int, questions []int, steps []int, c int) {
 		let set = setOf(items, questions)
 		let q = walk(set, steps)
@@ -161,8 +133,6 @@ type Picker machine[Quiz, Signal] {
 		}
 	},
 
-	// ResultsMatchAnswers: the items left are exactly the items of the set
-	// that every answer keeps.
 	law ResultsMatchAnswers(items []int, questions []int, steps []int) {
 		let set = setOf(items, questions)
 		let q = walk(set, steps)
@@ -192,8 +162,6 @@ type Picker machine[Quiz, Signal] {
 		fit == len(left)
 	},
 
-	// NoDeadEnd: a quiz over a catalogue with items always has an item left,
-	// and every choice that Choose takes leaves at least one.
 	law NoDeadEnd(items []int, questions []int, steps []int) {
 		if len(items) == 0 {
 			return true
@@ -223,8 +191,6 @@ type Picker machine[Quiz, Signal] {
 		true
 	},
 
-	// PickedIsShown: a Pick ends the quiz with the item the results show at
-	// that number, and the labels of the answers given.
 	law PickedIsShown(items []int, questions []int, steps []int, i int) {
 		let set = setOf(items, questions)
 		let q = walk(set, steps)

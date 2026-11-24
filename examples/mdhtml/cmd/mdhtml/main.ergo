@@ -1,14 +1,3 @@
-// mdhtml converts CommonMark to HTML: it reads a file, or standard
-// input, and writes the HTML on standard output. Raw HTML is left out
-// and a script link goes nowhere unless -unsafe trusts the author;
-// -title wraps the HTML in a whole page; -highlight marks Go's keywords
-// in go code blocks. For the receipts, -gen N writes the workload of N
-// sections for -seed and reads nothing, and -blocks prints how many
-// blocks the input reads as in place of its HTML.
-// Package markdown is the reader and package html the tree it writes.
-// This binary is the only place that chooses the providers: the host's
-// streams, files and arguments, and the Highlighter.
-
 import flag
 import fs
 import fstest
@@ -33,7 +22,6 @@ let set = flag.Set{
 	Args:  []flag.ArgSpec{fileArg},
 }
 
-// source is the Markdown text: the file, or standard input.
 func source(file Option[string]) string fails os.Exit needs fs.Files | io.Stdin {
 	match file {
 	case Some as f:
@@ -53,12 +41,10 @@ func source(file Option[string]) string fails os.Exit needs fs.Files | io.Stdin 
 	}
 }
 
-// page is body in a whole HTML page with title.
 func page(title string, body string) string {
 	"<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n" + html.Render(html.El("title", []html.Node{html.Text{S: title}})) + "\n</head>\n<body>\n" + body + "</body>\n</html>\n"
 }
 
-// highlighter is the Highlighter that -highlight chooses.
 func highlighter(on bool) markdown.Highlighter {
 	if on { markdown.Keywords{Lang: "go", Words: markdown.GoKeywords} } else { markdown.NoColor }
 }
@@ -90,9 +76,6 @@ func main() fails os.Exit needs Ambient {
 		try run(os.Process.Args())
 	}
 }
-
-// The tests run run over scripted input, a Recorder and an fstest.Memory
-// of one file, with no host.
 
 func ran(args []string, input string) string {
 	let out = io.NewRecorder()

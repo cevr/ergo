@@ -1,12 +1,3 @@
-// idle-timer is a shared screen that ends a session nobody uses any more.
-// It runs a script of timed touches on a virtual clock and shows what the
-// display does. Package display is the machine, whose timers the runner owns;
-// package script reads the script and runs it with machines.RunTimed;
-// package memory holds the displays' policies. This binary is the only place
-// that chooses them: Live binds display.Policies to memory's fixed
-// policies, io to the host, and the clock to a testing.VirtualClock, so
-// the replay of a script of hours takes no wall time.
-
 import idletimer/display
 import idletimer/memory
 import idletimer/script

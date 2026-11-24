@@ -1,17 +1,3 @@
-// A scene: the window on ui.TestHost, driven by the same script lines as
-// Play, the way a user drives it: the arrows, the page keys, Home, End,
-// Enter, Escape and Backspace are keys (down N is N presses of the down
-// arrow); sort, edit, filter, mark and extend press the button of that
-// label; type writes the text field. show writes the status line and the
-// rows the viewport shows, as Play's show writes the frame; refusals are
-// the app's outputs. Two lines are the scene's own: shot writes the whole
-// screen (ui.Screenshot), runs how many rows the last pass wrote.
-//
-// The host here follows the cursor: after each line it scrolls the list
-// to the table's window (Top and Height), as a desktop host keeps the
-// focused row in view. ui has no way for a view to ask for that scroll
-// (stars-gui-gaps.md), so the scene, standing in for the host, does it.
-
 import actor
 import io
 import machines
@@ -22,7 +8,6 @@ import sync
 import time
 import ui
 
-// Scene opens the window on rows, height rows high, and plays lines.
 func Scene(rows []catalog.Star, height int, lines Seq[string], clock time.Manual) fails ui.BadPatch | actor.Stopped needs Scheduler | io.Stdout {
 	let refused = sync.NewRef[[]catalog.Refused]([]catalog.Refused{})
 	let a = actor.StartMachine(machines.Start(screen.App{}, screen.Opening{Rows: rows, Height: height}), 8, func(r catalog.Refused) {
@@ -76,11 +61,8 @@ func Scene(rows []catalog.Star, height int, lines Seq[string], clock time.Manual
 	a.Stop()
 }
 
-// Window is the rows a list's viewport shows: from Top, Height rows.
 type Window { Top int, Height int }
 
-// follow scrolls the list to the table's window when it moved: a host
-// reports a scroll only when it scrolls. It is the window shown now.
 func follow[D, F](h mut ui.TestHost[catalog.State, screen.Signal, D, F], was Window) Window fails ui.BadPatch | actor.Stopped {
 	let g = catalog.GridOf(ui.StateOf(h))
 	let now = Window{Top: g.Top, Height: g.Height}
@@ -105,7 +87,6 @@ func found[D, F](h mut ui.TestHost[catalog.State, screen.Signal, D, F], label st
 	}
 }
 
-// Acts is the window's steps of a table signal, the field holding text.
 func Acts(sig catalog.Signal, text string) []ui.Act {
 	match sig {
 	case catalog.Move as m:
@@ -147,7 +128,6 @@ func key(name string) ui.Act {
 	ui.KeyIn{Press: ui.KeyPress{Name: name, Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}
 }
 
-// field is the text of the screen's text field.
 func field(shapes []ui.Shape[screen.Signal]) string {
 	for s in shapes {
 		match s.Node {
@@ -163,10 +143,6 @@ func field(shapes []ui.Shape[screen.Signal]) string {
 	""
 }
 
-// Shown is what a window over the screen shows as text, in tree order:
-// the text nodes outside the buttons (the status line), then of a list
-// only the rows inside w (a list also writes rows past its viewport's
-// edges, ui.Overscan).
 func Shown(shapes []ui.Shape[screen.Signal], w Window) []string {
 	let mut out = []string{}
 	for s in shapes {

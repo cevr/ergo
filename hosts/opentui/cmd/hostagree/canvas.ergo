@@ -1,15 +1,7 @@
-// The canvas app, as hosts/mygo's hostagree has it, and the check that a
-// canvas's last opaque fill colors the cell at its centre.
-
 import go ergo.local/prototype/hosts/opentui/screen
 import ergo.local/prototype/hosts/opentui/tui
 import ui
 
-// sketch: a canvas in an Area; a press puts a mark where it went down,
-// kept 24 DIPs inside the canvas. The paint is a filled background, a
-// stroke from the corner to the mark, a filled circle, and last the mark:
-// two squares wound the same way that overlap at its centre (a hole there
-// under the even-odd rule), moved there by a transform.
 type sketch { x int, y int, n int }
 
 func sketchStep(s sketch, e int) Decision[sketch, int] {
@@ -59,9 +51,6 @@ func sketchView(f mut ui.Frame[int], s sketch) {
 	}
 }
 
-// probe is where a canvas's last op shows its color, in DIPs from the
-// canvas's corner: when the last op that is not a PopPaint is an opaque
-// fill of straight lines, the centre of the box around its points.
 type probe { x float64, y float64, color ui.Color }
 
 func probeOf(ops []ui.PaintOp) Option[probe] {
@@ -115,9 +104,6 @@ func probeOf(ops []ui.PaintOp) Option[probe] {
 	last
 }
 
-// inked is why a canvas does not show its last fill, None when each does:
-// the cell under the probe of each canvas the terminal holds shows the
-// fill's color (a full block's foreground, or a space's background).
 func inked[E comparable, S, D, F](d mut tui.Driver[S, E, D, F], s go.Ref[screen.Screen], shapes []ui.Shape[E]) Option[string] needs go.Foreign {
 	for sh in shapes {
 		match sh.Node {

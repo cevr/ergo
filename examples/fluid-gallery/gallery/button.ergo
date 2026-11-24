@@ -4,15 +4,12 @@ import ergo.dev/fluid/token
 import ergo.dev/fluid/web
 import html
 
-// Parts is a control's classes: its box, plate, content row, label and glyph.
 type Parts { Root string, Plate string, Content string, Label string, Glyph string, Quiet string, Busy string, BusyGlyph string }
 
-// glyphLook is a glyph's box in a control: 16 pixels, never squeezed.
 func glyphLook() look.Look {
 	look.Plain([]look.Decl{look.Width{V: look.Px{N: 16}}, look.Height{V: look.Px{N: 16}}, look.Shrink{V: 0}})
 }
 
-// busyLooks is a busy control's hidden content, the glyph's place over it, and the glyph.
 func busyLooks() []look.Look {
 	[]look.Look{
 		look.Plain(join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Items{V: look.Center}, look.Content{V: look.Center}, look.Position{V: look.Relative}, look.Opacity{Pct: 0}}, look.Gap(6)})),
@@ -21,13 +18,10 @@ func busyLooks() []look.Look {
 	}
 }
 
-// controlAt is the control of tone t, with a leading and a trailing glyph or not, at the
-// gallery's density and radius.
 func controlAt(t look.Tone, lead bool, trail bool) look.Control {
 	look.ControlLook(t, token.Comfortable, token.Medium, lead, trail)
 }
 
-// partsTable is every tone's parts, by tone then lead then trail.
 func partsTable() []Parts {
 	let busy = busyLooks()
 	let mut out = []Parts{}
@@ -42,14 +36,10 @@ func partsTable() []Parts {
 	out
 }
 
-// parts is the table, resolved once.
 let parts = partsTable()
 
-// Skins is a control's skins for the part tree: the control, label, glyph, and the busy state's
-// hidden content, glyph place and glyph.
 type Skins { Control part.Control, Label part.Skin, Glyph part.Skin, Quiet part.Skin, Busy part.Skin, BusyGlyph part.Skin }
 
-// skinsTable is every tone's skins, in partsTable's order.
 func skinsTable() []Skins {
 	let busy = busyLooks()
 	let mut out = []Skins{}
@@ -64,7 +54,6 @@ func skinsTable() []Skins {
 	out
 }
 
-// skins is the skins table, resolved once.
 let skins = skinsTable()
 
 func toneIndex(t look.Tone) int {
@@ -82,7 +71,6 @@ func toneIndex(t look.Tone) int {
 	}
 }
 
-// buttonLooks is every look the button specimens draw.
 func buttonLooks() []look.Look {
 	let mut out = []look.Look{glyphLook()}
 	for l in busyLooks() {
@@ -102,16 +90,12 @@ func buttonLooks() []look.Look {
 	out
 }
 
-// Press is a button specimen: its tone, label, glyphs, and whether it is disabled or busy.
 type Press { Tone look.Tone, Label string, Lead Option[Glyph], Trail Option[Glyph], Disabled bool, Busy bool }
 
-// pressOf is a plain button.
 func pressOf(t look.Tone, label string) Press {
 	Press{Tone: t, Label: label, Lead: None, Trail: None, Disabled: false, Busy: false}
 }
 
-// pressNode is a button as a part: the control, its content row (glyphs and label), or while
-// busy the row hidden under the busy glyph. A disabled or busy button sends nothing.
 func pressNode(p Press) part.Node[int] {
 	let s = skins[toneIndex(p.Tone)*4+(if p.Lead != None { 2 } else { 0 })+(if p.Trail != None { 1 } else { 0 })]
 	let mut row = []part.Node[int]{}
@@ -137,12 +121,8 @@ func pressNode(p Press) part.Node[int] {
 	part.Press{Sem: part.Sem{..part.Of(part.Button), States: if p.Busy { []part.State{part.Busy} } else { []part.State{} }}, Skin: s.Control, On: if p.Disabled || p.Busy { None } else { Some[int]{Value: 0} }, Kids: content}
 }
 
-// buttonOf is a button's HTML: its part tree, projected (the specimens send nothing the page acts
-// on).
 func buttonOf(p Press) html.Node { web.Node(pressNode(p), func(_ int) web.Act { web.Inert }) }
 
-// buttonWriter is a button written straight to HTML, as FL1 drew it: the receipt's writer form,
-// against the part tree's.
 func buttonWriter(p Press) html.Node {
 	let lead = p.Lead != None
 	let trail = p.Trail != None
@@ -175,7 +155,6 @@ func buttonWriter(p Press) html.Node {
 	html.Button(kids)
 }
 
-// Layout boxes of the specimens.
 type Rows { Column string, Row string, Stack string, Wrap string, Block string, Column12 string }
 
 func rowLooks() []look.Look {
@@ -196,8 +175,6 @@ func rowsOf() Rows {
 
 let rows = rowsOf()
 
-// buttonPage is the button's docs page: the playground, the variants, glyphs, and states, each
-// button drawn by buttonOf.
 func buttonPage(buttonOf func(p Press) html.Node) Doc {
 	let variants = []Press{pressOf(look.Solid, "Primary"), pressOf(look.Soft, "Secondary"), pressOf(look.Outline, "Tertiary"), pressOf(look.Bare, "Ghost"), pressOf(look.Alarm, "Delete")}
 	let mut row = []html.Child{html.Class(rows.Row)}

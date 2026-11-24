@@ -1,78 +1,12 @@
-// The package uiloop is the design model of std ui's host loop (stdlib.md,
-// UI 6 to 8: a load's fetch runs as a task whose result is posted back to
-// the loop, and Handle takes it only while Arrive holds), checked by
-// `ergo test models/uiloop`: a breadth-first search of every state in a
-// small scope. It is the Ergo port of the Quint model ui_loop.qnt of the
-// v1 GUI plan (corpus-wave plan.md 19.5, unit H2m): the same parties,
-// actions and invariants, decided by the explorer instead of random
-// traces.
-//
-// Three parties interleave:
-//   - the main thread (the host's frames and input): enqueues signals,
-//     renders frames, applies load results; it never waits;
-//   - the app's actor task: steps signals and commits states;
-//   - load tasks: each fetches for one epoch of the view's one ui.Load.
-// A host goroutine reads the actor's changes and hands the latest state to
-// the main thread.
-//
-// State versions stand for states; key(v) = v % 2 is the load key the view
-// derives from a state, so a key can come back to an earlier value. A
-// result is tagged with the epoch it was fetched for; its key is the key
-// of that epoch (EpochKey).
-//
-// Each action is a signal; an action that is not enabled is Ignore. A
-// choice the Quint model made with nondet is the signal's field: the
-// version a publish skips to, the epoch that finishes or is applied.
-//
-// Invariants (laws of Design, each `always`):
-//   - NoStaleReady: the result the load shows is its own epoch's;
-//   - ShownCommitted: the screen shows a committed state, never one newer
-//     than the actor's;
-//   - SettledShowsLatest: settled (no signal queued, the latest state
-//     published, no frame wanted, no fetch running, no result posted), the
-//     latest state is on the screen and its load is ready (the crash
-//     view, once the actor crashed). This is what ui.TestHost's Settle
-//     waits for;
-//   - NoFrameOfADeadActor (H6a): no frame renders the view of a state
-//     after the actor crashed (Crash: a defect or a typed failure of a
-//     step, its timer or its work); its frames are the crash view;
-//   - CrashShownOnce (H6a): the crash is reported once, at the first
-//     frame of the crash view. A declared failure of a view is never a
-//     crash: a host entry's view has an empty row (H8a).
-//
-// Mutant, a machine whose law Breaks must hold (a shortest run to a state
-// where the invariant is false):
-//   - ByKey: apply matches a result by its key, not its epoch
-//     (NoStaleReady), the Quint model's CHECK_EPOCH = false;
-//   - DeadFrame: a frame after the crash renders the dead state's view
-//     (NoFrameOfADeadActor);
-//   - ReportEach: each frame of the crash view reports it (CrashShownOnce).
-//
-// Witnesses (laws of Design, each `sometimes`), one per action, so the
-// invariants are not vacuous: a click queued a signal; the actor
-// committed; a publish skipped a version; a frame changed the key; a fetch
-// finished; a result was applied; a stale result was dropped; and a
-// crash was shown.
-//
-// The scope is 5 versions (MaxV), so at most 6 epochs. It is the claim:
-// "proved" means proved in this scope.
-//
-// Workarounds of today's Ergo (as models/children and models/uiboundary):
-// a variant with no fields in a union of names is written `V1{}`, a field
-// a search lists is a union of names, not an int, and a slice element is
-// set by copying the slice (setInt, setBool).
-
 type Ver = V1{} | V2{} | V3{} | V4{} | V5{}
 
 type Epoch = E0{} | E1{} | E2{} | E3{} | E4{} | E5{}
 
 type Act = Click{} | ActorStep{} | Publish{V Ver} | Frame{} | Finish{E Epoch} | Apply{E Epoch} | Crash{}
 
-// The scope.
 let MaxV = 5
 let Epochs = 6
 
-// The design and the mutant, as the argument of next.
 let NoMutant = 0
 let ByKeyMutant = 1
 let DeadFrameMutant = 2
@@ -112,9 +46,6 @@ func ep(e Epoch) int {
 	}
 }
 
-// World is the loop's state. Running, Posted and EpochKey have one element
-// per epoch. ReadyEpoch is -1 while the load is Loading. Dropped is set
-// when an apply dropped a result (the witness's fact).
 type World {
 	Committed   int,
 	Inbox       int,
@@ -185,13 +116,9 @@ func world() World {
 	}
 }
 
-// next is the world after a under the mutant m, None when a is not
-// enabled.
 func next(m int, w World, a Act) Option[World] {
 	match a {
 	case Click:
-		// A click queues a signal; the queue never blocks the main thread.
-		// An ended actor takes none.
 		if w.Ended || w.Committed+w.Inbox >= MaxV {
 			return None
 		}
@@ -199,7 +126,6 @@ func next(m int, w World, a Act) Option[World] {
 		n.Inbox = w.Inbox + 1
 		Some{Value: n}
 	case ActorStep:
-		// One step commits one state.
 		if w.Ended || w.Inbox == 0 {
 			return None
 		}
@@ -208,8 +134,6 @@ func next(m int, w World, a Act) Option[World] {
 		n.Inbox = w.Inbox - 1
 		Some{Value: n}
 	case Publish as p:
-		// The host goroutine reads the changes (it may skip to any later
-		// committed state) and asks for a frame.
 		let v = ver(p.V)
 		if w.Snap >= w.Committed || v <= w.Snap || v > w.Committed {
 			return None
@@ -220,17 +144,12 @@ func next(m int, w World, a Act) Option[World] {
 		n.FrameWanted = true
 		Some{Value: n}
 	case Frame:
-		// A frame renders the latest snapshot; a new load key stops the
-		// old epoch's fetch and starts one for a new epoch.
 		if !w.FrameWanted {
 			return None
 		}
 		let mut n = w
 		n.FrameWanted = false
 		if w.Ended && m != DeadFrameMutant {
-			// The actor crashed: the frame is the crash view, which
-			// has no load, and the first one reports the crash (the
-			// mutant: each one does).
 			if !w.CrashShown || m == ReportEachMutant {
 				n.Reports = w.Reports + 1
 			}
@@ -238,7 +157,6 @@ func next(m int, w World, a Act) Option[World] {
 			n.Running = []bool{false, false, false, false, false, false}
 			return Some{Value: n}
 		}
-		// The mutant renders the view of the dead actor's state.
 		n.DeadView = w.Ended
 		n.Shown = w.Snap
 		if key(w.Snap) != w.LoadKey {
@@ -255,8 +173,6 @@ func next(m int, w World, a Act) Option[World] {
 		}
 		Some{Value: n}
 	case Finish as f:
-		// A fetch finishes and posts its result; a stop after this is a
-		// no-op.
 		let e = ep(f.E)
 		if !w.Running[e] {
 			return None
@@ -266,8 +182,6 @@ func next(m int, w World, a Act) Option[World] {
 		n.Posted = setBool(w.Posted, e, true)
 		Some{Value: n}
 	case Apply as x:
-		// The main thread applies a posted result if it belongs to the
-		// load's epoch (the mutant: to its key), else drops it.
 		let e = ep(x.E)
 		if !w.Posted[e] {
 			return None
@@ -275,7 +189,6 @@ func next(m int, w World, a Act) Option[World] {
 		let mut n = w
 		n.Posted = setBool(w.Posted, e, false)
 		if w.CrashShown {
-			// The crash view has no load: every result is dropped.
 			n.Dropped = true
 			return Some{Value: n}
 		}
@@ -291,9 +204,6 @@ func next(m int, w World, a Act) Option[World] {
 		}
 		Some{Value: n}
 	case Crash:
-		// The actor ends with a defect or a typed failure (of a step, its
-		// timer or its work): its queued signals are dropped, and the
-		// watcher's Ended asks for a frame.
 		if w.Ended {
 			return None
 		}
@@ -359,8 +269,6 @@ func reportedTwice(w World) bool { w.Reports > 1 }
 
 func stale(w World) bool { !noStaleReady(w) }
 
-// The witnesses.
-
 func queued(w World) bool    { w.Inbox > 0 }
 func committed(w World) bool { w.Committed > 0 }
 func skipped(w World) bool   { w.Skipped }
@@ -370,7 +278,6 @@ func ready(w World) bool     { w.ReadyEpoch >= 0 }
 func dropped(w World) bool   { w.Dropped }
 func crashed(w World) bool   { w.CrashShown }
 
-// The design keeps every invariant in the scope.
 type Design machine[World, Act] {
 	initial: world(),
 	step:    stepDesign,

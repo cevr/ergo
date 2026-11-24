@@ -1,9 +1,3 @@
-// Registry's tests. ergo test runs resolve.Index's laws against Registry,
-// built by NewRegistry from generated releases; KeepsTheIndexLaws checks
-// them again over resolve's steered names (TableOf, NameOf), which meet a
-// package with versions far more often than generated names do.
-// ResolvesAsTable: Registry resolves as Table does.
-
 import deps/resolve
 import semver
 

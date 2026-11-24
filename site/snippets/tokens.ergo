@@ -4,12 +4,6 @@ import sha256
 import strconv
 import strings
 
-// The tokens of an Ergo snippet come from the language's own scanner,
-// compiler/syntax.Scan, through compiler/cmd/scandump: its dump has an
-// "F path" line per file, then "T kind start end" per token and "C start
-// end" per comment, in bytes.
-
-// Scanned is the token spans of each file of a scandump dump, by path.
 func Scanned(dump string) Map[string, []Span] {
 	let mut out = Map[string, []Span]{}
 	let mut file = ""
@@ -27,25 +21,10 @@ func Scanned(dump string) Map[string, []Span] {
 	out
 }
 
-// A tokens file, `<file>.tokens.json` beside a TypeScript or Go snippet,
-// is written by site/tokens/gen.ts with @pierre/highlights. It is one JSON
-// object: "source", the snippet's file name; "sha256", the hex digest of
-// the snippet's bytes; "highlighter", the package and version; and
-// "tokens", one [line, col, end, kind] row a highlighter record, columns
-// 1-based in bytes, end exclusive, blanks trimmed off the end. A record is
-// a run of one kind, not a lexical token: Highlights merges adjacent
-// records of one kind (`ctx context` is one variable record). So the
-// guard, not the highlighter, decides what a token is: a record whose kind
-// starts with "string" or "comment" is one token, and in any other record
-// each run of word bytes (letters, digits, `_` and `$`) is one.
-
-// Tokens is the reading of a tokens file.
 type Tokens { Source string, Digest string, Rows []TokenRow, Problems []string }
 
-// TokenRow is one highlighter record of a tokens file.
 type TokenRow { Line int, Col int, End int, Kind string }
 
-// ParseTokens reads the tokens file named file.
 func ParseTokens(file string, body string) Tokens {
 	let none = Tokens{Source: "", Digest: "", Rows: []TokenRow{}, Problems: []string{}}
 	let v = json.Decode(json.Codec[json.Value]{MaxBytes: 1 << 24, MaxDepth: 4}, body) catch {
@@ -83,10 +62,8 @@ func ParseTokens(file string, body string) Tokens {
 	Tokens{Source: source, Digest: digest, Rows: out, Problems: problems}
 }
 
-// Digest is the text of a snippet's digest in a tokens file.
 func Digest(src string) string { hex.Encode(sha256.Sum(src)) }
 
-// TokenSpans is the tokens of src by the rule above, from its records.
 func TokenSpans(src string, records []TokenRow) []Span {
 	let starts = lineStarts(src)
 	let mut out = []Span{}
@@ -117,9 +94,6 @@ func TokenSpans(src string, records []TokenRow) []Span {
 	out
 }
 
-// JudgeTokens judges the tokens file t, named file, of the snippet src
-// named source: it names that snippet, and its digest is the snippet's,
-// so a snippet edited without a new tokens file fails here.
 func JudgeTokens(file string, t Tokens, source string, src string) []string {
 	let mut problems = t.Problems
 	if t.Source != source {
@@ -131,7 +105,6 @@ func JudgeTokens(file string, t Tokens, source string, src string) []string {
 	problems
 }
 
-// spansOf is the spans of file so far.
 func spansOf(m Map[string, []Span], file string) []Span {
 	match m.Get(file) {
 	case Some as s:
@@ -145,7 +118,6 @@ func isWord(c byte) bool {
 	(c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '$'
 }
 
-// member is the value of the first member key of o, or null.
 func member(o json.Object, key string) json.Value {
 	for m in o.Members {
 		if m.Key == key {
@@ -155,7 +127,6 @@ func member(o json.Object, key string) json.Value {
 	json.Null
 }
 
-// stringOf is the string v, or "" when v is not one.
 func stringOf(v json.Value) string {
 	match v {
 	case json.Str as s:
@@ -165,7 +136,6 @@ func stringOf(v json.Value) string {
 	}
 }
 
-// integer is the integer v, or -1 when v is not one.
 func integer(v json.Value) int {
 	match v {
 	case json.Num as n:
@@ -175,8 +145,6 @@ func integer(v json.Value) int {
 	}
 }
 
-// row is the token row v, a list of three numbers and a kind, or a row
-// that does not hold when v is not one.
 func row(v json.Value) TokenRow {
 	let bad = TokenRow{Line: 0, Col: 0, End: 0, Kind: ""}
 	match v {

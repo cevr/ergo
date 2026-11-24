@@ -2,10 +2,6 @@ import fieldnotes/journal
 import github.com/cevr/ergo/modules/web
 import html
 
-// View is page p as a document: the index lists every entry, an entry
-// page shows its paragraphs and links to the entries it points to, and
-// the feed is the feed's XML. The match names every page, so a new page
-// does not build until it has a view.
 func View(origin string, p Page) html.Node {
 	match p {
 	case IndexPage as i:
@@ -32,13 +28,10 @@ func View(origin string, p Page) html.Node {
 	}
 }
 
-// link is a link to entry e, its title as its text.
 func link(e journal.Entry) html.Node {
 	html.A([]html.Child{html.Href(web.To(Map, Entry{Slug: e.Slug})), html.Text(e.Title)})
 }
 
-// layout is a page of the site: its title, a header that links home and
-// to the feed, and main.
 func layout(title string, main []html.Child) html.Node {
 	html.Doc(html.Html([]html.Child{
 		html.Lang("en"),
@@ -58,16 +51,12 @@ func layout(title string, main []html.Child) html.Node {
 	}))
 }
 
-// sheet is the site's style sheet, served at a place named by its bytes.
 let sheet = web.Stylesheet("notes.css", "body { max-width: 40rem; margin: 2rem auto; font-family: Georgia, serif; line-height: 1.5 }\ntime { color: #666 }\n")
 
-// missingPage is the page of an entry the journal lacks.
 func missingPage(slug string) html.Node {
 	layout("No such entry", []html.Child{html.P([]html.Child{html.Text("There is no entry " + slug + ".")})})
 }
 
-// notFoundPage is the page of a path that is no route. It names no path:
-// a static host serves one 404.html for every path.
 func notFoundPage(_ string) html.Node {
 	layout("Not found", []html.Child{html.P([]html.Child{html.Text("There is no page here.")})})
 }

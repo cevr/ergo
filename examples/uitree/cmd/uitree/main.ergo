@@ -1,7 +1,3 @@
-// uitree N places nodes 1 to N of a tree with four children a parent
-// (node i under node (i - 1) / 4) and prints the depth and path of the
-// last node and how many children the root has.
-
 import os
 import strconv
 import uitree/layout

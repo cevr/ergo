@@ -1,16 +1,10 @@
-// Package report sums up requests and writes the summary as text or as
-// JSON. Summarize is pure; the binary reads the lines.
-
 import logstat/access
 import logstat/stats
 import slices
 import time
 
-// Key is what the top counts are of.
 type Key = ByPath | ByAddr | ByStatus | ByMethod
 
-// EveryRequestIsCounted: the status classes and the top counts with no
-// limit each add up to the number of requests, for any requests.
 law EveryRequestIsCounted(reqs []access.Request, k Key) {
 	let s = Summarize(reqs, 0, k, -1)
 	stats.Total(s.Classes) == s.Requests && stats.Total(s.Top) == s.Requests
@@ -21,10 +15,8 @@ type ByAddr {}
 type ByStatus {}
 type ByMethod {}
 
-// Keys are the names of the keys, as the -by flag spells them.
 let Keys = []string{"path", "addr", "status", "method"}
 
-// KeyNamed is the Key of the name, if it is one of Keys.
 func KeyNamed(name string) Option[Key] {
 	match name {
 	case "path":
@@ -40,7 +32,6 @@ func KeyNamed(name string) Option[Key] {
 	}
 }
 
-// KeyName is the name of k, which KeyNamed reads back.
 func KeyName(k Key) string {
 	match k {
 	case ByPath:
@@ -54,7 +45,6 @@ func KeyName(k Key) string {
 	}
 }
 
-// KeyNameReadsBack: the name of a key reads back as the key.
 law KeyNameReadsBack(k Key) {
 	match KeyNamed(KeyName(k)) {
 	case Some as back:
@@ -64,7 +54,6 @@ law KeyNameReadsBack(k Key) {
 	}
 }
 
-// KeyOf is the key of r that k counts by.
 func KeyOf(k Key, r access.Request) string {
 	match k {
 	case ByPath:
@@ -78,10 +67,8 @@ func KeyOf(k Key, r access.Request) string {
 	}
 }
 
-// Span is the first and the last time of the requests.
 type Span { First time.Time, Last time.Time }
 
-// Summary is what a report says of a log.
 type Summary {
 	Requests int,
 	Bad      int,
@@ -94,11 +81,8 @@ type Summary {
 	Latency  []stats.Quantile,
 }
 
-// Points are the percentiles of the time taken that a summary gives.
 let Points = []int{50, 90, 99}
 
-// Summarize is the summary of reqs, read from a log that also had bad
-// lines that did not parse: the top counts by by, at most top of them.
 func Summarize(reqs []access.Request, bad int, by Key, top int) Summary {
 	let mut keys = []string{}
 	let mut classes = []string{}
@@ -123,7 +107,6 @@ func Summarize(reqs []access.Request, bad int, by Key, top int) Summary {
 	}
 }
 
-// span is the first and last time of reqs, if there are any.
 func span(reqs []access.Request) Option[Span] {
 	if len(reqs) == 0 {
 		return None
@@ -141,8 +124,6 @@ func span(reqs []access.Request) Option[Span] {
 	Some{Value: Span{First: first, Last: last}}
 }
 
-// inClassOrder is the counts of each class in m, in the order of
-// access.Classes, without the classes not seen.
 func inClassOrder(m Map[string, int]) []stats.Count {
 	let mut out = []stats.Count{}
 	for c in access.Classes {

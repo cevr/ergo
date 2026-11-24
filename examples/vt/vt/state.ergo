@@ -1,52 +1,11 @@
-// Package vt is the parser of a terminal's input: the DEC escape-sequence
-// state machine of vt100.net, over a byte stream.
-//
-// The machine's states carry nothing. A byte is first put in one of 22
-// classes; the step reads the state and the class and gives the next
-// state and one of 11 transition actions. The collector (parameters,
-// intermediates) and the strings (OSC, DCS, APC) are records outside the
-// machine, which the actions change (C8: the machine stays small, the
-// data stays beside it).
-
-// State is where the parser is in a sequence: the 14 states of the DEC
-// parser.
 type State = Ground{} | Escape{} | EscapeIntermediate{} | CsiEntry{} | CsiIntermediate{} | CsiParam{} | CsiIgnore{} | DcsEntry{} | DcsParam{} | DcsIntermediate{} | DcsPassthrough{} | DcsIgnore{} | OscString{} | SosPmApcString{}
 
-// Class is the kind of one byte, as the step sees it: two bytes in one
-// class lead every state to the same state with the same action.
-//
-//	C0        0x00-0x06, 0x08-0x17, 0x19, 0x1c-0x1f  controls
-//	Bel       0x07                                    ends an OSC string
-//	CanSub    0x18, 0x1a                              cancel a sequence
-//	EscByte   0x1b                                    starts a sequence
-//	Inter     0x20-0x2f                               intermediates
-//	Digit     0x30-0x39                               parameter digits
-//	Colon     0x3a                                    sub-parameter separator
-//	Semi      0x3b                                    parameter separator
-//	Private   0x3c-0x3f                               private markers
-//	Final     0x40-0x7e but P X [ ] ^ _               final bytes
-//	DcsIntro  0x50 'P'
-//	SosIntro  0x58 'X', 0x5e '^', 0x5f '_'
-//	CsiIntro  0x5b '['
-//	OscIntro  0x5d ']'
-//	Del       0x7f
-//	C1        0x80-0x8f, 0x91-0x97, 0x99, 0x9a        8-bit controls
-//	C1Dcs     0x90
-//	C1Sos     0x98, 0x9e, 0x9f
-//	C1Csi     0x9b
-//	C1St      0x9c                                    string terminator
-//	C1Osc     0x9d
-//	High      0xa0-0xff
 type Class = C0{} | Bel{} | CanSub{} | EscByte{} | Inter{} | Digit{} | Colon{} | Semi{} | Private{} | Final{} | DcsIntro{} | SosIntro{} | CsiIntro{} | OscIntro{} | Del{} | C1{} | C1Dcs{} | C1Sos{} | C1Csi{} | C1St{} | C1Osc{} | High{}
 
-// Act is what a transition does with its byte: the 11 transition
-// actions.
 type Act = NoAct{} | IgnoreByte{} | PrintByte{} | ExecuteByte{} | CollectByte{} | ParamByte{} | EscDispatch{} | CsiDispatch{} | DcsPut{} | OscPut{} | ApcPut{}
 
-// Transition is the next state and the action of one byte.
 type Transition { To State, Do Act }
 
-// ClassOf is the class of the byte b.
 func ClassOf(b byte) Class {
 	if b < 0x20 {
 		match b {
@@ -107,14 +66,8 @@ func ClassOf(b byte) Class {
 	}
 }
 
-// to is the transition to s with the action a.
 func to(s State, a Act) Transition { Transition{To: s, Do: a} }
 
-// Next is the parser's step: the transition of a byte of class c in the
-// state s. It follows the state descriptions of vt100.net's DEC parser,
-// with three changes: a colon is a parameter separator in CSI, DEL
-// prints in the ground state, and the high bytes inside a DCS or an OSC
-// string are its data, not 8-bit controls.
 func Next(s State, c Class) Transition {
 	match s {
 	case Ground:
@@ -288,8 +241,6 @@ func Next(s State, c Class) Transition {
 			anywhere(c)
 		}
 	case DcsPassthrough:
-		// The data of a DCS string is any byte but DEL, high bytes too: a
-		// UTF-8 payload may hold bytes of the C1 range.
 		match c {
 		case C0, Bel, Inter, Digit, Colon, Semi, Private, Final, DcsIntro, SosIntro, CsiIntro, OscIntro, C1, C1Dcs, C1Sos, C1Csi, C1St, C1Osc, High:
 			to(DcsPassthrough, DcsPut)
@@ -308,7 +259,6 @@ func Next(s State, c Class) Transition {
 			anywhere(c)
 		}
 	case OscString:
-		// BEL ends the string (xterm's terminator); so does ST, as ESC \.
 		match c {
 		case C0:
 			to(OscString, IgnoreByte)
@@ -331,10 +281,6 @@ func Next(s State, c Class) Transition {
 	}
 }
 
-// anywhere is the transition of a byte that leaves any state the same
-// way: CAN and SUB cancel to ground, ESC starts a sequence, and the 8-bit
-// controls do what their 7-bit forms do. Every other class is not one of
-// these; it stays in Ground with no action, which no caller asks for.
 func anywhere(c Class) Transition {
 	match c {
 	case CanSub, C1:

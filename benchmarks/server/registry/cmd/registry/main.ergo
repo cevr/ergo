@@ -1,8 +1,3 @@
-// registry serves the package mirror's Api (package api) over HTTP. It
-// prints the address it listens on first, so a client (scripts/
-// servercount) can find it, and serves until it is stopped. This binary
-// is the only place that chooses the Pins provider: memory's Table.
-
 import flag
 import http
 import io
@@ -20,8 +15,6 @@ let set = flag.Set{
 	Args:  []flag.ArgSpec{},
 }
 
-// limits are the server's budgets, the same in control/ and floor/: a
-// body is at most api.MaxBody bytes.
 let limits = http.Limits{MaxBodyBytes: api.MaxBody, MaxHeaderBytes: 16384, IdleTimeout: 1m, ReadHeaderTimeout: 10s, ReadBodyTimeout: 30s}
 
 func main() fails os.Exit needs Ambient {

@@ -2,17 +2,6 @@ import json
 import deploys/deploys
 import strings
 
-// Handle answers r from the Store in the context. Each route is matched
-// by name, and each failure of the body and of the domain is caught by
-// name and given its status, with no case _: a new failure of the domain
-// stops the build until Handle gives it a status.
-//
-//	400 the body is not JSON
-//	404 no such path, or no such deploy
-//	405 a known path with another method (Allow lists the methods)
-//	409 an event the deploy's status does not allow
-//	415 a body that is not application/json
-//	422 JSON of the wrong shape, or a draft that breaks a rule
 func Handle(r Request) Response needs deploys.Store {
 	match RouteOf(r.Method, r.Path) {
 	case List:
@@ -54,12 +43,8 @@ func Handle(r Request) Response needs deploys.Store {
 	}
 }
 
-// CreateThenShow: for any Store, a valid draft posted is 201 with a
-// Location, and a GET of the Location is 200 with the same body; an
-// invalid one is 422.
 law CreateThenShow(store deploys.Store, d deploys.Draft) { createThenShowHolds(store, d) }
 
-// createThenShowHolds checks CreateThenShow.
 func createThenShowHolds(store deploys.Store, d deploys.Draft) bool {
 	with context { deploys.Store: store } {
 		let created = Handle(Request{Method: "POST", Path: "/deploys", Headers: []Header{}, Body: DraftText(d)})
@@ -77,11 +62,8 @@ func createThenShowHolds(store deploys.Store, d deploys.Draft) bool {
 	}
 }
 
-// Unsupported is a body of another media type.
 type Unsupported { Type string }
 
-// draftOf is the draft r's body describes. A Content-Type header, when
-// there is one, is application/json, with any parameters.
 func draftOf(r Request) deploys.Draft fails Unsupported | json.Malformed | BadBody {
 	match HeaderOf(r.Headers, "Content-Type") {
 	case Some[string] as t:
@@ -94,13 +76,10 @@ func draftOf(r Request) deploys.Draft fails Unsupported | json.Malformed | BadBo
 	try DraftOf(r.Body)
 }
 
-// Respond is a response of status with the JSON text body.
 func Respond(status int, body string) Response {
 	Response{Status: status, Headers: []Header{Header{Name: "Content-Type", Value: "application/json"}}, Body: body}
 }
 
-// Problem is an error response: {"error": message}, and "field" when the
-// failure names one.
 func Problem(status int, message string, field string) Response {
 	Respond(status, ProblemText(message, field))
 }

@@ -1,39 +1,21 @@
-// Pack: a greedy parse over a hash chain. At each position it walks the
-// chain of earlier positions whose first four bytes hash alike, newest
-// first, at most MaxChain of them and none a Window or more back, and
-// takes the longest match of at least MinMatch bytes (the newest of
-// equal ones). Every earlier position whose four bytes lie in the input
-// is in a chain before the search, so the parse is a function of the
-// input alone: the hand Go control and the reference in cmd/ergo make
-// the same bytes.
-
 import bits
 import strings
 
-// HashBits is log2 of the chain heads.
 let HashBits = 15
 
-// Heads is the number of chain heads.
 let Heads = 32768
 
-// MaxChain is the most candidates one search reads.
 let MaxChain = 16
 
-// Chain is the match finder's state: for each hash, the newest position
-// with it, and for each position of the last Window, the position before
-// it with its hash. A position p is stored as p+1, so 0 is "none".
 type Chain { head [32768]int32, prev [65536]int32 }
 
-// NewChain is the chain of no position.
 func NewChain() Chain { Chain{head: [32768]int32{}, prev: [65536]int32{}} }
 
-// Hash4 is the chain head of the four bytes at p.
 func Hash4(text string, p int) int {
 	let w = uint32(text[p]) | uint32(text[p+1])<<8 | uint32(text[p+2])<<16 | uint32(text[p+3])<<24
 	int((w * 2654435761) >> (32 - HashBits))
 }
 
-// insert puts position q in its chain, when its four bytes are in text.
 func insert(c mut Chain, text string, q int) {
 	if q+MinMatch <= len(text) {
 		let h = Hash4(text, q)
@@ -42,12 +24,8 @@ func insert(c mut Chain, text string, q int) {
 	}
 }
 
-// Match is where the longest match found starts and its length (0: none).
 type Match { From int, Len int }
 
-// common is how many bytes text[q:] and text[p:end] share at their
-// starts; q < p < end <= len(text). It compares eight bytes at a time
-// while eight are left before end.
 func common(text string, q int, p int, end int) int {
 	let mut n = 0
 	for p+n+8 <= end {
@@ -63,13 +41,11 @@ func common(text string, q int, p int, end int) int {
 	n
 }
 
-// Word is the eight bytes at p, little-endian.
 func Word(text string, p int) uint64 {
 	let w = text[p : p+8]
 	uint64(w[0]) | uint64(w[1])<<8 | uint64(w[2])<<16 | uint64(w[3])<<24 | uint64(w[4])<<32 | uint64(w[5])<<40 | uint64(w[6])<<48 | uint64(w[7])<<56
 }
 
-// longest is the longest match for p within the block that ends at end.
 func longest(c mut Chain, text string, p int, end int) Match {
 	let mut best = Match{From: 0, Len: 0}
 	let mut cand = int(c.head[Hash4(text, p)])
@@ -92,7 +68,6 @@ func longest(c mut Chain, text string, p int, end int) Match {
 	best
 }
 
-// Pack is text in the block format.
 func Pack(text string) string {
 	let mut out = strings.NewBuilder()
 	out.Grow(len(text)/2 + 64)
@@ -109,7 +84,6 @@ func Pack(text string) string {
 	out.String()
 }
 
-// packBlock writes the sequences of the block from..end.
 func packBlock(out mut strings.Builder, c mut Chain, text string, from int, end int) {
 	let mut anchor = from
 	let mut p = from
@@ -135,8 +109,6 @@ func packBlock(out mut strings.Builder, c mut Chain, text string, from int, end 
 	}
 }
 
-// writeSequence writes the literals anchor..p and a copy of n bytes from
-// offset back.
 func writeSequence(out mut strings.Builder, text string, anchor int, p int, offset int, n int) {
 	let l = p - anchor
 	let m = n - MinMatch
@@ -152,7 +124,6 @@ func writeSequence(out mut strings.Builder, text string, anchor int, p int, offs
 	}
 }
 
-// writeLiterals writes the last literals of a block, anchor..end.
 func writeLiterals(out mut strings.Builder, text string, anchor int, end int) {
 	let l = end - anchor
 	out.WriteByte(byte(lo(l, 15) << 4))
@@ -162,8 +133,6 @@ func writeLiterals(out mut strings.Builder, text string, anchor int, end int) {
 	out.WriteString(strings.Slice(text, anchor, end))
 }
 
-// writeExt writes the rest of a length past its nibble: 255s, then the
-// remainder.
 func writeExt(out mut strings.Builder, rest int) {
 	let mut r = rest
 	for r >= 255 {
@@ -173,8 +142,6 @@ func writeExt(out mut strings.Builder, rest int) {
 	out.WriteByte(byte(r))
 }
 
-// writeUvarint writes n in seven-bit groups, low first, the high bit set
-// on all but the last.
 func writeUvarint(out mut strings.Builder, n int) {
 	let mut v = n
 	for v >= 128 {
@@ -184,5 +151,4 @@ func writeUvarint(out mut strings.Builder, n int) {
 	out.WriteByte(byte(v))
 }
 
-// lo is the smaller of a and b.
 func lo(a int, b int) int { if a < b { a } else { b } }

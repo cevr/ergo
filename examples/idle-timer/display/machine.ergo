@@ -1,38 +1,15 @@
-// Screen is the screen a session shows. Home has its own, shorter wait.
 type Screen = Home{} | Menu{} | Form{}
 
-// Session is what a user does on the display: the screen, and whether the
-// assist mode (larger text, slower pace) is on.
 type Session { Screen Screen, Assist bool }
 
-// Display is the machine's state. Each state but Suspended has a timer
-// (Timer):
-//
-//	Suspended  the attract screen; no session
-//	Waiting    a session; idle for Wait, then Prompt
-//	Prompt     "are you still there?"; Left is the seconds the screen
-//	           shows; after PromptFor the session is abandoned
-//	Tapping    Taps quick corner taps so far; the window closes after
-//	           TapWindow
-//	Admin      the admin screen; it closes after AdminFor unused
 type Display = Suspended{P Policy} | Waiting{P Policy, S Session} | Prompt{P Policy, S Session, Left int} | Tapping{P Policy, S Session, Taps int} | Admin{P Policy}
 
-// Signal is what the display reads. The first seven come from outside: a
-// touch, a screen opened, the assist switch, a tap in the hidden corner,
-// the one-second tick of the screen's clock, the user's own finish, and
-// leaving the admin screen. The last four are the states' timers; the
-// runner sends them, and drops one whose entry has ended.
 type Signal = Touch{} | Open{Screen Screen} | Assist{On bool} | CornerTap{} | Tick{} | Finish{} | Leave{} | Idle{} | Expired{} | WindowClosed{} | AdminIdle{}
 
-// Event is what the display tells, each with the Emit of a step.
 type Event = Began{} | Abandoned{} | Ended{} | AdminOpened{} | AdminClosed{}
 
-// Begin is the first state of a display with the policy p: the machine's
-// start function, so the policy is its input (V4).
 func Begin(p Policy) Display { Suspended{P: p} }
 
-// WaitFor is how long a session waits idle before the prompt: the wait of
-// its screen, times the assist factor when assist is on.
 func WaitFor(p Policy, s Session) duration {
 	let base = match s.Screen {
 	case Home:
@@ -49,13 +26,8 @@ func WaitFor(p Policy, s Session) duration {
 	}
 }
 
-// Seconds is d in whole seconds, rounded up.
 func Seconds(d duration) int { int((int64(d) + 999999999) / 1000000000) }
 
-// Timer is each state's timer, which the runner arms when the state's
-// entry opens and drops when the entry ends. Its wait is computed from
-// the state: a session on the home screen waits less than one on another
-// screen, and the assist mode waits longer.
 func Timer(k Display) Option[Timeout[Signal]] {
 	match k {
 	case Suspended:
@@ -71,10 +43,6 @@ func Timer(k Display) Option[Timeout[Signal]] {
 	}
 }
 
-// Step is the display's transition. Activity re-enters Waiting, which
-// restarts its timer; a Tick in Prompt only stays, so it never moves the
-// prompt's deadline; the end of a session Emits its event and moves to
-// Suspended. A signal that means nothing in a state is Ignore.
 func Step(k Display, s Signal) Decision[Display, Event] {
 	match k {
 	case Suspended as z:
@@ -149,8 +117,6 @@ func waiting(w Waiting, s Signal) Decision[Display, Event] {
 	}
 }
 
-// prompting: any activity continues the session, and only the prompt's
-// own timer abandons it.
 func prompting(p Prompt, s Signal) Decision[Display, Event] {
 	match s {
 	case Touch:
@@ -178,9 +144,6 @@ func prompting(p Prompt, s Signal) Decision[Display, Event] {
 	}
 }
 
-// tapping: each corner tap within the window re-enters Tapping, which
-// restarts the window; the fifth opens the admin screen. Any other
-// activity, or the window closing, goes back to the session.
 func tapping(t Tapping, s Signal) Decision[Display, Event] {
 	match s {
 	case Touch:
@@ -212,8 +175,6 @@ func tapping(t Tapping, s Signal) Decision[Display, Event] {
 	}
 }
 
-// admin: a touch keeps the admin screen open; leaving it, or leaving it
-// unused, closes it and ends the session.
 func admin(a Admin, s Signal) Decision[Display, Event] {
 	match s {
 	case Touch:
@@ -241,7 +202,6 @@ func admin(a Admin, s Signal) Decision[Display, Event] {
 	}
 }
 
-// Name is the word of a state, for the screen and the laws.
 func Name(k Display) string {
 	match k {
 	case Suspended:

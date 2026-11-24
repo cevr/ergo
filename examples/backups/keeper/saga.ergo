@@ -1,40 +1,23 @@
-// Package keeper is the backup service's keeper saga: a planned backup
-// waits for its data; once stored it is verified; not stored by its
-// deadline it is aborted. The saga is a machine over the backup events and the ticks
-// of a clock. It sends commands; it never changes a backup itself.
-
 import machines
 import backups/backup
 
-// Stage is where a backup's keeping is: waiting for its data until the
-// minute Due, or stored and waiting for the verify it asked for.
 type Stage = AwaitingStore{Backup string, Due int} | AwaitingVerify{Backup string}
 
-// Signal is what a saga reads: an event of its backup, or the minute.
 type Signal = Saw{E backup.Event} | Tick{Now int}
 
-// Reaction is what a saga does: send a command, or nothing.
 type Reaction = Send{C backup.Command} | Nothing{}
 
-// Planning is what starts a saga: its backup and the minute it was planned.
 type Planning { Backup string, At int }
 
-// Begin is the first stage of the saga of p: waiting for the data
-// until StoreWithin minutes after p.At.
 func Begin(p Planning) Stage { AwaitingStore{Backup: p.Backup, Due: p.At + StoreWithin} }
 
-// Keeper is the saga as a machine. Its input is the backup planned.
 type Keeper machine[Stage, Signal] {
 	initial: Begin,
 	step:    Step,
 }
 
-// StoreWithin is the minutes a planned backup waits for its data.
 let StoreWithin = 30
 
-// Step is the saga's transition. A store sends Verify and waits for the
-// verify, which ends it; an abort ends it with nothing; a tick at or past
-// the store's deadline ends it with an abort.
 func Step(s Stage, sig Signal) Decision[Stage, Reaction] {
 	match (s, sig) {
 	case (AwaitingStore as w, Saw as seen):
@@ -63,10 +46,8 @@ func Step(s Stage, sig Signal) Decision[Stage, Reaction] {
 	}
 }
 
-// Running is a saga that has started and not ended.
 type Running { Backup string, At Stage }
 
-// Starts is the policy that starts a saga: a Planned event at minute now.
 func Starts(e backup.Event, now int) Option[Running] {
 	match e {
 	case backup.Planned as p:
@@ -76,9 +57,6 @@ func Starts(e backup.Event, now int) Option[Running] {
 	}
 }
 
-// Feed steps every running saga the signal is for: an event goes to its
-// backup's saga, a tick to every saga. It is the sagas still running and
-// the commands they send, in the order of the sagas.
 func Feed(running []Running, sig Signal) ([]Running, []backup.Command) {
 	let mut still = []Running{}
 	let mut sends = []backup.Command{}
@@ -101,7 +79,6 @@ func Feed(running []Running, sig Signal) ([]Running, []backup.Command) {
 	(still, sends)
 }
 
-// sent is sends with the command of the reaction r, if it has one.
 func sent(sends []backup.Command, r Reaction) []backup.Command {
 	match r {
 	case Send as s:
@@ -111,7 +88,6 @@ func sent(sends []backup.Command, r Reaction) []backup.Command {
 	}
 }
 
-// isFor reports whether sig is for the saga of the backup.
 func isFor(sig Signal, id string) bool {
 	match sig {
 	case Saw as s:

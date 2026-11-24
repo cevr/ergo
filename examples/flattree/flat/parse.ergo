@@ -4,17 +4,12 @@ import slices
 import strconv
 import strings
 
-// reader is the tree being built and the place in its text. A container
-// gathers each child's returned id and puts those ids in its pool when
-// it closes.
 type reader {
 	t     rows,
 	pos   int,
 	depth int,
 }
 
-// Parse is the flat tree of the JSON text src. It fails where tree.Parse
-// fails, with the same failure.
 func Parse(src string) Tree fails tree.Malformed {
 	let mut r = reader{t: empty(src), pos: 0, depth: 0}
 	skip(&r)
@@ -26,8 +21,6 @@ func Parse(src string) Tree fails tree.Malformed {
 	Tree{data: r.t, root: root}
 }
 
-// FlatEqualsTree: for the samples of seed, both printed forms read flat
-// are the value tree reads, with its stats.
 law FlatEqualsTree(seed int) {
 	for v in tree.Samples(seed) {
 		for form in []string{tree.Compact(v), tree.Indent(v)} {
@@ -47,9 +40,6 @@ law FlatEqualsTree(seed int) {
 	true
 }
 
-// FailsWhereTheTreeFails: a sample's text with the byte at at replaced
-// by c reads flat as it reads into a tree: the same failure at the same
-// place, or the same value.
 law FailsWhereTheTreeFails(seed int, at int, c byte) {
 	for v in tree.Samples(seed) {
 		let text = tree.Compact(v)
@@ -81,8 +71,6 @@ law FailsWhereTheTreeFails(seed int, at int, c byte) {
 	true
 }
 
-// PrintRoundTrips: a flat tree printed in either form reads back as the
-// same tree.
 law PrintRoundTrips(seed int) {
 	for v in tree.Samples(seed) {
 		let t = Parse(tree.Compact(v)) catch {
@@ -103,8 +91,6 @@ law PrintRoundTrips(seed int) {
 	true
 }
 
-// PointersReachTheTreesPlaces: each place of a sample, got flat by its
-// pointer, prints as the place.
 law PointersReachTheTreesPlaces(seed int) {
 	for v in tree.Samples(seed) {
 		let t = Parse(tree.Compact(v)) catch {
@@ -124,9 +110,6 @@ law PointersReachTheTreesPlaces(seed int) {
 	true
 }
 
-// ChildrenStayInside: every item and member of a container is a value
-// put before it, so its id is less than the container's, and the
-// containers' runs together cover their pools once, in order.
 law ChildrenStayInside(seed int) {
 	for v in tree.Samples(seed) {
 		let t = Parse(tree.Indent(v)) catch {
@@ -162,8 +145,6 @@ law ChildrenStayInside(seed int) {
 	true
 }
 
-// KeysAreInterned: two members of a document have one key id exactly
-// when their keys are one text.
 law KeysAreInterned(seed int) {
 	for v in tree.Samples(seed) {
 		let t = Parse(tree.Compact(v)) catch {
@@ -245,7 +226,6 @@ func word(r mut reader, w string, kind uint8) dense.ID[Node] fails tree.Malforme
 	put(&r.t, cell{kind: kind, a: 0, b: 0})
 }
 
-// numeral reads a number with tree's machine and keeps its span.
 func numeral(r mut reader) dense.ID[Node] fails tree.Malformed {
 	let start = r.pos
 	let (n, broken) = tree.Scan(strings.Slice(r.t.src, start, len(r.t.src)))
@@ -258,9 +238,6 @@ func numeral(r mut reader) dense.ID[Node] fails tree.Malformed {
 	}
 }
 
-// text reads a string literal: a span of the source when it has no
-// escape and only ASCII, else tree's decoding, interned. It is the row
-// the string has, or the first malformed byte.
 func text(r mut reader) cell fails tree.Malformed {
 	let src = r.t.src
 	let start = r.pos + 1
@@ -287,7 +264,6 @@ func str(r mut reader) dense.ID[Node] fails tree.Malformed {
 	put(&r.t, row)
 }
 
-// key reads a member's key and is its interned id.
 func key(r mut reader) dense.ID[Key] fails tree.Malformed {
 	let row = try text(r)
 	if row.kind == kText {
@@ -297,7 +273,6 @@ func key(r mut reader) dense.ID[Key] fails tree.Malformed {
 	intern(&r.t, s)
 }
 
-// enter opens a container: one level deeper, at most tree.MaxDepth.
 func enter(r mut reader) fails tree.Malformed {
 	r.depth += 1
 	if r.depth > tree.MaxDepth {
@@ -310,9 +285,6 @@ func enter(r mut reader) fails tree.Malformed {
 func array(r mut reader) dense.ID[Node] fails tree.Malformed {
 	try enter(r)
 	let src = r.t.src
-	// Room for a typical container's children: gathering them grows no
-	// slice. (dense.Stack with marks, a scratch stack shared by every
-	// container as the control has, comes with std dense.)
 	let mut items = slices.WithCapacity[dense.ID[Node]](8)
 	if r.pos < len(src) && src[r.pos] == ']' {
 		r.pos += 1
@@ -343,7 +315,6 @@ func array(r mut reader) dense.ID[Node] fails tree.Malformed {
 func object(r mut reader) dense.ID[Node] fails tree.Malformed {
 	try enter(r)
 	let src = r.t.src
-	// Room for a typical object's members, as array's items.
 	let mut members = slices.WithCapacity[Member](8)
 	if r.pos < len(src) && src[r.pos] == '}' {
 		r.pos += 1

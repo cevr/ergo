@@ -1,17 +1,10 @@
 import actor
 import machines
 
-// The write runner is the Writing phase's child. Its work starts one
-// Write child per share, so the writes run at once; each answer comes
-// back as a signal of the runner's entry. It waits for every answer, so a
-// write that was taken is never lost when another is lost, and ends
-// with the outcome in share order.
 type Run = Running{Shares []Share, Answers []Answer}
 
 type RunSignal = Answered{A Answer}
 
-// RunnerWaitsForAll: the runner ends only after every share answered,
-// so no taken write is lost to an early end.
 law RunnerWaitsForAll(shareSizes []int, order int) {
 	let answers = answersOf(shareSizes, order)
 	let mut s = running(sharesOf(shareSizes))
@@ -28,18 +21,12 @@ law RunnerWaitsForAll(shareSizes []int, order int) {
 	len(answers) == 0
 }
 
-// Outcome is the runner's end: every share taken, or some lost, with
-// the writes that were taken (the write erases them).
 type Outcome = AllTaken{Refs []Ref} | SomeLost{Refs []Ref, Why string}
 
-// OutcomeIgnoresArrival: the runner's outcome is the same whatever order
-// the writes answer in, and lists the taken writes in share order.
 law OutcomeIgnoresArrival(shareSizes []int, order int) {
 	told(OutcomeOf(answersOf(shareSizes, order))) == told(OutcomeOf(answersOf(shareSizes, 0)))
 }
 
-// answersOf is an answer per share, in the order given by order: a
-// share whose size is odd is lost.
 func answersOf(shareSizes []int, order int) []Answer {
 	let shares = sharesOf(shareSizes)
 	let n = len(shares)
@@ -56,7 +43,6 @@ func answersOf(shareSizes []int, order int) []Answer {
 	out
 }
 
-// told is an outcome as text.
 func told(o Outcome) string {
 	let mut text = ""
 	let refs = match o {
@@ -75,7 +61,6 @@ func told(o Outcome) string {
 
 type Runner machine[Run, RunSignal] { initial: running, step: runStep, work: runWork }
 
-// running is the runner's start: the shares to write, none answered.
 func running(shares []Share) Run { Running{Shares: shares, Answers: []Answer{}} }
 
 func runStep(s Run, e RunSignal) Decision[Run, Outcome] {
@@ -90,8 +75,6 @@ func runStep(s Run, e RunSignal) Decision[Run, Outcome] {
 	}
 }
 
-// runWork starts a write per share. The children belong to the entry:
-// when the runner ends, or the write leaves Writing, they stop first.
 func runWork(s Run) Option[machines.Work[RunSignal, Targets | Scheduler]] {
 	match s {
 	case Running as r:
@@ -103,8 +86,6 @@ func runWork(s Run) Option[machines.Work[RunSignal, Targets | Scheduler]] {
 	}
 }
 
-// OutcomeOf is the outcome of the answers, in share order whatever order
-// they came in.
 func OutcomeOf(answers []Answer) Outcome {
 	let mut refs = []Ref{}
 	let mut why = ""

@@ -1,29 +1,12 @@
-// Frames: while the view animates (its last pass made a ui.Animate), the
-// driver steps a ui.Tick at each frame period, as ui.TestHost's Advance
-// does: the time since the driver started, a period at a time. On a live
-// screen the frames come from the screen's ticker, which runs only while
-// the view animates; a test moves the time with Advance. A Tick whose
-// pass changes nothing shows nothing, and a settled view takes no frame.
-
 import actor
 import ui
 
-// FrameEvery sets the frame period (16ms when made); a period under 1ns
-// leaves it as it is.
 func FrameEvery[S, E, D, F](d mut Driver[S, E, D, F], period duration) {
 	if period >= 1ns {
 		d.period = period
 	}
 }
 
-// Advance moves the driver's time by by. While the view animates, it moves
-// it a frame period at a time and steps a Tick at the end of each period;
-// time short of a period is owed to the next Advance while the view still
-// animates. A pass that stops animating stops the frames: the rest of by
-// passes with no Tick, and nothing is owed. While an Area holds the
-// pointer near an edge of the list inside it, each period also scrolls
-// the list (edgeFrame), and frames run while it moves. A step can fail
-// with actor.Stopped, ui.BadPatch, or ScreenFailed.
 func Advance[E comparable, S, D, F](d mut Driver[S, E, D, F], by duration) fails actor.Stopped | ui.BadPatch | ScreenFailed needs go.Foreign {
 	let mut left = by
 	for (ui.SessionAnimates(&d.session) || edgeMoves(d)) && left >= d.period-d.owed {
@@ -46,15 +29,10 @@ func Advance[E comparable, S, D, F](d mut Driver[S, E, D, F], by duration) fails
 	}
 }
 
-// Frames is the number of Ticks the driver has stepped.
 func Frames[S, E, D, F](d mut Driver[S, E, D, F]) int { d.frames }
 
-// WantsFrames is whether the view asks for frames: whether its last pass
-// made an Animate.
 func WantsFrames[S, E, D, F](d mut Driver[S, E, D, F]) bool { ui.SessionAnimates(&d.session) }
 
-// ticker runs the live screen's frame ticker while the view animates, and
-// stops it when the view stops.
 func ticker[S, E, D, F](d mut Driver[S, E, D, F]) needs go.Foreign {
 	let want = ui.SessionAnimates(&d.session) || edgeMoves(d)
 	if want != d.ticking {
@@ -63,15 +41,6 @@ func ticker[S, E, D, F](d mut Driver[S, E, D, F]) needs go.Foreign {
 	}
 }
 
-// edgeNext is the list the Area holding the pointer edge-scrolls, the
-// offset it is at and the offset ui.EdgeScroll moves it to this frame,
-// as ui.TestHost's Advance does: the first list inside the Area whose
-// viewport the driver reported, at the pointer's last y in the Area's
-// box, ui.EdgeBand and ui.EdgeStep. The offset it is at is the edge
-// scroll's own while the scene shows it (it moves in DIPs, the scene in
-// whole cells), else the reported one. An Area with no such list
-// edge-scrolls the first plain Scroll inside it instead, at the viewport
-// the scene shows (ui.TestHost has no layout, so it models only lists).
 func edgeNext[S, E, D, F](d mut Driver[S, E, D, F]) Option[(ui.Id[E], ui.Length, ui.Length)] needs go.Foreign {
 	match Captured(d) {
 	case Some[ui.Id[E]] as area:
@@ -114,8 +83,6 @@ func edgeNext[S, E, D, F](d mut Driver[S, E, D, F]) Option[(ui.Id[E], ui.Length,
 	}
 }
 
-// listIn is the first list inside id, in tree order, whose viewport the
-// driver reported.
 func listIn[S, E, D, F](d mut Driver[S, E, D, F], id ui.Id[E]) Option[ui.Id[E]] {
 	for k in kidsOf(d, id) {
 		match nodeOf(d, k) {
@@ -134,7 +101,6 @@ func listIn[S, E, D, F](d mut Driver[S, E, D, F], id ui.Id[E]) Option[ui.Id[E]] 
 	None
 }
 
-// scrollIn is the first plain Scroll inside id, in tree order.
 func scrollIn[S, E, D, F](d mut Driver[S, E, D, F], id ui.Id[E]) Option[ui.Id[E]] {
 	for k in kidsOf(d, id) {
 		match nodeOf(d, k) {
@@ -151,8 +117,6 @@ func scrollIn[S, E, D, F](d mut Driver[S, E, D, F], id ui.Id[E]) Option[ui.Id[E]
 	None
 }
 
-// ScrollsAt is the offset, in whole cells, of each plain Scroll the scene
-// shows, in tree order.
 func ScrollsAt[S, E, D, F](d mut Driver[S, E, D, F]) []int needs go.Foreign { scrollsIn(d, d.root, []int{}) }
 
 func scrollsIn[S, E, D, F](d mut Driver[S, E, D, F], id ui.Id[E], into []int) []int needs go.Foreign {
@@ -168,7 +132,6 @@ func scrollsIn[S, E, D, F](d mut Driver[S, E, D, F], id ui.Id[E], into []int) []
 	out
 }
 
-// edgeMoves is whether this frame's edge scroll moves a list.
 func edgeMoves[S, E, D, F](d mut Driver[S, E, D, F]) bool needs go.Foreign {
 	match edgeNext(d) {
 	case Some[(ui.Id[E], ui.Length, ui.Length)] as x:
@@ -179,9 +142,6 @@ func edgeMoves[S, E, D, F](d mut Driver[S, E, D, F]) bool needs go.Foreign {
 	}
 }
 
-// edgeFrame scrolls the list the held pointer is at an edge of by one
-// frame's edge scroll: the scene to the whole cell nearest the offset, and
-// the session the viewport the scene then shows.
 func edgeFrame[E comparable, S, D, F](d mut Driver[S, E, D, F]) fails ui.BadPatch | ScreenFailed needs go.Foreign {
 	match edgeNext(d) {
 	case Some[(ui.Id[E], ui.Length, ui.Length)] as x:

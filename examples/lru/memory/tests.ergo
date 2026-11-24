@@ -1,12 +1,7 @@
-// ergo test runs the registry.Registry laws against Table, built by
-// NewTable from generated ports; these tests check its port list and
-// show what std's cache in front of it saves.
-
 import lru/registry
 import cache
 import time
 
-// list is a Table of three names.
 func list() Table {
 	Parse("web 8080\ndb 5432\n\ndns 53\n") catch {
 	case BadRow:

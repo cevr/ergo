@@ -1,21 +1,14 @@
 import calc/ast
 import strconv
 
-// Failure is a text that is not an expression: the row of Parse.
 type Failure = BadChar | Unexpected | TooBig
 
-// Unexpected is a token where the grammar wants another.
 type Unexpected { At int, Want string, Got string }
 
-// TooBig is a number that does not fit an int.
 type TooBig { At int, Text string }
 
-// parser is the tokens and the position of the next one. Parse owns it,
-// and each rule takes it by borrow and moves it on.
 type parser { toks []Token, pos int }
 
-// Parse is the expression of src. The whole text must be one
-// expression.
 func Parse(src string) ast.Expr fails Failure {
 	let mut p = parser{toks: try Lex(src), pos: 0}
 	let e = try parseExpr(&p)
@@ -27,9 +20,6 @@ func Parse(src string) ast.Expr fails Failure {
 	}
 }
 
-// RoundTrip: the text of an expression reads back as the expression,
-// when its names are variable names: for e and the samples of seed,
-// whose names are.
 law RoundTrip(e ast.Expr, seed int) {
 	for x in ast.Samples(e, seed) {
 		if !ast.Valid(x) {
@@ -48,8 +38,6 @@ law RoundTrip(e ast.Expr, seed int) {
 
 func peek(p mut parser) Token { p.toks[p.pos] }
 
-// next is the token at the position, and moves past it. EndTok is never
-// passed, so the position stays inside the tokens.
 func next(p mut parser) Token {
 	let t = p.toks[p.pos]
 	match t {
@@ -60,7 +48,6 @@ func next(p mut parser) Token {
 	t
 }
 
-// isSym reports whether t is the symbol s.
 func isSym(t Token, s string) bool {
 	match t {
 	case SymTok as y:
@@ -70,7 +57,6 @@ func isSym(t Token, s string) bool {
 	}
 }
 
-// isWord reports whether t is the name w.
 func isWord(t Token, w string) bool {
 	match t {
 	case NameTok as n:
@@ -80,7 +66,6 @@ func isWord(t Token, w string) bool {
 	}
 }
 
-// expect moves past the symbol or keyword want, or fails.
 func expect(p mut parser, want string) fails Unexpected {
 	let t = peek(p)
 	if isSym(t, want) || isWord(t, want) {
@@ -90,10 +75,8 @@ func expect(p mut parser, want string) fails Unexpected {
 	Unexpected{At: At(t), Want: "\"\(want)\"", Got: Describe(t)}
 }
 
-// parseExpr reads an expression: binary operators of any precedence.
 func parseExpr(p mut parser) ast.Expr fails Unexpected | TooBig { try parseBinary(p, 1) }
 
-// opOf is the binary operator that t spells.
 func opOf(t Token) Option[ast.Op] {
 	match t {
 	case SymTok as s:
@@ -124,8 +107,6 @@ func opOf(t Token) Option[ast.Op] {
 	}
 }
 
-// parseBinary reads operands joined by operators that bind at least min,
-// left to right: precedence climbing.
 func parseBinary(p mut parser, min int) ast.Expr fails Unexpected | TooBig {
 	let mut left = try parseUnary(p)
 	for {
@@ -144,9 +125,6 @@ func parseBinary(p mut parser, min int) ast.Expr fails Unexpected | TooBig {
 	}
 }
 
-// parseUnary reads - and ! before an operand. A minus right before a
-// number, with no space, is part of the number: -5 is a literal, - 5 the
-// negation of 5.
 func parseUnary(p mut parser) ast.Expr fails Unexpected | TooBig {
 	let t = peek(p)
 	if isSym(t, "-") {
@@ -168,20 +146,15 @@ func parseUnary(p mut parser) ast.Expr fails Unexpected | TooBig {
 	try parseAtom(p)
 }
 
-// intOf is the int that text spells.
 func intOf(text string, at int) int fails TooBig {
 	strconv.Atoi(text) catch {
 	case strconv.OutOfRange:
 		return TooBig{At: at, Text: text}
 	case strconv.Malformed:
-		// Lex makes a number of digits only, so Atoi cannot find it
-		// malformed; the row has it, so the catch names it.
 		return TooBig{At: at, Text: text}
 	}
 }
 
-// parseAtom reads a number, a name, true or false, an if, a let, or an
-// expression in parentheses.
 func parseAtom(p mut parser) ast.Expr fails Unexpected | TooBig {
 	let t = next(p)
 	match t {
@@ -223,7 +196,6 @@ func parseAtom(p mut parser) ast.Expr fails Unexpected | TooBig {
 	}
 }
 
-// nameOf is the variable name that t spells.
 func nameOf(t Token) string fails Unexpected {
 	match t {
 	case NameTok as n:

@@ -1,22 +1,13 @@
-// Package file keeps a quota in a text file: a journal of every volume
-// opened and every move posted, one per line, in order. The Table is
-// the journal replayed, so the file is the whole truth and the sizes
-// are never written down.
-
 import quota/quota
 import strconv
 import strings
 
-// Corrupt is a journal line that does not read back.
 type Corrupt { Line int, Reason string }
 
-// OpenLine is the journal line of a volume opened.
 func OpenLine(id string, floor int64) string {
 	"open\t\(strconv.Quote(id))\t\(floor)\n"
 }
 
-// AnyWordKeeps: a key or a volume of any text, tabs and line feeds
-// too, reads back as it was written.
 law AnyWordKeeps(id string, key string) {
 	if id == "" || id == quota.Pool {
 		return true
@@ -26,12 +17,10 @@ law AnyWordKeeps(id string, key string) {
 	try quota.SizeOf(b, id) == 7
 }
 
-// PostLine is the journal line of a move posted.
 func PostLine(t quota.Move) string {
 	"post\t\(strconv.Quote(t.Key))\t\(strconv.Quote(t.From))\t\(strconv.Quote(t.To))\t\(t.Size)\n"
 }
 
-// word is the quoted word w, read.
 func word(n int, w string) string fails Corrupt {
 	strconv.Unquote(w) catch {
 	case strconv.Malformed:
@@ -39,7 +28,6 @@ func word(n int, w string) string fails Corrupt {
 	}
 }
 
-// size is the size w, read.
 func size(n int, w string) int64 fails Corrupt {
 	strconv.ParseInt(w, 10, 64) catch {
 	case strconv.Malformed, strconv.OutOfRange:
@@ -47,8 +35,6 @@ func size(n int, w string) int64 fails Corrupt {
 	}
 }
 
-// Replay is the Table that the journal text records. Each line must apply:
-// a line the Table refuses means the file was changed by hand.
 func Replay(text string) quota.Table fails Corrupt {
 	let mut b = quota.Empty()
 	for i, line in strings.Split(text, "\n") {
@@ -79,15 +65,11 @@ func Replay(text string) quota.Table fails Corrupt {
 	b
 }
 
-// ReplayRebuilds: the journal of a day replays to the Table of the day:
-// the same volumes, floors, sizes, records and count.
 law ReplayRebuilds(ns []int) {
 	let text, b = written(quota.Day(ns))
 	try Replay(text) == b
 }
 
-// written is the journal text of the volumes of quota.Sample and the
-// moves of ts that the Table takes, and the Table they make.
 func written(ts []quota.Move) (string, quota.Table) {
 	let mut text = OpenLine("home", 0) + OpenLine("logs", -500) + OpenLine("media", 0)
 	let mut b = quota.Sample()

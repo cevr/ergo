@@ -1,26 +1,13 @@
-// Package quiz is a guided picker: a set of questions narrows a catalogue
-// of items down to the ones that fit every answer, and the user picks one.
-// The picker is a machine; a question that cannot narrow what is left is
-// skipped by a pure settle step, an eventless transition. It is pure: no
-// function needs a capability.
-
-// Item is a thing to pick, with the tags that answers test.
 type Item { Name string, Tags []string }
 
-// Choice is an answer a question offers: it keeps the items that carry
-// Tag. A Choice with the Tag "" keeps every item ("no preference").
 type Choice { Label string, Tag string }
 
-// Question is a question with its choices.
 type Question { Text string, Choices []Choice }
 
-// Set is a question set and the catalogue it narrows: the input of a quiz.
 type Set { Name string, Questions []Question, Items []Item }
 
-// Answer is a choice given to a question, both by position.
 type Answer { Question int, Choice int }
 
-// Keeps reports whether the choice c keeps the item it.
 func Keeps(c Choice, it Item) bool {
 	if c.Tag == "" {
 		return true
@@ -33,8 +20,6 @@ func Keeps(c Choice, it Item) bool {
 	false
 }
 
-// ChoiceOf is the choice an answer gives in set, or None when the answer
-// names no question or choice of set.
 func ChoiceOf(set Set, a Answer) Option[Choice] {
 	if a.Question < 0 || a.Question >= len(set.Questions) {
 		return None
@@ -46,8 +31,6 @@ func ChoiceOf(set Set, a Answer) Option[Choice] {
 	Some[Choice]{Value: q.Choices[a.Choice]}
 }
 
-// Left is the items of set that every answer keeps, in catalogue order.
-// An answer that names no choice of set keeps every item.
 func Left(set Set, answers []Answer) []Item {
 	let mut out = []Item{}
 	for it in set.Items {
@@ -68,7 +51,6 @@ func Left(set Set, answers []Answer) []Item {
 	out
 }
 
-// Kept is how many of the items the choice c keeps.
 func Kept(c Choice, items []Item) int {
 	let mut n = 0
 	for it in items {
@@ -79,8 +61,6 @@ func Kept(c Choice, items []Item) int {
 	n
 }
 
-// Narrows reports whether asking q can change what is left: some choice
-// keeps some of the items, but not all of them.
 func Narrows(q Question, items []Item) bool {
 	for c in q.Choices {
 		let n = Kept(c, items)
@@ -91,8 +71,6 @@ func Narrows(q Question, items []Item) bool {
 	false
 }
 
-// Plants is the sample set the machine starts with: houseplants by light,
-// water, size and pets.
 func Plants() Set {
 	let light = Question{Text: "How much light does the spot get?", Choices: []Choice{
 		Choice{Label: "little", Tag: "light:low"},

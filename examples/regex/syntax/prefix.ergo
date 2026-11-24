@@ -1,10 +1,5 @@
-// Prefix describes a literal that every match must start with. Complete
-// means that the language contains exactly Text, including the empty text.
 type Prefix { Text string, Complete bool }
 
-// Leading derives a sound prefix without expanding a search into .*p.*.
-// Optional/repeated patterns conservatively stop the prefix. A Plus must
-// match its operand once; it need not stop after that first occurrence.
 func Leading(n Node) Prefix {
 	match n {
 	case Empty:

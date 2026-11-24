@@ -1,25 +1,3 @@
-// editor-gui is examples/editor-gui in a MyGo window (corpus wave GP2d):
-// the example's editor, app and view (a required Ergo module,
-// hosts/mygo/go.mod) on the desktop driver. It is the only place that
-// chooses: the host's files for the document, a clipboard in memory, and
-// the window and the live clock, or, with -headless, a window with no
-// screen that plays a script from standard input and prints what the
-// example's own `editor-gui scene` prints.
-//
-//	editor-gui FILE                         open the window on FILE
-//	editor-gui -headless [-check] FILE      play the script on standard input
-//
-// A headless script is the example's (script.Parse): each line is input
-// the window gets where a person gives it. A key goes to the editor, so
-// the window's focus is dropped first, as a person clicks beside the
-// toolbar before the keys; a shortcut is the key with Ctrl; type commits
-// its text to the text input after a click on it; the buttons are
-// clicked; click ROW COL presses the page where the scene presses it.
-// After each line the window settles the save or clipboard task the view
-// asked for. -check holds the driver's kept layout to the tree built anew
-// at every paint (desktop.Check). shot, the scene's screenshot of
-// ui.TestHost, is not a desktop command.
-
 import actor
 import ergo.local/prototype/examples/editorgui/edit
 import ergo.local/prototype/examples/editorgui/files
@@ -39,14 +17,10 @@ import ui/layout
 
 let Usage = "usage: editor-gui [-headless [-check]] FILE"
 
-// Width and Height are the window's size in DIPs: wide enough for the
-// toolbar and the replacement field, and tall enough for the text lines
-// and the page.
 let Width = 1100.0
 
 let Height = 720.0
 
-// opts is what the arguments chose.
 type opts { headless bool, check bool, file string }
 
 func parse(args []string) opts fails os.Exit {
@@ -101,8 +75,6 @@ func main() fails os.Exit needs Ambient | go.Foreign {
 	}
 }
 
-// headless plays the script on standard input through a window with no
-// screen and prints what the scene prints.
 func headless(text string, name string, store edit.Store, clip ui.Clipboard, check bool) fails os.Exit needs Ambient | go.Foreign {
 	let input = io.NewStdin().ReadAll() catch {
 	case io.ReadFailed:
@@ -174,8 +146,6 @@ func headless(text string, name string, store edit.Store, clip ui.Clipboard, che
 	}
 }
 
-// play gives the window each step of acts, a key after the focus is
-// dropped.
 func play[D, F](d mut desktop.Driver[window.Window, window.Signal, D, F], w go.Ref[screen.Window], acts []ui.Act) fails ui.NoNode | ui.Ambiguous | ui.Mismatch | ui.Closed | actor.Stopped | ui.BadPatch needs go.Foreign {
 	for act in acts {
 		match act {
@@ -187,9 +157,6 @@ func play[D, F](d mut desktop.Driver[window.Window, window.Signal, D, F], w go.R
 	}
 }
 
-// unfocus clicks the window right of the text input, where no node takes
-// a press, so a key goes to the editor and not to a focused button or
-// field.
 func unfocus[D, F](d mut desktop.Driver[window.Window, window.Signal, D, F], w go.Ref[screen.Window]) fails ui.Closed | actor.Stopped | ui.BadPatch needs go.Foreign {
 	if desktop.FocusId(d) == None {
 		return

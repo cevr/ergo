@@ -1,12 +1,3 @@
-// jobq runs a list of jobs through a queue with workers, retries with
-// backoff, and a rate limiter. By default it runs them on a virtual clock
-// (package sched) and prints the timeline, which is the same on every
-// host; with -live it runs them on real tasks (package pool) on the
-// host's clock and prints how each job ended. Package jobs is the job,
-// its retry policy and its life machine, limit the token bucket. This
-// binary is the only place that chooses the providers: the scripted
-// worker, and the host's scheduler for -live.
-
 import flag
 import io
 import jobq/jobs
@@ -27,16 +18,12 @@ let Burst = flag.Int("burst", 2, "how many jobs may start at once")
 let EveryMs = flag.Int("every-ms", 100, "the `ms` between starts after a burst; 0 for no limit")
 let Live = flag.Bool("live", false, "run the jobs on real tasks on the host's clock")
 
-// Set is the command line's flags.
 func Set() flag.Set {
 	flag.Set{Name: "jobq", Usage: "jobq runs jobs from standard input, one per line: NAME MS [FLAKY] [fatal].", Flags: []flag.Flag{Workers, Attempts, BackoffMs, MaxMs, Burst, EveryMs, Live}, Args: []flag.ArgSpec{}}
 }
 
-// Options is the command line, read.
 type Options { C sched.Config, Live bool }
 
-// read is the options of args, None after help, or the end of the
-// program.
 func read(args []string) Option[Options] fails os.Exit needs io.Stdout {
 	let set = Set()
 	let v = flag.Parse(set, args) catch {
@@ -51,12 +38,8 @@ func read(args []string) Option[Options] fails os.Exit needs io.Stdout {
 	Some[Options]{Value: Options{C: c, Live: Live.Get(v)}}
 }
 
-// BadJob is a line of input that is not a job.
 type BadJob { Line int, Text string }
 
-// Parse is the jobs of text: NAME MS [FLAKY] [fatal] on each line, where
-// FLAKY is how many tries fail before it works. A blank line and a line
-// from # on are skipped.
 func Parse(text string) []jobs.Job fails BadJob {
 	let mut out = []jobs.Job{}
 	for i, raw in strings.Split(text, "\n") {
@@ -99,9 +82,6 @@ func main() fails os.Exit needs Ambient {
 	with context { os.Process: os.NewHost(), io.Stdout: io.NewHost(), io.Stdin: io.NewStdin(), jobs.Worker: jobs.Script, Scheduler: NewLiveScheduler() } { try run(os.Process.Args()) }
 }
 
-// run is the program after main binds its providers. The Scheduler paces
-// only a -live run: the host's in main, one whose sleeps end at once in
-// the tests.
 func run(args []string) fails os.Exit needs io.Stdout | io.Stdin | jobs.Worker | Scheduler {
 	let o = match try read(args) {
 	case Some[Options] as s:
@@ -132,12 +112,10 @@ func run(args []string) fails os.Exit needs io.Stdout | io.Stdin | jobs.Worker |
 	}
 }
 
-// name is the name of the job id of js.
 func name(js []jobs.Job, id int) string {
 	if id >= 1 && id <= len(js) { js[id-1].Name } else { "#\(id)" }
 }
 
-// Timeline is the lines of a virtual run: each event, then a summary.
 func Timeline(js []jobs.Job, es []sched.Event) []string {
 	let mut out = []string{}
 	let mut done = 0
@@ -163,8 +141,6 @@ func Timeline(js []jobs.Job, es []sched.Event) []string {
 	out.Append("\(len(js)) jobs: \(done) done, \(gave) gave up, \(retries) retries; all over at \(last); at most \(sched.InFlight(es, len(js)+1)) at once")
 }
 
-// Reports is the lines of a live run, by job: how each ended. The worker
-// and the time depend on the host, so they are left out.
 func Reports(js []jobs.Job, rs []pool.Report) []string {
 	let mut out = []string{}
 	for r in rs {
@@ -178,8 +154,6 @@ func Reports(js []jobs.Job, rs []pool.Report) []string {
 	out
 }
 
-// session is the output of a run of args on input, as main runs it, with
-// sleeps that end at once, or the exit it ends with.
 func session(args []string, input string) string {
 	let out = io.NewRecorder()
 	with context { io.Stdout: out, io.Stdin: io.Input{Text: input}, jobs.Worker: jobs.Script, Scheduler: testing.NewVirtualClock(0) } { run(args) } catch {
@@ -206,7 +180,6 @@ test RefusalsExit {
 	assert session([]string{"-h"}, "") == flag.UsageText(Set())
 }
 
-// The virtual run and the live run agree on how every job ends.
 test LiveAgreesWithVirtual(ns []int) {
 	let mut input = ""
 	for i, n in ns {

@@ -6,17 +6,12 @@ import jsonv/schema
 import os
 import strings
 
-// Malformed is a document that is not JSON: its name, the position of
-// the failure, and its text.
 type Malformed { Name string, Line int, Col int, Reason string }
 
-// SchemaBroken is a schema document that is JSON and not a schema.
 type SchemaBroken { Name string, Path string, Reason string }
 
-// Broken is a document that does not keep its schema.
 type Broken { Name string, Violations []schema.Violation }
 
-// Load is the document name as a JSON value.
 func Load(name string) stdjson.Value fails NoDocument | Unreadable | Malformed needs Documents {
 	let text = try Documents.Read(name)
 	json.Parse(text) catch {
@@ -26,7 +21,6 @@ func Load(name string) stdjson.Value fails NoDocument | Unreadable | Malformed n
 	}
 }
 
-// Answer is the text that the command c prints, with a final line feed.
 func Answer(c Cmd) string fails NoDocument | Unreadable | Malformed | SchemaBroken | Broken needs Documents {
 	match c {
 	case Format as f:
@@ -49,14 +43,8 @@ func Answer(c Cmd) string fails NoDocument | Unreadable | Malformed | SchemaBrok
 	}
 }
 
-// nameOf is how a message names the document name.
 func nameOf(name string) string { if name == "-" { "<stdin>" } else { name } }
 
-// Run is jsonv on args. A usage error ends with status 2 and the usage on
-// standard error, help prints on standard output, and each failure of a
-// document ends with status 1 and one line per problem on standard error,
-// each named by its document. The catch names every failure, with no
-// case _.
 func Run(args []string) fails os.Exit needs io.Stdout | Documents {
 	let c = Parse(args) catch {
 	case BadIndent as b:

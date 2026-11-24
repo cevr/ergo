@@ -1,13 +1,7 @@
-// Package world makes the seeded scenes the program renders: a ground, a
-// light above, and spheres and triangles of every material scattered on
-// the ground. A seed gives one scene on every host.
-
 import raytrace/geom
 import raytrace/render
 import math
 
-// Generate is the scene of seed with n objects, seen by a camera of the
-// given aspect (width over height).
 func Generate(seed uint64, n int, aspect float64) render.Scene {
 	let mut s = render.Seeded(seed)
 	let mut shapes = []geom.Shape{}
@@ -45,8 +39,6 @@ func Generate(seed uint64, n int, aspect float64) render.Scene {
 	render.Scene{Tree: geom.Build(shapes), Materials: mats, Camera: cam}
 }
 
-// TileSplitDoesNotMatter: the image is the same for every tile size and
-// number of workers: each pixel draws from its own stream.
 law TileSplitDoesNotMatter(seed uint64, size int, workers int) {
 	let sc = Generate(seed, 6, 1.5)
 	let one = render.Render(sc, 9, 6, 2, seed, 1, 9)
@@ -54,9 +46,6 @@ law TileSplitDoesNotMatter(seed uint64, size int, workers int) {
 	one == split
 }
 
-// NoNaNPixel: every sample's light is a finite number, at least 0, on
-// every channel: no degenerate normal, refraction or reflection makes a
-// NaN or an infinity, and no material takes light away below zero.
 law NoNaNPixel(seed uint64, x int, y int) {
 	let sc = Generate(seed, 12, 1.0)
 	let mut s = render.PixelStream(seed, 0)
@@ -71,5 +60,4 @@ law NoNaNPixel(seed uint64, x int, y int) {
 	true
 }
 
-// finite is whether f is a number at least 0 and not infinite.
 func finite(f float64) bool { !math.IsNaN(f) && !math.IsInf(f, 0) && f >= 0.0 }

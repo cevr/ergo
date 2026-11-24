@@ -1,6 +1,5 @@
 import machines
 
-// A move is a command to the walker.
 type Move = North{} | East{} | South{} | West{} | Wait{}
 
 law TideFollowsTurn(moves []Move) {
@@ -11,14 +10,8 @@ law TideFollowsTurn(moves []Move) {
 	WalkOf(g).Tide == WalkOf(g).Turn/6
 }
 
-// BadMove is a letter of a move list that is not a move, at its 1-based
-// position.
 type BadMove { At int }
 
-// Moves is a move list that parsed whole. Its fields are unexported, so
-// only this package builds one, through ParseMoves: outside the package,
-// walk.Moves{} and a Moves with no value are S114. A Moves is never a
-// list with a bad letter.
 type Moves { list []Move, text string }
 
 func parseMove(c byte, at int) Move fails BadMove {
@@ -38,7 +31,6 @@ func parseMove(c byte, at int) Move fails BadMove {
 	}
 }
 
-// ParseMoves parses a whole move list before any move is played.
 func ParseMoves(s string) Moves fails BadMove {
 	let mut out = []Move{}
 	for i in 0..len(s) {
@@ -48,17 +40,14 @@ func ParseMoves(s string) Moves fails BadMove {
 	return Moves{list: out, text: s}
 }
 
-// All is the list of moves, in order.
 func All(ms Moves) []Move {
 	return ms.list
 }
 
-// Count is the number of moves.
 func Count(ms Moves) int {
 	return len(ms.list)
 }
 
-// Letter is the letter of the move at index i.
 func Letter(ms Moves, i int) string {
 	return ms.text[i : i+1]
 }

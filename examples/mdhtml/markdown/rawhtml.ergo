@@ -1,52 +1,31 @@
-// Raw HTML: the seven kinds of HTML block, what ends each as a machine,
-// and the tags a line may hold, read by hand.
-
 import strings
 import mdhtml/html
 
-// HtmlEnd is the kind of an open HTML block, which is what ends it
-// (CommonMark's kinds 1 to 7, in order).
 type HtmlEnd = RawText | Comment | Instruction | Declaration | CData | TagBlock | LoneTag
 
-// RawText: <script>, <pre>, <textarea> or <style>, up to a line that
-// holds its end tag, blank lines and all.
 type RawText {}
 
-// Comment: <!--, up to a line that holds -->.
 type Comment {}
 
-// Instruction: <?, up to a line that holds ?>.
 type Instruction {}
 
-// Declaration: <! and a letter, up to a line that holds >.
 type Declaration {}
 
-// CData: <![CDATA[, up to a line that holds ]]>.
 type CData {}
 
-// TagBlock: a block-level tag such as <div>, up to a blank line.
 type TagBlock {}
 
-// LoneTag: any other whole tag alone on its line, up to a blank line; it
-// cannot interrupt a paragraph.
 type LoneTag {}
 
-// Seen is a line as an open HTML block sees it: a blank line, or a line
-// of text from the block's indent.
 type Seen = Line{Text string} | Blank
 
 type Blank {}
 
-// Ending is where a line ends the block: Before the line, which is not
-// the block's, or With it.
 type Ending = Before | With
 
 type Before {}
 type With {}
 
-// HtmlStep is CommonMark's end condition of each kind: a blank line ends
-// a TagBlock or a LoneTag before it; a line that holds the kind's end
-// marker ends the others with it.
 func HtmlStep(e HtmlEnd, s Seen) Decision[HtmlEnd, Ending] {
 	match s {
 	case Blank:
@@ -76,15 +55,10 @@ func HtmlStep(e HtmlEnd, s Seen) Decision[HtmlEnd, Ending] {
 	}
 }
 
-// HtmlBlock is an open HTML block as a machine: it stays its kind until
-// a line ends it. A block starts in the kind its first line names
-// (HtmlStart); initial is the kind of most blocks.
 type HtmlBlock machine[HtmlEnd, Seen] {
 	initial: TagBlock,
 	step:    HtmlStep,
 
-	// TagsEndAtABlankLine: a blank line ends a TagBlock or a LoneTag
-	// before it, and no other kind.
 	law TagsEndAtABlankLine(pick int) {
 		let e = kinds[index(pick, len(kinds))]
 		let tags = e == TagBlock || e == LoneTag
@@ -98,8 +72,6 @@ type HtmlBlock machine[HtmlEnd, Seen] {
 		}
 	},
 
-	// MarkersEndWithTheLine: a line that holds its kind's end marker,
-	// in any case for an end tag, ends the block with it.
 	law MarkersEndWithTheLine(pick int, before string, after string) {
 		let markers = []string{"</SCRIPT>", "</pre>", "</TextArea>", "</style>", "-->", "?>", ">", "]]>"}
 		let ofKind = []HtmlEnd{RawText, RawText, RawText, RawText, Comment, Instruction, Declaration, CData}
@@ -112,8 +84,6 @@ type HtmlBlock machine[HtmlEnd, Seen] {
 		}
 	},
 
-	// NoMarkerStays: every end marker holds a >, so a line with none
-	// ends no block.
 	law NoMarkerStays(pick int, s string) {
 		let e = kinds[index(pick, len(kinds))]
 		match HtmlStep(e, Line{Text: strings.ReplaceAll(s, ">", "")}) {
@@ -127,13 +97,11 @@ type HtmlBlock machine[HtmlEnd, Seen] {
 
 let kinds = []HtmlEnd{RawText, Comment, Instruction, Declaration, CData, TagBlock, LoneTag}
 
-// index is pick as an index below n.
 func index(pick int, n int) int {
 	let k = pick % n
 	if k < 0 { k + n } else { k }
 }
 
-// EndsBefore says whether a blank line ends a block of kind e.
 func EndsBefore(e HtmlEnd) bool {
 	match HtmlStep(e, Blank) {
 	case Done[Ending]:
@@ -143,7 +111,6 @@ func EndsBefore(e HtmlEnd) bool {
 	}
 }
 
-// EndsWith says whether the line text ends a block of kind e with it.
 func EndsWith(e HtmlEnd, text string) bool {
 	match HtmlStep(e, Line{Text: text}) {
 	case Done[Ending] as d:
@@ -153,12 +120,8 @@ func EndsWith(e HtmlEnd, text string) bool {
 	}
 }
 
-// Interrupts says whether a block of kind e may start in place of a
-// paragraph's next line.
 func Interrupts(e HtmlEnd) bool { e != LoneTag }
 
-// HtmlStart is the kind of HTML block the line s (from its first
-// non-space) starts, if any.
 func HtmlStart(s string) Option[HtmlEnd] {
 	if len(s) < 2 || s[0] != '<' {
 		return None
@@ -213,16 +176,11 @@ func asciiDigit(c byte) bool { c >= '0' && c <= '9' }
 
 func asciiAlnum(c byte) bool { asciiLetter(c) || asciiDigit(c) }
 
-// EscapedPunctuationIsText: each ASCII punctuation character after a
-// backslash is itself, so a line of letters and escaped punctuation is a
-// paragraph of its text, and no marker starts anything.
 law EscapedPunctuationIsText(s string) {
 	let mut src = strings.NewBuilder()
 	let mut want = strings.NewBuilder()
 	for i in 0..len(s) {
 		let c = s[i]
-		// ASCII punctuation is every printable byte that is not a
-		// letter, a digit or a space.
 		if c > ' ' && c < 0x7f && !asciiAlnum(c) {
 			src.WriteByte('\\')
 			src.WriteByte(c)
@@ -236,11 +194,8 @@ law EscapedPunctuationIsText(s string) {
 	md(src.String()) == if t == "" { "" } else { "<p>" + html.Escape(t) + "</p>\n" }
 }
 
-// md is the HTML of the trusted document src, with no highlighting.
 func md(src string) string { with noColor { Render(src, Unsafe) } }
 
-// DefinitionsAnywhere: a reference definition defines its label before
-// or after the link, in any case: [x] and [X]: /u make one link.
 law DefinitionsAnywhere(s string, d string) {
 	let label = letters(s)
 	let dest = "/" + letters(d)
@@ -252,7 +207,6 @@ law DefinitionsAnywhere(s string, d string) {
 	md("["+label+"]\n\n"+def) == want && md(def+"\n\n["+label+"]") == want
 }
 
-// letters is the ASCII letters and digits of s.
 func letters(s string) string {
 	let mut b = strings.NewBuilder()
 	for i in 0..len(s) {
@@ -263,8 +217,6 @@ func letters(s string) string {
 	b.String()
 }
 
-// EmphasisNests: one delimiter is em, two strong, three both; _ inside a
-// word is text.
 law EmphasisNests(s string) {
 	let w = letters(s)
 	if w == "" {
@@ -273,8 +225,6 @@ law EmphasisNests(s string) {
 	md("*"+w+"*") == "<p><em>"+w+"</em></p>\n" && md("__"+w+"__") == "<p><strong>"+w+"</strong></p>\n" && md("***"+w+"***") == "<p><em><strong>"+w+"</strong></em></p>\n" && md("a_"+w+"_b") == "<p>a_"+w+"_b</p>\n"
 }
 
-// TightListsHaveNoParagraphs: items on lines one after the other hold
-// their text; a blank line between them puts each in a paragraph.
 law TightListsHaveNoParagraphs(words []string) {
 	let mut items = []string{}
 	let mut tight = strings.NewBuilder()
@@ -302,8 +252,6 @@ func skipSpace(s string, from int) int {
 	i
 }
 
-// tagName is the end of a tag name at i (a letter, then letters, digits
-// and hyphens), or i.
 func tagName(s string, i int) int {
 	if i >= len(s) || !asciiLetter(s[i]) {
 		return i
@@ -319,7 +267,6 @@ func attrNameStart(c byte) bool { asciiLetter(c) || c == '_' || c == ':' }
 
 func attrNameByte(c byte) bool { asciiAlnum(c) || c == '_' || c == ':' || c == '.' || c == '-' }
 
-// attrValue is the end of an attribute value at i, or -1.
 func attrValue(s string, i int) int {
 	if i >= len(s) {
 		return -1
@@ -339,7 +286,6 @@ func attrValue(s string, i int) int {
 	if j == i { -1 } else { j }
 }
 
-// openTag is the length of the open tag that s starts with, or 0.
 func openTag(s string) int {
 	if len(s) < 2 || s[0] != '<' {
 		return 0
@@ -375,7 +321,6 @@ func openTag(s string) int {
 	if i < len(s) && s[i] == '>' { i + 1 } else { 0 }
 }
 
-// closeTag is the length of the closing tag that s starts with, or 0.
 func closeTag(s string) int {
 	if len(s) < 3 || s[0] != '<' || s[1] != '/' {
 		return 0
@@ -388,7 +333,6 @@ func closeTag(s string) int {
 	if j < len(s) && s[j] == '>' { j + 1 } else { 0 }
 }
 
-// until is the end of the first sep in s at or after i, or 0.
 func until(s string, i int, sep string) int {
 	if i > len(s) {
 		return 0
@@ -397,8 +341,6 @@ func until(s string, i int, sep string) int {
 	if j < 0 { 0 } else { i + j + len(sep) }
 }
 
-// HtmlTag is the length of the inline raw HTML that s starts with, or 0:
-// a tag, a comment, an instruction, a declaration or a CDATA section.
 func HtmlTag(s string) int {
 	if len(s) < 2 || s[0] != '<' {
 		return 0

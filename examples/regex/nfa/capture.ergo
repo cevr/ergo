@@ -1,41 +1,20 @@
-// Captures on the NFA: a tagged machine (Pike's) whose state is a list
-// of threads in priority order, each an instruction and the history of
-// the path that reached it. A Save on a path adds its event to that
-// path's history. Two threads at one instruction and offset have the
-// same future, so the first, the one of higher priority, is kept and the
-// other dropped; that keeps the list as long as the program at most and
-// keeps the history of the path the reference engine would choose.
-
 import regex/syntax
 import slices
 import regex/backtrack
 import strings
 
-// Thread is an instruction that reads a byte, or Accept, and the history
-// of the path that reached it.
 type Thread { Pc int, H syntax.History }
 
-// Begin is what the tagged machine starts from: the program, the offset
-// of the first byte it reads, and whether it finds (a match may end
-// anywhere) or parses (a match ends at the End).
 type Begin { P Program, At int, Find bool }
 
-// Best is the end and the history of the match found so far.
 type Best { End int, H syntax.History }
 
-// Tagged is what the tagged machine outputs: its match, and its work.
 type Tagged { Match Option[Best], Work TagWork }
 
-// TagWork counts the tagged machine's work: Steps is the threads moved
-// over a byte, Events the Save instructions followed.
 type TagWork { Steps int, Events int }
 
-// Tags is the tagged machine's state. A machine's state is a union
-// (G-ex-c-16), so Tags is a union of one variant.
 type Tags = Running{B Begin, Threads []Thread, At int, Best Option[Best], Work TagWork}
 
-// StartTags is the state before the first byte: the closure of the start
-// instruction with an empty history.
 func StartTags(b Begin) Running {
 	let mut v = newVisit(b.P)
 	v.add(b.P, b.P.start, syntax.Start, b.At)
@@ -44,8 +23,6 @@ func StartTags(b Begin) Running {
 	r
 }
 
-// StepTags moves the ordered threads over one byte without changing the
-// program. An empty thread list cannot find a better match.
 func StepTags(r mut Running, rd Read) {
 	let p = r.B.P
 	let at = r.At + 1
@@ -71,8 +48,6 @@ func StepTags(r mut Running, rd Read) {
 	settle(r)
 }
 
-// FinishTags returns the best prefix in Find mode, or the first
-// accepting thread at End in whole-match mode.
 func FinishTags(r Running) Tagged {
 	if r.B.Find {
 		return Tagged{Match: r.Best, Work: r.Work}
@@ -103,9 +78,6 @@ func decideTags(s Tags, sig Signal) Decision[Tags, Tagged] {
 	}
 }
 
-// settle records, when the machine finds, the first thread at Accept as
-// the best match so far and drops it and every thread after it: they
-// have lower priority. The threads before it may still find a better one.
 func settle(r mut Running) {
 	if !r.B.Find {
 		return
@@ -121,21 +93,15 @@ func settle(r mut Running) {
 	}
 }
 
-// Tagger is the tagged NFA as a machine. Its input is a Begin.
 type Tagger machine[Tags, Signal] {
 	initial: taggerStart,
 	step:    decideTags,
 }
 
-// visit is a closure while it is built: its threads in priority order, a
-// mark for each instruction, and the Save instructions it followed.
 type tagVisit { out []Thread, marked []bool, events int }
 
-// newVisit is an empty closure over the instructions of p.
 func newVisit(p Program) tagVisit { tagVisit{out: []Thread{}, marked: slices.Repeat([]bool{false}, len(p.insts)), events: 0} }
 
-// add adds the thread at pc with history h, at offset at, and what it
-// reaches through Split (X first) and Save, each instruction once.
 func add(v mut tagVisit, p Program, pc int, h syntax.History, at int) {
 	if v.marked[pc] {
 		return
@@ -154,20 +120,10 @@ func add(v mut tagVisit, p Program, pc int, h syntax.History, at int) {
 	}
 }
 
-// Capturing is the program of a checked pattern. Only a Pattern, which
-// Check made, compiles to one.
 type Capturing { program Program }
 
-// NewCapturing is the Capturing of p.
 func NewCapturing(p syntax.Pattern) Capturing { Capturing{program: Build(p.Tree())} }
 
-// CapturesAgree: on every sampled checked pattern, the tagged machine and
-// the reference engine give the same captures, for Parse and for Find,
-// event for event: every occurrence, in order, absent groups with none.
-// The texts are words of the pattern (witnesses), so most of them match,
-// sampled and given texts, and witnesses inside other bytes for Find.
-// One compiled Capturing runs every text, and runs the first again last:
-// it keeps nothing from one text to the next.
 law CapturesAgree(seed int, text string) {
 	let tree = syntax.CaptureSample(seed)
 	let p = syntax.Check(tree) catch {
@@ -187,25 +143,17 @@ law CapturesAgree(seed int, text string) {
 		let wantFound = syntax.ShowFound(backtrack.FindCaptures(p, t))
 		assert description+found == description+wantFound
 	}
-	// A second group of a name, after the sample or in an Alt beside it,
-	// has no capture of its own: Check refuses it, naming the name.
 	let clash = syntax.Clash(seed)
 	let clashDescription = "source=\(syntax.Print(clash.Tree)) refused="
 	assert clashDescription+duplicateOf(clash.Tree) == clashDescription+clash.Name
-	// A repeat of two groups side by side would give parallel slices:
-	// Check refuses it at the repeat, naming the groups (patterns.md,
-	// Shapes 4).
 	let sided = syntax.Parallel(seed)
 	let sidedDescription = "source=\(syntax.Print(sided.Tree)) refused="
 	assert sidedDescription+sideBySide(sided.Tree) == sidedDescription+strings.Join(sided.Names, ",")
-	// The same groups inside one group are that occurrence's record.
 	let wrappedDescription = "source=\(syntax.Print(sided.Wrapped)) refused="
 	assert wrappedDescription+sideBySide(sided.Wrapped) == wrappedDescription+"accepted"
 	true
 }
 
-// sideBySide is the names of the groups that Check refuses n for as side
-// by side under a repeat, or what else Check says of n.
 func sideBySide(n syntax.Node) string {
 	let _ = syntax.Check(n) catch {
 	case syntax.ParallelGroups as p:
@@ -216,8 +164,6 @@ func sideBySide(n syntax.Node) string {
 	"accepted"
 }
 
-// duplicateOf is the name that Check refuses n for as a duplicate, or
-// what else Check says of n.
 func duplicateOf(n syntax.Node) string {
 	let _ = syntax.Check(n) catch {
 	case syntax.DuplicateName as d:
@@ -228,9 +174,6 @@ func duplicateOf(n syntax.Node) string {
 	"accepted"
 }
 
-// TagWorkIsBounded: the tagged machine moves at most one thread per
-// instruction for each byte, so its work is linear in the text even when
-// many paths reach one instruction, as in (?<A>a|a)* on a run of a.
 law TagWorkIsBounded(seed int) {
 	let n = int(uint64(seed) % 12)
 	let doubled = syntax.Star{Of: syntax.Group{Name: "A", Of: syntax.Alt{Left: syntax.Literal("a"), Right: syntax.Literal("a")}}}
@@ -251,7 +194,6 @@ law TagWorkIsBounded(seed int) {
 	true
 }
 
-// runTags runs the tagged machine on text from start.
 func runTags(p Program, text string, start int, find bool) Tagged {
 	let mut r = StartTags(Begin{P: p, At: start, Find: find})
 	for i in start..len(text) {
@@ -263,8 +205,6 @@ func runTags(p Program, text string, start int, find bool) Tagged {
 	FinishTags(r)
 }
 
-// ParseCaptures is the events of the match of c on the whole text, or
-// None when it does not match.
 func ParseCaptures(c Capturing, text string) Option[[]syntax.Event] {
 	match runTags(c.program, text, 0, false).Match {
 	case Some[Best] as b:
@@ -274,9 +214,6 @@ func ParseCaptures(c Capturing, text string) Option[[]syntax.Event] {
 	}
 }
 
-// FindCaptures is the leftmost match of c in text, of highest priority
-// at its start, or None. It starts the machine again at each offset, so a
-// failing long text costs time quadratic in its length.
 func FindCaptures(c Capturing, text string) Option[syntax.Found] {
 	for start in 0..len(text)+1 {
 		match runTags(c.program, text, start, true).Match {
@@ -288,5 +225,4 @@ func FindCaptures(c Capturing, text string) Option[syntax.Found] {
 	None
 }
 
-// MeasureCaptures is the work of parsing text with c.
 func MeasureCaptures(c Capturing, text string) TagWork { runTags(c.program, text, 0, false).Work }

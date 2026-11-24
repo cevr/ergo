@@ -1,29 +1,16 @@
-// sudoku reads puzzles from standard input, one per line (81 cells, "."
-// or "0" for an empty cell, layout bytes skipped), and prints each
-// solution as a line of 81 digits, or as a picture with -p. -r runs the
-// reference solver in place of the propagating one. A puzzle with no
-// solution prints "unsolvable" and the status is 1; a line that is not a
-// puzzle stops the program with status 2. This binary is the only place
-// that chooses the solver and the host's streams.
-
 import io
 import os
 import sudoku/board
 import sudoku/naive
 import sudoku/propagate
 
-// Fast binds the propagating solver; Reference binds the backtracking
-// one.
 let Fast = context { board.Solver: propagate.Solver }
 let Reference = context { board.Solver: naive.Solver }
 
-// Options is a command line of sudoku.
 type Options { Picture bool, UseReference bool }
 
-// usage is the message of a usage error.
 let usage = "usage: sudoku [-p] [-r] < puzzles"
 
-// parseArgs reads the flags. It fails with the exit of a usage error.
 func parseArgs(args []string) Options fails os.Exit {
 	let mut o = Options{Picture: false, UseReference: false}
 	for a in args {
@@ -39,8 +26,6 @@ func parseArgs(args []string) Options fails os.Exit {
 	o
 }
 
-// solveAll solves each puzzle line of standard input with the Solver of
-// the context, and prints each answer.
 func solveAll(o Options) fails os.Exit needs board.Solver | io.Stdin | io.Stdout {
 	let mut lineNo = 0
 	let mut unsolvable = 0
@@ -74,7 +59,6 @@ func solveAll(o Options) fails os.Exit needs board.Solver | io.Stdin | io.Stdout
 	}
 }
 
-// run is sudoku on args.
 func run(args []string) fails os.Exit needs io.Stdin | io.Stdout {
 	let o = try parseArgs(args)
 	if o.UseReference {
@@ -94,8 +78,6 @@ func main() fails os.Exit needs Ambient {
 	}
 }
 
-// ran is the output of run on args over input, with a failure written
-// as "exit CODE: MESSAGE".
 func ran(args []string, input string) string {
 	let out = io.NewRecorder()
 	with context { io.Stdin: io.Input{Text: input}, io.Stdout: out } {
@@ -127,8 +109,6 @@ test FailuresExit {
 	assert ran([]string{"-q"}, "") == "exit 2: sudoku: unknown argument -q\nusage: sudoku [-p] [-r] < puzzles\n"
 }
 
-// SolversAgree: on any sampled puzzle, both solvers print a solution or
-// both print unsolvable.
 test SolversAgree(seed int, n int) {
 	let p = board.Line(board.Puzzle(seed, if n < 0 { -(n + 1) % 50 } else { n % 50 }))
 	let fast = ran([]string{}, p+"\n")

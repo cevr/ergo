@@ -1,17 +1,7 @@
-// Package light is a traffic light at a crossing with a button for
-// people on foot. Cars get red, green and yellow in turn; a press of the
-// button ends a green early, but never before MinGreen. A fault makes the
-// light flash red until a repair. Every phase ends at a time computed from
-// when it began, never from when a tick came, so the phases do not drift.
-// It is pure: the clock reaches it only as the time of each cue.
-
 import machines
 
-// Light is the colour the cars see and the time it began.
 type Light = Red{Since duration} | Green{Since duration, Asked bool} | Yellow{Since duration} | Flashing{Since duration}
 
-// ColoursFollow: from any light, every cue leads to a colour that may
-// follow it: never green to red, never red to yellow.
 law ColoursFollow(l Light, cues []Cue) {
 	let mut now = l
 	for c in cues {
@@ -24,8 +14,6 @@ law ColoursFollow(l Light, cues []Cue) {
 	true
 }
 
-// PhasesDoNotDrift: a phase that a tick ends begins the next phase at its
-// deadline, however late the tick came.
 law PhasesDoNotDrift(l Light, at duration) {
 	match Deadline(l) {
 	case Some[duration] as d:
@@ -39,20 +27,14 @@ law PhasesDoNotDrift(l Light, at duration) {
 	}
 }
 
-// Cue is what reaches the light: the clock, the button, a fault and a
-// repair, each at a time since the light was switched on.
 type Cue = Tick{At duration} | Button{At duration} | Fault{At duration} | Repair{At duration}
 
-// ButtonShortensGreen: a press in green moves its end to MinGreen after
-// it began, and never later.
 law ButtonShortensGreen(since duration, at duration) {
 	let g Light = Green{Since: since, Asked: false}
 	let pressed = machines.Next(g, Step(g, Button{At: at}))
 	Deadline(pressed) == Some[duration]{Value: since + MinGreen}
 }
 
-// OnlyRepairEndsFlashing: a flashing light stays flashing for every cue
-// but a repair.
 law OnlyRepairEndsFlashing(since duration, c Cue) {
 	let f Light = Flashing{Since: since}
 	let next = machines.Next(f, Step(f, c))
@@ -68,12 +50,9 @@ law OnlyRepairEndsFlashing(since duration, c Cue) {
 	}
 }
 
-// The length of each phase.
 let RedFor = 30s
 let MinGreen = 20s
 
-// GreenLastsMinGreen: no cue ends a green before MinGreen, except a
-// fault.
 law GreenLastsMinGreen(since duration, asked bool, c Cue) {
 	let g Light = Green{Since: since, Asked: asked}
 	let next = machines.Next(g, Step(g, c))
@@ -91,10 +70,8 @@ law GreenLastsMinGreen(since duration, asked bool, c Cue) {
 let MaxGreen = 60s
 let YellowFor = 4s
 
-// Start is the light switched on: red.
 func Start() Light { Red{Since: 0s} }
 
-// Colour is the word for l.
 func Colour(l Light) string {
 	match l {
 	case Red:
@@ -108,7 +85,6 @@ func Colour(l Light) string {
 	}
 }
 
-// SinceOf is the time l began.
 func SinceOf(l Light) duration {
 	match l {
 	case Red as r:
@@ -122,9 +98,6 @@ func SinceOf(l Light) duration {
 	}
 }
 
-// Deadline is the time l ends by itself: a green ends at MinGreen once
-// the button asked, else at MaxGreen. A flashing light waits for a
-// repair.
 func Deadline(l Light) Option[duration] {
 	match l {
 	case Red as r:
@@ -138,7 +111,6 @@ func Deadline(l Light) Option[duration] {
 	}
 }
 
-// after is the light that follows l when its phase ends at the time end.
 func after(l Light, end duration) Light {
 	match l {
 	case Red:
@@ -152,11 +124,6 @@ func after(l Light, end duration) Light {
 	}
 }
 
-// Step is the light's transition. A tick at or after the deadline enters
-// the next phase, which begins at the deadline. A press in green asks for
-// an early end; a press in another phase, or a second press, is ignored.
-// A fault flashes from any phase; only a repair ends it, at red. The
-// light gives no output and never ends: its output is Never.
 func Step(l Light, c Cue) Decision[Light, Never] {
 	match (l, c) {
 	case (Flashing, Repair as r):
@@ -181,15 +148,11 @@ func Step(l Light, c Cue) Decision[Light, Never] {
 	}
 }
 
-// Crossing is the light as a machine.
 type Crossing machine[Light, Cue] {
 	initial: Start(),
 	step:    Step,
 }
 
-// Follows reports whether the colour b may come right after a: the cycle
-// red, green, yellow, red, and flashing in and out of any colour, out
-// only to red.
 func Follows(a Light, b Light) bool {
 	match (a, b) {
 	case (Red, Green):

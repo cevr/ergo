@@ -1,9 +1,3 @@
-// bookmarks keeps web addresses with titles and tags: `bookmarks add URL`,
-// `bookmarks list`, `bookmarks sync` and `bookmarks config`. Package shelf
-// is the domain, settings the configuration and its one secret, disk the
-// store. This binary is the only place that chooses the providers: the
-// host's environment, files, terminal and standard streams.
-
 import bookmarks/disk
 import bookmarks/settings
 import bookmarks/shelf
@@ -18,8 +12,6 @@ import sha256
 import strings
 import term
 
-// Cmd is a command line of bookmarks. The commands that read Settings
-// carry their flags, the top layer of the configuration.
 type Cmd = AddCmd{Mark shelf.Bookmark} | ListCmd{Flags config.Flags} | SyncCmd{Flags config.Flags} | ShowCmd{Flags config.Flags}
 
 let urlArg = flag.Arg("url", "the address to keep")
@@ -72,10 +64,8 @@ func buildAdd(v flag.Values) Cmd {
 
 let usage = "usage: bookmarks add [--title t] [--tag t]... url | bookmarks list [--limit n] [--tag t] | bookmarks sync [--remote url] | bookmarks config"
 
-// exit is the failure that ends bookmarks with status code and message.
 func exit(code os.Code, message string) os.Exit { os.Exit{Code: code, Message: "bookmarks: " + message} }
 
-// load is the Settings of a command, or its problem as an exit.
 func load(flags config.Flags) settings.Settings fails os.Exit needs config.Config {
 	settings.Load(flags) catch {
 	case settings.Problem as p:
@@ -83,8 +73,6 @@ func load(flags config.Flags) settings.Settings fails os.Exit needs config.Confi
 	}
 }
 
-// shelfFile is the store's directory and file under the user's state
-// directory.
 func shelfFile() (string, string) fails os.Exit needs config.Config {
 	let dirs = config.UserDirs("bookmarks") catch {
 	case config.NoHome:
@@ -100,9 +88,6 @@ func read(path string) []shelf.Bookmark fails os.Exit needs fs.Files {
 	}
 }
 
-// token is the user's token: the configured one, else one typed at the
-// terminal, hidden as it is typed. With no terminal and no token, it
-// says where to set one.
 func token() config.Redacted[settings.Credentials] fails os.Exit needs config.Config | term.Terminal | io.Stderr {
 	let configured = settings.Token() catch {
 	case settings.Problem as p:
@@ -124,13 +109,10 @@ func token() config.Redacted[settings.Credentials] fails os.Exit needs config.Co
 	}
 }
 
-// signature is the first twelve hex digits of the SHA-256 of the token
-// and the text: the one place the program reads the token.
 func signature(secret config.Redacted[settings.Credentials], text string) string {
 	strings.Slice(hex.Encode(sha256.Sum(secret.Reveal().Token+"\n"+text)), 0, 12)
 }
 
-// run is bookmarks on args.
 func run(args []string) fails os.Exit needs io.Stdout | io.Stderr | config.Config | fs.Files | fs.Writes | term.Terminal {
 	let c = flag.ParseCommand("bookmarks", "", commands, args) catch {
 	case err:

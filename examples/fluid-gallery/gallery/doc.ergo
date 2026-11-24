@@ -3,25 +3,14 @@ import ergo.dev/fluid/token
 import ergo.dev/fluid/web
 import html
 
-// Doc is a component's docs page as the reference docs lay it out: the title and its lead, the
-// installation row, a section per specimen (a heading, an optional lead, the stage), and the
-// API reference. The page around the stages is drawn as the reference's is because a stage's
-// pixels depend on it: the browser rasterizes in tiles anchored to the document, so a stage
-// must sit at the reference's offset, and the reference's fade mask changes how the stages above
-// it are painted.
 type Doc { Title string, Lead string, Install string, Sections []Section, Api []Prop }
 
-// Section is a specimen's section: its heading, an optional lead, its stage, and whether the
-// playground's controls follow the stage (below the wide layout they sit under it).
 type Section { Title string, Lead []Run, Stage html.Node, Controls bool }
 
-// Run is a stretch of a lead: text, or code.
 type Run = Plain{T string} | Mono{T string}
 
-// Prop is a row of the API reference.
 type Prop { Name string, Type string }
 
-// DocKit is the classes of the docs page's boxes.
 type DocKit {
 	TitleRow       string,
 	Title          string,
@@ -43,7 +32,6 @@ type DocKit {
 	Td             string,
 }
 
-// docLooks is the docs page's looks, in DocKit's field order.
 func docLooks() []look.Look {
 	let heading = []look.Decl{look.FontPx{V: 16}, look.LinePx{V: 16}, look.Axes{Opsz: 18, Wght: 550}}
 	let lead = []look.Decl{look.FontPx{V: 13}, look.LinePx{V: 20}, look.Ink{V: token.Muted}}
@@ -80,18 +68,14 @@ func docKitOf() DocKit {
 	}
 }
 
-// docKit is the docs page's classes, resolved once.
 let docKit = docKitOf()
 
-// copyControl is the installation row's button: a primary control with a leading glyph.
 let copyControl = look.ControlLook(look.Solid, token.Comfortable, token.Medium, true, false)
 
-// CopyParts is the copy button's classes and the glyph class, resolved once.
 type CopyParts { Root string, Plate string, Content string, Label string, Glyph string }
 
 let copyParts = CopyParts{Root: web.Named(names, copyControl.Root), Plate: web.Named(names, copyControl.Plate), Content: web.Named(names, copyControl.Content), Label: web.Named(names, copyControl.Label), Glyph: web.Named(names, glyphLook())}
 
-// docColumn is the children of the page's column for doc d: title, installation, sections, API.
 func docColumn(d Doc) []html.Child {
 	let mut out = []html.Child{
 		html.Div([]html.Child{
@@ -118,12 +102,10 @@ func docColumn(d Doc) []html.Child {
 	out.Append(apiOf(d.Api))
 }
 
-// navLink is a link to the previous or next page.
 func navLink(label string, g Glyph) html.Node {
 	html.A([]html.Child{html.Class(docKit.NavLink), html.Aria("label", label), html.Raw(html.Trust(markup(g, copyParts.Glyph)))})
 }
 
-// copyButton is the installation row's button.
 func copyButton() html.Node {
 	let c = copyParts
 	html.Button([]html.Child{
@@ -134,7 +116,6 @@ func copyButton() html.Node {
 	})
 }
 
-// sectionOf is a specimen's section.
 func sectionOf(s Section) html.Node {
 	let mut kids = []html.Child{html.Class(docKit.Section), html.H2([]html.Child{html.Class(docKit.SectionHeading), html.Text(s.Title)})}
 	if len(s.Lead) > 0 {
@@ -157,7 +138,6 @@ func sectionOf(s Section) html.Node {
 	html.Div(kids)
 }
 
-// apiOf is the API reference: a table of the props in a scroller whose edges fade.
 func apiOf(props []Prop) html.Node {
 	let mut rows = []html.Child{}
 	for p in props {

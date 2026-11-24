@@ -1,24 +1,3 @@
-// Package script is the host of stage b: it runs the program as an actor
-// on std ui's test host, plays a script of the user's acts on the screen,
-// does what the program asks (replace the address, push one, move the
-// focus), and shows after each act what the screen shows: the address,
-// the controls, an open list, the sorting, the count and the rows, or the
-// not-found page. A line is one of:
-//
-//	start PATH            open the program at PATH (the first line only)
-//	visit PATH            type PATH in the address bar
-//	search TEXT           fill the search box (the rest of the line; none clears it)
-//	sort COLUMN           click a column header: Name, Period, Diet, Length or Weight
-//	diet LABEL            open the diet list box and choose LABEL (All Diets, Carnivore, …)
-//	period LABEL          open the period list box and choose LABEL (All Periods, Triassic, …)
-//	press diet|period     click a list box's button
-//	choose LABEL          click an item of the open list
-//	key NAME              press a key: ArrowDown, ArrowUp, Home, End, Enter, Space, Escape
-//	link LABEL            follow a link of the page
-//	back                  the browser's Back
-//
-// A blank line or one that starts with # is skipped.
-
 import actor
 import querytable/explorer
 import querytable/query
@@ -31,18 +10,12 @@ import strings
 import time
 import ui
 
-// Bad is a script line the host cannot read.
 type Bad { Why string }
 
-// Site is the running program.
 type Site = actor.Actor[explorer.Page, explorer.Signal, Decision[explorer.Page, []explorer.Command]]
 
-// Host is the program on the test host.
 type Host = ui.TestHost[explorer.Page, explorer.Signal, Decision[explorer.Page, []explorer.Command]]
 
-// Run plays the script on standard input over clock and prints what the
-// screen shows; with stats, the work of each act too. It returns the exit
-// status: 0, or 1 for a line it cannot read or a screen that fails.
 func Run(clock time.Manual, stats bool) int needs Console | io.Stdin | Scheduler {
 	let mut lines = []string{}
 	for raw in io.Stdin.Lines() {
@@ -81,7 +54,6 @@ func Run(clock time.Manual, stats bool) int needs Console | io.Stdin | Scheduler
 
 func played(site Site, gone queue.Queue[[]explorer.Command], lines []string, first int, address string, clock time.Manual, stats bool) int fails actor.Stopped | ui.BadPatch needs Console | Scheduler {
 	let mut h = try ui.NewTestHost(site, screen.Screen, clock, 16)
-	// The browser opens at the start address: the history's first entry.
 	ui.OpenAt(&h, address)
 	try ui.Settle(&h)
 	let mut shown = []string{}
@@ -117,8 +89,6 @@ func played(site Site, gone queue.Queue[[]explorer.Command], lines []string, fir
 			}
 		}
 		let asks = try run(&h, site, gone)
-		// The act's work and that of the address it asked for: a replacement
-		// is no input of the test host, so its passes join the act's step.
 		let counts = ui.Counts(&h)
 		if len(asks) > 0 {
 			Console.Println("  asks: " + strings.Join(asks, ", "))
@@ -135,11 +105,6 @@ func played(site Site, gone queue.Queue[[]explorer.Command], lines []string, fir
 	0
 }
 
-// run does what the program asked since the host last looked: a
-// replacement of the address replaces the history's entry and tells the
-// table the address it is at (the test host has no replace that reports
-// the change, gap FK10-g1), a push is followed as a link is, and a focus
-// is noted. It is how each shows.
 func run(h mut Host, site Site, gone queue.Queue[[]explorer.Command]) []string fails actor.Stopped | ui.BadPatch {
 	let mut asks = []string{}
 	for {
@@ -167,7 +132,6 @@ func run(h mut Host, site Site, gone queue.Queue[[]explorer.Command]) []string f
 	}
 }
 
-// actsOf is a line's acts on the screen.
 func actsOf(line string) []ui.Act fails Bad {
 	let words = strings.Fields(line)
 	let rest = strings.TrimSpace(strings.TrimPrefix(line, words[0]))
@@ -211,13 +175,10 @@ func actsOf(line string) []ui.Act fails Bad {
 	}
 }
 
-// press clicks the button of the list box named name.
 func press(name string) ui.Act {
 	ui.ClickOn{At: ui.Within{In: ui.WithRole{Role: ui.Group, Name: name}, At: ui.WithRole{Role: ui.Button, Name: ""}}}
 }
 
-// show prints the lines of now whose part (the words before the first
-// ": ") was absent from shown or read otherwise, and is now.
 func show(shown []string, now []string) []string needs Console {
 	for l in now {
 		let mut same = false
@@ -250,14 +211,8 @@ func partOf(l string) string {
 	if i < 0 { l } else { l[0:i] }
 }
 
-// seen is what the screen shows, read part by part.
 type seen { Search Option[string], Lists []string, List string, Header bool, Sorts []string, Showing string, Rows []string, Empty bool, Page []string }
 
-// View is the screen as lines, one per part: the address and its depth,
-// the page's headings, links and the not-found text, the controls (the
-// search box and each list box's button), an open list (its items, the
-// selected one with *, the active one with >), the sorting, the count,
-// and the rows.
 func View(h mut Host) []string {
 	let mut s = seen{Search: None, Lists: []string{}, List: "", Header: false, Sorts: []string{}, Showing: "", Rows: []string{}, Empty: false, Page: []string{}}
 	for x in ui.Screen(h) {

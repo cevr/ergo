@@ -1,12 +1,6 @@
-// The picture's paint list: each shape the screen shows, in paint order,
-// in screen units, as ui paint ops. A shape of the selection is drawn in
-// the selection's colour; a shape being drawn or a band being dragged is
-// drawn over the picture.
-
 import ergo.local/prototype/examples/drawgui/canvas
 import ui
 
-// Draw paints s's picture as the window shows it.
 func Draw(p mut ui.Paint, s canvas.State) {
 	let c = canvas.CanvasOf(s)
 	let screen = canvas.Box{Lo: canvas.Point{X: 0, Y: 0}, Hi: canvas.Screen}
@@ -32,7 +26,6 @@ func Draw(p mut ui.Paint, s canvas.State) {
 	}
 }
 
-// shape paints one shape in screen units.
 func shape(p mut ui.Paint, v canvas.View, sh canvas.Shape, ink ui.Color) {
 	match sh {
 	case canvas.Stroke as k:
@@ -48,7 +41,6 @@ func shape(p mut ui.Paint, v canvas.View, sh canvas.Shape, ink ui.Color) {
 	}
 }
 
-// polyline is the path through points, in screen units.
 func polyline(v canvas.View, points []canvas.Point) ui.Path {
 	let mut segs = []ui.Seg{}
 	for i in 0..len(points) {
@@ -62,13 +54,8 @@ func polyline(v canvas.View, points []canvas.Point) ui.Path {
 	ui.Path{Segs: segs}
 }
 
-// Kappa is the length of a quarter ellipse's control arms, as a share of
-// its radius, in thousandths (4/3 (sqrt 2 - 1) = 0.5523): the four cubic
-// curves of oval are within 0.03% of the ellipse. The arms are rounded to
-// whole pixels, so every coordinate of the paint list is a whole number.
 let Kappa = 552
 
-// oval is the ellipse at (cx, cy) with radii a and b as four cubic curves.
 func oval(cx int, cy int, a int, b int) ui.Path {
 	let x = px(cx)
 	let y = px(cy)
@@ -104,7 +91,6 @@ func abs(v int) int { if v < 0 { -v } else { v } }
 let selection = ui.Color{R: 30, G: 120, B: 230, A: 255}
 let pending = ui.Color{R: 230, G: 120, B: 30, A: 255}
 
-// layerInk is a layer's colour: darker for a higher layer.
 func layerInk(layer int) ui.Color {
 	let g = uint8(200 - layer*50)
 	ui.Color{R: g, G: g, B: g, A: 255}

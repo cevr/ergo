@@ -1,8 +1,5 @@
-// The crossing's tests: a worked cycle. `ergo test` runs the laws.
-
 import machines
 
-// play is the colours after each cue from Start(), joined by spaces.
 func play(cues []Cue) string {
 	let mut l = Start()
 	let mut out = Colour(l)

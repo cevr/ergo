@@ -1,14 +1,9 @@
-// The evaluator's tests: values, wrapping, short-circuits and each
-// failure by name.
-
 import calc/ast
 
-// num and bin build trees for the tests.
 func num(n int) ast.Expr { ast.Num{V: n} }
 
 func bin(op ast.Op, l ast.Expr, r ast.Expr) ast.Expr { ast.Bin{Op: op, L: l, R: r} }
 
-// result is the value of e as text, or its failure.
 func result(e ast.Expr) string {
 	let v = Eval(e) catch {
 	case DivByZero as d:

@@ -1,13 +1,8 @@
-// Read and Write run over an fstest.Memory, so no test touches the host's
-// file system.
-
 import fs
 import fstest
 import ssg/memory
 import ssg/site
 
-// sample is a site folder s with pages, templates and files that are
-// neither.
 func sample() fstest.Memory fails fs.NotFound | fs.Denied | fs.Failed {
 	try memory.Files(Map[string, string]{
 		"s/content/index.md":     "home",
@@ -28,7 +23,6 @@ test ReadWalksEveryFolder {
 	}
 }
 
-// unreadable is the path that Read("s") over d fails on, or "read".
 func unreadable(d fstest.Memory) string {
 	with context { fs.Files: d } {
 		let _ = Read("s") catch {
@@ -57,8 +51,6 @@ test WriteOverAFileFails {
 	assert unwritable(try memory.Files(Map[string, string]{"public": "a file"})) == "public: not a directory"
 }
 
-// unwritable is the failure of writing x.html under public on d, or
-// "wrote".
 func unwritable(d fstest.Memory) string {
 	with context { fs.Writes: d } {
 		let _ = Write("public", []site.Output{site.Output{Path: "x.html", Text: "x"}}) catch {

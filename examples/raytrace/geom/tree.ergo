@@ -1,32 +1,17 @@
-// The bounding-volume tree: boxes around boxes, so a ray tests the shapes
-// of the boxes it crosses only.
-
 import slices
 
-// Node is a box of the tree: a leaf holds Count shapes from First in the
-// tree's Order; a branch holds two nodes.
 type Node = Leaf{Bounds Box, First int, Count int} | Branch{Bounds Box, Left int, Right int}
 
-// Tree is the shapes, their order in the leaves and the nodes, the root
-// first.
 type Tree { Shapes []Shape, Order []int, Nodes []Node }
 
-// LeafSize is the most shapes a leaf holds.
 let LeafSize = 4
 
-// Depth is the most nodes a walk keeps to visit: the tree splits its
-// shapes in halves, so 64 is past any depth a slice can reach.
 let Depth = 64
 
-// Hit is the nearest shape a ray meets, Shape its index, at distance T.
 type Hit { T float64, Shape int }
 
-// building is a tree as it is built: each shape's box and box centre.
 type building { shapes []Shape, cents []Vec, order []int, nodes []Node }
 
-// Build is the tree of shapes. A node splits its shapes at the median of
-// their centres on the axis where the centres spread most; equal centres
-// keep their shapes' order.
 func Build(shapes []Shape) Tree {
 	let mut cents = []Vec{}
 	for s in shapes {
@@ -43,7 +28,6 @@ func Build(shapes []Shape) Tree {
 	Tree{Shapes: shapes, Order: b.order, Nodes: b.nodes}
 }
 
-// grow adds the node of items and its children, and is its index.
 func grow(b mut building, items []int) int {
 	let mut box = Bounds(b.shapes[items[0]])
 	for i in items {
@@ -92,8 +76,6 @@ func grow(b mut building, items []int) int {
 	at
 }
 
-// Nearest is the nearest shape r meets at a distance in (lo, hi], and the
-// first of equally near shapes; None when it meets none.
 func Nearest(t Tree, r Ray, lo float64, hi float64) Option[Hit] {
 	if len(t.Nodes) == 0 {
 		return None
@@ -130,8 +112,6 @@ func Nearest(t Tree, r Ray, lo float64, hi float64) Option[Hit] {
 	Some[Hit]{Value: Hit{T: best, Shape: shape}}
 }
 
-// BruteForce is Nearest by testing every shape in order: the reference
-// the tree must agree with.
 func BruteForce(shapes []Shape, r Ray, lo float64, hi float64) Option[Hit] {
 	let mut best = hi
 	let mut shape = -1
@@ -148,10 +128,6 @@ func BruteForce(shapes []Shape, r Ray, lo float64, hi float64) Option[Hit] {
 	Some[Hit]{Value: Hit{T: best, Shape: shape}}
 }
 
-// TreeHitEqualsBruteForce: the tree finds the shape every shape in order
-// finds, at the same distance, for every ray, even among repeated shapes
-// and rays that graze a box. Every shape is there twice, so every hit is a
-// tie that the first of the two wins.
 law TreeHitEqualsBruteForce(xs []int, ys []int) {
 	let once = shapesOf(xs)
 	let mut shapes = once
@@ -170,12 +146,8 @@ law TreeHitEqualsBruteForce(xs []int, ys []int) {
 	true
 }
 
-// coord is a coordinate from -5 to 5 in steps of a quarter, from n.
 func coord(n int) float64 { float64((n%41+41)%41-20) * 0.25 }
 
-// shapesOf is a shape for every window of numbers in xs: a sphere or a
-// triangle, by the window's first number; a repeated window repeats its
-// shape.
 func shapesOf(xs []int) []Shape {
 	let mut shapes = []Shape{}
 	let mut i = 0

@@ -1,14 +1,7 @@
-// The disassembler.
-
 import maps
 import strings
 import stackvm/vm
 
-// Disassemble is the text of program: one instruction per line, a label
-// "L<n>:" before each instruction n that a jump or call targets, and a
-// last line "L<n>:" when a target is the end. A target outside the
-// program is written as its number, so the text assembles back to
-// program whatever its targets.
 func Disassemble(program []vm.Instr) string {
 	let mut targets = Map[int, bool]{}
 	for i in program {
@@ -31,7 +24,6 @@ func Disassemble(program []vm.Instr) string {
 	out
 }
 
-// text is the line of one instruction.
 func text(i vm.Instr, targets Map[int, bool]) string {
 	match i {
 	case vm.Push as p:

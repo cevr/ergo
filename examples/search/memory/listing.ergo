@@ -1,19 +1,11 @@
-// Package memory holds the in-memory providers of the search contracts.
-
 import search/search
 import strings
 import machines
 import search/script
 import time
 
-// Listing is a search.Index of ten fixed entries, in a fixed order. Its
-// index takes at most 12 letters: a longer query is IndexDown, so that a
-// script can show a search that fails.
 type Listing {} implements search.Index
 
-// DebounceCoalesces: a key restarts the pause, so the search runs once
-// after the last key and once in each gap of a pause or more (at the
-// instant the pause ends, the timer goes first).
 law DebounceCoalesces(gaps []int) {
 	let s = typed(gaps)
 	let mut want = if len(s.Trace) > 0 { 1 } else { 0 }
@@ -59,8 +51,6 @@ func Find(s Listing, query string) []search.Entry fails search.IndexDown {
 	hits
 }
 
-// HitsForLatestQuery: once the keys stop, the screen shows the hits of
-// the whole text typed.
 law HitsForLatestQuery(gaps []int) {
 	let s = typed(gaps)
 	if len(s.Trace) == 0 {
@@ -80,12 +70,8 @@ law HitsForLatestQuery(gaps []int) {
 	strings.HasSuffix(last, search.Name(search.Showing{Query: text, Hits: hits, Pins: []search.Entry{}}))
 }
 
-// word is the text the laws type, one letter per key.
 let word = "apricot"
 
-// typed is a script that types the first letters of word, one per gap
-// (at most len(word)), each 0 to 499 ms after the one before, and ends a
-// second after the last key.
 func typed(gaps []int) script.Script {
 	let mut trace = []machines.Timed[search.Signal]{}
 	let mut at = 0

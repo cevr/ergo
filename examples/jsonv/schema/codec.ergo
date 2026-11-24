@@ -1,18 +1,10 @@
-// The schema's JSON form, written by hand: Ergo derives no codec yet
-// (gap G-ex-d-6), so FromJSON walks the value and ToJSON builds one.
-
 import jsonv/json
 import stdjson json
 import slices
 import strconv
 
-// BadSchema is a JSON value that is not a schema. Path names the part of
-// the schema document that is wrong.
 type BadSchema { Path string, Reason string }
 
-// FromJSON reads v as a schema: true or {} is Anything; an object names
-// its "type" and the keywords of that type. A keyword of another type, or
-// one this language does not have, is BadSchema.
 func FromJSON(v stdjson.Value) Schema fails BadSchema { try read(v, "$") }
 
 func read(v stdjson.Value, path string) Schema fails BadSchema {
@@ -43,7 +35,6 @@ func read(v stdjson.Value, path string) Schema fails BadSchema {
 	}
 }
 
-// typed reads the keywords of the schema object o of type kind.
 func typed(o stdjson.Object, kind string, path string) Schema fails BadSchema {
 	match kind {
 	case "null":
@@ -89,7 +80,6 @@ func typed(o stdjson.Object, kind string, path string) Schema fails BadSchema {
 	}
 }
 
-// only fails for a member of o not in allowed.
 func only(o stdjson.Object, path string, allowed []string) fails BadSchema {
 	for m in o.Members {
 		if !has(allowed, m.Key) {
@@ -120,7 +110,6 @@ func props(o stdjson.Object, path string) []Prop fails BadSchema {
 	}
 }
 
-// names is the strings of the array member key of o, or none.
 func names(o stdjson.Object, key string, path string) []string fails BadSchema {
 	let at = Member(path, key)
 	match json.Get(o, key) {
@@ -145,7 +134,6 @@ func names(o stdjson.Object, key string, path string) []string fails BadSchema {
 	}
 }
 
-// count is the integer member key of o, at least 0, or 0.
 func count(o stdjson.Object, key string, path string) int fails BadSchema {
 	match json.Get(o, key) {
 	case Some[stdjson.Value] as v:
@@ -167,7 +155,6 @@ func count(o stdjson.Object, key string, path string) int fails BadSchema {
 	}
 }
 
-// bound is the number member key of o.
 func bound(o stdjson.Object, key string, path string) Option[float64] fails BadSchema {
 	match json.Get(o, key) {
 	case Some[stdjson.Value] as v:
@@ -182,8 +169,6 @@ func bound(o stdjson.Object, key string, path string) Option[float64] fails BadS
 	}
 }
 
-// ToJSON is s as a JSON value that FromJSON reads back as s. A keyword at
-// its default is left out.
 func ToJSON(s Schema) stdjson.Value {
 	match s {
 	case Anything:
@@ -244,9 +229,6 @@ func ToJSON(s Schema) stdjson.Value {
 	}
 }
 
-// numberOf is f as a JSON number. A bound read from JSON is finite
-// (valueOf), so ParseNum takes its text; JSON has no number for NaN or an
-// infinity, and std json writes those as strings, as this does.
 func numberOf(f float64) stdjson.Value {
 	let text = formatFloat(f)
 	let n = stdjson.ParseNum(text) catch {

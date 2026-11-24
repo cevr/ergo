@@ -1,19 +1,10 @@
 import slices
 import strings
 
-// Incomplete is bytes that end inside a frame: more bytes may complete
-// it. A Reader waits for them.
 type Incomplete {}
 
-// Malformed is bytes that are not RESP: At is the offset of the first byte
-// that breaks the frame, and Reason says how. A connection that sends one
-// is closed, as Redis closes it.
 type Malformed { At int, Reason string }
 
-// MalformedNeverPanics: any bytes give a frame, Incomplete or Malformed,
-// and never stop the reader. A frame uses at least one byte and no more
-// than it was given, and the same bytes alone read as the same frame; a
-// Malformed names an offset inside the bytes.
 law MalformedNeverPanics(seed int) {
 	for text in Noise(seed) {
 		let buf = strings.Bytes(text)
@@ -40,35 +31,20 @@ law MalformedNeverPanics(seed int) {
 	true
 }
 
-// Frame is a value read from the start of a buffer and Used, the count of
-// its bytes.
 type Frame { Value Value, Used int }
 
-// MaxDepth is how deeply arrays, maps and sets may nest.
 let MaxDepth = 64
 
-// MaxLine is the longest line of a simple string or an error, without its
-// CRLF. A longer one is Malformed, so a peer cannot make a reader wait for
-// a line without end.
 let MaxLine = 65536
 
-// MaxBulk is the longest bulk string: 512 MiB, Redis's proto-max-bulk-len.
 let MaxBulk = 536870912
 
-// MaxCount is the largest count of an array, a map or a set.
 let MaxCount = 1048576
 
-// maxDigits is the longest line of a length, a count or an integer: a
-// sign and the nineteen digits of an int64.
 let maxDigits = 20
 
-// Parse is the frame at the start of buf: one value and the count of its
-// bytes. Bytes after it are not read.
 func Parse(buf []byte) Frame fails Incomplete | Malformed { ParseAt(buf, 0) }
 
-// ParseInvertsAppend: a value written and read back is the value, in both
-// protocols: Parse(Encode(v, p)) is Clean(v) in RESP3 and Clean(Down(v))
-// in RESP2, and it uses every byte written.
 law ParseInvertsAppend(seed int) {
 	for v in Samples(seed) {
 		for p in []Protocol{Resp3, Resp2} {
@@ -91,15 +67,11 @@ law ParseInvertsAppend(seed int) {
 	true
 }
 
-// ParseAt is the frame that starts at offset at of buf; its Used counts
-// from at.
 func ParseAt(buf []byte, at int) Frame fails Incomplete | Malformed {
 	let end = try value(buf, at, 0)
 	Frame{Value: end.Value, Used: end.Used - at}
 }
 
-// value reads the value at offset at, depth levels inside arrays, maps
-// and sets. Its Frame's Used is the offset after it, not a count.
 func value(buf []byte, at int, depth int) Frame fails Incomplete | Malformed {
 	if at >= len(buf) {
 		return Incomplete
@@ -168,8 +140,6 @@ func value(buf []byte, at int, depth int) Frame fails Incomplete | Malformed {
 	}
 }
 
-// aggregate is the array, the set or the map of items; a map's items are
-// its keys and values in turn.
 func aggregate(kind byte, items []Value) Value {
 	if kind == '~' {
 		return Set{Items: items}
@@ -186,9 +156,6 @@ func aggregate(kind byte, items []Value) Value {
 	Dict{Pairs: pairs}
 }
 
-// lineEnd is the offset of the CR that ends the line starting at from: the
-// first CR, which an LF must follow. A line longer than limit bytes is
-// Malformed; one whose end is not in buf yet is Incomplete.
 func lineEnd(buf []byte, from int, limit int) int fails Incomplete | Malformed {
 	let mut i = from
 	for i < len(buf) {
@@ -209,8 +176,6 @@ func lineEnd(buf []byte, from int, limit int) int fails Incomplete | Malformed {
 	Incomplete
 }
 
-// integer is the decimal integer in buf[from:to]: an optional minus sign
-// and at least one digit, within int64.
 func integer(buf []byte, from int, to int) int64 fails Malformed {
 	let mut i = from
 	let negative = i < to && buf[i] == '-'
@@ -243,16 +208,10 @@ func integer(buf []byte, from int, to int) int64 fails Malformed {
 	n
 }
 
-// Reader frames values out of the bytes of a connection, given in chunks
-// of any size: a value cut across two chunks is read once its last byte
-// arrives. It keeps one buffer and reads in place.
 type Reader { buf []byte, next int }
 
-// NewReader is a reader with no bytes.
 func NewReader() Reader { Reader{buf: []byte{}, next: 0} }
 
-// Feed gives r the next chunk. The bytes of values already read are
-// dropped then.
 func Feed(r mut Reader, chunk []byte) {
 	if r.next > 0 {
 		r.buf = slices.Concat(r.buf[r.next:], chunk)
@@ -262,13 +221,10 @@ func Feed(r mut Reader, chunk []byte) {
 	r.buf = slices.Concat(r.buf, chunk)
 }
 
-// Next is the next value of r. Incomplete leaves r as it was, to read
-// again after the next Feed.
 func Next(r mut Reader) Value fails Incomplete | Malformed {
 	let f = try value(r.buf, r.next, 0)
 	r.next = f.Used
 	f.Value
 }
 
-// Buffered is the count of bytes r holds that no value has used yet.
 func Buffered(r Reader) int { len(r.buf) - r.next }

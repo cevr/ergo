@@ -1,35 +1,21 @@
-// The desk runs the backup service: it sends each command to the backups, starts a
-// saga for each planned backup, feeds every event and every minute to the
-// running sagas, and sends the commands the sagas end with.
-
 import backups/backup
 
-// Desk is the running sagas and the minute it is.
 type Desk { Running []Running, Now int }
 
-// Outcome is what came of one command: the events it recorded, or the
-// rejection that refused it, as text.
 type Outcome = Recorded{C backup.Command, Events []backup.Event} | Refused{C backup.Command, Why string}
 
-// Open is a desk at minute 0 with no saga running.
 func Open() Desk { Desk{Running: []Running{}, Now: 0} }
 
-// Submit is the desk after command c, and the outcome of c and of each
-// command a saga sent because of it, in the order they ran.
 func Submit(d Desk, c backup.Command) (Desk, []Outcome) needs backup.Backups {
 	drain(d, []backup.Command{c})
 }
 
-// Advance is the desk after the clock moves on by minutes, and the
-// outcomes of the commands the sagas sent at the new minute.
 func Advance(d Desk, minutes int) (Desk, []Outcome) needs backup.Backups {
 	let now = d.Now + minutes
 	let still, sends = Feed(d.Running, Tick{Now: now})
 	drain(Desk{Running: still, Now: now}, sends)
 }
 
-// drain sends the queued commands in turn, and queues what the sagas
-// send in reply.
 func drain(d Desk, queued []backup.Command) (Desk, []Outcome) needs backup.Backups {
 	let mut desk = d
 	let mut queue = queued
@@ -61,7 +47,6 @@ func drain(d Desk, queued []backup.Command) (Desk, []Outcome) needs backup.Backu
 	(desk, outcomes)
 }
 
-// send is the outcome of sending c to the backups.
 func send(c backup.Command) Outcome needs backup.Backups {
 	let events = backup.Backups.Send(c) catch {
 	case backup.UnknownBackup:

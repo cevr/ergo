@@ -1,16 +1,8 @@
-// The journal's tests: its lines, a corrupt file, a disk that fails, and
-// the quota.Store laws restated as property tests on a day's journal.
-// ergo test runs the laws on Journal itself, each case on a NewJournal
-// over an empty fstest.Memory, where most moves are refused; the
-// restatements start from a quota with volumes. The journal runs on an
-// fstest.Memory, never on the host.
-
 import fs
 import fstest
 import quota/quota
 import quota/memory
 
-// Broken is a disk that fails every read and write with its reason.
 type Broken { reason string } implements fs.Files, fs.Writes
 
 func ReadFile(b Broken, path string) string fails fs.NotFound | fs.Denied | fs.Failed { b.at(path) }
@@ -41,20 +33,15 @@ func Remove(b Broken, path string) fails fs.NotFound | fs.Denied | fs.Failed { b
 
 func Mkdir(b Broken, path string, _ fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists { b.at(path) }
 
-// at is b's failure at path.
 func at(b Broken, path string) fs.Failed { fs.Failed{Path: path, Reason: b.reason} }
 
-// on is a Journal at quota.journal on d.
 func on(d fstest.Memory) Journal { NewJournal(d, d) }
 
-// day is a Journal on a fresh fstest.Memory with the volumes of quota.Sample and
-// the moves of quota.Day(ns) posted.
 func day(ns []int) quota.Store fails fs.NotFound | fs.Denied | fs.Failed {
 	let text, _ = written(quota.Day(ns))
 	on(try memory.Files(Map[string, string]{"quota.journal": text}))
 }
 
-// total is the sum of the sizes of s.
 func total(s quota.Store) int64 fails quota.UnknownVolume | quota.Unavailable {
 	let mut sum = int64(0)
 	for id in try s.Volumes() {
@@ -64,7 +51,6 @@ func total(s quota.Store) int64 fails quota.UnknownVolume | quota.Unavailable {
 	sum
 }
 
-// why is the reason s is unavailable for Volumes, or "ok".
 func why(s quota.Store) string {
 	let _ = s.Volumes() catch {
 	case quota.Unavailable as u:
@@ -73,7 +59,6 @@ func why(s quota.Store) string {
 	"ok"
 }
 
-// tried is what became of a Post of t on s.
 func tried(s quota.Store, t quota.Move) string {
 	let r = s.Post(t) catch {
 	case quota.NoSpace as f:

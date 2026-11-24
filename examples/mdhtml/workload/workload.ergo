@@ -1,17 +1,9 @@
-// Package workload writes the Markdown document the receipts read: n
-// sections, each with a heading, paragraphs whose spans mix emphasis,
-// code, links of each kind, references and escapes, lists that nest and
-// are tight or loose, a quote, code blocks of both kinds, raw HTML and a
-// rule, so the reader's every path runs. The seed draws the words and
-// the forms, so two seeds give two documents of one shape.
-
 import rand
 import strings
 import mdhtml/markdown
 
 let words = []string{"alpha", "beta", "gamma", "delta", "parse", "block", "inline", "Ergo", "Go", "snow ☃", "café", "naïve", "x_y_z", "2*3*4", "a&b", "<tag>"}
 
-// Document is the workload of n sections for seed.
 func Document(seed int, n int) string {
 	with context { Random: rand.Seeded(uint64(seed)) } {
 		let mut b = strings.NewBuilder()
@@ -22,9 +14,6 @@ func Document(seed int, n int) string {
 	}
 }
 
-// DocumentHasEveryBlock: the workload of every seed, read, holds each
-// kind of block and span the reader makes, so the receipts time the whole
-// grammar and not one path of it.
 law DocumentHasEveryBlock(seed int) {
 	let out = with context { markdown.Highlighter: markdown.NoColor } {
 		markdown.Render(Document(seed, 40), markdown.Unsafe)
@@ -40,7 +29,6 @@ func pick(xs []string) string needs Random { xs[Random.IntN(len(xs))] }
 
 func word() string needs Random { pick(words) }
 
-// span is one inline form around a word.
 func span(i int) string needs Random {
 	let w = word()
 	match Random.IntN(14) {
@@ -73,7 +61,6 @@ func span(i int) string needs Random {
 	}
 }
 
-// line is a line of words and spans.
 func line(i int) string needs Random {
 	let mut parts = []string{}
 	for _ in 0..3+Random.IntN(6) {
@@ -122,8 +109,6 @@ func section(b mut strings.Builder, i int) needs Random {
 	case 1:
 		b.WriteString("```go\nfunc f\(i)() int {\n\treturn \(i) < \(Random.IntN(9))\n}\n```\n\n")
 	case 2:
-		// A rule first: after the list, four spaces would continue its
-		// last item.
 		b.WriteString("***\n\n    indented \(i)\n    code & <more>\n\n")
 	case 3:
 		b.WriteString("<div class=\"box\">\n\(line(i))\n</div>\n\n")

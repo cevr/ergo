@@ -1,10 +1,3 @@
-// irforms holds the IR-FORMS plan's probes: one small program per Ergo
-// form, each with a hand Go twin in ../../testdata/control; a workload
-// per kind in ../../KIND (go run ./scripts/opcount -control -rounds 5
-// benchmarks/forms/KIND).
-//
-//	irforms bench KIND N
-
 import fs
 import irforms/view
 import os
@@ -12,8 +5,6 @@ import slices
 import strconv
 import sync
 import ui
-
-// ---- step: a machine's step, driven in a loop ----
 
 type Light = Red{Ticks int} | Green{Ticks int} | Amber{Ticks int} | Off{}
 
@@ -104,8 +95,6 @@ func benchStep(n int) int {
 	out
 }
 
-// ---- opt: a small function that gives an Option, matched at once ----
-
 func find(keys []int, k int) Option[int] {
 	let i = k & 63
 	if keys[i] == k {
@@ -131,8 +120,6 @@ func benchOpt(n int) int {
 	}
 	sum
 }
-
-// ---- fail: a typed failure through two tries and a catch ----
 
 type Bad { At int }
 
@@ -162,8 +149,6 @@ func benchFail(n int) int {
 	sum
 }
 
-// ---- pipe: Transform, Filter and Fold of std slices, with closures ----
-
 func benchPipe(n int) int {
 	let mut xs = slices.WithCapacity[int](n)
 	for i in 0..n {
@@ -173,8 +158,6 @@ func benchPipe(n int) int {
 	let zs = slices.Filter(ys, func(x int) bool { x % 4 != 0 })
 	slices.Fold(zs, 0, func(acc int, x int) int { acc + x % 7 })
 }
-
-// ---- update: a record update of a six-field record, in a loop ----
 
 type Stats { A int, B int, C int, D int, E int, F int }
 
@@ -193,8 +176,6 @@ func benchUpdate(n int) int {
 	}
 	s.A + s.B + s.C + s.D + s.E + (s.F & 1023)
 }
-
-// ---- view: a match on a view call, in this package and in another ----
 
 type Tree { Kind []int, A []int, B []int, Extra []int, W int }
 
@@ -268,10 +249,6 @@ func benchViewLocal(n int) int {
 
 func benchViewCross(n int) int { walkCross(view.Build(4096), n / 4096) }
 
-// ---- segpath: a path of std's ui.Seg built and read (FLAT-STD) ----
-
-// segPath is dash-gui's chart stroke: eight columns, a MoveTo and a LineTo
-// each, appended to a path of room for them.
 func segPath(i int) ui.Path {
 	let mut segs = slices.WithCapacity[ui.Seg](16)
 	for j in 0..8 {
@@ -282,7 +259,6 @@ func segPath(i int) ui.Path {
 	ui.Path{Segs: segs}
 }
 
-// benchSegPath builds n paths and reads each segment as a painter does.
 func benchSegPath(n int) int {
 	let mut acc = 0
 	for i in 0..n {
@@ -300,8 +276,6 @@ func benchSegPath(n int) int {
 	}
 	acc
 }
-
-// ---- ctx: an operation of a capability, bound once, called in a loop ----
 
 type Meter {
 	Add(x int) int,
@@ -322,9 +296,6 @@ func total(n int) int needs Meter {
 func benchCtx(n int) int {
 	with context { Meter: Plain{Scale: 3} } { total(n) }
 }
-
-// ---- provspill: a known provider's copy whose provider a later operand
-// spills (ir_known.go provArg) ----
 
 type Tally {
 	Bump(x int) int,
@@ -350,8 +321,6 @@ func benchProvSpill(n int) int {
 	s
 }
 
-// ---- mapclose: a checked Close of a runtime-bound type (fs's Mapped) ----
-
 func benchMapClose(h fs.Host, n int) int {
 	let mut k = 0
 	for _ in 0..n {
@@ -364,8 +333,6 @@ func benchMapClose(h fs.Host, n int) int {
 	}
 	k
 }
-
-// ---- ownwith: a with that owns a resource, built in place per call ----
 
 type Gauge {
 	Read(x int) int,
@@ -391,8 +358,6 @@ func benchOwnWith(n int) int {
 	s
 }
 
-// ---- ref: a shared cell's Modify with a closure ----
-
 func benchRef(n int) int {
 	let cell = sync.NewRef[int](0)
 	let mut sum = 0
@@ -402,8 +367,6 @@ func benchRef(n int) int {
 	}
 	sum
 }
-
-// ---- floors: the same work written by hand in Ergo ----
 
 func benchPipeLoops(n int) int {
 	let mut xs = slices.WithCapacity[int](n)
@@ -473,14 +436,11 @@ func benchUpdateFields(n int) int {
 	a + 1 + 2 + 3 + e + (f & 1023)
 }
 
-// ---- widen and rebuild: a sub-union's value into its union (UNION-FLAT) ----
-
 type Settled = Asked{Q int} | Shown{N int}
 type Quiz = Calculating{Next int} | Settled
 
 func widenQ(s Settled) Quiz { s }
 
-// rebuildQ is the hand rebuild that widening replaces.
 func rebuildQ(s Settled) Quiz {
 	match s {
 	case Asked as a:

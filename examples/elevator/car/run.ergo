@@ -4,11 +4,8 @@ import machines
 import strconv
 import strings
 
-// Unknown is a line that is no command.
 type Unknown { Line string }
 
-// Parse reads one command: `call N`, `tick`, `tick N` (N ticks) or
-// `halt`.
 func Parse(line string) []Signal fails Unknown {
 	let words = strings.Fields(line)
 	if len(words) == 1 && words[0] == "tick" {
@@ -33,10 +30,6 @@ func Parse(line string) []Signal fails Unknown {
 	Unknown{Line: line}
 }
 
-// Drive drives the car from io.Stdin, one command a line, and tells each
-// state it reaches on Console, until halt or the end of the input. A line
-// or a signal that fails is told and changes nothing; a signal the car
-// ignores prints nothing.
 func Drive() Stopped needs Console | io.Stdin {
 	let mut s = machines.Initial(Car{})
 	Console.Println(Describe(s))
@@ -72,8 +65,6 @@ func Drive() Stopped needs Console | io.Stdin {
 	end
 }
 
-// Describe is a state as one line: what the car does, where, and its
-// calls.
 func Describe(s State) string {
 	let calls = callsText(CallsOf(s))
 	match s {
@@ -86,7 +77,6 @@ func Describe(s State) string {
 	}
 }
 
-// StopText is how a run ended.
 func StopText(s Stopped) string { "stopped at \(s.At); calls served: \(s.Served)" }
 
 func callsText(c floors.Set) string {

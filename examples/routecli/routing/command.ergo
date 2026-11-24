@@ -1,8 +1,6 @@
 import strconv
 import strings
 
-// Command is the typed input to a route planner. Parsing does not choose
-// a network or a storage provider.
 type Command = Add{Name string, Note Option[string], Priority Option[int], Targets []string} | List{}
 
 func Describe(c Command) string {

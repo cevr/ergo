@@ -1,23 +1,10 @@
-// Package limit is a token-bucket rate limiter on a clock it is given:
-// a bucket holds at most Burst tokens, gains one each Every, and each
-// start takes one. It is pure: the time is an argument, so a virtual
-// clock tests it exactly.
-
-// Bucket is a limiter's state: its shape, the tokens it holds, and the
-// time it last gained one.
 type Bucket { Burst int, Every duration, tokens int, since duration }
 
-// Full is a bucket with burst tokens at the time at, gaining one each
-// every. A burst below one is one, and an every of zero or less means no
-// limit.
 func Full(burst int, every duration, at duration) Bucket {
 	let b = if burst < 1 { 1 } else { burst }
 	Bucket{Burst: b, Every: every, tokens: b, since: at}
 }
 
-// RateHolds: in any window from one success to another, the successes
-// are at most Burst, and one more for each token that can arrive in the
-// window: one for each whole Every, and one for the window's edge.
 law RateHolds(b int, e int, ns []int) {
 	let burst, every = shape(b, e)
 	let got = taken(burst, every, Times(ns))
@@ -32,7 +19,6 @@ law RateHolds(b int, e int, ns []int) {
 	true
 }
 
-// Times is the times of ns: a running sum of gaps of 0 to 999ms.
 func Times(ns []int) []duration {
 	let mut out = []duration{}
 	let mut at = 0s
@@ -44,8 +30,6 @@ func Times(ns []int) []duration {
 	out
 }
 
-// taken is the times at which a take at each time of ts succeeded, from a
-// full bucket of burst tokens gaining one each every.
 func taken(burst int, every duration, ts []duration) []duration {
 	let mut b = Full(burst, every, 0s)
 	let mut out = []duration{}
@@ -60,14 +44,12 @@ func taken(burst int, every duration, ts []duration) []duration {
 	out
 }
 
-// shape is a burst of 1 to 5 and an every of 50ms to 500ms from b and e.
 func shape(b int, e int) (int, duration) {
 	let burst = if b < 0 { -(b % 5) } else { b % 5 }
 	let every = if e < 0 { -(e % 10) } else { e % 10 }
 	(burst + 1, duration(int64(every+1) * int64(50ms)))
 }
 
-// NeverOverBurst: a bucket never holds more than Burst tokens.
 law NeverOverBurst(b int, e int, ns []int) {
 	let burst, every = shape(b, e)
 	let mut k = Full(burst, every, 0s)
@@ -84,8 +66,6 @@ law NeverOverBurst(b int, e int, ns []int) {
 	true
 }
 
-// Refill is b at the time now: one more token for each whole Every since
-// it last gained one, up to Burst. A time before since changes nothing.
 func Refill(b Bucket, now duration) Bucket {
 	if b.Every <= 0s || now <= b.since {
 		return b
@@ -101,7 +81,6 @@ func Refill(b Bucket, now duration) Bucket {
 	Bucket{..b, tokens: b.tokens + int(gained), since: b.since + duration(gained*int64(b.Every))}
 }
 
-// Take is b after one token is taken at now, or None when it has none.
 func Take(b Bucket, now duration) Option[Bucket] {
 	if b.Every <= 0s {
 		return Some[Bucket]{Value: b}
@@ -113,7 +92,6 @@ func Take(b Bucket, now duration) Option[Bucket] {
 	Some[Bucket]{Value: Bucket{..r, tokens: r.tokens - 1}}
 }
 
-// NextAt is the first time at or after now when b has a token.
 func NextAt(b Bucket, now duration) duration {
 	let r = Refill(b, now)
 	if r.Every <= 0s || r.tokens > 0 {
@@ -122,7 +100,6 @@ func NextAt(b Bucket, now duration) duration {
 	r.since + r.Every
 }
 
-// NextAtHasAToken: at the time NextAt names, a take succeeds.
 law NextAtHasAToken(b int, e int, ns []int) {
 	let burst, every = shape(b, e)
 	let mut k = Full(burst, every, 0s)
@@ -137,5 +114,4 @@ law NextAtHasAToken(b int, e int, ns []int) {
 	true
 }
 
-// Tokens is the tokens b holds at now.
 func Tokens(b Bucket, now duration) int { Refill(b, now).tokens }

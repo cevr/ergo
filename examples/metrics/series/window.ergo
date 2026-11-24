@@ -1,21 +1,14 @@
-// Windows over samples.
-
 import slices
 
-// BadWidth is a window width below one millisecond.
 type BadWidth { Width int64 }
 
-// Bucket is the samples of one tumbling window [Start, Start+width).
 type Bucket { Start int64, Count int, Sum float64, Min float64, Max float64, Values []float64 }
 
-// StartOf is the start of the tumbling window of width that holds at.
 func StartOf(at int64, width int64) int64 {
 	let r = at % width
 	if r < 0 { at - r - width } else { at - r }
 }
 
-// Tumbling is the non-empty tumbling windows of width over samples, in
-// time order. samples are in time order.
 func Tumbling(samples []Sample, width int64) []Bucket fails BadWidth {
 	if width < 1 {
 		return BadWidth{Width: width}
@@ -41,9 +34,6 @@ func Tumbling(samples []Sample, width int64) []Bucket fails BadWidth {
 	out
 }
 
-// TumblingSumsEqualFold: each tumbling bucket's sum and count are the
-// fold of the samples in its window, the buckets tile time in order, and
-// together they hold every sample.
 law TumblingSumsEqualFold(seed int, n int) {
 	let samples = run(seed, 40)
 	let width = widthOf(n)
@@ -62,8 +52,6 @@ law TumblingSumsEqualFold(seed int, n int) {
 	total == len(samples)
 }
 
-// run is count samples drawn from seed: times that step 0 to 1500 ms from
-// an origin that may be negative, values from -50 to 50.
 func run(seed int, count int) []Sample {
 	let mut x = (if seed < 0 { -(seed + 1) } else { seed }) % 2147483648
 	let next = func(n int) int {
@@ -79,14 +67,11 @@ func run(seed int, count int) []Sample {
 	out
 }
 
-// widthOf is a window width from any n: 1 to 5000 ms.
 func widthOf(n int) int64 {
 	let m = if n < 0 { -(n + 1) } else { n }
 	int64(1 + m%5000)
 }
 
-// naiveSum is the sum and count of the first upTo samples with
-// from <= At < to.
 func naiveSum(samples []Sample, upTo int, from int64, to int64) (float64, int) {
 	let mut sum = 0.0
 	let mut n = 0
@@ -99,12 +84,8 @@ func naiveSum(samples []Sample, upTo int, from int64, to int64) (float64, int) {
 	(sum, n)
 }
 
-// Sliding is the samples of the last width milliseconds: after Add of a
-// sample at t, it holds the samples added with At in (t-width, t]. Its
-// sum is kept as samples come and go, so Add is amortized O(1).
 type Sliding { width int64, samples []Sample, head int, sum float64 }
 
-// NewSliding is an empty sliding window of width.
 func NewSliding(width int64) Sliding fails BadWidth {
 	if width < 1 {
 		return BadWidth{Width: width}
@@ -112,8 +93,6 @@ func NewSliding(width int64) Sliding fails BadWidth {
 	Sliding{width: width, samples: []Sample{}, head: 0, sum: 0}
 }
 
-// SlidingAgrees: after each Add, the sliding window's sum and count are
-// the fold of the samples added so far in the last width milliseconds.
 law SlidingAgrees(seed int, n int) {
 	let samples = run(seed, 120)
 	let width = widthOf(n)
@@ -131,8 +110,6 @@ law SlidingAgrees(seed int, n int) {
 	true
 }
 
-// Add puts s in w and drops the samples that fall out of it. Samples are
-// added in time order.
 func Add(w mut Sliding, s Sample) {
 	w.samples = w.samples.Append(s)
 	w.sum += s.Value
@@ -140,28 +117,20 @@ func Add(w mut Sliding, s Sample) {
 		w.sum -= w.samples[w.head].Value
 		w.head += 1
 	}
-	// The dead prefix is dropped by a copy once it is half the slice, so
-	// the array of the dead samples is freed.
 	if w.head > 32 && w.head*2 > len(w.samples) {
 		w.samples = slices.Clone(slices.Slice(w.samples, w.head, len(w.samples)))
 		w.head = 0
 	}
 }
 
-// Count is the number of samples in w.
 func Count(w Sliding) int { len(w.samples) - w.head }
 
-// Sum is the sum of the samples in w.
 func Sum(w Sliding) float64 { w.sum }
 
-// Mean is the mean of the samples in w, or None when it is empty.
 func Mean(w Sliding) Option[float64] {
 	if w.Count() == 0 { None } else { Some{w.sum / float64(w.Count())} }
 }
 
-// Percentile is the p-th percentile of values by the nearest rank: the
-// smallest value with at least p percent of the values at or below it.
-// p is clamped to 1..100. None when values is empty.
 func Percentile(values []float64, p int) Option[float64] {
 	if len(values) == 0 {
 		return None
@@ -172,9 +141,6 @@ func Percentile(values []float64, p int) Option[float64] {
 	Some{sorted[rank-1]}
 }
 
-// PercentileIsARank: a percentile is one of the values, at least p
-// percent of the values are at or below it, and it does not fall as p
-// rises.
 law PercentileIsARank(seed int, p int) {
 	let mut values = []float64{}
 	for s in run(seed, 25) {

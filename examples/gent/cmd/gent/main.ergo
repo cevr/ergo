@@ -1,24 +1,3 @@
-// gent is a small agent harness in a terminal, after the owner's gent:
-// type a message, the model's reply streams in, and the tools it calls
-// run in the working directory. Package agent is the domain (the Model
-// and Tools contracts and the Agent machine), memory holds the scripted
-// model and the map of files, screen draws a frame. This binary is the
-// only place that chooses the providers.
-//
-//	gent --script WORLD -p TEXT    one turn, the transcript printed
-//	gent --script WORLD            a chat at the terminal
-//	gent --replay RUN              the transcript of a recorded run
-//
-// A WORLD file is the JSON of memory.World (the replies, the files, the
-// shell's results); a RUN file the JSON of agent.Recorded, which --record
-// writes. With --session FILE the run's signals are kept in FILE as they
-// commit, and a later run on the same FILE goes on from them: a turn the
-// first run left open is closed, and a call it left running is told it
-// was interrupted, not run again. With --here the tools act on the real working directory (a
-// confined fs.Root) and the shell runs commands on this machine; each
-// command waits for the person's y, and with -p, where no one can
-// answer, it is declined unless --allow-shell allows every one.
-
 import exec
 import flag
 import fs
@@ -46,7 +25,6 @@ let set = flag.Set{Name: "gent", Usage: "", Flags: []flag.Flag{promptFlag, scrip
 
 let usage = "usage: gent --script FILE [--here] [--session FILE] [-p TEXT [--allow-shell] [--record FILE]] | gent --replay FILE"
 
-// run is the program on args.
 func run(args []string) fails os.Exit needs Ambient | io.Stdout | io.Stdin | fs.Files | fs.Writes | term.Terminal | Scheduler | time.Clock {
 	let v = flag.Parse(set, args) catch {
 	case err:
@@ -82,8 +60,6 @@ func run(args []string) fails os.Exit needs Ambient | io.Stdout | io.Stdin | fs.
 	}
 }
 
-// talk is one turn with no terminal (-p), or a chat at the terminal; the
-// session file, if any, is read and written with disk.
 func talk(v flag.Values, limits agent.Limits, disk fs.Host) fails os.Exit needs agent.Model | agent.Tools | exec.Runner | io.Stdout | io.Stdin | fs.Writes | term.Terminal | Scheduler | time.Clock {
 	let text = promptFlag.Get(v)
 	if text != "" {
@@ -113,7 +89,6 @@ func talk(v flag.Values, limits agent.Limits, disk fs.Host) fails os.Exit needs 
 	}
 }
 
-// readText is the text of the file at path.
 func readText(path string) string fails os.Exit needs fs.Files {
 	fs.Files.ReadFile(path) catch {
 	case _:
@@ -121,7 +96,6 @@ func readText(path string) string fails os.Exit needs fs.Files {
 	}
 }
 
-// loadRecorded is the recorded run that the JSON file at path holds.
 func loadRecorded(path string, c json.Codec[agent.Recorded]) agent.Recorded fails os.Exit needs fs.Files {
 	json.Decode(c, try readText(path)) catch {
 	case json.Malformed as m:
@@ -131,7 +105,6 @@ func loadRecorded(path string, c json.Codec[agent.Recorded]) agent.Recorded fail
 	}
 }
 
-// loadWorld is the scripted world that the JSON file at path holds.
 func loadWorld(path string, c json.Codec[memory.World]) memory.World fails os.Exit needs fs.Files {
 	json.Decode(c, try readText(path)) catch {
 	case json.Malformed as m:
@@ -141,7 +114,6 @@ func loadWorld(path string, c json.Codec[memory.World]) memory.World fails os.Ex
 	}
 }
 
-// print writes the transcript's lines.
 func print(log []agent.Row) needs io.Stdout {
 	for line in screen.Transcript(log, true) {
 		io.Stdout.Println(line)

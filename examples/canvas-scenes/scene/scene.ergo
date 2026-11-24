@@ -1,25 +1,15 @@
-// Package scene is the program's two scenes as one machine: the balls or
-// the flow, each with its own running flag, and a stream of numbers that
-// passes from one scene to the next. A frame steps the shown scene while
-// it runs; an act the shown scene has no use for is ignored.
-
 import canvasscenes/balls
 import canvasscenes/flow
 import canvasscenes/seed
 import machines
 
-// Scene is the scene shown. Running is whether frames step it.
 type Scene = Balls{Field balls.Field, Running bool} | Flow{Field flow.Field}
 
-// SeedReplays: the same seed and the same acts give the same scene, and
-// the stream passes on through a switch, so another seed gives another.
 law SeedReplays(n uint64, codes []int) {
 	let more = codes.Append(13).Append(5)
 	same(look(play(n, more)), look(play(n, more))) && !same(look(play(n, more)), look(play(n+1, more)))
 }
 
-// act is the act a generated code stands for: mostly frames, then
-// presses, pointer moves, the buttons, the sliders and switches.
 func act(code int) Signal {
 	let c = ((code % 1000003) + 1000003) % 1000003
 	let x = float64(c % 600)
@@ -54,8 +44,6 @@ func play(n uint64, codes []int) Scene {
 	s
 }
 
-// look is what a scene shows, as numbers: which scene, whether it runs,
-// and its balls' or particles' places and numbering.
 func look(s Scene) []float64 {
 	match s {
 	case Balls as b:
@@ -86,9 +74,6 @@ func same(a []float64, b []float64) bool {
 	true
 }
 
-// ActsReachTheShownScene: an act the shown scene has no use for (a
-// pointer move or a slider over the balls, a switch to the scene shown)
-// is ignored; a switch starts the other scene afresh, running.
 law ActsReachTheShownScene(n uint64, codes []int) {
 	let s = play(n, codes)
 	let ignored = match s {
@@ -123,14 +108,8 @@ law ActsReachTheShownScene(n uint64, codes []int) {
 	}
 }
 
-// Signal is what the scene reads: a frame of Ms milliseconds, a press
-// and a pointer move on the canvas, the play and pause button, the clear
-// (balls) or reset (flow) button, the flow's two sliders, and a switch to
-// the other scene.
 type Signal = Ticked{Ms float64} | Pressed{X float64, Y float64} | Moved{X float64, Y float64} | Toggled{} | Cleared{} | SetStrength{Value float64} | SetScale{Value float64} | ShowBalls{} | ShowFlow{}
 
-// PausedTickIsIdentity: a frame of a paused scene changes nothing, and a
-// frame of a running one is a step in the same scene.
 law PausedTickIsIdentity(n uint64, codes []int, ms int) {
 	let s = play(n, codes)
 	let frame = Ticked{Ms: float64(((ms % 60) + 60) % 60)}
@@ -153,7 +132,6 @@ func running(s Scene) bool {
 	}
 }
 
-// Open is the balls scene, running, drawing from the stream at n.
 func Open(n uint64) Scene { Balls{Field: balls.New(seed.Of(n)), Running: true} }
 
 func ballsStep(b Balls, sig Signal) Decision[Scene, Never] {
@@ -202,7 +180,6 @@ func flowStep(f Flow, sig Signal) Decision[Scene, Never] {
 	}
 }
 
-// Step is the scene's transition.
 func Step(s Scene, sig Signal) Decision[Scene, Never] {
 	match s {
 	case Balls as b:
@@ -212,7 +189,6 @@ func Step(s Scene, sig Signal) Decision[Scene, Never] {
 	}
 }
 
-// Machine is the scene as a machine; its input is the stream's start.
 type Machine machine[Scene, Signal] {
 	initial: Open,
 	step:    Step,

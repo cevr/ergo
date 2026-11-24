@@ -1,21 +1,15 @@
 import machines
 
-// A write (machine Writer) is one share's write: a child of the write runner,
-// one per share. Its work asks the target; its timer gives up after
-// 30 s with no answer. It ends with an Answer.
 type Storing = Sending{Index int, Share Share}
 
 type WriteSignal = Acked{R Ref} | Refused | NoAnswer{}
 
-// Answer is a write's end: the share's index and how it went.
 type Answer = Taken{Index int, Share Share, R Ref} | Lost{Index int, Share Share, Why string}
 
-// WriteWait is how long a write waits for the target.
 func WriteWait() duration { 30s }
 
 type Writer machine[Storing, WriteSignal] { initial: sending, step: writeStep, after: writeTimer, work: writeWork }
 
-// writeWork asks the target. Refused is a signal, so it needs no map.
 func writeWork(s Storing) Option[machines.Work[WriteSignal, Targets]] {
 	match s {
 	case Sending as a:

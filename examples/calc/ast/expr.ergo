@@ -1,10 +1,3 @@
-// Package ast is the calc language: its expressions, their types, and
-// the text of an expression. Every other package works on these values.
-// It is pure, except the generators in gen.ergo, which draw on Random.
-
-// Expr is an expression of calc. The tree has no positions: two
-// expressions are equal when they have the same shape, so a law can
-// compare a parsed tree with the tree it was printed from.
 type Expr =
 	| Num{V int}
 	| BoolLit{V bool}
@@ -15,7 +8,6 @@ type Expr =
 	| If{Cond Expr, Then Expr, Else Expr}
 	| Let{Name string, Val Expr, Body Expr}
 
-// Op is a binary operator.
 type Op = Add | Sub | Mul | Div | Mod | Lt | Eq | And | Or
 
 type Add {}
@@ -28,13 +20,11 @@ type Eq {}
 type And {}
 type Or {}
 
-// Type is the type of an expression.
 type Type = IntT | BoolT
 
 type IntT {}
 type BoolT {}
 
-// TypeName is the name of t, as the user writes it.
 func TypeName(t Type) string {
 	match t {
 	case IntT:
@@ -44,7 +34,6 @@ func TypeName(t Type) string {
 	}
 }
 
-// Symbol is the text of op.
 func Symbol(op Op) string {
 	match op {
 	case Add:
@@ -68,8 +57,6 @@ func Symbol(op Op) string {
 	}
 }
 
-// Prec is the binding power of op, from 1 (loosest) to 5. Every binary
-// operator is left-associative.
 func Prec(op Op) int {
 	match op {
 	case Or:
@@ -85,11 +72,8 @@ func Prec(op Op) int {
 	}
 }
 
-// Keywords are the words that are not variable names.
 let Keywords = []string{"if", "then", "else", "let", "in", "true", "false"}
 
-// IsName reports whether s is a variable name: a letter or _, then
-// letters, digits or _, and not a keyword.
 func IsName(s string) bool {
 	if s == "" {
 		return false
@@ -109,14 +93,10 @@ func IsName(s string) bool {
 	true
 }
 
-// IsDigit reports whether c is an ASCII digit.
 func IsDigit(c byte) bool { c >= '0' && c <= '9' }
 
-// IsLetter reports whether c is an ASCII letter or _.
 func IsLetter(c byte) bool { (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' }
 
-// Valid reports whether every name in e is a variable name, so that the
-// text of e reads back as e.
 func Valid(e Expr) bool {
 	match e {
 	case Num, BoolLit:
@@ -136,7 +116,6 @@ func Valid(e Expr) bool {
 	}
 }
 
-// Size is the number of nodes of e.
 func Size(e Expr) int {
 	match e {
 	case Num, BoolLit, Var:
@@ -154,8 +133,6 @@ func Size(e Expr) int {
 	}
 }
 
-// IsLiteral reports whether e is a number or a boolean: a value that
-// cannot fail.
 func IsLiteral(e Expr) bool {
 	match e {
 	case Num, BoolLit:

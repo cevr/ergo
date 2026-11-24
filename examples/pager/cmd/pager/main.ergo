@@ -1,7 +1,3 @@
-// pager N draws N frames into a 4000-line scrollback: each frame redraws
-// eight lines and marks a 24-line page. It prints how many pages it kept
-// and the first line of the first and last page.
-
 import os
 import strconv
 import pager/screen

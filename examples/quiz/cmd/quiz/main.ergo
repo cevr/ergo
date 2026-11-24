@@ -1,10 +1,3 @@
-// quiz is a guided picker: questions narrow a catalogue down to the items
-// that fit every answer, and the user picks one. Package quiz is the
-// picker, a pure machine whose input is the question set; package script
-// plays it from standard input; package memory holds the sets. This
-// binary is the only place that chooses them: Live binds quiz.Sets to
-// memory's shelf, and io to the host.
-
 import io
 import os
 import quiz/memory

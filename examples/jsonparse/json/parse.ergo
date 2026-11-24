@@ -2,17 +2,10 @@ import strconv
 import strings
 import utf8
 
-// Malformed is a text that is not JSON: where the first byte that is not
-// JSON stands (its offset, and its line and column, each from 1, a column
-// counting bytes), and why.
 type Malformed { Offset int, Line int, Col int, Reason string }
 
-// parser is the text and the offset of the next byte, and how deep the
-// arrays and objects around it nest. Parse owns it; each rule borrows it.
 type parser { src string, pos int, depth int }
 
-// Parse is the value of the JSON text src: one value, with whitespace
-// around it and nothing else.
 func Parse(src string) Value fails Malformed {
 	let mut p = parser{src: src, pos: 0, depth: 0}
 	skip(&p)
@@ -24,7 +17,6 @@ func Parse(src string) Value fails Malformed {
 	v
 }
 
-// Locate is the failure at offset of src: its line and column.
 func Locate(src string, offset int, reason string) Malformed {
 	let mut line = 1
 	let mut start = 0
@@ -39,7 +31,6 @@ func Locate(src string, offset int, reason string) Malformed {
 
 func fail(p mut parser, at int, reason string) Malformed { Locate(p.src, at, reason) }
 
-// found is how a failure names the next byte.
 func found(p mut parser) string {
 	if p.pos >= len(p.src) {
 		return "the end"
@@ -47,7 +38,6 @@ func found(p mut parser) string {
 	strconv.Quote(strings.Slice(p.src, p.pos, p.pos+1))
 }
 
-// skip moves past whitespace: space, tab, newline and return.
 func skip(p mut parser) {
 	for p.pos < len(p.src) {
 		let c = p.src[p.pos]
@@ -58,7 +48,6 @@ func skip(p mut parser) {
 	}
 }
 
-// value reads a value that starts at the next byte.
 func value(p mut parser) Value fails Malformed {
 	if p.pos >= len(p.src) {
 		return fail(p, p.pos, "expected a value, found the end")
@@ -88,8 +77,6 @@ func value(p mut parser) Value fails Malformed {
 	}
 }
 
-// word moves past the literal w, or fails at the first byte that is not
-// w's.
 func word(p mut parser, w string) fails Malformed {
 	for k in 0..len(w) {
 		if p.pos >= len(p.src) || p.src[p.pos] != w[k] {
@@ -99,7 +86,6 @@ func word(p mut parser, w string) fails Malformed {
 	}
 }
 
-// numeral reads a number with the machine Numeral.
 func numeral(p mut parser) Value fails Malformed {
 	let start = p.pos
 	let (n, broken) = Scan(strings.Slice(p.src, start, len(p.src)))
@@ -112,7 +98,6 @@ func numeral(p mut parser) Value fails Malformed {
 	}
 }
 
-// enter opens an array or an object: one level deeper, at most MaxDepth.
 func enter(p mut parser) fails Malformed {
 	p.depth += 1
 	if p.depth > MaxDepth {
@@ -122,7 +107,6 @@ func enter(p mut parser) fails Malformed {
 	skip(p)
 }
 
-// array reads an array after its [.
 func array(p mut parser) Value fails Malformed {
 	try enter(p)
 	let mut items = []Value{}
@@ -151,7 +135,6 @@ func array(p mut parser) Value fails Malformed {
 	}
 }
 
-// object reads an object after its {.
 func object(p mut parser) Value fails Malformed {
 	try enter(p)
 	let mut members = []Member{}
@@ -190,21 +173,14 @@ func object(p mut parser) Value fails Malformed {
 	}
 }
 
-// Decoded is a string literal's decoded bytes and the offset after its
-// closing quote.
 type Decoded { Text string, End int }
 
-// ReadString reads the string literal whose opening quote is at offset
-// open of src, as Parse reads one, with Parse's failures.
 func ReadString(src string, open int) Decoded fails Malformed {
 	let mut p = parser{src: src, pos: open, depth: 0}
 	let s = try text(&p)
 	Decoded{Text: s, End: p.pos}
 }
 
-// text reads a string after its opening quote: its bytes, with the
-// escapes decoded. A string with no escape and only ASCII is a slice of
-// the source.
 func text(p mut parser) string fails Malformed {
 	let open = p.pos
 	let start = open + 1
@@ -248,9 +224,6 @@ func text(p mut parser) string fails Malformed {
 	fail(p, len(p.src), "a string has no closing quote")
 }
 
-// escape decodes the escape at offset i into b, and is the offset after
-// it. A \u escape of a surrogate takes the next \u escape with it when the
-// two are a pair; a lone surrogate is U+FFFD, as in Go.
 func escape(p mut parser, b mut strings.Builder, i int) int fails Malformed {
 	if i+1 >= len(p.src) {
 		return fail(p, len(p.src), "a string has no closing quote")
@@ -295,7 +268,6 @@ func escape(p mut parser, b mut strings.Builder, i int) int fails Malformed {
 	i + 2
 }
 
-// digit is the value of the hex digit c, or -1.
 func digit(c byte) int {
 	if c >= '0' && c <= '9' {
 		int(c - '0')
@@ -308,9 +280,6 @@ func digit(c byte) int {
 	}
 }
 
-// badHex is the offset of the first of the four bytes at offset i of s
-// that is not a hex digit (len(s) when s ends first), or -1 when all four
-// are.
 func badHex(s string, i int) int {
 	for k in i..i+4 {
 		if k >= len(s) {
@@ -323,8 +292,6 @@ func badHex(s string, i int) int {
 	-1
 }
 
-// hex4 is the value of the four hex digits at offset i of s; badHex says
-// they are there.
 func hex4(s string, i int) int {
 	let mut r = 0
 	for k in i..i+4 {

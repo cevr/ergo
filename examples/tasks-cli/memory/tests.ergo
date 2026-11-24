@@ -1,6 +1,3 @@
-// Board keeps the tasks.Board laws: each test runs one of tasks' checks on
-// a new Board.
-
 import taskscli/tasks
 
 test BoardCreateNumbersInOrder(titles []string, p tasks.Priority) {

@@ -1,34 +1,3 @@
-// hostagree runs one app's scene script on ui.TestHost and, through a
-// headless MyGo window, on the desktop driver, and prints after each step
-// whether they agree: the same tree and the same app state, and each
-// filled node's color where the driver says it shows. TestMyGoHostAgrees-
-// WithTestHost writes the scripts.
-//
-// Standard input: the app's name on the first line (counter, shelf, form,
-// load, pad, list, sketch, looks, roles, states or layers), then one step a line:
-//
-//	tap LABEL         press and release the node labelled LABEL
-//	type LABEL TEXT   set the field's text (TAB between LABEL and TEXT)
-//	key NAME          a key: the view's OnKey takes it ("+", "-", "x"), or,
-//	                  a character with a field focused, the field does
-//	point LABEL PHASE X Y  a pointer (down, up, move, wheel) on an Area
-//	focus K           Tab K times, then press the focused node with Enter
-//	                  (a field gets "z" typed); TestHost presses the same node
-//	scroll LABEL N    scroll the list LABEL to offset N (the window turns
-//	                  its wheel; TestHost takes the viewport it reports)
-//	settle            settle the loads
-//	work              print "work N": the boxes the driver's last paint
-//	                  laid out (desktop.LaidOut)
-//	drawn             print "drawn N": the nodes the driver's last paint
-//	                  drew anew (desktop.Drawn)
-//
-// The driver checks its kept layout against the tree built anew at every
-// paint, and its damage paint against the full one (desktop.Check); a box
-// or a paint where they differ is a differing step.
-//
-// Output: "ok N" or "differ N: …" per step (or "work N", "drawn N"),
-// then "end".
-
 import io
 import slices
 import strings

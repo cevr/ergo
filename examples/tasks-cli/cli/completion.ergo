@@ -2,12 +2,8 @@ import strings
 import slices
 import flag
 
-// Spec is what a completion offers after a command: its flags.
 type Spec { Name string, Usage string, Flags []string }
 
-// Specs restates each command's flags. std flag keeps a flag's name in a
-// private field and writes no completions (G-ex-c-13), so the names are
-// written twice; the law CompletionsMatchTheParser holds them to Commands.
 let Specs = []Spec{
 	Spec{Name: "list", Usage: "list tasks, the most urgent first", Flags: []string{"state", "min", "json"}},
 	Spec{Name: "create", Usage: "create a task", Flags: []string{"priority", "json"}},
@@ -15,8 +11,6 @@ let Specs = []Spec{
 	Spec{Name: "completion", Usage: "print the completion script of a shell", Flags: []string{}},
 }
 
-// CompletionsMatchTheParser: Specs names each command of Commands, in
-// order, with the flags its usage lists, no more and no fewer.
 law CompletionsMatchTheParser() {
 	if len(Specs) != len(Commands) {
 		return false
@@ -30,8 +24,6 @@ law CompletionsMatchTheParser() {
 	true
 }
 
-// flagsOf is the names of the flags of set, sorted, as its usage lists
-// them: each line "  -name …".
 func flagsOf(set flag.Set) []string {
 	let mut out = []string{}
 	for line in strings.Split(flag.UsageText(set), "\n") {
@@ -42,7 +34,6 @@ func flagsOf(set flag.Set) []string {
 	slices.Sort(out)
 }
 
-// Script is the completion script of shell for the program tasks-cli.
 func Script(shell Shell) string {
 	match shell {
 	case Bash:
@@ -54,7 +45,6 @@ func Script(shell Shell) string {
 	}
 }
 
-// bash is the bash script: the commands first, then each command's flags.
 func bash() string {
 	let mut out = "_tasks() {\n\tlocal cur=${COMP_WORDS[COMP_CWORD]}\n\tif [ \"$COMP_CWORD\" -eq 1 ]; then\n\t\tCOMPREPLY=($(compgen -W \"" + strings.Join(names(), " ") + "\" -- \"$cur\"))\n\t\treturn\n\tfi\n\tcase ${COMP_WORDS[1]} in\n"
 	for s in Specs {
@@ -63,7 +53,6 @@ func bash() string {
 	out + "\tesac\n}\ncomplete -F _tasks tasks-cli\n"
 }
 
-// fish is the fish script: a line per command and a line per flag.
 func fish() string {
 	let mut out = "complete -c tasks-cli -f\n"
 	for s in Specs {
@@ -77,7 +66,6 @@ func fish() string {
 	out
 }
 
-// names is the name of each command.
 func names() []string {
 	let mut out = []string{}
 	for s in Specs {
@@ -86,7 +74,6 @@ func names() []string {
 	out
 }
 
-// dashed is each flag name with "--" before it.
 func dashed(flags []string) []string {
 	let mut out = []string{}
 	for f in flags {

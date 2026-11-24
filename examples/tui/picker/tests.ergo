@@ -1,11 +1,7 @@
-// Scripted sessions: each script is the keys a person types. `ergo test`
-// runs the laws.
-
 import slices
 import strings
 import tui/keys
 
-// picked is the choice of a run of the script over langs, as text.
 func picked(script []keys.Key) string {
 	match Run(Start(langs), script).Choice {
 	case Some[Choice] as c:

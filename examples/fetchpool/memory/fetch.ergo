@@ -1,5 +1,3 @@
-// Package memory supplies deterministic downloads and a recording release
-// sink. A missing endpoint and a failed source read are typed failures.
 import fetchpool/domain
 import sync
 
@@ -15,8 +13,6 @@ func Open(s Recording, id int) domain.Conn fails domain.Offline {
 	connection{id: id, log: s.Log}
 }
 
-// Script lets the runner exercise Fetcher's law without a generated
-// synchronized reference. Recording uses the same connection body.
 func Open(s Script, id int) domain.Conn fails domain.Offline {
 	let recording = Recording{Log: sync.NewRef[[]string]([]string{})}
 	recording.Open(id)

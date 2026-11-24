@@ -1,44 +1,23 @@
-// Package fetch is a download manager's file: one file fetched chunk by
-// chunk from a Source, with a retry after a timeout that waits longer
-// each time, and an end that is one value: saved, failed or cancelled.
-// The machine is pure; its timer (the wait before a retry) and its work
-// (the fetch of the next chunk) are members, and the actor runner runs
-// them.
-
 import machines
 
-// Chunk is a part of a file: its size in bytes, and whether it is the
-// last one.
 type Chunk { Bytes int, Last bool }
 
-// NotFound is a file the source does not have. It is final.
 type NotFound { Url string }
 
-// TimedOut is a chunk the source did not give in time. A retry may get it.
 type TimedOut { Url string }
 
-// Source is where files come from. Chunk is the chunk of url that starts
-// at byte from.
 type Source {
 	Chunk(url string, from int) Chunk fails NotFound | TimedOut,
 
-	// ChunksJoin: the chunks of a file, fetched from byte 0 on, each from
-	// where the one before ended, end with a last chunk (when no timeout
-	// comes between), and each has bytes.
 	law ChunksJoin(file int) { ChunksJoin(file) },
 
-	// NotFoundIsFinal: a file that is not found at byte 0 is not found at
-	// any byte.
 	law NotFoundIsFinal(file int, from int) { NotFoundIsFinal(file, from) },
 }
 
-// Files is the names the laws draw from.
 let Files = []string{"a.txt", "b.img", "slow.iso", "gone.zip", "late.bin"}
 
 func pick(n int, count int) int { ((n % count) + count) % count }
 
-// ChunksJoin is the law ChunksJoin of the Source in the context, as a
-// function: at most 64 chunks are read.
 func ChunksJoin(file int) bool needs Source {
 	let url = Files[pick(file, len(Files))]
 	let mut at = 0
@@ -60,7 +39,6 @@ func ChunksJoin(file int) bool needs Source {
 	false
 }
 
-// NotFoundIsFinal is the law NotFoundIsFinal as a function.
 func NotFoundIsFinal(file int, from int) bool needs Source {
 	let url = Files[pick(file, len(Files))]
 	let _ = Source.Chunk(url, 0) catch {
@@ -78,19 +56,10 @@ func NotFoundIsFinal(file int, from int) bool needs Source {
 	true
 }
 
-// File is the file's state:
-//
-//	Queued    not started
-//	Fetching  the chunk from Got runs (its work); Try timeouts so far
-//	Waiting   a timeout came; the retry waits (its timer)
 type File = Queued{Url string} | Fetching{Url string, Got int, Try int} | Waiting{Url string, Got int, Try int}
 
-// Signal is what a file reads: Begin and Cancel from the manager; Got,
-// NotFound and TimedOut from Fetching's work; Retry from Waiting's timer.
 type Signal = Begin{} | Cancel{} | Got{Chunk Chunk} | NotFound | TimedOut | Retry{}
 
-// CancelAlwaysEnds: Cancel ends a file from every state, with the bytes
-// it had.
 law CancelAlwaysEnds(moves []int) {
 	let t = fold(moves)
 	if t.End != None {
@@ -104,11 +73,8 @@ law CancelAlwaysEnds(moves []int) {
 	}
 }
 
-// End is how a file ends: the Done of its step, its exit value.
 type End = Saved{Url string, Bytes int} | Failed{Url string, Why string} | Cancelled{Url string, Got int}
 
-// BytesAddUp: a saved file has the bytes of every chunk it took, and a
-// file that runs has the bytes of the chunks so far.
 law BytesAddUp(moves []int) {
 	let t = fold(moves)
 	match t.End {
@@ -126,11 +92,8 @@ law BytesAddUp(moves []int) {
 	}
 }
 
-// Budget is how many timeouts a file takes; the next one fails it.
 let Budget = 3
 
-// RetryWithinBudget: a file holds Budget timeouts at most, and the one
-// after them fails it.
 law RetryWithinBudget(moves []int) {
 	let t = fold(moves)
 	if t.MostTry > Budget {
@@ -149,8 +112,6 @@ law RetryWithinBudget(moves []int) {
 	}
 }
 
-// signal is the signal of a generated number m: a chunk (the last one
-// now and then), NotFound, TimedOut, Retry or Begin.
 func signal(m int) Signal {
 	match pick(m, 5) {
 	case 0:
@@ -168,11 +129,8 @@ func signal(m int) Signal {
 	}
 }
 
-// Trace is a fold of a file: its last state, the end if one came, the
-// most timeouts any state held, and the bytes of the chunks it took.
 type Trace { Last File, End Option[End], MostTry int, Took int }
 
-// fold steps a started file over the signals of moves, until its end.
 func fold(moves []int) Trace {
 	let mut s File = Fetching{Url: "x", Got: 0, Try: 0}
 	let mut most = 0
@@ -223,9 +181,6 @@ func tries(s File) int {
 	}
 }
 
-// BudgetIsExact: n timeouts, each followed by its retry, leave a file
-// fetching while n is Budget or less; the timeout after Budget of them
-// fails it.
 law BudgetIsExact(n int) {
 	let k = pick(n, Budget+1)
 	let mut s File = Fetching{Url: "x", Got: 0, Try: 0}
@@ -254,8 +209,6 @@ law BudgetIsExact(n int) {
 	}
 }
 
-// Backoff is the wait before the retry after n timeouts: 100ms, then
-// twice the wait before, each time.
 func Backoff(n int) duration {
 	let mut d = 100ms
 	for _ in 1..n {
@@ -264,14 +217,11 @@ func Backoff(n int) duration {
 	d
 }
 
-// BackoffDoubles: the first retry waits 100ms, and each one after it
-// twice the one before.
 law BackoffDoubles(n int) {
 	let k = pick(n, Budget) + 1
 	Backoff(1) == 100ms && Backoff(k+1) == Backoff(k)+Backoff(k)
 }
 
-// UrlOf is the url of s.
 func UrlOf(s File) string {
 	match s {
 	case Queued as q:
@@ -283,7 +233,6 @@ func UrlOf(s File) string {
 	}
 }
 
-// GotOf is the bytes of s so far.
 func GotOf(s File) int {
 	match s {
 	case Queued:
@@ -295,10 +244,6 @@ func GotOf(s File) int {
 	}
 }
 
-// fetching is the work of each state: Fetching fetches its next chunk.
-// NotFound and TimedOut are failures of Source and signals, so the work
-// needs no failure map. The runner interrupts it when the entry ends, so
-// a cancel stops it and its chunk never reaches a later entry.
 func fetching(s File) Option[machines.Work[Signal, Source]] {
 	match s {
 	case Fetching as f:
@@ -313,8 +258,6 @@ func fetching(s File) Option[machines.Work[Signal, Source]] {
 	}
 }
 
-// Timer is the timer of each state: Waiting waits Backoff(Try), then
-// retries. The wait grows with the state's Try (a dynamic after).
 func Timer(s File) Option[Timeout[Signal]] {
 	match s {
 	case Waiting as w:
@@ -326,11 +269,6 @@ func Timer(s File) Option[Timeout[Signal]] {
 	}
 }
 
-// Step is the file's transition. A chunk enters Fetching again from the
-// next byte (a new entry, so a new work), or ends Saved after the last
-// one; a timeout waits and retries, Budget times; NotFound ends it.
-// Cancel ends it from every state. A signal a state never gets (a chunk
-// in Waiting) is Ignore.
 func Step(s File, sig Signal) Decision[File, End] {
 	match sig {
 	case Cancel:
@@ -393,7 +331,6 @@ func Step(s File, sig Signal) Decision[File, End] {
 
 func queued(url string) File { Queued{Url: url} }
 
-// Download is the file as a machine: its input is its url.
 type Download machine[File, Signal] {
 	initial: queued,
 	step:    Step,
@@ -401,7 +338,6 @@ type Download machine[File, Signal] {
 	work:    fetching,
 }
 
-// Name is the line of a state.
 func Name(s File) string {
 	match s {
 	case Queued:
@@ -413,7 +349,6 @@ func Name(s File) string {
 	}
 }
 
-// EndText is the line of an end.
 func EndText(e End) string {
 	match e {
 	case Saved as s:

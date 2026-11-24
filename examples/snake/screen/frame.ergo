@@ -1,16 +1,8 @@
-// Package screen draws a game as text: a frame of the board with a
-// border, and the line under it. It is pure.
-
 import snake/game
 import strings
 
-// Clear moves an ANSI terminal's cursor to the top left and clears the
-// screen, so the next frame draws over the last.
 let Clear = "\u001b[H\u001b[2J"
 
-// Frame is the lines that show m: the title's help, or the board with a
-// border, the snake (@ its head, o its body), the food (*), and a status
-// line.
 func Frame(m game.Mode) []string {
 	match m {
 	case game.Title as t:
@@ -24,7 +16,6 @@ func Frame(m game.Mode) []string {
 	}
 }
 
-// board is the border, the rows of w, and status.
 func board(w game.World, status string) []string {
 	let edge = "+" + strings.Repeat("-", w.Width) + "+"
 	let mut out = []string{edge}
@@ -39,7 +30,6 @@ func board(w game.World, status string) []string {
 	out.Append(status)
 }
 
-// cell is the character of p in w.
 func cell(w game.World, p game.Point) string {
 	if w.Body[0] == p {
 		return "@"
@@ -53,7 +43,6 @@ func cell(w game.World, p game.Point) string {
 	" "
 }
 
-// why is the words of c.
 func why(c game.Cause) string {
 	match c {
 	case game.Wall:

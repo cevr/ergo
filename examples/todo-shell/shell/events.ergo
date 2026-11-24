@@ -1,13 +1,8 @@
 import strings
 import todoshell/todo
 
-// Event is what a line did, in the past tense. Decide records the events
-// of a line; Evolve folds one into the mode; Say tells it.
 type Event = Added{At int, Text string} | Completed{At int, Text string} | Reopened{At int, Text string} | Dropped{At int, Text string} | Shown{} | Helped{} | NoteOpened{Title string} | NoteLineKept{Text string} | NoteSaved{At int, Title string, Lines int} | ClearAsked{Count int} | Cleared{Count int} | ClearKept{Count int} | Quitted{}
 
-// Decide is the events of line in mode m. It is pure: it reads the line
-// with the mode's own parser and checks each number against the list. A
-// blank line has no events.
 func Decide(m Mode, line string) []Event fails Unknown | BadNumber | MissingText | todo.NoSuchItem {
 	match m {
 	case Listing as s:
@@ -30,7 +25,6 @@ func Decide(m Mode, line string) []Event fails Unknown | BadNumber | MissingText
 	}
 }
 
-// decideCommand is the events of the command c on the list l.
 func decideCommand(l todo.List, c Command) []Event fails todo.NoSuchItem {
 	match c {
 	case Add as a:
@@ -56,9 +50,6 @@ func decideCommand(l todo.List, c Command) []Event fails todo.NoSuchItem {
 	}
 }
 
-// appended is lines and then line, in a new slice: Append may share the
-// array of lines (check-v1 Q2), and a mode is a value, so an earlier mode
-// keeps its own lines.
 func appended(lines []string, line string) []string {
 	let mut out = []string{}
 	for l in lines {
@@ -67,8 +58,6 @@ func appended(lines []string, line string) []string {
 	out.Append(line)
 }
 
-// Evolve is m after the event e. It decides nothing: Decide checked every
-// number, so an item that Evolve does not find leaves m as it is.
 func Evolve(m Mode, e Event) Mode {
 	let l = ListOf(m)
 	match e {

@@ -1,12 +1,3 @@
-// confparse reads the configuration of a reverse proxy. `confparse
-// check FILE` decodes it, with the CONFPARSE_ variables over the file,
-// and prints what it says; `confparse get FILE KEY` prints one value as
-// it is written; `confparse fmt FILE` prints the file in canonical form.
-// A wrong file is told as FILE:LINE:COLUMN: what is wrong, and a wrong
-// variable as FILE: $NAME: what is wrong. Package toml reads the text
-// and config decodes it. This binary is the only place that chooses the
-// providers: the host's streams, files, arguments and environment.
-
 import confparse/config
 import confparse/toml
 import flag
@@ -17,7 +8,6 @@ import os
 import strconv
 import strings
 
-// Cmd is a command of confparse.
 type Cmd = Check{File string} | Get{File string, Key string} | Fmt{File string}
 
 let fileArg = flag.Arg("file", "the configuration file")
@@ -35,9 +25,6 @@ let commands = []flag.Command[Cmd]{
 
 let usage = "confparse reads the configuration of a reverse proxy."
 
-// arg is the value of the required argument a. Parse fails Missing when
-// it is absent, so None does not come; Build says Missing all the same,
-// with no invented value.
 func arg(a flag.ArgSpec, name string, v flag.Values) string fails flag.Missing {
 	match a.Get(v) {
 	case Some as s:
@@ -59,7 +46,6 @@ func buildFmt(v flag.Values) Cmd fails flag.Help | flag.Unknown | flag.NeedsValu
 	Fmt{File: try arg(fileArg, "file", v)}
 }
 
-// load is the document in file.
 func load(file string) toml.Doc fails os.Exit needs fs.Files {
 	let text = fs.Files.ReadFile(file) catch {
 	case fs.NotFound:
@@ -76,7 +62,6 @@ func load(file string) toml.Doc fails os.Exit needs fs.Files {
 	}
 }
 
-// environ is the CONFPARSE_ variables that are set.
 func environ() Map[string, string] needs os.Process {
 	let mut env Map[string, string] = Map[string, string]{}
 	for name in config.Overridable {
@@ -89,7 +74,6 @@ func environ() Map[string, string] needs os.Process {
 	env
 }
 
-// Show is c as lines for a reader.
 func Show(c config.Config) string {
 	let mut lines = []string{"\(c.Name): listen \(c.Listen.Host):\(c.Listen.Port), log \(config.Wire(c.Log))"}
 	for u in c.Upstreams {
@@ -98,7 +82,6 @@ func Show(c config.Config) string {
 	strings.Join(lines, "\n")
 }
 
-// Value is the value at the dotted key in d.
 func Value(d toml.Doc, key string) Option[toml.Value] {
 	let parts = strings.Split(key, ".")
 	let found (Option[toml.Table], string) = match len(parts) {
@@ -164,11 +147,6 @@ func main() fails os.Exit needs Ambient {
 	}
 }
 
-// The tests run run over an fstest.Memory of three files, a Process
-// provider with set variables and a Recorder, with no host.
-
-// proc is a Process with the variables of env, no arguments and the
-// working directory /work.
 type proc { env Map[string, string] } implements os.Process
 
 func Args(_ proc) []string { []string{} }

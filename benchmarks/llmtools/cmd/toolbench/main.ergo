@@ -1,15 +1,3 @@
-// toolbench holds the counted probe of std llm's tools (wf10 L7), with a
-// hand Go twin in ../../testdata/control and a floor in
-// ../../testdata/floor; a workload per kind in ../../KIND (go run
-// ./scripts/opcount -control -rounds 5 benchmarks/llmtools/KIND).
-//
-//	toolbench bench KIND N
-//
-// KIND parse: N tool calls a model wrote, each parsed by the generated
-// toolsllm.Parse into the hub's Request (the arguments read into the
-// Query of the find tool). One unit is one call: the cost of a model's
-// call from its argument text to the Request a provider answers.
-
 import llm
 import os
 import strconv
@@ -18,7 +6,6 @@ import llmtools/tools/toolsllm
 
 let words = []string{"rust", "go", "ergo", "effect", "gleam", "elixir", "rescript", "ocaml"}
 
-// call is the find call number i, as a model writes it.
 func call(i int) llm.Call {
 	let w = words[i&7]
 	llm.Call{Id: "call-\(i & 7)", Name: "find", Arguments: "{\"text\": \"papers on " + w + "\", \"limit\": \(i & 15), \"tags\": [\"lang\", \"" + w + "\"]}"}

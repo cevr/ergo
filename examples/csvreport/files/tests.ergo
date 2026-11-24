@@ -1,12 +1,8 @@
-// Load's tests run over an fstest.Memory, with no host file system.
-
 import csvreport/memory
 import csvreport/report
 import fs
 import fstest
 
-// locked is an fs.Files where "locked.csv" is denied; any other path is
-// its Memory's. A Memory never fails Denied, so this wrapper stays.
 type locked { disk fstest.Memory } implements fs.Files
 
 func ReadFile(l locked, path string) string fails fs.NotFound | fs.Denied | fs.Failed {
@@ -22,8 +18,6 @@ func Stat(l locked, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Fail
 
 func Lstat(l locked, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed { try l.disk.Stat(path) }
 
-// outcome is the shelf's read of name, as "text: T", "missing" or
-// "unreadable: R".
 func outcome(s memory.Shelf, name string) string {
 	let text = s.Read(name) catch {
 	case report.Missing:

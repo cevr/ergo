@@ -1,26 +1,15 @@
-// Package memory holds the in-memory providers: Source, the site's files
-// held in memory, and Files, an fstest.Memory holding given files, for
-// tests.
-
 import maps
 import slices
 import ssg/site
 
-// Source is a site.Source held in memory: Content holds each page by its
-// path, and Layouts each template by its name. Package files reads one
-// from a folder; a test writes one.
 type Source { Content Map[string, string], Layouts Map[string, string] } implements site.Source
 
-// Pages is the path of each page, sorted.
 func Pages(s Source) []string { slices.Sorted(maps.Keys(s.Content)) }
 
-// ReadPage is the text of the page at path.
 func ReadPage(s Source, path string) string fails site.Unreadable { try read(s.Content, path) }
 
-// TemplateNames is the name of each template, sorted.
 func TemplateNames(s Source) []string { slices.Sorted(maps.Keys(s.Layouts)) }
 
-// ReadTemplate is the text of the template name.
 func ReadTemplate(s Source, name string) string fails site.Unreadable { try read(s.Layouts, name) }
 
 func read(m Map[string, string], key string) string fails site.Unreadable {

@@ -1,9 +1,5 @@
-// Shelf's tests. ergo test runs report.Source's law here against Shelf;
-// these tests check it again over shelves built from generated names.
-
 import csvreport/report
 
-// outcome is Read(s, name) as "text: T", "missing" or "unreadable: R".
 func outcome(s Shelf, name string) string {
 	let text = Read(s, name) catch {
 	case report.Missing:

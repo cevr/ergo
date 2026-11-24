@@ -1,5 +1,3 @@
-// The game's tests: four examples. ergo test runs the laws of laws.ergo.
-
 func replayOf(s string) Game fails BadMove {
 	let ms = try ParseMoves(s)
 	return Play(ms)

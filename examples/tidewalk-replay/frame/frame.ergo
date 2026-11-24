@@ -1,6 +1,3 @@
-// Package frame draws a Tidewalk state as text: one header line, one line
-// per row of the level, and a blank line.
-
 import tidewalk/walk
 
 func eventWord(e walk.Event) string {
@@ -34,8 +31,6 @@ func eventWords(es []walk.Event) string {
 	return out
 }
 
-// cell draws one cell: the walker, rock, water over sand below the tide (a
-// shell there is hidden), a shell, or the height of the sand.
 func cell(w walk.Walk, p walk.Pos) string {
 	if w.At.X == p.X && w.At.Y == p.Y {
 		return "@"
@@ -53,11 +48,8 @@ func cell(w walk.Walk, p walk.Pos) string {
 	return "\(h)"
 }
 
-// Step names one frame: the replay, the move's index and count, its letter
-// and the machine's decision.
 type Step { Name string, I int, N int, Move string, Decision string }
 
-// Show prints the frame of g after a step, with the events it recorded.
 func Show(s Step, g walk.Game, es []walk.Event) needs Console {
 	let w = walk.WalkOf(g)
 	Console.Println("== \(s.Name) move \(s.I)/\(s.N) \(s.Move) \(s.Decision) tide \(w.Tide) shells \(w.Shells)/\(walk.ShellCount()) \(walk.Status(g)) events \(eventWords(es))")
@@ -71,7 +63,6 @@ func Show(s Step, g walk.Game, es []walk.Event) needs Console {
 	Console.Println("")
 }
 
-// Result prints the line that ends a replay.
 func Result(name string, g walk.Game) needs Console {
 	let w = walk.WalkOf(g)
 	Console.Println("result \(name) \(walk.Status(g)) shells \(w.Shells)/\(walk.ShellCount()) turns \(w.Turn)")

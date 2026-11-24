@@ -1,22 +1,11 @@
-// Package board is the domain of a task board: columns of cards, each
-// card ordered in its column by a fractional sort key, so moving a card
-// rewrites one key. It declares the contract Store, which keeps a board
-// between runs; package memory and package file provide it.
-
 import taskboard/sortkey
 
-// Card is a card of the board. Key orders it in its column; its codec
-// key is sortKey.
 type Card { ID string, Title string, Description string, Key string "sortKey" }
 
-// Column is a column of the board and its cards, in key order.
 type Column { ID string, Name string, Cards []Card }
 
-// Removed is a column without a card, and the card when the column had
-// it.
 type Removed { Column Column, Card Option[Card] }
 
-// Remove takes the card id out of c.
 func Remove(c Column, id string) Removed {
 	let mut cards = []Card{}
 	let mut found Option[Card] = None
@@ -30,9 +19,6 @@ func Remove(c Column, id string) Removed {
 	Removed{Column: Column{..c, Cards: cards}, Card: found}
 }
 
-// Insert puts card into c at position at, clamped to the column, with a
-// key between its new neighbours'. (Clamping keeps the keys in order, where
-// a key made past the end as if the column were empty would not.)
 func Insert(c Column, card Card, at int) Column {
 	let i = if at < 0 { 0 } else if at > len(c.Cards) { len(c.Cards) } else { at }
 	let lo Option[string] = if i == 0 { None } else { Some[string]{Value: c.Cards[i-1].Key} }
@@ -51,12 +37,8 @@ func Insert(c Column, card Card, at int) Column {
 	Column{..c, Cards: cards}
 }
 
-// Append puts card at the end of c.
 func Append(c Column, card Card) Column { Insert(c, card, len(c.Cards)) }
 
-// Reorder moves the card item from the column from to position at of the
-// column to (a position counted without the card). A card or a column
-// the board does not have leaves it as it is.
 func Reorder(columns []Column, item string, from string, to string, at int) []Column {
 	let mut card Option[Card] = None
 	for c in columns {
@@ -87,12 +69,6 @@ func Reorder(columns []Column, item string, from string, to string, at int) []Co
 	out
 }
 
-// ReorderIsAPermutation: drawn reorders of the default board (cards of
-// it and ids it lacks, any columns and one it lacks, positions past
-// either end) move the
-// cards as the reference does: the card leaves its column and lands at
-// its position, every other card keeps its place and the board keeps
-// every card once.
 law ReorderIsAPermutation(moves []int) {
 	let mut board = Defaults
 	let mut want = ids(Defaults)
@@ -103,7 +79,6 @@ law ReorderIsAPermutation(moves []int) {
 		let col = board[from].Cards
 		let item = if len(col) == 0 || pick(m/81, 8) == 0 { "card-none" } else { col[pick(m/648, len(col))].ID }
 		if pick(m, 13) == 12 {
-			// A column the board does not have changes nothing.
 			board = Reorder(board, item, board[from].ID, "column-none", at)
 			continue
 		}
@@ -116,7 +91,6 @@ law ReorderIsAPermutation(moves []int) {
 	true
 }
 
-// ids is the card ids of each column.
 func ids(columns []Column) [][]string {
 	let mut out = [][]string{}
 	for c in columns {
@@ -129,8 +103,6 @@ func ids(columns []Column) [][]string {
 	out
 }
 
-// moved is the reference of a reorder: the ids with item taken out of
-// column from and put at at (clamped) in column to.
 func moved(lists [][]string, item string, from int, to int, at int) [][]string {
 	let mut has = false
 	for x in lists[from] {
@@ -170,17 +142,10 @@ func moved(lists [][]string, item string, from int, to int, at int) [][]string {
 
 func pick(n int, size int) int { ((n % size) + size) % size }
 
-// Way is where a keyboard move goes: a step in the column, or to the
-// next or the previous column.
 type Way = Back{} | Forward{} | NextColumn{} | PreviousColumn{}
 
-// Spot is a position on the board: a column and an index in it.
 type Spot { Column string, Index int }
 
-// Step is the spot a keyboard move from at goes to, with item lifted (a
-// step within a column counts its cards without item). A step stops at
-// the column's ends; a move to another column stops at the board's ends
-// and lands at the top. The board answers it, not the page.
 func Step(columns []Column, item string, at Spot, way Way) Spot {
 	match way {
 	case Back:
@@ -217,7 +182,6 @@ func Step(columns []Column, item string, at Spot, way Way) Spot {
 	}
 }
 
-// Where is the spot of the card id, if the board has it.
 func Where(columns []Column, id string) Option[Spot] {
 	for c in columns {
 		for i, card in c.Cards {
@@ -229,8 +193,6 @@ func Where(columns []Column, id string) Option[Spot] {
 	None
 }
 
-// Title is the title of the card id, or the id when the board has no
-// such card.
 func Title(columns []Column, id string) string {
 	for c in columns {
 		for card in c.Cards {
@@ -242,8 +204,6 @@ func Title(columns []Column, id string) string {
 	id
 }
 
-// Name is the name of the column id, or the id when the board has no
-// such column.
 func Name(columns []Column, id string) string {
 	for c in columns {
 		if c.ID == id {

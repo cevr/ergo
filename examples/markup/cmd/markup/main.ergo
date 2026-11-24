@@ -1,7 +1,3 @@
-// markup N renders a document of N sections (a heading, a paragraph and,
-// every third section, a two-line quote and a rule) and prints how many
-// lines it made and its first and last line.
-
 import os
 import strconv
 import markup/render

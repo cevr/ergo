@@ -1,6 +1,3 @@
-// bucketstore N bumps N counters spread over 64 buckets of one store and
-// prints how many buckets it holds and a few counts.
-
 import os
 import strconv
 import bucketstore/store

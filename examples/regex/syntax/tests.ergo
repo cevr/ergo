@@ -1,5 +1,3 @@
-// The syntax's tests: examples. `ergo test` runs the laws.
-
 test ParsesPrecedence {
 	let n = try Parse("ab|c*")
 	let want = Alt{Left: Cat{Parts: []Node{Lit{C: 'a'}, Lit{C: 'b'}}}, Right: Star{Of: Lit{C: 'c'}}}
@@ -19,7 +17,6 @@ test GroupsAreNotNodes {
 	assert try Parse("(ab)c") == Cat{Parts: []Node{Cat{Parts: []Node{Lit{C: 'a'}, Lit{C: 'b'}}}, Lit{C: 'c'}}}
 }
 
-// failure is the message of Parse(text), or "ok".
 func failure(text string) string {
 	let _ = Parse(text) catch {
 	case err:
@@ -38,8 +35,6 @@ test FailuresAreNamed {
 	assert failure("a(b|c)*d") == "ok"
 }
 
-// RC1-digit-literal, RC1-count-extra-copy: no law reads "\d" or a
-// Count's As against its counts, since Print writes neither.
 test ParsesCountsAndGroups {
 	let digits = Class{Spans: []Span{Span{Lo: '0', Hi: '9'}}, Negated: false}
 	assert (try Parse("(?<Year>\\d{4})")) == Group{Name: "Year", Of: Count{Of: digits, Min: 4, Max: 4, As: Cat{Parts: []Node{digits, digits, digits, digits}}}}
@@ -71,7 +66,6 @@ test CaptureFailuresAreNamed {
 	assert refusal("(?<A>a)+(?<B>b{0,2}c)") == "ok"
 }
 
-// refusal is the message of Check on the tree of text, or "ok".
 func refusal(text string) string {
 	let n = Parse(text) catch {
 	case err:
@@ -80,7 +74,6 @@ func refusal(text string) string {
 	refusalOf(n)
 }
 
-// refusalOf is the message of Check on n, or "ok".
 func refusalOf(n Node) string {
 	let _ = Check(n) catch {
 	case err:
@@ -109,7 +102,6 @@ test ScrambleReachesTheMetas {
 	assert Scramble("abz AZ09_xé") == "()*|[]\\.^xé"
 }
 
-// Every one-byte text parses or fails inside it; all 256 bytes print back.
 test EveryByteRoundTrips {
 	for i in 0..256 {
 		let n = Literal(ByteText(byte(i)))

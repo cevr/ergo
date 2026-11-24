@@ -1,19 +1,11 @@
-// Package registry is a package registry's index: the records a codec
-// writes. Sample builds an index of n packages, each with strings,
-// numbers, lists of records, a Map and a union.
-
 import strconv
 
-// Person maintains a package.
 type Person { Name string, Email string }
 
-// Release is one published version.
 type Release { Version string, Size int, Yanked bool }
 
-// State says whether a package is kept.
 type State = Active{} | Retired{Reason string}
 
-// Package is one entry of the index.
 type Package {
 	Name        string,
 	Summary     string,
@@ -26,10 +18,8 @@ type Package {
 	State       State,
 }
 
-// Index is every package.
 type Index { Packages []Package }
 
-// Sample is an index of n packages; every seventh is retired.
 func Sample(n int) Index {
 	let mut ps = []Package{}
 	for i in 0..n {
@@ -49,7 +39,6 @@ func Sample(n int) Index {
 	Index{Packages: ps}
 }
 
-// Describe names a package's state, for a listing.
 func Describe(s State) string {
 	match s {
 	case Active:

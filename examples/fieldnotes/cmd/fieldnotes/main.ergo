@@ -1,12 +1,3 @@
-// fieldnotes builds a field journal into a static web site: an index, a
-// page per entry and a feed, from one note a file (entries/SLUG.txt).
-// `fieldnotes build OUT` writes the tree under OUT for a host that
-// serves files; `fieldnotes print` prints each file of it. Package
-// journal is the domain, content the note format, memory the journal in
-// memory, and site the routes, pages and views. This binary is the only
-// place that chooses the providers: the host's files, standard output and
-// arguments, and a memory journal of what it read.
-
 import fieldnotes/content
 import fieldnotes/journal
 import fieldnotes/memory
@@ -20,7 +11,6 @@ import io
 import os
 import strings
 
-// Cmd is a command line of fieldnotes.
 type Build { Src string, Origin string, Out string }
 type Print { Src string, Origin string }
 type Cmd = Build | Print
@@ -62,7 +52,6 @@ let usage = "usage: fieldnotes build [-src folder] [-origin url] folder | fieldn
 
 func exit(message string) os.Exit { os.Exit{Code: 1, Message: "fieldnotes: " + message} }
 
-// entries is the notes of the folder src, as a journal.
 func entries(src string) memory.Journal fails os.Exit needs fs.Files {
 	let read = content.ReadFolder(src) catch {
 	case content.BadNote as b:
@@ -77,7 +66,6 @@ func entries(src string) memory.Journal fails os.Exit needs fs.Files {
 	memory.NewJournal(read)
 }
 
-// tree is the files of s, written under out when out is not empty.
 func tree(s web.Site[site.Route, site.Page, journal.Missing, journal.Journal], out string) []static.File fails journal.Missing | static.BadPath | fs.NotFound | fs.Denied | fs.Failed needs journal.Journal | fs.Writes {
 	if out == "" {
 		return try static.Pages(s, site.Listed())
@@ -85,8 +73,6 @@ func tree(s web.Site[site.Route, site.Page, journal.Missing, journal.Journal], o
 	try static.Build(s, site.Listed(), out)
 }
 
-// built is the site's files, written under out when out is not empty.
-// Each failure names what to fix, with no case _.
 func built(origin string, out string) []static.File fails os.Exit needs journal.Journal | fs.Writes {
 	let files = tree(site.New(origin), out) catch {
 	case journal.Missing as m:
@@ -103,7 +89,6 @@ func built(origin string, out string) []static.File fails os.Exit needs journal.
 	files
 }
 
-// run is fieldnotes on args.
 func run(args []string) fails os.Exit needs io.Stdout | fs.Files | fs.Writes {
 	let c = flag.ParseCommand("fieldnotes", "", commands, args) catch {
 	case err:
@@ -135,9 +120,6 @@ func main() fails os.Exit needs Ambient {
 		try run(os.Process.Args())
 	}
 }
-
-// The test runs a build over an fstest.Memory, with no host: what the
-// command prints, and that each file it wrote holds what print prints.
 
 test BuildWritesWhatPrintPrints {
 	let disk = fstest.NewMemory()

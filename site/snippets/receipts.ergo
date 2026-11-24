@@ -2,33 +2,15 @@ import json
 import strconv
 import strings
 
-// A measured number reaches a page only from a receipt: a bench.v1 file
-// under site/receipts that `go run ./scripts/opcount -control -o` writes,
-// never a number typed by hand. site/receipts/shown.tsv lists each number
-// a page shows: the receipt's name, its case, its counter, the side it is
-// measured against (the comparison's base: "control", the same algorithm
-// in ordinary hand-written Go, or "floor", the fastest Go known for the
-// job) and the label the page prints with it. A shown number is Ergo's
-// ratio against that base, at or under 1.0, and its label names the base
-// it was measured against: a number over 1.0 is a bug, never a page, and
-// a ratio against hand Go is never labelled the floor. A comparison the
-// file holds and no row shows (a floor ratio over 1.0) is allowed.
-
-// Shown is one row of shown.tsv.
 type Shown { Receipt string, Case string, Counter string, Base string, Label string }
 
-// LabelHandGo and LabelFloor are the two labels a shown number may carry,
-// each naming its base.
 let LabelHandGo = "hand Go, same algorithm"
 let LabelFloor = "floor"
 
-// shownHeader is the first line of shown.tsv.
 let shownHeader = "receipt\tcase\tcounter\tbase\tlabel"
 
-// ShownRows is the reading of shown.tsv.
 type ShownRows { Rows []Shown, Problems []string }
 
-// ParseShown reads shown.tsv, named file.
 func ParseShown(file string, body string) ShownRows {
 	let lines = rows(body)
 	if len(lines) == 0 || lines[0] != shownHeader {
@@ -47,10 +29,6 @@ func ParseShown(file string, body string) ShownRows {
 	ShownRows{Rows: out, Problems: problems}
 }
 
-// JudgeShown judges the shown number s against its receipt's text: the
-// label names the base, the receipt is bench.v1 with a commit, and its
-// comparison of Ergo against that base for that case and counter has a
-// ratio at or under 1.0.
 func JudgeShown(s Shown, receipt string) []string {
 	let at = "shown \(s.Receipt) \(s.Case) \(s.Counter)"
 	let mut problems = []string{}
@@ -86,8 +64,6 @@ func JudgeShown(s Shown, receipt string) []string {
 	problems
 }
 
-// ratio is the ratio of the comparison head "ergo", base s.Base and
-// counter s.Counter in case s.Case of the receipt o.
 func ratio(o json.Object, s Shown) Option[float64] {
 	for c in items(member(o, "cases")) {
 		let co = object(c)
@@ -113,7 +89,6 @@ func ratio(o json.Object, s Shown) Option[float64] {
 	None
 }
 
-// items is the elements of the list v, none when v is not a list.
 func items(v json.Value) []json.Value {
 	match v {
 	case json.Array as a:
@@ -123,7 +98,6 @@ func items(v json.Value) []json.Value {
 	}
 }
 
-// object is the object v, an empty one when v is not an object.
 func object(v json.Value) json.Object {
 	match v {
 	case json.Object as o:

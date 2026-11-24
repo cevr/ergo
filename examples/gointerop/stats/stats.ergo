@@ -1,8 +1,3 @@
-// Package stats summarizes a list of numbers. The square root and the
-// absolute value are std math's; std math has no logarithm or exponential,
-// so those are Go's own math functions, bound by user externs: math is on
-// the pure allowlist, and these take and return float64 only.
-
 import math
 import strconv
 import strings
@@ -10,24 +5,16 @@ import strings
 extern go math.Log func log(x float64) float64
 extern go math.Exp func exp(x float64) float64
 
-// Std strings has no TrimRight; Go's is one extern away.
 extern go strings.TrimRight func trimRight(s string, cutset string) string
 
-// Empty is a summary of no numbers.
 type Empty {}
 
-// NotANumber is a field of the input that is not a number.
 type NotANumber { Line int, Text string }
 
-// TooLarge is a number that does not fit a float64.
 type TooLarge { Line int, Text string }
 
-// Summary is what Summarize finds. GeoMean is None when a number is not
-// positive.
 type Summary { Count int, Min float64, Max float64, Mean float64, StdDev float64, GeoMean Option[float64] }
 
-// Read is the numbers of text: whitespace-separated, each read by Go's
-// strconv.ParseFloat, whose two errors arrive as two typed failures.
 func Read(text string) []float64 fails NotANumber | TooLarge {
 	let mut out = []float64{}
 	for n, l in strings.Split(text, "\n") {
@@ -44,8 +31,6 @@ func Read(text string) []float64 fails NotANumber | TooLarge {
 	out
 }
 
-// Summarize is the summary of xs: the population standard deviation, by
-// Welford's update, which keeps its precision on large values.
 func Summarize(xs []float64) Summary fails Empty {
 	if len(xs) == 0 {
 		return Empty
@@ -77,8 +62,6 @@ func Summarize(xs []float64) Summary fails Empty {
 	Summary{Count: len(xs), Min: lo, Max: hi, Mean: mean, StdDev: math.Sqrt(m2 / n), GeoMean: geo}
 }
 
-// MeanIsBetween: the mean lies between the least and the greatest value,
-// and the deviation is not negative.
 law MeanIsBetween(xs []int, extra int) {
 	let s = Summarize(small(xs, extra)) catch {
 	case Empty:
@@ -87,8 +70,6 @@ law MeanIsBetween(xs []int, extra int) {
 	s.Min <= s.Mean+1e-9 && s.Mean <= s.Max+1e-9 && s.StdDev >= 0
 }
 
-// small is xs as float64 values in -500 to 499, with one more value from
-// extra, so the list is never empty.
 func small(xs []int, extra int) []float64 {
 	let mut out = []float64{float64(extra % 500)}
 	for x in xs {
@@ -97,8 +78,6 @@ func small(xs []int, extra int) []float64 {
 	out
 }
 
-// ShiftKeepsSpread: adding c to every value adds c to the mean and keeps
-// the deviation.
 law ShiftKeepsSpread(xs []int, extra int, c int) {
 	let base = small(xs, extra)
 	let shift = float64(c % 1000)
@@ -117,8 +96,6 @@ law ShiftKeepsSpread(xs []int, extra int, c int) {
 	Near(b.Mean, a.Mean+shift) && math.Abs(b.StdDev-a.StdDev) <= 1e-6
 }
 
-// GeoMeanAtMostMean: for positive values the geometric mean is at most
-// the mean (AM-GM), and it is absent when a value is not positive.
 law GeoMeanAtMostMean(xs []int, extra int) {
 	let s = Summarize(small(xs, extra)) catch {
 	case Empty:
@@ -132,13 +109,10 @@ law GeoMeanAtMostMean(xs []int, extra int) {
 	}
 }
 
-// Near reports whether a and b agree to a relative 1e-9.
 func Near(a float64, b float64) bool {
 	math.Abs(a-b) <= 1e-9*(1+math.Abs(a)+math.Abs(b))
 }
 
-// Text is a number as the summary prints it: up to 6 decimals, no
-// trailing zeros.
 func Text(x float64) string {
 	let s = strconv.FormatFloat(x, 'f', 6)
 	if !strings.Contains(s, ".") {
@@ -148,7 +122,6 @@ func Text(x float64) string {
 	strings.TrimSuffix(trimmed, ".")
 }
 
-// Lines is the report of s.
 func Lines(s Summary) []string {
 	let geo = match s.GeoMean {
 	case Some[float64] as g:

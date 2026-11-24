@@ -1,19 +1,3 @@
-// draw-gui is a drawing app: freehand strokes simplified as they are
-// drawn, rectangles, ellipses and lines on four layers; select, move and
-// delete; pan and zoom; a grid that finds the shape under the pointer;
-// pictures saved as SVG. This stage is its model and its headless driver:
-// a script of pointer events and commands on standard input, and the
-// frames a window would show, as text.
-//
-//	draw-gui gen [-seed S] [-n N]   write a script of N strokes
-//	draw-gui play FILE              play the script on standard input
-//	draw-gui scene FILE             play it on the window's view, on
-//	                                ui.TestHost
-//
-// A FILE that does not exist is a new, empty picture; save writes it.
-// This binary is the only place that chooses the providers: the host's
-// files for the pictures, a seeded generator for gen.
-
 import actor
 import ergo.local/prototype/examples/drawgui/canvas
 import ergo.local/prototype/examples/drawgui/files
@@ -27,7 +11,6 @@ import slices
 import time
 import ui
 
-// Usage is the text of a usage failure.
 let Usage = "usage: draw-gui gen [-seed S] [-n N] | draw-gui play FILE | draw-gui scene FILE"
 
 let seedFlag = flag.Int("seed", 1, "the seed of the script")
@@ -38,7 +21,6 @@ let genSet = flag.Set{Name: "draw-gui gen", Usage: "", Flags: []flag.Flag{seedFl
 let playSet = flag.Set{Name: "draw-gui play", Usage: "", Flags: []flag.Flag{}, Args: []flag.ArgSpec{fileArg}}
 let sceneSet = flag.Set{Name: "draw-gui scene", Usage: "", Flags: []flag.Flag{}, Args: []flag.ArgSpec{fileArg}}
 
-// run is draw-gui on args.
 func run(args []string) fails os.Exit needs canvas.Store | io.Stdout | io.Stdin {
 	if len(args) == 0 {
 		return os.Exit{Code: 2, Message: Usage}

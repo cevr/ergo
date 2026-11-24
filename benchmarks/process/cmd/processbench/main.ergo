@@ -1,14 +1,3 @@
-// processbench holds PROCESS-RUN's probes of std process, each with a
-// hand Go twin in ../../testdata/control and a floor in
-// ../../testdata/floor; a workload per kind in ../../KIND (go run
-// ./scripts/opcount -control -rounds 5 benchmarks/process/KIND).
-//
-//	processbench bench KIND N
-//
-// run: N times process.Run of a small block under no limit (a spawn, a
-// join, and the defect boundary). timed: the same under a time limit of
-// an hour, which never passes.
-
 import os
 import process
 import strconv

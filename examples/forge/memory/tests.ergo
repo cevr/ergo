@@ -1,6 +1,3 @@
-// ergo test runs the forge.Assayer laws against Ores, built by NewOres
-// from generated tables; this test checks the Standard table.
-
 import forge/forge
 
 test KnowsStandardOres {

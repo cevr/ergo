@@ -1,10 +1,8 @@
 import flag
 import strings
 
-// Cmd is a command line of jsonv.
 type Cmd = Format{Doc string, Indent string} | Minify{Doc string} | Validate{Schema string, Doc string} | Infer{Doc string}
 
-// BadIndent is an -indent that is not 0 to 8 spaces.
 type BadIndent { N int }
 
 let indentFlag = flag.Int("indent", 2, "indent each level by `n` spaces, 0 to 8")
@@ -15,7 +13,6 @@ let docArg = flag.OptionalArg("file", "the JSON document; none or - reads standa
 
 let schemaArg = flag.Arg("schema", "the schema document")
 
-// Usage is the help that follows a usage error.
 let Usage = "usage: jsonv fmt [-indent n | -tab] [file] | jsonv min [file] | jsonv check schema [file] | jsonv infer [file]"
 
 let commands = []flag.Command[Cmd, BadIndent]{
@@ -49,7 +46,6 @@ let commands = []flag.Command[Cmd, BadIndent]{
 	},
 }
 
-// Parse reads args as a jsonv command line.
 func Parse(args []string) Cmd fails BadIndent | flag.Help | flag.Unknown | flag.NeedsValue | flag.Invalid | flag.Missing | flag.Extra | flag.UnknownCommand {
 	try flag.ParseCommand("jsonv", "", commands, args)
 }
@@ -75,7 +71,6 @@ func buildValidate(v flag.Values) Cmd {
 	Validate{Schema: schema, Doc: docOf(v)}
 }
 
-// docOf is the document argument, or "-".
 func docOf(v flag.Values) string {
 	match docArg.Get(v) {
 	case Some[string] as d:

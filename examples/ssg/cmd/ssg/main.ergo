@@ -1,10 +1,3 @@
-// ssg is a static site generator: it reads the pages under SITE/content
-// and the templates under SITE/templates, renders each page through its
-// layout, and writes the pages under -out, or prints them with -print.
-// Package site is the domain; package files reads and writes folders.
-// This binary is the only place that chooses the providers: the host's
-// file system, standard output and arguments.
-
 import flag
 import fs
 import fstest
@@ -20,9 +13,6 @@ let printFlag = flag.Bool("print", false, "print each page instead of writing it
 let siteArg = flag.Arg("site", "the folder that holds content/ and templates/")
 let set = flag.Set{Name: "ssg", Usage: "", Flags: []flag.Flag{outFlag, printFlag}, Args: []flag.ArgSpec{siteArg}}
 
-// run is ssg on args. Every failure of the build is caught by name, with
-// no case _, and ends the program with status 1 and one line that names
-// the file and the line.
 func run(args []string) fails os.Exit needs io.Stdout | fs.Files | fs.Writes {
 	let v = flag.Parse(set, args) catch {
 	case err:
@@ -78,7 +68,6 @@ func run(args []string) fails os.Exit needs io.Stdout | fs.Files | fs.Writes {
 	io.Stdout.Println("\(len(wrote)) pages")
 }
 
-// failed is the end of a failed build: status 1 and message after "ssg: ".
 func failed(message string) os.Exit { os.Exit{Code: 1, Message: "ssg: " + message} }
 
 func main() fails os.Exit needs Ambient {
@@ -86,8 +75,6 @@ func main() fails os.Exit needs Ambient {
 		try run(os.Process.Args())
 	}
 }
-
-// The tests run over an fstest.Memory and an io.Recorder, with no host.
 
 let blog = Map[string, string]{
 	"s/content/index.md":       "---\ntitle: Home\nlayout: index\n---\nWelcome.",
@@ -97,8 +84,6 @@ let blog = Map[string, string]{
 	"s/templates/head.html":    "<title>{{ title }}</title>\n",
 }
 
-// ran is the output of run on args over the files, with a failure
-// printed as "exit CODE: MESSAGE", and the disk after it.
 func ran(files Map[string, string], args []string) (string, fstest.Memory) fails fs.NotFound | fs.Denied | fs.Failed {
 	let out = io.NewRecorder()
 	let disk = try memory.Files(files)
@@ -122,7 +107,6 @@ test WriteWritesUnderOut {
 	assert try disk.ReadFile("site/posts/hello.html") == "<title>Hello &amp; welcome</title>\n<h1>Hello</h1>\n<p>First post.</p>\n"
 }
 
-// broken is blog with the file at path holding text.
 func broken(path string, text string) Map[string, string] {
 	let mut out = blog
 	out[path] = text

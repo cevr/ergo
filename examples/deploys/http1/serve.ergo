@@ -3,10 +3,6 @@ import deploys/api
 import deploys/deploys
 import strings
 
-// Serve answers each request of text in order on standard output, from
-// the Store in the context, as one HTTP/1.1 connection: requests may be
-// pipelined, and a request that asks to close, a garbled request or the
-// end of text ends the connection. It is the number of requests served.
 func Serve(text string) int needs deploys.Store | io.Stdout {
 	let mut at = 0
 	let mut served = 0
@@ -33,8 +29,6 @@ func Serve(text string) int needs deploys.Store | io.Stdout {
 	served
 }
 
-// WantsClose reports whether r asks the server to close after it: a
-// Connection: close header.
 func WantsClose(r api.Request) bool {
 	match api.HeaderOf(r.Headers, "Connection") {
 	case Some[string] as c:
@@ -44,13 +38,10 @@ func WantsClose(r api.Request) bool {
 	}
 }
 
-// Closing is r with a Connection: close header.
 func Closing(r api.Response) api.Response {
 	api.Response{..r, Headers: r.Headers.Append(api.Header{Name: "Connection", Value: "close"})}
 }
 
-// blankLines is the offset after the CRLF or LF lines at at: a client may
-// send a line end after a body (RFC 9112, 2.2).
 func blankLines(text string, at int) int {
 	let mut i = at
 	for _ in at..len(text) {

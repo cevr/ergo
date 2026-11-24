@@ -1,19 +1,9 @@
-// pure-eval runs a token-bucket rate limiter over a script of requests read
-// from stdin and prints each verdict. Package limit is the limiter, all pure
-// functions; this binary reads the script, which is the only part that
-// needs a capability.
-//
-// The script's lines are `bucket CAPACITY RATE` (a new full bucket),
-// `light`, `heavy` or `bulk` (a request), and `wait TICKS`. A blank line or a
-// line that starts with # is skipped.
-
 import io
 import os
 import pureeval/limit
 import strconv
 import strings
 
-// BadLine is a line the script cannot read.
 type BadLine { Line int, Why string }
 
 func count(n int, word string) int fails BadLine {
@@ -29,7 +19,6 @@ func count(n int, word string) int fails BadLine {
 	v
 }
 
-// play runs the script's lines and returns what it prints.
 func play(lines []string) []string fails BadLine {
 	let mut b = limit.New(10, 1)
 	let mut out = []string{}

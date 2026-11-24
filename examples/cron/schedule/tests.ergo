@@ -1,7 +1,3 @@
-// The schedule's tests: examples of next firings, in UTC and across New
-// York's clock changes, the table, and a run on a virtual clock. std
-// cron's laws hold Next to a brute-force walk.
-
 import cron
 import strings
 import testing
@@ -9,11 +5,8 @@ import time
 import tz
 import tz/iana
 
-// at is the minute of the text "2006-01-02 15:04" in UTC.
 func at(text string) time.Time fails BadMinute { try MinuteIn(text, tz.UTC()) }
 
-// next is the text of the first firing of the expression after the
-// minute, both in z, or "never", or "bad".
 func next(expr string, after string, z tz.Zone) string {
 	let e = cron.Parse(expr) catch {
 	case cron.FieldCount, cron.BadValue, cron.OutOfRange, cron.BadStep, cron.BadRange:
@@ -41,8 +34,6 @@ test NextFirings {
 	assert next("0 12 */10 * FRI", "2026-11-08 12:00", utc) == "2026-12-11 12:00 Fri"
 }
 
-// A job at 02:30 in New York fires at 03:30 on the day the clocks skip
-// 02:00 to 03:00, and once at 01:30 on the day they show 01:00 twice.
 test NextFiringsAcrossClockChanges {
 	let ny = iana.New().Load("America/New_York") catch {
 	case tz.UnknownZone:
@@ -59,7 +50,6 @@ test ATableHasJobsCommentsAndBlanks {
 	assert cron.Format(jobs[1].When) == "0 * * * *"
 }
 
-// badLine is the line and reason that ParseTable refuses in text.
 func badLine(text string) string {
 	let _ = ParseTable(text) catch {
 	case BadLine as b:
@@ -76,8 +66,6 @@ test ABadLineNamesItsNumber {
 	assert badLine("* 5-1 * * * a\n") == "1: hour: range 5-1 ends before it starts"
 }
 
-// Run comes last: it loops on cron.Next, so a Next that does not move
-// hangs it, and std cron's laws report that first.
 test RunFiresOnTimeOnAVirtualClock {
 	let utc = tz.UTC()
 	let start = try at("2026-11-08 12:00")

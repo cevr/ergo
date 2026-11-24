@@ -1,10 +1,7 @@
 import machines
 
-// Status is where a deploy is in its lifecycle.
 type Status = Pending{} | Approved{} | Live{} | Cancelled{}
 
-// NoWayBack: no event leads from a later status to an earlier one: the
-// lifecycle only moves forward (Pending, Approved, then Live or Cancelled).
 law NoWayBack(s Status, e Event) {
 	match Step(s, e) {
 	case Enter[Status] as n:
@@ -16,7 +13,6 @@ law NoWayBack(s Status, e Event) {
 	}
 }
 
-// Rank is how far along s is.
 func Rank(s Status) int {
 	match s {
 	case Pending:
@@ -28,7 +24,6 @@ func Rank(s Status) int {
 	}
 }
 
-// LiveWasApproved: only an approved deploy is live.
 law LiveWasApproved(s Status) {
 	match Step(s, Release) {
 	case Enter[Status]:
@@ -38,26 +33,17 @@ law LiveWasApproved(s Status) {
 	}
 }
 
-// Event is what a client or an operator does to a deploy.
 type Event = Approve{} | Release{} | Cancel{}
 
-// ApproveIsIdempotent: approving twice is approving once.
 law ApproveIsIdempotent(s Status) {
 	let once = after(s, Approve)
 	Name(after(once, Approve)) == Name(once)
 }
 
-// after is s after e: the next status, or s when e changes nothing.
 func after(s Status, e Event) Status { machines.Next(s, Step(s, e)) }
 
-// Conflict is an event that the deploy's status does not allow.
 type Conflict { ID string, Status string, Event string }
 
-// Step is the lifecycle: a pending deploy is approved or cancelled; an
-// approved one is released (live) or cancelled; a second approval is
-// ignored; a live or a cancelled deploy takes no event. The match names every pair, so a new
-// status or event stops the build until its row is written. A deploy
-// gives no output and never ends: its output is Never.
 func Step(s Status, e Event) Decision[Status, Never] {
 	match (s, e) {
 	case (Pending, Approve):
@@ -77,23 +63,15 @@ func Step(s Status, e Event) Decision[Status, Never] {
 	}
 }
 
-// Lifecycle is the lifecycle of one deploy as a machine. Its states and
-// events can be listed, so ergo test decides its laws on the whole graph.
 type Lifecycle machine[Status, Event] {
 	initial: Pending,
 	step:    Step,
 
-	// AlwaysCancellable: in every status a deploy can reach, an operator
-	// can still cancel it unless it is final.
 	law AlwaysCancellable always cancellable,
 
-	// Ends: some run of events ends a deploy; its shortest run prints as
-	// a test.
 	law Ends sometimes Final,
 }
 
-// cancellable reports whether s is final, or a Cancel moves it to
-// Cancelled.
 func cancellable(s Status) bool {
 	if Final(s) {
 		return true
@@ -106,7 +84,6 @@ func cancellable(s Status) bool {
 	}
 }
 
-// Name is the external name of s.
 func Name(s Status) string {
 	match s {
 	case Pending:
@@ -120,7 +97,6 @@ func Name(s Status) string {
 	}
 }
 
-// EventName is the external name of e, the last element of its path.
 func EventName(e Event) string {
 	match e {
 	case Approve:
@@ -132,7 +108,6 @@ func EventName(e Event) string {
 	}
 }
 
-// EventNamed is the event of an external name.
 func EventNamed(name string) Option[Event] {
 	match name {
 	case "approve":
@@ -146,7 +121,6 @@ func EventNamed(name string) Option[Event] {
 	}
 }
 
-// Final reports whether s takes no event.
 func Final(s Status) bool {
 	match s {
 	case Live, Cancelled:
@@ -156,7 +130,6 @@ func Final(s Status) bool {
 	}
 }
 
-// FinalTakesNoEvent: a live or a cancelled deploy rejects every event.
 law FinalTakesNoEvent(s Status, e Event) {
 	if !Final(s) {
 		return true

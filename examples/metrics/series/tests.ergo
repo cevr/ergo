@@ -1,5 +1,3 @@
-// The series' tests: examples. The laws run under ergo test.
-
 import slices
 import time
 
@@ -8,7 +6,6 @@ test ParseReadsSamples {
 	assert len(s) == 2 && s[0] == Sample{At: 1000, Value: 2.5} && s[1] == Sample{At: 1500, Value: -1}
 }
 
-// parseFailure names the failure of Parse(text), or "".
 func parseFailure(text string) string {
 	let _ = Parse(text) catch {
 	case BadSample as b:

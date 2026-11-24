@@ -1,13 +1,8 @@
-// The driver's tests: the script reader and a whole run worked by hand.
-// `ergo test` runs the laws.
-
 import forge/memory
 import forge/forge
 
-// ores is the ore table of iron and gold.
 func ores() memory.Ores { memory.NewOres(Map[string, int]{"iron": 25, "gold": 100}) }
 
-// reason is the reason a script does not read, or "ok".
 func reason(text string) string {
 	let _ = ParseScript(text) catch {
 	case BadLine as b:
@@ -41,8 +36,6 @@ test ShowsTimes {
 	assert Show(12s) == "12s" && Show(1500ms) == "1500ms" && Show(0s) == "0s" && Show(2m) == "120s"
 }
 
-// script is the lines of text run from both machines switched on, with
-// ores, and the summary at the end.
 func script(text string) []string fails BadLine {
 	let items = try ParseScript(text)
 	let rack = []forge.Slot{forge.Slot{Name: "A1", Item: "sword", Cost: 125, Count: 1}}

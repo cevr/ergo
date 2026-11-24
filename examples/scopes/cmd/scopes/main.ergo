@@ -1,7 +1,3 @@
-// scopes N opens N scopes in chains eight deep, declares one name in
-// each and resolves every name from the innermost scope of its chain, then
-// prints how many resolved and how far out they were found in all.
-
 import os
 import strconv
 import scopes/table

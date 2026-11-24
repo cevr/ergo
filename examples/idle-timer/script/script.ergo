@@ -1,7 +1,3 @@
-// Package script runs the display over a script of timed lines on the
-// time.Clock and Scheduler of its context (main binds a virtual clock),
-// and shows what it does second by second.
-
 import idletimer/display
 import io
 import machines
@@ -9,19 +5,10 @@ import strconv
 import strings
 import time
 
-// BadLine is a line the script cannot read.
 type BadLine { Line int, Why string }
 
-// Script is a read script: the signals at their times, and the time the
-// run ends.
 type Script { Trace []machines.Timed[display.Signal], End duration }
 
-// Read reads the lines of a script after its first line. Each line is
-// `@MS WORD …`: MS is the time in milliseconds from the start, never
-// earlier than the line before, and WORD is touch, open home|menu|form,
-// assist on|off, tap, finish, leave or end. The line `@MS end` ends the
-// run at MS, and must be the last. A blank line or a line that starts
-// with # is skipped.
 func Read(lines []string) Script fails BadLine {
 	let mut trace = []machines.Timed[display.Signal]{}
 	let mut last = 0s
@@ -98,10 +85,6 @@ func signalOf(n int, words []string) display.Signal fails BadLine {
 	}
 }
 
-// WithTicks is the trace with the screen clock's Tick at every whole
-// second from 1s to end, each after the script's signals of that instant.
-// The live runner would take ticks from a task that sleeps (M45); on the
-// virtual clock they are signals of the trace.
 func WithTicks(s Script) []machines.Timed[display.Signal] {
 	let mut out = []machines.Timed[display.Signal]{}
 	let mut i = 0
@@ -121,10 +104,8 @@ func WithTicks(s Script) []machines.Timed[display.Signal] {
 	out
 }
 
-// View is the state and the events of a run of the display.
 type View { State display.Display, Told []display.Event }
 
-// Upto is the run of m over the first n signals of trace, until end.
 func Upto(m Machine[display.Display, display.Signal, display.Event], trace []machines.Timed[display.Signal], n int, end duration) View needs time.Clock | Scheduler {
 	let mut part = []machines.Timed[display.Signal]{}
 	for i, x in trace {
@@ -144,11 +125,6 @@ func Upto(m Machine[display.Display, display.Signal, display.Event], trace []mac
 	}
 }
 
-// Run reads the script from io.Stdin: its first line is `display NAME`,
-// the policy of display.Policies to run, the machine's input. It shows each
-// change of state and each event, at the time of the signal it follows,
-// and returns the exit status: 0, or 1 when the script or the policy is
-// refused.
 func Run() Status needs Console | io.Stdin | display.Policies | time.Clock | Scheduler {
 	let mut lines = []string{}
 	for line in io.Stdin.Lines() {
@@ -198,10 +174,8 @@ func Run() Status needs Console | io.Stdin | display.Policies | time.Clock | Sch
 	0
 }
 
-// Status is 0 for a completed replay or 1 if the script could not run.
 type Status int where 0 <= it && it <= 1
 
-// show prints what changed from was to now, at the time t.
 func show(t duration, was View, now View) needs Console {
 	let stamp = "@\(int64(t) / 1000000)"
 	for i, e in now.Told {
@@ -214,7 +188,6 @@ func show(t duration, was View, now View) needs Console {
 	}
 }
 
-// Word is the word of an event.
 func Word(e display.Event) string {
 	match e {
 	case display.Began:

@@ -1,26 +1,13 @@
-// Package schema is a small JSON Schema: a type, an enum and a length for
-// strings, bounds for numbers, items for arrays, and properties, required
-// names and a closed flag for objects. A Schema is read from a JSON value
-// (FromJSON), written back to one (ToJSON), inferred from an example
-// (Infer), and checked against a value (Validate), which names the path
-// of every violation. It is pure.
-
 import jsonv/json
 import slices
 import stdjson json
 
-// Schema is what a value must be.
 type Schema = Anything{} | IsNull{} | IsBool{} | IsString{Enum []string, MinLength int} | IsNumber{Integer bool, Min Option[float64], Max Option[float64]} | IsArray{Items Schema, MinItems int} | IsObject{Props []Prop, Required []string, Closed bool}
 
-// AnythingAcceptsAll: Anything has no violation.
 law AnythingAcceptsAll(v json.Tree) { len(Validate(Anything, try json.Lawful(v))) == 0 }
 
-// Prop is one named property of an object schema.
 type Prop { Name string, S Schema }
 
-// Infer is the narrowest schema of this language that accepts v: its
-// kind, every member of an object required and none other allowed, and
-// the items of an array joined into one schema.
 func Infer(v stdjson.Value) Schema {
 	match v {
 	case stdjson.Null:
@@ -57,15 +44,11 @@ func Infer(v stdjson.Value) Schema {
 	}
 }
 
-// SchemaRoundTrips: an inferred schema, written as JSON and read back, is
-// the same schema.
 law SchemaRoundTrips(v json.Tree) {
 	let s = Infer(try json.Lawful(v))
 	try FromJSON(ToJSON(s)) == s
 }
 
-// Join is a schema that accepts every value a or b accepts: the same
-// kind joins field by field, two kinds join to Anything.
 func Join(a Schema, b Schema) Schema {
 	match (a, b) {
 	case (IsNull, IsNull):
@@ -102,7 +85,6 @@ func Join(a Schema, b Schema) Schema {
 	}
 }
 
-// JoinAcceptsBoth: the join of two inferred schemas accepts both values.
 law JoinAcceptsBoth(a json.Tree, b json.Tree) {
 	let x = try json.Lawful(a)
 	let y = try json.Lawful(b)
@@ -110,7 +92,6 @@ law JoinAcceptsBoth(a json.Tree, b json.Tree) {
 	len(Validate(s, x)) == 0 && len(Validate(s, y)) == 0
 }
 
-// lower is the lower of two minimums, None when either has none.
 func lower(a Option[float64], b Option[float64]) Option[float64] {
 	match (a, b) {
 	case (Some[float64] as x, Some[float64] as y):
@@ -120,7 +101,6 @@ func lower(a Option[float64], b Option[float64]) Option[float64] {
 	}
 }
 
-// upper is the higher of two maximums, None when either has none.
 func upper(a Option[float64], b Option[float64]) Option[float64] {
 	match (a, b) {
 	case (Some[float64] as x, Some[float64] as y):
@@ -152,7 +132,6 @@ func has(names []string, name string) bool {
 	false
 }
 
-// replaced is props with the prop at i replaced by p, in a new slice.
 func replaced(props []Prop, i int, p Prop) []Prop {
 	let mut out = []Prop{}
 	for j, q in props {

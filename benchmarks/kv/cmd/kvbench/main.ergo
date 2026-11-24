@@ -1,16 +1,3 @@
-// kvbench is ST3's receipt program: N operations on a std kv store over
-// 64 keys. Its hand Go twin and the Go floor are in ../../testdata; a
-// workload per kind in ../../KIND (go run ./scripts/opcount -control
-// -rounds 5 benchmarks/kv/KIND).
-//
-//	kvbench bench KIND N
-//
-// KIND is get (N gets from a memory store that holds the 64 keys), put (N
-// puts into a memory store) or fileput (N puts into a file store, each an
-// append to the log at $TMPDIR/kvbench-ergo.log, which it empties first).
-// One unit is one operation. It prints a checksum: the bytes of the
-// values the gets found, or the count of puts.
-
 import fs
 import kv
 import kv/file

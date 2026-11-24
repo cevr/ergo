@@ -1,10 +1,5 @@
-// A generated text: the workload of the program at any size, drawn from
-// the Random in the context, so a seed replays it.
-
 import strings
 
-// Generate is n lines of words drawn from Random, each line ending in a
-// line break; some words are beyond ASCII.
 func Generate(n int) string needs Random {
 	let words = []string{"the", "a", "river", "stone", "light", "over", "under", "and", "slowly", "north", "café", "naïve", "über", "日本", "λόγος", "is", "was", "bright", "cold", "wind"}
 	let mut b = strings.NewBuilder()

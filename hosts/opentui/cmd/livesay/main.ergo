@@ -1,17 +1,3 @@
-// livesay plays taps on ui.TestHost and on the terminal driver over a
-// headless screen, and prints after each step whether the terminal said
-// what the test host announced (gap 7): the texts its live region newly
-// showed, in order. TestLiveRegionSaysWhatTheTestHostAnnounces writes the
-// scripts.
-//
-// The app shows four buttons that set the live region's text (s0 the empty
-// text, s1 and s3 the same text, s2 another) and one that shows or hides
-// the region (toggle), so a script inserts it, sets it, sets it to the
-// same text and to the empty one, and removes it.
-//
-// Standard input: one step a line, "tap LABEL". Output: "ok N" or
-// "differ N: …" per step, then "end".
-
 import actor
 import ergo.local/prototype/hosts/opentui/tui
 import go ergo.local/prototype/hosts/opentui/screen
@@ -20,7 +6,6 @@ import strings
 import time
 import ui
 
-// Texts are the live region's texts, by the button that sets them.
 let Texts = []string{"", "saved", "3 items", "saved"}
 
 type live { k int, shown bool }
@@ -56,8 +41,6 @@ func liveView(f mut ui.Frame[int], s live) {
 	}
 }
 
-// differs is why the terminal's said texts are not the test host's, None
-// when they are the same.
 func differs(said []string, announced []string) Option[string] {
 	if said == announced {
 		return None

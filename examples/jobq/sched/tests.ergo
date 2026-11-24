@@ -1,8 +1,5 @@
-// The queue's tests: a run worked by hand. The laws run under ergo test.
-
 import jobq/jobs
 
-// lines is the text of each event, one line each.
 func lines(es []Event) []string {
 	let mut out = []string{}
 	for e in es {
@@ -21,7 +18,6 @@ func lines(es []Event) []string {
 }
 
 test ARunWorkedByHand {
-	// two workers, three tries, one start each 100ms after a burst of 2
 	let c = Config{Workers: 2, Policy: jobs.Policy{Attempts: 3, Base: 100ms, Max: 1s}, Burst: 2, Every: 100ms}
 	let js = []jobs.Job{jobs.Job{ID: 1, Name: "a", Takes: 300ms, Flaky: 0, Fatal: false}, jobs.Job{ID: 2, Name: "b", Takes: 50ms, Flaky: 1, Fatal: false}, jobs.Job{ID: 3, Name: "c", Takes: 50ms, Flaky: 0, Fatal: true}}
 	let got = lines(with context { jobs.Worker: jobs.Script } { Run(c, js) })
@@ -36,8 +32,6 @@ test ARunWorkedByHand {
 	assert got[7] == "300ms done 1"
 }
 
-// The laws are not vacuous: a run of ten jobs on two workers retries,
-// gives up and keeps both workers busy.
 test TheLoadIsMixed {
 	let es = Ran(5, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10})
 	let mut retries = 0

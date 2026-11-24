@@ -1,8 +1,6 @@
 import json
 import strings
 
-// Generate is a log of n events as a JSON array, the same for the same
-// n: connections open, send twice, and close, every tenth one failing.
 func Generate(n int) string {
 	let c = json.Codec[Event]{MaxBytes: 0, MaxDepth: 0}
 	let mut b = strings.NewBuilder()
@@ -17,7 +15,6 @@ func Generate(n int) string {
 	b.String()
 }
 
-// Nth is the i-th event of a generated log.
 func Nth(i int) Event {
 	let id = i / 4
 	match i % 4 {
@@ -30,8 +27,6 @@ func Nth(i int) Event {
 	}
 }
 
-// GeneratedIsBalanced: in a generated log of whole connections, every
-// connection that opened has ended.
 law GeneratedIsBalanced(k int) {
 	let n = (if k < 0 { -(k + 1) } else { k }) % 50 * 4
 	let mut es = []Event{}

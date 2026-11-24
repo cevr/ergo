@@ -1,7 +1,3 @@
-// wtbench is the ENCDEC receipt's workload (benchmarks/laws/encdec/count.sh):
-// K sets through the write-through cache over N keys, each value 48 bytes
-// with a quote and a tab to escape.
-
 import strconv
 import wtcache/memory
 import wtcache/settings

@@ -1,14 +1,6 @@
-// Package flow is the second scene: particles that drift along a field of
-// noise that moves with time, swirl round the pointer, and leave trails.
-// The scene keeps about 55 alive: each frame adds up to 3 when fewer
-// are; a press bursts 22 outward from the pointer. A particle dies at the
-// end of its life or well off the canvas. Every number a particle is
-// born with is drawn from the scene's own stream.
-
 import canvasscenes/seed
 import math
 
-// Width and Height are the canvas's size.
 let Width = 960.0
 
 let Height = 600.0
@@ -75,9 +67,6 @@ let burstHueJitter = 30.0
 
 let halfPi = 1.5707963267948966
 
-// StrengthMin, StrengthMax and StrengthStep are the flow strength
-// slider's range and step; ScaleMin, ScaleMax and ScaleStep the noise
-// scale slider's.
 let StrengthMin = 0.25
 
 let StrengthMax = 3.0
@@ -90,13 +79,8 @@ let ScaleMax = 2.4
 
 let ScaleStep = 0.05
 
-// Point is a point on the canvas.
 type Point { X float64, Y float64 }
 
-// Particle is a particle: its number, its trail (the head last), its
-// colour's hue and drift in degrees a second, its age and life, its
-// speed, when it was born, and for a burst particle the heading and
-// speed boost it starts with.
 type Particle {
 	ID                int,
 	Trail             []Point,
@@ -110,9 +94,6 @@ type Particle {
 	InitialSpeedScale float64,
 }
 
-// Field is the scene: its particles, the next one's number, the seconds
-// it has run, the pointer if it is over the canvas, whether it runs, the
-// two sliders' values, and the stream its particles are drawn from.
 type Field {
 	Particles []Particle,
 	NextID    int,
@@ -124,8 +105,6 @@ type Field {
 	Seed      seed.Seed,
 }
 
-// New is the scene at its start, drawing from s: 45 particles, running,
-// at the sliders' first values.
 func New(s seed.Seed) Field {
 	let mut f = Field{Particles: []Particle{}, NextID: 0, Elapsed: 0.0, Pointer: None, Running: true, Strength: 1.4, Scale: 1.0, Seed: s}
 	for _ in 0..initialCount {
@@ -148,7 +127,6 @@ func add(f Field, p Particle) Field {
 	Field{..f, Particles: f.Particles.Append(Particle{..p, ID: f.NextID, BornAt: f.Elapsed}), NextID: f.NextID + 1}
 }
 
-// ambient is f with a particle born somewhere inside the settling band.
 func ambient(f Field) Field {
 	let x, s1 = seed.Between(f.Seed, settleBand, Width-settleBand)
 	let y, s2 = seed.Between(s1, settleBand, Height-settleBand)
@@ -160,8 +138,6 @@ func ambient(f Field) Field {
 	add(Field{..f, Seed: s6}, p)
 }
 
-// burstOne is f with a particle born near (x, y) heading at angle, with a
-// hue near anchor and a speed boost that fades.
 func burstOne(f Field, x float64, y float64, angle float64, anchor float64) Field {
 	let jx, s1 = seed.Between(f.Seed, -burstJitter, burstJitter)
 	let jy, s2 = seed.Between(s1, -burstJitter, burstJitter)
@@ -177,8 +153,6 @@ func burstOne(f Field, x float64, y float64, angle float64, anchor float64) Fiel
 
 func mod(a float64, b float64) float64 { a - b*math.Floor(a/b) }
 
-// Burst is f with 22 particles born at (x, y), heading out evenly round
-// the circle, their hues near one that turns with the scene's time.
 func Burst(f Field, x float64, y float64) Field {
 	let anchor = mod(f.Elapsed*hueAnchorPerSecond, hueMax)
 	let mut g = f
@@ -188,8 +162,6 @@ func Burst(f Field, x float64, y float64) Field {
 	g
 }
 
-// ABurstFansOut: a press adds 22 particles near it, heading out evenly
-// round the circle with a boost, and leaves the rest alone.
 law ABurstFansOut(n uint64, acts []int, x int, y int) {
 	let f = scene(n, acts)
 	let at = Point{X: float64(((x % 960) + 960) % 960), Y: float64(((y % 600) + 600) % 600)}
@@ -215,30 +187,20 @@ law ABurstFansOut(n uint64, acts []int, x int, y int) {
 
 func near(a float64, b float64) bool { a-b < 0.000001 && b-a < 0.000001 }
 
-// PointAt is f with the pointer at (x, y).
 func PointAt(f Field, x float64, y float64) Field { Field{..f, Pointer: Some[Point]{Value: Point{X: x, Y: y}}} }
 
-// Reset is f with no particles and no pointer; the numbering, the time
-// and the stream go on.
 func Reset(f Field) Field { Field{..f, Particles: []Particle{}, Pointer: None} }
 
-// Toggle is f paused if it runs, and running if paused.
 func Toggle(f Field) Field { Field{..f, Running: !f.Running} }
 
 func snap(v float64, lo float64, hi float64, step float64) float64 {
 	clamp(lo+math.Floor((clamp(v, lo, hi)-lo)/step+0.5)*step, lo, hi)
 }
 
-// SetStrength is f with the flow strength at v, kept in the slider's
-// range and on its step, as the slider keeps it.
 func SetStrength(f Field, v float64) Field { Field{..f, Strength: snap(v, StrengthMin, StrengthMax, StrengthStep)} }
 
-// SetScale is f with the noise scale at v, kept in the slider's range and
-// on its step.
 func SetScale(f Field, v float64) Field { Field{..f, Scale: snap(v, ScaleMin, ScaleMax, ScaleStep)} }
 
-// SlidersKeepTheirSteps: a slider's value is in its range and on its
-// step, the nearest to the one asked.
 law SlidersKeepTheirSteps(n uint64, hundredths int) {
 	let v = float64(hundredths%400) / 100.0
 	let f = SetScale(SetStrength(New(seed.Of(n)), v), v)
@@ -280,13 +242,10 @@ func swirl(angle float64, at Point, pointer Option[Point]) float64 {
 
 func boost(ageMs float64) float64 { clamp(1.0-ageMs/boostMs, 0.0, 1.0) }
 
-// Outside is whether at is past the settling band round the canvas.
 func Outside(at Point) bool {
 	at.X < -settleBand || at.X > Width+settleBand || at.Y < -settleBand || at.Y > Height+settleBand
 }
 
-// step is p after seconds, at the scene's time elapsed, or None when it
-// dies: at the end of its life or past the settling band.
 func step(p Particle, seconds float64, f Field, elapsed float64) Option[Particle] {
 	let at = p.Trail[len(p.Trail)-1]
 	let fieldWise = swirl(fieldAngle(at, elapsed, f.Strength, f.Scale), at, f.Pointer)
@@ -308,9 +267,6 @@ func step(p Particle, seconds float64, f Field, elapsed float64) Option[Particle
 	Some[Particle]{Value: Particle{..p, Trail: kept, AgeMs: age}}
 }
 
-// Advance is f after a frame of ms milliseconds (at most 50 count): its
-// particles move and age, the dead go, and up to 3 are born while fewer
-// than 55 live.
 func Advance(f Field, ms float64) Field {
 	let seconds = clamp(ms/1000.0, 0.0, deltaCap)
 	let elapsed = f.Elapsed + seconds
@@ -330,10 +286,6 @@ func Advance(f Field, ms float64) Field {
 	g
 }
 
-// AFrameKeepsTheCrowd: a frame keeps the particles that still live, in
-// order, each a step older with its head inside the settling band and
-// its trail at most 36 long; then, while fewer than 55 live, it adds up
-// to 3 new ones, numbered on from the last.
 law AFrameKeepsTheCrowd(n uint64, acts []int, ms int) {
 	let f = scene(n, acts)
 	let g = Advance(f, float64(((ms%120)+120)%120))
@@ -354,8 +306,6 @@ law AFrameKeepsTheCrowd(n uint64, acts []int, ms int) {
 	born == want && g.NextID == f.NextID+born && g.Particles[len(g.Particles)-1].ID == g.NextID-1
 }
 
-// scene is a flow scene from generated acts: frames, bursts and pointer
-// moves, after 40 frames, so trails are full.
 func scene(n uint64, acts []int) Field {
 	let mut f = New(seed.Of(n))
 	for _ in 0..40 {

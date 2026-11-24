@@ -1,36 +1,9 @@
-// The search machine's laws (plan §20.4) and the host they run on. Sim
-// is a host on a manual clock: it steps the machine, arms the debounce's
-// timer as the runner does (an Enter or an Emit opens an entry and arms
-// it; a Stay keeps it), keeps the fetches the machine told, and answers
-// them when a script or a drawn run says, in any order, also after a
-// cancel (an abort that lost the race). After each step it checks the
-// six invariants of models/domainsearch on the machine's own state and
-// on what it told:
-//
-//   - ShownBelongs: every shown listing is a name of the current label;
-//   - ShownMonotone: for one label and range, the shown data's version
-//     never goes back;
-//   - FreshBound: a range that changes shows data served within the
-//     freshness;
-//   - NoWastedRequest: no fetch is told inside the debounce of a key;
-//   - SettledShows: with nothing in flight and no failure, the window's
-//     ranges are shown and nothing waits;
-//   - OnePending: at most one fetch is in flight and wanted;
-//
-// and UrlFollowsState: the address bar parses to the state's route.
-
 import strings
 import time
 import domain-search/domains
 import domain-search/search/plan
 import domain-search/search/route
 
-// Sim is the machine on a host: the state, the clock, the debounce's
-// deadline (Due, in ms), the fetches in flight (Flying) and those
-// cancelled but not answered (Orphans), every fetch told, the address
-// bar, the scrolls to the top, the server's data version, the time of
-// the last key, the best version shown per label and range, and the
-// invariants broken so far.
 type Sim {
 	S       Search,
 	Clock   time.Manual,
@@ -46,12 +19,8 @@ type Sim {
 	Broken  []string,
 }
 
-// DebounceMs is the debounce the laws hold the machine to: 150
-// ms, written here apart from Debounce().
 let DebounceMs = 150
 
-// open is the page of url on a manual clock at 0, over catalog, with a
-// viewport of rows rows.
 func open(url string, catalog []string, rows int) Sim {
 	let c = time.NewManual(0)
 	let s = Begin(Opening{URL: url, Catalog: catalog, Viewport: rows * RowHeight()})
@@ -67,15 +36,12 @@ func arm(s Search, now int) Option[int] {
 	}
 }
 
-// Ms is the clock's time in milliseconds.
 func Ms(m Sim) int { time.Count(m.Clock.Now().Sub(time.Unix(0, 0)), 1ms) }
 
-// Feed steps the machine with sig at the clock's time.
 func Feed(m Sim, sig Signal) Sim {
 	let now = Ms(m)
 	let mut at = m
 	let d = with context { time.Clock: m.Clock } { Step(m.S, sig) }
-	// A key that the machine takes (it changes the query) starts a debounce.
 	let took = match d {
 	case Ignore, Reject:
 		false
@@ -88,7 +54,6 @@ func Feed(m Sim, sig Signal) Sim {
 			at = Sim{..at, TypedAt: now}
 		}
 	case Navigated as n:
-		// A navigation is not a key: its query starts at once.
 		at = Sim{..at, URL: n.URL, TypedAt: if took { -1000000 } else { at.TypedAt }}
 	case Quiet, Loaded, Failed, Scrolled, Resized, Ordered, FilteredTLD, FilteredAvailable, Retry, Added, Removed:
 	}
@@ -104,7 +69,6 @@ func Feed(m Sim, sig Signal) Sim {
 	}
 }
 
-// tell does what the machine told the host.
 func tell(m Sim, effects []Effect, now int) Sim {
 	let mut at = m
 	for e in effects {
@@ -144,7 +108,6 @@ func broke(m Sim, name string) Sim {
 	Sim{..m, Broken: m.Broken.Append(name)}
 }
 
-// Holds is whether no invariant named in laws is broken.
 func Holds(m Sim, laws []string) bool {
 	for b in m.Broken {
 		for l in laws {
@@ -156,7 +119,6 @@ func Holds(m Sim, laws []string) bool {
 	true
 }
 
-// check checks the invariants after a step from before at now.
 func check(m Sim, before Search, now int) Sim {
 	let s = m.S
 	let label = LabelOf(s.Phase)
@@ -221,8 +183,6 @@ func check(m Sim, before Search, now int) Sim {
 	at
 }
 
-// settled is whether s, with nothing in flight, waits on nothing and
-// shows every range its window shows, or shows a failure to retry.
 func settled(s Search) bool {
 	match s.InFlight {
 	case Some:
@@ -231,7 +191,6 @@ func settled(s Search) bool {
 	}
 	match s.Failed {
 	case Some:
-		// A failure waits for the user's retry, which its row offers.
 		return true
 	case None:
 	}
@@ -265,8 +224,6 @@ func nameOf(l domains.Listing) string {
 	}
 }
 
-// The test server writes its data version in Years and the time it
-// served in RenewalPrice (an available listing's).
 func versionOf(ls []domains.Listing) int {
 	for l in ls {
 		match l {
@@ -293,9 +250,6 @@ func sign(ls []domains.Listing) string {
 	"\(len(ls)) \(versionOf(ls)) \(servedOf(ls)) \(if len(ls) > 0 { nameOf(ls[0]) } else { "" })"
 }
 
-// Serve is the test server's answer to k at version v and time now: a
-// listing per TLD of the range, every fifth taken, with a price that
-// depends on the position and the version.
 func Serve(catalog []string, k Key, v int, now int) []domains.Listing {
 	let mut out = []domains.Listing{}
 	for p in k.Offset..k.Offset+k.Limit {
@@ -313,7 +267,6 @@ func Serve(catalog []string, k Key, v int, now int) []domains.Listing {
 	out
 }
 
-// Wait lets d milliseconds pass; the debounce fires at its deadline.
 func Wait(m Sim, d int) Sim {
 	let end = Ms(m) + d
 	let mut at = m
@@ -333,8 +286,6 @@ func Wait(m Sim, d int) Sim {
 	at
 }
 
-// Answer answers the fetch i of the flying ones then the cancelled ones
-// (an index past them wraps), with the server's data or a failure.
 func Answer(m Sim, i int, ok bool) Sim {
 	let mut pool = m.Flying
 	for k in m.Orphans {
@@ -351,8 +302,6 @@ func Answer(m Sim, i int, ok bool) Sim {
 	Feed(at, Failed{Key: k})
 }
 
-// Settle lets the debounce pass and answers every fetch in flight until
-// none is left.
 func Settle(m Sim) Sim {
 	let mut at = Wait(m, DebounceMs)
 	for _ in 0..40 {
@@ -363,7 +312,6 @@ func Settle(m Sim) Sim {
 	at
 }
 
-// Type types text one key after another, gap milliseconds apart.
 func Type(m Sim, text string, gap int) Sim {
 	let mut at = m
 	for i in 1..len(text)+1 {
@@ -372,8 +320,6 @@ func Type(m Sim, text string, gap int) Sim {
 	at
 }
 
-// Show is m as text: the phase, the route, the loads, the fetches and
-// the invariants broken, for a law's report.
 func Show(m Sim) string {
 	let phase = match m.S.Phase {
 	case Landing:
@@ -427,12 +373,6 @@ func keysText(ks []Key) string {
 	strings.Join(out, " ")
 }
 
-// BurstMakesOneSearch: keys inside the debounce start exactly the
-// requests of the last label: two, {0,4} and {4,56} (target P1). The
-// machine reads a key count and a gap only against the debounce, so the
-// edges of each range stand for it: one key and two (the first key a
-// later one replaces) and twelve, a gap of 0 and 1 and 149 (the last
-// inside the 150 ms).
 test BurstMakesOneSearch {
 	for keys in []int{1, 2, 12} {
 		for gap in []int{0, 1, 149} {
@@ -443,9 +383,6 @@ test BurstMakesOneSearch {
 	}
 }
 
-// SettledQueryMakesTwoRequests: a cold query asks for the top four, then
-// the rest of the first page, and shows them, after any wait past the
-// debounce: its edge (150 and 151 ms) and a minute.
 test SettledQueryMakesTwoRequests {
 	for gap in []int{150, 151, 60000} {
 		let m = Settle(Wait(Feed(open("/", domains.Catalog, 15), Typed{Text: "acme"}), gap))
@@ -453,10 +390,6 @@ test SettledQueryMakesTwoRequests {
 	}
 }
 
-// WarmQueryMakesNone: a query typed again within the freshness makes no
-// request and shows what it showed: at once, a millisecond later, and at
-// the last wait the freshness still covers (58 s away, with the typing
-// and the debounce inside the minute).
 test WarmQueryMakesNone {
 	for away in []int{0, 1, 58000} {
 		let first = Settle(Type(open("/", domains.Catalog, 15), "acme", 200))

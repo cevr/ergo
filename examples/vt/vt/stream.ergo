@@ -1,30 +1,17 @@
 import vt/traffic
 
-// Event is what the parser hands to a screen: a run of text, one decoded
-// character, a control, or a whole sequence. Strings (OSC, DCS, APC) are
-// handed over once, when they end.
 type Event = Text{Run string} | Glyph{C rune} | Control{C byte} | Esc{Inter string, Final byte} | Csi{Params []int, Colons int, Inter string, Final byte} | Osc{Data string} | Hook{Params []int, Inter string, Final byte} | Unhook{Len int} | Apc{Len int}
 
-// Tally counts what the parser did not hand over as it came: sequences
-// it dropped, bytes that were not UTF-8, and OSC data past the limit.
 type Tally { Bytes int, Dropped int, BadText int, OscCut int }
 
-// OscLimit is the most bytes of an OSC string that are kept.
 let OscLimit = 1024
 
-// MaxParam is the largest parameter value; a larger one is clamped to it.
 let MaxParam = 65535
 
-// Replacement is the character that stands for bytes that are not UTF-8.
 let Replacement = rune(0xfffd)
 
-// utf is the UTF-8 decoder of the ground state: the bytes it still needs,
-// the bytes it has, the code point so far, and the range the next byte
-// must be in (WHATWG's decoder).
 type utf { need int, seen int, cp int, lower int, upper int }
 
-// Stream is a parser with its collector and its decoder. Feed it bytes in
-// any pieces; the events do not depend on where the pieces end.
 type Stream {
 	parse  Parse,
 	params [24]int,
@@ -40,17 +27,10 @@ type Stream {
 	Tally  Tally,
 }
 
-// Steps is how many bytes p has run through the machine one by one: the
-// work the fast paths save (test FastPathsTakeNoSteps).
 func Steps(p Stream) int { p.steps }
 
-// idle is the decoder with no character begun.
 let idle = utf{need: 0, seen: 0, cp: 0, lower: 0x80, upper: 0xbf}
 
-// NewStream is a parser at the start of a stream. With fast, a run of
-// printable ASCII in the ground state, and of data in an OSC string, is
-// taken in one step; without it every byte goes through the machine. The
-// two give the same events (law FastPathMatchesStep).
 func NewStream(fast bool) Stream {
 	Stream{
 		parse:  Start,
@@ -68,17 +48,11 @@ func NewStream(fast bool) Stream {
 	}
 }
 
-// SplitDoesNotMatter: feeding a stream in pieces gives the events and the
-// tally of feeding it whole. Pieces of 1 to 16 bytes cut UTF-8
-// characters, sequences, OSC strings and text runs.
 law SplitDoesNotMatter(seed int, cuts []int) {
 	let input = traffic.Gen(seed, 600)
 	replay(input, []int{}, true) == replay(input, cuts, true)
 }
 
-// replay is the rendered events and the tally of input fed in pieces:
-// piece k is 1 to 16 bytes long, by cuts[k % len(cuts)]; with no cuts,
-// one piece.
 func replay(input string, cuts []int, fast bool) []string {
 	let mut p = NewStream(fast)
 	let mut at = 0
@@ -100,25 +74,17 @@ func replay(input string, cuts []int, fast bool) []string {
 	Render(p.Take()).Append(TallyText(p.Tally))
 }
 
-// TallyText is the tally as one line.
 func TallyText(t Tally) string {
 	"bytes \(t.Bytes) dropped \(t.Dropped) bad-text \(t.BadText) osc-cut \(t.OscCut)"
 }
 
-// FastPathMatchesStep: taking a run of text or of OSC data in one step
-// gives what taking each of its bytes through the machine gives.
 law FastPathMatchesStep(seed int, cuts []int) {
 	let input = traffic.Gen(seed, 600)
 	replay(input, cuts, true) == replay(input, cuts, false)
 }
 
-// At is the parser's state.
 func At(p Stream) State { p.parse.At }
 
-// Feed parses input, the next piece of the stream, and keeps its
-// events for Take. In the ground state a byte of 0x80 or more starts a
-// UTF-8 character, and does not reach the machine: UTF-8 is decoded before
-// the parser, which takes no 8-bit control there.
 func Feed(p mut Stream, input string) {
 	let n = len(input)
 	let mut i = 0
@@ -127,8 +93,6 @@ func Feed(p mut Stream, input string) {
 		let b = input[i]
 		if p.text.need > 0 {
 			if int(b) < p.text.lower || int(b) > p.text.upper {
-				// Not a continuation: the character is bad, and b is read
-				// again from the start.
 				p.emit(Glyph{C: Replacement})
 				p.Tally.BadText += 1
 				p.text = idle
@@ -182,13 +146,6 @@ func Feed(p mut Stream, input string) {
 	}
 }
 
-// csiRun is the CSI fast path of the ground state: a whole
-// `ESC [ params final` at input[i], its parameters digits and semicolons
-// only, taken in one loop. It does what the machine does byte by byte
-// (ground to escape to CSI entry to CSI param, each entry clearing the
-// collector, then the dispatch back to ground) and returns the place past
-// it. A sequence of any other shape, or one the piece cuts, returns i: the
-// machine takes it.
 func csiRun(p mut Stream, input string, i int) int {
 	let n = len(input)
 	if i+2 >= n || input[i+1] != '[' {
@@ -232,7 +189,6 @@ func csiRun(p mut Stream, input string, i int) int {
 	j + 1
 }
 
-// Finish ends the stream: a character left unfinished is bad.
 func Finish(p mut Stream) {
 	if p.text.need > 0 {
 		p.text = idle
@@ -241,20 +197,16 @@ func Finish(p mut Stream) {
 	}
 }
 
-// Take is the events kept since the last Take, Flush or Clear.
 func Take(p mut Stream) []Event {
 	let got = p.out
 	p.out = []Event{}
 	got
 }
 
-// Clear forgets the events kept, and keeps their storage for the next.
 func Clear(p mut Stream) { p.out = p.out[0:0] }
 
-// emit keeps the event e.
 func emit(p mut Stream, e Event) { p.out = p.out.Append(e) }
 
-// lead starts a UTF-8 character with the byte b, or hands over a bad one.
 func lead(p mut Stream, b byte) {
 	if b >= 0xc2 && b <= 0xdf {
 		p.text = utf{need: 1, seen: 0, cp: int(b & 0x1f), lower: 0x80, upper: 0xbf}
@@ -268,7 +220,6 @@ func lead(p mut Stream, b byte) {
 	}
 }
 
-// keep adds data to the OSC string, up to OscLimit bytes.
 func keep(p mut Stream, data string) {
 	let room = OscLimit - len(p.osc)
 	if len(data) <= room {
@@ -281,9 +232,6 @@ func keep(p mut Stream, data string) {
 	}
 }
 
-// step runs the machine on the byte b: the exit action of the state it
-// leaves, the transition's action, and the entry action of the state it
-// enters, in that order.
 func step(p mut Stream, b byte) {
 	p.steps += 1
 	let from = p.parse
@@ -299,8 +247,6 @@ func step(p mut Stream, b byte) {
 	p.parse = Parse{At: t.To, Counts: k}
 }
 
-// exit is the exit action of the state s: a string hands over what it
-// held.
 func exit(p mut Stream, s State) {
 	match s {
 	case OscString:
@@ -313,8 +259,6 @@ func exit(p mut Stream, s State) {
 	}
 }
 
-// act is the transition action a of the byte b; k is the collector's
-// counts before it.
 func act(p mut Stream, a Act, b byte, k Counts) {
 	match a {
 	case PrintByte:
@@ -347,7 +291,6 @@ func act(p mut Stream, a Act, b byte, k Counts) {
 		}
 		let params = p.complete(k)
 		if b != 'm' && p.colons != 0 {
-			// Only SGR takes sub-parameters.
 			p.Tally.Dropped += 1
 			return
 		}
@@ -360,8 +303,6 @@ func act(p mut Stream, a Act, b byte, k Counts) {
 	}
 }
 
-// complete is the parameters with the one being read completed, when
-// there is one; k.Params is below MaxParams.
 func complete(p mut Stream, k Counts) []int {
 	let mut n = k.Params
 	if k.Digits {
@@ -375,8 +316,6 @@ func complete(p mut Stream, k Counts) []int {
 	params
 }
 
-// enter is the entry action of the state s, entered on the byte b; k is
-// the collector's counts before the byte.
 func enter(p mut Stream, s State, b byte, k Counts) {
 	match s {
 	case Escape, CsiEntry, DcsEntry:
@@ -398,11 +337,9 @@ func enter(p mut Stream, s State, b byte, k Counts) {
 	}
 }
 
-// ByteText is the one-byte string of b.
 func ByteText(b byte) string {
 	let i = int(b)
 	everyByte[i : i+1]
 }
 
-// everyByte is the 256 bytes in order.
 let everyByte = "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\x7f\x80\x81\x82\x83\x84\x85\x86\x87\x88\x89\x8a\x8b\x8c\x8d\x8e\x8f\x90\x91\x92\x93\x94\x95\x96\x97\x98\x99\x9a\x9b\x9c\x9d\x9e\x9f\xa0\xa1\xa2\xa3\xa4\xa5\xa6\xa7\xa8\xa9\xaa\xab\xac\xad\xae\xaf\xb0\xb1\xb2\xb3\xb4\xb5\xb6\xb7\xb8\xb9\xba\xbb\xbc\xbd\xbe\xbf\xc0\xc1\xc2\xc3\xc4\xc5\xc6\xc7\xc8\xc9\xca\xcb\xcc\xcd\xce\xcf\xd0\xd1\xd2\xd3\xd4\xd5\xd6\xd7\xd8\xd9\xda\xdb\xdc\xdd\xde\xdf\xe0\xe1\xe2\xe3\xe4\xe5\xe6\xe7\xe8\xe9\xea\xeb\xec\xed\xee\xef\xf0\xf1\xf2\xf3\xf4\xf5\xf6\xf7\xf8\xf9\xfa\xfb\xfc\xfd\xfe\xff"

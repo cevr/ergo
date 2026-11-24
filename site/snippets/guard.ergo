@@ -2,18 +2,8 @@ import exec
 import fs
 import strings
 
-// Report is a run of the guard: its problems, and the counts it prints.
 type Report { Problems []string, Checked int, Planned int, Marks int, Tokens int, Shown int }
 
-// Guard runs the snippet guard over the site folder root, with the ergo
-// binary named ergo. It checks every package under examples/checked with
-// `ergo check` (no diagnostic) and `ergo fmt --check`; every planned
-// snippet with `ergo check --want` and against the manifest; every marks
-// file against its snippet's tokens, from compiler/syntax.Scan for Ergo
-// (`ergo run ./compiler/cmd/scandump`, run from the repository root) and
-// from the tokens file for TypeScript and Go; every tokens file against
-// its snippet's digest; and every number in receipts/shown.tsv against its
-// receipt.
 func Guard(root string, ergo string) Report needs fs.Files | exec.Runner {
 	let mut problems = Log{Lines: []string{}}
 	let checked = walk(root + "/examples/checked")
@@ -115,19 +105,14 @@ func Guard(root string, ergo string) Report needs fs.Files | exec.Runner {
 	Report{Problems: problems.Lines, Checked: len(packages), Planned: len(plannedSnippets), Marks: marks, Tokens: tokens, Shown: shown}
 }
 
-// Log is the problems found so far.
 type Log { Lines []string }
 
-// Add adds one problem to l.
 func Add(l mut Log, line string) { l.Lines = l.Lines.Append(line) }
 
-// AddAll adds every problem of lines to l.
 func AddAll(l mut Log, lines []string) { l.Lines = l.Lines.Concat(lines) }
 
-// Tree is the files below a folder, sorted, and the problems of reading it.
 type Tree { Files []string, Problems []string }
 
-// walk is the files below dir, none when dir is not there.
 func walk(dir string) Tree needs fs.Files {
 	if !exists(dir) {
 		return Tree{Files: []string{}, Problems: []string{}}
@@ -156,8 +141,6 @@ func walk(dir string) Tree needs fs.Files {
 	Tree{Files: files, Problems: problems.Lines}
 }
 
-// packageDirs is each folder of files that holds an .ergo file, once, in
-// order.
 func packageDirs(files []string) []string {
 	let mut out = []string{}
 	for f in files {
@@ -186,7 +169,6 @@ func exists(path string) bool needs fs.Files {
 	true
 }
 
-// read is the text of path, or "" with a problem added.
 func read(path string, problems mut Log) string needs fs.Files {
 	fs.Files.ReadFile(path) catch {
 	case _:
@@ -195,7 +177,6 @@ func read(path string, problems mut Log) string needs fs.Files {
 	}
 }
 
-// run runs ergo with args; a program that cannot start is status 127.
 func run(ergo string, args []string) exec.Result needs exec.Runner {
 	exec.Runner.Run(exec.New(ergo, args)) catch {
 	case exec.NotFound:

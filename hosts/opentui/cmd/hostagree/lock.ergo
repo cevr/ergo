@@ -1,7 +1,3 @@
-// lock: a check that disables a Fieldset of a button and a field, and a
-// button after it. While locked, a press or a text under the Fieldset
-// does nothing and Tab passes over its nodes.
-
 import ui
 
 type lock { locked bool, n int, text string }

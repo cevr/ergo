@@ -1,30 +1,21 @@
-// A string literal is read by a machine: its state is whether the last
-// byte was a backslash, and each byte of the literal is a signal.
-
 import machines
 import strings
 
-// Quote is where the lexer is inside a string literal: in its body, or
-// just after a backslash.
 type Quote = Body | Escape
 
 type Body {}
 type Escape {}
 
-// Mark is a byte of a string literal, by what it does there.
 type Mark = Close | Backslash | Newline | Plain{C byte}
 
 type Close {}
 type Backslash {}
 type Newline {}
 
-// Piece is what a byte of a literal gives: a byte of the value, the end
-// of the literal, or the reason the literal is broken.
 type Piece = Char{C byte} | Closed | Broken{Why string}
 
 type Closed {}
 
-// MarkOf is the Mark of the byte c.
 func MarkOf(c byte) Mark {
 	match c {
 	case '"':
@@ -38,11 +29,6 @@ func MarkOf(c byte) Mark {
 	}
 }
 
-// QuoteStep is the literal's transition. In the body a quote ends the
-// literal, a backslash starts an escape, a newline breaks the literal and
-// any other byte is itself. After a backslash, n, t, a quote and a
-// backslash stand for a newline, a tab, a quote and a backslash; anything
-// else breaks the literal.
 func QuoteStep(q Quote, m Mark) Decision[Quote, Piece] {
 	match (q, m) {
 	case (Body, Close):
@@ -71,8 +57,6 @@ func QuoteStep(q Quote, m Mark) Decision[Quote, Piece] {
 	}
 }
 
-// escaped is the byte c as a failure prints it: itself when it is a
-// printable ASCII byte, else its value in hex.
 func escaped(c byte) string {
 	let mut b = strings.NewBuilder()
 	if c >= ' ' && c <= '~' {
@@ -86,16 +70,12 @@ func escaped(c byte) string {
 	b.String()
 }
 
-// Quoting is a string literal as a machine.
 type Quoting machine[Quote, Mark] {
 	initial: Body,
 	step:    QuoteStep,
 
-	// EscapesReturn: an escape goes back to the body.
 	law EscapesReturn path [Body, Escape, Body],
 
-	// PlainBytesAreThemselves: a byte that is no quote, backslash or
-	// newline is a byte of the value, in the body.
 	law PlainBytesAreThemselves(c byte) {
 		match MarkOf(c) {
 		case Plain:
@@ -110,8 +90,6 @@ type Quoting machine[Quote, Mark] {
 		}
 	},
 
-	// EscapedQuoteStaysOpen: a backslash and a quote put a quote in the
-	// value, and the literal goes on.
 	law EscapedQuoteStaysOpen(rest []byte) {
 		let mut marks = []Mark{Backslash, Close}
 		for c in rest {

@@ -1,13 +1,7 @@
 import strings
 
-// Problem is any failure of Parse: its named row. A catch arm `case err:`
-// of Parse is a Problem, so one function tells them all.
 type Problem = Unexpected | Unterminated | BadEscape | TooBig | Duplicate
 
-// ProblemPointsIntoTheText: a failure names a line of the text and a
-// column of that line, or the one after its end; a duplicate names its
-// first place before it. For text, a sample's print cut at cut with
-// text after it, and a print written twice.
 law ProblemPointsIntoTheText(text string, seed int, cut int) {
 	let printed = Print(Sample(seed))
 	let k = if cut < 0 { -(cut + 1) } else { cut }
@@ -24,8 +18,6 @@ law ProblemPointsIntoTheText(text string, seed int, cut int) {
 	true
 }
 
-// Points reports whether the position of p is in text, and a
-// duplicate's first place is before it.
 func Points(p Problem, text string) bool {
 	let lines = strings.Split(text, "\n")
 	let pos = PosOf(p)
@@ -40,7 +32,6 @@ func Points(p Problem, text string) bool {
 	}
 }
 
-// PosOf is the position that p names.
 func PosOf(p Problem) Pos {
 	match p {
 	case Unexpected as u:
@@ -56,7 +47,6 @@ func PosOf(p Problem) Pos {
 	}
 }
 
-// Describe is what is wrong, for a reader.
 func Describe(p Problem) string {
 	match p {
 	case Unexpected as u:

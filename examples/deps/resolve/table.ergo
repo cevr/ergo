@@ -1,16 +1,8 @@
-// Table and the generated registries that the laws and tests of resolve
-// run over.
-
 import semver
 import slices
 
-// Table is an Index over a list of releases, in memory. Of two releases
-// of one version, the first counts. Package memory's Registry is the
-// program's provider; Table lets this package state laws with no import
-// of memory, which imports resolve.
 type Table { Releases []Release } implements Index
 
-// Versions is every version of name, newest first, each once.
 func Versions(t Table, name string) []semver.Version fails UnknownPackage {
 	let mut vs = []semver.Version{}
 	for r in t.Releases {
@@ -33,8 +25,6 @@ func hasVersion(vs []semver.Version, v semver.Version) bool {
 	false
 }
 
-// Distinct is t with only the first release of each version: the
-// releases that count.
 func Distinct(t Table) Table {
 	let mut rs = []Release{}
 	for r in t.Releases {
@@ -45,7 +35,6 @@ func Distinct(t Table) Table {
 	Table{Releases: rs}
 }
 
-// Needs is what the first release name v needs.
 func Needs(t Table, name string, v semver.Version) []Requirement fails UnknownPackage | UnknownVersion {
 	let _ = try t.Versions(name)
 	for r in t.Releases {
@@ -56,11 +45,8 @@ func Needs(t Table, name string, v semver.Version) []Requirement fails UnknownPa
 	UnknownVersion{Name: name, V: v}
 }
 
-// Entry is a generated release: package number, version and needs.
 type Entry { Pkg int, V semver.Version, Needs []Need }
 
-// ResolutionIsSound: a resolution keeps every want of the project and of
-// each pinned release, and orders each package after what it needs.
 law ResolutionIsSound(entries []Entry, root []Need) {
 	let t = TableOf(entries)
 	let r = RootOf(root)
@@ -73,7 +59,6 @@ law ResolutionIsSound(entries []Entry, root []Need) {
 	}
 }
 
-// pinned is the version pinned for name in p.
 func pinOf(p Plan, name string) Option[semver.Version] {
 	for pin in p.Pins {
 		if pin.Name == name {
@@ -83,7 +68,6 @@ func pinOf(p Plan, name string) Option[semver.Version] {
 	None
 }
 
-// Keeps reports whether p pins r's package to a version that keeps r.
 func Keeps(p Plan, r Requirement) bool {
 	match pinOf(p, r.Name) {
 	case Some[semver.Version] as v:
@@ -93,9 +77,6 @@ func Keeps(p Plan, r Requirement) bool {
 	}
 }
 
-// Sound reports whether p keeps every requirement of root and of each
-// pinned release in t, and pins each package after the packages its
-// release needs.
 func Sound(t Table, root []Requirement, p Plan) bool {
 	for r in root {
 		if !Keeps(p, r) {
@@ -120,8 +101,6 @@ func Sound(t Table, root []Requirement, p Plan) bool {
 	true
 }
 
-// ResolutionIsDeterministic: the registry's order does not change the
-// resolution, nor whether it fails.
 law ResolutionIsDeterministic(entries []Entry, root []Need) {
 	let r = RootOf(root)
 	let a = with context { Index: TableOf(entries) } {
@@ -133,7 +112,6 @@ law ResolutionIsDeterministic(entries []Entry, root []Need) {
 	a == b
 }
 
-// Text is p as one line, "name version" by pin, in order.
 func Text(p Plan) string {
 	let mut out = ""
 	for pin in p.Pins {
@@ -142,7 +120,6 @@ func Text(p Plan) string {
 	out
 }
 
-// Outcome is the resolution of root as text, or the name of its failure.
 func Outcome(root []Requirement) string needs Index {
 	let p = Resolve(root) catch {
 	case NoVersion as n:
@@ -161,18 +138,13 @@ func Outcome(root []Requirement) string needs Index {
 	Text(p)
 }
 
-// Need is a generated requirement: a package number and a caret or an
-// at-most bound.
 type Need { Pkg int, From semver.Version, Caret bool }
 
-// NameOf is the package name of a generated number: one of three, so that
-// generated releases meet.
 func NameOf(n int) string {
 	let m = n % 3
 	"p\(if m < 0 { -m } else { m })"
 }
 
-// Few is v with each part 0 to 2, so that generated constraints meet.
 func Few(v semver.Version) semver.Version {
 	semver.Version{Major: small(v.Major), Minor: small(v.Minor), Patch: small(v.Patch), Pre: []string{}, Build: []string{}}
 }
@@ -182,11 +154,8 @@ func small(n int) int {
 	if m < 0 { -m } else { m }
 }
 
-// RequirementOf is the requirement a generated need stands for.
 func RequirementOf(n Need) Requirement {
 	let v = Few(n.From)
-	// A caret need is the one that can fail (0.0.0 keeps every at-most
-	// need); half of the needs are carets, so that some registries fail.
 	let caret = n.Caret
 	let text = (if caret { "^" } else { "<=" }) + semver.Format(v)
 	let want = ParseConstraint(text) catch {
@@ -196,11 +165,6 @@ func RequirementOf(n Need) Requirement {
 	Requirement{Name: NameOf(n.Pkg), Want: want}
 }
 
-// TableOf is the registry of generated entries, after a release 0.0.0
-// with no needs of each of the three names. So every name is known and
-// every at-most need can be kept, while a caret need, or the needs of a
-// newer release, may fail: generated registries reach plans, NoVersion
-// and cycles.
 func TableOf(entries []Entry) Table {
 	let mut rs = []Release{}
 	for n in 0..3 {
@@ -216,11 +180,6 @@ func TableOf(entries []Entry) Table {
 	Table{Releases: rs}
 }
 
-// RootOf is the project's requirements: a want of any version of each of
-// the three names, then the generated needs. So the search pins every
-// name, in name order, and a release pinned later can want an older
-// version of one pinned before it: generated registries reach the step
-// back that the laws of soundness and determinism are about.
 func RootOf(ns []Need) []Requirement {
 	let mut out = []Requirement{}
 	for n in 0..3 {

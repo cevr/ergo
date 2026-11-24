@@ -1,18 +1,9 @@
-// Package memory holds the program's provider of resolve.Index: the
-// releases of a manifest, indexed by name once.
-
 import deps/resolve
 import semver
 import slices
 
-// Registry is a resolve.Index over releases held in memory, each name's
-// releases sorted newest first when it is built. Its field is unexported,
-// so only NewRegistry builds one, and ergo test builds each provider of
-// the resolve.Index laws with it.
 type Registry { byName Map[string, []resolve.Release] } implements resolve.Index
 
-// NewRegistry is the registry of releases. Of two releases of one
-// version, the first counts.
 func NewRegistry(releases []resolve.Release) Registry {
 	let mut byName = Map[string, []resolve.Release]{}
 	for r in releases {
@@ -46,7 +37,6 @@ func releases(r Registry, name string) []resolve.Release fails resolve.UnknownPa
 	}
 }
 
-// Versions is every version of name, newest first.
 func Versions(r Registry, name string) []semver.Version fails resolve.UnknownPackage {
 	let mut out = []semver.Version{}
 	for x in try r.releases(name) {
@@ -55,7 +45,6 @@ func Versions(r Registry, name string) []semver.Version fails resolve.UnknownPac
 	out
 }
 
-// Needs is what the release name v needs.
 func Needs(r Registry, name string, v semver.Version) []resolve.Requirement fails resolve.UnknownPackage | resolve.UnknownVersion {
 	for x in try r.releases(name) {
 		if x.V == v {

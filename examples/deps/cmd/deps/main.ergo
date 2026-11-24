@@ -1,13 +1,3 @@
-// deps resolves a project's dependencies from a manifest: it chooses the
-// newest version of each package that keeps every constraint on it, and
-// prints the packages in the order to build them (deps resolve), the
-// chain that pulls one in (deps why), or the edges (deps graph). Std
-// semver is versions and ranges, graph the order and its cycles,
-// resolve the resolver and its Index contract, manifest the file format,
-// memory the Index of a manifest. This binary is the only place that
-// chooses the providers: the host's file system, standard output and
-// arguments, and the registry it reads.
-
 import deps/manifest
 import deps/memory
 import deps/resolve
@@ -19,7 +9,6 @@ import io
 import os
 import strings
 
-// Cmd is a command line of deps.
 type Cmd = Resolve{File string} | Why{File string, Name string} | Graph{File string}
 
 let fileFlag = flag.String("f", "deps.txt", "read the manifest from `file`")
@@ -62,14 +51,10 @@ func buildWhy(v flag.Values) Cmd {
 
 let usage = "usage: deps resolve [-f file] | deps why [-f file] package | deps graph [-f file]"
 
-// NotReached is a package that why was asked about and the plan does not
-// hold.
 type NotReached { Name string }
 
-// pinText is "name version".
 func pinText(p resolve.Pin) string { p.Name + " " + semver.Format(p.V) }
 
-// answer is the output of c over the manifest m.
 func answer(c Cmd, m manifest.Manifest) string fails resolve.NoVersion | resolve.Circular | resolve.NoPlan | resolve.TooHard | resolve.UnknownPackage | resolve.UnknownVersion | NotReached needs resolve.Index {
 	let p = try resolve.Resolve(m.Root)
 	match c {
@@ -111,7 +96,6 @@ func answer(c Cmd, m manifest.Manifest) string fails resolve.NoVersion | resolve
 	}
 }
 
-// file is the manifest at path.
 func file(path string) manifest.Manifest fails os.Exit needs fs.Files {
 	let text = fs.Files.ReadFile(path) catch {
 	case fs.NotFound:
@@ -129,7 +113,6 @@ func file(path string) manifest.Manifest fails os.Exit needs fs.Files {
 
 func exit(message string) fails os.Exit { os.Exit{Code: 1, Message: "deps: " + message} }
 
-// fileOf is the manifest path of c.
 func fileOf(c Cmd) string {
 	match c {
 	case Resolve as r:
@@ -141,9 +124,6 @@ func fileOf(c Cmd) string {
 	}
 }
 
-// run is deps on args. Each failure of the resolver ends with status 1
-// and its message on standard error; the catch names every failure, with
-// no case _.
 func run(args []string) fails os.Exit needs io.Stdout | fs.Files {
 	let c = flag.ParseCommand("deps", "", commands, args) catch {
 	case err:
@@ -178,8 +158,6 @@ func run(args []string) fails os.Exit needs io.Stdout | fs.Files {
 	}
 }
 
-// noVersion names the package, each want on it and who wrote it, and the
-// versions there are.
 func noVersion(n resolve.NoVersion) string needs resolve.Index {
 	let mut lines = []string{"no version of " + n.Name + " keeps every want:"}
 	for w in n.Wants {
@@ -203,9 +181,6 @@ func main() fails os.Exit needs Ambient {
 		try run(os.Process.Args())
 	}
 }
-
-// The tests run run over an fstest.Memory and an io.Recorder, with no
-// host.
 
 func ran(files Map[string, string], args []string) string {
 	let out = io.NewRecorder()
@@ -248,8 +223,6 @@ test FailuresExit {
 	assert ran(one("projekt a\n"), []string{"graph"}) == "exit 1: deps: deps.txt:1: unknown line; want project, package or an indented needs\n"
 }
 
-// EveryPlanResolvesAgain: a resolved plan, written as a manifest whose
-// project needs exactly the chosen versions, resolves to the same plan.
 test EveryPlanResolvesAgain(entries []resolve.Entry, root []resolve.Need) {
 	let m = manifest.Generated(entries, root)
 	let first = ran(one(manifest.Format(m)), []string{"resolve"})

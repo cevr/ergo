@@ -1,5 +1,3 @@
-// The map's tests: examples. Its laws run under ergo test.
-
 test CastleRoomsAreReachable {
 	let w = Castle()
 	for e in w.Exits {

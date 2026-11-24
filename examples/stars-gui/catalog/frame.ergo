@@ -1,13 +1,7 @@
-// A frame as text: what a window over the table shows, written so a
-// headless script can compare it byte for byte. The first line is the
-// status; each row line is the cursor mark, the selection mark, the id
-// and the cells, separated by tabs.
-
 import slices
 import strconv
 import strings
 
-// Frame is the lines of s's window.
 func Frame(s State) []string {
 	let g = GridOf(s)
 	let mut lines = []string{Status(s)}
@@ -18,8 +12,6 @@ func Frame(s State) []string {
 	lines
 }
 
-// Status is the first line of a frame: the mode, the sort, the filter,
-// how many stars the view shows, and the window.
 func Status(s State) string {
 	let g = GridOf(s)
 	let dir = if g.Key.Descending { "desc" } else { "asc" }
@@ -34,7 +26,6 @@ func Status(s State) string {
 	}
 }
 
-// RowLine is the line of the view's row at position at.
 func RowLine(g Grid, at int) string {
 	let id = g.View[at]
 	let cursor = if at == g.Cursor { ">" } else { " " }

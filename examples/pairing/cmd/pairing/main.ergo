@@ -1,8 +1,3 @@
-// pairing is a device pairing screen driven by a script on standard
-// input. This binary is the only place that chooses the providers: the
-// in-memory device directory, a manual clock for the screen's timers, and
-// the host's standard input.
-
 import io
 import time
 import pairing/memory

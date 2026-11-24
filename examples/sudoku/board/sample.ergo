@@ -1,22 +1,12 @@
-// Samples: puzzles made from a seed, for the laws. A property test
-// cannot choose its generator (G-ex-d-4), so a test takes an int and
-// makes its puzzle here.
-
-// base is a solved grid.
 let base = "534678912672195348198342567859761423426853791713924856961537284287419635345286179"
 
-// source is a 64-bit linear congruential generator.
 type source { state uint64 }
 
-// next is a number in 0..n-1. n is above 0.
 func next(g mut source, n int) int {
 	g.state = g.state*6364136223846793005 + 1442695040888963407
 	int((g.state >> 33) % uint64(n))
 }
 
-// Solution is a solved grid of seed: base with its digits relabelled,
-// its bands and stacks swapped, and rows and columns swapped within
-// them. Each step keeps a grid solved.
 func Solution(seed int) Grid {
 	let mut g = source{state: uint64(seed)*2654435761 + 1}
 	let mut label = []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}
@@ -39,8 +29,6 @@ func Solution(seed int) Grid {
 	Grid{cells: cells}
 }
 
-// order is a permutation of 0..8 that keeps each band of three together:
-// the bands in some order, and the lines of each band in some order.
 func order(g mut source) []int {
 	let bands = g.three()
 	let mut out = []int{}
@@ -52,7 +40,6 @@ func order(g mut source) []int {
 	out
 }
 
-// three is a permutation of 0, 1, 2.
 func three(g mut source) []int {
 	match g.next(6) {
 	case 0:
@@ -70,8 +57,6 @@ func three(g mut source) []int {
 	}
 }
 
-// Puzzle is Solution(seed) with blanks cells emptied, chosen by seed: a
-// puzzle that has a solution, perhaps several. blanks is 0 to 81.
 func Puzzle(seed int, blanks int) Grid {
 	let mut g = source{state: uint64(seed)*40503 + 7}
 	let mut p = Solution(seed)
@@ -86,7 +71,6 @@ func Puzzle(seed int, blanks int) Grid {
 	p
 }
 
-// Solvable reports whether s solves puzzle.
 func Solvable(s Solver, puzzle Grid) bool {
 	let _ = s.Solve(puzzle) catch {
 	case Unsolvable:
@@ -95,13 +79,8 @@ func Solvable(s Solver, puzzle Grid) bool {
 	true
 }
 
-// BlanksOf is a number of blanks from any n: 0 to 59, few enough that
-// plain backtracking solves the puzzle at once. The Solver laws draw
-// their puzzles with it.
 func BlanksOf(n int) int { if n < 0 { -(n + 1) % 60 } else { n % 60 } }
 
-// Broken is Puzzle(seed, blanks) with one empty cell given the digit of
-// a peer, so a unit holds a digit twice. blanks is 1 to 80.
 func Broken(seed int, blanks int) Grid {
 	let p = Puzzle(seed, blanks)
 	for i in 0..81 {
@@ -116,7 +95,6 @@ func Broken(seed int, blanks int) Grid {
 	p
 }
 
-// BrokenIsInconsistent: a broken puzzle holds a digit twice in a unit.
 law BrokenIsInconsistent(seed int, blanks int) {
 	!Consistent(Broken(seed, 1+(if blanks < 0 { -(blanks + 1) } else { blanks })%80))
 }

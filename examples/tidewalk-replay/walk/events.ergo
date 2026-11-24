@@ -1,4 +1,3 @@
-// Event is a fact an entered move records, in the past tense.
 type Event = Walked{To Pos} | Waited{} | ShellCollected{At Pos} | TideRose{Tide int} | WalkerDrowned{} | PeakReached{}
 
 func moved(to Pos, m Move) Event {
@@ -16,9 +15,6 @@ func moved(to Pos, m Move) Event {
 	}
 }
 
-// record is what a move from w does: nothing when its target is blocked;
-// else the walk or the wait, a shell collected on dry sand, the tide rising
-// on every sixth turn, then drowning under the tide or reaching the peak.
 func record(w Walk, m Move) []Event {
 	let to = target(w.At, m)
 	if Blocked(to) {
@@ -43,8 +39,6 @@ func record(w Walk, m Move) []Event {
 	return out
 }
 
-// Decide records the events of a move. It is pure, and a finished game
-// records none.
 func Decide(g Game, m Move) []Event {
 	match g {
 	case Playing as p:
@@ -74,8 +68,6 @@ func evolveWalk(w Walk, e Event) Game {
 	}
 }
 
-// Evolve applies one event. It is total over Game and Event and decides
-// nothing.
 func Evolve(g Game, e Event) Game {
 	match g {
 	case Playing as p:

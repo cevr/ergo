@@ -4,21 +4,14 @@ import time
 import forge/light
 import forge/forge
 
-// Both is the two machines side by side, the ore the forge
-// has kept, and the time of the last thing that happened.
 type Both { Forge forge.State, Light light.Light, Tally forge.Tally, Now duration }
 
-// Line is one line of the log: when, which machine, and what it did.
 type Line { At duration, Who string, Text string }
 
-// Fresh is both machines switched on at time 0, the forge with
-// slots.
 func Fresh(slots []forge.Slot) Both {
 	Both{Forge: machines.Initial(machines.Start(forge.Forge{}, slots)), Light: machines.Initial(light.Crossing{}), Tally: forge.Tally{In: 0, Spent: 0, Leftover: 0, Returned: 0}, Now: 0s}
 }
 
-// Show is the text of d as a script writes it: whole seconds as "12s",
-// anything else as "1500ms". Duration reads it back (ShowReads).
 func Show(d duration) string {
 	let ms = time.Count(d, 1ms)
 	if ms%1000 == 0 {
@@ -27,7 +20,6 @@ func Show(d duration) string {
 	"\(ms)ms"
 }
 
-// ShowReads: Duration reads back every time that Show writes.
 law ShowReads(n int) {
 	let d = Clamp(n, 100000000)
 	let back = Duration(Show(d)) catch {
@@ -37,21 +29,15 @@ law ShowReads(n int) {
 	back == d
 }
 
-// Clamp is n milliseconds folded into 0 to most milliseconds, so a law
-// over any int stays within a run of a few minutes.
 func Clamp(n int, most int) duration {
 	let m = if n < 0 { -(n % (most + 1)) } else { n % (most + 1) }
 	time.Times(1ms, m)
 }
 
-// Shown is the text of l.
 func Shown(l Line) string { "\(Show(l.At)) \(l.Who): \(l.Text)" }
 
-// Due is the deadline that comes first: the forge's, the
-// light's, or none.
 type Due = ForgeDue{At duration} | LightDue{At duration} | NoneDue{}
 
-// within is o when it is at or before upto.
 func within(o Option[duration], upto duration) Option[duration] {
 	match o {
 	case Some[duration] as d:
@@ -61,8 +47,6 @@ func within(o Option[duration], upto duration) Option[duration] {
 	}
 }
 
-// due is the first deadline of b at or before upto. On a tie the forge
-// goes first, so a run is the same each time.
 func due(b Both, upto duration) Due {
 	match (within(forge.Deadline(b.Forge), upto), within(light.Deadline(b.Light), upto)) {
 	case (Some[duration] as v, Some[duration] as l):
@@ -76,9 +60,6 @@ func due(b Both, upto duration) Due {
 	}
 }
 
-// CatchUp is b at the time upto: each deadline at or before it gets its
-// Tick at the deadline itself, first deadline first. A Tick at a deadline
-// always moves its machine on, so the loop ends.
 func CatchUp(b Both, upto duration) (Both, []Line) {
 	let mut now = b
 	let mut log = []Line{}
@@ -102,9 +83,6 @@ func CatchUp(b Both, upto duration) (Both, []Line) {
 	(now, log)
 }
 
-// CatchUpLeavesNothingDue: after a catch-up to upto, no deadline of
-// either machine is at or before upto, the lines are in time order, and
-// the time is upto. Each machine starts in a phase that has a deadline.
 law CatchUpLeavesNothingDue(credit int, since int, upto int) {
 	let start = Clamp(since, 60000)
 	let b = Both{..Fresh([]forge.Slot{}), Forge: forge.Heating{Slots: []forge.Slot{}, Credit: credit, Until: start + forge.Wait}, Light: light.Red{Since: start}, Now: start}
@@ -120,8 +98,6 @@ law CatchUpLeavesNothingDue(credit int, since int, upto int) {
 	}
 }
 
-// Ordered reports whether the times of lines never go back and none is
-// after upto.
 func Ordered(lines []Line, upto duration) bool {
 	let mut last = 0s
 	for l in lines {
@@ -133,7 +109,6 @@ func Ordered(lines []Line, upto duration) bool {
 	true
 }
 
-// eventText is the log text of e.
 func eventText(e forge.Event) string {
 	match e {
 	case forge.Accepted as a:
@@ -151,8 +126,6 @@ func eventText(e forge.Event) string {
 	}
 }
 
-// toForge is b after the forge takes sig, and the lines it
-// logs: one per event, or one for a refusal.
 func toForge(b Both, sig forge.Signal) (Both, []Line) {
 	let at = forge.AtOf(sig)
 	let es = forge.Decide(b.Forge, sig) catch {
@@ -176,7 +149,6 @@ func toForge(b Both, sig forge.Signal) (Both, []Line) {
 	(Both{..b, Forge: machines.Next(b.Forge, forge.Apply(b.Forge, at, es)), Tally: forge.Kept(b.Tally, es), Now: at}, lines)
 }
 
-// cueAt is the time of c.
 func cueAt(c light.Cue) duration {
 	match c {
 	case light.Tick as t:
@@ -190,7 +162,6 @@ func cueAt(c light.Cue) duration {
 	}
 }
 
-// lightText is the log text of the light l after a change.
 func lightText(l light.Light) string {
 	match l {
 	case light.Green as g:
@@ -204,7 +175,6 @@ func lightText(l light.Light) string {
 	}
 }
 
-// toLight is b after the light takes c, and the line it logs.
 func toLight(b Both, c light.Cue) (Both, []Line) {
 	let at = cueAt(c)
 	let d = light.Step(b.Light, c)
@@ -221,9 +191,6 @@ func toLight(b Both, c light.Cue) (Both, []Line) {
 	}
 }
 
-// Deliver is b after the item it, and the lines it logs. A ore goes
-// through the assayer first: an ore it refuses never reaches the
-// machine. End changes nothing.
 func Deliver(b Both, it Item) (Both, []Line) needs forge.Assayer {
 	match it {
 	case OreIn as c:
@@ -251,8 +218,6 @@ func Deliver(b Both, it Item) (Both, []Line) needs forge.Assayer {
 	}
 }
 
-// Run is b after the items, in order, and the log: before each item, the
-// deadlines up to its time; after End, nothing more.
 func Run(b Both, items []Item) (Both, []Line) needs forge.Assayer {
 	let mut now = b
 	let mut log = []Line{}
@@ -270,8 +235,6 @@ func Run(b Both, items []Item) (Both, []Line) needs forge.Assayer {
 	(now, log)
 }
 
-// Summary is the last line of a run: the time, each machine, and the
-// ore, which always adds up (forge.OreIsKept).
 func Summary(b Both) string {
 	let k = b.Tally
 	"at \(Show(b.Now)): forge \(forge.Name(b.Forge)), light \(light.Colour(b.Light)); in \(k.In) = spent \(k.Spent) + leftover \(k.Leftover) + returned \(k.Returned) + credit \(forge.CreditOf(b.Forge))"

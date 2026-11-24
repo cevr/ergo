@@ -1,19 +1,12 @@
 import machines
 import time
 
-// Slot is one column of the machine: its name on the keypad, what it
-// holds, its cost in units and how many are left.
 type Slot { Name string, Item string, Cost int, Count int }
 
-// OreIsKept: every unit an ore brought in is in a forged item, in leftover,
-// in a return, or still in the credit. No signal makes or loses ore.
 law OreIsKept(slots []Slot, sigs []Signal, ns []int) { kept(slots, sigs) && kept(rack(), Ores(ns)) }
 
-// Tally is the ore of a run: what the ores brought in, what the forged
-// items took, the leftover given back and the returns.
 type Tally { In int, Spent int, Leftover int, Returned int }
 
-// Kept is tally with the ore of the events es.
 func Kept(tally Tally, es []Event) Tally {
 	let mut b = tally
 	for e in es {
@@ -32,8 +25,6 @@ func Kept(tally Tally, es []Event) Tally {
 	b
 }
 
-// Run is the state after the signals sigs from s, and its tally. A signal
-// the machine refuses changes nothing, as Tried says.
 func Run(s State, sigs []Signal) (State, Tally) {
 	let mut now = s
 	let mut tally = Tally{In: 0, Spent: 0, Leftover: 0, Returned: 0}
@@ -48,14 +39,10 @@ func Run(s State, sigs []Signal) (State, Tally) {
 	(now, tally)
 }
 
-// rack is two slots: A1 sword at 125 with 2 left, B2 arrows at 75 with
-// none left.
 func rack() []Slot {
 	[]Slot{Slot{Name: "A1", Item: "sword", Cost: 125, Count: 2}, Slot{Name: "B2", Item: "arrows", Cost: 75, Count: 0}}
 }
 
-// Ores is a run of mostly valid signals over Rack: each n picks a
-// signal, 7 seconds apart.
 func Ores(ns []int) []Signal {
 	let mut out = []Signal{}
 	for i, n in ns {
@@ -79,18 +66,15 @@ func Ores(ns []int) []Signal {
 	out
 }
 
-// kept checks OreIsKept for one run.
 func kept(slots []Slot, sigs []Signal) bool {
 	let end, b = Run(Start(slots), sigs)
 	b.In == b.Spent+b.Leftover+b.Returned+CreditOf(end)
 }
 
-// LeftoverIsNeverNegative: a forge never asks for more than the credit.
 law LeftoverIsNeverNegative(slots []Slot, sigs []Signal, ns []int) {
 	leftovers(slots, sigs) && leftovers(rack(), Ores(ns))
 }
 
-// leftovers checks LeftoverIsNeverNegative for one run.
 func leftovers(slots []Slot, sigs []Signal) bool {
 	let mut s = Start(slots)
 	for sig in sigs {
@@ -112,17 +96,12 @@ func leftovers(slots []Slot, sigs []Signal) bool {
 	true
 }
 
-// ForgeTakesOne: a forge leaves one fewer in its slot, and only a slot
-// with something in it is forged. On Rack, a key of A1 or B2 (by n) is
-// refused only for B2, which is empty, or for a credit under 125.
 law ForgeTakesOne(slots []Slot, credit int, name string, n int) {
 	let rackName = if n%2 == 0 { "A1" } else { "B2" }
 	let rackRefused = rackName == "B2" || credit < 125
 	forged(slots, credit, name, true) && forged(rack(), credit, rackName, rackRefused)
 }
 
-// forged checks ForgeTakesOne for one key; refused is whether a Reject is
-// right.
 func forged(slots []Slot, credit int, name string, refused bool) bool {
 	let s = Heating{Slots: slots, Credit: credit, Until: 30s}
 	match Tried(s, Select{At: 1s, Slot: name}) {
@@ -143,8 +122,6 @@ func forged(slots []Slot, credit int, name string, refused bool) bool {
 	}
 }
 
-// TimeoutReturns: a credit with no ore or key for Wait is returned in
-// full and the machine is idle; a tick before then changes nothing.
 law TimeoutReturns(slots []Slot, credit int, until duration, at duration) {
 	let s State = Heating{Slots: slots, Credit: credit, Until: until}
 	let es = Decide(s, Tick{At: at}) catch {
@@ -157,12 +134,8 @@ law TimeoutReturns(slots []Slot, credit int, until duration, at duration) {
 	Kept(Tally{In: 0, Spent: 0, Leftover: 0, Returned: 0}, es).Returned == credit && Name(machines.Next(s, Apply(s, at, es))) == "idle"
 }
 
-// State is what the machine is doing. Each state holds the slots, so no
-// state loses the stock. Heating and Forging end at Until, a time since
-// the machine was switched on; a Tick at or after it moves them on.
 type State = Idle{Slots []Slot} | Heating{Slots []Slot, Credit int, Until duration} | Forging{Slots []Slot, Slot string, Until duration} | Cold{Slots []Slot}
 
-// ColdTakesNoOre: a machine that is cold refuses every ore and key.
 law ColdTakesNoOre(slots []Slot, sig Signal) {
 	let s = Cold{Slots: slots}
 	let es = Decide(s, sig) catch {
@@ -174,44 +147,28 @@ law ColdTakesNoOre(slots []Slot, sig Signal) {
 	Kept(Tally{In: 0, Spent: 0, Leftover: 0, Returned: 0}, es).In == 0
 }
 
-// Signal is what reaches the machine, each at a time since it was
-// switched on: an ore the assayer took, a key, the cancel button, the
-// clock, and the douse switch.
 type Signal = Ore{At duration, Worth int} | Select{At duration, Slot string} | Cancel{At duration} | Tick{At duration} | Douse{At duration} | Kindle{At duration}
 
-// Wait is how long the machine keeps a credit with no ore or key.
 let Wait = 30s
 
-// Drop is how long a forged item takes to fall into the tray.
 let Drop = 2s
 
-// The failures of a signal the machine refuses: the state stays as it was.
-
-// NotEnough is a key pressed with less credit than the cost.
 type NotEnough { Slot string, Cost int, Credit int }
 
-// NoStock is a key of an empty slot.
 type NoStock { Slot string }
 
-// NoSuchSlot is a key that names no slot.
 type NoSuchSlot { Slot string }
 
-// Busy is an ore or a key while a forged item drops.
 type Busy {}
 
-// Unlit is an ore or a key while the forge is cold.
 type Unlit {}
 
-// BadOre is an ore of a value the machine does not take.
 type BadOre { Worth int }
 
-// Refusal is the row of every refusal.
 type Refusal = NotEnough | NoStock | NoSuchSlot | Busy | Unlit | BadOre
 
-// Start is a machine switched on with slots.
 func Start(slots []Slot) State { Idle{Slots: slots} }
 
-// SlotsOf is the slots that s holds.
 func SlotsOf(s State) []Slot {
 	match s {
 	case Idle as i:
@@ -225,7 +182,6 @@ func SlotsOf(s State) []Slot {
 	}
 }
 
-// CreditOf is the credit that s holds: only Heating holds one.
 func CreditOf(s State) int {
 	match s {
 	case Heating as c:
@@ -239,7 +195,6 @@ func CreditOf(s State) int {
 	}
 }
 
-// Deadline is the time at which s moves on by itself, or None.
 func Deadline(s State) Option[duration] {
 	match s {
 	case Heating as c:
@@ -253,7 +208,6 @@ func Deadline(s State) Option[duration] {
 	}
 }
 
-// Name is the word for s.
 func Name(s State) string {
 	match s {
 	case Idle:
@@ -267,7 +221,6 @@ func Name(s State) string {
 	}
 }
 
-// find is the slot named name in slots.
 func find(slots []Slot, name string) Slot fails NoSuchSlot {
 	for s in slots {
 		if s.Name == name {
@@ -277,7 +230,6 @@ func find(slots []Slot, name string) Slot fails NoSuchSlot {
 	NoSuchSlot{Slot: name}
 }
 
-// take is slots with one fewer in the slot named name, in a new slice.
 func take(slots []Slot, name string) []Slot {
 	let mut out = []Slot{}
 	for s in slots {
@@ -286,8 +238,6 @@ func take(slots []Slot, name string) []Slot {
 	out
 }
 
-// craft is the events of a key for name with credit: the guards are the
-// slot, its stock and the cost, in that order.
 func craft(slots []Slot, name string, credit int) []Event fails NoSuchSlot | NoStock | NotEnough {
 	let s = try find(slots, name)
 	if s.Count <= 0 {
@@ -299,9 +249,6 @@ func craft(slots []Slot, name string, credit int) []Event fails NoSuchSlot | NoS
 	[]Event{Forged{Slot: name, Item: s.Item, Cost: s.Cost, Leftover: credit - s.Cost}}
 }
 
-// Decide is the events of sig in s. It decides; Evolve only folds. A
-// signal the machine refuses is a failure, and a signal that changes
-// nothing has no events.
 func Decide(s State, sig Signal) []Event fails Refusal {
 	match (s, sig) {
 	case (Cold, Kindle as r):
@@ -344,11 +291,8 @@ func Decide(s State, sig Signal) []Event fails Refusal {
 	}
 }
 
-// Event is what a signal did, in the past tense.
 type Event = Accepted{At duration, Worth int, Credit int} | Forged{Slot string, Item string, Cost int, Leftover int} | Returned{Worth int, Why string} | Dropped{Slot string} | WentCold{} | CameBack{At duration}
 
-// Evolve is s after the event e. A forge starts its drop at the time of
-// the ore or key that made it, so Evolve takes that time.
 func Evolve(s State, at duration, e Event) State {
 	let slots = SlotsOf(s)
 	match e {
@@ -367,7 +311,6 @@ func Evolve(s State, at duration, e Event) State {
 	}
 }
 
-// AtOf is the time of sig.
 func AtOf(sig Signal) duration {
 	match sig {
 	case Ore as c:
@@ -385,8 +328,6 @@ func AtOf(sig Signal) duration {
 	}
 }
 
-// Apply is the decision of the events es in s at the time at: no event
-// is Ignore; events that keep the state's kind Stay; others Enter.
 func Apply(s State, at duration, es []Event) Decision[State, []Slot] {
 	if len(es) == 0 {
 		return Ignore
@@ -402,21 +343,15 @@ func Apply(s State, at duration, es []Event) Decision[State, []Slot] {
 	}
 }
 
-// Step is the machine's transition: the events Decide records, folded by
-// Apply. The machine never ends, so it is never Done: its output type is
-// the stock it would hand over.
 func Step(s State, sig Signal) Decision[State, []Slot] fails Refusal {
 	Apply(s, AtOf(sig), try Decide(s, sig))
 }
 
-// Forge is the forge as a machine. Its input is the slots it is
-// switched on with.
 type Forge machine[State, Signal] {
 	initial: Start,
 	step:    Step,
 }
 
-// Tried is Step(s, sig), or Reject when the machine refuses sig.
 func Tried(s State, sig Signal) Decision[State, []Slot] {
 	Step(s, sig) catch {
 	case Refusal:

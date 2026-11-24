@@ -1,8 +1,5 @@
-// The board a first run starts with: the chores of an observatory.
-
 import taskboard/sortkey
 
-// Defaults is the board with nothing saved.
 let Defaults = []Column{
 	keyed("todo", "To Do", []string{
 		"Align the finder scope",
@@ -29,9 +26,6 @@ let Defaults = []Column{
 	}, 12),
 }
 
-// SortKeysStrictlyIncrease: after drawn reorders of the default board,
-// every column's keys are valid and strictly increasing, so the key order
-// is the board's order.
 law SortKeysStrictlyIncrease(moves []int) {
 	let mut board = Defaults
 	for m in moves {
@@ -51,8 +45,6 @@ law SortKeysStrictlyIncrease(moves []int) {
 	true
 }
 
-// keyed is a column whose cards have the titles, ids from card-first on,
-// and keys in order.
 func keyed(id string, name string, titles []string, first int) Column {
 	let mut cards = []Card{}
 	let mut key = sortkey.Between(None, None)

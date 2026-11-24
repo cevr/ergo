@@ -3,13 +3,8 @@ import io
 import os
 import taskscli/tasks
 
-// usage is the help that follows a usage error.
 let usage = "usage: tasks-cli list|create|close|completion [flags] [args]; tasks-cli -h for help"
 
-// Run is tasks-cli on args, over the Board in the context. A usage error ends
-// it with status 2 (help with 0), as Go's flag does. A failure of the
-// Board ends it with status 1 and "tasks-cli: …" on standard error; the catch
-// names each failure, so a new one stops the build until Run tells it.
 func Run(args []string) fails os.Exit needs tasks.Board | io.Stdout | io.Stdin {
 	let c = Parse(args) catch {
 	case err:
@@ -28,10 +23,8 @@ func Run(args []string) fails os.Exit needs tasks.Board | io.Stdout | io.Stdin {
 	}
 }
 
-// Declined is a close that its prompt was answered no.
 type Declined { ID int }
 
-// exec does what c asks of the Board.
 func exec(c Cmd) fails tasks.NotFound | tasks.AlreadyClosed | tasks.Broken | Declined needs tasks.Board | io.Stdout | io.Stdin {
 	match c {
 	case List as l:
@@ -54,8 +47,6 @@ func exec(c Cmd) fails tasks.NotFound | tasks.AlreadyClosed | tasks.Broken | Dec
 	}
 }
 
-// find is the item id of the Board: the Board has no lookup of one item,
-// so a close reads the list.
 func find(id int) tasks.Task fails tasks.NotFound | tasks.Broken needs tasks.Board {
 	for t in try tasks.Board.All() {
 		if t.ID == id {

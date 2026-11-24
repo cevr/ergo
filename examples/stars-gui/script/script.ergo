@@ -1,31 +1,12 @@
-// Package script is the headless driver of the table: a script is lines
-// of commands, each a signal of the Table machine or "show", which writes
-// the frame a window would show. It runs with no window and no terminal,
-// so the program's cases and its agreement property compare frames as
-// text.
-
 import io
 import ergo.local/prototype/examples/starsgui/catalog
 import strconv
 import strings
 
-// Command is one line of a script.
 type Command = Show{} | Send{Signal catalog.Signal}
 
-// BadLine is a line that is no command, with what was wanted.
 type BadLine { Text string, Want string }
 
-// Parse reads one line of a script:
-//
-//	show                       write the frame
-//	down N, up N               move the cursor N rows
-//	pagedown, pageup, home, end
-//	sort COLUMN                sort by COLUMN, or reverse it
-//	filter                     start a filter
-//	type TEXT                  add TEXT (the rest of the line) to the filter or draft
-//	backspace, enter, escape
-//	mark, extend               anchor a selection, select to the cursor
-//	edit COLUMN                edit the cell under the cursor
 func Parse(line string) Command fails BadLine {
 	let word, rest = split(line)
 	match word {
@@ -77,7 +58,6 @@ func Parse(line string) Command fails BadLine {
 	}
 }
 
-// Line is the script line of c: Parse(Line(c)) is c (law LineParsesBack).
 func Line(c Command) string {
 	match c {
 	case Show:
@@ -114,7 +94,6 @@ func Line(c Command) string {
 	}
 }
 
-// split is the first word of line and the rest after one space.
 func split(line string) (string, string) {
 	match strings.Cut(line, " ") {
 	case Some[strings.Halves] as h:
@@ -150,10 +129,6 @@ func column(line string, rest string) catalog.Column fails BadLine {
 	}
 }
 
-// Play runs the script's lines on s and writes what each line shows: a
-// frame for show, a refusal for an edit the column does not take, and a
-// note for a line that is no command. A blank line and a line that
-// starts with # do nothing. It is the state after the last line.
 func Play(s catalog.State, lines Seq[string]) catalog.State needs io.Stdout {
 	let mut at = s
 	for line in lines {
@@ -177,7 +152,6 @@ func Play(s catalog.State, lines Seq[string]) catalog.State needs io.Stdout {
 	at
 }
 
-// step is the state after sig, writing a refusal.
 func step(s catalog.State, sig catalog.Signal) catalog.State needs io.Stdout {
 	let d = catalog.Step(s, sig) catch {
 	case catalog.Refused as r:
@@ -196,13 +170,10 @@ func step(s catalog.State, sig catalog.Signal) catalog.State needs io.Stdout {
 	}
 }
 
-// Refusal is the line of a refused edit.
 func Refusal(r catalog.Refused) string {
 	"refused " + catalog.ColumnName(r.Column) + " " + catalog.Quote(r.Text) + ": " + catalog.Explain(r.Reason)
 }
 
-// LineParsesBack: a command's line reads back as the command, for every
-// command whose text a line can hold.
 law LineParsesBack(c Command) {
 	match c {
 	case Send as s:

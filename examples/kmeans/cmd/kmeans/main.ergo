@@ -1,15 +1,3 @@
-// kmeans clusters points of eight integer coordinates by Lloyd's
-// algorithm with k-means++ seeding, and writes the seeded inputs its
-// receipts read.
-//
-//	kmeans run FILE K ROUNDS WORKERS SEED   cluster the points of FILE
-//	                                        into K, at most ROUNDS rounds,
-//	                                        WORKERS chunks at once
-//	kmeans gen N SEED                       write N seeded points
-//
-// This binary is the only place that chooses the providers: the host's
-// files, mapped read-only, and the host's standard output.
-
 import fs
 import io
 import kmeans/cluster
@@ -19,13 +7,10 @@ import os
 import strconv
 import strings
 
-// Usage is the text of a usage failure.
 let Usage = "usage: kmeans run FILE K ROUNDS WORKERS SEED | kmeans gen N SEED"
 
-// Command is what the arguments ask for.
 type Command = Cluster{Path string, K int, Rounds int, Workers int, Seed uint64} | GenPoints{Size int, Seed uint64}
 
-// usage is the exit of arguments that ask for nothing kmeans does.
 func usage(why string) os.Exit {
 	if why == "" {
 		return os.Exit{Code: 2, Message: Usage}
@@ -33,7 +18,6 @@ func usage(why string) os.Exit {
 	os.Exit{Code: 2, Message: "kmeans: \(why)\n\(Usage)"}
 }
 
-// count is the positive count arg names, or the usage exit naming it.
 func count(arg string, name string, least int) int fails os.Exit {
 	let n = strconv.Atoi(arg) catch {
 	case strconv.Malformed, strconv.OutOfRange:
@@ -45,7 +29,6 @@ func count(arg string, name string, least int) int fails os.Exit {
 	n
 }
 
-// Parse is the command of args.
 func Parse(args []string) Command fails os.Exit {
 	if len(args) == 6 && args[0] == "run" {
 		return Cluster{Path: args[1], K: try count(args[2], "K", 1), Rounds: try count(args[3], "ROUNDS", 1), Workers: try count(args[4], "WORKERS", 1), Seed: uint64(try count(args[5], "SEED", 0))}
@@ -56,8 +39,6 @@ func Parse(args []string) Command fails os.Exit {
 	usage("")
 }
 
-// Run is the text the command writes, or the exit that says why there is
-// none.
 func Run(c Command) string fails os.Exit needs cluster.Source {
 	match c {
 	case Cluster as k:
@@ -78,8 +59,6 @@ func Run(c Command) string fails os.Exit needs cluster.Source {
 	}
 }
 
-// Report is the text of a run: each round's inertia, how it ended, and
-// the centroids.
 func Report(r cluster.Result) string {
 	let mut b = strings.NewBuilder()
 	for i, x in r.Inertias {

@@ -1,20 +1,13 @@
-// Handle's tests run over a memory.Table, with no socket. ergo test
-// runs the laws that take an deploys.Store here, with a memory.Table; these
-// properties check them again with steered methods, paths, bodies and
-// valid drafts, which generated ones seldom reach.
-
 import deploys/memory
 import deploys/deploys
 import strings
 
 let jsonHeaders = []Header{Header{Name: "Content-Type", Value: "application/json; charset=utf-8"}}
 
-// call is Handle of method, path and body, with a JSON content type.
 func call(method string, path string, body string) Response needs deploys.Store {
 	Handle(Request{Method: method, Path: path, Headers: jsonHeaders, Body: body})
 }
 
-// line is the status and body of r, one line.
 func line(r Response) string { "\(r.Status) \(r.Body)" }
 
 test AConversation {
@@ -58,7 +51,6 @@ test RoutesOfEachPath {
 	assert RouteOf("GET", "deploys") == Nowhere
 }
 
-// pick is the element of xs that n names, for any n.
 func pick(xs []string, n int) string { xs[(if n < 0 { -(n + 1) } else { n })%len(xs)] }
 
 let paths = []string{"/deploys", "/deploys/dep-1", "/deploys/dep-1/approve", "/deploys/dep-1/release", "/deploys/dep-2/cancel", "/deploys/x/y", "/", "/deploys/"}
@@ -66,14 +58,11 @@ let bodies = []string{"", "{}", "[]", "{\"service\":\"web\",\"units\":[{\"image\
 
 test EveryRequestHasAStatusHolds(m int, p int, b int, body string) {
 	let store = memory.NewTable()
-	// Create one deploy first, so the paths of dep-1 reach a deploy.
 	let _ = with context { deploys.Store: store } { call("POST", "/deploys", pick(bodies, 3)) }
 	assert everyRequestHasAStatusHolds(store, pick(Methods, m), pick(paths, p), pick(bodies, b))
 	assert everyRequestHasAStatusHolds(store, pick(Methods, m), pick(paths, p), body)
 }
 
-// A generated draft is mostly invalid (an empty service, replicas out
-// of range), so this property makes it valid first, to reach the 201.
 test CreateThenShowHoldsForValidDrafts(d deploys.Draft, n int) {
 	let mut units = []deploys.Unit{deploys.Unit{Image: "image", Replicas: 1, Mem: 0}}
 	for l in d.Units {

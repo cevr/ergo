@@ -1,15 +1,3 @@
-// scroll-gui is a list of 10,000 rows in a MyGo window, the SCROLL-COST
-// receipt's program (stdlib.md, UI 11): a wheel scroll that shows the
-// rows the list already wrote runs no pass; one that brings in a row
-// runs the view.
-//
-//	scroll-gui                  open the window
-//	scroll-gui -headless N      wheel N steps of 7 dips down a window with
-//	                            no screen and print the rows it shows
-//
-// controls/scroll-gui is the same list in Go on MyGo's own List: what the
-// list is measured against.
-
 import actor
 import ergo.local/prototype/hosts/mygo/desktop
 import go ergo.local/prototype/hosts/mygo/screen
@@ -20,11 +8,9 @@ import sync
 import time
 import ui
 
-// Count is the list's rows; Height is a row's.
 let Count = 10000
 let Height = 24.0
 
-// views counts the view's runs: the passes.
 let views = sync.NewRef(0)
 
 func main() fails os.Exit needs Ambient | go.Foreign {
@@ -54,8 +40,6 @@ func main() fails os.Exit needs Ambient | go.Foreign {
 	}
 }
 
-// headless wheels n steps of 7 dips down the list in a window with no
-// screen, and prints the first row shown and the passes run (views).
 func headless(n int) fails os.Exit needs Ambient | go.Foreign {
 	let out = io.NewHost()
 	with context { Scheduler: time.NewManual(0) } {
@@ -85,7 +69,6 @@ func headless(n int) fails os.Exit needs Ambient | go.Foreign {
 	}
 }
 
-// view is the screen: a title and the list.
 func view(f mut ui.Frame[int], s int) {
 	views.Set(views.Get() + 1)
 	ui.Column(f, ui.Plain()) {
@@ -96,7 +79,6 @@ func view(f mut ui.Frame[int], s int) {
 	}
 }
 
-// still is the program's state: nothing changes it.
 func still() Machine[int, int, int] {
 	Machine[int, int, int]{Initial: 0, Step: stay, After: noTimer, Work: noWork, Exit: func(at int) Option[func()] { None }}
 }

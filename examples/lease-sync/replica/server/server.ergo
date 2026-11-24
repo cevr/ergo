@@ -1,14 +1,3 @@
-// Package server is the authority of a source: it keeps the source's log,
-// decides each client's commands in order with the source's Decide, and
-// answers pulls with a delta or a snapshot. A restart folds Evolve over the
-// log and never decides again: the events the clients hold stay the
-// events.
-//
-// Its book is DK2's memory book (domain/memory's Book and Admit, the
-// decision of every log provider), held with the authority's state in one
-// sync.Ref, so the pushes to one source run one at a time, as one
-// database transaction or one gen_server would run them.
-
 import lease-sync/domain
 import lease-sync/domain/memory
 import lease-sync/lease
@@ -18,22 +7,14 @@ import sync
 import time
 import timeout
 
-// stream is the name of the source's stream in its log.
 let stream = "source"
 
-// Book is what the authority holds: the log of facts, the state the
-// applied events give, and the command of each kept id (so the same id
-// with another command is an IDConflict even when its events would be
-// the same).
 type Book[S, C, E, F] {
 	Log      memory.Book[replica.Fact[E, F]],
 	State    S,
 	Commands Map[domain.CommandID, C],
 }
 
-// Server is one source's authority. Tail is how many of the last records
-// a pull is answered from by a delta; a pull from before them gets a
-// snapshot. Its values are copies of one authority.
 type Server[S wire, C comparable, E comparable, F comparable, R] {
 	src    replica.Source[S, C, E, R],
 	decide func(s S, c domain.Envelope[C]) []replica.Fact[E, F],
@@ -42,32 +23,19 @@ type Server[S wire, C comparable, E comparable, F comparable, R] {
 	Tail   int,
 }
 
-// Bells is the long polls that wait for the log to grow: one queue each,
-// which the next push that keeps a record rings once.
 type Bells { Next int, Waiting Map[int, queue.Queue[int]] }
 
-// Start is the authority of src with an empty log. decide is src's
-// Decide with its failure as the fact Refused (Facts, written where the
-// refusal's type is known): the checker does not yet take the value of a
-// one-type error row as that type in a generic argument, so a generic
-// function cannot make the fact itself (a gap of RP1).
-// TODO(lane CK, the unit for types.md Generics 1's Exit[int, Bad]): once a
-// one-type row's value type is that type in a generic argument, Start
-// catches src.Decide's R itself and Facts goes.
 func Start[S wire, C comparable, E comparable, F comparable, R](src replica.Source[S, C, E, R], decide own func(s S, c domain.Envelope[C]) []replica.Fact[E, F], tail int) Server[S, C, E, F, R] {
 	let empty = memory.Book[replica.Fact[E, F]]{Streams: Map[string, []domain.Recorded[replica.Fact[E, F]]]{}, Receipts: Map[domain.CommandID, domain.Receipt]{}}
 	Server[S, C, E, F, R]{src: src, decide: decide, book: sync.NewRef(Book[S, C, E, F]{Log: empty, State: src.Initial, Commands: Map[domain.CommandID, C]{}}), bells: sync.NewRef(Bells{Next: 0, Waiting: Map[int, queue.Queue[int]]{}}), Tail: tail}
 }
 
-// Answer is what a push did: kept the command's record, answered a
-// resend, or refused it as out of order or as a conflict.
 type Kept { Receipt domain.Receipt }
 type Again { Receipt domain.Receipt }
 type Ahead { Expected int }
 type Clash {}
 type Answer = Kept | Again | Ahead | Clash
 
-// Origin is the client part of a command id "seq@origin".
 func Origin(id domain.CommandID) replica.ClientID {
 	let s = string(id)
 	for i, r in s {
@@ -78,7 +46,6 @@ func Origin(id domain.CommandID) replica.ClientID {
 	replica.ClientID("")
 }
 
-// LastSeq is the highest number of origin's commands among records.
 func LastSeq[E](records []domain.Recorded[E], origin replica.ClientID) int {
 	let mut out = 0
 	for r in records {
@@ -90,9 +57,6 @@ func LastSeq[E](records []domain.Recorded[E], origin replica.ClientID) int {
 	out
 }
 
-// Decide is the authority's step for m on b: the resend rule, the order
-// rule, Decide on the current state, Evolve, and the append. A refusal is
-// appended as the fact Refused and changes no state.
 func Decide[S wire, C comparable, E comparable, F comparable, R](src replica.Source[S, C, E, R], decide func(s S, c domain.Envelope[C]) []replica.Fact[E, F], b Book[S, C, E, F], m domain.Envelope[C]) (Answer, Book[S, C, E, F]) {
 	match b.Commands.Get(m.ID) {
 	case Some[C] as c:
@@ -133,8 +97,6 @@ func Decide[S wire, C comparable, E comparable, F comparable, R](src replica.Sou
 	}
 }
 
-// Push is the authority's answer to m, stamped with the time at (the
-// authority's clock): the client's At is a prediction, the record's wins.
 func Push[S wire, C comparable, E comparable, F comparable, R](s Server[S, C, E, F, R], m domain.Envelope[C], at time.Time) domain.Receipt fails replica.OutOfOrder | replica.IDConflict {
 	let stamped = domain.Envelope[C]{..m, At: at}
 	let a = sync.Modify(s.book, func(b Book[S, C, E, F]) (Answer, Book[S, C, E, F]) { Decide(s.src, s.decide, b, stamped) })
@@ -151,19 +113,10 @@ func Push[S wire, C comparable, E comparable, F comparable, R](s Server[S, C, E,
 	}
 }
 
-// Pull is the frame for the client by that has read up to from: the
-// records after from while from is within the last Tail records, else a
-// snapshot of the state with by's last number and by's refusals in the
-// range it skips.
 func Pull[S wire, C comparable, E comparable, F comparable, R](s Server[S, C, E, F, R], by replica.ClientID, from int) replica.Frame[S, E, F] {
 	Frame(s.book.Get(), by, from, s.Tail)
 }
 
-// Await is Pull, but while the log holds nothing after from it waits
-// until a push keeps a record or the time limit passes: the long poll.
-// It registers its bell before it reads the log, and a push rings after
-// it keeps its record, so a record kept while Await starts is never
-// missed. A pull from anywhere else is answered at once.
 func Await[S wire, C comparable, E comparable, F comparable, R](s Server[S, C, E, F, R], by replica.ClientID, from int, limit duration) replica.Frame[S, E, F] needs Scheduler {
 	let bell = queue.New[int](1)
 	let id = sync.Modify(s.bells, func(b Bells) (int, Bells) { (b.Next, Bells{Next: b.Next + 1, Waiting: b.Waiting.Put(b.Next, bell)}) })
@@ -177,8 +130,6 @@ func Await[S wire, C comparable, E comparable, F comparable, R](s Server[S, C, E
 	Pull(s, by, from)
 }
 
-// ring wakes every waiting long poll once: each bell leaves the set as it
-// is rung, so a full bell is never pushed again.
 func ring(bells sync.Ref[Bells]) {
 	let waiting = sync.Modify(bells, func(b Bells) (Map[int, queue.Queue[int]], Bells) { (b.Waiting, Bells{..b, Waiting: Map[int, queue.Queue[int]]{}}) })
 	for bell in waiting {
@@ -189,7 +140,6 @@ func ring(bells sync.Ref[Bells]) {
 	}
 }
 
-// Frame is the pull of by from from on b, with a delta tail of tail.
 func Frame[S, C, E, F](b Book[S, C, E, F], by replica.ClientID, from int, tail int) replica.Frame[S, E, F] {
 	let records = memory.RecordsOf(b.Log, stream)
 	if from >= 0 && from <= len(records) && len(records)-from <= tail {
@@ -211,16 +161,12 @@ func Frame[S, C, E, F](b Book[S, C, E, F], by replica.ClientID, from int, tail i
 	replica.Snapshot[S, F]{At: len(records), State: b.State, LastSeq: LastSeq(records, by), Refused: told}
 }
 
-// Records is the source's log.
 func Records[S wire, C comparable, E comparable, F comparable, R](s Server[S, C, E, F, R]) []domain.Recorded[replica.Fact[E, F]] {
 	memory.RecordsOf(s.book.Get().Log, stream)
 }
 
-// State is the authority's state.
 func State[S wire, C comparable, E comparable, F comparable, R](s Server[S, C, E, F, R]) S { s.book.Get().State }
 
-// Replay is the state Evolve folds from initial over the Did facts of
-// records: what a restarted authority starts from.
 func Replay[S wire, C, E, R, F](src replica.Source[S, C, E, R], records []domain.Recorded[replica.Fact[E, F]]) S {
 	let mut s = src.Initial
 	for r in records {
@@ -235,10 +181,6 @@ func Replay[S wire, C, E, R, F](src replica.Source[S, C, E, R], records []domain
 	s
 }
 
-// The laws of the authority, on the lease pool. pushAll sends ops as
-// commands of two clients, "a" and "b": each op picks a client, a command
-// and an id at, before or after the client's next one, so resends and
-// commands out of order come in any mix.
 func pushAll(ops []int, tail int) Server[lease.Pool, lease.Cmd, lease.Event, lease.Refusal, lease.Refusal] {
 	let s = Start[lease.Pool, lease.Cmd, lease.Event, lease.Refusal, lease.Refusal](leases, Facts, tail)
 	let at = time.Unix(0, 0)
@@ -262,10 +204,6 @@ func pushAll(ops []int, tail int) Server[lease.Pool, lease.Cmd, lease.Event, lea
 
 let leases = replica.Source[lease.Pool, lease.Cmd, lease.Event, lease.Refusal]{Initial: lease.Empty(2), Decide: lease.Decide, Evolve: lease.Evolve, Schema: "lease/1"}
 
-// StateIsLogReplay (A4): after any pushes, the state is Evolve folded over
-// the log's applied events, the positions are 1, 2, … and each client's
-// command numbers are 1, 2, … once each, so a refusal changes no state and
-// a resend or an out-of-order command keeps nothing.
 law StateIsLogReplay(ops []int) {
 	let s = pushAll(ops, 8)
 	let records = Records(s)
@@ -289,9 +227,6 @@ law StateIsLogReplay(ops []int) {
 	State(s) == Replay(leases, records)
 }
 
-// SnapshotIsReplay (A5, with RPO1): a snapshot from any position is the
-// replay of the whole log, the caller's last number in it, and exactly the
-// caller's refusals after the position, none of another client's.
 law SnapshotIsReplay(ops []int, from int, who bool) {
 	let s = pushAll(ops, 0)
 	let records = Records(s)
@@ -317,8 +252,6 @@ law SnapshotIsReplay(ops []int, from int, who bool) {
 	}
 }
 
-// DeltaIsTheTail: a pull from within the last Tail records is a delta of
-// exactly the records after it.
 law DeltaIsTheTail(ops []int, from int) {
 	let s = pushAll(ops, 4)
 	let records = Records(s)
@@ -334,8 +267,6 @@ law DeltaIsTheTail(ops []int, from int) {
 	}
 }
 
-// Facts is lease.Decide with its refusal as a fact: the decide a lease
-// authority is started with.
 func Facts(p lease.Pool, c domain.Envelope[lease.Cmd]) []replica.Fact[lease.Event, lease.Refusal] {
 	let events = lease.Decide(p, c) catch {
 	case lease.Refusal as why:

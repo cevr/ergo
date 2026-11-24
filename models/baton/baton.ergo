@@ -1,8 +1,3 @@
-// The scheduler's baton protocol. Scope: three tasks, started once each.
-// Status: 0 new, 1 ready, 2 running, 3 parked, 4 sleeping, 5 done.
-// A boolean records whether time moved: its absolute value has no bearing
-// on these safety properties. Pick and Target enumerate every task.
-// The mutations are laws in this same scope, not a second test harness.
 type TaskIndex = Root{} | First{} | Second{}
 func index(t TaskIndex) int {
 	match t {
@@ -48,8 +43,6 @@ func safe(w World) bool {
 	if w.Holder >= 0 && w.Status[w.Holder] != 2 { return false }
 	return !w.TickedEnabled && !(w.Deadlock && w.LostWake)
 }
-// A disabled choice is Ignore. All enabled handoffs are signals, so the
-// explorer checks all of them, rather than drawing one at random.
 func step(s State, event Signal, mutant int, witness int) Decision[State, string] {
 	let sig = match event {
 	case Choose as chosen:

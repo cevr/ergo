@@ -1,10 +1,3 @@
-// nb: NO-BUILTINS experiment, NB-CUT's receipt. The language's built-in
-// operations Append and Repeat against the same operation written by a user:
-// bound to Go's builtin by an extern (the user-reachable kernel), and written
-// in plain Ergo over the kernel (cap, copy, a cut, an index write).
-//
-//	nb bench KIND N
-
 import os
 import strconv
 
@@ -12,8 +5,6 @@ extern go append func pushGo[T](xs []T, x T) []T
 extern go cap func room[T](xs []T) int
 extern go copy func copyInto[T](dst *[]T, src []T) int
 
-// push is Append in plain Ergo over the kernel: a cut into the room after
-// xs's length, or a new array twice the size, then an index write.
 func push[T](xs own []T, x own T) []T {
 	let n = len(xs)
 	if n < room(xs) {
@@ -28,7 +19,6 @@ func push[T](xs own []T, x own T) []T {
 	}
 }
 
-// pushInt is push at one type, with no type parameter.
 func pushInt(xs []int, x int) []int {
 	let n = len(xs)
 	if n < room(xs) {
@@ -43,9 +33,6 @@ func pushInt(xs []int, x int) []int {
 	}
 }
 
-// repeat is Repeat in plain Ergo: one array of the full size, then an
-// index write per element. (A copy into a cut of out would write the cut,
-// a value, not out: Ergo has no borrow of a sub-slice.)
 func repeat[T](xs []T, k int) []T {
 	let m = len(xs)
 	let mut out = MakeSlice[T](m * k)[0:m * k]
@@ -57,7 +44,6 @@ func repeat[T](xs []T, k int) []T {
 	out
 }
 
-// repeatAppend is Repeat in plain Ergo with the built-in Append only.
 func repeatAppend[T](xs []T, k int) []T {
 	let mut out = MakeSlice[T](len(xs) * k)
 	for _ in 0..k {
@@ -100,8 +86,6 @@ func benchPlainInt(n int) int {
 	len(xs) + xs[n - 1]
 }
 
-// One unit of the Repeat kinds is one element of the result: n/64 repeats
-// of an 8-element slice 8 times over.
 func benchRepeat(n int, how int) int {
 	let base = []int{1, 2, 3, 4, 5, 6, 7, 8}
 	let mut s = 0

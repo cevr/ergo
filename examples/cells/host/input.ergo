@@ -1,9 +1,3 @@
-// The terminal's input: keys from std term, and taps at a cell (a
-// script's, or a terminal's mouse report when one is read). The host
-// keeps the keyboard focus: Tab moves it in paint order, Enter and space
-// press the focused control, typing goes to the focused Input, and every
-// other key goes to the view's OnKey.
-
 import actor
 import ergo.local/prototype/examples/cells/grid
 import queue
@@ -11,8 +5,6 @@ import term
 import ui
 import ui/layout
 
-// Feed takes one key. It fails ui.Closed at the end of the input and on
-// Ctrl-C (Interrupt), which a raw terminal passes as a key.
 func Feed[E comparable, S, D, F](h mut Host[S, E, D, F], k term.Key) fails ui.Closed | actor.Stopped | ui.BadPatch {
 	match k {
 	case term.Interrupt, term.EndOfInput:
@@ -59,12 +51,10 @@ func Feed[E comparable, S, D, F](h mut Host[S, E, D, F], k term.Key) fails ui.Cl
 	}
 }
 
-// key sends a key to the view's OnKey.
 func key[E comparable, S, D, F](h mut Host[S, E, D, F], name string) fails actor.Stopped | ui.BadPatch {
 	try step(h, ui.KeyDown{Press: ui.KeyPress{Name: name, Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}})
 }
 
-// press presses the focused control, or sends name to OnKey.
 func press[E comparable, S, D, F](h mut Host[S, E, D, F], name string) fails actor.Stopped | ui.BadPatch {
 	match h.focus {
 	case Some[ui.Id[E]] as f:
@@ -81,8 +71,6 @@ func press[E comparable, S, D, F](h mut Host[S, E, D, F], name string) fails act
 	try key(h, name)
 }
 
-// typed types text into the focused Input; with none focused, a space
-// presses the focused control and other text goes to OnKey rune by rune.
 func typed[E comparable, S, D, F](h mut Host[S, E, D, F], text string) fails actor.Stopped | ui.BadPatch {
 	match focusedInput(h) {
 	case Some[ui.Id[E]] as id:
@@ -99,7 +87,6 @@ func typed[E comparable, S, D, F](h mut Host[S, E, D, F], text string) fails act
 	}
 }
 
-// focusedInput is the focused node when it is an Input.
 func focusedInput[S, E, D, F](h mut Host[S, E, D, F]) Option[ui.Id[E]] {
 	match h.focus {
 	case Some[ui.Id[E]] as f:
@@ -119,7 +106,6 @@ func focusedInput[S, E, D, F](h mut Host[S, E, D, F]) Option[ui.Id[E]] {
 	}
 }
 
-// valueOf is the text of the Input id.
 func valueOf[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) string {
 	match h.nodes.Get(id) {
 	case Some[held[E]] as n:
@@ -134,9 +120,6 @@ func valueOf[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) string {
 	}
 }
 
-// moveFocus moves the focus to the next focusable spot in paint order,
-// or the one before with back, from the first (or the last), scrolls it
-// into view and draws again.
 func moveFocus[S, E, D, F](h mut Host[S, E, D, F], back bool) {
 	let mut order = []ui.Id[E]{}
 	for s in h.spots {
@@ -160,9 +143,6 @@ func moveFocus[S, E, D, F](h mut Host[S, E, D, F], back bool) {
 	redraw(h)
 }
 
-// Tap is a press and release at column c, row r: the node the hit test
-// finds there takes the focus when it takes one, and is pressed when it is
-// a control; an Area gets the pointer's Down and Up at the cell's centre.
 func Tap[E comparable, S, D, F](h mut Host[S, E, D, F], c int, r int) fails actor.Stopped | ui.BadPatch {
 	match HitAt(h, c, r) {
 	case Some[ui.Id[E]] as id:
@@ -194,24 +174,16 @@ func Tap[E comparable, S, D, F](h mut Host[S, E, D, F], c int, r int) fails acto
 	}
 }
 
-// zoneOver is the host's hit test of a pointer at x, y in the Area area's
-// box (H5g): the topmost zone below the Area whose box holds the point,
-// and that box in the Area's box; None when no zone does. The composer
-// turns it into the event's ZoneHit.
 func zoneOver[S, E, D, F](h mut Host[S, E, D, F], area spot[E], x float64, y float64) Option[ui.ZoneBox[E]] {
 	let px = area.box.X + float32(x)
 	let py = area.box.Y + float32(y)
 	topZone(h, area, func(b layout.Box) bool { px >= b.X && px < b.X+b.W && py >= b.Y && py < b.Y+b.H })
 }
 
-// zoneAt is zoneOver for a tap at column c, row r: a zone holds the cell
-// when it is drawn there, by the rounding rule (Span), as HitAt is.
 func zoneAt[S, E, D, F](h mut Host[S, E, D, F], area spot[E], c int, r int) Option[ui.ZoneBox[E]] {
 	topZone(h, area, func(b layout.Box) bool { holds(Span(b), c, r) })
 }
 
-// topZone is the last zone below area, in paint order, whose box hit
-// holds, with that box in the Area's box.
 func topZone[S, E, D, F](h mut Host[S, E, D, F], area spot[E], hit func(b layout.Box) bool) Option[ui.ZoneBox[E]] {
 	let mut over Option[ui.ZoneBox[E]] = None
 	for z in h.spots {
@@ -229,8 +201,6 @@ func topZone[S, E, D, F](h mut Host[S, E, D, F], area spot[E], hit func(b layout
 
 func points(v float32) ui.Length { ui.Length(float64(v)) }
 
-// reveal scrolls each Scroll that holds id, outermost first, by whole
-// rows until id's first row shows in it.
 func reveal[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) {
 	for sc in h.spots {
 		match sc.node {
@@ -271,7 +241,6 @@ func reveal[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) {
 	}
 }
 
-// under is whether id is below top in the host's tree.
 func under[S, E, D, F](h mut Host[S, E, D, F], top ui.Id[E], id ui.Id[E]) bool {
 	for k in kidsOf(h, top) {
 		if k == id || under[S, E, D, F](h, k, id) {
@@ -281,7 +250,6 @@ func under[S, E, D, F](h mut Host[S, E, D, F], top ui.Id[E], id ui.Id[E]) bool {
 	false
 }
 
-// Pump takes every fetch result posted so far, without waiting.
 func Pump[E comparable, S, D, F](h mut Host[S, E, D, F]) fails actor.Stopped | ui.BadPatch {
 	for {
 		match h.posted.Poll() {
@@ -293,8 +261,6 @@ func Pump[E comparable, S, D, F](h mut Host[S, E, D, F]) fails actor.Stopped | u
 	}
 }
 
-// Settle waits until no fetch is in flight and every posted result is
-// taken, as ui.Settle does.
 func Settle[E comparable, S, D, F](h mut Host[S, E, D, F]) fails actor.Stopped | ui.BadPatch {
 	for ui.InFlight(&h.session) > 0 || h.posted.Len() > 0 {
 		let ev = h.posted.Pop() catch {
@@ -305,10 +271,8 @@ func Settle[E comparable, S, D, F](h mut Host[S, E, D, F]) fails actor.Stopped |
 	}
 }
 
-// runesOf is the text of each rune of s.
 func runesOf(s string) []string { grid.Runes(s) }
 
-// withoutLast is s without its last rune.
 func withoutLast(s string) string {
 	let rs = runesOf(s)
 	let mut out = ""

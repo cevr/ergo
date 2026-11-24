@@ -1,19 +1,3 @@
-// vt is a minimal terminal emulator without a terminal: it plays recorded
-// terminal output on a screen and prints the screen.
-//
-//	vt replay            play standard input on a 24 × 80 screen; print its
-//	                     history and buffer (each change of style in braces),
-//	                     cursor, pen and title, the parser's tally and
-//	                     the unhandled sequences
-//	vt replay -plain     the same on the reference screen
-//	vt events            parse standard input; print each event and the tally
-//	vt events -tally     parse standard input; print only the tally
-//	vt gen SEED N        print N bytes of generated terminal output
-//
-// This binary is the only place that chooses the providers: the screen
-// (package screen, or package plain with -plain) and the host's standard
-// input, output and arguments.
-
 import io
 import os
 import strconv
@@ -22,19 +6,14 @@ import vt/screen
 import vt/vt
 import vt/traffic
 
-// Usage is the text of a usage failure.
 let Usage = "usage: vt replay [-plain] | vt events [-tally] | vt gen SEED N"
 
-// Chunk is the size of the pieces replay feeds, as a terminal reads.
 let Chunk = 4096
 
-// Size is the screen replay plays on: 24 × 80, with 1 MiB of history.
 let Size = vt.Config{Rows: 24, Cols: 80, Scrollback: 1 << 20}
 
-// Command is what the arguments ask for.
 type Command = Replay{Plain bool} | Events{Each bool} | Gen{Seed int, Size int}
 
-// Parse is the command of args.
 func Parse(args []string) Command fails os.Exit {
 	match (if len(args) == 0 { "" } else { args[0] }, len(args)) {
 	case ("replay", 1):
@@ -58,7 +37,6 @@ func Parse(args []string) Command fails os.Exit {
 	}
 }
 
-// count is the count in text, or a usage failure.
 func count(text string) int fails os.Exit {
 	let n = strconv.Atoi(text) catch {
 	case strconv.Malformed, strconv.OutOfRange:
@@ -70,7 +48,6 @@ func count(text string) int fails os.Exit {
 	n
 }
 
-// PlayOn plays input on the screen s and prints it.
 func PlayOn[S vt.Screen](s mut S, input string) needs Console {
 	let played = vt.Play(s, input, Chunk)
 	for line in vt.Screenshot(s) {
@@ -85,9 +62,6 @@ func PlayOn[S vt.Screen](s mut S, input string) needs Console {
 	}
 }
 
-// PrintEvents parses input in pieces of Chunk bytes, and prints each event's
-// line when each is set, then the tally. The events of every piece are
-// rendered together, so a run of text cut by a piece is one line.
 func PrintEvents(input string, each bool) needs Console {
 	let mut p = vt.NewStream(true)
 	let mut at = 0
@@ -108,7 +82,6 @@ func PrintEvents(input string, each bool) needs Console {
 	Console.Println(vt.TallyText(p.Tally))
 }
 
-// main does what the arguments ask, on the host's arguments and input.
 func main() fails os.Exit needs Console | Ambient {
 	with context { os.Process: os.NewHost(), io.Stdin: io.NewStdin(), io.Stdout: io.NewHost() } {
 		let command = try Parse(os.Process.Args())

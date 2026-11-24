@@ -1,7 +1,3 @@
-// The reference solver's tests: an easy puzzle. ergo test runs the
-// board.Solver laws here, against Solver. Hard puzzles are left out: plain
-// backtracking takes seconds on them.
-
 import sudoku/board
 
 test SolvesEasy {

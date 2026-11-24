@@ -1,15 +1,3 @@
-// Package charts holds plusthree's benchmark scenarios (crates/plusthree-bench,
-// design §10) as Ergo machines, so their cost per event can be set beside
-// plusthree's published counts and a hand-written Go switch.
-//
-// Ergo machines are flat: a state is a union value and a step is an
-// ordinary function. Hierarchy (S3) is a state whose payload is the
-// sub-state, and parallel regions (S4) are a record of one union per
-// region; neither has its own entry, so a step that changes them opens one
-// new entry of the whole machine, as XState's exit and entry of the
-// regions' leaves do here (no entry action or timer in S3 and S4).
-
-// S1: a flat toggle. Press flips Inactive and Active.
 type Light = Inactive{} | Active{}
 
 type Press {}
@@ -25,8 +13,6 @@ func toggle(s Light, e Press) Decision[Light, int] {
 
 type S1 machine[Light, Press] { initial: Inactive, step: toggle }
 
-// S2: one state with a count and a limit. Inc is a targetless transition
-// guarded by count < limit that adds one to the count.
 type Counter { Count int, Limit int }
 
 type Inc {}
@@ -38,13 +24,10 @@ func count(s Counter, e Inc) Decision[Counter, int] {
 	Ignore
 }
 
-// Limit is plusthree's S2 limit, 2^53 - 1: the guard never fails in a run
-// but cannot be folded away.
 func Limit() int { 9007199254740991 }
 
 type S2 machine[Counter, Inc] { initial: Counter{Count: 0, Limit: Limit()}, step: count }
 
-// S3: a.a1.a1x and b.b1.b1x, three levels each; Jump crosses the tree.
 type Tree = A{Mid MidA} | B{Mid MidB}
 
 type MidA { Leaf LeafA }
@@ -68,8 +51,6 @@ func jump(s Tree, e Jump) Decision[Tree, int] {
 
 type S3 machine[Tree, Jump] { initial: A{Mid: MidA{Leaf: A1x}}, step: jump }
 
-// S4: a parallel root with regions r1 (Ra, Rb) and r2 (Rc, Rd); Flip is
-// taken by both regions at once.
 type Region1 = Ra{} | Rb{}
 
 type Region2 = Rc{} | Rd{}
@@ -102,9 +83,6 @@ func flip(s Both, e Flip) Decision[Both, int] {
 
 type S4 machine[Both, Flip] { initial: Both{R1: Ra, R2: Rc}, step: flip }
 
-// S7: PA and PB, each with a timer of one second to the other. The runner
-// owns the timer: an Enter opens a new entry, whose timer it arms; the
-// timer of the entry that ended is dropped.
 type Phase = PA{} | PB{}
 
 type Due {}
@@ -124,8 +102,6 @@ func second(s Phase) Option[Timeout[Due]] {
 
 type S7 machine[Phase, Due] { initial: PA, step: swap, after: second }
 
-// The probes: 0 in the first state of S1, S3 and S7, else 1; S2's count;
-// S4's bit 0 when r1 is in Rb and bit 1 when r2 is in Rd.
 func LightProbe(s Light) int {
 	match s {
 	case Inactive:
@@ -169,8 +145,6 @@ func PhaseProbe(s Phase) int {
 	}
 }
 
-// Step functions, for the direct loop: the step and machines.Next, with no
-// runner.
 func Toggle(s Light, e Press) Decision[Light, int] { toggle(s, e) }
 
 func CountStep(s Counter, e Inc) Decision[Counter, int] { count(s, e) }

@@ -1,25 +1,15 @@
-// Package syntax reads the text of calc into an ast.Expr: Lex cuts it
-// into tokens and Parse builds the tree by precedence climbing. Each
-// failure names the column where it is, from 1.
-
 import calc/ast
 import slices
 import strings
 import utf8
 
-// Token is a word of the source and its column.
 type Token = IntTok{Text string, At int} | NameTok{Name string, At int} | SymTok{Sym string, At int} | EndTok{At int}
 
-// BadChar is a character that starts no token.
 type BadChar { At int, Char string }
 
-// symbols are the tokens of two characters, then of one.
 let pairs = []string{"==", "&&", "||"}
 let singles = []string{"+", "-", "*", "/", "%", "<", "!", "(", ")", "="}
 
-// Lex is the tokens of src, ended by EndTok. Spaces and tabs separate
-// tokens. A number is a run of digits; a minus before it is a token of
-// its own, which Parse joins to it.
 func Lex(src string) []Token fails BadChar {
 	let mut toks = []Token{}
 	let mut i = 0
@@ -46,7 +36,6 @@ func Lex(src string) []Token fails BadChar {
 		}
 		let sym = symbolAt(src, i)
 		if sym == "" {
-			// The character is its whole UTF-8 sequence, or one invalid byte.
 			let size = utf8.DecodeRuneInString(strings.Slice(src, i, len(src))).Size
 			return BadChar{At: start + 1, Char: strings.Slice(src, i, i+size)}
 		}
@@ -56,8 +45,6 @@ func Lex(src string) []Token fails BadChar {
 	toks.Append(EndTok{At: len(src) + 1})
 }
 
-// ColumnsIncrease: the tokens of a text stand in order, each after the
-// one before it, and the end after them all.
 law ColumnsIncrease(src string) {
 	let toks = Lex(src) catch {
 	case BadChar:
@@ -73,7 +60,6 @@ law ColumnsIncrease(src string) {
 	last == len(src)+1
 }
 
-// symbolAt is the symbol that starts at byte i of src, or "".
 func symbolAt(src string, i int) string {
 	if i+2 <= len(src) {
 		let two = strings.Slice(src, i, i+2)
@@ -88,7 +74,6 @@ func symbolAt(src string, i int) string {
 	""
 }
 
-// At is the column of t.
 func At(t Token) int {
 	match t {
 	case IntTok as n:
@@ -102,7 +87,6 @@ func At(t Token) int {
 	}
 }
 
-// Describe is how an error names t.
 func Describe(t Token) string {
 	match t {
 	case IntTok as n:

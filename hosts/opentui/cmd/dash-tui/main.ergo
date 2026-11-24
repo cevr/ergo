@@ -1,21 +1,3 @@
-// dash-tui is examples/dash-gui in a terminal: the example's dashboard app
-// and view (a required Ergo module, hosts/opentui/go.mod) on the OpenTUI
-// driver. It is the only place that chooses: the seeded synthetic sensors,
-// and the terminal and the live clock, or, with -headless, a screen with
-// no terminal that plays a scene script from standard input and prints
-// what the example's own `dash-gui scene` prints.
-//
-//	dash-tui [-seed S]                       run in the terminal (Ctrl+C quits)
-//	dash-tui -headless [-seed S] [-frames N] play the script
-//
-// The view animates, so the driver steps a frame each period while it
-// does, and each frame the app takes a Next. Headless, the frames are the
-// script's: `frames N` moves the driver's time N frames of a 120th of a
-// second (each one a Tick), with the notes each frame makes after it;
-// `tap LABEL` clicks the button; `show` prints the screen's text nodes.
-// -frames N moves N frames before the script. shot, the scene's
-// screenshot of ui.TestHost, is not a terminal command.
-
 import actor
 import ergo.local/prototype/examples/dashgui/feed
 import dash ergo.local/prototype/examples/dashgui/screen
@@ -36,13 +18,10 @@ import ui
 
 let Usage = "usage: dash-tui [-headless [-frames N]] [-seed S]"
 
-// Cols and Lines are the headless screen: dash-gui's window of 900 by
-// 1400 DIPs at 8 by 16 DIPs a cell (the twelve panels in a column).
 let Cols = 113
 
 let Lines = 88
 
-// opts is what the arguments chose.
 type opts { headless bool, seed int, frames int }
 
 func parse(args []string) opts fails os.Exit {
@@ -85,7 +64,6 @@ func main() fails os.Exit needs Ambient | go.Foreign {
 	with context { Scheduler: NewLiveScheduler(), term.Terminal: term.NewHost(), feed.Sensors: synth.Bank{Seed: o.seed} } {
 		let a = actor.StartMachine(machines.Start(dash.App{}, feed.NewBoard()), 8, func(n []feed.Notice) {})
 		tui.RunTerminal(a, dash.View, tui.DefaultOptions()) catch {
-		// ergo-lint-disable-next-line silent-catch -- the app stopped: the program ends as the example's own binary does
 		case actor.Stopped:
 		case term.NotTerminal:
 			return os.Exit{Code: 1, Message: "dash-tui: standard input is not a terminal (try -headless)"}
@@ -97,8 +75,6 @@ func main() fails os.Exit needs Ambient | go.Foreign {
 	}
 }
 
-// headless plays the scene script on standard input through a screen with
-// no terminal and prints what the scene prints.
 func headless(o opts) fails os.Exit needs Ambient | go.Foreign {
 	let input = io.NewStdin().ReadAll() catch {
 	case io.ReadFailed:
@@ -166,8 +142,6 @@ func headless(o opts) fails os.Exit needs Ambient | go.Foreign {
 					out.Println("? \"" + l + "\": want frames, tap, show or shot")
 				}
 			}
-			// The board's queues are made fresh each frame and never ended, so
-			// the app's step cannot fail with queue.Closed.
 			a.Stop() catch {
 			case queue.Closed:
 			}
@@ -180,8 +154,6 @@ func headless(o opts) fails os.Exit needs Ambient | go.Foreign {
 	}
 }
 
-// run moves the driver's time n frames, a Tick each, and prints the notes
-// each frame makes after it.
 func run[D, F](d mut tui.Driver[dash.Dash, dash.Signal, D, F], n int, notes sync.Ref[[]feed.Notice], out io.Host) fails os.Exit needs go.Foreign {
 	for _ in 0..n {
 		tui.Advance(d, script.Period) catch {

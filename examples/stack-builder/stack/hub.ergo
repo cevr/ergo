@@ -2,22 +2,15 @@ import actor
 import machines
 import strings
 
-// Library is the library as pages of parts.
 type Library { Pages [][]Part }
 
-// From is where an editor was opened from: the hub goes back there when
-// the editor ends (history as data).
 type From = FromList{Page int} | FromSearch{Query string, Page int}
 
-// Screen is what the hub shows. Editing keeps the open editor's host,
-// which the entry's work fills with the editor.
 type Screen =
 	| Browsing{Page int}
 	| Searching{Query string, Page int}
 	| Editing{Part Part, From From, Editor actor.Host[EditActor]}
 
-// HistoryRestores: an editor opened from a page or a search, and left
-// with Back or with an added unit, returns the hub to that page or search.
 law HistoryRestores(page int, i int, query string, fromSearch bool, add bool) {
 	let m = fixture()
 	let from Screen = if fromSearch { Searching{Query: query, Page: small(page) % 2} } else { Browsing{Page: small(page) % 2} }
@@ -47,7 +40,6 @@ func small(n int) int {
 	if c < 0 { -c } else { c }
 }
 
-// fixture is a library of two pages with a composite of two slots.
 func fixture() Library {
 	let a = Part{Name: "a", Size: 100, Slots: []Slot{}}
 	let b = Part{Name: "b", Size: 200, Slots: []Slot{}}
@@ -79,13 +71,8 @@ func sameScreen(a Screen, b Screen) bool {
 	}
 }
 
-// Hub is the hub's state: the library, the plan and the screen (a record
-// with a union field: the screen is a region of the state). A machine
-// takes a record state as a union of one variant.
 type Hub { Library Library, Units []Unit, Screen Screen }
 
-// BackChangesNothing: an editor that ends with Back leaves the plan as
-// it was; one that adds a unit adds exactly that unit.
 law BackChangesNothing(ns []int, n int, text string, add bool) {
 	let plan = basketOf(ns)
 	let h = Hub{Library: fixture(), Units: plan, Screen: Editing{Part: fixture().Pages[0][0], From: FromList{Page: 0}, Editor: actor.NewHost[EditActor]()}}
@@ -117,8 +104,6 @@ func basketAfter(d Decision[Hub, Plan]) []Unit {
 	}
 }
 
-// EditorOpensOnlyFromAList: no hub signal on any screen leaves the hub in
-// an Editing screen it did not open from Browsing or Searching.
 law EditorOpensOnlyFromAList(n int, m int, text string) {
 	let s = screenAt(n, text)
 	let h = Hub{Library: fixture(), Units: []Unit{}, Screen: s}
@@ -162,7 +147,6 @@ law EditorOpensOnlyFromAList(n int, m int, text string) {
 	}
 }
 
-// screenAt is a hub screen picked by n.
 func screenAt(n int, text string) Screen {
 	let k = small(n)
 	match k {
@@ -186,17 +170,14 @@ type HubSignal =
 	| UnitAdded{L Unit}
 	| EditorBack{}
 
-// Plan is the hub's end: the plan and its total.
 type Plan { Units []Unit, Total int }
 
 type Builder machine[Hub, HubSignal] { initial: Start, step: Step, work: hubWork }
 
-// HubActor is the hub's address (an alias, as EditActor is).
 type HubActor = actor.Actor[Hub, HubSignal, Decision[Hub, Plan]]
 
 func Start(m Library) Hub { Hub{Library: m, Units: []Unit{}, Screen: Browsing{Page: 0}} }
 
-// Find is the parts of the library whose name holds the query.
 func Find(m Library, query string) []Part {
 	let mut hits = []Part{}
 	for page in m.Pages {
@@ -209,7 +190,6 @@ func Find(m Library, query string) []Part {
 	hits
 }
 
-// Total is the size of the units.
 func Total(units []Unit) int {
 	let mut n = 0
 	for l in units {
@@ -218,7 +198,6 @@ func Total(units []Unit) int {
 	n
 }
 
-// back is the screen an editor opened from.
 func back(f From) Screen {
 	match f {
 	case FromList as m:
@@ -232,7 +211,6 @@ func show(h Hub, s Screen) Decision[Hub, Plan] { Stay[Hub]{Next: Hub{..h, Screen
 
 func open(h Hub, s Screen) Decision[Hub, Plan] { Enter[Hub]{Next: Hub{..h, Screen: s}} }
 
-// pick opens the editor of the i-th of parts.
 func pick(h Hub, parts []Part, i int, from From) Decision[Hub, Plan] {
 	if i < 0 || i >= len(parts) {
 		return Reject
@@ -240,7 +218,6 @@ func pick(h Hub, parts []Part, i int, from From) Decision[Hub, Plan] {
 	open(h, Editing{Part: parts[i], From: from, Editor: actor.NewHost[EditActor]()})
 }
 
-// Step is the hub's step: a match on the screen region and the signal.
 func Step(h Hub, e HubSignal) Decision[Hub, Plan] {
 	match (h.Screen, e) {
 	case (Browsing as b, Next):
@@ -284,7 +261,6 @@ func Step(h Hub, e HubSignal) Decision[Hub, Plan] {
 	}
 }
 
-// toHub is an editor's end as a hub signal.
 func toHub(o EditOut) HubSignal {
 	match o {
 	case Added as a:
@@ -294,8 +270,6 @@ func toHub(o EditOut) HubSignal {
 	}
 }
 
-// hubWork: Editing hosts the part's editor, a child of the entry; the
-// same Editor machine is a child of the hub and of an editor.
 func hubWork(h Hub) Option[machines.Work[HubSignal, Scheduler]] {
 	match h.Screen {
 	case Editing as ed:

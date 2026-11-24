@@ -1,5 +1,3 @@
-// Package domain states the download contracts. Connections are owned
-// resources; a fetch only lends one while it reads.
 import machines
 
 type Offline { ID int }
@@ -26,7 +24,6 @@ type Conn {
 type Fetcher {
 	Open(id int) Conn fails Offline,
 
-	// Opening a connection never changes which download it names.
 	law KeepsNumber(id int) {
 		let c = Open(id) catch {
 		case Offline:
@@ -36,8 +33,6 @@ type Fetcher {
 	},
 }
 
-// A limiter is a resource shared by structured lends, not a global
-// registry. Its owner outlives all the workers that borrow it.
 type Limiter {
 	..Closer,
 	Admit() bool,

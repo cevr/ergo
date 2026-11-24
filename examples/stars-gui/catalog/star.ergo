@@ -1,16 +1,6 @@
-// Package catalog is the model of a star table: the stars, their columns
-// and cells, the order a view shows them in, the edits a cell takes, and
-// the Table machine that a script or a window drives. It is pure Ergo: the
-// text of a catalogue comes from the Shelf contract (shelf.ergo), whose
-// providers live in packages named after their dependency.
-
 import strconv
 import strings
 
-// Star is one row of the catalogue. The numbers are integers in the
-// column's unit, so a cell's text is exact: Magnitude in hundredths,
-// Distance in tenths of a light year, Ascension in minutes of time (0 to
-// 1439), Declination in tenths of a degree (-900 to 900).
 type Star {
 	Name          string,
 	Constellation string,
@@ -22,15 +12,12 @@ type Star {
 	Planets       int,
 }
 
-// Column is one column of the table.
 type Column = Name{} | Constellation{} | Magnitude{} | Distance{} | Class{} | Ascension{} | Declination{} | Planets{}
 
-// Columns is every column, in the table's order.
 func Columns() []Column {
 	[]Column{Name, Constellation, Magnitude, Distance, Class, Ascension, Declination, Planets}
 }
 
-// ColumnName is the name a script and a header use for c.
 func ColumnName(c Column) string {
 	match c {
 	case Name:
@@ -52,7 +39,6 @@ func ColumnName(c Column) string {
 	}
 }
 
-// ColumnOf is the column a name names, or None.
 func ColumnOf(name string) Option[Column] {
 	for c in Columns() {
 		if ColumnName(c) == name {
@@ -62,11 +48,8 @@ func ColumnOf(name string) Option[Column] {
 	None
 }
 
-// Cell is the value of one column of one star, as the table shows and
-// orders it. A column's cells are all of one variant.
 type Cell = Text{Value string} | Fixed{Value int, Places int} | Hours{Minutes int} | Count{Value int}
 
-// CellOf is the cell of s in column c.
 func CellOf(s Star, c Column) Cell {
 	match c {
 	case Name:
@@ -88,8 +71,6 @@ func CellOf(s Star, c Column) Cell {
 	}
 }
 
-// CellText is the text of a cell: a text as it is, a fixed-point number
-// with its places, a right ascension as 05h14m, a count in decimal.
 func CellText(c Cell) string {
 	match c {
 	case Text as t:
@@ -103,8 +84,6 @@ func CellText(c Cell) string {
 	}
 }
 
-// CompareCells orders two cells: texts by their bytes, numbers by value.
-// Cells of two variants, which one column never holds, order by variant.
 func CompareCells(a Cell, b Cell) int {
 	match (a, b) {
 	case (Text as x, Text as y):
@@ -120,7 +99,6 @@ func CompareCells(a Cell, b Cell) int {
 	}
 }
 
-// rank is the place of a cell's variant in Cell.
 func rank(c Cell) int {
 	match c {
 	case Text:
@@ -144,7 +122,6 @@ func compareInts(a int, b int) int {
 	0
 }
 
-// FixedText is v with places decimal places: FixedText(-146, 2) is "-1.46".
 func FixedText(v int, places int) string {
 	let a = if v < 0 { -v } else { v }
 	let scale = tens(places)
@@ -156,7 +133,6 @@ func FixedText(v int, places int) string {
 	whole + "." + strings.PadLeft(strconv.Itoa(a%scale), places, '0')
 }
 
-// tens is 10 to the power n.
 func tens(n int) int {
 	let mut t = 1
 	for _ in 0..n {

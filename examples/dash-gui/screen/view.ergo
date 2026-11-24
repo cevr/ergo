@@ -1,18 +1,12 @@
-// The view: a column of the frame's number, one block per panel (its line,
-// its buttons, its canvas), and the queues' drop counts. The panel lines
-// are panel.Describe's, so the screen's text is the headless driver's.
-
 import ergo.local/prototype/examples/dashgui/feed
 import ergo.local/prototype/examples/dashgui/panel
 import slices
 import strings
 import ui
 
-// Width and Height are a panel canvas's size, in pixels.
 let Width = 256
 let Height = 64
 
-// View shows d and asks the host for frames.
 func View(f mut ui.Frame[Signal], d Dash) {
 	ui.Animate(f, func(at duration) Signal { Next })
 	let b = d.Board
@@ -65,13 +59,6 @@ func policyText(p feed.Policy) string {
 	}
 }
 
-// Draw paints panel s at frame f: a chart's columns as one stroke whose
-// subpaths run from each column's least to its greatest sample, a spark
-// line as one stroke, a gauge as a track and a bar to its eased value, a
-// heat strip as bins whose alpha is their share, a log as one stroke of a
-// tick at each entry's value. One stroke a panel, not one a column, keeps
-// a frame's paint list to a few ops. Every coordinate is a whole number of
-// pixels, so the paint list is exact.
 func Draw(p mut ui.Paint, s panel.State, f int) {
 	let ink = inkOf(s)
 	match panel.PanelOf(s).View {
@@ -123,7 +110,6 @@ func Draw(p mut ui.Paint, s panel.State, f int) {
 	}
 }
 
-// y is a sample's height on a canvas: 0 at the bottom, Top at the top.
 func y(v int) float64 { px(Height - v*Height/(panel.Top+1)) }
 
 func px(n int) float64 { float64(n) }
@@ -131,7 +117,6 @@ func px(n int) float64 { float64(n) }
 let track = ui.Color{R: 40, G: 40, B: 48, A: 255}
 let alarm = ui.Color{R: 220, G: 60, B: 40, A: 255}
 
-// inkOf is a panel's colour by mode: green live, amber paused, grey stale.
 func inkOf(s panel.State) ui.Color {
 	match s {
 	case panel.Live:

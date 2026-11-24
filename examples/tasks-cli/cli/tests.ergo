@@ -1,14 +1,9 @@
-// Run's tests drive the command line over a memory.Board, an io.Input and
-// an io.Recorder, with no host (the laws run in laws.ergo).
-
 import io
 import os
 import strings
 import taskscli/memory
 import taskscli/tasks
 
-// ran is the output of Run on args with input on standard input, over
-// board, and "exit CODE: MESSAGE" when it fails.
 func ran(board memory.Board, input string, args []string) string {
 	let out = io.NewRecorder()
 	with context { tasks.Board: board, io.Stdout: out, io.Stdin: io.Input{Text: input} } {

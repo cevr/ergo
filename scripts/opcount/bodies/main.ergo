@@ -1,10 +1,3 @@
-// bodies is NP4f's count of a moved std function (np4f-plan §6.1): `bodies
-// KIND N` calls the std function KIND names N times and prints a checksum.
-// Built once at the base (the old extern) and once at the head (the import
-// go call or the Ergo body), the two binaries run the same loop, so the
-// slope of their instructions between two sizes is the cost of one call of
-// the old body and of the new one (README.md).
-
 import atomic
 import base64
 import bits

@@ -1,7 +1,3 @@
-// The generators build documents from Random; Samples binds Random to
-// rand.Seeded(seed), so the laws that take a seed replay from it: a
-// generated Doc is seldom Printable.
-
 import rand
 
 let keys = []string{"a", "b", "name", "port", "x-y", "k_1", "9"}
@@ -11,7 +7,6 @@ let ints = []int{0, 1, -1, 42, 1000000, 9223372036854775807, -922337203685477580
 
 func at0() Pos { Pos{Line: 0, Column: 0} }
 
-// GenValue is a value, with arrays nested at most depth deep.
 func GenValue(depth int) Value needs Random {
 	match Random.IntN(if depth > 0 { 4 } else { 3 }) {
 	case 0:
@@ -29,7 +24,6 @@ func GenValue(depth int) Value needs Random {
 	}
 }
 
-// GenTable is a table named name with distinct keys.
 func GenTable(name string, many bool) Table needs Random {
 	let mut entries = []Entry{}
 	for k in keys {
@@ -40,8 +34,6 @@ func GenTable(name string, many bool) Table needs Random {
 	Table{Name: name, Many: many, At: at0(), Entries: entries}
 }
 
-// Gen is a document: a root, at most one [name] of each name, and some
-// [[upstream]] elements.
 func Gen() Doc needs Random {
 	let mut tables = []Table{}
 	for n in names {
@@ -55,7 +47,6 @@ func Gen() Doc needs Random {
 	Doc{Root: GenTable("", false), Tables: tables}
 }
 
-// Sample is the document Gen builds from seed.
 func Sample(seed int) Doc {
 	with context { Random: rand.Seeded(uint64(seed)) } {
 		Gen()

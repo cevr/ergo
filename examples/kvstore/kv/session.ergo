@@ -3,9 +3,6 @@ import pace
 import strconv
 import strings
 
-// Exec runs c on the Store and is the lines that answer it. A key that
-// holds no value is an answer, not a failure: a session goes on after it.
-// Only a broken store ends the session.
 func Exec(c Command) []string fails Broken needs Store {
 	match c {
 	case Put as p:
@@ -42,8 +39,6 @@ func Exec(c Command) []string fails Broken needs Store {
 	}
 }
 
-// Answer is the lines that answer one line of a session: Exec's, or the
-// text of a line that Parse refuses.
 func Answer(line string) []string fails Broken needs Store {
 	let c = Parse(line) catch {
 	case Unknown as u:
@@ -54,11 +49,6 @@ func Answer(line string) []string fails Broken needs Store {
 	try Exec(c)
 }
 
-// Session answers each line of standard input on standard output, until
-// the input ends. A broken store ends it. Each line is one request: once
-// it is answered, Session marks a pacing edge, where the request's own
-// garbage is dead, so the provider main chose may collect between
-// requests and never inside one (std pace).
 func Session() fails Broken needs Store | io.Stdin | io.Stdout | pace.Pacing {
 	for line in io.Stdin.Lines() {
 		for out in try Answer(line) {
@@ -68,7 +58,6 @@ func Session() fails Broken needs Store | io.Stdin | io.Stdout | pace.Pacing {
 	}
 }
 
-// One answers the command line args, joined by spaces, as one line.
 func One(args []string) fails Broken needs Store | io.Stdout {
 	for out in try Answer(strings.Join(args, " ")) {
 		io.Stdout.Println(out)

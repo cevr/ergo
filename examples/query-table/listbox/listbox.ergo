@@ -1,31 +1,11 @@
-// Package listbox is a list box as a machine: a button that opens a list
-// of Count items, one of them active while the list is open. It knows no
-// table, so it can serve any list of choices (SP1's examples/kit when that
-// lands). The step's output is Selected and a Focus
-// of the button, and the parent matches them.
-
-// Box is the list box: how many items it lists, whether the list is open,
-// and the active item while it is.
 type Box { Count int, Open bool, Active int }
 
-// New is a closed list box of count items.
 func New(count int) Box { Box{Count: count, Open: false, Active: 0} }
 
-// Signal is what the list box reads: its button pressed (with the item
-// selected now, which an opening list makes active), the active item
-// moved by some items or to an end, an item hovered or picked, and the
-// list dismissed (Escape, or a press outside it).
 type Signal = Pressed{Selected int} | Moved{By int} | Ended{Last bool} | Hovered{Index int} | Picked{Index int} | Dismissed{}
 
-// Effect is what the list box asks of its parent: an item selected, and
-// the focus back on its button.
 type Effect = Selected{Index int} | Focus{}
 
-// Step is the list box's transition. Pressing the button opens the list
-// at the selected item or shuts it; while it is open, the arrows and the
-// ends move the active item within the list, and a pick selects the item,
-// shuts the list and gives the focus back, as Escape does without a
-// selection. A shut list takes nothing but its button.
 func Step(b Box, sig Signal) Decision[Box, []Effect] {
 	match sig {
 	case Pressed as p:
@@ -61,7 +41,6 @@ func Step(b Box, sig Signal) Decision[Box, []Effect] {
 	}
 }
 
-// within is i kept in b's list.
 func within(b Box, i int) int {
 	if i < 0 {
 		return 0
@@ -72,7 +51,6 @@ func within(b Box, i int) int {
 	i
 }
 
-// Listbox is the list box as a machine; its input is the count of items.
 type Listbox machine[Box, Signal] {
 	initial: New,
 	step:    Step,
@@ -111,8 +89,6 @@ func signalOf(op int, count int) Signal {
 	}
 }
 
-// ActiveStaysInTheList: over drawn signals, an open list's active item is
-// always one of its items, whatever the signals point at.
 law ActiveStaysInTheList(size int where 1 <= size && size <= 6, ops []int) {
 	let mut b = New(size)
 	for o in ops {
@@ -124,10 +100,6 @@ law ActiveStaysInTheList(size int where 1 <= size && size <= 6, ops []int) {
 	true
 }
 
-// OnlyAPickSelects: over drawn signals, a step selects exactly when it
-// picks an item of the open list, and then it selects that item, shuts
-// the list and gives the focus back; Escape on an open list only gives
-// the focus back; nothing else asks anything.
 law OnlyAPickSelects(size int where 1 <= size && size <= 6, ops []int) {
 	let mut b = New(size)
 	for o in ops {

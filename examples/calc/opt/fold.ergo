@@ -1,20 +1,10 @@
-// Package opt rewrites an expression into a smaller one with the same
-// meaning. Optimizer is its contract, with the laws every provider keeps;
-// Folder folds constants and Keep changes nothing.
-
 import calc/ast
 import calc/eval
 import calc/typing
 
-// Optimizer rewrites an expression. A rewrite of a well-typed expression
-// has its type and its meaning: the same value, or the same kind of
-// failure. A division by zero stays a division by zero, so 0 * (1 / 0)
-// does not become 0.
 type Optimizer {
 	Optimize(e ast.Expr) ast.Expr,
 
-	// The laws hold for e and the samples of seed, half of them
-	// well-typed (a generated Expr seldom is).
 	law PreservesMeaning(e ast.Expr, seed int) {
 		for x in ast.Samples(e, seed) {
 			let _ = typing.Check(x) catch {
@@ -46,32 +36,20 @@ type Optimizer {
 	},
 }
 
-// Folder is the Optimizer that folds constants.
 type Folder {} implements Optimizer
 
 func Optimize(_ Folder, e ast.Expr) ast.Expr { Fold(e) }
 
-// Keep is the Optimizer that changes nothing.
 type Keep {} implements Optimizer
 
 func Optimize(_ Keep, e ast.Expr) ast.Expr { e }
 
-// Consts is what the folder knows of the variables in scope, innermost
-// first: the literal a let bound, or None for a let of a value it does
-// not know, which hides an outer one of the name.
 type Consts = Nothing | Known{Name string, Lit Option[ast.Expr], Outer Consts}
 
 type Nothing {}
 
-// Fold is e with its constants folded, bottom up, in one pass:
-// operators on literals, the identities x + 0, x - 0, x * 1, true && x,
-// x && true, false || x and x || false, the absorbing false && x and
-// true || x, double negation, an if on a literal, and a let of a literal,
-// whose value replaces the variable. It never removes a part that can
-// fail: x * 0 stays, and so does a division by a literal zero.
 func Fold(e ast.Expr) ast.Expr { fold(e, Nothing) }
 
-// FoldIsIdempotent: folding a folded expression changes nothing.
 law FoldIsIdempotent(e ast.Expr, seed int) {
 	for x in ast.Samples(e, seed) {
 		if Fold(Fold(x)) != Fold(x) {
@@ -81,8 +59,6 @@ law FoldIsIdempotent(e ast.Expr, seed int) {
 	true
 }
 
-// FoldNeverGrows: a folded expression has at most the nodes of the
-// expression.
 law FoldNeverGrows(e ast.Expr, seed int) {
 	for x in ast.Samples(e, seed) {
 		if ast.Size(Fold(x)) > ast.Size(x) {
@@ -142,7 +118,6 @@ func fold(e ast.Expr, k Consts) ast.Expr {
 	}
 }
 
-// foldBin is the operator op on the folded operands l and r.
 func foldBin(op ast.Op, l ast.Expr, r ast.Expr) ast.Expr {
 	match (op, l, r) {
 	case (ast.And, ast.BoolLit{V: true}, _), (ast.Or, ast.BoolLit{V: false}, _):
@@ -160,8 +135,6 @@ func foldBin(op ast.Op, l ast.Expr, r ast.Expr) ast.Expr {
 	}
 }
 
-// constant is op on l and r folded to a literal when both are literals
-// and the operation does not fail; else the operation as it is.
 func constant(op ast.Op, l ast.Expr, r ast.Expr) ast.Expr {
 	let keep = ast.Bin{Op: op, L: l, R: r}
 	match (valueOf(l), valueOf(r)) {
@@ -176,7 +149,6 @@ func constant(op ast.Op, l ast.Expr, r ast.Expr) ast.Expr {
 	}
 }
 
-// valueOf is the value of a literal.
 func valueOf(e ast.Expr) Option[eval.Value] {
 	match e {
 	case ast.Num as n:
@@ -188,7 +160,6 @@ func valueOf(e ast.Expr) Option[eval.Value] {
 	}
 }
 
-// literal is the literal of v.
 func literal(v eval.Value) ast.Expr {
 	match v {
 	case eval.IntV as i:
@@ -198,7 +169,6 @@ func literal(v eval.Value) ast.Expr {
 	}
 }
 
-// known is the literal the innermost let of name bound, if k knows it.
 func known(k Consts, name string) Option[ast.Expr] {
 	let mut at = k
 	for {

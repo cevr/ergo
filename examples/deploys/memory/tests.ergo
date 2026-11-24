@@ -1,6 +1,3 @@
-// ergo test runs the deploys.Store laws here, against Table (NewTable);
-// these tests run the domain's Create and Apply over it.
-
 import deploys/deploys
 import task
 
@@ -25,7 +22,6 @@ test AnInvalidDraftAddsNothing {
 	}
 }
 
-// moved is the status of the deploy after Apply, or the failure's text.
 func moved(id string, e deploys.Event) string needs deploys.Store {
 	let o = deploys.Apply(id, e) catch {
 	case deploys.NotFound as n:
@@ -49,8 +45,6 @@ test ApplyFollowsTheLifecycle {
 	}
 }
 
-// created is the ID of the deploy of service that Create added to t, or
-// "" when Create refused it.
 func created(t Table, service string) string {
 	with context { deploys.Store: t } {
 		let o = deploys.Create(deploys.Draft{Service: service, Units: []deploys.Unit{small}}) catch {
@@ -61,10 +55,6 @@ func created(t Table, service string) string {
 	}
 }
 
-// TwoCreatesAtOnceBothLand: two tasks that create at once on one Table
-// both get a deploy, under two IDs, as a server that answers two POSTs
-// at once must. The explore leg (explored) runs it under every order of
-// one preemption, where both read the count before either adds.
 test TwoCreatesAtOnceBothLand {
 	let t = NewTable()
 	let a = task.Go() { created(t, "web") }

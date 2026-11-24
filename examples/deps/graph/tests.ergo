@@ -1,6 +1,3 @@
-// The graph's tests: examples at string nodes. The laws, at int nodes, run
-// under ergo test.
-
 import strings
 
 func e(from string, to string) Edge[string] { Edge[string]{From: from, To: to} }
@@ -44,7 +41,6 @@ test PathIsShortest {
 	}
 }
 
-// A graph with an edge both ways between two nodes has no order.
 test BackEdgeIsACycle(a int, b int) {
 	if a == b {
 		return

@@ -1,6 +1,3 @@
-// ergo test runs the quiz.Sets laws here, against Shelf; these two tests
-// call the laws' functions again on the program's own shelf.
-
 import quiz/quiz
 
 test ShelfSetsPlay {

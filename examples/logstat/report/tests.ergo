@@ -1,6 +1,3 @@
-// The report's tests: a summary in each style, an empty log, and Go's
-// escapes. The laws run under ergo test.
-
 import logstat/access
 import logstat/stats
 

@@ -1,7 +1,3 @@
-// Package script plays a script of clicks on the screen of the list of
-// counters (stage b), on std ui's test host, and shows the screen after
-// each click.
-
 import actor
 import counterlist/rows
 import counterlist/screen
@@ -12,28 +8,12 @@ import strings
 import time
 import ui
 
-// BadLine is a line the script cannot read.
 type BadLine { Line int, Why string }
 
-// Line is one line of a script: a list to start from, a click, or a count
-// of the click before it.
 type Line = Given{Counts []int} | Click{Act ui.Act, Says string} | Stats
 
-// Stats is the line `stats`.
 type Stats {}
 
-// Read reads the lines of a script. A line is one of:
-//   - `given C...`: start again from rows with the counts C, keys 0 up, as
-//     a scene's given; with no given first, the script starts from the
-//     machine's initial list;
-//   - `add`: click the add button;
-//   - `inc K`, `dec K`, `remove K`: click +, - or Remove within the row
-//     named counter-K;
-//   - `press LABEL`: click the one button named LABEL, and `press first
-//     LABEL` the first of them, in screen order;
-//   - `stats`: print the work of the click before it.
-//
-// A blank line or a line that starts with # is skipped.
 func Read(lines []string) []Line fails BadLine {
 	let mut out = []Line{}
 	for i, line in lines {
@@ -102,18 +82,10 @@ func button(label string) ui.Locator { ui.WithRole{Role: ui.Button, Name: label}
 
 func click(at ui.Locator, says string) Line { Click{Act: ui.ClickOn{At: at}, Says: says} }
 
-// Host is the list on the test host.
 type Host = ui.TestHost[rows.Rows, rows.Signal, Decision[rows.Rows, Never]]
 
-// App is the list's actor.
 type App = actor.Actor[rows.Rows, rows.Signal, Decision[rows.Rows, Never]]
 
-// Run reads the script from io.Stdin and plays it on the screen, on std
-// ui's test host over clock. It shows the screen first and after each
-// click: `> LINE` and then the screen in a line. A click whose locator
-// finds no node, or more than one, clicks nothing and says so, as a scene
-// that names no button or an ambiguous one fails. It returns the exit
-// status: 0, or 1 when the script is refused or the screen fails.
 func Run(clock time.Manual) int needs Console | io.Stdin | Scheduler {
 	let mut lines = []string{}
 	for line in io.Stdin.Lines() {
@@ -184,8 +156,6 @@ func play(clock time.Manual, script []Line) int fails actor.Stopped | ui.BadPatc
 	0
 }
 
-// start starts the list's actor: from the given counts, or from the
-// machine's initial list.
 func start(given Option[[]int]) App needs Scheduler {
 	match given {
 	case Some[[]int] as g:
@@ -203,8 +173,6 @@ func slicesOf(counts []int) []string {
 	out
 }
 
-// Shown is the screen in a line, in screen order: each text, each button
-// as [LABEL], and each named group as NAME{...}.
 func Shown(h mut Host) string { strings.Join(tokens(ui.Screen(h)), " ") }
 
 func tokens(shapes []ui.Shape[rows.Signal]) []string {

@@ -1,18 +1,3 @@
-// fieldplay plays terminal bytes into a screen with one field on the
-// terminal driver, headless, and prints what the field shows after each
-// step. TestFieldFollowsTheLineEditor writes its input and holds its
-// output to a reference line editor.
-//
-// Standard input: one step a line, "send B" with B the step's bytes in
-// standard base64. The field's placeholder is "type here"; F1 to F8 (keys
-// the field passes on) make the program set the field to Replacements[k-1]
-// (a Set from the program).
-//
-// Output, a line a step, tab-separated: the program's text (quoted), the
-// screen's row the field is on (quoted), the cursor's cell and whether it
-// shows ("x y true"), and the field's box ("x y w h"). A step that fails
-// prints "fail N: why".
-
 import actor
 import base64
 import ergo.local/prototype/hosts/opentui/tui
@@ -23,9 +8,6 @@ import strings
 import time
 import ui
 
-// Replacements are the texts F1 to F8 set the field to: empty, ASCII,
-// words with runs of spaces and punctuation, wide runes, a precomposed
-// and a combining é.
 let Replacements = []string{"", "a", "hello world", "日本 語", "é e\u0301 x", "foo-bar  baz", "  lead", "end  "}
 
 type field { text string }

@@ -1,16 +1,3 @@
-// catalog publishes a shop's catalog as an XML feed and reads feeds back,
-// on std's XML codec (xml).
-//
-//	catalog feed N      the feed of a sample catalog of N products
-//	catalog check       read a feed from standard input: its counts, or
-//	                    where it breaks (line and column) and why
-//	catalog receipt N   the sizes of the XML and the JSON of N products,
-//	                    and the heap allocations of one encode and one
-//	                    decode of each, done again
-//
-// The binary is the only place that chooses the feed's format: it binds
-// catalog.Feed to xmlfeed's provider.
-
 import catalog/catalog
 import xml
 import catalog/xmlfeed
@@ -20,13 +7,10 @@ import json
 import os
 import strconv
 
-// Usage is the text of a usage failure.
 let Usage = "usage: catalog feed N | catalog check | catalog receipt N"
 
-// Command is what the arguments ask for.
 type Command = Feed{N int} | Check{} | Receipt{N int}
 
-// Parse is the command of args.
 func Parse(args []string) Command fails os.Exit {
 	if len(args) == 1 && args[0] == "check" {
 		return Check
@@ -48,7 +32,6 @@ func Parse(args []string) Command fails os.Exit {
 	}
 }
 
-// check reads a feed from standard input and prints its counts.
 func check() fails os.Exit needs catalog.Feed | io.Stdin | io.Stdout {
 	let text = io.Stdin.ReadAll() catch {
 	case io.ReadFailed:
@@ -90,14 +73,11 @@ func jsonRead(text string) int {
 	len(c.Products)
 }
 
-// allocs is the heap allocations of one call of f, after a first call.
 func allocs(f own func()) int needs go.Foreign {
 	f()
 	int(testing.AllocsPerRun(20, f))
 }
 
-// receipt prints what encoding and decoding n products costs in each
-// format.
 func receipt(n int) needs io.Stdout | go.Foreign {
 	let c = catalog.Sample(n)
 	let x = xmlText(c)

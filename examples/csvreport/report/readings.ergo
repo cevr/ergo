@@ -1,33 +1,15 @@
-// Package report is the domain of the CSV report: meter readings read
-// from rows, filtered, grouped and totalled, and the report's text. The
-// source of the CSV text is a contract, Source, that a binary binds.
-
 import csv
 import strconv
 import strings
 
-// Reading is one row of a meter file: a device ran Hours at a load of Kw
-// kilowatts, in hundredths.
 type Reading { Site string, Device string, Hours int, Kw int64 }
 
-// The failures of Load. A row with fewer or more fields than the header
-// is the reader's csv.ParseError ("wrong number of fields").
-
-// MissingColumn is a header without one of the four columns.
 type MissingColumn { Name string }
 
-// BadNumber is an hours or kw field (Field) that is not a number of its
-// form: Line and Column are where the field starts in the text, as the
-// reader gives them (csv.Position), so the message names the input as a
-// csv.ParseError does.
 type BadNumber { Line int, Column int, Field string, Text string }
 
-// columns are the columns a meter file has, in any order.
 let columns = []string{"site", "device", "hours", "kw"}
 
-// Load is the readings of a CSV text whose first row is a header naming
-// site, device, hours and kw, in any order, among other columns.
-// It reads the rows as a stream and stops at the first bad one.
 func Load(text string) []Reading fails csv.ParseError | MissingColumn | BadNumber {
 	let mut at = []int{}
 	let mut out = []Reading{}
@@ -49,14 +31,11 @@ func Load(text string) []Reading fails csv.ParseError | MissingColumn | BadNumbe
 	out
 }
 
-// LoadReadsRows: readings written as CSV load back as the same readings.
 law LoadReadsRows(readings []Reading) {
 	let ps = metered(readings)
 	try Load(csv.Format(Rows(ps))) == ps
 }
 
-// metered is readings as a file can hold them: every kW not negative, and
-// no CR LF in a site or device (the reader reads a CR LF as LF).
 func metered(readings []Reading) []Reading {
 	let mut out = []Reading{}
 	for s in readings {
@@ -65,7 +44,6 @@ func metered(readings []Reading) []Reading {
 	out
 }
 
-// lf is s with each CR LF turned into LF until none is left.
 func lf(s string) string {
 	let mut out = s
 	for strings.Contains(out, "\r\n") {
@@ -74,7 +52,6 @@ func lf(s string) string {
 	out
 }
 
-// header is the index of each of columns in fields.
 func header(fields []string) []int fails MissingColumn {
 	let mut at = []int{}
 	for name in columns {
@@ -92,8 +69,6 @@ func header(fields []string) []int fails MissingColumn {
 	at
 }
 
-// reading is the reading of the record p, with its columns at at. The
-// reader gives every record as many fields as the header.
 func reading(p csv.Parsed, at []int) Reading fails BadNumber {
 	let fields = p.Fields
 	let hoursText = strings.TrimSpace(fields[at[2]])
@@ -109,16 +84,12 @@ func reading(p csv.Parsed, at []int) Reading fails BadNumber {
 	Reading{Site: fields[at[0]], Device: fields[at[1]], Hours: hours, Kw: kw}
 }
 
-// bad is the failure of the field i of p, the column name.
 func bad(p csv.Parsed, i int, name string) BadNumber {
 	BadNumber{Line: p.At[i].Line, Column: p.At[i].Column, Field: name, Text: strings.TrimSpace(p.Fields[i])}
 }
 
-// NotFixed is a text that is not an amount of the form 12, 12.5 or 12.50.
 type NotFixed {}
 
-// ParseHundredths is the amount of text in hundredths: digits, then
-// optionally a point and one or two digits.
 func ParseHundredths(text string) int64 fails NotFixed {
 	let cut = strings.Cut(text, ".")
 	let mut whole = text
@@ -151,14 +122,11 @@ func ParseHundredths(text string) int64 fails NotFixed {
 	u*100 + f
 }
 
-// FixedRoundTrip: an amount of hundredths that is not negative reads back
-// from its text.
 law FixedRoundTrip(hundredths int64) {
 	let c = if hundredths < 0 { -(hundredths % 1000000000) } else { hundredths % 1000000000 }
 	try ParseHundredths(Hundredths(c)) == c
 }
 
-// digits reports whether s is decimal digits only.
 func digits(s string) bool {
 	for i in 0..len(s) {
 		if s[i] < '0' || s[i] > '9' {
@@ -168,7 +136,6 @@ func digits(s string) bool {
 	true
 }
 
-// Hundredths is an amount in hundredths as text: 1234 is "12.34", -5 is "-0.05".
 func Hundredths(hundredths int64) string {
 	let sign = if hundredths < 0 { "-" } else { "" }
 	let c = if hundredths < 0 { -hundredths } else { hundredths }

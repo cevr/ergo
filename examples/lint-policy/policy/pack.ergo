@@ -1,15 +1,6 @@
-// Package policy is a rule pack written in Ergo over std lint: two project
-// policies that read resolved facts only, the provider each with binds and
-// a callable's checked failure row with the rows of its calls. Neither is a
-// language rule; the configuration names the boundaries. They are the
-// policies of the Go pack examples/lintpack, and `ergo lint` reports both
-// packs the same over the same program and configuration.
-
 import lint
 import strconv
 
-// Pack is the policy pack. Its manifest is lint.Manifest(Pack, path),
-// which cmd/lint-policy prints.
 let Pack = lint.Pack{
 	Namespace:    "policy",
 	Version:      "0.2.0",
@@ -28,13 +19,8 @@ let Pack = lint.Pack{
 	},
 }
 
-// Unselected is a configured function name the program does not declare.
-// A name that selects nothing is a mistake in the configuration, never an
-// empty selection.
 type Unselected { Name string }
 
-// functions are the identities of the functions the configuration names
-// as "PKG.Name", in the order it names them.
 func functions(s lint.Snapshot, names []string) []string fails Unselected {
 	let mut out = []string{}
 	for name in names {
@@ -49,7 +35,6 @@ func functions(s lint.Snapshot, names []string) []string fails Unselected {
 	out
 }
 
-// selected reports whether identity is one of ids.
 func selected(ids []string, identity string) bool {
 	for id in ids {
 		if id == identity {
@@ -59,7 +44,6 @@ func selected(ids []string, identity string) bool {
 	false
 }
 
-// nameOf is the declared name of a callable identity.
 func nameOf(s lint.Snapshot, identity string) string {
 	match lint.CallableOf(s, identity) {
 	case None:
@@ -69,7 +53,6 @@ func nameOf(s lint.Snapshot, identity string) string {
 	}
 }
 
-// listed is names as the Go pack prints a list: "[a b]".
 func listed(names []string) string {
 	let mut out = ""
 	for i, name in names {
@@ -81,8 +64,6 @@ func listed(names []string) string {
 	"[" + out + "]"
 }
 
-// configured is the rule failure of a configured name that declares
-// nothing.
 func configured(what string, name string) lint.RuleFailed {
 	lint.RuleFailed{Reason: "configured \(what) \(strconv.Quote(name)) is not declared"}
 }

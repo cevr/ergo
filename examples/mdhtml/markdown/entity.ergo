@@ -1,19 +1,12 @@
-// Entity and numeric character references.
-
 import strconv
 import strings
 import utf8
 import mdhtml/html
 
-// Entity is a reference as read: its length in the text and the text it
-// stands for.
 type Entity { Len int, Text string }
 
-// entities is entityTable as a Map from a name to its text.
 let entities = loadEntities(entityTable)
 
-// EntitiesAreTheirText: &name; is its text, escaped; &#n; is the
-// character n, or U+FFFD for 0, a surrogate or past U+10FFFF.
 law EntitiesAreTheirText(pick int, n int) {
 	let name = entityNames[index(pick, len(entityNames))]
 	let text = match entities.Get(name) {
@@ -28,7 +21,6 @@ law EntitiesAreTheirText(pick int, n int) {
 	md("&"+name+";") == "<p>"+html.Escape(text)+"</p>\n" && md("&#\(v);") == numeric
 }
 
-// entityNames is the names of the entity table, in its order.
 let entityNames = namesOf(entityTable)
 
 func namesOf(table string) []string {
@@ -64,9 +56,6 @@ func loadEntities(table string) Map[string, string] {
 	m
 }
 
-// EntityAt reads the entity or numeric character reference that s starts
-// with: &name; for an HTML5 name, &#digits; or &#xhex;. A number that is
-// 0, a surrogate or past U+10FFFF stands for U+FFFD.
 func EntityAt(s string) Option[Entity] {
 	if len(s) < 3 || s[0] != '&' {
 		return None

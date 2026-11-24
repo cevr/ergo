@@ -6,12 +6,8 @@ import time
 import strconv
 import strings
 
-// Endpoint carries only a route's identity; Jobs declares what it asks and
-// answers. Handle calls Jobs in its context, so this is the served contract.
 type Endpoint = endpoint.Endpoint
 
-// Jobs is the job queue's public application contract. Failures declares
-// the HTTP status of each type of its failure rows.
 type Jobs {
 	ListJobs() Listing,
 	SubmitJob(draft Draft) View fails BadBody,
@@ -19,9 +15,6 @@ type Jobs {
 	CancelJob(id int) View fails jobs.NotFound | jobs.Conflict,
 	DeleteJob(id int) fails jobs.NotFound | jobs.Conflict,
 
-	// EmptyNameIsBadBody applies to every provider, not only the HTTP adapter.
-	// DraftOf already refuses an empty name before Handle calls Jobs, so the
-	// HTTP model cannot catch a provider that forgets this validation.
 	law EmptyNameIsBadBody(priority int) {
 		SubmitJob(Draft{Name: "", Priority: json.Present[int]{Value: priority}}) catch {
 		case BadBody as bad:
@@ -31,29 +24,20 @@ type Jobs {
 	},
 }
 
-// AgreesWithModel: generated request sequences, with the clock moved
-// between them, get from Handle the status, body and headers the model
-// gives, at each step.
 law AgreesWithModel(store jobs.Store, moves []int) { disagreement(store, moves) == "" }
 
-// Entry is a job in the model: when it was submitted and, if it was,
-// cancelled, in ms since the start.
 type Entry { Name string, Priority int, Created int64, Cancelled Option[int64] }
 
-// Model is the reference: the entries by id, the last id and the time.
 type Model { Entries Map[int, Entry], Last int, Now int64 }
 
-// Ask is one step of a sequence: a request, or a move of the clock.
 type Ask = Send{Request http.Request} | Wait{Ms int64}
 
 let started = int64(jobs.QueueFor) / 1000000
 
 let finished = started + int64(jobs.RunFor)/1000000
 
-// stampAt is the instant a client reads for the time ms after the start.
 func stampAt(ms int64) time.Time { Stamp(time.Unix(0, 0).Add(duration(ms * 1000000))) }
 
-// viewOf is the model's view of the entry id at now.
 func viewOf(id int, e Entry, now int64) View {
 	let age = now - e.Created
 	let v = View{Id: id, Name: e.Name, Priority: e.Priority, State: "queued", Created: stampAt(e.Created), Ended: json.Null}
@@ -71,15 +55,12 @@ func viewOf(id int, e Entry, now int64) View {
 	}
 }
 
-// Answer is what a response says, as the model and the law compare it:
-// the status, the body, and the Location and Allow headers.
 type Answer { Status int, Body string, Location Option[string], Allow Option[string] }
 
 func answerOf(r http.Response) Answer {
 	Answer{Status: r.Status, Body: r.Body, Location: http.Header(r.Header, "Location"), Allow: http.Header(r.Header, "Allow")}
 }
 
-// AnswerText is a, one line: status, Location, Allow and body.
 func AnswerText(a Answer) string {
 	let mut text = "\(a.Status)"
 	match a.Location {
@@ -103,11 +84,8 @@ func failed(status int, f contractFailure) Answer {
 	plain(status, json.Encode(json.Codec[BadBody | jobs.NotFound | jobs.Conflict]{MaxBytes: 0, MaxDepth: 0}, f.Error))
 }
 
-// pick is a generated number as an index below n.
 func pick(m int, n int) int { ((m % n) + n) % n }
 
-// bad is the bodies of a submit that are refused, and what the model
-// answers to each.
 let bad = []string{"{\"priority\":1}", "{\"name\":\"\"}", "{\"name\":3}", "{"}
 
 func badAnswer(i int) Answer {
@@ -127,7 +105,6 @@ func request(method string, path string, body string) http.Request {
 	http.Request{Method: method, Path: path, RawPath: path, Query: []http.Field{}, Header: []http.Field{}, Body: http.Buffered{Text: body}}
 }
 
-// AskOf is the step a generated number m names, against model.
 func AskOf(model Model, m int) Ask {
 	let arg = pick(m, 1000000) / 10
 	let id = pick(arg, model.Last+2)
@@ -158,7 +135,6 @@ func AskOf(model Model, m int) Ask {
 	}
 }
 
-// Expect is the model's answer to r, and the model after it.
 func Expect(model Model, r http.Request) (Answer, Model) {
 	let parts = strings.Split(r.Path, "/")
 	if r.Path == "/jobs" {
@@ -189,7 +165,6 @@ func Expect(model Model, r http.Request) (Answer, Model) {
 			case _:
 				return (plain(0, "the model sends no other body"), model)
 			}
-			// The model's own rule for a missing priority, not PriorityOf.
 			let priority = match d.Priority {
 			case json.Present[int] as p:
 				p.Value
@@ -249,9 +224,6 @@ func Expect(model Model, r http.Request) (Answer, Model) {
 	(plain(200, ViewText(v)), model)
 }
 
-// disagreement runs the steps of moves through Handle, over store and a
-// manual clock at the start, and through the model. It is "" when every
-// answer agrees, else the steps so far, Handle's answer and the model's.
 func disagreement(store jobs.Store, moves []int) string {
 	let clock = time.NewManual(0)
 	let mut model = Model{Entries: Map[int, Entry]{}, Last: 0, Now: 0}
@@ -278,8 +250,6 @@ func disagreement(store jobs.Store, moves []int) string {
 	""
 }
 
-// Routes is shared by http.Match and the TypeScript content mapper. Every
-// endpoint occurs exactly once, checked by the mapper and RoutesCoverEndpoints.
 let Routes = []http.Route[Endpoint]{
 	http.Route{Value: endpoint.ListJobs, Method: "GET", Path: "/jobs", Status: 200},
 	http.Route{Value: endpoint.SubmitJob, Method: "POST", Path: "/jobs", Status: 201},
@@ -288,13 +258,10 @@ let Routes = []http.Route[Endpoint]{
 	http.Route{Value: endpoint.DeleteJob, Method: "DELETE", Path: "/jobs/:id", Status: 204},
 }
 
-// Endpoints is every endpoint, independent of the route table. A new variant
-// is generated for this law, so a missing or repeated route refutes it.
 law RoutesCoverEndpoints(e Endpoint) {
 	routesOf(e) == 1
 }
 
-// routesOf counts the routes that serve e.
 func routesOf(e Endpoint) int {
 	let mut count = 0
 	for route in Routes {

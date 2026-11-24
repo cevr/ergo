@@ -1,8 +1,3 @@
-// wtcache runs a session of settings commands from standard input, one per
-// line: set KEY VALUE, get KEY, load KEY and writes. The settings write
-// through to a memory backing. This binary is the only place that chooses
-// the backing.
-
 import io
 import os
 import strconv
@@ -10,8 +5,6 @@ import strings
 import wtcache/memory
 import wtcache/settings
 
-// answer is the line that answers the command words, with the cache and
-// the backing.
 func answer(words []string, c settings.Cache, lines memory.Lines) string fails strconv.Malformed needs settings.Backing {
 	match (words[0], len(words)) {
 	case ("set", 3):
@@ -28,7 +21,6 @@ func answer(words []string, c settings.Cache, lines memory.Lines) string fails s
 	}
 }
 
-// shown is a value's text, or "none".
 func shown(v Option[string]) string {
 	match v {
 	case Some[string] as s:

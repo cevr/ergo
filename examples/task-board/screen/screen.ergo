@@ -1,27 +1,14 @@
-// Package screen is the board's view (stage b): one Area that takes the
-// pointer, a Zone per column and per card that names what the pointer is
-// over (H5g), a button per card that lifts it for a keyboard drag, the
-// keys of a drag, the form that adds a card, and the live region that
-// says what happens.
-
 import taskboard/board
 import taskboard/drag
 import taskboard/kanban
 import ui
 
-// Label is the Area's label: the board.
 let Label = "Board"
 
-// AddLabel is the label of each column's add button.
 let AddLabel = "+ Add card"
 
-// TitleLabel is the form's input, named by its placeholder.
 let TitleLabel = "New card title"
 
-// Screen is the board: the columns side by side in the Area, each with
-// its name, its count, its cards and its add button or form; while a
-// pointer drag is over a spot, a drop placeholder there; and the live
-// region with what the program last said.
 func Screen(f mut ui.Frame[kanban.Signal], b kanban.Board) {
 	ui.OnKey(f, keys(b))
 	ui.Area(f, Label, ui.Plain(), pointer(b)) {
@@ -34,9 +21,6 @@ func Screen(f mut ui.Frame[kanban.Signal], b kanban.Board) {
 	ui.Announce(f, b.Said)
 }
 
-// column is a column's zone: its name and count, its cards (with the
-// drop placeholder where a pointer drag would drop), and the form or the
-// add button.
 func column(f mut ui.Frame[kanban.Signal], b kanban.Board, c board.Column) {
 	ui.Zone(f, ui.ByText(c.ID), ui.Plain()) {
 		ui.Text(f, c.Name)
@@ -68,13 +52,6 @@ func column(f mut ui.Frame[kanban.Signal], b kanban.Board, c board.Column) {
 	}
 }
 
-// cardView is a card's zone: a button, named by the card's title, whose
-// press lifts the card for a keyboard drag, with the title, the
-// description, and how the drag holds it.
-//
-// The card's body is a Same keyed by all it shows and sends (its column,
-// its position, its text and its mark), so a pass runs the bodies of only
-// the cards that changed: a pointer move over a long column runs none.
 func cardView(f mut ui.Frame[kanban.Signal], b kanban.Board, c board.Column, card board.Card, at int) {
 	let mark = markOf(b.Drag.State, card.ID)
 	ui.Zone(f, ui.ByText(card.ID), ui.Plain()) {
@@ -92,8 +69,6 @@ func cardView(f mut ui.Frame[kanban.Signal], b kanban.Board, c board.Column, car
 	}
 }
 
-// markOf is how a drag holds the card id: "(dragging)" under a pointer,
-// "(lifted to COLUMN N)" on the keyboard, "" when it does not hold it.
 func markOf(s drag.State, id string) string {
 	match s {
 	case drag.Dragging as g:
@@ -113,7 +88,6 @@ func addButton(f mut ui.Frame[kanban.Signal], c board.Column) {
 	}
 }
 
-// form is the add-card form: the title, Cancel and Add.
 func form(f mut ui.Frame[kanban.Signal], b kanban.Board) {
 	ui.Input(f, b.Title, TitleLabel, func(t string) kanban.Signal { kanban.Typed{Text: t} })
 	ui.Pressable(f, "Cancel", kanban.Cancelled) {
@@ -124,7 +98,6 @@ func form(f mut ui.Frame[kanban.Signal], b kanban.Board) {
 	}
 }
 
-// held is whether a pointer drag holds the card id.
 func held(s drag.State, id string) bool {
 	match s {
 	case drag.Dragging as g:
@@ -134,8 +107,6 @@ func held(s drag.State, id string) bool {
 	}
 }
 
-// dropAt is where a pointer drag over the column col would drop: the
-// position among the column's other cards.
 func dropAt(s drag.State, col string) Option[int] {
 	match s {
 	case drag.Dragging as g:
@@ -153,10 +124,6 @@ func dropAt(s drag.State, col string) Option[int] {
 	}
 }
 
-// pointer is the Area's pointer: a press on a card starts a drag of it,
-// a move while one is pressed or dragged says where it is and what spot
-// it is over, and the release ends it. A move with no drag, and a wheel,
-// say nothing.
 func pointer(b kanban.Board) func(p ui.PointerEvent) Option[kanban.Signal] {
 	func(p ui.PointerEvent) Option[kanban.Signal] {
 		let at = drag.Point{X: int(p.X), Y: int(p.Y)}
@@ -199,13 +166,8 @@ func pointer(b kanban.Board) func(p ui.PointerEvent) Option[kanban.Signal] {
 	}
 }
 
-// Over is a spot the pointer is over: a column, the position there, and
-// the card under the pointer, if any.
 type Over { Column string, Index int, Card Option[string] }
 
-// spotOf is the spot under the pointer's zone: over a card, its position
-// among the column's cards other than item (the one dragged), and one
-// further in the card's lower half; over a column and no card, its end.
 func spotOf(b kanban.Board, z Option[ui.ZoneHit], item string) Option[Over] {
 	let hit = match z {
 	case Some[ui.ZoneHit] as h:
@@ -235,10 +197,6 @@ func spotOf(b kanban.Board, z Option[ui.ZoneHit], item string) Option[Over] {
 	None
 }
 
-// keys is the board's keys: Escape shuts the form; while a card is
-// lifted, the arrows move it, Tab (Shift+Tab) moves it to the next
-// (previous) column, Space or Enter drops it and Escape puts it back;
-// while a pointer drag runs, Escape gives it up.
 func keys(b kanban.Board) func(k ui.KeyPress) Option[kanban.Signal] {
 	func(k ui.KeyPress) Option[kanban.Signal] {
 		if b.Adding != None && k.Name == "Escape" {

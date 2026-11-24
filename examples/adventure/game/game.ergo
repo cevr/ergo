@@ -1,32 +1,17 @@
-// Package game is the play of an adventure: the commands a player types,
-// the game as a machine that each command steps, and what the player is
-// told. It is pure but for Run, which reads and writes the console.
-
 import adventure/world
 import strings
 import machines
 
-// Game is a game in play: the world, the room you are in, where each item
-// is, and the moves you have made.
 type Game { World world.World, At string, Items []world.Place, Moves int }
 
-// Ending is how a game ends: on the goal, or when the player stops.
 type Ending = Won{Moves int} | Stopped{Moves int, At string}
 
-// Signal is what the game reads: a line the player typed, or the end of
-// the input.
 type Signal = Said{Line string} | Ended{}
 
-// The failures of a command: each changes nothing, and is told.
-
-// NoExit is a way out that the room does not have.
 type NoExit { Way world.Dir }
 
-// Barred is an exit whose key you do not carry; Text says why.
 type Barred { Way world.Dir, Key string, Text string }
 
-// BarredIsTheKey: a move is barred exactly when its exit has a key you do
-// not carry.
 law BarredIsTheKey(codes []int, way int) {
 	let g = GameOf(played(scriptOf(codes)))
 	let d = world.DirOf(way)
@@ -40,7 +25,6 @@ law BarredIsTheKey(codes []int, way int) {
 	}
 }
 
-// IsBarred reports whether the move way from g fails Barred.
 func IsBarred(g Game, way world.Dir) bool {
 	let _ = Moved(g, way) catch {
 	case Barred:
@@ -51,24 +35,16 @@ func IsBarred(g Game, way world.Dir) bool {
 	false
 }
 
-// NotHere is an item that is not in the room.
 type NotHere { Item string }
 
-// NotCarried is an item you do not carry.
 type NotCarried { Item string }
 
-// Refusal names the row of a step's failures: a line that does not parse,
-// and a command the game refuses.
 type Refusal = Unknown | Missing | NoWay | NoExit | Barred | NotHere | NotCarried
 
-// New is the game at the start of w.
 func New(w world.World) Game { Game{World: w, At: w.Start, Items: w.Items, Moves: 0} }
 
-// State is the machine's state: exploring, or asking whether you really
-// mean to quit. Each holds the game.
 type State = Exploring{G Game} | Asking{G Game}
 
-// GameOf is the game that s holds.
 func GameOf(s State) Game {
 	match s {
 	case Exploring as e:
@@ -78,13 +54,10 @@ func GameOf(s State) Game {
 	}
 }
 
-// ItemsAreKept: play moves items and never makes or loses one: each of
-// the world's items is in one place, a room or carried.
 law ItemsAreKept(codes []int) {
 	Kept(GameOf(played(scriptOf(codes))))
 }
 
-// scriptOf is a script of commands, one per code.
 func scriptOf(codes []int) []Command {
 	let mut out = []Command{}
 	for k in codes {
@@ -93,8 +66,6 @@ func scriptOf(codes []int) []Command {
 	out
 }
 
-// played is the state after the lines of script from the start, each line
-// that fails changing nothing, up to the end of the game.
 func played(script []Command) State {
 	let mut s = machines.Initial(Play{})
 	for c in script {
@@ -112,8 +83,6 @@ func played(script []Command) State {
 	s
 }
 
-// Kept reports whether g has each of its world's items once, in the
-// world's order, each in a room or carried.
 func Kept(g Game) bool {
 	if len(g.Items) != len(g.World.Items) {
 		return false
@@ -127,8 +96,6 @@ func Kept(g Game) bool {
 	true
 }
 
-// GoingBackReturns: a move that is allowed can be undone by the opposite
-// move, to the room you left, one move later.
 law GoingBackReturns(codes []int, way int) {
 	let g = GameOf(played(scriptOf(codes)))
 	let d = world.DirOf(way)
@@ -143,8 +110,6 @@ law GoingBackReturns(codes []int, way int) {
 	back.At == g.At && back.Moves == g.Moves+2
 }
 
-// EndIsStopped: the end of the input is Done with where you are and the
-// moves you made, in either state.
 law EndIsStopped(codes []int, asking bool) {
 	let g = GameOf(played(scriptOf(codes)))
 	let s = if asking { Asking{G: g} } else { Exploring{G: g} }
@@ -160,19 +125,11 @@ law EndIsStopped(codes []int, asking bool) {
 	}
 }
 
-// Play is the adventure as a machine: it starts at the castle's gate and
-// moves by Step until the goal, a quit, or the end of the input.
 type Play machine[State, Signal] {
 	initial: Exploring{G: New(world.Castle())},
 	step:    Step,
 }
 
-// Step is the machine's transition. Exploring, a move Enters the next
-// room, or is Done with Won on the goal; a take or a drop Stays with the
-// item moved; look, inventory, help and a blank line Stay as they are,
-// since only the output changes; quit Enters Asking. Asking, yes is Done
-// with Stopped and any other line Enters Exploring again. The end of the
-// input is Done with Stopped in either state.
 func Step(s State, sig Signal) Decision[State, Ending] fails Refusal {
 	let g = GameOf(s)
 	match (s, sig) {
@@ -188,7 +145,6 @@ func Step(s State, sig Signal) Decision[State, Ending] fails Refusal {
 	}
 }
 
-// IsYes reports whether line answers yes: y or yes, in any case.
 func IsYes(line string) bool {
 	let word = strings.ToLower(strings.TrimSpace(line))
 	word == "y" || word == "yes"
@@ -219,7 +175,6 @@ func explore(g Game, c Command) Decision[State, Ending] fails NoExit | Barred | 
 	}
 }
 
-// Moved is g after a move way: in the next room, one move on.
 func Moved(g Game, way world.Dir) Game fails NoExit | Barred {
 	match world.ExitOf(g.World, g.At, way) {
 	case Some[world.Exit] as e:
@@ -233,8 +188,6 @@ func Moved(g Game, way world.Dir) Game fails NoExit | Barred {
 	}
 }
 
-// Where is the place of item: a room, world.Carried, or "" when the world
-// has no such item.
 func Where(g Game, item string) string {
 	for p in g.Items {
 		if p.Item == item {
@@ -244,7 +197,6 @@ func Where(g Game, item string) string {
 	""
 }
 
-// Placed is g with item at, in a new slice of places: a Game is a value.
 func Placed(g Game, item string, at string) Game {
 	let mut items = []world.Place{}
 	for p in g.Items {
@@ -253,7 +205,6 @@ func Placed(g Game, item string, at string) Game {
 	Game{..g, Items: items}
 }
 
-// ItemsAt is the items at a place, in the world's order.
 func ItemsAt(g Game, at string) []string {
 	let mut out = []string{}
 	for p in g.Items {

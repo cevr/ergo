@@ -1,5 +1,3 @@
-// The arithmetic's tests. The laws run under ergo test.
-
 import slices
 
 func at(xs []int, p int) int {

@@ -1,16 +1,9 @@
-// The two kinds of shape, where a ray meets each, and their bounds.
-
 import math
 
-// Shape is a sphere or a triangle, each with the index of its material.
 type Shape = Sphere{Center Vec, Radius float64, Mat int} | Triangle{A Vec, B Vec, C Vec, Mat int}
 
-// Miss is the distance Intersect gives for no hit: no hit is at a
-// negative distance.
 let Miss = -1.0
 
-// Intersect is the distance along r to the nearest point of s in the open
-// interval (lo, hi], or Miss.
 func Intersect(s Shape, r Ray, lo float64, hi float64) float64 {
 	match s {
 	case Sphere as sp:
@@ -33,8 +26,6 @@ func Intersect(s Shape, r Ray, lo float64, hi float64) float64 {
 		}
 		Miss
 	case Triangle as tr:
-		// Möller and Trumbore: a degenerate triangle has det 0 and is
-		// never hit.
 		let e1 = Sub(tr.B, tr.A)
 		let e2 = Sub(tr.C, tr.A)
 		let p = Cross(r.Dir, e2)
@@ -61,7 +52,6 @@ func Intersect(s Shape, r Ray, lo float64, hi float64) float64 {
 	}
 }
 
-// Normal is the outward normal of s at its point p, of length 1.
 func Normal(s Shape, p Vec) Vec {
 	match s {
 	case Sphere as sp:
@@ -71,7 +61,6 @@ func Normal(s Shape, p Vec) Vec {
 	}
 }
 
-// MaterialOf is the index of s's material.
 func MaterialOf(s Shape) int {
 	match s {
 	case Sphere as sp:
@@ -81,14 +70,10 @@ func MaterialOf(s Shape) int {
 	}
 }
 
-// Box is the axis-aligned box from Min to Max.
 type Box { Min Vec, Max Vec }
 
-// Pad is how much a bound grows on each side, relative to its size, so a
-// hit on a shape's edge is inside its box after rounding.
 let Pad = 1e-7
 
-// Bounds is the box around s, padded.
 func Bounds(s Shape) Box {
 	match s {
 	case Sphere as sp:
@@ -99,15 +84,12 @@ func Bounds(s Shape) Box {
 	}
 }
 
-// padded is b grown by Pad times one plus the largest magnitude of a
-// coordinate on each side.
 func padded(b Box) Box {
 	let m = 1.0 + largest(math.Abs(b.Min.X), math.Abs(b.Min.Y), math.Abs(b.Min.Z), math.Abs(b.Max.X), math.Abs(b.Max.Y), math.Abs(b.Max.Z))
 	let e = V(m*Pad, m*Pad, m*Pad)
 	Box{Min: Sub(b.Min, e), Max: Add(b.Max, e)}
 }
 
-// largest is the largest of six numbers.
 func largest(a float64, b float64, c float64, d float64, e float64, f float64) float64 {
 	let mut m = a
 	for x in []float64{b, c, d, e, f} {
@@ -118,7 +100,6 @@ func largest(a float64, b float64, c float64, d float64, e float64, f float64) f
 	m
 }
 
-// Union is the smallest box around a and b.
 func Union(a Box, b Box) Box {
 	Box{Min: V(lower(a.Min.X, b.Min.X), lower(a.Min.Y, b.Min.Y), lower(a.Min.Z, b.Min.Z)), Max: V(higher(a.Max.X, b.Max.X), higher(a.Max.Y, b.Max.Y), higher(a.Max.Z, b.Max.Z))}
 }
@@ -137,15 +118,11 @@ func higher(a float64, b float64) float64 {
 	a
 }
 
-// Centroid is the middle of s's box.
 func Centroid(s Shape) Vec {
 	let b = Bounds(s)
 	Scale(Add(b.Min, b.Max), 0.5)
 }
 
-// Crosses reports whether r passes through b between lo and hi. An axis
-// the ray is parallel to gives an infinite or undefined slab; a NaN bound
-// never narrows the interval.
 func Crosses(b Box, r Ray, lo float64, hi float64) bool {
 	let mut near = lo
 	let mut far = hi

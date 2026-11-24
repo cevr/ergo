@@ -1,13 +1,7 @@
-// The block phase: lines into a tree of blocks, held in one slice and
-// linked by ids, as CommonMark 0.31.2 describes and commonmark.js does
-// it. Each line first continues the open blocks it can, then starts new
-// ones, then adds its text to the deepest open block.
-
 import slices
 import strings
 import mdhtml/html
 
-// Kind is what a block is.
 type Kind = Document | Quote | ListBlock | Item | Para | Heading | Rule | Code | RawHtml
 
 type Document {}
@@ -20,8 +14,6 @@ type Rule {}
 type Code {}
 type RawHtml {}
 
-// listData is a list's or an item's marker: its kind, its number, where
-// it stands and how far its content is indented.
 type listData {
 	ordered      bool,
 	bullet       byte,
@@ -32,8 +24,6 @@ type listData {
 	tight        bool,
 }
 
-// block is a block and its links: its parent, its first and last child
-// and its siblings, each an id or -1.
 type block {
 	kind        Kind,
 	parent      int,
@@ -58,11 +48,8 @@ type block {
 	inlines     int,
 }
 
-// Ref is a link reference definition's destination and title.
 type Ref { Dest string, Title string }
 
-// parser is the blocks so far (block 0 is the document), the open block
-// lines go to, and where the reader is in the line.
 type parser {
 	blocks               []block,
 	tip                  int,
@@ -123,7 +110,6 @@ func unlink(p mut parser, id int) {
 	p.blocks[id].next = -1
 }
 
-// parseBlocks reads the document src into blocks.
 func parseBlocks(src string) parser {
 	let mut p = parser{
 		blocks:   []block{}, tip: 0, oldtip: 0, lastMatched: 0, line: "", lineNumber: 0,
@@ -142,8 +128,6 @@ func parseBlocks(src string) parser {
 	p
 }
 
-// SplitLines is src's lines without their endings (\n, \r\n or \r); a
-// line ending at the end makes no last empty line. NUL is U+FFFD.
 func SplitLines(src string) []string {
 	let text = if strings.Contains(src, "\x00") { strings.ReplaceAll(src, "\x00", "\uFFFD") } else { src }
 	let mut lines = []string{}
@@ -194,8 +178,6 @@ func advanceNextNonspace(p mut parser) {
 	p.partiallyConsumedTab = false
 }
 
-// advanceOffset moves count bytes, or count columns when columns is set
-// (a tab may then be consumed in part).
 func advanceOffset(p mut parser, count int, columns bool) {
 	let mut left = count
 	for left > 0 && p.offset < len(p.line) {
@@ -224,7 +206,6 @@ func advanceOffset(p mut parser, count int, columns bool) {
 	}
 }
 
-// at is the byte at i of the line, or -1 past its end.
 func at(p mut parser, i int) int {
 	if i < len(p.line) { int(p.line[i]) } else { -1 }
 }
@@ -233,7 +214,6 @@ func spaceOrTab(c int) bool { c == 32 || c == 9 }
 
 func rest(p mut parser) string { strings.Slice(p.line, p.nextNonspace, len(p.line)) }
 
-// addLine adds the rest of the line to the tip.
 func addLine(p mut parser) {
 	let mut text = ""
 	if p.partiallyConsumedTab {
@@ -259,8 +239,6 @@ func canContain(k Kind, child Kind) bool {
 
 func acceptsLines(k Kind) bool { k == Para || k == Code || k == RawHtml }
 
-// addChild adds a block of kind k at the tip, closing the tips that
-// cannot hold it.
 func addChild(p mut parser, k Kind) int {
 	for !canContain(p.blocks[p.tip].kind, k) {
 		finalize(p, p.tip, p.lineNumber-1)
@@ -282,8 +260,6 @@ func closeUnmatched(p mut parser) {
 	}
 }
 
-// continues says whether the open block id goes on at this line: 0 it
-// does, 1 it does not, 2 the line is used up (a closing fence).
 func continues(p mut parser, id int) int {
 	let b = p.blocks[id]
 	match b.kind {
@@ -346,8 +322,6 @@ func continues(p mut parser, id int) int {
 	}
 }
 
-// closingFence is the length of the run of c that s starts with when
-// only spaces and tabs follow it and it is at least three long, else 0.
 func closingFence(s string, c byte) int {
 	let mut n = 0
 	for n < len(s) && s[n] == c {
@@ -433,8 +407,6 @@ func maybeSpecial(c int) bool {
 	c == '#' || c == '`' || c == '~' || c == '*' || c == '+' || c == '_' || c == '=' || c == '<' || c == '>' || c == '-' || (c >= '0' && c <= '9')
 }
 
-// start tries block start s (0 to 7, in CommonMark's order) at the line:
-// 0 no start, 1 a container started, 2 a leaf started.
 func start(p mut parser, s int, container int) int {
 	let r = rest(p)
 	if s == 0 {
@@ -541,8 +513,6 @@ func start(p mut parser, s int, container int) int {
 	0
 }
 
-// atxMarker is the length of an ATX heading's opening (one to six #s and
-// the spaces and tabs after them, or the end), or 0.
 func atxMarker(s string) int {
 	let mut n = 0
 	for n < len(s) && s[n] == '#' {
@@ -563,7 +533,6 @@ func atxMarker(s string) int {
 	n
 }
 
-// atxContent is a heading's text without its closing sequence.
 func atxContent(s string) string {
 	let mut i = 0
 	for i < len(s) && (s[i] == ' ' || s[i] == '\t') {
@@ -593,8 +562,6 @@ func atxContent(s string) string {
 	s
 }
 
-// openingFence is the length of a code fence that s starts with, or 0:
-// three or more backticks with no backtick after them, or tildes.
 func openingFence(s string) int {
 	if s == "" || (s[0] != '`' && s[0] != '~') {
 		return 0
@@ -613,8 +580,6 @@ func openingFence(s string) int {
 	n
 }
 
-// setextLevel is 1 for a line of =s, 2 for one of -s (with spaces or
-// tabs after), else 0.
 func setextLevel(s string) int {
 	if s == "" || (s[0] != '=' && s[0] != '-') {
 		return 0
@@ -630,8 +595,6 @@ func setextLevel(s string) int {
 	if c == '=' { 1 } else { 2 }
 }
 
-// thematicBreak says whether s is three or more *, - or _ (one of them)
-// with spaces or tabs between.
 func thematicBreak(s string) bool {
 	if s == "" || (s[0] != '*' && s[0] != '-' && s[0] != '_') {
 		return false
@@ -652,8 +615,6 @@ func listsMatch(a listData, b listData) bool {
 	a.ordered == b.ordered && a.delim == b.delim && a.bullet == b.bullet
 }
 
-// listMarker reads a list item's marker at the line, and moves past it
-// and the spaces of its content's indent.
 func listMarker(p mut parser, container int) Option[listData] {
 	if p.indent >= 4 {
 		return None
@@ -716,7 +677,6 @@ func listMarker(p mut parser, container int) Option[listData] {
 	Some[listData]{Value: data}
 }
 
-// blankFrom says whether s holds only spaces and tabs from i on.
 func blankFrom(s string, i int) bool {
 	for k in i..len(s) {
 		if s[k] != ' ' && s[k] != '\t' {
@@ -726,7 +686,6 @@ func blankFrom(s string, i int) bool {
 	true
 }
 
-// text is the block's lines, each ended by a line feed.
 func text(p mut parser, id int) string {
 	let lines = p.blocks[id].lines
 	if len(lines) == 0 {
@@ -804,12 +763,8 @@ func finalize(p mut parser, id int, line int) {
 	p.tip = above
 }
 
-// Definitions is what readDefinitions leaves of a text, and whether it
-// read a definition.
 type Definitions { Rest string, Read bool }
 
-// readDefinitions reads the link reference definitions that content
-// starts with; the first definition of a label wins.
 func readDefinitions(p mut parser, content string) Definitions {
 	let mut s = content
 	let mut read = false
@@ -829,8 +784,6 @@ func readDefinitions(p mut parser, content string) Definitions {
 	Definitions{Rest: s, Read: read}
 }
 
-// endsBlank says whether a blank line follows the block before its next
-// sibling.
 func endsBlank(p mut parser, id int) bool {
 	let b = p.blocks[id]
 	b.next >= 0 && b.endLine != p.blocks[b.next].startLine-1
@@ -847,7 +800,6 @@ func isBlank(s string) bool {
 	true
 }
 
-// trimSpace is s without the ASCII whitespace at its ends.
 func trimSpace(s string) string {
 	let mut i = 0
 	let mut j = len(s)
@@ -860,7 +812,6 @@ func trimSpace(s string) string {
 	strings.Slice(s, i, j)
 }
 
-// CodeSpanKeepsText: text between backticks is code as it is, escaped.
 law CodeSpanKeepsText(s string) {
 	let mut b = strings.NewBuilder()
 	for i in 0..len(s) {
@@ -874,6 +825,5 @@ law CodeSpanKeepsText(s string) {
 		return true
 	}
 	let code = "<p><code>" + html.Escape(t) + "</code></p>\n"
-	// One space at each end goes; a space at one end only stays.
 	md("`"+t+"`") == code && md("` "+t+" `") == code && md("` "+t+"`") == "<p><code> "+html.Escape(t)+"</code></p>\n"
 }

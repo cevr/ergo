@@ -1,12 +1,6 @@
-// The game's tests: scripted games. `ergo test` runs the laws.
-
 import particles/world
 import time
 
-// played is a game of box(seed, 8) played with keys for frames frames on
-// a clock with a late frame every third frame, and the frames shown: the
-// Show calls the recorded Screen got (package memory has the Tape of the
-// program; it imports sim).
 func played(seed uint64, keys string, frames int) (Game, []Frame) {
 	let m = time.NewManual(0)
 	let screen = recorded()
@@ -16,8 +10,6 @@ func played(seed uint64, keys string, frames int) (Game, []Frame) {
 	(g, screen.Show.Calls())
 }
 
-// phases is the phase of each frame, one letter each: r running, p
-// paused, q quit.
 func phases(fs []Frame) string {
 	let mut out = ""
 	for f in fs {
@@ -36,8 +28,6 @@ func phases(fs []Frame) string {
 test ScriptedGame {
 	let g, fs = played(3, ".p..r.q..", 9)
 	assert phases(fs) == "rppprrq"
-	// Frame 1 runs, 2 to 4 are paused, 5 and 6 run: 50ms per frame, a quarter
-	// more on every third, and a step per 20ms owed.
 	assert fs[0].G.Steps == 2 && fs[1].G.Steps == 2 && fs[3].G.Steps == 2 && fs[4].G.Steps > 2
 	assert g.Steps == fs[5].G.Steps && g.Steps > 2
 	assert world.Energy(g.W) == world.Energy(box(3, 8))

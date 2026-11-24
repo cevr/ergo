@@ -1,26 +1,14 @@
-// NotFound is an ID of no task.
 type NotFound { ID int }
 
-// AlreadyClosed is a close of a task that is closed already.
 type AlreadyClosed { ID int }
 
-// Broken is a store that cannot be read or written: a file that cannot be
-// read, or a line of it that is not a task.
 type Broken { Reason string }
 
-// Board is the contract of a store of tasks. Package memory keeps them in
-// a map, package file in a text file; the binary binds one in a context.
 type Board {
-	// Create adds an open task of title and p, with the next ID, and is
-	// the task.
 	Create(title string, p Priority) Task fails Broken,
-	// Close closes the open task id, and is the task after it.
 	Close(id int) Task fails NotFound | AlreadyClosed | Broken,
-	// All is every task, in the order they were created.
 	All() []Task fails Broken,
 
-	// CreateNumbersInOrder: each created task is open, takes the next ID
-	// and is listed last, as it was created.
 	law CreateNumbersInOrder(titles []string, p Priority) {
 		let before = len(try All())
 		for i, title in titles {
@@ -33,8 +21,6 @@ type Board {
 		len(all) == before+len(titles) && (len(titles) == 0 || all[len(all)-1].Title == titles[len(titles)-1])
 	},
 
-	// CloseClosesOnlyIt: a close changes the state of its task and nothing
-	// else of the board.
 	law CloseClosesOnlyIt(title string, others []string) {
 		let t = try Create(title, Low)
 		for o in others {
@@ -55,7 +41,6 @@ type Board {
 		true
 	},
 
-	// CloseIsOnce: a second close of a task fails AlreadyClosed.
 	law CloseIsOnce(title string) {
 		let t = try Create(title, Medium)
 		let _ = try Close(t.ID)
@@ -70,7 +55,6 @@ type Board {
 		false
 	},
 
-	// CloseOfNoTaskIsNotFound: an ID past the last task fails NotFound.
 	law CloseOfNoTaskIsNotFound(n int) {
 		let id = len(try All()) + 1 + (if n < 0 { -(n + 1) } else { n })%100
 		Close(id) catch {

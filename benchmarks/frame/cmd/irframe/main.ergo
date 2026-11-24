@@ -1,18 +1,8 @@
-// irframe is GP-FRAME's probe: a body that opens a frame scope to register
-// an exit action, called once per unit. Its hand Go twin in
-// ../../testdata/control writes the action as a deferred closure; a
-// workload per kind in ../../KIND (go run ./scripts/opcount -control
-// -rounds 5 benchmarks/frame/KIND).
-//
-//	irframe bench KIND N
-
 import os
 import scope
 import strconv
 import sync
 
-// unit registers an exit action that adds i to cell, and returns a value
-// of its own: the action runs when unit returns.
 func unit(i int, cell sync.Ref[int]) int {
 	scope.OnExit() {
 		cell.Update(func(v int) int { v + i })
@@ -29,9 +19,6 @@ func benchExit(n int) int {
 	s + cell.Get()
 }
 
-// plain is unit's work with no exit action: the update in the body
-// (STATIC-EXIT2's update workload, the share of exit's cost that is the
-// cell's and not the frame's).
 func plain(i int, cell sync.Ref[int]) int {
 	cell.Update(func(v int) int { v + i })
 	i & 7
@@ -46,24 +33,18 @@ func benchUpdate(n int) int {
 	s + cell.Get()
 }
 
-// Res is a value its frame owns (OWNED-LOCAL): its Close adds its id and
-// its written field to cell.
 type Res { id int, n int, cell sync.Ref[int] } implements Closer
 
 func Close(r Res) {
 	r.cell.Update(func(v int) int { v + r.id + r.n })
 }
 
-// ownList owns r and writes its field in place, so its frame keeps r in
-// the list form (v1.NewOwnerScope, Owning, OwningAt): r is released with
-// its write when ownList returns.
 func ownList(i int, cell sync.Ref[int]) int {
 	let mut r = Res{id: i, n: 0, cell: cell}
 	r.n = i & 3
 	r.id & 7
 }
 
-// ownStatic is ownList's work with r unwritten: the static release form.
 func ownStatic(i int, cell sync.Ref[int]) int {
 	let r = Res{id: i, n: i & 3, cell: cell}
 	r.id & 7

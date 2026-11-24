@@ -1,24 +1,14 @@
-// Package shards is a sharded write: a staging of parts, a write of
-// one or more shares, and a summary screen. The write is a machine whose Writing phase
-// hosts a child, the write runner, which hosts a child per share: the
-// writes run at once, and their answers climb back up as signals of the
-// entry that started them.
-
 import actor
 import machines
 
-// Part is a part of the staging and its size in hundredths of a MB.
 type Part { Name string, Size int }
 
-// Job is the write's state.
 type Job =
 	| Staging{Parts []Part, Note string}
 	| Writing{Parts []Part, Shares []Share}
 	| RollingBack{Parts []Part, Refs []Ref, Why string}
 	| Summary{Parts []Part, Refs []Ref}
 
-// SummaryTouchRestarts: a touch re-enters the summary (its timer starts
-// again), and its timer's signal closes.
 law SummaryTouchRestarts(partSizes []int, id string) {
 	let r = Summary{Parts: partsOf(partSizes), Refs: []Ref{Ref{ID: id, Size: 1}}}
 	let reentered = match Step(r, Touch) {
@@ -46,8 +36,6 @@ law SummaryTouchRestarts(partSizes []int, id string) {
 	reentered && closes
 }
 
-// Signal is what the write takes: the operator's touches, and the outputs of
-// its phases' children and work.
 type Signal =
 	| Add{Name string, Size int}
 	| Place{Shares []Share}
@@ -58,27 +46,18 @@ type Signal =
 	| Erased{}
 	| Idle{}
 
-// NoCancelWhileWriting: a cancel while writes run is refused.
 law NoCancelWhileWriting(partSizes []int, shareSizes []int) {
 	refused(Step(Writing{Parts: partsOf(partSizes), Shares: sharesOf(shareSizes)}, Cancel))
 }
 
-// Result is how a write ends.
 type Result = Stored{Total int, Refs []Ref} | Cancelled{}
 
-// SummaryWait is how long the summary stays with no touch.
 func SummaryWait() duration { 60s }
 
-// Shards is the write's machine. Its work needs Targets | Scheduler: the
-// runner child writes through the target, and starting a child needs
-// the Scheduler. The target is a capability the binary binds, not a
-// value carried in every state.
 type Shards machine[Job, Signal] { initial: Open, step: Step, after: timer, work: work }
 
-// Open is a staging that starts with parts (none for a new write).
 func Open(parts []Part) Job { Staging{Parts: parts, Note: ""} }
 
-// Total is the size of the parts.
 func Total(parts []Part) int {
 	let mut n = 0
 	for l in parts {
@@ -87,8 +66,6 @@ func Total(parts []Part) int {
 	n
 }
 
-// SharesCoverExactly: Place starts a write exactly when the shares sum to
-// the staging's total, each positive; otherwise it is refused.
 law SharesCoverExactly(partSizes []int, shareSizes []int, exact bool) {
 	let parts = partsOf(partSizes)
 	let shares = if exact && len(parts) > 0 { split(Total(parts), shareSizes) } else { sharesOf(shareSizes) }
@@ -106,8 +83,6 @@ law SharesCoverExactly(partSizes []int, shareSizes []int, exact bool) {
 	}
 }
 
-// hundredths is n cut to 0..9999 (also for the least int, whose negation is
-// itself).
 func hundredths(n int) int {
 	let c = n % 10000
 	if c < 0 { -c } else { c }
@@ -121,7 +96,6 @@ func partsOf(partSizes []int) []Part {
 	out
 }
 
-// sharesOf is a share per size, disks and tapes by turns.
 func sharesOf(shareSizes []int) []Share {
 	let mut out = []Share{}
 	for i, a in shareSizes {
@@ -134,8 +108,6 @@ func sharesOf(shareSizes []int) []Share {
 	out
 }
 
-// split is shares that cover total exactly: the shareSizes, cut to total, and
-// the rest in a last disk.
 func split(total int, shareSizes []int) []Share {
 	let mut left = total
 	let mut parts = []int{}
@@ -149,7 +121,6 @@ func split(total int, shareSizes []int) []Share {
 	sharesOf(parts.Append(left))
 }
 
-// moved is the state a decision enters or stays in, if any.
 func moved(d Decision[Job, Result]) Option[Job] {
 	match d {
 	case Enter[Job] as x:
@@ -176,8 +147,6 @@ func refused(d Decision[Job, Result]) bool {
 	}
 }
 
-// placeable reports whether the shares cover the staging exactly, each with
-// a positive size.
 func placeable(parts []Part, shares []Share) bool {
 	let mut ok = len(parts) > 0 && len(shares) > 0 && Sum(shares) == Total(parts)
 	for t in shares {
@@ -186,7 +155,6 @@ func placeable(parts []Part, shares []Share) bool {
 	ok
 }
 
-// Step is the write's step.
 func Step(s Job, e Signal) Decision[Job, Result] {
 	match (s, e) {
 	case (Staging as b, Add as a):
@@ -214,7 +182,6 @@ func Step(s Job, e Signal) Decision[Job, Result] {
 			Enter[Job]{Next: RollingBack{Parts: p.Parts, Refs: d.Refs, Why: d.Why}}
 		}
 	case (Writing, Cancel):
-		// A write in flight is never abandoned: a write may be taken.
 		Reject
 	case (Writing, _):
 		Ignore
@@ -223,7 +190,6 @@ func Step(s Job, e Signal) Decision[Job, Result] {
 	case (RollingBack, _):
 		Ignore
 	case (Summary as r, Touch):
-		// A touch re-enters the summary, so its timer starts again.
 		Enter[Job]{Next: r}
 	case (Summary as r, Idle):
 		Done[Result]{Output: Stored{Total: Total(r.Parts), Refs: r.Refs}}
@@ -232,8 +198,6 @@ func Step(s Job, e Signal) Decision[Job, Result] {
 	}
 }
 
-// SummaryOnlyAfterWritten: the summary opens only when the runner reports
-// every share taken, or again on a touch of the summary.
 law SummaryOnlyAfterWritten(n int, m int, partSizes []int, shareSizes []int, text string) {
 	let s = sample(n, partSizes, shareSizes, text)
 	let e = signalOf(m, shareSizes, text)
@@ -257,7 +221,6 @@ law SummaryOnlyAfterWritten(n int, m int, partSizes []int, shareSizes []int, tex
 	}
 }
 
-// sample is a write state of every variant, picked by n.
 func sample(n int, partSizes []int, shareSizes []int, text string) Job {
 	let parts = partsOf(partSizes)
 	let shares = sharesOf(shareSizes)
@@ -275,7 +238,6 @@ func sample(n int, partSizes []int, shareSizes []int, text string) Job {
 	}
 }
 
-// signalOf is a write signal of every variant, picked by n.
 func signalOf(n int, shareSizes []int, text string) Signal {
 	let k = if n < 0 { -n } else { n }
 	match k % 8 {
@@ -311,7 +273,6 @@ func timer(s Job) Option[Timeout[Signal]] {
 	}
 }
 
-// outcome is the runner's output as a write signal.
 func outcome(o Outcome) Signal {
 	match o {
 	case AllTaken as a:
@@ -321,8 +282,6 @@ func outcome(o Outcome) Signal {
 	}
 }
 
-// work: Writing hosts the write runner as a child; RollingBack erases the
-// writes that were taken.
 func work(s Job) Option[machines.Work[Signal, Targets | Scheduler]] {
 	match s {
 	case Writing as p:

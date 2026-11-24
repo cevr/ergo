@@ -1,23 +1,13 @@
-// The grid of points under the cells: the host lays a view out in points
-// with std ui/layout, as every host does, and projects each box to cells
-// by one rounding rule (Span), which drawing and hit testing both use.
-// Text is measured on the grid: a rune is one cell wide, a line one cell
-// high, whatever the font size.
-
 import strings
 import ui/layout
 import utf8
 
-// CellW and CellH are a cell's size in points.
 let CellW = float32(8)
 
 let CellH = float32(16)
 
-// Cells is the Measure of the grid: every rune one cell, every line one
-// row, lines broken at spaces as layout.Monospace breaks them.
 type Cells {} implements layout.Measure
 
-// words are the runs of the paragraphs of text, by line feed.
 func paragraphs(text string) [][]string {
 	let mut out = [][]string{}
 	for p in strings.Split(text, "\n") {
@@ -28,8 +18,6 @@ func paragraphs(text string) [][]string {
 
 func fmax(a float32, b float32) float32 { if a > b { a } else { b } }
 
-// Widths is the widest paragraph's runs one space apart, and the widest
-// run, in points.
 func Widths(_ Cells, text string, size float32) layout.Intrinsic {
 	let mut most = float32(0)
 	let mut least = float32(0)
@@ -45,16 +33,11 @@ func Widths(_ Cells, text string, size float32) layout.Intrinsic {
 	layout.Intrinsic{Max: most, Min: least}
 }
 
-// Height is the rows of text broken into lines no wider than width.
 func Height(_ Cells, text string, size float32, width float32) float32 {
 	let n = len(Lines(text, width))
 	float32(n) * CellH
 }
 
-// Lines is text broken greedily into lines no wider than width points: a
-// run goes on the line when the line with it fits, else on a new line,
-// where a run wider than width takes a line of its own. An empty
-// paragraph between others is an empty line; a text of no runs has none.
 func Lines(text string, width float32) []string {
 	let mut out = []string{}
 	let mut any = false
@@ -84,33 +67,23 @@ func Lines(text string, width float32) []string {
 	out
 }
 
-// Rect is a box on the grid: the columns C to C+W and rows R to R+H,
-// the ends excluded.
 type Rect { C int, R int, W int, H int }
 
-// floor is the integer at or below x.
 func floor(x float32) int {
 	let i = int(x)
 	if float32(i) > x { i - 1 } else { i }
 }
 
-// cellOf is the grid line nearest x points along an axis of unit points
-// a cell: half a cell rounds up.
 func cellOf(x float32, unit float32) int { floor(x/unit + 0.5) }
 
-// Span is the cells a box covers: its edges each rounded to the nearest
-// grid line. It is the one rule from points to cells: a node is drawn in
-// its Span and hit in its Span (HitMatchesDraw).
 func Span(b layout.Box) Rect {
 	let c = cellOf(b.X, CellW)
 	let r = cellOf(b.Y, CellH)
 	Rect{C: c, R: r, W: cellOf(b.X+b.W, CellW) - c, H: cellOf(b.Y+b.H, CellH) - r}
 }
 
-// holds is whether column c, row r is in rect.
 func holds(rect Rect, c int, r int) bool { c >= rect.C && r >= rect.R && c < rect.C+rect.W && r < rect.R+rect.H }
 
-// cut is the part of b inside a.
 func cut(a Rect, b Rect) Rect {
 	let c = if a.C > b.C { a.C } else { b.C }
 	let r = if a.R > b.R { a.R } else { b.R }

@@ -1,16 +1,3 @@
-// stars-gui is a table of stars: scroll, sort by any column, filter as
-// you type, select a range and edit a cell. This stage is its model and
-// its headless driver: a script of commands on standard input, and the
-// frames a window would show, as text.
-//
-//	stars-gui gen [-seed S] [-n N]     write a catalogue of N stars
-//	stars-gui run [-rows H] CATALOG    play the script on standard input
-//	stars-gui scene [-rows H] CATALOG  play it on the window's view, on
-//	                                   ui.TestHost
-//
-// This binary is the only place that chooses the providers: the host's
-// files for the catalogue, a seeded generator for gen.
-
 import actor
 import flag
 import fs
@@ -24,7 +11,6 @@ import ergo.local/prototype/examples/starsgui/script
 import time
 import ui
 
-// Usage is the text of a usage failure.
 let Usage = "usage: stars-gui gen [-seed S] [-n N] | stars-gui run [-rows H] CATALOG | stars-gui scene [-rows H] CATALOG"
 
 let seedFlag = flag.Int("seed", 1, "the seed of the catalogue")
@@ -36,7 +22,6 @@ let genSet = flag.Set{Name: "stars-gui gen", Usage: "", Flags: []flag.Flag{seedF
 let runSet = flag.Set{Name: "stars-gui run", Usage: "", Flags: []flag.Flag{rowsFlag}, Args: []flag.ArgSpec{catalogueArg}}
 let sceneSet = flag.Set{Name: "stars-gui scene", Usage: "", Flags: []flag.Flag{rowsFlag}, Args: []flag.ArgSpec{catalogueArg}}
 
-// run is stars-gui on args.
 func run(args []string) fails os.Exit needs catalog.Shelf | io.Stdout | io.Stdin {
 	if len(args) == 0 {
 		return os.Exit{Code: 2, Message: Usage}
@@ -84,7 +69,6 @@ func run(args []string) fails os.Exit needs catalog.Shelf | io.Stdout | io.Stdin
 	}
 }
 
-// load reads the catalogue that v names.
 func load(v flag.Values) []catalog.Star fails os.Exit needs catalog.Shelf {
 	let name = match catalogueArg.Get(v) {
 	case Some[string] as a:

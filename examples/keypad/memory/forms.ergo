@@ -1,8 +1,5 @@
-// Package memory holds the in-memory providers of the keypad contracts.
-
 import keypad/keypad
 
-// Fixed is a keypad.Forms of three fixed forms.
 type Fixed {} implements keypad.Forms
 
 func Names(_ Fixed) []string { []string{"alarm", "address", "code"} }

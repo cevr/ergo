@@ -1,20 +1,10 @@
-// Package route is domain-search' URL (plan §20.2): the route is the single
-// source of the query, the TLD filter, the availability filter and the
-// order, and Parse and Print go between it and the URL's path and query.
-// An invalid parameter is its default (FK10's rule): a pasted link with a
-// typo still opens the search. The URL keeps the filters and the order as
-// well as the query.
-
 import hex
 import http
 import strings
 import domain-search/domains
 
-// Order is the order of the results; Relevance is the catalog's order.
 type Order = Relevance{} | Length{} | PriceAscending{} | PriceDescending{} | Alphabetical{}
 
-// InvalidParamIsDefault: a parameter with an invalid value is its
-// default, and the other parameters keep theirs.
 law InvalidParamIsDefault(which int, bad int) {
 	let bads = []string{"", "bogus", "COM", "%zz", "2", "true"}
 	let b = pick(bads, bad)
@@ -27,12 +17,8 @@ law InvalidParamIsDefault(which int, bad int) {
 	Parse("/?q=acme&tld=\(tld)&available=\(available)&sort=\(sort)") == want
 }
 
-// Route is the page: Landing (no query), Search, or NotFound for any path
-// but the root. TLD is "" for every TLD, else one of domains.Catalog.
 type Route = Landing{} | Search{Query string, TLD string, AvailableOnly bool, Order Order} | NotFound{Path string}
 
-// UnknownPathIsNotFound: every path but the root is NotFound, with the
-// path as written.
 law UnknownPathIsNotFound(segment string, query string) {
 	if segment == "" {
 		return true
@@ -41,7 +27,6 @@ law UnknownPathIsNotFound(segment string, query string) {
 	Parse(path+"?q="+Escape(query)) == NotFound{Path: path}
 }
 
-// orderName is the order's spelling in the URL.
 func orderName(o Order) string {
 	match o {
 	case Relevance:
@@ -57,7 +42,6 @@ func orderName(o Order) string {
 	}
 }
 
-// Orders are the orders, the default first.
 let Orders = []Order{Relevance, Length, PriceAscending, PriceDescending, Alphabetical}
 
 func orderOf(name string) Order {
@@ -88,7 +72,6 @@ func inCatalog(tld string) bool {
 	}
 }
 
-// first is the first value of the query parameter name, "" when absent.
 func first(fields []http.Field, name string) string {
 	match http.Query(fields, name) {
 	case Some as v:
@@ -98,11 +81,6 @@ func first(fields []http.Field, name string) string {
 	}
 }
 
-// Parse is the route of url, a path with an optional query ("/?q=acme").
-// A path other than "/" is NotFound. An empty or absent q is Landing.
-// tld is a TLD of the catalog or every TLD; available is "1" or not;
-// sort is an order's name or Relevance. Any other value is the default,
-// and an unknown parameter is ignored.
 func Parse(url string) Route {
 	let noFragment = match strings.Cut(url, "#") {
 	case Some as h:
@@ -133,8 +111,6 @@ func Parse(url string) Route {
 	}
 }
 
-// ParsePrintRoundTrips: a route survives its URL, whatever bytes its
-// query holds.
 law ParsePrintRoundTrips(q string, tld int, available bool, order int) {
 	let r = routeOf(q, tld, available, order)
 	Parse(Print(r)) == r
@@ -142,8 +118,6 @@ law ParsePrintRoundTrips(q string, tld int, available bool, order int) {
 
 func pick[T](xs []T, n int) T { xs[((n%len(xs))+len(xs))%len(xs)] }
 
-// routeOf is a route drawn from a query, a TLD pick (0 is every TLD), an
-// availability and an order pick.
 func routeOf(q string, tld int, available bool, order int) Route {
 	if q == "" {
 		return Landing
@@ -153,8 +127,6 @@ func routeOf(q string, tld int, available bool, order int) Route {
 	Search{Query: q, TLD: if t == 0 { "" } else { domains.Catalog[t-1] }, AvailableOnly: available, Order: pick(Orders, order)}
 }
 
-// Print is the URL of r: only the parameters that are not their default,
-// in a fixed order, so Print(Parse(u)) is the canonical form of u.
 func Print(r Route) string {
 	match r {
 	case Landing:
@@ -178,9 +150,6 @@ func Print(r Route) string {
 	}
 }
 
-// PrintParseIsCanonical: printing a parsed URL gives a URL that parses
-// and prints to itself, so a URL has one canonical form. Each drawn pair
-// is a key=value (or a bare key, for a negative draw) between "&"s.
 law PrintParseIsCanonical(pairs []int) {
 	let mut u = "/?"
 	for p in pairs {
@@ -192,15 +161,10 @@ law PrintParseIsCanonical(pairs []int) {
 	Print(Parse(c)) == c && Parse(c) == Parse(u)
 }
 
-// keys and values are what query strings are drawn from: the four keys,
-// an unknown one and none; valid and invalid values, escapes good and
-// bad, a fragment and a stray "=".
 let keys = []string{"q", "q", "tld", "available", "sort", "x", ""}
 
 let values = []string{"acme", "Foo%20bar", "a+b", "com", "zz", "1", "0", "price-asc", "length", "%zz", "%2F", "#frag", "a=b", ""}
 
-// Escape is s in a query value: the unreserved bytes (RFC 3986: letters,
-// digits, -, ., _ and ~) as they are, every other byte as %XX.
 func Escape(s string) string {
 	let mut out = ""
 	for i in 0..len(s) {

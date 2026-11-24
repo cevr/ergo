@@ -3,18 +3,14 @@ import fs
 import fstest
 import strings
 
-// src is a snippet: two lines.
 let src = "let name = \"host\"\nfunc Lookup(ctx context) {}\n"
 
-// spans are its tokens as compiler/syntax.Scan gives them: `let`, `name`,
-// `=`, the string, then line 2's words.
 let spans = []Span{Span{Start: 0, End: 3}, Span{Start: 4, End: 8}, Span{Start: 9, End: 10}, Span{Start: 11, End: 17}, Span{Start: 18, End: 22}, Span{Start: 23, End: 29}}
 
 func mark(line int, col int, end int, class string, text string) Mark {
 	Mark{Line: line, Col: col, End: end, Class: class, Text: text}
 }
 
-// has reports whether one of problems holds part.
 func has(problems []string, part string) bool {
 	for p in problems {
 		if strings.Contains(p, part) {
@@ -29,7 +25,6 @@ test MarksOnTokenBoundariesHold {
 }
 
 test AShiftedMarkIsReported {
-	// The same text one byte to the right: the file reads "et name ".
 	let p = JudgeMarks("a.ergo", src, []Mark{mark(1, 2, 10, "service", "let name")}, spans)
 	assert has(p, "the file reads \"et name \", the mark says \"let name\"")
 }
@@ -59,8 +54,6 @@ test ScandumpGivesTokensAndComments {
 	assert spansOf(s, "b.ergo") == []Span{Span{Start: 1, End: 2}}
 }
 
-// The highlighter merges `ctx context` into one variable record; the
-// guard splits it into its words, and keeps a string record whole.
 let records = []TokenRow{TokenRow{Line: 2, Col: 1, End: 12, Kind: "keyword"}, TokenRow{Line: 2, Col: 13, End: 24, Kind: "variable"}, TokenRow{Line: 1, Col: 12, End: 18, Kind: "string"}}
 
 test RecordsSplitIntoWords {
@@ -108,8 +101,6 @@ test EveryPlannedSnippetHasOneRow {
 	assert has(ParseManifest("planned.tsv", "path\tissue\n").Problems, "the first line")
 }
 
-// receipt is a bench.v1 receipt of case rows: Ergo against hand Go at
-// control, and against the floor at floor.
 func receipt(control string, floor string) string {
 	"{\"schema\":\"bench.v1\",\"commit\":\"abc\",\"cases\":[{\"case\":\"rows\",\"comparisons\":[" + "{\"counter\":\"instructions\",\"base\":\"control\",\"head\":\"ergo\",\"ratio\":\(control)}," + "{\"counter\":\"instructions\",\"base\":\"floor\",\"head\":\"ergo\",\"ratio\":\(floor)}]}]}"
 }
@@ -119,7 +110,6 @@ func shown(base string, label string) Shown {
 }
 
 test AShownNumberIsAtOrUnderOneAgainstItsNamedControl {
-	// The floor ratio is over 1.0 in the file and is not shown: allowed.
 	assert len(JudgeShown(shown("control", LabelHandGo), receipt("0.91", "1.32"))) == 0
 	assert len(JudgeShown(shown("control", LabelHandGo), receipt("1.0", "1.32"))) == 0
 	assert has(JudgeShown(shown("control", LabelHandGo), receipt("1.01", "1.32")), "over 1.0")
@@ -131,7 +121,6 @@ test AShownNumberIsAtOrUnderOneAgainstItsNamedControl {
 	assert has(ParseShown("shown.tsv", "receipt\tcase\tcounter\tbase\tlabel\na\tb\n").Problems, "shown.tsv:2:")
 }
 
-// The guard over a tree in memory, with every ergo run it makes scripted.
 let lookup = "site/examples/checked/lookup"
 
 func tree(extra Map[string, string]) fstest.Memory {

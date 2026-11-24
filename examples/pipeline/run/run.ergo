@@ -1,36 +1,13 @@
-// Package run is the aggregate of a build pipeline: one run of a list of
-// stages. Its state is a union of modes, never a record with a status
-// field; its commands, events and rejections are unions and records.
-// Decide is pure (no needs row), so a replay of the same commands gives
-// the same events; Evolve is total (an exhaustive match, no rows). The
-// machine Life is the aggregate as a machine: its step is Decide, then
-// the fold of Evolve over the events, which it gives as its output.
-
 import slices
 
-// Run is where one run is:
-//
-//	Unsubmitted  no command reached it yet
-//	Queued       it waits for the runner; Stages is its length
-//	Running      the runner works on stage Next (0 is the first)
-//	Failing      stage Stage failed; a retry or a give-up comes next
-//	Done         it ended, with an Outcome
 type Run = Unsubmitted{} | Queued{Stages int} | Running{Stages int, Next int} | Failing{Stages int, Stage int} | Done{Outcome Outcome}
 
-// Outcome is how a run ended.
 type Outcome = Passed{} | GaveUp{Stage int} | Cancelled{Why string}
 
-// Command is what can be asked of a run. Submit, Cancel and Retry come
-// from an operator; Start, Finish and GiveUp from the pipeline that runs
-// it (a retry after a backoff is a Retry too).
 type Command = Submit{Stages int} | Start{} | Finish{Stage int, OK bool} | Retry{Stage int} | GiveUp{Stage int} | Cancel{Why string}
 
-// Event is what happened to a run. The run is the fold of its events.
 type Event = Submitted{Stages int} | Started{} | StagePassed{Stage int} | StageFailed{Stage int} | Retried{Stage int} | Finished{} | Abandoned{Stage int} | Stopped{Why string}
 
-// StagesPassInOrder: the stages of a run pass one after the other, from
-// the first; a retry is of the stage that failed; a run finishes only
-// after its last stage passed.
 law StagesPassInOrder(stages int, oks []bool) {
 	let mut want = 0
 	let mut length = 0
@@ -61,9 +38,6 @@ law StagesPassInOrder(stages int, oks []bool) {
 	true
 }
 
-// drive is the events of a run of stages (1 to 3) whose runner answers
-// oks in order: each answer finishes the stage the run is at, and a
-// failed stage is retried. It stops when the run ends or the answers do.
 func drive(stages int, oks []bool) []Event {
 	let n = 1 + ((stages%3)+3)%3
 	let mut s Run = Unsubmitted
@@ -95,23 +69,16 @@ func drive(stages int, oks []bool) []Event {
 	log
 }
 
-// WrongState: the run is not in a state that takes the command. Status
-// names the state, Command the command.
 type WrongState { Status string, Command string }
 
-// WrongStage: the command names a stage the run is not at.
 type WrongStage { Expected int, Got int }
 
-// Closed: the run has ended; it takes no command.
 type Closed { Status string }
 
-// BadLength: a run has 1 to 9 stages.
 type BadLength { Stages int }
 
-// MaxStages is the longest run.
 let MaxStages = 9
 
-// StatusOf is the name of r's mode, as a board and a rejection show it.
 func StatusOf(r Run) string {
 	match r {
 	case Unsubmitted:
@@ -134,7 +101,6 @@ func StatusOf(r Run) string {
 	}
 }
 
-// NameOf is the name of a command, as a rejection shows it.
 func NameOf(c Command) string {
 	match c {
 	case Submit:
@@ -152,8 +118,6 @@ func NameOf(c Command) string {
 	}
 }
 
-// Decide is the events that the command c gives in the state s, or the
-// rejection. It is pure: it reads no clock, no store and no network.
 func Decide(s Run, c Command) []Event fails WrongState | WrongStage | Closed | BadLength {
 	match (s, c) {
 	case (Done, _):
@@ -197,8 +161,6 @@ func Decide(s Run, c Command) []Event fails WrongState | WrongStage | Closed | B
 	}
 }
 
-// Evolve is the state after the event e. It is total: an event that the
-// state cannot have keeps the state (Decide never gives one).
 func Evolve(s Run, e Event) Run {
 	match (s, e) {
 	case (Unsubmitted, Submitted as m):
@@ -222,7 +184,6 @@ func Evolve(s Run, e Event) Run {
 	}
 }
 
-// Fold is s after each of es, in order.
 func Fold(s Run, es []Event) Run {
 	let mut out = s
 	for e in es {
@@ -231,17 +192,11 @@ func Fold(s Run, es []Event) Run {
 	out
 }
 
-// Handle is the aggregate's step: Decide, then the fold of its events,
-// which it gives as the output.
 func Handle(s Run, c Command) Decision[Run, []Event] fails WrongState | WrongStage | Closed | BadLength {
 	let es = try Decide(s, c)
 	Emit{Next: Fold(s, es), Output: es}
 }
 
-// HandleFoldsItsEvents: the state Handle moves a run to is the fold of
-// the events it gives, so a follower that folds the events (the desk,
-// a recovery) sees the run the step committed. The run is driven with
-// Forward commands, oks answering its stages.
 law HandleFoldsItsEvents(stages int, oks []bool) {
 	let mut s Run = Unsubmitted
 	let mut log = []Event{}
@@ -260,11 +215,6 @@ law HandleFoldsItsEvents(stages int, oks []bool) {
 	s == Fold(Unsubmitted, log)
 }
 
-// Forward is the command that moves a run in s one step on, for the laws
-// of the packages that follow runs: a submit of 1 to 3 stages, a start,
-// a finish of the stage it is at (passed when ok), a retry of a failed
-// stage when ok, else a give-up. A run that ended gets a cancel, which
-// it refuses.
 func Forward(s Run, ok bool, stages int) Command {
 	match s {
 	case Unsubmitted:
@@ -280,7 +230,6 @@ func Forward(s Run, ok bool, stages int) Command {
 	}
 }
 
-// IsDone reports whether r has ended.
 func IsDone(r Run) bool {
 	match r {
 	case Done:

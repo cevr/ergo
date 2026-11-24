@@ -1,42 +1,20 @@
-// Package lease is the domain of lease-sync: a pool of named leases with a
-// capacity. A user takes a lease by its name and gives it back. It is pure:
-// Decide needs no capability: a client can run it to predict a command and
-// run it again at each rebase, and the authority runs the same function to
-// decide. Who acts and when are data in the envelope.
-//
-// The pool has the two cases where an authority must refuse what a client
-// predicted (LiveStore RFC 0002): capacity (two clients each take the last
-// free lease) and uniqueness (two clients each take one name).
-
 import lease-sync/domain
 import time
 
-// Hold is one lease held: its name and who holds it.
 type Hold { Name string, By string }
 
-// Pool is the leases held, sorted by name, and the capacity. A pool is a
-// value that compares with ==, so a client's view and the authority's
-// state can be compared.
 type Pool { Cap int, Held []Hold }
 
-// Cmd is what a user asks of the pool.
 type Cmd = Take{Name string} | Give{Name string}
 
-// Event is what a decided command did.
 type Event = Taken{Name string, By string} | Given{Name string}
 
-// Reason is why the pool refuses a command: it is full, the name is held
-// by another user, or the user does not hold the name.
 type Reason = Exhausted{Cap int} | InUse{Name string, By string} | NotHeld{Name string}
 
-// Refusal is the pool's one failure: a refused command and its reason. A
-// row of one type makes the failure the value the log records.
 type Refusal { Reason Reason }
 
-// Empty is a pool of capacity n that holds nothing.
 func Empty(n int) Pool { Pool{Cap: n, Held: []Hold{}} }
 
-// Holder is who holds the lease name, if anyone.
 func Holder(p Pool, name string) Option[string] {
 	for h in p.Held {
 		if h.Name == name {
@@ -46,7 +24,6 @@ func Holder(p Pool, name string) Option[string] {
 	None
 }
 
-// Decide is the pool's decision on the command c.
 func Decide(p Pool, c domain.Envelope[Cmd]) []Event fails Refusal {
 	match c.Command {
 	case Take as t:
@@ -67,7 +44,6 @@ func Decide(p Pool, c domain.Envelope[Cmd]) []Event fails Refusal {
 	}
 }
 
-// Evolve is the pool after the event e. It is total.
 func Evolve(p Pool, e Event) Pool {
 	match e {
 	case Taken as t:
@@ -97,8 +73,6 @@ func Evolve(p Pool, e Event) Pool {
 	}
 }
 
-// play is the pool after the commands of users, each decided and, when
-// accepted, evolved: the fold a law starts from.
 func play(cap int, cmds []Cmd, users []string) Pool {
 	let mut p = Empty(cap)
 	for i, c in cmds {
@@ -118,9 +92,6 @@ func envelope(by string, c Cmd) domain.Envelope[Cmd] {
 	domain.Envelope[Cmd]{ID: domain.CommandID(""), By: by, At: time.Unix(0, 0), Command: c}
 }
 
-// NeverOverCap: after any commands the pool holds at most its capacity,
-// its names sorted and once each, and a Take on a full pool is refused
-// Exhausted.
 law NeverOverCap(cap int, cmds []Cmd, users []string, name string) {
 	let n = (cap%4+4)%4 + 1
 	let p = play(n, cmds, users)
@@ -142,8 +113,6 @@ law NeverOverCap(cap int, cmds []Cmd, users []string, name string) {
 	false
 }
 
-// NamesAreUnique: a Take of a held name is refused InUse with its holder,
-// whoever asks, and only the holder may give it back.
 law NamesAreUnique(cmds []Cmd, users []string, by string) {
 	let p = play(3, cmds, users)
 	for h in p.Held {

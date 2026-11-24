@@ -1,18 +1,3 @@
-// Package script is the host of stage b: it runs the permit desk as an
-// actor on a manual clock, shows its screen on std ui's test host, plays
-// a script of the user's acts on the screen, and shows the screen after
-// each. A line is one of:
-//
-//	click LABEL   click the button named LABEL
-//	check LABEL   click the check box named LABEL
-//	code TEXT     type TEXT in the code field (the rest of the line)
-//	wait MS       let MS milliseconds pass (the filing office answers)
-//	stats         print the ops of the act before it
-//
-// A blank line or one that starts with # is skipped. An act whose
-// control is not on the screen, or is disabled, does nothing; the line
-// says which.
-
 import actor
 import permitwizard/desk
 import permitwizard/permit
@@ -23,26 +8,18 @@ import strings
 import time
 import ui
 
-// Clerk is the running desk.
 type Clerk = actor.Actor[desk.Desk, desk.Signal, Decision[desk.Desk, Never]]
 
-// Host is the desk on the test host.
 type Host = ui.TestHost[desk.Desk, desk.Signal, Decision[desk.Desk, Never]]
 
-// Bad is a script line the host cannot read.
 type Bad { Line int, Why string }
 
-// Do is what a line does: an act on the screen, or a count of the act
-// before it.
 type Do = Act{Act ui.Act} | Stats
 
-// Stats is the line `stats`.
 type Stats {}
 
-// Line is a read line: its text and what it does.
 type Line { Text string, Do Do }
 
-// Read reads the lines of a script.
 func Read(lines []string) []Line fails Bad {
 	let mut out = []Line{}
 	for i, raw in lines {
@@ -79,10 +56,6 @@ func Read(lines []string) []Line fails Bad {
 	out
 }
 
-// Run plays the script on standard input with the desk's timers on
-// clock, which only a wait moves, and prints the screen first and after
-// each act. It returns the exit status: 0, or 1 for a line it cannot read
-// or a screen that fails.
 func Run(clock time.Manual) int needs Console | io.Stdin | Scheduler {
 	let mut text = []string{}
 	for raw in io.Stdin.Lines() {
@@ -120,9 +93,6 @@ func play(clerk Clerk, clock time.Manual, script []Line) int fails actor.Stopped
 	0
 }
 
-// step does the line x on h and is what the host prints after it: the
-// screen after an act, why an act did nothing, or the ops of the act
-// before a `stats` line (its work counters are TourWorkIsBounded's).
 func step(h mut Host, x Line) Option[string] fails actor.Stopped | ui.BadPatch {
 	match x.Do {
 	case Act as a:
@@ -144,7 +114,6 @@ func step(h mut Host, x Line) Option[string] fails actor.Stopped | ui.BadPatch {
 	}
 }
 
-// opsLine is the ops of c by kind, as ui.CountsLine begins.
 func opsLine(c ui.StepCounts) string {
 	let mut out = ""
 	for k in [](int, string){(c.Inserted, "insert"), (c.Moved, "move"), (c.Removed, "remove"), (c.Set, "set")} {
@@ -156,12 +125,6 @@ func opsLine(c ui.StepCounts) string {
 	if out == "" { "no ops" } else { out }
 }
 
-// ScreenOffersOnlyTransitions: every control the screen offers enabled
-// is a step of the permit, never a signal the machine ignores. Over
-// generated walks that each time pick one of the screen's enabled
-// buttons, check boxes or the code field (with a known code, an unknown
-// one or none), and let a second pass while the office files, the desk
-// logs a transition for each pick, never "ignored".
 law ScreenOffersOnlyTransitions(picks []int) {
 	let clock = time.NewManual(0)
 	with context { Scheduler: clock } {
@@ -201,8 +164,6 @@ func walk(clerk Clerk, clock time.Manual, picks []int) bool fails actor.Stopped 
 	true
 }
 
-// enabled is the acts on the screen's enabled controls; the code field's
-// text is a known code, an unknown one or none, by p.
 func enabled(shapes []ui.Shape[desk.Signal], off bool, p int) []ui.Act {
 	let mut out = []ui.Act{}
 	for s in shapes {
@@ -233,10 +194,6 @@ func enabled(shapes []ui.Shape[desk.Signal], off bool, p int) []ui.Act {
 	out
 }
 
-// Shown is the screen in two lines: the permit's step, and the
-// inspector. Each heading is # NAME, a check box [x] LABEL or [ ] LABEL,
-// the code field <TEXT>, a button [LABEL] ([LABEL, disabled] in a disabled
-// fieldset), and each text itself; of the log, only the newest entry.
 func Shown(h mut Host) string {
 	let all = tokens(ui.Screen(h), false)
 	let mut i = 0

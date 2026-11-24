@@ -1,50 +1,3 @@
-// The group model: a supervisor of three members under a restart strategy
-// (tasks.OneForOne, tasks.AllForOne, tasks.RestForOne) and an intensity
-// window (tasks.Intensity: at most Max restarts in any Period), the design
-// of tasks.Supervise. Members are in start order M0, M1, M2. A member
-// runs, crashes (its exit is queued, tagged with its incarnation) or
-// finishes (a normal end: it is never restarted). The supervisor takes the
-// queued exits one at a time (React):
-//
-//   - an exit of an incarnation that a restart already replaced is stale and
-//     is dropped;
-//   - else, when the window holds fewer than Max restarts in the Period up to
-//     now, the supervisor restarts the members the strategy names (the
-//     crashed one; all; it and the ones started after it), except finished
-//     ones: it stops the running ones among them other than the crashed
-//     one, last started first, then starts each of them, in start order, as
-//     a new incarnation;
-//   - else it gives up: it stops every running member, last started first,
-//     and ends.
-//
-// Tick moves the clock by one unit. The supervisor keeps only the restart
-// instants still in the window (tasks.Recent), so the state stays small.
-// The scope: Max 2 restarts in a Period of 2 units, the clock up to 4.
-// "Proved" means proved in this scope.
-//
-// Each invariant is judged at the step that could break it, and a broken
-// one is kept in Bad (safe is Bad == ""):
-//   - Window: no Period holds more than Max restarts;
-//   - GaveUpFull: a give up comes only with Max restarts in the window;
-//   - Order: a restart stops exactly the running members the strategy
-//     names other than the crashed one, last started first, then starts
-//     exactly the named members that had not finished, in start order;
-//   - NoStale: no restart answers a stale exit.
-//
-// Mutants, each a machine whose law Breaks must find a shortest run to a
-// state that is not safe:
-//   - WindowCountsForever: the window counts every restart since the start;
-//   - AllForOneSkipsSibling: AllForOne leaves the last other member running;
-//   - RestForOneRestartsEarlier: RestForOne restarts the member started
-//     just before the crashed one too;
-//   - StaleExitRestarts: a stale exit is answered as a fresh one;
-//   - StartsReversed: a restart starts its members last first.
-//
-// Witnesses (sometimes laws), so the invariants are not vacuous: a
-// restart after an earlier one left the window; a give up; an AllForOne
-// restart whose sibling's stale exit is dropped.
-
-// Member is a member, in start order.
 type Member = M0{} | M1{} | M2{}
 
 func index(m Member) int {
@@ -58,49 +11,39 @@ func index(m Member) int {
 	}
 }
 
-// Ex is a queued exit: the member and its incarnation.
 type Ex { M int, Inc int }
 
-// The member states.
 let Running = 0
 let Crashed = 1
 let Finished = 2
 
-// The strategies.
 let OneForOne = 0
 let AllForOne = 1
 let RestForOne = 2
 
 type Group {
-	Strat  int,
-	Mutant int,
-	Inc    []int,
-	State  []int,
-	Exits  []Ex,
-	Now    int,
-	// Recent is the restart instants in the window; Total counts every
-	// restart, and only WindowCountsForever keeps it (0 in the design).
-	Recent []int,
-	Total  int,
-	Ended  bool,
-	Bad    string,
-	// Witness marks: an instant left the window; a restart came after
-	// that; an AllForOne supervisor dropped a stale exit.
+	Strat    int,
+	Mutant   int,
+	Inc      []int,
+	State    []int,
+	Exits    []Ex,
+	Now      int,
+	Recent   []int,
+	Total    int,
+	Ended    bool,
+	Bad      string,
 	Left     bool,
 	Slid     bool,
 	DropSeen bool,
 }
 
-// GAct is the group's actions.
 type GAct = Fail{M Member} | Finish{M Member} | React{} | Tick{}
 
-// The scope.
 let Max = 2
 let Period = 2
 let MaxNow = 4
 let Members = 3
 
-// The mutants.
 let GNone = 0
 let WindowCountsForeverMutant = 1
 let AllForOneSkipsSiblingMutant = 2
@@ -126,7 +69,6 @@ func group(strat int, mutant int) Group {
 	}
 }
 
-// named is the strategy's rule: whether a crash of f restarts j.
 func named(strat int, f int, j int) bool {
 	if strat == OneForOne {
 		return j == f
@@ -137,7 +79,6 @@ func named(strat int, f int, j int) bool {
 	j >= f
 }
 
-// chosen is named as the design (or a mutant) applies it.
 func chosen(g Group, f int, j int) bool {
 	if g.Mutant == AllForOneSkipsSiblingMutant && g.Strat == AllForOne {
 		let last = if f == Members-1 { Members - 2 } else { Members - 1 }
@@ -151,7 +92,6 @@ func chosen(g Group, f int, j int) bool {
 	named(g.Strat, f, j)
 }
 
-// inWindow keeps the instants of times in the Period up to now.
 func inWindow(times []int, now int) []int {
 	let mut out = []int{}
 	for t in times {
@@ -196,8 +136,6 @@ func firstBad(g Group, why string) string {
 	if g.Bad != "" { g.Bad } else { why }
 }
 
-// wantLog is the log Order wants for a crash of f from the states before:
-// stops (-(j+1)) last started first, then starts (j+1) in start order.
 func wantLog(strat int, f int, before []int) []int {
 	let mut log = []int{}
 	for k in 0..Members {
@@ -214,8 +152,6 @@ func wantLog(strat int, f int, before []int) []int {
 	log
 }
 
-// restart restarts the members chosen for a crash of f, and judges Window,
-// Order and NoStale.
 func restart(g Group, f int, stale bool) Group {
 	let before = g.State
 	let mut st = g.State
@@ -254,8 +190,6 @@ func restart(g Group, f int, stale bool) Group {
 	}
 }
 
-// giveUp stops every running member, last started first, ends, and judges
-// GaveUpFull.
 func giveUp(g Group) Group {
 	let mut st = g.State
 	for k in 0..Members {
@@ -329,7 +263,6 @@ func gstep(g Group, a GAct) Decision[Group, string] {
 	}
 }
 
-// The design keeps every invariant under each strategy.
 type GroupOneForOne machine[Group, GAct] {
 	initial: group(OneForOne, GNone),
 	step:    gstep,

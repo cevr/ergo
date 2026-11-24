@@ -1,6 +1,3 @@
-// ergo test runs the settings.Backing law here, against Lines, and the
-// cache's write-through against it.
-
 import wtcache/settings
 
 test LinesReadTheLastWrite(key string, line string) {

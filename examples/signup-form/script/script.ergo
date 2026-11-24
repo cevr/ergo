@@ -1,7 +1,3 @@
-// Package script plays a script of form events on the subscription form's
-// screen (stage b), on std ui's test host over the manual clock main
-// binds, and shows the screen after each one.
-
 import actor
 import signupform/screen
 import signupform/subscribe
@@ -11,29 +7,14 @@ import strings
 import time
 import ui
 
-// BadLine is a line the script cannot read.
 type BadLine { Line int, Why string }
 
-// Line is a read line: its text and what it does.
 type Line { Text string, Do Do }
 
-// Do is what a line does: an act on the screen, or a count of the act
-// before it.
 type Do = Act{Act ui.Act} | Stats
 
-// Stats is the line `stats`.
 type Stats {}
 
-// Read reads the lines of a script. A line is one of:
-//   - `name TEXT`, `email TEXT`, `note TEXT`: fill that field with TEXT
-//     (the rest of the line after one space, possibly empty);
-//   - `submit`: click the button Subscribe;
-//   - `enter`: press Enter in the form, which submits it;
-//   - `wait MS`: move the clock MS milliseconds, so a check or a submit
-//     that waits on it answers, and settle;
-//   - `stats`: print the work of the act before it.
-//
-// A blank line or a line that starts with # is skipped.
 func Read(lines []string) []Line fails BadLine {
 	let mut out = []Line{}
 	for i, line in lines {
@@ -73,15 +54,8 @@ func Read(lines []string) []Line fails BadLine {
 
 func fill(label string, text string) Do { Act{Act: ui.FillIn{At: ui.WithPlaceholder{Text: label}, Text: text}} }
 
-// Host is the form on the test host.
 type Host = ui.TestHost[subscribe.Form, subscribe.Signal, Decision[subscribe.Form, Never]]
 
-// Run reads the script from io.Stdin and plays it on the screen, on std
-// ui's test host over clock, with the Subscribers of its context. It shows
-// the screen first and after each line: `> LINE`, then the screen in a
-// line. An act whose locator finds no node, or more than one, does
-// nothing and says so, as a scene that names no node fails. It returns the
-// exit status: 0, or 1 when the script is refused or the screen fails.
 func Run(clock time.Manual) int needs Console | io.Stdin | Scheduler | subscribe.Subscribers {
 	let mut lines = []string{}
 	for line in io.Stdin.Lines() {
@@ -134,11 +108,6 @@ func play(app actor.Actor[subscribe.Form, subscribe.Signal, Decision[subscribe.F
 	0
 }
 
-// Shown is the screen in lines, in screen order, each indented: the
-// heading as # NAME; each field as LABEL<VALUE>, with its description
-// after it in parentheses; each button as [LABEL] ([LABEL, disabled] in a
-// disabled fieldset); a status as status{TEXT} and an alert as
-// alert{TEXT}.
 func Shown(h mut Host) string {
 	let mut out = []string{}
 	for t in tokens(ui.Screen(h), false, "") {

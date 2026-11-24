@@ -1,13 +1,7 @@
-// The shell's tests drive Run with a scripted io.Input and record what it
-// writes with an io.Recorder, with no host. ergo test runs the laws of
-// laws.ergo itself.
-
 import io
 import strings
 import todoshell/todo
 
-// session is the transcript of Run over the input script, and the list
-// it returns.
 func session(script string) (string, todo.List) {
 	let out = io.NewRecorder()
 	with context { io.Stdin: io.Input{Text: script}, Console: out, io.Stdout: out } {
@@ -39,8 +33,6 @@ test ClearNeedsYes {
 	assert kept.Count() == 1 && cleared.Count() == 0
 }
 
-// terminal is a Stdout provider that is a terminal, so Run shows its
-// prompts; it keeps what is written in a Recorder.
 type terminal { out io.Recorder } implements io.Stdout
 
 func Print(t terminal, text string) { t.out.Print(text) }

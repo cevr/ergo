@@ -1,18 +1,10 @@
-// Package xmlfeed is the XML provider of catalog.Feed, on the XML codec
-// module (package xml): a feed is the document <catalog>…</catalog> its
-// derived codec writes.
-
 import catalog/catalog
 import xml
 
-// Feed publishes and reads a catalog as XML.
 type Feed {} implements catalog.Feed
 
-// NewFeed is the XML feed.
 func NewFeed() Feed { Feed }
 
-// codec is the catalog's XML form; a feed of more than 64 MiB or nested
-// deeper than 64 elements is not read.
 func codec() xml.Codec[catalog.Catalog] { xml.Codec[catalog.Catalog]{Root: "catalog", MaxBytes: 64 << 20, MaxDepth: 64} }
 
 func Publish(_ Feed, c catalog.Catalog) string { xml.Encode(codec(), c) }

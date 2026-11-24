@@ -1,8 +1,3 @@
-// inbox N files N messages into seven threads (message i into thread
-// i % 7), forwards one more into thread1, reads one thread, and prints
-// the threads, the longest thread, what is left unread and thread1's
-// length.
-
 import os
 import strconv
 import inbox/threads

@@ -1,8 +1,3 @@
-// Package host holds the provider of the agent's Tools over the host: the
-// working directory as a confined fs.Root, so no path a model writes
-// reads outside it. The shell tool runs on the exec.Runner the binary
-// binds (exec.NewHost), in the process's working directory.
-
 import fs
 import fstest
 import gent/agent
@@ -11,17 +6,8 @@ import slices
 import strings
 import utf8
 
-// Workdir is the Tools of the directory Root was opened at. Every read
-// resolves below the root (fs.Root): an absolute path, a ".." past the
-// root or a link that leads out fails Escapes, which the model is told.
 type Workdir { Root fs.Root } implements agent.Tools
 
-// NewWorkdir is a working directory over files in memory (an fstest
-// tree), every other one, in the order of their paths, moved into the
-// directory sub/. Law runs draw working directories by it (the generator
-// calls a package's New<T>), so the laws of Tools run on a real fs.Root
-// resolution and see directories. The binary makes its Workdir from
-// fs.OpenRoot instead.
 func NewWorkdir(files Map[string, string]) Workdir {
 	let mut nodes = []fstest.Node{}
 	for i, key in slices.Sorted(maps.Keys(files)) {
@@ -35,8 +21,6 @@ func NewWorkdir(files Map[string, string]) Workdir {
 	Workdir{Root: fstest.NewTree(nodes)}
 }
 
-// clean is key's letters and digits: a name with no "/", "." or "..", as
-// fstest.NewTree takes.
 func clean(key string) string {
 	let mut out = ""
 	for r in key {
@@ -47,11 +31,6 @@ func clean(key string) string {
 	out
 }
 
-// rooted is path as fs.Root takes it: "" is the root, ".". A path that
-// starts at "/", or whose ".." elements climb above the directory, fails
-// Escapes before any lookup: fs.Root resolves element by element, so it
-// would answer NotFound for "a/../../x" when a is missing, and the model
-// is told the path leaves the directory whatever the tree holds.
 func rooted(path string) string fails agent.Escapes {
 	if strings.HasPrefix(path, "/") {
 		return agent.Escapes{Path: path}

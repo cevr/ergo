@@ -1,17 +1,10 @@
-// sorted-insert inserts its arguments, one by one, into an ascending list
-// and prints the list after each insert:
-//
-//	sorted-insert N...
-
 import os
 import sortedinsert/ordered
 import strconv
 import strings
 
-// Usage is the text of a usage failure.
 let Usage = "usage: sorted-insert N..."
 
-// Parse is the integers of args.
 func Parse(args []string) []int fails os.Exit {
 	let mut ns = []int{}
 	for a in args {

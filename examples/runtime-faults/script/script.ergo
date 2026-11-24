@@ -1,8 +1,3 @@
-// Package script plays a scene script on one of the two apps, on the test
-// host (ui.TestHost): the same session a window runs, driven by presses,
-// frames and settles on a manual clock, with what the screen shows read
-// back after each line that asks.
-
 import actor
 import runtimefaults/crash
 import runtimefaults/lab
@@ -12,31 +7,16 @@ import strings
 import time
 import ui
 
-// App is the app a script plays: the crash app or the lab.
 type App = CrashApp{} | LabApp{}
 
-// Cmd is one line of a script after its first:
-//   - tap LABEL: press the node labelled LABEL (the rest of the line);
-//   - frame: move the clock one frame (16ms), which ticks an animation;
-//   - settle: take every fetch's result and show the latest state;
-//   - screen: print the screen, one node a line;
-//   - find TEXT: print whether a text node shows TEXT;
-//   - stats: print the last pass's counted work (ui.StatsOf);
-//   - reports, crashed: the crash app's report log and its crash;
-//   - warnings: the lab's warning log, newest first.
 type Cmd = Tap{Label string} | Frame{} | Settle{} | Show{} | Find{Text string} | Stats{} | Reports{} | Crashed{} | Warnings{}
 
-// Line is a command and its line in the script, as written.
 type Line { N int, Text string, Cmd Cmd }
 
-// Script is the app and its lines.
 type Script { App App, Lines []Line }
 
-// BadLine is a line the script cannot read or play.
 type BadLine { Line int, Why string }
 
-// Read reads a script: its first line is `app crash` or `app lab`, each
-// other line a Cmd. A blank line or a line that starts with # is skipped.
 func Read(text []string) Script fails BadLine {
 	let mut app Option[App] = None
 	let mut lines = []Line{}
@@ -107,9 +87,6 @@ func bare(n int, words []string, c Cmd) Cmd fails BadLine {
 	c
 }
 
-// Run reads the script from io.Stdin and plays it: each line as `> LINE`,
-// then what it prints, indented. It returns the exit status: 0, or 1 when
-// the script is refused or a line cannot be played.
 func Run(clock time.Manual) int needs Console | io.Stdin | Scheduler {
 	let mut text = []string{}
 	for line in io.Stdin.Lines() {
@@ -126,7 +103,6 @@ func Run(clock time.Manual) int needs Console | io.Stdin | Scheduler {
 	0
 }
 
-// play reads text and plays it on its app, and is what it prints.
 func play(text []string, clock time.Manual) []string fails BadLine needs Scheduler {
 	let s = try Read(text)
 	match s.App {
@@ -137,7 +113,6 @@ func play(text []string, clock time.Manual) []string fails BadLine needs Schedul
 	}
 }
 
-// playCrash plays lines on the crash app, with its crash view and report.
 func playCrash(lines []Line, clock time.Manual) []string fails BadLine needs Scheduler {
 	let reports = crash.NewReports()
 	let mut h = ui.NewAppTestHost(crash.App{}, 4, crash.View, crash.Crashes(reports), clock, 16) catch {
@@ -163,7 +138,6 @@ func playCrash(lines []Line, clock time.Manual) []string fails BadLine needs Sch
 	out
 }
 
-// playLab plays lines on the lab.
 func playLab(lines []Line, clock time.Manual) []string fails BadLine needs Scheduler {
 	let a = actor.StartMachine(lab.Bench{}, 16, func(o Never) {})
 	let mut h = ui.NewTestHost(a, lab.Screen, clock, 64) catch {
@@ -192,7 +166,6 @@ func playLab(lines []Line, clock time.Manual) []string fails BadLine needs Sched
 	out
 }
 
-// common plays a line either app has, and is what it prints.
 func common[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], l Line) []string fails BadLine {
 	let done = run(h, l.Cmd) catch {
 	case ui.NoNode as x:

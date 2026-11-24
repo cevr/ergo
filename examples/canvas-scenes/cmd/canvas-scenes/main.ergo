@@ -1,18 +1,3 @@
-// canvas-scenes is a canvas program
-// (stage b: the view on std ui's test host): one program with two
-// scenes, balls that bounce where the canvas is pressed, and particles
-// that drift on a moving noise field and burst from a press, each drawn
-// on a canvas. It plays a script of frames and the user's acts on the
-// screen and shows what changed after each. Package scene is the two
-// scenes as a machine; balls and flow are the scenes; seed is the seeded
-// stream they draw from; app is the program, which turns the host's
-// frame times into the time between frames; screen is the view; script
-// plays the script on the test host. This binary is the only place that
-// chooses the clock: a time.Manual that only the script's frames move.
-// With -stats it also prints the work of each line; with -last it prints
-// only the last screen; -gen N prints the receipt's script, the flow
-// filled to about 600 trails and N frames on (the workload's input).
-
 import canvasscenes/script
 import flag
 import io

@@ -1,10 +1,8 @@
 import strconv
 import strings
 
-// Problem is any failure of Decode: its named row.
 type Problem = MissingKey | WrongType | OutOfRange | UnknownKey | UnknownTable | BadChoice | Clash
 
-// Where is where p comes from.
 func Where(p Problem) Origin {
 	match p {
 	case MissingKey as m:
@@ -24,7 +22,6 @@ func Where(p Problem) Origin {
 	}
 }
 
-// Describe is what is wrong, for a reader.
 func Describe(p Problem) string {
 	match p {
 	case MissingKey as m:
@@ -44,8 +41,6 @@ func Describe(p Problem) string {
 	}
 }
 
-// Place is the prefix of a message about origin o in file: file:line:col,
-// or file: $NAME.
 func Place(file string, o Origin) string {
 	match o {
 	case InFile as f:
@@ -55,9 +50,6 @@ func Place(file string, o Origin) string {
 	}
 }
 
-// PosIn reports whether the place of o in the text is a line of text
-// and a column of it, or the one after its end; a variable is always
-// a place.
 func PosIn(o Origin, text string) bool {
 	match o {
 	case InFile as f:

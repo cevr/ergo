@@ -1,81 +1,7 @@
-// The package registry is the design model of the workspace registry of the
-// general workspace tool (SEMWS plan r2, §2.11): how create, leaf removal
-// and purge stay consistent when two callers race and when a process dies
-// in the middle. It is the model for anomalyco/rift#56. Checked by
-// `ergo test <this folder>`: a breadth-first search of every state in the
-// scope below.
-//
-// The world: one path P that holds a workspace X. X has an id: 1 at the
-// start; a third party can replace it by a new workspace with id 2 at the
-// same path. One possible child Y, a copy of the workspace at P.
-//
-// The registry holds a row for each workspace: none, Creating (a
-// reservation: the copy is not made yet), Active, Removing (an intent: the
-// move to the trash is not confirmed yet), Trashed. The disk holds a folder
-// for each: none, at its path, or in the trash.
-//
-// Three callers:
-//
-//   - A made X with id 1 and removes it: removeLeaf(P, expect 1).
-//       lock; finish any intent a dead process left; read the row at P;
-//       the id is not the expected one: answer AlreadyRemoved when the
-//       expected id is in the trash or was purged (the registry keeps a
-//       tombstone), else IdMismatch; the workspace has a
-//       child row: answer HasDescendants; write the intent Removing; move
-//       the folder to the trash; write Trashed; unlock.
-//   - B copies from P: create(P).
-//       lock; read the row at P; not Active: answer SourceMissing; write
-//       the reservation Creating(Y, parent); unlock; copy (no lock is held
-//       while the files are copied); lock; write Active; unlock.
-//   - A third party: Replace (remove X with id 1 when it is a leaf and make
-//     a new workspace with id 2 at P, in one locked step) and Purge (delete
-//     the folders in the trash and keep their rows as tombstones; delete a
-//     reservation whose maker is dead).
-//
-// A and B can each die once, at any step. A dead process holds no lock
-// (the lock is a kernel file lock). A starts again from the top after it
-// died: that is the caller's retry.
-//
-// The invariants (law Safe):
-//
-//   - RemovedOnlyExpected: A moves to the trash only the workspace with the
-//     id it expects, and never a workspace another caller made.
-//   - LeafOnly: no workspace is in the trash, or on its way there, while it
-//     has a child row.
-//   - when no process is in the middle of a step sequence:
-//     NoOrphan (every workspace folder has a row), ActiveHasFolder (an
-//     Active row has its folder at its path), TrashedInTrash (a Trashed row
-//     has its folder in the trash).
-//
-// Mutants, each a machine whose law Breaks must hold:
-//   - NoLock: no lock across read, check and act (Rift today).
-//   - NoExpect: remove by path, with no expected id (Rift today).
-//   - SubtreeRemove: remove takes the children with it (Rift today).
-//   - NoIntent: move the folder first, write the registry after, with no
-//     intent row; a death between the two (Rift today).
-//   - CopyFirst: copy first, write the row after, with no reservation; a
-//     death between the two (Rift today).
-//
-// Witnesses, each a machine whose law Exists must hold: the remove wins and
-// the create answers SourceMissing; the create wins and the remove answers
-// HasDescendants; A dies after the move and its retry answers
-// AlreadyRemoved; after Replace and Purge, A answers AlreadyRemoved and
-// the new workspace at P is not touched; B dies
-// with a reservation, Purge collects it, and A's remove then succeeds.
-//
-// Scope: one path, two ids, one child, one death per caller. "proved" means
-// proved in this scope.
-
 type Who = A{} | B{}
 
 type Signal = Act{W Who} | Die{W Who} | Replace{} | Purge{}
 
-// Row: 0 none, 1 Active, 2 Removing, 3 Trashed, 4 Purged (a tombstone:
-// the id is remembered, the folder is deleted). Dir: 0 none, 1 at the
-// path, 2 in the trash. YRow: 0 none, 1 Creating, 2 Active, 3 Trashed.
-// ARes: 0 none, 1 Trashed, 2 AlreadyRemoved, 3 IdMismatch,
-// 4 HasDescendants (3 is in the tool for an id the registry never saw; this
-// scope has no such id). BRes: 0 none, 1 Created, 2 SourceMissing.
 type World {
 	Lock    int,
 	Gen     int,
@@ -138,8 +64,6 @@ func safe(w World) string {
 	return ""
 }
 
-// recover finishes an intent that a dead process left. Every mutation runs
-// it first, under the lock.
 func recover(w World) World {
 	let mut r = w
 	for t in []int{0, 1} {
@@ -175,7 +99,6 @@ func step(s State, event Signal, mutant int, witness int) Decision[State, string
 					let mut target = 1
 					let mut done = false
 					if mutant == 2 && w.Row[g - 1] == 1 {
-						// remove by path: whatever is at P now
 						target = g
 					} else if w.Row[g - 1] != 1 || g != 1 {
 						if w.Row[0] == 3 || w.Row[0] == 4 {
@@ -255,9 +178,7 @@ func step(s State, event Signal, mutant int, witness int) Decision[State, string
 						w.Lock = 0
 					}
 				} else if w.Bpc == 2 {
-					// the copy: no lock is held
 					if w.Dir[w.BSrc - 1] != 1 {
-						// the source folder is gone: give the reservation back
 						if mutant != 1 && w.Lock != 0 {
 							return Ignore
 						}
@@ -276,7 +197,6 @@ func step(s State, event Signal, mutant int, witness int) Decision[State, string
 						return Ignore
 					}
 					if mutant == 5 && w.Row[w.BSrc - 1] != 1 {
-						// the parent row is gone: undo the copy
 						w.YDir = 0
 						w.BRes = 2
 					} else {
@@ -329,7 +249,6 @@ func step(s State, event Signal, mutant int, witness int) Decision[State, string
 			}
 			for t in []int{0, 1} {
 				if w.Row[t] == 3 && w.Dir[t] == 2 {
-					// the folder is deleted; the row stays as a tombstone
 					w.Row[t] = 4
 					w.Dir[t] = 0
 					changed = true

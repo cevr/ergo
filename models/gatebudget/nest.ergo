@@ -1,29 +1,3 @@
-// nest.ergo models a holder whose child needs cores too: `ergo test`
-// under the budget holds a take and spawns `go`, and a gate's task spawns
-// tools (MONOREPO §7.3 risk 7, budget deadlock). It must hold before
-// `ergo test` itself runs under the budget.
-//
-// The world: B = 2 cores, two parents P0 and P1 of width 1. A holding
-// parent spawns one child of width 1 and waits for it before it gives its
-// cores back.
-//
-// The design: a child runs inside its parent's grant. The parent lends
-// it the cores it holds (the child's width is at most the parent's; the
-// runner passes the grant down, as a jobserver's tokens or an inherited
-// GOMAXPROCS share), so a child never queues for the host's budget.
-//
-// The invariant (law of Nest, `always`):
-//   - NoHolderWaitsOnQueue: no parent waits for a child that waits in the
-//     host's queue.
-//
-// The mutant, a machine whose law Breaks must hold:
-//   - ChildQueues: a child takes from the host's budget like any runner.
-//     Both parents hold both cores, both children queue, and no step can
-//     move: the budget deadlock.
-//
-// Witnesses (laws of Nest, each `sometimes`): a child runs in its parent's
-// grant; both parents finish.
-
 type Parent = P0{} | P1{}
 
 type NestAct = Begin{P Parent} | Spawn{P Parent} | ChildEnd{P Parent} | Finish{P Parent}
@@ -33,9 +7,6 @@ let NestB = 2
 let NestDesign = 0
 let ChildQueuesMutant = 1
 
-// Nested: per parent its step (0 idle, 1 waiting, 2 holding, 3 waiting
-// on its child, 4 done) and its child's (0 none, 1 queued, 2 running in
-// the parent's grant, 3 running on its own cores, 4 done).
 type Nested {
 	Pc       []int,
 	Kid      []int,
@@ -56,8 +27,6 @@ func parent(p Parent) int {
 
 func both() []int { []int{0, 1} }
 
-// nestUsed is the cores taken from the host: a holding parent's, and a
-// child's own (ChildQueues only).
 func nestUsed(n Nested) int {
 	let mut u = 0
 	for p in both() {
@@ -71,7 +40,6 @@ func nestUsed(n Nested) int {
 	return u
 }
 
-// serveKids gives free cores to queued children (ChildQueues only).
 func serveKids(n0 Nested) Nested {
 	let mut n = n0
 	for p in both() {
@@ -159,7 +127,6 @@ func noHolderWaitsOnQueue(n Nested) bool {
 	return true
 }
 
-// stuck is the deadlock: both parents wait on queued children.
 func stuck(n Nested) bool { n.Pc[0] == 3 && n.Kid[0] == 1 && n.Pc[1] == 3 && n.Kid[1] == 1 }
 
 func lent(n Nested) bool     { n.Lent }

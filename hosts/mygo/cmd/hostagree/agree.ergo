@@ -9,12 +9,8 @@ import ui
 import ui/layout
 import utf8
 
-// result is how a step ended on one host: done, or the label it found no
-// node for, or how it failed.
 type result = Done{} | Missing{Label string} | Broke{Why string}
 
-// agree plays steps on both hosts and prints whether they agree after
-// each.
 func agree[E comparable, S](m Machine[S, E, int], view own func(f mut ui.Frame[E], s S), same func(a S, b S) bool, steps []string) needs Console | Scheduler | go.Foreign {
 	let w = screen.Headless(480, 640) catch {
 	case go.Error as e:
@@ -76,10 +72,6 @@ func said(r result) string {
 	}
 }
 
-// compare is why the hosts differ now, None when they agree: the tree,
-// the app state, each probe's pixel in the window's frame, the window's
-// accessibility tree (access.ergo), and each look's state (states.ergo). First
-// TestHost takes the viewport the window reported for each list (follow).
 func compare[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut desktop.Driver[S, E, D, F], w go.Ref[screen.Window], same func(a S, b S) bool) Option[string] needs go.Foreign {
 	follow(h, d, desktop.Screen(d))
 	match desktop.Differs(d) {
@@ -108,13 +100,10 @@ func compare[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut desktop
 		return why
 	case None:
 	}
-	// The window was told the keyboard the focused field asks for (MB5).
 	let (told, asks) = desktop.Keyboard(d)
 	if told != asks {
 		return Some{Value: "the window was told the \(told) keyboard, the field asks for \(asks)"}
 	}
-	// The root lies inside the insets (MB4): at their top left corner and
-	// no further than their right and bottom edges.
 	match desktop.RootBox(d) {
 	case (Some[layout.Box] as b, room):
 		let rx = float64(room.X)
@@ -152,10 +141,6 @@ func compare[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut desktop
 	lookStatesDiffer(h, d)
 }
 
-// trackedWrong is why a Pressable on an x track is painted elsewhere than
-// TestHost's track value puts it (TRACKS): its look's probe, which sits
-// where the window painted the body, is at the middle of its laid box
-// moved by the value; None when every one is there.
 func trackedWrong[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut desktop.Driver[S, E, D, F], shapes []ui.Shape[E]) Option[string] needs go.Foreign {
 	for s in shapes {
 		match s.Node {
@@ -205,14 +190,10 @@ func trackedWrong[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut de
 	None
 }
 
-// shielded is whether a layer's scrim covers the list labelled label in
-// shapes: a scrim layer is open and the list is in none.
 func shielded[E](shapes []ui.Shape[E], label string) bool {
 	scrimIn[E](shapes) && !underScrim[E](shapes, label, false)
 }
 
-// underScrim is whether the list labelled label is in a layer with a
-// scrim (covered: shapes are in one).
 func underScrim[E](shapes []ui.Shape[E], label string, covered bool) bool {
 	for s in shapes {
 		match s.Node {
@@ -229,7 +210,6 @@ func underScrim[E](shapes []ui.Shape[E], label string, covered bool) bool {
 	false
 }
 
-// scrimIn is whether a layer with a scrim is anywhere in shapes.
 func scrimIn[E](shapes []ui.Shape[E]) bool {
 	for s in shapes {
 		if isScrim(s.Node) || scrimIn[E](s.Kids) {
@@ -239,7 +219,6 @@ func scrimIn[E](shapes []ui.Shape[E]) bool {
 	false
 }
 
-// isScrim is whether n is a layer with a scrim.
 func isScrim[E](n ui.Node[E]) bool {
 	match n {
 	case ui.LayerNode[E] as l:
@@ -249,7 +228,6 @@ func isScrim[E](n ui.Node[E]) bool {
 	}
 }
 
-// found is whether the list labelled label is in shapes.
 func found[E](shapes []ui.Shape[E], label string) bool {
 	for s in shapes {
 		match s.Node {
@@ -266,8 +244,6 @@ func found[E](shapes []ui.Shape[E], label string) bool {
 	false
 }
 
-// maxOffset is how far the list labelled label scrolls in a viewport
-// height high: its content less the height, at least 0.
 func maxOffset[E](shapes []ui.Shape[E], label string, height float64) float64 {
 	for s in shapes {
 		match s.Node {
@@ -295,8 +271,6 @@ func bx(o Option[layout.Box]) string {
 	}
 }
 
-// shot is the desktop's tree as text, one node a line by its kind and
-// label: what a differing step prints beside TestHost's screenshot.
 func shot[E](shapes []ui.Shape[E], indent string) string {
 	let mut out = ""
 	for s in shapes {
@@ -317,16 +291,10 @@ func shot[E](shapes []ui.Shape[E], indent string) string {
 	out
 }
 
-// placed is why a list is not where it shows, None when each is: the
-// viewport the window reported is the list's box height and an offset
-// inside its content, and each row it wrote (a button, by label) shows at
-// the list's top plus its index's rows, less the offset.
 func placed[E comparable, S, D, F](d mut desktop.Driver[S, E, D, F], shapes []ui.Shape[E]) Option[string] {
 	for s in shapes {
 		match s.Node {
 		case ui.RowsNode as x:
-			// A list a scrim covers is reported once the scrim goes: its
-			// viewport may lag its box till then.
 			if shielded(desktop.Screen(d), x.Label) {
 				continue
 			}
@@ -371,10 +339,6 @@ func placed[E comparable, S, D, F](d mut desktop.Driver[S, E, D, F], shapes []ui
 	None
 }
 
-// fits is why a text's box does not hold it, None when each does: the
-// box the driver laid a text out in (by its value, the first node of that
-// label) is at least as wide as its widest word, as the window's text
-// engine measures it at the driver's size, 16 DIPs.
 func fits[E comparable, S, D, F](d mut desktop.Driver[S, E, D, F], w go.Ref[screen.Window], shapes []ui.Shape[E]) Option[string] needs go.Foreign {
 	for s in shapes {
 		match s.Node {
@@ -404,10 +368,6 @@ func fits[E comparable, S, D, F](d mut desktop.Driver[S, E, D, F], w go.Ref[scre
 	None
 }
 
-// follow scrolls each list of TestHost to the viewport the window
-// reported for it: a window decides a list's height and where a person
-// scrolled it, and TestHost, which has no window, takes it as a host's
-// report (ui.ScrollTo). Then both write the same rows.
 func follow[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut desktop.Driver[S, E, D, F], shapes []ui.Shape[E]) needs go.Foreign {
 	for s in shapes {
 		match s.Node {
@@ -425,7 +385,6 @@ func follow[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut desktop.
 	}
 }
 
-// run does one step on each host.
 func run[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut desktop.Driver[S, E, D, F], w go.Ref[screen.Window], line string, same func(a S, b S) bool) (result, result) needs go.Foreign {
 	let (verb, rest) = match strings.Cut(line, " ") {
 	case Some[strings.Halves] as c:
@@ -445,8 +404,6 @@ func run[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut desktop.Dri
 		}
 	case "key":
 		let act = ui.KeyIn{Press: ui.KeyPress{Name: rest, Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}
-		// A character typed with a field focused goes into the field on the
-		// desktop; TestHost, which has no focus, types it there too.
 		match (desktop.FocusId(d), desktop.FocusNode(d)) {
 		case (Some[ui.Id[E]] as id, Some[ui.Node[E]] as n):
 			match n.Value {
@@ -489,7 +446,6 @@ func run[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut desktop.Dri
 			return (Broke{Why: "scroll LABEL N"}, Broke{Why: "scroll LABEL N"})
 		}
 		let to = float64(atoi(f[1]))
-		// Under a scrim the wheel scrolls nothing: the list stays (UG4).
 		let mut stays Option[float64] = None
 		match desktop.Viewport(d, f[0]) {
 		case Some[ui.Viewport] as v:
@@ -501,8 +457,6 @@ func run[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut desktop.Dri
 		let mut b = played(func() fails ui.NoNode | ui.Ambiguous | actor.Stopped | ui.BadPatch | ui.Closed | ui.Mismatch needs go.Foreign {
 			try desktop.Play(d, []ui.Act{ui.ScrollOn{Label: f[0], Offset: ui.Length(to), Height: 0}})
 		})
-		// The list is where the step scrolled it: at the offset, or as far
-		// as its content goes.
 		match (b, desktop.Viewport(d, f[0])) {
 		case (Done, Some[ui.Viewport] as v):
 			let most = maxOffset(desktop.Screen(d), f[0], float64(v.Value.Height))
@@ -525,9 +479,6 @@ func run[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut desktop.Dri
 		}
 		(a, b)
 	case "finger":
-		// A finger (MB4): "finger scroll LABEL N" drags the list by N,
-		// within its content; "finger tap LABEL" taps it; "finger near
-		// LABEL" taps 10 DIP past its right edge, within the reach margin.
 		let f = strings.Fields(rest)
 		if len(f) < 2 {
 			return (Broke{Why: "finger scroll|tap|near LABEL"}, Broke{Why: "finger scroll|tap|near LABEL"})
@@ -562,7 +513,6 @@ func run[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut desktop.Dri
 			return (a, b)
 		}
 		let beyond = if f[0] == "near" { float32(10) } else { float32(0) }
-		// The test host taps with the finger too: a finger does not hover.
 		let a = match ui.Find(h, f[1]) {
 		case Some[ui.Id[E]] as id:
 			played(func() fails ui.NoNode | ui.Ambiguous | actor.Stopped | ui.BadPatch | ui.Closed | ui.Mismatch needs go.Foreign {
@@ -576,8 +526,6 @@ func run[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut desktop.Dri
 		})
 		(a, b)
 	case "insets":
-		// The system covers the window's edges (MB4): the window lays the
-		// root out inside them; TestHost has no window.
 		let f = strings.Fields(rest)
 		if len(f) != 4 {
 			return (Broke{Why: "insets T R B L"}, Broke{Why: "insets T R B L"})
@@ -587,9 +535,6 @@ func run[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut desktop.Dri
 		})
 		(Done, b)
 	case "compose":
-		// An input method composes TEXT over all of the field's text and
-		// commits it (MB5): the program's state stays as it was while the
-		// composition is open, then the field's value is TEXT.
 		match strings.Cut(rest, "\t") {
 		case Some[strings.Halves] as c:
 			let was = desktop.StateOf(d)
@@ -615,7 +560,6 @@ func run[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut desktop.Dri
 	case "settle":
 		both(h, d, ui.SettleAll)
 	case "away":
-		// The pointer leaves every node (UG3).
 		let a = played(func() fails ui.NoNode | ui.Ambiguous | ui.Mismatch | actor.Stopped | ui.BadPatch | ui.Closed needs go.Foreign {
 			try ui.PointNowhere(h)
 		})
@@ -637,7 +581,6 @@ func atoi(s string) int {
 	}
 }
 
-// both plays one act on each host.
 func both[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut desktop.Driver[S, E, D, F], act ui.Act) (result, result) needs go.Foreign {
 	let a = played(func() fails ui.NoNode | ui.Ambiguous | ui.Mismatch | actor.Stopped | ui.BadPatch | ui.Closed needs go.Foreign {
 		try ui.Play(h, []ui.Act{act})
@@ -666,13 +609,7 @@ func played(f func() fails ui.NoNode | ui.Ambiguous | ui.Mismatch | actor.Stoppe
 	Done
 }
 
-// focusPress clears the desktop's focus with a click on the empty corner
-// of the window, moves it with Tab k times and presses the focused node
-// with Enter (types "z" into a field); TestHost presses (or types into)
-// the node the desktop focused. The focus order is the tree's: after k
-// Tabs the focus is on the (k-1 mod n)-th of the n focusable nodes.
 func focusPress[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut desktop.Driver[S, E, D, F], w go.Ref[screen.Window], k int) (result, result) needs go.Foreign {
-	// Both hosts click where no node is, then reach the node by keys.
 	let a0 = played(func() fails ui.NoNode | ui.Ambiguous | actor.Stopped | ui.BadPatch | ui.Closed | ui.Mismatch needs go.Foreign {
 		try ui.ClickNowhere(h)
 	})
@@ -703,7 +640,6 @@ func focusPress[E comparable, S, D, F](h mut ui.TestHost[S, E, D, F], d mut desk
 					try desktop.Drain(d)
 				})
 				let a = played(func() fails ui.NoNode | ui.Ambiguous | ui.Mismatch | actor.Stopped | ui.BadPatch | ui.Closed needs go.Foreign {
-					// The window typed with the pointer where no node is.
 					try ui.TypeText(h, id.Value, x.Value+"z")
 					try ui.PointNowhere(h)
 				})

@@ -1,16 +1,9 @@
-// Package traffic makes terminal output to feed the parser: what a
-// shell, an editor and a pager write, with the malformed bytes a terminal
-// must also survive. The same seed and size always give the same bytes.
-
 import strings
 
-// Rand is a splitmix64 stream.
 type Rand { s uint64 }
 
-// New is the stream of seed.
 func New(seed int) Rand { Rand{s: uint64(seed)} }
 
-// next is the next 64 bits of r.
 func next(r mut Rand) uint64 {
 	r.s = r.s + 0x9e3779b97f4a7c15
 	let mut z = r.s
@@ -19,37 +12,22 @@ func next(r mut Rand) uint64 {
 	z ^ (z >> 31)
 }
 
-// below is a number in [0, n); n is positive.
 func below(r mut Rand, n int) int { int(r.next() % uint64(n)) }
 
-// pick is one of xs; xs is not empty.
 func pick(r mut Rand, xs []string) string { xs[r.below(len(xs))] }
 
-// words are the text of the plain runs.
 let words = []string{"the", "quick", "brown", "fox", "jumps", "over", "lazy", "dog", "ls", "-la", "make", "test", "ok", "FAIL", "src/main.go:12:", "{", "}", "[x]", "~/work", "$", "#", "100%"}
 
-// wide are characters of two, three and four bytes, some of them wide.
 let wide = []string{"\xc3\xa9", "\xc3\xbc", "\xe2\x80\x94", "\xe2\x94\x80", "\xe2\x94\x82", "\xe4\xb8\x96", "\xe7\x95\x8c", "\xef\xbc\xa1", "\xf0\x9f\x98\x80", "\xf0\x9f\x9a\x80"}
 
-// finals are the final bytes of the CSI sequences the screen takes:
-// cursor moves, erases, inserts and deletes, scrolls.
 let finals = []string{"A", "B", "C", "D", "H", "f", "G", "d", "J", "K", "L", "M", "@", "P", "X", "S", "T"}
 
-// modes are the private modes the screen takes.
 let modes = []string{"6", "7", "25", "1049"}
 
-// esc are the plain escape sequences the screen takes.
 let escs = []string{"\x1bD", "\x1bE", "\x1bM", "\x1b7", "\x1b8", "\x1bc", "\x1b(B", "\x1b)0"}
 
-// controls are the C0 controls the screen takes.
 let controls = []string{"\r\n", "\n", "\r", "\t", "\x08", "\x07", "\x0b", "\x0c"}
 
-// junk is malformed or unusual input: bad UTF-8, 8-bit controls, a
-// cancelled sequence, too many parameters, a huge parameter, a colon
-// where only SGR takes one, too many intermediates, DCS and APC strings
-// (two hooks at the parameter limit: 24 parameters are kept, 25 dropped),
-// DEL inside a sequence, and an OSC that ESC \ ends. One junk piece in
-// 30 is an OSC past the limit the parser keeps.
 let junk = []string{
 	"\xc3",
 	"\x80",
@@ -81,8 +59,6 @@ let junk = []string{
 	"\x1b]0;\xe4\xb8\x96\x07",
 }
 
-// Gen is n bytes of terminal output from seed. The last piece is cut at
-// n bytes, so a sequence or a character may end unfinished.
 func Gen(seed int, n int) string {
 	let mut r = New(seed)
 	let mut parts = []string{}
@@ -96,7 +72,6 @@ func Gen(seed int, n int) string {
 	all[0:n]
 }
 
-// piece is one piece of output.
 func piece(r mut Rand) string {
 	let k = r.below(100)
 	if k < 40 {
@@ -129,7 +104,6 @@ func piece(r mut Rand) string {
 	}
 }
 
-// text is a run of words and spaces.
 func text(r mut Rand) string {
 	let mut parts = []string{}
 	for _ in 0..1+r.below(8) {
@@ -138,8 +112,6 @@ func text(r mut Rand) string {
 	strings.Join(parts, " ")
 }
 
-// sgr is a select-graphic-rendition sequence: attributes, 16, 256 and RGB
-// colours, separated by semicolons.
 func sgr(r mut Rand) string {
 	let mut ps = []string{}
 	for _ in 0..r.below(4) {

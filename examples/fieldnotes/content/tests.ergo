@@ -1,6 +1,3 @@
-// The rows the law cannot state: the line and the reason of each bad
-// note.
-
 import fieldnotes/journal
 import machines
 

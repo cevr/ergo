@@ -1,16 +1,3 @@
-// counter-gui is a counter with buttons, steps and keys, shown by the ui
-// package. Package counter is the model (a machine with its laws), package
-// view the screen, package script the scene scripts. This binary is the
-// headless leg: it plays a script from standard input on ui.TestHost and
-// prints the count after each step. The window leg is
-// hosts/mygo/cmd/counter-gui: the same view and model on a MyGo window,
-// which prints the same lines from the same script (-headless).
-//
-//	counter-gui [-screen] < script     play the script
-//	counter-gui gen -seed S -n N        write a script of N steps
-//
-// It is the only place that chooses: the test host and its clock.
-
 import actor
 import ergo.local/prototype/examples/countergui/counter
 import ergo.local/prototype/examples/countergui/script

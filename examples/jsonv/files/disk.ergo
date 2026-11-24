@@ -1,26 +1,14 @@
-// Package files is the host's provider of app.Documents: a name is a
-// path, read through the fs.Files it holds, and "-" is standard input,
-// read through the io.Stdin it holds.
-
 import fs
 import io
 import jsonv/app
 import sync
 
-// Disk reads documents from a file system and standard input. It keeps
-// what it read of standard input in a sync.Ref that every copy of the
-// Disk shares, so a second read of "-" gives the same text (the law
-// app.Documents.ReadIsRepeatable). Its fields are unexported, so only New
-// builds one.
 type Disk { files fs.Files, stdin io.Stdin, kept sync.Ref[Option[string]] } implements app.Documents
 
-// New is a Disk over files and stdin.
 func New(files fs.Files, stdin io.Stdin) Disk {
 	Disk{files: files, stdin: stdin, kept: sync.NewRef[Option[string]](None)}
 }
 
-// Read is the document name: the file at that path, or standard input
-// for "-".
 func Read(d Disk, name string) string fails app.NoDocument | app.Unreadable {
 	if name == "-" {
 		match d.kept.Get() {

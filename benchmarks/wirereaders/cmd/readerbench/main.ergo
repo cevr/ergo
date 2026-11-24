@@ -1,23 +1,3 @@
-// readerbench holds the counted probe of the decoders on the prelude's
-// Reader interface (PORT-WIRE-READERS R1), with a hand Go twin in
-// ../../testdata/control; the workloads are ../../record and ../../list
-// (go run ./scripts/opcount -control -rounds 5 benchmarks/wirereaders/record).
-//
-//	readerbench bench KIND N
-//
-// KIND record: a record's JSON read N times; KIND list: a list of four
-// records read N times. Each read opens the text with json.Open and
-// decodes it by take, whose reader is the Reader interface, so the
-// decoder that runs is the interface one (ergoDecode*), not the direct
-// one json.Decode takes. One unit is one read. KIND map, mapstream and
-// mapreplay read a Map of four keys N times (JSON-CURSOR-ALLOC), from a
-// json.Reader, a json.Stream and a codec.Replay; the workloads are
-// ../../map, ../../mapstream and ../../mapreplay. KIND omittable reads
-// a record with a missing or present optional field. KIND tagged reads
-// a union with the tag first or last in the object. KIND parsed reads a
-// by-name pair and a refinement. KIND nullable reads a tuple containing
-// null or its integer payload.
-
 import codec
 import io
 import json
@@ -258,17 +238,12 @@ func takeList(r Reader) []box fails wired[[]box] {
 	decode[[]box](r)
 }
 
-// A Map of four keys (JSON-CURSOR-ALLOC): its decode keeps each key, so
-// each is a copy (stdlib.md json 2).
 let counts = "{\"crate\":12,\"barrel\":3,\"sack\":40,\"chest\":1}"
 
 func takeMap(r Reader) Map[string, int] fails wired[Map[string, int]] {
 	decode[Map[string, int]](r)
 }
 
-// mapSum is the sum of the values of N reads of counts from the reader
-// mode names (json a json.Reader, stream a json.Stream over the text in
-// memory, replay a codec.Replay of its events), or -1 when one fails.
 func mapSum(mode string, n int) int {
 	let e = codec.NewEvents()
 	let first = json.Decode(json.Codec[Map[string, int]]{MaxBytes: 0, MaxDepth: 0}, counts) catch {
@@ -306,9 +281,6 @@ func mapSum(mode string, n int) int {
 	sum
 }
 
-// valueSum is the count of members of N json.Decode reads of counts as a
-// json.Value: each Num keeps its own digits (stdlib.md json 2), or -1
-// when one fails.
 func valueSum(n int) int {
 	let mut sum = 0
 	for _ in 0..n {
@@ -325,7 +297,6 @@ func valueSum(n int) int {
 	sum
 }
 
-// bench is the sum of the counts of N reads, or -1 when a read fails.
 func bench(kind string, n int) int {
 	if kind == "wire-leaves" {
 		return int(wireLeafSum(n))

@@ -1,16 +1,12 @@
 import jsonparse/json
 import strings
 
-// Compact is the text of the value at id on one line, as json.Compact
-// prints the same value.
 func Compact(t Tree, id NodeId) string {
 	let mut b = strings.NewBuilder()
 	compact(&b, t, id)
 	b.String()
 }
 
-// Indent is the text of the value at id in the indented layout, as json.Indent
-// prints the same value.
 func Indent(t Tree, id NodeId) string {
 	let mut b = strings.NewBuilder()
 	indent(&b, t, id, 0)

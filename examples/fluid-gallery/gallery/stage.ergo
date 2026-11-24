@@ -1,14 +1,8 @@
-// Package gallery is the docs gallery of ergo.dev/fluid: a page per component, each page a set
-// of stages (specimens), each stage a bordered box with the docs' header (a Preview and Code
-// tab list and an Inspect switch) over the demo. The pages are drawn with the library's
-// looks, so the gallery's sheet is built the way a site's is.
-
 import ergo.dev/fluid/look
 import ergo.dev/fluid/token
 import ergo.dev/fluid/web
 import html
 
-// Kit is the classes of the gallery's own boxes, resolved once when the program starts.
 type Kit {
 	Html        string,
 	Shell       string,
@@ -34,7 +28,6 @@ type Kit {
 	Tail        string,
 }
 
-// chrome is the gallery's own looks, in Kit's field order.
 func chrome() []look.Look {
 	[]look.Look{
 		look.Plain([]look.Decl{look.Gutter, look.Fill{V: token.Page}}),
@@ -65,7 +58,6 @@ func chrome() []look.Look {
 	}
 }
 
-// tab is a tab of the stage's header: selected or not.
 func tab(on bool) look.Look {
 	let mut ds = join([][]look.Decl{[]look.Decl{look.Display{V: look.Flex}, look.Items{V: look.Center}, look.Height{V: look.Px{N: 36}}, look.PadLeft{Px: 12}, look.PadRight{Px: 12}, look.Position{V: look.Relative}, look.Z{V: 10}, look.NoOutline}, look.Gap(8), look.Round(look.Outer{R: token.Medium})})
 	if on {
@@ -74,13 +66,11 @@ func tab(on bool) look.Look {
 	look.Plain(ds)
 }
 
-// demo is a stage's demo area at least minimum pixels tall.
 func demo(minimum int) look.Look {
 	let l = look.Plain([]look.Decl{look.Display{V: look.Flex}, look.Items{V: look.Center}, look.Content{V: look.Center}, look.MinHeight{V: look.Px{N: minimum}}, look.PadTop{Px: 48}, look.PadBottom{Px: 48}, look.PadLeft{Px: 16}, look.PadRight{Px: 16}, look.Fill{V: token.Page}, look.Position{V: look.Relative}, look.NoOutline})
 	look.Look{..l, Wide: []look.Above{look.Above{Min: 640, Style: look.Of([]look.Decl{look.PadLeft{Px: 32}, look.PadRight{Px: 32}})}}}
 }
 
-// join is the declarations of parts, in order.
 func join(parts [][]look.Decl) []look.Decl {
 	let mut out = []look.Decl{}
 	for p in parts {
@@ -91,7 +81,6 @@ func join(parts [][]look.Decl) []look.Decl {
 	out
 }
 
-// kitOf resolves the gallery's looks to classes.
 func kitOf() Kit {
 	let ls = chrome()
 	let c = func(i int) string { web.Named(names, ls[i]) }
@@ -103,10 +92,8 @@ func kitOf() Kit {
 	}
 }
 
-// kit is the gallery's classes, resolved once.
 let kit = kitOf()
 
-// node is an element: tag's builder with a class and other children.
 func classed(class string, kids []html.Child) []html.Child {
 	let mut out = []html.Child{html.Class(class)}
 	for k in kids {
@@ -115,7 +102,6 @@ func classed(class string, kids []html.Child) []html.Child {
 	out
 }
 
-// tabOf is one tab of the header.
 func tabOf(label string, on bool) html.Node {
 	html.Button(classed(if on { kit.TabOn } else { kit.Tab }, []html.Child{
 		html.Attribute("type", "button"),
@@ -128,7 +114,6 @@ func tabOf(label string, on bool) html.Node {
 	}))
 }
 
-// Stage is specimen id: the header, then demo in the demo area (tall: the playground's).
 func Stage(id string, tall bool, demo html.Node) html.Node {
 	html.Div(classed(kit.Stage, []html.Child{
 		html.Data("ff-specimen", id),

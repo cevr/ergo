@@ -1,7 +1,5 @@
 import jsonparse/json
 
-// Get is the id of the value at ptr (RFC 6901) in t, with json.Get's
-// failures and its choice of the last member of a repeated key.
 func Get(t Tree, ptr string) NodeId fails json.BadPointer | json.NoValue {
 	let tokens = try json.Tokens(ptr)
 	let mut at = t.Root

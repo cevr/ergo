@@ -1,32 +1,12 @@
-// Package desk is the board as one machine, for a view (stage b): the
-// transfers are rows of its state, each a transfer.Transfer stepped by
-// transfer.Step, as a parent holds pure children. The desk's work owns
-// the time of the sending rows: each entry's work gives a sending row with
-// no due time its due time (the clock's now and the whole file), then
-// sleeps until the first due time and gives that row's arrival. Every
-// change of a row enters the desk again, so the entry's end stops the
-// work, and the next entry's work sleeps for the rows that still send: a
-// cancelled row is not one of them, so no arrival of it comes. As in
-// shape A, cancellation is the end of a state, and no registry of work in
-// flight exists; the due times are the rows' data.
-
 import transfers/transfer
 import machines
 import slices
 import time
 
-// Row is one transfer: its id, its file, its transfer, its run (the
-// number of times it started sending), and the time its run arrives, once
-// the work has given it one.
 type Row { ID int, File transfer.File, Transfer transfer.Transfer, Run int, Due Option[time.Time] }
 
-// Desk is the rows in the order they started, and the id the next one
-// gets. Ids are never reused.
 type Desk { Rows []Row, Next int }
 
-// Signal is what the desk takes: start the next transfer, a transfer's
-// own signal for the row with the id, and cancel every sending row, from
-// the view; and from the work, a run's due time and its arrival.
 type Signal =
 	| Begin{}
 	| At{ID int, Sig transfer.Signal}
@@ -34,16 +14,8 @@ type Signal =
 	| Timed{ID int, Run int, Due time.Time}
 	| Arrived{ID int, Run int}
 
-// Initial is a desk with no transfers.
 func Initial() Desk { Desk{Rows: []Row{}, Next: 0} }
 
-// Step is the transition. Begin appends a sending row; At steps that
-// row's transfer, and a restart starts a new run; CancelEvery cancels each
-// sending row and only those; Timed keeps the run's due time; Arrived
-// arrives the row. A signal for an id with no row, a run that is not the
-// row's current one, or a row whose transfer does not take it changes
-// nothing. Each change of a transfer enters the desk again (its work
-// restarts); Timed stays.
 func Step(d Desk, s Signal) Decision[Desk, Never] {
 	match s {
 	case Begin:
@@ -76,13 +48,10 @@ func Step(d Desk, s Signal) Decision[Desk, Never] {
 	}
 }
 
-// current is whether row id sends and is on run.
 func current(d Desk, id int, run int) bool {
 	slices.IndexFunc(d.Rows, func(r Row) bool { r.ID == id && r.Run == run && sending(r) }) >= 0
 }
 
-// step steps s on the transfer of row id, or ignores it when the row does
-// not take it.
 func step(d Desk, id int, s transfer.Signal) Decision[Desk, Never] {
 	let i = slices.IndexFunc(d.Rows, func(r Row) bool { r.ID == id })
 	if i < 0 || !machines.Can(transfer.Step, d.Rows[i].Transfer, s) {
@@ -94,8 +63,6 @@ func step(d Desk, id int, s transfer.Signal) Decision[Desk, Never] {
 	Enter[Desk]{Next: Desk{Rows: slices.Transform(d.Rows, set), Next: d.Next}}
 }
 
-// moved is r after s: its transfer steps; entering Sending again (a
-// restart) starts a new run with no due time yet.
 func moved(r Row, s transfer.Signal) Row {
 	let next = machines.Next(r.Transfer, transfer.Step(r.Transfer, s))
 	if transfer.IsSending(next) && !transfer.IsSending(r.Transfer) {
@@ -106,9 +73,6 @@ func moved(r Row, s transfer.Signal) Row {
 
 func sending(r Row) bool { transfer.IsSending(r.Transfer) }
 
-// timing is the desk's work while a row sends: it gives each sending row
-// with no due time the clock's now and its whole file, then sleeps until
-// the first due time and gives that run's arrival.
 func timing(d Desk) Option[machines.Work[Signal, time.Clock | Scheduler]] {
 	if slices.IndexFunc(d.Rows, sending) < 0 {
 		return None
@@ -146,8 +110,6 @@ func timing(d Desk) Option[machines.Work[Signal, time.Clock | Scheduler]] {
 	}}}
 }
 
-// due is the first due time of a sending row, and its run.
 type due { At time.Time, ID int, Run int }
 
-// Desks is the desk as a machine.
 type Desks machine[Desk, Signal] { initial: Initial(), step: Step, work: timing }

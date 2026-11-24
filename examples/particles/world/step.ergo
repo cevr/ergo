@@ -1,10 +1,7 @@
-// Wall is a side of the box.
 type Wall = West{} | East{} | North{} | South{}
 
-// Event is what a step did, besides moving every particle.
 type Event = Bounced{ID int, Side Wall} | Met{IDs []int, X int, Y int}
 
-// WallName is the name of a side.
 func WallName(s Wall) string {
 	match s {
 	case West:
@@ -18,14 +15,8 @@ func WallName(s Wall) string {
 	}
 }
 
-// axis is one coordinate after one step: the position, the velocity and
-// whether it hit the low or the high wall.
 type axis { At int, V int, Low bool, High bool }
 
-// move moves at by v on an axis of size cells, and reflects it off a
-// wall: a particle that would leave at the low side comes back as far as
-// it went past the wall, with its velocity turned and loss less speed.
-// MaxSpeed is below every size, so one reflection is enough.
 func move(at int, v int, size int, loss int) axis {
 	let next = at + v
 	if next < 0 {
@@ -37,8 +28,6 @@ func move(at int, v int, size int, loss int) axis {
 	axis{At: next, V: v, Low: false, High: false}
 }
 
-// slower is v with its speed less loss, never below zero, in v's
-// direction.
 func slower(v int, loss int) int {
 	if v > 0 {
 		return if v > loss { v - loss } else { 0 }
@@ -49,12 +38,6 @@ func slower(v int, loss int) int {
 	0
 }
 
-// Step is w one tick later, and what happened: every particle moves by its
-// velocity and bounces off the walls (Bounced, one event per wall hit);
-// then the particles that share a cell pass their velocities round, the
-// first to the second, the last to the first (Met). Passing velocities
-// round keeps each one, so a meeting changes no energy; only a wall with
-// loss takes energy away.
 func Step(w World) (World, []Event) {
 	let mut events = []Event{}
 	let mut moved = []Particle{}
@@ -75,8 +58,6 @@ func Step(w World) (World, []Event) {
 		}
 		moved = moved.Append(Particle{ID: p.ID, X: x.At, Y: y.At, VX: x.V, VY: y.V})
 	}
-	// The groups of particles by cell, in the order of their first
-	// particle's ID, so a step never depends on a Map's order.
 	let mut groupOf = Map[int, int]{}
 	let mut groups = [][]int{}
 	for i, p in moved {
@@ -109,7 +90,6 @@ func Step(w World) (World, []Event) {
 	(World{..w, tick: w.tick + 1, ps: moved}, events)
 }
 
-// StaysInTheBox: every particle is in a cell after every step.
 law StaysInTheBox(seed uint64, size int, n int, loss int, steps int) {
 	let mut w = newWorld(seed, size, n, loss)
 	for _ in 0..within(steps, 0, 50) {
@@ -122,14 +102,12 @@ law StaysInTheBox(seed uint64, size int, n int, loss int, steps int) {
 	true
 }
 
-// StepCountsOne: a step adds one to the tick and keeps every particle.
 law StepCountsOne(seed uint64, size int, n int, loss int) {
 	let w = newWorld(seed, size, n, loss)
 	let next, _ = Step(w)
 	next.Tick() == w.Tick()+1 && next.Count() == w.Count()
 }
 
-// Run is w after n steps, and the count of each kind of event.
 func Run(w World, n int) (World, Tally) {
 	let mut now = w
 	let mut t = Tally{Bounces: 0, Meetings: 0}
@@ -141,7 +119,6 @@ func Run(w World, n int) (World, Tally) {
 	(now, t)
 }
 
-// SeedReplays: one seed makes one run, step for step.
 law SeedReplays(seed uint64, size int, n int, loss int, steps int) {
 	let k = within(steps, 0, 50)
 	let a, ta = Run(newWorld(seed, size, n, loss), k)
@@ -149,10 +126,8 @@ law SeedReplays(seed uint64, size int, n int, loss int, steps int) {
 	a == b && ta == tb
 }
 
-// Tally counts the events of some steps.
 type Tally { Bounces int, Meetings int }
 
-// Add is t with the events es counted.
 func Add(t Tally, es []Event) Tally {
 	let mut out = t
 	for e in es {

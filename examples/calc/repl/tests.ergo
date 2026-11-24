@@ -1,10 +1,6 @@
-// The line protocol's tests: Answer with each Optimizer, and Run over a
-// scripted input with a Recorder, with no host.
-
 import calc/opt
 import io
 
-// answer is Answer(src) with the Optimizer o, or "failed".
 func answer(src string) string needs opt.Optimizer {
 	Answer(src) catch {
 	case _:

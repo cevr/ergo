@@ -1,12 +1,3 @@
-// Package screen is the program on a screen (stage b), in two
-// views: a switch between the scenes, then the balls (canvas-art) or the
-// flow (generative-art). Each has its heading, its canvas in an Area that
-// takes the pointer, its buttons and its count; the flow has its two
-// sliders, each an Area its pointer sets. A canvas paints the scene's
-// shapes in order. While the scene runs, the
-// screen asks for frames (ui.Animate), and each frame is the program's
-// Framed.
-
 import canvasscenes/app
 import canvasscenes/balls
 import canvasscenes/flow
@@ -15,11 +6,8 @@ import math
 import strconv
 import ui
 
-// SliderWidth is the width of a slider's track, in pixels: a press or a
-// drag at x on it sets the value at x / SliderWidth of its range.
 let SliderWidth = 200.0
 
-// Screen is the page for p.
 func Screen(f mut ui.Frame[app.Signal], p app.Program) {
 	if app.Running(p.Scene) {
 		ui.Animate(f, func(at duration) app.Signal { app.Framed{At: float64(int64(at)) / 1000000.0} })
@@ -89,10 +77,6 @@ func flowView(f mut ui.Frame[app.Signal], fl flow.Field) {
 	slider(f, "Noise scale", fl.Scale, flow.ScaleMin, flow.ScaleMax, func(v float64) scene.Signal { scene.SetScale{Value: v} })
 }
 
-// slider is a labelled track that shows its value: an Area named label,
-// whose press at x asks for the value at x of the range (the scene keeps
-// it in range and on its step). A move is no press: the Area cannot tell
-// a drag from a hover, so only a press sets the value (gap FK12-g1).
 func slider(f mut ui.Frame[app.Signal], label string, value float64, lo float64, hi float64, set own func(v float64) scene.Signal) {
 	ui.Area(f, label, ui.Plain(), func(e ui.PointerEvent) Option[app.Signal] {
 		match e.Phase {
@@ -106,7 +90,6 @@ func slider(f mut ui.Frame[app.Signal], label string, value float64, lo float64,
 	}
 }
 
-// Fixed2 is v with two decimals, as toFixed(2).
 func Fixed2(v float64) string {
 	let n = int(math.Round(v * 100.0))
 	let sign = if n < 0 { "-" } else { "" }
@@ -115,7 +98,6 @@ func Fixed2(v float64) string {
 	"\(sign)\(a / 100).\(if cents < 10 { "0" } else { "" })\(cents)"
 }
 
-// The flow's paint.
 let glowWidth = 5.0
 let coreWidth = 1.4
 let headRadius = 2.4
@@ -124,9 +106,6 @@ let fadeInMs = 350.0
 let fadeOutMs = 900.0
 let twoPi = 6.283185307179586
 
-// paintFlow paints the flow: the background, the
-// three nebula glows, each particle's trail (a glow and a core stroke),
-// each particle's head, the vignette's strips, and the pointer's ring.
 func paintFlow(pt mut ui.Paint, fl flow.Field) {
 	ui.Fill(pt, ui.RectPath(0.0, 0.0, flow.Width, flow.Height), hex("#04030a"))
 	let speeds = []float64{0.11, 0.07, 0.13}
@@ -179,8 +158,6 @@ func paintFlow(pt mut ui.Paint, fl flow.Field) {
 	}
 }
 
-// Fade is a particle's opacity: it fades in over its first 350 ms and out
-// over its last 900.
 func Fade(p flow.Particle) float64 {
 	let fadeIn = minimum(1.0, p.AgeMs/fadeInMs)
 	let fadeOut = minimum(1.0, (p.LifespanMs-p.AgeMs)/fadeOutMs)
@@ -188,7 +165,6 @@ func Fade(p flow.Particle) float64 {
 	if v < 0.0 { 0.0 } else { v }
 }
 
-// Hue is a particle's hue at elapsed seconds, drifting from its base.
 func Hue(p flow.Particle, elapsed float64) float64 {
 	let raw = p.BaseHue + p.HueDrift*(elapsed-p.BornAt)
 	let m = raw - 360.0*math.Floor(raw/360.0)
@@ -205,10 +181,8 @@ func trail(points []flow.Point) ui.Path {
 	ui.Path{Segs: segs}
 }
 
-// kappa places a cubic's control points on a quarter circle.
 let kappa = 0.5522847498307936
 
-// Circle is the path of a circle of radius r at (x, y): four cubics.
 func Circle(x float64, y float64, r float64) ui.Path {
 	let k = kappa * r
 	ui.Path{Segs: []ui.Seg{
@@ -230,7 +204,6 @@ func alpha(a float64) uint8 {
 	if v < 0.0 { uint8(0) } else if v > 255.0 { uint8(255) } else { uint8(int(v)) }
 }
 
-// hex is the colour of "#rrggbb", opaque.
 func hex(s string) ui.Color {
 	ui.Color{R: uint8(byteAt(s, 1)), G: uint8(byteAt(s, 3)), B: uint8(byteAt(s, 5)), A: uint8(255)}
 }
@@ -243,8 +216,6 @@ func byteAt(s string, i int) int {
 	int(v)
 }
 
-// hsla is the colour of hue h (degrees), saturation s and lightness l
-// (percent) and alpha a, as CSS's hsla.
 func hsla(h float64, s float64, l float64, a float64) ui.Color {
 	let sat = s / 100.0
 	let lig = l / 100.0
@@ -255,7 +226,6 @@ func hsla(h float64, s float64, l float64, a float64) ui.Color {
 	ui.Color{R: uint8(int(math.Round(r * 255.0))), G: uint8(int(math.Round(g * 255.0))), B: uint8(int(math.Round(b * 255.0))), A: alpha(a)}
 }
 
-// channel is CSS Color 4's hslToRgb f(n).
 func channel(n float64, h float64, l float64, c float64) float64 {
 	let k0 = n + h/30.0
 	let k = k0 - 12.0*math.Floor(k0/12.0)
@@ -277,7 +247,6 @@ func heading(f mut ui.Frame[app.Signal], text string) {
 	}
 }
 
-// named is the access of a node with a role and a name.
 func named(role ui.Role, name string) ui.Access {
 	ui.Access{Role: role, Name: name, Disabled: false, Description: "", Checked: None, Value: None, Selected: None, Expanded: None, Pressed: None, Invalid: false, Busy: false, HasPopup: false, Level: None, Mixed: false, Current: None, Modal: false, MultiSelectable: false, Range: None, Key: ui.NoKey, Rels: []ui.Rel{}}
 }

@@ -1,15 +1,7 @@
-// The rules: the 27 units of a grid, the peers of a cell, and what a
-// solution of a puzzle keeps. The contract of a solver states them as
-// laws.
-
-// Units is the 27 units of a grid, each the 9 cells of a row, a column
-// or a box, in that order.
 let Units = units()
 
-// Peers is, for each cell, the 20 other cells that share a unit with it.
 let Peers = peers()
 
-// units builds Units.
 func units() [][]int {
 	let mut out = [][]int{}
 	for r in 0..9 {
@@ -36,7 +28,6 @@ func units() [][]int {
 	out
 }
 
-// peers builds Peers.
 func peers() [][]int {
 	let mut out = [][]int{}
 	for i in 0..81 {
@@ -51,7 +42,6 @@ func peers() [][]int {
 	out
 }
 
-// Consistent reports whether no unit of g holds a digit twice.
 func Consistent(g Grid) bool {
 	for u in Units {
 		let mut seen = 0
@@ -69,8 +59,6 @@ func Consistent(g Grid) bool {
 	true
 }
 
-// Solves reports whether s is a solution of puzzle: s is full and
-// consistent, and keeps every given digit of puzzle.
 func Solves(s Grid, puzzle Grid) bool {
 	if s.Filled() != 81 || !Consistent(s) {
 		return false
@@ -83,23 +71,13 @@ func Solves(s Grid, puzzle Grid) bool {
 	true
 }
 
-// SampleIsSolved: every sampled solution keeps the rules.
 law SampleIsSolved(seed int) { Solves(Solution(seed), Solution(seed)) }
 
-// Unsolvable is a puzzle with no solution.
 type Unsolvable { Givens int }
 
-// Solver solves a puzzle.
 type Solver {
-	// Solve is a solution of puzzle, the first in the order of the
-	// solver's search, or Unsolvable.
 	Solve(puzzle Grid) Grid fails Unsolvable,
 
-	// The laws draw each puzzle from a seed (Puzzle, Broken): a puzzle is
-	// a grid a sudoku can hold, and a Grid has no generator yet (its
-	// cells are a fixed array; types.md, Arrays 7).
-
-	// SolutionSolves: a solution keeps the rules and the givens.
 	law SolutionSolves(seed int, n int) {
 		let puzzle = Puzzle(seed, BlanksOf(n))
 		let s = Solve(puzzle) catch {
@@ -109,7 +87,6 @@ type Solver {
 		Solves(s, puzzle)
 	},
 
-	// Deterministic: a puzzle solved twice gives one solution.
 	law Deterministic(seed int, n int) {
 		let puzzle = Puzzle(seed, BlanksOf(n))
 		let a = Solve(puzzle) catch {
@@ -123,7 +100,6 @@ type Solver {
 		a == b
 	},
 
-	// SolvedIsFixed: a solved grid is its own solution.
 	law SolvedIsFixed(seed int, n int) {
 		let s = Solve(Puzzle(seed, BlanksOf(n))) catch {
 		case Unsolvable:
@@ -132,8 +108,6 @@ type Solver {
 		try Solve(s) == s
 	},
 
-	// InconsistentIsUnsolvable: a puzzle with a digit twice in a unit has
-	// no solution.
 	law InconsistentIsUnsolvable(seed int, n int) {
 		let puzzle = Broken(seed, BlanksOf(n)+1)
 		if Consistent(puzzle) {

@@ -1,11 +1,3 @@
-// particles is a small particle game in a text box: particles move by
-// whole cells, bounce off the walls and pass their velocities on when they
-// meet. Package world is the box, package sim the machine and the
-// fixed-step loop, package render the text, package term the screen and
-// package memory the clock that runs without a host timer. This binary is
-// the only place that chooses the providers: the seeded Random, the
-// memory clock (or the host's, with -live) and the terminal screen.
-
 import flag
 import io
 import os
@@ -25,22 +17,14 @@ let Frames = flag.Int("frames", 6, "the number of frames to show")
 let Keys = flag.String("keys", "", "the `keys` of each frame: p pauses, r resumes, q quits")
 let Live = flag.Bool("live", false, "pace the frames on the host's clock")
 
-// Options is the command line, read.
 type Options { Seed int, Count int, Width int, Height int, Loss int, Frames int, Keys string, Live bool }
 
-// Set is the command line's flags.
 func Set() flag.Set {
 	flag.Set{Name: "particles", Usage: "particles moves particles in a box and shows each frame.", Flags: []flag.Flag{Seed, Count, Width, Height, Loss, Frames, Keys, Live}, Args: []flag.ArgSpec{}}
 }
 
-// Paced is the timing of a frame: 50ms, and a step of the box per 20ms of
-// game time, so a frame has two or three steps.
 let Paced = sim.Pace{Frame: 50ms, Dt: 20ms}
 
-// read is the options of args, None after help, or the end of the
-// program: help prints the usage, and any other failure exits 2 with it.
-// Help is None, not a failure: os.Exit takes a status of 1 to 125, so a
-// status of 0 is a return from main.
 func read(args []string) Option[Options] fails os.Exit needs io.Stdout {
 	let set = Set()
 	let v = flag.Parse(set, args) catch {
@@ -51,7 +35,6 @@ func read(args []string) Option[Options] fails os.Exit needs io.Stdout {
 	Some[Options]{Value: Options{Seed: Seed.Get(v), Count: Count.Get(v), Width: Width.Get(v), Height: Height.Get(v), Loss: Loss.Get(v), Frames: Frames.Get(v), Keys: Keys.Get(v), Live: Live.Get(v)}}
 }
 
-// spawn is the box of o, or the end of the program with the reason.
 func spawn(o Options) world.World fails os.Exit {
 	with context { Random: rand.Seeded(uint64(o.Seed)) } { world.Spawn(o.Width, o.Height, o.Count, o.Loss) } catch {
 	case world.BadSize as b:
@@ -83,19 +66,12 @@ func main() fails os.Exit needs Console | Ambient {
 	}
 }
 
-// Summary is the last line: the frames shown, the steps and the energy
-// before and after.
 func Summary(frames int, w world.World, g sim.Game) string {
 	"\(frames) frames, \(g.Steps) steps, energy \(world.Energy(w)) to \(world.Energy(g.W))"
 }
 
-// session is the output of a game of args on the memory clock and a
-// recorded screen, as main runs it, or the exit it ends with.
 func session(args []string) string {
 	let out = io.NewRecorder()
-	// A try inside a with block leaves the function, so the game is a
-	// function of its own, and its failure is caught here (rows.md, Error
-	// rows 4).
 	let text = with context { io.Stdout: out } { game(args, out) } catch {
 	case os.Exit as e:
 		return out.Text() + "exit \(e.Code): \(e.Message)"
@@ -103,7 +79,6 @@ func session(args []string) string {
 	out.Text() + text
 }
 
-// game is the summary of a game of args, shown on out.
 func game(args []string, out io.Stdout) string fails os.Exit needs io.Stdout {
 	let o = match try read(args) {
 	case Some[Options] as s:

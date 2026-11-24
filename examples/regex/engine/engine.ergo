@@ -1,31 +1,19 @@
-// Package engine is the contract of a regular expression engine, with the
-// laws that every engine keeps, and grep's rules over it. Package
-// backtrack is the reference engine, package nfa the fast one; a binary
-// chooses one in its context.
-
 import regex/syntax
 import slices
 
-// Engine compiles a pattern into a Matcher, once, as Go's regexp.Compile
-// does; the Matcher then tests each text.
 type Engine {
 	Compile(pattern syntax.Node) Matcher,
 	Search(pattern syntax.Node) Matcher,
 
-	// SearchIsExpansion: Inside has the same meaning as the original
-	// whole-text Search expansion, even when an engine skips starts.
 	law SearchIsExpansion(seed int, text string) {
 		let p = syntax.Sample(seed)
 		Search(p).Matches(text) == Compile(syntax.Search(p)).Matches(text)
 	},
 
-	// LiteralMatchesItself: the literal of a text matches that text.
 	law LiteralMatchesItself(text string) { Compile(syntax.Literal(text)).Matches(text) },
 
-	// StarMatchesEmpty: a starred pattern matches the empty text.
 	law StarMatchesEmpty(seed int) { Compile(syntax.Star{Of: syntax.Sample(seed)}).Matches("") },
 
-	// AltIsEither: an Alt matches a text when either side matches it.
 	law AltIsEither(seed int, other int) {
 		let a = syntax.Sample(seed)
 		let b = syntax.Sample(other)
@@ -33,15 +21,12 @@ type Engine {
 		Compile(syntax.Alt{Left: a, Right: b}).Matches(t) == (Compile(a).Matches(t) || Compile(b).Matches(t))
 	},
 
-	// PlusIsOneThenStar: p+ matches what pp* matches.
 	law PlusIsOneThenStar(seed int) {
 		let p = syntax.Sample(seed)
 		let t = syntax.SampleText(seed)
 		Compile(syntax.Plus{Of: p}).Matches(t) == Compile(syntax.Cat{Parts: []syntax.Node{p, syntax.Star{Of: p}}}).Matches(t)
 	},
 
-	// SearchFindsInside: a text that holds a match of p is found by p's
-	// search.
 	law SearchFindsInside(seed int, before string, after string) {
 		let p = syntax.Sample(seed)
 		let t = syntax.SampleText(seed)
@@ -49,14 +34,10 @@ type Engine {
 	},
 }
 
-// Matcher is a compiled pattern.
 type Matcher {
-	// Matches reports whether the pattern matches the whole text.
 	Matches(text string) bool,
 	Lines(lines Seq[string]) Seq[string],
 
-	// LinesAgree: iterator matching preserves input order and can be
-	// repeated independently. Filter is the simple per-call reference.
 	law LinesAgree(text string, other string) {
 		let input = []string{text, other, "", text}
 		let mut want = []string{}
@@ -77,7 +58,6 @@ type Matcher {
 		true
 	},
 
-	// Repeatable: a Matcher keeps no state between texts.
 	law Repeatable(text string, other string) {
 		let first = Matches(text)
 		let _ = Matches(other)
@@ -85,11 +65,8 @@ type Matcher {
 	},
 }
 
-// Mode is how grep tests a line: Whole matches the whole line, Inside
-// matches anywhere in it.
 type Mode = Whole{} | Inside{}
 
-// Selecting is the pattern that grep tests each line against in mode m.
 func Selecting(pattern syntax.Node, m Mode) syntax.Node {
 	match m {
 	case Whole:
@@ -99,7 +76,6 @@ func Selecting(pattern syntax.Node, m Mode) syntax.Node {
 	}
 }
 
-// Select preserves the original tree and mode until algorithm selection.
 func Select(pattern syntax.Node, m Mode) Matcher needs Engine {
 	match m {
 	case Whole:
@@ -109,14 +85,10 @@ func Select(pattern syntax.Node, m Mode) Matcher needs Engine {
 	}
 }
 
-// Grep is the lines that pattern selects in mode m, in order, compiled
-// once by the Engine in the context.
 func Grep(pattern syntax.Node, m Mode, lines Seq[string]) Seq[string] needs Engine {
 	Select(pattern, m).Lines(lines)
 }
 
-// Filter is the lines that matcher matches, in order. It is a function on
-// the operation type Matcher, so any matcher calls it as m.Filter(lines).
 func Filter(matcher Matcher, lines Seq[string]) Seq[string] {
 	Seq[string](func(yield func(v string) bool) {
 		for line in lines {

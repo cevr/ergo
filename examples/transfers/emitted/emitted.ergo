@@ -1,29 +1,14 @@
-// Package emitted is the same board in shape B: one machine
-// whose state holds every transfer's status, and whose steps emit
-// commands (start a transfer, interrupt one) for a sink to run. The sink
-// keeps the keyed registry of transfers in flight, as a UI runtime
-// does, and answers an interrupt with Interrupted or NotFound. Registry is
-// that sink as a pure model on a clock the caller moves, so the shape runs
-// as a fold.
-
 import transfers/transfer
 import slices
 
-// Status is a transfer's status, a field of its entry.
 type Status = Uploading{} | Complete{} | Stopped{}
 
-// Entry is one transfer: its id, its file and its status.
 type Entry { ID int, File transfer.File, Status Status }
 
-// Uploads is the state: the entries in the order they started, and the
-// next id.
 type Uploads { Items []Entry, Next int }
 
-// Outcome is the sink's answer to an interrupt.
 type Outcome = Interrupted{} | NotFound{}
 
-// Signal is what the machine takes: the user's buttons and the sink's
-// answers.
 type Signal =
 	| Begin{}
 	| CancelOne{ID int}
@@ -32,17 +17,10 @@ type Signal =
 	| Succeeded{ID int}
 	| Answered{ID int, Outcome Outcome}
 
-// Command is what the machine asks the sink to run.
 type Command = StartUpload{ID int, MB int} | Interrupt{ID int}
 
-// Initial is a board with no transfers.
 func Initial() Uploads { Uploads{Items: []Entry{}, Next: 0} }
 
-// Step is the transition. Begin appends an uploading entry and starts it;
-// a cancel asks for an interrupt and waits for the answer, which sets the
-// status (Interrupted) or changes nothing (NotFound); cancel every asks
-// for one interrupt per uploading entry; a restart of a stopped entry
-// starts it again with its id and file; Succeeded completes the entry.
 func Step(u Uploads, s Signal) Decision[Uploads, []Command] {
 	match s {
 	case Begin:
@@ -80,7 +58,6 @@ func Step(u Uploads, s Signal) Decision[Uploads, []Command] {
 	}
 }
 
-// setStatus is u with the status of entry id set to st.
 func setStatus(u Uploads, id int, st Status) Uploads {
 	let set = func(e Entry) Entry {
 		if e.ID != id {
@@ -91,10 +68,8 @@ func setStatus(u Uploads, id int, st Status) Uploads {
 	Uploads{Items: slices.Transform(u.Items, set), Next: u.Next}
 }
 
-// Uploader is the board as a machine.
 type Uploader machine[Uploads, Signal] { initial: Initial(), step: Step }
 
-// Word is how a status shows, in shape A's words.
 func Word(st Status) string {
 	match st {
 	case Uploading:

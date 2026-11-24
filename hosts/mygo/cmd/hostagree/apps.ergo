@@ -1,14 +1,9 @@
-// The small apps of the agreement: a counter with keys, a keyed list with
-// deletes, a form of fields and checks, a load whose key changes, and a
-// pointer pad.
-
 import ui
 
 func none[S, E](s S) Option[Timeout[E]] { None }
 
 func idle[S, E](s S) Option[func(send func(e E))] { None }
 
-// counter: a signal adds to the count; 0 resets it.
 func counterStep(s int, e int) Decision[int, int] {
 	if e == 0 {
 		return Enter[int]{Next: 0}
@@ -54,7 +49,6 @@ func counterView(f mut ui.Frame[int], s int) {
 	}
 }
 
-// shelf: rows by key; signal 0 adds one, k removes row k.
 type shelf { rows []int, next int }
 
 func shelfStep(s shelf, e int) Decision[shelf, int] {
@@ -86,8 +80,6 @@ func shelfMachine() Machine[shelf, int, int] {
 	Machine[shelf, int, int]{Initial: shelf{rows: []int{}, next: 1}, Step: shelfStep, After: none[shelf, int], Work: idle[shelf, int], Exit: func(s shelf) Option[func()] { None }}
 }
 
-// shelfView: every row's delete button is labelled "del", so a script's
-// "del" takes the first row on the screen; the list scrolls.
 func shelfView(f mut ui.Frame[int], s shelf) {
 	ui.Column(f, ui.Plain()) {
 		ui.Text(f, "\(len(s.rows)) rows")
@@ -112,8 +104,6 @@ func shelfView(f mut ui.Frame[int], s shelf) {
 	}
 }
 
-// form: a name field, a done check, a send button, and the view's own
-// note field and bold toggle (cells of the frame, not of the app).
 type form { name string, done bool, sent int }
 
 type formEvent = Named{Text string} | Flipped{} | Sent{}
@@ -143,8 +133,6 @@ func formView(f mut ui.Frame[formEvent], s form) {
 		let bold = ui.NewFlag(f, false)
 		ui.Toggle(f, bold, "bold")
 		let note = ui.NewDraft(f, "")
-		// A phone shows the note's field an email keyboard and a Send key
-		// (MB5).
 		ui.HintedField(f, ui.FieldLabel{Text: "", Description: "", Invalid: false}, ui.Hints{Keyboard: ui.EmailKeys, Return: ui.ReturnSend, Capitalize: ui.CapNone, Autocorrect: false}, note, "note")
 		ui.Pressable(f, "send", Sent) {
 			ui.Text(f, "Send \(s.sent)")
@@ -154,8 +142,6 @@ func formView(f mut ui.Frame[formEvent], s form) {
 	}
 }
 
-// load: "next" moves the key; the view loads the key's value, which comes
-// back as a negative signal.
 type chosen { key int, ready int }
 
 func chosenStep(s chosen, e int) Decision[chosen, int] {
@@ -180,8 +166,6 @@ func loadView(f mut ui.Frame[int], s chosen) {
 	}
 }
 
-// pad: an Area whose pointer events become signals, over a Pressable
-// (the window's hit test takes the one painted last).
 type pad { last int, n int }
 
 func padStep(s pad, e int) Decision[pad, int] { Enter[pad]{Next: pad{last: e, n: s.n + 1}} }
@@ -216,10 +200,6 @@ func padView(f mut ui.Frame[int], s pad) {
 	}
 }
 
-// list: a virtual list (ui.Rows) of n rows, a button each; "more" adds
-// 25 rows (-1), "less" takes 25 (-2), "note" shows or hides a line above
-// the list (-3), a row's button names its row. The list has no height of
-// its own, so it takes the window below it, which the note moves.
 type rowsApp { n int, last int, note bool, cur int }
 
 func rowsStep(s rowsApp, e int) Decision[rowsApp, int] {
@@ -276,10 +256,6 @@ func rowsView(f mut ui.Frame[int], s rowsApp) {
 	}
 }
 
-// sketch: a canvas in an Area; a press puts a mark where it went down. The
-// paint is a filled background, a stroke from the corner to the mark, a
-// filled circle, and last the mark, a diamond moved there by a transform
-// (the probe's fill).
 type sketch { x int, y int, n int }
 
 func sketchStep(s sketch, e int) Decision[sketch, int] {
@@ -324,14 +300,8 @@ func sketchView(f mut ui.Frame[int], s sketch) {
 	}
 }
 
-// looks (UG1): boxes and buttons with looks of their own, a theme that a
-// tap changes, a shadow in one theme and a dimmed group a tap turns on, so
-// the window paints each look from the tree's table (fills, a border,
-// an underlined text in the theme's ink,
-// corners, a shadow, opacity) where both hosts hold the same Looks.
 type looksApp { theme int, dim bool }
 
-// inkedReading is the looks app's readout, drawn in the theme's ink.
 let inkedReading = ui.NewReadout("reading")
 
 func looksStep(s looksApp, e int) Decision[looksApp, int] {
@@ -345,7 +315,6 @@ func looksMachine() Machine[looksApp, int, int] {
 	Machine[looksApp, int, int]{Initial: looksApp{theme: 0, dim: false}, Step: looksStep, After: none[looksApp, int], Work: idle[looksApp, int], Exit: func(s looksApp) Option[func()] { None }}
 }
 
-// looked is a Style of the look l.
 func looked(f mut ui.Frame[int], l ui.Look, pad ui.Length) ui.Style {
 	let mut s = ui.Plain()
 	s.Padding = ui.All(pad)
@@ -361,9 +330,6 @@ func looksView(f mut ui.Frame[int], s looksApp) {
 	col.Padding = ui.All(16)
 	ui.Column(f, col) {
 		ui.Text(f, "theme \(s.theme)")
-		// A Text and a Readout in the theme's ink, underlined (bold in
-		// theme 1, italic in theme 2): the window's underline is a probe
-		// of the ink's colour, and its count of slanted runs is checked.
 		let inked = ui.Inked(ui.Ink{Color: ui.Rgb(accents[s.theme]), Bold: s.theme == 1, Italic: s.theme == 2, Underline: true})
 		ui.TextStyled(f, "inked", looked(f, inked, 0))
 		ui.ReadoutStyled(f, inkedReading, "reading", looked(f, inked, 0))
@@ -397,7 +363,6 @@ func looksView(f mut ui.Frame[int], s looksApp) {
 		ui.PressableStyled(f, "b", 0, looked(f, b, 0)) {
 			ui.Text(f, "B")
 		}
-		// A Pressable on a track at rest 24 DIP right of its place (TRACKS).
 		let mut tr = ui.Bare()
 		tr.Fill = ui.Rgb(0x884488)
 		tr.Corners = ui.Round(4)
@@ -416,11 +381,6 @@ func looksView(f mut ui.Frame[int], s looksApp) {
 	}
 }
 
-// roles (UG2): a Semantic node of every role, keyed, whose states,
-// level, range, current item, popup and relations (to the next nodes'
-// keys, and to a key no node has) change with each tap of "next", some
-// of them under a disabled Fieldset, so the window's accessibility tree
-// carries what ui reads of each.
 func rolesStep(s int, e int) Decision[int, int] {
 	Enter[int]{Next: s + 1}
 }
@@ -433,7 +393,6 @@ func allRoles() []ui.Role {
 	[]ui.Role{ui.Button, ui.Checkbox, ui.Switch, ui.TextBox, ui.Static, ui.Group, ui.Region, ui.Image, ui.List, ui.Status, ui.Generic, ui.Tab, ui.TabList, ui.TabPanel, ui.Dialog, ui.Menu, ui.MenuItem, ui.Tree, ui.TreeItem, ui.Heading, ui.Alert, ui.Link, ui.Table, ui.TableRow, ui.TableCell, ui.RadioGroup, ui.Radio, ui.ListBox, ui.ListOption, ui.Slider, ui.SpinButton, ui.SearchBox, ui.MenuItemCheckbox, ui.ComboBox, ui.Grid, ui.GridCell, ui.ColumnHeader, ui.RowHeader, ui.Navigation, ui.ListItem, ui.Separator, ui.Tooltip}
 }
 
-// roleDecl is node i's Access on screen t.
 func roleDecl(r ui.Role, i int, t int, n int) ui.Access {
 	let mut a = ui.Named(r, "s\(i)")
 	let v = i + t
@@ -504,11 +463,6 @@ func rolesView(f mut ui.Frame[int], t int) {
 	}
 }
 
-// states (UG3): Pressables whose look differs in each state (rest, hover,
-// focus, pressed, disabled), a roving group, a disabled one, a focus scope
-// a tap opens and "close" or Escape closes, and a focus request "ask"
-// moves, so both hosts paint each node's look of the state std decides
-// from the pointer, the keys and the passes.
 type statesApp { open bool, asked int }
 
 func statesStep(s statesApp, e int) Decision[statesApp, int] {
@@ -528,7 +482,6 @@ func statesMachine() Machine[statesApp, int, int] {
 	Machine[statesApp, int, int]{Initial: statesApp{open: false, asked: 0}, Step: statesStep, After: none[statesApp, int], Work: idle[statesApp, int], Exit: func(s statesApp) Option[func()] { None }}
 }
 
-// stateLook is a filled, rounded look of the colour c.
 func stateLook(c uint32) ui.Look {
 	let mut l = ui.Bare()
 	l.Fill = ui.Rgb(c)
@@ -536,7 +489,6 @@ func stateLook(c uint32) ui.Look {
 	l
 }
 
-// tinted is a Pressable's style whose fill is k's colour in each state.
 func tinted(f mut ui.Frame[int], k int) ui.Style {
 	let c = uint32(k * 0x0a)
 	let mut st = ui.PressStyle()
@@ -544,7 +496,6 @@ func tinted(f mut ui.Frame[int], k int) ui.Style {
 	st
 }
 
-// statePress is a tinted Pressable label, sending on.
 func statePress(f mut ui.Frame[int], label string, on int, k int) {
 	ui.PressableStyled(f, label, on, tinted(f, k)) {
 		ui.Text(f, label)

@@ -1,17 +1,3 @@
-// awss3bench is the generated S3 client's counted probe (wf10 GEN-EMIT),
-// with a hand Go twin in ../../testdata/control and a floor in
-// ../../testdata/floor (go run ./scripts/opcount -control -rounds 3
-// benchmarks/awss3/calls).
-//
-//	awss3bench bench calls N
-//
-// One unit is one round of three calls through s3.Api over
-// http.InMemory(memory.Handler(store)), so no socket is counted: a
-// HeadObject (the answer's headers read into the output record), a
-// GetObject of a 64 KB object into a sink, and a DeleteObject of a key
-// that is not there (S3 answers 204). The store holds the one object, put
-// before the count starts. Neither side signs.
-
 import github.com/cevr/ergo/modules/aws/aws
 import github.com/cevr/ergo/modules/aws/memory
 import github.com/cevr/ergo/modules/aws/s3

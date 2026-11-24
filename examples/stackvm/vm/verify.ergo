@@ -1,57 +1,15 @@
-// Verify once, then run without the checks the program's text decides.
-//
-// Run's checked loop (Checked) tests on every instruction what a look at
-// the program could answer once: whether the stack holds enough values,
-// whether a target is inside the program, whether the stack must grow,
-// whether a return has a call to go back to. Verify answers these
-// questions once, and Exec, which takes only a Verified program, runs
-// with no underflow, target, growth or return check: its stack is
-// allocated once at the size Verify proved. The law ExecAgreesWithChecked
-// ties the two loops: on every program that Verify accepts, Exec gives
-// Checked's result or Checked's trap, for any fuel.
-
 import slices
 
-// Verified is a program that Verify accepted, with the room Exec
-// allocates for its values and its return points. Its fields are
-// unexported, so only Verify builds one.
-//
-// Verify reads the program as subroutines: the main one starts at 0, and
-// each target of a Call starts one. In each, every instruction that can
-// run finds one stack depth, counted from the subroutine's start, on
-// every path to it; every Ret finds one depth, so a call moves the stack
-// by a fixed amount; the subroutine pops at most a fixed number of the
-// values its caller left (its need), and the main subroutine's need is 0
-// and it has no Ret. Every target is an instruction or the program's
-// end. So no instruction pops below the bottom, and no Ret runs without a
-// call. A frame adds at most high values to the stack, so the stack holds
-// at most high values with no call, and (MaxFrames+1)*high with calls,
-// since a run that would open more than MaxFrames frames traps first.
-// The return points take MaxFrames more.
 type Verified { code []Instr, room int, calls bool }
 
-// Code is the program of v.
 func Code(v Verified) []Instr { v.code }
 
-// Reach is the most a depth may move from a subroutine's start, in
-// either direction; a program past it is refused, which bounds Verify's
-// rounds and the stack's room.
 let Reach = 64
 
-// summary is what Verify knows of a subroutine: whether a Ret was found,
-// the depth every Ret finds, and how many of its caller's values it pops.
 type summary { returns bool, delta int, need int }
 
-// verifier is Verify's state. entries are the subroutines' starts, main
-// first; fn is the subroutine that starts at each instruction (or the
-// end), or -1; at is the depth of each instruction in the subroutine
-// being walked, or Reach+1 for none yet; work is what is left to visit;
-// high is the most a frame holds; changed is whether a round learnt
-// something.
 type verifier { program []Instr, entries []int, fn []int, sums []summary, at []int, work []int, high int, calls bool, changed bool }
 
-// Verify is program as a Verified program, or None when Exec cannot run
-// it.
 func Verify(program []Instr) Option[Verified] {
 	let size = len(program)
 	let mut v = verifier{program: program, entries: []int{0}, fn: slices.Repeat([]int{-1}, size+1), sums: []summary{summary{returns: false, delta: 0, need: 0}}, at: []int{}, work: []int{}, high: 0, calls: false, changed: false}
@@ -72,9 +30,6 @@ func Verify(program []Instr) Option[Verified] {
 		case None:
 		}
 	}
-	// A round walks every subroutine with what is known of the others. A
-	// round that learns something is followed by another; each round
-	// learns a Ret's depth or raises a need, and both are bounded.
 	let mut rounds = 0
 	v.changed = true
 	for v.changed {
@@ -101,8 +56,6 @@ func Verify(program []Instr) Option[Verified] {
 	Some{Verified{code: program, room: room, calls: v.calls}}
 }
 
-// walk visits subroutine f from its start, and is false when the program
-// must be refused.
 func walk(v mut verifier, f int) bool {
 	let size = len(v.program)
 	v.at = slices.Repeat([]int{Reach + 1}, size)
@@ -140,10 +93,6 @@ func walk(v mut verifier, f int) bool {
 		case Ret:
 			f != 0 && v.returns(f, d)
 		case Call as c:
-			// A call needs what its callee needs, whether or not it
-			// returns, and goes on after the callee returns, by its fixed
-			// amount; a callee with no Ret found yet does not return, so
-			// far.
 			let s = v.sums[v.fn[c.To]]
 			v.demand(f, s.need-d) && (!s.returns || v.reach(pc+1, d+s.delta))
 		case Jump as j:
@@ -162,10 +111,6 @@ func walk(v mut verifier, f int) bool {
 	true
 }
 
-// reach records that instruction pc runs with depth d, and is false when
-// pc is outside the program, d is past Reach, or another path reaches pc
-// with another depth. The program's end takes any depth: the run ends
-// there.
 func reach(v mut verifier, pc int, d int) bool {
 	let size = len(v.program)
 	if pc < 0 || pc > size || d > Reach || d < -Reach {
@@ -185,7 +130,6 @@ func reach(v mut verifier, pc int, d int) bool {
 	v.at[pc] == d
 }
 
-// demand raises subroutine f's need to n, and is false past Reach.
 func demand(v mut verifier, f int, n int) bool {
 	if n <= v.sums[f].need {
 		return true
@@ -198,8 +142,6 @@ func demand(v mut verifier, f int, n int) bool {
 	true
 }
 
-// returns records that a Ret of subroutine f finds depth d, and is false
-// when another Ret of f found another depth.
 func returns(v mut verifier, f int, d int) bool {
 	let s = v.sums[f]
 	if s.returns {
@@ -210,32 +152,6 @@ func returns(v mut verifier, f int, d int) bool {
 	true
 }
 
-// Exec runs v as Run runs its program, with the checks Verify answered
-// left out. Fuel is checked at each jump, call or return that goes back
-// only: between two of them the instructions run in rising order, at most
-// len(code) of them, so the loop goes on while more fuel than that is
-// left. When less is left, the run goes on from where it is on the
-// checked loop (resume), which traps at the exact instruction. The loop
-// only marks that (low) and leaves; resume is called after it, so no call
-// sits in the loop: with one there, Go spills the loop's state (sp, pc,
-// printed, the fuel) at the top of every round, the cost of a call that
-// runs once (stackvm bench: 395 instructions a round against 436).
-//
-// The values and the return points share one slice, mem, allocated once:
-// the values from its bottom up, the return points from its top down, as
-// a native call stack and its frames share one memory. It is indexed
-// under a mask of its length, a power of two: a no-op for a Verified
-// program's depths, there so that Go drops its bounds check
-// (examples/stackvm/README.md, Limits found: until a record invariant on
-// Verified can carry the depth to this loop). The one check left is the
-// call depth, MaxFrames, which a recursive program may pass at run time.
-// The loop counts the fuel left, not the steps, so one counter does both.
-//
-// A program with no call whose stack stays under 64 values runs on
-// execFlat, the same loop with a [64]int stack in the Go frame and no
-// Call or Ret: it keeps fewer values live, so Go keeps them in registers
-// (stackvm bench: 436 instructions a round there against 489 on
-// execCalls, measured with resume still in the loops).
 func Exec(v Verified, fuel int) Result fails Trap {
 	if !v.calls && v.room <= 64 {
 		return try execFlat(v.code, fuel)
@@ -243,7 +159,6 @@ func Exec(v Verified, fuel int) Result fails Trap {
 	try execCalls(v.code, v.room, fuel)
 }
 
-// execCalls is Exec's loop for any Verified program.
 func execCalls(code []Instr, room int, fuel int) Result fails Trap {
 	let end = len(code)
 	let mut mem = slices.Repeat([]int{0}, room)
@@ -363,7 +278,6 @@ func execCalls(code []Instr, room int, fuel int) Result fails Trap {
 	Result{Printed: printed, Stack: held(mem, sp), Steps: fuel - left}
 }
 
-// held is the first n values of mem, bottom first.
 func held(mem []int, n int) []int {
 	let mut out = []int{}
 	for i in 0..n {
@@ -372,7 +286,6 @@ func held(mem []int, n int) []int {
 	out
 }
 
-// opened is the n return points at the top of mem, the outermost first.
 func opened(mem []int, n int) []int {
 	let mut out = []int{}
 	for i in 0..n {
@@ -381,8 +294,6 @@ func opened(mem []int, n int) []int {
 	out
 }
 
-// execFlat is Exec's loop for a program with no call whose stack stays
-// under 64 values: its stack is a [64]int, indexed under the mask 63.
 func execFlat(code []Instr, fuel int) Result fails Trap {
 	let end = len(code)
 	if fuel <= end {
@@ -484,10 +395,8 @@ func execFlat(code []Instr, fuel int) Result fails Trap {
 	Result{Printed: printed, Stack: held(stack[0:64], sp), Steps: steps}
 }
 
-// Ended is how a run ended, for comparing two loops.
 type Ended = Halted{R Result} | Trapped{T Trap}
 
-// execEnded is how Exec's run of v with fuel ended.
 func execEnded(v Verified, fuel int) Ended {
 	let r = Exec(v, fuel) catch {
 	case Trap as t:
@@ -496,7 +405,6 @@ func execEnded(v Verified, fuel int) Ended {
 	Halted{R: r}
 }
 
-// checkedEnded is how Checked's run of program with fuel ended.
 func checkedEnded(program []Instr, fuel int) Ended {
 	let r = Checked(program, fuel) catch {
 	case Trap as t:
@@ -505,21 +413,6 @@ func checkedEnded(program []Instr, fuel int) Ended {
 	Halted{R: r}
 }
 
-// ExecAgreesWithChecked: a program that Verify accepts ends on Exec as it
-// ends on Checked, with the same result or the same trap, for any fuel.
-// The programs are drawn well formed (Stacked), well formed with one
-// instruction replaced (Bent, which Verify often refuses), at random
-// (Program), as a loop (Countdown), as two paths that meet at another
-// depth (Joined), as a printing loop given just the fuel to halt, so that
-// it leaves Exec for the checked loop on its last backward jump
-// (Printing), as a stack of 60 to 67 values (Tower, across the depth
-// Verify allows), and with calls: well formed (Called), one instruction
-// replaced (Bent of Called), a recursion as deep as its argument, given
-// any fuel, just the fuel to halt, and one less, which runs out while it
-// unwinds by Rets alone, and 9000 deep, where its values and its return
-// points fill most of the room (Down), a subroutine whose two Rets
-// find two depths (Uneven) and a call that leaves its callee one value
-// short (Short), and a Ret with no call open (Unopened).
 law ExecAgreesWithChecked(seed int, fuel int) {
 	let f = if fuel < 0 { -(fuel + 1) % 48 } else { fuel % 48 }
 	let n = if seed < 0 { -(seed + 1) } else { seed }
@@ -537,10 +430,6 @@ law ExecAgreesWithChecked(seed int, fuel int) {
 	agrees(Printing(k), 6*k+2) && agrees(Down(deep), 8*deep+7) && agrees(Down(deep), 8*deep+6) && agrees(Unopened(), 5) && (n%10 != 0 || agrees(Down(9000), 72007)) && (n%4 != 0 || agrees(Tower(60+n/4%8), 2*(60+n/4%8)+1))
 }
 
-// Called is Stacked(seed, 12) with each Not a call of a subroutine that
-// adds a number to the top, and each Swap a call of one that multiplies
-// the top by the value under it: each pops and leaves what the
-// instruction it replaces does, so Verify accepts every Called program.
 func Called(seed int) []Instr {
 	let mut out = []Instr{}
 	for i in Stacked(seed, 12) {
@@ -550,8 +439,6 @@ func Called(seed int) []Instr {
 		case Swap:
 			Call{To: 16}
 		case JumpIfNot as j:
-			// Stacked's way out, to its end at any depth, stays the
-			// program's end.
 			JumpIfNot{To: if j.To == 12 { 19 } else { j.To }}
 		case Push, Pop, Dup, Over, Add, Sub, Mul, Div, Mod, Less, Same, Jump, JumpIf, Call, Ret, Print, Halt:
 			i
@@ -560,47 +447,30 @@ func Called(seed int) []Instr {
 	out.Concat([]Instr{Halt, Push{N: seed % 5}, Add, Ret, Over, Mul, Ret})
 }
 
-// Down prints the sum of k down to 0 by a recursion k calls deep, in
-// 8k+7 instructions: each frame keeps its number on the stack while it
-// calls the next.
 func Down(k int) []Instr {
 	[]Instr{Push{N: k}, Call{To: 4}, Print, Halt, Dup, JumpIfNot{To: 11}, Dup, Push{N: 1}, Sub, Call{To: 4}, Add, Ret}
 }
 
-// Uneven calls a subroutine that returns with its argument popped when it
-// is 0 and with a value pushed in its place otherwise: two Rets at two
-// depths, which Verify must refuse.
 func Uneven(a int) []Instr {
 	[]Instr{Push{N: a}, Call{To: 4}, Print, Halt, JumpIfNot{To: 7}, Push{N: 7}, Ret, Ret}
 }
 
-// Unopened returns from the main subroutine, which no call opened:
-// Verify must refuse it. Given 5 fuel, a loop that let it run would go
-// round once more and run out where the checked loop traps on NoFrame.
 func Unopened() []Instr {
 	[]Instr{Push{N: 0}, JumpIfNot{To: 3}, Halt, Ret}
 }
 
-// Short calls a subroutine that adds two values with one on the stack,
-// which Verify must refuse.
 func Short(a int) []Instr {
 	[]Instr{Push{N: a}, Call{To: 3}, Halt, Add, Ret}
 }
 
-// Joined jumps over a pop when a is 0, so its Print finds one value on
-// the path Verify walks first and none on the other: Verify must refuse
-// it, and when a is not 0 the run takes the path with none.
 func Joined(a int) []Instr {
 	[]Instr{Push{N: 9}, Push{N: a}, JumpIfNot{To: 4}, Pop, Print}
 }
 
-// Printing prints k down to 1 by a loop and halts after 6k+2
-// instructions.
 func Printing(k int) []Instr {
 	[]Instr{Push{N: k}, Dup, Print, Push{N: 1}, Sub, Dup, JumpIf{To: 1}, Pop}
 }
 
-// agrees is the check of ExecAgreesWithChecked for one program.
 func agrees(p []Instr, f int) bool {
 	match Verify(p) {
 	case Some[Verified] as v:
@@ -610,18 +480,10 @@ func agrees(p []Instr, f int) bool {
 	}
 }
 
-// VerifyAcceptsStacked: every program Stacked and Called draw, and every
-// Down, is verified, so ExecAgreesWithChecked reaches Exec, with and
-// without calls, on every seed.
 law VerifyAcceptsStacked(seed int) {
 	Verify(Stacked(seed, 16)) != None && Verify(Called(seed)) != None && Verify(Down(seed%50)) != None
 }
 
-// Stacked is size instructions drawn from seed that Verify accepts: each
-// instruction pops only what the stack holds, a push finds fewer than 8
-// values (so the stack stays far under 63), and each jump goes back to an instruction that starts at the
-// depth the jump leaves, or forward to the end. Its loops need not end;
-// fuel ends them.
 func Stacked(seed int, size int) []Instr {
 	let mut d = Seed(seed)
 	let mut out = []Instr{}
@@ -662,8 +524,6 @@ func Stacked(seed int, size int) []Instr {
 	out
 }
 
-// earlier is the last instruction at or before from whose depth is
-// depth, or -1.
 func earlier(depths []int, depth int, from int) int {
 	let mut i = from
 	for i >= 0 {
@@ -675,9 +535,6 @@ func earlier(depths []int, depth int, from int) int {
 	-1
 }
 
-// Bent is Stacked(seed, size) with one instruction replaced by one that
-// Program draws: a near miss, which Verify must refuse when it pops
-// below the bottom, meets another depth or jumps outside.
 func Bent(seed int, size int) []Instr {
 	let mut p = Stacked(seed, size)
 	let mut d = Seed(seed + 7)
@@ -685,8 +542,6 @@ func Bent(seed int, size int) []Instr {
 	p
 }
 
-// Tower pushes 1 to n, adds them and prints the sum: the stack holds n
-// values at its top.
 func Tower(n int) []Instr {
 	let mut out = []Instr{}
 	for i in 0..n {

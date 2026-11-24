@@ -1,10 +1,6 @@
 import flattree/dense
 import flattree/tree
 
-// Get is the id of the value at ptr (RFC 6901) in t, with tree.Get's
-// failures and its choice of the last member of a repeated key. A token
-// is looked up once among the interned keys, and members are matched by
-// key id: no text is compared in an object.
 func Get(t Tree, ptr string) dense.ID[Node] fails tree.BadPointer | tree.NoValue {
 	let tokens = try tree.Tokens(ptr)
 	let mut at = Root(t)

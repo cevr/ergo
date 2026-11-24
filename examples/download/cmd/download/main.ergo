@@ -32,7 +32,6 @@ func main() needs Ambient | Console {
 		Console.Println("invalid network policy: " + c.Reason)
 		return
 	}
-	// main owns the root: it closes when main ends, after every Save.
 	let root = fs.OpenRoot(".") catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		Console.Println("cannot open the working directory")

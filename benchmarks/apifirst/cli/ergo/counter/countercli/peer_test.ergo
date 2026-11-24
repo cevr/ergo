@@ -48,8 +48,6 @@ test PeerSuccessDoesNotBoxTheOutcome {
 	let n = with peerCounts {
 		testing.Allocs.PerRun(64, func() { same = hasOutcome(read, r, out, want) })
 	}
-	// The same checked reply cost four allocations before delivery became
-	// a failure row. The row must not introduce another success box.
 	assert n <= 4
 	assert same
 }

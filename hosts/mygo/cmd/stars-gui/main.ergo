@@ -1,25 +1,3 @@
-// stars-gui is examples/stars-gui in a MyGo window (corpus wave GP1c): the
-// example's table, app and view (a required Ergo module, hosts/mygo/go.mod)
-// on the desktop driver. It is the only place that chooses: the window
-// and the live clock, or, with -headless, a window with no screen that
-// plays a script from standard input and prints what the example's own
-// `stars-gui scene` prints.
-//
-//	stars-gui [-rows H] CATALOG            open the window on CATALOG
-//	stars-gui -headless [-rows H] CATALOG  play the script on standard input
-//
-// Headless, -check holds the driver's kept layout to the tree built anew at
-// every paint (desktop.Check) and prints a line where they differ, and
-// -reference lays out the rebuilt tree only (desktop.Reference), which is
-// what a receipt compares the kept one with.
-//
-// A headless script is the example's: each line is input the window gets
-// where a person gives it. A key goes to the table, so the window's focus
-// is dropped first, as a person clicks the table before the arrows; a
-// typed text clicks the field and types; sort, edit, filter, mark and
-// extend click their buttons. After each line the list scrolls to the
-// table's window with the wheel, as the scene's host does.
-
 import actor
 import ergo.local/prototype/examples/starsgui/catalog
 import ergo.local/prototype/examples/starsgui/files
@@ -40,17 +18,12 @@ import ui/layout
 
 let Usage = "usage: stars-gui [-headless [-check | -reference]] [-rows H] CATALOG"
 
-// Width and Height are the window's size in DIPs: wide enough for every
-// button, and tall enough for a list of 12 rows below them.
 let Width = 1000.0
 
 let Height = 720.0
 
-// opts is what the arguments chose.
 type opts { headless bool, layout Layout, rows int, catalogue string }
 
-// Layout is how the driver lays out: its kept tree, the kept tree checked
-// against the rebuilt one, or the rebuilt one.
 type Layout = Kept{} | Checked{} | Rebuilt{}
 
 func parse(args []string) opts fails os.Exit {
@@ -113,7 +86,6 @@ func main() fails os.Exit needs Ambient | go.Foreign {
 	}
 }
 
-// load reads and parses the catalogue named name from the host's files.
 func load(name string) []catalog.Star fails os.Exit needs Ambient {
 	let text = with context { catalog.Shelf: files.New(fs.NewHost()) } {
 		catalog.Shelf.Text(name) catch {
@@ -127,8 +99,6 @@ func load(name string) []catalog.Star fails os.Exit needs Ambient {
 	}
 }
 
-// headless plays the script on standard input through a window with no
-// screen, height rows a table window, and prints what the scene prints.
 func headless(rows []catalog.Star, height int, how Layout) fails os.Exit needs Ambient | go.Foreign {
 	let text = io.NewStdin().ReadAll() catch {
 	case io.ReadFailed:
@@ -201,12 +171,9 @@ func headless(rows []catalog.Star, height int, how Layout) fails os.Exit needs A
 	}
 }
 
-// send gives the window the input of a table signal.
 func send[D, F](d mut desktop.Driver[catalog.State, window.Signal, D, F], w go.Ref[screen.Window], sig catalog.Signal) fails ui.NoNode | ui.Ambiguous | ui.Mismatch | ui.Closed | actor.Stopped | ui.BadPatch needs go.Foreign {
 	match sig {
 	case catalog.Type as t:
-		// The field reports its whole text: the window types the letters
-		// into it after a click, so it holds what it held and the letters.
 		try desktop.Play(d, []ui.Act{ui.TapOn{Label: "text"}})
 		w.Type(t.Text)
 		try desktop.Drain(d)
@@ -222,8 +189,6 @@ func send[D, F](d mut desktop.Driver[catalog.State, window.Signal, D, F], w go.R
 	}
 }
 
-// unfocus clicks the list, which takes no focus, so a key goes to the
-// table and not to a focused button or field.
 func unfocus[D, F](d mut desktop.Driver[catalog.State, window.Signal, D, F], w go.Ref[screen.Window]) fails ui.Closed | actor.Stopped | ui.BadPatch needs go.Foreign {
 	if desktop.FocusId(d) == None {
 		return
@@ -239,7 +204,6 @@ func unfocus[D, F](d mut desktop.Driver[catalog.State, window.Signal, D, F], w g
 	}
 }
 
-// follow scrolls the list to the table's window, with the wheel.
 func follow[D, F](d mut desktop.Driver[catalog.State, window.Signal, D, F]) fails os.Exit needs go.Foreign {
 	let g = catalog.GridOf(desktop.StateOf(d))
 	let rh = window.RowHeight

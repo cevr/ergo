@@ -1,9 +1,5 @@
-// Package memory holds the in-memory providers of the display contracts.
-
 import idletimer/display
 
-// Fixed is a display.Policies of two fixed displays: the lobby, with the
-// standard waits, and the library, which waits longer.
 type Fixed {} implements display.Policies
 
 func Names(_ Fixed) []string { []string{"lobby", "library"} }

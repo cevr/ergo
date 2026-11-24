@@ -4,11 +4,6 @@ import time
 import strconv
 import strings
 
-// Encode is s as one line of JSON, with the fields in a fixed order, as
-// Go's encoding/json writes a struct: std json's HTML Text, which escapes
-// <, > and & as Go does by default. The status classes and the latency
-// keys are written in their order, so this is a text written by hand
-// over the Text's events, not a derived codec (a Map's would sort them).
 func Encode(s Summary) string {
 	let t = json.NewHTMLText()
 	t.BeginObject(10)
@@ -62,7 +57,6 @@ func Encode(s Summary) string {
 	t.Written() + "\n"
 }
 
-// counts writes counts as a JSON object of key and count, in their order.
 func counts(t json.Text, cs []stats.Count) {
 	t.BeginObject(len(cs))
 	for c in cs {
@@ -72,21 +66,12 @@ func counts(t json.Text, cs []stats.Count) {
 	t.EndObject()
 }
 
-// Quote is s as a JSON string, as Go's encoding/json writes it: a quote
-// and a backslash are escaped, the control characters are \n, \r, \t or
-// \u00XX, <, > and & are \u003c, \u003e and \u0026, so the text is safe
-// inside HTML, and U+2028 and U+2029 are \u2028 and \u2029, so it is safe
-// inside JavaScript. A byte of invalid UTF-8 is std json's \udcXX of the
-// byte (Go writes \ufffd), so the text reads back as the bytes.
 func Quote(s string) string {
 	let t = json.NewHTMLText()
 	t.String(s)
 	t.Written()
 }
 
-// QuoteReadsBack: a JSON string of valid UTF-8 text reads back as the
-// text (Go's strconv.Unquote reads JSON's escapes), for s made valid and
-// with every escaped character added.
 law QuoteReadsBack(s string) {
 	let t = strings.ToValidUTF8(s, "\ufffd")
 	for x in []string{t, t + "\"\\<>&\n\r\t\x00\x7f\u2028\u2029é", "\x01" + t} {
@@ -101,15 +86,10 @@ law QuoteReadsBack(s string) {
 	true
 }
 
-// QuoteIsSafe: a JSON string holds no control character and no <, >
-// or &, and every quote in it is escaped, whatever bytes s holds.
 law QuoteIsSafe(s string) {
 	safe(Quote(s)) && safe(Quote(s+"\"\\")) && safe(Quote("<\x00>&\xff"+s))
 }
 
-// safe reports whether q, a quoted string, holds no control byte, no
-// <, > or &, and no quote but the first and last that a backslash does
-// not escape.
 func safe(q string) bool {
 	if len(q) < 2 || q[0] != '"' || q[len(q)-1] != '"' {
 		return false
@@ -122,6 +102,5 @@ func safe(q string) bool {
 		}
 		i += if c == '\\' { 2 } else { 1 }
 	}
-	// a backslash before the last quote steps past it
 	i == len(q)-1
 }

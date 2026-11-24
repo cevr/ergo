@@ -1,25 +1,15 @@
-// Package memory holds Table, a jobs.Store whose jobs live in a map for
-// the life of the process. ergo test runs the Store laws here, against a
-// Table that NewTable makes.
-
 import jobsapp/jobs
 import maps
 import slices
 import sync
 import time
 
-// Shelf is a Table's state: the jobs by id, and the last id given.
 type Shelf { Jobs Map[int, jobs.Job], Last int }
 
-// Table is a jobs.Store in memory. Its state is in a sync.Ref, so every
-// copy of a Table is the same store, and each change is one atomic
-// update: requests served at once never lose a change.
 type Table { shelf sync.Ref[Shelf] } implements jobs.Store
 
-// NewTable is an empty Table.
 func NewTable() Table { Table{shelf: sync.NewRef[Shelf](Shelf{Jobs: Map[int, jobs.Job]{}, Last: 0})} }
 
-// Add keeps a new queued job under the next id.
 func Add(t Table, name string, priority int, at time.Time) jobs.Job {
 	sync.Modify(t.shelf, func(s Shelf) (jobs.Job, Shelf) {
 		let j = jobs.Job{Id: s.Last + 1, Name: name, Priority: priority, Created: at, State: jobs.Queued, Since: at}
@@ -29,7 +19,6 @@ func Add(t Table, name string, priority int, at time.Time) jobs.Job {
 	})
 }
 
-// Get is the job of id.
 func Get(t Table, id int) jobs.Job fails jobs.NotFound {
 	match t.shelf.Get().Jobs.Get(id) {
 	case Some[jobs.Job] as j:
@@ -39,11 +28,8 @@ func Get(t Table, id int) jobs.Job fails jobs.NotFound {
 	}
 }
 
-// All is every job by ascending id.
 func All(t Table) []jobs.Job {
 	let s = t.shelf.Get()
-	// Every key has its job, so the slice takes them all: room for them
-	// first, as the match hides the one append per key from the lowering.
 	let mut all = slices.WithCapacity[jobs.Job](len(s.Jobs))
 	for id in slices.Sorted(maps.Keys(s.Jobs)) {
 		match s.Jobs.Get(id) {
@@ -55,10 +41,8 @@ func All(t Table) []jobs.Job {
 	all
 }
 
-// Held is what a shelf holds under an id, against the job a change read.
 type Held = Same{} | Other{} | Gone{}
 
-// held is what s holds under old.Id, against old.
 func held(s Shelf, old jobs.Job) Held {
 	match s.Jobs.Get(old.Id) {
 	case Some[jobs.Job] as j:
@@ -68,7 +52,6 @@ func held(s Shelf, old jobs.Job) Held {
 	}
 }
 
-// Swap keeps next under old's id, when old is the job held.
 func Swap(t Table, old jobs.Job, next jobs.Job) fails jobs.NotFound | jobs.Stale {
 	let h = sync.Modify(t.shelf, func(s Shelf) (Held, Shelf) {
 		let h = held(s, old)
@@ -84,7 +67,6 @@ func Swap(t Table, old jobs.Job, next jobs.Job) fails jobs.NotFound | jobs.Stale
 	try refused(h, old.Id)
 }
 
-// Remove forgets old, when old is the job held.
 func Remove(t Table, old jobs.Job) fails jobs.NotFound | jobs.Stale {
 	let h = sync.Modify(t.shelf, func(s Shelf) (Held, Shelf) {
 		let h = held(s, old)
@@ -98,7 +80,6 @@ func Remove(t Table, old jobs.Job) fails jobs.NotFound | jobs.Stale {
 	try refused(h, old.Id)
 }
 
-// refused fails with h, unless h is Same.
 func refused(h Held, id int) fails jobs.NotFound | jobs.Stale {
 	match h {
 	case Same:

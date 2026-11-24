@@ -3,23 +3,10 @@ import machines
 import slices
 import strings
 
-// Board is what every state of the router holds: the table, the requests
-// that wait, in the order they came, and the answers given so far.
 type Board { Table Table, Queue []Request, Answers []Answered }
 
-// Router is the router's state. It serves one request at a time,
-// Current:
-//
-//	Idle        no request is served; the queue is empty. Its lanes
-//	            carry messages: a courier per route of the table, each
-//	            named by a host before it runs (its work); what they
-//	            carry is told (a Tell), so the entry and its couriers
-//	            go on
-//	Confirming  the operator is asked about Current (it replaces a route)
-//	Applying    the registry checks Current (its work)
 type Router = Idle{Board Board, Lanes []Lane} | Confirming{Board Board, Current Request} | Applying{Board Board, Current Request}
 
-// FifoCommit: requests are served in the order the router took them.
 law FifoCommit(moves []int) {
 	let run = fold(moves)
 	let mut last = -1
@@ -42,19 +29,10 @@ func index(ids []int, id int) int {
 	-1
 }
 
-// ReplaceIsConfirmed: a change that replaces a route is checked only after
-// the operator said yes to its question.
 law ReplaceIsConfirmed(moves []int) { !fold(moves).Unasked }
 
-// Signal is what the router reads. Submit and Abort come from clients,
-// Reply from the operator; Checked and Unknown are the results of
-// Applying's work, and Told is a message a courier of Idle's work
-// carried. The runner sends a work's and a child's signal only to the
-// entry that started it.
 type Signal = Submit{Request Request} | Reply{Yes bool} | Abort{ID int} | Checked{Table Table} | Unknown | Told{Delivered Delivered}
 
-// AbortNeverCommits: a request the router took an abort of is answered
-// Cancelled, never Applied.
 law AbortNeverCommits(moves []int) {
 	let run = fold(moves)
 	for id in run.Aborted {
@@ -74,31 +52,14 @@ law AbortNeverCommits(moves []int) {
 	true
 }
 
-// AbortIsTaken: an abort of a request that waits or is served is taken.
 law AbortIsTaken(moves []int) { !fold(moves).Missed }
 
-// Output is what the router tells: a Question about a request, to the
-// operator, and each message a courier Delivered. Answers are not
-// outputs: they are in the state, where a client waits for its own
-// (actor.WaitFor).
 type Output = Question{ID int, Text string} | Delivered
 
-// Initial is the router with no routes.
 let Initial = Idle{Board: Board{Table: Table{Routes: []Route{}}, Queue: []Request{}, Answers: []Answered{}}, Lanes: []Lane{}}
 
-// idle is the router idle with the board b: a lane with a new host for
-// each route of b's table, and an empty log. The step that enters it
-// makes the hosts, so the entry owns them; in a recovery, the replay
-// makes them, and the recovered first entry binds them.
 func idle(b Board) Router { Idle{Board: b, Lanes: lanes(b.Table)} }
 
-// work is the work of each state. Applying checks its request with the
-// registry: the runner interrupts it when the entry ends, so an abort
-// during the check drops its result; Unknown is a failure of Registry
-// and a signal, so the work needs no failure map. Idle starts the
-// courier of each lane in the lane's host, a child of the entry: they
-// stop when the entry ends, and a courier's crash (a defect) ends the
-// router's incarnation.
 func work(s Router) Option[machines.Work[Signal, Registry | Scheduler]] {
 	match s {
 	case Applying as c:
@@ -119,7 +80,6 @@ func work(s Router) Option[machines.Work[Signal, Registry | Scheduler]] {
 
 func told(d Delivered) Signal { Told{Delivered: d} }
 
-// BoardOf is the book of s.
 func BoardOf(s Router) Board {
 	match s {
 	case Idle as i:
@@ -131,8 +91,6 @@ func BoardOf(s Router) Board {
 	}
 }
 
-// AnsweredOnce: each request the router took is in one place, once: it
-// has an answer, or it is served, or it waits; no id has two answers.
 law AnsweredOnce(moves []int) {
 	let run = fold(moves)
 	let b = BoardOf(run.Final)
@@ -162,10 +120,6 @@ law AnsweredOnce(moves []int) {
 	len(b.Answers) <= len(run.Taken)
 }
 
-// Run is what a fold saw: the last state; the ids of the Submits the router
-// took and the Aborts it took, in order; the id of each request when it
-// became the current one; and whether a replacing change was checked with no
-// yes for it; and whether an abort of an open request was rejected.
 type Run {
 	Final   Router,
 	Taken   []int,
@@ -175,9 +129,6 @@ type Run {
 	Missed  bool,
 }
 
-// move is the signal of a generated number m in s: a submit (a line or
-// a mode) or an abort of one of four ids, a reply, or a check's result
-// (the check's table when s checks, else Sample).
 func move(s Router, m int) Signal {
 	let id = pick(m/6, 4) + 1
 	match pick(m, 6) {
@@ -202,8 +153,6 @@ func move(s Router, m int) Signal {
 	}
 }
 
-// applied is t after change, as a registry that knows every destination
-// gives it.
 func applied(t Table, change Change) Table {
 	match change {
 	case Add as a:
@@ -213,7 +162,6 @@ func applied(t Table, change Change) Table {
 	}
 }
 
-// current is the request s serves, if any.
 func current(s Router) Option[Request] {
 	match s {
 	case Confirming as a:
@@ -225,7 +173,6 @@ func current(s Router) Option[Request] {
 	}
 }
 
-// fold steps the router from Initial over the moves and is what it saw.
 func fold(moves []int) Run {
 	let mut s Router = Initial
 	let mut run = Run{Final: Initial, Taken: []int{}, Aborted: []int{}, Served: []int{}, Unasked: false, Missed: false}
@@ -297,8 +244,6 @@ func fold(moves []int) Run {
 	Run{..run, Final: s}
 }
 
-// Busy reports whether s runs work: a reader that waits for a state that
-// is not busy sees the work's answer.
 func Busy(s Router) bool {
 	match s {
 	case Applying:
@@ -310,7 +255,6 @@ func Busy(s Router) bool {
 	}
 }
 
-// AnswerOf is the answer of the request id in s, if it has one.
 func AnswerOf(s Router, id int) Option[Answer] {
 	for a in BoardOf(s).Answers {
 		if a.ID == id {
@@ -320,7 +264,6 @@ func AnswerOf(s Router, id int) Option[Answer] {
 	None
 }
 
-// Known is whether id names a request of s: answered, served or waiting.
 func Known(s Router, id int) bool {
 	if AnswerOf(s, id) != None || waiting(BoardOf(s), id) {
 		return true
@@ -344,7 +287,6 @@ func waiting(b Board, id int) bool {
 	false
 }
 
-// Replaces is whether r would send a routed topic of t elsewhere.
 func Replaces(t Table, r Request) bool {
 	match r.Change {
 	case Add as a:
@@ -359,9 +301,6 @@ func Replaces(t Table, r Request) bool {
 	}
 }
 
-// question is the question the router asks the operator about r first,
-// in the table t: one for a change that replaces a route, none for the
-// rest.
 func question(t Table, r Request) Option[Output] {
 	match r.Change {
 	case Add as a:
@@ -380,15 +319,10 @@ func question(t Table, r Request) Option[Output] {
 	}
 }
 
-// answered is b with the answer of id added.
 func answered(b Board, id int, a Answer) Board {
 	Board{..b, Answers: b.Answers.Append(Answered{ID: id, Answer: a})}
 }
 
-// Settle is the router's eventless step (M48's pattern): the state after b's
-// current request is served. It takes the first waiting request, asks
-// about it or checks it; with none it is Idle. No signal is needed for
-// it, so every arm that ends a request ends in Settle.
 func Settle(b Board) Decision[Router, Output] {
 	if len(b.Queue) == 0 {
 		return Enter[Router]{Next: idle(b)}
@@ -403,7 +337,6 @@ func Settle(b Board) Decision[Router, Output] {
 	}
 }
 
-// kept is s holding the book b, in the same entry: a Stay.
 func kept(s Router, b Board) Decision[Router, Output] {
 	match s {
 	case Idle as i:
@@ -415,9 +348,6 @@ func kept(s Router, b Board) Decision[Router, Output] {
 	}
 }
 
-// submitted is the decision of a new request r in s: it joins the queue,
-// and an Idle router serves it at once. An id the router knows is Reject:
-// each request is answered once.
 func submitted(s Router, r Request) Decision[Router, Output] {
 	if Known(s, r.ID) {
 		return Reject
@@ -434,9 +364,6 @@ func submitted(s Router, r Request) Decision[Router, Output] {
 	}
 }
 
-// aborted is the decision of Abort a in s: a waiting request leaves the
-// queue, the current one ends (its check is interrupted); each is
-// answered Cancelled. An id that is answered or unknown is Reject.
 func aborted(s Router, a Abort) Decision[Router, Output] {
 	let b = BoardOf(s)
 	if waiting(b, a.ID) {
@@ -452,9 +379,6 @@ func aborted(s Router, a Abort) Decision[Router, Output] {
 	}
 }
 
-// Step is the router's transition. It is pure but for its hosts
-// (actor.NewHost, which acts on nothing outside), so the journal replays
-// it: a replay makes the hosts again, empty, for the recovered entry.
 func Step(s Router, sig Signal) Decision[Router, Output] {
 	match sig {
 	case Submit as r:
@@ -493,10 +417,6 @@ func Step(s Router, sig Signal) Decision[Router, Output] {
 			Ignore
 		}
 	case Told as t:
-		// A message a courier of this Idle entry carried: told, in the
-		// same entry, so its couriers and its hosts go on (an Emit would
-		// end the entry and stop them). A courier's signal of an ended
-		// entry never gets here (the runner drops it).
 		match s {
 		case Idle:
 			Tell[Router, Output]{Next: s, Output: t.Delivered}
@@ -508,15 +428,12 @@ func Step(s Router, sig Signal) Decision[Router, Output] {
 	}
 }
 
-// Routing is the router as a machine: no timer; its work is the
-// registry's check, and the couriers of an Idle entry.
 type Routing machine[Router, Signal] {
 	initial: Initial,
 	step:    Step,
 	work:    work,
 }
 
-// Name is the line of a state.
 func Name(s Router) string {
 	let b = BoardOf(s)
 	let wait = if len(b.Queue) == 0 { "" } else { " (waiting: \(ids(b.Queue)))" }
@@ -538,7 +455,6 @@ func ids(q []Request) string {
 	strings.Join(words, " ")
 }
 
-// TableText is the words of a table: its routes, in order.
 func TableText(t Table) string {
 	if len(t.Routes) == 0 {
 		return "no routes"
@@ -550,7 +466,6 @@ func TableText(t Table) string {
 	strings.Join(words, ", ")
 }
 
-// ChangeText is the words of a change.
 func ChangeText(c Change) string {
 	match c {
 	case Add as a:
@@ -560,7 +475,6 @@ func ChangeText(c Change) string {
 	}
 }
 
-// AnswerText is the words of an answer.
 func AnswerText(a Answer) string {
 	match a {
 	case Applied as m:

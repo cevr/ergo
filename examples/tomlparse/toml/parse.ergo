@@ -3,49 +3,28 @@ import strconv
 import strings
 import utf8
 
-// Malformed is a text that is not TOML: where the first byte that is not
-// TOML stands (its offset, and its line and column, each from 1, a column
-// counting bytes), and why.
 type Malformed { Offset int, Line int, Col int, Reason string }
 
-// Duplicate is a key the text defines twice: where the second definition
-// names it, and the key as a dotted path from the root.
 type Duplicate { Offset int, Line int, Col int, Key string }
 
-// Clash is a key the text uses as what it is not: a table as an array of
-// tables, a value as a table, a header's table extended by dotted keys.
 type Clash { Offset int, Line int, Col int, Key string, Why string }
 
-// Form is what a node of the builder holds.
 type Form = Leaf | Items | Keys | Elements
 
-// Leaf: a scalar, in the node's val.
 type Leaf {}
 
-// Items: an array; its elements are the nodes below it, in order.
 type Items {}
 
-// Keys: a table; its members are the nodes below it, in order.
 type Keys {}
 
-// Elements: an array of tables; its tables are the nodes below it.
 type Elements {}
 
-// node is a key, an array element or a table of an array of tables, as
-// the builder holds it: its parent's id, its name, its definition so far,
-// what it holds, and for an array of tables the id of its last table.
 type node { parent int, name string, shape Shape, form Form, val Value, last int }
 
-// slot is the key name in the table node parent.
 type slot { parent int, name string }
 
-// Seg is one key of a dotted key and the offset of its first byte.
 type Seg { Name string, At int }
 
-// builder is the text, the offset of the next byte, how deep arrays and
-// inline tables nest there, the nodes so far (the root table is node 0),
-// the index of the keys of each table, and the table and its dotted path
-// that the last header opened.
 type builder {
 	src   string,
 	pos   int,
@@ -56,7 +35,6 @@ type builder {
 	path  string,
 }
 
-// Parse is the root table of the TOML text src.
 func Parse(src string) Value fails Malformed | Duplicate | Clash {
 	let mut b = builder{src: src, pos: 0, depth: 0, nodes: []node{}, index: Map[slot, int]{}, table: 0, path: ""}
 	try checkUTF8(&b)
@@ -80,7 +58,6 @@ func Parse(src string) Value fails Malformed | Duplicate | Clash {
 	tree(&b)
 }
 
-// Locate is the failure at offset of src: its line and column.
 func Locate(src string, offset int, reason string) Malformed {
 	let mut line = 1
 	let mut start = 0
@@ -95,7 +72,6 @@ func Locate(src string, offset int, reason string) Malformed {
 
 func fail(b mut builder, at int, reason string) Malformed { Locate(b.src, at, reason) }
 
-// found is how a failure names the byte at offset at.
 func found(b mut builder, at int) string {
 	if at >= len(b.src) {
 		return "the end"
@@ -103,7 +79,6 @@ func found(b mut builder, at int) string {
 	strconv.Quote(strings.Slice(b.src, at, at+1))
 }
 
-// checkUTF8 fails at the first byte of src that is not UTF-8.
 func checkUTF8(b mut builder) fails Malformed {
 	let mut i = 0
 	for i < len(b.src) {
@@ -119,19 +94,14 @@ func checkUTF8(b mut builder) fails Malformed {
 	}
 }
 
-// blank moves past spaces and tabs.
 func blank(b mut builder) {
 	for b.pos < len(b.src) && (b.src[b.pos] == ' ' || b.src[b.pos] == '\t') {
 		b.pos += 1
 	}
 }
 
-// control says whether c may not stand in a comment or a string: a
-// control character other than tab, or DEL.
 func control(c byte) bool { (c < 0x20 && c != '\t') || c == 0x7f }
 
-// comment moves past a comment that starts at the next byte, up to the
-// end of its line.
 func comment(b mut builder) fails Malformed {
 	b.pos += 1
 	for b.pos < len(b.src) {
@@ -146,8 +116,6 @@ func comment(b mut builder) fails Malformed {
 	}
 }
 
-// newline moves past a newline at the next byte, and says whether there
-// was one.
 func newline(b mut builder) bool {
 	if b.pos < len(b.src) && b.src[b.pos] == '\n' {
 		b.pos += 1
@@ -160,8 +128,6 @@ func newline(b mut builder) bool {
 	false
 }
 
-// endLine moves past the rest of a line: blanks, a comment, and the
-// newline or the end of the text.
 func endLine(b mut builder) fails Malformed {
 	blank(b)
 	if b.pos < len(b.src) && b.src[b.pos] == '#' {
@@ -173,12 +139,10 @@ func endLine(b mut builder) fails Malformed {
 	fail(b, b.pos, "expected the end of the line, found "+found(b, b.pos))
 }
 
-// bare says whether c may stand in a bare key.
 func bare(c byte) bool {
 	(c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
 }
 
-// key reads a dotted key: one key or more, joined by dots.
 func key(b mut builder) []Seg fails Malformed {
 	let mut segs = []Seg{}
 	for {
@@ -216,7 +180,6 @@ func key(b mut builder) []Seg fails Malformed {
 	}
 }
 
-// Shown is a key as a failure names it: bare when it can be, else quoted.
 func Shown(name string) string {
 	if len(name) == 0 {
 		return "\"\""
@@ -236,16 +199,11 @@ func joined(path string, name string) string {
 	path + "." + Shown(name)
 }
 
-// add puts a node below parent and is its id.
 func add(b mut builder, parent int, name string, shape Shape, form Form) int {
 	b.nodes = b.nodes.Append(node{parent: parent, name: name, shape: shape, form: form, val: Bool{B: false}, last: 0})
 	len(b.nodes) - 1
 }
 
-// touch is the use u of the key seg in the table node parent, by the
-// machine Definition: the node of the key, made when it is new, or the
-// table it leads into (the last table of an array of tables, or the table
-// that Append adds). shown is the key's dotted path.
 func touch(b mut builder, parent int, seg Seg, u Use, shown string) int fails Duplicate | Clash {
 	let at = slot{parent: parent, name: seg.Name}
 	let mut id = -1
@@ -300,8 +258,6 @@ func touch(b mut builder, parent int, seg Seg, u Use, shown string) int fails Du
 	}
 }
 
-// header reads a [table] or [[array of tables]] header and makes its
-// table the one that key/value pairs go to.
 func header(b mut builder) fails Malformed | Duplicate | Clash {
 	let tables = b.pos+1 < len(b.src) && b.src[b.pos+1] == '['
 	b.pos += if tables { 2 } else { 1 }
@@ -323,8 +279,6 @@ func header(b mut builder) fails Malformed | Duplicate | Clash {
 	b.path = shown
 }
 
-// keyval reads a key/value pair into the table node table, whose dotted
-// path is path.
 func keyval(b mut builder, table int, path string) fails Malformed | Duplicate | Clash {
 	let segs = try key(b)
 	if b.pos >= len(b.src) || b.src[b.pos] != '=' {
@@ -342,8 +296,6 @@ func keyval(b mut builder, table int, path string) fails Malformed | Duplicate |
 	try value(b, at, shown)
 }
 
-// value reads the value at the next byte into the node id, whose dotted
-// path is shown.
 func value(b mut builder, id int, shown string) fails Malformed | Duplicate | Clash {
 	if b.pos >= len(b.src) {
 		return fail(b, b.pos, "expected a value, found the end")
@@ -385,7 +337,6 @@ func reform(b mut builder, id int, f Form) {
 	b.nodes[id] = n
 }
 
-// word moves past the literal w, which must end there.
 func word(b mut builder, w string) fails Malformed {
 	if !strings.HasPrefix(strings.Slice(b.src, b.pos, len(b.src)), w) {
 		return fail(b, b.pos, "expected a value, found "+found(b, b.pos))
@@ -394,8 +345,6 @@ func word(b mut builder, w string) fails Malformed {
 	try ended(b, b.pos)
 }
 
-// ended fails unless a value may end at offset at: at the end of the
-// text, a blank, a newline, a comma, a closing bracket or a comment.
 func ended(b mut builder, at int) fails Malformed {
 	if at >= len(b.src) {
 		return
@@ -407,8 +356,6 @@ func ended(b mut builder, at int) fails Malformed {
 	}
 }
 
-// enter opens an array or an inline table: one level deeper, at most
-// MaxDepth.
 func enter(b mut builder) fails Malformed {
 	b.depth += 1
 	if b.depth > MaxDepth {
@@ -417,8 +364,6 @@ func enter(b mut builder) fails Malformed {
 	b.pos += 1
 }
 
-// fill moves past what may stand between the values of an array: blanks,
-// newlines and comments.
 func fill(b mut builder) fails Malformed {
 	for {
 		blank(b)
@@ -431,7 +376,6 @@ func fill(b mut builder) fails Malformed {
 	}
 }
 
-// array reads an array after its [ into the node id.
 func array(b mut builder, id int, shown string) fails Malformed | Duplicate | Clash {
 	try enter(b)
 	reform(b, id, Items)
@@ -458,9 +402,6 @@ func array(b mut builder, id int, shown string) fails Malformed | Duplicate | Cl
 	}
 }
 
-// inline reads an inline table after its { into the node id. Its keys
-// need no closing when it ends: the node id is Closed (Set made it), and
-// every later use reaches them only through it.
 func inline(b mut builder, id int, shown string) fails Malformed | Duplicate | Clash {
 	try enter(b)
 	reform(b, id, Keys)
@@ -487,7 +428,6 @@ func inline(b mut builder, id int, shown string) fails Malformed | Duplicate | C
 	}
 }
 
-// tree is the root table the builder's nodes make.
 func tree(b mut builder) Value {
 	let n = len(b.nodes)
 	let mut first = slices.Repeat([]int{0}, n+1)

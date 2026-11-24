@@ -1,6 +1,3 @@
-// Stats is what `flattree stats` prints of a document: how many values
-// of each kind it holds, how deep they nest, and how many distinct keys
-// its objects use. A key is no value.
 type Stats {
 	Values  int,
 	Depth   int,
@@ -13,12 +10,10 @@ type Stats {
 	Keys    int,
 }
 
-// Text is s as `flattree stats` prints it, one name and count a line.
 func Text(s Stats) string {
 	"values \(s.Values)\ndepth \(s.Depth)\nnull \(s.Nulls)\nbool \(s.Bools)\nnumber \(s.Numbers)\nstring \(s.Strings)\narray \(s.Arrays)\nobject \(s.Objects)\nkeys \(s.Keys)\n"
 }
 
-// StatsOf is the stats of v.
 func StatsOf(v Value) Stats {
 	let mut w = walk{s: Stats{Values: 0, Depth: Depth(v), Nulls: 0, Bools: 0, Numbers: 0, Strings: 0, Arrays: 0, Objects: 0, Keys: 0}, keys: Map[string, bool]{}}
 	tally(&w, v)
@@ -26,7 +21,6 @@ func StatsOf(v Value) Stats {
 	w.s
 }
 
-// walk is the stats so far and the keys seen.
 type walk { s Stats, keys Map[string, bool] }
 
 func tally(w mut walk, v Value) {
@@ -55,9 +49,6 @@ func tally(w mut walk, v Value) {
 	}
 }
 
-// Equal reports whether a and b are the same value: the same kind, the
-// same text of a number, the same bytes of a string, and the same items
-// or members in the same order.
 func Equal(a Value, b Value) bool {
 	match (a, b) {
 	case (Null, Null):

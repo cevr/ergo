@@ -1,17 +1,11 @@
-// Package script plays the quiz from lines on standard input, as a screen
-// would send them, and shows each question or the results.
-
 import io
 import machines
 import quiz/quiz
 import strconv
 import strings
 
-// BadLine is a line the script cannot read.
 type BadLine { Text string }
 
-// Parse reads one line: a choice number, `back`, `pick N` or `restart`.
-// A blank line or a line that starts with # is None.
 func Parse(line string) Option[quiz.Signal] fails BadLine {
 	let text = strings.TrimSpace(line)
 	let words = strings.Fields(text)
@@ -43,10 +37,6 @@ func intOf(text string, word string) int fails BadLine {
 	}
 }
 
-// Run reads the script from io.Stdin: its first line is `set NAME`, the
-// set of quiz.Sets to play, the machine's input. It shows each state on
-// Console and returns the exit status: 0 when an item was picked, 1 when
-// the set could not open, 2 when the input ended first.
 func Run() Status needs Console | io.Stdin | quiz.Sets {
 	let mut started = false
 	let mut q quiz.Quiz = quiz.Begin(quiz.Plants())
@@ -102,10 +92,8 @@ func Run() Status needs Console | io.Stdin | quiz.Sets {
 	2
 }
 
-// Status is the result of playing a script: picked, not opened, or no pick.
 type Status int where 0 <= it && it <= 2
 
-// turn is the decision of s on q. A refusal is told by name and is Reject.
 func turn(q quiz.Quiz, s quiz.Signal) Decision[quiz.Quiz, quiz.Picked] needs Console {
 	quiz.Step(q, s) catch {
 	case quiz.NoSuchChoice as n:
@@ -129,8 +117,6 @@ func turn(q quiz.Quiz, s quiz.Signal) Decision[quiz.Quiz, quiz.Picked] needs Con
 	}
 }
 
-// Show prints the question that q asks, with each choice and how many
-// items it keeps, or the results.
 func Show(q quiz.Quiz) needs Console {
 	let set = quiz.SetOf(q)
 	let left = quiz.LeftOf(q)

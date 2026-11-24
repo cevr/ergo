@@ -1,6 +1,3 @@
-// ergo test runs the hosts.Resolver law here, against Static and Empty;
-// these tests check it again with fixed names.
-
 import lookup/hosts
 
 test StaticAnswersTheName {

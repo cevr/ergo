@@ -1,21 +1,13 @@
-// Log's own tests: its file's form, a corrupt line, a model check against
-// memory.Table and Open's clean-up. ergo test runs the kv.Store laws on
-// Log itself, each case on a NewLog over its own fstest.Memory, and the
-// laws of laws.ergo as they are.
-
 import fstest
 import kvstore/kv
 import kvstore/memory
 import strings
 
-// fresh is a Log in the directory db of a new fstest.Memory.
 func fresh() Log fails kv.Broken {
 	let disk = fstest.NewMemory()
 	try Open("db", disk, disk)
 }
 
-// The log's own form: a put, an overwrite and a delete are three lines,
-// and a compaction leaves one.
 test TheLogIsOneLinePerChange {
 	let disk = fstest.NewMemory()
 	let log = try Open("db", disk, disk)
@@ -31,7 +23,6 @@ test TheLogIsOneLinePerChange {
 	}
 }
 
-// A line that is not a record is a broken store, which names the line.
 test ACorruptLineIsBroken {
 	let disk = fstest.NewMemory()
 	try disk.MkdirAll("db")
@@ -45,15 +36,10 @@ test ACorruptLineIsBroken {
 	}
 }
 
-// Step is one generated change of a store: a put or a delete of one of
-// four keys, or a compaction.
 type Step = PutStep{Key int, Value string} | DeleteStep{Key int} | CompactStep{}
 
-// keyOf is one of four keys, so generated steps meet the same keys.
 func keyOf(n int) string { "k\(if n < 0 { -(n + 1) % 4 } else { n % 4 })" }
 
-// script runs steps on the Store in the context and is what each step
-// answers, then every entry: "ok", "missing" or the value.
 func script(steps []Step) []string fails kv.Broken needs kv.Store {
 	let mut out = []string{}
 	for s in steps {
@@ -79,16 +65,12 @@ func script(steps []Step) []string fails kv.Broken needs kv.Store {
 	out
 }
 
-// The two stores agree: any script of puts, deletes and compactions
-// answers the same on a Log as on a memory.Table, the model.
 test LogAgreesWithTable(steps []Step) {
 	let model = with context { kv.Store: memory.NewTable() } { try script(steps) }
 	let got = with context { kv.Store: try fresh() } { try script(steps) }
 	assert got == model
 }
 
-// A second Log over the same disk reads what the first wrote: the store
-// is the file, not the value.
 test TheLogIsTheFile {
 	let disk = fstest.NewMemory()
 	with context { kv.Store: try Open("db", disk, disk) } {
@@ -99,8 +81,6 @@ test TheLogIsTheFile {
 	}
 }
 
-// Open removes the temp files a crash inside a compaction left, and
-// nothing else.
 test OpenRemovesStaleTempFiles {
 	let disk = fstest.NewMemory()
 	try disk.MkdirAll("db")

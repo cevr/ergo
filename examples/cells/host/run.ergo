@@ -1,6 +1,3 @@
-// The host on a terminal: Run reads a key, feeds it, and writes the
-// frames it drew, one write a frame, until the input ends.
-
 import actor
 import ergo.local/prototype/examples/cells/grid
 import io
@@ -9,10 +6,6 @@ import term
 import time
 import ui
 
-// Run writes the host's first frame, then reads each key, feeds it, takes
-// the results the view's fetches posted, and writes each frame drawn
-// since: one Print a frame, so the terminal reads a pass whole. It ends at
-// the end of the input or on Ctrl-C, and fails when the actor stopped.
 func Run[E comparable, S, D, F](h mut Host[S, E, D, F]) fails actor.Stopped | ui.BadPatch needs term.Terminal | io.Stdout {
 	flush(h)
 	for {
@@ -33,11 +26,6 @@ func Run[E comparable, S, D, F](h mut Host[S, E, D, F]) fails actor.Stopped | ui
 	}
 }
 
-// PatchIsOneFrame: on a fake terminal, a run of drawn keys over a
-// generated view writes each frame whole (one write, the update marks at
-// its two ends only), no more frames than the patches and the host's own
-// redraws, so no draw falls between two ops of one patch; and a terminal
-// that reads the writes shows the host's grid.
 law PatchIsOneFrame(seed int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -48,7 +36,6 @@ law PatchIsOneFrame(seed int) {
 func oneFramePerPatch(seed int) bool needs Scheduler {
 	let mut r = rng{s: (seed%2147483648 + 2147483648) % 2147483648}
 	let choices = []term.Key{term.Tab, term.Return, term.Char{Text: " "}, term.Char{Text: "q"}, term.Backspace, term.Up}
-	// Tab, Return press "more" first: a patch of several ops
 	let mut keys = []term.Key{term.Tab, term.Return}
 	for _ in 0..pick(&r, 12) {
 		keys = keys.Append(choices[pick(&r, len(choices))])
@@ -81,7 +68,6 @@ func oneFramePerPatch(seed int) bool needs Scheduler {
 	writes <= Patches(&h)+Redraws(&h) && screen == Grid(&h)
 }
 
-// flush writes the frames drawn since the last flush.
 func flush[S, E, D, F](h mut Host[S, E, D, F]) needs io.Stdout {
 	for f in Take(h) {
 		io.Stdout.Print(f)

@@ -1,17 +1,10 @@
-// Package console is the quota console: it reads an operator's commands,
-// one per line, and carries each out on a quota.Store, saying what
-// became of it. It knows no store; the program binds one.
-
 import strconv
 import strings
 
-// Command is one line an operator writes.
 type Command = OpenCmd{ID string, Floor int64} | Grant{Key string, ID string, Size int64} | Reclaim{Key string, ID string, Size int64} | MoveCmd{Key string, From string, To string, Size int64} | SizeCmd{ID string} | List{}
 
-// BadCommand is a line that does not read.
 type BadCommand { Line int, Reason string }
 
-// Gigabytes is the text of hundredths of a GB: "12.05 GB", "-0.40 GB".
 func Gigabytes(hundredths int64) string {
 	let sign = if hundredths < 0 { "-" } else { "" }
 	let c = if hundredths < 0 { -hundredths } else { hundredths }
@@ -20,9 +13,6 @@ func Gigabytes(hundredths int64) string {
 	"\(sign)\(c / 100).\(pad)\(rest) GB"
 }
 
-// Size reads a size in GB with at most two places after the
-// point, as "12", "12.5" or "12.05", in hundredths. The std has no decimal
-// type, so the program reads its own.
 func Size(text string) int64 fails strconv.Malformed | strconv.OutOfRange {
 	let whole, part = match strings.Cut(text, ".") {
 	case Some[strings.Halves] as h:
@@ -42,8 +32,6 @@ func Size(text string) int64 fails strconv.Malformed | strconv.OutOfRange {
 	w*100 + hundredths
 }
 
-// SizeReadsGigabytes: Size reads back every sum Gigabytes writes, so an
-// answer of the console can be typed in again.
 law SizeReadsGigabytes(hundredths int64) {
 	if hundredths < 0 || hundredths > 9000000000000000000 {
 		return true
@@ -55,7 +43,6 @@ law SizeReadsGigabytes(hundredths int64) {
 	back == hundredths
 }
 
-// Parse is the command of a line, numbered n for its failure.
 func Parse(n int, line string) Command fails BadCommand {
 	let w = strings.Fields(line)
 	let verb = if len(w) > 0 { w[0] } else { "" }
@@ -79,7 +66,6 @@ func Parse(n int, line string) Command fails BadCommand {
 	}
 }
 
-// parseSize is the size w on line n.
 func parseSize(n int, w string) int64 fails BadCommand {
 	Size(w) catch {
 	case strconv.Malformed, strconv.OutOfRange:
@@ -87,8 +73,6 @@ func parseSize(n int, w string) int64 fails BadCommand {
 	}
 }
 
-// ParseAll is the commands of text, one per line; a blank line and a
-// line from # on are skipped.
 func ParseAll(text string) []Command fails BadCommand {
 	let mut out = []Command{}
 	for i, raw in strings.Split(text, "\n") {

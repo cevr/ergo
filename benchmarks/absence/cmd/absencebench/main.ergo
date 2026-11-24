@@ -1,21 +1,8 @@
-// absencebench is ABSENCE's receipt probe (PRELUDE-ORFAIL): a Map read
-// through the prelude's OrFail, and through an Option Map and Or, each
-// against the hand match, and all against hand Go comma-ok in
-// ../../testdata/control; a workload per kind in ../../KIND (go run
-// ./scripts/opcount -control -rounds 5 benchmarks/absence/KIND).
-//
-//	absencebench bench KIND N
-//
-// One unit is one read; half the keys miss. The results are summed, so a
-// read whose result went unread cannot be dropped.
-
 import os
 import strconv
 
 type miss { Key int }
 
-// optMap and optOr are the bodies a prelude Map and Or would have
-// (ABSENCE r2): ordinary generic functions, lowered as any.
 func optMap[T, U, E, R](o Option[T], f func(v T) U fails E needs R) Option[U] fails E needs R {
 	match o {
 	case Some[T] as s:
@@ -34,8 +21,6 @@ func optOr[T](o Option[T], d T) T {
 	}
 }
 
-// optThen, optMapOr, optOrElse and optFilter are the bodies a prelude Then,
-// MapOr, OrElse and Filter would have (ABSENCE r3), written as optMap is.
 func optThen[T, U, E, R](o Option[T], f func(v T) Option[U] fails E needs R) Option[U] fails E needs R {
 	match o {
 	case Some[T] as s:
@@ -75,10 +60,6 @@ func optFilter[T, E, R](o Option[T], p func(v T) bool fails E needs R) Option[T]
 	}
 }
 
-// MyOpt and myOrFail are a user's own Option and OrFail, written in this
-// package: an error row parameter that is a value parameter's type lowers
-// the same for them as for the prelude's (types.md, Generics 6), so the
-// userorfail kind counts what orfail counts.
 type MyHas[T] { Value T }
 type MyNone {}
 type MyOpt[T] = MyHas[T] | MyNone
@@ -103,9 +84,6 @@ func myOrFail[T, F](o MyOpt[T], f F) T fails F {
 
 func viaMyOrFail(m Map[int, int], k int) int fails miss { myOrFail(myGet(m, k), miss{Key: k}) }
 
-// viaOrFailLet and viaMyOrFailLet bind the call before returning it: the
-// IR inliner splices a call in a binding, not in a return (INLINE-SLOT
-// probe, kinds orfaillet and userorfaillet).
 func viaOrFailLet(m Map[int, int], k int) int fails miss {
 	let v = try m.Get(k).OrFail(miss{Key: k})
 	v
@@ -201,8 +179,6 @@ func mapsHand(m Map[int, int], n int) int {
 	t
 }
 
-// thens reads m twice: the value read is the next key (Then); the hand
-// twin nests the matches.
 func thens(m Map[int, int], n int) int {
 	let mut t = 0
 	for i in 0..n {
@@ -237,8 +213,6 @@ func mapOrs(m Map[int, int], n int) int {
 	t
 }
 
-// orElses gives the key's low bit on a miss, from a closure that reads
-// the loop's key; the hand twin computes it in the None arm.
 func orElses(m Map[int, int], n int) int {
 	let mut t = 0
 	for i in 0..n {

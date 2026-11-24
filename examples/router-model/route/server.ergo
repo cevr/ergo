@@ -1,29 +1,13 @@
 import machines
 
-// Gen is which of the two route tables serves: a reload builds the other
-// one, and the server swaps to it when it is loaded.
 type Gen = Blue{} | Green{}
 
-// Server is the router's state:
-//
-//	Serving    the table Gen serves; InFlight requests are open
-//	Reloading  Gen still serves while the other table loads
-//	Draining   no new request is taken; InFlight are still open
-//	Stopped    the server is closed
 type Server = Serving{Gen Gen, InFlight int} | Reloading{Gen Gen, InFlight int} | Draining{InFlight int} | Stopped{}
 
-// Signal is what the server reads: a request begins or ends, the operator
-// asks for a reload, the new table is loaded, the operator drains the
-// server, and halts it.
 type Signal = Begin{} | End{} | Reload{} | Loaded{} | Drain{} | Halt{}
 
-// Event is what the server tells: the table it swapped to, and that it
-// closed.
 type Event = Swapped{Gen Gen} | Closed{}
 
-// MaxInFlight is how many requests a server keeps open at once. A request
-// past it is rejected, so the machine has a finite number of states and its
-// laws are searched in whole.
 let MaxInFlight = 2
 
 func other(g Gen) Gen {
@@ -35,10 +19,6 @@ func other(g Gen) Gen {
 	}
 }
 
-// Step is the server's transition. A request begins while there is room,
-// in Serving and in Reloading alike, and is rejected when there is none or
-// when the server drains; a loaded table swaps the generation; a drained
-// server with no open request halts.
 func Step(s Server, sig Signal) Decision[Server, Event] {
 	match s {
 	case Serving as v:
@@ -115,7 +95,6 @@ func Step(s Server, sig Signal) Decision[Server, Event] {
 	}
 }
 
-// InFlight is the number of open requests of s.
 func InFlight(s Server) int {
 	match s {
 	case Serving as v:
@@ -129,7 +108,6 @@ func InFlight(s Server) int {
 	}
 }
 
-// Text is the state as the program prints it.
 func Text(s Server) string {
 	match s {
 	case Serving as v:
@@ -143,7 +121,6 @@ func Text(s Server) string {
 	}
 }
 
-// GenText is the generation's name.
 func GenText(g Gen) string {
 	match g {
 	case Blue:
@@ -153,7 +130,6 @@ func GenText(g Gen) string {
 	}
 }
 
-// states is every state a server can be in.
 func states() []Server {
 	let mut out = []Server{Stopped}
 	for n in 0..MaxInFlight+1 {
@@ -166,22 +142,14 @@ func states() []Server {
 	out
 }
 
-// Router is the server as a machine. It starts serving the blue table with
-// no open request. Its signals and states can be listed, so both seams
-// search the whole graph for the reachability laws and list every signal
-// for the body laws: all are proved.
 type Router machine[Server, Signal] {
 	initial: Serving{Gen: Blue, InFlight: 0},
 	step:    Step,
 
-	// CanStop: some run drains the server and stops it.
 	law CanStop reaches Stopped,
 
-	// Swaps: a reload goes back to serving, on the other table.
 	law Swaps path [Serving, Reloading, Serving],
 
-	// InFlightBounded: no step takes a server past MaxInFlight open
-	// requests, or below none.
 	law InFlightBounded(sig Signal) {
 		for s in states() {
 			let n = InFlight(machines.Next(s, Step(s, sig)))
@@ -192,7 +160,6 @@ type Router machine[Server, Signal] {
 		true
 	},
 
-	// DrainingRefusesNew: no signal opens a request on a draining server.
 	law DrainingRefusesNew(sig Signal) {
 		for n in 0..MaxInFlight+1 {
 			let d = Draining{InFlight: n}

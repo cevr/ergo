@@ -1,9 +1,5 @@
-// The syntax tests: examples of each rule and each failure with its
-// column. The laws run under ergo test.
-
 import calc/ast
 
-// text is src parsed and printed again, or the failure as a line.
 func text(src string) string {
 	let e = Parse(src) catch {
 	case BadChar as b:

@@ -1,34 +1,15 @@
-// Package canvas is the model of a drawing app: shapes on layers, a
-// uniform grid that finds the shape under a point, a view that pans and
-// zooms, a Tool machine that turns pointer events into shapes, moves and
-// selections, and SVG text that a drawing is saved as and read back from.
-// The file a drawing lives in is the Store contract (store.ergo), whose
-// providers live in packages named after their dependency.
-//
-// Coordinates are integers in world units, bounded by Limit, so every
-// test of a hit is exact and a drawing's text reads back as the same
-// drawing.
-
 import slices
 
-// Limit bounds every world coordinate: -Limit..Limit.
 let Limit = 10000
 
-// Point is a place in world units.
 type Point { X int, Y int }
 
-// Shape is what a drawing holds: a freehand stroke, a rectangle, an
-// ellipse or a line.
 type Shape =
 	| Stroke{Points []Point}
 	| Rect{At Point, W int, H int}
 	| Ellipse{Center Point, RX int, RY int}
 	| Line{From Point, To Point}
 
-// HitEqualsBruteForce: the grid finds the shape that testing every shape
-// finds, at any point and at points on and around each shape. A flat line
-// on top lies Tolerance - 2 below a cell's top edge, probed Tolerance above
-// it, in the cell above: random lines seldom lie so near an edge.
 law HitEqualsBruteForce(shapes []Shape, layers []int, at Point, near Point) {
 	let (pic, _) = Add(picture(shapes, layers), Layers-1, Line{From: Point{X: 0, Y: 2*Cell + Tolerance - 2}, To: Point{X: 300, Y: 2*Cell + Tolerance - 2}})
 	let off = Point{X: near.X % 9, Y: near.Y % 9}
@@ -55,10 +36,6 @@ law HitEqualsBruteForce(shapes []Shape, layers []int, at Point, near Point) {
 	true
 }
 
-// LineCellsFollowTheLine: a 45-degree line, up to 40 cells long and
-// inside the world, is in a band of cells along it, at most three rows a
-// column it spans and three columns more, not in every cell of its box:
-// O(n) cells for n columns, not n².
 law LineCellsFollowTheLine(from Point, n int, down bool) {
 	let a = Point{X: ((from.X%4000)+4000)%4000 - 2000, Y: ((from.Y%4000)+4000)%4000 - 2000}
 	let span = (((n%40)+40)%40 + 1) * Cell
@@ -68,14 +45,10 @@ law LineCellsFollowTheLine(from Point, n int, down bool) {
 	len(Reach(Line{From: a, To: b})) <= 3*columns
 }
 
-// Placed is a shape in a drawing: its id, which also orders shapes of one
-// layer, and its layer, 0 at the bottom.
 type Placed { Id int, Layer int, Shape Shape }
 
-// Box is a rectangle of world units, both corners included.
 type Box { Lo Point, Hi Point }
 
-// BoxOf is the smallest box that holds s.
 func BoxOf(s Shape) Box {
 	match s {
 	case Stroke as k:
@@ -95,21 +68,16 @@ func BoxOf(s Shape) Box {
 	}
 }
 
-// Grow is b grown by d on every side.
 func Grow(b Box, d int) Box {
 	Box{Lo: Point{X: b.Lo.X - d, Y: b.Lo.Y - d}, Hi: Point{X: b.Hi.X + d, Y: b.Hi.Y + d}}
 }
 
-// Inside reports whether p is in b.
 func Inside(p Point, b Box) bool { b.Lo.X <= p.X && p.X <= b.Hi.X && b.Lo.Y <= p.Y && p.Y <= b.Hi.Y }
 
-// Contains reports whether box a holds box b.
 func Contains(a Box, b Box) bool { Inside(b.Lo, a) && Inside(b.Hi, a) }
 
-// Overlaps reports whether boxes a and b share a point.
 func Overlaps(a Box, b Box) bool { a.Lo.X <= b.Hi.X && b.Lo.X <= a.Hi.X && a.Lo.Y <= b.Hi.Y && b.Lo.Y <= a.Hi.Y }
 
-// Shift is s moved by d.
 func Shift(s Shape, d Point) Shape {
 	match s {
 	case Stroke as k:
@@ -129,13 +97,10 @@ func Shift(s Shape, d Point) Shape {
 
 func add(p Point, d Point) Point { Point{X: p.X + d.X, Y: p.Y + d.Y} }
 
-// least is the smaller of a and b.
 func least(a int, b int) int { if a < b { a } else { b } }
 
-// most is the larger of a and b.
 func most(a int, b int) int { if a > b { a } else { b } }
 
-// Clamp is v brought into lo..hi.
 func Clamp(v int, lo int, hi int) int {
 	if v < lo {
 		return lo
@@ -146,16 +111,10 @@ func Clamp(v int, lo int, hi int) int {
 	v
 }
 
-// Bound is p brought into the world.
 func Bound(p Point) Point { Point{X: Clamp(p.X, -Limit, Limit), Y: Clamp(p.Y, -Limit, Limit)} }
 
-// Tolerance is how far from a shape's outline, in world units, a point
-// still hits it.
 let Tolerance = 4
 
-// Hits reports whether p is on s: within Tolerance of a stroke's or a
-// line's segments, or inside a rectangle or an ellipse grown by
-// Tolerance.
 func Hits(s Shape, p Point) bool {
 	match s {
 	case Stroke as k:
@@ -181,9 +140,6 @@ func Hits(s Shape, p Point) bool {
 	}
 }
 
-// near reports whether p is within Tolerance of the segment a b, in
-// integers: with t the projection of p on the segment scaled by its
-// squared length, the squared distance times that length is compared.
 func near(a Point, b Point, p Point) bool {
 	let ax = p.X - a.X
 	let ay = p.Y - a.Y

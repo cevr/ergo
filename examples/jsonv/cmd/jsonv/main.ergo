@@ -1,10 +1,3 @@
-// jsonv prints a JSON document indented or compact, checks it against a
-// small JSON Schema, or infers a schema from it. Package json is the
-// codec, package schema the schema language, package app the commands;
-// package files reads documents from the host. This binary is the only
-// place that chooses the providers: the host's file system, standard
-// input, standard output and arguments.
-
 import fs
 import io
 import jsonv/app
@@ -20,17 +13,12 @@ func main() fails os.Exit needs Ambient {
 	}
 }
 
-// The tests run app.Run over a memory.Shelf and an io.Recorder, with no
-// host.
-
 let shelf = memory.Shelf{Docs: []memory.Doc{
 	memory.Doc{Name: "s.json", Text: "{\"type\": \"array\", \"items\": {\"type\": \"integer\", \"minimum\": 1}}"},
 	memory.Doc{Name: "-", Text: "[3, 0, 2.5]"},
 	memory.Doc{Name: "d.json", Text: " [1,{\"a\":[]}] "},
 }}
 
-// ran is the output of Run on args, with a failure printed as
-// "exit CODE: MESSAGE".
 func ran(args []string) string {
 	let out = io.NewRecorder()
 	with context { io.Stdout: out, app.Documents: shelf } {
@@ -59,8 +47,6 @@ test FailuresExit {
 	assert ran([]string{"check"}) == "exit 2: missing required flag or argument: schema\n"+app.Usage+"\n"
 }
 
-// InferredSchemaAccepts: jsonv check accepts a document against the
-// schema jsonv infer prints for it.
 test InferredSchemaAccepts(v json.Tree) {
 	let doc = json.Compact(try json.Lawful(v))
 	let inferred = with context { app.Documents: memory.Shelf{Docs: []memory.Doc{memory.Doc{Name: "-", Text: doc}}} } {

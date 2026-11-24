@@ -6,7 +6,6 @@ type Answer { Name string, Addr string }
 type Resolver {
 	Resolve(name string) Answer fails NotFound,
 
-	// A lookup that succeeds answers the name asked, with an address.
 	law Answered(name string) {
 		let answer = Resolve(name) catch {
 		case NotFound:

@@ -1,6 +1,3 @@
-// The drivers' tests run over an io.Input and an io.Recorder, with a
-// seeded Random and, for Live, a virtual clock: no host.
-
 import io
 import rand
 import snake/game
@@ -15,8 +12,6 @@ test KeysAreSignals {
 	assert len(ks) == 3 && word == "done"
 }
 
-// scripted is the transcript of Script over the input on a board of 6 by
-// 4 with the seed, and its last mode.
 func scripted(input string, seed int) (string, game.Mode) {
 	let out = io.NewRecorder()
 	with context { io.Stdin: io.Input{Text: input}, io.Stdout: out, Random: rand.Seeded(uint64(seed)) } {
@@ -25,8 +20,6 @@ func scripted(input string, seed int) (string, game.Mode) {
 	}
 }
 
-// A whole game: begin, turn down and left onto the food, up, a pause of
-// two ticks, then right into the wall.
 test AScriptedGameEndsAtTheWall {
 	let text, last = scripted("b\ns\na\nw\n\nd\np\n\np\n\n\n\nnot read\n", 2)
 	assert game.ScoreOf(last) == 1
@@ -49,8 +42,6 @@ test EndOfInputLeavesTheGame {
 	}
 }
 
-// Live ticks on a virtual clock, which moves on at once when every task
-// waits.
 test LiveRunsIntoTheWallWithNoKeys {
 	let out = io.NewRecorder()
 	let last = with context { io.Stdin: io.Input{Text: ""}, io.Stdout: out, Random: rand.Seeded(2), Scheduler: testing.NewVirtualClock(0) } {

@@ -1,67 +1,35 @@
-// Package quota is a double-entry table of storage quota between
-// volumes. Space moves only by a Move, which takes a size from one volume
-// and gives it to another, so the sizes of all the volumes always add up
-// to zero. Space comes in from outside through the volume Pool, which may
-// go as far below zero as it must. A Move has a key: a second Move with
-// the same key is the first one again, not a second move.
-//
-// Table is the pure quota table, and Store the contract a store keeps;
-// the stores live in the packages memory and file.
-
 import slices
 
-// Pool is the volume that space from outside the volumes comes from and
-// goes to. Every Table has it.
 let Pool = "pool"
 
-// PoolFloor is how far below zero Pool may go.
 let PoolFloor = int64(-1000000000000)
 
-// Move is a request to move Size hundredths from From to To, once for
-// its Key.
 type Move { Key string, From string, To string, Size int64 }
 
-// Record is a move the quota made, and its place in the journal.
 type Record { Key string, From string, To string, Size int64, Seq int }
 
-// The failures of the quota.
-
-// UnknownVolume is a volume the quota has not opened.
 type UnknownVolume { ID string }
 
-// VolumeExists is a volume opened twice.
 type VolumeExists { ID string }
 
-// BadFloor is a lowest size above zero: a volume opens at zero, so
-// it would start below its floor.
 type BadFloor { ID string, Floor int64 }
 
-// BadSize is a move of nothing or less.
 type BadSize { Size int64 }
 
-// SameVolume is a move from a volume to itself.
 type SameVolume { ID string }
 
-// NoSpace is a move that would take From below its floor.
 type NoSpace { ID string, Have int64, Size int64, Floor int64 }
 
-// KeyReused is a key already used by a different move.
 type KeyReused { Key string, Was Record }
 
-// Unavailable is a store that cannot read or keep the quota.
 type Unavailable { Reason string }
 
-// Table is the quota as a value: each volume's floor and size, and
-// the record of each key. Its fields are unexported, so only this package
-// changes it, and only by Open and Apply.
 type Table { floors Map[string, int64], sizes Map[string, int64], records Map[string, Record], count int }
 
-// Empty is a Table with only Pool in it.
 func Empty() Table {
 	Table{floors: Map[string, int64]{Pool: PoolFloor}, sizes: Map[string, int64]{Pool: 0}, records: Map[string, Record]{}, count: 0}
 }
 
-// Open is b with the volume id, at zero, which may go down to floor.
 func Open(b Table, id string, floor int64) Table fails VolumeExists | BadFloor {
 	match b.floors.Get(id) {
 	case Some[int64]:
@@ -78,7 +46,6 @@ func Open(b Table, id string, floor int64) Table fails VolumeExists | BadFloor {
 	Table{..b, floors: floors, sizes: sizes}
 }
 
-// SizeOf is the size of id in b.
 func SizeOf(b Table, id string) int64 fails UnknownVolume {
 	match b.sizes.Get(id) {
 	case Some[int64] as v:
@@ -88,7 +55,6 @@ func SizeOf(b Table, id string) int64 fails UnknownVolume {
 	}
 }
 
-// floor is the lowest size id may have in b.
 func floor(b Table, id string) int64 fails UnknownVolume {
 	match b.floors.Get(id) {
 	case Some[int64] as v:
@@ -98,15 +64,10 @@ func floor(b Table, id string) int64 fails UnknownVolume {
 	}
 }
 
-// Same reports whether r is the record of t.
 func Same(r Record, t Move) bool {
 	r.Key == t.Key && r.From == t.From && r.To == t.To && r.Size == t.Size
 }
 
-// Apply is b after t, and its record. A key used before gives its first
-// record and the same Table when the move is the same, and KeyReused
-// when it is not. The guards are, in order: the key, the size, the
-// volumes, and the floor of From.
 func Apply(b Table, t Move) (Table, Record) fails KeyReused | BadSize | SameVolume | UnknownVolume | NoSpace {
 	match b.records.Get(t.Key) {
 	case Some[Record] as r:
@@ -137,9 +98,6 @@ func Apply(b Table, t Move) (Table, Record) fails KeyReused | BadSize | SameVolu
 	(Table{..b, sizes: sizes, records: records, count: b.count + 1}, r)
 }
 
-// ApplyIsIdempotent: a move applied again gives its first record and
-// the same sizes. The move is one of Day's, so it meets the
-// volumes and keys of the day.
 law ApplyIsIdempotent(ns []int, m int) {
 	let t = Day([]int{m})[0]
 	let b = Posted(Sample(), Day(ns))
@@ -153,8 +111,6 @@ law ApplyIsIdempotent(ns []int, m int) {
 	again == first && Count(twice) == Count(once) && a == b1
 }
 
-// ApplyLeavesItsArgument: Apply makes a new Table and leaves the one it is
-// given as it was, though the two share no field the program can see.
 law ApplyLeavesItsArgument(ns []int, m int) {
 	let t = Day([]int{m})[0]
 	let b = Posted(Sample(), Day(ns))
@@ -171,7 +127,6 @@ law ApplyLeavesItsArgument(ns []int, m int) {
 	Count(b) == before && now == from
 }
 
-// Total is the sum of every size in b: zero, always (law SizesAddUp).
 func Total(b Table) int64 {
 	let mut sum = int64(0)
 	for v in b.sizes {
@@ -180,13 +135,10 @@ func Total(b Table) int64 {
 	sum
 }
 
-// SizesAddUp: the sizes of a Table always add up to zero.
 law SizesAddUp(ns []int) {
 	Total(Posted(Sample(), Day(ns))) == 0
 }
 
-// Sample is a Table with home (floor 0), logs (an overcommit of 500) and
-// media (floor 0) opened.
 func Sample() Table {
 	let b = Open(Empty(), "home", 0) catch {
 	case VolumeExists, BadFloor:
@@ -202,7 +154,6 @@ func Sample() Table {
 	}
 }
 
-// who is one of the volumes of Sample, or a stranger, by n.
 func who(n int) string {
 	match n % 5 {
 	case 0:
@@ -218,8 +169,6 @@ func who(n int) string {
 	}
 }
 
-// Day is the moves of ns: each n picks a key (one of 8, so keys come
-// back), the two volumes and a size from -10 to 400.
 func Day(ns []int) []Move {
 	let mut out = []Move{}
 	for n in ns {
@@ -229,8 +178,6 @@ func Day(ns []int) []Move {
 	out
 }
 
-// Posted is b after every move of ts that it takes; a refused one
-// changes nothing.
 func Posted(b Table, ts []Move) Table {
 	let mut now = b
 	for t in ts {
@@ -243,7 +190,6 @@ func Posted(b Table, ts []Move) Table {
 	now
 }
 
-// IDs is the volumes of b, Pool first and then by name.
 func IDs(b Table) []string {
 	let mut names = []string{}
 	for id, _ in b.sizes {
@@ -258,7 +204,6 @@ func IDs(b Table) []string {
 	out
 }
 
-// FloorsHold: no volume of a Table is below its floor.
 law FloorsHold(ns []int) {
 	let b = Posted(Sample(), Day(ns))
 	for id in IDs(b) {
@@ -270,5 +215,4 @@ law FloorsHold(ns []int) {
 	true
 }
 
-// Count is the number of moves b has made.
 func Count(b Table) int { b.count }

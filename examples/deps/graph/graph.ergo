@@ -1,20 +1,9 @@
-// Package graph is a directed graph over any ordered node type, its
-// topological order and its cycles. An edge a → b means that a depends
-// on b, so b comes first. Every result is deterministic: where the order leaves a
-// choice, the smaller node comes first. It is pure.
-
 import slices
 
-// Graph is nodes and the edges out of each. Its fields are unexported, so
-// only Of and Add build one: every node an edge names is a node.
 type Graph[N ordered] { nodes []N, edges Map[N, []N] }
 
-// Cycle is a path of edges that comes back to its first node: the first
-// and the last node are the same.
 type Cycle[N] { Path []N }
 
-// CycleIsAClosedWalk: when a graph has no order, its cycle starts and
-// ends at one node and each step is an edge.
 law CycleIsAClosedWalk(nodes []int, edges []Edge[int]) {
 	let g = Of(nodes, crowded(edges))
 	let _ = Order(g) catch {
@@ -24,8 +13,6 @@ law CycleIsAClosedWalk(nodes []int, edges []Edge[int]) {
 	true
 }
 
-// IsClosedWalk reports whether path has two nodes or more, starts and
-// ends at one node, and each step is an edge of g.
 func IsClosedWalk[N ordered](g Graph[N], path []N) bool {
 	if len(path) < 2 || path[0] != path[len(path)-1] {
 		return false
@@ -38,8 +25,6 @@ func IsClosedWalk[N ordered](g Graph[N], path []N) bool {
 	true
 }
 
-// crowded is edges among the nodes 0 to 3, so that generated graphs have
-// cycles and paths of more than one step.
 func crowded(edges []Edge[int]) []Edge[int] {
 	let mut out = []Edge[int]{}
 	for x in edges {
@@ -48,16 +33,12 @@ func crowded(edges []Edge[int]) []Edge[int] {
 	out
 }
 
-// few is n's remainder mod 4, from 0 to 3.
 func few(n int) int { ((n % 4) + 4) % 4 }
 
-// Edge is a needs b.
 type Edge[N] { From N, To N }
 
-// Empty is the graph with no nodes.
 func Empty[N ordered]() Graph[N] { Graph[N]{nodes: []N{}, edges: Map[N, []N]{}} }
 
-// Of is the graph of nodes and edges; a node an edge names is added.
 func Of[N ordered](nodes []N, edges []Edge[N]) Graph[N] {
 	let mut g = Empty[N]()
 	for n in nodes {
@@ -69,7 +50,6 @@ func Of[N ordered](nodes []N, edges []Edge[N]) Graph[N] {
 	g
 }
 
-// Add is g with the node n.
 func Add[N ordered](g Graph[N], n N) Graph[N] {
 	if slices.Contains(g.nodes, n) {
 		return g
@@ -79,7 +59,6 @@ func Add[N ordered](g Graph[N], n N) Graph[N] {
 	Graph[N]{nodes: slices.Sort(g.nodes.Append(n)), edges: edges}
 }
 
-// Link is g with the edge from → to, and both nodes.
 func Link[N ordered](g Graph[N], from N, to N) Graph[N] {
 	let h = g.Add(from).Add(to)
 	let out = h.Needs(from)
@@ -91,10 +70,8 @@ func Link[N ordered](g Graph[N], from N, to N) Graph[N] {
 	Graph[N]{nodes: h.nodes, edges: edges}
 }
 
-// Nodes is every node of g, sorted.
 func Nodes[N ordered](g Graph[N]) []N { g.nodes }
 
-// Needs is the nodes n has an edge to, sorted.
 func Needs[N ordered](g Graph[N], n N) []N {
 	match g.edges.Get(n) {
 	case Some[[]N] as out:
@@ -104,7 +81,6 @@ func Needs[N ordered](g Graph[N], n N) []N {
 	}
 }
 
-// Edges is every edge of g, by From and then To.
 func Edges[N ordered](g Graph[N]) []Edge[N] {
 	let mut out = []Edge[N]{}
 	for n in g.nodes {
@@ -115,11 +91,6 @@ func Edges[N ordered](g Graph[N]) []Edge[N] {
 	out
 }
 
-// Order is every node of g with each node after the nodes it needs. Of
-// the nodes that are ready at a step, the smallest comes first (Kahn's
-// algorithm with a sorted ready set). A graph with a cycle has no order:
-// it fails with the cycle that the smallest node left over is on or
-// leads to.
 func Order[N ordered](g Graph[N]) []N fails Cycle[N] {
 	let mut waiting = Map[N, int]{}
 	let mut users = Map[N, []N]{}
@@ -167,8 +138,6 @@ func Order[N ordered](g Graph[N]) []N fails Cycle[N] {
 	order
 }
 
-// OrderRespectsEdges: in the order of a graph with no cycle, every node
-// comes after each node it needs.
 law OrderRespectsEdges(nodes []int, edges []Edge[int]) {
 	let g = Of(nodes, downhill(edges))
 	let order = try Order(g)
@@ -180,11 +149,6 @@ law OrderRespectsEdges(nodes []int, edges []Edge[int]) {
 	true
 }
 
-// downhill is edges with each edge pointing from the higher node to the
-// lower, and none from a node to itself: a graph with no cycle. A node is
-// higher by its remainder mod 3 and then by value, so an edge goes to a
-// larger node as often as to a smaller one, and the order of the ready
-// nodes alone does not put each node after its needs.
 func downhill(edges []Edge[int]) []Edge[int] {
 	let mut out = []Edge[int]{}
 	for e in edges {
@@ -206,14 +170,11 @@ func higher(a int, b int) bool {
 	a > b
 }
 
-// OrderHasEveryNodeOnce: the order is a permutation of the nodes.
 law OrderHasEveryNodeOnce(nodes []int, edges []Edge[int]) {
 	let g = Of(nodes, downhill(edges))
 	slices.Equal(slices.Sort(try Order(g)), g.Nodes())
 }
 
-// OrderIsDeterministic: the order does not depend on the order the nodes
-// and edges were given in.
 law OrderIsDeterministic(nodes []int, edges []Edge[int]) {
 	let down = downhill(edges)
 	let a = try Order(Of(nodes, down))
@@ -230,7 +191,6 @@ func count[N comparable](m Map[N, int], k N) int {
 	}
 }
 
-// rest is xs without its first element.
 func rest[N](xs []N) []N {
 	let mut out = []N{}
 	for i, x in xs {
@@ -241,10 +201,6 @@ func rest[N](xs []N) []N {
 	out
 }
 
-// cycleIn is a cycle among the nodes of g that are not in done: from the
-// smallest such node, follow the smallest edge that stays among them
-// until a node repeats. Every such node waits on another, so the walk
-// never stops before it repeats.
 func cycleIn[N ordered](g Graph[N], done []N) []N {
 	let mut start = g.nodes[0]
 	let mut found = false
@@ -280,9 +236,6 @@ func cycleIn[N ordered](g Graph[N], done []N) []N {
 	}
 }
 
-// Path is the shortest path of edges from a to b, a and b included, or
-// None when b cannot be reached. Of two shortest paths, the one through
-// smaller nodes comes first.
 func Path[N ordered](g Graph[N], a N, b N) Option[[]N] {
 	let mut from = Map[N, N]{}
 	let mut seen = []N{a}
@@ -309,8 +262,6 @@ func Path[N ordered](g Graph[N], a N, b N) Option[[]N] {
 	None
 }
 
-// PathFollowsEdges: a path that Path finds starts at a, ends at b and
-// steps along edges.
 law PathFollowsEdges(edges []Edge[int], a int, b int) {
 	let g = Of([]int{few(a), few(b)}, crowded(edges))
 	match g.Path(few(a), few(b)) {
@@ -330,7 +281,6 @@ law PathFollowsEdges(edges []Edge[int], a int, b int) {
 	}
 }
 
-// back is the path to b that from records, from a.
 func back[N ordered](from Map[N, N], a N, b own N) []N {
 	let mut path = []N{b}
 	let mut at = b

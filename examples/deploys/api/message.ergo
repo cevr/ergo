@@ -1,33 +1,17 @@
-// Package api is the deploys server's HTTP layer as plain functions:
-// Handle takes a Request record and gives a Response record, with no
-// socket. Every failure of the domain and of the body is caught by name
-// and given its status code, so a request can never escape without one.
-// Std http's server is Go's net/http, which this program keeps out of
-// its binary (G-ex-c-7): package http1 reads and writes these records as
-// HTTP/1.1 text.
-
 import strings
 import deploys/deploys
 import json
 
-// Header is one header field. Name is compared without case.
 type Header { Name string, Value string }
 
-// Request is an HTTP request: its method, its path (no query), its
-// headers in order, and its body.
 type Request { Method string, Path string, Headers []Header, Body string }
 
-// EveryRequestHasAStatus: for any Store, whatever the method, path and
-// body, Handle answers with one of Statuses and a JSON body: no request
-// reaches a status the API does not document, and none makes it fail.
 law EveryRequestHasAStatus(store deploys.Store, method string, path string, body string) {
 	everyRequestHasAStatusHolds(store, method, path, body)
 }
 
-// Statuses is every status Handle gives.
 let Statuses = []int{200, 201, 400, 404, 405, 409, 415, 422}
 
-// everyRequestHasAStatusHolds checks EveryRequestHasAStatus.
 func everyRequestHasAStatusHolds(store deploys.Store, method string, path string, body string) bool {
 	let r = with context { deploys.Store: store } { Handle(Request{Method: method, Path: path, Headers: []Header{}, Body: body}) }
 	let _ = json.Decode(json.Codec[json.Value]{MaxBytes: 1 << 20, MaxDepth: 32}, r.Body) catch {
@@ -37,7 +21,6 @@ func everyRequestHasAStatusHolds(store deploys.Store, method string, path string
 	known(r.Status)
 }
 
-// known reports whether status is one of Statuses.
 func known(status int) bool {
 	for s in Statuses {
 		if s == status {
@@ -47,11 +30,8 @@ func known(status int) bool {
 	false
 }
 
-// Response is an HTTP response.
 type Response { Status int, Headers []Header, Body string }
 
-// HeaderOf is the value of the first header of headers named name, any
-// case.
 func HeaderOf(headers []Header, name string) Option[string] {
 	for h in headers {
 		if strings.EqualFold(h.Name, name) {
@@ -61,7 +41,6 @@ func HeaderOf(headers []Header, name string) Option[string] {
 	None
 }
 
-// Reason is the reason phrase of status.
 func Reason(status int) string {
 	match status {
 	case 200:

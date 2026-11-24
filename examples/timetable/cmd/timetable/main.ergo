@@ -1,12 +1,3 @@
-// timetable reads the Ocean's timetable. `timetable departures STOP DATE`
-// lists the trains that call at a stop on a day of its own calendar,
-// `timetable week DATE` picks ISO weeks and shows each day's trains, and
-// `timetable trip SERVICE DATE` follows one trip from boarding to arrival.
-// Times are written on each station's wall clock, with how far they are
-// from now. This binary is the only place that chooses the providers: the
-// timetable in memory, std's IANA zones, the host's clock or, with -now, a
-// manual clock set to that instant, and standard output.
-
 import civil
 import flag
 import io
@@ -17,7 +8,6 @@ import timetable/timetable
 import tz
 import tz/iana
 
-// Cmd is a command of timetable.
 type DeparturesCmd { Stop string, Day string, Now string }
 type WeekCmd { Day string, Count int }
 type TripCmd { Number string, Day string, Now string, Delay duration, Cancel string }
@@ -61,7 +51,6 @@ let commands = []flag.Command[Cmd]{
 	},
 }
 
-// argOf is the value of a required argument, which Parse has checked.
 func argOf(a flag.ArgSpec, v flag.Values) string {
 	match a.Get(v) {
 	case Some[string] as s:
@@ -73,7 +62,6 @@ func argOf(a flag.ArgSpec, v flag.Values) string {
 
 let usage = "usage: timetable departures STOP DATE [-now INSTANT] | timetable week DATE [-n N] | timetable trip SERVICE DATE [-now INSTANT] [-delay D] [-cancel REASON]"
 
-// dayOf is the text as a date, or exit 2.
 func dayOf(text string) civil.Date fails os.Exit {
 	civil.ParseISODate(text) catch {
 	case civil.ParseError as e:
@@ -81,7 +69,6 @@ func dayOf(text string) civil.Date fails os.Exit {
 	}
 }
 
-// route is the Ocean with its zones loaded.
 func route(t memory.Timetable) timetable.Route fails os.Exit needs tz.Zones {
 	timetable.Load(memory.Line(t)) catch {
 	case tz.UnknownZone as u:
@@ -89,7 +76,6 @@ func route(t memory.Timetable) timetable.Route fails os.Exit needs tz.Zones {
 	}
 }
 
-// departures lists the calls at c.Stop on c.Day, from the clock's now.
 func departures(t memory.Timetable, c DeparturesCmd) fails os.Exit needs io.Stdout | tz.Zones | time.Clock {
 	let r = try route(t)
 	let day = try dayOf(c.Day)
@@ -107,7 +93,6 @@ func departures(t memory.Timetable, c DeparturesCmd) fails os.Exit needs io.Stdo
 	}
 }
 
-// week shows each day of c.Count ISO weeks from c.Day.
 func week(t memory.Timetable, c WeekCmd) fails os.Exit needs io.Stdout {
 	let day = try dayOf(c.Day)
 	if c.Count < 1 || c.Count > 52 {
@@ -122,7 +107,6 @@ func week(t memory.Timetable, c WeekCmd) fails os.Exit needs io.Stdout {
 	}
 }
 
-// join is the numbers with commas.
 func join(xs []string) string {
 	let mut out = ""
 	for i, x in xs {
@@ -131,9 +115,6 @@ func join(xs []string) string {
 	out
 }
 
-// trip follows c.Number on c.Day: the clock's tick at each instant the
-// trip waits for, the delay once it has left, the cancellation before it
-// leaves.
 func trip(t memory.Timetable, c TripCmd) fails os.Exit needs io.Stdout | tz.Zones | time.Clock {
 	let r = try route(t)
 	let day = try dayOf(c.Day)
@@ -166,7 +147,6 @@ func trip(t memory.Timetable, c TripCmd) fails os.Exit needs io.Stdout | tz.Zone
 	io.Stdout.Println("\(timetable.Name(l))")
 }
 
-// say steps l by c and prints its notice.
 func say(r timetable.Route, now time.Time, l timetable.Leg, c timetable.Cue) timetable.Leg fails os.Exit needs io.Stdout {
 	match timetable.Step(l, c) {
 	case Emit[timetable.Leg, timetable.Notice] as e:
@@ -188,7 +168,6 @@ func say(r timetable.Route, now time.Time, l timetable.Leg, c timetable.Cue) tim
 	}
 }
 
-// notice is n as a line: what happened, where, on that station's clock.
 func notice(r timetable.Route, now time.Time, n timetable.Notice) string {
 	let first = r.Stations[0]
 	let last = r.Stations[len(r.Stations)-1]
@@ -211,7 +190,6 @@ func notice(r timetable.Route, now time.Time, n timetable.Notice) string {
 	}
 }
 
-// run is timetable on args.
 func run(args []string) fails os.Exit needs io.Stdout | tz.Zones | time.Clock {
 	let c = flag.ParseCommand("timetable", "", commands, args) catch {
 	case err:
@@ -229,8 +207,6 @@ func run(args []string) fails os.Exit needs io.Stdout | tz.Zones | time.Clock {
 	}
 }
 
-// withNow runs f on the context's clock, or, when now is an instant, on a
-// manual clock set to it, which never moves.
 func withNow(now string, f func() fails os.Exit needs io.Stdout | tz.Zones | time.Clock) fails os.Exit needs io.Stdout | tz.Zones | time.Clock {
 	if now == "" {
 		try f()

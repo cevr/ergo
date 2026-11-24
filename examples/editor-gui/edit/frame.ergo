@@ -1,11 +1,5 @@
-// A frame as text: what a window over the editor shows, written so a
-// headless script can compare it byte for byte. The first line is the
-// status; then the caret's line and the two lines on each side, each with
-// its number, the caret's line marked with >.
-
 import ergo.local/prototype/examples/editorgui/piece
 
-// Frame is the lines of s's window.
 func Frame(s State) []string {
 	let d = DocOf(s)
 	let lines = piece.Lines(d.Buf)
@@ -20,7 +14,6 @@ func Frame(s State) []string {
 	out
 }
 
-// Status is the first line of a frame.
 func Status(s State) string {
 	let d = DocOf(s)
 	let dirty = if d.Dirty { "yes" } else { "no" }
@@ -35,10 +28,6 @@ func Status(s State) string {
 	}
 }
 
-// PointAt is the offset of column col (in runes, cut at the line's end)
-// on row row of s's window: row 1 is the first line Frame shows, and a
-// row past the last is the last. It is where a click on that row and
-// column puts the caret.
 func PointAt(s State, row int, col int) int {
 	let d = DocOf(s)
 	let lines = piece.Lines(d.Buf)

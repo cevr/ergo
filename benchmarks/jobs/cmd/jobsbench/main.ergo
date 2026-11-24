@@ -1,15 +1,3 @@
-// jobsbench is ST2's receipt program: N jobs through a std jobs/memory
-// queue, each enqueued, reserved and acked, with up to 64 waiting at a
-// time. Its hand Go twin and the Go floor are in ../../testdata; the
-// workload is ../../memory (go run ./scripts/opcount -control -rounds 5
-// benchmarks/jobs/memory).
-//
-//	jobsbench bench memory N
-//
-// One unit is one job. Job i is enqueued 1µs after job i-1, the first 64
-// before any reserve; then each enqueue is followed by a reserve and an
-// ack at the same time. It prints the sum of the jobs it acked.
-
 import jobs
 import jobs/memory
 import os

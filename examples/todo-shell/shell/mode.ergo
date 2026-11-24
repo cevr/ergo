@@ -1,25 +1,14 @@
-// Package shell is the todo shell's line protocol: its modes, the commands
-// each mode reads, the machine that moves between modes, and Run, which
-// reads lines from io.Stdin and answers on Console. Everything but Run is
-// pure.
-
 import todoshell/todo
 import strings
 import machines
 
-// Mode is what the shell is doing. Listing reads commands. Composing
-// reads the lines of a note until a line ".". Confirming waits for the
-// answer to "clear?". Each mode holds the list, so no mode loses it.
 type Mode = Listing{L todo.List} | Composing{L todo.List, Title string, Lines []string} | Confirming{L todo.List}
 
-// BlankIsIgnored: a line of spaces does nothing in Listing.
 law BlankIsIgnored(texts []string, n int) {
 	let blank = strings.Repeat(" ", if n < 0 { 0 } else { n % 8 })
 	word(Tried(Listing{L: todo.Of(texts)}, Typed{Line: blank})) == "ignore"
 }
 
-// Tried is Step(m, s), or Reject when the line fails: what the shell does
-// with a line, as Run's turn decides it.
 func Tried(m Mode, s Signal) Decision[Mode, todo.List] {
 	Step(m, s) catch {
 	case Unknown:
@@ -33,7 +22,6 @@ func Tried(m Mode, s Signal) Decision[Mode, todo.List] {
 	}
 }
 
-// word names a decision.
 func word(d Decision[Mode, todo.List]) string {
 	match d {
 	case Enter[Mode]:
@@ -51,7 +39,6 @@ func word(d Decision[Mode, todo.List]) string {
 	}
 }
 
-// QuitIsDone: quit is Done with the list as it is.
 law QuitIsDone(texts []string) {
 	let l = todo.Of(texts)
 	match Tried(Listing{L: l}, Typed{Line: "quit"}) {
@@ -70,7 +57,6 @@ law QuitIsDone(texts []string) {
 	}
 }
 
-// EndIsDone: the end of the input is Done with the list, in every mode.
 law EndIsDone(texts []string, title string) {
 	let l = todo.Of(texts)
 	for m in []Mode{Listing{L: l}, Composing{L: l, Title: title, Lines: []string{}}, Confirming{L: l}} {
@@ -94,8 +80,6 @@ law EndIsDone(texts []string, title string) {
 	true
 }
 
-// ClearAsksFirst: clear changes no item; it waits in Confirming, and any
-// answer but yes gives the list back.
 law ClearAsksFirst(texts []string, answer string) {
 	let l = todo.Of(texts)
 	let asked = machines.Next(Listing{L: l}, Tried(Listing{L: l}, Typed{Line: "clear"}))
@@ -108,8 +92,6 @@ law ClearAsksFirst(texts []string, answer string) {
 	}
 }
 
-// NoteLinesKeepTheList: while composing, a line is kept for the note and
-// changes no item, until the line "." adds one item.
 law NoteLinesKeepTheList(texts []string, title string, line string) {
 	let l = todo.Of(texts)
 	let composing = Composing{L: l, Title: title, Lines: []string{}}
@@ -120,10 +102,8 @@ law NoteLinesKeepTheList(texts []string, title string, line string) {
 	Prompt(next) == "note| " && ListOf(next) == l
 }
 
-// Start is the first mode: listing, with an empty list.
 func Start() Mode { Listing{L: todo.Empty()} }
 
-// ListOf is the list that m holds.
 func ListOf(m Mode) todo.List {
 	match m {
 	case Listing as s:
@@ -135,8 +115,6 @@ func ListOf(m Mode) todo.List {
 	}
 }
 
-// Prompt is the text the shell shows before it reads a line in m, on a
-// terminal.
 func Prompt(m Mode) string {
 	match m {
 	case Listing:

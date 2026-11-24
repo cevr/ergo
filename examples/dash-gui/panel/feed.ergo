@@ -1,21 +1,9 @@
-// The Feed machine: what one panel does with its source's samples and the
-// clock. Live takes samples and goes Stale after StaleAfter frames with
-// none; Stale comes back Live with the next sample; Paused keeps the view
-// as it was until Resume.
-
-// StaleAfter is how many frames with no sample a live panel waits before
-// it shows its source as stale: half a second at 120 frames a second.
 let StaleAfter = 60
 
-// Kind is what a panel draws.
 type Kind = Chart{} | Spark{} | Gauge{} | Strip{} | Log{}
 
-// Entry is a log line: a sample over its source's alarm, and its frame.
 type Entry { Frame int, Value int }
 
-// View is a panel's drawing state, one for each kind. A chart keeps
-// ChartLen samples, a spark line SparkLen, a heat strip HeatLen, a log
-// LogLen entries; a gauge eases from From toward To from frame Start.
 type View =
 	| ChartView{Samples Ring[int]}
 	| SparkView{Samples Ring[int]}
@@ -28,23 +16,14 @@ let SparkLen = 64
 let HeatLen = 256
 let LogLen = 8
 
-// Panel is a panel: its view, the frame of its last sample, how many
-// samples it took, and the alarm level a log panel writes above.
 type Panel { View View, Seen int, Got int, Alarm int }
 
-// State is a panel in one of its modes.
 type State = Live{P Panel} | Paused{P Panel} | Stale{P Panel}
 
-// Event is what the board gives a panel: the samples of a frame, the end
-// of a frame, a pause or a resume.
 type Event = Samples{Frame int, Values []int} | Tick{Frame int} | Pause{} | Resume{}
 
-// Note is what a panel tells the board: its source went quiet, or came
-// back, at a frame.
 type Note = WentStale{Frame int} | CameBack{Frame int}
 
-// Open is a live panel of kind k with no samples, whose log writes the
-// samples above alarm.
 func Open(k Kind, alarm int) State {
 	let v = match k {
 	case Chart:
@@ -61,7 +40,6 @@ func Open(k Kind, alarm int) State {
 	Live{P: Panel{View: v, Seen: 0, Got: 0, Alarm: alarm}}
 }
 
-// PanelOf is the panel of any mode.
 func PanelOf(s State) Panel {
 	match s {
 	case Live as l:
@@ -73,9 +51,6 @@ func PanelOf(s State) Panel {
 	}
 }
 
-// Step is a panel's transition. A paused panel ignores samples and the
-// clock; a pause of a paused panel and a resume of a running one are
-// rejected.
 func Step(s State, e Event) Decision[State, Note] {
 	match s {
 	case Live as l:
@@ -121,7 +96,6 @@ func Step(s State, e Event) Decision[State, Note] {
 	}
 }
 
-// take is p with the samples of a frame drawn into its view.
 func take(p Panel, m Samples) Panel {
 	if len(m.Values) == 0 {
 		return p
@@ -155,25 +129,18 @@ func pushAll(r Ring[int], xs []int) Ring[int] {
 	out
 }
 
-// Shown is a gauge's eased value at frame f.
 func Shown(g GaugeView, f int) int { Ease(g.From, g.To, f-g.Start, EaseFrames) }
 
-// Begin is a live chart: the Feed machine's input is the alarm level.
 func Begin(alarm int) State { Open(Chart, alarm) }
 
-// Feed is a panel as a machine.
 type Feed machine[State, Event] {
 	initial: Begin,
 	step:    Step,
 
-	// GoesStale: some run of the clock leaves a panel stale.
 	law GoesStale reaches Stale,
 
-	// PauseAndBack: a pause starts from live and a resume ends it.
 	law PauseAndBack path [Live, Paused, Live],
 
-	// StaleAfterSilence: a live panel whose last sample was at frame L is
-	// live at every frame to L+StaleAfter and stale at the next.
 	law StaleAfterSilence(events []Event, gap int) {
 		let mut s = Begin(0)
 		for e in events {
@@ -197,7 +164,6 @@ type Feed machine[State, Event] {
 	},
 }
 
-// After is the state after e: an ignored or rejected event leaves it.
 func After(s State, e Event) State {
 	match Step(s, e) {
 	case Enter[State] as n:

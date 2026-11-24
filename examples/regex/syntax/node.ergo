@@ -1,26 +1,5 @@
-// Package syntax is the regular expression as a tree: the Node union, its
-// parser and its printer. It is pure. A pattern matches a whole text of
-// bytes; Search makes a pattern that matches anywhere in a text.
-
-// Node is a regular expression. Empty matches the empty text. Lit matches
-// one byte, Any every byte, and Class each byte in its spans, or each byte
-// outside them when Negated. Cat matches its parts one after another; Alt
-// matches Left or Right. Star repeats Of zero or more times, Plus one or
-// more, and Quest zero times or once. Count is Of repeated from Min to
-// Max times (Max -1: no bound), as written in a{2,3}; As is that repeat
-// written out, and matching uses As. Parse makes As = Counted(Of, Min,
-// Max), and Check refuses a Count whose As is not that. Keeping As in the
-// node keeps a tree's size its own: a count never multiplies the work of
-// a tree that was not checked. Group matches what Of matches and captures
-// it under Name; matching that only answers yes or no ignores groups.
 type Node = Empty{} | Lit{C byte} | Any{} | Class{Spans []Span, Negated bool} | Cat{Parts []Node} | Alt{Left Node, Right Node} | Star{Of Node} | Plus{Of Node} | Quest{Of Node} | Count{Of Node, Min int, Max int, As Node} | Group{Name string, Of Node}
 
-// Counted is of repeated from min to max times, max -1 for no bound,
-// written out: min copies of of, then max-min optional copies, each
-// inside the one before (greedy), or a Star when max is -1. Each copy
-// keeps of's groups, so a group in it captures once per copy that
-// matches: the copies are occurrences of one capture. 0 <= min, and max is -1
-// or at least min.
 func Counted(of Node, min int, max int) Node {
 	let mut rest Node = Empty
 	if max == -1 {
@@ -48,7 +27,6 @@ func Counted(of Node, min int, max int) Node {
 	Cat{Parts: parts}
 }
 
-// joined is a then b, or a alone when b is Empty.
 func joined(a Node, b Node) Node {
 	match b {
 	case Empty:
@@ -58,10 +36,8 @@ func joined(a Node, b Node) Node {
 	}
 }
 
-// Span is the bytes from Lo to Hi, both included.
 type Span { Lo byte, Hi byte }
 
-// Has reports whether c is a byte that the class c matches.
 func Has(k Class, c byte) bool {
 	let mut inside = false
 	for s in k.Spans {
@@ -72,7 +48,6 @@ func Has(k Class, c byte) bool {
 	inside != k.Negated
 }
 
-// Literal is the pattern that matches text and nothing else.
 func Literal(text string) Node {
 	if len(text) == 0 {
 		return Empty
@@ -87,8 +62,6 @@ func Literal(text string) Node {
 	Cat{Parts: parts}
 }
 
-// LiteralRoundTrip: the literal of any text, metas included, prints and
-// parses back to itself.
 law LiteralRoundTrip(text string) {
 	for t in []string{text, Scramble(text)} {
 		let n = Literal(t)
@@ -99,12 +72,8 @@ law LiteralRoundTrip(text string) {
 	true
 }
 
-// Search is the pattern that matches every text that holds a match of n:
-// .*n.* in the syntax.
 func Search(n Node) Node { Cat{Parts: []Node{Star{Of: Any}, n, Star{Of: Any}}} }
 
-// Size is the number of nodes of n, a Group counted twice, once for each
-// end of what it captures.
 func Size(n Node) int {
 	match n {
 	case Empty:

@@ -1,25 +1,9 @@
-// Package asm is the text form of a vm program: an assembler that reads
-// it, with labels, and a disassembler that writes it back.
-//
-// A line holds an instruction, a label, a label and an instruction, or
-// nothing; ";" starts a comment. A target is a label or an instruction
-// number:
-//
-//	loop:  dup
-//	       jifnot done   ; leave when the counter is zero
-//	       push 1
-//	       sub
-//	       jmp loop
-//	done:  halt
-
 import stackvm/vm
 import strconv
 import strings
 
-// Bad is a line the assembler cannot read.
 type Bad { Line int, Text string, Why Problem }
 
-// Problem is what is wrong with a line.
 type Problem =
 	| UnknownOp{Op string}
 	| MissingOperand{Op string}
@@ -29,7 +13,6 @@ type Problem =
 	| Undefined{Label string}
 	| Duplicate{Label string, First int}
 
-// Mnemonic is the name of i's kind in the text form.
 func Mnemonic(i vm.Instr) string {
 	match i {
 	case vm.Push:
@@ -75,7 +58,6 @@ func Mnemonic(i vm.Instr) string {
 	}
 }
 
-// plain is the instruction of a mnemonic that takes no operand.
 func plain(op string) Option[vm.Instr] {
 	match op {
 	case "pop":
@@ -113,11 +95,8 @@ func plain(op string) Option[vm.Instr] {
 	}
 }
 
-// line is one instruction line before its target is resolved: the
-// instruction with target 0, and the target's text, or "".
 type line { at int, text string, instr vm.Instr, target string }
 
-// Assemble is the program of text.
 func Assemble(text string) []vm.Instr fails Bad {
 	let mut labels = Map[string, int]{}
 	let mut where = Map[string, int]{}
@@ -164,8 +143,6 @@ func Assemble(text string) []vm.Instr fails Bad {
 	program
 }
 
-// AssembleInvertsDisassemble: the text of any program assembles back to
-// it, its out-of-range targets included.
 law AssembleInvertsDisassemble(seed int, size int) {
 	let p = vm.Program(seed, size%40)
 	let back = Assemble(Disassemble(p)) catch {
@@ -175,9 +152,6 @@ law AssembleInvertsDisassemble(seed int, size int) {
 	back == p
 }
 
-// LayoutIsIgnored: indentation, comments and blank lines change nothing:
-// the text of a program, each line indented and commented, with a blank
-// line between, assembles to the program.
 law LayoutIsIgnored(seed int, size int, note string) {
 	let p = vm.Program(seed, size%40)
 	let back = Assemble(spread(Disassemble(p), note)) catch {
@@ -187,8 +161,6 @@ law LayoutIsIgnored(seed int, size int, note string) {
 	back == p
 }
 
-// spread is text with each line indented, a comment of note after it and
-// a blank line before it. A note holds no line feed.
 func spread(text string, note string) string {
 	let flat = strings.ReplaceAll(note, "\n", " ")
 	let mut out = ""
@@ -198,11 +170,8 @@ func spread(text string, note string) string {
 	out
 }
 
-// parsed is an instruction and its target text.
 type parsed { instr vm.Instr, target string }
 
-// parse is the instruction of the fields of line n, raw. It fails Bad,
-// which carries the line and its text beside the Problem.
 func parse(fields []string, n int, raw string) parsed fails Bad {
 	let op = fields[0]
 	match plain(op) {
@@ -242,8 +211,6 @@ func parse(fields []string, n int, raw string) parsed fails Bad {
 	}
 }
 
-// resolve is the instruction number of a target: a label's, or the
-// number it spells.
 func resolve(labels Map[string, int], l line) int fails Bad {
 	match labels.Get(l.target) {
 	case Some[int] as at:
@@ -256,7 +223,6 @@ func resolve(labels Map[string, int], l line) int fails Bad {
 	}
 }
 
-// integer is the int text spells, on line n, raw.
 func integer(text string, n int, raw string) int fails Bad {
 	strconv.Atoi(text) catch {
 	case strconv.Malformed, strconv.OutOfRange:
@@ -264,8 +230,6 @@ func integer(text string, n int, raw string) int fails Bad {
 	}
 }
 
-// isLabel reports whether text is a label: a letter or "_", then
-// letters, digits and "_".
 func isLabel(text string) bool {
 	if text == "" {
 		return false
@@ -280,7 +244,6 @@ func isLabel(text string) bool {
 	true
 }
 
-// Explain is the text of a Bad line.
 func Explain(b Bad) string {
 	let why = match b.Why {
 	case UnknownOp as u:

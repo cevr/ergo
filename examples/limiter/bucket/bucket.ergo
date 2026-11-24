@@ -1,30 +1,16 @@
-// Package bucket is the token bucket of one key as a machine. Tokens come back one per
-// RefillMs of the limiter's clock, up to Capacity; Since is the time, in
-// milliseconds, already spent toward the next one. The machine is pure:
-// a provider holds one Bucket per key and steps it.
-
 import limiter/limits
 import machines
 
-// Spec is a bucket's shape: how many tokens it holds and how fast one
-// comes back.
 type Spec { Capacity int, RefillMs int }
 
-// Bucket is one key's state.
 type Bucket { Capacity int, RefillMs int, Tokens int, Since int }
 
-// Signal is what a bucket reads: time passing, or a take.
 type Signal = Elapse{Ms int} | Spend{Cost int}
 
-// Told is what a take tells.
 type Told = Granted{Remaining int} | Short{RetryAfterMs int}
 
-// Open is a full bucket of the spec s.
 func Open(s Spec) Bucket { Bucket{Capacity: s.Capacity, RefillMs: s.RefillMs, Tokens: s.Capacity, Since: 0} }
 
-// Step moves a bucket. Time refills it, never past its capacity; a take it
-// can pay is Granted, one it cannot pay yet is Short with the exact wait;
-// a cost outside 1..Capacity is rejected, as no wait would pay it.
 func Step(b Bucket, s Signal) Decision[Bucket, Told] {
 	match s {
 	case Elapse as e:
@@ -41,8 +27,6 @@ func Step(b Bucket, s Signal) Decision[Bucket, Told] {
 	}
 }
 
-// elapse adds the tokens ms brings back. A full bucket spends no time
-// toward a token it cannot hold.
 func elapse(b Bucket, ms int) Bucket {
 	if ms <= 0 {
 		return b
@@ -55,7 +39,6 @@ func elapse(b Bucket, ms int) Bucket {
 	Bucket{Capacity: b.Capacity, RefillMs: b.RefillMs, Tokens: tokens, Since: total % b.RefillMs}
 }
 
-// LevelOf is the bucket as a client sees it.
 func LevelOf(b Bucket) limits.Level {
 	if b.Tokens >= b.Capacity {
 		return limits.Full
@@ -66,13 +49,10 @@ func LevelOf(b Bucket) limits.Level {
 	limits.Partial{Tokens: b.Tokens}
 }
 
-// Tokens is the bucket as a machine: it starts full from its spec.
 type Tokens machine[Bucket, Signal] {
 	initial: Open,
 	step:    Step,
 
-	// NeverOverdraws: from a full bucket, no run of signals leaves a
-	// negative count.
 	law NeverOverdraws(c int, r int, signals []int) {
 		let mut b = Open(spec(c, r))
 		for n in signals {
@@ -84,16 +64,12 @@ type Tokens machine[Bucket, Signal] {
 		true
 	},
 
-	// RefillCapsAtCapacity: no wait, however long, holds more than
-	// Capacity, and a full bucket has no time toward a next token.
 	law RefillCapsAtCapacity(c int, r int, spent int, ms int) {
 		let b = drained(spec(c, r), spent)
 		let after = elapse(b, pick(ms, 1000000))
 		after.Tokens <= after.Capacity && (after.Tokens < after.Capacity || after.Since == 0)
 	},
 
-	// RetryAfterIsExact: a Short take waits exactly RetryAfterMs: one
-	// millisecond less is still Short, and then it is Granted.
 	law RetryAfterIsExact(c int, r int, spent int, cost int) {
 		let s = spec(c, r)
 		let b = drained(s, spent)
@@ -113,9 +89,6 @@ type Tokens machine[Bucket, Signal] {
 		}
 	},
 
-	// GrantsPlusShortsCountSpends: every take of a cost the bucket can hold
-	// tells exactly one thing, Granted or Short; only a cost outside
-	// 1..Capacity is rejected.
 	law GrantsPlusShortsCountSpends(c int, r int, costs []int) {
 		let mut b = Open(spec(c, r))
 		let mut told = 0
@@ -137,13 +110,10 @@ type Tokens machine[Bucket, Signal] {
 	},
 }
 
-// pick is n in 0..m-1, for every n: no draw overflows.
 func pick(n int, m int) int { ((n % m) + m) % m }
 
-// spec is a small spec drawn from two integers.
 func spec(c int, r int) Spec { Spec{Capacity: 1 + pick(c, 8), RefillMs: 1 + pick(r, 500)} }
 
-// signal is a wait or a take drawn from an integer.
 func signal(n int) Signal {
 	if n%2 == 0 {
 		return Elapse{Ms: pick(n, 1500)}
@@ -151,8 +121,6 @@ func signal(n int) Signal {
 	Spend{Cost: pick(n, 10)}
 }
 
-// drained is a full bucket of s after takes of one token, spent of them at
-// most, and some time toward the next.
 func drained(s Spec, spent int) Bucket {
 	let mut b = Open(s)
 	for _ in 0..pick(spent, s.Capacity+1) {

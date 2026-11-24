@@ -1,8 +1,5 @@
-// The text form's tests: examples. The laws run under ergo test.
-
 import stackvm/vm
 
-// Countdown prints 3, 2, 1.
 let Countdown = "        push 3   ; the counter\nloop:   dup\n        print\n        push 1\n        sub\n        dup\n        jif loop\n        pop\n"
 
 test AssemblesLabels {
@@ -21,7 +18,6 @@ test DisassembleNamesTargets {
 	assert text == "       push 3\nL1:    dup\n       jif L1\n       call 9\n       jmp L5\nL5:\n"
 }
 
-// problem is the explanation of the failure of Assemble(text), or "".
 func problem(text string) string {
 	let _ = Assemble(text) catch {
 	case Bad as b:

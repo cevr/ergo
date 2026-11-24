@@ -1,13 +1,3 @@
-// weather is a weather lookup (stage b: the view on
-// std ui's test host). It plays a script of form events (type, submit,
-// wait) on the lookup's screen and shows the screen after each one.
-// Package weather is the machine, whose Loading state owns the fetch;
-// package screen is the view; package script plays the script; memory
-// and web are the forecasts. This binary is the only place that chooses
-// them: memory's stations, slowed on the script's manual clock, or with
-// -live the open-meteo services over the host network. The manual clock
-// is also the test host's clock and the actor's Scheduler.
-
 import flag
 import http
 import weather/memory
@@ -24,8 +14,6 @@ let set = flag.Set{Name: "weather", Usage: "", Flags: []flag.Flag{liveFlag}, Arg
 
 let usage = "usage: weather [-live] < script"
 
-// Delay is how long the fixed stations take to answer on the script's
-// clock: a script shows the lookup loading until it waits this long.
 let Delay = 500ms
 
 func main() fails os.Exit needs Console | Ambient {

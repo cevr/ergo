@@ -2,28 +2,21 @@ import json
 import strconv
 import strings
 
-// writer collects the parts of a printed value; Join makes the text once,
-// at the end, so printing is linear in the output.
 type writer { parts []string }
 
 func put(w mut writer, s string) { w.parts = w.parts.Append(s) }
 
-// Compact is v with no white space.
 func Compact(v json.Value) string {
 	let mut w = writer{parts: []string{}}
 	compact(&w, v)
 	strings.Join(w.parts, "")
 }
 
-// CompactRoundTrips: the compact text of a value parses back to it.
 law CompactRoundTrips(t Tree) {
 	let w = try Lawful(t)
 	try Parse(Compact(w)) == w
 }
 
-// Tree is the shape of a JSON value as a law draws it. A number is drawn
-// as an int64 or as parts that spell only valid numbers: a lead, a
-// fraction, an exponent and, when Long, more digits than an int64 holds.
 type Tree =
 	| TreeNull{}
 	| TreeBool{V bool}
@@ -33,14 +26,10 @@ type Tree =
 	| TreeArray{Items []Tree}
 	| TreeObject{Members []TreeMember}
 
-// TreeMember is one key and its value in a drawn object.
 type TreeMember { Key string, V Tree }
 
-// magnitude is n's digits without a sign; the least int has no positive
-// twin, so the sign is cut from the text, not from the number.
 func magnitude(n int) string { strings.TrimPrefix(strconv.Itoa(n), "-") }
 
-// spelled is the number text the parts of d spell.
 func spelled(d TreeDigits) string {
 	let mut s = strconv.Itoa(d.Lead)
 	if d.Long && d.Lead != 0 {
@@ -58,10 +47,6 @@ func spelled(d TreeDigits) string {
 	s
 }
 
-// Lawful is the std Value t spells, with each string made valid UTF-8:
-// the printers write invalid UTF-8 as U+FFFD, so only a valid
-// string prints back to itself. ParseNum fails only if spelled makes a
-// text that is not a number; the failure then refutes the law that drew t.
 func Lawful(t Tree) json.Value fails json.Malformed {
 	match t {
 	case TreeNull:
@@ -89,31 +74,23 @@ func Lawful(t Tree) json.Value fails json.Malformed {
 	}
 }
 
-// CompactIgnoresLayout: the compact text does not depend on the layout
-// of the text it was parsed from.
 law CompactIgnoresLayout(t Tree) {
 	let w = try Lawful(t)
 	Compact(try Parse(Indent(w, "  "))) == Compact(w)
 }
 
-// Indent is v with one member or item per line, each level indented by
-// one more indent, and an empty array or object as [] or {}, with
-// indent "  ". The text has no final line feed.
 func Indent(v json.Value, indent string) string {
 	let mut w = writer{parts: []string{}}
 	pretty(&w, v, indent, "\n")
 	strings.Join(w.parts, "")
 }
 
-// IndentRoundTrips: the indented text parses back to the value, whatever
-// the indent of spaces and tabs.
 law IndentRoundTrips(t Tree, tabs bool) {
 	let w = try Lawful(t)
 	let indent = if tabs { "\t" } else { "  " }
 	try Parse(Indent(w, indent)) == w
 }
 
-// IndentIsIdempotent: indenting an indented text again changes nothing.
 law IndentIsIdempotent(t Tree) {
 	let once = Indent(try Lawful(t), "  ")
 	Indent(try Parse(once), "  ") == once
@@ -146,8 +123,6 @@ func compact(w mut writer, v json.Value) {
 	}
 }
 
-// pretty prints v; newline is a line feed and the indent of the level v
-// is at.
 func pretty(w mut writer, v json.Value, indent string, newline string) {
 	let inner = newline + indent
 	match v {
@@ -197,10 +172,6 @@ func scalar(w mut writer, v json.Value) {
 	}
 }
 
-// quote writes s as a JSON string: ", \ and the bytes
-// below 0x20 and 0x7f are escaped, with \b, \f, \n, \r and \t where JSON
-// has them; any other byte is written as it is. Invalid UTF-8 is written
-// as U+FFFD, as Go's encoding/json writes it.
 func quote(w mut writer, raw string) {
 	let s = strings.ToValidUTF8(raw, "\ufffd")
 	put(w, "\"")
@@ -217,7 +188,6 @@ func quote(w mut writer, raw string) {
 	put(w, "\"")
 }
 
-// escapeOf is the escape of the byte c, or "" when c is written as it is.
 func escapeOf(c byte) string {
 	match c {
 	case '"':
@@ -242,11 +212,8 @@ func escapeOf(c byte) string {
 	}
 }
 
-// Spelling is n's text as the document wrote it (2.50 stays 2.50): std
-// json's codec form of a Num.
 func Spelling(n json.Num) string { n.Wire() }
 
-// Quoted is s as a JSON string literal.
 func Quoted(s string) string {
 	let mut w = writer{parts: []string{}}
 	quote(&w, s)

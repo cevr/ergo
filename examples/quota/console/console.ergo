@@ -1,8 +1,5 @@
 import quota/quota
 
-// Do carries out c on the Store and says what became of it. A refusal is
-// an answer, not a failure: the operator reads it out and goes on. Only a
-// store that is unavailable stops the console.
 func Do(c Command) string fails quota.Unavailable needs quota.Store {
 	match c {
 	case OpenCmd as o:
@@ -44,7 +41,6 @@ func Do(c Command) string fails quota.Unavailable needs quota.Store {
 	}
 }
 
-// post posts t and says so, or says why the quota refused it.
 func post(t quota.Move) string fails quota.Unavailable needs quota.Store {
 	let r = quota.Store.Post(t) catch {
 	case quota.KeyReused as k:
@@ -63,7 +59,6 @@ func post(t quota.Move) string fails quota.Unavailable needs quota.Store {
 	"#\(r.Seq) \(r.Key): \(Gigabytes(r.Size)) from \(r.From) to \(r.To)"
 }
 
-// Serve carries out each command in turn, and is the answer to each.
 func Serve(cs []Command) []string fails quota.Unavailable needs quota.Store {
 	let mut out = []string{}
 	for c in cs {

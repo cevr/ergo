@@ -1,13 +1,7 @@
-// Package notify is the pipeline's policy: an event of a run that ended
-// gives a notice for the operator. React is pure, so a log replayed
-// gives the same notices.
-
 import pipeline/run
 
-// Notice is what the operator is told.
 type Notice = Passed{ID string} | GaveUp{ID string, Stage int} | Cancelled{ID string, Why string}
 
-// React is the notices that the event e of the run id gives.
 func React(id string, e run.Event) []Notice {
 	match e {
 	case run.Finished:
@@ -21,9 +15,6 @@ func React(id string, e run.Event) []Notice {
 	}
 }
 
-// OneNoticePerEnd: over the events of a run driven by any answers (and
-// cancelled at the step cancelAt, if it has one), the policy gives one
-// notice when the run ends and none before.
 law OneNoticePerEnd(stages int, oks []bool, cancelAt int) {
 	let mut s run.Run = run.Unsubmitted
 	let mut notices = 0
@@ -45,7 +36,6 @@ law OneNoticePerEnd(stages int, oks []bool, cancelAt int) {
 	notices == (if run.IsDone(s) { 1 } else { 0 })
 }
 
-// Text is the notice as a line.
 func Text(n Notice) string {
 	match n {
 	case Passed as p:

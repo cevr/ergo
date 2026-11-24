@@ -1,24 +1,9 @@
-// toktree reads a file of source text, scans it into token columns
-// (package token), builds the flat tree of its bracket groups (package
-// tree), reads every token and every child list once, and prints the
-// counts and two sums:
-//
-//	toktree FILE
-//	tokens=N nodes=N groups=N depth=N pool=N toksum=N nodesum=N
-//
-// It is the counted workload of the self-hosted compiler's data layout
-// (wf10 self-layout plan §2.3; `go run ./scripts/opcount -control
-// toktree`). Its hand Go control, cmd/ergo/testdata/toktree/control,
-// prints the same line. This binary is the only place that chooses the
-// providers: the host's files and standard output.
-
 import fs
 import io
 import os
 import toktree/token
 import toktree/tree
 
-// Summary is the line toktree prints for src.
 func Summary(src string) string {
 	let t = token.Scan(src)
 	let mut tokSum = uint32(0)

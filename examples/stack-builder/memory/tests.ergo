@@ -1,7 +1,3 @@
-// Cluster keeps the law of stack.Cluster. ergo test does not run a law of
-// an imported operation type against this package's providers (pairing
-// finding F4), so this property restates it with Cluster.
-
 import stackbuilder/stack
 
 test ClusterCountsEveryUnit(count int, subs int, total int) {

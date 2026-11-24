@@ -1,16 +1,9 @@
-// Package world is the map of an adventure: rooms, the exits between
-// them, where each item starts, and the item an exit asks you to carry.
-// It is pure.
-
 import strings
 
-// Dir is a way out of a room.
 type Dir = North{} | South{} | East{} | West{} | Up{} | Down{}
 
-// Dirs is every direction, in the order a room lists its exits.
 let Dirs = []Dir{North, South, East, West, Up, Down}
 
-// DirName is the word for d.
 func DirName(d Dir) string {
 	match d {
 	case North:
@@ -28,7 +21,6 @@ func DirName(d Dir) string {
 	}
 }
 
-// Opposite is the way back.
 func Opposite(d Dir) Dir {
 	match d {
 	case North:
@@ -46,17 +38,13 @@ func Opposite(d Dir) Dir {
 	}
 }
 
-// OppositeIsAnInvolution: the way back is another way, and its way back
-// is the way you came.
 law OppositeIsAnInvolution(n int) {
 	let d = DirOf(n)
 	Opposite(d) != d && Opposite(Opposite(d)) == d
 }
 
-// DirOf is one of the six directions, by n.
 func DirOf(n int) Dir { Dirs[((n%6)+6)%6] }
 
-// ParseDir reads a direction, by its word or its first letter.
 func ParseDir(word string) Option[Dir] {
 	for d in Dirs {
 		let name = DirName(d)
@@ -67,23 +55,16 @@ func ParseDir(word string) Option[Dir] {
 	None
 }
 
-// ParseDirReadsDirName: a direction's word and its first letter read back
-// to it.
 law ParseDirReadsDirName(n int) {
 	let d = DirOf(n)
 	let back = Some[Dir]{Value: d}
 	ParseDir(DirName(d)) == back && ParseDir(strings.Slice(DirName(d), 0, 1)) == back
 }
 
-// Room is a place: its name and what you see there.
 type Room { Name string, Text string }
 
-// Exit is a way from one room to another. Key is the item you must carry
-// to pass, or "" for none; Barred is what you are told without it.
 type Exit { From string, Way Dir, To string, Key string, Barred string }
 
-// EveryExitHasAWayBack: in the castle, each exit has an exit back by the
-// opposite way, with the same key.
 law EveryExitHasAWayBack(n int) {
 	let w = Castle()
 	let e = w.Exits[((n%len(w.Exits))+len(w.Exits))%len(w.Exits)]
@@ -95,17 +76,12 @@ law EveryExitHasAWayBack(n int) {
 	}
 }
 
-// Place is where an item is: a room's name, or Carried.
 type Place { Item string, At string }
 
-// Carried is the place of an item you carry.
 let Carried = "you"
 
-// World is a map: its rooms and exits, where you and each item start,
-// and the room that ends the game.
 type World { Rooms []Room, Exits []Exit, Items []Place, Start string, Goal string }
 
-// RoomOf is the room named name.
 func RoomOf(w World, name string) Option[Room] {
 	for r in w.Rooms {
 		if r.Name == name {
@@ -115,7 +91,6 @@ func RoomOf(w World, name string) Option[Room] {
 	None
 }
 
-// ExitOf is the exit from room that goes way.
 func ExitOf(w World, room string, way Dir) Option[Exit] {
 	for e in w.Exits {
 		if e.From == room && e.Way == way {
@@ -125,7 +100,6 @@ func ExitOf(w World, room string, way Dir) Option[Exit] {
 	None
 }
 
-// Both is the exit from a to b going way and its way back, with one key.
 func Both(a string, way Dir, b string, key string, barred string) []Exit {
 	[]Exit{
 		Exit{From: a, Way: way, To: b, Key: key, Barred: barred},

@@ -1,11 +1,5 @@
-// ergo test runs the quota.Store laws here, against Store (NewStore).
-// These tests check them again over a store that has had a day of
-// moves, which a new store has not.
-
 import quota/quota
 
-// day is a Store with the volumes of quota.Sample and the moves of
-// quota.Day(ns) posted, the refused ones left out.
 func day(ns []int) quota.Store {
 	let s quota.Store = NewStore()
 	for id in []string{"home", "logs", "media"} {
@@ -22,7 +16,6 @@ func day(ns []int) quota.Store {
 	s
 }
 
-// total is the sum of the sizes of s.
 func total(s quota.Store) int64 fails quota.UnknownVolume | quota.Unavailable {
 	let mut sum = int64(0)
 	for id in try s.Volumes() {

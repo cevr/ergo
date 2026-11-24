@@ -2,21 +2,12 @@ import ergo.local/prototype/examples/editorgui/edit
 import ergo.local/prototype/examples/editorgui/piece
 import ui
 
-// Mono is the page's measure: a cell grid of 8 by 16 (the test host's;
-// the desktop host gives its own text engine).
 let Mono = ui.Monospace{Advance: 8.0, Line: 16.0}
 
-// Font is the page's font.
 let Font = ui.Font{Family: "mono", Size: 14.0}
 
-// PageWidth is the page's width; a longer line wraps.
 let PageWidth = ui.Length(640.0)
 
-// Viewer is the view of a window whose saves store runs and whose copies
-// and pastes go through clip: the toolbar, the status line, the text
-// input the host commits typed text to, the find's replacement field, the
-// lines around the caret, and the page: the caret and the selection where
-// the text layout puts them, and a press that puts the caret under it.
 func Viewer(store edit.Store, clip ui.Clipboard) func(f mut ui.Frame[Signal], w Window) {
 	func(f mut ui.Frame[Signal], w Window) { view(f, w, store, clip) }
 }
@@ -64,9 +55,6 @@ func view(f mut ui.Frame[Signal], w Window, store edit.Store, clip ui.Clipboard)
 	}
 }
 
-// Pressed is the signal of a pointer on the page, which lays out the
-// bytes from from in l: a press puts the caret at the rune boundary
-// nearest it (ui.OffsetAt); a move or a release does nothing.
 func Pressed(p ui.PointerEvent, l ui.TextLayout, from int) Option[Signal] {
 	match p.Phase {
 	case ui.Down:
@@ -76,10 +64,8 @@ func Pressed(p ui.PointerEvent, l ui.TextLayout, from int) Option[Signal] {
 	}
 }
 
-// Button is a toolbar button: its label and its signal.
 type Button { Label string, Signal Signal }
 
-// Buttons are the toolbar's buttons.
 func Buttons() []Button {
 	[]Button{
 		Button{Label: "undo", Signal: Do{Signal: edit.UndoIt}},
@@ -94,8 +80,6 @@ func Buttons() []Button {
 	}
 }
 
-// clipped runs a clipboard task on clip, as a host task: a copy's text
-// put on it, or its text taken for a paste.
 func clipped(clip ui.Clipboard, job Clip) Signal {
 	match job {
 	case Put as p:
@@ -106,8 +90,6 @@ func clipped(clip ui.Clipboard, job Clip) Signal {
 	}
 }
 
-// written is the end of a save of text as name, which the host runs as
-// a task: the bytes written, or why not.
 func written(store edit.Store, name string, text string) Signal {
 	store.Save(name, text) catch {
 	case edit.Unwritable as u:
@@ -116,8 +98,6 @@ func written(store edit.Store, name string, text string) Signal {
 	Wrote{Bytes: len(text)}
 }
 
-// Shown is the bytes [from, to) of the lines a window shows: the caret's
-// line and two lines on each side, as edit.Frame writes them.
 func Shown(d edit.Doc) (int, int) {
 	let lines = piece.Lines(d.Buf)
 	let at = edit.LineOf(d, d.Caret)
@@ -126,14 +106,9 @@ func Shown(d edit.Doc) (int, int) {
 	(piece.LineStart(d.Buf, first), piece.LineEnd(d.Buf, last))
 }
 
-// SelectionColor and CaretColor are the page's colors.
 let SelectionColor = ui.Color{R: 180, G: 210, B: 255, A: 255}
 let CaretColor = ui.Color{R: 0, G: 0, B: 0, A: 255}
 
-// Page paints the selection and the caret of s over the shown bytes
-// [from, to), laid out in l: the selection's boxes from the layout
-// (ui.SelectionRects), clipped to the shown bytes, and the caret as a bar
-// one unit wide where the layout puts it (ui.CaretAt).
 func Page(p mut ui.Paint, l ui.TextLayout, s edit.State, from int, to int) {
 	let d = edit.DocOf(s)
 	match s {
@@ -159,13 +134,6 @@ func clamp(v int, lo int, hi int) int {
 	v
 }
 
-// Keyed is the editor's signal of a key: the arrows move a rune or a
-// line, Home and End to the line's ends and with Ctrl to the text's;
-// Backspace and Delete erase, Enter breaks the line, Escape leaves a
-// selection or a search; Ctrl+Z undoes, Ctrl+Y redoes, Ctrl+S saves,
-// Ctrl+F finds, F3 finds the next match, and Ctrl+C, Ctrl+X and Ctrl+V
-// copy, cut and paste. Typed text is not a key: the host commits it to
-// the text input.
 func Keyed(k ui.KeyPress) Option[Signal] {
 	let ctrl = k.Mods.Ctrl
 	match k.Name {

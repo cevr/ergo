@@ -1,17 +1,10 @@
-// Package memory holds Board, the in-memory tasks.Board.
-
 import sync
 import taskscli/tasks
 
-// Board is a tasks.Board in memory: the items by ID. They are in a
-// sync.Ref, so every copy of a Board is the same board: a Board bound in a
-// context keeps its items from one call to the next. NewBoard makes one.
 type Board { items sync.Ref[Map[int, tasks.Task]] } implements tasks.Board
 
-// NewBoard is an empty Board.
 func NewBoard() Board { Board{items: sync.NewRef[Map[int, tasks.Task]](Map[int, tasks.Task]{})} }
 
-// Create adds an open item of title and p, with the next ID.
 func Create(b Board, title string, p tasks.Priority) tasks.Task fails tasks.Broken {
 	sync.Modify(b.items, func(items Map[int, tasks.Task]) (tasks.Task, Map[int, tasks.Task]) {
 		let t = tasks.Task{ID: len(items) + 1, Title: title, Priority: p, State: tasks.Open}
@@ -21,7 +14,6 @@ func Create(b Board, title string, p tasks.Priority) tasks.Task fails tasks.Brok
 	})
 }
 
-// Close closes the open item id.
 func Close(b Board, id int) tasks.Task fails tasks.NotFound | tasks.AlreadyClosed | tasks.Broken {
 	let found = sync.Modify(b.items, func(items Map[int, tasks.Task]) (Option[tasks.Task], Map[int, tasks.Task]) {
 		match items.Get(id) {
@@ -44,7 +36,6 @@ func Close(b Board, id int) tasks.Task fails tasks.NotFound | tasks.AlreadyClose
 	}
 }
 
-// All is every item, by ID.
 func All(b Board) []tasks.Task fails tasks.Broken {
 	let items = b.items.Get()
 	let mut out = []tasks.Task{}

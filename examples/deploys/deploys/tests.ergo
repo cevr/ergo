@@ -1,7 +1,3 @@
-// The domain's pure tests: the rules of a draft and the lifecycle. The
-// laws run under ergo test. Create and Apply need a Store; their tests are
-// in package memory, which provides one.
-
 import slices
 
 test ValidateNamesTheField {
@@ -15,7 +11,6 @@ test ValidateNamesTheField {
 	assert invalid(Draft{Service: "web", Units: []Unit{ok}}) == "valid"
 }
 
-// invalid is the field and reason of Validate(d), or "valid".
 func invalid(d Draft) string {
 	Validate(d) catch {
 	case Invalid as i:

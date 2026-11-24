@@ -2,13 +2,11 @@ import logstat/access
 import strings
 import time
 
-// Style is how a summary is written.
 type Style = Plain | JSON
 
 type Plain {}
 type JSON {}
 
-// Write is s in style.
 func Write(style Style, s Summary) string {
 	match style {
 	case Plain:
@@ -18,7 +16,6 @@ func Write(style Style, s Summary) string {
 	}
 }
 
-// Text is s as aligned lines for a reader.
 func Text(s Summary) string {
 	let mut lines = []string{}
 	lines = lines.Append(row("requests", "\(s.Requests)"+if s.Bad == 0 { "" } else { " (" + BadLines(s.Bad) + ")" }))
@@ -56,12 +53,10 @@ func Text(s Summary) string {
 	strings.Join(lines, "\n") + "\n"
 }
 
-// BadLines is "1 bad line" or "n bad lines".
 func BadLines(n int) string {
 	if n == 1 { "1 bad line" } else { "\(n) bad lines" }
 }
 
-// row is a label and its value, the values lined up.
 func row(label string, value string) string {
 	label + strings.Repeat(" ", 10-len(label)) + value
 }

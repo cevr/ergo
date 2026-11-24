@@ -1,26 +1,14 @@
-// The sink of shape B as a pure model: the keyed registry of transfers in
-// flight on a clock the caller moves, as a UI runtime keeps one for
-// interruptible commands.
-
 import transfers/transfer
 import machines
 
-// Job is a transfer in flight: its id and the time it completes.
 type Job { ID int, Due duration }
 
-// Registry is the jobs in flight, in the order they started, and the time.
 type Registry { Jobs []Job, Now duration }
 
-// World is the machine's state and its sink's.
 type World { Uploads Uploads, Registry Registry }
 
-// Fresh is a board with no transfers at time 0.
 func Fresh() World { World{Uploads: Initial(), Registry: Registry{Jobs: []Job{}, Now: 0s}} }
 
-// Press steps s and runs each command it emits, in order: a start adds a
-// job due after the whole file; an interrupt removes the job and answers
-// Interrupted, or answers NotFound when no job has the id. Each answer is
-// stepped as it comes.
 func Press(w World, s Signal) World {
 	let d = Step(w.Uploads, s)
 	let mut u = machines.Next(w.Uploads, d)
@@ -51,8 +39,6 @@ func Press(w World, s Signal) World {
 	World{Uploads: u, Registry: r}
 }
 
-// Wait moves the clock by d and completes every job due by then, the
-// earliest first (in start order at one instant), each as a Succeeded.
 func Wait(w World, d duration) World {
 	let now = w.Registry.Now + d
 	let mut u = w.Uploads
@@ -79,7 +65,6 @@ func Wait(w World, d duration) World {
 	World{Uploads: u, Registry: Registry{Jobs: jobs, Now: now}}
 }
 
-// Lines is the board as it shows: `ID NAME WORD` per transfer, in order.
 func Lines(w World) []string {
 	let mut out = []string{}
 	for e in w.Uploads.Items {

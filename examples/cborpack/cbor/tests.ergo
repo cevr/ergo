@@ -1,10 +1,5 @@
-// The codec against the examples of RFC 8949, Appendix A: each head size
-// at its edges, both integer major types, a float, a text string, an
-// array, and the map form a record takes here.
-
 import hex
 
-// hexOf is the CBOR of v in hex, as the RFC writes its examples.
 func hexOf[T wire](v T) string needs wired[T] { hex.Encode(Encode(v)) }
 
 type Pair { A int, B []int }

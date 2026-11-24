@@ -1,12 +1,3 @@
-// jobs is a job queue served over HTTP. It listens on -addr and answers
-// POST /jobs, GET /jobs, GET /jobs/ID, POST /jobs/ID/cancel and
-// DELETE /jobs/ID from a store in memory, on the host's clock; -site DIR
-// also serves the files of DIR at /. With -replay it serves on a loopback
-// listener on port 0 and sends it, with std http's client, the requests
-// read from standard input, one per line ("METHOD PATH [BODY]"), on a
-// manual clock that "+MS" lines move, and prints each response. This binary is the only place that chooses the providers:
-// the store, the clock, the listener and the site's root.
-
 import flag
 import fs
 import http
@@ -29,13 +20,8 @@ let set = flag.Set{Name: "jobs", Usage: "", Flags: []flag.Flag{addrFlag, siteFla
 
 let usage = "usage: jobs [-addr ADDR] [-site DIR] [-replay]"
 
-// limits are the server's budgets: a body as long as a draft may be, Go's
-// default header budget, and the time a connection may wait idle or take
-// to send a header or a body. They run on the clock the server is given:
-// under -replay, the manual one, whose moves stay well inside them.
 let limits = http.Limits{MaxBodyBytes: api.MaxBody, MaxHeaderBytes: 1 << 20, IdleTimeout: 2m, ReadHeaderTimeout: 10s, ReadBodyTimeout: 30s}
 
-// answers are the -replay client's budgets for one answer: the server's.
 let answers = limits
 
 func main() fails os.Exit needs Ambient {
@@ -58,7 +44,6 @@ func main() fails os.Exit needs Ambient {
 	}
 }
 
-// run answers with handle, from standard input or on the listener.
 func run(v flag.Values, handle own func(http.Request) http.Response needs api.Jobs | http.Streaming) fails os.Exit needs Ambient | io.Stdout | io.Stdin {
 	let store = memory.NewTable()
 	if replayFlag.Get(v) {
@@ -70,9 +55,6 @@ func run(v flag.Values, handle own func(http.Request) http.Response needs api.Jo
 			l.Close()
 			return os.Exit{Code: 1, Message: "jobs: no client for " + e.Origin + ": " + e.Reason}
 		}
-		// The driver makes the manual clock, so it alone is the clock's
-		// domain: Advance waits for the domain's tasks to wait on the
-		// clock, and the server, which waits on the network, is not one.
 		let clocks = queue.New[time.Manual](1)
 		let driver = task.Go() {
 			let clock = time.NewManual(0)
@@ -115,10 +97,6 @@ func serve(l net.Listener, handle own func(http.Request) http.Response needs api
 	}
 }
 
-// replay sends each line of standard input: "+MS" moves the clock MS
-// milliseconds, "METHOD PATH [BODY]" is a request whose response prints
-// as its status, its headers but Date, one per line, and its body. A HEAD
-// response has no body: Serve sends none.
 func replay(clock time.Manual) fails os.Exit needs io.Stdout | io.Stdin | http.Net {
 	for line in io.Stdin.Lines() {
 		if strings.HasPrefix(line, "+") {
@@ -152,7 +130,6 @@ func replay(clock time.Manual) fails os.Exit needs io.Stdout | io.Stdin | http.N
 	}
 }
 
-// failure is the text of a request that got no response.
 func failure(c http.Cause) string {
 	match c {
 	case http.Refused as e:

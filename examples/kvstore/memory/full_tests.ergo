@@ -1,6 +1,3 @@
-// Full fails every write and changes nothing; what needs no room still
-// works.
-
 import fs
 import fstest
 
@@ -35,7 +32,6 @@ test FullStillRenamesAndRemoves {
 	assert try m.ReadDir(".") == []string{}
 }
 
-// wrote is "ok" when w writes text at path, or the failure.
 func wrote(w fs.Writes, path string, text string) string {
 	w.WriteFile(path, text) catch {
 	case fs.NotFound as n:
@@ -48,7 +44,6 @@ func wrote(w fs.Writes, path string, text string) string {
 	"ok"
 }
 
-// made is "ok" when w makes the directory path, or the failure.
 func made(w fs.Writes, path string) string {
 	w.MkdirAll(path) catch {
 	case fs.Denied as d:

@@ -1,5 +1,3 @@
-// Runner is the external system that runs one stage of a run.
-
 import github.com/cevr/ergo/modules/domain
 import testing
 import time
@@ -7,17 +5,11 @@ import github.com/cevr/ergo/modules/domain/memory
 import pipeline/retry
 import pipeline/run
 
-// Offline: the runner did not answer. The pipeline counts it as a
-// failed try.
 type Offline { Why string }
 
-// Runner runs try attempt (1 is the first) of stage stage of the run id,
-// and says whether it passed. A runner keys its work by the run, the stage and the try, so a
-// call sent again after a lost answer runs nothing twice.
 type Runner {
 	Run(id string, stage int, attempt int) bool fails Offline,
 
-	// Repeatable: the same try asked twice gets the same answer.
 	law Repeatable(id string, stage int, attempt int) {
 		let first = Run(id, stage, attempt) catch {
 		case Offline:
@@ -31,10 +23,6 @@ type Runner {
 	},
 }
 
-// CommandKeepsTheWait: a command for another run, taken while the desk
-// waits out a failed try's backoff, keeps the desk's entry (domain.Keep),
-// so the next try comes when the backoff from the failure ends, not a
-// backoff after the command (runtime.md, Machines and actors 9.2).
 law CommandKeepsTheWait(at int) {
 	let s = testing.Script[Runner]{}
 	s.Run.Answer(func(id string, stage int, attempt int) bool fails Offline { attempt > 1 })
@@ -45,9 +33,6 @@ law CommandKeepsTheWait(at int) {
 	}
 }
 
-// keepsTheWait submits a run whose first try fails, submits another
-// part of the backoff later, lets the rest of the backoff pass, and is
-// whether the first run then passed.
 func keepsTheWait(at int, clock time.Manual) bool fails domain.Conflict | domain.Reused | domain.Unkept | Unavailable needs Runner | Scheduler {
 	let m = try Open(memory.New[Entry]())
 	let wait = retry.Delay(retry.Standard, 1)

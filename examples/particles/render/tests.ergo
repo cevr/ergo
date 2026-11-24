@@ -1,5 +1,3 @@
-// The renderer's tests: a box drawn cell by cell.
-
 import particles/sim
 import particles/world
 import rand

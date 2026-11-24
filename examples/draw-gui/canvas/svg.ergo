@@ -1,19 +1,10 @@
-// A picture as SVG text: one element a line, a group a layer, each shape
-// with its id, so the text reads back as the same picture (law
-// ExportParsesBack). Parse reads this form only, and names the first line
-// it cannot read.
-
 import strconv
 import strings
 
-// Header is the first line of a picture's text.
 let Header = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-10000 -10000 20000 20000\">"
 
-// BadSvg is a line of a picture's text that is not in its form: the line
-// number, from 1, and what was wanted there.
 type BadSvg { Line int, Want string }
 
-// Export is the SVG text of p.
 func Export(p Picture) string {
 	let mut b = strings.NewBuilder()
 	b.WriteString(Header + "\n")
@@ -35,13 +26,11 @@ func Export(p Picture) string {
 	b.String()
 }
 
-// ExportParsesBack: a picture's text reads back as the same picture.
 law ExportParsesBack(shapes []Shape, layers []int) {
 	let pic = picture(shapes, layers)
 	Order(try Parse(Export(pic))) == Order(pic)
 }
 
-// element is the SVG line of one shape.
 func element(p Placed) string {
 	let id = "data-id=\"\(p.Id)\""
 	match p.Shape {
@@ -60,7 +49,6 @@ func element(p Placed) string {
 	}
 }
 
-// Parse is the picture of text in Export's form.
 func Parse(text string) Picture fails BadSvg {
 	let lines = strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 	if len(lines) < 2 || lines[0] != Header {
@@ -100,7 +88,6 @@ func Parse(text string) Picture fails BadSvg {
 	pic
 }
 
-// groupOf is the layer of a group's opening line, or -1.
 func groupOf(line string) int {
 	for l in 0..Layers {
 		if line == "<g id=\"layer\(l)\">" {
@@ -110,7 +97,6 @@ func groupOf(line string) int {
 	-1
 }
 
-// shapeOf reads the shape on line n of layer.
 func shapeOf(line string, n int, layer int) Placed fails BadSvg {
 	let parts = strings.Split(line, " ")
 	if len(parts) < 2 || !strings.HasSuffix(line, "\"/>") {
@@ -176,7 +162,6 @@ func want(names []string, wanted []string, n int) fails BadSvg {
 	}
 }
 
-// coord reads a world coordinate.
 func coord(text string, n int) int fails BadSvg {
 	let v = strconv.Atoi(text) catch {
 	case strconv.Malformed, strconv.OutOfRange:
@@ -188,7 +173,6 @@ func coord(text string, n int) int fails BadSvg {
 	v
 }
 
-// whole reads an id.
 func whole(text string, n int) int fails BadSvg {
 	strconv.Atoi(text) catch {
 	case strconv.Malformed, strconv.OutOfRange:

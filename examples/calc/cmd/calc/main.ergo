@@ -1,11 +1,3 @@
-// calc runs expressions of a small language of ints and bools, one per
-// line of standard input, and prints each with its value and its type.
-// -fold folds constants first; -e runs one expression from the command
-// line. Package ast is the language; syntax reads it, typing checks it,
-// eval runs it, opt folds it, and repl is the line protocol. This binary
-// is the only place that chooses the providers: the host's streams and
-// arguments, the input, and the Optimizer.
-
 import calc/opt
 import calc/repl
 import flag
@@ -22,13 +14,10 @@ let set = flag.Set{
 	Args:  []flag.ArgSpec{},
 }
 
-// optimizer is the Optimizer that -fold chooses.
 func optimizer(fold bool) opt.Optimizer {
 	if fold { opt.Folder } else { opt.Keep }
 }
 
-// run is calc on args, with the host's input or the -e expression. A
-// failed line makes the status 1, after every line has run.
 func run(args []string, host io.Stdin) fails os.Exit needs io.Stdout | io.Stderr {
 	let v = flag.Parse(set, args) catch {
 	case err:
@@ -51,10 +40,6 @@ func main() fails os.Exit needs Ambient {
 	}
 }
 
-// The tests run run with scripted input and a Recorder, with no host.
-
-// ran is the output of run on args and the input script, with its exit
-// as a last line.
 func ran(args []string, script string) string {
 	let out = io.NewRecorder()
 	with context { io.Stdout: out, io.Stderr: out } {

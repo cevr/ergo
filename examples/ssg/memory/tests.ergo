@@ -1,6 +1,3 @@
-// ergo test runs the site.Source laws here, against Source; these tests
-// run each law's check again against a Source of fixed pages.
-
 import ssg/site
 
 let src = Source{

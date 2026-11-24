@@ -1,11 +1,7 @@
-// The domain's tests: examples of each form and failure and a whole
-// build over a fixed Source (the laws run in laws.ergo).
-
 import maps
 import slices
 import strings
 
-// render is source rendered over the vars, with the templates lib.
 func render(lib Map[string, string], source string, vars Map[string, Value]) string fails Unclosed | Stray | BadTag | Unbound | NotAList | NotText | MissingTemplate | IncludeCycle {
 	let mut ts = Map[string, Template]{}
 	for name, text in lib {
@@ -41,8 +37,6 @@ test IncludesNest {
 	assert try render(lib, "{{ include head }}", Map[string, Value]{"t": Text{S: "T"}}) == "<head><title>T</title></head>"
 }
 
-// failure is the failure of render, as its name and the line it names,
-// or "ok".
 func failure(lib Map[string, string], source string) string {
 	let vars = Map[string, Value]{"t": Text{S: "T"}, "xs": List{Items: []Value{}}}
 	let _ = render(lib, source, vars) catch {
@@ -92,7 +86,6 @@ test FrontMatterIsRead {
 	assert TitleOf(plain) == "b.md" && plain.Body == "no front matter"
 }
 
-// badLine is the line ParsePage refuses in text, or 0.
 func badLine(text string) int {
 	let _ = ParsePage("x.md", text) catch {
 	case BadFrontMatter as b:
@@ -111,7 +104,6 @@ test MarkupEscapesAndBlocks {
 	assert Markup("# A & B\n\none\ntwo <x>\n\n- i\n- j\n\n## End") == "<h1>A &amp; B</h1>\n<p>one two &lt;x&gt;</p>\n<ul><li>i</li><li>j</li></ul>\n<h2>End</h2>"
 }
 
-// files is a Source of fixed pages and templates, sorted by path.
 type files { pages Map[string, string], templates Map[string, string] } implements Source
 
 func Pages(f files) []string { slices.Sorted(maps.Keys(f.pages)) }

@@ -1,16 +1,9 @@
-// Package memory is a timetable held in memory: the Ocean, an overnight
-// line from Halifax to Montréal across the Atlantic and Eastern zones,
-// with a day train and two night trains that leave on Sunday at the hours
-// a clock change touches.
-
 import civil
 import time
 import timetable/timetable
 
-// Timetable is a timetable held in memory.
 type Timetable { line timetable.Line, services []timetable.Service } implements timetable.Timetable
 
-// NewTimetable is the Ocean's timetable.
 func NewTimetable() Timetable {
 	Timetable{
 		line: timetable.Line{Name: "Ocean", Stops: []timetable.Stop{
@@ -29,7 +22,6 @@ func NewTimetable() Timetable {
 	}
 }
 
-// at is the time of day hour:minute.
 func at(hour int, minute int) civil.TimeOfDay {
 	civil.NewTimeOfDay(hour, minute, 0, 0) catch {
 	case civil.NoSuchTime:
@@ -37,8 +29,6 @@ func at(hour int, minute int) civil.TimeOfDay {
 	}
 }
 
-// Line is the Ocean.
 func Line(t Timetable) timetable.Line { t.line }
 
-// Services is the Ocean's services.
 func Services(t Timetable) []timetable.Service { t.services }

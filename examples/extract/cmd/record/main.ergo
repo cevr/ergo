@@ -1,15 +1,3 @@
-// record writes the recording extract replays for one document:
-//
-//	record DOCUMENT REPLY [length]
-//
-// It asks for the receipt in DOCUMENT as extract does, through
-// recorded.Record over a model that says the text of REPLY (and stops at
-// its length with "length"), and prints the recording's lines. The
-// replies under testdata are written in the shapes models give: in a
-// fence, in prose, with comments, trailing commas, single quotes, cut
-// short. With a real provider bound in place of the canned reply, the same
-// program records a real model once.
-
 import extract/reader
 import fs
 import io

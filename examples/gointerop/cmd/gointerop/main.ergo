@@ -1,16 +1,3 @@
-// gointerop is a checksum and statistics tool that leans on Go where Ergo
-// lets it (see README: most of Go is not reachable yet).
-//
-//	gointerop sum [FILE...]   print "DIGEST  NAME" per file, as sha256sum;
-//	                          standard input is "-"
-//	gointerop check LIST      check each "DIGEST  NAME" line of LIST
-//	gointerop stats           summarize the numbers on standard input
-//	gointerop find KEY...     rank each KEY in the whole numbers on
-//	                          standard input
-//
-// This binary is the only place that chooses the providers: the hash
-// (gointerop/sha256), the host's files, input and arguments.
-
 import fs
 import fstest
 import gointerop/checksum
@@ -21,13 +8,10 @@ import io
 import os
 import slices
 
-// Usage is the text of a usage failure.
 let Usage = "usage: gointerop sum [FILE...] | check LIST | stats | find KEY..."
 
-// Command is what the arguments ask for.
 type Command = Sum{Files []string} | Check{List string} | Stats{} | Find{Keys []string}
 
-// Parse is the command of args.
 func Parse(args []string) Command fails os.Exit {
 	if len(args) == 0 {
 		return os.Exit{Code: 2, Message: Usage}
@@ -47,7 +31,6 @@ func Parse(args []string) Command fails os.Exit {
 	}
 }
 
-// textOf is the text of a file, or None when it cannot be read.
 func textOf(name string) Option[string] needs fs.Files | io.Stdin {
 	if name == "-" {
 		let text = io.Stdin.ReadAll() catch {
@@ -63,7 +46,6 @@ func textOf(name string) Option[string] needs fs.Files | io.Stdin {
 	Some{text}
 }
 
-// SumAll prints the digest line of each file.
 func SumAll(files []string) fails os.Exit needs Console | checksum.Hasher | fs.Files | io.Stdin {
 	let names = if len(files) == 0 { []string{"-"} } else { files }
 	for name in names {
@@ -76,7 +58,6 @@ func SumAll(files []string) fails os.Exit needs Console | checksum.Hasher | fs.F
 	}
 }
 
-// CheckAll checks each entry of the list file.
 func CheckAll(list string) fails os.Exit needs Console | checksum.Hasher | fs.Files | io.Stdin {
 	let text = match textOf(list) {
 	case Some[string] as t:
@@ -104,7 +85,6 @@ func CheckAll(list string) fails os.Exit needs Console | checksum.Hasher | fs.Fi
 	}
 }
 
-// StatsOf prints the summary of the numbers on standard input.
 func StatsOf() fails os.Exit needs Console | io.Stdin {
 	let text = io.Stdin.ReadAll() catch {
 	case io.ReadFailed as r:
@@ -125,8 +105,6 @@ func StatsOf() fails os.Exit needs Console | io.Stdin {
 	}
 }
 
-// FindAll prints the rank of each key in the index of the numbers on
-// standard input, and whether it is one of them.
 func FindAll(keys []string) fails os.Exit needs Console | io.Stdin {
 	let text = io.Stdin.ReadAll() catch {
 	case io.ReadFailed as r:
@@ -150,8 +128,6 @@ func FindAll(keys []string) fails os.Exit needs Console | io.Stdin {
 	}
 }
 
-// main does what the arguments ask, on the host's arguments, input and
-// files, hashing with gointerop/sha256.
 func main() fails os.Exit needs Console | Ambient {
 	with context { os.Process: os.NewHost(), io.Stdin: io.NewStdin(), fs.Files: fs.NewHost(), checksum.Hasher: sha256.Hasher } {
 		match try Parse(os.Process.Args()) {
@@ -174,7 +150,6 @@ test ParseReadsEachCommand {
 	assert exitOf([]string{"check"}) == 2 && exitOf([]string{}) == 2
 }
 
-// exitOf is the exit code Parse(args) fails with, or 0.
 func exitOf(args []string) int {
 	Parse(args) catch {
 	case os.Exit as e:
@@ -183,8 +158,6 @@ func exitOf(args []string) int {
 	0
 }
 
-// world is an in-memory disk of two files: a.txt and a list that names it
-// and a missing file.
 func world() fstest.Memory fails fs.NotFound | fs.Denied | fs.Failed {
 	let disk = fstest.NewMemory()
 	try disk.WriteFile("a.txt", "abc")
@@ -192,7 +165,6 @@ func world() fstest.Memory fails fs.NotFound | fs.Denied | fs.Failed {
 	disk
 }
 
-// statusOf is the exit status of CheckAll(list): 0, or its os.Exit code.
 func statusOf(list string) int needs Console | checksum.Hasher | fs.Files | io.Stdin {
 	CheckAll(list) catch {
 	case os.Exit as e:
@@ -201,7 +173,6 @@ func statusOf(list string) int needs Console | checksum.Hasher | fs.Files | io.S
 	0
 }
 
-// checked is what CheckAll(list) prints and its exit status.
 func checked(list string) (string, int) fails fs.NotFound | fs.Denied | fs.Failed {
 	let out = io.NewRecorder()
 	let disk = try world()

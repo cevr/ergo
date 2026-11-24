@@ -1,33 +1,14 @@
-// The context's event log (PX-log, DK5). The desk is event-sourced on a
-// domain.Log by domain.Sourced: each step that gives entries commits them
-// as one record of the stream Stream, which the actor's save appends
-// before it commits the step, and a start folds the stream back into the
-// desk with Evolve. The record of an operator's command carries the
-// command's ID, so the log keeps a resend once; a step of the runner's or
-// the saga's carries a domain.StepID. The board and the notices are
-// followers of the stream.
-
 import github.com/cevr/ergo/modules/domain
 import pipeline/retry
 import pipeline/run
 import slices
 
-// Stream is the stream of the context's entries.
 let Stream = "pipeline"
 
-// Recovered is the store of the desk over log: domain.Sourced of the
-// stream Stream, which folds its entries from Fresh with Evolve.
 func Recovered(log domain.Log[Entry]) domain.Store[Desk, Signal, Entry] {
 	domain.Sourced[Desk, Signal, Entry](log, Stream, Fresh, Evolve)
 }
 
-// Evolve is the desk after the entry e: the run's state after the event,
-// the log with the entry, the queue, and the job as the desk's step
-// leaves it. A run is queued when submitted and leaves the queue when it
-// starts or stops; its start makes it the job, at its first stage; a
-// passed stage moves the job on; a failed one waits as the saga orders
-// (a failure the saga gives up on stays the job until its run is
-// abandoned); a retry tries again; the run's end leaves the desk idle.
 func Evolve(d Desk, e Entry) Desk {
 	let was = BookOf(d)
 	let b = Book{..was, Runs: was.Runs.Put(e.Run, run.Evolve(RunIn(was, e.Run), e.Event)), Log: was.Log.Append(e)}
@@ -69,7 +50,6 @@ func Evolve(d Desk, e Entry) Desk {
 	}
 }
 
-// within is d with the book b, in the same state.
 func within(d Desk, b Book) Desk {
 	match d {
 	case Idle:
@@ -81,8 +61,6 @@ func within(d Desk, b Book) Desk {
 	}
 }
 
-// jobOf is d's job, or the first try of stage of the run id when d has
-// none.
 func jobOf(d Desk, id string, stage int) Job {
 	match d {
 	case Busy as w:
@@ -94,11 +72,6 @@ func jobOf(d Desk, id string, stage int) Job {
 	}
 }
 
-// Normal is d with its queue as Evolve gives it: the runs still queued.
-// The desk commits the desk Evolve folds, so Normal of a desk is the desk;
-// the story (scene.ergo), a second implementation for the laws, keeps a
-// run it no longer runs (one cancelled while queued) in its queue until it
-// passes it, so RestartGoesOn compares both in this form.
 func Normal(d Desk) Desk {
 	let b = BookOf(d)
 	let mut queue = []string{}

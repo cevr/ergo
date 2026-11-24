@@ -1,9 +1,3 @@
-// Decimal is the text form of the integers Incr reads and writes.
-
-// Decimal is the int64 that text writes in decimal, as Redis reads the
-// value of an INCR: an optional minus sign and digits, with no sign
-// before 0, no leading zero, no space and no plus sign. Any other text is
-// None.
 func Decimal(text string) Option[int64] {
 	let n = len(text)
 	if n == 0 || n > 20 {
@@ -36,7 +30,6 @@ func Decimal(text string) Option[int64] {
 	Some[int64]{Value: v}
 }
 
-// Sum is a + b, or None when it is outside int64.
 func Sum(a int64, b int64) Option[int64] {
 	if b > 0 && a > 9223372036854775807-b {
 		return None
@@ -47,8 +40,6 @@ func Sum(a int64, b int64) Option[int64] {
 	Some[int64]{Value: a + b}
 }
 
-// DecimalReadsItsText: the decimal text of any int64 reads back as it,
-// and the same text with a leading zero, a plus sign or a space does not.
 law DecimalReadsItsText(n int64) {
 	let text = "\(n)"
 	Decimal(text) == Some[int64]{Value: n} && Decimal("0"+text) == None && Decimal("+"+text) == None && Decimal(text+" ") == None

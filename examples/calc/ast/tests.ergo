@@ -1,6 +1,3 @@
-// The tests of the tree: its text, its scopes, and the generators that
-// the laws of the other packages draw from (Samples).
-
 import rand
 
 test PrintParenthesizesOnlyWhereNeeded {
@@ -28,8 +25,6 @@ test NamesAreNotKeywords {
 	assert IsName("x1") && IsName("_") && !IsName("1x") && !IsName("let") && !IsName("") && !IsName("a-b")
 }
 
-// shapes counts, over seeds 1 to n, the generated expressions of size at
-// least 10, and the ones of each root shape.
 func shapes(n int, typed bool) Map[string, int] {
 	let mut seen = Map[string, int]{}
 	for seed in 1..n+1 {

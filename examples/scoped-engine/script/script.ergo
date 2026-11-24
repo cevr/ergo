@@ -1,9 +1,3 @@
-// Package script plays a script of timed button presses on the panel,
-// live: the Panel runs as an actor on a time.Manual, with a memory.Pool
-// whose boots take BootTakes (Play), and on the panel's screen on std
-// ui's test host (PlayScreen, host.ergo), whose screen and engines out
-// are shown after each press.
-
 import actor
 import scopedengine/engine
 import scopedengine/memory
@@ -13,15 +7,10 @@ import strings
 import time
 import ui
 
-// BootTakes is how long a boot takes.
 func BootTakes() duration { 500ms }
 
-// Press is a button (start, stop, compute), or a fault of the next boot.
 type Press = Start{} | Stop{} | Compute{} | Fault{}
 
-// OneBootPerStart: no more engines boot than the starts pressed while the
-// screen was off or failed; a start while booting or ready boots nothing,
-// and a stop while booting ends the boot before it gives an engine.
 law OneBootPerStart(gaps []int, kinds []int) {
 	let ls = lines(gaps, kinds)
 	let seen = live(ls, if len(ls) > 0 { ls[len(ls)-1].At } else { 0s })
@@ -43,12 +32,8 @@ func canStart(m engine.Mode) bool {
 	}
 }
 
-// Line is a press at a time since the start.
 type Line { At duration, Press Press }
 
-// ReleasesEqualAcquires: after every press, one engine is out while the
-// screen is ready and none otherwise; once the screen stops, every engine
-// booted is back.
 law ReleasesEqualAcquires(gaps []int, kinds []int, tail int) {
 	let ls = lines(gaps, kinds)
 	let end = (if len(ls) > 0 { ls[len(ls)-1].At } else { 0s }) + time.Times(1ms, pick(tail, 2000))
@@ -70,16 +55,10 @@ func isReady(m engine.Mode) bool {
 	}
 }
 
-// Script is the presses, and the time the run ends.
 type Script { Lines []Line, End duration }
 
-// BadLine is a line the script cannot read.
 type BadLine { Line int, Why string }
 
-// Read reads the lines of a script. Each line is `@MS WORD`: MS is the
-// time in milliseconds, never earlier than the line before, and WORD is
-// start, stop, compute, fault or end, which must be last. A blank line or
-// a line that starts with # is skipped.
 func Read(text []string) Script fails BadLine {
 	let mut lines = []Line{}
 	let mut last = 0s
@@ -130,15 +109,8 @@ func count(n int, word string) int fails BadLine {
 	v
 }
 
-// Seen is the screen just before a press (the clock moved to its time),
-// and the screen and the pool after it.
 type Seen { Before engine.Mode, Mode engine.Mode, Held int, Booted int }
 
-// Play plays lines on a live screen with a fresh pool on clock, which the
-// caller binds as engine.Engines, moving clock to each line's time first
-// (so a boot due by then has ended), and gives what is seen after each
-// press, then after end once the screen has stopped: every engine is back
-// by then.
 func Play(lines []Line, end duration, clock time.Manual, pool memory.Pool) []Seen needs Scheduler | engine.Engines {
 	let screen = actor.StartMachine(engine.Panel{}, 4, func(n Never) {})
 	let mut out = []Seen{}
@@ -166,8 +138,6 @@ func Play(lines []Line, end duration, clock time.Manual, pool memory.Pool) []See
 	out.Append(Seen{Before: last, Mode: last, Held: memory.Held(pool), Booted: memory.Booted(pool)})
 }
 
-// ask steps s on the screen and waits for it: the screen never ends
-// before Play stops it, so Stopped cannot come.
 func ask(screen actor.Actor[engine.Mode, engine.Signal, Decision[engine.Mode, Never]], s engine.Signal) {
 	let _ = screen.Ask(s) catch {
 	case actor.Stopped:
@@ -175,11 +145,6 @@ func ask(screen actor.Actor[engine.Mode, engine.Signal, Decision[engine.Mode, Ne
 	}
 }
 
-// Run reads the script from io.Stdin, plays it on the panel's screen
-// (PlayScreen) and shows the screen after each press and at the end:
-// `@MS WORD`, then `  SCREEN; N out`; with stats, also the work of the
-// press. It returns the exit status: 0, or 1 when the script is refused
-// or the screen fails.
 func Run(clock time.Manual, pool memory.Pool, stats bool) int needs Console | io.Stdin | Scheduler | engine.Engines {
 	let mut text = []string{}
 	for line in io.Stdin.Lines() {
@@ -211,7 +176,6 @@ func Run(clock time.Manual, pool memory.Pool, stats bool) int needs Console | io
 	0
 }
 
-// Name is how a press shows.
 func Name(p Press) string {
 	match p {
 	case Start:

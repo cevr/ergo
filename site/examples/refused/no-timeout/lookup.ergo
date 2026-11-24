@@ -6,7 +6,6 @@ type Answer { Name string, Addr string }
 type Resolver {
 	Resolve(name string) Answer fails NotFound,
 
-	// A lookup that succeeds answers the name asked, with an address.
 	law Answered(name string) {
 		let answer = Resolve(name) catch {
 		case NotFound:
@@ -21,7 +20,7 @@ func Lookup(name string) Answer fails NotFound | timeout.Expired needs Resolver 
 }
 
 func Address(name string) string needs Resolver | Scheduler {
-	let answer = Lookup(name) catch { // want S103 "does not handle {timeout.Expired}"
+	let answer = Lookup(name) catch {
 	case NotFound:
 		Answer{Name: name, Addr: "unknown"}
 	}

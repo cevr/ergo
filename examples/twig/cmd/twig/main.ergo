@@ -1,14 +1,3 @@
-// twig runs programs of twig, a small language of functions, closures,
-// records, lists and loops: a lexer, a Pratt parser, a resolver and a
-// tree-walking interpreter.
-//
-//	twig run [-stats] FILE    run FILE; -stats adds the nodes evaluated and the calls
-//	twig check FILE           parse and resolve FILE, and run nothing
-//	twig gen -seed S -n N     write the workload of N rounds for seed S
-//
-// This binary is the only place that chooses the providers: the host's
-// files.
-
 import fs
 import io
 import os
@@ -18,12 +7,10 @@ import twig/files
 import twig/script
 import twig/workload
 
-// Usage is the text of a usage failure.
 let Usage = "usage: twig run [-stats] FILE | twig check FILE | twig gen -seed S -n N"
 
 func usage() os.Exit { os.Exit{Code: 2, Message: Usage} }
 
-// amount is the count that text spells.
 func amount(text string) int fails os.Exit {
 	let n = strconv.Atoi(text) catch {
 	case strconv.Malformed, strconv.OutOfRange:
@@ -35,7 +22,6 @@ func amount(text string) int fails os.Exit {
 	n
 }
 
-// finish writes o and ends with its status.
 func finish(o script.Outcome) fails os.Exit needs io.Stdout | io.Stderr {
 	io.Stdout.Print(o.Out)
 	if o.Status == 0 {
@@ -45,7 +31,6 @@ func finish(o script.Outcome) fails os.Exit needs io.Stdout | io.Stderr {
 	os.Exit{Code: 1, Message: strings.TrimSuffix(o.Err, "\n")}
 }
 
-// run is twig on args.
 func run(args []string) fails os.Exit needs io.Stdout | io.Stderr | script.Sources {
 	if len(args) == 0 {
 		return usage()

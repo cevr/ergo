@@ -1,9 +1,7 @@
 import slices
 
-// Which is the tasks a listing shows by state.
 type Which = OpenOnly{} | ClosedOnly{} | Every{}
 
-// Shows reports whether a listing of which and at least min shows t.
 func Shows(t Task, which Which, min Priority) bool {
 	let state = match which {
 	case OpenOnly:
@@ -16,16 +14,11 @@ func Shows(t Task, which Which, min Priority) bool {
 	state && Rank(t.Priority) >= Rank(min)
 }
 
-// View is the tasks that a listing of which and at least min shows, the
-// most urgent first, and in the order they were created within one
-// priority.
 func View(tasks []Task, which Which, min Priority) []Task {
 	let shown = slices.Filter(tasks, func(t Task) bool { Shows(t, which, min) })
 	slices.SortStableFunc(shown, Before)
 }
 
-// ViewShowsWhatMatches: a listing holds each task that matches it, once,
-// and no other.
 law ViewShowsWhatMatches(tasks []Task, which Which, min Priority) {
 	let numbered = numbered(tasks)
 	let shown = View(numbered, which, min)
@@ -46,8 +39,6 @@ law ViewShowsWhatMatches(tasks []Task, which Which, min Priority) {
 	len(shown) == matching
 }
 
-// matches is the rule of a listing, written apart from Shows so the law
-// checks it: which names the states shown, and min the least priority.
 func matches(t Task, which Which, min Priority) bool {
 	let state = match (which, t.State) {
 	case (Every, Open), (Every, Closed), (OpenOnly, Open), (ClosedOnly, Closed):
@@ -67,8 +58,6 @@ func matches(t Task, which Which, min Priority) bool {
 	false
 }
 
-// numbered is tasks with the IDs 1, 2, … in order, as a Board numbers
-// them, so a generated list has distinct IDs.
 func numbered(tasks []Task) []Task {
 	let mut out = []Task{}
 	for i, t in tasks {
@@ -77,8 +66,6 @@ func numbered(tasks []Task) []Task {
 	out
 }
 
-// ViewIsOrdered: a listing puts the more urgent task first, and the
-// earlier one first within a priority.
 law ViewIsOrdered(tasks []Task, which Which, min Priority) {
 	let shown = View(numbered(tasks), which, min)
 	for i, t in shown {
@@ -89,8 +76,6 @@ law ViewIsOrdered(tasks []Task, which Which, min Priority) {
 	true
 }
 
-// Before compares a and b as a listing orders them: a negative number when
-// a comes first.
 func Before(a Task, b Task) int {
 	if Rank(a.Priority) != Rank(b.Priority) {
 		return Rank(b.Priority) - Rank(a.Priority)

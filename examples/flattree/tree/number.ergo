@@ -1,8 +1,3 @@
-// A number is read by a machine: its state is the part of the number the
-// reader is in, and each byte is a signal of its class. The grammar is
-// RFC 8259's: -? (0 | [1-9][0-9]*) (. [0-9]+)? ([eE] [+-]? [0-9]+)?
-
-// Part is where the reader is in a number.
 type Part = Start | Minus | Zero | Whole | Point | Fraction | Mark | Sign | Power
 
 type Start {}
@@ -15,8 +10,6 @@ type Mark {}
 type Sign {}
 type Power {}
 
-// Class is a byte of a number, by what it does there; Other is any other
-// byte and the end of the text.
 type Class = Nought | Digit | Dash | Plus | Dot | Exponent | Other
 
 type Nought {}
@@ -27,13 +20,10 @@ type Dot {}
 type Exponent {}
 type Other {}
 
-// Verdict is how a number ends: before the byte that ended it, or broken,
-// with the reason.
 type Verdict = Ended | Broken{Why string}
 
 type Ended {}
 
-// ClassOf is the class of the byte c.
 func ClassOf(c byte) Class {
 	if c >= '1' && c <= '9' {
 		return Digit
@@ -54,9 +44,6 @@ func ClassOf(c byte) Class {
 	}
 }
 
-// NumberStep is the grammar's transition. A part where the number may end
-// ends it at any byte it cannot take (Ended: the byte is not the
-// number's); a part where it may not end breaks the number.
 func NumberStep(p Part, c Class) Decision[Part, Verdict] {
 	match (p, c) {
 	case (Start, Dash):
@@ -98,20 +85,14 @@ func NumberStep(p Part, c Class) Decision[Part, Verdict] {
 	}
 }
 
-// Numeral is a number's grammar as a machine.
 type Numeral machine[Part, Class] {
 	initial: Start,
 	step:    NumberStep,
 
-	// ExponentTakesASign: an exponent may have a sign before its digits
-	// (1e-5).
 	law ExponentTakesASign path [Start, Whole, Mark, Sign, Power],
 
-	// FractionFollowsZero: 0.5 is a number.
 	law FractionFollowsZero path [Start, Zero, Point, Fraction],
 
-	// ZeroEndsItsInteger: no digit follows a leading 0: 01 is the number
-	// 0 and then a 1, which is not JSON.
 	law ZeroEndsItsInteger(c byte) {
 		match ClassOf(c) {
 		case Nought, Digit:
@@ -127,8 +108,6 @@ type Numeral machine[Part, Class] {
 	},
 }
 
-// Scan is the length of the number at the start of text, or why it is
-// broken and the offset where it broke.
 func Scan(text string) (int, Option[string]) {
 	let mut p Part = Start
 	let mut i = 0

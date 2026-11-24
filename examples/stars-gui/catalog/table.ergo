@@ -1,21 +1,7 @@
-// The Table machine: a window of Height rows over the view, a cursor, a
-// selection, and three modes. Browsing moves, sorts, selects and starts a
-// filter or an edit; Filtering narrows the view as each letter is typed;
-// Editing holds the draft of one cell until Commit applies it or Cancel
-// drops it. A refused edit is the step's typed failure, so the caller
-// decides what to show, and the state stays as it was.
-
 import slices
 import strings
 import utf8
 
-// Grid is what every mode shows: the catalogue, the view over it, and
-// the window. View holds ids (indexes of Rows), filtered and sorted;
-// Cursor and Top are positions in View; Anchor and Selected are ids, so a
-// sort or a filter keeps them. Folds is each row's FoldOf, by id, which
-// a filter matches. Whole, when kept, is every id in the key's
-// order, so a filter that widens filters it instead of sorting again
-// (law WholeIsOrder); a sort or an edit drops it.
 type Grid {
 	Rows     []Star,
 	Folds    []Fold,
@@ -30,15 +16,8 @@ type Grid {
 	Selected []int,
 }
 
-// State is the table in one of its modes. Filtering keeps the filter it
-// started from, which Cancel restores. Editing keeps the star's id, the
-// column and the draft text.
 type State = Browsing{G Grid} | Filtering{G Grid, Before string} | Editing{G Grid, Row int, Column Column, Draft string}
 
-// Signal is what a script or a window gives the table. Move is by rows
-// (negative is up); Page is by a window; Type adds text to a filter or a
-// draft; Mark sets the anchor of a selection at the cursor and Extend
-// selects every row from the anchor to the cursor.
 type Signal =
 	| Move{By int}
 	| Page{Down bool}
@@ -54,11 +33,8 @@ type Signal =
 	| Extend{}
 	| Edit{Column Column}
 
-// MaxHeight is the tallest window, in rows.
 let MaxHeight = 1000
 
-// Open is the table over rows, sorted by name, with a window of height
-// rows (1 to MaxHeight).
 func Open(rows []Star, height int) State {
 	let key = SortKey{Column: Name, Descending: false}
 	let h = clamp(height, 1, MaxHeight)
@@ -66,7 +42,6 @@ func Open(rows []Star, height int) State {
 	Browsing{G: Grid{Rows: rows, Folds: FoldAll(rows), View: all, Whole: Some{Value: all}, Key: key, Filter: "", Top: 0, Cursor: 0, Height: h, Anchor: None, Selected: []int{}}}
 }
 
-// GridOf is the grid of any mode.
 func GridOf(s State) Grid {
 	match s {
 	case Browsing as b:
@@ -78,8 +53,6 @@ func GridOf(s State) Grid {
 	}
 }
 
-// Step is the table's transition. A signal that a mode has no use for is
-// rejected and changes nothing.
 func Step(s State, sig Signal) Decision[State, Refused] fails Refused {
 	match s {
 	case Browsing as b:
@@ -195,10 +168,6 @@ func editing(e Editing, sig Signal) Decision[State, Refused] fails Refused {
 	}
 }
 
-// refilter is g showing filter from the top: the whole catalogue in the
-// key's order (Whole, or a fresh Order kept for the next time) filtered,
-// which is Order(rows, filter, key) by FilterThenSortCommutes. A filter
-// that widens costs a filter of the catalogue, not a sort.
 func refilter(g Grid, filter string) Grid {
 	let all = match g.Whole {
 	case Some[[]int] as w:
@@ -209,14 +178,10 @@ func refilter(g Grid, filter string) Grid {
 	Settle(Grid{..g, Filter: filter, View: NarrowFolded(g.Folds, all, filter), Whole: Some{Value: all}, Cursor: 0, Top: 0})
 }
 
-// kept is the Whole of a view made under filter: the view itself when
-// the filter keeps every star, else none.
 func kept(filter string, view []int) Option[[]int] {
 	if filter == "" { Some{Value: view} } else { None }
 }
 
-// Settle keeps the cursor on a row of the view and the window over the
-// cursor, inside the view: the rule WindowWithinBounds states.
 func Settle(g Grid) Grid {
 	let n = len(g.View)
 	let last = if n == 0 { 0 } else { n - 1 }
@@ -232,9 +197,6 @@ func Settle(g Grid) Grid {
 	Grid{..g, Cursor: cursor, Top: clamp(top, 0, room)}
 }
 
-// InBounds reports whether g keeps the window rule: the cursor on a row
-// of the view (0 when it is empty), the window over the cursor, and the
-// window inside the view.
 func InBounds(g Grid) bool {
 	let n = len(g.View)
 	let room = if n > g.Height { n - g.Height } else { 0 }
@@ -252,7 +214,6 @@ func clamp(v int, lo int, hi int) int {
 	v
 }
 
-// idAt is the id under the cursor, or None for an empty view.
 func idAt(g Grid) Option[int] {
 	if len(g.View) == 0 {
 		return None
@@ -260,7 +221,6 @@ func idAt(g Grid) Option[int] {
 	Some[int]{Value: g.View[g.Cursor]}
 }
 
-// follow is the position of id in view, or cursor when id is not there.
 func follow(view []int, id Option[int], cursor int) int {
 	match id {
 	case Some[int] as i:
@@ -271,8 +231,6 @@ func follow(view []int, id Option[int], cursor int) int {
 	}
 }
 
-// dropLast is text without its last rune (its last byte, when that byte
-// ends no valid rune).
 func dropLast(text string) string {
 	let mut last = 0
 	for i, _ in text {
@@ -285,19 +243,14 @@ func dropLast(text string) string {
 	strings.Slice(text, 0, len(text)-1)
 }
 
-// Table is the table as a machine, started on a catalogue and a height.
 type Table machine[State, Signal] {
 	initial: Open,
 	step:    Step,
 
-	// ReachesEditing: some script opens a cell's draft.
 	law ReachesEditing reaches Editing,
 
-	// FilterAndBack: a filter starts from browsing and ends in it.
 	law FilterAndBack path [Browsing, Filtering, Browsing],
 
-	// WindowWithinBounds: after every signal, the cursor is on a row of
-	// the view, the window holds the cursor and stays inside the view.
 	law WindowWithinBounds(rows []Star, height int, signals []Signal) {
 		let mut s = Open(rows, height%30)
 		if !InBounds(GridOf(s)) {
@@ -312,8 +265,6 @@ type Table machine[State, Signal] {
 		true
 	},
 
-	// SelectionSurvivesSort: a sort keeps the selected stars, the anchor
-	// and the star under the cursor.
 	law SelectionSurvivesSort(rows []Star, signals []Signal, n int) {
 		let mut s = Open(rows, 5)
 		for sig in signals {
@@ -329,9 +280,6 @@ type Table machine[State, Signal] {
 		}
 	},
 
-	// ViewIsOrder: whatever the script, the view is the filter's stars in
-	// the key's order: narrowing as letters are typed, sorting the shown
-	// list and editing a row never drift from a fresh Order.
 	law ViewIsOrder(rows []Star, signals []Signal) {
 		let mut s = Open(rows, 4)
 		for sig in signals {
@@ -344,11 +292,6 @@ type Table machine[State, Signal] {
 		true
 	},
 
-	// WholeIsOrder: whatever the script, a kept Whole is every star in the
-	// key's order, so a widening filter that reads it shows a fresh
-	// Order. The drawn script is followed by one that reaches what random
-	// signals seldom do: back to browsing, an edit of a name that moves
-	// its star, a sort under a filter, and a filter taken back.
 	law WholeIsOrder(rows []Star, signals []Signal, more string, n int) {
 		let tail = []Signal{
 			Cancel, Cancel, Edit{Column: Name}, Type{Text: "z" + more}, Commit,
@@ -378,8 +321,6 @@ type Table machine[State, Signal] {
 	},
 }
 
-// After is the state after sig: a refused edit and a rejected signal
-// leave it as it was.
 func After(s State, sig Signal) State {
 	let d = Step(s, sig) catch {
 	case Refused:

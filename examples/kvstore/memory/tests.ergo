@@ -1,8 +1,3 @@
-// ergo test runs the kv.Store laws here, against Table (NewTable). These
-// tests run the same kv checks on a Table that package file runs on a Log,
-// whose laws ergo test skips (expected-skips), so the two stores keep one
-// contract.
-
 import io
 import kvstore/kv
 import pace
@@ -51,10 +46,6 @@ test ACopySharesTheEntries {
 	assert try t.Get("a") == "1"
 }
 
-// SessionPacesEachRequest: a session marks one pacing edge for each line
-// it answers, whatever the line answers (one line, several, none or a
-// refusal), so the pacing main chooses skips no request and never splits
-// one.
 test SessionPacesEachRequest(lines []string) {
 	let mut input = ""
 	for line in lines {

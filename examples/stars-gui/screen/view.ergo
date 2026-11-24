@@ -1,13 +1,8 @@
 import ergo.local/prototype/examples/starsgui/catalog
 import ui
 
-// RowHeight is the height of a row of the list.
 let RowHeight = ui.Length(20.0)
 
-// View shows s: a button a column that sorts by it, a button a column
-// that edits the cell under the cursor, the filter, mark and extend
-// buttons, the status line, the text field, and the view's rows as a
-// virtual list keyed by star id, one text a row (catalog.RowLine).
 func View(f mut ui.Frame[Signal], s catalog.State) {
 	ui.OnKey(f, func(k ui.KeyPress) Option[Signal] { Keyed(k) })
 	let g = catalog.GridOf(s)
@@ -43,9 +38,6 @@ func View(f mut ui.Frame[Signal], s catalog.State) {
 	}
 }
 
-// Keyed is the table's signal of a key: the arrows move a row, the page
-// keys a window, Home and End to the ends; Enter commits, Escape cancels
-// and Backspace drops a letter of the field.
 func Keyed(k ui.KeyPress) Option[Signal] {
 	match k.Name {
 	case "ArrowDown":

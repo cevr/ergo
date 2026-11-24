@@ -1,15 +1,10 @@
-// The Editor as a machine, and its laws.
-
 import ergo.local/prototype/examples/editorgui/piece
 import strings
 
-// Editor is the editor as a machine, started on a text.
 type Editor machine[State, Signal] {
 	initial: Open,
 	step:    Step,
 
-	// SelectAndBack: from editing, a selection that is started and
-	// escaped leaves the editor as it was.
 	law SelectAndBack(text string, signals []Signal) {
 		let s = Run(Open(text), signals)
 		match s {
@@ -20,8 +15,6 @@ type Editor machine[State, Signal] {
 		}
 	},
 
-	// SearchAndBack: from editing, a search that is typed and escaped
-	// leaves the editor as it was, the caret where the search started.
 	law SearchAndBack(text string, signals []Signal, query string) {
 		let s = Run(Open(text), signals)
 		match s {
@@ -32,7 +25,6 @@ type Editor machine[State, Signal] {
 		}
 	},
 
-	// CaretWithinText: after every signal, the caret is inside the text.
 	law CaretWithinText(text string, signals []Signal) {
 		let mut s = Open(text)
 		for sig in signals {
@@ -45,11 +37,6 @@ type Editor machine[State, Signal] {
 		true
 	},
 
-	// CountIsMatches: after every signal, a search's kept count is the
-	// number of matches of its query in the text. The drawn signals are
-	// followed by a tail random signals seldom reach: back to editing, a
-	// text with matches typed, and a search for them a letter at a time,
-	// one taken back ("a" has more matches than "ab" in "aab").
 	law CountIsMatches(text string, signals []Signal, more string) {
 		let tail = []Signal{Escape, Escape, Type{Text: "aab" + more + "ab"}, Find, Type{Text: "a"}, Type{Text: "b"}, Back, Type{Text: "b"}}
 		let mut script = signals
@@ -70,9 +57,6 @@ type Editor machine[State, Signal] {
 		true
 	},
 
-	// NextFindsAMatch: after a search for a query and any number of Next,
-	// the caret is on a match, or where the search started when the text
-	// holds none.
 	law NextFindsAMatch(text string, query string, n int) {
 		let mut s = After(After(Open(text), Find), Type{Text: query})
 		for _ in 0..(n % 8) {
@@ -85,10 +69,6 @@ type Editor machine[State, Signal] {
 		strings.HasPrefix(strings.Slice(text, d.Caret, len(text)), query)
 	},
 
-	// UndoRedoRoundTrips: after any signals and every change redone,
-	// undoing every change gives the loaded text back, and redoing every
-	// change gives the same text again, the caret where the last change
-	// left it.
 	law UndoRedoRoundTrips(text string, signals []Signal) {
 		let mut done = DocOf(Run(Open(text), signals))
 		for len(done.Redo) > 0 {
@@ -108,10 +88,6 @@ type Editor machine[State, Signal] {
 		Text(d) == Text(done) && d.Caret == caret && len(d.Undo) == len(done.Undo)
 	},
 
-	// ReplaceIsReplaceAll: replacing a query's matches gives the text
-	// strings.ReplaceAll gives, as one change. The text is drawn around the
-	// query, a unit repeated, and ends in the unit and the query, so the
-	// query's matches could overlap.
 	law ReplaceIsReplaceAll(parts []string, unit string, n int, by string) {
 		let mut query = unit
 		for _ in 0..(n % 3) {
@@ -133,7 +109,6 @@ type Editor machine[State, Signal] {
 	},
 }
 
-// Run is the state after the signals, from s.
 func Run(s State, signals []Signal) State {
 	let mut at = s
 	for sig in signals {
@@ -142,7 +117,6 @@ func Run(s State, signals []Signal) State {
 	at
 }
 
-// After is the state after sig: a rejected signal leaves it as it was.
 func After(s State, sig Signal) State {
 	match Step(s, sig) {
 	case Enter[State] as e:

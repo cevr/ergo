@@ -1,11 +1,3 @@
-// jobs-web serves a job server and the page that drives it, from one origin:
-// one listener, one http.Serve, whose handler sends POST /rpc to the
-// Effect RPC server (rpc.Answer over the generated jobsrpc.Handle) and
-// every other request to the page's folder (http.Files). The folder is
-// the first argument; jobs-web prints its address first, then serves until
-// it is stopped. This binary is the only place that chooses the
-// providers: jobs.Jobs is a memory server.
-
 import fs
 import http
 import jobsweb/jobs
@@ -15,11 +7,8 @@ import os
 import rpc
 import strings
 
-// Usage: the page's folder is missing.
 type Usage { Text string }
 
-// site answers one request: RPC at /rpc, the page's files elsewhere, and
-// the page itself (index.html) at /.
 func site(root fs.Root, r http.Request) http.Response needs jobs.Jobs | http.Streaming {
 	if r.Path == "/rpc" || strings.HasPrefix(r.Path, "/rpc/") {
 		return rpc.Answer(r, "/rpc", jobsrpc.Handle)

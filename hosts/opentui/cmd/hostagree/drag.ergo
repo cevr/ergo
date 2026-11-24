@@ -1,12 +1,6 @@
-// The drag app: the edge scroll. An Area holds a list of 80 rows; while
-// the pointer, pressed in the Area, stays near the Area's top or bottom,
-// each frame scrolls the list (ui.EdgeScroll, ui.TestHost's Advance), and
-// the edged check holds the terminal's offset to the model's.
-
 import ergo.local/prototype/hosts/opentui/tui
 import ui
 
-// drag counts the presses in the Area; the list is the scene's.
 type drag { n int }
 
 func dragStep(s drag, e int) Decision[drag, int] { Enter[drag]{Next: drag{n: s.n + 1}} }
@@ -31,10 +25,6 @@ func dragView(f mut ui.Frame[int], s drag) {
 	}
 }
 
-// edged is why a list the frames edge-scrolled is not where the model put
-// it, None when each is: after a frames step, each list's offset on
-// TestHost (its own edge scroll, in DIPs) rounds to the whole cells the
-// terminal shows.
 func edged[E comparable, S, D, F](d mut tui.Driver[S, E, D, F], shapes []ui.Shape[E]) Option[string] {
 	for sh in shapes {
 		match sh.Node {

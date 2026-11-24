@@ -1,10 +1,3 @@
-// keypad is an on-screen keyboard for a form of several fields, driven by
-// a script on standard input. Package keypad is the board, a pure
-// machine with the shift mode as a machine inside it; package script reads
-// the script and tells what the board does; package memory holds the
-// forms. This binary is the only place that chooses them: Live binds
-// keypad.Forms to memory's fixed forms, and io to the host.
-
 import io
 import keypad/keypad
 import keypad/memory

@@ -1,28 +1,16 @@
-// The checks of Store's laws, one function per law, over the Store in the
-// caller's context. ergo test runs Store's laws against memory.Table, but
-// skips them for file.Log, whose values have no generator and which has no
-// constructor without rows (it holds an fs.Files; expected-skips). So each
-// law is also written here as a function that the providers' tests call in
-// a context that binds them. A member law may call these functions, since
-// Store is not generic (types.md, Laws 7); letting a test run a named law
-// against a bound provider would remove the copies.
-
 import slices
 
-// GetAfterPutHolds checks the law GetAfterPut.
 func GetAfterPutHolds(key string, value string) bool fails Broken needs Store {
 	try Store.Put(key, value)
 	try Lookup(key) == Some[string]{Value: value}
 }
 
-// PutOverwritesHolds checks the law PutOverwrites.
 func PutOverwritesHolds(key string, first string, second string) bool fails Broken needs Store {
 	try Store.Put(key, first)
 	try Store.Put(key, second)
 	try Lookup(key) == Some[string]{Value: second}
 }
 
-// DeleteRemovesHolds checks the law DeleteRemoves.
 func DeleteRemovesHolds(key string, value string) bool fails Broken needs Store {
 	try Store.Put(key, value)
 	try Store.Delete(key) catch {
@@ -43,7 +31,6 @@ func DeleteRemovesHolds(key string, value string) bool fails Broken needs Store 
 	false
 }
 
-// PutKeepsOthersHolds checks the law PutKeepsOthers.
 func PutKeepsOthersHolds(key string, other string, a string, b string) bool fails Broken needs Store {
 	if key == other {
 		return true
@@ -53,7 +40,6 @@ func PutKeepsOthersHolds(key string, other string, a string, b string) bool fail
 	try Lookup(other) == Some[string]{Value: a}
 }
 
-// KeysAreSortedAndDistinctHolds checks the law KeysAreSortedAndDistinct.
 func KeysAreSortedAndDistinctHolds(keys []string) bool fails Broken needs Store {
 	for k in keys {
 		try Store.Put(k, "v")
@@ -67,7 +53,6 @@ func KeysAreSortedAndDistinctHolds(keys []string) bool fails Broken needs Store 
 	Sorted(got)
 }
 
-// CompactKeepsContentsHolds checks the law CompactKeepsContents.
 func CompactKeepsContentsHolds(puts []string, drops []int) bool fails Broken needs Store {
 	for k in puts {
 		try Store.Put(k, "first")
@@ -84,9 +69,6 @@ func CompactKeepsContentsHolds(puts []string, drops []int) bool fails Broken nee
 	before == after
 }
 
-// Pick is the key of keys that the number n names, for any n, so a
-// generated number names a put key in every case; with no keys, it is a
-// key that was never put.
 func Pick(keys []string, n int) string {
 	if len(keys) == 0 {
 		return "never put"

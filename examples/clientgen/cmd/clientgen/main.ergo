@@ -1,22 +1,3 @@
-// clientgen cuts committed model slices and writes provider clients from
-// them:
-//
-//	clientgen slice <model.json> <out.json> <source> <note> [drop:<trait id>]... <operation id>...
-//	clientgen emit [--check] <provider> <slice.json> <dir>
-//
-// slice reads a provider's whole Smithy model, prunes it to the operations
-// named (smithy.Prune) with the drop: traits left out, and writes the
-// slice with its provenance in the metadata: the source address, the
-// sha256 of the model text, the operations kept, the traits dropped and
-// the note. The corpus under modules/clientgen/testdata/models is made by
-// this binary and no other tool (orchestrator, q11: one path).
-//
-// emit writes the client package of a provider this binary names (s3)
-// from its slice into dir (emit.Emit); with --check it writes nothing and
-// fails when dir's files are not what emit writes, the drift guard until
-// a gen line can run an Ergo program (GEN-TASK). A module is a library
-// with no cmd/, so the binary lives here.
-
 import github.com/cevr/ergo/modules/clientgen/emit
 import github.com/cevr/ergo/modules/clientgen/smithy
 import fs
@@ -30,8 +11,6 @@ import strings
 
 let usage = "usage: clientgen slice <model.json> <out.json> <source> <note> [drop:<trait id>]... <operation id>...\n       clientgen emit [--check] <provider> <slice.json> <dir>"
 
-// providers are the clients this binary writes: what the model does not
-// say about each.
 let providers = Map[string, emit.Provider]{
 	"s3": emit.Provider{
 		Package:     "s3",
@@ -40,8 +19,6 @@ let providers = Map[string, emit.Provider]{
 		Service:     "S3",
 		Operations:  []string{"com.amazonaws.s3#HeadObject", "com.amazonaws.s3#GetObject", "com.amazonaws.s3#PutObject", "com.amazonaws.s3#DeleteObject"},
 	},
-	// s3-list adds ListObjectsV2, which emit refuses until the XML wire
-	// rules (G4) let it read the listing's body.
 	"s3-list": emit.Provider{
 		Package:     "s3",
 		Runtime:     "github.com/cevr/ergo/modules/aws/aws",
@@ -150,12 +127,8 @@ func main() fails os.Exit needs Ambient {
 	}
 }
 
-// The test runs run over an fstest.Memory holding a three-shape model.
-
 let tiny = "{\"smithy\":\"2.0\",\"shapes\":{\"t#Get\":{\"type\":\"operation\",\"input\":{\"target\":\"t#In\"},\"traits\":{\"smithy.api#http\":{\"method\":\"GET\",\"uri\":\"/x\"}}},\"t#In\":{\"type\":\"structure\",\"members\":{\"a\":{\"target\":\"smithy.api#String\",\"traits\":{\"smithy.api#documentation\":\"a\",\"x.test#tests\":{}}}}},\"t#Other\":{\"type\":\"string\"}}}"
 
-// ran is what run prints for args over a disk holding m.json = tiny, or
-// "exit <code>: <message>", and the slice it wrote ("" when none).
 func ran(args []string) (string, string) fails fs.NotFound | fs.Denied | fs.Failed {
 	let disk = fstest.NewMemory()
 	try disk.WriteFile("m.json", tiny)

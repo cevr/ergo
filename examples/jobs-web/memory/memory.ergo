@@ -1,8 +1,3 @@
-// Package memory holds Memory, a jobs.Jobs whose jobs live in a map in
-// memory. Every copy of a Memory is the same server: its jobs are in a
-// sync.Ref, so the tasks that serve calls at once see one state, and
-// each change is one atomic step.
-
 import jobsweb/job
 import jobsweb/jobs
 import machines
@@ -10,24 +5,17 @@ import maps
 import slices
 import sync
 
-// Memory is a jobs.Jobs in memory. Its fields are unexported: New makes
-// one. Job numbers count from 1.
 type Memory {
 	runs sync.Ref[Map[int, job.Run]],
 	last sync.Ref[int],
 } implements jobs.Jobs
 
-// New is a Memory with no jobs. ergo test runs the jobs.Jobs laws
-// against it.
 func New() Memory {
 	Memory{runs: sync.NewRef[Map[int, job.Run]](Map[int, job.Run]{}), last: sync.NewRef[int](0)}
 }
 
 let emptyJobs = context { jobs.Jobs: New() }
 
-// Submit queues a job of spec and is its number. A spec with no name, with
-// fewer than 1 or more than 100 steps, or failing at a step it never
-// reaches is Rejected.
 func Submit(m Memory, spec jobs.Spec) int fails jobs.Rejected {
 	if spec.Name == "" {
 		return jobs.Rejected{Reason: "a job needs a name"}
@@ -47,11 +35,8 @@ func Submit(m Memory, spec jobs.Spec) int fails jobs.Rejected {
 	id
 }
 
-// cancelled is what one atomic cancel found.
 type cancelled = Stopped{} | Missing{} | Ended{State jobs.State}
 
-// Cancel ends job id, unless it has ended already (AlreadyDone, with its
-// state) or there is no such job.
 func Cancel(m Memory, id int) fails jobs.NoSuchJob | jobs.AlreadyDone {
 	let found = sync.Modify(m.runs, func(rs Map[int, job.Run]) (cancelled, Map[int, job.Run]) {
 		let r = match rs.Get(id) {
@@ -79,7 +64,6 @@ func Cancel(m Memory, id int) fails jobs.NoSuchJob | jobs.AlreadyDone {
 	}
 }
 
-// Status is job id, or None.
 func Status(m Memory, id int) Option[jobs.Job] {
 	match m.runs.Get().Get(id) {
 	case Some[job.Run] as s:
@@ -89,7 +73,6 @@ func Status(m Memory, id int) Option[jobs.Job] {
 	}
 }
 
-// List is every job, by number.
 func List(m Memory) []jobs.Job {
 	let rs = m.runs.Get()
 	let mut out = []jobs.Job{}
@@ -103,7 +86,6 @@ func List(m Memory) []jobs.Job {
 	out
 }
 
-// Work ticks every job ticks times, each tick one atomic step of all.
 func Work(m Memory, ticks int) {
 	for _ in 0..ticks {
 		m.runs.Update(func(rs Map[int, job.Run]) Map[int, job.Run] {

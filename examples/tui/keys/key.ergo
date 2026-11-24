@@ -1,22 +1,13 @@
-// Package keys reads the bytes a terminal sends for each key, as a
-// terminal in raw mode sends them: arrows as ANSI escape sequences, Return
-// as a carriage return, Backspace as DEL.
-
 import strings
 import utf8
 
-// Key is one key a person pressed.
 type Key = Up{} | Down{} | Return{} | Backspace{} | Escape{} | Interrupt{} | Char{Text string}
 
-// RoundTrip: the bytes of keys decode to the keys.
 law RoundTrip(keys []Key) {
 	let sane = sane(keys)
 	Decode(Script(sane)) == sane
 }
 
-// sane is keys as a terminal can send them apart: each Char one letter,
-// digit or space. A Char "[" after an Escape would read as an escape
-// sequence, as it does on a real terminal, which tells them apart by time.
 func sane(keys []Key) []Key {
 	let letters = "abcdefghijklmnopqrstuvwxyz0123456789 "
 	let mut out = []Key{}
@@ -34,11 +25,6 @@ func sane(keys []Key) []Key {
 
 let esc = "\x1b"
 
-// Decode is the keys of text, in order. An arrow is ESC [ A or ESC [ B; an
-// ESC that no '[' follows is Escape; CR or LF is Return (Enter); DEL or BS is
-// Backspace; Ctrl-C is Interrupt; a printable character, one UTF-8
-// sequence, is a Char. Any other control byte, and any other escape
-// sequence of three bytes, is skipped.
 func Decode(text string) []Key {
 	let mut out = []Key{}
 	let mut i = 0
@@ -76,12 +62,8 @@ func Decode(text string) []Key {
 	out
 }
 
-// DecodeTakesEveryText: Decode reads any bytes, and no Char it gives is
-// empty or a control byte. The text is also read with an arrow and a
-// control byte after it, which generated texts seldom hold.
 law DecodeTakesEveryText(text string) { consumes(text) && consumes(text+"\x1b[A\x05") }
 
-// consumes checks DecodeTakesEveryText for one text.
 func consumes(text string) bool {
 	for k in Decode(text) {
 		match k {
@@ -95,7 +77,6 @@ func consumes(text string) bool {
 	true
 }
 
-// Encode is the bytes a terminal sends for k.
 func Encode(k Key) string {
 	match k {
 	case Up:
@@ -115,7 +96,6 @@ func Encode(k Key) string {
 	}
 }
 
-// Script is the bytes of keys, one after another: a scripted session.
 func Script(keys []Key) string {
 	let mut out = ""
 	for k in keys {
@@ -124,7 +104,6 @@ func Script(keys []Key) string {
 	out
 }
 
-// Typed is a Char for each character of text.
 func Typed(text string) []Key {
 	let mut out = []Key{}
 	for r in text {

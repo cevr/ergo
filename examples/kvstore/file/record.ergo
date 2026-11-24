@@ -1,32 +1,19 @@
-// Package file holds Log, a kv.Store that keeps its entries in one log
-// file: each put and each delete is a line at the end of the log, and a
-// read replays the log. Compact rewrites the log as one put per key. The
-// log reaches the disk only through the fs.Files and fs.Writes values it
-// holds, so a test runs it over a fstest.Memory.
-
 import maps
 import slices
 import strconv
 import strings
 import kvstore/kv
 
-// Record is one line of the log.
 type Record = Set{Key string, Value string} | Unset{Key string}
 
-// RoundTrip: a record's line decodes to the record, whatever its texts.
 law RoundTrip(key string, value string) {
 	let set = Set{Key: key, Value: value}
 	let unset = Unset{Key: key}
 	try Decode(1, Encode(set)) == set && try Decode(2, Encode(unset)) == unset
 }
 
-// Corrupt is a line of the log that is not a record. Line counts from 1.
 type Corrupt { Line int, Text string }
 
-// Encode is the line of r, without its line feed. Each text is quoted by
-// strconv.Quote, which writes a tab, a line feed and every other control
-// byte as an escape, so a line holds no raw tab and no line feed, and a
-// tab between the fields splits them.
 func Encode(r Record) string {
 	match r {
 	case Set as s:
@@ -36,11 +23,8 @@ func Encode(r Record) string {
 	}
 }
 
-// OneLine: a record's line holds no line feed, so the log is one record
-// per line.
 law OneLine(key string, value string) { !strings.Contains(Encode(Set{Key: key, Value: value}), "\n") }
 
-// Decode is the record of line, the line number at of the log.
 func Decode(at int, line string) Record fails Corrupt {
 	let fields = strings.Split(line, "\t")
 	let bad = Corrupt{Line: at, Text: line}
@@ -54,7 +38,6 @@ func Decode(at int, line string) Record fails Corrupt {
 	}
 }
 
-// unquote is the text of a quoted field, or bad.
 func unquote(field string, bad Corrupt) string fails Corrupt {
 	strconv.Unquote(field) catch {
 	case strconv.Malformed:
@@ -62,9 +45,6 @@ func unquote(field string, bad Corrupt) string fails Corrupt {
 	}
 }
 
-// Replay is the entries the log text leaves: each record in order, a put
-// setting its key and a delete removing it. The text is lines, each ended
-// by a line feed.
 func Replay(text string) Map[string, string] fails Corrupt {
 	let mut entries Map[string, string]
 	let mut at = 0
@@ -80,7 +60,6 @@ func Replay(text string) Map[string, string] fails Corrupt {
 	entries
 }
 
-// Compacted is the log of entries: one put per key, in key order.
 func Compacted(entries Map[string, string]) string {
 	let mut out = ""
 	for k in slices.Sorted(maps.Keys(entries)) {
@@ -93,15 +72,11 @@ func Compacted(entries Map[string, string]) string {
 	out
 }
 
-// CompactedReplaysTheSame: the compacted log of what a log leaves leaves
-// the same entries.
 law CompactedReplaysTheSame(puts []string, drops []int) {
 	let entries = try Replay(logOf(puts, drops))
 	try Replay(Compacted(entries)) == entries
 }
 
-// logOf is the log of a put of each of puts, then a delete of the key
-// each of drops picks (kv.Pick).
 func logOf(puts []string, drops []int) string {
 	let mut out = ""
 	for k in puts {

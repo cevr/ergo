@@ -1,15 +1,3 @@
-// cborpack writes a package registry's index as CBOR with its own codec
-// (package cbor) and as JSON with std json, and counts what an encode
-// allocates.
-//
-//	cborpack hex N       the CBOR of an index of N packages, in hex
-//	cborpack receipt N   the sizes of both encodings of N packages, and
-//	                     the heap allocations of one encode done again
-//
-// A module's codec takes the path std json takes: the same direct writer
-// and the same borrowed buffer, so the receipt counts the same allocations
-// for both: the result, and nothing else.
-
 import cborpack/cbor
 import cborpack/registry
 import go testing
@@ -18,13 +6,10 @@ import json
 import os
 import strconv
 
-// Usage is the text of a usage failure.
 let Usage = "usage: cborpack hex N | cborpack receipt N"
 
-// Command is what the arguments ask for.
 type Command = Hex{N int} | Receipt{N int}
 
-// Parse is the command of args.
 func Parse(args []string) Command fails os.Exit {
 	if len(args) != 2 {
 		return os.Exit{Code: 2, Message: Usage}
@@ -47,7 +32,6 @@ func jsonText(idx registry.Index) string { json.Encode(json.Codec[registry.Index
 
 func cborText(idx registry.Index) string { cbor.Encode(idx) }
 
-// allocs is the heap allocations of one call of f, after a first call.
 func allocs(f own func()) int needs go.Foreign {
 	f()
 	int(testing.AllocsPerRun(50, f))

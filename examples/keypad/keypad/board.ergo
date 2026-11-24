@@ -2,49 +2,26 @@ import machines
 import slices
 import strings
 
-// Key is a key of the on-screen keyboard: a character key with its cap,
-// Backspace, Shift and Return.
 type Key = Char{Cap string} | Backspace{} | Shift{} | Return{}
 
-// Signal is what the board reads. A key press carries its time, so the
-// step stays pure and the shift window is a rule on values. The form may
-// gain and lose fields while it is open.
 type Signal = Pressed{Key Key, At duration} | Focus{ID string} | Add{Spec Spec} | Remove{ID string} | Close{}
 
-// Output is what the board tells: the new text of a field after each
-// key that changed it, a field's text on Return, and every field's text
-// when the board closes.
 type Output = Published{ID string, Text string} | Submitted{ID string, Text string} | Closed{Fields []Field}
 
-// Pad is the board's state: one variant, since every state of a keypad
-// holds the same fields (M20: no record state yet). A step that tells
-// something returns Emit{Next, Output}: it moves to Next and gives the
-// output (MQ1: Emit opens a new entry; the board has no timers, so the
-// entry changes nothing here).
 type Pad = Board{Fields []Field, Focus string, Mode Mode}
 
-// The refusals of a signal. Each leaves the board as it is.
-
-// NoSuchField is a Focus or a Remove of an ID the board does not hold.
 type NoSuchField { ID string }
 
-// LastField is a Remove of the only field: a board keeps one field.
 type LastField { ID string }
 
-// Duplicate is an Add of an ID the board holds already.
 type Duplicate { ID string }
 
-// BadSpec is an Add whose lengths do not fit: Min and Max are not
-// negative, and Min is at most a Max that is not 0.
 type BadSpec { ID string, Min int, Max int }
 
-// TooShort is a Return in a field that has fewer than Min characters.
 type TooShort { ID string, Need int, Has int }
 
-// NoFields is a form with no field to open.
 type NoFields {}
 
-// BoardOf is the board of p.
 func BoardOf(p Pad) Board {
 	match p {
 	case Board as b:
@@ -52,8 +29,6 @@ func BoardOf(p Pad) Board {
 	}
 }
 
-// Alarm is the board the machine starts with: a label of letters, a
-// four-digit time (HHMM) and a note of any keys.
 func Alarm() []Spec {
 	[]Spec{
 		Spec{ID: "label", Layout: Letters, Min: 1, Max: 0},
@@ -62,8 +37,6 @@ func Alarm() []Spec {
 	}
 }
 
-// Start is the machine's initial state: the Alarm board, focused on its
-// first field.
 func Start() Pad {
 	Open(Alarm()) catch {
 	case NoFields:
@@ -75,9 +48,6 @@ func Start() Pad {
 	}
 }
 
-// Open is the board of a form, focused on its first field. A machine
-// takes no input yet (V4), so a program runs the machine with
-// machines.From(Keypad{}, Open(form), signals).
 func Open(specs []Spec) Pad fails NoFields | Duplicate | BadSpec {
 	if len(specs) == 0 {
 		return NoFields
@@ -99,7 +69,6 @@ func checkSpec(b Board, s Spec) fails Duplicate | BadSpec {
 	}
 }
 
-// Focused is the focused field of b.
 func Focused(b Board) Field {
 	let at = slices.IndexFunc(b.Fields, func(f Field) bool { f.Spec.ID == b.Focus })
 	if at < 0 {
@@ -108,8 +77,6 @@ func Focused(b Board) Field {
 	b.Fields[at]
 }
 
-// replaced is fields with the field of f's ID replaced by f, in a new
-// slice: a state is a value, so an earlier state keeps its fields.
 func replaced(fields []Field, f Field) []Field {
 	let mut out = []Field{}
 	for g in fields {
@@ -122,8 +89,6 @@ func replaced(fields []Field, f Field) []Field {
 	out
 }
 
-// appended is xs and then x, in a new slice: Append may share the array
-// of xs (check-v1 Q2), and an earlier state keeps its own.
 func appended[T](xs []T, x own T) []T {
 	let mut out = []T{}
 	for y in xs {
@@ -132,7 +97,6 @@ func appended[T](xs []T, x own T) []T {
 	out.Append(x)
 }
 
-// Cap is the text a character key types in mode m.
 func Cap(m Mode, cap string) string {
 	if Upper(m) {
 		strings.ToUpper(cap)
@@ -141,10 +105,6 @@ func Cap(m Mode, cap string) string {
 	}
 }
 
-// CanPress reports whether the key k does something on b: the keys it
-// does not are the greyed keys of the screen. Ergo has no Can query on a
-// machine yet (M51), so the screen asks this function, and the law
-// GreyedKeysAreIgnored ties it to Step.
 func CanPress(b Board, k Key) bool {
 	let f = Focused(b)
 	match k {
@@ -159,11 +119,6 @@ func CanPress(b Board, k Key) bool {
 	}
 }
 
-// Step is the board's transition. Typing and Backspace Emit the field's
-// new text; Shift steps the shift mode; Return Emits the submit of the
-// field when it is long enough; Focus enters another field; Add and
-// Remove change the form; Close is Done with every field. A greyed key is
-// Ignore. A refused signal fails, and the board stays as it is.
 func Step(p Pad, s Signal) Decision[Pad, Output] fails NoSuchField | LastField | Duplicate | BadSpec | TooShort {
 	let b = BoardOf(p)
 	match s {
@@ -192,8 +147,6 @@ func Step(p Pad, s Signal) Decision[Pad, Output] fails NoSuchField | LastField |
 		if r.ID != b.Focus {
 			return Stay[Pad]{Next: Board{..b, Fields: rest}}
 		}
-		// The focus moves to the field that took the removed one's place,
-		// or to the one before it when it was the last.
 		let next = if at < len(rest) { rest[at].Spec.ID } else { rest[at-1].Spec.ID }
 		Enter[Pad]{Next: Board{..b, Fields: rest, Focus: next}}
 	case Close:
@@ -201,9 +154,6 @@ func Step(p Pad, s Signal) Decision[Pad, Output] fails NoSuchField | LastField |
 	}
 }
 
-// press is the decision of the key k at the time at on b.
-// Each key checks its own rule here; CanPress states the same rules for
-// the screen, and the law GreyedKeysAreIgnored holds the two together.
 func press(b Board, k Key, at duration) Decision[Pad, Output] fails TooShort {
 	let f = Focused(b)
 	match k {

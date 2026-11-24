@@ -1,10 +1,3 @@
-// The checks of Board's laws, one function per law, over the Board in the
-// caller's context. ergo test runs Board's laws against memory.Board, but
-// skips them for file.Board (it holds an fs.Files and has no constructor
-// without rows; expected-skips), and a member law cannot call a function
-// that needs its own type (gap G-ex-c-5), so file's tests call these.
-
-// CreateNumbersInOrderHolds checks the law CreateNumbersInOrder.
 func CreateNumbersInOrderHolds(titles []string, p Priority) bool fails Broken needs Board {
 	let before = len(try Board.All())
 	for i, title in titles {
@@ -17,7 +10,6 @@ func CreateNumbersInOrderHolds(titles []string, p Priority) bool fails Broken ne
 	len(all) == before+len(titles) && (len(titles) == 0 || all[len(all)-1].Title == titles[len(titles)-1])
 }
 
-// CloseClosesOnlyItHolds checks the law CloseClosesOnlyIt.
 func CloseClosesOnlyItHolds(title string, others []string) bool fails NotFound | AlreadyClosed | Broken needs Board {
 	let t = try Board.Create(title, Low)
 	for o in others {
@@ -38,7 +30,6 @@ func CloseClosesOnlyItHolds(title string, others []string) bool fails NotFound |
 	true
 }
 
-// CloseIsOnceHolds checks the law CloseIsOnce.
 func CloseIsOnceHolds(title string) bool fails NotFound | AlreadyClosed | Broken needs Board {
 	let t = try Board.Create(title, Medium)
 	let _ = try Board.Close(t.ID)
@@ -53,7 +44,6 @@ func CloseIsOnceHolds(title string) bool fails NotFound | AlreadyClosed | Broken
 	false
 }
 
-// CloseOfNoTaskIsNotFoundHolds checks the law CloseOfNoTaskIsNotFound.
 func CloseOfNoTaskIsNotFoundHolds(n int) bool fails NotFound | AlreadyClosed | Broken needs Board {
 	let id = len(try Board.All()) + 1 + (if n < 0 { -(n + 1) } else { n })%100
 	Board.Close(id) catch {

@@ -1,30 +1,19 @@
-// Inside matching keeps the original pattern, before Search's .* prefix
-// hides its leading literal. Compiled and Simulation stay the reference.
-
 import regex/engine
 import regex/syntax
 import strings
 import regex/backtrack
 import slices
 
-// Search compiles an Inside matcher; Compile still matches Whole texts.
 func Search(_ Engine, pattern syntax.Node) engine.Matcher { NewSearchCompiled(pattern) }
 
-// SearchCompiled owns only immutable pattern data, never scan scratch.
 type SearchCompiled { prefix syntax.Prefix, program Program } implements engine.Matcher
 
-// NewSearchCompiled selects an algorithm once, not for every input line.
 func NewSearchCompiled(pattern syntax.Node) SearchCompiled {
 	let prefix = syntax.Leading(pattern)
 	let p = if !prefix.Complete && prefix.Text == "" { syntax.Search(pattern) } else { pattern }
 	SearchCompiled{prefix: prefix, program: Build(p)}
 }
 
-// SearchAgreesWithReferences compares the prefix path with the original
-// Simulation (epsilon closure, byte transition, End) and the independent
-// bounded AST backtracker. Steering gives generated trees required common
-// prefixes, nullable heads, and shared/overlapping candidate positions.
-// Reuse the matcher after another text; it must hold no scan workspace.
 law SearchAgreesWithReferences(seed int, text string) {
 	let p = syntax.Sample(seed)
 	let literal = syntax.Literal(syntax.SampleText(seed))
@@ -44,9 +33,6 @@ law SearchAgreesWithReferences(seed int, text string) {
 			let got = fast.Matches(t)
 			let simulation = original.Matches(t)
 			let tree = reference.Matches(t)
-			// String operands print the pattern source, input and both answers;
-			// an assertion refutation keeps shrinking and the runner's replay
-			// seed (which is not this law's generated seed argument).
 			let description = "source=\(syntax.Print(pattern)) text=\(t) matched="
 			assert description+"\(got)" == description+"\(simulation)"
 			assert description+"\(got)" == description+"\(tree)"
@@ -59,8 +45,6 @@ law SearchAgreesWithReferences(seed int, text string) {
 	true
 }
 
-// SearchTransitionsAreLinear catches repeated whole-candidate scans:
-// overlapping starts of a+b must share their live NFA configurations.
 law SearchTransitionsAreLinear(seed int) {
 	let n = 1 + int(uint64(seed)%40)
 	let p = syntax.Cat{Parts: []syntax.Node{syntax.Plus{Of: syntax.Literal("a")}, syntax.Literal("b")}}
@@ -73,9 +57,6 @@ law SearchTransitionsAreLinear(seed int) {
 		!reference.Matched && reference.Transitions <= n
 }
 
-// WorkspaceAgreesWithReferences drives repeated line resets, epsilon
-// closure and byte transitions through the same iterator-owned storage.
-// Simulation and the AST backtracker are independent configuration models.
 law WorkspaceAgreesWithReferences(seed int, text string) {
 	let p = syntax.Sample(seed)
 	for pattern in []syntax.Node{
@@ -87,8 +68,6 @@ law WorkspaceAgreesWithReferences(seed int, text string) {
 		let whole = Build(pattern)
 		let mut inside = NewWorkspace(search.program.Len())
 		let mut anchored = NewWorkspace(whole.Len())
-		// Force rollover amid real transitions; marks from generation one
-		// must not survive when generation one is used again.
 		let texts = []string{text, syntax.SampleText(seed), "", "ab", text, "other", text}
 		for t in texts {
 			let got = search.RunSearch(&inside, t).Matched
@@ -121,11 +100,8 @@ law WorkspaceAgreesWithReferences(seed int, text string) {
 	true
 }
 
-// Work counts candidate NFA starts and byte transitions, not elapsed time,
-// hardware instructions or allocations. A complete literal starts no NFA.
 type Work { Matched bool, Starts int, Transitions int }
 
-// Matches reports whether the original pattern occurs anywhere in text.
 func Matches(c SearchCompiled, text string) bool {
 	if c.prefix.Complete {
 		return strings.Contains(text, c.prefix.Text)
@@ -134,8 +110,6 @@ func Matches(c SearchCompiled, text string) bool {
 	c.RunSearch(&w, text).Matched
 }
 
-// Measure retains the R1 search as a selectable reference with work counters. A failed
-// candidate advances one byte, so overlapping prefixes remain candidates.
 func Measure(c SearchCompiled, text string) Work {
 	if c.prefix.Complete {
 		return Work{Matched: strings.Contains(text, c.prefix.Text), Starts: 0, Transitions: 0}
@@ -152,8 +126,6 @@ func Measure(c SearchCompiled, text string) Work {
 	let mut at = []int{}
 	for i <= len(text) {
 		if i == next {
-			// Union this candidate with earlier live configurations. Resetting
-			// here loses earlier matches; rescanning each suffix is quadratic.
 			at = closure(c.program, at.Append(c.program.start))
 			work.Starts += 1
 			let resume = i + 1
@@ -181,8 +153,6 @@ func Measure(c SearchCompiled, text string) Work {
 	work
 }
 
-// scan counts the original Simulation's byte/End operations for a
-// no-prefix fallback Search program. No mutable storage escapes a scan.
 func scan(p Program, text string) Work {
 	let (matched, visited) = scanText(p, text)
 	Work{Matched: matched, Starts: 1, Transitions: visited}

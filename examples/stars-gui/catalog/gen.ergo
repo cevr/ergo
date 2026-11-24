@@ -1,10 +1,5 @@
-// A generated catalogue: the workload of the program at any size, drawn
-// from the Random in the context, so a seed replays it.
-
 import strings
 
-// Generate is n stars drawn from Random. Names repeat as often as a large
-// catalogue's do, so a sort meets ties.
 func Generate(n int) []Star needs Random {
 	let syllables = []string{"al", "ber", "ca", "den", "eb", "fir", "ga", "hel", "ix", "ju", "kor", "lam", "mi", "nor", "os", "pha", "qua", "ris", "sa", "tau", "ur", "ve", "wez", "yed", "zan"}
 	let constellations = []string{"Andromeda", "Aquila", "Auriga", "Bootes", "Carina", "Cassiopeia", "Centaurus", "Cepheus", "Cetus", "Crux", "Cygnus", "Draco", "Eridanus", "Gemini", "Hydra", "Leo", "Lyra", "Orion", "Pegasus", "Perseus", "Puppis", "Scorpius", "Taurus", "Ursa Major", "Vela", "Virgo"}
@@ -35,7 +30,6 @@ func Generate(n int) []Star needs Random {
 	rows
 }
 
-// capitalize is name with its first letter in upper case.
 func capitalize(name string) string {
 	if name == "" {
 		return name

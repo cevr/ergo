@@ -1,24 +1,12 @@
-// Package stack is a stack builder: a hub that browses a library, searches
-// it, and opens a part editor as a child actor. A composite's editor opens a
-// nested editor of the same machine for each of its slots, so editors
-// nest as deep as the library does, and each unit is built inside its
-// parent's unit.
-
 import actor
 import machines
 
-// Part is a library part. A composite has slots, each a choice among parts.
 type Part { Name string, Size int, Slots []Slot }
 
 type Slot { Name string, Choices []Part }
 
-// Unit is a part as planned: its unit size, its count, and the units
-// of its slots.
 type Unit { Part string, Size int, Count int, Subs []Unit }
 
-// NestedPartsInsideParent: a composite's unit holds one sub-unit per slot, each
-// the unit its nested editor gave, and its size is the part's and its
-// subs'.
 law NestedPartsInsideParent(picks []int, count int) {
 	let composite = fixture().Pages[0][2]
 	let mut s = editing(composite)
@@ -61,15 +49,11 @@ law NestedPartsInsideParent(picks []int, count int) {
 	}
 }
 
-// Edit is an editor's state. Picking waits for the choice of the next
-// slot; Nested hosts the editor of that choice: Sub is its host, which
-// the entry's work fills, so a screen reaches the editor through it.
 type Edit =
 	| Choosing{Part Part, Count int, Subs []Unit}
 	| Picking{Part Part, Count int, Subs []Unit}
 	| Nested{Part Part, Count int, Subs []Unit, Choice Part, Sub actor.Host[EditActor]}
 
-// CountStaysPositive: Less at a quantity of one is refused.
 law CountStaysPositive(n int) {
 	let s = Choosing{Part: fixture().Pages[0][0], Count: 1, Subs: []Unit{}}
 	match editStep(s, Less) {
@@ -89,19 +73,14 @@ type EditSignal =
 	| SubAdded{L Unit}
 	| SubBack{}
 
-// EditOut is how an editor ends: the unit it built, or back with nothing.
 type EditOut = Added{L Unit} | WentBack{}
 
-// EditActor is an editor's address. A union whose only variant is an
-// existing type is that type, an alias: the address is actor.Child's result
-// itself, with no wrapper to build or unwrap.
 type EditActor = actor.Actor[Edit, EditSignal, Decision[Edit, EditOut]]
 
 type Editor machine[Edit, EditSignal] { initial: editing, step: editStep, work: editWork }
 
 func editing(it Part) Edit { settle(Choosing{Part: it, Count: 1, Subs: []Unit{}}) }
 
-// settle is the eventless step: a composite with a slot left picks it first.
 func settle(e Edit) Edit {
 	match e {
 	case Choosing as c:
@@ -117,8 +96,6 @@ func settle(e Edit) Edit {
 	}
 }
 
-// UnitOf is the unit of a part with its subs: the unit size is the
-// part's and its subs'.
 func UnitOf(it Part, count int, subs []Unit) Unit {
 	let mut size = it.Size
 	for p in subs {
@@ -163,7 +140,6 @@ func editStep(s Edit, e EditSignal) Decision[Edit, EditOut] {
 	}
 }
 
-// toSub is a nested editor's end as a signal of its parent editor.
 func toSub(o EditOut) EditSignal {
 	match o {
 	case Added as a:
@@ -173,8 +149,6 @@ func toSub(o EditOut) EditSignal {
 	}
 }
 
-// editWork: Nested hosts the editor of its choice, a child of the entry,
-// in the state's host.
 func editWork(s Edit) Option[machines.Work[EditSignal, Scheduler]] {
 	match s {
 	case Nested as n:

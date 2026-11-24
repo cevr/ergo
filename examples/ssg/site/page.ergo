@@ -1,16 +1,10 @@
 import html
 import strings
 
-// Page is one content file: its path under the content folder, its front
-// matter, and its body.
 type Page { Path string, Meta Map[string, string], Body string }
 
-// BadFrontMatter is a line of front matter that is not "key: value".
 type BadFrontMatter { Path string, Line int, Text string }
 
-// ParsePage reads text as the page at path. Front matter is a first line
-// "---", lines "key: value", and a line "---"; the body is the rest. A
-// page with no first line "---" has no front matter.
 func ParsePage(path string, text string) Page fails BadFrontMatter {
 	let lines = strings.Split(text, "\n")
 	let mut meta = Map[string, string]{}
@@ -36,10 +30,6 @@ func ParsePage(path string, text string) Page fails BadFrontMatter {
 	BadFrontMatter{Path: path, Line: len(lines), Text: "no closing ---"}
 }
 
-// Markup is body as HTML: blocks are separated by blank lines; a block
-// that starts "# " or "## " is a heading, a block of lines that each start
-// "- " is a list, and any other block is a paragraph. Every text is
-// escaped, so a body cannot write markup.
 func Markup(body string) string {
 	let mut out = []string{}
 	for block in blocks(body) {
@@ -60,8 +50,6 @@ func Markup(body string) string {
 	strings.Join(out, "\n")
 }
 
-// blocks is the runs of lines of body that are not blank, each line
-// trimmed.
 func blocks(body string) [][]string {
 	let mut out = [][]string{}
 	let mut cur = []string{}
@@ -82,7 +70,6 @@ func blocks(body string) [][]string {
 	out
 }
 
-// allItems reports whether every line of block starts "- ".
 func allItems(block []string) bool {
 	for l in block {
 		if !strings.HasPrefix(l, "- ") {

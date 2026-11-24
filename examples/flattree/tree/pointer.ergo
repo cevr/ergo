@@ -1,19 +1,9 @@
-// A pointer names a value inside a document (RFC 6901): "" is the
-// document, and each "/token" steps into a member of an object, by its
-// key, or an element of an array, by its index. In a token, ~1 stands for
-// / and ~0 for ~.
-
 import strings
 
-// BadPointer is a pointer that is not RFC 6901's: one that does not start
-// with "/", or a ~ not followed by 0 or 1.
 type BadPointer { Pointer string, Why string }
 
-// NoValue is a pointer that names nothing in the document: At is the
-// pointer up to the token that names nothing, that token included.
 type NoValue { At string }
 
-// Tokens is the tokens of ptr, unescaped.
 func Tokens(ptr string) []string fails BadPointer {
 	if ptr == "" {
 		return []string{}
@@ -55,12 +45,8 @@ func unescape(ptr string, raw string) string fails BadPointer {
 	b.String()
 }
 
-// Escaped is the token t as a pointer writes it.
 func Escaped(t string) string { strings.ReplaceAll(strings.ReplaceAll(t, "~", "~0"), "/", "~1") }
 
-// Get is the value at ptr in v. Where an object names a key twice, the
-// last member is the one a pointer reaches, as a reader that keeps one
-// value per key keeps it.
 func Get(v Value, ptr string) Value fails BadPointer | NoValue {
 	let tokens = try Tokens(ptr)
 	let mut at = v
@@ -94,8 +80,6 @@ func step(v Value, t string, prefix string) Value fails NoValue {
 	}
 }
 
-// Index is the array index t spells: digits with no leading zero (but
-// "0"), or -1.
 func Index(t string) int {
 	if len(t) == 0 || len(t) > 9 || (t[0] == '0' && len(t) > 1) {
 		return -1

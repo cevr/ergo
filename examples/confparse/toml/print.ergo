@@ -1,8 +1,5 @@
 import strings
 
-// Print is d as canonical text: the root's entries, then each table
-// after a blank line, each entry as key = value, strings in double
-// quotes, and arrays as [a, b]. Comments are not kept.
 func Print(d Doc) string {
 	let mut out = []string{}
 	for e in d.Root.Entries {
@@ -23,9 +20,6 @@ func Print(d Doc) string {
 	strings.Join(out, "\n") + "\n"
 }
 
-// PrintParses: the text Print writes of a document reads back as the
-// document, when its keys and names are ones Parse reads and are
-// distinct: d, and the Printable sample of seed.
 law PrintParses(d Doc, seed int) {
 	for x in []Doc{d, Sample(seed)} {
 		if !Printable(x) {
@@ -42,9 +36,6 @@ law PrintParses(d Doc, seed int) {
 	true
 }
 
-// Printable reports whether Parse reads Print(d) back: every key and
-// table name is one Parse reads, a table's keys are distinct, a [name]
-// is written once and never also as [[name]], and the root is first.
 func Printable(d Doc) bool {
 	if d.Root.Name != "" || d.Root.Many || !distinctKeys(d.Root) {
 		return false
@@ -89,8 +80,6 @@ func isName(s string, dots bool) bool {
 	true
 }
 
-// PrintIsCanonical: printing what Parse read of printed text gives the
-// same text: for text, text as a value, and the print of a sample.
 law PrintIsCanonical(text string, seed int) {
 	for t in []string{text, "a = " + text, "[x]\nk = [" + text + "]", Print(Sample(seed))} {
 		let d = Parse(t) catch {
@@ -109,10 +98,8 @@ law PrintIsCanonical(text string, seed int) {
 	true
 }
 
-// PrintEntry is e as key = value.
 func PrintEntry(e Entry) string { e.Key + " = " + PrintValue(e.Value) }
 
-// PrintValue is v as TOML text.
 func PrintValue(v Value) string {
 	match v {
 	case Str as s:
@@ -130,7 +117,6 @@ func PrintValue(v Value) string {
 	}
 }
 
-// Quote is s as a basic string.
 func Quote(s string) string {
 	let a = strings.ReplaceAll(s, "\\", "\\\\")
 	let b = strings.ReplaceAll(a, "\"", "\\\"")
@@ -139,8 +125,6 @@ func Quote(s string) string {
 	"\"" + strings.ReplaceAll(d, "\r", "\\r") + "\""
 }
 
-// Same reports whether a and b are the same value, wherever they were
-// read.
 func Same(a Value, b Value) bool {
 	match (a, b) {
 	case (Str as x, Str as y):
@@ -164,8 +148,6 @@ func Same(a Value, b Value) bool {
 	}
 }
 
-// SameTable reports whether a and b have the same name, form and
-// entries in order, wherever they were read.
 func SameTable(a Table, b Table) bool {
 	if a.Name != b.Name || a.Many != b.Many || len(a.Entries) != len(b.Entries) {
 		return false
@@ -178,8 +160,6 @@ func SameTable(a Table, b Table) bool {
 	true
 }
 
-// SameDoc reports whether a and b are the same document, wherever their
-// parts were read.
 func SameDoc(a Doc, b Doc) bool {
 	if !SameTable(a.Root, b.Root) || len(a.Tables) != len(b.Tables) {
 		return false

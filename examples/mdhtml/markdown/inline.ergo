@@ -1,13 +1,8 @@
-// The inline phase: the text of a paragraph or a heading into a tree of
-// inlines, held in one slice and linked by ids, with CommonMark's
-// delimiter stack for emphasis and its bracket stack for links.
-
 import go unicode
 import slices
 import strings
 import utf8
 
-// IKind is what an inline is.
 type IKind = Root | Str | SoftBreak | HardBreak | CodeSpan | Emph | Strong | Link | Image | InlineHtml
 
 type Root {}
@@ -21,8 +16,6 @@ type Link {}
 type Image {}
 type InlineHtml {}
 
-// inline is an inline and its links, each an id or -1. text is a
-// string's, a code span's or raw HTML's literal.
 type inline {
 	kind   IKind,
 	text   string,
@@ -35,8 +28,6 @@ type inline {
 	next   int,
 }
 
-// delim is a run of * or _ on the delimiter stack: how many are left of
-// how many it had, its text node, its neighbours, and what it may do.
 type delim {
 	cc       byte,
 	num      int,
@@ -48,7 +39,6 @@ type delim {
 	canClose bool,
 }
 
-// bracket is a [ or ![ that may open a link or an image.
 type bracket {
 	node         int,
 	prevDelim    int,
@@ -58,8 +48,6 @@ type bracket {
 	bracketAfter bool,
 }
 
-// inlines is the inline parser: the text, where it is, the inlines of
-// every block so far, and the two stacks.
 type inlines {
 	subject  string,
 	pos      int,
@@ -109,7 +97,6 @@ func unlinkInline(q mut inlines, id int) {
 	q.nodes[id].next = -1
 }
 
-// insertAfter puts the unlinked inline id right after at.
 func insertAfter(q mut inlines, at int, id int) {
 	let next = q.nodes[at].next
 	let parent = q.nodes[at].parent
@@ -130,7 +117,6 @@ func peek(q mut inlines) int {
 	if q.pos < len(q.subject) { int(q.subject[q.pos]) } else { -1 }
 }
 
-// parseInlines reads content's inlines under a new root, and is the root.
 func parseInlines(q mut inlines, content string) int {
 	q.subject = trimSpace(content)
 	q.pos = 0
@@ -221,7 +207,6 @@ func newline(q mut inlines, root int) {
 	}
 }
 
-// Escapable says whether a backslash makes c itself: ASCII punctuation.
 func Escapable(c byte) bool {
 	(c >= '!' && c <= '/') || (c >= ':' && c <= '@') || (c >= '[' && c <= '`') || (c >= '{' && c <= '~')
 }
@@ -269,8 +254,6 @@ func backticks(q mut inlines, root int) {
 	addText(q, root, strings.Slice(q.subject, start, after))
 }
 
-// runeBefore and runeAfter are the characters around a delimiter run; a
-// line ending stands for the start or the end of the text.
 func runeBefore(s string, i int) rune {
 	if i == 0 {
 		return '\n'
@@ -290,21 +273,14 @@ func runeAfter(s string, i int) rune {
 	utf8.DecodeRuneInString(strings.Slice(s, i, len(s))).Rune
 }
 
-// UnicodeSpace is CommonMark's Unicode whitespace: Zs, tab, line feed,
-// form feed, carriage return.
 func UnicodeSpace(r rune) bool {
 	r == ' ' || r == '\t' || r == '\n' || r == '\f' || r == '\r' || r == '\u00A0' || r == '\u1680' || r == '\u202F' || r == '\u205F' || r == '\u3000' || (r >= '\u2000' && r <= '\u200A')
 }
 
-// Punctuation is CommonMark's Unicode punctuation: categories P and S.
 func Punctuation(r rune) bool { unicode.IsPunct(r) || unicode.IsSymbol(r) }
 
-// Flanks is what a run of * or _ may do, from the characters around it.
 type Flanks { Open bool, Close bool }
 
-// Flanking is CommonMark's rule for a delimiter run of cc between the
-// characters before and after: a left-flanking run may open, a right-
-// flanking one may close, and _ inside a word does neither.
 func Flanking(cc byte, before rune, after rune) Flanks {
 	let afterSpace = UnicodeSpace(after)
 	let afterPunct = Punctuation(after)
@@ -349,8 +325,6 @@ func removeDelim(q mut inlines, d int) {
 	}
 }
 
-// processEmphasis matches the closers above bottom with their openers,
-// as CommonMark's "process emphasis" does.
 func processEmphasis(q mut inlines, bottom int) {
 	let mut openersBottom = slices.Repeat([]int{bottom}, 12)
 	let mut closer = q.top
@@ -430,10 +404,8 @@ func addBracket(q mut inlines, node int, index int, image bool) {
 
 func popBracket(q mut inlines) { q.brackets = slices.Slice(q.brackets, 0, len(q.brackets)-1) }
 
-// Target is a link's destination and title.
 type Target { Dest string, Title string }
 
-// inlineTarget reads (destination "title") after a ], if it is there.
 func inlineTarget(q mut inlines) Option[Target] {
 	if peek(q) != '(' {
 		return None
@@ -523,8 +495,6 @@ func closeBracket(q mut inlines, root int) {
 	}
 }
 
-// spnl moves past spaces and tabs, at most one line ending, and spaces
-// and tabs.
 func spnl(q mut inlines) {
 	for peek(q) == ' ' || peek(q) == '\t' {
 		q.pos += 1
@@ -537,8 +507,6 @@ func spnl(q mut inlines) {
 	}
 }
 
-// linkDestination reads a link destination: <…>, or a run with balanced
-// parentheses and no space.
 func linkDestination(q mut inlines) Option[string] {
 	let s = q.subject
 	if peek(q) == '<' {
@@ -592,7 +560,6 @@ func linkDestination(q mut inlines) Option[string] {
 	Some[string]{Value: NormalizeURI(UnescapeString(strings.Slice(s, start, q.pos)))}
 }
 
-// linkTitle reads a link title in "", '' or ().
 func linkTitle(q mut inlines) Option[string] {
 	let s = q.subject
 	if q.pos >= len(s) {
@@ -623,8 +590,6 @@ func linkTitle(q mut inlines) Option[string] {
 	None
 }
 
-// linkLabel is the length of the link label at the position, or 0: [ ]
-// around at most 999 characters, with no unescaped bracket.
 func linkLabel(q mut inlines) int {
 	let s = q.subject
 	if peek(q) != '[' {
@@ -652,8 +617,6 @@ func linkLabel(q mut inlines) int {
 	0
 }
 
-// NormalizeLabel is a link label's key: the text inside the brackets,
-// trimmed, its whitespace runs one space, case folded.
 func NormalizeLabel(label string) string {
 	let s = trimSpace(strings.Slice(label, 1, len(label)-1))
 	let mut b = strings.NewBuilder()
@@ -698,7 +661,6 @@ func autolink(q mut inlines, root int) bool {
 	false
 }
 
-// uriAutolink is the length of <scheme:rest> at the start of s, or 0.
 func uriAutolink(s string) int {
 	if len(s) < 4 || s[0] != '<' || !asciiLetter(s[1]) {
 		return 0
@@ -728,7 +690,6 @@ func localByte(c byte) bool {
 	asciiAlnum(c) || c == '.' || c == '!' || c == '#' || c == '$' || c == '%' || c == '&' || c == '\'' || c == '*' || c == '+' || c == '/' || c == '=' || c == '?' || c == '^' || c == '_' || c == '`' || c == '{' || c == '|' || c == '}' || c == '~' || c == '-'
 }
 
-// emailAutolink is the length of <address> at the start of s, or 0.
 func emailAutolink(s string) int {
 	if len(s) < 3 || s[0] != '<' {
 		return 0
@@ -783,7 +744,6 @@ func entityInline(q mut inlines, root int) bool {
 	}
 }
 
-// UnescapeString is s with its backslash escapes and references read.
 func UnescapeString(s string) string {
 	if !strings.Contains(s, "\\") && !strings.Contains(s, "&") {
 		return s
@@ -814,7 +774,6 @@ func UnescapeString(s string) string {
 
 let hexDigits = "0123456789ABCDEF"
 
-// NormalizeURI percent-encodes what a URL may not hold, keeping %XX.
 func NormalizeURI(s string) string {
 	let mut b = strings.NewBuilder()
 	let mut i = 0
@@ -835,19 +794,14 @@ func NormalizeURI(s string) string {
 	b.String()
 }
 
-// urlByte is a byte of ;/?:@&=+$,-_.!~*'()# that a URL keeps.
 func urlByte(c byte) bool {
 	c == ';' || c == '/' || c == '?' || c == ':' || c == '@' || c == '&' || c == '=' || c == '+' || c == '$' || c == ',' || c == '-' || c == '_' || c == '.' || c == '!' || c == '~' || c == '*' || c == '\'' || c == '(' || c == ')' || c == '#'
 }
 
 func hexDigit(c byte) bool { asciiDigit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') }
 
-// Def is a link reference definition as read: its length, its key and
-// what it names.
 type Def { Len int, Key string, Ref Ref }
 
-// ParseReference reads the link reference definition that s starts
-// with, if it is one.
 func ParseReference(s string) Option[Def] {
 	let mut q = newInlines(Map[string, Ref]{})
 	q.subject = s
@@ -898,8 +852,6 @@ func ParseReference(s string) Option[Def] {
 	}
 }
 
-// lineEnd moves past spaces and tabs and a line ending, or says there is
-// more on the line.
 func lineEnd(q mut inlines) bool {
 	let mut i = q.pos
 	for i < len(q.subject) && (q.subject[i] == ' ' || q.subject[i] == '\t') {

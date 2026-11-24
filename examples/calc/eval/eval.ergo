@@ -1,29 +1,17 @@
-// Package eval runs an expression to its value. An int wraps on
-// overflow, as Go's int64 does; a division or remainder by zero fails
-// DivByZero. Eval runs any expression, checked or not: a value of the
-// wrong type is Stuck, which the type checker rules out (law
-// typing.Sound).
-
 import calc/ast
 
-// Value is the value of an expression.
 type Value = IntV{N int} | BoolV{B bool}
 
-// DivByZero is a division or remainder by zero, in the expression Where.
 type DivByZero { Where string }
 
-// Stuck is an operation on a value of the wrong type.
 type Stuck { Reason string }
 
-// Unset is a variable with no value.
 type Unset { Name string }
 
-// Env is the values of the variables, innermost first.
 type Env = Empty | Def{Name string, V Value, Outer Env}
 
 type Empty {}
 
-// Show is the text of v.
 func Show(v Value) string {
 	match v {
 	case IntV as i:
@@ -33,7 +21,6 @@ func Show(v Value) string {
 	}
 }
 
-// TypeOf is the type of v.
 func TypeOf(v Value) ast.Type {
 	match v {
 	case IntV:
@@ -43,10 +30,8 @@ func TypeOf(v Value) ast.Type {
 	}
 }
 
-// Eval is the value of e, which has no free variables.
 func Eval(e ast.Expr) Value fails DivByZero | Stuck | Unset { try In(e, Empty) }
 
-// In is the value of e with the variables of env.
 func In(e ast.Expr, env Env) Value fails DivByZero | Stuck | Unset {
 	match e {
 	case ast.Num as n:
@@ -91,9 +76,6 @@ func In(e ast.Expr, env Env) Value fails DivByZero | Stuck | Unset {
 	}
 }
 
-// Apply is op on the values l and r, for an operator that evaluates both
-// operands. The optimizer folds constants with it, so a folded constant
-// is the value Eval gives. A DivByZero from Apply has an empty Where.
 func Apply(op ast.Op, l Value, r Value) Value fails DivByZero | Stuck {
 	match (l, r) {
 	case (IntV as a, IntV as b):
@@ -170,11 +152,8 @@ func lookup(env Env, name string) Value fails Unset {
 	}
 }
 
-// Outcome is how an evaluation ends, with the kind of a failure but not
-// where it happened: two expressions with one meaning have one Outcome.
 type Outcome = Ok{V Value} | Failed{Kind string}
 
-// Run is the Outcome of Eval(e).
 func Run(e ast.Expr) Outcome {
 	let v = Eval(e) catch {
 	case DivByZero:

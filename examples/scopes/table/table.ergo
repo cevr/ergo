@@ -1,20 +1,9 @@
-// Package table is a symbol table of nested scopes, read and written
-// through a borrow, as a resolver walks a program. A lookup reads one
-// scope out of the Map of scopes through the borrow and copies nothing
-// (the entry rule, docs/spec/types.md, Bindings); it costs the scopes it
-// walks, not the size of the table.
-
-// Table holds each scope's names and each scope's parent. Scope 0, the
-// root, is its own parent.
 type Table { scopes Map[int, Map[string, int]], parents Map[int, int] }
 
-// New is a table with the root scope only.
 func New() Table {
 	Table{scopes: Map[int, Map[string, int]]{0: Map[string, int]{}}, parents: Map[int, int]{0: 0}}
 }
 
-// InnerShadows: a name declared in an inner scope hides the outer one,
-// and the outer scope still sees its own.
 law InnerShadows(a int, b int) {
 	let mut t = New()
 	let _ = OpenScope(&t, 1, 0)
@@ -35,8 +24,6 @@ law InnerShadows(a int, b int) {
 	inner && outer
 }
 
-// FoundOutward: a name bound only at the root is found k scopes out from
-// a chain k deep, and a name bound nowhere is unbound.
 law FoundOutward(n int, v int) {
 	let k = small(n)
 	let mut t = New()
@@ -61,10 +48,8 @@ law FoundOutward(n int, v int) {
 
 func small(n int) int { (if n < 0 { -(n + 1) } else { n }) % 8 }
 
-// Opened is the outcome of opening a scope.
 type Opened = Open{} | Taken{} | NoScope{}
 
-// OpenOnce: a scope opens once, and only inside an open scope.
 law OpenOnce(n int) {
 	let s = 1 + small(n)
 	let mut t = New()
@@ -92,7 +77,6 @@ law OpenOnce(n int) {
 	firstOK && againOK && orphanOK
 }
 
-// OpenScope opens scope s inside scope parent.
 func OpenScope(t mut Table, s int, parent int) Opened {
 	if t.scopes.Get(s) != None {
 		return Taken
@@ -105,8 +89,6 @@ func OpenScope(t mut Table, s int, parent int) Opened {
 	Open
 }
 
-// Declare binds name to value in scope s; it reports false when s is not
-// open.
 func Declare(t mut Table, s int, name string, value int) bool {
 	match t.scopes.Get(s) {
 	case Some[Map[string, int]] as m:
@@ -119,11 +101,8 @@ func Declare(t mut Table, s int, name string, value int) bool {
 	}
 }
 
-// Resolved is a name's value and how many scopes out it was found, or
-// that no scope on the way to the root binds it.
 type Resolved = Bound{Value int, Out int} | Unbound{}
 
-// Resolve looks name up in scope s, then in each enclosing scope.
 func Resolve(t mut Table, s int, name string) Resolved {
 	let mut at = s
 	for out in 0..len(t.parents)+1 {

@@ -1,6 +1,3 @@
-// The paintings, without their gradients, which are the view's.
-
-// Work is a painting of the gallery.
 type Work { ID int, Title string, Artist string }
 
 let Paintings = []Work{
@@ -12,7 +9,6 @@ let Paintings = []Work{
 	Work{ID: 6, Title: "Ember Study No. 4", Artist: "Hal Whitaker"},
 }
 
-// Find is the painting with id, if the gallery has it.
 func Find(id int) Option[Work] {
 	for w in Paintings {
 		if w.ID == id {

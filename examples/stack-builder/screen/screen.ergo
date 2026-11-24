@@ -1,10 +1,3 @@
-// Package screen drives the stack builder from a script of lines and
-// prints the hub's screen and the open editors, outermost first.
-//
-// Hub commands: next, prev, open N, search, type TEXT, close, deploy.
-// Editor commands go to the innermost open editor: more, less, choose N,
-// add, back. N counts from 1.
-
 import actor
 import io
 import machines
@@ -12,7 +5,6 @@ import strconv
 import strings
 import stackbuilder/stack
 
-// Command is a line of the script.
 type Command = ToHub{S stack.HubSignal} | ToEditor{S stack.EditSignal} | Unknown{Line string}
 
 func index(word string) Option[int] {
@@ -25,7 +17,6 @@ func index(word string) Option[int] {
 	Some{n - 1}
 }
 
-// Parse reads a line.
 func Parse(unit string) Command {
 	let words = strings.Fields(unit)
 	if len(words) == 0 {
@@ -72,7 +63,6 @@ func Parse(unit string) Command {
 	}
 }
 
-// Fixed is hundredths as d.dd.
 func Fixed(n int) string {
 	let c = n % 100
 	"\(n / 100).\(if c < 10 { "0" } else { "" })\(c)"
@@ -97,7 +87,6 @@ func unitText(l stack.Unit) string {
 
 func plan(units []stack.Unit) string { "plan: \(len(units)) units, \(Fixed(stack.Total(units)))" }
 
-// HubText is the hub's screen.
 func HubText(h stack.Hub) string {
 	match h.Screen {
 	case stack.Browsing as b:
@@ -109,7 +98,6 @@ func HubText(h stack.Hub) string {
 	}
 }
 
-// EditText is an editor's screen.
 func EditText(e stack.Edit) string {
 	match e {
 	case stack.Choosing as c:
@@ -122,9 +110,6 @@ func EditText(e stack.Edit) string {
 	}
 }
 
-// editorIn is the editor a host holds. The hub and an editor show an entry
-// only after its work filled its host (runtime.md, Machines and actors
-// 16), so Get answers at once; None once that entry ended.
 func editorIn(h actor.Host[stack.EditActor]) Option[stack.EditActor] {
 	let a = h.Get() catch {
 	case actor.Stopped:
@@ -133,7 +118,6 @@ func editorIn(h actor.Host[stack.EditActor]) Option[stack.EditActor] {
 	Some{a}
 }
 
-// subOf is the nested editor of an editor in st, if it hosts one.
 func subOf(st stack.Edit) Option[stack.EditActor] {
 	match st {
 	case stack.Nested as n:
@@ -143,7 +127,6 @@ func subOf(st stack.Edit) Option[stack.EditActor] {
 	}
 }
 
-// editorOf is the hub's open editor, if it shows one.
 func editorOf(h stack.Hub) Option[stack.EditActor] {
 	match h.Screen {
 	case stack.Editing as e:
@@ -171,7 +154,6 @@ func nested(e stack.Edit) bool {
 	}
 }
 
-// Run plays the script on standard input against a hub over library.
 func Run(library stack.Library) needs Console | io.Stdin | Scheduler | stack.Cluster {
 	let hub = actor.StartMachine(machines.Start(stack.Builder{}, library), 8, func(o stack.Plan) {})
 	Console.Println(HubText(hub.State()))
@@ -182,7 +164,6 @@ func Run(library stack.Library) needs Console | io.Stdin | Scheduler | stack.Clu
 			Console.Println("(the plan has ended)")
 			continue
 		}
-		// The open editors, outermost first, each read through its host.
 		let mut chain = []stack.EditActor{}
 		let mut next = editorOf(hub.State())
 		let mut going = true
@@ -234,7 +215,6 @@ func Run(library stack.Library) needs Console | io.Stdin | Scheduler | stack.Clu
 				}
 				match d {
 				case Done[stack.EditOut]:
-					// The editor ended: wait for its parent to take its end.
 					if len(chain) == 1 {
 						actor.WaitFor(hub, func(x stack.Hub) bool { !editing(x) }) catch {
 						case actor.Stopped:
@@ -260,7 +240,6 @@ func Run(library stack.Library) needs Console | io.Stdin | Scheduler | stack.Clu
 	hub.Stop()
 }
 
-// view prints the hub and its open editors.
 func view(hub stack.HubActor) needs Console {
 	let h = hub.State()
 	Console.Println(HubText(h))

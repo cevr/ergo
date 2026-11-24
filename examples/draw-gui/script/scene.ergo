@@ -1,12 +1,3 @@
-// A scene: the view on ui.TestHost, driven by the same script lines as
-// Play, the way an agent drives the window. A pointer line is a pointer
-// event on the picture; a tool, layer, zoom or pan line presses the
-// toolbar's button of that label ("tool pen", "layer 2", "zoom 200",
-// "pan -100 0"); escape is the Escape key. show writes the window's text
-// nodes (the status line and the paint list's lines, as Play's show
-// writes them), shot the whole screen with the canvas's paint list;
-// export, save and hit read the app's state, as Play's do.
-
 import actor
 import ergo.local/prototype/examples/drawgui/canvas
 import ergo.local/prototype/examples/drawgui/window
@@ -18,7 +9,6 @@ import sync
 import time
 import ui
 
-// Scene opens the window on picture pic, named name, and plays lines.
 func Scene(pic canvas.Picture, name string, lines Seq[string], clock time.Manual) fails ui.BadPatch | actor.Stopped needs canvas.Store | Scheduler | io.Stdout {
 	let outputs = sync.NewRef[[]canvas.Output]([]canvas.Output{})
 	let a = actor.StartMachine(machines.Start(window.App{}, pic), 8, func(o canvas.Output) {
@@ -68,8 +58,6 @@ func Scene(pic canvas.Picture, name string, lines Seq[string], clock time.Manual
 	a.Stop()
 }
 
-// Act is the window's step of a tool signal: a pointer event on the
-// picture, a toolbar press, or a key.
 func Act(s canvas.Signal) ui.Act {
 	match s {
 	case canvas.Down as d:
@@ -93,7 +81,6 @@ func Act(s canvas.Signal) ui.Act {
 	}
 }
 
-// Reported is the line of a tool's output, as Play writes it.
 func Reported(c canvas.Canvas, o canvas.Output) string {
 	match o {
 	case canvas.Added as a:
@@ -112,8 +99,6 @@ func Reported(c canvas.Canvas, o canvas.Output) string {
 	}
 }
 
-// Texts is the values of the screen's text nodes in tree order, leaving
-// out the captions inside buttons.
 func Texts(shapes []ui.Shape[canvas.Signal]) []string {
 	let mut out = []string{}
 	for s in shapes {

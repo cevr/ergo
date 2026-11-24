@@ -1,24 +1,7 @@
-// The kept layout tree. A Driver keeps one layout.Tree across passes and
-// changes it where a pass's ops changed the window's tree: a node an
-// Insert added gets a box, a Remove takes its box out, and the children of
-// each parent an op touched are styled again and put in order, a style
-// set only where it differs. The kernel then lays out again only the boxes
-// whose style or children changed and those around them up to the root
-// (layout.Work counts them), and keeps what Measure said of each text.
-//
-// The tree built anew at every paint, as the driver did before, stays
-// selectable as the reference (Reference); Check builds it beside the kept
-// one at every paint and keeps the first box where they differ (Differs),
-// which hostagree and stars-gui's -check turn into a failing line.
-
 import arena
 import ui
 import ui/layout
 
-// keep changes the kept tree by one pass's ops, which show has already
-// applied to the window's tree: the boxes of new nodes, the style and
-// order of the children of every parent an op touched. A Remove's box
-// went out in drop.
 func keep[S, E, D, F](d mut Driver[S, E, D, F], ops []ui.Op[E]) needs go.Foreign {
 	let mut touched = Map[ui.Id[E], bool]{}
 	for op in ops {
@@ -35,11 +18,9 @@ func keep[S, E, D, F](d mut Driver[S, E, D, F], ops []ui.Op[E]) needs go.Foreign
 				touched[p.Value] = true
 			case None:
 			}
-			// A list's First places its rows.
 			touched[x.Id] = true
 		case ui.Remove[E]:
 		case ui.Define:
-			// A look's definition lays nothing out (look.ergo).
 		}
 	}
 	let line = lineHeight(d.metrics, textSize)
@@ -48,8 +29,6 @@ func keep[S, E, D, F](d mut Driver[S, E, D, F], ops []ui.Op[E]) needs go.Foreign
 	}
 }
 
-// keepKids styles p's children again and puts them in p's order: from the
-// first child whose place changed, each is appended to p in turn.
 func keepKids[S, E, D, F](d mut Driver[S, E, D, F], p ui.Id[E], line float32) {
 	match d.nodes.Get(p) {
 	case Some[held[E]]:
@@ -75,7 +54,6 @@ func keepKids[S, E, D, F](d mut Driver[S, E, D, F], p ui.Id[E], line float32) {
 			let n = boxFor(d, k)
 			restyle(d, n, styleIn(list, i, h.Value.node, line))
 			if i >= from {
-				// A layer hangs from the window's box (UG4).
 				layout.Append(&d.tree, if isLayer(h.Value.node) { d.top } else { into }, n) catch {
 				case arena.Stale:
 				}
@@ -93,8 +71,6 @@ func keepKids[S, E, D, F](d mut Driver[S, E, D, F], p ui.Id[E], line float32) {
 	d.lkids[p] = kids
 }
 
-// boxFor is id's box in the kept tree, a new one if it has none yet (the
-// root's is the window's).
 func boxFor[S, E, D, F](d mut Driver[S, E, D, F], id ui.Id[E]) layout.Id {
 	if id == d.root {
 		return d.top
@@ -109,8 +85,6 @@ func boxFor[S, E, D, F](d mut Driver[S, E, D, F], id ui.Id[E]) layout.Id {
 	}
 }
 
-// restyle gives box n the style s, unless it has it: setting a style
-// forgets what the kernel computed around the box.
 func restyle[S, E, D, F](d mut Driver[S, E, D, F], n layout.Id, s layout.Style) {
 	let now = layout.StyleOf(&d.tree, n) catch {
 	case arena.Stale:
@@ -123,7 +97,6 @@ func restyle[S, E, D, F](d mut Driver[S, E, D, F], n layout.Id, s layout.Style) 
 	}
 }
 
-// listOf is p's node when it is a list, whose rows it places.
 func listOf[S, E, D, F](d mut Driver[S, E, D, F], p ui.Id[E]) Option[ui.RowsNode] {
 	match d.nodes.Get(p) {
 	case Some[held[E]] as h:
@@ -138,10 +111,6 @@ func listOf[S, E, D, F](d mut Driver[S, E, D, F], p ui.Id[E]) Option[ui.RowsNode
 	}
 }
 
-// styleIn is how node, the i-th child of a parent, lays out: its own
-// style, and a list's row is out of the flow, at its index's place below
-// the list's top (from the list's First), as wide as the list and one row
-// high.
 func styleIn[E](list Option[ui.RowsNode], i int, node ui.Node[E], line float32) layout.Style {
 	let mut st = styleOf(node, line)
 	match list {
@@ -152,15 +121,12 @@ func styleIn[E](list Option[ui.RowsNode], i int, node ui.Node[E], line float32) 
 		st.Height = layout.Px{Value: rh}
 	case None:
 	}
-	// A layer is out of the flow, at its own size, where placeLayers
-	// moves it (UG4).
 	if isLayer(node) {
 		st.Position = layout.Absolute{Left: 0, Top: 0}
 	}
 	st
 }
 
-// layerBase is the style layer l lays out in before placeLayers moves it.
 func layerBase[S, E, D, F](d mut Driver[S, E, D, F], l ui.Id[E], line float32) Option[layout.Style] {
 	match (d.lparent.Get(l), d.nodes.Get(l)) {
 	case (Some[ui.Id[E]] as p, Some[held[E]] as h):
@@ -175,12 +141,6 @@ func layerBase[S, E, D, F](d mut Driver[S, E, D, F], l ui.Id[E], line float32) O
 	}
 }
 
-// layOutKept lays the kept tree out at the window's size: the window's
-// box takes its size and insets, each list given room at the last paint
-// and each layer placed at it goes back to its own style, and after a
-// layout each list no taller than 0 is given the window's room below its
-// top (giveRoom), then each layer goes to its place, as the reference
-// does.
 func layOutKept[S, E, D, F](d mut Driver[S, E, D, F], line float32) {
 	restyle(d, d.top, rootStyle(d))
 	for l in stacked(d) {
@@ -223,7 +183,6 @@ func layOutKept[S, E, D, F](d mut Driver[S, E, D, F], line float32) {
 			}
 			d.work = d.work + layout.Work(d.tree)
 		}
-		// placeAll reads the driver beside the tree it moves layers in.
 		let mut t = d.tree
 		let w = placeAll(d, &t, d.top, d.lids)
 		d.tree = t
@@ -231,10 +190,6 @@ func layOutKept[S, E, D, F](d mut Driver[S, E, D, F], line float32) {
 	}
 }
 
-// giveRoom gives the list box l, when it laid out no taller than 0, the
-// window's room below its top, at least one row, as a list with no height
-// of its own fills the window under it. It is the style l had, when it
-// gave it room.
 func giveRoom(t mut layout.Tree, l layout.Id, height float32, row float32) Option[layout.Style] {
 	let b = boxOf(t, l)
 	if b.H > 0 {

@@ -11,8 +11,6 @@ import time
 
 let at = time.Unix(0, 0)
 
-// told is what an authority answered a push, as text both providers can
-// be compared by.
 func told(a replica.Authority[lease.Pool, lease.Cmd, lease.Event, lease.Refusal], m domain.Envelope[lease.Cmd]) string {
 	let r = a.Push(m) catch {
 	case replica.Unavailable as u:
@@ -35,10 +33,6 @@ func read(a replica.Authority[lease.Pool, lease.Cmd, lease.Event, lease.Refusal]
 	Some[Frame]{Value: f}
 }
 
-// loopback is a fresh lease authority served through std rpc on the
-// virtual clock c, for the clients allow takes, with long polls held up
-// to 30s. The request's wait for its call is one the clock sees, so a
-// held pull moves the time (runtime.md, Machines and actors 9.6).
 func loopback(allow own func(by replica.ClientID) bool, c testing.VirtualClock) Leases {
 	let a = server.Start[lease.Pool, lease.Cmd, lease.Event, lease.Refusal, lease.Refusal](source, server.Facts, 8)
 	let serve = Serve(a, allow, 30s)
@@ -51,10 +45,6 @@ func loopback(allow own func(by replica.ClientID) bool, c testing.VirtualClock) 
 
 let nothing = replica.Delta[lease.Event, lease.Refusal]{From: 0, Records: []domain.Recorded[replica.Fact[lease.Event, lease.Refusal]]{}}
 
-// LongPollHolds: through std rpc, a pull with nothing new is held until
-// the wait passes and is then an empty delta; a push during the hold
-// answers it at once, with the record; a pull that has something new is
-// answered at once.
 test LongPollHolds {
 	let c = testing.NewVirtualClock(0)
 	let l = loopback(everyone, c)
@@ -93,9 +83,6 @@ test LongPollHolds {
 	assert c.Now() == before
 }
 
-// IdleCostsOneCallPerWait: the pull loop over an idle log, through std
-// rpc, makes one call per held wait, never a loop of empty frames: four
-// calls take four waits.
 test IdleCostsOneCallPerWait {
 	let c = testing.NewVirtualClock(0)
 	let l = loopback(everyone, c)
@@ -114,9 +101,6 @@ test IdleCostsOneCallPerWait {
 	assert c.Now().Sub(start) == 120s
 }
 
-// RefusedClientNeedsSignIn: a client the authority's allow refuses is
-// shown as needing a sign-in, by the push loop and by the pull loop; never
-// as offline, which a retry would end. Another client is not refused.
 test RefusedClientNeedsSignIn {
 	let c = testing.NewVirtualClock(0)
 	let l = loopback(func(by replica.ClientID) bool { by != replica.ClientID("b") }, c)

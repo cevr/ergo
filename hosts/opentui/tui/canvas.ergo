@@ -1,36 +1,20 @@
-// A canvas's paint list (ui.Canvas, H5c) drawn as a picture of pixels, two
-// to a cell each way, which the screen supersamples into quadrant blocks.
-// Paths are flattened to straight lines under the transforms in effect; a
-// fill covers the pixels whose centres the path holds under the nonzero
-// rule; a stroke is a fill of one quad a segment, the width wide in the
-// space it was drawn in; a clip is the box around its transformed
-// rectangle. Colors blend source over.
-
 import math
 import ui
 
-// pt is a point.
 type pt { X float64, Y float64 }
 
-// area is a box of pixels: x0, y0 inside, x1, y1 past it.
 type area { x0 float64, y0 float64, x1 float64, y1 float64 }
 
-// pushed is what a PopPaint undoes: the transform and the clip before it.
 type pushed { was ui.Affine, clip area }
 
-// picture is pixels being painted: rows of w RGBA pixels.
 type picture { px []byte, w int }
 
-// crossing is where a contour's edge crosses a scan line, and which way.
 type crossing { x float64, wind int }
 
-// curveSteps is how many lines a quadratic or cubic segment becomes.
 let curveSteps = 16
 
-// pixelsAcross is the picture's pixels across a canvas of width DIPs.
 func pixelsAcross(width ui.Length, unit float64) int { 2 * int(math.Ceil(Cells(width, unit))) }
 
-// drawCanvas gives the canvas's scene node n its picture.
 func drawCanvas[S, E, D, F](d mut Driver[S, E, D, F], n int, x ui.CanvasNode) needs go.Foreign {
 	let c = d.options.Cell
 	let w = pixelsAcross(x.Width, c.W)
@@ -38,9 +22,6 @@ func drawCanvas[S, E, D, F](d mut Driver[S, E, D, F], n int, x ui.CanvasNode) ne
 	d.s.SetPixels(n, w, Raster(x.Paint, w, h, 2.0/c.W, 2.0/c.H))
 }
 
-// Raster is the picture of ops, w by h RGBA pixels (four bytes each, rows
-// top down), where a DIP is sx pixels across and sy down; pixels nothing
-// paints are transparent.
 func Raster(ops []ui.PaintOp, w int, h int, sx float64, sy float64) []byte {
 	let mut pic = picture{px: []byte{}, w: w}
 	if w > 0 && h > 0 {
@@ -67,9 +48,6 @@ func Raster(ops []ui.PaintOp, w int, h int, sx float64, sy float64) []byte {
 			let (lo, hi) = bounds(flatten(ui.RectPath(x.X, x.Y, x.W, x.H), m))
 			clip = area{x0: fmax(clip.x0, lo.X), y0: fmax(clip.y0, lo.Y), x1: fmin(clip.x1, hi.X), y1: fmin(clip.y1, hi.Y)}
 		case ui.ImageOp:
-			// The terminal decodes no image source yet: an image paints
-			// nothing (follow-up OT-IMAGE: decode Src and blend its pixels
-			// into the picture as fill does).
 		case ui.PopPaint:
 			if len(stack) > 0 {
 				let top = stack[len(stack)-1]
@@ -82,8 +60,6 @@ func Raster(ops []ui.PaintOp, w int, h int, sx float64, sy float64) []byte {
 	pic.px
 }
 
-// quad is the stroke of the line from p to q, half wide on each side, in
-// the space p and q are in, under m.
 func quad(p pt, q pt, half float64, m ui.Affine) []pt {
 	let dx = q.X - p.X
 	let dy = q.Y - p.Y
@@ -96,8 +72,6 @@ func quad(p pt, q pt, half float64, m ui.Affine) []pt {
 	[]pt{apply(m, p.X+nx, p.Y+ny), apply(m, q.X+nx, q.Y+ny), apply(m, q.X-nx, q.Y-ny), apply(m, p.X-nx, p.Y-ny)}
 }
 
-// fill paints with color the pixels inside clip whose centres the
-// contours cs hold under the nonzero rule.
 func fill(pic mut picture, cs [][]pt, color ui.Color, clip area) {
 	if len(cs) == 0 || color.A == 0 {
 		return
@@ -122,7 +96,6 @@ func fill(pic mut picture, cs [][]pt, color ui.Color, clip area) {
 		for i in 0..len(xs) {
 			wind = wind + xs[i].wind
 			if wind != 0 && i+1 < len(xs) {
-				// The pixels whose centres lie in [xs[i].x, xs[i+1].x).
 				let from = int(fmax(math.Ceil(xs[i].x-0.5), clip.x0))
 				let to = int(fmin(math.Ceil(xs[i+1].x-0.5), clip.x1))
 				for x in from..to {
@@ -133,7 +106,6 @@ func fill(pic mut picture, cs [][]pt, color ui.Color, clip area) {
 	}
 }
 
-// blend puts color over the pixel at byte i.
 func blend(p mut picture, i int, c ui.Color) {
 	let a = int(c.A)
 	let under = int(p.px[i+3])
@@ -150,7 +122,6 @@ func blend(p mut picture, i int, c ui.Color) {
 	p.px[i+3] = byte(a + under*(255-a)/255)
 }
 
-// insert puts c into xs, which is in order of x.
 func insert(xs []crossing, c crossing) []crossing {
 	let mut out = xs.Append(c)
 	let mut i = len(out) - 1
@@ -163,7 +134,6 @@ func insert(xs []crossing, c crossing) []crossing {
 	out
 }
 
-// compose is outer after inner: a point goes through inner, then outer.
 func compose(o ui.Affine, i ui.Affine) ui.Affine {
 	ui.Affine{
 		A: o.A*i.A + o.C*i.B,
@@ -177,8 +147,6 @@ func compose(o ui.Affine, i ui.Affine) ui.Affine {
 
 func apply(m ui.Affine, x float64, y float64) pt { pt{X: m.A*x + m.C*y + m.E, Y: m.B*x + m.D*y + m.F} }
 
-// flatten is path's contours as lines under m, each from its MoveTo; a
-// ClosePath ends its contour at the contour's first point.
 func flatten(path ui.Path, m ui.Affine) [][]pt {
 	let mut out = [][]pt{}
 	let mut cur = []pt{}
@@ -227,7 +195,6 @@ func flatten(path ui.Path, m ui.Affine) [][]pt {
 	out
 }
 
-// bounds is the box around every point of cs.
 func bounds(cs [][]pt) (pt, pt) {
 	let mut lo = pt{X: 0, Y: 0}
 	let mut hi = pt{X: 0, Y: 0}

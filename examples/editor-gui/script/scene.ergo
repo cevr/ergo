@@ -1,18 +1,3 @@
-// A scene: the editor's window on ui.TestHost, driven by the same script
-// lines as Play, the way a user drives it. type commits its text to the
-// window's text input at once, as a host's text-input client does;
-// enter, back, del, the moves, escape and the shortcuts are keys (a move
-// of N is N presses: up 3 is three presses of the up arrow, each keeping
-// the column of the line it leaves); select, find, next, undo, redo and
-// save press their buttons; replace TEXT writes the replacement field
-// and presses replace; copy and paste are Ctrl+C and Ctrl+V, cut its
-// button; click ROW COL presses the page where that row and column's
-// caret is drawn. After each line the host settles: a save or a clipboard
-// task the view asked for runs, and its end comes back. show writes the
-// window's text lines (the status line and the lines around the caret,
-// as Play's show writes the frame); shot writes the whole screen with the
-// page's paint list.
-
 import actor
 import ergo.local/prototype/examples/editorgui/edit
 import ergo.local/prototype/examples/editorgui/piece
@@ -24,8 +9,6 @@ import sync
 import time
 import ui
 
-// Scene opens the window on text, named name, saving through store and
-// copying and pasting through clip, and plays lines.
 func Scene(text string, name string, store edit.Store, clip ui.Clipboard, lines Seq[string], clock time.Manual) fails ui.BadPatch | actor.Stopped needs Scheduler | io.Stdout {
 	let notes = sync.NewRef[[]screen.Note]([]screen.Note{})
 	let a = actor.StartMachine(machines.Start(screen.App{}, screen.Opening{Text: text, Name: name}), 8, func(n screen.Note) {
@@ -78,10 +61,6 @@ func Scene(text string, name string, store edit.Store, clip ui.Clipboard, lines 
 	a.Stop()
 }
 
-// PressAt is a press on the page where the caret of row and column of s's
-// window is drawn (edit.PointAt): the point a user aims at, which the
-// view's hit test (ui.OffsetAt) takes back to the offset. A desktop
-// window's scene presses the same point.
 func PressAt(s edit.State, row int, col int) ui.Act {
 	let d = edit.DocOf(s)
 	let (from, to) = screen.Shown(d)
@@ -90,7 +69,6 @@ func PressAt(s edit.State, row int, col int) ui.Act {
 	ui.PointOn{Label: "page", Pointer: ui.PointerEvent{Pointer: ui.MousePointer, Phase: ui.Down, X: float64(k.X), Y: float64(k.Top + k.Height/2.0), Zone: None}}
 }
 
-// Acts is the window's steps of an editor signal.
 func Acts(sig edit.Signal) []ui.Act {
 	match sig {
 	case edit.Type as t:
@@ -155,8 +133,6 @@ func key(name string, ctrl bool) ui.Act {
 	ui.KeyIn{Press: ui.KeyPress{Name: name, Mods: ui.Mods{Shift: false, Ctrl: ctrl, Alt: false, Meta: false}}}
 }
 
-// Texts is the values of the screen's text nodes in tree order, leaving
-// out the captions inside buttons.
 func Texts(shapes []ui.Shape[screen.Signal]) []string {
 	let mut out = []string{}
 	for s in shapes {

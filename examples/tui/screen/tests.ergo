@@ -1,5 +1,3 @@
-// A frame's bytes. `ergo test` runs the frame law.
-
 import tui/picker
 
 test AFrameOfEachMode {

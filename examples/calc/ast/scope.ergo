@@ -1,10 +1,7 @@
-// Scope is the variables in scope, innermost first, each with its type.
-// It is a list of values, so an inner scope never changes an outer one.
 type Scope = Top | Bound{Name string, T Type, Outer Scope}
 
 type Top {}
 
-// Lookup is the type of the innermost variable name in s.
 func Lookup(s Scope, name string) Option[Type] {
 	let mut at = s
 	for {
@@ -20,8 +17,6 @@ func Lookup(s Scope, name string) Option[Type] {
 	}
 }
 
-// NamesOf is the names in s whose innermost binding has type t, innermost
-// first.
 func NamesOf(s Scope, t Type) []string {
 	let mut out = []string{}
 	let mut seen = Map[string, bool]{}

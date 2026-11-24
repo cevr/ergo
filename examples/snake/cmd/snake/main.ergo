@@ -1,11 +1,3 @@
-// snake is the snake game on a terminal. By default it reads one line of
-// keys per tick from standard input, so a game replays from a file; with
-// -live it ticks every -tick milliseconds on the host's clock and reads
-// keys as they come, a line at a time. The food is drawn from a Random
-// seeded with -seed, so one seed and one input play one game. This binary
-// is the only place that chooses the providers: the host's standard
-// streams, clock and arguments, and the seeded Random.
-
 import flag
 import snake/game
 import io
@@ -22,7 +14,6 @@ let widthFlag = flag.Int("width", 10, "the board's width in cells")
 let heightFlag = flag.Int("height", 8, "the board's height in cells")
 let set = flag.Set{Name: "snake", Usage: "keys: b begins, w a s d turn, p pauses, q quits", Flags: []flag.Flag{seedFlag, liveFlag, tickFlag, widthFlag, heightFlag}, Args: []flag.ArgSpec{}}
 
-// run plays one game on args and prints its score.
 func run(args []string) fails os.Exit needs io.Stdin | io.Stdout | Scheduler {
 	let v = flag.Parse(set, args) catch {
 	case err:

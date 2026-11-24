@@ -1,12 +1,3 @@
-// logstat sums up web server access logs: it reads the files it is
-// given, or standard input, and writes how many requests there were,
-// their status classes, the percentiles of the time they took and the
-// top paths (or addresses, statuses or methods). A line it cannot read
-// is told on standard error with its file, line and column, and the
-// rest is still read. Package access is the log's domain, stats the
-// arithmetic and report the summary. This binary is the only place that
-// chooses the providers: the host's streams, files and arguments.
-
 import flag
 import fs
 import fstest
@@ -28,11 +19,8 @@ let set = flag.Set{
 	Args:  []flag.ArgSpec{filesArg},
 }
 
-// Batch is what reading one log gave: its requests, and how many of its
-// lines could not be read.
 type Batch { Requests []access.Request, Bad int }
 
-// read reads the log on io.Stdin, which is named name in what it tells.
 func read(name string) Batch needs io.Stdin | io.Stderr {
 	let mut reqs = []access.Request{}
 	let mut bad = 0
@@ -53,7 +41,6 @@ func read(name string) Batch needs io.Stdin | io.Stderr {
 	Batch{Requests: reqs, Bad: bad}
 }
 
-// readFile reads the log in the file path.
 func readFile(path string) Batch fails os.Exit needs fs.Files | io.Stderr {
 	let text = fs.Files.ReadFile(path) catch {
 	case fs.NotFound:
@@ -68,8 +55,6 @@ func readFile(path string) Batch fails os.Exit needs fs.Files | io.Stderr {
 	}
 }
 
-// key is the report.Key that the -by value names. The flag admits only
-// report.Keys, so None cannot happen.
 func key(name string) report.Key {
 	match report.KeyNamed(name) {
 	case Some as k:
@@ -115,9 +100,6 @@ func main() fails os.Exit needs Ambient {
 		try run(os.Process.Args())
 	}
 }
-
-// The tests run run over scripted input, a Recorder and an fstest.Memory
-// of two logs and a directory, with no host.
 
 func ran(args []string, input string) string fails fs.NotFound | fs.Denied | fs.Failed {
 	let disk = fstest.NewMemory()

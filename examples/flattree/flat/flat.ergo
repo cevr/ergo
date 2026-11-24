@@ -1,47 +1,12 @@
-// Package flat reads JSON into a flat tree in the data-oriented form of
-// Yuku's AST and Zig's, on the dense stores (package dense):
-//
-//   - every value is named by a 4-byte dense.ID[Node] and kept in three
-//     hand columns: a kind byte and two uint32 operands, 9 bytes with no
-//     pointer, so the collector never scans them;
-//   - the items of the arrays are runs of one dense.Pool of ids, and the
-//     members of the objects are runs of a second pool of Members;
-//   - a number, and a string with no escape and only ASCII, is a span of
-//     the source; every key, and every string with an escape, is interned
-//     in Keys, so two members name one key exactly when their key ids are
-//     equal;
-//   - children are put before their parent, so a child's id is less than
-//     its parent's: the tree has no cycle by construction, and a pass in
-//     id order sees every child before its parent (StatsOf).
-//
-// A reader matches on a View, a small union, so every read is an
-// exhaustive match. Parse returns a document with a root or the failure
-// package tree gives at the same byte.
-// The laws hold the flat tree to package tree, the plain twin.
-
 import flattree/dense
 import flattree/tree
 import slices
 import strings
 
-// Key is a row of interned text: a key, or a string with an escape.
 type Key { Text string }
 
-// Node is the tag of a tree's values. A Count gives their ids, and the
-// columns kind, a and b of Tree hold the values. (A Table of a row with
-// no bytes would grow its slice on every Put: Go's append of a
-// zero-size element always takes its slow path.)
 type Node {}
 
-// cell is one value's columns together: its kind, and what a and b hold
-// for it.
-//
-//	kNumber        the span of the source: offset a, b bytes long
-//	kSpan          a string, the same span form
-//	kText          a string: the interned text of index a
-//	kArray         its items: the run of index a of arrays
-//	kObject        its members: the run of index a of objects
-//	kNull, kFalse, kTrue  nothing
 type cell { kind uint8, a uint32, b uint32 }
 
 let kNull = uint8(0)
@@ -53,22 +18,15 @@ let kText = uint8(5)
 let kArray = uint8(6)
 let kObject = uint8(7)
 
-// Member is a key and its value, in the order of the text.
 type Member { Key dense.ID[Key], Value dense.ID[Node] }
 
-// Keys interns text: one id per distinct text. Until std dense has
-// Strings (DOD DN2) it is a Map from the text to its id and a table of
-// the texts.
 type Keys { ids Map[string, dense.ID[Key]], texts dense.Table[Key] }
 
-// Tree is a document read flat. Its fields are the package's: a reader
-// goes through Root, ViewOf, KeyText and the printers.
 type Tree {
 	data rows,
 	root dense.ID[Node],
 }
 
-// rows is the scratch builder. Only Parse seals it with a root.
 type rows {
 	src     string,
 	ids     dense.Count[Node],
@@ -83,8 +41,6 @@ type rows {
 }
 
 func empty(src string) rows {
-	// About one value per 6 bytes of a typical document, as the control
-	// sizes its columns; a column grows past it as a slice does.
 	let n = len(src)/6 + 8
 	rows{
 		src:     src,
@@ -100,13 +56,10 @@ func empty(src string) rows {
 	}
 }
 
-// Root is the document's value: the last row put.
 func Root(t Tree) dense.ID[Node] { t.root }
 
-// Size is the count of the tree's values.
 func Size(t Tree) int { dense.Total(t.data.ids) }
 
-// intern is the id of text in t's keys, put there when it is new.
 func intern(t mut rows, text string) dense.ID[Key] {
 	match t.keys.ids.Get(text) {
 	case Some[dense.ID[Key]] as id:
@@ -118,13 +71,10 @@ func intern(t mut rows, text string) dense.ID[Key] {
 	}
 }
 
-// Lookup is the id of text when t has interned it.
 func Lookup(t Tree, text string) Option[dense.ID[Key]] { t.data.keys.ids.Get(text) }
 
-// KeyText is the text of an interned id.
 func KeyText(t Tree, id dense.ID[Key]) string { dense.At(t.data.keys.texts, id).Text }
 
-// put adds a value and returns its ID.
 func put(t mut rows, r cell) dense.ID[Node] {
 	let id = dense.Next(&t.ids)
 	dense.Push(&t.kind, r.kind)
@@ -145,7 +95,6 @@ func putObject(t mut rows, members []Member) dense.ID[Node] {
 	put(t, cell{kind: kObject, a: uint32(at), b: 0})
 }
 
-// View is a value as a reader sees it.
 type View =
 	| Null{}
 	| Bool{B bool}
@@ -154,9 +103,6 @@ type View =
 	| Array{Items []dense.ID[Node]}
 	| Object{Members []Member}
 
-// ViewRoundTrips: the view of an encoded value is the value, for every
-// variant: the leaves of words, a number, an array of the leaves and an
-// object of the words as keys over the leaves.
 law ViewRoundTrips(words []string, digits int) {
 	let src = "\(if digits < 0 { -digits } else { digits })"
 	let mut t = empty(src)
@@ -187,7 +133,6 @@ law ViewRoundTrips(words []string, digits int) {
 	true
 }
 
-// same reports whether two views are one.
 func same(a View, b View) bool {
 	match (a, b) {
 	case (Null, Null):
@@ -223,9 +168,6 @@ func same(a View, b View) bool {
 	}
 }
 
-// encode puts the value v views and is its id. Every id in an Array or
-// an Object must be a value of t, and every key a key of t: they are its
-// children, so they come first.
 func encode(t mut rows, v View) dense.ID[Node] {
 	match v {
 	case Null:
@@ -244,7 +186,6 @@ func encode(t mut rows, v View) dense.ID[Node] {
 	}
 }
 
-// ViewOf is the value id names.
 func ViewOf(t Tree, id dense.ID[Node]) View { viewOf(t.data, id) }
 
 func viewOf(t rows, id dense.ID[Node]) View {
@@ -271,15 +212,12 @@ func viewOf(t rows, id dense.ID[Node]) View {
 	Object{Members: dense.List(t.members, dense.At(t.objects, dense.IDOf(t.objects, int(r.a))))}
 }
 
-// cellAt is the columns of id.
 func cellAt(t rows, id dense.ID[Node]) cell {
 	cell{kind: dense.Of(t.kind, id), a: dense.Of(t.a, id), b: dense.Of(t.b, id)}
 }
 
-// NumberText is the text of the number n views.
 func NumberText(t Tree, n Number) string { strings.Slice(t.data.src, n.At, n.At+n.Len) }
 
-// ToTree is the value at id as package tree's Value.
 func ToTree(t Tree, id dense.ID[Node]) tree.Value {
 	match ViewOf(t, id) {
 	case Null:
@@ -305,9 +243,6 @@ func ToTree(t Tree, id dense.ID[Node]) tree.Value {
 	}
 }
 
-// StatsOf is the stats of t's document in one pass over its rows in id
-// order: a child comes before its parent, so its depth is known when the
-// parent's is taken.
 func StatsOf(t Tree) tree.Stats {
 	let data = t.data
 	let n = dense.Total(data.ids)

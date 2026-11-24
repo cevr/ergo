@@ -1,17 +1,3 @@
-// editor-gui is a text editor with undo: a piece table, a caret, a
-// selection, find and replace, and an undo log of inverse edits. This
-// stage is its model and its headless driver: a script of commands on
-// standard input, and the frames a window would show, as text.
-//
-//	editor-gui gen [-seed S] [-n N]   write a text of N lines
-//	editor-gui edit FILE              play the script on standard input
-//	editor-gui scene FILE             play it on the window's view, on
-//	                                  ui.TestHost
-//
-// A FILE that does not exist is a new, empty document; save writes it.
-// This binary is the only place that chooses the providers: the host's
-// files for the documents, a seeded generator for gen.
-
 import actor
 import ergo.local/prototype/examples/editorgui/edit
 import ergo.local/prototype/examples/editorgui/files
@@ -25,7 +11,6 @@ import slices
 import time
 import ui
 
-// Usage is the text of a usage failure.
 let Usage = "usage: editor-gui gen [-seed S] [-n N] | editor-gui edit FILE | editor-gui scene FILE"
 
 let seedFlag = flag.Int("seed", 1, "the seed of the text")
@@ -36,8 +21,6 @@ let genSet = flag.Set{Name: "editor-gui gen", Usage: "", Flags: []flag.Flag{seed
 let editSet = flag.Set{Name: "editor-gui edit", Usage: "", Flags: []flag.Flag{}, Args: []flag.ArgSpec{fileArg}}
 let sceneSet = flag.Set{Name: "editor-gui scene", Usage: "", Flags: []flag.Flag{}, Args: []flag.ArgSpec{fileArg}}
 
-// run is editor-gui on args; a window's saves go to store, and its
-// copies and pastes to clip.
 func run(args []string, store edit.Store, clip ui.Clipboard) fails os.Exit needs edit.Store | ui.Clipboard | io.Stdout | io.Stdin {
 	if len(args) == 0 {
 		return os.Exit{Code: 2, Message: Usage}
@@ -86,7 +69,6 @@ func run(args []string, store edit.Store, clip ui.Clipboard) fails os.Exit needs
 	}
 }
 
-// open is the name v names and its document's text.
 func open(v flag.Values) (string, string) fails os.Exit needs edit.Store {
 	let name = match fileArg.Get(v) {
 	case Some[string] as a:

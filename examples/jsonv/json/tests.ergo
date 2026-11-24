@@ -1,14 +1,6 @@
-// The layer's tests: examples. The laws run under ergo test, over drawn
-// trees whose strings hold quotes, backslashes, control bytes and invalid
-// UTF-8. The grammar and the escapes are std json's, and its laws hold
-// them; these tests hold what jsonv adds: the printers' layout, Get, the
-// depth limit and the place a failure names.
-
 import json
 import strings
 
-// failure is the text and position of the failure of Parse(text), or
-// "ok".
 func failure(text string) string {
 	let _ = Parse(text) catch {
 	case json.Malformed as err:
@@ -58,8 +50,6 @@ test LastKeyWins {
 	}
 }
 
-// A failure names its line and column, and std's reason names the byte
-// it did not expect.
 test FailuresNameTheirPlace {
 	assert failure("[1,]") == "1:4: an unexpected \"]\" where a value belongs"
 	assert failure("[1]\n x") == "2:2: text after the value"
@@ -71,8 +61,6 @@ test DepthIsLimited {
 	assert failure("["+deep+"]") == "1:\(MaxDepth + 1): nesting deeper than MaxDepth \(MaxDepth)"
 }
 
-// Prefixes of a valid text: every proper prefix of a compact array or
-// object fails, and never past its end.
 test PrefixesFail(t Tree) {
 	let text = Compact(json.Array{Items: []json.Value{try Lawful(t)}})
 	for n in 0..len(text) {
@@ -86,8 +74,6 @@ test PrefixesFail(t Tree) {
 	}
 }
 
-// The printer escapes a quote, a backslash, a control
-// byte and DEL; invalid UTF-8 prints as U+FFFD.
 test QuotedEscapes {
 	assert Quoted("\"\\\u0001\u007f\xff") == "\"\\\"\\\\\\u0001\\u007f\ufffd\""
 }

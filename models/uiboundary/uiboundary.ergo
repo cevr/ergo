@@ -1,92 +1,24 @@
-// The package uiboundary is the design model of typed boundaries in std ui
-// (corpus-wave plan.md section 19, unit H8), checked by
-// `ergo test models/uiboundary`: a breadth-first search of every state in
-// a small scope. It models the loop's side of one component of std ui
-// (stdlib.md, UI: a view writes into a frame; a load's result is a signal,
-// and the program keeps it in its machine state as a ui.Async):
-//
-//   func Profile(f *ui.Frame[Signal], s State) {
-//       ui.Load(f, key(s), fetch)                  // the load's owner
-//       Sibling(f)                                 // a ui.Field over a ui.NewDraft cell
-//       ui.Boundary(f) {
-//           ui.Text(f, "card")                     // written before the read
-//           let u = try ui.Await(s.User)           // the read: fails NotFound | ui.Pending
-//           Inner(f, u)                            // a ui.Field over a ui.NewDraft cell
-//       } catch {
-//       case ui.Pending: Spinner(f)
-//       case NotFound:   Missing(f)                // has a Retry button
-//       }
-//   }
-//
-// Status is s.User (Pend is ui.Loading). The actor and the host loop are
-// the loop model's (models/uiloop, unit H2m) and are one action here: Click
-// commits and publishes a state. Apply is Handle of an Arrived, which takes
-// a result only while Arrive holds. What this model adds: the boundary's
-// rollback, the cells on both sides of it, the retry, a load whose pass
-// stopped, and a defect in the body.
-//
-// Each action is a signal; an action that is not enabled is Ignore.
-//
-// Invariants (laws of Design, each `always`):
-//   - NoStale: a read gives the current epoch's result, never an older one's;
-//   - NoPartial, BodyIffOk: the body is on screen whole or not at all;
-//   - SiblingRenders, SiblingKeeps: the granularity law. The sibling renders
-//     in every frame, whatever the boundary shows, and shows its cell;
-//   - InnerKeeps: a cell under the boundary survives a pending or failed
-//     pass and a retry;
-//   - SettledShowsOutcome: a settled screen shows the body or the failed
-//     arm, never the spinner;
-//   - CrashOnlyByDefect: a declared failure is the boundary's; only a
-//     defect is a crash.
-//
-// Mutants, each a machine whose law Breaks must hold (a shortest run to a
-// state where the invariant named is false):
-//   - ByKey: a result is matched by its key, not its epoch (NoStale);
-//   - NoRollback: a stopped pass leaves the node it emitted before the read
-//     (NoPartial);
-//   - DropCells: a rollback drops the cells under the boundary (InnerKeeps);
-//   - StopLoad: a rollback stops the load the discarded pass was waiting
-//     for (SettledShowsOutcome);
-//   - WholeComponent: a pending read hides the whole component, which is
-//     React's granularity (SiblingRenders);
-//   - FailCrashes: a declared failure is treated as a defect
-//     (CrashOnlyByDefect).
-//
-// Witnesses (laws of Design, each `sometimes`), so the invariants are not
-// vacuous: the body is shown; the failed arm is shown; a retry was made; a
-// cell under the boundary was written; a crash; a cell written under the
-// boundary before a failure shows that value again after the retry; and
-// the spinner shows while the sibling holds a typed value.
-//
-// The scope: 3 clicks, 2 writes of each cell, 2 retries, so 6 epochs. It
-// is the claim: "proved" means proved in this scope. The model has one
-// boundary; nested boundaries are the generated test's (plan.md 19.5).
-
 type Epoch = E0{} | E1{} | E2{} | E3{} | E4{} | E5{}
 
 type Outcome = Value{} | Failure{}
 
 type Act = Click{} | TypeSibling{} | TypeInner{} | Frame{} | FrameDefect{} | Finish{E Epoch, O Outcome} | Apply{E Epoch} | Retry{}
 
-// The scope.
 let MaxClicks = 3
 let MaxWrites = 2
 let MaxRetries = 2
 let Epochs = 6
 
-// What a read of the slot gives, and what the boundary shows.
 let Pend = 0
 let Ok = 1
 let Fail = 2
 
-// A load task, one per epoch.
 let NotStarted = 0
 let Running = 1
 let PostedOk = 2
 let PostedFail = 3
 let Gone = 4
 
-// The design and the mutants, as the argument of next.
 let NoMutant = 0
 let ByKeyMutant = 1
 let NoRollbackMutant = 2
@@ -95,13 +27,6 @@ let StopLoadMutant = 4
 let WholeComponentMutant = 5
 let FailCrashesMutant = 6
 
-// World is the model's state. Task and EpochKey have one element per epoch.
-// StatusEpoch is the epoch that gave Status, -1 while Pend. SibShown is the
-// sibling's shown value, -1 when the last frame did not render it; InShown
-// is the inner field's, -1 when the body is not on screen. Kind is what the
-// boundary shows: Pend (the spinner), Ok (the body), Fail (the failed arm).
-// Nodes is the body's nodes on screen: 0, or 2 (the card and Inner).
-// CellAtRetry is the inner cell's value at the last retry, -1 before one.
 type World {
 	Snap        int,
 	FrameWanted bool,
@@ -183,8 +108,6 @@ func world() World {
 	}
 }
 
-// stopped is the tasks after the task of epoch e is stopped: a running
-// task is gone; a posted result stays, for Apply to drop.
 func stopped(tasks []int, e int) []int {
 	if tasks[e] == Running {
 		return setInt(tasks, e, Gone)
@@ -192,10 +115,6 @@ func stopped(tasks []int, e int) []int {
 	tasks
 }
 
-// frame is one frame: ui.Load keeps or renews its epoch; the sibling
-// renders; the body runs to its read, which gives a value, ui.Pending or
-// the failure; the boundary discards the body's nodes and its catch shows
-// an arm.
 func frame(m int, w World) Option[World] {
 	if !w.FrameWanted || w.Crashed {
 		return None
@@ -261,25 +180,19 @@ func frame(m int, w World) Option[World] {
 	}}
 }
 
-// next is w after the action a under the mutant m (NoMutant is the design),
-// or None when a is not enabled.
 func next(m int, w World, a Act) Option[World] {
 	match a {
 	case Click:
-		// A signal commits a new state (the loop model's click, actor step
-		// and publish in one step).
 		if w.Crashed || w.Snap >= MaxClicks {
 			return None
 		}
 		Some[World]{Value: World{..w, Snap: w.Snap + 1, FrameWanted: true}}
 	case TypeSibling:
-		// The user types in the sibling field: a host event writes its cell.
 		if w.Crashed || w.SibShown < 0 || w.SibWrites >= MaxWrites {
 			return None
 		}
 		Some[World]{Value: World{..w, SibCell: w.SibCell + 1, SibWrites: w.SibWrites + 1, FrameWanted: true}}
 	case TypeInner:
-		// The inner field is on screen only while the body is.
 		if w.Crashed || w.InShown < 0 || w.InWrites >= MaxWrites {
 			return None
 		}
@@ -287,14 +200,11 @@ func next(m int, w World, a Act) Option[World] {
 	case Frame:
 		frame(m, w)
 	case FrameDefect:
-		// A frame whose body has a defect (a panic, not a declared failure):
-		// the crash view of H6a.
 		if !w.FrameWanted || w.Crashed {
 			return None
 		}
 		Some[World]{Value: World{..w, FrameWanted: false, Crashed: true, DefectSeen: true}}
 	case Finish as f:
-		// A load task finishes with a value or with its declared failure.
 		let e = epochIx(f.E)
 		if w.Task[e] != Running {
 			return None
@@ -307,8 +217,6 @@ func next(m int, w World, a Act) Option[World] {
 		}
 		Some[World]{Value: World{..w, Task: setInt(w.Task, e, posted)}}
 	case Apply as p:
-		// The main thread applies a posted result if it is the current
-		// epoch's, else drops it. ByKey: it compares keys.
 		let e = epochIx(p.E)
 		if w.Crashed || (w.Task[e] != PostedOk && w.Task[e] != PostedFail) {
 			return None
@@ -327,7 +235,6 @@ func next(m int, w World, a Act) Option[World] {
 		}
 		Some[World]{Value: World{..w, Task: tasks, Status: status, StatusEpoch: e, FrameWanted: true}}
 	case Retry:
-		// The failed arm's Retry: a new epoch of the same key.
 		if w.Crashed || w.Kind != Fail || w.Status != Fail || w.Retries >= MaxRetries || w.NextEpoch >= Epochs {
 			return None
 		}
@@ -362,8 +269,6 @@ func stepStopLoad(s World, a Act) Decision[World, string]       { stepWith(StopL
 func stepWholeComponent(s World, a Act) Decision[World, string] { stepWith(WholeComponentMutant, s, a) }
 func stepFailCrashes(s World, a Act) Decision[World, string]    { stepWith(FailCrashesMutant, s, a) }
 
-// The invariants.
-
 func noStale(w World) bool { w.StatusEpoch == -1 || w.StatusEpoch == w.LoadEpoch }
 
 func noPartial(w World) bool { w.Nodes == 0 || w.Nodes == 2 }
@@ -380,7 +285,6 @@ func innerKeeps(w World) bool {
 	w.InCell == w.InWrites && (w.FrameWanted || w.Crashed || w.InShown == -1 || w.InShown == w.InCell)
 }
 
-// settled: no frame is wanted, no load runs and no result waits.
 func settled(w World) bool {
 	if w.Crashed || w.FrameWanted {
 		return false
@@ -404,26 +308,20 @@ func spinnerForEver(w World) bool { !settledShowsOutcome(w) }
 func siblingHidden(w World) bool  { !siblingRenders(w) }
 func failureCrashed(w World) bool { !crashOnlyByDefect(w) }
 
-// The witnesses.
-
 func bodyShown(w World) bool      { w.Kind == Ok && w.Nodes == 2 }
 func failedArmShown(w World) bool { w.Kind == Fail && !w.Crashed }
 func retried(w World) bool        { w.Retries > 0 }
 func innerWritten(w World) bool   { w.InWrites > 0 }
 func crashed(w World) bool        { w.Crashed }
 
-// A cell written under the boundary before a failure shows that value
-// again after the retry.
 func cellBackAfterRetry(w World) bool {
 	w.CellAtRetry > 0 && w.Kind == Ok && w.InShown == w.CellAtRetry && !w.FrameWanted
 }
 
-// The spinner is shown while a sibling's cell holds a written value.
 func siblingTypedWhilePending(w World) bool {
 	w.Kind == Pend && w.SibShown > 0 && !w.FrameWanted
 }
 
-// The design keeps every invariant in the scope.
 type Design machine[World, Act] {
 	initial: world(),
 	step:    stepDesign,

@@ -1,8 +1,3 @@
-// Package repl is calc's line protocol: each line of standard input is
-// an expression, and each answer a line of standard output, or of
-// standard error when the line fails. Answer is pure but for the
-// Optimizer it is given; Run is the only function that reads and writes.
-
 import calc/ast
 import calc/eval
 import calc/opt
@@ -11,12 +6,6 @@ import calc/typing
 import io
 import strings
 
-// Answer is the line for the expression src: the expression the
-// Optimizer makes of it, its value and its type. The expression is
-// checked before it is optimized, so an optimizer sees only well-typed
-// expressions, which its laws are about. A checked expression, optimized
-// by a provider that keeps its laws, is neither Stuck nor Unset (laws
-// typing.Sound, opt.Optimizer.KeepsTheType): those are a defect.
 func Answer(src string) string fails syntax.Failure | typing.Failure | eval.DivByZero needs opt.Optimizer {
 	let e = try syntax.Parse(src)
 	let t = try typing.Check(e)
@@ -32,12 +21,8 @@ func Answer(src string) string fails syntax.Failure | typing.Failure | eval.DivB
 	"\(ast.Print(o)) = \(eval.Show(v)) : \(ast.TypeName(t))"
 }
 
-// Tally is how many expressions Run read, and how many failed.
 type Tally { Lines int, Failed int }
 
-// Run answers each line of io.Stdin. A blank line and a line that
-// starts with # are skipped. A failure is told on io.Stderr with its line
-// number, and the next line is read.
 func Run() Tally needs io.Stdin | io.Stdout | io.Stderr | opt.Optimizer {
 	let mut n = 0
 	let mut lines = 0
@@ -58,8 +43,6 @@ func Run() Tally needs io.Stdin | io.Stdout | io.Stderr | opt.Optimizer {
 	Tally{Lines: lines, Failed: failed}
 }
 
-// turn answers src on io.Stdout, and is "" then; or it is the text of
-// the failure. Each failure is named, with no case _.
 func turn(src string) string needs io.Stdout | opt.Optimizer {
 	let text = Answer(src) catch {
 	case syntax.BadChar as b:

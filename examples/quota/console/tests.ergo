@@ -1,11 +1,7 @@
-// The console's tests: space, the command reader and a day at the
-// console on a memory store (the law runs in laws.ergo).
-
 import quota/quota
 import quota/memory
 import strconv
 
-// reason is why text does not read, or "ok".
 func reason(text string) string {
 	let _ = ParseAll(text) catch {
 	case BadCommand as b:
@@ -14,7 +10,6 @@ func reason(text string) string {
 	"ok"
 }
 
-// console is the answers to text at a console on a fresh memory store.
 func console(text string) []string fails BadCommand | quota.Unavailable {
 	let cs = try ParseAll(text)
 	with context { quota.Store: memory.NewStore() } { try Serve(cs) }

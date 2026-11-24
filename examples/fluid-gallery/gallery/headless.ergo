@@ -5,8 +5,6 @@ import ergo.dev/fluid/web
 import html
 import ui
 
-// Specimens is the part trees a page draws (its buttons; a badge page's chips), in page order,
-// as one box: what both hosts draw of the page.
 func Specimens(r Route) part.Node[int] {
 	let mut kids = []part.Node[int]{}
 	match r {
@@ -25,9 +23,6 @@ func Specimens(r Route) part.Node[int] {
 	part.Box{Sem: part.Plain(), Skin: part.Bare(), Inline: false, Keys: []part.Binding[int]{}, Kids: kids}
 }
 
-// Headless is a page's specimens drawn on a std ui frame (the GUI host's tree, with no window):
-// the access tree ui holds, then whether the web's markup and the part tree give the same one
-// (as far as ui carries it).
 func Headless(r Route) string {
 	let tree = Specimens(r)
 	let mut f = ui.NewFrame[int]()

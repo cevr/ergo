@@ -1,5 +1,3 @@
-// The room's tests: examples (the laws run in laws.ergo).
-
 import time
 
 test JoinSayLeave {
@@ -10,7 +8,6 @@ test JoinSayLeave {
 	assert Members(try Apply(s, Leave{Name: "ada"})) == []string{"bob"}
 }
 
-// refusal is the name of the failure of sig in s, or "ok".
 func refusal(s State, sig Signal) string {
 	let _ = Apply(s, sig) catch {
 	case NameTaken as n:

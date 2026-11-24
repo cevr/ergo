@@ -1,27 +1,13 @@
-// Replay runs a scripted session: one memory connection and one client
-// task per client of the script, a server over them, and a driver that
-// takes one step at a time and waits for the room's answer to it, so a
-// session's log is the same on every run.
-
 import chat/server
 import queue
 import slices
 import task
 import time
 
-// Step is a step of a script: a client sends a line (its first line is
-// its name), the clock moves on, or a client hangs up.
 type Step = Speak{Client string, Line string} | Tick{By duration} | HangUp{Client string}
 
-// Session is what a replay saw: the room's log, one line per signal,
-// and the lines each client was sent, by client, in the order the
-// clients first spoke.
 type Session { Log []string, Clients []string, Received [][]string }
 
-// Replay runs steps on a server whose clock is clock, then hangs up every
-// client still connected, in order. The server's end of each connection
-// moves into the server's accept queue; the client's ends stay here, and
-// Replay's end releases them.
 func Replay(steps []Step, clock time.Manual) Session fails queue.Closed {
 	let mut names = []string{}
 	let mut conns = []Client{}
@@ -60,7 +46,6 @@ func Replay(steps []Step, clock time.Manual) Session fails queue.Closed {
 					continue
 				}
 				seen = seen.Append(try log.Pop())
-				// After its name, a "/quit" ends the client's task.
 				if sp.Line == "/quit" && named[k] {
 					hung[k] = true
 				}

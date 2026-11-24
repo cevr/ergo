@@ -1,25 +1,12 @@
-// Samples for the capture laws: trees that Check accepts, and texts that
-// a tree matches (witnesses), made from a seed.
-
-// labeler is a source and the number of the next group name, so the
-// groups of one tree have distinct names.
 type labeler { g source, next int }
 
-// CaptureSample is a tree of seed, at most four levels deep, that Check
-// accepts: its groups have distinct names (g0, g1, ...), and an operand
-// of a repeat that could match the empty text is followed by a leaf.
 func CaptureSample(seed int) Node {
 	let mut l = labeler{g: seeded(seed + 104729), next: 0}
 	l.ctree(4)
 }
 
-// Clashing is a tree with two groups of Name.
 type Clashing { Tree Node, Name string }
 
-// Clash is CaptureSample(seed) with one more group whose name an earlier
-// group has, and that name: put after the sample or in an Alt beside it,
-// or a pair of groups of one name when the sample has none. Check must
-// refuse it at the second group of the name.
 func Clash(seed int) Clashing {
 	let base = CaptureSample(seed)
 	let mut g = seeded(seed + 7)
@@ -38,7 +25,6 @@ func Clash(seed int) Clashing {
 	}
 }
 
-// ctree is a checked tree of at most depth levels.
 func ctree(l mut labeler, depth int) Node {
 	if depth <= 1 {
 		return l.g.leaf()
@@ -71,10 +57,6 @@ func ctree(l mut labeler, depth int) Node {
 	}
 }
 
-// solid is a checked tree that does not match the empty text and holds
-// at most one group that no other of its groups holds, so it can be the
-// operand of any repeat: two such groups go inside a new one, as in
-// (?<g4>(?<g2>a)(?<g3>b))*.
 func solid(l mut labeler, depth int) Node {
 	let mut t = l.ctree(depth)
 	if Nullable(t) {
@@ -88,11 +70,6 @@ func solid(l mut labeler, depth int) Node {
 	t
 }
 
-// Parallel is CaptureSample(seed) followed by a repeat that may run more
-// than once (Star, Plus or a Count to 2 or more) of two or three groups
-// side by side, and the names of those groups, in order. Check must refuse
-// it at that repeat, naming them. Wrapped is the same tree with the
-// repeat's operand inside one more group, entry, which Check accepts.
 func Parallel(seed int) Sided {
 	let mut l = labeler{g: seeded(seed + 31), next: 0}
 	let base = CaptureSample(seed)
@@ -115,8 +92,6 @@ func Parallel(seed int) Sided {
 	Sided{Tree: tree, Names: names, Wrapped: wrapped}
 }
 
-// repeatOf is of under a Star (kind 0), a Plus (kind 1), or else a Count
-// from min to max.
 func repeatOf(kind int, of Node, min int, max int) Node {
 	match kind {
 	case 0:
@@ -128,18 +103,13 @@ func repeatOf(kind int, of Node, min int, max int) Node {
 	}
 }
 
-// Sided is a tree with a repeat of the groups Names side by side, and
-// the same tree with those groups inside one group.
 type Sided { Tree Node, Names []string, Wrapped Node }
 
-// Witness is a text that n matches, of seed; n has no class that
-// matches no byte. Repeats take zero to two more copies than they must.
 func Witness(n Node, seed int) string {
 	let mut g = seeded(seed + 15485863)
 	g.word(n)
 }
 
-// word is a text that n matches.
 func word(g mut source, n Node) string {
 	match n {
 	case Empty:
@@ -172,7 +142,6 @@ func word(g mut source, n Node) string {
 	}
 }
 
-// copies is k texts that of matches, one after another.
 func copies(g mut source, of Node, k int) string {
 	let mut out = ""
 	for _ in 0..k {
@@ -181,8 +150,6 @@ func copies(g mut source, of Node, k int) string {
 	out
 }
 
-// classMember is a byte that k matches, as text: one of the alphabet when
-// k has one, else the first byte it has. k matches some byte.
 func classMember(g mut source, k Class) string {
 	let start = g.next(len(alphabet))
 	for d in 0..len(alphabet) {

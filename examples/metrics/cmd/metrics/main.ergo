@@ -1,16 +1,3 @@
-// metrics aggregates timestamped samples and raises rate-limited alerts.
-//
-//	metrics report WIDTH       tumbling windows of WIDTH ms: count, sum,
-//	                           min, max, p50 and p95
-//	metrics calendar UNIT      a line per day, week (from Monday) or month
-//	                           of the samples, in UTC: count and sum
-//	metrics alert THRESHOLD    alert when the mean of the last 10 s is above
-//	                           THRESHOLD, at most 2 alerts a minute
-//
-// Samples are "AT VALUE" lines on standard input, AT in Unix ms. This
-// binary is the only place that chooses the providers: the host's input
-// and arguments.
-
 import civil
 import io
 import metrics/alert
@@ -20,19 +7,14 @@ import strconv
 import strings
 import time
 
-// Usage is the text of a usage failure.
 let Usage = "usage: metrics report WIDTH | metrics calendar day|week|month | metrics alert THRESHOLD"
 
-// Policy is the alert rate: at most 2 alerts in any minute.
 let Policy = alert.Policy{Limit: 2, Window: 60000}
 
-// Smoothing is the width of the sliding window an alert reads.
 let Smoothing = int64(10000)
 
-// Command is what the arguments ask for.
 type Command = Report{Width int64} | Calendar{Unit civil.Unit} | Alert{Threshold float64}
 
-// Parse is the command of args.
 func Parse(args []string) Command fails os.Exit {
 	if len(args) != 2 {
 		return os.Exit{Code: 2, Message: Usage}
@@ -66,10 +48,8 @@ func Parse(args []string) Command fails os.Exit {
 	}
 }
 
-// Num is a value as the reports print it.
 func Num(x float64) string { strconv.FormatFloat(x, 'g', -1) }
 
-// ReportLines is a line per tumbling window of width over samples.
 func ReportLines(samples []series.Sample, width int64) []string fails series.BadWidth {
 	let mut out = []string{}
 	for b in try series.Tumbling(samples, width) {
@@ -84,8 +64,6 @@ func ReportLines(samples []series.Sample, width int64) []string fails series.Bad
 	out
 }
 
-// CalendarLines is a line per period of unit u over the days of samples:
-// its first and last day, count and sum.
 func CalendarLines(samples []series.Sample, u civil.Unit) []string {
 	let mut out = []string{}
 	match series.Days(samples) {
@@ -98,8 +76,6 @@ func CalendarLines(samples []series.Sample, u civil.Unit) []string {
 	out
 }
 
-// Checks is a signal per sample: a breach when the mean of the last
-// Smoothing ms is above threshold.
 func Checks(samples []series.Sample, threshold float64) []alert.Signal {
 	let mut w = series.NewSliding(Smoothing) catch {
 	case series.BadWidth:
@@ -123,8 +99,6 @@ func Checks(samples []series.Sample, threshold float64) []alert.Signal {
 	out
 }
 
-// AlertLines is a line per alert, resolution and muted breach of the
-// samples, then the totals.
 func AlertLines(samples []series.Sample, threshold float64) []string {
 	let mut out = []string{}
 	let mut alerts = 0
@@ -145,7 +119,6 @@ func AlertLines(samples []series.Sample, threshold float64) []string {
 	out.Append("alerts \(alerts), muted \(muted)")
 }
 
-// main does what the arguments ask, on the host's arguments and input.
 func main() fails os.Exit needs Console | Ambient {
 	with context { os.Process: os.NewHost(), io.Stdin: io.NewStdin() } {
 		let cmd = try Parse(os.Process.Args())
@@ -182,9 +155,6 @@ test ParseReadsEachCommand {
 	assert try Parse([]string{"calendar", "month"}) == Calendar{Unit: civil.Months}
 }
 
-// A live feed under a virtual clock: a value every 2 s, stamped from a
-// time.Manual, high for 8 s, low for 8 s, three times. The third incident
-// falls within the minute of the first two, so its breaches are muted.
 test VirtualClockFeed {
 	let clock = time.NewManual(1000)
 	let mut samples = []series.Sample{}

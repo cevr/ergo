@@ -1,14 +1,3 @@
-// park holds PARK1's probes of a task's wait on one value, each with a
-// hand Go twin in ../../testdata/control; a workload per kind in
-// ../../KIND (go run ./scripts/opcount -control -rounds 5
-// benchmarks/park/KIND).
-//
-//	park bench KIND N
-//
-// spawn: N times task.Go of a small block, then its Wait (a spawn and a
-// join). ask: N Asks of a counting actor (a request and its reply between
-// two tasks).
-
 import actor
 import os
 import strconv
@@ -22,7 +11,6 @@ func unworked(s int) Option[func(send func(e int))] { None }
 
 func unexited(s int) Option[func()] { None }
 
-// counter adds each signal to its state; an Ask answers the new state.
 func counter() Machine[int, int, int] { Machine[int, int, int]{Initial: 0, Step: add, After: untimed, Work: unworked, Exit: unexited} }
 
 func spawn(n int) int {

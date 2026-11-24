@@ -2,13 +2,8 @@ import cron
 import slices
 import strings
 
-// BadLine is a line of a table that is not a job: its number, from 1, its
-// text, and why.
 type BadLine { Line int, Text string, Reason string }
 
-// ParseTable reads a table of jobs, one per line: an expression (five
-// fields or a macro), then the job's name, the rest of the line. A blank
-// line, and a line that starts with #, is no job.
 func ParseTable(text string) []Job fails BadLine {
 	let mut jobs = []Job{}
 	for i, raw in strings.Split(text, "\n") {

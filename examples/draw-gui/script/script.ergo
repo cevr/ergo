@@ -1,28 +1,12 @@
-// Package script is the headless driver of the drawing tool: a script is
-// lines of commands, each a signal of the Tool machine or a question for
-// the picture, and the driver writes what a window would show and what
-// the tool reports. Saving writes the picture's SVG to the Store in its
-// context.
-
 import ergo.local/prototype/examples/drawgui/canvas
 import io
 import strconv
 import strings
 
-// Command is one line of a script.
 type Command = Show{} | Export{} | Save{} | Hit{At canvas.Point} | Send{Signal canvas.Signal}
 
-// BadLine is a line that is no command, with what was wanted.
 type BadLine { Text string, Want string }
 
-// Parse reads one line of a script:
-//
-//	show, export, save             write the frame, the SVG, save the SVG
-//	hit X Y                        the shape under a screen point
-//	down X Y, move X Y, up X Y     the pointer, in screen units
-//	tool pen|rect|ellipse|line|select
-//	layer N, pan DX DY, zoom PERCENT
-//	delete, escape
 func Parse(line string) Command fails BadLine {
 	let words = strings.Split(line, " ")
 	let args = len(words) - 1
@@ -81,7 +65,6 @@ func Parse(line string) Command fails BadLine {
 	}
 }
 
-// whole reads a whole number from -10000 to 10000.
 func whole(line string, text string) int fails BadLine {
 	let n = strconv.Atoi(text) catch {
 	case strconv.Malformed, strconv.OutOfRange:
@@ -93,9 +76,6 @@ func whole(line string, text string) int fails BadLine {
 	n
 }
 
-// Play runs the script's lines on s and writes what each shows. A blank
-// line and a line that starts with # do nothing. It is the state after
-// the last line.
 func Play(s canvas.State, name string, lines Seq[string]) canvas.State needs canvas.Store | io.Stdout {
 	let mut at = s
 	for line in lines {
@@ -137,7 +117,6 @@ func Play(s canvas.State, name string, lines Seq[string]) canvas.State needs can
 	at
 }
 
-// step is the state after sig, with what the tool reports written.
 func step(s canvas.State, sig canvas.Signal) canvas.State needs io.Stdout {
 	match canvas.Step(s, sig) {
 	case Enter[canvas.State] as e:
@@ -166,7 +145,6 @@ func step(s canvas.State, sig canvas.Signal) canvas.State needs io.Stdout {
 	}
 }
 
-// LineParsesBack: a command's line reads back as the command.
 law LineParsesBack(c Command) {
 	let line = Line(c)
 	let back = Parse(line) catch {
@@ -176,7 +154,6 @@ law LineParsesBack(c Command) {
 	back == c
 }
 
-// fits reports whether c's numbers are ones a line can carry.
 func fits(c Command) bool {
 	let ok = func(p canvas.Point) bool { -canvas.Limit <= p.X && p.X <= canvas.Limit && -canvas.Limit <= p.Y && p.Y <= canvas.Limit }
 	match c {
@@ -204,7 +181,6 @@ func fits(c Command) bool {
 	}
 }
 
-// Line is the script line of c.
 func Line(c Command) string {
 	match c {
 	case Show:

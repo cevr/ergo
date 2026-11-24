@@ -1,11 +1,6 @@
-// The game's tests drive Run with a scripted io.Input and record what it
-// tells with an io.Recorder, with no host. Its laws run under ergo test.
-
 import io
 import strings
 
-// session is the transcript of Run over the input script, and how the
-// game ended.
 func session(script string) (string, Ending) {
 	let out = io.NewRecorder()
 	with context { io.Stdin: io.Input{Text: script}, Console: out } {

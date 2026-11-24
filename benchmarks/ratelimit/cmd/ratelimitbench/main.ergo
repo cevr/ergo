@@ -1,15 +1,3 @@
-// ratelimitbench is ST1's receipt program: N takes of one token from a
-// std ratelimit/memory limiter, over 64 keys, each at a time 10µs after
-// the one before, so most are granted and some are refused. Its hand Go
-// twin and the Go floor are in ../../testdata; a workload per algorithm in
-// ../../KIND (go run ./scripts/opcount -control -rounds 5
-// benchmarks/ratelimit/KIND).
-//
-//	ratelimitbench bench KIND N
-//
-// One unit is one take. KIND is bucket, window or sliding. It prints the
-// number of takes granted.
-
 import os
 import ratelimit
 import ratelimit/memory

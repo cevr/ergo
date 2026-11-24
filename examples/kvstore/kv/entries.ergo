@@ -1,8 +1,5 @@
-// Entry is one key and its value.
 type Entry { Key string, Value string }
 
-// Snapshot is every entry of the Store, in key order. A key that Keys
-// lists and Get does not find is a broken store.
 func Snapshot() []Entry fails Broken needs Store {
 	let mut out = []Entry{}
 	for k in try Store.Keys() {
@@ -15,7 +12,6 @@ func Snapshot() []Entry fails Broken needs Store {
 	out
 }
 
-// Lookup is the value of key in the Store, or None when it holds none.
 func Lookup(key string) Option[string] fails Broken needs Store {
 	Some[string]{Value: try Store.Get(key) catch {
 	case Missing:

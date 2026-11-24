@@ -1,18 +1,3 @@
-// Package host is the terminal cell host of ui programs (T1): it steps a
-// view over an actor as ui.Run and ui.TestHost do, lays the tree out in
-// points with std ui/layout, draws it into a grid of cells from what each
-// node means (look.ergo), and writes the difference from the grid the
-// terminal shows as one frame (package grid). Its keys come from std
-// term; a script's taps go to cells and through its hit test.
-//
-// A patch is applied whole: every op of a pass changes the host's tree
-// before anything is drawn, and the pass is one frame inside the
-// synchronized-update marks, so no draw and no read of input falls
-// between two ops of one patch (PatchIsOneFrame).
-//
-// Like the MyGo desktop driver, it is not a ui.Host provider: it steps the
-// Session itself, so a script is synchronous (ui.TestHost's choice, H4).
-
 import actor
 import arena
 import ergo.local/prototype/examples/cells/grid
@@ -22,7 +7,6 @@ import time
 import ui
 import ui/layout
 
-// Host is one view over one actor on a terminal of Cols by Rows cells.
 type Host[S, E, D, F] {
 	actor     actor.Actor[S, E, D, F],
 	session   ui.Session[S, E, D, F],
@@ -46,21 +30,12 @@ type Host[S, E, D, F] {
 	history   ui.MemoryHistory,
 }
 
-// held is a node of the host's tree and its children, in order.
 type held[E] { node ui.Node[E], kids []ui.Id[E] }
 
-// spot is a node that takes input or scrolls: its laid-out box in points
-// (its Scrolls' offsets taken off) and the cells its Scrolls leave
-// visible, in paint order. The hit test projects the box itself (Span).
 type spot[E] { id ui.Id[E], node ui.Node[E], box layout.Box, clip Rect }
 
-// drawnAt is where a node was drawn: its cells, the part of them visible,
-// and the cell its name begins in with the text drawn there (C < 0 when
-// its name was not drawn), and the row a Semantic node's marks are on.
 type drawnAt { at Rect, vis Rect, nameC int, nameR int, name string, markR int }
 
-// New shows view of a's state on a terminal of cols by rows cells. room is
-// how many fetch results may wait for the host to take them.
 func New[E comparable, S, D, F, R](a actor.Actor[S, E, D, F], cols int, rows int, room int, view own func(f mut ui.Frame[E], s S) needs R) Host[S, E, D, F] fails ui.BadPatch needs R {
 	let posted = queue.New[ui.Event[E]](room)
 	let (s, first) = ui.Start(a, view, func(ev ui.Event[E]) {
@@ -97,8 +72,6 @@ func New[E comparable, S, D, F, R](a actor.Actor[S, E, D, F], cols int, rows int
 	h
 }
 
-// show applies one pass's ops, every one, then draws the pass as one
-// frame.
 func show[E comparable, S, D, F](h mut Host[S, E, D, F], ops []ui.Op[E]) fails ui.BadPatch {
 	try ui.Apply(&h.mirror, ops)
 	for op in ops {
@@ -113,7 +86,6 @@ func show[E comparable, S, D, F](h mut Host[S, E, D, F], ops []ui.Op[E]) fails u
 	}
 }
 
-// apply changes the host's tree by one op.
 func apply[E comparable, S, D, F](h mut Host[S, E, D, F], op ui.Op[E]) {
 	match op {
 	case ui.Insert[E] as x:
@@ -131,12 +103,9 @@ func apply[E comparable, S, D, F](h mut Host[S, E, D, F], op ui.Op[E]) {
 		case None:
 		}
 	case ui.Define:
-		// A look's definition: this host draws no looks.
 	}
 }
 
-// report tells the session the viewport of each list when it changed,
-// as the desktop driver does: the next pass writes the rows it shows.
 func report[E comparable, S, D, F](h mut Host[S, E, D, F]) fails actor.Stopped | ui.BadPatch {
 	for s in h.spots {
 		match s.node {
@@ -152,7 +121,6 @@ func report[E comparable, S, D, F](h mut Host[S, E, D, F]) fails actor.Stopped |
 	}
 }
 
-// place puts id among parent's children, in front of before or last.
 func place[S, E, D, F](h mut Host[S, E, D, F], id own ui.Id[E], parent ui.Id[E], before Option[ui.Id[E]]) {
 	match h.nodes.Get(parent) {
 	case Some[held[E]] as p:
@@ -175,7 +143,6 @@ func place[S, E, D, F](h mut Host[S, E, D, F], id own ui.Id[E], parent ui.Id[E],
 	}
 }
 
-// unplace takes id out of parent's children.
 func unplace[S, E, D, F](h mut Host[S, E, D, F], parent ui.Id[E], id ui.Id[E]) {
 	match h.nodes.Get(parent) {
 	case Some[held[E]] as p:
@@ -190,7 +157,6 @@ func unplace[S, E, D, F](h mut Host[S, E, D, F], parent ui.Id[E], id ui.Id[E]) {
 	}
 }
 
-// dropNode forgets id and its subtree, and takes it out of its parent.
 func dropNode[S, E, D, F](h mut Host[S, E, D, F], id own ui.Id[E]) {
 	for p, n in h.nodes {
 		for k in n.kids {
@@ -218,7 +184,6 @@ func forget[S, E, D, F](h mut Host[S, E, D, F], id own ui.Id[E]) {
 	}
 }
 
-// kidsOf is id's children in the host's tree.
 func kidsOf[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) []ui.Id[E] {
 	match h.nodes.Get(id) {
 	case Some[held[E]] as n:
@@ -228,7 +193,6 @@ func kidsOf[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) []ui.Id[E] {
 	}
 }
 
-// holdsText is whether a Text is below id.
 func holdsText[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) bool {
 	for k in kidsOf(h, id) {
 		match h.nodes.Get(k) {
@@ -247,7 +211,6 @@ func holdsText[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) bool {
 	false
 }
 
-// step steps the session with ev and shows its patch.
 func step[E comparable, S, D, F](h mut Host[S, E, D, F], ev ui.Event[E]) fails actor.Stopped | ui.BadPatch {
 	let ops = try ui.Step(&h.session, ev)
 	if len(ops) > 0 {
@@ -255,15 +218,11 @@ func step[E comparable, S, D, F](h mut Host[S, E, D, F], ev ui.Event[E]) fails a
 	}
 }
 
-// redraw draws the screen again for a change the host made itself (the
-// focus moved, a Scroll scrolled): a frame with no patch.
 func redraw[S, E, D, F](h mut Host[S, E, D, F]) {
 	h.redraws = h.redraws + 1
 	draw(h)
 }
 
-// draw lays the tree out, draws it into a new grid, and keeps the frame
-// from the grid the terminal shows to it, when it changes a cell.
 func draw[S, E, D, F](h mut Host[S, E, D, F]) {
 	let width = float32(h.cols) * CellW
 	let height = float32(h.rows) * CellH
@@ -298,9 +257,6 @@ func draw[S, E, D, F](h mut Host[S, E, D, F]) {
 	h.screen = g
 }
 
-// PatchWritesItsChange: a frame writes the cells its patch changed and no
-// other (the counted guard of a pass's cost in cells written): a press that
-// changes one digit of one Text writes one cell, on any generated view.
 law PatchWritesItsChange(seed int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -331,8 +287,6 @@ func writesTheChange(seed int) bool needs Scheduler {
 	true
 }
 
-// roomForLists gives each list that laid out no taller than 0 the
-// screen's room below its top, as the desktop driver does.
 func roomForLists[S, E, D, F](h mut Host[S, E, D, F], t mut layout.Tree, ids Map[ui.Id[E], layout.Id], height float32) bool {
 	let mut changed = false
 	for k, n in h.nodes {
@@ -358,8 +312,6 @@ func roomForLists[S, E, D, F](h mut Host[S, E, D, F], t mut layout.Tree, ids Map
 	changed
 }
 
-// build adds id's children under into, and their subtrees. A list's row
-// is out of the flow, at its index's place below the list's top.
 func build[S, E, D, F](h mut Host[S, E, D, F], t mut layout.Tree, id ui.Id[E], into layout.Id, ids own Map[ui.Id[E], layout.Id]) Map[ui.Id[E], layout.Id] {
 	let mut out = ids
 	let list = match h.nodes.Get(id) {
@@ -390,7 +342,6 @@ func build[S, E, D, F](h mut Host[S, E, D, F], t mut layout.Tree, id ui.Id[E], i
 			case arena.Stale:
 			}
 			out[k] = node
-			// a leaf's children are not laid out, nor drawn
 			match st.Content {
 			case layout.Boxes:
 				out = build[S, E, D, F](h, t, k, node, out)
@@ -409,8 +360,6 @@ func boxOf(t mut layout.Tree, id layout.Id) layout.Box {
 	}
 }
 
-// write puts text's runes from column c of row r in pen, in the cells of
-// vis; it is how many runes it put.
 func write(g mut grid.Grid, text string, c int, r int, vis Rect, pen grid.Pen) int {
 	let mut n = 0
 	for i, one in grid.Runes(text) {
@@ -422,8 +371,6 @@ func write(g mut grid.Grid, text string, c int, r int, vis Rect, pen grid.Pen) i
 	n
 }
 
-// named writes id's name at column c, row r and keeps where it began, when
-// its first cell shows.
 func named(g mut grid.Grid, name string, c int, r int, d drawnAt, pen grid.Pen) drawnAt {
 	let _ = write(g, name, c, r, d.vis, pen)
 	if name != "" && holds(d.vis, c, r) {
@@ -432,8 +379,6 @@ func named(g mut grid.Grid, name string, c int, r int, d drawnAt, pen grid.Pen) 
 	d
 }
 
-// drawNode draws id, lifted by dy rows (its Scrolls' offsets), within the
-// cells clip.
 func drawNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, t mut layout.Tree, ids Map[ui.Id[E], layout.Id], id own ui.Id[E], dy int, clip Rect) {
 	let n = match h.nodes.Get(id) {
 	case Some[held[E]] as x:
@@ -528,20 +473,15 @@ func drawNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, t mut layout.
 			let _ = write(g, x.Value, at.C+1, at.R, inner, pen)
 		}
 	case ui.ZoneNode:
-		// a spot the hit test does not target: the Area's Point.Over
 		h.spots = h.spots.Append(s)
 		drawKids(h, g, t, ids, id, dy, clip)
 	case ui.TransitionNode:
 		drawKids(h, g, t, ids, id, dy, clip)
 	case ui.LayerNode[E], ui.TrackNode:
-		// a layer lays out in the flow and a track shows its target: the
-		// grid has no stacking and no motion (Omissions: Motion)
 		drawKids(h, g, t, ids, id, dy, clip)
 	case ui.LiveNode as x:
 		d = named(g, x.Text, at.C, at.R, d, pen)
 	case ui.ReadoutNode as x:
-		// what the readout reads now, in the reserve's box; its reserve
-		// before the first reading
 		let reading = match ui.ReadingIn(&h.session, x.Readout) {
 		case Some[string] as r:
 			r.Value
@@ -572,14 +512,12 @@ func drawNode[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, t mut layout.
 	h.drawn[id] = d
 }
 
-// drawKids draws id's children in order.
 func drawKids[S, E, D, F](h mut Host[S, E, D, F], g mut grid.Grid, t mut layout.Tree, ids Map[ui.Id[E], layout.Id], id ui.Id[E], dy int, clip Rect) {
 	for k in kidsOf(h, id) {
 		drawNode(h, g, t, ids, k, dy, clip)
 	}
 }
 
-// inverse shows the cells of vis in reverse video: the focused control.
 func inverse(g mut grid.Grid, vis Rect) {
 	for r in vis.R..vis.R+vis.H {
 		for c in vis.C..vis.C+vis.W {
@@ -589,7 +527,6 @@ func inverse(g mut grid.Grid, vis Rect) {
 	}
 }
 
-// scrolledBy is how many rows id's Scroll is scrolled.
 func scrolledBy[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) int {
 	match h.scrolled.Get(id) {
 	case Some[int] as v:
@@ -599,9 +536,6 @@ func scrolledBy[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) int {
 	}
 }
 
-// HitAt is the node on top at column c, row r: the last drawn spot whose
-// Span holds the cell, inside the cells its Scrolls leave visible;
-// Scrolls and lists left out.
 func HitAt[S, E, D, F](h mut Host[S, E, D, F], c int, r int) Option[ui.Id[E]] {
 	let mut hit Option[ui.Id[E]] = None
 	for s in h.spots {
@@ -612,10 +546,6 @@ func HitAt[S, E, D, F](h mut Host[S, E, D, F], c int, r int) Option[ui.Id[E]] {
 	hit
 }
 
-// HitMatchesDraw: on a generated view, with gaps and padding that put
-// edges anywhere between grid lines, the cell a control is drawn in is
-// the cell that hits it, before and after rows are added; and a tap on a
-// zone's cell reaches its Area with that zone under the pointer.
 law HitMatchesDraw(seed int) {
 	let m = time.NewManual(0)
 	with context { Scheduler: m } {
@@ -642,10 +572,6 @@ func hitsWhereDrawn(seed int) bool needs Scheduler {
 				}
 			}
 		}
-		// a tap on a zone's cell reaches its Area with the zone under it
-		// (Point.Over): the generated Area sends 2 for a Down over a zone;
-		// a tap on a Semantic node that declares a press sends it (2),
-		// unless the node is disabled
 		for z in sendersIn(h.spots) {
 			match CellOf(&h, z) {
 			case Some[(int, int)] as at:
@@ -676,8 +602,6 @@ func hitsWhereDrawn(seed int) bool needs Scheduler {
 	true
 }
 
-// sendersIn is the zones and the Semantic nodes among spots, in paint
-// order: in the generated view, each sends 2 when tapped.
 func sendersIn[E](spots []spot[E]) []ui.Id[E] {
 	let mut out = []ui.Id[E]{}
 	for s in spots {
@@ -690,7 +614,6 @@ func sendersIn[E](spots []spot[E]) []ui.Id[E] {
 	out
 }
 
-// spotOf is id's spot, when it takes input.
 func spotOf[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) Option[spot[E]] {
 	for s in h.spots {
 		if s.id == id {
@@ -700,36 +623,26 @@ func spotOf[S, E, D, F](h mut Host[S, E, D, F], id ui.Id[E]) Option[spot[E]] {
 	None
 }
 
-// Screen is what the host shows, as the patches built it.
 func Screen[S, E, D, F](h mut Host[S, E, D, F]) []ui.Shape[E] { ui.MirrorShape(&h.mirror) }
 
-// Grid is the grid the terminal shows.
 func Grid[S, E, D, F](h mut Host[S, E, D, F]) grid.Grid { h.screen }
 
-// Screenshot is the terminal's screen as text, a line a row.
 func Screenshot[S, E, D, F](h mut Host[S, E, D, F]) string { grid.Text(h.screen) }
 
-// StateOf is the actor's state.
 func StateOf[S, E, D, F](h mut Host[S, E, D, F]) S { h.actor.State() }
 
-// Take is the frames drawn since the last Take, in order: what the
-// terminal is to read next.
 func Take[S, E, D, F](h mut Host[S, E, D, F]) []string {
 	let out = h.frames
 	h.frames = []string{}
 	out
 }
 
-// Written is how many cells the last frame wrote.
 func Written[S, E, D, F](h mut Host[S, E, D, F]) int { h.written }
 
-// Patches is how many patches the host has shown; Redraws how many frames
-// it drew of its own (a focus or a scroll).
 func Patches[S, E, D, F](h mut Host[S, E, D, F]) int { h.patches }
 
 func Redraws[S, E, D, F](h mut Host[S, E, D, F]) int { h.redraws }
 
-// Resize sets the terminal's size and draws again.
 func Resize[E comparable, S, D, F](h mut Host[S, E, D, F], cols int, rows int) fails actor.Stopped | ui.BadPatch {
 	h.cols = cols
 	h.rows = rows

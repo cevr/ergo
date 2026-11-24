@@ -1,13 +1,3 @@
-// rawbench holds std json's Raw counted probe (wf10 JSON-RAW), with a
-// hand Go twin in ../../testdata/control; the workload is ../../request
-// (go run ./scripts/opcount -control -rounds 5 benchmarks/jsonraw/request).
-//
-//	rawbench bench N
-//
-// An MCP tools/call request read N times into a record whose id and
-// params are json.Raw, each written back. One unit is one request. It
-// prints the sum of the written lengths, or -1 when a read fails.
-
 import json
 import os
 import strconv

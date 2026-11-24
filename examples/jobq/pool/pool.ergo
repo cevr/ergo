@@ -1,12 +1,3 @@
-// Package pool runs a job queue on real tasks, as a Go program would: a
-// queue of jobs, Workers worker tasks that pop from it, a pacer task that
-// puts a token in a queue each Every (a buffered channel of Burst tokens,
-// as Go's time.Tick limiter), and a queue of reports. A worker takes a
-// token before each try, sleeps the try's time on the Scheduler, asks the
-// jobs.Worker for the result, and on a transient failure sleeps its
-// backoff and tries again. The job's life is the same jobs.Life machine
-// that sched runs.
-
 import jobq/jobs
 import jobq/sched
 import machines
@@ -14,14 +5,10 @@ import queue
 import slices
 import task
 
-// Report is how one job ended, and on which worker.
 type Report { ID int, Worker int, Out jobs.Outcome }
 
-// token is one start the pacer allows.
 type token {}
 
-// pace puts a token in tokens each every, until it is stopped or the
-// queue closes. Its first burst is already in the queue.
 func pace(tokens queue.Queue[token], every duration) needs Scheduler {
 	for {
 		if every > 0s {
@@ -34,8 +21,6 @@ func pace(tokens queue.Queue[token], every duration) needs Scheduler {
 	}
 }
 
-// work runs jobs from js until the queue is closed and empty, and pushes
-// a report of each.
 func work(w int, js queue.Queue[jobs.Job], tokens queue.Queue[token], out queue.Queue[Report], p jobs.Policy) fails queue.Closed needs jobs.Worker | Scheduler {
 	for j in js.Values() {
 		let mut phase = jobs.Fresh(0s)
@@ -70,9 +55,6 @@ func work(w int, js queue.Queue[jobs.Job], tokens queue.Queue[token], out queue.
 	}
 }
 
-// crew starts workers from w to n in one owned slice and waits in reverse
-// start order. Take moves each task out before Wait consumes it; an early
-// failure releases the slice and drains the workers still in it.
 func crew(w int, n int, js queue.Queue[jobs.Job], tokens queue.Queue[token], out queue.Queue[Report], p jobs.Policy) fails queue.Closed needs jobs.Worker | Scheduler {
 	let mut running = []Task[bool, queue.Closed]{}
 	for worker in w..n+1 {
@@ -90,7 +72,6 @@ func crew(w int, n int, js queue.Queue[jobs.Job], tokens queue.Queue[token], out
 	}
 }
 
-// Run runs js under c and is the report of each job, by ID.
 func Run(c sched.Config, js []jobs.Job) []Report fails queue.Closed needs jobs.Worker | Scheduler {
 	let workers = if c.Workers < 1 { 1 } else { c.Workers }
 	let burst = if c.Burst < 1 { 1 } else { c.Burst }

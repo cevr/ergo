@@ -1,11 +1,5 @@
-// A generated session: the workload of the program at any size, drawn
-// from the Random in the context, so a seed replays it.
-
 import strings
 
-// Generate is a script of n strokes of up to 200 points each, with a
-// rectangle, an ellipse or a line now and then, a pan or a zoom, and a
-// drag of a selection, ending with show.
 func Generate(n int) string needs Random {
 	let mut b = strings.NewBuilder()
 	for i in 0..n {

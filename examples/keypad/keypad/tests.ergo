@@ -1,12 +1,6 @@
-// The board's one test is a run of the machine; ergo test runs the laws
-// of laws.ergo itself.
-
 import machines
 import strings
 
-// told is what the board tells over the signals from p: each output an
-// Emit or the Done gives, and "ignore" or "reject" for a signal that
-// changes nothing.
 func told(p Pad, signals []Signal) []string {
 	let mut at = p
 	let mut out = []string{}
@@ -56,11 +50,6 @@ test CodeFormRun {
 	}
 	let start = try Open(form)
 	assert strings.Join(told(start, keys), ",") == "code=4,reject,code=42,code=429,ignore,code=42,submit code=42,reject,closed code=42"
-	// The board of a form starts from Open, which may fail, and a machine's
-	// start function has no failure row (V4), so a run of a form starts
-	// From the board that Open makes. A refusal is a failure of Step,
-	// which ends a run, so this run leaves out the two refused signals.
-	// machines.From keeps every Emit's output, in order.
 	let accepted = []Signal{keys[0], keys[2], keys[3], keys[4], keys[5], keys[6], keys[8]}
 	match try machines.From(Keypad{}, start, accepted) {
 	case machines.Finished[Pad, Output] as f:

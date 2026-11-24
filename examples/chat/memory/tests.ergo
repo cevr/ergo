@@ -1,26 +1,12 @@
-// The memory connection's tests, and the server's: sessions replayed over
-// memory connections with a time.Manual clock, so no test sleeps or
-// touches the host. A Server and a Sender hold queues, which have no
-// generator, so the law runs need a provider this file picks: the Peer
-// law runs under oneLine, a Sender over two queues of one line each, and
-// the Conn law under oneConn, a Server over two such queues, which each
-// case closes when it ends. LinesBeforeHangup holds what the law does not
-// state: the lines sent before the hang-up are read first.
-
 import chat/server
 import queue
 import time
 
-// oneLine binds the server's sending side to a Sender over fresh queues.
 let oneLine = context { server.Peer: Sender{inbound: queue.New[string](1), outbound: queue.New[string](1)} }
 
-// oneConn binds the server's end of a connection to a Server over fresh
-// queues.
 let oneConn = context { server.Conn: Server{inbound: queue.New[string](1), outbound: queue.New[string](1)} }
 
 test LinesBeforeHangup(lines []string) {
-	// Room for every line: a Send to a full connection waits for a reader,
-	// and this test reads only after the hang-up.
 	let end, _, c = Pipe(len(lines) + 1)
 	for l in lines {
 		c.Send(l) catch {
@@ -29,16 +15,13 @@ test LinesBeforeHangup(lines []string) {
 		}
 	}
 	end.End()
-	// The lines sent before the hang-up are read first.
 	for l in lines {
 		assert try end.Read() == l
 	}
 }
 
-// replay is the session of steps, on a clock that starts at midnight.
 func replay(steps []Step) Session fails queue.Closed { try Replay(steps, time.NewManual(0)) }
 
-// same reports whether a and b hold the same lines in order.
 func same(a []string, b []string) bool {
 	if len(a) != len(b) {
 		return false
@@ -62,8 +45,6 @@ test SessionIsLogged {
 		Speak{Client: "a", Line: "bye"},
 	})
 	assert same(s.Log, []string{"* ada joined", "* bob joined", "[00:00:00] ada: hello", "[00:01:05] bob: hi ada", "* bob left", "[00:01:05] ada: bye", "* ada left"})
-	// Each client is asked its name, then reads what happened while it
-	// was in the room.
 	assert same(s.Received[0], []string{"name?", "* ada joined", "* bob joined", "[00:00:00] ada: hello", "[00:01:05] bob: hi ada", "* bob left", "[00:01:05] ada: bye"})
 	assert same(s.Received[1], []string{"name?", "* bob joined", "[00:00:00] ada: hello", "[00:01:05] bob: hi ada"})
 }
@@ -86,8 +67,6 @@ test SpeakingAfterQuitIsHungUp {
 	assert same(s.Log, []string{"* ada joined", "* ada left", "(a has hung up)"})
 }
 
-// Many clients: each joins, says one line, and hangs up; the log has
-// every line, in the order of the script.
 test ManyClients(n int) {
 	let count = if n < 0 { -(n + 1) % 12 } else { n % 12 }
 	let mut steps = []Step{}

@@ -1,16 +1,9 @@
-// Package view is the cross-package twin of main's local view: the same
-// rows and the same view function, in another package than the match.
-
-// Tree is rows in columns.
 type Tree { Kind []int, A []int, B []int, Extra []int, W int }
 
-// Node is one row read as a variant.
 type Node = Leaf{V int} | Add{L int, R int} | Neg{X int} | Mul{L int, R int} | Zero{}
 
-// Len is the number of rows of t.
 func Len(t Tree) int { len(t.Kind) }
 
-// ViewOf is row id of t as a Node.
 func ViewOf(t Tree, id int) Node {
 	let a = t.A[id]
 	let b = t.B[id]
@@ -28,7 +21,6 @@ func ViewOf(t Tree, id int) Node {
 	}
 }
 
-// Build is a tree of rows rows.
 func Build(rows int) Tree {
 	let mut kind = []int{}
 	let mut a = []int{}

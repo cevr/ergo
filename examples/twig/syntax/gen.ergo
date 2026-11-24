@@ -1,14 +1,7 @@
-// The generator builds trees from Random, for the laws: any shape the
-// parser can give, with names from a small set, so that a printed tree
-// reads back. Samples binds Random to rand.Seeded(seed), so a law that
-// takes a seed replays from it.
-
 import rand
 
-// Names are the names the generator uses.
 let Names = []string{"a", "b", "f", "xs", "rec"}
 
-// Keys are the field names the generator uses.
 let Keys = []string{"x", "y", "next"}
 
 let binOps = []BinOp{Add, Sub, Mul, Div, Mod, Lt, Le, Gt, Ge, Eq, Ne, And, Or}
@@ -17,7 +10,6 @@ let nowhere = Pos{Line: 0, Col: 0}
 
 func pick(xs []string) string needs Random { xs[Random.IntN(len(xs))] }
 
-// GenExpr is an expression of depth at most depth.
 func GenExpr(depth int) Expr needs Random {
 	let leaf = depth <= 0
 	let n = if leaf { Random.IntN(6) } else { Random.IntN(15) }
@@ -81,7 +73,6 @@ func genParams() []string needs Random {
 	out
 }
 
-// GenStmts is a list of statements of depth at most depth.
 func GenStmts(depth int) []Stmt needs Random {
 	let mut out = []Stmt{}
 	for _ in 0..Random.IntN(4) {
@@ -90,7 +81,6 @@ func GenStmts(depth int) []Stmt needs Random {
 	out
 }
 
-// GenStmt is a statement of depth at most depth.
 func GenStmt(depth int) Stmt needs Random {
 	let d = depth - 1
 	let n = if depth <= 0 { 3 + Random.IntN(4) } else { Random.IntN(11) }
@@ -136,7 +126,6 @@ func GenStmt(depth int) Stmt needs Random {
 	}
 }
 
-// Samples is ten programs of depth at most 4 from seed.
 func Samples(seed int) [][]Stmt {
 	with context { Random: rand.Seeded(uint64(seed)) } {
 		let mut out = [][]Stmt{}

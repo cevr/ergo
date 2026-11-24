@@ -1,22 +1,12 @@
-// Print writes a tree back as source, with the fewest parentheses that
-// keep its shape: Parse(Print(p)) is p, up to positions (law
-// PrintParsesBack).
-
 import strconv
 import strings
 
-// Print is the source of the statements stmts.
 func Print(stmts []Stmt) string {
 	let mut b = strings.NewBuilder()
 	putBlock(&b, stmts, 0)
 	b.String()
 }
 
-// PrintParsesBack: the text of a program reads back as the program: for
-// the samples of seed, Print(Parse(Print(p))) is Print(p). Print writes
-// the fewest parentheses, so a parser that binds an operator too tight,
-// too loose or to the wrong side reads another tree, which prints as
-// another text.
 law PrintParsesBack(seed int) {
 	for p in Samples(seed) {
 		let text = Print(p)
@@ -45,7 +35,6 @@ func putBlock(b mut strings.Builder, stmts []Stmt, depth int) {
 	}
 }
 
-// body writes { stmts } with the closing brace at depth.
 func body(b mut strings.Builder, stmts []Stmt, depth int) {
 	b.WriteString("{\n")
 	putBlock(b, stmts, depth+1)
@@ -98,8 +87,6 @@ func stmt(b mut strings.Builder, s Stmt, depth int) {
 	case Continue:
 		b.WriteString("continue")
 	case ExprStmt as e:
-		// A statement that starts with - would continue the line before
-		// it as a subtraction.
 		if startsWithMinus(e.X) {
 			b.WriteByte('(')
 			putExpr(b, e.X, 0, depth)
@@ -130,7 +117,6 @@ func putIf(b mut strings.Builder, i If, depth int) {
 	body(b, i.Else, depth)
 }
 
-// startsWithMinus reports whether the text of e starts with -.
 func startsWithMinus(e Expr) bool {
 	match e {
 	case Unary as u:
@@ -158,8 +144,6 @@ func startsWithMinus(e Expr) bool {
 	}
 }
 
-// postfixTarget reports whether e is written bare before a call, an
-// index or a field: an operator expression needs parentheses there.
 func postfixTarget(e Expr) bool {
 	match e {
 	case Unary, Binary:
@@ -169,7 +153,6 @@ func postfixTarget(e Expr) bool {
 	}
 }
 
-// expr writes e where an operator of power min or more may stand bare.
 func putExpr(b mut strings.Builder, e Expr, min int, depth int) {
 	match e {
 	case IntLit as x:
@@ -260,7 +243,6 @@ func putExpr(b mut strings.Builder, e Expr, min int, depth int) {
 	}
 }
 
-// target writes e before a call, an index or a field.
 func target(b mut strings.Builder, e Expr, depth int) {
 	if postfixTarget(e) {
 		putExpr(b, e, 0, depth)
@@ -271,8 +253,6 @@ func target(b mut strings.Builder, e Expr, depth int) {
 	b.WriteByte(')')
 }
 
-// quote writes s as a string literal: a quote, a backslash, a newline and
-// a tab escaped, every other byte as it is.
 func quote(b mut strings.Builder, s string) {
 	b.WriteByte('"')
 	for i in 0..len(s) {

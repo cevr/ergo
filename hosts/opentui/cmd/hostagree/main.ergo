@@ -1,36 +1,3 @@
-// hostagree runs one app's scene script on ui.TestHost and, through a
-// headless OpenTUI screen, on the terminal driver, and prints after each
-// step whether they agree: the same tree and the same app state, and each
-// text's words in the screen's cells on the rows of its box.
-// TestTuiHostAgreesWithTestHost writes the scripts.
-//
-// Standard input: the app's name on the first line (counter, shelf, form,
-// load, lock, pad, list, sketch, spin, drag or pane), then one step a line:
-//
-//	tap LABEL         a mouse press and release on the node labelled LABEL
-//	type LABEL TEXT   set the field's text (TAB between LABEL and TEXT)
-//	key NAME          a key: the view's OnKey takes it ("+", "-", "x"), or,
-//	                  a character with a field focused, the field does
-//	point LABEL PHASE X Y  a pointer (down, up, move, wheel) on an Area, at
-//	                  X, Y DIPs in its box (a wheel of DY Y)
-//	scroll LABEL N    scroll the list LABEL to offset N (DIPs; TestHost
-//	                  takes the viewport the terminal reports)
-//	wheel LABEL K     K turns of the wheel at the list's centre (K < 0 up)
-//	focus K           Tab K times, then press the focused node with Enter
-//	                  (a field gets "z" typed); TestHost presses the same node
-//	settle            settle the loads
-//	frames N          move the time N frames of 16ms (Ticks while the view animates)
-//	cost STEP         STEP, then "cost N bytes M": the library calls it made
-//	                  and the bytes it wrote
-//
-// Output: "ok N" or "differ N: …" per step, then "end".
-//
-// A first line "fail AT STATUS" makes the screen's AT-th check fail with
-// the library status STATUS (screen.FailAt): the run stops at the
-// failure with a line "failed …". After the app, every such run prints
-// the checks the screen passed ("check CALL NODE", in order) and "live
-// N", the screens not quit (TestTuiFailuresAgree).
-
 import go ergo.local/prototype/hosts/opentui/screen
 import ergo.local/prototype/hosts/opentui/tui
 import io
@@ -66,7 +33,6 @@ func main() needs Console | Ambient | go.Foreign {
 	}
 }
 
-// play runs the app named app on steps.
 func play(app string, steps []string) fails tui.ScreenFailed needs Console | Scheduler | go.Foreign {
 	match strings.TrimSpace(app) {
 	case "counter":

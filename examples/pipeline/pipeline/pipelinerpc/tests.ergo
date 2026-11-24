@@ -1,5 +1,3 @@
-// Exercise the generated RPC Client over an in-process wire and a fresh
-// Model. The context owns the Model until the last call made by the law.
 import github.com/cevr/ergo/modules/domain
 import github.com/cevr/ergo/modules/domain/memory
 import runners pipeline/memory

@@ -1,14 +1,3 @@
-// snippets is the snippet guard of the site (package snippets), the gate's
-// step "site snippets", run from the repository root:
-//
-//	ergo run ./site/cmd/snippets [-ergo BIN] [ROOT]
-//
-// ROOT is the site folder (default site); BIN is the ergo that checks the
-// snippets (default ergo on the PATH). It prints each problem and exits 1
-// when there is one, else prints the counts and exits 0. This binary is
-// the only place that chooses the providers: the host's files, programs
-// and standard output.
-
 import exec
 import fs
 import io

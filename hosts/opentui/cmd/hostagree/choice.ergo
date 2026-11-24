@@ -1,10 +1,5 @@
 import ui
 
-// choice: four radios as ui.Semantic nodes, "a" to "d", each sending its
-// index; "d" is disabled, so it is neither focused nor pressed (std ui's
-// Focusable); "reset" (-1) clears the pick. The state counts the picks,
-// so a press the terminal drops or adds is a state difference
-// (OT-SEMANTIC).
 type choice { picked int, picks int }
 
 let radios = []string{"a", "b", "c", "d"}
@@ -37,13 +32,8 @@ func choiceView(f mut ui.Frame[int], s choice) {
 	}
 }
 
-// dial is the reading app's readout; hostagree's "publish" step gives it
-// a new text with no pass.
 let dial = ui.NewReadout("00:00")
 
-// reading: a readout of reserve "--:--" between two texts, and "tick"
-// (0), whose pass counts the taps, so a readout read again on a pass
-// keeps the reading its last Publish gave (OT-READOUT).
 type reading { taps int }
 
 func readingStep(s reading, e int) Decision[reading, int] { Enter[reading]{Next: reading{taps: s.taps + 1}} }

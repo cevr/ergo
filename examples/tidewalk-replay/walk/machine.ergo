@@ -1,8 +1,5 @@
 import machines
 
-// Step is the machine's transition: a finished game ignores every move, a
-// blocked move is rejected and passes no turn, and any other move enters the
-// state that Evolve reaches from the events Decide records.
 func Step(g Game, m Move) Decision[Game, Never] {
 	match g {
 	case Playing as p:
@@ -21,13 +18,11 @@ func Step(g Game, m Move) Decision[Game, Never] {
 	}
 }
 
-// Tidewalk is the game as a machine: it starts at Start() and moves by Step.
 type Tidewalk machine[Game, Move] {
 	initial: Start(),
 	step:    Step,
 }
 
-// Word names a decision.
 func Word(d Decision[Game, Never]) string {
 	match d {
 	case Enter[Game]:
@@ -41,7 +36,6 @@ func Word(d Decision[Game, Never]) string {
 	}
 }
 
-// Play plays a parsed move list from Start() and returns the last state.
 func Play(ms Moves) Game {
 	let mut g = Start()
 	for m in ms.All() {

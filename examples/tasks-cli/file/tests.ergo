@@ -1,11 +1,6 @@
-// Board's tests run over an fstest.Memory: the file's own form, and a
-// corrupt line. ergo test runs the tasks.Board laws on Board itself, each
-// case on a NewBoard over its own fstest.Memory.
-
 import fstest
 import taskscli/tasks
 
-// fresh is the Board in the file "tasks.txt" of disk.
 func fresh(disk fstest.Memory) Board { NewBoard(disk, disk) }
 
 test TheFileForm {

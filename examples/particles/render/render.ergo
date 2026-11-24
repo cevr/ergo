@@ -1,12 +1,7 @@
-// Package render draws the box as text: a frame of the box with one
-// character per cell, and a line of numbers under it. It is pure.
-
 import particles/sim
 import particles/world
 import strings
 
-// Cell is the character of a cell that holds n particles: a space for
-// none, o for one, the count for two to nine, and # for more.
 func Cell(n int) string {
 	match n {
 	case 0:
@@ -18,8 +13,6 @@ func Cell(n int) string {
 	}
 }
 
-// Box is the lines that draw w: a border of + - |, and each cell's
-// character inside it, row by row.
 func Box(w world.World) []string {
 	let mut counts = Map[int, int]{}
 	for p in w.Particles() {
@@ -50,8 +43,6 @@ func Box(w world.World) []string {
 	out.Append(edge)
 }
 
-// Status is the line under a frame: its number, the phase, the steps,
-// the energy and the events so far.
 func Status(f sim.Frame) string {
 	let g = f.G
 	"frame \(f.N) \(f.Phase): step \(g.Steps), energy \(world.Energy(g.W)), bounces \(g.T.Bounces), meetings \(g.T.Meetings)"

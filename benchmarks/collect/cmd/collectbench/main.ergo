@@ -1,14 +1,3 @@
-// collectbench holds GP-COLLECT's and GP-FOLD's probes: a count loop
-// that collects a part of a slice (DT4's collect), and one whose slice
-// the next loop only folds, each with a hand Go twin in
-// ../../testdata/control; a workload per kind in ../../KIND (go run
-// ./scripts/opcount -control -rounds 5 benchmarks/collect/KIND).
-//
-//	collectbench bench KIND N
-//
-// One unit is one element collected: N elements, in parts of 64 of a
-// source of 4096.
-
 import os
 import strconv
 
@@ -22,8 +11,6 @@ func source(m int) []int {
 	xs
 }
 
-// collectPart collects src[lo..hi] and reads one element of it: the slice
-// is kept, so it is built (GP-COLLECT: one growth and one copy).
 func collectPart(src []int, lo int, hi int) int {
 	let mut ys = []int{}
 	for i in lo..hi {
@@ -32,7 +19,6 @@ func collectPart(src []int, lo int, hi int) int {
 	ys[(hi - lo) / 2]
 }
 
-// foldPart collects src[lo..hi] and only folds it (GP-FOLD: no slice).
 func foldPart(src []int, lo int, hi int) int {
 	let mut h = 0
 	let mut ys = []int{}
@@ -45,7 +31,6 @@ func foldPart(src []int, lo int, hi int) int {
 	h
 }
 
-// line is a fresh source of 80 elements for each part: a parsed line, say.
 func line(r int) []int {
 	let mut xs = []int{}
 	for i in 0..80 {
@@ -54,9 +39,6 @@ func line(r int) []int {
 	xs
 }
 
-// reslicePart collects 64 elements of a fresh line, which is dead after
-// the loop, and grows the result by one (GP-RESLICE: the result takes the
-// line's part, with no copy, and grows into the line's array).
 func reslicePart(r int) int {
 	let src = line(r)
 	let mut ys = []int{}
@@ -67,11 +49,8 @@ func reslicePart(r int) int {
 	ys[r & 63] + len(ys)
 }
 
-// Parsed is a parsed line: its fields and its number.
 type Parsed { items []int, n int }
 
-// resliceFieldPart is reslicePart with the line in a record's field, and
-// the record's number read after the collect (GP-RESLICE-FIELD).
 func resliceFieldPart(r int) int {
 	let rec = Parsed{items: line(r), n: r}
 	let mut ys = []int{}
@@ -82,8 +61,6 @@ func resliceFieldPart(r int) int {
 	ys[r & 63] + len(ys) + rec.n
 }
 
-// resliceGapPart is reslicePart with a statement between the empty let
-// and the collect (GP-RESLICE-EMPTY).
 func resliceGapPart(r int) int {
 	let src = line(r)
 	let mut ys = []int{}

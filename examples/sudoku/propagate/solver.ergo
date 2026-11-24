@@ -1,43 +1,23 @@
-// Package propagate is the fast solver: constraint propagation and
-// search, after Norvig. Each cell keeps the set of digits it may still
-// hold, as bits 1 to 9 of a uint16. Placing a digit removes it from the
-// cell's peers (a cell left with one digit places it), and a unit with
-// one place left for a digit places it there. When propagation stops,
-// search tries each digit of the cell with the fewest, on a copy, and
-// backtracks on a contradiction, which is a typed failure.
-
 import bits
 import sudoku/board
 import sudoku/naive
 
-// Solver is the propagating solver.
 type Solver {} implements board.Solver
 
-// AgreesWithNaive: on every sampled puzzle, propagate and naive agree on
-// whether it has a solution. (Their first solutions differ when it has
-// several: they search in different orders.)
 law AgreesWithNaive(seed int, blanks int, broken bool) {
 	let n = board.BlanksOf(blanks)
 	let p = if broken { board.Broken(seed, n+1) } else { board.Puzzle(seed, n) }
 	board.Solvable(Solver, p) == board.Solvable(naive.Solver, p)
 }
 
-// Contradiction is a cell with no digit left, or a digit with no place
-// left in a unit: the choices made so far have no solution.
 type Contradiction {}
 
-// all is the set of every digit, bits 1 to 9.
 let all = uint16(1022)
 
-// state is the digits each of the 81 cells may still hold. The fixed
-// array is a value: each search branch keeps its own candidate snapshot.
 type state { cand [81]uint16 }
 
-// unitsOf is, for each cell, the indexes into board.Units of its three
-// units.
 let unitsOf = cellUnits()
 
-// cellUnits builds unitsOf.
 func cellUnits() [][]int {
 	let mut out = [][]int{}
 	for i in 0..81 {
@@ -54,9 +34,6 @@ func cellUnits() [][]int {
 	out
 }
 
-// Solve is the first solution of puzzle in the order of the search:
-// lowest digit first, at the cell with the fewest digits left, the
-// lowest such cell first.
 func Solve(_ Solver, puzzle board.Grid) board.Grid fails board.Unsolvable {
 	let unsolvable = board.Unsolvable{Givens: puzzle.Filled()}
 	let mut cand [81]uint16
@@ -81,8 +58,6 @@ func Solve(_ Solver, puzzle board.Grid) board.Grid fails board.Unsolvable {
 	for c in solved.cand {
 		cells = cells.Append(lowest(c))
 	}
-	// OfCells cannot fail on 81 digits, but a failure cannot be stated
-	// impossible (G-ex-a-3).
 	board.OfCells(cells) catch {
 	case board.BadLength:
 		return unsolvable
@@ -91,9 +66,6 @@ func Solve(_ Solver, puzzle board.Grid) board.Grid fails board.Unsolvable {
 	}
 }
 
-// FirstChoiceIsLowest: erasing 1 and 9 leaves two candidates at every
-// blank, in every unit. The first blank must get 1. Other solver laws
-// allow either solution and do not check the documented search order.
 law FirstChoiceIsLowest(seed int) {
 	let mut p = board.Solution(seed)
 	let mut first = -1
@@ -110,7 +82,6 @@ law FirstChoiceIsLowest(seed int) {
 	s.At(first) == 1
 }
 
-// assign leaves cell i with the digit d alone.
 func assign(s mut state, i int, d int) fails Contradiction {
 	let others = s.cand[i] &^ (uint16(1) << d)
 	for e in 1..10 {
@@ -120,7 +91,6 @@ func assign(s mut state, i int, d int) fails Contradiction {
 	}
 }
 
-// eliminate removes d from cell i and propagates.
 func eliminate(s mut state, i int, d int) fails Contradiction {
 	let bit = uint16(1) << d
 	if s.cand[i]&bit == 0 {
@@ -155,8 +125,6 @@ func eliminate(s mut state, i int, d int) fails Contradiction {
 	}
 }
 
-// search is a state with one digit per cell, reached from s, or
-// Contradiction.
 func search(s state) state fails Contradiction {
 	let mut best = -1
 	let mut fewest = 10
@@ -187,10 +155,8 @@ func search(s state) state fails Contradiction {
 	Contradiction
 }
 
-// count is the number of digits in the set c.
 func count(c uint16) int { bits.OnesCount(uint(c)) }
 
-// lowest is the lowest digit of the set c, or 0 when it is empty.
 func lowest(c uint16) int {
 	let digits = c & 0x3FE
 	if digits == 0 { 0 } else { bits.TrailingZeros(uint(digits)) }

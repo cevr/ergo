@@ -1,8 +1,5 @@
-// The limiter's tests: examples. The laws run under ergo test.
-
 import slices
 
-// words names each event.
 func words(events []Event) []string {
 	let mut out = []string{}
 	for e in events {
@@ -33,8 +30,6 @@ test RateMutesTheThird {
 	assert slices.Equal(got, []string{"alert 0", "resolved 1", "alert 2", "resolved 3", "muted 4", "-", "alert 60001"})
 }
 
-// The generated runs spend the rate and mute, so the property is not
-// vacuous.
 test GeneratedRunsMute {
 	let mut muted = 0
 	for seed in 0..50 {

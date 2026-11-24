@@ -1,11 +1,3 @@
-// pipeline-server serves the pipeline's Api over HTTP: Effect RPC at
-// /rpc (the generated server, pipeline/pipelinerpc) and a health answer
-// at /health, on one listener. It prints the address it listens on
-// first, so a client (`pipeline --server URL`) can find it. This binary
-// is the only place that chooses the providers of the served context: a
-// memory runner whose every stage passes, module domain's memory log and the
-// live clock.
-
 import flag
 import http
 import io
@@ -26,12 +18,8 @@ let set = flag.Set{
 	Args:  []flag.ArgSpec{},
 }
 
-// limits are the server's budgets: a command is a few hundred bytes.
 let limits = http.Limits{MaxBodyBytes: 65536, MaxHeaderBytes: 16384, IdleTimeout: 1m, ReadHeaderTimeout: 10s, ReadBodyTimeout: 30s}
 
-// Route answers r: /health with 200 "ok", and every other path as the
-// Effect RPC server mounted at /rpc (which answers 404 for a path that
-// is not its own).
 func Route(r http.Request) http.Response needs pipeline.Pipeline | http.Streaming {
 	if r.Path == "/health" {
 		return http.Response{Status: 200, Header: []http.Field{http.Field{Name: "Content-Type", Value: "text/plain; charset=utf-8"}}, Body: "ok\n"}

@@ -1,11 +1,3 @@
-// Package screen is the program on a screen (stage b): the heading,
-// the search box, the two list boxes, the count, and
-// the table with a sortable header, or the empty state; or the not-found
-// page with its link back. The table's rows are an Each keyed by name,
-// each row a Same keyed by the dinosaur, so a keystroke runs only the rows
-// that come in. The address comes back from OnURL as the table's
-// Navigated.
-
 import querytable/dino
 import querytable/explorer
 import querytable/listbox
@@ -14,19 +6,14 @@ import querytable/table
 import strconv
 import ui
 
-// Title is the page's heading.
 let Title = "Dinosaur Explorer"
 
-// SearchPlaceholder is the search box's placeholder.
 let SearchPlaceholder = "Search by name…"
 
-// Empty is the empty state's first line.
 let Empty = "No dinosaurs match your filters."
 
-// BackLink is the not-found page's link back.
 let BackLink = "← Back to Dinosaur Explorer"
 
-// Screen is the page for p.
 func Screen(f mut ui.Frame[explorer.Signal], p explorer.Page) {
 	ui.OnURL(f, func(u ui.URL) Option[explorer.Signal] { Some[explorer.Signal]{Value: explorer.OnTable{Signal: table.Navigated{Path: ui.Href(u)}}} })
 	keys(f, p)
@@ -46,8 +33,6 @@ func Screen(f mut ui.Frame[explorer.Signal], p explorer.Page) {
 	}
 }
 
-// keys gives the open list box the keys: the arrows and the ends move its
-// active item, Enter and Space pick it, Escape shuts the list.
 func keys(f mut ui.Frame[explorer.Signal], p explorer.Page) {
 	for fl in []explorer.Filter{explorer.DietFilter, explorer.PeriodFilter} {
 		let b = explorer.Box(p, fl)
@@ -117,7 +102,6 @@ func browse(f mut ui.Frame[explorer.Signal], p explorer.Page, q query.Query) {
 	ui.Text(f, "All filter and sort state lives in the URL. Share it or bookmark it.")
 }
 
-// Label is a column's header text.
 func Label(c query.Column) string {
 	match c {
 	case query.Length:
@@ -129,8 +113,6 @@ func Label(c query.Column) string {
 	}
 }
 
-// Direction is how the sorting s sorts column c: none, ascending or
-// descending.
 func Direction(c query.Column, s query.Sorting) string {
 	match s {
 	case query.Ascending as a:
@@ -142,8 +124,6 @@ func Direction(c query.Column, s query.Sorting) string {
 	}
 }
 
-// header is column c's header cell, named by its label, whose button sorts
-// by it; the button's name says the sorting.
 func header(f mut ui.Frame[explorer.Signal], c query.Column, s query.Sorting) {
 	let dir = Direction(c, s)
 	let name = query.ColumnName(c)
@@ -177,7 +157,6 @@ func cell(f mut ui.Frame[explorer.Signal], text string) {
 	}
 }
 
-// ListName is the list box of fl's name, which its group carries.
 func ListName(fl explorer.Filter) string {
 	match fl {
 	case explorer.DietFilter:
@@ -187,8 +166,6 @@ func ListName(fl explorer.Filter) string {
 	}
 }
 
-// ItemLabel is the label of item i of fl's list: All Diets or All Periods,
-// then the values.
 func ItemLabel(fl explorer.Filter, i int) string {
 	match fl {
 	case explorer.DietFilter:
@@ -208,9 +185,6 @@ func ItemLabel(fl explorer.Filter, i int) string {
 	}
 }
 
-// list is fl's list box in a group named by it: the button, named by the
-// item selected, and while it is open the list of items, the selected
-// one marked and the active one known to the list.
 func list(f mut ui.Frame[explorer.Signal], fl explorer.Filter, b listbox.Box, selected int) {
 	ui.Semantic(f, named(ui.Group, ListName(fl)), None, ui.Plain()) {
 		let button = ui.Access{..named(ui.Button, ItemLabel(fl, selected)), HasPopup: true, Expanded: Some[bool]{Value: b.Open}}
@@ -230,13 +204,11 @@ func list(f mut ui.Frame[explorer.Signal], fl explorer.Filter, b listbox.Box, se
 	}
 }
 
-// Metres prints a length in tenths of a metre.
 func Metres(tenths int) string {
 	let whole = strconv.Itoa(tenths / 10)
 	if tenths%10 == 0 { whole } else { whole + "." + strconv.Itoa(tenths%10) }
 }
 
-// Kilograms is a weight with thousands grouped, as toLocaleString does.
 func Kilograms(kg int) string {
 	let s = strconv.Itoa(kg)
 	let mut out = ""
@@ -255,7 +227,6 @@ func heading(f mut ui.Frame[explorer.Signal], text string) {
 	}
 }
 
-// named is the access of a node with a role and a name.
 func named(role ui.Role, name string) ui.Access {
 	ui.Access{Role: role, Name: name, Disabled: false, Description: "", Checked: None, Value: None, Selected: None, Expanded: None, Pressed: None, Invalid: false, Busy: false, HasPopup: false, Level: None, Mixed: false, Current: None, Modal: false, MultiSelectable: false, Range: None, Key: ui.NoKey, Rels: []ui.Rel{}}
 }

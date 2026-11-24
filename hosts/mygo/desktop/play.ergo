@@ -1,18 +1,9 @@
-// A scene script (ui.Act) played through a headless window: each step is
-// input the window's surface sends, at the place the driver shows the
-// node it names, so a script that ui.Play runs on ui.TestHost runs here
-// through the pixels, the hit test and the focus.
-
 import actor
 import go ergo.local/prototype/hosts/mygo/screen
 import ui
 import ui/layout
 import utf8
 
-// Drain feeds the window's queued input to d. After each frame it takes
-// what the session posted (Pump), as the window's own loop does after
-// every input and as ui.Advance does on ui.TestHost, so both hosts take a
-// work's reply at the same frame (F-GP4c-1).
 func Drain[E comparable, S, D, F](d mut Driver[S, E, D, F]) fails ui.Closed | actor.Stopped | ui.BadPatch needs go.Foreign {
 	for {
 		let (next, ok) = d.w.Poll()
@@ -26,8 +17,6 @@ func Drain[E comparable, S, D, F](d mut Driver[S, E, D, F]) fails ui.Closed | ac
 	}
 }
 
-// Find is the first node of the window's tree, in tree order, whose
-// label is label (labelOf).
 func Find[S, E, D, F](d mut Driver[S, E, D, F], label string) Option[ui.Id[E]] { findIn(d, d.root, label) }
 
 func findIn[S, E, D, F](d mut Driver[S, E, D, F], id ui.Id[E], label string) Option[ui.Id[E]] {
@@ -48,9 +37,6 @@ func findIn[S, E, D, F](d mut Driver[S, E, D, F], id ui.Id[E], label string) Opt
 	None
 }
 
-// found is the one node whose label is label, as ui.TestHost's acts find
-// it (NS7): none fails NoNode, more than one Ambiguous, and a match inside
-// a match is the same target.
 func found[S, E, D, F](d mut Driver[S, E, D, F], label string) ui.Id[E] fails ui.NoNode | ui.Ambiguous {
 	let ids = labelledIn(d, d.root, label, []ui.Id[E]{})
 	if len(ids) == 0 {
@@ -62,8 +48,6 @@ func found[S, E, D, F](d mut Driver[S, E, D, F], label string) ui.Id[E] fails ui
 	ids[0]
 }
 
-// labelledIn is acc and the nodes under id whose label is label, in tree
-// order, none searched below a match.
 func labelledIn[S, E, D, F](d mut Driver[S, E, D, F], id ui.Id[E], label string, acc []ui.Id[E]) []ui.Id[E] {
 	let mut out = acc
 	for k in kidsOf(d, id) {
@@ -80,9 +64,6 @@ func labelledIn[S, E, D, F](d mut Driver[S, E, D, F], id ui.Id[E], label string,
 	out
 }
 
-// Focusables are the nodes that take the focus (a Pressable, a Check, a
-// Toggle, an Input), in tree order: the order Tab visits them in, since
-// the window paints in tree order and Tab follows the paint.
 func Focusables[S, E, D, F](d mut Driver[S, E, D, F]) []ui.Id[E] { focusablesIn(d, d.root, []ui.Id[E]{}) }
 
 func focusablesIn[S, E, D, F](d mut Driver[S, E, D, F], id ui.Id[E], into []ui.Id[E]) []ui.Id[E] {
@@ -100,8 +81,6 @@ func focusablesIn[S, E, D, F](d mut Driver[S, E, D, F], id ui.Id[E], into []ui.I
 	out
 }
 
-// BoxOf is where the node labelled label shows, as the last paint laid it
-// out (a Scroll's offset taken off).
 func BoxOf[S, E, D, F](d mut Driver[S, E, D, F], label string) Option[layout.Box] {
 	match Find(d, label) {
 	case Some[ui.Id[E]] as id:
@@ -111,8 +90,6 @@ func BoxOf[S, E, D, F](d mut Driver[S, E, D, F], label string) Option[layout.Box
 	}
 }
 
-// LaidOf is the box the kept tree lays the node labelled label out in:
-// where it sits before a Scroll lifts it or a track moves it.
 func LaidOf[S, E, D, F](d mut Driver[S, E, D, F], label string) Option[layout.Box] {
 	match Find(d, label) {
 	case Some[ui.Id[E]] as id:
@@ -127,16 +104,11 @@ func LaidOf[S, E, D, F](d mut Driver[S, E, D, F], label string) Option[layout.Bo
 	}
 }
 
-// at is the box of the node labelled label, where a step on it presses or
-// points, after the Scrolls around it are scrolled with the wheel until
-// its centre shows, as a person scrolls to a row below the fold.
 func at[E comparable, S, D, F](d mut Driver[S, E, D, F], label string) layout.Box fails ui.NoNode | ui.Ambiguous | ui.Closed | actor.Stopped | ui.BadPatch needs go.Foreign {
 	let id = try found(d, label)
 	try boxAt(d, id, label)
 }
 
-// reveal wheels each Scroll that holds id, outermost first, until the
-// centre of id's box is inside the Scroll's box.
 func reveal[E comparable, S, D, F](d mut Driver[S, E, D, F], id ui.Id[E]) fails ui.Closed | actor.Stopped | ui.BadPatch needs go.Foreign {
 	for sc in d.spots {
 		match sc.node {
@@ -165,7 +137,6 @@ func reveal[E comparable, S, D, F](d mut Driver[S, E, D, F], id ui.Id[E]) fails 
 	}
 }
 
-// holds is whether id is below top in the window's tree.
 func holds[S, E, D, F](d mut Driver[S, E, D, F], top ui.Id[E], id ui.Id[E]) bool {
 	for k in kidsOf(d, top) {
 		if k == id || holds[S, E, D, F](d, k, id) {
@@ -175,19 +146,6 @@ func holds[S, E, D, F](d mut Driver[S, E, D, F], top ui.Id[E], id ui.Id[E]) bool
 	false
 }
 
-// Play runs a script through the window, in order, feeding the input each
-// step makes before the next. TapOn presses and releases at the centre of
-// the node's box; TypeInto taps the field, deletes its text with
-// Backspace and types the text; KeyIn presses the key; PointOn sends the
-// pointer's phase at its place in the box; ScrollOn turns the wheel on
-// the list until its offset is the step's (the window decides its
-// height); SettleAll settles; ClickOn and FillIn act as TapOn and TypeInto on
-// the node the locator finds on the window's tree, ExpectOn checks
-// its matcher there, and NavigateTo and GoBack move the window's history
-// and send URLChanged, as ui.TestHost does. AdvanceBy
-// does nothing: the window's frames come from its display, not a clock.
-// A label or a locator that finds more than one node fails Ambiguous, as
-// ui.TestHost's Play does.
 func Play[E comparable, S, D, F](d mut Driver[S, E, D, F], script []ui.Act) fails ui.NoNode | ui.Ambiguous | ui.Mismatch | ui.Closed | actor.Stopped | ui.BadPatch needs go.Foreign {
 	for act in script {
 		match act {
@@ -218,10 +176,6 @@ func Play[E comparable, S, D, F](d mut Driver[S, E, D, F], script []ui.Act) fail
 			d.w.Type(x.Text)
 			try Drain(d)
 		case ui.KeyIn as x:
-			// A character is typed, as a keyboard types it: into the
-			// focused field, else to OnKey (ui.TestHost has no focus and
-			// gives it to OnKey). With Ctrl, Alt or Meta it is a shortcut,
-			// which types nothing: the key is pressed with its modifiers.
 			let m = x.Press.Mods
 			if m.Ctrl || m.Alt || m.Meta {
 				d.w.Chord(x.Press.Name, m.Shift, m.Ctrl, m.Alt, m.Meta)
@@ -247,8 +201,6 @@ func Play[E comparable, S, D, F](d mut Driver[S, E, D, F], script []ui.Act) fail
 			}
 			try Drain(d)
 		case ui.ScrollOn as x:
-			// The wheel, at the list's centre, by what takes it to Offset;
-			// the height is the window's, which the list reports.
 			let id = try found(d, x.Label)
 			match spotOf(d, id) {
 			case Some[spot[E]] as s:
@@ -304,8 +256,6 @@ func Play[E comparable, S, D, F](d mut Driver[S, E, D, F], script []ui.Act) fail
 	}
 }
 
-// located is the one node of the window's tree loc finds (a locator in
-// First finds one).
 func located[E comparable, S, D, F](d mut Driver[S, E, D, F], loc ui.Locator) ui.Id[E] fails ui.NoNode | ui.Ambiguous {
 	let ids = ui.LocateIn(&d.mirror, loc)
 	if len(ids) == 0 {
@@ -317,8 +267,6 @@ func located[E comparable, S, D, F](d mut Driver[S, E, D, F], loc ui.Locator) ui
 	ids[0]
 }
 
-// boxAt is where id shows, after the lists around it scrolled it into
-// view; NoNode names it by label when it shows nowhere.
 func boxAt[E comparable, S, D, F](d mut Driver[S, E, D, F], id ui.Id[E], label string) layout.Box fails ui.NoNode | ui.Closed | actor.Stopped | ui.BadPatch needs go.Foreign {
 	try reveal(d, id)
 	match d.boxes.Get(id) {
@@ -329,7 +277,6 @@ func boxAt[E comparable, S, D, F](d mut Driver[S, E, D, F], id ui.Id[E], label s
 	}
 }
 
-// tap presses and releases at b's centre.
 func tap[S, E, D, F](d mut Driver[S, E, D, F], b layout.Box) needs go.Foreign {
 	let x = float64(b.X + b.W/2)
 	let y = float64(b.Y + b.H/2)

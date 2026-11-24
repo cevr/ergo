@@ -1,13 +1,5 @@
-// Package token scans source text into two token columns, kind and start,
-// in the form of Zig's tokenizer: no end and no text are kept, and a
-// token's text is found by scanning again from its start. It is the
-// SELFLAYOUT prototype's scanner (wf10 self-layout plan §2.3), a byte-class
-// scanner for Ergo-like text: identifiers, numbers, strings, runes,
-// comments, brackets and punctuation. It is not Ergo's grammar.
-
 import dense
 
-// The kinds of a token.
 let Comment = 1
 let Ident = 2
 let Number = 3
@@ -17,27 +9,20 @@ let Open = 6
 let Close = 7
 let Punct = 8
 
-// Tok is the row tag of tokens.
 type Tok {}
 
-// Toks is the token stream as columns: token i is Kind of its id and Start
-// of its id, the offset of its first byte.
 type Toks {
 	ids   dense.Count[Tok],
 	kind  dense.Col[Tok, uint8],
 	start dense.Col[Tok, uint32],
 }
 
-// Len is the number of tokens.
 func Len(t Toks) int { dense.Total(t.ids) }
 
-// At is the id of the token at index i.
 func At(t Toks, i int) dense.ID[Tok] { dense.IDAt(t.ids, i) }
 
-// Kind is the kind of token id.
 func Kind(t Toks, id dense.ID[Tok]) int { int(dense.Of(t.kind, id)) }
 
-// Start is the offset of token id's first byte.
 func Start(t Toks, id dense.ID[Tok]) int { int(dense.Of(t.start, id)) }
 
 func isIdentStart(c byte) bool {
@@ -46,10 +31,8 @@ func isIdentStart(c byte) bool {
 
 func isDigit(c byte) bool { c >= 48 && c <= 57 }
 
-// Scan is the tokens of src.
 func Scan(src string) Toks {
 	let n = len(src)
-	// Room for a token per four bytes, the control's guess for source text.
 	let room = n / 4
 	let mut t = Toks{ids: dense.NewCount[Tok](), kind: dense.ColWithCap[Tok, uint8](room), start: dense.ColWithCap[Tok, uint32](room)}
 	let mut i = 0
@@ -125,8 +108,6 @@ func Scan(src string) Toks {
 	t
 }
 
-// StartsAdvance: the starts strictly increase, each is inside the text,
-// and no token starts on whitespace.
 law StartsAdvance(picks []int) {
 	let src = Sample(picks)
 	let t = Scan(src)
@@ -145,13 +126,8 @@ law StartsAdvance(picks []int) {
 	true
 }
 
-// pieces are fragments whose concatenations reach every branch of Scan:
-// whitespace, names, numbers, both comment forms (closed and not), the
-// three string forms with escapes, brackets and punctuation.
 let pieces = []string{" ", "\n", "\t", "ab_1", "Z", "42", "3.5e", "// c\n", "/* x */", "/* open", "\"s\\\"q\"", "'r'", "`raw`", "\"open\n", "(", ")", "[", "]", "{", "}", "+", "/", ";", "é"}
 
-// Sample is the concatenation of the pieces picks names, each taken modulo
-// the number of pieces.
 func Sample(picks []int) string {
 	let mut s = ""
 	for p in picks {
@@ -161,8 +137,6 @@ func Sample(picks []int) string {
 	s
 }
 
-// BracketsAreTheirOwnTokens: every bracket byte outside a comment or a
-// string is one token of kind Open or Close of length one.
 law BracketsAreTheirOwnTokens(picks []int) {
 	let src = Sample(picks)
 	let t = Scan(src)

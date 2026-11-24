@@ -1,14 +1,7 @@
-// What a panel draws: a chart's columns, a gauge's eased value, a heat
-// strip's bins.
-
 import slices
 
-// Span is the least and the greatest sample of one chart column.
 type Span { Lo int, Hi int }
 
-// Downsample is xs drawn in width columns: each column the least and the
-// greatest of its run of samples, the runs as even as integer division
-// makes them. With fewer samples than columns, each sample is a column.
 func Downsample(xs []int, width int) []Span {
 	let w = if width < 1 { 1 } else { width }
 	let cols = if len(xs) < w { len(xs) } else { w }
@@ -31,8 +24,6 @@ func Downsample(xs []int, width int) []Span {
 	out
 }
 
-// RingColumns is Downsample(Items(r), width), read from the ring in
-// place: a frame draws a chart of ChartLen samples with no copy of them.
 func RingColumns(r Ring[int], width int) []Span {
 	let n = len(r.items)
 	let w = if width < 1 { 1 } else { width }
@@ -58,8 +49,6 @@ func RingColumns(r Ring[int], width int) []Span {
 	out
 }
 
-// RingColumnsReadInOrder: drawing a ring's columns in place is drawing
-// its values, oldest first.
 law RingColumnsReadInOrder(cap int, xs []int, width int) {
 	let mut r = NewRing[int](1 + ((cap%16)+16)%16)
 	for x in xs {
@@ -69,8 +58,6 @@ law RingColumnsReadInOrder(cap int, xs []int, width int) {
 	RingColumns(r, w) == Downsample(Items(r), w)
 }
 
-// DownsampleKeepsMinMax: the columns keep the samples' least and greatest
-// value, and there are as many columns as asked, or one a sample.
 law DownsampleKeepsMinMax(xs []int, width int) {
 	let w = 1 + ((width%64)+64)%64
 	let cols = Downsample(xs, w)
@@ -92,12 +79,8 @@ law DownsampleKeepsMinMax(xs []int, width int) {
 	clo == lo && chi == hi && len(cols) == (if len(xs) < w { len(xs) } else { w })
 }
 
-// EaseFrames is how many frames a gauge takes to reach a new target.
 let EaseFrames = 30
 
-// Ease is the value k frames into an ease-out from from to to that lasts
-// d frames: from + (to-from) * (1 - (1 - k/d)^3), in integers. Past d it
-// is to.
 func Ease(from int, to int, k int, d int) int {
 	if d <= 0 || k >= d {
 		return to
@@ -109,8 +92,6 @@ func Ease(from int, to int, k int, d int) int {
 	from + (to-from)*(d*d*d-rest*rest*rest)/(d*d*d)
 }
 
-// EasingEndsAtTarget: an ease starts at from, ends at to, and never
-// leaves the range between them.
 law EasingEndsAtTarget(from int, to int, d int) {
 	let a = from % 1000000
 	let b = to % 1000000
@@ -131,10 +112,8 @@ law EasingEndsAtTarget(from int, to int, d int) {
 	true
 }
 
-// Bins is how many bins a heat strip has.
 let Bins = 8
 
-// Heat is how many of xs fall in each of Bins even bins from lo to hi.
 func Heat(xs []int, lo int, hi int) []int {
 	let mut out = []int{}
 	for _ in 0..Bins {
@@ -149,7 +128,6 @@ func Heat(xs []int, lo int, hi int) []int {
 	out
 }
 
-// HeatCountsEverySample: a heat strip's bins add up to its samples.
 law HeatCountsEverySample(xs []int, lo int, span int) {
 	let l = lo % 100000
 	let h = l + ((span%100000)+100000)%100000

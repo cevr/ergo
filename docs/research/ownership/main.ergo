@@ -1,48 +1,15 @@
-// The task and queue part of the #197 ownership design as an Ergo
-// machine, checked by the explorer (owner q78: a protocol design is an
-// Ergo model, not a Quint one). It ports the task and queue actions of
-// wf10's ownership.qnt: R12 (a capture moves into its task), Q7 (a
-// failed Push releases its value; a queue's drain releases what is
-// left), R5 and Tasks 8 (a drain waits for its task to end) and Q5 (a
-// drained task's unread result is released), and Gap 47 (a stop that wins at
-// the task's boundary keeps its result for the drain).
-//
-// Run it with `ergo test docs/research/ownership/main.ergo`. Design's
-// Safe law is proved by a breadth-first search over every reachable
-// state; each mutant machine's Breaks law is proved by the shortest run
-// that reaches Broken. The model is a small scope, not the whole
-// language: the program below, every interleaving of its actions.
-//
-//	let b = open()                   // B, lent to the task
-//	let a = open()                   // A, moved into the task (R12)
-//	let q = queue.New[Res](1)
-//	let t = task.Go() { use(a); use(b); open() }   // its result is C
-//	... in any order: q.Push(open()) (D), q.End(), q.Pop(), t.Wait()
-//	// scope end: release main's own, drain t, drain q, A, B (LIFO)
-//
-// A stopped task still ends with its result here; the stop-wins drop of
-// a body's result is B4's (Gap 47).
-
-// Owner codes of C and D: not made yet, held by the queue (D) or by the
-// task's unread result (C), held by main's frame, or gone.
 let Unborn = 0
 let Held = 1
 let Main = 2
 let Gone = 3
 
-// The child task: not started, running, ended with its result unread,
-// joined (waited or drained).
 let NotStarted = 0
 let Running = 1
 let Ended = 2
 let Joined = 3
 
-// Main's frame: Stage 0 runs the program; EndMain enters 1, and each
-// Release takes one LIFO step: 1 main's own values (C, D), 2 drain the
-// task, 3 drain the queue, 4 release A, 5 release B, 6 done.
 let Finished = 6
 
-// Indexes of Rel, the release count of each resource.
 let A = 0
 let B = 1
 let C = 2
@@ -64,14 +31,13 @@ type St = Live{W World} | Broken{Why string}
 
 type Act = Spawn{} | ChildUse{} | ChildEnd{} | PushD{} | EndQueue{} | PopD{} | WaitChild{} | EndMain{} | Release{}
 
-// The mutants, each a rule of the design broken in one place.
 let Design = 0
-let SenderKeepsCapture = 1 // R12: the move into the task keeps the sender's entry
-let FailedPushLoses = 2    // Q7: a Push that fails Closed loses its value
-let DrainNoWait = 3        // R5: a drain does not wait for the task to end
-let QueueDrainSkips = 4    // Q7: the queue's drain skips the values left
-let DrainDropsResult = 5   // Q5: a drained task's unread result is dropped
-let StopWinsDrops = 6      // Gap 47: stop wins and the boundary drops the result
+let SenderKeepsCapture = 1
+let FailedPushLoses = 2
+let DrainNoWait = 3
+let QueueDrainSkips = 4
+let DrainDropsResult = 5
+let StopWinsDrops = 6
 
 func released(rel []int, i int) []int {
 	let mut out = []int{}
@@ -99,7 +65,6 @@ func first() St {
 	}}
 }
 
-// broken names the invariant w breaks, or "".
 func broken(w World) string {
 	for n in w.Rel {
 		if n > 1 {
@@ -120,8 +85,6 @@ func broken(w World) string {
 	""
 }
 
-// child is an action of the task: it runs beside main, also while main's
-// frame ends.
 func child(m int, w World, a Act) Option[World] {
 	match a {
 	case ChildUse:
@@ -136,9 +99,6 @@ func child(m int, w World, a Act) Option[World] {
 		if w.Child != Running {
 			return None
 		}
-		// The task's root releases its captures, then holds its result.
-		// Main's end has stopped the task when Stage > 0: stop wins at the
-		// boundary, and the result is still held for the drain (Gap 47).
 		let rel = if w.ChildA { released(w.Rel, A) } else { w.Rel }
 		let c = if m == StopWinsDrops && w.Stage > 0 { Gone } else { Held }
 		Some[World]{Value: World{..w, Child: Ended, ChildA: false, C: c, Rel: rel}}
@@ -147,7 +107,6 @@ func child(m int, w World, a Act) Option[World] {
 	}
 }
 
-// program is an action of main's running body.
 func program(m int, w World, a Act) Option[World] {
 	if w.Stage != 0 {
 		return None
@@ -191,7 +150,6 @@ func program(m int, w World, a Act) Option[World] {
 	}
 }
 
-// release is one LIFO step of main's frame end.
 func release(m int, w World) Option[World] {
 	let s = w.Stage
 	if s == 0 || s == Finished {
@@ -214,12 +172,12 @@ func release(m int, w World) Option[World] {
 	if s == 2 {
 		if w.Child == Running {
 			if m != DrainNoWait {
-				return None // the drain waits: the task's actions run first
+				return None
 			}
 			return Some[World]{Value: World{..w, Stage: 3}}
 		}
 		if w.Child == Ended {
-			if m == DrainDropsResult || w.C != Held { // the drain releases only a result the task holds
+			if m == DrainDropsResult || w.C != Held {
 				return Some[World]{Value: World{..w, Stage: 3, Child: Joined, C: Gone}}
 			}
 			return Some[World]{Value: World{..w, Stage: 3, Child: Joined, C: Gone, Rel: released(w.Rel, C)}}
@@ -284,7 +242,6 @@ func stepQueueDrainSkips(s St, a Act) Decision[St, string]    { stepWith(QueueDr
 func stepDrainDropsResult(s St, a Act) Decision[St, string]   { stepWith(DrainDropsResult, s, a) }
 func stepStopWinsDrops(s St, a Act) Decision[St, string]      { stepWith(StopWinsDrops, s, a) }
 
-// Ownership is the design: no run breaks an invariant.
 type Ownership machine[St, Act] {
 	initial: first(),
 	step:    stepDesign,

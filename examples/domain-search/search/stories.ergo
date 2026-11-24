@@ -1,12 +1,3 @@
-// The 20 search stories (conformance/upstream maps each),
-// restated on the machine and the Sim host of laws.ergo, on a
-// manual clock. A story that resolves a command by hand there (the
-// ReadCurrentTime of each planning step, a Query's completion) is a
-// signal here: the step reads the clock itself, and an answer is Answer.
-// The page is the whole catalog with a viewport of 15 rows unless a
-// story says otherwise; the window then holds rows 0 to 18, so a cold
-// query loads {0,4} and then {4,56}.
-
 import strings
 import time
 import domain-search/domains
@@ -19,7 +10,6 @@ func fetched(m Sim, i int, label string, offset int, limit int) bool {
 	i < len(m.Fetches) && m.Fetches[i].Label == label && m.Fetches[i].Offset == offset && m.Fetches[i].Limit == limit
 }
 
-// effectsOf is what the machine tells for sig from m's state.
 func effectsOf(m Sim, sig Signal) []Effect {
 	match with context { time.Clock: m.Clock } { Step(m.S, sig) } {
 	case Emit[Search, []Effect] as e:
@@ -38,8 +28,6 @@ func shows(m Sim, label string) bool {
 	}
 }
 
-// application: typing synchronizes the URL before the route starts its
-// domain request.
 test TypingSyncsTheUrlBeforeTheRequest {
 	let typed = Feed(page(), Typed{Text: "acme"})
 	assert typed.URL == "/?q=acme"
@@ -50,7 +38,6 @@ test TypingSyncsTheUrlBeforeTheRequest {
 	assert fetched(fired, 0, "acme", 0, 4) && len(fired.Fetches) == 1
 }
 
-// application: searches the normalized label for $query.
 test SearchesTheNormalizedLabel {
 	for q in []string{"acme", "  ACME ", "acme.com", "https://Acme.io/path", "http://acme/x", "acme/docs"} {
 		let m = Wait(Feed(page(), Typed{Text: q}), 150)
@@ -59,7 +46,6 @@ test SearchesTheNormalizedLabel {
 	}
 }
 
-// application: rejects %j without scheduling domain lookups.
 test RejectsAnInvalidQueryWithoutLookups {
 	for q in []string{"b@d", "-acme", "acme-", "foo_bar", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"} {
 		let m = Wait(Feed(page(), Typed{Text: q}), 10000)
@@ -73,7 +59,6 @@ test RejectsAnInvalidQueryWithoutLookups {
 	}
 }
 
-// application: an unchanged input keeps its active Query request.
 test AnUnchangedInputKeepsItsRequest {
 	let m = Wait(Feed(page(), Typed{Text: "acme"}), 150)
 	let again = Feed(m, Typed{Text: "acme"})
@@ -81,9 +66,6 @@ test AnUnchangedInputKeepsItsRequest {
 	assert fetched(Answer(again, 0, true), 1, "acme", 4, 56)
 }
 
-// application: a canceled $name before URL delivery cannot restore old
-// results or schedule loading. The names: a new key, the clear button,
-// and a navigation; the cut fetch's answer arrives after each.
 test ACanceledQueryCannotRestoreOldResults {
 	let loading = Wait(Feed(page(), Typed{Text: "acme"}), 150)
 	for sig in []Signal{Typed{Text: "beta"}, Cleared, Navigated{URL: "/"}} {
@@ -93,15 +75,11 @@ test ACanceledQueryCannotRestoreOldResults {
 		assert len(late.S.Pages) == 0 && late.S.Checked == 0
 		assert len(late.Fetches) == 1
 		assert len(late.Broken) == 0
-		// The cut load is gone: the label typed again is fetched again
-		// (the model's KeepPending would wait on it for ever).
 		let back = Wait(Feed(cut, Typed{Text: "acme"}), 150)
 		assert fetched(back, 1, "acme", 0, 4) && back.Fetches[1].Gen != back.Fetches[0].Gen
 	}
 }
 
-// The model's ByLabel run: type A, B, A; the first A's answer, served
-// with older data, comes last. It is not taken: the newer answer stays.
 test AnOldAnswerOfTheSameLabelIsDropped {
 	let first = Wait(Feed(page(), Typed{Text: "acme"}), 150)
 	let again = Wait(Feed(Feed(first, Typed{Text: "beta"}), Typed{Text: "acme"}), 150)
@@ -112,9 +90,6 @@ test AnOldAnswerOfTheSameLabelIsDropped {
 	assert versionOf(ListingsAt(late.S, 0)) == 2 && len(late.Broken) == 0
 }
 
-// application: a planning Clock from the previous route cannot start
-// domain lookups: a debounce that ended with its entry is never stepped,
-// and a Quiet outside Debouncing is ignored.
 test AnOldDebounceCannotStartLookups {
 	let m = Wait(Feed(Feed(page(), Typed{Text: "acme"}), Cleared), 10000)
 	assert len(m.Fetches) == 0
@@ -122,15 +97,12 @@ test AnOldDebounceCannotStartLookups {
 	assert len(quiet.Fetches) == 0 && quiet.S == m.S
 }
 
-// application: leaving search cancels its pending Query key.
 test LeavingSearchCancelsItsLoad {
 	let m = Feed(Wait(Feed(page(), Typed{Text: "acme"}), 150), Navigated{URL: "/"})
 	assert len(m.Flying) == 0 && len(m.Orphans) == 1 && m.Orphans[0].Label == "acme"
 	assert m.S.Phase == Landing
 }
 
-// application: clearing the input returns to the idle route, restores
-// focus, and scrolls to the top (the focus is the view's, FD4b).
 test ClearingReturnsToTheIdleRoute {
 	let m = Feed(Settle(Feed(page(), Typed{Text: "acme"})), Scrolled{Top: 2000})
 	let cleared = Feed(m, Cleared)
@@ -138,8 +110,6 @@ test ClearingReturnsToTheIdleRoute {
 	assert cleared.Tops == 1 && cleared.S.Window.ScrollTop == 0
 }
 
-// application: backspacing to an empty query scrolls to the top after
-// the route changes.
 test BackspacingToEmptyScrollsToTheTop {
 	let m = Settle(Type(page(), "ab", 200))
 	let a = Feed(m, Typed{Text: "a"})
@@ -158,7 +128,6 @@ test BackspacingToEmptyScrollsToTheTop {
 	}
 }
 
-// application: unrelated URL changes do not restart a settled search.
 test UnrelatedUrlChangesDoNotRestart {
 	let m = Settle(Feed(page(), Typed{Text: "acme"}))
 	let same = Feed(m, Navigated{URL: "/?q=acme#results"})
@@ -167,8 +136,6 @@ test UnrelatedUrlChangesDoNotRestart {
 	assert len(tld.Fetches) == 2 && tld.S.Checked == 60 && shows(tld, "acme")
 }
 
-// application: cart additions are unique and removals are idempotent; the
-// cart outlives the query.
 test CartAdditionsAreUniqueAndRemovalsIdempotent {
 	let d = domains.Available{Name: "acme.com", TLD: "com", Price: 9.99, RenewalPrice: 12.99, Years: 1, IsPremium: false}
 	let twice = Feed(Feed(page(), Added{Domain: d}), Added{Domain: d})
@@ -179,8 +146,6 @@ test CartAdditionsAreUniqueAndRemovalsIdempotent {
 	assert len(removed.S.Cart) == 0
 }
 
-// application: clearing a scrolled search discards its virtual viewport
-// before another search.
 test ClearingDiscardsTheViewport {
 	let scrolled = Settle(Feed(Settle(Feed(page(), Typed{Text: "acme"})), Scrolled{Top: 270 * RowHeight()}))
 	assert len(scrolled.Fetches) == 3
@@ -188,7 +153,6 @@ test ClearingDiscardsTheViewport {
 	assert len(next.Fetches) == 5 && fetched(next, 3, "beta", 0, 4) && fetched(next, 4, "beta", 4, 56)
 }
 
-// cached: a normalized fresh label restores after another label fails.
 test AFreshLabelRestoresAfterAnotherFails {
 	let acme = Settle(Feed(page(), Typed{Text: "acme"}))
 	let failed = Answer(Wait(Feed(acme, Typed{Text: "beta"}), 150), 0, false)
@@ -197,8 +161,6 @@ test AFreshLabelRestoresAfterAnotherFails {
 	assert len(back.Fetches) == 3 && back.S.Checked == 60 && shows(back, "acme")
 }
 
-// cached: fresh results expire one minute after completion even after
-// reuse: a hit at 40 s does not renew the answer of 0 s.
 test FreshResultsExpireAfterAMinuteEvenAfterReuse {
 	let acme = Settle(Feed(page(), Typed{Text: "acme"}))
 	let away = Settle(Feed(Wait(acme, 40000), Typed{Text: "beta"}))
@@ -210,11 +172,6 @@ test FreshResultsExpireAfterAMinuteEvenAfterReuse {
 	assert len(expired.Broken) == 0
 }
 
-// cached: a failed stale refresh retains checked results and retry
-// replaces them with the new quote. The port shows no stale prices (the
-// scene "failed searches expose a retriable alert without stale prices",
-// and FreshBound): the failed refresh shows its failure, and the retry
-// shows the new data.
 test AFailedStaleRefreshRetriesToTheNewQuote {
 	let acme = Settle(Feed(page(), Typed{Text: "acme"}))
 	let stale = Wait(Feed(Settle(Feed(Wait(acme, 61000), Typed{Text: "beta"})), Typed{Text: "acme"}), 150)
@@ -225,8 +182,6 @@ test AFailedStaleRefreshRetriesToTheNewQuote {
 	assert retried.S.Checked == 60 && versionOf(ListingsAt(retried.S, 0)) == 2
 }
 
-// cached: backspacing to a fresh query reuses Top Results and the visible
-// candidate range without fetching.
 test BackspacingToAFreshQueryFetchesNothing {
 	let m = Settle(Type(page(), "acme", 200))
 	let n = len(m.Fetches)
@@ -234,7 +189,6 @@ test BackspacingToAFreshQueryFetchesNothing {
 	assert len(back.Fetches) == n+2 && back.Fetches[n].Label == "acm" && back.S.Checked == 60 && shows(back, "acme")
 }
 
-// cached: label, offset, and limit isolate candidate ranges.
 test LabelOffsetAndLimitIsolateRanges {
 	let m = Settle(Feed(Settle(Feed(page(), Typed{Text: "acme"})), Typed{Text: "beta"}))
 	assert fetched(m, 2, "beta", 0, 4) && fetched(m, 3, "beta", 4, 56)
@@ -247,8 +201,6 @@ test LabelOffsetAndLimitIsolateRanges {
 	}
 }
 
-// cached: global criteria reuse a fresh catalog and prune an active
-// failed page.
 test GlobalCriteriaReuseAFreshCatalog {
 	let acme = Settle(Feed(page(), Typed{Text: "acme"}))
 	let failed = Answer(Feed(acme, Scrolled{Top: 100 * RowHeight()}), 0, false)
@@ -259,8 +211,6 @@ test GlobalCriteriaReuseAFreshCatalog {
 	assert reused.S.Checked == 556 && !fetched(reused, len(reused.Fetches)-1, "acme", 0, 556)
 }
 
-// progressive: shows Top Results before the rest of the first page and
-// ignores a duplicate planning Clock while pending.
 test TopResultsComeFirst {
 	let m = Wait(Feed(page(), Typed{Text: "acme"}), 150)
 	assert len(m.Fetches) == 1 && fetched(m, 0, "acme", 0, 4)
@@ -270,8 +220,6 @@ test TopResultsComeFirst {
 	assert top.S.Checked == 4 && fetched(top, 1, "acme", 4, 56)
 }
 
-// progressive: loads the latest viewport after the current page
-// completes.
 test LoadsTheLatestViewportAfterTheCurrentPage {
 	let m = Feed(Feed(Wait(Feed(page(), Typed{Text: "acme"}), 150), Scrolled{Top: 100 * RowHeight()}), Scrolled{Top: 200 * RowHeight()})
 	assert len(m.Fetches) == 1
@@ -279,8 +227,6 @@ test LoadsTheLatestViewportAfterTheCurrentPage {
 	assert fetched(next, 1, "acme", 180, 60) && len(next.Fetches) == 2
 }
 
-// progressive: a later failure preserves checked domain results, retries
-// only that page, and global sort loads the catalog.
 test ALaterFailureKeepsTheCheckedResults {
 	let acme = Settle(Feed(page(), Typed{Text: "acme"}))
 	let failed = Answer(Feed(acme, Scrolled{Top: 100 * RowHeight()}), 0, false)
@@ -291,9 +237,6 @@ test ALaterFailureKeepsTheCheckedResults {
 	assert fetched(sorted, 4, "acme", 0, 556)
 }
 
-// progressive: $criteria changed $timing replaces the failed page with a
-// complete catalog: a price order or the available filter, chosen while
-// the page loads or after it failed.
 test CriteriaReplaceTheFailedPageWithTheCatalog {
 	for sig in []Signal{Ordered{Order: route.PriceAscending}, FilteredAvailable{On: true}} {
 		let loading = Feed(Settle(Feed(page(), Typed{Text: "acme"})), Scrolled{Top: 100 * RowHeight()})
@@ -307,8 +250,6 @@ test CriteriaReplaceTheFailedPageWithTheCatalog {
 	}
 }
 
-// progressive: a failed complete catalog waits for explicit retry and
-// retries that catalog.
 test AFailedCatalogWaitsForRetry {
 	let failed = Answer(Feed(Settle(Feed(page(), Typed{Text: "acme"})), Ordered{Order: route.PriceAscending}), 0, false)
 	assert failed.S.Whole == plan.Failed
@@ -318,8 +259,6 @@ test AFailedCatalogWaitsForRetry {
 	assert fetched(retried, 3, "acme", 0, 556)
 }
 
-// progressive: %s sorts unchecked names immediately and retries only the
-// visible candidate range (length and alphabetical order).
 test NameOrdersSortAtOnceAndRetryTheVisibleRange {
 	for o in []route.Order{route.Length, route.Alphabetical} {
 		let sorted = Feed(Wait(Feed(page(), Typed{Text: "acme"}), 150), Ordered{Order: o})
@@ -338,7 +277,6 @@ test NameOrdersSortAtOnceAndRetryTheVisibleRange {
 	}
 }
 
-// ListingsAt is the listings shown for range k.
 func ListingsAt(s Search, k int) []domains.Listing {
 	match s.Pages.Get(k) {
 	case Some[[]domains.Listing] as p:

@@ -1,13 +1,7 @@
-// Walk: the steps a stream asks of a decoder, read with the decoder's own
-// checks but with no output, so the laws can see each copy's reach.
-
 import strings
 
-// Step is one move of a decoder: literals, or a copy from Offset bytes
-// back. At is the output position where it starts.
 type Step = Literals{At int, Len int} | Copy{At int, Offset int, Len int}
 
-// Walk is the steps of packed, in order, or the Corrupt Unpack gives.
 func Walk(packed string) []Step fails Corrupt {
 	let mut steps = []Step{}
 	if len(packed) < len(Magic) || strings.Slice(packed, 0, len(Magic)) != Magic {
@@ -78,8 +72,6 @@ func Walk(packed string) []Step fails Corrupt {
 	steps
 }
 
-// WalkAgreesWithUnpack: Walk refuses exactly the streams Unpack refuses,
-// with the same Corrupt.
 law WalkAgreesWithUnpack(body string) {
 	let _ = Unpack(Magic + body) catch {
 	case Corrupt as e:

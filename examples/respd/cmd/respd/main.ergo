@@ -1,12 +1,3 @@
-// respd is a key-value server that speaks RESP, the protocol of Redis,
-// with leases as commands of their own. This first build answers the
-// RESP requests it reads on standard input, one after another, on standard output,
-// as one connection would: `printf '*1\r\n$4\r\nPING\r\n' | respd`. A
-// server over sockets comes with std net. The keys live in memory for one
-// run. -at stops the clock at a Unix second, so expiries and lease ends
-// read the same on every run. This binary is the only place that chooses
-// the providers: the engine, the clock and the standard streams.
-
 import flag
 import io
 import os
@@ -21,7 +12,6 @@ let atFlag = flag.OptionalInt("at", "run on a clock stopped at this Unix `second
 
 let set = flag.Set{Name: "respd", Usage: "", Flags: []flag.Flag{atFlag}, Args: []flag.ArgSpec{}}
 
-// run is respd on args, on the host's clock unless -at stops one.
 func run(args []string, host time.Host) fails os.Exit needs io.Stdout | io.Source {
 	let v = flag.Parse(set, args) catch {
 	case err:
@@ -41,10 +31,6 @@ func run(args []string, host time.Host) fails os.Exit needs io.Stdout | io.Sourc
 	}
 }
 
-// serve answers every request of standard input, chunk by chunk, and
-// writes the replies to each chunk's requests at once. Bytes that are not
-// RESP get a protocol error and end the run with status 1, as Redis
-// closes such a connection; so does input that ends inside a request.
 func serve() fails os.Exit needs io.Stdout | io.Source | store.Engine | store.Leases | time.Clock {
 	let mut r = resp.NewReader()
 	let mut s = command.NewSession()
@@ -72,11 +58,8 @@ func serve() fails os.Exit needs io.Stdout | io.Source | store.Engine | store.Le
 	}
 }
 
-// Answers is the replies to the requests a reader holds, and the
-// Malformed that stopped them, if one did.
 type Answers { Out []byte, Broken Option[resp.Malformed] }
 
-// answer is the replies to every whole request r holds, in s.
 func answer(r mut resp.Reader, s mut command.Session) Answers needs store.Engine | store.Leases | time.Clock {
 	let mut out = []byte{}
 	for {

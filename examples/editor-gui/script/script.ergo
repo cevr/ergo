@@ -1,35 +1,13 @@
-// Package script is the headless driver of the editor: a script is lines
-// of commands, each a signal of the Editor machine or "show", which
-// writes the frame a window would show. The driver performs the machine's
-// outputs, the save on the Store in its context and a copy on its
-// clipboard; a paste types the clipboard's text, and a click puts the
-// caret at a row and column of the window.
-
 import ergo.local/prototype/examples/editorgui/edit
 import io
 import strconv
 import strings
 import ui
 
-// Command is one line of a script.
 type Command = Show{} | Send{Signal edit.Signal} | Paste{} | Click{Row int, Col int}
 
-// BadLine is a line that is no command, with what was wanted.
 type BadLine { Text string, Want string }
 
-// Parse reads one line of a script:
-//
-//	show                          write the frame
-//	type TEXT                     type TEXT (the rest of the line)
-//	enter                         type a line break
-//	back, del                     erase the rune before or after the caret
-//	left N, right N, up N, down N move by runes or lines
-//	home, end, top, bottom        to the line's or the text's ends
-//	select                        anchor a selection at the caret
-//	find, next, replace TEXT      search, the next match, replace every match
-//	undo, redo, escape, save
-//	copy, cut, paste              the selection to the clipboard, or its text typed
-//	click ROW COL                 the caret to column COL of the window's row ROW
 func Parse(line string) Command fails BadLine {
 	let word, rest = split(line)
 	match word {
@@ -95,7 +73,6 @@ func Parse(line string) Command fails BadLine {
 	}
 }
 
-// bare is the commands that take no argument.
 func bare() []string {
 	[]string{"show", "enter", "back", "del", "home", "end", "top", "bottom", "select", "find", "next", "undo", "redo", "escape", "save", "copy", "cut", "paste"}
 }
@@ -109,7 +86,6 @@ func isBare(word string) bool {
 	false
 }
 
-// split is the first word of line and the rest after one space.
 func split(line string) (string, string) {
 	match strings.Cut(line, " ") {
 	case Some[strings.Halves] as h:
@@ -130,10 +106,6 @@ func count(line string, rest string) int fails BadLine {
 	n
 }
 
-// Play runs the script's lines on s and writes what each line shows: a
-// frame for show, the end of each save, and a note for a line that is no
-// command. A blank line and a line that starts with # do nothing. It is
-// the state after the last line.
 func Play(s edit.State, name string, lines Seq[string]) edit.State needs edit.Store | ui.Clipboard | io.Stdout {
 	let mut at = s
 	for line in lines {
@@ -161,7 +133,6 @@ func Play(s edit.State, name string, lines Seq[string]) edit.State needs edit.St
 	at
 }
 
-// step is the state after sig, with its save or its copy performed.
 func step(s edit.State, name string, sig edit.Signal) edit.State needs edit.Store | ui.Clipboard | io.Stdout {
 	match edit.Step(s, sig) {
 	case Enter[edit.State] as e:
@@ -187,15 +158,10 @@ func step(s edit.State, name string, sig edit.Signal) edit.State needs edit.Stor
 	}
 }
 
-// LineParsesBack: a command's line reads back as the command. It is
-// drawn as any command and as the command of any signal, so each signal's
-// line is drawn as often as the other commands'.
 law LineParsesBack(c Command, s edit.Signal) {
 	parsesBack(c) && parsesBack(Send{Signal: s})
 }
 
-// parsesBack is whether c's line reads back as c, for a c that has a
-// line: one with no line break, and counts the parser takes.
 func parsesBack(c Command) bool {
 	let line = Line(c)
 	if strings.Contains(line, "\n") {
@@ -237,7 +203,6 @@ func parsesBack(c Command) bool {
 	back == c
 }
 
-// Line is the script line of c.
 func Line(c Command) string {
 	match c {
 	case Show:

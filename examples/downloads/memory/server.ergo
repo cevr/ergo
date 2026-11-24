@@ -1,23 +1,13 @@
-// Package memory holds the in-memory source of files.
-
 import downloads/fetch
 import sync
 import strings
 import downloads/script
 import time
 
-// Server is a fetch.Source of five fixed files, in chunks of 1000 bytes
-// at most. slow.iso times out twice at byte 1000 before it gives that
-// chunk; late.bin always times out; gone.zip is not found. It counts the
-// calls for slow.iso, so every copy of a Server is one server: NewServer
-// makes one.
 type Server { calls sync.Ref[int] } implements fetch.Source
 
-// NewServer is a server no one has called.
 func NewServer() Server { Server{calls: sync.NewRef[int](0)} }
 
-// WaitsDouble: the waits before the retries of a file are 100ms, 200ms,
-// 400ms, …, Budget of them at most.
 law WaitsDouble(file int) {
 	let ws = waits(play(file, false))
 	if len(ws) > fetch.Budget {
@@ -33,9 +23,6 @@ law WaitsDouble(file int) {
 	true
 }
 
-// ProgressOncePerChange: Play shows a progress line only when the view
-// changes (actor.Select), so no two lines in a row are the same once the
-// time is taken out, and the bytes never go back.
 law ProgressOncePerChange(file int) {
 	let lines = play(file, false)
 	let mut prev = ""
@@ -50,8 +37,6 @@ law ProgressOncePerChange(file int) {
 	true
 }
 
-// Size is the size of url in bytes, 0 for a file the server does not
-// have.
 func Size(url string) int {
 	match url {
 	case "a.txt":
@@ -67,9 +52,6 @@ func Size(url string) int {
 	}
 }
 
-// EndIsTheFile: a file the server has is saved with every byte; late.bin
-// fails after Budget retries; gone.zip is not found; a file cancelled at
-// its first wait ends cancelled, and one that never waits is saved.
 law EndIsTheFile(file int, cancel bool) {
 	let lines = play(file, cancel)
 	let url = fetch.Files[pick(file, len(fetch.Files))]
@@ -90,7 +72,6 @@ law EndIsTheFile(file int, cancel bool) {
 
 func pick(n int, count int) int { ((n % count) + count) % count }
 
-// play is what Play shows for one get of the file numbered file.
 func play(file int, cancel bool) []string {
 	let url = fetch.Files[pick(file, len(fetch.Files))]
 	let clock = time.NewManual(0)
@@ -99,7 +80,6 @@ func play(file int, cancel bool) []string {
 	}
 }
 
-// waits is the waits Play shows in lines, in milliseconds, in order.
 func waits(lines []string) []string {
 	let mut out = []string{}
 	for l in lines {
@@ -111,7 +91,6 @@ func waits(lines []string) []string {
 	out
 }
 
-// Chunk is the chunk of url from byte from.
 func Chunk(s Server, url string, from int) fetch.Chunk fails fetch.NotFound | fetch.TimedOut {
 	let size = Size(url)
 	if size == 0 || from < 0 || from >= size {

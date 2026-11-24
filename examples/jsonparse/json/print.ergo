@@ -1,32 +1,23 @@
 import strings
 
-// Compact is the text of v on one line, with no space: the form `min`
-// prints.
 func Compact(v Value) string {
 	let mut b = strings.NewBuilder()
 	compact(&b, v)
 	b.String()
 }
 
-// Indent is the text of v with each element on a line of its own, two
-// spaces deeper than its container, and a space after each colon: the
-// indented layout `fmt` prints. An empty array or object is [] or {}.
 func Indent(v Value) string {
 	let mut b = strings.NewBuilder()
 	indent(&b, v, 0)
 	b.String()
 }
 
-// Quoted is s as a JSON string: a quote and a backslash escaped, a
-// control byte and DEL as \b, \f, \n, \r, \t or \u00XX, every other byte
-// as it is.
 func Quoted(s string) string {
 	let mut b = strings.NewBuilder()
 	quote(&b, s)
 	b.String()
 }
 
-// WriteQuoted writes s to b as Quoted gives it.
 func WriteQuoted(b mut strings.Builder, s string) { quote(b, s) }
 
 let hexDigits = "0123456789abcdef"

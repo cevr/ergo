@@ -1,17 +1,3 @@
-// cells shows the counter and the todo list of the GUI examples on the
-// terminal cell host: their views and scene scripts, unchanged, drawn in
-// cells.
-//
-//	cells counter [-frames] [-cols C] [-rows R] < script   play a counter-gui script on C by R cells (80 by 32), then print the screen
-//	cells todo [-frames] < script      the same for todo-gui
-//	cells gen counter|todo [-seed S] [-n N]   write the example's seeded script
-//	cells live counter|todo            run it on this terminal (Tab, Enter, keys; Ctrl-C ends)
-//
-// A play prints "N: ok" or "N: no node LABEL" after each step, then the
-// screen as text; with -frames it writes the frames instead, as a
-// terminal reads them. It is the only place that chooses: the terminal
-// and its size, the test clock, and the app.
-
 import actor
 import ergo.local/prototype/examples/cells/host
 import ergo.local/prototype/examples/countergui/counter
@@ -44,8 +30,6 @@ let genSet = flag.Set{Name: "cells gen APP", Usage: "cells gen counter|todo writ
 
 let usage = "usage: cells counter|todo [-frames] [-cols C] [-rows R] < script | cells gen counter|todo [-seed S] [-n N] | cells live counter|todo"
 
-// play plays acts on h, printing each step's end, then the screen or the
-// frames.
 func play[E comparable, S, D, F](h mut host.Host[S, E, D, F], acts []ui.Act, frames bool) fails os.Exit needs io.Stdout {
 	let mut out = []string{}
 	for f in host.Take(h) {
@@ -84,8 +68,6 @@ func play[E comparable, S, D, F](h mut host.Host[S, E, D, F], acts []ui.Act, fra
 	}
 }
 
-// live runs h on the terminal in raw mode until Ctrl-C or the end of the
-// input.
 func live[E comparable, S, D, F](h mut host.Host[S, E, D, F]) fails os.Exit needs io.Stdout | term.Terminal {
 	term.Raw() {
 		host.Run(h)

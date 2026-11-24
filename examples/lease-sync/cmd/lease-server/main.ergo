@@ -1,11 +1,3 @@
-// lease-server is the authority of one lease pool (capacity 2) over std
-// rpc, Effect RPC's HTTP protocol, at /rpc: Push and Pull, with each pull
-// that has nothing new held up to 25s (the long poll). Its arguments are
-// the address to listen on, then the client ids it serves; with none, it
-// serves every client. It prints its address, then serves until it is
-// stopped. The log lives in this process (replica/server). This binary is
-// the only place that chooses the authority's clock and scheduler.
-
 import http
 import lease-sync/lease
 import lease-sync/replica
@@ -16,7 +8,6 @@ import rpc
 import slices
 import time
 
-// Usage: no address.
 type Usage { Text string }
 
 let source = replica.Source[lease.Pool, lease.Cmd, lease.Event, lease.Refusal]{Initial: lease.Empty(2), Decide: lease.Decide, Evolve: lease.Evolve, Schema: "lease/1"}

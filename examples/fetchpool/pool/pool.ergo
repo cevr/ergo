@@ -1,6 +1,3 @@
-// Package pool transfers each connection through one owned queue. The
-// dialer owns it until Push, a worker owns Pop's result, and the queue
-// owns the unread tail. No hand-written cleanup registry is needed.
 import fetchpool/domain
 import queue
 import slices
@@ -29,13 +26,9 @@ func work(pending queue.Queue[domain.Conn], reports queue.Queue[domain.State], l
 			return
 		}
 		try reports.Push(domain.Fetch(c))
-	} // c is released at this iteration's end, including a failed read.
+	}
 }
 
-// Run lends limiter to its worker Set. The incoming lend lasts until
-// Run returns, and the Set drains before that boundary. The producer
-// fills a bounded queue first, so a short budget leaves an exact tail
-// whose release order can be checked without scheduling assumptions.
 func Run(ids []int, workers int, limiter domain.Limiter) []domain.State fails queue.Closed | tasks.Closed needs domain.Fetcher {
 	let pending = queue.New[domain.Conn](len(ids))
 	let reports = queue.New[domain.State](len(ids))

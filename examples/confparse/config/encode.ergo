@@ -1,6 +1,5 @@
 import confparse/toml
 
-// Encode is c as a document that Decode reads back as c when c is Valid.
 func Encode(c Config) toml.Doc {
 	let mut tables = []toml.Table{
 		table("listen", false, []toml.Entry{entry("host", toml.Str{S: c.Listen.Host}), entry("port", toml.Int{N: int(c.Listen.Port)})}),
@@ -17,9 +16,6 @@ func Encode(c Config) toml.Doc {
 	toml.Doc{Root: table("", false, []toml.Entry{entry("name", toml.Str{S: c.Name})}), Tables: tables}
 }
 
-// FailuresPointIntoTheText: when text parses and does not decode, the
-// failure's place is in the text: any text, and the text of a sample
-// with the edits that picks name.
 law FailuresPointIntoTheText(text string, seed int, picks []int) {
 	let mut edited = toml.Print(Encode(Sample(seed)))
 	for n in picks {
@@ -41,10 +37,8 @@ law FailuresPointIntoTheText(text string, seed int, picks []int) {
 	true
 }
 
-// edits are lines a law adds to a valid file to break it.
 let edits = []string{"", "port = 0", "port = 'x'", "nope = 1", "[nope]", "[[listen]]", "level = 'loud'", "[[upstream]]", "name = 'a'", "addr = 1", "weight = 0", "backup = 1", "[log]", "[listen]"}
 
-// natural is n made not negative.
 func natural(n int) int { if n < 0 { -(n + 1) } else { n } }
 
 func nowhere() toml.Pos { toml.Pos{Line: 0, Column: 0} }
@@ -57,9 +51,6 @@ func table(name string, many bool, entries []toml.Entry) toml.Table {
 	toml.Table{Name: name, Many: many, At: nowhere(), Entries: entries}
 }
 
-// Valid reports whether Decode takes c: the upstreams' names are
-// distinct. The port and the weights need no check: their refined types
-// hold only values Decode takes.
 func Valid(c Config) bool {
 	for i, u in c.Upstreams {
 		for j in 0..i {

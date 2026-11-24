@@ -1,15 +1,7 @@
 import strings
 
-// Output is one file the build writes: its path under the output folder
-// and its text.
 type Output { Path string, Text string }
 
-// Build renders every page of the Source in its context through its
-// layout: the template that its front matter names as layout, or "page".
-// A page whose front matter says draft: true is left out. Each page sees
-// title, url, body (its markup, which {{ raw body }} prints), meta (its
-// front matter, a record) and pages (every page as a record of title and
-// url, in path order).
 func Build() []Output fails Unreadable | BadFrontMatter | Unclosed | Stray | BadTag | Unbound | NotAList | NotText | MissingTemplate | IncludeCycle needs Source {
 	let lib = try library()
 	let mut pages = []Page{}
@@ -43,7 +35,6 @@ func Build() []Output fails Unreadable | BadFrontMatter | Unclosed | Stray | Bad
 	out
 }
 
-// library parses every template of the Source.
 func library() Library fails Unreadable | Unclosed | Stray | BadTag needs Source {
 	let mut ts = Map[string, Template]{}
 	for name in Source.TemplateNames() {
@@ -52,7 +43,6 @@ func library() Library fails Unreadable | Unclosed | Stray | BadTag needs Source
 	Library{Templates: ts}
 }
 
-// varsOf is the variables of page p, with index as pages.
 func varsOf(p Page, index []Value) Map[string, Value] {
 	let mut meta = Map[string, Value]{}
 	for k, v in p.Meta {
@@ -67,7 +57,6 @@ func varsOf(p Page, index []Value) Map[string, Value] {
 	}
 }
 
-// TitleOf is the title in p's front matter, or its path.
 func TitleOf(p Page) string {
 	match p.Meta.Get("title") {
 	case Some[string] as t:
@@ -77,7 +66,6 @@ func TitleOf(p Page) string {
 	}
 }
 
-// URLOf is the output path of the page at path: its .md is .html.
 func URLOf(path string) string {
 	if strings.HasSuffix(path, ".md") {
 		return strings.TrimSuffix(path, ".md") + ".html"

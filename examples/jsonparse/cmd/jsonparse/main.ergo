@@ -1,19 +1,3 @@
-// jsonparse reads JSON (RFC 8259) with a parser written in Ergo and
-// prints it again, or a part of it.
-//
-//	jsonparse fmt FILE            FILE indented
-//	jsonparse min FILE            FILE on one line
-//	jsonparse get POINTER FILE    the value at POINTER (RFC 6901), indented
-//	jsonparse check FILE          how many values FILE holds and how deep they nest
-//	jsonparse gen -seed S -n N    write the workload of N records for seed S
-//
-// fmt, min, get and check take -flat after the command word: they then
-// read the document into the flat tree of package flat (nodes in one
-// slice, children as ranges, strings as spans) and print the same.
-//
-// A text that is not JSON fails with its line and column. This binary is
-// the only place that chooses the providers: the host's files.
-
 import fs
 import io
 import jsonparse/app
@@ -22,12 +6,10 @@ import jsonparse/workload
 import os
 import strconv
 
-// Usage is the text of a usage failure.
 let Usage = "usage: jsonparse fmt [-flat] FILE | min [-flat] FILE | get [-flat] POINTER FILE | check [-flat] FILE | gen -seed S -n N"
 
 func usage() os.Exit { os.Exit{Code: 2, Message: Usage} }
 
-// amount is the count that text spells.
 func amount(text string) int fails os.Exit {
 	let n = strconv.Atoi(text) catch {
 	case strconv.Malformed, strconv.OutOfRange:
@@ -39,7 +21,6 @@ func amount(text string) int fails os.Exit {
 	n
 }
 
-// finish writes o and ends with its status.
 func finish(o app.Outcome) fails os.Exit needs io.Stdout {
 	io.Stdout.Print(o.Out)
 	if o.Status != 0 {
@@ -47,7 +28,6 @@ func finish(o app.Outcome) fails os.Exit needs io.Stdout {
 	}
 }
 
-// run is jsonparse on args.
 func run(args []string) fails os.Exit needs io.Stdout | app.Documents {
 	if len(args) == 0 {
 		return usage()

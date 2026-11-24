@@ -1,25 +1,3 @@
-// tn1-lint is TN1's sidecar for TypeScript projects: it runs beside
-// oxlint (as `oxlint && tn1-lint lint …`) and prints its findings in
-// oxlint's JSON form, so a tool that reads oxlint's report reads these
-// too. It reads source itself, through the TypeScript host of the
-// feature record (ergo.dev/tn1/ts), and decides with the Ergo engine
-// (ergo.dev/tn1); no Ergo toolchain is needed beside the binary.
-//
-//	tn1-lint lint --rule NAME WEIGHTS FILE...   findings, oxlint JSON; exit 0 (advisory)
-//	tn1-lint record FILE                        the feature record
-//	tn1-lint project FILE...                    each file's version 3 record in the project of FILEs
-//	tn1-lint chunks FILE                        each top-level statement: FROM TO (bytes)
-//	tn1-lint serve                              one reply line per request line, until EOF
-//	tn1-lint --help                             this usage, exit 0
-//
-// A FILE of - is the standard input: a caller with an unsaved buffer (an
-// oxlint rule) passes it there. /dev/stdin is not a way round it, since a
-// pipe a Node or Bun parent makes is a socket, which cannot be opened.
-//
-// A finding's span is its line's comment. Its probability and the
-// model's id are in its message; an advisory finding never changes the
-// exit code.
-
 import ergo.dev/tn1
 import ergo.dev/tn1/ts
 import fs
@@ -29,7 +7,6 @@ import os
 import strings
 import strconv
 
-// Usage is the text of a usage failure.
 let Usage = "usage: tn1-lint lint --rule NAME WEIGHTS FILE... | tn1-lint record FILE | tn1-lint project FILE... | tn1-lint chunks FILE | tn1-lint serve | tn1-lint --help"
 
 type Lint { Rule string, Weights string, Files []string }
@@ -42,7 +19,6 @@ type Command = Lint | Record | Project | Chunks | Serve | Help
 
 func usage() os.Exit { os.Exit{Code: 2, Message: Usage} }
 
-// Parse is the command of args.
 func Parse(args []string) Command fails os.Exit {
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 		return Help
@@ -65,7 +41,6 @@ func Parse(args []string) Command fails os.Exit {
 	return usage()
 }
 
-// The report, in oxlint's JSON form.
 type Place { Offset int "offset", Length int "length", Line int "line", Column int "column" }
 type Label { Span Place "span" }
 type Diagnostic {
@@ -94,14 +69,10 @@ func read(path string) string fails os.Exit needs fs.Files | io.Stdin {
 	}
 }
 
-// thousandths writes n/1000 with three decimals.
 func thousandths(n int) string { "0." + strings.PadLeft(strconv.Itoa(n), 3, '0') }
 
-// Findings is the diagnostics of net on the file at path, whose text is
-// src.
 func Findings(rule string, net tn1.Net, path string, src string) []Diagnostic {
 	let model = strings.Slice(tn1.ID(net), 0, 12)
-	// The network reads the lines only, so lint makes no node.
 	let linted = ts.ForLint(src)
 	let mut out = []Diagnostic{}
 	for f in tn1.Run(net, tn1.Features{Version: 2, Language: "ts", Lines: linted.Lines, Nodes: []tn1.Node{}, Packages: []tn1.PackageItem{}, Files: []tn1.FileItem{}}) {
@@ -118,8 +89,6 @@ func Findings(rule string, net tn1.Net, path string, src string) []Diagnostic {
 	out
 }
 
-// lastNewline is how many bytes before p its line starts, less one: the
-// 1-based column of p is p - (that line's start) + 1.
 func lastNewline(src string, p int) int {
 	let mut i = p
 	for i > 0 && src[i-1] != '\n' {
@@ -128,8 +97,6 @@ func lastNewline(src string, p int) int {
 	i - 1
 }
 
-// Run is what the command writes; serve writes its replies as it goes,
-// and Run is "" then.
 func Run(c Command) string fails os.Exit needs fs.Files | io.Stdin | io.Stdout {
 	match c {
 	case Help:
@@ -140,9 +107,6 @@ func Run(c Command) string fails os.Exit needs fs.Files | io.Stdin | io.Stdout {
 	case Record as r:
 		tn1.EncodeRecord(ts.FromSource(try read(r.File)))
 	case Project as p:
-		// Each record after a line "== FILE"; a file's name in the
-		// project is its path as given, so an import resolves among the
-		// FILEs by the same relative paths.
 		let mut named = []tn1.Named{}
 		for f in p.Files {
 			named = named.Append(tn1.Named{Name: f, Text: try read(f)})

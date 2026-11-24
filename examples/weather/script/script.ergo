@@ -1,7 +1,3 @@
-// Package script plays a script of form events on the weather lookup's
-// screen (stage b), on std ui's test host over the manual clock main
-// binds, and shows the screen after each one.
-
 import actor
 import weather/screen
 import weather/weather
@@ -11,29 +7,14 @@ import strings
 import time
 import ui
 
-// BadLine is a line the script cannot read.
 type BadLine { Line int, Why string }
 
-// Line is a read line: its text and what it does.
 type Line { Text string, Do Do }
 
-// Do is what a line does: an act on the screen, or a count of the act
-// before it.
 type Do = Act{Act ui.Act} | Stats
 
-// Stats is the line `stats`.
 type Stats {}
 
-// Read reads the lines of a script. A line is one of:
-//   - `type TEXT`: fill the zip field with TEXT (the rest of the line,
-//     possibly empty);
-//   - `submit`: click the button Get Weather;
-//   - `click LABEL`: click the one button named LABEL;
-//   - `wait MS`: move the clock MS milliseconds, so a fetch that waits on
-//     it answers, and settle;
-//   - `stats`: print the work of the act before it.
-//
-// A blank line or a line that starts with # is skipped.
 func Read(lines []string) []Line fails BadLine {
 	let mut out = []Line{}
 	for i, line in lines {
@@ -47,7 +28,6 @@ func Read(lines []string) []Line fails BadLine {
 		} else if text == "stats" {
 			Stats
 		} else if text == "type" || strings.HasPrefix(text, "type ") {
-			// The draft keeps the spaces after the one that ends the word.
 			let draft = strings.TrimPrefix(strings.TrimPrefix(text, "type"), " ")
 			Act{Act: ui.FillIn{At: ui.WithPlaceholder{Text: screen.Placeholder}, Text: draft}}
 		} else if strings.HasPrefix(text, "click ") {
@@ -68,15 +48,8 @@ func Read(lines []string) []Line fails BadLine {
 
 func button(label string) ui.Locator { ui.WithRole{Role: ui.Button, Name: label} }
 
-// Host is the lookup on the test host.
 type Host = ui.TestHost[weather.Lookup, weather.Signal, Decision[weather.Lookup, weather.Never]]
 
-// Run reads the script from io.Stdin and plays it on the screen, on std
-// ui's test host over clock, with the Forecast of its context. It shows
-// the screen first and after each line: `> LINE`, then the screen in a
-// line. An act whose locator finds no node, or more than one, does
-// nothing and says so, as a scene that names no node fails. It returns the
-// exit status: 0, or 1 when the script is refused or the screen fails.
 func Run(clock time.Manual) int needs Console | io.Stdin | Scheduler | weather.Forecast {
 	let mut lines = []string{}
 	for line in io.Stdin.Lines() {
@@ -129,10 +102,6 @@ func play(app actor.Actor[weather.Lookup, weather.Signal, Decision[weather.Looku
 	0
 }
 
-// Shown is the screen in a line, in screen order: the zip field as
-// <VALUE>, each button as [LABEL] ([LABEL, disabled] in a disabled
-// fieldset), each heading as # NAME, each other named region as
-// NAME{...}, and each text.
 func Shown(h mut Host) string { strings.Join(tokens(ui.Screen(h), false), " ") }
 
 func tokens(shapes []ui.Shape[weather.Signal], off bool) []string {

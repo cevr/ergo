@@ -1,11 +1,6 @@
-// The aggregate's stories: each command from each state and each
-// rejection with its fields. The laws run under ergo test.
-
 let small = File{Path: "a.txt", Count: 2, Size: 150}
 let large = File{Path: "b.log", Count: 1, Size: 900}
 
-// decided is the events of c after the history, as text, or the
-// rejection's name and fields.
 func decided(history []Event, c Command) string {
 	let events = Decide(Replay(history), c) catch {
 	case UnknownBackup as u:
@@ -53,18 +48,15 @@ test RejectionsNameTheRule {
 test AbortingAStoredBackupFreesIt {
 	let stored = plannedA.Append(Stored{Backup: "a", Size: 1200})
 	let events = try Decide(Replay(stored), Abort{Backup: "a", Reason: "late"})
-	// A slice has no == (G-ex-d-5), so the test compares its one element.
 	assert len(events) == 1 && events[0] == Aborted{Backup: "a", Reason: "late", Freed: 1200}
 	assert Replay(stored.Append(events[0])) == Void{S: Summary{Host: "alpha", Total: 1200, Files: 3}, Reason: "late"}
 }
 
-// An event the state cannot follow leaves it as it is.
 test EvolveIsTotal {
 	assert Evolve(Absent, Verified{Backup: "a"}) == Absent
 	assert Replay(plannedA.Append(Verified{Backup: "a"})) == Replay(plannedA)
 }
 
-// The drawn scripts reach every state and every rejection.
 test ScriptsReachEveryRule {
 	let mut stored = 0
 	let mut verified = 0

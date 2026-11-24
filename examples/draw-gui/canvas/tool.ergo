@@ -1,39 +1,21 @@
-// The Tool machine: pointer events become shapes, moves and selections.
-// Idle waits for a press; Drawing follows the pointer until it is let go
-// and then adds the shape; Dragging moves the selected shapes with the
-// pointer; Selecting stretches a box and selects the shapes inside it.
-// Points from the pointer are screen points; the view turns them into
-// world points.
-
 import slices
 
-// View is the part of the world on screen: world = screen*100/Zoom + Pan.
 type View { Pan Point, Zoom int }
 
-// World is the world point under screen point s.
 func World(v View, s Point) Point { Bound(Point{X: s.X*100/v.Zoom + v.Pan.X, Y: s.Y*100/v.Zoom + v.Pan.Y}) }
 
-// ScreenOf is the screen point of world point w.
 func ScreenOf(v View, w Point) Point { Point{X: (w.X - v.Pan.X) * v.Zoom / 100, Y: (w.Y - v.Pan.Y) * v.Zoom / 100} }
 
-// Kind is the tool a press uses.
 type Kind = PenTool{} | RectTool{} | EllipseTool{} | LineTool{} | SelectTool{}
 
-// Canvas is what every mode holds: the picture, the view, the tool, the
-// layer new shapes go on, and the selected ids, ascending.
 type Canvas { Pic Picture, View View, Tool Kind, Layer int, Selected []int }
 
-// State is the tool in one of its modes. Drawing holds the world points
-// so far (a pen's path, or a box's two corners); Dragging the world point
-// pressed and how far the selection has moved; Selecting the box's two
-// corners.
 type State =
 	| Idle{C Canvas}
 	| Drawing{C Canvas, Points []Point}
 	| Dragging{C Canvas, From Point, Moved Point}
 	| Selecting{C Canvas, From Point, To Point}
 
-// Signal is what a pointer, a toolbar or a key gives the tool.
 type Signal =
 	| Down{At Point}
 	| Drag{At Point}
@@ -45,19 +27,14 @@ type Signal =
 	| Zoom{Percent int}
 	| Escape{}
 
-// Output is what the tool tells its driver: a shape added, shapes
-// removed.
 type Output = Added{Id int} | Removed{Ids []int}
 
-// Start is the tool on an empty picture: the pen, layer 0, no pan, 100%.
 func Start() State { Open(Empty()) }
 
-// Open is the tool on the picture p.
 func Open(p Picture) State {
 	Idle{C: Canvas{Pic: p, View: View{Pan: Point{X: 0, Y: 0}, Zoom: 100}, Tool: PenTool, Layer: 0, Selected: []int{}}}
 }
 
-// CanvasOf is the canvas of any mode.
 func CanvasOf(s State) Canvas {
 	match s {
 	case Idle as i:
@@ -71,8 +48,6 @@ func CanvasOf(s State) Canvas {
 	}
 }
 
-// Step is the tool's transition. A signal a mode has no use for is
-// rejected; a pointer moving over an idle canvas is ignored.
 func Step(s State, sig Signal) Decision[State, Output] {
 	match s {
 	case Idle as i:
@@ -157,9 +132,6 @@ func drawing(d Drawing, sig Signal) Decision[State, Output] {
 	}
 }
 
-// follow is the points of a shape being drawn after the pointer is at w:
-// a pen's path grows by w when w is a new place; any other tool keeps the
-// first corner and w.
 func follow(tool Kind, points []Point, w Point) []Point {
 	match tool {
 	case PenTool:
@@ -169,9 +141,6 @@ func follow(tool Kind, points []Point, w Point) []Point {
 	}
 }
 
-// Finish is the shape the tool makes of the points drawn: a simplified
-// stroke for the pen; for the others, the shape between the first and
-// the last point, or none when they are the same point.
 func Finish(tool Kind, points []Point) Option[Shape] {
 	let a = points[0]
 	let b = points[len(points)-1]
@@ -187,8 +156,6 @@ func Finish(tool Kind, points []Point) Option[Shape] {
 		if a == b {
 			return None
 		}
-		// The ellipse is centred on the press; its radii stop at the edge
-		// of the world.
 		let rx = least(abs(b.X-a.X), Limit-abs(a.X))
 		let ry = least(abs(b.Y-a.Y), Limit-abs(a.Y))
 		Some[Shape]{Value: Ellipse{Center: a, RX: rx, RY: ry}}
@@ -202,8 +169,6 @@ func Finish(tool Kind, points []Point) Option[Shape] {
 	}
 }
 
-// FinishStaysInWorld: every shape a tool makes between two world points
-// is inside the world.
 law FinishStaysInWorld(a Point, b Point) {
 	let world = Box{Lo: Point{X: -Limit, Y: -Limit}, Hi: Point{X: Limit, Y: Limit}}
 	for tool in []Kind{PenTool, RectTool, EllipseTool, LineTool} {
@@ -236,8 +201,6 @@ func dragging(g Dragging, sig Signal) Decision[State, Output] {
 	}
 }
 
-// dragTo is the drag with the selection moved so that it is w - From
-// from where it started, as far as the world allows.
 func dragTo(g Dragging, w Point) Dragging {
 	let c = g.C
 	let want = Point{X: w.X - g.From.X - g.Moved.X, Y: w.Y - g.From.Y - g.Moved.Y}
@@ -264,7 +227,6 @@ func selecting(l Selecting, sig Signal) Decision[State, Output] {
 	}
 }
 
-// BoxBetween is the box with corners a and b.
 func BoxBetween(a Point, b Point) Box {
 	Box{Lo: Point{X: least(a.X, b.X), Y: least(a.Y, b.Y)}, Hi: Point{X: most(a.X, b.X), Y: most(a.Y, b.Y)}}
 }

@@ -1,10 +1,7 @@
 import strconv
 
-// Problem is any failure of Parse: its named row. A catch arm `case err:`
-// of Parse is a Problem, so one function tells them all.
 type Problem = Missing | BadNumber | BadTime | BadRequest | Trailing
 
-// ColumnOf is the column that p names.
 func ColumnOf(p Problem) int {
 	match p {
 	case Missing as m:
@@ -20,7 +17,6 @@ func ColumnOf(p Problem) int {
 	}
 }
 
-// Describe is what is wrong, for a reader.
 func Describe(p Problem) string {
 	match p {
 	case Missing as m:

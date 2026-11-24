@@ -1,8 +1,5 @@
-// The box's tests: worked steps. The laws run under ergo test.
-
 import rand
 
-// one is a box of the particles ps, with no loss.
 func one(width int, height int, ps []Particle) World {
 	World{width: width, height: height, loss: 0, tick: 0, ps: ps}
 }
@@ -59,8 +56,6 @@ test ThreeInACellRotate {
 	}
 }
 
-// refusal is the failure of Spawn(width, height, n, loss), told, or
-// "made" when it makes a box.
 func refusal(width int, height int, n int, loss int) string {
 	let _ = with context { Random: rand.Seeded(1) } { Spawn(width, height, n, loss) } catch {
 	case BadSize as b:
@@ -81,8 +76,6 @@ test SpawnRefusesBadBoxes {
 	assert refusal(3, 3, 9, 0) == "made"
 }
 
-// Every box NewWorld makes has particles to move, for most seeds: the laws
-// above are not vacuous.
 test SamplesAreNotEmpty(seed uint64) {
 	assert newWorld(seed, 20, 30, 0).Count() == 30
 }

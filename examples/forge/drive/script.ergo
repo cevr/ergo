@@ -1,20 +1,11 @@
-// Package drive runs the forge and the crossing light side by
-// side on one clock, from a script of timed lines. It is the only place
-// where time passes: it delivers each line at its time, and before it,
-// a Tick to each machine at each deadline the machine has, in time order.
-// It is pure, except that ores go through the forge.Assayer contract.
-
 import strconv
 import time
 import strings
 
-// Item is one line of a script, read: what happens, and when.
 type Item = OreIn{At duration, Ore string} | Key{At duration, Slot string} | CancelKey{At duration} | DouseKey{At duration} | KindleKey{At duration} | Press{At duration} | Break{At duration} | Fix{At duration} | End{At duration}
 
-// BadLine is a script line that does not read.
 type BadLine { Line int, Text string, Reason string }
 
-// ItemAt is the time of i.
 func ItemAt(i Item) duration {
 	match i {
 	case OreIn as c:
@@ -38,9 +29,6 @@ func ItemAt(i Item) duration {
 	}
 }
 
-// ParseScript reads text, one item per line: a time, a word and its
-// argument, as "12s ore iron", "40s select A1" or "95s button". A
-// blank line and a line from # on are skipped. Times never go back.
 func ParseScript(text string) []Item fails BadLine {
 	let mut out = []Item{}
 	let mut last = 0s
@@ -68,7 +56,6 @@ func ParseScript(text string) []Item fails BadLine {
 	out
 }
 
-// item is the item of the words of a line at the time at.
 func item(n int, raw string, at duration, words []string) Item fails BadLine {
 	let verb = if len(words) > 1 { words[1] } else { "" }
 	let arg = if len(words) > 2 { words[2] } else { "" }
@@ -107,12 +94,8 @@ func item(n int, raw string, at duration, words []string) Item fails BadLine {
 	}
 }
 
-// BadDuration is a text that is not a duration.
 type BadDuration { Text string }
 
-// Duration reads a whole number of ms, s, m or h, as "1500ms" or "2m".
-// A script's time is narrower than time.ParseDuration's (no 1m30s, no
-// sign), so the program reads its own.
 func Duration(text string) duration fails BadDuration {
 	for unit in []string{"ms", "s", "m", "h"} {
 		if !strings.HasSuffix(text, unit) {

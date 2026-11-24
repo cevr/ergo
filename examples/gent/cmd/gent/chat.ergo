@@ -1,11 +1,3 @@
-// The chat at a terminal: one loop draws. Three tasks feed it events, one
-// reading keys, one following the agent's states, and one asking for a
-// redraw every turn of the spinner (a request that carries no state: the
-// frame reads the clock, and nothing reaches the agent or its journal);
-// the loop takes one event at a time, edits the composer,
-// scrolls, or sends the agent a signal, and paints the lines of the frame
-// that changed. Nothing else writes to standard output.
-
 import exec
 import gent/agent
 import gent/memory
@@ -21,11 +13,8 @@ import term
 import testing
 import time
 
-// Event is what the loop takes: a key, a state the agent committed, or a
-// request to draw again.
 type Event = Pressed{Key term.Key} | Changed{State agent.State} | Redraw{}
 
-// Chat runs the session s at the terminal until it ends, and stops it.
 func Chat(s agent.Session) needs io.Stdout | term.Terminal | Scheduler | time.Clock {
 	let events = queue.New[Event](64)
 	let keys = task.Go() { readKeys(events) }
@@ -77,8 +66,6 @@ func Chat(s agent.Session) needs io.Stdout | term.Terminal | Scheduler | time.Cl
 	s.Agent.Stop()
 }
 
-// readKeys puts each key of the terminal in events, until the end of
-// the input.
 func readKeys(events queue.Queue[Event]) needs term.Terminal {
 	for {
 		let k = term.Terminal.ReadKey() catch {
@@ -95,8 +82,6 @@ func readKeys(events queue.Queue[Event]) needs term.Terminal {
 	}
 }
 
-// follow puts the agent's latest state in events each time it commits
-// (LatestChanges: a draw needs only the newest state).
 func follow(s agent.Session, events queue.Queue[Event]) {
 	for st in s.Agent.LatestChanges() {
 		events.Push(Changed{State: st}) catch {
@@ -106,19 +91,13 @@ func follow(s agent.Session, events queue.Queue[Event]) {
 	}
 }
 
-// Began is v showing the state st, seen at now: the work's start is now
-// when st works and v's state did not, else it stays.
 func Began(v screen.View, st agent.State, now time.Time) screen.View {
 	let since = if working(st) && !working(v.State) { now } else { v.Since }
 	screen.View{..v, State: st, Since: since}
 }
 
-// working reports whether s's phase works (the spinner turns).
 func working(s agent.State) bool { screen.Spin(screen.View{State: s, Line: screen.Line{Text: "", At: 0}, Scroll: screen.Stuck(), Detail: false, Since: time.Unix(0, 0), Now: time.Unix(0, 0)}) != "" }
 
-// SpinnerFollowsTheClock: the draw loop's spinner is the clock's: a turn
-// that begins at the clock's reading shows the third mark 240ms of the
-// clock later, and another state of the same work keeps its start.
 test SpinnerFollowsTheClock {
 	let c = testing.NewVirtualClock(0)
 	let asking = agent.Replay(agent.Recorded{Limits: agent.Limits{MaxSteps: 2, MaxRetries: 0}, Signals: []agent.Signal{agent.Submit{Text: "hi"}}})
@@ -134,7 +113,6 @@ test SpinnerFollowsTheClock {
 	assert first == screen.Marks[2] && later == screen.Marks[2]
 }
 
-// redraws asks for a redraw every turn of the spinner, until events end.
 func redraws(events queue.Queue[Event]) needs Scheduler {
 	for {
 		Scheduler.Sleep(screen.Turn)
@@ -145,12 +123,6 @@ func redraws(events queue.Queue[Event]) needs Scheduler {
 	}
 }
 
-// DrawsOnlyStatesThatExisted is the draw loop's model: keys and the
-// model's deltas reach the one loop in either order, and under every
-// schedule (the explore leg searches them: explored) each frame painted
-// is the frame of an agent state the run committed and a composer line
-// the keys typed, and the last frame is the frame of the run's last
-// state.
 test DrawsOnlyStatesThatExisted {
 	let w = term.Window{Cols: 40, Rows: 6}
 	let keys = []term.Key{term.Char{Text: "h"}, term.Char{Text: "i"}, term.Return, term.EndOfInput}
@@ -185,11 +157,6 @@ test DrawsOnlyStatesThatExisted {
 	assert last == strings.Join(screen.Frame(screen.View{State: end, Line: lines[0], Scroll: screen.Stuck(), Detail: false, Since: time.Unix(0, 0), Now: time.Unix(0, 0)}, w), "\n") || last == strings.Join(screen.Frame(screen.View{State: end, Line: lines[2], Scroll: screen.Stuck(), Detail: false, Since: time.Unix(0, 0), Now: time.Unix(0, 0)}, w), "\n")
 }
 
-// painted is the screen of rows lines that a shows after the bytes p of
-// one paint (screen.PaintChanges after its leading cursor home): each
-// write moves to a row, writes its text and clears the rest of it. Bytes
-// that are no such write give a screen no frame is: one line that names
-// them.
 func painted(a []string, rows int, p string) []string {
 	let mut ws = []screen.Write{}
 	let parts = strings.Split(p, "\x1b[K")
@@ -210,11 +177,8 @@ func painted(a []string, rows int, p string) []string {
 	screen.Apply(a, rows, ws)
 }
 
-// Shown is what the terminal shows: the lines last painted, in the window
-// they were painted for.
 type Shown { Window term.Window, Lines []string }
 
-// size is the terminal's window (80 by 24 when it has none).
 func size() term.Window needs term.Terminal {
 	term.Terminal.Size() catch {
 	case term.NotTerminal:
@@ -222,9 +186,6 @@ func size() term.Window needs term.Terminal {
 	}
 }
 
-// paint draws v over what the terminal shows: only the lines that
-// changed, or every line when the window changed size. It gives what the
-// terminal shows after.
 func paint(was Shown, v screen.View) Shown needs io.Stdout | term.Terminal {
 	let w = size()
 	let before = if w == was.Window { was.Lines } else { []string{} }

@@ -1,7 +1,3 @@
-// Package script plays a script of timed lines against the search, run
-// as an actor on a manual clock, and shows what it does, millisecond by
-// millisecond.
-
 import actor
 import io
 import machines
@@ -12,18 +8,10 @@ import strings
 import task
 import time
 
-// BadLine is a line the script cannot read.
 type BadLine { Line int, Why string }
 
-// Script is a read script: the signals at their times, and the time the
-// run ends.
 type Script { Trace []machines.Timed[search.Signal], End duration }
 
-// Read reads the lines of a script. Each line is `@MS WORD …`: MS is the
-// time in milliseconds from the start, never earlier than the line
-// before, and WORD is key TEXT, clear, pin N, back or open. The
-// line `@MS end` ends the run at MS, and must be the last. A blank line
-// or a line that starts with # is skipped.
 func Read(lines []string) Script fails BadLine {
 	let mut trace = []machines.Timed[search.Signal]{}
 	let mut last = 0s
@@ -89,9 +77,6 @@ func signalOf(n int, words []string) search.Signal fails BadLine {
 	}
 }
 
-// Run reads the script from io.Stdin, plays it against the search with an
-// no pins (the machine's input) on clock, and shows its timeline. It
-// returns the exit status: 0, or 1 when the script is refused.
 func Run(clock time.Manual) Status needs Console | io.Stdin | Scheduler | search.Index {
 	let mut lines = []string{}
 	for line in io.Stdin.Lines() {
@@ -108,21 +93,8 @@ func Run(clock time.Manual) Status needs Console | io.Stdin | Scheduler | search
 	0
 }
 
-// Status is 0 for a completed replay or 1 if the script could not run.
 type Status int where 0 <= it && it <= 1
 
-// Play runs the search as an actor on clock, which only Play moves, and
-// is its timeline: each state the actor commits and then each output it
-// tells, at the millisecond of the clock. At one instant the timer that is
-// due goes first, then the script's signal. The search's work waits
-// search.Latency on clock, then asks the index.
-//
-// The actor keeps its own timers on clock, and Advance returns only when
-// every task of the clock's domain waits again (time.Advance), so Play
-// reads no timer: a watcher task records each state the actor commits at
-// the instant it commits it, and the actor's outputs are stamped as it
-// tells them. clock must be made by the task that runs Play or an
-// ancestor, so the actor and the watcher are in its domain.
 func Play(s Script, clock time.Manual) []string needs Scheduler | search.Index {
 	let start = clock.Now()
 	let since = func() duration { clock.Now().Sub(start) }
@@ -133,9 +105,6 @@ func Play(s Script, clock time.Manual) []string needs Scheduler | search.Index {
 		case queue.Closed:
 		}
 	})
-	// Changes gives the state when the loop begins first, which line @0
-	// shows, then each state the actor commits; it holds 64 at most, and
-	// says how many it dropped if the watcher fell further behind.
 	let watch = task.Go() {
 		let mut first = true
 		for c in actor.Changes(a, 64) {
@@ -154,11 +123,8 @@ func Play(s Script, clock time.Manual) []string needs Scheduler | search.Index {
 			}
 		}
 	}
-	// Settle once, so the watcher's loop has begun before the first signal.
 	clock.Advance(0s)
 	let mut lines = []string{"@0 \(search.Name(a.State()))"}
-	// flush shows what happened since the last flush, instant by instant:
-	// at each instant the states, then the outputs.
 	let flush = func() {
 		for l in merge(drain(states), drain(told)) {
 			lines = lines.Append(l)
@@ -192,8 +158,6 @@ func Play(s Script, clock time.Manual) []string needs Scheduler | search.Index {
 	if !over && s.End > since() {
 		clock.Advance(s.End - since())
 	}
-	// Only an Ask meets NoSuchHit, and the asker gets it: no failure ends
-	// the search.
 	a.Stop() catch {
 	case search.NoSuchHit:
 	}
@@ -204,10 +168,8 @@ func Play(s Script, clock time.Manual) []string needs Scheduler | search.Index {
 	lines
 }
 
-// Event is a line of the timeline at the time it happened.
 type Event { At duration, Line string }
 
-// drain takes every event q holds now.
 func drain(q queue.Queue[Event]) []Event {
 	let mut out = []Event{}
 	let mut more = true
@@ -222,8 +184,6 @@ func drain(q queue.Queue[Event]) []Event {
 	out
 }
 
-// merge is the lines of states and outputs in time order, each list in
-// its own order, and at one instant the states first.
 func merge(states []Event, outputs []Event) []string {
 	let mut out = []string{}
 	let mut i = 0
@@ -240,5 +200,4 @@ func merge(states []Event, outputs []Event) []string {
 	out
 }
 
-// ms is the word of a time on the clock: @ and its milliseconds.
 func ms(d duration) string { "@\(int64(d) / 1000000)" }

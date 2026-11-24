@@ -1,14 +1,8 @@
-// Package view is the counter's screen: the count, its buttons, the steps
-// to pick and the keys. It only reads the count and names signals; any ui
-// host shows it (ui.TestHost here, the MyGo window in hosts/mygo).
-
 import ergo.local/prototype/examples/countergui/counter
 import ui
 
-// Steps are the steps the screen offers.
 let Steps = []int{1, 5, 10}
 
-// View shows c.
 func View(f mut ui.Frame[counter.Op], c counter.Count) {
 	let mut page = ui.Plain()
 	page.Gap = 12

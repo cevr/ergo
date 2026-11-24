@@ -1,13 +1,3 @@
-// gallery shows route transitions (stage b:
-// the view on std ui's test host): a gallery site whose navigations carry
-// data work. It plays a script of timed acts on the site's screen and
-// shows what changed after each. Package gallery is the site as a
-// machine; package screen is the view; package script plays the script
-// on the test host, whose history is the browser's; package memory keeps
-// the studio's drafts. This binary is the only place that chooses the
-// clock (a time.Manual that only the script moves) and the drafts' store
-// (memory.Drafts). With -stats it also prints the work of each step.
-
 import gallery/gallery
 import gallery/memory
 import gallery/script

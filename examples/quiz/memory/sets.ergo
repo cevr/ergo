@@ -1,8 +1,5 @@
-// Package memory holds the in-memory providers of the quiz contracts.
-
 import quiz/quiz
 
-// Shelf is a quiz.Sets of two fixed question sets: plants and teas.
 type Shelf {} implements quiz.Sets
 
 func Names(_ Shelf) []string { []string{"plants", "teas"} }
@@ -18,8 +15,6 @@ func Set(_ Shelf, name string) quiz.Set fails quiz.NoSuchSet {
 	}
 }
 
-// teas is a set whose first question cannot narrow its items: every tea
-// here is served hot, so the quiz starts at the second question.
 func teas() quiz.Set {
 	let serve = quiz.Question{Text: "Hot or iced?", Choices: []quiz.Choice{
 		quiz.Choice{Label: "hot", Tag: "serve:hot"},

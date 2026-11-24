@@ -1,16 +1,9 @@
-// indentbench indents the same JSON document N times with two spaces.
-// The length and hash are taken once, from the last result, so the
-// instruction slope measures indentation, not input generation or hashing.
-//
-//	indentbench bench N
-
 import json
 import os
 import strconv
 
 let source = "[{\"id\":0,\"name\":\"first\",\"tags\":[\"a\",\"b\\\"c\"],\"m\":{}},{\"id\":1,\"name\":\"second\",\"tags\":[],\"m\":{\"ok\":true}}]\n"
 
-// fnv is the 64-bit FNV-1a hash of s.
 func fnv(s string) uint64 {
 	let mut h uint64 = 14695981039346656037
 	for i in 0..len(s) {

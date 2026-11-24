@@ -4,10 +4,8 @@ import ergo.dev/fluid/token
 import ergo.dev/fluid/web
 import html
 
-// ChipParts is a chip's skins.
 type ChipParts { Root part.Skin, Dot part.Skin, Label part.Skin }
 
-// chipIndex is a chip's place in the table: hue, then outlined.
 func chipIndex(h token.Hue, outline bool) int {
 	let mut i = 0
 	for x in token.Hues() {
@@ -32,7 +30,6 @@ func chipTable() []ChipParts {
 
 let chipParts = chipTable()
 
-// badgeLooks is every look the badge specimens draw.
 func badgeLooks() []look.Look {
 	let mut out = []look.Look{}
 	for h in token.Hues() {
@@ -46,7 +43,6 @@ func badgeLooks() []look.Look {
 	out
 }
 
-// chipNode is a chip as a part: an inline box, its dot when outlined, and its label.
 func chipNode(h token.Hue, outline bool, label string) part.Node[int] {
 	let c = chipParts[chipIndex(h, outline)]
 	let mut kids = []part.Node[int]{}
@@ -57,13 +53,10 @@ func chipNode(h token.Hue, outline bool, label string) part.Node[int] {
 	part.Box{Sem: part.Plain(), Skin: c.Root, Inline: true, Keys: []part.Binding[int]{}, Kids: kids}
 }
 
-// chipOf is a chip's HTML.
 func chipOf(h token.Hue, outline bool, label string) html.Node { web.Node(chipNode(h, outline, label), func(_ int) web.Act { web.Inert }) }
 
-// Tagged is a chip of a specimen: its hue and label.
 type Tagged { Hue token.Hue, Label string }
 
-// wrapOf is a wrapping row of chips.
 func wrapOf(chips []Tagged, outline bool) html.Node {
 	let mut kids = []html.Child{html.Class(rows.Wrap)}
 	for c in chips {
@@ -72,7 +65,6 @@ func wrapOf(chips []Tagged, outline bool) html.Node {
 	html.Div(kids)
 }
 
-// palette is every hue with its name, as the colours specimen shows them.
 func palette() []Tagged {
 	[]Tagged{
 		Tagged{Hue: token.AccentHue, Label: "Accent"}, Tagged{Hue: token.Gray, Label: "Gray"}, Tagged{Hue: token.Red, Label: "Red"}, Tagged{Hue: token.Orange, Label: "Orange"},
@@ -83,7 +75,6 @@ func palette() []Tagged {
 	}
 }
 
-// badgePage is the badge's docs page: filled chips, outlined chips, and the palette.
 func badgePage() Doc {
 	let genres = []Tagged{Tagged{Hue: token.Violet, Label: "Fiction"}, Tagged{Hue: token.Amber, Label: "Science"}, Tagged{Hue: token.Green, Label: "Philosophy"}, Tagged{Hue: token.Blue, Label: "History"}, Tagged{Hue: token.Rose, Label: "Poetry"}}
 	Doc{

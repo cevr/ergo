@@ -4,11 +4,6 @@ import machines
 import strconv
 import strings
 
-// Run reads a script from io.Stdin: its first line is `form NAME`, which
-// opens that form of keypad.Forms; every other line is one signal, sent at
-// the script's clock. Run tells on Console what each signal does, and
-// returns the exit status: 0 when the board closed, 1 when the form could
-// not open. The end of the input closes the board.
 func Run() Status needs Console | io.Stdin | keypad.Forms {
 	let mut opened = false
 	let mut p keypad.Pad = keypad.Start()
@@ -77,10 +72,8 @@ func Run() Status needs Console | io.Stdin | keypad.Forms {
 	0
 }
 
-// Status is 0 for a completed session or 1 if no form could open.
 type Status int where 0 <= it && it <= 1
 
-// open is the board of the form that the first line names.
 func open(line string) keypad.Pad fails keypad.NoSuchForm | keypad.NoFields | keypad.Duplicate | keypad.BadSpec | BadLine needs keypad.Forms {
 	let words = strings.Fields(line)
 	if len(words) != 2 || words[0] != "form" {
@@ -89,8 +82,6 @@ func open(line string) keypad.Pad fails keypad.NoSuchForm | keypad.NoFields | ke
 	try keypad.Open(try keypad.Forms.Form(words[1]))
 }
 
-// turn is the decision of s on p, after it tells it on Console. A refusal
-// is told by name and is Reject; a greyed key is told and is Ignore.
 func turn(p keypad.Pad, s keypad.Signal) Decision[keypad.Pad, keypad.Output] needs Console {
 	let d = keypad.Step(p, s) catch {
 	case keypad.NoSuchField as n:
@@ -126,7 +117,6 @@ func turn(p keypad.Pad, s keypad.Signal) Decision[keypad.Pad, keypad.Output] nee
 	d
 }
 
-// tell prints an output of the board.
 func tell(o keypad.Output) needs Console {
 	match o {
 	case keypad.Published as p:
@@ -142,8 +132,6 @@ func tell(o keypad.Output) needs Console {
 	}
 }
 
-// Fields is the board's fields and its shift mode, as one line: the
-// focused field is marked with *.
 func Fields(p keypad.Pad) string {
 	let b = keypad.BoardOf(p)
 	let mut parts = []string{}
@@ -154,7 +142,6 @@ func Fields(p keypad.Pad) string {
 	strings.Join(parts, " ") + " [" + ModeName(b.Mode) + "]"
 }
 
-// ModeName is the word of a shift mode.
 func ModeName(m keypad.Mode) string {
 	match m {
 	case keypad.Lower:
@@ -166,7 +153,6 @@ func ModeName(m keypad.Mode) string {
 	}
 }
 
-// Signal is a signal as a script line writes it.
 func Signal(s keypad.Signal) string {
 	match s {
 	case keypad.Pressed as p:

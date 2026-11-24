@@ -1,6 +1,5 @@
 import fs
 
-// Lines counts the lines of the file at path, read in place: no copy.
 func Lines(host fs.Host, path string) int fails fs.NotFound | fs.Denied | fs.Failed {
 	let file = try fs.MapFile(host, path)
 	let text = file.Text()

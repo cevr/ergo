@@ -1,14 +1,8 @@
 import rand
 import machines
 
-// Mode is what the game is doing. Title waits for Begin; Playing moves
-// on each Tick; Paused waits for Pause again; Over shows the end until
-// Quit.
 type Mode = Title{Width int, Height int} | Playing{W World} | Paused{W World} | Over{W World, Why Cause}
 
-// StaysOnTheBoard: every cell of the snake is on the board, in every mode
-// of every game. The law states the bounds itself, not through Inside,
-// which the game uses to find the wall.
 law StaysOnTheBoard(seed int) {
 	for m in replay(seed) {
 		for p in BodyOf(m) {
@@ -20,8 +14,6 @@ law StaysOnTheBoard(seed int) {
 	true
 }
 
-// replay is the modes of a game of 300 signals drawn from Random seeded
-// with seed, on a board of 5 by 4 cells: the mode after each signal.
 func replay(seed int) []Mode {
 	with context { Random: rand.Seeded(uint64(seed)) } {
 		let signals = signals(300)
@@ -29,8 +21,6 @@ func replay(seed int) []Mode {
 	}
 }
 
-// signals is n signals drawn from Random: ticks four times in ten, each
-// turn once in ten, a pause once in ten and a begin once in ten.
 func signals(n int) []Signal needs Random {
 	let mut out = []Signal{}
 	for _ in 0..n {
@@ -55,7 +45,6 @@ func signals(n int) []Signal needs Random {
 	out
 }
 
-// Play is the mode after each of signals, from m.
 func Play(m Mode, signals []Signal) []Mode needs Random {
 	let mut out = []Mode{}
 	let mut at = m
@@ -66,7 +55,6 @@ func Play(m Mode, signals []Signal) []Mode needs Random {
 	out
 }
 
-// BodyOf is the snake of m, or no cell at the title.
 func BodyOf(m Mode) []Point {
 	match m {
 	case Title:
@@ -80,7 +68,6 @@ func BodyOf(m Mode) []Point {
 	}
 }
 
-// FoodIsNeverOnTheSnake: while a game is on, the food is on a free cell.
 law FoodIsNeverOnTheSnake(seed int) {
 	for m in replay(seed) {
 		match m {
@@ -98,9 +85,6 @@ law FoodIsNeverOnTheSnake(seed int) {
 	true
 }
 
-// GrowsOnlyByEating: from one playing world to the next, the snake is
-// one cell longer exactly when the score is one more, and otherwise
-// keeps its length and score.
 law GrowsOnlyByEating(seed int) {
 	let modes = replay(seed)
 	for i in 1..len(modes) {
@@ -117,8 +101,6 @@ law GrowsOnlyByEating(seed int) {
 	true
 }
 
-// NeverIntoTheNeck: however the turns come between two ticks, no tick
-// moves the head onto the cell right behind it.
 law NeverIntoTheNeck(seed int) {
 	for m in replay(seed) {
 		match m {
@@ -132,8 +114,6 @@ law NeverIntoTheNeck(seed int) {
 	true
 }
 
-// OverIsFinal: a game that is over ignores every signal but Quit, which
-// is Done with its score.
 law OverIsFinal(seed int, score int) {
 	let w = World{Width: 5, Height: 4, Body: []Point{Point{X: 0, Y: 0}}, Heading: Left, Moved: Left, Food: Point{X: 4, Y: 3}, Score: score}
 	let over = Over{W: w, Why: Wall}
@@ -152,7 +132,6 @@ law OverIsFinal(seed int, score int) {
 	}
 }
 
-// Word names a decision.
 func Word(d Decision[Mode, int]) string {
 	match d {
 	case Enter[Mode]:
@@ -170,31 +149,19 @@ func Word(d Decision[Mode, int]) string {
 	}
 }
 
-// SeedReplays: one seed plays one game: the same modes, signal by signal.
 law SeedReplays(seed int) { replay(seed) == replay(seed) }
 
-// Signal is what the game reads: the start, a tick of the clock, a turn,
-// a pause (which also resumes) or quit.
 type Signal = Begin{} | Tick{} | Turn{To Dir} | Pause{} | Quit{}
 
-// Board is the size of a game's board, in cells.
 type Board { Width int, Height int }
 
-// Titled is the title of a game on board b.
 func Titled(b Board) Mode { Title{Width: b.Width, Height: b.Height} }
 
-// Snake is the game as a machine. Its input is the board: it starts at
-// the board's title and moves by Step until Quit is Done with the score.
-// Placing the first food draws from Random, so Begin places it, not the
-// start.
 type Snake machine[Mode, Signal] {
 	initial: Titled,
 	step:    Step,
 }
 
-// Start is the world at the start of a game on a board of w by h cells:
-// a snake of three cells in the middle row, heading right, and food
-// drawn from Random.
 func Start(w int, h int) World needs Random {
 	let y = h / 2
 	let body = []Point{Point{X: 2, Y: y}, Point{X: 1, Y: y}, Point{X: 0, Y: y}}
@@ -207,9 +174,6 @@ func Start(w int, h int) World needs Random {
 	World{Width: w, Height: h, Body: body, Heading: Right, Moved: Right, Food: food, Score: 0}
 }
 
-// Step is the machine's transition. Quit is Done with the score in every
-// mode. A turn back the way the snake last moved is Reject; a turn the
-// way it already heads is Ignore. Over ignores everything but Quit.
 func Step(m Mode, s Signal) Decision[Mode, int] needs Random {
 	match (m, s) {
 	case (_, Quit):
@@ -243,11 +207,6 @@ func Step(m Mode, s Signal) Decision[Mode, int] needs Random {
 	}
 }
 
-// Advance is the mode after one tick of w: the head moves one cell the
-// way it heads. Off the board is Over by Wall; onto the body (but the
-// tail, which moves away) is Over by Bitten. Onto the food the snake
-// grows by one, scores one, and new food is drawn; with no free cell left
-// the game is Over by Filled.
 func Advance(w World) Mode needs Random {
 	let head = Toward(w.Body[0], w.Heading)
 	if !Inside(head, w.Width, w.Height) {
@@ -270,7 +229,6 @@ func Advance(w World) Mode needs Random {
 	}
 }
 
-// ScoreOf is the score of the game in m.
 func ScoreOf(m Mode) int {
 	match m {
 	case Title:

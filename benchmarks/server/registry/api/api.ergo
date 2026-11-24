@@ -1,19 +1,3 @@
-// Package api is the mirror over HTTP: the route table, the records a
-// client reads and writes as JSON, and Handle, which answers a request
-// from the Pins in the context. Handle is a plain function: std http's
-// Serve runs it for each request, and the law below calls it with no
-// socket.
-//
-//	GET  /packages        200 the catalog: {"packages":[{"name","version","summary","size"}…]}
-//	POST /pins            201 {"client","pins"} for a body {"client","name","version"};
-//	                      400 a body that is not one, 404 a package the catalog lacks
-//	GET  /pins/:client    200 {"client","pins":[{"name","version"}…]}
-//	GET  /status          200 {"status":"ok","pins":N}
-//	POST /hooks           204 when X-Signature is the hex HMAC-SHA-256 of the body
-//	                      under HookKey, 401 otherwise
-//
-// Any other request is 404 {"error":"no route"}; a body over MaxBody is 413.
-
 import hex
 import hmac
 import http
@@ -21,10 +5,8 @@ import json
 import registry/catalog
 import strconv
 
-// Endpoint is a route's identity.
 type Endpoint = ListPackages{} | AddPin{} | ShowPins{} | ShowStatus{} | TakeHook{}
 
-// Routes is the route table.
 let Routes = []http.Route[Endpoint]{
 	http.Route{Value: ListPackages, Method: "GET", Path: "/packages", Status: 200},
 	http.Route{Value: AddPin, Method: "POST", Path: "/pins", Status: 201},
@@ -33,34 +15,25 @@ let Routes = []http.Route[Endpoint]{
 	http.Route{Value: TakeHook, Method: "POST", Path: "/hooks", Status: 204},
 }
 
-// Listing is the body of GET /packages.
 type Listing { Packages []catalog.Package }
 
-// Ask is the body of POST /pins.
 type Ask { Client string, Name string, Version string }
 
-// Kept is the answer to POST /pins: how many pins the client keeps now.
 type Kept { Client string, Pins int }
 
-// Held is the body of GET /pins/:client.
 type Held { Client string, Pins []catalog.Pin }
 
-// Health is the body of GET /status.
 type Health { Status string, Pins int }
 
-// Problem is the body of a refusal.
 type Problem { Error string }
 
-// MaxBody is the longest body the server reads.
 let MaxBody = 1 << 12
 
-// HookKey is the key a hook's sender signs its body with.
 let HookKey = "mirror-hook-key"
 
 let listingCodec = json.Codec[Listing]{MaxBytes: 0, MaxDepth: 0}
 let askCodec = json.Codec[Ask]{MaxBytes: MaxBody, MaxDepth: 2}
 
-// Handle answers r from the Pins in the context.
 func Handle(r http.Request) http.Response needs catalog.Pins | http.Streaming {
 	match http.Match(Routes, r.Method, r.Path) {
 	case http.NotFound, http.MethodNotAllowed:
@@ -87,7 +60,6 @@ func Handle(r http.Request) http.Response needs catalog.Pins | http.Streaming {
 	}
 }
 
-// add keeps the pin a body asks for.
 func add(route http.Route[Endpoint], body http.Body) http.Response needs catalog.Pins {
 	match body {
 	case http.BodyTooLarge:
@@ -112,7 +84,6 @@ func add(route http.Route[Endpoint], body http.Body) http.Response needs catalog
 	}
 }
 
-// hook takes a signed hook: its X-Signature must be Sign(body).
 func hook(route http.Route[Endpoint], r http.Request) http.Response {
 	let text = match r.Body {
 	case http.Buffered as b:
@@ -134,22 +105,14 @@ func hook(route http.Route[Endpoint], r http.Request) http.Response {
 	http.Success(route, "")
 }
 
-// Sign is the signature of a hook's body: the hex HMAC-SHA-256 under
-// HookKey.
 func Sign(body string) string { hex.Encode(hmac.Sum(hmac.SHA256, HookKey, body)) }
 
-// Refuse is a refusal of status with message.
 func Refuse(status int, message string) http.Response {
 	http.Response{Status: status, Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}}, Body: json.Encode(json.Codec[Problem]{MaxBytes: 0, MaxDepth: 0}, Problem{Error: message})}
 }
 
-// AgreesWithModel: a generated run of requests gets from Handle, at each
-// step, the status and body a model gives (the model keeps each client's
-// pins in a Map and writes the expected bodies itself).
 law AgreesWithModel(pins catalog.Pins, ops []int) { Disagreement(pins, ops) == "" }
 
-// Disagreement is the first step of ops where Handle and the model differ,
-// or "".
 func Disagreement(pins catalog.Pins, ops []int) string {
 	let mut model = Map[string, []string]{}
 	let mut total = 0
@@ -178,10 +141,6 @@ func Disagreement(pins catalog.Pins, ops []int) string {
 	""
 }
 
-// RequestOf is the request a generated op stands for: a pin (of a known
-// or an unknown package, or a body that is not JSON), a client's pins, the
-// status, a hook (signed or not) or a path no route takes. The listing is
-// left out: the model would only restate catalog.Packages.
 func RequestOf(op int) http.Request {
 	let k = (op%1000000 + 1000000) % 1000000
 	let client = "c\(k % 5)"
@@ -208,8 +167,6 @@ func get(path string) http.Request { http.Request{Method: "GET", Path: path, Que
 
 func post(path string, body string, header []http.Field) http.Request { http.Request{Method: "POST", Path: path, Query: []http.Field{}, Header: header, Body: http.Buffered{Text: body}} }
 
-// expect is the model's status and body for r, the op it came from, and,
-// for a pin it keeps, the client and the pin's text.
 func expect(model Map[string, []string], total int, r http.Request, op int) (int, string, string, string) {
 	let k = (op%1000000 + 1000000) % 1000000
 	let client = "c\(k % 5)"

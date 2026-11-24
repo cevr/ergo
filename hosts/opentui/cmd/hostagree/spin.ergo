@@ -1,13 +1,7 @@
-// The spin app: frames. "go" starts a spin of 12 frames; each frame's
-// Tick counts one, and the view shows the count in fours, so three frames
-// in four change nothing on the screen. When the count reaches 12 the view
-// stops animating, and the screen settles.
-
 import ui
 
 type spin { n int, on bool }
 
-// The signals: -1 is "go", a count is a frame's.
 func spinStep(s spin, e int) Decision[spin, int] {
 	if e == -1 {
 		return Enter[spin]{Next: spin{n: 0, on: true}}

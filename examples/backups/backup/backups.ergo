@@ -1,13 +1,8 @@
-// Backups is the contract the backup service needs: an event-sourced store of
-// backups that decides each command against the backup's history and
-// records the events. Package memory provides it.
-
 type Backups {
 	Send(c Command) []Event fails Rejection,
 	History(backup string) []Event,
 	Current(backup string) State,
 
-	// The state a provider keeps is the state its history replays to.
 	law ReplayRebuildsState(c Command) {
 		let _ = Send(c) catch {
 		case Rejection:
@@ -16,7 +11,6 @@ type Backups {
 		Replay(History(BackupOf(c))) == Current(BackupOf(c))
 	},
 
-	// A command the backup refuses records nothing.
 	law RejectedCommandEmitsNothing(c Command) {
 		let before = len(History(BackupOf(c)))
 		let _ = Send(c) catch {
@@ -26,7 +20,6 @@ type Backups {
 		true
 	},
 
-	// A command the backup accepts records its events after the history.
 	law AcceptedCommandIsRecorded(c Command) {
 		let before = len(History(BackupOf(c)))
 		let events = Send(c) catch {
@@ -37,9 +30,6 @@ type Backups {
 	},
 }
 
-// Simulate is the log of every event the script records, decided and
-// evolved in memory with no provider: the reference the laws compare a
-// provider with.
 func Simulate(script []Command) []Event {
 	let mut states = Map[string, State]{}
 	let mut log = []Event{}
@@ -64,13 +54,10 @@ func Simulate(script []Command) []Event {
 	log
 }
 
-// StoreIsTheTotal: every store a backup records is the sum of its
-// files, and no backup records two stores.
 law StoreIsTheTotal(seed int) {
 	storesAreTotals(Simulate(Script(seed, 40)))
 }
 
-// storesAreTotals is the check of StoreIsTheTotal on a log.
 func storesAreTotals(log []Event) bool {
 	for id in []string{"a", "b"} {
 		let mut total = int64(0)
@@ -91,13 +78,10 @@ func storesAreTotals(log []Event) bool {
 	true
 }
 
-// FreedIsTheStored: an aborted backup frees what it stored, and an
-// unstored one frees nothing.
 law FreedIsTheStored(seed int) {
 	freedAreStored(Simulate(Script(seed, 40)))
 }
 
-// freedAreStored is the check of FreedIsTheStored on a log.
 func freedAreStored(log []Event) bool {
 	for id in []string{"a", "b"} {
 		let mut stored = int64(0)
@@ -116,7 +100,6 @@ func freedAreStored(log []Event) bool {
 	true
 }
 
-// Of is the events of log that belong to the backup.
 func Of(log []Event, backup string) []Event {
 	let mut events = []Event{}
 	for e in log {

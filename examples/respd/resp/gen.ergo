@@ -1,21 +1,12 @@
-// The generator builds values and byte strings from Random, for the laws:
-// every variant, texts with a CR, an LF and a CRLF in them, bulk strings
-// of any bytes, empty and nested aggregates. Samples binds Random to
-// rand.Seeded(seed), so a law that takes a seed replays from it.
-
 import rand
 import strings
 
-// Texts are the texts the generator draws simple strings, errors and bulk
-// strings from.
 let Texts = []string{"", "OK", "a", "ERR bad", "a b", "line\nnext", "cr\rhere", "x\r\ny", "\r\n", "$3", "*1", "é", "☃"}
 
-// Integers are the integers the generator draws.
 let Integers = []int64{0, 1, -1, 42, -1000, 9223372036854775807, -9223372036854775807 - 1}
 
 func draw(xs []string) string needs Random { xs[Random.IntN(len(xs))] }
 
-// GenBytes is n random bytes, as a string of bytes.
 func GenBytes(n int) string needs Random {
 	let mut bs = []byte{}
 	for _ in 0..n {
@@ -24,7 +15,6 @@ func GenBytes(n int) string needs Random {
 	strings.FromBytes(bs)
 }
 
-// GenValue is a value of depth at most depth.
 func GenValue(depth int) Value needs Random {
 	let n = if depth <= 0 { Random.IntN(7) } else { Random.IntN(10) }
 	match n {
@@ -63,7 +53,6 @@ func genItems(depth int) []Value needs Random {
 	items
 }
 
-// Samples is ten values of depth at most 3 from seed.
 func Samples(seed int) []Value {
 	with context { Random: rand.Seeded(uint64(seed)) } {
 		let mut out = []Value{}
@@ -74,11 +63,6 @@ func Samples(seed int) []Value {
 	}
 }
 
-// SplitAnywhereParsesTheSame: a stream of values cut into two chunks at
-// any byte reads as the same values: before the last byte of a value
-// arrives the reader says Incomplete, and it never reads a value twice or
-// loses one. A bulk string that a parser ends early, or a CRLF it looks
-// for past its chunk, breaks it.
 law SplitAnywhereParsesTheSame(seed int) {
 	let vs = Samples(seed)
 	let mut stream = []byte{}
@@ -110,7 +94,6 @@ law SplitAnywhereParsesTheSame(seed int) {
 	true
 }
 
-// drain is got with every value r holds, until r is Incomplete.
 func drain(r mut Reader, got []Value) []Value fails Malformed {
 	let mut out = got
 	for {
@@ -122,13 +105,8 @@ func drain(r mut Reader, got []Value) []Value fails Malformed {
 	}
 }
 
-// Alphabet is the bytes the generator draws noise from: RESP's type bytes,
-// digits, signs, CR and LF, a letter, and a byte that is no type.
 let Alphabet = "+-:$*_#%~0123456789\r\n-tfa!"
 
-// Noise is twenty byte strings from seed that are mostly not RESP: bytes
-// drawn from Alphabet, and encodings of samples with a byte changed, a byte
-// dropped or the end cut.
 func Noise(seed int) []string {
 	with context { Random: rand.Seeded(uint64(seed)) } {
 		let mut out = []string{}

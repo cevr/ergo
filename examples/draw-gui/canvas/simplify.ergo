@@ -1,17 +1,7 @@
-// Simplifying a freehand stroke (Douglas-Peucker): keep the two ends,
-// and keep the point farthest from the chord between them while it is
-// farther than Epsilon, then the same on each side of it. Every distance
-// is compared squared and scaled by the chord's squared length, so the
-// test is exact in integers.
-
 import slices
 
-// Epsilon is how far, in world units, a dropped point may be from the
-// chord that replaces it.
 let Epsilon = 2
 
-// SimplifyWithinEpsilon: every point a simplified stroke drops is within
-// Epsilon of the chord between the kept points around it.
 law SimplifyWithinEpsilon(points []Point) {
 	let pts = bounded(points)
 	let keep = Kept(pts)
@@ -41,9 +31,6 @@ law SimplifyWithinEpsilon(points []Point) {
 	true
 }
 
-// Simplify is the points of a stroke with the points dropped that lie
-// within Epsilon of the chord of the points kept around them. The first
-// and the last point are always kept.
 func Simplify(points []Point) []Point {
 	let keep = Kept(points)
 	let mut out = []Point{}
@@ -55,8 +42,6 @@ func Simplify(points []Point) []Point {
 	out
 }
 
-// SimplifyKeepsEndpoints: a simplified stroke starts and ends where the
-// stroke did, and keeps its points in order.
 law SimplifyKeepsEndpoints(points []Point) {
 	if len(points) == 0 {
 		return true
@@ -75,7 +60,6 @@ law SimplifyKeepsEndpoints(points []Point) {
 	j == len(out)
 }
 
-// Kept is, for each point, whether Simplify keeps it.
 func Kept(points []Point) []bool {
 	let mut keep = []bool{}
 	if len(points) <= 2 {
@@ -103,9 +87,6 @@ func Kept(points []Point) []bool {
 	keep
 }
 
-// farthest is the index of the point strictly between lo and hi that is
-// farthest from the chord points[lo] points[hi], the first of equals, when
-// it is farther than Epsilon; else 0.
 func farthest(points []Point, lo int, hi int) int {
 	let a = points[lo]
 	let b = points[hi]
@@ -117,8 +98,6 @@ func farthest(points []Point, lo int, hi int) int {
 	for i in lo+1..hi {
 		let px = points[i].X - a.X
 		let py = points[i].Y - a.Y
-		// d is the squared distance times len2 (or the squared distance to
-		// a when the chord is a point), the same scale for every i.
 		let d = if len2 == 0 {
 			px*px + py*py
 		} else {

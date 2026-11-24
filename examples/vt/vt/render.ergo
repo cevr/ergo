@@ -2,19 +2,6 @@ import strconv
 import strings
 import utf8
 
-// Render is the events as lines of text, one per event, except that the
-// text of adjacent Text and Glyph events is one print line: where a run
-// of text is cut does not show.
-//
-//	print "hello\u00e9"
-//	exec 0a
-//	esc "(" "B"
-//	csi "?" [25] "h"
-//	csi "" [38:2::1:2:3] "m"
-//	osc "0;title"
-//	dcs "+" [] "q"
-//	dcs-end 12
-//	apc 5
 func Render(events []Event) []string {
 	let mut lines = []string{}
 	let mut text = []string{}
@@ -40,7 +27,6 @@ func Render(events []Event) []string {
 	lines
 }
 
-// Line is the line of one event.
 func Line(e Event) string {
 	match e {
 	case Text as t:
@@ -64,8 +50,6 @@ func Line(e Event) string {
 	}
 }
 
-// ParamText is the parameters, each followed by ":" when bit i of colons
-// is set and by ";" otherwise, the last by nothing.
 func ParamText(params []int, colons int) string {
 	let mut parts = []string{}
 	for i in 0..len(params) {
@@ -77,11 +61,9 @@ func ParamText(params []int, colons int) string {
 	strings.Join(parts, "")
 }
 
-// Hex is b as two hexadecimal digits.
 func Hex(b byte) string {
 	let i = int(b)
 	digits[i/16:i/16+1] + digits[i%16:i%16+1]
 }
 
-// digits is the hexadecimal digits.
 let digits = "0123456789abcdef"

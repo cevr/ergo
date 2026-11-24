@@ -1,11 +1,7 @@
 import strings
 
-// Command is one line of a session: a word, then its arguments.
 type Command = Put{Key string, Value string} | Get{Key string} | Delete{Key string} | Keys{} | Dump{} | Compact{} | Blank{}
 
-// PutReadsTheRest: put, a key of one word and a value with no space at
-// either end is a Put of that key and that value, spaces inside the
-// value included.
 law PutReadsTheRest(key string, value string) {
 	if !isWord(key) || strings.TrimSpace(value) != value {
 		return true
@@ -13,22 +9,15 @@ law PutReadsTheRest(key string, value string) {
 	try Parse("put "+key+" "+value) == Put{Key: key, Value: value}
 }
 
-// isWord reports whether text is one word: not empty, and no white space.
 func isWord(text string) bool {
 	let words = strings.Fields(text)
 	len(words) == 1 && words[0] == text
 }
 
-// Unknown is a first word that names no command.
 type Unknown { Word string }
 
-// Usage is a command with the wrong arguments. Want is how the command
-// is written.
 type Usage { Word string, Want string }
 
-// Parse reads line as a command: its first word, then the rest. A key is
-// one word; the value of put is the rest of the line after the key,
-// trimmed, with the spaces inside it. A blank line is Blank.
 func Parse(line string) Command fails Unknown | Usage {
 	let text = strings.TrimSpace(line)
 	let word, rest = split(text)
@@ -59,7 +48,6 @@ func Parse(line string) Command fails Unknown | Usage {
 	}
 }
 
-// KeyCommandsTakeOneWord: get and del take exactly one word.
 law KeyCommandsTakeOneWord(key string) {
 	if !isWord(key) {
 		return true
@@ -67,8 +55,6 @@ law KeyCommandsTakeOneWord(key string) {
 	try Parse("get "+key) == Get{Key: key} && try Parse(" del  "+key) == Delete{Key: key}
 }
 
-// split is the first word of text and the rest after it, trimmed, or
-// text and "" when it has no space.
 func split(text string) (string, string) {
 	match strings.Cut(text, " ") {
 	case Some[strings.Halves] as h:
@@ -78,7 +64,6 @@ func split(text string) (string, string) {
 	}
 }
 
-// one is rest when it is one word.
 func one(word string, rest string) string fails Usage {
 	if rest == "" || strings.Contains(rest, " ") {
 		return Usage{Word: word, Want: word + " KEY"}
@@ -86,7 +71,6 @@ func one(word string, rest string) string fails Usage {
 	rest
 }
 
-// none fails Usage when rest is not empty.
 func none(word string, rest string) fails Usage {
 	if rest != "" {
 		return Usage{Word: word, Want: word}

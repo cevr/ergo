@@ -1,13 +1,3 @@
-// pipeline-infra plans, applies and destroys a stage of pipeline-server
-// on this machine (PX6): infra's command line (plan, apply -yes, destroy
-// -yes, state, unlock) over the stack of package deploy, with module
-// infra-local's drivers on the host. A stage lives in $PIPELINE_HOME/STAGE
-// (default ./.pipeline/STAGE): the server's folder, the drivers' ledgers
-// and the rows; its lock and its outputs (deploy.Outputs, as JSON) sit
-// beside it. The server is $PIPELINE_SERVER (default pipeline-server, found
-// on PATH), on port $PIPELINE_PORT (default 8787). This binary is the only
-// place that chooses those providers.
-
 import github.com/cevr/ergo/modules/infra
 import github.com/cevr/ergo/modules/infra-local/local
 import exec
@@ -17,7 +7,6 @@ import os
 import pipeline/deploy
 import strconv
 
-// setting is the variable key, else fallback.
 func setting(key string, fallback string) string needs os.Process {
 	match os.Process.Getenv(key) {
 	case Some[string] as v:
@@ -32,8 +21,6 @@ func setting(key string, fallback string) string needs os.Process {
 func main() fails os.Exit needs Ambient | Console {
 	let host = fs.NewHost()
 	let proc = os.NewHost()
-	// The processes it starts are the user's programs: they see this
-	// process's whole environment.
 	let spawner = exec.NewHost().InheritEnv(proc.Environ())
 	let (home, program, portText, args) = with context { os.Process: proc } {
 		let cwd = os.Process.Getwd() catch {

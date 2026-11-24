@@ -1,8 +1,3 @@
-// Package script plays a script of timed button presses on three forms of
-// the board: shape A (board, live actors on a time.Manual), shape B
-// (emitted, a fold with its registry), and the desk's screen on std ui's
-// test host (host.ergo), and shows the screen after each press.
-
 import actor
 import transfers/board
 import transfers/emitted
@@ -12,12 +7,8 @@ import strings
 import time
 import ui
 
-// Press is a button: start the next transfer, cancel one, cancel all, or
-// restart one.
 type Press = Start{} | Cancel{ID int} | CancelAll{} | Restart{ID int}
 
-// CancelAllLeavesNoneRunning: right after a cancel all, no transfer of the
-// live board sends.
 law CancelAllLeavesNoneRunning(gaps []int, kinds []int, ids []int) {
 	let ls = lines(gaps, kinds, ids)
 	let shown = live(ls, if len(ls) > 0 { ls[len(ls)-1].At } else { 0s })
@@ -33,12 +24,8 @@ law CancelAllLeavesNoneRunning(gaps []int, kinds []int, ids []int) {
 	true
 }
 
-// Line is a press at a time since the start.
 type Line { At duration, Press Press }
 
-// IdsNeverReused: the live board's ids are 0, 1, 2, … in the order of the
-// starts, after every press: an id is never given twice, and a restart
-// keeps its id.
 law IdsNeverReused(gaps []int, kinds []int, ids []int) {
 	let ls = lines(gaps, kinds, ids)
 	for rows in live(ls, if len(ls) > 0 { ls[len(ls)-1].At } else { 0s }) {
@@ -51,16 +38,10 @@ law IdsNeverReused(gaps []int, kinds []int, ids []int) {
 	true
 }
 
-// Script is the presses, and the time the run ends.
 type Script { Lines []Line, End duration }
 
-// BadLine is a line the script cannot read.
 type BadLine { Line int, Why string }
 
-// Read reads the lines of a script. Each line is `@MS WORD [ID]`: MS is
-// the time in milliseconds, never earlier than the line before, and WORD
-// is start, cancel ID, cancelall, restart ID or end, which must be last.
-// A blank line or a line that starts with # is skipped.
 func Read(text []string) Script fails BadLine {
 	let mut lines = []Line{}
 	let mut last = 0s
@@ -114,9 +95,6 @@ func count(n int, word string) int fails BadLine {
 	v
 }
 
-// PlayA plays lines on shape A, the live board, moving clock to each
-// line's time first (so a transfer due by then has arrived), and gives the
-// board after each press, then after end.
 func PlayA(lines []Line, end duration, clock time.Manual) [][]string needs Scheduler {
 	let mut b = board.New()
 	let mut out = [][]string{}
@@ -141,8 +119,6 @@ func PlayA(lines []Line, end duration, clock time.Manual) [][]string needs Sched
 	out
 }
 
-// PlayB plays lines on shape B, the machine with its registry, in the same
-// way.
 func PlayB(lines []Line, end duration) [][]string {
 	let mut w = emitted.Fresh()
 	let mut out = [][]string{}
@@ -166,10 +142,6 @@ func PlayB(lines []Line, end duration) [][]string {
 	out.Append(emitted.Lines(w))
 }
 
-// ShapesAgree: the live board of actors (shape A), the machine that emits
-// commands to its registry (shape B) and the desk's screen, clicked on the
-// test host, show the same transfers in the same states after every press
-// and at the end, over generated presses and clock moves.
 law ShapesAgree(gaps []int, kinds []int, ids []int, tail int) {
 	let ls = lines(gaps, kinds, ids)
 	let end = (if len(ls) > 0 { ls[len(ls)-1].At } else { 0s }) + time.Times(1ms, pick(tail, 10000))
@@ -177,10 +149,6 @@ law ShapesAgree(gaps []int, kinds []int, ids []int, tail int) {
 	a == PlayB(ls, end) && a == onScreen(ls, end)
 }
 
-// lines is a generated script: gaps of 0 to 2999 ms, or (for an even
-// number) whole tenths of a second up to 9.9 s, which land presses on the
-// instants transfers arrive (every file is whole tenths), and presses of
-// every kind with ids up to 5, past the transfers a short script starts.
 func lines(gaps []int, kinds []int, ids []int) []Line {
 	let mut out = []Line{}
 	let mut t = 0s
@@ -203,15 +171,11 @@ func lines(gaps []int, kinds []int, ids []int) []Line {
 	out
 }
 
-// live is shape A over ls until end, on a fresh time.Manual.
 func live(ls []Line, end duration) [][]string {
 	let c = time.NewManual(0)
 	with context { Scheduler: c } { PlayA(ls, end, c) }
 }
 
-// onScreen is the rows of the desk's screen over ls until end, after each
-// press and at the end (the frame before the first press dropped), on a
-// fresh time.Manual; a screen that fails gives no rows at all.
 func onScreen(ls []Line, end duration) [][]string {
 	let c = time.NewManual(0)
 	let mut out = [][]string{}
@@ -232,12 +196,6 @@ func onScreen(ls []Line, end duration) [][]string {
 
 func pick(n int, count int) int { ((n % count) + count) % count }
 
-// Run reads the script from io.Stdin and plays it on the desk's screen
-// (PlayScreen). It shows the screen before the first press, after each
-// press and at the end: `@MS WHAT`, the line above the list (the heading,
-// the buttons and the empty line), and one `  ID NAME WORD [BUTTON]` line
-// per transfer; with stats, also the work of the press. It returns the
-// exit status: 0, or 1 when the script is refused or the screen fails.
 func Run(clock time.Manual, stats bool) int needs Console | io.Stdin | Scheduler {
 	let mut text = []string{}
 	for line in io.Stdin.Lines() {
@@ -272,7 +230,6 @@ func Run(clock time.Manual, stats bool) int needs Console | io.Stdin | Scheduler
 	0
 }
 
-// Name is how a press shows.
 func Name(p Press) string {
 	match p {
 	case Start:

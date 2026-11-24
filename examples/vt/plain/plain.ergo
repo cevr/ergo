@@ -1,23 +1,11 @@
-// Package plain is the reference screen: the obvious form of vt.Screen.
-// The buffer shown, the other buffer and the history are slices of
-// lines, and a line is a slice of cells, each a character with its part
-// and its whole style. Nothing is interned, packed or paged, and every
-// command is written the plainest way, often by building the lines
-// again. Package screen, the dense form, is held to it by law
-// ScreenMatchesPlain.
-
 import vt/vt
 
-// Cell is one cell: a character (0 for a blank), its part, its style.
 type Cell { C rune, Part vt.Part, Style vt.Style }
 
-// Line is a row of cells and whether it ended in an autowrap.
 type Line { Cells []Cell, Wrapped bool }
 
-// Saved is what Save keeps.
 type Saved { Row int, Col int, Pen vt.Style, Origin bool, Pending bool }
 
-// Screen is the reference screen.
 type Screen {
 	config  vt.Config,
 	rows    int,
@@ -33,10 +21,8 @@ type Screen {
 	title   string,
 } implements vt.Screen
 
-// blank is the blank cell.
 let blank = Cell{C: rune(0), Part: vt.Single, Style: vt.Default}
 
-// New is a blank screen of config's size: at least 1 row and 2 columns.
 func New(config vt.Config) Screen {
 	let rows = if config.Rows < 1 { 1 } else { config.Rows }
 	let cols = if config.Cols < 2 { 2 } else { config.Cols }
@@ -57,10 +43,8 @@ func New(config vt.Config) Screen {
 	}
 }
 
-// home is the cursor of a new screen.
 let home = vt.Cursor{Row: 0, Col: 0, Pending: false, Visible: true, Origin: false, Autowrap: true, Alternate: false}
 
-// blankLine is a line of n blank cells.
 func blankLine(n int) Line {
 	let mut cells = []Cell{}
 	for _ in 0..n {
@@ -69,7 +53,6 @@ func blankLine(n int) Line {
 	Line{Cells: cells, Wrapped: false}
 }
 
-// blankLines is rows blank lines of cols cells.
 func blankLines(rows int, cols int) []Line {
 	let mut lines = []Line{}
 	for _ in 0..rows {
@@ -78,28 +61,20 @@ func blankLines(rows int, cols int) []Line {
 	lines
 }
 
-// NewScreen is a blank screen of vt.LawSize: the constructor a law case
-// builds the screen with, binding its address to vt.Screen.
 func NewScreen() Screen { New(vt.LawSize) }
 
-// least is the smaller of a and b.
 func least(a int, b int) int { if a < b { a } else { b } }
 
-// most is the larger of a and b.
 func most(a int, b int) int { if a > b { a } else { b } }
 
-// Print writes each byte of run.
 func Print(s mut Screen, run string) {
 	for i in 0..len(run) {
 		s.put(rune(run[i]), 1)
 	}
 }
 
-// PrintRune writes c.
 func PrintRune(s mut Screen, c rune, width int) { s.put(c, width) }
 
-// put writes c of width w at the cursor, wrapping first as vt.Screen
-// says.
 func put(s mut Screen, c rune, w int) {
 	let wrap = s.cur.Pending && s.cur.Autowrap
 	s.cur.Pending = false
@@ -130,16 +105,12 @@ func put(s mut Screen, c rune, w int) {
 	}
 }
 
-// wrapLine marks the cursor's row as wrapped and goes to the start of
-// the next line.
 func wrapLine(s mut Screen) {
 	s.shown[s.cur.Row].Wrapped = true
 	s.cur.Col = 0
 	s.LineFeed()
 }
 
-// split blanks the other half of a wide character that cells from to to
-// (not included) of row cut.
 func split(s mut Screen, row int, from int, to int) {
 	match s.shown[row].Cells[from].Part {
 	case vt.Tail:
@@ -157,8 +128,6 @@ func split(s mut Screen, row int, from int, to int) {
 	}
 }
 
-// erase blanks cells from to to (not included) of row, and the other
-// halves of the wide characters it cuts.
 func erase(s mut Screen, row int, from int, to int) {
 	if from >= to {
 		return
@@ -169,8 +138,6 @@ func erase(s mut Screen, row int, from int, to int) {
 	}
 }
 
-// repair blanks every half of a wide character whose other half is not
-// beside it.
 func repair(s mut Screen, row int) {
 	let mut col = 0
 	for col < s.cols {
@@ -189,7 +156,6 @@ func repair(s mut Screen, row int) {
 	}
 }
 
-// isTail reports whether c is the tail of a wide character.
 func isTail(c Cell) bool {
 	match c.Part {
 	case vt.Tail:
@@ -199,7 +165,6 @@ func isTail(c Cell) bool {
 	}
 }
 
-// Backspace moves left one column.
 func Backspace(s mut Screen) {
 	s.cur.Pending = false
 	if s.cur.Col > 0 {
@@ -207,13 +172,11 @@ func Backspace(s mut Screen) {
 	}
 }
 
-// Tab moves to the next tab stop.
 func Tab(s mut Screen) {
 	s.cur.Pending = false
 	s.cur.Col = least((s.cur.Col/8+1)*8, s.cols-1)
 }
 
-// LineFeed moves down a row, scrolling at the region's bottom.
 func LineFeed(s mut Screen) {
 	s.cur.Pending = false
 	if s.cur.Row == s.bottom {
@@ -223,13 +186,11 @@ func LineFeed(s mut Screen) {
 	}
 }
 
-// CarriageReturn moves to column 0.
 func CarriageReturn(s mut Screen) {
 	s.cur.Pending = false
 	s.cur.Col = 0
 }
 
-// ReverseIndex moves up a row, scrolling at the region's top.
 func ReverseIndex(s mut Screen) {
 	s.cur.Pending = false
 	if s.cur.Row == s.top {
@@ -239,8 +200,6 @@ func ReverseIndex(s mut Screen) {
 	}
 }
 
-// scrollUp scrolls the region up n rows: its top rows leave, to the
-// history when the region is the whole main buffer.
 func scrollUp(s mut Screen, n int) {
 	let k = least(n, s.bottom-s.top+1)
 	let keep = s.top == 0 && s.bottom == s.rows-1 && !s.cur.Alternate
@@ -264,7 +223,6 @@ func scrollUp(s mut Screen, n int) {
 	}
 }
 
-// scrollDown scrolls the region down n rows: its bottom rows leave.
 func scrollDown(s mut Screen, n int) {
 	let k = least(n, s.bottom-s.top+1)
 	for _ in 0..k {
@@ -281,12 +239,10 @@ func scrollDown(s mut Screen, n int) {
 	}
 }
 
-// Save keeps the cursor and the pen.
 func Save(s mut Screen) {
 	s.saved = Some{Value: Saved{Row: s.cur.Row, Col: s.cur.Col, Pen: s.pen, Origin: s.cur.Origin, Pending: s.cur.Pending}}
 }
 
-// Restore brings back what Save kept.
 func Restore(s mut Screen) {
 	match s.saved {
 	case Some[Saved] as k:
@@ -304,7 +260,6 @@ func Restore(s mut Screen) {
 	}
 }
 
-// Reset is RIS.
 func Reset(s mut Screen) {
 	if s.cur.Alternate {
 		s.swap()
@@ -318,7 +273,6 @@ func Reset(s mut Screen) {
 	s.title = ""
 }
 
-// swap shows the other buffer.
 func swap(s mut Screen) {
 	let other = s.hidden
 	s.hidden = s.shown
@@ -326,52 +280,44 @@ func swap(s mut Screen) {
 	s.cur.Alternate = !s.cur.Alternate
 }
 
-// Up moves up n rows.
 func Up(s mut Screen, n int) {
 	s.cur.Pending = false
 	let stop = if s.cur.Row >= s.top { s.top } else { 0 }
 	s.cur.Row = most(s.cur.Row-n, stop)
 }
 
-// Down moves down n rows.
 func Down(s mut Screen, n int) {
 	s.cur.Pending = false
 	let stop = if s.cur.Row <= s.bottom { s.bottom } else { s.rows - 1 }
 	s.cur.Row = least(s.cur.Row+n, stop)
 }
 
-// Forward moves right n columns.
 func Forward(s mut Screen, n int) {
 	s.cur.Pending = false
 	s.cur.Col = least(s.cur.Col+n, s.cols-1)
 }
 
-// Back moves left n columns.
 func Back(s mut Screen, n int) {
 	s.cur.Pending = false
 	s.cur.Col = most(s.cur.Col-n, 0)
 }
 
-// MoveTo moves to row and col, 1-based.
 func MoveTo(s mut Screen, row int, col int) {
 	s.Row(row)
 	s.Column(col)
 }
 
-// Column moves to col, 1-based.
 func Column(s mut Screen, col int) {
 	s.cur.Pending = false
 	s.cur.Col = least(most(col, 1)-1, s.cols-1)
 }
 
-// Row moves to row, 1-based, in the region in origin mode.
 func Row(s mut Screen, row int) {
 	s.cur.Pending = false
 	let r = most(row, 1) - 1
 	s.cur.Row = if s.cur.Origin { least(s.top+r, s.bottom) } else { least(r, s.rows-1) }
 }
 
-// EraseDisplay is ED.
 func EraseDisplay(s mut Screen, mode int) {
 	s.cur.Pending = false
 	let row = s.cur.Row
@@ -391,7 +337,6 @@ func EraseDisplay(s mut Screen, mode int) {
 	}
 }
 
-// EraseLine is EL.
 func EraseLine(s mut Screen, mode int) {
 	s.cur.Pending = false
 	match mode {
@@ -404,7 +349,6 @@ func EraseLine(s mut Screen, mode int) {
 	}
 }
 
-// InsertLines is IL.
 func InsertLines(s mut Screen, n int) {
 	let row = s.cur.Row
 	if row < s.top || row > s.bottom {
@@ -427,7 +371,6 @@ func InsertLines(s mut Screen, n int) {
 	s.shown = lines
 }
 
-// DeleteLines is DL.
 func DeleteLines(s mut Screen, n int) {
 	let row = s.cur.Row
 	if row < s.top || row > s.bottom {
@@ -450,7 +393,6 @@ func DeleteLines(s mut Screen, n int) {
 	s.shown = lines
 }
 
-// InsertBlanks is ICH.
 func InsertBlanks(s mut Screen, n int) {
 	s.cur.Pending = false
 	let row = s.cur.Row
@@ -468,7 +410,6 @@ func InsertBlanks(s mut Screen, n int) {
 	s.repair(row)
 }
 
-// DeleteChars is DCH.
 func DeleteChars(s mut Screen, n int) {
 	s.cur.Pending = false
 	let row = s.cur.Row
@@ -486,19 +427,15 @@ func DeleteChars(s mut Screen, n int) {
 	s.repair(row)
 }
 
-// EraseChars is ECH.
 func EraseChars(s mut Screen, n int) {
 	s.cur.Pending = false
 	s.erase(s.cur.Row, s.cur.Col, least(s.cur.Col+n, s.cols))
 }
 
-// ScrollUp is SU.
 func ScrollUp(s mut Screen, n int) { s.scrollUp(n) }
 
-// ScrollDown is SD.
 func ScrollDown(s mut Screen, n int) { s.scrollDown(n) }
 
-// SetRegion is DECSTBM.
 func SetRegion(s mut Screen, top int, bottom int) {
 	let t = if top == 0 { 1 } else { top }
 	let b = least(if bottom == 0 { s.rows } else { bottom }, s.rows)
@@ -510,10 +447,8 @@ func SetRegion(s mut Screen, top int, bottom int) {
 	s.MoveTo(1, 1)
 }
 
-// SetPen sets the pen.
 func SetPen(s mut Screen, pen vt.Style) { s.pen = pen }
 
-// SetMode sets a mode.
 func SetMode(s mut Screen, mode int, on bool) {
 	match mode {
 	case 6:
@@ -535,37 +470,27 @@ func SetMode(s mut Screen, mode int, on bool) {
 	}
 }
 
-// SetTitle sets the title.
 func SetTitle(s mut Screen, title string) { s.title = title }
 
-// Pen is the pen.
 func Pen(s mut Screen) vt.Style { s.pen }
 
-// Rows is the screen's rows.
 func Rows(s mut Screen) int { s.rows }
 
-// Cols is the screen's columns.
 func Cols(s mut Screen) int { s.cols }
 
-// History is the count of history lines.
 func History(s mut Screen) int { len(s.history) }
 
-// line is line l of the history and the buffer shown.
 func line(s mut Screen, l int) Line {
 	if l < len(s.history) { s.history[l] } else { s.shown[l-len(s.history)] }
 }
 
-// CellAt is the cell at col of line l.
 func CellAt(s mut Screen, l int, col int) vt.Shown {
 	let c = s.line(l).Cells[col]
 	vt.Shown{C: c.C, Part: c.Part, Style: c.Style}
 }
 
-// Wrapped reports whether line l ended in an autowrap.
 func Wrapped(s mut Screen, l int) bool { s.line(l).Wrapped }
 
-// Cursor is the cursor.
 func Cursor(s mut Screen) vt.Cursor { s.cur }
 
-// Title is the title.
 func Title(s mut Screen) string { s.title }

@@ -6,15 +6,10 @@ import strconv
 import strings
 import utf8
 
-// Violation is one way a value breaks a schema. Path names the value from
-// the root $: $.name, $.tags[2], $["a key"].
 type Violation = WrongKind{Path string, Want string, Got string} | MissingMember{Path string, Name string} | ExtraMember{Path string, Name string} | NotInEnum{Path string, Text string} | TooShort{Path string, Min int, Got int} | NotInteger{Path string, Got string} | BelowMinimum{Path string, Min float64, Got string} | AboveMaximum{Path string, Max float64, Got string} | TooFewItems{Path string, Min int, Got int}
 
-// Invalid is the failure of Check: every violation, in document order.
 type Invalid { Violations []Violation }
 
-// Check is nothing when v keeps s, and Invalid with every violation when
-// it does not.
 func Check(s Schema, v stdjson.Value) fails Invalid {
 	let found = Validate(s, v)
 	if len(found) > 0 {
@@ -22,23 +17,17 @@ func Check(s Schema, v stdjson.Value) fails Invalid {
 	}
 }
 
-// Validate is every violation of s by v, in document order: an object's
-// members in the order of its properties, then the members it may not
-// have, then the required members it lacks.
 func Validate(s Schema, v stdjson.Value) []Violation {
 	let mut w = report{found: []Violation{}}
 	validate(&w, s, v, "$")
 	w.found
 }
 
-// InferredAccepts: the schema inferred from a value accepts that value.
 law InferredAccepts(v json.Tree) {
 	let w = try json.Lawful(v)
 	len(Validate(Infer(w), w)) == 0
 }
 
-// OtherKindsAreRejected: the schema inferred from a value rejects a value
-// of another kind, at the root.
 law OtherKindsAreRejected(a json.Tree, b json.Tree) {
 	let x = try json.Lawful(a)
 	let y = try json.Lawful(b)
@@ -49,7 +38,6 @@ law OtherKindsAreRejected(a json.Tree, b json.Tree) {
 	len(found) == 1 && PathOf(found[0]) == "$"
 }
 
-// PathsAreRooted: every violation names a path from $.
 law PathsAreRooted(a json.Tree, b json.Tree) {
 	for x in Validate(Infer(try json.Lawful(a)), try json.Lawful(b)) {
 		if !strings.HasPrefix(PathOf(x), "$") {
@@ -159,8 +147,6 @@ func validate(w mut report, s Schema, v stdjson.Value, path string) {
 	}
 }
 
-// Member is the path of the member name of the object at path: .name
-// when name is a word, else ["name"].
 func Member(path string, name string) string {
 	if isWord(name) {
 		return path + "." + name
@@ -182,7 +168,6 @@ func isWord(name string) bool {
 	true
 }
 
-// PathOf is the path of x.
 func PathOf(x Violation) string {
 	match x {
 	case WrongKind as e:
@@ -206,7 +191,6 @@ func PathOf(x Violation) string {
 	}
 }
 
-// Describe is the text of x, with its path first.
 func Describe(x Violation) string {
 	match x {
 	case WrongKind as e:
@@ -240,15 +224,11 @@ func article(kind string) string {
 	"a " + kind
 }
 
-// isInteger reports whether the number text has no fraction: 3, 3.0 and
-// 3e2 are integers, as JSON Schema counts them.
 func isInteger(text string) bool {
 	let f = valueOf(text)
 	f == math.Trunc(f)
 }
 
-// valueOf is the number text as a float64; past the range of float64 it
-// is the largest float64 of its sign.
 func valueOf(text string) float64 {
 	strconv.ParseFloat(text) catch {
 	case strconv.Malformed:
@@ -258,5 +238,4 @@ func valueOf(text string) float64 {
 	}
 }
 
-// formatFloat is the shortest text of f that reads back as f.
 func formatFloat(f float64) string { strconv.FormatFloat(f, 'g', -1) }

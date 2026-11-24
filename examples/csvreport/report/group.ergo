@@ -1,13 +1,9 @@
-// Filtering, grouping and the report's text.
-
 import utf8
 import slices
 import strings
 
-// Keep is which readings a report counts.
 type Keep = Every{} | AtSite{Name string} | AtLeast{Hours int}
 
-// Kept reports whether k keeps s.
 func Kept(k Keep, s Reading) bool {
 	match k {
 	case Every:
@@ -19,10 +15,8 @@ func Kept(k Keep, s Reading) bool {
 	}
 }
 
-// Key is what a report groups readings by.
 type Key = BySite{} | ByDevice{}
 
-// KeyOf is the group of s under k.
 func KeyOf(k Key, s Reading) string {
 	match k {
 	case BySite:
@@ -32,25 +26,18 @@ func KeyOf(k Key, s Reading) string {
 	}
 }
 
-// Summary is a group of readings: how many, how many hours, and their
-// energy in hundredths of a kWh.
 type Summary { Key string, Readings int, Hours int, Energy int64 }
 
-// Energy is the energy of s in hundredths of a kWh: hours times kW.
 func Energy(s Reading) int64 { int64(s.Hours) * s.Kw }
 
-// add is t with s counted.
 func add(t Summary, s Reading) Summary {
 	Summary{..t, Readings: t.Readings + 1, Hours: t.Hours + s.Hours, Energy: t.Energy + Energy(s)}
 }
 
-// Total is the summary of every reading, under the key "total".
 func Total(readings []Reading) Summary {
 	slices.Fold(readings, Summary{Key: "total", Readings: 0, Hours: 0, Energy: 0}, add)
 }
 
-// TotalIsFold: the total counts every reading once, and its energy is the
-// sum of hours times kW, as a loop computes it.
 law TotalIsFold(readings []Reading) {
 	let t = Total(readings)
 	let mut hours = 0
@@ -62,8 +49,6 @@ law TotalIsFold(readings []Reading) {
 	t.Readings == len(readings) && t.Hours == hours && t.Energy == energy
 }
 
-// GroupsSumToTotal: the groups, under either key, add up to the total,
-// and each key has one group.
 law GroupsSumToTotal(readings []Reading, byDevice bool) {
 	let groups = Group(readings, if byDevice { ByDevice } else { BySite })
 	let t = Total(readings)
@@ -81,7 +66,6 @@ law GroupsSumToTotal(readings []Reading, byDevice bool) {
 	n == t.Readings && hours == t.Hours && energy == t.Energy
 }
 
-// Group is a summary per key of readings under k, in key order.
 func Group(readings []Reading, k Key) []Summary {
 	let mut by = Map[string, Summary]{}
 	for s in readings {
@@ -101,11 +85,8 @@ func Group(readings []Reading, k Key) []Summary {
 	slices.SortFunc(out, func(a Summary, b Summary) int { strings.Compare(a.Key, b.Key) })
 }
 
-// Filter is the readings that k keeps, in order.
 func Filter(readings []Reading, k Keep) []Reading { slices.Filter(readings, func(s Reading) bool { Kept(k, s) }) }
 
-// FilterKeepsOnly: a filter keeps exactly the readings its Keep keeps, in
-// order.
 law FilterKeepsOnly(readings []Reading, hours int) {
 	let k = AtLeast{Hours: hours}
 	let kept = Filter(readings, k)
@@ -121,8 +102,6 @@ law FilterKeepsOnly(readings []Reading, hours int) {
 	j == len(kept)
 }
 
-// Table is the report of readings under k: a line per group, then the
-// total, in aligned columns.
 func Table(readings []Reading, k Key) []string {
 	let groups = Group(readings, k)
 	let name = match k {
@@ -145,9 +124,6 @@ func Table(readings []Reading, k Key) []string {
 	out.Append(line("total", "\(t.Readings)", "\(t.Hours)", Hundredths(t.Energy), width))
 }
 
-// line is one line of the table: the key padded to width, and three
-// columns right-aligned in 8, 7 and 12 characters, as Go's
-// fmt.Sprintf("%-*s  %8s  %7s  %12s") writes it.
 func line(key string, readings string, hours string, energy string, width int) string {
 	strings.PadRight(key, width, ' ') + "  " + strings.PadLeft(readings, 8, ' ') + "  " + strings.PadLeft(hours, 7, ' ') + "  " + strings.PadLeft(energy, 12, ' ')
 }

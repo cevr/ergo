@@ -1,20 +1,3 @@
-// backups runs an event-sourced backup service over a script read from
-// standard input, one command per line:
-//
-//	plan BACKUP HOST PATH:COUNT:SIZE ...
-//	store BACKUP SIZE
-//	verify BACKUP
-//	abort BACKUP REASON ...
-//	wait MINUTES
-//	usage
-//
-// Sizes are in hundredths of a GB. It prints each command's events or its
-// rejection, the commands the keeper saga sends, and the usage view at the end. Package backup is
-// the aggregate and its contract, usage the view, keeper the saga and
-// the desk, memory the store. This binary is the only place that chooses
-// the providers: the memory store and the host's standard input and
-// output.
-
 import io
 import os
 import backups/keeper
@@ -24,13 +7,10 @@ import backups/usage
 import strconv
 import strings
 
-// Step is one line of the script.
 type Step = Do{C backup.Command} | Wait{Minutes int} | Report{} | Blank{}
 
-// BadLine is a line of the script that is not a command.
 type BadLine { Line int, Reason string }
 
-// Parse is the step of a line of the script.
 func Parse(n int, line string) Step fails BadLine {
 	let w = strings.Fields(line)
 	if len(w) == 0 || strings.HasPrefix(w[0], "#") {
@@ -77,7 +57,6 @@ func Parse(n int, line string) Step fails BadLine {
 	}
 }
 
-// fileOf is the backup file PATH:COUNT:SIZE.
 func fileOf(n int, text string) backup.File fails BadLine {
 	let parts = strings.Split(text, ":")
 	if len(parts) != 3 {
@@ -86,8 +65,6 @@ func fileOf(n int, text string) backup.File fails BadLine {
 	backup.File{Path: parts[0], Count: try whole(n, parts[1]), Size: int64(try whole(n, parts[2]))}
 }
 
-// whole is the text as a whole number. It is not named number, a prelude
-// name (G-ex-c-11).
 func whole(n int, text string) int fails BadLine {
 	strconv.Atoi(text) catch {
 	case strconv.Malformed, strconv.OutOfRange:
@@ -95,7 +72,6 @@ func whole(n int, text string) int fails BadLine {
 	}
 }
 
-// Describe is the text of an event.
 func Describe(e backup.Event) string {
 	match e {
 	case backup.Planned as p:
@@ -114,7 +90,6 @@ func Describe(e backup.Event) string {
 	}
 }
 
-// print prints the outcomes and is the view after their events.
 func print(v usage.Usage, outcomes []keeper.Outcome) usage.Usage needs io.Stdout {
 	let mut view = v
 	for o in outcomes {
@@ -131,7 +106,6 @@ func print(v usage.Usage, outcomes []keeper.Outcome) usage.Usage needs io.Stdout
 	view
 }
 
-// run runs the script on standard input against the backups.
 func run() fails os.Exit needs io.Stdin | io.Stdout | backup.Backups {
 	let mut desk = keeper.Open()
 	let mut view = usage.Of([]backup.Event{})
@@ -166,8 +140,6 @@ func main() fails os.Exit needs Ambient {
 	}
 }
 
-// ran is the output of run on the script, with a failure printed as
-// "exit CODE: MESSAGE".
 func ran(script string) string {
 	let out = io.NewRecorder()
 	with context { io.Stdin: io.Input{Text: script}, io.Stdout: out, backup.Backups: memory.NewLog() } {

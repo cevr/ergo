@@ -1,6 +1,3 @@
-// The list's tests: examples and one property. ergo test runs the laws of
-// laws.ergo itself.
-
 test AddKeepsOrder {
 	let l = Of([]string{"milk", "eggs"}).Add("bread")
 	assert l.Count() == 3 && l.Open() == 3
@@ -25,8 +22,6 @@ test NoItemZero {
 	assert at.Text == "missing 0 of 1"
 }
 
-// countIn is the Count that Drop(at) of l fails with, or -1 when it
-// drops an item.
 func countIn(l List, at int) int {
 	let _ = l.Drop(at) catch {
 	case NoSuchItem as e:

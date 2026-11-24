@@ -1,26 +1,17 @@
-// A drawing: its shapes by id, the next id, and the grid over them. The
-// grid is kept with every change, so a hit test never scans the drawing.
-
 import slices
 
-// Layers is how many layers a drawing has: 0 to Layers-1.
 let Layers = 4
 
-// Picture is the shapes of a picture. Only Empty and its changes make one.
 type Picture { Shapes Map[int, Placed], Next int, Grid Grid }
 
-// Empty is a drawing with no shapes.
 func Empty() Picture { Picture{Shapes: Map[int, Placed]{}, Next: 1, Grid: Grid{Cells: Map[int, []int]{}}} }
 
-// Add is d with s on layer, and the id it took.
 func Add(d Picture, layer int, s Shape) (Picture, int) {
 	let id = d.Next
 	let p = Placed{Id: id, Layer: Clamp(layer, 0, Layers-1), Shape: s}
 	(Picture{Shapes: d.Shapes.Put(id, p), Next: id + 1, Grid: Index(d.Grid, id, s)}, id)
 }
 
-// Place is d with p under its own id, for a picture read back from text:
-// a shape it already has under that id is replaced.
 func Place(d Picture, p Placed) Picture {
 	let without = Remove(d, p.Id)
 	Picture{
@@ -30,7 +21,6 @@ func Place(d Picture, p Placed) Picture {
 	}
 }
 
-// Remove is d without the shape id; d when it has none.
 func Remove(d Picture, id int) Picture {
 	match d.Shapes.Get(id) {
 	case Some[Placed] as p:
@@ -40,8 +30,6 @@ func Remove(d Picture, id int) Picture {
 	}
 }
 
-// Room is the delta nearest to want that keeps every shape of ids inside
-// the world.
 func Room(d Picture, ids []int, want Point) Point {
 	let mut lo = Point{X: -2 * Limit, Y: -2 * Limit}
 	let mut hi = Point{X: 2 * Limit, Y: 2 * Limit}
@@ -57,8 +45,6 @@ func Room(d Picture, ids []int, want Point) Point {
 	Point{X: Clamp(want.X, lo.X, hi.X), Y: Clamp(want.Y, lo.Y, hi.Y)}
 }
 
-// Move is d with the shapes of ids moved by delta. The caller keeps them
-// inside the world (Room).
 func Move(d Picture, ids []int, delta Point) Picture {
 	if delta.X == 0 && delta.Y == 0 {
 		return d
@@ -79,8 +65,6 @@ func Move(d Picture, ids []int, delta Point) Picture {
 	out
 }
 
-// MoveThenMoveBackRestores: shapes moved by a delta and back are the
-// shapes they were, and the grid holds each in the same cells.
 law MoveThenMoveBackRestores(shapes []Shape, layers []int, pick []int, want Point) {
 	let pic = picture(shapes, layers)
 	let mut ids = []int{}
@@ -92,7 +76,6 @@ law MoveThenMoveBackRestores(shapes []Shape, layers []int, pick []int, want Poin
 	Order(back) == Order(pic) && cellSets(back.Grid) == cellSets(pic.Grid)
 }
 
-// cellSets is g's cells with each cell's ids in order.
 func cellSets(g Grid) Map[int, []int] {
 	let mut out = Map[int, []int]{}
 	for k, ids in g.Cells {
@@ -101,14 +84,10 @@ func cellSets(g Grid) Map[int, []int] {
 	out
 }
 
-// above reports whether a is painted over b: a higher layer, or the same
-// layer and a later id.
 func above(a Placed, b Placed) bool { a.Layer > b.Layer || a.Layer == b.Layer && a.Id > b.Id }
 
-// Top is the id of the shape painted topmost at p, found through the grid.
 func Top(d Picture, p Point) Option[int] { topOf(d, Near(d.Grid, p), p) }
 
-// TopOfAll is Top found by testing every shape: the reference of the grid.
 func TopOfAll(d Picture, p Point) Option[int] {
 	let mut ids = []int{}
 	for id, _ in d.Shapes {
@@ -141,7 +120,6 @@ func topOf(d Picture, ids []int, p Point) Option[int] {
 	}
 }
 
-// Order is the shapes in paint order: by layer, then by id.
 func Order(d Picture) []Placed {
 	let mut out = []Placed{}
 	for _, p in d.Shapes {
@@ -155,7 +133,6 @@ func Order(d Picture) []Placed {
 	})
 }
 
-// Within is the ids, ascending, of the shapes whose box b holds.
 func Within(d Picture, b Box) []int {
 	let mut out = []int{}
 	for p in Order(d) {

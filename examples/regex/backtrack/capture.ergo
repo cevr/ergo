@@ -1,16 +1,7 @@
-// The reference for captures: the tree walked with continuations, as
-// Matches walks it, but each path carries its history and the first path
-// that succeeds, in the order of the choices, is the match. That order
-// is the definition of branch priority: an Alt tries Left first, and a
-// repeat tries one more copy before it stops (greedy).
-
 import regex/syntax
 
-// ended is where a path of the match ends and the history it has.
 type ended { End int, H syntax.History }
 
-// ParseCaptures is the events of the match of p on the whole text, or
-// None when p does not match it.
 func ParseCaptures(p syntax.Pattern, text string) Option[[]syntax.Event] {
 	let r = trace(p.Tree(), text, 0, syntax.Start, func(j int, h syntax.History) Option[ended] {
 		if j == len(text) {
@@ -26,8 +17,6 @@ func ParseCaptures(p syntax.Pattern, text string) Option[[]syntax.Event] {
 	}
 }
 
-// FindCaptures is the leftmost match of p in text: the first start with
-// a match, and there the match of highest priority, or None.
 func FindCaptures(p syntax.Pattern, text string) Option[syntax.Found] {
 	for start in 0..len(text)+1 {
 		let r = trace(p.Tree(), text, start, syntax.Start, func(j int, h syntax.History) Option[ended] {
@@ -42,8 +31,6 @@ func FindCaptures(p syntax.Pattern, text string) Option[syntax.Found] {
 	None
 }
 
-// trace is the first path, in priority order, on which n matches text
-// from i to some j with history h extended, and k(j, h) is not None.
 func trace(n syntax.Node, text string, i int, h syntax.History, k func(j int, h syntax.History) Option[ended]) Option[ended] {
 	match n {
 	case syntax.Empty:
@@ -83,7 +70,6 @@ func trace(n syntax.Node, text string, i int, h syntax.History, k func(j int, h 
 	}
 }
 
-// either is first, or else what second makes.
 func either(first Option[ended], second func() Option[ended]) Option[ended] {
 	match first {
 	case Some[ended]:
@@ -93,7 +79,6 @@ func either(first Option[ended], second func() Option[ended]) Option[ended] {
 	}
 }
 
-// traceAll is trace over parts[at:], one after another.
 func traceAll(parts []syntax.Node, at int, text string, i int, h syntax.History, k func(j int, h syntax.History) Option[ended]) Option[ended] {
 	if at == len(parts) {
 		return k(i, h)
@@ -101,9 +86,6 @@ func traceAll(parts []syntax.Node, at int, text string, i int, h syntax.History,
 	trace(parts[at], text, i, h, func(j int, after syntax.History) Option[ended] { traceAll(parts, at+1, text, j, after, k) })
 }
 
-// traceStar is trace over zero or more copies of of, one more copy first.
-// A copy that matches the empty text ends the loop, as in star; Check
-// refuses such operands, so a Pattern never meets it.
 func traceStar(of syntax.Node, text string, i int, h syntax.History, k func(j int, h syntax.History) Option[ended]) Option[ended] {
 	let more = trace(of, text, i, h, func(j int, after syntax.History) Option[ended] {
 		if j > i {
