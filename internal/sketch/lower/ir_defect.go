@@ -15,22 +15,7 @@ import (
 
 // unreachableReason is the reason of a terminating expression, or nil.
 func (b *irBuilder) unreachableReason(x syntax.Expr) syntax.Expr {
-	switch x := x.(type) {
-	case *syntax.UnreachableExpr:
-		return x.Reason
-	case *syntax.CallExpr:
-		if check.IsUnreachable(b.l.info.Calls[x]) {
-			return legacyUnreachableReason(x)
-		}
-	}
-	return nil
-}
-
-func legacyUnreachableReason(x *syntax.CallExpr) syntax.Expr {
-	if len(x.Args) != 1 || x.Trailing != nil {
-		irNo("Unreachable form")
-	}
-	return x.Args[0]
+	return unreachableReason(b.l.info, x)
 }
 
 // unreachableArgs evaluates the reason once, then supplies the source site

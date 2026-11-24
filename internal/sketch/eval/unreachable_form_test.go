@@ -32,8 +32,10 @@ test DefectAtKeyword {
 	}
 	got := run(src)
 	old := run(strings.Replace(src, "unreachable reason(count)", "Unreachable(reason(count))", 1))
-	if got.Steps != old.Steps {
+	// Preflight visits the old call's callee name, a node the keyword
+	// does not have. The total fuel may fall, but must not increase.
+	if got.Steps > old.Steps {
 		t.Fatalf("keyword charged %d steps; the compatibility call charged %d", got.Steps, old.Steps)
 	}
-	t.Logf("both forms charged %d evaluator steps", got.Steps)
+	t.Logf("evaluator steps: keyword %d, compatibility call %d", got.Steps, old.Steps)
 }

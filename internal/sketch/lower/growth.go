@@ -91,7 +91,7 @@ func (fc *funcCtx) coldList(list []syntax.Stmt) bool {
 	case *syntax.ReturnStmt:
 		return len(s.Results) == 1 && fc.failureValue(s.Results[0])
 	case *syntax.ExprStmt:
-		return fc.unreachableCall(s.X) != nil
+		return fc.unreachableExpr(s.X)
 	}
 	return false
 }

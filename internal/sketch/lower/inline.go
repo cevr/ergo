@@ -277,7 +277,7 @@ func (l *lowerer) inlineBody(f *check.Func) bool { return l.inlineWithin(f, inli
 // field call of a known record in a copy (record.go) takes inlineGrowth,
 // since the copy is written once for its record, not at each call.
 func (l *lowerer) inlineWithin(f *check.Func, budget int) bool {
-	return l.inlineDecide(f, budget, false, false)
+	return l.inlineDecide(f, budget, false)
 }
 
 // inlineSlotBody is inlineBody for the IR inliner, which binds a Slot row
@@ -285,18 +285,18 @@ func (l *lowerer) inlineWithin(f *check.Func, budget int) bool {
 // build's fallback bodies, binds only type parameters and so keeps such
 // a callee a call.
 func (l *lowerer) inlineSlotBody(f *check.Func) bool {
-	return l.inlineDecide(f, inlineBudget, true, irInlineSlotLowering != "off")
+	return l.inlineDecide(f, inlineBudget, irInlineSlotLowering != "off")
 }
 
-// inlineDecide caches each path's answer. Only IR can inline IR-only syntax.
-func (l *lowerer) inlineDecide(f *check.Func, budget int, ir, slot bool) bool {
+// inlineDecide is inlineWithin, slot set for the IR inliner's question.
+func (l *lowerer) inlineDecide(f *check.Func, budget int, slot bool) bool {
 	if inlineLowering == "call" || f == nil {
 		return false
 	}
 	if l.inlineOK == nil {
 		l.inlineOK = map[inlineKey]knownState{}
 	}
-	key := inlineKey{f: f, budget: budget, ir: ir, slot: slot}
+	key := inlineKey{f, budget, slot}
 	switch l.inlineOK[key] {
 	case knownYes:
 		return true
@@ -304,7 +304,7 @@ func (l *lowerer) inlineDecide(f *check.Func, budget int, ir, slot bool) bool {
 		return false
 	}
 	l.inlineOK[key] = knownDeciding
-	ok := l.inlineRule(f, budget, ir, slot)
+	ok := l.inlineRule(f, budget, slot)
 	l.inlineOK[key] = knownNo
 	if ok {
 		l.inlineOK[key] = knownYes
@@ -316,12 +316,11 @@ func (l *lowerer) inlineDecide(f *check.Func, budget int, ir, slot bool) bool {
 type inlineKey struct {
 	f      *check.Func
 	budget int
-	ir     bool // only IR inlines bodies containing the unreachable keyword
 	slot   bool // a Slot row may be bound at the call (inlineSlotBody)
 }
 
 // inlineRule is inlineWithin's decision for an undecided f.
-func (l *lowerer) inlineRule(f *check.Func, budget int, ir, slot bool) bool {
+func (l *lowerer) inlineRule(f *check.Func, budget int, slot bool) bool {
 	// A negative budget is the fold's (knownmatch.go): a leaf Go would
 	// inline is inlined here too.
 	fold := budget < 0
@@ -330,9 +329,6 @@ func (l *lowerer) inlineRule(f *check.Func, budget int, ir, slot bool) bool {
 	}
 	d := f.Decl
 	if d == nil || d.Body == nil || d.Extern != nil || f.Pkg == nil || f.Pkg.Info == nil || f.Name == "main" || isClose(f) || nativeOf(f) != nil || l.hasHeldRow(f.Sig) {
-		return false
-	}
-	if !ir && hasUnreachableForm(d.Body) {
 		return false
 	}
 	// A Slot row: only the IR's inliner binds it at the call (rowslot.go,
@@ -546,16 +542,6 @@ func (l *lowerer) inlineRecursive(f *check.Func) bool {
 		return found
 	}
 	return reaches(f)
-}
-
-func hasUnreachableForm(body *syntax.BlockStmt) bool {
-	found := false
-	syntax.Inspect(body, func(n syntax.Node) bool {
-		_, hit := n.(*syntax.UnreachableExpr)
-		found = found || hit
-		return !found
-	})
-	return found
 }
 
 // inlineAt inlines the call x when the rule allows it, and reports whether

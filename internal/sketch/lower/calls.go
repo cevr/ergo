@@ -60,7 +60,7 @@ func (fc *funcCtx) call(x *syntax.CallExpr) operand {
 		return fc.hashCall(x) // ir_mapprovider.go
 	}
 	if check.IsUnreachable(c) {
-		return fc.unreachableValue(x)
+		return fc.unreachableValue(x, legacyUnreachableReason(x))
 	}
 	if check.IsInForce(c) {
 		return fc.inForce(x, c) // inforce.go

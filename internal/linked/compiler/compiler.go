@@ -1311,6 +1311,22 @@ func dense__CountNextMono_i1428406671(c *dense__Count[compiler_ssyntax__Node]) d
 
 //line compiler.go:879
 
+const dense__limit uint32 = uint32(4294967295)
+
+const dense__full string = "dense: a store holds at most 4294967295 rows"
+
+func (id dense__ID[K]) OptOf() dense__Opt[K] {
+	/*line std/dense/dense.ergo:48:33*/ return dense__Opt[K]{n: id.n + uint32(1)}
+}
+
+//line compiler.go:885
+
+func dense__IDOptOfMono_i1428406671(id dense__ID[compiler_ssyntax__Node]) dense__Opt[compiler_ssyntax__Node] {
+	/*line std/dense/dense.ergo:48:33*/ return dense__Opt[compiler_ssyntax__Node]{n: id.n + uint32(1)}
+}
+
+//line compiler.go:887
+
 func dense__next[K any](n int) dense__ID[K] {
 	/*line std/dense/dense.ergo:82:1*/ if n >= 4294967295 {
 		/*line std/dense/dense.ergo:83:2*/ panic(ergo.UnreachableAt("dense: a store holds at most 4294967295 rows", "std/dense/dense.ergo:83:3"))
@@ -1318,19 +1334,7 @@ func dense__next[K any](n int) dense__ID[K] {
 	/*line std/dense/dense.ergo:85:1*/ return dense__ID[K]{n: uint32(n)}
 }
 
-//line compiler.go:881
-
-func (id dense__ID[K]) OptOf() dense__Opt[K] {
-	/*line std/dense/dense.ergo:48:33*/ return dense__Opt[K]{n: id.n + uint32(1)}
-}
-
-//line compiler.go:883
-
-func dense__IDOptOfMono_i1428406671(id dense__ID[compiler_ssyntax__Node]) dense__Opt[compiler_ssyntax__Node] {
-	/*line std/dense/dense.ergo:48:33*/ return dense__Opt[compiler_ssyntax__Node]{n: id.n + uint32(1)}
-}
-
-//line compiler.go:885
+//line compiler.go:889
 
 func dense__nextMono_i2427209043(n int) dense__ID[compiler_ssyntax__Tok] {
 	/*line std/dense/dense.ergo:82:1*/ if n >= 4294967295 {
@@ -1339,7 +1343,7 @@ func dense__nextMono_i2427209043(n int) dense__ID[compiler_ssyntax__Tok] {
 	/*line std/dense/dense.ergo:85:1*/ return dense__ID[compiler_ssyntax__Tok]{n: uint32(n)}
 }
 
-//line compiler.go:887
+//line compiler.go:891
 
 func dense__CountNextMono_i1278758797(c *dense__Count[compiler_ssyntax__Cmt]) dense__ID[compiler_ssyntax__Cmt] {
 	/*line std/dense/dense.ergo:342:1*/ var id dense__ID[compiler_ssyntax__Cmt]
@@ -1354,31 +1358,31 @@ func dense__CountNextMono_i1278758797(c *dense__Count[compiler_ssyntax__Cmt]) de
 	/*line std/dense/dense.ergo:344:1*/ return id
 }
 
-//line compiler.go:889
+//line compiler.go:893
 
 func (c *dense__Col[K, V]) Push(v V) {
 	/*line std/dense/dense.ergo:407:40*/ c.xs = append(c.xs, v)
 }
 
-//line compiler.go:891
+//line compiler.go:895
 
 func dense__ColPushMono_i2843391274(c *dense__Col[compiler_ssyntax__Cmt, uint32], v uint32) {
 	/*line std/dense/dense.ergo:407:40*/ c.xs = append(c.xs, v)
 }
 
-//line compiler.go:893
+//line compiler.go:897
 
 func strings__ContainsRune(s string, r int32) bool {
 	/*line std/strings/strings.ergo:115:43*/ return go__strings.ContainsRune(s, r)
 }
 
-//line compiler.go:895
+//line compiler.go:899
 
 func strings__ToUpper(s string) string {
 	/*line std/strings/strings.ergo:62:32*/ return go__strings.ToUpper(s)
 }
 
-//line compiler.go:897
+//line compiler.go:901
 
 func dense__nextMono_i1428406671(n int) dense__ID[compiler_ssyntax__Node] {
 	/*line std/dense/dense.ergo:82:1*/ if n >= 4294967295 {
@@ -1387,7 +1391,7 @@ func dense__nextMono_i1428406671(n int) dense__ID[compiler_ssyntax__Node] {
 	/*line std/dense/dense.ergo:85:1*/ return dense__ID[compiler_ssyntax__Node]{n: uint32(n)}
 }
 
-//line compiler.go:899
+//line compiler.go:903
 
 // ergo__compiler_ssyntax__tabwflagV are wflag's results by the index of its arguments, each filled at its first call (tabulate.go).
 var ergo__compiler_ssyntax__tabwflagK [2]ergo.MemoFlag
@@ -1422,7 +1426,7 @@ func (t compiler_ssyntax__Tree) Children(id dense__ID[compiler_ssyntax__Node], o
 	/*line syntax/access.ergo:90:5*/ return t.ergo__compiler_ssyntax__ChildrenOwned(id, slices.Clone[[]uint32, uint32](out))
 }
 
-//line compiler.go:930
+//line compiler.go:934
 
 func dense__nextMono_i1278758797(n int) dense__ID[compiler_ssyntax__Cmt] {
 	/*line std/dense/dense.ergo:82:1*/ if n >= 4294967295 {
@@ -1431,7 +1435,7 @@ func dense__nextMono_i1278758797(n int) dense__ID[compiler_ssyntax__Cmt] {
 	/*line std/dense/dense.ergo:85:1*/ return dense__ID[compiler_ssyntax__Cmt]{n: uint32(n)}
 }
 
-//line compiler.go:932
+//line compiler.go:936
 
 // ergo__compiler_ssyntax__tabprecedenceV are precedence's results by the index of its arguments, each filled at its first call (tabulate.go).
 var ergo__compiler_ssyntax__tabprecedenceK [256]ergo.MemoFlag
@@ -1451,13 +1455,13 @@ func slices__SliceMono_i3320569705(xs []dense__ID[compiler_ssyntax__Node], i int
 	/*line std/slices/slices.ergo:516:42*/ return ergo.SlicesSlice[dense__ID[compiler_ssyntax__Node]](xs, i, j)
 }
 
-//line compiler.go:948
+//line compiler.go:952
 
 func slices__RepeatMono_i2826136942(xs []compiler_sformat__Walk, n int) []compiler_sformat__Walk {
 	/*line std/slices/slices.ergo:498:36*/ return ergo.SlicesRepeat[compiler_sformat__Walk](slices.Clip[[]compiler_sformat__Walk, compiler_sformat__Walk](xs), n)
 }
 
-//line compiler.go:950
+//line compiler.go:954
 
 // ergoFlat is a flat function's value or failure, written by its worker (IR-FORMS IRF-2).
 type ergoFlat[V, E any] struct {
@@ -3562,6 +3566,7 @@ var ergoInlines = [...]struct {
 	{Key: "syntax/columns.ergo@44.30", Call: 1664, Parent: ""},
 	{Key: "syntax/columns.ergo@45.30", Call: 1666, Parent: ""},
 	{Key: "syntax/columns.ergo@47.12", Call: 1667, Parent: ""},
+	{Key: "syntax/columns.ergo@47.12>syntax/comments.ergo@32.51", Call: 1681, Parent: "syntax/columns.ergo@47.12"},
 	{Key: "syntax/columns.ergo@48.27", Call: 1669, Parent: ""},
 	{Key: "syntax/columns.ergo@48.27>syntax/comments.ergo@35.59", Call: 1682, Parent: "syntax/columns.ergo@48.27"},
 	{Key: "syntax/columns.ergo@49.27", Call: 1671, Parent: ""},
@@ -15553,7 +15558,18 @@ func (p compiler_ssyntax__Parsed) Columns() []uint32 {
 		/*line syntax/columns.ergo:47:12*/ {
 			/*line syntax/columns.ergo:47:12*/ var c_3 compiler_ssyntax__Comments = p.cmts
 //line syntax/comments.ergo#ergo-inline-syntax/columns.ergo@47.12:32:51
-			v_40 = dense__CountIDAtMono_i1278758797(c_3.ids, c_2)
+//line syntax/comments.ergo#ergo-inline-syntax/columns.ergo@47.12:32:51
+
+			/*line syntax/comments.ergo#ergo-inline-syntax/columns.ergo@47.12:32:51*/
+			{
+				/*line syntax/comments.ergo#ergo-inline-syntax/columns.ergo@47.12:32:51*/ var c_4 dense__Count[compiler_ssyntax__Cmt] = c_3.ids
+				/*line syntax/comments.ergo#ergo-inline-syntax/columns.ergo@47.12:32:51*/ if (c_2 < int(0)) || (c_2 >= int(c_4.n)) {
+					/*line syntax/comments.ergo#ergo-inline-syntax/columns.ergo@47.12:32:51*/ panic(ergo.UnreachableAt("dense: IDAt of a position outside the count", "std/dense/dense.ergo:376:3"))
+					/*line syntax/comments.ergo#ergo-inline-syntax/columns.ergo@47.12:32:51*/
+				}
+				/*line syntax/comments.ergo#ergo-inline-syntax/columns.ergo@47.12:32:51*/ v_40 = dense__ID[compiler_ssyntax__Cmt]{n: uint32(c_2)}
+				/*line syntax/comments.ergo#ergo-inline-syntax/columns.ergo@47.12:32:51*/
+			}
 
 			/*line syntax/comments.ergo#ergo-inline-syntax/columns.ergo@47.12:32:51*/
 		}
@@ -15563,13 +15579,13 @@ func (p compiler_ssyntax__Parsed) Columns() []uint32 {
 //line syntax/columns.ergo:48:27
 		var v_42 int
 		/*line syntax/columns.ergo:48:27*/ {
-			/*line syntax/columns.ergo:48:27*/ var c_4 compiler_ssyntax__Comments = p.cmts
+			/*line syntax/columns.ergo:48:27*/ var c_5 compiler_ssyntax__Comments = p.cmts
 //line syntax/comments.ergo#ergo-inline-syntax/columns.ergo@48.27:35:55
 //line syntax/comments.ergo#ergo-inline-syntax/columns.ergo@48.27:35:59
 			var v_43 uint32
 			/*line syntax/comments.ergo#ergo-inline-syntax/columns.ergo@48.27:35:59*/ {
-				/*line syntax/comments.ergo#ergo-inline-syntax/columns.ergo@48.27:35:59*/ var c_5 dense__Col[compiler_ssyntax__Cmt, uint32] = c_4.start
-				/*line syntax/comments.ergo#ergo-inline-syntax/columns.ergo@48.27:35:59*/ v_43 = c_5.xs[int(v_40.n)]
+				/*line syntax/comments.ergo#ergo-inline-syntax/columns.ergo@48.27:35:59*/ var c_6 dense__Col[compiler_ssyntax__Cmt, uint32] = c_5.start
+				/*line syntax/comments.ergo#ergo-inline-syntax/columns.ergo@48.27:35:59*/ v_43 = c_6.xs[int(v_40.n)]
 				/*line syntax/comments.ergo#ergo-inline-syntax/columns.ergo@48.27:35:59*/
 			}
 			/*line syntax/comments.ergo#ergo-inline-syntax/columns.ergo@48.27:35:59*/ v_42 = int(v_43)
@@ -15585,13 +15601,13 @@ func (p compiler_ssyntax__Parsed) Columns() []uint32 {
 //line syntax/columns.ergo:49:27
 		var v_45 int
 		/*line syntax/columns.ergo:49:27*/ {
-			/*line syntax/columns.ergo:49:27*/ var c_6 compiler_ssyntax__Comments = p.cmts
+			/*line syntax/columns.ergo:49:27*/ var c_7 compiler_ssyntax__Comments = p.cmts
 //line syntax/comments.ergo#ergo-inline-syntax/columns.ergo@49.27:38:53
 //line syntax/comments.ergo#ergo-inline-syntax/columns.ergo@49.27:38:57
 			var v_46 uint32
 			/*line syntax/comments.ergo#ergo-inline-syntax/columns.ergo@49.27:38:57*/ {
-				/*line syntax/comments.ergo#ergo-inline-syntax/columns.ergo@49.27:38:57*/ var c_7 dense__Col[compiler_ssyntax__Cmt, uint32] = c_6.end
-				/*line syntax/comments.ergo#ergo-inline-syntax/columns.ergo@49.27:38:57*/ v_46 = c_7.xs[int(v_40.n)]
+				/*line syntax/comments.ergo#ergo-inline-syntax/columns.ergo@49.27:38:57*/ var c_8 dense__Col[compiler_ssyntax__Cmt, uint32] = c_7.end
+				/*line syntax/comments.ergo#ergo-inline-syntax/columns.ergo@49.27:38:57*/ v_46 = c_8.xs[int(v_40.n)]
 				/*line syntax/comments.ergo#ergo-inline-syntax/columns.ergo@49.27:38:57*/
 			}
 			/*line syntax/comments.ergo#ergo-inline-syntax/columns.ergo@49.27:38:57*/ v_45 = int(v_46)
@@ -35352,7 +35368,17 @@ func (t *compiler_ssyntax__Tree) rec(kind uint8, tok uint32, m int) uint32 {
 			var v_19 dense__ID[compiler_ssyntax__Node]
 			/*line syntax/tree.ergo#ergo-inline-syntax/tree.ergo@187.2:144:11*/ {
 				/*line syntax/tree.ergo#ergo-inline-syntax/tree.ergo@187.2:144:11*/ var c_1 *dense__Count[compiler_ssyntax__Node] = (&t.ids)
-				/*line syntax/tree.ergo#ergo-inline-syntax/tree.ergo@187.2:144:11*/ v_19 = dense__next[compiler_ssyntax__Node](int(c_1.n))
+
+				/*line syntax/tree.ergo#ergo-inline-syntax/tree.ergo@187.2:144:11*/
+				{
+					/*line syntax/tree.ergo#ergo-inline-syntax/tree.ergo@187.2:144:11*/ var n_1 int = int(c_1.n)
+					/*line syntax/tree.ergo#ergo-inline-syntax/tree.ergo@187.2:144:11*/ if n_1 >= int(dense__limit) {
+						/*line syntax/tree.ergo#ergo-inline-syntax/tree.ergo@187.2:144:11*/ panic(ergo.UnreachableAt(ergo.Let(dense__full), "std/dense/dense.ergo:83:3"))
+						/*line syntax/tree.ergo#ergo-inline-syntax/tree.ergo@187.2:144:11*/
+					}
+					/*line syntax/tree.ergo#ergo-inline-syntax/tree.ergo@187.2:144:11*/ v_19 = dense__ID[compiler_ssyntax__Node]{n: uint32(n_1)}
+					/*line syntax/tree.ergo#ergo-inline-syntax/tree.ergo@187.2:144:11*/
+				}
 				/*line syntax/tree.ergo#ergo-inline-syntax/tree.ergo@187.2:144:11*/ c_1.n = (c_1.n + uint32(1))
 
 				/*line syntax/tree.ergo#ergo-inline-syntax/tree.ergo@187.2:144:11*/

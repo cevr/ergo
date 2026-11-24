@@ -104,7 +104,7 @@ func (fc *funcCtx) catchAlias(x *syntax.CatchExpr, m *check.Match, o operand) bo
 }
 
 // leaves reports whether list ends in a statement that leaves its block: a
-// return, or a call of Unreachable.
+// return or a defect.
 func (fc *funcCtx) leaves(list []syntax.Stmt) bool {
 	if len(list) == 0 {
 		return false
@@ -113,8 +113,7 @@ func (fc *funcCtx) leaves(list []syntax.Stmt) bool {
 	case *syntax.ReturnStmt:
 		return true
 	case *syntax.ExprStmt:
-		call, ok := unparen(s.X).(*syntax.CallExpr)
-		return ok && check.IsUnreachable(fc.l.info.Calls[call])
+		return fc.unreachableExpr(s.X)
 	}
 	return false
 }

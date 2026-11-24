@@ -80,9 +80,10 @@ func (fc *funcCtx) yieldStmt(s syntax.Stmt, d dest) bool {
 	switch s := s.(type) {
 	case *syntax.ExprStmt:
 		fc.at(s)
-		if call := fc.unreachableCall(s.X); call != nil {
+		x := unparen(s.X)
+		if reason := unreachableReason(fc.l.info, x); reason != nil {
 			// A defect leaves the branch: no value, as a return (defect.go).
-			fc.unreachableStmt(call)
+			fc.unreachableStmt(x, reason)
 			return true
 		}
 		switch {

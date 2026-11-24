@@ -422,6 +422,8 @@ func (fc *funcCtx) exprOf(x syntax.Expr) operand {
 		return operand{val: fc.atSite(x, x.Pos(), fc.sliceExpr(x))}
 	case *syntax.CallExpr:
 		return fc.call(x)
+	case *syntax.UnreachableExpr:
+		return fc.unreachableValue(x, x.Reason)
 	case *syntax.TryExpr:
 		return fc.try(x)
 	case *syntax.CatchExpr:

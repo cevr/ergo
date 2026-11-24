@@ -394,10 +394,10 @@ func (fc *funcCtx) stmt(s syntax.Stmt) bool {
 		return true
 	case *syntax.ExprStmt:
 		fc.exprStmt(s.X)
-		// Unreachable(reason) is a Go panic statement, which Go counts as
+		// A defect is a Go panic statement, which Go counts as
 		// terminating (defect.go): nothing after it is written (go vet:
 		// unreachable code).
-		return fc.unreachableCall(s.X) != nil
+		return fc.unreachableExpr(s.X)
 	case *syntax.BlockStmt:
 		fc.line("{")
 		t := fc.scoped(s, func() bool { return fc.block(s.List) })
@@ -956,8 +956,8 @@ func (fc *funcCtx) discard(x syntax.Expr) {
 			}
 		}
 	}
-	if call := fc.unreachableCall(x); call != nil {
-		fc.unreachableStmt(call)
+	if reason := unreachableReason(fc.l.info, x); reason != nil {
+		fc.unreachableStmt(x, reason)
 		return
 	}
 	if call, ok := x.(*syntax.CallExpr); ok && fc.dropHook(call) {

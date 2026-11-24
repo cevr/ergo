@@ -148,7 +148,7 @@ func chainLeaves(fc *funcCtx, list []syntax.Stmt) bool {
 	case *syntax.BranchStmt:
 		return s.Tok == syntax.CONTINUE
 	case *syntax.ExprStmt:
-		return fc.unreachableCall(s.X) != nil
+		return fc.unreachableExpr(s.X)
 	case *syntax.BlockStmt:
 		return chainLeaves(fc, s.List)
 	case *syntax.IfStmt:
