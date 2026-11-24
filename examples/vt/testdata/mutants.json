@@ -313,8 +313,8 @@
       "name": "dt2-ich-keeps-orphans",
       "origin": "wf10/dod/DT2",
       "file": "examples/vt/screen/screen.ergo",
-      "from": "\t}\n\ts.repair(ri)\n}\n\n// DeleteChars",
-      "to": "\t}\n}\n\n// DeleteChars",
+      "from": "\t}\n\ts.repair(ri)\n}\n\nfunc DeleteChars(s mut Screen, n int) {",
+      "to": "\t}\n}\n\nfunc DeleteChars(s mut Screen, n int) {",
       "rule": "An insert that cuts a wide character blanks its other half. Killed by law screen.ScreenMatchesPlain.",
       "killers": [
         "examples:vt"
@@ -379,8 +379,8 @@
       "name": "dt2-dch-keeps-orphans",
       "origin": "wf10/dod/DT2",
       "file": "examples/vt/screen/screen.ergo",
-      "from": "\t}\n\ts.repair(ri)\n}\n\n// EraseChars",
-      "to": "\t}\n}\n\n// EraseChars",
+      "from": "\t}\n\ts.repair(ri)\n}\n\nfunc EraseChars(s mut Screen, n int) {",
+      "to": "\t}\n}\n\nfunc EraseChars(s mut Screen, n int) {",
       "rule": "A delete that cuts a wide character blanks its other half. Killed by law screen.ScreenMatchesPlain.",
       "killers": [
         "examples:vt"

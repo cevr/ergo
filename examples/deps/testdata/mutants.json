@@ -5,8 +5,8 @@
       "name": "nou-end-loses-result",
       "origin": "wf10 NOU-MACHINE-STEP; not-run-crunch",
       "file": "examples/deps/manifest/manifest.ergo",
-      "from": "\tm\n}\n\n// decide",
-      "to": "\tManifest{..m, Root: []resolve.Requirement{}}\n}\n\n// decide",
+      "from": "\tm\n}\n\n",
+      "to": "\tManifest{..m, Root: []resolve.Requirement{}}\n}\n\n",
       "rule": "Finish returns the accumulated manifest, including the project's requirements, through the narrow callable contract.",
       "anchor": {"tests": ["examples/deps/manifest:LineAndFinishHaveSeparateContracts"]},
       "killers": ["examples/deps/manifest:LineAndFinishHaveSeparateContracts"]

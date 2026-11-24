@@ -5,7 +5,7 @@
       "name": "fk9-reload-while-loading",
       "origin": "wf10/fk9a",
       "file": "examples/gallery/gallery/site.ergo",
-      "from": "\t\tcase Loading:\n\t\t\t// The load in flight answers this visit too.\n",
+      "from": "\t\tcase Loading:\n",
       "to": "\t\tcase Loading:\n\t\t\tout = out.Append(LoadCatalog)\n",
       "rule": "A visit while the catalog loads asks for no second load (test ReenteringWhileLoadingAsksNoMore; law CatalogueLoadsOncePerVisit).",
       "anchor": {
@@ -21,7 +21,7 @@
       "name": "fk9-gallery-stay-loads",
       "origin": "wf10/fk9a",
       "file": "examples/gallery/gallery/site.ergo",
-      "from": "\tcase (Gallery, Gallery):\n\t\t// A stay on the gallery is no entry.\n",
+      "from": "\tcase (Gallery, Gallery):\n",
       "to": "\tcase (Gallery, Gallery):\n\t\tat = Site{..at, Catalog: Loading}\n\t\tout = out.Append(LoadCatalog)\n",
       "rule": "Only an entry into the gallery loads the catalog, not a stay (law CatalogueLoadsOncePerVisit).",
       "anchor": {

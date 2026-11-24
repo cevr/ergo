@@ -1780,8 +1780,8 @@
     {
       "name": "hmd-drivers-turn-on-rerere", "origin": "wf10/semws HUB-MERGE-DRIVERS",
       "file": "modules/work/work/merge.ergo",
-      "from": "\tout\n}\n\n// DriversKey is",
-      "to": "\tout.Append([]string{\"rerere.enabled\", \"true\"})\n}\n\n// DriversKey is",
+      "from": "\tout\n}\n\nlet DriversKey = \"work.drivers\"",
+      "to": "\tout.Append([]string{\"rerere.enabled\", \"true\"})\n}\n\nlet DriversKey = \"work.drivers\"",
       "rule": "A driver fix writes the drivers and nothing else: rerere.enabled stays as the checkout's owner set it (memory's RegisterDriversLeavesRerere, NewWorkspaceMergesByClass).",
       "anchor": {"tests": ["examples:modules/work"]}
     },

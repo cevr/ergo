@@ -311,8 +311,8 @@
       "name": "b18-format-law-rewrite-as-body",
       "origin": "batch-18 integration (SH1 x LR1)",
       "file": "compiler/format/nodes.ergo",
-      "from": "\tif x.Rewrite {\n\t\t// The rewrite form (types.md, Laws 14): its Body is synthetic",
-      "to": "\tif false {\n\t\t// The rewrite form (types.md, Laws 14): its Body is synthetic",
+      "from": "\tif x.Rewrite {\n\t\tlet stmts = p.ids(syntax.BlockStmtOf(p.P.Tree, the(x.Body)).List)",
+      "to": "\tif false {\n\t\tlet stmts = p.ids(syntax.BlockStmtOf(p.P.Tree, the(x.Body)).List)",
       "rule": "A rewrite law prints as `{ lhs } == { rhs }`, as the Go formatter's memberLaw does, not its synthetic Body.",
       "killers": [
         "internal/selfhostcheck:TestSelfhostFormatLaws"
@@ -377,8 +377,8 @@
       "name": "sh-derive-reads-spec",
       "origin": "wf10/selfhost/S2c",
       "file": "compiler/format/nodes.ergo",
-      "from": "\tif some(x.Derive) {\n\t\t// As written",
-      "to": "\tif false {\n\t\t// As written",
+      "from": "\tif some(x.Derive) {\n",
+      "to": "\tif false {\n",
       "rule": "A derived type prints as written, `derive Bundle(…)`: it has no spec to read.",
       "killers": [
         "internal/selfhostcheck:TestSelfhostFormatLaws"
