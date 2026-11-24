@@ -55,8 +55,8 @@ first. Other diagnostics are printed, and the exit status is then 1.
              program's lint configuration, until none is left; a fix
              that leaves a diagnostic refuses the run and writes nothing
   --comments only remove, under each PATH and the --std DIR, every comment
-             lint's no-comments refuses (all but a public declaration's
-             doc comment), keeping each file's tokens; with --json it
+             lint's no-comments refuses (all but a declaration's trailing
+             machine lines), keeping each file's tokens; with --json it
              lists what it removed: file, line, declaration, position, text
 
 Exit codes: 0 done; 1 a file could not be read or written, a diagnostic
