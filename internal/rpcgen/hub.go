@@ -534,12 +534,12 @@ func (g *hubGen) client(b *strings.Builder, capName string, ops []Op) {
 			fmt.Fprintf(b, "case %s:\n", ReplyName(op.Name))
 		}
 		if len(ops) > 1 {
-			fmt.Fprintf(b, "case _:\nUnreachable(%s)\n", lit(pkgName+": "+op.Name+" was answered with the value of another operation"))
+			fmt.Fprintf(b, "case _:\nunreachable %s\n", lit(pkgName+": "+op.Name+" was answered with the value of another operation"))
 		}
 		b.WriteString("}\n")
 		outside := lit(pkgName + ": " + op.Name + " was answered with a failure outside its row")
 		if len(op.Fails) == 0 {
-			fmt.Fprintf(b, "case Rejected:\nUnreachable(%s)\n}\n}\n", outside)
+			fmt.Fprintf(b, "case Rejected:\nunreachable %s\n}\n}\n", outside)
 			continue
 		}
 		b.WriteString("case Rejected as rejected:\nmatch rejected.Failure {\n")
@@ -547,7 +547,7 @@ func (g *hubGen) client(b *strings.Builder, capName string, ops []Op) {
 			fmt.Fprintf(b, "case %s as failure:\nreturn failure.E\n", g.variant(f))
 		}
 		if !g.covers(op) {
-			fmt.Fprintf(b, "case _:\nUnreachable(%s)\n", outside)
+			fmt.Fprintf(b, "case _:\nunreachable %s\n", outside)
 		}
 		b.WriteString("}\n}\n}\n")
 	}

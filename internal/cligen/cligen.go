@@ -731,10 +731,10 @@ func (g *gen) file(pkgName string, ops []rpcgen.Op, cmds []*command) string {
 		req := g.reqQual + op.Name + "Request"
 		reply := g.reqQual + op.Name + "Reply"
 		if op.Result == nil {
-			fmt.Fprintf(&b, "case %s:\nif text != \"null\" {\nUnreachable(\"the command line answered %s with \" + text + \", not null\")\n}\n%s.Done{Reply: %s}\n", req, op.Name, g.api, reply)
+			fmt.Fprintf(&b, "case %s:\nif text != \"null\" {\nunreachable \"the command line answered %s with \" + text + \", not null\"\n}\n%s.Done{Reply: %s}\n", req, op.Name, g.api, reply)
 			continue
 		}
-		fmt.Fprintf(&b, "case %s:\nlet v = rpc.Decode[%s](\"value\", text) catch {\ncase rpc.Transport as t:\nUnreachable(\"the command line answered %s with a value it cannot read: \" + t.Reason)\n}\n%s.Done{Reply: %s{Value: v}}\n", req, g.expr(op.Result), op.Name, g.api, reply)
+		fmt.Fprintf(&b, "case %s:\nlet v = rpc.Decode[%s](\"value\", text) catch {\ncase rpc.Transport as t:\nunreachable \"the command line answered %s with a value it cannot read: \" + t.Reason\n}\n%s.Done{Reply: %s{Value: v}}\n", req, g.expr(op.Result), op.Name, g.api, reply)
 	}
 	b.WriteString("}\n} else if out.Code == 1 {\nmatch rpc.TagOf(text) {\n")
 	for _, f := range fails {
@@ -743,9 +743,9 @@ func (g *gen) file(pkgName string, ops []rpcgen.Op, cmds []*command) string {
 		for _, t := range tags {
 			quoted = append(quoted, fmt.Sprintf("%q", t))
 		}
-		fmt.Fprintf(&b, "case %s:\nlet e = rpc.Decode[%s](\"failure\", text) catch {\ncase rpc.Transport as t:\nUnreachable(\"the command line answered a failure it cannot read: \" + t.Reason)\n}\n%s.Rejected{Failure: %s%s{E: e}}\n", strings.Join(quoted, ", "), g.expr(f), g.api, g.reqQual, rpcgen.FailureVariant(ops, f))
+		fmt.Fprintf(&b, "case %s:\nlet e = rpc.Decode[%s](\"failure\", text) catch {\ncase rpc.Transport as t:\nunreachable \"the command line answered a failure it cannot read: \" + t.Reason\n}\n%s.Rejected{Failure: %s%s{E: e}}\n", strings.Join(quoted, ", "), g.expr(f), g.api, g.reqQual, rpcgen.FailureVariant(ops, f))
 	}
-	b.WriteString("case _:\nUnreachable(\"the command line answered a failure no operation has: \" + text)\n}\n} else {\nUnreachable(\"the command line answered status \\(out.Code): \" + out.Err)\n}\n}\n")
+	b.WriteString("case _:\nunreachable \"the command line answered a failure no operation has: \" + text\n}\n} else {\nunreachable \"the command line answered status \\(out.Code): \" + out.Err\n}\n}\n")
 
 	// The host loop, written once over its answer.
 	b.WriteString("\n// front is a command line read up to its call: the call and the global\n// flags before it (--json, --yes), or the Output that ends the run first\n// (the help, status 0; a usage error, status 2, which no policy changes).\ntype front = asked{R Request, JSON bool, Yes bool} | ended{O Output}\n")

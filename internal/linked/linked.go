@@ -64,9 +64,9 @@ type CLI struct {
 // Packages are the Ergo packages the ergo binary links.
 var Packages = []Package{
 	// ergo code (SEMTOOLS SEM1): std code's Reader over the fact tables.
-	{Name: "code", CLIs: []CLI{{Std: "code", Op: "Reader", Dir: "codecli"}}},
+	{Name: "code", IR: true, CLIs: []CLI{{Std: "code", Op: "Reader", Dir: "codecli"}}},
 	// ergo graph (CI-SELECT GRAPH-STD): std codegraph over the graph rows.
-	{Name: "graph"},
+	{Name: "graph", IR: true},
 	// The compiler written in Ergo, one package so the binary links
 	// compiler/syntax once (capstone S1d): the formatter (S1a, S2c), which
 	// internal/hostsyntax calls, and compiler/syntax/dump's entries passed

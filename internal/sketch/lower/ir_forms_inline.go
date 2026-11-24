@@ -335,7 +335,7 @@ func (b *irBuilder) inlineMark(x *syntax.CallExpr, c *check.Call, fd *funcDecl, 
 			return e
 		}
 	} else if !b.l.inlineSlotBody(f) {
-		if !fd.fallible || irFailJumpLowering == "off" || !b.l.inlineWithin(f, -inlineBudget) {
+		if !fd.fallible || irFailJumpLowering == "off" || !b.l.inlineDecide(f, -inlineBudget, true, false) {
 			return e
 		}
 		failLeaf = true

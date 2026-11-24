@@ -63,1407 +63,1730 @@ type ergo__Env struct {
 }
 
 func ergo__EncodeSlice_14(env *ergo__Env, w ergo__Writer, v []string) {
-	w.BeginList(env.task, len(v))
-	for _, e := range v {
-		w.String(env.task, string(e))
+	/*line tool.ergo:212:12*/ w.BeginList(env.task, len(v))
+	/*line tool.ergo:212:12*/ for _, e_1 := range v {
+		/*line tool.ergo:212:12*/ w.String(env.task, string(e_1))
 	}
-	w.EndList(env.task)
+	/*line tool.ergo:212:12*/ w.EndList(env.task)
 }
+
+//line graph.go:66
 
 func ergo__EncodeCycleOut(env *ergo__Env, w ergo__Writer, v ergo__CycleOut) {
-	w.BeginObject(env.task, 2)
-	w.Key(env.task, "nodes")
-	ergo__EncodeSlice_14(env, w, v.Nodes)
-	w.Key(env.task, "path")
-	ergo__EncodeSlice_14(env, w, v.Path)
-	w.EndObject(env.task)
+	/*line tool.ergo:212:12*/ w.BeginObject(env.task, 2)
+	/*line tool.ergo:212:12*/ w.Key(env.task, "nodes")
+	/*line tool.ergo:212:12*/ ergo__EncodeSlice_14(env, w, v.Nodes)
+	/*line tool.ergo:212:12*/ w.Key(env.task, "path")
+	/*line tool.ergo:212:12*/ ergo__EncodeSlice_14(env, w, v.Path)
+	/*line tool.ergo:212:12*/ w.EndObject(env.task)
 }
+
+//line graph.go:68
 
 func ergo__EncodeSlice_9(env *ergo__Env, w ergo__Writer, v []ergo__CycleOut) {
-	w.BeginList(env.task, len(v))
-	for _, e := range v {
-		ergo__EncodeCycleOut(env, w, e)
+	/*line tool.ergo:212:12*/ w.BeginList(env.task, len(v))
+	/*line tool.ergo:212:12*/ for _, e_1 := range v {
+		/*line tool.ergo:212:12*/ ergo__EncodeCycleOut(env, w, e_1)
 	}
-	w.EndList(env.task)
+	/*line tool.ergo:212:12*/ w.EndList(env.task)
 }
+
+//line graph.go:70
 
 func ergo__DecodeSlice_14(env *ergo__Env, r ergo__Reader) ([]string, error) {
-	if err := r.BeginList(env.task); err != nil {
-		return *new([]string), err
+	/*line tool.ergo:212:12*/ err := r.BeginList(env.task)
+	/*line tool.ergo:212:12*/ if err != nil {
+		/*line tool.ergo:212:12*/ return nil, err
 	}
-	out := []string{}
-	for r.More(env.task) {
-		raw, err_1 := r.String(env.task)
-		if err_1 != nil {
-			return *new([]string), err_1
+	/*line tool.ergo:212:12*/ out := []string{}
+	/*line tool.ergo:212:12*/ for r.More(env.task) {
+		/*line tool.ergo:212:12*/ v, err_1 := r.String(env.task)
+		/*line tool.ergo:212:12*/ if err_1 != nil {
+			/*line tool.ergo:212:12*/ return nil, err_1
 		}
-		e := string(raw)
-		out = append(out, e)
+		/*line tool.ergo:212:12*/ out = append(out, string(v))
 	}
-	r.End(env.task)
-	return out, nil
+	/*line tool.ergo:212:12*/ r.End(env.task)
+	/*line tool.ergo:212:12*/ return out, nil
 }
+
+//line graph.go:72
 
 func ergo__DecodeCycleOut(env *ergo__Env, r ergo__Reader) (ergo__CycleOut, error) {
-	if err := r.BeginObject(env.task); err != nil {
-		return *new(ergo__CycleOut), err
+	/*line tool.ergo:212:12*/ err := r.BeginObject(env.task)
+	/*line tool.ergo:212:12*/ if err != nil {
+		/*line tool.ergo:212:12*/ return ergo__CycleOut{}, err
 	}
-	var out ergo__CycleOut
-	var seen, seen_1 bool
-	for r.More(env.task) {
-		switch r.Key(env.task) {
+	/*line tool.ergo:212:12*/ var out ergo__CycleOut
+	/*line tool.ergo:212:12*/ var seen bool
+	/*line tool.ergo:212:12*/ var seen_1 bool
+	/*line tool.ergo:212:12*/ for r.More(env.task) {
+		/*line tool.ergo:212:12*/ switch r.Key(env.task) {
 		case "nodes":
-			f, err_1 := ergo__DecodeSlice_14(env, r)
-			if err_1 != nil {
-				return *new(ergo__CycleOut), err_1
+			/*line tool.ergo:212:12*/ v, err_1 := ergo__DecodeSlice_14(env, r)
+			/*line tool.ergo:212:12*/ if err_1 != nil {
+				/*line tool.ergo:212:12*/ return ergo__CycleOut{}, err_1
 			}
-			out.Nodes = f
-			seen = true
+			/*line tool.ergo:212:12*/ out.Nodes = v
+			/*line tool.ergo:212:12*/ seen = true
 		case "path":
-			f_1, err_2 := ergo__DecodeSlice_14(env, r)
-			if err_2 != nil {
-				return *new(ergo__CycleOut), err_2
+			/*line tool.ergo:212:12*/ v_1, err_2 := ergo__DecodeSlice_14(env, r)
+			/*line tool.ergo:212:12*/ if err_2 != nil {
+				/*line tool.ergo:212:12*/ return ergo__CycleOut{}, err_2
 			}
-			out.Path = f_1
-			seen_1 = true
+			/*line tool.ergo:212:12*/ out.Path = v_1
+			/*line tool.ergo:212:12*/ seen_1 = true
 		default:
-			r.Skip(env.task)
+			/*line tool.ergo:212:12*/ r.Skip(env.task)
 		}
 	}
-	r.End(env.task)
-	if !seen {
-		return *new(ergo__CycleOut), ergo__WireMissingField{Path: r.Path(env.task), Field: "nodes"}
+	/*line tool.ergo:212:12*/ r.End(env.task)
+	/*line tool.ergo:212:12*/ if !seen {
+		/*line tool.ergo:212:12*/ return ergo__CycleOut{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "nodes"}
 	}
-	if !seen_1 {
-		return *new(ergo__CycleOut), ergo__WireMissingField{Path: r.Path(env.task), Field: "path"}
+	/*line tool.ergo:212:12*/ if !seen_1 {
+		/*line tool.ergo:212:12*/ return ergo__CycleOut{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "path"}
 	}
-	return out, nil
+	/*line tool.ergo:212:12*/ return out, nil
 }
+
+//line graph.go:74
 
 func ergo__DecodeSlice_9(env *ergo__Env, r ergo__Reader) ([]ergo__CycleOut, error) {
-	if err := r.BeginList(env.task); err != nil {
-		return *new([]ergo__CycleOut), err
+	/*line tool.ergo:212:12*/ err := r.BeginList(env.task)
+	/*line tool.ergo:212:12*/ if err != nil {
+		/*line tool.ergo:212:12*/ return nil, err
 	}
-	out := []ergo__CycleOut{}
-	for r.More(env.task) {
-		e, err_1 := ergo__DecodeCycleOut(env, r)
-		if err_1 != nil {
-			return *new([]ergo__CycleOut), err_1
+	/*line tool.ergo:212:12*/ out := []ergo__CycleOut{}
+	/*line tool.ergo:212:12*/ for r.More(env.task) {
+		/*line tool.ergo:212:12*/ v, err_1 := ergo__DecodeCycleOut(env, r)
+		/*line tool.ergo:212:12*/ if err_1 != nil {
+			/*line tool.ergo:212:12*/ return nil, err_1
 		}
-		out = append(out, e)
+		/*line tool.ergo:212:12*/ out = append(out, v)
 	}
-	r.End(env.task)
-	return out, nil
+	/*line tool.ergo:212:12*/ r.End(env.task)
+	/*line tool.ergo:212:12*/ return out, nil
 }
+
+//line graph.go:76
 
 func ergo__WriteSlice_14(env *ergo__Env, wv json__text, v []string) json__text {
-	w := &wv
-	(w).sep()
-	(w).raw(string("["))
-	(w).setComma(bool(false))
-	_ = len(v)
-	for _, e := range v {
-		(w).sep()
-		(w).stringBody(string(e))
-		(w).setComma(bool(true))
+	/*line tool.ergo:212:12*/ (&wv).sep()
+	/*line tool.ergo:212:12*/ (&wv).raw("[")
+	/*line tool.ergo:212:12*/ (&wv).setComma(false)
+	/*line tool.ergo:212:12*/ _ = len(v)
+	/*line tool.ergo:212:12*/ for _, e_1 := range v {
+		/*line tool.ergo:212:12*/ (&wv).sep()
+		/*line tool.ergo:212:12*/ (&wv).stringBody(string(e_1))
+		/*line tool.ergo:212:12*/ (&wv).setComma(true)
 	}
-	(w).raw(string("]"))
-	(w).setComma(bool(true))
-	return wv
+	/*line tool.ergo:212:12*/ (&wv).raw("]")
+	/*line tool.ergo:212:12*/ (&wv).setComma(true)
+	/*line tool.ergo:212:12*/ return wv
 }
+
+//line graph.go:78
 
 func ergo__WriteSlice_entry_14(env *ergo__Env, wv json__text, v []string) json__text {
-	w := &wv
-	(w).raw(string("["))
-	(w).setComma(bool(false))
-	_ = len(v)
-	for _, e := range v {
-		(w).sep()
-		(w).stringBody(string(e))
-		(w).setComma(bool(true))
+	/*line tool.ergo:212:12*/ (&wv).raw("[")
+	/*line tool.ergo:212:12*/ (&wv).setComma(false)
+	/*line tool.ergo:212:12*/ _ = len(v)
+	/*line tool.ergo:212:12*/ for _, e_1 := range v {
+		/*line tool.ergo:212:12*/ (&wv).sep()
+		/*line tool.ergo:212:12*/ (&wv).stringBody(string(e_1))
+		/*line tool.ergo:212:12*/ (&wv).setComma(true)
 	}
-	(w).raw(string("]"))
-	(w).setComma(bool(true))
-	return wv
+	/*line tool.ergo:212:12*/ (&wv).raw("]")
+	/*line tool.ergo:212:12*/ (&wv).setComma(true)
+	/*line tool.ergo:212:12*/ return wv
 }
+
+//line graph.go:80
 
 func ergo__WriteCycleOut(env *ergo__Env, wv json__text, v ergo__CycleOut) json__text {
-	w := &wv
-	(w).sep()
-	(w).raw(string("{\"nodes\":"))
-	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_14(env, *w, v.Nodes)
-	(w).sep()
-	(w).raw(string("\"path\":"))
-	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_14(env, *w, v.Path)
-	(w).raw(string("}"))
-	(w).setComma(bool(true))
-	return wv
+	/*line tool.ergo:212:12*/ (&wv).sep()
+	/*line tool.ergo:212:12*/ (&wv).raw("{\"nodes\":")
+	/*line tool.ergo:212:12*/ (&wv).setComma(false)
+	/*line tool.ergo:212:12*/ wv = ergo__WriteSlice_entry_14(env, wv, v.Nodes)
+	/*line tool.ergo:212:12*/ (&wv).sep()
+	/*line tool.ergo:212:12*/ (&wv).raw("\"path\":")
+	/*line tool.ergo:212:12*/ (&wv).setComma(false)
+	/*line tool.ergo:212:12*/ wv = ergo__WriteSlice_entry_14(env, wv, v.Path)
+	/*line tool.ergo:212:12*/ (&wv).raw("}")
+	/*line tool.ergo:212:12*/ (&wv).setComma(true)
+	/*line tool.ergo:212:12*/ return wv
 }
+
+//line graph.go:82
 
 func ergo__WriteSlice_9(env *ergo__Env, wv json__text, v []ergo__CycleOut) json__text {
-	w := &wv
-	(w).sep()
-	(w).raw(string("["))
-	(w).setComma(bool(false))
-	_ = len(v)
-	for _, e := range v {
-		*w = ergo__WriteCycleOut(env, *w, e)
+	/*line tool.ergo:212:12*/ (&wv).sep()
+	/*line tool.ergo:212:12*/ (&wv).raw("[")
+	/*line tool.ergo:212:12*/ (&wv).setComma(false)
+	/*line tool.ergo:212:12*/ _ = len(v)
+	/*line tool.ergo:212:12*/ for _, e_1 := range v {
+		/*line tool.ergo:212:12*/ wv = ergo__WriteCycleOut(env, wv, e_1)
 	}
-	(w).raw(string("]"))
-	(w).setComma(bool(true))
-	return wv
+	/*line tool.ergo:212:12*/ (&wv).raw("]")
+	/*line tool.ergo:212:12*/ (&wv).setComma(true)
+	/*line tool.ergo:212:12*/ return wv
 }
+
+//line graph.go:84
 
 func ergo__ReadSlice_14(env *ergo__Env, r json__Reader_1) ([]string, error) {
-	if err := (r).BeginList(env); err != nil {
-		return *new([]string), err
+	/*line tool.ergo:212:12*/ err := r.BeginList(env)
+	/*line tool.ergo:212:12*/ if err != nil {
+		/*line tool.ergo:212:12*/ return nil, err
 	}
-	out := []string{}
-	for (r).More(env) {
-		raw, err_1 := (r).String(env)
-		if err_1 != nil {
-			return *new([]string), err_1
+	/*line tool.ergo:212:12*/ out := []string{}
+	/*line tool.ergo:212:12*/ for r.More(env) {
+		/*line tool.ergo:212:12*/ v, err_1 := r.String(env)
+		/*line tool.ergo:212:12*/ if err_1 != nil {
+			/*line tool.ergo:212:12*/ return nil, err_1
 		}
-		e := string(raw)
-		out = append(out, e)
+		/*line tool.ergo:212:12*/ out = append(out, string(v))
 	}
-	(r).End(env)
-	return out, nil
+	/*line tool.ergo:212:12*/ r.End(env)
+	/*line tool.ergo:212:12*/ return out, nil
 }
+
+//line graph.go:86
 
 func ergo__ReadCycleOut(env *ergo__Env, r json__Reader_1) (ergo__CycleOut, error) {
-	if err := (r).BeginObject(env); err != nil {
-		return *new(ergo__CycleOut), err
+	/*line tool.ergo:212:12*/ err := r.BeginObject(env)
+	/*line tool.ergo:212:12*/ if err != nil {
+		/*line tool.ergo:212:12*/ return ergo__CycleOut{}, err
 	}
-	var out ergo__CycleOut
-	var seen, seen_1 bool
-	for (r).More(env) {
-		switch (r).Key(env) {
+	/*line tool.ergo:212:12*/ var out ergo__CycleOut
+	/*line tool.ergo:212:12*/ var seen bool
+	/*line tool.ergo:212:12*/ var seen_1 bool
+	/*line tool.ergo:212:12*/ for r.More(env) {
+		/*line tool.ergo:212:12*/ switch r.Key(env) {
 		case "nodes":
-			f, err_1 := ergo__ReadSlice_14(env, r)
-			if err_1 != nil {
-				return *new(ergo__CycleOut), err_1
+			/*line tool.ergo:212:12*/ v, err_1 := ergo__ReadSlice_14(env, r)
+			/*line tool.ergo:212:12*/ if err_1 != nil {
+				/*line tool.ergo:212:12*/ return ergo__CycleOut{}, err_1
 			}
-			out.Nodes = f
-			seen = true
+			/*line tool.ergo:212:12*/ out.Nodes = v
+			/*line tool.ergo:212:12*/ seen = true
 		case "path":
-			f_1, err_2 := ergo__ReadSlice_14(env, r)
-			if err_2 != nil {
-				return *new(ergo__CycleOut), err_2
+			/*line tool.ergo:212:12*/ v_1, err_2 := ergo__ReadSlice_14(env, r)
+			/*line tool.ergo:212:12*/ if err_2 != nil {
+				/*line tool.ergo:212:12*/ return ergo__CycleOut{}, err_2
 			}
-			out.Path = f_1
-			seen_1 = true
+			/*line tool.ergo:212:12*/ out.Path = v_1
+			/*line tool.ergo:212:12*/ seen_1 = true
 		default:
-			(r).Skip(env)
+			/*line tool.ergo:212:12*/ r.Skip(env)
 		}
 	}
-	(r).End(env)
-	if !seen {
-		return *new(ergo__CycleOut), ergo__WireMissingField{Path: (r).Path(env), Field: "nodes"}
+	/*line tool.ergo:212:12*/ r.End(env)
+	/*line tool.ergo:212:12*/ if !seen {
+		/*line tool.ergo:212:12*/ return ergo__CycleOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "nodes"}
 	}
-	if !seen_1 {
-		return *new(ergo__CycleOut), ergo__WireMissingField{Path: (r).Path(env), Field: "path"}
+	/*line tool.ergo:212:12*/ if !seen_1 {
+		/*line tool.ergo:212:12*/ return ergo__CycleOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "path"}
 	}
-	return out, nil
+	/*line tool.ergo:212:12*/ return out, nil
 }
+
+//line graph.go:88
 
 func ergo__ReadSlice_9(env *ergo__Env, r json__Reader_1) ([]ergo__CycleOut, error) {
-	if err := (r).BeginList(env); err != nil {
-		return *new([]ergo__CycleOut), err
+	/*line tool.ergo:212:12*/ err := r.BeginList(env)
+	/*line tool.ergo:212:12*/ if err != nil {
+		/*line tool.ergo:212:12*/ return nil, err
 	}
-	out := []ergo__CycleOut{}
-	for (r).More(env) {
-		e, err_1 := ergo__ReadCycleOut(env, r)
-		if err_1 != nil {
-			return *new([]ergo__CycleOut), err_1
+	/*line tool.ergo:212:12*/ out := []ergo__CycleOut{}
+	/*line tool.ergo:212:12*/ for r.More(env) {
+		/*line tool.ergo:212:12*/ v, err_1 := ergo__ReadCycleOut(env, r)
+		/*line tool.ergo:212:12*/ if err_1 != nil {
+			/*line tool.ergo:212:12*/ return nil, err_1
 		}
-		out = append(out, e)
+		/*line tool.ergo:212:12*/ out = append(out, v)
 	}
-	(r).End(env)
-	return out, nil
+	/*line tool.ergo:212:12*/ r.End(env)
+	/*line tool.ergo:212:12*/ return out, nil
 }
+
+//line graph.go:90
 
 func ergo__ReadSlice_29(env *ergo__Env, r json__Stream) ([]string, error) {
-	if err := (r).BeginList(env); err != nil {
-		return *new([]string), err
+	/*line tool.ergo:212:12*/ err := r.BeginList(env)
+	/*line tool.ergo:212:12*/ if err != nil {
+		/*line tool.ergo:212:12*/ return nil, err
 	}
-	out := []string{}
-	for (r).More(env) {
-		raw, err_1 := (r).String(env)
-		if err_1 != nil {
-			return *new([]string), err_1
+	/*line tool.ergo:212:12*/ out := []string{}
+	/*line tool.ergo:212:12*/ for r.More(env) {
+		/*line tool.ergo:212:12*/ v, err_1 := r.String(env)
+		/*line tool.ergo:212:12*/ if err_1 != nil {
+			/*line tool.ergo:212:12*/ return nil, err_1
 		}
-		e := string(raw)
-		out = append(out, e)
+		/*line tool.ergo:212:12*/ out = append(out, string(v))
 	}
-	(r).End(env)
-	return out, nil
+	/*line tool.ergo:212:12*/ r.End(env)
+	/*line tool.ergo:212:12*/ return out, nil
 }
+
+//line graph.go:92
 
 func ergo__ReadCycleOut_1(env *ergo__Env, r json__Stream) (ergo__CycleOut, error) {
-	if err := (r).BeginObject(env); err != nil {
-		return *new(ergo__CycleOut), err
+	/*line tool.ergo:212:12*/ err := r.BeginObject(env)
+	/*line tool.ergo:212:12*/ if err != nil {
+		/*line tool.ergo:212:12*/ return ergo__CycleOut{}, err
 	}
-	var out ergo__CycleOut
-	var seen, seen_1 bool
-	for (r).More(env) {
-		switch (r).Key(env) {
+	/*line tool.ergo:212:12*/ var out ergo__CycleOut
+	/*line tool.ergo:212:12*/ var seen bool
+	/*line tool.ergo:212:12*/ var seen_1 bool
+	/*line tool.ergo:212:12*/ for r.More(env) {
+		/*line tool.ergo:212:12*/ switch r.Key(env) {
 		case "nodes":
-			f, err_1 := ergo__ReadSlice_29(env, r)
-			if err_1 != nil {
-				return *new(ergo__CycleOut), err_1
+			/*line tool.ergo:212:12*/ v, err_1 := ergo__ReadSlice_29(env, r)
+			/*line tool.ergo:212:12*/ if err_1 != nil {
+				/*line tool.ergo:212:12*/ return ergo__CycleOut{}, err_1
 			}
-			out.Nodes = f
-			seen = true
+			/*line tool.ergo:212:12*/ out.Nodes = v
+			/*line tool.ergo:212:12*/ seen = true
 		case "path":
-			f_1, err_2 := ergo__ReadSlice_29(env, r)
-			if err_2 != nil {
-				return *new(ergo__CycleOut), err_2
+			/*line tool.ergo:212:12*/ v_1, err_2 := ergo__ReadSlice_29(env, r)
+			/*line tool.ergo:212:12*/ if err_2 != nil {
+				/*line tool.ergo:212:12*/ return ergo__CycleOut{}, err_2
 			}
-			out.Path = f_1
-			seen_1 = true
+			/*line tool.ergo:212:12*/ out.Path = v_1
+			/*line tool.ergo:212:12*/ seen_1 = true
 		default:
-			(r).Skip(env)
+			/*line tool.ergo:212:12*/ r.Skip(env)
 		}
 	}
-	(r).End(env)
-	if !seen {
-		return *new(ergo__CycleOut), ergo__WireMissingField{Path: (r).Path(env), Field: "nodes"}
+	/*line tool.ergo:212:12*/ r.End(env)
+	/*line tool.ergo:212:12*/ if !seen {
+		/*line tool.ergo:212:12*/ return ergo__CycleOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "nodes"}
 	}
-	if !seen_1 {
-		return *new(ergo__CycleOut), ergo__WireMissingField{Path: (r).Path(env), Field: "path"}
+	/*line tool.ergo:212:12*/ if !seen_1 {
+		/*line tool.ergo:212:12*/ return ergo__CycleOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "path"}
 	}
-	return out, nil
+	/*line tool.ergo:212:12*/ return out, nil
 }
+
+//line graph.go:94
 
 func ergo__ReadSlice_24(env *ergo__Env, r json__Stream) ([]ergo__CycleOut, error) {
-	if err := (r).BeginList(env); err != nil {
+	/*line tool.ergo:212:12*/ err := r.BeginList(env)
+	/*line tool.ergo:212:12*/ if err != nil {
+		/*line tool.ergo:212:12*/ return nil, err
+	}
+	/*line tool.ergo:212:12*/ out := []ergo__CycleOut{}
+	/*line tool.ergo:212:12*/ for r.More(env) {
+		/*line tool.ergo:212:12*/ v, err_1 := ergo__ReadCycleOut_1(env, r)
+		/*line tool.ergo:212:12*/ if err_1 != nil {
+			/*line tool.ergo:212:12*/ return nil, err_1
+		}
+		/*line tool.ergo:212:12*/ out = append(out, v)
+	}
+	/*line tool.ergo:212:12*/ r.End(env)
+	/*line tool.ergo:212:12*/ return out, nil
+}
+
+//line graph.go:96
+
+var ergo__Witness = struct {
+	Enc     func(*ergo__Env, ergo__Writer, []ergo__CycleOut) (struct{}, error)
+	Dec     func(*ergo__Env, ergo__Reader) ([]ergo__CycleOut, error)
+	Direct0 func(*ergo__Env, json__text, []ergo__CycleOut) json__text
+	Read0   func(*ergo__Env, json__Reader_1) ([]ergo__CycleOut, error)
+	Read1   func(*ergo__Env, json__Stream) ([]ergo__CycleOut, error)
+	Field   *struct {
+		Enc     func(*ergo__Env, ergo__Writer, []ergo__CycleOut) (struct{}, error)
+		Dec     func(*ergo__Env, ergo__Reader) ([]ergo__CycleOut, error)
+		Direct0 func(*ergo__Env, json__text, []ergo__CycleOut) json__text
+		Read0   func(*ergo__Env, json__Reader_1) ([]ergo__CycleOut, error)
+		Read1   func(*ergo__Env, json__Stream) ([]ergo__CycleOut, error)
+		Absent  func([]ergo__CycleOut) bool
+		Empty   []ergo__CycleOut
+	}
+}{Enc: func(e *ergo__Env, w ergo__Writer, v []ergo__CycleOut) (struct{}, error) {
+	ergo__EncodeSlice_9(e, w, v)
+	return struct{}{}, nil
+}, Dec: func(e_1 *ergo__Env, r_1 ergo__Reader) ([]ergo__CycleOut, error) {
+	x, err := ergo__DecodeSlice_9(e_1, r_1)
+	if err != nil {
 		return *new([]ergo__CycleOut), err
 	}
-	out := []ergo__CycleOut{}
-	for (r).More(env) {
-		e, err_1 := ergo__ReadCycleOut_1(env, r)
-		if err_1 != nil {
-			return *new([]ergo__CycleOut), err_1
-		}
-		out = append(out, e)
-	}
-	(r).End(env)
-	return out, nil
-}
+	return x, nil
+}, Direct0: ergo__WriteSlice_9, Read0: ergo__ReadSlice_9, Read1: ergo__ReadSlice_24, Field: nil}
 
 func ergo__EncodeStepOut(env *ergo__Env, w ergo__Writer, v ergo__StepOut) {
-	w.BeginObject(env.task, 3)
-	w.Key(env.task, "kind")
-	w.String(env.task, string(v.Kind))
-	w.Key(env.task, "from")
-	w.String(env.task, string(v.From))
-	w.Key(env.task, "to")
-	w.String(env.task, string(v.To))
-	w.EndObject(env.task)
+	/*line tool.ergo:269:13*/ w.BeginObject(env.task, 3)
+	/*line tool.ergo:269:13*/ w.Key(env.task, "kind")
+	/*line tool.ergo:269:13*/ w.String(env.task, string(v.Kind))
+	/*line tool.ergo:269:13*/ w.Key(env.task, "from")
+	/*line tool.ergo:269:13*/ w.String(env.task, string(v.From))
+	/*line tool.ergo:269:13*/ w.Key(env.task, "to")
+	/*line tool.ergo:269:13*/ w.String(env.task, string(v.To))
+	/*line tool.ergo:269:13*/ w.EndObject(env.task)
 }
+
+//line graph.go:124
 
 func ergo__EncodeSlice_13(env *ergo__Env, w ergo__Writer, v []ergo__StepOut) {
-	w.BeginList(env.task, len(v))
-	for _, e := range v {
-		ergo__EncodeStepOut(env, w, e)
+	/*line tool.ergo:269:13*/ w.BeginList(env.task, len(v))
+	/*line tool.ergo:269:13*/ for _, e_1 := range v {
+		/*line tool.ergo:269:13*/ ergo__EncodeStepOut(env, w, e_1)
 	}
-	w.EndList(env.task)
+	/*line tool.ergo:269:13*/ w.EndList(env.task)
 }
+
+//line graph.go:126
 
 func ergo__DecodeStepOut(env *ergo__Env, r ergo__Reader) (ergo__StepOut, error) {
-	if err := r.BeginObject(env.task); err != nil {
-		return *new(ergo__StepOut), err
+	/*line tool.ergo:269:13*/ err := r.BeginObject(env.task)
+	/*line tool.ergo:269:13*/ if err != nil {
+		/*line tool.ergo:269:13*/ return ergo__StepOut{}, err
 	}
-	var out ergo__StepOut
-	var seen, seen_1, seen_2 bool
-	for r.More(env.task) {
-		switch r.Key(env.task) {
+	/*line tool.ergo:269:13*/ var out ergo__StepOut
+	/*line tool.ergo:269:13*/ var seen bool
+	/*line tool.ergo:269:13*/ var seen_1 bool
+	/*line tool.ergo:269:13*/ var seen_2 bool
+	/*line tool.ergo:269:13*/ for r.More(env.task) {
+		/*line tool.ergo:269:13*/ switch r.Key(env.task) {
 		case "kind":
-			raw, err_1 := r.String(env.task)
-			if err_1 != nil {
-				return *new(ergo__StepOut), err_1
+			/*line tool.ergo:269:13*/ v, err_1 := r.String(env.task)
+			/*line tool.ergo:269:13*/ if err_1 != nil {
+				/*line tool.ergo:269:13*/ return ergo__StepOut{}, err_1
 			}
-			f := string(raw)
-			out.Kind = f
-			seen = true
+			/*line tool.ergo:269:13*/ out.Kind = string(v)
+			/*line tool.ergo:269:13*/ seen = true
 		case "from":
-			raw_1, err_2 := r.String(env.task)
-			if err_2 != nil {
-				return *new(ergo__StepOut), err_2
+			/*line tool.ergo:269:13*/ v_1, err_2 := r.String(env.task)
+			/*line tool.ergo:269:13*/ if err_2 != nil {
+				/*line tool.ergo:269:13*/ return ergo__StepOut{}, err_2
 			}
-			f_1 := string(raw_1)
-			out.From = f_1
-			seen_1 = true
+			/*line tool.ergo:269:13*/ out.From = string(v_1)
+			/*line tool.ergo:269:13*/ seen_1 = true
 		case "to":
-			raw_2, err_3 := r.String(env.task)
-			if err_3 != nil {
-				return *new(ergo__StepOut), err_3
+			/*line tool.ergo:269:13*/ v_2, err_3 := r.String(env.task)
+			/*line tool.ergo:269:13*/ if err_3 != nil {
+				/*line tool.ergo:269:13*/ return ergo__StepOut{}, err_3
 			}
-			f_2 := string(raw_2)
-			out.To = f_2
-			seen_2 = true
+			/*line tool.ergo:269:13*/ out.To = string(v_2)
+			/*line tool.ergo:269:13*/ seen_2 = true
 		default:
-			r.Skip(env.task)
+			/*line tool.ergo:269:13*/ r.Skip(env.task)
 		}
 	}
-	r.End(env.task)
-	if !seen {
-		return *new(ergo__StepOut), ergo__WireMissingField{Path: r.Path(env.task), Field: "kind"}
+	/*line tool.ergo:269:13*/ r.End(env.task)
+	/*line tool.ergo:269:13*/ if !seen {
+		/*line tool.ergo:269:13*/ return ergo__StepOut{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "kind"}
 	}
-	if !seen_1 {
-		return *new(ergo__StepOut), ergo__WireMissingField{Path: r.Path(env.task), Field: "from"}
+	/*line tool.ergo:269:13*/ if !seen_1 {
+		/*line tool.ergo:269:13*/ return ergo__StepOut{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "from"}
 	}
-	if !seen_2 {
-		return *new(ergo__StepOut), ergo__WireMissingField{Path: r.Path(env.task), Field: "to"}
+	/*line tool.ergo:269:13*/ if !seen_2 {
+		/*line tool.ergo:269:13*/ return ergo__StepOut{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "to"}
 	}
-	return out, nil
+	/*line tool.ergo:269:13*/ return out, nil
 }
+
+//line graph.go:128
 
 func ergo__DecodeSlice_13(env *ergo__Env, r ergo__Reader) ([]ergo__StepOut, error) {
-	if err := r.BeginList(env.task); err != nil {
-		return *new([]ergo__StepOut), err
+	/*line tool.ergo:269:13*/ err := r.BeginList(env.task)
+	/*line tool.ergo:269:13*/ if err != nil {
+		/*line tool.ergo:269:13*/ return nil, err
 	}
-	out := []ergo__StepOut{}
-	for r.More(env.task) {
-		e, err_1 := ergo__DecodeStepOut(env, r)
-		if err_1 != nil {
-			return *new([]ergo__StepOut), err_1
+	/*line tool.ergo:269:13*/ out := []ergo__StepOut{}
+	/*line tool.ergo:269:13*/ for r.More(env.task) {
+		/*line tool.ergo:269:13*/ v, err_1 := ergo__DecodeStepOut(env, r)
+		/*line tool.ergo:269:13*/ if err_1 != nil {
+			/*line tool.ergo:269:13*/ return nil, err_1
 		}
-		out = append(out, e)
+		/*line tool.ergo:269:13*/ out = append(out, v)
 	}
-	r.End(env.task)
-	return out, nil
+	/*line tool.ergo:269:13*/ r.End(env.task)
+	/*line tool.ergo:269:13*/ return out, nil
 }
+
+//line graph.go:130
 
 func ergo__WriteStepOut(env *ergo__Env, wv json__text, v ergo__StepOut) json__text {
-	w := &wv
-	(w).sep()
-	(w).raw(string("{\"kind\":"))
-	(w).stringBody(string(v.Kind))
-	(w).raw(string(",\"from\":"))
-	(w).stringBody(string(v.From))
-	(w).raw(string(",\"to\":"))
-	(w).stringBody(string(v.To))
-	(w).raw(string("}"))
-	(w).setComma(bool(true))
-	return wv
+	/*line tool.ergo:269:13*/ (&wv).sep()
+	/*line tool.ergo:269:13*/ (&wv).raw("{\"kind\":")
+	/*line tool.ergo:269:13*/ (&wv).stringBody(string(v.Kind))
+	/*line tool.ergo:269:13*/ (&wv).raw(",\"from\":")
+	/*line tool.ergo:269:13*/ (&wv).stringBody(string(v.From))
+	/*line tool.ergo:269:13*/ (&wv).raw(",\"to\":")
+	/*line tool.ergo:269:13*/ (&wv).stringBody(string(v.To))
+	/*line tool.ergo:269:13*/ (&wv).raw("}")
+	/*line tool.ergo:269:13*/ (&wv).setComma(true)
+	/*line tool.ergo:269:13*/ return wv
 }
+
+//line graph.go:132
 
 func ergo__WriteSlice_13(env *ergo__Env, wv json__text, v []ergo__StepOut) json__text {
-	w := &wv
-	(w).sep()
-	(w).raw(string("["))
-	(w).setComma(bool(false))
-	_ = len(v)
-	for _, e := range v {
-		*w = ergo__WriteStepOut(env, *w, e)
+	/*line tool.ergo:269:13*/ (&wv).sep()
+	/*line tool.ergo:269:13*/ (&wv).raw("[")
+	/*line tool.ergo:269:13*/ (&wv).setComma(false)
+	/*line tool.ergo:269:13*/ _ = len(v)
+	/*line tool.ergo:269:13*/ for _, e_1 := range v {
+		/*line tool.ergo:269:13*/ wv = ergo__WriteStepOut(env, wv, e_1)
 	}
-	(w).raw(string("]"))
-	(w).setComma(bool(true))
-	return wv
+	/*line tool.ergo:269:13*/ (&wv).raw("]")
+	/*line tool.ergo:269:13*/ (&wv).setComma(true)
+	/*line tool.ergo:269:13*/ return wv
 }
+
+//line graph.go:134
 
 func ergo__ReadStepOut(env *ergo__Env, r json__Reader_1) (ergo__StepOut, error) {
-	if err := (r).BeginObject(env); err != nil {
-		return *new(ergo__StepOut), err
+	/*line tool.ergo:269:13*/ err := r.BeginObject(env)
+	/*line tool.ergo:269:13*/ if err != nil {
+		/*line tool.ergo:269:13*/ return ergo__StepOut{}, err
 	}
-	var out ergo__StepOut
-	var seen, seen_1, seen_2 bool
-	for (r).More(env) {
-		switch (r).Key(env) {
+	/*line tool.ergo:269:13*/ var out ergo__StepOut
+	/*line tool.ergo:269:13*/ var seen bool
+	/*line tool.ergo:269:13*/ var seen_1 bool
+	/*line tool.ergo:269:13*/ var seen_2 bool
+	/*line tool.ergo:269:13*/ for r.More(env) {
+		/*line tool.ergo:269:13*/ switch r.Key(env) {
 		case "kind":
-			raw, err_1 := (r).String(env)
-			if err_1 != nil {
-				return *new(ergo__StepOut), err_1
+			/*line tool.ergo:269:13*/ v, err_1 := r.String(env)
+			/*line tool.ergo:269:13*/ if err_1 != nil {
+				/*line tool.ergo:269:13*/ return ergo__StepOut{}, err_1
 			}
-			f := string(raw)
-			out.Kind = f
-			seen = true
+			/*line tool.ergo:269:13*/ out.Kind = string(v)
+			/*line tool.ergo:269:13*/ seen = true
 		case "from":
-			raw_1, err_2 := (r).String(env)
-			if err_2 != nil {
-				return *new(ergo__StepOut), err_2
+			/*line tool.ergo:269:13*/ v_1, err_2 := r.String(env)
+			/*line tool.ergo:269:13*/ if err_2 != nil {
+				/*line tool.ergo:269:13*/ return ergo__StepOut{}, err_2
 			}
-			f_1 := string(raw_1)
-			out.From = f_1
-			seen_1 = true
+			/*line tool.ergo:269:13*/ out.From = string(v_1)
+			/*line tool.ergo:269:13*/ seen_1 = true
 		case "to":
-			raw_2, err_3 := (r).String(env)
-			if err_3 != nil {
-				return *new(ergo__StepOut), err_3
+			/*line tool.ergo:269:13*/ v_2, err_3 := r.String(env)
+			/*line tool.ergo:269:13*/ if err_3 != nil {
+				/*line tool.ergo:269:13*/ return ergo__StepOut{}, err_3
 			}
-			f_2 := string(raw_2)
-			out.To = f_2
-			seen_2 = true
+			/*line tool.ergo:269:13*/ out.To = string(v_2)
+			/*line tool.ergo:269:13*/ seen_2 = true
 		default:
-			(r).Skip(env)
+			/*line tool.ergo:269:13*/ r.Skip(env)
 		}
 	}
-	(r).End(env)
-	if !seen {
-		return *new(ergo__StepOut), ergo__WireMissingField{Path: (r).Path(env), Field: "kind"}
+	/*line tool.ergo:269:13*/ r.End(env)
+	/*line tool.ergo:269:13*/ if !seen {
+		/*line tool.ergo:269:13*/ return ergo__StepOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "kind"}
 	}
-	if !seen_1 {
-		return *new(ergo__StepOut), ergo__WireMissingField{Path: (r).Path(env), Field: "from"}
+	/*line tool.ergo:269:13*/ if !seen_1 {
+		/*line tool.ergo:269:13*/ return ergo__StepOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "from"}
 	}
-	if !seen_2 {
-		return *new(ergo__StepOut), ergo__WireMissingField{Path: (r).Path(env), Field: "to"}
+	/*line tool.ergo:269:13*/ if !seen_2 {
+		/*line tool.ergo:269:13*/ return ergo__StepOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "to"}
 	}
-	return out, nil
+	/*line tool.ergo:269:13*/ return out, nil
 }
+
+//line graph.go:136
 
 func ergo__ReadSlice_13(env *ergo__Env, r json__Reader_1) ([]ergo__StepOut, error) {
-	if err := (r).BeginList(env); err != nil {
-		return *new([]ergo__StepOut), err
+	/*line tool.ergo:269:13*/ err := r.BeginList(env)
+	/*line tool.ergo:269:13*/ if err != nil {
+		/*line tool.ergo:269:13*/ return nil, err
 	}
-	out := []ergo__StepOut{}
-	for (r).More(env) {
-		e, err_1 := ergo__ReadStepOut(env, r)
-		if err_1 != nil {
-			return *new([]ergo__StepOut), err_1
+	/*line tool.ergo:269:13*/ out := []ergo__StepOut{}
+	/*line tool.ergo:269:13*/ for r.More(env) {
+		/*line tool.ergo:269:13*/ v, err_1 := ergo__ReadStepOut(env, r)
+		/*line tool.ergo:269:13*/ if err_1 != nil {
+			/*line tool.ergo:269:13*/ return nil, err_1
 		}
-		out = append(out, e)
+		/*line tool.ergo:269:13*/ out = append(out, v)
 	}
-	(r).End(env)
-	return out, nil
+	/*line tool.ergo:269:13*/ r.End(env)
+	/*line tool.ergo:269:13*/ return out, nil
 }
+
+//line graph.go:138
 
 func ergo__ReadStepOut_1(env *ergo__Env, r json__Stream) (ergo__StepOut, error) {
-	if err := (r).BeginObject(env); err != nil {
-		return *new(ergo__StepOut), err
+	/*line tool.ergo:269:13*/ err := r.BeginObject(env)
+	/*line tool.ergo:269:13*/ if err != nil {
+		/*line tool.ergo:269:13*/ return ergo__StepOut{}, err
 	}
-	var out ergo__StepOut
-	var seen, seen_1, seen_2 bool
-	for (r).More(env) {
-		switch (r).Key(env) {
+	/*line tool.ergo:269:13*/ var out ergo__StepOut
+	/*line tool.ergo:269:13*/ var seen bool
+	/*line tool.ergo:269:13*/ var seen_1 bool
+	/*line tool.ergo:269:13*/ var seen_2 bool
+	/*line tool.ergo:269:13*/ for r.More(env) {
+		/*line tool.ergo:269:13*/ switch r.Key(env) {
 		case "kind":
-			raw, err_1 := (r).String(env)
-			if err_1 != nil {
-				return *new(ergo__StepOut), err_1
+			/*line tool.ergo:269:13*/ v, err_1 := r.String(env)
+			/*line tool.ergo:269:13*/ if err_1 != nil {
+				/*line tool.ergo:269:13*/ return ergo__StepOut{}, err_1
 			}
-			f := string(raw)
-			out.Kind = f
-			seen = true
+			/*line tool.ergo:269:13*/ out.Kind = string(v)
+			/*line tool.ergo:269:13*/ seen = true
 		case "from":
-			raw_1, err_2 := (r).String(env)
-			if err_2 != nil {
-				return *new(ergo__StepOut), err_2
+			/*line tool.ergo:269:13*/ v_1, err_2 := r.String(env)
+			/*line tool.ergo:269:13*/ if err_2 != nil {
+				/*line tool.ergo:269:13*/ return ergo__StepOut{}, err_2
 			}
-			f_1 := string(raw_1)
-			out.From = f_1
-			seen_1 = true
+			/*line tool.ergo:269:13*/ out.From = string(v_1)
+			/*line tool.ergo:269:13*/ seen_1 = true
 		case "to":
-			raw_2, err_3 := (r).String(env)
-			if err_3 != nil {
-				return *new(ergo__StepOut), err_3
+			/*line tool.ergo:269:13*/ v_2, err_3 := r.String(env)
+			/*line tool.ergo:269:13*/ if err_3 != nil {
+				/*line tool.ergo:269:13*/ return ergo__StepOut{}, err_3
 			}
-			f_2 := string(raw_2)
-			out.To = f_2
-			seen_2 = true
+			/*line tool.ergo:269:13*/ out.To = string(v_2)
+			/*line tool.ergo:269:13*/ seen_2 = true
 		default:
-			(r).Skip(env)
+			/*line tool.ergo:269:13*/ r.Skip(env)
 		}
 	}
-	(r).End(env)
-	if !seen {
-		return *new(ergo__StepOut), ergo__WireMissingField{Path: (r).Path(env), Field: "kind"}
+	/*line tool.ergo:269:13*/ r.End(env)
+	/*line tool.ergo:269:13*/ if !seen {
+		/*line tool.ergo:269:13*/ return ergo__StepOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "kind"}
 	}
-	if !seen_1 {
-		return *new(ergo__StepOut), ergo__WireMissingField{Path: (r).Path(env), Field: "from"}
+	/*line tool.ergo:269:13*/ if !seen_1 {
+		/*line tool.ergo:269:13*/ return ergo__StepOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "from"}
 	}
-	if !seen_2 {
-		return *new(ergo__StepOut), ergo__WireMissingField{Path: (r).Path(env), Field: "to"}
+	/*line tool.ergo:269:13*/ if !seen_2 {
+		/*line tool.ergo:269:13*/ return ergo__StepOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "to"}
 	}
-	return out, nil
+	/*line tool.ergo:269:13*/ return out, nil
 }
+
+//line graph.go:140
 
 func ergo__ReadSlice_28(env *ergo__Env, r json__Stream) ([]ergo__StepOut, error) {
-	if err := (r).BeginList(env); err != nil {
+	/*line tool.ergo:269:13*/ err := r.BeginList(env)
+	/*line tool.ergo:269:13*/ if err != nil {
+		/*line tool.ergo:269:13*/ return nil, err
+	}
+	/*line tool.ergo:269:13*/ out := []ergo__StepOut{}
+	/*line tool.ergo:269:13*/ for r.More(env) {
+		/*line tool.ergo:269:13*/ v, err_1 := ergo__ReadStepOut_1(env, r)
+		/*line tool.ergo:269:13*/ if err_1 != nil {
+			/*line tool.ergo:269:13*/ return nil, err_1
+		}
+		/*line tool.ergo:269:13*/ out = append(out, v)
+	}
+	/*line tool.ergo:269:13*/ r.End(env)
+	/*line tool.ergo:269:13*/ return out, nil
+}
+
+//line graph.go:142
+
+var ergo__Witness_1 = struct {
+	Enc     func(*ergo__Env, ergo__Writer, []ergo__StepOut) (struct{}, error)
+	Dec     func(*ergo__Env, ergo__Reader) ([]ergo__StepOut, error)
+	Direct0 func(*ergo__Env, json__text, []ergo__StepOut) json__text
+	Read0   func(*ergo__Env, json__Reader_1) ([]ergo__StepOut, error)
+	Read1   func(*ergo__Env, json__Stream) ([]ergo__StepOut, error)
+	Field   *struct {
+		Enc     func(*ergo__Env, ergo__Writer, []ergo__StepOut) (struct{}, error)
+		Dec     func(*ergo__Env, ergo__Reader) ([]ergo__StepOut, error)
+		Direct0 func(*ergo__Env, json__text, []ergo__StepOut) json__text
+		Read0   func(*ergo__Env, json__Reader_1) ([]ergo__StepOut, error)
+		Read1   func(*ergo__Env, json__Stream) ([]ergo__StepOut, error)
+		Absent  func([]ergo__StepOut) bool
+		Empty   []ergo__StepOut
+	}
+}{Enc: func(e *ergo__Env, w ergo__Writer, v []ergo__StepOut) (struct{}, error) {
+	ergo__EncodeSlice_13(e, w, v)
+	return struct{}{}, nil
+}, Dec: func(e_1 *ergo__Env, r_1 ergo__Reader) ([]ergo__StepOut, error) {
+	x, err := ergo__DecodeSlice_13(e_1, r_1)
+	if err != nil {
 		return *new([]ergo__StepOut), err
 	}
-	out := []ergo__StepOut{}
-	for (r).More(env) {
-		e, err_1 := ergo__ReadStepOut_1(env, r)
-		if err_1 != nil {
-			return *new([]ergo__StepOut), err_1
-		}
-		out = append(out, e)
-	}
-	(r).End(env)
-	return out, nil
-}
+	return x, nil
+}, Direct0: ergo__WriteSlice_13, Read0: ergo__ReadSlice_13, Read1: ergo__ReadSlice_28, Field: nil}
 
 func ergo__EncodeReachedOut(env *ergo__Env, w ergo__Writer, v ergo__ReachedOut) {
-	w.BeginObject(env.task, 3)
-	w.Key(env.task, "node")
-	w.String(env.task, string(v.Node))
-	w.Key(env.task, "kind")
-	w.String(env.task, string(v.Kind))
-	w.Key(env.task, "by")
-	w.String(env.task, string(v.By))
-	w.EndObject(env.task)
+	/*line tool.ergo:290:12*/ w.BeginObject(env.task, 3)
+	/*line tool.ergo:290:12*/ w.Key(env.task, "node")
+	/*line tool.ergo:290:12*/ w.String(env.task, string(v.Node))
+	/*line tool.ergo:290:12*/ w.Key(env.task, "kind")
+	/*line tool.ergo:290:12*/ w.String(env.task, string(v.Kind))
+	/*line tool.ergo:290:12*/ w.Key(env.task, "by")
+	/*line tool.ergo:290:12*/ w.String(env.task, string(v.By))
+	/*line tool.ergo:290:12*/ w.EndObject(env.task)
 }
+
+//line graph.go:170
 
 func ergo__EncodeSlice_12(env *ergo__Env, w ergo__Writer, v []ergo__ReachedOut) {
-	w.BeginList(env.task, len(v))
-	for _, e := range v {
-		ergo__EncodeReachedOut(env, w, e)
+	/*line tool.ergo:290:12*/ w.BeginList(env.task, len(v))
+	/*line tool.ergo:290:12*/ for _, e_1 := range v {
+		/*line tool.ergo:290:12*/ ergo__EncodeReachedOut(env, w, e_1)
 	}
-	w.EndList(env.task)
+	/*line tool.ergo:290:12*/ w.EndList(env.task)
 }
+
+//line graph.go:172
 
 func ergo__DecodeReachedOut(env *ergo__Env, r ergo__Reader) (ergo__ReachedOut, error) {
-	if err := r.BeginObject(env.task); err != nil {
-		return *new(ergo__ReachedOut), err
+	/*line tool.ergo:290:12*/ err := r.BeginObject(env.task)
+	/*line tool.ergo:290:12*/ if err != nil {
+		/*line tool.ergo:290:12*/ return ergo__ReachedOut{}, err
 	}
-	var out ergo__ReachedOut
-	var seen, seen_1, seen_2 bool
-	for r.More(env.task) {
-		switch r.Key(env.task) {
+	/*line tool.ergo:290:12*/ var out ergo__ReachedOut
+	/*line tool.ergo:290:12*/ var seen bool
+	/*line tool.ergo:290:12*/ var seen_1 bool
+	/*line tool.ergo:290:12*/ var seen_2 bool
+	/*line tool.ergo:290:12*/ for r.More(env.task) {
+		/*line tool.ergo:290:12*/ switch r.Key(env.task) {
 		case "node":
-			raw, err_1 := r.String(env.task)
-			if err_1 != nil {
-				return *new(ergo__ReachedOut), err_1
+			/*line tool.ergo:290:12*/ v, err_1 := r.String(env.task)
+			/*line tool.ergo:290:12*/ if err_1 != nil {
+				/*line tool.ergo:290:12*/ return ergo__ReachedOut{}, err_1
 			}
-			f := string(raw)
-			out.Node = f
-			seen = true
+			/*line tool.ergo:290:12*/ out.Node = string(v)
+			/*line tool.ergo:290:12*/ seen = true
 		case "kind":
-			raw_1, err_2 := r.String(env.task)
-			if err_2 != nil {
-				return *new(ergo__ReachedOut), err_2
+			/*line tool.ergo:290:12*/ v_1, err_2 := r.String(env.task)
+			/*line tool.ergo:290:12*/ if err_2 != nil {
+				/*line tool.ergo:290:12*/ return ergo__ReachedOut{}, err_2
 			}
-			f_1 := string(raw_1)
-			out.Kind = f_1
-			seen_1 = true
+			/*line tool.ergo:290:12*/ out.Kind = string(v_1)
+			/*line tool.ergo:290:12*/ seen_1 = true
 		case "by":
-			raw_2, err_3 := r.String(env.task)
-			if err_3 != nil {
-				return *new(ergo__ReachedOut), err_3
+			/*line tool.ergo:290:12*/ v_2, err_3 := r.String(env.task)
+			/*line tool.ergo:290:12*/ if err_3 != nil {
+				/*line tool.ergo:290:12*/ return ergo__ReachedOut{}, err_3
 			}
-			f_2 := string(raw_2)
-			out.By = f_2
-			seen_2 = true
+			/*line tool.ergo:290:12*/ out.By = string(v_2)
+			/*line tool.ergo:290:12*/ seen_2 = true
 		default:
-			r.Skip(env.task)
+			/*line tool.ergo:290:12*/ r.Skip(env.task)
 		}
 	}
-	r.End(env.task)
-	if !seen {
-		return *new(ergo__ReachedOut), ergo__WireMissingField{Path: r.Path(env.task), Field: "node"}
+	/*line tool.ergo:290:12*/ r.End(env.task)
+	/*line tool.ergo:290:12*/ if !seen {
+		/*line tool.ergo:290:12*/ return ergo__ReachedOut{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "node"}
 	}
-	if !seen_1 {
-		return *new(ergo__ReachedOut), ergo__WireMissingField{Path: r.Path(env.task), Field: "kind"}
+	/*line tool.ergo:290:12*/ if !seen_1 {
+		/*line tool.ergo:290:12*/ return ergo__ReachedOut{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "kind"}
 	}
-	if !seen_2 {
-		return *new(ergo__ReachedOut), ergo__WireMissingField{Path: r.Path(env.task), Field: "by"}
+	/*line tool.ergo:290:12*/ if !seen_2 {
+		/*line tool.ergo:290:12*/ return ergo__ReachedOut{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "by"}
 	}
-	return out, nil
+	/*line tool.ergo:290:12*/ return out, nil
 }
+
+//line graph.go:174
 
 func ergo__DecodeSlice_12(env *ergo__Env, r ergo__Reader) ([]ergo__ReachedOut, error) {
-	if err := r.BeginList(env.task); err != nil {
-		return *new([]ergo__ReachedOut), err
+	/*line tool.ergo:290:12*/ err := r.BeginList(env.task)
+	/*line tool.ergo:290:12*/ if err != nil {
+		/*line tool.ergo:290:12*/ return nil, err
 	}
-	out := []ergo__ReachedOut{}
-	for r.More(env.task) {
-		e, err_1 := ergo__DecodeReachedOut(env, r)
-		if err_1 != nil {
-			return *new([]ergo__ReachedOut), err_1
+	/*line tool.ergo:290:12*/ out := []ergo__ReachedOut{}
+	/*line tool.ergo:290:12*/ for r.More(env.task) {
+		/*line tool.ergo:290:12*/ v, err_1 := ergo__DecodeReachedOut(env, r)
+		/*line tool.ergo:290:12*/ if err_1 != nil {
+			/*line tool.ergo:290:12*/ return nil, err_1
 		}
-		out = append(out, e)
+		/*line tool.ergo:290:12*/ out = append(out, v)
 	}
-	r.End(env.task)
-	return out, nil
+	/*line tool.ergo:290:12*/ r.End(env.task)
+	/*line tool.ergo:290:12*/ return out, nil
 }
+
+//line graph.go:176
 
 func ergo__WriteReachedOut(env *ergo__Env, wv json__text, v ergo__ReachedOut) json__text {
-	w := &wv
-	(w).sep()
-	(w).raw(string("{\"node\":"))
-	(w).stringBody(string(v.Node))
-	(w).raw(string(",\"kind\":"))
-	(w).stringBody(string(v.Kind))
-	(w).raw(string(",\"by\":"))
-	(w).stringBody(string(v.By))
-	(w).raw(string("}"))
-	(w).setComma(bool(true))
-	return wv
+	/*line tool.ergo:290:12*/ (&wv).sep()
+	/*line tool.ergo:290:12*/ (&wv).raw("{\"node\":")
+	/*line tool.ergo:290:12*/ (&wv).stringBody(string(v.Node))
+	/*line tool.ergo:290:12*/ (&wv).raw(",\"kind\":")
+	/*line tool.ergo:290:12*/ (&wv).stringBody(string(v.Kind))
+	/*line tool.ergo:290:12*/ (&wv).raw(",\"by\":")
+	/*line tool.ergo:290:12*/ (&wv).stringBody(string(v.By))
+	/*line tool.ergo:290:12*/ (&wv).raw("}")
+	/*line tool.ergo:290:12*/ (&wv).setComma(true)
+	/*line tool.ergo:290:12*/ return wv
 }
+
+//line graph.go:178
 
 func ergo__WriteSlice_12(env *ergo__Env, wv json__text, v []ergo__ReachedOut) json__text {
-	w := &wv
-	(w).sep()
-	(w).raw(string("["))
-	(w).setComma(bool(false))
-	_ = len(v)
-	for _, e := range v {
-		*w = ergo__WriteReachedOut(env, *w, e)
+	/*line tool.ergo:290:12*/ (&wv).sep()
+	/*line tool.ergo:290:12*/ (&wv).raw("[")
+	/*line tool.ergo:290:12*/ (&wv).setComma(false)
+	/*line tool.ergo:290:12*/ _ = len(v)
+	/*line tool.ergo:290:12*/ for _, e_1 := range v {
+		/*line tool.ergo:290:12*/ wv = ergo__WriteReachedOut(env, wv, e_1)
 	}
-	(w).raw(string("]"))
-	(w).setComma(bool(true))
-	return wv
+	/*line tool.ergo:290:12*/ (&wv).raw("]")
+	/*line tool.ergo:290:12*/ (&wv).setComma(true)
+	/*line tool.ergo:290:12*/ return wv
 }
+
+//line graph.go:180
 
 func ergo__ReadReachedOut(env *ergo__Env, r json__Reader_1) (ergo__ReachedOut, error) {
-	if err := (r).BeginObject(env); err != nil {
-		return *new(ergo__ReachedOut), err
+	/*line tool.ergo:290:12*/ err := r.BeginObject(env)
+	/*line tool.ergo:290:12*/ if err != nil {
+		/*line tool.ergo:290:12*/ return ergo__ReachedOut{}, err
 	}
-	var out ergo__ReachedOut
-	var seen, seen_1, seen_2 bool
-	for (r).More(env) {
-		switch (r).Key(env) {
+	/*line tool.ergo:290:12*/ var out ergo__ReachedOut
+	/*line tool.ergo:290:12*/ var seen bool
+	/*line tool.ergo:290:12*/ var seen_1 bool
+	/*line tool.ergo:290:12*/ var seen_2 bool
+	/*line tool.ergo:290:12*/ for r.More(env) {
+		/*line tool.ergo:290:12*/ switch r.Key(env) {
 		case "node":
-			raw, err_1 := (r).String(env)
-			if err_1 != nil {
-				return *new(ergo__ReachedOut), err_1
+			/*line tool.ergo:290:12*/ v, err_1 := r.String(env)
+			/*line tool.ergo:290:12*/ if err_1 != nil {
+				/*line tool.ergo:290:12*/ return ergo__ReachedOut{}, err_1
 			}
-			f := string(raw)
-			out.Node = f
-			seen = true
+			/*line tool.ergo:290:12*/ out.Node = string(v)
+			/*line tool.ergo:290:12*/ seen = true
 		case "kind":
-			raw_1, err_2 := (r).String(env)
-			if err_2 != nil {
-				return *new(ergo__ReachedOut), err_2
+			/*line tool.ergo:290:12*/ v_1, err_2 := r.String(env)
+			/*line tool.ergo:290:12*/ if err_2 != nil {
+				/*line tool.ergo:290:12*/ return ergo__ReachedOut{}, err_2
 			}
-			f_1 := string(raw_1)
-			out.Kind = f_1
-			seen_1 = true
+			/*line tool.ergo:290:12*/ out.Kind = string(v_1)
+			/*line tool.ergo:290:12*/ seen_1 = true
 		case "by":
-			raw_2, err_3 := (r).String(env)
-			if err_3 != nil {
-				return *new(ergo__ReachedOut), err_3
+			/*line tool.ergo:290:12*/ v_2, err_3 := r.String(env)
+			/*line tool.ergo:290:12*/ if err_3 != nil {
+				/*line tool.ergo:290:12*/ return ergo__ReachedOut{}, err_3
 			}
-			f_2 := string(raw_2)
-			out.By = f_2
-			seen_2 = true
+			/*line tool.ergo:290:12*/ out.By = string(v_2)
+			/*line tool.ergo:290:12*/ seen_2 = true
 		default:
-			(r).Skip(env)
+			/*line tool.ergo:290:12*/ r.Skip(env)
 		}
 	}
-	(r).End(env)
-	if !seen {
-		return *new(ergo__ReachedOut), ergo__WireMissingField{Path: (r).Path(env), Field: "node"}
+	/*line tool.ergo:290:12*/ r.End(env)
+	/*line tool.ergo:290:12*/ if !seen {
+		/*line tool.ergo:290:12*/ return ergo__ReachedOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "node"}
 	}
-	if !seen_1 {
-		return *new(ergo__ReachedOut), ergo__WireMissingField{Path: (r).Path(env), Field: "kind"}
+	/*line tool.ergo:290:12*/ if !seen_1 {
+		/*line tool.ergo:290:12*/ return ergo__ReachedOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "kind"}
 	}
-	if !seen_2 {
-		return *new(ergo__ReachedOut), ergo__WireMissingField{Path: (r).Path(env), Field: "by"}
+	/*line tool.ergo:290:12*/ if !seen_2 {
+		/*line tool.ergo:290:12*/ return ergo__ReachedOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "by"}
 	}
-	return out, nil
+	/*line tool.ergo:290:12*/ return out, nil
 }
+
+//line graph.go:182
 
 func ergo__ReadSlice_12(env *ergo__Env, r json__Reader_1) ([]ergo__ReachedOut, error) {
-	if err := (r).BeginList(env); err != nil {
-		return *new([]ergo__ReachedOut), err
+	/*line tool.ergo:290:12*/ err := r.BeginList(env)
+	/*line tool.ergo:290:12*/ if err != nil {
+		/*line tool.ergo:290:12*/ return nil, err
 	}
-	out := []ergo__ReachedOut{}
-	for (r).More(env) {
-		e, err_1 := ergo__ReadReachedOut(env, r)
-		if err_1 != nil {
-			return *new([]ergo__ReachedOut), err_1
+	/*line tool.ergo:290:12*/ out := []ergo__ReachedOut{}
+	/*line tool.ergo:290:12*/ for r.More(env) {
+		/*line tool.ergo:290:12*/ v, err_1 := ergo__ReadReachedOut(env, r)
+		/*line tool.ergo:290:12*/ if err_1 != nil {
+			/*line tool.ergo:290:12*/ return nil, err_1
 		}
-		out = append(out, e)
+		/*line tool.ergo:290:12*/ out = append(out, v)
 	}
-	(r).End(env)
-	return out, nil
+	/*line tool.ergo:290:12*/ r.End(env)
+	/*line tool.ergo:290:12*/ return out, nil
 }
+
+//line graph.go:184
 
 func ergo__ReadReachedOut_1(env *ergo__Env, r json__Stream) (ergo__ReachedOut, error) {
-	if err := (r).BeginObject(env); err != nil {
-		return *new(ergo__ReachedOut), err
+	/*line tool.ergo:290:12*/ err := r.BeginObject(env)
+	/*line tool.ergo:290:12*/ if err != nil {
+		/*line tool.ergo:290:12*/ return ergo__ReachedOut{}, err
 	}
-	var out ergo__ReachedOut
-	var seen, seen_1, seen_2 bool
-	for (r).More(env) {
-		switch (r).Key(env) {
+	/*line tool.ergo:290:12*/ var out ergo__ReachedOut
+	/*line tool.ergo:290:12*/ var seen bool
+	/*line tool.ergo:290:12*/ var seen_1 bool
+	/*line tool.ergo:290:12*/ var seen_2 bool
+	/*line tool.ergo:290:12*/ for r.More(env) {
+		/*line tool.ergo:290:12*/ switch r.Key(env) {
 		case "node":
-			raw, err_1 := (r).String(env)
-			if err_1 != nil {
-				return *new(ergo__ReachedOut), err_1
+			/*line tool.ergo:290:12*/ v, err_1 := r.String(env)
+			/*line tool.ergo:290:12*/ if err_1 != nil {
+				/*line tool.ergo:290:12*/ return ergo__ReachedOut{}, err_1
 			}
-			f := string(raw)
-			out.Node = f
-			seen = true
+			/*line tool.ergo:290:12*/ out.Node = string(v)
+			/*line tool.ergo:290:12*/ seen = true
 		case "kind":
-			raw_1, err_2 := (r).String(env)
-			if err_2 != nil {
-				return *new(ergo__ReachedOut), err_2
+			/*line tool.ergo:290:12*/ v_1, err_2 := r.String(env)
+			/*line tool.ergo:290:12*/ if err_2 != nil {
+				/*line tool.ergo:290:12*/ return ergo__ReachedOut{}, err_2
 			}
-			f_1 := string(raw_1)
-			out.Kind = f_1
-			seen_1 = true
+			/*line tool.ergo:290:12*/ out.Kind = string(v_1)
+			/*line tool.ergo:290:12*/ seen_1 = true
 		case "by":
-			raw_2, err_3 := (r).String(env)
-			if err_3 != nil {
-				return *new(ergo__ReachedOut), err_3
+			/*line tool.ergo:290:12*/ v_2, err_3 := r.String(env)
+			/*line tool.ergo:290:12*/ if err_3 != nil {
+				/*line tool.ergo:290:12*/ return ergo__ReachedOut{}, err_3
 			}
-			f_2 := string(raw_2)
-			out.By = f_2
-			seen_2 = true
+			/*line tool.ergo:290:12*/ out.By = string(v_2)
+			/*line tool.ergo:290:12*/ seen_2 = true
 		default:
-			(r).Skip(env)
+			/*line tool.ergo:290:12*/ r.Skip(env)
 		}
 	}
-	(r).End(env)
-	if !seen {
-		return *new(ergo__ReachedOut), ergo__WireMissingField{Path: (r).Path(env), Field: "node"}
+	/*line tool.ergo:290:12*/ r.End(env)
+	/*line tool.ergo:290:12*/ if !seen {
+		/*line tool.ergo:290:12*/ return ergo__ReachedOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "node"}
 	}
-	if !seen_1 {
-		return *new(ergo__ReachedOut), ergo__WireMissingField{Path: (r).Path(env), Field: "kind"}
+	/*line tool.ergo:290:12*/ if !seen_1 {
+		/*line tool.ergo:290:12*/ return ergo__ReachedOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "kind"}
 	}
-	if !seen_2 {
-		return *new(ergo__ReachedOut), ergo__WireMissingField{Path: (r).Path(env), Field: "by"}
+	/*line tool.ergo:290:12*/ if !seen_2 {
+		/*line tool.ergo:290:12*/ return ergo__ReachedOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "by"}
 	}
-	return out, nil
+	/*line tool.ergo:290:12*/ return out, nil
 }
+
+//line graph.go:186
 
 func ergo__ReadSlice_27(env *ergo__Env, r json__Stream) ([]ergo__ReachedOut, error) {
-	if err := (r).BeginList(env); err != nil {
+	/*line tool.ergo:290:12*/ err := r.BeginList(env)
+	/*line tool.ergo:290:12*/ if err != nil {
+		/*line tool.ergo:290:12*/ return nil, err
+	}
+	/*line tool.ergo:290:12*/ out := []ergo__ReachedOut{}
+	/*line tool.ergo:290:12*/ for r.More(env) {
+		/*line tool.ergo:290:12*/ v, err_1 := ergo__ReadReachedOut_1(env, r)
+		/*line tool.ergo:290:12*/ if err_1 != nil {
+			/*line tool.ergo:290:12*/ return nil, err_1
+		}
+		/*line tool.ergo:290:12*/ out = append(out, v)
+	}
+	/*line tool.ergo:290:12*/ r.End(env)
+	/*line tool.ergo:290:12*/ return out, nil
+}
+
+//line graph.go:188
+
+var ergo__Witness_2 = struct {
+	Enc     func(*ergo__Env, ergo__Writer, []ergo__ReachedOut) (struct{}, error)
+	Dec     func(*ergo__Env, ergo__Reader) ([]ergo__ReachedOut, error)
+	Direct0 func(*ergo__Env, json__text, []ergo__ReachedOut) json__text
+	Read0   func(*ergo__Env, json__Reader_1) ([]ergo__ReachedOut, error)
+	Read1   func(*ergo__Env, json__Stream) ([]ergo__ReachedOut, error)
+	Field   *struct {
+		Enc     func(*ergo__Env, ergo__Writer, []ergo__ReachedOut) (struct{}, error)
+		Dec     func(*ergo__Env, ergo__Reader) ([]ergo__ReachedOut, error)
+		Direct0 func(*ergo__Env, json__text, []ergo__ReachedOut) json__text
+		Read0   func(*ergo__Env, json__Reader_1) ([]ergo__ReachedOut, error)
+		Read1   func(*ergo__Env, json__Stream) ([]ergo__ReachedOut, error)
+		Absent  func([]ergo__ReachedOut) bool
+		Empty   []ergo__ReachedOut
+	}
+}{Enc: func(e *ergo__Env, w ergo__Writer, v []ergo__ReachedOut) (struct{}, error) {
+	ergo__EncodeSlice_12(e, w, v)
+	return struct{}{}, nil
+}, Dec: func(e_1 *ergo__Env, r_1 ergo__Reader) ([]ergo__ReachedOut, error) {
+	x, err := ergo__DecodeSlice_12(e_1, r_1)
+	if err != nil {
 		return *new([]ergo__ReachedOut), err
 	}
-	out := []ergo__ReachedOut{}
-	for (r).More(env) {
-		e, err_1 := ergo__ReadReachedOut_1(env, r)
-		if err_1 != nil {
-			return *new([]ergo__ReachedOut), err_1
-		}
-		out = append(out, e)
-	}
-	(r).End(env)
-	return out, nil
-}
+	return x, nil
+}, Direct0: ergo__WriteSlice_12, Read0: ergo__ReadSlice_12, Read1: ergo__ReadSlice_27, Field: nil}
 
 func ergo__EncodeHiddenOut(env *ergo__Env, w ergo__Writer, v ergo__HiddenOut) {
-	w.BeginObject(env.task, 5)
-	w.Key(env.task, "from")
-	w.String(env.task, string(v.From))
-	w.Key(env.task, "to")
-	w.String(env.task, string(v.To))
-	w.Key(env.task, "package")
-	w.String(env.task, string(v.Package))
-	w.Key(env.task, "via")
-	w.String(env.task, string(v.Via))
-	w.Key(env.task, "how")
-	w.String(env.task, string(v.How))
-	w.EndObject(env.task)
+	/*line tool.ergo:310:12*/ w.BeginObject(env.task, 5)
+	/*line tool.ergo:310:12*/ w.Key(env.task, "from")
+	/*line tool.ergo:310:12*/ w.String(env.task, string(v.From))
+	/*line tool.ergo:310:12*/ w.Key(env.task, "to")
+	/*line tool.ergo:310:12*/ w.String(env.task, string(v.To))
+	/*line tool.ergo:310:12*/ w.Key(env.task, "package")
+	/*line tool.ergo:310:12*/ w.String(env.task, string(v.Package))
+	/*line tool.ergo:310:12*/ w.Key(env.task, "via")
+	/*line tool.ergo:310:12*/ w.String(env.task, string(v.Via))
+	/*line tool.ergo:310:12*/ w.Key(env.task, "how")
+	/*line tool.ergo:310:12*/ w.String(env.task, string(v.How))
+	/*line tool.ergo:310:12*/ w.EndObject(env.task)
 }
+
+//line graph.go:216
 
 func ergo__EncodeSlice_11(env *ergo__Env, w ergo__Writer, v []ergo__HiddenOut) {
-	w.BeginList(env.task, len(v))
-	for _, e := range v {
-		ergo__EncodeHiddenOut(env, w, e)
+	/*line tool.ergo:310:12*/ w.BeginList(env.task, len(v))
+	/*line tool.ergo:310:12*/ for _, e_1 := range v {
+		/*line tool.ergo:310:12*/ ergo__EncodeHiddenOut(env, w, e_1)
 	}
-	w.EndList(env.task)
+	/*line tool.ergo:310:12*/ w.EndList(env.task)
 }
+
+//line graph.go:218
 
 func ergo__DecodeHiddenOut(env *ergo__Env, r ergo__Reader) (ergo__HiddenOut, error) {
-	if err := r.BeginObject(env.task); err != nil {
-		return *new(ergo__HiddenOut), err
+	/*line tool.ergo:310:12*/ err := r.BeginObject(env.task)
+	/*line tool.ergo:310:12*/ if err != nil {
+		/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, err
 	}
-	var out ergo__HiddenOut
-	var seen, seen_1, seen_2, seen_3, seen_4 bool
-	for r.More(env.task) {
-		switch r.Key(env.task) {
+	/*line tool.ergo:310:12*/ var out ergo__HiddenOut
+	/*line tool.ergo:310:12*/ var seen bool
+	/*line tool.ergo:310:12*/ var seen_1 bool
+	/*line tool.ergo:310:12*/ var seen_2 bool
+	/*line tool.ergo:310:12*/ var seen_3 bool
+	/*line tool.ergo:310:12*/ var seen_4 bool
+	/*line tool.ergo:310:12*/ for r.More(env.task) {
+		/*line tool.ergo:310:12*/ switch r.Key(env.task) {
 		case "from":
-			raw, err_1 := r.String(env.task)
-			if err_1 != nil {
-				return *new(ergo__HiddenOut), err_1
+			/*line tool.ergo:310:12*/ v, err_1 := r.String(env.task)
+			/*line tool.ergo:310:12*/ if err_1 != nil {
+				/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, err_1
 			}
-			f := string(raw)
-			out.From = f
-			seen = true
+			/*line tool.ergo:310:12*/ out.From = string(v)
+			/*line tool.ergo:310:12*/ seen = true
 		case "to":
-			raw_1, err_2 := r.String(env.task)
-			if err_2 != nil {
-				return *new(ergo__HiddenOut), err_2
+			/*line tool.ergo:310:12*/ v_1, err_2 := r.String(env.task)
+			/*line tool.ergo:310:12*/ if err_2 != nil {
+				/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, err_2
 			}
-			f_1 := string(raw_1)
-			out.To = f_1
-			seen_1 = true
+			/*line tool.ergo:310:12*/ out.To = string(v_1)
+			/*line tool.ergo:310:12*/ seen_1 = true
 		case "package":
-			raw_2, err_3 := r.String(env.task)
-			if err_3 != nil {
-				return *new(ergo__HiddenOut), err_3
+			/*line tool.ergo:310:12*/ v_2, err_3 := r.String(env.task)
+			/*line tool.ergo:310:12*/ if err_3 != nil {
+				/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, err_3
 			}
-			f_2 := string(raw_2)
-			out.Package = f_2
-			seen_2 = true
+			/*line tool.ergo:310:12*/ out.Package = string(v_2)
+			/*line tool.ergo:310:12*/ seen_2 = true
 		case "via":
-			raw_3, err_4 := r.String(env.task)
-			if err_4 != nil {
-				return *new(ergo__HiddenOut), err_4
+			/*line tool.ergo:310:12*/ v_3, err_4 := r.String(env.task)
+			/*line tool.ergo:310:12*/ if err_4 != nil {
+				/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, err_4
 			}
-			f_3 := string(raw_3)
-			out.Via = f_3
-			seen_3 = true
+			/*line tool.ergo:310:12*/ out.Via = string(v_3)
+			/*line tool.ergo:310:12*/ seen_3 = true
 		case "how":
-			raw_4, err_5 := r.String(env.task)
-			if err_5 != nil {
-				return *new(ergo__HiddenOut), err_5
+			/*line tool.ergo:310:12*/ v_4, err_5 := r.String(env.task)
+			/*line tool.ergo:310:12*/ if err_5 != nil {
+				/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, err_5
 			}
-			f_4 := string(raw_4)
-			out.How = f_4
-			seen_4 = true
+			/*line tool.ergo:310:12*/ out.How = string(v_4)
+			/*line tool.ergo:310:12*/ seen_4 = true
 		default:
-			r.Skip(env.task)
+			/*line tool.ergo:310:12*/ r.Skip(env.task)
 		}
 	}
-	r.End(env.task)
-	if !seen {
-		return *new(ergo__HiddenOut), ergo__WireMissingField{Path: r.Path(env.task), Field: "from"}
+	/*line tool.ergo:310:12*/ r.End(env.task)
+	/*line tool.ergo:310:12*/ if !seen {
+		/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "from"}
 	}
-	if !seen_1 {
-		return *new(ergo__HiddenOut), ergo__WireMissingField{Path: r.Path(env.task), Field: "to"}
+	/*line tool.ergo:310:12*/ if !seen_1 {
+		/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "to"}
 	}
-	if !seen_2 {
-		return *new(ergo__HiddenOut), ergo__WireMissingField{Path: r.Path(env.task), Field: "package"}
+	/*line tool.ergo:310:12*/ if !seen_2 {
+		/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "package"}
 	}
-	if !seen_3 {
-		return *new(ergo__HiddenOut), ergo__WireMissingField{Path: r.Path(env.task), Field: "via"}
+	/*line tool.ergo:310:12*/ if !seen_3 {
+		/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "via"}
 	}
-	if !seen_4 {
-		return *new(ergo__HiddenOut), ergo__WireMissingField{Path: r.Path(env.task), Field: "how"}
+	/*line tool.ergo:310:12*/ if !seen_4 {
+		/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "how"}
 	}
-	return out, nil
+	/*line tool.ergo:310:12*/ return out, nil
 }
+
+//line graph.go:220
 
 func ergo__DecodeSlice_11(env *ergo__Env, r ergo__Reader) ([]ergo__HiddenOut, error) {
-	if err := r.BeginList(env.task); err != nil {
-		return *new([]ergo__HiddenOut), err
+	/*line tool.ergo:310:12*/ err := r.BeginList(env.task)
+	/*line tool.ergo:310:12*/ if err != nil {
+		/*line tool.ergo:310:12*/ return nil, err
 	}
-	out := []ergo__HiddenOut{}
-	for r.More(env.task) {
-		e, err_1 := ergo__DecodeHiddenOut(env, r)
-		if err_1 != nil {
-			return *new([]ergo__HiddenOut), err_1
+	/*line tool.ergo:310:12*/ out := []ergo__HiddenOut{}
+	/*line tool.ergo:310:12*/ for r.More(env.task) {
+		/*line tool.ergo:310:12*/ v, err_1 := ergo__DecodeHiddenOut(env, r)
+		/*line tool.ergo:310:12*/ if err_1 != nil {
+			/*line tool.ergo:310:12*/ return nil, err_1
 		}
-		out = append(out, e)
+		/*line tool.ergo:310:12*/ out = append(out, v)
 	}
-	r.End(env.task)
-	return out, nil
+	/*line tool.ergo:310:12*/ r.End(env.task)
+	/*line tool.ergo:310:12*/ return out, nil
 }
+
+//line graph.go:222
 
 func ergo__WriteHiddenOut(env *ergo__Env, wv json__text, v ergo__HiddenOut) json__text {
-	w := &wv
-	(w).sep()
-	(w).raw(string("{\"from\":"))
-	(w).stringBody(string(v.From))
-	(w).raw(string(",\"to\":"))
-	(w).stringBody(string(v.To))
-	(w).raw(string(",\"package\":"))
-	(w).stringBody(string(v.Package))
-	(w).raw(string(",\"via\":"))
-	(w).stringBody(string(v.Via))
-	(w).raw(string(",\"how\":"))
-	(w).stringBody(string(v.How))
-	(w).raw(string("}"))
-	(w).setComma(bool(true))
-	return wv
+	/*line tool.ergo:310:12*/ (&wv).sep()
+	/*line tool.ergo:310:12*/ (&wv).raw("{\"from\":")
+	/*line tool.ergo:310:12*/ (&wv).stringBody(string(v.From))
+	/*line tool.ergo:310:12*/ (&wv).raw(",\"to\":")
+	/*line tool.ergo:310:12*/ (&wv).stringBody(string(v.To))
+	/*line tool.ergo:310:12*/ (&wv).raw(",\"package\":")
+	/*line tool.ergo:310:12*/ (&wv).stringBody(string(v.Package))
+	/*line tool.ergo:310:12*/ (&wv).raw(",\"via\":")
+	/*line tool.ergo:310:12*/ (&wv).stringBody(string(v.Via))
+	/*line tool.ergo:310:12*/ (&wv).raw(",\"how\":")
+	/*line tool.ergo:310:12*/ (&wv).stringBody(string(v.How))
+	/*line tool.ergo:310:12*/ (&wv).raw("}")
+	/*line tool.ergo:310:12*/ (&wv).setComma(true)
+	/*line tool.ergo:310:12*/ return wv
 }
+
+//line graph.go:224
 
 func ergo__WriteSlice_11(env *ergo__Env, wv json__text, v []ergo__HiddenOut) json__text {
-	w := &wv
-	(w).sep()
-	(w).raw(string("["))
-	(w).setComma(bool(false))
-	_ = len(v)
-	for _, e := range v {
-		*w = ergo__WriteHiddenOut(env, *w, e)
+	/*line tool.ergo:310:12*/ (&wv).sep()
+	/*line tool.ergo:310:12*/ (&wv).raw("[")
+	/*line tool.ergo:310:12*/ (&wv).setComma(false)
+	/*line tool.ergo:310:12*/ _ = len(v)
+	/*line tool.ergo:310:12*/ for _, e_1 := range v {
+		/*line tool.ergo:310:12*/ wv = ergo__WriteHiddenOut(env, wv, e_1)
 	}
-	(w).raw(string("]"))
-	(w).setComma(bool(true))
-	return wv
+	/*line tool.ergo:310:12*/ (&wv).raw("]")
+	/*line tool.ergo:310:12*/ (&wv).setComma(true)
+	/*line tool.ergo:310:12*/ return wv
 }
+
+//line graph.go:226
 
 func ergo__ReadHiddenOut(env *ergo__Env, r json__Reader_1) (ergo__HiddenOut, error) {
-	if err := (r).BeginObject(env); err != nil {
-		return *new(ergo__HiddenOut), err
+	/*line tool.ergo:310:12*/ err := r.BeginObject(env)
+	/*line tool.ergo:310:12*/ if err != nil {
+		/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, err
 	}
-	var out ergo__HiddenOut
-	var seen, seen_1, seen_2, seen_3, seen_4 bool
-	for (r).More(env) {
-		switch (r).Key(env) {
+	/*line tool.ergo:310:12*/ var out ergo__HiddenOut
+	/*line tool.ergo:310:12*/ var seen bool
+	/*line tool.ergo:310:12*/ var seen_1 bool
+	/*line tool.ergo:310:12*/ var seen_2 bool
+	/*line tool.ergo:310:12*/ var seen_3 bool
+	/*line tool.ergo:310:12*/ var seen_4 bool
+	/*line tool.ergo:310:12*/ for r.More(env) {
+		/*line tool.ergo:310:12*/ switch r.Key(env) {
 		case "from":
-			raw, err_1 := (r).String(env)
-			if err_1 != nil {
-				return *new(ergo__HiddenOut), err_1
+			/*line tool.ergo:310:12*/ v, err_1 := r.String(env)
+			/*line tool.ergo:310:12*/ if err_1 != nil {
+				/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, err_1
 			}
-			f := string(raw)
-			out.From = f
-			seen = true
+			/*line tool.ergo:310:12*/ out.From = string(v)
+			/*line tool.ergo:310:12*/ seen = true
 		case "to":
-			raw_1, err_2 := (r).String(env)
-			if err_2 != nil {
-				return *new(ergo__HiddenOut), err_2
+			/*line tool.ergo:310:12*/ v_1, err_2 := r.String(env)
+			/*line tool.ergo:310:12*/ if err_2 != nil {
+				/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, err_2
 			}
-			f_1 := string(raw_1)
-			out.To = f_1
-			seen_1 = true
+			/*line tool.ergo:310:12*/ out.To = string(v_1)
+			/*line tool.ergo:310:12*/ seen_1 = true
 		case "package":
-			raw_2, err_3 := (r).String(env)
-			if err_3 != nil {
-				return *new(ergo__HiddenOut), err_3
+			/*line tool.ergo:310:12*/ v_2, err_3 := r.String(env)
+			/*line tool.ergo:310:12*/ if err_3 != nil {
+				/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, err_3
 			}
-			f_2 := string(raw_2)
-			out.Package = f_2
-			seen_2 = true
+			/*line tool.ergo:310:12*/ out.Package = string(v_2)
+			/*line tool.ergo:310:12*/ seen_2 = true
 		case "via":
-			raw_3, err_4 := (r).String(env)
-			if err_4 != nil {
-				return *new(ergo__HiddenOut), err_4
+			/*line tool.ergo:310:12*/ v_3, err_4 := r.String(env)
+			/*line tool.ergo:310:12*/ if err_4 != nil {
+				/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, err_4
 			}
-			f_3 := string(raw_3)
-			out.Via = f_3
-			seen_3 = true
+			/*line tool.ergo:310:12*/ out.Via = string(v_3)
+			/*line tool.ergo:310:12*/ seen_3 = true
 		case "how":
-			raw_4, err_5 := (r).String(env)
-			if err_5 != nil {
-				return *new(ergo__HiddenOut), err_5
+			/*line tool.ergo:310:12*/ v_4, err_5 := r.String(env)
+			/*line tool.ergo:310:12*/ if err_5 != nil {
+				/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, err_5
 			}
-			f_4 := string(raw_4)
-			out.How = f_4
-			seen_4 = true
+			/*line tool.ergo:310:12*/ out.How = string(v_4)
+			/*line tool.ergo:310:12*/ seen_4 = true
 		default:
-			(r).Skip(env)
+			/*line tool.ergo:310:12*/ r.Skip(env)
 		}
 	}
-	(r).End(env)
-	if !seen {
-		return *new(ergo__HiddenOut), ergo__WireMissingField{Path: (r).Path(env), Field: "from"}
+	/*line tool.ergo:310:12*/ r.End(env)
+	/*line tool.ergo:310:12*/ if !seen {
+		/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "from"}
 	}
-	if !seen_1 {
-		return *new(ergo__HiddenOut), ergo__WireMissingField{Path: (r).Path(env), Field: "to"}
+	/*line tool.ergo:310:12*/ if !seen_1 {
+		/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "to"}
 	}
-	if !seen_2 {
-		return *new(ergo__HiddenOut), ergo__WireMissingField{Path: (r).Path(env), Field: "package"}
+	/*line tool.ergo:310:12*/ if !seen_2 {
+		/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "package"}
 	}
-	if !seen_3 {
-		return *new(ergo__HiddenOut), ergo__WireMissingField{Path: (r).Path(env), Field: "via"}
+	/*line tool.ergo:310:12*/ if !seen_3 {
+		/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "via"}
 	}
-	if !seen_4 {
-		return *new(ergo__HiddenOut), ergo__WireMissingField{Path: (r).Path(env), Field: "how"}
+	/*line tool.ergo:310:12*/ if !seen_4 {
+		/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "how"}
 	}
-	return out, nil
+	/*line tool.ergo:310:12*/ return out, nil
 }
+
+//line graph.go:228
 
 func ergo__ReadSlice_11(env *ergo__Env, r json__Reader_1) ([]ergo__HiddenOut, error) {
-	if err := (r).BeginList(env); err != nil {
-		return *new([]ergo__HiddenOut), err
+	/*line tool.ergo:310:12*/ err := r.BeginList(env)
+	/*line tool.ergo:310:12*/ if err != nil {
+		/*line tool.ergo:310:12*/ return nil, err
 	}
-	out := []ergo__HiddenOut{}
-	for (r).More(env) {
-		e, err_1 := ergo__ReadHiddenOut(env, r)
-		if err_1 != nil {
-			return *new([]ergo__HiddenOut), err_1
+	/*line tool.ergo:310:12*/ out := []ergo__HiddenOut{}
+	/*line tool.ergo:310:12*/ for r.More(env) {
+		/*line tool.ergo:310:12*/ v, err_1 := ergo__ReadHiddenOut(env, r)
+		/*line tool.ergo:310:12*/ if err_1 != nil {
+			/*line tool.ergo:310:12*/ return nil, err_1
 		}
-		out = append(out, e)
+		/*line tool.ergo:310:12*/ out = append(out, v)
 	}
-	(r).End(env)
-	return out, nil
+	/*line tool.ergo:310:12*/ r.End(env)
+	/*line tool.ergo:310:12*/ return out, nil
 }
+
+//line graph.go:230
 
 func ergo__ReadHiddenOut_1(env *ergo__Env, r json__Stream) (ergo__HiddenOut, error) {
-	if err := (r).BeginObject(env); err != nil {
-		return *new(ergo__HiddenOut), err
+	/*line tool.ergo:310:12*/ err := r.BeginObject(env)
+	/*line tool.ergo:310:12*/ if err != nil {
+		/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, err
 	}
-	var out ergo__HiddenOut
-	var seen, seen_1, seen_2, seen_3, seen_4 bool
-	for (r).More(env) {
-		switch (r).Key(env) {
+	/*line tool.ergo:310:12*/ var out ergo__HiddenOut
+	/*line tool.ergo:310:12*/ var seen bool
+	/*line tool.ergo:310:12*/ var seen_1 bool
+	/*line tool.ergo:310:12*/ var seen_2 bool
+	/*line tool.ergo:310:12*/ var seen_3 bool
+	/*line tool.ergo:310:12*/ var seen_4 bool
+	/*line tool.ergo:310:12*/ for r.More(env) {
+		/*line tool.ergo:310:12*/ switch r.Key(env) {
 		case "from":
-			raw, err_1 := (r).String(env)
-			if err_1 != nil {
-				return *new(ergo__HiddenOut), err_1
+			/*line tool.ergo:310:12*/ v, err_1 := r.String(env)
+			/*line tool.ergo:310:12*/ if err_1 != nil {
+				/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, err_1
 			}
-			f := string(raw)
-			out.From = f
-			seen = true
+			/*line tool.ergo:310:12*/ out.From = string(v)
+			/*line tool.ergo:310:12*/ seen = true
 		case "to":
-			raw_1, err_2 := (r).String(env)
-			if err_2 != nil {
-				return *new(ergo__HiddenOut), err_2
+			/*line tool.ergo:310:12*/ v_1, err_2 := r.String(env)
+			/*line tool.ergo:310:12*/ if err_2 != nil {
+				/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, err_2
 			}
-			f_1 := string(raw_1)
-			out.To = f_1
-			seen_1 = true
+			/*line tool.ergo:310:12*/ out.To = string(v_1)
+			/*line tool.ergo:310:12*/ seen_1 = true
 		case "package":
-			raw_2, err_3 := (r).String(env)
-			if err_3 != nil {
-				return *new(ergo__HiddenOut), err_3
+			/*line tool.ergo:310:12*/ v_2, err_3 := r.String(env)
+			/*line tool.ergo:310:12*/ if err_3 != nil {
+				/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, err_3
 			}
-			f_2 := string(raw_2)
-			out.Package = f_2
-			seen_2 = true
+			/*line tool.ergo:310:12*/ out.Package = string(v_2)
+			/*line tool.ergo:310:12*/ seen_2 = true
 		case "via":
-			raw_3, err_4 := (r).String(env)
-			if err_4 != nil {
-				return *new(ergo__HiddenOut), err_4
+			/*line tool.ergo:310:12*/ v_3, err_4 := r.String(env)
+			/*line tool.ergo:310:12*/ if err_4 != nil {
+				/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, err_4
 			}
-			f_3 := string(raw_3)
-			out.Via = f_3
-			seen_3 = true
+			/*line tool.ergo:310:12*/ out.Via = string(v_3)
+			/*line tool.ergo:310:12*/ seen_3 = true
 		case "how":
-			raw_4, err_5 := (r).String(env)
-			if err_5 != nil {
-				return *new(ergo__HiddenOut), err_5
+			/*line tool.ergo:310:12*/ v_4, err_5 := r.String(env)
+			/*line tool.ergo:310:12*/ if err_5 != nil {
+				/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, err_5
 			}
-			f_4 := string(raw_4)
-			out.How = f_4
-			seen_4 = true
+			/*line tool.ergo:310:12*/ out.How = string(v_4)
+			/*line tool.ergo:310:12*/ seen_4 = true
 		default:
-			(r).Skip(env)
+			/*line tool.ergo:310:12*/ r.Skip(env)
 		}
 	}
-	(r).End(env)
-	if !seen {
-		return *new(ergo__HiddenOut), ergo__WireMissingField{Path: (r).Path(env), Field: "from"}
+	/*line tool.ergo:310:12*/ r.End(env)
+	/*line tool.ergo:310:12*/ if !seen {
+		/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "from"}
 	}
-	if !seen_1 {
-		return *new(ergo__HiddenOut), ergo__WireMissingField{Path: (r).Path(env), Field: "to"}
+	/*line tool.ergo:310:12*/ if !seen_1 {
+		/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "to"}
 	}
-	if !seen_2 {
-		return *new(ergo__HiddenOut), ergo__WireMissingField{Path: (r).Path(env), Field: "package"}
+	/*line tool.ergo:310:12*/ if !seen_2 {
+		/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "package"}
 	}
-	if !seen_3 {
-		return *new(ergo__HiddenOut), ergo__WireMissingField{Path: (r).Path(env), Field: "via"}
+	/*line tool.ergo:310:12*/ if !seen_3 {
+		/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "via"}
 	}
-	if !seen_4 {
-		return *new(ergo__HiddenOut), ergo__WireMissingField{Path: (r).Path(env), Field: "how"}
+	/*line tool.ergo:310:12*/ if !seen_4 {
+		/*line tool.ergo:310:12*/ return ergo__HiddenOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "how"}
 	}
-	return out, nil
+	/*line tool.ergo:310:12*/ return out, nil
 }
+
+//line graph.go:232
 
 func ergo__ReadSlice_26(env *ergo__Env, r json__Stream) ([]ergo__HiddenOut, error) {
-	if err := (r).BeginList(env); err != nil {
+	/*line tool.ergo:310:12*/ err := r.BeginList(env)
+	/*line tool.ergo:310:12*/ if err != nil {
+		/*line tool.ergo:310:12*/ return nil, err
+	}
+	/*line tool.ergo:310:12*/ out := []ergo__HiddenOut{}
+	/*line tool.ergo:310:12*/ for r.More(env) {
+		/*line tool.ergo:310:12*/ v, err_1 := ergo__ReadHiddenOut_1(env, r)
+		/*line tool.ergo:310:12*/ if err_1 != nil {
+			/*line tool.ergo:310:12*/ return nil, err_1
+		}
+		/*line tool.ergo:310:12*/ out = append(out, v)
+	}
+	/*line tool.ergo:310:12*/ r.End(env)
+	/*line tool.ergo:310:12*/ return out, nil
+}
+
+//line graph.go:234
+
+var ergo__Witness_3 = struct {
+	Enc     func(*ergo__Env, ergo__Writer, []ergo__HiddenOut) (struct{}, error)
+	Dec     func(*ergo__Env, ergo__Reader) ([]ergo__HiddenOut, error)
+	Direct0 func(*ergo__Env, json__text, []ergo__HiddenOut) json__text
+	Read0   func(*ergo__Env, json__Reader_1) ([]ergo__HiddenOut, error)
+	Read1   func(*ergo__Env, json__Stream) ([]ergo__HiddenOut, error)
+	Field   *struct {
+		Enc     func(*ergo__Env, ergo__Writer, []ergo__HiddenOut) (struct{}, error)
+		Dec     func(*ergo__Env, ergo__Reader) ([]ergo__HiddenOut, error)
+		Direct0 func(*ergo__Env, json__text, []ergo__HiddenOut) json__text
+		Read0   func(*ergo__Env, json__Reader_1) ([]ergo__HiddenOut, error)
+		Read1   func(*ergo__Env, json__Stream) ([]ergo__HiddenOut, error)
+		Absent  func([]ergo__HiddenOut) bool
+		Empty   []ergo__HiddenOut
+	}
+}{Enc: func(e *ergo__Env, w ergo__Writer, v []ergo__HiddenOut) (struct{}, error) {
+	ergo__EncodeSlice_11(e, w, v)
+	return struct{}{}, nil
+}, Dec: func(e_1 *ergo__Env, r_1 ergo__Reader) ([]ergo__HiddenOut, error) {
+	x, err := ergo__DecodeSlice_11(e_1, r_1)
+	if err != nil {
 		return *new([]ergo__HiddenOut), err
 	}
-	out := []ergo__HiddenOut{}
-	for (r).More(env) {
-		e, err_1 := ergo__ReadHiddenOut_1(env, r)
-		if err_1 != nil {
-			return *new([]ergo__HiddenOut), err_1
-		}
-		out = append(out, e)
-	}
-	(r).End(env)
-	return out, nil
-}
+	return x, nil
+}, Direct0: ergo__WriteSlice_11, Read0: ergo__ReadSlice_11, Read1: ergo__ReadSlice_26, Field: nil}
 
 func ergo__EncodeSlice_1(env *ergo__Env, w ergo__Writer, v [][]string) {
-	w.BeginList(env.task, len(v))
-	for _, e := range v {
-		ergo__EncodeSlice_14(env, w, e)
+	/*line tool.ergo:325:12*/ w.BeginList(env.task, len(v))
+	/*line tool.ergo:325:12*/ for _, e_1 := range v {
+		/*line tool.ergo:325:12*/ ergo__EncodeSlice_14(env, w, e_1)
 	}
-	w.EndList(env.task)
+	/*line tool.ergo:325:12*/ w.EndList(env.task)
 }
+
+//line graph.go:262
 
 func ergo__DecodeSlice_1(env *ergo__Env, r ergo__Reader) ([][]string, error) {
-	if err := r.BeginList(env.task); err != nil {
-		return *new([][]string), err
+	/*line tool.ergo:325:12*/ err := r.BeginList(env.task)
+	/*line tool.ergo:325:12*/ if err != nil {
+		/*line tool.ergo:325:12*/ return nil, err
 	}
-	out := [][]string{}
-	for r.More(env.task) {
-		e, err_1 := ergo__DecodeSlice_14(env, r)
-		if err_1 != nil {
-			return *new([][]string), err_1
+	/*line tool.ergo:325:12*/ out := [][]string{}
+	/*line tool.ergo:325:12*/ for r.More(env.task) {
+		/*line tool.ergo:325:12*/ v, err_1 := ergo__DecodeSlice_14(env, r)
+		/*line tool.ergo:325:12*/ if err_1 != nil {
+			/*line tool.ergo:325:12*/ return nil, err_1
 		}
-		out = append(out, e)
+		/*line tool.ergo:325:12*/ out = append(out, v)
 	}
-	r.End(env.task)
-	return out, nil
+	/*line tool.ergo:325:12*/ r.End(env.task)
+	/*line tool.ergo:325:12*/ return out, nil
 }
+
+//line graph.go:264
 
 func ergo__WriteSlice_1(env *ergo__Env, wv json__text, v [][]string) json__text {
-	w := &wv
-	(w).sep()
-	(w).raw(string("["))
-	(w).setComma(bool(false))
-	_ = len(v)
-	for _, e := range v {
-		*w = ergo__WriteSlice_14(env, *w, e)
+	/*line tool.ergo:325:12*/ (&wv).sep()
+	/*line tool.ergo:325:12*/ (&wv).raw("[")
+	/*line tool.ergo:325:12*/ (&wv).setComma(false)
+	/*line tool.ergo:325:12*/ _ = len(v)
+	/*line tool.ergo:325:12*/ for _, e_1 := range v {
+		/*line tool.ergo:325:12*/ wv = ergo__WriteSlice_14(env, wv, e_1)
 	}
-	(w).raw(string("]"))
-	(w).setComma(bool(true))
-	return wv
+	/*line tool.ergo:325:12*/ (&wv).raw("]")
+	/*line tool.ergo:325:12*/ (&wv).setComma(true)
+	/*line tool.ergo:325:12*/ return wv
 }
+
+//line graph.go:266
 
 func ergo__ReadSlice_1(env *ergo__Env, r json__Reader_1) ([][]string, error) {
-	if err := (r).BeginList(env); err != nil {
-		return *new([][]string), err
+	/*line tool.ergo:325:12*/ err := r.BeginList(env)
+	/*line tool.ergo:325:12*/ if err != nil {
+		/*line tool.ergo:325:12*/ return nil, err
 	}
-	out := [][]string{}
-	for (r).More(env) {
-		e, err_1 := ergo__ReadSlice_14(env, r)
-		if err_1 != nil {
-			return *new([][]string), err_1
+	/*line tool.ergo:325:12*/ out := [][]string{}
+	/*line tool.ergo:325:12*/ for r.More(env) {
+		/*line tool.ergo:325:12*/ v, err_1 := ergo__ReadSlice_14(env, r)
+		/*line tool.ergo:325:12*/ if err_1 != nil {
+			/*line tool.ergo:325:12*/ return nil, err_1
 		}
-		out = append(out, e)
+		/*line tool.ergo:325:12*/ out = append(out, v)
 	}
-	(r).End(env)
-	return out, nil
+	/*line tool.ergo:325:12*/ r.End(env)
+	/*line tool.ergo:325:12*/ return out, nil
 }
+
+//line graph.go:268
 
 func ergo__ReadSlice_16(env *ergo__Env, r json__Stream) ([][]string, error) {
-	if err := (r).BeginList(env); err != nil {
+	/*line tool.ergo:325:12*/ err := r.BeginList(env)
+	/*line tool.ergo:325:12*/ if err != nil {
+		/*line tool.ergo:325:12*/ return nil, err
+	}
+	/*line tool.ergo:325:12*/ out := [][]string{}
+	/*line tool.ergo:325:12*/ for r.More(env) {
+		/*line tool.ergo:325:12*/ v, err_1 := ergo__ReadSlice_29(env, r)
+		/*line tool.ergo:325:12*/ if err_1 != nil {
+			/*line tool.ergo:325:12*/ return nil, err_1
+		}
+		/*line tool.ergo:325:12*/ out = append(out, v)
+	}
+	/*line tool.ergo:325:12*/ r.End(env)
+	/*line tool.ergo:325:12*/ return out, nil
+}
+
+//line graph.go:270
+
+var ergo__Witness_4 = struct {
+	Enc     func(*ergo__Env, ergo__Writer, [][]string) (struct{}, error)
+	Dec     func(*ergo__Env, ergo__Reader) ([][]string, error)
+	Direct0 func(*ergo__Env, json__text, [][]string) json__text
+	Read0   func(*ergo__Env, json__Reader_1) ([][]string, error)
+	Read1   func(*ergo__Env, json__Stream) ([][]string, error)
+	Field   *struct {
+		Enc     func(*ergo__Env, ergo__Writer, [][]string) (struct{}, error)
+		Dec     func(*ergo__Env, ergo__Reader) ([][]string, error)
+		Direct0 func(*ergo__Env, json__text, [][]string) json__text
+		Read0   func(*ergo__Env, json__Reader_1) ([][]string, error)
+		Read1   func(*ergo__Env, json__Stream) ([][]string, error)
+		Absent  func([][]string) bool
+		Empty   [][]string
+	}
+}{Enc: func(e *ergo__Env, w ergo__Writer, v [][]string) (struct{}, error) {
+	ergo__EncodeSlice_1(e, w, v)
+	return struct{}{}, nil
+}, Dec: func(e_1 *ergo__Env, r_1 ergo__Reader) ([][]string, error) {
+	x, err := ergo__DecodeSlice_1(e_1, r_1)
+	if err != nil {
 		return *new([][]string), err
 	}
-	out := [][]string{}
-	for (r).More(env) {
-		e, err_1 := ergo__ReadSlice_29(env, r)
-		if err_1 != nil {
-			return *new([][]string), err_1
-		}
-		out = append(out, e)
-	}
-	(r).End(env)
-	return out, nil
-}
+	return x, nil
+}, Direct0: ergo__WriteSlice_1, Read0: ergo__ReadSlice_1, Read1: ergo__ReadSlice_16, Field: nil}
 
 func ergo__EncodeFanOut(env *ergo__Env, w ergo__Writer, v ergo__FanOut) {
-	w.BeginObject(env.task, 3)
-	w.Key(env.task, "node")
-	w.String(env.task, string(v.Node))
-	w.Key(env.task, "in")
-	w.Int(env.task, int64(v.In))
-	w.Key(env.task, "out")
-	w.Int(env.task, int64(v.Out))
-	w.EndObject(env.task)
+	/*line tool.ergo:343:12*/ w.BeginObject(env.task, 3)
+	/*line tool.ergo:343:12*/ w.Key(env.task, "node")
+	/*line tool.ergo:343:12*/ w.String(env.task, string(v.Node))
+	/*line tool.ergo:343:12*/ w.Key(env.task, "in")
+	/*line tool.ergo:343:12*/ w.Int(env.task, int64(v.In))
+	/*line tool.ergo:343:12*/ w.Key(env.task, "out")
+	/*line tool.ergo:343:12*/ w.Int(env.task, int64(v.Out))
+	/*line tool.ergo:343:12*/ w.EndObject(env.task)
 }
+
+//line graph.go:298
 
 func ergo__EncodeSlice_10(env *ergo__Env, w ergo__Writer, v []ergo__FanOut) {
-	w.BeginList(env.task, len(v))
-	for _, e := range v {
-		ergo__EncodeFanOut(env, w, e)
+	/*line tool.ergo:343:12*/ w.BeginList(env.task, len(v))
+	/*line tool.ergo:343:12*/ for _, e_1 := range v {
+		/*line tool.ergo:343:12*/ ergo__EncodeFanOut(env, w, e_1)
 	}
-	w.EndList(env.task)
+	/*line tool.ergo:343:12*/ w.EndList(env.task)
 }
+
+//line graph.go:300
 
 func ergo__DecodeFanOut(env *ergo__Env, r ergo__Reader) (ergo__FanOut, error) {
-	if err := r.BeginObject(env.task); err != nil {
-		return *new(ergo__FanOut), err
+	/*line tool.ergo:343:12*/ err := r.BeginObject(env.task)
+	/*line tool.ergo:343:12*/ if err != nil {
+		/*line tool.ergo:343:12*/ return ergo__FanOut{}, err
 	}
-	var out ergo__FanOut
-	var seen, seen_1, seen_2 bool
-	for r.More(env.task) {
-		switch r.Key(env.task) {
+	/*line tool.ergo:343:12*/ var out ergo__FanOut
+	/*line tool.ergo:343:12*/ var seen bool
+	/*line tool.ergo:343:12*/ var seen_1 bool
+	/*line tool.ergo:343:12*/ var seen_2 bool
+	/*line tool.ergo:343:12*/ for r.More(env.task) {
+		/*line tool.ergo:343:12*/ switch r.Key(env.task) {
 		case "node":
-			raw, err_1 := r.String(env.task)
-			if err_1 != nil {
-				return *new(ergo__FanOut), err_1
+			/*line tool.ergo:343:12*/ v, err_1 := r.String(env.task)
+			/*line tool.ergo:343:12*/ if err_1 != nil {
+				/*line tool.ergo:343:12*/ return ergo__FanOut{}, err_1
 			}
-			f := string(raw)
-			out.Node = f
-			seen = true
+			/*line tool.ergo:343:12*/ out.Node = string(v)
+			/*line tool.ergo:343:12*/ seen = true
 		case "in":
-			raw_1, err_2 := r.Int(env.task)
-			if err_2 != nil {
-				return *new(ergo__FanOut), err_2
+			/*line tool.ergo:343:12*/ v_1, err_2 := r.Int(env.task)
+			/*line tool.ergo:343:12*/ if err_2 != nil {
+				/*line tool.ergo:343:12*/ return ergo__FanOut{}, err_2
 			}
-			f_1 := int(raw_1)
-			out.In = f_1
-			seen_1 = true
+			/*line tool.ergo:343:12*/ out.In = int(v_1)
+			/*line tool.ergo:343:12*/ seen_1 = true
 		case "out":
-			raw_2, err_3 := r.Int(env.task)
-			if err_3 != nil {
-				return *new(ergo__FanOut), err_3
+			/*line tool.ergo:343:12*/ v_2, err_3 := r.Int(env.task)
+			/*line tool.ergo:343:12*/ if err_3 != nil {
+				/*line tool.ergo:343:12*/ return ergo__FanOut{}, err_3
 			}
-			f_2 := int(raw_2)
-			out.Out = f_2
-			seen_2 = true
+			/*line tool.ergo:343:12*/ out.Out = int(v_2)
+			/*line tool.ergo:343:12*/ seen_2 = true
 		default:
-			r.Skip(env.task)
+			/*line tool.ergo:343:12*/ r.Skip(env.task)
 		}
 	}
-	r.End(env.task)
-	if !seen {
-		return *new(ergo__FanOut), ergo__WireMissingField{Path: r.Path(env.task), Field: "node"}
+	/*line tool.ergo:343:12*/ r.End(env.task)
+	/*line tool.ergo:343:12*/ if !seen {
+		/*line tool.ergo:343:12*/ return ergo__FanOut{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "node"}
 	}
-	if !seen_1 {
-		return *new(ergo__FanOut), ergo__WireMissingField{Path: r.Path(env.task), Field: "in"}
+	/*line tool.ergo:343:12*/ if !seen_1 {
+		/*line tool.ergo:343:12*/ return ergo__FanOut{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "in"}
 	}
-	if !seen_2 {
-		return *new(ergo__FanOut), ergo__WireMissingField{Path: r.Path(env.task), Field: "out"}
+	/*line tool.ergo:343:12*/ if !seen_2 {
+		/*line tool.ergo:343:12*/ return ergo__FanOut{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "out"}
 	}
-	return out, nil
+	/*line tool.ergo:343:12*/ return out, nil
 }
+
+//line graph.go:302
 
 func ergo__DecodeSlice_10(env *ergo__Env, r ergo__Reader) ([]ergo__FanOut, error) {
-	if err := r.BeginList(env.task); err != nil {
-		return *new([]ergo__FanOut), err
+	/*line tool.ergo:343:12*/ err := r.BeginList(env.task)
+	/*line tool.ergo:343:12*/ if err != nil {
+		/*line tool.ergo:343:12*/ return nil, err
 	}
-	out := []ergo__FanOut{}
-	for r.More(env.task) {
-		e, err_1 := ergo__DecodeFanOut(env, r)
-		if err_1 != nil {
-			return *new([]ergo__FanOut), err_1
+	/*line tool.ergo:343:12*/ out := []ergo__FanOut{}
+	/*line tool.ergo:343:12*/ for r.More(env.task) {
+		/*line tool.ergo:343:12*/ v, err_1 := ergo__DecodeFanOut(env, r)
+		/*line tool.ergo:343:12*/ if err_1 != nil {
+			/*line tool.ergo:343:12*/ return nil, err_1
 		}
-		out = append(out, e)
+		/*line tool.ergo:343:12*/ out = append(out, v)
 	}
-	r.End(env.task)
-	return out, nil
+	/*line tool.ergo:343:12*/ r.End(env.task)
+	/*line tool.ergo:343:12*/ return out, nil
 }
+
+//line graph.go:304
 
 func ergo__WriteFanOut(env *ergo__Env, wv json__text, v ergo__FanOut) json__text {
-	w := &wv
-	(w).sep()
-	(w).raw(string("{\"node\":"))
-	(w).stringBody(string(v.Node))
-	(w).raw(string(",\"in\":"))
-	(w).intBody(int64(v.In))
-	(w).raw(string(",\"out\":"))
-	(w).intBody(int64(v.Out))
-	(w).raw(string("}"))
-	(w).setComma(bool(true))
-	return wv
+	/*line tool.ergo:343:12*/ (&wv).sep()
+	/*line tool.ergo:343:12*/ (&wv).raw("{\"node\":")
+	/*line tool.ergo:343:12*/ (&wv).stringBody(string(v.Node))
+	/*line tool.ergo:343:12*/ (&wv).raw(",\"in\":")
+	/*line tool.ergo:343:12*/ (&wv).intBody(int64(v.In))
+	/*line tool.ergo:343:12*/ (&wv).raw(",\"out\":")
+	/*line tool.ergo:343:12*/ (&wv).intBody(int64(v.Out))
+	/*line tool.ergo:343:12*/ (&wv).raw("}")
+	/*line tool.ergo:343:12*/ (&wv).setComma(true)
+	/*line tool.ergo:343:12*/ return wv
 }
+
+//line graph.go:306
 
 func ergo__WriteSlice_10(env *ergo__Env, wv json__text, v []ergo__FanOut) json__text {
-	w := &wv
-	(w).sep()
-	(w).raw(string("["))
-	(w).setComma(bool(false))
-	_ = len(v)
-	for _, e := range v {
-		*w = ergo__WriteFanOut(env, *w, e)
+	/*line tool.ergo:343:12*/ (&wv).sep()
+	/*line tool.ergo:343:12*/ (&wv).raw("[")
+	/*line tool.ergo:343:12*/ (&wv).setComma(false)
+	/*line tool.ergo:343:12*/ _ = len(v)
+	/*line tool.ergo:343:12*/ for _, e_1 := range v {
+		/*line tool.ergo:343:12*/ wv = ergo__WriteFanOut(env, wv, e_1)
 	}
-	(w).raw(string("]"))
-	(w).setComma(bool(true))
-	return wv
+	/*line tool.ergo:343:12*/ (&wv).raw("]")
+	/*line tool.ergo:343:12*/ (&wv).setComma(true)
+	/*line tool.ergo:343:12*/ return wv
 }
+
+//line graph.go:308
 
 func ergo__ReadFanOut(env *ergo__Env, r json__Reader_1) (ergo__FanOut, error) {
-	if err := (r).BeginObject(env); err != nil {
-		return *new(ergo__FanOut), err
+	/*line tool.ergo:343:12*/ err := r.BeginObject(env)
+	/*line tool.ergo:343:12*/ if err != nil {
+		/*line tool.ergo:343:12*/ return ergo__FanOut{}, err
 	}
-	var out ergo__FanOut
-	var seen, seen_1, seen_2 bool
-	for (r).More(env) {
-		switch (r).Key(env) {
+	/*line tool.ergo:343:12*/ var out ergo__FanOut
+	/*line tool.ergo:343:12*/ var seen bool
+	/*line tool.ergo:343:12*/ var seen_1 bool
+	/*line tool.ergo:343:12*/ var seen_2 bool
+	/*line tool.ergo:343:12*/ for r.More(env) {
+		/*line tool.ergo:343:12*/ switch r.Key(env) {
 		case "node":
-			raw, err_1 := (r).String(env)
-			if err_1 != nil {
-				return *new(ergo__FanOut), err_1
+			/*line tool.ergo:343:12*/ v, err_1 := r.String(env)
+			/*line tool.ergo:343:12*/ if err_1 != nil {
+				/*line tool.ergo:343:12*/ return ergo__FanOut{}, err_1
 			}
-			f := string(raw)
-			out.Node = f
-			seen = true
+			/*line tool.ergo:343:12*/ out.Node = string(v)
+			/*line tool.ergo:343:12*/ seen = true
 		case "in":
-			raw_1, err_2 := (r).Int(env)
-			if err_2 != nil {
-				return *new(ergo__FanOut), err_2
+			/*line tool.ergo:343:12*/ v_1, err_2 := r.Int(env)
+			/*line tool.ergo:343:12*/ if err_2 != nil {
+				/*line tool.ergo:343:12*/ return ergo__FanOut{}, err_2
 			}
-			f_1 := int(raw_1)
-			out.In = f_1
-			seen_1 = true
+			/*line tool.ergo:343:12*/ out.In = int(v_1)
+			/*line tool.ergo:343:12*/ seen_1 = true
 		case "out":
-			raw_2, err_3 := (r).Int(env)
-			if err_3 != nil {
-				return *new(ergo__FanOut), err_3
+			/*line tool.ergo:343:12*/ v_2, err_3 := r.Int(env)
+			/*line tool.ergo:343:12*/ if err_3 != nil {
+				/*line tool.ergo:343:12*/ return ergo__FanOut{}, err_3
 			}
-			f_2 := int(raw_2)
-			out.Out = f_2
-			seen_2 = true
+			/*line tool.ergo:343:12*/ out.Out = int(v_2)
+			/*line tool.ergo:343:12*/ seen_2 = true
 		default:
-			(r).Skip(env)
+			/*line tool.ergo:343:12*/ r.Skip(env)
 		}
 	}
-	(r).End(env)
-	if !seen {
-		return *new(ergo__FanOut), ergo__WireMissingField{Path: (r).Path(env), Field: "node"}
+	/*line tool.ergo:343:12*/ r.End(env)
+	/*line tool.ergo:343:12*/ if !seen {
+		/*line tool.ergo:343:12*/ return ergo__FanOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "node"}
 	}
-	if !seen_1 {
-		return *new(ergo__FanOut), ergo__WireMissingField{Path: (r).Path(env), Field: "in"}
+	/*line tool.ergo:343:12*/ if !seen_1 {
+		/*line tool.ergo:343:12*/ return ergo__FanOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "in"}
 	}
-	if !seen_2 {
-		return *new(ergo__FanOut), ergo__WireMissingField{Path: (r).Path(env), Field: "out"}
+	/*line tool.ergo:343:12*/ if !seen_2 {
+		/*line tool.ergo:343:12*/ return ergo__FanOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "out"}
 	}
-	return out, nil
+	/*line tool.ergo:343:12*/ return out, nil
 }
+
+//line graph.go:310
 
 func ergo__ReadSlice_10(env *ergo__Env, r json__Reader_1) ([]ergo__FanOut, error) {
-	if err := (r).BeginList(env); err != nil {
-		return *new([]ergo__FanOut), err
+	/*line tool.ergo:343:12*/ err := r.BeginList(env)
+	/*line tool.ergo:343:12*/ if err != nil {
+		/*line tool.ergo:343:12*/ return nil, err
 	}
-	out := []ergo__FanOut{}
-	for (r).More(env) {
-		e, err_1 := ergo__ReadFanOut(env, r)
-		if err_1 != nil {
-			return *new([]ergo__FanOut), err_1
+	/*line tool.ergo:343:12*/ out := []ergo__FanOut{}
+	/*line tool.ergo:343:12*/ for r.More(env) {
+		/*line tool.ergo:343:12*/ v, err_1 := ergo__ReadFanOut(env, r)
+		/*line tool.ergo:343:12*/ if err_1 != nil {
+			/*line tool.ergo:343:12*/ return nil, err_1
 		}
-		out = append(out, e)
+		/*line tool.ergo:343:12*/ out = append(out, v)
 	}
-	(r).End(env)
-	return out, nil
+	/*line tool.ergo:343:12*/ r.End(env)
+	/*line tool.ergo:343:12*/ return out, nil
 }
+
+//line graph.go:312
 
 func ergo__ReadFanOut_1(env *ergo__Env, r json__Stream) (ergo__FanOut, error) {
-	if err := (r).BeginObject(env); err != nil {
-		return *new(ergo__FanOut), err
+	/*line tool.ergo:343:12*/ err := r.BeginObject(env)
+	/*line tool.ergo:343:12*/ if err != nil {
+		/*line tool.ergo:343:12*/ return ergo__FanOut{}, err
 	}
-	var out ergo__FanOut
-	var seen, seen_1, seen_2 bool
-	for (r).More(env) {
-		switch (r).Key(env) {
+	/*line tool.ergo:343:12*/ var out ergo__FanOut
+	/*line tool.ergo:343:12*/ var seen bool
+	/*line tool.ergo:343:12*/ var seen_1 bool
+	/*line tool.ergo:343:12*/ var seen_2 bool
+	/*line tool.ergo:343:12*/ for r.More(env) {
+		/*line tool.ergo:343:12*/ switch r.Key(env) {
 		case "node":
-			raw, err_1 := (r).String(env)
-			if err_1 != nil {
-				return *new(ergo__FanOut), err_1
+			/*line tool.ergo:343:12*/ v, err_1 := r.String(env)
+			/*line tool.ergo:343:12*/ if err_1 != nil {
+				/*line tool.ergo:343:12*/ return ergo__FanOut{}, err_1
 			}
-			f := string(raw)
-			out.Node = f
-			seen = true
+			/*line tool.ergo:343:12*/ out.Node = string(v)
+			/*line tool.ergo:343:12*/ seen = true
 		case "in":
-			raw_1, err_2 := (r).Int(env)
-			if err_2 != nil {
-				return *new(ergo__FanOut), err_2
+			/*line tool.ergo:343:12*/ v_1, err_2 := r.Int(env)
+			/*line tool.ergo:343:12*/ if err_2 != nil {
+				/*line tool.ergo:343:12*/ return ergo__FanOut{}, err_2
 			}
-			f_1 := int(raw_1)
-			out.In = f_1
-			seen_1 = true
+			/*line tool.ergo:343:12*/ out.In = int(v_1)
+			/*line tool.ergo:343:12*/ seen_1 = true
 		case "out":
-			raw_2, err_3 := (r).Int(env)
-			if err_3 != nil {
-				return *new(ergo__FanOut), err_3
+			/*line tool.ergo:343:12*/ v_2, err_3 := r.Int(env)
+			/*line tool.ergo:343:12*/ if err_3 != nil {
+				/*line tool.ergo:343:12*/ return ergo__FanOut{}, err_3
 			}
-			f_2 := int(raw_2)
-			out.Out = f_2
-			seen_2 = true
+			/*line tool.ergo:343:12*/ out.Out = int(v_2)
+			/*line tool.ergo:343:12*/ seen_2 = true
 		default:
-			(r).Skip(env)
+			/*line tool.ergo:343:12*/ r.Skip(env)
 		}
 	}
-	(r).End(env)
-	if !seen {
-		return *new(ergo__FanOut), ergo__WireMissingField{Path: (r).Path(env), Field: "node"}
+	/*line tool.ergo:343:12*/ r.End(env)
+	/*line tool.ergo:343:12*/ if !seen {
+		/*line tool.ergo:343:12*/ return ergo__FanOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "node"}
 	}
-	if !seen_1 {
-		return *new(ergo__FanOut), ergo__WireMissingField{Path: (r).Path(env), Field: "in"}
+	/*line tool.ergo:343:12*/ if !seen_1 {
+		/*line tool.ergo:343:12*/ return ergo__FanOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "in"}
 	}
-	if !seen_2 {
-		return *new(ergo__FanOut), ergo__WireMissingField{Path: (r).Path(env), Field: "out"}
+	/*line tool.ergo:343:12*/ if !seen_2 {
+		/*line tool.ergo:343:12*/ return ergo__FanOut{}, ergo__WireMissingField{Path: r.Path(env), Field: "out"}
 	}
-	return out, nil
+	/*line tool.ergo:343:12*/ return out, nil
 }
 
+//line graph.go:314
+
 func ergo__ReadSlice_25(env *ergo__Env, r json__Stream) ([]ergo__FanOut, error) {
-	if err := (r).BeginList(env); err != nil {
+	/*line tool.ergo:343:12*/ err := r.BeginList(env)
+	/*line tool.ergo:343:12*/ if err != nil {
+		/*line tool.ergo:343:12*/ return nil, err
+	}
+	/*line tool.ergo:343:12*/ out := []ergo__FanOut{}
+	/*line tool.ergo:343:12*/ for r.More(env) {
+		/*line tool.ergo:343:12*/ v, err_1 := ergo__ReadFanOut_1(env, r)
+		/*line tool.ergo:343:12*/ if err_1 != nil {
+			/*line tool.ergo:343:12*/ return nil, err_1
+		}
+		/*line tool.ergo:343:12*/ out = append(out, v)
+	}
+	/*line tool.ergo:343:12*/ r.End(env)
+	/*line tool.ergo:343:12*/ return out, nil
+}
+
+//line graph.go:316
+
+var ergo__Witness_5 = struct {
+	Enc     func(*ergo__Env, ergo__Writer, []ergo__FanOut) (struct{}, error)
+	Dec     func(*ergo__Env, ergo__Reader) ([]ergo__FanOut, error)
+	Direct0 func(*ergo__Env, json__text, []ergo__FanOut) json__text
+	Read0   func(*ergo__Env, json__Reader_1) ([]ergo__FanOut, error)
+	Read1   func(*ergo__Env, json__Stream) ([]ergo__FanOut, error)
+	Field   *struct {
+		Enc     func(*ergo__Env, ergo__Writer, []ergo__FanOut) (struct{}, error)
+		Dec     func(*ergo__Env, ergo__Reader) ([]ergo__FanOut, error)
+		Direct0 func(*ergo__Env, json__text, []ergo__FanOut) json__text
+		Read0   func(*ergo__Env, json__Reader_1) ([]ergo__FanOut, error)
+		Read1   func(*ergo__Env, json__Stream) ([]ergo__FanOut, error)
+		Absent  func([]ergo__FanOut) bool
+		Empty   []ergo__FanOut
+	}
+}{Enc: func(e *ergo__Env, w ergo__Writer, v []ergo__FanOut) (struct{}, error) {
+	ergo__EncodeSlice_10(e, w, v)
+	return struct{}{}, nil
+}, Dec: func(e_1 *ergo__Env, r_1 ergo__Reader) ([]ergo__FanOut, error) {
+	x, err := ergo__DecodeSlice_10(e_1, r_1)
+	if err != nil {
 		return *new([]ergo__FanOut), err
 	}
-	out := []ergo__FanOut{}
-	for (r).More(env) {
-		e, err_1 := ergo__ReadFanOut_1(env, r)
-		if err_1 != nil {
-			return *new([]ergo__FanOut), err_1
-		}
-		out = append(out, e)
+	return x, nil
+}, Direct0: ergo__WriteSlice_10, Read0: ergo__ReadSlice_10, Read1: ergo__ReadSlice_25, Field: nil}
+
+var ergo__Witness_6 = struct {
+	Enc     func(*ergo__Env, ergo__Writer, []ergo__StepOut) (struct{}, error)
+	Dec     func(*ergo__Env, ergo__Reader) ([]ergo__StepOut, error)
+	Direct0 func(*ergo__Env, json__text, []ergo__StepOut) json__text
+	Read0   func(*ergo__Env, json__Reader_1) ([]ergo__StepOut, error)
+	Read1   func(*ergo__Env, json__Stream) ([]ergo__StepOut, error)
+	Field   *struct {
+		Enc     func(*ergo__Env, ergo__Writer, []ergo__StepOut) (struct{}, error)
+		Dec     func(*ergo__Env, ergo__Reader) ([]ergo__StepOut, error)
+		Direct0 func(*ergo__Env, json__text, []ergo__StepOut) json__text
+		Read0   func(*ergo__Env, json__Reader_1) ([]ergo__StepOut, error)
+		Read1   func(*ergo__Env, json__Stream) ([]ergo__StepOut, error)
+		Absent  func([]ergo__StepOut) bool
+		Empty   []ergo__StepOut
 	}
-	(r).End(env)
-	return out, nil
+}{Enc: func(e *ergo__Env, w ergo__Writer, v []ergo__StepOut) (struct{}, error) {
+	ergo__EncodeSlice_13(e, w, v)
+	return struct{}{}, nil
+}, Dec: func(e_1 *ergo__Env, r_1 ergo__Reader) ([]ergo__StepOut, error) {
+	x, err := ergo__DecodeSlice_13(e_1, r_1)
+	if err != nil {
+		return *new([]ergo__StepOut), err
+	}
+	return x, nil
+}, Direct0: ergo__WriteSlice_13, Read0: ergo__ReadSlice_13, Read1: ergo__ReadSlice_28, Field: nil}
+
+type codegraph__BadRows struct {
+	Reason string
+}
+
+func (e codegraph__BadRows) Error() string {
+	return "BadRows" + ergo__textcodegraph__BadRows(e)
 }
 
 type codegraph__Rows struct {
@@ -1473,1234 +1796,1259 @@ type codegraph__Rows struct {
 }
 
 func ergo__EncodeNodeRow(env *ergo__Env, w ergo__Writer, v codegraph__NodeRow) {
-	w.BeginObject(env.task, 11)
-	w.Key(env.task, "id")
-	w.Int(env.task, int64(v.Id))
-	w.Key(env.task, "kind")
-	w.String(env.task, string(v.Kind))
-	w.Key(env.task, "sub")
-	w.String(env.task, string(v.Sub))
-	w.Key(env.task, "parent")
-	w.Int(env.task, int64(v.Parent))
-	w.Key(env.task, "name")
-	w.String(env.task, string(v.Name))
-	w.Key(env.task, "digest")
-	w.String(env.task, string(v.Digest))
-	w.Key(env.task, "subject")
-	w.Int(env.task, int64(v.Subject))
-	w.Key(env.task, "file")
-	w.Int(env.task, int64(v.File))
-	w.Key(env.task, "offset")
-	w.Int(env.task, int64(v.Offset))
-	w.Key(env.task, "line")
-	w.Int(env.task, int64(v.Line))
-	w.Key(env.task, "column")
-	w.Int(env.task, int64(v.Column))
-	w.EndObject(env.task)
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.BeginObject(env.task, 11)
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Key(env.task, "id")
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Int(env.task, int64(v.Id))
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Key(env.task, "kind")
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.String(env.task, string(v.Kind))
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Key(env.task, "sub")
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.String(env.task, string(v.Sub))
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Key(env.task, "parent")
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Int(env.task, int64(v.Parent))
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Key(env.task, "name")
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.String(env.task, string(v.Name))
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Key(env.task, "digest")
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.String(env.task, string(v.Digest))
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Key(env.task, "subject")
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Int(env.task, int64(v.Subject))
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Key(env.task, "file")
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Int(env.task, int64(v.File))
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Key(env.task, "offset")
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Int(env.task, int64(v.Offset))
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Key(env.task, "line")
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Int(env.task, int64(v.Line))
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Key(env.task, "column")
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Int(env.task, int64(v.Column))
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.EndObject(env.task)
 }
+
+//line graph.go:384
 
 func ergo__EncodeSlice_3(env *ergo__Env, w ergo__Writer, v []codegraph__NodeRow) {
-	w.BeginList(env.task, len(v))
-	for _, e := range v {
-		ergo__EncodeNodeRow(env, w, e)
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.BeginList(env.task, len(v))
+	/*line std/codegraph/codegraph.ergo:70:9*/ for _, e_1 := range v {
+		/*line std/codegraph/codegraph.ergo:70:9*/ ergo__EncodeNodeRow(env, w, e_1)
 	}
-	w.EndList(env.task)
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.EndList(env.task)
 }
+
+//line graph.go:386
 
 func ergo__EncodeEdgeRow(env *ergo__Env, w ergo__Writer, v codegraph__EdgeRow) {
-	w.BeginObject(env.task, 8)
-	w.Key(env.task, "kind")
-	w.String(env.task, string(v.Kind))
-	w.Key(env.task, "how")
-	w.String(env.task, string(v.How))
-	w.Key(env.task, "from")
-	w.Int(env.task, int64(v.From))
-	w.Key(env.task, "to")
-	w.Int(env.task, int64(v.To))
-	w.Key(env.task, "file")
-	w.Int(env.task, int64(v.File))
-	w.Key(env.task, "offset")
-	w.Int(env.task, int64(v.Offset))
-	w.Key(env.task, "line")
-	w.Int(env.task, int64(v.Line))
-	w.Key(env.task, "column")
-	w.Int(env.task, int64(v.Column))
-	w.EndObject(env.task)
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.BeginObject(env.task, 8)
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Key(env.task, "kind")
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.String(env.task, string(v.Kind))
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Key(env.task, "how")
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.String(env.task, string(v.How))
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Key(env.task, "from")
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Int(env.task, int64(v.From))
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Key(env.task, "to")
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Int(env.task, int64(v.To))
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Key(env.task, "file")
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Int(env.task, int64(v.File))
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Key(env.task, "offset")
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Int(env.task, int64(v.Offset))
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Key(env.task, "line")
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Int(env.task, int64(v.Line))
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Key(env.task, "column")
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Int(env.task, int64(v.Column))
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.EndObject(env.task)
 }
+
+//line graph.go:388
 
 func ergo__EncodeSlice_2(env *ergo__Env, w ergo__Writer, v []codegraph__EdgeRow) {
-	w.BeginList(env.task, len(v))
-	for _, e := range v {
-		ergo__EncodeEdgeRow(env, w, e)
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.BeginList(env.task, len(v))
+	/*line std/codegraph/codegraph.ergo:70:9*/ for _, e_1 := range v {
+		/*line std/codegraph/codegraph.ergo:70:9*/ ergo__EncodeEdgeRow(env, w, e_1)
 	}
-	w.EndList(env.task)
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.EndList(env.task)
 }
+
+//line graph.go:390
 
 func ergo__EncodeRows(env *ergo__Env, w ergo__Writer, v codegraph__Rows) {
-	w.BeginObject(env.task, 3)
-	w.Key(env.task, "version")
-	w.Int(env.task, int64(v.Version))
-	w.Key(env.task, "nodes")
-	ergo__EncodeSlice_3(env, w, v.Nodes)
-	w.Key(env.task, "edges")
-	ergo__EncodeSlice_2(env, w, v.Edges)
-	w.EndObject(env.task)
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.BeginObject(env.task, 3)
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Key(env.task, "version")
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Int(env.task, int64(v.Version))
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Key(env.task, "nodes")
+	/*line std/codegraph/codegraph.ergo:70:9*/ ergo__EncodeSlice_3(env, w, v.Nodes)
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.Key(env.task, "edges")
+	/*line std/codegraph/codegraph.ergo:70:9*/ ergo__EncodeSlice_2(env, w, v.Edges)
+	/*line std/codegraph/codegraph.ergo:70:9*/ w.EndObject(env.task)
 }
+
+//line graph.go:392
 
 func ergo__DecodeNodeRow(env *ergo__Env, r ergo__Reader) (codegraph__NodeRow, error) {
-	if err := r.BeginObject(env.task); err != nil {
-		return *new(codegraph__NodeRow), err
+	/*line std/codegraph/codegraph.ergo:70:9*/ err := r.BeginObject(env.task)
+	/*line std/codegraph/codegraph.ergo:70:9*/ if err != nil {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err
 	}
-	var out codegraph__NodeRow
-	var seen, seen_1, seen_2, seen_3, seen_4, seen_5, seen_6, seen_7, seen_8, seen_9, seen_10 bool
-	for r.More(env.task) {
-		switch r.Key(env.task) {
+	/*line std/codegraph/codegraph.ergo:70:9*/ var out codegraph__NodeRow
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_1 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_2 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_3 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_4 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_5 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_6 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_7 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_8 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_9 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_10 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ for r.More(env.task) {
+		/*line std/codegraph/codegraph.ergo:70:9*/ switch r.Key(env.task) {
 		case "id":
-			raw, err_1 := r.Int(env.task)
-			if err_1 != nil {
-				return *new(codegraph__NodeRow), err_1
+			/*line std/codegraph/codegraph.ergo:70:9*/ v, err_1 := r.Int(env.task)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_1 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_1
 			}
-			f := int(raw)
-			out.Id = f
-			seen = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Id = int(v)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen = true
 		case "kind":
-			raw_1, err_2 := r.String(env.task)
-			if err_2 != nil {
-				return *new(codegraph__NodeRow), err_2
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_1, err_2 := r.String(env.task)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_2 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_2
 			}
-			f_1 := string(raw_1)
-			out.Kind = f_1
-			seen_1 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Kind = string(v_1)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_1 = true
 		case "sub":
-			raw_2, err_3 := r.String(env.task)
-			if err_3 != nil {
-				return *new(codegraph__NodeRow), err_3
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_2, err_3 := r.String(env.task)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_3 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_3
 			}
-			f_2 := string(raw_2)
-			out.Sub = f_2
-			seen_2 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Sub = string(v_2)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_2 = true
 		case "parent":
-			raw_3, err_4 := r.Int(env.task)
-			if err_4 != nil {
-				return *new(codegraph__NodeRow), err_4
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_3, err_4 := r.Int(env.task)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_4 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_4
 			}
-			f_3 := int(raw_3)
-			out.Parent = f_3
-			seen_3 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Parent = int(v_3)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_3 = true
 		case "name":
-			raw_4, err_5 := r.String(env.task)
-			if err_5 != nil {
-				return *new(codegraph__NodeRow), err_5
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_4, err_5 := r.String(env.task)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_5 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_5
 			}
-			f_4 := string(raw_4)
-			out.Name = f_4
-			seen_4 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Name = string(v_4)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_4 = true
 		case "digest":
-			raw_5, err_6 := r.String(env.task)
-			if err_6 != nil {
-				return *new(codegraph__NodeRow), err_6
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_5, err_6 := r.String(env.task)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_6 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_6
 			}
-			f_5 := string(raw_5)
-			out.Digest = f_5
-			seen_5 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Digest = string(v_5)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_5 = true
 		case "subject":
-			raw_6, err_7 := r.Int(env.task)
-			if err_7 != nil {
-				return *new(codegraph__NodeRow), err_7
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_6, err_7 := r.Int(env.task)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_7 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_7
 			}
-			f_6 := int(raw_6)
-			out.Subject = f_6
-			seen_6 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Subject = int(v_6)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_6 = true
 		case "file":
-			raw_7, err_8 := r.Int(env.task)
-			if err_8 != nil {
-				return *new(codegraph__NodeRow), err_8
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_7, err_8 := r.Int(env.task)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_8 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_8
 			}
-			f_7 := int(raw_7)
-			out.File = f_7
-			seen_7 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.File = int(v_7)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_7 = true
 		case "offset":
-			raw_8, err_9 := r.Int(env.task)
-			if err_9 != nil {
-				return *new(codegraph__NodeRow), err_9
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_8, err_9 := r.Int(env.task)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_9 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_9
 			}
-			f_8 := int(raw_8)
-			out.Offset = f_8
-			seen_8 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Offset = int(v_8)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_8 = true
 		case "line":
-			raw_9, err_10 := r.Int(env.task)
-			if err_10 != nil {
-				return *new(codegraph__NodeRow), err_10
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_9, err_10 := r.Int(env.task)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_10 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_10
 			}
-			f_9 := int(raw_9)
-			out.Line = f_9
-			seen_9 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Line = int(v_9)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_9 = true
 		case "column":
-			raw_10, err_11 := r.Int(env.task)
-			if err_11 != nil {
-				return *new(codegraph__NodeRow), err_11
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_10, err_11 := r.Int(env.task)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_11 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_11
 			}
-			f_10 := int(raw_10)
-			out.Column = f_10
-			seen_10 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Column = int(v_10)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_10 = true
 		default:
-			r.Skip(env.task)
+			/*line std/codegraph/codegraph.ergo:70:9*/ r.Skip(env.task)
 		}
 	}
-	r.End(env.task)
-	if !seen {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: r.Path(env.task), Field: "id"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ r.End(env.task)
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "id"}
 	}
-	if !seen_1 {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: r.Path(env.task), Field: "kind"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_1 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "kind"}
 	}
-	if !seen_2 {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: r.Path(env.task), Field: "sub"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_2 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "sub"}
 	}
-	if !seen_3 {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: r.Path(env.task), Field: "parent"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_3 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "parent"}
 	}
-	if !seen_4 {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: r.Path(env.task), Field: "name"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_4 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "name"}
 	}
-	if !seen_5 {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: r.Path(env.task), Field: "digest"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_5 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "digest"}
 	}
-	if !seen_6 {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: r.Path(env.task), Field: "subject"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_6 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "subject"}
 	}
-	if !seen_7 {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: r.Path(env.task), Field: "file"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_7 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "file"}
 	}
-	if !seen_8 {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: r.Path(env.task), Field: "offset"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_8 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "offset"}
 	}
-	if !seen_9 {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: r.Path(env.task), Field: "line"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_9 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "line"}
 	}
-	if !seen_10 {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: r.Path(env.task), Field: "column"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_10 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "column"}
 	}
-	return out, nil
+	/*line std/codegraph/codegraph.ergo:70:9*/ return out, nil
 }
+
+//line graph.go:394
 
 func ergo__DecodeSlice_3(env *ergo__Env, r ergo__Reader) ([]codegraph__NodeRow, error) {
-	if err := r.BeginList(env.task); err != nil {
-		return *new([]codegraph__NodeRow), err
+	/*line std/codegraph/codegraph.ergo:70:9*/ err := r.BeginList(env.task)
+	/*line std/codegraph/codegraph.ergo:70:9*/ if err != nil {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return nil, err
 	}
-	out := []codegraph__NodeRow{}
-	for r.More(env.task) {
-		e, err_1 := ergo__DecodeNodeRow(env, r)
-		if err_1 != nil {
-			return *new([]codegraph__NodeRow), err_1
+	/*line std/codegraph/codegraph.ergo:70:9*/ out := []codegraph__NodeRow{}
+	/*line std/codegraph/codegraph.ergo:70:9*/ for r.More(env.task) {
+		/*line std/codegraph/codegraph.ergo:70:9*/ v, err_1 := ergo__DecodeNodeRow(env, r)
+		/*line std/codegraph/codegraph.ergo:70:9*/ if err_1 != nil {
+			/*line std/codegraph/codegraph.ergo:70:9*/ return nil, err_1
 		}
-		out = append(out, e)
+		/*line std/codegraph/codegraph.ergo:70:9*/ out = append(out, v)
 	}
-	r.End(env.task)
-	return out, nil
+	/*line std/codegraph/codegraph.ergo:70:9*/ r.End(env.task)
+	/*line std/codegraph/codegraph.ergo:70:9*/ return out, nil
 }
+
+//line graph.go:396
 
 func ergo__DecodeEdgeRow(env *ergo__Env, r ergo__Reader) (codegraph__EdgeRow, error) {
-	if err := r.BeginObject(env.task); err != nil {
-		return *new(codegraph__EdgeRow), err
+	/*line std/codegraph/codegraph.ergo:70:9*/ err := r.BeginObject(env.task)
+	/*line std/codegraph/codegraph.ergo:70:9*/ if err != nil {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, err
 	}
-	var out codegraph__EdgeRow
-	var seen, seen_1, seen_2, seen_3, seen_4, seen_5, seen_6, seen_7 bool
-	for r.More(env.task) {
-		switch r.Key(env.task) {
+	/*line std/codegraph/codegraph.ergo:70:9*/ var out codegraph__EdgeRow
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_1 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_2 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_3 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_4 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_5 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_6 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_7 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ for r.More(env.task) {
+		/*line std/codegraph/codegraph.ergo:70:9*/ switch r.Key(env.task) {
 		case "kind":
-			raw, err_1 := r.String(env.task)
-			if err_1 != nil {
-				return *new(codegraph__EdgeRow), err_1
+			/*line std/codegraph/codegraph.ergo:70:9*/ v, err_1 := r.String(env.task)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_1 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, err_1
 			}
-			f := string(raw)
-			out.Kind = f
-			seen = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Kind = string(v)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen = true
 		case "how":
-			raw_1, err_2 := r.String(env.task)
-			if err_2 != nil {
-				return *new(codegraph__EdgeRow), err_2
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_1, err_2 := r.String(env.task)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_2 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, err_2
 			}
-			f_1 := string(raw_1)
-			out.How = f_1
-			seen_1 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.How = string(v_1)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_1 = true
 		case "from":
-			raw_2, err_3 := r.Int(env.task)
-			if err_3 != nil {
-				return *new(codegraph__EdgeRow), err_3
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_2, err_3 := r.Int(env.task)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_3 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, err_3
 			}
-			f_2 := int(raw_2)
-			out.From = f_2
-			seen_2 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.From = int(v_2)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_2 = true
 		case "to":
-			raw_3, err_4 := r.Int(env.task)
-			if err_4 != nil {
-				return *new(codegraph__EdgeRow), err_4
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_3, err_4 := r.Int(env.task)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_4 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, err_4
 			}
-			f_3 := int(raw_3)
-			out.To = f_3
-			seen_3 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.To = int(v_3)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_3 = true
 		case "file":
-			raw_4, err_5 := r.Int(env.task)
-			if err_5 != nil {
-				return *new(codegraph__EdgeRow), err_5
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_4, err_5 := r.Int(env.task)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_5 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, err_5
 			}
-			f_4 := int(raw_4)
-			out.File = f_4
-			seen_4 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.File = int(v_4)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_4 = true
 		case "offset":
-			raw_5, err_6 := r.Int(env.task)
-			if err_6 != nil {
-				return *new(codegraph__EdgeRow), err_6
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_5, err_6 := r.Int(env.task)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_6 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, err_6
 			}
-			f_5 := int(raw_5)
-			out.Offset = f_5
-			seen_5 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Offset = int(v_5)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_5 = true
 		case "line":
-			raw_6, err_7 := r.Int(env.task)
-			if err_7 != nil {
-				return *new(codegraph__EdgeRow), err_7
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_6, err_7 := r.Int(env.task)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_7 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, err_7
 			}
-			f_6 := int(raw_6)
-			out.Line = f_6
-			seen_6 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Line = int(v_6)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_6 = true
 		case "column":
-			raw_7, err_8 := r.Int(env.task)
-			if err_8 != nil {
-				return *new(codegraph__EdgeRow), err_8
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_7, err_8 := r.Int(env.task)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_8 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, err_8
 			}
-			f_7 := int(raw_7)
-			out.Column = f_7
-			seen_7 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Column = int(v_7)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_7 = true
 		default:
-			r.Skip(env.task)
+			/*line std/codegraph/codegraph.ergo:70:9*/ r.Skip(env.task)
 		}
 	}
-	r.End(env.task)
-	if !seen {
-		return *new(codegraph__EdgeRow), ergo__WireMissingField{Path: r.Path(env.task), Field: "kind"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ r.End(env.task)
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "kind"}
 	}
-	if !seen_1 {
-		return *new(codegraph__EdgeRow), ergo__WireMissingField{Path: r.Path(env.task), Field: "how"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_1 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "how"}
 	}
-	if !seen_2 {
-		return *new(codegraph__EdgeRow), ergo__WireMissingField{Path: r.Path(env.task), Field: "from"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_2 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "from"}
 	}
-	if !seen_3 {
-		return *new(codegraph__EdgeRow), ergo__WireMissingField{Path: r.Path(env.task), Field: "to"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_3 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "to"}
 	}
-	if !seen_4 {
-		return *new(codegraph__EdgeRow), ergo__WireMissingField{Path: r.Path(env.task), Field: "file"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_4 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "file"}
 	}
-	if !seen_5 {
-		return *new(codegraph__EdgeRow), ergo__WireMissingField{Path: r.Path(env.task), Field: "offset"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_5 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "offset"}
 	}
-	if !seen_6 {
-		return *new(codegraph__EdgeRow), ergo__WireMissingField{Path: r.Path(env.task), Field: "line"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_6 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "line"}
 	}
-	if !seen_7 {
-		return *new(codegraph__EdgeRow), ergo__WireMissingField{Path: r.Path(env.task), Field: "column"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_7 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "column"}
 	}
-	return out, nil
+	/*line std/codegraph/codegraph.ergo:70:9*/ return out, nil
 }
+
+//line graph.go:398
 
 func ergo__DecodeSlice_2(env *ergo__Env, r ergo__Reader) ([]codegraph__EdgeRow, error) {
-	if err := r.BeginList(env.task); err != nil {
-		return *new([]codegraph__EdgeRow), err
+	/*line std/codegraph/codegraph.ergo:70:9*/ err := r.BeginList(env.task)
+	/*line std/codegraph/codegraph.ergo:70:9*/ if err != nil {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return nil, err
 	}
-	out := []codegraph__EdgeRow{}
-	for r.More(env.task) {
-		e, err_1 := ergo__DecodeEdgeRow(env, r)
-		if err_1 != nil {
-			return *new([]codegraph__EdgeRow), err_1
+	/*line std/codegraph/codegraph.ergo:70:9*/ out := []codegraph__EdgeRow{}
+	/*line std/codegraph/codegraph.ergo:70:9*/ for r.More(env.task) {
+		/*line std/codegraph/codegraph.ergo:70:9*/ v, err_1 := ergo__DecodeEdgeRow(env, r)
+		/*line std/codegraph/codegraph.ergo:70:9*/ if err_1 != nil {
+			/*line std/codegraph/codegraph.ergo:70:9*/ return nil, err_1
 		}
-		out = append(out, e)
+		/*line std/codegraph/codegraph.ergo:70:9*/ out = append(out, v)
 	}
-	r.End(env.task)
-	return out, nil
+	/*line std/codegraph/codegraph.ergo:70:9*/ r.End(env.task)
+	/*line std/codegraph/codegraph.ergo:70:9*/ return out, nil
 }
+
+//line graph.go:400
 
 func ergo__DecodeRows(env *ergo__Env, r ergo__Reader) (codegraph__Rows, error) {
-	if err := r.BeginObject(env.task); err != nil {
-		return *new(codegraph__Rows), err
+	/*line std/codegraph/codegraph.ergo:70:9*/ err := r.BeginObject(env.task)
+	/*line std/codegraph/codegraph.ergo:70:9*/ if err != nil {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__Rows{}, err
 	}
-	var out codegraph__Rows
-	var seen, seen_1, seen_2 bool
-	for r.More(env.task) {
-		switch r.Key(env.task) {
+	/*line std/codegraph/codegraph.ergo:70:9*/ var out codegraph__Rows
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_1 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_2 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ for r.More(env.task) {
+		/*line std/codegraph/codegraph.ergo:70:9*/ switch r.Key(env.task) {
 		case "version":
-			raw, err_1 := r.Int(env.task)
-			if err_1 != nil {
-				return *new(codegraph__Rows), err_1
+			/*line std/codegraph/codegraph.ergo:70:9*/ v, err_1 := r.Int(env.task)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_1 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__Rows{}, err_1
 			}
-			f := int(raw)
-			out.Version = f
-			seen = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Version = int(v)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen = true
 		case "nodes":
-			f_1, err_2 := ergo__DecodeSlice_3(env, r)
-			if err_2 != nil {
-				return *new(codegraph__Rows), err_2
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_1, err_2 := ergo__DecodeSlice_3(env, r)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_2 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__Rows{}, err_2
 			}
-			out.Nodes = f_1
-			seen_1 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Nodes = v_1
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_1 = true
 		case "edges":
-			f_2, err_3 := ergo__DecodeSlice_2(env, r)
-			if err_3 != nil {
-				return *new(codegraph__Rows), err_3
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_2, err_3 := ergo__DecodeSlice_2(env, r)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_3 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__Rows{}, err_3
 			}
-			out.Edges = f_2
-			seen_2 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Edges = v_2
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_2 = true
 		default:
-			r.Skip(env.task)
+			/*line std/codegraph/codegraph.ergo:70:9*/ r.Skip(env.task)
 		}
 	}
-	r.End(env.task)
-	if !seen {
-		return *new(codegraph__Rows), ergo__WireMissingField{Path: r.Path(env.task), Field: "version"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ r.End(env.task)
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__Rows{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "version"}
 	}
-	if !seen_1 {
-		return *new(codegraph__Rows), ergo__WireMissingField{Path: r.Path(env.task), Field: "nodes"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_1 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__Rows{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "nodes"}
 	}
-	if !seen_2 {
-		return *new(codegraph__Rows), ergo__WireMissingField{Path: r.Path(env.task), Field: "edges"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_2 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__Rows{}, ergo__WireMissingField{Path: r.Path(env.task), Field: "edges"}
 	}
-	return out, nil
+	/*line std/codegraph/codegraph.ergo:70:9*/ return out, nil
 }
+
+//line graph.go:402
 
 func ergo__WriteNodeRow(env *ergo__Env, wv json__text, v codegraph__NodeRow) json__text {
-	w := &wv
-	(w).sep()
-	(w).raw(string("{\"id\":"))
-	(w).intBody(int64(v.Id))
-	(w).raw(string(",\"kind\":"))
-	(w).stringBody(string(v.Kind))
-	(w).raw(string(",\"sub\":"))
-	(w).stringBody(string(v.Sub))
-	(w).raw(string(",\"parent\":"))
-	(w).intBody(int64(v.Parent))
-	(w).raw(string(",\"name\":"))
-	(w).stringBody(string(v.Name))
-	(w).raw(string(",\"digest\":"))
-	(w).stringBody(string(v.Digest))
-	(w).raw(string(",\"subject\":"))
-	(w).intBody(int64(v.Subject))
-	(w).raw(string(",\"file\":"))
-	(w).intBody(int64(v.File))
-	(w).raw(string(",\"offset\":"))
-	(w).intBody(int64(v.Offset))
-	(w).raw(string(",\"line\":"))
-	(w).intBody(int64(v.Line))
-	(w).raw(string(",\"column\":"))
-	(w).intBody(int64(v.Column))
-	(w).raw(string("}"))
-	(w).setComma(bool(true))
-	return wv
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).sep()
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw("{\"id\":")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).intBody(int64(v.Id))
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw(",\"kind\":")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).stringBody(string(v.Kind))
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw(",\"sub\":")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).stringBody(string(v.Sub))
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw(",\"parent\":")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).intBody(int64(v.Parent))
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw(",\"name\":")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).stringBody(string(v.Name))
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw(",\"digest\":")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).stringBody(string(v.Digest))
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw(",\"subject\":")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).intBody(int64(v.Subject))
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw(",\"file\":")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).intBody(int64(v.File))
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw(",\"offset\":")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).intBody(int64(v.Offset))
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw(",\"line\":")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).intBody(int64(v.Line))
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw(",\"column\":")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).intBody(int64(v.Column))
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw("}")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).setComma(true)
+	/*line std/codegraph/codegraph.ergo:70:9*/ return wv
 }
+
+//line graph.go:404
 
 func ergo__WriteSlice_3(env *ergo__Env, wv json__text, v []codegraph__NodeRow) json__text {
-	w := &wv
-	(w).sep()
-	(w).raw(string("["))
-	(w).setComma(bool(false))
-	_ = len(v)
-	for _, e := range v {
-		*w = ergo__WriteNodeRow(env, *w, e)
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).sep()
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw("[")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).setComma(false)
+	/*line std/codegraph/codegraph.ergo:70:9*/ _ = len(v)
+	/*line std/codegraph/codegraph.ergo:70:9*/ for _, e_1 := range v {
+		/*line std/codegraph/codegraph.ergo:70:9*/ wv = ergo__WriteNodeRow(env, wv, e_1)
 	}
-	(w).raw(string("]"))
-	(w).setComma(bool(true))
-	return wv
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw("]")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).setComma(true)
+	/*line std/codegraph/codegraph.ergo:70:9*/ return wv
 }
+
+//line graph.go:406
 
 func ergo__WriteEdgeRow(env *ergo__Env, wv json__text, v codegraph__EdgeRow) json__text {
-	w := &wv
-	(w).sep()
-	(w).raw(string("{\"kind\":"))
-	(w).stringBody(string(v.Kind))
-	(w).raw(string(",\"how\":"))
-	(w).stringBody(string(v.How))
-	(w).raw(string(",\"from\":"))
-	(w).intBody(int64(v.From))
-	(w).raw(string(",\"to\":"))
-	(w).intBody(int64(v.To))
-	(w).raw(string(",\"file\":"))
-	(w).intBody(int64(v.File))
-	(w).raw(string(",\"offset\":"))
-	(w).intBody(int64(v.Offset))
-	(w).raw(string(",\"line\":"))
-	(w).intBody(int64(v.Line))
-	(w).raw(string(",\"column\":"))
-	(w).intBody(int64(v.Column))
-	(w).raw(string("}"))
-	(w).setComma(bool(true))
-	return wv
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).sep()
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw("{\"kind\":")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).stringBody(string(v.Kind))
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw(",\"how\":")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).stringBody(string(v.How))
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw(",\"from\":")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).intBody(int64(v.From))
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw(",\"to\":")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).intBody(int64(v.To))
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw(",\"file\":")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).intBody(int64(v.File))
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw(",\"offset\":")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).intBody(int64(v.Offset))
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw(",\"line\":")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).intBody(int64(v.Line))
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw(",\"column\":")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).intBody(int64(v.Column))
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw("}")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).setComma(true)
+	/*line std/codegraph/codegraph.ergo:70:9*/ return wv
 }
+
+//line graph.go:408
 
 func ergo__WriteSlice_2(env *ergo__Env, wv json__text, v []codegraph__EdgeRow) json__text {
-	w := &wv
-	(w).sep()
-	(w).raw(string("["))
-	(w).setComma(bool(false))
-	_ = len(v)
-	for _, e := range v {
-		*w = ergo__WriteEdgeRow(env, *w, e)
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).sep()
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw("[")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).setComma(false)
+	/*line std/codegraph/codegraph.ergo:70:9*/ _ = len(v)
+	/*line std/codegraph/codegraph.ergo:70:9*/ for _, e_1 := range v {
+		/*line std/codegraph/codegraph.ergo:70:9*/ wv = ergo__WriteEdgeRow(env, wv, e_1)
 	}
-	(w).raw(string("]"))
-	(w).setComma(bool(true))
-	return wv
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw("]")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).setComma(true)
+	/*line std/codegraph/codegraph.ergo:70:9*/ return wv
 }
+
+//line graph.go:410
 
 func ergo__WriteSlice_entry_3(env *ergo__Env, wv json__text, v []codegraph__NodeRow) json__text {
-	w := &wv
-	(w).raw(string("["))
-	(w).setComma(bool(false))
-	_ = len(v)
-	for _, e := range v {
-		*w = ergo__WriteNodeRow(env, *w, e)
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw("[")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).setComma(false)
+	/*line std/codegraph/codegraph.ergo:70:9*/ _ = len(v)
+	/*line std/codegraph/codegraph.ergo:70:9*/ for _, e_1 := range v {
+		/*line std/codegraph/codegraph.ergo:70:9*/ wv = ergo__WriteNodeRow(env, wv, e_1)
 	}
-	(w).raw(string("]"))
-	(w).setComma(bool(true))
-	return wv
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw("]")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).setComma(true)
+	/*line std/codegraph/codegraph.ergo:70:9*/ return wv
 }
+
+//line graph.go:412
 
 func ergo__WriteSlice_entry_2(env *ergo__Env, wv json__text, v []codegraph__EdgeRow) json__text {
-	w := &wv
-	(w).raw(string("["))
-	(w).setComma(bool(false))
-	_ = len(v)
-	for _, e := range v {
-		*w = ergo__WriteEdgeRow(env, *w, e)
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw("[")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).setComma(false)
+	/*line std/codegraph/codegraph.ergo:70:9*/ _ = len(v)
+	/*line std/codegraph/codegraph.ergo:70:9*/ for _, e_1 := range v {
+		/*line std/codegraph/codegraph.ergo:70:9*/ wv = ergo__WriteEdgeRow(env, wv, e_1)
 	}
-	(w).raw(string("]"))
-	(w).setComma(bool(true))
-	return wv
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw("]")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).setComma(true)
+	/*line std/codegraph/codegraph.ergo:70:9*/ return wv
 }
+
+//line graph.go:414
 
 func ergo__WriteRows(env *ergo__Env, wv json__text, v codegraph__Rows) json__text {
-	w := &wv
-	(w).sep()
-	(w).raw(string("{\"version\":"))
-	(w).intBody(int64(v.Version))
-	(w).raw(string(",\"nodes\":"))
-	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_3(env, *w, v.Nodes)
-	(w).sep()
-	(w).raw(string("\"edges\":"))
-	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_2(env, *w, v.Edges)
-	(w).raw(string("}"))
-	(w).setComma(bool(true))
-	return wv
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).sep()
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw("{\"version\":")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).intBody(int64(v.Version))
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw(",\"nodes\":")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).setComma(false)
+	/*line std/codegraph/codegraph.ergo:70:9*/ wv = ergo__WriteSlice_entry_3(env, wv, v.Nodes)
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).sep()
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw("\"edges\":")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).setComma(false)
+	/*line std/codegraph/codegraph.ergo:70:9*/ wv = ergo__WriteSlice_entry_2(env, wv, v.Edges)
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).raw("}")
+	/*line std/codegraph/codegraph.ergo:70:9*/ (&wv).setComma(true)
+	/*line std/codegraph/codegraph.ergo:70:9*/ return wv
 }
+
+//line graph.go:416
 
 func ergo__ReadNodeRow(env *ergo__Env, r json__Reader_1) (codegraph__NodeRow, error) {
-	if err := (r).BeginObject(env); err != nil {
-		return *new(codegraph__NodeRow), err
+	/*line std/codegraph/codegraph.ergo:70:9*/ err := r.BeginObject(env)
+	/*line std/codegraph/codegraph.ergo:70:9*/ if err != nil {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err
 	}
-	var out codegraph__NodeRow
-	var seen, seen_1, seen_2, seen_3, seen_4, seen_5, seen_6, seen_7, seen_8, seen_9, seen_10 bool
-	for (r).More(env) {
-		switch (r).Key(env) {
+	/*line std/codegraph/codegraph.ergo:70:9*/ var out codegraph__NodeRow
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_1 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_2 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_3 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_4 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_5 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_6 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_7 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_8 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_9 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_10 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ for r.More(env) {
+		/*line std/codegraph/codegraph.ergo:70:9*/ switch r.Key(env) {
 		case "id":
-			raw, err_1 := (r).Int(env)
-			if err_1 != nil {
-				return *new(codegraph__NodeRow), err_1
+			/*line std/codegraph/codegraph.ergo:70:9*/ v, err_1 := r.Int(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_1 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_1
 			}
-			f := int(raw)
-			out.Id = f
-			seen = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Id = int(v)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen = true
 		case "kind":
-			raw_1, err_2 := (r).String(env)
-			if err_2 != nil {
-				return *new(codegraph__NodeRow), err_2
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_1, err_2 := r.String(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_2 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_2
 			}
-			f_1 := string(raw_1)
-			out.Kind = f_1
-			seen_1 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Kind = string(v_1)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_1 = true
 		case "sub":
-			raw_2, err_3 := (r).String(env)
-			if err_3 != nil {
-				return *new(codegraph__NodeRow), err_3
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_2, err_3 := r.String(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_3 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_3
 			}
-			f_2 := string(raw_2)
-			out.Sub = f_2
-			seen_2 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Sub = string(v_2)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_2 = true
 		case "parent":
-			raw_3, err_4 := (r).Int(env)
-			if err_4 != nil {
-				return *new(codegraph__NodeRow), err_4
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_3, err_4 := r.Int(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_4 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_4
 			}
-			f_3 := int(raw_3)
-			out.Parent = f_3
-			seen_3 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Parent = int(v_3)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_3 = true
 		case "name":
-			raw_4, err_5 := (r).String(env)
-			if err_5 != nil {
-				return *new(codegraph__NodeRow), err_5
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_4, err_5 := r.String(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_5 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_5
 			}
-			f_4 := string(raw_4)
-			out.Name = f_4
-			seen_4 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Name = string(v_4)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_4 = true
 		case "digest":
-			raw_5, err_6 := (r).String(env)
-			if err_6 != nil {
-				return *new(codegraph__NodeRow), err_6
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_5, err_6 := r.String(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_6 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_6
 			}
-			f_5 := string(raw_5)
-			out.Digest = f_5
-			seen_5 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Digest = string(v_5)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_5 = true
 		case "subject":
-			raw_6, err_7 := (r).Int(env)
-			if err_7 != nil {
-				return *new(codegraph__NodeRow), err_7
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_6, err_7 := r.Int(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_7 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_7
 			}
-			f_6 := int(raw_6)
-			out.Subject = f_6
-			seen_6 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Subject = int(v_6)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_6 = true
 		case "file":
-			raw_7, err_8 := (r).Int(env)
-			if err_8 != nil {
-				return *new(codegraph__NodeRow), err_8
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_7, err_8 := r.Int(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_8 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_8
 			}
-			f_7 := int(raw_7)
-			out.File = f_7
-			seen_7 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.File = int(v_7)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_7 = true
 		case "offset":
-			raw_8, err_9 := (r).Int(env)
-			if err_9 != nil {
-				return *new(codegraph__NodeRow), err_9
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_8, err_9 := r.Int(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_9 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_9
 			}
-			f_8 := int(raw_8)
-			out.Offset = f_8
-			seen_8 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Offset = int(v_8)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_8 = true
 		case "line":
-			raw_9, err_10 := (r).Int(env)
-			if err_10 != nil {
-				return *new(codegraph__NodeRow), err_10
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_9, err_10 := r.Int(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_10 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_10
 			}
-			f_9 := int(raw_9)
-			out.Line = f_9
-			seen_9 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Line = int(v_9)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_9 = true
 		case "column":
-			raw_10, err_11 := (r).Int(env)
-			if err_11 != nil {
-				return *new(codegraph__NodeRow), err_11
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_10, err_11 := r.Int(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_11 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_11
 			}
-			f_10 := int(raw_10)
-			out.Column = f_10
-			seen_10 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Column = int(v_10)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_10 = true
 		default:
-			(r).Skip(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ r.Skip(env)
 		}
 	}
-	(r).End(env)
-	if !seen {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "id"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ r.End(env)
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "id"}
 	}
-	if !seen_1 {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "kind"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_1 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "kind"}
 	}
-	if !seen_2 {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "sub"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_2 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "sub"}
 	}
-	if !seen_3 {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "parent"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_3 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "parent"}
 	}
-	if !seen_4 {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "name"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_4 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "name"}
 	}
-	if !seen_5 {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "digest"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_5 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "digest"}
 	}
-	if !seen_6 {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "subject"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_6 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "subject"}
 	}
-	if !seen_7 {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "file"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_7 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "file"}
 	}
-	if !seen_8 {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "offset"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_8 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "offset"}
 	}
-	if !seen_9 {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "line"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_9 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "line"}
 	}
-	if !seen_10 {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "column"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_10 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "column"}
 	}
-	return out, nil
+	/*line std/codegraph/codegraph.ergo:70:9*/ return out, nil
 }
+
+//line graph.go:418
 
 func ergo__ReadSlice_3(env *ergo__Env, r json__Reader_1) ([]codegraph__NodeRow, error) {
-	if err := (r).BeginList(env); err != nil {
-		return *new([]codegraph__NodeRow), err
+	/*line std/codegraph/codegraph.ergo:70:9*/ err := r.BeginList(env)
+	/*line std/codegraph/codegraph.ergo:70:9*/ if err != nil {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return nil, err
 	}
-	out := []codegraph__NodeRow{}
-	for (r).More(env) {
-		e, err_1 := ergo__ReadNodeRow(env, r)
-		if err_1 != nil {
-			return *new([]codegraph__NodeRow), err_1
+	/*line std/codegraph/codegraph.ergo:70:9*/ out := []codegraph__NodeRow{}
+	/*line std/codegraph/codegraph.ergo:70:9*/ for r.More(env) {
+		/*line std/codegraph/codegraph.ergo:70:9*/ v, err_1 := ergo__ReadNodeRow(env, r)
+		/*line std/codegraph/codegraph.ergo:70:9*/ if err_1 != nil {
+			/*line std/codegraph/codegraph.ergo:70:9*/ return nil, err_1
 		}
-		out = append(out, e)
+		/*line std/codegraph/codegraph.ergo:70:9*/ out = append(out, v)
 	}
-	(r).End(env)
-	return out, nil
+	/*line std/codegraph/codegraph.ergo:70:9*/ r.End(env)
+	/*line std/codegraph/codegraph.ergo:70:9*/ return out, nil
 }
+
+//line graph.go:420
 
 func ergo__ReadEdgeRow(env *ergo__Env, r json__Reader_1) (codegraph__EdgeRow, error) {
-	if err := (r).BeginObject(env); err != nil {
-		return *new(codegraph__EdgeRow), err
+	/*line std/codegraph/codegraph.ergo:70:9*/ err := r.BeginObject(env)
+	/*line std/codegraph/codegraph.ergo:70:9*/ if err != nil {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, err
 	}
-	var out codegraph__EdgeRow
-	var seen, seen_1, seen_2, seen_3, seen_4, seen_5, seen_6, seen_7 bool
-	for (r).More(env) {
-		switch (r).Key(env) {
+	/*line std/codegraph/codegraph.ergo:70:9*/ var out codegraph__EdgeRow
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_1 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_2 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_3 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_4 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_5 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_6 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_7 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ for r.More(env) {
+		/*line std/codegraph/codegraph.ergo:70:9*/ switch r.Key(env) {
 		case "kind":
-			raw, err_1 := (r).String(env)
-			if err_1 != nil {
-				return *new(codegraph__EdgeRow), err_1
+			/*line std/codegraph/codegraph.ergo:70:9*/ v, err_1 := r.String(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_1 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, err_1
 			}
-			f := string(raw)
-			out.Kind = f
-			seen = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Kind = string(v)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen = true
 		case "how":
-			raw_1, err_2 := (r).String(env)
-			if err_2 != nil {
-				return *new(codegraph__EdgeRow), err_2
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_1, err_2 := r.String(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_2 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, err_2
 			}
-			f_1 := string(raw_1)
-			out.How = f_1
-			seen_1 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.How = string(v_1)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_1 = true
 		case "from":
-			raw_2, err_3 := (r).Int(env)
-			if err_3 != nil {
-				return *new(codegraph__EdgeRow), err_3
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_2, err_3 := r.Int(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_3 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, err_3
 			}
-			f_2 := int(raw_2)
-			out.From = f_2
-			seen_2 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.From = int(v_2)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_2 = true
 		case "to":
-			raw_3, err_4 := (r).Int(env)
-			if err_4 != nil {
-				return *new(codegraph__EdgeRow), err_4
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_3, err_4 := r.Int(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_4 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, err_4
 			}
-			f_3 := int(raw_3)
-			out.To = f_3
-			seen_3 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.To = int(v_3)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_3 = true
 		case "file":
-			raw_4, err_5 := (r).Int(env)
-			if err_5 != nil {
-				return *new(codegraph__EdgeRow), err_5
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_4, err_5 := r.Int(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_5 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, err_5
 			}
-			f_4 := int(raw_4)
-			out.File = f_4
-			seen_4 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.File = int(v_4)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_4 = true
 		case "offset":
-			raw_5, err_6 := (r).Int(env)
-			if err_6 != nil {
-				return *new(codegraph__EdgeRow), err_6
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_5, err_6 := r.Int(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_6 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, err_6
 			}
-			f_5 := int(raw_5)
-			out.Offset = f_5
-			seen_5 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Offset = int(v_5)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_5 = true
 		case "line":
-			raw_6, err_7 := (r).Int(env)
-			if err_7 != nil {
-				return *new(codegraph__EdgeRow), err_7
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_6, err_7 := r.Int(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_7 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, err_7
 			}
-			f_6 := int(raw_6)
-			out.Line = f_6
-			seen_6 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Line = int(v_6)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_6 = true
 		case "column":
-			raw_7, err_8 := (r).Int(env)
-			if err_8 != nil {
-				return *new(codegraph__EdgeRow), err_8
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_7, err_8 := r.Int(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_8 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, err_8
 			}
-			f_7 := int(raw_7)
-			out.Column = f_7
-			seen_7 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Column = int(v_7)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_7 = true
 		default:
-			(r).Skip(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ r.Skip(env)
 		}
 	}
-	(r).End(env)
-	if !seen {
-		return *new(codegraph__EdgeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "kind"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ r.End(env)
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "kind"}
 	}
-	if !seen_1 {
-		return *new(codegraph__EdgeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "how"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_1 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "how"}
 	}
-	if !seen_2 {
-		return *new(codegraph__EdgeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "from"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_2 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "from"}
 	}
-	if !seen_3 {
-		return *new(codegraph__EdgeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "to"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_3 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "to"}
 	}
-	if !seen_4 {
-		return *new(codegraph__EdgeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "file"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_4 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "file"}
 	}
-	if !seen_5 {
-		return *new(codegraph__EdgeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "offset"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_5 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "offset"}
 	}
-	if !seen_6 {
-		return *new(codegraph__EdgeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "line"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_6 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "line"}
 	}
-	if !seen_7 {
-		return *new(codegraph__EdgeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "column"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_7 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "column"}
 	}
-	return out, nil
+	/*line std/codegraph/codegraph.ergo:70:9*/ return out, nil
 }
+
+//line graph.go:422
 
 func ergo__ReadSlice_2(env *ergo__Env, r json__Reader_1) ([]codegraph__EdgeRow, error) {
-	if err := (r).BeginList(env); err != nil {
-		return *new([]codegraph__EdgeRow), err
+	/*line std/codegraph/codegraph.ergo:70:9*/ err := r.BeginList(env)
+	/*line std/codegraph/codegraph.ergo:70:9*/ if err != nil {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return nil, err
 	}
-	out := []codegraph__EdgeRow{}
-	for (r).More(env) {
-		e, err_1 := ergo__ReadEdgeRow(env, r)
-		if err_1 != nil {
-			return *new([]codegraph__EdgeRow), err_1
+	/*line std/codegraph/codegraph.ergo:70:9*/ out := []codegraph__EdgeRow{}
+	/*line std/codegraph/codegraph.ergo:70:9*/ for r.More(env) {
+		/*line std/codegraph/codegraph.ergo:70:9*/ v, err_1 := ergo__ReadEdgeRow(env, r)
+		/*line std/codegraph/codegraph.ergo:70:9*/ if err_1 != nil {
+			/*line std/codegraph/codegraph.ergo:70:9*/ return nil, err_1
 		}
-		out = append(out, e)
+		/*line std/codegraph/codegraph.ergo:70:9*/ out = append(out, v)
 	}
-	(r).End(env)
-	return out, nil
+	/*line std/codegraph/codegraph.ergo:70:9*/ r.End(env)
+	/*line std/codegraph/codegraph.ergo:70:9*/ return out, nil
 }
+
+//line graph.go:424
 
 func ergo__ReadRows(env *ergo__Env, r json__Reader_1) (codegraph__Rows, error) {
-	if err := (r).BeginObject(env); err != nil {
-		return *new(codegraph__Rows), err
+	/*line std/codegraph/codegraph.ergo:70:9*/ err := r.BeginObject(env)
+	/*line std/codegraph/codegraph.ergo:70:9*/ if err != nil {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__Rows{}, err
 	}
-	var out codegraph__Rows
-	var seen, seen_1, seen_2 bool
-	for (r).More(env) {
-		switch (r).Key(env) {
+	/*line std/codegraph/codegraph.ergo:70:9*/ var out codegraph__Rows
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_1 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_2 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ for r.More(env) {
+		/*line std/codegraph/codegraph.ergo:70:9*/ switch r.Key(env) {
 		case "version":
-			raw, err_1 := (r).Int(env)
-			if err_1 != nil {
-				return *new(codegraph__Rows), err_1
+			/*line std/codegraph/codegraph.ergo:70:9*/ v, err_1 := r.Int(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_1 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__Rows{}, err_1
 			}
-			f := int(raw)
-			out.Version = f
-			seen = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Version = int(v)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen = true
 		case "nodes":
-			f_1, err_2 := ergo__ReadSlice_3(env, r)
-			if err_2 != nil {
-				return *new(codegraph__Rows), err_2
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_1, err_2 := ergo__ReadSlice_3(env, r)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_2 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__Rows{}, err_2
 			}
-			out.Nodes = f_1
-			seen_1 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Nodes = v_1
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_1 = true
 		case "edges":
-			f_2, err_3 := ergo__ReadSlice_2(env, r)
-			if err_3 != nil {
-				return *new(codegraph__Rows), err_3
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_2, err_3 := ergo__ReadSlice_2(env, r)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_3 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__Rows{}, err_3
 			}
-			out.Edges = f_2
-			seen_2 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Edges = v_2
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_2 = true
 		default:
-			(r).Skip(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ r.Skip(env)
 		}
 	}
-	(r).End(env)
-	if !seen {
-		return *new(codegraph__Rows), ergo__WireMissingField{Path: (r).Path(env), Field: "version"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ r.End(env)
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__Rows{}, ergo__WireMissingField{Path: r.Path(env), Field: "version"}
 	}
-	if !seen_1 {
-		return *new(codegraph__Rows), ergo__WireMissingField{Path: (r).Path(env), Field: "nodes"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_1 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__Rows{}, ergo__WireMissingField{Path: r.Path(env), Field: "nodes"}
 	}
-	if !seen_2 {
-		return *new(codegraph__Rows), ergo__WireMissingField{Path: (r).Path(env), Field: "edges"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_2 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__Rows{}, ergo__WireMissingField{Path: r.Path(env), Field: "edges"}
 	}
-	return out, nil
+	/*line std/codegraph/codegraph.ergo:70:9*/ return out, nil
 }
+
+//line graph.go:426
 
 func ergo__ReadNodeRow_1(env *ergo__Env, r json__Stream) (codegraph__NodeRow, error) {
-	if err := (r).BeginObject(env); err != nil {
-		return *new(codegraph__NodeRow), err
+	/*line std/codegraph/codegraph.ergo:70:9*/ err := r.BeginObject(env)
+	/*line std/codegraph/codegraph.ergo:70:9*/ if err != nil {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err
 	}
-	var out codegraph__NodeRow
-	var seen, seen_1, seen_2, seen_3, seen_4, seen_5, seen_6, seen_7, seen_8, seen_9, seen_10 bool
-	for (r).More(env) {
-		switch (r).Key(env) {
+	/*line std/codegraph/codegraph.ergo:70:9*/ var out codegraph__NodeRow
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_1 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_2 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_3 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_4 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_5 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_6 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_7 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_8 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_9 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_10 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ for r.More(env) {
+		/*line std/codegraph/codegraph.ergo:70:9*/ switch r.Key(env) {
 		case "id":
-			raw, err_1 := (r).Int(env)
-			if err_1 != nil {
-				return *new(codegraph__NodeRow), err_1
+			/*line std/codegraph/codegraph.ergo:70:9*/ v, err_1 := r.Int(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_1 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_1
 			}
-			f := int(raw)
-			out.Id = f
-			seen = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Id = int(v)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen = true
 		case "kind":
-			raw_1, err_2 := (r).String(env)
-			if err_2 != nil {
-				return *new(codegraph__NodeRow), err_2
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_1, err_2 := r.String(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_2 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_2
 			}
-			f_1 := string(raw_1)
-			out.Kind = f_1
-			seen_1 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Kind = string(v_1)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_1 = true
 		case "sub":
-			raw_2, err_3 := (r).String(env)
-			if err_3 != nil {
-				return *new(codegraph__NodeRow), err_3
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_2, err_3 := r.String(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_3 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_3
 			}
-			f_2 := string(raw_2)
-			out.Sub = f_2
-			seen_2 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Sub = string(v_2)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_2 = true
 		case "parent":
-			raw_3, err_4 := (r).Int(env)
-			if err_4 != nil {
-				return *new(codegraph__NodeRow), err_4
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_3, err_4 := r.Int(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_4 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_4
 			}
-			f_3 := int(raw_3)
-			out.Parent = f_3
-			seen_3 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Parent = int(v_3)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_3 = true
 		case "name":
-			raw_4, err_5 := (r).String(env)
-			if err_5 != nil {
-				return *new(codegraph__NodeRow), err_5
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_4, err_5 := r.String(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_5 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_5
 			}
-			f_4 := string(raw_4)
-			out.Name = f_4
-			seen_4 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Name = string(v_4)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_4 = true
 		case "digest":
-			raw_5, err_6 := (r).String(env)
-			if err_6 != nil {
-				return *new(codegraph__NodeRow), err_6
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_5, err_6 := r.String(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_6 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_6
 			}
-			f_5 := string(raw_5)
-			out.Digest = f_5
-			seen_5 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Digest = string(v_5)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_5 = true
 		case "subject":
-			raw_6, err_7 := (r).Int(env)
-			if err_7 != nil {
-				return *new(codegraph__NodeRow), err_7
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_6, err_7 := r.Int(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_7 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_7
 			}
-			f_6 := int(raw_6)
-			out.Subject = f_6
-			seen_6 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Subject = int(v_6)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_6 = true
 		case "file":
-			raw_7, err_8 := (r).Int(env)
-			if err_8 != nil {
-				return *new(codegraph__NodeRow), err_8
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_7, err_8 := r.Int(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_8 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_8
 			}
-			f_7 := int(raw_7)
-			out.File = f_7
-			seen_7 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.File = int(v_7)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_7 = true
 		case "offset":
-			raw_8, err_9 := (r).Int(env)
-			if err_9 != nil {
-				return *new(codegraph__NodeRow), err_9
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_8, err_9 := r.Int(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_9 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_9
 			}
-			f_8 := int(raw_8)
-			out.Offset = f_8
-			seen_8 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Offset = int(v_8)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_8 = true
 		case "line":
-			raw_9, err_10 := (r).Int(env)
-			if err_10 != nil {
-				return *new(codegraph__NodeRow), err_10
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_9, err_10 := r.Int(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_10 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_10
 			}
-			f_9 := int(raw_9)
-			out.Line = f_9
-			seen_9 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Line = int(v_9)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_9 = true
 		case "column":
-			raw_10, err_11 := (r).Int(env)
-			if err_11 != nil {
-				return *new(codegraph__NodeRow), err_11
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_10, err_11 := r.Int(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_11 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, err_11
 			}
-			f_10 := int(raw_10)
-			out.Column = f_10
-			seen_10 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Column = int(v_10)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_10 = true
 		default:
-			(r).Skip(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ r.Skip(env)
 		}
 	}
-	(r).End(env)
-	if !seen {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "id"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ r.End(env)
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "id"}
 	}
-	if !seen_1 {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "kind"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_1 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "kind"}
 	}
-	if !seen_2 {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "sub"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_2 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "sub"}
 	}
-	if !seen_3 {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "parent"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_3 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "parent"}
 	}
-	if !seen_4 {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "name"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_4 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "name"}
 	}
-	if !seen_5 {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "digest"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_5 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "digest"}
 	}
-	if !seen_6 {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "subject"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_6 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "subject"}
 	}
-	if !seen_7 {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "file"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_7 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "file"}
 	}
-	if !seen_8 {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "offset"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_8 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "offset"}
 	}
-	if !seen_9 {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "line"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_9 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "line"}
 	}
-	if !seen_10 {
-		return *new(codegraph__NodeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "column"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_10 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__NodeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "column"}
 	}
-	return out, nil
+	/*line std/codegraph/codegraph.ergo:70:9*/ return out, nil
 }
+
+//line graph.go:428
 
 func ergo__ReadSlice_18(env *ergo__Env, r json__Stream) ([]codegraph__NodeRow, error) {
-	if err := (r).BeginList(env); err != nil {
-		return *new([]codegraph__NodeRow), err
+	/*line std/codegraph/codegraph.ergo:70:9*/ err := r.BeginList(env)
+	/*line std/codegraph/codegraph.ergo:70:9*/ if err != nil {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return nil, err
 	}
-	out := []codegraph__NodeRow{}
-	for (r).More(env) {
-		e, err_1 := ergo__ReadNodeRow_1(env, r)
-		if err_1 != nil {
-			return *new([]codegraph__NodeRow), err_1
+	/*line std/codegraph/codegraph.ergo:70:9*/ out := []codegraph__NodeRow{}
+	/*line std/codegraph/codegraph.ergo:70:9*/ for r.More(env) {
+		/*line std/codegraph/codegraph.ergo:70:9*/ v, err_1 := ergo__ReadNodeRow_1(env, r)
+		/*line std/codegraph/codegraph.ergo:70:9*/ if err_1 != nil {
+			/*line std/codegraph/codegraph.ergo:70:9*/ return nil, err_1
 		}
-		out = append(out, e)
+		/*line std/codegraph/codegraph.ergo:70:9*/ out = append(out, v)
 	}
-	(r).End(env)
-	return out, nil
+	/*line std/codegraph/codegraph.ergo:70:9*/ r.End(env)
+	/*line std/codegraph/codegraph.ergo:70:9*/ return out, nil
 }
+
+//line graph.go:430
 
 func ergo__ReadEdgeRow_1(env *ergo__Env, r json__Stream) (codegraph__EdgeRow, error) {
-	if err := (r).BeginObject(env); err != nil {
-		return *new(codegraph__EdgeRow), err
+	/*line std/codegraph/codegraph.ergo:70:9*/ err := r.BeginObject(env)
+	/*line std/codegraph/codegraph.ergo:70:9*/ if err != nil {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, err
 	}
-	var out codegraph__EdgeRow
-	var seen, seen_1, seen_2, seen_3, seen_4, seen_5, seen_6, seen_7 bool
-	for (r).More(env) {
-		switch (r).Key(env) {
+	/*line std/codegraph/codegraph.ergo:70:9*/ var out codegraph__EdgeRow
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_1 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_2 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_3 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_4 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_5 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_6 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_7 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ for r.More(env) {
+		/*line std/codegraph/codegraph.ergo:70:9*/ switch r.Key(env) {
 		case "kind":
-			raw, err_1 := (r).String(env)
-			if err_1 != nil {
-				return *new(codegraph__EdgeRow), err_1
+			/*line std/codegraph/codegraph.ergo:70:9*/ v, err_1 := r.String(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_1 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, err_1
 			}
-			f := string(raw)
-			out.Kind = f
-			seen = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Kind = string(v)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen = true
 		case "how":
-			raw_1, err_2 := (r).String(env)
-			if err_2 != nil {
-				return *new(codegraph__EdgeRow), err_2
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_1, err_2 := r.String(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_2 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, err_2
 			}
-			f_1 := string(raw_1)
-			out.How = f_1
-			seen_1 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.How = string(v_1)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_1 = true
 		case "from":
-			raw_2, err_3 := (r).Int(env)
-			if err_3 != nil {
-				return *new(codegraph__EdgeRow), err_3
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_2, err_3 := r.Int(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_3 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, err_3
 			}
-			f_2 := int(raw_2)
-			out.From = f_2
-			seen_2 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.From = int(v_2)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_2 = true
 		case "to":
-			raw_3, err_4 := (r).Int(env)
-			if err_4 != nil {
-				return *new(codegraph__EdgeRow), err_4
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_3, err_4 := r.Int(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_4 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, err_4
 			}
-			f_3 := int(raw_3)
-			out.To = f_3
-			seen_3 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.To = int(v_3)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_3 = true
 		case "file":
-			raw_4, err_5 := (r).Int(env)
-			if err_5 != nil {
-				return *new(codegraph__EdgeRow), err_5
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_4, err_5 := r.Int(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_5 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, err_5
 			}
-			f_4 := int(raw_4)
-			out.File = f_4
-			seen_4 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.File = int(v_4)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_4 = true
 		case "offset":
-			raw_5, err_6 := (r).Int(env)
-			if err_6 != nil {
-				return *new(codegraph__EdgeRow), err_6
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_5, err_6 := r.Int(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_6 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, err_6
 			}
-			f_5 := int(raw_5)
-			out.Offset = f_5
-			seen_5 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Offset = int(v_5)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_5 = true
 		case "line":
-			raw_6, err_7 := (r).Int(env)
-			if err_7 != nil {
-				return *new(codegraph__EdgeRow), err_7
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_6, err_7 := r.Int(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_7 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, err_7
 			}
-			f_6 := int(raw_6)
-			out.Line = f_6
-			seen_6 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Line = int(v_6)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_6 = true
 		case "column":
-			raw_7, err_8 := (r).Int(env)
-			if err_8 != nil {
-				return *new(codegraph__EdgeRow), err_8
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_7, err_8 := r.Int(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_8 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, err_8
 			}
-			f_7 := int(raw_7)
-			out.Column = f_7
-			seen_7 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Column = int(v_7)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_7 = true
 		default:
-			(r).Skip(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ r.Skip(env)
 		}
 	}
-	(r).End(env)
-	if !seen {
-		return *new(codegraph__EdgeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "kind"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ r.End(env)
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "kind"}
 	}
-	if !seen_1 {
-		return *new(codegraph__EdgeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "how"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_1 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "how"}
 	}
-	if !seen_2 {
-		return *new(codegraph__EdgeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "from"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_2 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "from"}
 	}
-	if !seen_3 {
-		return *new(codegraph__EdgeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "to"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_3 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "to"}
 	}
-	if !seen_4 {
-		return *new(codegraph__EdgeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "file"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_4 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "file"}
 	}
-	if !seen_5 {
-		return *new(codegraph__EdgeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "offset"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_5 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "offset"}
 	}
-	if !seen_6 {
-		return *new(codegraph__EdgeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "line"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_6 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "line"}
 	}
-	if !seen_7 {
-		return *new(codegraph__EdgeRow), ergo__WireMissingField{Path: (r).Path(env), Field: "column"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_7 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__EdgeRow{}, ergo__WireMissingField{Path: r.Path(env), Field: "column"}
 	}
-	return out, nil
+	/*line std/codegraph/codegraph.ergo:70:9*/ return out, nil
 }
+
+//line graph.go:432
 
 func ergo__ReadSlice_17(env *ergo__Env, r json__Stream) ([]codegraph__EdgeRow, error) {
-	if err := (r).BeginList(env); err != nil {
-		return *new([]codegraph__EdgeRow), err
+	/*line std/codegraph/codegraph.ergo:70:9*/ err := r.BeginList(env)
+	/*line std/codegraph/codegraph.ergo:70:9*/ if err != nil {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return nil, err
 	}
-	out := []codegraph__EdgeRow{}
-	for (r).More(env) {
-		e, err_1 := ergo__ReadEdgeRow_1(env, r)
-		if err_1 != nil {
-			return *new([]codegraph__EdgeRow), err_1
+	/*line std/codegraph/codegraph.ergo:70:9*/ out := []codegraph__EdgeRow{}
+	/*line std/codegraph/codegraph.ergo:70:9*/ for r.More(env) {
+		/*line std/codegraph/codegraph.ergo:70:9*/ v, err_1 := ergo__ReadEdgeRow_1(env, r)
+		/*line std/codegraph/codegraph.ergo:70:9*/ if err_1 != nil {
+			/*line std/codegraph/codegraph.ergo:70:9*/ return nil, err_1
 		}
-		out = append(out, e)
+		/*line std/codegraph/codegraph.ergo:70:9*/ out = append(out, v)
 	}
-	(r).End(env)
-	return out, nil
+	/*line std/codegraph/codegraph.ergo:70:9*/ r.End(env)
+	/*line std/codegraph/codegraph.ergo:70:9*/ return out, nil
 }
+
+//line graph.go:434
 
 func ergo__ReadRows_1(env *ergo__Env, r json__Stream) (codegraph__Rows, error) {
-	if err := (r).BeginObject(env); err != nil {
-		return *new(codegraph__Rows), err
+	/*line std/codegraph/codegraph.ergo:70:9*/ err := r.BeginObject(env)
+	/*line std/codegraph/codegraph.ergo:70:9*/ if err != nil {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__Rows{}, err
 	}
-	var out codegraph__Rows
-	var seen, seen_1, seen_2 bool
-	for (r).More(env) {
-		switch (r).Key(env) {
+	/*line std/codegraph/codegraph.ergo:70:9*/ var out codegraph__Rows
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_1 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ var seen_2 bool
+	/*line std/codegraph/codegraph.ergo:70:9*/ for r.More(env) {
+		/*line std/codegraph/codegraph.ergo:70:9*/ switch r.Key(env) {
 		case "version":
-			raw, err_1 := (r).Int(env)
-			if err_1 != nil {
-				return *new(codegraph__Rows), err_1
+			/*line std/codegraph/codegraph.ergo:70:9*/ v, err_1 := r.Int(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_1 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__Rows{}, err_1
 			}
-			f := int(raw)
-			out.Version = f
-			seen = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Version = int(v)
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen = true
 		case "nodes":
-			f_1, err_2 := ergo__ReadSlice_18(env, r)
-			if err_2 != nil {
-				return *new(codegraph__Rows), err_2
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_1, err_2 := ergo__ReadSlice_18(env, r)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_2 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__Rows{}, err_2
 			}
-			out.Nodes = f_1
-			seen_1 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Nodes = v_1
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_1 = true
 		case "edges":
-			f_2, err_3 := ergo__ReadSlice_17(env, r)
-			if err_3 != nil {
-				return *new(codegraph__Rows), err_3
+			/*line std/codegraph/codegraph.ergo:70:9*/ v_2, err_3 := ergo__ReadSlice_17(env, r)
+			/*line std/codegraph/codegraph.ergo:70:9*/ if err_3 != nil {
+				/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__Rows{}, err_3
 			}
-			out.Edges = f_2
-			seen_2 = true
+			/*line std/codegraph/codegraph.ergo:70:9*/ out.Edges = v_2
+			/*line std/codegraph/codegraph.ergo:70:9*/ seen_2 = true
 		default:
-			(r).Skip(env)
+			/*line std/codegraph/codegraph.ergo:70:9*/ r.Skip(env)
 		}
 	}
-	(r).End(env)
-	if !seen {
-		return *new(codegraph__Rows), ergo__WireMissingField{Path: (r).Path(env), Field: "version"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ r.End(env)
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__Rows{}, ergo__WireMissingField{Path: r.Path(env), Field: "version"}
 	}
-	if !seen_1 {
-		return *new(codegraph__Rows), ergo__WireMissingField{Path: (r).Path(env), Field: "nodes"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_1 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__Rows{}, ergo__WireMissingField{Path: r.Path(env), Field: "nodes"}
 	}
-	if !seen_2 {
-		return *new(codegraph__Rows), ergo__WireMissingField{Path: (r).Path(env), Field: "edges"}
+	/*line std/codegraph/codegraph.ergo:70:9*/ if !seen_2 {
+		/*line std/codegraph/codegraph.ergo:70:9*/ return codegraph__Rows{}, ergo__WireMissingField{Path: r.Path(env), Field: "edges"}
 	}
-	return out, nil
+	/*line std/codegraph/codegraph.ergo:70:9*/ return out, nil
 }
 
-func codegraph__Decode(env *ergo__Env, text string) (codegraph__Rows, error) {
-	env.task.Check()
-	v_2, err_1 := json__DecodeMono_i3426309363(env, struct {
+//line graph.go:436
+
+var ergo__Witness_12 = struct {
+	Enc     func(*ergo__Env, ergo__Writer, codegraph__Rows) (struct{}, error)
+	Dec     func(*ergo__Env, ergo__Reader) (codegraph__Rows, error)
+	Direct0 func(*ergo__Env, json__text, codegraph__Rows) json__text
+	Read0   func(*ergo__Env, json__Reader_1) (codegraph__Rows, error)
+	Read1   func(*ergo__Env, json__Stream) (codegraph__Rows, error)
+	Field   *struct {
 		Enc     func(*ergo__Env, ergo__Writer, codegraph__Rows) (struct{}, error)
 		Dec     func(*ergo__Env, ergo__Reader) (codegraph__Rows, error)
 		Direct0 func(*ergo__Env, json__text, codegraph__Rows) json__text
 		Read0   func(*ergo__Env, json__Reader_1) (codegraph__Rows, error)
 		Read1   func(*ergo__Env, json__Stream) (codegraph__Rows, error)
-		Field   *struct {
-			Enc     func(*ergo__Env, ergo__Writer, codegraph__Rows) (struct{}, error)
-			Dec     func(*ergo__Env, ergo__Reader) (codegraph__Rows, error)
-			Direct0 func(*ergo__Env, json__text, codegraph__Rows) json__text
-			Read0   func(*ergo__Env, json__Reader_1) (codegraph__Rows, error)
-			Read1   func(*ergo__Env, json__Stream) (codegraph__Rows, error)
-			Absent  func(codegraph__Rows) bool
-			Empty   codegraph__Rows
-		}
-	}{Enc: func(e *ergo__Env, w ergo__Writer, v codegraph__Rows) (struct{}, error) {
-		ergo__EncodeRows(e, w, v)
-		return struct{}{}, nil
-	}, Dec: func(e_1 *ergo__Env, r ergo__Reader) (codegraph__Rows, error) {
-		x, err := ergo__DecodeRows(e_1, r)
-		if err != nil {
-			return *new(codegraph__Rows), err
-		}
-		return x, nil
-	}, Direct0: ergo__WriteRows, Read0: ergo__ReadRows, Read1: ergo__ReadRows_1, Field: nil}, json__Codec[codegraph__Rows]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, text)
-	var v_3 codegraph__Rows
-	if err_1 != nil {
-		switch n := err_1.(type) {
-		case ergo.JSONMalformed:
-			_ = n
-			m := n
-			return *new(codegraph__Rows), codegraph__BadRows{Reason: ("not JSON at " + string(strconv.AppendInt(make([]byte, 0, 20), int64(m.Offset), 10)) + ": " + m.Reason)}
-		default:
-			return *new(codegraph__Rows), codegraph__BadRows{Reason: "the JSON is not the graph rows"}
-		}
-	} else {
-		v_3 = v_2
+		Absent  func(codegraph__Rows) bool
+		Empty   codegraph__Rows
 	}
-	var r_1 codegraph__Rows = v_3
-	if r_1.Version != int(1) {
-		return *new(codegraph__Rows), codegraph__BadRows{Reason: ("rows of version " + string(strconv.AppendInt(make([]byte, 0, 20), int64(r_1.Version), 10)) + "; this reader reads version 1")}
+}{Enc: func(e *ergo__Env, w ergo__Writer, v codegraph__Rows) (struct{}, error) {
+	ergo__EncodeRows(e, w, v)
+	return struct{}{}, nil
+}, Dec: func(e_1 *ergo__Env, r ergo__Reader) (codegraph__Rows, error) {
+	x, err := ergo__DecodeRows(e_1, r)
+	if err != nil {
+		return *new(codegraph__Rows), err
 	}
-	for k, v_4 := range r_1.Nodes {
-		var i int = k
-		var n_1 codegraph__NodeRow = v_4
-		if ((n_1.Id != i) || (n_1.Parent >= len(r_1.Nodes))) || (n_1.Subject >= len(r_1.Nodes)) {
-			return *new(codegraph__Rows), codegraph__BadRows{Reason: ("node " + string(strconv.AppendInt(make([]byte, 0, 20), int64(i), 10)) + " names a node outside the rows")}
-		}
-		env.task.Check()
+	return x, nil
+}, Direct0: ergo__WriteRows, Read0: ergo__ReadRows, Read1: ergo__ReadRows_1, Field: nil}
+
+func codegraph__Decode(env *ergo__Env, text string) (codegraph__Rows, error) {
+	/*line std/codegraph/codegraph.ergo:69:1*/ var res ergoFlat[codegraph__Rows, codegraph__BadRows]
+	/*line std/codegraph/codegraph.ergo:69:1*/ if codegraph__DecodeFlat(env, text, &res) {
+		/*line std/codegraph/codegraph.ergo:69:1*/ return codegraph__Rows{}, res.Err
 	}
-	for _, v_5 := range r_1.Edges {
-		var e_3 codegraph__EdgeRow = v_5
-		if (((e_3.From < int(0)) || (e_3.To < int(0))) || (e_3.From >= len(r_1.Nodes))) || (e_3.To >= len(r_1.Nodes)) {
-			return *new(codegraph__Rows), codegraph__BadRows{Reason: "an edge names a node outside the rows"}
-		}
-		env.task.Check()
-	}
-	return r_1, nil
+	/*line std/codegraph/codegraph.ergo:90:1*/ return res.Val, nil
 }
 
-type codegraph__BadRows struct {
-	Reason string
-}
-
-func (e codegraph__BadRows) Error() string {
-	return "BadRows" + ergo__textcodegraph__BadRows(e)
-}
+//line graph.go:464
 
 type codegraph__NodeRow struct {
 	Kind    string
@@ -2727,82 +3075,50 @@ type codegraph__EdgeRow struct {
 	Column int
 }
 
-// ergoOrdered is the type set of ordered.
-type ergoOrdered interface {
-	~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 | ~uintptr | ~float32 | ~float64 | ~string
+func strings__TrimSpace(s string) string {
+	/*line std/strings/strings.ergo:25:34*/ return go__strings.TrimSpace(s)
 }
 
-type ergo__Range[T ergoOrdered] struct {
-	Start T
-	End   T
+//line graph.go:491
+
+func strings__ToLower(s string) string {
+	/*line std/strings/strings.ergo:59:32*/ return go__strings.ToLower(s)
 }
+
+//line graph.go:493
 
 func ergo__Append[T any](xs []T, x T) []T {
-	return ergo.Append(xs, x)
+	/*line std/builtin.ergo:20:1*/ return ergo.Append[T](xs, x)
 }
 
+//line graph.go:495
+
 func (old codegraph__Rows) Changed(new_1 codegraph__Rows) []int {
-	var before map[string]bool = map[string]bool{}
-	for k, v := range old.Nodes {
-		var i int = k
-		var n codegraph__NodeRow = v
-		if (n.Kind == "decl") && (n.Digest != "") {
-			t := before
-			var v_1 string
-			{
-				var n_1 codegraph__NodeRow = old.Nodes[i]
-				if n_1.Kind != "decl" {
-					v_1 = n_1.Name
-					goto inl
-				}
-				v_2 := (old).packageOf(i)
-				if v_2 < int(0) {
-					v_1 = n_1.Name
-					goto inl
-				} else {
-					v_1 = (old.Nodes[v_2].Name + "." + n_1.Name)
-					goto inl
-				}
-			}
-		inl:
-			_ = 0
-			t[(v_1 + " " + n.Digest)] = true
+	/*line std/codegraph/codegraph.ergo:576:1*/ before := map[string]bool{}
+	/*line std/codegraph/codegraph.ergo:577:1*/ for i, n := range old.Nodes {
+		/*line std/codegraph/codegraph.ergo:578:2*/ if n.Kind == "decl" && n.Digest != "" {
+			/*line std/codegraph/codegraph.ergo:579:3*/ before[old.NameOf(i)+" "+n.Digest] = true
 		}
 	}
-	var out []int = []int{}
-	for k_1, v_3 := range new_1.Nodes {
-		var i_1 int = k_1
-		var n_2 codegraph__NodeRow = v_3
-		b := ((n_2.Kind == "decl") && (n_2.Digest != ""))
-		if b {
-			t_1 := before
-			var v_4 string
-			{
-				var n_3 codegraph__NodeRow = new_1.Nodes[i_1]
-				if n_3.Kind != "decl" {
-					v_4 = n_3.Name
-					goto inl_1
-				}
-				v_5 := (new_1).packageOf(i_1)
-				if v_5 < int(0) {
-					v_4 = n_3.Name
-					goto inl_1
-				} else {
-					v_4 = (new_1.Nodes[v_5].Name + "." + n_3.Name)
-					goto inl_1
-				}
+	/*line std/codegraph/codegraph.ergo:582:1*/ out := []int{}
+	/*line std/codegraph/codegraph.ergo:583:1*/ for i_1, n_1 := range new_1.Nodes {
+		/*line std/codegraph/codegraph.ergo:584:40*/ b := n_1.Kind == "decl" && n_1.Digest != ""
+		/*line std/codegraph/codegraph.ergo:584:40*/ if b {
+			/*line std/codegraph/codegraph.ergo:584:43*/ value, found := before[new_1.NameOf(i_1)+" "+n_1.Digest]
+			/*line std/codegraph/codegraph.ergo:584:43*/ entry := ergo__Option[bool]{}.of1(ergo__None{})
+			/*line std/codegraph/codegraph.ergo:584:43*/ if found {
+				/*line std/codegraph/codegraph.ergo:584:43*/ entry = ergo__Option[bool]{}.of0(ergo__Some[bool]{Value: value})
 			}
-		inl_1:
-			_ = 0
-			v_6 := ergo__Get[string, bool](t_1, (v_4 + " " + n_2.Digest))
-			b = (v_6 == (ergo__Option[bool]{}).of1((ergo__None{})))
+			/*line std/codegraph/codegraph.ergo:584:40*/ b = entry == ergo__Option[bool]{}.of1(ergo__None{})
 		}
-		if b {
-			out = ergo__Append[int](out, i_1)
+		/*line std/codegraph/codegraph.ergo:584:43*/ if b {
+			/*line std/codegraph/codegraph.ergo:585:3*/ out = append(out, i_1)
 		}
 	}
-	return out
+	/*line std/codegraph/codegraph.ergo:588:1*/ return out
 }
+
+//line graph.go:497
 
 type codegraph__Packages struct {
 }
@@ -2826,50 +3142,36 @@ func (x codegraph__Level) ErgoVariant() string {
 }
 
 func strings__HasPrefix(s string, prefix string) bool {
-	r := go__strings.HasPrefix(s, prefix)
-	return r
+	/*line std/strings/strings.ergo:19:47*/ return go__strings.HasPrefix(s, prefix)
 }
+
+//line graph.go:520
 
 func (r codegraph__Rows) NameOf(id int) string {
-	var n codegraph__NodeRow = r.Nodes[id]
-	if n.Kind != "decl" {
-		return n.Name
+	/*line std/codegraph/codegraph.ergo:153:1*/ n := r.Nodes[id]
+	/*line std/codegraph/codegraph.ergo:154:1*/ if n.Kind != "decl" {
+		/*line std/codegraph/codegraph.ergo:155:2*/ return n.Name
 	}
-	v := (r).packageOf(id)
-	if v < int(0) {
-		return n.Name
+	/*line std/codegraph/codegraph.ergo:157:1*/ p := r.packageOf(id)
+	/*line std/codegraph/codegraph.ergo:158:1*/ if p < 0 {
+		/*line std/codegraph/codegraph.ergo:158:12*/ return n.Name
 	} else {
-		return (r.Nodes[v].Name + "." + n.Name)
+		/*line std/codegraph/codegraph.ergo:158:28*/ return r.Nodes[p].Name + "." + n.Name
 	}
 }
 
-func (r codegraph__Rows) packageOf(id int) int {
-	var n int = id
-	for n >= int(0) {
-		if r.Nodes[n].Kind == "package" {
-			return n
-		}
-		n = r.Nodes[n].Parent
-	}
-	return int(-1)
-}
+//line graph.go:522
 
 func (r codegraph__Rows) Cycles(level codegraph__Level, tests bool) []codegraph__Cycle {
-	v := (r).LevelOf(level, tests)
-	var out []codegraph__Cycle = []codegraph__Cycle{}
-	v_1 := (v.Graph).Cycles()
-	out = ergo.Reserve(out, len(v_1))
-	for _, v_2 := range v_1 {
-		var c graph__Cycle = v_2
-		t := out
-		v_3 := (v).rowIds(c.Nodes)
-		t_1 := v_3
-		v_4 := (v).rowIds(c.Path)
-		v_5 := ergo__Append[codegraph__Cycle](t, codegraph__Cycle{Nodes: t_1, Path: v_4})
-		out = v_5
+	/*line std/codegraph/codegraph.ergo:320:1*/ lg := r.LevelOf(level, tests)
+	/*line std/codegraph/codegraph.ergo:321:1*/ out := []codegraph__Cycle{}
+	/*line std/codegraph/codegraph.ergo:322:1*/ for _, c := range lg.Graph.Cycles() {
+		/*line std/codegraph/codegraph.ergo:323:2*/ out = append(out, codegraph__Cycle{Nodes: lg.rowIds(c.Nodes), Path: lg.rowIds(c.Path)})
 	}
-	return out
+	/*line std/codegraph/codegraph.ergo:325:1*/ return out
 }
+
+//line graph.go:524
 
 type codegraph__Cycle struct {
 	Nodes []int
@@ -3020,6 +3322,8 @@ func (a *ergo__opstextAsText) EndObject(_ *rt.Task) {
 	(&a.v).EndObject()
 }
 
+func ergo__CellOfopstextAsText(w json__Text_1) *ergo__opstextAsText { return w.(*ergo__opstextAsText) }
+
 func json__Encode[T any](env *ergo__Env, wT struct {
 	Enc     func(*ergo__Env, ergo__Writer, T) (struct{}, error)
 	Dec     func(*ergo__Env, ergo__Reader) (T, error)
@@ -3036,14 +3340,23 @@ func json__Encode[T any](env *ergo__Env, wT struct {
 		Empty   T
 	}
 }, c_1 json__Codec[T], v T) string {
-	env.task.Check()
-	v_1 := ergo.StringsHint[json__text, T]()
-	v_2 := ergo.StringsBorrow(v_1)
-	t := &ergo__opstextAsText{v: json__text{comma: false, html: false, out: v_2}, env: env}
-	env.task.Check()
-	*&t.v = wT.Direct0(env, *&t.v, v)
-	v_3 := (&t.v).finish(env, v_1)
-	return v_3
+	/*line std/json/json.ergo:673:1*/ env.task.Check()
+	/*line std/json/json.ergo:674:12*/ v_1 := ergo.StringsHint[json__text, T]()
+	/*line std/json/json.ergo:674:1*/ hint := v_1
+	/*line std/json/json.ergo:675:51*/ v_2 := ergo.StringsBorrow(hint)
+	/*line std/json/json.ergo:675:1*/ t := json__Text_1(&ergo__opstextAsText{v: json__text{comma: false, html: false, out: v_2}, env: env})
+	/*line std/json/json.ergo:676:1*/ env.task.Check()
+	/*line std/json/json.ergo:676:1*/ cell := ergo__CellOfopstextAsText(t)
+	/*line std/json/json.ergo:676:1*/ cell.v = wT.Direct0(env, cell.v, v)
+	/*line std/json/json.ergo:677:1*/ v_3 := t.finish(env.task, hint)
+	/*line std/json/json.ergo:677:1*/ return v_3
+}
+
+//line graph.go:692
+
+type json__Codec[T any] struct {
+	MaxBytes int
+	MaxDepth int
 }
 
 func json__EncodeMono_i3749910856(env *ergo__Env, wT struct {
@@ -3062,20 +3375,19 @@ func json__EncodeMono_i3749910856(env *ergo__Env, wT struct {
 		Empty   []ergo__CycleOut
 	}
 }, c json__Codec[[]ergo__CycleOut], v []ergo__CycleOut) string {
-	env.task.Check()
-	v_1 := ergo.StringsHint[json__text, []ergo__CycleOut]()
-	v_2 := ergo.StringsBorrow(v_1)
-	t := &ergo__opstextAsText{v: json__text{comma: false, html: false, out: v_2}, env: env}
-	env.task.Check()
-	*&t.v = wT.Direct0(env, *&t.v, v)
-	v_3 := (&t.v).finish(env, v_1)
-	return v_3
+	/*line std/json/json.ergo:673:1*/ env.task.Check()
+	/*line std/json/json.ergo:674:12*/ v_1 := ergo.StringsHint[json__text, []ergo__CycleOut]()
+	/*line std/json/json.ergo:674:1*/ hint := v_1
+	/*line std/json/json.ergo:675:51*/ v_2 := ergo.StringsBorrow(hint)
+	/*line std/json/json.ergo:675:1*/ t := json__Text_1(&ergo__opstextAsText{v: json__text{comma: false, html: false, out: v_2}, env: env})
+	/*line std/json/json.ergo:676:1*/ env.task.Check()
+	/*line std/json/json.ergo:676:1*/ cell := ergo__CellOfopstextAsText(t)
+	/*line std/json/json.ergo:676:1*/ cell.v = wT.Direct0(env, cell.v, v)
+	/*line std/json/json.ergo:677:1*/ v_3 := t.finish(env.task, hint)
+	/*line std/json/json.ergo:677:1*/ return v_3
 }
 
-type json__Codec[T any] struct {
-	MaxBytes int
-	MaxDepth int
-}
+//line graph.go:714
 
 type ergo__Writer interface {
 	Null(*rt.Task)
@@ -3130,88 +3442,110 @@ type json__text struct {
 }
 
 func (t *json__text) sep() {
-	if t.comma {
-		(t).raw(",")
-		return
+	/*line std/json/json.ergo:169:1*/ if t.comma {
+		/*line std/json/json.ergo:170:2*/ t.raw(",")
 	}
 }
 
+//line graph.go:768
+
 func (t *json__text) raw(s string) {
-	t.out = append(t.out, s...)
+	/*line std/json/json.ergo:166:33*/ t.out = append(t.out, s...)
 }
+
+//line graph.go:770
 
 func (t *json__text) setComma(due bool) {
-	t.comma = due
+	/*line std/json/json.ergo:179:38*/ t.comma = due
 }
 
+//line graph.go:772
+
 func (t *json__text) stringBody(s string) {
-	t.out = ergo.JSONAppendQuoted(t.out, s, t.html)
+	/*line std/json/json.ergo:211:40*/ t.out = ergo.JSONAppendQuoted(t.out, s, t.html)
 }
+
+//line graph.go:774
 
 type json__Reader_1 struct {
 	c *ergo.Cursor
 }
 
-func (r json__Reader_1) BeginList(env *ergo__Env) error {
-	env.task.Check()
-	v := (r.c).BeginList()
-	if !v {
-		v_1 := (r.c).Path()
-		return ergo__WireWrongKind{Path: v_1, Want: "an array"}
-	}
-	return nil
+func (r json__Reader_1) End(env *ergo__Env) {
+	/*line std/json/json.ergo:563:1*/ env.task.Check()
+	/*line std/json/json.ergo:563:21*/ r.c.End()
 }
 
-func (r json__Reader_1) More(env *ergo__Env) bool {
-	env.task.Check()
-	v := (r.c).More()
-	return v
+//line graph.go:780
+
+func (r json__Reader_1) BeginList(env *ergo__Env) error {
+	/*line std/json/json.ergo:536:1*/ env.task.Check()
+	/*line std/json/json.ergo:537:5*/ v := r.c.BeginList()
+	/*line std/json/json.ergo:537:1*/ if !v {
+		/*line std/json/json.ergo:538:29*/ v_1 := r.c.Path()
+		/*line std/json/json.ergo:538:2*/ return ergo__WireWrongKind{Path: v_1, Want: "an array"}
+	}
+	/*line std/json/json.ergo:540:1*/ return nil
 }
+
+//line graph.go:782
 
 func (r json__Reader_1) BeginObject(env *ergo__Env) error {
-	env.task.Check()
-	v := (r.c).BeginObject()
-	if !v {
-		v_1 := (r.c).Path()
-		return ergo__WireWrongKind{Path: v_1, Want: "an object"}
+	/*line std/json/json.ergo:542:1*/ env.task.Check()
+	/*line std/json/json.ergo:543:5*/ v := r.c.BeginObject()
+	/*line std/json/json.ergo:543:1*/ if !v {
+		/*line std/json/json.ergo:544:29*/ v_1 := r.c.Path()
+		/*line std/json/json.ergo:544:2*/ return ergo__WireWrongKind{Path: v_1, Want: "an object"}
 	}
-	return nil
+	/*line std/json/json.ergo:546:1*/ return nil
 }
+
+//line graph.go:784
 
 func (r json__Reader_1) Key(env *ergo__Env) string {
-	env.task.Check()
-	v := (r.c).Key()
-	return v
+	/*line std/json/json.ergo:559:1*/ env.task.Check()
+	/*line std/json/json.ergo:559:28*/ v := r.c.Key()
+	/*line std/json/json.ergo:559:28*/ return v
 }
+
+//line graph.go:786
 
 func (r json__Reader_1) String(env *ergo__Env) (string, error) {
-	env.task.Check()
-	v := (r.c).String()
-	v_1 := (r.c).Wrong()
-	if v_1 {
-		v_2 := (r.c).Path()
-		return "", ergo__WireWrongKind{Path: v_2, Want: "a string"}
+	/*line std/json/json.ergo:495:1*/ env.task.Check()
+	/*line std/json/json.ergo:496:9*/ v_1 := r.c.String()
+	/*line std/json/json.ergo:496:1*/ v := v_1
+	/*line std/json/json.ergo:497:4*/ v_2 := r.c.Wrong()
+	/*line std/json/json.ergo:497:1*/ if v_2 {
+		/*line std/json/json.ergo:498:29*/ v_3 := r.c.Path()
+		/*line std/json/json.ergo:498:2*/ return "", ergo__WireWrongKind{Path: v_3, Want: "a string"}
 	}
-	return v, nil
+	/*line std/json/json.ergo:500:1*/ return v, nil
 }
 
-func (r json__Reader_1) End(env *ergo__Env) {
-	env.task.Check()
-	(r.c).End()
-	return
+//line graph.go:788
+
+func (r json__Reader_1) More(env *ergo__Env) bool {
+	/*line std/json/json.ergo:557:1*/ env.task.Check()
+	/*line std/json/json.ergo:557:27*/ v := r.c.More()
+	/*line std/json/json.ergo:557:27*/ return v
 }
+
+//line graph.go:790
 
 func (r json__Reader_1) Skip(env *ergo__Env) {
-	env.task.Check()
-	(r.c).Skip()
-	return
+	/*line std/json/json.ergo:561:1*/ env.task.Check()
+	/*line std/json/json.ergo:561:22*/ r.c.Skip()
 }
 
+//line graph.go:792
+
 func (r json__Reader_1) Path(env *ergo__Env) string {
-	env.task.Check()
-	v := (r.c).Path()
-	return v
+	/*line std/json/json.ergo:440:1*/ env.task.Check()
+	/*line std/json/json.ergo:440:29*/ v := r.c.Path()
+	/*line std/json/json.ergo:440:29*/ return v
 }
+
+//line graph.go:794
 
 type json__Stream struct {
 	st *ergo.Ref[json__scan]
@@ -3225,421 +3559,383 @@ func ergo__Clonescan(v json__scan) json__scan {
 	return c
 }
 
+func (r json__Stream) End(env *ergo__Env) {
+	/*line std/json/stream.ergo:1440:1*/ env.task.Check()
+	/*line std/json/stream.ergo:1441:1*/ for {
+		/*line std/json/stream.ergo:1442:10*/ v_2 := ergo.RefModifyInPlace[json__scan, json__got[bool]](env.task, r.st, func(p_1 *json__scan) json__got[bool] {
+			/*line std/json/stream.ergo:1444:3*/ p := (&(*p_1)).opening()
+			/*line std/json/stream.ergo:1445:3*/ (&(*p_1)).end(env)
+			/*line std/json/stream.ergo:1446:4*/ return json__heldMono_i3365180733(&(*p_1), p, true)
+		}, func(v_1 json__scan) json__scan {
+			/*line std/json/stream.ergo:1442:10*/ return ergo__Clonescan(v_1)
+		}, true, true)
+		/*line std/json/stream.ergo:1442:2*/ o := v_2
+		/*line std/json/stream.ergo:1448:2*/ if !o.starved {
+			/*line std/json/stream.ergo:1449:3*/ return
+		}
+		/*line std/json/stream.ergo:1451:2*/ r.refill(env)
+	}
+}
+
+//line graph.go:808
+
 func (r json__Stream) BeginList(env *ergo__Env) error {
-	env.task.Check()
-	for {
-		v_10 := ergo.RefModifyInPlace[json__scan, json__got[bool]](env.task, r.st, func(p_1 *json__scan) json__got[bool] {
-			r_1, _ := func(env_1 *ergo__Env, p *json__scan) (json__got[bool], error) {
-				v := (&(*p)).opening()
-				var v_1 bool
-				{
-					var s *json__scan = (&(*p))
-					var list bool = true
-					(s).enter()
-					var v_2 int
-					if list {
-						v_2 = json__kList
-					} else {
-						v_2 = json__kObject
-					}
-					var want int = v_2
-					var v_3 json__tok
-					{
-						v_3 = (s).peekAt(env_1, int(0))
-
-					}
-					if v_3.kind != want {
-						v_1 = false
-						goto inl
-					}
-					(s).advance()
-					var f json__frame = json__frame{list: list, n: int(0), key: "", has: false}
-					if s.nf < len(s.frames) {
-						s.frames[s.nf] = f
-					} else {
-						s.frames = ergo__Append[json__frame](s.frames, f)
-					}
-					s.nf = (s.nf + int(1))
-					v_1 = true
+	/*line std/json/stream.ergo:1323:1*/ env.task.Check()
+	/*line std/json/stream.ergo:1324:1*/ for {
+		/*line std/json/stream.ergo:1325:10*/ o := ergo.RefModifyInPlace[json__scan, json__got[bool]](env.task, r.st, func(p_1 *json__scan) json__got[bool] {
+			/*line std/json/stream.ergo:1327:3*/ p := (&(*p_1)).opening()
+			/*line std/json/stream.ergo:1328:12*/ var v_1 bool
+			/*line std/json/stream.ergo:1328:12*/ {
+				/*line std/json/stream.ergo:1328:18*/ p0_inls0 := &(*p_1)
+				/*line std/json/stream.ergo:1328:22*/ p2_inls0 := true
+				/*line std/json/stream.ergo:1328:12*/ p0_inls0.enter()
+				/*line std/json/stream.ergo:1328:12*/ var if3_inls0 int
+				/*line std/json/stream.ergo:1328:12*/ if p2_inls0 {
+					/*line std/json/stream.ergo:1328:12*/ if3_inls0 = 4
+				} else {
+					/*line std/json/stream.ergo:1328:12*/ if3_inls0 = 5
 				}
-			inl:
-				_ = 0
-				var v_6 json__got[bool]
-				{
-					var s_1 *json__scan = (&(*p))
-
-					{
-						if s_1.starved {
-							s_1.qi = v.qi
-							s_1.nf = v.nf
-							if v.nf > int(0) {
-								s_1.frames[(v.nf - int(1))] = v.top
-							}
-							s_1.wrong = v.wrong
-							s_1.starved = false
-							v_6 = json__got[bool]{v: v_1, wrong: false, path: "", starved: true}
-							goto inl_3
+				/*line std/json/stream.ergo:1328:12*/ want_inls0 := if3_inls0
+				/*line std/json/stream.ergo:1328:12*/ var v_inls0 json__tok
+				/*line std/json/stream.ergo:1328:12*/ {
+					/*line std/json/stream.ergo:1328:12*/ v_inls0 = p0_inls0.peekAt(env, 0)
+				}
+				/*line std/json/stream.ergo:1328:12*/ if v_inls0.kind != want_inls0 {
+					/*line std/json/stream.ergo:1328:12*/ v_1 = false
+					/*line std/json/stream.ergo:1328:12*/ goto inls0
+				}
+				/*line std/json/stream.ergo:1328:12*/ p0_inls0.advance()
+				/*line std/json/stream.ergo:1328:12*/ f_inls0 := json__frame{list: p2_inls0, n: 0, key: "", has: false}
+				/*line std/json/stream.ergo:1328:12*/ if p0_inls0.nf < len(p0_inls0.frames) {
+					/*line std/json/stream.ergo:1328:12*/ p0_inls0.frames[p0_inls0.nf] = f_inls0
+				} else {
+					/*line std/json/stream.ergo:1328:12*/ p0_inls0.frames = append(p0_inls0.frames, f_inls0)
+				}
+				/*line std/json/stream.ergo:1328:12*/ p0_inls0.nf = p0_inls0.nf + 1
+				/*line std/json/stream.ergo:1328:12*/ v_1 = true
+			}
+			/*line std/json/stream.ergo:1328:12*/ inls0:
+			/*line std/json/stream.ergo:1328:12*/ {
+			}
+			/*line std/json/stream.ergo:1328:3*/ ok := v_1
+			/*line std/json/stream.ergo:1329:4*/ var v_2 json__got[bool]
+			/*line std/json/stream.ergo:1329:4*/ {
+				/*line std/json/stream.ergo:1329:10*/ p0_inls2 := &(*p_1)
+				/*line std/json/stream.ergo:1329:4*/ {
+					/*line std/json/stream.ergo:1329:4*/ p1_inls3 := p
+					/*line std/json/stream.ergo:1329:4*/ if p0_inls2.starved {
+						/*line std/json/stream.ergo:1329:4*/ p0_inls2.qi = p1_inls3.qi
+						/*line std/json/stream.ergo:1329:4*/ p0_inls2.nf = p1_inls3.nf
+						/*line std/json/stream.ergo:1329:4*/ if p1_inls3.nf > 0 {
+							/*line std/json/stream.ergo:1329:4*/ p0_inls2.frames[p1_inls3.nf-1] = p1_inls3.top
 						}
-						v_6 = json__got[bool]{v: v_1, wrong: false, path: "", starved: false}
+						/*line std/json/stream.ergo:1329:4*/ p0_inls2.wrong = p1_inls3.wrong
+						/*line std/json/stream.ergo:1329:4*/ p0_inls2.starved = false
+						/*line std/json/stream.ergo:1329:4*/ v_2 = json__got[bool]{v: ok, wrong: false, path: "", starved: true}
+						/*line std/json/stream.ergo:1329:4*/ goto inls3
 					}
-				inl_3:
-					_ = 0
-					if (!v_6.starved) && (!v_1) {
-						v_8 := (s_1).path(env_1)
-						v_6 = json__got[bool]{v: false, wrong: true, path: v_8, starved: false}
-						goto inl_2
-					}
-
+					/*line std/json/stream.ergo:1329:4*/ v_2 = json__got[bool]{v: ok, wrong: false, path: "", starved: false}
 				}
-			inl_2:
-				_ = 0
-				return v_6, nil
-			}(env, p_1)
-			return r_1
-		}, func(v_9 json__scan) json__scan { return ergo__Clonescan(v_9) }, true, true)
-		if v_10.wrong {
-			return ergo__WireWrongKind{Path: v_10.path, Want: "an array"}
+				/*line std/json/stream.ergo:1329:4*/ inls3:
+				/*line std/json/stream.ergo:1329:4*/ {
+				}
+				/*line std/json/stream.ergo:1329:4*/ if !v_2.starved && !ok {
+					/*line std/json/stream.ergo:1329:4*/ v_1_inls2 := p0_inls2.path(env)
+					/*line std/json/stream.ergo:1329:4*/ v_2 = json__got[bool]{v: false, wrong: true, path: v_1_inls2, starved: false}
+					/*line std/json/stream.ergo:1329:4*/ goto inls2
+				}
+			}
+			/*line std/json/stream.ergo:1329:4*/ inls2:
+			/*line std/json/stream.ergo:1329:4*/ {
+			}
+			/*line std/json/stream.ergo:1329:4*/ return v_2
+		}, func(v_3 json__scan) json__scan {
+			/*line std/json/stream.ergo:1325:10*/ return ergo__Clonescan(v_3)
+		}, true, true)
+		/*line std/json/stream.ergo:1331:2*/ if o.wrong {
+			/*line std/json/stream.ergo:1332:3*/ return ergo__WireWrongKind{Path: o.path, Want: "an array"}
 		}
-		if !v_10.starved {
-			return nil
+		/*line std/json/stream.ergo:1334:2*/ if !o.starved {
+			/*line std/json/stream.ergo:1335:3*/ return nil
 		}
-		(r).refill(env)
+		/*line std/json/stream.ergo:1337:2*/ r.refill(env)
 	}
 }
 
-func (r json__Stream) More(env *ergo__Env) bool {
-	env.task.Check()
-	for {
-		v_6 := ergo.RefModifyInPlace[json__scan, json__got[bool]](env.task, r.st, func(p_1 *json__scan) json__got[bool] {
-			r_1, _ := func(env_1 *ergo__Env, p *json__scan) (json__got[bool], error) {
-				v := (&(*p)).opening()
-				var v_1 bool
-				{
-					var s *json__scan = (&(*p))
-					var v_2 json__tok
-					{
-						v_2 = (s).peekAt(env_1, int(0))
-
-					}
-					if ((v_2.kind == json__kClose) || (v_2.kind == json__kDone)) || (v_2.kind == json__kBad) {
-						v_1 = false
-						goto inl
-					}
-					var n int = s.nf
-					if ((n > int(0)) && (!s.frames[(n - int(1))].list)) && (v_2.kind == json__kKey) {
-						(s).advance()
-						var f json__frame = s.frames[(n - int(1))]
-						f.key = v_2.text
-						f.has = true
-						s.frames[(n - int(1))] = f
-					}
-					v_1 = true
-				}
-			inl:
-				_ = 0
-				var v_4 json__got[bool]
-				{
-					var s_1 *json__scan = (&(*p))
-					if s_1.starved {
-						s_1.qi = v.qi
-						s_1.nf = v.nf
-						if v.nf > int(0) {
-							s_1.frames[(v.nf - int(1))] = v.top
-						}
-						s_1.wrong = v.wrong
-						s_1.starved = false
-						v_4 = json__got[bool]{v: v_1, wrong: false, path: "", starved: true}
-						goto inl_2
-					}
-					v_4 = json__got[bool]{v: v_1, wrong: false, path: "", starved: false}
-				}
-			inl_2:
-				_ = 0
-				return v_4, nil
-			}(env, p_1)
-			return r_1
-		}, func(v_5 json__scan) json__scan { return ergo__Clonescan(v_5) }, true, true)
-		if !v_6.starved {
-			return v_6.v
-		}
-		(r).refill(env)
-	}
-}
+//line graph.go:810
 
 func (r json__Stream) BeginObject(env *ergo__Env) error {
-	env.task.Check()
-	for {
-		v_10 := ergo.RefModifyInPlace[json__scan, json__got[bool]](env.task, r.st, func(p_1 *json__scan) json__got[bool] {
-			r_1, _ := func(env_1 *ergo__Env, p *json__scan) (json__got[bool], error) {
-				v := (&(*p)).opening()
-				var v_1 bool
-				{
-					var s *json__scan = (&(*p))
-					var list bool = false
-					(s).enter()
-					var v_2 int
-					if list {
-						v_2 = json__kList
-					} else {
-						v_2 = json__kObject
-					}
-					var want int = v_2
-					var v_3 json__tok
-					{
-						v_3 = (s).peekAt(env_1, int(0))
-
-					}
-					if v_3.kind != want {
-						v_1 = false
-						goto inl
-					}
-					(s).advance()
-					var f json__frame = json__frame{list: list, n: int(0), key: "", has: false}
-					if s.nf < len(s.frames) {
-						s.frames[s.nf] = f
-					} else {
-						s.frames = ergo__Append[json__frame](s.frames, f)
-					}
-					s.nf = (s.nf + int(1))
-					v_1 = true
+	/*line std/json/stream.ergo:1341:1*/ env.task.Check()
+	/*line std/json/stream.ergo:1342:1*/ for {
+		/*line std/json/stream.ergo:1343:10*/ o := ergo.RefModifyInPlace[json__scan, json__got[bool]](env.task, r.st, func(p_1 *json__scan) json__got[bool] {
+			/*line std/json/stream.ergo:1345:3*/ p := (&(*p_1)).opening()
+			/*line std/json/stream.ergo:1346:12*/ var v_1 bool
+			/*line std/json/stream.ergo:1346:12*/ {
+				/*line std/json/stream.ergo:1346:18*/ p0_inls0 := &(*p_1)
+				/*line std/json/stream.ergo:1346:22*/ p2_inls0 := false
+				/*line std/json/stream.ergo:1346:12*/ p0_inls0.enter()
+				/*line std/json/stream.ergo:1346:12*/ var if3_inls0 int
+				/*line std/json/stream.ergo:1346:12*/ if p2_inls0 {
+					/*line std/json/stream.ergo:1346:12*/ if3_inls0 = 4
+				} else {
+					/*line std/json/stream.ergo:1346:12*/ if3_inls0 = 5
 				}
-			inl:
-				_ = 0
-				var v_6 json__got[bool]
-				{
-					var s_1 *json__scan = (&(*p))
-
-					{
-						if s_1.starved {
-							s_1.qi = v.qi
-							s_1.nf = v.nf
-							if v.nf > int(0) {
-								s_1.frames[(v.nf - int(1))] = v.top
-							}
-							s_1.wrong = v.wrong
-							s_1.starved = false
-							v_6 = json__got[bool]{v: v_1, wrong: false, path: "", starved: true}
-							goto inl_3
+				/*line std/json/stream.ergo:1346:12*/ want_inls0 := if3_inls0
+				/*line std/json/stream.ergo:1346:12*/ var v_inls0 json__tok
+				/*line std/json/stream.ergo:1346:12*/ {
+					/*line std/json/stream.ergo:1346:12*/ v_inls0 = p0_inls0.peekAt(env, 0)
+				}
+				/*line std/json/stream.ergo:1346:12*/ if v_inls0.kind != want_inls0 {
+					/*line std/json/stream.ergo:1346:12*/ v_1 = false
+					/*line std/json/stream.ergo:1346:12*/ goto inls0
+				}
+				/*line std/json/stream.ergo:1346:12*/ p0_inls0.advance()
+				/*line std/json/stream.ergo:1346:12*/ f_inls0 := json__frame{list: p2_inls0, n: 0, key: "", has: false}
+				/*line std/json/stream.ergo:1346:12*/ if p0_inls0.nf < len(p0_inls0.frames) {
+					/*line std/json/stream.ergo:1346:12*/ p0_inls0.frames[p0_inls0.nf] = f_inls0
+				} else {
+					/*line std/json/stream.ergo:1346:12*/ p0_inls0.frames = append(p0_inls0.frames, f_inls0)
+				}
+				/*line std/json/stream.ergo:1346:12*/ p0_inls0.nf = p0_inls0.nf + 1
+				/*line std/json/stream.ergo:1346:12*/ v_1 = true
+			}
+			/*line std/json/stream.ergo:1346:12*/ inls0:
+			/*line std/json/stream.ergo:1346:12*/ {
+			}
+			/*line std/json/stream.ergo:1346:3*/ ok := v_1
+			/*line std/json/stream.ergo:1347:4*/ var v_2 json__got[bool]
+			/*line std/json/stream.ergo:1347:4*/ {
+				/*line std/json/stream.ergo:1347:10*/ p0_inls2 := &(*p_1)
+				/*line std/json/stream.ergo:1347:4*/ {
+					/*line std/json/stream.ergo:1347:4*/ p1_inls3 := p
+					/*line std/json/stream.ergo:1347:4*/ if p0_inls2.starved {
+						/*line std/json/stream.ergo:1347:4*/ p0_inls2.qi = p1_inls3.qi
+						/*line std/json/stream.ergo:1347:4*/ p0_inls2.nf = p1_inls3.nf
+						/*line std/json/stream.ergo:1347:4*/ if p1_inls3.nf > 0 {
+							/*line std/json/stream.ergo:1347:4*/ p0_inls2.frames[p1_inls3.nf-1] = p1_inls3.top
 						}
-						v_6 = json__got[bool]{v: v_1, wrong: false, path: "", starved: false}
+						/*line std/json/stream.ergo:1347:4*/ p0_inls2.wrong = p1_inls3.wrong
+						/*line std/json/stream.ergo:1347:4*/ p0_inls2.starved = false
+						/*line std/json/stream.ergo:1347:4*/ v_2 = json__got[bool]{v: ok, wrong: false, path: "", starved: true}
+						/*line std/json/stream.ergo:1347:4*/ goto inls3
 					}
-				inl_3:
-					_ = 0
-					if (!v_6.starved) && (!v_1) {
-						v_8 := (s_1).path(env_1)
-						v_6 = json__got[bool]{v: false, wrong: true, path: v_8, starved: false}
-						goto inl_2
-					}
-
+					/*line std/json/stream.ergo:1347:4*/ v_2 = json__got[bool]{v: ok, wrong: false, path: "", starved: false}
 				}
-			inl_2:
-				_ = 0
-				return v_6, nil
-			}(env, p_1)
-			return r_1
-		}, func(v_9 json__scan) json__scan { return ergo__Clonescan(v_9) }, true, true)
-		if v_10.wrong {
-			return ergo__WireWrongKind{Path: v_10.path, Want: "an object"}
+				/*line std/json/stream.ergo:1347:4*/ inls3:
+				/*line std/json/stream.ergo:1347:4*/ {
+				}
+				/*line std/json/stream.ergo:1347:4*/ if !v_2.starved && !ok {
+					/*line std/json/stream.ergo:1347:4*/ v_1_inls2 := p0_inls2.path(env)
+					/*line std/json/stream.ergo:1347:4*/ v_2 = json__got[bool]{v: false, wrong: true, path: v_1_inls2, starved: false}
+					/*line std/json/stream.ergo:1347:4*/ goto inls2
+				}
+			}
+			/*line std/json/stream.ergo:1347:4*/ inls2:
+			/*line std/json/stream.ergo:1347:4*/ {
+			}
+			/*line std/json/stream.ergo:1347:4*/ return v_2
+		}, func(v_3 json__scan) json__scan {
+			/*line std/json/stream.ergo:1343:10*/ return ergo__Clonescan(v_3)
+		}, true, true)
+		/*line std/json/stream.ergo:1349:2*/ if o.wrong {
+			/*line std/json/stream.ergo:1350:3*/ return ergo__WireWrongKind{Path: o.path, Want: "an object"}
 		}
-		if !v_10.starved {
-			return nil
+		/*line std/json/stream.ergo:1352:2*/ if !o.starved {
+			/*line std/json/stream.ergo:1353:3*/ return nil
 		}
-		(r).refill(env)
+		/*line std/json/stream.ergo:1355:2*/ r.refill(env)
 	}
 }
+
+//line graph.go:812
 
 func (r json__Stream) Key(env *ergo__Env) string {
-	env.task.Check()
-	v_2 := ergo.RefModifyInPlace[json__scan, string](env.task, r.st, func(p_1 *json__scan) string {
-		r_1, _ := func(env_1 *ergo__Env, p *json__scan) (string, error) {
-			v := (&(*p)).key()
-			return v, nil
-		}(env, p_1)
-		return r_1
-	}, func(v_1 json__scan) json__scan { return ergo__Clonescan(v_1) }, true, true)
-	return v_2
+	/*line std/json/stream.ergo:1392:1*/ env.task.Check()
+	/*line std/json/stream.ergo:1393:1*/ v_2 := ergo.RefModifyInPlace[json__scan, string](env.task, r.st, func(p *json__scan) string {
+		/*line std/json/stream.ergo:1395:2*/ x := (&(*p)).key()
+		/*line std/json/stream.ergo:1396:3*/ return x
+	}, func(v_1 json__scan) json__scan {
+		/*line std/json/stream.ergo:1393:1*/ return ergo__Clonescan(v_1)
+	}, true, true)
+	/*line std/json/stream.ergo:1393:1*/ return v_2
 }
+
+//line graph.go:814
 
 func (r json__Stream) String(env *ergo__Env) (string, error) {
-	env.task.Check()
-	for {
-		v_12 := ergo.RefModifyInPlace[json__scan, json__got[string]](env.task, r.st, func(p_1 *json__scan) json__got[string] {
-			r_1, _ := func(env_1 *ergo__Env, p *json__scan) (json__got[string], error) {
-				v := (&(*p)).opening()
-				var v_1 string
-				{
-					var s *json__scan = (&(*p))
-					var v_2 json__tok
-					{
-						(s).enter()
-
-						{
-							v_2 = (s).peekAt(env_1, int(0))
-
-						}
-						s.wrong = (v_2.kind != json__kString)
-						if !s.wrong {
-							(s).advance()
-						}
-
+	/*line std/json/stream.ergo:1300:1*/ env.task.Check()
+	/*line std/json/stream.ergo:1301:1*/ for {
+		/*line std/json/stream.ergo:1302:10*/ o := ergo.RefModifyInPlace[json__scan, json__got[string]](env.task, r.st, func(p_1 *json__scan) json__got[string] {
+			/*line std/json/stream.ergo:1304:3*/ p := (&(*p_1)).opening()
+			/*line std/json/stream.ergo:1305:11*/ var v_1 string
+			/*line std/json/stream.ergo:1305:11*/ {
+				/*line std/json/stream.ergo:1305:22*/ p0_inls0 := &(*p_1)
+				/*line std/json/stream.ergo:1305:11*/ var v_inls0 json__tok
+				/*line std/json/stream.ergo:1305:11*/ {
+					/*line std/json/stream.ergo:1305:11*/ p2_inls1 := 3
+					/*line std/json/stream.ergo:1305:11*/ p0_inls0.enter()
+					/*line std/json/stream.ergo:1305:11*/ var v_inls1 json__tok
+					/*line std/json/stream.ergo:1305:11*/ {
+						/*line std/json/stream.ergo:1305:11*/ v_inls1 = p0_inls0.peekAt(env, 0)
 					}
-					if s.wrong {
-						v_1 = ""
-						goto inl
+					/*line std/json/stream.ergo:1305:11*/ v_inls0 = v_inls1
+					/*line std/json/stream.ergo:1305:11*/ p0_inls0.wrong = v_inls0.kind != p2_inls1
+					/*line std/json/stream.ergo:1305:11*/ if !p0_inls0.wrong {
+						/*line std/json/stream.ergo:1305:11*/ p0_inls0.advance()
+					}
+				}
+				/*line std/json/stream.ergo:1305:11*/ t_inls0 := v_inls0
+				/*line std/json/stream.ergo:1305:11*/ if p0_inls0.wrong {
+					/*line std/json/stream.ergo:1305:11*/ v_1 = ""
+					/*line std/json/stream.ergo:1305:11*/ goto inls0
+				} else {
+					/*line std/json/stream.ergo:1305:11*/ if t_inls0.raw {
+						/*line std/json/stream.ergo:1305:11*/ var v_1_inls0 string
+						/*line std/json/stream.ergo:1305:11*/ {
+							/*line std/json/stream.ergo:1305:11*/ p1_inls3 := t_inls0.text
+							/*line std/json/stream.ergo:1305:11*/ b_inls3 := strings__Builder{buf: []uint8{}}
+							/*line std/json/stream.ergo:1305:11*/ (&b_inls3).Grow(len(p1_inls3))
+							/*line std/json/stream.ergo:1305:11*/ (&b_inls3).WriteString(p1_inls3)
+							/*line std/json/stream.ergo:1305:11*/ v_1_inls0 = b_inls3.ergo__strings__StringOwned(env)
+						}
+						/*line std/json/stream.ergo:1305:11*/ v_1 = v_1_inls0
+						/*line std/json/stream.ergo:1305:11*/ goto inls0
 					} else {
-						if v_2.raw {
-							var v_5 string
-							{
-								var text_1 string = v_2.text
-								v_6 := strings__NewBuilder()
-								(&v_6).Grow(len(text_1))
-								(&v_6).WriteString(text_1)
-								v_5 = (v_6).ergo__strings__StringOwned(env_1)
-
-							}
-							v_1 = v_5
-							goto inl
-						} else {
-							v_1 = v_2.text
-							goto inl
-						}
+						/*line std/json/stream.ergo:1305:11*/ v_1 = t_inls0.text
+						/*line std/json/stream.ergo:1305:11*/ goto inls0
 					}
 				}
-			inl:
-				_ = 0
-				var v_8 json__got[string]
-				{
-					var s_1 *json__scan = (&(*p))
-
-					{
-						if s_1.starved {
-							s_1.qi = v.qi
-							s_1.nf = v.nf
-							if v.nf > int(0) {
-								s_1.frames[(v.nf - int(1))] = v.top
-							}
-							s_1.wrong = v.wrong
-							s_1.starved = false
-							v_8 = json__got[string]{v: v_1, wrong: false, path: "", starved: true}
-							goto inl_5
+			}
+			/*line std/json/stream.ergo:1305:11*/ inls0:
+			/*line std/json/stream.ergo:1305:11*/ {
+			}
+			/*line std/json/stream.ergo:1305:3*/ x := v_1
+			/*line std/json/stream.ergo:1306:4*/ var v_2 json__got[string]
+			/*line std/json/stream.ergo:1306:4*/ {
+				/*line std/json/stream.ergo:1306:9*/ p1_inls4 := &(*p_1)
+				/*line std/json/stream.ergo:1306:4*/ {
+					/*line std/json/stream.ergo:1306:4*/ p1_inls5 := p
+					/*line std/json/stream.ergo:1306:4*/ if p1_inls4.starved {
+						/*line std/json/stream.ergo:1306:4*/ p1_inls4.qi = p1_inls5.qi
+						/*line std/json/stream.ergo:1306:4*/ p1_inls4.nf = p1_inls5.nf
+						/*line std/json/stream.ergo:1306:4*/ if p1_inls5.nf > 0 {
+							/*line std/json/stream.ergo:1306:4*/ p1_inls4.frames[p1_inls5.nf-1] = p1_inls5.top
 						}
-						v_8 = json__got[string]{v: v_1, wrong: false, path: "", starved: false}
+						/*line std/json/stream.ergo:1306:4*/ p1_inls4.wrong = p1_inls5.wrong
+						/*line std/json/stream.ergo:1306:4*/ p1_inls4.starved = false
+						/*line std/json/stream.ergo:1306:4*/ v_2 = json__got[string]{v: x, wrong: false, path: "", starved: true}
+						/*line std/json/stream.ergo:1306:4*/ goto inls5
 					}
-				inl_5:
-					_ = 0
-					if (!v_8.starved) && s_1.wrong {
-						t := v_1
-						v_10 := (s_1).path(env_1)
-						v_8 = json__got[string]{v: t, wrong: true, path: v_10, starved: false}
-						goto inl_4
-					}
-
+					/*line std/json/stream.ergo:1306:4*/ v_2 = json__got[string]{v: x, wrong: false, path: "", starved: false}
 				}
-			inl_4:
-				_ = 0
-				return v_8, nil
-			}(env, p_1)
-			return r_1
-		}, func(v_11 json__scan) json__scan { return ergo__Clonescan(v_11) }, true, true)
-		if v_12.wrong {
-			return "", ergo__WireWrongKind{Path: v_12.path, Want: "a string"}
+				/*line std/json/stream.ergo:1306:4*/ inls5:
+				/*line std/json/stream.ergo:1306:4*/ {
+				}
+				/*line std/json/stream.ergo:1306:4*/ if !v_2.starved && p1_inls4.wrong {
+					/*line std/json/stream.ergo:1306:4*/ v_1_inls4 := p1_inls4.path(env)
+					/*line std/json/stream.ergo:1306:4*/ v_2 = json__got[string]{v: x, wrong: true, path: v_1_inls4, starved: false}
+					/*line std/json/stream.ergo:1306:4*/ goto inls4
+				}
+			}
+			/*line std/json/stream.ergo:1306:4*/ inls4:
+			/*line std/json/stream.ergo:1306:4*/ {
+			}
+			/*line std/json/stream.ergo:1306:4*/ return v_2
+		}, func(v_3 json__scan) json__scan {
+			/*line std/json/stream.ergo:1302:10*/ return ergo__Clonescan(v_3)
+		}, true, true)
+		/*line std/json/stream.ergo:1308:2*/ if o.wrong {
+			/*line std/json/stream.ergo:1309:3*/ return "", ergo__WireWrongKind{Path: o.path, Want: "a string"}
 		}
-		if !v_12.starved {
-			return v_12.v, nil
+		/*line std/json/stream.ergo:1311:2*/ if !o.starved {
+			/*line std/json/stream.ergo:1312:3*/ return o.v, nil
 		}
-		(r).refill(env)
+		/*line std/json/stream.ergo:1314:2*/ r.refill(env)
 	}
 }
 
-func (r json__Stream) End(env *ergo__Env) {
-	env.task.Check()
-	for {
-		v_3 := ergo.RefModifyInPlace[json__scan, json__got[bool]](env.task, r.st, func(p_1 *json__scan) json__got[bool] {
-			r_1, _ := func(env_1 *ergo__Env, p *json__scan) (json__got[bool], error) {
-				v := (&(*p)).opening()
-				(&(*p)).end(env_1)
-				var v_1 json__got[bool]
-				{
-					var s *json__scan = (&(*p))
-					var x bool = true
-					if s.starved {
-						s.qi = v.qi
-						s.nf = v.nf
-						if v.nf > int(0) {
-							s.frames[(v.nf - int(1))] = v.top
-						}
-						s.wrong = v.wrong
-						s.starved = false
-						v_1 = json__got[bool]{v: x, wrong: false, path: "", starved: true}
-						goto inl
-					}
-					v_1 = json__got[bool]{v: x, wrong: false, path: "", starved: false}
+//line graph.go:816
+
+func (r json__Stream) More(env *ergo__Env) bool {
+	/*line std/json/stream.ergo:1377:1*/ env.task.Check()
+	/*line std/json/stream.ergo:1378:1*/ for {
+		/*line std/json/stream.ergo:1379:10*/ o := ergo.RefModifyInPlace[json__scan, json__got[bool]](env.task, r.st, func(p_1 *json__scan) json__got[bool] {
+			/*line std/json/stream.ergo:1381:3*/ p := (&(*p_1)).opening()
+			/*line std/json/stream.ergo:1382:11*/ var v_1 bool
+			/*line std/json/stream.ergo:1382:11*/ {
+				/*line std/json/stream.ergo:1382:16*/ p0_inls0 := &(*p_1)
+				/*line std/json/stream.ergo:1382:11*/ var v_inls0 json__tok
+				/*line std/json/stream.ergo:1382:11*/ {
+					/*line std/json/stream.ergo:1382:11*/ v_inls0 = p0_inls0.peekAt(env, 0)
 				}
-			inl:
-				_ = 0
-				return v_1, nil
-			}(env, p_1)
-			return r_1
-		}, func(v_2 json__scan) json__scan { return ergo__Clonescan(v_2) }, true, true)
-		if !v_3.starved {
-			return
+				/*line std/json/stream.ergo:1382:11*/ t_inls0 := v_inls0
+				/*line std/json/stream.ergo:1382:11*/ if t_inls0.kind == 6 || t_inls0.kind == 8 || t_inls0.kind == 9 {
+					/*line std/json/stream.ergo:1382:11*/ v_1 = false
+					/*line std/json/stream.ergo:1382:11*/ goto inls0
+				}
+				/*line std/json/stream.ergo:1382:11*/ n_inls0 := p0_inls0.nf
+				/*line std/json/stream.ergo:1382:11*/ if n_inls0 > 0 && !p0_inls0.frames[n_inls0-1].list && t_inls0.kind == 7 {
+					/*line std/json/stream.ergo:1382:11*/ p0_inls0.advance()
+					/*line std/json/stream.ergo:1382:11*/ f_inls0 := p0_inls0.frames[n_inls0-1]
+					/*line std/json/stream.ergo:1382:11*/ f_inls0.key = t_inls0.text
+					/*line std/json/stream.ergo:1382:11*/ f_inls0.has = true
+					/*line std/json/stream.ergo:1382:11*/ p0_inls0.frames[n_inls0-1] = f_inls0
+				}
+				/*line std/json/stream.ergo:1382:11*/ v_1 = true
+			}
+			/*line std/json/stream.ergo:1382:11*/ inls0:
+			/*line std/json/stream.ergo:1382:11*/ {
+			}
+			/*line std/json/stream.ergo:1382:3*/ x := v_1
+			/*line std/json/stream.ergo:1383:4*/ return json__heldMono_i3365180733(&(*p_1), p, x)
+		}, func(v_2 json__scan) json__scan {
+			/*line std/json/stream.ergo:1379:10*/ return ergo__Clonescan(v_2)
+		}, true, true)
+		/*line std/json/stream.ergo:1385:2*/ if !o.starved {
+			/*line std/json/stream.ergo:1386:3*/ return o.v
 		}
-		(r).refill(env)
+		/*line std/json/stream.ergo:1388:2*/ r.refill(env)
 	}
 }
+
+//line graph.go:818
 
 func (r json__Stream) Skip(env *ergo__Env) {
-	env.task.Check()
-	for {
-		v_3 := ergo.RefModifyInPlace[json__scan, json__got[bool]](env.task, r.st, func(p_1 *json__scan) json__got[bool] {
-			r_1, _ := func(env_1 *ergo__Env, p *json__scan) (json__got[bool], error) {
-				v := (&(*p)).opening()
-				{
-					var s *json__scan = (&(*p))
-					(s).enter()
-					(s).pass(env_1)
-				}
-				var v_1 json__got[bool]
-				{
-					var s_1 *json__scan = (&(*p))
-					var x bool = true
-					if s_1.starved {
-						s_1.qi = v.qi
-						s_1.nf = v.nf
-						if v.nf > int(0) {
-							s_1.frames[(v.nf - int(1))] = v.top
-						}
-						s_1.wrong = v.wrong
-						s_1.starved = false
-						v_1 = json__got[bool]{v: x, wrong: false, path: "", starved: true}
-						goto inl_1
-					}
-					v_1 = json__got[bool]{v: x, wrong: false, path: "", starved: false}
-				}
-			inl_1:
-				_ = 0
-				return v_1, nil
-			}(env, p_1)
-			return r_1
-		}, func(v_2 json__scan) json__scan { return ergo__Clonescan(v_2) }, true, true)
-		if !v_3.starved {
-			return
+	/*line std/json/stream.ergo:1400:1*/ env.task.Check()
+	/*line std/json/stream.ergo:1401:1*/ for {
+		/*line std/json/stream.ergo:1402:10*/ o := ergo.RefModifyInPlace[json__scan, json__got[bool]](env.task, r.st, func(p_1 *json__scan) json__got[bool] {
+			/*line std/json/stream.ergo:1404:3*/ p := (&(*p_1)).opening()
+			/*line std/json/stream.ergo:1405:3*/ {
+				/*line std/json/stream.ergo:1405:8*/ p0_inls0 := &(*p_1)
+				/*line std/json/stream.ergo:1405:3*/ p0_inls0.enter()
+				/*line std/json/stream.ergo:1405:3*/ p0_inls0.pass(env)
+			}
+			/*line std/json/stream.ergo:1406:4*/ return json__heldMono_i3365180733(&(*p_1), p, true)
+		}, func(v_1 json__scan) json__scan {
+			/*line std/json/stream.ergo:1402:10*/ return ergo__Clonescan(v_1)
+		}, true, true)
+		/*line std/json/stream.ergo:1408:2*/ if !o.starved {
+			/*line std/json/stream.ergo:1409:3*/ return
 		}
-		(r).refill(env)
+		/*line std/json/stream.ergo:1411:2*/ r.refill(env)
 	}
 }
 
+//line graph.go:820
+
 func (r json__Stream) Path(env *ergo__Env) string {
-	env.task.Check()
-	v_2 := ergo.RefModifyInPlace[json__scan, string](env.task, r.st, func(p_1 *json__scan) string {
-		r_1, _ := func(env_1 *ergo__Env, p *json__scan) (string, error) {
-			v := (&(*p)).path(env_1)
-			return v, nil
-		}(env, p_1)
-		return r_1
-	}, func(v_1 json__scan) json__scan { return ergo__Clonescan(v_1) }, true, true)
-	return v_2
+	/*line std/json/stream.ergo:1172:1*/ env.task.Check()
+	/*line std/json/stream.ergo:1173:1*/ v_3 := ergo.RefModifyInPlace[json__scan, string](env.task, r.st, func(p *json__scan) string {
+		/*line std/json/stream.ergo:1175:10*/ v_1 := (&(*p)).path(env)
+		/*line std/json/stream.ergo:1175:2*/ x := v_1
+		/*line std/json/stream.ergo:1176:3*/ return x
+	}, func(v_2 json__scan) json__scan {
+		/*line std/json/stream.ergo:1173:1*/ return ergo__Clonescan(v_2)
+	}, true, true)
+	/*line std/json/stream.ergo:1173:1*/ return v_3
 }
+
+//line graph.go:822
 
 type codegraph__Step struct {
 	Kind string
@@ -3660,34 +3956,17 @@ func ergo__textList(v []string) string {
 }
 
 func (r codegraph__Rows) Find(name string) []int {
-	var out []int = []int{}
-	t := (ergo__Range[int]{Start: int(0), End: len(r.Nodes)})
-	for i := t.Start; i < t.End; i++ {
-		var i_1 int = i
-		var v_1 string
-		{
-			var n codegraph__NodeRow = r.Nodes[i_1]
-			if n.Kind != "decl" {
-				v_1 = n.Name
-				goto inl
-			}
-			v_2 := (r).packageOf(i_1)
-			if v_2 < int(0) {
-				v_1 = n.Name
-				goto inl
-			} else {
-				v_1 = (r.Nodes[v_2].Name + "." + n.Name)
-				goto inl
-			}
-		}
-	inl:
-		_ = 0
-		if v_1 == name {
-			out = ergo__Append[int](out, i_1)
+	/*line std/codegraph/codegraph.ergo:164:1*/ out := []int{}
+	/*line std/codegraph/codegraph.ergo:165:1*/ r_1 := ergo__Range[int]{Start: 0, End: len(r.Nodes)}
+	/*line std/codegraph/codegraph.ergo:165:1*/ for i := r_1.Start; i < r_1.End; i++ {
+		/*line std/codegraph/codegraph.ergo:166:2*/ if r.NameOf(i) == name {
+			/*line std/codegraph/codegraph.ergo:167:3*/ out = append(out, i)
 		}
 	}
-	return out
+	/*line std/codegraph/codegraph.ergo:170:1*/ return out
 }
+
+//line graph.go:842
 
 type ergo__Some[T any] struct {
 	Value T
@@ -3696,30 +3975,41 @@ type ergo__Some[T any] struct {
 type ergo__None struct {
 }
 
+type ergo__Option[T any] struct {
+	tag uint8
+	p0  T
+}
+
+func (ergo__Option[T]) of0(v ergo__Some[T]) ergo__Option[T] {
+	return ergo__Option[T]{tag: 0, p0: v.Value}
+}
+func (u ergo__Option[T]) as0() ergo__Some[T]             { return ergo__Some[T]{Value: u.p0} }
+func (ergo__Option[T]) of1(_ ergo__None) ergo__Option[T] { return ergo__Option[T]{tag: 1} }
+
+func (x ergo__Option[T]) ErgoVariant() string {
+	return [...]func() string{ergo.VariantOf[ergo__Some[T]], ergo.VariantOf[ergo__None]}[x.tag]()
+}
+
 func (r codegraph__Rows) Why(a int, b int) ergo__Option[[]codegraph__Step] {
-	v := (r).dependsOf()
-	v_1 := (v.Graph).Path(a, b)
-	s := v_1
-	switch s.tag {
-	case 0:
-		p := s.as0()
-		var out []codegraph__Step = []codegraph__Step{}
-		t := (ergo__Range[int]{Start: int(1), End: len(p.Value)})
-		out = ergo.Reserve(out, max(int(t.End-t.Start), 0))
-		for i := t.Start; i < t.End; i++ {
-			var i_1 int = i
-			t_1 := out
-			v_3 := (v).stepOf(p.Value[(i_1-int(1))], p.Value[i_1])
-			v_4 := ergo__Append[codegraph__Step](t_1, v_3)
-			out = v_4
+	/*line std/codegraph/codegraph.ergo:432:1*/ d := r.dependsOf()
+	/*line std/codegraph/codegraph.ergo:433:1*/ s4 := d.Graph.Path(a, b)
+	/*line std/codegraph/codegraph.ergo:433:1*/ switch s4.tag {
+	case uint8(0):
+		/*line std/codegraph/codegraph.ergo:434:1*/ p := s4.as0()
+		/*line std/codegraph/codegraph.ergo:435:2*/ out := []codegraph__Step{}
+		/*line std/codegraph/codegraph.ergo:436:2*/ r_1 := ergo__Range[int]{Start: 1, End: len(p.Value)}
+		/*line std/codegraph/codegraph.ergo:436:2*/ for i := r_1.Start; i < r_1.End; i++ {
+			/*line std/codegraph/codegraph.ergo:437:3*/ out = append(out, d.stepOf(p.Value[i-1], p.Value[i]))
 		}
-		return (ergo__Option[[]codegraph__Step]{}).of0(ergo__Some[[]codegraph__Step]{Value: out})
-	case 1:
-		return (ergo__Option[[]codegraph__Step]{tag: 1})
+		/*line std/codegraph/codegraph.ergo:439:2*/ return ergo__Option[[]codegraph__Step]{}.of0(ergo__Some[[]codegraph__Step]{Value: out})
+	case uint8(1):
+		/*line std/codegraph/codegraph.ergo:441:2*/ return ergo__Option[[]codegraph__Step]{}.of1(ergo__None{})
 	default:
-		panic("ergo: defect: no case of the match at std/codegraph/codegraph.ergo:433:2 matched")
+		/*line std/codegraph/codegraph.ergo:442:1*/ panic("ergo: defect: no case of the match at std/codegraph/codegraph.ergo:433:2 matched")
 	}
 }
+
+//line graph.go:866
 
 func json__EncodeMono_i1577938236(env *ergo__Env, wT struct {
 	Enc     func(*ergo__Env, ergo__Writer, []ergo__StepOut) (struct{}, error)
@@ -3737,52 +4027,51 @@ func json__EncodeMono_i1577938236(env *ergo__Env, wT struct {
 		Empty   []ergo__StepOut
 	}
 }, c json__Codec[[]ergo__StepOut], v []ergo__StepOut) string {
-	env.task.Check()
-	v_1 := ergo.StringsHint[json__text, []ergo__StepOut]()
-	v_2 := ergo.StringsBorrow(v_1)
-	t := &ergo__opstextAsText{v: json__text{comma: false, html: false, out: v_2}, env: env}
-	env.task.Check()
-	*&t.v = wT.Direct0(env, *&t.v, v)
-	v_3 := (&t.v).finish(env, v_1)
-	return v_3
+	/*line std/json/json.ergo:673:1*/ env.task.Check()
+	/*line std/json/json.ergo:674:12*/ v_1 := ergo.StringsHint[json__text, []ergo__StepOut]()
+	/*line std/json/json.ergo:674:1*/ hint := v_1
+	/*line std/json/json.ergo:675:51*/ v_2 := ergo.StringsBorrow(hint)
+	/*line std/json/json.ergo:675:1*/ t := json__Text_1(&ergo__opstextAsText{v: json__text{comma: false, html: false, out: v_2}, env: env})
+	/*line std/json/json.ergo:676:1*/ env.task.Check()
+	/*line std/json/json.ergo:676:1*/ cell := ergo__CellOfopstextAsText(t)
+	/*line std/json/json.ergo:676:1*/ cell.v = wT.Direct0(env, cell.v, v)
+	/*line std/json/json.ergo:677:1*/ v_3 := t.finish(env.task, hint)
+	/*line std/json/json.ergo:677:1*/ return v_3
 }
 
+//line graph.go:883
+
 func (r codegraph__Rows) Affected(changed []int) []codegraph__Reached {
-	v := (r).dependsOf()
-	v_1 := (v.Graph).Reverse()
-	var seen []bool = []bool{}
-	t := (ergo__Range[int]{Start: int(0), End: len(r.Nodes)})
-	seen = ergo.Reserve(seen, max(int(t.End-t.Start), 0))
-	for i := t.Start; i < t.End; i++ {
-		seen = ergo__Append[bool](seen, false)
+	/*line std/codegraph/codegraph.ergo:492:1*/ r_Nodes := r.Nodes
+	/*line std/codegraph/codegraph.ergo:493:1*/ d := r.dependsOf()
+	/*line std/codegraph/codegraph.ergo:494:1*/ rev := d.Graph.Reverse()
+	/*line std/codegraph/codegraph.ergo:495:1*/ seen := []bool{}
+	/*line std/codegraph/codegraph.ergo:496:1*/ r_1 := ergo__Range[int]{Start: 0, End: len(r.Nodes)}
+	/*line std/codegraph/codegraph.ergo:496:1*/ for i := r_1.Start; i < r_1.End; i++ {
+		/*line std/codegraph/codegraph.ergo:497:2*/ seen = append(seen, false)
 	}
-	var out []codegraph__Reached = []codegraph__Reached{}
-	for _, v_3 := range changed {
-		var c int = v_3
-		if ((c >= int(0)) && (c < len(r.Nodes))) && (!seen[c]) {
-			seen[c] = true
-			out = ergo__Append[codegraph__Reached](out, codegraph__Reached{Node: c, By: codegraph__Step{Kind: "", From: c, To: c}})
+	/*line std/codegraph/codegraph.ergo:499:1*/ out := []codegraph__Reached{}
+	/*line std/codegraph/codegraph.ergo:500:1*/ for _, c := range changed {
+		/*line std/codegraph/codegraph.ergo:501:2*/ if c >= 0 && c < len(r_Nodes) && !seen[c] {
+			/*line std/codegraph/codegraph.ergo:502:3*/ seen[c] = true
+			/*line std/codegraph/codegraph.ergo:503:3*/ out = append(out, codegraph__Reached{Node: c, By: codegraph__Step{Kind: "", From: c, To: c}})
 		}
 	}
-	var head int = int(0)
-	for head < len(out) {
-		var n int = out[head].Node
-		head = (head + int(1))
-		v_5 := (v_1).Succ(n)
-		for _, v_6 := range v_5 {
-			var m int = v_6
-			if !seen[m] {
-				seen[m] = true
-				t_1 := out
-				t_2 := m
-				v_7 := (v).stepOf(m, n)
-				v_8 := ergo__Append[codegraph__Reached](t_1, codegraph__Reached{Node: t_2, By: v_7})
-				out = v_8
+	/*line std/codegraph/codegraph.ergo:506:1*/ head := 0
+	/*line std/codegraph/codegraph.ergo:507:1*/ for head < len(out) {
+		/*line std/codegraph/codegraph.ergo:508:2*/ n := out[head].Node
+		/*line std/codegraph/codegraph.ergo:509:2*/ head = head + 1
+		/*line std/codegraph/codegraph.ergo:510:2*/ for _, m := range rev.Succ(n) {
+			/*line std/codegraph/codegraph.ergo:511:3*/ if !seen[m] {
+				/*line std/codegraph/codegraph.ergo:512:4*/ seen[m] = true
+				/*line std/codegraph/codegraph.ergo:513:4*/ out = append(out, codegraph__Reached{Node: m, By: d.stepOf(m, n)})
 			}
 		}
 	}
-	return out
+	/*line std/codegraph/codegraph.ergo:517:1*/ return out
 }
+
+//line graph.go:885
 
 type codegraph__Reached struct {
 	By   codegraph__Step
@@ -3805,64 +4094,73 @@ func json__EncodeMono_i4029314156(env *ergo__Env, wT struct {
 		Empty   []ergo__ReachedOut
 	}
 }, c json__Codec[[]ergo__ReachedOut], v []ergo__ReachedOut) string {
-	env.task.Check()
-	v_1 := ergo.StringsHint[json__text, []ergo__ReachedOut]()
-	v_2 := ergo.StringsBorrow(v_1)
-	t := &ergo__opstextAsText{v: json__text{comma: false, html: false, out: v_2}, env: env}
-	env.task.Check()
-	*&t.v = wT.Direct0(env, *&t.v, v)
-	v_3 := (&t.v).finish(env, v_1)
-	return v_3
+	/*line std/json/json.ergo:673:1*/ env.task.Check()
+	/*line std/json/json.ergo:674:12*/ v_1 := ergo.StringsHint[json__text, []ergo__ReachedOut]()
+	/*line std/json/json.ergo:674:1*/ hint := v_1
+	/*line std/json/json.ergo:675:51*/ v_2 := ergo.StringsBorrow(hint)
+	/*line std/json/json.ergo:675:1*/ t := json__Text_1(&ergo__opstextAsText{v: json__text{comma: false, html: false, out: v_2}, env: env})
+	/*line std/json/json.ergo:676:1*/ env.task.Check()
+	/*line std/json/json.ergo:676:1*/ cell := ergo__CellOfopstextAsText(t)
+	/*line std/json/json.ergo:676:1*/ cell.v = wT.Direct0(env, cell.v, v)
+	/*line std/json/json.ergo:677:1*/ v_3 := t.finish(env.task, hint)
+	/*line std/json/json.ergo:677:1*/ return v_3
 }
 
+//line graph.go:907
+
 func (r codegraph__Rows) Hidden() []codegraph__HiddenUse {
-	var imported map[int]bool = map[int]bool{}
-	var width int = len(r.Nodes)
-	var reexport map[int]int = map[int]int{}
-	for _, v := range r.Edges {
-		var e codegraph__EdgeRow = v
-		if e.Kind == "imports" {
-			t := imported
-			v_1 := (r).packageOf(e.From)
-			t[((v_1 * width) + e.To)] = true
+	/*line std/codegraph/codegraph.ergo:623:1*/ imported := map[int]bool{}
+	/*line std/codegraph/codegraph.ergo:624:1*/ width := len(r.Nodes)
+	/*line std/codegraph/codegraph.ergo:625:1*/ reexport := map[int]int{}
+	/*line std/codegraph/codegraph.ergo:626:1*/ for _, e := range r.Edges {
+		/*line std/codegraph/codegraph.ergo:627:2*/ if e.Kind == "imports" {
+			/*line std/codegraph/codegraph.ergo:628:3*/ imported[r.packageOf(e.From)*width+e.To] = true
 		}
-		if e.Kind == "reexports" {
-			reexport[e.From] = e.To
+		/*line std/codegraph/codegraph.ergo:630:2*/ if e.Kind == "reexports" {
+			/*line std/codegraph/codegraph.ergo:631:3*/ reexport[e.From] = e.To
 		}
 	}
-	var out []codegraph__HiddenUse = []codegraph__HiddenUse{}
-	for _, v_2 := range r.Edges {
-		var e_1 codegraph__EdgeRow = v_2
-		if e_1.Kind != "uses" {
-			continue
+	/*line std/codegraph/codegraph.ergo:634:1*/ out := []codegraph__HiddenUse{}
+	/*line std/codegraph/codegraph.ergo:635:1*/ for _, e_1 := range r.Edges {
+		/*line std/codegraph/codegraph.ergo:636:2*/ if e_1.Kind != "uses" {
+			/*line std/codegraph/codegraph.ergo:637:3*/ continue
 		}
-		v_3 := (r).packageOf(e_1.From)
-		v_4 := (r).packageOf(e_1.To)
-		b := (((v_3 >= int(0)) && (v_4 >= int(0))) && (v_3 != v_4))
-		if b {
-			v_5 := ergo__Get[int, bool](imported, ((v_3 * width) + v_4))
-			b = (v_5 == (ergo__Option[bool]{}).of1((ergo__None{})))
-		}
-		if b {
-			out = ergo__Append[codegraph__HiddenUse](out, codegraph__HiddenUse{From: e_1.From, To: e_1.To, Package: v_4, Via: int(-1), How: e_1.How})
-		}
-		v_7, ok := reexport[e_1.To]
-		if ok {
-			t_1 := ergo__Some[int]{Value: v_7}
-			v_8 := (r).packageOf(t_1.Value)
-			b_1 := (((v_3 >= int(0)) && (v_8 >= int(0))) && (v_3 != v_8))
-			if b_1 {
-				v_9 := ergo__Get[int, bool](imported, ((v_3 * width) + v_8))
-				b_1 = (v_9 == (ergo__Option[bool]{}).of1((ergo__None{})))
+		/*line std/codegraph/codegraph.ergo:639:2*/ a := r.packageOf(e_1.From)
+		/*line std/codegraph/codegraph.ergo:640:2*/ c := r.packageOf(e_1.To)
+		/*line std/codegraph/codegraph.ergo:641:32*/ b := a >= 0 && c >= 0 && a != c
+		/*line std/codegraph/codegraph.ergo:641:32*/ if b {
+			/*line std/codegraph/codegraph.ergo:641:35*/ value, found := imported[a*width+c]
+			/*line std/codegraph/codegraph.ergo:641:35*/ entry := ergo__Option[bool]{}.of1(ergo__None{})
+			/*line std/codegraph/codegraph.ergo:641:35*/ if found {
+				/*line std/codegraph/codegraph.ergo:641:35*/ entry = ergo__Option[bool]{}.of0(ergo__Some[bool]{Value: value})
 			}
-			if b_1 {
-				out = ergo__Append[codegraph__HiddenUse](out, codegraph__HiddenUse{From: e_1.From, To: t_1.Value, Package: v_8, Via: e_1.To, How: e_1.How})
+			/*line std/codegraph/codegraph.ergo:641:32*/ b = entry == ergo__Option[bool]{}.of1(ergo__None{})
+		}
+		/*line std/codegraph/codegraph.ergo:641:35*/ if b {
+			/*line std/codegraph/codegraph.ergo:642:3*/ out = append(out, codegraph__HiddenUse{From: e_1.From, To: e_1.To, Package: c, Via: (-1), How: e_1.How})
+		}
+		/*line std/codegraph/codegraph.ergo:644:2*/ v, ok := reexport[e_1.To]
+		/*line std/codegraph/codegraph.ergo:644:2*/ if ok {
+			/*line std/codegraph/codegraph.ergo:645:2*/ t_1 := ergo__Some[int]{Value: v}
+			/*line std/codegraph/codegraph.ergo:646:3*/ d := r.packageOf(t_1.Value)
+			/*line std/codegraph/codegraph.ergo:647:33*/ b_1 := a >= 0 && d >= 0 && a != d
+			/*line std/codegraph/codegraph.ergo:647:33*/ if b_1 {
+				/*line std/codegraph/codegraph.ergo:647:36*/ value_1, found_1 := imported[a*width+d]
+				/*line std/codegraph/codegraph.ergo:647:36*/ entry_1 := ergo__Option[bool]{}.of1(ergo__None{})
+				/*line std/codegraph/codegraph.ergo:647:36*/ if found_1 {
+					/*line std/codegraph/codegraph.ergo:647:36*/ entry_1 = ergo__Option[bool]{}.of0(ergo__Some[bool]{Value: value_1})
+				}
+				/*line std/codegraph/codegraph.ergo:647:33*/ b_1 = entry_1 == ergo__Option[bool]{}.of1(ergo__None{})
 			}
-		} else {
+			/*line std/codegraph/codegraph.ergo:647:36*/ if b_1 {
+				/*line std/codegraph/codegraph.ergo:648:4*/ out = append(out, codegraph__HiddenUse{From: e_1.From, To: t_1.Value, Package: d, Via: e_1.To, How: e_1.How})
+			}
 		}
 	}
-	return out
+	/*line std/codegraph/codegraph.ergo:653:1*/ return out
 }
+
+//line graph.go:909
 
 type codegraph__HiddenUse struct {
 	How     string
@@ -3888,30 +4186,30 @@ func json__EncodeMono_i3088017158(env *ergo__Env, wT struct {
 		Empty   []ergo__HiddenOut
 	}
 }, c json__Codec[[]ergo__HiddenOut], v []ergo__HiddenOut) string {
-	env.task.Check()
-	v_1 := ergo.StringsHint[json__text, []ergo__HiddenOut]()
-	v_2 := ergo.StringsBorrow(v_1)
-	t := &ergo__opstextAsText{v: json__text{comma: false, html: false, out: v_2}, env: env}
-	env.task.Check()
-	*&t.v = wT.Direct0(env, *&t.v, v)
-	v_3 := (&t.v).finish(env, v_1)
-	return v_3
+	/*line std/json/json.ergo:673:1*/ env.task.Check()
+	/*line std/json/json.ergo:674:12*/ v_1 := ergo.StringsHint[json__text, []ergo__HiddenOut]()
+	/*line std/json/json.ergo:674:1*/ hint := v_1
+	/*line std/json/json.ergo:675:51*/ v_2 := ergo.StringsBorrow(hint)
+	/*line std/json/json.ergo:675:1*/ t := json__Text_1(&ergo__opstextAsText{v: json__text{comma: false, html: false, out: v_2}, env: env})
+	/*line std/json/json.ergo:676:1*/ env.task.Check()
+	/*line std/json/json.ergo:676:1*/ cell := ergo__CellOfopstextAsText(t)
+	/*line std/json/json.ergo:676:1*/ cell.v = wT.Direct0(env, cell.v, v)
+	/*line std/json/json.ergo:677:1*/ v_3 := t.finish(env.task, hint)
+	/*line std/json/json.ergo:677:1*/ return v_3
 }
 
+//line graph.go:934
+
 func (r codegraph__Rows) Chains(min_1 int) [][]int {
-	v := (r).LevelOf((codegraph__Level{tag: 0}), true)
-	var out [][]int = [][]int{}
-	v_1 := (v.Graph).Chains(min_1)
-	out = ergo.Reserve(out, len(v_1))
-	for _, v_2 := range v_1 {
-		var c []int = v_2
-		t := out
-		v_3 := (v).rowIds(c)
-		v_4 := ergo__Append[[]int](t, v_3)
-		out = v_4
+	/*line std/codegraph/codegraph.ergo:689:1*/ lg := r.LevelOf(codegraph__Level{}.of0(codegraph__Packages{}), true)
+	/*line std/codegraph/codegraph.ergo:690:1*/ out := [][]int{}
+	/*line std/codegraph/codegraph.ergo:691:1*/ for _, c := range lg.Graph.Chains(min_1) {
+		/*line std/codegraph/codegraph.ergo:692:2*/ out = append(out, lg.rowIds(c))
 	}
-	return out
+	/*line std/codegraph/codegraph.ergo:694:1*/ return out
 }
+
+//line graph.go:936
 
 func json__EncodeMono_i2956508152(env *ergo__Env, wT struct {
 	Enc     func(*ergo__Env, ergo__Writer, [][]string) (struct{}, error)
@@ -3929,28 +4227,31 @@ func json__EncodeMono_i2956508152(env *ergo__Env, wT struct {
 		Empty   [][]string
 	}
 }, c json__Codec[[][]string], v [][]string) string {
-	env.task.Check()
-	v_1 := ergo.StringsHint[json__text, [][]string]()
-	v_2 := ergo.StringsBorrow(v_1)
-	t := &ergo__opstextAsText{v: json__text{comma: false, html: false, out: v_2}, env: env}
-	env.task.Check()
-	*&t.v = wT.Direct0(env, *&t.v, v)
-	v_3 := (&t.v).finish(env, v_1)
-	return v_3
+	/*line std/json/json.ergo:673:1*/ env.task.Check()
+	/*line std/json/json.ergo:674:12*/ v_1 := ergo.StringsHint[json__text, [][]string]()
+	/*line std/json/json.ergo:674:1*/ hint := v_1
+	/*line std/json/json.ergo:675:51*/ v_2 := ergo.StringsBorrow(hint)
+	/*line std/json/json.ergo:675:1*/ t := json__Text_1(&ergo__opstextAsText{v: json__text{comma: false, html: false, out: v_2}, env: env})
+	/*line std/json/json.ergo:676:1*/ env.task.Check()
+	/*line std/json/json.ergo:676:1*/ cell := ergo__CellOfopstextAsText(t)
+	/*line std/json/json.ergo:676:1*/ cell.v = wT.Direct0(env, cell.v, v)
+	/*line std/json/json.ergo:677:1*/ v_3 := t.finish(env.task, hint)
+	/*line std/json/json.ergo:677:1*/ return v_3
 }
 
+//line graph.go:953
+
 func (r codegraph__Rows) Fan(level codegraph__Level, tests bool) []codegraph__FanRow {
-	v := (r).LevelOf(level, tests)
-	v_1 := (v.Graph).FanOf()
-	var out []codegraph__FanRow = []codegraph__FanRow{}
-	out = ergo.Reserve(out, len(v.Nodes))
-	for k, v_2 := range v.Nodes {
-		var i int = k
-		var n int = v_2
-		out = ergo__Append[codegraph__FanRow](out, codegraph__FanRow{Node: n, In: v_1.In[i], Out: v_1.Out[i]})
+	/*line std/codegraph/codegraph.ergo:775:1*/ lg := r.LevelOf(level, tests)
+	/*line std/codegraph/codegraph.ergo:776:1*/ f := lg.Graph.FanOf()
+	/*line std/codegraph/codegraph.ergo:777:1*/ out := []codegraph__FanRow{}
+	/*line std/codegraph/codegraph.ergo:778:1*/ for i, n := range lg.Nodes {
+		/*line std/codegraph/codegraph.ergo:779:2*/ out = append(out, codegraph__FanRow{Node: n, In: f.In[i], Out: f.Out[i]})
 	}
-	return out
+	/*line std/codegraph/codegraph.ergo:781:1*/ return out
 }
+
+//line graph.go:955
 
 type codegraph__FanRow struct {
 	Node int
@@ -3974,137 +4275,153 @@ func json__EncodeMono_i2903857829(env *ergo__Env, wT struct {
 		Empty   []ergo__FanOut
 	}
 }, c json__Codec[[]ergo__FanOut], v []ergo__FanOut) string {
-	env.task.Check()
-	v_1 := ergo.StringsHint[json__text, []ergo__FanOut]()
-	v_2 := ergo.StringsBorrow(v_1)
-	t := &ergo__opstextAsText{v: json__text{comma: false, html: false, out: v_2}, env: env}
-	env.task.Check()
-	*&t.v = wT.Direct0(env, *&t.v, v)
-	v_3 := (&t.v).finish(env, v_1)
-	return v_3
+	/*line std/json/json.ergo:673:1*/ env.task.Check()
+	/*line std/json/json.ergo:674:12*/ v_1 := ergo.StringsHint[json__text, []ergo__FanOut]()
+	/*line std/json/json.ergo:674:1*/ hint := v_1
+	/*line std/json/json.ergo:675:51*/ v_2 := ergo.StringsBorrow(hint)
+	/*line std/json/json.ergo:675:1*/ t := json__Text_1(&ergo__opstextAsText{v: json__text{comma: false, html: false, out: v_2}, env: env})
+	/*line std/json/json.ergo:676:1*/ env.task.Check()
+	/*line std/json/json.ergo:676:1*/ cell := ergo__CellOfopstextAsText(t)
+	/*line std/json/json.ergo:676:1*/ cell.v = wT.Direct0(env, cell.v, v)
+	/*line std/json/json.ergo:677:1*/ v_3 := t.finish(env.task, hint)
+	/*line std/json/json.ergo:677:1*/ return v_3
 }
+
+//line graph.go:978
 
 func (t *json__text) intBody(n int64) {
-	t.out = ergo.JSONAppendInt(t.out, n)
+	/*line std/json/json.ergo:215:36*/ t.out = ergo.JSONAppendInt(t.out, n)
 }
+
+//line graph.go:980
 
 func (r json__Reader_1) Int(env *ergo__Env) (int64, error) {
-	env.task.Check()
-	v := (r.c).Int()
-	v_1 := (r.c).Wrong()
-	if v_1 {
-		v_2 := (r.c).Path()
-		return 0, ergo__WireWrongKind{Path: v_2, Want: "an integer"}
+	/*line std/json/json.ergo:471:1*/ env.task.Check()
+	/*line std/json/json.ergo:472:9*/ v_1 := r.c.Int()
+	/*line std/json/json.ergo:472:1*/ v := v_1
+	/*line std/json/json.ergo:473:4*/ v_2 := r.c.Wrong()
+	/*line std/json/json.ergo:473:1*/ if v_2 {
+		/*line std/json/json.ergo:474:29*/ v_3 := r.c.Path()
+		/*line std/json/json.ergo:474:2*/ return 0, ergo__WireWrongKind{Path: v_3, Want: "an integer"}
 	}
-	return v, nil
+	/*line std/json/json.ergo:476:1*/ return v, nil
 }
+
+//line graph.go:982
 
 func (r json__Stream) Int(env *ergo__Env) (int64, error) {
-	env.task.Check()
-	for {
-		v_12 := ergo.RefModifyInPlace[json__scan, json__got[int64]](env.task, r.st, func(p_1 *json__scan) json__got[int64] {
-			r_1, _ := func(env_1 *ergo__Env, p *json__scan) (json__got[int64], error) {
-				v := (&(*p)).opening()
-				var v_1 int64
-				{
-					var s *json__scan = (&(*p))
-					var v_2 json__tok
-					{
-						(s).enter()
-
-						{
-							v_2 = (s).peekAt(env_1, int(0))
-
-						}
-						s.wrong = (v_2.kind != json__kNumber)
-						if !s.wrong {
-							(s).advance()
-						}
-
+	/*line std/json/stream.ergo:1246:1*/ env.task.Check()
+	/*line std/json/stream.ergo:1247:1*/ for {
+		/*line std/json/stream.ergo:1248:10*/ o := ergo.RefModifyInPlace[json__scan, json__got[int64]](env.task, r.st, func(p_1 *json__scan) json__got[int64] {
+			/*line std/json/stream.ergo:1250:3*/ p := (&(*p_1)).opening()
+			/*line std/json/stream.ergo:1251:11*/ var v_1 int64
+			/*line std/json/stream.ergo:1251:11*/ {
+				/*line std/json/stream.ergo:1251:19*/ p0_inls0 := &(*p_1)
+				/*line std/json/stream.ergo:1251:11*/ var v_inls0 json__tok
+				/*line std/json/stream.ergo:1251:11*/ {
+					/*line std/json/stream.ergo:1251:11*/ p2_inls1 := 2
+					/*line std/json/stream.ergo:1251:11*/ p0_inls0.enter()
+					/*line std/json/stream.ergo:1251:11*/ var v_inls1 json__tok
+					/*line std/json/stream.ergo:1251:11*/ {
+						/*line std/json/stream.ergo:1251:11*/ v_inls1 = p0_inls0.peekAt(env, 0)
 					}
-					if s.wrong {
-						v_1 = int64(0)
-						goto inl
+					/*line std/json/stream.ergo:1251:11*/ v_inls0 = v_inls1
+					/*line std/json/stream.ergo:1251:11*/ p0_inls0.wrong = v_inls0.kind != p2_inls1
+					/*line std/json/stream.ergo:1251:11*/ if !p0_inls0.wrong {
+						/*line std/json/stream.ergo:1251:11*/ p0_inls0.advance()
 					}
-					var small int64
-					var ok bool
-					v_5 := json__smallInt(v_2.text)
-					small, ok = v_5.F0, v_5.F1
-					if ok {
-						v_1 = small
-						goto inl
-					}
-					v_6, err := ergo.StrconvParseInt(v_2.text, int(10), int(64))
-
-					if err != nil {
-						s.wrong = true
-						v_1 = int64(0)
-					} else {
-						v_1 = v_6
-					}
-
 				}
-			inl:
-				_ = 0
-				var v_8 json__got[int64]
-				{
-					var s_1 *json__scan = (&(*p))
-
-					{
-						if s_1.starved {
-							s_1.qi = v.qi
-							s_1.nf = v.nf
-							if v.nf > int(0) {
-								s_1.frames[(v.nf - int(1))] = v.top
-							}
-							s_1.wrong = v.wrong
-							s_1.starved = false
-							v_8 = json__got[int64]{v: v_1, wrong: false, path: "", starved: true}
-							goto inl_4
-						}
-						v_8 = json__got[int64]{v: v_1, wrong: false, path: "", starved: false}
-					}
-				inl_4:
-					_ = 0
-					if (!v_8.starved) && s_1.wrong {
-						t := v_1
-						v_10 := (s_1).path(env_1)
-						v_8 = json__got[int64]{v: t, wrong: true, path: v_10, starved: false}
-						goto inl_3
-					}
-
+				/*line std/json/stream.ergo:1251:11*/ t_inls0 := v_inls0
+				/*line std/json/stream.ergo:1251:11*/ if p0_inls0.wrong {
+					/*line std/json/stream.ergo:1251:11*/ v_1 = int64(0)
+					/*line std/json/stream.ergo:1251:11*/ goto inls0
 				}
-			inl_3:
-				_ = 0
-				return v_8, nil
-			}(env, p_1)
-			return r_1
-		}, func(v_11 json__scan) json__scan { return ergo__Clonescan(v_11) }, true, true)
-		if v_12.wrong {
-			return 0, ergo__WireWrongKind{Path: v_12.path, Want: "an integer"}
+				/*line std/json/stream.ergo:1251:11*/ p_inls0 := json__smallInt(t_inls0.text)
+				/*line std/json/stream.ergo:1251:11*/ small_inls0 := p_inls0.F0
+				/*line std/json/stream.ergo:1251:11*/ ok_inls0 := p_inls0.F1
+				/*line std/json/stream.ergo:1251:11*/ if ok_inls0 {
+					/*line std/json/stream.ergo:1251:11*/ v_1 = small_inls0
+					/*line std/json/stream.ergo:1251:11*/ goto inls0
+				}
+				/*line std/json/stream.ergo:1251:11*/ v_1_inls0, err_inls0 := ergo.StrconvParseInt(t_inls0.text, 10, 64)
+				/*line std/json/stream.ergo:1251:11*/ v_1 = 0
+				/*line std/json/stream.ergo:1251:11*/ if err_inls0 != nil {
+					/*line std/json/stream.ergo:1251:11*/ p0_inls0.wrong = true
+					/*line std/json/stream.ergo:1251:11*/ v_1 = int64(0)
+				} else {
+					/*line std/json/stream.ergo:1251:11*/ v_1 = v_1_inls0
+				}
+			}
+			/*line std/json/stream.ergo:1251:11*/ inls0:
+			/*line std/json/stream.ergo:1251:11*/ {
+			}
+			/*line std/json/stream.ergo:1251:3*/ x := v_1
+			/*line std/json/stream.ergo:1252:4*/ var v_2 json__got[int64]
+			/*line std/json/stream.ergo:1252:4*/ {
+				/*line std/json/stream.ergo:1252:9*/ p1_inls3 := &(*p_1)
+				/*line std/json/stream.ergo:1252:4*/ {
+					/*line std/json/stream.ergo:1252:4*/ p1_inls4 := p
+					/*line std/json/stream.ergo:1252:4*/ if p1_inls3.starved {
+						/*line std/json/stream.ergo:1252:4*/ p1_inls3.qi = p1_inls4.qi
+						/*line std/json/stream.ergo:1252:4*/ p1_inls3.nf = p1_inls4.nf
+						/*line std/json/stream.ergo:1252:4*/ if p1_inls4.nf > 0 {
+							/*line std/json/stream.ergo:1252:4*/ p1_inls3.frames[p1_inls4.nf-1] = p1_inls4.top
+						}
+						/*line std/json/stream.ergo:1252:4*/ p1_inls3.wrong = p1_inls4.wrong
+						/*line std/json/stream.ergo:1252:4*/ p1_inls3.starved = false
+						/*line std/json/stream.ergo:1252:4*/ v_2 = json__got[int64]{v: x, wrong: false, path: "", starved: true}
+						/*line std/json/stream.ergo:1252:4*/ goto inls4
+					}
+					/*line std/json/stream.ergo:1252:4*/ v_2 = json__got[int64]{v: x, wrong: false, path: "", starved: false}
+				}
+				/*line std/json/stream.ergo:1252:4*/ inls4:
+				/*line std/json/stream.ergo:1252:4*/ {
+				}
+				/*line std/json/stream.ergo:1252:4*/ if !v_2.starved && p1_inls3.wrong {
+					/*line std/json/stream.ergo:1252:4*/ v_1_inls3 := p1_inls3.path(env)
+					/*line std/json/stream.ergo:1252:4*/ v_2 = json__got[int64]{v: x, wrong: true, path: v_1_inls3, starved: false}
+					/*line std/json/stream.ergo:1252:4*/ goto inls3
+				}
+			}
+			/*line std/json/stream.ergo:1252:4*/ inls3:
+			/*line std/json/stream.ergo:1252:4*/ {
+			}
+			/*line std/json/stream.ergo:1252:4*/ return v_2
+		}, func(v_3 json__scan) json__scan {
+			/*line std/json/stream.ergo:1248:10*/ return ergo__Clonescan(v_3)
+		}, true, true)
+		/*line std/json/stream.ergo:1254:2*/ if o.wrong {
+			/*line std/json/stream.ergo:1255:3*/ return 0, ergo__WireWrongKind{Path: o.path, Want: "an integer"}
 		}
-		if !v_12.starved {
-			return v_12.v, nil
+		/*line std/json/stream.ergo:1257:2*/ if !o.starved {
+			/*line std/json/stream.ergo:1258:3*/ return o.v, nil
 		}
-		(r).refill(env)
+		/*line std/json/stream.ergo:1260:2*/ r.refill(env)
 	}
 }
 
+//line graph.go:984
+
 func (r codegraph__Rows) Up(layers []string) []codegraph__Step {
-	v := (r).LevelOf((codegraph__Level{tag: 0}), true)
-	var out []codegraph__Step = []codegraph__Step{}
-	v_1 := (v.Graph).Edges()
-	for _, v_2 := range v_1 {
-		var e graph__Edge = v_2
-		var a int = v.Nodes[e.From]
-		var b int = v.Nodes[e.To]
-		v_3 := codegraph__layerOf(layers, r.Nodes[a].Name)
-		v_4 := codegraph__layerOf(layers, r.Nodes[b].Name)
-		if ((v_3 >= int(0)) && (v_4 >= int(0))) && (v_4 < v_3) {
-			out = ergo__Append[codegraph__Step](out, codegraph__Step{Kind: "imports", From: a, To: b})
+	/*line std/codegraph/codegraph.ergo:733:1*/ r_Nodes := r.Nodes
+	/*line std/codegraph/codegraph.ergo:734:1*/ lg := r.LevelOf(codegraph__Level{}.of0(codegraph__Packages{}), true)
+	/*line std/codegraph/codegraph.ergo:735:1*/ out := []codegraph__Step{}
+	/*line std/codegraph/codegraph.ergo:736:1*/ for _, e := range lg.Graph.Edges() {
+		/*line std/codegraph/codegraph.ergo:737:2*/ a := lg.Nodes[e.From]
+		/*line std/codegraph/codegraph.ergo:738:2*/ b := lg.Nodes[e.To]
+		/*line std/codegraph/codegraph.ergo:739:2*/ la := codegraph__layerOf(layers, r_Nodes[a].Name)
+		/*line std/codegraph/codegraph.ergo:740:2*/ lb := codegraph__layerOf(layers, r_Nodes[b].Name)
+		/*line std/codegraph/codegraph.ergo:741:2*/ if la >= 0 && lb >= 0 && lb < la {
+			/*line std/codegraph/codegraph.ergo:742:3*/ out = append(out, codegraph__Step{Kind: "imports", From: a, To: b})
 		}
 	}
-	return out
+	/*line std/codegraph/codegraph.ergo:745:1*/ return out
+}
+
+//line graph.go:986
+
+func ergo__textcodegraph__BadRows(v codegraph__BadRows) string {
+	return "{" + "Reason:" + v.Reason + "}"
 }
 
 func json__Decode[T any](env *ergo__Env, wT struct {
@@ -4123,32 +4440,34 @@ func json__Decode[T any](env *ergo__Env, wT struct {
 		Empty   T
 	}
 }, c_1 json__Codec[T], text_1 string) (T, error) {
-	env.task.Check()
-	v, err := ergo.JSONOpenChecked(text_1, c_1.MaxBytes, c_1.MaxDepth)
-	if err != nil {
-		return *new(T), err
+	/*line std/json/json.ergo:734:1*/ env.task.Check()
+	/*line std/json/json.ergo:735:23*/ v_1, err_1 := ergo.JSONOpenChecked(text_1, c_1.MaxBytes, c_1.MaxDepth)
+	/*line std/json/json.ergo:735:23*/ if err_1 != nil {
+		/*line std/json/json.ergo:735:23*/ return *new(T), err_1
 	}
-	var r json__Reader_1 = json__Reader_1{c: v}
-	env.task.Check()
-	v_1, err_1 := wT.Read0(env, r)
-	var v_2 T
-	if err_1 != nil {
-		err_2 := err_1
-		err_3 := ergo.JSONSettle(r.c)
-		if err_3 != nil {
-			return *new(T), err_3
+	/*line std/json/json.ergo:735:1*/ r := json__Reader_1{c: v_1}
+	/*line std/json/json.ergo:736:9*/ env.task.Check()
+	/*line std/json/json.ergo:736:9*/ v_2, err_2 := wT.Read0(env, r)
+	/*line std/json/json.ergo:736:22*/ caught := *new(T)
+	/*line std/json/json.ergo:736:22*/ if err_2 != nil {
+		/*line std/json/json.ergo:736:22*/ err := err_2
+		/*line std/json/json.ergo:738:6*/ err_3 := ergo.JSONSettle(r.c)
+		/*line std/json/json.ergo:738:6*/ if err_3 != nil {
+			/*line std/json/json.ergo:738:6*/ return *new(T), err_3
 		}
-		return *new(T), err_2
+		/*line std/json/json.ergo:739:2*/ return *new(T), err
 	} else {
-		v_2 = v_1
+		/*line std/json/json.ergo:740:1*/ caught = v_2
 	}
-	var v_3 T = v_2
-	err_4 := ergo.JSONSettle(r.c)
-	if err_4 != nil {
-		return *new(T), err_4
+	/*line std/json/json.ergo:736:1*/ v := caught
+	/*line std/json/json.ergo:741:5*/ err_4 := ergo.JSONSettle(r.c)
+	/*line std/json/json.ergo:741:5*/ if err_4 != nil {
+		/*line std/json/json.ergo:741:5*/ return *new(T), err_4
 	}
-	return v_3, nil
+	/*line std/json/json.ergo:742:1*/ return v, nil
 }
+
+//line graph.go:1007
 
 func json__DecodeMono_i3426309363(env *ergo__Env, wT struct {
 	Enc     func(*ergo__Env, ergo__Writer, codegraph__Rows) (struct{}, error)
@@ -4166,145 +4485,122 @@ func json__DecodeMono_i3426309363(env *ergo__Env, wT struct {
 		Empty   codegraph__Rows
 	}
 }, c json__Codec[codegraph__Rows], text string) (codegraph__Rows, error) {
-	env.task.Check()
-	v, err := ergo.JSONOpenChecked(text, c.MaxBytes, c.MaxDepth)
-	if err != nil {
-		return *new(codegraph__Rows), err
+	/*line std/json/json.ergo:734:1*/ env.task.Check()
+	/*line std/json/json.ergo:735:23*/ v_1, err_1 := ergo.JSONOpenChecked(text, c.MaxBytes, c.MaxDepth)
+	/*line std/json/json.ergo:735:23*/ if err_1 != nil {
+		/*line std/json/json.ergo:735:23*/ return codegraph__Rows{}, err_1
 	}
-	var r json__Reader_1 = json__Reader_1{c: v}
-	env.task.Check()
-	v_1, err_1 := wT.Read0(env, r)
-	var v_2 codegraph__Rows
-	if err_1 != nil {
-		err_2 := err_1
-		err_3 := ergo.JSONSettle(r.c)
-		if err_3 != nil {
-			return *new(codegraph__Rows), err_3
+	/*line std/json/json.ergo:735:1*/ r := json__Reader_1{c: v_1}
+	/*line std/json/json.ergo:736:9*/ env.task.Check()
+	/*line std/json/json.ergo:736:9*/ v_2, err_2 := wT.Read0(env, r)
+	/*line std/json/json.ergo:736:22*/ caught := codegraph__Rows{}
+	/*line std/json/json.ergo:736:22*/ if err_2 != nil {
+		/*line std/json/json.ergo:736:22*/ err := err_2
+		/*line std/json/json.ergo:738:6*/ err_3 := ergo.JSONSettle(r.c)
+		/*line std/json/json.ergo:738:6*/ if err_3 != nil {
+			/*line std/json/json.ergo:738:6*/ return codegraph__Rows{}, err_3
 		}
-		return *new(codegraph__Rows), err_2
+		/*line std/json/json.ergo:739:2*/ return codegraph__Rows{}, err
 	} else {
-		v_2 = v_1
+		/*line std/json/json.ergo:740:1*/ caught = v_2
 	}
-	var v_3 codegraph__Rows = v_2
-	err_4 := ergo.JSONSettle(r.c)
-	if err_4 != nil {
-		return *new(codegraph__Rows), err_4
+	/*line std/json/json.ergo:736:1*/ v := caught
+	/*line std/json/json.ergo:741:5*/ err_4 := ergo.JSONSettle(r.c)
+	/*line std/json/json.ergo:741:5*/ if err_4 != nil {
+		/*line std/json/json.ergo:741:5*/ return codegraph__Rows{}, err_4
 	}
-	return v_3, nil
+	/*line std/json/json.ergo:742:1*/ return v, nil
 }
 
-func ergo__textcodegraph__BadRows(v codegraph__BadRows) string {
-	return "{" + "Reason:" + v.Reason + "}"
-}
+//line graph.go:1024
 
-func ergo__Get[K comparable, V any](m map[K]V, k K) ergo__Option[V] {
-	if v, ok_1 := m[k]; ok_1 {
-		return (ergo__Option[V]{}).of0(ergo__Some[V]{Value: v})
+func (r codegraph__Rows) packageOf(id int) int {
+	/*line std/codegraph/codegraph.ergo:117:1*/ r_Nodes := r.Nodes
+	/*line std/codegraph/codegraph.ergo:118:1*/ n := id
+	/*line std/codegraph/codegraph.ergo:119:1*/ for n >= 0 {
+		/*line std/codegraph/codegraph.ergo:120:2*/ if r_Nodes[n].Kind == "package" {
+			/*line std/codegraph/codegraph.ergo:121:3*/ return n
+		}
+		/*line std/codegraph/codegraph.ergo:123:2*/ n = r_Nodes[n].Parent
 	}
-	return (ergo__Option[V]{tag: 1})
+	/*line std/codegraph/codegraph.ergo:125:1*/ return (-1)
 }
 
-type ergo__Option[T any] struct {
-	tag uint8
-	p0  T
+//line graph.go:1026
+
+func (r codegraph__Rows) LevelOf(level codegraph__Level, tests bool) codegraph__LevelGraph {
+	/*line std/codegraph/codegraph.ergo:190:1*/ r_Nodes := r.Nodes
+	/*line std/codegraph/codegraph.ergo:191:12*/ var m3 string
+	/*line std/codegraph/codegraph.ergo:191:12*/ s4 := level
+	/*line std/codegraph/codegraph.ergo:191:12*/ switch s4.tag {
+	case uint8(0):
+		/*line std/codegraph/codegraph.ergo:193:2*/ m3 = "package"
+	case uint8(1):
+		/*line std/codegraph/codegraph.ergo:195:2*/ m3 = "file"
+	case uint8(2):
+		/*line std/codegraph/codegraph.ergo:197:2*/ m3 = "decl"
+	default:
+		/*line std/codegraph/codegraph.ergo:198:1*/ panic("ergo: defect: no case of the match at std/codegraph/codegraph.ergo:191:13 matched")
+	}
+	/*line std/codegraph/codegraph.ergo:191:1*/ kind := m3
+	/*line std/codegraph/codegraph.ergo:199:1*/ index := []int{}
+	/*line std/codegraph/codegraph.ergo:200:1*/ nodes := []int{}
+	/*line std/codegraph/codegraph.ergo:201:1*/ for i, n := range r.Nodes {
+		/*line std/codegraph/codegraph.ergo:202:2*/ top := n.Kind == "decl" && (n.Parent < 0 || r_Nodes[n.Parent].Kind != "decl")
+		/*line std/codegraph/codegraph.ergo:203:2*/ if n.Kind == kind && (kind != "decl" || top) {
+			/*line std/codegraph/codegraph.ergo:204:3*/ index = append(index, len(nodes))
+			/*line std/codegraph/codegraph.ergo:205:3*/ nodes = append(nodes, i)
+		} else {
+			/*line std/codegraph/codegraph.ergo:207:3*/ index = append(index, (-1))
+		}
+	}
+	/*line std/codegraph/codegraph.ergo:210:1*/ seen := map[int]bool{}
+	/*line std/codegraph/codegraph.ergo:211:1*/ edges := []graph__Edge{}
+	/*line std/codegraph/codegraph.ergo:212:1*/ for _, e := range r.Edges {
+		/*line std/codegraph/codegraph.ergo:213:2*/ p := r.levelPair(level, e)
+		/*line std/codegraph/codegraph.ergo:213:2*/ a := p.F0
+		/*line std/codegraph/codegraph.ergo:213:2*/ b := p.F1
+		/*line std/codegraph/codegraph.ergo:214:48*/ b_1 := a < 0 || b < 0 || a == b && kind != "decl"
+		/*line std/codegraph/codegraph.ergo:214:48*/ if !b_1 {
+			/*line std/codegraph/codegraph.ergo:214:51*/ value, found := seen[a*len(r_Nodes)+b]
+			/*line std/codegraph/codegraph.ergo:214:51*/ entry := ergo__Option[bool]{}.of1(ergo__None{})
+			/*line std/codegraph/codegraph.ergo:214:51*/ if found {
+				/*line std/codegraph/codegraph.ergo:214:51*/ entry = ergo__Option[bool]{}.of0(ergo__Some[bool]{Value: value})
+			}
+			/*line std/codegraph/codegraph.ergo:214:48*/ b_1 = entry != ergo__Option[bool]{}.of1(ergo__None{})
+		}
+		/*line std/codegraph/codegraph.ergo:214:51*/ if b_1 {
+			/*line std/codegraph/codegraph.ergo:215:3*/ continue
+		}
+		/*line std/codegraph/codegraph.ergo:217:2*/ if kind == "package" && !tests && r.testOnly(a, b) {
+			/*line std/codegraph/codegraph.ergo:218:3*/ continue
+		}
+		/*line std/codegraph/codegraph.ergo:220:2*/ seen[a*len(r_Nodes)+b] = true
+		/*line std/codegraph/codegraph.ergo:221:2*/ edges = append(edges, graph__Edge{From: index[a], To: index[b]})
+	}
+	/*line std/codegraph/codegraph.ergo:223:1*/ return codegraph__LevelGraph{Graph: graph__Of(len(nodes), edges), Nodes: nodes}
 }
 
-func (ergo__Option[T]) of0(v ergo__Some[T]) ergo__Option[T] {
-	return ergo__Option[T]{tag: 0, p0: v.Value}
-}
-func (u ergo__Option[T]) as0() ergo__Some[T]             { return ergo__Some[T]{Value: u.p0} }
-func (ergo__Option[T]) of1(_ ergo__None) ergo__Option[T] { return ergo__Option[T]{tag: 1} }
-
-func (x ergo__Option[T]) ErgoVariant() string {
-	return [...]func() string{ergo.VariantOf[ergo__Some[T]], ergo.VariantOf[ergo__None]}[x.tag]()
-}
+//line graph.go:1028
 
 type codegraph__LevelGraph struct {
 	Graph graph__Graph
 	Nodes []int
 }
 
-func (r codegraph__Rows) LevelOf(level codegraph__Level, tests bool) codegraph__LevelGraph {
-	var v string
-	s := level
-	switch s.tag {
-	case 0:
-		v = "package"
-	case 1:
-		v = "file"
-	case 2:
-		v = "decl"
-	default:
-		panic("ergo: defect: no case of the match at std/codegraph/codegraph.ergo:191:13 matched")
+func (g graph__Graph) Cycles() []graph__Cycle {
+	/*line std/graph/graph.ergo:308:1*/ out := []graph__Cycle{}
+	/*line std/graph/graph.ergo:309:1*/ for _, c := range g.Components() {
+		/*line std/graph/graph.ergo:310:2*/ first := c[0]
+		/*line std/graph/graph.ergo:311:2*/ if len(c) == 1 && !slices__ContainsMono_i2515107422(g.Succ(first), first) {
+			/*line std/graph/graph.ergo:312:3*/ continue
+		}
+		/*line std/graph/graph.ergo:314:2*/ out = append(out, graph__Cycle{Nodes: slices.Clone[[]int, int](c), Path: g.closedPath(c)})
 	}
-	var kind string = v
-	var index []int = []int{}
-	var nodes []int = []int{}
-	for k, v_1 := range r.Nodes {
-		var i int = k
-		var n codegraph__NodeRow = v_1
-		var top bool = ((n.Kind == "decl") && ((n.Parent < int(0)) || (r.Nodes[n.Parent].Kind != "decl")))
-		if (n.Kind == kind) && ((kind != "decl") || top) {
-			index = ergo__Append[int](index, len(nodes))
-			nodes = ergo__Append[int](nodes, i)
-		} else {
-			index = ergo__Append[int](index, int(-1))
-		}
-	}
-	var seen map[int]bool = map[int]bool{}
-	var edges []graph__Edge = []graph__Edge{}
-	for _, v_5 := range r.Edges {
-		var e codegraph__EdgeRow = v_5
-		var a int
-		var b int
-		v_6 := (r).levelPair(level, e)
-		a, b = v_6.F0, v_6.F1
-		b_1 := (((a < int(0)) || (b < int(0))) || ((a == b) && (kind != "decl")))
-		if !b_1 {
-			v_7 := ergo__Get[int, bool](seen, ((a * len(r.Nodes)) + b))
-			b_1 = (v_7 != (ergo__Option[bool]{}).of1((ergo__None{})))
-		}
-		if b_1 {
-			continue
-		}
-		b_2 := ((kind == "package") && (!tests))
-		if b_2 {
-			v_8 := (r).testOnly(a, b)
-			b_2 = v_8
-		}
-		if b_2 {
-			continue
-		}
-		seen[((a * len(r.Nodes)) + b)] = true
-		edges = ergo__Append[graph__Edge](edges, graph__Edge{From: index[a], To: index[b]})
-	}
-	v_10 := graph__Of(len(nodes), edges)
-	return codegraph__LevelGraph{Graph: v_10, Nodes: nodes}
+	/*line std/graph/graph.ergo:316:1*/ return out
 }
 
-func (g graph__Graph) Cycles() []graph__Cycle {
-	var out []graph__Cycle = []graph__Cycle{}
-	v := (g).Components()
-	for _, v_1 := range v {
-		var c []int = v_1
-		var first int = c[int(0)]
-		b := (len(c) == int(1))
-		if b {
-			v_2 := (g).Succ(first)
-			v_3 := slices__ContainsMono_i2515107422(v_2, first)
-			b = (!v_3)
-		}
-		if b {
-			continue
-		}
-		t := out
-		t_1 := slices.Clone(c)
-		v_4 := (g).closedPath(c)
-		v_5 := ergo__Append[graph__Cycle](t, graph__Cycle{Nodes: t_1, Path: v_4})
-		out = v_5
-	}
-	return out
-}
+//line graph.go:1035
 
 type graph__Cycle struct {
 	Nodes []int
@@ -4312,14 +4608,15 @@ type graph__Cycle struct {
 }
 
 func (lg codegraph__LevelGraph) rowIds(ids []int) []int {
-	var out []int = []int{}
-	out = ergo.Reserve(out, len(ids))
-	for _, v := range ids {
-		var i int = v
-		out = ergo__Append[int](out, lg.Nodes[i])
+	/*line std/codegraph/codegraph.ergo:329:1*/ lg_Nodes := lg.Nodes
+	/*line std/codegraph/codegraph.ergo:330:1*/ out := []int{}
+	/*line std/codegraph/codegraph.ergo:331:1*/ for _, i := range ids {
+		/*line std/codegraph/codegraph.ergo:332:2*/ out = append(out, lg_Nodes[i])
 	}
-	return out
+	/*line std/codegraph/codegraph.ergo:334:1*/ return out
 }
+
+//line graph.go:1042
 
 type json__Text_1 interface {
 	Written(*rt.Task) string
@@ -4355,267 +4652,252 @@ type json__Text_1 interface {
 }
 
 func (t *json__text) Written() string {
-	v := ergo.StringsBuilderText(t.out)
-	return v
+	/*line std/json/json.ergo:325:34*/ return ergo.StringsBuilderText(t.out)
 }
+
+//line graph.go:1077
 
 func (t *json__text) commaDue() bool {
-	return t.comma
+	/*line std/json/json.ergo:174:33*/ return t.comma
 }
+
+//line graph.go:1079
 
 func (t *json__text) quote(s string) {
-	v := json__plain(s)
-	if v {
-		(t).plainBody(s)
-		return
+	/*line std/json/json.ergo:198:1*/ if json__plain(s) {
+		/*line std/json/json.ergo:199:2*/ t.plainBody(s)
 	} else {
-		(t).stringBody(s)
-		return
+		/*line std/json/json.ergo:201:2*/ t.stringBody(s)
 	}
 }
+
+//line graph.go:1081
 
 func (t *json__text) plainBody(s string) {
-	v := append(t.out, "\""...)
-	v_1 := append(v, s...)
-	v_2 := append(v_1, "\""...)
-	t.out = v_2
+	/*line std/json/json.ergo:206:39*/ t.out = append(append(append(t.out, "\""...), s...), "\""...)
 }
+
+//line graph.go:1083
 
 func (t *json__text) bytesBody(b []uint8) {
-	t.out = ergo.JSONAppendQuotedBytes(t.out, b, t.html)
+	/*line std/json/json.ergo:213:39*/ t.out = ergo.JSONAppendQuotedBytes(t.out, b, t.html)
 }
+
+//line graph.go:1085
 
 func (t *json__text) uintBody(n uint64) {
-	t.out = ergo.JSONAppendUint(t.out, n)
+	/*line std/json/json.ergo:217:38*/ t.out = ergo.JSONAppendUint(t.out, n)
 }
+
+//line graph.go:1087
 
 func (t *json__text) boolBody(b bool) {
-	t.out = ergo.JSONAppendBool(t.out, b)
+	/*line std/json/json.ergo:219:36*/ t.out = ergo.JSONAppendBool(t.out, b)
 }
+
+//line graph.go:1089
 
 func (t *json__text) floatBody(f float64) {
-	t.out = ergo.JSONAppendFloat(t.out, f)
+	/*line std/json/json.ergo:221:40*/ t.out = ergo.JSONAppendFloat(t.out, f)
 }
+
+//line graph.go:1091
 
 func (t *json__text) finish(env *ergo__Env, hint int) string {
-	env.task.Check()
-	v := ergo__strings__FromBytesOwned(slices.Clone(t.out))
-	t.out = ergo.StringsGive(t.out, hint)
-	return v
+	/*line std/json/json.ergo:327:1*/ env.task.Check()
+	/*line std/json/json.ergo:328:1*/ s := ergo__strings__FromBytesOwned(slices.Clone[[]uint8, uint8](t.out))
+	/*line std/json/json.ergo:329:9*/ v := ergo.StringsGive(t.out, hint)
+	/*line std/json/json.ergo:329:1*/ t.out = v
+	/*line std/json/json.ergo:330:1*/ return s
 }
+
+//line graph.go:1093
 
 func (t json__text) bytes() []uint8 {
-	return t.out
+	/*line std/json/json.ergo:333:28*/ return t.out
 }
+
+//line graph.go:1095
 
 func (t *json__text) drop(env *ergo__Env, hint int) {
-	env.task.Check()
-	t.out = ergo.StringsGive(t.out, hint)
+	/*line std/json/json.ergo:335:1*/ env.task.Check()
+	/*line std/json/json.ergo:335:42*/ v := ergo.StringsGive(t.out, hint)
+	/*line std/json/json.ergo:335:34*/ t.out = v
 }
+
+//line graph.go:1097
 
 func (t *json__text) Null() {
-	{
-		if t.comma {
-			(t).raw(",")
-			goto inl
+	/*line std/json/json.ergo:277:1*/ {
+		/*line std/json/json.ergo:277:1*/ if t.comma {
+			/*line std/json/json.ergo:277:1*/ t.raw(",")
 		}
 	}
-inl:
-	_ = 0
-	(t).raw("null")
-	(t).setComma(true)
-	return
+	/*line std/json/json.ergo:278:1*/ t.raw("null")
+	/*line std/json/json.ergo:279:1*/ t.setComma(true)
 }
+
+//line graph.go:1099
 
 func (t *json__text) Number(text_1 string) {
-	{
-		if t.comma {
-			(t).raw(",")
-			goto inl
+	/*line std/json/json.ergo:283:1*/ {
+		/*line std/json/json.ergo:283:1*/ if t.comma {
+			/*line std/json/json.ergo:283:1*/ t.raw(",")
 		}
 	}
-inl:
-	_ = 0
-	(t).raw(text_1)
-	(t).setComma(true)
-	return
+	/*line std/json/json.ergo:284:1*/ t.raw(text_1)
+	/*line std/json/json.ergo:285:1*/ t.setComma(true)
 }
+
+//line graph.go:1101
 
 func (t *json__text) Bool(b bool) {
-	{
-		if t.comma {
-			(t).raw(",")
-			goto inl
+	/*line std/json/json.ergo:224:1*/ {
+		/*line std/json/json.ergo:224:1*/ if t.comma {
+			/*line std/json/json.ergo:224:1*/ t.raw(",")
 		}
 	}
-inl:
-	_ = 0
-	(t).boolBody(b)
-	(t).setComma(true)
-	return
+	/*line std/json/json.ergo:225:1*/ t.boolBody(b)
+	/*line std/json/json.ergo:226:1*/ t.setComma(true)
 }
+
+//line graph.go:1103
 
 func (t *json__text) Int(n int64) {
-	{
-		if t.comma {
-			(t).raw(",")
-			goto inl
+	/*line std/json/json.ergo:230:1*/ {
+		/*line std/json/json.ergo:230:1*/ if t.comma {
+			/*line std/json/json.ergo:230:1*/ t.raw(",")
 		}
 	}
-inl:
-	_ = 0
-	(t).intBody(n)
-	(t).setComma(true)
-	return
+	/*line std/json/json.ergo:231:1*/ t.intBody(n)
+	/*line std/json/json.ergo:232:1*/ t.setComma(true)
 }
+
+//line graph.go:1105
 
 func (t *json__text) Uint(n uint64) {
-	{
-		if t.comma {
-			(t).raw(",")
-			goto inl
+	/*line std/json/json.ergo:236:1*/ {
+		/*line std/json/json.ergo:236:1*/ if t.comma {
+			/*line std/json/json.ergo:236:1*/ t.raw(",")
 		}
 	}
-inl:
-	_ = 0
-	(t).uintBody(n)
-	(t).setComma(true)
-	return
+	/*line std/json/json.ergo:237:1*/ t.uintBody(n)
+	/*line std/json/json.ergo:238:1*/ t.setComma(true)
 }
+
+//line graph.go:1107
 
 func (t *json__text) Float(f float64) {
-	{
-		if t.comma {
-			(t).raw(",")
-			goto inl
+	/*line std/json/json.ergo:242:1*/ {
+		/*line std/json/json.ergo:242:1*/ if t.comma {
+			/*line std/json/json.ergo:242:1*/ t.raw(",")
 		}
 	}
-inl:
-	_ = 0
-	(t).floatBody(f)
-	(t).setComma(true)
-	return
+	/*line std/json/json.ergo:243:1*/ t.floatBody(f)
+	/*line std/json/json.ergo:244:1*/ t.setComma(true)
 }
+
+//line graph.go:1109
 
 func (t *json__text) String_(s string) {
-	{
-		if t.comma {
-			(t).raw(",")
-			goto inl
+	/*line std/json/json.ergo:248:1*/ {
+		/*line std/json/json.ergo:248:1*/ if t.comma {
+			/*line std/json/json.ergo:248:1*/ t.raw(",")
 		}
 	}
-inl:
-	_ = 0
-	(t).stringBody(s)
-	(t).setComma(true)
-	return
+	/*line std/json/json.ergo:249:1*/ t.stringBody(s)
+	/*line std/json/json.ergo:250:1*/ t.setComma(true)
 }
+
+//line graph.go:1111
 
 func (t *json__text) StringBytes(b []uint8) {
-	{
-		if t.comma {
-			(t).raw(",")
-			goto inl
+	/*line std/json/json.ergo:254:1*/ {
+		/*line std/json/json.ergo:254:1*/ if t.comma {
+			/*line std/json/json.ergo:254:1*/ t.raw(",")
 		}
 	}
-inl:
-	_ = 0
-	(t).bytesBody(b)
-	(t).setComma(true)
-	return
+	/*line std/json/json.ergo:255:1*/ t.bytesBody(b)
+	/*line std/json/json.ergo:256:1*/ t.setComma(true)
 }
+
+//line graph.go:1113
 
 func (t *json__text) BeginList(n int) {
-	{
-		if t.comma {
-			(t).raw(",")
-			goto inl
+	/*line std/json/json.ergo:289:1*/ {
+		/*line std/json/json.ergo:289:1*/ if t.comma {
+			/*line std/json/json.ergo:289:1*/ t.raw(",")
 		}
 	}
-inl:
-	_ = 0
-	(t).raw("[")
-	(t).setComma(false)
-	return
+	/*line std/json/json.ergo:290:1*/ t.raw("[")
+	/*line std/json/json.ergo:291:1*/ t.setComma(false)
 }
+
+//line graph.go:1115
 
 func (t *json__text) EndList() {
-	(t).raw("]")
-	(t).setComma(true)
-	return
+	/*line std/json/json.ergo:295:1*/ t.raw("]")
+	/*line std/json/json.ergo:296:1*/ t.setComma(true)
 }
+
+//line graph.go:1117
 
 func (t *json__text) BeginObject(n int) {
-	{
-		if t.comma {
-			(t).raw(",")
-			goto inl
+	/*line std/json/json.ergo:300:1*/ {
+		/*line std/json/json.ergo:300:1*/ if t.comma {
+			/*line std/json/json.ergo:300:1*/ t.raw(",")
 		}
 	}
-inl:
-	_ = 0
-	(t).raw("{")
-	(t).setComma(false)
-	return
+	/*line std/json/json.ergo:301:1*/ t.raw("{")
+	/*line std/json/json.ergo:302:1*/ t.setComma(false)
 }
+
+//line graph.go:1119
 
 func (t *json__text) Tag(name string) {
-	{
-		if t.comma {
-			(t).raw(",")
-			goto inl
+	/*line std/json/json.ergo:312:1*/ {
+		/*line std/json/json.ergo:312:1*/ if t.comma {
+			/*line std/json/json.ergo:312:1*/ t.raw(",")
 		}
 	}
-inl:
-	_ = 0
-	(t).raw("\"_tag\":")
-	{
-		v := json__plain(name)
-		if v {
-			(t).plainBody(name)
-			goto inl_1
+	/*line std/json/json.ergo:313:1*/ t.raw("\"_tag\":")
+	/*line std/json/json.ergo:314:1*/ {
+		/*line std/json/json.ergo:314:1*/ if json__plain(name) {
+			/*line std/json/json.ergo:314:1*/ t.plainBody(name)
 		} else {
-			(t).stringBody(name)
-			goto inl_1
+			/*line std/json/json.ergo:314:1*/ t.stringBody(name)
 		}
 	}
-inl_1:
-	_ = 0
-	(t).setComma(true)
-	return
+	/*line std/json/json.ergo:315:1*/ t.setComma(true)
 }
+
+//line graph.go:1121
 
 func (t *json__text) Key(k string) {
-	{
-		if t.comma {
-			(t).raw(",")
-			goto inl
+	/*line std/json/json.ergo:319:1*/ {
+		/*line std/json/json.ergo:319:1*/ if t.comma {
+			/*line std/json/json.ergo:319:1*/ t.raw(",")
 		}
 	}
-inl:
-	_ = 0
-	{
-		v := json__plain(k)
-		if v {
-			(t).plainBody(k)
-			goto inl_1
+	/*line std/json/json.ergo:320:1*/ {
+		/*line std/json/json.ergo:320:1*/ if json__plain(k) {
+			/*line std/json/json.ergo:320:1*/ t.plainBody(k)
 		} else {
-			(t).stringBody(k)
-			goto inl_1
+			/*line std/json/json.ergo:320:1*/ t.stringBody(k)
 		}
 	}
-inl_1:
-	_ = 0
-	(t).raw(":")
-	(t).setComma(false)
-	return
+	/*line std/json/json.ergo:321:1*/ t.raw(":")
+	/*line std/json/json.ergo:322:1*/ t.setComma(false)
 }
 
+//line graph.go:1123
+
 func (t *json__text) EndObject() {
-	(t).raw("}")
-	(t).setComma(true)
-	return
+	/*line std/json/json.ergo:306:1*/ t.raw("}")
+	/*line std/json/json.ergo:307:1*/ t.setComma(true)
 }
+
+//line graph.go:1125
 
 type ergo__WireNull struct {
 }
@@ -4694,6 +4976,23 @@ type json__got[R any] struct {
 	starved bool
 }
 
+func (s *json__scan) opening() json__place {
+	/*line std/json/stream.ergo:793:1*/ if s.qi >= s.nq {
+		/*line std/json/stream.ergo:794:2*/ s.nq = 0
+		/*line std/json/stream.ergo:795:2*/ s.qi = 0
+	}
+	/*line std/json/stream.ergo:797:11*/ var if1 json__frame
+	/*line std/json/stream.ergo:797:11*/ if s.nf > 0 {
+		/*line std/json/stream.ergo:797:25*/ if1 = s.frames[s.nf-1]
+	} else {
+		/*line std/json/stream.ergo:797:51*/ if1 = json__frame{list: false, n: 0, key: "", has: false}
+	}
+	/*line std/json/stream.ergo:797:1*/ top := if1
+	/*line std/json/stream.ergo:798:1*/ return json__place{qi: s.qi, nf: s.nf, top: top, wrong: s.wrong}
+}
+
+//line graph.go:1204
+
 type json__place struct {
 	top   json__frame
 	qi    int
@@ -4701,323 +5000,407 @@ type json__place struct {
 	wrong bool
 }
 
-func (s *json__scan) opening() json__place {
-	if s.qi >= s.nq {
-		s.nq = int(0)
-		s.qi = int(0)
-	}
-	var v json__frame
-	if s.nf > int(0) {
-		v = s.frames[(s.nf - int(1))]
-	} else {
-		v = json__frame{list: false, n: int(0), key: "", has: false}
-	}
-	var top json__frame = v
-	return json__place{qi: s.qi, nf: s.nf, top: top, wrong: s.wrong}
-}
-
-func (s *json__scan) enter() {
-	var n int = s.nf
-	if n > int(0) {
-		var f json__frame = s.frames[(n - int(1))]
-		if f.list {
-			f.n = (f.n + int(1))
-		}
-		f.has = true
-		s.frames[(n - int(1))] = f
-	}
-}
-
-const json__kList int = int(4)
-
-const json__kObject int = int(5)
-
-type json__tok struct {
-	text string
-	kind int
-	raw  bool
-}
-
-func (s *json__scan) peekAt(env *ergo__Env, k int) json__tok {
-	for (s.nq - s.qi) <= k {
-		var v json__tok
-		{
-			if s.starved {
-				v = json__badTok
-				goto inl
+func (s *json__scan) end(env *ergo__Env) {
+	/*line std/json/stream.ergo:1073:1*/ for {
+		/*line std/json/stream.ergo:1073:5*/ var v bool
+		/*line std/json/stream.ergo:1073:5*/ {
+			/*line std/json/stream.ergo:1073:5*/ var t_inls0 json__tok
+			/*line std/json/stream.ergo:1073:5*/ {
+				/*line std/json/stream.ergo:1073:5*/ t_inls0 = s.peekAt(env, 0)
 			}
-			if (!s.bad) && (s.state != json__sEnd) {
-				(s).ws()
-				if s.starved {
-					v = json__badTok
-					goto inl
-				}
+			/*line std/json/stream.ergo:1073:5*/ if t_inls0.kind == 6 || t_inls0.kind == 8 || t_inls0.kind == 9 {
+				/*line std/json/stream.ergo:1073:5*/ v = false
+				/*line std/json/stream.ergo:1073:5*/ goto inls0
 			}
-			var i int = s.i
-			var state_1 int = s.state
-			var nc int = s.nc
-			v = (s).token(env)
-			if s.starved {
-				s.i = i
-				s.state = state_1
-				s.nc = nc
-				s.mark = int(-1)
-				v = json__badTok
-				goto inl
+			/*line std/json/stream.ergo:1073:5*/ n_inls0 := s.nf
+			/*line std/json/stream.ergo:1073:5*/ if n_inls0 > 0 && !s.frames[n_inls0-1].list && t_inls0.kind == 7 {
+				/*line std/json/stream.ergo:1073:5*/ s.advance()
+				/*line std/json/stream.ergo:1073:5*/ f_inls0 := s.frames[n_inls0-1]
+				/*line std/json/stream.ergo:1073:5*/ f_inls0.key = t_inls0.text
+				/*line std/json/stream.ergo:1073:5*/ f_inls0.has = true
+				/*line std/json/stream.ergo:1073:5*/ s.frames[n_inls0-1] = f_inls0
 			}
-
+			/*line std/json/stream.ergo:1073:5*/ v = true
 		}
-	inl:
-		_ = 0
-		if s.starved {
-			return v
+		/*line std/json/stream.ergo:1073:5*/ inls0:
+		/*line std/json/stream.ergo:1073:5*/ {
 		}
-		(s).push(v)
+		/*line std/json/stream.ergo:1073:5*/ if !v {
+			/*line std/json/stream.ergo:1073:5*/ break
+		}
+		/*line std/json/stream.ergo:1074:2*/ s.pass(env)
 	}
-	return s.q[(s.qi + k)]
-}
-
-func (s *json__scan) advance() {
-	s.qi = (s.qi + int(1))
-}
-
-type json__frame struct {
-	key  string
-	n    int
-	list bool
-	has  bool
-}
-
-func (s *json__scan) path(env *ergo__Env) string {
-	v := strings__NewBuilder()
-	t := (ergo__Range[int]{Start: int(0), End: s.nf})
-	for i := t.Start; i < t.End; i++ {
-		var k int = i
-		var f json__frame = s.frames[k]
-		if !f.has {
-			break
-		}
-		if f.list {
-			t_1 := &v
-			v_2 := strconv__Itoa((f.n - int(1)))
-			(t_1).WriteString((("[" + v_2) + "]"))
-			continue
-		}
-		v_3 := (v).Len()
-		if v_3 > int(0) {
-			(&v).WriteByte_(uint8(46))
-		}
-		(&v).WriteString(f.key)
+	/*line std/json/stream.ergo:1076:4*/ var v_1 json__tok
+	/*line std/json/stream.ergo:1076:4*/ {
+		/*line std/json/stream.ergo:1076:4*/ v_1 = s.peekAt(env, 0)
 	}
-	v_4 := (v).ergo__strings__StringOwned(env)
-	return v_4
+	/*line std/json/stream.ergo:1076:4*/ if v_1.kind == 6 {
+		/*line std/json/stream.ergo:1077:2*/ s.advance()
+	}
+	/*line std/json/stream.ergo:1079:1*/ if s.nf > 0 {
+		/*line std/json/stream.ergo:1080:2*/ s.nf = s.nf - 1
+	}
 }
+
+//line graph.go:1213
+
+func json__held[R any](s *json__scan, p json__place, x R) json__got[R] {
+	/*line std/json/stream.ergo:803:1*/ if s.starved {
+		/*line std/json/stream.ergo:804:2*/ s.qi = p.qi
+		/*line std/json/stream.ergo:805:2*/ s.nf = p.nf
+		/*line std/json/stream.ergo:806:2*/ if p.nf > 0 {
+			/*line std/json/stream.ergo:807:3*/ s.frames[p.nf-1] = p.top
+		}
+		/*line std/json/stream.ergo:809:2*/ s.wrong = p.wrong
+		/*line std/json/stream.ergo:810:2*/ s.starved = false
+		/*line std/json/stream.ergo:811:2*/ return json__got[R]{v: x, wrong: false, path: "", starved: true}
+	}
+	/*line std/json/stream.ergo:813:1*/ return json__got[R]{v: x, wrong: false, path: "", starved: false}
+}
+
+//line graph.go:1215
+
+func json__heldMono_i3365180733(s *json__scan, p json__place, x bool) json__got[bool] {
+	/*line std/json/stream.ergo:803:1*/ if s.starved {
+		/*line std/json/stream.ergo:804:2*/ s.qi = p.qi
+		/*line std/json/stream.ergo:805:2*/ s.nf = p.nf
+		/*line std/json/stream.ergo:806:2*/ if p.nf > 0 {
+			/*line std/json/stream.ergo:807:3*/ s.frames[p.nf-1] = p.top
+		}
+		/*line std/json/stream.ergo:809:2*/ s.wrong = p.wrong
+		/*line std/json/stream.ergo:810:2*/ s.starved = false
+		/*line std/json/stream.ergo:811:2*/ return json__got[bool]{v: x, wrong: false, path: "", starved: true}
+	}
+	/*line std/json/stream.ergo:813:1*/ return json__got[bool]{v: x, wrong: false, path: "", starved: false}
+}
+
+//line graph.go:1217
 
 func (r json__Stream) refill(env *ergo__Env) {
-	env.task.Check()
-	ergo.RefModifyInPlace[json__scan, bool](env.task, r.st, func(p_1 *json__scan) bool {
-		r_1, _ := func(env_1 *ergo__Env, p *json__scan) (bool, error) {
-			env_1.task.Check()
-			(&(*p)).readChunk(env_1)
-			return true, nil
-		}(env, p_1)
-		return r_1
-	}, func(v json__scan) json__scan { return ergo__Clonescan(v) }, true, false)
+	/*line std/json/stream.ergo:278:1*/ env.task.Check()
+	/*line std/json/stream.ergo:279:9*/ ergo.RefModifyInPlace[json__scan, bool](env.task, r.st, func(p *json__scan) bool {
+		/*line std/json/stream.ergo:279:27*/ env.task.Check()
+		/*line std/json/stream.ergo:281:2*/ (&(*p)).readChunk(env)
+		/*line std/json/stream.ergo:282:3*/ return true
+	}, func(v_1 json__scan) json__scan {
+		/*line std/json/stream.ergo:279:9*/ return ergo__Clonescan(v_1)
+	}, true, false)
 }
 
-const json__kClose int = int(6)
+//line graph.go:1219
 
-const json__kDone int = int(8)
+func (s *json__scan) begin(env *ergo__Env, list bool) bool {
+	/*line std/json/stream.ergo:974:1*/ s.enter()
+	/*line std/json/stream.ergo:975:12*/ var want int
+	/*line std/json/stream.ergo:975:12*/ if list {
+		/*line std/json/stream.ergo:975:22*/ want = 4
+	} else {
+		/*line std/json/stream.ergo:975:37*/ want = 5
+	}
+	/*line std/json/stream.ergo:976:4*/ var v json__tok
+	/*line std/json/stream.ergo:976:4*/ {
+		/*line std/json/stream.ergo:976:4*/ v = s.peekAt(env, 0)
+	}
+	/*line std/json/stream.ergo:976:4*/ if v.kind != want {
+		/*line std/json/stream.ergo:977:2*/ return false
+	}
+	/*line std/json/stream.ergo:979:1*/ s.advance()
+	/*line std/json/stream.ergo:980:1*/ f := json__frame{list: list, n: 0, key: "", has: false}
+	/*line std/json/stream.ergo:981:1*/ if s.nf < len(s.frames) {
+		/*line std/json/stream.ergo:982:2*/ s.frames[s.nf] = f
+	} else {
+		/*line std/json/stream.ergo:984:2*/ s.frames = append(s.frames, f)
+	}
+	/*line std/json/stream.ergo:986:1*/ s.nf = s.nf + 1
+	/*line std/json/stream.ergo:987:1*/ return true
+}
 
-const json__kBad int = int(9)
+//line graph.go:1221
 
-const json__kKey int = int(7)
+func (s *json__scan) began(env *ergo__Env, p json__place, ok bool) json__got[bool] {
+	/*line std/json/stream.ergo:1163:1*/ var h json__got[bool]
+	/*line std/json/stream.ergo:1163:1*/ {
+		/*line std/json/stream.ergo:1163:17*/ p1_inls0 := p
+		/*line std/json/stream.ergo:1163:9*/ if s.starved {
+			/*line std/json/stream.ergo:1163:9*/ s.qi = p1_inls0.qi
+			/*line std/json/stream.ergo:1163:9*/ s.nf = p1_inls0.nf
+			/*line std/json/stream.ergo:1163:9*/ if p1_inls0.nf > 0 {
+				/*line std/json/stream.ergo:1163:9*/ s.frames[p1_inls0.nf-1] = p1_inls0.top
+			}
+			/*line std/json/stream.ergo:1163:9*/ s.wrong = p1_inls0.wrong
+			/*line std/json/stream.ergo:1163:9*/ s.starved = false
+			/*line std/json/stream.ergo:1163:9*/ h = json__got[bool]{v: ok, wrong: false, path: "", starved: true}
+			/*line std/json/stream.ergo:1163:9*/ goto inls0
+		}
+		/*line std/json/stream.ergo:1163:9*/ h = json__got[bool]{v: ok, wrong: false, path: "", starved: false}
+	}
+	/*line std/json/stream.ergo:1163:9*/ inls0:
+	/*line std/json/stream.ergo:1163:9*/ {
+	}
+	/*line std/json/stream.ergo:1164:1*/ if !h.starved && !ok {
+		/*line std/json/stream.ergo:1165:48*/ v_1 := s.path(env)
+		/*line std/json/stream.ergo:1165:2*/ return json__got[bool]{v: false, wrong: true, path: v_1, starved: false}
+	}
+	/*line std/json/stream.ergo:1167:1*/ return h
+}
+
+//line graph.go:1223
 
 func (s *json__scan) key() string {
-	var n int = s.nf
-	if n > int(0) {
-		return s.frames[(n - int(1))].key
+	/*line std/json/stream.ergo:1027:1*/ n := s.nf
+	/*line std/json/stream.ergo:1028:1*/ if n > 0 {
+		/*line std/json/stream.ergo:1028:12*/ return s.frames[n-1].key
 	} else {
-		return ""
+		/*line std/json/stream.ergo:1028:39*/ return ""
 	}
 }
 
-const json__kString int = int(3)
+//line graph.go:1225
 
-type strings__Builder struct {
-	buf []uint8
-}
-
-func strings__NewBuilder() strings__Builder {
-	return strings__Builder{buf: []uint8{}}
-}
-
-func (b *strings__Builder) Grow(n int) {
-	b.buf = ergo.StringsBuilderGrow(b.buf, n)
-}
-
-func (b *strings__Builder) WriteString(s string) {
-	b.buf = ergo.StringsBuilderAppend(b.buf, s)
-}
-
-func (b strings__Builder) ergo__strings__StringOwned(env *ergo__Env) string {
-	v := ergo.StringsBuilderTextOwned(b.buf)
-	return v
-}
-
-func ergo__CloneBuilder(v strings__Builder) strings__Builder {
-	c := v
-	c.buf = slices.Clone(v.buf)
-	return c
-}
-
-func (b strings__Builder) String(env *ergo__Env) string {
-	return (ergo__CloneBuilder(b)).ergo__strings__StringOwned(env)
-}
-
-func (s *json__scan) end(env *ergo__Env) {
-	for {
-		var v bool
-		{
-			var v_1 json__tok
-			{
-				v_1 = (s).peekAt(env, int(0))
-
-			}
-			if ((v_1.kind == json__kClose) || (v_1.kind == json__kDone)) || (v_1.kind == json__kBad) {
-				v = false
-				goto inl
-			}
-			var n int = s.nf
-			if ((n > int(0)) && (!s.frames[(n - int(1))].list)) && (v_1.kind == json__kKey) {
-				(s).advance()
-				var f json__frame = s.frames[(n - int(1))]
-				f.key = v_1.text
-				f.has = true
-				s.frames[(n - int(1))] = f
-			}
-			v = true
+func (s *json__scan) readString(env *ergo__Env) string {
+	/*line std/json/stream.ergo:868:9*/ var t json__tok
+	/*line std/json/stream.ergo:868:9*/ {
+		/*line std/json/stream.ergo:868:17*/ p2_inls0 := 3
+		/*line std/json/stream.ergo:868:9*/ s.enter()
+		/*line std/json/stream.ergo:868:9*/ {
+			/*line std/json/stream.ergo:868:9*/ t = s.peekAt(env, 0)
 		}
-	inl:
-		_ = 0
-		if !(v) {
-			break
+		/*line std/json/stream.ergo:868:9*/ s.wrong = t.kind != p2_inls0
+		/*line std/json/stream.ergo:868:9*/ if !s.wrong {
+			/*line std/json/stream.ergo:868:9*/ s.advance()
 		}
-		(s).pass(env)
 	}
-	var v_3 json__tok
-	{
-		v_3 = (s).peekAt(env, int(0))
-
-	}
-	if v_3.kind == json__kClose {
-		(s).advance()
-	}
-	if s.nf > int(0) {
-		s.nf = (s.nf - int(1))
-	}
-}
-
-func (s *json__scan) pass(env *ergo__Env) {
-	v := (s).after(env, int(0))
-	t := (ergo__Range[int]{Start: int(0), End: v})
-	for i := t.Start; i < t.End; i++ {
-		(s).advance()
+	/*line std/json/stream.ergo:869:1*/ if s.wrong {
+		/*line std/json/stream.ergo:869:14*/ return ""
+	} else {
+		/*line std/json/stream.ergo:869:24*/ if t.raw {
+			/*line std/json/stream.ergo:869:35*/ var v_1 string
+			/*line std/json/stream.ergo:869:35*/ {
+				/*line std/json/stream.ergo:869:41*/ p1_inls2 := t.text
+				/*line std/json/stream.ergo:869:35*/ b_inls2 := strings__Builder{buf: []uint8{}}
+				/*line std/json/stream.ergo:869:35*/ (&b_inls2).Grow(len(p1_inls2))
+				/*line std/json/stream.ergo:869:35*/ (&b_inls2).WriteString(p1_inls2)
+				/*line std/json/stream.ergo:869:35*/ v_1 = b_inls2.ergo__strings__StringOwned(env)
+			}
+			/*line std/json/stream.ergo:869:35*/ return v_1
+		} else {
+			/*line std/json/stream.ergo:869:56*/ return t.text
+		}
 	}
 }
+
+//line graph.go:1227
+
+func json__gave[R any](env *ergo__Env, s *json__scan, p json__place, x R) json__got[R] {
+	/*line std/json/stream.ergo:1154:1*/ var h json__got[R]
+	/*line std/json/stream.ergo:1154:1*/ {
+		/*line std/json/stream.ergo:1154:17*/ p1_inls0 := p
+		/*line std/json/stream.ergo:1154:9*/ if s.starved {
+			/*line std/json/stream.ergo:1154:9*/ s.qi = p1_inls0.qi
+			/*line std/json/stream.ergo:1154:9*/ s.nf = p1_inls0.nf
+			/*line std/json/stream.ergo:1154:9*/ if p1_inls0.nf > 0 {
+				/*line std/json/stream.ergo:1154:9*/ s.frames[p1_inls0.nf-1] = p1_inls0.top
+			}
+			/*line std/json/stream.ergo:1154:9*/ s.wrong = p1_inls0.wrong
+			/*line std/json/stream.ergo:1154:9*/ s.starved = false
+			/*line std/json/stream.ergo:1154:9*/ h = json__got[R]{v: x, wrong: false, path: "", starved: true}
+			/*line std/json/stream.ergo:1154:9*/ goto inls0
+		}
+		/*line std/json/stream.ergo:1154:9*/ h = json__got[R]{v: x, wrong: false, path: "", starved: false}
+	}
+	/*line std/json/stream.ergo:1154:9*/ inls0:
+	/*line std/json/stream.ergo:1154:9*/ {
+	}
+	/*line std/json/stream.ergo:1155:1*/ if !h.starved && s.wrong {
+		/*line std/json/stream.ergo:1156:41*/ v_1 := s.path(env)
+		/*line std/json/stream.ergo:1156:2*/ return json__got[R]{v: x, wrong: true, path: v_1, starved: false}
+	}
+	/*line std/json/stream.ergo:1158:1*/ return h
+}
+
+//line graph.go:1231
+
+func json__gaveMono_i398550328(env *ergo__Env, s *json__scan, p json__place, x string) json__got[string] {
+	/*line std/json/stream.ergo:1154:1*/ var h json__got[string]
+	/*line std/json/stream.ergo:1154:1*/ {
+		/*line std/json/stream.ergo:1154:17*/ p1_inls0 := p
+		/*line std/json/stream.ergo:1154:9*/ if s.starved {
+			/*line std/json/stream.ergo:1154:9*/ s.qi = p1_inls0.qi
+			/*line std/json/stream.ergo:1154:9*/ s.nf = p1_inls0.nf
+			/*line std/json/stream.ergo:1154:9*/ if p1_inls0.nf > 0 {
+				/*line std/json/stream.ergo:1154:9*/ s.frames[p1_inls0.nf-1] = p1_inls0.top
+			}
+			/*line std/json/stream.ergo:1154:9*/ s.wrong = p1_inls0.wrong
+			/*line std/json/stream.ergo:1154:9*/ s.starved = false
+			/*line std/json/stream.ergo:1154:9*/ h = json__got[string]{v: x, wrong: false, path: "", starved: true}
+			/*line std/json/stream.ergo:1154:9*/ goto inls0
+		}
+		/*line std/json/stream.ergo:1154:9*/ h = json__got[string]{v: x, wrong: false, path: "", starved: false}
+	}
+	/*line std/json/stream.ergo:1154:9*/ inls0:
+	/*line std/json/stream.ergo:1154:9*/ {
+	}
+	/*line std/json/stream.ergo:1155:1*/ if !h.starved && s.wrong {
+		/*line std/json/stream.ergo:1156:41*/ v_1 := s.path(env)
+		/*line std/json/stream.ergo:1156:2*/ return json__got[string]{v: x, wrong: true, path: v_1, starved: false}
+	}
+	/*line std/json/stream.ergo:1158:1*/ return h
+}
+
+//line graph.go:1233
+
+func (s *json__scan) more(env *ergo__Env) bool {
+	/*line std/json/stream.ergo:1011:9*/ var t json__tok
+	/*line std/json/stream.ergo:1011:9*/ {
+		/*line std/json/stream.ergo:1011:9*/ t = s.peekAt(env, 0)
+	}
+	/*line std/json/stream.ergo:1012:1*/ if t.kind == 6 || t.kind == 8 || t.kind == 9 {
+		/*line std/json/stream.ergo:1013:2*/ return false
+	}
+	/*line std/json/stream.ergo:1015:1*/ n := s.nf
+	/*line std/json/stream.ergo:1016:1*/ if n > 0 && !s.frames[n-1].list && t.kind == 7 {
+		/*line std/json/stream.ergo:1017:2*/ s.advance()
+		/*line std/json/stream.ergo:1018:2*/ f := s.frames[n-1]
+		/*line std/json/stream.ergo:1019:2*/ f.key = t.text
+		/*line std/json/stream.ergo:1020:2*/ f.has = true
+		/*line std/json/stream.ergo:1021:2*/ s.frames[n-1] = f
+	}
+	/*line std/json/stream.ergo:1023:1*/ return true
+}
+
+//line graph.go:1235
+
+func (s *json__scan) skip(env *ergo__Env) {
+	/*line std/json/stream.ergo:1068:1*/ s.enter()
+	/*line std/json/stream.ergo:1069:1*/ s.pass(env)
+}
+
+//line graph.go:1237
+
+func (s *json__scan) path(env *ergo__Env) string {
+	/*line std/json/stream.ergo:830:1*/ b := strings__Builder{buf: []uint8{}}
+	/*line std/json/stream.ergo:831:1*/ r := ergo__Range[int]{Start: 0, End: s.nf}
+	/*line std/json/stream.ergo:831:1*/ for k := r.Start; k < r.End; k++ {
+		/*line std/json/stream.ergo:832:2*/ f := s.frames[k]
+		/*line std/json/stream.ergo:833:2*/ if !f.has {
+			/*line std/json/stream.ergo:834:3*/ break
+		}
+		/*line std/json/stream.ergo:836:2*/ if f.list {
+			/*line std/json/stream.ergo:837:3*/ (&b).WriteString("[" + strconv__Itoa(f.n-1) + "]")
+			/*line std/json/stream.ergo:838:3*/ continue
+		}
+		/*line std/json/stream.ergo:840:2*/ if b.Len() > 0 {
+			/*line std/json/stream.ergo:841:3*/ (&b).WriteByte_(uint8(46))
+		}
+		/*line std/json/stream.ergo:843:2*/ (&b).WriteString(f.key)
+	}
+	/*line std/json/stream.ergo:845:1*/ v := b.ergo__strings__StringOwned(env)
+	/*line std/json/stream.ergo:845:1*/ return v
+}
+
+//line graph.go:1239
+
+// ergoOrdered is the type set of ordered.
+type ergoOrdered interface {
+	~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 | ~uintptr | ~float32 | ~float64 | ~string
+}
+
+type ergo__Range[T ergoOrdered] struct {
+	Start T
+	End   T
+}
+
+func (r codegraph__Rows) dependsOf() codegraph__depends {
+	/*line std/codegraph/codegraph.ergo:383:1*/ r_Nodes := r.Nodes
+	/*line std/codegraph/codegraph.ergo:384:1*/ steps := []codegraph__Step{}
+	/*line std/codegraph/codegraph.ergo:385:1*/ for _, e := range r.Edges {
+		/*line std/codegraph/codegraph.ergo:386:2*/ if e.Kind != "contains" {
+			/*line std/codegraph/codegraph.ergo:387:3*/ steps = append(steps, codegraph__Step{Kind: e.Kind, From: e.From, To: e.To})
+		}
+	}
+	/*line std/codegraph/codegraph.ergo:390:1*/ for i, n := range r.Nodes {
+		/*line std/codegraph/codegraph.ergo:391:2*/ if n.Kind == "decl" && n.Parent >= 0 && r_Nodes[n.Parent].Kind == "decl" {
+			/*line std/codegraph/codegraph.ergo:392:3*/ steps = append(steps, codegraph__Step{Kind: "part", From: i, To: n.Parent})
+		}
+	}
+	/*line std/codegraph/codegraph.ergo:395:1*/ edges := []graph__Edge{}
+	/*line std/codegraph/codegraph.ergo:396:1*/ for _, s := range steps {
+		/*line std/codegraph/codegraph.ergo:397:2*/ edges = append(edges, graph__Edge{From: s.From, To: s.To})
+	}
+	/*line std/codegraph/codegraph.ergo:399:1*/ g := graph__Of(len(r.Nodes), edges)
+	/*line std/codegraph/codegraph.ergo:402:1*/ bySource := [][]codegraph__Step{}
+	/*line std/codegraph/codegraph.ergo:403:1*/ r_1 := ergo__Range[int]{Start: 0, End: len(r.Nodes)}
+	/*line std/codegraph/codegraph.ergo:403:1*/ for i_1 := r_1.Start; i_1 < r_1.End; i_1++ {
+		/*line std/codegraph/codegraph.ergo:404:2*/ bySource = append(bySource, []codegraph__Step{})
+	}
+	/*line std/codegraph/codegraph.ergo:406:1*/ for _, s_1 := range steps {
+		/*line std/codegraph/codegraph.ergo:407:2*/ bySource[s_1.From] = append(bySource[s_1.From], s_1)
+	}
+	/*line std/codegraph/codegraph.ergo:409:1*/ inOrder := []codegraph__Step{}
+	/*line std/codegraph/codegraph.ergo:410:1*/ for _, l := range bySource {
+		/*line std/codegraph/codegraph.ergo:411:2*/ {
+			/*line std/codegraph/codegraph.ergo:411:12*/ inOrder = ergo.SlicesConcatOwned[codegraph__Step](inOrder, l)
+		}
+	}
+	/*line std/codegraph/codegraph.ergo:413:1*/ return codegraph__depends{Graph: g, Steps: inOrder}
+}
+
+//line graph.go:1251
 
 type codegraph__depends struct {
 	Graph graph__Graph
 	Steps []codegraph__Step
 }
 
-func (r codegraph__Rows) dependsOf() codegraph__depends {
-	var steps []codegraph__Step = []codegraph__Step{}
-	for _, v := range r.Edges {
-		var e codegraph__EdgeRow = v
-		if e.Kind != "contains" {
-			steps = ergo__Append[codegraph__Step](steps, codegraph__Step{Kind: e.Kind, From: e.From, To: e.To})
-		}
-	}
-	for k, v_2 := range r.Nodes {
-		var i int = k
-		var n codegraph__NodeRow = v_2
-		if ((n.Kind == "decl") && (n.Parent >= int(0))) && (r.Nodes[n.Parent].Kind == "decl") {
-			steps = ergo__Append[codegraph__Step](steps, codegraph__Step{Kind: "part", From: i, To: n.Parent})
-		}
-	}
-	var edges []graph__Edge = []graph__Edge{}
-	edges = ergo.Reserve(edges, len(steps))
-	for _, v_4 := range steps {
-		var s codegraph__Step = v_4
-		edges = ergo__Append[graph__Edge](edges, graph__Edge{From: s.From, To: s.To})
-	}
-	v_6 := graph__Of(len(r.Nodes), edges)
-	var bySource [][]codegraph__Step = [][]codegraph__Step{}
-	t := (ergo__Range[int]{Start: int(0), End: len(r.Nodes)})
-	bySource = ergo.Reserve(bySource, max(int(t.End-t.Start), 0))
-	for i_1 := t.Start; i_1 < t.End; i_1++ {
-		bySource = ergo__Append[[]codegraph__Step](bySource, []codegraph__Step{})
-	}
-	for _, v_8 := range steps {
-		var s_1 codegraph__Step = v_8
-		t_1 := bySource
-		t_2 := s_1.From
-		t_1[t_2] = ergo__Append[codegraph__Step](bySource[s_1.From], s_1)
-	}
-	var inOrder []codegraph__Step = []codegraph__Step{}
-	for _, v_10 := range bySource {
-		var l []codegraph__Step = v_10
-		var v_11 []codegraph__Step
-		{
-			var a []codegraph__Step = inOrder
-			v_11 = ergo.SlicesConcatOwned[codegraph__Step](a, l)
-
-		}
-		inOrder = v_11
-	}
-	return codegraph__depends{Graph: v_6, Steps: inOrder}
-}
-
 func (g graph__Graph) Path(a int, b int) ergo__Option[[]int] {
-	if (((a < int(0)) || (a >= g.Size)) || (b < int(0))) || (b >= g.Size) {
-		return (ergo__Option[[]int]{tag: 1})
+	/*line std/graph/graph.ergo:155:1*/ if a < 0 || a >= g.Size || b < 0 || b >= g.Size {
+		/*line std/graph/graph.ergo:156:2*/ return ergo__Option[[]int]{}.of1(ergo__None{})
 	}
-	if a == b {
-		return (ergo__Option[[]int]{}).of0(ergo__Some[[]int]{Value: []int{a}})
+	/*line std/graph/graph.ergo:158:1*/ if a == b {
+		/*line std/graph/graph.ergo:159:2*/ return ergo__Option[[]int]{}.of0(ergo__Some[[]int]{Value: []int{a}})
 	}
-	v := graph__filled(g.Size, int(-1))
-	v[a] = a
-	var queue []int = []int{a}
-	var head int = int(0)
-	for head < len(queue) {
-		var n int = queue[head]
-		head = (head + int(1))
-		v_1 := (g).Succ(n)
-		for _, v_2 := range v_1 {
-			var m int = v_2
-			if v[m] < int(0) {
-				v[m] = n
-				if m == b {
-					v_3 := graph__walkBack(v, a, b)
-					return (ergo__Option[[]int]{}).of0(ergo__Some[[]int]{Value: v_3})
+	/*line std/graph/graph.ergo:161:1*/ parent := graph__filled(g.Size, (-1))
+	/*line std/graph/graph.ergo:162:1*/ parent[a] = a
+	/*line std/graph/graph.ergo:163:1*/ queue := append(slices.Grow[[]int, int]([]int{}, 4), a)
+	/*line std/graph/graph.ergo:164:1*/ head := 0
+	/*line std/graph/graph.ergo:165:1*/ for head < len(queue) {
+		/*line std/graph/graph.ergo:166:2*/ n := queue[head]
+		/*line std/graph/graph.ergo:167:2*/ head = head + 1
+		/*line std/graph/graph.ergo:168:2*/ for _, m := range g.Succ(n) {
+			/*line std/graph/graph.ergo:169:3*/ if parent[m] < 0 {
+				/*line std/graph/graph.ergo:170:4*/ parent[m] = n
+				/*line std/graph/graph.ergo:171:4*/ if m == b {
+					/*line std/graph/graph.ergo:172:5*/ return ergo__Option[[]int]{}.of0(ergo__Some[[]int]{Value: graph__walkBack(parent, a, b)})
 				}
-				queue = ergo__Append[int](queue, m)
+				/*line std/graph/graph.ergo:174:4*/ queue = append(queue, m)
 			}
 		}
 	}
-	return (ergo__Option[[]int]{tag: 1})
+	/*line std/graph/graph.ergo:178:1*/ return ergo__Option[[]int]{}.of1(ergo__None{})
 }
 
+//line graph.go:1258
+
 func (d codegraph__depends) stepOf(a int, b int) codegraph__Step {
-	for _, v := range d.Steps {
-		var s codegraph__Step = v
-		if (s.From == a) && (s.To == b) {
-			return s
+	/*line std/codegraph/codegraph.ergo:418:1*/ for _, s := range d.Steps {
+		/*line std/codegraph/codegraph.ergo:419:2*/ if s.From == a && s.To == b {
+			/*line std/codegraph/codegraph.ergo:420:3*/ return s
 		}
 	}
-	return codegraph__Step{Kind: "", From: a, To: b}
+	/*line std/codegraph/codegraph.ergo:423:1*/ return codegraph__Step{Kind: "", From: a, To: b}
 }
+
+//line graph.go:1260
+
+func (g graph__Graph) Reverse() graph__Graph {
+	/*line std/graph/graph.ergo:98:1*/ rev := []graph__Edge{}
+	/*line std/graph/graph.ergo:99:1*/ for _, e := range g.Edges() {
+		/*line std/graph/graph.ergo:100:2*/ rev = append(rev, graph__Edge{From: e.To, To: e.From})
+	}
+	/*line std/graph/graph.ergo:102:1*/ return graph__Of(g.Size, rev)
+}
+
+//line graph.go:1262
 
 type graph__Graph struct {
 	Starts  []int
@@ -5025,153 +5408,157 @@ type graph__Graph struct {
 	Size    int
 }
 
-func (g graph__Graph) Reverse() graph__Graph {
-	var rev []graph__Edge = []graph__Edge{}
-	v := (g).Edges()
-	rev = ergo.Reserve(rev, len(v))
-	for _, v_1 := range v {
-		var e graph__Edge = v_1
-		rev = ergo__Append[graph__Edge](rev, graph__Edge{From: e.To, To: e.From})
+func (g graph__Graph) Succ(n int) []int {
+	/*line std/graph/graph.ergo:78:1*/ if n < 0 || n >= g.Size {
+		/*line std/graph/graph.ergo:79:2*/ return []int{}
 	}
-	v_3 := graph__Of(g.Size, rev)
-	return v_3
+	/*line std/graph/graph.ergo:81:1*/ return g.Targets[g.Starts[n]:g.Starts[n+1]]
 }
 
-func (g graph__Graph) Succ(n int) []int {
-	if (n < int(0)) || (n >= g.Size) {
-		return []int{}
-	}
-	return g.Targets[g.Starts[n]:g.Starts[(n+int(1))]]
-}
+//line graph.go:1270
 
 func (g graph__Graph) Chains(min_1 int) [][]int {
-	var v []int
-	v_1 := (g).Order()
-	s := v_1
-	switch s.tag {
-	case 0:
-		o := s.as0()
-		v = o.Value
-	case 1:
-		return [][]int{}
+	/*line std/graph/graph.ergo:449:13*/ var m2 []int
+	/*line std/graph/graph.ergo:449:13*/ s3 := g.Order()
+	/*line std/graph/graph.ergo:449:13*/ switch s3.tag {
+	case uint8(0):
+		/*line std/graph/graph.ergo:450:1*/ o := s3.as0()
+		/*line std/graph/graph.ergo:451:2*/ m2 = o.Value
+	case uint8(1):
+		/*line std/graph/graph.ergo:453:2*/ return [][]int{}
 	default:
-		panic("ergo: defect: no case of the match at std/graph/graph.ergo:449:14 matched")
+		/*line std/graph/graph.ergo:454:1*/ panic("ergo: defect: no case of the match at std/graph/graph.ergo:449:14 matched")
 	}
-	var order []int = v
-	v_2 := graph__filled(g.Size, int(1))
-	v_3 := graph__filled(g.Size, int(-1))
-	var i int = (len(order) - int(1))
-	for i >= int(0) {
-		var n int = order[i]
-		i = (i - int(1))
-		v_4 := (g).Succ(n)
-		for _, v_5 := range v_4 {
-			var m int = v_5
-			if ((v_2[m] + int(1)) > v_2[n]) || (((v_2[m] + int(1)) == v_2[n]) && (m < v_3[n])) {
-				v_2[n] = (v_2[m] + int(1))
-				v_3[n] = m
+	/*line std/graph/graph.ergo:449:1*/ order := m2
+	/*line std/graph/graph.ergo:456:1*/ longest := graph__filled(g.Size, 1)
+	/*line std/graph/graph.ergo:457:1*/ next := graph__filled(g.Size, (-1))
+	/*line std/graph/graph.ergo:458:1*/ i := len(order) - 1
+	/*line std/graph/graph.ergo:459:1*/ for i >= 0 {
+		/*line std/graph/graph.ergo:460:2*/ n := order[i]
+		/*line std/graph/graph.ergo:461:2*/ i = i - 1
+		/*line std/graph/graph.ergo:462:2*/ for _, m := range g.Succ(n) {
+			/*line std/graph/graph.ergo:463:3*/ if longest[m]+1 > longest[n] || longest[m]+1 == longest[n] && m < next[n] {
+				/*line std/graph/graph.ergo:464:4*/ longest[n] = longest[m] + 1
+				/*line std/graph/graph.ergo:465:4*/ next[n] = m
 			}
 		}
 	}
-	v_6 := graph__filled(g.Size, int(0))
-	v_7 := (g).Edges()
-	for _, v_8 := range v_7 {
-		var e graph__Edge = v_8
-		v_6[e.To] = (v_6[e.To] + int(1))
+	/*line std/graph/graph.ergo:469:1*/ indeg := graph__filled(g.Size, 0)
+	/*line std/graph/graph.ergo:470:1*/ for _, e := range g.Edges() {
+		/*line std/graph/graph.ergo:471:2*/ indeg[e.To] = indeg[e.To] + 1
 	}
-	var out [][]int = [][]int{}
-	t := (ergo__Range[int]{Start: int(0), End: g.Size})
-	for i_1 := t.Start; i_1 < t.End; i_1++ {
-		var s_1 int = i_1
-		if (v_6[s_1] != int(0)) || (v_2[s_1] < min_1) {
-			continue
+	/*line std/graph/graph.ergo:473:1*/ out := [][]int{}
+	/*line std/graph/graph.ergo:474:1*/ r := ergo__Range[int]{Start: 0, End: g.Size}
+	/*line std/graph/graph.ergo:474:1*/ for s := r.Start; s < r.End; s++ {
+		/*line std/graph/graph.ergo:475:2*/ if indeg[s] != 0 || longest[s] < min_1 {
+			/*line std/graph/graph.ergo:476:3*/ continue
 		}
-		var chain []int = []int{s_1}
-		var n_1 int = s_1
-		for v_3[n_1] >= int(0) {
-			n_1 = v_3[n_1]
-			chain = ergo__Append[int](chain, n_1)
+		/*line std/graph/graph.ergo:478:2*/ chain := append(slices.Grow[[]int, int]([]int{}, 4), s)
+		/*line std/graph/graph.ergo:479:2*/ n_1 := s
+		/*line std/graph/graph.ergo:480:2*/ for next[n_1] >= 0 {
+			/*line std/graph/graph.ergo:481:3*/ n_1 = next[n_1]
+			/*line std/graph/graph.ergo:482:3*/ chain = append(chain, n_1)
 		}
-		out = ergo__Append[[]int](out, chain)
+		/*line std/graph/graph.ergo:484:2*/ out = append(out, chain)
 	}
-	return out
+	/*line std/graph/graph.ergo:486:1*/ return out
 }
+
+//line graph.go:1272
+
+func (g graph__Graph) FanOf() graph__Fan {
+	/*line std/graph/graph.ergo:565:1*/ indeg := graph__filled(g.Size, 0)
+	/*line std/graph/graph.ergo:566:1*/ out := graph__filled(g.Size, 0)
+	/*line std/graph/graph.ergo:567:1*/ for _, e := range g.Edges() {
+		/*line std/graph/graph.ergo:568:2*/ indeg[e.To] = indeg[e.To] + 1
+		/*line std/graph/graph.ergo:569:2*/ out[e.From] = out[e.From] + 1
+	}
+	/*line std/graph/graph.ergo:571:1*/ return graph__Fan{In: indeg, Out: out}
+}
+
+//line graph.go:1274
 
 type graph__Fan struct {
 	In  []int
 	Out []int
 }
 
-func (g graph__Graph) FanOf() graph__Fan {
-	v := graph__filled(g.Size, int(0))
-	v_1 := graph__filled(g.Size, int(0))
-	v_2 := (g).Edges()
-	for _, v_3 := range v_2 {
-		var e graph__Edge = v_3
-		v[e.To] = (v[e.To] + int(1))
-		v_1[e.From] = (v_1[e.From] + int(1))
-	}
-	return graph__Fan{In: v, Out: v_1}
-}
-
-const json__kNumber int = int(2)
-
-func json__smallInt(text_1 string) struct {
-	F0 int64
-	F1 bool
-} {
-	var v int
-	if (len(text_1) > int(0)) && (text_1[int(0)] == uint8(45)) {
-		v = int(1)
-	} else {
-		v = int(0)
-	}
-	var start int = v
-	if (len(text_1) == start) || ((len(text_1) - start) > int(18)) {
-		return struct {
-			F0 int64
-			F1 bool
-		}{F0: int64(0), F1: false}
-	}
-	var n int64 = int64(0)
-	t := (ergo__Range[int]{Start: start, End: len(text_1)})
-	for i := t.Start; i < t.End; i++ {
-		var i_1 int = i
-		var c_1 uint8 = text_1[i_1]
-		if (c_1 < uint8(48)) || (c_1 > uint8(57)) {
-			return struct {
-				F0 int64
-				F1 bool
-			}{F0: int64(0), F1: false}
+func (s *json__scan) readInt(env *ergo__Env) int64 {
+	/*line std/json/stream.ergo:882:9*/ var t json__tok
+	/*line std/json/stream.ergo:882:9*/ {
+		/*line std/json/stream.ergo:882:17*/ p2_inls0 := 2
+		/*line std/json/stream.ergo:882:9*/ s.enter()
+		/*line std/json/stream.ergo:882:9*/ {
+			/*line std/json/stream.ergo:882:9*/ t = s.peekAt(env, 0)
 		}
-		n = ((n * int64(10)) + int64((c_1 - uint8(48))))
+		/*line std/json/stream.ergo:882:9*/ s.wrong = t.kind != p2_inls0
+		/*line std/json/stream.ergo:882:9*/ if !s.wrong {
+			/*line std/json/stream.ergo:882:9*/ s.advance()
+		}
 	}
-	var v_2 int64
-	if start == int(1) {
-		v_2 = (-n)
+	/*line std/json/stream.ergo:883:1*/ if s.wrong {
+		/*line std/json/stream.ergo:884:2*/ return int64(0)
+	}
+	/*line std/json/stream.ergo:886:1*/ p := json__smallInt(t.text)
+	/*line std/json/stream.ergo:886:1*/ small := p.F0
+	/*line std/json/stream.ergo:886:1*/ ok := p.F1
+	/*line std/json/stream.ergo:887:1*/ if ok {
+		/*line std/json/stream.ergo:888:2*/ return small
+	}
+	/*line std/json/stream.ergo:890:1*/ v_1, err := ergo.StrconvParseInt(t.text, 10, 64)
+	/*line std/json/stream.ergo:890:34*/ caught := int64(0)
+	/*line std/json/stream.ergo:890:34*/ if err != nil {
+		/*line std/json/stream.ergo:892:2*/ s.wrong = true
+		/*line std/json/stream.ergo:893:2*/ caught = int64(0)
 	} else {
-		v_2 = n
+		/*line std/json/stream.ergo:894:1*/ caught = v_1
 	}
-	return struct {
-		F0 int64
-		F1 bool
-	}{F0: v_2, F1: true}
+	/*line std/json/stream.ergo:890:1*/ return caught
 }
+
+//line graph.go:1281
+
+func json__gaveMono_i64103268(env *ergo__Env, s *json__scan, p json__place, x int64) json__got[int64] {
+	/*line std/json/stream.ergo:1154:1*/ var h json__got[int64]
+	/*line std/json/stream.ergo:1154:1*/ {
+		/*line std/json/stream.ergo:1154:17*/ p1_inls0 := p
+		/*line std/json/stream.ergo:1154:9*/ if s.starved {
+			/*line std/json/stream.ergo:1154:9*/ s.qi = p1_inls0.qi
+			/*line std/json/stream.ergo:1154:9*/ s.nf = p1_inls0.nf
+			/*line std/json/stream.ergo:1154:9*/ if p1_inls0.nf > 0 {
+				/*line std/json/stream.ergo:1154:9*/ s.frames[p1_inls0.nf-1] = p1_inls0.top
+			}
+			/*line std/json/stream.ergo:1154:9*/ s.wrong = p1_inls0.wrong
+			/*line std/json/stream.ergo:1154:9*/ s.starved = false
+			/*line std/json/stream.ergo:1154:9*/ h = json__got[int64]{v: x, wrong: false, path: "", starved: true}
+			/*line std/json/stream.ergo:1154:9*/ goto inls0
+		}
+		/*line std/json/stream.ergo:1154:9*/ h = json__got[int64]{v: x, wrong: false, path: "", starved: false}
+	}
+	/*line std/json/stream.ergo:1154:9*/ inls0:
+	/*line std/json/stream.ergo:1154:9*/ {
+	}
+	/*line std/json/stream.ergo:1155:1*/ if !h.starved && s.wrong {
+		/*line std/json/stream.ergo:1156:41*/ v_1 := s.path(env)
+		/*line std/json/stream.ergo:1156:2*/ return json__got[int64]{v: x, wrong: true, path: v_1, starved: false}
+	}
+	/*line std/json/stream.ergo:1158:1*/ return h
+}
+
+//line graph.go:1283
 
 func (g graph__Graph) Edges() []graph__Edge {
-	var out []graph__Edge = []graph__Edge{}
-	t := (ergo__Range[int]{Start: int(0), End: g.Size})
-	for i := t.Start; i < t.End; i++ {
-		var n int = i
-		v_1 := (g).Succ(n)
-		out = ergo.Reserve(out, len(v_1))
-		for _, v_2 := range v_1 {
-			var m int = v_2
-			out = ergo__Append[graph__Edge](out, graph__Edge{From: n, To: m})
+	/*line std/graph/graph.ergo:87:1*/ out := []graph__Edge{}
+	/*line std/graph/graph.ergo:88:1*/ r := ergo__Range[int]{Start: 0, End: g.Size}
+	/*line std/graph/graph.ergo:88:1*/ for n := r.Start; n < r.End; n++ {
+		/*line std/graph/graph.ergo:89:2*/ for _, m := range g.Succ(n) {
+			/*line std/graph/graph.ergo:90:3*/ out = append(out, graph__Edge{From: n, To: m})
 		}
 	}
-	return out
+	/*line std/graph/graph.ergo:93:1*/ return out
 }
+
+//line graph.go:1285
 
 type graph__Edge struct {
 	From int
@@ -5179,312 +5566,289 @@ type graph__Edge struct {
 }
 
 func codegraph__layerOf(layers []string, path string) int {
-	for k, v := range layers {
-		var i int = k
-		var l string = v
-		b := (l == path)
-		if !b {
-			v_1 := strings__HasSuffix(l, "/...")
-			b_1 := v_1
-			if b_1 {
-				t := path
-				v_2 := strings__TrimSuffix(l, "...")
-				v_3 := strings__HasPrefix(t, v_2)
-				b_1 = v_3
-			}
-			b = b_1
-		}
-		if b {
-			return i
+	/*line std/codegraph/codegraph.ergo:721:1*/ for i, l := range layers {
+		/*line std/codegraph/codegraph.ergo:722:2*/ if l == path || strings__HasSuffix(l, "/...") && strings__HasPrefix(path, strings__TrimSuffix(l, "...")) {
+			/*line std/codegraph/codegraph.ergo:723:3*/ return i
 		}
 	}
-	return int(-1)
+	/*line std/codegraph/codegraph.ergo:726:1*/ return (-1)
 }
+
+//line graph.go:1292
 
 func (r codegraph__Rows) levelPair(level codegraph__Level, e codegraph__EdgeRow) struct {
 	F0 int
 	F1 int
 } {
-	s := level
-	switch s.tag {
-	case 0:
-		if e.Kind != "imports" {
-			return struct {
+	/*line std/codegraph/codegraph.ergo:228:1*/ s3 := level
+	/*line std/codegraph/codegraph.ergo:228:1*/ switch s3.tag {
+	case uint8(0):
+		/*line std/codegraph/codegraph.ergo:230:2*/ if e.Kind != "imports" {
+			/*line std/codegraph/codegraph.ergo:231:3*/ return struct {
 				F0 int
 				F1 int
-			}{F0: int(-1), F1: int(-1)}
+			}{F0: (-1), F1: (-1)}
 		}
-		v := (r).packageOf(e.From)
-		return struct {
+		/*line std/codegraph/codegraph.ergo:233:2*/ return struct {
 			F0 int
 			F1 int
-		}{F0: v, F1: e.To}
-	case 1:
-		if e.Kind != "uses" {
-			return struct {
+		}{F0: r.packageOf(e.From), F1: e.To}
+	case uint8(1):
+		/*line std/codegraph/codegraph.ergo:235:2*/ if e.Kind != "uses" {
+			/*line std/codegraph/codegraph.ergo:236:3*/ return struct {
 				F0 int
 				F1 int
-			}{F0: int(-1), F1: int(-1)}
+			}{F0: (-1), F1: (-1)}
 		}
-		v_1 := (r).fileOf(e.From)
-		v_2 := (r).fileOf(e.To)
-		b := ((v_1 < int(0)) || (v_2 < int(0)))
-		if !b {
-			v_3 := (r).packageOf(v_1)
-			t := v_3
-			v_4 := (r).packageOf(v_2)
-			b = (t != v_4)
-		}
-		if b {
-			return struct {
+		/*line std/codegraph/codegraph.ergo:238:2*/ a := r.fileOf(e.From)
+		/*line std/codegraph/codegraph.ergo:239:2*/ b := r.fileOf(e.To)
+		/*line std/codegraph/codegraph.ergo:240:2*/ if a < 0 || b < 0 || r.packageOf(a) != r.packageOf(b) {
+			/*line std/codegraph/codegraph.ergo:241:3*/ return struct {
 				F0 int
 				F1 int
-			}{F0: int(-1), F1: int(-1)}
+			}{F0: (-1), F1: (-1)}
 		}
-		return struct {
+		/*line std/codegraph/codegraph.ergo:243:2*/ return struct {
 			F0 int
 			F1 int
-		}{F0: v_1, F1: v_2}
-	case 2:
-		if ((e.Kind != "uses") || (r.Nodes[e.From].Kind != "decl")) || (r.Nodes[e.To].Kind != "decl") {
-			return struct {
+		}{F0: a, F1: b}
+	case uint8(2):
+		/*line std/codegraph/codegraph.ergo:245:2*/ if e.Kind != "uses" || r.Nodes[e.From].Kind != "decl" || r.Nodes[e.To].Kind != "decl" {
+			/*line std/codegraph/codegraph.ergo:246:3*/ return struct {
 				F0 int
 				F1 int
-			}{F0: int(-1), F1: int(-1)}
+			}{F0: (-1), F1: (-1)}
 		}
-		v_5 := (r).topOf(e.From)
-		v_6 := (r).topOf(e.To)
-		if v_5 == v_6 {
-			return struct {
+		/*line std/codegraph/codegraph.ergo:248:2*/ a_1 := r.topOf(e.From)
+		/*line std/codegraph/codegraph.ergo:249:2*/ b_1 := r.topOf(e.To)
+		/*line std/codegraph/codegraph.ergo:250:2*/ if a_1 == b_1 {
+			/*line std/codegraph/codegraph.ergo:251:3*/ return struct {
 				F0 int
 				F1 int
-			}{F0: int(-1), F1: int(-1)}
+			}{F0: (-1), F1: (-1)}
 		}
-		return struct {
+		/*line std/codegraph/codegraph.ergo:253:2*/ return struct {
 			F0 int
 			F1 int
-		}{F0: v_5, F1: v_6}
+		}{F0: a_1, F1: b_1}
 	default:
-		panic("ergo: defect: no case of the match at std/codegraph/codegraph.ergo:228:2 matched")
+		/*line std/codegraph/codegraph.ergo:254:1*/ panic("ergo: defect: no case of the match at std/codegraph/codegraph.ergo:228:2 matched")
 	}
 }
+
+//line graph.go:1297
 
 func (r codegraph__Rows) testOnly(a int, b int) bool {
-	var any_1 bool = false
-	for _, v := range r.Edges {
-		var e codegraph__EdgeRow = v
-		b_2 := (e.Kind != "uses")
-		if !b_2 {
-			v_1 := (r).packageOf(e.From)
-			b_2 = (v_1 != a)
+	/*line std/codegraph/codegraph.ergo:259:1*/ r_Nodes := r.Nodes
+	/*line std/codegraph/codegraph.ergo:260:1*/ any_1 := false
+	/*line std/codegraph/codegraph.ergo:261:1*/ for _, e := range r.Edges {
+		/*line std/codegraph/codegraph.ergo:262:2*/ if e.Kind != "uses" || r.packageOf(e.From) != a || r.packageOf(e.To) != b {
+			/*line std/codegraph/codegraph.ergo:263:3*/ continue
 		}
-		b_1 := b_2
-		if !b_1 {
-			v_2 := (r).packageOf(e.To)
-			b_1 = (v_2 != b)
+		/*line std/codegraph/codegraph.ergo:265:2*/ s := r_Nodes[r.topOf(e.From)].Sub
+		/*line std/codegraph/codegraph.ergo:266:2*/ if s != "test" && s != "law" {
+			/*line std/codegraph/codegraph.ergo:267:3*/ return false
 		}
-		if b_1 {
-			continue
-		}
-		t := r.Nodes
-		v_3 := (r).topOf(e.From)
-		var s string = t[v_3].Sub
-		if (s != "test") && (s != "law") {
-			return false
-		}
-		any_1 = true
+		/*line std/codegraph/codegraph.ergo:269:2*/ any_1 = true
 	}
-	return any_1
+	/*line std/codegraph/codegraph.ergo:271:1*/ return any_1
 }
+
+//line graph.go:1299
 
 func graph__Of(size int, edges []graph__Edge) graph__Graph {
-	var v int
-	if size < int(0) {
-		v = int(0)
+	/*line std/graph/graph.ergo:38:9*/ var if2 int
+	/*line std/graph/graph.ergo:38:9*/ if size < 0 {
+		/*line std/graph/graph.ergo:38:23*/ if2 = 0
 	} else {
-		v = size
+		/*line std/graph/graph.ergo:38:34*/ if2 = size
 	}
-	var n int = v
-	v_1 := graph__filled((n + int(1)), int(0))
-	for _, v_2 := range edges {
-		var e graph__Edge = v_2
-		v_3 := graph__inside(n, e)
-		if v_3 {
-			v_1[(e.From + int(1))] = (v_1[(e.From+int(1))] + int(1))
+	/*line std/graph/graph.ergo:38:1*/ n := if2
+	/*line std/graph/graph.ergo:39:1*/ counts := graph__filled(n+1, 0)
+	/*line std/graph/graph.ergo:40:1*/ for _, e := range edges {
+		/*line std/graph/graph.ergo:41:2*/ if graph__inside(n, e) {
+			/*line std/graph/graph.ergo:42:3*/ counts[e.From+1] = counts[e.From+1] + 1
 		}
 	}
-	t := (ergo__Range[int]{Start: int(1), End: (n + int(1))})
-	for i := t.Start; i < t.End; i++ {
-		var i_1 int = i
-		v_1[i_1] = (v_1[i_1] + v_1[(i_1-int(1))])
+	/*line std/graph/graph.ergo:45:1*/ r := ergo__Range[int]{Start: 1, End: n + 1}
+	/*line std/graph/graph.ergo:45:1*/ for i := r.Start; i < r.End; i++ {
+		/*line std/graph/graph.ergo:46:2*/ counts[i] = counts[i] + counts[i-1]
 	}
-	var starts []int = v_1
-	v_5 := graph__filled(n, int(0))
-	t_1 := (ergo__Range[int]{Start: int(0), End: n})
-	for i_2 := t_1.Start; i_2 < t_1.End; i_2++ {
-		var i_3 int = i_2
-		v_5[i_3] = starts[i_3]
+	/*line std/graph/graph.ergo:48:1*/ starts := counts
+	/*line std/graph/graph.ergo:49:1*/ next := graph__filled(n, 0)
+	/*line std/graph/graph.ergo:50:1*/ for i_1 := range n {
+		/*line std/graph/graph.ergo:51:2*/ next[i_1] = starts[i_1]
 	}
-	v_7 := graph__filled(v_1[n], int(0))
-	for _, v_8 := range edges {
-		var e_1 graph__Edge = v_8
-		v_9 := graph__inside(n, e_1)
-		if v_9 {
-			v_7[v_5[e_1.From]] = e_1.To
-			v_5[e_1.From] = (v_5[e_1.From] + int(1))
+	/*line std/graph/graph.ergo:53:1*/ targets := graph__filled(counts[n], 0)
+	/*line std/graph/graph.ergo:54:1*/ for _, e_1 := range edges {
+		/*line std/graph/graph.ergo:55:2*/ if graph__inside(n, e_1) {
+			/*line std/graph/graph.ergo:56:3*/ targets[next[e_1.From]] = e_1.To
+			/*line std/graph/graph.ergo:57:3*/ next[e_1.From] = next[e_1.From] + 1
 		}
 	}
-	return graph__Graph{Size: n, Starts: starts, Targets: v_7}
+	/*line std/graph/graph.ergo:60:1*/ return graph__Graph{Size: n, Starts: starts, Targets: targets}
 }
+
+//line graph.go:1301
 
 func (g graph__Graph) Components() [][]int {
-	var done []bool = []bool{}
-	t := (ergo__Range[int]{Start: int(0), End: g.Size})
-	for i := t.Start; i < t.End; i++ {
-		done = ergo__Append[bool](done, false)
+	/*line std/graph/graph.ergo:237:1*/ done := []bool{}
+	/*line std/graph/graph.ergo:238:1*/ r := ergo__Range[int]{Start: 0, End: g.Size}
+	/*line std/graph/graph.ergo:238:1*/ for i_1 := r.Start; i_1 < r.End; i_1++ {
+		/*line std/graph/graph.ergo:239:2*/ done = append(done, false)
 	}
-	var finished []int = []int{}
-	t_1 := (ergo__Range[int]{Start: int(0), End: g.Size})
-	for i_1 := t_1.Start; i_1 < t_1.End; i_1++ {
-		var s int = i_1
-		if done[s] {
-			continue
+	/*line std/graph/graph.ergo:243:1*/ finished := []int{}
+	/*line std/graph/graph.ergo:244:1*/ r_1 := ergo__Range[int]{Start: 0, End: g.Size}
+	/*line std/graph/graph.ergo:244:1*/ for s := r_1.Start; s < r_1.End; s++ {
+		/*line std/graph/graph.ergo:245:2*/ if done[s] {
+			/*line std/graph/graph.ergo:246:3*/ continue
 		}
-		done[s] = true
-		var nodes []int = []int{s}
-		var at []int = []int{int(0)}
-		for len(nodes) > int(0) {
-			var top int = (len(nodes) - int(1))
-			var n int = nodes[top]
-			v_2 := (g).Succ(n)
-			if at[top] < len(v_2) {
-				var m int = v_2[at[top]]
-				at[top] = (at[top] + int(1))
-				if !done[m] {
-					done[m] = true
-					nodes = ergo__Append[int](nodes, m)
-					at = ergo__Append[int](at, int(0))
+		/*line std/graph/graph.ergo:248:2*/ done[s] = true
+		/*line std/graph/graph.ergo:249:2*/ nodes := append(slices.Grow[[]int, int]([]int{}, 4), s)
+		/*line std/graph/graph.ergo:250:2*/ at := append(slices.Grow[[]int, int]([]int{}, 4), 0)
+		/*line std/graph/graph.ergo:251:2*/ for len(nodes) > 0 {
+			/*line std/graph/graph.ergo:252:3*/ top := len(nodes) - 1
+			/*line std/graph/graph.ergo:253:3*/ n := nodes[top]
+			/*line std/graph/graph.ergo:254:3*/ succ := g.Succ(n)
+			/*line std/graph/graph.ergo:255:3*/ if at[top] < len(succ) {
+				/*line std/graph/graph.ergo:256:4*/ m := succ[at[top]]
+				/*line std/graph/graph.ergo:257:4*/ at[top] = at[top] + 1
+				/*line std/graph/graph.ergo:258:4*/ if !done[m] {
+					/*line std/graph/graph.ergo:259:5*/ done[m] = true
+					/*line std/graph/graph.ergo:260:5*/ nodes = append(nodes, m)
+					/*line std/graph/graph.ergo:261:5*/ at = append(at, 0)
 				}
 			} else {
-				finished = ergo__Append[int](finished, n)
-				nodes = nodes[int(0):top]
-				at = at[int(0):top]
+				/*line std/graph/graph.ergo:264:4*/ finished = append(finished, n)
+				/*line std/graph/graph.ergo:265:4*/ nodes = nodes[0:top]
+				/*line std/graph/graph.ergo:266:4*/ at = at[0:top]
 			}
 		}
 	}
-	v_6 := (g).Reverse()
-	v_7 := graph__filled(g.Size, int(-1))
-	var out [][]int = [][]int{}
-	var i_2 int = (len(finished) - int(1))
-	for i_2 >= int(0) {
-		var s_1 int = finished[i_2]
-		i_2 = (i_2 - int(1))
-		if v_7[s_1] >= int(0) {
-			continue
+	/*line std/graph/graph.ergo:270:1*/ rev := g.Reverse()
+	/*line std/graph/graph.ergo:271:1*/ comp := graph__filled(g.Size, (-1))
+	/*line std/graph/graph.ergo:272:1*/ out := [][]int{}
+	/*line std/graph/graph.ergo:273:1*/ i := len(finished) - 1
+	/*line std/graph/graph.ergo:274:1*/ for i >= 0 {
+		/*line std/graph/graph.ergo:275:2*/ s_1 := finished[i]
+		/*line std/graph/graph.ergo:276:2*/ i = i - 1
+		/*line std/graph/graph.ergo:277:2*/ if comp[s_1] >= 0 {
+			/*line std/graph/graph.ergo:278:3*/ continue
 		}
-		var id int = len(out)
-		v_7[s_1] = id
-		var members []int = []int{}
-		var stack []int = []int{s_1}
-		for len(stack) > int(0) {
-			var n_1 int = stack[(len(stack) - int(1))]
-			stack = stack[int(0):(len(stack) - int(1))]
-			members = ergo__Append[int](members, n_1)
-			v_9 := (v_6).Succ(n_1)
-			for _, v_10 := range v_9 {
-				var m_1 int = v_10
-				if v_7[m_1] < int(0) {
-					v_7[m_1] = id
-					stack = ergo__Append[int](stack, m_1)
+		/*line std/graph/graph.ergo:280:2*/ id := len(out)
+		/*line std/graph/graph.ergo:281:2*/ comp[s_1] = id
+		/*line std/graph/graph.ergo:282:2*/ members := []int{}
+		/*line std/graph/graph.ergo:283:2*/ stack := append(slices.Grow[[]int, int]([]int{}, 4), s_1)
+		/*line std/graph/graph.ergo:284:2*/ for len(stack) > 0 {
+			/*line std/graph/graph.ergo:285:3*/ n_1 := stack[len(stack)-1]
+			/*line std/graph/graph.ergo:286:3*/ stack = stack[0 : len(stack)-1]
+			/*line std/graph/graph.ergo:287:3*/ members = append(members, n_1)
+			/*line std/graph/graph.ergo:288:3*/ for _, m_1 := range rev.Succ(n_1) {
+				/*line std/graph/graph.ergo:289:4*/ if comp[m_1] < 0 {
+					/*line std/graph/graph.ergo:290:5*/ comp[m_1] = id
+					/*line std/graph/graph.ergo:291:5*/ stack = append(stack, m_1)
 				}
 			}
 		}
-		t_2 := out
-		v_12 := ergo.SlicesSortOwned[int](members)
-		v_13 := ergo__Append[[]int](t_2, v_12)
-		out = v_13
+		/*line std/graph/graph.ergo:295:2*/ out = append(out, ergo.SlicesSortOwned[int](members))
 	}
-	v_14 := ergo.SlicesReverseOwned[[]int](out)
-	return v_14
+	/*line std/graph/graph.ergo:297:1*/ return ergo.SlicesReverseOwned[[]int](out)
 }
+
+//line graph.go:1303
 
 func slices__Contains[T comparable](xs []T, x T) bool {
-	for _, v := range xs {
-		var y T = v
-		if y == x {
-			return true
+	/*line std/slices/slices.ergo:246:1*/ for _, y := range xs {
+		/*line std/slices/slices.ergo:247:2*/ if y == x {
+			/*line std/slices/slices.ergo:248:3*/ return true
 		}
 	}
-	return false
+	/*line std/slices/slices.ergo:251:1*/ return false
 }
+
+//line graph.go:1305
 
 func slices__ContainsMono_i2515107422(xs []int, x int) bool {
-	for _, v := range xs {
-		var y int = v
-		if y == x {
-			return true
+	/*line std/slices/slices.ergo:246:1*/ for _, y := range xs {
+		/*line std/slices/slices.ergo:247:2*/ if y == x {
+			/*line std/slices/slices.ergo:248:3*/ return true
 		}
 	}
-	return false
+	/*line std/slices/slices.ergo:251:1*/ return false
 }
+
+//line graph.go:1307
 
 func (g graph__Graph) closedPath(c []int) []int {
-	var first int = c[int(0)]
-	var best []int = []int{}
-	v := (g).Succ(first)
-	for _, v_1 := range v {
-		var m int = v_1
-		v_2 := slices__ContainsMono_i2515107422(c, m)
-		if !v_2 {
-			continue
+	/*line std/graph/graph.ergo:322:1*/ first := c[0]
+	/*line std/graph/graph.ergo:323:1*/ best := []int{}
+	/*line std/graph/graph.ergo:324:1*/ for _, m := range g.Succ(first) {
+		/*line std/graph/graph.ergo:325:2*/ if !slices__ContainsMono_i2515107422(c, m) {
+			/*line std/graph/graph.ergo:326:3*/ continue
 		}
-		if m == first {
-			return []int{first, first}
+		/*line std/graph/graph.ergo:328:2*/ if m == first {
+			/*line std/graph/graph.ergo:329:3*/ return []int{first, first}
 		}
-		v_3 := (g).Path(m, first)
-		s := v_3
-		switch s.tag {
-		case 0:
-			p := s.as0()
-			if (len(best) == int(0)) || ((len(p.Value) + int(1)) < len(best)) {
-				var v_4 []int
-				{
-					var a []int = []int{first}
-					var b []int = p.Value
-					v_4 = ergo.SlicesConcatOwned[int](a, b)
-
+		/*line std/graph/graph.ergo:331:2*/ s5 := g.Path(m, first)
+		/*line std/graph/graph.ergo:331:2*/ switch s5.tag {
+		case uint8(0):
+			/*line std/graph/graph.ergo:332:2*/ p := s5.as0()
+			/*line std/graph/graph.ergo:333:3*/ if len(best) == 0 || len(p.Value)+1 < len(best) {
+				/*line std/graph/graph.ergo:334:4*/ {
+					/*line std/graph/graph.ergo:334:25*/ p0_inls0 := []int{first}
+					/*line std/graph/graph.ergo:334:41*/ p1_inls0 := p.Value
+					/*line std/graph/graph.ergo:334:11*/ best = ergo.SlicesConcatOwned[int](p0_inls0, p1_inls0)
 				}
-				best = v_4
 			}
-		case 1:
+		case uint8(1):
 		}
 	}
-	return best
+	/*line std/graph/graph.ergo:339:1*/ return best
 }
+
+//line graph.go:1309
 
 func json__plain(s string) bool {
-	t := (ergo__Range[int]{Start: int(0), End: len(s)})
-	for i := t.Start; i < t.End; i++ {
-		var i_1 int = i
-		var b uint8 = s[i_1]
-		if (b >= uint8(128)) || ("00000000000000000000000000000000110111011111111111111111111101011111111111111111111111111111011111111111111111111111111111111110"[int(b)] != uint8(49)) {
-			return false
+	/*line std/json/json.ergo:184:1*/ r := ergo__Range[int]{Start: 0, End: len(s)}
+	/*line std/json/json.ergo:184:1*/ for i := r.Start; i < r.End; i++ {
+		/*line std/json/json.ergo:185:2*/ b := s[i]
+		/*line std/json/json.ergo:188:2*/ if b >= uint8(128) || "00000000000000000000000000000000110111011111111111111111111101011111111111111111111111111111011111111111111111111111111111111110"[int(b)] != uint8(49) {
+			/*line std/json/json.ergo:189:3*/ return false
 		}
 	}
-	return true
+	/*line std/json/json.ergo:192:1*/ return true
 }
+
+//line graph.go:1311
 
 func ergo__strings__FromBytesOwned(bs []uint8) string {
-	v := ergo.StringsBuilderTextOwned(bs)
-	return v
+	/*line std/strings/bytes.ergo:12:35*/ return ergo.StringsBuilderTextOwned(bs)
 }
 
+//line graph.go:1313
+
+// strings__FromBytes copies its owned arguments into ergo__strings__FromBytesOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func strings__FromBytes(bs []uint8) string {
-	return ergo__strings__FromBytesOwned(slices.Clone(bs))
+	/*line std/strings/bytes.ergo:12:5*/ return ergo__strings__FromBytesOwned(slices.Clone[[]uint8, uint8](bs))
 }
+
+//line graph.go:1316
 
 func ergo__textergo__WireWrongKind(v ergo__WireWrongKind) string {
 	return "{" + "Path:" + v.Path + " Want:" + v.Want + "}"
+}
+
+type json__tok struct {
+	text string
+	kind int
+	raw  bool
+}
+
+type json__frame struct {
+	key  string
+	n    int
+	list bool
+	has  bool
 }
 
 type json__rare struct {
@@ -5500,658 +5864,763 @@ type json__rare struct {
 	failed   bool
 }
 
-var json__badTok json__tok
-
-const json__sEnd int = int(5)
-
-func (s *json__scan) ws() {
-	for {
-		var b string = s.buf
-		var j int = s.i
-		for {
-			b_1 := (j < len(b))
-			if b_1 {
-				v := json__space(b[j])
-				b_1 = v
-			}
-			if !(b_1) {
-				break
-			}
-			j = (j + int(1))
-		}
-		s.i = j
-		b_2 := (j < len(b))
-		if !b_2 {
-			v_1 := (s).fill()
-			b_2 = (!v_1)
-		}
-		if b_2 {
-			return
-		}
+func (s *json__scan) pass(env *ergo__Env) {
+	/*line std/json/stream.ergo:1061:9*/ v := s.after(env, 0)
+	/*line std/json/stream.ergo:1061:1*/ n := v
+	/*line std/json/stream.ergo:1062:1*/ r := ergo__Range[int]{Start: 0, End: n}
+	/*line std/json/stream.ergo:1062:1*/ for i := r.Start; i < r.End; i++ {
+		/*line std/json/stream.ergo:1063:2*/ s.advance()
 	}
 }
 
-func (s *json__scan) token(env *ergo__Env) json__tok {
-	if s.bad {
-		return json__badTok
-	}
-	if s.state == json__sEnd {
-		return json__tok{kind: json__kDone, text: "", raw: false}
-	}
-	(s).ws()
-	if (s.seq && (s.nc == int(0))) && ((s.state == json__sRoot) || (s.state == json__sValue)) {
-		var v bool
-		{
-			var n int = int(1)
-			if (len(s.buf) - s.i) >= n {
-				v = true
-				goto inl
-			}
-			v = (s).needMore(n)
+//line graph.go:1348
 
-		}
-	inl:
-		_ = 0
-		if v {
-			s.state = json__sValue
-			v_2 := (s).value(env)
-			return v_2
-		}
-		s.state = json__sRoot
-	}
-	if s.state == json__sRoot {
-		var v_3 bool
-		{
-			var n_1 int = int(1)
-			if (len(s.buf) - s.i) >= n_1 {
-				v_3 = true
-				goto inl_1
-			}
-			v_3 = (s).needMore(n_1)
-
-		}
-	inl_1:
-		_ = 0
-		if v_3 {
-			t := s
-			v_5 := (s).pos()
-			(t).fail(v_5, "text after the value")
-		}
-		b := s.bad
-		if !b {
-			v_6 := (s).failedRead()
-			b = v_6
-		}
-		if b {
-			t_1 := s
-			v_7 := (s).pos()
-			(t_1).fail(v_7, "the read failed")
-			return json__badTok
-		}
-		s.state = json__sEnd
-		return json__tok{kind: json__kDone, text: "", raw: false}
-	}
-	if (s.state == json__sFirst) || (s.state == json__sAfter) {
-		var list bool = s.ctx[(s.nc - int(1))]
-		var v_8 bool
-		{
-			var n_2 int = int(1)
-			if (len(s.buf) - s.i) >= n_2 {
-				v_8 = true
-				goto inl_2
-			}
-			v_8 = (s).needMore(n_2)
-
-		}
-	inl_2:
-		_ = 0
-		if v_8 {
-			var c_1 uint8 = s.buf[s.i]
-			if (list && (c_1 == uint8(93))) || ((!list) && (c_1 == uint8(125))) {
-				s.i = (s.i + int(1))
-				s.nc = (s.nc - int(1))
-				var v_10 int
-				if s.nc == int(0) {
-					v_10 = json__sRoot
-				} else {
-					v_10 = json__sAfter
-				}
-				s.state = v_10
-				return json__tok{kind: json__kClose, text: "", raw: false}
-			}
-			if s.state == json__sAfter {
-				if c_1 != uint8(44) {
-					t_2 := s
-					v_11 := (s).pos()
-					(t_2).fail(v_11, "no comma or closing bracket")
-					return json__badTok
-				}
-				s.i = (s.i + int(1))
-				(s).ws()
-			}
-		} else {
-			if s.state == json__sAfter {
-				t_3 := s
-				v_12 := (s).pos()
-				(t_3).fail(v_12, "the text ends inside a list or object")
-				return json__badTok
-			}
-		}
-		var v_13 int
-		if list {
-			v_13 = json__sValue
-		} else {
-			v_13 = json__sKey
-		}
-		s.state = v_13
-	}
-	if s.state == json__sKey {
-		var v_14 bool
-		{
-			var n_3 int = int(1)
-			if (len(s.buf) - s.i) >= n_3 {
-				v_14 = true
-				goto inl_3
-			}
-			v_14 = (s).needMore(n_3)
-
-		}
-	inl_3:
-		_ = 0
-		if (!v_14) || (s.buf[s.i] != uint8(34)) {
-			t_4 := s
-			v_16 := (s).pos()
-			(t_4).fail(v_16, "an object key that is not a string")
-			return json__badTok
-		}
-		v_17 := (s).str(env)
-		(s).ws()
-		if s.bad {
-			return json__badTok
-		}
-		var v_18 bool
-		{
-			var n_4 int = int(1)
-			if (len(s.buf) - s.i) >= n_4 {
-				v_18 = true
-				goto inl_4
-			}
-			v_18 = (s).needMore(n_4)
-
-		}
-	inl_4:
-		_ = 0
-		if (!v_18) || (s.buf[s.i] != uint8(58)) {
-			t_5 := s
-			v_20 := (s).pos()
-			(t_5).fail(v_20, "no colon after an object key")
-			return json__badTok
-		}
-		s.i = (s.i + int(1))
-		s.state = json__sValue
-		return json__tok{kind: json__kKey, text: v_17.text, raw: v_17.raw}
-	}
-	(s).ws()
-	v_21 := (s).value(env)
-	return v_21
+func (s *json__scan) peek(env *ergo__Env) json__tok {
+	/*line std/json/stream.ergo:778:28*/ v := s.peekAt(env, 0)
+	/*line std/json/stream.ergo:778:28*/ return v
 }
 
-func (s *json__scan) push(t json__tok) {
-	if s.nq < len(s.q) {
-		s.q[s.nq] = t
-	} else {
-		s.q = ergo__Append[json__tok](s.q, t)
-	}
-	s.nq = (s.nq + int(1))
+//line graph.go:1350
+
+func (s *json__scan) advance() {
+	/*line std/json/stream.ergo:783:27*/ s.qi = s.qi + 1
 }
 
-func strconv__Itoa(n int) string {
-	r := strconv.Itoa(n)
-	return r
-}
-
-func (b strings__Builder) Len() int {
-	return len(b.buf)
-}
-
-func (b *strings__Builder) WriteByte_(c uint8) {
-	b.buf = ergo__Append[uint8](b.buf, c)
-}
+//line graph.go:1352
 
 func (s *json__scan) readChunk(env *ergo__Env) {
-	env.task.Check()
-	var k json__rare = s.rare
-	if s.bad || k.eof {
-		return
+	/*line std/json/stream.ergo:289:1*/ env.task.Check()
+	/*line std/json/stream.ergo:290:1*/ k := s.rare
+	/*line std/json/stream.ergo:291:1*/ if s.bad || k.eof {
+		/*line std/json/stream.ergo:292:2*/ return
 	}
-	v, err := (k.src).Read(env.task)
-	if err != nil {
-		switch caught := err.(type) {
+	/*line std/json/stream.ergo:294:11*/ v, err := k.src.Read(env.task)
+	/*line std/json/stream.ergo:294:24*/ if err != nil {
+		/*line std/json/stream.ergo:294:24*/ switch err.(type) {
 		case ergo.ReadFailed:
-			e := caught
-			k.failed = true
-			k.failure = e
-			k.eof = true
-			s.rare = k
-			return
+			/*line std/json/stream.ergo:295:1*/ e := err.(ergo.ReadFailed)
+			/*line std/json/stream.ergo:296:2*/ k.failed = true
+			/*line std/json/stream.ergo:297:2*/ k.failure = e
+			/*line std/json/stream.ergo:298:2*/ k.eof = true
+			/*line std/json/stream.ergo:299:2*/ s.rare = k
+			/*line std/json/stream.ergo:300:2*/ return
 		default:
-			_ = caught
-			panic(err)
+			/*line std/json/stream.ergo:301:1*/ panic(ergo.UnreachableAt("a failure no catch arm takes", "std/json/stream.ergo:294:12"))
 		}
 	}
-	s_1 := v
-	switch s_1.tag {
-	case 0:
-		c_1 := s_1.as0()
-		k.total = (k.total + len(c_1.Value))
-		var v_1 int
-		if s.mark >= int(0) {
-			v_1 = s.mark
+	/*line std/json/stream.ergo:294:1*/ got_1 := v
+	/*line std/json/stream.ergo:302:1*/ s8 := got_1
+	/*line std/json/stream.ergo:302:1*/ switch s8.tag {
+	case uint8(0):
+		/*line std/json/stream.ergo:303:1*/ c_1 := s8.as0()
+		/*line std/json/stream.ergo:304:2*/ k.total = k.total + len(c_1.Value)
+		/*line std/json/stream.ergo:305:13*/ var if10 int
+		/*line std/json/stream.ergo:305:13*/ if s.mark >= 0 {
+			/*line std/json/stream.ergo:305:30*/ if10 = s.mark
 		} else {
-			v_1 = s.i
+			/*line std/json/stream.ergo:305:46*/ if10 = s.i
 		}
-		var keep int = v_1
-		s.buf = (s.buf[keep:] + c_1.Value)
-		k.base = (k.base + keep)
-		s.i = (s.i - keep)
-		if s.mark >= int(0) {
-			s.mark = int(0)
+		/*line std/json/stream.ergo:305:2*/ keep := if10
+		/*line std/json/stream.ergo:306:2*/ s.buf = s.buf[keep:] + c_1.Value
+		/*line std/json/stream.ergo:307:2*/ k.base = k.base + keep
+		/*line std/json/stream.ergo:308:2*/ s.i = s.i - keep
+		/*line std/json/stream.ergo:309:2*/ if s.mark >= 0 {
+			/*line std/json/stream.ergo:310:3*/ s.mark = 0
 		}
-		if len(s.buf) > k.peak {
-			k.peak = len(s.buf)
+		/*line std/json/stream.ergo:312:2*/ if len(s.buf) > k.peak {
+			/*line std/json/stream.ergo:313:3*/ k.peak = len(s.buf)
 		}
-		s.rare = k
-		if (k.maxBytes > int(0)) && (k.total > k.maxBytes) {
-			t := s
-			t_1 := k.maxBytes
-			var v_2 string
-			{
-				var max_1 int = k.maxBytes
-				v_3 := strconv__Itoa(max_1)
-				v_2 = ("the text is longer than MaxBytes " + v_3)
-			}
-			(t).fail(t_1, v_2)
-			return
+		/*line std/json/stream.ergo:315:2*/ s.rare = k
+		/*line std/json/stream.ergo:316:2*/ if k.maxBytes > 0 && k.total > k.maxBytes {
+			/*line std/json/stream.ergo:317:3*/ s.fail(k.maxBytes, json__tooLong(k.maxBytes))
 		}
-	case 1:
-		k.eof = true
-		s.rare = k
-	default:
-		panic("ergo: defect: no case of the match at std/json/stream.ergo:302:2 matched")
+	case uint8(1):
+		/*line std/json/stream.ergo:320:2*/ k.eof = true
+		/*line std/json/stream.ergo:321:2*/ s.rare = k
 	}
 }
 
-func (s *json__scan) after(env *ergo__Env, k int) int {
-	v := (s).peekAt(env, k)
-	if ((v.kind == json__kClose) || (v.kind == json__kDone)) || (v.kind == json__kBad) {
-		return k
-	}
-	if (v.kind != json__kList) && (v.kind != json__kObject) {
-		return (k + int(1))
-	}
-	var j int = (k + int(1))
-	var depth int = int(1)
-	for {
-		v_1 := (s).peekAt(env, j)
-		if (v_1.kind == json__kDone) || (v_1.kind == json__kBad) {
-			return j
+//line graph.go:1354
+
+func (s *json__scan) enter() {
+	/*line std/json/stream.ergo:818:1*/ n := s.nf
+	/*line std/json/stream.ergo:819:1*/ if n > 0 {
+		/*line std/json/stream.ergo:820:2*/ f := s.frames[n-1]
+		/*line std/json/stream.ergo:821:2*/ if f.list {
+			/*line std/json/stream.ergo:822:3*/ f.n = f.n + 1
 		}
-		j = (j + int(1))
-		if (v_1.kind == json__kList) || (v_1.kind == json__kObject) {
-			depth = (depth + int(1))
-		} else {
-			if v_1.kind == json__kClose {
-				depth = (depth - int(1))
-				if depth == int(0) {
-					return j
-				}
-			}
-		}
+		/*line std/json/stream.ergo:824:2*/ f.has = true
+		/*line std/json/stream.ergo:825:2*/ s.frames[n-1] = f
 	}
 }
+
+//line graph.go:1356
+
+func (s *json__scan) read(env *ergo__Env, kind_1 int) json__tok {
+	/*line std/json/stream.ergo:851:1*/ s.enter()
+	/*line std/json/stream.ergo:852:9*/ var t json__tok
+	/*line std/json/stream.ergo:852:9*/ {
+		/*line std/json/stream.ergo:852:9*/ t = s.peekAt(env, 0)
+	}
+	/*line std/json/stream.ergo:853:1*/ s.wrong = t.kind != kind_1
+	/*line std/json/stream.ergo:854:1*/ if !s.wrong {
+		/*line std/json/stream.ergo:855:2*/ s.advance()
+	}
+	/*line std/json/stream.ergo:857:1*/ return t
+}
+
+//line graph.go:1358
+
+func json__own(env *ergo__Env, text_1 string) string {
+	/*line std/json/stream.ergo:875:1*/ b := strings__Builder{buf: []uint8{}}
+	/*line std/json/stream.ergo:876:1*/ (&b).Grow(len(text_1))
+	/*line std/json/stream.ergo:877:1*/ (&b).WriteString(text_1)
+	/*line std/json/stream.ergo:878:1*/ v := b.ergo__strings__StringOwned(env)
+	/*line std/json/stream.ergo:878:1*/ return v
+}
+
+//line graph.go:1360
+
+func json__heldMono_i398550328(s *json__scan, p json__place, x string) json__got[string] {
+	/*line std/json/stream.ergo:803:1*/ if s.starved {
+		/*line std/json/stream.ergo:804:2*/ s.qi = p.qi
+		/*line std/json/stream.ergo:805:2*/ s.nf = p.nf
+		/*line std/json/stream.ergo:806:2*/ if p.nf > 0 {
+			/*line std/json/stream.ergo:807:3*/ s.frames[p.nf-1] = p.top
+		}
+		/*line std/json/stream.ergo:809:2*/ s.wrong = p.wrong
+		/*line std/json/stream.ergo:810:2*/ s.starved = false
+		/*line std/json/stream.ergo:811:2*/ return json__got[string]{v: x, wrong: false, path: "", starved: true}
+	}
+	/*line std/json/stream.ergo:813:1*/ return json__got[string]{v: x, wrong: false, path: "", starved: false}
+}
+
+//line graph.go:1362
+
+type strings__Builder struct {
+	buf []uint8
+}
+
+func (b *strings__Builder) WriteString(s string) {
+	/*line std/strings/builder.ergo:14:44*/ b.buf = ergo.StringsBuilderAppend(b.buf, s)
+}
+
+//line graph.go:1368
+
+func strconv__Itoa(n int) string {
+	/*line std/strconv/strconv.ergo:22:26*/ return strconv.Itoa(n)
+}
+
+//line graph.go:1370
+
+func (b strings__Builder) Len() int {
+	/*line std/strings/builder.ergo:38:26*/ return len(b.buf)
+}
+
+//line graph.go:1372
+
+func (b *strings__Builder) WriteByte_(c uint8) {
+	/*line std/strings/builder.ergo:17:40*/ b.buf = append(b.buf, c)
+}
+
+//line graph.go:1374
+
+func (b strings__Builder) ergo__strings__StringOwned(env *ergo__Env) string {
+	/*line std/strings/builder.ergo:41:32*/ return ergo.StringsBuilderTextOwned(b.buf)
+}
+
+//line graph.go:1376
+
+func ergo__CloneBuilder(v strings__Builder) strings__Builder {
+	c := v
+	c.buf = slices.Clone(v.buf)
+	return c
+}
+
+// String copies its owned arguments into ergo__strings__StringOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
+func (b strings__Builder) String(env *ergo__Env) string {
+	/*line std/strings/builder.ergo:41:5*/ return ergo__CloneBuilder(b).ergo__strings__StringOwned(env)
+}
+
+//line graph.go:1385
 
 func ergo__slices__ConcatOwned[T any](a []T, b []T) []T {
-	v := ergo.SlicesConcatOwned[T](a, b)
-	return v
+	/*line std/slices/slices.ergo:424:35*/ return ergo.SlicesConcatOwned[T](a, b)
 }
 
+//line graph.go:1387
+
+// slices__Concat_1 copies its owned arguments into ergo__slices__ConcatOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func slices__Concat_1[T any](a []T, b []T) []T {
-	return ergo__slices__ConcatOwned[T](slices.Clone(a), b)
+	/*line std/slices/slices.ergo:424:5*/ return ergo__slices__ConcatOwned[T](slices.Clone[[]T, T](a), b)
 }
+
+//line graph.go:1390
 
 func graph__filled(n int, v int) []int {
-	var out []int = []int{}
-	t := (ergo__Range[int]{Start: int(0), End: n})
-	for i := t.Start; i < t.End; i++ {
-		out = ergo__Append[int](out, v)
+	/*line std/graph/graph.ergo:68:1*/ out := ergo.SliceOfLen[int](n - 0)
+	/*line std/graph/graph.ergo:69:1*/ r := ergo__Range[int]{Start: 0, End: n}
+	/*line std/graph/graph.ergo:69:1*/ for i := r.Start; i < r.End; i++ {
+		/*line std/graph/graph.ergo:70:2*/ out[i-r.Start] = v
 	}
-	return out
+	/*line std/graph/graph.ergo:72:1*/ return out
 }
+
+//line graph.go:1392
 
 func graph__walkBack(parent []int, a int, b int) []int {
-	var back []int = []int{b}
-	var n int = b
-	for n != a {
-		n = parent[n]
-		back = ergo__Append[int](back, n)
+	/*line std/graph/graph.ergo:183:1*/ back := append(slices.Grow[[]int, int]([]int{}, 4), b)
+	/*line std/graph/graph.ergo:184:1*/ n := b
+	/*line std/graph/graph.ergo:185:1*/ for n != a {
+		/*line std/graph/graph.ergo:186:2*/ n = parent[n]
+		/*line std/graph/graph.ergo:187:2*/ back = append(back, n)
 	}
-	v_1 := ergo.SlicesReverseOwned[int](back)
-	return v_1
+	/*line std/graph/graph.ergo:189:1*/ return ergo.SlicesReverseOwned[int](back)
 }
+
+//line graph.go:1394
 
 func (g graph__Graph) Order() ergo__Option[[]int] {
-	v := graph__filled(g.Size, int(0))
-	v_1 := (g).Edges()
-	for _, v_2 := range v_1 {
-		var e graph__Edge = v_2
-		v[e.To] = (v[e.To] + int(1))
+	/*line std/graph/graph.ergo:383:1*/ indeg := graph__filled(g.Size, 0)
+	/*line std/graph/graph.ergo:384:1*/ for _, e := range g.Edges() {
+		/*line std/graph/graph.ergo:385:2*/ indeg[e.To] = indeg[e.To] + 1
 	}
-	var out []int = []int{}
-	var ready []int = []int{}
-	t := (ergo__Range[int]{Start: int(0), End: g.Size})
-	for i := t.Start; i < t.End; i++ {
-		var n int = i
-		if v[n] == int(0) {
-			ready = ergo__Append[int](ready, n)
+	/*line std/graph/graph.ergo:387:1*/ out := []int{}
+	/*line std/graph/graph.ergo:388:1*/ ready := []int{}
+	/*line std/graph/graph.ergo:389:1*/ r := ergo__Range[int]{Start: 0, End: g.Size}
+	/*line std/graph/graph.ergo:389:1*/ for n := r.Start; n < r.End; n++ {
+		/*line std/graph/graph.ergo:390:2*/ if indeg[n] == 0 {
+			/*line std/graph/graph.ergo:391:3*/ ready = append(ready, n)
 		}
 	}
-	for len(ready) > int(0) {
-		var least int = int(0)
-		t_1 := (ergo__Range[int]{Start: int(1), End: len(ready)})
-		for i_1 := t_1.Start; i_1 < t_1.End; i_1++ {
-			var i_2 int = i_1
-			if ready[i_2] < ready[least] {
-				least = i_2
+	/*line std/graph/graph.ergo:394:1*/ for len(ready) > 0 {
+		/*line std/graph/graph.ergo:395:2*/ least := 0
+		/*line std/graph/graph.ergo:396:2*/ r_1 := ergo__Range[int]{Start: 1, End: len(ready)}
+		/*line std/graph/graph.ergo:396:2*/ for i := r_1.Start; i < r_1.End; i++ {
+			/*line std/graph/graph.ergo:397:3*/ if ready[i] < ready[least] {
+				/*line std/graph/graph.ergo:398:4*/ least = i
 			}
 		}
-		var n_1 int = ready[least]
-		var v_6 []int
-		{
-			var a []int = slices.Clone(ready[int(0):least])
-			var b []int = ready[(least + int(1)):len(ready)]
-			v_6 = ergo.SlicesConcatOwned[int](a, b)
-
-		}
-		ready = slices.Clone(v_6)
-		out = ergo__Append[int](out, n_1)
-		v_9 := (g).Succ(n_1)
-		for _, v_10 := range v_9 {
-			var m int = v_10
-			v[m] = (v[m] - int(1))
-			if v[m] == int(0) {
-				ready = ergo__Append[int](ready, m)
+		/*line std/graph/graph.ergo:401:2*/ n_1 := ready[least]
+		/*line std/graph/graph.ergo:402:2*/ ready = slices.Clone[[]int, int](ergo__slices__ConcatOwned[int](slices.Clone[[]int, int](ready[0:least]), ready[least+1:len(ready)]))
+		/*line std/graph/graph.ergo:403:2*/ out = append(out, n_1)
+		/*line std/graph/graph.ergo:404:2*/ for _, m := range g.Succ(n_1) {
+			/*line std/graph/graph.ergo:405:3*/ indeg[m] = indeg[m] - 1
+			/*line std/graph/graph.ergo:406:3*/ if indeg[m] == 0 {
+				/*line std/graph/graph.ergo:407:4*/ ready = append(ready, m)
 			}
 		}
 	}
-	if len(out) < g.Size {
-		return (ergo__Option[[]int]{tag: 1})
+	/*line std/graph/graph.ergo:411:1*/ if len(out) < g.Size {
+		/*line std/graph/graph.ergo:411:24*/ return ergo__Option[[]int]{}.of1(ergo__None{})
 	} else {
-		return (ergo__Option[[]int]{}).of0(ergo__Some[[]int]{Value: out})
+		/*line std/graph/graph.ergo:411:38*/ return ergo__Option[[]int]{}.of0(ergo__Some[[]int]{Value: out})
 	}
 }
+
+//line graph.go:1396
+
+func json__smallInt(text_1 string) struct {
+	F0 int64
+	F1 bool
+} {
+	/*line std/json/stream.ergo:901:13*/ var if1 int
+	/*line std/json/stream.ergo:901:13*/ if len(text_1) > 0 && text_1[0] == uint8(45) {
+		/*line std/json/stream.ergo:901:50*/ if1 = 1
+	} else {
+		/*line std/json/stream.ergo:901:61*/ if1 = 0
+	}
+	/*line std/json/stream.ergo:901:1*/ start := if1
+	/*line std/json/stream.ergo:902:1*/ if len(text_1) == start || len(text_1)-start > 18 {
+		/*line std/json/stream.ergo:903:2*/ return struct {
+			F0 int64
+			F1 bool
+		}{F0: int64(0), F1: false}
+	}
+	/*line std/json/stream.ergo:905:1*/ n := int64(0)
+	/*line std/json/stream.ergo:906:1*/ r := ergo__Range[int]{Start: start, End: len(text_1)}
+	/*line std/json/stream.ergo:906:1*/ for i := r.Start; i < r.End; i++ {
+		/*line std/json/stream.ergo:907:2*/ c_1 := text_1[i]
+		/*line std/json/stream.ergo:908:2*/ if c_1 < uint8(48) || c_1 > uint8(57) {
+			/*line std/json/stream.ergo:909:3*/ return struct {
+				F0 int64
+				F1 bool
+			}{F0: int64(0), F1: false}
+		}
+		/*line std/json/stream.ergo:911:2*/ n = n*int64(10) + int64(c_1-uint8(48))
+	}
+	/*line std/json/stream.ergo:913:2*/ var if7 int64
+	/*line std/json/stream.ergo:913:2*/ if start == 1 {
+		/*line std/json/stream.ergo:913:18*/ if7 = -n
+	} else {
+		/*line std/json/stream.ergo:913:30*/ if7 = n
+	}
+	/*line std/json/stream.ergo:913:1*/ return struct {
+		F0 int64
+		F1 bool
+	}{F0: if7, F1: true}
+}
+
+//line graph.go:1401
+
+func json__heldMono_i64103268(s *json__scan, p json__place, x int64) json__got[int64] {
+	/*line std/json/stream.ergo:803:1*/ if s.starved {
+		/*line std/json/stream.ergo:804:2*/ s.qi = p.qi
+		/*line std/json/stream.ergo:805:2*/ s.nf = p.nf
+		/*line std/json/stream.ergo:806:2*/ if p.nf > 0 {
+			/*line std/json/stream.ergo:807:3*/ s.frames[p.nf-1] = p.top
+		}
+		/*line std/json/stream.ergo:809:2*/ s.wrong = p.wrong
+		/*line std/json/stream.ergo:810:2*/ s.starved = false
+		/*line std/json/stream.ergo:811:2*/ return json__got[int64]{v: x, wrong: false, path: "", starved: true}
+	}
+	/*line std/json/stream.ergo:813:1*/ return json__got[int64]{v: x, wrong: false, path: "", starved: false}
+}
+
+//line graph.go:1403
 
 func strings__HasSuffix(s string, suffix string) bool {
-	r := go__strings.HasSuffix(s, suffix)
-	return r
+	/*line std/strings/strings.ergo:22:47*/ return go__strings.HasSuffix(s, suffix)
 }
+
+//line graph.go:1405
 
 func strings__TrimSuffix(s string, suffix string) string {
-	r := go__strings.TrimSuffix(s, suffix)
-	return r
+	/*line std/strings/strings.ergo:31:50*/ return go__strings.TrimSuffix(s, suffix)
 }
+
+//line graph.go:1407
 
 func (r codegraph__Rows) fileOf(id int) int {
-	var n int = id
-	for n >= int(0) {
-		if r.Nodes[n].Kind == "file" {
-			return n
+	/*line std/codegraph/codegraph.ergo:139:1*/ r_Nodes := r.Nodes
+	/*line std/codegraph/codegraph.ergo:140:1*/ n := id
+	/*line std/codegraph/codegraph.ergo:141:1*/ for n >= 0 {
+		/*line std/codegraph/codegraph.ergo:142:2*/ if r_Nodes[n].Kind == "file" {
+			/*line std/codegraph/codegraph.ergo:143:3*/ return n
 		}
-		n = r.Nodes[n].Parent
+		/*line std/codegraph/codegraph.ergo:145:2*/ n = r_Nodes[n].Parent
 	}
-	return int(-1)
+	/*line std/codegraph/codegraph.ergo:147:1*/ return (-1)
 }
+
+//line graph.go:1409
 
 func (r codegraph__Rows) topOf(id int) int {
-	var n int = id
-	for ((r.Nodes[n].Kind == "decl") && (r.Nodes[n].Parent >= int(0))) && (r.Nodes[r.Nodes[n].Parent].Kind == "decl") {
-		n = r.Nodes[n].Parent
+	/*line std/codegraph/codegraph.ergo:130:1*/ r_Nodes := r.Nodes
+	/*line std/codegraph/codegraph.ergo:131:1*/ n := id
+	/*line std/codegraph/codegraph.ergo:132:1*/ for r.Nodes[n].Kind == "decl" && r.Nodes[n].Parent >= 0 && r.Nodes[r.Nodes[n].Parent].Kind == "decl" {
+		/*line std/codegraph/codegraph.ergo:133:2*/ n = r_Nodes[n].Parent
 	}
-	return n
+	/*line std/codegraph/codegraph.ergo:135:1*/ return n
 }
 
+//line graph.go:1411
+
 func graph__inside(n int, e graph__Edge) bool {
-	return ((((e.From >= int(0)) && (e.From < n)) && (e.To >= int(0))) && (e.To < n))
+	/*line std/graph/graph.ergo:64:34*/ return e.From >= 0 && e.From < n && e.To >= 0 && e.To < n
 }
+
+//line graph.go:1413
 
 type io__Source interface {
 	Read(*rt.Task) (ergo__Option[string], error)
 }
 
-func json__space(c_1 uint8) bool {
-	return ((((c_1 == uint8(32)) || (c_1 == uint8(9))) || (c_1 == uint8(10))) || (c_1 == uint8(13)))
-}
-
-func (s *json__scan) fill() bool {
-	if (!s.bad) && (!s.rare.eof) {
-		s.starved = true
+func (s *json__scan) after(env *ergo__Env, k int) int {
+	/*line std/json/stream.ergo:1033:9*/ v := s.peekAt(env, k)
+	/*line std/json/stream.ergo:1033:1*/ t := v
+	/*line std/json/stream.ergo:1034:1*/ if t.kind == 6 || t.kind == 8 || t.kind == 9 {
+		/*line std/json/stream.ergo:1035:2*/ return k
 	}
-	return false
-}
-
-const json__sRoot int = int(4)
-
-const json__sValue int = int(0)
-
-func (s *json__scan) needMore(n int) bool {
-	for (len(s.buf) - s.i) < n {
-		v := (s).fill()
-		if !v {
-			return false
+	/*line std/json/stream.ergo:1037:1*/ if t.kind != 4 && t.kind != 5 {
+		/*line std/json/stream.ergo:1038:2*/ return k + 1
+	}
+	/*line std/json/stream.ergo:1040:1*/ j := k + 1
+	/*line std/json/stream.ergo:1041:1*/ depth := 1
+	/*line std/json/stream.ergo:1042:1*/ for {
+		/*line std/json/stream.ergo:1043:10*/ v_1 := s.peekAt(env, j)
+		/*line std/json/stream.ergo:1043:2*/ u := v_1
+		/*line std/json/stream.ergo:1044:2*/ if u.kind == 8 || u.kind == 9 {
+			/*line std/json/stream.ergo:1045:3*/ return j
 		}
-	}
-	return true
-}
-
-func (s *json__scan) value(env *ergo__Env) json__tok {
-	var v bool
-	{
-		var n int = int(1)
-		if (len(s.buf) - s.i) >= n {
-			v = true
-			goto inl
-		}
-		v = (s).needMore(n)
-
-	}
-inl:
-	_ = 0
-	if !v {
-		t := s
-		v_2 := (s).pos()
-		(t).fail(v_2, "the text ends before a value")
-		return json__badTok
-	}
-	var c_1 uint8 = s.buf[s.i]
-	if (c_1 == uint8(91)) || (c_1 == uint8(123)) {
-		if s.nc >= s.maxDepth {
-			t_1 := s
-			v_3 := (s).pos()
-			t_2 := v_3
-			v_4 := strconv__Itoa(s.maxDepth)
-			(t_1).fail(t_2, ("nesting deeper than MaxDepth " + v_4))
-			return json__badTok
-		}
-		s.i = (s.i + int(1))
-		if s.nc < len(s.ctx) {
-			s.ctx[s.nc] = (c_1 == uint8(91))
+		/*line std/json/stream.ergo:1047:2*/ j = j + 1
+		/*line std/json/stream.ergo:1048:2*/ if u.kind == 4 || u.kind == 5 {
+			/*line std/json/stream.ergo:1049:3*/ depth = depth + 1
 		} else {
-			s.ctx = ergo__Append[bool](s.ctx, (c_1 == uint8(91)))
-		}
-		s.nc = (s.nc + int(1))
-		s.state = json__sFirst
-		var v_6 int
-		if c_1 == uint8(91) {
-			v_6 = json__kList
-		} else {
-			v_6 = json__kObject
-		}
-		return json__tok{kind: v_6, text: "", raw: false}
-	}
-	var t_3 json__tok = json__badTok
-	if c_1 == uint8(34) {
-		t_3 = (s).str(env)
-	} else {
-		if c_1 == uint8(116) {
-			var v_8 json__tok
-			{
-				var word string = "true"
-				var v_9 bool
-				{
-					var n_1 int = len(word)
-					if (len(s.buf) - s.i) >= n_1 {
-						v_9 = true
-						goto inl_2
-					}
-					v_9 = (s).needMore(n_1)
-
-				}
-			inl_2:
-				_ = 0
-				if (!v_9) || (s.buf[s.i:(s.i+len(word))] != word) {
-					t_4 := s
-					v_11 := (s).pos()
-					(t_4).fail(v_11, "an invalid literal")
-					v_8 = json__badTok
-					goto inl_1
-				}
-				s.i = (s.i + len(word))
-				v_8 = json__tok{kind: json__kBool, text: word, raw: true}
-			}
-		inl_1:
-			_ = 0
-			t_3 = v_8
-		} else {
-			if c_1 == uint8(102) {
-				var v_12 json__tok
-				{
-					var word_1 string = "false"
-					var v_13 bool
-					{
-						var n_2 int = len(word_1)
-						if (len(s.buf) - s.i) >= n_2 {
-							v_13 = true
-							goto inl_4
-						}
-						v_13 = (s).needMore(n_2)
-
-					}
-				inl_4:
-					_ = 0
-					if (!v_13) || (s.buf[s.i:(s.i+len(word_1))] != word_1) {
-						t_5 := s
-						v_15 := (s).pos()
-						(t_5).fail(v_15, "an invalid literal")
-						v_12 = json__badTok
-						goto inl_3
-					}
-					s.i = (s.i + len(word_1))
-					v_12 = json__tok{kind: json__kBool, text: word_1, raw: true}
-				}
-			inl_3:
-				_ = 0
-				t_3 = v_12
-			} else {
-				if c_1 == uint8(110) {
-					var v_16 json__tok
-					{
-						var word_2 string = "null"
-						var v_17 bool
-						{
-							var n_3 int = len(word_2)
-							if (len(s.buf) - s.i) >= n_3 {
-								v_17 = true
-								goto inl_6
-							}
-							v_17 = (s).needMore(n_3)
-
-						}
-					inl_6:
-						_ = 0
-						if (!v_17) || (s.buf[s.i:(s.i+len(word_2))] != word_2) {
-							t_6 := s
-							v_19 := (s).pos()
-							(t_6).fail(v_19, "an invalid literal")
-							v_16 = json__badTok
-							goto inl_5
-						}
-						s.i = (s.i + len(word_2))
-						v_16 = json__tok{kind: json__kNull, text: word_2, raw: true}
-					}
-				inl_5:
-					_ = 0
-					t_3 = v_16
-				} else {
-					if (c_1 == uint8(45)) || ((c_1 >= uint8(48)) && (c_1 <= uint8(57))) {
-						t_3 = (s).num()
-					} else {
-						var v_21 bool
-						{
-							var n_4 int = int(4)
-							if (len(s.buf) - s.i) >= n_4 {
-								v_21 = true
-								goto inl_7
-							}
-							v_21 = (s).needMore(n_4)
-
-						}
-					inl_7:
-						_ = 0
-						_ = v_21
-						v_23 := ergo.UTF8DecodeRuneInString(s.buf[s.i:])
-						t_7 := s
-						v_24 := (s).pos()
-						t_8 := v_24
-						v_25 := strconv__Quote(s.buf[s.i:(s.i + v_23.Size)])
-						(t_7).fail(t_8, (("an unexpected " + v_25) + " where a value belongs"))
-					}
+			/*line std/json/stream.ergo:1050:9*/ if u.kind == 6 {
+				/*line std/json/stream.ergo:1051:3*/ depth = depth - 1
+				/*line std/json/stream.ergo:1052:3*/ if depth == 0 {
+					/*line std/json/stream.ergo:1053:4*/ return j
 				}
 			}
 		}
 	}
-	if s.bad {
-		return json__badTok
-	}
-	var v_26 int
-	if s.nc == int(0) {
-		v_26 = json__sRoot
-	} else {
-		v_26 = json__sAfter
-	}
-	s.state = v_26
-	return t_3
 }
+
+//line graph.go:1419
+
+func (s *json__scan) peekAt(env *ergo__Env, k int) json__tok {
+	/*line std/json/stream.ergo:758:1*/ for s.nq-s.qi <= k {
+		/*line std/json/stream.ergo:759:10*/ var t json__tok
+		/*line std/json/stream.ergo:759:10*/ {
+			/*line std/json/stream.ergo:759:10*/ if s.starved {
+				/*line std/json/stream.ergo:759:10*/ t = json__badTok
+				/*line std/json/stream.ergo:759:10*/ goto inls0
+			}
+			/*line std/json/stream.ergo:759:10*/ if !s.bad && s.state != 5 {
+				/*line std/json/stream.ergo:759:10*/ s.ws()
+				/*line std/json/stream.ergo:759:10*/ if s.starved {
+					/*line std/json/stream.ergo:759:10*/ t = json__badTok
+					/*line std/json/stream.ergo:759:10*/ goto inls0
+				}
+			}
+			/*line std/json/stream.ergo:759:10*/ i_inls0 := s.i
+			/*line std/json/stream.ergo:759:10*/ state_1_inls0 := s.state
+			/*line std/json/stream.ergo:759:10*/ nc_inls0 := s.nc
+			/*line std/json/stream.ergo:759:10*/ t = s.token(env)
+			/*line std/json/stream.ergo:759:10*/ if s.starved {
+				/*line std/json/stream.ergo:759:10*/ s.i = i_inls0
+				/*line std/json/stream.ergo:759:10*/ s.state = state_1_inls0
+				/*line std/json/stream.ergo:759:10*/ s.nc = nc_inls0
+				/*line std/json/stream.ergo:759:10*/ s.mark = (-1)
+				/*line std/json/stream.ergo:759:10*/ t = json__badTok
+				/*line std/json/stream.ergo:759:10*/ goto inls0
+			}
+		}
+		/*line std/json/stream.ergo:759:10*/ inls0:
+		/*line std/json/stream.ergo:759:10*/ {
+		}
+		/*line std/json/stream.ergo:760:2*/ if s.starved {
+			/*line std/json/stream.ergo:761:3*/ return t
+		}
+		/*line std/json/stream.ergo:763:2*/ s.push(t)
+	}
+	/*line std/json/stream.ergo:765:1*/ return s.q[s.qi+k]
+}
+
+//line graph.go:1421
 
 func (s *json__scan) fail(at int, why string) {
-	if (!s.bad) && (!s.starved) {
-		s.bad = true
-		s.rare.badAt = at
-		s.rare.badWhy = why
+	/*line std/json/stream.ergo:334:1*/ if !s.bad && !s.starved {
+		/*line std/json/stream.ergo:335:2*/ s.bad = true
+		/*line std/json/stream.ergo:336:2*/ s.rare.badAt = at
+		/*line std/json/stream.ergo:337:2*/ s.rare.badWhy = why
 	}
 }
 
-func (s *json__scan) pos() int {
-	return (s.rare.base + s.i)
+//line graph.go:1423
+
+func json__tooLong(max_1 int) string {
+	/*line std/json/stream.ergo:325:31*/ return "the text is longer than MaxBytes " + strconv__Itoa(max_1)
 }
+
+//line graph.go:1425
+
+func (b *strings__Builder) Grow(n int) {
+	/*line std/strings/builder.ergo:35:34*/ b.buf = ergo.StringsBuilderGrow(b.buf, n)
+}
+
+//line graph.go:1427
+
+func (s *json__scan) produce(env *ergo__Env) json__tok {
+	/*line std/json/stream.ergo:406:1*/ if s.starved {
+		/*line std/json/stream.ergo:407:2*/ return json__badTok
+	}
+	/*line std/json/stream.ergo:409:1*/ if !s.bad && s.state != 5 {
+		/*line std/json/stream.ergo:412:2*/ s.ws()
+		/*line std/json/stream.ergo:413:2*/ if s.starved {
+			/*line std/json/stream.ergo:414:3*/ return json__badTok
+		}
+	}
+	/*line std/json/stream.ergo:417:1*/ i := s.i
+	/*line std/json/stream.ergo:418:1*/ state_1 := s.state
+	/*line std/json/stream.ergo:419:1*/ nc := s.nc
+	/*line std/json/stream.ergo:420:9*/ v := s.token(env)
+	/*line std/json/stream.ergo:420:1*/ t := v
+	/*line std/json/stream.ergo:421:1*/ if s.starved {
+		/*line std/json/stream.ergo:422:2*/ s.i = i
+		/*line std/json/stream.ergo:423:2*/ s.state = state_1
+		/*line std/json/stream.ergo:424:2*/ s.nc = nc
+		/*line std/json/stream.ergo:425:2*/ s.mark = (-1)
+		/*line std/json/stream.ergo:426:2*/ return json__badTok
+	}
+	/*line std/json/stream.ergo:428:1*/ return t
+}
+
+//line graph.go:1429
+
+func (s *json__scan) push(t json__tok) {
+	/*line std/json/stream.ergo:770:1*/ if s.nq < len(s.q) {
+		/*line std/json/stream.ergo:771:2*/ s.q[s.nq] = t
+	} else {
+		/*line std/json/stream.ergo:773:2*/ s.q = append(s.q, t)
+	}
+	/*line std/json/stream.ergo:775:1*/ s.nq = s.nq + 1
+}
+
+//line graph.go:1431
+
+var json__badTok json__tok
+
+func (s *json__scan) ws() {
+	/*line std/json/stream.ergo:384:1*/ for {
+		/*line std/json/stream.ergo:385:2*/ b := s.buf
+		/*line std/json/stream.ergo:386:2*/ j := s.i
+		/*line std/json/stream.ergo:387:2*/ for j < len(b) && json__space(b[j]) {
+			/*line std/json/stream.ergo:388:3*/ j = j + 1
+		}
+		/*line std/json/stream.ergo:390:2*/ s.i = j
+		/*line std/json/stream.ergo:391:2*/ if j < len(b) || !s.fill() {
+			/*line std/json/stream.ergo:392:3*/ return
+		}
+	}
+}
+
+//line graph.go:1435
+
+func (s *json__scan) token(env *ergo__Env) json__tok {
+	/*line std/json/stream.ergo:432:1*/ if s.bad {
+		/*line std/json/stream.ergo:433:2*/ return json__badTok
+	}
+	/*line std/json/stream.ergo:435:1*/ if s.state == 5 {
+		/*line std/json/stream.ergo:436:2*/ return json__tok{kind: 8, text: "", raw: false}
+	}
+	/*line std/json/stream.ergo:438:1*/ s.ws()
+	/*line std/json/stream.ergo:439:1*/ if s.seq && s.nc == 0 && (s.state == 4 || s.state == 0) {
+		/*line std/json/stream.ergo:441:2*/ if s.need(1) {
+			/*line std/json/stream.ergo:442:3*/ s.state = 0
+			/*line std/json/stream.ergo:443:10*/ v := s.value(env)
+			/*line std/json/stream.ergo:443:3*/ return v
+		}
+		/*line std/json/stream.ergo:445:2*/ s.state = 4
+	}
+	/*line std/json/stream.ergo:447:1*/ if s.state == 4 {
+		/*line std/json/stream.ergo:448:2*/ if s.need(1) {
+			/*line std/json/stream.ergo:449:3*/ s.fail(s.pos(), "text after the value")
+		}
+		/*line std/json/stream.ergo:451:2*/ if s.bad || s.failedRead() {
+			/*line std/json/stream.ergo:452:3*/ s.fail(s.pos(), "the read failed")
+			/*line std/json/stream.ergo:453:3*/ return json__badTok
+		}
+		/*line std/json/stream.ergo:455:2*/ s.state = 5
+		/*line std/json/stream.ergo:456:2*/ return json__tok{kind: 8, text: "", raw: false}
+	}
+	/*line std/json/stream.ergo:458:1*/ if s.state == 1 || s.state == 2 {
+		/*line std/json/stream.ergo:459:2*/ list := s.ctx[s.nc-1]
+		/*line std/json/stream.ergo:460:2*/ if s.need(1) {
+			/*line std/json/stream.ergo:461:3*/ c_1 := s.buf[s.i]
+			/*line std/json/stream.ergo:462:3*/ if list && c_1 == uint8(93) || !list && c_1 == uint8(125) {
+				/*line std/json/stream.ergo:463:4*/ s.i = s.i + 1
+				/*line std/json/stream.ergo:464:4*/ s.nc = s.nc - 1
+				/*line std/json/stream.ergo:465:14*/ var if5 int
+				/*line std/json/stream.ergo:465:14*/ if s.nc == 0 {
+					/*line std/json/stream.ergo:465:29*/ if5 = 4
+				} else {
+					/*line std/json/stream.ergo:465:44*/ if5 = 2
+				}
+				/*line std/json/stream.ergo:465:4*/ s.state = if5
+				/*line std/json/stream.ergo:466:4*/ return json__tok{kind: 6, text: "", raw: false}
+			}
+			/*line std/json/stream.ergo:468:3*/ if s.state == 2 {
+				/*line std/json/stream.ergo:469:4*/ if c_1 != uint8(44) {
+					/*line std/json/stream.ergo:470:5*/ s.fail(s.pos(), "no comma or closing bracket")
+					/*line std/json/stream.ergo:471:5*/ return json__badTok
+				}
+				/*line std/json/stream.ergo:473:4*/ s.i = s.i + 1
+				/*line std/json/stream.ergo:474:4*/ s.ws()
+			}
+		} else {
+			/*line std/json/stream.ergo:476:9*/ if s.state == 2 {
+				/*line std/json/stream.ergo:477:3*/ s.fail(s.pos(), "the text ends inside a list or object")
+				/*line std/json/stream.ergo:478:3*/ return json__badTok
+			}
+		}
+		/*line std/json/stream.ergo:480:12*/ var if6 int
+		/*line std/json/stream.ergo:480:12*/ if list {
+			/*line std/json/stream.ergo:480:22*/ if6 = 0
+		} else {
+			/*line std/json/stream.ergo:480:38*/ if6 = 3
+		}
+		/*line std/json/stream.ergo:480:2*/ s.state = if6
+	}
+	/*line std/json/stream.ergo:482:1*/ if s.state == 3 {
+		/*line std/json/stream.ergo:483:2*/ if !s.need(1) || s.buf[s.i] != uint8(34) {
+			/*line std/json/stream.ergo:484:3*/ s.fail(s.pos(), "an object key that is not a string")
+			/*line std/json/stream.ergo:485:3*/ return json__badTok
+		}
+		/*line std/json/stream.ergo:487:10*/ v_1 := s.str(env)
+		/*line std/json/stream.ergo:487:2*/ k := v_1
+		/*line std/json/stream.ergo:488:2*/ s.ws()
+		/*line std/json/stream.ergo:489:2*/ if s.bad {
+			/*line std/json/stream.ergo:490:3*/ return json__badTok
+		}
+		/*line std/json/stream.ergo:492:2*/ if !s.need(1) || s.buf[s.i] != uint8(58) {
+			/*line std/json/stream.ergo:493:3*/ s.fail(s.pos(), "no colon after an object key")
+			/*line std/json/stream.ergo:494:3*/ return json__badTok
+		}
+		/*line std/json/stream.ergo:496:2*/ s.i = s.i + 1
+		/*line std/json/stream.ergo:497:2*/ s.state = 0
+		/*line std/json/stream.ergo:498:2*/ return json__tok{kind: 7, text: k.text, raw: k.raw}
+	}
+	/*line std/json/stream.ergo:500:1*/ s.ws()
+	/*line std/json/stream.ergo:501:1*/ v_2 := s.value(env)
+	/*line std/json/stream.ergo:501:1*/ return v_2
+}
+
+//line graph.go:1437
+
+const json__kBad int = int(9)
+
+func json__space(c_1 uint8) bool {
+	/*line std/json/stream.ergo:380:26*/ return c_1 == uint8(32) || c_1 == uint8(9) || c_1 == uint8(10) || c_1 == uint8(13)
+}
+
+//line graph.go:1441
+
+func (s *json__scan) fill() bool {
+	/*line std/json/stream.ergo:355:1*/ if !s.bad && !s.rare.eof {
+		/*line std/json/stream.ergo:356:2*/ s.starved = true
+	}
+	/*line std/json/stream.ergo:358:1*/ return false
+}
+
+//line graph.go:1443
+
+func (s *json__scan) need(n int) bool {
+	/*line std/json/stream.ergo:365:1*/ if len(s.buf)-s.i >= n {
+		/*line std/json/stream.ergo:366:2*/ return true
+	}
+	/*line std/json/stream.ergo:368:1*/ return s.needMore(n)
+}
+
+//line graph.go:1445
+
+func (s *json__scan) value(env *ergo__Env) json__tok {
+	/*line std/json/stream.ergo:507:1*/ if !s.need(1) {
+		/*line std/json/stream.ergo:508:2*/ s.fail(s.pos(), "the text ends before a value")
+		/*line std/json/stream.ergo:509:2*/ return json__badTok
+	}
+	/*line std/json/stream.ergo:511:1*/ c_1 := s.buf[s.i]
+	/*line std/json/stream.ergo:512:1*/ if c_1 == uint8(91) || c_1 == uint8(123) {
+		/*line std/json/stream.ergo:513:2*/ if s.nc >= s.maxDepth {
+			/*line std/json/stream.ergo:514:3*/ s.fail(s.pos(), "nesting deeper than MaxDepth "+strconv__Itoa(s.maxDepth))
+			/*line std/json/stream.ergo:515:3*/ return json__badTok
+		}
+		/*line std/json/stream.ergo:517:2*/ s.i = s.i + 1
+		/*line std/json/stream.ergo:518:2*/ if s.nc < len(s.ctx) {
+			/*line std/json/stream.ergo:519:3*/ s.ctx[s.nc] = c_1 == uint8(91)
+		} else {
+			/*line std/json/stream.ergo:521:3*/ s.ctx = append(s.ctx, c_1 == uint8(91))
+		}
+		/*line std/json/stream.ergo:523:2*/ s.nc = s.nc + 1
+		/*line std/json/stream.ergo:524:2*/ s.state = 1
+		/*line std/json/stream.ergo:525:19*/ var if3 int
+		/*line std/json/stream.ergo:525:19*/ if c_1 == uint8(91) {
+			/*line std/json/stream.ergo:525:33*/ if3 = 4
+		} else {
+			/*line std/json/stream.ergo:525:48*/ if3 = 5
+		}
+		/*line std/json/stream.ergo:525:2*/ return json__tok{kind: if3, text: "", raw: false}
+	}
+	/*line std/json/stream.ergo:527:1*/ t := json__badTok
+	/*line std/json/stream.ergo:528:1*/ if c_1 == uint8(34) {
+		/*line std/json/stream.ergo:529:6*/ t = s.str(env)
+	} else {
+		/*line std/json/stream.ergo:530:8*/ if c_1 == uint8(116) {
+			/*line std/json/stream.ergo:531:2*/ {
+				/*line std/json/stream.ergo:531:13*/ p1_inls0 := "true"
+				/*line std/json/stream.ergo:531:21*/ p2_inls0 := 1
+				/*line std/json/stream.ergo:531:6*/ if !s.need(len(p1_inls0)) || s.buf[s.i:s.i+len(p1_inls0)] != p1_inls0 {
+					/*line std/json/stream.ergo:531:6*/ s.fail(s.pos(), "an invalid literal")
+					/*line std/json/stream.ergo:531:6*/ t = json__badTok
+					/*line std/json/stream.ergo:531:6*/ goto inls0
+				}
+				/*line std/json/stream.ergo:531:6*/ s.i = s.i + len(p1_inls0)
+				/*line std/json/stream.ergo:531:6*/ t = json__tok{kind: p2_inls0, text: p1_inls0, raw: true}
+			}
+			/*line std/json/stream.ergo:531:6*/ inls0:
+			/*line std/json/stream.ergo:531:6*/ {
+			}
+		} else {
+			/*line std/json/stream.ergo:532:8*/ if c_1 == uint8(102) {
+				/*line std/json/stream.ergo:533:2*/ {
+					/*line std/json/stream.ergo:533:13*/ p1_inls1 := "false"
+					/*line std/json/stream.ergo:533:22*/ p2_inls1 := 1
+					/*line std/json/stream.ergo:533:6*/ if !s.need(len(p1_inls1)) || s.buf[s.i:s.i+len(p1_inls1)] != p1_inls1 {
+						/*line std/json/stream.ergo:533:6*/ s.fail(s.pos(), "an invalid literal")
+						/*line std/json/stream.ergo:533:6*/ t = json__badTok
+						/*line std/json/stream.ergo:533:6*/ goto inls1
+					}
+					/*line std/json/stream.ergo:533:6*/ s.i = s.i + len(p1_inls1)
+					/*line std/json/stream.ergo:533:6*/ t = json__tok{kind: p2_inls1, text: p1_inls1, raw: true}
+				}
+				/*line std/json/stream.ergo:533:6*/ inls1:
+				/*line std/json/stream.ergo:533:6*/ {
+				}
+			} else {
+				/*line std/json/stream.ergo:534:8*/ if c_1 == uint8(110) {
+					/*line std/json/stream.ergo:535:2*/ {
+						/*line std/json/stream.ergo:535:13*/ p1_inls2 := "null"
+						/*line std/json/stream.ergo:535:21*/ p2_inls2 := 0
+						/*line std/json/stream.ergo:535:6*/ if !s.need(len(p1_inls2)) || s.buf[s.i:s.i+len(p1_inls2)] != p1_inls2 {
+							/*line std/json/stream.ergo:535:6*/ s.fail(s.pos(), "an invalid literal")
+							/*line std/json/stream.ergo:535:6*/ t = json__badTok
+							/*line std/json/stream.ergo:535:6*/ goto inls2
+						}
+						/*line std/json/stream.ergo:535:6*/ s.i = s.i + len(p1_inls2)
+						/*line std/json/stream.ergo:535:6*/ t = json__tok{kind: p2_inls2, text: p1_inls2, raw: true}
+					}
+					/*line std/json/stream.ergo:535:6*/ inls2:
+					/*line std/json/stream.ergo:535:6*/ {
+					}
+				} else {
+					/*line std/json/stream.ergo:536:8*/ if c_1 == uint8(45) || c_1 >= uint8(48) && c_1 <= uint8(57) {
+						/*line std/json/stream.ergo:537:2*/ t = s.num()
+					} else {
+						/*line std/json/stream.ergo:539:10*/ {
+							/*line std/json/stream.ergo:539:18*/ p1_inls3 := 4
+							/*line std/json/stream.ergo:539:10*/ if len(s.buf)-s.i >= p1_inls3 {
+								/*line std/json/stream.ergo:539:10*/ _ = true
+								/*line std/json/stream.ergo:539:10*/ goto inls3
+							}
+							/*line std/json/stream.ergo:539:10*/ _ = s.needMore(p1_inls3)
+						}
+						/*line std/json/stream.ergo:539:10*/ inls3:
+						/*line std/json/stream.ergo:539:10*/ {
+						}
+						/*line std/json/stream.ergo:540:2*/ r := ergo.UTF8DecodeRuneInString(s.buf[s.i:])
+						/*line std/json/stream.ergo:541:2*/ s.fail(s.pos(), "an unexpected "+strconv__Quote(s.buf[s.i:s.i+r.Size])+" where a value belongs")
+					}
+				}
+			}
+		}
+	}
+	/*line std/json/stream.ergo:543:1*/ if s.bad {
+		/*line std/json/stream.ergo:544:2*/ return json__badTok
+	}
+	/*line std/json/stream.ergo:546:11*/ var if7 int
+	/*line std/json/stream.ergo:546:11*/ if s.nc == 0 {
+		/*line std/json/stream.ergo:546:26*/ if7 = 4
+	} else {
+		/*line std/json/stream.ergo:546:41*/ if7 = 2
+	}
+	/*line std/json/stream.ergo:546:1*/ s.state = if7
+	/*line std/json/stream.ergo:547:1*/ return t
+}
+
+//line graph.go:1447
+
+func (s *json__scan) pos() int {
+	/*line std/json/stream.ergo:329:27*/ return s.rare.base + s.i
+}
+
+//line graph.go:1449
 
 func (s *json__scan) failedRead() bool {
-	return s.rare.failed
+	/*line std/json/stream.ergo:342:35*/ return s.rare.failed
 }
 
-const json__sFirst int = int(1)
-
-const json__sAfter int = int(2)
-
-const json__sKey int = int(3)
+//line graph.go:1451
 
 // ergo__json__tabunhexV are unhex's results by the index of its arguments, each filled at its first call (tabulate.go).
 var ergo__json__tabunhexK [256]ergo.MemoFlag
@@ -6168,185 +6637,128 @@ func ergo__json__tabunhexFill(i int, a0 uint8) int {
 }
 
 func (s *json__scan) str(env *ergo__Env) json__tok {
-	s.i = (s.i + int(1))
-	s.mark = s.i
-	for {
-		s.i = json__plainRun(s.buf, s.i)
-		if s.i < len(s.buf) {
-			break
+	/*line std/json/stream.ergo:651:1*/ s.i = s.i + 1
+	/*line std/json/stream.ergo:652:1*/ s.mark = s.i
+	/*line std/json/stream.ergo:653:1*/ for {
+		/*line std/json/stream.ergo:654:2*/ s.i = json__plainRun(s.buf, s.i)
+		/*line std/json/stream.ergo:655:2*/ if s.i < len(s.buf) {
+			/*line std/json/stream.ergo:656:3*/ break
 		}
-		v_1 := (s).fill()
-		if !v_1 {
-			t := s
-			v_2 := (s).pos()
-			(t).fail(v_2, "the text ends inside a string")
-			return json__badTok
+		/*line std/json/stream.ergo:658:2*/ if !s.fill() {
+			/*line std/json/stream.ergo:659:3*/ s.fail(s.pos(), "the text ends inside a string")
+			/*line std/json/stream.ergo:660:3*/ return json__badTok
 		}
 	}
-	if s.buf[s.i] == uint8(34) {
-		var text_1 string = s.buf[s.mark:s.i]
-		s.mark = int(-1)
-		s.i = (s.i + int(1))
-		return json__tok{kind: json__kString, text: text_1, raw: true}
+	/*line std/json/stream.ergo:663:1*/ if s.buf[s.i] == uint8(34) {
+		/*line std/json/stream.ergo:665:2*/ text_1 := s.buf[s.mark:s.i]
+		/*line std/json/stream.ergo:666:2*/ s.mark = (-1)
+		/*line std/json/stream.ergo:667:2*/ s.i = s.i + 1
+		/*line std/json/stream.ergo:668:2*/ return json__tok{kind: 3, text: text_1, raw: true}
 	}
-	v_3 := strings__NewBuilder()
-	(&v_3).WriteString(s.buf[s.mark:s.i])
-	s.mark = int(-1)
-	var raw_1 bool = true
-	for {
-		var start int = s.i
-		s.i = json__plainRun(s.buf, s.i)
-		(&v_3).WriteString(s.buf[start:s.i])
-		if s.i >= len(s.buf) {
-			v_5 := (s).fill()
-			if !v_5 {
-				t_1 := s
-				v_6 := (s).pos()
-				(t_1).fail(v_6, "the text ends inside a string")
-				return json__badTok
+	/*line std/json/stream.ergo:671:1*/ b := strings__Builder{buf: []uint8{}}
+	/*line std/json/stream.ergo:672:1*/ (&b).WriteString(s.buf[s.mark:s.i])
+	/*line std/json/stream.ergo:673:1*/ s.mark = (-1)
+	/*line std/json/stream.ergo:674:1*/ raw_1 := true
+	/*line std/json/stream.ergo:725:18*/ var memo string
+	/*line std/json/stream.ergo:725:18*/ var memoDone bool
+	/*line std/json/stream.ergo:675:1*/ for {
+		/*line std/json/stream.ergo:676:2*/ start := s.i
+		/*line std/json/stream.ergo:677:2*/ s.i = json__plainRun(s.buf, s.i)
+		/*line std/json/stream.ergo:678:2*/ (&b).WriteString(s.buf[start:s.i])
+		/*line std/json/stream.ergo:679:2*/ if s.i >= len(s.buf) {
+			/*line std/json/stream.ergo:680:3*/ if !s.fill() {
+				/*line std/json/stream.ergo:681:4*/ s.fail(s.pos(), "the text ends inside a string")
+				/*line std/json/stream.ergo:682:4*/ return json__badTok
 			}
-			continue
+			/*line std/json/stream.ergo:684:3*/ continue
 		}
-		var c_1 uint8 = s.buf[s.i]
-		if c_1 == uint8(34) {
-			s.i = (s.i + int(1))
-			t_2 := json__kString
-			v_7 := (ergo__CloneBuilder(v_3)).ergo__strings__StringOwned(env)
-			return json__tok{kind: t_2, text: v_7, raw: raw_1}
+		/*line std/json/stream.ergo:686:2*/ c_1 := s.buf[s.i]
+		/*line std/json/stream.ergo:687:2*/ if c_1 == uint8(34) {
+			/*line std/json/stream.ergo:688:3*/ s.i = s.i + 1
+			/*line std/json/stream.ergo:689:35*/ v := ergo__CloneBuilder(b).ergo__strings__StringOwned(env)
+			/*line std/json/stream.ergo:689:3*/ return json__tok{kind: 3, text: v, raw: raw_1}
 		}
-		if c_1 < uint8(32) {
-			t_3 := s
-			v_8 := (s).pos()
-			(t_3).fail(v_8, "a control byte inside a string")
-			return json__badTok
+		/*line std/json/stream.ergo:691:2*/ if c_1 < uint8(32) {
+			/*line std/json/stream.ergo:692:3*/ s.fail(s.pos(), "a control byte inside a string")
+			/*line std/json/stream.ergo:693:3*/ return json__badTok
 		}
-		raw_1 = false
-		s.i = (s.i + int(1))
-		var v_9 bool
-		{
-			var n int = int(1)
-			if (len(s.buf) - s.i) >= n {
-				v_9 = true
-				goto inl
+		/*line std/json/stream.ergo:695:2*/ raw_1 = false
+		/*line std/json/stream.ergo:696:2*/ s.i = s.i + 1
+		/*line std/json/stream.ergo:697:2*/ if !s.need(1) {
+			/*line std/json/stream.ergo:698:3*/ s.fail(s.pos(), "the text ends inside a string")
+			/*line std/json/stream.ergo:699:3*/ return json__badTok
+		}
+		/*line std/json/stream.ergo:701:2*/ e := s.buf[s.i]
+		/*line std/json/stream.ergo:702:2*/ if e == uint8(117) {
+			/*line std/json/stream.ergo:703:3*/ if !s.need(5) {
+				/*line std/json/stream.ergo:704:4*/ s.fail(s.pos(), "a short \\u escape")
+				/*line std/json/stream.ergo:705:4*/ return json__badTok
 			}
-			v_9 = (s).needMore(n)
-
-		}
-	inl:
-		_ = 0
-		if !v_9 {
-			t_4 := s
-			v_11 := (s).pos()
-			(t_4).fail(v_11, "the text ends inside a string")
-			return json__badTok
-		}
-		var e uint8 = s.buf[s.i]
-		if e == uint8(117) {
-			var v_12 bool
-			{
-				var n_1 int = int(5)
-				if (len(s.buf) - s.i) >= n_1 {
-					v_12 = true
-					goto inl_1
-				}
-				v_12 = (s).needMore(n_1)
-
-			}
-		inl_1:
-			_ = 0
-			if !v_12 {
-				t_5 := s
-				v_14 := (s).pos()
-				(t_5).fail(v_14, "a short \\u escape")
-				return json__badTok
-			}
-			t_6 := (ergo__Range[int]{Start: int(1), End: int(5)})
-			for i := t_6.Start; i < t_6.End; i++ {
-				var k int = i
-				a := s.buf[(s.i + k)]
-				i_1 := 0
-				i_1 = i_1*256 + int(a)
-				var v_16 int
-				if ergo__json__tabunhexK[i_1].Ready() {
-					v_16 = ergo__json__tabunhexV[i_1]
+			/*line std/json/stream.ergo:707:3*/ r_1 := ergo__Range[int]{Start: 1, End: 5}
+			/*line std/json/stream.ergo:707:3*/ for k := r_1.Start; k < r_1.End; k++ {
+				/*line std/json/stream.ergo:708:7*/ a := s.buf[s.i+k]
+				/*line std/json/stream.ergo:708:7*/ i_1 := 0
+				/*line std/json/stream.ergo:708:7*/ i_1 = i_1*256 + int(a)
+				/*line std/json/stream.ergo:708:7*/ var v_1 int
+				/*line std/json/stream.ergo:708:7*/ if (&ergo__json__tabunhexK[i_1]).Ready() {
+					/*line std/json/stream.ergo:708:7*/ v_1 = ergo__json__tabunhexV[i_1]
 				} else {
-					v_16 = ergo__json__tabunhexFill(i_1, a)
+					/*line std/json/stream.ergo:708:7*/ v_1 = ergo__json__tabunhexFill(i_1, a)
 				}
-				v_17 := v_16
-				if v_17 < int(0) {
-					t_7 := s
-					v_18 := (s).pos()
-					(t_7).fail((v_18 + k), "a \\u escape that is not hexadecimal")
-					return json__badTok
+				/*line std/json/stream.ergo:708:7*/ if v_1 < 0 {
+					/*line std/json/stream.ergo:709:5*/ s.fail(s.pos()+k, "a \\u escape that is not hexadecimal")
+					/*line std/json/stream.ergo:710:5*/ return json__badTok
 				}
 			}
-			v_19 := (s).hex4((s.i + int(1)))
-			s.i = (s.i + int(5))
-			b := ((v_19 >= int(55296)) && (v_19 < int(56320)))
-			if b {
-				var v_20 bool
-				{
-					var n_2 int = int(6)
-					if (len(s.buf) - s.i) >= n_2 {
-						v_20 = true
-						goto inl_2
-					}
-					v_20 = (s).needMore(n_2)
-
-				}
-			inl_2:
-				_ = 0
-				b = v_20
-			}
-			if (b && (s.buf[s.i] == uint8(92))) && (s.buf[(s.i+int(1))] == uint8(117)) {
-				v_22 := (s).hex4((s.i + int(2)))
-				if (v_22 >= int(56320)) && (v_22 < int(57344)) {
-					v_19 = ((((v_19 - int(55296)) * int(1024)) + (v_22 - int(56320))) + int(65536))
-					s.i = (s.i + int(6))
+			/*line std/json/stream.ergo:713:3*/ r := s.hex4(s.i + 1)
+			/*line std/json/stream.ergo:714:3*/ s.i = s.i + 5
+			/*line std/json/stream.ergo:715:3*/ if r >= 55296 && r < 56320 && s.need(6) && s.buf[s.i] == uint8(92) && s.buf[s.i+1] == uint8(117) {
+				/*line std/json/stream.ergo:716:4*/ low := s.hex4(s.i + 2)
+				/*line std/json/stream.ergo:717:4*/ if low >= 56320 && low < 57344 {
+					/*line std/json/stream.ergo:718:5*/ r = (r-55296)*1024 + (low - 56320) + 65536
+					/*line std/json/stream.ergo:719:5*/ s.i = s.i + 6
 				}
 			}
-			if (v_19 >= int(56448)) && (v_19 <= int(56575)) {
-				(&v_3).WriteByte_(uint8((v_19 - int(56320))))
+			/*line std/json/stream.ergo:722:3*/ if r >= 56448 && r <= 56575 {
+				/*line std/json/stream.ergo:723:4*/ (&b).WriteByte_(uint8(r - 56320))
 			} else {
-				if (v_19 >= int(55296)) && (v_19 < int(57344)) {
-					t_8 := &v_3
-					v_23 := utf8__RuneText_1(int32(65533))
-					(t_8).WriteString(v_23)
+				/*line std/json/stream.ergo:724:10*/ if r >= 55296 && r < 57344 {
+					/*line std/json/stream.ergo:725:18*/ if !memoDone {
+						/*line std/json/stream.ergo:725:18*/ memo = "�"
+						/*line std/json/stream.ergo:725:18*/ memoDone = true
+					}
+					/*line std/json/stream.ergo:725:4*/ (&b).WriteString(memo)
 				} else {
-					t_9 := &v_3
-					v_24 := utf8__RuneText_1(int32(v_19))
-					(t_9).WriteString(v_24)
+					/*line std/json/stream.ergo:727:4*/ (&b).WriteString(utf8__RuneText_1(int32(r)))
 				}
 			}
 		} else {
-			if ((e == uint8(34)) || (e == uint8(92))) || (e == uint8(47)) {
-				(&v_3).WriteByte_(e)
-				s.i = (s.i + int(1))
+			/*line std/json/stream.ergo:729:9*/ if e == uint8(34) || e == uint8(92) || e == uint8(47) {
+				/*line std/json/stream.ergo:730:3*/ (&b).WriteByte_(e)
+				/*line std/json/stream.ergo:731:3*/ s.i = s.i + 1
 			} else {
-				if e == uint8(98) {
-					(&v_3).WriteByte_(uint8(8))
-					s.i = (s.i + int(1))
+				/*line std/json/stream.ergo:732:9*/ if e == uint8(98) {
+					/*line std/json/stream.ergo:733:3*/ (&b).WriteByte_(uint8(8))
+					/*line std/json/stream.ergo:734:3*/ s.i = s.i + 1
 				} else {
-					if e == uint8(102) {
-						(&v_3).WriteByte_(uint8(12))
-						s.i = (s.i + int(1))
+					/*line std/json/stream.ergo:735:9*/ if e == uint8(102) {
+						/*line std/json/stream.ergo:736:3*/ (&b).WriteByte_(uint8(12))
+						/*line std/json/stream.ergo:737:3*/ s.i = s.i + 1
 					} else {
-						if e == uint8(110) {
-							(&v_3).WriteByte_(uint8(10))
-							s.i = (s.i + int(1))
+						/*line std/json/stream.ergo:738:9*/ if e == uint8(110) {
+							/*line std/json/stream.ergo:739:3*/ (&b).WriteByte_(uint8(10))
+							/*line std/json/stream.ergo:740:3*/ s.i = s.i + 1
 						} else {
-							if e == uint8(114) {
-								(&v_3).WriteByte_(uint8(13))
-								s.i = (s.i + int(1))
+							/*line std/json/stream.ergo:741:9*/ if e == uint8(114) {
+								/*line std/json/stream.ergo:742:3*/ (&b).WriteByte_(uint8(13))
+								/*line std/json/stream.ergo:743:3*/ s.i = s.i + 1
 							} else {
-								if e == uint8(116) {
-									(&v_3).WriteByte_(uint8(9))
-									s.i = (s.i + int(1))
+								/*line std/json/stream.ergo:744:9*/ if e == uint8(116) {
+									/*line std/json/stream.ergo:745:3*/ (&b).WriteByte_(uint8(9))
+									/*line std/json/stream.ergo:746:3*/ s.i = s.i + 1
 								} else {
-									t_10 := s
-									v_25 := (s).pos()
-									(t_10).fail(v_25, "an invalid escape")
-									return json__badTok
+									/*line std/json/stream.ergo:748:3*/ s.fail(s.pos(), "an invalid escape")
+									/*line std/json/stream.ergo:749:3*/ return json__badTok
 								}
 							}
 						}
@@ -6357,175 +6769,206 @@ func (s *json__scan) str(env *ergo__Env) json__tok {
 	}
 }
 
-const json__kBool int = int(1)
+//line graph.go:1467
 
-const json__kNull int = int(0)
+func (s *json__scan) needMore(n int) bool {
+	/*line std/json/stream.ergo:372:1*/ for len(s.buf)-s.i < n {
+		/*line std/json/stream.ergo:373:2*/ if !s.fill() {
+			/*line std/json/stream.ergo:374:3*/ return false
+		}
+	}
+	/*line std/json/stream.ergo:377:1*/ return true
+}
+
+//line graph.go:1469
+
+func (s *json__scan) lit(word string, kind_1 int) json__tok {
+	/*line std/json/stream.ergo:551:1*/ if !s.need(len(word)) || s.buf[s.i:s.i+len(word)] != word {
+		/*line std/json/stream.ergo:552:2*/ s.fail(s.pos(), "an invalid literal")
+		/*line std/json/stream.ergo:553:2*/ return json__badTok
+	}
+	/*line std/json/stream.ergo:555:1*/ s.i = s.i + len(word)
+	/*line std/json/stream.ergo:556:1*/ return json__tok{kind: kind_1, text: word, raw: true}
+}
+
+//line graph.go:1471
 
 func (s *json__scan) num() json__tok {
-	s.mark = s.i
-	if s.buf[s.i] == uint8(45) {
-		s.i = (s.i + int(1))
+	/*line std/json/stream.ergo:578:1*/ s.mark = s.i
+	/*line std/json/stream.ergo:579:1*/ if s.buf[s.i] == uint8(45) {
+		/*line std/json/stream.ergo:580:2*/ s.i = s.i + 1
 	}
-	var v bool
-	{
-		var n int = int(1)
-		if (len(s.buf) - s.i) >= n {
-			v = true
-			goto inl
-		}
-		v = (s).needMore(n)
-
-	}
-inl:
-	_ = 0
-	if v && (s.buf[s.i] == uint8(48)) {
-		s.i = (s.i + int(1))
+	/*line std/json/stream.ergo:582:1*/ if s.need(1) && s.buf[s.i] == uint8(48) {
+		/*line std/json/stream.ergo:583:2*/ s.i = s.i + 1
 	} else {
-		v_2 := (s).digitRun()
-		if v_2 == int(0) {
-			t := s
-			v_3 := (s).pos()
-			(t).fail(v_3, "a number with no digits")
-			return json__badTok
+		/*line std/json/stream.ergo:584:8*/ if s.digitRun() == 0 {
+			/*line std/json/stream.ergo:585:2*/ s.fail(s.pos(), "a number with no digits")
+			/*line std/json/stream.ergo:586:2*/ return json__badTok
 		}
 	}
-	var v_4 bool
-	{
-		var n_1 int = int(1)
-		if (len(s.buf) - s.i) >= n_1 {
-			v_4 = true
-			goto inl_1
-		}
-		v_4 = (s).needMore(n_1)
-
-	}
-inl_1:
-	_ = 0
-	if v_4 && (s.buf[s.i] == uint8(46)) {
-		s.i = (s.i + int(1))
-		v_6 := (s).digitRun()
-		if v_6 == int(0) {
-			t_1 := s
-			v_7 := (s).pos()
-			(t_1).fail(v_7, "no digits after a decimal point")
-			return json__badTok
+	/*line std/json/stream.ergo:588:1*/ if s.need(1) && s.buf[s.i] == uint8(46) {
+		/*line std/json/stream.ergo:589:2*/ s.i = s.i + 1
+		/*line std/json/stream.ergo:590:2*/ if s.digitRun() == 0 {
+			/*line std/json/stream.ergo:591:3*/ s.fail(s.pos(), "no digits after a decimal point")
+			/*line std/json/stream.ergo:592:3*/ return json__badTok
 		}
 	}
-	var v_8 bool
-	{
-		var n_2 int = int(1)
-		if (len(s.buf) - s.i) >= n_2 {
-			v_8 = true
-			goto inl_2
+	/*line std/json/stream.ergo:595:1*/ if s.need(1) && (s.buf[s.i] == uint8(101) || s.buf[s.i] == uint8(69)) {
+		/*line std/json/stream.ergo:596:2*/ s.i = s.i + 1
+		/*line std/json/stream.ergo:597:2*/ if s.need(1) && (s.buf[s.i] == uint8(43) || s.buf[s.i] == uint8(45)) {
+			/*line std/json/stream.ergo:598:3*/ s.i = s.i + 1
 		}
-		v_8 = (s).needMore(n_2)
-
-	}
-inl_2:
-	_ = 0
-	if v_8 && ((s.buf[s.i] == uint8(101)) || (s.buf[s.i] == uint8(69))) {
-		s.i = (s.i + int(1))
-		var v_10 bool
-		{
-			var n_3 int = int(1)
-			if (len(s.buf) - s.i) >= n_3 {
-				v_10 = true
-				goto inl_3
-			}
-			v_10 = (s).needMore(n_3)
-
-		}
-	inl_3:
-		_ = 0
-		if v_10 && ((s.buf[s.i] == uint8(43)) || (s.buf[s.i] == uint8(45))) {
-			s.i = (s.i + int(1))
-		}
-		v_12 := (s).digitRun()
-		if v_12 == int(0) {
-			t_2 := s
-			v_13 := (s).pos()
-			(t_2).fail(v_13, "no digits in an exponent")
-			return json__badTok
+		/*line std/json/stream.ergo:600:2*/ if s.digitRun() == 0 {
+			/*line std/json/stream.ergo:601:3*/ s.fail(s.pos(), "no digits in an exponent")
+			/*line std/json/stream.ergo:602:3*/ return json__badTok
 		}
 	}
-	var text_1 string = s.buf[s.mark:s.i]
-	s.mark = int(-1)
-	return json__tok{kind: json__kNumber, text: text_1, raw: true}
+	/*line std/json/stream.ergo:605:1*/ text_1 := s.buf[s.mark:s.i]
+	/*line std/json/stream.ergo:606:1*/ s.mark = (-1)
+	/*line std/json/stream.ergo:607:1*/ return json__tok{kind: 2, text: text_1, raw: true}
 }
+
+//line graph.go:1473
 
 func strconv__Quote(s string) string {
-	r := strconv.Quote(s)
-	return r
+	/*line std/strconv/strconv.ergo:80:30*/ return strconv.Quote(s)
 }
+
+//line graph.go:1475
 
 func json__plainRun(b string, j int) int {
-	var k int = j
-	for (((k < len(b)) && (b[k] != uint8(34))) && (b[k] != uint8(92))) && (b[k] >= uint8(32)) {
-		k = (k + int(1))
+	/*line std/json/stream.ergo:640:1*/ k := j
+	/*line std/json/stream.ergo:641:1*/ for k < len(b) && b[k] != uint8(34) && b[k] != uint8(92) && b[k] >= uint8(32) {
+		/*line std/json/stream.ergo:642:2*/ k = k + 1
 	}
-	return k
+	/*line std/json/stream.ergo:644:1*/ return k
 }
+
+//line graph.go:1477
 
 func json__unhex(c_1 uint8) int {
-	if (c_1 >= uint8(48)) && (c_1 <= uint8(57)) {
-		return int((c_1 - uint8(48)))
+	/*line std/json/stream.ergo:611:1*/ if c_1 >= uint8(48) && c_1 <= uint8(57) {
+		/*line std/json/stream.ergo:612:2*/ return int(c_1 - uint8(48))
 	}
-	if (c_1 >= uint8(97)) && (c_1 <= uint8(102)) {
-		return (int((c_1 - uint8(97))) + int(10))
+	/*line std/json/stream.ergo:614:1*/ if c_1 >= uint8(97) && c_1 <= uint8(102) {
+		/*line std/json/stream.ergo:615:2*/ return int(c_1-uint8(97)) + 10
 	}
-	if (c_1 >= uint8(65)) && (c_1 <= uint8(70)) {
-		return (int((c_1 - uint8(65))) + int(10))
+	/*line std/json/stream.ergo:617:1*/ if c_1 >= uint8(65) && c_1 <= uint8(70) {
+		/*line std/json/stream.ergo:618:2*/ return int(c_1-uint8(65)) + 10
 	}
-	return int(-1)
+	/*line std/json/stream.ergo:620:1*/ return (-1)
 }
+
+//line graph.go:1479
 
 func (s *json__scan) hex4(j int) int {
-	var r int = int(0)
-	t := (ergo__Range[int]{Start: int(0), End: int(4)})
-	for i := t.Start; i < t.End; i++ {
-		var k int = i
-		a := s.buf[(j + k)]
-		i_1 := 0
-		i_1 = i_1*256 + int(a)
-		var v_1 int
-		if ergo__json__tabunhexK[i_1].Ready() {
-			v_1 = ergo__json__tabunhexV[i_1]
+	/*line std/json/stream.ergo:625:1*/ r := 0
+	/*line std/json/stream.ergo:626:1*/ for k := range 4 {
+		/*line std/json/stream.ergo:627:10*/ a := s.buf[j+k]
+		/*line std/json/stream.ergo:627:10*/ i := 0
+		/*line std/json/stream.ergo:627:10*/ i = i*256 + int(a)
+		/*line std/json/stream.ergo:627:10*/ var v int
+		/*line std/json/stream.ergo:627:10*/ if (&ergo__json__tabunhexK[i]).Ready() {
+			/*line std/json/stream.ergo:627:10*/ v = ergo__json__tabunhexV[i]
 		} else {
-			v_1 = ergo__json__tabunhexFill(i_1, a)
+			/*line std/json/stream.ergo:627:10*/ v = ergo__json__tabunhexFill(i, a)
 		}
-		v_2 := v_1
-		if v_2 < int(0) {
-			return int(-1)
+		/*line std/json/stream.ergo:627:2*/ d := v
+		/*line std/json/stream.ergo:628:2*/ if d < 0 {
+			/*line std/json/stream.ergo:629:3*/ return (-1)
 		}
-		r = ((r * int(16)) + v_2)
+		/*line std/json/stream.ergo:631:2*/ r = r*16 + d
 	}
-	return r
+	/*line std/json/stream.ergo:633:1*/ return r
 }
+
+//line graph.go:1481
 
 func utf8__RuneText_1(r int32) string {
-	v := ergo.UTF8RuneText(r)
-	return v
+	/*line std/utf8/utf8.ergo:26:31*/ return ergo.UTF8RuneText(r)
 }
 
+//line graph.go:1483
+
 func (s *json__scan) digitRun() int {
-	var n int = int(0)
-	for {
-		var b string = s.buf
-		var j int = s.i
-		for ((j < len(b)) && (b[j] >= uint8(48))) && (b[j] <= uint8(57)) {
-			j = (j + int(1))
+	/*line std/json/stream.ergo:561:1*/ n := 0
+	/*line std/json/stream.ergo:562:1*/ for {
+		/*line std/json/stream.ergo:563:2*/ b := s.buf
+		/*line std/json/stream.ergo:564:2*/ j := s.i
+		/*line std/json/stream.ergo:565:2*/ for j < len(b) && b[j] >= uint8(48) && b[j] <= uint8(57) {
+			/*line std/json/stream.ergo:566:3*/ j = j + 1
 		}
-		n = (n + (j - s.i))
-		s.i = j
-		b_1 := (j < len(b))
-		if !b_1 {
-			v := (s).fill()
-			b_1 = (!v)
-		}
-		if b_1 {
-			return n
+		/*line std/json/stream.ergo:568:2*/ n = n + (j - s.i)
+		/*line std/json/stream.ergo:569:2*/ s.i = j
+		/*line std/json/stream.ergo:570:2*/ if j < len(b) || !s.fill() {
+			/*line std/json/stream.ergo:571:3*/ return n
 		}
 	}
+}
+
+//line graph.go:1485
+
+func codegraph__DecodeFlat(env *ergo__Env, text string, out *ergoFlat[codegraph__Rows, codegraph__BadRows]) bool {
+	/*line std/codegraph/codegraph.ergo:69:1*/ env.task.Check()
+	/*line std/codegraph/codegraph.ergo:70:9*/ v_2, err_1 := json__DecodeMono_i3426309363(env, ergo__Witness_12, json__Codec[codegraph__Rows]{MaxBytes: 1099511627776, MaxDepth: 16}, text)
+	/*line std/codegraph/codegraph.ergo:70:78*/ caught := codegraph__Rows{}
+	/*line std/codegraph/codegraph.ergo:70:78*/ if err_1 != nil {
+		/*line std/codegraph/codegraph.ergo:70:78*/ switch err_1.(type) {
+		case ergo.JSONMalformed:
+			/*line std/codegraph/codegraph.ergo:70:78*/ n_1 := err_1.(ergo.JSONMalformed)
+			/*line std/codegraph/codegraph.ergo:70:78*/ m := n_1
+			/*line std/codegraph/codegraph.ergo:72:2*/ out.Err = codegraph__BadRows{Reason: "not JSON at " + strconv.FormatInt(int64(m.Offset), 10) + ": " + m.Reason}
+			/*line std/codegraph/codegraph.ergo:72:2*/ return true
+		default:
+			/*line std/codegraph/codegraph.ergo:74:2*/ out.Err = codegraph__BadRows{Reason: "the JSON is not the graph rows"}
+			/*line std/codegraph/codegraph.ergo:74:2*/ return true
+		}
+	} else {
+		/*line std/codegraph/codegraph.ergo:75:1*/ caught = v_2
+	}
+	/*line std/codegraph/codegraph.ergo:70:1*/ r_1 := caught
+	/*line std/codegraph/codegraph.ergo:76:1*/ if r_1.Version != 1 {
+		/*line std/codegraph/codegraph.ergo:77:2*/ out.Err = codegraph__BadRows{Reason: "rows of version " + strconv.FormatInt(int64(r_1.Version), 10) + "; this reader reads version 1"}
+		/*line std/codegraph/codegraph.ergo:77:2*/ return true
+	}
+	/*line std/codegraph/codegraph.ergo:79:1*/ pc := 1024
+	/*line std/codegraph/codegraph.ergo:79:1*/ for i, n_2 := range r_1.Nodes {
+		/*line std/codegraph/codegraph.ergo:80:2*/ if n_2.Id != i || n_2.Parent >= len(r_1.Nodes) || n_2.Subject >= len(r_1.Nodes) {
+			/*line std/codegraph/codegraph.ergo:81:3*/ out.Err = codegraph__BadRows{Reason: "node " + strconv.FormatInt(int64(i), 10) + " names a node outside the rows"}
+			/*line std/codegraph/codegraph.ergo:81:3*/ return true
+		}
+		/*line std/codegraph/codegraph.ergo:82:2*/ {
+			/*line std/codegraph/codegraph.ergo:79:1*/ pc -= 1
+			/*line std/codegraph/codegraph.ergo:82:2*/ if pc == 0 {
+				/*line std/codegraph/codegraph.ergo:79:1*/ pc = 1024
+				/*line std/codegraph/codegraph.ergo:79:1*/ env.task.Check()
+			}
+		}
+	}
+	/*line std/codegraph/codegraph.ergo:84:1*/ pc_1 := 1024
+	/*line std/codegraph/codegraph.ergo:84:1*/ for _, e_3 := range r_1.Edges {
+		/*line std/codegraph/codegraph.ergo:85:2*/ if e_3.From < 0 || e_3.To < 0 || e_3.From >= len(r_1.Nodes) || e_3.To >= len(r_1.Nodes) {
+			/*line std/codegraph/codegraph.ergo:86:3*/ out.Err = codegraph__BadRows{Reason: "an edge names a node outside the rows"}
+			/*line std/codegraph/codegraph.ergo:86:3*/ return true
+		}
+		/*line std/codegraph/codegraph.ergo:87:2*/ {
+			/*line std/codegraph/codegraph.ergo:84:1*/ pc_1 -= 1
+			/*line std/codegraph/codegraph.ergo:87:2*/ if pc_1 == 0 {
+				/*line std/codegraph/codegraph.ergo:84:1*/ pc_1 = 1024
+				/*line std/codegraph/codegraph.ergo:84:1*/ env.task.Check()
+			}
+		}
+	}
+	/*line std/codegraph/codegraph.ergo:89:1*/ out.Val = r_1
+	/*line std/codegraph/codegraph.ergo:89:1*/ return false
+}
+
+//line graph.go:1487
+
+// ergoFlat is a flat function's value or failure, written by its worker (IR-FORMS IRF-2).
+type ergoFlat[V, E any] struct {
+	Val V
+	Err E
 }
 
 // ergoDecl is one source declaration and its lines (#230).
@@ -6566,16 +7009,12 @@ var ergoInlines = [...]struct {
 	Call   int
 	Parent string
 }{
-	{Key: "tool.ergo@198.20", Call: 35, Parent: ""},
-	{Key: "tool.ergo@227.48", Call: 45, Parent: ""},
-	{Key: "tool.ergo@227.81", Call: 46, Parent: ""},
-	{Key: "tool.ergo@287.120", Call: 61, Parent: ""},
-	{Key: "tool.ergo@287.37", Call: 60, Parent: ""},
-	{Key: "tool.ergo@307.105", Call: 69, Parent: ""},
-	{Key: "tool.ergo@307.169", Call: 70, Parent: ""},
-	{Key: "tool.ergo@307.36", Call: 67, Parent: ""},
-	{Key: "tool.ergo@307.69", Call: 68, Parent: ""},
-	{Key: "tool.ergo@340.33", Call: 83, Parent: ""},
+	{Key: "tool.ergo@287.120", Call: 48, Parent: ""},
+	{Key: "tool.ergo@287.37", Call: 47, Parent: ""},
+	{Key: "tool.ergo@307.105", Call: 56, Parent: ""},
+	{Key: "tool.ergo@307.169", Call: 57, Parent: ""},
+	{Key: "tool.ergo@307.36", Call: 54, Parent: ""},
+	{Key: "tool.ergo@307.69", Call: 55, Parent: ""},
 }
 
 // ergoCall is the Ergo identity of one lowered call (#230).
@@ -6584,97 +7023,84 @@ type ergoCall = ergo.SourceCall
 var ergoCalls = [...]ergoCall{
 	{Func: 0, Callee: 1, File: 2, Line: 19, Column: 10},
 	{Func: 0, Callee: 3, File: 2, Line: 24, Column: 10},
-	{Func: 0, Callee: 4, File: 2, Line: 24, Column: 27},
 	{Func: 0, Callee: 1, File: 2, Line: 26, Column: 13},
 	{Func: 0, Callee: 3, File: 2, Line: 30, Column: 2},
-	{Func: 5, Callee: 6, File: 2, Line: 45, Column: 10},
-	{Func: 5, Callee: 6, File: 2, Line: 46, Column: 37},
-	{Func: 5, Callee: 7, File: 2, Line: 46, Column: 86},
-	{Func: 5, Callee: 4, File: 2, Line: 46, Column: 96},
-	{Func: 5, Callee: 3, File: 2, Line: 47, Column: 2},
-	{Func: 6, Callee: 8, File: 2, Line: 64, Column: 11},
-	{Func: 6, Callee: 9, File: 2, Line: 70, Column: 11},
-	{Func: 6, Callee: 7, File: 2, Line: 72, Column: 2},
-	{Func: 3, Callee: 10, File: 2, Line: 78, Column: 10},
-	{Func: 3, Callee: 11, File: 2, Line: 84, Column: 10},
-	{Func: 3, Callee: 11, File: 2, Line: 89, Column: 11},
-	{Func: 3, Callee: 12, File: 2, Line: 91, Column: 3},
-	{Func: 3, Callee: 11, File: 2, Line: 94, Column: 11},
-	{Func: 3, Callee: 13, File: 2, Line: 96, Column: 3},
-	{Func: 3, Callee: 11, File: 2, Line: 99, Column: 11},
-	{Func: 3, Callee: 14, File: 2, Line: 101, Column: 3},
-	{Func: 3, Callee: 15, File: 2, Line: 101, Column: 18},
-	{Func: 3, Callee: 11, File: 2, Line: 104, Column: 11},
-	{Func: 3, Callee: 16, File: 2, Line: 106, Column: 3},
-	{Func: 3, Callee: 11, File: 2, Line: 109, Column: 11},
-	{Func: 3, Callee: 17, File: 2, Line: 111, Column: 3},
-	{Func: 3, Callee: 11, File: 2, Line: 114, Column: 11},
-	{Func: 3, Callee: 18, File: 2, Line: 116, Column: 3},
-	{Func: 3, Callee: 11, File: 2, Line: 119, Column: 11},
-	{Func: 3, Callee: 19, File: 2, Line: 121, Column: 3},
-	{Func: 3, Callee: 11, File: 2, Line: 123, Column: 3},
-	{Func: 10, Callee: 20, File: 2, Line: 176, Column: 12},
-	{Func: 10, Callee: 21, File: 2, Line: 184, Column: 7},
-	{Func: 10, Callee: 22, File: 2, Line: 188, Column: 14},
-	{Func: 23, Callee: 22, File: 2, Line: 198, Column: 9},
-	{Func: 23, Callee: 24, File: 2, Line: 198, Column: 20},
-	{Func: 12, Callee: 25, File: 2, Line: 208, Column: 11},
-	{Func: 12, Callee: 26, File: 2, Line: 209, Column: 9},
-	{Func: 12, Callee: 23, File: 2, Line: 209, Column: 36},
-	{Func: 12, Callee: 23, File: 2, Line: 209, Column: 61},
-	{Func: 12, Callee: 27, File: 2, Line: 212, Column: 10},
-	{Func: 12, Callee: 28, File: 2, Line: 212, Column: 13},
-	{Func: 12, Callee: 29, File: 2, Line: 216, Column: 11},
-	{Func: 12, Callee: 27, File: 2, Line: 218, Column: 2},
-	{Func: 30, Callee: 31, File: 2, Line: 227, Column: 9},
-	{Func: 30, Callee: 24, File: 2, Line: 227, Column: 48},
-	{Func: 30, Callee: 24, File: 2, Line: 227, Column: 81},
-	{Func: 32, Callee: 33, File: 2, Line: 246, Column: 14},
-	{Func: 13, Callee: 32, File: 2, Line: 257, Column: 10},
-	{Func: 13, Callee: 32, File: 2, Line: 261, Column: 10},
-	{Func: 13, Callee: 34, File: 2, Line: 265, Column: 8},
-	{Func: 13, Callee: 30, File: 2, Line: 267, Column: 15},
-	{Func: 13, Callee: 27, File: 2, Line: 269, Column: 11},
-	{Func: 13, Callee: 28, File: 2, Line: 269, Column: 14},
-	{Func: 13, Callee: 27, File: 2, Line: 271, Column: 3},
-	{Func: 13, Callee: 35, File: 2, Line: 271, Column: 53},
-	{Func: 13, Callee: 27, File: 2, Line: 274, Column: 11},
-	{Func: 13, Callee: 27, File: 2, Line: 276, Column: 3},
-	{Func: 14, Callee: 36, File: 2, Line: 286, Column: 11},
-	{Func: 14, Callee: 37, File: 2, Line: 287, Column: 9},
-	{Func: 14, Callee: 24, File: 2, Line: 287, Column: 37},
-	{Func: 14, Callee: 24, File: 2, Line: 287, Column: 120},
-	{Func: 14, Callee: 27, File: 2, Line: 290, Column: 10},
-	{Func: 14, Callee: 28, File: 2, Line: 290, Column: 13},
-	{Func: 14, Callee: 27, File: 2, Line: 296, Column: 2},
-	{Func: 16, Callee: 38, File: 2, Line: 306, Column: 11},
-	{Func: 16, Callee: 39, File: 2, Line: 307, Column: 9},
-	{Func: 16, Callee: 24, File: 2, Line: 307, Column: 36},
-	{Func: 16, Callee: 24, File: 2, Line: 307, Column: 69},
-	{Func: 16, Callee: 24, File: 2, Line: 307, Column: 105},
-	{Func: 16, Callee: 24, File: 2, Line: 307, Column: 169},
-	{Func: 16, Callee: 27, File: 2, Line: 310, Column: 10},
-	{Func: 16, Callee: 28, File: 2, Line: 310, Column: 13},
-	{Func: 16, Callee: 27, File: 2, Line: 316, Column: 2},
-	{Func: 17, Callee: 40, File: 2, Line: 321, Column: 11},
-	{Func: 17, Callee: 41, File: 2, Line: 322, Column: 9},
-	{Func: 17, Callee: 23, File: 2, Line: 322, Column: 20},
-	{Func: 17, Callee: 27, File: 2, Line: 325, Column: 10},
-	{Func: 17, Callee: 28, File: 2, Line: 325, Column: 13},
-	{Func: 17, Callee: 29, File: 2, Line: 329, Column: 26},
-	{Func: 17, Callee: 27, File: 2, Line: 331, Column: 2},
-	{Func: 18, Callee: 42, File: 2, Line: 339, Column: 11},
-	{Func: 18, Callee: 43, File: 2, Line: 340, Column: 9},
-	{Func: 18, Callee: 24, File: 2, Line: 340, Column: 33},
-	{Func: 18, Callee: 27, File: 2, Line: 343, Column: 10},
-	{Func: 18, Callee: 28, File: 2, Line: 343, Column: 13},
-	{Func: 18, Callee: 27, File: 2, Line: 349, Column: 2},
-	{Func: 19, Callee: 30, File: 2, Line: 353, Column: 12},
-	{Func: 19, Callee: 44, File: 2, Line: 353, Column: 24},
-	{Func: 19, Callee: 27, File: 2, Line: 355, Column: 10},
-	{Func: 19, Callee: 28, File: 2, Line: 355, Column: 13},
-	{Func: 19, Callee: 27, File: 2, Line: 357, Column: 2},
-	{Func: 19, Callee: 35, File: 2, Line: 357, Column: 55},
+	{Func: 4, Callee: 5, File: 2, Line: 45, Column: 10},
+	{Func: 4, Callee: 5, File: 2, Line: 46, Column: 37},
+	{Func: 4, Callee: 3, File: 2, Line: 47, Column: 2},
+	{Func: 5, Callee: 6, File: 2, Line: 64, Column: 11},
+	{Func: 5, Callee: 7, File: 2, Line: 70, Column: 11},
+	{Func: 3, Callee: 8, File: 2, Line: 78, Column: 10},
+	{Func: 3, Callee: 9, File: 2, Line: 91, Column: 3},
+	{Func: 3, Callee: 10, File: 2, Line: 96, Column: 3},
+	{Func: 3, Callee: 11, File: 2, Line: 101, Column: 3},
+	{Func: 3, Callee: 12, File: 2, Line: 101, Column: 18},
+	{Func: 3, Callee: 13, File: 2, Line: 106, Column: 3},
+	{Func: 3, Callee: 14, File: 2, Line: 111, Column: 3},
+	{Func: 3, Callee: 15, File: 2, Line: 116, Column: 3},
+	{Func: 3, Callee: 16, File: 2, Line: 121, Column: 3},
+	{Func: 3, Callee: 17, File: 2, Line: 123, Column: 3},
+	{Func: 8, Callee: 18, File: 2, Line: 176, Column: 12},
+	{Func: 8, Callee: 19, File: 2, Line: 184, Column: 7},
+	{Func: 8, Callee: 20, File: 2, Line: 188, Column: 14},
+	{Func: 21, Callee: 20, File: 2, Line: 198, Column: 9},
+	{Func: 21, Callee: 22, File: 2, Line: 198, Column: 20},
+	{Func: 9, Callee: 23, File: 2, Line: 208, Column: 11},
+	{Func: 9, Callee: 24, File: 2, Line: 209, Column: 9},
+	{Func: 9, Callee: 21, File: 2, Line: 209, Column: 36},
+	{Func: 9, Callee: 21, File: 2, Line: 209, Column: 61},
+	{Func: 9, Callee: 25, File: 2, Line: 212, Column: 10},
+	{Func: 9, Callee: 26, File: 2, Line: 212, Column: 13},
+	{Func: 9, Callee: 27, File: 2, Line: 216, Column: 11},
+	{Func: 9, Callee: 25, File: 2, Line: 218, Column: 2},
+	{Func: 28, Callee: 29, File: 2, Line: 227, Column: 9},
+	{Func: 28, Callee: 22, File: 2, Line: 227, Column: 48},
+	{Func: 28, Callee: 22, File: 2, Line: 227, Column: 81},
+	{Func: 30, Callee: 31, File: 2, Line: 246, Column: 14},
+	{Func: 10, Callee: 30, File: 2, Line: 257, Column: 10},
+	{Func: 10, Callee: 30, File: 2, Line: 261, Column: 10},
+	{Func: 10, Callee: 32, File: 2, Line: 265, Column: 8},
+	{Func: 10, Callee: 28, File: 2, Line: 267, Column: 15},
+	{Func: 10, Callee: 25, File: 2, Line: 269, Column: 11},
+	{Func: 10, Callee: 26, File: 2, Line: 269, Column: 14},
+	{Func: 10, Callee: 25, File: 2, Line: 271, Column: 3},
+	{Func: 10, Callee: 33, File: 2, Line: 271, Column: 53},
+	{Func: 10, Callee: 25, File: 2, Line: 276, Column: 3},
+	{Func: 11, Callee: 34, File: 2, Line: 286, Column: 11},
+	{Func: 11, Callee: 35, File: 2, Line: 287, Column: 9},
+	{Func: 11, Callee: 22, File: 2, Line: 287, Column: 37},
+	{Func: 11, Callee: 22, File: 2, Line: 287, Column: 120},
+	{Func: 11, Callee: 25, File: 2, Line: 290, Column: 10},
+	{Func: 11, Callee: 26, File: 2, Line: 290, Column: 13},
+	{Func: 11, Callee: 25, File: 2, Line: 296, Column: 2},
+	{Func: 13, Callee: 36, File: 2, Line: 306, Column: 11},
+	{Func: 13, Callee: 37, File: 2, Line: 307, Column: 9},
+	{Func: 13, Callee: 22, File: 2, Line: 307, Column: 36},
+	{Func: 13, Callee: 22, File: 2, Line: 307, Column: 69},
+	{Func: 13, Callee: 22, File: 2, Line: 307, Column: 105},
+	{Func: 13, Callee: 22, File: 2, Line: 307, Column: 169},
+	{Func: 13, Callee: 25, File: 2, Line: 310, Column: 10},
+	{Func: 13, Callee: 26, File: 2, Line: 310, Column: 13},
+	{Func: 13, Callee: 25, File: 2, Line: 316, Column: 2},
+	{Func: 14, Callee: 38, File: 2, Line: 321, Column: 11},
+	{Func: 14, Callee: 39, File: 2, Line: 322, Column: 9},
+	{Func: 14, Callee: 21, File: 2, Line: 322, Column: 20},
+	{Func: 14, Callee: 25, File: 2, Line: 325, Column: 10},
+	{Func: 14, Callee: 26, File: 2, Line: 325, Column: 13},
+	{Func: 14, Callee: 27, File: 2, Line: 329, Column: 26},
+	{Func: 14, Callee: 25, File: 2, Line: 331, Column: 2},
+	{Func: 15, Callee: 40, File: 2, Line: 339, Column: 11},
+	{Func: 15, Callee: 41, File: 2, Line: 340, Column: 9},
+	{Func: 15, Callee: 22, File: 2, Line: 340, Column: 33},
+	{Func: 15, Callee: 25, File: 2, Line: 343, Column: 10},
+	{Func: 15, Callee: 26, File: 2, Line: 343, Column: 13},
+	{Func: 15, Callee: 25, File: 2, Line: 349, Column: 2},
+	{Func: 16, Callee: 28, File: 2, Line: 353, Column: 12},
+	{Func: 16, Callee: 42, File: 2, Line: 353, Column: 24},
+	{Func: 16, Callee: 25, File: 2, Line: 355, Column: 10},
+	{Func: 16, Callee: 26, File: 2, Line: 355, Column: 13},
+	{Func: 16, Callee: 25, File: 2, Line: 357, Column: 2},
+	{Func: 16, Callee: 33, File: 2, Line: 357, Column: 55},
 }
 
 var ergoCallNames = [...]string{
@@ -6682,14 +7108,11 @@ var ergoCallNames = [...]string{
 	"codegraph.Decode",
 	"tool.ergo",
 	"runRows",
-	"noRows",
 	"RunColumns",
 	"fromColumns",
-	"columnsOf",
 	"[]codegraph.NodeRow.Append",
 	"[]codegraph.EdgeRow.Append",
 	"options",
-	"usage",
 	"cycles",
 	"why",
 	"affected",
@@ -6698,6 +7121,7 @@ var ergoCallNames = [...]string{
 	"chains",
 	"fan",
 	"layers",
+	"usage",
 	"strconv.Atoi",
 	"strings.HasPrefix",
 	"[]string.Append",
@@ -6732,102 +7156,58 @@ func init() {
 
 //line tool.ergo:18:1
 func ergo__Run_1(env *ergo__Env, args []string, rows string, old string) []string {
-//line tool.ergo:18:1
-	env.task.Check()
-//line tool.ergo:19:2
-//line tool.ergo:19:10
-	v, err := codegraph__Decode(env, rows)
-//line tool.ergo:19:2
-	if err != nil {
-		/*line tool.ergo:19:2*/ switch caught := err.(type) {
-		/*line tool.ergo:19:2*/ case codegraph__BadRows:
-			/*line tool.ergo:19:2*/ b := caught
-//line tool.ergo:21:3
-			return []string{"1", "", ("ergo graph: " + b.Reason + "\n")}
-			/*line tool.ergo:21:3*/
-		default:
-			/*line tool.ergo:21:3*/ _ = caught
-			/*line tool.ergo:21:3*/ panic(err)
-			/*line tool.ergo:21:3*/
-		}
-		/*line tool.ergo:21:3*/
+	/*line tool.ergo:18:1*/ env.task.Check()
+	/*line tool.ergo:19:9*/ var res ergoFlat[codegraph__Rows, codegraph__BadRows]
+	/*line tool.ergo:19:32*/ caught := codegraph__Rows{}
+	/*line tool.ergo:19:32*/ if codegraph__DecodeFlat(env, rows, &res) {
+		/*line tool.ergo:20:1*/ b := res.Err
+		/*line tool.ergo:21:2*/ return []string{"1", "", "ergo graph: " + b.Reason + "\n"}
+	} else {
+		/*line tool.ergo:22:1*/ caught = res.Val
 	}
-//line tool.ergo:23:2
-	if old == "" {
-//line tool.ergo:24:3
-		t := args
-		/*line tool.ergo:24:3*/ t_1 := v
-//line tool.ergo:24:27
-		v_1 := noRows()
-//line tool.ergo:24:3
-//line tool.ergo:24:10
-		v_2 := runRows(env, t, t_1, v_1)
-//line tool.ergo:24:3
-		return v_2
-		/*line tool.ergo:24:3*/
+	/*line tool.ergo:19:1*/ r := caught
+	/*line tool.ergo:23:1*/ if old == "" {
+		/*line tool.ergo:24:9*/ v := runRows(env, args, r, codegraph__Rows{Version: 1, Nodes: []codegraph__NodeRow{}, Edges: []codegraph__EdgeRow{}})
+		/*line tool.ergo:24:2*/ return v
 	}
-//line tool.ergo:26:2
-//line tool.ergo:26:13
-	v_3, err_1 := codegraph__Decode(env, old)
-//line tool.ergo:26:2
-	if err_1 != nil {
-		/*line tool.ergo:26:2*/ switch caught_1 := err_1.(type) {
-		/*line tool.ergo:26:2*/ case codegraph__BadRows:
-			/*line tool.ergo:26:2*/ b_1 := caught_1
-//line tool.ergo:28:3
-			return []string{"1", "", ("ergo graph: the base's rows: " + b_1.Reason + "\n")}
-			/*line tool.ergo:28:3*/
-		default:
-			/*line tool.ergo:28:3*/ _ = caught_1
-			/*line tool.ergo:28:3*/ panic(err_1)
-			/*line tool.ergo:28:3*/
-		}
-		/*line tool.ergo:28:3*/
+	/*line tool.ergo:26:12*/ var res_1 ergoFlat[codegraph__Rows, codegraph__BadRows]
+	/*line tool.ergo:26:34*/ caught_1 := codegraph__Rows{}
+	/*line tool.ergo:26:34*/ if codegraph__DecodeFlat(env, old, &res_1) {
+		/*line tool.ergo:27:1*/ b_1 := res_1.Err
+		/*line tool.ergo:28:2*/ return []string{"1", "", "ergo graph: the base's rows: " + b_1.Reason + "\n"}
+	} else {
+		/*line tool.ergo:29:1*/ caught_1 = res_1.Val
 	}
-//line tool.ergo:30:2
-	v_4 := runRows(env, args, v, v_3)
-	/*line tool.ergo:30:2*/ return v_4
-	/*line tool.ergo:30:2*/
+	/*line tool.ergo:26:1*/ base := caught_1
+	/*line tool.ergo:30:1*/ v_1 := runRows(env, args, r, base)
+	/*line tool.ergo:30:1*/ return v_1
 }
+
+//line tool.ergo:19
 
 //line tool.ergo:34:1
 func noRows() codegraph__Rows {
-//line tool.ergo:34:32
-	return codegraph__Rows{Version: int(1), Nodes: []codegraph__NodeRow{}, Edges: []codegraph__EdgeRow{}}
-	/*line tool.ergo:34:32*/
+	/*line tool.ergo:34:31*/ return codegraph__Rows{Version: 1, Nodes: []codegraph__NodeRow{}, Edges: []codegraph__EdgeRow{}}
 }
+
+//line tool.ergo:35
 
 //line tool.ergo:44:1
 func ergo__RunColumns_1(env *ergo__Env, args []string, strs []string, ints []int) []string {
-//line tool.ergo:44:1
-	env.task.Check()
-//line tool.ergo:45:2
-//line tool.ergo:45:10
-	v := fromColumns(strs, ints, int(0), int(0))
-//line tool.ergo:45:2
-//line tool.ergo:46:2
-	var v_1 ergo__Columns
-//line tool.ergo:46:13
-	if v.Ints < len(ints) {
-//line tool.ergo:46:37
-		v_2 := fromColumns(strs, ints, v.Strs, v.Ints)
-		/*line tool.ergo:46:37*/ v_1 = v_2
-		/*line tool.ergo:46:37*/
+	/*line tool.ergo:44:1*/ env.task.Check()
+	/*line tool.ergo:45:1*/ r := fromColumns(strs, ints, 0, 0)
+	/*line tool.ergo:46:12*/ var if5 ergo__Columns
+	/*line tool.ergo:46:12*/ if r.Ints < len(ints) {
+		/*line tool.ergo:46:36*/ if5 = fromColumns(strs, ints, r.Strs, r.Ints)
 	} else {
-//line tool.ergo:46:86
-//line tool.ergo:46:96
-		v_3 := noRows()
-//line tool.ergo:46:86
-		v_4 := columnsOf(v_3, int(0), int(0))
-		/*line tool.ergo:46:86*/ v_1 = v_4
-		/*line tool.ergo:46:86*/
+		/*line tool.ergo:46:85*/ if5 = ergo__Columns{Rows: codegraph__Rows{Version: 1, Nodes: []codegraph__NodeRow{}, Edges: []codegraph__EdgeRow{}}, Strs: 0, Ints: 0}
 	}
-	/*line tool.ergo:46:86*/ var base ergo__Columns = v_1
-//line tool.ergo:47:2
-	v_5 := runRows(env, args, v.Rows, base.Rows)
-	/*line tool.ergo:47:2*/ return v_5
-	/*line tool.ergo:47:2*/
+	/*line tool.ergo:46:1*/ base := if5
+	/*line tool.ergo:47:1*/ v := runRows(env, args, r.Rows, base.Rows)
+	/*line tool.ergo:47:1*/ return v
 }
+
+//line tool.ergo:45
 
 //line tool.ergo:51:1
 type ergo__Columns struct {
@@ -6839,198 +7219,101 @@ type ergo__Columns struct {
 
 //line tool.ergo:53:1
 func columnsOf(r codegraph__Rows, s int, i int) ergo__Columns {
-//line tool.ergo:53:58
-	return ergo__Columns{Rows: r, Strs: s, Ints: i}
-	/*line tool.ergo:53:58*/
+	/*line tool.ergo:53:57*/ return ergo__Columns{Rows: r, Strs: s, Ints: i}
 }
+
+//line tool.ergo:54
 
 //line tool.ergo:57:1
 func fromColumns(strs []string, ints []int, s int, i int) ergo__Columns {
-//line tool.ergo:58:2
-	var n int = /*line tool.ergo:58:10*/ ints[i]
-//line tool.ergo:59:2
-	var m int = /*line tool.ergo:59:10*/ ints[(i + int(1))]
-//line tool.ergo:60:2
-	var nodes []codegraph__NodeRow = []codegraph__NodeRow{}
-//line tool.ergo:61:2
-	t := (ergo__Range[int]{Start: int(0), End: n})
-	/*line tool.ergo:61:2*/ for i_1 := t.Start; i_1 < t.End; i_1++ {
-		/*line tool.ergo:61:2*/ var k int = i_1
-//line tool.ergo:62:3
-		var at int = (s + (int(4) * k))
-//line tool.ergo:63:3
-		var p int = ((i + int(2)) + (int(2) * k))
-//line tool.ergo:64:3
-//line tool.ergo:64:3
-		nodes = /*line tool.ergo:64:11*/ ergo__Append[codegraph__NodeRow](nodes, codegraph__NodeRow{Id: k, Kind: /*line tool.ergo:64:55*/ strs[at], Sub: /*line tool.ergo:64:70*/ strs[(at + int(1))], Parent: /*line tool.ergo:64:92*/ ints[p], Name: /*line tool.ergo:64:107*/ strs[(at + int(2))], Digest: /*line tool.ergo:64:129*/ strs[(at + int(3))], Subject: /*line tool.ergo:64:152*/ ints[(p + int(1))], File: int(-1), Offset: int(0), Line: int(0), Column: int(0)})
-		/*line tool.ergo:64:3*/
+	/*line tool.ergo:58:1*/ n := ints[i]
+	/*line tool.ergo:59:1*/ m := ints[i+1]
+	/*line tool.ergo:60:1*/ nodes := []codegraph__NodeRow{}
+	/*line tool.ergo:61:1*/ for k := range n {
+		/*line tool.ergo:62:2*/ at := s + 4*k
+		/*line tool.ergo:63:2*/ p := i + 2 + 2*k
+		/*line tool.ergo:64:2*/ nodes = append(nodes, codegraph__NodeRow{Id: k, Kind: strs[at], Sub: strs[at+1], Parent: ints[p], Name: strs[at+2], Digest: strs[at+3], Subject: ints[p+1], File: (-1), Offset: 0, Line: 0, Column: 0})
 	}
-//line tool.ergo:66:2
-	var edges []codegraph__EdgeRow = []codegraph__EdgeRow{}
-//line tool.ergo:67:2
-	t_1 := (ergo__Range[int]{Start: int(0), End: m})
-	/*line tool.ergo:67:2*/ for i_2 := t_1.Start; i_2 < t_1.End; i_2++ {
-		/*line tool.ergo:67:2*/ var k_1 int = i_2
-//line tool.ergo:68:3
-		var at_1 int = ((s + (int(4) * n)) + (int(2) * k_1))
-//line tool.ergo:69:3
-		var p_1 int = (((i + int(2)) + (int(2) * n)) + (int(2) * k_1))
-//line tool.ergo:70:3
-//line tool.ergo:70:3
-		edges = /*line tool.ergo:70:11*/ ergo__Append[codegraph__EdgeRow](edges, codegraph__EdgeRow{Kind: /*line tool.ergo:70:48*/ strs[at_1], How: /*line tool.ergo:70:63*/ strs[(at_1 + int(1))], From: /*line tool.ergo:70:83*/ ints[p_1], To: /*line tool.ergo:70:96*/ ints[(p_1 + int(1))], File: int(-1), Offset: int(0), Line: int(0), Column: int(0)})
-		/*line tool.ergo:70:3*/
+	/*line tool.ergo:66:1*/ edges := []codegraph__EdgeRow{}
+	/*line tool.ergo:67:1*/ for k_1 := range m {
+		/*line tool.ergo:68:2*/ at_1 := s + 4*n + 2*k_1
+		/*line tool.ergo:69:2*/ p_1 := i + 2 + 2*n + 2*k_1
+		/*line tool.ergo:70:2*/ edges = append(edges, codegraph__EdgeRow{Kind: strs[at_1], How: strs[at_1+1], From: ints[p_1], To: ints[p_1+1], File: (-1), Offset: 0, Line: 0, Column: 0})
 	}
-//line tool.ergo:72:2
-	v_4 := columnsOf(codegraph__Rows{Version: int(1), Nodes: nodes, Edges: edges}, ((s + (int(4) * n)) + (int(2) * m)), (((i + int(2)) + (int(2) * n)) + (int(2) * m)))
-	/*line tool.ergo:72:2*/ return v_4
-	/*line tool.ergo:72:2*/
+	/*line tool.ergo:72:77*/ hole := s + 4*n + 2*m
+	/*line tool.ergo:72:100*/ hole_1 := i + 2 + 2*n + 2*m
+	/*line tool.ergo:72:1*/ return ergo__Columns{Rows: codegraph__Rows{Version: 1, Nodes: nodes, Edges: edges}, Strs: hole, Ints: hole_1}
 }
+
+//line tool.ergo:58
 
 //line tool.ergo:77:1
 func runRows(env *ergo__Env, args []string, r codegraph__Rows, base codegraph__Rows) []string {
-//line tool.ergo:77:1
-	env.task.Check()
-//line tool.ergo:78:2
-//line tool.ergo:78:10
-	v := options(args)
-//line tool.ergo:78:2
-//line tool.ergo:79:2
-	if v.Bad != "" {
-//line tool.ergo:80:3
-		return []string{"2", "", ("ergo graph: " + v.Bad + "\n")}
-		/*line tool.ergo:80:3*/
+	/*line tool.ergo:77:1*/ env.task.Check()
+	/*line tool.ergo:78:1*/ o := options(args)
+	/*line tool.ergo:79:1*/ if o.Bad != "" {
+		/*line tool.ergo:80:2*/ return []string{"2", "", "ergo graph: " + o.Bad + "\n"}
 	}
-//line tool.ergo:82:2
-	var words []string = v.Words
-//line tool.ergo:83:2
-	if len(words) == int(0) {
-//line tool.ergo:84:3
-//line tool.ergo:84:10
-		v_1 := usage("supply a command: export, cycles, why, affected, hidden, chains, fan, layers")
-//line tool.ergo:84:3
-		return v_1
-		/*line tool.ergo:84:3*/
+	/*line tool.ergo:82:1*/ words := o.Words
+	/*line tool.ergo:83:1*/ if len(words) == 0 {
+		/*line tool.ergo:84:2*/ return []string{"2", "", "ergo graph: supply a command: export, cycles, why, affected, hidden, chains, fan, layers\n"}
 	}
-//line tool.ergo:86:2
-	switch /*line tool.ergo:86:8*/ words[int(0)] {
-	/*line tool.ergo:86:2*/ case "cycles":
-//line tool.ergo:88:3
-		if len(words) != int(1) {
-//line tool.ergo:89:4
-//line tool.ergo:89:11
-			v_2 := usage("cycles takes no argument")
-//line tool.ergo:89:4
-			return v_2
-			/*line tool.ergo:89:4*/
+	/*line tool.ergo:86:1*/ switch words[0] {
+	case "cycles":
+		/*line tool.ergo:88:2*/ if len(words) != 1 {
+			/*line tool.ergo:89:3*/ return []string{"2", "", "ergo graph: cycles takes no argument\n"}
 		}
-//line tool.ergo:91:3
-		v_3 := cycles(env, r, v)
-		/*line tool.ergo:91:3*/ return v_3
-		/*line tool.ergo:91:3*/
+		/*line tool.ergo:91:2*/ v := cycles(env, r, o)
+		/*line tool.ergo:91:2*/ return v
 	case "why":
-//line tool.ergo:93:3
-		if len(words) != int(3) {
-//line tool.ergo:94:4
-//line tool.ergo:94:11
-			v_4 := usage("why takes two names: why A B")
-//line tool.ergo:94:4
-			return v_4
-			/*line tool.ergo:94:4*/
+		/*line tool.ergo:93:2*/ if len(words) != 3 {
+			/*line tool.ergo:94:3*/ return []string{"2", "", "ergo graph: why takes two names: why A B\n"}
 		}
-//line tool.ergo:96:3
-		v_5 := why(env, r, v /*line tool.ergo:96:13*/, words[int(1)] /*line tool.ergo:96:23*/, words[int(2)])
-		/*line tool.ergo:96:3*/ return v_5
-		/*line tool.ergo:96:3*/
+		/*line tool.ergo:96:2*/ v_1 := why(env, r, o, words[1], words[2])
+		/*line tool.ergo:96:2*/ return v_1
 	case "affected":
-//line tool.ergo:98:3
-		if len(words) != int(2) {
-//line tool.ergo:99:4
-//line tool.ergo:99:11
-			v_6 := usage("affected takes one base: affected BASE")
-//line tool.ergo:99:4
-			return v_6
-			/*line tool.ergo:99:4*/
+		/*line tool.ergo:98:2*/ if len(words) != 2 {
+			/*line tool.ergo:99:3*/ return []string{"2", "", "ergo graph: affected takes one base: affected BASE\n"}
 		}
-//line tool.ergo:101:3
-		t := r
-		/*line tool.ergo:101:3*/ t_1 := v
-//line tool.ergo:101:18
-		v_7 := (base).Changed(r)
-//line tool.ergo:101:3
-		v_8 := affected(env, t, t_1, v_7)
-		/*line tool.ergo:101:3*/ return v_8
-		/*line tool.ergo:101:3*/
+		/*line tool.ergo:101:2*/ v_2 := affected(env, r, o, base.Changed(r))
+		/*line tool.ergo:101:2*/ return v_2
 	case "hidden":
-//line tool.ergo:103:3
-		if len(words) != int(1) {
-//line tool.ergo:104:4
-//line tool.ergo:104:11
-			v_9 := usage("hidden takes no argument")
-//line tool.ergo:104:4
-			return v_9
-			/*line tool.ergo:104:4*/
+		/*line tool.ergo:103:2*/ if len(words) != 1 {
+			/*line tool.ergo:104:3*/ return []string{"2", "", "ergo graph: hidden takes no argument\n"}
 		}
-//line tool.ergo:106:3
-		v_10 := hidden(env, r, v)
-		/*line tool.ergo:106:3*/ return v_10
-		/*line tool.ergo:106:3*/
+		/*line tool.ergo:106:2*/ v_3 := hidden(env, r, o)
+		/*line tool.ergo:106:2*/ return v_3
 	case "chains":
-//line tool.ergo:108:3
-		if len(words) != int(1) {
-//line tool.ergo:109:4
-//line tool.ergo:109:11
-			v_11 := usage("chains takes no argument; the length is --min N")
-//line tool.ergo:109:4
-			return v_11
-			/*line tool.ergo:109:4*/
+		/*line tool.ergo:108:2*/ if len(words) != 1 {
+			/*line tool.ergo:109:3*/ return []string{"2", "", "ergo graph: chains takes no argument; the length is --min N\n"}
 		}
-//line tool.ergo:111:3
-		v_12 := chains(env, r, v)
-		/*line tool.ergo:111:3*/ return v_12
-		/*line tool.ergo:111:3*/
+		/*line tool.ergo:111:2*/ v_4 := chains(env, r, o)
+		/*line tool.ergo:111:2*/ return v_4
 	case "fan":
-//line tool.ergo:113:3
-		if len(words) != int(1) {
-//line tool.ergo:114:4
-//line tool.ergo:114:11
-			v_13 := usage("fan takes no argument")
-//line tool.ergo:114:4
-			return v_13
-			/*line tool.ergo:114:4*/
+		/*line tool.ergo:113:2*/ if len(words) != 1 {
+			/*line tool.ergo:114:3*/ return []string{"2", "", "ergo graph: fan takes no argument\n"}
 		}
-//line tool.ergo:116:3
-		v_14 := fan(env, r, v)
-		/*line tool.ergo:116:3*/ return v_14
-		/*line tool.ergo:116:3*/
+		/*line tool.ergo:116:2*/ v_5 := fan(env, r, o)
+		/*line tool.ergo:116:2*/ return v_5
 	case "layers":
-//line tool.ergo:118:3
-		if len(words) < int(2) {
-//line tool.ergo:119:4
-//line tool.ergo:119:11
-			v_15 := usage("layers takes the layering, from the top down: layers PATTERN...")
-//line tool.ergo:119:4
-			return v_15
-			/*line tool.ergo:119:4*/
+		/*line tool.ergo:118:2*/ if len(words) < 2 {
+			/*line tool.ergo:119:3*/ return []string{"2", "", "ergo graph: layers takes the layering, from the top down: layers PATTERN...\n"}
 		}
-//line tool.ergo:121:3
-		v_16 := layers(env, r, v /*line tool.ergo:121:16*/, words[int(1):len(words)])
-		/*line tool.ergo:121:3*/ return v_16
-		/*line tool.ergo:121:3*/
+		/*line tool.ergo:121:2*/ v_6 := layers(env, r, o, words[1:len(words)])
+		/*line tool.ergo:121:2*/ return v_6
 	default:
-//line tool.ergo:123:3
-		v_17 := usage(("unknown command " + /*line tool.ergo:123:28*/ words[int(0)]))
-		/*line tool.ergo:123:3*/ return v_17
-		/*line tool.ergo:123:3*/
+		/*line tool.ergo:123:2*/ return usage("unknown command " + words[0])
 	}
-	/*line tool.ergo:123:3*/
 }
+
+//line tool.ergo:78
 
 //line tool.ergo:128:1
 func usage(why_1 string) []string {
-//line tool.ergo:128:35
-	return []string{"2", "", ("ergo graph: " + why_1 + "\n")}
-	/*line tool.ergo:128:35*/
+	/*line tool.ergo:128:34*/ return []string{"2", "", "ergo graph: " + why_1 + "\n"}
 }
+
+//line tool.ergo:129
 
 //line tool.ergo:131:1
 type ergo__Options struct {
@@ -7045,158 +7328,73 @@ type ergo__Options struct {
 
 //line tool.ergo:142:1
 func options(args []string) ergo__Options {
-//line tool.ergo:143:2
-	var o ergo__Options = ergo__Options{Json: false, Tests: false, Level: (codegraph__Level{tag: 0}), Min: int(2), Words: []string{}, Bad: ""}
-//line tool.ergo:144:2
-	var i int = int(0)
-//line tool.ergo:145:2
-	for i < len(args) {
-//line tool.ergo:146:3
-		var a string = /*line tool.ergo:146:11*/ args[i]
-//line tool.ergo:147:3
-		i = (i + int(1))
-//line tool.ergo:148:3
-		switch a {
-		/*line tool.ergo:148:3*/ case "--json":
-//line tool.ergo:150:4
-			o.Json = true
-			/*line tool.ergo:150:4*/
+	/*line tool.ergo:143:1*/ o := ergo__Options{Json: false, Tests: false, Level: codegraph__Level{}.of0(codegraph__Packages{}), Min: 2, Words: []string{}, Bad: ""}
+	/*line tool.ergo:144:1*/ i := 0
+	/*line tool.ergo:145:1*/ for i < len(args) {
+		/*line tool.ergo:146:2*/ a := args[i]
+		/*line tool.ergo:147:2*/ i = i + 1
+		/*line tool.ergo:148:2*/ switch a {
+		case "--json":
+			/*line tool.ergo:150:3*/ o.Json = true
 		case "--tests":
-//line tool.ergo:152:4
-			o.Tests = true
-			/*line tool.ergo:152:4*/
+			/*line tool.ergo:152:3*/ o.Tests = true
 		case "--level":
-//line tool.ergo:154:4
-			if i >= len(args) {
-//line tool.ergo:155:5
-				o.Bad = "--level takes package, file or decl"
-//line tool.ergo:156:5
-				return o
-				/*line tool.ergo:156:5*/
+			/*line tool.ergo:154:3*/ if i >= len(args) {
+				/*line tool.ergo:155:4*/ o.Bad = "--level takes package, file or decl"
+				/*line tool.ergo:156:4*/ return o
 			}
-//line tool.ergo:158:4
-			var v string = /*line tool.ergo:158:12*/ args[i]
-//line tool.ergo:159:4
-			i = (i + int(1))
-//line tool.ergo:160:4
-			switch v {
-			/*line tool.ergo:160:4*/ case "package":
-//line tool.ergo:162:5
-				o.Level = (codegraph__Level{tag: 0})
-				/*line tool.ergo:162:5*/
+			/*line tool.ergo:158:3*/ v := args[i]
+			/*line tool.ergo:159:3*/ i = i + 1
+			/*line tool.ergo:160:3*/ switch v {
+			case "package":
+				/*line tool.ergo:162:4*/ o.Level = codegraph__Level{}.of0(codegraph__Packages{})
 			case "file":
-//line tool.ergo:164:5
-				o.Level = (codegraph__Level{tag: 1})
-				/*line tool.ergo:164:5*/
+				/*line tool.ergo:164:4*/ o.Level = codegraph__Level{}.of1(codegraph__Files{})
 			case "decl":
-//line tool.ergo:166:5
-				o.Level = (codegraph__Level{tag: 2})
-				/*line tool.ergo:166:5*/
+				/*line tool.ergo:166:4*/ o.Level = codegraph__Level{}.of2(codegraph__Decls{})
 			default:
-//line tool.ergo:168:5
-				o.Bad = ("--level takes package, file or decl, not " + v)
-//line tool.ergo:169:5
-				return o
-				/*line tool.ergo:169:5*/
+				/*line tool.ergo:168:4*/ o.Bad = "--level takes package, file or decl, not " + v
+				/*line tool.ergo:169:4*/ return o
 			}
-			/*line tool.ergo:169:5*/
 		case "--min":
-//line tool.ergo:172:4
-			if i >= len(args) {
-//line tool.ergo:173:5
-				o.Bad = "--min takes a number"
-//line tool.ergo:174:5
-				return o
-				/*line tool.ergo:174:5*/
+			/*line tool.ergo:172:3*/ if i >= len(args) {
+				/*line tool.ergo:173:4*/ o.Bad = "--min takes a number"
+				/*line tool.ergo:174:4*/ return o
 			}
-//line tool.ergo:176:4
-//line tool.ergo:176:12
-			v_1, err := ergo.StrconvAtoi( /*line tool.ergo:176:25*/ args[i])
-//line tool.ergo:176:4
-			var v_2 int
-			/*line tool.ergo:176:4*/ if err != nil {
-//line tool.ergo:178:5
-				o.Bad = ("--min takes a number, not " + /*line tool.ergo:178:42*/ args[i])
-//line tool.ergo:179:5
-				return o
-				/*line tool.ergo:179:5*/
+			/*line tool.ergo:176:11*/ v_1, err := ergo.StrconvAtoi(args[i])
+			/*line tool.ergo:176:33*/ caught := 0
+			/*line tool.ergo:176:33*/ if err != nil {
+				/*line tool.ergo:178:4*/ o.Bad = "--min takes a number, not " + args[i]
+				/*line tool.ergo:179:4*/ return o
 			} else {
-				/*line tool.ergo:179:5*/ v_2 = v_1
-				/*line tool.ergo:179:5*/
+				/*line tool.ergo:180:3*/ caught = v_1
 			}
-			/*line tool.ergo:179:5*/ var n int = v_2
-//line tool.ergo:181:4
-			i = (i + int(1))
-//line tool.ergo:182:4
-			o.Min = n
-			/*line tool.ergo:182:4*/
+			/*line tool.ergo:176:3*/ n := caught
+			/*line tool.ergo:181:3*/ i = i + 1
+			/*line tool.ergo:182:3*/ o.Min = n
 		default:
-//line tool.ergo:184:4
-//line tool.ergo:184:7
-			v_3 := strings__HasPrefix(a, "-")
-//line tool.ergo:184:4
-			if v_3 {
-//line tool.ergo:185:5
-				o.Bad = ("unknown option " + a)
-//line tool.ergo:186:5
-				return o
-				/*line tool.ergo:186:5*/
+			/*line tool.ergo:184:3*/ if strings__HasPrefix(a, "-") {
+				/*line tool.ergo:185:4*/ o.Bad = "unknown option " + a
+				/*line tool.ergo:186:4*/ return o
 			}
-//line tool.ergo:188:4
-//line tool.ergo:188:4
-			o.Words = /*line tool.ergo:188:14*/ ergo__Append[string](o.Words, a)
-			/*line tool.ergo:188:4*/
+			/*line tool.ergo:188:3*/ o.Words = append(o.Words, a)
 		}
-		/*line tool.ergo:188:4*/
 	}
-//line tool.ergo:191:2
-	return o
-	/*line tool.ergo:191:2*/
+	/*line tool.ergo:191:1*/ return o
 }
+
+//line tool.ergo:143
 
 //line tool.ergo:195:1
 func names(r codegraph__Rows, ids []int) []string {
-//line tool.ergo:196:2
-	var out []string = []string{}
-//line tool.ergo:197:2
-	out = ergo.Reserve(out, len(ids))
-	/*line tool.ergo:197:2*/ for _, v := range ids {
-		/*line tool.ergo:197:2*/ var i int = v
-//line tool.ergo:198:3
-		t := out
-//line tool.ergo:198:20
-		var v_1 string
-		/*line tool.ergo:198:20*/ {
-			/*line tool.ergo:198:20*/ var n codegraph__NodeRow = r.Nodes[i]
-			/*line tool.ergo:198:20*/ if n.Kind != "decl" {
-				/*line tool.ergo:198:20*/ v_1 = n.Name
-				/*line tool.ergo:198:20*/ goto inl
-				/*line tool.ergo:198:20*/
-			}
-			/*line tool.ergo:198:20*/ v_2 := (r).packageOf(i)
-			/*line tool.ergo:198:20*/ if v_2 < int(0) {
-				/*line tool.ergo:198:20*/ v_1 = n.Name
-				/*line tool.ergo:198:20*/ goto inl
-				/*line tool.ergo:198:20*/
-			} else {
-				/*line tool.ergo:198:20*/ v_1 = (r.Nodes[v_2].Name + "." + n.Name)
-				/*line tool.ergo:198:20*/ goto inl
-				/*line tool.ergo:198:20*/
-			}
-			/*line tool.ergo:198:20*/
-		}
-		/*line tool.ergo:198:20*/ inl:
-		/*line tool.ergo:198:20*/ _ = 0
-//line tool.ergo:198:9
-		v_3 := ergo__Append[string](t, v_1)
-//line tool.ergo:198:20
-		out = v_3
-		/*line tool.ergo:198:20*/
+	/*line tool.ergo:196:1*/ out := []string{}
+	/*line tool.ergo:197:1*/ for _, i := range ids {
+		/*line tool.ergo:198:2*/ out = append(out, r.NameOf(i))
 	}
-//line tool.ergo:200:2
-	return out
-	/*line tool.ergo:200:2*/
+	/*line tool.ergo:200:1*/ return out
 }
+
+//line tool.ergo:196
 
 //line tool.ergo:204:1
 type ergo__CycleOut struct {
@@ -7207,108 +7405,49 @@ type ergo__CycleOut struct {
 
 //line tool.ergo:206:1
 func cycles(env *ergo__Env, r codegraph__Rows, o ergo__Options) []string {
-//line tool.ergo:206:1
-	env.task.Check()
-//line tool.ergo:207:2
-	var out []ergo__CycleOut = []ergo__CycleOut{}
-//line tool.ergo:208:2
-//line tool.ergo:208:11
-	v := (r).Cycles(o.Level, o.Tests)
-//line tool.ergo:208:2
-	out = ergo.Reserve(out, len(v))
-	/*line tool.ergo:208:2*/ for _, v_1 := range v {
-		/*line tool.ergo:208:2*/ var c codegraph__Cycle = v_1
-//line tool.ergo:209:3
-		t := out
-//line tool.ergo:209:36
-		v_2 := names(r, c.Nodes)
-//line tool.ergo:209:3
-		t_1 := v_2
-//line tool.ergo:209:61
-		v_3 := names(r, c.Path)
-//line tool.ergo:209:3
-//line tool.ergo:209:9
-		v_4 := ergo__Append[ergo__CycleOut](t, ergo__CycleOut{Nodes: t_1, Path: v_3})
-//line tool.ergo:209:3
-		out = v_4
-//line tool.ergo:208:2
-		env.task.Check()
-		/*line tool.ergo:208:2*/
-	}
-//line tool.ergo:211:2
-	if o.Json {
-//line tool.ergo:212:3
-//line tool.ergo:212:13
-		v_7 := json__EncodeMono_i3749910856(env, struct {
-			/*line tool.ergo:212:13*/ Enc func(*ergo__Env, ergo__Writer, []ergo__CycleOut) (struct{}, error)
-			/*line tool.ergo:212:13*/ Dec func(*ergo__Env, ergo__Reader) ([]ergo__CycleOut, error)
-			/*line tool.ergo:212:13*/ Direct0 func(*ergo__Env, json__text, []ergo__CycleOut) json__text
-			/*line tool.ergo:212:13*/ Read0 func(*ergo__Env, json__Reader_1) ([]ergo__CycleOut, error)
-			/*line tool.ergo:212:13*/ Read1 func(*ergo__Env, json__Stream) ([]ergo__CycleOut, error)
-			/*line tool.ergo:212:13*/ Field *struct {
-				/*line tool.ergo:212:13*/ Enc func(*ergo__Env, ergo__Writer, []ergo__CycleOut) (struct{}, error)
-				/*line tool.ergo:212:13*/ Dec func(*ergo__Env, ergo__Reader) ([]ergo__CycleOut, error)
-				/*line tool.ergo:212:13*/ Direct0 func(*ergo__Env, json__text, []ergo__CycleOut) json__text
-				/*line tool.ergo:212:13*/ Read0 func(*ergo__Env, json__Reader_1) ([]ergo__CycleOut, error)
-				/*line tool.ergo:212:13*/ Read1 func(*ergo__Env, json__Stream) ([]ergo__CycleOut, error)
-				/*line tool.ergo:212:13*/ Absent func([]ergo__CycleOut) bool
-				/*line tool.ergo:212:13*/ Empty []ergo__CycleOut
-				/*line tool.ergo:212:13*/
+	/*line tool.ergo:206:1*/ env.task.Check()
+	/*line tool.ergo:207:1*/ out := []ergo__CycleOut{}
+	/*line tool.ergo:208:1*/ pc := 1024
+	/*line tool.ergo:208:1*/ for _, c := range r.Cycles(o.Level, o.Tests) {
+		/*line tool.ergo:209:2*/ out = append(out, ergo__CycleOut{Nodes: names(r, c.Nodes), Path: names(r, c.Path)})
+		/*line tool.ergo:208:1*/ {
+			/*line tool.ergo:208:1*/ pc -= 1
+			/*line tool.ergo:208:1*/ if pc == 0 {
+				/*line tool.ergo:208:1*/ pc = 1024
+				/*line tool.ergo:208:1*/ env.task.Check()
 			}
-			/*line tool.ergo:212:13*/
-		}{Enc: func(e *ergo__Env, w ergo__Writer, v_5 []ergo__CycleOut) (struct{}, error) {
-			/*line tool.ergo:212:13*/ ergo__EncodeSlice_9(e, w, v_5)
-			/*line tool.ergo:212:13*/ return struct{}{}, nil
-			/*line tool.ergo:212:13*/
-		}, Dec: func(e_1 *ergo__Env, r_1 ergo__Reader) ([]ergo__CycleOut, error) {
-			/*line tool.ergo:212:13*/ x, err := ergo__DecodeSlice_9(e_1, r_1)
-			/*line tool.ergo:212:13*/ if err != nil {
-				/*line tool.ergo:212:13*/ return *new([]ergo__CycleOut), err
-				/*line tool.ergo:212:13*/
+		}
+	}
+	/*line tool.ergo:211:1*/ if o.Json {
+		/*line tool.ergo:212:12*/ v_2 := json__EncodeMono_i3749910856(env, ergo__Witness, json__Codec[[]ergo__CycleOut]{MaxBytes: 1099511627776, MaxDepth: 16}, out)
+		/*line tool.ergo:212:2*/ return ok(v_2 + "\n")
+	}
+	/*line tool.ergo:214:1*/ var b_1 ergo.StrBuf
+	/*line tool.ergo:214:1*/ ergo.StrSet(&b_1, "")
+	/*line tool.ergo:215:1*/ pc_1 := 1024
+	/*line tool.ergo:215:1*/ for _, c_1 := range out {
+		/*line tool.ergo:216:2*/ part := ergo.StringsJoin(c_1.Path, " -> ")
+		/*line tool.ergo:216:2*/ part_1 := "\n"
+		/*line tool.ergo:216:2*/ ergo.StrCat(&b_1, part)
+		/*line tool.ergo:216:2*/ ergo.StrCat(&b_1, part_1)
+		/*line tool.ergo:215:1*/ {
+			/*line tool.ergo:215:1*/ pc_1 -= 1
+			/*line tool.ergo:215:1*/ if pc_1 == 0 {
+				/*line tool.ergo:215:1*/ pc_1 = 1024
+				/*line tool.ergo:215:1*/ env.task.Check()
 			}
-			/*line tool.ergo:212:13*/ return x, nil
-			/*line tool.ergo:212:13*/
-		}, Direct0: ergo__WriteSlice_9, Read0: ergo__ReadSlice_9, Read1: ergo__ReadSlice_24, Field: nil}, json__Codec[[]ergo__CycleOut]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, out)
-//line tool.ergo:212:3
-//line tool.ergo:212:10
-		v_8 := ok((v_7 + "\n"))
-//line tool.ergo:212:3
-		return v_8
-		/*line tool.ergo:212:3*/
+		}
 	}
-//line tool.ergo:214:2
-	var b_1 string = ""
-//line tool.ergo:215:2
-	for _, v_9 := range out {
-		/*line tool.ergo:215:2*/ var c_1 ergo__CycleOut = v_9
-//line tool.ergo:216:3
-		t_2 := b_1
-//line tool.ergo:216:11
-		v_10 := ergo.StringsJoin(c_1.Path, " -> ")
-//line tool.ergo:216:3
-		b_1 = ((t_2 + v_10) + "\n")
-//line tool.ergo:215:2
-		env.task.Check()
-		/*line tool.ergo:215:2*/
-	}
-//line tool.ergo:218:2
-	var v_11 string
-//line tool.ergo:218:5
-	if len(out) == int(0) {
-//line tool.ergo:218:24
-		v_11 = "no cycle\n"
-		/*line tool.ergo:218:24*/
+	/*line tool.ergo:218:4*/ var if12 string
+	/*line tool.ergo:218:4*/ if len(out) == 0 {
+		/*line tool.ergo:218:23*/ if12 = "no cycle\n"
 	} else {
-//line tool.ergo:218:46
-		v_11 = b_1
-		/*line tool.ergo:218:46*/
+		/*line tool.ergo:218:45*/ if12 = ergo.StrGet(&b_1)
 	}
-//line tool.ergo:218:2
-	v_12 := ok(v_11)
-//line tool.ergo:218:46
-	return v_12
-	/*line tool.ergo:218:46*/
+	/*line tool.ergo:218:1*/ return ok(if12)
 }
+
+//line tool.ergo:207
 
 //line tool.ergo:222:1
 type ergo__StepOut struct {
@@ -7320,90 +7459,26 @@ type ergo__StepOut struct {
 
 //line tool.ergo:224:1
 func stepsOut(r codegraph__Rows, steps []codegraph__Step) []ergo__StepOut {
-//line tool.ergo:225:2
-	var out []ergo__StepOut = []ergo__StepOut{}
-//line tool.ergo:226:2
-	out = ergo.Reserve(out, len(steps))
-	/*line tool.ergo:226:2*/ for _, v := range steps {
-		/*line tool.ergo:226:2*/ var s codegraph__Step = v
-//line tool.ergo:227:3
-		t := out
-		/*line tool.ergo:227:3*/ t_1 := s.Kind
-//line tool.ergo:227:48
-		var v_1 string
-		/*line tool.ergo:227:48*/ {
-			/*line tool.ergo:227:48*/ var id int = s.From
-			/*line tool.ergo:227:48*/ var n codegraph__NodeRow = r.Nodes[id]
-			/*line tool.ergo:227:48*/ if n.Kind != "decl" {
-				/*line tool.ergo:227:48*/ v_1 = n.Name
-				/*line tool.ergo:227:48*/ goto inl
-				/*line tool.ergo:227:48*/
-			}
-			/*line tool.ergo:227:48*/ v_2 := (r).packageOf(id)
-			/*line tool.ergo:227:48*/ if v_2 < int(0) {
-				/*line tool.ergo:227:48*/ v_1 = n.Name
-				/*line tool.ergo:227:48*/ goto inl
-				/*line tool.ergo:227:48*/
-			} else {
-				/*line tool.ergo:227:48*/ v_1 = (r.Nodes[v_2].Name + "." + n.Name)
-				/*line tool.ergo:227:48*/ goto inl
-				/*line tool.ergo:227:48*/
-			}
-			/*line tool.ergo:227:48*/
-		}
-		/*line tool.ergo:227:48*/ inl:
-		/*line tool.ergo:227:48*/ _ = 0
-		/*line tool.ergo:227:48*/ t_2 := v_1
-//line tool.ergo:227:81
-		var v_3 string
-		/*line tool.ergo:227:81*/ {
-			/*line tool.ergo:227:81*/ var id_1 int = s.To
-			/*line tool.ergo:227:81*/ var n_1 codegraph__NodeRow = r.Nodes[id_1]
-			/*line tool.ergo:227:81*/ if n_1.Kind != "decl" {
-				/*line tool.ergo:227:81*/ v_3 = n_1.Name
-				/*line tool.ergo:227:81*/ goto inl_1
-				/*line tool.ergo:227:81*/
-			}
-			/*line tool.ergo:227:81*/ v_4 := (r).packageOf(id_1)
-			/*line tool.ergo:227:81*/ if v_4 < int(0) {
-				/*line tool.ergo:227:81*/ v_3 = n_1.Name
-				/*line tool.ergo:227:81*/ goto inl_1
-				/*line tool.ergo:227:81*/
-			} else {
-				/*line tool.ergo:227:81*/ v_3 = (r.Nodes[v_4].Name + "." + n_1.Name)
-				/*line tool.ergo:227:81*/ goto inl_1
-				/*line tool.ergo:227:81*/
-			}
-			/*line tool.ergo:227:81*/
-		}
-		/*line tool.ergo:227:81*/ inl_1:
-		/*line tool.ergo:227:81*/ _ = 0
-//line tool.ergo:227:9
-		v_5 := ergo__Append[ergo__StepOut](t, ergo__StepOut{Kind: t_1, From: t_2, To: v_3})
-//line tool.ergo:227:81
-		out = v_5
-		/*line tool.ergo:227:81*/
+	/*line tool.ergo:225:1*/ out := []ergo__StepOut{}
+	/*line tool.ergo:226:1*/ for _, s := range steps {
+		/*line tool.ergo:227:2*/ out = append(out, ergo__StepOut{Kind: s.Kind, From: r.NameOf(s.From), To: r.NameOf(s.To)})
 	}
-//line tool.ergo:229:2
-	return out
-	/*line tool.ergo:229:2*/
+	/*line tool.ergo:229:1*/ return out
 }
+
+//line tool.ergo:225
 
 //line tool.ergo:232:1
 func stepsText(steps []ergo__StepOut) string {
-//line tool.ergo:233:2
-	var b string = ""
-//line tool.ergo:234:2
-	for _, v := range steps {
-		/*line tool.ergo:234:2*/ var s ergo__StepOut = v
-//line tool.ergo:235:3
-		b = (b + (s.From + " " + s.Kind + " " + s.To + "\n"))
-		/*line tool.ergo:235:3*/
+	/*line tool.ergo:233:1*/ var b_1 ergo.StrBuf
+	/*line tool.ergo:233:1*/ ergo.StrSet(&b_1, "")
+	/*line tool.ergo:234:1*/ for _, s := range steps {
+		/*line tool.ergo:235:2*/ ergo.StrCat(&b_1, s.From+" "+s.Kind+" "+s.To+"\n")
 	}
-//line tool.ergo:237:2
-	return b
-	/*line tool.ergo:237:2*/
+	/*line tool.ergo:237:1*/ return ergo.StrGet(&b_1)
 }
+
+//line tool.ergo:233
 
 //line tool.ergo:242:1
 type ergo__Missing struct {
@@ -7419,158 +7494,63 @@ func (e ergo__Missing) Error() string {
 
 //line tool.ergo:245:1
 func one(r codegraph__Rows, a string) (int, error) {
-//line tool.ergo:246:2
-//line tool.ergo:246:14
-	v := (r).Find(a)
-//line tool.ergo:246:2
-//line tool.ergo:247:2
-	if len(v) == int(0) {
-//line tool.ergo:248:3
-		return 0, ergo__Missing{Out: []string{"1", "", ("ergo graph: no node is named " + a + "\n")}}
-		/*line tool.ergo:248:3*/
+	/*line tool.ergo:245:1*/ var res ergoFlat[int, ergo__Missing]
+	/*line tool.ergo:245:1*/ if oneFlat(r, a, &res) {
+		/*line tool.ergo:245:1*/ return 0, res.Err
 	}
-//line tool.ergo:250:2
-	if len(v) > int(1) {
-//line tool.ergo:251:3
-		return 0, ergo__Missing{Out: []string{"1", "", ("ergo graph: " + string(strconv.AppendInt(make([]byte, 0, 20), int64(len(v)), 10)) + " nodes are named " + a + "\n")}}
-		/*line tool.ergo:251:3*/
-	}
-//line tool.ergo:253:2
-	return /*line tool.ergo:253:2*/ v[int(0)], nil
-	/*line tool.ergo:253:2*/
+	/*line tool.ergo:254:1*/ return res.Val, nil
 }
+
+//line tool.ergo:246
 
 //line tool.ergo:256:1
 func why(env *ergo__Env, r codegraph__Rows, o ergo__Options, a string, b string) []string {
-//line tool.ergo:256:1
-	env.task.Check()
-//line tool.ergo:257:2
-//line tool.ergo:257:10
-	v, err := one(r, a)
-//line tool.ergo:257:2
-	if err != nil {
-		/*line tool.ergo:257:2*/ switch caught := err.(type) {
-		/*line tool.ergo:257:2*/ case ergo__Missing:
-			/*line tool.ergo:257:2*/ m := caught
-//line tool.ergo:259:3
-			return m.Out
-			/*line tool.ergo:259:3*/
-		default:
-			/*line tool.ergo:259:3*/ _ = caught
-			/*line tool.ergo:259:3*/ panic(err)
-			/*line tool.ergo:259:3*/
-		}
-		/*line tool.ergo:259:3*/
+	/*line tool.ergo:256:1*/ env.task.Check()
+	/*line tool.ergo:257:9*/ var res ergoFlat[int, ergo__Missing]
+	/*line tool.ergo:257:19*/ caught := 0
+	/*line tool.ergo:257:19*/ if oneFlat(r, a, &res) {
+		/*line tool.ergo:258:1*/ m := res.Err
+		/*line tool.ergo:259:2*/ return m.Out
+	} else {
+		/*line tool.ergo:260:1*/ caught = res.Val
 	}
-//line tool.ergo:261:2
-//line tool.ergo:261:10
-	v_1, err_1 := one(r, b)
-//line tool.ergo:261:2
-	if err_1 != nil {
-		/*line tool.ergo:261:2*/ switch caught_1 := err_1.(type) {
-		/*line tool.ergo:261:2*/ case ergo__Missing:
-			/*line tool.ergo:261:2*/ m_1 := caught_1
-//line tool.ergo:263:3
-			return m_1.Out
-			/*line tool.ergo:263:3*/
-		default:
-			/*line tool.ergo:263:3*/ _ = caught_1
-			/*line tool.ergo:263:3*/ panic(err_1)
-			/*line tool.ergo:263:3*/
-		}
-		/*line tool.ergo:263:3*/
+	/*line tool.ergo:257:1*/ x := caught
+	/*line tool.ergo:261:9*/ var res_1 ergoFlat[int, ergo__Missing]
+	/*line tool.ergo:261:19*/ caught_1 := 0
+	/*line tool.ergo:261:19*/ if oneFlat(r, b, &res_1) {
+		/*line tool.ergo:262:1*/ m_1 := res_1.Err
+		/*line tool.ergo:263:2*/ return m_1.Out
+	} else {
+		/*line tool.ergo:264:1*/ caught_1 = res_1.Val
 	}
-//line tool.ergo:265:2
-//line tool.ergo:265:8
-	v_2 := (r).Why(v, v_1)
-//line tool.ergo:265:2
-	s := v_2
-	/*line tool.ergo:265:2*/ switch s.tag {
-	/*line tool.ergo:265:2*/ case 0:
-		/*line tool.ergo:265:2*/ w := s.as0()
-//line tool.ergo:267:3
-//line tool.ergo:267:15
-		v_3 := stepsOut(r, w.Value)
-//line tool.ergo:267:3
-//line tool.ergo:268:3
-		if o.Json {
-//line tool.ergo:269:4
-//line tool.ergo:269:14
-			v_6 := json__EncodeMono_i1577938236(env, struct {
-				/*line tool.ergo:269:14*/ Enc func(*ergo__Env, ergo__Writer, []ergo__StepOut) (struct{}, error)
-				/*line tool.ergo:269:14*/ Dec func(*ergo__Env, ergo__Reader) ([]ergo__StepOut, error)
-				/*line tool.ergo:269:14*/ Direct0 func(*ergo__Env, json__text, []ergo__StepOut) json__text
-				/*line tool.ergo:269:14*/ Read0 func(*ergo__Env, json__Reader_1) ([]ergo__StepOut, error)
-				/*line tool.ergo:269:14*/ Read1 func(*ergo__Env, json__Stream) ([]ergo__StepOut, error)
-				/*line tool.ergo:269:14*/ Field *struct {
-					/*line tool.ergo:269:14*/ Enc func(*ergo__Env, ergo__Writer, []ergo__StepOut) (struct{}, error)
-					/*line tool.ergo:269:14*/ Dec func(*ergo__Env, ergo__Reader) ([]ergo__StepOut, error)
-					/*line tool.ergo:269:14*/ Direct0 func(*ergo__Env, json__text, []ergo__StepOut) json__text
-					/*line tool.ergo:269:14*/ Read0 func(*ergo__Env, json__Reader_1) ([]ergo__StepOut, error)
-					/*line tool.ergo:269:14*/ Read1 func(*ergo__Env, json__Stream) ([]ergo__StepOut, error)
-					/*line tool.ergo:269:14*/ Absent func([]ergo__StepOut) bool
-					/*line tool.ergo:269:14*/ Empty []ergo__StepOut
-					/*line tool.ergo:269:14*/
-				}
-				/*line tool.ergo:269:14*/
-			}{Enc: func(e *ergo__Env, w_1 ergo__Writer, v_4 []ergo__StepOut) (struct{}, error) {
-				/*line tool.ergo:269:14*/ ergo__EncodeSlice_13(e, w_1, v_4)
-				/*line tool.ergo:269:14*/ return struct{}{}, nil
-				/*line tool.ergo:269:14*/
-			}, Dec: func(e_1 *ergo__Env, r_1 ergo__Reader) ([]ergo__StepOut, error) {
-				/*line tool.ergo:269:14*/ x, err_2 := ergo__DecodeSlice_13(e_1, r_1)
-				/*line tool.ergo:269:14*/ if err_2 != nil {
-					/*line tool.ergo:269:14*/ return *new([]ergo__StepOut), err_2
-					/*line tool.ergo:269:14*/
-				}
-				/*line tool.ergo:269:14*/ return x, nil
-				/*line tool.ergo:269:14*/
-			}, Direct0: ergo__WriteSlice_13, Read0: ergo__ReadSlice_13, Read1: ergo__ReadSlice_28, Field: nil}, json__Codec[[]ergo__StepOut]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, v_3)
-//line tool.ergo:269:4
-//line tool.ergo:269:11
-			v_7 := ok((v_6 + "\n"))
-//line tool.ergo:269:4
-			return v_7
-			/*line tool.ergo:269:4*/
+	/*line tool.ergo:261:1*/ y := caught_1
+	/*line tool.ergo:265:1*/ s13 := r.Why(x, y)
+	/*line tool.ergo:265:1*/ switch s13.tag {
+	case uint8(0):
+		/*line tool.ergo:266:1*/ w := s13.as0()
+		/*line tool.ergo:267:2*/ steps := stepsOut(r, w.Value)
+		/*line tool.ergo:268:2*/ if o.Json {
+			/*line tool.ergo:269:13*/ v_2 := json__EncodeMono_i1577938236(env, ergo__Witness_1, json__Codec[[]ergo__StepOut]{MaxBytes: 1099511627776, MaxDepth: 16}, steps)
+			/*line tool.ergo:269:3*/ return ok(v_2 + "\n")
 		}
-//line tool.ergo:271:3
-		var v_8 string
-//line tool.ergo:271:6
-		if len(v_3) == int(0) {
-//line tool.ergo:271:27
-			v_8 = (a + " is " + b + "\n")
-			/*line tool.ergo:271:27*/
+		/*line tool.ergo:271:5*/ var if17 string
+		/*line tool.ergo:271:5*/ if len(steps) == 0 {
+			/*line tool.ergo:271:26*/ if17 = a + " is " + b + "\n"
 		} else {
-//line tool.ergo:271:53
-			v_9 := stepsText(v_3)
-			/*line tool.ergo:271:53*/ v_8 = v_9
-			/*line tool.ergo:271:53*/
+			/*line tool.ergo:271:52*/ if17 = stepsText(steps)
 		}
-//line tool.ergo:271:3
-		v_10 := ok(v_8)
-//line tool.ergo:271:53
-		return v_10
-		/*line tool.ergo:271:53*/
-	case 1:
-//line tool.ergo:273:3
-		if o.Json {
-//line tool.ergo:274:4
-//line tool.ergo:274:11
-			v_11 := ok("null\n")
-//line tool.ergo:274:4
-			return v_11
-			/*line tool.ergo:274:4*/
+		/*line tool.ergo:271:2*/ return ok(if17)
+	case uint8(1):
+		/*line tool.ergo:273:2*/ if o.Json {
+			/*line tool.ergo:274:3*/ return []string{"0", "null\n", ""}
 		}
-//line tool.ergo:276:3
-		v_12 := ok((a + " does not depend on " + b + "\n"))
-		/*line tool.ergo:276:3*/ return v_12
-		/*line tool.ergo:276:3*/
+		/*line tool.ergo:276:2*/ return ok(a + " does not depend on " + b + "\n")
 	default:
-		/*line tool.ergo:276:3*/ panic("ergo: defect: no case of the match at 265:2 matched")
-		/*line tool.ergo:276:3*/
+		/*line tool.ergo:277:1*/ panic("ergo: defect: no case of the match at 265:2 matched")
 	}
-	/*line tool.ergo:276:3*/
 }
+
+//line tool.ergo:257
 
 //line tool.ergo:282:1
 type ergo__ReachedOut struct {
@@ -7582,170 +7562,99 @@ type ergo__ReachedOut struct {
 
 //line tool.ergo:284:1
 func affected(env *ergo__Env, r codegraph__Rows, o ergo__Options, changed []int) []string {
-//line tool.ergo:284:1
-	env.task.Check()
-//line tool.ergo:285:2
-	var out []ergo__ReachedOut = []ergo__ReachedOut{}
-//line tool.ergo:286:2
-//line tool.ergo:286:11
-	v := (r).Affected(changed)
-//line tool.ergo:286:2
-	out = ergo.Reserve(out, len(v))
-	/*line tool.ergo:286:2*/ for _, v_1 := range v {
-		/*line tool.ergo:286:2*/ var x codegraph__Reached = v_1
-//line tool.ergo:287:3
-		t := out
-//line tool.ergo:287:37
-		var v_2 string
-		/*line tool.ergo:287:37*/ {
-			/*line tool.ergo:287:37*/ var id int = x.Node
-			/*line tool.ergo:287:37*/ var n codegraph__NodeRow = r.Nodes[id]
-			/*line tool.ergo:287:37*/ if n.Kind != "decl" {
-				/*line tool.ergo:287:37*/ v_2 = n.Name
-				/*line tool.ergo:287:37*/ goto inl
-				/*line tool.ergo:287:37*/
+	/*line tool.ergo:284:1*/ env.task.Check()
+	/*line tool.ergo:285:1*/ out := []ergo__ReachedOut{}
+	/*line tool.ergo:286:1*/ pc := 1024
+	/*line tool.ergo:286:1*/ for _, x := range r.Affected(changed) {
+		/*line tool.ergo:287:36*/ var arg string
+		/*line tool.ergo:287:36*/ {
+			/*line tool.ergo:287:53*/ p0_inl0 := r
+			/*line tool.ergo:287:58*/ p1_inl0 := x.Node
+			/*line tool.ergo:287:36*/ n_inl0 := p0_inl0.Nodes[p1_inl0]
+			/*line tool.ergo:287:36*/ if n_inl0.Kind != "decl" {
+				/*line tool.ergo:287:36*/ arg = n_inl0.Name
+				/*line tool.ergo:287:36*/ goto inl0
 			}
-			/*line tool.ergo:287:37*/ v_3 := (r).packageOf(id)
-			/*line tool.ergo:287:37*/ if v_3 < int(0) {
-				/*line tool.ergo:287:37*/ v_2 = n.Name
-				/*line tool.ergo:287:37*/ goto inl
-				/*line tool.ergo:287:37*/
+			/*line tool.ergo:287:36*/ p_inl0 := p0_inl0.packageOf(p1_inl0)
+			/*line tool.ergo:287:36*/ if p_inl0 < 0 {
+				/*line tool.ergo:287:36*/ arg = n_inl0.Name
+				/*line tool.ergo:287:36*/ goto inl0
 			} else {
-				/*line tool.ergo:287:37*/ v_2 = (r.Nodes[v_3].Name + "." + n.Name)
-				/*line tool.ergo:287:37*/ goto inl
-				/*line tool.ergo:287:37*/
+				/*line tool.ergo:287:36*/ arg = p0_inl0.Nodes[p_inl0].Name + "." + n_inl0.Name
+				/*line tool.ergo:287:36*/ goto inl0
 			}
-			/*line tool.ergo:287:37*/
 		}
-		/*line tool.ergo:287:37*/ inl:
-		/*line tool.ergo:287:37*/ _ = 0
-		/*line tool.ergo:287:37*/ t_1 := v_2
-		/*line tool.ergo:287:37*/ t_2 := x.By.Kind
-		/*line tool.ergo:287:37*/ var v_4 string
-//line tool.ergo:287:87
-		if x.By.Kind == "" {
-//line tool.ergo:287:108
-			v_4 = ""
-			/*line tool.ergo:287:108*/
+		/*line tool.ergo:287:36*/ inl0:
+		/*line tool.ergo:287:36*/ {
+		}
+		/*line tool.ergo:287:76*/ arg_1 := x.By.Kind
+		/*line tool.ergo:287:86*/ var if6 string
+		/*line tool.ergo:287:86*/ if x.By.Kind == "" {
+			/*line tool.ergo:287:107*/ if6 = ""
 		} else {
-//line tool.ergo:287:120
-//line tool.ergo:287:120
-			var v_5 string
-			/*line tool.ergo:287:120*/ {
-				/*line tool.ergo:287:120*/ var id_1 int = x.By.To
-				/*line tool.ergo:287:120*/ var n_1 codegraph__NodeRow = r.Nodes[id_1]
-				/*line tool.ergo:287:120*/ if n_1.Kind != "decl" {
-					/*line tool.ergo:287:120*/ v_5 = n_1.Name
-					/*line tool.ergo:287:120*/ goto inl_1
-					/*line tool.ergo:287:120*/
+			/*line tool.ergo:287:119*/ {
+				/*line tool.ergo:287:136*/ p0_inl1 := r
+				/*line tool.ergo:287:144*/ p1_inl1 := x.By.To
+				/*line tool.ergo:287:119*/ n_inl1 := p0_inl1.Nodes[p1_inl1]
+				/*line tool.ergo:287:119*/ if n_inl1.Kind != "decl" {
+					/*line tool.ergo:287:119*/ if6 = n_inl1.Name
+					/*line tool.ergo:287:119*/ goto inl1
 				}
-				/*line tool.ergo:287:120*/ v_6 := (r).packageOf(id_1)
-				/*line tool.ergo:287:120*/ if v_6 < int(0) {
-					/*line tool.ergo:287:120*/ v_5 = n_1.Name
-					/*line tool.ergo:287:120*/ goto inl_1
-					/*line tool.ergo:287:120*/
+				/*line tool.ergo:287:119*/ p_inl1 := p0_inl1.packageOf(p1_inl1)
+				/*line tool.ergo:287:119*/ if p_inl1 < 0 {
+					/*line tool.ergo:287:119*/ if6 = n_inl1.Name
+					/*line tool.ergo:287:119*/ goto inl1
 				} else {
-					/*line tool.ergo:287:120*/ v_5 = (r.Nodes[v_6].Name + "." + n_1.Name)
-					/*line tool.ergo:287:120*/ goto inl_1
-					/*line tool.ergo:287:120*/
+					/*line tool.ergo:287:119*/ if6 = p0_inl1.Nodes[p_inl1].Name + "." + n_inl1.Name
+					/*line tool.ergo:287:119*/ goto inl1
 				}
-				/*line tool.ergo:287:120*/
 			}
-			/*line tool.ergo:287:120*/ inl_1:
-			/*line tool.ergo:287:120*/ _ = 0
-			/*line tool.ergo:287:120*/ v_4 = v_5
-			/*line tool.ergo:287:120*/
+			/*line tool.ergo:287:119*/ inl1:
+			/*line tool.ergo:287:119*/ {
+			}
 		}
-//line tool.ergo:287:9
-		v_7 := ergo__Append[ergo__ReachedOut](t, ergo__ReachedOut{Node: t_1, Kind: t_2, By: v_4})
-//line tool.ergo:287:120
-		out = v_7
-//line tool.ergo:286:2
-		env.task.Check()
-		/*line tool.ergo:286:2*/
-	}
-//line tool.ergo:289:2
-	if o.Json {
-//line tool.ergo:290:3
-//line tool.ergo:290:13
-		v_10 := json__EncodeMono_i4029314156(env, struct {
-			/*line tool.ergo:290:13*/ Enc func(*ergo__Env, ergo__Writer, []ergo__ReachedOut) (struct{}, error)
-			/*line tool.ergo:290:13*/ Dec func(*ergo__Env, ergo__Reader) ([]ergo__ReachedOut, error)
-			/*line tool.ergo:290:13*/ Direct0 func(*ergo__Env, json__text, []ergo__ReachedOut) json__text
-			/*line tool.ergo:290:13*/ Read0 func(*ergo__Env, json__Reader_1) ([]ergo__ReachedOut, error)
-			/*line tool.ergo:290:13*/ Read1 func(*ergo__Env, json__Stream) ([]ergo__ReachedOut, error)
-			/*line tool.ergo:290:13*/ Field *struct {
-				/*line tool.ergo:290:13*/ Enc func(*ergo__Env, ergo__Writer, []ergo__ReachedOut) (struct{}, error)
-				/*line tool.ergo:290:13*/ Dec func(*ergo__Env, ergo__Reader) ([]ergo__ReachedOut, error)
-				/*line tool.ergo:290:13*/ Direct0 func(*ergo__Env, json__text, []ergo__ReachedOut) json__text
-				/*line tool.ergo:290:13*/ Read0 func(*ergo__Env, json__Reader_1) ([]ergo__ReachedOut, error)
-				/*line tool.ergo:290:13*/ Read1 func(*ergo__Env, json__Stream) ([]ergo__ReachedOut, error)
-				/*line tool.ergo:290:13*/ Absent func([]ergo__ReachedOut) bool
-				/*line tool.ergo:290:13*/ Empty []ergo__ReachedOut
-				/*line tool.ergo:290:13*/
+		/*line tool.ergo:287:2*/ out = append(out, ergo__ReachedOut{Node: arg, Kind: arg_1, By: if6})
+		/*line tool.ergo:287:148*/ {
+			/*line tool.ergo:286:1*/ pc -= 1
+			/*line tool.ergo:287:148*/ if pc == 0 {
+				/*line tool.ergo:286:1*/ pc = 1024
+				/*line tool.ergo:286:1*/ env.task.Check()
 			}
-			/*line tool.ergo:290:13*/
-		}{Enc: func(e *ergo__Env, w ergo__Writer, v_8 []ergo__ReachedOut) (struct{}, error) {
-			/*line tool.ergo:290:13*/ ergo__EncodeSlice_12(e, w, v_8)
-			/*line tool.ergo:290:13*/ return struct{}{}, nil
-			/*line tool.ergo:290:13*/
-		}, Dec: func(e_1 *ergo__Env, r_1 ergo__Reader) ([]ergo__ReachedOut, error) {
-			/*line tool.ergo:290:13*/ x_1, err := ergo__DecodeSlice_12(e_1, r_1)
-			/*line tool.ergo:290:13*/ if err != nil {
-				/*line tool.ergo:290:13*/ return *new([]ergo__ReachedOut), err
-				/*line tool.ergo:290:13*/
-			}
-			/*line tool.ergo:290:13*/ return x_1, nil
-			/*line tool.ergo:290:13*/
-		}, Direct0: ergo__WriteSlice_12, Read0: ergo__ReadSlice_12, Read1: ergo__ReadSlice_27, Field: nil}, json__Codec[[]ergo__ReachedOut]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, out)
-//line tool.ergo:290:3
-//line tool.ergo:290:10
-		v_11 := ok((v_10 + "\n"))
-//line tool.ergo:290:3
-		return v_11
-		/*line tool.ergo:290:3*/
+		}
 	}
-//line tool.ergo:292:2
-	var b_1 string = ""
-//line tool.ergo:293:2
-	for _, v_12 := range out {
-		/*line tool.ergo:293:2*/ var x_2 ergo__ReachedOut = v_12
-//line tool.ergo:294:3
-		t_3 := b_1
-		/*line tool.ergo:294:3*/ var v_13 string
-//line tool.ergo:294:12
-		if x_2.Kind == "" {
-//line tool.ergo:294:30
-			v_13 = (x_2.Node + " changed\n")
-			/*line tool.ergo:294:30*/
+	/*line tool.ergo:289:1*/ if o.Json {
+		/*line tool.ergo:290:12*/ v_2 := json__EncodeMono_i4029314156(env, ergo__Witness_2, json__Codec[[]ergo__ReachedOut]{MaxBytes: 1099511627776, MaxDepth: 16}, out)
+		/*line tool.ergo:290:2*/ return ok(v_2 + "\n")
+	}
+	/*line tool.ergo:292:1*/ var b_1 ergo.StrBuf
+	/*line tool.ergo:292:1*/ ergo.StrSet(&b_1, "")
+	/*line tool.ergo:293:1*/ pc_1 := 1024
+	/*line tool.ergo:293:1*/ for _, x_1 := range out {
+		/*line tool.ergo:294:11*/ var if13 string
+		/*line tool.ergo:294:11*/ if x_1.Kind == "" {
+			/*line tool.ergo:294:29*/ if13 = x_1.Node + " changed\n"
 		} else {
-//line tool.ergo:294:61
-			v_13 = (x_2.Node + " " + x_2.Kind + " " + x_2.By + "\n")
-			/*line tool.ergo:294:61*/
+			/*line tool.ergo:294:60*/ if13 = x_1.Node + " " + x_1.Kind + " " + x_1.By + "\n"
 		}
-		/*line tool.ergo:294:61*/ b_1 = (t_3 + v_13)
-//line tool.ergo:293:2
-		env.task.Check()
-		/*line tool.ergo:293:2*/
+		/*line tool.ergo:294:2*/ ergo.StrCat(&b_1, if13)
+		/*line tool.ergo:294:92*/ {
+			/*line tool.ergo:293:1*/ pc_1 -= 1
+			/*line tool.ergo:294:92*/ if pc_1 == 0 {
+				/*line tool.ergo:293:1*/ pc_1 = 1024
+				/*line tool.ergo:293:1*/ env.task.Check()
+			}
+		}
 	}
-//line tool.ergo:296:2
-	var v_14 string
-//line tool.ergo:296:5
-	if len(out) == int(0) {
-//line tool.ergo:296:24
-		v_14 = "nothing changed\n"
-		/*line tool.ergo:296:24*/
+	/*line tool.ergo:296:4*/ var if15 string
+	/*line tool.ergo:296:4*/ if len(out) == 0 {
+		/*line tool.ergo:296:23*/ if15 = "nothing changed\n"
 	} else {
-//line tool.ergo:296:53
-		v_14 = b_1
-		/*line tool.ergo:296:53*/
+		/*line tool.ergo:296:52*/ if15 = ergo.StrGet(&b_1)
 	}
-//line tool.ergo:296:2
-	v_15 := ok(v_14)
-//line tool.ergo:296:53
-	return v_15
-	/*line tool.ergo:296:53*/
+	/*line tool.ergo:296:1*/ return ok(if15)
 }
+
+//line tool.ergo:285
 
 //line tool.ergo:302:1
 type ergo__HiddenOut struct {
@@ -7759,320 +7668,192 @@ type ergo__HiddenOut struct {
 
 //line tool.ergo:304:1
 func hidden(env *ergo__Env, r codegraph__Rows, o ergo__Options) []string {
-//line tool.ergo:304:1
-	env.task.Check()
-//line tool.ergo:305:2
-	var out []ergo__HiddenOut = []ergo__HiddenOut{}
-//line tool.ergo:306:2
-//line tool.ergo:306:11
-	v := (r).Hidden()
-//line tool.ergo:306:2
-	out = ergo.Reserve(out, len(v))
-	/*line tool.ergo:306:2*/ for _, v_1 := range v {
-		/*line tool.ergo:306:2*/ var h codegraph__HiddenUse = v_1
-//line tool.ergo:307:3
-		t := out
-//line tool.ergo:307:36
-		var v_2 string
-		/*line tool.ergo:307:36*/ {
-			/*line tool.ergo:307:36*/ var id int = h.From
-			/*line tool.ergo:307:36*/ var n codegraph__NodeRow = r.Nodes[id]
-			/*line tool.ergo:307:36*/ if n.Kind != "decl" {
-				/*line tool.ergo:307:36*/ v_2 = n.Name
-				/*line tool.ergo:307:36*/ goto inl
-				/*line tool.ergo:307:36*/
+	/*line tool.ergo:304:1*/ env.task.Check()
+	/*line tool.ergo:305:1*/ out := []ergo__HiddenOut{}
+	/*line tool.ergo:306:1*/ pc := 1024
+	/*line tool.ergo:306:1*/ for _, h := range r.Hidden() {
+		/*line tool.ergo:307:35*/ var arg string
+		/*line tool.ergo:307:35*/ {
+			/*line tool.ergo:307:52*/ p0_inl0 := r
+			/*line tool.ergo:307:57*/ p1_inl0 := h.From
+			/*line tool.ergo:307:35*/ n_inl0 := p0_inl0.Nodes[p1_inl0]
+			/*line tool.ergo:307:35*/ if n_inl0.Kind != "decl" {
+				/*line tool.ergo:307:35*/ arg = n_inl0.Name
+				/*line tool.ergo:307:35*/ goto inl0
 			}
-			/*line tool.ergo:307:36*/ v_3 := (r).packageOf(id)
-			/*line tool.ergo:307:36*/ if v_3 < int(0) {
-				/*line tool.ergo:307:36*/ v_2 = n.Name
-				/*line tool.ergo:307:36*/ goto inl
-				/*line tool.ergo:307:36*/
+			/*line tool.ergo:307:35*/ p_inl0 := p0_inl0.packageOf(p1_inl0)
+			/*line tool.ergo:307:35*/ if p_inl0 < 0 {
+				/*line tool.ergo:307:35*/ arg = n_inl0.Name
+				/*line tool.ergo:307:35*/ goto inl0
 			} else {
-				/*line tool.ergo:307:36*/ v_2 = (r.Nodes[v_3].Name + "." + n.Name)
-				/*line tool.ergo:307:36*/ goto inl
-				/*line tool.ergo:307:36*/
+				/*line tool.ergo:307:35*/ arg = p0_inl0.Nodes[p_inl0].Name + "." + n_inl0.Name
+				/*line tool.ergo:307:35*/ goto inl0
 			}
-			/*line tool.ergo:307:36*/
 		}
-		/*line tool.ergo:307:36*/ inl:
-		/*line tool.ergo:307:36*/ _ = 0
-		/*line tool.ergo:307:36*/ t_1 := v_2
-//line tool.ergo:307:69
-		var v_4 string
-		/*line tool.ergo:307:69*/ {
-			/*line tool.ergo:307:69*/ var id_1 int = h.To
-			/*line tool.ergo:307:69*/ var n_1 codegraph__NodeRow = r.Nodes[id_1]
-			/*line tool.ergo:307:69*/ if n_1.Kind != "decl" {
-				/*line tool.ergo:307:69*/ v_4 = n_1.Name
-				/*line tool.ergo:307:69*/ goto inl_1
-				/*line tool.ergo:307:69*/
+		/*line tool.ergo:307:35*/ inl0:
+		/*line tool.ergo:307:35*/ {
+		}
+		/*line tool.ergo:307:68*/ var arg_1 string
+		/*line tool.ergo:307:68*/ {
+			/*line tool.ergo:307:85*/ p0_inl1 := r
+			/*line tool.ergo:307:90*/ p1_inl1 := h.To
+			/*line tool.ergo:307:68*/ n_inl1 := p0_inl1.Nodes[p1_inl1]
+			/*line tool.ergo:307:68*/ if n_inl1.Kind != "decl" {
+				/*line tool.ergo:307:68*/ arg_1 = n_inl1.Name
+				/*line tool.ergo:307:68*/ goto inl1
 			}
-			/*line tool.ergo:307:69*/ v_5 := (r).packageOf(id_1)
-			/*line tool.ergo:307:69*/ if v_5 < int(0) {
-				/*line tool.ergo:307:69*/ v_4 = n_1.Name
-				/*line tool.ergo:307:69*/ goto inl_1
-				/*line tool.ergo:307:69*/
+			/*line tool.ergo:307:68*/ p_inl1 := p0_inl1.packageOf(p1_inl1)
+			/*line tool.ergo:307:68*/ if p_inl1 < 0 {
+				/*line tool.ergo:307:68*/ arg_1 = n_inl1.Name
+				/*line tool.ergo:307:68*/ goto inl1
 			} else {
-				/*line tool.ergo:307:69*/ v_4 = (r.Nodes[v_5].Name + "." + n_1.Name)
-				/*line tool.ergo:307:69*/ goto inl_1
-				/*line tool.ergo:307:69*/
+				/*line tool.ergo:307:68*/ arg_1 = p0_inl1.Nodes[p_inl1].Name + "." + n_inl1.Name
+				/*line tool.ergo:307:68*/ goto inl1
 			}
-			/*line tool.ergo:307:69*/
 		}
-		/*line tool.ergo:307:69*/ inl_1:
-		/*line tool.ergo:307:69*/ _ = 0
-		/*line tool.ergo:307:69*/ t_2 := v_4
-//line tool.ergo:307:105
-		var v_6 string
-		/*line tool.ergo:307:105*/ {
-			/*line tool.ergo:307:105*/ var id_2 int = h.Package
-			/*line tool.ergo:307:105*/ var n_2 codegraph__NodeRow = r.Nodes[id_2]
-			/*line tool.ergo:307:105*/ if n_2.Kind != "decl" {
-				/*line tool.ergo:307:105*/ v_6 = n_2.Name
-				/*line tool.ergo:307:105*/ goto inl_2
-				/*line tool.ergo:307:105*/
+		/*line tool.ergo:307:68*/ inl1:
+		/*line tool.ergo:307:68*/ {
+		}
+		/*line tool.ergo:307:104*/ var arg_2 string
+		/*line tool.ergo:307:104*/ {
+			/*line tool.ergo:307:121*/ p0_inl2 := r
+			/*line tool.ergo:307:126*/ p1_inl2 := h.Package
+			/*line tool.ergo:307:104*/ n_inl2 := p0_inl2.Nodes[p1_inl2]
+			/*line tool.ergo:307:104*/ if n_inl2.Kind != "decl" {
+				/*line tool.ergo:307:104*/ arg_2 = n_inl2.Name
+				/*line tool.ergo:307:104*/ goto inl2
 			}
-			/*line tool.ergo:307:105*/ v_7 := (r).packageOf(id_2)
-			/*line tool.ergo:307:105*/ if v_7 < int(0) {
-				/*line tool.ergo:307:105*/ v_6 = n_2.Name
-				/*line tool.ergo:307:105*/ goto inl_2
-				/*line tool.ergo:307:105*/
+			/*line tool.ergo:307:104*/ p_inl2 := p0_inl2.packageOf(p1_inl2)
+			/*line tool.ergo:307:104*/ if p_inl2 < 0 {
+				/*line tool.ergo:307:104*/ arg_2 = n_inl2.Name
+				/*line tool.ergo:307:104*/ goto inl2
 			} else {
-				/*line tool.ergo:307:105*/ v_6 = (r.Nodes[v_7].Name + "." + n_2.Name)
-				/*line tool.ergo:307:105*/ goto inl_2
-				/*line tool.ergo:307:105*/
+				/*line tool.ergo:307:104*/ arg_2 = p0_inl2.Nodes[p_inl2].Name + "." + n_inl2.Name
+				/*line tool.ergo:307:104*/ goto inl2
 			}
-			/*line tool.ergo:307:105*/
 		}
-		/*line tool.ergo:307:105*/ inl_2:
-		/*line tool.ergo:307:105*/ _ = 0
-		/*line tool.ergo:307:105*/ t_3 := v_6
-		/*line tool.ergo:307:105*/ var v_8 string
-//line tool.ergo:307:142
-		if h.Via < int(0) {
-//line tool.ergo:307:157
-			v_8 = ""
-			/*line tool.ergo:307:157*/
+		/*line tool.ergo:307:104*/ inl2:
+		/*line tool.ergo:307:104*/ {
+		}
+		/*line tool.ergo:307:141*/ var if5 string
+		/*line tool.ergo:307:141*/ if h.Via < 0 {
+			/*line tool.ergo:307:156*/ if5 = ""
 		} else {
-//line tool.ergo:307:169
-//line tool.ergo:307:169
-			var v_9 string
-			/*line tool.ergo:307:169*/ {
-				/*line tool.ergo:307:169*/ var id_3 int = h.Via
-				/*line tool.ergo:307:169*/ var n_3 codegraph__NodeRow = r.Nodes[id_3]
-				/*line tool.ergo:307:169*/ if n_3.Kind != "decl" {
-					/*line tool.ergo:307:169*/ v_9 = n_3.Name
-					/*line tool.ergo:307:169*/ goto inl_3
-					/*line tool.ergo:307:169*/
+			/*line tool.ergo:307:168*/ {
+				/*line tool.ergo:307:185*/ p0_inl3 := r
+				/*line tool.ergo:307:190*/ p1_inl3 := h.Via
+				/*line tool.ergo:307:168*/ n_inl3 := p0_inl3.Nodes[p1_inl3]
+				/*line tool.ergo:307:168*/ if n_inl3.Kind != "decl" {
+					/*line tool.ergo:307:168*/ if5 = n_inl3.Name
+					/*line tool.ergo:307:168*/ goto inl3
 				}
-				/*line tool.ergo:307:169*/ v_10 := (r).packageOf(id_3)
-				/*line tool.ergo:307:169*/ if v_10 < int(0) {
-					/*line tool.ergo:307:169*/ v_9 = n_3.Name
-					/*line tool.ergo:307:169*/ goto inl_3
-					/*line tool.ergo:307:169*/
+				/*line tool.ergo:307:168*/ p_inl3 := p0_inl3.packageOf(p1_inl3)
+				/*line tool.ergo:307:168*/ if p_inl3 < 0 {
+					/*line tool.ergo:307:168*/ if5 = n_inl3.Name
+					/*line tool.ergo:307:168*/ goto inl3
 				} else {
-					/*line tool.ergo:307:169*/ v_9 = (r.Nodes[v_10].Name + "." + n_3.Name)
-					/*line tool.ergo:307:169*/ goto inl_3
-					/*line tool.ergo:307:169*/
+					/*line tool.ergo:307:168*/ if5 = p0_inl3.Nodes[p_inl3].Name + "." + n_inl3.Name
+					/*line tool.ergo:307:168*/ goto inl3
 				}
-				/*line tool.ergo:307:169*/
 			}
-			/*line tool.ergo:307:169*/ inl_3:
-			/*line tool.ergo:307:169*/ _ = 0
-			/*line tool.ergo:307:169*/ v_8 = v_9
-			/*line tool.ergo:307:169*/
+			/*line tool.ergo:307:168*/ inl3:
+			/*line tool.ergo:307:168*/ {
+			}
 		}
-//line tool.ergo:307:9
-		v_11 := ergo__Append[ergo__HiddenOut](t, ergo__HiddenOut{From: t_1, To: t_2, Package: t_3, Via: v_8, How: h.How})
-//line tool.ergo:307:169
-		out = v_11
-//line tool.ergo:306:2
-		env.task.Check()
-		/*line tool.ergo:306:2*/
-	}
-//line tool.ergo:309:2
-	if o.Json {
-//line tool.ergo:310:3
-//line tool.ergo:310:13
-		v_14 := json__EncodeMono_i3088017158(env, struct {
-			/*line tool.ergo:310:13*/ Enc func(*ergo__Env, ergo__Writer, []ergo__HiddenOut) (struct{}, error)
-			/*line tool.ergo:310:13*/ Dec func(*ergo__Env, ergo__Reader) ([]ergo__HiddenOut, error)
-			/*line tool.ergo:310:13*/ Direct0 func(*ergo__Env, json__text, []ergo__HiddenOut) json__text
-			/*line tool.ergo:310:13*/ Read0 func(*ergo__Env, json__Reader_1) ([]ergo__HiddenOut, error)
-			/*line tool.ergo:310:13*/ Read1 func(*ergo__Env, json__Stream) ([]ergo__HiddenOut, error)
-			/*line tool.ergo:310:13*/ Field *struct {
-				/*line tool.ergo:310:13*/ Enc func(*ergo__Env, ergo__Writer, []ergo__HiddenOut) (struct{}, error)
-				/*line tool.ergo:310:13*/ Dec func(*ergo__Env, ergo__Reader) ([]ergo__HiddenOut, error)
-				/*line tool.ergo:310:13*/ Direct0 func(*ergo__Env, json__text, []ergo__HiddenOut) json__text
-				/*line tool.ergo:310:13*/ Read0 func(*ergo__Env, json__Reader_1) ([]ergo__HiddenOut, error)
-				/*line tool.ergo:310:13*/ Read1 func(*ergo__Env, json__Stream) ([]ergo__HiddenOut, error)
-				/*line tool.ergo:310:13*/ Absent func([]ergo__HiddenOut) bool
-				/*line tool.ergo:310:13*/ Empty []ergo__HiddenOut
-				/*line tool.ergo:310:13*/
+		/*line tool.ergo:307:2*/ out = append(out, ergo__HiddenOut{From: arg, To: arg_1, Package: arg_2, Via: if5, How: h.How})
+		/*line tool.ergo:307:195*/ {
+			/*line tool.ergo:306:1*/ pc -= 1
+			/*line tool.ergo:307:195*/ if pc == 0 {
+				/*line tool.ergo:306:1*/ pc = 1024
+				/*line tool.ergo:306:1*/ env.task.Check()
 			}
-			/*line tool.ergo:310:13*/
-		}{Enc: func(e *ergo__Env, w ergo__Writer, v_12 []ergo__HiddenOut) (struct{}, error) {
-			/*line tool.ergo:310:13*/ ergo__EncodeSlice_11(e, w, v_12)
-			/*line tool.ergo:310:13*/ return struct{}{}, nil
-			/*line tool.ergo:310:13*/
-		}, Dec: func(e_1 *ergo__Env, r_1 ergo__Reader) ([]ergo__HiddenOut, error) {
-			/*line tool.ergo:310:13*/ x, err := ergo__DecodeSlice_11(e_1, r_1)
-			/*line tool.ergo:310:13*/ if err != nil {
-				/*line tool.ergo:310:13*/ return *new([]ergo__HiddenOut), err
-				/*line tool.ergo:310:13*/
-			}
-			/*line tool.ergo:310:13*/ return x, nil
-			/*line tool.ergo:310:13*/
-		}, Direct0: ergo__WriteSlice_11, Read0: ergo__ReadSlice_11, Read1: ergo__ReadSlice_26, Field: nil}, json__Codec[[]ergo__HiddenOut]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, out)
-//line tool.ergo:310:3
-//line tool.ergo:310:10
-		v_15 := ok((v_14 + "\n"))
-//line tool.ergo:310:3
-		return v_15
-		/*line tool.ergo:310:3*/
+		}
 	}
-//line tool.ergo:312:2
-	var b_1 string = ""
-//line tool.ergo:313:2
-	for _, v_16 := range out {
-		/*line tool.ergo:313:2*/ var h_1 ergo__HiddenOut = v_16
-//line tool.ergo:314:3
-		t_4 := (b_1 + (h_1.From + " uses " + h_1.To + " (" + h_1.How + ") without importing " + h_1.Package))
-		/*line tool.ergo:314:3*/ var v_17 string
-//line tool.ergo:314:81
-		if h_1.Via == "" {
-//line tool.ergo:314:98
-			v_17 = ""
-			/*line tool.ergo:314:98*/
+	/*line tool.ergo:309:1*/ if o.Json {
+		/*line tool.ergo:310:12*/ v_2 := json__EncodeMono_i3088017158(env, ergo__Witness_3, json__Codec[[]ergo__HiddenOut]{MaxBytes: 1099511627776, MaxDepth: 16}, out)
+		/*line tool.ergo:310:2*/ return ok(v_2 + "\n")
+	}
+	/*line tool.ergo:312:1*/ var b_1 ergo.StrBuf
+	/*line tool.ergo:312:1*/ ergo.StrSet(&b_1, "")
+	/*line tool.ergo:313:1*/ pc_1 := 1024
+	/*line tool.ergo:313:1*/ for _, h_1 := range out {
+		/*line tool.ergo:314:2*/ part := h_1.From + " uses " + h_1.To + " (" + h_1.How + ") without importing " + h_1.Package
+		/*line tool.ergo:314:80*/ var part_1 string
+		/*line tool.ergo:314:80*/ if h_1.Via == "" {
+			/*line tool.ergo:314:97*/ part_1 = ""
 		} else {
-//line tool.ergo:314:110
-			v_17 = (" (through " + h_1.Via + ")")
-			/*line tool.ergo:314:110*/
+			/*line tool.ergo:314:109*/ part_1 = " (through " + h_1.Via + ")"
 		}
-		/*line tool.ergo:314:110*/ b_1 = ((t_4 + v_17) + "\n")
-//line tool.ergo:313:2
-		env.task.Check()
-		/*line tool.ergo:313:2*/
+		/*line tool.ergo:314:2*/ part_2 := "\n"
+		/*line tool.ergo:314:2*/ ergo.StrCat(&b_1, part)
+		/*line tool.ergo:314:2*/ ergo.StrCat(&b_1, part_1)
+		/*line tool.ergo:314:2*/ ergo.StrCat(&b_1, part_2)
+		/*line tool.ergo:314:131*/ {
+			/*line tool.ergo:313:1*/ pc_1 -= 1
+			/*line tool.ergo:314:131*/ if pc_1 == 0 {
+				/*line tool.ergo:313:1*/ pc_1 = 1024
+				/*line tool.ergo:313:1*/ env.task.Check()
+			}
+		}
 	}
-//line tool.ergo:316:2
-	var v_18 string
-//line tool.ergo:316:5
-	if len(out) == int(0) {
-//line tool.ergo:316:24
-		v_18 = "no hidden use\n"
-		/*line tool.ergo:316:24*/
+	/*line tool.ergo:316:4*/ var if18 string
+	/*line tool.ergo:316:4*/ if len(out) == 0 {
+		/*line tool.ergo:316:23*/ if18 = "no hidden use\n"
 	} else {
-//line tool.ergo:316:51
-		v_18 = b_1
-		/*line tool.ergo:316:51*/
+		/*line tool.ergo:316:50*/ if18 = ergo.StrGet(&b_1)
 	}
-//line tool.ergo:316:2
-	v_19 := ok(v_18)
-//line tool.ergo:316:51
-	return v_19
-	/*line tool.ergo:316:51*/
+	/*line tool.ergo:316:1*/ return ok(if18)
 }
+
+//line tool.ergo:305
 
 //line tool.ergo:319:1
 func chains(env *ergo__Env, r codegraph__Rows, o ergo__Options) []string {
-//line tool.ergo:319:1
-	env.task.Check()
-//line tool.ergo:320:2
-	var out [][]string = [][]string{}
-//line tool.ergo:321:2
-//line tool.ergo:321:11
-	v := (r).Chains(o.Min)
-//line tool.ergo:321:2
-	out = ergo.Reserve(out, len(v))
-	/*line tool.ergo:321:2*/ for _, v_1 := range v {
-		/*line tool.ergo:321:2*/ var c []int = v_1
-//line tool.ergo:322:3
-		t := out
-//line tool.ergo:322:20
-		v_2 := names(r, c)
-//line tool.ergo:322:3
-//line tool.ergo:322:9
-		v_3 := ergo__Append[[]string](t, v_2)
-//line tool.ergo:322:3
-		out = v_3
-//line tool.ergo:321:2
-		env.task.Check()
-		/*line tool.ergo:321:2*/
-	}
-//line tool.ergo:324:2
-	if o.Json {
-//line tool.ergo:325:3
-//line tool.ergo:325:13
-		v_6 := json__EncodeMono_i2956508152(env, struct {
-			/*line tool.ergo:325:13*/ Enc func(*ergo__Env, ergo__Writer, [][]string) (struct{}, error)
-			/*line tool.ergo:325:13*/ Dec func(*ergo__Env, ergo__Reader) ([][]string, error)
-			/*line tool.ergo:325:13*/ Direct0 func(*ergo__Env, json__text, [][]string) json__text
-			/*line tool.ergo:325:13*/ Read0 func(*ergo__Env, json__Reader_1) ([][]string, error)
-			/*line tool.ergo:325:13*/ Read1 func(*ergo__Env, json__Stream) ([][]string, error)
-			/*line tool.ergo:325:13*/ Field *struct {
-				/*line tool.ergo:325:13*/ Enc func(*ergo__Env, ergo__Writer, [][]string) (struct{}, error)
-				/*line tool.ergo:325:13*/ Dec func(*ergo__Env, ergo__Reader) ([][]string, error)
-				/*line tool.ergo:325:13*/ Direct0 func(*ergo__Env, json__text, [][]string) json__text
-				/*line tool.ergo:325:13*/ Read0 func(*ergo__Env, json__Reader_1) ([][]string, error)
-				/*line tool.ergo:325:13*/ Read1 func(*ergo__Env, json__Stream) ([][]string, error)
-				/*line tool.ergo:325:13*/ Absent func([][]string) bool
-				/*line tool.ergo:325:13*/ Empty [][]string
-				/*line tool.ergo:325:13*/
+	/*line tool.ergo:319:1*/ env.task.Check()
+	/*line tool.ergo:320:1*/ out := [][]string{}
+	/*line tool.ergo:321:1*/ pc := 1024
+	/*line tool.ergo:321:1*/ for _, c := range r.Chains(o.Min) {
+		/*line tool.ergo:322:2*/ out = append(out, names(r, c))
+		/*line tool.ergo:321:1*/ {
+			/*line tool.ergo:321:1*/ pc -= 1
+			/*line tool.ergo:321:1*/ if pc == 0 {
+				/*line tool.ergo:321:1*/ pc = 1024
+				/*line tool.ergo:321:1*/ env.task.Check()
 			}
-			/*line tool.ergo:325:13*/
-		}{Enc: func(e *ergo__Env, w ergo__Writer, v_4 [][]string) (struct{}, error) {
-			/*line tool.ergo:325:13*/ ergo__EncodeSlice_1(e, w, v_4)
-			/*line tool.ergo:325:13*/ return struct{}{}, nil
-			/*line tool.ergo:325:13*/
-		}, Dec: func(e_1 *ergo__Env, r_1 ergo__Reader) ([][]string, error) {
-			/*line tool.ergo:325:13*/ x, err := ergo__DecodeSlice_1(e_1, r_1)
-			/*line tool.ergo:325:13*/ if err != nil {
-				/*line tool.ergo:325:13*/ return *new([][]string), err
-				/*line tool.ergo:325:13*/
+		}
+	}
+	/*line tool.ergo:324:1*/ if o.Json {
+		/*line tool.ergo:325:12*/ v_2 := json__EncodeMono_i2956508152(env, ergo__Witness_4, json__Codec[[][]string]{MaxBytes: 1099511627776, MaxDepth: 16}, out)
+		/*line tool.ergo:325:2*/ return ok(v_2 + "\n")
+	}
+	/*line tool.ergo:327:1*/ var b_1 ergo.StrBuf
+	/*line tool.ergo:327:1*/ ergo.StrSet(&b_1, "")
+	/*line tool.ergo:328:1*/ pc_1 := 1024
+	/*line tool.ergo:328:1*/ for _, c_1 := range out {
+		/*line tool.ergo:329:2*/ part := strconv.FormatInt(int64(len(c_1)), 10) + " "
+		/*line tool.ergo:329:2*/ part_1 := ergo.StringsJoin(c_1, " -> ")
+		/*line tool.ergo:329:2*/ part_2 := "\n"
+		/*line tool.ergo:329:2*/ ergo.StrCat(&b_1, part)
+		/*line tool.ergo:329:2*/ ergo.StrCat(&b_1, part_1)
+		/*line tool.ergo:329:2*/ ergo.StrCat(&b_1, part_2)
+		/*line tool.ergo:328:1*/ {
+			/*line tool.ergo:328:1*/ pc_1 -= 1
+			/*line tool.ergo:328:1*/ if pc_1 == 0 {
+				/*line tool.ergo:328:1*/ pc_1 = 1024
+				/*line tool.ergo:328:1*/ env.task.Check()
 			}
-			/*line tool.ergo:325:13*/ return x, nil
-			/*line tool.ergo:325:13*/
-		}, Direct0: ergo__WriteSlice_1, Read0: ergo__ReadSlice_1, Read1: ergo__ReadSlice_16, Field: nil}, json__Codec[[][]string]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, out)
-//line tool.ergo:325:3
-//line tool.ergo:325:10
-		v_7 := ok((v_6 + "\n"))
-//line tool.ergo:325:3
-		return v_7
-		/*line tool.ergo:325:3*/
+		}
 	}
-//line tool.ergo:327:2
-	var b_1 string = ""
-//line tool.ergo:328:2
-	for _, v_8 := range out {
-		/*line tool.ergo:328:2*/ var c_1 []string = v_8
-//line tool.ergo:329:3
-		t_1 := (b_1 + (string(strconv.AppendInt(make([]byte, 0, 20), int64(len(c_1)), 10)) + " "))
-//line tool.ergo:329:26
-		v_9 := ergo.StringsJoin(c_1, " -> ")
-//line tool.ergo:329:3
-		b_1 = ((t_1 + v_9) + "\n")
-//line tool.ergo:328:2
-		env.task.Check()
-		/*line tool.ergo:328:2*/
-	}
-//line tool.ergo:331:2
-	var v_10 string
-//line tool.ergo:331:5
-	if len(out) == int(0) {
-//line tool.ergo:331:24
-		v_10 = ("no chain of " + string(strconv.AppendInt(make([]byte, 0, 20), int64(o.Min), 10)) + "\n")
-		/*line tool.ergo:331:24*/
+	/*line tool.ergo:331:4*/ var if13 string
+	/*line tool.ergo:331:4*/ if len(out) == 0 {
+		/*line tool.ergo:331:23*/ if13 = "no chain of " + strconv.FormatInt(int64(o.Min), 10) + "\n"
 	} else {
-//line tool.ergo:331:58
-		v_10 = b_1
-		/*line tool.ergo:331:58*/
+		/*line tool.ergo:331:57*/ if13 = ergo.StrGet(&b_1)
 	}
-//line tool.ergo:331:2
-	v_11 := ok(v_10)
-//line tool.ergo:331:58
-	return v_11
-	/*line tool.ergo:331:58*/
+	/*line tool.ergo:331:1*/ return ok(if13)
 }
+
+//line tool.ergo:320
 
 //line tool.ergo:335:1
 type ergo__FanOut struct {
@@ -8084,192 +7865,87 @@ type ergo__FanOut struct {
 
 //line tool.ergo:337:1
 func fan(env *ergo__Env, r codegraph__Rows, o ergo__Options) []string {
-//line tool.ergo:337:1
-	env.task.Check()
-//line tool.ergo:338:2
-	var out []ergo__FanOut = []ergo__FanOut{}
-//line tool.ergo:339:2
-//line tool.ergo:339:11
-	v := (r).Fan(o.Level, o.Tests)
-//line tool.ergo:339:2
-	out = ergo.Reserve(out, len(v))
-	/*line tool.ergo:339:2*/ for _, v_1 := range v {
-		/*line tool.ergo:339:2*/ var f codegraph__FanRow = v_1
-//line tool.ergo:340:3
-		t := out
-//line tool.ergo:340:33
-		var v_2 string
-		/*line tool.ergo:340:33*/ {
-			/*line tool.ergo:340:33*/ var id int = f.Node
-			/*line tool.ergo:340:33*/ var n codegraph__NodeRow = r.Nodes[id]
-			/*line tool.ergo:340:33*/ if n.Kind != "decl" {
-				/*line tool.ergo:340:33*/ v_2 = n.Name
-				/*line tool.ergo:340:33*/ goto inl
-				/*line tool.ergo:340:33*/
+	/*line tool.ergo:337:1*/ env.task.Check()
+	/*line tool.ergo:338:1*/ out := []ergo__FanOut{}
+	/*line tool.ergo:339:1*/ pc := 1024
+	/*line tool.ergo:339:1*/ for _, f := range r.Fan(o.Level, o.Tests) {
+		/*line tool.ergo:340:2*/ out = append(out, ergo__FanOut{Node: r.NameOf(f.Node), In: f.In, Out: f.Out})
+		/*line tool.ergo:339:1*/ {
+			/*line tool.ergo:339:1*/ pc -= 1
+			/*line tool.ergo:339:1*/ if pc == 0 {
+				/*line tool.ergo:339:1*/ pc = 1024
+				/*line tool.ergo:339:1*/ env.task.Check()
 			}
-			/*line tool.ergo:340:33*/ v_3 := (r).packageOf(id)
-			/*line tool.ergo:340:33*/ if v_3 < int(0) {
-				/*line tool.ergo:340:33*/ v_2 = n.Name
-				/*line tool.ergo:340:33*/ goto inl
-				/*line tool.ergo:340:33*/
-			} else {
-				/*line tool.ergo:340:33*/ v_2 = (r.Nodes[v_3].Name + "." + n.Name)
-				/*line tool.ergo:340:33*/ goto inl
-				/*line tool.ergo:340:33*/
-			}
-			/*line tool.ergo:340:33*/
 		}
-		/*line tool.ergo:340:33*/ inl:
-		/*line tool.ergo:340:33*/ _ = 0
-//line tool.ergo:340:9
-		v_4 := ergo__Append[ergo__FanOut](t, ergo__FanOut{Node: v_2, In: f.In, Out: f.Out})
-//line tool.ergo:340:33
-		out = v_4
-//line tool.ergo:339:2
-		env.task.Check()
-		/*line tool.ergo:339:2*/
 	}
-//line tool.ergo:342:2
-	if o.Json {
-//line tool.ergo:343:3
-//line tool.ergo:343:13
-		v_7 := json__EncodeMono_i2903857829(env, struct {
-			/*line tool.ergo:343:13*/ Enc func(*ergo__Env, ergo__Writer, []ergo__FanOut) (struct{}, error)
-			/*line tool.ergo:343:13*/ Dec func(*ergo__Env, ergo__Reader) ([]ergo__FanOut, error)
-			/*line tool.ergo:343:13*/ Direct0 func(*ergo__Env, json__text, []ergo__FanOut) json__text
-			/*line tool.ergo:343:13*/ Read0 func(*ergo__Env, json__Reader_1) ([]ergo__FanOut, error)
-			/*line tool.ergo:343:13*/ Read1 func(*ergo__Env, json__Stream) ([]ergo__FanOut, error)
-			/*line tool.ergo:343:13*/ Field *struct {
-				/*line tool.ergo:343:13*/ Enc func(*ergo__Env, ergo__Writer, []ergo__FanOut) (struct{}, error)
-				/*line tool.ergo:343:13*/ Dec func(*ergo__Env, ergo__Reader) ([]ergo__FanOut, error)
-				/*line tool.ergo:343:13*/ Direct0 func(*ergo__Env, json__text, []ergo__FanOut) json__text
-				/*line tool.ergo:343:13*/ Read0 func(*ergo__Env, json__Reader_1) ([]ergo__FanOut, error)
-				/*line tool.ergo:343:13*/ Read1 func(*ergo__Env, json__Stream) ([]ergo__FanOut, error)
-				/*line tool.ergo:343:13*/ Absent func([]ergo__FanOut) bool
-				/*line tool.ergo:343:13*/ Empty []ergo__FanOut
-				/*line tool.ergo:343:13*/
+	/*line tool.ergo:342:1*/ if o.Json {
+		/*line tool.ergo:343:12*/ v_2 := json__EncodeMono_i2903857829(env, ergo__Witness_5, json__Codec[[]ergo__FanOut]{MaxBytes: 1099511627776, MaxDepth: 16}, out)
+		/*line tool.ergo:343:2*/ return ok(v_2 + "\n")
+	}
+	/*line tool.ergo:345:1*/ var b_1 ergo.StrBuf
+	/*line tool.ergo:345:1*/ ergo.StrSet(&b_1, "")
+	/*line tool.ergo:346:1*/ pc_1 := 1024
+	/*line tool.ergo:346:1*/ for _, f_1 := range out {
+		/*line tool.ergo:347:2*/ ergo.StrCat(&b_1, strconv.FormatInt(int64(f_1.In), 10)+" "+strconv.FormatInt(int64(f_1.Out), 10)+" "+f_1.Node+"\n")
+		/*line tool.ergo:346:1*/ {
+			/*line tool.ergo:346:1*/ pc_1 -= 1
+			/*line tool.ergo:346:1*/ if pc_1 == 0 {
+				/*line tool.ergo:346:1*/ pc_1 = 1024
+				/*line tool.ergo:346:1*/ env.task.Check()
 			}
-			/*line tool.ergo:343:13*/
-		}{Enc: func(e *ergo__Env, w ergo__Writer, v_5 []ergo__FanOut) (struct{}, error) {
-			/*line tool.ergo:343:13*/ ergo__EncodeSlice_10(e, w, v_5)
-			/*line tool.ergo:343:13*/ return struct{}{}, nil
-			/*line tool.ergo:343:13*/
-		}, Dec: func(e_1 *ergo__Env, r_1 ergo__Reader) ([]ergo__FanOut, error) {
-			/*line tool.ergo:343:13*/ x, err := ergo__DecodeSlice_10(e_1, r_1)
-			/*line tool.ergo:343:13*/ if err != nil {
-				/*line tool.ergo:343:13*/ return *new([]ergo__FanOut), err
-				/*line tool.ergo:343:13*/
-			}
-			/*line tool.ergo:343:13*/ return x, nil
-			/*line tool.ergo:343:13*/
-		}, Direct0: ergo__WriteSlice_10, Read0: ergo__ReadSlice_10, Read1: ergo__ReadSlice_25, Field: nil}, json__Codec[[]ergo__FanOut]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, out)
-//line tool.ergo:343:3
-//line tool.ergo:343:10
-		v_8 := ok((v_7 + "\n"))
-//line tool.ergo:343:3
-		return v_8
-		/*line tool.ergo:343:3*/
+		}
 	}
-//line tool.ergo:345:2
-	var b_1 string = ""
-//line tool.ergo:346:2
-	for _, v_9 := range out {
-		/*line tool.ergo:346:2*/ var f_1 ergo__FanOut = v_9
-//line tool.ergo:347:3
-		b_1 = (b_1 + (string(strconv.AppendInt(make([]byte, 0, 20), int64(f_1.In), 10)) + " " + string(strconv.AppendInt(make([]byte, 0, 20), int64(f_1.Out), 10)) + " " + f_1.Node + "\n"))
-//line tool.ergo:346:2
-		env.task.Check()
-		/*line tool.ergo:346:2*/
-	}
-//line tool.ergo:349:2
-	v_10 := ok(b_1)
-	/*line tool.ergo:349:2*/ return v_10
-	/*line tool.ergo:349:2*/
+	/*line tool.ergo:349:1*/ return ok(ergo.StrGet(&b_1))
 }
+
+//line tool.ergo:338
 
 //line tool.ergo:352:1
 func layers(env *ergo__Env, r codegraph__Rows, o ergo__Options, patterns []string) []string {
-//line tool.ergo:352:1
-	env.task.Check()
-//line tool.ergo:353:2
-	t := r
-//line tool.ergo:353:24
-	v := (r).Up(patterns)
-//line tool.ergo:353:2
-//line tool.ergo:353:12
-	v_1 := stepsOut(t, v)
-//line tool.ergo:353:2
-//line tool.ergo:354:2
-	if o.Json {
-//line tool.ergo:355:3
-//line tool.ergo:355:13
-		v_4 := json__EncodeMono_i1577938236(env, struct {
-			/*line tool.ergo:355:13*/ Enc func(*ergo__Env, ergo__Writer, []ergo__StepOut) (struct{}, error)
-			/*line tool.ergo:355:13*/ Dec func(*ergo__Env, ergo__Reader) ([]ergo__StepOut, error)
-			/*line tool.ergo:355:13*/ Direct0 func(*ergo__Env, json__text, []ergo__StepOut) json__text
-			/*line tool.ergo:355:13*/ Read0 func(*ergo__Env, json__Reader_1) ([]ergo__StepOut, error)
-			/*line tool.ergo:355:13*/ Read1 func(*ergo__Env, json__Stream) ([]ergo__StepOut, error)
-			/*line tool.ergo:355:13*/ Field *struct {
-				/*line tool.ergo:355:13*/ Enc func(*ergo__Env, ergo__Writer, []ergo__StepOut) (struct{}, error)
-				/*line tool.ergo:355:13*/ Dec func(*ergo__Env, ergo__Reader) ([]ergo__StepOut, error)
-				/*line tool.ergo:355:13*/ Direct0 func(*ergo__Env, json__text, []ergo__StepOut) json__text
-				/*line tool.ergo:355:13*/ Read0 func(*ergo__Env, json__Reader_1) ([]ergo__StepOut, error)
-				/*line tool.ergo:355:13*/ Read1 func(*ergo__Env, json__Stream) ([]ergo__StepOut, error)
-				/*line tool.ergo:355:13*/ Absent func([]ergo__StepOut) bool
-				/*line tool.ergo:355:13*/ Empty []ergo__StepOut
-				/*line tool.ergo:355:13*/
-			}
-			/*line tool.ergo:355:13*/
-		}{Enc: func(e *ergo__Env, w ergo__Writer, v_2 []ergo__StepOut) (struct{}, error) {
-			/*line tool.ergo:355:13*/ ergo__EncodeSlice_13(e, w, v_2)
-			/*line tool.ergo:355:13*/ return struct{}{}, nil
-			/*line tool.ergo:355:13*/
-		}, Dec: func(e_1 *ergo__Env, r_1 ergo__Reader) ([]ergo__StepOut, error) {
-			/*line tool.ergo:355:13*/ x, err := ergo__DecodeSlice_13(e_1, r_1)
-			/*line tool.ergo:355:13*/ if err != nil {
-				/*line tool.ergo:355:13*/ return *new([]ergo__StepOut), err
-				/*line tool.ergo:355:13*/
-			}
-			/*line tool.ergo:355:13*/ return x, nil
-			/*line tool.ergo:355:13*/
-		}, Direct0: ergo__WriteSlice_13, Read0: ergo__ReadSlice_13, Read1: ergo__ReadSlice_28, Field: nil}, json__Codec[[]ergo__StepOut]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, v_1)
-//line tool.ergo:355:3
-//line tool.ergo:355:10
-		v_5 := ok((v_4 + "\n"))
-//line tool.ergo:355:3
-		return v_5
-		/*line tool.ergo:355:3*/
+	/*line tool.ergo:352:1*/ env.task.Check()
+	/*line tool.ergo:353:1*/ out := stepsOut(r, r.Up(patterns))
+	/*line tool.ergo:354:1*/ if o.Json {
+		/*line tool.ergo:355:12*/ v_2 := json__EncodeMono_i1577938236(env, ergo__Witness_6, json__Codec[[]ergo__StepOut]{MaxBytes: 1099511627776, MaxDepth: 16}, out)
+		/*line tool.ergo:355:2*/ return ok(v_2 + "\n")
 	}
-//line tool.ergo:357:2
-	var v_6 string
-//line tool.ergo:357:5
-	if len(v_1) == int(0) {
-//line tool.ergo:357:24
-		v_6 = "no import goes up\n"
-		/*line tool.ergo:357:24*/
+	/*line tool.ergo:357:4*/ var if6 string
+	/*line tool.ergo:357:4*/ if len(out) == 0 {
+		/*line tool.ergo:357:23*/ if6 = "no import goes up\n"
 	} else {
-//line tool.ergo:357:55
-		v_7 := stepsText(v_1)
-		/*line tool.ergo:357:55*/ v_6 = v_7
-		/*line tool.ergo:357:55*/
+		/*line tool.ergo:357:54*/ if6 = stepsText(out)
 	}
-//line tool.ergo:357:2
-	v_8 := ok(v_6)
-//line tool.ergo:357:55
-	return v_8
-	/*line tool.ergo:357:55*/
+	/*line tool.ergo:357:1*/ return ok(if6)
 }
+
+//line tool.ergo:353
 
 //line tool.ergo:360:1
 func ok(text string) []string {
-//line tool.ergo:360:33
-	return []string{"0", text, ""}
-	/*line tool.ergo:360:33*/
+	/*line tool.ergo:360:32*/ return []string{"0", text, ""}
 }
+
+//line tool.ergo:361
+
+//line tool.ergo:245:1
+func oneFlat(r codegraph__Rows, a string, out *ergoFlat[int, ergo__Missing]) bool {
+	/*line tool.ergo:246:1*/ found := r.Find(a)
+	/*line tool.ergo:247:1*/ if len(found) == 0 {
+		/*line tool.ergo:248:2*/ out.Err = ergo__Missing{Out: []string{"1", "", "ergo graph: no node is named " + a + "\n"}}
+		/*line tool.ergo:248:2*/ return true
+	}
+	/*line tool.ergo:250:1*/ if len(found) > 1 {
+		/*line tool.ergo:251:2*/ out.Err = ergo__Missing{Out: []string{"1", "", "ergo graph: " + strconv.FormatInt(int64(len(found)), 10) + " nodes are named " + a + "\n"}}
+		/*line tool.ergo:251:2*/ return true
+	}
+	/*line tool.ergo:253:1*/ out.Val = found[0]
+	/*line tool.ergo:253:1*/ return false
+}
+
+//line tool.ergo:246
 
 // ergoInit runs the package-level lets in Go's initialization order,
 // inside the program's root task.
-/*line tool.ergo:360:33*/
+/*line tool.ergo:245:1*/
 func ergoInit(env *ergo__Env) {
 //line std/json/stream.ergo:397:5
 	{
@@ -8278,3 +7954,81 @@ func ergoInit(env *ergo__Env) {
 	}
 	/*line std/json/stream.ergo:397:5*/
 }
+
+var _ *ergo.Cursor // an import an IR body names
+
+var _ = ergo.JSONAppendBool // an import an IR body names
+
+var _ = ergo.JSONAppendFloat // an import an IR body names
+
+var _ = ergo.JSONAppendInt // an import an IR body names
+
+var _ = ergo.JSONAppendQuoted // an import an IR body names
+
+var _ = ergo.JSONAppendQuotedBytes // an import an IR body names
+
+var _ = ergo.JSONAppendUint // an import an IR body names
+
+var _ = ergo.JSONOpenChecked // an import an IR body names
+
+var _ = ergo.JSONSettle // an import an IR body names
+
+var _ = ergo.SliceOfLen[int] // an import an IR body names
+
+var _ = ergo.StrCat // an import an IR body names
+
+var _ = ergo.StrGet // an import an IR body names
+
+var _ = ergo.StrSet // an import an IR body names
+
+var _ = ergo.StrconvAtoi // an import an IR body names
+
+var _ = ergo.StrconvParseInt // an import an IR body names
+
+var _ = ergo.StringsBorrow // an import an IR body names
+
+var _ = ergo.StringsBuilderAppend // an import an IR body names
+
+var _ = ergo.StringsBuilderGrow // an import an IR body names
+
+var _ = ergo.StringsBuilderText // an import an IR body names
+
+var _ = ergo.StringsBuilderTextOwned // an import an IR body names
+
+var _ = ergo.StringsGive // an import an IR body names
+
+var _ = ergo.StringsJoin // an import an IR body names
+
+var _ = ergo.UTF8DecodeRuneInString // an import an IR body names
+
+var _ = ergo.UTF8RuneText // an import an IR body names
+
+var _ = ergo.UnreachableAt // an import an IR body names
+
+var _ = go__strings.HasPrefix // an import an IR body names
+
+var _ = go__strings.HasSuffix // an import an IR body names
+
+var _ = go__strings.ToLower // an import an IR body names
+
+var _ = go__strings.TrimSpace // an import an IR body names
+
+var _ = go__strings.TrimSuffix // an import an IR body names
+
+var _ = slices.Clone[[]byte] // an import an IR body names
+
+var _ = slices.Grow[[]int] // an import an IR body names
+
+var _ = strconv.Itoa // an import an IR body names
+
+var _ = strconv.Quote // an import an IR body names
+
+var _ ergo.Decoded // an import an IR body names
+
+var _ ergo.JSONMalformed // an import an IR body names
+
+var _ ergo.ReadFailed // an import an IR body names
+
+var _ ergo.Site // an import an IR body names
+
+var _ ergo.StrBuf // an import an IR body names

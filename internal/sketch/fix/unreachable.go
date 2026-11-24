@@ -126,8 +126,47 @@ func RunUnreachable(opts Options) (Report, error) {
 				return rep, err
 			}
 		}
+		packages := map[string]bool{}
+		checkDir := func(dir, only string) {
+			if packages[dir] || !hasUnreachable(ergoFiles(dir)) {
+				return
+			}
+			packages[dir] = true
+			a, err := sketchfront.CheckDir(dir)
+			if err != nil {
+				if failure == nil {
+					failure = err
+				}
+				return
+			}
+			abs, p, files, ok := a.RootPackage()
+			if !ok {
+				return // no checked bindings in this package
+			}
+			for _, f := range files {
+				if f == nil {
+					continue
+				}
+				name := filepath.Join(abs, filepath.Base(f.Name))
+				if only == "" || name == only {
+					file(name, f, p)
+				}
+			}
+		}
 		if err := walk(root, func(name string) {
 			if stdRoot != "" && stdFile(stdRoot, name) {
+				return
+			}
+			dir := filepath.Dir(name)
+			if name == root && inModule(dir) && !testdataPath(dir) {
+				checkDir(dir, name)
+				return
+			}
+			if !packages[dir] && inModule(dir) && !testdataPath(dir) {
+				checkDir(dir, "")
+				return
+			}
+			if packages[dir] {
 				return
 			}
 			src, err := os.ReadFile(name)
@@ -148,23 +187,7 @@ func RunUnreachable(opts Options) (Report, error) {
 				return
 			}
 			for _, target := range targets {
-				if !hasUnreachable(ergoFiles(target.Dir)) {
-					continue
-				}
-				a, err := sketchfront.CheckDir(target.Dir)
-				if err != nil {
-					if failure == nil {
-						failure = err
-					}
-					continue
-				}
-				dir, p, files, ok := a.RootPackage()
-				if !ok {
-					continue // no checked bindings in this package
-				}
-				for _, f := range files {
-					file(filepath.Join(dir, filepath.Base(f.Name)), f, p)
-				}
+				checkDir(target.Dir, "")
 			}
 		}); err != nil {
 			return rep, err
@@ -198,6 +221,23 @@ func RunUnreachable(opts Options) (Report, error) {
 		}
 	}
 	return rep, nil
+}
+
+func inModule(dir string) bool {
+	for {
+		if _, err := os.Stat(filepath.Join(dir, sketchfront.ModFile)); err == nil {
+			return true
+		}
+		parent := filepath.Dir(dir)
+		if dir == parent {
+			return false
+		}
+		dir = parent
+	}
+}
+
+func testdataPath(dir string) bool {
+	return slices.Contains(strings.Split(dir, string(filepath.Separator)), "testdata")
 }
 
 func hasUnreachable(files []string) bool {

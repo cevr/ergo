@@ -101,7 +101,7 @@ func GenerateSchema(pkg *check.Package, path, typeName string) (Files, error) {
 	fmt.Fprintf(&b, "import json\nimport jsonschema\nimport %s\n\n", path)
 	fmt.Fprintf(&b, "// %s is the JSON schema of %s's wire form: the JSON its derived\n// codec writes and reads.\nfunc %s() jsonschema.Schema { %sSchema }\n\n", typeName, q, typeName, lower)
 	fmt.Fprintf(&b, "// %sSchema is %s's schema, parsed once.\nlet %sSchema = parse%s()\n\n", lower, typeName, lower, typeName)
-	fmt.Fprintf(&b, "// parse%s is the schema ergo gen schema wrote for %s.\nfunc parse%s() jsonschema.Schema {\n\tjsonschema.Parse(%s) catch {\n\tcase jsonschema.Invalid:\n\t\tUnreachable(\"ergo gen schema writes a schema\")\n\t}\n}\n\n", typeName, q, typeName, lit(text))
+	fmt.Fprintf(&b, "// parse%s is the schema ergo gen schema wrote for %s.\nfunc parse%s() jsonschema.Schema {\n\tjsonschema.Parse(%s) catch {\n\tcase jsonschema.Invalid:\n\t\tunreachable \"ergo gen schema writes a schema\"\n\t}\n}\n\n", typeName, q, typeName, lit(text))
 	fmt.Fprintf(&b, "// %sValuesFitTheSchema: the JSON the codec writes for any %s fits\n// %s().\nlaw %sValuesFitTheSchema(v %s) {\n\tlet written = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, json.Encode(json.Codec[%s]{MaxBytes: 0, MaxDepth: 0}, v)) catch {\n\tcase _:\n\t\treturn false\n\t}\n\tjsonschema.Conforms(%s(), written)\n}\n", typeName, q, typeName, typeName, q, q, typeName)
 	out, err := Source(b.String())
 	if err != nil {
