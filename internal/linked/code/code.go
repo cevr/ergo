@@ -19872,7 +19872,7 @@ func (r config__reader) Tag(env *ergo__Env) (string, error) {
 		v_1 := (r).Path(env)
 		return "", ergo__WireMissingField{Path: v_1, Field: "_tag"}
 	default:
-		panic("ergo: defect: no case of the match at std/config/reader.ergo:340:2 matched")
+		panic("ergo: defect: no case of the match at std/config/reader.ergo:309:2 matched")
 	}
 }
 
@@ -21592,7 +21592,7 @@ func (p code__Planned) PlanText() string {
 		case 2:
 			v = "checked"
 		default:
-			panic("ergo: defect: no case of the match at std/code/plan.ergo:749:37 matched")
+			panic("ergo: defect: no case of the match at std/code/plan.ergo:623:37 matched")
 		}
 		b = ((t + v) + "\n")
 	case 1:
@@ -25211,7 +25211,7 @@ func (h code__disk) lockOn(env *ergo__Env) error {
 	case 1:
 		return code__Busy{}
 	default:
-		panic("ergo: defect: no case of the match at std/code/fs.ergo:255:2 matched")
+		panic("ergo: defect: no case of the match at std/code/fs.ergo:202:2 matched")
 	}
 }
 
@@ -25227,7 +25227,7 @@ func (h code__disk) unlockOn(env *ergo__Env) error {
 		return nil
 	case 1:
 	default:
-		panic("ergo: defect: no case of the match at std/code/fs.ergo:265:2 matched")
+		panic("ergo: defect: no case of the match at std/code/fs.ergo:211:2 matched")
 	}
 	return nil
 }
@@ -25681,7 +25681,7 @@ func code__text(o ergo__Option[string]) string {
 	case 1:
 		return ""
 	default:
-		panic("ergo: defect: no case of the match at std/code/code.ergo:450:2 matched")
+		panic("ergo: defect: no case of the match at std/code/code.ergo:337:2 matched")
 	}
 }
 
@@ -25882,7 +25882,7 @@ func (t code__Tables) apiOf(env *ergo__Env, q code__ApiQuery) (code__ApiView, er
 	case 1:
 		v = t.Root
 	default:
-		panic("ergo: defect: no case of the match at std/code/api.ergo:57:13 matched")
+		panic("ergo: defect: no case of the match at std/code/api.ergo:38:13 matched")
 	}
 	var want string = v
 	for _, v_1 := range t.Packages {
@@ -26259,7 +26259,7 @@ func config__Describe(s config__Source) string {
 	case 3:
 		return "default"
 	default:
-		panic("ergo: defect: no case of the match at std/config/load.ergo:18:2 matched")
+		panic("ergo: defect: no case of the match at std/config/load.ergo:15:2 matched")
 	}
 }
 
@@ -26279,7 +26279,7 @@ func config__sourceOf(n config__node) config__Source {
 		return l.From
 	default:
 		_ = v
-		panic("ergo: defect: no case of the match at std/config/tree.ergo:21:2 matched")
+		panic("ergo: defect: no case of the match at std/config/tree.ergo:15:2 matched")
 	}
 }
 
@@ -26573,7 +26573,7 @@ func (s *json__scan) readChunk(env *ergo__Env) {
 		k.eof = true
 		s.rare = k
 	default:
-		panic("ergo: defect: no case of the match at std/json/stream.ergo:302:2 matched")
+		panic("ergo: defect: no case of the match at std/json/stream.ergo:212:2 matched")
 	}
 }
 
@@ -26828,7 +26828,7 @@ func code__changed(env *ergo__Env, sources []code__Source, report code__Report, 
 		return v_27, nil
 	default:
 		_ = v
-		panic("ergo: defect: no case of the match at std/code/plan.ergo:376:2 matched")
+		panic("ergo: defect: no case of the match at std/code/plan.ergo:290:2 matched")
 	}
 }
 
@@ -26892,7 +26892,7 @@ func code__describe(c code__Change) string {
 		return (t_3 + v_14)
 	default:
 		_ = v
-		panic("ergo: defect: no case of the match at std/code/plan.ergo:542:2 matched")
+		panic("ergo: defect: no case of the match at std/code/plan.ergo:445:2 matched")
 	}
 }
 
@@ -27447,7 +27447,7 @@ func code__or(o ergo__Option[int], d int) int {
 	case 1:
 		return d
 	default:
-		panic("ergo: defect: no case of the match at std/code/code.ergo:440:2 matched")
+		panic("ergo: defect: no case of the match at std/code/code.ergo:328:2 matched")
 	}
 }
 
@@ -33476,7 +33476,7 @@ func flag__Describe(f flag__Failure) string {
 		}
 	default:
 		_ = v
-		panic("ergo: defect: no case of the match at std/flag/flag.ergo:777:2 matched")
+		panic("ergo: defect: no case of the match at std/flag/flag.ergo:631:2 matched")
 	}
 }
 
@@ -34663,7 +34663,7 @@ func fs__Bits(a fs__Access) int {
 	case 5:
 		return int(7)
 	default:
-		panic("ergo: defect: no case of the match at std/fs/fs.ergo:79:2 matched")
+		panic("ergo: defect: no case of the match at std/fs/fs.ergo:30:2 matched")
 	}
 }
 
@@ -34710,10 +34710,10 @@ func (s flag__Set) Parse(args []string) (flag__Values, error) {
 		switch s_1.tag {
 		case 0:
 			d := s_1.as0()
-			panic(ergo.UnreachableAt(("flag: a flag spelling is declared twice: " + d.Value), "std/flag/parse.ergo:272:3"))
+			panic(ergo.UnreachableAt(("flag: a flag spelling is declared twice: " + d.Value), "std/flag/parse.ergo:236:3"))
 		case 1:
 		default:
-			panic("ergo: defect: no case of the match at std/flag/parse.ergo:270:2 matched")
+			panic("ergo: defect: no case of the match at std/flag/parse.ergo:234:2 matched")
 		}
 	}
 	v_1 := flag__mayAskHelp(args)
@@ -35750,7 +35750,7 @@ func flag__read(f flag__Flag, name string, given string) (flag__item, error) {
 		return flag__item{text: given, n: int(0), b: false, d: time.Duration(0)}, nil
 	default:
 		_ = v
-		panic("ergo: defect: no case of the match at std/flag/parse.ergo:220:2 matched")
+		panic("ergo: defect: no case of the match at std/flag/parse.ergo:189:2 matched")
 	}
 }
 
@@ -35819,7 +35819,7 @@ func flag__nameOf(f flag__Flag) string {
 		return c_1.base.name
 	default:
 		_ = v
-		panic("ergo: defect: no case of the match at std/flag/flag.ergo:548:2 matched")
+		panic("ergo: defect: no case of the match at std/flag/flag.ergo:434:2 matched")
 	}
 }
 
@@ -35996,7 +35996,7 @@ func flag__parseLevel[C any](env *ergo__Env, name string, usage string, groups [
 		own := s.as0()
 		var leaf flag__Command[C] = own.Value
 		if len(leaf.Commands) > int(0) {
-			return ergo.Never[C]("flag: a group's own leaf has no children", "std/flag/command.ergo:234:11"), nil
+			return ergo.Never[C]("flag: a group's own leaf has no children", "std/flag/command.ergo:181:11"), nil
 		}
 		u_1 := leaf.Set
 		u_1.Name = name
@@ -36101,7 +36101,7 @@ func flag__parseLevelMono_i93032418(env *ergo__Env, name string, usage string, g
 		own := s.as0()
 		var leaf flag__Command[codetool_scodeapi__Request] = own.Value
 		if len(leaf.Commands) > int(0) {
-			return ergo.Never[codetool_scodeapi__Request]("flag: a group's own leaf has no children", "std/flag/command.ergo:234:11"), nil
+			return ergo.Never[codetool_scodeapi__Request]("flag: a group's own leaf has no children", "std/flag/command.ergo:181:11"), nil
 		}
 		u_1 := leaf.Set
 		u_1.Name = name
@@ -36229,7 +36229,7 @@ func flag__spellings(f flag__Flag) struct {
 		}{F0: c_1.base.name, F1: c_1.base.alias}
 	default:
 		_ = v
-		panic("ergo: defect: no case of the match at std/flag/flag.ergo:227:2 matched")
+		panic("ergo: defect: no case of the match at std/flag/flag.ergo:150:2 matched")
 	}
 }
 
@@ -36340,7 +36340,7 @@ func flag__Defaults(flags []flag__Flag) string {
 							goto kn_6
 						default:
 							_ = v_7
-							panic("ergo: defect: no case of the match at std/flag/cardinality.ergo:41:2 matched")
+							panic("ergo: defect: no case of the match at std/flag/cardinality.ergo:38:2 matched")
 						}
 					}
 				kn_3:
@@ -36435,7 +36435,7 @@ func flag__Defaults(flags []flag__Flag) string {
 							goto kn_12
 						default:
 							_ = v_10
-							panic("ergo: defect: no case of the match at std/flag/cardinality.ergo:41:2 matched")
+							panic("ergo: defect: no case of the match at std/flag/cardinality.ergo:38:2 matched")
 						}
 					}
 				kn_9:
@@ -36540,7 +36540,7 @@ func (a flag__ArgSpec) argShape() string {
 	case 2:
 		return (a.name + "...")
 	default:
-		panic("ergo: defect: no case of the match at std/flag/usage.ergo:160:2 matched")
+		panic("ergo: defect: no case of the match at std/flag/usage.ergo:139:2 matched")
 	}
 }
 
@@ -36754,7 +36754,7 @@ func flag__aliasOf(f flag__Flag) string {
 		return c_1.base.alias
 	default:
 		_ = v
-		panic("ergo: defect: no case of the match at std/flag/cardinality.ergo:215:2 matched")
+		panic("ergo: defect: no case of the match at std/flag/cardinality.ergo:203:2 matched")
 	}
 }
 
@@ -36831,7 +36831,7 @@ func flag__defaultOf(f flag__Flag) string {
 			goto kn_3
 		default:
 			_ = v_3
-			panic("ergo: defect: no case of the match at std/flag/cardinality.ergo:41:2 matched")
+			panic("ergo: defect: no case of the match at std/flag/cardinality.ergo:38:2 matched")
 		}
 	}
 kn:
@@ -37031,12 +37031,12 @@ func flag__sameHandle(a flag__Flag, b flag__Flag) bool {
 		}
 	default:
 		_ = v
-		panic("ergo: defect: no case of the match at std/flag/flag.ergo:591:2 matched")
+		panic("ergo: defect: no case of the match at std/flag/flag.ergo:473:2 matched")
 	}
 }
 
 func flag__notInSet(name string) string {
-	panic(ergo.UnreachableAt((("flag -" + name) + " is not a flag of the parsed set"), "std/flag/flag.ergo:682:2"))
+	panic(ergo.UnreachableAt((("flag -" + name) + " is not a flag of the parsed set"), "std/flag/flag.ergo:562:2"))
 }
 
 func flag__commandHelp[C any](name string, prefix string, commands []flag__Command[C]) string {
@@ -37135,22 +37135,22 @@ type ergoDecl = struct {
 
 // ergoDecls lists the program's source declarations, in source order.
 var ergoDecls = [...]ergoDecl{
-	{Name: "GoChecker.Check", File: "plan.ergo", Line: 27, End: 36},
-	{Name: "GoChecker.Format", File: "plan.ergo", Line: 38, End: 47},
-	{Name: "askGo", File: "plan.ergo", Line: 50, End: 76},
-	{Name: "Plan", File: "plan.ergo", Line: 84, End: 110},
-	{Name: "changeOf", File: "plan.ergo", Line: 113, End: 121},
-	{Name: "refusal", File: "plan.ergo", Line: 125, End: 131},
-	{Name: "Apply", File: "plan.ergo", Line: 137, End: 143},
-	{Name: "Rewrite", File: "plan.ergo", Line: 153, End: 168},
-	{Name: "applied", File: "plan.ergo", Line: 172, End: 194},
-	{Name: "Recover", File: "plan.ergo", Line: 198, End: 207},
-	{Name: "Run", File: "tool.ergo", Line: 16, End: 25},
-	{Name: "tablesOf", File: "tool.ergo", Line: 29, End: 36},
-	{Name: "rootApi", File: "tool.ergo", Line: 42, End: 50},
-	{Name: "Api", File: "tool.ergo", Line: 55, End: 62},
-	{Name: "ApiDiff", File: "tool.ergo", Line: 66, End: 77},
-	{Name: "Machines", File: "tool.ergo", Line: 82, End: 111},
+	{Name: "GoChecker.Check", File: "plan.ergo", Line: 14, End: 23},
+	{Name: "GoChecker.Format", File: "plan.ergo", Line: 25, End: 34},
+	{Name: "askGo", File: "plan.ergo", Line: 36, End: 62},
+	{Name: "Plan", File: "plan.ergo", Line: 64, End: 90},
+	{Name: "changeOf", File: "plan.ergo", Line: 92, End: 100},
+	{Name: "refusal", File: "plan.ergo", Line: 102, End: 108},
+	{Name: "Apply", File: "plan.ergo", Line: 110, End: 116},
+	{Name: "Rewrite", File: "plan.ergo", Line: 118, End: 133},
+	{Name: "applied", File: "plan.ergo", Line: 135, End: 157},
+	{Name: "Recover", File: "plan.ergo", Line: 159, End: 168},
+	{Name: "Run", File: "tool.ergo", Line: 6, End: 15},
+	{Name: "tablesOf", File: "tool.ergo", Line: 17, End: 24},
+	{Name: "rootApi", File: "tool.ergo", Line: 28, End: 36},
+	{Name: "Api", File: "tool.ergo", Line: 38, End: 45},
+	{Name: "ApiDiff", File: "tool.ergo", Line: 47, End: 58},
+	{Name: "Machines", File: "tool.ergo", Line: 60, End: 89},
 	{Name: "Doc", File: "codeapi/api.ergo", Line: 57, End: 76},
 	{Name: "Call", File: "codeapi/api.ergo", Line: 106, End: 165},
 	{Name: "Commands", File: "codecli/cli.ergo", Line: 16, End: 18},
@@ -37212,73 +37212,73 @@ var ergoInlines = [...]struct {
 type ergoCall = ergo.SourceCall
 
 var ergoCalls = [...]ergoCall{
-	{Func: 0, Callee: 1, File: 2, Line: 28, Column: 12},
-	{Func: 3, Callee: 1, File: 2, Line: 39, Column: 12},
-	{Func: 1, Callee: 4, File: 2, Line: 51, Column: 16},
-	{Func: 1, Callee: 5, File: 2, Line: 52, Column: 10},
-	{Func: 1, Callee: 6, File: 2, Line: 56, Column: 15},
-	{Func: 1, Callee: 7, File: 2, Line: 60, Column: 19},
-	{Func: 1, Callee: 8, File: 2, Line: 62, Column: 3},
-	{Func: 1, Callee: 9, File: 2, Line: 66, Column: 2},
-	{Func: 10, Callee: 9, File: 2, Line: 85, Column: 13},
-	{Func: 10, Callee: 11, File: 2, Line: 89, Column: 10},
-	{Func: 10, Callee: 12, File: 2, Line: 94, Column: 10},
-	{Func: 10, Callee: 13, File: 2, Line: 94, Column: 10},
-	{Func: 10, Callee: 14, File: 2, Line: 94, Column: 35},
-	{Func: 10, Callee: 15, File: 2, Line: 96, Column: 10},
-	{Func: 10, Callee: 15, File: 2, Line: 98, Column: 10},
-	{Func: 10, Callee: 15, File: 2, Line: 100, Column: 10},
-	{Func: 10, Callee: 15, File: 2, Line: 106, Column: 10},
-	{Func: 10, Callee: 4, File: 2, Line: 108, Column: 13},
-	{Func: 10, Callee: 16, File: 2, Line: 109, Column: 49},
-	{Func: 11, Callee: 17, File: 2, Line: 114, Column: 5},
-	{Func: 11, Callee: 9, File: 2, Line: 115, Column: 10},
-	{Func: 11, Callee: 18, File: 2, Line: 120, Column: 6},
-	{Func: 15, Callee: 4, File: 2, Line: 128, Column: 39},
-	{Func: 15, Callee: 4, File: 2, Line: 128, Column: 80},
-	{Func: 19, Callee: 9, File: 2, Line: 138, Column: 10},
-	{Func: 19, Callee: 20, File: 2, Line: 142, Column: 2},
-	{Func: 19, Callee: 21, File: 2, Line: 142, Column: 29},
-	{Func: 19, Callee: 22, File: 2, Line: 142, Column: 46},
-	{Func: 23, Callee: 9, File: 2, Line: 155, Column: 10},
-	{Func: 23, Callee: 9, File: 2, Line: 159, Column: 10},
-	{Func: 23, Callee: 24, File: 2, Line: 163, Column: 10},
-	{Func: 23, Callee: 20, File: 2, Line: 167, Column: 2},
-	{Func: 23, Callee: 25, File: 2, Line: 167, Column: 22},
-	{Func: 23, Callee: 22, File: 2, Line: 167, Column: 39},
-	{Func: 20, Callee: 26, File: 2, Line: 173, Column: 10},
-	{Func: 20, Callee: 27, File: 2, Line: 173, Column: 10},
-	{Func: 20, Callee: 28, File: 2, Line: 173, Column: 32},
-	{Func: 29, Callee: 21, File: 2, Line: 199, Column: 25},
-	{Func: 29, Callee: 22, File: 2, Line: 199, Column: 42},
-	{Func: 29, Callee: 26, File: 2, Line: 200, Column: 10},
-	{Func: 29, Callee: 30, File: 2, Line: 200, Column: 10},
-	{Func: 29, Callee: 14, File: 2, Line: 200, Column: 32},
-	{Func: 31, Callee: 32, File: 33, Line: 17, Column: 10},
-	{Func: 31, Callee: 34, File: 33, Line: 21, Column: 30},
-	{Func: 31, Callee: 35, File: 33, Line: 22, Column: 13},
-	{Func: 31, Callee: 36, File: 33, Line: 22, Column: 31},
-	{Func: 31, Callee: 37, File: 33, Line: 23, Column: 12},
-	{Func: 32, Callee: 9, File: 33, Line: 30, Column: 2},
-	{Func: 38, Callee: 34, File: 33, Line: 43, Column: 30},
-	{Func: 38, Callee: 39, File: 33, Line: 44, Column: 11},
-	{Func: 40, Callee: 32, File: 33, Line: 56, Column: 10},
-	{Func: 40, Callee: 38, File: 33, Line: 60, Column: 11},
-	{Func: 40, Callee: 4, File: 33, Line: 61, Column: 28},
-	{Func: 40, Callee: 41, File: 33, Line: 61, Column: 115},
-	{Func: 42, Callee: 32, File: 33, Line: 67, Column: 10},
-	{Func: 42, Callee: 32, File: 33, Line: 71, Column: 10},
-	{Func: 42, Callee: 43, File: 33, Line: 75, Column: 16},
-	{Func: 42, Callee: 38, File: 33, Line: 75, Column: 29},
-	{Func: 42, Callee: 38, File: 33, Line: 75, Column: 41},
-	{Func: 42, Callee: 4, File: 33, Line: 76, Column: 28},
-	{Func: 42, Callee: 44, File: 33, Line: 76, Column: 121},
-	{Func: 45, Callee: 32, File: 33, Line: 83, Column: 10},
-	{Func: 45, Callee: 34, File: 33, Line: 87, Column: 10},
-	{Func: 45, Callee: 46, File: 33, Line: 95, Column: 5},
-	{Func: 45, Callee: 47, File: 33, Line: 100, Column: 12},
-	{Func: 45, Callee: 4, File: 33, Line: 104, Column: 24},
-	{Func: 45, Callee: 48, File: 33, Line: 108, Column: 11},
+	{Func: 0, Callee: 1, File: 2, Line: 15, Column: 12},
+	{Func: 3, Callee: 1, File: 2, Line: 26, Column: 12},
+	{Func: 1, Callee: 4, File: 2, Line: 37, Column: 16},
+	{Func: 1, Callee: 5, File: 2, Line: 38, Column: 10},
+	{Func: 1, Callee: 6, File: 2, Line: 42, Column: 15},
+	{Func: 1, Callee: 7, File: 2, Line: 46, Column: 19},
+	{Func: 1, Callee: 8, File: 2, Line: 48, Column: 3},
+	{Func: 1, Callee: 9, File: 2, Line: 52, Column: 2},
+	{Func: 10, Callee: 9, File: 2, Line: 65, Column: 13},
+	{Func: 10, Callee: 11, File: 2, Line: 69, Column: 10},
+	{Func: 10, Callee: 12, File: 2, Line: 74, Column: 10},
+	{Func: 10, Callee: 13, File: 2, Line: 74, Column: 10},
+	{Func: 10, Callee: 14, File: 2, Line: 74, Column: 35},
+	{Func: 10, Callee: 15, File: 2, Line: 76, Column: 10},
+	{Func: 10, Callee: 15, File: 2, Line: 78, Column: 10},
+	{Func: 10, Callee: 15, File: 2, Line: 80, Column: 10},
+	{Func: 10, Callee: 15, File: 2, Line: 86, Column: 10},
+	{Func: 10, Callee: 4, File: 2, Line: 88, Column: 13},
+	{Func: 10, Callee: 16, File: 2, Line: 89, Column: 49},
+	{Func: 11, Callee: 17, File: 2, Line: 93, Column: 5},
+	{Func: 11, Callee: 9, File: 2, Line: 94, Column: 10},
+	{Func: 11, Callee: 18, File: 2, Line: 99, Column: 6},
+	{Func: 15, Callee: 4, File: 2, Line: 105, Column: 39},
+	{Func: 15, Callee: 4, File: 2, Line: 105, Column: 80},
+	{Func: 19, Callee: 9, File: 2, Line: 111, Column: 10},
+	{Func: 19, Callee: 20, File: 2, Line: 115, Column: 2},
+	{Func: 19, Callee: 21, File: 2, Line: 115, Column: 29},
+	{Func: 19, Callee: 22, File: 2, Line: 115, Column: 46},
+	{Func: 23, Callee: 9, File: 2, Line: 120, Column: 10},
+	{Func: 23, Callee: 9, File: 2, Line: 124, Column: 10},
+	{Func: 23, Callee: 24, File: 2, Line: 128, Column: 10},
+	{Func: 23, Callee: 20, File: 2, Line: 132, Column: 2},
+	{Func: 23, Callee: 25, File: 2, Line: 132, Column: 22},
+	{Func: 23, Callee: 22, File: 2, Line: 132, Column: 39},
+	{Func: 20, Callee: 26, File: 2, Line: 136, Column: 10},
+	{Func: 20, Callee: 27, File: 2, Line: 136, Column: 10},
+	{Func: 20, Callee: 28, File: 2, Line: 136, Column: 32},
+	{Func: 29, Callee: 21, File: 2, Line: 160, Column: 25},
+	{Func: 29, Callee: 22, File: 2, Line: 160, Column: 42},
+	{Func: 29, Callee: 26, File: 2, Line: 161, Column: 10},
+	{Func: 29, Callee: 30, File: 2, Line: 161, Column: 10},
+	{Func: 29, Callee: 14, File: 2, Line: 161, Column: 32},
+	{Func: 31, Callee: 32, File: 33, Line: 7, Column: 10},
+	{Func: 31, Callee: 34, File: 33, Line: 11, Column: 30},
+	{Func: 31, Callee: 35, File: 33, Line: 12, Column: 13},
+	{Func: 31, Callee: 36, File: 33, Line: 12, Column: 31},
+	{Func: 31, Callee: 37, File: 33, Line: 13, Column: 12},
+	{Func: 32, Callee: 9, File: 33, Line: 18, Column: 2},
+	{Func: 38, Callee: 34, File: 33, Line: 29, Column: 30},
+	{Func: 38, Callee: 39, File: 33, Line: 30, Column: 11},
+	{Func: 40, Callee: 32, File: 33, Line: 39, Column: 10},
+	{Func: 40, Callee: 38, File: 33, Line: 43, Column: 11},
+	{Func: 40, Callee: 4, File: 33, Line: 44, Column: 28},
+	{Func: 40, Callee: 41, File: 33, Line: 44, Column: 115},
+	{Func: 42, Callee: 32, File: 33, Line: 48, Column: 10},
+	{Func: 42, Callee: 32, File: 33, Line: 52, Column: 10},
+	{Func: 42, Callee: 43, File: 33, Line: 56, Column: 16},
+	{Func: 42, Callee: 38, File: 33, Line: 56, Column: 29},
+	{Func: 42, Callee: 38, File: 33, Line: 56, Column: 41},
+	{Func: 42, Callee: 4, File: 33, Line: 57, Column: 28},
+	{Func: 42, Callee: 44, File: 33, Line: 57, Column: 121},
+	{Func: 45, Callee: 32, File: 33, Line: 61, Column: 10},
+	{Func: 45, Callee: 34, File: 33, Line: 65, Column: 10},
+	{Func: 45, Callee: 46, File: 33, Line: 73, Column: 5},
+	{Func: 45, Callee: 47, File: 33, Line: 78, Column: 12},
+	{Func: 45, Callee: 4, File: 33, Line: 82, Column: 24},
+	{Func: 45, Callee: 48, File: 33, Line: 86, Column: 11},
 	{Func: 49, Callee: 50, File: 51, Line: 109, Column: 11},
 	{Func: 49, Callee: 52, File: 51, Line: 112, Column: 11},
 	{Func: 49, Callee: 53, File: 51, Line: 115, Column: 11},
@@ -37552,1839 +37552,1839 @@ func init() {
 	ergo.RegisterInlines(ergoInlines[:])
 }
 
-//line plan.ergo:18:1
+//line plan.ergo:8:1
 type ergo__GoChecker struct {
-	/*line plan.ergo:18:1*/ rw go__io.ReadWriter
-	/*line plan.ergo:18:1*/
+	/*line plan.ergo:8:1*/ rw go__io.ReadWriter
+	/*line plan.ergo:8:1*/
 }
 
-//line plan.ergo:22:1
+//line plan.ergo:10:1
 type ask interface{ isask() }
 
-//line plan.ergo:22:12
+//line plan.ergo:10:12
 type askCheck struct {
-	/*line plan.ergo:22:12*/ Sources []code__Source
-	/*line plan.ergo:22:12*/
+	/*line plan.ergo:10:12*/ Sources []code__Source
+	/*line plan.ergo:10:12*/
 }
 
-/*line plan.ergo:22:12*/
+/*line plan.ergo:10:12*/
 func (askCheck) isask() {}
 
-//line plan.ergo:22:46
+//line plan.ergo:10:46
 type askFormat struct {
-	/*line plan.ergo:22:46*/ Text string
-	/*line plan.ergo:22:46*/
+	/*line plan.ergo:10:46*/ Text string
+	/*line plan.ergo:10:46*/
 }
 
-/*line plan.ergo:22:46*/
+/*line plan.ergo:10:46*/
 func (askFormat) isask() {}
 
-//line plan.ergo:25:1
+//line plan.ergo:12:1
 type reply interface{ isreply() }
 
-//line plan.ergo:25:14
+//line plan.ergo:12:14
 type replyReport struct {
-	/*line plan.ergo:25:14*/ Report code__Report
-	/*line plan.ergo:25:14*/
+	/*line plan.ergo:12:14*/ Report code__Report
+	/*line plan.ergo:12:14*/
 }
 
-/*line plan.ergo:25:14*/
+/*line plan.ergo:12:14*/
 func (replyReport) isreply() {}
 
-//line plan.ergo:25:48
+//line plan.ergo:12:48
 type replyText struct {
-	/*line plan.ergo:25:48*/ Text string
-	/*line plan.ergo:25:48*/
+	/*line plan.ergo:12:48*/ Text string
+	/*line plan.ergo:12:48*/
 }
 
-/*line plan.ergo:25:48*/
+/*line plan.ergo:12:48*/
 func (replyText) isreply() {}
 
-//line plan.ergo:25:73
+//line plan.ergo:12:73
 type replyFailed struct {
-	/*line plan.ergo:25:73*/ Reason string
-	/*line plan.ergo:25:73*/
+	/*line plan.ergo:12:73*/ Reason string
+	/*line plan.ergo:12:73*/
 }
 
-/*line plan.ergo:25:73*/
+/*line plan.ergo:12:73*/
 func (replyFailed) isreply() {}
 
-//line plan.ergo:27:1
+//line plan.ergo:14:1
 func (c ergo__GoChecker) Check(env *ergo__Env, sources []code__Source) (code__Report, error) {
-//line plan.ergo:27:1
+//line plan.ergo:14:1
 	env.task.Check()
-//line plan.ergo:28:2
+//line plan.ergo:15:2
 	var m uint8
-	/*line plan.ergo:28:2*/ _ = m
-	/*line plan.ergo:28:2*/ var m_1 replyReport
-	/*line plan.ergo:28:2*/ _ = m_1
-	/*line plan.ergo:28:2*/ var m_2 replyText
-	/*line plan.ergo:28:2*/ _ = m_2
-	/*line plan.ergo:28:2*/ var m_3 replyFailed
-	/*line plan.ergo:28:2*/ _ = m_3
-//line plan.ergo:28:12
+	/*line plan.ergo:15:2*/ _ = m
+	/*line plan.ergo:15:2*/ var m_1 replyReport
+	/*line plan.ergo:15:2*/ _ = m_1
+	/*line plan.ergo:15:2*/ var m_2 replyText
+	/*line plan.ergo:15:2*/ _ = m_2
+	/*line plan.ergo:15:2*/ var m_3 replyFailed
+	/*line plan.ergo:15:2*/ _ = m_3
+//line plan.ergo:15:12
 	v, err := ergo__askGoSlot(env, c.rw, (askCheck{Sources: sources}), &m_1, &m_2, &m_3)
-//line plan.ergo:28:2
+//line plan.ergo:15:2
 	if err != nil {
-		/*line plan.ergo:28:2*/ return *new(code__Report), err
-		/*line plan.ergo:28:2*/
+		/*line plan.ergo:15:2*/ return *new(code__Report), err
+		/*line plan.ergo:15:2*/
 	}
-	/*line plan.ergo:28:2*/ m = v
-	/*line plan.ergo:28:2*/ switch m {
-	/*line plan.ergo:28:2*/ case 0:
-		/*line plan.ergo:28:2*/ r := m_1
-//line plan.ergo:30:3
+	/*line plan.ergo:15:2*/ m = v
+	/*line plan.ergo:15:2*/ switch m {
+	/*line plan.ergo:15:2*/ case 0:
+		/*line plan.ergo:15:2*/ r := m_1
+//line plan.ergo:17:3
 		return r.Report, nil
-		/*line plan.ergo:30:3*/
+		/*line plan.ergo:17:3*/
 	case 1:
-//line plan.ergo:32:3
+//line plan.ergo:19:3
 		return *new(code__Report), code__CheckFailed{Reason: "the checker answered a check with a text"}
-		/*line plan.ergo:32:3*/
+		/*line plan.ergo:19:3*/
 	case 2:
-		/*line plan.ergo:32:3*/ f := m_3
-//line plan.ergo:34:3
+		/*line plan.ergo:19:3*/ f := m_3
+//line plan.ergo:21:3
 		return *new(code__Report), code__CheckFailed{Reason: f.Reason}
-		/*line plan.ergo:34:3*/
+		/*line plan.ergo:21:3*/
 	default:
-		/*line plan.ergo:34:3*/ panic("ergo: defect: no case of the match at 28:2 matched")
-		/*line plan.ergo:34:3*/
+		/*line plan.ergo:21:3*/ panic("ergo: defect: no case of the match at 15:2 matched")
+		/*line plan.ergo:21:3*/
 	}
-	/*line plan.ergo:34:3*/
+	/*line plan.ergo:21:3*/
 }
 
-//line plan.ergo:38:1
+//line plan.ergo:25:1
 func (c ergo__GoChecker) Format(env *ergo__Env, text string) (string, error) {
-//line plan.ergo:38:1
+//line plan.ergo:25:1
 	env.task.Check()
-//line plan.ergo:39:2
+//line plan.ergo:26:2
 	var m uint8
-	/*line plan.ergo:39:2*/ _ = m
-	/*line plan.ergo:39:2*/ var m_1 replyReport
-	/*line plan.ergo:39:2*/ _ = m_1
-	/*line plan.ergo:39:2*/ var m_2 replyText
-	/*line plan.ergo:39:2*/ _ = m_2
-	/*line plan.ergo:39:2*/ var m_3 replyFailed
-	/*line plan.ergo:39:2*/ _ = m_3
-//line plan.ergo:39:12
+	/*line plan.ergo:26:2*/ _ = m
+	/*line plan.ergo:26:2*/ var m_1 replyReport
+	/*line plan.ergo:26:2*/ _ = m_1
+	/*line plan.ergo:26:2*/ var m_2 replyText
+	/*line plan.ergo:26:2*/ _ = m_2
+	/*line plan.ergo:26:2*/ var m_3 replyFailed
+	/*line plan.ergo:26:2*/ _ = m_3
+//line plan.ergo:26:12
 	v, err := ergo__askGoSlot(env, c.rw, (askFormat{Text: text}), &m_1, &m_2, &m_3)
-//line plan.ergo:39:2
+//line plan.ergo:26:2
 	if err != nil {
-		/*line plan.ergo:39:2*/ return "", err
-		/*line plan.ergo:39:2*/
+		/*line plan.ergo:26:2*/ return "", err
+		/*line plan.ergo:26:2*/
 	}
-	/*line plan.ergo:39:2*/ m = v
-	/*line plan.ergo:39:2*/ switch m {
-	/*line plan.ergo:39:2*/ case 1:
-		/*line plan.ergo:39:2*/ r := m_2
-//line plan.ergo:41:3
+	/*line plan.ergo:26:2*/ m = v
+	/*line plan.ergo:26:2*/ switch m {
+	/*line plan.ergo:26:2*/ case 1:
+		/*line plan.ergo:26:2*/ r := m_2
+//line plan.ergo:28:3
 		return r.Text, nil
-		/*line plan.ergo:41:3*/
+		/*line plan.ergo:28:3*/
 	case 0:
-//line plan.ergo:43:3
+//line plan.ergo:30:3
 		return "", code__CheckFailed{Reason: "the checker answered a format with a report"}
-		/*line plan.ergo:43:3*/
+		/*line plan.ergo:30:3*/
 	case 2:
-		/*line plan.ergo:43:3*/ f := m_3
-//line plan.ergo:45:3
+		/*line plan.ergo:30:3*/ f := m_3
+//line plan.ergo:32:3
 		return "", code__CheckFailed{Reason: f.Reason}
-		/*line plan.ergo:45:3*/
+		/*line plan.ergo:32:3*/
 	default:
-		/*line plan.ergo:45:3*/ panic("ergo: defect: no case of the match at 39:2 matched")
-		/*line plan.ergo:45:3*/
+		/*line plan.ergo:32:3*/ panic("ergo: defect: no case of the match at 26:2 matched")
+		/*line plan.ergo:32:3*/
 	}
-	/*line plan.ergo:45:3*/
+	/*line plan.ergo:32:3*/
 }
 
-//line plan.ergo:50:1
+//line plan.ergo:36:1
 func askGo(env *ergo__Env, rw go__io.ReadWriter, a ask) (reply, error) {
-//line plan.ergo:50:1
+//line plan.ergo:36:1
 	env.task.Check()
-//line plan.ergo:51:2
-//line plan.ergo:51:16
+//line plan.ergo:37:2
+//line plan.ergo:37:16
 	v_2 := json__EncodeMono_i443730450(env, struct {
-		/*line plan.ergo:51:16*/ Enc func(*ergo__Env, ergo__Writer, ask) (struct{}, error)
-		/*line plan.ergo:51:16*/ Dec func(*ergo__Env, ergo__Reader) (ask, error)
-		/*line plan.ergo:51:16*/ Direct0 func(*ergo__Env, json__text, ask) json__text
-		/*line plan.ergo:51:16*/ Read0 func(*ergo__Env, codec__Replay) (ask, error)
-		/*line plan.ergo:51:16*/ Read1 func(*ergo__Env, config__reader) (ask, error)
-		/*line plan.ergo:51:16*/ Read2 func(*ergo__Env, http__queryReader) (ask, error)
-		/*line plan.ergo:51:16*/ Read3 func(*ergo__Env, json__Reader_1) (ask, error)
-		/*line plan.ergo:51:16*/ Read4 func(*ergo__Env, json__Stream) (ask, error)
-		/*line plan.ergo:51:16*/ Field *struct {
-			/*line plan.ergo:51:16*/ Enc func(*ergo__Env, ergo__Writer, ask) (struct{}, error)
-			/*line plan.ergo:51:16*/ Dec func(*ergo__Env, ergo__Reader) (ask, error)
-			/*line plan.ergo:51:16*/ Direct0 func(*ergo__Env, json__text, ask) json__text
-			/*line plan.ergo:51:16*/ Read0 func(*ergo__Env, codec__Replay) (ask, error)
-			/*line plan.ergo:51:16*/ Read1 func(*ergo__Env, config__reader) (ask, error)
-			/*line plan.ergo:51:16*/ Read2 func(*ergo__Env, http__queryReader) (ask, error)
-			/*line plan.ergo:51:16*/ Read3 func(*ergo__Env, json__Reader_1) (ask, error)
-			/*line plan.ergo:51:16*/ Read4 func(*ergo__Env, json__Stream) (ask, error)
-			/*line plan.ergo:51:16*/ Absent func(ask) bool
-			/*line plan.ergo:51:16*/ Empty ask
-			/*line plan.ergo:51:16*/
+		/*line plan.ergo:37:16*/ Enc func(*ergo__Env, ergo__Writer, ask) (struct{}, error)
+		/*line plan.ergo:37:16*/ Dec func(*ergo__Env, ergo__Reader) (ask, error)
+		/*line plan.ergo:37:16*/ Direct0 func(*ergo__Env, json__text, ask) json__text
+		/*line plan.ergo:37:16*/ Read0 func(*ergo__Env, codec__Replay) (ask, error)
+		/*line plan.ergo:37:16*/ Read1 func(*ergo__Env, config__reader) (ask, error)
+		/*line plan.ergo:37:16*/ Read2 func(*ergo__Env, http__queryReader) (ask, error)
+		/*line plan.ergo:37:16*/ Read3 func(*ergo__Env, json__Reader_1) (ask, error)
+		/*line plan.ergo:37:16*/ Read4 func(*ergo__Env, json__Stream) (ask, error)
+		/*line plan.ergo:37:16*/ Field *struct {
+			/*line plan.ergo:37:16*/ Enc func(*ergo__Env, ergo__Writer, ask) (struct{}, error)
+			/*line plan.ergo:37:16*/ Dec func(*ergo__Env, ergo__Reader) (ask, error)
+			/*line plan.ergo:37:16*/ Direct0 func(*ergo__Env, json__text, ask) json__text
+			/*line plan.ergo:37:16*/ Read0 func(*ergo__Env, codec__Replay) (ask, error)
+			/*line plan.ergo:37:16*/ Read1 func(*ergo__Env, config__reader) (ask, error)
+			/*line plan.ergo:37:16*/ Read2 func(*ergo__Env, http__queryReader) (ask, error)
+			/*line plan.ergo:37:16*/ Read3 func(*ergo__Env, json__Reader_1) (ask, error)
+			/*line plan.ergo:37:16*/ Read4 func(*ergo__Env, json__Stream) (ask, error)
+			/*line plan.ergo:37:16*/ Absent func(ask) bool
+			/*line plan.ergo:37:16*/ Empty ask
+			/*line plan.ergo:37:16*/
 		}
-		/*line plan.ergo:51:16*/
+		/*line plan.ergo:37:16*/
 	}{Enc: func(e *ergo__Env, w ergo__Writer, v ask) (struct{}, error) {
-		/*line plan.ergo:51:16*/ ergo__Encodeask(e, w, v)
-		/*line plan.ergo:51:16*/ return struct{}{}, nil
-		/*line plan.ergo:51:16*/
+		/*line plan.ergo:37:16*/ ergo__Encodeask(e, w, v)
+		/*line plan.ergo:37:16*/ return struct{}{}, nil
+		/*line plan.ergo:37:16*/
 	}, Dec: func(e_1 *ergo__Env, r ergo__Reader) (ask, error) {
-		/*line plan.ergo:51:16*/ x, err := ergo__Decodeask(e_1, r)
-		/*line plan.ergo:51:16*/ if err != nil {
-			/*line plan.ergo:51:16*/ return *new(ask), err
-			/*line plan.ergo:51:16*/
+		/*line plan.ergo:37:16*/ x, err := ergo__Decodeask(e_1, r)
+		/*line plan.ergo:37:16*/ if err != nil {
+			/*line plan.ergo:37:16*/ return *new(ask), err
+			/*line plan.ergo:37:16*/
 		}
-		/*line plan.ergo:51:16*/ return x, nil
-		/*line plan.ergo:51:16*/
+		/*line plan.ergo:37:16*/ return x, nil
+		/*line plan.ergo:37:16*/
 	}, Direct0: ergo__Writeask, Read0: ergo__Readask, Read1: ergo__Readask_1, Read2: ergo__Readask_2, Read3: ergo__Readask_3, Read4: ergo__Readask_4, Field: nil}, json__Codec[ask]{MaxBytes: int(1099511627776), MaxDepth: int(64)}, a)
-//line plan.ergo:51:2
-//line plan.ergo:52:2
-//line plan.ergo:52:10
+//line plan.ergo:37:2
+//line plan.ergo:38:2
+//line plan.ergo:38:10
 	r_1, err_1 := go__io.WriteString(rw, v_2)
-//line plan.ergo:52:2
+//line plan.ergo:38:2
 	if err_1 != nil {
-//line plan.ergo:54:3
+//line plan.ergo:40:3
 		return *new(reply), code__CheckFailed{Reason: "the checker took no request"}
-		/*line plan.ergo:54:3*/
+		/*line plan.ergo:40:3*/
 	}
-	/*line plan.ergo:54:3*/ _ = r_1
-//line plan.ergo:56:2
-//line plan.ergo:56:15
+	/*line plan.ergo:40:3*/ _ = r_1
+//line plan.ergo:42:2
+//line plan.ergo:42:15
 	r_2, err_2 := go__io.ReadAll(rw)
-//line plan.ergo:56:2
+//line plan.ergo:42:2
 	var v_3 []uint8
-	/*line plan.ergo:56:2*/ if err_2 != nil {
-//line plan.ergo:58:3
+	/*line plan.ergo:42:2*/ if err_2 != nil {
+//line plan.ergo:44:3
 		return *new(reply), code__CheckFailed{Reason: "the checker gave no answer"}
-		/*line plan.ergo:58:3*/
+		/*line plan.ergo:44:3*/
 	} else {
-		/*line plan.ergo:58:3*/ v_3 = slices.Clone(r_2)
-		/*line plan.ergo:58:3*/
+		/*line plan.ergo:44:3*/ v_3 = slices.Clone(r_2)
+		/*line plan.ergo:44:3*/
 	}
-	/*line plan.ergo:58:3*/ var answer []uint8 = v_3
-//line plan.ergo:60:2
+	/*line plan.ergo:44:3*/ var answer []uint8 = v_3
+//line plan.ergo:46:2
 	var v_4 string
-//line plan.ergo:60:13
-//line plan.ergo:60:19
+//line plan.ergo:46:13
+//line plan.ergo:46:19
 	r_3 := go__bytes.NewBuffer(slices.Clone(answer))
-//line plan.ergo:60:13
+//line plan.ergo:46:13
 	s := r_3
-	/*line plan.ergo:60:13*/ switch ergoNilTag(s) {
-	/*line plan.ergo:60:13*/ case 0:
-		/*line plan.ergo:60:13*/ b_1 := ergo__Some[*go__bytes.Buffer]{Value: s}
-//line plan.ergo:62:3
+	/*line plan.ergo:46:13*/ switch ergoNilTag(s) {
+	/*line plan.ergo:46:13*/ case 0:
+		/*line plan.ergo:46:13*/ b_1 := ergo__Some[*go__bytes.Buffer]{Value: s}
+//line plan.ergo:48:3
 		r_4 := b_1.Value.String()
-		/*line plan.ergo:62:3*/ v_4 = r_4
-		/*line plan.ergo:62:3*/
+		/*line plan.ergo:48:3*/ v_4 = r_4
+		/*line plan.ergo:48:3*/
 	case 1:
-//line plan.ergo:64:3
+//line plan.ergo:50:3
 		v_4 = ""
-		/*line plan.ergo:64:3*/
+		/*line plan.ergo:50:3*/
 	default:
-		/*line plan.ergo:64:3*/ panic("ergo: defect: no case of the match at 60:13 matched")
-		/*line plan.ergo:64:3*/
+		/*line plan.ergo:50:3*/ panic("ergo: defect: no case of the match at 46:13 matched")
+		/*line plan.ergo:50:3*/
 	}
-	/*line plan.ergo:64:3*/ var text string = v_4
-//line plan.ergo:66:2
+	/*line plan.ergo:50:3*/ var text string = v_4
+//line plan.ergo:52:2
 	v_7, err_4 := json__DecodeMono_i697505319(env, struct {
-		/*line plan.ergo:66:2*/ Enc func(*ergo__Env, ergo__Writer, reply) (struct{}, error)
-		/*line plan.ergo:66:2*/ Dec func(*ergo__Env, ergo__Reader) (reply, error)
-		/*line plan.ergo:66:2*/ Direct0 func(*ergo__Env, json__text, reply) json__text
-		/*line plan.ergo:66:2*/ Read0 func(*ergo__Env, codec__Replay) (reply, error)
-		/*line plan.ergo:66:2*/ Read1 func(*ergo__Env, config__reader) (reply, error)
-		/*line plan.ergo:66:2*/ Read2 func(*ergo__Env, http__queryReader) (reply, error)
-		/*line plan.ergo:66:2*/ Read3 func(*ergo__Env, json__Reader_1) (reply, error)
-		/*line plan.ergo:66:2*/ Read4 func(*ergo__Env, json__Stream) (reply, error)
-		/*line plan.ergo:66:2*/ Field *struct {
-			/*line plan.ergo:66:2*/ Enc func(*ergo__Env, ergo__Writer, reply) (struct{}, error)
-			/*line plan.ergo:66:2*/ Dec func(*ergo__Env, ergo__Reader) (reply, error)
-			/*line plan.ergo:66:2*/ Direct0 func(*ergo__Env, json__text, reply) json__text
-			/*line plan.ergo:66:2*/ Read0 func(*ergo__Env, codec__Replay) (reply, error)
-			/*line plan.ergo:66:2*/ Read1 func(*ergo__Env, config__reader) (reply, error)
-			/*line plan.ergo:66:2*/ Read2 func(*ergo__Env, http__queryReader) (reply, error)
-			/*line plan.ergo:66:2*/ Read3 func(*ergo__Env, json__Reader_1) (reply, error)
-			/*line plan.ergo:66:2*/ Read4 func(*ergo__Env, json__Stream) (reply, error)
-			/*line plan.ergo:66:2*/ Absent func(reply) bool
-			/*line plan.ergo:66:2*/ Empty reply
-			/*line plan.ergo:66:2*/
+		/*line plan.ergo:52:2*/ Enc func(*ergo__Env, ergo__Writer, reply) (struct{}, error)
+		/*line plan.ergo:52:2*/ Dec func(*ergo__Env, ergo__Reader) (reply, error)
+		/*line plan.ergo:52:2*/ Direct0 func(*ergo__Env, json__text, reply) json__text
+		/*line plan.ergo:52:2*/ Read0 func(*ergo__Env, codec__Replay) (reply, error)
+		/*line plan.ergo:52:2*/ Read1 func(*ergo__Env, config__reader) (reply, error)
+		/*line plan.ergo:52:2*/ Read2 func(*ergo__Env, http__queryReader) (reply, error)
+		/*line plan.ergo:52:2*/ Read3 func(*ergo__Env, json__Reader_1) (reply, error)
+		/*line plan.ergo:52:2*/ Read4 func(*ergo__Env, json__Stream) (reply, error)
+		/*line plan.ergo:52:2*/ Field *struct {
+			/*line plan.ergo:52:2*/ Enc func(*ergo__Env, ergo__Writer, reply) (struct{}, error)
+			/*line plan.ergo:52:2*/ Dec func(*ergo__Env, ergo__Reader) (reply, error)
+			/*line plan.ergo:52:2*/ Direct0 func(*ergo__Env, json__text, reply) json__text
+			/*line plan.ergo:52:2*/ Read0 func(*ergo__Env, codec__Replay) (reply, error)
+			/*line plan.ergo:52:2*/ Read1 func(*ergo__Env, config__reader) (reply, error)
+			/*line plan.ergo:52:2*/ Read2 func(*ergo__Env, http__queryReader) (reply, error)
+			/*line plan.ergo:52:2*/ Read3 func(*ergo__Env, json__Reader_1) (reply, error)
+			/*line plan.ergo:52:2*/ Read4 func(*ergo__Env, json__Stream) (reply, error)
+			/*line plan.ergo:52:2*/ Absent func(reply) bool
+			/*line plan.ergo:52:2*/ Empty reply
+			/*line plan.ergo:52:2*/
 		}
-		/*line plan.ergo:66:2*/
+		/*line plan.ergo:52:2*/
 	}{Enc: func(e_3 *ergo__Env, w_1 ergo__Writer, v_5 reply) (struct{}, error) {
-		/*line plan.ergo:66:2*/ ergo__Encodereply(e_3, w_1, v_5)
-		/*line plan.ergo:66:2*/ return struct{}{}, nil
-		/*line plan.ergo:66:2*/
+		/*line plan.ergo:52:2*/ ergo__Encodereply(e_3, w_1, v_5)
+		/*line plan.ergo:52:2*/ return struct{}{}, nil
+		/*line plan.ergo:52:2*/
 	}, Dec: func(e_4 *ergo__Env, r_5 ergo__Reader) (reply, error) {
-		/*line plan.ergo:66:2*/ x_1, err_3 := ergo__Decodereply(e_4, r_5)
-		/*line plan.ergo:66:2*/ if err_3 != nil {
-			/*line plan.ergo:66:2*/ return *new(reply), err_3
-			/*line plan.ergo:66:2*/
+		/*line plan.ergo:52:2*/ x_1, err_3 := ergo__Decodereply(e_4, r_5)
+		/*line plan.ergo:52:2*/ if err_3 != nil {
+			/*line plan.ergo:52:2*/ return *new(reply), err_3
+			/*line plan.ergo:52:2*/
 		}
-		/*line plan.ergo:66:2*/ return x_1, nil
-		/*line plan.ergo:66:2*/
+		/*line plan.ergo:52:2*/ return x_1, nil
+		/*line plan.ergo:52:2*/
 	}, Direct0: ergo__Writereply, Read0: ergo__Readreply, Read1: ergo__Readreply_1, Read2: ergo__Readreply_2, Read3: ergo__Readreply_3, Read4: ergo__Readreply_4, Field: nil}, json__Codec[reply]{MaxBytes: int(1099511627776), MaxDepth: int(64)}, text)
-	/*line plan.ergo:66:2*/ var v_8 reply
-	/*line plan.ergo:66:2*/ if err_4 != nil {
-		/*line plan.ergo:66:2*/ switch n := err_4.(type) {
-		/*line plan.ergo:66:2*/ case ergo.JSONMalformed:
-			/*line plan.ergo:66:2*/ _ = n
-			/*line plan.ergo:66:2*/ m := n
-//line plan.ergo:68:3
+	/*line plan.ergo:52:2*/ var v_8 reply
+	/*line plan.ergo:52:2*/ if err_4 != nil {
+		/*line plan.ergo:52:2*/ switch n := err_4.(type) {
+		/*line plan.ergo:52:2*/ case ergo.JSONMalformed:
+			/*line plan.ergo:52:2*/ _ = n
+			/*line plan.ergo:52:2*/ m := n
+//line plan.ergo:54:3
 			return *new(reply), code__CheckFailed{Reason: ("the checker's answer is not JSON at " + string(strconv.AppendInt(make([]byte, 0, 20), int64(m.Offset), 10)) + ": " + m.Reason)}
-			/*line plan.ergo:68:3*/
+			/*line plan.ergo:54:3*/
 		case ergo__WireWrongKind:
-			/*line plan.ergo:68:3*/ w_2 := n
-//line plan.ergo:70:3
+			/*line plan.ergo:54:3*/ w_2 := n
+//line plan.ergo:56:3
 			return *new(reply), code__CheckFailed{Reason: ("the checker's answer is not " + w_2.Want + " at " + w_2.Path)}
-			/*line plan.ergo:70:3*/
+			/*line plan.ergo:56:3*/
 		case ergo__WireMissingField:
-			/*line plan.ergo:70:3*/ w_3 := n
-//line plan.ergo:72:3
+			/*line plan.ergo:56:3*/ w_3 := n
+//line plan.ergo:58:3
 			return *new(reply), code__CheckFailed{Reason: ("the checker's answer has no " + w_3.Field + " at " + w_3.Path)}
-			/*line plan.ergo:72:3*/
+			/*line plan.ergo:58:3*/
 		default:
-//line plan.ergo:74:3
+//line plan.ergo:60:3
 			return *new(reply), code__CheckFailed{Reason: "the checker's answer does not decode"}
-			/*line plan.ergo:74:3*/
+			/*line plan.ergo:60:3*/
 		}
-		/*line plan.ergo:74:3*/
+		/*line plan.ergo:60:3*/
 	} else {
-		/*line plan.ergo:74:3*/ v_8 = v_7
-		/*line plan.ergo:74:3*/
+		/*line plan.ergo:60:3*/ v_8 = v_7
+		/*line plan.ergo:60:3*/
 	}
-	/*line plan.ergo:74:3*/ return v_8, nil
-	/*line plan.ergo:74:3*/
+	/*line plan.ergo:60:3*/ return v_8, nil
+	/*line plan.ergo:60:3*/
 }
 
-//line plan.ergo:84:1
+//line plan.ergo:64:1
 func ergo__Plan_1(env *ergo__Env, rw go__io.ReadWriter, sources string, change string, asJSON bool) []string {
-//line plan.ergo:84:1
+//line plan.ergo:64:1
 	env.task.Check()
-//line plan.ergo:85:2
-//line plan.ergo:85:13
+//line plan.ergo:65:2
+//line plan.ergo:65:13
 	v_2, err_1 := json__DecodeMono_i1727456663(env, struct {
-		/*line plan.ergo:85:13*/ Enc func(*ergo__Env, ergo__Writer, []code__Source) (struct{}, error)
-		/*line plan.ergo:85:13*/ Dec func(*ergo__Env, ergo__Reader) ([]code__Source, error)
-		/*line plan.ergo:85:13*/ Direct0 func(*ergo__Env, json__text, []code__Source) json__text
-		/*line plan.ergo:85:13*/ Read0 func(*ergo__Env, codec__Replay) ([]code__Source, error)
-		/*line plan.ergo:85:13*/ Read1 func(*ergo__Env, config__reader) ([]code__Source, error)
-		/*line plan.ergo:85:13*/ Read2 func(*ergo__Env, http__queryReader) ([]code__Source, error)
-		/*line plan.ergo:85:13*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__Source, error)
-		/*line plan.ergo:85:13*/ Read4 func(*ergo__Env, json__Stream) ([]code__Source, error)
-		/*line plan.ergo:85:13*/ Field *struct {
-			/*line plan.ergo:85:13*/ Enc func(*ergo__Env, ergo__Writer, []code__Source) (struct{}, error)
-			/*line plan.ergo:85:13*/ Dec func(*ergo__Env, ergo__Reader) ([]code__Source, error)
-			/*line plan.ergo:85:13*/ Direct0 func(*ergo__Env, json__text, []code__Source) json__text
-			/*line plan.ergo:85:13*/ Read0 func(*ergo__Env, codec__Replay) ([]code__Source, error)
-			/*line plan.ergo:85:13*/ Read1 func(*ergo__Env, config__reader) ([]code__Source, error)
-			/*line plan.ergo:85:13*/ Read2 func(*ergo__Env, http__queryReader) ([]code__Source, error)
-			/*line plan.ergo:85:13*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__Source, error)
-			/*line plan.ergo:85:13*/ Read4 func(*ergo__Env, json__Stream) ([]code__Source, error)
-			/*line plan.ergo:85:13*/ Absent func([]code__Source) bool
-			/*line plan.ergo:85:13*/ Empty []code__Source
-			/*line plan.ergo:85:13*/
+		/*line plan.ergo:65:13*/ Enc func(*ergo__Env, ergo__Writer, []code__Source) (struct{}, error)
+		/*line plan.ergo:65:13*/ Dec func(*ergo__Env, ergo__Reader) ([]code__Source, error)
+		/*line plan.ergo:65:13*/ Direct0 func(*ergo__Env, json__text, []code__Source) json__text
+		/*line plan.ergo:65:13*/ Read0 func(*ergo__Env, codec__Replay) ([]code__Source, error)
+		/*line plan.ergo:65:13*/ Read1 func(*ergo__Env, config__reader) ([]code__Source, error)
+		/*line plan.ergo:65:13*/ Read2 func(*ergo__Env, http__queryReader) ([]code__Source, error)
+		/*line plan.ergo:65:13*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__Source, error)
+		/*line plan.ergo:65:13*/ Read4 func(*ergo__Env, json__Stream) ([]code__Source, error)
+		/*line plan.ergo:65:13*/ Field *struct {
+			/*line plan.ergo:65:13*/ Enc func(*ergo__Env, ergo__Writer, []code__Source) (struct{}, error)
+			/*line plan.ergo:65:13*/ Dec func(*ergo__Env, ergo__Reader) ([]code__Source, error)
+			/*line plan.ergo:65:13*/ Direct0 func(*ergo__Env, json__text, []code__Source) json__text
+			/*line plan.ergo:65:13*/ Read0 func(*ergo__Env, codec__Replay) ([]code__Source, error)
+			/*line plan.ergo:65:13*/ Read1 func(*ergo__Env, config__reader) ([]code__Source, error)
+			/*line plan.ergo:65:13*/ Read2 func(*ergo__Env, http__queryReader) ([]code__Source, error)
+			/*line plan.ergo:65:13*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__Source, error)
+			/*line plan.ergo:65:13*/ Read4 func(*ergo__Env, json__Stream) ([]code__Source, error)
+			/*line plan.ergo:65:13*/ Absent func([]code__Source) bool
+			/*line plan.ergo:65:13*/ Empty []code__Source
+			/*line plan.ergo:65:13*/
 		}
-		/*line plan.ergo:85:13*/
+		/*line plan.ergo:65:13*/
 	}{Enc: func(e *ergo__Env, w ergo__Writer, v []code__Source) (struct{}, error) {
-		/*line plan.ergo:85:13*/ ergo__EncodeSlice_26(e, w, v)
-		/*line plan.ergo:85:13*/ return struct{}{}, nil
-		/*line plan.ergo:85:13*/
+		/*line plan.ergo:65:13*/ ergo__EncodeSlice_26(e, w, v)
+		/*line plan.ergo:65:13*/ return struct{}{}, nil
+		/*line plan.ergo:65:13*/
 	}, Dec: func(e_1 *ergo__Env, r ergo__Reader) ([]code__Source, error) {
-		/*line plan.ergo:85:13*/ x, err := ergo__DecodeSlice_26(e_1, r)
-		/*line plan.ergo:85:13*/ if err != nil {
-			/*line plan.ergo:85:13*/ return *new([]code__Source), err
-			/*line plan.ergo:85:13*/
+		/*line plan.ergo:65:13*/ x, err := ergo__DecodeSlice_26(e_1, r)
+		/*line plan.ergo:65:13*/ if err != nil {
+			/*line plan.ergo:65:13*/ return *new([]code__Source), err
+			/*line plan.ergo:65:13*/
 		}
-		/*line plan.ergo:85:13*/ return x, nil
-		/*line plan.ergo:85:13*/
+		/*line plan.ergo:65:13*/ return x, nil
+		/*line plan.ergo:65:13*/
 	}, Direct0: ergo__WriteSlice_25, Read0: ergo__ReadSlice_26, Read1: ergo__ReadSlice_61, Read2: ergo__ReadSlice_96, Read3: ergo__ReadSlice_131, Read4: ergo__ReadSlice_166, Field: nil}, json__Codec[[]code__Source]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, sources)
-//line plan.ergo:85:2
+//line plan.ergo:65:2
 	var v_3 []code__Source
-	/*line plan.ergo:85:2*/ if err_1 != nil {
-//line plan.ergo:87:3
+	/*line plan.ergo:65:2*/ if err_1 != nil {
+//line plan.ergo:67:3
 		return []string{"1", "", "ergo code plan: the workspace's sources do not decode\n", ""}
-		/*line plan.ergo:87:3*/
+		/*line plan.ergo:67:3*/
 	} else {
-		/*line plan.ergo:87:3*/ v_3 = v_2
-		/*line plan.ergo:87:3*/
+		/*line plan.ergo:67:3*/ v_3 = v_2
+		/*line plan.ergo:67:3*/
 	}
-	/*line plan.ergo:87:3*/ var srcs []code__Source = v_3
-//line plan.ergo:89:2
-//line plan.ergo:89:10
+	/*line plan.ergo:67:3*/ var srcs []code__Source = v_3
+//line plan.ergo:69:2
+//line plan.ergo:69:10
 	v_4, err_2 := changeOf(env, change)
-//line plan.ergo:89:2
+//line plan.ergo:69:2
 	if err_2 != nil {
-		/*line plan.ergo:89:2*/ switch caught := err_2.(type) {
-		/*line plan.ergo:89:2*/ case code__BadChange:
-			/*line plan.ergo:89:2*/ b_1 := caught
-//line plan.ergo:91:3
+		/*line plan.ergo:69:2*/ switch caught := err_2.(type) {
+		/*line plan.ergo:69:2*/ case code__BadChange:
+			/*line plan.ergo:69:2*/ b_1 := caught
+//line plan.ergo:71:3
 			return []string{"2", "", ("ergo code plan: " + b_1.Reason + "\n"), ""}
-			/*line plan.ergo:91:3*/
+			/*line plan.ergo:71:3*/
 		default:
-			/*line plan.ergo:91:3*/ _ = caught
-			/*line plan.ergo:91:3*/ panic(err_2)
-			/*line plan.ergo:91:3*/
+			/*line plan.ergo:71:3*/ _ = caught
+			/*line plan.ergo:71:3*/ panic(err_2)
+			/*line plan.ergo:71:3*/
 		}
-		/*line plan.ergo:91:3*/
+		/*line plan.ergo:71:3*/
 	}
-//line plan.ergo:93:2
+//line plan.ergo:73:2
 	var checker code__Checker = &ergo__opsGoCheckerAsChecker{v: ergo__GoChecker{rw: rw}, env: env}
-//line plan.ergo:94:2
+//line plan.ergo:74:2
 	t := srcs
-	/*line plan.ergo:94:2*/ t_1 := checker
-//line plan.ergo:94:35
+	/*line plan.ergo:74:2*/ t_1 := checker
+//line plan.ergo:74:35
 	v_5 := code__NewStore(env)
-//line plan.ergo:94:2
-//line plan.ergo:94:10
+//line plan.ergo:74:2
+//line plan.ergo:74:10
 	v_6 := code__Open(t, t_1, v_5)
-//line plan.ergo:94:2
-//line plan.ergo:94:10
+//line plan.ergo:74:2
+//line plan.ergo:74:10
 	v_7, err_3 := (v_6).Plan(env, v_4)
-//line plan.ergo:94:2
+//line plan.ergo:74:2
 	if err_3 != nil {
-		/*line plan.ergo:94:2*/ switch caught_1 := err_3.(type) {
-		/*line plan.ergo:94:2*/ case code__BadChange:
-			/*line plan.ergo:94:2*/ b_2 := caught_1
-//line plan.ergo:96:3
-//line plan.ergo:96:10
+		/*line plan.ergo:74:2*/ switch caught_1 := err_3.(type) {
+		/*line plan.ergo:74:2*/ case code__BadChange:
+			/*line plan.ergo:74:2*/ b_2 := caught_1
+//line plan.ergo:76:3
+//line plan.ergo:76:10
 			v_8 := refusal(env, asJSON, "BadChange", b_2.Reason)
-//line plan.ergo:96:3
+//line plan.ergo:76:3
 			return v_8
-			/*line plan.ergo:96:3*/
+			/*line plan.ergo:76:3*/
 		case code__NameTaken:
-			/*line plan.ergo:96:3*/ t_2 := caught_1
-//line plan.ergo:98:3
-//line plan.ergo:98:10
+			/*line plan.ergo:76:3*/ t_2 := caught_1
+//line plan.ergo:78:3
+//line plan.ergo:78:10
 			v_9 := refusal(env, asJSON, "NameTaken", (t_2.To + " is taken in the scope of " + t_2.Handle + " by " + t_2.By))
-//line plan.ergo:98:3
+//line plan.ergo:78:3
 			return v_9
-			/*line plan.ergo:98:3*/
+			/*line plan.ergo:78:3*/
 		case code__OutsideWorkspace:
-			/*line plan.ergo:98:3*/ o := caught_1
-//line plan.ergo:100:3
-//line plan.ergo:100:10
+			/*line plan.ergo:78:3*/ o := caught_1
+//line plan.ergo:80:3
+//line plan.ergo:80:10
 			v_10 := refusal(env, asJSON, "OutsideWorkspace", (o.Handle + " is outside the workspace"))
-//line plan.ergo:100:3
+//line plan.ergo:80:3
 			return v_10
-			/*line plan.ergo:100:3*/
+			/*line plan.ergo:80:3*/
 		case code__Capture:
-			/*line plan.ergo:100:3*/ x_1 := caught_1
-//line plan.ergo:102:3
+			/*line plan.ergo:80:3*/ x_1 := caught_1
+//line plan.ergo:82:3
 			var rows string = ""
-//line plan.ergo:103:3
+//line plan.ergo:83:3
 			for _, v_11 := range x_1.Rows {
-				/*line plan.ergo:103:3*/ var r_1 string = v_11
-//line plan.ergo:104:4
+				/*line plan.ergo:83:3*/ var r_1 string = v_11
+//line plan.ergo:84:4
 				rows = ((rows + "\n  ") + r_1)
-//line plan.ergo:103:3
+//line plan.ergo:83:3
 				env.task.Check()
-				/*line plan.ergo:103:3*/
+				/*line plan.ergo:83:3*/
 			}
-//line plan.ergo:106:3
-//line plan.ergo:106:10
+//line plan.ergo:86:3
+//line plan.ergo:86:10
 			v_12 := refusal(env, asJSON, "Capture", (("renaming " + x_1.Handle + " to " + x_1.To + " changes what names resolve to:") + rows))
-//line plan.ergo:106:3
+//line plan.ergo:86:3
 			return v_12
-			/*line plan.ergo:106:3*/
+			/*line plan.ergo:86:3*/
 		default:
-			/*line plan.ergo:106:3*/ _ = caught_1
-			/*line plan.ergo:106:3*/ panic(err_3)
-			/*line plan.ergo:106:3*/
+			/*line plan.ergo:86:3*/ _ = caught_1
+			/*line plan.ergo:86:3*/ panic(err_3)
+			/*line plan.ergo:86:3*/
 		}
-		/*line plan.ergo:106:3*/
+		/*line plan.ergo:86:3*/
 	}
-//line plan.ergo:108:2
-//line plan.ergo:108:13
+//line plan.ergo:88:2
+//line plan.ergo:88:13
 	v_15 := json__EncodeMono_i1506984564(env, struct {
-		/*line plan.ergo:108:13*/ Enc func(*ergo__Env, ergo__Writer, code__Planned) (struct{}, error)
-		/*line plan.ergo:108:13*/ Dec func(*ergo__Env, ergo__Reader) (code__Planned, error)
-		/*line plan.ergo:108:13*/ Direct0 func(*ergo__Env, json__text, code__Planned) json__text
-		/*line plan.ergo:108:13*/ Read0 func(*ergo__Env, codec__Replay) (code__Planned, error)
-		/*line plan.ergo:108:13*/ Read1 func(*ergo__Env, config__reader) (code__Planned, error)
-		/*line plan.ergo:108:13*/ Read2 func(*ergo__Env, http__queryReader) (code__Planned, error)
-		/*line plan.ergo:108:13*/ Read3 func(*ergo__Env, json__Reader_1) (code__Planned, error)
-		/*line plan.ergo:108:13*/ Read4 func(*ergo__Env, json__Stream) (code__Planned, error)
-		/*line plan.ergo:108:13*/ Field *struct {
-			/*line plan.ergo:108:13*/ Enc func(*ergo__Env, ergo__Writer, code__Planned) (struct{}, error)
-			/*line plan.ergo:108:13*/ Dec func(*ergo__Env, ergo__Reader) (code__Planned, error)
-			/*line plan.ergo:108:13*/ Direct0 func(*ergo__Env, json__text, code__Planned) json__text
-			/*line plan.ergo:108:13*/ Read0 func(*ergo__Env, codec__Replay) (code__Planned, error)
-			/*line plan.ergo:108:13*/ Read1 func(*ergo__Env, config__reader) (code__Planned, error)
-			/*line plan.ergo:108:13*/ Read2 func(*ergo__Env, http__queryReader) (code__Planned, error)
-			/*line plan.ergo:108:13*/ Read3 func(*ergo__Env, json__Reader_1) (code__Planned, error)
-			/*line plan.ergo:108:13*/ Read4 func(*ergo__Env, json__Stream) (code__Planned, error)
-			/*line plan.ergo:108:13*/ Absent func(code__Planned) bool
-			/*line plan.ergo:108:13*/ Empty code__Planned
-			/*line plan.ergo:108:13*/
+		/*line plan.ergo:88:13*/ Enc func(*ergo__Env, ergo__Writer, code__Planned) (struct{}, error)
+		/*line plan.ergo:88:13*/ Dec func(*ergo__Env, ergo__Reader) (code__Planned, error)
+		/*line plan.ergo:88:13*/ Direct0 func(*ergo__Env, json__text, code__Planned) json__text
+		/*line plan.ergo:88:13*/ Read0 func(*ergo__Env, codec__Replay) (code__Planned, error)
+		/*line plan.ergo:88:13*/ Read1 func(*ergo__Env, config__reader) (code__Planned, error)
+		/*line plan.ergo:88:13*/ Read2 func(*ergo__Env, http__queryReader) (code__Planned, error)
+		/*line plan.ergo:88:13*/ Read3 func(*ergo__Env, json__Reader_1) (code__Planned, error)
+		/*line plan.ergo:88:13*/ Read4 func(*ergo__Env, json__Stream) (code__Planned, error)
+		/*line plan.ergo:88:13*/ Field *struct {
+			/*line plan.ergo:88:13*/ Enc func(*ergo__Env, ergo__Writer, code__Planned) (struct{}, error)
+			/*line plan.ergo:88:13*/ Dec func(*ergo__Env, ergo__Reader) (code__Planned, error)
+			/*line plan.ergo:88:13*/ Direct0 func(*ergo__Env, json__text, code__Planned) json__text
+			/*line plan.ergo:88:13*/ Read0 func(*ergo__Env, codec__Replay) (code__Planned, error)
+			/*line plan.ergo:88:13*/ Read1 func(*ergo__Env, config__reader) (code__Planned, error)
+			/*line plan.ergo:88:13*/ Read2 func(*ergo__Env, http__queryReader) (code__Planned, error)
+			/*line plan.ergo:88:13*/ Read3 func(*ergo__Env, json__Reader_1) (code__Planned, error)
+			/*line plan.ergo:88:13*/ Read4 func(*ergo__Env, json__Stream) (code__Planned, error)
+			/*line plan.ergo:88:13*/ Absent func(code__Planned) bool
+			/*line plan.ergo:88:13*/ Empty code__Planned
+			/*line plan.ergo:88:13*/
 		}
-		/*line plan.ergo:108:13*/
+		/*line plan.ergo:88:13*/
 	}{Enc: func(e_3 *ergo__Env, w_1 ergo__Writer, v_13 code__Planned) (struct{}, error) {
-		/*line plan.ergo:108:13*/ ergo__EncodePlanned(e_3, w_1, v_13)
-		/*line plan.ergo:108:13*/ return struct{}{}, nil
-		/*line plan.ergo:108:13*/
+		/*line plan.ergo:88:13*/ ergo__EncodePlanned(e_3, w_1, v_13)
+		/*line plan.ergo:88:13*/ return struct{}{}, nil
+		/*line plan.ergo:88:13*/
 	}, Dec: func(e_4 *ergo__Env, r_2 ergo__Reader) (code__Planned, error) {
-		/*line plan.ergo:108:13*/ x_2, err_4 := ergo__DecodePlanned(e_4, r_2)
-		/*line plan.ergo:108:13*/ if err_4 != nil {
-			/*line plan.ergo:108:13*/ return *new(code__Planned), err_4
-			/*line plan.ergo:108:13*/
+		/*line plan.ergo:88:13*/ x_2, err_4 := ergo__DecodePlanned(e_4, r_2)
+		/*line plan.ergo:88:13*/ if err_4 != nil {
+			/*line plan.ergo:88:13*/ return *new(code__Planned), err_4
+			/*line plan.ergo:88:13*/
 		}
-		/*line plan.ergo:108:13*/ return x_2, nil
-		/*line plan.ergo:108:13*/
+		/*line plan.ergo:88:13*/ return x_2, nil
+		/*line plan.ergo:88:13*/
 	}, Direct0: ergo__WritePlanned, Read0: ergo__ReadPlanned, Read1: ergo__ReadPlanned_1, Read2: ergo__ReadPlanned_2, Read3: ergo__ReadPlanned_3, Read4: ergo__ReadPlanned_4, Field: nil}, json__Codec[code__Planned]{MaxBytes: int(1099511627776), MaxDepth: int(64)}, v_7)
-//line plan.ergo:108:2
-//line plan.ergo:109:2
+//line plan.ergo:88:2
+//line plan.ergo:89:2
 	var v_16 string
-//line plan.ergo:109:16
+//line plan.ergo:89:16
 	if asJSON {
-//line plan.ergo:109:28
+//line plan.ergo:89:28
 		v_16 = (v_15 + "\n")
-		/*line plan.ergo:109:28*/
+		/*line plan.ergo:89:28*/
 	} else {
-//line plan.ergo:109:49
+//line plan.ergo:89:49
 		v_17 := (v_7).PlanText()
-		/*line plan.ergo:109:49*/ v_16 = v_17
-		/*line plan.ergo:109:49*/
+		/*line plan.ergo:89:49*/ v_16 = v_17
+		/*line plan.ergo:89:49*/
 	}
-	/*line plan.ergo:109:49*/ return []string{"0", v_16, "", v_15}
-	/*line plan.ergo:109:49*/
+	/*line plan.ergo:89:49*/ return []string{"0", v_16, "", v_15}
+	/*line plan.ergo:89:49*/
 }
 
-//line plan.ergo:113:1
+//line plan.ergo:92:1
 func changeOf(env *ergo__Env, text string) (code__Change, error) {
-//line plan.ergo:113:1
+//line plan.ergo:92:1
 	env.task.Check()
-//line plan.ergo:114:2
-//line plan.ergo:114:5
+//line plan.ergo:93:2
+//line plan.ergo:93:5
 	v := strings__HasPrefix(text, "{")
-//line plan.ergo:114:2
+//line plan.ergo:93:2
 	if v {
-//line plan.ergo:115:3
-//line plan.ergo:115:10
+//line plan.ergo:94:3
+//line plan.ergo:94:10
 		v_3, err_1 := json__DecodeMono_i2181974622(env, struct {
-			/*line plan.ergo:115:10*/ Enc func(*ergo__Env, ergo__Writer, code__Change) (struct{}, error)
-			/*line plan.ergo:115:10*/ Dec func(*ergo__Env, ergo__Reader) (code__Change, error)
-			/*line plan.ergo:115:10*/ Direct0 func(*ergo__Env, json__text, code__Change) json__text
-			/*line plan.ergo:115:10*/ Read0 func(*ergo__Env, codec__Replay) (code__Change, error)
-			/*line plan.ergo:115:10*/ Read1 func(*ergo__Env, config__reader) (code__Change, error)
-			/*line plan.ergo:115:10*/ Read2 func(*ergo__Env, http__queryReader) (code__Change, error)
-			/*line plan.ergo:115:10*/ Read3 func(*ergo__Env, json__Reader_1) (code__Change, error)
-			/*line plan.ergo:115:10*/ Read4 func(*ergo__Env, json__Stream) (code__Change, error)
-			/*line plan.ergo:115:10*/ Field *struct {
-				/*line plan.ergo:115:10*/ Enc func(*ergo__Env, ergo__Writer, code__Change) (struct{}, error)
-				/*line plan.ergo:115:10*/ Dec func(*ergo__Env, ergo__Reader) (code__Change, error)
-				/*line plan.ergo:115:10*/ Direct0 func(*ergo__Env, json__text, code__Change) json__text
-				/*line plan.ergo:115:10*/ Read0 func(*ergo__Env, codec__Replay) (code__Change, error)
-				/*line plan.ergo:115:10*/ Read1 func(*ergo__Env, config__reader) (code__Change, error)
-				/*line plan.ergo:115:10*/ Read2 func(*ergo__Env, http__queryReader) (code__Change, error)
-				/*line plan.ergo:115:10*/ Read3 func(*ergo__Env, json__Reader_1) (code__Change, error)
-				/*line plan.ergo:115:10*/ Read4 func(*ergo__Env, json__Stream) (code__Change, error)
-				/*line plan.ergo:115:10*/ Absent func(code__Change) bool
-				/*line plan.ergo:115:10*/ Empty code__Change
-				/*line plan.ergo:115:10*/
+			/*line plan.ergo:94:10*/ Enc func(*ergo__Env, ergo__Writer, code__Change) (struct{}, error)
+			/*line plan.ergo:94:10*/ Dec func(*ergo__Env, ergo__Reader) (code__Change, error)
+			/*line plan.ergo:94:10*/ Direct0 func(*ergo__Env, json__text, code__Change) json__text
+			/*line plan.ergo:94:10*/ Read0 func(*ergo__Env, codec__Replay) (code__Change, error)
+			/*line plan.ergo:94:10*/ Read1 func(*ergo__Env, config__reader) (code__Change, error)
+			/*line plan.ergo:94:10*/ Read2 func(*ergo__Env, http__queryReader) (code__Change, error)
+			/*line plan.ergo:94:10*/ Read3 func(*ergo__Env, json__Reader_1) (code__Change, error)
+			/*line plan.ergo:94:10*/ Read4 func(*ergo__Env, json__Stream) (code__Change, error)
+			/*line plan.ergo:94:10*/ Field *struct {
+				/*line plan.ergo:94:10*/ Enc func(*ergo__Env, ergo__Writer, code__Change) (struct{}, error)
+				/*line plan.ergo:94:10*/ Dec func(*ergo__Env, ergo__Reader) (code__Change, error)
+				/*line plan.ergo:94:10*/ Direct0 func(*ergo__Env, json__text, code__Change) json__text
+				/*line plan.ergo:94:10*/ Read0 func(*ergo__Env, codec__Replay) (code__Change, error)
+				/*line plan.ergo:94:10*/ Read1 func(*ergo__Env, config__reader) (code__Change, error)
+				/*line plan.ergo:94:10*/ Read2 func(*ergo__Env, http__queryReader) (code__Change, error)
+				/*line plan.ergo:94:10*/ Read3 func(*ergo__Env, json__Reader_1) (code__Change, error)
+				/*line plan.ergo:94:10*/ Read4 func(*ergo__Env, json__Stream) (code__Change, error)
+				/*line plan.ergo:94:10*/ Absent func(code__Change) bool
+				/*line plan.ergo:94:10*/ Empty code__Change
+				/*line plan.ergo:94:10*/
 			}
-			/*line plan.ergo:115:10*/
+			/*line plan.ergo:94:10*/
 		}{Enc: func(e *ergo__Env, w ergo__Writer, v_1 code__Change) (struct{}, error) {
-			/*line plan.ergo:115:10*/ ergo__EncodeChange(e, w, v_1)
-			/*line plan.ergo:115:10*/ return struct{}{}, nil
-			/*line plan.ergo:115:10*/
+			/*line plan.ergo:94:10*/ ergo__EncodeChange(e, w, v_1)
+			/*line plan.ergo:94:10*/ return struct{}{}, nil
+			/*line plan.ergo:94:10*/
 		}, Dec: func(e_1 *ergo__Env, r ergo__Reader) (code__Change, error) {
-			/*line plan.ergo:115:10*/ x, err := ergo__DecodeChange(e_1, r)
-			/*line plan.ergo:115:10*/ if err != nil {
-				/*line plan.ergo:115:10*/ return *new(code__Change), err
-				/*line plan.ergo:115:10*/
+			/*line plan.ergo:94:10*/ x, err := ergo__DecodeChange(e_1, r)
+			/*line plan.ergo:94:10*/ if err != nil {
+				/*line plan.ergo:94:10*/ return *new(code__Change), err
+				/*line plan.ergo:94:10*/
 			}
-			/*line plan.ergo:115:10*/ return x, nil
-			/*line plan.ergo:115:10*/
+			/*line plan.ergo:94:10*/ return x, nil
+			/*line plan.ergo:94:10*/
 		}, Direct0: ergo__WriteChange, Read0: ergo__ReadChange, Read1: ergo__ReadChange_1, Read2: ergo__ReadChange_2, Read3: ergo__ReadChange_3, Read4: ergo__ReadChange_4, Field: nil}, json__Codec[code__Change]{MaxBytes: int(1099511627776), MaxDepth: int(64)}, text)
-//line plan.ergo:115:3
+//line plan.ergo:94:3
 		var v_4 code__Change
-		/*line plan.ergo:115:3*/ if err_1 != nil {
-//line plan.ergo:117:4
+		/*line plan.ergo:94:3*/ if err_1 != nil {
+//line plan.ergo:96:4
 			return *new(code__Change), code__BadChange{Reason: "the change is not the JSON of a code.Change"}
-			/*line plan.ergo:117:4*/
+			/*line plan.ergo:96:4*/
 		} else {
-			/*line plan.ergo:117:4*/ v_4 = v_3
-			/*line plan.ergo:117:4*/
+			/*line plan.ergo:96:4*/ v_4 = v_3
+			/*line plan.ergo:96:4*/
 		}
-		/*line plan.ergo:117:4*/ return v_4, nil
-		/*line plan.ergo:117:4*/
+		/*line plan.ergo:96:4*/ return v_4, nil
+		/*line plan.ergo:96:4*/
 	}
-//line plan.ergo:120:2
-//line plan.ergo:120:6
+//line plan.ergo:99:2
+//line plan.ergo:99:6
 	v_5, err_2 := code__ParseChange(text)
-//line plan.ergo:120:2
+//line plan.ergo:99:2
 	if err_2 != nil {
-		/*line plan.ergo:120:2*/ return *new(code__Change), err_2
-		/*line plan.ergo:120:2*/
+		/*line plan.ergo:99:2*/ return *new(code__Change), err_2
+		/*line plan.ergo:99:2*/
 	}
-	/*line plan.ergo:120:2*/ return v_5, nil
-	/*line plan.ergo:120:2*/
+	/*line plan.ergo:99:2*/ return v_5, nil
+	/*line plan.ergo:99:2*/
 }
 
-//line plan.ergo:125:1
+//line plan.ergo:102:1
 func refusal(env *ergo__Env, asJSON bool, tag string, reason string) []string {
-//line plan.ergo:125:1
+//line plan.ergo:102:1
 	env.task.Check()
-//line plan.ergo:126:2
+//line plan.ergo:103:2
 	var str json__Codec[string] = json__Codec[string]{MaxBytes: int(1099511627776), MaxDepth: int(4)}
-//line plan.ergo:127:2
+//line plan.ergo:104:2
 	if asJSON {
-//line plan.ergo:128:3
-//line plan.ergo:128:39
+//line plan.ergo:105:3
+//line plan.ergo:105:39
 		v_2 := json__EncodeMono_i398550328(env, struct {
-			/*line plan.ergo:128:39*/ Enc func(*ergo__Env, ergo__Writer, string) (struct{}, error)
-			/*line plan.ergo:128:39*/ Dec func(*ergo__Env, ergo__Reader) (string, error)
-			/*line plan.ergo:128:39*/ Direct0 func(*ergo__Env, json__text, string) json__text
-			/*line plan.ergo:128:39*/ Read0 func(*ergo__Env, codec__Replay) (string, error)
-			/*line plan.ergo:128:39*/ Read1 func(*ergo__Env, config__reader) (string, error)
-			/*line plan.ergo:128:39*/ Read2 func(*ergo__Env, http__queryReader) (string, error)
-			/*line plan.ergo:128:39*/ Read3 func(*ergo__Env, json__Reader_1) (string, error)
-			/*line plan.ergo:128:39*/ Read4 func(*ergo__Env, json__Stream) (string, error)
-			/*line plan.ergo:128:39*/ Field *struct {
-				/*line plan.ergo:128:39*/ Enc func(*ergo__Env, ergo__Writer, string) (struct{}, error)
-				/*line plan.ergo:128:39*/ Dec func(*ergo__Env, ergo__Reader) (string, error)
-				/*line plan.ergo:128:39*/ Direct0 func(*ergo__Env, json__text, string) json__text
-				/*line plan.ergo:128:39*/ Read0 func(*ergo__Env, codec__Replay) (string, error)
-				/*line plan.ergo:128:39*/ Read1 func(*ergo__Env, config__reader) (string, error)
-				/*line plan.ergo:128:39*/ Read2 func(*ergo__Env, http__queryReader) (string, error)
-				/*line plan.ergo:128:39*/ Read3 func(*ergo__Env, json__Reader_1) (string, error)
-				/*line plan.ergo:128:39*/ Read4 func(*ergo__Env, json__Stream) (string, error)
-				/*line plan.ergo:128:39*/ Absent func(string) bool
-				/*line plan.ergo:128:39*/ Empty string
-				/*line plan.ergo:128:39*/
+			/*line plan.ergo:105:39*/ Enc func(*ergo__Env, ergo__Writer, string) (struct{}, error)
+			/*line plan.ergo:105:39*/ Dec func(*ergo__Env, ergo__Reader) (string, error)
+			/*line plan.ergo:105:39*/ Direct0 func(*ergo__Env, json__text, string) json__text
+			/*line plan.ergo:105:39*/ Read0 func(*ergo__Env, codec__Replay) (string, error)
+			/*line plan.ergo:105:39*/ Read1 func(*ergo__Env, config__reader) (string, error)
+			/*line plan.ergo:105:39*/ Read2 func(*ergo__Env, http__queryReader) (string, error)
+			/*line plan.ergo:105:39*/ Read3 func(*ergo__Env, json__Reader_1) (string, error)
+			/*line plan.ergo:105:39*/ Read4 func(*ergo__Env, json__Stream) (string, error)
+			/*line plan.ergo:105:39*/ Field *struct {
+				/*line plan.ergo:105:39*/ Enc func(*ergo__Env, ergo__Writer, string) (struct{}, error)
+				/*line plan.ergo:105:39*/ Dec func(*ergo__Env, ergo__Reader) (string, error)
+				/*line plan.ergo:105:39*/ Direct0 func(*ergo__Env, json__text, string) json__text
+				/*line plan.ergo:105:39*/ Read0 func(*ergo__Env, codec__Replay) (string, error)
+				/*line plan.ergo:105:39*/ Read1 func(*ergo__Env, config__reader) (string, error)
+				/*line plan.ergo:105:39*/ Read2 func(*ergo__Env, http__queryReader) (string, error)
+				/*line plan.ergo:105:39*/ Read3 func(*ergo__Env, json__Reader_1) (string, error)
+				/*line plan.ergo:105:39*/ Read4 func(*ergo__Env, json__Stream) (string, error)
+				/*line plan.ergo:105:39*/ Absent func(string) bool
+				/*line plan.ergo:105:39*/ Empty string
+				/*line plan.ergo:105:39*/
 			}
-			/*line plan.ergo:128:39*/
+			/*line plan.ergo:105:39*/
 		}{Enc: func(e *ergo__Env, w ergo__Writer, v string) (struct{}, error) {
-			/*line plan.ergo:128:39*/ w.String(e.task, string(v))
-			/*line plan.ergo:128:39*/ return struct{}{}, nil
-			/*line plan.ergo:128:39*/
+			/*line plan.ergo:105:39*/ w.String(e.task, string(v))
+			/*line plan.ergo:105:39*/ return struct{}{}, nil
+			/*line plan.ergo:105:39*/
 		}, Dec: func(e_1 *ergo__Env, r ergo__Reader) (string, error) {
-			/*line plan.ergo:128:39*/ raw, err := r.String(e_1.task)
-			/*line plan.ergo:128:39*/ if err != nil {
-				/*line plan.ergo:128:39*/ return *new(string), err
-				/*line plan.ergo:128:39*/
+			/*line plan.ergo:105:39*/ raw, err := r.String(e_1.task)
+			/*line plan.ergo:105:39*/ if err != nil {
+				/*line plan.ergo:105:39*/ return *new(string), err
+				/*line plan.ergo:105:39*/
 			}
-			/*line plan.ergo:128:39*/ x := string(raw)
-			/*line plan.ergo:128:39*/ return x, nil
-			/*line plan.ergo:128:39*/
+			/*line plan.ergo:105:39*/ x := string(raw)
+			/*line plan.ergo:105:39*/ return x, nil
+			/*line plan.ergo:105:39*/
 		}, Direct0: func(e_2 *ergo__Env, bv json__text, v_1 string) json__text {
-			/*line plan.ergo:128:39*/ b := &bv
-			/*line plan.ergo:128:39*/ (b).sep()
-			/*line plan.ergo:128:39*/ (b).stringBody(string(v_1))
-			/*line plan.ergo:128:39*/ (b).setComma(bool(true))
-			/*line plan.ergo:128:39*/ return bv
-			/*line plan.ergo:128:39*/
+			/*line plan.ergo:105:39*/ b := &bv
+			/*line plan.ergo:105:39*/ (b).sep()
+			/*line plan.ergo:105:39*/ (b).stringBody(string(v_1))
+			/*line plan.ergo:105:39*/ (b).setComma(bool(true))
+			/*line plan.ergo:105:39*/ return bv
+			/*line plan.ergo:105:39*/
 		}, Read0: func(e_3 *ergo__Env, r_1 codec__Replay) (string, error) {
-			/*line plan.ergo:128:39*/ raw_1, err_1 := (r_1).String(e_3)
-			/*line plan.ergo:128:39*/ if err_1 != nil {
-				/*line plan.ergo:128:39*/ return *new(string), err_1
-				/*line plan.ergo:128:39*/
+			/*line plan.ergo:105:39*/ raw_1, err_1 := (r_1).String(e_3)
+			/*line plan.ergo:105:39*/ if err_1 != nil {
+				/*line plan.ergo:105:39*/ return *new(string), err_1
+				/*line plan.ergo:105:39*/
 			}
-			/*line plan.ergo:128:39*/ x_1 := string(raw_1)
-			/*line plan.ergo:128:39*/ return x_1, nil
-			/*line plan.ergo:128:39*/
+			/*line plan.ergo:105:39*/ x_1 := string(raw_1)
+			/*line plan.ergo:105:39*/ return x_1, nil
+			/*line plan.ergo:105:39*/
 		}, Read1: func(e_4 *ergo__Env, r_2 config__reader) (string, error) {
-			/*line plan.ergo:128:39*/ raw_2, err_2 := (r_2).String(e_4)
-			/*line plan.ergo:128:39*/ if err_2 != nil {
-				/*line plan.ergo:128:39*/ return *new(string), err_2
-				/*line plan.ergo:128:39*/
+			/*line plan.ergo:105:39*/ raw_2, err_2 := (r_2).String(e_4)
+			/*line plan.ergo:105:39*/ if err_2 != nil {
+				/*line plan.ergo:105:39*/ return *new(string), err_2
+				/*line plan.ergo:105:39*/
 			}
-			/*line plan.ergo:128:39*/ x_2 := string(raw_2)
-			/*line plan.ergo:128:39*/ return x_2, nil
-			/*line plan.ergo:128:39*/
+			/*line plan.ergo:105:39*/ x_2 := string(raw_2)
+			/*line plan.ergo:105:39*/ return x_2, nil
+			/*line plan.ergo:105:39*/
 		}, Read2: func(e_5 *ergo__Env, r_3 http__queryReader) (string, error) {
-			/*line plan.ergo:128:39*/ raw_3, err_3 := (r_3).String(e_5)
-			/*line plan.ergo:128:39*/ if err_3 != nil {
-				/*line plan.ergo:128:39*/ return *new(string), err_3
-				/*line plan.ergo:128:39*/
+			/*line plan.ergo:105:39*/ raw_3, err_3 := (r_3).String(e_5)
+			/*line plan.ergo:105:39*/ if err_3 != nil {
+				/*line plan.ergo:105:39*/ return *new(string), err_3
+				/*line plan.ergo:105:39*/
 			}
-			/*line plan.ergo:128:39*/ x_3 := string(raw_3)
-			/*line plan.ergo:128:39*/ return x_3, nil
-			/*line plan.ergo:128:39*/
+			/*line plan.ergo:105:39*/ x_3 := string(raw_3)
+			/*line plan.ergo:105:39*/ return x_3, nil
+			/*line plan.ergo:105:39*/
 		}, Read3: func(e_6 *ergo__Env, r_4 json__Reader_1) (string, error) {
-			/*line plan.ergo:128:39*/ raw_4, err_4 := (r_4).String(e_6)
-			/*line plan.ergo:128:39*/ if err_4 != nil {
-				/*line plan.ergo:128:39*/ return *new(string), err_4
-				/*line plan.ergo:128:39*/
+			/*line plan.ergo:105:39*/ raw_4, err_4 := (r_4).String(e_6)
+			/*line plan.ergo:105:39*/ if err_4 != nil {
+				/*line plan.ergo:105:39*/ return *new(string), err_4
+				/*line plan.ergo:105:39*/
 			}
-			/*line plan.ergo:128:39*/ x_4 := string(raw_4)
-			/*line plan.ergo:128:39*/ return x_4, nil
-			/*line plan.ergo:128:39*/
+			/*line plan.ergo:105:39*/ x_4 := string(raw_4)
+			/*line plan.ergo:105:39*/ return x_4, nil
+			/*line plan.ergo:105:39*/
 		}, Read4: func(e_7 *ergo__Env, r_5 json__Stream) (string, error) {
-			/*line plan.ergo:128:39*/ raw_5, err_5 := (r_5).String(e_7)
-			/*line plan.ergo:128:39*/ if err_5 != nil {
-				/*line plan.ergo:128:39*/ return *new(string), err_5
-				/*line plan.ergo:128:39*/
+			/*line plan.ergo:105:39*/ raw_5, err_5 := (r_5).String(e_7)
+			/*line plan.ergo:105:39*/ if err_5 != nil {
+				/*line plan.ergo:105:39*/ return *new(string), err_5
+				/*line plan.ergo:105:39*/
 			}
-			/*line plan.ergo:128:39*/ x_5 := string(raw_5)
-			/*line plan.ergo:128:39*/ return x_5, nil
-			/*line plan.ergo:128:39*/
+			/*line plan.ergo:105:39*/ x_5 := string(raw_5)
+			/*line plan.ergo:105:39*/ return x_5, nil
+			/*line plan.ergo:105:39*/
 		}, Field: nil}, str, tag)
-//line plan.ergo:128:3
+//line plan.ergo:105:3
 		t := (("{\"_tag\":" + v_2) + ",\"reason\":")
-//line plan.ergo:128:80
+//line plan.ergo:105:80
 		v_5 := json__EncodeMono_i398550328(env, struct {
-			/*line plan.ergo:128:80*/ Enc func(*ergo__Env, ergo__Writer, string) (struct{}, error)
-			/*line plan.ergo:128:80*/ Dec func(*ergo__Env, ergo__Reader) (string, error)
-			/*line plan.ergo:128:80*/ Direct0 func(*ergo__Env, json__text, string) json__text
-			/*line plan.ergo:128:80*/ Read0 func(*ergo__Env, codec__Replay) (string, error)
-			/*line plan.ergo:128:80*/ Read1 func(*ergo__Env, config__reader) (string, error)
-			/*line plan.ergo:128:80*/ Read2 func(*ergo__Env, http__queryReader) (string, error)
-			/*line plan.ergo:128:80*/ Read3 func(*ergo__Env, json__Reader_1) (string, error)
-			/*line plan.ergo:128:80*/ Read4 func(*ergo__Env, json__Stream) (string, error)
-			/*line plan.ergo:128:80*/ Field *struct {
-				/*line plan.ergo:128:80*/ Enc func(*ergo__Env, ergo__Writer, string) (struct{}, error)
-				/*line plan.ergo:128:80*/ Dec func(*ergo__Env, ergo__Reader) (string, error)
-				/*line plan.ergo:128:80*/ Direct0 func(*ergo__Env, json__text, string) json__text
-				/*line plan.ergo:128:80*/ Read0 func(*ergo__Env, codec__Replay) (string, error)
-				/*line plan.ergo:128:80*/ Read1 func(*ergo__Env, config__reader) (string, error)
-				/*line plan.ergo:128:80*/ Read2 func(*ergo__Env, http__queryReader) (string, error)
-				/*line plan.ergo:128:80*/ Read3 func(*ergo__Env, json__Reader_1) (string, error)
-				/*line plan.ergo:128:80*/ Read4 func(*ergo__Env, json__Stream) (string, error)
-				/*line plan.ergo:128:80*/ Absent func(string) bool
-				/*line plan.ergo:128:80*/ Empty string
-				/*line plan.ergo:128:80*/
+			/*line plan.ergo:105:80*/ Enc func(*ergo__Env, ergo__Writer, string) (struct{}, error)
+			/*line plan.ergo:105:80*/ Dec func(*ergo__Env, ergo__Reader) (string, error)
+			/*line plan.ergo:105:80*/ Direct0 func(*ergo__Env, json__text, string) json__text
+			/*line plan.ergo:105:80*/ Read0 func(*ergo__Env, codec__Replay) (string, error)
+			/*line plan.ergo:105:80*/ Read1 func(*ergo__Env, config__reader) (string, error)
+			/*line plan.ergo:105:80*/ Read2 func(*ergo__Env, http__queryReader) (string, error)
+			/*line plan.ergo:105:80*/ Read3 func(*ergo__Env, json__Reader_1) (string, error)
+			/*line plan.ergo:105:80*/ Read4 func(*ergo__Env, json__Stream) (string, error)
+			/*line plan.ergo:105:80*/ Field *struct {
+				/*line plan.ergo:105:80*/ Enc func(*ergo__Env, ergo__Writer, string) (struct{}, error)
+				/*line plan.ergo:105:80*/ Dec func(*ergo__Env, ergo__Reader) (string, error)
+				/*line plan.ergo:105:80*/ Direct0 func(*ergo__Env, json__text, string) json__text
+				/*line plan.ergo:105:80*/ Read0 func(*ergo__Env, codec__Replay) (string, error)
+				/*line plan.ergo:105:80*/ Read1 func(*ergo__Env, config__reader) (string, error)
+				/*line plan.ergo:105:80*/ Read2 func(*ergo__Env, http__queryReader) (string, error)
+				/*line plan.ergo:105:80*/ Read3 func(*ergo__Env, json__Reader_1) (string, error)
+				/*line plan.ergo:105:80*/ Read4 func(*ergo__Env, json__Stream) (string, error)
+				/*line plan.ergo:105:80*/ Absent func(string) bool
+				/*line plan.ergo:105:80*/ Empty string
+				/*line plan.ergo:105:80*/
 			}
-			/*line plan.ergo:128:80*/
+			/*line plan.ergo:105:80*/
 		}{Enc: func(e_8 *ergo__Env, w_1 ergo__Writer, v_3 string) (struct{}, error) {
-			/*line plan.ergo:128:80*/ w_1.String(e_8.task, string(v_3))
-			/*line plan.ergo:128:80*/ return struct{}{}, nil
-			/*line plan.ergo:128:80*/
+			/*line plan.ergo:105:80*/ w_1.String(e_8.task, string(v_3))
+			/*line plan.ergo:105:80*/ return struct{}{}, nil
+			/*line plan.ergo:105:80*/
 		}, Dec: func(e_9 *ergo__Env, r_6 ergo__Reader) (string, error) {
-			/*line plan.ergo:128:80*/ raw_6, err_6 := r_6.String(e_9.task)
-			/*line plan.ergo:128:80*/ if err_6 != nil {
-				/*line plan.ergo:128:80*/ return *new(string), err_6
-				/*line plan.ergo:128:80*/
+			/*line plan.ergo:105:80*/ raw_6, err_6 := r_6.String(e_9.task)
+			/*line plan.ergo:105:80*/ if err_6 != nil {
+				/*line plan.ergo:105:80*/ return *new(string), err_6
+				/*line plan.ergo:105:80*/
 			}
-			/*line plan.ergo:128:80*/ x_6 := string(raw_6)
-			/*line plan.ergo:128:80*/ return x_6, nil
-			/*line plan.ergo:128:80*/
+			/*line plan.ergo:105:80*/ x_6 := string(raw_6)
+			/*line plan.ergo:105:80*/ return x_6, nil
+			/*line plan.ergo:105:80*/
 		}, Direct0: func(e_10 *ergo__Env, bv_1 json__text, v_4 string) json__text {
-			/*line plan.ergo:128:80*/ b_1 := &bv_1
-			/*line plan.ergo:128:80*/ (b_1).sep()
-			/*line plan.ergo:128:80*/ (b_1).stringBody(string(v_4))
-			/*line plan.ergo:128:80*/ (b_1).setComma(bool(true))
-			/*line plan.ergo:128:80*/ return bv_1
-			/*line plan.ergo:128:80*/
+			/*line plan.ergo:105:80*/ b_1 := &bv_1
+			/*line plan.ergo:105:80*/ (b_1).sep()
+			/*line plan.ergo:105:80*/ (b_1).stringBody(string(v_4))
+			/*line plan.ergo:105:80*/ (b_1).setComma(bool(true))
+			/*line plan.ergo:105:80*/ return bv_1
+			/*line plan.ergo:105:80*/
 		}, Read0: func(e_11 *ergo__Env, r_7 codec__Replay) (string, error) {
-			/*line plan.ergo:128:80*/ raw_7, err_7 := (r_7).String(e_11)
-			/*line plan.ergo:128:80*/ if err_7 != nil {
-				/*line plan.ergo:128:80*/ return *new(string), err_7
-				/*line plan.ergo:128:80*/
+			/*line plan.ergo:105:80*/ raw_7, err_7 := (r_7).String(e_11)
+			/*line plan.ergo:105:80*/ if err_7 != nil {
+				/*line plan.ergo:105:80*/ return *new(string), err_7
+				/*line plan.ergo:105:80*/
 			}
-			/*line plan.ergo:128:80*/ x_7 := string(raw_7)
-			/*line plan.ergo:128:80*/ return x_7, nil
-			/*line plan.ergo:128:80*/
+			/*line plan.ergo:105:80*/ x_7 := string(raw_7)
+			/*line plan.ergo:105:80*/ return x_7, nil
+			/*line plan.ergo:105:80*/
 		}, Read1: func(e_12 *ergo__Env, r_8 config__reader) (string, error) {
-			/*line plan.ergo:128:80*/ raw_8, err_8 := (r_8).String(e_12)
-			/*line plan.ergo:128:80*/ if err_8 != nil {
-				/*line plan.ergo:128:80*/ return *new(string), err_8
-				/*line plan.ergo:128:80*/
+			/*line plan.ergo:105:80*/ raw_8, err_8 := (r_8).String(e_12)
+			/*line plan.ergo:105:80*/ if err_8 != nil {
+				/*line plan.ergo:105:80*/ return *new(string), err_8
+				/*line plan.ergo:105:80*/
 			}
-			/*line plan.ergo:128:80*/ x_8 := string(raw_8)
-			/*line plan.ergo:128:80*/ return x_8, nil
-			/*line plan.ergo:128:80*/
+			/*line plan.ergo:105:80*/ x_8 := string(raw_8)
+			/*line plan.ergo:105:80*/ return x_8, nil
+			/*line plan.ergo:105:80*/
 		}, Read2: func(e_13 *ergo__Env, r_9 http__queryReader) (string, error) {
-			/*line plan.ergo:128:80*/ raw_9, err_9 := (r_9).String(e_13)
-			/*line plan.ergo:128:80*/ if err_9 != nil {
-				/*line plan.ergo:128:80*/ return *new(string), err_9
-				/*line plan.ergo:128:80*/
+			/*line plan.ergo:105:80*/ raw_9, err_9 := (r_9).String(e_13)
+			/*line plan.ergo:105:80*/ if err_9 != nil {
+				/*line plan.ergo:105:80*/ return *new(string), err_9
+				/*line plan.ergo:105:80*/
 			}
-			/*line plan.ergo:128:80*/ x_9 := string(raw_9)
-			/*line plan.ergo:128:80*/ return x_9, nil
-			/*line plan.ergo:128:80*/
+			/*line plan.ergo:105:80*/ x_9 := string(raw_9)
+			/*line plan.ergo:105:80*/ return x_9, nil
+			/*line plan.ergo:105:80*/
 		}, Read3: func(e_14 *ergo__Env, r_10 json__Reader_1) (string, error) {
-			/*line plan.ergo:128:80*/ raw_10, err_10 := (r_10).String(e_14)
-			/*line plan.ergo:128:80*/ if err_10 != nil {
-				/*line plan.ergo:128:80*/ return *new(string), err_10
-				/*line plan.ergo:128:80*/
+			/*line plan.ergo:105:80*/ raw_10, err_10 := (r_10).String(e_14)
+			/*line plan.ergo:105:80*/ if err_10 != nil {
+				/*line plan.ergo:105:80*/ return *new(string), err_10
+				/*line plan.ergo:105:80*/
 			}
-			/*line plan.ergo:128:80*/ x_10 := string(raw_10)
-			/*line plan.ergo:128:80*/ return x_10, nil
-			/*line plan.ergo:128:80*/
+			/*line plan.ergo:105:80*/ x_10 := string(raw_10)
+			/*line plan.ergo:105:80*/ return x_10, nil
+			/*line plan.ergo:105:80*/
 		}, Read4: func(e_15 *ergo__Env, r_11 json__Stream) (string, error) {
-			/*line plan.ergo:128:80*/ raw_11, err_11 := (r_11).String(e_15)
-			/*line plan.ergo:128:80*/ if err_11 != nil {
-				/*line plan.ergo:128:80*/ return *new(string), err_11
-				/*line plan.ergo:128:80*/
+			/*line plan.ergo:105:80*/ raw_11, err_11 := (r_11).String(e_15)
+			/*line plan.ergo:105:80*/ if err_11 != nil {
+				/*line plan.ergo:105:80*/ return *new(string), err_11
+				/*line plan.ergo:105:80*/
 			}
-			/*line plan.ergo:128:80*/ x_11 := string(raw_11)
-			/*line plan.ergo:128:80*/ return x_11, nil
-			/*line plan.ergo:128:80*/
+			/*line plan.ergo:105:80*/ x_11 := string(raw_11)
+			/*line plan.ergo:105:80*/ return x_11, nil
+			/*line plan.ergo:105:80*/
 		}, Field: nil}, str, reason)
-//line plan.ergo:128:3
+//line plan.ergo:105:3
 		return []string{"1", ((t + v_5) + "}\n"), "", ""}
-		/*line plan.ergo:128:3*/
+		/*line plan.ergo:105:3*/
 	}
-//line plan.ergo:130:2
+//line plan.ergo:107:2
 	return []string{"1", "", ("ergo code plan: " + tag + ": " + reason + "\n"), ""}
-	/*line plan.ergo:130:2*/
+	/*line plan.ergo:107:2*/
 }
 
-//line plan.ergo:137:1
+//line plan.ergo:110:1
 func ergo__Apply_1(env *ergo__Env, root string, plan string) []string {
-//line plan.ergo:137:1
+//line plan.ergo:110:1
 	env.task.Check()
-//line plan.ergo:138:2
-//line plan.ergo:138:10
+//line plan.ergo:111:2
+//line plan.ergo:111:10
 	v_2, err_1 := json__DecodeMono_i1506984564(env, struct {
-		/*line plan.ergo:138:10*/ Enc func(*ergo__Env, ergo__Writer, code__Planned) (struct{}, error)
-		/*line plan.ergo:138:10*/ Dec func(*ergo__Env, ergo__Reader) (code__Planned, error)
-		/*line plan.ergo:138:10*/ Direct0 func(*ergo__Env, json__text, code__Planned) json__text
-		/*line plan.ergo:138:10*/ Read0 func(*ergo__Env, codec__Replay) (code__Planned, error)
-		/*line plan.ergo:138:10*/ Read1 func(*ergo__Env, config__reader) (code__Planned, error)
-		/*line plan.ergo:138:10*/ Read2 func(*ergo__Env, http__queryReader) (code__Planned, error)
-		/*line plan.ergo:138:10*/ Read3 func(*ergo__Env, json__Reader_1) (code__Planned, error)
-		/*line plan.ergo:138:10*/ Read4 func(*ergo__Env, json__Stream) (code__Planned, error)
-		/*line plan.ergo:138:10*/ Field *struct {
-			/*line plan.ergo:138:10*/ Enc func(*ergo__Env, ergo__Writer, code__Planned) (struct{}, error)
-			/*line plan.ergo:138:10*/ Dec func(*ergo__Env, ergo__Reader) (code__Planned, error)
-			/*line plan.ergo:138:10*/ Direct0 func(*ergo__Env, json__text, code__Planned) json__text
-			/*line plan.ergo:138:10*/ Read0 func(*ergo__Env, codec__Replay) (code__Planned, error)
-			/*line plan.ergo:138:10*/ Read1 func(*ergo__Env, config__reader) (code__Planned, error)
-			/*line plan.ergo:138:10*/ Read2 func(*ergo__Env, http__queryReader) (code__Planned, error)
-			/*line plan.ergo:138:10*/ Read3 func(*ergo__Env, json__Reader_1) (code__Planned, error)
-			/*line plan.ergo:138:10*/ Read4 func(*ergo__Env, json__Stream) (code__Planned, error)
-			/*line plan.ergo:138:10*/ Absent func(code__Planned) bool
-			/*line plan.ergo:138:10*/ Empty code__Planned
-			/*line plan.ergo:138:10*/
+		/*line plan.ergo:111:10*/ Enc func(*ergo__Env, ergo__Writer, code__Planned) (struct{}, error)
+		/*line plan.ergo:111:10*/ Dec func(*ergo__Env, ergo__Reader) (code__Planned, error)
+		/*line plan.ergo:111:10*/ Direct0 func(*ergo__Env, json__text, code__Planned) json__text
+		/*line plan.ergo:111:10*/ Read0 func(*ergo__Env, codec__Replay) (code__Planned, error)
+		/*line plan.ergo:111:10*/ Read1 func(*ergo__Env, config__reader) (code__Planned, error)
+		/*line plan.ergo:111:10*/ Read2 func(*ergo__Env, http__queryReader) (code__Planned, error)
+		/*line plan.ergo:111:10*/ Read3 func(*ergo__Env, json__Reader_1) (code__Planned, error)
+		/*line plan.ergo:111:10*/ Read4 func(*ergo__Env, json__Stream) (code__Planned, error)
+		/*line plan.ergo:111:10*/ Field *struct {
+			/*line plan.ergo:111:10*/ Enc func(*ergo__Env, ergo__Writer, code__Planned) (struct{}, error)
+			/*line plan.ergo:111:10*/ Dec func(*ergo__Env, ergo__Reader) (code__Planned, error)
+			/*line plan.ergo:111:10*/ Direct0 func(*ergo__Env, json__text, code__Planned) json__text
+			/*line plan.ergo:111:10*/ Read0 func(*ergo__Env, codec__Replay) (code__Planned, error)
+			/*line plan.ergo:111:10*/ Read1 func(*ergo__Env, config__reader) (code__Planned, error)
+			/*line plan.ergo:111:10*/ Read2 func(*ergo__Env, http__queryReader) (code__Planned, error)
+			/*line plan.ergo:111:10*/ Read3 func(*ergo__Env, json__Reader_1) (code__Planned, error)
+			/*line plan.ergo:111:10*/ Read4 func(*ergo__Env, json__Stream) (code__Planned, error)
+			/*line plan.ergo:111:10*/ Absent func(code__Planned) bool
+			/*line plan.ergo:111:10*/ Empty code__Planned
+			/*line plan.ergo:111:10*/
 		}
-		/*line plan.ergo:138:10*/
+		/*line plan.ergo:111:10*/
 	}{Enc: func(e *ergo__Env, w ergo__Writer, v code__Planned) (struct{}, error) {
-		/*line plan.ergo:138:10*/ ergo__EncodePlanned(e, w, v)
-		/*line plan.ergo:138:10*/ return struct{}{}, nil
-		/*line plan.ergo:138:10*/
+		/*line plan.ergo:111:10*/ ergo__EncodePlanned(e, w, v)
+		/*line plan.ergo:111:10*/ return struct{}{}, nil
+		/*line plan.ergo:111:10*/
 	}, Dec: func(e_1 *ergo__Env, r ergo__Reader) (code__Planned, error) {
-		/*line plan.ergo:138:10*/ x, err := ergo__DecodePlanned(e_1, r)
-		/*line plan.ergo:138:10*/ if err != nil {
-			/*line plan.ergo:138:10*/ return *new(code__Planned), err
-			/*line plan.ergo:138:10*/
+		/*line plan.ergo:111:10*/ x, err := ergo__DecodePlanned(e_1, r)
+		/*line plan.ergo:111:10*/ if err != nil {
+			/*line plan.ergo:111:10*/ return *new(code__Planned), err
+			/*line plan.ergo:111:10*/
 		}
-		/*line plan.ergo:138:10*/ return x, nil
-		/*line plan.ergo:138:10*/
+		/*line plan.ergo:111:10*/ return x, nil
+		/*line plan.ergo:111:10*/
 	}, Direct0: ergo__WritePlanned, Read0: ergo__ReadPlanned, Read1: ergo__ReadPlanned_1, Read2: ergo__ReadPlanned_2, Read3: ergo__ReadPlanned_3, Read4: ergo__ReadPlanned_4, Field: nil}, json__Codec[code__Planned]{MaxBytes: int(1099511627776), MaxDepth: int(64)}, plan)
-//line plan.ergo:138:2
+//line plan.ergo:111:2
 	var v_3 code__Planned
-	/*line plan.ergo:138:2*/ if err_1 != nil {
-//line plan.ergo:140:3
+	/*line plan.ergo:111:2*/ if err_1 != nil {
+//line plan.ergo:113:3
 		return []string{"1", "", "ergo code apply: the kept plan does not decode\n"}
-		/*line plan.ergo:140:3*/
+		/*line plan.ergo:113:3*/
 	} else {
-		/*line plan.ergo:140:3*/ v_3 = v_2
-		/*line plan.ergo:140:3*/
+		/*line plan.ergo:113:3*/ v_3 = v_2
+		/*line plan.ergo:113:3*/
 	}
-	/*line plan.ergo:140:3*/ var p code__Planned = v_3
-//line plan.ergo:142:2
-//line plan.ergo:142:46
+	/*line plan.ergo:113:3*/ var p code__Planned = v_3
+//line plan.ergo:115:2
+//line plan.ergo:115:46
 	v_4 := fs__NewHost(env)
-//line plan.ergo:142:2
-//line plan.ergo:142:29
+//line plan.ergo:115:2
+//line plan.ergo:115:29
 	v_5 := code__HostFilesOf(env, v_4, root)
-//line plan.ergo:142:2
+//line plan.ergo:115:2
 	v_6 := ergo__appliedHostFilesAsFiles(env, "ergo code apply", &ergo__opsHostFilesAsFiles{v: v_5, env: env}, p)
-	/*line plan.ergo:142:2*/ return v_6
-	/*line plan.ergo:142:2*/
+	/*line plan.ergo:115:2*/ return v_6
+	/*line plan.ergo:115:2*/
 }
 
-//line plan.ergo:153:1
+//line plan.ergo:118:1
 func ergo__Rewrite_1(env *ergo__Env, root string, state string, before string, after string) []string {
-//line plan.ergo:153:1
+//line plan.ergo:118:1
 	env.task.Check()
-//line plan.ergo:154:2
+//line plan.ergo:119:2
 	var codec json__Codec[[]code__Source] = json__Codec[[]code__Source]{MaxBytes: int(1099511627776), MaxDepth: int(16)}
-//line plan.ergo:155:2
-//line plan.ergo:155:10
+//line plan.ergo:120:2
+//line plan.ergo:120:10
 	v_2, err_1 := json__DecodeMono_i1727456663(env, struct {
-		/*line plan.ergo:155:10*/ Enc func(*ergo__Env, ergo__Writer, []code__Source) (struct{}, error)
-		/*line plan.ergo:155:10*/ Dec func(*ergo__Env, ergo__Reader) ([]code__Source, error)
-		/*line plan.ergo:155:10*/ Direct0 func(*ergo__Env, json__text, []code__Source) json__text
-		/*line plan.ergo:155:10*/ Read0 func(*ergo__Env, codec__Replay) ([]code__Source, error)
-		/*line plan.ergo:155:10*/ Read1 func(*ergo__Env, config__reader) ([]code__Source, error)
-		/*line plan.ergo:155:10*/ Read2 func(*ergo__Env, http__queryReader) ([]code__Source, error)
-		/*line plan.ergo:155:10*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__Source, error)
-		/*line plan.ergo:155:10*/ Read4 func(*ergo__Env, json__Stream) ([]code__Source, error)
-		/*line plan.ergo:155:10*/ Field *struct {
-			/*line plan.ergo:155:10*/ Enc func(*ergo__Env, ergo__Writer, []code__Source) (struct{}, error)
-			/*line plan.ergo:155:10*/ Dec func(*ergo__Env, ergo__Reader) ([]code__Source, error)
-			/*line plan.ergo:155:10*/ Direct0 func(*ergo__Env, json__text, []code__Source) json__text
-			/*line plan.ergo:155:10*/ Read0 func(*ergo__Env, codec__Replay) ([]code__Source, error)
-			/*line plan.ergo:155:10*/ Read1 func(*ergo__Env, config__reader) ([]code__Source, error)
-			/*line plan.ergo:155:10*/ Read2 func(*ergo__Env, http__queryReader) ([]code__Source, error)
-			/*line plan.ergo:155:10*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__Source, error)
-			/*line plan.ergo:155:10*/ Read4 func(*ergo__Env, json__Stream) ([]code__Source, error)
-			/*line plan.ergo:155:10*/ Absent func([]code__Source) bool
-			/*line plan.ergo:155:10*/ Empty []code__Source
-			/*line plan.ergo:155:10*/
+		/*line plan.ergo:120:10*/ Enc func(*ergo__Env, ergo__Writer, []code__Source) (struct{}, error)
+		/*line plan.ergo:120:10*/ Dec func(*ergo__Env, ergo__Reader) ([]code__Source, error)
+		/*line plan.ergo:120:10*/ Direct0 func(*ergo__Env, json__text, []code__Source) json__text
+		/*line plan.ergo:120:10*/ Read0 func(*ergo__Env, codec__Replay) ([]code__Source, error)
+		/*line plan.ergo:120:10*/ Read1 func(*ergo__Env, config__reader) ([]code__Source, error)
+		/*line plan.ergo:120:10*/ Read2 func(*ergo__Env, http__queryReader) ([]code__Source, error)
+		/*line plan.ergo:120:10*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__Source, error)
+		/*line plan.ergo:120:10*/ Read4 func(*ergo__Env, json__Stream) ([]code__Source, error)
+		/*line plan.ergo:120:10*/ Field *struct {
+			/*line plan.ergo:120:10*/ Enc func(*ergo__Env, ergo__Writer, []code__Source) (struct{}, error)
+			/*line plan.ergo:120:10*/ Dec func(*ergo__Env, ergo__Reader) ([]code__Source, error)
+			/*line plan.ergo:120:10*/ Direct0 func(*ergo__Env, json__text, []code__Source) json__text
+			/*line plan.ergo:120:10*/ Read0 func(*ergo__Env, codec__Replay) ([]code__Source, error)
+			/*line plan.ergo:120:10*/ Read1 func(*ergo__Env, config__reader) ([]code__Source, error)
+			/*line plan.ergo:120:10*/ Read2 func(*ergo__Env, http__queryReader) ([]code__Source, error)
+			/*line plan.ergo:120:10*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__Source, error)
+			/*line plan.ergo:120:10*/ Read4 func(*ergo__Env, json__Stream) ([]code__Source, error)
+			/*line plan.ergo:120:10*/ Absent func([]code__Source) bool
+			/*line plan.ergo:120:10*/ Empty []code__Source
+			/*line plan.ergo:120:10*/
 		}
-		/*line plan.ergo:155:10*/
+		/*line plan.ergo:120:10*/
 	}{Enc: func(e *ergo__Env, w ergo__Writer, v []code__Source) (struct{}, error) {
-		/*line plan.ergo:155:10*/ ergo__EncodeSlice_26(e, w, v)
-		/*line plan.ergo:155:10*/ return struct{}{}, nil
-		/*line plan.ergo:155:10*/
+		/*line plan.ergo:120:10*/ ergo__EncodeSlice_26(e, w, v)
+		/*line plan.ergo:120:10*/ return struct{}{}, nil
+		/*line plan.ergo:120:10*/
 	}, Dec: func(e_1 *ergo__Env, r ergo__Reader) ([]code__Source, error) {
-		/*line plan.ergo:155:10*/ x, err := ergo__DecodeSlice_26(e_1, r)
-		/*line plan.ergo:155:10*/ if err != nil {
-			/*line plan.ergo:155:10*/ return *new([]code__Source), err
-			/*line plan.ergo:155:10*/
+		/*line plan.ergo:120:10*/ x, err := ergo__DecodeSlice_26(e_1, r)
+		/*line plan.ergo:120:10*/ if err != nil {
+			/*line plan.ergo:120:10*/ return *new([]code__Source), err
+			/*line plan.ergo:120:10*/
 		}
-		/*line plan.ergo:155:10*/ return x, nil
-		/*line plan.ergo:155:10*/
+		/*line plan.ergo:120:10*/ return x, nil
+		/*line plan.ergo:120:10*/
 	}, Direct0: ergo__WriteSlice_25, Read0: ergo__ReadSlice_26, Read1: ergo__ReadSlice_61, Read2: ergo__ReadSlice_96, Read3: ergo__ReadSlice_131, Read4: ergo__ReadSlice_166, Field: nil}, codec, before)
-//line plan.ergo:155:2
+//line plan.ergo:120:2
 	var v_3 []code__Source
-	/*line plan.ergo:155:2*/ if err_1 != nil {
-//line plan.ergo:157:3
+	/*line plan.ergo:120:2*/ if err_1 != nil {
+//line plan.ergo:122:3
 		return []string{"1", "", "ergo fix: the sources before do not decode\n"}
-		/*line plan.ergo:157:3*/
+		/*line plan.ergo:122:3*/
 	} else {
-		/*line plan.ergo:157:3*/ v_3 = v_2
-		/*line plan.ergo:157:3*/
+		/*line plan.ergo:122:3*/ v_3 = v_2
+		/*line plan.ergo:122:3*/
 	}
-	/*line plan.ergo:157:3*/ var b_1 []code__Source = v_3
-//line plan.ergo:159:2
-//line plan.ergo:159:10
+	/*line plan.ergo:122:3*/ var b_1 []code__Source = v_3
+//line plan.ergo:124:2
+//line plan.ergo:124:10
 	v_6, err_3 := json__DecodeMono_i1727456663(env, struct {
-		/*line plan.ergo:159:10*/ Enc func(*ergo__Env, ergo__Writer, []code__Source) (struct{}, error)
-		/*line plan.ergo:159:10*/ Dec func(*ergo__Env, ergo__Reader) ([]code__Source, error)
-		/*line plan.ergo:159:10*/ Direct0 func(*ergo__Env, json__text, []code__Source) json__text
-		/*line plan.ergo:159:10*/ Read0 func(*ergo__Env, codec__Replay) ([]code__Source, error)
-		/*line plan.ergo:159:10*/ Read1 func(*ergo__Env, config__reader) ([]code__Source, error)
-		/*line plan.ergo:159:10*/ Read2 func(*ergo__Env, http__queryReader) ([]code__Source, error)
-		/*line plan.ergo:159:10*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__Source, error)
-		/*line plan.ergo:159:10*/ Read4 func(*ergo__Env, json__Stream) ([]code__Source, error)
-		/*line plan.ergo:159:10*/ Field *struct {
-			/*line plan.ergo:159:10*/ Enc func(*ergo__Env, ergo__Writer, []code__Source) (struct{}, error)
-			/*line plan.ergo:159:10*/ Dec func(*ergo__Env, ergo__Reader) ([]code__Source, error)
-			/*line plan.ergo:159:10*/ Direct0 func(*ergo__Env, json__text, []code__Source) json__text
-			/*line plan.ergo:159:10*/ Read0 func(*ergo__Env, codec__Replay) ([]code__Source, error)
-			/*line plan.ergo:159:10*/ Read1 func(*ergo__Env, config__reader) ([]code__Source, error)
-			/*line plan.ergo:159:10*/ Read2 func(*ergo__Env, http__queryReader) ([]code__Source, error)
-			/*line plan.ergo:159:10*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__Source, error)
-			/*line plan.ergo:159:10*/ Read4 func(*ergo__Env, json__Stream) ([]code__Source, error)
-			/*line plan.ergo:159:10*/ Absent func([]code__Source) bool
-			/*line plan.ergo:159:10*/ Empty []code__Source
-			/*line plan.ergo:159:10*/
+		/*line plan.ergo:124:10*/ Enc func(*ergo__Env, ergo__Writer, []code__Source) (struct{}, error)
+		/*line plan.ergo:124:10*/ Dec func(*ergo__Env, ergo__Reader) ([]code__Source, error)
+		/*line plan.ergo:124:10*/ Direct0 func(*ergo__Env, json__text, []code__Source) json__text
+		/*line plan.ergo:124:10*/ Read0 func(*ergo__Env, codec__Replay) ([]code__Source, error)
+		/*line plan.ergo:124:10*/ Read1 func(*ergo__Env, config__reader) ([]code__Source, error)
+		/*line plan.ergo:124:10*/ Read2 func(*ergo__Env, http__queryReader) ([]code__Source, error)
+		/*line plan.ergo:124:10*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__Source, error)
+		/*line plan.ergo:124:10*/ Read4 func(*ergo__Env, json__Stream) ([]code__Source, error)
+		/*line plan.ergo:124:10*/ Field *struct {
+			/*line plan.ergo:124:10*/ Enc func(*ergo__Env, ergo__Writer, []code__Source) (struct{}, error)
+			/*line plan.ergo:124:10*/ Dec func(*ergo__Env, ergo__Reader) ([]code__Source, error)
+			/*line plan.ergo:124:10*/ Direct0 func(*ergo__Env, json__text, []code__Source) json__text
+			/*line plan.ergo:124:10*/ Read0 func(*ergo__Env, codec__Replay) ([]code__Source, error)
+			/*line plan.ergo:124:10*/ Read1 func(*ergo__Env, config__reader) ([]code__Source, error)
+			/*line plan.ergo:124:10*/ Read2 func(*ergo__Env, http__queryReader) ([]code__Source, error)
+			/*line plan.ergo:124:10*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__Source, error)
+			/*line plan.ergo:124:10*/ Read4 func(*ergo__Env, json__Stream) ([]code__Source, error)
+			/*line plan.ergo:124:10*/ Absent func([]code__Source) bool
+			/*line plan.ergo:124:10*/ Empty []code__Source
+			/*line plan.ergo:124:10*/
 		}
-		/*line plan.ergo:159:10*/
+		/*line plan.ergo:124:10*/
 	}{Enc: func(e_3 *ergo__Env, w_1 ergo__Writer, v_4 []code__Source) (struct{}, error) {
-		/*line plan.ergo:159:10*/ ergo__EncodeSlice_26(e_3, w_1, v_4)
-		/*line plan.ergo:159:10*/ return struct{}{}, nil
-		/*line plan.ergo:159:10*/
+		/*line plan.ergo:124:10*/ ergo__EncodeSlice_26(e_3, w_1, v_4)
+		/*line plan.ergo:124:10*/ return struct{}{}, nil
+		/*line plan.ergo:124:10*/
 	}, Dec: func(e_4 *ergo__Env, r_1 ergo__Reader) ([]code__Source, error) {
-		/*line plan.ergo:159:10*/ x_1, err_2 := ergo__DecodeSlice_26(e_4, r_1)
-		/*line plan.ergo:159:10*/ if err_2 != nil {
-			/*line plan.ergo:159:10*/ return *new([]code__Source), err_2
-			/*line plan.ergo:159:10*/
+		/*line plan.ergo:124:10*/ x_1, err_2 := ergo__DecodeSlice_26(e_4, r_1)
+		/*line plan.ergo:124:10*/ if err_2 != nil {
+			/*line plan.ergo:124:10*/ return *new([]code__Source), err_2
+			/*line plan.ergo:124:10*/
 		}
-		/*line plan.ergo:159:10*/ return x_1, nil
-		/*line plan.ergo:159:10*/
+		/*line plan.ergo:124:10*/ return x_1, nil
+		/*line plan.ergo:124:10*/
 	}, Direct0: ergo__WriteSlice_25, Read0: ergo__ReadSlice_26, Read1: ergo__ReadSlice_61, Read2: ergo__ReadSlice_96, Read3: ergo__ReadSlice_131, Read4: ergo__ReadSlice_166, Field: nil}, codec, after)
-//line plan.ergo:159:2
+//line plan.ergo:124:2
 	var v_7 []code__Source
-	/*line plan.ergo:159:2*/ if err_3 != nil {
-//line plan.ergo:161:3
+	/*line plan.ergo:124:2*/ if err_3 != nil {
+//line plan.ergo:126:3
 		return []string{"1", "", "ergo fix: the sources after do not decode\n"}
-		/*line plan.ergo:161:3*/
+		/*line plan.ergo:126:3*/
 	} else {
-		/*line plan.ergo:161:3*/ v_7 = v_6
-		/*line plan.ergo:161:3*/
+		/*line plan.ergo:126:3*/ v_7 = v_6
+		/*line plan.ergo:126:3*/
 	}
-	/*line plan.ergo:161:3*/ var a []code__Source = v_7
-//line plan.ergo:163:2
-//line plan.ergo:163:10
+	/*line plan.ergo:126:3*/ var a []code__Source = v_7
+//line plan.ergo:128:2
+//line plan.ergo:128:10
 	v_8, err_4 := code__Rewritten("fix", b_1, a)
-//line plan.ergo:163:2
+//line plan.ergo:128:2
 	if err_4 != nil {
-		/*line plan.ergo:163:2*/ switch caught := err_4.(type) {
-		/*line plan.ergo:163:2*/ case code__BadChange:
-			/*line plan.ergo:163:2*/ x_2 := caught
-//line plan.ergo:165:3
+		/*line plan.ergo:128:2*/ switch caught := err_4.(type) {
+		/*line plan.ergo:128:2*/ case code__BadChange:
+			/*line plan.ergo:128:2*/ x_2 := caught
+//line plan.ergo:130:3
 			return []string{"1", "", ("ergo fix: " + x_2.Reason + "\n")}
+			/*line plan.ergo:130:3*/
+		default:
+			/*line plan.ergo:130:3*/ _ = caught
+			/*line plan.ergo:130:3*/ panic(err_4)
+			/*line plan.ergo:130:3*/
+		}
+		/*line plan.ergo:130:3*/
+	}
+//line plan.ergo:132:2
+//line plan.ergo:132:39
+	v_9 := fs__NewHost(env)
+//line plan.ergo:132:2
+//line plan.ergo:132:22
+	v_10 := code__HostFilesIn(env, v_9, root, state)
+//line plan.ergo:132:2
+	v_11 := ergo__appliedHostFilesAsFiles(env, "ergo fix", &ergo__opsHostFilesAsFiles{v: v_10, env: env}, v_8)
+	/*line plan.ergo:132:2*/ return v_11
+	/*line plan.ergo:132:2*/
+}
+
+//line plan.ergo:135:1
+func applied(env *ergo__Env, by string, files code__Files, p code__Planned) []string {
+//line plan.ergo:135:1
+	env.task.Check()
+//line plan.ergo:136:2
+	t := files
+//line plan.ergo:136:32
+	v := code__StoreOf(env, []code__Planned{p})
+//line plan.ergo:136:2
+//line plan.ergo:136:10
+	v_1 := code__ApplierOf(t, v)
+//line plan.ergo:136:2
+//line plan.ergo:136:10
+	v_2, err := (v_1).Apply(env, p.ID)
+//line plan.ergo:136:2
+	if err != nil {
+		/*line plan.ergo:136:2*/ switch caught := err.(type) {
+		/*line plan.ergo:136:2*/ case code__NoPlan:
+			/*line plan.ergo:136:2*/ n := caught
+//line plan.ergo:138:3
+			return []string{"1", "", (by + ": no plan " + n.ID + "\n")}
+			/*line plan.ergo:138:3*/
+		case code__NotReady:
+			/*line plan.ergo:138:3*/ n_1 := caught
+//line plan.ergo:140:3
+			return []string{"1", "", (by + ": plan " + n_1.ID + " is blocked by " + string(strconv.AppendInt(make([]byte, 0, 20), int64(len(n_1.Diagnostics)), 10)) + " diagnostics\n")}
+			/*line plan.ergo:140:3*/
+		case code__Stale:
+			/*line plan.ergo:140:3*/ s := caught
+//line plan.ergo:142:3
+			var names string = ""
+//line plan.ergo:143:3
+			for _, v_3 := range s.Files {
+				/*line plan.ergo:143:3*/ var f string = v_3
+//line plan.ergo:144:4
+				names = ((names + " ") + f)
+//line plan.ergo:143:3
+				env.task.Check()
+				/*line plan.ergo:143:3*/
+			}
+//line plan.ergo:146:3
+			return []string{"1", "", (by + ": plan " + s.ID + " is stale; changed since it was made:" + names + "\n")}
+			/*line plan.ergo:146:3*/
+		case code__Busy:
+			/*line plan.ergo:146:3*/ _ = caught
+//line plan.ergo:148:3
+			return []string{"1", "", (by + ": another apply holds the workspace's lock\n")}
+			/*line plan.ergo:148:3*/
+		case code__IOFailed:
+			/*line plan.ergo:148:3*/ e := caught
+//line plan.ergo:150:3
+			return []string{"1", "", (by + ": " + e.Reason + "\n")}
+			/*line plan.ergo:150:3*/
+		default:
+			/*line plan.ergo:150:3*/ _ = caught
+			/*line plan.ergo:150:3*/ panic(err)
+			/*line plan.ergo:150:3*/
+		}
+		/*line plan.ergo:150:3*/
+	}
+//line plan.ergo:152:2
+	var out string = ("applied " + v_2.ID + "\n")
+//line plan.ergo:153:2
+	for _, v_4 := range v_2.Files {
+		/*line plan.ergo:153:2*/ var f_1 code__FileRead = v_4
+//line plan.ergo:154:3
+		out = (out + ("  " + f_1.File + " " + f_1.Revision + "\n"))
+//line plan.ergo:153:2
+		env.task.Check()
+		/*line plan.ergo:153:2*/
+	}
+//line plan.ergo:156:2
+	return []string{"0", out, ""}
+	/*line plan.ergo:156:2*/
+}
+
+//line plan.ergo:159:1
+func ergo__Recover_1(env *ergo__Env, root string) []string {
+//line plan.ergo:159:1
+	env.task.Check()
+//line plan.ergo:160:2
+//line plan.ergo:160:42
+	v := fs__NewHost(env)
+//line plan.ergo:160:2
+//line plan.ergo:160:25
+	v_1 := code__HostFilesOf(env, v, root)
+//line plan.ergo:160:2
+	var files code__Files = &ergo__opsHostFilesAsFiles{v: v_1, env: env}
+//line plan.ergo:161:2
+	t := files
+//line plan.ergo:161:32
+	v_2 := code__NewStore(env)
+//line plan.ergo:161:2
+//line plan.ergo:161:10
+	v_3 := code__ApplierOf(t, v_2)
+//line plan.ergo:161:2
+//line plan.ergo:161:10
+	v_4, err := (v_3).Recover(env)
+//line plan.ergo:161:2
+	if err != nil {
+		/*line plan.ergo:161:2*/ switch caught := err.(type) {
+		/*line plan.ergo:161:2*/ case code__Busy:
+			/*line plan.ergo:161:2*/ _ = caught
+//line plan.ergo:163:3
+			return []string{"1", "", "ergo code recover: another apply holds the workspace's lock\n"}
+			/*line plan.ergo:163:3*/
+		case code__IOFailed:
+			/*line plan.ergo:163:3*/ e := caught
+//line plan.ergo:165:3
+			return []string{"1", "", ("ergo code recover: " + e.Reason + "\n")}
 			/*line plan.ergo:165:3*/
 		default:
 			/*line plan.ergo:165:3*/ _ = caught
-			/*line plan.ergo:165:3*/ panic(err_4)
+			/*line plan.ergo:165:3*/ panic(err)
 			/*line plan.ergo:165:3*/
 		}
 		/*line plan.ergo:165:3*/
 	}
 //line plan.ergo:167:2
-//line plan.ergo:167:39
-	v_9 := fs__NewHost(env)
-//line plan.ergo:167:2
-//line plan.ergo:167:22
-	v_10 := code__HostFilesIn(env, v_9, root, state)
-//line plan.ergo:167:2
-	v_11 := ergo__appliedHostFilesAsFiles(env, "ergo fix", &ergo__opsHostFilesAsFiles{v: v_10, env: env}, v_8)
-	/*line plan.ergo:167:2*/ return v_11
+	return []string{"0", ("recovered: " + v_4.Outcome + "\n"), ""}
 	/*line plan.ergo:167:2*/
 }
 
-//line plan.ergo:172:1
-func applied(env *ergo__Env, by string, files code__Files, p code__Planned) []string {
-//line plan.ergo:172:1
-	env.task.Check()
-//line plan.ergo:173:2
-	t := files
-//line plan.ergo:173:32
-	v := code__StoreOf(env, []code__Planned{p})
-//line plan.ergo:173:2
-//line plan.ergo:173:10
-	v_1 := code__ApplierOf(t, v)
-//line plan.ergo:173:2
-//line plan.ergo:173:10
-	v_2, err := (v_1).Apply(env, p.ID)
-//line plan.ergo:173:2
-	if err != nil {
-		/*line plan.ergo:173:2*/ switch caught := err.(type) {
-		/*line plan.ergo:173:2*/ case code__NoPlan:
-			/*line plan.ergo:173:2*/ n := caught
-//line plan.ergo:175:3
-			return []string{"1", "", (by + ": no plan " + n.ID + "\n")}
-			/*line plan.ergo:175:3*/
-		case code__NotReady:
-			/*line plan.ergo:175:3*/ n_1 := caught
-//line plan.ergo:177:3
-			return []string{"1", "", (by + ": plan " + n_1.ID + " is blocked by " + string(strconv.AppendInt(make([]byte, 0, 20), int64(len(n_1.Diagnostics)), 10)) + " diagnostics\n")}
-			/*line plan.ergo:177:3*/
-		case code__Stale:
-			/*line plan.ergo:177:3*/ s := caught
-//line plan.ergo:179:3
-			var names string = ""
-//line plan.ergo:180:3
-			for _, v_3 := range s.Files {
-				/*line plan.ergo:180:3*/ var f string = v_3
-//line plan.ergo:181:4
-				names = ((names + " ") + f)
-//line plan.ergo:180:3
-				env.task.Check()
-				/*line plan.ergo:180:3*/
-			}
-//line plan.ergo:183:3
-			return []string{"1", "", (by + ": plan " + s.ID + " is stale; changed since it was made:" + names + "\n")}
-			/*line plan.ergo:183:3*/
-		case code__Busy:
-			/*line plan.ergo:183:3*/ _ = caught
-//line plan.ergo:185:3
-			return []string{"1", "", (by + ": another apply holds the workspace's lock\n")}
-			/*line plan.ergo:185:3*/
-		case code__IOFailed:
-			/*line plan.ergo:185:3*/ e := caught
-//line plan.ergo:187:3
-			return []string{"1", "", (by + ": " + e.Reason + "\n")}
-			/*line plan.ergo:187:3*/
-		default:
-			/*line plan.ergo:187:3*/ _ = caught
-			/*line plan.ergo:187:3*/ panic(err)
-			/*line plan.ergo:187:3*/
-		}
-		/*line plan.ergo:187:3*/
-	}
-//line plan.ergo:189:2
-	var out string = ("applied " + v_2.ID + "\n")
-//line plan.ergo:190:2
-	for _, v_4 := range v_2.Files {
-		/*line plan.ergo:190:2*/ var f_1 code__FileRead = v_4
-//line plan.ergo:191:3
-		out = (out + ("  " + f_1.File + " " + f_1.Revision + "\n"))
-//line plan.ergo:190:2
-		env.task.Check()
-		/*line plan.ergo:190:2*/
-	}
-//line plan.ergo:193:2
-	return []string{"0", out, ""}
-	/*line plan.ergo:193:2*/
-}
-
-//line plan.ergo:198:1
-func ergo__Recover_1(env *ergo__Env, root string) []string {
-//line plan.ergo:198:1
-	env.task.Check()
-//line plan.ergo:199:2
-//line plan.ergo:199:42
-	v := fs__NewHost(env)
-//line plan.ergo:199:2
-//line plan.ergo:199:25
-	v_1 := code__HostFilesOf(env, v, root)
-//line plan.ergo:199:2
-	var files code__Files = &ergo__opsHostFilesAsFiles{v: v_1, env: env}
-//line plan.ergo:200:2
-	t := files
-//line plan.ergo:200:32
-	v_2 := code__NewStore(env)
-//line plan.ergo:200:2
-//line plan.ergo:200:10
-	v_3 := code__ApplierOf(t, v_2)
-//line plan.ergo:200:2
-//line plan.ergo:200:10
-	v_4, err := (v_3).Recover(env)
-//line plan.ergo:200:2
-	if err != nil {
-		/*line plan.ergo:200:2*/ switch caught := err.(type) {
-		/*line plan.ergo:200:2*/ case code__Busy:
-			/*line plan.ergo:200:2*/ _ = caught
-//line plan.ergo:202:3
-			return []string{"1", "", "ergo code recover: another apply holds the workspace's lock\n"}
-			/*line plan.ergo:202:3*/
-		case code__IOFailed:
-			/*line plan.ergo:202:3*/ e := caught
-//line plan.ergo:204:3
-			return []string{"1", "", ("ergo code recover: " + e.Reason + "\n")}
-			/*line plan.ergo:204:3*/
-		default:
-			/*line plan.ergo:204:3*/ _ = caught
-			/*line plan.ergo:204:3*/ panic(err)
-			/*line plan.ergo:204:3*/
-		}
-		/*line plan.ergo:204:3*/
-	}
-//line plan.ergo:206:2
-	return []string{"0", ("recovered: " + v_4.Outcome + "\n"), ""}
-	/*line plan.ergo:206:2*/
-}
-
-//line tool.ergo:16:1
+//line tool.ergo:6:1
 func ergo__Run_1(env *ergo__Env, args []string, tables string) []string {
-//line tool.ergo:16:1
+//line tool.ergo:6:1
 	env.task.Check()
-//line tool.ergo:17:2
-//line tool.ergo:17:10
+//line tool.ergo:7:2
+//line tool.ergo:7:10
 	v, err := tablesOf(env, tables)
-//line tool.ergo:17:2
+//line tool.ergo:7:2
 	if err != nil {
-		/*line tool.ergo:17:2*/ switch caught := err.(type) {
-		/*line tool.ergo:17:2*/ case ergo__BadTables:
-			/*line tool.ergo:17:2*/ b := caught
-//line tool.ergo:19:3
+		/*line tool.ergo:7:2*/ switch caught := err.(type) {
+		/*line tool.ergo:7:2*/ case ergo__BadTables:
+			/*line tool.ergo:7:2*/ b := caught
+//line tool.ergo:9:3
 			return b.Out
-			/*line tool.ergo:19:3*/
+			/*line tool.ergo:9:3*/
 		default:
-			/*line tool.ergo:19:3*/ _ = caught
-			/*line tool.ergo:19:3*/ panic(err)
-			/*line tool.ergo:19:3*/
+			/*line tool.ergo:9:3*/ _ = caught
+			/*line tool.ergo:9:3*/ panic(err)
+			/*line tool.ergo:9:3*/
 		}
-		/*line tool.ergo:19:3*/
+		/*line tool.ergo:9:3*/
 	}
-//line tool.ergo:21:2
+//line tool.ergo:11:2
 	var v_1 []string
-	/*line tool.ergo:21:2*/ {
-		/*line tool.ergo:21:2*/ env_1 := *env
-		/*line tool.ergo:21:2*/ _ = env_1
-//line tool.ergo:21:30
+	/*line tool.ergo:11:2*/ {
+		/*line tool.ergo:11:2*/ env_1 := *env
+		/*line tool.ergo:11:2*/ _ = env_1
+//line tool.ergo:11:30
 		v_2 := (v).IndexOf()
-		/*line tool.ergo:21:30*/ (&env_1).Reader = &ergo__opsIndexAsReader{v: v_2, env: env}
-//line tool.ergo:22:3
+		/*line tool.ergo:11:30*/ (&env_1).Reader = &ergo__opsIndexAsReader{v: v_2, env: env}
+//line tool.ergo:12:3
 		t := args
-//line tool.ergo:22:31
+//line tool.ergo:12:31
 		v_3 := codetool_scodecli__Defaults()
-//line tool.ergo:22:3
-//line tool.ergo:22:13
+//line tool.ergo:12:3
+//line tool.ergo:12:13
 		v_4 := codetool_scodecli__Run((&env_1), t, v_3)
-//line tool.ergo:22:3
-//line tool.ergo:23:3
-//line tool.ergo:23:12
+//line tool.ergo:12:3
+//line tool.ergo:13:3
+//line tool.ergo:13:12
 		v_5 := strconv__Itoa(v_4.Code)
-//line tool.ergo:23:3
+//line tool.ergo:13:3
 		v_1 = []string{v_5, v_4.Out, v_4.Err}
-		/*line tool.ergo:23:3*/
+		/*line tool.ergo:13:3*/
 	}
-	/*line tool.ergo:23:3*/ return v_1
-	/*line tool.ergo:23:3*/
+	/*line tool.ergo:13:3*/ return v_1
+	/*line tool.ergo:13:3*/
 }
 
-//line tool.ergo:29:1
+//line tool.ergo:17:1
 func tablesOf(env *ergo__Env, text string) (code__Tables, error) {
-//line tool.ergo:29:1
+//line tool.ergo:17:1
 	env.task.Check()
-//line tool.ergo:30:2
+//line tool.ergo:18:2
 	v_2, err_1 := json__DecodeMono_i3127479063(env, struct {
-		/*line tool.ergo:30:2*/ Enc func(*ergo__Env, ergo__Writer, code__Tables) (struct{}, error)
-		/*line tool.ergo:30:2*/ Dec func(*ergo__Env, ergo__Reader) (code__Tables, error)
-		/*line tool.ergo:30:2*/ Direct0 func(*ergo__Env, json__text, code__Tables) json__text
-		/*line tool.ergo:30:2*/ Read0 func(*ergo__Env, codec__Replay) (code__Tables, error)
-		/*line tool.ergo:30:2*/ Read1 func(*ergo__Env, config__reader) (code__Tables, error)
-		/*line tool.ergo:30:2*/ Read2 func(*ergo__Env, http__queryReader) (code__Tables, error)
-		/*line tool.ergo:30:2*/ Read3 func(*ergo__Env, json__Reader_1) (code__Tables, error)
-		/*line tool.ergo:30:2*/ Read4 func(*ergo__Env, json__Stream) (code__Tables, error)
-		/*line tool.ergo:30:2*/ Field *struct {
-			/*line tool.ergo:30:2*/ Enc func(*ergo__Env, ergo__Writer, code__Tables) (struct{}, error)
-			/*line tool.ergo:30:2*/ Dec func(*ergo__Env, ergo__Reader) (code__Tables, error)
-			/*line tool.ergo:30:2*/ Direct0 func(*ergo__Env, json__text, code__Tables) json__text
-			/*line tool.ergo:30:2*/ Read0 func(*ergo__Env, codec__Replay) (code__Tables, error)
-			/*line tool.ergo:30:2*/ Read1 func(*ergo__Env, config__reader) (code__Tables, error)
-			/*line tool.ergo:30:2*/ Read2 func(*ergo__Env, http__queryReader) (code__Tables, error)
-			/*line tool.ergo:30:2*/ Read3 func(*ergo__Env, json__Reader_1) (code__Tables, error)
-			/*line tool.ergo:30:2*/ Read4 func(*ergo__Env, json__Stream) (code__Tables, error)
-			/*line tool.ergo:30:2*/ Absent func(code__Tables) bool
-			/*line tool.ergo:30:2*/ Empty code__Tables
-			/*line tool.ergo:30:2*/
+		/*line tool.ergo:18:2*/ Enc func(*ergo__Env, ergo__Writer, code__Tables) (struct{}, error)
+		/*line tool.ergo:18:2*/ Dec func(*ergo__Env, ergo__Reader) (code__Tables, error)
+		/*line tool.ergo:18:2*/ Direct0 func(*ergo__Env, json__text, code__Tables) json__text
+		/*line tool.ergo:18:2*/ Read0 func(*ergo__Env, codec__Replay) (code__Tables, error)
+		/*line tool.ergo:18:2*/ Read1 func(*ergo__Env, config__reader) (code__Tables, error)
+		/*line tool.ergo:18:2*/ Read2 func(*ergo__Env, http__queryReader) (code__Tables, error)
+		/*line tool.ergo:18:2*/ Read3 func(*ergo__Env, json__Reader_1) (code__Tables, error)
+		/*line tool.ergo:18:2*/ Read4 func(*ergo__Env, json__Stream) (code__Tables, error)
+		/*line tool.ergo:18:2*/ Field *struct {
+			/*line tool.ergo:18:2*/ Enc func(*ergo__Env, ergo__Writer, code__Tables) (struct{}, error)
+			/*line tool.ergo:18:2*/ Dec func(*ergo__Env, ergo__Reader) (code__Tables, error)
+			/*line tool.ergo:18:2*/ Direct0 func(*ergo__Env, json__text, code__Tables) json__text
+			/*line tool.ergo:18:2*/ Read0 func(*ergo__Env, codec__Replay) (code__Tables, error)
+			/*line tool.ergo:18:2*/ Read1 func(*ergo__Env, config__reader) (code__Tables, error)
+			/*line tool.ergo:18:2*/ Read2 func(*ergo__Env, http__queryReader) (code__Tables, error)
+			/*line tool.ergo:18:2*/ Read3 func(*ergo__Env, json__Reader_1) (code__Tables, error)
+			/*line tool.ergo:18:2*/ Read4 func(*ergo__Env, json__Stream) (code__Tables, error)
+			/*line tool.ergo:18:2*/ Absent func(code__Tables) bool
+			/*line tool.ergo:18:2*/ Empty code__Tables
+			/*line tool.ergo:18:2*/
 		}
-		/*line tool.ergo:30:2*/
+		/*line tool.ergo:18:2*/
 	}{Enc: func(e *ergo__Env, w ergo__Writer, v code__Tables) (struct{}, error) {
-		/*line tool.ergo:30:2*/ ergo__EncodeTables(e, w, v)
-		/*line tool.ergo:30:2*/ return struct{}{}, nil
-		/*line tool.ergo:30:2*/
+		/*line tool.ergo:18:2*/ ergo__EncodeTables(e, w, v)
+		/*line tool.ergo:18:2*/ return struct{}{}, nil
+		/*line tool.ergo:18:2*/
 	}, Dec: func(e_1 *ergo__Env, r ergo__Reader) (code__Tables, error) {
-		/*line tool.ergo:30:2*/ x, err := ergo__DecodeTables(e_1, r)
-		/*line tool.ergo:30:2*/ if err != nil {
-			/*line tool.ergo:30:2*/ return *new(code__Tables), err
-			/*line tool.ergo:30:2*/
+		/*line tool.ergo:18:2*/ x, err := ergo__DecodeTables(e_1, r)
+		/*line tool.ergo:18:2*/ if err != nil {
+			/*line tool.ergo:18:2*/ return *new(code__Tables), err
+			/*line tool.ergo:18:2*/
 		}
-		/*line tool.ergo:30:2*/ return x, nil
-		/*line tool.ergo:30:2*/
+		/*line tool.ergo:18:2*/ return x, nil
+		/*line tool.ergo:18:2*/
 	}, Direct0: ergo__WriteTables, Read0: ergo__ReadTables, Read1: ergo__ReadTables_1, Read2: ergo__ReadTables_2, Read3: ergo__ReadTables_3, Read4: ergo__ReadTables_4, Field: nil}, json__Codec[code__Tables]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, text)
-	/*line tool.ergo:30:2*/ var v_3 code__Tables
-	/*line tool.ergo:30:2*/ if err_1 != nil {
-		/*line tool.ergo:30:2*/ switch n := err_1.(type) {
-		/*line tool.ergo:30:2*/ case ergo.JSONMalformed:
-			/*line tool.ergo:30:2*/ _ = n
-			/*line tool.ergo:30:2*/ m := n
-//line tool.ergo:32:3
+	/*line tool.ergo:18:2*/ var v_3 code__Tables
+	/*line tool.ergo:18:2*/ if err_1 != nil {
+		/*line tool.ergo:18:2*/ switch n := err_1.(type) {
+		/*line tool.ergo:18:2*/ case ergo.JSONMalformed:
+			/*line tool.ergo:18:2*/ _ = n
+			/*line tool.ergo:18:2*/ m := n
+//line tool.ergo:20:3
 			return *new(code__Tables), ergo__BadTables{Out: []string{"1", "", ("ergo: the tables are not JSON at " + string(strconv.AppendInt(make([]byte, 0, 20), int64(m.Offset), 10)) + ": " + m.Reason + "\n")}}
-			/*line tool.ergo:32:3*/
+			/*line tool.ergo:20:3*/
 		default:
-//line tool.ergo:34:3
+//line tool.ergo:22:3
 			return *new(code__Tables), ergo__BadTables{Out: []string{"1", "", "ergo: the tables do not decode as code.Tables\n"}}
-			/*line tool.ergo:34:3*/
+			/*line tool.ergo:22:3*/
 		}
-		/*line tool.ergo:34:3*/
+		/*line tool.ergo:22:3*/
 	} else {
-		/*line tool.ergo:34:3*/ v_3 = v_2
+		/*line tool.ergo:22:3*/ v_3 = v_2
+		/*line tool.ergo:22:3*/
+	}
+	/*line tool.ergo:22:3*/ return v_3, nil
+	/*line tool.ergo:22:3*/
+}
+
+//line tool.ergo:26:1
+type ergo__BadTables struct {
+	/*line tool.ergo:26:1*/ Out []string
+	/*line tool.ergo:26:1*/
+}
+
+/*line tool.ergo:26:1*/
+func (e ergo__BadTables) Error() string {
+	/*line tool.ergo:26:1*/ return "BadTables" + ergo__textergo__BadTables(e)
+	/*line tool.ergo:26:1*/
+}
+
+//line tool.ergo:28:1
+func rootApi(env *ergo__Env, t code__Tables) []code__Contract {
+//line tool.ergo:29:2
+	var v []code__Contract
+	/*line tool.ergo:29:2*/ {
+		/*line tool.ergo:29:2*/ env_1 := *env
+		/*line tool.ergo:29:2*/ _ = env_1
+//line tool.ergo:29:30
+		v_1 := (t).IndexOf()
+		/*line tool.ergo:29:30*/ (&env_1).Reader = &ergo__opsIndexAsReader{v: v_1, env: env}
+//line tool.ergo:30:3
+		(&env_1).task.Check()
+//line tool.ergo:30:11
+		v_2, err := (&env_1).Reader.Api((&env_1).task, code__ApiQuery{Package: (ergo__Option[string]{tag: 1})})
+//line tool.ergo:30:3
+		if err != nil {
+			/*line tool.ergo:30:3*/ switch err.(type) {
+			/*line tool.ergo:30:3*/ case code__NoPackage:
+//line tool.ergo:32:4
+				return []code__Contract{}
+				/*line tool.ergo:32:4*/
+			default:
+				/*line tool.ergo:32:4*/ panic(err)
+				/*line tool.ergo:32:4*/
+			}
+			/*line tool.ergo:32:4*/
+		}
+//line tool.ergo:34:3
+		v = v_2.Functions
 		/*line tool.ergo:34:3*/
 	}
-	/*line tool.ergo:34:3*/ return v_3, nil
+	/*line tool.ergo:34:3*/ return v
 	/*line tool.ergo:34:3*/
 }
 
-//line tool.ergo:39:1
-type ergo__BadTables struct {
-	/*line tool.ergo:39:1*/ Out []string
-	/*line tool.ergo:39:1*/
-}
-
-/*line tool.ergo:39:1*/
-func (e ergo__BadTables) Error() string {
-	/*line tool.ergo:39:1*/ return "BadTables" + ergo__textergo__BadTables(e)
-	/*line tool.ergo:39:1*/
-}
-
-//line tool.ergo:42:1
-func rootApi(env *ergo__Env, t code__Tables) []code__Contract {
-//line tool.ergo:43:2
-	var v []code__Contract
-	/*line tool.ergo:43:2*/ {
-		/*line tool.ergo:43:2*/ env_1 := *env
-		/*line tool.ergo:43:2*/ _ = env_1
-//line tool.ergo:43:30
-		v_1 := (t).IndexOf()
-		/*line tool.ergo:43:30*/ (&env_1).Reader = &ergo__opsIndexAsReader{v: v_1, env: env}
-//line tool.ergo:44:3
-		(&env_1).task.Check()
-//line tool.ergo:44:11
-		v_2, err := (&env_1).Reader.Api((&env_1).task, code__ApiQuery{Package: (ergo__Option[string]{tag: 1})})
-//line tool.ergo:44:3
-		if err != nil {
-			/*line tool.ergo:44:3*/ switch err.(type) {
-			/*line tool.ergo:44:3*/ case code__NoPackage:
-//line tool.ergo:46:4
-				return []code__Contract{}
-				/*line tool.ergo:46:4*/
-			default:
-				/*line tool.ergo:46:4*/ panic(err)
-				/*line tool.ergo:46:4*/
-			}
-			/*line tool.ergo:46:4*/
-		}
-//line tool.ergo:48:3
-		v = v_2.Functions
-		/*line tool.ergo:48:3*/
-	}
-	/*line tool.ergo:48:3*/ return v
-	/*line tool.ergo:48:3*/
-}
-
-//line tool.ergo:55:1
+//line tool.ergo:38:1
 func ergo__Api_1(env *ergo__Env, tables string, asJSON bool) []string {
-//line tool.ergo:55:1
+//line tool.ergo:38:1
 	env.task.Check()
-//line tool.ergo:56:2
-//line tool.ergo:56:10
+//line tool.ergo:39:2
+//line tool.ergo:39:10
 	v, err := tablesOf(env, tables)
-//line tool.ergo:56:2
+//line tool.ergo:39:2
 	if err != nil {
-		/*line tool.ergo:56:2*/ switch caught := err.(type) {
-		/*line tool.ergo:56:2*/ case ergo__BadTables:
-			/*line tool.ergo:56:2*/ b := caught
-//line tool.ergo:58:3
+		/*line tool.ergo:39:2*/ switch caught := err.(type) {
+		/*line tool.ergo:39:2*/ case ergo__BadTables:
+			/*line tool.ergo:39:2*/ b := caught
+//line tool.ergo:41:3
 			return b.Out
-			/*line tool.ergo:58:3*/
+			/*line tool.ergo:41:3*/
 		default:
-			/*line tool.ergo:58:3*/ _ = caught
-			/*line tool.ergo:58:3*/ panic(err)
-			/*line tool.ergo:58:3*/
+			/*line tool.ergo:41:3*/ _ = caught
+			/*line tool.ergo:41:3*/ panic(err)
+			/*line tool.ergo:41:3*/
 		}
-		/*line tool.ergo:58:3*/
+		/*line tool.ergo:41:3*/
 	}
-//line tool.ergo:60:2
-//line tool.ergo:60:11
+//line tool.ergo:43:2
+//line tool.ergo:43:11
 	v_1 := rootApi(env, v)
-//line tool.ergo:60:2
-//line tool.ergo:61:2
+//line tool.ergo:43:2
+//line tool.ergo:44:2
 	var v_2 string
-//line tool.ergo:61:16
+//line tool.ergo:44:16
 	if asJSON {
-//line tool.ergo:61:28
+//line tool.ergo:44:28
 		v_5 := json__EncodeMono_i3759981688(env, struct {
-			/*line tool.ergo:61:28*/ Enc func(*ergo__Env, ergo__Writer, []code__Contract) (struct{}, error)
-			/*line tool.ergo:61:28*/ Dec func(*ergo__Env, ergo__Reader) ([]code__Contract, error)
-			/*line tool.ergo:61:28*/ Direct0 func(*ergo__Env, json__text, []code__Contract) json__text
-			/*line tool.ergo:61:28*/ Read0 func(*ergo__Env, codec__Replay) ([]code__Contract, error)
-			/*line tool.ergo:61:28*/ Read1 func(*ergo__Env, config__reader) ([]code__Contract, error)
-			/*line tool.ergo:61:28*/ Read2 func(*ergo__Env, http__queryReader) ([]code__Contract, error)
-			/*line tool.ergo:61:28*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__Contract, error)
-			/*line tool.ergo:61:28*/ Read4 func(*ergo__Env, json__Stream) ([]code__Contract, error)
-			/*line tool.ergo:61:28*/ Field *struct {
-				/*line tool.ergo:61:28*/ Enc func(*ergo__Env, ergo__Writer, []code__Contract) (struct{}, error)
-				/*line tool.ergo:61:28*/ Dec func(*ergo__Env, ergo__Reader) ([]code__Contract, error)
-				/*line tool.ergo:61:28*/ Direct0 func(*ergo__Env, json__text, []code__Contract) json__text
-				/*line tool.ergo:61:28*/ Read0 func(*ergo__Env, codec__Replay) ([]code__Contract, error)
-				/*line tool.ergo:61:28*/ Read1 func(*ergo__Env, config__reader) ([]code__Contract, error)
-				/*line tool.ergo:61:28*/ Read2 func(*ergo__Env, http__queryReader) ([]code__Contract, error)
-				/*line tool.ergo:61:28*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__Contract, error)
-				/*line tool.ergo:61:28*/ Read4 func(*ergo__Env, json__Stream) ([]code__Contract, error)
-				/*line tool.ergo:61:28*/ Absent func([]code__Contract) bool
-				/*line tool.ergo:61:28*/ Empty []code__Contract
-				/*line tool.ergo:61:28*/
+			/*line tool.ergo:44:28*/ Enc func(*ergo__Env, ergo__Writer, []code__Contract) (struct{}, error)
+			/*line tool.ergo:44:28*/ Dec func(*ergo__Env, ergo__Reader) ([]code__Contract, error)
+			/*line tool.ergo:44:28*/ Direct0 func(*ergo__Env, json__text, []code__Contract) json__text
+			/*line tool.ergo:44:28*/ Read0 func(*ergo__Env, codec__Replay) ([]code__Contract, error)
+			/*line tool.ergo:44:28*/ Read1 func(*ergo__Env, config__reader) ([]code__Contract, error)
+			/*line tool.ergo:44:28*/ Read2 func(*ergo__Env, http__queryReader) ([]code__Contract, error)
+			/*line tool.ergo:44:28*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__Contract, error)
+			/*line tool.ergo:44:28*/ Read4 func(*ergo__Env, json__Stream) ([]code__Contract, error)
+			/*line tool.ergo:44:28*/ Field *struct {
+				/*line tool.ergo:44:28*/ Enc func(*ergo__Env, ergo__Writer, []code__Contract) (struct{}, error)
+				/*line tool.ergo:44:28*/ Dec func(*ergo__Env, ergo__Reader) ([]code__Contract, error)
+				/*line tool.ergo:44:28*/ Direct0 func(*ergo__Env, json__text, []code__Contract) json__text
+				/*line tool.ergo:44:28*/ Read0 func(*ergo__Env, codec__Replay) ([]code__Contract, error)
+				/*line tool.ergo:44:28*/ Read1 func(*ergo__Env, config__reader) ([]code__Contract, error)
+				/*line tool.ergo:44:28*/ Read2 func(*ergo__Env, http__queryReader) ([]code__Contract, error)
+				/*line tool.ergo:44:28*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__Contract, error)
+				/*line tool.ergo:44:28*/ Read4 func(*ergo__Env, json__Stream) ([]code__Contract, error)
+				/*line tool.ergo:44:28*/ Absent func([]code__Contract) bool
+				/*line tool.ergo:44:28*/ Empty []code__Contract
+				/*line tool.ergo:44:28*/
 			}
-			/*line tool.ergo:61:28*/
+			/*line tool.ergo:44:28*/
 		}{Enc: func(e *ergo__Env, w ergo__Writer, v_3 []code__Contract) (struct{}, error) {
-			/*line tool.ergo:61:28*/ ergo__EncodeSlice_9(e, w, v_3)
-			/*line tool.ergo:61:28*/ return struct{}{}, nil
-			/*line tool.ergo:61:28*/
+			/*line tool.ergo:44:28*/ ergo__EncodeSlice_9(e, w, v_3)
+			/*line tool.ergo:44:28*/ return struct{}{}, nil
+			/*line tool.ergo:44:28*/
 		}, Dec: func(e_1 *ergo__Env, r ergo__Reader) ([]code__Contract, error) {
-			/*line tool.ergo:61:28*/ x, err_1 := ergo__DecodeSlice_9(e_1, r)
-			/*line tool.ergo:61:28*/ if err_1 != nil {
-				/*line tool.ergo:61:28*/ return *new([]code__Contract), err_1
-				/*line tool.ergo:61:28*/
+			/*line tool.ergo:44:28*/ x, err_1 := ergo__DecodeSlice_9(e_1, r)
+			/*line tool.ergo:44:28*/ if err_1 != nil {
+				/*line tool.ergo:44:28*/ return *new([]code__Contract), err_1
+				/*line tool.ergo:44:28*/
 			}
-			/*line tool.ergo:61:28*/ return x, nil
-			/*line tool.ergo:61:28*/
+			/*line tool.ergo:44:28*/ return x, nil
+			/*line tool.ergo:44:28*/
 		}, Direct0: ergo__WriteSlice_8, Read0: ergo__ReadSlice_9, Read1: ergo__ReadSlice_44, Read2: ergo__ReadSlice_79, Read3: ergo__ReadSlice_114, Read4: ergo__ReadSlice_149, Field: nil}, json__Codec[[]code__Contract]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, v_1)
-		/*line tool.ergo:61:28*/ v_2 = v_5
-		/*line tool.ergo:61:28*/
+		/*line tool.ergo:44:28*/ v_2 = v_5
+		/*line tool.ergo:44:28*/
 	} else {
-//line tool.ergo:61:115
+//line tool.ergo:44:115
 		v_6 := code__ApiText(v_1)
-		/*line tool.ergo:61:115*/ v_2 = v_6
-		/*line tool.ergo:61:115*/
+		/*line tool.ergo:44:115*/ v_2 = v_6
+		/*line tool.ergo:44:115*/
 	}
-	/*line tool.ergo:61:115*/ return []string{"0", v_2, ""}
-	/*line tool.ergo:61:115*/
+	/*line tool.ergo:44:115*/ return []string{"0", v_2, ""}
+	/*line tool.ergo:44:115*/
 }
 
-//line tool.ergo:66:1
+//line tool.ergo:47:1
 func ergo__ApiDiff_1(env *ergo__Env, old string, new_1 string, asJSON bool) []string {
-//line tool.ergo:66:1
+//line tool.ergo:47:1
 	env.task.Check()
-//line tool.ergo:67:2
-//line tool.ergo:67:10
+//line tool.ergo:48:2
+//line tool.ergo:48:10
 	v, err := tablesOf(env, old)
-//line tool.ergo:67:2
+//line tool.ergo:48:2
 	if err != nil {
-		/*line tool.ergo:67:2*/ switch caught := err.(type) {
-		/*line tool.ergo:67:2*/ case ergo__BadTables:
-			/*line tool.ergo:67:2*/ b := caught
-//line tool.ergo:69:3
+		/*line tool.ergo:48:2*/ switch caught := err.(type) {
+		/*line tool.ergo:48:2*/ case ergo__BadTables:
+			/*line tool.ergo:48:2*/ b := caught
+//line tool.ergo:50:3
 			return b.Out
-			/*line tool.ergo:69:3*/
+			/*line tool.ergo:50:3*/
 		default:
-			/*line tool.ergo:69:3*/ _ = caught
-			/*line tool.ergo:69:3*/ panic(err)
-			/*line tool.ergo:69:3*/
+			/*line tool.ergo:50:3*/ _ = caught
+			/*line tool.ergo:50:3*/ panic(err)
+			/*line tool.ergo:50:3*/
 		}
-		/*line tool.ergo:69:3*/
+		/*line tool.ergo:50:3*/
 	}
-//line tool.ergo:71:2
-//line tool.ergo:71:10
+//line tool.ergo:52:2
+//line tool.ergo:52:10
 	v_1, err_1 := tablesOf(env, new_1)
-//line tool.ergo:71:2
+//line tool.ergo:52:2
 	if err_1 != nil {
-		/*line tool.ergo:71:2*/ switch caught_1 := err_1.(type) {
-		/*line tool.ergo:71:2*/ case ergo__BadTables:
-			/*line tool.ergo:71:2*/ x := caught_1
-//line tool.ergo:73:3
+		/*line tool.ergo:52:2*/ switch caught_1 := err_1.(type) {
+		/*line tool.ergo:52:2*/ case ergo__BadTables:
+			/*line tool.ergo:52:2*/ x := caught_1
+//line tool.ergo:54:3
 			return x.Out
-			/*line tool.ergo:73:3*/
+			/*line tool.ergo:54:3*/
 		default:
-			/*line tool.ergo:73:3*/ _ = caught_1
-			/*line tool.ergo:73:3*/ panic(err_1)
-			/*line tool.ergo:73:3*/
+			/*line tool.ergo:54:3*/ _ = caught_1
+			/*line tool.ergo:54:3*/ panic(err_1)
+			/*line tool.ergo:54:3*/
 		}
-		/*line tool.ergo:73:3*/
+		/*line tool.ergo:54:3*/
 	}
-//line tool.ergo:75:2
-//line tool.ergo:75:29
+//line tool.ergo:56:2
+//line tool.ergo:56:29
 	v_2 := rootApi(env, v)
-//line tool.ergo:75:2
+//line tool.ergo:56:2
 	t := v_2
-//line tool.ergo:75:41
+//line tool.ergo:56:41
 	v_3 := rootApi(env, v_1)
-//line tool.ergo:75:2
-//line tool.ergo:75:16
+//line tool.ergo:56:2
+//line tool.ergo:56:16
 	v_4 := code__ApiDiff(env, t, v_3)
-//line tool.ergo:75:2
-//line tool.ergo:76:2
+//line tool.ergo:56:2
+//line tool.ergo:57:2
 	var v_5 string
-//line tool.ergo:76:16
+//line tool.ergo:57:16
 	if asJSON {
-//line tool.ergo:76:28
+//line tool.ergo:57:28
 		v_8 := json__EncodeMono_i2509919962(env, struct {
-			/*line tool.ergo:76:28*/ Enc func(*ergo__Env, ergo__Writer, []code__ApiChange) (struct{}, error)
-			/*line tool.ergo:76:28*/ Dec func(*ergo__Env, ergo__Reader) ([]code__ApiChange, error)
-			/*line tool.ergo:76:28*/ Direct0 func(*ergo__Env, json__text, []code__ApiChange) json__text
-			/*line tool.ergo:76:28*/ Read0 func(*ergo__Env, codec__Replay) ([]code__ApiChange, error)
-			/*line tool.ergo:76:28*/ Read1 func(*ergo__Env, config__reader) ([]code__ApiChange, error)
-			/*line tool.ergo:76:28*/ Read2 func(*ergo__Env, http__queryReader) ([]code__ApiChange, error)
-			/*line tool.ergo:76:28*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__ApiChange, error)
-			/*line tool.ergo:76:28*/ Read4 func(*ergo__Env, json__Stream) ([]code__ApiChange, error)
-			/*line tool.ergo:76:28*/ Field *struct {
-				/*line tool.ergo:76:28*/ Enc func(*ergo__Env, ergo__Writer, []code__ApiChange) (struct{}, error)
-				/*line tool.ergo:76:28*/ Dec func(*ergo__Env, ergo__Reader) ([]code__ApiChange, error)
-				/*line tool.ergo:76:28*/ Direct0 func(*ergo__Env, json__text, []code__ApiChange) json__text
-				/*line tool.ergo:76:28*/ Read0 func(*ergo__Env, codec__Replay) ([]code__ApiChange, error)
-				/*line tool.ergo:76:28*/ Read1 func(*ergo__Env, config__reader) ([]code__ApiChange, error)
-				/*line tool.ergo:76:28*/ Read2 func(*ergo__Env, http__queryReader) ([]code__ApiChange, error)
-				/*line tool.ergo:76:28*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__ApiChange, error)
-				/*line tool.ergo:76:28*/ Read4 func(*ergo__Env, json__Stream) ([]code__ApiChange, error)
-				/*line tool.ergo:76:28*/ Absent func([]code__ApiChange) bool
-				/*line tool.ergo:76:28*/ Empty []code__ApiChange
-				/*line tool.ergo:76:28*/
+			/*line tool.ergo:57:28*/ Enc func(*ergo__Env, ergo__Writer, []code__ApiChange) (struct{}, error)
+			/*line tool.ergo:57:28*/ Dec func(*ergo__Env, ergo__Reader) ([]code__ApiChange, error)
+			/*line tool.ergo:57:28*/ Direct0 func(*ergo__Env, json__text, []code__ApiChange) json__text
+			/*line tool.ergo:57:28*/ Read0 func(*ergo__Env, codec__Replay) ([]code__ApiChange, error)
+			/*line tool.ergo:57:28*/ Read1 func(*ergo__Env, config__reader) ([]code__ApiChange, error)
+			/*line tool.ergo:57:28*/ Read2 func(*ergo__Env, http__queryReader) ([]code__ApiChange, error)
+			/*line tool.ergo:57:28*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__ApiChange, error)
+			/*line tool.ergo:57:28*/ Read4 func(*ergo__Env, json__Stream) ([]code__ApiChange, error)
+			/*line tool.ergo:57:28*/ Field *struct {
+				/*line tool.ergo:57:28*/ Enc func(*ergo__Env, ergo__Writer, []code__ApiChange) (struct{}, error)
+				/*line tool.ergo:57:28*/ Dec func(*ergo__Env, ergo__Reader) ([]code__ApiChange, error)
+				/*line tool.ergo:57:28*/ Direct0 func(*ergo__Env, json__text, []code__ApiChange) json__text
+				/*line tool.ergo:57:28*/ Read0 func(*ergo__Env, codec__Replay) ([]code__ApiChange, error)
+				/*line tool.ergo:57:28*/ Read1 func(*ergo__Env, config__reader) ([]code__ApiChange, error)
+				/*line tool.ergo:57:28*/ Read2 func(*ergo__Env, http__queryReader) ([]code__ApiChange, error)
+				/*line tool.ergo:57:28*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__ApiChange, error)
+				/*line tool.ergo:57:28*/ Read4 func(*ergo__Env, json__Stream) ([]code__ApiChange, error)
+				/*line tool.ergo:57:28*/ Absent func([]code__ApiChange) bool
+				/*line tool.ergo:57:28*/ Empty []code__ApiChange
+				/*line tool.ergo:57:28*/
 			}
-			/*line tool.ergo:76:28*/
+			/*line tool.ergo:57:28*/
 		}{Enc: func(e *ergo__Env, w ergo__Writer, v_6 []code__ApiChange) (struct{}, error) {
-			/*line tool.ergo:76:28*/ ergo__EncodeSlice_3(e, w, v_6)
-			/*line tool.ergo:76:28*/ return struct{}{}, nil
-			/*line tool.ergo:76:28*/
+			/*line tool.ergo:57:28*/ ergo__EncodeSlice_3(e, w, v_6)
+			/*line tool.ergo:57:28*/ return struct{}{}, nil
+			/*line tool.ergo:57:28*/
 		}, Dec: func(e_1 *ergo__Env, r ergo__Reader) ([]code__ApiChange, error) {
-			/*line tool.ergo:76:28*/ x_1, err_2 := ergo__DecodeSlice_3(e_1, r)
-			/*line tool.ergo:76:28*/ if err_2 != nil {
-				/*line tool.ergo:76:28*/ return *new([]code__ApiChange), err_2
-				/*line tool.ergo:76:28*/
+			/*line tool.ergo:57:28*/ x_1, err_2 := ergo__DecodeSlice_3(e_1, r)
+			/*line tool.ergo:57:28*/ if err_2 != nil {
+				/*line tool.ergo:57:28*/ return *new([]code__ApiChange), err_2
+				/*line tool.ergo:57:28*/
 			}
-			/*line tool.ergo:76:28*/ return x_1, nil
-			/*line tool.ergo:76:28*/
+			/*line tool.ergo:57:28*/ return x_1, nil
+			/*line tool.ergo:57:28*/
 		}, Direct0: ergo__WriteSlice_2, Read0: ergo__ReadSlice_3, Read1: ergo__ReadSlice_38, Read2: ergo__ReadSlice_73, Read3: ergo__ReadSlice_108, Read4: ergo__ReadSlice_143, Field: nil}, json__Codec[[]code__ApiChange]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, v_4)
-		/*line tool.ergo:76:28*/ v_5 = v_8
-		/*line tool.ergo:76:28*/
+		/*line tool.ergo:57:28*/ v_5 = v_8
+		/*line tool.ergo:57:28*/
 	} else {
-//line tool.ergo:76:121
+//line tool.ergo:57:121
 		v_9 := code__ApiDiffText(v_4)
-		/*line tool.ergo:76:121*/ v_5 = v_9
-		/*line tool.ergo:76:121*/
+		/*line tool.ergo:57:121*/ v_5 = v_9
+		/*line tool.ergo:57:121*/
 	}
-	/*line tool.ergo:76:121*/ return []string{"0", v_5, ""}
-	/*line tool.ergo:76:121*/
+	/*line tool.ergo:57:121*/ return []string{"0", v_5, ""}
+	/*line tool.ergo:57:121*/
 }
 
-//line tool.ergo:82:1
+//line tool.ergo:60:1
 func ergo__Machines_1(env *ergo__Env, tables string, asJSON bool) []string {
-//line tool.ergo:82:1
+//line tool.ergo:60:1
 	env.task.Check()
-//line tool.ergo:83:2
-//line tool.ergo:83:10
+//line tool.ergo:61:2
+//line tool.ergo:61:10
 	v, err := tablesOf(env, tables)
-//line tool.ergo:83:2
+//line tool.ergo:61:2
 	if err != nil {
-		/*line tool.ergo:83:2*/ switch caught := err.(type) {
-		/*line tool.ergo:83:2*/ case ergo__BadTables:
-			/*line tool.ergo:83:2*/ b := caught
-//line tool.ergo:85:3
+		/*line tool.ergo:61:2*/ switch caught := err.(type) {
+		/*line tool.ergo:61:2*/ case ergo__BadTables:
+			/*line tool.ergo:61:2*/ b := caught
+//line tool.ergo:63:3
 			return b.Out
-			/*line tool.ergo:85:3*/
+			/*line tool.ergo:63:3*/
 		default:
-			/*line tool.ergo:85:3*/ _ = caught
-			/*line tool.ergo:85:3*/ panic(err)
-			/*line tool.ergo:85:3*/
+			/*line tool.ergo:63:3*/ _ = caught
+			/*line tool.ergo:63:3*/ panic(err)
+			/*line tool.ergo:63:3*/
 		}
-		/*line tool.ergo:85:3*/
+		/*line tool.ergo:63:3*/
 	}
-//line tool.ergo:87:2
-//line tool.ergo:87:10
+//line tool.ergo:65:2
+//line tool.ergo:65:10
 	v_1 := (v).IndexOf()
-//line tool.ergo:87:2
-//line tool.ergo:88:2
+//line tool.ergo:65:2
+//line tool.ergo:66:2
 	var views []code__MachineView = []code__MachineView{}
-//line tool.ergo:89:2
+//line tool.ergo:67:2
 	for _, v_2 := range v.Packages {
-		/*line tool.ergo:89:2*/ var p code__Package = v_2
-		/*line tool.ergo:89:2*/ {
-//line tool.ergo:90:3
+		/*line tool.ergo:67:2*/ var p code__Package = v_2
+		/*line tool.ergo:67:2*/ {
+//line tool.ergo:68:3
 			if p.Path != v.Root {
-//line tool.ergo:91:4
+//line tool.ergo:69:4
 				goto next
-				/*line tool.ergo:91:4*/
+				/*line tool.ergo:69:4*/
 			}
-//line tool.ergo:93:3
+//line tool.ergo:71:3
 			for _, v_3 := range p.Machines {
-				/*line tool.ergo:93:3*/ var m code__MachineGraph = v_3
-//line tool.ergo:94:4
+				/*line tool.ergo:71:3*/ var m code__MachineGraph = v_3
+//line tool.ergo:72:4
 				var v_4 code__MachineView
-				/*line tool.ergo:94:4*/ {
-					/*line tool.ergo:94:4*/ env_1 := *env
-					/*line tool.ergo:94:4*/ _ = env_1
-//line tool.ergo:94:40
+				/*line tool.ergo:72:4*/ {
+					/*line tool.ergo:72:4*/ env_1 := *env
+					/*line tool.ergo:72:4*/ _ = env_1
+//line tool.ergo:72:40
 					(&env_1).Reader = &ergo__opsIndexAsReader{v: v_1, env: env}
-//line tool.ergo:95:5
+//line tool.ergo:73:5
 					(&env_1).task.Check()
-//line tool.ergo:95:5
+//line tool.ergo:73:5
 					v_5, err_1 := (&env_1).Reader.MachineOf((&env_1).task, m.Handle)
-					/*line tool.ergo:95:5*/ var v_6 code__MachineView
-					/*line tool.ergo:95:5*/ if err_1 != nil {
-//line tool.ergo:97:6
+					/*line tool.ergo:73:5*/ var v_6 code__MachineView
+					/*line tool.ergo:73:5*/ if err_1 != nil {
+//line tool.ergo:75:6
 						return []string{"1", "", ("ergo: machine " + m.Handle + " is not in the tables\n")}
-						/*line tool.ergo:97:6*/
+						/*line tool.ergo:75:6*/
 					} else {
-						/*line tool.ergo:97:6*/ v_6 = v_5
-						/*line tool.ergo:97:6*/
+						/*line tool.ergo:75:6*/ v_6 = v_5
+						/*line tool.ergo:75:6*/
 					}
-					/*line tool.ergo:97:6*/ v_4 = v_6
-					/*line tool.ergo:97:6*/
+					/*line tool.ergo:75:6*/ v_4 = v_6
+					/*line tool.ergo:75:6*/
 				}
-				/*line tool.ergo:97:6*/ var v_7 code__MachineView = v_4
-//line tool.ergo:100:4
-//line tool.ergo:100:4
-				views = /*line tool.ergo:100:12*/ ergo__Append[code__MachineView](views, ergo__CloneMachineView(v_7))
-//line tool.ergo:93:3
+				/*line tool.ergo:75:6*/ var v_7 code__MachineView = v_4
+//line tool.ergo:78:4
+//line tool.ergo:78:4
+				views = /*line tool.ergo:78:12*/ ergo__Append[code__MachineView](views, ergo__CloneMachineView(v_7))
+//line tool.ergo:71:3
 				env.task.Check()
-				/*line tool.ergo:93:3*/
+				/*line tool.ergo:71:3*/
 			}
-			/*line tool.ergo:93:3*/
+			/*line tool.ergo:71:3*/
 		}
-		/*line tool.ergo:93:3*/ next:
-//line tool.ergo:89:2
+		/*line tool.ergo:71:3*/ next:
+//line tool.ergo:67:2
 		env.task.Check()
-		/*line tool.ergo:89:2*/
+		/*line tool.ergo:67:2*/
 	}
-//line tool.ergo:103:2
+//line tool.ergo:81:2
 	if asJSON {
-//line tool.ergo:104:3
-//line tool.ergo:104:24
+//line tool.ergo:82:3
+//line tool.ergo:82:24
 		v_11 := json__EncodeMono_i1520769254(env, struct {
-			/*line tool.ergo:104:24*/ Enc func(*ergo__Env, ergo__Writer, []code__MachineView) (struct{}, error)
-			/*line tool.ergo:104:24*/ Dec func(*ergo__Env, ergo__Reader) ([]code__MachineView, error)
-			/*line tool.ergo:104:24*/ Direct0 func(*ergo__Env, json__text, []code__MachineView) json__text
-			/*line tool.ergo:104:24*/ Read0 func(*ergo__Env, codec__Replay) ([]code__MachineView, error)
-			/*line tool.ergo:104:24*/ Read1 func(*ergo__Env, config__reader) ([]code__MachineView, error)
-			/*line tool.ergo:104:24*/ Read2 func(*ergo__Env, http__queryReader) ([]code__MachineView, error)
-			/*line tool.ergo:104:24*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__MachineView, error)
-			/*line tool.ergo:104:24*/ Read4 func(*ergo__Env, json__Stream) ([]code__MachineView, error)
-			/*line tool.ergo:104:24*/ Field *struct {
-				/*line tool.ergo:104:24*/ Enc func(*ergo__Env, ergo__Writer, []code__MachineView) (struct{}, error)
-				/*line tool.ergo:104:24*/ Dec func(*ergo__Env, ergo__Reader) ([]code__MachineView, error)
-				/*line tool.ergo:104:24*/ Direct0 func(*ergo__Env, json__text, []code__MachineView) json__text
-				/*line tool.ergo:104:24*/ Read0 func(*ergo__Env, codec__Replay) ([]code__MachineView, error)
-				/*line tool.ergo:104:24*/ Read1 func(*ergo__Env, config__reader) ([]code__MachineView, error)
-				/*line tool.ergo:104:24*/ Read2 func(*ergo__Env, http__queryReader) ([]code__MachineView, error)
-				/*line tool.ergo:104:24*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__MachineView, error)
-				/*line tool.ergo:104:24*/ Read4 func(*ergo__Env, json__Stream) ([]code__MachineView, error)
-				/*line tool.ergo:104:24*/ Absent func([]code__MachineView) bool
-				/*line tool.ergo:104:24*/ Empty []code__MachineView
-				/*line tool.ergo:104:24*/
+			/*line tool.ergo:82:24*/ Enc func(*ergo__Env, ergo__Writer, []code__MachineView) (struct{}, error)
+			/*line tool.ergo:82:24*/ Dec func(*ergo__Env, ergo__Reader) ([]code__MachineView, error)
+			/*line tool.ergo:82:24*/ Direct0 func(*ergo__Env, json__text, []code__MachineView) json__text
+			/*line tool.ergo:82:24*/ Read0 func(*ergo__Env, codec__Replay) ([]code__MachineView, error)
+			/*line tool.ergo:82:24*/ Read1 func(*ergo__Env, config__reader) ([]code__MachineView, error)
+			/*line tool.ergo:82:24*/ Read2 func(*ergo__Env, http__queryReader) ([]code__MachineView, error)
+			/*line tool.ergo:82:24*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__MachineView, error)
+			/*line tool.ergo:82:24*/ Read4 func(*ergo__Env, json__Stream) ([]code__MachineView, error)
+			/*line tool.ergo:82:24*/ Field *struct {
+				/*line tool.ergo:82:24*/ Enc func(*ergo__Env, ergo__Writer, []code__MachineView) (struct{}, error)
+				/*line tool.ergo:82:24*/ Dec func(*ergo__Env, ergo__Reader) ([]code__MachineView, error)
+				/*line tool.ergo:82:24*/ Direct0 func(*ergo__Env, json__text, []code__MachineView) json__text
+				/*line tool.ergo:82:24*/ Read0 func(*ergo__Env, codec__Replay) ([]code__MachineView, error)
+				/*line tool.ergo:82:24*/ Read1 func(*ergo__Env, config__reader) ([]code__MachineView, error)
+				/*line tool.ergo:82:24*/ Read2 func(*ergo__Env, http__queryReader) ([]code__MachineView, error)
+				/*line tool.ergo:82:24*/ Read3 func(*ergo__Env, json__Reader_1) ([]code__MachineView, error)
+				/*line tool.ergo:82:24*/ Read4 func(*ergo__Env, json__Stream) ([]code__MachineView, error)
+				/*line tool.ergo:82:24*/ Absent func([]code__MachineView) bool
+				/*line tool.ergo:82:24*/ Empty []code__MachineView
+				/*line tool.ergo:82:24*/
 			}
-			/*line tool.ergo:104:24*/
+			/*line tool.ergo:82:24*/
 		}{Enc: func(e *ergo__Env, w ergo__Writer, v_9 []code__MachineView) (struct{}, error) {
-			/*line tool.ergo:104:24*/ ergo__EncodeSlice_19(e, w, v_9)
-			/*line tool.ergo:104:24*/ return struct{}{}, nil
-			/*line tool.ergo:104:24*/
+			/*line tool.ergo:82:24*/ ergo__EncodeSlice_19(e, w, v_9)
+			/*line tool.ergo:82:24*/ return struct{}{}, nil
+			/*line tool.ergo:82:24*/
 		}, Dec: func(e_1 *ergo__Env, r ergo__Reader) ([]code__MachineView, error) {
-			/*line tool.ergo:104:24*/ x, err_2 := ergo__DecodeSlice_19(e_1, r)
-			/*line tool.ergo:104:24*/ if err_2 != nil {
-				/*line tool.ergo:104:24*/ return *new([]code__MachineView), err_2
-				/*line tool.ergo:104:24*/
+			/*line tool.ergo:82:24*/ x, err_2 := ergo__DecodeSlice_19(e_1, r)
+			/*line tool.ergo:82:24*/ if err_2 != nil {
+				/*line tool.ergo:82:24*/ return *new([]code__MachineView), err_2
+				/*line tool.ergo:82:24*/
 			}
-			/*line tool.ergo:104:24*/ return x, nil
-			/*line tool.ergo:104:24*/
+			/*line tool.ergo:82:24*/ return x, nil
+			/*line tool.ergo:82:24*/
 		}, Direct0: ergo__WriteSlice_18, Read0: ergo__ReadSlice_19, Read1: ergo__ReadSlice_54, Read2: ergo__ReadSlice_89, Read3: ergo__ReadSlice_124, Read4: ergo__ReadSlice_159, Field: nil}, json__Codec[[]code__MachineView]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, views)
-//line tool.ergo:104:3
+//line tool.ergo:82:3
 		return []string{"0", v_11, ""}
-		/*line tool.ergo:104:3*/
+		/*line tool.ergo:82:3*/
 	}
-//line tool.ergo:106:2
+//line tool.ergo:84:2
 	var b_2 string = ""
-//line tool.ergo:107:2
+//line tool.ergo:85:2
 	for _, v_12 := range views {
-		/*line tool.ergo:107:2*/ var v_13 code__MachineView = v_12
-//line tool.ergo:108:3
+		/*line tool.ergo:85:2*/ var v_13 code__MachineView = v_12
+//line tool.ergo:86:3
 		t := b_2
-//line tool.ergo:108:11
+//line tool.ergo:86:11
 		v_14 := (v_13).MachineText(env)
-//line tool.ergo:108:3
+//line tool.ergo:86:3
 		b_2 = (t + v_14)
-		/*line tool.ergo:108:3*/
+		/*line tool.ergo:86:3*/
 	}
-//line tool.ergo:110:2
+//line tool.ergo:88:2
 	var v_15 string
-//line tool.ergo:110:16
+//line tool.ergo:88:16
 	if len(views) == int(0) {
-//line tool.ergo:110:37
+//line tool.ergo:88:37
 		v_15 = "no machine\n"
-		/*line tool.ergo:110:37*/
+		/*line tool.ergo:88:37*/
 	} else {
-//line tool.ergo:110:61
+//line tool.ergo:88:61
 		v_15 = b_2
-		/*line tool.ergo:110:61*/
+		/*line tool.ergo:88:61*/
 	}
-	/*line tool.ergo:110:61*/ return []string{"0", v_15, ""}
-	/*line tool.ergo:110:61*/
+	/*line tool.ergo:88:61*/ return []string{"0", v_15, ""}
+	/*line tool.ergo:88:61*/
 }
 
-//line plan.ergo:50:1
+//line plan.ergo:36:1
 func ergo__askGoSlot(env *ergo__Env, rw go__io.ReadWriter, a ask, s0 *replyReport, s1 *replyText, s2 *replyFailed) (uint8, error) {
-//line plan.ergo:50:1
+//line plan.ergo:36:1
 	env.task.Check()
-//line plan.ergo:51:2
-//line plan.ergo:51:16
+//line plan.ergo:37:2
+//line plan.ergo:37:16
 	v_2 := json__EncodeMono_i443730450(env, struct {
-		/*line plan.ergo:51:16*/ Enc func(*ergo__Env, ergo__Writer, ask) (struct{}, error)
-		/*line plan.ergo:51:16*/ Dec func(*ergo__Env, ergo__Reader) (ask, error)
-		/*line plan.ergo:51:16*/ Direct0 func(*ergo__Env, json__text, ask) json__text
-		/*line plan.ergo:51:16*/ Read0 func(*ergo__Env, codec__Replay) (ask, error)
-		/*line plan.ergo:51:16*/ Read1 func(*ergo__Env, config__reader) (ask, error)
-		/*line plan.ergo:51:16*/ Read2 func(*ergo__Env, http__queryReader) (ask, error)
-		/*line plan.ergo:51:16*/ Read3 func(*ergo__Env, json__Reader_1) (ask, error)
-		/*line plan.ergo:51:16*/ Read4 func(*ergo__Env, json__Stream) (ask, error)
-		/*line plan.ergo:51:16*/ Field *struct {
-			/*line plan.ergo:51:16*/ Enc func(*ergo__Env, ergo__Writer, ask) (struct{}, error)
-			/*line plan.ergo:51:16*/ Dec func(*ergo__Env, ergo__Reader) (ask, error)
-			/*line plan.ergo:51:16*/ Direct0 func(*ergo__Env, json__text, ask) json__text
-			/*line plan.ergo:51:16*/ Read0 func(*ergo__Env, codec__Replay) (ask, error)
-			/*line plan.ergo:51:16*/ Read1 func(*ergo__Env, config__reader) (ask, error)
-			/*line plan.ergo:51:16*/ Read2 func(*ergo__Env, http__queryReader) (ask, error)
-			/*line plan.ergo:51:16*/ Read3 func(*ergo__Env, json__Reader_1) (ask, error)
-			/*line plan.ergo:51:16*/ Read4 func(*ergo__Env, json__Stream) (ask, error)
-			/*line plan.ergo:51:16*/ Absent func(ask) bool
-			/*line plan.ergo:51:16*/ Empty ask
-			/*line plan.ergo:51:16*/
+		/*line plan.ergo:37:16*/ Enc func(*ergo__Env, ergo__Writer, ask) (struct{}, error)
+		/*line plan.ergo:37:16*/ Dec func(*ergo__Env, ergo__Reader) (ask, error)
+		/*line plan.ergo:37:16*/ Direct0 func(*ergo__Env, json__text, ask) json__text
+		/*line plan.ergo:37:16*/ Read0 func(*ergo__Env, codec__Replay) (ask, error)
+		/*line plan.ergo:37:16*/ Read1 func(*ergo__Env, config__reader) (ask, error)
+		/*line plan.ergo:37:16*/ Read2 func(*ergo__Env, http__queryReader) (ask, error)
+		/*line plan.ergo:37:16*/ Read3 func(*ergo__Env, json__Reader_1) (ask, error)
+		/*line plan.ergo:37:16*/ Read4 func(*ergo__Env, json__Stream) (ask, error)
+		/*line plan.ergo:37:16*/ Field *struct {
+			/*line plan.ergo:37:16*/ Enc func(*ergo__Env, ergo__Writer, ask) (struct{}, error)
+			/*line plan.ergo:37:16*/ Dec func(*ergo__Env, ergo__Reader) (ask, error)
+			/*line plan.ergo:37:16*/ Direct0 func(*ergo__Env, json__text, ask) json__text
+			/*line plan.ergo:37:16*/ Read0 func(*ergo__Env, codec__Replay) (ask, error)
+			/*line plan.ergo:37:16*/ Read1 func(*ergo__Env, config__reader) (ask, error)
+			/*line plan.ergo:37:16*/ Read2 func(*ergo__Env, http__queryReader) (ask, error)
+			/*line plan.ergo:37:16*/ Read3 func(*ergo__Env, json__Reader_1) (ask, error)
+			/*line plan.ergo:37:16*/ Read4 func(*ergo__Env, json__Stream) (ask, error)
+			/*line plan.ergo:37:16*/ Absent func(ask) bool
+			/*line plan.ergo:37:16*/ Empty ask
+			/*line plan.ergo:37:16*/
 		}
-		/*line plan.ergo:51:16*/
+		/*line plan.ergo:37:16*/
 	}{Enc: func(e *ergo__Env, w ergo__Writer, v ask) (struct{}, error) {
-		/*line plan.ergo:51:16*/ ergo__Encodeask(e, w, v)
-		/*line plan.ergo:51:16*/ return struct{}{}, nil
-		/*line plan.ergo:51:16*/
+		/*line plan.ergo:37:16*/ ergo__Encodeask(e, w, v)
+		/*line plan.ergo:37:16*/ return struct{}{}, nil
+		/*line plan.ergo:37:16*/
 	}, Dec: func(e_1 *ergo__Env, r ergo__Reader) (ask, error) {
-		/*line plan.ergo:51:16*/ x, err := ergo__Decodeask(e_1, r)
-		/*line plan.ergo:51:16*/ if err != nil {
-			/*line plan.ergo:51:16*/ return *new(ask), err
-			/*line plan.ergo:51:16*/
+		/*line plan.ergo:37:16*/ x, err := ergo__Decodeask(e_1, r)
+		/*line plan.ergo:37:16*/ if err != nil {
+			/*line plan.ergo:37:16*/ return *new(ask), err
+			/*line plan.ergo:37:16*/
 		}
-		/*line plan.ergo:51:16*/ return x, nil
-		/*line plan.ergo:51:16*/
+		/*line plan.ergo:37:16*/ return x, nil
+		/*line plan.ergo:37:16*/
 	}, Direct0: ergo__Writeask, Read0: ergo__Readask, Read1: ergo__Readask_1, Read2: ergo__Readask_2, Read3: ergo__Readask_3, Read4: ergo__Readask_4, Field: nil}, json__Codec[ask]{MaxBytes: int(1099511627776), MaxDepth: int(64)}, a)
-//line plan.ergo:51:2
-//line plan.ergo:52:2
-//line plan.ergo:52:10
+//line plan.ergo:37:2
+//line plan.ergo:38:2
+//line plan.ergo:38:10
 	r_1, err_1 := go__io.WriteString(rw, v_2)
-//line plan.ergo:52:2
+//line plan.ergo:38:2
 	if err_1 != nil {
-//line plan.ergo:54:3
+//line plan.ergo:40:3
 		return 0, code__CheckFailed{Reason: "the checker took no request"}
-		/*line plan.ergo:54:3*/
+		/*line plan.ergo:40:3*/
 	}
-	/*line plan.ergo:54:3*/ _ = r_1
-//line plan.ergo:56:2
-//line plan.ergo:56:15
+	/*line plan.ergo:40:3*/ _ = r_1
+//line plan.ergo:42:2
+//line plan.ergo:42:15
 	r_2, err_2 := go__io.ReadAll(rw)
-//line plan.ergo:56:2
+//line plan.ergo:42:2
 	var v_3 []uint8
-	/*line plan.ergo:56:2*/ if err_2 != nil {
-//line plan.ergo:58:3
+	/*line plan.ergo:42:2*/ if err_2 != nil {
+//line plan.ergo:44:3
 		return 0, code__CheckFailed{Reason: "the checker gave no answer"}
-		/*line plan.ergo:58:3*/
+		/*line plan.ergo:44:3*/
 	} else {
-		/*line plan.ergo:58:3*/ v_3 = slices.Clone(r_2)
-		/*line plan.ergo:58:3*/
+		/*line plan.ergo:44:3*/ v_3 = slices.Clone(r_2)
+		/*line plan.ergo:44:3*/
 	}
-	/*line plan.ergo:58:3*/ var answer []uint8 = v_3
-//line plan.ergo:60:2
+	/*line plan.ergo:44:3*/ var answer []uint8 = v_3
+//line plan.ergo:46:2
 	var v_4 string
-//line plan.ergo:60:13
-//line plan.ergo:60:19
+//line plan.ergo:46:13
+//line plan.ergo:46:19
 	r_3 := go__bytes.NewBuffer(slices.Clone(answer))
-//line plan.ergo:60:13
+//line plan.ergo:46:13
 	s := r_3
-	/*line plan.ergo:60:13*/ switch ergoNilTag(s) {
-	/*line plan.ergo:60:13*/ case 0:
-		/*line plan.ergo:60:13*/ b_1 := ergo__Some[*go__bytes.Buffer]{Value: s}
-//line plan.ergo:62:3
+	/*line plan.ergo:46:13*/ switch ergoNilTag(s) {
+	/*line plan.ergo:46:13*/ case 0:
+		/*line plan.ergo:46:13*/ b_1 := ergo__Some[*go__bytes.Buffer]{Value: s}
+//line plan.ergo:48:3
 		r_4 := b_1.Value.String()
-		/*line plan.ergo:62:3*/ v_4 = r_4
-		/*line plan.ergo:62:3*/
+		/*line plan.ergo:48:3*/ v_4 = r_4
+		/*line plan.ergo:48:3*/
 	case 1:
-//line plan.ergo:64:3
+//line plan.ergo:50:3
 		v_4 = ""
-		/*line plan.ergo:64:3*/
+		/*line plan.ergo:50:3*/
 	default:
-		/*line plan.ergo:64:3*/ panic("ergo: defect: no case of the match at 60:13 matched")
-		/*line plan.ergo:64:3*/
+		/*line plan.ergo:50:3*/ panic("ergo: defect: no case of the match at 46:13 matched")
+		/*line plan.ergo:50:3*/
 	}
-	/*line plan.ergo:64:3*/ var text string = v_4
-//line plan.ergo:66:2
+	/*line plan.ergo:50:3*/ var text string = v_4
+//line plan.ergo:52:2
 	v_7, err_4 := json__DecodeMono_i697505319(env, struct {
-		/*line plan.ergo:66:2*/ Enc func(*ergo__Env, ergo__Writer, reply) (struct{}, error)
-		/*line plan.ergo:66:2*/ Dec func(*ergo__Env, ergo__Reader) (reply, error)
-		/*line plan.ergo:66:2*/ Direct0 func(*ergo__Env, json__text, reply) json__text
-		/*line plan.ergo:66:2*/ Read0 func(*ergo__Env, codec__Replay) (reply, error)
-		/*line plan.ergo:66:2*/ Read1 func(*ergo__Env, config__reader) (reply, error)
-		/*line plan.ergo:66:2*/ Read2 func(*ergo__Env, http__queryReader) (reply, error)
-		/*line plan.ergo:66:2*/ Read3 func(*ergo__Env, json__Reader_1) (reply, error)
-		/*line plan.ergo:66:2*/ Read4 func(*ergo__Env, json__Stream) (reply, error)
-		/*line plan.ergo:66:2*/ Field *struct {
-			/*line plan.ergo:66:2*/ Enc func(*ergo__Env, ergo__Writer, reply) (struct{}, error)
-			/*line plan.ergo:66:2*/ Dec func(*ergo__Env, ergo__Reader) (reply, error)
-			/*line plan.ergo:66:2*/ Direct0 func(*ergo__Env, json__text, reply) json__text
-			/*line plan.ergo:66:2*/ Read0 func(*ergo__Env, codec__Replay) (reply, error)
-			/*line plan.ergo:66:2*/ Read1 func(*ergo__Env, config__reader) (reply, error)
-			/*line plan.ergo:66:2*/ Read2 func(*ergo__Env, http__queryReader) (reply, error)
-			/*line plan.ergo:66:2*/ Read3 func(*ergo__Env, json__Reader_1) (reply, error)
-			/*line plan.ergo:66:2*/ Read4 func(*ergo__Env, json__Stream) (reply, error)
-			/*line plan.ergo:66:2*/ Absent func(reply) bool
-			/*line plan.ergo:66:2*/ Empty reply
-			/*line plan.ergo:66:2*/
+		/*line plan.ergo:52:2*/ Enc func(*ergo__Env, ergo__Writer, reply) (struct{}, error)
+		/*line plan.ergo:52:2*/ Dec func(*ergo__Env, ergo__Reader) (reply, error)
+		/*line plan.ergo:52:2*/ Direct0 func(*ergo__Env, json__text, reply) json__text
+		/*line plan.ergo:52:2*/ Read0 func(*ergo__Env, codec__Replay) (reply, error)
+		/*line plan.ergo:52:2*/ Read1 func(*ergo__Env, config__reader) (reply, error)
+		/*line plan.ergo:52:2*/ Read2 func(*ergo__Env, http__queryReader) (reply, error)
+		/*line plan.ergo:52:2*/ Read3 func(*ergo__Env, json__Reader_1) (reply, error)
+		/*line plan.ergo:52:2*/ Read4 func(*ergo__Env, json__Stream) (reply, error)
+		/*line plan.ergo:52:2*/ Field *struct {
+			/*line plan.ergo:52:2*/ Enc func(*ergo__Env, ergo__Writer, reply) (struct{}, error)
+			/*line plan.ergo:52:2*/ Dec func(*ergo__Env, ergo__Reader) (reply, error)
+			/*line plan.ergo:52:2*/ Direct0 func(*ergo__Env, json__text, reply) json__text
+			/*line plan.ergo:52:2*/ Read0 func(*ergo__Env, codec__Replay) (reply, error)
+			/*line plan.ergo:52:2*/ Read1 func(*ergo__Env, config__reader) (reply, error)
+			/*line plan.ergo:52:2*/ Read2 func(*ergo__Env, http__queryReader) (reply, error)
+			/*line plan.ergo:52:2*/ Read3 func(*ergo__Env, json__Reader_1) (reply, error)
+			/*line plan.ergo:52:2*/ Read4 func(*ergo__Env, json__Stream) (reply, error)
+			/*line plan.ergo:52:2*/ Absent func(reply) bool
+			/*line plan.ergo:52:2*/ Empty reply
+			/*line plan.ergo:52:2*/
 		}
-		/*line plan.ergo:66:2*/
+		/*line plan.ergo:52:2*/
 	}{Enc: func(e_3 *ergo__Env, w_1 ergo__Writer, v_5 reply) (struct{}, error) {
-		/*line plan.ergo:66:2*/ ergo__Encodereply(e_3, w_1, v_5)
-		/*line plan.ergo:66:2*/ return struct{}{}, nil
-		/*line plan.ergo:66:2*/
+		/*line plan.ergo:52:2*/ ergo__Encodereply(e_3, w_1, v_5)
+		/*line plan.ergo:52:2*/ return struct{}{}, nil
+		/*line plan.ergo:52:2*/
 	}, Dec: func(e_4 *ergo__Env, r_5 ergo__Reader) (reply, error) {
-		/*line plan.ergo:66:2*/ x_1, err_3 := ergo__Decodereply(e_4, r_5)
-		/*line plan.ergo:66:2*/ if err_3 != nil {
-			/*line plan.ergo:66:2*/ return *new(reply), err_3
-			/*line plan.ergo:66:2*/
+		/*line plan.ergo:52:2*/ x_1, err_3 := ergo__Decodereply(e_4, r_5)
+		/*line plan.ergo:52:2*/ if err_3 != nil {
+			/*line plan.ergo:52:2*/ return *new(reply), err_3
+			/*line plan.ergo:52:2*/
 		}
-		/*line plan.ergo:66:2*/ return x_1, nil
-		/*line plan.ergo:66:2*/
+		/*line plan.ergo:52:2*/ return x_1, nil
+		/*line plan.ergo:52:2*/
 	}, Direct0: ergo__Writereply, Read0: ergo__Readreply, Read1: ergo__Readreply_1, Read2: ergo__Readreply_2, Read3: ergo__Readreply_3, Read4: ergo__Readreply_4, Field: nil}, json__Codec[reply]{MaxBytes: int(1099511627776), MaxDepth: int(64)}, text)
-	/*line plan.ergo:66:2*/ var v_8 reply
-	/*line plan.ergo:66:2*/ if err_4 != nil {
-		/*line plan.ergo:66:2*/ switch n := err_4.(type) {
-		/*line plan.ergo:66:2*/ case ergo.JSONMalformed:
-			/*line plan.ergo:66:2*/ _ = n
-			/*line plan.ergo:66:2*/ m := n
-//line plan.ergo:68:3
+	/*line plan.ergo:52:2*/ var v_8 reply
+	/*line plan.ergo:52:2*/ if err_4 != nil {
+		/*line plan.ergo:52:2*/ switch n := err_4.(type) {
+		/*line plan.ergo:52:2*/ case ergo.JSONMalformed:
+			/*line plan.ergo:52:2*/ _ = n
+			/*line plan.ergo:52:2*/ m := n
+//line plan.ergo:54:3
 			return 0, code__CheckFailed{Reason: ("the checker's answer is not JSON at " + string(strconv.AppendInt(make([]byte, 0, 20), int64(m.Offset), 10)) + ": " + m.Reason)}
-			/*line plan.ergo:68:3*/
+			/*line plan.ergo:54:3*/
 		case ergo__WireWrongKind:
-			/*line plan.ergo:68:3*/ w_2 := n
-//line plan.ergo:70:3
+			/*line plan.ergo:54:3*/ w_2 := n
+//line plan.ergo:56:3
 			return 0, code__CheckFailed{Reason: ("the checker's answer is not " + w_2.Want + " at " + w_2.Path)}
-			/*line plan.ergo:70:3*/
+			/*line plan.ergo:56:3*/
 		case ergo__WireMissingField:
-			/*line plan.ergo:70:3*/ w_3 := n
-//line plan.ergo:72:3
+			/*line plan.ergo:56:3*/ w_3 := n
+//line plan.ergo:58:3
 			return 0, code__CheckFailed{Reason: ("the checker's answer has no " + w_3.Field + " at " + w_3.Path)}
-			/*line plan.ergo:72:3*/
+			/*line plan.ergo:58:3*/
 		default:
-//line plan.ergo:74:3
+//line plan.ergo:60:3
 			return 0, code__CheckFailed{Reason: "the checker's answer does not decode"}
-			/*line plan.ergo:74:3*/
+			/*line plan.ergo:60:3*/
 		}
-		/*line plan.ergo:74:3*/
+		/*line plan.ergo:60:3*/
 	} else {
-		/*line plan.ergo:74:3*/ v_8 = v_7
-		/*line plan.ergo:74:3*/
+		/*line plan.ergo:60:3*/ v_8 = v_7
+		/*line plan.ergo:60:3*/
 	}
-	/*line plan.ergo:74:3*/ switch x_2 := reply(v_8).(type) {
-	/*line plan.ergo:74:3*/ case replyReport:
-		/*line plan.ergo:74:3*/ *s0 = x_2
-		/*line plan.ergo:74:3*/ return 0, nil
-		/*line plan.ergo:74:3*/
+	/*line plan.ergo:60:3*/ switch x_2 := reply(v_8).(type) {
+	/*line plan.ergo:60:3*/ case replyReport:
+		/*line plan.ergo:60:3*/ *s0 = x_2
+		/*line plan.ergo:60:3*/ return 0, nil
+		/*line plan.ergo:60:3*/
 	case replyText:
-		/*line plan.ergo:74:3*/ *s1 = x_2
-		/*line plan.ergo:74:3*/ return 1, nil
-		/*line plan.ergo:74:3*/
+		/*line plan.ergo:60:3*/ *s1 = x_2
+		/*line plan.ergo:60:3*/ return 1, nil
+		/*line plan.ergo:60:3*/
 	case replyFailed:
-		/*line plan.ergo:74:3*/ *s2 = x_2
-		/*line plan.ergo:74:3*/ return 2, nil
-		/*line plan.ergo:74:3*/
+		/*line plan.ergo:60:3*/ *s2 = x_2
+		/*line plan.ergo:60:3*/ return 2, nil
+		/*line plan.ergo:60:3*/
 	}
-	/*line plan.ergo:74:3*/ panic("ergo: defect: a value of reply that is none of its variants")
-	/*line plan.ergo:74:3*/
+	/*line plan.ergo:60:3*/ panic("ergo: defect: a value of reply that is none of its variants")
+	/*line plan.ergo:60:3*/
 }
 
-//line plan.ergo:172:1
+//line plan.ergo:135:1
 func ergo__appliedHostFilesAsFiles(env *ergo__Env, by string, files *ergo__opsHostFilesAsFiles, p code__Planned) []string {
-//line plan.ergo:172:1
+//line plan.ergo:135:1
 	env.task.Check()
-//line plan.ergo:173:2
+//line plan.ergo:136:2
 	t := files
-//line plan.ergo:173:32
+//line plan.ergo:136:32
 	v := code__StoreOf(env, []code__Planned{p})
-//line plan.ergo:173:2
-//line plan.ergo:173:10
+//line plan.ergo:136:2
+//line plan.ergo:136:10
 	v_1 := code__ApplierOf(t, v)
-//line plan.ergo:173:2
-//line plan.ergo:173:10
+//line plan.ergo:136:2
+//line plan.ergo:136:10
 	v_2, err := (v_1).Apply(env, p.ID)
-//line plan.ergo:173:2
+//line plan.ergo:136:2
 	if err != nil {
-		/*line plan.ergo:173:2*/ switch caught := err.(type) {
-		/*line plan.ergo:173:2*/ case code__NoPlan:
-			/*line plan.ergo:173:2*/ n := caught
-//line plan.ergo:175:3
+		/*line plan.ergo:136:2*/ switch caught := err.(type) {
+		/*line plan.ergo:136:2*/ case code__NoPlan:
+			/*line plan.ergo:136:2*/ n := caught
+//line plan.ergo:138:3
 			return []string{"1", "", (by + ": no plan " + n.ID + "\n")}
-			/*line plan.ergo:175:3*/
+			/*line plan.ergo:138:3*/
 		case code__NotReady:
-			/*line plan.ergo:175:3*/ n_1 := caught
-//line plan.ergo:177:3
+			/*line plan.ergo:138:3*/ n_1 := caught
+//line plan.ergo:140:3
 			return []string{"1", "", (by + ": plan " + n_1.ID + " is blocked by " + string(strconv.AppendInt(make([]byte, 0, 20), int64(len(n_1.Diagnostics)), 10)) + " diagnostics\n")}
-			/*line plan.ergo:177:3*/
+			/*line plan.ergo:140:3*/
 		case code__Stale:
-			/*line plan.ergo:177:3*/ s := caught
-//line plan.ergo:179:3
+			/*line plan.ergo:140:3*/ s := caught
+//line plan.ergo:142:3
 			var names string = ""
-//line plan.ergo:180:3
+//line plan.ergo:143:3
 			for _, v_3 := range s.Files {
-				/*line plan.ergo:180:3*/ var f string = v_3
-//line plan.ergo:181:4
+				/*line plan.ergo:143:3*/ var f string = v_3
+//line plan.ergo:144:4
 				names = ((names + " ") + f)
-//line plan.ergo:180:3
+//line plan.ergo:143:3
 				env.task.Check()
-				/*line plan.ergo:180:3*/
+				/*line plan.ergo:143:3*/
 			}
-//line plan.ergo:183:3
+//line plan.ergo:146:3
 			return []string{"1", "", (by + ": plan " + s.ID + " is stale; changed since it was made:" + names + "\n")}
-			/*line plan.ergo:183:3*/
+			/*line plan.ergo:146:3*/
 		case code__Busy:
-			/*line plan.ergo:183:3*/ _ = caught
-//line plan.ergo:185:3
+			/*line plan.ergo:146:3*/ _ = caught
+//line plan.ergo:148:3
 			return []string{"1", "", (by + ": another apply holds the workspace's lock\n")}
-			/*line plan.ergo:185:3*/
+			/*line plan.ergo:148:3*/
 		case code__IOFailed:
-			/*line plan.ergo:185:3*/ e := caught
-//line plan.ergo:187:3
+			/*line plan.ergo:148:3*/ e := caught
+//line plan.ergo:150:3
 			return []string{"1", "", (by + ": " + e.Reason + "\n")}
-			/*line plan.ergo:187:3*/
+			/*line plan.ergo:150:3*/
 		default:
-			/*line plan.ergo:187:3*/ _ = caught
-			/*line plan.ergo:187:3*/ panic(err)
-			/*line plan.ergo:187:3*/
+			/*line plan.ergo:150:3*/ _ = caught
+			/*line plan.ergo:150:3*/ panic(err)
+			/*line plan.ergo:150:3*/
 		}
-		/*line plan.ergo:187:3*/
+		/*line plan.ergo:150:3*/
 	}
-//line plan.ergo:189:2
+//line plan.ergo:152:2
 	var out string = ("applied " + v_2.ID + "\n")
-//line plan.ergo:190:2
+//line plan.ergo:153:2
 	for _, v_4 := range v_2.Files {
-		/*line plan.ergo:190:2*/ var f_1 code__FileRead = v_4
-//line plan.ergo:191:3
+		/*line plan.ergo:153:2*/ var f_1 code__FileRead = v_4
+//line plan.ergo:154:3
 		out = (out + ("  " + f_1.File + " " + f_1.Revision + "\n"))
-//line plan.ergo:190:2
+//line plan.ergo:153:2
 		env.task.Check()
-		/*line plan.ergo:190:2*/
+		/*line plan.ergo:153:2*/
 	}
-//line plan.ergo:193:2
+//line plan.ergo:156:2
 	return []string{"0", out, ""}
-	/*line plan.ergo:193:2*/
+	/*line plan.ergo:156:2*/
 }
 
 //line codecli/cli.ergo:521:1
@@ -41789,10 +41789,10 @@ func (x codetool_scodeapi__Op) ErgoVariant() string {
 // inside the program's root task.
 /*line codeapi/api.ergo:7:104*/
 func ergoInit(env *ergo__Env) {
-//line std/json/stream.ergo:397:5
+//line std/json/stream.ergo:288:5
 	{
-		/*line std/json/stream.ergo:397:5*/ json__badTok = json__tok{kind: json__kBad, text: "", raw: false}
-		/*line std/json/stream.ergo:397:5*/
+		/*line std/json/stream.ergo:288:5*/ json__badTok = json__tok{kind: json__kBad, text: "", raw: false}
+		/*line std/json/stream.ergo:288:5*/
 	}
-	/*line std/json/stream.ergo:397:5*/
+	/*line std/json/stream.ergo:288:5*/
 }
