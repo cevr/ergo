@@ -16,7 +16,7 @@
       "origin": "wf10 NOU-MACHINE-STEP byte frontier; not-run-crunch",
       "file": "examples/regex/nfa/machine.ergo",
       "from": "return Done[bool]{Output: false}",
-      "to": "return Enter[Scan]{Next: next}",
+      "to": "return Enter[Scan]{Next: Live{P: l.P, At: at}}",
       "rule": "The generic Simulation completes with no match as soon as an ordinary byte kills the frontier, before End.",
       "anchor": {"tests": ["examples/regex/nfa:ByteStepAndEndHaveSeparateResults"]},
       "killers": ["examples/regex/nfa:ByteStepAndEndHaveSeparateResults"]

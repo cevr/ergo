@@ -19,7 +19,10 @@ type Scan = Live{P Program, At []int}
 func Start(p Program) Live { Live{P: p, At: closure(p, []int{p.start})} }
 
 // Step moves the frontier over one byte. An empty frontier cannot match.
-func Step(s Live, r Read) Live { Live{P: s.P, At: advance(s.P, s.At, r.C)} }
+func Step(s own Live, r Read) Live {
+	let at = advance(s.P, s.At, r.C)
+	Live{..s, At: at}
+}
 
 // Finish reports whether the frontier holds an accepting instruction.
 func Finish(s Live) bool { accepts(s.P, s.At) }
@@ -29,11 +32,11 @@ func simulationStart(p Program) Scan { Start(p) }
 func decideScan(s Scan, sig Signal) Decision[Scan, bool] {
 	match (s, sig) {
 	case (Live as l, Read as r):
-		let next = Step(l, r)
-		if len(next.At) == 0 {
+		let at = advance(l.P, l.At, r.C)
+		if len(at) == 0 {
 			return Done[bool]{Output: false}
 		}
-		Enter[Scan]{Next: next}
+		Enter[Scan]{Next: Live{P: l.P, At: at}}
 	case (Live as l, End):
 		Done[bool]{Output: Finish(l)}
 	}
