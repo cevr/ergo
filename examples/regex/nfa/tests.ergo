@@ -58,8 +58,8 @@ test MatchesWholeTexts {
 
 test ByteStepAndEndHaveSeparateResults {
 	let p = Build(syntax.Literal("a"))
-	let s Live = Step(Start(p), Read{C: 'a'})
-	assert Finish(s)
+	let at []int = Step(p, Start(p).At, Read{C: 'a'})
+	assert Finish(p, at)
 	for c in []byte{'a', 'z'} {
 		let initial Scan = Start(p)
 		let signals = if c == 'a' { []Signal{Read{C: c}, End} } else { []Signal{Read{C: c}} }

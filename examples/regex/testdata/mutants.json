@@ -5,7 +5,7 @@
       "name": "nou-end-loses-result",
       "origin": "wf10 NOU-MACHINE-STEP byte frontier; not-run-crunch",
       "file": "examples/regex/nfa/machine.ergo",
-      "from": "Done[bool]{Output: Finish(l)}",
+      "from": "Done[bool]{Output: Finish(l.P, l.At)}",
       "to": "Done[bool]{Output: false}",
       "rule": "The generic Simulation reports the accepted frontier at End; direct-read and workspace laws do not call this adapter.",
       "anchor": {"tests": ["examples/regex/nfa:ByteStepAndEndHaveSeparateResults"]},
