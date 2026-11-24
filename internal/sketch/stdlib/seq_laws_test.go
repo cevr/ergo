@@ -3,7 +3,6 @@ package stdlib_test
 import (
 	"go/token"
 	"slices"
-	"strings"
 	"testing"
 
 	"ergo.local/prototype/internal/sketch/check"
@@ -13,18 +12,13 @@ import (
 // The Seq stop rule (docs/spec/stdlib.md, Std laws 5; std-strengths SS2):
 // each exported function and operation of std whose result is the
 // prelude's Seq states that it stops, as a law named <Producer>Stops, or
-// carries one doc-comment line `// seq-exempt: <reason>`.
-
-// seqExemptPrefix starts the one doc-comment line that exempts a Seq
-// producer from the rule. The text after it is the reason, never empty.
-const seqExemptPrefix = "// seq-exempt:"
+// has a row with its reason in seqExempt.
 
 // seqProducer is one exported function or operation whose result is the
 // prelude's Seq.
 type seqProducer struct {
 	name   string // the producer's name in its law: Values, InputLines, Values of Queue
 	owner  *check.TypeName
-	doc    *syntax.CommentGroup
 	report string // the name in a violation: pkg.Func, pkg.Type.Op
 }
 
@@ -63,41 +57,18 @@ func seqProducers(path string, pkg *check.Package, seq *check.TypeName) []seqPro
 				report = path + "." + f.Name + "(" + n.Obj.Name + ")"
 			}
 		}
-		out = append(out, seqProducer{name: name, doc: f.Decl.Doc, report: report})
+		out = append(out, seqProducer{name: name, report: report})
 	}
 	for _, tn := range operationTypes(pkg) {
 		it := tn.Type.(*check.Named).Underlying().(*check.Interface)
-		spec, _ := tn.Decl.Spec.(*syntax.InterfaceType)
 		for _, m := range it.Methods {
 			if !token.IsExported(m.Name) || !seqResult(m.Sig, seq) {
 				continue
 			}
-			var doc *syntax.CommentGroup
-			if spec != nil {
-				for _, field := range spec.Methods {
-					if len(field.Names) > 0 && field.Names[0].Name == m.Name {
-						doc = field.Doc
-					}
-				}
-			}
-			out = append(out, seqProducer{name: m.Name, owner: tn, doc: doc, report: path + "." + tn.Name + "." + m.Name})
+			out = append(out, seqProducer{name: m.Name, owner: tn, report: path + "." + tn.Name + "." + m.Name})
 		}
 	}
 	return out
-}
-
-// seqExemption is the reason of a seq-exempt line in doc and whether doc
-// has one.
-func seqExemption(doc *syntax.CommentGroup) (string, bool) {
-	if doc == nil {
-		return "", false
-	}
-	for _, c := range doc.List {
-		if rest, ok := strings.CutPrefix(c.Text, seqExemptPrefix); ok {
-			return strings.TrimSpace(rest), true
-		}
-	}
-	return "", false
 }
 
 // hasStopLaw reports whether pkg states the stop law of p: a top-level law
@@ -113,22 +84,22 @@ func hasStopLaw(pkg *check.Package, p seqProducer) bool {
 
 // seqRuleViolations are the Seq producers of pkg that break the stop rule,
 // each with the way it breaks it.
-func seqRuleViolations(path string, pkg *check.Package, seq *check.TypeName) []string {
+func seqRuleViolations(path string, pkg *check.Package, seq *check.TypeName, exempts map[string]string) []string {
 	var out []string
 	for _, p := range seqProducers(path, pkg, seq) {
 		law := p.name + "Stops"
 		if p.owner != nil {
 			law = p.owner.Name + "." + law
 		}
-		reason, exempt := seqExemption(p.doc)
+		reason, exempt := exempts[p.report]
 		stated := hasStopLaw(pkg, p)
 		switch {
 		case exempt && reason == "":
-			out = append(out, p.report+": its "+seqExemptPrefix+" line gives no reason")
+			out = append(out, p.report+": its seqExempt row gives no reason")
 		case exempt && stated:
-			out = append(out, p.report+" has the law "+law+" and a "+seqExemptPrefix+" line; remove the exemption")
+			out = append(out, p.report+" has the law "+law+" and a seqExempt row; remove the row")
 		case !exempt && !stated:
-			out = append(out, p.report+" returns a Seq and states no law "+law+"; add it, or a doc line \""+seqExemptPrefix+" <reason>\" with the reason no law can drive it")
+			out = append(out, p.report+" returns a Seq and states no law "+law+"; add it, or a seqExempt row (exempt_test.go) with the reason no law can drive it")
 		}
 	}
 	return out
@@ -153,15 +124,24 @@ func preludeSeq(t *testing.T, pkgs []stdLawPackage) *check.TypeName {
 
 // TestStdSeqProducersStateStop: each exported function and operation of
 // the std packages and the prelude whose result is a Seq has its stop law
-// or one seq-exempt line with a reason, never both.
+// or a seqExempt row with a reason, never both; every row names one.
 func TestStdSeqProducersStateStop(t *testing.T) {
 	pkgs := stdLawPackages(t)
 	seq := preludeSeq(t, pkgs)
 	seen := 0
+	named := map[string]bool{}
 	for _, p := range pkgs {
-		seen += len(seqProducers(p.path, p.pkg, seq))
-		for _, v := range seqRuleViolations(p.path, p.pkg, seq) {
+		for _, sp := range seqProducers(p.path, p.pkg, seq) {
+			seen++
+			named[sp.report] = true
+		}
+		for _, v := range seqRuleViolations(p.path, p.pkg, seq, seqExempt) {
 			t.Error(v)
+		}
+	}
+	for name := range seqExempt {
+		if !named[name] {
+			t.Errorf("seqExempt names %s, which is no std Seq producer; remove the row", name)
 		}
 	}
 	// The walk finds the producers the checker declares; a walk that
@@ -181,10 +161,8 @@ type Other { n int }
 
 func Fresh(xs []int) Seq[int] { Seq[int](func(yield func(v int) bool) {}) }
 
-// seq-exempt: it reads the host.
 func Exempt() Seq[int] { Seq[int](func(yield func(v int) bool) {}) }
 
-// seq-exempt:
 func Blank() Seq[int] { Seq[int](func(yield func(v int) bool) {}) }
 
 func Lawful(xs []int) Seq[int] { Seq[int](func(yield func(v int) bool) {}) }
@@ -194,7 +172,6 @@ law LawfulStops(xs []int) {
 	true
 }
 
-// seq-exempt: both.
 func Both(xs []int) Seq[int] { Seq[int](func(yield func(v int) bool) {}) }
 
 law BothStops() {
@@ -219,7 +196,6 @@ func Count(xs []int) int { len(xs) }
 
 type Source {
 	Next() Seq[int],
-	// seq-exempt: the host.
 	Host() Seq[int],
 	Size() int,
 
@@ -249,13 +225,14 @@ type Plain {
 	if want := []string{"fixture.Fresh", "fixture.Exempt", "fixture.Blank", "fixture.Lawful", "fixture.Both", "fixture.Items(Box)", "fixture.Items(Other)", "fixture.Source.Next", "fixture.Source.Host", "fixture.Plain.Next"}; !slices.Equal(names, want) {
 		t.Errorf("the producers are\n%q\nwant\n%q", names, want)
 	}
-	got := seqRuleViolations("fixture", pkg, seq)
+	exempts := map[string]string{"fixture.Exempt": "it reads the host.", "fixture.Blank": "", "fixture.Both": "both.", "fixture.Source.Host": "the host."}
+	got := seqRuleViolations("fixture", pkg, seq, exempts)
 	want := []string{
-		`fixture.Fresh returns a Seq and states no law FreshStops; add it, or a doc line "// seq-exempt: <reason>" with the reason no law can drive it`,
-		"fixture.Blank: its // seq-exempt: line gives no reason",
-		"fixture.Both has the law BothStops and a // seq-exempt: line; remove the exemption",
-		`fixture.Items(Other) returns a Seq and states no law OtherItemsStops; add it, or a doc line "// seq-exempt: <reason>" with the reason no law can drive it`,
-		`fixture.Plain.Next returns a Seq and states no law Plain.NextStops; add it, or a doc line "// seq-exempt: <reason>" with the reason no law can drive it`,
+		"fixture.Fresh returns a Seq and states no law FreshStops; add it, or a seqExempt row (exempt_test.go) with the reason no law can drive it",
+		"fixture.Blank: its seqExempt row gives no reason",
+		"fixture.Both has the law BothStops and a seqExempt row; remove the row",
+		"fixture.Items(Other) returns a Seq and states no law OtherItemsStops; add it, or a seqExempt row (exempt_test.go) with the reason no law can drive it",
+		"fixture.Plain.Next returns a Seq and states no law Plain.NextStops; add it, or a seqExempt row (exempt_test.go) with the reason no law can drive it",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("the violations are\n%q\nwant\n%q", got, want)

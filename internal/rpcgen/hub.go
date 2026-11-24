@@ -34,7 +34,6 @@ import (
 	"sync"
 
 	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/syntax"
 )
 
 // APIDir is the hub's folder name for the contract package named pkgName.
@@ -51,14 +50,13 @@ func GenerateAPI(pkg *check.Package, path, opName string) (Files, error) {
 	g := &hubGen{pkg: pkg, path: path, op: opName, imports: map[string]string{"json": "json", "sync": "sync"}}
 	g.importOf(pkg)
 	g.failures(ops)
-	docs := Docs(pkg, opName)
 	if g.err == nil {
 		g.checkNames(ops)
 	}
 	if g.err != nil {
 		return Files{}, g.err
 	}
-	body := g.file(ops, docs)
+	body := g.file(ops)
 	if g.err != nil {
 		return Files{}, g.err
 	}
@@ -68,32 +66,6 @@ func GenerateAPI(pkg *check.Package, path, opName string) (Files, error) {
 		return Files{}, fmt.Errorf("apigen: api.ergo does not format: %v\n%s", err, src)
 	}
 	return Files{Dir: APIDir(pkgName), Files: map[string]string{"api.ergo": out}, Marker: Marker("api", path+"."+opName, digest)}, nil
-}
-
-// Docs are the doc comments of opName's operations, by name, each joined
-// into one line.
-func Docs(pkg *check.Package, opName string) map[string]string {
-	out := map[string]string{}
-	for _, t := range pkg.Types {
-		if t.Name != opName || t.Decl == nil {
-			continue
-		}
-		it, ok := t.Decl.Spec.(*syntax.InterfaceType)
-		if !ok {
-			continue
-		}
-		for _, m := range it.Methods {
-			if m.Doc == nil || len(m.Names) == 0 {
-				continue
-			}
-			var lines []string
-			for _, c := range m.Doc.List {
-				lines = append(lines, strings.TrimSpace(strings.TrimPrefix(c.Text, "//")))
-			}
-			out[m.Names[0].Name] = strings.Join(lines, " ")
-		}
-	}
-	return out
 }
 
 // Kebab is a name as every transport writes it: lower case, with a "-"
@@ -390,7 +362,7 @@ func (g *hubGen) covers(op Op) bool {
 }
 
 // file is api.ergo's declarations.
-func (g *hubGen) file(ops []Op, docs map[string]string) string {
+func (g *hubGen) file(ops []Op) string {
 	capName := g.importOf(g.pkg) + "." + g.op
 	var b strings.Builder
 
@@ -440,13 +412,9 @@ func (g *hubGen) file(ops []Op, docs map[string]string) string {
 	}
 	b.WriteString("}\n}\n\n")
 
-	b.WriteString("// Doc is what op does: its doc comment, or its signature.\nfunc Doc(op Op) string {\nmatch op {\n")
+	b.WriteString("// Doc is what op does: its signature.\nfunc Doc(op Op) string {\nmatch op {\n")
 	for _, op := range ops {
-		d := docs[op.Name]
-		if d == "" {
-			d = g.signature(op)
-		}
-		fmt.Fprintf(&b, "case %s:\n%s\n", OpName(op.Name), lit(d))
+		fmt.Fprintf(&b, "case %s:\n%s\n", OpName(op.Name), lit(g.signature(op)))
 	}
 	b.WriteString("}\n}\n\n")
 

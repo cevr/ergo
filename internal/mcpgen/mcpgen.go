@@ -6,7 +6,7 @@
 //
 //   - Request, the hub's Request (one call has one type on every surface);
 //   - a tool per operation: its name (the hub's Name), its description (the
-//     hub's Doc: the operation's doc comment, or its signature), and the
+//     hub's Doc: the operation's signature), and the
 //     JSON schema of its arguments (the hub's Schema, Input);
 //   - Call(name, arguments) Request and Arguments(r), its other half, with
 //     the laws ArgumentsRoundTrip and ArgumentsFitTheSchema (mcp.Conforms);
@@ -238,7 +238,7 @@ func (g *gen) file(ops []rpcgen.Op, tools []*tool) string {
 	}
 	fmt.Fprintf(&b, "// Names are the tools' names, one per operation of %s, in its order.\nlet Names = []string{%s}\n\n", capName, strings.Join(names, ", "))
 
-	b.WriteString("// Description is what the tool name does: its operation's doc comment,\n// or its signature (the hub's Doc).\nfunc Description(name string) string {\nmatch name {\n")
+	b.WriteString("// Description is what the tool name does: its operation's signature\n// (the hub's Doc).\nfunc Description(name string) string {\nmatch name {\n")
 	for _, t := range tools {
 		fmt.Fprintf(&b, "case %s:\n%sDoc(%s%sOp)\n", lit(t.name), g.rq, g.rq, t.op.Name)
 	}

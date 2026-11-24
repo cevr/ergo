@@ -1,9 +1,6 @@
 package lint
 
 import (
-	"strings"
-	"unicode"
-
 	"ergo.local/prototype/internal/sketch/check"
 	"ergo.local/prototype/internal/sketch/syntax"
 )

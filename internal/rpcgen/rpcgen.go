@@ -50,8 +50,8 @@ type Files struct {
 func (f Files) Written() map[string]string { return genmark.With(f.Files, f.Marker) }
 
 // Source is generated Ergo source as a generator emits it: formatted, and
-// without a comment the no-comments rule refuses (fix.Comments), so only
-// the doc comments of its public declarations stay.
+// without the comments the no-comments rule refuses (fix.Comments): all of
+// them.
 func Source(src string) (string, error) {
 	out, err := format.Source(src)
 	if err != nil {

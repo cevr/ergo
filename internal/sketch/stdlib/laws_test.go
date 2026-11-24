@@ -28,10 +28,6 @@ import (
 // law or a written exemption, and every law of std source has exactly one
 // line in the runner file (lawledger.File), which names what runs it.
 
-// exemptPrefix starts the one doc-comment line that exempts an operation
-// type from the rule. The text after it is the reason, never empty.
-const exemptPrefix = "// law-exempt:"
-
 // stdLawPackage is one checked std package with its parsed sources.
 type stdLawPackage struct {
 	path  string // "prelude" for the prelude
@@ -102,29 +98,24 @@ func operationTypes(pkg *check.Package) []*check.TypeName {
 	return out
 }
 
-// exemption is the reason of tn's law-exempt line and whether it has one.
-// A line with an empty reason is reported as present with an empty reason.
-func exemption(tn *check.TypeName) (string, bool) {
-	if tn.Decl == nil || tn.Decl.Doc == nil {
-		return "", false
-	}
-	for _, c := range tn.Decl.Doc.List {
-		if rest, ok := strings.CutPrefix(c.Text, exemptPrefix); ok {
-			return strings.TrimSpace(rest), true
-		}
-	}
-	return "", false
-}
-
 // TestStdOperationTypesHaveLaws: each operation type of each std package
-// and of the prelude has a member law, or one law-exempt line with a
-// reason in its doc comment, and never both.
+// and of the prelude has a member law, or a row with a reason in
+// lawExempt, and never both; every row names one.
 func TestStdOperationTypesHaveLaws(t *testing.T) {
 	seen := 0
+	named := map[string]bool{}
 	for _, p := range stdLawPackages(t) {
 		seen += len(operationTypes(p.pkg))
-		for _, v := range lawRuleViolations(p.path, p.pkg) {
+		for _, tn := range operationTypes(p.pkg) {
+			named[p.path+"."+tn.Name] = true
+		}
+		for _, v := range lawRuleViolations(p.path, p.pkg, lawExempt) {
 			t.Error(v)
+		}
+	}
+	for name := range lawExempt {
+		if !named[name] {
+			t.Errorf("lawExempt names %s, which is no std operation type; remove the row", name)
 		}
 	}
 	// The walk finds the operation types the checker declares; a walk that
@@ -136,18 +127,18 @@ func TestStdOperationTypesHaveLaws(t *testing.T) {
 
 // lawRuleViolations are the operation types of pkg that break the law
 // rule, each with the way it breaks it.
-func lawRuleViolations(path string, pkg *check.Package) []string {
+func lawRuleViolations(path string, pkg *check.Package, exempts map[string]string) []string {
 	var out []string
 	for _, tn := range operationTypes(pkg) {
 		name := path + "." + tn.Name
-		reason, exempt := exemption(tn)
+		reason, exempt := exempts[name]
 		switch {
 		case exempt && reason == "":
-			out = append(out, name+": its "+exemptPrefix+" line gives no reason")
+			out = append(out, name+": its lawExempt row gives no reason")
 		case exempt && len(tn.Laws) > 0:
-			out = append(out, name+" has laws and a "+exemptPrefix+" line; remove the exemption")
+			out = append(out, name+" has laws and a lawExempt row; remove the row")
 		case !exempt && len(tn.Laws) == 0:
-			out = append(out, name+" is an operation type with no law; add a member law, or a doc line \""+exemptPrefix+" <reason>\" with the reason no law can state it")
+			out = append(out, name+" is an operation type with no law; add a member law, or a lawExempt row (exempt_test.go) with the reason no law can state it")
 		}
 	}
 	return out
@@ -166,13 +157,10 @@ type Fresh {
 	Do() int,
 }
 
-// Doc.
-// law-exempt: Mark returns nothing to observe.
 type Exempt {
 	Mark(),
 }
 
-// law-exempt:
 type Blank {
 	Mark(),
 }
@@ -183,7 +171,6 @@ type Lawful {
 	law Stable() { Get() == Get() },
 }
 
-// law-exempt: both.
 type Both {
 	Get() int,
 
@@ -205,11 +192,12 @@ type Both {
 	if want := []string{"Fresh", "Exempt", "Blank", "Lawful", "Both"}; !slices.Equal(names, want) {
 		t.Errorf("the operation types are %v, want %v", names, want)
 	}
-	got := lawRuleViolations("fixture", pkg)
+	exempts := map[string]string{"fixture.Exempt": "Mark returns nothing to observe.", "fixture.Blank": "", "fixture.Both": "both."}
+	got := lawRuleViolations("fixture", pkg, exempts)
 	want := []string{
-		"fixture.Fresh is an operation type with no law; add a member law, or a doc line \"// law-exempt: <reason>\" with the reason no law can state it",
-		"fixture.Blank: its // law-exempt: line gives no reason",
-		"fixture.Both has laws and a // law-exempt: line; remove the exemption",
+		"fixture.Fresh is an operation type with no law; add a member law, or a lawExempt row (exempt_test.go) with the reason no law can state it",
+		"fixture.Blank: its lawExempt row gives no reason",
+		"fixture.Both has laws and a lawExempt row; remove the row",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("the violations are\n%q\nwant\n%q", got, want)

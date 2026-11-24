@@ -1,0 +1,71 @@
+package stdlib_test
+
+// lawExempt names each std operation type that states no member law, with
+// the reason no law can state it (docs/spec/stdlib.md, Std laws): a row
+// here, never a comment in the source (owner, 2026-11-24: "lets just ban
+// comments, even docstrings").
+var lawExempt = map[string]string{
+	"prelude.Console":       "Console has no read operation, so no law over its own operations can observe a write; the recording provider of std io carries the law (PrintsConcatenate).",
+	"prelude.Ambient":       "its one operation is unexported and returns nothing, so no law can call or observe it; the authority rule is checked by TestStdHostProvidersHaveAuthority instead.",
+	"prelude.TestAmbient":   "its one operation is unexported, so no law can call it; the confinement it gives is stated by the laws of fstest.Confined, which run over fstest.NewFolder, the Host of fs.NewTestHost in the same folder.",
+	"prelude.TestDirectory": "only the test runner makes one.",
+	"prelude.TestLoopback":  "only the runner can supply this sealed grant.",
+	"prelude.Scheduler":     "Sleep returns nothing, and a law over Scheduler alone sees no clock, so it cannot observe a sleep; the sleep laws are on time.Manual, which provides Scheduler and time.Clock together (TestManualClockModel). An AlarmClock has no operation an Ergo law can call: only the runtime arms an alarm.",
+	"prelude.AlarmClock":    "its one operation is the unexported runtimeOnly, so no law can call it; the runtime's After is held against NewTimer by TestVirtualAfterFuncIsTimer (runtime/rt).",
+	"prelude.Writer":        "Writer has no read operation, so no law over its own operations can observe an event; std codec's Events records them and carries the laws (EventsReplay).",
+	"prelude.Reader":        "a law over Reader alone has no events to read; std codec's Replay reads the events Events recorded and carries the laws (EventsReplay).",
+	"prelude.Closer":        "Close takes the value and returns nothing, so no law can call an operation after it or observe it; the release rules are the checker's (resources R1 to R24).",
+	"prelude.Keeping":       "drain takes the value and only the release calls it, so no law can call it or observe it; the keeping rules are the checker's (resources R13, R35).",
+	"actor.Host":            "a host's answers depend on its owner entry, which only an actor's runner opens, fills and ends, and a law has no running entry; the runner's property TestActorHostAgreesWithModel holds its rules against the model models/host.",
+	"actor.exitSeen":        "a recorder the exit laws' machine writes to; it has no rule of its own, and ExitSeesLastState and ExitRunsOncePerEntry state what it records.",
+	"api.Transport":         "its rule compares wire values of its type parameters, and a law cannot encode them (no row of a law holds wired[C]); the function Agrees states it, each transport package's law Agrees runs it at its instance, and AgreesSeesTheLoss holds Agrees to tell a loss.",
+	"config.Redacted":       "its one operation gives back the value NewRedacted was given; the top-level law RevealIsTheValue states it over NewRedacted, the only provider, and needs a comparable T.",
+	"exec.Running":          "the lifecycle is a property against a model over a fake process (runtime/v1/exec TestRunningMatchesModel); a real program's streams are TestExecStreams.",
+	"explore.Hasher":        "Hasher is a Writer whose reads are Sum and size, a hash; KeyIsEquality states its law over the values written (equal values, equal keys; unequal values, unequal keys).",
+	"fs.HostRoot":           "the host's Root; Root's law runs on it in the host agreement property.",
+	"fs.Mapped":             "only MapFile and MapText make one; MapTextIsText and the runtime's TestFSMappedKeepsItsInvariant check their texts.",
+	"http.Net":              "a provider is a peer; the loopback model properties TestHTTPClientMatchesModel and TestHTTPFetchIntoMatchesModel hold Client's rules, and the law InMemorySendIntoIsSend holds Handler's.",
+	"http.Streaming":        "its rules are Stream's, held by StreamIsItsWrites and WriteAfterStreamFails over a Recorder and by the runtime/v1 stream tests over Serve's provider.",
+	"http.Exchange":         "only the transport makes one; the runtime/v1 stream tests hold its writes, its end and its hang-up.",
+	"http.Network":          "policy, credential confinement and hop limits are checked by the two-peer model TestHTTPNetworkMatchesModel; interruption by TestHTTPNetworkStops; SendURLInto's parts and statuses by TestHTTPFetchIntoMatchesModel; the in-memory Local against a loopback Serve by TestHTTPLocalMatchesLoopback.",
+	"http.BodyFile":         "only IntoFile makes one; TestHTTPFetchIntoMatchesModel and TestHTTPFetchIntoStops hold its file.",
+	"io.Stdout":             "Stdout has no read operation, so no law over its own operations can observe a write; the recording provider Recorder carries the law (PrintsConcatenate).",
+	"io.Stderr":             "Stderr has no read operation, so no law over its own operations can observe a write; the recording provider Recorder carries the law (PrintsConcatenate).",
+	"io.Stdin":              "a read of the host's input takes what it reads, so two reads of one provider see different text and no law over its own operations can relate them; the memory provider Input carries the law (LinesSplitInput).",
+	"io.Source":             "a law over Source alone cannot know the input it reads; the memory provider carries the law (ChunksJoinToInput).",
+	"json.Cursor":           "only open makes a Cursor, from a text, so a law cannot draw one; the package law RoundTrips holds its reads through Reader and decode.",
+	"net.Conn":              "only a Network makes one; Network's laws hold it against nettest.Pipe, and runtime/v1/net TestNetHostAgrees holds the host's connections equal to the pipe's.",
+	"net.Listener":          "only a Network makes one; Network's laws hold it against nettest.Pipe, and runtime/v1/net TestNetHostAgrees holds the host's listener equal to the pipe's.",
+	"nettest.PipeNet":       "Pipe's laws are net.Network's, run against it (TestNetLaws).",
+	"proof.Delivery":        "a send hands the code to the world outside the program (a mail or SMS gateway), which no law can read back; the Recorder a test binds has no rule of its own, and memory's SentCodeRedeems states what it records.",
+	"sha256.Hasher":         "only New and Clone make one; PartsAreTheWhole, NothingIsSumOfEmpty, DigestKeepsTheHasher and CloneForks check it.",
+	"signal.Stops":          "Stops has no operation that makes a stop, so a member law cannot set one up; the host's Watched gets stops only from signals a law cannot send. The top-level laws RaisedInOrder, PollTakesOnce, QuietRunsBody and StopEndsBody state Next and Poll on Script.",
+	"sql.Dialect":           "a dialect's table is its database's; Standard's laws (StandardReadsSQLState, StandardKeepsTheRest) state the shared codes.",
+	"sql.pool":              "the host's handle; Host's laws are Transaction's.",
+	"sql.DB":                "a statement's effect is the database's; the transaction laws (CommitsOnce, RollsBackOnFailure, RollsBackOnInterrupt, NestedFailureKeepsTheOuter) are Transaction's, held over sqltest.Script's record.",
+	"sql.Conn":              "as DB's; Transaction's laws hold the order of its calls over sqltest.Script.",
+	"sql.Tx":                "Tx's statements are DB's; Transaction binds it to the connection that CommitsOnce and RollsBackOnFailure observe.",
+	"task.Alarm":            "a member law has no Scheduler to arm on and no clock to move; its laws bind a clock and run beside it (CancelBeforeFireNeverStops, AlarmOutlivesItsTask) or in testing, which may import both clocks (testing.StopAfterStopsAtD).",
+	"term.Terminal":         "SetMode and Restore change the host's terminal, which no law over the operations alone can read back; Script carries the scope laws (RawRestores, NestedRestoresInOrder) and the pty model TestTermModesRestore (lower) checks the host's state.",
+	"testing.Op":            "an Op is only a field of a Script, so the Script laws (ScriptRecordsEachCall, ScriptAnswersByTheLastAnswer, HeldCallWaitsForRelease, ReleaseAnswersOldestFirst, ScriptNamesTheHeldCall) state its contract through the operations it answers.",
+	"testing.probe":         "the capability the Script laws script; a Script is its only provider.",
+	"timeout.Deadline":      "a member law has no Scheduler to arm on and no clock to move; its laws bind a time.Manual and run beside it (PopBeforeKeepsTheDeadline, and PopWithin's laws, which arm one).",
+	"ui.GroupArgs":          "runtime-only, with no operation a program calls; TestUISkipAgrees holds its rules (a slot compares equal to what was put or set in it; a freed slot is held no more).",
+	"ui.Host":               "a host's laws (the mirror of its patches is what it shows, a tap at a node's box sends that node's event, its pointer rules) need a running host and its screen; they run against each provider, not here.",
+	"ui.capA":               "a law's test capability, whose one operation gives its provider's tag and nothing else.",
+	"ui.capB":               "a law's test capability, whose one operation gives its provider's tag and nothing else.",
+	"ui.capC":               "a law's test capability, whose one operation gives its provider's tag and nothing else.",
+	"xml.Cursor":            "only Decode makes a Cursor, from a checked text, so a law cannot draw one; the package laws RoundTrips and AttributesRoundTrip hold its reads through Reader and decode.",
+}
+
+// seqExempt names each std Seq producer that states no stop law, with the
+// reason no law can drive it (docs/spec/stdlib.md, Std laws 5).
+var seqExempt = map[string]string{
+	"exec.Running.Lines":          "Running is law-exempt (its lines come from a program, which a law cannot generate); TestRunningMatchesModel (runtime/v1/exec) holds Lines over chunks cut anywhere, a break and the bytes it leaves for Chunks, and the stop of a reader against its model, and lower TestExecStartRuns a break on the host (a follower).",
+	"exec.Running.Chunks":         "Running is law-exempt (its bytes come from a program, which a law cannot generate); TestRunningMatchesModel (runtime/v1/exec) holds the bytes of each stream as they come and at the end, a break and the stop of a reader against its model, and lower TestExecStartRuns a tee on the host.",
+	"io.Lines(In)":                "it reads the host's standard input, which a law cannot generate or read twice; TestIOStdinRest (lower) holds a break on the host, and Input's Lines carries the stop law (InputLinesStops).",
+	"io.Stdin.Lines":              "Stdin is law-exempt (a read of the host takes what it reads), so no law over its own operations can drive Lines twice; Input's Lines carries the stop law (InputLinesStops).",
+	"kv/file.Scan(Store)":         "it is this provider's kv.Store.Scan, whose member law Store.ScanStops states its stop, and FileIsMemory runs it",
+	"kv/memory.Scan(Store)":       "it is this provider's kv.Store.Scan, whose member law Store.ScanStops states its stop",
+	"pubsub.Values(Subscription)": "it is the Values of the subscription's queue, whose law Queue.ValuesStops states its stop",
+}
