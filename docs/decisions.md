@@ -5,6 +5,7 @@ This file is the dated log of the owner's decisions for Ergo, newest first. A de
 ## Owner direction, 2026-11-23
 
 - **Unreachable is a keyword (q372).** The owner: “Keyword: unreachable "why"”. The form is a terminating statement or a bottom expression. It no longer depends on lexical lookup of a prelude function. `ergo fix` migrates the old call during a one-batch warning window ([types.md](spec/types.md#unreachable)).
+- **Test loopback (q371).** Asked whether tests may reach loopback under `TestAmbient`, under a separate capability, or not at all, the owner answered: “Yes, as its own capability”. [`TestLoopback`](spec/rows.md#test-loopback) grants only the named loopback addresses through the confined providers. The filesystem grant is unchanged.
 
 ## Owner direction, 2026-11-20
 

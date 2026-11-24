@@ -572,7 +572,9 @@ func tail(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w Want
 	let tr = tree(k, t.file)
 	let kd = syntax.KindOf(tr, x)
 	if kd == syntax.KExprStmt {
-		expr(s, k, t, syntax.ExprStmtOf(tr, x).X, w)
+		let e = syntax.ExprStmtOf(tr, x).X
+		let want Want = if syntax.KindOf(tr, unparen(tr, e)) == syntax.KUnreachableExpr { Exactly{T: infer.NoValue(s)} } else { w }
+		expr(s, k, t, e, want)
 	} else if kd == syntax.KTypeSwitchStmt {
 		matchStmt(s, k, t, x, w)
 	} else if kd == syntax.KSwitchStmt {
@@ -977,7 +979,7 @@ func expr(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w Want
 	match w {
 	case Exactly as e:
 		if misfits(s, k, t.file, x, e.T, ty) {
-			t.Diags = t.Diags.Append(Diag{At: pnode(k, t.file, x), Fn: t.fn})
+			t.Diags = t.Diags.Append(Diag{At: pnode(k, t.file, x), Fn: t.fn, Message: ""})
 		}
 	case _:
 	}
@@ -1178,7 +1180,7 @@ func index(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 	case Some[dense.ID[store.TKey]] as it:
 		let b = basic(s, it.Value)
 		if b > 0 && (b < bInt || b > bUintptr) {
-			t.Diags = t.Diags.Append(Diag{At: pnode(k, t.file, x), Fn: t.fn})
+			t.Diags = t.Diags.Append(Diag{At: pnode(k, t.file, x), Fn: t.fn, Message: ""})
 		}
 	case None:
 	}

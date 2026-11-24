@@ -119,55 +119,55 @@ The size of the language, counted from the parser and this specification by `scr
 | Productions (grammar.md) | 88 |  |
 | Signature clause kinds | 4 | `fails`, `needs`, `provides`, `takes` |
 | Diagnostic rule bullets (diagnostics.md) | 79 |  |
-| Spec words (docs/spec) | 336840 |  |
+| Spec words (docs/spec) | 337089 |  |
 
 Uses count tokens, so neither a comment nor a string, in the 1607 `.ergo` files under `examples/`, `internal/sketch/std/` and `modules/` (testdata left out; 0 that do not parse are not counted). A contextual word the syntax tree keeps as a name counts under Names, not as a use. A built form under 10 uses at two counts in a row is for the owner: delete or teach.
 
 | Form | Kind | Uses | Names | Previous | Note |
 | --- | --- | --- | --- | --- | --- |
-| `break` | keyword | 180 |  | 174 |  |
-| `case` | keyword | 22685 |  | 21941 |  |
-| `continue` | keyword | 599 |  | 575 |  |
-| `else` | keyword | 3664 |  | 3564 |  |
-| `for` | keyword | 6465 |  | 6312 |  |
-| `func` | keyword | 19678 |  | 19077 |  |
-| `if` | keyword | 12814 |  | 12448 |  |
-| `import` | keyword | 4511 |  | 4402 |  |
-| `return` | keyword | 11278 |  | 10856 |  |
-| `type` | keyword | 5693 |  | 5570 |  |
-| `try` | keyword | 4822 |  | 4410 |  |
-| `catch` | keyword | 3901 |  | 3659 |  |
-| `needs` | keyword | 6100 |  | 5970 |  |
+| `break` | keyword | 180 |  | 180 |  |
+| `case` | keyword | 22698 |  | 22685 |  |
+| `continue` | keyword | 599 |  | 599 |  |
+| `else` | keyword | 3664 |  | 3664 |  |
+| `for` | keyword | 6467 |  | 6465 |  |
+| `func` | keyword | 19690 |  | 19678 |  |
+| `if` | keyword | 12818 |  | 12814 |  |
+| `import` | keyword | 4514 |  | 4511 |  |
+| `return` | keyword | 11296 |  | 11278 |  |
+| `type` | keyword | 5697 |  | 5693 |  |
+| `try` | keyword | 4829 |  | 4822 |  |
+| `catch` | keyword | 3905 |  | 3901 |  |
+| `needs` | keyword | 6109 |  | 6100 |  |
 | `provides` | keyword | 0 |  | 0 | for the owner: delete or teach |
-| `context` | keyword | 778 |  | 717 |  |
+| `context` | keyword | 781 |  | 778 |  |
 | `machine` | keyword | 106 |  | 106 |  |
-| `let` | keyword | 29586 |  | 28489 |  |
-| `mut` | keyword | 8610 |  | 8400 |  |
-| `in` | keyword | 5714 |  | 5578 |  |
-| `match` | keyword | 5318 |  | 5177 |  |
+| `let` | keyword | 29599 |  | 29586 |  |
+| `mut` | keyword | 8610 |  | 8610 |  |
+| `in` | keyword | 5716 |  | 5714 |  |
+| `match` | keyword | 5318 |  | 5318 |  |
 | `escaping` | keyword | 0 |  | 0 | for the owner: delete or teach |
-| `fails` | keyword | 4857 |  | 4605 |  |
-| `test` | keyword | 621 |  | 613 |  |
-| `law` | keyword | 2256 |  | 2151 |  |
-| `assert` | keyword | 1750 |  | 1716 |  |
-| `extern` | keyword | 9761 |  | 9729 |  |
-| `with` | keyword | 746 |  | 708 |  |
+| `fails` | keyword | 4861 |  | 4857 |  |
+| `test` | keyword | 622 |  | 621 |  |
+| `law` | keyword | 2258 |  | 2256 |  |
+| `assert` | keyword | 1751 |  | 1750 |  |
+| `extern` | keyword | 9763 |  | 9761 |  |
+| `with` | keyword | 747 |  | 746 |  |
 | `takes` | keyword | 0 |  | 0 | for the owner: delete or teach |
-| `as` | keyword | 8868 |  | 8639 |  |
-| `unreachable` | keyword | 415 |  |  |  |
+| `as` | keyword | 8875 |  | 8868 |  |
+| `unreachable` | keyword | 415 |  | 415 |  |
 | `after` | word | 21 | 493 | 21 |  |
 | `always` | word | 8 | 9 | 8 | for the owner: delete or teach |
 | `derive` | word | 2 | 0 | 2 | for the owner: delete or teach |
 | `entry` | word | 18 | 221 | 18 |  |
 | `exit` | word | 2 | 53 | 2 | for the owner: delete or teach |
-| `implements` | word | 397 | 0 | 381 |  |
+| `implements` | word | 397 | 0 | 397 |  |
 | `initial` | word | 106 | 23 | 106 |  |
 | `never` | word | 1 | 6 | 1 | for the owner: delete or teach |
-| `own` | word | 1493 | 59 | 1457 |  |
+| `own` | word | 1493 | 59 | 1493 |  |
 | `path` | word | 14 | 2189 | 14 |  |
 | `pure` | word | 3 | 6 | 3 | for the owner: delete or teach |
 | `reaches` | word | 7 | 19 | 7 | for the owner: delete or teach |
-| `replace` | word | 4 | 7 | 2 | for the owner: delete or teach |
+| `replace` | word | 4 | 7 | 4 | for the owner: delete or teach |
 | `skip` | word | 0 | 70 | 0 | for the owner: delete or teach |
 | `sometimes` | word | 7 | 0 | 7 | for the owner: delete or teach |
 | `step` | word | 106 | 226 | 106 |  |

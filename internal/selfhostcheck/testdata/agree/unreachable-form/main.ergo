@@ -20,3 +20,7 @@ func statement(n int) int {
 func argument() int {
 	Unreachable(unreachable "no argument")
 }
+
+func terminal() {
+	unreachable "no result"
+}

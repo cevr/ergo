@@ -117,7 +117,7 @@ func fixCommand(args []string) error {
 		return fixComments(respellRoots(fixFolders(paths), stdRoot), write, check, asJSON)
 	}
 	if unreachableOnly {
-		rep, err := fix.RunUnreachable(fix.Options{Paths: paths, StdRoot: stdRoot, Write: write, Go: goLits})
+		rep, err := fix.RunUnreachable(fix.Options{Paths: fixFolders(paths), StdRoot: stdRoot, Write: write, Go: goLits})
 		if err != nil {
 			return err
 		}

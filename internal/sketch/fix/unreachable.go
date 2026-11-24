@@ -162,7 +162,7 @@ func RunUnreachable(opts Options) (Report, error) {
 				checkDir(dir, name)
 				return
 			}
-			if !packages[dir] && inModule(dir) && !testdataPath(dir) {
+			if !packages[dir] && !testdataPath(dir) && (dir == root || inModule(dir)) {
 				checkDir(dir, "")
 				return
 			}

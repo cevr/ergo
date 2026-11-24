@@ -56,15 +56,19 @@ func ordinary(Unreachable func(string) int) int {
 	}
 
 	// A single file named inside a module still has its sibling's binding.
-	mod := t.TempDir()
-	writeFile(t, filepath.Join(mod, "ergo.mod"), "module demo\n")
-	writeFile(t, filepath.Join(mod, "def.ergo"), "func Unreachable(s string) int { len(s) }\n")
-	call := filepath.Join(mod, "call.ergo")
+	siblings := t.TempDir()
+	writeFile(t, filepath.Join(siblings, "def.ergo"), "func Unreachable(s string) int { len(s) }\n")
+	call := filepath.Join(siblings, "call.ergo")
 	writeFile(t, call, "func ordinary() int { Unreachable(\"sibling\") }\n")
-	for _, path := range []string{call, mod} {
+	assertUnchanged := func(path string) {
+		t.Helper()
 		r, err := fix.RunUnreachable(fix.Options{Paths: []string{path}})
 		if err != nil || len(r.Written) != 0 {
 			t.Fatalf("rewrote a package function when checking %s: %s (%v)", path, r.Text(), err)
 		}
 	}
+	assertUnchanged(siblings)
+	writeFile(t, filepath.Join(siblings, "ergo.mod"), "module demo\n")
+	assertUnchanged(call)
+	assertUnchanged(siblings)
 }
