@@ -219,6 +219,9 @@ func (c *checker) substWith(t Type, m map[*TypeParam]Type, self selfReader) Type
 		}
 		s.Errors = row(t.Errors)
 		s.Uses = row(t.Uses)
+		if !t.Errors.Empty() && s.Errors.Empty() {
+			s.Fallible = false
+		}
 		// Type parameters that stay unbound remain the signature's own.
 		for _, tp := range t.TParams {
 			if _, bound := m[tp]; !bound {
@@ -1036,6 +1039,11 @@ func (c *checker) implementsAt(v Type, it *Interface, checkReceiver bool, captur
 	// Native Go conversion uses the Go method set, not the shape an
 	// Ergo caller sees. Keep the binding's rows and lifetime checks.
 	native := isHostNamed(v) && it.obj != nil && it.obj.Pkg.Host()
+	// Instances of one erased operation type have the same Go method ABI.
+	// The row subset check still refuses narrowing a potentially failing
+	// value; widening an empty instance adds no implementation requirement.
+	source := asInterface(v)
+	sameErasedABI := declared == nil && !native && source != nil && it.obj != nil && source.obj == it.obj
 	var self selfReader
 	if len(it.selfUses) > 0 {
 		if n, ok := v.(*Named); ok && asInterface(n) == nil {
@@ -1138,7 +1146,7 @@ func (c *checker) implementsAt(v Type, it *Interface, checkReceiver bool, captur
 		if why := c.releaseWider(v, m); why != "" {
 			return why
 		}
-		if got.Fallible != m.Sig.Fallible {
+		if got.Fallible != m.Sig.Fallible && !sameErasedABI {
 			return fmt.Sprintf("%s.%s differs in fallibility from the interface's method", v, m.Name)
 		}
 		// At a direct Go argument, the enclosing Go function's clause
