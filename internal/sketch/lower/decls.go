@@ -1028,7 +1028,7 @@ func copiesOnly(f *check.Func) bool {
 		return false
 	}
 	for _, tp := range f.Sig.TParams {
-		if tp.Kind == check.KindType && tp.Constraint != nil && check.ConstraintOnly(tp.Constraint) {
+		if tp.Kind == check.KindType && check.ConstraintOnly(tp.Constraint) {
 			return true
 		}
 	}
@@ -1199,7 +1199,8 @@ func (l *lowerer) emitBody(fd *funcDecl, known bool, sp *specCopy, drop bool) {
 			ice(site, "the copy of %s is not a plain function", f.Name)
 		}
 		fc.params, fc.mono, fc.bound = sp.typeArgs, true, sp.bound
-		if copiesOnly(f) {
+		fc.claims = sp.claims
+		if copiesOnly(f) || sp.opsABI || len(sp.claims) > 0 {
 			fc.readCopy = check.CopyReader(f.Pkg, sp.bound)
 			saved := l.info
 			facts, why := check.CopyInfo(saved, f.Decl, fc.readCopy)
@@ -1240,6 +1241,9 @@ func (l *lowerer) emitBody(fd *funcDecl, known bool, sp *specCopy, drop bool) {
 	witnesses := witnessParams(f.Sig)
 	var wireHead wireProjectHead
 	for _, tp := range witnesses {
+		if fc.claims[tp] {
+			continue
+		}
 		if fd.method != nil {
 			ice(site, "the Go method %s has a witness for %s; methodReceiver keeps such a function a Go function", f.Name, tp.Name)
 		}
