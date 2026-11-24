@@ -548,7 +548,7 @@ func Empty() State { State{runs: Map[RunID, run]{}} }
 func cursorOf(n int) Cursor {
 	ParseCursor(n) catch {
 	case Unsatisfied:
-		Unreachable("a count is not below zero")
+		unreachable "a count is not below zero"
 	}
 }
 
@@ -634,7 +634,7 @@ func Apply(s State, op Op) (Outcome, State, bool) {
 			case Some{Value: x}:
 				x
 			case None:
-				Unreachable("the best run is in the store")
+				unreachable "the best run is in the store"
 			}
 			let until = wall(now.Add(c.Lease))
 			let g = Grant{Run: id, Rev: revOf(r.wake), Epoch: r.epoch + 1, Until: until}
@@ -724,10 +724,10 @@ func dueAt(s State, id RunID) time.Time {
 		case Some{Value: w}:
 			w.Due
 		case None:
-			Unreachable("a claimable run has a wake")
+			unreachable "a claimable run has a wake"
 		}
 	case None:
-		Unreachable("the run is in the store")
+		unreachable "the run is in the store"
 	}
 }
 

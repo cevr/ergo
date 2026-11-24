@@ -28,7 +28,7 @@ func anyZone(i int64) tz.Zone {
 	let name = names[int(within(i, 0, int64(len(names) - 1)))]
 	tz.FromTZif(name, ianaZone(name)) catch {
 	case tz.BadData:
-		Unreachable("std's IANA copy holds only zones Go's reader reads")
+		unreachable "std's IANA copy holds only zones Go's reader reads"
 	}
 }
 
@@ -73,7 +73,7 @@ func anyZoned(i int64, s int64, ns int64, fixed bool) tz.Zoned {
 	let z = if fixed {
 		tz.FixedOffset(int(within(i, -64800, 64800))) catch {
 		case tz.BadOffset:
-			Unreachable("an offset of 18 hours or less is fixed")
+			unreachable "an offset of 18 hours or less is fixed"
 		}
 	} else {
 		anyZone(i)
@@ -90,7 +90,7 @@ func offsetText(seconds int) string { tz.Name(tz.FixedOffset(seconds) catch { ca
 func rfc9557() civil.ZonedFormat {
 	civil.ZonedFields([]civil.Field{civil.YearNumber{Digits: civil.FourDigits}, civil.Literal{Text: "-"}, civil.MonthNumber{Pad: civil.ZeroPad}, civil.Literal{Text: "-"}, civil.DayOfMonth{Pad: civil.ZeroPad}, civil.Literal{Text: "T"}, civil.Hour24{Pad: civil.ZeroPad}, civil.Literal{Text: ":"}, civil.MinuteNumber{Pad: civil.ZeroPad}, civil.Literal{Text: ":"}, civil.SecondNumber{Pad: civil.ZeroPad}, civil.Fraction{Digits: 9, Trim: true}, civil.OffsetField{Colon: true, Z: false}, civil.Literal{Text: "["}, civil.ZoneID, civil.Literal{Text: "]"}}, civil.English()) catch {
 	case civil.BadPattern:
-		Unreachable("RFC 9557's pattern")
+		unreachable "RFC 9557's pattern"
 	}
 }
 

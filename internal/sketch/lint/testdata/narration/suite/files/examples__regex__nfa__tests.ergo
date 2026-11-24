@@ -32,7 +32,7 @@ test LinesStop {
 		if !yield("cat") {
 			return
 		}
-		Unreachable("Lines pulled after its consumer stopped")
+		unreachable "Lines pulled after its consumer stopped"
 	})
 	// Loop over line lines source
 	for line in c.Lines(source) {

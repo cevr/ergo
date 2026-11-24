@@ -476,7 +476,7 @@ func Open(k Keyring, token string, now time.Time) Claims fails Tampered | Expire
 func ring(id string, seed string, older []Key, generation int) Keyring {
 	NewKeyring(Key{ID: id, Secret: sha256.Sum(seed)}, older, generation) catch {
 	case BadKeyring:
-		Unreachable("a ring of the laws is good")
+		unreachable "a ring of the laws is good"
 	}
 }
 

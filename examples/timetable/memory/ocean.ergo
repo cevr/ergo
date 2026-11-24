@@ -33,7 +33,7 @@ func NewTimetable() Timetable {
 func at(hour int, minute int) civil.TimeOfDay {
 	civil.NewTimeOfDay(hour, minute, 0, 0) catch {
 	case civil.NoSuchTime:
-		Unreachable("the timetable's times are times of day")
+		unreachable "the timetable's times are times of day"
 	}
 }
 

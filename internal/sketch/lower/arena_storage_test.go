@@ -7,7 +7,7 @@ type payload { Items []int, Words Map[string, int] }
 func retained() arena.Of[payload] {
 	let mut a = arena.New[payload]()
 	let r = a.Put(payload{Items: []int{1, 2, 3}, Words: Map[string, int]{"kept": 1}})
-	let _ = a.Free(r) catch { case arena.Stale: Unreachable("fresh ref") }
+	let _ = a.Free(r) catch { case arena.Stale: unreachable "fresh ref" }
 	a
 }
 func freeSlotIsStale() bool {
@@ -15,9 +15,9 @@ func freeSlotIsStale() bool {
 	let mut a = arena.New[payload]()
 	let mut b = arena.New[payload]()
 	let ra = a.Put(value)
-	let _ = a.Free(ra) catch { case arena.Stale: Unreachable("fresh ref") }
+	let _ = a.Free(ra) catch { case arena.Stale: unreachable "fresh ref" }
 	let rb = b.Put(value)
-	let _ = b.Free(rb) catch { case arena.Stale: Unreachable("fresh ref") }
+	let _ = b.Free(rb) catch { case arena.Stale: unreachable "fresh ref" }
 	// This Ref has a's free slot's generation, but must not read its
 	// cleared host storage. Wrong-store handles may alias a live value,
 	// never an uninitialized one.

@@ -27,7 +27,7 @@ import time
 func provider(pick int) session.Store {
 	let p = session.NewPolicy(10ms, 30ms, 100ms) catch {
 	case session.BadPolicy:
-		Unreachable("the policy is good")
+		unreachable "the policy is good"
 	}
 	if ((pick%2)+2)%2 == 0 {
 		return memory.New(p)
@@ -35,7 +35,7 @@ func provider(pick int) session.Store {
 	let disk = fstest.NewMemory()
 	file.Open(disk, disk, "sessions.log", p) catch {
 	case session.Failed:
-		Unreachable("an empty disk opens")
+		unreachable "an empty disk opens"
 	}
 }
 
@@ -148,7 +148,7 @@ test SessionStoreRevisionEndsEverySession(pick int, key string, subject string, 
 func ring(id string, seed string, older []session.Key, generation int) session.Keyring {
 	session.NewKeyring(session.Key{ID: id, Secret: sha256.Sum(seed)}, older, generation) catch {
 	case session.BadKeyring:
-		Unreachable("a ring of the laws is good")
+		unreachable "a ring of the laws is good"
 	}
 }
 

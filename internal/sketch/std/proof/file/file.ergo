@@ -93,7 +93,7 @@ func openOnMemory() Store {
 	let disk = fstest.NewMemory()
 	Open(disk, disk, "proofs.log") catch {
 	case proof.Failed as f:
-		Unreachable(f.Reason)
+		unreachable f.Reason
 	}
 }
 
@@ -102,7 +102,7 @@ func openOnMemory() Store {
 func apply(s Store, op proof.Op) proof.Outcome fails proof.Failed {
 	s.lock.Push(0) catch {
 	case queue.Closed:
-		Unreachable("the lock is never closed")
+		unreachable "the lock is never closed"
 	}
 	let o = step(s, op) catch {
 	case proof.Failed as f:
@@ -117,7 +117,7 @@ func apply(s Store, op proof.Op) proof.Outcome fails proof.Failed {
 func unlock(s Store) {
 	let _ = s.lock.Pop() catch {
 	case queue.Closed:
-		Unreachable("the lock is never closed")
+		unreachable "the lock is never closed"
 	}
 }
 
@@ -170,7 +170,7 @@ func Redeem(s Store, id string, d proof.Digest, now time.Time) fails proof.Unkno
 	case proof.Mismatch as m:
 		return proof.Wrong{Left: m.Left}
 	case proof.Kept, proof.Refused:
-		Unreachable("a redeem is not kept or refused")
+		unreachable "a redeem is not kept or refused"
 	}
 }
 

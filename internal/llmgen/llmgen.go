@@ -189,7 +189,7 @@ func (g *gen) file() string {
 		fmt.Fprintf(&b, "llm.ToolSpec{Name: %s, Description: %sDoc(%s%sOp), Input: encoded(%s)},\n", lit(t.name), g.rq, g.rq, t.op.Name, lit(t.schema))
 	}
 	b.WriteString("}\n}\n\n")
-	b.WriteString("// encoded is the schema text spells, encoded. The text is the hub's\n// Schema, which ergo gen api writes as a schema, so Parse refuses none.\nfunc encoded(text string) jsonschema.Encoded {\nlet s = jsonschema.Parse(text) catch {\ncase jsonschema.Invalid as e:\nUnreachable(\"ergo gen llm wrote a schema that is no schema: \" + e.Reason)\n}\njsonschema.Encode(s)\n}\n\n")
+	b.WriteString("// encoded is the schema text spells, encoded. The text is the hub's\n// Schema, which ergo gen api writes as a schema, so Parse refuses none.\nfunc encoded(text string) jsonschema.Encoded {\nlet s = jsonschema.Parse(text) catch {\ncase jsonschema.Invalid as e:\nunreachable \"ergo gen llm wrote a schema that is no schema: \" + e.Reason\n}\njsonschema.Encode(s)\n}\n\n")
 	fmt.Fprintf(&b, "// Specs are the tools of %s, one per operation, in its order: what a\n// Request's Tools carries.\nfunc Specs() []llm.ToolSpec { specs }\n\n", capName)
 
 	b.WriteString("// argumentsOf is the argument text of c: the empty object when the\n// model wrote none.\nfunc argumentsOf(c llm.Call) string {\nif c.Arguments == \"\" {\nreturn \"{}\"\n}\nc.Arguments\n}\n\n")

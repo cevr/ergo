@@ -178,12 +178,12 @@ func fromEvents(evs []codec.Event, i int, from Source) (node, int) {
 				out = out.Append(member{Key: k.K, Value: x})
 				j = next
 			case _:
-				Unreachable("config: an object's events are keys and values")
+				unreachable "config: an object's events are keys and values"
 			}
 		}
 		(branch{Members: out, From: from}, j)
 	case codec.EndListEvent, codec.EndObjectEvent, codec.TagEvent, codec.KeyEvent:
-		Unreachable("config: a value starts with a value event")
+		unreachable "config: a value starts with a value event"
 	}
 }
 

@@ -167,7 +167,7 @@ func Get(f RepeatedDurationFlag, v Values) []duration {
 // An invalid declaration is a defect, not a failure of user input.
 func shortName(a string) string {
 	if len(a) != 1 || !((a >= "a" && a <= "z") || (a >= "A" && a <= "Z") || (a >= "0" && a <= "9")) {
-		return Unreachable("flag: an alias is one short name")
+		return unreachable "flag: an alias is one short name"
 	}
 	a
 }

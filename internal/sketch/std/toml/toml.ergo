@@ -32,7 +32,7 @@ func Open(text string, maxBytes int, maxDepth int) json.Reader fails Malformed {
 	// containers, so the Reader must not impose its default depth again.
 	json.Open(encoded, 0, len(encoded)) catch {
 	case json.Malformed:
-		Unreachable("validated TOML produced invalid JSON")
+		unreachable "validated TOML produced invalid JSON"
 	}
 }
 

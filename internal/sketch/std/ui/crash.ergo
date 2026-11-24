@@ -57,7 +57,7 @@ type Boom { N int }
 // Boom; any other signal changes nothing.
 func crashStep(s int, e int) Decision[int, int] fails Boom {
 	if e == 1 {
-		Unreachable("crash app: a defect, on purpose")
+		unreachable "crash app: a defect, on purpose"
 	}
 	if e == 2 {
 		return Boom{N: s}

@@ -11,6 +11,6 @@ func fresh() Store {
 	let disk = fstest.NewMemory()
 	Open(disk, disk, "runs.log") catch {
 	case workflow.Failed:
-		Unreachable("an empty disk in memory opens")
+		unreachable "an empty disk in memory opens"
 	}
 }

@@ -34,7 +34,7 @@ func Open(l Limits) Session needs Model | Tools | exec.Runner | Scheduler {
 	let j = memory.New[State, Signal]()
 	let a = journal.Start(machines.Start(Agent{}, l), j, 0, 16, func(n Never) {}) catch {
 	case journal.Failed, journal.Diverged:
-		Unreachable("a new memory journal holds no signal")
+		unreachable "a new memory journal holds no signal"
 	}
 	Session{Agent: a, Journal: j, Limits: l}
 }

@@ -104,7 +104,7 @@ func Root(t Tree) dense.ID[Node] {
 	case Some[dense.ID[Node]] as id:
 		id.Value
 	case None:
-		Unreachable("flat: an empty tree has no root")
+		unreachable "flat: an empty tree has no root"
 	}
 }
 

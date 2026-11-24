@@ -369,7 +369,7 @@ const dgPrelude = `type Res { id int, bad bool } implements Closer
 func Close(r Res) needs Console {
 	Console.Println("close \(r.id)")
 	if r.bad {
-		Unreachable("close \(r.id)")
+		unreachable "close \(r.id)"
 	}
 }
 

@@ -30,7 +30,7 @@ func drawnExpr(seed uint64) cron.Expr {
 	}
 	cron.Parse(text) catch {
 	case cron.FieldCount, cron.BadValue, cron.OutOfRange, cron.BadStep, cron.BadRange:
-		Unreachable("a drawn field is within its bounds")
+		unreachable "a drawn field is within its bounds"
 	}
 }
 
@@ -74,11 +74,11 @@ func drawValue(lo int, hi int, names []string) string needs Random {
 func ruleZone(name string, data string) tz.Zone {
 	let bytes = hex.Decode(data) catch {
 	case hex.Malformed:
-		Unreachable("the laws' zones are hex")
+		unreachable "the laws' zones are hex"
 	}
 	tz.FromTZif(name, bytes) catch {
 	case tz.BadData:
-		Unreachable("the laws' zones are TZif")
+		unreachable "the laws' zones are TZif"
 	}
 }
 
@@ -102,7 +102,7 @@ func drawnZone(seed uint64) tz.Zone {
 	case 1:
 		tz.FixedOffset(19800) catch {
 		case tz.BadOffset:
-			Unreachable("+05:30 is an offset")
+			unreachable "+05:30 is an offset"
 		}
 	case 2:
 		newYork()
@@ -136,7 +136,7 @@ func drawnWall(seed uint64) civil.DateTime {
 func minuteOf(dt civil.DateTime) civil.DateTime {
 	let t = civil.NewTimeOfDay(civil.Hour(dt.Time), civil.Minute(dt.Time), 0, 0) catch {
 	case civil.NoSuchTime:
-		Unreachable("an hour and minute of a time of day")
+		unreachable "an hour and minute of a time of day"
 	}
 	civil.DateTime{Date: dt.Date, Time: t}
 }

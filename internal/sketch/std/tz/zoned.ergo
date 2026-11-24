@@ -157,7 +157,7 @@ func rfc9557() civil.ZonedFormat {
 		civil.Fraction{Digits: 9, Trim: true}, civil.OffsetField{Colon: true, Z: false}, civil.Literal{Text: "["}, civil.ZoneID, civil.Literal{Text: "]"},
 	}, civil.English()) catch {
 	case civil.BadPattern:
-		Unreachable("RFC 9557's text is a zoned format")
+		unreachable "RFC 9557's text is a zoned format"
 	}
 }
 
@@ -194,7 +194,7 @@ func anyZoned(i int64, s int64, ns int64, fixed bool) Zoned {
 	let z = if fixed {
 		FixedOffset(int(within(i, -64800, 64800))) catch {
 		case BadOffset:
-			Unreachable("an offset of 18 hours or less is fixed")
+			unreachable "an offset of 18 hours or less is fixed"
 		}
 	} else {
 		anyZone(i)
@@ -228,7 +228,7 @@ func Load(_ lawZones, name string) Zone fails UnknownZone {
 	}
 	FromTZif(name, data) catch {
 	case BadData:
-		Unreachable("std's IANA copy holds only zones Go's reader reads")
+		unreachable "std's IANA copy holds only zones Go's reader reads"
 	}
 }
 

@@ -394,12 +394,12 @@ func worldOn(r work.Registry, sharing bool, tree Map[string, string], config str
 	let disk = fstest.NewMemory()
 	disk.MkdirAll(theBase) catch {
 	case fs.Denied, fs.Failed:
-		Unreachable("a folder of a memory disk")
+		unreachable "a folder of a memory disk"
 	}
 	if config != "" {
 		disk.WriteFile(theBase+"/"+work.ConfigFile, config) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
-			Unreachable("a file of a memory disk")
+			unreachable "a file of a memory disk"
 		}
 	}
 	let clock = time.NewManual(1000)
@@ -410,7 +410,7 @@ func worldOn(r work.Registry, sharing bool, tree Map[string, string], config str
 	let tool = work.NewTool(theBase, work.Home(theBase, ""), "/data", p, "/")
 	let _ = tool.Init() catch {
 	case work.BadConfig, work.Unkept, fs.Denied, fs.Failed:
-		Unreachable("init of a memory base")
+		unreachable "init of a memory base"
 		""
 	}
 	World{tool: tool, trees: trees, vcs: vcs, registry: registry, clock: clock, disk: MarkedOver(disk, trees), hooks: hooks, lock: lock, runner: runner, p: p}

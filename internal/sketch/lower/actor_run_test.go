@@ -490,7 +490,7 @@ func crashes(e int) bool { ((e % 5) + 5) % 5 == 4 }
 
 func crashStep(s int, e int) Decision[int, int] {
 	if crashes(e) {
-		Unreachable("an injected defect")
+		unreachable "an injected defect"
 	}
 	tallyStep(s, e)
 }

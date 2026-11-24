@@ -414,7 +414,7 @@ type Bad { n int }
 func Close(r Res) needs Console {
 	Console.Println("close \(r.id)")
 	if r.bad {
-		Unreachable("close \(r.id)")
+		unreachable "close \(r.id)"
 	}
 }
 
@@ -467,7 +467,7 @@ func skip() {}
 
 func boom(n int, c int) {
 	if n > c {
-		Unreachable("boom")
+		unreachable "boom"
 	}
 }
 

@@ -152,7 +152,7 @@ func Read(lines []string) []Block {
 	}
 	let o = machines.Run(Blocks{}, signals.Append(End)) catch {
 	case machines.Rejected:
-		Unreachable("Step never rejects")
+		unreachable "Step never rejects"
 	}
 	match o {
 	case machines.Finished[Mode, []Block] as f:
@@ -163,7 +163,7 @@ func Read(lines []string) []Block {
 		// Finally, do slices concat doc output
 		slices.Concat(doc, f.Output)
 	case machines.Running[Mode, []Block]:
-		Unreachable("the last signal is End, and Step ends every End with Done")
+		unreachable "the last signal is End, and Step ends every End with Done"
 	}
 }
 

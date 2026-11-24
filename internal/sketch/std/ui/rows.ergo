@@ -244,7 +244,7 @@ func rowsKeeping[E, F, R](f mut Frame[E], label string, count int, rowHeight Len
 		v = Viewport{Offset: x.Offset, Height: x.Height}
 		follow = x.Follow
 	case _:
-		Unreachable("ui: a list's cell holds its viewport")
+		unreachable "ui: a list's cell holds its viewport"
 	}
 	if keep != follow {
 		if keep >= 0 && keep < count {

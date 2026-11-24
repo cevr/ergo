@@ -20,7 +20,7 @@ func toolSpecs() []llm.ToolSpec {
 func encoded(text string) jsonschema.Encoded {
 	let s = jsonschema.Parse(text) catch {
 	case jsonschema.Invalid as e:
-		Unreachable("ergo gen llm wrote a schema that is no schema: " + e.Reason)
+		unreachable "ergo gen llm wrote a schema that is no schema: " + e.Reason
 	}
 	jsonschema.Encode(s)
 }

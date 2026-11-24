@@ -27,7 +27,7 @@ func Load(_ Zones, name string) tz.Zone fails tz.UnknownZone {
 	}
 	tz.FromTZif(name, data) catch {
 	case tz.BadData:
-		Unreachable("scripts/tzdata writes only zones Go's reader reads")
+		unreachable "scripts/tzdata writes only zones Go's reader reads"
 	}
 }
 

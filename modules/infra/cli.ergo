@@ -294,7 +294,7 @@ func Run[O wire](d Deployment[O], args []string) fails os.Exit needs Console | w
 	if o.Code != 0 {
 		let code = os.ParseCode(o.Code) catch {
 		case Unsatisfied:
-			Unreachable("infra's Exec gives status 0, 1, 2 or 3")
+			unreachable "infra's Exec gives status 0, 1, 2 or 3"
 		}
 		return os.Exit{Code: code, Message: strings.TrimSuffix(o.Err, "\n")}
 	}

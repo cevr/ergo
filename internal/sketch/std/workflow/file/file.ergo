@@ -102,7 +102,7 @@ func Crashing(files fs.Files, writes fs.Writes, path string, cut int) Store fail
 func apply(s Store, op workflow.Op) workflow.Outcome fails workflow.Failed {
 	s.lock.Push(0) catch {
 	case queue.Closed:
-		Unreachable("the lock is never closed")
+		unreachable "the lock is never closed"
 	}
 	let o = step(s, op) catch {
 	case workflow.Failed as f:
@@ -117,7 +117,7 @@ func apply(s Store, op workflow.Op) workflow.Outcome fails workflow.Failed {
 func unlock(s Store) {
 	let _ = s.lock.Pop() catch {
 	case queue.Closed:
-		Unreachable("the lock is never closed")
+		unreachable "the lock is never closed"
 	}
 }
 
@@ -168,7 +168,7 @@ func Create(s Store, run workflow.RunID, first workflow.Event, now time.Time) bo
 	case workflow.Created as c:
 		c.New
 	case _:
-		Unreachable("a create is Created")
+		unreachable "a create is Created"
 	}
 }
 
@@ -178,7 +178,7 @@ func Admit(s Store, run workflow.RunID, key string, signal string, value string,
 	case workflow.Admitted as a:
 		a.As
 	case _:
-		Unreachable("an admit is Admitted")
+		unreachable "an admit is Admitted"
 	}
 }
 
@@ -196,7 +196,7 @@ func Claim(s Store, now time.Time, lease duration) Option[workflow.Grant] fails 
 	case workflow.Granted as g:
 		g.Grant
 	case _:
-		Unreachable("a claim is Granted")
+		unreachable "a claim is Granted"
 	}
 }
 
@@ -210,7 +210,7 @@ func Commit(s Store, c workflow.Claimed, expected workflow.Cursor, events []work
 	case workflow.Unfenced as u:
 		workflow.Fenced{Run: u.Run}
 	case _:
-		Unreachable("a commit is Committed, Behind or Unfenced")
+		unreachable "a commit is Committed, Behind or Unfenced"
 	}
 }
 
@@ -281,11 +281,11 @@ func operation(s workflow.Store, i int, events []workflow.Event, now time.Time) 
 		let _ = try workflow.Work(s, now, 1s, func(c own workflow.Claimed) fails workflow.Failed {
 			let _ = try s.Commit(c, 1, events, Some[time.Time]{Value: now.Add(1s)}) catch {
 			case workflow.Conflict, workflow.Fenced:
-				Unreachable("the run's one claim commits at its cursor")
+				unreachable "the run's one claim commits at its cursor"
 			}
 			try s.Settle(c) catch {
 			case workflow.Fenced:
-				Unreachable("the run's one claim settles")
+				unreachable "the run's one claim settles"
 			}
 		})
 	case _:

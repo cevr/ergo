@@ -183,11 +183,11 @@ law NextIsFirstFiring(seed uint64) {
 func ruleZone(name string, data string) tz.Zone {
 	let bytes = hex.Decode(data) catch {
 	case hex.Malformed:
-		Unreachable("the laws' zones are hex")
+		unreachable "the laws' zones are hex"
 	}
 	tz.FromTZif(name, bytes) catch {
 	case tz.BadData:
-		Unreachable("the laws' zones are TZif")
+		unreachable "the laws' zones are TZif"
 	}
 }
 
@@ -211,7 +211,7 @@ func drawnZone(seed uint64) tz.Zone {
 	case 1:
 		tz.FixedOffset(19800) catch {
 		case tz.BadOffset:
-			Unreachable("+05:30 is an offset")
+			unreachable "+05:30 is an offset"
 		}
 	case 2:
 		newYork()
@@ -240,7 +240,7 @@ func drawnInstant(seed uint64, z tz.Zone) time.Time {
 func minuteOf(dt civil.DateTime) civil.DateTime {
 	let t = civil.NewTimeOfDay(civil.Hour(dt.Time), civil.Minute(dt.Time), 0, 0) catch {
 	case civil.NoSuchTime:
-		Unreachable("an hour and minute of a time of day")
+		unreachable "an hour and minute of a time of day"
 	}
 	civil.DateTime{Date: dt.Date, Time: t}
 }

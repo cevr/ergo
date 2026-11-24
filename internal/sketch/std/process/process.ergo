@@ -234,7 +234,7 @@ func played(s Script, marks queue.Queue[int]) int fails Fails needs Scheduler {
 	case Fails as f:
 		return f
 	case Panics as p:
-		Unreachable(p.Text)
+		unreachable p.Text
 	}
 }
 

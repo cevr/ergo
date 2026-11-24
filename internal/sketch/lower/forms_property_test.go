@@ -119,7 +119,7 @@ func at[T](b mut Box[T], i int) T fails Missing {
 func must[T](b mut Box[T], i int) T {
 	at(b, i) catch {
 	case Missing:
-		Unreachable("no item \(i)")
+		unreachable "no item \(i)"
 	}
 }
 

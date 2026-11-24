@@ -138,14 +138,14 @@ func Submit(client Client, spec jobs.Spec) int fails jobs.Rejected {
 		case SubmitReply as reply:
 			reply.Value
 		case _:
-			Unreachable("jobsapi: Submit was answered with the value of another operation")
+			unreachable "jobsapi: Submit was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
 		case RejectedFailure as failure:
 			return failure.E
 		case _:
-			Unreachable("jobsapi: Submit was answered with a failure outside its row")
+			unreachable "jobsapi: Submit was answered with a failure outside its row"
 		}
 	}
 }
@@ -157,7 +157,7 @@ func Cancel(client Client, id int) fails jobs.NoSuchJob | jobs.AlreadyDone {
 		match done.Reply {
 		case CancelReply:
 		case _:
-			Unreachable("jobsapi: Cancel was answered with the value of another operation")
+			unreachable "jobsapi: Cancel was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -166,7 +166,7 @@ func Cancel(client Client, id int) fails jobs.NoSuchJob | jobs.AlreadyDone {
 		case AlreadyDone as failure:
 			return failure.E
 		case _:
-			Unreachable("jobsapi: Cancel was answered with a failure outside its row")
+			unreachable "jobsapi: Cancel was answered with a failure outside its row"
 		}
 	}
 }
@@ -179,10 +179,10 @@ func Status(client Client, id int) Option[jobs.Job] {
 		case StatusReply as reply:
 			reply.Value
 		case _:
-			Unreachable("jobsapi: Status was answered with the value of another operation")
+			unreachable "jobsapi: Status was answered with the value of another operation"
 		}
 	case Rejected:
-		Unreachable("jobsapi: Status was answered with a failure outside its row")
+		unreachable "jobsapi: Status was answered with a failure outside its row"
 	}
 }
 
@@ -194,10 +194,10 @@ func List(client Client) []jobs.Job {
 		case ListReply as reply:
 			reply.Value
 		case _:
-			Unreachable("jobsapi: List was answered with the value of another operation")
+			unreachable "jobsapi: List was answered with the value of another operation"
 		}
 	case Rejected:
-		Unreachable("jobsapi: List was answered with a failure outside its row")
+		unreachable "jobsapi: List was answered with a failure outside its row"
 	}
 }
 
@@ -208,10 +208,10 @@ func Work(client Client, ticks int) {
 		match done.Reply {
 		case WorkReply:
 		case _:
-			Unreachable("jobsapi: Work was answered with the value of another operation")
+			unreachable "jobsapi: Work was answered with the value of another operation"
 		}
 	case Rejected:
-		Unreachable("jobsapi: Work was answered with a failure outside its row")
+		unreachable "jobsapi: Work was answered with a failure outside its row"
 	}
 }
 

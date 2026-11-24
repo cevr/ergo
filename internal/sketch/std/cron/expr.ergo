@@ -231,7 +231,7 @@ func drawnExpr(seed uint64) Expr {
 	}
 	Parse(text) catch {
 	case FieldCount, BadValue, OutOfRange, BadStep, BadRange:
-		Unreachable("a drawn field is within its bounds")
+		unreachable "a drawn field is within its bounds"
 	}
 }
 

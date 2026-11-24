@@ -171,7 +171,7 @@ func Put[K comparable, V](c mut Cache[K, V], k K, v V) Option[Entry[K, V]] {
 		let n = c.nodeAt(at.Value)
 		c.nodes.Update(at.Value, func(p mut node[K, V]) { p.value = v }) catch {
 		case arena.Stale:
-			Unreachable("the cache holds a link to a freed node")
+			unreachable "the cache holds a link to a freed node"
 		}
 		c.touch(at.Value, n.prev, n.next)
 		return None
@@ -245,7 +245,7 @@ func Sorted[K ordered, V](c mut Cache[K, V]) []Entry[K, V] {
 func nodeAt[K comparable, V](c mut Cache[K, V], at arena.Ref[node[K, V]]) node[K, V] {
 	c.nodes.Get(at) catch {
 	case arena.Stale:
-		Unreachable("the cache holds a link to a freed node")
+		unreachable "the cache holds a link to a freed node"
 	}
 }
 
@@ -262,7 +262,7 @@ func touch[K comparable, V](c mut Cache[K, V], at own arena.Ref[node[K, V]], pre
 		p.next = head
 	}) catch {
 	case arena.Stale:
-		Unreachable("the cache holds a link to a freed node")
+		unreachable "the cache holds a link to a freed node"
 	}
 	c.pushed(at)
 }
@@ -273,7 +273,7 @@ func touch[K comparable, V](c mut Cache[K, V], at own arena.Ref[node[K, V]], pre
 func release[K comparable, V](c mut Cache[K, V], at arena.Ref[node[K, V]]) node[K, V] {
 	let n = c.nodes.Free(at) catch {
 	case arena.Stale:
-		Unreachable("the cache holds a link to a freed node")
+		unreachable "the cache holds a link to a freed node"
 	}
 	c.unlink(n.prev, n.next)
 	n
@@ -287,7 +287,7 @@ func unlink[K comparable, V](c mut Cache[K, V], prev own arena.Ref[node[K, V]], 
 	} else {
 		c.nodes.Update(prev, func(p mut node[K, V]) { p.next = next }) catch {
 		case arena.Stale:
-			Unreachable("the cache holds a link to a freed node")
+			unreachable "the cache holds a link to a freed node"
 		}
 	}
 	if next == arena.Null[node[K, V]]() {
@@ -295,7 +295,7 @@ func unlink[K comparable, V](c mut Cache[K, V], prev own arena.Ref[node[K, V]], 
 	} else {
 		c.nodes.Update(next, func(p mut node[K, V]) { p.prev = prev }) catch {
 		case arena.Stale:
-			Unreachable("the cache holds a link to a freed node")
+			unreachable "the cache holds a link to a freed node"
 		}
 	}
 }
@@ -308,7 +308,7 @@ func pushed[K comparable, V](c mut Cache[K, V], at own arena.Ref[node[K, V]]) {
 	} else {
 		c.nodes.Update(c.head, func(p mut node[K, V]) { p.prev = at }) catch {
 		case arena.Stale:
-			Unreachable("the cache holds a link to a freed node")
+			unreachable "the cache holds a link to a freed node"
 		}
 	}
 	c.head = at

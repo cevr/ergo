@@ -75,7 +75,7 @@ func key(name string) report.Key {
 	case Some as k:
 		k.Value
 	case None:
-		Unreachable("-by admits only the names of report.Keys")
+		unreachable "-by admits only the names of report.Keys"
 	}
 }
 

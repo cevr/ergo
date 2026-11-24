@@ -372,7 +372,7 @@ func metered(m llm.Metered, r llm.Request, stream bool) llm.Turn fails llm.RateL
 	if stream {
 		return try m.Stream(r, func(d llm.Delta) fails llm.SinkFailed {}) catch {
 		case llm.SinkFailed:
-			Unreachable("a sink that drops every delta failed")
+			unreachable "a sink that drops every delta failed"
 		}
 	}
 	try m.Generate(r)
@@ -433,7 +433,7 @@ func asked(m llm.Model, r llm.Request, stream bool) seen {
 	let mut ds = []llm.Delta{}
 	let t = m.Stream(r, func(d llm.Delta) fails llm.SinkFailed { ds = ds.Append(d) }) catch {
 	case llm.SinkFailed:
-		Unreachable("a sink that keeps every delta failed")
+		unreachable "a sink that keeps every delta failed"
 	case f:
 		let failure llm.Failure = f
 		return seen{Deltas: ds, End: recorded.Failed{Failure: failure}}

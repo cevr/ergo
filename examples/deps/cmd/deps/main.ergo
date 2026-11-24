@@ -213,7 +213,7 @@ func ran(files Map[string, string], args []string) string {
 	for path, text in files {
 		disk.WriteFile(path, text) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
-			Unreachable("a new Memory has the folder .")
+			unreachable "a new Memory has the folder ."
 		}
 	}
 	with context { io.Stdout: out, fs.Files: disk } {

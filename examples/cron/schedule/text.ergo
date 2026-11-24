@@ -12,7 +12,7 @@ import tz
 func minuteLayout() civil.DateTimeFormat {
 	civil.FromLayout("2006-01-02 15:04 Mon") catch {
 	case civil.BadPattern:
-		Unreachable("a layout of Go's elements")
+		unreachable "a layout of Go's elements"
 	}
 }
 
@@ -28,7 +28,7 @@ type BadMinute { Text string }
 func MinuteIn(text string, z tz.Zone) time.Time fails BadMinute {
 	let f = civil.FromLayout("2006-01-02 15:04") catch {
 	case civil.BadPattern:
-		Unreachable("a layout of Go's elements")
+		unreachable "a layout of Go's elements"
 	}
 	let dt = civil.ParseDateTime(f, text) catch {
 	case civil.ParseError:

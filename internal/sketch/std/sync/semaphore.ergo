@@ -21,7 +21,7 @@ type Semaphore { permits queue.Queue[bool], size int }
 // below 1 is a defect: no block could ever run.
 func NewSemaphore(permits int) Semaphore {
 	if permits < 1 {
-		Unreachable("sync.NewSemaphore: the permit count is 1 or more")
+		unreachable "sync.NewSemaphore: the permit count is 1 or more"
 	}
 	Semaphore{permits: queue.New[bool](permits), size: permits}
 }
@@ -40,7 +40,7 @@ func With[T, E, R](s Semaphore, block func() T fails E needs R) T fails E needs 
 	}
 	s.permits.Push(true) catch {
 	case queue.Closed:
-		Unreachable("sync: a semaphore's queue is never ended")
+		unreachable "sync: a semaphore's queue is never ended"
 	}
 	held = true
 	try block()

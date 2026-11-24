@@ -107,7 +107,7 @@ func borrowed(i int) int {
 
 func main() {
 	if moved(func() int { 3 }) + borrowed(3) != 6 {
-		Unreachable("wrong task value")
+		unreachable "wrong task value"
 	}
 }
 `

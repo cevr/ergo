@@ -358,7 +358,7 @@ func Activate(t Tool, m Making) Created fails Unkept | Locked {
 	let creating = Workspace{Name: m.Name, Id: m.Id, Path: m.Path, Parent: m.Parent, Branch: m.Branch, Cloner: m.Cloner, State: Creating, Since: now(t), Base: m.Start, Latest: "", Deps: installedAs, Token: m.Token, Moving: "", Pinned: false, Until: 0}
 	let active = moved(creating, Cloned, now(t)) catch {
 	case Busy:
-		Unreachable("a workspace being created takes Cloned")
+		unreachable "a workspace being created takes Cloned"
 		creating
 	}
 	try hold(t)

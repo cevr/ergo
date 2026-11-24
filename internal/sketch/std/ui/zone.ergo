@@ -73,7 +73,7 @@ func foundId[S, D, F](h mut TestHost[S, int, D, F], label string) Id[int] {
 	case Some[Id[int]] as id:
 		id.Value
 	case None:
-		Unreachable("ui laws: no node \(label)")
+		unreachable "ui laws: no node \(label)"
 	}
 }
 
@@ -446,7 +446,7 @@ func firstList[E](f mut Frame[E], r arena.Ref[node[E]]) Option[edgeList[E]] {
 	for k in kidsOf(f, r) {
 		let n = f.nodes.Get(k) catch {
 		case arena.Stale:
-			Unreachable("ui: the tree holds a freed node")
+			unreachable "ui: the tree holds a freed node"
 		}
 		match n.node {
 		case RowsNode as x:

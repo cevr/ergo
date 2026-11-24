@@ -154,7 +154,7 @@ func fromTable(p Page, d Decision[query.Route, table.Replace]) Decision[Page, []
 	case Reject:
 		Reject
 	case Done[table.Replace]:
-		Unreachable("explorer: the table never ends")
+		unreachable "explorer: the table never ends"
 	}
 }
 

@@ -112,7 +112,7 @@ func Say(s State, line string, d Decision[State, Ending]) []string {
 			[]string{}
 		}
 	case Emit[State, Ending], Tell[State, Ending]:
-		Unreachable("Step never emits: what a step tells is worked out here")
+		unreachable "Step never emits: what a step tells is worked out here"
 	case Ignore, Reject:
 		[]string{}
 	}

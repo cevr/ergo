@@ -102,8 +102,8 @@ law HelpNamesEveryCommand(n int) {
 // Group declares a command level. Flags belong to leaves; a group consumes
 // exactly its name and delegates the remaining arguments to its children.
 func Group[C, E](name string, usage string, commands []Command[C, E]) Command[C, E] {
-	if len(commands) == 0 { return Unreachable("flag: a group needs a child command") }
-	Command[C, E]{Name: name, Usage: usage, Set: Set{Name: name, Usage: usage, Flags: []Flag{}, Args: []ArgSpec{}}, Build: func(_ Values) C { Unreachable("flag: a group has no Build") }, Commands: commands}
+	if len(commands) == 0 { return unreachable "flag: a group needs a child command" }
+	Command[C, E]{Name: name, Usage: usage, Set: Set{Name: name, Usage: usage, Flags: []Flag{}, Args: []ArgSpec{}}, Build: func(_ Values) C { unreachable "flag: a group has no Build" }, Commands: commands}
 }
 
 // Root declares the program name and its optional --version built-in.
@@ -231,7 +231,7 @@ func parseLevel[C, E](name string, usage string, groups []string, commands []Com
 	case Some[Command[C, E]] as own:
 		let leaf = own.Value
 		if len(leaf.Commands) > 0 {
-			return Unreachable("flag: a group's own leaf has no children")
+			return unreachable "flag: a group's own leaf has no children"
 		}
 		if helpAsked(Set{..leaf.Set, Name: name}, args) {
 			return Help{Text: CommandUsage(name, usage, commands)}

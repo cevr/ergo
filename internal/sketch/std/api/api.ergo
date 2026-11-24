@@ -28,7 +28,7 @@ func ExitOf(o Output) fails os.Exit {
 	case Unsatisfied:
 		os.ParseCode(1) catch {
 		case Unsatisfied:
-			Unreachable("1 is a status os.Exit carries")
+			unreachable "1 is a status os.Exit carries"
 		}
 	}
 	if o.Err == "" {

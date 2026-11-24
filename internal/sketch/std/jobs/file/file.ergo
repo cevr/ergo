@@ -98,7 +98,7 @@ func Open[J](files fs.Files, writes fs.Writes, path string, p jobs.Policy, codec
 func apply[J](q Queue[J], op jobs.Op[J]) jobs.Outcome[J] fails jobs.Failed {
 	q.lock.Push(0) catch {
 	case queue.Closed:
-		Unreachable("the lock is never closed")
+		unreachable "the lock is never closed"
 	}
 	let o = step(q, op) catch {
 	case jobs.Failed as f:
@@ -113,7 +113,7 @@ func apply[J](q Queue[J], op jobs.Op[J]) jobs.Outcome[J] fails jobs.Failed {
 func unlock[J](q Queue[J]) {
 	let _ = q.lock.Pop() catch {
 	case queue.Closed:
-		Unreachable("the lock is never closed")
+		unreachable "the lock is never closed"
 	}
 }
 
@@ -150,7 +150,7 @@ func EnqueueAt[J](q Queue[J], job J, at time.Time) int fails jobs.Failed {
 	case jobs.Enqueued as e:
 		e.ID
 	case _:
-		Unreachable("an enqueue is Enqueued")
+		unreachable "an enqueue is Enqueued"
 	}
 }
 
@@ -160,7 +160,7 @@ func ReserveAt[J](q Queue[J], now time.Time) Option[jobs.Lease[J]] fails jobs.Fa
 	case jobs.Reserved[J] as r:
 		r.Lease
 	case _:
-		Unreachable("a reserve is Reserved")
+		unreachable "a reserve is Reserved"
 	}
 }
 

@@ -500,7 +500,7 @@ func sameValue(f Flag, a Values, b Values) bool {
 	case DurationFlag as d:
 		d.Get(a) == d.Get(b)
 	case _:
-		Unreachable("flag: unknown cardinality")
+		unreachable "flag: unknown cardinality"
 	}
 }
 
@@ -538,7 +538,7 @@ func shown(f Flag, v Values) string {
 	case DurationFlag as d:
 		time.DurationText(d.Get(v))
 	case _:
-		Unreachable("flag: a scalar value was required")
+		unreachable "flag: a scalar value was required"
 	}
 }
 
@@ -679,7 +679,7 @@ func sameHandle(a Flag, b Flag) bool {
 // notInSet ends the program with a defect: a handle read from Values of a
 // Set that does not hold it, or holds another kind under its name.
 func notInSet(name string) string {
-	Unreachable("flag -" + name + " is not a flag of the parsed set")
+	unreachable "flag -" + name + " is not a flag of the parsed set"
 }
 
 // The failures of a command line. Each one's text is Describe's.

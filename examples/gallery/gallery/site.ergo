@@ -336,7 +336,7 @@ func Answer(c Command) Signal {
 	case Push as p:
 		Arrived{URL: p.URL}
 	case Leave:
-		Unreachable("gallery: a leave is never a job")
+		unreachable "gallery: a leave is never a job"
 	}
 }
 

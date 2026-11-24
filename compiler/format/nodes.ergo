@@ -48,7 +48,7 @@ func the(o dense.Opt[syntax.Node]) dense.ID[syntax.Node] {
 	case Some[dense.ID[syntax.Node]] as s:
 		s.Value
 	case None:
-		Unreachable("an optional node read where the parser always sets one")
+		unreachable "an optional node read where the parser always sets one"
 	}
 }
 

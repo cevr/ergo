@@ -30,7 +30,7 @@ func provider(pick int, n int, ms int) ratelimit.Limiter {
 	}
 	memory.New(rule) catch {
 	case ratelimit.BadRule:
-		Unreachable("every drawn rule has a limit and a time above zero")
+		unreachable "every drawn rule has a limit and a time above zero"
 	}
 }
 

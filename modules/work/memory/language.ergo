@@ -435,26 +435,26 @@ func configuredOn(sv exec.Runner, disk fstest.Memory, files Map[string, string],
 	let home = work.Home(theBase, "")
 	disk.MkdirAll(theBase) catch {
 	case fs.Denied, fs.Failed:
-		Unreachable("a folder of a memory disk")
+		unreachable "a folder of a memory disk"
 	}
 	disk.MkdirAll(home) catch {
 	case fs.Denied, fs.Failed:
-		Unreachable("a folder of a memory disk")
+		unreachable "a folder of a memory disk"
 	}
 	for path, text in files {
 		disk.MkdirAll(filepath.Dir(theBase + "/" + path)) catch {
 		case fs.Denied, fs.Failed:
-			Unreachable("a folder of a memory disk")
+			unreachable "a folder of a memory disk"
 		}
 		disk.WriteFile(theBase+"/"+path, text) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
-			Unreachable("a file of a memory disk")
+			unreachable "a file of a memory disk"
 		}
 	}
 	if config != "" {
 		disk.WriteFile(theBase+"/"+work.ConfigFile, config) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
-			Unreachable("a file of a memory disk")
+			unreachable "a file of a memory disk"
 		}
 		let c = work.ParseConfig(config) catch {
 		case work.BadConfig:
@@ -463,7 +463,7 @@ func configuredOn(sv exec.Runner, disk fstest.Memory, files Map[string, string],
 		if trusted {
 			disk.WriteFile(work.TrustFile(home), work.Digest(c)+"\n") catch {
 			case fs.NotFound, fs.Denied, fs.Failed:
-				Unreachable("a file of a memory disk")
+				unreachable "a file of a memory disk"
 			}
 		}
 	}

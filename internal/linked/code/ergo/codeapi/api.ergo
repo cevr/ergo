@@ -195,10 +195,10 @@ func Describe(client Client) code.Summary {
 		case DescribeReply as reply:
 			reply.Value
 		case _:
-			Unreachable("codeapi: Describe was answered with the value of another operation")
+			unreachable "codeapi: Describe was answered with the value of another operation"
 		}
 	case Rejected:
-		Unreachable("codeapi: Describe was answered with a failure outside its row")
+		unreachable "codeapi: Describe was answered with a failure outside its row"
 	}
 }
 
@@ -210,10 +210,10 @@ func Symbols(client Client, q code.SymbolQuery) code.SymbolPage {
 		case SymbolsReply as reply:
 			reply.Value
 		case _:
-			Unreachable("codeapi: Symbols was answered with the value of another operation")
+			unreachable "codeapi: Symbols was answered with the value of another operation"
 		}
 	case Rejected:
-		Unreachable("codeapi: Symbols was answered with a failure outside its row")
+		unreachable "codeapi: Symbols was answered with a failure outside its row"
 	}
 }
 
@@ -225,7 +225,7 @@ func Symbol(client Client, a string) code.Decl fails code.NoSymbol | code.Ambigu
 		case SymbolReply as reply:
 			reply.Value
 		case _:
-			Unreachable("codeapi: Symbol was answered with the value of another operation")
+			unreachable "codeapi: Symbol was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -234,7 +234,7 @@ func Symbol(client Client, a string) code.Decl fails code.NoSymbol | code.Ambigu
 		case Ambiguous as failure:
 			return failure.E
 		case _:
-			Unreachable("codeapi: Symbol was answered with a failure outside its row")
+			unreachable "codeapi: Symbol was answered with a failure outside its row"
 		}
 	}
 }
@@ -247,7 +247,7 @@ func References(client Client, q code.RefQuery) code.SitePage fails code.NoSymbo
 		case ReferencesReply as reply:
 			reply.Value
 		case _:
-			Unreachable("codeapi: References was answered with the value of another operation")
+			unreachable "codeapi: References was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -256,7 +256,7 @@ func References(client Client, q code.RefQuery) code.SitePage fails code.NoSymbo
 		case Ambiguous as failure:
 			return failure.E
 		case _:
-			Unreachable("codeapi: References was answered with a failure outside its row")
+			unreachable "codeapi: References was answered with a failure outside its row"
 		}
 	}
 }
@@ -269,7 +269,7 @@ func Calls(client Client, q code.CallQuery) code.CallPage fails code.NoSymbol | 
 		case CallsReply as reply:
 			reply.Value
 		case _:
-			Unreachable("codeapi: Calls was answered with the value of another operation")
+			unreachable "codeapi: Calls was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -280,7 +280,7 @@ func Calls(client Client, q code.CallQuery) code.CallPage fails code.NoSymbol | 
 		case NotCallable as failure:
 			return failure.E
 		case _:
-			Unreachable("codeapi: Calls was answered with a failure outside its row")
+			unreachable "codeapi: Calls was answered with a failure outside its row"
 		}
 	}
 }
@@ -293,14 +293,14 @@ func Api(client Client, q code.ApiQuery) code.ApiView fails code.NoPackage {
 		case ApiReply as reply:
 			reply.Value
 		case _:
-			Unreachable("codeapi: Api was answered with the value of another operation")
+			unreachable "codeapi: Api was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
 		case NoPackage as failure:
 			return failure.E
 		case _:
-			Unreachable("codeapi: Api was answered with a failure outside its row")
+			unreachable "codeapi: Api was answered with a failure outside its row"
 		}
 	}
 }
@@ -313,7 +313,7 @@ func Reach(client Client, q code.ReachQuery) code.ReachPage fails code.NoSymbol 
 		case ReachReply as reply:
 			reply.Value
 		case _:
-			Unreachable("codeapi: Reach was answered with the value of another operation")
+			unreachable "codeapi: Reach was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -322,7 +322,7 @@ func Reach(client Client, q code.ReachQuery) code.ReachPage fails code.NoSymbol 
 		case Ambiguous as failure:
 			return failure.E
 		case _:
-			Unreachable("codeapi: Reach was answered with a failure outside its row")
+			unreachable "codeapi: Reach was answered with a failure outside its row"
 		}
 	}
 }
@@ -335,7 +335,7 @@ func MachineOf(client Client, a string) code.MachineView fails code.NoSymbol | c
 		case MachineOfReply as reply:
 			reply.Value
 		case _:
-			Unreachable("codeapi: MachineOf was answered with the value of another operation")
+			unreachable "codeapi: MachineOf was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -346,7 +346,7 @@ func MachineOf(client Client, a string) code.MachineView fails code.NoSymbol | c
 		case NotMachine as failure:
 			return failure.E
 		case _:
-			Unreachable("codeapi: MachineOf was answered with a failure outside its row")
+			unreachable "codeapi: MachineOf was answered with a failure outside its row"
 		}
 	}
 }

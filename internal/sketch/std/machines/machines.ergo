@@ -481,7 +481,7 @@ func fired[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], s S) E {
 	case Some[Timeout[E]] as t:
 		t.Value.Signal
 	case None:
-		Unreachable("the state's After gave a timer when its entry opened")
+		unreachable "the state's After gave a timer when its entry opened"
 	}
 }
 

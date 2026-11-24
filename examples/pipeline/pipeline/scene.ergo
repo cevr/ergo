@@ -162,7 +162,7 @@ func must(o Option[Book]) Book {
 	case Some[Book] as b:
 		b.Value
 	case None:
-		Unreachable("the story sent a command its run refuses")
+		unreachable "the story sent a command its run refuses"
 	}
 }
 

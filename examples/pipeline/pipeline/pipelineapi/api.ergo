@@ -174,7 +174,7 @@ func Submit(client Client, c pipeline.SubmitRun) pipeline.Receipt fails run.Wron
 		case SubmitReply as reply:
 			reply.Value
 		case _:
-			Unreachable("pipelineapi: Submit was answered with the value of another operation")
+			unreachable "pipelineapi: Submit was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -202,7 +202,7 @@ func Cancel(client Client, c pipeline.CancelRun) pipeline.Receipt fails run.Wron
 		case CancelReply as reply:
 			reply.Value
 		case _:
-			Unreachable("pipelineapi: Cancel was answered with the value of another operation")
+			unreachable "pipelineapi: Cancel was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -230,7 +230,7 @@ func Retry(client Client, c pipeline.RetryRun) pipeline.Receipt fails run.WrongS
 		case RetryReply as reply:
 			reply.Value
 		case _:
-			Unreachable("pipelineapi: Retry was answered with the value of another operation")
+			unreachable "pipelineapi: Retry was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -258,10 +258,10 @@ func Board(client Client) board.View {
 		case BoardReply as reply:
 			reply.Value
 		case _:
-			Unreachable("pipelineapi: Board was answered with the value of another operation")
+			unreachable "pipelineapi: Board was answered with the value of another operation"
 		}
 	case Rejected:
-		Unreachable("pipelineapi: Board was answered with a failure outside its row")
+		unreachable "pipelineapi: Board was answered with a failure outside its row"
 	}
 }
 
@@ -273,14 +273,14 @@ func RunOf(client Client, id string) run.Run fails pipeline.NoSuchRun {
 		case RunOfReply as reply:
 			reply.Value
 		case _:
-			Unreachable("pipelineapi: RunOf was answered with the value of another operation")
+			unreachable "pipelineapi: RunOf was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
 		case NoSuchRun as failure:
 			return failure.E
 		case _:
-			Unreachable("pipelineapi: RunOf was answered with a failure outside its row")
+			unreachable "pipelineapi: RunOf was answered with a failure outside its row"
 		}
 	}
 }

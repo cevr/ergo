@@ -56,7 +56,7 @@ func Redeem(s Store, id string, d proof.Digest, now time.Time) fails proof.Unkno
 	case proof.Mismatch as m:
 		return proof.Wrong{Left: m.Left}
 	case proof.Kept, proof.Refused:
-		Unreachable("a redeem is not kept or refused")
+		unreachable "a redeem is not kept or refused"
 	}
 }
 

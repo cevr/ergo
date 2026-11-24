@@ -11,7 +11,7 @@ func add(v flag.Values) routing.Command {
 	case Some as n:
 		n.Value
 	case None:
-		Unreachable("Parse checked the required name")
+		unreachable "Parse checked the required name"
 	}
 	routing.Add{Name: route, Note: note.Get(v), Priority: priority.Get(v), Targets: targets.Get(v)}
 }

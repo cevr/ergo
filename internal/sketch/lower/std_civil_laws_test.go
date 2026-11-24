@@ -63,7 +63,7 @@ func anySpan(x int64, k int64) civil.Span {
 	let from = anyDay(x)
 	civil.NewSpan(from, civil.AddDays(from, int(within(k, 0, 400)))) catch {
 	case civil.Reversed:
-		Unreachable("a span of 0 to 400 days is not reversed")
+		unreachable "a span of 0 to 400 days is not reversed"
 	}
 }
 

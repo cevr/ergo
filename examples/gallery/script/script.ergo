@@ -230,7 +230,7 @@ func run(h mut Host, gone queue.Queue[[]gallery.Command], seen int) Ran fails ac
 				ran = asked(h, ran)
 			case gallery.Leave:
 			case gallery.LoadCatalog, gallery.LoadPainting:
-				Unreachable("script: a job is never the step's output")
+				unreachable "script: a job is never the step's output"
 			}
 		}
 	}

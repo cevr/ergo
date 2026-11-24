@@ -31,13 +31,13 @@ func main() {
 			}
 			let sleeper = outer.Wait()
 			let _ = task.ExitOf(sleeper)
-			Unreachable("ExitOf returned to a stopped waiter")
+			unreachable "ExitOf returned to a stopped waiter"
 		}
 		for m.Sleepers() == 0 {
 		}
 		waiter.Stop()
 		if m.Sleepers() != 0 {
-			Unreachable("the sleeper outlived its waiter's stop")
+			unreachable "the sleeper outlived its waiter's stop"
 		}
 	}
 }

@@ -712,7 +712,7 @@ func activation(t Tool, w Workspace, at int64) Workspace {
 	let installedAs = if len(c.LeaveOut) == 0 { lockDigest(t, w.Path, c) } else { "" }
 	moved(Workspace{..w, Deps: installedAs}, Cloned, at) catch {
 	case Busy:
-		Unreachable("a workspace being created takes Cloned")
+		unreachable "a workspace being created takes Cloned"
 		w
 	}
 }

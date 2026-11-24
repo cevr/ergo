@@ -39,7 +39,7 @@ var externForms = []externForm{
 		ref: "Upper", typ: "func(string) string", args: `("x")`,
 		// A user extern's Go body is opaque to the footprint; the control
 		// may raise a defect by name, so neither's dropped call is S110.
-		ctlDecl: "func upper(s string) string { if s != \"\\x00\" { s } else { Unreachable(\"upper\") } }\n", ctlRef: "upper", value: true,
+		ctlDecl: "func upper(s string) string { if s != \"\\x00\" { s } else { unreachable \"upper\" } }\n", ctlRef: "upper", value: true,
 	},
 	{
 		name: "std-value", imports: "import strings\n",

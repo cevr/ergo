@@ -284,7 +284,7 @@ func touch(b mut builder, parent int, seg Seg, u Use, shown string) int fails Du
 			return Clash{Offset: seg.At, Line: where.Line, Col: where.Col, Key: shown, Why: c.Why}
 		}
 	case Emit[Shape, Refusal], Tell[Shape, Refusal], Ignore, Reject:
-		Unreachable("the machine Definition neither emits, ignores nor rejects")
+		unreachable "the machine Definition neither emits, ignores nor rejects"
 	}
 	match u {
 	case Append:

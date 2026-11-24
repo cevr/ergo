@@ -230,7 +230,7 @@ func NewRecorder() Recorder { Recorder{text: sync.NewRef[string](""), state: syn
 // The Recorder's states: 0 not started, 1 streaming, 2 ended.
 func open(r Recorder, status int, header []Field) BodyWriter {
 	if r.state.Get() != 0 {
-		Unreachable("http.Stream: the response has already started")
+		unreachable "http.Stream: the response has already started"
 	}
 	r.state.Set(1)
 	BodyWriter{put: func(text string) fails WriteFailed {
@@ -248,7 +248,7 @@ func close(r Recorder) string {
 
 func reply(r Recorder, status int, header []Field, body []byte) string {
 	if r.state.Get() != 0 {
-		Unreachable("http.SendBytes: the response has already started")
+		unreachable "http.SendBytes: the response has already started"
 	}
 	r.state.Set(2)
 	utf8.String(body)

@@ -85,7 +85,7 @@ func openOnMemory() Store {
 	let disk = fstest.NewMemory()
 	Open(disk, disk, "kv.log") catch {
 	case kv.Failed as f:
-		Unreachable(f.Reason)
+		unreachable f.Reason
 	}
 }
 

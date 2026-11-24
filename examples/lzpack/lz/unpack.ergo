@@ -113,7 +113,7 @@ func advance(f Frame, p Part, at int) Frame fails Corrupt {
 	case Done[Reason] as r:
 		return Corrupt{Offset: at, Reason: r.Output}
 	case Reject:
-		Unreachable("the decoder reads the parts of a frame in order")
+		unreachable "the decoder reads the parts of a frame in order"
 	case Enter[Frame], Stay[Frame], Emit[Frame, Reason], Tell[Frame, Reason], Ignore:
 	}
 	machines.Next(f, d)

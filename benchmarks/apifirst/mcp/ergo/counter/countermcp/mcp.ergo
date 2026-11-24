@@ -123,7 +123,7 @@ func Answer(r Request) json.Value fails mcp.ToolError needs counter.Counter {
 // result is not an answer to r, a defect.
 func ReadAnswer(r Request, result mcp.Called) counterapi.Outcome {
 	if len(result.Content) != 1 {
-		Unreachable("a tool answered \(len(result.Content)) blocks, not one")
+		unreachable "a tool answered \(len(result.Content)) blocks, not one"
 	}
 	let text = result.Content[0].Text
 	if !result.IsError {
@@ -131,13 +131,13 @@ func ReadAnswer(r Request, result mcp.Called) counterapi.Outcome {
 		case counterapi.AddRequest:
 			let v = rpc.Decode[int]("value", text) catch {
 			case rpc.Transport as e:
-				Unreachable("the tool add answered a value it cannot read: " + e.Reason)
+				unreachable "the tool add answered a value it cannot read: " + e.Reason
 			}
 			counterapi.Done{Reply: counterapi.AddReply{Value: v}}
 		case counterapi.GetRequest:
 			let v = rpc.Decode[int]("value", text) catch {
 			case rpc.Transport as e:
-				Unreachable("the tool get answered a value it cannot read: " + e.Reason)
+				unreachable "the tool get answered a value it cannot read: " + e.Reason
 			}
 			counterapi.Done{Reply: counterapi.GetReply{Value: v}}
 		}
@@ -146,17 +146,17 @@ func ReadAnswer(r Request, result mcp.Called) counterapi.Outcome {
 		case "Negative":
 			let e = rpc.Decode[counter.Negative]("failure", text) catch {
 			case rpc.Transport as x:
-				Unreachable("a tool answered a failure it cannot read: " + x.Reason)
+				unreachable "a tool answered a failure it cannot read: " + x.Reason
 			}
 			counterapi.Rejected{Failure: counterapi.Negative{E: e}}
 		case "Unknown":
 			let e = rpc.Decode[counter.Unknown]("failure", text) catch {
 			case rpc.Transport as x:
-				Unreachable("a tool answered a failure it cannot read: " + x.Reason)
+				unreachable "a tool answered a failure it cannot read: " + x.Reason
 			}
 			counterapi.Rejected{Failure: counterapi.Unknown{E: e}}
 		case _:
-			Unreachable("a tool answered an error no operation has: " + text)
+			unreachable "a tool answered an error no operation has: " + text
 		}
 	}
 }
@@ -197,13 +197,13 @@ func carry(c Request, answer own func(c Request) counterapi.Outcome) counterapi.
 	case mcp.Answered as a:
 		let result = json.Decode(json.Codec[mcp.Called]{MaxBytes: 0, MaxDepth: 0}, a.Result) catch {
 		case _:
-			Unreachable("a tool's result is not one: " + a.Result)
+			unreachable "a tool's result is not one: " + a.Result
 		}
 		ReadAnswer(c, result)
 	case mcp.Refused as e:
-		Unreachable("the server refused the call: " + e.Message)
+		unreachable "the server refused the call: " + e.Message
 	case mcp.Silent:
-		Unreachable("the server did not answer the call")
+		unreachable "the server did not answer the call"
 	}
 }
 

@@ -96,7 +96,7 @@ func NewScript(raised []Stop) Script {
 func Raise(s Script, k Stop) {
 	s.q.Push(codeOf(k)) catch {
 	case queue.Closed:
-		Unreachable("a Script's queue is never closed")
+		unreachable "a Script's queue is never closed"
 	}
 }
 
@@ -222,7 +222,7 @@ extern go ergo.local/prototype/runtime/v1.SignalNumber func hostNumber(code int)
 func nextOf(q queue.Queue[int]) Stop {
 	let c = q.Pop() catch {
 	case queue.Closed:
-		Unreachable("a stop queue is never closed")
+		unreachable "a stop queue is never closed"
 	}
 	stopOf(c)
 }

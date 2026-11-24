@@ -770,10 +770,10 @@ func Version(client Client) string {
 		case VersionReply as reply:
 			reply.Value
 		case _:
-			Unreachable("workapi: Version was answered with the value of another operation")
+			unreachable "workapi: Version was answered with the value of another operation"
 		}
 	case Rejected:
-		Unreachable("workapi: Version was answered with a failure outside its row")
+		unreachable "workapi: Version was answered with a failure outside its row"
 	}
 }
 
@@ -785,7 +785,7 @@ func Init(client Client) string fails work.Unkept | work.BadConfig | fs.Denied |
 		case InitReply as reply:
 			reply.Value
 		case _:
-			Unreachable("workapi: Init was answered with the value of another operation")
+			unreachable "workapi: Init was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -798,7 +798,7 @@ func Init(client Client) string fails work.Unkept | work.BadConfig | fs.Denied |
 		case Failed as failure:
 			return failure.E
 		case _:
-			Unreachable("workapi: Init was answered with a failure outside its row")
+			unreachable "workapi: Init was answered with a failure outside its row"
 		}
 	}
 }
@@ -811,7 +811,7 @@ func New(client Client, name string, o work.NewOptions) work.Created fails work.
 		case NewReply as reply:
 			reply.Value
 		case _:
-			Unreachable("workapi: New was answered with the value of another operation")
+			unreachable "workapi: New was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -854,7 +854,7 @@ func New(client Client, name string, o work.NewOptions) work.Created fails work.
 		case Busy as failure:
 			return failure.E
 		case _:
-			Unreachable("workapi: New was answered with a failure outside its row")
+			unreachable "workapi: New was answered with a failure outside its row"
 		}
 	}
 }
@@ -867,7 +867,7 @@ func Adopt(client Client, dir string, o work.AdoptOptions) work.Workspace fails 
 		case AdoptReply as reply:
 			reply.Value
 		case _:
-			Unreachable("workapi: Adopt was answered with the value of another operation")
+			unreachable "workapi: Adopt was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -886,7 +886,7 @@ func Adopt(client Client, dir string, o work.AdoptOptions) work.Workspace fails 
 		case VcsFailed as failure:
 			return failure.E
 		case _:
-			Unreachable("workapi: Adopt was answered with a failure outside its row")
+			unreachable "workapi: Adopt was answered with a failure outside its row"
 		}
 	}
 }
@@ -899,7 +899,7 @@ func AdoptRift(client Client, o work.RiftOptions) work.RiftAdopted fails work.Un
 		case AdoptRiftReply as reply:
 			reply.Value
 		case _:
-			Unreachable("workapi: AdoptRift was answered with the value of another operation")
+			unreachable "workapi: AdoptRift was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -914,7 +914,7 @@ func AdoptRift(client Client, o work.RiftOptions) work.RiftAdopted fails work.Un
 		case RiftUnread as failure:
 			return failure.E
 		case _:
-			Unreachable("workapi: AdoptRift was answered with a failure outside its row")
+			unreachable "workapi: AdoptRift was answered with a failure outside its row"
 		}
 	}
 }
@@ -927,7 +927,7 @@ func List(client Client, o work.ListOptions) []work.Listed fails work.Unkept | w
 		case ListReply as reply:
 			reply.Value
 		case _:
-			Unreachable("workapi: List was answered with the value of another operation")
+			unreachable "workapi: List was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -936,7 +936,7 @@ func List(client Client, o work.ListOptions) []work.Listed fails work.Unkept | w
 		case NoBase as failure:
 			return failure.E
 		case _:
-			Unreachable("workapi: List was answered with a failure outside its row")
+			unreachable "workapi: List was answered with a failure outside its row"
 		}
 	}
 }
@@ -949,7 +949,7 @@ func Rm(client Client, name string, o work.RmOptions) []work.Removed fails work.
 		case RmReply as reply:
 			reply.Value
 		case _:
-			Unreachable("workapi: Rm was answered with the value of another operation")
+			unreachable "workapi: Rm was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -982,7 +982,7 @@ func Rm(client Client, name string, o work.RmOptions) []work.Removed fails work.
 		case HasDescendants as failure:
 			return failure.E
 		case _:
-			Unreachable("workapi: Rm was answered with a failure outside its row")
+			unreachable "workapi: Rm was answered with a failure outside its row"
 		}
 	}
 }
@@ -995,7 +995,7 @@ func Gc(client Client, o work.GcOptions) work.Collected fails work.HookFailed | 
 		case GcReply as reply:
 			reply.Value
 		case _:
-			Unreachable("workapi: Gc was answered with the value of another operation")
+			unreachable "workapi: Gc was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -1026,7 +1026,7 @@ func Gc(client Client, o work.GcOptions) work.Collected fails work.HookFailed | 
 		case GcFailed as failure:
 			return failure.E
 		case _:
-			Unreachable("workapi: Gc was answered with a failure outside its row")
+			unreachable "workapi: Gc was answered with a failure outside its row"
 		}
 	}
 }
@@ -1039,7 +1039,7 @@ func Pin(client Client, name string) work.Workspace fails work.Unkept | work.Loc
 		case PinReply as reply:
 			reply.Value
 		case _:
-			Unreachable("workapi: Pin was answered with the value of another operation")
+			unreachable "workapi: Pin was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -1052,7 +1052,7 @@ func Pin(client Client, name string) work.Workspace fails work.Unkept | work.Loc
 		case NoWorkspace as failure:
 			return failure.E
 		case _:
-			Unreachable("workapi: Pin was answered with a failure outside its row")
+			unreachable "workapi: Pin was answered with a failure outside its row"
 		}
 	}
 }
@@ -1065,7 +1065,7 @@ func Unpin(client Client, name string) work.Workspace fails work.Unkept | work.L
 		case UnpinReply as reply:
 			reply.Value
 		case _:
-			Unreachable("workapi: Unpin was answered with the value of another operation")
+			unreachable "workapi: Unpin was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -1078,7 +1078,7 @@ func Unpin(client Client, name string) work.Workspace fails work.Unkept | work.L
 		case NoWorkspace as failure:
 			return failure.E
 		case _:
-			Unreachable("workapi: Unpin was answered with a failure outside its row")
+			unreachable "workapi: Unpin was answered with a failure outside its row"
 		}
 	}
 }
@@ -1091,7 +1091,7 @@ func Du(client Client) []work.Space fails work.Missing | work.CloneFailed | work
 		case DuReply as reply:
 			reply.Value
 		case _:
-			Unreachable("workapi: Du was answered with the value of another operation")
+			unreachable "workapi: Du was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -1106,7 +1106,7 @@ func Du(client Client) []work.Space fails work.Missing | work.CloneFailed | work
 		case Unsupported as failure:
 			return failure.E
 		case _:
-			Unreachable("workapi: Du was answered with a failure outside its row")
+			unreachable "workapi: Du was answered with a failure outside its row"
 		}
 	}
 }
@@ -1119,7 +1119,7 @@ func Ready(client Client, o work.ReadyOptions) work.Handed fails work.Unkept | w
 		case ReadyReply as reply:
 			reply.Value
 		case _:
-			Unreachable("workapi: Ready was answered with the value of another operation")
+			unreachable "workapi: Ready was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -1146,7 +1146,7 @@ func Ready(client Client, o work.ReadyOptions) work.Handed fails work.Unkept | w
 		case Moved as failure:
 			return failure.E
 		case _:
-			Unreachable("workapi: Ready was answered with a failure outside its row")
+			unreachable "workapi: Ready was answered with a failure outside its row"
 		}
 	}
 }
@@ -1159,7 +1159,7 @@ func Record(client Client, tip string) work.LaneRecord fails work.Unkept | work.
 		case RecordReply as reply:
 			reply.Value
 		case _:
-			Unreachable("workapi: Record was answered with the value of another operation")
+			unreachable "workapi: Record was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -1176,7 +1176,7 @@ func Record(client Client, tip string) work.LaneRecord fails work.Unkept | work.
 		case BadRecord as failure:
 			return failure.E
 		case _:
-			Unreachable("workapi: Record was answered with a failure outside its row")
+			unreachable "workapi: Record was answered with a failure outside its row"
 		}
 	}
 }
@@ -1189,7 +1189,7 @@ func Sync(client Client, o work.SyncOptions) work.Synced fails work.Unkept | wor
 		case SyncReply as reply:
 			reply.Value
 		case _:
-			Unreachable("workapi: Sync was answered with the value of another operation")
+			unreachable "workapi: Sync was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -1216,7 +1216,7 @@ func Sync(client Client, o work.SyncOptions) work.Synced fails work.Unkept | wor
 		case Conflicted as failure:
 			return failure.E
 		case _:
-			Unreachable("workapi: Sync was answered with a failure outside its row")
+			unreachable "workapi: Sync was answered with a failure outside its row"
 		}
 	}
 }
@@ -1229,7 +1229,7 @@ func Env(client Client, o work.EnvOptions) string fails work.Unkept | work.BadCo
 		case EnvReply as reply:
 			reply.Value
 		case _:
-			Unreachable("workapi: Env was answered with the value of another operation")
+			unreachable "workapi: Env was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -1244,7 +1244,7 @@ func Env(client Client, o work.EnvOptions) string fails work.Unkept | work.BadCo
 		case NotHere as failure:
 			return failure.E
 		case _:
-			Unreachable("workapi: Env was answered with a failure outside its row")
+			unreachable "workapi: Env was answered with a failure outside its row"
 		}
 	}
 }
@@ -1257,7 +1257,7 @@ func MergeFile(client Client, class string, base string, ours string, theirs str
 		case MergeFileReply as reply:
 			reply.Value
 		case _:
-			Unreachable("workapi: MergeFile was answered with the value of another operation")
+			unreachable "workapi: MergeFile was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -1274,7 +1274,7 @@ func MergeFile(client Client, class string, base string, ours string, theirs str
 		case NotFound as failure:
 			return failure.E
 		case _:
-			Unreachable("workapi: MergeFile was answered with a failure outside its row")
+			unreachable "workapi: MergeFile was answered with a failure outside its row"
 		}
 	}
 }
@@ -1287,7 +1287,7 @@ func MergeFolders(client Client, base string, ours string, theirs string, out st
 		case MergeFoldersReply as reply:
 			reply.Value
 		case _:
-			Unreachable("workapi: MergeFolders was answered with the value of another operation")
+			unreachable "workapi: MergeFolders was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -1304,7 +1304,7 @@ func MergeFolders(client Client, base string, ours string, theirs string, out st
 		case DeriveFailed as failure:
 			return failure.E
 		case _:
-			Unreachable("workapi: MergeFolders was answered with a failure outside its row")
+			unreachable "workapi: MergeFolders was answered with a failure outside its row"
 		}
 	}
 }
@@ -1317,7 +1317,7 @@ func Derive(client Client, o work.DeriveOptions) work.Derived fails work.Untrust
 		case DeriveReply as reply:
 			reply.Value
 		case _:
-			Unreachable("workapi: Derive was answered with the value of another operation")
+			unreachable "workapi: Derive was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -1336,7 +1336,7 @@ func Derive(client Client, o work.DeriveOptions) work.Derived fails work.Untrust
 		case DeriveFailed as failure:
 			return failure.E
 		case _:
-			Unreachable("workapi: Derive was answered with a failure outside its row")
+			unreachable "workapi: Derive was answered with a failure outside its row"
 		}
 	}
 }
@@ -1349,7 +1349,7 @@ func Deps(client Client, o work.DepsOptions) work.DepsDone fails work.Untrusted 
 		case DepsReply as reply:
 			reply.Value
 		case _:
-			Unreachable("workapi: Deps was answered with the value of another operation")
+			unreachable "workapi: Deps was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -1370,7 +1370,7 @@ func Deps(client Client, o work.DepsOptions) work.DepsDone fails work.Untrusted 
 		case NotHere as failure:
 			return failure.E
 		case _:
-			Unreachable("workapi: Deps was answered with a failure outside its row")
+			unreachable "workapi: Deps was answered with a failure outside its row"
 		}
 	}
 }
@@ -1383,7 +1383,7 @@ func Trust(client Client) work.Trusted fails work.Unkept | work.BadConfig | fs.D
 		case TrustReply as reply:
 			reply.Value
 		case _:
-			Unreachable("workapi: Trust was answered with the value of another operation")
+			unreachable "workapi: Trust was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -1400,7 +1400,7 @@ func Trust(client Client) work.Trusted fails work.Unkept | work.BadConfig | fs.D
 		case NotFound as failure:
 			return failure.E
 		case _:
-			Unreachable("workapi: Trust was answered with a failure outside its row")
+			unreachable "workapi: Trust was answered with a failure outside its row"
 		}
 	}
 }
@@ -1413,7 +1413,7 @@ func Doctor(client Client, o work.DoctorOptions) work.Report fails work.Unkept |
 		case DoctorReply as reply:
 			reply.Value
 		case _:
-			Unreachable("workapi: Doctor was answered with the value of another operation")
+			unreachable "workapi: Doctor was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -1430,7 +1430,7 @@ func Doctor(client Client, o work.DoctorOptions) work.Report fails work.Unkept |
 		case RiftUnread as failure:
 			return failure.E
 		case _:
-			Unreachable("workapi: Doctor was answered with a failure outside its row")
+			unreachable "workapi: Doctor was answered with a failure outside its row"
 		}
 	}
 }
@@ -1443,7 +1443,7 @@ func PluginTest(client Client, command string, o work.PluginTestOptions) work.Pl
 		case PluginTestReply as reply:
 			reply.Value
 		case _:
-			Unreachable("workapi: PluginTest was answered with the value of another operation")
+			unreachable "workapi: PluginTest was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -1458,7 +1458,7 @@ func PluginTest(client Client, command string, o work.PluginTestOptions) work.Pl
 		case PluginRefused as failure:
 			return failure.E
 		case _:
-			Unreachable("workapi: PluginTest was answered with a failure outside its row")
+			unreachable "workapi: PluginTest was answered with a failure outside its row"
 		}
 	}
 }
@@ -1471,7 +1471,7 @@ func Refresh(client Client) int fails work.Unkept | work.NoBase | work.VcsFailed
 		case RefreshReply as reply:
 			reply.Value
 		case _:
-			Unreachable("workapi: Refresh was answered with the value of another operation")
+			unreachable "workapi: Refresh was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -1482,7 +1482,7 @@ func Refresh(client Client) int fails work.Unkept | work.NoBase | work.VcsFailed
 		case VcsFailed as failure:
 			return failure.E
 		case _:
-			Unreachable("workapi: Refresh was answered with a failure outside its row")
+			unreachable "workapi: Refresh was answered with a failure outside its row"
 		}
 	}
 }
@@ -1495,7 +1495,7 @@ func Clone(client Client, src string, dst string, o work.CloneOptions) work.Tree
 		case CloneReply as reply:
 			reply.Value
 		case _:
-			Unreachable("workapi: Clone was answered with the value of another operation")
+			unreachable "workapi: Clone was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -1512,7 +1512,7 @@ func Clone(client Client, src string, dst string, o work.CloneOptions) work.Tree
 		case NoSpace as failure:
 			return failure.E
 		case _:
-			Unreachable("workapi: Clone was answered with a failure outside its row")
+			unreachable "workapi: Clone was answered with a failure outside its row"
 		}
 	}
 }
@@ -1525,14 +1525,14 @@ func Bases(client Client) []string fails work.Unkept {
 		case BasesReply as reply:
 			reply.Value
 		case _:
-			Unreachable("workapi: Bases was answered with the value of another operation")
+			unreachable "workapi: Bases was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
 		case Unkept as failure:
 			return failure.E
 		case _:
-			Unreachable("workapi: Bases was answered with a failure outside its row")
+			unreachable "workapi: Bases was answered with a failure outside its row"
 		}
 	}
 }
@@ -1545,7 +1545,7 @@ func ForgetBase(client Client, base string) []string fails work.Unkept | fs.Deni
 		case ForgetBaseReply as reply:
 			reply.Value
 		case _:
-			Unreachable("workapi: ForgetBase was answered with the value of another operation")
+			unreachable "workapi: ForgetBase was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -1556,7 +1556,7 @@ func ForgetBase(client Client, base string) []string fails work.Unkept | fs.Deni
 		case Failed as failure:
 			return failure.E
 		case _:
-			Unreachable("workapi: ForgetBase was answered with a failure outside its row")
+			unreachable "workapi: ForgetBase was answered with a failure outside its row"
 		}
 	}
 }
@@ -1569,7 +1569,7 @@ func PruneBases(client Client) []string fails work.Unkept | fs.Denied | fs.Faile
 		case PruneBasesReply as reply:
 			reply.Value
 		case _:
-			Unreachable("workapi: PruneBases was answered with the value of another operation")
+			unreachable "workapi: PruneBases was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -1580,7 +1580,7 @@ func PruneBases(client Client) []string fails work.Unkept | fs.Denied | fs.Faile
 		case Failed as failure:
 			return failure.E
 		case _:
-			Unreachable("workapi: PruneBases was answered with a failure outside its row")
+			unreachable "workapi: PruneBases was answered with a failure outside its row"
 		}
 	}
 }
@@ -1593,10 +1593,10 @@ func ShellInit(client Client) string {
 		case ShellInitReply as reply:
 			reply.Value
 		case _:
-			Unreachable("workapi: ShellInit was answered with the value of another operation")
+			unreachable "workapi: ShellInit was answered with the value of another operation"
 		}
 	case Rejected:
-		Unreachable("workapi: ShellInit was answered with a failure outside its row")
+		unreachable "workapi: ShellInit was answered with a failure outside its row"
 	}
 }
 
@@ -1608,7 +1608,7 @@ func ImportRift(client Client, o work.ImportRiftOptions) string fails work.BadCo
 		case ImportRiftReply as reply:
 			reply.Value
 		case _:
-			Unreachable("workapi: ImportRift was answered with the value of another operation")
+			unreachable "workapi: ImportRift was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -1621,7 +1621,7 @@ func ImportRift(client Client, o work.ImportRiftOptions) string fails work.BadCo
 		case NotFound as failure:
 			return failure.E
 		case _:
-			Unreachable("workapi: ImportRift was answered with a failure outside its row")
+			unreachable "workapi: ImportRift was answered with a failure outside its row"
 		}
 	}
 }

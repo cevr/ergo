@@ -35,7 +35,7 @@ func Create(s Store, run workflow.RunID, first workflow.Event, now time.Time) bo
 	case workflow.Created as c:
 		c.New
 	case _:
-		Unreachable("a create is Created")
+		unreachable "a create is Created"
 	}
 }
 
@@ -45,7 +45,7 @@ func Admit(s Store, run workflow.RunID, key string, signal string, value string,
 	case workflow.Admitted as a:
 		a.As
 	case _:
-		Unreachable("an admit is Admitted")
+		unreachable "an admit is Admitted"
 	}
 }
 
@@ -60,7 +60,7 @@ func Claim(s Store, now time.Time, lease duration) Option[workflow.Grant] fails 
 	case workflow.Granted as g:
 		g.Grant
 	case _:
-		Unreachable("a claim is Granted")
+		unreachable "a claim is Granted"
 	}
 }
 
@@ -74,7 +74,7 @@ func Commit(s Store, c workflow.Claimed, expected workflow.Cursor, events []work
 	case workflow.Unfenced as u:
 		workflow.Fenced{Run: u.Run}
 	case _:
-		Unreachable("a commit is Committed, Behind or Unfenced")
+		unreachable "a commit is Committed, Behind or Unfenced"
 	}
 }
 
@@ -132,7 +132,7 @@ func block(e exits, c own workflow.Claimed) fails Stuck | workflow.Fenced | work
 	case 2:
 		Scheduler.Sleep(1h)
 	case 3:
-		Unreachable("the block defects")
+		unreachable "the block defects"
 	case 4:
 		try e.s.Settle(c)
 	case _:

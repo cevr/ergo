@@ -441,7 +441,7 @@ func reserve[J](p Policy, s own State[J], now time.Time, expired bool) (Outcome[
 	case Some[entry[J]] as found:
 		found.Value
 	case None:
-		Unreachable("a ready slot names a waiting job")
+		unreachable "a ready slot names a waiting job"
 	}
 	let attempt = e.attempts + 1
 	let until = now.Add(p.Lease)
@@ -476,7 +476,7 @@ func failed[J](p Policy, s own State[J], id int, why string, now time.Time) Stat
 	case Some[entry[J]] as found:
 		found.Value
 	case None:
-		Unreachable("a failed job is held")
+		unreachable "a failed job is held"
 	}
 	match schedule.Decide(p.Retry, e.attempts, now.Sub(e.first)) {
 	case schedule.Continue as c:

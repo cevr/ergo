@@ -42,7 +42,7 @@ func Wait[T](d Deferred[T]) T {
 	case Some[T] as s:
 		s.Value
 	case None:
-		Unreachable("sync: a Deferred's latch opens after its value is stored")
+		unreachable "sync: a Deferred's latch opens after its value is stored"
 	}
 }
 

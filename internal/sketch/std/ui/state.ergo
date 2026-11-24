@@ -80,7 +80,7 @@ func NewDraft[E](f mut Frame[E], init string, at CallSite) Draft {
 	case TextCell as t:
 		Draft{Value: t.Value, at: where}
 	case _:
-		Unreachable("ui: a draft cell holds text")
+		unreachable "ui: a draft cell holds text"
 	}
 }
 
@@ -91,7 +91,7 @@ func NewFlag[E](f mut Frame[E], init bool, at CallSite) Flag {
 	case FlagCell as b:
 		Flag{On: b.On, at: where}
 	case _:
-		Unreachable("ui: a flag cell holds a flag")
+		unreachable "ui: a flag cell holds a flag"
 	}
 }
 
@@ -608,7 +608,7 @@ func settle[E](f mut Frame[E]) {
 			case Some[func() E] as run:
 				f.jobs = f.jobs.Append(Fetch{Epoch: s.epoch, Run: run.Value})
 			case None:
-				Unreachable("ui: a load its node held was fetched")
+				unreachable "ui: a load its node held was fetched"
 			}
 		}
 		m[l.id] = s

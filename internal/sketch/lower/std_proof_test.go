@@ -31,7 +31,7 @@ func provider(pick int) proof.Store {
 	let disk = fstest.NewMemory()
 	file.Open(disk, disk, "proofs.log") catch {
 	case proof.Failed:
-		Unreachable("an empty disk opens")
+		unreachable "an empty disk opens"
 	}
 }
 

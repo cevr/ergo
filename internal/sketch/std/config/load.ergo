@@ -174,7 +174,7 @@ func parseFile(f File, text string) node fails Malformed {
 		case toml.Malformed as m:
 			return Malformed{Path: f.Path, Line: m.Line, Key: m.Key, Reason: m.Reason}
 		case _:
-			Unreachable("config: a validated TOML text reads as a json.Value")
+			unreachable "config: a validated TOML text reads as a json.Value"
 		}
 		fromValue(v, FromFile{Path: f.Path})
 	case JSON:
@@ -183,7 +183,7 @@ func parseFile(f File, text string) node fails Malformed {
 			let line = strings.Count(strings.Slice(text, 0, m.Offset), "\n") + 1
 			return Malformed{Path: f.Path, Line: line, Key: "", Reason: m.Reason}
 		case _:
-			Unreachable("config: a validated JSON text reads as a json.Value")
+			unreachable "config: a validated JSON text reads as a json.Value"
 		}
 		fromValue(v, FromFile{Path: f.Path})
 	}

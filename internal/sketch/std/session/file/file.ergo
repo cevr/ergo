@@ -94,12 +94,12 @@ let onMemoryDisk = context { session.Store: openOnMemory() }
 func openOnMemory() Store {
 	let p = session.NewPolicy(10ms, 30ms, 100ms) catch {
 	case session.BadPolicy as b:
-		Unreachable(b.Reason)
+		unreachable b.Reason
 	}
 	let disk = fstest.NewMemory()
 	Open(disk, disk, "sessions.log", p) catch {
 	case session.Failed as f:
-		Unreachable(f.Reason)
+		unreachable f.Reason
 	}
 }
 
@@ -108,7 +108,7 @@ func openOnMemory() Store {
 func apply(s Store, op session.Op) session.Outcome fails session.Failed {
 	s.lock.Push(0) catch {
 	case queue.Closed:
-		Unreachable("the lock is never closed")
+		unreachable "the lock is never closed"
 	}
 	let o = step(s, op) catch {
 	case session.Failed as f:
@@ -123,7 +123,7 @@ func apply(s Store, op session.Op) session.Outcome fails session.Failed {
 func unlock(s Store) {
 	let _ = s.lock.Pop() catch {
 	case queue.Closed:
-		Unreachable("the lock is never closed")
+		unreachable "the lock is never closed"
 	}
 }
 

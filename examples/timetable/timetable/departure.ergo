@@ -216,7 +216,7 @@ func lawDay(n int64) civil.Date {
 	let on = func(month time.Month, day int) civil.Date {
 		civil.NewDate(year, month, day) catch {
 		case civil.NoSuchDate:
-			Unreachable("the law's dates are dates")
+			unreachable "the law's dates are dates"
 		}
 	}
 	match within(n, 0, 3) {

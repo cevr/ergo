@@ -50,7 +50,7 @@ type Retry { Inner Model, Schedule schedule.Schedule, Clock time.Clock, Sleep Sc
 func Generate(p Retry, r Request) Turn fails RateLimited | Overloaded | Unauthorized | Refused | Truncated | Transport | InvalidRequest | InvalidResponse | UnsupportedSchema {
 	try p.Stream(r, func(d Delta) fails SinkFailed {}) catch {
 	case SinkFailed:
-		Unreachable("a sink that drops every delta failed")
+		unreachable "a sink that drops every delta failed"
 	}
 }
 
@@ -139,7 +139,7 @@ type Fallback { Members []Model } implements Model
 func Generate(p Fallback, r Request) Turn fails RateLimited | Overloaded | Unauthorized | Refused | Truncated | Transport | InvalidRequest | InvalidResponse | UnsupportedSchema {
 	try p.Stream(r, func(d Delta) fails SinkFailed {}) catch {
 	case SinkFailed:
-		Unreachable("a sink that drops every delta failed")
+		unreachable "a sink that drops every delta failed"
 	}
 }
 

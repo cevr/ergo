@@ -20,15 +20,15 @@ func recordWorld(files Map[string, string], config string) (work.Tool, Cloner, V
 	let disk = fstest.NewMemory()
 	disk.MkdirAll(theBase) catch {
 	case fs.Denied, fs.Failed:
-		Unreachable("a folder of a memory disk")
+		unreachable "a folder of a memory disk"
 	}
 	disk.MkdirAll(home) catch {
 	case fs.Denied, fs.Failed:
-		Unreachable("a folder of a memory disk")
+		unreachable "a folder of a memory disk"
 	}
 	disk.WriteFile(theBase+"/"+work.ConfigFile, config) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		Unreachable("a file of a memory disk")
+		unreachable "a file of a memory disk"
 	}
 	let lock = NewLock()
 	let sv = NewServing()
@@ -37,11 +37,11 @@ func recordWorld(files Map[string, string], config string) (work.Tool, Cloner, V
 	let tool = work.NewTool(theBase, home, "/data", p, "/")
 	let _ = tool.Init() catch {
 	case work.BadConfig, work.Unkept, fs.Denied, fs.Failed:
-		Unreachable("init of a memory base")
+		unreachable "init of a memory base"
 	}
 	let _ = tool.Trust() catch {
 	case _:
-		Unreachable("trust of a memory base")
+		unreachable "trust of a memory base"
 	}
 	(tool, trees, vcs, disk)
 }
@@ -73,7 +73,7 @@ test ReadyWritesTheRecord {
 	assert Commit(vcs, w.Path, "c1")
 	disk.WriteFile("/req.md", recordRequest) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		Unreachable("a file of a memory disk")
+		unreachable "a file of a memory disk"
 	}
 	let handed = try tool.Ready(work.ReadyOptions{Name: Some[string]{Value: "w"}, Request: Some[string]{Value: "/req.md"}})
 	let r = try tool.Record(handed.Commit)

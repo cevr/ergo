@@ -29,7 +29,7 @@ func NewInts() Ints {
 	let disk = fstest.NewMemory()
 	let l = Open[int](disk, disk, "log", Decimal) catch {
 	case domain.Unkept:
-		Unreachable("an empty file system holds no log to misread")
+		unreachable "an empty file system holds no log to misread"
 	}
 	Ints{log: l}
 }

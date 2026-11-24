@@ -68,7 +68,7 @@ func Open(h Held) { h.gate.End() }
 func Next(h Held) HeldStep {
 	h.steps.Pop() catch {
 	case queue.Closed:
-		Unreachable("a Held never closes its steps")
+		unreachable "a Held never closes its steps"
 	}
 }
 

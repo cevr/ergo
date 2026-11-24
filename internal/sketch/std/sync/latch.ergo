@@ -35,7 +35,7 @@ func Await(l Latch) {
 	case queue.Closed:
 		return
 	}
-	Unreachable("sync: nothing is pushed into a latch")
+	unreachable "sync: nothing is pushed into a latch"
 }
 
 // IsOpen is whether an Open of l has happened. It never waits.

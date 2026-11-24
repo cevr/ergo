@@ -221,7 +221,7 @@ func InternText(s mut Strings, text string) ID[Str] {
 	case None:
 	}
 	if len(s.text)+s.pending+len(text) >= int(limit) {
-		Unreachable("dense: a Strings table holds at most 4294967295 bytes")
+		unreachable "dense: a Strings table holds at most 4294967295 bytes"
 	}
 	let id = next[Str](Texts(*s))
 	s.tail = s.tail.Append(text)

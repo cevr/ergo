@@ -52,7 +52,7 @@ func loadEntities(table string) Map[string, string] {
 			for code in strings.Split(h.Value.After, "+") {
 				let r = strconv.ParseInt(code, 16, 32) catch {
 				case strconv.Malformed, strconv.OutOfRange:
-					Unreachable("the table holds hex code points")
+					unreachable "the table holds hex code points"
 					0
 				}
 				b.WriteString(utf8.RuneText(rune(r)))

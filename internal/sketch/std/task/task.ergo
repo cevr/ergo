@@ -87,7 +87,7 @@ type odd { N int }
 // ended is n for k 2, the failure odd for k 1, and a defect for k 0.
 func ended(k int, n int) int fails odd {
 	if k == 0 {
-		Unreachable("crash \(n)")
+		unreachable "crash \(n)"
 	}
 	if k == 1 {
 		return odd{N: n}
@@ -105,7 +105,7 @@ func crashed(k int, marks queue.Queue[int]) int {
 			}
 		}
 	}
-	Unreachable("after \(k) actions")
+	unreachable "after \(k) actions"
 }
 
 // ExitOfWaitsForCleanup: the exit actions of a task that a defect ended
@@ -150,7 +150,7 @@ law StopOfWaiterStillInterrupts() {
 				0
 			}
 			let _ = ExitOf(sleeper)
-			Unreachable("ExitOf returned to a stopped waiter")
+			unreachable "ExitOf returned to a stopped waiter"
 		}
 		for m.Sleepers() == 0 {
 		}

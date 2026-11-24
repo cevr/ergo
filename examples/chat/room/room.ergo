@@ -213,7 +213,7 @@ func Members(s State) []string {
 // pattern is read here, not at each line.
 let clock = civil.Pattern("HH:mm:ss") catch {
 case civil.BadPattern:
-	Unreachable("HH:mm:ss is a pattern")
+	unreachable "HH:mm:ss is a pattern"
 }
 
 // Render is the line that every member reads for e.

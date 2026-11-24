@@ -549,7 +549,7 @@ func crashes(e int) bool { ((e % 5) + 5) % 5 == 4 }
 // crashStep is tallyStep, with a defect for each signal crashes names.
 func crashStep(s int, e int) Decision[int, int] {
 	if crashes(e) {
-		Unreachable("an injected defect")
+		unreachable "an injected defect"
 	}
 	tallyStep(s, e)
 }

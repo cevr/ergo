@@ -142,7 +142,7 @@ func Take(client Client, key string, cost int) limits.Grant fails limits.Limited
 		case TakeReply as reply:
 			reply.Value
 		case _:
-			Unreachable("limitsapi: Take was answered with the value of another operation")
+			unreachable "limitsapi: Take was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -164,7 +164,7 @@ func Hold(client Client, key string, cost int) limits.Grant fails limits.Unknown
 		case HoldReply as reply:
 			reply.Value
 		case _:
-			Unreachable("limitsapi: Hold was answered with the value of another operation")
+			unreachable "limitsapi: Hold was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -173,7 +173,7 @@ func Hold(client Client, key string, cost int) limits.Grant fails limits.Unknown
 		case BadCost as failure:
 			return failure.E
 		case _:
-			Unreachable("limitsapi: Hold was answered with a failure outside its row")
+			unreachable "limitsapi: Hold was answered with a failure outside its row"
 		}
 	}
 }
@@ -186,10 +186,10 @@ func Peek(client Client, key string) Option[limits.Level] {
 		case PeekReply as reply:
 			reply.Value
 		case _:
-			Unreachable("limitsapi: Peek was answered with the value of another operation")
+			unreachable "limitsapi: Peek was answered with the value of another operation"
 		}
 	case Rejected:
-		Unreachable("limitsapi: Peek was answered with a failure outside its row")
+		unreachable "limitsapi: Peek was answered with a failure outside its row"
 	}
 }
 
@@ -200,10 +200,10 @@ func Advance(client Client, ms int) {
 		match done.Reply {
 		case AdvanceReply:
 		case _:
-			Unreachable("limitsapi: Advance was answered with the value of another operation")
+			unreachable "limitsapi: Advance was answered with the value of another operation"
 		}
 	case Rejected:
-		Unreachable("limitsapi: Advance was answered with a failure outside its row")
+		unreachable "limitsapi: Advance was answered with a failure outside its row"
 	}
 }
 
@@ -215,10 +215,10 @@ func Buckets(client Client) []string {
 		case BucketsReply as reply:
 			reply.Value
 		case _:
-			Unreachable("limitsapi: Buckets was answered with the value of another operation")
+			unreachable "limitsapi: Buckets was answered with the value of another operation"
 		}
 	case Rejected:
-		Unreachable("limitsapi: Buckets was answered with a failure outside its row")
+		unreachable "limitsapi: Buckets was answered with a failure outside its row"
 	}
 }
 

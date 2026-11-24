@@ -48,7 +48,7 @@ func openf(id int, bad bool, n int, c int) Res fails Bad needs Console {
 
 func openb(id int, bad bool, n int, c int) Res needs Console {
 	if n > c {
-		Unreachable("boom")
+		unreachable "boom"
 	}
 	open(id, bad)
 }
@@ -80,7 +80,7 @@ type Snk { id int, bad bool } implements Sink, Closer
 
 func Close(s Snk) {
 	if s.bad {
-		Unreachable("sink \(s.id)")
+		unreachable "sink \(s.id)"
 	}
 }
 
@@ -122,7 +122,7 @@ func fkey(n int, c int) string fails Bad {
 
 func bkey(n int, c int) string {
 	if n > c {
-		Unreachable("boom")
+		unreachable "boom"
 	}
 	"k"
 }

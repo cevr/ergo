@@ -97,10 +97,10 @@ func Find(client Client, q tools.Query) []tools.Hit {
 		case FindReply as reply:
 			reply.Value
 		case _:
-			Unreachable("toolsapi: Find was answered with the value of another operation")
+			unreachable "toolsapi: Find was answered with the value of another operation"
 		}
 	case Rejected:
-		Unreachable("toolsapi: Find was answered with a failure outside its row")
+		unreachable "toolsapi: Find was answered with a failure outside its row"
 	}
 }
 
@@ -112,10 +112,10 @@ func Count(client Client, word string) int {
 		case CountReply as reply:
 			reply.Value
 		case _:
-			Unreachable("toolsapi: Count was answered with the value of another operation")
+			unreachable "toolsapi: Count was answered with the value of another operation"
 		}
 	case Rejected:
-		Unreachable("toolsapi: Count was answered with a failure outside its row")
+		unreachable "toolsapi: Count was answered with a failure outside its row"
 	}
 }
 

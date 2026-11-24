@@ -389,49 +389,49 @@ func Read(r Request, out Output) codeapi.Outcome {
 		case codeapi.DescribeRequest:
 			let v = rpc.Decode[code.Summary]("value", text) catch {
 			case rpc.Transport as t:
-				Unreachable("the command line answered Describe with a value it cannot read: " + t.Reason)
+				unreachable "the command line answered Describe with a value it cannot read: " + t.Reason
 			}
 			codeapi.Done{Reply: codeapi.DescribeReply{Value: v}}
 		case codeapi.SymbolsRequest:
 			let v = rpc.Decode[code.SymbolPage]("value", text) catch {
 			case rpc.Transport as t:
-				Unreachable("the command line answered Symbols with a value it cannot read: " + t.Reason)
+				unreachable "the command line answered Symbols with a value it cannot read: " + t.Reason
 			}
 			codeapi.Done{Reply: codeapi.SymbolsReply{Value: v}}
 		case codeapi.SymbolRequest:
 			let v = rpc.Decode[code.Decl]("value", text) catch {
 			case rpc.Transport as t:
-				Unreachable("the command line answered Symbol with a value it cannot read: " + t.Reason)
+				unreachable "the command line answered Symbol with a value it cannot read: " + t.Reason
 			}
 			codeapi.Done{Reply: codeapi.SymbolReply{Value: v}}
 		case codeapi.ReferencesRequest:
 			let v = rpc.Decode[code.SitePage]("value", text) catch {
 			case rpc.Transport as t:
-				Unreachable("the command line answered References with a value it cannot read: " + t.Reason)
+				unreachable "the command line answered References with a value it cannot read: " + t.Reason
 			}
 			codeapi.Done{Reply: codeapi.ReferencesReply{Value: v}}
 		case codeapi.CallsRequest:
 			let v = rpc.Decode[code.CallPage]("value", text) catch {
 			case rpc.Transport as t:
-				Unreachable("the command line answered Calls with a value it cannot read: " + t.Reason)
+				unreachable "the command line answered Calls with a value it cannot read: " + t.Reason
 			}
 			codeapi.Done{Reply: codeapi.CallsReply{Value: v}}
 		case codeapi.ApiRequest:
 			let v = rpc.Decode[code.ApiView]("value", text) catch {
 			case rpc.Transport as t:
-				Unreachable("the command line answered Api with a value it cannot read: " + t.Reason)
+				unreachable "the command line answered Api with a value it cannot read: " + t.Reason
 			}
 			codeapi.Done{Reply: codeapi.ApiReply{Value: v}}
 		case codeapi.ReachRequest:
 			let v = rpc.Decode[code.ReachPage]("value", text) catch {
 			case rpc.Transport as t:
-				Unreachable("the command line answered Reach with a value it cannot read: " + t.Reason)
+				unreachable "the command line answered Reach with a value it cannot read: " + t.Reason
 			}
 			codeapi.Done{Reply: codeapi.ReachReply{Value: v}}
 		case codeapi.MachineOfRequest:
 			let v = rpc.Decode[code.MachineView]("value", text) catch {
 			case rpc.Transport as t:
-				Unreachable("the command line answered MachineOf with a value it cannot read: " + t.Reason)
+				unreachable "the command line answered MachineOf with a value it cannot read: " + t.Reason
 			}
 			codeapi.Done{Reply: codeapi.MachineOfReply{Value: v}}
 		}
@@ -440,38 +440,38 @@ func Read(r Request, out Output) codeapi.Outcome {
 		case "NoSymbol":
 			let e = rpc.Decode[code.NoSymbol]("failure", text) catch {
 			case rpc.Transport as t:
-				Unreachable("the command line answered a failure it cannot read: " + t.Reason)
+				unreachable "the command line answered a failure it cannot read: " + t.Reason
 			}
 			codeapi.Rejected{Failure: codeapi.NoSymbol{E: e}}
 		case "Ambiguous":
 			let e = rpc.Decode[code.Ambiguous]("failure", text) catch {
 			case rpc.Transport as t:
-				Unreachable("the command line answered a failure it cannot read: " + t.Reason)
+				unreachable "the command line answered a failure it cannot read: " + t.Reason
 			}
 			codeapi.Rejected{Failure: codeapi.Ambiguous{E: e}}
 		case "NotCallable":
 			let e = rpc.Decode[code.NotCallable]("failure", text) catch {
 			case rpc.Transport as t:
-				Unreachable("the command line answered a failure it cannot read: " + t.Reason)
+				unreachable "the command line answered a failure it cannot read: " + t.Reason
 			}
 			codeapi.Rejected{Failure: codeapi.NotCallable{E: e}}
 		case "NoPackage":
 			let e = rpc.Decode[code.NoPackage]("failure", text) catch {
 			case rpc.Transport as t:
-				Unreachable("the command line answered a failure it cannot read: " + t.Reason)
+				unreachable "the command line answered a failure it cannot read: " + t.Reason
 			}
 			codeapi.Rejected{Failure: codeapi.NoPackage{E: e}}
 		case "NotMachine":
 			let e = rpc.Decode[code.NotMachine]("failure", text) catch {
 			case rpc.Transport as t:
-				Unreachable("the command line answered a failure it cannot read: " + t.Reason)
+				unreachable "the command line answered a failure it cannot read: " + t.Reason
 			}
 			codeapi.Rejected{Failure: codeapi.NotMachine{E: e}}
 		case _:
-			Unreachable("the command line answered a failure no operation has: " + text)
+			unreachable "the command line answered a failure no operation has: " + text
 		}
 	} else {
-		Unreachable("the command line answered status \(out.Code): " + out.Err)
+		unreachable "the command line answered status \(out.Code): " + out.Err
 	}
 }
 

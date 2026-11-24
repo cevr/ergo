@@ -76,7 +76,7 @@ func Begin(f mut Frame, rows []bool, base int) Call {
 // End cuts f to c's mark: c's frame and every frame begun after it go.
 func End(f mut Frame, c Call) {
 	if c.at > f.top {
-		Unreachable("infer: a frame ended twice")
+		unreachable "infer: a frame ended twice"
 	}
 	f.top = c.at
 }

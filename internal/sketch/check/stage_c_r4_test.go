@@ -58,7 +58,7 @@ func TestOneStatementPositionRule(t *testing.T) {
 	const units = "import units\nfunc c(x units.Celsius) units.Celsius { x }\n"
 	const decls = "let W = context {}\ntype E {}\ntype F {}\ntype N[T] int\n" +
 		"func g() int fails E { 1 }\nfunc two() int fails E | F { 2 }\n" +
-		"func i() int { if one { 1 } else { Unreachable(\"i\") } }\nfunc s() string { if one { \"s\" } else { Unreachable(\"s\") } }\nfunc each(f func()) { f() }\nlet one = true\n"
+		"func i() int { if one { 1 } else { unreachable \"i\" } }\nfunc s() string { if one { \"s\" } else { unreachable \"s\" } }\nfunc each(f func()) { f() }\nlet one = true\n"
 	// X is the tail under test; every other tail is a call.
 	bodies := []struct {
 		name, src string

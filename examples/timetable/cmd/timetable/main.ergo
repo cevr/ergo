@@ -76,7 +76,7 @@ let usage = "usage: timetable departures STOP DATE [-now INSTANT] | timetable we
 // instantFormat is -now's form: RFC 3339 to the second.
 let instantFormat = civil.ZonedPattern("yyyy-MM-dd'T'HH:mm:ssXXX") catch {
 case civil.BadPattern:
-	Unreachable("-now's pattern is LDML")
+	unreachable "-now's pattern is LDML"
 }
 
 // dayOf is the text as a date, or exit 2.

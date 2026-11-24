@@ -166,7 +166,7 @@ func ran(d Desk, j Job, ok bool) Decision[Desk, []Entry] fails run.WrongState | 
 		case Done[retry.Order]:
 			try settle(try apply(next, j.Run, run.GiveUp{Stage: j.Stage}))
 		case Stay[retry.Attempt], Emit[retry.Attempt, retry.Order], Tell[retry.Attempt, retry.Order], Ignore, Reject:
-			Unreachable("a failed try either waits or gives up")
+			unreachable "a failed try either waits or gives up"
 		}
 	case run.Unsubmitted, run.Queued, run.Done:
 		try settle(next)
@@ -258,7 +258,7 @@ func Hosted(l Ledger, s Signal) Decision[Ledger, domain.Receipt] fails run.Wrong
 	case Ignore:
 		Ignore
 	case Emit[Desk, []Entry], Tell[Desk, []Entry], Reject, Done[[]Entry]:
-		Unreachable("the desk enters, stays or ignores")
+		unreachable "the desk enters, stays or ignores"
 	}
 }
 

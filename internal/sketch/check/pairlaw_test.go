@@ -95,10 +95,10 @@ func pairLawSource(r *rand.Rand) (string, bool) {
 		fmt.Fprintf(&b, "func NewX(n int) X { %s }\n", ctor)
 	}
 	if r.IntN(2) == 0 {
-		b.WriteString("func ParseX(b []byte) X { Unreachable(\"not run\") }\n")
+		b.WriteString("func ParseX(b []byte) X { unreachable \"not run\" }\n")
 		b.WriteString("func Wire(v X, into []byte) []byte { into }\n")
 	} else {
-		b.WriteString("func ParseX(s string) X { Unreachable(\"not run\") }\n")
+		b.WriteString("func ParseX(s string) X { unreachable \"not run\" }\n")
 		b.WriteString("func Wire(v X) string { \"\" }\n")
 	}
 	src := b.String()

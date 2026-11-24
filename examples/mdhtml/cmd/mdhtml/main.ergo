@@ -99,7 +99,7 @@ func ran(args []string, input string) string {
 	let disk = fstest.NewMemory()
 	disk.WriteFile("notes.md", "# Notes\n\n- *a*\n") catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		Unreachable("a new Memory has the folder .")
+		unreachable "a new Memory has the folder ."
 	}
 	with context { io.Stdout: out, io.Stdin: io.Input{Text: input}, fs.Files: disk } {
 		run(args) catch {

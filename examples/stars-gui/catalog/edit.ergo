@@ -126,7 +126,7 @@ func digits(text string) bool {
 func digitsValue(text string) int {
 	strconv.Atoi(text) catch {
 	case strconv.Malformed, strconv.OutOfRange:
-		Unreachable("number reads only digits")
+		unreachable "number reads only digits"
 	}
 }
 

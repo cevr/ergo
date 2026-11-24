@@ -19,7 +19,7 @@ func TestStdLocateNamesItsOwnFile(t *testing.T) {
 	// a.ergo's declaration spans every offset of b.ergo's Pick.
 	files := map[string]string{
 		"a.ergo": "func Pad(n int) int {\n\tlet a = n + 1\n\tlet b = a + 1\n\tlet c = b + 1\n\tlet d = c + 1\n\td\n}\n",
-		"b.ergo": "func Pick(n int) int {\n\tif n > 1 {\n\t\tUnreachable(\"statement\")\n\t}\n\tn\n}\n",
+		"b.ergo": "func Pick(n int) int {\n\tif n > 1 {\n\t\tunreachable \"statement\"\n\t}\n\tn\n}\n",
 	}
 	var parsed []*syntax.File
 	for _, name := range []string{"a.ergo", "b.ergo"} {

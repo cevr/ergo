@@ -54,11 +54,11 @@ func F(c bool) int8 { H(if c { 1 } else { 2 }) }`, ""},
 	n
 }`, ""},
 		{"void-tail-escapes", `func F(c bool) fails E { if c { G() } }`, ""},
-		{"void-discards-arm", `func N() int { if one { 1 } else { Unreachable("N") } }
-func S() string { if one { "s" } else { Unreachable("S") } }
+		{"void-discards-arm", `func N() int { if one { 1 } else { unreachable "N" } }
+func S() string { if one { "s" } else { unreachable "S" } }
 let one = true
 func F(c bool) { if c { N() } else { S() } }`, ""},
-		{"void-value-arm", `func N() int { if one { 1 } else { Unreachable("N") } }
+		{"void-value-arm", `func N() int { if one { 1 } else { unreachable "N" } }
 let one = true
 func F(c bool) { if c { 1 } else { N() } }`, "S110:8"},
 		{"catch-arm-if", `func F(c bool) int {

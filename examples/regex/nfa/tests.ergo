@@ -29,7 +29,7 @@ test LinesStop {
 		if !yield("cat") {
 			return
 		}
-		Unreachable("Lines pulled after its consumer stopped")
+		unreachable "Lines pulled after its consumer stopped"
 	})
 	for line in c.Lines(source) {
 		assert line == "cat"

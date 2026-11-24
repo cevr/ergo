@@ -68,7 +68,7 @@ func GenerateInline(seed uint64) string {
 	b.WriteString("type Rejected[T] { At T }\n\n")
 	b.WriteString("type Slot[T] { v T, w T, n int }\n\n")
 	b.WriteString("type Holder[T] { r arena.Ref[Slot[T]] }\n\n")
-	b.WriteString("func take[T](ar mut arena.Of[Slot[T]], r arena.Ref[Slot[T]]) Slot[T] {\n\tlet v = ar.Free(r) catch {\n\tcase arena.Stale:\n\t\tUnreachable(\"take of a freed ref\")\n\t}\n\tv\n}\n\n")
+	b.WriteString("func take[T](ar mut arena.Of[Slot[T]], r arena.Ref[Slot[T]]) Slot[T] {\n\tlet v = ar.Free(r) catch {\n\tcase arena.Stale:\n\t\tunreachable \"take of a freed ref\"\n\t}\n\tv\n}\n\n")
 	fmt.Fprintf(&b, "func cycle[T](ar mut arena.Of[Slot[T]], h mut Holder[T], x T, i int) Slot[T] {\n\tlet old = take(ar, h.r)\n\th.r = ar.Put(Slot[T]{v: x, w: old.v, n: old.n + i - %d})\n\told\n}\n\n", 1+n(9))
 	fmt.Fprintf(&b, "func fetch[T](a mut Acc[T], i int) T fails Gone {\n\tif i >= len(a.items) {\n\t\treturn Gone{At: i}\n\t}\n\ta.hits = a.hits + %d\n\ta.items[i]\n}\n\n", 1+n(3))
 	fmt.Fprintf(&b, "func parity(i int) int fails Rejected[int] {\n\tif i %% %d == 0 {\n\t\treturn Rejected[int]{At: i}\n\t}\n\ti * 2\n}\n\n", 2+n(3))
@@ -88,7 +88,7 @@ func GenerateInline(seed uint64) string {
 		if n(2) == 0 {
 			b.WriteString("func deep(a mut Acc[int], i int) int {\n\tlet v = a.at(0)\n\ta.items[i + v * 0]\n}\n\n")
 		} else {
-			b.WriteString("func deep(a mut Acc[int], i int) int {\n\tif i > len(a.items) {\n\t\tUnreachable(\"deep past \\(i)\")\n\t}\n\ta.at(i)\n}\n\n")
+			b.WriteString("func deep(a mut Acc[int], i int) int {\n\tif i > len(a.items) {\n\t\tunreachable \"deep past \\(i)\"\n\t}\n\ta.at(i)\n}\n\n")
 		}
 		b.WriteString("func outer(a mut Acc[int], i int) int {\n\tlet v = deep(a, i)\n\tv + 1\n}\n\n")
 	}

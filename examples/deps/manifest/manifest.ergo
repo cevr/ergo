@@ -156,13 +156,13 @@ func Read(text string) Manifest fails BadLine {
 	}
 	let o = try machines.Run(Reader{}, signals.Append(End)) catch {
 	case machines.Rejected:
-		Unreachable("Step never rejects: a bad line fails BadLine")
+		unreachable "Step never rejects: a bad line fails BadLine"
 	}
 	match o {
 	case machines.Finished[Block, Manifest] as f:
 		f.Output
 	case machines.Running[Block, Manifest]:
-		Unreachable("the last signal is End, and Step ends every End with Done or BadLine")
+		unreachable "the last signal is End, and Step ends every End with Done or BadLine"
 	}
 }
 

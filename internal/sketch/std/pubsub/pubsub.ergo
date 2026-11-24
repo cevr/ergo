@@ -33,7 +33,7 @@ type Subscription[T] { values queue.Queue[T], id int, state sync.Ref[hub[T]] } i
 // would wait for a Take.
 func New[T](capacity int) PubSub[T] {
 	if capacity < 1 {
-		Unreachable("pubsub.New: the capacity is 1 or more")
+		unreachable "pubsub.New: the capacity is 1 or more"
 	}
 	PubSub[T]{state: sync.NewRef[hub[T]](hub[T]{subs: Map[int, queue.Queue[T]]{}, next: 0, ended: false}), capacity: capacity}
 }

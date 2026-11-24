@@ -1880,9 +1880,9 @@ func renderPass(f mut Frame[int], ps []prog, s []int) []Op[int] {
 		for p in ps {
 			render(g, p, st, 0) catch {
 			case Missing:
-				Unreachable("ui laws: a read is drawn only under a boundary")
+				unreachable "ui laws: a read is drawn only under a boundary"
 			case Pending:
-				Unreachable("ui laws: a read is drawn only under a boundary")
+				unreachable "ui laws: a read is drawn only under a boundary"
 			}
 		}
 	}, s)
@@ -3172,7 +3172,7 @@ func Commit[E comparable](f mut Frame[E]) []Op[E] {
 func nodeAt[E](f mut Frame[E], r arena.Ref[node[E]]) node[E] {
 	f.nodes.Get(r) catch {
 	case arena.Stale:
-		Unreachable("ui: the tree holds a freed node")
+		unreachable "ui: the tree holds a freed node"
 	}
 }
 
@@ -3227,7 +3227,7 @@ func kidsOf[E](f mut Frame[E], r arena.Ref[node[E]]) []arena.Ref[node[E]] {
 func change[E](f mut Frame[E], r arena.Ref[node[E]], edit func(n mut node[E])) {
 	f.nodes.Update(r, edit) catch {
 	case arena.Stale:
-		Unreachable("ui: the tree holds a freed node")
+		unreachable "ui: the tree holds a freed node"
 	}
 }
 
@@ -3336,7 +3336,7 @@ func reconcile[E comparable](f mut Frame[E], p int, pr arena.Ref[node[E]]) {
 	for j, s in want {
 		let sp = kidSpec(f, ks, j)
 		if src[j] < 0 && ks.top[j] >= 0 {
-			Unreachable("ui: a kept group's top is not a child of its parent")
+			unreachable "ui: a kept group's top is not a child of its parent"
 		}
 		if src[j] >= 0 {
 			refs = refs.Append(old[src[j]])
@@ -3474,7 +3474,7 @@ func drop[E](f mut Frame[E], r arena.Ref[node[E]]) {
 	}
 	let _ = f.nodes.Free(r) catch {
 	case arena.Stale:
-		Unreachable("ui: the tree holds a freed node")
+		unreachable "ui: the tree holds a freed node"
 	}
 }
 

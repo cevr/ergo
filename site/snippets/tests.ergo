@@ -147,11 +147,11 @@ func tree(extra Map[string, string]) fstest.Memory {
 	for k, v in files {
 		m.MkdirAll(dirOf(k)) catch {
 		case _:
-			Unreachable("a memory tree makes every folder")
+			unreachable "a memory tree makes every folder"
 		}
 		m.WriteFile(k, v) catch {
 		case _:
-			Unreachable("a memory tree writes every file")
+			unreachable "a memory tree writes every file"
 		}
 	}
 	m

@@ -260,7 +260,7 @@ func handed(up queue.Queue[int], gate queue.Queue[int]) Task[int, queue.Closed] 
 		task.Go() {
 			up.Offer(1) catch {
 			case _:
-				Unreachable("up has room")
+				unreachable "up has room"
 			}
 			try gate.Pop()
 		}

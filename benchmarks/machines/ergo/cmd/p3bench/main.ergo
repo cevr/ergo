@@ -65,13 +65,13 @@ func foldS1(n int, sig []charts.Press) int {
 	for _ in 0..n/Chunk {
 		let r = machines.From(m, s, sig) catch {
 		case machines.Rejected:
-			Unreachable("s1 rejects no signal")
+			unreachable "s1 rejects no signal"
 		}
 		match r {
 		case machines.Running[charts.Light, int] as run:
 			s = run.State
 		case machines.Finished[charts.Light, int]:
-			Unreachable("s1 never ends")
+			unreachable "s1 never ends"
 		}
 	}
 	charts.LightProbe(s)
@@ -83,13 +83,13 @@ func foldS2(n int, sig []charts.Inc) int {
 	for _ in 0..n/Chunk {
 		let r = machines.From(m, s, sig) catch {
 		case machines.Rejected:
-			Unreachable("s2 rejects no signal")
+			unreachable "s2 rejects no signal"
 		}
 		match r {
 		case machines.Running[charts.Counter, int] as run:
 			s = run.State
 		case machines.Finished[charts.Counter, int]:
-			Unreachable("s2 never ends")
+			unreachable "s2 never ends"
 		}
 	}
 	s.Count
@@ -101,13 +101,13 @@ func foldS3(n int, sig []charts.Jump) int {
 	for _ in 0..n/Chunk {
 		let r = machines.From(m, s, sig) catch {
 		case machines.Rejected:
-			Unreachable("s3 rejects no signal")
+			unreachable "s3 rejects no signal"
 		}
 		match r {
 		case machines.Running[charts.Tree, int] as run:
 			s = run.State
 		case machines.Finished[charts.Tree, int]:
-			Unreachable("s3 never ends")
+			unreachable "s3 never ends"
 		}
 	}
 	charts.TreeProbe(s)
@@ -119,13 +119,13 @@ func foldS4(n int, sig []charts.Flip) int {
 	for _ in 0..n/Chunk {
 		let r = machines.From(m, s, sig) catch {
 		case machines.Rejected:
-			Unreachable("s4 rejects no signal")
+			unreachable "s4 rejects no signal"
 		}
 		match r {
 		case machines.Running[charts.Both, int] as run:
 			s = run.State
 		case machines.Finished[charts.Both, int]:
-			Unreachable("s4 never ends")
+			unreachable "s4 never ends"
 		}
 	}
 	charts.BothProbe(s)
@@ -169,13 +169,13 @@ func timedS7(n int) int needs time.Clock | Scheduler {
 	let end = duration(int64(n) * 1000000000)
 	let r = machines.RunTimed(charts.S7{}, []machines.Timed[charts.Due]{}, end) catch {
 	case machines.Rejected:
-		Unreachable("s7 rejects no signal")
+		unreachable "s7 rejects no signal"
 	}
 	match r {
 	case machines.Running[charts.Phase, int] as run:
 		charts.PhaseProbe(run.State)
 	case machines.Finished[charts.Phase, int]:
-		Unreachable("s7 never ends")
+		unreachable "s7 never ends"
 	}
 }
 
@@ -185,7 +185,7 @@ func actorS1(n int) int needs Scheduler {
 	for _ in 0..n {
 		let _ = a.Ask(charts.Press) catch {
 		case actor.Stopped:
-			Unreachable("s1 runs until it is stopped")
+			unreachable "s1 runs until it is stopped"
 		}
 	}
 	let s = a.State()

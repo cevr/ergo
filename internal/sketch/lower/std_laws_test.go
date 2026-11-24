@@ -396,7 +396,7 @@ type taskOdd { N int }
 
 func taskEnded(k int, n int) int fails taskOdd {
 	if k == 0 {
-		Unreachable("crash \(n)")
+		unreachable "crash \(n)"
 	}
 	if k == 1 {
 		return taskOdd{N: n}
@@ -412,7 +412,7 @@ func taskCrashed(k int, marks queue.Queue[int]) int {
 			}
 		}
 	}
-	Unreachable("after \(k) actions")
+	unreachable "after \(k) actions"
 }
 
 test TaskDefectIsObservedOnce(n int) {
@@ -463,7 +463,7 @@ test TaskStopOfWaiterStillInterrupts() {
 				0
 			}
 			let _ = task.ExitOf(sleeper)
-			Unreachable("ExitOf returned to a stopped waiter")
+			unreachable "ExitOf returned to a stopped waiter"
 		}
 		for m.Sleepers() == 0 {
 		}

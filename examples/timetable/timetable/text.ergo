@@ -10,25 +10,25 @@ import tz
 // clock is a call's time: "Sun 14 Mar 03:00 ADT".
 let clock = civil.ZonedPattern("EEE d MMM HH:mm zzz") catch {
 case civil.BadPattern:
-	Unreachable("the clock's pattern is LDML")
+	unreachable "the clock's pattern is LDML"
 }
 
 // day is a date: "Sun 14 Mar 2027".
 let day = civil.DatePattern("EEE d MMM yyyy") catch {
 case civil.BadPattern:
-	Unreachable("the day's pattern is LDML")
+	unreachable "the day's pattern is LDML"
 }
 
 // week is an ISO week: "2027-W10".
 let week = civil.DatePattern("YYYY-'W'ww") catch {
 case civil.BadPattern:
-	Unreachable("the week's pattern is LDML")
+	unreachable "the week's pattern is LDML"
 }
 
 // hhmm is a wall time of day: "02:30".
 let hhmm = civil.Pattern("HH:mm") catch {
 case civil.BadPattern:
-	Unreachable("the time's pattern is LDML")
+	unreachable "the time's pattern is LDML"
 }
 
 // ClockText is z on its zone's wall clock.

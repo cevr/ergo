@@ -101,7 +101,7 @@ func Apply[E](m mut Mirror[E], ops []Op[E]) fails BadPatch {
 			for d in x.dropped {
 				let _ = arena.Free(&m.store, d.ref) catch {
 				case arena.Stale:
-					Unreachable("ui: the mirror holds a freed entry")
+					unreachable "ui: the mirror holds a freed entry"
 				}
 			}
 		case _:
@@ -194,7 +194,7 @@ func rollBack[E](m mut Mirror[E], done []undo[E]) {
 			detach(m, refOf(m, entry(m, r).parent), r)
 			let _ = arena.Free(&m.store, r) catch {
 			case arena.Stale:
-				Unreachable("ui: the mirror holds a freed entry")
+				unreachable "ui: the mirror holds a freed entry"
 			}
 			m.refs = m.refs.Delete(x.id)
 		case undoMove[E] as x:
@@ -311,7 +311,7 @@ func edit[E](m mut Mirror[E], r arena.Ref[mirrored[E]], f func(n mut mirrored[E]
 	m.reads = m.reads + 1
 	arena.Update(&m.store, r, f) catch {
 	case arena.Stale:
-		Unreachable("ui: the mirror holds a freed entry")
+		unreachable "ui: the mirror holds a freed entry"
 	}
 }
 
@@ -328,7 +328,7 @@ func refOf[E](m mut Mirror[E], id Id[E]) arena.Ref[mirrored[E]] {
 	case Some[arena.Ref[mirrored[E]]] as r:
 		r.Value
 	case None:
-		Unreachable("ui: a mirror's list names a node it does not hold")
+		unreachable "ui: a mirror's list names a node it does not hold"
 	}
 }
 

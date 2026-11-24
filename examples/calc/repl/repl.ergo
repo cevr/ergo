@@ -25,9 +25,9 @@ func Answer(src string) string fails syntax.Failure | typing.Failure | eval.DivB
 	case eval.DivByZero as d:
 		return d
 	case eval.Stuck as s:
-		Unreachable("a checked expression got stuck: \(s.Reason)")
+		unreachable "a checked expression got stuck: \(s.Reason)"
 	case eval.Unset as u:
-		Unreachable("a checked expression read the unset \(u.Name)")
+		unreachable "a checked expression read the unset \(u.Name)"
 	}
 	"\(ast.Print(o)) = \(eval.Show(v)) : \(ast.TypeName(t))"
 }

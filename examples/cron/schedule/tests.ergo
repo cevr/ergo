@@ -46,7 +46,7 @@ test NextFirings {
 test NextFiringsAcrossClockChanges {
 	let ny = iana.New().Load("America/New_York") catch {
 	case tz.UnknownZone:
-		Unreachable("std's copy has New York")
+		unreachable "std's copy has New York"
 	}
 	assert next("30 2 * * *", "2026-03-07 12:00", ny) == "2026-03-08 03:30 Sun"
 	assert next("30 2 * * *", "2026-03-08 03:30", ny) == "2026-03-09 02:30 Mon"

@@ -37,7 +37,7 @@ func failed(e go.Error) ScreenFailed needs go.Foreign {
 		let st = f.Value.Status()
 		ScreenFailed{Call: callOf(f.Value.Call), Node: f.Value.Node, Status: if st == 0 { None } else { Some{Value: st} }, Why: e.Text, Cause: e}
 	case None:
-		Unreachable("screen returned an error that is no screen.Failure: \(e.Text)")
+		unreachable "screen returned an error that is no screen.Failure: \(e.Text)"
 	}
 }
 
@@ -100,7 +100,7 @@ func callOf(n int) Call {
 	if n == screen.CallClosed {
 		return Closed
 	}
-	Unreachable("screen.Failure names no call \(n)")
+	unreachable "screen.Failure names no call \(n)"
 }
 
 // CallName is the name of a Call, as screen's doc names it.

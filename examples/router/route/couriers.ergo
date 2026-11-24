@@ -27,7 +27,7 @@ func Carried(s Courier, sig Carry) Decision[Courier, Delivered] {
 		g
 	}
 	if m.Body == "crash" {
-		Unreachable("the courier of \(c.Route.Topic) crashed")
+		unreachable "the courier of \(c.Route.Topic) crashed"
 	}
 	Emit[Courier, Delivered]{Next: Open{..c, Sent: c.Sent + 1}, Output: Delivered{Topic: c.Route.Topic, Dest: c.Route.Dest, Body: m.Body}}
 }

@@ -55,7 +55,7 @@ func Release[T comparable](c mut Counted[T], id ID[T]) { ReleaseN(c, id, 1) }
 func ReleaseN[T comparable](c mut Counted[T], id ID[T], n int) {
 	let i = int(id.n)
 	if int(c.counts[i]) < n {
-		Unreachable("dense: Release of an id that no holder holds")
+		unreachable "dense: Release of an id that no holder holds"
 	}
 	c.counts[i] = c.counts[i] - uint32(n)
 	if c.counts[i] == 0 {

@@ -30,7 +30,7 @@ let fresh = context { session.Store: newForLaws() }
 func newForLaws() Store {
 	let p = session.NewPolicy(10ms, 30ms, 100ms) catch {
 	case session.BadPolicy as b:
-		Unreachable(b.Reason)
+		unreachable b.Reason
 	}
 	New(p)
 }

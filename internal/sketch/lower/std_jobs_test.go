@@ -26,13 +26,13 @@ func provider(pick int) jobs.Queue[string] {
 	if ((pick%2)+2)%2 == 0 {
 		return memory.New[string](p) catch {
 		case jobs.BadPolicy:
-			Unreachable("the lease is above zero")
+			unreachable "the lease is above zero"
 		}
 	}
 	let disk = fstest.NewMemory()
 	file.Open(disk, disk, "jobs.log", p, file.Text) catch {
 	case jobs.Failed:
-		Unreachable("an empty disk opens")
+		unreachable "an empty disk opens"
 	}
 }
 

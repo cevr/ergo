@@ -196,5 +196,5 @@ func classMember(g mut source, k Class) string {
 			return ByteText(byte(i))
 		}
 	}
-	Unreachable("Witness of a class that matches no byte")
+	unreachable "Witness of a class that matches no byte"
 }

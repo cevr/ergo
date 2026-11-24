@@ -80,7 +80,7 @@ func Index[K](id ID[K]) int { int(id.n) }
 // next is the id of a store that holds n rows already.
 func next[K](n int) ID[K] {
 	if n >= int(limit) {
-		Unreachable(full)
+		unreachable full
 	}
 	ID[K]{n: uint32(n)}
 }
@@ -136,7 +136,7 @@ func New[T]() Table[T] { Table[T]{rows: []T{}} }
 // only when it grows (SL2b).
 func WithCap[T](n int) Table[T] {
 	if n > int(limit) {
-		Unreachable(full)
+		unreachable full
 	}
 	Table[T]{rows: slices.WithCapacity[T](n)}
 }
@@ -156,7 +156,7 @@ func Put[T](t mut Table[T], v T) ID[T] {
 	// below), so a store with room left is not full: only a Put that grows
 	// the table checks (SL2b).
 	if grows && n >= int(limit) {
-		Unreachable(full)
+		unreachable full
 	}
 	t.rows = t.rows.Append(v)
 	if grows && (room(t.rows) > int(limit) || (n > 1 && room(t.rows) == n+1)) {
@@ -324,7 +324,7 @@ func Rows[T](t Table[T]) []T { t.rows }
 // defect.
 func IDOf[T](t Table[T], i int) ID[T] {
 	if i < 0 || i >= len(t.rows) {
-		Unreachable("dense: IDOf of a position outside the table")
+		unreachable "dense: IDOf of a position outside the table"
 	}
 	ID[T]{n: uint32(i)}
 }
@@ -373,7 +373,7 @@ func Total[K](c Count[K]) int { int(c.n) }
 // Cols need no Table: a Table of a type with no fields still keeps a slice.
 func IDAt[K](c Count[K], i int) ID[K] {
 	if i < 0 || i >= int(c.n) {
-		Unreachable("dense: IDAt of a position outside the count")
+		unreachable "dense: IDAt of a position outside the count"
 	}
 	ID[K]{n: uint32(i)}
 }
@@ -489,7 +489,7 @@ func PutList[E](p mut Pool[E], xs []E) Run[E] {
 		return Run[E]{start: uint32(start), n: uint32(0)}
 	}
 	if start+len(xs) >= int(limit) {
-		Unreachable(full)
+		unreachable full
 	}
 	p.items = slices.AppendAll(p.items, xs)
 	Run[E]{start: uint32(start), n: uint32(len(xs))}
@@ -559,7 +559,7 @@ func Mark[T](s Stack[T]) int { s.top }
 // the stack, no copy. A mark above the top, or below 0, is a defect.
 func Since[T](s Stack[T], m int) []T {
 	if m < 0 || m > s.top {
-		Unreachable("dense: a mark above the stack's top")
+		unreachable "dense: a mark above the stack's top"
 	}
 	s.items[m:s.top]
 }
@@ -569,7 +569,7 @@ func Since[T](s Stack[T], m int) []T {
 // defect.
 func Cut[T](s mut Stack[T], m int) {
 	if m < 0 || m > s.top {
-		Unreachable("dense: a mark above the stack's top")
+		unreachable "dense: a mark above the stack's top"
 	}
 	s.top = m
 }
@@ -579,7 +579,7 @@ func Cut[T](s mut Stack[T], m int) {
 // between.
 func PutSince[E](p mut Pool[E], s mut Stack[E], m int) Run[E] {
 	if m < 0 || m > s.top {
-		Unreachable("dense: a mark above the stack's top")
+		unreachable "dense: a mark above the stack's top"
 	}
 	let r = PutList(p, s.items[m:s.top])
 	s.top = m

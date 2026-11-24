@@ -203,7 +203,7 @@ func scan(p Program, text string) Work {
 	case Done[bool] as out:
 		work.Matched = out.Output
 	case Enter[Scan], Stay[Scan], Emit[Scan, bool], Tell[Scan, bool], Ignore, Reject:
-		Unreachable("Simulation is Done at End")
+		unreachable "Simulation is Done at End"
 	}
 	work
 }

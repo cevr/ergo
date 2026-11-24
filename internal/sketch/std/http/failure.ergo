@@ -24,21 +24,21 @@ func StatusOf(table []FailureStatus, tag string) Option[int] {
 func Failure(table []FailureStatus, body string) Response {
 	let r = json.Open(body, 0, 0) catch {
 	case _:
-		Unreachable("HTTP failure body is not JSON")
+		unreachable "HTTP failure body is not JSON"
 	}
 	r.BeginObject() catch {
 	case _:
-		Unreachable("HTTP failure body is not an object")
+		unreachable "HTTP failure body is not an object"
 	}
 	let tag = r.Tag() catch {
 	case _:
-		Unreachable("HTTP failure body has no tag")
+		unreachable "HTTP failure body has no tag"
 	}
 	let status = match StatusOf(table, tag) {
 	case Some as s:
 		s.Value
 	case None:
-		Unreachable("HTTP failure needs exactly one valid status: " + tag)
+		unreachable "HTTP failure needs exactly one valid status: " + tag
 	}
 	Response{Status: status, Header: []Field{Field{Name: "Content-Type", Value: "application/json"}}, Body: body}
 }

@@ -37,7 +37,7 @@ func TestWireFormShapes(t *testing.T) {
 				valid = a+b == 1
 				if paired {
 					fmt.Fprintln(&src, `func Wire(x A) string { "" }
-func ParseA(s string) A { Unreachable("not run") }`)
+func ParseA(s string) A { unreachable "not run" }`)
 					valid = false
 				}
 			case "WireBare":
@@ -48,7 +48,7 @@ func ParseA(s string) A { Unreachable("not run") }`)
 				valid = model[a] != model[b]
 				if valid && r.IntN(3) == 0 {
 					fmt.Fprintln(&src, `func Wire(x A) string { "" }
-func ParseA(s string) A { Unreachable("not run") }`)
+func ParseA(s string) A { unreachable "not run" }`)
 					valid = false // a pair's kind cannot be inferred from A's field
 				}
 			case "WireNumberText":
@@ -95,10 +95,10 @@ type X { Items Entries }`)
 					switch seed / 8 {
 					case 1:
 						fmt.Fprintln(&src, `func Wire(x Entries) string { "" }
-func ParseEntries(s string) Entries { Unreachable("not run") }`)
+func ParseEntries(s string) Entries { unreachable "not run" }`)
 					case 2:
 						fmt.Fprintln(&src, `func Wire(x Entry) string { "" }
-func ParseEntry(s string) Entry { Unreachable("not run") }`)
+func ParseEntry(s string) Entry { unreachable "not run" }`)
 					default:
 						src.Reset()
 						fmt.Fprintln(&src, `type Label string
@@ -128,7 +128,7 @@ type X { Items []Entry }`)
 			valid = valid && !extra && !caps
 			if valid && !isolated && marker != "WireNumberText" && r.IntN(4) == 0 {
 				fmt.Fprintln(&src, `func Wire(x X) string { "" }
-func ParseX(s string) X { Unreachable("not run") }`)
+func ParseX(s string) X { unreachable "not run" }`)
 				valid = false // the type must declare one representation
 			}
 			fmt.Fprintf(&src, "func WireForm(%s) %s%s { %s }\nfunc keep[T wire](v T) T { v }\nfunc use(v X) X { keep(v) }\n", params, marker, row, body)

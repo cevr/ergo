@@ -252,7 +252,7 @@ func Known(dest string) bool { dest == "disk" || dest == "socket" || dest == "st
 func Check(d Directory, t route.Table, change route.Change) route.Table fails route.Unknown {
 	let crash = sync.Modify(d.armed, func(b bool) (bool, bool) { (b, false) })
 	if crash {
-		Unreachable("the registry dropped the call")
+		unreachable "the registry dropped the call"
 	}
 	match change {
 	case route.Add as a:

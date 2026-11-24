@@ -526,12 +526,12 @@ func setWithMembers() Set[setFailed] {
 			blocked.Await()
 		}) catch {
 		case Closed:
-			Unreachable("a fresh Set refused a member")
+			unreachable "a fresh Set refused a member"
 		}
 		ready.Await()
 	}
 	if s.Len() != 2 {
-		Unreachable("the law needs two live members")
+		unreachable "the law needs two live members"
 	}
 	s
 }
@@ -633,7 +633,7 @@ law RestartRunsAgain(n int) {
 	Go(set, func() {
 		let r = sync.Modify(runs, func(v int) (int, int) { (v + 1, v + 1) })
 		if r <= limit {
-			Unreachable("a defect the Set restarts")
+			unreachable "a defect the Set restarts"
 		}
 	}) catch {
 	case Closed:

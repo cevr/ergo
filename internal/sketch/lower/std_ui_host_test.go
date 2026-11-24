@@ -529,9 +529,9 @@ func pass(f mut ui.Frame[int], ps []prog, s []int) []ui.Op[int] {
 		for p in ps {
 			render(g, p, st, 0) catch {
 			case Missing:
-				Unreachable("ui laws: a read is drawn only under a boundary")
+				unreachable "ui laws: a read is drawn only under a boundary"
 			case ui.Pending:
-				Unreachable("ui laws: a read is drawn only under a boundary")
+				unreachable "ui laws: a read is drawn only under a boundary"
 			}
 		}
 	}, s)
@@ -2406,7 +2406,7 @@ type Boom { N int }
 
 func crashStep(s int, e int) Decision[int, int] fails Boom {
 	if e == 1 {
-		Unreachable("crash app: a defect, on purpose")
+		unreachable "crash app: a defect, on purpose"
 	}
 	if e == 2 {
 		return Boom{N: s}
@@ -2591,7 +2591,7 @@ func reloadInitial(seed int, defect bool, m time.Manual) bool needs Scheduler {
 
 func workCrashStep(s int, e int) Decision[int, int] fails Boom {
 	if e == 1 {
-		Unreachable("crash app: a defect, on purpose")
+		unreachable "crash app: a defect, on purpose"
 	}
 	if e == 5 {
 		return Enter[int]{Next: -1}
@@ -2609,7 +2609,7 @@ func workCrashWork(gate queue.Queue[int]) func(s int) Option[func(send func(e in
 			case queue.Closed:
 				return
 			}
-			Unreachable("crash app: a defect of the work, on purpose")
+			unreachable "crash app: a defect of the work, on purpose"
 		}}
 	}
 }
@@ -3031,7 +3031,7 @@ func foundId[S, D, F](h mut ui.TestHost[S, int, D, F], label string) ui.Id[int] 
 	case Some[ui.Id[int]] as id:
 		id.Value
 	case None:
-		Unreachable("ui laws: no node \(label)")
+		unreachable "ui laws: no node \(label)"
 	}
 }
 

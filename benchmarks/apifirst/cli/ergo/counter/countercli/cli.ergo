@@ -174,13 +174,13 @@ func Read(r Request, out Output) counterapi.Outcome {
 		case counterapi.AddRequest:
 			let v = rpc.Decode[int]("value", text) catch {
 			case rpc.Transport as t:
-				Unreachable("the command line answered Add with a value it cannot read: " + t.Reason)
+				unreachable "the command line answered Add with a value it cannot read: " + t.Reason
 			}
 			counterapi.Done{Reply: counterapi.AddReply{Value: v}}
 		case counterapi.GetRequest:
 			let v = rpc.Decode[int]("value", text) catch {
 			case rpc.Transport as t:
-				Unreachable("the command line answered Get with a value it cannot read: " + t.Reason)
+				unreachable "the command line answered Get with a value it cannot read: " + t.Reason
 			}
 			counterapi.Done{Reply: counterapi.GetReply{Value: v}}
 		}
@@ -189,20 +189,20 @@ func Read(r Request, out Output) counterapi.Outcome {
 		case "Negative":
 			let e = rpc.Decode[counter.Negative]("failure", text) catch {
 			case rpc.Transport as t:
-				Unreachable("the command line answered a failure it cannot read: " + t.Reason)
+				unreachable "the command line answered a failure it cannot read: " + t.Reason
 			}
 			counterapi.Rejected{Failure: counterapi.Negative{E: e}}
 		case "Unknown":
 			let e = rpc.Decode[counter.Unknown]("failure", text) catch {
 			case rpc.Transport as t:
-				Unreachable("the command line answered a failure it cannot read: " + t.Reason)
+				unreachable "the command line answered a failure it cannot read: " + t.Reason
 			}
 			counterapi.Rejected{Failure: counterapi.Unknown{E: e}}
 		case _:
-			Unreachable("the command line answered a failure no operation has: " + text)
+			unreachable "the command line answered a failure no operation has: " + text
 		}
 	} else {
-		Unreachable("the command line answered status \(out.Code): " + out.Err)
+		unreachable "the command line answered status \(out.Code): " + out.Err
 	}
 }
 

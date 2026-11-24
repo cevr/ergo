@@ -127,7 +127,7 @@ func main() needs Console {
 		let again = tasks.NewSet(tasks.Restart{Limit: 2})
 		tasks.Go(again, func() {
 			if sync.Modify(runs, func(v int) (int, int) { (v + 1, v + 1) }) <= 2 {
-				Unreachable("restart me")
+				unreachable "restart me"
 			}
 		}) catch {
 		case tasks.Closed:

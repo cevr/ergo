@@ -59,7 +59,7 @@ law SessionCrashFollowsTheEnd(n int) {
 // work defects once the law releases it.
 func workCrashStep(s int, e int) Decision[int, int] fails Boom {
 	if e == 1 {
-		Unreachable("crash app: a defect, on purpose")
+		unreachable "crash app: a defect, on purpose"
 	}
 	if e == 5 {
 		return Enter[int]{Next: -1}
@@ -77,7 +77,7 @@ func workCrashWork(gate queue.Queue[int]) func(s int) Option[func(send func(e in
 			case queue.Closed:
 				return
 			}
-			Unreachable("crash app: a defect of the work, on purpose")
+			unreachable "crash app: a defect of the work, on purpose"
 		}}
 	}
 }

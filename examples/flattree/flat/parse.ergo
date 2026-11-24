@@ -233,7 +233,7 @@ func lastRead(r reader) dense.ID[Node] {
 	case Some[dense.ID[Node]] as id:
 		id.Value
 	case None:
-		Unreachable("flat: no value was read")
+		unreachable "flat: no value was read"
 	}
 }
 

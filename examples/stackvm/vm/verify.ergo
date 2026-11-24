@@ -470,7 +470,7 @@ func execFlat(code []Instr, fuel int) Result fails Trap {
 				}
 			}
 		case Call, Ret:
-			Unreachable("Exec runs a program with a call on execCalls")
+			unreachable "Exec runs a program with a call on execCalls"
 		case Print:
 			sp -= 1
 			printed = printed.Append(stack[sp&63])

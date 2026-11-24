@@ -11,7 +11,7 @@ let Monday = civil.Weeks{First: time.Monday}
 func WeekOf(d civil.Date) civil.Span {
 	civil.NewSpan(civil.StartOf(d, Monday), civil.EndOf(d, Monday)) catch {
 	case civil.Reversed:
-		Unreachable("a week starts on or before its end")
+		unreachable "a week starts on or before its end"
 	}
 }
 
@@ -22,7 +22,7 @@ func Weeks(from civil.Date, n int) Seq[civil.Span] {
 	let last = civil.EndOf(civil.AddWeeks(from, n-1), Monday)
 	let all = civil.NewSpan(first, last) catch {
 	case civil.Reversed:
-		Unreachable("n is at least 1")
+		unreachable "n is at least 1"
 	}
 	civil.Split(all, Monday)
 }

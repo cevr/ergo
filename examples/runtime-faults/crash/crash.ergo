@@ -17,7 +17,7 @@ type Signal = ClickedCrash{} | ClickedReload{}
 // crash. A Reload never reaches it: while the crash view shows, the
 // session takes the crash view's signal as the reload (ui.StartApp).
 func Step(s Calm, e Signal) Decision[Calm, Never] {
-	Unreachable("This is a simulated crash!")
+	unreachable "This is a simulated crash!"
 }
 
 // App is the crash app as a machine. It starts Calm.

@@ -103,14 +103,14 @@ func Add(client Client, entry counter.Entry) int fails counter.Negative {
 		case AddReply as reply:
 			reply.Value
 		case _:
-			Unreachable("counterapi: Add was answered with the value of another operation")
+			unreachable "counterapi: Add was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
 		case Negative as failure:
 			return failure.E
 		case _:
-			Unreachable("counterapi: Add was answered with a failure outside its row")
+			unreachable "counterapi: Add was answered with a failure outside its row"
 		}
 	}
 }
@@ -123,14 +123,14 @@ func Get(client Client, key string) int fails counter.Unknown {
 		case GetReply as reply:
 			reply.Value
 		case _:
-			Unreachable("counterapi: Get was answered with the value of another operation")
+			unreachable "counterapi: Get was answered with the value of another operation"
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
 		case Unknown as failure:
 			return failure.E
 		case _:
-			Unreachable("counterapi: Get was answered with a failure outside its row")
+			unreachable "counterapi: Get was answered with a failure outside its row"
 		}
 	}
 }

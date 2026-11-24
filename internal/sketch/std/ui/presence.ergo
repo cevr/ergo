@@ -55,7 +55,7 @@ func Presence[E, F, R, T](f mut Frame[E], xs []T, key func(x T) Key, dur duratio
 		old = p.Items
 		fresh = p.Fresh
 	case _:
-		Unreachable("ui: a presence cell holds its rows")
+		unreachable "ui: a presence cell holds its rows"
 	}
 	let cellIndex = f.ncells - 1
 	let _ = where

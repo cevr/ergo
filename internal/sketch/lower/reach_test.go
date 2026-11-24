@@ -78,7 +78,7 @@ type Loop machine[St, Sig] {
 func main() needs Console {
 	let o = machines.Run(Loop{}, []Sig{Tick, Tick}) catch {
 	case machines.Rejected:
-		Unreachable("step never rejects")
+		unreachable "step never rejects"
 	}
 	match o {
 	case machines.Finished[St, int]:

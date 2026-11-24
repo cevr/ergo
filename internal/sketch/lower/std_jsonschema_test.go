@@ -25,7 +25,7 @@ func parsed(text string) jsonschema.Schema {
 func nothing() jsonschema.Schema {
 	jsonschema.Parse("false") catch {
 	case jsonschema.Invalid:
-		Unreachable("false is a schema")
+		unreachable "false is a schema"
 	}
 }
 

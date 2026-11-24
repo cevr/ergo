@@ -269,7 +269,7 @@ func isRequired(f Flag) bool {
 func validateFlags(flags []Flag) {
 	match doubled(flags) {
 	case Some[string] as d:
-		Unreachable("flag: a flag spelling is declared twice: " + d.Value)
+		unreachable "flag: a flag spelling is declared twice: " + d.Value
 	case None:
 	}
 }

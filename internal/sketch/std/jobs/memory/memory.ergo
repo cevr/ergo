@@ -35,7 +35,7 @@ func EnqueueAt[J](q Queue[J], job J, at time.Time) int fails jobs.Failed {
 	case jobs.Enqueued as e:
 		e.ID
 	case _:
-		Unreachable("an enqueue is Enqueued")
+		unreachable "an enqueue is Enqueued"
 	}
 }
 
@@ -45,7 +45,7 @@ func ReserveAt[J](q Queue[J], now time.Time) Option[jobs.Lease[J]] fails jobs.Fa
 	case jobs.Reserved[J] as r:
 		r.Lease
 	case _:
-		Unreachable("a reserve is Reserved")
+		unreachable "a reserve is Reserved"
 	}
 }
 
