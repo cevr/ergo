@@ -1,16 +1,6 @@
-// Package api is the root of the compiler's linked package
-// (internal/linked/compiler): Go calls its exported functions. Every entry
-// is pure. An entry parses with compiler/syntax, runs the formatter and
-// turns its typed outcome into text a Go caller reads. It makes no layout
-// decision. Only the source and the text cross to Go.
-
 import compiler/format
 import strings
 
-// FormatSource lays out src: "ok\n" and the text, "syntax <code>
-// <len>:<message> <offset> <length> <line> <column>\n" for a source that
-// does not parse, or "limit <n>\n" for a positive limit below the text's
-// size.
 func FormatSource(src string, limit int) string {
 	let text = format.Source(src, limit) catch {
 	case format.SyntaxFailure as f:
@@ -21,8 +11,6 @@ func FormatSource(src string, limit int) string {
 	"ok\n" + text
 }
 
-// FormatWork is the formatter's work counter on src (format.Printed's
-// Walks), or -1 for a source that does not parse.
 func FormatWork(src string) int {
 	let r = format.Print(src, 0) catch {
 	case format.SyntaxFailure:
@@ -33,15 +21,8 @@ func FormatWork(src string) int {
 	r.Walks
 }
 
-// Laws is format.CheckLaws on src: "ok\n" or the broken laws.
 func Laws(src string) string { format.CheckLaws(src) }
 
-// Steps drives the layout state by an encoded command list and renders it:
-// "ok <built>\n" and the text, "limit <n> built <bytes>\n", or "bad <offset>\n"
-// for a list it cannot read. Each command is one letter: s Space,
-// n Newline, b NoBlank, e0 or e1 Emit (with the source's blank line),
-// w<len>:<text> Write, p<len>:<text> Put, | Separator, i<n>; Indent,
-// t<n>; SetIndent, l EndLine.
 func Steps(commands string, limit int) string {
 	let list = readCommands(commands) catch {
 	case BadCommand as b:
@@ -54,7 +35,6 @@ func Steps(commands string, limit int) string {
 	"ok \(r.Built)\n" + r.Text
 }
 
-// BadCommand is a command list Steps cannot read, at a byte.
 type BadCommand { At int }
 
 func readCommands(w string) []format.Command fails BadCommand {
@@ -103,8 +83,6 @@ func readCommands(w string) []format.Command fails BadCommand {
 	out
 }
 
-// decimalAt reads an optionally negative decimal at at, ended by stop: its
-// value and the offset after stop.
 func decimalAt(w string, at int, stop byte) (int, int) fails BadCommand {
 	let mut i = at
 	let negative = i < len(w) && w[i] == '-'

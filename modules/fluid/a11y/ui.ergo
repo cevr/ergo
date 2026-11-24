@@ -1,10 +1,6 @@
 import ergo.dev/fluid/part
 import ui
 
-// OfUI is the access tree of what a frame holds after a pass: each node as std ui reads it
-// (ui.Access: a Semantic node's declared role, name and states; a Text's value; a live
-// region's text), with layout containers spliced and adjacent text joined as Of does. ui carries
-// no keys, relations or reach, so OfUI's tree is compared with Narrow(Of(tree)).
 func OfUI[E](f mut ui.Frame[E]) Tree {
 	Tree{..box(part.Generic), Kids: joined(uiKids[E](f, ui.Root(f)))}
 }
@@ -19,7 +15,6 @@ func uiKids[E](f mut ui.Frame[E], id ui.Id[E]) []Tree {
 	out
 }
 
-// uiNode is what one ui node offers a reader.
 func uiNode[E](f mut ui.Frame[E], id ui.Id[E]) []Tree {
 	let kids = joined(uiKids[E](f, id))
 	match ui.NodeOf(f, id) {
@@ -45,7 +40,6 @@ func uiNode[E](f mut ui.Frame[E], id ui.Id[E]) []Tree {
 	}
 }
 
-// statesOfUI is the states a ui.Access carries, as part states.
 func statesOfUI(a ui.Access) []part.State {
 	let mut out = []part.State{}
 	if a.Disabled {
@@ -80,7 +74,6 @@ func statesOfUI(a ui.Access) []part.State {
 	out
 }
 
-// UIRole is the ui role of a part role, None for a role ui does not carry yet (UG2).
 func UIRole(r part.Role) Option[ui.Role] {
 	match r {
 	case part.Generic:
@@ -132,7 +125,6 @@ func UIRole(r part.Role) Option[ui.Role] {
 	}
 }
 
-// roleOfUI is the part role of a ui role (and a heading's level).
 func roleOfUI(r ui.Role, level Option[int]) part.Role {
 	match r {
 	case ui.Button:
@@ -221,9 +213,6 @@ func roleOfUI(r ui.Role, level Option[int]) part.Role {
 	}
 }
 
-// Narrow is t as far as std ui carries it: no keys, relations or reach, and only the states ui
-// has (disabled, busy, invalid, checked on or off, selected, expanded, pressed); a node left
-// stating nothing is spliced again.
 func Narrow(t Tree) Tree { Tree{..box(part.Generic), Kids: narrowKids(t.Kids)} }
 
 func narrowKids(ts []Tree) []Tree {

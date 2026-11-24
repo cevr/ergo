@@ -1,10 +1,3 @@
-// Handler: S3's REST protocol in front of a Memory, as much of it as the
-// four operations use. It reads a request the way S3 does (the bucket and
-// key from the escaped path, a greedy key's "/" kept; x-amz-meta-*,
-// Content-Type and x-amz-storage-class from the headers) and writes the
-// answer S3 writes: the object's headers, a 204 for a delete, and an
-// <Error> body (none for a HEAD) for a failure.
-
 import github.com/cevr/ergo/modules/aws/aws
 import github.com/cevr/ergo/modules/aws/s3
 import http
@@ -15,7 +8,6 @@ import url
 
 let httpDate = time.Custom{Text: "Mon, 02 Jan 2006 15:04:05 GMT"}
 
-// Handler is m served as S3's REST API: give it to http.InMemory.
 func Handler(m Memory) func(http.Request) http.Response needs http.Streaming {
 	func(r http.Request) http.Response needs http.Streaming { answer(m, r) }
 }
@@ -82,8 +74,6 @@ func answer(m Memory, r http.Request) http.Response {
 	failure(r.Method, 405, "MethodNotAllowed", "The specified method is not allowed against this resource.", "")
 }
 
-// target is the bucket and key of an escaped path /bucket/key..., each
-// segment decoded.
 func target(raw string) (string, string) fails url.Malformed {
 	let parts = strings.SplitN(strings.TrimPrefix(raw, "/"), "/", 2)
 	let bucket = try url.PathUnescape(parts[0])
@@ -131,8 +121,6 @@ func objectHeader(modified Option[time.Time], length Option[int], tag Option[str
 	aws.PutPrefixed(h, "x-amz-meta-", meta)
 }
 
-// failure is S3's error answer: <Error> with code, message and the extra
-// elements, and no body for a HEAD.
 func failure(method string, status int, code string, message string, extra string) http.Response {
 	let body = if method == "HEAD" { "" } else { "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Error><Code>\(escape(code))</Code><Message>\(escape(message))</Message>\(extra)</Error>" }
 	http.Response{Status: status, Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/xml"}}, Body: body}
@@ -140,7 +128,6 @@ func failure(method string, status int, code string, message string, extra strin
 
 func escape(s string) string { strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(s, "&", "&amp;"), "<", "&lt;"), ">", "&gt;") }
 
-// classOf is the storage class a header names, as far as the fake reads one.
 func classOf(text string) s3.StorageClass {
 	let mut c s3.StorageClass = s3.StorageClassOther{Value: text}
 	if text == "GLACIER" {
@@ -151,12 +138,6 @@ func classOf(text string) s3.StorageClass {
 	c
 }
 
-// ApiIsTheFake: the generated Api over http.InMemory(Handler(fake))
-// answers each drawn call as a fake of its own answers it: the same
-// output, the same failure (each of the operations' errors is drawn:
-// NotFound, NoSuchKey, InvalidObjectState), the same body. It checks the
-// client's request builder and response reader against the fake's
-// meaning, with no network.
 law ApiIsTheFake(steps []int, bodies []string, notes []string) {
 	let fake = NewMemory()
 	let api = s3.New(http.InMemory(Handler(NewMemory())), aws.Unsigned)

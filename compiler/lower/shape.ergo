@@ -5,9 +5,6 @@ import dense
 import strconv
 import strings
 
-// shapeGo spells the admitted value shapes. Names in the root are bare;
-// imported Ergo declarations use their defining package's joined name.
-// Unsupported types do not acquire a spelling.
 func shapeGo(st fnb, t dense.ID[store.TKey]) string {
 	shapeWithin(st, t, shapeTrail{seen: []shapeVisit{}, deps: shapeDeps(st)})
 }
@@ -32,8 +29,6 @@ func shapeWithin(st fnb, t dense.ID[store.TKey], trail shapeTrail) string {
 	if kind == store.KMap {
 		let kv = store.OperandsOf(st.s, t)
 		let key = shapeWithin(st, kv[0], trail)
-		// intMap's integer-key decision is program-wide and may change
-		// after a refused body. Basic non-integer keys are always native.
 		if key == "" || nativeMapKey(st, kv[0]) == false {
 			return ""
 		}
@@ -47,7 +42,6 @@ func shapeWithin(st fnb, t dense.ID[store.TKey], trail shapeTrail) string {
 		case Some{Value: rec}:
 			return recordShape(owner, named, rec.fields, rec.typ, trail)
 		case None:
-			// UNION owns which named declarations and layouts it describes.
 			return unionGo(owner, named)
 		}
 	case None:
@@ -72,8 +66,6 @@ func nativeMapKey(st fnb, t dense.ID[store.TKey]) bool {
 	basic == "bool" || basic == "string" || basic == "float32" || basic == "float64"
 }
 
-// A stopped shape can identify the exact missing declaration needed by
-// the walker. Other refusals still use the caller's ordinary type cause.
 func shapeIssue(st fnb, t dense.ID[store.TKey], trail shapeTrail) string {
 	let visit = shapeVisit{owner: st.alias, t: t}
 	for id in trail.seen {
@@ -128,10 +120,6 @@ func fieldShapeIssue(st fnb, fields []expr.Field, trail shapeTrail) string {
 }
 
 func recordShape(st fnb, t dense.ID[store.TKey], fields []expr.Field, gt string, trail shapeTrail) string {
-	// By declaration identity, not spelling. The Go admit walk similarly
-	// visits a declaration once (e.g. a record containing a slice of itself).
-	// The joined alias is an injective package key within this walk;
-	// store.PathOf can be "main" for several checked manifest packages.
 	let visit = shapeVisit{owner: st.alias, t: t}
 	for id in trail.seen {
 		if id.owner == visit.owner && id.t == visit.t {
@@ -147,8 +135,6 @@ func recordShape(st fnb, t dense.ID[store.TKey], fields []expr.Field, gt string,
 	gt
 }
 
-// ordinaryRecord is a declaration query, not value admission. In particular
-// the leading parameter's receiver role does not depend on its field types.
 func ordinaryRecord(st fnb, t dense.ID[store.TKey]) int {
 	if store.KindOfType(st.s, t) != store.KNamed {
 		return -1
@@ -162,7 +148,6 @@ func ordinaryRecord(st fnb, t dense.ID[store.TKey]) int {
 	-1
 }
 
-// Retain the original boundary on fields that can have special Go names.
 func ordinaryFieldName(name string) bool {
 	name != "Error" && !strings.HasSuffix(name, "_") && !goKeyword(name)
 }

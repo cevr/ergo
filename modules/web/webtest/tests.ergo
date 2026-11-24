@@ -1,8 +1,3 @@
-// The fixture site (SSR WEB1): three routes (a home page, a note by its
-// slug, an about page), a loader that reads each note from a file
-// (needs fs.Files), a failure with its status, and a 404 page, asked
-// through Get, Head and Post.
-
 import fs
 import fstest
 import github.com/cevr/ergo/modules/web
@@ -16,7 +11,6 @@ type note { Slug string }
 type about {}
 type route = home | note | about
 
-// missing is the one failure: a slug with no note.
 type missing { Slug string }
 
 type routes {} implements web.Routes[route]
@@ -32,8 +26,6 @@ func Href(_ routes, r route) ui.URL {
 	}
 }
 
-// Parse reads "/notes" as the note of the empty slug, which is where
-// Href puts it: Segments skips the empty segment.
 func Parse(_ routes, u ui.URL) Option[route] {
 	let s = ui.Segments(u)
 	if len(s) == 0 {

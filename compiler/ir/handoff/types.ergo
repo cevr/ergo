@@ -56,9 +56,6 @@ law ByValueCyclesAreRefused(seed uint32) {
 	refuses(editWord(p, ir.HTypes, Rows(p, ir.HTypes)-1, 0, ir.HTArray), ir.HTypes)
 }
 
-// Walk the direct storage edges. Pointer, slice, function, map, interface
-// and constraint references do not embed their child values. The backend
-// still checks layout after substitution at a generic application.
 func embeds(p Image, i int) uint32 {
 	let k = word(p, ir.HTypes, i, 0)
 	if k == ir.HTRecord { return word(p, ir.HTypes, i, 3) }

@@ -5,9 +5,6 @@ import compiler/syntax
 import dense
 import strings
 
-// The unit caller has just this statement. A checked fixed receiver
-// address is its only operand; target and transform decisions are made
-// before CONTROL opens the IR body.
 func planBorrowInvoke(st fnb, x dense.ID[syntax.Node], ce syntax.CallExpr, formals int) Option[borrowInvoke] fails Unported {
 	if dense.Unpack(ce.Trailing) != None || syntax.Len(ce.Args) != 0 {
 		return None
@@ -71,9 +68,6 @@ func borrowedUnitName(st fnb, target expr.Fn, record dense.ID[store.TKey]) strin
 	name
 }
 
-// A sole scalar store opens no frame and has no calls; the leaf never
-// passes inlineRule for a nonboxed result. A unit method has no result
-// to discard, no table domain, and a method call does not merge.
 func borrowedUnitBody(st fnb, target expr.Fn, p syntax.Parsed) fails Unported {
 	let body = match dense.Unpack(target.Body) {
 	case Some{Value: b}:

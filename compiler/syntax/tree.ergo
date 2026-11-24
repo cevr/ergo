@@ -1,12 +1,8 @@
 import dense
 import slices
 
-// Node is the row tag of syntax nodes.
 type Node {}
 
-// The node kinds: one per node of the Go parser's tree
-// (internal/sketch/syntax/ast.go), but TypeGuard, which the view makes from
-// a match's subject.
 let KFile = uint8(1)
 let KImportDecl = uint8(2)
 let KImportSpec = uint8(3)
@@ -69,21 +65,8 @@ let KTypeSwitchStmt = uint8(60)
 let KForStmt = uint8(61)
 let KRangeStmt = uint8(62)
 let KAssertStmt = uint8(63)
-// KSkipStmt is `skip "reason"`: tok is skip, a the reason's token.
 let KSkipStmt = uint8(64)
 
-// Tree is the syntax tree of one file as rows (self-layout plan §2.2): a
-// kind, a main token and two operand words per node, 13 bytes, and one
-// pool of words, extra, for the lists and the operands of nodes that need
-// more than two. A node's row comes after its children's, and the file is
-// the last row. What a and b mean is fixed by the kind; only View and Put
-// read and write them.
-//
-// The row columns keep their length apart from their slices (n), extra is
-// as long as its words (ne), so a record moves to it in one append; a
-// checkpoint is three lengths and a rewind cuts them with no copy; stack
-// is the scratch stack a list is built on (push its items, then move them
-// to extra at once), and Put encodes on it too.
 type Tree {
 	ids   dense.Count[Node],
 	n     int,
@@ -97,7 +80,6 @@ type Tree {
 	top   int,
 }
 
-// NewTree is an empty tree with room for rows rows and words extra words.
 func NewTree(rows int, words int) Tree {
 	Tree{
 		ids:   dense.NewCount[Node](),
@@ -113,22 +95,16 @@ func NewTree(rows int, words int) Tree {
 	}
 }
 
-// NumNodes is the number of rows.
 func NumNodes(t Tree) int { t.n }
 
-// NodeAt is the id of the row at index i.
 func NodeAt(t Tree, i int) dense.ID[Node] { dense.IDAt(t.ids, i) }
 
-// Root is the last row: the file.
 func Root(t Tree) dense.ID[Node] { dense.IDAt(t.ids, t.n-1) }
 
-// KindOf is the kind of node id.
 func KindOf(t Tree, id dense.ID[Node]) uint8 { uint8(t.kind[dense.Index(id)]) }
 
-// ExtraWords is the number of words in the extra pool.
 func ExtraWords(t Tree) int { t.ne }
 
-// row appends a row and returns its index.
 func row(t mut Tree, kind uint8, tok uint32, a uint32, b uint32) uint32 {
 	let i = t.n
 	if i >= len(t.kind) {
@@ -145,8 +121,6 @@ func row(t mut Tree, kind uint8, tok uint32, a uint32, b uint32) uint32 {
 	uint32(i)
 }
 
-// The row columns are as long as their room, so a write is a store: a row
-// past the room doubles it (the tree keeps its lengths in n, ne and top).
 func zeros32(n int) []uint32 { slices.Repeat([]uint32{uint32(0)}, n) }
 
 func growRows(t mut Tree) {
@@ -157,7 +131,6 @@ func growRows(t mut Tree) {
 	t.b = slices.AppendAll(t.b, zeros32(n))
 }
 
-// push puts w on the scratch stack.
 func pushW(t mut Tree, w uint32) {
 	if t.top >= len(t.stack) {
 		growStack(t)
@@ -166,16 +139,10 @@ func pushW(t mut Tree, w uint32) {
 	t.top = t.top + 1
 }
 
-// growStack doubles the scratch stack, out of pushW so Go inlines pushW
-// (capstone S2f).
 func growStack(t mut Tree) { t.stack = slices.AppendAll(t.stack, zeros32(len(t.stack))) }
 
-// mark is the stack's height, where a list starts.
 func mark(t Tree) int { t.top }
 
-// rec appends a row whose record is the stack's words from m on: they move
-// to extra, a is where they start and b how many they are, and the stack
-// is cut back to m.
 func rec(t mut Tree, kind uint8, tok uint32, m int) uint32 {
 	let start = t.ne
 	let count = t.top - m
@@ -190,11 +157,8 @@ func putExtra(t mut Tree, w uint32) {
 	t.ne = t.ne + 1
 }
 
-// cutStack drops the stack's words from m on.
 func cutStack(t mut Tree, m int) { t.top = m }
 
-// Checkpoint is a tree's three lengths: a rewind to it cuts what was put
-// after it.
 type Checkpoint { n int, ne int, top int }
 
 func checkpoint(t Tree) Checkpoint { Checkpoint{n: t.n, ne: t.ne, top: t.top} }
@@ -206,8 +170,6 @@ func rewind(t mut Tree, c Checkpoint) {
 	t.top = c.top
 }
 
-// dropLast removes the last row and its record, which the caller knows
-// ends extra.
 func dropLast(t mut Tree) {
 	let i = t.n - 1
 	if t.b[i] > uint32(0) && int(t.a[i])+int(t.b[i]) == t.ne && recorded(uint8(t.kind[i])) {
@@ -217,7 +179,6 @@ func dropLast(t mut Tree) {
 	t.n = i
 }
 
-// rowA, rowB and rowTok are the words of row i.
 func rowA(t Tree, i uint32) uint32 { t.a[int(i)] }
 
 func rowB(t Tree, i uint32) uint32 { t.b[int(i)] }
@@ -226,16 +187,12 @@ func rowTok(t Tree, i uint32) uint32 { t.tok[int(i)] }
 
 func rowKind(t Tree, i uint32) uint8 { uint8(t.kind[int(i)]) }
 
-// fixed is word k of the f fixed words that end row i's record.
 func fixed(t Tree, i uint32, f int, k int) uint32 { t.extra[int(t.a[int(i)])+int(t.b[int(i)])-f+k] }
 
-// setFixed sets word k of the f fixed words that end row i's record.
 func setFixed(t mut Tree, i uint32, f int, k int, w uint32) { t.extra[int(t.a[int(i)])+int(t.b[int(i)])-f+k] = w }
 
-// item is item j of row i's record.
 func item(t Tree, i uint32, j int) uint32 { t.extra[int(t.a[int(i)])+j] }
 
-// recorded reports a kind whose a and b are a record in extra.
 func recorded(k uint8) bool {
 	k == KFile || k == KVarDecl || k == KVarSpec || k == KTypeDecl || k == KFuncDecl || k == KContextDecl || k == KTestDecl || k == KLawDecl || k == KLawReach || k == KContextBody || k == KContextEntry || k == KField || k == KFieldList || k == KNeedsClause || k == KTakesClause || k == KProvidesClause || k == KCatchArm || k == KCaseClause || k == KVariantSpec || k == KCompositeLit || k == KIndexExpr || k == KSliceExpr || k == KCallExpr || k == KCatchExpr || k == KContextLit || k == KMapType || k == KFuncType || k == KInterfaceType || k == KErrorRow || k == KMachineType || k == KTupleExpr || k == KOrPattern || k == KInterpolatedString || k == KBlockStmt || k == KIfStmt || k == KSwitchStmt || k == KTypeSwitchStmt || k == KRangeStmt
 }

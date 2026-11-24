@@ -1,15 +1,6 @@
-// The formatter's laws. The source laws parse with compiler/syntax and
-// hold vacuously for a source the formatter refuses: the property of
-// internal/selfhostcheck holds the refusals themselves to the Go
-// formatter's. The layout laws are Layouter's, pure, and run on generated
-// command lists.
-
 import compiler/syntax
 import strings
 
-// ---------------------------------------------------------------- source laws
-
-// IdempotentHolds: the output formats to itself.
 func IdempotentHolds(src string) bool {
 	let out = Source(src, 0) catch {
 	case SyntaxFailure, OutputLimit:
@@ -22,8 +13,6 @@ func IdempotentHolds(src string) bool {
 	again == out
 }
 
-// ShapeHolds: the output parses to the input's tree, positions and
-// comments aside (syntax.Shape).
 func ShapeHolds(src string) bool {
 	let out = Source(src, 0) catch {
 	case SyntaxFailure, OutputLimit:
@@ -34,8 +23,6 @@ func ShapeHolds(src string) bool {
 	!after.Failed && syntax.Shape(before) == syntax.Shape(after)
 }
 
-// CommentsHold: the output has the input's comments, in order; a line
-// comment's trailing blanks are not part of it.
 func CommentsHold(src string) bool {
 	let out = Source(src, 0) catch {
 	case SyntaxFailure, OutputLimit:
@@ -45,8 +32,6 @@ func CommentsHold(src string) bool {
 	!after.Failed && Comments(syntax.Parse(src)) == Comments(after)
 }
 
-// BoundHolds: a limit at or above the output's size, or not positive,
-// gives the output; a positive limit below it is refused with that limit.
 func BoundHolds(src string) bool {
 	let out = Source(src, 0) catch {
 	case SyntaxFailure, OutputLimit:
@@ -63,7 +48,6 @@ func BoundHolds(src string) bool {
 		}
 	}
 	if size > 1 {
-		// A text from a limit below the size breaks the law.
 		let _ = Source(src, size-1) catch {
 		case OutputLimit as o:
 			return o.Limit == size-1
@@ -75,8 +59,6 @@ func BoundHolds(src string) bool {
 	true
 }
 
-// CheckLaws is "ok\n", or the names of the source laws src breaks, one per
-// line.
 func CheckLaws(src string) string {
 	let mut broken = strings.NewBuilder()
 	if !IdempotentHolds(src) {
@@ -97,8 +79,6 @@ func CheckLaws(src string) string {
 	broken.String()
 }
 
-// Comments are the texts of a parse's comments in order, without carriage
-// returns and a line comment's trailing blanks.
 func Comments(p syntax.Parsed) []string {
 	let src = syntax.SourceOf(p)
 	let cs = syntax.CommentsOf(p)
@@ -111,12 +91,6 @@ func Comments(p syntax.Parsed) []string {
 	out
 }
 
-// ---------------------------------------------------------------- layout laws
-
-// plausible reports a command list whose indentation stays within what a
-// printer asks: a nesting depth, not an arbitrary integer. The layout laws
-// hold vacuously beyond it, where the size of the indentation alone would
-// overflow an int (as Go's formatter would).
 func plausible(commands []Command) bool {
 	let mut depth = 0
 	for c in commands {
@@ -134,9 +108,6 @@ func plausible(commands []Command) bool {
 	true
 }
 
-// BoundedLayout: with no limit the commands give a text; a positive limit
-// below its size is refused with that limit, and any other limit gives the
-// same text.
 func BoundedLayout(commands []Command, limit int) bool needs Layouter {
 	if !plausible(commands) {
 		return true
@@ -155,7 +126,6 @@ func BoundedLayout(commands []Command, limit int) bool needs Layouter {
 	!(limit > 0 && len(full.Text) > limit) && got.Text == full.Text
 }
 
-// CoalescedLayout: a Newline after a Newline changes nothing.
 func CoalescedLayout(commands []Command) bool needs Layouter {
 	if !plausible(commands) {
 		return true
@@ -180,8 +150,6 @@ func CoalescedLayout(commands []Command) bool needs Layouter {
 	a.Text == b.Text
 }
 
-// LinesLayout: a text never starts with a line break, and a text that is
-// not empty ends with one.
 func LinesLayout(commands []Command) bool needs Layouter {
 	if !plausible(commands) {
 		return true

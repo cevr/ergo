@@ -1,6 +1,3 @@
-// tokens is what a node's span is read from: the source, the token columns
-// (with the ILLEGAL and EOF of a failed scan) and the start of the first
-// comment, -1 for none.
 type tokens {
 	src    string,
 	kinds  []uint32,
@@ -13,13 +10,10 @@ func tokPos(k tokens, j int) int { int(k.starts[j]) }
 
 func tokEnd(k tokens, j int) int { int(k.ends[j]) }
 
-// optPos is the offset of the optional token word w.
 func optPos(k tokens, w uint32) int { int(k.starts[int(w)-1]) }
 
-// lastItem is the last of the n items before the f fixed words of row i.
 func lastItem(t Tree, i uint32, f int) uint32 { t.extra[int(t.a[int(i)])+int(t.b[int(i)])-f-1] }
 
-// posOf is the offset where row x starts: the Go node's Pos.
 func posOf(t Tree, k tokens, x uint32) int {
 	if x >= uint32(t.n) {
 		return 0
@@ -68,7 +62,7 @@ func posOf(t Tree, k tokens, x uint32) int {
 			return optPos(k, fn)
 		}
 		if items(t, x, 7) == 1 {
-			return posOf(t, k, item(t, x, 0)) // an operation's `[A]` (GENERIC-OP)
+			return posOf(t, k, item(t, x, 0))
 		}
 		return posOf(t, k, fixed(t, x, 7, 3))
 	}
@@ -121,7 +115,6 @@ func posOf(t Tree, k tokens, x uint32) int {
 		let rep = fixed(t, x, 5, 1)
 		return if rep != uint32(0) { optPos(k, rep) } else { posOf(t, k, fixed(t, x, 5, 2)) }
 	}
-	// File: its first declaration, or EOF, or the first comment before.
 	let mut at = tokPos(k, tok)
 	if items(t, x, 0) > 0 {
 		at = posOf(t, k, item(t, x, 0))
@@ -132,7 +125,6 @@ func posOf(t Tree, k tokens, x uint32) int {
 	at
 }
 
-// endOf is the offset after row x: the Go node's End.
 func endOf(t Tree, k tokens, x uint32) int {
 	if x >= uint32(t.n) {
 		return 0
@@ -246,7 +238,7 @@ func endOf(t Tree, k tokens, x uint32) int {
 			return endOf(t, k, where-uint32(1))
 		}
 		if ty == uint32(0) && own != uint32(0) {
-			return optPos(k, own) + 3 // [T own]
+			return optPos(k, own) + 3
 		}
 		if ty == uint32(0) {
 			return endOf(t, k, lastItem(t, x, 11))
@@ -299,8 +291,6 @@ func endOf(t Tree, k tokens, x uint32) int {
 		return endOf(t, k, fixed(t, x, 7, 6))
 	}
 	if kd == KTestDecl {
-		// A harness member `test H` of an operation type has no body: it
-		// ends at its name.
 		let body = fixed(t, x, 4, 3)
 		return if body != uint32(0) { endOf(t, k, body-uint32(1)) } else { endOf(t, k, fixed(t, x, 4, 1)) }
 	}
@@ -321,6 +311,5 @@ func endOf(t Tree, k tokens, x uint32) int {
 		}
 		return endOf(t, k, lastItem(t, x, 6))
 	}
-	// File: its EOF.
 	tokPos(k, tok)
 }

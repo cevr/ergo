@@ -1,22 +1,8 @@
-// The laws of list -status (work.ListWithin) on the memory world: what
-// it answers, what it costs and that it writes nothing.
-
 import json
 import maps
 import slices
 import github.com/cevr/ergo/modules/work/work
 
-// StatusIsTheReference: a lane of own commits, k of whose patches landed
-// on the base's main by cherry-pick while main moved m more, perhaps
-// merged into the lane since, perhaps with a change, an ignored file or a
-// detached HEAD, on a base that perhaps has no default branch: list
-// -status answers what the history was built to have. Ahead by patch is
-// the lane's commits less those landed; by ancestry, all of them; By is
-// patch exactly when the base has a default branch and the lane is ahead
-// within the bound (lowered here to 0..3, so both sides are reached).
-// Without a default branch the record's base is compared. Every choice
-// is a digit of one generated number (a case's arguments of one type come
-// alike, so separate ones would never mix).
 law StatusIsTheReference(shape int) {
 	let s0 = if shape < 0 { -(shape + 1) } else { shape }
 	let own = s0 % 4
@@ -85,8 +71,6 @@ law StatusIsTheReference(shape int) {
 	}
 	let behind = if merged || noDefault { 0 } else { k + m }
 	let byPatch = !noDefault && n > 0 && n+behind <= b
-	// Without a default branch the record's base is compared: a merge
-	// brought main's k + m into the lane's history.
 	let ahead = if noDefault && merged { n + k + m } else if byPatch && !merged { n - k } else { n }
 	let want = work.LaneStatus{
 		Default:       if noDefault { "" } else { "refs/heads/main" },
@@ -103,8 +87,6 @@ law StatusIsTheReference(shape int) {
 	built && start != "" && len(got) == 1 && s == want && s.LastCommit > 0
 }
 
-// PlainListIsUnchanged: a list without -status makes no Vcs call and is
-// the registry's records, none with a status.
 law PlainListIsUnchanged(count int) {
 	let w = world(true)
 	for i in 0..(count%3+3)%3+1 {
@@ -127,9 +109,6 @@ law PlainListIsUnchanged(count int) {
 	calls == 0 && absent && work.Records(got) == kept
 }
 
-// ListStatusCostsAtMost: list -status reads each active workspace with at
-// most four Vcs calls and each distinct parent with two (here the base),
-// and a removed workspace with none; a removed one has no status.
 law ListStatusCostsAtMost(count int, removed int) {
 	let w = world(true)
 	let n = (count%3+3)%3 + 1
@@ -158,9 +137,6 @@ law ListStatusCostsAtMost(count int, removed int) {
 	calls <= 4*len(active)+2 && len(active) == n-gone && statusOnActive
 }
 
-// ListStatusWritesNothing: after list -status every file of the base and
-// of each workspace, their Git folders too, is as it was, and no index
-// was written.
 law ListStatusWritesNothing(count int, dirty bool) {
 	let w = world(true)
 	let mut paths = []string{theBase}

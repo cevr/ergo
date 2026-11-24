@@ -48,8 +48,6 @@ func names(p Image) fails Malformed {
 	}
 }
 
-// run accepts exactly the next contiguous portion of the pool. Compare
-// before adding, so no extreme count can wrap into an apparently valid run.
 func run(p Image, s int, at uint32, first uint32, n uint32) bool {
 	first == at && n <= uint32(Rows(p, s))-at
 }

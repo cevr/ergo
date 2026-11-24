@@ -1,7 +1,3 @@
-// The model property of work.Tool: random command sequences against the
-// memory providers, held to a reference written apart from the Tool (a
-// list of names, states, parents, kept flags and ages).
-
 import fs
 import fstest
 import github.com/cevr/ergo/modules/work/classes
@@ -12,10 +8,6 @@ import slices
 import strings
 import time
 
-// Op is one step of a sequence: a command, an edit, a land or a commit in
-// a workspace, a commit in the base, a crash between the registry's
-// record and the clone, or time passing. Each picks its names from three
-// by Name (and On). A gc with a positive Idle is a gc -idle.
 type Op =
 	| NewOp{Name int, Copy bool}
 	| OnOp{Name int, On int}
@@ -31,41 +23,19 @@ type Op =
 	| RepairOp{}
 	| WaitOp{Seconds int}
 
-// Expected is the reference's record of one name. Kept is whether its
-// work is in its parent; Sure is false after a step whose effect on that
-// the reference does not decide (a stack's clone of a changed parent, a
-// sync), and then rm's outcome is the Tool's to tell. Cloned is a
-// reservation whose maker died after its clone and before its marker,
-// and whose folder an agent then wrote in. Until is the second before
-// which gc keeps a trashed one's trash (gc -idle's IdleTrash), else 0.
-// Staged is where a reservation's maker died making it as this work
-// makes one (CrashOp's At): 1 before its clone, 2 inside Stage, 3 after
-// Place; 0 for a record of an older work, which cloned in place.
 type Expected { Name string, State string, Parent string, Kept bool, Sure bool, Since int64, Path string, Cloned bool, Until int64, Staged int }
 
-// pick is one of three names, so sequences reuse them.
 func pick(n int) string { []string{"a", "b", "wf/c"}[((n%3)+3)%3] }
 
-// small is n within 0 to limit-1.
 func small(n int, limit int) int { ((n % limit) + limit) % limit }
 
-// let theBase is the base the property clones; otherBase is a second
-// base on the same disk, with a workspace in its trash.
 let theBase = "/w/base"
-// World is a Tool over memory providers and the handles the driver uses.
 type World { tool work.Tool, trees Cloner, vcs Vcs, registry work.Registry, clock time.Manual, disk Marked, hooks Hooks, lock Lock, runner Runner, p work.Providers }
 
-// records is the plain list of t's workspaces, as the registry keeps
-// them.
 func records(t work.Tool) []work.Workspace fails work.NoBase | work.Unkept { work.Records(try t.List(work.ListOptions{Status: false})) }
 
-// world is a fresh World: the base committed as c0, initialized; the
-// sharing Cloner refuses every clone when sharing is false.
 func world(sharing bool) World { worldWith(sharing, Map[string, string]{}, "", "") }
 
-// RemovingIsIdempotent: rm -expect of a workspace's id trashes it; the
-// retry answers AlreadyRemoved, and so does a retry after gc purged it
-// (its tomb), and the retries change no record.
 law RemovingIsIdempotent(name int) {
 	let w = world(true)
 	let n = pick(name)
@@ -101,12 +71,8 @@ law RemovingIsIdempotent(name int) {
 	len(first) == 1 && first[0].Id == a.Id && !first[0].Already && second == again && third == again && len(listed) == 1 && len(purged) == 0
 }
 
-// expecting are rm's options with the expected id and -abandon.
 func expecting(id Option[string]) work.RmOptions { work.RmOptions{Abandon: true, Expect: id, Tree: false} }
 
-// RemovingSparesTheReplacement: after the workspace at a name was removed
-// and purged (the name is taken until gc) and a new one took the name,
-// rm -expect of the first id answers already and leaves the new one.
 law RemovingSparesTheReplacement() {
 	let w = world(true)
 	let first = w.tool.New("a", fresh(false)) catch {
@@ -132,9 +98,6 @@ law RemovingSparesTheReplacement() {
 	answer == []work.Removed{work.Removed{Name: "a", Id: first.Id, Trash: "", Already: true}} && w.trees.Has(second.Path) && second.Id != first.Id
 }
 
-// ReservingWithATokenTwiceIsOnce: a second new with the token of the
-// first, under any name, answers the workspace the first made and makes
-// no second record.
 law ReservingWithATokenTwiceIsOnce(token string, again int) {
 	if token == "" {
 		return true
@@ -156,8 +119,6 @@ law ReservingWithATokenTwiceIsOnce(token string, again int) {
 	second.Id == first.Id && second.Path == first.Path && second.Name == "a" && len(after) == 1
 }
 
-// PurgingTouchesOneEntry: gc -id purges that entry only: its record goes
-// (its tomb stays), and every other record and tree stays.
 law PurgingTouchesOneEntry() {
 	let w = world(true)
 	let a = w.tool.New("a", fresh(false)) catch {
@@ -195,10 +156,6 @@ law PurgingTouchesOneEntry() {
 	purged.Purged == []string{"a"} && after == slices.Filter(before, func(x work.Workspace) bool { x.Name != "a" }) && w.trees.Has(gone[0].Trash) && slices.IndexFunc(tombs, func(t work.Tomb) bool { t.Id == a.Id }) >= 0
 }
 
-// ClaimReadsTheParentAgain: a new -on x that looked at x and read its
-// branch, and then lost x to an rm (and, when replaced, to a gc and a new
-// x at the same folder), claims nothing: its claim under the lock is
-// NoWorkspace, and no reservation names the x it looked at (rift#56).
 law ClaimReadsTheParentAgain(replaced bool) {
 	let w = world(true)
 	let x = w.tool.New("x", fresh(false)) catch {
@@ -249,11 +206,6 @@ law ClaimReadsTheParentAgain(replaced bool) {
 	false
 }
 
-// ParityWithLaneRift: a lane made as lane-rift.sh create makes it (a
-// clone and a branch at the base's head) and a workspace ergo work new
-// makes, driven by the same verbs, leave the base's two branches at the
-// same files, each at its side's head after a hand-back, and agree on
-// which verbs succeed.
 law ParityWithLaneRift(verbs []Verb) {
 	let w = world(true)
 	let lane = "/w/lane"
@@ -324,14 +276,8 @@ law ParityWithLaneRift(verbs []Verb) {
 	true
 }
 
-// Verb is one step of ParityWithLaneRift on both sides: a committed
-// change, a hand-back (lane-rift.sh push; ergo work ready), a commit on
-// the base's main, and a merge of main (git fetch and merge; ergo work
-// sync).
 type Verb = Change{} | Hand{} | Advance{} | Follow{}
 
-// atHead reports whether the base's branch is the head of the checkout at
-// root, once the branch was handed back.
 func atHead(w World, root string, branch string) bool {
 	let held = Ref(w.vcs, theBase, "refs/heads/"+branch) catch {
 	case work.VcsFailed:
@@ -344,8 +290,6 @@ func atHead(w World, root string, branch string) bool {
 	held == "" || held == head
 }
 
-// sameBranches reports whether the base's two branches are both absent,
-// or both hold the same files.
 func sameBranches(w World, one string, two string) bool {
 	let a = Ref(w.vcs, theBase, "refs/heads/"+one) catch {
 	case work.VcsFailed:
@@ -369,14 +313,8 @@ func sameBranches(w World, one string, two string) bool {
 	x == y
 }
 
-// worldWith is a fresh World whose base also holds the files tree (each
-// committed), installed packages (node_modules, untracked and not
-// ignored, with nested folders) and ignored build output (dist), with
-// config as its work.toml ("" for none) and hooks that fail the command
-// failing. A work.toml is allowed (work trust) at init.
 func worldWith(sharing bool, tree Map[string, string], config string, failing string) World { worldOn(NewRegistry(), sharing, tree, config, failing) }
 
-// worldOn is worldWith over the registry r (empty).
 func worldOn(r work.Registry, sharing bool, tree Map[string, string], config string, failing string) World {
 	let trees = NewCloner()
 	let vcs = VcsOver(trees)
@@ -421,15 +359,8 @@ func worldOn(r work.Registry, sharing bool, tree Map[string, string], config str
 	World{tool: tool, trees: trees, vcs: vcs, registry: registry, clock: clock, disk: MarkedOver(disk, trees), hooks: hooks, lock: lock, runner: runner, p: p}
 }
 
-// fresh are new's options with only the copy flag.
 func fresh(copy bool) work.NewOptions { work.NewOptions{Copy: copy, From: None, Branch: None, On: None, Token: None} }
 
-// ToolAgreesWithTheReference: after every step, List names the records
-// the reference holds, in its order, states and parents; every live
-// workspace's tree is at its path, and a deleted one's is gone; a
-// workspace ready handed is held by its parent's branch; a sync records
-// the commit it merged as the base. A second base's trash is never
-// touched.
 law ToolAgreesWithTheReference(ops []Op, sharing bool, tree Map[string, string]) {
 	let w = worldWith(sharing, tree, "", "")
 	Repo(w.vcs, "/w/.work/other/.work-trash/x.1", "x", Map[string, string]{"f": "other"}, "o1")
@@ -515,8 +446,6 @@ law ToolAgreesWithTheReference(ops []Op, sharing bool, tree Map[string, string])
 			match find(want, name) {
 			case Some[Expected] as e:
 				if e.Value.Cloned && e.Value.State == "active" {
-					// A clone doctor -repair activated: the reference does not
-					// decide its ready; one that took holds its snapshot.
 					if handed.Name == name && handedHeld(w, e.Value, handed) {
 						want = replaced(want, Expected{..e.Value, Kept: true, Sure: true, Since: at})
 					} else if handed.Name != "" {
@@ -563,27 +492,18 @@ law ToolAgreesWithTheReference(ops []Op, sharing bool, tree Map[string, string])
 				w.registry.Put(work.Workspace{Name: name, Path: path, Parent: theBase, Branch: if cut == 3 { name } else { "" }, Cloner: "", State: work.Creating, Since: at, Base: "", Latest: "", Deps: "", Id: crashId(name), Token: "", Moving: "", Pinned: false, Until: 0}) catch {
 				case work.Unkept:
 				}
-				// The name's folder and staging folder are this crash's now.
 				let staging = work.StagingOf(work.Home(theBase, ""), crashId(name))
 				gone = slices.Filter(gone, func(p string) bool { p != path && p != staging })
 				if cut == 0 {
-					// An older work's new, which cloned in place, cut short
-					// before the clone (a folder with no checkout), or after
-					// it: a whole checkout of the base, unmarked, that an
-					// agent wrote in (2026-11-20: rm and gc deleted such a lane).
 					let cloned = o.Cloned && cloneWithWork(w, path)
 					if !cloned {
 						Plant(w.trees, path, Map[string, string]{"half": "a clone cut short"})
 					}
 					want = want.Append(Expected{Name: name, State: "creating", Parent: theBase, Kept: false, Sure: true, Since: at, Path: path, Cloned: cloned, Until: 0, Staged: 0})
 				} else if cut == 3 {
-					// This work's new, killed after Place: its clone is whole and
-					// marked at its path, and an agent wrote in it.
 					let placed = cloneWithWork(w, path) && placeCrash(w, name, path)
 					want = want.Append(Expected{Name: name, State: "creating", Parent: theBase, Kept: false, Sure: true, Since: at, Path: path, Cloned: placed, Until: 0, Staged: if placed { 3 } else { 1 }})
 				} else {
-					// Killed before its clone (1) or inside Stage (2: its staging
-					// folder part copied); nothing is at its path.
 					if cut == 2 {
 						Plant(w.trees, work.StagingOf(work.Home(theBase, ""), crashId(name)), Map[string, string]{"half": "a clone cut short"})
 					}
@@ -591,11 +511,6 @@ law ToolAgreesWithTheReference(ops []Op, sharing bool, tree Map[string, string])
 				}
 			}
 		case GcIdOp as o:
-			// gc -id of a reservation whose maker died (workrift's call on
-			// a stale record): it is purged, folder and all, exactly when
-			// its folder holds no checkout.
-			// Its settle runs whatever the record is now, so the call does:
-			// of an id no record holds when name's is not a reservation.
 			let name = pick(o.Name)
 			let creating = match find(want, name) {
 			case Some[Expected] as e:
@@ -622,8 +537,6 @@ law ToolAgreesWithTheReference(ops []Op, sharing bool, tree Map[string, string])
 			case None:
 			}
 		case RepairOp:
-			// doctor -repair activates each reservation over a whole clone
-			// whose maker is gone, and names it; the rest stay as they are.
 			let report = w.tool.Doctor(work.DoctorOptions{Rift: false, Registry: None, Unguard: false, Fix: false, Here: false, Repair: true}) catch {
 			case _:
 				return false
@@ -684,10 +597,6 @@ law ToolAgreesWithTheReference(ops []Op, sharing bool, tree Map[string, string])
 	w.trees.Has("/w/.work/other/.work-trash/x.1")
 }
 
-// UseKeepsAWorkspace: a ready (or a sync) is a use, so gc -idle after it
-// leaves that workspace and removes one made at the same time and unused
-// (the model property reaches a ready followed by an idle gc only now and
-// then; this law always does).
 law UseKeepsAWorkspace(sync bool) {
 	let w = world(true)
 	for name in []string{"a", "b"} {
@@ -715,12 +624,6 @@ law UseKeepsAWorkspace(sync bool) {
 	len(out.Idle) == 1 && out.Idle[0].Name == "b" && out.Idle[0].Removed
 }
 
-// ArchiveKeepsTheWork: gc -idle -archive removes an idle workspace whose
-// work its parent does not hold (b, made on a, with a file of its own)
-// and its parent after it, and the base, not the parent that goes too,
-// keeps b's work at ArchiveRef: the ref resolves there, and its tree is
-// b's files as they were; a branch only b had (side) and a stash entry of
-// b's are kept beside it, each at its commit. Without -archive both stay.
 law ArchiveKeepsTheWork(text string, archive bool, side bool, stash bool) {
 	let w = world(true)
 	let _ = w.tool.New("a", fresh(false)) catch {
@@ -766,12 +669,6 @@ law ArchiveKeepsTheWork(text string, archive bool, side bool, stash bool) {
 	gone && out.Idle[0].Archived == ref && out.Idle[0].Removed && tree == files && keeps(prefix+"/heads/side", sideCommit) && keeps(prefix+"/stash/0", stashCommit)
 }
 
-// IdleKeepsAStaleBranch: a clean idle workspace whose side branch only
-// a remote-tracking ref holds (pushed, then deleted on the remote: the
-// ref is stale) is not held for gc -idle (the verifier's M2): without
-// -archive it stays NotHeld; with -archive it goes and the base keeps the
-// branch, still there after the trash is purged. A branch on the
-// remote's default branch (its HEAD, onDefault) is held, and it goes.
 law IdleKeepsAStaleBranch(text string, archive bool, onDefault bool) {
 	let w = world(true)
 	let a = w.tool.New("a", fresh(false)) catch {
@@ -810,13 +707,6 @@ law IdleKeepsAStaleBranch(text string, archive bool, onDefault bool) {
 	gone && out.Idle[0].Removed && len(purged.Purged) == 1 && kept == c
 }
 
-// RmKeepsEveryBranch: rm of a clean workspace whose head its parent
-// holds refuses (NotHeld) while a branch only it has (kind 0) or a stash
-// entry (kind 1) would go with it; a branch a remote-tracking ref holds
-// is on the remote already (kind 2), and the workspace goes. The refusal
-// names the ref and commit only the workspace has; with that branch
-// checked out in place of the record's (kind 3, as a lane that switched
-// branches), it names both branches too.
 law RmKeepsEveryBranch(kind int, text string) {
 	let w = world(true)
 	let a = w.tool.New("a", fresh(false)) catch {
@@ -853,8 +743,6 @@ law RmKeepsEveryBranch(kind int, text string) {
 	refused == (k != 2) && named
 }
 
-// PinKeepsAWorkspace: gc -idle never takes a pinned workspace (it reports
-// it Pinned) and takes it again once unpinned; another idle one goes.
 law PinKeepsAWorkspace(unpin bool) {
 	let w = world(true)
 	for name in []string{"a", "b"} {
@@ -883,9 +771,6 @@ law PinKeepsAWorkspace(unpin bool) {
 	pinned.Pinned && a && b
 }
 
-// InUseKeepsAWorkspace: gc -idle does not take a workspace the host says
-// is in use (a file changed in the window, a process in it), and reports
-// why; one it says nothing of goes.
 law InUseKeepsAWorkspace(why string) {
 	let w = world(true)
 	let a = w.tool.New("a", fresh(false)) catch {
@@ -902,9 +787,6 @@ law InUseKeepsAWorkspace(why string) {
 	len(out.Idle) == 1 && out.Idle[0].Removed == (used == "") && (used == "" || (out.Idle[0].Why == "InUse" && out.Idle[0].Detail == used))
 }
 
-// IdleTrashWaitsADay: the trash of a workspace gc -idle removed is not
-// purged by that gc nor by any gc within IdleTrash seconds; after them,
-// gc purges it.
 law IdleTrashWaitsADay(wait int) {
 	let w = world(true)
 	let _ = w.tool.New("a", fresh(false)) catch {
@@ -925,14 +807,6 @@ law IdleTrashWaitsADay(wait int) {
 	len(first.Idle) == 1 && first.Idle[0].Removed && len(first.Purged) == 0 && (len(later.Purged) == 1) == (s >= work.IdleTrash)
 }
 
-// NoTrashDeletesForGood: in a base whose work.toml says trash = false,
-// rm -expect ID (or gc -idle, when viaGc) of a workspace whose work its
-// parent holds deletes it for good at once: its folder and its trash
-// folder are gone, rm names no trash, and no record of its id is left.
-// One with a commit only it has is still refused (NotHeld) and stays.
-// The delete takes that one id: a workspace trashed before the key was
-// set keeps its record and its trash folder after rm (a gc purges it
-// anyway, as any gc purges the trash).
 law NoTrashDeletesForGood(viaGc bool, unsaved bool) {
 	let w = world(true)
 	let mut made = []work.Created{}
@@ -987,7 +861,6 @@ law NoTrashDeletesForGood(viaGc bool, unsaved bool) {
 	case _:
 		return false
 	}
-	// gc purges every trash old enough, b's too: b is the rm path's check.
 	let kept = viaGc || slices.IndexFunc(all, func(r work.Workspace) bool { r.Id == b.Id && work.InTrash(r.Path) && w.trees.Has(r.Path) }) >= 0
 	if unsaved {
 		return !removed && kept && w.trees.Has(a.Path)
@@ -996,12 +869,6 @@ law NoTrashDeletesForGood(viaGc bool, unsaved bool) {
 	removed && trash == "" && kept && !left && !w.trees.Has(a.Path) && !w.trees.Has(work.TrashOf(a.Path, at, a.Id))
 }
 
-// TheHostSettingDecidesTrash: the base's Git setting work.trash (unset,
-// or one of Git's boolean words in any case and spacing, or no boolean)
-// decides whether rm keeps a workspace in the trash, over work.toml's
-// [work] trash (absent, true or false), over the default, true; doctor
-// says the value and its source; a setting that is no boolean fails rm
-// and doctor BadConfig, never read as either.
 law TheHostSettingDecidesTrash(toml int, local int) {
 	let w = world(true)
 	let a = w.tool.New("a", fresh(false)) catch {
@@ -1024,7 +891,6 @@ law TheHostSettingDecidesTrash(toml int, local int) {
 			return false
 		}
 	}
-	// The reference, written apart from LocalTrash.
 	let (want, from) = if l == 1 || l == 3 {
 		(false, "git config work.trash")
 	} else if l == 2 {
@@ -1050,7 +916,6 @@ law TheHostSettingDecidesTrash(toml int, local int) {
 	!bad && slices.Contains(report.Notes, "trash: \(want) (\(from))") && len(out) == 1 && (out[0].Trash != "") == want && !w.trees.Has(a.Path)
 }
 
-// removedBadly reports whether rm of a fails BadConfig and leaves it.
 func removedBadly(w World, id string) bool {
 	let _ = w.tool.Rm("a", work.RmOptions{Abandon: false, Expect: Some[string]{Value: id}, Tree: false}) catch {
 	case work.BadConfig:
@@ -1061,9 +926,6 @@ func removedBadly(w World, id string) bool {
 	false
 }
 
-// StackRecordsItsParent: a workspace made -on another records that
-// workspace's folder as its parent, on any tree (the model property
-// reaches a stack only now and then; this law always does).
 law StackRecordsItsParent(tree Map[string, string]) {
 	let w = worldWith(true, tree, "", "")
 	let a = w.tool.New("a", fresh(false)) catch {
@@ -1081,16 +943,6 @@ law StackRecordsItsParent(tree Map[string, string]) {
 	slices.IndexFunc(all, func(r work.Workspace) bool { r.Name == "b" && r.Parent == a.Path }) >= 0
 }
 
-// MadeCloneOutlivesItsMaker: a new that dies between its clone and its
-// activation (a `work new` killed by its caller) leaves a reservation
-// whose clone is whole and marked, which an agent may already work in;
-// gc, run by another process however old it asks, activates it and keeps
-// its folder and what was written there, never deletes it (2026-11-17: gc
-// deleted such a workspace with two commits). The folder of a reservation
-// cut off before its checkout, which nobody was handed, is still
-// collected; one cut off after its clone and before its marker is kept,
-// and rm takes it only when its work is held or abandoned (CrashOp in
-// the model).
 law MadeCloneOutlivesItsMaker(text string) {
 	let w = worldWith(true, Map[string, string]{"bun.lock": "lock \(len(text))\n"}, "[deps]\nlock = \"bun.lock\"\ninstall = \"bun install\"\n", "")
 	let maker = Sharing(w.lock, 2)
@@ -1122,9 +974,6 @@ law MadeCloneOutlivesItsMaker(text string) {
 	kept && slices.IndexFunc(all, func(r work.Workspace) bool { r.Name == "a" && r.Id == made.Id && work.StateName(r.State) == "active" }) >= 0 && w.lock.Holds() == 0
 }
 
-// LegacyMarkerDoesNotCertifyCheckout cuts the old in-place new after its
-// marker, after its branch ref, or after switching HEAD but before guarding
-// pushes. It also checks a complete clone and one already falsely activated.
 law LegacyMarkerDoesNotCertifyCheckout(text string) {
 	for cut in []int{0, 1, 2, 3, 4, 5, 6} {
 		let allowPush = cut == 5
@@ -1148,7 +997,6 @@ law LegacyMarkerDoesNotCertifyCheckout(text string) {
 			try w.vcs.Start(path, name, head)
 		}
 		if cut == 6 {
-			// HEAD names the expected branch, but there is no such ref.
 			let _ = Write(w.trees, path, ".git/branch", name)
 		}
 		if cut == 3 || cut == 6 {
@@ -1177,13 +1025,6 @@ law LegacyMarkerDoesNotCertifyCheckout(text string) {
 	true
 }
 
-// ActivatedCloneIsRecordedAsMade: the record gc writes for a clone whose
-// maker died after its marker names what Activate's would: the cloner
-// that made it (so gc and rm discard it by that cloner, a btrfs
-// snapshot as one) and the digest of the lock it carries (so deps does
-// not reinstall what the clone already holds: work deps finds it
-// unchanged and starts nothing), as a workspace made in full beside it
-// has.
 law ActivatedCloneIsRecordedAsMade(lock string) {
 	let w = worldWith(true, Map[string, string]{}, "[deps]\nlock = \"bun.lock\"\ninstall = \"bun install\"\n", "")
 	let maker = Sharing(w.lock, 2)
@@ -1202,7 +1043,6 @@ law ActivatedCloneIsRecordedAsMade(lock string) {
 		return false
 	}
 	Die(maker)
-	// The lock the clone carries, as one cloned with the base's would.
 	w.disk.WriteFile(made.Path+"/bun.lock", lock) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return false
@@ -1235,18 +1075,13 @@ law ActivatedCloneIsRecordedAsMade(lock string) {
 	a >= 0 && b >= 0 && all[a].Cloner != "" && all[a].Cloner == all[b].Cloner && unchanged && len(w.runner.Ran()) == runs
 }
 
-// nothing is the answer of a new that failed.
 func nothing() work.Created { work.Created{Name: "", Id: "", Path: "", Branch: "", Deps: work.NoDeps, Hooks: work.HooksRan{Count: 0}} }
 
-// carries reports whether the clone at path holds the base's installed
-// packages and ignored build output: a clone copies everything.
 func carries(w World, path string) bool {
 	let files = Files(w.trees, path)
 	files.Get("node_modules/left-pad/index.js") != None && files.Get("node_modules/.bin/left-pad") != None && files.Get("dist/out.js") != None
 }
 
-// handedHeld reports whether the parent's branch holds the workspace's
-// head, as ready said, and the parent keeps the snapshot it named.
 func handedHeld(w World, e Expected, h work.Handed) bool {
 	let head = w.vcs.Head(e.Path) catch {
 	case work.VcsFailed:
@@ -1259,8 +1094,6 @@ func handedHeld(w World, e Expected, h work.Handed) bool {
 	h.Commit == head && h.Parent == e.Parent && snapshot != "" && maps.GetOr(w.vcs.store.Get().commits, snapshot, Node{Tree: "", Parents: []string{}}).Tree == h.Snapshot
 }
 
-// synced reports whether a sync of name that merged theirs left it
-// recorded as the workspace's base, and its head contains it.
 func synced(w World, name string, theirs string) bool {
 	let all = records(w.tool) catch {
 	case work.NoBase, work.Unkept:
@@ -1278,9 +1111,6 @@ func synced(w World, name string, theirs string) bool {
 	false
 }
 
-// agrees reports whether the Tool's list and trees are the reference's:
-// the records in order, and the trashed ones whose name a new took again
-// (work.TrashedName; the reference's name~) by their folders.
 func agrees(w World, want []Expected, gone []string) bool {
 	let all = records(w.tool) catch {
 	case work.NoBase, work.Unkept:
@@ -1298,11 +1128,9 @@ func agrees(w World, want []Expected, gone []string) bool {
 		if g.Name != e.Name || work.StateName(g.State) != e.State || g.Parent != e.Parent {
 			return false
 		}
-		// A reservation stopped before Place has nothing at its path.
 		if !w.trees.Has(g.Path) && !(e.State == "creating" && (e.Staged == 1 || e.Staged == 2)) {
 			return false
 		}
-		// No command deletes a folder that holds unsaved work.
 		if e.Cloned && e.State != "trashed" && Files(w.trees, g.Path).Get("draft.txt") == None {
 			return false
 		}
@@ -1311,7 +1139,6 @@ func agrees(w World, want []Expected, gone []string) bool {
 		}
 	}
 	for path in gone {
-		// A deleted path a later workspace took again is that one's.
 		let retaken = slices.IndexFunc(want, func(e Expected) bool { e.Path == path }) >= 0
 		if !retaken && w.trees.Has(path) {
 			return false
@@ -1320,8 +1147,6 @@ func agrees(w World, want []Expected, gone []string) bool {
 	true
 }
 
-// locks is whether op's command takes the registry's lock, so it first
-// settles the reservations whose maker is gone (work's settled).
 func locks(op Op) bool {
 	match op {
 	case NewOp, OnOp, RmOp, ReadyOp, SyncOp, GcOp, GcIdOp, RepairOp:
@@ -1331,10 +1156,6 @@ func locks(op Op) bool {
 	}
 }
 
-// settledIn is the reference after a settle at the second at: a
-// reservation this work's new left placed is active (with what the agent
-// wrote); one it left before or inside Stage is gone, with its staging
-// folder, which are the paths dropped. An older work's are as they were.
 func settledIn(want []Expected, at int64) ([]Expected, []string) {
 	let mut next = []Expected{}
 	let mut dropped = []string{}
@@ -1350,12 +1171,8 @@ func settledIn(want []Expected, at int64) ([]Expected, []string) {
 	(next, dropped)
 }
 
-// crashId is the id of name's crashed reservation, a slash a dash as in
-// its folder (an id is one path segment of a trash folder's name).
 func crashId(name string) string { "crash-" + work.FolderOf(name) }
 
-// cloneWithWork clones the base to path, as a maker that died before its
-// marker left it, and writes a draft there, an agent's unsaved work.
 func cloneWithWork(w World, path string) bool {
 	w.trees.Clone(theBase, path) catch {
 	case work.NotSameVolume, work.Unsupported, work.Exists, work.Missing, work.NoSpace, work.CloneFailed:
@@ -1380,11 +1197,6 @@ func placeCrash(w World, name string, path string) bool {
 	Write(w.trees, path, work.MarkerFile, crashId(name)+"\n")
 }
 
-// removed is the reference after rm of name at the second at: a leaf (no
-// live workspace is made on it) that is creating, or active with its work
-// kept or abandoned, goes to the trash; any other stays. Where the
-// reference is not sure of the kept flag, trashed (the Tool's answer)
-// decides.
 func removed(want []Expected, name string, abandon bool, at int64, trashed bool, id string) []Expected {
 	match find(want, name) {
 	case Some[Expected] as e:
@@ -1392,8 +1204,6 @@ func removed(want []Expected, name string, abandon bool, at int64, trashed bool,
 			return want
 		}
 		let keptNow = if e.Value.Sure && parentLive(want, e.Value) { e.Value.Kept } else { trashed }
-		// A reservation over a checkout an agent wrote in is held as an
-		// active one is: its work is not kept, so only abandon takes it.
 		let goes = (e.Value.State == "creating" && (!e.Value.Cloned || abandon)) || (e.Value.State == "active" && (keptNow || abandon))
 		if goes {
 			return replaced(want, Expected{..e.Value, State: "trashed", Since: at, Path: work.TrashOf(e.Value.Path, at, id)})
@@ -1404,8 +1214,6 @@ func removed(want []Expected, name string, abandon bool, at int64, trashed bool,
 	}
 }
 
-// idled is the names gc -idle at the second at finds: each active one
-// no new, ready or sync touched for idle seconds, the last made first.
 func idled(want []Expected, idle int64, at int64) []string {
 	let mut out = []string{}
 	for i in 0..len(want) {
@@ -1417,10 +1225,6 @@ func idled(want []Expected, idle int64, at int64) []string {
 	out
 }
 
-// collected is the reference after gc at the second at with the age
-// older: the records that stay, and the paths deleted. A reservation's
-// maker is gone (the crash), so gc collects it at any age, unless its
-// folder is a checkout: gc never deletes what may hold work.
 func collected(want []Expected, older int64, at int64) ([]Expected, []string) {
 	let mut kept = []Expected{}
 	let mut dropped = []string{}
@@ -1435,15 +1239,12 @@ func collected(want []Expected, older int64, at int64) ([]Expected, []string) {
 	(kept, dropped)
 }
 
-// parentLive reports whether e's parent is the base or a workspace the
-// reference holds at that path and has not trashed.
 func parentLive(want []Expected, e Expected) bool {
 	e.Parent == theBase || slices.IndexFunc(want, func(p Expected) bool { p.Path == e.Parent && p.State != "trashed" }) >= 0
 }
 
 func named(want []Expected, name string) bool { find(want, name) != None }
 
-// holds reports whether a record of name that is not trashed holds it.
 func holds(want []Expected, name string) bool {
 	match find(want, name) {
 	case Some[Expected] as e:
@@ -1453,9 +1254,6 @@ func holds(want []Expected, name string) bool {
 	}
 }
 
-// freed is the reference after a new of name reserved it: a trashed
-// record of name is renamed name~ (work.TrashedName) to the end, and the
-// new record made, when it was, comes after it.
 func freed(want []Expected, name string, made Option[Expected]) []Expected {
 	let mut out = []Expected{}
 	let mut tail = []Expected{}
@@ -1495,9 +1293,6 @@ func replaced(want []Expected, e Expected) []Expected {
 	out
 }
 
-// InitExcludesAnUntrackedConfig: init keeps a work.toml the base does
-// not track out of its status (and so of every clone's) by the base's
-// own .git/info/exclude; a committed one it leaves to Git.
 law InitExcludesAnUntrackedConfig(committed bool) {
 	let tree = if committed { Map[string, string]{work.ConfigFile: "[work]\n"} } else { Map[string, string]{} }
 	let w = worldWith(true, tree, "", "")
@@ -1505,10 +1300,6 @@ law InitExcludesAnUntrackedConfig(committed bool) {
 	strings.Contains(exclude, "/"+work.ConfigFile+"\n") != committed
 }
 
-// RmThenNewTakesTheName: a trashed workspace does not hold its name: new
-// of the name rm just trashed succeeds with a fresh id, before any gc;
-// the trash stays listed under TrashedName with its id, and gc purges it
-// and leaves the new one.
 law RmThenNewTakesTheName(name int) {
 	let w = world(true)
 	let n = pick(name)
@@ -1540,8 +1331,6 @@ law RmThenNewTakesTheName(name int) {
 	second.Id != first.Id && trash && out.Purged == []string{work.TrashedName(n, first.Id)} && len(after) == 1 && after[0].Id == second.Id
 }
 
-// freedOf is each trashed record of the Tool's whose name a new took
-// again, as its old name, a tilde and its folder, sorted.
 func freedOf(all []work.Workspace) []string {
 	let mut out = []string{}
 	for g in all {
@@ -1552,7 +1341,6 @@ func freedOf(all []work.Workspace) []string {
 	slices.Sort(out)
 }
 
-// freedIn is freedOf of the reference.
 func freedIn(want []Expected) []string {
 	let mut out = []string{}
 	for e in want {
@@ -1563,9 +1351,6 @@ func freedIn(want []Expected) []string {
 	slices.Sort(out)
 }
 
-// RemovedAgainInOneSecond: new, rm, new, rm of one name in the same
-// second each trash their own folder: every rm succeeds, every trash is
-// listed with its id, and gc purges them all (the Mac's T3).
 law RemovedAgainInOneSecond(name int, times int) {
 	let w = world(true)
 	let n = pick(name)
@@ -1607,9 +1392,6 @@ law RemovedAgainInOneSecond(name int, times int) {
 	len(listed) == k && len(trashes) == k && len(out.Purged) == k && len(after) == 0
 }
 
-// CloneLeavesTheRiftMarker: new of a base that holds Rift's marker
-// (.rift, the copy's id) clones every other file, and no workspace holds
-// the marker, made on the base or on another workspace (WK-MARKER).
 law CloneLeavesTheRiftMarker(id string, on bool) {
 	let w = world(true)
 	if !Write(w.trees, theBase, work.RiftMarker, id+"\n") || !Write(w.trees, theBase, "kept.txt", id) {
@@ -1631,11 +1413,6 @@ law CloneLeavesTheRiftMarker(id string, on bool) {
 	files.Get(work.RiftMarker) == None && files.Get("kept.txt") == Some[string]{Value: id} && Files(w.trees, theBase).Get(work.RiftMarker) != None
 }
 
-// BasesAreTheLiveOnes: of the bases init registered, bases lists those
-// whose folder is there, in order; prune-bases forgets exactly the gone
-// ones and leaves the list the live ones; forget-base drops one base, gone
-// or live, and nothing else (the Mac's WK-BASES: a scratch base a test
-// registered and deleted sent a caller into a missing folder).
 law BasesAreTheLiveOnes(live []bool, forget int) {
 	let w = world(true)
 	let mut lines = []string{theBase}
@@ -1677,8 +1454,6 @@ law BasesAreTheLiveOnes(live []bool, forget int) {
 		return false
 	}
 	let liveLeft = slices.Filter(want, func(b string) bool { b != lines[k] })
-	// The list itself no longer names a gone base: the next walker of the
-	// file (journal.BaseHolding, an older work) does not meet one either.
 	let file = w.disk.ReadFile(work.BasesFile("/data")) catch {
 	case _:
 		return false
@@ -1687,11 +1462,6 @@ law BasesAreTheLiveOnes(live []bool, forget int) {
 	listed == want && left == wantLeft && pruned == slices.Filter(gone, func(b string) bool { b != lines[k] }) && after == liveLeft && file == kept
 }
 
-// AdoptLeavesPushesToTheOwner: adopt writes no push guard into the copy
-// it takes (its pushes are its owner's: the Mac's fork); a copy an older
-// adopt guarded is noted by doctor and, with -unguard, loses that guard
-// and no push URL of the owner's; a workspace new made keeps its guard
-// either way.
 law AdoptLeavesPushesToTheOwner(own bool) {
 	let w = world(true)
 	let made = w.tool.New("n", fresh(false)) catch {
@@ -1728,14 +1498,9 @@ law AdoptLeavesPushesToTheOwner(own bool) {
 	Files(w.trees, "/w/fresh") == before && still && newKept && note == !own && fixedNote == !own && left == (if own { Some[string]{Value: mine} } else { None })
 }
 
-// ledgerPath and ledgerLine are the mutant ledger of the merge laws and
-// the attributes line that gives it the rows driver, as this
-// repository's .gitattributes does.
 let ledgerPath = "a/testdata/mutants.json"
 let ledgerLine = "**/testdata/mutants.json merge=ergo-rows\n"
 
-// ledger is a mutant ledger whose rows are named by names, each row's
-// `to` the value of the same index in tos.
 func ledger(names []string, tos []string) string {
 	let mut rows = []string{}
 	for i, n in names {
@@ -1744,8 +1509,6 @@ func ledger(names []string, tos []string) string {
 	"{\n  \"about\": \"t\",\n  \"mutants\": [\n" + strings.Join(rows, ",\n") + "\n  ]\n}\n"
 }
 
-// unregistered drops work's merge drivers from the configuration of the
-// checkout at root, as a base made before work wrote them has none.
 func unregistered(w World, root string) {
 	for kv in work.DriverSettings() {
 		let _ = Unlink(w.trees, root, ".git/config/"+kv[0])
@@ -1753,15 +1516,6 @@ func unregistered(w World, root string) {
 	let _ = Unlink(w.trees, root, ".git/config/"+work.DriversKey)
 }
 
-// NewWorkspaceMergesByClass: in a base whose .gitattributes gives its
-// ledger the rows driver and whose Git config names no driver (a base
-// made before work wrote them), a workspace new makes, or a copy adopt
-// took and doctor -fix fixed, merges the base's branch that edits one
-// row into its own edit of another row and its new row with Git's merge
-// (Sync), clean, to merge-file's answer (classes.Merge by rows), and its
-// config still has no rerere.enabled (a driver fix turns on no replay
-// of recorded resolutions). Without the fix the adopted copy's merge
-// conflicts, as the model's merge of a file both sides changed does.
 law NewWorkspaceMergesByClass(rows int, mine int, theirs int, adopt bool) {
 	let k = 2 + small(rows, 4)
 	let mut names = []string{}
@@ -1793,8 +1547,6 @@ law NewWorkspaceMergesByClass(rows int, mine int, theirs int, adopt bool) {
 		}).Path
 	}
 	if adopt {
-		// A copy work did not make (as Rift made them): the base's files
-		// and Git folder, with no driver configured.
 		w.trees.Clone(theBase, root) catch {
 		case _:
 			return false
@@ -1812,8 +1564,6 @@ law NewWorkspaceMergesByClass(rows int, mine int, theirs int, adopt bool) {
 		return false
 	}
 	if adopt {
-		// The model's merge of a file both sides changed, with no driver,
-		// is a conflict: the one doctor -fix ends.
 		let before = w.vcs.Merge(root, theBase, "side") catch {
 		case work.Conflicted:
 			"conflicted"
@@ -1840,10 +1590,6 @@ law NewWorkspaceMergesByClass(rows int, mine int, theirs int, adopt bool) {
 	len(want.Conflicts) == 0 && files.Get(ledgerPath) == Some[string]{Value: want.Text} && files.Get(".git/config/rerere.enabled") == None
 }
 
-// RegisterDriversLeavesRerere: registering the merge drivers in a
-// checkout that lacks them writes every driver line and leaves
-// rerere.enabled as it was (unset, false or true): replaying recorded
-// resolutions is the checkout owner's choice, not a driver's.
 law RegisterDriversLeavesRerere(set int) {
 	let w = world(true)
 	let copy = "/w/copy"
@@ -1872,12 +1618,6 @@ law RegisterDriversLeavesRerere(set int) {
 	drivers && after == before
 }
 
-// DoctorNamesAStrayStaging: a staging folder no record holds (a work of
-// another version left it, as a folder or as its tomb) is named by
-// doctor, with or without -repair, and stays where it is; the staging
-// folder of a live maker's reservation, beside it, is not named and is
-// left whole (no delete without ownership), and nor is the tomb of a
-// rolled-back reservation whose record is still kept.
 law DoctorNamesAStrayStaging(repair bool, tomb bool) {
 	let w = world(true)
 	let home = work.Home(theBase, "")
@@ -1902,8 +1642,6 @@ law DoctorNamesAStrayStaging(repair bool, tomb bool) {
 	case _:
 		return false
 	}
-	// A reservation settle rolled back keeps its record until its tomb is
-	// deleted: the tomb is its record's, not a stray.
 	let held = "crash-held"
 	w.registry.Put(work.Workspace{Name: "held", Path: home + "/" + work.FolderOf("held"), Parent: theBase, Branch: "", Cloner: "", State: work.Creating, Since: 1000, Base: "", Latest: "", Deps: "", Id: held, Token: "", Moving: "", Pinned: false, Until: 0}) catch {
 	case _:
@@ -1922,11 +1660,6 @@ law DoctorNamesAStrayStaging(repair bool, tomb bool) {
 	named(stray) && !named(live) && !named(work.TombOf(home, held)) && w.trees.Has(stray) && Files(w.trees, live) == files
 }
 
-// DoctorPassesAGoneFolder: an adopted workspace whose folder was deleted
-// outside work (the Bite base, 2026-11-22) does not stop doctor: doctor,
-// with or without -repair, answers, names the record with the two
-// commands that drop it, leaves that record as it was, and -repair still
-// activates a reservation over a whole clone whose maker is gone.
 law DoctorPassesAGoneFolder(repair bool) {
 	let w = world(true)
 	let home = work.Home(theBase, "")
@@ -1970,9 +1703,6 @@ law DoctorPassesAGoneFolder(repair bool) {
 	named && mine(after) == mine(before) && activated == repair && len(cre) == 1 && (cre[0].State == work.Active) == repair
 }
 
-// DoctorHereRepairsOnlyItsOwn: of two reservations over whole clones
-// whose makers are gone, doctor -here -repair run inside one activates
-// that one alone; run in the base it activates neither.
 law DoctorHereRepairsOnlyItsOwn(at int) {
 	let w = world(true)
 	let home = work.Home(theBase, "")
@@ -2007,11 +1737,6 @@ law DoctorHereRepairsOnlyItsOwn(at int) {
 	ok
 }
 
-// RmDropsAGoneFolder: rm -abandon -expect of a workspace whose folder
-// was deleted outside work trashes its record without running preremove
-// there (there is no folder to run it in), runs postremove in the parent,
-// and leaves the other records as they were; with the folder there, the
-// same failing preremove still stops rm before anything is written.
 law RmDropsAGoneFolder(present bool) {
 	let w = worldWith(true, Map[string, string]{}, "[hooks]\npreremove = [\"test -d .\"]\npostremove = [\"true\"]\n", "test -d .")
 	let keep = w.tool.New("keep", fresh(false)) catch {
@@ -2058,10 +1783,6 @@ law RmDropsAGoneFolder(present bool) {
 	len(removed) == 1 && removed[0].Id == adopted.Id && !pre && post && !still && others(after) == others(before) && keep.Name == "keep"
 }
 
-// DoctorHereNamesAnOldRerere: doctor -here, with or without -fix, names
-// a checkout whose own config sets rerere.enabled=true (an older work
-// wrote it) with the command that unsets it, names no other value, and
-// leaves the key as it was: work no longer owns it.
 law DoctorHereNamesAnOldRerere(set int, fix bool) {
 	let w = world(true)
 	let copy = "/w/copy"
@@ -2093,11 +1814,6 @@ law DoctorHereNamesAnOldRerere(set int, fix bool) {
 	slices.Contains(report.Notes, note) == (before == "true") && after == before
 }
 
-// DoctorHereFixesOnlyItsCheckout: doctor -here, run inside one of two
-// adopted copies that lack the merge drivers, names (or with -fix
-// registers) that copy's drivers alone; the other copy is never named
-// nor written. Run in the base, which init registered, it names no copy;
-// run in no checkout of the base, it says so and writes nothing.
 law DoctorHereFixesOnlyItsCheckout(fix bool, at int) {
 	let w = worldWith(true, Map[string, string]{ledgerPath: ledger([]string{"r0"}, []string{"y"})}, "", "")
 	if !attributed(w, theBase) || !Commit(w.vcs, theBase, "c1") {
@@ -2139,9 +1855,6 @@ law DoctorHereFixesOnlyItsCheckout(fix bool, at int) {
 	ok && nowhere == (k == 3)
 }
 
-// attributed gives the checkout at root the ledger's attributes line, in
-// its tree and on the disk (one file on a host; the memory providers
-// keep Git's trees and the files work reads apart).
 func attributed(w World, root string) bool {
 	if !Write(w.trees, root, ".gitattributes", ledgerLine) {
 		return false
@@ -2157,11 +1870,6 @@ func attributed(w World, root string) bool {
 	true
 }
 
-// DoctorSeesAnUnregisteredDriver: doctor names an adopted copy whose
-// attributes give a file a driver its Git config lacks, and a merge line
-// of the base that takes no file; with -fix the copy's drivers are
-// registered and a second doctor is quiet about it; the base, which init
-// registered, is never named.
 law DoctorSeesAnUnregisteredDriver(fix bool, gone bool) {
 	let w = worldWith(true, Map[string, string]{ledgerPath: ledger([]string{"r0"}, []string{"y"})}, "", "")
 	if !attributed(w, theBase) || !Commit(w.vcs, theBase, "c1") {

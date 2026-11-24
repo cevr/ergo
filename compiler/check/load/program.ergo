@@ -1,8 +1,3 @@
-// A run of several packages, typed together: the tables a Go host writes
-// for each (EXT and FOREIGN, typedump's), their files, then binding in
-// import waves, loading each once and typing each with its imports'
-// loaded packages as its deps. exprdump and irdump read a corpus this way.
-
 import compiler/check/bind
 import compiler/check/expr
 import compiler/check/store
@@ -12,17 +7,12 @@ import fs
 import strconv
 import strings
 
-// Tables is what EXT and FOREIGN hold: the external kinds, the foreign
-// types, and the package's name and import path from FOREIGN's @pkg line
-// (a checked root's are main; a name of "" is a package whose name the
-// importer does not print).
 type Tables { Ext []types.Ext, Foreign []types.Foreign, PkgName string, PkgPath string }
 
 func bit(w string) int {
 	if w == "type" { 1 } else if w == "errors" { 2 } else if w == "uses" { 4 } else { 8 }
 }
 
-// TablesOf reads EXT's and FOREIGN's texts.
 func TablesOf(extText string, foreignText string) Tables {
 	let mut ext = []types.Ext{}
 	for line in strings.Split(extText, "\n") {
@@ -58,18 +48,12 @@ func TablesOf(extText string, foreignText string) Tables {
 	Tables{Ext: ext, Foreign: types.WithUnions(foreign, foreignText), PkgName: pkgName, PkgPath: pkgPath}
 }
 
-// Unit is one package of a run: its tables, its files (Paths their
-// paths, in order), its import path and its folder.
 type Unit { Tab Tables, Files []bind.File, Paths []string, Path string, Dir string }
 
-// UnitOf is a package of the files at paths, parsed (files), with tables
-// tab; its import path is the tables' until the caller sets it.
 func UnitOf(tab Tables, files []bind.File, paths []string) Unit {
 	Unit{Tab: tab, Files: files, Paths: paths, Path: tab.PkgPath, Dir: if len(paths) > 0 { Dir(paths[0]) } else { "." }}
 }
 
-// Outside is the interfaces of the packages the units import and do not
-// hold, loaded from std, transitively: each unit's, against its tables.
 func Outside(units []Unit, std string) []types.Iface needs fs.Files {
 	let mut held = []string{}
 	for u in units {
@@ -86,12 +70,8 @@ func Outside(units []Unit, std string) []types.Iface needs fs.Files {
 	have
 }
 
-// Program is a run's units bound and loaded: each loaded package (Loaded)
-// and the unit it is (Units).
 type Program { Loaded []expr.Dep, Units []int }
 
-// Typed is one package typed: its store, what Load made of it and the
-// typer's result.
 type Typed { S store.Store, K expr.Pkg, T expr.Typer }
 
 func isSome[T](o Option[T]) bool {
@@ -103,11 +83,6 @@ func isSome[T](o Option[T]) bool {
 	}
 }
 
-// LoadAll binds the units as package tasks in import waves (check/task:
-// each binds against its imports' frozen stores) and loads each once, its
-// imports' interfaces (types.Iface) done first (those of have0, the
-// imports outside the run) (S3d3, S3d12). Up to threads package tasks
-// bind at once (check/task); the result does not depend on it.
 func LoadAll(units []Unit, have0 []types.Iface, threads int) Program {
 	let mut pkgs = []task.Package{}
 	for u in units {
@@ -119,17 +94,12 @@ func LoadAll(units []Unit, have0 []types.Iface, threads int) Program {
 	let mut done = []bool{}
 	let mut ks = []Option[expr.Pkg]{}
 	for i, c in checked {
-		// Its importers reach it by its path; its own types are named
-		// by the path its tables give (main for a checked root).
 		let mut s = store.Of(c.Store)
 		store.SetPath(&s, units[i].Tab.PkgPath)
 		stores = stores.Append(s)
 		done = done.Append(false)
 		ks = ks.Append(None)
 	}
-	// A pass loads the units whose imports in the program are all
-	// loaded; when none is ready (an import cycle), the first one left
-	// loads against what is done.
 	let mut left = len(units)
 	for left > 0 {
 		let mut progress = false
@@ -155,11 +125,6 @@ func LoadAll(units []Unit, have0 []types.Iface, threads int) Program {
 				let deps = Deps(stores[i], have)
 				let mut s = stores[i]
 				let k = expr.Load(&s, units[i].Files, c.Uses, c.Parents, units[i].Tab.Ext, units[i].Tab.Foreign, deps, units[i].Tab.PkgName == "")
-				// Its importers read it by its import path, which its
-				// types print with (a checked root's own path is main).
-				// Freeze from the bound declarations, not the separately
-				// loaded checker facts, so one package publishes each
-				// function provider at its import path exactly once.
 				let mut at = stores[i]
 				store.SetPath(&at, units[i].Path)
 				have = have.Append(types.Interface(at, k.Parsed, k.Kinds, k.Ext, units[i].Tab.Foreign, deps))
@@ -184,11 +149,6 @@ func LoadAll(units []Unit, have0 []types.Iface, threads int) Program {
 	Program{Loaded: loaded, Units: of}
 }
 
-// TypeAt types the program's i-th loaded package with its imports'
-// loaded packages as its deps (and the prelude's, every package's: its
-// Append, Get, Put and Delete are functions on slices and Maps; types.md,
-// Methods 7). A caller that writes each package as it is typed holds one
-// typing at a time.
 func TypeAt(p Program, i int) Typed {
 	let d = p.Loaded[i]
 	let mut deps = []expr.Dep{}

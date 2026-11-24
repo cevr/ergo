@@ -2,8 +2,6 @@ import dense
 import slices
 
 type FunctionClaim {}
-// FunctionMember's path, file and source node always belong to the
-// declaring package, even when an include crosses several package edges.
 type FunctionMember { Path string, File uint32, Decl uint32, Line int, Column int }
 type ClaimTerm { Type dense.ID[TKey], Under bool }
 type ClaimHead {
@@ -79,8 +77,6 @@ func AddFunctionClaim(s mut Store, role XRef, g ClaimHead) {
 	dense.SideSet(&s.pool.functionClaims.byRole, key, old.Append(id))
 }
 
-// ReceiverBinders marks the function's parameters mentioned by its first
-// parameter type, including a row nested in a function receiver.
 func ReceiverBinders(s Store, receiver dense.ID[TKey], params int) []bool {
 	let mut out = []bool{}
 	for _ in 0..params { out = out.Append(false) }
@@ -98,8 +94,6 @@ func markClaimBinders(p Pool, t dense.ID[TKey], out mut []bool) {
 	for a in Operands(p, t) { markClaimBinders(p, a, out) }
 }
 
-// ShapeBindings matches a receiver template against an actual type. The
-// result uses the declaration's indices, never the caller's name spelling.
 func ShapeBindings(s mut Store, g ClaimHead, receiver dense.ID[TKey]) Option[[]dense.ID[TKey]] {
 	shapeBindings(&s.pool, g, receiver)
 }
@@ -135,9 +129,6 @@ func shapeBind(p Pool, shape dense.ID[TKey], actual dense.ID[TKey], binds []bool
 	true
 }
 
-// ClaimIntersection solves equality of the two receiver and role shapes
-// together. Neither declaration's binders are rigid: []([T] etc.) on one
-// side can make a different part of the other side concrete.
 func ClaimIntersection(s mut Store, a ClaimHead, b ClaimHead) bool {
 	let mut bindings = []dense.ID[TKey]{}
 	let mut moved = []dense.ID[TKey]{}
@@ -186,8 +177,6 @@ func ClaimIntersection(s mut Store, a ClaimHead, b ClaimHead) bool {
 	true
 }
 
-// A nominal underlying type may not be visible in this pool. Do not
-// prove two patterns disjoint on the strength of that missing fact.
 func looseTerm(p Pool, term ClaimTerm, other dense.ID[TKey]) bool {
 	let kind = int(Key(p, other).k)
 	term.Under && (kind == tNamed || kind == tForeign || kind == tInstance)
@@ -249,8 +238,6 @@ func intersect(p Pool, a dense.ID[TKey], b dense.ID[TKey], bindings mut []dense.
 	true
 }
 
-// FunctionClaimBindings selects a claim by its full nominal contract and
-// receiver pattern. Reapplication uses the same row as provision checks.
 func FunctionClaimBindings(s mut Store, role dense.ID[TKey], ref XRef, receiver dense.ID[TKey]) Option[ClaimHead] {
 	match selectFunctionClaim(&s.pool, role, ref, receiver) {
 	case Some{Value: (g, _)}:
@@ -300,8 +287,6 @@ func reapplyFunctionClaim(p mut Pool, recv dense.ID[TKey], op dense.ID[TKey], ar
 	}
 }
 
-// ReadFunctionSelf applies a signature to the receiver template, not to a
-// synthetic nominal type. Positions maps Self's arguments to its binders.
 func ReadFunctionSelf(s mut Store, t dense.ID[TKey], args []dense.ID[TKey], g ClaimHead) dense.ID[TKey] {
 	substAt(&s.pool, t, args, dense.OptOf(g.Receiver), dense.NoID[TKey](), g.Positions, g.Binds)
 }

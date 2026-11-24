@@ -1,18 +1,3 @@
-// Package memory answers the generated S3 client with no network: Memory
-// is a provider of s3.S3 over buckets held in memory, and Handler serves
-// S3's REST answers from one, so the generated Api can be run over
-// http.InMemory against the fake it must agree with (ApiIsTheFake). It is
-// written by hand (wf10 GEN-EMIT); the contexts at the end bind both
-// providers for s3's laws.
-//
-// The fake models what the four operations need: an object's body, its
-// lower-cased user metadata, its content type and its storage class. An
-// object stored in GLACIER is archived: GetObject fails
-// InvalidObjectState, as S3 does until it is restored. An object's ETag
-// is the quoted hex of its body's 64-bit FNV-1a hash, so putting the same
-// body twice gives one ETag (S3's is the MD5 of a single-part body),
-// and Last-Modified counts the store's writes from a fixed second.
-
 import github.com/cevr/ergo/modules/aws/aws
 import github.com/cevr/ergo/modules/aws/s3
 import http
@@ -21,17 +6,12 @@ import strings
 import sync
 import time
 
-// Object is one stored object.
 type Object { Body string, ETag string, Meta Map[string, string], ContentType Option[string], Archived bool, Modified int64 }
 
-// Memory is the fake: its objects by bucket and key, and its count of
-// writes.
 type Memory { objects sync.Ref[Map[string, Object]], writes sync.Ref[int64] } implements s3.S3
 
-// NewMemory is an empty store.
 func NewMemory() Memory { Memory{objects: sync.NewRef[Map[string, Object]](Map[string, Object]{}), writes: sync.NewRef[int64](0)} }
 
-// The first Last-Modified a store writes: 2023-11-14T22:13:20Z.
 let epoch = int64(1700000000)
 
 let noSuchKey = "The specified key does not exist."
@@ -124,17 +104,12 @@ func DeleteObject(m Memory, r s3.DeleteObjectRequest) s3.DeleteObjectOutput fail
 	s3.NewDeleteObjectOutput()
 }
 
-// PutThenGetIsThePayload: what PutObject stores, GetObject gives back: the
-// body to the sink, and the metadata by its lower-cased names; over the
-// fake, and over the Api in front of one.
 law PutThenGetIsThePayload(key string, body string, name string, note string) {
 	let fake = NewMemory()
 	let api = s3.New(http.InMemory(Handler(NewMemory())), aws.Unsigned)
 	roundTrips(fake, key, body, name, note) && roundTrips(api, key, body, name, note)
 }
 
-// roundTrips puts body under key with one metadata entry name+"x" and
-// reads it back through on.
 func roundTrips[S s3.S3](on S, key string, body string, name string, note string) bool {
 	let meta = "M" + strings.ReplaceAll(strings.ReplaceAll(name, "\n", ""), ":", "") + "x"
 	let r = s3.PutObjectRequest{..s3.NewPutObjectRequest("bk", key), Body: body, Metadata: Map[string, string]{meta: note}}
@@ -150,6 +125,5 @@ func roundTrips[S s3.S3](on S, key string, body string, name string, note string
 	got.Get() == body && out.Metadata == Map[string, string]{strings.ToLower(meta): note} && out.ContentLength == Some[int]{len(body)}
 }
 
-// The contexts s3's laws run under: the fake, and the Api in front of one.
 let lawMemory = context { s3.S3: NewMemory() }
 let lawApi = context { s3.S3: s3.New(http.InMemory(Handler(NewMemory())), aws.Unsigned) }

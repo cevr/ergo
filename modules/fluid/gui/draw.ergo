@@ -1,20 +1,8 @@
-// Package gui is the window's side of the library: Draw writes a part tree on a std ui frame,
-// and Paint resolves a look's style, in a state and a scheme, to the complete paint a GUI host
-// draws (spec §2.2, §4.1). Draw projects what ui has today: structure, text, presses, fields and
-// keys. Box looks wait for ui.Paint (UG1), glyphs for path fills (UG6), layers for ui.Layer (UG4)
-// and the roles past ui's for UG2; until then a glyph draws nothing and a role ui lacks draws as
-// a generic box (a11y.UIRole says which).
-
 import ergo.dev/fluid/a11y
 import ergo.dev/fluid/part
 import ui
 import html
 
-// Draw writes n on f. A press is a ui Semantic node that sends its signal (none while disabled);
-// a box that states something a reader is told is a Semantic node too, else a plain Box; a
-// box's keyboard map is an OnKey over its bindings (ui answers a key with the first map a pass
-// wrote: focus scopes come with UG3); while a modal layer is shown, the branches beside it are
-// not drawn (as they are inert on the web).
 func Draw[E](f mut ui.Frame[E], n part.Node[E]) {
 	match n {
 	case part.Box as b:
@@ -92,9 +80,6 @@ func Draw[E](f mut ui.Frame[E], n part.Node[E]) {
 	}
 }
 
-// PressSendsItsSignal: pressing the i-th button of the window sends the i-th press's signal, and
-// nothing for a press that sends none or is stated disabled; a key the keyed box binds sends its
-// binding's signal (the first of that name), and a key it does not bind sends nothing.
 law PressSendsItsSignal(sends []int, keys []int) {
 	let mut row = []part.Node[int]{}
 	let mut want = []Option[int]{}
@@ -130,15 +115,12 @@ law PressSendsItsSignal(sends []int, keys []int) {
 	ok && ui.Handle(&f, ui.KeyDown{Press: ui.KeyPress{Name: "x", Mods: ui.Mods{Shift: false, Ctrl: false, Alt: false, Meta: false}}}).Signal == None
 }
 
-// frameOf is a frame after one pass that draws n. (the laws' helper)
 func frameOf(n part.Node[int]) ui.Frame[int] {
 	let mut f = ui.NewFrame[int]()
 	let _ = ui.Render(&f, func(fr mut ui.Frame[int], t part.Node[int]) { Draw(fr, t) }, n)
 	f
 }
 
-// presses is the ids of the frame's presses (Semantic nodes that are buttons), in tree order.
-// (the laws' helper)
 func presses(f mut ui.Frame[int], id ui.Id[int]) []ui.Id[int] {
 	let mut out = []ui.Id[int]{}
 	for k in ui.Kids(f, id) {
@@ -162,18 +144,11 @@ func presses(f mut ui.Frame[int], id ui.Id[int]) []ui.Id[int] {
 	out
 }
 
-// AccessOfGuiIsAccessOfPart: the access tree std ui holds after drawing a part tree is the
-// tree's own (a11y.Of), as far as ui carries it (a11y.Narrow), for trees drawn from a seed
-// over the roles ui carries: every node kind but Scale (UG2), names, states (those ui lacks are
-// narrowed away), keyboard maps, hidden and modal branches, keyed nodes, host leaves and live
-// regions. A failing seed prints both trees (Case).
 law AccessOfGuiIsAccessOfPart(seed []int) {
 	let (gui, want) = Case(seed)
 	gui == want
 }
 
-// Case is what a seed of AccessOfGuiIsAccessOfPart draws: the print of the frame's access tree
-// and of the narrowed part tree's.
 func Case(seed []int) (string, string) {
 	let mut g = Gen{xs: seed, at: 0}
 	let tree = drawNode(&g, 0)
@@ -181,7 +156,6 @@ func Case(seed []int) (string, string) {
 	(a11y.Print(a11y.OfUI(&f)), a11y.Print(a11y.Narrow(a11y.Of(tree))))
 }
 
-// Gen draws from a seed. (the property's helper)
 type Gen { xs []int, at int }
 
 func draw(g mut Gen, n int) int {
@@ -194,7 +168,6 @@ func pick[T](g mut Gen, xs []T) T { xs[draw(g, len(xs))] }
 
 let words = []string{"a", "b c", "<x>", "&amp", "it's", "é", ""}
 
-// carriedRoles is every part role ui carries.
 func carriedRoles() []part.Role {
 	let mut out = []part.Role{}
 	for r in a11y.Roles() {
@@ -247,7 +220,6 @@ func genKids(g mut Gen, depth int) []part.Node[int] {
 	out
 }
 
-// drawNode is a node of the tree a seed draws.
 func drawNode(g mut Gen, depth int) part.Node[int] {
 	match draw(g, if depth >= 3 { 4 } else { 12 }) {
 	case 0:
@@ -278,7 +250,6 @@ func drawNode(g mut Gen, depth int) part.Node[int] {
 	}
 }
 
-// drawKids draws kids; while one branch shows a modal layer, only the branches that hold one.
 func drawKids[E](f mut ui.Frame[E], kids []part.Node[E]) {
 	let shown = part.Shown[E](kids)
 	for i in 0..len(kids) {
@@ -288,7 +259,6 @@ func drawKids[E](f mut ui.Frame[E], kids []part.Node[E]) {
 	}
 }
 
-// Bound is the signal bindings send for key k: the first binding of its name, if any.
 func Bound[E](bindings []part.Binding[E], k ui.KeyPress) Option[E] {
 	for b in bindings {
 		if b.Key == k.Name {
@@ -298,8 +268,6 @@ func Bound[E](bindings []part.Binding[E], k ui.KeyPress) Option[E] {
 	None
 }
 
-// states reports whether a box states something ui can tell a reader: a role ui carries other
-// than generic, a name, or a state.
 func states(s part.Sem) bool {
 	let generic = match s.Role {
 	case part.Generic:
@@ -321,8 +289,6 @@ func disabled(ss []part.State) bool {
 	false
 }
 
-// accessOf is a node's semantics as ui.Access: its role (generic for a role ui lacks), name and
-// the states ui carries; off adds Disabled.
 func accessOf(s part.Sem, role part.Role, off bool) ui.Access {
 	let mut a = ui.Access{..ui.Named(ui.Generic, s.Name), Disabled: off}
 	match a11y.UIRole(role) {

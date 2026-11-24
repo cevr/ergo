@@ -1,21 +1,7 @@
-// This file gives a generic record or variant written without its type
-// arguments the type its context fixes (grammar.md, Patterns 6; the one
-// spelling of OPTION-ONE): `Some{Value: 1}` where an Option[int] is
-// expected, and `case Some as s:` or `case Some{Value: s}:` on an
-// Option[int] subject, are Some[int] (the Go checker's elided-argument
-// inference, literal.go and patterns.go).
-
 import compiler/check/store
 import compiler/syntax
 import dense
 
-// Elided is the type the bare type name x has where the context's type
-// ctx fixes its arguments: ctx itself when ctx instantiates x, or x's
-// instance when x is a variant of the union ctx instantiates, its
-// arguments the union's that it takes. None when ctx fixes nothing (no
-// instance) or names a union the tables do not describe. An instance at
-// the enclosing function's type parameters fixes them (Some{Value: v}
-// where an Option[E] is expected is Some[E]).
 func Elided(s mut store.Store, e Env, x dense.ID[syntax.Node], ctx dense.ID[store.TKey]) Option[dense.ID[store.TKey]] {
 	if store.KindOfType(*s, ctx) != store.KInstance {
 		return None
@@ -31,9 +17,6 @@ func Elided(s mut store.Store, e Env, x dense.ID[syntax.Node], ctx dense.ID[stor
 		if o.Import != uint32(store.ForeignBit) || int(o.Decl) >= len(e.foreign) {
 			return None
 		}
-		// A foreign generic union lists a variant that takes the union's
-		// parameters in their order, or none (selfhostcheck's foreign
-		// table): one of the union's arity takes the union's arguments.
 		let u = e.foreign[int(o.Decl)]
 		if u.Arity == len(args) && e.foreign[f.At].Arity == len(args) && hasInt(u.Variants, f.At) {
 			return Some{Value: store.TInstance(s, ref, args)}
@@ -49,9 +32,6 @@ func Elided(s mut store.Store, e Env, x dense.ID[syntax.Node], ctx dense.ID[stor
 		}
 		localVariant(s, e, l, ref, int(o.Decl), args)
 	case HImport as hi:
-		// An import's generic type, where an instance of it is expected.
-		// A variant of an import's union is not elided yet: its interface
-		// does not say which variants take the union's parameters in order.
 		if hi.Ref.Import == o.Import && hi.Ref.Decl == o.Decl {
 			return Some{Value: ctx}
 		}
@@ -61,11 +41,6 @@ func Elided(s mut store.Store, e Env, x dense.ID[syntax.Node], ctx dense.ID[stor
 	}
 }
 
-// localVariant is the instance of the package's variant l in the package's
-// generic union whose declaration index is union, instantiated with args:
-// an inline variant takes the union's parameters its fields mention, in
-// the union's order (records.go Records); a member written as l[…] is that
-// type with the union's arguments for its parameters.
 func localVariant(s mut store.Store, e Env, l HLocal, ref store.XRef, union int, args []dense.ID[store.TKey]) Option[dense.ID[store.TKey]] {
 	let d = match store.Lookup(*s, store.DeclText(*s, union)) {
 	case Some{Value: d}:
@@ -146,12 +121,8 @@ func localVariant(s mut store.Store, e Env, l HLocal, ref store.XRef, union int,
 	None
 }
 
-// Bare is a generic type named without its type arguments: its
-// declaration and, per type parameter, whether it is a row parameter.
 type Bare { Ref store.XRef, Rows []bool }
 
-// BareOf is the generic type the name x names, or none when x names no
-// generic type of the package or of an import.
 func BareOf(s store.Store, e Env, x dense.ID[syntax.Node]) Option[Bare] {
 	let (ref, kinds, arity) = match headOf(s, e, x) {
 	case HLocal as l:

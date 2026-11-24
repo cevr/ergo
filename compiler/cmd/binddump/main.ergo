@@ -1,27 +1,3 @@
-// binddump checks one package with compiler/check/task (collect and bind,
-// as package and body tasks) and prints, one per line, unsorted:
-//
-//	binddump FILE...          "FILE OFFSET KIND NAME" per declaration
-//	binddump -uses FILE...    "FILE OFFSET -> FILE OFFSET", "-> outside NAME" or
-//	                          "-> import PATH NAME" per use
-//	binddump -locals FILE...  the declarations, then "FILE OFFSET local|law NAME" per Def
-//	binddump -names FILE...   "FILE OFFSET ID NAME" per local: its name's id and text
-//	binddump -unused FILE...  "FILE L:C: S110 MESSAGE" per unread local or import
-//	                          (compiler/check/diag), in the Go checker's order
-//	binddump -unused -batch MANIFEST
-//	                          -unused for each package of MANIFEST (a line of
-//	                          files each), each after an "@pkg I" line
-//
-// Flags, first: -threads N binds on up to N tasks at once (default 1);
-// -std DIR loads the packages the files import, transitively, as package
-// tasks: a path of the files' module (the ergo.mod above the first file)
-// from the module's folders, any other from DIR/PATH. Without -std an
-// import is an empty interface.
-//
-// It is the Ergo side of the bind agreement (internal/selfhostcheck's
-// TestCompilerBindAgreesWithChecker) and of the unused agreement
-// (TestCompilerUnusedAgreesWithChecker, S3-DIAG).
-
 import compiler/check/bind
 import compiler/check/diag
 import compiler/check/store
@@ -55,15 +31,10 @@ func read(path string) string fails os.Exit needs fs.Files {
 	}
 }
 
-// Module is the module the files are in: its path and folder, and the
-// modules it requires from a local folder (its go.mod's replace lines
-// whose target is a path); none when no ergo.mod is above the first file.
 type Module { Path string, Dir string, Replaces []Replace }
 
-// Replace is a required module read from a folder.
 type Replace { Path string, Dir string }
 
-// replacesOf is the local replace lines of the go.mod in folder d.
 func replacesOf(d string) []Replace needs fs.Files {
 	let text = fs.Files.ReadFile(d + "/go.mod") catch {
 	case _:
@@ -87,7 +58,6 @@ func replacesOf(d string) []Replace needs fs.Files {
 	out
 }
 
-// moduleOf finds the ergo.mod in d or a folder above it.
 func moduleOf(d string) Option[Module] needs fs.Files {
 	let mut at = d
 	for {
@@ -108,8 +78,6 @@ func moduleOf(d string) Option[Module] needs fs.Files {
 	}
 }
 
-// folderOf is the folder of the package at import path: in the module, or
-// under std; none when neither holds it.
 func folderOf(path string, m Option[Module], std string) string {
 	match m {
 	case Some[Module] as mod:
@@ -132,8 +100,6 @@ func folderOf(path string, m Option[Module], std string) string {
 	std + "/" + path
 }
 
-// loadDir is the package in folder d, its .ergo files in name order; none
-// when d holds no .ergo file or cannot be read.
 func loadDir(path string, d string) Option[task.Package] needs fs.Files {
 	let names = fs.Files.ReadDir(d) catch {
 	case _:
@@ -156,8 +122,6 @@ func loadDir(path string, d string) Option[task.Package] needs fs.Files {
 	Some[task.Package]{Value: task.Package{Path: path, Files: files}}
 }
 
-// program is the root package and, with std, every package it imports,
-// transitively, imports first in the order met; the root is last.
 func program(root task.Package, m Option[Module], std string) []task.Package needs fs.Files {
 	let mut pkgs = []task.Package{}
 	if std == "" {
@@ -185,8 +149,6 @@ func program(root task.Package, m Option[Module], std string) []task.Package nee
 	pkgs.Append(root)
 }
 
-// rootPath is the import path of the package of the files at paths: its
-// folder in its module, else main.
 func rootPath(paths []string, m Option[Module]) string {
 	match m {
 	case Some[Module] as mod:
@@ -197,8 +159,6 @@ func rootPath(paths []string, m Option[Module]) string {
 	}
 }
 
-// unused writes the S110 lines of the package of the files at paths,
-// "FILE L:C: S110 MESSAGE", in the Go checker's order.
 func unused(b mut strings.Builder, paths []string, std string, threads int) fails os.Exit needs fs.Files {
 	let mut files = []bind.File{}
 	let mut srcs = []string{}
@@ -214,7 +174,6 @@ func unused(b mut strings.Builder, paths []string, std string, threads int) fail
 	let pkgs = program(task.Package{Path: rootPath(paths, m), Files: files}, m, std)
 	let checked = task.Check(pkgs, threads)
 	let c = checked[len(checked)-1]
-	// An import no package answers (with -std: none was loaded for it).
 	let mut missing = []string{}
 	if std != "" {
 		for path in bind.Imports(files) {

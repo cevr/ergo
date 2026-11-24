@@ -1,6 +1,3 @@
-// ---------------------------------------------------------------- expressions
-
-// parseExpr parses `[ try ] CatchExpr`.
 func parseExpr(p mut parser) uint32 {
 	enter(p)
 	if p.tk == Try {
@@ -16,7 +13,6 @@ func parseExpr(p mut parser) uint32 {
 	x
 }
 
-// tryOperand reports a try with no operand after it.
 func tryOperand(p mut parser, t int) {
 	let k = p.tk
 	if k == Semicolon || k == RBrace || k == RParen || k == RBrack || k == Comma || k == Colon || k == EOF || k == Catch {
@@ -32,7 +28,6 @@ func parseCatchExpr(p mut parser) uint32 {
 	x
 }
 
-// parseRange parses `Binary [ .. Binary ]`.
 func parseRange(p mut parser) uint32 {
 	let x = parseBinary(p, 1)
 	if p.tk != DotDot {
@@ -49,8 +44,6 @@ func parseRange(p mut parser) uint32 {
 	row(&p.t, KBinaryExpr, uint32(op), x, y)
 }
 
-// parseBinary parses a binary expression of precedence prec or tighter,
-// retaining the left spine's height as the Go parser does.
 func parseBinary(p mut parser, prec int) uint32 {
 	let o = p.nest
 	let saved = measure(p)
@@ -81,7 +74,6 @@ func parseBinary(p mut parser, prec int) uint32 {
 	x
 }
 
-// parseUnary parses a unary expression.
 func parseUnary(p mut parser) uint32 {
 	let k = p.tk
 	if k == Add || k == Sub || k == Not || k == Xor || k == And || k == Mul || k == Try {
@@ -99,7 +91,6 @@ func parseUnary(p mut parser) uint32 {
 	parsePrimaryExpr(p)
 }
 
-// parseCatch parses `catch { case P, Q: … }`.
 func parseCatch(p mut parser, x uint32) uint32 {
 	let c = want(p, Catch)
 	if p.tk != LBrace {
@@ -127,8 +118,6 @@ func parseCatch(p mut parser, x uint32) uint32 {
 	mkCatch(&p.t, m, x, c, rb)
 }
 
-// parsePrimaryExpr parses an operand and its selectors, indexes, calls and
-// literals, retaining the chain's height as parseBinary does.
 func parsePrimaryExpr(p mut parser) uint32 {
 	let o = p.nest
 	let saved = measure(p)
@@ -143,7 +132,6 @@ func parsePrimaryExpr(p mut parser) uint32 {
 		}
 		let k = p.tk
 		if k == LBrace && !isLiteralType(p, x) {
-			// The brace opens a body: a sibling, never a link.
 			headerLiteral(p, x)
 			break
 		}
@@ -172,8 +160,6 @@ func parsePrimaryExpr(p mut parser) uint32 {
 		} else if k == LBrack {
 			x = parseIndexOrSlice(p, x)
 			if isMapForm(p, x) && (p.tk != LBrace || !isLiteralType(p, x)) {
-				// `Map[K, V]` is the map type: a value only as a composite
-				// literal's type.
 				errorAt(p, nodePos(p, x), 3, notAValue)
 			}
 		} else if k == LParen {
@@ -187,8 +173,6 @@ func parsePrimaryExpr(p mut parser) uint32 {
 	x
 }
 
-// isLiteralType reports whether x, followed by `{`, starts a composite
-// literal.
 func isLiteralType(p mut parser, x uint32) bool {
 	let k = kindAt(p, x)
 	if k == KIdent || k == KIndexExpr {
@@ -200,7 +184,6 @@ func isLiteralType(p mut parser, x uint32) bool {
 	k == KArrayType || k == KMapType
 }
 
-// lineBetween reports a newline in src[a:b].
 func lineBetween(p mut parser, a int, b int) bool {
 	for j in a..b {
 		if p.src[j] == '\n' {
@@ -210,14 +193,11 @@ func lineBetween(p mut parser, a int, b int) bool {
 	false
 }
 
-// tokIdx is the index of the token n past the current one, or of the last.
 func tokIdx(p mut parser, n int) int {
 	let j = p.i + n
 	if j < p.ntok { j } else { p.ntok - 1 }
 }
 
-// headerLiteral reports a composite literal written bare in a control
-// clause header, `with Cfg{Port: 1} { … }`.
 func headerLiteral(p mut parser, x uint32) {
 	if p.exprLev >= 0 || lineBetween(p, tend(p, p.i), tpos(p, tokIdx(p, 1))) {
 		return
@@ -237,8 +217,6 @@ func headerLiteral(p mut parser, x uint32) {
 	}
 }
 
-// positionalElement reports whether the tokens after the brace begin a
-// positional literal on the brace's line.
 func positionalElement(p mut parser) bool {
 	let mut depth = 0
 	let mut prevEnd = tend(p, p.i)
@@ -316,8 +294,6 @@ func parseOperand(p mut parser) uint32 {
 		return mkTuple(&p.t, m, someTok(lp), someTok(rp))
 	}
 	if k == Func {
-		// In value position `func` always starts a literal; a signature
-		// with no block is a bare type.
 		let at = pos(p)
 		let length = tokLen(p)
 		let fn = want(p, Func)
@@ -336,7 +312,6 @@ func parseOperand(p mut parser) uint32 {
 		return row(&p.t, KFuncLit, uint32(0), t, body)
 	}
 	if k == LBrack {
-		// A slice type is a value only as the type of a composite literal.
 		let at = pos(p)
 		let length = tokLen(p)
 		let t = parseType(p, ctxList)
@@ -371,8 +346,6 @@ func basicLit(p mut parser) uint32 {
 	b
 }
 
-// parseInterpolated parses `"a \(x) b"` from its STRING_HEAD: one list of
-// its parts, a text, then an expression and a text each.
 func parseInterpolated(p mut parser) uint32 {
 	let m = mark(p.t)
 	pushW(&p.t, basicLit(p))
@@ -442,8 +415,6 @@ func parseIndexOrSlice(p mut parser, x uint32) uint32 {
 	mkIndex(&p.t, m, KIndexExpr, x, lb, rb)
 }
 
-// parseIndexValue parses one index, or one type argument of an
-// instantiation: a type is taken only when a `,` or `]` follows it.
 func parseIndexValue(p mut parser) uint32 {
 	let k = p.tk
 	let typeStart = k == Mul || k == LBrack || k == Func || k == Escaping || k == LParen || (isWord(p, "Map") && peek(p, 1) == LBrack)
@@ -471,8 +442,6 @@ func parseIndexValue(p mut parser) uint32 {
 	parseExpr(p)
 }
 
-// typeOnly reports whether the tuple type t has an element, at any depth of
-// nested tuples, that only a type can be.
 func typeOnly(p mut parser, t uint32) bool {
 	if kindAt(p, t) != KTupleExpr {
 		return false
@@ -577,8 +546,6 @@ func parseCompositeLit(p mut parser, typ uint32) uint32 {
 	mkCompositeLit(&p.t, m, typ, lb, dotdot, base, rb)
 }
 
-// isTypeName reports whether x is a type name with optional type
-// arguments: the only type a record update names.
 func isTypeName(p mut parser, x uint32) bool {
 	let k = kindAt(p, x)
 	if k == KIdent {
@@ -613,10 +580,6 @@ func parseElementValue(p mut parser) uint32 {
 	parseExpr(p)
 }
 
-// ---------------------------------------------------------------- if, match, with
-
-// parseHeader parses the expression of an if, match or with header, where
-// a `{` opens the body.
 func parseHeader(p mut parser) uint32 {
 	let saved = p.exprLev
 	p.exprLev = -1
@@ -625,7 +588,6 @@ func parseHeader(p mut parser) uint32 {
 	x
 }
 
-// noInit reports an init statement in an if or match header.
 func noInit(p mut parser) {
 	let k = p.tk
 	if k == Define || k == Assign || (k >= AddAssign && k <= AndNotAssign) || (k == Semicolon && !inserted(p, p.i)) {
@@ -633,7 +595,6 @@ func noInit(p mut parser) {
 	}
 }
 
-// parseIf parses `if c { … } [else if … | else { … }]`.
 func parseIf(p mut parser) uint32 {
 	let iff = want(p, If)
 	if p.tk == Let || p.tk == Var {
@@ -651,7 +612,6 @@ func parseIf(p mut parser) uint32 {
 		elsePos = someTok(p.i)
 		next(p)
 		if p.tk == If {
-			// Each else if nests one level deeper in the tree.
 			enter(p)
 			els = some(parseIf(p))
 			leave(p)
@@ -664,10 +624,6 @@ func parseIf(p mut parser) uint32 {
 	mkIf(&p.t, mark(p.t), iff, cond, body, elsePos, els)
 }
 
-// parseMatch parses `match e { case P: … }`: a value switch when every
-// pattern is a literal (optionally negated) on a subject that is not a
-// tuple, else a type switch whose subject, or the elements of its tuple,
-// the cases match.
 func parseMatch(p mut parser) uint32 {
 	let mt = want(p, Match)
 	let subject = stripParens(p, parseHeader(p))
@@ -688,7 +644,6 @@ func parseMatch(p mut parser) uint32 {
 		let cm = mark(p.t)
 		let mut n = parseCaseList(p)
 		if n == 1 && identIs(p, p.t.stack[cm], "_") && p.t.stack[cm] == uint32(p.t.n-1) {
-			// `case _:` lists no pattern.
 			dropLast(&p.t)
 			cutStack(&p.t, cm)
 			n = 0
@@ -719,9 +674,6 @@ func parseMatch(p mut parser) uint32 {
 	mkSwitch(&p.t, m, KTypeSwitchStmt, mt, subject, lb, rb)
 }
 
-// parseCaseList pushes the patterns of a case up to the colon and returns
-// how many. A case whose nested alternatives expand to more than 64
-// patterns is S001 (orpattern.go; the expansion itself is the checker's).
 func parseCaseList(p mut parser) int {
 	let saved = p.orAllowed
 	p.orAllowed = true
@@ -760,11 +712,8 @@ func parseCaseList(p mut parser) int {
 	top - m
 }
 
-// maxAlternatives bounds the patterns one case expands to.
 let maxAlternatives = 64
 
-// expandCount is how many patterns x means, one per combination of its
-// alternatives (orpattern.go's expandPattern, counted).
 func expandCount(p mut parser, x uint32) int {
 	let k = kindAt(p, x)
 	if k == KOrPattern {
@@ -791,8 +740,6 @@ func expandCount(p mut parser, x uint32) int {
 	1
 }
 
-// parseWith parses `with E, F { body }` into the call shape
-// `with(E, F) { body }`.
 func parseWith(p mut parser) uint32 {
 	let w = want(p, With)
 	let fun = identRow(p, w)
@@ -812,8 +759,6 @@ func parseWith(p mut parser) uint32 {
 	mkCall(&p.t, m, fun, none, none, some(tr), false)
 }
 
-// stripParens removes the parentheses around a header expression that
-// reads the same without them: the ParenExpr row, the last, goes.
 func stripParens(p mut parser, x0 uint32) uint32 {
 	let mut x = x0
 	for kindAt(p, x) == KParenExpr && headerSafe(p, p.t.a[int(x)]) && x == uint32(p.t.n-1) {
@@ -824,8 +769,6 @@ func stripParens(p mut parser, x0 uint32) uint32 {
 	x
 }
 
-// headerSafe reports whether x reads the same in a header without
-// parentheses.
 func headerSafe(p mut parser, x uint32) bool {
 	let k = kindAt(p, x)
 	if k == KIdent || k == KBasicLit || k == KInterpolatedString || k == KParenExpr || k == KTupleExpr || k == KContextLit {
@@ -849,8 +792,6 @@ func headerSafe(p mut parser, x uint32) bool {
 	false
 }
 
-// ---------------------------------------------------------------- blocks and statements
-
 func parseBlock(p mut parser) uint32 {
 	enter(p)
 	let lb = want(p, LBrace)
@@ -868,7 +809,6 @@ func parseBlock(p mut parser) uint32 {
 	mkBlock(&p.t, m, lb, rb)
 }
 
-// parseStmtList pushes statements up to a closing brace or the next case.
 func parseStmtList(p mut parser) {
 	for p.tk != RBrace && p.tk != EOF && p.tk != Case && p.tk != Default {
 		if p.tk == Semicolon {
@@ -884,11 +824,6 @@ func parseStmtList(p mut parser) {
 	}
 }
 
-// startsSkip reports a statement that starts with the contextual keyword
-// skip (runtime.md, Tests 4): the name skip followed directly by a string
-// literal. No other statement starts so, since a name followed by a
-// literal is no expression; so skip stays a name everywhere else (skip(x),
-// let skip, a field skip), and the scanner has no keyword for it.
 func startsSkip(p mut parser) bool {
 	if !isWord(p, "skip") {
 		return false
@@ -897,10 +832,6 @@ func startsSkip(p mut parser) bool {
 	n == String || n == StringHead
 }
 
-// parseSkip parses skip "reason". The reason is a literal written in the
-// source, so an interpolated one is S001 at the literal, and the rest
-// parses as the expression it starts. Where the statement stands is the
-// checker's.
 func parseSkip(p mut parser) uint32 {
 	let s = p.i
 	next(p)
@@ -992,15 +923,6 @@ func parseStmt1(p mut parser) uint32 {
 	row(&p.t, KExprStmt, uint32(0), x, none)
 }
 
-// localDecl reports a Go local declaration at the start of a statement,
-// `var x [T] = e` or `x := e`, with the let form that replaces it and the
-// fix that writes it (VET-CHECK-VAR): `let mut` only when a later
-// statement of the declaring block assigns the name (assignedAfter; no
-// shadowing, so the name is the one variable there), else `let`. The fix
-// rewrites `var` or `x :=`, nothing else. A `var` with no name, or with no
-// `=` before the statement ends (`var x int`, which `let` cannot spell
-// without a value), returns: the plain habit is reported where the parser
-// meets the token. Quiet (an attempt), it builds nothing.
 func localDecl(p mut parser, h int) {
 	if !loud(p) {
 		return
@@ -1011,7 +933,6 @@ func localDecl(p mut parser, h int) {
 		return
 	}
 	let nameTok = if def { i } else { i + 1 }
-	// rest is the first token after the name (var) or after `:=`.
 	let rest = i + 2
 	let stop = statementEnd(p, rest)
 	if !def && !assignAt(p, rest, stop) {
@@ -1021,17 +942,12 @@ func localDecl(p mut parser, h int) {
 	let reassigned = assignedAfter(p, name, stop)
 	let kw = if reassigned { "let mut" } else { "let" }
 	let text = if def { kw + " " + name + " =" } else { kw }
-	// The fix spans `var` alone, or `x :=` whole; the error is at `var` or
-	// at `:=`.
 	let at = if def { i + 1 } else { i }
-	// What the message shows: the fix's text, then the declaration's text
-	// after what the fix replaces.
 	let after = if def { rest } else { nameTok }
 	let shown = text + " " + trimBlank(p.src[tpos(p, after):tpos(p, stop)])
 	errorFix(p, tpos(p, at), tend(p, at)-tpos(p, at), localDeclMessage(h, shown, name, reassigned), tpos(p, i), tend(p, at)-tpos(p, i), text)
 }
 
-// tokKind is the kind of token j, the last token's (EOF) past the parse's.
 func tokKind(p mut parser, j int) uint8 {
 	if j < p.ntok {
 		return uint8(p.toks.kind[j])
@@ -1039,9 +955,6 @@ func tokKind(p mut parser, j int) uint8 {
 	uint8(p.toks.kind[p.ntok-1])
 }
 
-// statementEnd is the index of the token that ends the statement whose
-// tokens start at index start: a semicolon at its depth, the brace that
-// closes its block, or the last token.
 func statementEnd(p mut parser, start int) int {
 	let mut depth = 0
 	let mut j = start
@@ -1062,8 +975,6 @@ func statementEnd(p mut parser, start int) int {
 	p.ntok - 1
 }
 
-// assignAt reports an `=` at depth zero among the tokens from index start
-// to index stop: a `var` declaration with a value.
 func assignAt(p mut parser, start int, stop int) bool {
 	let mut depth = 0
 	for j in start..stop {
@@ -1079,10 +990,6 @@ func assignAt(p mut parser, start int, stop int) bool {
 	false
 }
 
-// assignedAfter reports whether a statement after index start, up to the
-// brace that closes the declaring block, assigns name: `name = e`, `name
-// += e`, `name.f = e` or `name[k] = e`, in a nested block or a function
-// literal too.
 func assignedAfter(p mut parser, name string, start int) bool {
 	let mut depth = 0
 	let mut atStart = true
@@ -1111,9 +1018,6 @@ func assignedAfter(p mut parser, name string, start int) bool {
 	false
 }
 
-// assigns reports whether the statement whose first name ends before index
-// start is an assignment: a selector or index chain, then an assignment
-// operator at the statement's depth.
 func assigns(p mut parser, start int) bool {
 	let mut depth = 0
 	let mut j = start
@@ -1133,8 +1037,6 @@ func assigns(p mut parser, start int) bool {
 	false
 }
 
-// trimBlank is s without its leading and trailing spaces, tabs and line
-// ends.
 func trimBlank(s string) string {
 	let mut a = 0
 	let mut b = len(s)
@@ -1147,8 +1049,6 @@ func trimBlank(s string) string {
 	s[a:b]
 }
 
-// parseForStmt parses `for { }`, `for cond { }` and `for P {, P} in e { }`.
-// A Go header (three clauses, range) gets its habit message first.
 func parseForStmt(p mut parser) uint32 {
 	let f = want(p, For)
 	let mut i = 0
@@ -1214,8 +1114,6 @@ func parseForStmt(p mut parser) uint32 {
 	row(&p.t, KForStmt, uint32(f), some(cond), body)
 }
 
-// ---------------------------------------------------------------- patterns
-
 func parsePatternList(p mut parser) {
 	pushW(&p.t, parsePattern(p))
 	for got(p, Comma) {
@@ -1223,7 +1121,6 @@ func parsePatternList(p mut parser) {
 	}
 }
 
-// parsePattern parses `PatternCore [ as name ]`.
 func parsePattern(p mut parser) uint32 {
 	enter(p)
 	let mut x = parsePatternCore(p)
@@ -1237,8 +1134,6 @@ func parsePattern(p mut parser) uint32 {
 	x
 }
 
-// parsePatternCore parses `_`, a name, a literal (a number may be negated),
-// `TypeName [TypeArgs] [{ FieldPatterns }]` or a parenthesised tuple.
 func parsePatternCore(p mut parser) uint32 {
 	let k = p.tk
 	if (k == Ident || k == Go) && startsTypeName(p) {
@@ -1292,7 +1187,6 @@ func parsePatternCore(p mut parser) uint32 {
 	noNode
 }
 
-// parseRecordPattern parses `{ FieldPattern, … }` after a type name.
 func parseRecordPattern(p mut parser, typ uint32) uint32 {
 	let lb = want(p, LBrace)
 	let saved = p.exprLev
@@ -1329,8 +1223,6 @@ func parseRecordPattern(p mut parser, typ uint32) uint32 {
 	mkCompositeLit(&p.t, m, some(typ), lb, none, none, rb)
 }
 
-// parseAlternatives parses `Pattern { "|" Pattern }` where a nested
-// pattern stands; outside a case's patterns a | is S001.
 func parseAlternatives(p mut parser) uint32 {
 	let first = parsePattern(p)
 	if p.tk != Or {

@@ -1,22 +1,12 @@
 import strconv
 import strings
 
-// Row is one element of a keyed list: its key and its raw text.
 type Row { Key string, Raw string }
 
-// RowKey is the member that names a row of a keyed list.
 let RowKey = "name"
 
-// sameBare reports whether two raw JSON texts differ only in layout.
 func sameBare(a string, b string) bool { a == b || Bare(a) == Bare(b) }
 
-// MergeRows merges two JSON objects member by member, and a member whose
-// value is a list of objects that each have a string name, row by row:
-// a row only one side changed, added or removed takes that side; a row
-// both sides changed alike is one; a row both changed apart, or that one
-// side removed and the other changed, is a conflict. Ours' layout and
-// order are kept; a row theirs added goes after the row before it in
-// theirs.
 func MergeRows(base string, ours string, theirs string) Merged fails Unreadable {
 	let b = try Members(base, "base")
 	let o = try Members(ours, "ours")
@@ -65,9 +55,6 @@ func MergeRows(base string, ours string, theirs string) Merged fails Unreadable 
 	Merged{Text: replaced(ours, edits), Conflicts: conflicts, Regenerate: false}
 }
 
-// KeyedRows is each row of the keyed lists of a JSON object, by
-// "MEMBER/NAME", to its text with its layout dropped (Bare): what a
-// lane record compares, so a reformat of a row changes none.
 func KeyedRows(text string) Map[string, string] fails Unreadable {
 	let mut out = Map[string, string]{}
 	for m in try Members(text, "rows") {
@@ -81,7 +68,6 @@ func KeyedRows(text string) Map[string, string] fails Unreadable {
 	out
 }
 
-// textOf is an optional raw text as text ("" when absent).
 func textOf(v Option[string]) string {
 	match v {
 	case Some[string] as s:
@@ -100,8 +86,6 @@ func member(ms []Entry, key string) Option[string] {
 	None
 }
 
-// replaced is text with each span's place holding the span's raw text
-// (the spans in order and apart).
 func replaced(text string, spans []Span) string {
 	let mut out = strings.NewBuilder()
 	let mut at = 0
@@ -114,8 +98,6 @@ func replaced(text string, spans []Span) string {
 	out.String()
 }
 
-// isKeyed reports whether raw is a list whose every element is an object
-// with a string name, no name twice.
 func isKeyed(raw string) bool {
 	let rows = rowsOf(raw, "") catch {
 	case Unreadable:
@@ -131,7 +113,6 @@ func isKeyed(raw string) bool {
 	true
 }
 
-// rowsOf is the rows of a keyed list.
 func rowsOf(raw string, side string) []Row fails Unreadable {
 	let mut out = []Row{}
 	for e in try Elements(raw, side) {
@@ -158,8 +139,6 @@ func rowNamed(rows []Row, key string) Option[string] {
 	None
 }
 
-// mergeList merges three keyed lists row by row, in ours' layout; it is
-// the merged list's text and the keys of the rows that conflict.
 func mergeList(base string, ours string, theirs string) (string, []string) fails Unreadable {
 	let b = try rowsOf(base, "base")
 	let o = try rowsOf(ours, "ours")
@@ -207,8 +186,6 @@ func mergeList(base string, ours string, theirs string) (string, []string) fails
 	(listText(ours, try Elements(ours, "ours"), out), clashes)
 }
 
-// rowInserted is rows with row after the row keyed after (first when
-// there is none).
 func rowInserted(rows []Row, after Option[string], row Row) []Row {
 	let mut out = []Row{}
 	let mut done = false
@@ -229,9 +206,6 @@ func rowInserted(rows []Row, after Option[string], row Row) []Row {
 	out
 }
 
-// listText is the rows as a list in the layout of the list text ours,
-// whose elements are els: its text before the first element, between two
-// and after the last.
 func listText(ours string, els []Span, rows []Row) string {
 	let open = strings.Index(ours, "[")
 	let close = strings.LastIndex(ours, "]")
@@ -252,8 +226,6 @@ func listText(ours string, els []Span, rows []Row) string {
 	strings.Slice(ours, 0, open+1) + head + strings.Join(parts, sep) + tail + strings.Slice(ours, close, len(ours))
 }
 
-// ledger is units as a mutant ledger: an about line and one row a line,
-// in key order.
 func ledger(units Map[int, int]) string {
 	let mut rows = []string{}
 	for key in 0..6 {
@@ -267,7 +239,6 @@ func ledger(units Map[int, int]) string {
 	"{\n  \"about\": \"a ledger\",\n  \"mutants\": " + list + "\n}\n"
 }
 
-// rowsRead is the units of a ledger's text, or None when it does not read.
 func rowsRead(text string) Option[Map[int, int]] {
 	let members = Members(text, "merged") catch {
 	case Unreadable:
@@ -333,10 +304,6 @@ func sameInts(a []int, b []int) bool {
 	true
 }
 
-// RowsAreTheReference: two scripts on a ledger merge row by row to the
-// reference, where it is clean, and the rows that clash are the rows both
-// scripts changed apart (an addition of one name by both, a removal
-// against a change).
 law RowsAreTheReference(units Map[int, int], ourEdits []Edit, theirEdits []Edit) {
 	let base = applied(units, []Edit{})
 	let ours = applied(base, ourEdits)
@@ -349,8 +316,6 @@ law RowsAreTheReference(units Map[int, int], ourEdits []Edit, theirEdits []Edit)
 	sameInts(clashKeys(got, "mutants/"), want.Clashes) && (len(want.Clashes) > 0 || rowsRead(got.Text) == Some[Map[int, int]]{Value: want.Units})
 }
 
-// RowsByUnitsAreTheReference: the same by units alone, where the line
-// merge does not come first: the conflicts are exactly the reference's.
 law RowsByUnitsAreTheReference(units Map[int, int], ourEdits []Edit, theirEdits []Edit) {
 	let base = applied(units, []Edit{})
 	let ours = applied(base, ourEdits)
@@ -366,8 +331,6 @@ law RowsByUnitsAreTheReference(units Map[int, int], ourEdits []Edit, theirEdits 
 	len(want.Clashes) > 0 || rowsRead(got.Text) == Some[Map[int, int]]{Value: want.Units}
 }
 
-// RowsCommute: the merge in the other order clashes on the same rows,
-// and where it is clean it has the same rows.
 law RowsCommute(units Map[int, int], ourEdits []Edit, theirEdits []Edit) {
 	let base = ledger(applied(units, []Edit{}))
 	let ours = ledger(applied(applied(units, []Edit{}), ourEdits))

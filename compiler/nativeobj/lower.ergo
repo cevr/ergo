@@ -1,15 +1,3 @@
-// Lowering of one function to machine code and the metadata the runtime
-// reads for it. Every value lives in a frame slot; an op loads its
-// operands into scratch registers, computes, and stores its result. The
-// emitted frame follows the pin's amd64 layout (abi.ergo): the stack check
-// against g.stackguard0 with the morestack path at the end (register
-// arguments spilled to the caller's spill area around the call, the span
-// an unsafe point), PUSHQ BP / MOVQ SP, BP / SUBQ, and the mirror
-// epilogue. Stack map 0 is the entry's (pointer parameters in the spill
-// area, no locals); each call gets the next index, with the pointer slots
-// live across it (slots.ergo).
-
-// Lowered is one function's code and metadata.
 type Lowered {
 	Name    string,
 	Code    string,
@@ -28,8 +16,6 @@ type Lowered {
 	Calls   []int,
 }
 
-// maxArgs is the largest number of argument words of any call in f: the
-// outgoing spill area the frame reserves.
 func maxArgs(f Func) int {
 	let mut n = 0
 	for op in f.Ops {
@@ -48,7 +34,6 @@ func maxArgs(f Func) int {
 	n
 }
 
-// isLeaf says whether f makes no call.
 func isLeaf(f Func) bool {
 	for op in f.Ops {
 		if IsCall(op) {
@@ -71,15 +56,11 @@ func cond(c int) int {
 	JccGe
 }
 
-// The labels the lowering adds: the entry, the morestack path, and one
-// per write barrier (below every Ergo label id, which is not negative).
 let entryLabel = -1
 let morestackLabel = -2
 
 func barrierLabel(i int) int { -10 - i }
 
-// ArgMap is the entry map of the arguments: one bit per parameter and
-// result word, set for a pointer parameter.
 func entryArgs(p Package, f Func) []bool {
 	let mut bits = []bool{}
 	for t in f.Params {
@@ -99,7 +80,6 @@ func zeros(n int) []bool {
 	bits
 }
 
-// LowerFunc lowers function f of package p.
 func LowerFunc(p Package, f Func) Lowered fails Undefined {
 	let fr = FrameOf(len(f.Slots), maxArgs(f), isLeaf(f))
 	let after = LiveAfter(f)
@@ -110,9 +90,6 @@ func LowerFunc(p Package, f Func) Lowered fails Undefined {
 	let mut a = NewAsm(f.Line)
 	a.Bind(entryLabel)
 	if fr.Size > 0 {
-		// The stack check and its branch are not preemptible, as the stock
-		// prologue's: a preemption there would be followed by a needless
-		// morestack.
 		a.SetUnsafe(UnsafeUnsafe)
 		a.CmpSPGuard(fr.Size)
 		a.Jcc(JccBe, morestackLabel)
@@ -162,8 +139,6 @@ func LowerFunc(p Package, f Func) Lowered fails Undefined {
 		case StorePtr as s:
 			a.MovLoad(RDI, RSP, SlotOff(fr, s.Ptr))
 			a.MovLoad(RSI, RSP, SlotOff(fr, s.Val))
-			// From the flag test to the store, a preemption could let a GC
-			// phase change between the barrier decision and the write.
 			a.SetUnsafe(UnsafeUnsafe)
 			a.CmpFlagZero(WriteBarrierFlag)
 			a.Jcc(JccEq, barrierLabel(i))
@@ -227,7 +202,6 @@ func LowerFunc(p Package, f Func) Lowered fails Undefined {
 				a.SetSp(0)
 			}
 			a.Ret()
-			// Code after a return is reached by a branch, in the full frame.
 			a.SetSp(fr.Size)
 		}
 		if IsCall(op) {
@@ -251,7 +225,6 @@ func LowerFunc(p Package, f Func) Lowered fails Undefined {
 			a.MovStore(IntRegs[k], RSP, ArgSpill(k))
 		}
 		a.CallSym(MorestackNoctxt, ABI0, true)
-		// Reloading the arguments may be preempted, as the stock prologue's.
 		a.SetUnsafe(UnsafeSafe)
 		for k in 0..len(f.Params) {
 			a.MovLoad(IntRegs[k], RSP, ArgSpill(k))
@@ -279,8 +252,6 @@ func LowerFunc(p Package, f Func) Lowered fails Undefined {
 	}
 }
 
-// StackMap is the funcdata bytes of maps: their count, their bit count,
-// then each map's bits, (bits+7)/8 bytes each.
 func StackMap(maps [][]bool, nbit int) string {
 	let mut w = NewBuf()
 	w.U32(len(maps))

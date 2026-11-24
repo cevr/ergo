@@ -4,11 +4,6 @@ import fstest
 import strings
 import github.com/cevr/ergo/modules/work/work
 
-// BaseHolding is the base whose registry holds a live workspace at the
-// folder dir, of the bases init registered (work.BasesFile in data), or
-// "" when none does: inside an adopted copy, which has a Git folder of
-// its own and lies anywhere, the base is the one that adopted it, not
-// the copy. A base or a registry that does not read is passed over.
 func BaseHolding(files fs.Files, data string, dir string) string {
 	let text = files.ReadFile(work.BasesFile(data)) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
@@ -40,10 +35,6 @@ func BaseHolding(files fs.Files, data string, dir string) string {
 	""
 }
 
-// AnAdoptedCopyFindsItsBase: the smallest repro of work, run in an
-// adopted copy with no WORK_BASE, taking the copy for its base (G6): the
-// registry of the base that adopted it names it, and a trashed record or
-// another base's does not.
 test AnAdoptedCopyFindsItsBase {
 	let disk = fstest.NewMemory()
 	let copy = work.Workspace{Name: "top", Id: "1", Path: "/rifts/top", Parent: "/r/base", Branch: "top", Cloner: "adopted", State: work.Active, Since: 1, Base: "", Latest: "", Deps: "", Token: "", Moving: "", Pinned: false, Until: 0}

@@ -1,43 +1,3 @@
-// Package lower is the IR builder of the self-hosted compiler (capstone
-// S4): it reads a checked package (compiler/check: the store, bind's
-// uses and check/expr's types) and writes each function's IR body with
-// compiler/ir's Builder, as the Go IR builder (internal/sketch/lower,
-// ir*.go) writes it. Every function is pure.
-//
-// The builder ports the Go builder slice by slice (selfhost S4c plan). A
-// function it cannot build yet stops with a cause: an expression
-// check/expr left untyped ("untyped <form>"), or a form or a decider not
-// ported yet. A stop is no failure; a body it builds must be the Go
-// builder's, byte for byte (internal/selfhostcheck,
-// TestCompilerIRAgreesWithBuilder).
-//
-// Slice S4c2, leaf bodies: a function that is no method, no generic, no
-// extern, not main and not Close, whose parameters and result are basic
-// types and whose signature has no error or capability row, and whose
-// body is one tail expression of parameters, literals, true and false,
-// and the unary and binary operators on basic types. Such a body calls
-// nothing, so the function is pure (lower's pure.go: no row, an empty
-// footprint, no call), takes no environment and no entry poll, owns no
-// value (no owned or handed-off local, no clone, no implicit conversion:
-// each is of a non-basic type), and every pass after the build leaves it
-// as it is (fold and merge read calls, the forms passes forms, the end
-// passes locals); and Go builds its body (no gate of the emitter holds).
-//
-// Slice S4c3 adds constant expressions, folded as the checker folds them
-// (the Go builder writes the checker's value), escaped strings and runes,
-// float64 literals, and parameters of a plain record (plainRecord) whose
-// basic fields the body reads; a function whose first parameter is one is
-// the Go method T.name (lower's methodReceiver). Slice S4c4 adds a plain
-// record as the result, its literal (every field set, keyed or in order)
-// and its update T{..base, F: v} of a parameter (lower's updateLit).
-//
-// Slice S4c6 follows NAME-LOCAL (selfhost S4c/naming.md, NL-1): a
-// declaration's Go name is its package's alone, bare in the build's root
-// and alias__name elsewhere (declName), and the body's lets are built:
-// `let name = value` of a basic type before the tail, each a local named
-// by its spelling (a spelling another name holds stops: its name_N is
-// not ported). Calls come next.
-
 import compiler/check/bind
 import compiler/check/expr
 import compiler/check/store
@@ -48,67 +8,40 @@ import strconv
 import strings
 import utf8
 
-// Stop is a function the builder did not build: its file, the offset of
-// its declaration and why.
 type Stop { File int, At int, Cause string }
 
-// Site is a function the builder built: its file and the offset of its
-// declaration, in the order of File.Funcs.
 type Site { File int, At int }
 
-// Out is a package's IR: the file the builder wrote (its Files are the
-// package's file paths, in the order given), each built function's site,
-// each stop, and the package's independent checked call projection.
 type Out { File ir.File, Sites []Site, Stops []Stop, CallFacts CallFacts }
 
-// Unported is a function the builder stops at.
 type Unported { Cause string }
 
-// fnb is the state of one function's build.
 type fnb {
-	// Root's transitive imports, including the prelude. None means the
-	// driver could not prove complete coverage; not a lexical search path.
-	rootImports Option[[]expr.Dep],
-	// Exact reachable declaration stores, keyed by checked import path.
-	// A partial inventory is useful for shapes, not for root-wide proofs.
+	rootImports  Option[[]expr.Dep],
 	shapeImports Map[string, expr.Dep],
-	// Checked call projections of exact direct imports; absent is not proof.
-	importCalls []ImportCallFacts,
-	k           expr.Pkg,
-	s           store.Store,
-	types       dense.Side[store.PNode, dense.Opt[store.TKey]],
-	file        int,
-	p           syntax.Parsed,
-	lines       syntax.Lines,
-	fileIx      uint32,
-	// params are the parameters' name rows and their locals.
-	params []dense.ID[store.PNode],
-	locals []int,
-	// alias spells the package's declarations (declName): "" for the
-	// build's root and the prelude, else its import path's (pkgAlias).
-	alias string,
-	// prelude is the prelude's declarations, which every package's
-	// yield to (lower's pkgnames.go, rule 5).
-	prelude []string,
-	// calls is check/expr's resolved calls (Typer.Calls); callAt maps a
-	// call's row to its index in calls plus one (0: none).
-	calls  []expr.CallTo,
-	callAt dense.Side[store.PNode, int],
-	// capAt is the typer's resolved capability by call node.
-	capAt     dense.Side[store.PNode, dense.Opt[store.TKey]],
-	frameRoot bool,
-	frame     framePlan,
+	importCalls  []ImportCallFacts,
+	k            expr.Pkg,
+	s            store.Store,
+	types        dense.Side[store.PNode, dense.Opt[store.TKey]],
+	file         int,
+	p            syntax.Parsed,
+	lines        syntax.Lines,
+	fileIx       uint32,
+	params       []dense.ID[store.PNode],
+	locals       []int,
+	alias        string,
+	prelude      []string,
+	calls        []expr.CallTo,
+	callAt       dense.Side[store.PNode, int],
+	capAt        dense.Side[store.PNode, dense.Opt[store.TKey]],
+	frameRoot    bool,
+	frame        framePlan,
 }
 
-// Package builds the IR of every function of the checked package k; paths
-// are its files' paths, File.Files' entries, path its import path, and root
-// whether it is the build's root package (a program's main package, or the
-// package a test build tests), whose declarations Go spells bare.
 func Package(s store.Store, k expr.Pkg, t expr.Typer, paths []string, path string, root bool, imports Option[[]expr.Dep], direct []ImportCallFacts, shapeImports Map[string, expr.Dep]) Out {
 	let alias = if root || path == "prelude" { "" } else { pkgAlias(path) }
 	let mut prelude = []string{}
 	if path != "prelude" {
-		// Its types and functions, exported or not (lower's namePrelude).
 		for d in k.Deps {
 			if d.Path != "prelude" {
 				continue
@@ -153,8 +86,6 @@ func Package(s store.Store, k expr.Pkg, t expr.Typer, paths []string, path strin
 		let p = k.Parsed[f.File]
 		let at = syntax.NodePos(p, f.Decl)
 		let mut st = fnb{rootImports: imports, shapeImports: shapeImports, importCalls: direct, k: k, s: s, types: types, file: f.File, p: p, lines: lines[f.File], fileIx: uint32(0), params: []dense.ID[store.PNode]{}, locals: []int{}, alias: alias, prelude: prelude, calls: t.Calls, callAt: callAt, capAt: capAt, frameRoot: root && path != "prelude", frame: rowlessFrame(0)}
-		// Read the package-wide columns once, before building any body.
-		// A body that stops during lowering can still have a call proof.
 		if i == 0 {
 			facts = summarizeCalls(st, direct)
 		}
@@ -179,14 +110,11 @@ func Package(s store.Store, k expr.Pkg, t expr.Typer, paths []string, path strin
 
 func stop(cause string) Unported { Unported{Cause: cause} }
 
-// pos is the IR position of offset in the function's file.
 func pos(st fnb, offset int) ir.Pos {
 	let q = syntax.PositionOf(st.lines, offset)
 	ir.Pos{File: st.fileIx, Line: uint32(q.Line), Col: uint32(q.Column)}
 }
 
-// typeOf is check/expr's type of node x, or Unported when it left x
-// untyped.
 func typeOf(st fnb, x dense.ID[syntax.Node], form string) dense.ID[store.TKey] fails Unported {
 	match dense.Unpack(dense.SideOf(st.types, bind.PNodeOf(st.k.Ps, st.file, x))) {
 	case Some[dense.ID[store.TKey]] as t:
@@ -196,8 +124,6 @@ func typeOf(st fnb, x dense.ID[syntax.Node], form string) dense.ID[store.TKey] f
 	}
 }
 
-// basicGo is the Go spelling of t when it is a basic type the slice
-// lowers (no complex type, no duration), else "".
 func basicGo(st fnb, t dense.ID[store.TKey]) string {
 	if store.KindOfType(st.s, t) != store.KBasic {
 		return ""
@@ -209,8 +135,6 @@ func basicGo(st fnb, t dense.ID[store.TKey]) string {
 	basicNames[n]
 }
 
-// plainRecord retains the all-basic field restriction for the call and
-// record-update profiles that do not carry ownership facts.
 func plainRecord(st fnb, t dense.ID[store.TKey]) int {
 	let r = ordinaryRecord(st, t)
 	if r < 0 || len(st.k.Recs[r].Fields) == 0 {
@@ -224,10 +148,6 @@ func plainRecord(st fnb, t dense.ID[store.TKey]) int {
 	r
 }
 
-// structDecl reports a declaration of the package `type name { ... }`:
-// a record of its own (no union's variant, no extern Go type), with no
-// where or derive clause. An implements claim does not change the
-// record's value shape or the package that owns its Go methods.
 func structDecl(st fnb, name string) bool {
 	let d = match store.Lookup(st.s, name) {
 	case Some{Value: id}:
@@ -245,8 +165,6 @@ func structDecl(st fnb, name string) bool {
 	case None:
 		return false
 	}
-	// The declaration name and its parent are in the same file. Convert
-	// the parent to its file-local row using the name's known base.
 	let i = dense.Index(parent) - dense.Index(pn) + int(d.Node)
 	match syntax.ViewOf(p.Tree, syntax.NodeAt(p.Tree, i)) {
 	case syntax.TypeDecl as td:
@@ -264,14 +182,8 @@ func structDecl(st fnb, name string) bool {
 	}
 }
 
-// The method names Go's types may answer to (lower's hostProtocols): a
-// function of one of these names on a record takes another name.
 let hostProtocols = []string{"Error", "String", "GoString", "As", "Format", "GobDecode", "GobEncode", "Is", "MarshalJSON", "MarshalXML", "ReadByte", "ReadFrom", "ReadRune", "Scan", "Seek", "UnmarshalJSON", "UnmarshalXML", "UnreadByte", "UnreadRune", "Unwrap"}
 
-// goName is the IR name of the function name whose first parameter's
-// type is first (lower's funcDecl, methodReceiver): T.name, a Go method,
-// when first is an ordinary record T and no field of T is spelled name; else
-// name. It stops at a name Go's protocols or keywords hold.
 func goName(st fnb, name string, first Option[dense.ID[store.TKey]]) string fails Unported {
 	let t = match first {
 	case Some[dense.ID[store.TKey]] as f:
@@ -299,12 +211,6 @@ func goName(st fnb, name string, first Option[dense.ID[store.TKey]]) string fail
 	(try declName(st, st.k.Recs[r].Name)) + "." + name
 }
 
-// declName is the Go name of the package's declaration base (lower's
-// pkgnames.go, NAME-LOCAL): bare in the root and the prelude (rule 1),
-// else alias__base (rule 2), a function of the declaration and its
-// package alone. A base Go reserves, a fixed generated name (rule 4) or
-// a prelude declaration (rule 5) holds takes base_N in the package's own
-// numbering, which the slice does not port: it stops.
 func declName(st fnb, base string) string fails Unported {
 	if goReserved(base) || has(fixedNames, base) || has(st.prelude, base) || declCount(st, base) > 1 {
 		return stop("declaration name taken (name_N)")
@@ -312,22 +218,13 @@ func declName(st fnb, base string) string fails Unported {
 	if st.alias == "" { base } else { st.alias + "__" + base }
 }
 
-// pkgAlias spells an import path in a joined name (lower's pkgAlias): one
-// to one, with no "__": '/', '.', '-' and '_' become "_s", "_d", "_h" and
-// "_u", and "ergo" itself is "ergo_e".
 func pkgAlias(path string) string {
-	// "_" first: each later replacement writes one.
 	let out = strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(path, "_", "_u"), "/", "_s"), ".", "_d"), "-", "_h")
 	if out == "ergo" { "ergo_e" } else { out }
 }
 
-// fixedNames are the lowering's fixed generated names (lower's
-// fixedPkgNames, rule 4): the runtime's and Go's imports, the runtime
-// leaves' (ergo + leaf, runtime/v1 Leaves) and the generated tables.
 let fixedNames = []string{"ergo", "rt", "time", "embed", "strconv", "maps", "slices", "Env", "hostConsole", "ergoIs", "ergoNilTag", "ergoCall", "ergoCalls", "ergoCallNames", "ergoDecl", "ergoDecls", "ergoInlines", "ergoInit", "ergoMachineGraph", "ergoMachinePair", "ergoOrdered", "ergoNumber", "ergocsv", "ergodigest", "ergoexec", "ergohttp", "ergorand", "ergoredacted", "ergorpc", "ergoshadow"}
 
-// goPredeclared and goKeywords are what Go reserves (lower's goReserved,
-// with main, init and the blank name).
 let goPredeclared = []string{"main", "init", "_", "any", "bool", "byte", "comparable", "complex64", "complex128", "error", "float32", "float64", "int", "int8", "int16", "int32", "int64", "rune", "string", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "true", "false", "iota", "nil", "append", "cap", "clear", "close", "complex", "copy", "delete", "imag", "len", "make", "max", "min", "new", "panic", "print", "println", "real", "recover"}
 
 func goReserved(name string) bool { goKeyword(name) || has(goPredeclared, name) }
@@ -340,9 +237,6 @@ func has(names []string, name string) bool {
 	ok
 }
 
-// typeCause names what t is, for a signature type the slice does not
-// lower yet: its kind, an instance's or a foreign type's name, and why a
-// record is no plain one.
 func typeCause(st fnb, t dense.ID[store.TKey]) string {
 	let missing = shapeIssue(st, t, shapeTrail{seen: []shapeVisit{}, deps: shapeDeps(st)})
 	if missing != "" {
@@ -401,8 +295,6 @@ func typeCause(st fnb, t dense.ID[store.TKey]) string {
 	"kind " + strconv.Itoa(k)
 }
 
-// namedCause is what the package's type name declares, when it is no
-// record: a union (an interface of variants), a machine, or another type.
 func namedCause(st fnb, name string) string {
 	for p in st.k.Parsed {
 		let decls = match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
@@ -435,8 +327,6 @@ func namedCause(st fnb, name string) string {
 	"named type not declared here"
 }
 
-// originName is the name of the declaration o refers to: of the package,
-// of the foreign table, or of an import's interface.
 func originName(st fnb, o store.XRef) string {
 	let imp = int(o.Import)
 	let d = int(o.Decl)
@@ -464,8 +354,6 @@ func goKeyword(name string) bool {
 
 let basicNames = []string{"", "bool", "string", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "float32", "float64"}
 
-// emptyRow reports a row with no member: a signature's error or
-// capability row of a function that fails nothing and needs nothing.
 func emptyRow(st fnb, t dense.ID[store.TKey]) bool {
 	store.KindOfType(st.s, t) == store.KRow && len(store.OperandsOf(st.s, t)) == 0
 }
@@ -501,8 +389,6 @@ func function(st mut fnb, b mut ir.Builder, f expr.Fn, path string) bool fails U
 	case None:
 		return stop("no body")
 	}
-	// The signature: the parameters, the result, the error row and the
-	// capability row.
 	let ops = store.OperandsOf(st.s, f.Sig)
 	if store.KindOfType(st.s, f.Sig) != store.KSig || len(ops) < 3 {
 		return stop("signature")
@@ -526,9 +412,6 @@ func function(st mut fnb, b mut ir.Builder, f expr.Fn, path string) bool fails U
 	} else {
 		rowlessFrame(n)
 	}
-	// A signature type the slice does not lower stops the function after
-	// its body is checked too, so the stop says what the body would meet
-	// (" / body: <cause>", or " / body passes"): the next slice's reach.
 	let mut sig = ""
 	if shapeGo(*st, ops[n]) == "" {
 		sig = "result: " + typeCause(*st, ops[n])
@@ -559,8 +442,6 @@ func function(st mut fnb, b mut ir.Builder, f expr.Fn, path string) bool fails U
 	case _:
 		return stop("body that is no block")
 	}
-	// The direct operation already has a proved one-tail evaluation
-	// order; the ordinary statement planner cannot observe that callee.
 	match st.frame.op {
 	case Some[directOp] as op:
 		try check(*st, op.Value.tail)
@@ -593,11 +474,8 @@ func function(st mut fnb, b mut ir.Builder, f expr.Fn, path string) bool fails U
 	true
 }
 
-// aLet is a let the slice builds: `let name = value` of a basic type.
 type aLet { tok int, at dense.ID[syntax.Node], name string, typ string, value dense.ID[syntax.Node], local int }
 
-// letOf checks one initialized scalar let, and records whether it can be
-// reassigned. The control plan allocates its slot and Go name.
 func letOf(st fnb, s dense.ID[syntax.Node], local int) (aLet, bool) fails Unported {
 	let p = st.p
 	let vd = match syntax.ViewOf(p.Tree, s) {
@@ -642,21 +520,8 @@ func letOf(st fnb, s dense.ID[syntax.Node], local int) (aLet, bool) fails Unport
 	(aLet{tok: vd.Var, at: at, name: name, typ: gt, value: value, local: local}, vd.Mut >= 0)
 }
 
-// aCall is a call the slice builds: the callee's Go name, whether it is
-// a Go method (the IR's mcall, on its first operand; name is then the
-// member's), and the operands in order, a method call's receiver first.
 type aCall { name string, method bool, args []dense.ID[syntax.Node] }
 
-// callee checks the call x of a function the slice builds a call of: a
-// function check/expr resolved (Typer.Calls) of the package by its name,
-// of the package on a record of its own (x.f(…), the receiver first), or
-// of another Ergo package of the program (pkg.f(…), lower's useFunc: a
-// function of the one Go package, alias__name), not the prelude's; no
-// trailing block; a proved pure call that remains direct (directCallee), with operands not all
-// constants (lower's fold evaluates a call on constants) and none a call or a literal
-// (lower's template), with no rewrite law over it (rewritePass). The
-// callee is a Go method when its first parameter is a record of its
-// package (goName, lower's methodReceiver).
 func callee(st fnb, x dense.ID[syntax.Node], ce syntax.CallExpr) aCall fails Unported {
 	let p = st.p
 	if dense.Unpack(ce.Trailing) != None {
@@ -770,10 +635,6 @@ func callee(st fnb, x dense.ID[syntax.Node], ce syntax.CallExpr) aCall fails Unp
 	aCall{name: g, method: false, args: args}
 }
 
-// depOf is the build state of the Ergo package of the program that the
-// selector's name sel names a function of (pkg.f): its checked package,
-// pool and alias. The prelude's functions are its intrinsics and Go
-// helpers (lower's intrinsic), which the slice does not call.
 func depOf(st fnb, sel dense.ID[syntax.Node]) (fnb, string) fails Unported {
 	match bind.ResolutionOf(st.k.U, st.k.Ps, bind.PNodeOf(st.k.Ps, st.file, sel)) {
 	case bind.Imported as im:
@@ -800,15 +661,10 @@ func depOf(st fnb, sel dense.ID[syntax.Node]) (fnb, string) fails Unported {
 	}
 }
 
-// aBuiltin is a builtin call the slice builds: a conversion to the basic
-// type t (conv), else len; its one operand.
 type aBuiltin { conv bool, t string, arg dense.ID[syntax.Node] }
 
-// builtinTypes are the universe's basic type names a conversion spells.
 let builtinTypes = []string{"bool", "string", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "float32", "float64", "byte", "rune"}
 
-// builtinName is the universe's name fun spells when it is len or a basic
-// type's (bind's Outside: no declaration shadows it), else "".
 func builtinName(st fnb, fun dense.ID[syntax.Node]) string {
 	let name = nameText(st.p, fun)
 	if name == "" || !outside(st, fun) {
@@ -817,12 +673,6 @@ func builtinName(st fnb, fun dense.ID[syntax.Node]) string {
 	if name == "len" || has(builtinTypes, name) { name } else { "" }
 }
 
-// builtinOf checks the call x of len or of a basic type (lower's callParts,
-// CallLen and conversion), none when x calls neither: one operand that is
-// no constant (Go's checker folds a constant's, which the slice does not
-// port); len of a string (Go's len of its bytes); a conversion between
-// basic types, none an integer to a string (a rune's text) nor a float to
-// an integer (the runtime's checked helper, floatToInteger).
 func builtinOf(st fnb, x dense.ID[syntax.Node], ce syntax.CallExpr) Option[aBuiltin] fails Unported {
 	let name = builtinName(st, ce.Fun)
 	if name == "" {
@@ -866,9 +716,6 @@ func unparen(st fnb, x dense.ID[syntax.Node]) dense.ID[syntax.Node] {
 	}
 }
 
-// callHeader proves the existing ordinary direct-call ABI: a nongeneric
-// Ergo body, two empty rows, scalar input/output except for the optional
-// plain-record receiver, and no owned formal or overloaded name.
 func callHeader(st fnb, i int, name string, unique bool) ordinaryCallee fails Unported {
 	let f = st.k.Fns[i]
 	let p = st.k.Parsed[f.File]
@@ -912,7 +759,6 @@ func callHeader(st fnb, i int, name string, unique bool) ordinaryCallee fails Un
 	ordinaryCallee{body: body, receiver: first}
 }
 
-// callsIn reports a call or a function literal in x.
 func callsIn(p syntax.Parsed, x dense.ID[syntax.Node]) bool {
 	match syntax.ViewOf(p.Tree, x) {
 	case syntax.CallExpr:
@@ -929,7 +775,6 @@ func callsIn(p syntax.Parsed, x dense.ID[syntax.Node]) bool {
 	false
 }
 
-// calleeNames appends the names of the package functions x calls.
 func calleeNames(st fnb, x dense.ID[syntax.Node], out []string) []string {
 	let p = st.p
 	let mut names = out
@@ -951,8 +796,6 @@ func calleeNames(st fnb, x dense.ID[syntax.Node], out []string) []string {
 	names
 }
 
-// lawOver reports a law of the package that names name: a rewrite law
-// over it rewrites its calls (rewritePass), which the slice does not port.
 func lawOver(st fnb, name string) bool {
 	for p in st.k.Parsed {
 		let decls = match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
@@ -975,7 +818,6 @@ func lawOver(st fnb, name string) bool {
 	false
 }
 
-// names reports a name spelled name in x.
 func names(p syntax.Parsed, x dense.ID[syntax.Node], name string) bool {
 	match syntax.ViewOf(p.Tree, x) {
 	case syntax.Name:
@@ -992,9 +834,6 @@ func names(p syntax.Parsed, x dense.ID[syntax.Node], name string) bool {
 	false
 }
 
-// declCount is the number of the package's declarations named name: two
-// (a type and the function T.name of the same spelling) share one
-// package-scope spelling, the second name_N in the naming order.
 func declCount(st fnb, name string) int {
 	let mut n = 0
 	for p in st.k.Parsed {
@@ -1021,8 +860,6 @@ func declCount(st fnb, name string) int {
 	n
 }
 
-// pkgDecl reports a declaration of the package named name: a function, a
-// type or a package let.
 func pkgDecl(st fnb, name string) bool {
 	for p in st.k.Parsed {
 		let decls = match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
@@ -1068,8 +905,6 @@ func nameText(p syntax.Parsed, x dense.ID[syntax.Node]) string {
 	}
 }
 
-// The binary operators of the IR: Go's, on the basic types (lower's
-// irOps).
 let irOps = []string{"+", "-", "*", "/", "%", "&", "|", "^", "&^", "<<", ">>", "==", "!=", "<", "<=", ">", ">=", "&&", "||"}
 
 func isIROp(op string) bool {
@@ -1080,8 +915,6 @@ func isIROp(op string) bool {
 	ok
 }
 
-// isConst reports a constant expression: Go's checker gives it a value,
-// so the Go builder writes it as one folded constant.
 func isConst(st fnb, x dense.ID[syntax.Node]) bool {
 	match syntax.ViewOf(st.p.Tree, x) {
 	case syntax.BasicLit:
@@ -1109,8 +942,6 @@ func outside(st fnb, x dense.ID[syntax.Node]) bool {
 	}
 }
 
-// check stops at the first form of x the slice does not lower, before a
-// row is written.
 func check(st fnb, x dense.ID[syntax.Node]) fails Unported {
 	let p = st.p
 	if isConst(st, x) {
@@ -1187,7 +1018,6 @@ func check(st fnb, x dense.ID[syntax.Node]) fails Unported {
 	}
 }
 
-// paramLocal is the local of the parameter the name x names.
 func paramLocal(st fnb, x dense.ID[syntax.Node]) int fails Unported {
 	match bind.ResolutionOf(st.k.U, st.k.Ps, bind.PNodeOf(st.k.Ps, st.file, x)) {
 	case bind.Declared as d:
@@ -1202,13 +1032,10 @@ func paramLocal(st fnb, x dense.ID[syntax.Node]) int fails Unported {
 	}
 }
 
-// value writes the rows of x, checked by check, and is its row.
 func value(st fnb, b mut ir.Builder, x dense.ID[syntax.Node]) uint32 fails Unported | ir.Malformed {
 	let p = st.p
 	let at = pos(st, syntax.NodePos(p, x))
 	if isConst(st, x) {
-		// Go's checker gives a constant expression its value, and the Go
-		// builder writes that value (lower's constant).
 		let t = try typeOf(st, x, "constant")
 		let v = try constText(st, t, try fold(st, x))
 		return try constRow(b, at, basicGo(st, t), v)
@@ -1245,8 +1072,6 @@ func value(st fnb, b mut ir.Builder, x dense.ID[syntax.Node]) uint32 fails Unpor
 		let r = try value(st, b, be.Y)
 		let opAt = pos(st, syntax.TokPos(p, be.Op))
 		let e = try ir.Row(b, ir.KindCode(ir.TExpr, "bin"), opAt, []uint32{ir.Text(b, op), l, r})
-		// A float product that is no constant rounds under T(a * b), so Go
-		// cannot fuse it into a multiply-add (lower's rounded, FLOAT-STRICT).
 		let t = basicGo(st, try typeOf(st, x, "BinaryExpr"))
 		if op == "*" && (t == "float64" || t == "float32") {
 			return try ir.Row(b, ir.KindCode(ir.TExpr, "conv"), opAt, []uint32{ir.Text(b, t), e})
@@ -1258,9 +1083,6 @@ func value(st fnb, b mut ir.Builder, x dense.ID[syntax.Node]) uint32 fails Unpor
 			return try ir.Row(b, ir.KindCode(ir.TExpr, "local"), at, []uint32{uint32(st.frame.slots)})
 		case None:
 		}
-		// lower's call: the Go function by its name, the operands in order
-		// (each a value with no statements before it), no type arguments;
-		// a method's mcall on its receiver.
 		match try builtinOf(st, x, ce) {
 		case Some[aBuiltin] as bi:
 			let y = try value(st, b, bi.Value.arg)
@@ -1285,24 +1107,14 @@ func value(st fnb, b mut ir.Builder, x dense.ID[syntax.Node]) uint32 fails Unpor
 }
 
 func constRow(b mut ir.Builder, at ir.Pos, t string, v string) uint32 fails ir.Malformed {
-	// A constant that is not UTF-8 (a string's bytes) is its Go quoted
-	// form, op "quoted": the IR file's JSON carries only UTF-8 (lower's
-	// irStringConst).
 	if !utf8.ValidString(v) {
 		return try ir.Row(b, ir.KindCode(ir.TExpr, "const"), at, []uint32{ir.Text(b, t), ir.Text(b, strconv.Quote(v)), ir.Text(b, "quoted")})
 	}
 	try ir.Row(b, ir.KindCode(ir.TExpr, "const"), at, []uint32{ir.Text(b, t), ir.Text(b, v), ir.Text(b, "")})
 }
 
-// Cv is a constant's value as the checker computes it (go/constant,
-// exact, each typed result representable in its type): an integer, a
-// bool, a string, or a float held as the Go builder's text of it (only a
-// literal, maybe negated, folds to a float).
 type Cv = CInt{I int64} | CBool{B bool} | CStr{S string} | CFloat{S string}
 
-// constText is the value text the Go builder writes for a constant of
-// type t (lower's constant): an integer's exact digits, a bool's word, a
-// string's text, a float's shortest form.
 func constText(st fnb, t dense.ID[store.TKey], v Cv) string fails Unported {
 	let gt = basicGo(st, t)
 	if gt == "" {
@@ -1326,10 +1138,6 @@ func constText(st fnb, t dense.ID[store.TKey], v Cv) string fails Unported {
 	}
 }
 
-// fold is the constant value of x, which isConst reports, computed as the
-// checker computes it in int64 (an integer type's every value but those of
-// uint, uint64 and uintptr past int64, where it stops); a float folds only
-// as a literal, maybe negated.
 func fold(st fnb, x dense.ID[syntax.Node]) Cv fails Unported {
 	let p = st.p
 	match syntax.ViewOf(p.Tree, x) {
@@ -1365,8 +1173,6 @@ func fold(st fnb, x dense.ID[syntax.Node]) Cv fails Unported {
 	}
 }
 
-// width is the bits of an unsigned basic type, else 0 (the precision of
-// the checker's ^: constant.UnaryOp's prec).
 func width(gt string) int {
 	if gt == "uint8" { 8 } else if gt == "uint16" { 16 } else if gt == "uint32" { 32 } else if gt == "uint" || gt == "uint64" || gt == "uintptr" { 64 } else { 0 }
 }
@@ -1501,7 +1307,6 @@ func ints(op string, a int64, c int64) Cv fails Unported {
 
 func past() Unported { stop("constant past int64") }
 
-// arith is a op c exactly, or a stop past int64.
 func arith(op string, a int64, c int64) int64 fails Unported {
 	if op == "+" {
 		let s = a + c
@@ -1559,10 +1364,6 @@ func arith(op string, a int64, c int64) int64 fails Unported {
 	stop("constant operator " + op)
 }
 
-// literal is the value of the literal token tok of type t, as the checker
-// reads it (basicLit; a string or rune by Go's unquoting), negated when
-// neg. It stops at an integer past int64, at a float of a float32, and at
-// a float literal strconv does not read as Go does (an underscore).
 func literal(st fnb, tok int, t dense.ID[store.TKey], neg bool) Cv fails Unported {
 	let gt = basicGo(st, t)
 	if gt == "" {
@@ -1584,7 +1385,6 @@ func literal(st fnb, tok int, t dense.ID[store.TKey], neg bool) Cv fails Unporte
 		case _:
 			return stop("float constant")
 		}
-		// A zero is the checker's exact 0, never a negative zero.
 		if f == 0.0 {
 			return CFloat{S: "0"}
 		}

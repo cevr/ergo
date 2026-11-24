@@ -1,9 +1,3 @@
-// Writing a plan's text. Every std and runtime name is written qualified
-// through its import (owner q298, design A), from the names below. The
-// exception is the prelude's Option, Some and None, which have no std
-// package to import yet: they are written bare from optionName and
-// someName, the one place a move of Option (NO-PRELUDE) changes.
-
 import github.com/cevr/ergo/modules/clientgen/smithy
 import json
 import strconv
@@ -13,8 +7,6 @@ let optionName = "Option"
 let someName = "Some"
 let noneName = "None"
 
-// Emit is the client package p names, for the operations it keeps in m:
-// one file, or the first refusal.
 func Emit(m smithy.Model, p Provider) []File fails Refused {
 	let plan = try PlanOf(m, p)
 	for op in plan.Ops {
@@ -57,7 +49,6 @@ func provenance(m smithy.Model) string {
 	"\(textOf(member(p, "source"))) sha256 \(textOf(member(p, "sha256")))"
 }
 
-// comment is text as // lines of at most 76 columns after indent.
 func comment(text string, indent string) []string {
 	let mut out = []string{}
 	let mut line = ""
@@ -83,8 +74,6 @@ func lowerFirst(s string) string {
 
 func quote(s string) string { strconv.Quote(s) }
 
-// ty is f's Ergo type: Option of the scalar unless the member is
-// required, a label, a payload or a map.
 func ty(f Field, rt string) string {
 	let base = scalar(f.Ty)
 	match f.Ty {
@@ -119,7 +108,6 @@ func scalar(t Ty) string {
 	}
 }
 
-// streamed is whether op's output has a streaming payload, read to a sink.
 func streamed(op Op) bool {
 	for f in op.Out {
 		match f.Where {
@@ -150,8 +138,6 @@ func signature(op Op, p Provider) string {
 	"\(op.Name)(r \(op.Input)\(sink)) \(op.Output) fails \(row(op, p))"
 }
 
-// lawParams are the required input members a law draws (labels and
-// required scalars), as Ergo parameters and as New's arguments.
 func required(op Op) []Field {
 	let mut out = []Field{}
 	for f in op.In {
@@ -287,7 +273,6 @@ func pathText(op Op) string {
 	s
 }
 
-// paths are the expressions of the request's decoded and escaped paths.
 func paths(op Op, rt string) (string, string) {
 	let mut path = []string{}
 	let mut raw = []string{}
@@ -304,7 +289,6 @@ func paths(op Op, rt string) (string, string) {
 	(strings.Join(path, " + "), strings.Join(raw, " + "))
 }
 
-// put is the statements that add f to list (q or h) when it is set.
 func put(list string, name string, f Field, header bool, rt string) []string {
 	if f.Required {
 		return []string{"\t\(list) = \(list).Append(http.Field{Name: \(quote(name)), Value: \(text(f.Ty, "r."+f.Name, header, rt))})"}
@@ -331,7 +315,6 @@ func format(t TTime, header bool, rt string) string {
 	if header { rt + ".HTTPDate" } else { rt + ".DateTime" }
 }
 
-// text is the wire text of x, of type t.
 func text(t Ty, x string, header bool, rt string) string {
 	match t {
 	case TString, TBlob:
@@ -349,7 +332,6 @@ func text(t Ty, x string, header bool, rt string) string {
 	}
 }
 
-// read is the expression that reads output member f from the headers h.
 func read(f Field, rt string) string {
 	match f.Where {
 	case AtHeader as at:
@@ -372,8 +354,6 @@ func read(f Field, rt string) string {
 	}
 }
 
-// kept is the output members the output record holds: all but a payload
-// read to the sink.
 func kept(fs []Field) []Field {
 	let mut out = []Field{}
 	for f in fs {
@@ -399,8 +379,6 @@ func output(op Op, p Provider) []string {
 	b.Append("}").Append("")
 }
 
-// literal is a keyed record literal, one field a line, its values aligned
-// as ergo fmt aligns them.
 func literal(name string, keys []string, values []string, indent string) []string {
 	if len(keys) == 0 {
 		return []string{indent + name + "{}"}
@@ -410,7 +388,6 @@ func literal(name string, keys []string, values []string, indent string) []strin
 	b.Append(indent + "}")
 }
 
-// aligned is key+sep and value lines, the values in one column.
 func aligned(keys []string, values []string, indent string, sep string, end string) []string {
 	let mut width = 0
 	for k in keys {
@@ -508,7 +485,6 @@ func failure(f Failure) []string {
 		values = values.Append(optionName + "[" + scalar(x.Ty) + "]")
 	}
 	b = b.Append("type \(f.Name) {").Concat(aligned(keys, values, "\t", "", ",")).Append("}").Append("")
-	// Its reader, from the error body's fields.
 	let mut vs = []string{"e.Status", "e.Message"}
 	for x in f.Fields {
 		match x.Ty {
@@ -554,7 +530,6 @@ func enum(e Enum) []string {
 
 let drawnProvider = Provider{Package: "t", Runtime: "rt", RuntimeName: "rt", Service: "T", Operations: []string{"t#Op"}}
 
-// EmitIsDeterministic: a drawn model emits the same files twice.
 law EmitIsDeterministic(ins []int, outs []int) {
 	let m = drawnModel(ins, outs)
 	let first = Emit(m, drawnProvider) catch {
@@ -568,9 +543,6 @@ law EmitIsDeterministic(ins []int, outs []int) {
 	try Emit(m, drawnProvider) == first
 }
 
-// ListObjectsIsRefused: an operation whose output is read from an XML
-// body (S3's ListObjectsV2: Contents, CommonPrefixes) is refused by its id
-// and nothing is written, until the XML wire rules (G4).
 test ListObjectsIsRefused {
 	let m = drawnModel([]int{0}, []int{})
 	let mut shapes = []smithy.Shape{}
@@ -593,8 +565,6 @@ test ListObjectsIsRefused {
 	assert len(files) < 0
 }
 
-// RequiredIsPlain: a required input member that is not a label (here a
-// header) is written as its type, not an Option, and New takes it.
 test RequiredIsPlain {
 	let m = drawnModel([]int{2}, []int{})
 	let mut shapes = []smithy.Shape{}

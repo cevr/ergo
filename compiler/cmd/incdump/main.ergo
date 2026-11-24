@@ -1,23 +1,3 @@
-// incdump runs compiler/check/inc's plan over a sequence of edits of one
-// program and prints, per step, the packages it checks again:
-//
-//	incdump MANIFEST
-//
-// MANIFEST is the program at each step, steps split by a line "@step",
-// each other line "PATH DIR": a package's import path and its folder.
-// Each step is checked from scratch (compiler/check/task); after the first,
-// the plan of compiler/check/inc picks the rows to check again against
-// the rows of the step before, and incdump prints
-//
-//	N PATH... agrees|differs
-//
-// with the paths of the packages that have a row checked again, sorted,
-// and whether the incremental rows equal the rows from scratch. The first
-// step prints "0" and every path.
-//
-// It is the Ergo side of the work comparison with the Go checker's cache
-// (internal/selfhostcheck's TestIncPlanWorkWithinGoCache, S3E-MODEL S3).
-
 import compiler/check/bind
 import compiler/check/inc
 import compiler/check/task
@@ -35,7 +15,6 @@ func read(path string) string fails os.Exit needs fs.Files {
 	}
 }
 
-// loadDir is the package path in folder d, its .ergo files in name order.
 func loadDir(path string, d string) task.Package needs fs.Files {
 	let names = fs.Files.ReadDir(d) catch {
 	case _:
@@ -55,7 +34,6 @@ func loadDir(path string, d string) task.Package needs fs.Files {
 	task.Package{Path: path, Files: files}
 }
 
-// steps is the manifest's steps, each its lines.
 func steps(text string) [][]string {
 	let mut out = [][]string{}
 	let mut cur = []string{}

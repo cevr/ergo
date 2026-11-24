@@ -1,15 +1,10 @@
-// The scanner's byte switch against the list it replaced.
-
 import strings
 
-// puncts are the punctuators of more than one byte, longest first: the
-// reference punctLen is held to.
 let puncts = []string{
 	"...", "===", "!==", "**=", "<<=", "&&=", "||=", "??=",
 	"=>", "==", "!=", "<=", "&&", "||", "??", "?.", "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "**", "<<",
 }
 
-// punctByList is the first of puncts at src[i], else 1.
 func punctByList(src string, i int) int {
 	for p in puncts {
 		if strings.HasPrefix(strings.Slice(src, i, len(src)), p) {
@@ -19,12 +14,8 @@ func punctByList(src string, i int) int {
 	1
 }
 
-// punctBytes are the bytes the punctuators are made of, and one that is
-// in none.
 let punctBytes = ".=!*<&|?+-/%^>a"
 
-// Every text of three of punctBytes, at every place: the byte switch
-// reads the list's longest match.
 test PunctLenIsTheListsLongest {
 	let n = len(punctBytes)
 	let mut bad = ""

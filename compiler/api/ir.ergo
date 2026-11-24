@@ -1,28 +1,5 @@
 import compiler/ir
 
-// IRWrite builds an IR file with ir.Builder from the steps a Go host
-// sends, and writes it with ir.Write (capstone S4): "ok\n" and the IR
-// file's text, or "malformed <at> <why>\n". The agreement property of
-// internal/selfhostcheck (TestIRWriteAgreesWithGo) compares the text with
-// the Go IR builder's encoding/json output. The host sends the nodes it
-// read from that output; this seam is deleted when compiler/ir's builder
-// reads the checked program itself.
-//
-// The words are 3 (the layout), V's low and high halves, then steps; a
-// step is an op and its words, and a step that makes a word pushes it on
-// a stack (texts are indices of strs):
-//
-//	1 text i             push ir.Text(strs[i])
-//	2 word w             push w
-//	3 pos f l c          push ir.PosAt
-//	4 list n             pop n words, push ir.List of them
-//	5 row k f l c        pop the kind's slot count, push ir.Row's id
-//	6 func i f l c f l c ir.Begin
-//	7 local i j f l c    ir.AddLocal
-//	8 end                pop the roots, ir.End
-//	9 file i             ir.FileOf(strs[i])
-//	10 shared i          ir.Share
-//	11 nofiles, 12 nofuncs
 func IRWrite(words []uint32, strs []string) string {
 	let file = replay(words, strs) catch {
 	case ir.Malformed as m:
@@ -35,7 +12,6 @@ func IRWrite(words []uint32, strs []string) string {
 	"ok\n" + text
 }
 
-// IRKinds is ir.Table: the kinds and their slots, for the host that packs.
 func IRKinds() string { ir.Table() }
 
 type reader { words []uint32, at int, strs []string, stack []uint32 }
@@ -64,7 +40,6 @@ func position(r mut reader) ir.Pos fails ir.Malformed {
 	ir.Pos{File: a, Line: b, Col: c}
 }
 
-// pop is the top n words of the stack, bottom first, taken off it.
 func pop(r mut reader, n int) []uint32 fails ir.Malformed {
 	if n < 0 || n > len(r.stack) {
 		return ir.Malformed{At: r.at, Why: "the stack holds fewer words"}

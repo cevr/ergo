@@ -1,23 +1,7 @@
-// The merge of a file by its language's units (SEMWS WG4, level 1): the
-// three texts are cut by a Splitter and merged unit by unit, keyed by
-// the names each declares. A unit one side changed takes that side; a
-// unit both changed apart is merged by lines within it, then by its
-// members (a class's, an import's specifiers); only what still clashes
-// is a conflict, named by its overlap: SameDeclaration (both changed or
-// one removed what the other changed), SameNewHandle (both added one
-// name apart), SameMember (both changed one member apart).
-//
-// Prior art: Mergiraf and IntelliMerge merge by syntax trees after a
-// line merge fails; here the line merge runs inside each unit, so two
-// edits of one function's lines apart still merge as Git would, and two
-// imports of one module merge as a set of specifiers.
-
 import github.com/cevr/ergo/modules/work/classes
 import slices
 import strings
 
-// OverlapKinds are the names of a units merge's conflicts (and Unparsed:
-// a merged text the language cannot read, given as the line merge).
 let OverlapKinds = []string{"SameDeclaration", "SameNewHandle", "SameMember"}
 
 func byKey(units []Unit) Map[string, Unit] {
@@ -28,19 +12,12 @@ func byKey(units []Unit) Map[string, Unit] {
 	out
 }
 
-// MergeUnits is the merge of ours and theirs against base, file's three
-// texts, by the units s cuts them into. A side s cannot cut is
-// Unreadable; a provider that gives no answer is Unanswered (the caller
-// merges by lines then).
 func MergeUnits(s Splitter, file string, base string, ours string, theirs string) classes.Merged fails Unreadable | Unanswered {
 	try checked(s, file, base, ours, theirs, try drafted(s, file, base, ours, theirs))
 }
 
-// draft is a merge by units before its text is cut again: Check when the
-// merged units must read as the language again.
 type draft { Merged classes.Merged, Check bool }
 
-// drafted cuts the three texts and merges their units.
 func drafted(s Splitter, file string, base string, ours string, theirs string) draft fails Unreadable | Unanswered {
 	if ours == theirs || theirs == base {
 		return draft{Merged: classes.Merged{Text: ours, Conflicts: []string{}, Regenerate: false}, Check: false}
@@ -55,10 +32,6 @@ func drafted(s Splitter, file string, base string, ours string, theirs string) d
 	draft{Merged: classes.Merged{Text: m.Text, Conflicts: m.Conflicts, Regenerate: false}, Check: len(m.Conflicts) == 0}
 }
 
-// checked is the draft d once its text reads as the language again: two
-// members both sides put first in one list, each with no separator
-// before it, can join to a text that does not parse. Then the file is the
-// line merge, with the conflict Unparsed.
 func checked(s Splitter, file string, base string, ours string, theirs string, d draft) classes.Merged fails Unreadable | Unanswered {
 	if !d.Check {
 		return d.Merged
@@ -72,16 +45,8 @@ func checked(s Splitter, file string, base string, ours string, theirs string, d
 	d.Merged
 }
 
-// seq is a merged run of units: its text and its conflicts.
 type seq { Text string, Conflicts []string }
 
-// mergedSeq merges three runs of units by key, in ours' order, each unit
-// theirs alone added after the unit before it in theirs. parent is ""
-// for a file's units, else the key of the unit whose members they are.
-//
-// A side that moved units (the units both it and the base hold are in
-// another order) while the other kept the base's order is carried: the
-// run is merged in the moving side's order, when that merge is clean.
 func mergedSeq(base []Unit, oursAsIs []Unit, theirsAsIs []Unit, parent string) seq {
 	let ours = renamed(base, oursAsIs, theirsAsIs)
 	let theirs = renamed(base, theirsAsIs, oursAsIs)
@@ -94,8 +59,6 @@ func mergedSeq(base []Unit, oursAsIs []Unit, theirsAsIs []Unit, parent string) s
 	inOrder(base, ours, theirs, parent)
 }
 
-// keptOrder reports whether the units base and side both hold are in one
-// order in each.
 func keptOrder(base []Unit, side []Unit) bool {
 	let b = byKey(base)
 	let s = byKey(side)
@@ -114,7 +77,6 @@ func keptOrder(base []Unit, side []Unit) bool {
 	x == y
 }
 
-// inOrder merges the runs by key in ours' order.
 func inOrder(base []Unit, ours []Unit, theirs []Unit, parent string) seq {
 	let b = byKey(base)
 	let o = byKey(ours)
@@ -140,13 +102,6 @@ func inOrder(base []Unit, ours []Unit, theirs []Unit, parent string) seq {
 	seq{Text: strings.Join(texts, ""), Conflicts: conflicts}
 }
 
-// renamed is side's units with each unit that took a base unit's place
-// under a new key keyed as that base unit: a rename, so the other side's
-// change to the unit merges into it, by lines within it, rather than
-// clash as a removal against a change. A rename's key is in neither the
-// base nor other; the base unit is gone from side; the units before and
-// after it are the same; and it keeps more than half the base unit's
-// lines.
 func renamed(base []Unit, side []Unit, other []Unit) []Unit {
 	let b = byKey(base)
 	let s = byKey(side)
@@ -176,8 +131,6 @@ func renamed(base []Unit, side []Unit, other []Unit) []Unit {
 	out
 }
 
-// mostKept reports whether after holds more than half the lines of
-// before.
 func mostKept(before string, after string) bool {
 	let lines = strings.Split(after, "\n")
 	let mut kept = 0
@@ -194,10 +147,6 @@ func mostKept(before string, after string) bool {
 	2*kept > all
 }
 
-// placed is order with key after the key after (at the start when
-// None) and after the keys ours alone added there (oursOnly), as Git
-// writes ours' lines before theirs' where both added: a theirs' unit
-// never splits a run ours added.
 func placed(order []string, after Option[string], key string, oursOnly func(k string) bool) []string {
 	let mut at = 0
 	match after {
@@ -226,8 +175,6 @@ func textOfUnit(u Option[Unit]) Option[string] {
 	}
 }
 
-// mergedUnit is one key's merge: the side that changed it, else the
-// lines within it merged, else its members merged, else a conflict.
 func mergedUnit(base Option[Unit], ours Option[Unit], theirs Option[Unit], parent string) seq {
 	match classes.Choose(textOfUnit(base), textOfUnit(ours), textOfUnit(theirs), func(a string, b string) bool { a == b }) {
 	case classes.Take as k:
@@ -267,9 +214,6 @@ func mergedUnit(base Option[Unit], ours Option[Unit], theirs Option[Unit], paren
 	seq{Text: classes.Marked(textOf(textOfUnit(ours)), textOf(textOfUnit(theirs))) + "\n", Conflicts: []string{"\(overlap) \(name)"}}
 }
 
-// shell is a unit's text around its members' run: the text before it
-// and after it, or None when the unit has no members or they are not one
-// run of its text.
 type shell { Before string, After string }
 
 func shellOf(u Unit) Option[shell] {
@@ -288,10 +232,6 @@ func shellOf(u Unit) Option[shell] {
 	Some[shell]{Value: shell{Before: u.Text[0:at], After: u.Text[at+len(run):]}}
 }
 
-// mergedMembers merges a unit both sides changed by its members, when
-// its text around them merges (one side changed it, or neither): None
-// when it cannot. A base with no text is a unit both sides added: its
-// shells must be equal. Members that clash are conflicts SameMember.
 func mergedMembers(base Unit, ours Unit, theirs Unit, name string) Option[seq] {
 	let o = match shellOf(ours) {
 	case Some[shell] as s:

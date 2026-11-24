@@ -1,10 +1,3 @@
-// Package aws is the protocol runtime the generated AWS clients call: the
-// signer contract, the failures every operation shares, the reader of an
-// S3 error body and the encoding rules of Smithy's HTTP bindings (wf10
-// GEN-EMIT). It is written by hand and kept small: what a client of one
-// service needs lives in that client, generated from its model
-// (modules/clientgen). SigV4 is AWS-CORE's provider of Signer.
-
 import http
 import maps
 import slices
@@ -14,19 +7,9 @@ import time
 import url
 import xml
 
-// Signer adds what is computed from a request just before it is sent (a
-// SigV4 signature, AWS-CORE). A static key is not a signer's: it is an
-// http.Credential the Net holds (std http ForOrigin), so a generated
-// client builds its requests with none and no wrapper, log or recording
-// of the requests it hands on sees one.
 type Signer {
 	Sign(r http.Request) http.Request,
 
-	// SignKeepsTheRequest: a signer only adds: the method, the paths, the
-	// query and the body are the request's, and every header it had is
-	// kept, in order, before the ones the signer adds. A service checks
-	// the signature over what was built; AWS-CORE states SigV4's
-	// signatures over AWS's test vectors.
 	law SignKeepsTheRequest(method string, path string, query []http.Field, header []http.Field, body string) {
 		let r = http.Request{Method: method, Path: path, RawPath: path, Query: query, Header: header, Body: http.Buffered{Text: body}}
 		let s = Sign(r)
@@ -34,28 +17,16 @@ type Signer {
 	},
 }
 
-// Unsigned sends a request as it was built: for tests, a local endpoint,
-// and a public bucket.
 type Unsigned {} implements Signer
 
 func Sign(_ Unsigned, r http.Request) http.Request { r }
 
-// Failed is an answer the operation's model names no error for: its
-// status, the service's error code and message.
 type Failed { Status int, Code string, Message string }
 
-// Malformed is an answer the client cannot read: a header that is not of
-// its member's type, or an error body that is not XML.
 type Malformed { Reason string }
 
-// ErrorBody is an S3 error answer: its status, its code and message, and
-// the text of every other element under <Error>, by name.
 type ErrorBody { Status int, Code string, Message string, Fields Map[string, string] }
 
-// ErrorOf reads an S3 error answer. S3 writes <Error><Code>…</Code>
-// <Message>…</Message>…</Error> with no wrapper (the restXml protocol's
-// noErrorWrapping); an answer with no body (a HEAD) gets its status's
-// name as its code, as AWS's SDKs read it (404 NotFound).
 func ErrorOf(status int, body string) ErrorBody fails Malformed {
 	if strings.TrimSpace(body) == "" {
 		return ErrorBody{Status: status, Code: statusName(status), Message: "", Fields: Map[string, string]{}}
@@ -120,8 +91,6 @@ func statusName(status int) string {
 	"Status\(status)"
 }
 
-// Format is how a timestamp member is written: Smithy's timestampFormat,
-// with http-date the default of a header and date-time of a query.
 type HTTPDate {}
 type DateTime {}
 type EpochSeconds {}
@@ -129,7 +98,6 @@ type Format = HTTPDate | DateTime | EpochSeconds
 
 let httpDate = time.Custom{Text: "Mon, 02 Jan 2006 15:04:05 GMT"}
 
-// TimeText is t written in f.
 func TimeText(t time.Time, f Format) string {
 	match f {
 	case HTTPDate:
@@ -141,15 +109,12 @@ func TimeText(t time.Time, f Format) string {
 	}
 }
 
-// IntText and BoolText are the wire text of a number and a flag.
 func IntText(n int) string { strconv.Itoa(n) }
 
 func BoolText(b bool) string { strconv.FormatBool(b) }
 
-// TextIn is the first value of the header name, or None.
 func TextIn(h []http.Field, name string) Option[string] { http.Header(h, name) }
 
-// IntIn reads the header name as a number.
 func IntIn(h []http.Field, name string) Option[int] fails Malformed {
 	match http.Header(h, name) {
 	case Some as v:
@@ -163,7 +128,6 @@ func IntIn(h []http.Field, name string) Option[int] fails Malformed {
 	}
 }
 
-// BoolIn reads the header name as a flag.
 func BoolIn(h []http.Field, name string) Option[bool] fails Malformed {
 	match http.Header(h, name) {
 	case Some as v:
@@ -177,7 +141,6 @@ func BoolIn(h []http.Field, name string) Option[bool] fails Malformed {
 	}
 }
 
-// TimeIn reads the header name as a timestamp written in f.
 func TimeIn(h []http.Field, name string, f Format) Option[time.Time] fails Malformed {
 	match http.Header(h, name) {
 	case Some as v:
@@ -208,8 +171,6 @@ func timeOf(s string, f Format, name string) time.Time fails Malformed {
 	}
 }
 
-// Prefixed is every header whose name starts with prefix (ignoring
-// case), by the rest of its name in lower case: httpPrefixHeaders.
 func Prefixed(h []http.Field, prefix string) Map[string, string] {
 	let low = strings.ToLower(prefix)
 	let mut out = Map[string, string]{}
@@ -222,8 +183,6 @@ func Prefixed(h []http.Field, prefix string) Map[string, string] {
 	out
 }
 
-// PutPrefixed adds a header prefix+name for each entry of m, in the
-// order of the names.
 func PutPrefixed(h []http.Field, prefix string, m Map[string, string]) []http.Field {
 	let mut out = h
 	for k in slices.Sorted(maps.Keys(m)) {
@@ -236,10 +195,6 @@ func PutPrefixed(h []http.Field, prefix string, m Map[string, string]) []http.Fi
 	out
 }
 
-// Label is a path label's escaped text: each segment escaped as Go's
-// url.PathEscape does, and with greedy (`{Key+}`) each "/" kept as a
-// separator. SigV4's canonical URI escapes more (AWS-CORE's rule); the
-// server decodes both to the same key.
 func Label(s string, greedy bool) string {
 	if !greedy {
 		return url.PathEscape(s)
@@ -251,8 +206,6 @@ func Label(s string, greedy bool) string {
 	strings.Join(parts, "/")
 }
 
-// LabelDecodes: a greedy label's text, split at "/" and each part
-// unescaped, is the value again, and a plain label holds no "/".
 law LabelDecodes(s string) {
 	let mut back = []string{}
 	for seg in strings.Split(Label(s, true), "/") {

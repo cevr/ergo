@@ -1,17 +1,6 @@
-// The Go object file of the pin (cmd/internal/goobj, magic "\x00go120ld"):
-// a header of block offsets, a string table, then the blocks. The
-// package's own symbols are indexed definitions (PkgIdxSelf), so a stock
-// importer can name them by index through the export data, which is why
-// the object's fingerprint must be the export data's. Every symbol of
-// another package (the runtime, a stock dependency) is a reference by
-// name. A function's metadata (FuncInfo, PC tables, stack maps) is a set
-// of unnamed indexed definitions its text symbol names as aux symbols.
-
-// Package index values of a symbol reference.
 let PkgIdxNone = 2147483647
 let PkgIdxSelf = 2147483643
 
-// Block numbers (goobj.Blk*), and their count.
 let BlkAutolib = 0
 let BlkPkgIdx = 1
 let BlkFile = 2
@@ -27,7 +16,6 @@ let BlkRefName = 17
 let BlkEnd = 18
 let NBlk = 19
 
-// Aux types (goobj.Aux*).
 let AuxFuncInfo = 1
 let AuxFuncdata = 2
 let AuxPcsp = 7
@@ -35,23 +23,16 @@ let AuxPcfile = 8
 let AuxPcline = 9
 let AuxPcdata = 11
 
-// Symbol flags.
 let FlagPkgInit = 8
 
-// HeaderSize is the size of the object header: magic, fingerprint,
-// flags and the block offsets.
 let HeaderSize = 8 + 8 + 4 + 4*19
 
-// SymRef names a symbol: a package index and an index in it.
 type SymRef { Pkg int, Idx int }
 
-// ObjReloc is a relocation with its target resolved to a SymRef.
 type ObjReloc { Off int, Size int, Type int, Add int, Sym SymRef }
 
-// ObjAux is an aux symbol of a definition.
 type ObjAux { Type int, Sym SymRef }
 
-// Def is one symbol the object defines.
 type Def {
 	Name   string,
 	ABI    int,
@@ -65,10 +46,8 @@ type Def {
 	Aux    []ObjAux,
 }
 
-// Ref is one symbol the object refers to by name.
 type Ref { Name string, ABI int }
 
-// Object is everything the object file holds.
 type Object {
 	Fingerprint string,
 	Autolib     []Import,
@@ -77,7 +56,6 @@ type Object {
 	Refs        []Ref,
 }
 
-// objBuilder collects definitions and by-name references.
 type objBuilder { defs []Def, refs []Ref, own Map[string, int] }
 
 func refTo(b mut objBuilder, name string, abi int) SymRef {
@@ -104,9 +82,6 @@ func dataDef(kind int, align int, data string) Def {
 	Def{Name: "", ABI: 0, Kind: kind, Flag: 0, Flag2: 0, Size: len(data), Align: align, Data: data, Relocs: []ObjReloc{}, Aux: []ObjAux{}}
 }
 
-// FuncInfo is the FuncInfo aux bytes of a function: Args, Locals,
-// FuncID 0, FuncFlag 0, StartLine, the CU files it uses (file 0), no
-// inline tree.
 func FuncInfo(lf Lowered) string {
 	let mut w = NewBuf()
 	w.U32(lf.Args)
@@ -122,25 +97,13 @@ func FuncInfo(lf Lowered) string {
 	w.Bytes()
 }
 
-// DWARF of the pin (cmd/internal/dwarf, DWARF 5 on linux): the aux type
-// of a function's subprogram DIE, its symbol kind, the abbreviation the
-// linker's table gives a plain function, the frame-base operation, and the
-// first of the relocations that turn a function into its .debug_addr
-// index (one to four ULEB bytes, by the package's function count).
 let AuxDwarfInfo = 3
 let SDwarfFcn = 14
 let AbbrevFunction = 3
 let OpCallFrameCFA = 0x9c
 let RDwTxtAddrU1 = 103
 
-// SubprogramDIE is a function's DW_TAG_subprogram DIE as the stock
-// compiler writes one with no variables or inlined calls (PutDefaultFunc):
-// its name, low_pc as a .debug_addr index (a relocation to the function),
-// high_pc as its size, the call-frame CFA as frame base, file 1 and its
-// line, whether it is external, and the end of its children. The stock
-// linker needs one for every function it puts in a compilation unit.
 func SubprogramDIE(name string, size int, line int, external bool, fn SymRef, nfuncs int) (string, []ObjReloc) {
-	// Stock sizes the index for twice its function estimate.
 	let n = 2 * nfuncs
 	let width = if n <= 127 { 1 } else if n <= 16383 { 2 } else if n <= 2097151 { 3 } else { 4 }
 	let mut w = NewBuf()
@@ -161,8 +124,6 @@ func SubprogramDIE(name string, size int, line int, external bool, fn SymRef, nf
 	(w.Bytes(), []ObjReloc{ObjReloc{Off: at, Size: width, Type: RDwTxtAddrU1 + width - 1, Add: 0, Sym: fn}})
 }
 
-// InitTask is the bytes of the package's inittask: state 0, the number
-// of init functions, then one pointer each (relocated).
 func InitTask(n int) string {
 	let mut w = NewBuf()
 	w.U32(0)
@@ -173,11 +134,8 @@ func InitTask(n int) string {
 	w.Bytes()
 }
 
-// BuildObject lays out the object of package p from its lowered
-// functions (in p.Funcs order) and the export data's fingerprint.
 func BuildObject(p Package, lowered []Lowered, fingerprint string) Object {
 	let mut b = objBuilder{defs: []Def{}, refs: []Ref{}, own: Map[string, int]{}}
-	// Text symbols first, so a function's SymIdx is its place in p.Funcs.
 	for i in 0..len(lowered) {
 		b.own[FuncSym(p, i)] = i
 	}
@@ -246,7 +204,6 @@ func BuildObject(p Package, lowered []Lowered, fingerprint string) Object {
 	Object{Fingerprint: fingerprint, Autolib: p.Imports, Files: []string{p.File}, Defs: b.defs, Refs: b.refs}
 }
 
-// strtab is the object's string table being written.
 type strtab { offs Map[string, int] }
 
 func addStr(t mut strtab, w mut Buf, s string) {
@@ -284,8 +241,6 @@ func sym(t strtab, w mut Buf, name string, abi int, kind int, flag int, flag2 in
 	w.U32(align)
 }
 
-// WriteObject is the bytes of o, from the magic on (what follows "\n!\n"
-// in the _go_.o member).
 func WriteObject(o Object) string {
 	let mut w = NewBuf()
 	let mut t = strtab{offs: Map[string, int]{}}
@@ -327,7 +282,6 @@ func WriteObject(o Object) string {
 	for d in o.Defs {
 		t.sym(&w, d.Name, d.ABI, d.Kind, d.Flag, d.Flag2, d.Size, d.Align)
 	}
-	// No hashed or non-package definitions.
 	offs[4] = w.Size()
 	offs[5] = w.Size()
 	offs[6] = w.Size()
@@ -335,7 +289,6 @@ func WriteObject(o Object) string {
 	for r in o.Refs {
 		t.sym(&w, r.Name, r.ABI, 0, 0, 0, 0, 0)
 	}
-	// No reference flags, hashes.
 	offs[8] = w.Size()
 	offs[9] = w.Size()
 	offs[10] = w.Size()
@@ -389,7 +342,6 @@ func WriteObject(o Object) string {
 	w.Bytes()
 }
 
-// sortedRelocs orders relocations by offset, as the stock writer does.
 func sortedRelocs(rs []ObjReloc) []ObjReloc {
 	let mut out = rs
 	for i in 1..len(out) {

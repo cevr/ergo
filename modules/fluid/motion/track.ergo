@@ -1,41 +1,27 @@
 import math
 
-// Track is a value a spring moves toward Target, as a host runs it frame by frame: where it was
-// (X0) and how fast it moved (V0, per second) when its spring last started, at Start. Retarget
-// starts the spring again toward a new target from where the value is, at the speed it has,
-// so the value neither jumps nor stops when its target changes (a hover that leaves before
-// the box arrives turns it round smoothly).
 type Track { Spring Spring, Target float64, X0 float64, V0 float64, Start duration }
 
-// Still is a track at rest at x.
 func Still(s Spring, x float64) Track { Track{Spring: s, Target: x, X0: x, V0: 0.0, Start: 0ns} }
 
-// Retarget is k sent toward to from time t on, from its place and speed at t.
 func Retarget(k Track, t duration, to float64) Track {
 	Track{Spring: k.Spring, Target: to, X0: Pos(k, t), V0: Vel(k, t), Start: t}
 }
 
-// seconds is d in seconds.
 func seconds(d duration) float64 { float64(int64(d)) / 1000000000.0 }
 
-// Pos is the track's value at t (t at or after Start; before it, the value it started from).
 func Pos(k Track, t duration) float64 {
 	let (y, _) = solve(k, t)
 	k.Target + y
 }
 
-// Vel is the track's speed at t, per second.
 func Vel(k Track, t duration) float64 {
 	let (_, v) = solve(k, t)
 	v / spanOf(k)
 }
 
-// spanOf is the spring's duration in seconds, at least a nanosecond.
 func spanOf(k Track) float64 { if k.Spring.Duration <= 0ns { 0.000000001 } else { seconds(k.Spring.Duration) } }
 
-// solve is the closed form of the spring's equation y'' = -w²y - 2zwy', y the distance from the
-// target and time in durations of the spring, from y0 = X0 - Target and y0' = V0 in those units:
-// the distance and its rate at t.
 func solve(k Track, t duration) (float64, float64) {
 	let span = spanOf(k)
 	let p = if t <= k.Start { 0.0 } else { seconds(t-k.Start) / span }
@@ -56,15 +42,11 @@ func solve(k Track, t duration) (float64, float64) {
 	}
 }
 
-// Glitch is a visible fault of a played trace at a retarget: the value jumped, its speed broke
-// (it stopped, or changed, where the curve keeps it), or it had not settled by the end.
 type Jump { At duration, By float64 }
 type Break { At duration, From float64, To float64 }
 type Unsettled { At duration, Off float64 }
 type Glitch = Jump | Break | Unsettled
 
-// Played is the tracks a script of retargets makes from a still value: the first track, then
-// one per retarget, each from its time on. (A host plays the same script on its frames.)
 type Cue { At duration, To float64 }
 
 func Played(s Spring, from float64, script []Cue) []Track {
@@ -75,12 +57,6 @@ func Played(s Spring, from float64, script []Cue) []Track {
 	out
 }
 
-// Glitches is what a viewer would see go wrong in a played trace, the tracks in the order they
-// took over, read only from the positions the trace plays (a microsecond apart): at each
-// hand-over the value does not jump (within a part in a million of its scale) and its speed
-// just after is its speed just before (within what the two sides' accelerations move it in
-// that microsecond, and a thousandth of a unit per second); three spring durations after the
-// last hand-over the value is within 0.001 of its distance and speed scale from its target.
 func Glitches(trace []Track) []Glitch {
 	let h = 1000ns
 	let hs = seconds(h)
@@ -114,10 +90,6 @@ func Glitches(trace []Track) []Glitch {
 	out
 }
 
-// TracesAreSmooth: a seeded script of retargets (each at a time after the last, to a target in
-// [-500, 500], on a spring of each tier's duration and a bounce in [0, 0.5]) plays with no
-// glitch: no jump, no broken speed, settled by three durations after the last retarget. A
-// value retargeted mid-flight keeps its speed, so it turns round instead of stopping dead.
 law TracesAreSmooth(tier Tier, b int, from int, steps []int) {
 	let s = Spring{Duration: Entrance(tier).Duration, Bounce: bounceOf(b)}
 	let mut script = []Cue{}
@@ -129,8 +101,6 @@ law TracesAreSmooth(tier Tier, b int, from int, steps []int) {
 	len(Glitches(Played(s, float64(pick(from, 1001)-500), script))) == 0
 }
 
-// TrackIsTheClipSpring: a track released from rest toward a target follows the clip's spring,
-// within 1e-9 of the move at 20 points: Track and At are one model.
 law TrackIsTheClipSpring(b int, from int, to int) {
 	let s = Spring{Duration: 200ms, Bounce: bounceOf(b)}
 	let x0 = float64(pick(from, 1001) - 500)

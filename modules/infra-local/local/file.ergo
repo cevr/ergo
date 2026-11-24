@@ -1,29 +1,19 @@
-// Files on the machine.
-
 import github.com/cevr/ergo/modules/infra
 import fs
 import json
 import fstest
 import strings
 
-// FileProps asks for a file Name in the folder Dir (a relative path below
-// the driver's base folder) holding Text, with the permissions Mode.
 type FileProps { Dir string, Name string, Text string, Mode fs.Mode }
 
-// File is a file that exists: its path and its size in bytes.
 type File { Path string, Size int }
 
-// Files is the driver of files below base.
 type Files { base string, ledger Ledger, files fs.Files, writes fs.Writes } implements infra.Driver[FileProps, File]
 
-// FilesOn is the driver of files below base, over files and writes, with
-// its ledger in the folder state.
 func FilesOn(files fs.Files, writes fs.Writes, base string, state string) Files {
 	Files{base: base, ledger: NewLedger(state, files, writes), files: files, writes: writes}
 }
 
-// NewFiles is the driver of files in a new fstest.Memory: base /work,
-// ledger /state. The driver laws run on it.
 func NewFiles() Files {
 	let m = fstest.NewMemory()
 	FilesOn(m, m, "/work", "/state")
@@ -33,8 +23,6 @@ func Attrs(f Files, id string, p FileProps) File {
 	File{Path: f.base + "/" + p.Dir + "/" + p.Name, Size: len(p.Text)}
 }
 
-// Apply writes the file whole, every time: a file whose text changed gets
-// the new text.
 func Apply(f Files, id string, p FileProps) File fails infra.Failed {
 	let dir = try under(id, f.base, p.Dir)
 	if strings.Contains(p.Name, "/") {
@@ -89,8 +77,6 @@ func Delete(f Files, id string) fails infra.Failed {
 	}
 }
 
-// ChangedFileHoldsTheNewText: an Apply of a file whose text changed writes
-// the new text over the old.
 law ChangedFileHoldsTheNewText(first string, second string) {
 	let m = fstest.NewMemory()
 	let f = FilesOn(m, m, "/work", "/state")
@@ -100,8 +86,6 @@ law ChangedFileHoldsTheNewText(first string, second string) {
 	text == second
 }
 
-// FileRowsOn is the state store of FilePropss in the folder root over files and
-// writes, the props kept as JSON.
 func FileRowsOn(files fs.Files, writes fs.Writes, root string) Rows[FileProps] {
 	let codec = json.Codec[FileProps]{MaxBytes: 0, MaxDepth: 0}
 	RowsOn[FileProps](files, writes, root, func(p FileProps) string { json.Encode(codec, p) }, func(text string) Option[FileProps] {

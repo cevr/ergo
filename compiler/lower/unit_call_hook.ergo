@@ -4,8 +4,6 @@ import compiler/check/store
 import compiler/syntax
 import dense
 
-// planUnitCall decides whether a checked no-result call keeps its direct
-// Go call form. None leaves the existing operand path in charge.
 func planUnitCall(st fnb, x dense.ID[syntax.Node], ce syntax.CallExpr) Option[aCall] fails Unported {
 	if dense.Unpack(ce.Trailing) != None {
 		return None
@@ -73,7 +71,6 @@ func planUnitCall(st fnb, x dense.ID[syntax.Node], ce syntax.CallExpr) Option[aC
 	let mut args = []dense.ID[syntax.Node]{}
 	for j in 0..n {
 		let arg = syntax.Item(p.Tree, ce.Args, j)
-		// No evaluation prelude and no implicit operand adapters.
 		if f.Takes[j] || basicGo(st, ops[j]) == "" || callsIn(p, arg) || (try typeOf(st, arg, "call operand")) != ops[j] {
 			return None
 		}

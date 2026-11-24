@@ -10,159 +10,70 @@ import strconv
 import strings
 import time
 
-// NoBase is a command run where no base is registered: `work init`
-// registers one.
 type NoBase { Path string }
 
-// NoWorkspace is a name with no live workspace.
 type NoWorkspace { Name string }
 
-// NameTaken is a name a workspace of this base already has (a trashed one
-// keeps its name until gc).
 type NameTaken { Name string }
 
-// BadName is a name that cannot name a workspace.
 type BadName { Name string, Why string }
 
-// CopyRefused is a plain copy that was not asked for: no copy-on-write
-// clone could share blocks here, and a copy of Bytes bytes needs --copy
-// or copy = true in work.toml.
 type CopyRefused { From string, Bytes int, Why string }
 
-// NotHeld is a workspace whose work is not in its parent: it has an
-// uncommitted or untracked change, or a commit no branch of the parent
-// holds. Remove it with --abandon. It says which: Unheld is each local
-// branch and stash entry no branch of the parent and no remote holds (ref
-// and commit), Head the checkout's head when that is unheld too (else
-// ""), Dirty an uncommitted or untracked change; Branch is the record's
-// branch and Checkout the one checked out ("" when detached), which
-// differ when another branch was checked out in the workspace. Why says
-// it all in a sentence.
 type NotHeld { Name string, Path string, Branch string, Checkout string, Head string, Dirty bool, Unheld []Local, Why string }
 
-// Busy is a workspace in a state that refuses the command (a land runs).
 type Busy { Name string, State string }
 
-// BadAge is an age that does not read as a duration.
 type BadAge { Text string }
 
-// Created is what new made: the workspace's name, its id (the marker
-// .git/work-id of the clone holds it), its folder and branch, and what its
-// install and its postcreate hooks did. A failed hook or install leaves
-// the workspace active and registered: the answer says what failed.
 type Created { Name string, Id string, Path string, Branch string, Deps DepsRun, Hooks Hooked }
 
-// Synced is what sync merged (the parent's commit) and what the install
-// after it did.
 type Synced { Commit string, Deps DepsRun }
 
-// MarkerFile is the marker of a workspace's clone, in its Git folder, so
-// nothing is written into the tree and Git shows nothing.
 let MarkerFile = ".git/work-id"
 
-// NotHere is a command that names no workspace, run in a folder that is
-// in none.
 type NotHere { Path string }
 
-// Diverged is a branch the parent has that does not contain the -from
-// revision: a workspace continues a branch only from its own history.
 type Diverged { Branch string, From string }
 
-// Detached is a checkout with no branch to hand back or to sync with.
 type Detached { Path string }
 
-// Dirty is a workspace with uncommitted or untracked changes, which sync
-// does not merge into.
 type Dirty { Name string }
 
-// NewOptions are new's flags: -copy allows a plain copy; -from starts the
-// branch at a revision of the parent (its head when absent); -branch
-// names the branch (the workspace's name when absent); -on clones the
-// workspace it names, which becomes the parent (a stack), in place of the
-// base; -token is the caller's token: a second new with it answers the
-// workspace the first made, so a retry after a lost answer makes no
-// second copy.
 type NewOptions { Copy bool, From Option[string], Branch Option[string], On Option[string], Token Option[string] }
 
-// ReadyOptions, SyncOptions and EnvOptions name the workspace (-name);
-// when absent it is the one the working folder is in.
 type ReadyOptions { Name Option[string], Request Option[string] }
 
 type SyncOptions { Name Option[string] }
 
 type EnvOptions { Name Option[string] }
 
-// Handed is what ready handed to the parent: the branch and the commit
-// the parent's branch now holds, and the snapshot tree it keeps under
-// refs/work/snapshots/NAME.
 type Handed { Name string, Branch string, Commit string, Snapshot string, Parent string }
 
-// LatestRef is the ref of a workspace's latest snapshot commit, in its own
-// repository.
 let LatestRef = "refs/work/latest"
 
-// SnapshotRef is the ref of a workspace's latest snapshot in its parent.
 func SnapshotRef(name string) string { "refs/work/snapshots/" + name }
 
-// MergeFileOptions are merge-file's flags: -path is the file's path in
-// the tree, which Git passes as %P, for the answer and the conflict.
 type MergeFileOptions { Path Option[string] }
 
-// BadClass is a merge class merge-file does not know.
 type BadClass { Name string, Known []string }
 
-// MergeConflict is a merge-file whose units both sides changed apart (or,
-// with no units, whose sides do not read as the class): the ours file
-// holds the merge, with Git's markers at each conflict.
 type MergeConflict { Path string, Class string, Units []string, Why string }
 
-// FileMerged is a clean merge-file: the ours file holds the merge. With
-// Regenerate the file is to be made again (derived) or measured again
-// (measured) after the merge; the merge kept ours there.
 type FileMerged { Path string, Class string, Regenerate bool }
 
-// AdoptOptions are adopt's flags: -name names the workspace (its folder's
-// name when absent).
 type AdoptOptions { Name Option[string] }
 
-// RmOptions are rm's flags: -abandon removes a workspace whose work is not
-// in its parent; -expect is the id the caller holds (new answered it):
-// rm removes the workspace only if it is that one, and a retry after it
-// is removed answers AlreadyRemoved; -tree removes the workspaces made on
-// it first, each a leaf when it goes.
 type RmOptions { Abandon bool, Expect Option[string], Tree bool }
 
-// Removed is one workspace rm moved to the trash (Trash is its folder
-// there), or, with Already, one that was removed before: the retry of a
-// remove that ended.
 type Removed { Name string, Id string, Trash string, Already bool }
 
-// IdMismatch is an rm whose expected id is not the workspace's at the
-// name, and was never removed: another workspace took the name, or the
-// registry never saw the id. Found is the id there ("" for none).
 type IdMismatch { Name string, Expected string, Found string }
 
-// HasDescendants is an rm of a workspace that others are made on (or are
-// being made on): it is not a leaf. Remove them first, or use -tree.
 type HasDescendants { Name string, Paths []string }
 
-// GcOptions are gc's flags: -older is the age a trashed workspace must
-// have to be deleted (0s when absent); -id purges the one entry of that
-// id, whatever its age. A reservation whose maker is gone (its clone
-// never ended) is deleted too. -idle first removes, as rm does, each
-// active workspace of the base unused for that age (no new, ready or
-// sync: its Since) whose work is held in its parent, so the same gc
-// deletes it; an idle one rm would refuse stays, and gc reports it.
-// -archive keeps the work of an idle workspace its parent does not hold
-// (a snapshot of every file that is not ignored, as a commit) in the
-// base at ArchiveRef, then removes it too: Rift's prune with its
-// archive, in the base's repository (a parent workspace may go next).
-// -dry previews eligible paths without removing them. It does not run
-// -idle or -archive.
 type GcOptions { Older Option[string], Id Option[string], Idle Option[string], Archive bool, Dry bool }
 
-// Collected is what gc did: the names it purged, and each idle workspace
-// -idle found, removed or not. Preview is present only for -dry.
 type Collected { Purged []string, Idle []Idle, Preview json.Optional[[]PurgeCandidate] }
 
 type PurgeCandidate { Name string, Path string }
@@ -171,155 +82,51 @@ type DiscardCause = Missing | CloneFailed
 
 type DiscardFailure { Name string, Path string, Cause DiscardCause }
 
-// GcFailed names both the successful purges and failed discards. A
-// failed discard stays registered for a retry.
 type GcFailed { Result Collected, Failures []DiscardFailure, Registry json.Optional[GcRegistryFailure] }
 
 type GcRegistryFailure = Unkept | Locked
 
-// Idle is a workspace -idle found: removed, or kept back with why
-// (Pinned, InUse, NotKept, or the name of the failure rm gave: NotHeld,
-// HasDescendants, Busy) and the detail. Archived is the base's ref that
-// keeps its working files when -archive did (its branches and stash
-// entries beside it, under ArchivePrefix).
 type Idle { Name string, Id string, Since int64, Removed bool, Why string, Archived string, Detail string }
 
-// ArchivePrefix is the refs of an idle workspace's work that gc -archive
-// keeps in the base: one folder per workspace id, never overwritten. Its
-// working files are at ArchiveRef, each branch only it had at heads/B and
-// each stash entry at stash/N.
 func ArchivePrefix(name string, id string) string { "refs/work/archive/\(name)/\(id)" }
 
-// ArchiveRef is the ref of an idle workspace's working files, a commit
-// on its HEAD, that gc -archive keeps in the base.
 func ArchiveRef(name string, id string) string { ArchivePrefix(name, id) + "/work" }
 
-// TombWindow is how long the registry keeps the tomb of a purged
-// workspace: 30 days. Within it, rm -expect of the id answers
-// AlreadyRemoved; after it, IdMismatch.
 let TombWindow = int64(30 * 24 * 3600)
 
-// Space is the bytes one workspace takes.
 type Space { Name string, Path string, Usage Usage }
 
-// Api is `work` (and `ergo work`): the commands of one base. `ergo gen cli` makes its
-// command line (work/workcli).
 type Api {
-	// Version prints this executable's build commit and date.
 	Version() string,
-	// Init registers the base: it writes a starter work.toml when the base
-	// has none, the registry, the trust of the work.toml's commands (the
-	// user who inits allows them), refreshes the base's Git index, and adds
-	// the base to the user's list of bases. A second init changes nothing.
 	Init() string fails BadConfig | Unkept | fs.Denied | fs.Failed,
-	// New clones the base into a new workspace named name and prints its
-	// folder.
 	New(name string, o NewOptions) Created fails NoBase | BadConfig | BadName | NameTaken | NoWorkspace | NoRevision | Diverged | CopyRefused | NotSameVolume | Unsupported | Exists | Missing | NoSpace | CloneFailed | Unkept | VcsFailed | HookFailed | Locked | Busy,
-	// Adopt registers an existing clone (a Rift, a Git clone) as a
-	// workspace; it moves no file.
 	Adopt(dir string, o AdoptOptions) Workspace fails NoBase | BadName | NameTaken | Missing | Unkept | VcsFailed | Locked,
-	// AdoptRift registers each Rift copy of the base (Rift's registry,
-	// read only) as a workspace, a copy made on a copy with that one as
-	// its parent; it moves no file, and a second run adopts nothing.
 	AdoptRift(o RiftOptions) RiftAdopted fails NoBase | RiftUnread | Unkept | VcsFailed | Locked,
-	// List is every workspace of the base; with -status, each active
-	// one's commits against its parent's default branch, whether it has a
-	// change and its last commit (LaneStatus), by read-only Git calls.
 	List(o ListOptions) []Listed fails NoBase | Unkept,
-	// Rm moves a workspace to the trash.
 	Rm(name string, o RmOptions) []Removed fails NoBase | BadConfig | NoWorkspace | NotHeld | Busy | Exists | Missing | CloneFailed | Unkept | VcsFailed | HookFailed | Locked | IdMismatch | HasDescendants,
-	// Gc deletes the trash of this base (never another's) and the
-	// workspaces whose clone never ended, and names each; -idle removes
-	// the idle workspaces whose work is held first, and reports the rest.
-	// -dry lists eligible paths without deleting them (not with -idle or -archive).
 	Gc(o GcOptions) Collected fails NoBase | BadConfig | BadAge | BadRequest | NoWorkspace | Exists | Missing | CloneFailed | GcFailed | Unkept | VcsFailed | HookFailed | Locked,
-	// Pin keeps a workspace from gc -idle: a pinned one is never removed
-	// as idle. It is the workspace pinned.
 	Pin(name string) Workspace fails NoBase | NoWorkspace | Unkept | Locked,
-	// Unpin lets gc -idle take the workspace again.
 	Unpin(name string) Workspace fails NoBase | NoWorkspace | Unkept | Locked,
-	// Du is the bytes each live workspace takes, exclusive and shared.
 	Du() []Space fails NoBase | Unsupported | Missing | CloneFailed | Unkept,
-	// Ready snapshots the workspace and hands its branch (fast-forward
-	// only) and the snapshot to the parent's repository; it changes no
-	// file of the parent and never pushes to origin.
-	// With -request FILE, the record ready writes (work record) takes the
-	// request's digest and its work-record block.
 	Ready(o ReadyOptions) Handed fails NoBase | NotHere | NoWorkspace | Busy | Detached | NotFastForward | Moved | Unkept | VcsFailed | Locked | BadRequest,
-	// Record is the lane record ready wrote for the commit tip (HEAD
-	// too), read in the workspace the working folder is in, else the
-	// base.
 	Record(tip string) LaneRecord fails NoBase | NoRevision | NoRecord | BadRecord | Unkept | VcsFailed,
-	// Sync merges the parent's branch into the workspace's (Git's merge)
-	// and records the parent's commit as its base; it is that commit.
 	Sync(o SyncOptions) Synced fails NoBase | BadConfig | NotHere | NoWorkspace | Busy | Detached | Dirty | Conflicted | Unkept | VcsFailed | Locked,
-	// Env is the shell lines of work.toml's env for the workspace, for
-	// eval "$(ergo work env)".
 	Env(o EnvOptions) string fails NoBase | NotHere | NoWorkspace | BadConfig | Unkept,
-	// MergeFile is a Git merge driver (merge.<name>.driver = work
-	// merge-file -path %P CLASS %O %A %B): it merges the files ours and
-	// theirs against base by the units of the class (rows, measured,
-	// lines, derived, json; auto takes the class of -path from work.toml's
-	// [[class]] lines and the lock presets) and writes the merge into
-	// ours. A conflict fails, so the driver ends with status 1 and Git
-	// keeps the file conflicted.
 	MergeFile(class string, base string, ours string, theirs string, o MergeFileOptions) FileMerged fails BadClass | BadConfig | MergeConflict | fs.NotFound | fs.Denied | fs.Failed,
-	// MergeFolders merges the files under ours and theirs against those
-	// under base (three folders, each a tree) into the folder out, each
-	// path by its class as merge-file auto takes it, a [language.NAME]'s
-	// files with one start of its plugin for all their sides and one for
-	// the merges cut again; then, when nothing conflicts, makes the derived
-	// files again there.
 	MergeFolders(base string, ours string, theirs string, out string) TreeMerged fails BadConfig | Untrusted | DeriveFailed | fs.NotFound | fs.Denied | fs.Failed,
-	// Derive makes the derived files again (each derived class line's
-	// command, a lock by its package manager) in the workspace, or the
-	// base, after a merge.
 	Derive(o DeriveOptions) Derived fails NoBase | NotHere | NoWorkspace | BadConfig | Unkept | Untrusted | DeriveFailed,
-	// Deps installs the workspace's packages ([deps] of work.toml) when
-	// its lock file changed since its last install, and starts no process
-	// when it did not.
 	Deps(o DepsOptions) DepsDone fails NoBase | NotHere | NoWorkspace | BadConfig | Unkept | Untrusted | DepsFailed | Locked,
-	// Trust allows the commands work.toml runs (its hooks and install):
-	// until then no hook and no install runs.
 	Trust() Trusted fails NoBase | BadConfig | Unkept | fs.NotFound | fs.Denied | fs.Failed,
-	// Doctor reports on the base: the clone providers, the file system,
-	// whether a purge is one call, a stale index, the trust; with -rift,
-	// the base's Rift copies no workspace holds yet; the checkouts whose
-	// merge drivers are missing (with -here, only the one it runs in),
-	// which -fix registers.
 	Doctor(o DoctorOptions) Report fails NoBase | BadConfig | Unkept | VcsFailed | RiftUnread | Locked,
-	// PluginTest runs the laws of the language contracts against a plugin
-	// (a command, or the [language.NAME] it names) on the base's files, and
-	// refuses it with the law it broke.
 	PluginTest(command string, o PluginTestOptions) PluginAdmitted fails NoBase | BadConfig | Untrusted | VcsFailed | PluginRefused,
-	// Refresh refreshes the stat data of the base's Git index, so that a
-	// clone starts fresh; it is the number of stale entries it had.
 	Refresh() int fails NoBase | Unkept | VcsFailed,
-	// Clone clones the folder src to dst, which must be absent with its
-	// parent there, as new clones a workspace but with no base, registry,
-	// lock, hook or record: every entry not left out, links as links,
-	// nothing written in src or outside dst. A plain copy where no
-	// Cloner can share blocks is an answer (cloner copy), measured for
-	// room before it writes; a failure leaves no dst.
 	Clone(src string, dst string, o CloneOptions) TreeCloned fails BadConfig | Unsupported | Exists | Missing | NoSpace | CloneFailed,
-	// Bases is every base init registered on this host whose folder is
-	// there.
 	Bases() []string fails Unkept,
-	// ForgetBase drops base from the list of bases; its folder and its
-	// workspaces stay. It is the bases still registered.
 	ForgetBase(base string) []string fails Unkept | fs.Denied | fs.Failed,
-	// PruneBases forgets every base whose folder is gone; it is the
-	// bases it forgot.
 	PruneBases() []string fails Unkept | fs.Denied | fs.Failed,
-	// ShellInit is a shell function for eval "$(work shell-init)": work
-	// new changes to the new workspace.
 	ShellInit() string,
-	// ImportRift is the work.toml of a .rift.toml (Rift's hooks); it
-	// writes nothing.
 	ImportRift(o ImportRiftOptions) string fails BadConfig | fs.NotFound | fs.Denied | fs.Failed,
 
-	// NewIsListedOnce: a workspace new made is listed once, active, at the
-	// folder new printed; a second new of the name is NameTaken.
 	law NewIsListedOnce(name string) {
 		let made = New(name, NewOptions{Copy: true, From: None, Branch: None, On: None, Token: None}) catch {
 		case _:
@@ -342,11 +149,6 @@ type Api {
 	},
 }
 
-// Tool is the Api over the contracts: the base it serves and the
-// providers the binary chose. Cloners are the Cloners that share blocks,
-// tried in order; the copier is the plain copy, made only when asked, and
-// it moves, discards and finds every tree (a tree is a folder, whoever
-// made it).
 type Tool {
 	base     string,
 	home     string,
@@ -365,9 +167,6 @@ type Tool {
 	version  string,
 } implements Api
 
-// Providers are what the binary chose: the Cloners that share blocks,
-// tried in order; the plain copy; the registry, its lock and the hooks'
-// runner; Git; the host's files, commands and clock.
 type Providers {
 	Cloners  []Cloner,
 	Copier   Cloner,
@@ -381,22 +180,14 @@ type Providers {
 	Clock    time.Clock,
 }
 
-// NewTool is the Tool of the base folder, its storage home and the
-// user's data folder data (the list of bases), over the providers, run in
-// the folder here.
 func NewTool(base string, home string, data string, p Providers, here string) Tool {
 	Tool{base: base, home: home, data: data, lock: p.Lock, hooks: p.Hooks, cloners: p.Cloners, copier: p.Copier, registry: p.Registry, vcs: p.Vcs, files: p.Files, writes: p.Writes, runner: p.Runner, clock: p.Clock, here: here, version: "work: unstamped development build"}
 }
 
-// WithVersion gives the Tool the build stamp supplied by its binary.
 func WithVersion(t Tool, version string) Tool { Tool{..t, version: version} }
 
 func Version(t Tool) string { t.version }
 
-// Home is the folder of a base's workspaces, by work.toml's storage
-// (relative to the base; "<base>" is the base's folder name): by default
-// beside the base, on the same file system, so that a clone shares blocks
-// (/workspaces/ergo has /workspaces/.work/ergo).
 func Home(base string, storage string) string {
 	if storage == "" {
 		return filepath.Join([]string{filepath.Dir(base), ".work", filepath.Base(base)})
@@ -405,9 +196,6 @@ func Home(base string, storage string) string {
 	if filepath.IsAbs(s) { filepath.Clean(s) } else { filepath.Join([]string{base, s}) }
 }
 
-// StorageOf is the storage work.toml at base names ("" when it has none
-// or does not read: the default, so a command still finds the registry
-// and reports the config's fault itself).
 func StorageOf(files fs.Files, base string) string {
 	let text = files.ReadFile(filepath.Join([]string{base, ConfigFile})) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
@@ -420,30 +208,17 @@ func StorageOf(files fs.Files, base string) string {
 	c.Storage
 }
 
-// RegistryFile is the registry's journal in a base's storage home.
 func RegistryFile(home string) string { filepath.Join([]string{home, ".registry"}) }
 
-// TrashOf is where rm moves the workspace id at path, removed at the
-// Unix second at: a .work-trash folder beside it, so the move is a
-// rename on one file system (an adopted Rift's trash is beside the
-// Rift). The id is in the name: a name made and removed again in the
-// same second has a trash of its own (the Mac's T3).
 func TrashOf(path string, at int64, id string) string {
 	let stamp = filepath.Base(path) + "." + strconv.FormatInt(at, 10)
 	filepath.Join([]string{filepath.Dir(path), ".work-trash", if id == "" { stamp } else { stamp + "." + id }})
 }
 
-// InTrash reports whether path is a folder of a trash that rm made.
 func InTrash(path string) bool { filepath.Base(filepath.Dir(path)) == ".work-trash" }
 
-// FolderOf is the folder name of a workspace name: a slash is a dash
-// (wf10/ws0 is wf10-ws0, as Rift names it).
 func FolderOf(name string) string { strings.ReplaceAll(name, "/", "-") }
 
-// CheckName refuses a name that cannot name a workspace and a branch: an
-// empty one, one that starts with a dot or a dash, and one with a
-// character other than a letter, a digit, a dot, a dash, an underscore or
-// a slash, or with an empty or dotted part.
 func CheckName(name string) fails BadName {
 	if name == "" {
 		return BadName{Name: name, Why: "a name is not empty"}
@@ -464,7 +239,6 @@ func CheckName(name string) fails BadName {
 	}
 }
 
-// FolderIsOneLevel: the folder of a name that checks is one path element.
 law FolderIsOneLevel(name string) {
 	CheckName(name) catch {
 	case BadName:
@@ -476,7 +250,6 @@ law FolderIsOneLevel(name string) {
 
 func now(t Tool) int64 { t.clock.Now().UnixSeconds() }
 
-// initialized fails NoBase when the base has no registry.
 func initialized(t Tool) fails NoBase {
 	let _ = t.files.Stat(RegistryFile(t.home)) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
@@ -484,7 +257,6 @@ func initialized(t Tool) fails NoBase {
 	}
 }
 
-// config is the base's work.toml, or the empty one when it has none.
 func config(t Tool) Config fails BadConfig {
 	let text = t.files.ReadFile(filepath.Join([]string{t.base, ConfigFile})) catch {
 	case fs.NotFound:
@@ -497,10 +269,7 @@ func config(t Tool) Config fails BadConfig {
 	try overBase(t, try ParseConfig(text))
 }
 
-// overBase is c with what the base adds: its own Git setting work.trash
-// (LocalTrash) and the presets of the lock files at its root.
 func overBase(t Tool, c Config) Config fails BadConfig {
-	// A base Git cannot read has no setting: the next source decides.
 	let setting = t.vcs.Setting(t.base, TrashKey) catch {
 	case VcsFailed:
 		""
@@ -509,7 +278,6 @@ func overBase(t Tool, c Config) Config fails BadConfig {
 	Config{..local, Classes: PresetLines(local.Classes, presentLocks(t, t.base))}
 }
 
-// live is the record of name unless it is trashed.
 func live(t Tool, name string) Option[Workspace] fails Unkept {
 	let all = try t.registry.All()
 	for w in all {
@@ -525,24 +293,12 @@ func live(t Tool, name string) Option[Workspace] fails Unkept {
 	None
 }
 
-// taken reports whether a record of any state has name.
-// taken reports whether a workspace that is not trashed has name: a
-// trashed one does not hold its name, so rm then new of a name works
-// before any gc.
 func taken(t Tool, name string) bool fails Unkept {
 	liveIn(try t.registry.All(), name) != None
 }
 
-// TrashedName is the registry's name of a trashed workspace once its
-// name is taken again: the old name and its id, by a tilde no name
-// holds (CheckName), so gc still finds and purges it.
 func TrashedName(name string, id string) string { name + "~" + id }
 
-// freeName gives a trashed record of name its TrashedName and forgets
-// it under name, so a new record can take name, after every other (as
-// after a gc that purged the trash); under the lock. The renamed record
-// is written first: a crash between the two writes leaves the trash
-// twice, which gc purges, never a trash no record names.
 func freeName(t Tool, name string) fails Unkept {
 	for w in try t.registry.All() {
 		if w.Name == name {
@@ -556,8 +312,6 @@ func freeName(t Tool, name string) fails Unkept {
 	}
 }
 
-// moved is w after the signal e at the Unix second at. The lifecycle
-// decides; a signal it rejects is Busy.
 func moved(w Workspace, e Signal, at int64) Workspace fails Busy {
 	match Step(w.State, e) {
 	case Enter[State] as n:
@@ -595,7 +349,6 @@ func Init(t Tool) string fails BadConfig | Unkept | fs.Denied | fs.Failed {
 	case fs.Failed as f:
 		return f
 	}
-	// The user who inits a base allows its commands (work trust).
 	if len(Commands(c)) > 0 {
 		t.writes.WriteFile(TrustFile(t.home), Digest(c)+"\n") catch {
 		case fs.NotFound:
@@ -606,9 +359,6 @@ func Init(t Tool) string fails BadConfig | Unkept | fs.Denied | fs.Failed {
 			return f
 		}
 	}
-	// An untracked work.toml would make every clone's status dirty, so
-	// every rm NotHeld: init keeps it out of the base's status (and so of
-	// each clone's) in .git/info/exclude, until the user commits it.
 	let tracked = t.vcs.Tracked(t.base, ConfigFile) catch {
 	case VcsFailed:
 		true
@@ -618,8 +368,6 @@ func Init(t Tool) string fails BadConfig | Unkept | fs.Denied | fs.Failed {
 		case VcsFailed:
 		}
 	}
-	// A clone starts from a fresh index (a stale one makes every Git
-	// command in every clone read each tracked file again).
 	t.vcs.Refresh(t.base) catch {
 	case VcsFailed:
 	}
@@ -628,19 +376,10 @@ func Init(t Tool) string fails BadConfig | Unkept | fs.Denied | fs.Failed {
 	t.base
 }
 
-// startIn starts the branch in the clone and turns on Git's untracked
-// cache there, so a git status after the first (rm's held check is one)
-// walks only the folders that changed, not the whole tree: on a Bun
-// monorepo it takes status from 51 M to 30 M instructions (WG6a). For a
-// clone made file by file it also sets Git to compare only sizes and
-// whole-second times: every inode and change time is new, and Git would
-// read each tracked file again at its first command.
 func startIn(t Tool, by Cloner, path string, branch string, start string) fails VcsFailed {
 	try t.vcs.Start(path, branch, start)
 	try guarded(t, path)
 	try t.vcs.Configure(path, "core.untrackedCache", "true")
-	// The merge drivers, in the clone's own config: a base registered
-	// before work wrote them, or never, gives its clones none (M0).
 	try RegisterDrivers(t, path)
 	if !by.KeepsInodes() {
 		try t.vcs.Configure(path, "core.checkStat", "minimal")
@@ -648,9 +387,6 @@ func startIn(t Tool, by Cloner, path string, branch string, start string) fails 
 	}
 }
 
-// guarded stops every push from the workspace at path unless work.toml
-// says push = "origin". A work.toml that does not read guards: the
-// guard is the safe side, and the command that reads it next says why.
 func guarded(t Tool, path string) fails VcsFailed {
 	if !allowsRemotePush(t) {
 		try t.vcs.GuardPushes(path)
@@ -665,10 +401,6 @@ func allowsRemotePush(t Tool) bool {
 	c.Push == "origin"
 }
 
-// idOf is a new workspace's id: a digest of the base, the name, the
-// folder, the time and a number, the first from the number of records
-// whose digest no record and no tomb holds, so two workspaces of a
-// registry never share one (a purged id is never given again).
 func idOf(t Tool, name string, path string) string {
 	let all = t.registry.All() catch {
 	case Unkept:
@@ -689,7 +421,6 @@ func idOf(t Tool, name string, path string) string {
 	}
 }
 
-// register adds the base to the user's list of bases, once.
 func register(t Tool) fails Unkept | fs.Denied | fs.Failed {
 	let all = try registered(t)
 	for b in all {
@@ -708,9 +439,6 @@ func register(t Tool) fails Unkept | fs.Denied | fs.Failed {
 	}
 }
 
-// startOf is the commit a workspace's branch starts at: the parent's
-// branch when it has one (which must contain the -from revision), else
-// the -from revision, else the parent's head.
 func startOf(t Tool, parent string, branch string, from Option[string]) string fails NoRevision | Diverged | VcsFailed {
 	let existing = t.vcs.Resolve(parent, "refs/heads/"+branch) catch {
 	case NoRevision:
@@ -736,15 +464,6 @@ func startOf(t Tool, parent string, branch string, from Option[string]) string f
 	try t.vcs.Head(parent)
 }
 
-// cloned clones from to path with the first sharing Cloner the file
-// system supports, or with the copier when none is supported and a copy
-// is allowed; it is the Cloner that made the tree and the bytes it
-// copied (0 for a sharing one). A copy that is not allowed is CopyRefused
-// with the bytes it would copy: it is never picked silently. A copy is
-// measured first: one the folder of path has no room for is NoSpace and
-// writes nothing. A failure other than Unsupported stops at its Cloner,
-// and so does NotSameVolume unless acrossVolumes (clone: a copy across
-// file systems is an answer; new: a workspace must share its blocks).
 func cloned(t Tool, from string, path string, copyAllowed bool, acrossVolumes bool) (Cloner, int) fails NotSameVolume | Unsupported | CopyRefused | Exists | Missing | NoSpace | CloneFailed {
 	let mut why = []string{}
 	for c in t.cloners {
@@ -789,21 +508,14 @@ func cloned(t Tool, from string, path string, copyAllowed bool, acrossVolumes bo
 	(t.copier, need)
 }
 
-// CloneOptions are clone's flags: -leave-out PATH (repeatable) is an
-// entry of the source, relative to it, the clone does without.
 type CloneOptions { LeaveOut []string }
 
-// TreeCloned is clone's answer: the Cloner that made the tree, whether it
-// shares its blocks with the source, the entries the tree holds (root not
-// counted), the bytes copied (0 when shared) and the milliseconds the
-// clone took (the count after it not included).
 type TreeCloned { Cloner string, Shared bool, Entries int, BytesCopied int, Ms int }
 
 func Clone(t Tool, src string, dst string, o CloneOptions) TreeCloned fails BadConfig | Unsupported | Exists | Missing | NoSpace | CloneFailed {
 	let out = try folders(o.LeaveOut)
 	let from = if filepath.IsAbs(src) { filepath.Clean(src) } else { filepath.Join([]string{t.here, src}) }
 	let to = if filepath.IsAbs(dst) { filepath.Clean(dst) } else { filepath.Join([]string{t.here, dst}) }
-	// The parent must be there: making it would write outside dst.
 	let parent = filepath.Dir(to)
 	if !t.copier.Has(parent) {
 		return Missing{Path: parent}
@@ -848,8 +560,6 @@ func Clone(t Tool, src string, dst string, o CloneOptions) TreeCloned fails BadC
 	TreeCloned{Cloner: by.Name(), Shared: by.Shares(), Entries: entries, BytesCopied: copied, Ms: ms}
 }
 
-// usage is the bytes of w's tree, measured by the Cloner that made it
-// (the copier measures an adopted tree and one of a Cloner not bound).
 func usage(t Tool, w Workspace) Usage fails Unsupported | Missing | CloneFailed {
 	for c in t.cloners {
 		if c.Name() == w.Cloner {
@@ -891,8 +601,6 @@ func Unpin(t Tool, name string) Workspace fails NoBase | NoWorkspace | Unkept | 
 	try pinned(t, name, false)
 }
 
-// pinned sets the pin of the live workspace name under the lock, from
-// the registry as it is under the lock.
 func pinned(t Tool, name string, on bool) Workspace fails NoBase | NoWorkspace | Unkept | Locked {
 	try initialized(t)
 	try hold(t)
@@ -931,8 +639,6 @@ func Du(t Tool) []Space fails NoBase | Unsupported | Missing | CloneFailed | Unk
 	out
 }
 
-// chosen is the live workspace a command names, or the one the working
-// folder is in.
 func chosen(t Tool, name Option[string]) Workspace fails NoWorkspace | NotHere | Unkept {
 	match name {
 	case Some[string] as n:
@@ -957,7 +663,6 @@ func chosen(t Tool, name Option[string]) Workspace fails NoWorkspace | NotHere |
 	}
 }
 
-// active is w when it is active, else Busy.
 func active(w Workspace) Workspace fails Busy {
 	match w.State {
 	case Active:
@@ -987,8 +692,6 @@ func Ready(t Tool, o ReadyOptions) Handed fails NoBase | NotHere | NoWorkspace |
 	case VcsFailed as e:
 		return e
 	}
-	// The record is the tip's note, in the parent that holds the tip and
-	// in the workspace: never the branch name's.
 	let record = EncodeRecord(try recordOf(t, w, branch, held, request))
 	try t.vcs.SetNote(w.Parent, held, record)
 	try t.vcs.SetNote(w.Path, held, record)
@@ -1026,7 +729,6 @@ func Env(t Tool, o EnvOptions) string fails NoBase | NotHere | NoWorkspace | Bad
 	strings.Join(lines, "\n")
 }
 
-// MergeFile merges the three files by class and writes ours.
 func MergeFile(t Tool, class string, base string, ours string, theirs string, o MergeFileOptions) FileMerged fails BadClass | BadConfig | MergeConflict | fs.NotFound | fs.Denied | fs.Failed {
 	let path = match o.Path {
 	case Some[string] as p:
@@ -1054,8 +756,6 @@ func MergeFile(t Tool, class string, base string, ours string, theirs string, o 
 	try mergeWith(t, c, class, "", path, base, ours, theirs)
 }
 
-// mark writes the marker of the workspace at path: its id in its Git
-// folder, never in the tree.
 func mark(t Tool, path string, id string) bool fails fs.NotFound | fs.Denied | fs.Failed {
 	try t.writes.MkdirAll(filepath.Join([]string{path, ".git"}))
 	try t.writes.WriteFile(filepath.Join([]string{path, MarkerFile}), id+"\n")

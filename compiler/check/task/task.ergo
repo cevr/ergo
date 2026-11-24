@@ -1,28 +1,13 @@
-// Package task checks a program's packages as package tasks (capstone
-// S3c; C0/plan.md §3 and §4): a package task starts once every package it
-// imports has frozen its interface, collects and binds its package (its
-// bodies as body tasks, compiler/check/bind), and freezes its store, which
-// its importers then read with no lock. Packages whose imports are all
-// frozen run at once, at most threads at a time; the result is in the
-// program's package order, whatever order the tasks end in.
-
 import compiler/check/bind
 import compiler/check/store
 import tasks
 import compiler/syntax
 import dense
 
-// Package is one package to check: its import path and its files.
 type Package { Path string, Files []bind.File }
 
-// Checked is a package after its task: its frozen interface, its parent
-// column and its Uses.
 type Checked { Path string, Store store.Frozen, Parents bind.Parents, Uses bind.Uses }
 
-// levels is the order in which the packages run: levels[i] is the wave of
-// package i, one more than the highest wave of the packages it imports
-// (an import the program does not hold counts as none). A package in an
-// import cycle gets -1 and is not checked.
 func levels(pkgs []Package) []int {
 	let mut level = []int{}
 	let mut imports = [][]int{}
@@ -37,8 +22,6 @@ func levels(pkgs []Package) []int {
 		}
 		imports = imports.Append(own)
 	}
-	// Each pass places the packages whose imports are all placed; a pass
-	// that places none leaves the cycles at -1.
 	let mut placed = true
 	for placed {
 		placed = false
@@ -73,9 +56,6 @@ func indexOf(pkgs []Package, path string) int {
 	-1
 }
 
-// checkOne is one package task: collect, the parent column, bind as body
-// tasks against deps (the frozen interfaces of its imports, in its import
-// list's order), then freeze.
 func checkOne(p Package, deps []store.Frozen, threads int) Checked {
 	let s = bind.Collect(p.Path, p.Files)
 	let ps = bind.BuildParents(p.Files)
@@ -83,9 +63,6 @@ func checkOne(p Package, deps []store.Frozen, threads int) Checked {
 	Checked{Path: p.Path, Store: store.Freeze(bound), Parents: ps, Uses: u}
 }
 
-// depsOf is the frozen interfaces of p's imports in its import list's
-// order: a package the program does not hold, or has not checked, is an
-// empty interface, so its names resolve to nothing.
 func depsOf(p Package, pkgs []Package, done []Option[Checked]) []store.Frozen {
 	let mut out = []store.Frozen{}
 	for path in bind.Imports(p.Files) {
@@ -110,11 +87,6 @@ func depsOf(p Package, pkgs []Package, done []Option[Checked]) []store.Frozen {
 	out
 }
 
-// Check checks the program's packages: wave by wave, each wave's packages
-// as tasks, at most threads at once; each package binds its bodies on up
-// to threads tasks too. The result has one Checked per package, in pkgs'
-// order. The packages of an import cycle run last, against empty
-// interfaces for the imports of the cycle.
 func Check(pkgs []Package, threads int) []Checked {
 	let level = levels(pkgs)
 	let mut done = []Option[Checked]{}
@@ -153,11 +125,6 @@ func Check(pkgs []Package, threads int) []Checked {
 	result
 }
 
-// ImportsNameTheirDeclarations: a name the binder resolves into an import
-// names a package-level declaration of that import with its own text,
-// exported, and the selector it ends reads a name of the importing
-// package (an import), never a local; m/top's two selectors and m/app's
-// H1 always resolve, so the law is never vacuous.
 law ImportsNameTheirDeclarations(picks []int) {
 	let pkgs = programOf(picks)
 	let checked = Check(pkgs, 1)
@@ -178,7 +145,6 @@ law ImportsNameTheirDeclarations(picks []int) {
 					let name = store.Text(dep, store.DeclOf(dep, store.DeclAt(dep, int(x.Ref.Decl))).Name)
 					let text = rowText(file.Parsed, id)
 					ok = ok && name == text && text[0] >= 65 && text[0] <= 90
-					// The selector's X is the import's name, no local.
 					match dense.Unpack(bind.ParentOf(c.Parents, bind.PNodeOf(c.Parents, f, id))) {
 					case Some[dense.ID[store.PNode]] as up:
 						let (_, row) = bind.RowOf(c.Parents, up.Value)
@@ -222,8 +188,6 @@ let appFragments = []string{
 
 func file(name string, src string) bind.File { bind.File{Name: name, Parsed: syntax.Parse(src)} }
 
-// programOf is the four packages: m/lib whole, m/app with H1 and the
-// picked fragments, m/top; the picks' first element orders them.
 func programOf(picks []int) []Package {
 	let mut lib = ""
 	for f in libFragments {
@@ -244,9 +208,6 @@ func programOf(picks []int) []Package {
 
 func rowText(p syntax.Parsed, id dense.ID[syntax.Node]) string { syntax.TokText(p, syntax.TokStartingAt(p, syntax.NodePos(p, id))) }
 
-// ProgramIsThreadFree: the program checked on one task and on up to 8
-// gives every package the same resolutions, imports included, in the
-// packages' order (C0/plan.md §3 rule 4 for package tasks).
 law ProgramIsThreadFree(picks []int, n int) {
 	let pkgs = programOf(picks)
 	let one = Check(pkgs, 1)

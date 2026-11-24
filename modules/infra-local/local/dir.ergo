@@ -1,28 +1,18 @@
-// Directories on the machine.
-
 import github.com/cevr/ergo/modules/infra
 import fs
 import json
 import fstest
 
-// DirProps asks for a directory at Path, a relative path below the
-// driver's base folder.
 type DirProps { Path string }
 
-// Dir is a directory that exists: its path.
 type Dir { Path string }
 
-// Dirs is the driver of directories below base.
 type Dirs { base string, ledger Ledger, files fs.Files, writes fs.Writes } implements infra.Driver[DirProps, Dir]
 
-// DirsOn is the driver of directories below base, over files and writes,
-// with its ledger in the folder state.
 func DirsOn(files fs.Files, writes fs.Writes, base string, state string) Dirs {
 	Dirs{base: base, ledger: NewLedger(state, files, writes), files: files, writes: writes}
 }
 
-// NewDirs is the driver of directories in a new fstest.Memory: base /work,
-// ledger /state. The driver laws run on it.
 func NewDirs() Dirs {
 	let m = fstest.NewMemory()
 	DirsOn(m, m, "/work", "/state")
@@ -72,7 +62,6 @@ func Delete(d Dirs, id string) fails infra.Failed {
 	}
 }
 
-// onePath is the path of a ledger entry that holds one.
 func onePath(id string, fields []string) string fails infra.Failed {
 	if len(fields) != 1 {
 		return infra.Failed{ID: id, Reason: "the ledger's entry for \(id) is not a path"}
@@ -80,8 +69,6 @@ func onePath(id string, fields []string) string fails infra.Failed {
 	fields[0]
 }
 
-// DirRowsOn is the state store of DirPropss in the folder root over files and
-// writes, the props kept as JSON.
 func DirRowsOn(files fs.Files, writes fs.Writes, root string) Rows[DirProps] {
 	let codec = json.Codec[DirProps]{MaxBytes: 0, MaxDepth: 0}
 	RowsOn[DirProps](files, writes, root, func(p DirProps) string { json.Encode(codec, p) }, func(text string) Option[DirProps] {

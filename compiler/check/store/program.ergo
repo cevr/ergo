@@ -1,27 +1,18 @@
-// The seeded type programs the pool's and Canon's laws run. A program is
-// a list of ints; each builds one type from the ones before it. build
-// runs it in a store and model runs it on canonical texts, with no store,
-// so a law compares the two.
-
 import dense
 import slices
 import strings
 
-// at is a position of 0..n, from x / d.
 func at(x int, d int, n int) int {
 	let u = (x%1000003 + 1000003) % 1000003
 	(u / d) % n
 }
 
-// declareType declares a type name text in s and is its row's id.
 func declareType(s mut Store, text string) dense.ID[TypeName] {
 	let n = Name(s, text)
 	let d = Declare(s, n, 0, 0, TypeNameObj{Row: TypeName{Name: n, Type: Basic(&s.pool, 0)}})
 	dense.IDOf(s.objects.typeNames, indexOf(DeclOf(*s, d).Obj))
 }
 
-// lib is the frozen package "lib" that declares the generic types G0 and
-// G1 (declarations 0 and 1).
 func lib() Frozen {
 	let mut s = New("lib", []string{})
 	let _ = declareType(&s, "G0")
@@ -29,9 +20,6 @@ func lib() Frozen {
 	Freeze(s)
 }
 
-// setup is a store of path that imports lib and declares T0 and T1. With
-// noise, it interns other types first, so its local ids differ from a
-// store set up without.
 func setup(path string, noise bool) (Store, []dense.ID[TypeName]) {
 	let mut s = New(path, []string{"lib"})
 	if noise {
@@ -43,7 +31,6 @@ func setup(path string, noise bool) (Store, []dense.ID[TypeName]) {
 	(s, []dense.ID[TypeName]{t0, t1})
 }
 
-// build runs program xs in s and is the id of each type, B0 first.
 func build(s mut Store, named []dense.ID[TypeName], xs []int) []dense.ID[TKey] {
 	let mut ts = []dense.ID[TKey]{Basic(&s.pool, 0)}
 	for x in xs {
@@ -74,9 +61,6 @@ func build(s mut Store, named []dense.ID[TypeName], xs []int) []dense.ID[TKey] {
 	ts
 }
 
-// model is the canonical text of each type of program xs built in the
-// package at path, with parameter i read as params[i] where there is
-// one; B0 first.
 func model(path string, xs []int, params []string) []string {
 	let mut ts = []string{"B0"}
 	for x in xs {

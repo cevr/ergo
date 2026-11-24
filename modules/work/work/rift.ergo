@@ -1,40 +1,19 @@
-// Rift's copies taken over (SEMWS WG6a): adopt-rift registers each Rift
-// copy of the base as a workspace, moving no file, and doctor -rift lists
-// the copies left. Rift keeps its registry in SQLite (table rift: id,
-// parent_id, path) and a marker .rift (the copy's id) at each copy's
-// root; work reads the registry with sqlite3 -readonly and never writes
-// it.
-
 import exec
 import filepath
 import json
 import slices
 import strings
 
-// RiftCopy is one row of Rift's registry: its id, its parent's id ("" for
-// a root) and its folder.
 type RiftCopy { Id string "id", Parent string "parent_id", Path string "path" }
 
-// RiftUnread is a Rift registry work could not read, or one in which the
-// base is no Rift root.
 type RiftUnread { Registry string, Why string }
 
-// RiftOptions name Rift's registry (-registry; Rift's own when absent:
-// $XDG_DATA_HOME/rift/rift.sqlite, or on macOS ~/Library/Application
-// Support/rift/rift.sqlite).
 type RiftOptions { Registry Option[string] }
 
-// RiftSkip is a Rift copy adopt-rift left, and why.
 type RiftSkip { Path string, Why string }
 
-// RiftAdopted is what adopt-rift did: the workspaces it registered, each
-// parent before its children, and the copies it left.
 type RiftAdopted { Adopted []Workspace, Skipped []RiftSkip }
 
-// RiftRegistry is the registry the options name, or Rift's own: beside
-// work's data folder, or, when that file is not there and the data
-// folder is the default under the home folder (~/.local/share/work),
-// where Rift keeps it on macOS (~/Library/Application Support/rift).
 func RiftRegistry(t Tool, o RiftOptions) string {
 	match o.Registry {
 	case Some[string] as r:
@@ -50,10 +29,8 @@ func RiftRegistry(t Tool, o RiftOptions) string {
 	if exists(t, mac) { mac } else { own }
 }
 
-// RiftQuery is the one query work runs on Rift's registry.
 let RiftQuery = "select id, coalesce(parent_id, '') as parent_id, path from rift order by created_at, id"
 
-// RiftCopies is every row of the registry at file.
 func RiftCopies(t Tool, file string) []RiftCopy fails RiftUnread {
 	if !exists(t, file) {
 		return RiftUnread{Registry: file, Why: "no such file"}
@@ -86,9 +63,6 @@ func exists(t Tool, file string) bool {
 	true
 }
 
-// RiftBelow is the copies made from the Rift root at base, directly or
-// on another copy, each parent before its children; none when base is no
-// root of the registry.
 func RiftBelow(rows []RiftCopy, base string) []RiftCopy {
 	let mut out = []RiftCopy{}
 	for r in rows {
@@ -99,8 +73,6 @@ func RiftBelow(rows []RiftCopy, base string) []RiftCopy {
 	out
 }
 
-// madeFrom is the copies made from the copy id, each before the ones made
-// from it; depth bounds a registry whose parents form a loop.
 func madeFrom(rows []RiftCopy, id string, depth int) []RiftCopy {
 	if depth <= 0 {
 		return []RiftCopy{}
@@ -115,10 +87,8 @@ func madeFrom(rows []RiftCopy, id string, depth int) []RiftCopy {
 	out
 }
 
-// RiftMarker is the marker file at a Rift copy's root.
 let RiftMarker = ".rift"
 
-// livePath is the live workspace at path.
 func livePath(all []Workspace, path string) Option[Workspace] {
 	for w in all {
 		match w.State {
@@ -133,13 +103,6 @@ func livePath(all []Workspace, path string) Option[Workspace] {
 	None
 }
 
-// AdoptRift registers each Rift copy of the base as a workspace, as
-// adopt does: the name is the copy's folder name, the parent is the
-// folder of the copy it was made from (the base for a copy of the root),
-// and no file of its tree is written or moved. A copy is left when a live
-// workspace has its folder already (a second run adopts nothing), its
-// folder or its marker is gone or names another id, its name cannot name
-// a workspace or is taken, or its parent was left.
 func AdoptRift(t Tool, o RiftOptions) RiftAdopted fails NoBase | RiftUnread | Unkept | VcsFailed | Locked {
 	try initialized(t)
 	try settled(t)
@@ -179,7 +142,6 @@ func AdoptRift(t Tool, o RiftOptions) RiftAdopted fails NoBase | RiftUnread | Un
 	RiftAdopted{Adopted: adopted, Skipped: skipped}
 }
 
-// riftLeft is why adopt-rift leaves the copy c, or "" when it adopts it.
 func riftLeft(t Tool, all []Workspace, c RiftCopy, parent string) string {
 	if livePath(all, c.Path) != None {
 		return "a workspace already"
@@ -210,8 +172,6 @@ func riftLeft(t Tool, all []Workspace, c RiftCopy, parent string) string {
 	""
 }
 
-// RiftLeft is the folders of the base's Rift copies no live workspace
-// holds: what doctor -rift lists, none once adopt-rift took them all.
 func RiftLeft(t Tool, o RiftOptions) []string fails RiftUnread | Unkept {
 	let rows = try RiftCopies(t, RiftRegistry(t, o))
 	let all = try t.registry.All()

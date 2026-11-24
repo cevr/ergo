@@ -59,9 +59,6 @@ func call(p Image, b body, o op) bool {
 	true
 }
 
-// Checked refs first, then exact type identities for calls, results and
-// globals. These are shape checks, not a replacement for the source
-// checker or the backend's own capability and proof checks.
 func opValid(p Image, b body, o op) bool {
 	let k = o.k
 	if k == ir.HOConst {

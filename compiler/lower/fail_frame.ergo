@@ -9,9 +9,6 @@ import strings
 type failureExit { at dense.ID[syntax.Node], operands []dense.ID[syntax.Node] }
 type falliblePlan { exit Option[failureExit] }
 
-// envFreeFallibleFrame proves a no-call frame. Go excludes a
-// method or a row with several distinct failures from flat lowering.
-// No borrowed/owned operand, dynamic witness or other effect is admitted.
 func envFreeFallibleFrame(st fnb, f expr.Fn, body dense.ID[syntax.Node], name string, ops []dense.ID[store.TKey], n int) framePlan fails Unported {
 	let row = ops[n+1]
 	let members = try frameFailureMembers(st, row)
@@ -61,16 +58,12 @@ func frameFailureMembers(st fnb, row dense.ID[store.TKey]) []dense.ID[store.TKey
 			}
 		}
 		if k == store.KForeign || k == store.KInstance && store.OriginOfType(st.s, member).Import != 0 {
-			// shapeGo has no imported record spelling yet. A provider's
-			// loaded path alone does not establish its Go type.
 			if shapeGo(st, member) == "" {
 				return stop("SHAPES: imported failure spelling")
 			}
 			if frameImportedMemberAdmitted(st, member) {
 				continue
 			}
-			// Native generic union spelling is not a proof that the
-			// checker's row has expanded that instance to its variants.
 			return stop("UNION: unexpanded generic failure row")
 		}
 		return stop("checker: unexpanded or unresolved failure member")
@@ -78,9 +71,6 @@ func frameFailureMembers(st fnb, row dense.ID[store.TKey]) []dense.ID[store.TKey
 	members
 }
 
-// A local union row is expanded to its variants by types.members. Recover
-// the owning declaration from the variant's binder row, not from a name
-// search over all unions; UNION supplies the checked shape and tag.
 func failureVariant(st fnb, t dense.ID[store.TKey]) Option[dense.ID[store.TKey]] {
 	let name = store.TypeNameText(st.s, store.ArgOf(st.s, t))
 	let d = match store.Lookup(st.s, name) {
@@ -116,8 +106,6 @@ func failureVariant(st fnb, t dense.ID[store.TKey]) Option[dense.ID[store.TKey]]
 	}
 }
 
-// Recognize only the two whole-body footprints described above. CONTROL
-// still owns branch planning, flow, liveness, positions and row emission.
 func fallibleTail(st fnb, body dense.ID[syntax.Node], success dense.ID[store.TKey], members []dense.ID[store.TKey]) Option[failureExit] fails Unported {
 	let tr = st.p.Tree
 	let list = match syntax.ViewOf(tr, body) {
@@ -156,8 +144,6 @@ func fallibleTail(st fnb, body dense.ID[syntax.Node], success dense.ID[store.TKe
 	if actual != success && unionGo(st, success) == "" {
 		return stop("SHAPES/UNION: fallible tail needs a success conversion")
 	}
-	// CONTROL owns value admission and source-order emission, including
-	// UNION's return injection when a checked variant joins the result.
 	if n == 1 {
 		None
 	} else {
@@ -197,8 +183,6 @@ func recordFailure(st fnb, x dense.ID[syntax.Node], success dense.ID[store.TKey]
 	if !failureMember(members, t) {
 		return stop("return does not build a declared failure")
 	}
-	// An error value can also be a success type (including a variant of
-	// an all-error union). Do not guess which channel the checker chose.
 	let mut s = st.s
 	if t == success || failureMember(infer.VariantsOf(&s, st.k.Unions, success), t) {
 		return stop("checker: failure also inhabits the success result")
@@ -229,8 +213,6 @@ func failureMember(members []dense.ID[store.TKey], t dense.ID[store.TKey]) bool 
 	false
 }
 
-// Fresh aggregates need no ownership/copy decision. Leave a reference
-// taken from an existing value at the SHAPES/OWN boundary.
 func failureField(st fnb, x dense.ID[syntax.Node]) fails Unported {
 	let y = unparen(st, x)
 	if basicGo(st, try typeOf(st, y, "failure field")) != "" && exitScalar(st, y) {
@@ -250,8 +232,6 @@ func failureField(st fnb, x dense.ID[syntax.Node]) fails Unported {
 	stop("SHAPES/OWN: failure field is not a fresh aggregate or scalar")
 }
 
-// The ordinary expression planner still checks the operators, types and
-// binder reads. This vocabulary rules out hidden calls and frame actions.
 func exitScalar(st fnb, x dense.ID[syntax.Node]) bool {
 	match syntax.ViewOf(st.p.Tree, x) {
 	case syntax.Name:

@@ -1,22 +1,3 @@
-// Package file is a domain.Log kept in a file (DK2), so the host of a
-// stream recovers after the process ends. The file is text, a record at a
-// time, each line a tag and a value:
-//
-//	r "stream"
-//	p 3
-//	i "command id"
-//	e "event"        (one line per event, the codec's text, Go-quoted)
-//	.
-//
-// Each Append writes its record with one AppendFile, after the log
-// decided to keep it (domain/memory's Admit), and keeps it in memory only
-// once the write returned. A crash in a write leaves a record with no
-// closing line: Open drops it, and writes the file again without it, so
-// the next record follows the last whole one.
-//
-// Go control: an append-only file of length-free records with an end
-// mark, read back at start (a write-ahead log).
-
 import fs
 import github.com/cevr/ergo/modules/domain
 import github.com/cevr/ergo/modules/domain/memory
@@ -25,8 +6,6 @@ import strconv
 import strings
 import sync
 
-// Log is the file log of events E. Its values are copies of one log; one
-// process writes the file at a time.
 type Log[E comparable] {
 	writes fs.Writes,
 	path   string,
@@ -34,11 +13,6 @@ type Log[E comparable] {
 	book   sync.Ref[memory.Book[E]],
 } implements domain.Log[E]
 
-// Open is the log of the file at path, read with files and written with
-// writes: an empty one when there is no file there yet. events turns an
-// event into text and back. It fails when the file cannot be read, holds
-// a line that is not part of a record, or an event the codec cannot
-// decode.
 func Open[E comparable](files fs.Files, writes fs.Writes, path string, events journal.Codec[E]) Log[E] fails domain.Unkept {
 	let text = files.ReadFile(path) catch {
 	case fs.NotFound:
@@ -55,9 +29,6 @@ func Open[E comparable](files fs.Files, writes fs.Writes, path string, events jo
 	Log[E]{writes: writes, path: path, events: events, book: sync.NewRef(book)}
 }
 
-// Append writes the record of id at the next position of stream when
-// expected is its last (domain.Log). It fails Unkept when the file cannot
-// be written; the log then keeps nothing.
 func Append[E comparable](l Log[E], stream string, expected int, id domain.CommandID, events []E) domain.Receipt fails domain.Conflict | domain.Reused | domain.Unkept {
 	let (o, next) = memory.Admit(l.book.Get(), stream, expected, id, events)
 	match o {
@@ -74,13 +45,10 @@ func Append[E comparable](l Log[E], stream string, expected int, id domain.Comma
 	}
 }
 
-// Read is the records of stream after from, as written.
 func Read[E comparable](l Log[E], stream string, from int) []domain.Recorded[E] { memory.After(l.book.Get(), stream, from) }
 
-// Seen is the receipt of id, if the file holds its record.
 func Seen[E comparable](l Log[E], id domain.CommandID) Option[domain.Receipt] { l.book.Get().Receipts.Get(id) }
 
-// recordText is the text of one record.
 func recordText[E](stream string, position int, id domain.CommandID, events []E, codec journal.Codec[E]) string {
 	let mut text = "r " + strconv.Quote(stream) + "\np \(position)\ni " + strconv.Quote(string(id)) + "\n"
 	for e in events {
@@ -89,12 +57,8 @@ func recordText[E](stream string, position int, id domain.CommandID, events []E,
 	text + ".\n"
 }
 
-// pending is a record parse has begun and not closed.
 type pending[E] { Stream string, Position int, ID domain.CommandID, Events []E }
 
-// parse reads the records of a log file: the book they make, and the
-// length of the text that whole records take (a torn last record is not
-// in either).
 func parse[E comparable](text string, codec journal.Codec[E]) (memory.Book[E], int) fails domain.Unkept {
 	let mut book = memory.Book[E]{Streams: Map[string, []domain.Recorded[E]]{}, Receipts: Map[domain.CommandID, domain.Receipt]{}}
 	let mut open Option[pending[E]] = None
@@ -105,7 +69,6 @@ func parse[E comparable](text string, codec journal.Codec[E]) (memory.Book[E], i
 		n = n + 1
 		at = at + len(raw)
 		if !strings.HasSuffix(raw, "\n") {
-			// The last line was torn in its write.
 			break
 		}
 		let line = strings.TrimSuffix(raw, "\n")
@@ -149,7 +112,6 @@ func parse[E comparable](text string, codec journal.Codec[E]) (memory.Book[E], i
 	(book, whole)
 }
 
-// unquote is the Go-quoted value after a line's two-byte tag.
 func unquote(line string, n int) string fails domain.Unkept {
 	strconv.Unquote(strings.Slice(line, 2, len(line))) catch {
 	case strconv.Malformed:
@@ -157,7 +119,6 @@ func unquote(line string, n int) string fails domain.Unkept {
 	}
 }
 
-// appendText adds text at the end of the file at path.
 func appendText(writes fs.Writes, path string, text string) fails domain.Unkept {
 	writes.AppendFile(path, text) catch {
 	case fs.NotFound:
@@ -169,7 +130,6 @@ func appendText(writes fs.Writes, path string, text string) fails domain.Unkept 
 	}
 }
 
-// write makes the file at path hold text.
 func write(writes fs.Writes, path string, text string) fails domain.Unkept {
 	writes.WriteFile(path, text) catch {
 	case fs.NotFound:

@@ -1,29 +1,3 @@
-// Route tables (SSR WEB-T1's table form, with ROUTE-QUERY's query part):
-// a site's routes as a constant list of rows, one per variant of its
-// route union, each with a pattern. HrefOf and ParseOf read a route from
-// and to its place by the union's derived codec, so a route map is data a
-// tool can read without running a body (the TypeScript projection reads
-// the same rows), and Routes' law HrefParses holds over the table form as
-// over a hand-written map.
-//
-// A pattern is a path and an optional query part:
-//
-//	"/"                     the variant with no fields
-//	"/posts/:slug"          static segments, and :key for one segment
-//	"/search?q&limit&type"  then the keys the query carries
-//
-// A key is a field's wire key (types.md, Codecs: the key the derived
-// codec writes, the one JSON, the query and TypeScript use). A path key's
-// value is one segment, escaped as ui.Escape does, so a '/' inside it
-// stays inside it. A query key follows http.DecodeQuery's rule: a scalar
-// field takes one value, a slice field every value of its key in order,
-// a json.Optional field may be absent, and a value is read as its field's
-// type, so "limit=x" is no place of a route whose limit is an int. A
-// query key the pattern does not list is not read, and Href writes none.
-// A route type is comparable (Routes), so a route has no slice field: a
-// repeated key reads into a slice, which HrefOf and ParseOf take, for a
-// route kept outside Routes.
-
 import codec
 import html
 import http
@@ -34,12 +8,8 @@ import sync
 import ui
 import utf8
 
-// Row is one row of a route table: the union variant (its wire tag, the
-// type's name) and the pattern of its place.
 type Row { Variant string, Pattern string }
 
-// pattern is a row's pattern read: its path segments ("" for none, so
-// "/" is one empty segment) and its query keys.
 type pattern { segments []string, query []string }
 
 func patternOf(p string) pattern {
@@ -56,12 +26,8 @@ func patternOf(p string) pattern {
 	pattern{segments: strings.Split(strings.TrimPrefix(path, "/"), "/"), query: keys}
 }
 
-// field is one key of a route value and its values: one for a scalar,
-// each element for a list.
 type field { key string, values []string }
 
-// fieldsOf is the tag and the fields of v's wire form, or None when v is
-// not a tagged object of scalars and lists of scalars.
 func fieldsOf(events []codec.Event) Option[(string, []field)] {
 	let mut tag = ""
 	let mut out = []field{}
@@ -117,7 +83,6 @@ func fieldsOf(events []codec.Event) Option[(string, []field)] {
 	None
 }
 
-// scalarText is a scalar event's text in a place, None for another event.
 func scalarText(e codec.Event) Option[string] {
 	match e {
 	case codec.StringEvent as s:
@@ -137,7 +102,6 @@ func scalarText(e codec.Event) Option[string] {
 	}
 }
 
-// valuesOf is the values of key in fields, none when it is absent.
 func valuesOf(fields []field, key string) []string {
 	for f in fields {
 		if f.key == key {
@@ -147,11 +111,6 @@ func valuesOf(fields []field, key string) []string {
 	[]string{}
 }
 
-// HrefOf is r's place by the row of table for its variant: each :key of
-// the path is the key's value, escaped, and the query is each listed key
-// with each of its values, in the pattern's order (an absent
-// json.Optional writes none). A variant with no row, or a field with no
-// place form, is "/", which HrefParses refutes.
 func HrefOf[R wire](table []Row, r R) ui.URL needs wired[R] {
 	let e = codec.NewEvents()
 	encode(r, e)
@@ -190,10 +149,6 @@ func HrefOf[R wire](table []Row, r R) ui.URL needs wired[R] {
 	}
 }
 
-// ParseOf is the route whose place u is: the first row whose path
-// matches u's (a static segment equal, a :key any one segment, unescaped)
-// and whose fields, the path's keys and the listed keys of u's query,
-// decode as a value of its variant. None when no row does.
 func ParseOf[R wire](table []Row, u ui.URL) Option[R] needs wired[R] {
 	let got = strings.Split(strings.TrimPrefix(u.Path, "/"), "/")
 	let query = http.ParseQuery(u.Query)
@@ -235,12 +190,6 @@ func ParseOf[R wire](table []Row, u ui.URL) Option[R] needs wired[R] {
 	None
 }
 
-// routeReader gives a route's fields to decode as a tagged object: its
-// tag is the row's variant, its keys the fields, each once, and a key's
-// value its one value, or the list of its values when the field asks for
-// a list (http's query reader, with a tag). Its states: 0 before the
-// object, 1 between keys, 2 at a key's value, 3 in a key's list, 4 after
-// the object.
 type routeReader { tag string, groups []field, state sync.Ref[int], at sync.Ref[int], item sync.Ref[int] } implements Reader
 
 func routeReaderOf(tag string, groups []field) routeReader {
@@ -258,9 +207,6 @@ func Path(r routeReader) string {
 	""
 }
 
-// value takes the next scalar value: the key's one value, or the list's
-// next. want names the kind for a WireWrongKind. A scalar field given
-// twice fails, never first or last wins.
 func value(r routeReader, want string) string fails WireWrongKind {
 	let s = r.state.Get()
 	if s == 2 {
@@ -349,8 +295,6 @@ func Uint(r routeReader) uint64 fails WireWrongKind {
 	}
 }
 
-// parseUint reads decimal digits into a uint64, None for anything else
-// or a value over its range.
 func parseUint(s string) Option[uint64] {
 	if s == "" {
 		return None
@@ -409,7 +353,6 @@ func Key(r routeReader) string {
 	r.groups[r.at.Get()].key
 }
 
-// Skip passes over an unknown key's values.
 func Skip(r routeReader) {
 	r.state.Set(1)
 	r.at.Set(r.at.Get() + 1)
@@ -424,30 +367,23 @@ func End(r routeReader) {
 	r.state.Set(4)
 }
 
-// The table form's laws (ROUTE-QUERY): a site of three routes, the front
-// page, a post by its slug, and a search whose state is its query (the
-// text, an optional limit, an order), given as a route table.
-
 type lawFront {}
 type lawPost { Slug string }
 type lawSearch { Q string, Limit json.Optional[int], Desc bool }
 type lawPlace = lawFront | lawPost | lawSearch
 
-// lawTable is the laws' route table.
 let lawTable = []Row{
 	Row{Variant: "lawFront", Pattern: "/"},
 	Row{Variant: "lawPost", Pattern: "/posts/:slug"},
 	Row{Variant: "lawSearch", Pattern: "/search?q&limit&desc"},
 }
 
-// lawTableMap is the route map of lawTable.
 type lawTableMap {} implements Routes[lawPlace]
 
 func Href(_ lawTableMap, r lawPlace) ui.URL { HrefOf(lawTable, r) }
 
 func Parse(_ lawTableMap, u ui.URL) Option[lawPlace] { ParseOf[lawPlace](lawTable, u) }
 
-// lawPlaceText is what the laws' loader loads: the route, spelled out.
 func lawPlaceText(r lawPlace) string fails lawGone {
 	match r {
 	case lawFront:
@@ -481,8 +417,6 @@ func lawTableSite() Site[lawPlace, string, lawGone] {
 	}
 }
 
-// lawServed is whether GET of the link r prints, its path and its query
-// as a browser sends them, is r's page with status 200.
 func lawServed(r lawPlace) bool {
 	let u = ui.ParseURL(ui.Href(HrefOf(lawTable, r)))
 	let req = http.Request{..Request("GET", u.Path), Query: http.ParseQuery(u.Query)}
@@ -494,17 +428,10 @@ func lawServed(r lawPlace) bool {
 	res.Status == 200 && res.Body == html.Render(html.P([]html.Child{html.Text(want)}))
 }
 
-// TableRouteIsServed: GET of the link a table route prints is that
-// route's page, so a route's query state reaches its loader, and a slug
-// that holds a '/', a '?', a '#' or an escape stays one segment.
 law TableRouteIsServed(r lawPlace, slug string) {
 	lawServed(r) && lawServed(lawPost{Slug: slug + "/?#%41"})
 }
 
-// QueryIsTyped: a query value is read as its field's type, so a limit
-// that is not an integer is no place of the search, nor is a limit given
-// twice (no first or last wins); an absent limit is json.Absent, and a
-// key the pattern does not list is not read.
 law QueryIsTyped(q string, n int, junk string) {
 	let base = "/search?q=" + ui.Escape(q)
 	let wrong = ParseOf[lawPlace](lawTable, ui.ParseURL(base+"&desc=true&limit=x"+ui.Escape(junk)))

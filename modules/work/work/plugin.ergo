@@ -1,16 +1,7 @@
-// A language plugin over a child process (SEMWS §2.13, WG3a). The
-// process reads requests on its standard input, one JSON object a line
-// (a Request, its "_tag" naming the operation), and writes one Answer a
-// line on its standard output, in order, then ends with status 0. One
-// run may carry many requests, so a caller pays one start for a batch.
-// The protocol is written by hand here; WG3b replaces it with the one SEM3's
-// generator writes from the three operation types.
-
 import exec
 import json
 import strings
 
-// Request is one call to a plugin.
 type Request =
 	| UnitsOf{File string, Text string}
 	| ChangesOf{Base Snapshot, Head Snapshot}
@@ -18,8 +9,6 @@ type Request =
 	| CheckOf{Base Snapshot, Layer []FileEdit}
 	| CommentOf{Text string}
 
-// Answer is a plugin's answer to one Request: the value, or the failure
-// as its tagged record.
 type Answer =
 	| UnitsAre{Units []Unit}
 	| ChangesAre{Changes []Change}
@@ -31,21 +20,12 @@ type Answer =
 	| ToolMissing
 	| Unanswered
 
-// Plugin is a language provider in a child process: command (its words,
-// split at white space, with no quoting) run in dir. known holds the
-// answers it gave ahead (Knowing), by the request's encoding.
 type Plugin { runner exec.Runner, command string, dir string, known Map[string, Answer] } implements Splitter, Indexer, Checker
 
-// PluginOf is the plugin that command runs in dir.
 func PluginOf(runner exec.Runner, command string, dir string) Plugin {
 	Plugin{runner: runner, command: command, dir: dir, known: Map[string, Answer]{}}
 }
 
-// Knowing is p with its answers to requests known ahead, from one run of
-// the plugin for all those it does not know yet: a caller with many
-// files pays one start, and each later request among them is answered
-// without a run. A run that gives no answer leaves p as it was, so each
-// request is asked alone later and fails or answers there.
 func Knowing(p Plugin, requests []Request) Plugin {
 	let mut ask = []Request{}
 	let mut keys = []string{}
@@ -79,10 +59,6 @@ func Knowing(p Plugin, requests []Request) Plugin {
 let wireCodec = json.Codec[Request]{MaxBytes: 1 << 28, MaxDepth: 64}
 let answerCodec = json.Codec[Answer]{MaxBytes: 1 << 28, MaxDepth: 64}
 
-// Ask runs the plugin once with requests and is its answers, one for
-// each in order. A plugin that does not start, ends with another status
-// than 0, answers another number of lines or writes a line that is no
-// Answer is Unanswered: never an empty answer.
 func Ask(p Plugin, requests []Request) []Answer fails Unanswered {
 	let words = strings.Fields(p.command)
 	if len(words) == 0 {
@@ -127,8 +103,6 @@ func firstLine(text string) string {
 	if len(line) > 200 { line[0:200] } else { line }
 }
 
-// one is the plugin's answer to r: the one it gave ahead, or else from a
-// run for r alone.
 func one(p Plugin, r Request) Answer fails Unanswered {
 	match p.known.Get(json.Encode(wireCodec, r)) {
 	case Some[Answer] as a:
@@ -138,10 +112,8 @@ func one(p Plugin, r Request) Answer fails Unanswered {
 	}
 }
 
-// unexpected is the plugin's answer a to op, when it is none op can give.
 func unexpected(p Plugin, op string, a Answer) Unanswered { Unanswered{Command: p.command, Why: "it answered \(tagOf(a)) to \(op)"} }
 
-// tagOf names what a is.
 func tagOf(a Answer) string {
 	match a {
 	case UnitsAre:
@@ -165,9 +137,6 @@ func tagOf(a Answer) string {
 	}
 }
 
-// Units asks the plugin for the units of file. Its answer is checked:
-// units whose texts do not join to the file are Unanswered, so no caller
-// merges by units that lost a byte.
 func Units(p Plugin, file string, text string) []Unit fails Unreadable | Unanswered {
 	let a = try one(p, UnitsOf{File: file, Text: text})
 	match a {
@@ -243,8 +212,6 @@ func Check(p Plugin, base Snapshot, layer []FileEdit) []Diagnostic fails ToolMis
 	}
 }
 
-// Absent is the Indexer and the Checker of a level-1 language: each
-// operation fails NotProvided.
 type Absent {} implements Indexer, Checker
 
 func Changes(a Absent, base Snapshot, head Snapshot) []Change fails NotProvided | Unanswered { NotProvided{Op: "Changes"} }
@@ -255,10 +222,6 @@ func Comment(a Absent, text string) string fails NotProvided | Unanswered { NotP
 
 func Check(a Absent, base Snapshot, layer []FileEdit) []Diagnostic fails ToolMissing | NotProvided | Unanswered { NotProvided{Op: "Check"} }
 
-// Serve is a plugin's standard output for its standard input stdin: the
-// answer of s, i and c to each request line, a line each. A line that is
-// no Request is answered Unanswered. A plugin written in Ergo is a main
-// that writes Serve of what it reads.
 func Serve(stdin string, s Splitter, i Indexer, c Checker) string {
 	let mut out = []string{}
 	for line in strings.Split(stdin, "\n") {
@@ -275,9 +238,6 @@ func Serve(stdin string, s Splitter, i Indexer, c Checker) string {
 	if len(out) == 0 { "" } else { strings.Join(out, "\n") + "\n" }
 }
 
-// AnswerOf is the Answer of the providers to r: what Serve writes, and
-// what a provider in process and the same one through a plugin must both
-// give (memory's PluginIsTransparent).
 func AnswerOf(r Request, s Splitter, i Indexer, c Checker) Answer {
 	match r {
 	case UnitsOf as u:

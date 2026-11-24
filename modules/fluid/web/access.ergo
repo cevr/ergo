@@ -3,11 +3,6 @@ import ergo.dev/fluid/part
 import html
 import ui
 
-// AccessOfWebIsAccessOfPart: the access tree read back from the HTML of a part tree is the
-// tree's own (a11y.Of), for trees drawn from a seed: every node kind, roles, names, keys,
-// states, relations, focus, keyboard maps, hidden and modal branches, and texts with markup's
-// special characters, each control a link or a button by the seed. A failing seed prints both
-// trees' prints and the markup.
 law AccessOfWebIsAccessOfPart(seed []int, links bool) {
 	let mut g = Gen{xs: seed, at: 0}
 	let tree = drawNode(&g, 0)
@@ -17,8 +12,6 @@ law AccessOfWebIsAccessOfPart(seed []int, links bool) {
 	a11y.Print(a11y.OfHTML(markup)) == a11y.Print(a11y.Of(tree))
 }
 
-// Gen draws from a seed: the seed's numbers in turn, each mixed with its turn, so a short seed
-// still draws many values. (the property's helper)
 type Gen { xs []int, at int }
 
 func draw(g mut Gen, n int) int {
@@ -90,7 +83,6 @@ func drawKids(g mut Gen, depth int) []part.Node[int] {
 
 let skins = []part.Skin{part.Bare(), part.Skin{Look: part.Bare().Look, Class: "c1"}}
 
-// drawNode is a node of the tree a seed draws.
 func drawNode(g mut Gen, depth int) part.Node[int] {
 	let kind = draw(g, if depth >= 3 { 4 } else { 13 })
 	match kind {
@@ -124,8 +116,6 @@ func drawNode(g mut Gen, depth int) part.Node[int] {
 	}
 }
 
-// AccessCase is what a seed of AccessOfWebIsAccessOfPart draws: the markup, then the tree read
-// back from it, then the part tree's own; a program that prints it replays a failing seed.
 func AccessCase(seed []int, links bool) string {
 	let mut g = Gen{xs: seed, at: 0}
 	let tree = drawNode(&g, 0)

@@ -1,14 +1,3 @@
-// The language seam on memory providers (SEMWS WG3a). Lines is a tiny
-// reference language: a line "unit NAME…" starts a unit (NAME up to a
-// space or a parenthesis; its contract is that line), the text before
-// the first is a preamble, a line "# …" is a comment, a line "error …"
-// is a diagnostic, and a use of a name is the name as a word on a line
-// that is neither a header nor a comment. A run of lines "  m NAME …" in
-// a unit is its members. Serving is an exec.Runner that
-// answers a plugin's requests in process with work.Serve, so a Plugin
-// over it is the plugin protocol with no process: the contracts' laws run
-// through it (the context overPlugin), and PluginIsTransparent holds it to Lines itself.
-
 import exec
 import filepath
 import fs
@@ -23,18 +12,10 @@ import time
 import utf8
 import github.com/cevr/ergo/modules/work/work
 
-// Lines is the reference language. fault names one fault work
-// plugin-test must refuse ("" for none): "drops" (units lose the last
-// byte), "comments" (comment lines read as part of a body), "dupes" (two
-// units of one name both answered), "positional" (a key carries the
-// unit's offset, so an edit before a unit changes its key) and "layer" (a
-// file of a layer has a diagnostic of its own, even unchanged).
 type Lines { fault string } implements work.Splitter, work.Indexer, work.Checker
 
-// NewLines is the reference language with no fault.
 func NewLines() Lines { Lines{fault: ""} }
 
-// linesOf is text cut after each newline (the last piece may have none).
 func linesOf(text string) []string {
 	let mut out = []string{}
 	let parts = strings.Split(text, "\n")
@@ -48,7 +29,6 @@ func linesOf(text string) []string {
 	out
 }
 
-// unitName is the name a header line declares.
 func unitName(line string) string {
 	let rest = strings.TrimPrefix(line, "unit ")
 	let mut end = len(rest)
@@ -100,9 +80,6 @@ func Units(l Lines, file string, text string) []work.Unit fails work.Unreadable 
 	units
 }
 
-// membersOf is a unit's members: its lines "  m NAME ...", each keyed by
-// NAME, when they are one run of lines with no name twice (else none). A
-// preamble has none.
 func membersOf(kind string, text string) []work.Unit {
 	if kind != "unit" {
 		return []work.Unit{}
@@ -126,14 +103,10 @@ func membersOf(kind string, text string) []work.Unit {
 	out
 }
 
-// keyed is a unit's key: its name, or with the fault "positional" its
-// name and the offset where it starts.
 func keyed(l Lines, name string, start int) string { if l.fault == "positional" { "\(name)@\(start)" } else { name } }
 
 func exported(key string) bool { key != "" && key[0] >= 'A' && key[0] <= 'Z' }
 
-// shape is a unit's contract (its header) and its body (the other lines
-// that are not blank, nor comments unless the fault is "comments").
 func shape(l Lines, u work.Unit) (string, []string) {
 	let mut header = ""
 	let mut body = []string{}
@@ -148,8 +121,6 @@ func shape(l Lines, u work.Unit) (string, []string) {
 	(header, body)
 }
 
-// declared is the units of each file of s that declare something: a unit,
-// or a preamble with a body. A file that does not parse declares nothing.
 func declared(l Lines, s work.Snapshot) Map[string, Map[string, work.Unit]] {
 	let mut out = Map[string, Map[string, work.Unit]]{}
 	for path, text in work.LayerFiles(s.Layer) {
@@ -269,22 +240,14 @@ func Check(l Lines, base work.Snapshot, layer []work.FileEdit) []work.Diagnostic
 	out
 }
 
-// Serving answers the lines plugin's requests in process: its standard output is
-// work.Serve of its standard input over the three providers, or nothing
-// with status when status is not 0 (a plugin that died) or when silent (a
-// plugin that ends well and answers nothing).
-// It counts its runs (Started): each is a start of the plugin.
 type Serving { s work.Splitter, i work.Indexer, c work.Checker, status int, silent bool, runs sync.Ref[int] } implements exec.Runner
 
-// NewServing serves the reference language.
 func NewServing() Serving { serving(NewLines()) }
 
 func serving(l Lines) Serving { Serving{s: l, i: l, c: l, status: 0, silent: false, runs: sync.NewRef(0)} }
 
-// Started is how many times the plugin ran.
 func Started(sv Serving) int { sv.runs.Get() }
 
-// Env is empty: the fake runs nothing (exec.Runner.Env).
 func Env(_ Serving) Map[string, string] { Map[string, string]{} }
 
 func Run(sv Serving, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
@@ -305,16 +268,12 @@ func Start(sv Serving, c exec.Command, st exec.Streams) exec.Running fails exec.
 	try exec.Script{Results: Map[string, exec.Result]{exec.Key(c): try sv.Run(c)}}.Start(c, st)
 }
 
-// overPlugin binds the three contracts to the reference language
-// through a Plugin, so each contract law runs through its protocol too.
 let overPlugin = context {
 	work.Splitter: work.PluginOf(NewServing(), "lines", "/"),
 	work.Indexer:  work.PluginOf(NewServing(), "lines", "/"),
 	work.Checker:  work.PluginOf(NewServing(), "lines", "/"),
 }
 
-// linesText is a Lines file with a unit for each name (a body line from
-// bodies under it, and now and then a comment or an error line).
 func linesText(names []string, bodies []string) string {
 	let mut out = ""
 	for i, n in names {
@@ -336,10 +295,6 @@ func linesText(names []string, bodies []string) string {
 	out
 }
 
-// PluginIsTransparent: a provider through a Plugin (the requests and the
-// answers as JSON lines, the way a child process gets and gives them)
-// answers every request as the provider in process does, failures and a
-// level-1 plugin's NotProvided included.
 law PluginIsTransparent(names []string, bodies []string, extra []work.FileEdit, of string, note string, level1 bool) {
 	let text = linesText(names, bodies)
 	let mut valid = utf8.ValidString(text) && utf8.ValidString(of) && utf8.ValidString(note)
@@ -375,10 +330,6 @@ law PluginIsTransparent(names []string, bodies []string, extra []work.FileEdit, 
 	true
 }
 
-// PluginFailuresAreUnanswered: a plugin that died, or that ended well and
-// answered nothing, answers every request Unanswered, never an empty list
-// (no diagnostics, no changes), and units that lost a byte are Unanswered
-// before any caller merges by them.
 law PluginFailuresAreUnanswered(names []string, bodies []string) {
 	let text = linesText(names, bodies)
 	if !utf8.ValidString(text) {
@@ -405,9 +356,6 @@ law PluginFailuresAreUnanswered(names []string, bodies []string) {
 	text == ""
 }
 
-// pluginWorld is a Tool whose base holds files (committed) and whose
-// runner serves lines, for work plugin-test; config is its work.toml
-// ("" for none) and trusted whether work trust allowed it.
 func pluginWorld(lines Lines, files Map[string, string]) work.Tool { configuredWorld(lines, files, "", false) }
 
 func configuredWorld(lines Lines, files Map[string, string], config string, trusted bool) work.Tool {
@@ -415,19 +363,14 @@ func configuredWorld(lines Lines, files Map[string, string], config string, trus
 	tool
 }
 
-// configuredDisk is configuredWorld and its disk.
 func configuredDisk(lines Lines, files Map[string, string], config string, trusted bool) (work.Tool, fstest.Memory) {
 	configuredWith(serving(lines), files, config, trusted)
 }
 
-// configuredWith is configuredDisk with the runner sv (a plugin's, or
-// any command's).
 func configuredWith(sv exec.Runner, files Map[string, string], config string, trusted bool) (work.Tool, fstest.Memory) {
 	configuredOn(sv, fstest.NewMemory(), files, config, trusted)
 }
 
-// configuredOn is configuredWith on the disk disk (one the runner sv
-// writes too).
 func configuredOn(sv exec.Runner, disk fstest.Memory, files Map[string, string], config string, trusted bool) (work.Tool, fstest.Memory) {
 	let trees = NewCloner()
 	let vcs = VcsOver(trees)
@@ -473,7 +416,6 @@ func configuredOn(sv exec.Runner, disk fstest.Memory, files Map[string, string],
 
 let pluginFiles = Map[string, string]{"a.lines": "unit A(x)\n  call b\n# a note\n", "b.lines": "unit b(y)\n  error none\n", "c.txt": "not read\n"}
 
-// refusal is the refusal of plugin-test on t's Lines files, or none.
 func refusal(t work.Tool) work.PluginRefused {
 	let none = work.PluginRefused{Command: "", Law: "", File: "", Why: "admitted, or another failure"}
 	let _ = t.PluginTest("lines", linesOnly) catch {
@@ -487,9 +429,6 @@ func refusal(t work.Tool) work.PluginRefused {
 
 let linesOnly = work.PluginTestOptions{Files: Some[string]{Value: "*.lines"}, Max: None, Seed: None}
 
-// plugin-test admits the reference language at level 2 with every law
-// it ran named, and refuses a plugin that drops a byte, or that reads a
-// comment as a change, with the law's name and the file.
 test PluginTestNamesTheLaw {
 	let ok = try pluginWorld(NewLines(), pluginFiles).PluginTest("lines", linesOnly)
 	assert ok == work.PluginAdmitted{Command: "lines", Level: 2, Files: 2, Unreadable: 0, Laws: []string{"UnitsAreTheFile", "KeysAreUnique", "EditStaysInItsUnit", "ChangesOfSameIsEmpty", "CommentEditIsNoChange", "CheckIsPure", "EmptyLayerIsTheBase"}}
@@ -499,8 +438,6 @@ test PluginTestNamesTheLaw {
 	assert comments == work.PluginRefused{Command: "lines", Law: "CommentEditIsNoChange", File: "a.lines", Why: "a comment added at its end is a change of A (body)"}
 }
 
-// A [language.NAME] runs its command only once work trust allowed it,
-// and reads only its files; one with no command is BadConfig.
 test LanguageRunsOnlyTrusted {
 	let config = "[language.lines]\ncommand = \"lines\"\nfiles = [\"*.lines\"]\n"
 	let none = work.PluginTestOptions{Files: None, Max: None, Seed: None}
@@ -524,10 +461,6 @@ test LanguageRunsOnlyTrusted {
 	assert bad.Command == ""
 }
 
-// plugin-test refuses the three other faults with the law each breaks:
-// two units of one name (KeysAreUnique), a key that moves with an edit
-// before its unit (EditStaysInItsUnit), a layer that writes the files as
-// they are yet changes the diagnostics (EmptyLayerIsTheBase).
 test PluginTestRefusesEachFault {
 	let dupes = Map[string, string]{"d.lines": "unit d(x)\n  one\nunit d(y)\n  two\n"}
 	assert refusal(pluginWorld(Lines{fault: "dupes"}, dupes)) == work.PluginRefused{Command: "lines", Law: "KeysAreUnique", File: "d.lines", Why: "two units have one key"}
@@ -536,14 +469,6 @@ test PluginTestRefusesEachFault {
 	assert refusal(pluginWorld(Lines{fault: "layer"}, pluginFiles)) == work.PluginRefused{Command: "lines", Law: "EmptyLayerIsTheBase", File: "", Why: "2 diagnostics, the first check had 0"}
 }
 
-// The units merge (work.MergeUnits) against a reference written apart
-// from it, on Lines files made from keyed values by two edit scripts:
-// each unit (or member) one side changed takes that side, two equal
-// changes are one, and the keys both sides changed apart are the
-// conflicts, named by their overlap.
-
-// scripted is units with the script made, each key folded into 0..5 so
-// that the two scripts meet on some.
 func scripted(units Map[int, int], script []classes.Edit) Map[int, int] {
 	let mut out = Map[int, int]{}
 	for k, v in units {
@@ -560,13 +485,8 @@ func scripted(units Map[int, int], script []classes.Edit) Map[int, int] {
 	out
 }
 
-// fold is k's unit, 0 to 5. (0 - k for the least int is itself, so a
-// negation would give a negative unit there, which unitFile drops and a
-// second fold moves: two scripts on one base would disagree.)
 func fold(k int) int { ((k % 6) + 6) % 6 }
 
-// picked is the reference merge: the merged values and the keys that
-// clash.
 func picked(base Map[int, int], ours Map[int, int], theirs Map[int, int]) (Map[int, int], []int) {
 	let mut out = Map[int, int]{}
 	let mut clashes = []int{}
@@ -589,7 +509,6 @@ func picked(base Map[int, int], ours Map[int, int], theirs Map[int, int]) (Map[i
 	(out, clashes)
 }
 
-// unitFile is units as a Lines file: "unit kK" over "  vV" for each.
 func unitFile(units Map[int, int]) string {
 	let mut out = ""
 	for key in 0..6 {
@@ -602,9 +521,6 @@ func unitFile(units Map[int, int]) string {
 	out
 }
 
-// memberFile is a preamble and one unit c whose members are the units
-// ("  m kK vV"), after a member a that no script touches, then a line
-// "  end".
 func memberFile(units Map[int, int]) string {
 	let mut out = "# a file\nunit c\n  m a v0\n"
 	for key in 0..6 {
@@ -617,8 +533,6 @@ func memberFile(units Map[int, int]) string {
 	out + "  end\n"
 }
 
-// valuesOf is the values a merged text holds: of its units, or of the
-// members of its unit c. None when it does not parse.
 func valuesOf(text string, members bool) Option[Map[int, int]] {
 	let units = NewLines().Units("f.lines", text) catch {
 	case work.Unreadable, work.Unanswered:
@@ -646,10 +560,6 @@ func valuesOf(text string, members bool) Option[Map[int, int]] {
 	Some[Map[int, int]]{Value: out}
 }
 
-// UnitsMergeIsTheReference: two scripts on a file of units merge unit by
-// unit to the reference, with ours' units in ours' order and theirs' in
-// theirs'; where it clashes, the conflicts are its keys, SameNewHandle for
-// a key both added and SameDeclaration for the others.
 law UnitsMergeIsTheReference(units Map[int, int], ourEdits []classes.Edit, theirEdits []classes.Edit) {
 	let base = scripted(units, []classes.Edit{})
 	let ours = scripted(base, ourEdits)
@@ -669,8 +579,6 @@ law UnitsMergeIsTheReference(units Map[int, int], ourEdits []classes.Edit, their
 	len(got.Conflicts) == 0 && valuesOf(got.Text, false) == Some[Map[int, int]]{Value: want} && keeps(got.Text, ours) && keeps(got.Text, theirs)
 }
 
-// keeps reports whether the units of text that side holds are in side's
-// order (unitFile's: by key).
 func keeps(text string, side Map[int, int]) bool {
 	let units = NewLines().Units("f.lines", text) catch {
 	case work.Unreadable, work.Unanswered:
@@ -692,12 +600,6 @@ func keeps(text string, side Map[int, int]) bool {
 	true
 }
 
-// MembersMergeIsTheReference: the same for the members of one unit both
-// sides changed (fresh: a unit both sides added, as two imports of one
-// module): they merge member by member, and the conflicts are
-// SameMember c.kK for the members both changed apart. When theirs also
-// changes the unit's last line (tail), the text around the members takes
-// it; for a fresh unit, two texts around them are SameNewHandle c.
 law MembersMergeIsTheReference(units Map[int, int], ourEdits []classes.Edit, theirEdits []classes.Edit, fresh bool, tail bool) {
 	let base = if fresh { Map[int, int]{} } else { scripted(units, []classes.Edit{}) }
 	let ours = scripted(base, ourEdits)
@@ -725,9 +627,6 @@ law MembersMergeIsTheReference(units Map[int, int], ourEdits []classes.Edit, the
 	len(got.Conflicts) == 0 && valuesOf(got.Text, true) == Some[Map[int, int]]{Value: want}
 }
 
-// bodyFile is one unit c with no members: a line "  kK vV" for each of
-// the keys 0..5 (a key with no value is v0), each line after a line "  -"
-// so that no two changed lines are next to each other.
 func bodyFile(values Map[int, int]) string {
 	let mut out = "unit c\n"
 	for key in 0..6 {
@@ -757,10 +656,6 @@ func bodyValues(text string) Map[int, int] {
 	out
 }
 
-// BodyLinesMergeWithinTheUnit: a unit with no members whose lines both
-// sides changed apart, on lines that are not next to each other, merges
-// by lines within it, as Git would merge the file; changed apart on one
-// line it is SameDeclaration c.
 law BodyLinesMergeWithinTheUnit(values Map[int, int], ourEdits []classes.Edit, theirEdits []classes.Edit) {
 	let mut base = Map[int, int]{}
 	for k, v in scripted(values, []classes.Edit{}) {
@@ -791,9 +686,6 @@ func without0(m Map[int, int]) Map[int, int] {
 	out
 }
 
-// Picky is Lines that cannot read a unit whose members are out of key
-// order: a language whose lists need a separator before each member but
-// the first, as TypeScript's import specifiers do.
 type Picky {} implements work.Splitter
 
 func Units(p Picky, file string, text string) []work.Unit fails work.Unreadable | work.Unanswered {
@@ -810,10 +702,6 @@ func Units(p Picky, file string, text string) []work.Unit fails work.Unreadable 
 	units
 }
 
-// The bug this row fixes: two members both sides put first in one list
-// merged to a text the language cannot read (TypeScript: "{ b a }" for
-// two imports of one module). The merge splits its result again; one
-// that does not parse is the line merge, with the conflict Unparsed.
 test AMergeThatDoesNotParseIsTheLineMerge {
 	let base = "unit c\n  m k3 v1\n  end\n"
 	let ours = "unit c\n  m k2 v1\n  m k3 v1\n  end\n"
@@ -827,15 +715,8 @@ test AMergeThatDoesNotParseIsTheLineMerge {
 	assert picky == classes.Merged{Text: classes.Text(classes.MergeText(base, ours, theirs)), Conflicts: []string{"Unparsed the members of c are out of order"}, Regenerate: false}
 }
 
-// languageConfig is a work.toml whose [language.lines] takes the .lines
-// files.
 let languageConfig = "[language.lines]\ncommand = \"lines\"\nfiles = [\"*.lines\"]\n"
 
-// MergeByLanguageIsMergeUnits: merge-file auto, and the merge of three
-// trees, take a file of a [language.NAME] to the merge by its plugin's
-// units (class NAME): the text and the conflicts of work.MergeUnits on
-// the language itself. Until work trust the plugin never runs: merge-file
-// refuses, and the tree merges the file by lines.
 law MergeByLanguageIsMergeUnits(units Map[int, int], ourEdits []classes.Edit, theirEdits []classes.Edit, trusted bool) {
 	let base = scripted(units, []classes.Edit{})
 	let (b, o, th) = (unitFile(base), unitFile(scripted(base, ourEdits)), unitFile(scripted(base, theirEdits)))
@@ -876,11 +757,6 @@ law MergeByLanguageIsMergeUnits(units Map[int, int], ourEdits []classes.Edit, th
 	got == want.Text && conflicts == want.Conflicts && written == want.Text && (len(tree.Conflicts) > 0) == (len(want.Conflicts) > 0)
 }
 
-// RenamedUnitTakesTheOtherSidesChange: ours renames a unit in place (its
-// header), theirs changes a line of its body: the merge is clean and
-// holds the unit under its new name with theirs' change, and no unit of
-// the old name. When theirs instead adds a unit of the new name (taken),
-// ours' is no rename: the two new units are SameNewHandle.
 law RenamedUnitTakesTheOtherSidesChange(units Map[int, int], which int, value int, taken bool) {
 	let base = scripted(units, []classes.Edit{})
 	let keys = slices.Sorted(maps.Keys(base))
@@ -914,9 +790,6 @@ law RenamedUnitTakesTheOtherSidesChange(units Map[int, int], which int, value in
 	len(got.Conflicts) == 0 && got.Text == file(changed, r)
 }
 
-// UnitsCarryAMove: theirs only moves the units (reversed), ours edits
-// them: the merge is clean, holds ours' values, and writes the units the
-// base had in theirs' order.
 law UnitsCarryAMove(units Map[int, int], ourEdits []classes.Edit) {
 	let base = scripted(units, []classes.Edit{})
 	let ours = scripted(base, ourEdits)
@@ -953,11 +826,6 @@ law UnitsCarryAMove(units Map[int, int], ourEdits []classes.Edit) {
 	len(got.Conflicts) == 0 && valuesOf(got.Text, false) == Some[Map[int, int]]{Value: want}
 }
 
-// TreeMergeStartsThePluginTwice: the merge of three trees with n files of
-// a [language.NAME] that both sides changed (each its own edits) is each
-// file's merge by MergeUnits, and the plugin starts at most twice, however
-// many files: once for every file's three sides, once for every merge cut
-// again. merge-file starts it at most twice for one file.
 law TreeMergeStartsThePluginTwice(units Map[int, int], ourEdits []classes.Edit, theirEdits []classes.Edit, n int) {
 	let files = ((n%4)+4)%4 + 1
 	let base = scripted(units, []classes.Edit{})
@@ -1012,9 +880,6 @@ law TreeMergeStartsThePluginTwice(units Map[int, int], ourEdits []classes.Edit, 
 	tree <= 2 && sv.Started()-tree <= 2
 }
 
-// FoldersAreTheirTrees: merge-folders merges the files under three
-// folders, in folders of their own too, as the merge of three trees of
-// them: each file of out, and the conflicts.
 law FoldersAreTheirTrees(units Map[int, int], ourEdits []classes.Edit, theirEdits []classes.Edit) {
 	let base = scripted(units, []classes.Edit{})
 	let b = Map[string, string]{"f.lines": unitFile(base), "d/e/g.lines": unitFile(base), "d/x.txt": "a\nb\n"}
@@ -1066,8 +931,6 @@ law FoldersAreTheirTrees(units Map[int, int], ourEdits []classes.Edit, theirEdit
 	got == want
 }
 
-// DoctorNamesTheMountOfMount: on a host with no /proc/mounts (macOS),
-// doctor names the base's file system from mount(8)'s list.
 test DoctorNamesTheMountOfMount {
 	let list = "/dev/disk3s1s1 on / (apfs, sealed, local, read-only, journaled)\n/dev/disk5s1 on /Volumes/x (msdos, local)\n"
 	let runner = exec.Script{Results: Map[string, exec.Result]{exec.Key(exec.New("mount", []string{})): exec.Result{Status: 0, Stdout: list, Stderr: ""}}}

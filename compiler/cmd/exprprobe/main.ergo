@@ -1,14 +1,3 @@
-// exprprobe is the self-hosted side of the checker's floor probe
-// (scripts/checkfloor; capstone S3d4): `exprprobe N MODE` writes a
-// package of N functions of one shape (checkfloor's shape, byte for
-// byte), then by MODE stops after writing it (gen), parsing it (parse),
-// binding and loading it (setup), or typing every body (check, keeping
-// each typed expression; check-fused, only counting them, S3d5). It prints
-// `fns=F typed=E` (check), or what it reached. `check-bad-RULE` checks
-// the package with one error in its last function, checkfloor's bad
-// package for RULE (badEdit): a rejected package prints its count of
-// errors and exits 1.
-
 import compiler/check/bind
 import compiler/check/expr
 import compiler/check/store
@@ -18,10 +7,6 @@ import io
 import os
 import strings
 
-// badEdit is the edit of the last function that breaks rule: a type
-// error (type), a name nothing declares (name), an assignment to a
-// parameter (mut), a call of two arguments to one parameter (arity);
-// ("", "") for none. checkfloor's badEdit, byte for byte.
 func badEdit(rule string) (string, string) {
 	match rule {
 	case "type":
@@ -37,8 +22,6 @@ func badEdit(rule string) (string, string) {
 	}
 }
 
-// source is the package of n shaped functions, the last one edited to
-// break rule (badEdit).
 func source(n int, rule string) string {
 	let mut b = strings.NewBuilder()
 	b.WriteString("func id[T](x T) T { x }\n")

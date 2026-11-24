@@ -1,26 +1,3 @@
-// irdump builds the IR of each package of a corpus with compiler/lower
-// (capstone S4) and prints, after each package's "@pkg I" line:
-//
-//	P INDEX PATH        the IR file's Files, in order
-//	F PATH OFFSET JSON  a function lower built: its declaration's file and
-//	                    offset, and its IR (ir.WriteFunc; positions index
-//	                    the P lines)
-//	S PATH OFFSET CAUSE a function lower stopped at, and why
-//
-//	irdump [-std DIR] [-roots FILE] [-type-counts] -corpus MANIFEST
-//
-// The roots file names, one per line, the import paths of the packages
-// that are a build's root (a program's main package, a package a test
-// build tests): their declarations' Go names are bare, every other
-// package's alias__name (lower.Package).
-//
-// The manifest is exprdump's (one package per line, "PATH EXT FOREIGN
-// FILE..."), typed by compiler/check/load as exprdump types it. Each
-// package is rendered as it is typed, so the run holds one package's
-// typing at a time. Imports are typed first; the IR is still printed in
-// manifest order. -type-counts also prints "@typed INDEX COUNT" in the
-// actual typing order. It is the Ergo side of TestCompilerIRAgreesWithBuilder.
-
 import compiler/check/bind
 import compiler/check/load
 import compiler/ir
@@ -47,8 +24,6 @@ func read(path string) string fails os.Exit needs fs.Files {
 	}
 }
 
-// InputTables keeps the actual table contents, not their manifest
-// filenames. Repeated corpus entries use different temporary filenames.
 type InputTables { Ext string, Foreign string }
 
 func unitOf(g []string) (load.Unit, InputTables) fails os.Exit needs fs.Files {
@@ -65,7 +40,6 @@ func unitOf(g []string) (load.Unit, InputTables) fails os.Exit needs fs.Files {
 	(load.UnitOf(tab, files, paths), tables)
 }
 
-// write prints one typed package's IR lines after its "@pkg I" line.
 func write(i int, u load.Unit, out lower.Out) string {
 	let mut b = strings.NewBuilder()
 	b.WriteString("@pkg \(i)\n")

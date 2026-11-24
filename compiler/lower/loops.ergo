@@ -1,12 +1,6 @@
 import compiler/syntax
 import dense
 
-// compactBound is the scalar subset of Go's countLoop/compactLoopBound.
-// The typer checks both endpoints against the element type and binds
-// the iteration name at that type. A non-int or a computed bound needs
-// the explicit Range record, whose generic spelling is not ported here.
-// The statement walk also excludes nested-loop frames and loop idioms:
-// scalar assignments cannot write an indexed place or collect to a slice.
 func compactBound(st fnb, r syntax.RangeStmt) dense.ID[syntax.Node] fails Unported {
 	let p = st.p
 	if dense.Unpack(r.Key) != None || syntax.KindOf(p.Tree, r.Value) != syntax.KIdent || nameText(p, r.Value) == "_" {

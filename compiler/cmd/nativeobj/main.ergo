@@ -1,27 +1,3 @@
-// nativeobj runs the round trip of route C, layer four (research
-// NATIVE-TOOLCHAIN, unit NATIVE-OBJECT-ROUNDTRIP):
-//
-//	GOROOT_STOCK=/path/to/pin nativeobj verify [--seed N] [--keep]
-//
-// It builds the tiny fixture package (compiler/nativeobj, fixture.ergo)
-// with constants drawn from the seed and writes its Go archive with the
-// Ergo producer alone. Around it, only stock tools of the pin run: the
-// stock compiler builds the dependency dep (testdata/dep), whose archive
-// gives the header line and dep's fingerprint, and the importing program
-// (testdata/main); the stock linker links it; the program runs on the
-// stock runtime. The same program is linked a second time against the
-// stock reference of the package (testdata/tinyref, compiled under the
-// same import path). Both must report completion and their outputs must
-// be equal. Before any link,
-// the independent decoders read the archive back and every metadata check
-// (nativeobj.Verify) must pass.
-//
-// The memory phase runs with GODEBUG=gccheckmark=1, the preemption phase
-// without checkmark. Both have a watchdog that only stops a hang and an
-// 8 GiB address-space limit the kernel enforces. The work folder
-// is removed after a pass and kept after a failure (--keep keeps it
-// always). Exit status: 0 the round trip holds, 1 it does not, 2 usage.
-
 import compiler/nativeobj
 import exec
 import fs
@@ -38,8 +14,6 @@ let refGo = embedded[string]("testdata/tinyref/tiny.go")
 
 func fail(msg string) os.Exit { os.Exit{Code: 1, Message: "nativeobj: " + msg} }
 
-// run runs c to its end and returns its standard output, failing on a
-// start failure or a status other than 0.
 func run(c exec.Command, what string) string fails os.Exit needs exec.Runner {
 	let r = exec.Runner.Run(c) catch {
 	case exec.NotFound as e:
@@ -81,8 +55,6 @@ func command(s Stock, args []string) exec.Command {
 
 func goTool(s Stock, args []string) exec.Command { s.command([]string{"tool"}.Concat(args)) }
 
-// constants draws K1 and K2 from the seed: both nonzero, of either sign,
-// and different for neighbouring seeds.
 func constants(seed int) (int, int) {
 	let s = if seed < 0 { -(seed % 1000000007) } else { seed % 1000000007 }
 	let k1 = (s*7919+17)%1000003 - 500000
@@ -90,7 +62,6 @@ func constants(seed int) (int, int) {
 	(if k1 == 0 { 1 } else { k1 }, if k2 == 0 { -1 } else { k2 })
 }
 
-// program compiles main against the archive tinyA and links it.
 func program(stock Stock, dir string, std string, depA string, tinyA string, name string) string fails os.Exit needs exec.Runner | fs.Writes {
 	let cfg = dir + "/" + name + ".importcfg"
 	try write(cfg, std+"packagefile "+nativeobj.DepPath+"="+depA+"\npackagefile "+nativeobj.TinyPath+"="+tinyA+"\n")
@@ -111,15 +82,11 @@ func childCommand(bin string, phase RuntimePhase, callbackFile string) exec.Comm
 	case MemoryChecks:
 		("memory", "gccheckmark=1")
 	case Preemption:
-		// Go 1.27.4 turns async preemption off while checkmark is on
-		// (runtime/runtime1.go). The call-free loop must run separately.
 		("preempt", "gccheckmark=0")
 	}
 	exec.New("prlimit", []string{"--as=8589934592", "--", "timeout", "--foreground", "-s", "QUIT", "-k", "5", hangSeconds, bin, mode, callbackFile}).WithEnv("GODEBUG", debug)
 }
 
-// execute waits for the bounded fixture to exit, and requires its final
-// report even when it exited successfully.
 func execute(bin string, phase RuntimePhase, callbackFile string) string fails os.Exit needs exec.Runner {
 	let r = exec.Runner.Run(childCommand(bin, phase, callbackFile)) catch {
 	case exec.NotFound, exec.Denied:
@@ -139,8 +106,6 @@ func execute(bin string, phase RuntimePhase, callbackFile string) string fails o
 	r.Stdout
 }
 
-// The script delivers the exit event directly, without starting a process
-// or running a deadline. Status 0 alone does not complete the fixture.
 test ChildExitWithoutReportFails {
 	let partial = "diff 4 -16\n"
 	let complete = "init 1 1\nround trip complete\n"
@@ -171,8 +136,6 @@ func verify(stock Stock, seed int, keep bool) fails os.Exit needs exec.Runner | 
 	try write(dir+"/dep.go", depGo)
 	try write(dir+"/main.go", mainGo)
 	try write(dir+"/tinyref.go", strings.ReplaceAll(strings.ReplaceAll(refGo, "K1 = 1111111", "K1 = \(k1)"), "K2 = 2222222", "K2 = \(k2)"))
-	// The stock dependency, and from its archive the pin's header line,
-	// its fingerprint and whether it has an init.
 	let depA = dir + "/dep.a"
 	try run(stock.goTool([]string{"compile", "-p", nativeobj.DepPath, "-importcfg", dir + "/std.importcfg", "-pack", "-o", depA, dir + "/dep.go"}), "stock compile of dep")
 	let depAr = try read(depA)
@@ -185,7 +148,6 @@ func verify(stock Stock, seed int, keep bool) fails os.Exit needs exec.Runner | 
 		return fail("dep.a export data: " + b.Why)
 	}
 	let dep = nativeobj.Import{Path: nativeobj.DepPath, Name: "dep", Fingerprint: depExp.Fingerprint, HasInit: depExp.HasInit}
-	// The producer: the archive from the checked input alone.
 	let p = nativeobj.Tiny(k1, k2, dep)
 	let built = nativeobj.Archive(p, header) catch {
 	case nativeobj.Refused as r:
@@ -203,14 +165,12 @@ func verify(stock Stock, seed int, keep bool) fails os.Exit needs exec.Runner | 
 		return fail("metadata checks failed (work kept in \(dir)):\n" + strings.Join(problems, "\n"))
 	}
 	io.Stdout.Println("metadata: members, fingerprints, exports and ABI registers, safe points, live slots, barriers, relocations, inittask: all hold")
-	// The stock reference under the same import path.
 	let refA = dir + "/tinyref.a"
 	try write(dir+"/ref.importcfg", std+"packagefile "+nativeobj.DepPath+"="+depA+"\n")
 	try run(stock.goTool([]string{"compile", "-p", nativeobj.TinyPath, "-importcfg", dir + "/ref.importcfg", "-pack", "-o", refA, dir + "/tinyref.go"}), "stock compile of the reference")
 	let ours = try program(stock, dir, std, depA, tinyA, "ergo")
 	let theirs = try program(stock, dir, std, depA, refA, "stock")
 	for phase in []RuntimePhase{MemoryChecks, Preemption} {
-		// Observe the stock control even when the candidate fails.
 		let want = try execute(theirs, phase, "tinyref.go")
 		let got = try execute(ours, phase, p.File)
 		io.Stdout.Print(got)

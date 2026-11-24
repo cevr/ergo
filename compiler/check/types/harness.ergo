@@ -1,15 +1,6 @@
-// The test-harness shape (PROPERTY-TESTING P1b; runtime.md, Tests:
-// harnesses; the Go checker's harness.go planHarness), read from the
-// declarations as written: diag reports a member of another shape (S108),
-// an importer's interface records a harness of the shape (Iface's
-// Harness), and the rows admit a test body's charge of its capability.
-
 import compiler/syntax
 import dense
 
-// Harness is the H of the harness member `test H` of the operation type
-// tname that files declare, when it is the type's first and has the shape;
-// else "".
 func Harness(files []syntax.Parsed, tname string) string {
 	for p in files {
 		if p.Failed {
@@ -45,8 +36,6 @@ func Harness(files []syntax.Parsed, tname string) string {
 	""
 }
 
-// HarnessWhy is the part of the shape the harness hname of the type tname
-// misses, or "" when it has the shape.
 func HarnessWhy(files []syntax.Parsed, tname string, generic bool, hname string) string {
 	if generic {
 		return "\(tname) is generic"
@@ -82,11 +71,8 @@ func HarnessWhy(files []syntax.Parsed, tname string, generic bool, hname string)
 	""
 }
 
-// harnessFunc is a function declaration and the parse of its file.
 type harnessFunc { p syntax.Parsed, fd syntax.FuncDecl }
 
-// funcNamed is the package's function declaration named name, with no
-// receiver.
 func funcNamed(files []syntax.Parsed, name string) Option[harnessFunc] {
 	for p in files {
 		if p.Failed {
@@ -105,8 +91,6 @@ func funcNamed(files []syntax.Parsed, name string) Option[harnessFunc] {
 	None
 }
 
-// fieldTypes is the type of each name of the field list l, in order: a
-// field with no names is one.
 func harnessFieldTypes(p syntax.Parsed, l dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
 	let mut out = []dense.ID[syntax.Node]{}
 	let fl = syntax.FieldListOf(p.Tree, l)
@@ -126,8 +110,6 @@ func harnessFieldTypes(p syntax.Parsed, l dense.ID[syntax.Node]) []dense.ID[synt
 	out
 }
 
-// resultsOf is the result types of a signature's results r, and the
-// types of its failure row.
 func harnessResults(p syntax.Parsed, r dense.Opt[syntax.Node]) ([]dense.ID[syntax.Node], []dense.ID[syntax.Node]) {
 	let mut results = []dense.ID[syntax.Node]{}
 	let mut errs = []dense.ID[syntax.Node]{}
@@ -148,7 +130,6 @@ func harnessResults(p syntax.Parsed, r dense.Opt[syntax.Node]) ([]dense.ID[synta
 	(results, errs)
 }
 
-// needsNames is the names of a needs clause.
 func harnessNeeds(p syntax.Parsed, n dense.Opt[syntax.Node]) []dense.ID[syntax.Node] {
 	let mut out = []dense.ID[syntax.Node]{}
 	match dense.Unpack(n) {
@@ -162,15 +143,10 @@ func harnessNeeds(p syntax.Parsed, n dense.Opt[syntax.Node]) []dense.ID[syntax.N
 	out
 }
 
-// typeName is the name a type expression writes when it is a bare name,
-// else "".
 func harnessTypeName(p syntax.Parsed, t dense.ID[syntax.Node]) string {
 	if syntax.KindOf(p.Tree, t) == syntax.KIdent { nameText(p, t) } else { "" }
 }
 
-// isRecord reports whether name is a record of the package, with no type
-// parameters, whose fields are exactly names, each of the type types
-// says by name, in any order.
 func isRecord(files []syntax.Parsed, name string, names []string, types []string) bool {
 	if name == "" {
 		return false
@@ -204,8 +180,6 @@ func isRecord(files []syntax.Parsed, name string, names []string, types []string
 	false
 }
 
-// fieldsAre reports whether the field list l declares exactly names, of
-// the types types by name.
 func fieldsAre(p syntax.Parsed, l dense.ID[syntax.Node], names []string, types []string) bool {
 	let fl = syntax.FieldListOf(p.Tree, l)
 	let mut count = 0
@@ -235,7 +209,6 @@ func fieldsAre(p syntax.Parsed, l dense.ID[syntax.Node], names []string, types [
 	count == len(names)
 }
 
-// bodyShape reports whether t is func() fails fname needs tname.
 func bodyShape(p syntax.Parsed, t dense.ID[syntax.Node], fname string, tname string) bool {
 	if syntax.KindOf(p.Tree, t) != syntax.KFuncType {
 		return false

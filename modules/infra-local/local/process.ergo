@@ -1,5 +1,3 @@
-// Programs that run detached on the machine.
-
 import github.com/cevr/ergo/modules/infra
 import exec
 import fs
@@ -9,34 +7,16 @@ import hex
 import strconv
 import strings
 
-// ProcessProps asks for the program Program running with the arguments
-// Args (one a line, exec.Split), the environment entries Env (KEY=VALUE, one
-// a line) over the driver's, in the folder Dir (a relative path below the
-// driver's base folder; "" is the base), listening on Port. When Health is
-// not "", the program is up once a GET of Health on its URL answers 2xx.
 type ProcessProps { Program string, Args string, Env string, Dir string, Port int, Health string }
 
-// Process is a program that runs: the URL it serves on, and the ledger
-// entry that names it (its pidfile).
 type Process { URL string, Pidfile string }
 
-// Programs is the driver of detached programs. A program it starts
-// outlives the run that started it; a later run finds it by its ledger
-// entry. A changed ProcessProps ends the old program and starts a new one;
-// Delete ends the program's process group (SIGTERM, then SIGKILL after
-// grace).
 type Programs { base string, ledger Ledger, spawner exec.Spawner, ready func(url string) bool, grace duration } implements infra.Driver[ProcessProps, Process]
 
-// ProgramsOn is the driver of programs that spawner starts, whose health
-// check is ready, below base, with its ledger in the folder state over files and
-// writes.
 func ProgramsOn(files fs.Files, writes fs.Writes, spawner exec.Spawner, ready own func(url string) bool, base string, state string, grace duration) Programs {
 	Programs{base: base, ledger: NewLedger(state, files, writes), spawner: spawner, ready: ready, grace: grace}
 }
 
-// NewPrograms is the driver over a new fstest.Memory and a new
-// exec.Processes that knows the program "server", whose programs are up at
-// once. The driver laws run on it.
 func NewPrograms() Programs {
 	let m = fstest.NewMemory()
 	ProgramsOn(m, m, exec.NewProcesses([]string{"server"}), Up, "/work", "/state", 0s)
@@ -46,8 +26,6 @@ func Attrs(pr Programs, id string, p ProcessProps) Process {
 	Process{URL: urlOf(p.Port), Pidfile: entryPath(pr.ledger, "process", id)}
 }
 
-// Apply keeps a program that runs with the same props, and else ends the
-// old one, if any, and starts p's.
 func Apply(pr Programs, id string, p ProcessProps) Process fails infra.Failed {
 	let attrs = pr.Attrs(id, p)
 	let key = keyOf(p)
@@ -79,8 +57,6 @@ func Apply(pr Programs, id string, p ProcessProps) Process fails infra.Failed {
 	attrs
 }
 
-// Read is the program id when it still runs: the same process, by its pid
-// and start time.
 func Read(pr Programs, id string) Option[Process] fails infra.Failed {
 	match try find(pr, id) {
 	case None:
@@ -93,7 +69,6 @@ func Read(pr Programs, id string) Option[Process] fails infra.Failed {
 	}
 }
 
-// Delete ends the program id's process group and removes its entry.
 func Delete(pr Programs, id string) fails infra.Failed {
 	match try find(pr, id) {
 	case None:
@@ -103,11 +78,8 @@ func Delete(pr Programs, id string) fails infra.Failed {
 	}
 }
 
-// Running is a program's ledger entry: the detached program, the props it
-// was started with (their key), and its port.
 type Running { Detached exec.Detached, Key string, Port int }
 
-// Find is the ledger entry of the program id, None when there is none.
 func Find(pr Programs, id string) Option[Running] fails infra.Failed { try find(pr, id) }
 
 func find(pr Programs, id string) Option[Running] fails infra.Failed {
@@ -135,11 +107,8 @@ func find(pr Programs, id string) Option[Running] fails infra.Failed {
 	}
 }
 
-// urlOf is the URL of a program that listens on port on this machine.
 func urlOf(port int) string { "http://127.0.0.1:\(port)" }
 
-// keyOf is p as one text: two props with one key are the same props (each
-// field is hex, so no field's text runs into the next).
 func keyOf(p ProcessProps) string {
 	let mut parts = []string{}
 	for field in []string{p.Program, p.Args, p.Env, p.Dir, strconv.Itoa(p.Port), p.Health} {
@@ -148,7 +117,6 @@ func keyOf(p ProcessProps) string {
 	strings.Join(parts, " ")
 }
 
-// envOf is the entries of env, KEY=VALUE a line.
 func envOf(id string, env string) Map[string, string] fails infra.Failed {
 	let mut out = Map[string, string]{}
 	for line in exec.Split(env) {
@@ -162,20 +130,15 @@ func envOf(id string, env string) Map[string, string] fails infra.Failed {
 	out
 }
 
-// server is a ProcessProps of the program the memory spawner knows.
 func server(args string, port int) ProcessProps {
 	ProcessProps{Program: "server", Args: args, Env: "", Dir: "", Port: port, Health: "/healthz"}
 }
 
-// programs is a driver over a new memory spawner, which the caller keeps,
-// whose health check is ready.
 func programs(spawner exec.Processes, ready own func(url string) bool) Programs {
 	let m = fstest.NewMemory()
 	ProgramsOn(m, m, spawner, ready, "/work", "/state", 0s)
 }
 
-// DeleteEndsTheProgram: after a Delete, the program that Apply started no
-// longer runs.
 law DeleteEndsTheProgram(args string, port int) {
 	let spawner = exec.NewProcesses([]string{"server"})
 	let pr = programs(spawner, Up)
@@ -190,8 +153,6 @@ law DeleteEndsTheProgram(args string, port int) {
 	!spawner.Alive(running.Detached)
 }
 
-// SecondApplyKeepsTheProgram: an Apply of the props a program runs with
-// keeps that program, so a run that resumes starts nothing twice.
 law SecondApplyKeepsTheProgram(args string, port int) {
 	let pr = programs(exec.NewProcesses([]string{"server"}), Up)
 	try pr.Apply("api", server(args, port))
@@ -201,8 +162,6 @@ law SecondApplyKeepsTheProgram(args string, port int) {
 	first != None && again == first
 }
 
-// ChangedProgramRestarts: an Apply of changed props ends the old program
-// and starts the new one.
 law ChangedProgramRestarts(args string, port int) {
 	let spawner = exec.NewProcesses([]string{"server"})
 	let pr = programs(spawner, Up)
@@ -218,8 +177,6 @@ law ChangedProgramRestarts(args string, port int) {
 	!spawner.Alive(old.Detached) && read == Some[Process]{Value: now}
 }
 
-// UnansweredLeavesNothing: a program that does not answer its health check
-// fails the Apply, and is ended and forgotten.
 law UnansweredLeavesNothing(args string, port int) {
 	let spawner = exec.NewProcesses([]string{"server"})
 	let pr = programs(spawner, Down)
@@ -231,8 +188,6 @@ law UnansweredLeavesNothing(args string, port int) {
 	false
 }
 
-// ProcessRowsOn is the state store of ProcessPropss in the folder root over files and
-// writes, the props kept as JSON.
 func ProcessRowsOn(files fs.Files, writes fs.Writes, root string) Rows[ProcessProps] {
 	let codec = json.Codec[ProcessProps]{MaxBytes: 0, MaxDepth: 0}
 	RowsOn[ProcessProps](files, writes, root, func(p ProcessProps) string { json.Encode(codec, p) }, func(text string) Option[ProcessProps] {

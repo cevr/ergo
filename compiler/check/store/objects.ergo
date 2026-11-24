@@ -1,37 +1,23 @@
 import dense
 
-// Func is a function's row: its name and its signature.
 type Func { Name dense.ID[dense.Str], Sig dense.ID[TKey] }
 
-// Var is a package variable's row (locals live in body stores, §2.3).
 type Var { Name dense.ID[dense.Str], Type dense.ID[TKey] }
 
-// TypeName is a declared type's row: its name and the type it
-// names (a Named type of the pool); a row names its object by name id,
-// and Decl.Obj links the declaration to its row.
 type TypeName { Name dense.ID[dense.Str], Type dense.ID[TKey] }
 
-// Const is a constant's row: its type and its value in the constant pool
-// (CAP-const; an index until that pool exists).
 type Const { Name dense.ID[dense.Str], Type dense.ID[TKey], Value uint32 }
 
-// Context is a context declaration's row.
 type Context { Name dense.ID[dense.Str] }
 
-// Law is a law's row.
 type Law { Name dense.ID[dense.Str] }
 
-// Test is a test's row.
 type Test { Name dense.ID[dense.Str] }
 
-// PkgName is an import's row: its index in the sorted import list.
 type PkgName { Name dense.ID[dense.Str], Import uint32 }
 
-// Object is an object as one value, the view over the kind tables (Go's
-// types.Object). Passes keep ObjRefs; Object is what View reads.
 type Object = FuncObj{Row Func} | VarObj{Row Var} | TypeNameObj{Row TypeName} | ConstObj{Row Const} | ContextObj{Row Context} | LawObj{Row Law} | TestObj{Row Test} | PkgNameObj{Row PkgName}
 
-// Objects is the package's object tables, one per kind.
 type Objects {
 	funcs     dense.Table[Func],
 	vars      dense.Table[Var],
@@ -43,7 +29,6 @@ type Objects {
 	pkgNames  dense.Table[PkgName],
 }
 
-// NewObjects is a package's object tables, empty.
 func NewObjects() Objects {
 	Objects{
 		funcs:     dense.New[Func](),
@@ -57,7 +42,6 @@ func NewObjects() Objects {
 	}
 }
 
-// Add puts o in its kind's table and is its ref.
 func Add(t mut Objects, o Object) ObjRef {
 	match o {
 	case FuncObj as f:
@@ -79,7 +63,6 @@ func Add(t mut Objects, o Object) ObjRef {
 	}
 }
 
-// View is the object r names. A ref Add did not give is a defect.
 func View(t Objects, r ObjRef) Object {
 	let i = indexOf(r)
 	let k = KindOf(r)
@@ -107,8 +90,6 @@ func View(t Objects, r ObjRef) Object {
 	PkgNameObj{Row: dense.Rows(t.pkgNames)[i]}
 }
 
-// object is the object x picks: its kind from x, its fields from x and
-// the name n.
 func object(n dense.ID[dense.Str], t dense.ID[TKey], x int) Object {
 	let k = at(x, 1, 8)
 	let v = uint32(at(x, 8, 1000))
@@ -131,9 +112,6 @@ func object(n dense.ID[dense.Str], t dense.ID[TKey], x int) Object {
 	}
 }
 
-// ObjectViewRoundTrips: after declaring an object per x, each name looks
-// up its declaration, the declaration's ref has the object's kind, and
-// View reads back the object that was declared.
 law ObjectViewRoundTrips(xs []int) {
 	let mut s = New("a", []string{})
 	let t = Slice(&s.pool, Basic(&s.pool, 1))

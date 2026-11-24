@@ -1,6 +1,3 @@
-// The lane record on memory providers (SEMWS M2): ready writes the
-// record of the tip it hands back, work record reads it.
-
 import exec
 import fs
 import fstest
@@ -9,9 +6,6 @@ import github.com/cevr/ergo/modules/work/work
 import sha256
 import time
 
-// recordWorld is a base of files with config as its work.toml (trusted),
-// initialized, over the reference language's plugin: the tool, its trees,
-// its Git and its disk.
 func recordWorld(files Map[string, string], config string) (work.Tool, Cloner, Vcs, fstest.Memory) {
 	let trees = NewCloner()
 	let vcs = VcsOver(trees)
@@ -57,12 +51,6 @@ let recordFiles = Map[string, string]{
 
 let recordRequest = "# The intent line\n\n```work-record\n{\"intent\": \"Add c.\", \"on\": [{\"unit\": \"typed\", \"tip\": \"x\"}], \"changes\": [{\"unit\": \"c\", \"why\": \"c is needed\", \"tests\": [\"T1\"]}], \"owed\": [\"full gate\"]}\n```\n"
 
-// ready -request writes the record of the tip, not of the branch name:
-// a comment, a rewrap and a row's layout are no change; an added unit,
-// section and row, a renamed unit and a changed file are; the request's
-// why and tests reach their change, its digest is of its own text, and
-// On is computed (a typed "on" is not read): the workspace stacked on
-// another names that one.
 test ReadyWritesTheRecord {
 	let (tool, trees, vcs, disk) = recordWorld(recordFiles, recordConfig)
 	let w = try tool.New("w", work.NewOptions{Copy: false, From: None, Branch: None, On: None, Token: None})
@@ -91,12 +79,9 @@ test ReadyWritesTheRecord {
 	let stacked = try tool.Ready(work.ReadyOptions{Name: Some[string]{Value: "v"}, Request: None})
 	let s = try tool.Record(stacked.Commit)
 	assert s.On == []work.OnTip{work.OnTip{Unit: "w", Tip: handed.Commit, Landed: false}} && s.Intent == "" && s.Request.Sha256 == ""
-	// HEAD is the base's own (c0, never handed back), not a workspace's.
 	assert noRecord(tool, "HEAD") == "c0"
 }
 
-// noRecord is the tip NoRecord names for tip ("" for a record, else the
-// other failure's name).
 func noRecord(tool work.Tool, tip string) string {
 	let _ = tool.Record(tip) catch {
 	case work.NoRecord as n:
@@ -107,8 +92,6 @@ func noRecord(tool work.Tool, tip string) string {
 	""
 }
 
-// A tip ready never handed back has no record; a request that is not
-// there hands nothing back.
 test RecordNeedsReady {
 	let (tool, _, _, _) = recordWorld(recordFiles, recordConfig)
 	assert noRecord(tool, "c0") == "c0"

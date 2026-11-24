@@ -5,9 +5,6 @@ import compiler/syntax
 import dense
 import strconv
 
-// A body plan is a flat source-order list. Each statement's descendants
-// follow it, and next skips to its next sibling. If, loop, and match
-// bodies are spans of the same list.
 type controlOp =
 	| CDef{}
 	| CSet{}
@@ -78,8 +75,6 @@ func controlRow(op controlOp, offset int, p controlPlan) controlStmt {
 	controlStmt{op: op, offset: offset, end: -1, elseAt: -1, elseEnd: -1, x: dense.NoID[syntax.Node](), slot: 0, assign: "", round: "", first: span, second: span, readLo: len(p.reads), readHi: len(p.reads), matchLo: 0, matchHi: 0, next: len(p.stmts)}
 }
 
-// statements prepares the whole body before Begin, including statements
-// that Go removes later. A refused body never touches the shared builder.
 func statements(st mut fnb, body dense.ID[syntax.Node], list syntax.List, names []dense.Opt[syntax.Node], n int, result dense.ID[store.TKey], unit bool, borrowUnit bool) controlBody fails Unported {
 	let mut p = controlPlan{
 		stmts:    []controlStmt{}, locals: []controlLocal{}, reads: []int{}, callees: []string{},
@@ -297,8 +292,6 @@ func controlBlockEnd(p syntax.Parsed, node dense.ID[syntax.Node]) int fails Unpo
 	}
 }
 
-// The checked binder resolves a use to its declaration, not its spelling.
-// Slots never recycle, even after a branch or after dead rows are pruned.
 func controlBind(st mut fnb, p mut controlPlan, at dense.ID[syntax.Node], base string, typ string, mutable bool) int fails Unported {
 	if goReserved(base) || has(fixedNames, base) || has(st.prelude, base) || pkgDecl(*st, base) {
 		return stop("let name taken (local name_N)")
@@ -311,14 +304,10 @@ func controlBind(st mut fnb, p mut controlPlan, at dense.ID[syntax.Node], base s
 		}
 		let mut suffix = 1
 		name = base + "_1"
-		// Go's temporary namer reserves the body's written identifiers,
-		// including declarations the statement walk has not seen yet.
 		for has(p.sourceNames, name) || has(p.taken, name) {
 			suffix += 1
 			name = base + "_" + strconv.Itoa(suffix)
 		}
-		// Only port collisions against source locals and parameters;
-		// package/mono name allocation has a separate owner.
 		if goReserved(name) || has(fixedNames, name) || has(st.prelude, name) || pkgDecl(*st, name) {
 			return stop("let name taken (local name_N)")
 		}
@@ -428,9 +417,6 @@ func controlPrepareSet(st fnb, p mut controlPlan, row mut controlStmt, a syntax.
 	}
 }
 
-// Collect use edges while preparing the operand. These edges belong to a
-// statement, so pruning it also prunes its local reads. Selector fields
-// and keyed literal labels are not local reads.
 func controlObserve(st fnb, p mut controlPlan, x dense.ID[syntax.Node]) fails Unported {
 	match borrowScalarRead(st, x) {
 	case Some{Value: place}:
@@ -463,15 +449,12 @@ func controlObserve(st fnb, p mut controlPlan, x dense.ID[syntax.Node]) fails Un
 		}
 	case syntax.SelectorExpr as se:
 		if matchBoundField(st, x, se) {
-			// MATCH proved this is one scalar payload read from its binder.
 			p.reads = p.reads.Append(try paramLocal(st, se.X))
 		} else {
 			p.nonScalar = true
 			try controlObserve(st, p, se.X)
 		}
 	case syntax.IndexExpr as ix:
-		// The checked shape already admitted this index (sliceIndex in
-		// the shape lowerer). Observe its operands, not its admission.
 		p.nonScalar = true
 		try controlObserve(st, p, ix.X)
 		for i in 0..syntax.Len(ix.Indices) {
@@ -504,8 +487,6 @@ func controlObserve(st fnb, p mut controlPlan, x dense.ID[syntax.Node]) fails Un
 	}
 }
 
-// A consecutive equality chain can become a switch in the oracle. Keep
-// that decision explicit until MATCH supplies the switch emitter.
 func controlChainSlot(st fnb, p controlPlan, row controlStmt) int {
 	if row.elseAt >= 0 {
 		return -1

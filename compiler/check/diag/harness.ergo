@@ -1,21 +1,8 @@
-// S108's test-harness shape (PROPERTY-TESTING P1b; runtime.md, Tests:
-// harnesses; the Go checker's harness.go planHarness): an operation type
-// D declares one harness `test H`, a function of the package of the shape
-// func H(run R, body func() fails F needs D) fails F, with R a record
-// {Name string, Seed uint64, Site string, Source string} and F a record {Message
-// string} of the package. This part reads the declarations as written;
-// the Go checker reads their types, which agree on every written shape.
-// A test body that runs under the harness is the rows' (S3-ROWS), which
-// read no test body yet.
-
 import compiler/check/expr
 import compiler/check/types
 import compiler/syntax
 import dense
 
-// Harnesses is S108 for each harness member whose function is not of the
-// shape, and for each second harness of one type, in the Go checker's
-// order.
 func Harnesses(k expr.Pkg) []Diag {
 	let mut out = []Diag{}
 	for f, p in k.Parsed {
@@ -39,8 +26,6 @@ func Harnesses(k expr.Pkg) []Diag {
 	Sorted(out)
 }
 
-// harnessMembers adds the diagnostics of the harness members of the
-// operation type td, whose body is it, to out.
 func harnessMembers(k expr.Pkg, p syntax.Parsed, f int, td syntax.TypeDecl, it dense.ID[syntax.Node], out0 []Diag) []Diag {
 	let mut out = out0
 	let tname = textAt(p, td.Name)

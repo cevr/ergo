@@ -3,22 +3,13 @@ import html
 import strings
 import ui
 
-// Page is a page whose state travels in its URL (spec §3.2): the state S is the query, a control
-// whose signal steps the state is a link to the next state's page, and the server renders the
-// page of the state the URL holds. No session and no server memory; the back button undoes; a
-// state can be linked to.
-//
-// StateHref is this module's helper until module web's (WG2) lands; then it is that one.
 type Page[S, E] { Path string, Initial S, Step func(s S, e E) S, View func(s S) part.Node[E] }
 
-// StateHref is the URL of path with state s in its query.
 func StateHref[S wire](path string, s S) html.URL fails ui.QueryShape needs wired[S] {
 	let u = try ui.WithQuery(ui.URL{Path: path, Query: "", Fragment: ""}, s)
 	html.LocalURL(ui.Href(u))
 }
 
-// StateOf is the state u's query holds, or the page's first state when the query holds none it
-// can read (a hand-edited or stale URL starts over).
 func StateOf[S wire, E](p Page[S, E], u ui.URL) S needs wired[S] {
 	if u.Query == "" {
 		return p.Initial
@@ -29,8 +20,6 @@ func StateOf[S wire, E](p Page[S, E], u ui.URL) S needs wired[S] {
 	}
 }
 
-// Render is the page at u: the view of u's state, each control a link to the state its signal
-// steps to. It fails when the state has no query form.
 func Render[S wire, E](p Page[S, E], u ui.URL) html.Node fails ui.QueryShape needs wired[S] {
 	let s = StateOf(p, u)
 	try StateHref(p.Path, s)
@@ -43,11 +32,8 @@ func Render[S wire, E](p Page[S, E], u ui.URL) html.Node fails ui.QueryShape nee
 	})
 }
 
-// tabsState is the laws' page state: a row of tabs, one selected, and a note. (a law's helper)
 type tabsState { Selected int, Count int, Note string }
 
-// tabsPage is the laws' page: a tab list whose arrows move the selection and whose last tab
-// (of three or more) is stated disabled while it still sends. (a law's helper)
 func tabsPage() Page[tabsState, int] {
 	Page[tabsState, int]{
 		Path:    "/tabs",
@@ -68,7 +54,6 @@ func tabsPage() Page[tabsState, int] {
 	}
 }
 
-// hrefs is the href values of markup, in order. (a law's helper)
 func hrefs(markup string) []string {
 	let mut out = []string{}
 	let mut rest = markup
@@ -84,8 +69,6 @@ func hrefs(markup string) []string {
 	}
 }
 
-// LinkIsStep: every link of a rendered page leads to the state its signal steps to: the key
-// links to the arrows' states, each enabled tab to its selection; a disabled tab is no link.
 law LinkIsStep(selected int, count int, note string) {
 	let p = tabsPage()
 	let n = 2 + ((count%4)+4)%4
@@ -112,8 +95,6 @@ law LinkIsStep(selected int, count int, note string) {
 	ok
 }
 
-// StateRoundTrips: the state a URL is made from is the state read back from it, for every
-// selection, count and note (any bytes).
 law StateRoundTrips(selected int, count int, note string) {
 	let p = tabsPage()
 	let s = tabsState{Selected: selected, Count: count, Note: note}

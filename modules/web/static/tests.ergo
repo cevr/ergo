@@ -1,7 +1,3 @@
-// The rows the laws cannot state: the file of each kind of place, and the
-// places that have none (the laws' site has neither . nor a / in a
-// segment).
-
 import ui
 
 func fileOf(path string) string {

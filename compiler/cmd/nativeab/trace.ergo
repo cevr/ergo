@@ -1,27 +1,9 @@
-// A captured build as text (capture writes it, verify and attribute read
-// it), one record per line:
-//
-//	meta KEY VALUE...             a pin: version, flags, cpu, cache, edit
-//	tree N                        user instructions of the whole build tree
-//	proc ID TOOL PKG ORIGIN SELF  one tool process the toolexec wrapper ran
-//	span ID SEQ STAGE COUNT       one stage of compile ID (phase instrument)
-//	unmeasured ID WHY             a process whose count the host refused
-//
-// PKG is "-" for a process of no package. The driver (ergo, the go
-// command, the wrappers and perf around each tool) is the one process a
-// capture cannot count alone: Parse gives it the tree's total less every
-// tool's Self, the explicit residual, and refuses a capture where that is
-// negative.
-
 import slices
 import strconv
 import strings
 
-// Capture is a parsed capture: its trace, its pins and its unmeasured
-// processes.
 type Capture { Trace Trace, Meta []string, Unmeasured []string }
 
-// Malformed is a capture line Parse cannot read.
 type Malformed { Line int, Text string }
 
 func num(s string, at int, text string) int fails Malformed {
@@ -31,7 +13,6 @@ func num(s string, at int, text string) int fails Malformed {
 	}
 }
 
-// Parse reads a capture.
 func Parse(text string) Capture fails Malformed {
 	let mut procs = []Proc{}
 	let mut spans = []Span{}

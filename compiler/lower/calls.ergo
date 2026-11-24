@@ -40,7 +40,6 @@ type inspectedCall { valid bool, body callBody, next []int }
 func inspectCall(st fnb, i int, imports []ImportCallFacts) inspectedCall fails Unported {
 	let f = st.k.Fns[i]
 	let name = nameText(st.k.Parsed[f.File], f.Name)
-	// Overloaded Go names are a call-site decision, not a purity fact.
 	let h = try callHeader(st, i, name, false)
 	if h.receiver {
 		return stop("callee: receiver purity facts")
@@ -49,10 +48,6 @@ func inspectCall(st fnb, i int, imports []ImportCallFacts) inspectedCall fails U
 	inspectedCall{valid: true, body: body, next: edges}
 }
 
-// summarizeCalls checks each candidate body once. Its flat edges support
-// propagation from non-candidates to callers, then cycle marking among
-// the remaining pure candidates. A non-inline verdict is independent
-// from purity: an imported inline candidate can still prove an edge pure.
 func summarizeCalls(st fnb, imports []ImportCallFacts) CallFacts {
 	let n = len(st.k.Fns)
 	let mut flags = slices.Repeat[uint8]([]uint8{noCallFact}, n)
@@ -134,9 +129,6 @@ func callersOf(rev callReverseRows, i int) []int {
 
 type callVisit { f int, edge int }
 
-// Finish the forward graph, then take components in reverse finish order
-// through the caller table. A singleton needs a real self-edge to be a
-// cycle; an upstream function that merely reaches a cycle is not recursive.
 func callCycles(spans []callRange, next []int, rev callReverseRows, flags []uint8) []bool {
 	let n = len(flags)
 	let mut seen = slices.Repeat[bool]([]bool{false}, n)
@@ -198,9 +190,6 @@ func callCycles(spans []callRange, next []int, rev callReverseRows, flags []uint
 	cycles
 }
 
-// callClosure is the worklist for pure.go restricted to checked local
-// scalar functions. A row is queued once by its package declaration ID.
-// A cycle is pure if every member and every outgoing edge is eligible.
 type callClosure {
 	queue     []int,
 	seen      dense.Side[store.PNode, bool],
@@ -261,17 +250,11 @@ func scanScalarBody(st fnb, i int, body dense.ID[syntax.Node], imports []ImportC
 	(walk.facts, walk.targets)
 }
 
-// Without a footprint side table, prove a subdomain in which a footprint
-// cannot arise. All values read or written are typed scalars; unknown
-// expressions, implicit adapters, indirect calls, and resource forms do
-// not count as pure merely because the declaration's rows are empty.
 func scanPureNode(st fnb, x dense.ID[syntax.Node], imports []ImportCallFacts, walk mut callWalk) fails Unported {
 	let p = st.p
 	match syntax.ViewOf(p.Tree, x) {
 	case syntax.Name, syntax.BasicLit, syntax.ParenExpr:
 		try pureScalar(st, x)
-		// These each contribute exactly one Go syntax node; other
-		// nodes may also contribute, so this is a lower bound.
 		walk.facts.sizeFloor = walk.facts.sizeFloor + 1
 	case syntax.UnaryExpr as u:
 		let op = syntax.TokText(p, u.Op)
@@ -341,8 +324,6 @@ func pureScalar(st fnb, node dense.ID[syntax.Node]) fails Unported {
 let builtinEdge = -1
 let importEdge = -2
 
-// A local edge names its target index. A checked imported edge contributes
-// to Go's nonleaf rule but cannot form a cycle back into this package.
 func pureEdge(st fnb, x dense.ID[syntax.Node], ce syntax.CallExpr, imports []ImportCallFacts) int fails Unported {
 	if dense.Unpack(ce.Trailing) != None {
 		return stop("callee: trailing block (purity)")
@@ -387,7 +368,6 @@ func pureEdge(st fnb, x dense.ID[syntax.Node], ce syntax.CallExpr, imports []Imp
 	next
 }
 
-// Go's closed query cannot call-fold an operand that reads a local.
 func callReadsLocal(st fnb, x dense.ID[syntax.Node]) bool {
 	match syntax.ViewOf(st.p.Tree, x) {
 	case syntax.Name:

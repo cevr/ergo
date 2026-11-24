@@ -1,12 +1,3 @@
-// Package types resolves the type expressions of one package's
-// declarations on its store (capstone S3t; selfhost/S3t/plan.md). This
-// file solves the kinds of the bracket parameters of the package's generic
-// type declarations, as the Go checker's solveDeclKinds (kinds.go) does:
-// a parameter's kind follows its positions, and a parameter that is the
-// argument of a local generic type has that type's parameter's kind, so
-// the kinds of all the declarations are one system of equalities, solved
-// by union-find.
-
 import compiler/check/bind
 import compiler/check/store
 import compiler/syntax
@@ -14,31 +5,18 @@ import dense
 import slices
 import strings
 
-// The kinds, as bits of a position set.
 let kindType = 1
 let kindErrors = 2
 let kindUses = 4
 
-// KindConflict is the solved kind of a parameter whose positions disagree
-// (S108 where the declaration resolves).
 let KindConflict = 8
 
-// Ext is the parameter kinds of a generic type that is not the package's
-// own, a prelude type (Option) or an imported one (task.Task), by its head
-// as written. It stands in for the frozen interfaces of S3c.
 type Ext { Head string, Kinds []int }
 
-// gen is one generic type declaration of the package, in collect order:
-// its file, its name row, its bracket parameter names, whether its body is
-// an operation type, and the first variable of the system it owns.
 type gen { file int, name dense.ID[syntax.Node], body dense.ID[syntax.Node], params []string, typed []bool, ops bool, base int }
 
-// solver is the union-find of the kind system: a variable per bracket
-// parameter, the positions seen at each root, and the steps its finds
-// took (the counted guard KindSolveWorkIsNearLinear reads).
 type solver { parent []int, seen []int, steps int }
 
-// find is v's root, halving the path it walks.
 func find(s mut solver, v int) int {
 	let mut r = v
 	for s.parent[r] != r {
@@ -65,21 +43,14 @@ func union(s mut solver, a int, b int) {
 	s.seen[ra] = 0
 }
 
-// solve is the state of one package's solve, or of one function's (fn):
-// a function's parameters link to no declaration's, they take the slot
-// kinds local holds (kindBracketParams).
-// genAt indexes gens by declaration (genSide).
 type solve { s store.Store, gens []gen, genAt dense.Side[store.Decl, int], ext []Ext, sv solver, ownMap bool, fn bool, local Kinds }
 
-// walker names the variables a walk observes: names[i] is variable
-// vars[i] in file p.
 type walker { p syntax.Parsed, names []string, vars []int }
 
 func nameText(p syntax.Parsed, id dense.ID[syntax.Node]) string {
 	if syntax.KindOf(p.Tree, id) == syntax.KIdent { syntax.TokText(p, syntax.NameOf(p.Tree, id).Tok) } else { "" }
 }
 
-// self is the variable a bare name x stands for in w, or -1.
 func self(w walker, x dense.ID[syntax.Node]) int {
 	let t = nameText(w.p, unparen(w.p, x))
 	if t == "" {
@@ -97,9 +68,6 @@ func unparen(p syntax.Parsed, x dense.ID[syntax.Node]) dense.ID[syntax.Node] {
 	if syntax.KindOf(p.Tree, x) == syntax.KParenExpr { unparen(p, syntax.ParenExprOf(p.Tree, x).X) } else { x }
 }
 
-// localGen is the index in gens of the package's own generic type the
-// head x names, or -1. A head is a bare name the package scope gives a
-// type declaration; a selector names another package's.
 func localGen(st solve, p syntax.Parsed, x dense.ID[syntax.Node]) int {
 	let t = nameText(p, x)
 	if t == "" {
@@ -117,9 +85,6 @@ func localGen(st solve, p syntax.Parsed, x dense.ID[syntax.Node]) int {
 	}
 }
 
-// slotKinds is the parameter kinds of a generic type the head x names
-// that is not the package's own: from ext, by the head's text. A name the
-// package scope holds is the package's (a local type has no entry here).
 func slotKinds(st solve, p syntax.Parsed, x dense.ID[syntax.Node]) []int {
 	let mut head = ""
 	let kind = syntax.KindOf(p.Tree, x)
@@ -127,9 +92,6 @@ func slotKinds(st solve, p syntax.Parsed, x dense.ID[syntax.Node]) []int {
 		let t = syntax.TokText(p, syntax.NameOf(p.Tree, x).Tok)
 		match store.Lookup(st.s, t) {
 		case Some[dense.ID[store.Decl]]:
-			// A function reads a local type's kinds as solved, before the
-			// constraints (slotKinds reads declKinds), a conflict as a
-			// type.
 			if st.fn {
 				let mut out = []int{}
 				for k in rawKinds(st.s, st.local, t) {
@@ -164,8 +126,6 @@ func slotKinds(st solve, p syntax.Parsed, x dense.ID[syntax.Node]) []int {
 	[]int{}
 }
 
-// orLeaves is the operands of a row argument written as a union, at any
-// nesting; any other expression is its own leaf.
 func orLeaves(p syntax.Parsed, x dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
 	let u = unparen(p, x)
 	if syntax.KindOf(p.Tree, u) == syntax.KBinaryExpr {
@@ -181,12 +141,7 @@ func orLeaves(p syntax.Parsed, x dense.ID[syntax.Node]) []dense.ID[syntax.Node] 
 	[]dense.ID[syntax.Node]{x}
 }
 
-// linkHead takes over an index expression whose head is the package's
-// own generic type: each argument that is a variable of w unifies with
-// the head's parameter; a lone other argument is walked as a type. It
-// reports whether it took the expression.
 func linkHead(st mut solve, w walker, head dense.ID[syntax.Node], indices []dense.ID[syntax.Node]) bool {
-	// A function's solve has no declarations: it takes no head.
 	let g = localGen(*st, w.p, head)
 	if g < 0 {
 		return false
@@ -220,8 +175,6 @@ func listIDs(p syntax.Parsed, l syntax.List) []dense.ID[syntax.Node] {
 	out
 }
 
-// index walks an index expression head[indices], or lets linkHead take
-// it.
 func index(st mut solve, w walker, head dense.ID[syntax.Node], indices []dense.ID[syntax.Node]) {
 	if linkHead(st, w, head, indices) {
 		return
@@ -229,9 +182,6 @@ func index(st mut solve, w walker, head dense.ID[syntax.Node], indices []dense.I
 	walk(st, w, head, kindType)
 	let kinds = slotKinds(*st, w.p, head)
 	if st.fn {
-		// A parameter passed to a local declaration's conflicted
-		// parameter takes no kind from it (the conflict is reported at
-		// the declaration): it resolves to nothing.
 		let raw = rawKinds(st.s, st.local, nameText(w.p, head))
 		for i, x in indices {
 			let v = self(w, x)
@@ -245,7 +195,6 @@ func index(st mut solve, w walker, head dense.ID[syntax.Node], indices []dense.I
 	}
 }
 
-// fields walks the types of a field list.
 func fields(st mut solve, w walker, l dense.ID[syntax.Node]) {
 	if syntax.KindOf(w.p.Tree, l) != syntax.KFieldList {
 		return
@@ -264,8 +213,6 @@ func fields(st mut solve, w walker, l dense.ID[syntax.Node]) {
 	}
 }
 
-// walk observes the names in type positions of x with the kind of their
-// position (decl.go typeWalker).
 func walk(st mut solve, w walker, x dense.ID[syntax.Node], k int) {
 	let kind = syntax.KindOf(w.p.Tree, x)
 	if kind == syntax.KIdent {
@@ -287,8 +234,6 @@ func walk(st mut solve, w walker, x dense.ID[syntax.Node], k int) {
 	} else if kind == syntax.KMapType {
 		let m = syntax.MapTypeOf(w.p.Tree, x)
 		if st.ownMap {
-			// The package declares its own Map: Map[K, V] is its instance
-			// (bindings.go mapAsDeclared).
 			index(st, w, m.X, []dense.ID[syntax.Node]{m.Key, m.Value})
 		} else {
 			walk(st, w, m.Key, kindType)
@@ -322,8 +267,6 @@ func walk(st mut solve, w walker, x dense.ID[syntax.Node], k int) {
 	} else if kind == syntax.KStructType {
 		fields(st, w, syntax.StructTypeOf(w.p.Tree, x).Fields)
 	} else if kind == syntax.KInterfaceType {
-		// Operations and union members are type positions; an include, a
-		// law and an inline variant are not (typeWalker).
 		let members = syntax.InterfaceTypeOf(w.p.Tree, x).Members
 		for i in 0..syntax.Len(members) {
 			let m = syntax.Item(w.p.Tree, members, i)
@@ -348,15 +291,11 @@ func walk(st mut solve, w walker, x dense.ID[syntax.Node], k int) {
 	}
 }
 
-// BracketNames is the parameter names of the bracket field list l, in
-// order (a top-level law's type parameters).
 func BracketNames(p syntax.Parsed, l dense.ID[syntax.Node]) []string {
 	let (names, _) = bracketNames(p, l)
 	names
 }
 
-// bracketNames is the parameter names of a bracket field list, in order,
-// and whether each is constrained by a type other than `error`.
 func bracketNames(p syntax.Parsed, l dense.ID[syntax.Node]) ([]string, []bool) {
 	let mut names = []string{}
 	let mut typed = []bool{}
@@ -383,15 +322,8 @@ func bracketNames(p syntax.Parsed, l dense.ID[syntax.Node]) ([]string, []bool) {
 	(names, typed)
 }
 
-// Kinds is the solved parameter kinds of each generic type declaration
-// of the package, in collect order, with its name: kindType, kindErrors,
-// kindUses or KindConflict per parameter. Raw is the kinds the positions
-// give, before a constraint makes its parameter a type.
-// at indexes them by declaration (genSide).
 type Kinds { Names []string, Of [][]int, Raw [][]int, Steps int, at dense.Side[store.Decl, int] }
 
-// rawKinds is the kinds the positions give the parameters of the local
-// generic type name.
 func rawKinds(s store.Store, k Kinds, name string) []int {
 	match store.Lookup(s, name) {
 	case Some[dense.ID[store.Decl]] as d:
@@ -402,9 +334,6 @@ func rawKinds(s store.Store, k Kinds, name string) []int {
 	}
 }
 
-// genSide indexes gens by declaration: the gen whose file and name row are
-// the declaration's (localGen and the kinds lookups read it in place of a
-// scan of every generic type).
 func genSide(s store.Store, files []syntax.Parsed, gens []gen) dense.Side[store.Decl, int] {
 	let mut side = dense.NewSide[store.Decl, int](-1)
 	for i, g in gens {
@@ -420,16 +349,11 @@ func genSide(s store.Store, files []syntax.Parsed, gens []gen) dense.Side[store.
 	side
 }
 
-// class is a parameter's kind from the positions seen.
 func class(seen int) int {
-	// An error row in a type position names its value type.
 	let s = if seen == kindType|kindErrors { kindErrors } else { seen }
 	if s == 0 { kindType } else if s == kindType || s == kindErrors || s == kindUses { s } else { KindConflict }
 }
 
-// gensOf is the package's generic type declarations in collect order,
-// each inline variant of a generic union after its union, with the place
-// of its first parameter among all of them (gen.base).
 func gensOf(files []syntax.Parsed) []gen {
 	let mut gens = []gen{}
 	let mut next = 0
@@ -462,9 +386,6 @@ func gensOf(files []syntax.Parsed) []gen {
 						continue
 					}
 					gens = gens.Append(gen{file: f, name: td.Name, body: spec, params: names, typed: typed, ops: ops, base: base})
-					// An inline variant of a union is a record with the
-					// union's parameters its fields mention, in the union's
-					// order (shapes.go variantParams).
 					match syntax.ViewOf(p.Tree, spec) {
 					case syntax.InterfaceType as it:
 						for m in listIDs(p, it.Members) {
@@ -498,8 +419,6 @@ func gensOf(files []syntax.Parsed) []gen {
 	gens
 }
 
-// SolveKinds solves the kinds of the generic type declarations of the
-// package whose store bind.Collect built from files.
 func SolveKinds(s store.Store, files []syntax.Parsed, ext []Ext) Kinds {
 	let mut st = solve{s: s, gens: []gen{}, genAt: dense.NewSide[store.Decl, int](-1), ext: ext, sv: solver{parent: []int{}, seen: []int{}, steps: 0}, ownMap: false, fn: false, local: Kinds{Names: []string{}, Of: [][]int{}, Raw: [][]int{}, Steps: 0, at: dense.NewSide[store.Decl, int](-1)}}
 	match store.Lookup(s, "Map") {
@@ -507,7 +426,6 @@ func SolveKinds(s store.Store, files []syntax.Parsed, ext []Ext) Kinds {
 		st.ownMap = store.KindName(int(store.DeclOf(s, d.Value).Kind)) == "type"
 	case None:
 	}
-	// The variables: one per bracket parameter, in collect order.
 	st.gens = gensOf(files)
 	st.genAt = genSide(s, files, st.gens)
 	for g in st.gens {
@@ -516,7 +434,6 @@ func SolveKinds(s store.Store, files []syntax.Parsed, ext []Ext) Kinds {
 			st.sv.seen = st.sv.seen.Append(if g.typed[i] { kindType } else { 0 })
 		}
 	}
-	// Each declaration's body.
 	for g in st.gens {
 		let p = files[g.file]
 		let mut vars = []int{}
@@ -531,10 +448,6 @@ func SolveKinds(s store.Store, files []syntax.Parsed, ext []Ext) Kinds {
 			walk(&st, w, g.body, kindType)
 		}
 	}
-	// A function whose first parameter is a local generic type binds that
-	// type's parameters by position, and its signature constrains them
-	// (196m; round-3 M3). An operation type's functions are not its
-	// methods.
 	for p in files {
 		if p.Failed {
 			continue
@@ -554,8 +467,6 @@ func SolveKinds(s store.Store, files []syntax.Parsed, ext []Ext) Kinds {
 		for i, _ in g.params {
 			let k = class(st.sv.seen[find(&st.sv, g.base+i)])
 			raw = raw.Append(k)
-			// A constrained parameter is a type, whatever its positions
-			// (decl.go resolveNamed: the constraint wins over the solve).
 			ks = ks.Append(if g.typed[i] { kindType } else { k })
 		}
 		out.Names = out.Names.Append(nameText(files[g.file], g.name))
@@ -566,8 +477,6 @@ func SolveKinds(s store.Store, files []syntax.Parsed, ext []Ext) Kinds {
 	out
 }
 
-// mentioned is the names in type positions of a variant's field list,
-// at any depth (walkTypePositions).
 func mentioned(p syntax.Parsed, l dense.ID[syntax.Node]) []string {
 	let mut out = []string{}
 	match syntax.ViewOf(p.Tree, l) {
@@ -588,7 +497,6 @@ func mentioned(p syntax.Parsed, l dense.ID[syntax.Node]) []string {
 	out
 }
 
-// names appends each name in a type position of x to out.
 func names(p syntax.Parsed, x dense.ID[syntax.Node], out mut []string) {
 	match syntax.ViewOf(p.Tree, x) {
 	case syntax.Name:
@@ -677,7 +585,6 @@ func topDecls(p syntax.Parsed) []dense.ID[syntax.Node] {
 	}
 }
 
-// receiverKinds applies the receiver rule to one function declaration.
 func receiverKinds(st mut solve, p syntax.Parsed, fd syntax.FuncDecl) {
 	let own = match dense.Unpack(fd.TypeParams) {
 	case Some[dense.ID[syntax.Node]] as tp:
@@ -748,34 +655,19 @@ func receiverKinds(st mut solve, p syntax.Parsed, fd syntax.FuncDecl) {
 		if t == "" || t == "_" || !contains(own, t) || i >= len(st.gens[g].params) {
 			continue
 		}
-		// A name written twice unifies its positions when the receiver's
-		// type is walked (linkHead), so the position it binds here does not
-		// change a kind; kinds.go keeps the last.
 		names = names.Append(t)
 		vars = vars.Append(st.gens[g].base + i)
 	}
 	walk(st, walker{p: p, names: names, vars: vars}, fd.Type, kindType)
 }
 
-// FuncKinds is the kinds of one function declaration's bracket
-// parameters (none for a function with no brackets): its file, its
-// declaration row, its name, its parameter names and their kinds.
 type FuncKinds { File int, Decl dense.ID[syntax.Node], Name string, Params []string, Kinds []int }
 
-// SolveFuncKinds gives each bracket parameter of each package function
-// declaration the kind of its positions in the signature: after fails an
-// error row, after needs a capability row, elsewhere a type (decl.go
-// kindBracketParams); a constrained one is a type. A function's
-// parameters link to no other declaration's: a local generic type gives
-// them its solved kinds, decls.
 func SolveFuncKinds(s store.Store, files []syntax.Parsed, ext []Ext, decls Kinds) []FuncKinds {
 	let (out, _) = solveFuncs(s, files, ext, decls)
 	out
 }
 
-// solveFuncs is SolveFuncKinds and the number of solves it set up: one,
-// shared by every function, which resets only its variables, so its
-// setup does not copy the package once per function.
 func solveFuncs(s store.Store, files []syntax.Parsed, ext []Ext, decls Kinds) ([]FuncKinds, int) {
 	let mut out = []FuncKinds{}
 	let mut ownMap = false
@@ -805,7 +697,6 @@ func solveFuncs(s store.Store, files []syntax.Parsed, ext []Ext, decls Kinds) ([
 				case None:
 					([]string{}, []bool{})
 				}
-				// A function's solve: the shared one, its variables reset.
 				st.sv = solver{parent: []int{}, seen: []int{}, steps: 0}
 				let mut vars = []int{}
 				for i, _ in names {
@@ -826,9 +717,6 @@ func solveFuncs(s store.Store, files []syntax.Parsed, ext []Ext, decls Kinds) ([
 	(out, setups)
 }
 
-// chain is a package of n generic records, each passing its parameter
-// to the next, the last putting it in an error row: one equivalence class
-// of n variables, the deepest path union-find can build.
 func chain(n int) string {
 	let mut b = strings.NewBuilder()
 	for i in 0..n {
@@ -841,17 +729,12 @@ func chain(n int) string {
 	b.String()
 }
 
-// solveChain is the solved kinds of chain(n).
 func solveChain(n int) Kinds {
 	let p = syntax.Parse(chain(n))
 	let s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
 	SolveKinds(s, []syntax.Parsed{p}, []Ext{})
 }
 
-// KindSolveWorkIsNearLinear: the union-find steps of a chain of 2n
-// declarations are at most twice those of n plus 2n (n log n passes;
-// a find without path compression is quadratic and does not), and every
-// parameter of the chain takes the error row's kind.
 law KindSolveWorkIsNearLinear(xs []int) {
 	let n = 8 + len(xs)%24
 	let a = solveChain(n)
@@ -863,8 +746,6 @@ law KindSolveWorkIsNearLinear(xs []int) {
 	ok
 }
 
-// funcs is a package of a generic record and n functions taking it,
-// each passing its parameter on and naming it in an error row.
 func funcs(n int) string {
 	let mut b = strings.NewBuilder()
 	b.WriteString("type G[A] { f A }\n")
@@ -874,7 +755,6 @@ func funcs(n int) string {
 	b.String()
 }
 
-// solveFuncsOf is the function kinds of funcs(n) and the solves set up.
 func solveFuncsOf(n int) ([]FuncKinds, int) {
 	let p = syntax.Parse(funcs(n))
 	let files = []syntax.Parsed{p}
@@ -882,10 +762,6 @@ func solveFuncsOf(n int) ([]FuncKinds, int) {
 	solveFuncs(s, files, []Ext{}, SolveKinds(s, files, []Ext{}))
 }
 
-// FuncKindSetupIsShared: the function kinds of n and of 2n functions set
-// up one solve each (a solve per function copies the package once per
-// function: quadratic setup), and every function's parameter is an error
-// row.
 law FuncKindSetupIsShared(xs []int) {
 	let n = 4 + len(xs)%12
 	let (a, sa) = solveFuncsOf(n)

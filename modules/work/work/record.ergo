@@ -1,11 +1,3 @@
-// The lane record (SEMWS M2, plan-r3 §2.2): what `ready` hands back
-// beside the branch, as a note of the tip under refs/notes/work. It is
-// not in the tree (it would conflict and it is not source) and not in a
-// run folder: the parent's repository has it wherever the branch goes.
-// Its change set is read through the language seam, so a format edit is
-// no change, a comment edit is none for a language whose Indexer says
-// so, and a rename is one change.
-
 import filepath
 import fs
 import github.com/cevr/ergo/modules/work/classes
@@ -16,16 +8,10 @@ import sha256
 import slices
 import strings
 
-// RecordVersion is the version of the record's format.
 let RecordVersion = 1
 
-// NotesRef is the ref whose notes hold the records, one per tip.
 let NotesRef = "refs/notes/work"
 
-// LaneRecord is one tip's record: the unit and its branch, the tip and the
-// base it started at, the unlanded tips it stands on (On, from ancestry,
-// never typed), the intent and the request it came with, and its change
-// set, each change with the reason and the tests the request gave it.
 type LaneRecord {
 	V             int "v",
 	Unit          string "unit",
@@ -41,18 +27,10 @@ type LaneRecord {
 	ForIntegrator []string "for_integrator",
 }
 
-// OnTip is an unlanded tip a record's tip contains: its unit (the
-// workspace's name) and the tip.
 type OnTip { Unit string "unit", Tip string "tip", Landed bool "landed" }
 
-// RequestRef is the request a tip was handed back with: its path and the
-// sha256 of its text ("" and "" for none).
 type RequestRef { Path string "path", Sha256 string "sha256" }
 
-// RecordChange is one unit of the change set: its key, its file, its kind
-// (RecordKinds), the key it had before a rename (From), the name-free
-// fingerprints of its text before and after (Fingerprint; "" for a side
-// it is absent from), and what the request said of it.
 type RecordChange {
 	Unit   string "unit",
 	File   string "file",
@@ -64,15 +42,12 @@ type RecordChange {
 	Tests  []string "tests",
 }
 
-// RecordKinds are the kinds of a change.
 let RecordKinds = []string{"Added", "Removed", "BodyChanged", "ContractChanged", "Renamed"}
 
 let recordCodec = json.Codec[LaneRecord]{MaxBytes: 1 << 24, MaxDepth: 16}
 
-// EncodeRecord is a record's JSON text, the note ready writes.
 func EncodeRecord(r LaneRecord) string { json.Encode(recordCodec, r) }
 
-// DecodeRecord is the record a note holds.
 func DecodeRecord(tip string, text string) LaneRecord fails BadRecord {
 	json.Decode(recordCodec, text) catch {
 	case _:
@@ -80,38 +55,27 @@ func DecodeRecord(tip string, text string) LaneRecord fails BadRecord {
 	}
 }
 
-// BadRecord is a tip whose note is no record of this version.
 type BadRecord { Tip string, Why string }
 
-// NoRecord is a tip with no record: one ready did not hand back.
 type NoRecord { Tip string }
 
-// BadRequest is a request file ready -request cannot read, or whose
-// work-record block is no record block.
 type BadRequest { Path string, Why string }
 
-// change is a change of a unit with nothing said of it yet.
 func change(unit string, file string, kind string, before string, after string) RecordChange {
 	RecordChange{Unit: unit, File: file, Kind: kind, From: "", Before: before, After: after, Why: "", Tests: []string{}}
 }
 
-// Fingerprint is a unit's text with its own name read as one mark and
-// each run of white space as one space, by sha256 (16 hex digits): two
-// texts that differ only in layout, or only in the unit's name, have one
-// fingerprint.
 func Fingerprint(key string, text string) string {
 	let name = nameOf(key)
 	let free = if name == "" { text } else { strings.ReplaceAll(text, name, "\x00") }
 	strings.Slice(hex.Encode(sha256.Sum(strings.Join(strings.Fields(free), " "))), 0, 16)
 }
 
-// nameOf is the last name of a key (p.T.M is M).
 func nameOf(key string) string {
 	let at = strings.LastIndex(key, ".")
 	if at < 0 { key } else { strings.Slice(key, at+1, len(key)) }
 }
 
-// kindOfChange is a seam Change's kind as a record's.
 func kindOfChange(kind string) string {
 	match kind {
 	case "added":
@@ -125,11 +89,6 @@ func kindOfChange(kind string) string {
 	}
 }
 
-// UnitChanges is the change set of one file from its units before to its
-// units after: the seam's changes when the language gives them (indexed,
-// Some), else every unit whose fingerprint differs, so a layout edit is
-// none. Then each removed unit and each added one of equal fingerprints
-// are one Renamed change, From the old key.
 func UnitChanges(file string, before []Unit, after []Unit, indexed Option[[]Change]) []RecordChange {
 	let was = fingerprints(before)
 	let now = fingerprints(after)
@@ -168,8 +127,6 @@ func fingerprints(units []Unit) Map[string, string] {
 	out
 }
 
-// pairRenames makes each Removed change and the first Added one of its file
-// with its fingerprint one Renamed change, in the Added one's place.
 func pairRenames(changes []RecordChange) []RecordChange {
 	let mut taken = Map[int, bool]{}
 	let mut from = Map[int, string]{}
@@ -200,10 +157,6 @@ func pairRenames(changes []RecordChange) []RecordChange {
 	out
 }
 
-// RecordIsTheDiff: for a file of units (key k's text "unit uK = V") and
-// an edit script on it, the change set is the reference's "units whose
-// text differs", added, removed or changed, and a layout edit of every
-// unit adds none.
 law RecordIsTheDiff(drawn Map[int, int], edits []classes.Edit, layout bool) {
 	let units = scripted(drawn, []classes.Edit{})
 	let after = scripted(drawn, edits)
@@ -227,8 +180,6 @@ law RecordIsTheDiff(drawn Map[int, int], edits []classes.Edit, layout bool) {
 	let mut seen = Map[string, string]{}
 	for c in got {
 		if c.Kind == "Renamed" {
-			// A rename pairs a removed unit and an added one of equal
-			// text: both are in the reference.
 			if maps.GetOr(want, c.From, "") != "Removed" || maps.GetOr(want, c.Unit, "") != "Added" {
 				return false
 			}
@@ -241,8 +192,6 @@ law RecordIsTheDiff(drawn Map[int, int], edits []classes.Edit, layout bool) {
 	seen == want
 }
 
-// scripted is the drawn units, their keys folded into a few so that an
-// edit meets one, with the script applied.
 func scripted(drawn Map[int, int], script []classes.Edit) Map[int, int] {
 	let fold = func(k int) int { ((k % 8) + 8) % 8 }
 	let mut out = Map[int, int]{}
@@ -260,8 +209,6 @@ func scripted(drawn Map[int, int], script []classes.Edit) Map[int, int] {
 	out
 }
 
-// unitsOf is a file of the generated units, in key order; with layout,
-// each text has its white space doubled.
 func unitsOf(units Map[int, int], layout bool) []Unit {
 	let mut out = []Unit{}
 	for k in slices.Sorted(maps.Keys(units)) {
@@ -271,8 +218,6 @@ func unitsOf(units Map[int, int], layout bool) []Unit {
 	out
 }
 
-// RenameIsOneChange: a unit renamed, its text otherwise the same, is one
-// Renamed change from its old key to its new one, and nothing else.
 law RenameIsOneChange(units Map[int, int], which int, to int) {
 	let keys = slices.Sorted(maps.Keys(units))
 	if len(keys) == 0 {
@@ -281,8 +226,6 @@ law RenameIsOneChange(units Map[int, int], which int, to int) {
 	let old = keys[((which%len(keys))+len(keys))%len(keys)]
 	let fresh = 1000000 + ((to%1000)+1000)%1000
 	let value = maps.GetOr(units, old, 0)
-	// Another unit of the old one's value would make the rename
-	// ambiguous: the law draws the files where it is not.
 	for k, v in units {
 		if k != old && v == value {
 			return true
@@ -299,9 +242,6 @@ law RenameIsOneChange(units Map[int, int], which int, to int) {
 	len(got) == 1 && got[0].Kind == "Renamed" && got[0].From == "u\(old)" && got[0].Unit == "u\(fresh)"
 }
 
-// RowsChanges is the change set of a rows file (a mutant ledger) by row
-// id: a row added, removed, or changed past its layout. A side that does
-// not read as rows is one change of the file.
 func RowsChanges(file string, before string, after string) []RecordChange {
 	let b = classes.KeyedRows(before) catch {
 	case classes.Unreadable:
@@ -314,8 +254,6 @@ func RowsChanges(file string, before string, after string) []RecordChange {
 	keyedChanges(file, "row:", b, a)
 }
 
-// keyedChanges compares two keyed texts: a key only after is Added, only
-// before Removed, with another text BodyChanged; in key order.
 func keyedChanges(file string, prefix string, before Map[string, string], after Map[string, string]) []RecordChange {
 	let mut keys = slices.Sorted(maps.Keys(before))
 	for k in slices.Sorted(maps.Keys(after)) {
@@ -345,10 +283,6 @@ func printOf(key string, text Option[string]) string {
 	}
 }
 
-// Sections is a prose file's text by heading path ("A > B"): each
-// heading's text up to the next heading outside a fence. A heading that
-// comes twice under one path is "A > B #2". The text before the first
-// heading is the section "" when it has any.
 func Sections(text string) Map[string, string] {
 	let mut out = Map[string, string]{}
 	let mut path = []string{}
@@ -373,8 +307,6 @@ func Sections(text string) Map[string, string] {
 	section(out, at, body)
 }
 
-// section is into with the lines of the section key, named again with
-// " #N" when key is taken.
 func section(into Map[string, string], key string, lines []string) Map[string, string] {
 	let joined = strings.Join(lines, "\n")
 	if key == "" && strings.TrimSpace(joined) == "" {
@@ -391,8 +323,6 @@ func section(into Map[string, string], key string, lines []string) Map[string, s
 	m
 }
 
-// headingDepth is the level of a Markdown heading line (# to ######), 0
-// for any other line.
 func headingDepth(line string) int {
 	let mut n = 0
 	for n < len(line) && n < 7 && line[n] == '#' {
@@ -401,8 +331,6 @@ func headingDepth(line string) int {
 	if n == 0 || n > 6 || n >= len(line) || line[n] != ' ' { 0 } else { n }
 }
 
-// fileChange is one change of a whole file keyed by its path: a file no
-// language reads (an .ergo file until its plugin, SEMWS M2E).
 func fileChange(file string, before Option[string], after Option[string]) []RecordChange {
 	if before == after {
 		return []RecordChange{}
@@ -411,11 +339,6 @@ func fileChange(file string, before Option[string], after Option[string]) []Reco
 	[]RecordChange{change(file, file, kind, printOf(file, before), printOf(file, after))}
 }
 
-// ChangeSet is the change set from the tree base to the tree tip (path to
-// text), path by path in order: a rows file by row id, a file of a
-// trusted [language.NAME] by its plugin (one run for all the files of a
-// language), a Markdown file by heading, and any other file whole. A file
-// its language cannot read is whole too.
 func ChangeSet(t Tool, c Config, base Map[string, string], tip Map[string, string]) []RecordChange {
 	let mut changed = []string{}
 	for p in slices.Sorted(maps.Keys(base)) {
@@ -447,10 +370,6 @@ func ChangeSet(t Tool, c Config, base Map[string, string], tip Map[string, strin
 	out
 }
 
-// languageChanges is the change set of each changed path a trusted
-// [language.NAME] takes, by its plugin: the units of both sides and the
-// changes (ChangesOf) of every such path in one run. A path the plugin
-// cannot read is absent.
 func languageChanges(t Tool, c Config, paths []string, base Map[string, string], tip Map[string, string]) Map[string, []RecordChange] {
 	let mut out = Map[string, []RecordChange]{}
 	if len(c.Languages) == 0 || !trusted(t, c) {
@@ -496,12 +415,8 @@ func languageChanges(t Tool, c Config, paths []string, base Map[string, string],
 	out
 }
 
-// sideOf is the snapshot of one file alone (none when text is None).
 func sideOf(file string, text Option[string]) Snapshot { Snapshot{Root: "", Layer: []FileEdit{FileEdit{Path: file, Text: text}}} }
 
-// FileChanges is the change set of one file by a language's Splitter s
-// and Indexer i (UnitChanges): an absent side has no units, and an
-// Indexer that does not give changes leaves them to the units' texts.
 func FileChanges(s Splitter, i Indexer, file string, before Option[string], after Option[string]) []RecordChange fails Unreadable | Unanswered {
 	let b = try unitsOfSide(s, file, before)
 	let a = try unitsOfSide(s, file, after)
@@ -523,10 +438,6 @@ func unitsOfSide(s Splitter, file string, text Option[string]) []Unit fails Unre
 	}
 }
 
-// UnlandedOn is the record's On: each lane (unit and tip) whose tip the
-// tip holds, that is not the tip, and that the base's head does not hold
-// (not landed), in the lanes' order. holds(commit, ancestor) is whether
-// commit contains ancestor.
 func UnlandedOn(tip string, head string, lanes []OnTip, holds func(commit string, ancestor string) bool) []OnTip {
 	let mut out = []OnTip{}
 	for l in lanes {
@@ -537,10 +448,6 @@ func UnlandedOn(tip string, head string, lanes []OnTip, holds func(commit string
 	out
 }
 
-// OnIsTheUnlandedAncestry: on a generated commit graph (each commit's
-// parents are earlier commits), a lane is in On exactly when a reference
-// walk from the tip over the parents reaches its tip, it is not the tip,
-// and the walk from the base's head does not reach it.
 law OnIsTheUnlandedAncestry(parents Map[int, []int], lanes Map[int, int], tip int, head int) {
 	let graph = dagOf(parents)
 	let n = len(graph)
@@ -567,8 +474,6 @@ law OnIsTheUnlandedAncestry(parents Map[int, []int], lanes Map[int, int], tip in
 	got == want
 }
 
-// dagOf is a graph of at least one commit, "0" to "n-1", whose parents
-// are the drawn ones taken below each commit.
 func dagOf(parents Map[int, []int]) Map[string, []string] {
 	let n = len(parents) + 1
 	let mut out = Map[string, []string]{}
@@ -584,8 +489,6 @@ func dagOf(parents Map[int, []int]) Map[string, []string] {
 	out
 }
 
-// walk is every commit reachable from start (itself too), breadth first:
-// the reference.
 func walk(graph Map[string, []string], start int) Map[string, bool] {
 	let mut seen = Map[string, bool]{"\(start)": true}
 	let mut queue = []string{"\(start)"}
@@ -602,8 +505,6 @@ func walk(graph Map[string, []string], start int) Map[string, bool] {
 	seen
 }
 
-// reaches is whether from reaches to by parents, depth first: the walk
-// the provider stands for (git merge-base --is-ancestor).
 func reaches(graph Map[string, []string], from string, to string) bool {
 	if from == to {
 		return true
@@ -616,8 +517,6 @@ func reaches(graph Map[string, []string], from string, to string) bool {
 	false
 }
 
-// RecordBlock is the fenced work-record block of a request (its JSON):
-// what the request says that ready cannot see. Each field may be absent.
 type RecordBlock {
 	Unit          json.Optional[string] "unit",
 	Intent        json.Optional[string] "intent",
@@ -627,16 +526,12 @@ type RecordBlock {
 	ForIntegrator json.Optional[[]string] "for_integrator",
 }
 
-// StatedChange is what a request says of one unit of its change set.
 type StatedChange { Unit string "unit", Why json.Optional[string] "why", Tests json.Optional[[]string] "tests" }
 
 let blockCodec = json.Codec[RecordBlock]{MaxBytes: 1 << 20, MaxDepth: 16}
 
-// RecordFence opens a request's work-record block.
 let RecordFence = "```work-record"
 
-// blockOf is the work-record block of a request's text, None when it has
-// none.
 func blockOf(path string, text string) Option[RecordBlock] fails BadRequest {
 	let at = strings.Index(text, RecordFence+"\n")
 	if at < 0 {
@@ -654,11 +549,6 @@ func blockOf(path string, text string) Option[RecordBlock] fails BadRequest {
 	Some[RecordBlock]{Value: b}
 }
 
-// Recorded is the record of a tip: its unit, branch, base and On, and the
-// change set; with a request (path and text), the request's digest, and
-// its block's intent, decisions, owed and notes, and each stated change's
-// why and tests; a request with no block gives its first line as the
-// intent. A change no request names has no why.
 func Recorded(unit string, branch string, tip string, base string, on []OnTip, changes []RecordChange, request Option[RequestText]) LaneRecord fails BadRequest {
 	let mut r = LaneRecord{V: RecordVersion, Unit: unit, Branch: branch, Tip: tip, Base: base, On: on, Intent: "", Request: RequestRef{Path: "", Sha256: ""}, Decisions: []string{}, Changes: changes, Owed: []string{}, ForIntegrator: []string{}}
 	let req = match request {
@@ -687,10 +577,6 @@ func Recorded(unit string, branch string, tip string, base string, on []OnTip, c
 	LaneRecord{..r, Unit: optional(block.Unit, unit), Intent: optional(block.Intent, r.Intent), Decisions: optional(block.Decisions, []string{}), Changes: told, Owed: optional(block.Owed, []string{}), ForIntegrator: optional(block.ForIntegrator, []string{})}
 }
 
-// RequestWithoutABlockIsItsFirstLine: the block is optional. For a
-// request with no work-record block, the record's intent is the
-// request's first line (its heading marks dropped), and every change has
-// no why and no tests.
 law RequestWithoutABlockIsItsFirstLine(first string, rest string, units Map[int, int]) {
 	let line = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(first, "\n", " "), "\r", " "), "#", " "))
 	if line == "" {
@@ -710,12 +596,8 @@ law RequestWithoutABlockIsItsFirstLine(first string, rest string, units Map[int,
 	r.Intent == line && plain && len(r.Changes) == len(changes) && r.Request.Sha256 == hex.Encode(sha256.Sum(text))
 }
 
-// RequestText is a request file: its path as given and its text.
 type RequestText { Path string, Text string }
 
-// requestOf is the request ready -request names, read from the working
-// folder; None for no -request. It is read before the push, so a request
-// that cannot be read hands nothing back.
 func requestOf(t Tool, path Option[string]) Option[RequestText] fails BadRequest {
 	let p = match path {
 	case Some[string] as given:
@@ -737,10 +619,6 @@ func requestOf(t Tool, path Option[string]) Option[RequestText] fails BadRequest
 	Some[RequestText]{Value: req}
 }
 
-// recordOf is the record of the tip ready handed back for w: the change
-// set from the tree of w's base commit (none when it has none) to the
-// tip's, by work.toml's classes and languages (none when it does not
-// read), and On from the other active workspaces' branches in the parent.
 func recordOf(t Tool, w Workspace, branch string, tip string, request Option[RequestText]) LaneRecord fails VcsFailed | BadRequest | Unkept {
 	let c = config(t) catch {
 	case BadConfig:
@@ -793,10 +671,6 @@ func recordOf(t Tool, w Workspace, branch string, tip string, request Option[Req
 	try Recorded(w.Name, branch, tip, w.Base, UnlandedOn(tip, head, lanes, holds), changes, request)
 }
 
-// Record reads the note of tip: in the workspace the working folder is
-// in, then the base, then each active workspace (a stacked lane's tip
-// is in its parent workspace until that one hands it on). The first
-// repository that knows the tip and has its note answers.
 func Record(t Tool, tip string) LaneRecord fails NoBase | NoRevision | NoRecord | BadRecord | Unkept | VcsFailed {
 	try initialized(t)
 	let mut roots = []string{}
@@ -813,9 +687,6 @@ func Record(t Tool, tip string) LaneRecord fails NoBase | NoRevision | NoRecord 
 			roots = roots.Append(w.Path)
 		}
 	}
-	// The tip is named where the working folder is (HEAD is that
-	// checkout's), and that commit is looked for in each repository. A
-	// workspace whose checkout does not read is passed over.
 	let mut known = ""
 	for root in roots {
 		let commit = t.vcs.Resolve(root, if known == "" { tip } else { known }) catch {

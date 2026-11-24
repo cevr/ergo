@@ -1,8 +1,5 @@
 import go strconv
 
-// The spellings of the token kinds (the Go scanner's Token.String): an
-// operator, keyword or reserved word is its text, any other kind its class
-// name.
 let tokenNames = []string{
 	"ILLEGAL", "EOF", "COMMENT", "IDENT", "INT", "FLOAT", "DURATION", "STRING", "RUNE", "PATH",
 	"STRING_HEAD", "STRING_MID", "STRING_TAIL",
@@ -18,9 +15,6 @@ let tokenNames = []string{
 	"~",
 }
 
-// KeywordTableIsTheRule: keyword says what keywordRule says for every
-// spelling of a kind, each with a letter more and a letter less, and for a
-// word of up to 12 letters drawn from the case.
 law KeywordTableIsTheRule(n int) {
 	let mut ok = true
 	for i in 0..len(tokenNames) {
@@ -39,8 +33,6 @@ law KeywordTableIsTheRule(n int) {
 	ok
 }
 
-// keywordRule is the kind of the word src[start:end] by its length and
-// then its bytes: the rule kwTable stands for.
 func keywordRule(src string, start int, end int) uint8 {
 	let n = end - start
 	if n < 2 || n > 11 {
@@ -201,19 +193,14 @@ func keywordRule(src string, start int, end int) uint8 {
 	Ident
 }
 
-// kwAgrees reports keyword and keywordRule giving one kind for word w.
 func kwAgrees(w string) bool { keyword(w, 0, len(w)) == keywordRule(w, 0, len(w)) }
 
-// tokenName is the spelling of kind k.
 func tokenName(k uint8) string { tokenNames[int(k)] }
 
-// isReserved reports one of the 15 Go keywords Ergo does not use.
 func isReserved(k uint8) bool { k >= Chan && k <= Var }
 
-// isKeyword reports one of the language's keywords.
 func isKeyword(k uint8) bool { k >= Break && k <= As }
 
-// precedence is the binary precedence of k, or 0 (Go's five levels).
 func precedence(k uint8) int {
 	if k == Lor {
 		return 1
@@ -233,11 +220,8 @@ func precedence(k uint8) int {
 	0
 }
 
-// isAssignOp reports `=` and the assignment operators.
 func isAssignOp(k uint8) bool { k == Assign || (k >= AddAssign && k <= AndNotAssign) }
 
-// The Go habits the parser names the Ergo form for (habits.go), in
-// grammar.md order.
 let habitPackage = 0
 let habitImportGroup = 1
 let habitImportQuoted = 2
@@ -300,8 +284,6 @@ let habitMessages = []string{
 	"fallthrough is not part of the language; list the patterns in one case",
 }
 
-// tokenHabit is the habit a token names on its own, or -1: the reserved
-// Go keywords and the removed operators.
 func tokenHabit(k uint8) int {
 	if k == Chan {
 		return habitChan
@@ -363,10 +345,6 @@ func tokenHabit(k uint8) int {
 	-1
 }
 
-// localDeclMessage is the message of a Go local declaration (localDecl):
-// the habit's, then the let form it becomes, shown up to 48 bytes, and
-// why it is `let mut` or `let`. `count := 0` with a later `count = 1`
-// gives "…; here `let mut count = 0`, since count is reassigned".
 func localDeclMessage(h int, shown string, name string, reassigned bool) string {
 	let mut s = shown
 	if len(s) > 48 {
@@ -380,25 +358,16 @@ func localDeclMessage(h int, shown string, name string, reassigned bool) string 
 	habitMessages[h] + "; here `" + s + "`, since " + why
 }
 
-// quote is s as Go's %q prints a string.
 func quote(s string) string { strconv.Quote(s) }
 
-// itoa is n in decimal.
 func itoa(n int) string { strconv.Itoa(n) }
 
-// notAValue is the message for a bare type in value position.
 let notAValue = "a type is not a value; write a literal or a conversion"
 
-// needsKeywordText ends the S001 at a binder spelled needs.
 let needsKeywordText = "needs is a keyword (the capability row) and is not a name; choose another name"
 
-// mixedMembers is the message of CodeMixedMembers.
 let mixedMembers = "a record holds data; declare the operations in their own type"
 
-// CodeMixedMembers is the code of a type declaration that mixes fields
-// with operations or laws.
 let CodeMixedMembers = "S108"
 
-// MaxNesting bounds the height of the tree, in levels (the Go parser's
-// MaxNesting).
 let MaxNesting = 1000

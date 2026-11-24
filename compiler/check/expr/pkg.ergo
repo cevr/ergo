@@ -1,19 +1,3 @@
-// Package expr types a package's expressions (capstone S3d): each
-// expression of a function body gets its type in the pool, as the Go
-// checker's Info.Types records it, and each call to a generic function its
-// type arguments, inferred with compiler/check/infer on the argument types
-// it gives. It reads the package's bound store (compiler/check/bind), the
-// signatures and record fields compiler/check/types resolves, its
-// imports' interfaces (types.Iface: an Ergo import's types are XRefs into
-// them) and the foreign table of the prelude's, the universe's and the Go
-// imports' types.
-//
-// An expression whose type this pass does not know yet is left without
-// one, and so is a constant whose type its context decides when the
-// context is one the pass does not read: the result is sound where it
-// speaks (the agreement compares every typed expression) and its reach is
-// measured (TestCompilerExprAgreesWithChecker logs it).
-
 import compiler/check/bind
 import compiler/check/infer
 import compiler/check/store
@@ -23,18 +7,6 @@ import dense
 import slices
 import strings
 
-// Fn is one function declaration of the package with its signature: its
-// file, its declaration and name nodes, its bracket parameters and their
-// row bits and own marks ([T own]: types.md, Generics 9), its
-// parameters' name nodes (none for an unnamed one), its signature in the
-// pool and its body; whether it takes each parameter (Takes, in the
-// signature's order: a parameter written own whose type is no function
-// type, one a takes clause names, and a Close's receiver: the Go
-// checker's Signature.Takes), each parameter's name (Pnames, "" for an
-// unnamed one) and whether it is a Close of the R1 shape on a type of its
-// package that implements Closer (Close: the Go checker's Info.Closes). A
-// law or a test is one too, with the signature its parameters and result
-// make (a law's result is bool).
 type Fn {
 	File       int,
 	Decl       dense.ID[syntax.Node],
@@ -53,53 +25,35 @@ type Fn {
 	SelfRole   dense.Opt[store.TKey],
 }
 
-// Field is a record field: its name and type (the record's bracket
-// parameters are the pool's Param(0), Param(1), …).
 type Field { Name string, T dense.ID[store.TKey] }
 
-// ParseName is a refined type's derived parse function, named by the type's
-// declaration node.
 type ParseName { File int, Name dense.ID[syntax.Node], T dense.ID[store.TKey] }
 
-// Rec is a record of the package: its name, bracket parameters and fields;
-// or, Op set, an operation type with its operations as fields, each of
-// its signature's type (S3d3).
 type Rec { Name string, Params []string, Fields []Field, Op bool }
 
-// Pkg is what typing a package reads.
 type Pkg {
-	Files   []bind.File,
-	Parsed  []syntax.Parsed,
-	U       bind.Uses,
-	Ps      bind.Parents,
-	Kinds   types.Kinds,
-	Ext     []types.Ext,
-	Foreign []types.Foreign,
-	Ifaces  []types.Iface,
-	Fns     []Fn,
-	Recs    []Rec,
-	// Parses is the parse functions the package's refined types derive
-	// (ParsePort for Port): each named by its type's name node, where
-	// bind declares it.
-	Parses []ParseName,
-	// Claims are implements clauses at their declaration's parameters.
+	Files               []bind.File,
+	Parsed              []syntax.Parsed,
+	U                   bind.Uses,
+	Ps                  bind.Parents,
+	Kinds               types.Kinds,
+	Ext                 []types.Ext,
+	Foreign             []types.Foreign,
+	Ifaces              []types.Iface,
+	Fns                 []Fn,
+	Recs                []Rec,
+	Parses              []ParseName,
 	Claims              []Claim,
 	FunctionClaimIssues []types.ClaimIssue,
 	Roles               []types.Role,
 	Deps                []Dep,
-	// Unions is the unions a call's inference may meet, the package's
-	// and its imports' (types.UnionsOf).
-	Unions infer.Unions,
-	fnBy   dense.Col[store.PNode, int],
-	// named is the last function of each name; sameName[i] the one
-	// before function i of its name, -1 for none (methods.ergo).
-	named    dense.Side[dense.Str, int],
-	sameName []int,
-	recBy    dense.Side[store.Decl, int],
+	Unions              infer.Unions,
+	fnBy                dense.Col[store.PNode, int],
+	named               dense.Side[dense.Str, int],
+	sameName            []int,
+	recBy               dense.Side[store.Decl, int],
 }
 
-// paramNames is the name node of each parameter of the function type ft,
-// in order (an unnamed parameter has none).
 func paramNames(p syntax.Parsed, ft dense.ID[syntax.Node]) []dense.Opt[syntax.Node] {
 	match syntax.ViewOf(p.Tree, ft) {
 	case syntax.FuncType as t:
@@ -109,8 +63,6 @@ func paramNames(p syntax.Parsed, ft dense.ID[syntax.Node]) []dense.Opt[syntax.No
 	}
 }
 
-// listNames is the name node of each field of the field list l, in order
-// (an unnamed field has none).
 func listNames(p syntax.Parsed, l dense.ID[syntax.Node]) []dense.Opt[syntax.Node] {
 	let mut out = []dense.Opt[syntax.Node]{}
 	match syntax.ViewOf(p.Tree, l) {
@@ -133,9 +85,6 @@ func listNames(p syntax.Parsed, l dense.ID[syntax.Node]) []dense.Opt[syntax.Node
 	out
 }
 
-// BracketOwn is whether each name of the bracket list l is marked own,
-// in order: the mark is its field's, so [A, B own] marks both (decl.go
-// typeParams).
 func BracketOwn(p syntax.Parsed, l dense.ID[syntax.Node]) []bool {
 	let mut out = []bool{}
 	match syntax.ViewOf(p.Tree, l) {
@@ -154,7 +103,6 @@ func BracketOwn(p syntax.Parsed, l dense.ID[syntax.Node]) []bool {
 	out
 }
 
-// hasSig is whether t holds a signature.
 func hasSig(s store.Store, t dense.ID[store.TKey]) bool {
 	if store.KindOfType(s, t) == store.KSig {
 		return true
@@ -167,8 +115,6 @@ func hasSig(s store.Store, t dense.ID[store.TKey]) bool {
 	false
 }
 
-// declared is a law's or a test's Fn: its parameters' types from the
-// field list params (none when absent) and its result.
 func declared(s mut store.Store, env types.Env, p syntax.Parsed, file int, decl dense.ID[syntax.Node], name dense.ID[syntax.Node], params dense.Opt[syntax.Node], result dense.ID[store.TKey], b dense.Opt[syntax.Node]) Fn {
 	let mut ts = []dense.ID[store.TKey]{}
 	let mut names = []dense.Opt[syntax.Node]{}
@@ -177,8 +123,6 @@ func declared(s mut store.Store, env types.Env, p syntax.Parsed, file int, decl 
 		for f in fieldsOf(s, env, p, l) {
 			ts = ts.Append(f.T)
 		}
-		// A law's function-typed parameter has a row the law's draw
-		// leaves open, which the pool does not write: it is not declared.
 		for i, n in listNames(p, l) {
 			names = names.Append(if i < len(ts) && hasSig(*s, ts[i]) { dense.NoID[syntax.Node]() } else { n })
 		}
@@ -188,18 +132,8 @@ func declared(s mut store.Store, env types.Env, p syntax.Parsed, file int, decl 
 	Fn{File: file, Decl: decl, Name: name, Params: []string{}, Rows: []bool{}, Own: []bool{}, Names: names, Sig: store.TSig(s, ts, result, none, none), Body: b, Takes: []bool{}, Pnames: []string{}, Close: false, SelfBounds: []types.SelfBound{}, SelfArity: 0, SelfRole: dense.NoID[store.TKey]()}
 }
 
-// sigFacts is what a function's declaration says of its parameters: the
-// takes (Fn.Takes), their names, and whether it is a Close of the R1 shape
-// (Fn.Close).
 type sigFacts { taken []bool, names []string, close bool }
 
-// factsOf is the sigFacts of a function named name declared with the
-// function type ft and the signature sig (resource.go ownParams and
-// takesClause, close.go closeTakes and closeFacts): it takes a parameter
-// written own whose type is no function type, one its takes clause names,
-// and with no clause the receiver of a Close of the R1 shape (one
-// parameter, no result, no failure) on a type of closers, the package's
-// types that implement Closer.
 func factsOf(s store.Store, p syntax.Parsed, name string, ft dense.ID[syntax.Node], sig dense.ID[store.TKey], closers []string) sigFacts {
 	let ops = store.OperandsOf(s, sig)
 	let n = len(ops) - 3
@@ -223,12 +157,8 @@ func factsOf(s store.Store, p syntax.Parsed, name string, ft dense.ID[syntax.Nod
 	sigFacts{taken: taken, names: w.names, close: close}
 }
 
-// writtenTakes is what a signature writes: the parameters it takes, their
-// names, and whether it writes a takes clause.
 type writtenTakes { taken []bool, names []string, clause bool }
 
-// written is factsOf's writtenTakes: out has one false per parameter of
-// ops' n.
 func written(s store.Store, p syntax.Parsed, ft dense.ID[syntax.Node], ops []dense.ID[store.TKey], n int, out0 []bool) writtenTakes {
 	let mut out = out0
 	let f = match syntax.ViewOf(p.Tree, ft) {
@@ -278,8 +208,6 @@ func written(s store.Store, p syntax.Parsed, ft dense.ID[syntax.Node], ops []den
 	writtenTakes{taken: out, names: names, clause: false}
 }
 
-// closerNames is the names of the types of parsed that write implements
-// Closer.
 func closerNames(parsed []syntax.Parsed) []string {
 	let mut out = []string{}
 	for p in parsed {
@@ -307,8 +235,6 @@ func closerNames(parsed []syntax.Parsed) []string {
 	out
 }
 
-// opTypes is recs with p's operation types that have no bracket
-// parameters: each operation a field of its signature's type.
 func opTypes(s mut store.Store, p syntax.Parsed, parsed []syntax.Parsed, kinds types.Kinds, ext []types.Ext, foreign []types.Foreign, deps []types.Iface, recs []Rec) []Rec {
 	let mut out = recs
 	let env = types.NewEnv(*s, parsed, p, []string{}, kinds, ext, foreign, deps)
@@ -355,7 +281,6 @@ func opTypes(s mut store.Store, p syntax.Parsed, parsed []syntax.Parsed, kinds t
 	out
 }
 
-// fieldsOf is the written fields of the field list l, resolved in env.
 func fieldsOf(s mut store.Store, env types.Env, p syntax.Parsed, l dense.ID[syntax.Node]) []Field {
 	let mut out = []Field{}
 	match syntax.ViewOf(p.Tree, l) {
@@ -382,11 +307,6 @@ func fieldsOf(s mut store.Store, env types.Env, p syntax.Parsed, l dense.ID[synt
 	out
 }
 
-// writesWired is whether a token of the node x is the name wired: a type
-// with none writes no wired[T] (types.WiredOfType), so its walk is
-// skipped (S3d9). A token's text is read only for a name with room for
-// five bytes before the next token (the loop reads the next token's
-// offset anyway).
 func writesWired(p syntax.Parsed, x dense.ID[syntax.Node]) bool {
 	let hi = syntax.NodeEnd(p, x)
 	let mut j = syntax.TokStartingAt(p, syntax.NodePos(p, x))
@@ -405,12 +325,6 @@ func writesWired(p syntax.Parsed, x dense.ID[syntax.Node]) bool {
 	false
 }
 
-// Load is the package of files, collected and bound into s: its
-// signatures and record fields resolved with ext0 and foreign0 (the
-// kinds and types of the prelude, the universe and the Go imports) and
-// deps (its Ergo imports' interfaces, in s's import list's order; an
-// import the program does not hold is types.EmptyIface), prelude telling
-// whether the package is the prelude.
 func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ext0 []types.Ext, foreign0 []types.Foreign, deps []types.Iface, prelude bool) Pkg {
 	let mut parsed = []syntax.Parsed{}
 	for f in files {
@@ -472,14 +386,7 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 				match syntax.ViewOf(p.Tree, d) {
 				case syntax.LawDecl as ld:
 					if ld.Body != dense.NoID[syntax.Node]() {
-						// A top-level rewrite law, { lhs } == { rhs }, is
-						// a block of its two sides, and the checker types
-						// it as lhs == rhs: no side is the law's bool, so
-						// its body has no result to want (TUPLE-WANT's
-						// tail blocks would type the right side as one).
 						let result = if ld.Equation { store.TTuple(s, []dense.ID[store.TKey]{}) } else { store.TBasic(s, bBool) }
-						// Its type parameters name its parameters' types,
-						// as a function's do (adf427bfe).
 						let mut lenv = env
 						let mut tnames = []string{}
 						let mut towns = []bool{}
@@ -501,8 +408,6 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 				case syntax.TestDecl as td:
 					fns = fns.Append(declared(s, env, p, file, d, td.Name, td.Params, store.TTuple(s, []dense.ID[store.TKey]{}), td.Body))
 				case syntax.TypeDecl as td:
-					// A refined type with no bracket parameters derives its
-					// parse function (types.RefinedParse).
 					if isSome(dense.Unpack(td.Where)) && !isSome(dense.Unpack(td.TypeParams)) {
 						match dense.Unpack(td.Spec) {
 						case Some[dense.ID[syntax.Node]] as base:
@@ -510,8 +415,6 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 						case None:
 						}
 					}
-					// Member laws use their owner's operation scope, including
-					// inherited members, from the same role as receiver calls.
 					let owner = bracketList(p, td.TypeParams)
 					match dense.Unpack(td.Spec) {
 					case Some[dense.ID[syntax.Node]] as sp:
@@ -563,11 +466,6 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 		}
 		recs = opTypes(s, p, parsed, kinds, ext, foreign, deps, recs)
 	}
-	// The functions by their name's node and the records by their
-	// declaration: a lookup per expression reads one slot, so typing a
-	// body costs the same in a package of any size.
-	// fnBy holds one slot per row of the package (-1: no function's
-	// name), sized once.
 	let mut rows = 0
 	for p in parsed {
 		if !p.Failed {
@@ -600,15 +498,10 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 		case None:
 		}
 	}
-	// The unions a call meets, read once: inference looks one up per
-	// union argument, not per declaration.
 	let unions = if len(parsed) > 0 { types.UnionsOf(s, types.NewEnv(*s, parsed, parsed[0], []string{}, kinds, ext, foreign, deps)) } else { infer.NoUnions() }
 	Pkg{Files: files, Parsed: parsed, U: u, Ps: ps, Kinds: kinds, Ext: ext, Foreign: foreign, Ifaces: deps, Fns: fns, Recs: recs, Parses: parses, Claims: claims, FunctionClaimIssues: functionClaims, Roles: roles, Deps: []Dep{}, Unions: unions, fnBy: fnBy, named: named, sameName: sameName, recBy: recBy}
 }
 
-// parseFn is the parse function the refined type named at the package
-// node at derives, as a function of no body; none when no refined type is
-// named there.
 func parseFn(k Pkg, at dense.ID[store.PNode]) Option[Fn] {
 	for o in k.Parses {
 		if bind.PNodeOf(k.Ps, o.File, o.Name) == at {
@@ -618,10 +511,6 @@ func parseFn(k Pkg, at dense.ID[store.PNode]) Option[Fn] {
 	None
 }
 
-// TyperWorkPerFunctionIsConstant: each further function of one shape adds
-// the same steps, the same typed expressions and the same reserved slots,
-// whatever the package's size, so no expression's typing reads the whole
-// package and the package-sized tables grow by the function, not faster.
 law TyperWorkPerFunctionIsConstant(n int) {
 	let m = 1 + ((n%3)+3)%3
 	let (s1, e1, r1) = typedShape(m)
@@ -630,9 +519,6 @@ law TyperWorkPerFunctionIsConstant(n int) {
 	e2 > e1 && s2-s1 == s3-s2 && e2-e1 == e3-e2 && r2 > r1 && r2-r1 == r3-r2
 }
 
-// shaped is the source of a package of m functions of one shape, which
-// reaches the typer's forms: a written and an inferred let, a generic
-// call, an index, a range, a condition and a final value.
 func shaped(m int) string {
 	let mut b = strings.NewBuilder()
 	b.WriteString("func id[T](x T) T { x }\n")
@@ -642,8 +528,6 @@ func shaped(m int) string {
 	b.String()
 }
 
-// typedShape types the package of m shaped functions: the typer's steps,
-// its count of typed expressions and the slots it reserved.
 func typedShape(m int) (int, int, int) {
 	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(shaped(m))}}
 	let ps = bind.BuildParents(files)
@@ -654,11 +538,8 @@ func typedShape(m int) (int, int, int) {
 	(Steps(t), len(t.Entries), Reserved(t))
 }
 
-// FnAt is the index in k.Fns of the function whose name node is the
-// package node at, -1 when none is.
 func FnAt(k Pkg, at dense.ID[store.PNode]) int { if dense.In(k.fnBy, at) { dense.Of(k.fnBy, at) } else { -1 } }
 
-// recOf is the index in k.Recs of the record named name, -1 when none is.
 func recOf(s store.Store, k Pkg, name string) int {
 	match store.Lookup(s, name) {
 	case Some{Value: d}:

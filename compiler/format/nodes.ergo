@@ -1,18 +1,10 @@
-// The layout of each node kind: gofmt's for every construct Go has
-// (format/doc in the Go formatter's package comment, which this file
-// translates node by node). A node is a row of compiler/syntax's tree,
-// read by its kind's reader; a token is its index in the token columns.
-
 import cmp
 import compiler/syntax
 import dense
 import slices
 
-// ---------------------------------------------------------------- tree reads
-
 func kind(p mut Printer, x dense.ID[syntax.Node]) uint8 { syntax.KindOf(p.P.Tree, x) }
 
-// tp is the offset of token j, NoPos for none (-1).
 func tp(p mut Printer, j int) int { if j < 0 { NoPos } else { syntax.TokPos(p.P, j) } }
 
 func text(p mut Printer, j int) string { syntax.TokText(p.P, j) }
@@ -23,7 +15,6 @@ func stop(p mut Printer, x dense.ID[syntax.Node]) int { syntax.NodeEnd(p.P, x) }
 
 func nth(p mut Printer, l syntax.List, i int) dense.ID[syntax.Node] { syntax.Item(p.P.Tree, l, i) }
 
-// ids are the nodes of a list.
 func ids(p mut Printer, l syntax.List) []dense.ID[syntax.Node] {
 	let n = syntax.Len(l)
 	let mut out = slices.WithCapacity[dense.ID[syntax.Node]](n)
@@ -33,7 +24,6 @@ func ids(p mut Printer, l syntax.List) []dense.ID[syntax.Node] {
 	out
 }
 
-// some reports an optional node that is there; the is that node.
 func some(o dense.Opt[syntax.Node]) bool {
 	match dense.Unpack(o) {
 	case Some[dense.ID[syntax.Node]]:
@@ -52,7 +42,6 @@ func the(o dense.Opt[syntax.Node]) dense.ID[syntax.Node] {
 	}
 }
 
-// starts are the first bytes of the nodes xs.
 func starts(p mut Printer, xs []dense.ID[syntax.Node]) []int {
 	let mut out = slices.WithCapacity[int](len(xs))
 	for x in xs {
@@ -60,8 +49,6 @@ func starts(p mut Printer, xs []dense.ID[syntax.Node]) []int {
 	}
 	out
 }
-
-// ---------------------------------------------------------------- file and declarations
 
 func printFile(p mut Printer) {
 	let f = syntax.FileOf(p.P.Tree, syntax.Root(p.P.Tree))
@@ -109,7 +96,7 @@ func decl(p mut Printer, d dense.ID[syntax.Node]) {
 		if some(x.Body) {
 			let body = the(x.Body)
 			if p.blockOneLine(body) {
-				p.L.sep() // consecutive one-line functions align their bodies (gofmt)
+				p.L.sep()
 			} else {
 				p.space()
 			}
@@ -137,7 +124,6 @@ func decl(p mut Printer, d dense.ID[syntax.Node]) {
 			p.block(the(x.Body), true)
 		}
 	} else if k == syntax.KLawDecl {
-		// A top-level law prints as a top-level test does (law-top).
 		let x = syntax.LawDeclOf(p.P.Tree, d)
 		p.token(p.tp(x.Law), "law")
 		p.space()
@@ -148,8 +134,6 @@ func decl(p mut Printer, d dense.ID[syntax.Node]) {
 		p.fieldList(the(x.Params), "(", ")")
 		p.space()
 		if x.Rewrite {
-			// The rewrite form (types.md, Laws 14; LF6a): its Body holds the
-			// two blocks, printed as written with == between them.
 			let stmts = p.ids(syntax.BlockStmtOf(p.P.Tree, the(x.Body)).List)
 			let n = len(stmts)
 			p.block(stmts[n-2], true)
@@ -163,9 +147,6 @@ func decl(p mut Printer, d dense.ID[syntax.Node]) {
 	}
 }
 
-// typeDecl prints `[extern go target] type Name[params] spec [where …]
-// [implements …]`; a derived type prints as written, `derive Bundle(…)`,
-// with no spec.
 func typeDecl(p mut Printer, d dense.ID[syntax.Node]) {
 	let x = syntax.TypeDeclOf(p.P.Tree, d)
 	p.externSpec(x.Extern)
@@ -177,7 +158,6 @@ func typeDecl(p mut Printer, d dense.ID[syntax.Node]) {
 	}
 	p.space()
 	if some(x.Derive) {
-		// As written: the bundle it derives is not printed.
 		p.token(p.tp(x.DerivePos), "derive")
 		p.space()
 		p.expr(the(x.Derive))
@@ -209,8 +189,6 @@ func typeDecl(p mut Printer, d dense.ID[syntax.Node]) {
 	}
 }
 
-// closeBody ends a multi-line body: comments before the closer at the
-// body's indentation, then the closer on its own line.
 func closeBody(p mut Printer, closePos int, close string) {
 	p.newline()
 	p.flushComments(closePos)
@@ -219,7 +197,6 @@ func closeBody(p mut Printer, closePos int, close string) {
 	p.token(closePos, close)
 }
 
-// importDecl prints `import [go] [alias] path`.
 func importDecl(p mut Printer, d dense.ID[syntax.Node]) {
 	let x = syntax.ImportDeclOf(p.P.Tree, d)
 	p.token(p.tp(x.Import), "import")
@@ -236,8 +213,6 @@ func importDecl(p mut Printer, d dense.ID[syntax.Node]) {
 	p.basicLit(spec.Path)
 }
 
-// externSpec prints `extern go target `, the head of an extern declaration,
-// when the declaration has one.
 func externSpec(p mut Printer, o dense.Opt[syntax.Node]) {
 	if !some(o) {
 		return
@@ -251,7 +226,6 @@ func externSpec(p mut Printer, o dense.Opt[syntax.Node]) {
 	p.space()
 }
 
-// letDecl prints `[extern go target] let [mut] patterns [Type] [= value]`.
 func letDecl(p mut Printer, d dense.ID[syntax.Node]) {
 	let x = syntax.VarDeclOf(p.P.Tree, d)
 	p.externSpec(x.Extern)
@@ -278,10 +252,6 @@ func letDecl(p mut Printer, d dense.ID[syntax.Node]) {
 	}
 }
 
-// identList prints grouped names; a line break after a comma follows the
-// source. With indented, the names after the break take one continuation
-// level; without it they take the level the enclosing list or block gives,
-// as go/printer's identList(…, indent).
 func identList(p mut Printer, list []dense.ID[syntax.Node], indented bool) {
 	let mut broken = false
 	for i, x in list {
@@ -299,8 +269,6 @@ func identList(p mut Printer, list []dense.ID[syntax.Node], indented bool) {
 	}
 }
 
-// assignRHS prints the right side of an assignment or let after its
-// operator; a line break after the operator follows the source.
 func assignRHS(p mut Printer, value dense.ID[syntax.Node]) {
 	let broken = p.gap(p.start(value), true)
 	if broken {
@@ -312,20 +280,12 @@ func assignRHS(p mut Printer, value dense.ID[syntax.Node]) {
 	}
 }
 
-// ---------------------------------------------------------------- lists
-
-// list prints len(itemStarts) comma-separated items between an opener and
-// a closer. The line breaks after the opener, between items and before the
-// closer follow the source; with any of them, the items indent one level
-// and a closer on its own line follows a comma.
 func list(p mut Printer, openPos int, open string, itemStarts []int, item func(i int), closePos int, close string) {
 	p.tok(openPos, open)
 	if len(itemStarts) == 0 {
 		p.tok(closePos, close)
 		return
 	}
-	// The items indent at the list's first line break, not before it, as
-	// go/printer's exprList and parameters do.
 	let mut indented = false
 	let saved = p.ListIndented
 	for i in 0..len(itemStarts) {
@@ -360,8 +320,6 @@ func list(p mut Printer, openPos int, open string, itemStarts []int, item func(i
 	p.tok(closePos, close)
 }
 
-// exprList prints an unbracketed expression list; a line break after a
-// comma follows the source and indents the rest one level.
 func exprList(p mut Printer, xs []dense.ID[syntax.Node], depth int) {
 	let mut broken = false
 	for i, x in xs {
@@ -379,9 +337,6 @@ func exprList(p mut Printer, xs []dense.ID[syntax.Node], depth int) {
 	}
 }
 
-// ---------------------------------------------------------------- signatures and fields
-
-// fieldList prints a parameter or type parameter list.
 func fieldList(p mut Printer, l dense.ID[syntax.Node], open string, close string) {
 	let fl = syntax.FieldListOf(p.P.Tree, l)
 	let fields = p.ids(fl.List)
@@ -423,11 +378,10 @@ func fieldList(p mut Printer, l dense.ID[syntax.Node], open string, close string
 	}, p.tp(fl.Closing), close)
 }
 
-// signature prints `(params) [Result] [fails …] [needs …] [takes …]`.
 func signature(p mut Printer, ft dense.ID[syntax.Node]) {
 	let x = syntax.FuncTypeOf(p.P.Tree, ft)
 	if some(x.TypeParams) {
-		p.fieldList(the(x.TypeParams), "[", "]") // an operation's own (GENERIC-OP)
+		p.fieldList(the(x.TypeParams), "[", "]")
 	}
 	p.fieldList(x.Params, "(", ")")
 	if some(x.Results) {
@@ -458,8 +412,6 @@ func needsClause(p mut Printer, u dense.ID[syntax.Node]) {
 	p.row(p.ids(x.Names))
 }
 
-// row prints the names of an error row or a capability row, ` A | B`: both
-// rows are unions and are spelled alike (196n).
 func row(p mut Printer, names []dense.ID[syntax.Node]) {
 	for i, x in names {
 		p.space()
@@ -471,14 +423,8 @@ func row(p mut Printer, names []dense.ID[syntax.Node]) {
 	}
 }
 
-// ---------------------------------------------------------------- types
-
 func typ(p mut Printer, x dense.ID[syntax.Node]) { p.expr1(x, 1) }
 
-// members prints `{ m, m }` on one line when the source has the braces on
-// one line and no member prints on several; otherwise one member per line
-// with a trailing comma, field types aligned in a column (gofmt's struct
-// rule). tight drops the blanks inside one-line braces (a union variant).
 func members(p mut Printer, lbrace int, rbrace int, nodes []dense.ID[syntax.Node], print func(i int, aligned bool), tight bool) {
 	let mut oneLine = p.ln(lbrace) == p.ln(rbrace)
 	for m in nodes {
@@ -510,7 +456,6 @@ func members(p mut Printer, lbrace int, rbrace int, nodes []dense.ID[syntax.Node
 	p.closeBody(rbrace, "}")
 }
 
-// fieldMember prints one field of a record or variant body.
 func fieldMember(p mut Printer, id dense.ID[syntax.Node], aligned bool) {
 	let f = syntax.FieldOf(p.P.Tree, id)
 	if f.Dots >= 0 {
@@ -540,10 +485,6 @@ func fieldMembers(p mut Printer, list dense.ID[syntax.Node], tight bool) {
 	}, tight)
 }
 
-// operationType prints the includes, operations, laws and type set of an
-// operation type in source order: they may interleave. The terms of the
-// type-set member (`~int | ~int64`) are one member, at its first term, on
-// one line.
 func operationType(p mut Printer, t dense.ID[syntax.Node]) {
 	let x = syntax.InterfaceTypeOf(p.P.Tree, t)
 	let mut nodes = []dense.ID[syntax.Node]{}
@@ -593,8 +534,6 @@ func operationType(p mut Printer, t dense.ID[syntax.Node]) {
 	}, false)
 }
 
-// typeTerms prints the terms of a type-set member joined by `|`: `~T` (a
-// UnaryExpr of op `~`) or a bare type.
 func typeTerms(p mut Printer, terms []dense.ID[syntax.Node]) {
 	for i, m in terms {
 		if i > 0 {
@@ -612,9 +551,6 @@ func typeTerms(p mut Printer, terms []dense.ID[syntax.Node]) {
 	}
 }
 
-// lawBody prints a law's block. A law is usually one equation after its
-// setup, so a body written on one line stays on one line with its
-// statements separated by `;` when nothing in it breaks.
 func lawBody(p mut Printer, b dense.ID[syntax.Node]) {
 	let x = syntax.BlockStmtOf(p.P.Tree, b)
 	let stmts = p.ids(x.List)
@@ -638,9 +574,6 @@ func lawBody(p mut Printer, b dense.ID[syntax.Node]) {
 	p.token(p.tp(x.Rbrace), "}")
 }
 
-// unionType prints `= A | B{…}`: on one line when the variants are on one line
-// in the source, else one variant per line, each after a leading `|`
-// (#196, D4).
 func unionType(p mut Printer, t dense.ID[syntax.Node]) {
 	p.synth("=")
 	let variants = p.ids(syntax.InterfaceTypeOf(p.P.Tree, t).Members)
@@ -689,7 +622,6 @@ func machineType(p mut Printer, t dense.ID[syntax.Node]) {
 	let params = []dense.ID[syntax.Node]{x.State, x.Signal}
 	p.list(p.tp(x.Machine+1), "[", p.starts(params), func(i int) { p.typ(params[i]) }, p.tp(x.Rbrack), "]")
 	p.space()
-	// The entries, then the laws.
 	let mut entries = []dense.ID[syntax.Node]{}
 	let mut laws = []dense.ID[syntax.Node]{}
 	for m in p.ids(x.Members) {
@@ -721,8 +653,6 @@ func machineType(p mut Printer, t dense.ID[syntax.Node]) {
 	}, false)
 }
 
-// memberLaw prints a law of an operation type or a machine: `law Name(params)
-// { body }`, or a machine's reachability law (MU6).
 func memberLaw(p mut Printer, l dense.ID[syntax.Node]) {
 	let x = syntax.LawDeclOf(p.P.Tree, l)
 	p.token(p.tp(x.Law), "law")
@@ -767,8 +697,6 @@ func memberLaw(p mut Printer, l dense.ID[syntax.Node]) {
 	p.fieldList(the(x.Params), "(", ")")
 	p.space()
 	if x.Rewrite {
-		// The rewrite form (types.md, Laws 14): its Body is synthetic, the
-		// guard (when written) then the left and right blocks.
 		let stmts = p.ids(syntax.BlockStmtOf(p.P.Tree, the(x.Body)).List)
 		let n = len(stmts)
 		if x.When >= 0 {
@@ -787,8 +715,6 @@ func memberLaw(p mut Printer, l dense.ID[syntax.Node]) {
 	p.lawBody(the(x.Body))
 }
 
-// printContext prints `context [provides …] [fails …] [needs …] { entries }`,
-// a context declaration's or literal's.
 func printContext(p mut Printer, contextPos int, prov dense.Opt[syntax.Node], failRow dense.Opt[syntax.Node], need dense.Opt[syntax.Node], body dense.ID[syntax.Node]) {
 	p.token(contextPos, "context")
 	if some(prov) {
@@ -821,7 +747,7 @@ func printContext(p mut Printer, contextPos int, prov dense.Opt[syntax.Node], fa
 			p.typ(key)
 		}
 		if e.Replace < 0 && !some(e.Value) {
-			return // an embedded context
+			return
 		}
 		p.tok(p.tp(e.Assign), ":")
 		if aligned {
@@ -833,10 +759,6 @@ func printContext(p mut Printer, contextPos int, prov dense.Opt[syntax.Node], fa
 	}, false)
 }
 
-// oneLine reports whether a braced body stays on one line: the source has
-// it on one line with at most one element (an explicit `;` between two
-// elements becomes a line break), and nothing inside it prints on several
-// lines.
 func oneLine(p mut Printer, lbrace int, rbrace int, contents []dense.ID[syntax.Node]) bool {
 	if p.ln(lbrace) != p.ln(rbrace) || len(contents) > 1 {
 		return false
@@ -863,11 +785,6 @@ func bodyLine(p mut Printer, i int) {
 	}
 }
 
-// ---------------------------------------------------------------- statements
-
-// block prints a braced statement list. With oneLineOK, a block the source
-// has on one line with at most one statement stays on one line (gofmt's
-// function-body rule).
 func block(p mut Printer, b dense.ID[syntax.Node], oneLineOK bool) {
 	let x = syntax.BlockStmtOf(p.P.Tree, b)
 	let stmts = p.ids(x.List)
@@ -888,14 +805,11 @@ func block(p mut Printer, b dense.ID[syntax.Node], oneLineOK bool) {
 	p.closeBody(rbrace, "}")
 }
 
-// blockOneLine reports whether a function-body-like block prints on one line.
 func blockOneLine(p mut Printer, b dense.ID[syntax.Node]) bool {
 	let x = syntax.BlockStmtOf(p.P.Tree, b)
 	p.oneLine(p.tp(x.Lbrace), p.tp(x.Rbrace), p.ids(x.List))
 }
 
-// indexDepth is the depth of an index element: gofmt's depth+1, except for
-// a union of types, which keeps its blanks as a failure row does.
 func indexDepth(p mut Printer, x dense.ID[syntax.Node], depth int) int {
 	if p.kind(x) == syntax.KBinaryExpr && syntax.TokKind(p.P, syntax.BinaryExprOf(p.P.Tree, x).Op) == syntax.Or {
 		return 1
@@ -910,8 +824,6 @@ func stmtList(p mut Printer, stmts []dense.ID[syntax.Node]) {
 	}
 }
 
-// sameLine reports whether the source has x on one line: an if or for
-// written on one line keeps its one-statement blocks on that line.
 func sameLine(p mut Printer, x dense.ID[syntax.Node]) bool { p.ln(p.start(x)) == p.ln(p.stop(x)) }
 
 func stmt(p mut Printer, x dense.ID[syntax.Node]) {
@@ -1025,8 +937,6 @@ func ifStmt(p mut Printer, x dense.ID[syntax.Node], oneLineOK bool) {
 	}
 }
 
-// arm is a clause of a match or a catch: its `case`, its patterns as
-// written, its colon and its body.
 type arm { Case int, Patterns syntax.List, Colon int, Body syntax.List }
 
 func armOf(p mut Printer, x dense.ID[syntax.Node]) arm {
@@ -1038,8 +948,6 @@ func armOf(p mut Printer, x dense.ID[syntax.Node]) arm {
 	arm{Case: c.Case, Patterns: c.Types, Colon: c.Colon, Body: c.Body}
 }
 
-// clauses prints the clause list of a match or catch: each case at the
-// statement's indentation, its body one level in.
 func clauses(p mut Printer, lbrace int, arms []dense.ID[syntax.Node], rbrace int) {
 	let base = p.L.Indent
 	p.token(lbrace, "{")
@@ -1070,7 +978,6 @@ func clauses(p mut Printer, lbrace int, arms []dense.ID[syntax.Node], rbrace int
 	p.token(rbrace, "}")
 }
 
-// caseHead prints `case P, Q:`, or `case _:` for an empty list.
 func caseHead(p mut Printer, casePos int, patterns []dense.ID[syntax.Node], colon int) {
 	p.token(casePos, "case")
 	p.space()
@@ -1081,8 +988,6 @@ func caseHead(p mut Printer, casePos int, patterns []dense.ID[syntax.Node], colo
 	}
 	p.token(colon, ":")
 }
-
-// ---------------------------------------------------------------- expressions
 
 func expr(p mut Printer, x dense.ID[syntax.Node]) { p.expr1(x, 1) }
 
@@ -1098,7 +1003,6 @@ func expr1(p mut Printer, x dense.ID[syntax.Node], depth int) {
 	} else if k == syntax.KBasicLit {
 		p.basicLit(x)
 	} else if k == syntax.KInterpolatedString {
-		// The parts alternate: a text segment, then an expression.
 		let parts = syntax.InterpolatedStringOf(p.P.Tree, x).Parts
 		for i in 0..syntax.Len(parts) {
 			if i%2 == 0 {
@@ -1110,15 +1014,11 @@ func expr1(p mut Printer, x dense.ID[syntax.Node], depth int) {
 	} else if k == syntax.KBinaryExpr {
 		let b = syntax.BinaryExprOf(p.P.Tree, x)
 		if syntax.TokKind(p.P, b.Op) == syntax.DotDot {
-			// `a..b` is written without blanks, its bounds as operands
-			// of a nested binary expression (Rust's rustfmt: `0..n`).
 			p.binaryOperand(b.X, depth+1)
 			p.token(p.tp(b.Op), "..")
 			p.binaryOperand(b.Y, depth+1)
 			return
 		}
-		// A line break after an operator indents the rest of the binary
-		// expression once (gofmt).
 		let indented = p.binaryBreaks(x)
 		if indented {
 			p.indent(1)
@@ -1161,8 +1061,6 @@ func expr1(p mut Printer, x dense.ID[syntax.Node], depth int) {
 		if p.kind(s.X) == syntax.KBasicLit {
 			let lk = syntax.TokKind(p.P, syntax.BasicLitOf(p.P.Tree, s.X).Tok)
 			if lk == syntax.Int || lk == syntax.Float {
-				// `0 .A` printed as `0.A` would scan as the number `0.`; a
-				// blank keeps the tokens apart (go/printer's mayCombine).
 				p.space()
 			}
 		}
@@ -1198,8 +1096,6 @@ func expr1(p mut Printer, x dense.ID[syntax.Node], depth int) {
 			p.list(p.tp(c.Lbrace), "{", p.starts(elts), func(i int) { p.element(elts[i]) }, p.tp(c.Rbrace), "}")
 			return
 		}
-		// A record update: `..base` is the first item of the list, so it
-		// shares the line rules of the fields after it.
 		let dotdot = p.tp(c.DotDot)
 		let mut itemStarts = []int{dotdot}
 		for e in elts {
@@ -1219,7 +1115,6 @@ func expr1(p mut Printer, x dense.ID[syntax.Node], depth int) {
 		let alts = p.ids(syntax.OrPatternOf(p.P.Tree, x).Alts)
 		for i, a in alts {
 			if i > 0 {
-				// The bar is the token before the alternative.
 				let at = p.start(a)
 				let bar = syntax.TokAtOrAfter(p.P, at) - 1
 				p.space()
@@ -1272,7 +1167,7 @@ func expr1(p mut Printer, x dense.ID[syntax.Node], depth int) {
 		p.token(p.start(m.X), "Map")
 		let mut params = []dense.ID[syntax.Node]{m.Key, m.Value}
 		if some(m.Hashing) {
-			params = params.Append(the(m.Hashing)) // `Map[K, V, H]` (CONSTRAINTS C5)
+			params = params.Append(the(m.Hashing))
 		}
 		p.list(p.tp(m.Lbrack), "[", p.starts(params), func(i int) { p.typ(params[i]) }, p.tp(m.Rbrack), "]")
 	} else if k == syntax.KFuncType {
@@ -1307,8 +1202,6 @@ func call(p mut Printer, x dense.ID[syntax.Node], depth int) {
 	let fun = c.Fun
 	let all = p.ids(c.Args)
 	if c.Lparen < 0 && p.kind(fun) == syntax.KIdent && p.text(syntax.NameOf(p.P.Tree, fun).Tok) == "with" {
-		// `with E, F { body }`, the call shape of the with form; one
-		// argument prints without parentheses (#196, D4).
 		p.token(p.start(fun), "with")
 		p.space()
 		p.exprList(all, 1)
@@ -1317,8 +1210,6 @@ func call(p mut Printer, x dense.ID[syntax.Node], depth int) {
 		return
 	}
 	p.expr1(fun, depth)
-	// The trailing function literal goes back after the `)` (grammar.md,
-	// Expressions 9).
 	let args = if c.TrailingFunc { slices.Slice(all, 0, len(all)-1) } else { all }
 	let argDepth = if len(args) > 1 { depth + 1 } else { depth }
 	p.list(p.tp(c.Lparen), "(", p.starts(args), func(i int) { p.expr1(args[i], argDepth) }, p.tp(c.Rparen), ")")
@@ -1348,8 +1239,6 @@ func funcType(p mut Printer, t dense.ID[syntax.Node]) {
 	p.signature(t)
 }
 
-// element prints a composite literal element. A keyed element that starts
-// its line aligns its value with the keyed elements of the lines around it.
 func element(p mut Printer, x dense.ID[syntax.Node]) {
 	if p.kind(x) != syntax.KKeyValueExpr {
 		p.expr(x)
@@ -1373,8 +1262,6 @@ func element(p mut Printer, x dense.ID[syntax.Node]) {
 	p.expr(kv.Value)
 }
 
-// slice prints the indices of a slice expression with gofmt's blanks: around
-// the colons when more than one index is present and one is binary.
 func slice(p mut Printer, x dense.ID[syntax.Node], depth int) {
 	let s = syntax.SliceExprOf(p.P.Tree, x)
 	let mut indices = []dense.Opt[syntax.Node]{s.Low, s.High}
@@ -1409,13 +1296,8 @@ func slice(p mut Printer, x dense.ID[syntax.Node], depth int) {
 	}
 }
 
-// ---------------------------------------------------------------- binary expressions (go/printer's spacing)
-
-// opOf is the operator kind of a binary expression.
 func opOf(p mut Printer, x dense.ID[syntax.Node]) uint8 { syntax.TokKind(p.P, syntax.BinaryExprOf(p.P.Tree, x).Op) }
 
-// binary prints x with gofmt's blanks: an operator of a precedence at or
-// above the expression's cutoff is written without blanks (x*y + z).
 func binary(p mut Printer, x dense.ID[syntax.Node], depth int) {
 	let b = syntax.BinaryExprOf(p.P.Tree, x)
 	let op = syntax.TokKind(p.P, b.Op)
@@ -1438,8 +1320,6 @@ func binaryOperand(p mut Printer, x dense.ID[syntax.Node], depth int) {
 	p.expr1(x, depth)
 }
 
-// binaryBreaks reports whether the source breaks a line after an operator
-// of the binary expression x or its binary operands.
 func binaryBreaks(p mut Printer, x dense.ID[syntax.Node]) bool {
 	let b = syntax.BinaryExprOf(p.P.Tree, x)
 	if p.ln(p.start(b.Y)) > p.ln(p.tp(b.Op)) {
@@ -1469,9 +1349,6 @@ func diffPrec(p mut Printer, x dense.ID[syntax.Node], prec int) int {
 	0
 }
 
-// walkBinary is go/printer's walkBinary, memoised per node: cutoff asks it
-// for every operator of a chain, which would be quadratic in the chain's
-// length.
 func walkBinary(p mut Printer, e dense.ID[syntax.Node]) Walk {
 	let i = dense.Index(e)
 	if len(p.WalkedSet) == 0 {

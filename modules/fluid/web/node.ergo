@@ -5,36 +5,20 @@ import html
 import strconv
 import strings
 
-// SkinOf is a look's skin: the look and its classes, resolved now. Make skins once (a package
-// value), never per render: a render reads the class string. SkinOf is pure, so the fold
-// computes a constant look's skin at build time.
 func SkinOf(l look.Look) part.Skin { part.Skin{Look: l, Class: Classes(l)} }
 
-// SkinIn is SkinOf with the classes under names n.
 func SkinIn(n Names, l look.Look) part.Skin { part.Skin{Look: l, Class: Named(n, l)} }
 
-// ControlSkinIn is ControlSkin under names n.
 func ControlSkinIn(n Names, c look.Control) part.Control {
 	part.Control{Root: SkinIn(n, c.Root), Plate: SkinIn(n, c.Plate), Content: SkinIn(n, c.Content)}
 }
 
-// ControlSkin is a control look's skins: its box, plate and content row.
 func ControlSkin(c look.Control) part.Control {
 	part.Control{Root: SkinOf(c.Root), Plate: SkinOf(c.Plate), Content: SkinOf(c.Content)}
 }
 
-// Act is what pressing a control does in the page: go to a URL (the page of the next state), or
-// nothing the page acts on (a control a script or a form owns).
 type Act = Go{URL html.URL} | Inert{}
 
-// Node is the HTML of a part tree. act says what each signal a control sends does.
-//
-// A box is a div (a span when inline, h1 to h6 for a heading); a press is a button, or a link
-// when its signal goes somewhere; the role attribute is printed when the element's own role is
-// not the node's; states and relations are aria-* attributes (disabled on a native control),
-// the key is the id, and how the node takes focus is its tabindex. A box with a keyboard map
-// marks its scope (data-web-keys) and holds a hidden link per key the applier follows
-// (data-web-key). While a modal layer is shown, the branches beside it are inert.
 func Node[E, R](n part.Node[E], act func(e E) Act needs R) html.Node needs R { emit[E, R](n, false, act) }
 
 func emit[E, R](n part.Node[E], inert bool, act func(e E) Act needs R) html.Node needs R {
@@ -208,7 +192,6 @@ func emit[E, R](n part.Node[E], inert bool, act func(e E) Act needs R) html.Node
 	}
 }
 
-// emitKids appends kids' HTML to out; while one branch shows a modal layer, the others are inert.
 func emitKids[E, R](out []html.Child, kids []part.Node[E], act func(e E) Act needs R) []html.Child needs R {
 	let shown = part.Shown[E](kids)
 	let mut o = out
@@ -222,7 +205,6 @@ func classed(kids []html.Child, class string) []html.Child {
 	if class == "" { kids } else { kids.Append(html.Class(class)) }
 }
 
-// onlyAttrs is the attributes of children (an input takes no content).
 func onlyAttrs(kids []html.Child) []html.Attr {
 	let mut out = []html.Attr{}
 	for k in kids {
@@ -235,7 +217,6 @@ func onlyAttrs(kids []html.Child) []html.Attr {
 	out
 }
 
-// boxTag is the element of a box of role r.
 func boxTag(r part.Role, inline bool) string {
 	match r {
 	case part.Heading as h:
@@ -266,7 +247,6 @@ func element(tag string, kids []html.Child) html.Node {
 	}
 }
 
-// implicitOf is the role an element has when it states none.
 func implicitOf(tag string, _ bool) part.Role {
 	if len(tag) == 2 && tag[0] == 'h' {
 		return part.Heading{Level: int(tag[1]) - int('0')}
@@ -274,8 +254,6 @@ func implicitOf(tag string, _ bool) part.Role {
 	part.Generic
 }
 
-// semAttrs appends a node's role (when it is not the element's own), name, key, hidden flag,
-// focus mark, states and relations. A native control's disabled state is its own attribute.
 func semAttrs(kids []html.Child, s part.Sem, own part.Role, native bool) []html.Child {
 	let mut out = kids
 	if a11y.RoleName(s.Role) != a11y.RoleName(own) || (a11y.RoleName(s.Role) == "heading" && !sameHeading(s.Role, own)) {
@@ -326,8 +304,6 @@ func sameHeading(a part.Role, b part.Role) bool {
 	}
 }
 
-// reachAttrs is a box's tabindex: a tab stop (or a box said to reach natively) or the roving
-// set's stop is 0, another roving item -1.
 func reachAttrs(kids []html.Child, r part.Reach) []html.Child {
 	match r {
 	case part.Stop, part.Native:
@@ -362,7 +338,6 @@ func a11yHas(states []part.State, s part.State) bool {
 
 func numeral(f float64) string { strconv.FormatFloat(f, 'g', -1) }
 
-// nativeRole is r, or a native control's own role when r is generic.
 func nativeRole(r part.Role, own part.Role) part.Role {
 	match r {
 	case part.Generic:

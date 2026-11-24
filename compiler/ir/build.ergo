@@ -1,24 +1,7 @@
 import strconv
 
-// Builder writes an IR file's rows as the IR builder makes them (capstone
-// S4): a builder that has the typed program's facts calls Begin for each
-// function, Row for each node once its children are rows (children
-// first, as encoding/json's tree is written root first from them), List
-// for each list, and End; Finish gives the File that Write writes. Texts
-// are interned once per file (Text), files get their index in File.Files
-// the first time a position names them (FileOf), as the Go builder's pos
-// does.
-//
-// A Row's slot words are the kind's slots in order, each as ir.ergo's
-// encodings say: Text for a Str, the int32 for an Int, the int plus one
-// for an IntPtr, 0 or 1 for a Bool, PosAt (or 0 for a zero Pos) for a
-// position, a row id for a Node, List for Nodes, Strs and Ints, and 0 for
-// a nil one. The Builder checks what it can check without the tree (the
-// kind and the slot count); Write checks the rest.
 type Builder { file File, ids Map[string, uint32], files Map[string, uint32], fn Func, open bool }
 
-// NewBuilder is a builder of an IR file of version v, with no file, no
-// function and no text yet (Go's nil lists, written null).
 func NewBuilder(v int64) Builder {
 	Builder{
 		file:  File{V: v, Files: []string{}, FilesNil: true, Funcs: []Func{}, FuncsNil: true, Shared: []string{}, Strs: []string{""}},
@@ -39,7 +22,6 @@ func emptyFunc() Func {
 	}
 }
 
-// Text is the id of s in the file's texts, interned: 0 for "".
 func Text(b mut Builder, s string) uint32 {
 	match b.ids.Get(s) {
 	case Some[uint32] as id:
@@ -52,7 +34,6 @@ func Text(b mut Builder, s string) uint32 {
 	}
 }
 
-// FileOf is the index of path in File.Files, added the first time.
 func FileOf(b mut Builder, path string) uint32 {
 	match b.files.Get(path) {
 	case Some[uint32] as i:
@@ -66,18 +47,12 @@ func FileOf(b mut Builder, path string) uint32 {
 	}
 }
 
-// NoFiles makes the file's list of files empty rather than nil while it
-// names none: Go writes [] for it, not null.
 func NoFiles(b mut Builder) { b.file.FilesNil = false }
 
-// NoFuncs makes the file's list of functions empty rather than nil while
-// it has none.
 func NoFuncs(b mut Builder) { b.file.FuncsNil = false }
 
-// Share adds a shared declaration's text to the file.
 func Share(b mut Builder, s string) { b.file.Shared = b.file.Shared.Append(s) }
 
-// Begin starts a function: its rows follow, then End.
 func Begin(b mut Builder, name string, pos Pos, end Pos) fails Malformed {
 	if b.open {
 		return Malformed{At: len(b.file.Funcs), Why: "a function begun inside another"}
@@ -91,7 +66,6 @@ func Begin(b mut Builder, name string, pos Pos, end Pos) fails Malformed {
 	b.file.FuncsNil = false
 }
 
-// AddLocal adds a local to the function begun.
 func AddLocal(b mut Builder, name string, typ string, pos Pos) fails Malformed {
 	if !b.open {
 		return Malformed{At: len(b.file.Funcs), Why: "a local outside a function"}
@@ -100,15 +74,12 @@ func AddLocal(b mut Builder, name string, typ string, pos Pos) fails Malformed {
 	b.fn.Locals = b.fn.Locals.Append(l)
 }
 
-// PosAt is the slot word of a position: its offset in the extra pool.
 func PosAt(b mut Builder, p Pos) uint32 {
 	let q = uint32(len(b.fn.Body.Extra))
 	b.fn.Body.Extra = b.fn.Body.Extra.Append(p.File).Append(p.Line).Append(p.Col)
 	q
 }
 
-// List is the slot word of a list: the offset in the extra pool of its
-// length and its words (row ids, 0 for a nil element; text ids; int32s).
 func List(b mut Builder, words []uint32) uint32 {
 	let q = uint32(len(b.fn.Body.Extra))
 	b.fn.Body.Extra = b.fn.Body.Extra.Append(uint32(len(words)))
@@ -118,9 +89,6 @@ func List(b mut Builder, words []uint32) uint32 {
 	q
 }
 
-// Row adds a row of kind code c at position at, its slots' words in the
-// kind's order, and is its id. A code outside the table, or another count
-// of words than the kind's slots, is Malformed.
 func Row(b mut Builder, c uint8, at Pos, slots []uint32) uint32 fails Malformed {
 	let id = len(b.fn.Body.Kind) + 1
 	if !b.open {
@@ -156,8 +124,6 @@ func Row(b mut Builder, c uint8, at Pos, slots []uint32) uint32 fails Malformed 
 	uint32(id)
 }
 
-// End ends the function begun; roots is the List of its statements, or 0
-// for Go's nil body.
 func End(b mut Builder, roots uint32) fails Malformed {
 	if !b.open {
 		return Malformed{At: len(b.file.Funcs), Why: "an end outside a function"}
@@ -168,7 +134,6 @@ func End(b mut Builder, roots uint32) fails Malformed {
 	b.open = false
 }
 
-// Finish is the file built, or Malformed while a function is open.
 func Finish(b Builder) File fails Malformed {
 	if b.open {
 		return Malformed{At: len(b.file.Funcs), Why: "a function not ended"}
@@ -176,7 +141,6 @@ func Finish(b Builder) File fails Malformed {
 	b.file
 }
 
-// KindCode is the code of the kind named name of struct type class, or 0.
 func KindCode(class uint8, name string) uint8 {
 	let mut c = uint8(0)
 	for i in 1..len(kinds) {
@@ -187,9 +151,6 @@ func KindCode(class uint8, name string) uint8 {
 	c
 }
 
-// BuiltRowsAreWritten: a function of one statement of kind "def" whose
-// slots are a local and an expression row is written as Go writes it, and
-// the rows a builder adds are ids 1, 2, ... in order.
 law BuiltRowsAreWritten(local int32, line uint32) {
 	let mut b = NewBuilder(1)
 	let f = FileOf(&b, "a.ergo")

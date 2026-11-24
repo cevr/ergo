@@ -4,17 +4,8 @@ import slices
 import strconv
 import ui
 
-// Reply is a page with its status: what a site answers one of its typed
-// failures with.
 type Reply { Status int, Page html.Node }
 
-// Site is a site as Fetch serves it: its route map, its loader (Load:
-// what a route's page shows, with the site's typed failures F and the
-// capabilities N it reads), its view (View: a page as a document, pure),
-// its status table (Status: a failure's page and status) and its 404
-// page (NotFound, of the path asked), and its Assets (files served as
-// they are, beside the pages). Status is a function whose match over F
-// is exhaustive, so a failure variant with no page does not compile.
 type Site[R comparable, P, F, N] {
 	Routes   Routes[R],
 	Load     func(r R) P fails F needs N,
@@ -24,15 +15,6 @@ type Site[R comparable, P, F, N] {
 	Assets   []Asset,
 }
 
-// Fetch is site's answer to req. Routes.Parse reads req's path with its
-// query (http.EncodeQuery of req.Query), so a route's query state
-// reaches its loader. The path of an asset is the asset: its
-// bytes with its Content-Type for GET, the same with no body for HEAD,
-// and 405 for another method. A path that parses to no route is the
-// 404 page with status 404. GET of a route is its page, loaded and viewed,
-// with status 200, or the page and status Status gives the load's
-// failure. HEAD is GET's answer with no body. Any other method on a route
-// is 405 with Allow: GET, HEAD (RFC 9110, as std http.Match answers).
 func Fetch[R comparable, P, F, N](site Site[R, P, F, N], req http.Request) http.Response needs N {
 	for a in site.Assets {
 		if a.Path == req.Path {
@@ -55,7 +37,6 @@ func Fetch[R comparable, P, F, N](site Site[R, P, F, N], req http.Request) http.
 	}
 }
 
-// served is the answer to method for asset a.
 func served(method string, a Asset) http.Response {
 	if method != "GET" && method != "HEAD" {
 		return notAllowed()
@@ -64,13 +45,10 @@ func served(method string, a Asset) http.Response {
 	http.Response{Status: 200, Header: header, Body: if method == "HEAD" { "" } else { a.Body }}
 }
 
-// notAllowed is 405 with Allow: GET, HEAD and no body.
 func notAllowed() http.Response {
 	http.Response{Status: 405, Header: []http.Field{http.Field{Name: "Allow", Value: "GET, HEAD"}}, Body: ""}
 }
 
-// answer is page as an HTML response with status, its body left out for
-// a HEAD.
 func answer(method string, status int, page html.Node) http.Response {
 	let header = []http.Field{http.Field{Name: "Content-Type", Value: "text/html; charset=utf-8"}}
 	if method == "HEAD" {
@@ -79,14 +57,10 @@ func answer(method string, status int, page html.Node) http.Response {
 	http.Response{Status: status, Header: header, Body: html.Render(page)}
 }
 
-// Request is a request of method for path with no query, header or body,
-// as a test or a prerender asks a site; its raw path is path as given.
 func Request(method string, path string) http.Request {
 	http.Request{Method: method, Path: path, RawPath: path, Query: []http.Field{}, Header: []http.Field{}, Body: http.Buffered{Text: ""}}
 }
 
-// The laws' site: a home page and numbered items, where a negative item
-// is gone (status 410).
 type lawHome {}
 type lawItem { N int }
 type lawRoute = lawHome | lawItem
@@ -147,8 +121,6 @@ func lawSite() Site[lawRoute, string, lawGone] {
 	}
 }
 
-// lawPath is the place of r when known holds, and other otherwise: most
-// generated strings are no route's place.
 func lawPath(r lawRoute, other string, known bool) string {
 	if known {
 		return ui.Href(lawMap.Href(r))
@@ -156,8 +128,6 @@ func lawPath(r lawRoute, other string, known bool) string {
 	other
 }
 
-// HeadIsGetWithoutBody: HEAD of any path answers with GET's status and
-// header and no body.
 law HeadIsGetWithoutBody(r lawRoute, other string, known bool) {
 	let path = lawPath(r, other, known)
 	let get = Fetch(lawSite(), Request("GET", path))
@@ -165,8 +135,6 @@ law HeadIsGetWithoutBody(r lawRoute, other string, known bool) {
 	head.Status == get.Status && slices.Equal(head.Header, get.Header) && head.Body == ""
 }
 
-// UnknownPathIsNotFound: a path that parses to no route is the 404 page
-// with status 404, for every method, never a soft 404.
 law UnknownPathIsNotFound(path string, pick int) {
 	let methods = []string{"GET", "POST", "PUT", "DELETE"}
 	let method = methods[((pick%len(methods))+len(methods))%len(methods)]
@@ -179,8 +147,6 @@ law UnknownPathIsNotFound(path string, pick int) {
 	}
 }
 
-// OtherMethodIsNotAllowed: a method other than GET and HEAD on a route
-// is 405 with Allow: GET, HEAD and no body, and loads nothing.
 law OtherMethodIsNotAllowed(r lawRoute, pick int) {
 	let methods = []string{"POST", "PUT", "DELETE", "PATCH"}
 	let method = methods[((pick%len(methods))+len(methods))%len(methods)]
@@ -188,9 +154,6 @@ law OtherMethodIsNotAllowed(r lawRoute, pick int) {
 	res.Status == 405 && http.Header(res.Header, "Allow") == Some{"GET, HEAD"} && res.Body == ""
 }
 
-// KnownPathIsLoadThenView: GET of a route's place is its page, the view
-// of what the loader loads, with status 200, or, when the loader fails,
-// the page and status the status table gives the failure.
 law KnownPathIsLoadThenView(r lawRoute) {
 	let res = Fetch(lawSite(), Request("GET", lawPath(r, "", true)))
 	let want = lawLoad(r) catch {
@@ -201,12 +164,8 @@ law KnownPathIsLoadThenView(r lawRoute) {
 	res.Status == 200 && res.Body == html.Render(lawSite().View(want)) && http.Header(res.Header, "Content-Type") == Some{"text/html; charset=utf-8"}
 }
 
-// lawSheet is the laws' site's one asset.
 let lawSheet = Stylesheet("site.css", "p { color: red }")
 
-// AssetServedIsItsBytes: GET of an asset's place is its bytes with its
-// Content-Type and status 200, whatever its body; HEAD is the same with
-// no body; another method is 405.
 law AssetServedIsItsBytes(css string, pick int) {
 	let sheet = Stylesheet("a.css", css)
 	let site = Site[lawRoute, string, lawGone]{..lawSite(), Assets: []Asset{sheet}}

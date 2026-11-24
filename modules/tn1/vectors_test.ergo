@@ -1,15 +1,8 @@
-// The conformance vectors, checked against this engine. A change to the
-// engine that changes any finding, score, probability or model id breaks
-// this test; then either the change is a bug, or it is a new input version
-// and the vectors are written again (tn1 vectors, examples/tn1) and every
-// other engine follows.
-
 import embed
 import strings
 
 let Vectors = embedded[embed.FS]("testdata/vectors")
 
-// texts is the files of the vectors' folder dir ending in suffix.
 func texts(dir string, suffix string) []Named {
 	let names = Vectors.ReadDir("testdata/vectors/" + dir) catch {
 	case _:

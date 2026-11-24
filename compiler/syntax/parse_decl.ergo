@@ -1,7 +1,5 @@
 import utf8
 
-// ---------------------------------------------------------------- file and declarations
-
 func parseFile(p mut parser) {
 	for p.tk == Semicolon {
 		next(p)
@@ -45,8 +43,6 @@ func endDecl(p mut parser) {
 	}
 }
 
-// parseImportDecl parses `import [go] [alias] path`, one per line, the path
-// unquoted. The scanner lexes the alias and the path as PATH.
 func parseImportDecl(p mut parser) uint32 {
 	let doc = leadComment(p)
 	let imp = want(p, Import)
@@ -89,8 +85,6 @@ func unquotedPath(p mut parser) {
 	}
 }
 
-// isIdentifier reports whether s is a name: a letter or `_`, then letters,
-// digits and `_`, and not a keyword or reserved word.
 func isIdentifier(s string) bool {
 	if s == "" {
 		return false
@@ -123,8 +117,6 @@ func parseTypeDecl(p mut parser, doc uint32) uint32 {
 	} else {
 		spec = some(parseType(p, ctxDecl))
 		if atWhere(p) {
-			// The refinement's derived parse function and law are left out:
-			// the tree is the written one.
 			wherePos = someTok(p.i)
 			next(p)
 			wh = some(parseExpr(p))
@@ -148,8 +140,6 @@ func atImplements(p mut parser) bool { isWord(p, "implements") }
 
 func atWhere(p mut parser) bool { isWord(p, "where") }
 
-// atDerive reports the contextual word `derive` before an expression on
-// its line.
 func atDerive(p mut parser) bool {
 	if !isWord(p, "derive") {
 		return false
@@ -158,8 +148,6 @@ func atDerive(p mut parser) bool {
 	k == Ident || k == Int || k == Float || k == String || k == Rune || k == LParen || k == Not || k == Sub || k == Add
 }
 
-// parseDerive parses `derive E` after the name (and any type parameters)
-// of a type declaration (derive.go).
 func parseDerive(p mut parser, m int, doc uint32, typ int, name uint32, tparams uint32) uint32 {
 	let at = p.i
 	next(p)
@@ -186,11 +174,8 @@ func parseDerive(p mut parser, m int, doc uint32, typ int, name uint32, tparams 
 	mkTypeDecl(&p.t, m, doc, none, typ, name, tparams, spec, none, none, someTok(at), some(drv), none)
 }
 
-// isProviderPlan reports a direct call of the plan constructor Provider.
 func isProviderPlan(p mut parser, x uint32) bool { kindAt(p, x) == KCallExpr && identIs(p, fixed(p.t, x, 5, 0), "Provider") }
 
-// providerPlanWhy is why the plan `Provider(Of[S](), Of[F](), Of[N]())` of
-// a type is misshapen, or "" (derive.go's ProviderPlanOf).
 func providerPlanWhy(p mut parser, c uint32, tparams uint32, name uint32) string {
 	let shape = "Provider takes three Of plans: the capability, the field type and the type of no arguments"
 	if items(p.t, c, 5) != 3 {
@@ -231,7 +216,6 @@ func providerPlanWhy(p mut parser, c uint32, tparams uint32, name uint32) string
 	""
 }
 
-// identText is the name of the Ident row x.
 func identText(p mut parser, x uint32) string {
 	if kindAt(p, x) != KIdent {
 		return ""
@@ -239,9 +223,6 @@ func identText(p mut parser, x uint32) string {
 	lit(p, int(p.t.tok[int(x)]))
 }
 
-// parseTypeParams parses `[T ordered]`, `[A, B]`, `[K comparable, V]`,
-// `[T own]`, `[T own Counter]`, `[T lent Counter]` (for ergo fix) or
-// `[E any, K comparable]` with Go's grouping.
 func parseTypeParams(p mut parser) uint32 {
 	let open = want(p, LBrack)
 	let lm = mark(p.t)
@@ -255,8 +236,6 @@ func parseTypeParams(p mut parser) uint32 {
 				lentW = some(ty)
 				ty = parseTypeName(p, "a constraint")
 			}
-			// `own` marks the parameters a resource may bind, alone or
-			// before a constraint (types.md, Generics 9). It is a word.
 			let mut ownW = none
 			let mut tyW = some(ty)
 			if identIs(p, ty, "own") {
@@ -281,8 +260,6 @@ func parseTypeParams(p mut parser) uint32 {
 	if p.failed {
 		return noNode
 	}
-	// `any` ends a group of unconstrained parameters before a constrained
-	// group: `[E any, K comparable]`.
 	for j in lm..mark(p.t)-1 {
 		let f = p.t.stack[j]
 		let g = p.t.stack[j+1]
@@ -302,9 +279,6 @@ func parseTypeParams(p mut parser) uint32 {
 	mkFieldList(&p.t, lm, someTok(open), someTok(closing))
 }
 
-// members is what parseMembers found: the braces, and how many operations,
-// laws and type-set terms the members (on the stack) are, and the first of
-// them.
 type members {
 	lbrace    int,
 	rbrace    int,
@@ -322,11 +296,6 @@ let memberField = 0
 let memberOperation = 1
 let memberLaw = 2
 
-// parseMembers parses `{ Member, … }`, pushing the members. A body that
-// mixes fields with operations or laws is S108 at the first member of the
-// second kind. A member `f (A, B)` reads as an operation with two or more
-// unnamed parameters and no result, or as a field of a tuple type: when a
-// field is beside it the members are parsed again, it as the field.
 func parseMembers(p mut parser) members {
 	let lbrace = want(p, LBrace)
 	let saved = p.exprLev
@@ -363,10 +332,6 @@ func memberList(p mut parser, lbrace int) members {
 			}
 			r.laws = r.laws + 1
 		} else if p.tk == Test {
-			// `test H`: the harness member of an operation type, the
-			// function of its package a test whose body needs the type
-			// runs under (runtime.md, Tests: harnesses). A test row with no
-			// parameters and no body; it counts as a law for the mix rule.
 			kind = memberLaw
 			let testTok = want(p, Test)
 			let name = parseIdent(p)
@@ -377,11 +342,6 @@ func memberList(p mut parser, lbrace int) members {
 			}
 			r.laws = r.laws + 1
 		} else if typeSetStarts(p) && !(r.first == memberField && bareOneTerm(p)) {
-			// `~int | ~int64`: the type-set member of an operation type
-			// (types.md, Generics 2). It counts as an operation for the mix
-			// rule: a record has no type set. After fields, a lone bare
-			// name is the embedding the field branch refuses (S001), not a
-			// one-term type set.
 			kind = memberOperation
 			if r.terms > 0 {
 				errorAt(p, pos(p), 1, "an operation type has one type-set member; join the terms with |")
@@ -397,17 +357,13 @@ func memberList(p mut parser, lbrace int) members {
 			let mut own = none
 			let mut mutW = none
 			if p.tk == Mut {
-				mutW = someTok(p.i) // `mut Bump()`: the operation writes its receiver
+				mutW = someTok(p.i)
 				next(p)
 			} else if !opNameAt(p, 0) {
-				// `own Close()`: `own` before the name; `own[A](…)` is
-				// an operation named own.
 				own = someTok(p.i)
 				next(p)
 			}
 			pushW(&p.t, parseIdent(p))
-			// `Fold[A](…)`: the operation's own type parameters, the one
-			// item of its signature's row (GENERIC-OP).
 			let tps = if p.tk == LBrack { some(parseTypeParams(p)) } else { none }
 			let ft = parseSignatureWith(p, none, ctxMember, false, tps)
 			if tupleShaped(p, ft) && p.asFields {
@@ -430,8 +386,6 @@ func memberList(p mut parser, lbrace int) members {
 			kind = memberField
 			pushW(&p.t, parseFieldDecl(p, doc))
 		} else if p.tk == DotDot {
-			// `..R` includes the fields of the record R, or the operations
-			// of the operation type R: the other members decide.
 			let fm = mark(p.t)
 			let dots = p.i
 			next(p)
@@ -455,14 +409,6 @@ func memberList(p mut parser, lbrace int) members {
 	r
 }
 
-// typeSetStarts reports whether the member at the current token is a
-// type-set member (grammar.md, Declarations 4): it starts with `~`, or it
-// is a type name (`T` or `pkg.T`) followed by `|`, by the end of the
-// braces, or by a comma and then a member that cannot continue a field
-// group `a, b T`. A field group goes on with a name and then a type, so
-// after `T,` the member `Label() string` (an operation with no
-// parameters, or one with a result) starts a new member, while
-// `Y (A, B)`, a tuple field, continues the group.
 func typeSetStarts(p mut parser) bool {
 	if p.tk == Tilde {
 		return true
@@ -481,19 +427,16 @@ func typeSetStarts(p mut parser) bool {
 	if after != Comma {
 		return false
 	}
-	// `T, …`: a term when what follows cannot continue a name group.
 	let next = peek(p, i+1)
 	if next != Ident {
 		return next == Tilde || next == Law || next == DotDot || next == RBrace || next == Mut
 	}
 	if lit(p, p.i+i+1) == "own" && peek(p, i+2) == Ident && peek(p, i+3) == LParen {
-		return true // `own Close()`
+		return true
 	}
 	if peek(p, i+2) != LParen {
-		return false // `a, b int`
+		return false
 	}
-	// `T, Name(…)`: an operation unless the parentheses close with
-	// nothing after them that a result could start (a tuple field).
 	let mut depth = 0
 	let mut k = i + 2
 	for {
@@ -504,7 +447,7 @@ func typeSetStarts(p mut parser) bool {
 			depth = depth - 1
 			if depth == 0 {
 				if k == i+3 {
-					return true // `Name()`: a tuple has two or more elements
+					return true
 				}
 				let close = peek(p, k+1)
 				return !(close == Comma || close == RBrace || close == Semicolon || close == String)
@@ -517,8 +460,6 @@ func typeSetStarts(p mut parser) bool {
 	false
 }
 
-// bareOneTerm reports a type-set member that is one bare type name, with
-// no `~` and no `|`.
 func bareOneTerm(p mut parser) bool {
 	if p.tk != Ident {
 		return false
@@ -530,10 +471,6 @@ func bareOneTerm(p mut parser) bool {
 	peek(p, i) != Or
 }
 
-// parseTypeTerms parses `[~]T { | [~]T }`, the terms of a type-set member,
-// pushing one row per term: `~T` is a UnaryExpr of op `~` over T, a
-// bare term its type. The decoder gathers them into the operation type's
-// Terms. It is the number of terms.
 func parseTypeTerms(p mut parser) int {
 	let mut n = 0
 	for {
@@ -554,9 +491,6 @@ func parseTypeTerms(p mut parser) int {
 	n
 }
 
-// opAsField parses an operation `f (A, B)` as the field of the tuple type
-// of its parameters' types (its own word dropped, as parseMembers drops
-// it).
 func opAsField(p mut parser, doc uint32) uint32 {
 	let fm = mark(p.t)
 	if peek(p, 1) != LParen {
@@ -582,15 +516,11 @@ func opAsField(p mut parser, doc uint32) uint32 {
 	mkField(&p.t, fm, doc, some(tup), none, none, none, none, none, none, none, none, none)
 }
 
-// restore goes back to the token and tree of st (a backtrack).
 func restore(p mut parser, st state) {
 	backtrack(p, st.i)
 	rewind(&p.t, st.tree)
 }
 
-// tupleShaped reports whether an operation's signature also reads as a
-// tuple type: two or more unnamed parameters, no result, no failure row
-// and no capability row.
 func tupleShaped(p mut parser, ft uint32) bool {
 	if kindAt(p, ft) != KFuncType || fixed(p.t, ft, 7, 4) != none || fixed(p.t, ft, 7, 5) != none {
 		return false
@@ -608,23 +538,16 @@ func tupleShaped(p mut parser, ft uint32) bool {
 	true
 }
 
-// refuseSingleton refuses `(x,)` at its comma.
 func refuseSingleton(p mut parser) {
 	if p.tk == Comma && peek(p, 1) == RParen {
 		errorAt(p, pos(p), 1, "a tuple has two or more elements; drop the comma")
 	}
 }
 
-// opNameAt reports whether the token o after the current one names an
-// operation: an identifier followed by `(`, or by brackets that close
-// before a `(`, as in the generic operation `Fold[A](z A) A` (types.md,
-// Interface assignability, Generic operations).
 func opNameAt(p mut parser, o int) bool {
 	peek(p, o) == Ident && (peek(p, o+1) == LParen || peek(p, o+1) == LBrack && bracketsThenParen(p, o))
 }
 
-// bracketsThenParen reports whether the brackets that open at the token
-// o+1 after the current one close before a `(`.
 func bracketsThenParen(p mut parser, o int) bool {
 	if peek(p, o+2) != Ident {
 		return false
@@ -648,7 +571,6 @@ func bracketsThenParen(p mut parser, o int) bool {
 	false
 }
 
-// parseFieldDecl parses `name {, name} Type [string_lit]`.
 func parseFieldDecl(p mut parser, doc uint32) uint32 {
 	let fm = mark(p.t)
 	let mut last = p.i
@@ -678,10 +600,6 @@ func groupsName(k uint8) bool {
 	k == Comma || k == Ident || k == LBrack || k == Mul || k == Func || k == Escaping || k == LParen || k == Go
 }
 
-// parseMembersType parses the braced body of `type T { … }`: a record of
-// fields (StructType) or an operation type of operations, laws and a type
-// set (InterfaceType, its members one list: the includes, operations, laws
-// and type-set terms in their order).
 func parseMembersType(p mut parser) uint32 {
 	let m = mark(p.t)
 	let r = parseMembers(p)
@@ -692,7 +610,6 @@ func parseMembersType(p mut parser) uint32 {
 	row(&p.t, KStructType, uint32(0), fields, none)
 }
 
-// parseUnion parses `[ "|" ] Variant { "|" Variant }` after `=`.
 func parseUnion(p mut parser) uint32 {
 	let m = mark(p.t)
 	if p.tk == LParen {
@@ -715,7 +632,6 @@ func parseUnion(p mut parser) uint32 {
 	mkInterface(&p.t, m, none, none)
 }
 
-// parseVariant parses `TypeName [TypeArgs] [Members]`.
 func parseVariant(p mut parser) uint32 {
 	if !startsTypeName(p) {
 		expected(p, "a union variant is a type name, found ")
@@ -736,8 +652,6 @@ func parseVariant(p mut parser) uint32 {
 	let m = mark(p.t)
 	let mut targs = none
 	if x != name && kindAt(p, x) == KIndexExpr {
-		// The type arguments become the fields of a list: the IndexExpr
-		// row goes, its indices stay.
 		let lb = int(p.t.tok[int(x)])
 		let rb = int(fixed(p.t, x, 2, 1))
 		let n = items(p.t, x, 2)
@@ -762,8 +676,6 @@ func parseVariant(p mut parser) uint32 {
 	mkVariantSpec(&p.t, mark(p.t), name, targs, fields)
 }
 
-// parseMachineType parses `machine[S, E] { initial: x, step: f }`, with
-// optional after, work and exit entries, then the machine's laws.
 func parseMachineType(p mut parser) uint32 {
 	let mach = want(p, KwMachine)
 	let _ = want(p, LBrack)
@@ -838,10 +750,6 @@ func parseMachineType(p mut parser) uint32 {
 	mkMachine(&p.t, m, mach, stateT, signal, rbrack, rbrace)
 }
 
-// parseMachineLaw parses a law of a machine: a law as any law, or a
-// reachability law `law Name reaches V`, `law Name never reaches V` or
-// `law Name path [V1, V2, …]`, or an invariant law `law Name always p` or
-// `law Name sometimes p`.
 func parseMachineLaw(p mut parser, doc uint32) uint32 {
 	if peek(p, 1) != Ident || peek(p, 2) != Ident {
 		return parseLawDecl(p, doc, true)
@@ -925,13 +833,10 @@ func parseFunctionClaim(p mut parser) functionClaim {
 	functionClaim{Pos: keyword, Type: some(parseTypeName(p, "implements"))}
 }
 
-// isGoBuiltin reports Go's builtins an extern func may bind by name.
 func isGoBuiltin(s string) bool {
 	s == "append" || s == "len" || s == "cap" || s == "copy" || s == "clear" || s == "delete" || s == "min" || s == "max"
 }
 
-// splitAt is where a target splits into its import path and its last
-// name: the last `.` after the last `/`, or -1.
 func splitAt(target string) int {
 	let mut slash = -1
 	let mut i = len(target) - 1
@@ -968,9 +873,6 @@ func isRuntimeTarget(path string) bool {
 	path == runtimeModule || (len(path) > len(runtimeModule) && path[:len(runtimeModule)+1] == runtimeModule+"/")
 }
 
-// parseExternDecl parses `extern go path.F func Name [TypeParams] Sig`,
-// and the binding forms `extern go path.T type T Spec`, `extern go path.C
-// let C Type` and `extern go path.T.M func (r R) M Sig`.
 func parseExternDecl(p mut parser, doc uint32) uint32 {
 	let ext = want(p, Extern)
 	let goTok = want(p, Go)
@@ -1022,9 +924,6 @@ func parseExternDecl(p mut parser, doc uint32) uint32 {
 		let rest = targetPath(text)
 		let mpath = targetPath(rest)
 		let mtype = targetName(rest)
-		// The target is path.Type.Method, or path.Func of a Go function
-		// that takes the receiver first (S2-FILE-B): its rest has no type
-		// element.
 		let mut ok = mpath != "" && isIdentifier(mtype) && isIdentifier(name)
 		if mpath == "" {
 			ok = path != "" && isIdentifier(name)
@@ -1046,7 +945,6 @@ func parseExternDecl(p mut parser, doc uint32) uint32 {
 	mkFuncDecl(&p.t, mark(p.t), doc, some(spec), fn, recv, fname, tparams, ty, none, impl.Pos, impl.Type)
 }
 
-// parseTestDecl parses `test Name { … }` or `test Name(x T) { … }`.
 func parseTestDecl(p mut parser, doc uint32) uint32 {
 	let testTok = want(p, Test)
 	let name = parseIdent(p)
@@ -1061,16 +959,9 @@ func parseTestDecl(p mut parser, doc uint32) uint32 {
 	mkTestDecl(&p.t, mark(p.t), doc, testTok, name, params, some(body))
 }
 
-// parseLawDecl parses `law Name(params) { body }`, top-level (top) or a
-// member of an operation type, and the rewrite form `law L(params) [when
-// R() == C] { lhs } == { rhs }`, whose body holds the guard, lhs and rhs.
-// A top-level rewrite law (types.md, Laws 14; LAWFFI LF6a) takes no when
-// and holds one expression on each side; its rewrite word is 2, so the
-// Go tree reads it as LawDecl.Equation.
 func parseLawDecl(p mut parser, doc uint32, top bool) uint32 {
 	let lawTok = want(p, Law)
 	let name = parseIdent(p)
-	// Member laws and top-level rewrites have their own brackets.
 	let mut tparams = none
 	let tparamPos = pos(p)
 	if p.tk == LBrack {
@@ -1124,8 +1015,6 @@ func parseLawDecl(p mut parser, doc uint32, top bool) uint32 {
 	mkLawDecl(&p.t, mark(p.t), doc, lawTok, name, tparams, some(params), some(body), none, if top { uint32(2) } else { uint32(1) }, when, eq)
 }
 
-// oneSide refuses a side of a top-level rewrite law that is not one
-// expression statement.
 func oneSide(p mut parser, b uint32) {
 	let l = listAt(p.t, b, 0, items(p.t, b, 1))
 	if Len(l) == 1 && kindAt(p, wid(Item(p.t, l, 0))) == KExprStmt {
@@ -1134,8 +1023,6 @@ func oneSide(p mut parser, b uint32) {
 	errorAt(p, tpos(p, int(p.t.tok[int(b)])), 1, "a top-level rewrite law has one expression on each side: law L(x T) { f(g(x)) } == { x }")
 }
 
-// parseLetDecl parses `let [mut] Pattern {, Pattern} [Type] [= e]`. At
-// package level, `let Name = context …` is a named context (ContextDecl).
 func parseLetDecl(p mut parser, doc uint32, top bool) uint32 {
 	let letTok = want(p, Let)
 	let mut mutTok = none
@@ -1180,7 +1067,6 @@ func parseLetDecl(p mut parser, doc uint32, top bool) uint32 {
 			if p.failed {
 				return noNode
 			}
-			// The literal's parts move to the declaration, and its row goes.
 			let ctxTok = int(p.t.tok[int(w)])
 			let prov = fixed(p.t, w, 4, 0)
 			let fl = fixed(p.t, w, 4, 1)
@@ -1197,8 +1083,6 @@ func parseLetDecl(p mut parser, doc uint32, top bool) uint32 {
 	mkVarDecl(&p.t, mark(p.t), doc, none, letTok, mutTok, spec)
 }
 
-// parseLetPattern parses one pattern of a let. A name followed by a slice
-// or array type is the name.
 func parseLetPattern(p mut parser) uint32 {
 	if p.tk == Ident && opensCollection(p, 1) {
 		return parseIdent(p)

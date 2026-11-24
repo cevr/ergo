@@ -1,7 +1,3 @@
-// The record's word rule and its text form, for a host written in Ergo
-// (ergo.dev/tn1/ts). internal/sketch/lint/features states the same in
-// Go for Ergo's own parser; the vectors' records hold the two equal.
-
 import strconv
 import strings
 
@@ -14,9 +10,6 @@ func lowerByte(c byte) byte {
 	c
 }
 
-// Words appends the words of s: runs of ASCII letters, split where a
-// lower-case letter meets an upper-case one, lowercased, three letters or
-// more.
 func Words(dst []string, s string) []string {
 	let mut out = dst
 	let mut start = -1
@@ -39,8 +32,6 @@ func Words(dst []string, s string) []string {
 	out
 }
 
-// SketchOf is Sketch(Words([]string{}, s)), hashing each word's bytes as
-// it reads them: no word is made.
 func SketchOf(s string) uint64 {
 	let mut sk = uint64(0)
 	let mut start = -1
@@ -63,10 +54,6 @@ func SketchOf(s string) uint64 {
 	sk
 }
 
-// StopWords are the function words a net that reads `words stop` leaves
-// out of a comment's sketch (NARR-TS's list): prose narration ("Now we
-// loop over the values and add each one") shares only its content words
-// with the code under it.
 let StopWords = []string{
 	"the", "and", "for", "with", "into", "over", "from", "then", "that", "this", "these", "those",
 	"now", "first", "next", "after", "before", "each", "one", "all", "its", "our", "are", "was",
@@ -82,7 +69,6 @@ func stopWord(w string) bool {
 	false
 }
 
-// ContentSketchOf is the sketch of the words of s that are not StopWords.
 func ContentSketchOf(s string) uint64 {
 	let mut sk = uint64(0)
 	for w in Words([]string{}, s) {
@@ -93,7 +79,6 @@ func ContentSketchOf(s string) uint64 {
 	sk
 }
 
-// WordBit is a word's bit in a sketch: FNV-1a, 32 bits, modulo 64.
 func WordBit(w string) uint64 {
 	let mut h = uint32(2166136261)
 	for i in 0..len(w) {
@@ -102,7 +87,6 @@ func WordBit(w string) uint64 {
 	uint64(1) << uint64(h%64)
 }
 
-// Sketch is the set of the words' bits.
 func Sketch(words []string) uint64 {
 	let mut s = uint64(0)
 	for w in words {
@@ -113,9 +97,7 @@ func Sketch(words []string) uint64 {
 
 let digits = "0123456789abcdef"
 
-// hexOf is v in lower-case hexadecimal, at least width digits.
 func hexOf(v uint64, width int) string {
-	// n is the digits: v's own, at least width, at least one.
 	let mut n = 1
 	let mut x = v >> 4
 	for x != 0 {
@@ -181,11 +163,8 @@ func shapeName(s HandlerShape) string {
 	}
 }
 
-// EncodeRecord is the record's text form, as ParseRecord reads it.
 func EncodeRecord(f Features) string {
 	let mut b = strings.NewBuilder()
-	// A line is about 50 bytes and its comment, a node about 80: one
-	// growth for most records.
 	let mut size = 64 + 80*len(f.Nodes)
 	for l in f.Lines {
 		size += 50 + len(l.CommentText)
@@ -203,8 +182,6 @@ func EncodeRecord(f Features) string {
 		b.WriteString("F \(hexOf(x.NameWords, 16)) \(x.Decls) \(x.UsesInPackage) \(x.UsesOut) \(x.BestOtherPackageShare) \(x.FanIn) \(x.FanOut) \(x.ChurnTogether)\n")
 	}
 	for l in f.Lines {
-		// Piece by piece into the one builder: an interpolated line
-		// would be a string of its own per line.
 		b.WriteString("L ")
 		b.WriteString(lineKindName(l.Kind))
 		b.WriteByte(' ')
@@ -237,8 +214,6 @@ func EncodeRecord(f Features) string {
 	b.String()
 }
 
-// RecordRoundTrips: a record read from its text form writes the same
-// text (the encoder and ParseRecord agree on every field).
 law RecordRoundTrips(text string, depth int, words uint64) {
 	let src = "L comment \(depth & 7) 1f \(hexOf(words, 16)) \(hexOf(words>>3, 16)) // \(strings.ReplaceAll(text, "\n", " "))"
 	let r = ParseRecord(RecordHeader + "ts\n" + src + "\n") catch {
@@ -248,8 +223,6 @@ law RecordRoundTrips(text string, depth int, words uint64) {
 	EncodeRecord(r) == RecordHeader+"ts\n"+src+"\n"
 }
 
-// RecordRoundTrips3: a version 3 record (its P, F and wider N items) reads
-// back and writes the same text.
 law RecordRoundTrips3(a int, b int, c int, words uint64) {
 	let x = a & 1023
 	let y = b & 1023

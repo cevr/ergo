@@ -1,46 +1,14 @@
-// TN1, version 2: a small ternary network over the feature record. Every
-// value is an integer, so a result has the same bits on every host and in
-// every engine.
-//
-// The weights file (text, so a diff of it reads; # starts a comment line,
-// empty lines are skipped):
-//
-//	tn1 2 D F K H
-//	words stop              optional: the comment's word planes leave out
-//	                        StopWords (words.ergo), read from CommentText
-//	embed
-//	<256 rows of D trits, one per byte value>
-//	conv BIAS               F times, each followed by
-//	<K rows of D trits>
-//	hidden BIAS             H times, each followed by
-//	<4 rows of N trits: the lines i-1, i, i+1, i+2>
-//	out SCALE BIAS
-//	<1 row of H trits>
-//	skip SCALE
-//	<1 row of N trits>
-//
-// A trit is -, 0 or +. Sizes: 1 <= D <= 16, 0 <= F <= 48, 1 <= K <= 12,
-// 1 <= H <= 96; an integer is 16-bit. N = F + Planes is the width of a
-// line's features (Features in run.ergo).
-
 import hex
 import sha256
 import strconv
 import strings
 
-// Version is the input version these weights read: the feature record.
 let Version = 2
 
-// Planes is the number of a line's features that do not come from the
-// conv filters: 5 kinds, 4 depth steps, 9 starts, two 64-bit sketches.
 let Planes = 146
 
-// Budget is the most packed bytes a network may have.
 let Budget = 16384
 
-// Net is a network as its weights file states it. The conv filters are
-// kept folded with the embedding: table[(f*K + k)*256 + b] is filter f's
-// sum at tap k over byte b.
 type Net {
 	D          int,
 	F          int,
@@ -59,22 +27,12 @@ type Net {
 	packed     string,
 }
 
-// Inputs is N, the width of a line's features.
 func Inputs(n Net) int { n.F + Planes }
 
-// Packed is the canonical bytes of the weights: every trit in file order,
-// five to a byte (base 3, the first trit the lowest digit, -1 written as
-// 2), then the integers (the version, D, F, K, H, the conv biases, the
-// hidden biases, the out scale and bias, the skip scale, and 1 when the
-// file reads `words stop`) as two bytes each, little-endian. Its length is
-// what Budget counts; a file without `words stop` packs as before it.
 func Packed(n Net) string { n.packed }
 
-// ID is the hexadecimal SHA-256 of the packed bytes: the model's name in
-// a finding and in a vector.
 func ID(n Net) string { hex.Encode(sha256.Sum(n.packed)) }
 
-// cursor walks the weights file's lines that are not comments.
 type cursor { rows []string, lines []int, at int }
 
 func next(c mut cursor) string fails Malformed {
@@ -92,7 +50,6 @@ func here(c cursor) int {
 	c.lines[c.at-1]
 }
 
-// head reads a line of word and ints integers.
 func head(c mut cursor, word string, ints int) []int fails Malformed {
 	let row = try next(c)
 	let fs = strings.Fields(row)
@@ -113,7 +70,6 @@ func head(c mut cursor, word string, ints int) []int fails Malformed {
 	out
 }
 
-// row appends a row of want trits to into.
 func row(c mut cursor, want int, into []int) []int fails Malformed {
 	let text = try next(c)
 	if len(text) != want {
@@ -135,7 +91,6 @@ func row(c mut cursor, want int, into []int) []int fails Malformed {
 	out
 }
 
-// ParseNet reads a weights file.
 func ParseNet(text string) Net fails Malformed {
 	let mut c = cursor{rows: []string{}, lines: []int{}, at: 0}
 	let all = strings.Split(text, "\n")
@@ -240,7 +195,6 @@ func ParseNet(text string) Net fails Malformed {
 	}
 }
 
-// pack is the trits five to a byte, then each integer as two bytes.
 func pack(trits []int, ints []int) string {
 	let mut b = strings.NewBuilder()
 	let mut i = 0

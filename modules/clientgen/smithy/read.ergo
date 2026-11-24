@@ -1,19 +1,9 @@
-// Reading and writing the JSON AST. The text is read once by std json into
-// a json.Value, which keeps member order and repeated keys, and walked; a
-// trait id or shape type is matched by name here, once, never at a later
-// call. Write builds the json.Value back, so Read(Write(m)) == m.
-
 import json
 
 let valueCodec = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}
 
-// Unread is a key of a shape object the reader does not read (a mixin
-// list, a resource's properties), kept with its value: it is refused by
-// name (Refusals), never dropped.
 type Unread { Key string, Value json.Value }
 
-// Read is the model text writes. A text that is not JSON fails std json's
-// Malformed; JSON that is not a Smithy 2 JSON AST fails NotSmithy.
 func Read(text string) Model fails json.Malformed | NotSmithy {
 	let v = json.Decode(valueCodec, text) catch {
 	case json.Malformed as m:
@@ -45,7 +35,6 @@ func Read(text string) Model fails json.Malformed | NotSmithy {
 	Model{Version: version, Metadata: meta, Shapes: shapes}
 }
 
-// shapeKeys are the keys a shape of type t holds that the reader reads.
 func shapeKeys(t string) []string {
 	if t == "list" {
 		return []string{"type", "traits", "member"}
@@ -340,10 +329,6 @@ func str(v json.Value, path string) string fails NotSmithy {
 	}
 }
 
-// EveryTraitReadOrRefused: a model text whose shapes and members carry
-// trait ids drawn from the reader's vocabulary and from outside it reads
-// to a Model holding each of them once, in order: Known for an id of the
-// vocabulary, Refused for any other. No trait is dropped.
 law EveryTraitReadOrRefused(picks []int, shapes int) {
 	let pool = knownTraits.Concat([]string{"x.test#unread", "aws.protocols#httpChecksum", "smithy.api#examples"})
 	let n = ((shapes%6)+6)%6 + 1
@@ -389,8 +374,6 @@ func traitsText(ids []string) string {
 	t + "}"
 }
 
-// sortedIds is the ids of ts in order, each checked against the
-// vocabulary: an id read as the wrong one of Known and Refused is "!".
 func sortedIds(ts []Trait) []string {
 	let mut out = []string{}
 	for t in ts {
@@ -404,8 +387,6 @@ func sortedIds(ts []Trait) []string {
 	out
 }
 
-// WriteReadRoundTrips: a drawn model, with known and refused traits and
-// an unread key on its shapes, is the model Write's text reads to.
 law WriteReadRoundTrips(kinds []int, refs []int) {
 	let m = drawnModel(kinds, refs, true)
 	let back = Read(Write(m)) catch {
@@ -415,7 +396,6 @@ law WriteReadRoundTrips(kinds []int, refs []int) {
 	back == m
 }
 
-// Write is m as a JSON AST text: Read(Write(m)) == m (WriteReadRoundTrips).
 func Write(m Model) string {
 	let mut shapes = []json.Member{}
 	for s in m.Shapes {

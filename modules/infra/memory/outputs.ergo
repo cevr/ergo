@@ -1,18 +1,12 @@
-// The laws of the outputs (IA4): what infra writes, std config reads back;
-// and an apply writes them only once it ended.
-
 import config
 import fs
 import fstest
 import github.com/cevr/ergo/modules/infra
 
-// Sample is a stack's outputs: the kinds of field a program reads.
 type Sample { URL string, Port int, Dirs []string, Ready bool }
 
-// Path is where the laws write the outputs.
 let Path = "state/outputs.json"
 
-// readBack is the outputs at Path in disk, as std config reads them.
 func readBack(disk fstest.Memory) Option[Sample] {
 	let text = disk.ReadFile(Path) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
@@ -27,7 +21,6 @@ func readBack(disk fstest.Memory) Option[Sample] {
 	}
 }
 
-// newDisk is a memory file system with the outputs' directory.
 func newDisk() fstest.Memory {
 	let disk = fstest.NewMemory()
 	disk.MkdirAll("state") catch {
@@ -36,8 +29,6 @@ func newDisk() fstest.Memory {
 	disk
 }
 
-// OutputsRoundTrip: the outputs that WriteOutputs writes, std config
-// reads back as the same record.
 law OutputsRoundTrip(port int, dirs []int, ready bool) {
 	let mut names = []string{}
 	for d in dirs {
@@ -52,8 +43,6 @@ law OutputsRoundTrip(port int, dirs []int, ready bool) {
 	readBack(disk) == (Some[Sample]{Value: o})
 }
 
-// placed is the stack of want, and its outputs: the home directory and
-// the ids of the directories it ensured.
 func placed(want Want) Sample fails infra.Failed needs infra.Kind[DirProps, Dir] | infra.Kind[FileProps, File] {
 	try stack(want)
 	let mut dirs = []string{}
@@ -66,9 +55,6 @@ func placed(want Want) Sample fails infra.Failed needs infra.Kind[DirProps, Dir]
 	Sample{URL: "file://" + home, Port: len(dirs), Dirs: dirs, Ready: true}
 }
 
-// deploys applies the stack of want on w as runner r1 through
-// infra.Deploy, writing the outputs at Path in disk. It is whether the run
-// ended.
 func deploys(w World, want Want, disk fstest.Memory) bool {
 	let r = infra.NewPass(infra.Applying)
 	let dirs = infra.Engine[DirProps, Dir]{Kind: "dir", Driver: DirsIn(w.cloud), State: w.dirs, Pass: r}
@@ -82,7 +68,6 @@ func deploys(w World, want Want, disk fstest.Memory) bool {
 	}
 }
 
-// outputsOf is the outputs the stack of want gives.
 func outputsOf(want Want) Option[Sample] {
 	let w = newWorld()
 	let r = infra.NewPass(infra.Planning)
@@ -97,8 +82,6 @@ func outputsOf(want Want) Option[Sample] {
 	}
 }
 
-// writtenOf is the text WriteOutputs writes for the outputs of the stack of
-// want, on a disk of its own.
 func writtenOf(want Want) Option[string] {
 	let o = match outputsOf(want) {
 	case Some[Sample] as x:
@@ -118,12 +101,6 @@ func writtenOf(want Want) Option[string] {
 	Some[string]{Value: text}
 }
 
-// OutputsAfterTheApply: a first apply ends and writes its outputs; a
-// second apply, of the first stack less the objects drop names (so its
-// sweep has work), crashes at its k-th call to the cloud or a store, or
-// ends. The file then holds the second stack's outputs when the second
-// apply ended, and the first's when it crashed: an apply writes its
-// outputs only once it ended.
 law OutputsAfterTheApply(first int, drop int, crash int) {
 	let w = newWorld()
 	let disk = newDisk()

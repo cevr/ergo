@@ -1,5 +1,3 @@
-// Calls, composite literals and selectors.
-
 import compiler/check/bind
 import compiler/check/infer
 import compiler/check/store
@@ -22,7 +20,6 @@ func unparen(tr syntax.Tree, x dense.ID[syntax.Node]) dense.ID[syntax.Node] {
 	if syntax.KindOf(tr, x) == syntax.KParenExpr { unparen(tr, syntax.ParenExprOf(tr, x).X) } else { x }
 }
 
-// isCallSite is whether t is the prelude's CallSite.
 func isCallSite(s store.Store, k Pkg, t dense.ID[store.TKey]) bool {
 	if store.KindOfType(s, t) != store.KForeign {
 		return false
@@ -31,9 +28,6 @@ func isCallSite(s store.Store, k Pkg, t dense.ID[store.TKey]) bool {
 	f.Name == "CallSite" && f.Path == "prelude"
 }
 
-// sigParts is a signature's parameters, as many as a call of n arguments
-// passes (a final CallSite parameter the call leaves out is its site,
-// call.go siteless), and its result.
 func sigParts(s store.Store, k Pkg, sig dense.ID[store.TKey], n int) ([]dense.ID[store.TKey], dense.ID[store.TKey]) {
 	let ops = store.OperandsOf(s, sig)
 	let mut np = len(ops) - 3
@@ -43,19 +37,12 @@ func sigParts(s store.Store, k Pkg, sig dense.ID[store.TKey], n int) ([]dense.ID
 	(ops[0:np], ops[len(ops)-3])
 }
 
-// dropsSite is whether a call of n arguments leaves sig's final CallSite
-// out: the callee's type the Go checker records is then the signature
-// without it, which the pool does not build, so it is not recorded.
 func dropsSite(s store.Store, k Pkg, sig dense.ID[store.TKey], n int) bool {
 	let ops = store.OperandsOf(s, sig)
 	let np = len(ops) - 3
 	np > 0 && n == np-1 && isCallSite(s, k, ops[np-1])
 }
 
-// funcArg is whether a type argument is a function type: a parameter
-// written own T keeps its own mark in the Go checker's instance when T is
-// a function type, which the pool's signature, resolved with T a
-// parameter, no longer holds, so such an instance is not recorded.
 func funcArg(s store.Store, targs []dense.ID[store.TKey]) bool {
 	for a in targs {
 		if store.KindOfType(s, infer.Unmarked(s, a)) == store.KSig {
@@ -65,9 +52,6 @@ func funcArg(s store.Store, targs []dense.ID[store.TKey]) bool {
 	false
 }
 
-// hasWired is whether t holds wired[P]: an instance's wired[T] of a
-// concrete T is the codec rows of what T reaches (wirecall.go wireRow),
-// which this pass does not expand, so such a type is not recorded.
 func hasWired(s store.Store, t dense.ID[store.TKey]) bool {
 	let kind = store.KindOfType(s, t)
 	if kind == store.KWired || kind == store.KWiredNeeds {
@@ -81,19 +65,13 @@ func hasWired(s store.Store, t dense.ID[store.TKey]) bool {
 	false
 }
 
-// resultOf is a call's type from its signature's result: no value (the
-// empty tuple) when it has none, as the Go checker's NoValue.
 func resultOf(s store.Store, r dense.ID[store.TKey]) Option[dense.ID[store.TKey]] { some(r) }
 
-// derivesParse is whether the name x is a refined type's parse function's
-// (ParsePort, parsePort), which bind declares at the type's name: the
-// type's own name there is a conversion.
 func derivesParse(k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
 	let text = types.NameText(k.Parsed[t.file], x)
 	strings.HasPrefix(text, "Parse") || strings.HasPrefix(text, "parse")
 }
 
-// args types a call's arguments against params (Unsure past them).
 func args(s mut store.Store, k Pkg, t mut Typer, c syntax.CallExpr, params []dense.ID[store.TKey]) {
 	let tr = tree(k, t.file)
 	for i in 0..syntax.Len(c.Args) {
@@ -106,8 +84,6 @@ func args(s mut store.Store, k Pkg, t mut Typer, c syntax.CallExpr, params []den
 	}
 }
 
-// call types a call: to a function of the package by name (a generic one
-// through inference), or to a value of a function type.
 func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr) Option[dense.ID[store.TKey]] {
 	let tr = tree(k, t.file)
 	let n = syntax.Len(c.Args)
@@ -157,7 +133,6 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 			return some(store.TBasic(s, bUint64))
 		}
 	}
-	// The callee: a function of the package, or of an import (pkg.F).
 	let callee = if syntax.KindOf(tr, fun) == syntax.KIdent {
 		match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, fun)) {
 		case bind.Declared as d:
@@ -196,7 +171,6 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 			}
 		}
 		args(s, k, t, c, []dense.ID[store.TKey]{})
-		// A trailing block's body is walked; the call is not typed.
 		match dense.Unpack(c.Trailing) {
 		case Some[dense.ID[syntax.Node]] as b:
 			expr(s, k, t, b.Value, Unsure)
@@ -226,8 +200,6 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 	generic(s, k, t, x, c, fun, written, f, None)
 }
 
-// lenCall types len(a): an int, of a string, a slice, an array or a Map
-// (the builtin's callee has no type of its own).
 func lenCall(s mut store.Store, k Pkg, t mut Typer, a dense.ID[syntax.Node]) Option[dense.ID[store.TKey]] {
 	match expr(s, k, t, a, Free) {
 	case Some[dense.ID[store.TKey]] as at:
@@ -243,8 +215,6 @@ func lenCall(s mut store.Store, k Pkg, t mut Typer, a dense.ID[syntax.Node]) Opt
 	}
 }
 
-// valueCall types x.f(…) on a value x: a call of the field f when x's
-// type has one, else of the function f on x's type (methods.ergo).
 func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, fun dense.ID[syntax.Node], written []dense.ID[syntax.Node]) Option[dense.ID[store.TKey]] {
 	let tr = tree(k, t.file)
 	let n = syntax.Len(c.Args)
@@ -255,9 +225,6 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 		return None
 	}
 	let name = types.NameText(k.Parsed[t.file], se.Sel)
-	// A capability named as the receiver (Console.Println, io.Stdout.Print)
-	// is the operation type's value; anywhere else (a context's key) the
-	// name is no expression.
 	let xt = match opReceiver(s, k, t, unparen(tr, se.X)) {
 	case Some[dense.ID[store.TKey]] as o:
 		note(k, t, se.X, o.Value)
@@ -343,8 +310,6 @@ func roleOf(s mut store.Store, k Pkg, t Typer, recv dense.ID[store.TKey]) Option
 
 type RoleSelection { Member types.RoleMember, NeedsReceiver bool }
 
-// roleMember resolves both dot calls and member-law calls through the
-// same flattened nominal role. Only the bare spelling can lack a receiver.
 func roleMember(s mut store.Store, k Pkg, op dense.ID[store.TKey], name string, bare bool) Option[RoleSelection] {
 	match types.ReadRole(s, k.Ifaces, k.Foreign, k.Roles, op) {
 	case Some{Value: role}:
@@ -358,9 +323,6 @@ func roleMember(s mut store.Store, k Pkg, op dense.ID[store.TKey], name string, 
 	None
 }
 
-// shadowsMember is whether a local is nearer than the owner's operation
-// scope. The binder's directly declared operation is itself marked local;
-// only a field of an operation type can be that operation declaration.
 func shadowsMember(k Pkg, t Typer, name dense.ID[syntax.Node]) bool {
 	match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, name)) {
 	case bind.Declared as d:
@@ -452,11 +414,6 @@ func callMember(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], 
 	}
 }
 
-// generic infers a call's type arguments from its typed arguments, then
-// types its constant arguments with the instantiated parameters. A call
-// x.f(…) of a function on x's type passes recv, x's type, as the first
-// argument; the selector's type is then the instance without its first
-// parameter.
 func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, fun dense.ID[syntax.Node], written []dense.ID[syntax.Node], f Fn, recv Option[dense.ID[store.TKey]]) Option[dense.ID[store.TKey]] {
 	let tr = tree(k, t.file)
 	let n = syntax.Len(c.Args)
@@ -528,7 +485,6 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 	infer.End(&t.frame, frame)
 	match inferred {
 	case Some[[]dense.ID[store.TKey]] as targs:
-		// An import's function is named by its selector's name.
 		let named = match syntax.ViewOf(tr, fun) {
 		case syntax.SelectorExpr as se:
 			se.Sel
@@ -537,8 +493,6 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 		}
 		t.Insts = t.Insts.Append(Inst{At: pnode(k, t.file, named), Args: targs.Value, Fn: t.fn, Call: pnode(k, t.file, x), Callee: f})
 		let inst = store.TSubst(s, f.Sig, targs.Value)
-		// The callee records the instance: the name when inferred, the
-		// index expression when written.
 		if !dropsSite(*s, k, f.Sig, n+m) && !hasWired(*s, inst) && !funcArg(*s, targs.Value) {
 			let shown = if m == 1 { withoutFirst(s, inst) } else { inst }
 			note(k, t, if len(written) > 0 { unparen(tr, c.Fun) } else { fun }, shown)
@@ -546,8 +500,6 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 		for i in 0..n {
 			let a = syntax.Item(tr, c.Args, i)
 			if isConst(k, t.file, a) && i+m < len(params) {
-				// The substitution writes the pool, so it runs before the
-				// store is read: read after, the store is not copied.
 				let p = store.TSubst(s, params[i+m], targs.Value)
 				expr(s, k, t, a, Exactly{T: infer.Unmarked(*s, p)})
 			}
@@ -574,8 +526,6 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 	}
 }
 
-// recordOf is the record a type names, with its type arguments: a local
-// record, generic or not.
 func recordOf(s store.Store, k Pkg, ty dense.ID[store.TKey]) (int, []dense.ID[store.TKey]) {
 	let kind = store.KindOfType(s, ty)
 	if kind == store.KNamed {
@@ -591,7 +541,6 @@ func recordOf(s store.Store, k Pkg, ty dense.ID[store.TKey]) (int, []dense.ID[st
 }
 
 func fieldType(s mut store.Store, k Pkg, ty dense.ID[store.TKey], name string, at int) Option[dense.ID[store.TKey]] {
-	// A field of *T is T's (Go's selector dereferences).
 	if store.KindOfType(*s, ty) == store.KPointer {
 		return fieldType(s, k, store.OperandsOf(*s, ty)[0], name, at)
 	}
@@ -610,8 +559,6 @@ func fieldType(s mut store.Store, k Pkg, ty dense.ID[store.TKey], name string, a
 	None
 }
 
-// elided is the type of the bare generic name x where w expects a type
-// (types.Elided), or none.
 func elided(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w Want) Option[dense.ID[store.TKey]] {
 	match w {
 	case Exactly as e:
@@ -621,8 +568,6 @@ func elided(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w Want) 
 	}
 }
 
-// elidedIn is the type of the bare generic name x in the context ctx: a
-// literal's expected type or a pattern's subject.
 func elidedIn(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], ctx dense.ID[store.TKey]) Option[dense.ID[store.TKey]] {
 	let kd = syntax.KindOf(tree(k, t.file), x)
 	if kd != syntax.KIdent && kd != syntax.KSelectorExpr {
@@ -636,14 +581,8 @@ func elidedIn(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], ctx de
 	}
 }
 
-// BareLit is a generic literal written without its type arguments: the type
-// it names, and its elements' values with their fields' types in terms
-// of its type parameters.
 type BareLit { b types.Bare, values []dense.ID[syntax.Node], fields []dense.ID[store.TKey] }
 
-// inferable is the literal cl of the bare generic name tx when its
-// elements' values can bind its type arguments: each element keys a
-// field of the type by name. It types nothing.
 func inferable(s mut store.Store, k Pkg, t Typer, cl syntax.CompositeLit, tx dense.ID[syntax.Node]) Option[BareLit] {
 	let tr = tree(k, t.file)
 	let kd = syntax.KindOf(tr, tx)
@@ -672,8 +611,6 @@ func inferable(s mut store.Store, k Pkg, t Typer, cl syntax.CompositeLit, tx den
 	let mut fields = []dense.ID[store.TKey]{}
 	for i in 0..syntax.Len(cl.Elts) {
 		let el = syntax.Item(tr, cl.Elts, i)
-		// A keyed element names its field; a positional one is the
-		// field at its place.
 		let (name, value) = match syntax.ViewOf(tr, el) {
 		case syntax.KeyValueExpr as kv:
 			if syntax.KindOf(tr, kv.Key) != syntax.KIdent {
@@ -697,10 +634,6 @@ func inferable(s mut store.Store, k Pkg, t Typer, cl syntax.CompositeLit, tx den
 	Some{Value: BareLit{b: b, values: values, fields: fields}}
 }
 
-// inferred types the bare generic literal g where no expected type fixes
-// its type arguments: its values bind them as a call's arguments bind a
-// generic function's (infer.Infer; the Go checker's literal inference,
-// 196u rule 6). It types each value once, as generic does a call's.
 func inferred(s mut store.Store, k Pkg, t mut Typer, g BareLit) Option[dense.ID[store.TKey]] {
 	let base = len(k.Fns[t.fn].Params)
 	let mut rename = []dense.ID[store.TKey]{}
@@ -749,10 +682,6 @@ func inferred(s mut store.Store, k Pkg, t mut Typer, g BareLit) Option[dense.ID[
 	}
 }
 
-// composite types T{…}: T as written, or, for a generic record or
-// variant written without its type arguments, the type its expected type
-// fixes (types.Elided); a record's fields, a slice's elements and a map's
-// entries take their types.
 func composite(s mut store.Store, k Pkg, t mut Typer, cl syntax.CompositeLit, w Want) Option[dense.ID[store.TKey]] {
 	let tr = tree(k, t.file)
 	let p = k.Parsed[t.file]
@@ -771,8 +700,6 @@ func composite(s mut store.Store, k Pkg, t mut Typer, cl syntax.CompositeLit, w 
 			case Some{Value: e}:
 				some(e)
 			case None:
-				// Only where nothing is expected: an expectation the typer
-				// does not read (Unsure) would fix the arguments instead.
 				match w {
 				case Free:
 					match inferable(s, k, *t, cl, tx) {
@@ -816,8 +743,6 @@ func composite(s mut store.Store, k Pkg, t mut Typer, cl syntax.CompositeLit, w 
 					expr(s, k, t, e, Exactly{T: ops[len(ops)-1]})
 					done = true
 				} else {
-					// A record's values written in order take its fields'
-					// types (Some{v}).
 					match fieldType(s, k, rt.Value, "", i) {
 					case Some{Value: ft}:
 						expr(s, k, t, e, Exactly{T: infer.Unmarked(*s, ft)})
@@ -841,21 +766,16 @@ func composite(s mut store.Store, k Pkg, t mut Typer, cl syntax.CompositeLit, w 
 	ty
 }
 
-// unread records the value x of a literal of the record type ty when ty
-// is an outside import's, whose field types the typer cannot read.
 func unread(s store.Store, k Pkg, t mut Typer, ty dense.ID[store.TKey], x dense.ID[syntax.Node]) {
 	if outsideRec(s, k, ty) {
 		t.Outside = t.Outside.Append(pnode(k, t.file, x))
 	}
 }
 
-// selOf is the name of the selector x, or none when x is no selector.
 func selOf(tr syntax.Tree, x dense.ID[syntax.Node]) dense.Opt[syntax.Node] {
 	if syntax.KindOf(tr, x) == syntax.KSelectorExpr { dense.OptOf(syntax.SelectorExprOf(tr, x).Sel) } else { dense.NoID[syntax.Node]() }
 }
 
-// selector types x.F: a function of an import, or a field of a record of
-// the package or of an import.
 func selector(s mut store.Store, k Pkg, t mut Typer, se syntax.SelectorExpr) Option[dense.ID[store.TKey]] {
 	match importedFn(s, k, t, dense.OptOf(se.Sel)) {
 	case Some[Fn] as f:

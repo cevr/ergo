@@ -1,50 +1,6 @@
-// The feature record: what a host's parser knows about a source file, in
-// a form that does not depend on the host's language. It is version 2 of
-// TN1's input. Ergo's checker fills it (internal/sketch/lint/features);
-// a TypeScript host fills it from its own syntax tree. The engine reads
-// only the record, so one network can decide files of both languages,
-// and every engine (this one, a hand-written JavaScript one) is held to
-// the same conformance vectors (testdata/vectors).
-//
-// The text form, one record per file, one item per line:
-//
-//	tn1-record 2 LANGUAGE
-//	L KIND DEPTH STARTS COMMENT-WORDS CODE-WORDS COMMENT-TEXT
-//	N KIND OFFSET LENGTH LINE COLUMN NAME-WORDS PARAMS STATEMENTS MAX-DEPTH HANDLERS SHAPE
-//
-// Fields are separated by one space. A line kind is blank, code, comment,
-// doc or directive; STARTS is the hexadecimal bit set of the node kinds
-// that start on the line, in the order of StartNames; a word sketch and a
-// shape are 16 hexadecimal digits (64 bits, too wide for a JavaScript
-// number). COMMENT-TEXT is the rest of the line: the line's comment
-// bytes with the spaces and tabs at both ends removed, so it is never a
-// field of its own and may be empty. A node kind is function, type,
-// handler, test or module; HANDLERS is the handler shapes joined by
-// commas, or - for none.
-//
-// Version 3 (TN1-GRAPH-RECORD) adds what a file's place in its project's
-// graph says, all integers, and keeps every version 2 field:
-//
-//	tn1-record 3 LANGUAGE
-//	P NAME-WORDS FILES DECLS EXPORTED FAN-IN FAN-OUT INTERNAL-USES EXTERNAL-USES UP-EDGES DEPTH NEIGHBOUR-WORDS CHURN-TOGETHER
-//	F NAME-WORDS DECLS USES-IN-PACKAGE USES-OUT BEST-OTHER-PACKAGE-SHARE FAN-IN FAN-OUT CHURN-TOGETHER
-//	L ... (as version 2)
-//	N ... (as version 2) CALLERS-IN-PACKAGE CALLERS-OUT TOP-CALLER-PACKAGE-SHARE
-//
-// P is the file's package and F the file itself (at most one of each, P
-// before F, both before the L items). A share is in thousandths; a
-// NAME-WORDS or NEIGHBOUR-WORDS is a word sketch. A version 2 record
-// still parses, and is written again byte for byte.
-
 import strconv
 import strings
 
-// A Line's kind. A line with any code is Code, even with a comment after
-// the code. DocComment is a comment the host's syntax tree attaches to a
-// declaration or a member (an operation, a law, a field); Directive is a
-// tool's directive comment (ergo-lint-disable-next-line, //go:; in
-// TypeScript, ts/record.ergo's list: suppressions, a licence, nosemgrep,
-// a source map URL and the rest).
 type Blank {}
 type Code {}
 type CommentOnly {}
@@ -52,16 +8,8 @@ type DocComment {}
 type Directive {}
 type LineKind = Blank | Code | CommentOnly | DocComment | Directive
 
-// StartNames are the node kinds a line can start, in the bit order of
-// Line.Starts.
 let StartNames = []string{"function", "type", "branch", "loop", "handler", "return", "call", "assignment", "test"}
 
-// Line is one source line. Depth is the syntactic nesting depth of the
-// line's first byte that is not a space (the blocks around it), not its
-// indentation. CommentWords and CodeWords are 64-bit sets of word hashes
-// (the host's word rule: runs of ASCII letters split where a lower-case
-// letter meets an upper-case one, lowercased, three letters or more; bit
-// FNV-1a-32(word) mod 64).
 type Line {
 	Kind         LineKind,
 	Depth        int,
@@ -71,7 +19,6 @@ type Line {
 	CommentText  string,
 }
 
-// A Node's kind.
 type Function {}
 type Declared {}
 type Handler {}
@@ -79,7 +26,6 @@ type Test {}
 type Module {}
 type NodeKind = Function | Declared | Handler | Test | Module
 
-// A handler's shape: what one arm of a catch does with the failure.
 type Empty {}
 type YieldsLiteral {}
 type Rethrows {}
@@ -87,40 +33,23 @@ type Records {}
 type Translates {}
 type HandlerShape = Empty | YieldsLiteral | Rethrows | Records | Translates
 
-// Node is one declaration-sized node: a function, a type, a handler, a
-// test or the module. Its span is a byte offset and length and the
-// 1-based line and column of its first byte. Shape is a SimHash of the
-// node kinds of its body with the names erased, the clone signal.
 type Node {
-	Kind       NodeKind,
-	Offset     int,
-	Length     int,
-	Line       int,
-	Column     int,
-	NameWords  uint64,
-	Params     int,
-	Statements int,
-	MaxDepth   int,
-	Handlers   []HandlerShape,
-	Shape      uint64,
-	// Version 3: the uses of the node's name from the other files of its
-	// package and from other packages, and the share, in thousandths, of
-	// its outside callers that are in its top caller package (0 with no
-	// outside caller). A version 2 record holds 0.
+	Kind                  NodeKind,
+	Offset                int,
+	Length                int,
+	Line                  int,
+	Column                int,
+	NameWords             uint64,
+	Params                int,
+	Statements            int,
+	MaxDepth              int,
+	Handlers              []HandlerShape,
+	Shape                 uint64,
 	CallersInPackage      int,
 	CallersOut            int,
 	TopCallerPackageShare int,
 }
 
-// PackageItem is a version 3 record's P item: the file's package in its
-// project's import graph. NameWords is the sketch of the package's own
-// names (its directory and its files' base names), NeighbourWords that of
-// the packages it imports or that import it; FanIn and FanOut count
-// packages; InternalUses and ExternalUses are its files' uses of
-// declarations of its own package and of others; UpEdges the imports
-// that go up a declared layering; Depth the longest import chain below
-// it; ChurnTogether the commits that touched it with a neighbour, in
-// buckets (0 when the host reads no history).
 type PackageItem {
 	NameWords      uint64,
 	Files          int,
@@ -136,10 +65,6 @@ type PackageItem {
 	ChurnTogether  int,
 }
 
-// FileItem is a version 3 record's F item: the file in its project's
-// import graph. FanIn and FanOut count files; BestOtherPackageShare is
-// the share, in thousandths, of its uses that go to the one other package
-// it uses most (high: the file may belong there).
 type FileItem {
 	NameWords             uint64,
 	Decls                 int,
@@ -151,8 +76,6 @@ type FileItem {
 	ChurnTogether         int,
 }
 
-// Features is the record of one file. Version is its input version, 2 or
-// 3; Packages and Files hold at most one item each, and only in version 3.
 type Features {
 	Version  int,
 	Language string,
@@ -162,16 +85,11 @@ type Features {
 	Files    []FileItem,
 }
 
-// Malformed is a record or weights text that does not parse: the 1-based
-// line of the text and why.
 type Malformed { Line int, Reason string }
 
-// RecordHeader is the first line of a version 2 record, before its
-// language; RecordHeader3 that of a version 3 record.
 let RecordHeader = "tn1-record 2 "
 let RecordHeader3 = "tn1-record 3 "
 
-// ParseRecord reads the text form of a record, version 2 or 3.
 func ParseRecord(text string) Features fails Malformed {
 	let rows = strings.Split(text, "\n")
 	let mut version = 0
@@ -224,7 +142,6 @@ func ParseRecord(text string) Features fails Malformed {
 	}
 }
 
-// fields is row's fields after its item letter, want of them.
 func fields(row string, want int, item string, at int) []string fails Malformed {
 	let fs = strings.Split(row, " ")
 	if len(fs) != want+1 {
@@ -233,7 +150,6 @@ func fields(row string, want int, item string, at int) []string fails Malformed 
 	fs
 }
 
-// parsePackage reads a P item; at is its line in the record.
 func parsePackage(row string, at int) PackageItem fails Malformed {
 	let fs = try fields(row, 12, "a P", at)
 	PackageItem{
@@ -252,7 +168,6 @@ func parsePackage(row string, at int) PackageItem fails Malformed {
 	}
 }
 
-// parseFile reads an F item; at is its line in the record.
 func parseFile(row string, at int) FileItem fails Malformed {
 	let fs = try fields(row, 8, "an F", at)
 	FileItem{
@@ -267,7 +182,6 @@ func parseFile(row string, at int) FileItem fails Malformed {
 	}
 }
 
-// share is a count of thousandths, 0 to 1000.
 func share(s string, at int) int fails Malformed {
 	let n = try count(s, at)
 	if n > 1000 {
@@ -276,7 +190,6 @@ func share(s string, at int) int fails Malformed {
 	n
 }
 
-// parseLine reads an L item; at is its line in the record.
 func parseLine(row string, at int) Line fails Malformed {
 	let fs = strings.SplitN(row, " ", 7)
 	if len(fs) != 7 {
@@ -292,7 +205,6 @@ func parseLine(row string, at int) Line fails Malformed {
 	}
 }
 
-// parseNode reads an N item; at is its line in the record.
 func parseNode(row string, at int, version int) Node fails Malformed {
 	let fs = strings.Split(row, " ")
 	if version == 2 && len(fs) != 12 {
@@ -384,7 +296,6 @@ func handlerShape(name string, at int) HandlerShape fails Malformed {
 	}
 }
 
-// count is a decimal count, 0 or more.
 func count(s string, at int) int fails Malformed {
 	let n = strconv.Atoi(s) catch {
 	case strconv.Malformed, strconv.OutOfRange:
@@ -396,7 +307,6 @@ func count(s string, at int) int fails Malformed {
 	n
 }
 
-// hex64 is 1 to 16 hexadecimal digits, lower case.
 func hex64(s string, at int) uint64 fails Malformed {
 	if len(s) == 0 || len(s) > 16 {
 		return Malformed{Line: at, Reason: "\(strconv.Quote(s)) is not 1 to 16 hexadecimal digits"}

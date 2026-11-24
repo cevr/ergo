@@ -4,8 +4,6 @@ import compiler/ir
 import compiler/syntax
 import dense
 
-// borrowParamBase is the admitted pointee of a checked mut parameter.
-// Frame naming still decides whether the pointee can be a Go receiver.
 func borrowParamBase(st fnb, t dense.ID[store.TKey]) Option[dense.ID[store.TKey]] {
 	if store.KindOfType(st.s, t) != store.KPointer {
 		return None
@@ -29,9 +27,6 @@ func borrowParamGo(st fnb, t dense.ID[store.TKey]) string {
 	}
 }
 
-// Unit uses the ordinary row-free frame whenever a proven borrow enters
-// and no formal is taken. CONTROL still validates the entire body before
-// Begin; an address or value use it cannot lower stops the function.
 func controlUnitAdmitted(st fnb, f expr.Fn, _ dense.ID[syntax.Node]) bool {
 	let ops = store.OperandsOf(st.s, f.Sig)
 	let formals = len(f.Names)
@@ -48,10 +43,6 @@ func controlUnitAdmitted(st fnb, f expr.Fn, _ dense.ID[syntax.Node]) bool {
 	borrowed
 }
 
-// fixedBorrowField is a checked path of selectors or a dereference
-// through one fixed formal slot. The plan retains the leaf's syntax id:
-// positions and Go member spellings are read from the same path at
-// emission, without allocating a second node for each step.
 type fixedBorrowField { slot int, leaf dense.ID[syntax.Node], t dense.ID[store.TKey] }
 
 func planBorrowField(st fnb, x dense.ID[syntax.Node], formals int) fixedBorrowField fails Unported {
@@ -109,8 +100,6 @@ func borrowPath(st fnb, x dense.ID[syntax.Node], formals int) int fails Unported
 	}
 }
 
-// Read only scalar endpoints: the oracle has no aggregate copy, held
-// temporary, or field-hoist decision for these paths through a pointer.
 func fixedBorrowScalar(st fnb, x dense.ID[syntax.Node]) Option[fixedBorrowField] {
 	if st.frame.env >= 0 || st.frame.fallible != None {
 		return None
@@ -127,9 +116,6 @@ func fixedBorrowScalar(st fnb, x dense.ID[syntax.Node]) Option[fixedBorrowField]
 
 type borrowWrite { place fixedBorrowField, at int, op string, round string }
 
-// planBorrowWrite checks the store's proof domain in addition to
-// CONTROL's ordinary RHS check. An admitted RHS has no operand prelude,
-// so the oracle has no old-value temp or address operands to fix.
 func planBorrowWrite(st fnb, node dense.ID[syntax.Node], a syntax.AssignStmt, formals int) borrowWrite fails Unported {
 	let place = try planBorrowField(st, a.Lhs, formals)
 	let gt = basicGo(st, place.t)
@@ -184,8 +170,6 @@ func emitBorrowWrite(st fnb, b mut ir.Builder, w borrowWrite, rhs dense.ID[synta
 	try ir.Row(b, ir.KindCode(ir.TStmt, "store"), pos(st, w.at), []uint32{to, ir.Text(b, w.op), x})
 }
 
-// borrowInvoke is a resolved unit method on a fixed record field. CALLS
-// proves the target and the absence of call transforms before storing it.
 type borrowInvoke { recv fixedBorrowField, recvAt int, callAt int, name string }
 
 func emitBorrowInvoke(st fnb, b mut ir.Builder, call borrowInvoke) uint32 fails ir.Malformed {

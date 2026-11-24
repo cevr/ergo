@@ -1,31 +1,11 @@
-// The command line of a stack (IA3). A program's cmd/<name>-infra/main.ergo
-// binds its stack to the engines of a pass and calls infra.Run:
-//
-//	plan    [-stage S] [-json] [-refresh]   the changes an apply would make
-//	apply   [-stage S] [-json] -yes          make them, then write the outputs
-//	destroy [-stage S] [-json] -yes          delete every object, newest first
-//	state   [-stage S] [-json]               the rows and the lock
-//	unlock  [-stage S] HOLDER                break the lock HOLDER holds
-//
-// Exit status: 0 done, 1 a run failed (the lock stays held when it was an
-// apply), 2 a command line infra cannot read or an apply or destroy
-// without -yes, 3 the stage's lock is held by another.
-
 import flag
 import fs
 import json
 import os
 import strings
 
-// Bound is a stack bound to the engines of one pass: the engines (for the
-// lock's order and the sweep) and the stack, which runs with them as its
-// kinds' providers.
 type Bound[O wire] { Engines []Sweeper, Stack func() O fails Failed }
 
-// Deployment is what Run deploys: the program's name, who takes the lock
-// unless -holder says, the lock of a stage, Bind (the stack of a stage
-// over the engines of a pass, which only main chooses), where the outputs
-// of a stage are written, and through what.
 type Deployment[O wire] {
 	Name    string,
 	Holder  string,
@@ -35,15 +15,10 @@ type Deployment[O wire] {
 	Outputs func(stage string) string,
 }
 
-// CommandStatus is an exit status an infra command can produce.
 type CommandStatus int where 0 <= it && it <= 3
 
-// Output is what Exec prints: Out to standard output, Err to standard
-// error, and the exit status.
 type Output { Out string, Err string, Code CommandStatus }
 
-// CommandStatusKeepsNumber checks the raw admission boundary: only the
-// documented exit codes are accepted and an accepted code is unchanged.
 law CommandStatusKeepsNumber(raw int) {
 	for n in -1..5 {
 		if !keepsStatus(n) {
@@ -62,26 +37,20 @@ func keepsStatus(raw int) bool {
 	accepted && int(status) == raw
 }
 
-// Order is a command line Exec reads.
 type Order = PlanOrder{Stage string, JSON bool, Refresh bool} | ApplyOrder{Stage string, JSON bool, Yes bool, Holder string} | DestroyOrder{Stage string, JSON bool, Yes bool, Holder string} | StateOrder{Stage string, JSON bool} | UnlockOrder{Stage string, Holder string}
 
-// StepReport is a step in the JSON of plan, apply and destroy.
 type StepReport { Kind string, ID string, Change string }
 
-// Report is the JSON of plan, apply and destroy.
 type Report { Stage string, Steps []StepReport }
 
-// RowReport is a row in the JSON of state.
 type RowReport { Kind string, ID string, Status string, Seq int }
 
-// StateReport is the JSON of state: Holder is "" when the lock is free.
 type StateReport { Stage string, Holder string, Rows []RowReport }
 
 func leaf(name string, usage string, flags []flag.Flag, args []flag.ArgSpec, build own func(v flag.Values) Order fails flag.Failure) flag.Command[Order] {
 	flag.Command[Order]{Name: name, Usage: usage, Set: flag.Set{Name: name, Usage: usage, Flags: flags, Args: args}, Build: build, Commands: []flag.Command[Order]{}}
 }
 
-// Commands are infra's commands; holder is -holder's default.
 func Commands(holder string) []flag.Command[Order] {
 	let stage = flag.String("stage", "dev", "the stage: a name in the state's key and an argument of the stack")
 	let asJSON = flag.Bool("json", false, "print JSON")
@@ -114,7 +83,6 @@ func Commands(holder string) []flag.Command[Order] {
 	}
 }
 
-// Word is the word of a change in the text of a plan.
 func Word(c Change) string {
 	match c {
 	case Create:
@@ -132,7 +100,6 @@ func Word(c Change) string {
 	}
 }
 
-// count is "no changes", "1 change" or "n changes".
 func count(n int) string {
 	if n == 0 {
 		"no changes"
@@ -143,8 +110,6 @@ func count(n int) string {
 	}
 }
 
-// told is the Output of steps: a line per step and the last line, or
-// their JSON.
 func told(asJSON bool, stage string, steps []Step, last string) Output {
 	if asJSON {
 		let mut out = []StepReport{}
@@ -160,16 +125,12 @@ func told(asJSON bool, stage string, steps []Step, last string) Output {
 	Output{Out: text + last + "\n", Err: "", Code: 0}
 }
 
-// refused is the Output of a failed run of name.
 func refused(name string, why string, code CommandStatus) Output { Output{Out: "", Err: name + ": " + why + "\n", Code: code} }
 
-// held is the Output of a lock another holds.
 func held(name string, stage string, h Held) Output {
 	refused(name, "the lock of stage \(stage) is held by \(h.Holder): another run is on, or it crashed; once it is gone, run `\(name) unlock -stage \(stage) \(h.Holder)`", 3)
 }
 
-// deploy runs d's stack at stage in pass as holder: None when it ended,
-// else the Output of its failure.
 func deploy[O wire](d Deployment[O], stage string, pass Pass, holder string) Option[Output] needs wired[O] {
 	let b = d.Bind(stage, pass)
 	let path = d.Outputs(stage)
@@ -190,8 +151,6 @@ func deploy[O wire](d Deployment[O], stage string, pass Pass, holder string) Opt
 	None
 }
 
-// Exec reads args as a command of d's stack, runs it, and is what to
-// print.
 func Exec[O wire](d Deployment[O], args []string) Output needs wired[O] {
 	let order = flag.ParseCommand(d.Name, "\(d.Name) plans, applies and destroys its stack", Commands(d.Holder), args) catch {
 	case flag.Help as h:
@@ -235,8 +194,6 @@ func Exec[O wire](d Deployment[O], args []string) Output needs wired[O] {
 		case Failed as f:
 			return refused(d.Name, "\(f.ID): \(f.Reason); the lock stays held by \(x.Holder): destroy again to resume", 1)
 		}
-		// The outputs name objects that are gone: a client must not find
-		// them (PX7).
 		let path = d.Outputs(x.Stage)
 		d.Writes.Remove(path) catch {
 		case fs.NotFound:
@@ -261,7 +218,6 @@ func Exec[O wire](d Deployment[O], args []string) Output needs wired[O] {
 	}
 }
 
-// statusWord is the word of a row's status.
 func statusWord(s Status) string {
 	match s {
 	case Creating:
@@ -273,7 +229,6 @@ func statusWord(s Status) string {
 	}
 }
 
-// shown is the Output of state: the rows of every engine, then the lock.
 func shown[O wire](d Deployment[O], s StateOrder) Output {
 	let b = d.Bind(s.Stage, NewPass(Planning))
 	let holder = match d.Lock(s.Stage).Holder() {
@@ -306,9 +261,6 @@ func shown[O wire](d Deployment[O], s StateOrder) Output {
 	Output{Out: text, Err: "", Code: 0}
 }
 
-// Run is a stack's command line: it runs Exec on args (the arguments
-// after the program's name), prints its output, and fails os.Exit with
-// its status.
 func Run[O wire](d Deployment[O], args []string) fails os.Exit needs Console | wired[O] {
 	let o = Exec(d, args)
 	if o.Out != "" {

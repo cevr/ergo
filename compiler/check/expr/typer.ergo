@@ -1,9 +1,3 @@
-// The typer: a walk of each function body in source order, after the Go
-// checker's expr.go, stmt.go and call.go, for the forms it covers (see the
-// package comment). A local's type is set at its declaration and read at
-// each use through bind's resolution; a constant takes its type from its
-// context (Want).
-
 import compiler/check/bind
 import compiler/check/infer
 import compiler/check/store
@@ -12,63 +6,32 @@ import compiler/syntax
 import dense
 import slices
 
-// Want is what an expression's context tells it: nothing (a constant
-// takes its default type), a type it is assigned to (a constant of a
-// matching basic kind takes it), or a context the typer does not read (a
-// constant's type is unknown there, so it is not recorded).
 type Want = Free | Exactly | Unsure
 
-// Free is a context that converts nothing.
 type Free {}
 
-// Exactly is a context that assigns to T.
 type Exactly { T dense.ID[store.TKey] }
 
-// Unsure is a context the typer does not read.
 type Unsure {}
 
-// Entry is one typed expression: its node, its type and the function it
-// is in (whose bracket parameters its type may name), -1 for a package
-// let's value.
 type Entry { At dense.ID[store.PNode], T dense.ID[store.TKey], Fn int }
 
-// Inst is one inferred call to a generic function: the callee's name
-// node, its type arguments and the calling function; the call, and the
-// callee (whose own marks the call reads: types.md, Generics 9).
 type Inst { At dense.ID[store.PNode], Args []dense.ID[store.TKey], Fn int, Call dense.ID[store.PNode], Callee Fn }
 
-// CallTo is one call whose callee is a function the typer resolved: of the
-// package or of an import by name, or x.f(…) of a function f on x's type
-// (Recv: x is its first argument, the Go checker's Call.Recv).
 type CallTo { Call dense.ID[store.PNode], Callee Fn, Recv bool }
 
-// Diag is a type error the typer found: the expression at At, in the
-// function Fn, has a basic type, or is a constant of a basic kind, that is
-// not the basic type its context assigns it to (types.md, Assignability;
-// the Go checker's S108). The typer reports only what it is sure of: an
-// expression it leaves untyped, or a context of another type, is no
-// diagnostic (S3d5).
 type Diag { At dense.ID[store.PNode], Fn int }
 
-// SelfInference is a call which left a re-applied receiver unbound.
 type SelfInference { File int, At dense.ID[syntax.Node], Param string, Example string }
 
-// BareSelfCall is an operation of a constraint-only law called without a receiver.
 type BareSelfCall { File int, At dense.ID[syntax.Node], Name string }
 
-// CapCall is a call of an operation on the capability T named as the
-// call's receiver.
 type CapCall { Call dense.ID[store.PNode], T dense.ID[store.TKey] }
 
-// LitRows is the error and capability rows of the function literal at
-// At, each none when the literal infers it.
 type LitRows { At dense.ID[store.PNode], Errs Option[dense.ID[store.TKey]], Uses Option[dense.ID[store.TKey]] }
 
-// DecodeRow is a call decode[T](r) with its row, what T's wire form may
-// fail (wire.ergo; the Go checker's wireRow).
 type DecodeRow { Call dense.ID[store.PNode], Errs []dense.ID[store.TKey] }
 
-// Typer is the walk's state and result.
 type Typer {
 	Entries       []Entry,
 	Diags         []Diag,
@@ -76,74 +39,40 @@ type Typer {
 	BareSelfCalls []BareSelfCall,
 	Insts         []Inst,
 	Calls         []CallTo,
-	// Caps is each call of an operation on a capability named as its
-	// receiver (Console.Println, io.Stdout.Print), with the operation type
-	// it charges (compiler/check/rows; the Go checker's modeCapFn).
-	Caps []CapCall,
-	// Lits is each function literal whose signature resolves, with the
-	// rows its body is checked against: the ones it writes, else its
-	// context's function type's when closed; none for a row it infers
-	// (compiler/check/rows; the Go checker's funcLit).
-	Lits []LitRows,
-	// Decodes is each decode[T](r) whose row this typer reads: a T whose
-	// wire form reaches only the package's records, unions, refined types
-	// and by-name pairs, Go's basic types, slices, maps and tuples
-	// (compiler/check/rows).
-	Decodes []DecodeRow,
-	// Outside is the values of a record literal of an import outside the
-	// run (outsideRec), whose fields' types the typer cannot read: they
-	// are typed with no expected type.
-	Outside []dense.ID[store.PNode],
-	defs    dense.Col[store.PNode, dense.Opt[store.TKey]],
-	// lets is the package's lets, typed in use order (letState: 0 not
-	// yet, 1 being typed, 2 typed); letAt maps a let's name row to it.
-	lets     []pkgLet,
-	letState []int,
-	letAt    Map[int, int],
-	frame    infer.Frame,
-	file     int,
-	fn       int,
-	res      Option[dense.ID[store.TKey]],
-	// boolT is bool, interned once per check.
-	boolT dense.ID[store.TKey],
-	steps int,
-	// typed counts the expressions typed; record is whether each is also
-	// kept in Entries (Check) or only counted (CheckFused).
-	typed  int,
-	record bool,
-	// reserved is the room the package-sized tables were given: entries
-	// and locals (one per row each), and instances (one per call).
-	reserved int,
+	Caps          []CapCall,
+	Lits          []LitRows,
+	Decodes       []DecodeRow,
+	Outside       []dense.ID[store.PNode],
+	defs          dense.Col[store.PNode, dense.Opt[store.TKey]],
+	lets          []pkgLet,
+	letState      []int,
+	letAt         Map[int, int],
+	frame         infer.Frame,
+	file          int,
+	fn            int,
+	res           Option[dense.ID[store.TKey]],
+	boolT         dense.ID[store.TKey],
+	steps         int,
+	typed         int,
+	record        bool,
+	reserved      int,
 }
 
-// DefType is the type the typer gave the local or parameter declared at
-// the name node at, none when it gave it none.
 func DefType(t Typer, at dense.ID[store.PNode]) Option[dense.ID[store.TKey]] {
 	if dense.In(t.defs, at) { dense.Unpack(dense.Of(t.defs, at)) } else { None }
 }
 
-// Steps is the typer's work: one step per expression typed and per
-// declaration looked up (the counted guard's counter).
 func Steps(t Typer) int { t.steps }
 
-// Typed is the count of expressions typed: Entries' length when Check
-// keeps them.
 func Typed(t Typer) int { t.typed }
 
-// Reserved is the count of slots Check gives its package-sized tables
-// (Entries and the locals one per row, Insts one per call): the byte
-// guard counts it apart, since its bytes are the package's, not a
-// function's (S3d3).
 func Reserved(t Typer) int { t.reserved }
 
-// fnOf is the index in k.Fns of the function declared at the package node
-// at, -1 when none is.
 func fnOf(k Pkg, t mut Typer, at dense.ID[store.PNode]) int {
 	t.steps = t.steps + 1
 	FnAt(k, at)
 }
 
-// The basic ordinals of types.BasicName.
 let bBool = 1
 let bString = 2
 let bInt = 3
@@ -158,8 +87,6 @@ func some(t dense.ID[store.TKey]) Option[dense.ID[store.TKey]] { Some[dense.ID[s
 
 func tree(k Pkg, file int) syntax.Tree { k.Parsed[file].Tree }
 
-// pnode is the package row of node x of file (a file index, not the
-// Typer, so a read copies no Typer).
 func pnode(k Pkg, file int, x dense.ID[syntax.Node]) dense.ID[store.PNode] { bind.PNodeOf(k.Ps, file, x) }
 
 func note(k Pkg, t mut Typer, x dense.ID[syntax.Node], ty dense.ID[store.TKey]) {
@@ -169,23 +96,14 @@ func note(k Pkg, t mut Typer, x dense.ID[syntax.Node], ty dense.ID[store.TKey]) 
 	}
 }
 
-// basic is ty's basic ordinal, -1 for a type that is no basic (read
-// through the pointer: the store is not copied).
 func basic(s mut store.Store, ty dense.ID[store.TKey]) int { store.BasicOrdinal(s, ty) }
 
-// Check types every function body of k, keeping each typed expression in
-// Entries.
 func Check(s mut store.Store, k Pkg) Typer { checkAll(s, k, true) }
 
-// FusedWalkTypesAsCheck: the fused walk keeps no Entries table and types
-// what Check types, with its instances and type errors (S3d5).
 law FusedWalkTypesAsCheck(n int) {
 	fusedShape(1 + ((n%3)+3)%3)
 }
 
-// fusedShape types the package of m shaped functions both ways: Check's
-// entries, instances and type errors, and CheckFused's count, instances
-// and type errors.
 func fusedShape(m int) bool {
 	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(shaped(m))}}
 	let ps = bind.BuildParents(files)
@@ -197,16 +115,9 @@ func fusedShape(m int) bool {
 	len(f.Entries) == 0 && Typed(f) == len(t.Entries) && Typed(t) == len(t.Entries) && len(f.Insts) == len(t.Insts) && len(f.Diags) == len(t.Diags) && Steps(f) == Steps(t)
 }
 
-// CheckFused types every function body of k as Check does, with no Entries
-// table: the walk counts what it types (Typed) and reports its type errors
-// and instances, as a checker that only accepts or rejects does (S3d5).
 func CheckFused(s mut store.Store, k Pkg) Typer { checkAll(s, k, false) }
 
 func checkAll(s mut store.Store, k Pkg, record bool) Typer {
-	// Each table is sized once from the package's rows, so typing a
-	// function allocates the same bytes however large the package is: a
-	// row holds at most one entry and one local, a call at most one
-	// instance.
 	let (rows, calls) = sizes(k)
 	let mut defs = dense.ColWithCap[store.PNode, dense.Opt[store.TKey]](rows)
 	for _ in 0..rows {
@@ -219,8 +130,6 @@ func checkAll(s mut store.Store, k Pkg, record bool) Typer {
 		states = states.Append(0)
 	}
 	let mut t = Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Lits: []LitRows{}, Decodes: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: 0, res: None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls}
-	// The package's lets first, each when its value's names are typed
-	// (a let a function or an earlier let uses is typed at that use).
 	for i in 0..len(t.lets) {
 		packageLet(s, k, &t, i)
 	}
@@ -238,8 +147,6 @@ func checkAll(s mut store.Store, k Pkg, record bool) Typer {
 	t
 }
 
-// sizes is the count of the package's rows (its files' nodes, end to end
-// as PNodes are) and of its calls.
 func sizes(k Pkg) (int, int) {
 	let mut rows = 0
 	let mut calls = 0
@@ -257,16 +164,12 @@ func sizes(k Pkg) (int, int) {
 	(rows, calls)
 }
 
-// sigResult is a signature's result type: none for no result, the tuple
-// of several (a tuple expression returned takes its parts).
 func sigResult(s store.Store, sig dense.ID[store.TKey]) Option[dense.ID[store.TKey]] {
 	let ops = store.OperandsOf(s, sig)
 	let r = ops[len(ops)-3]
 	if store.KindOfType(s, r) == store.KTuple && len(store.OperandsOf(s, r)) == 0 { None } else { some(r) }
 }
 
-// params declares a function's parameters, named by names, with the
-// types of the signature sig.
 func params(s mut store.Store, k Pkg, t mut Typer, names []dense.Opt[syntax.Node], sig dense.ID[store.TKey]) {
 	let n = len(store.OperandsOf(*s, sig))
 	for i, name in names {
@@ -280,20 +183,15 @@ func params(s mut store.Store, k Pkg, t mut Typer, names []dense.Opt[syntax.Node
 	}
 }
 
-// operand is t's i-th type operand, read from a store the caller holds
-// by value, so no write of the store can come between.
 func operand(s store.Store, t dense.ID[store.TKey], i int) dense.ID[store.TKey] { store.OperandsOf(s, t)[i] }
 
-// lastOperand is t's last type operand: a slice's or an array's element.
 func lastOperand(s store.Store, t dense.ID[store.TKey]) dense.ID[store.TKey] {
 	let ops = store.OperandsOf(s, t)
 	ops[len(ops)-1]
 }
 
-// result is the result type of the function in hand.
 func result(s store.Store, k Pkg, t Typer) Option[dense.ID[store.TKey]] { t.res }
 
-// envOf is the resolver's environment at the function in hand.
 func envOf(s store.Store, k Pkg, t Typer) types.Env {
 	let env = types.NewEnv(s, k.Parsed, k.Parsed[t.file], ownParams(k, t), k.Kinds, k.Ext, k.Foreign, k.Ifaces)
 	if t.fn < 0 {
@@ -304,10 +202,6 @@ func envOf(s store.Store, k Pkg, t Typer) types.Env {
 	if f.SelfArity > 0 { types.WithSelf(e, f.SelfArity-1) } else { e }
 }
 
-// valid is whether t names no invalid type, and no instance with an
-// empty row argument: a written row argument the resolver does not read
-// yet (a record written as an error row, S3t) resolves empty, so a type
-// that holds one is not trusted.
 func valid(s store.Store, t dense.ID[store.TKey]) bool {
 	let kind = store.KindOfType(s, t)
 	if kind == store.KBasic && store.ArgOf(s, t) == 0 {
@@ -328,11 +222,6 @@ func valid(s store.Store, t dense.ID[store.TKey]) bool {
 	true
 }
 
-// patterns declares the names a case's or a catch arm's patterns bind:
-// `case T as x` gives x the type T, and a record pattern `case
-// T{F: x}` gives x the type of T's field F. A generic T written without
-// its type arguments takes the ones the match's subject fixes (subj,
-// types.Elided).
 func patterns(s mut store.Store, k Pkg, t mut Typer, l syntax.List, subj Option[dense.ID[store.TKey]]) {
 	let tr = tree(k, t.file)
 	for i in 0..syntax.Len(l) {
@@ -351,20 +240,15 @@ func patterns(s mut store.Store, k Pkg, t mut Typer, l syntax.List, subj Option[
 	}
 }
 
-// namesType is whether the index x is a name or an import's selector
-// that resolves to a type: a type argument.
 func namesType(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
 	let kind = syntax.KindOf(tree(k, t.file), x)
 	if kind != syntax.KIdent && kind != syntax.KSelectorExpr && kind != syntax.KIndexExpr {
 		return false
 	}
 	let ty = types.Resolve(s, envOf(*s, k, t), x)
-	// Resolve can intern a new type; read its ID from the updated store.
 	valid(*s, ty)
 }
 
-// patternType is the type a pattern's type name x tests: as written, or
-// as the subject fixes a generic one written bare.
 func patternType(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], subj Option[dense.ID[store.TKey]]) Option[dense.ID[store.TKey]] {
 	let kind = syntax.KindOf(tree(k, t.file), x)
 	if kind != syntax.KIdent && kind != syntax.KSelectorExpr && kind != syntax.KIndexExpr {
@@ -382,10 +266,6 @@ func patternType(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], sub
 	}
 }
 
-// recordPattern declares the names the record pattern x binds: each
-// keyed field whose pattern is a name takes the field's type, and a
-// field whose pattern is a record pattern binds within it, its field's
-// type its subject.
 func recordPattern(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], subj Option[dense.ID[store.TKey]]) {
 	let tr = tree(k, t.file)
 	let cl = syntax.CompositeLitOf(tr, x)
@@ -424,11 +304,6 @@ func recordPattern(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 	}
 }
 
-// funcLit walks a function literal's body with its parameters declared,
-// and types it by its written signature when its rows are known: a row it
-// writes, or else the row of the function type its context assigns it to
-// when that row names no type parameter (call.go funcLit); a row it
-// leaves to its body is not computed here, so the literal is not typed.
 func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl syntax.FuncLit, w Want) Option[dense.ID[store.TKey]] {
 	let sig = types.Resolve(s, envOf(*s, k, *t), fl.Type)
 	let ok = store.KindOfType(*s, sig) == store.KSig && valid(*s, sig)
@@ -469,7 +344,6 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 	}
 }
 
-// writesErrors is whether the function type ft writes a fails row.
 func writesErrors(p syntax.Parsed, ft syntax.FuncType) bool {
 	match dense.Unpack(ft.Results) {
 	case Some[dense.ID[syntax.Node]] as r:
@@ -495,8 +369,6 @@ func writesErrors(p syntax.Parsed, ft syntax.FuncType) bool {
 	false
 }
 
-// closedRow is the row at back from the end of the expected signature's
-// operands (2 errors, 1 capabilities), when it names no type parameter.
 func closedRow(s store.Store, expected Option[dense.ID[store.TKey]], back int) Option[dense.ID[store.TKey]] {
 	match expected {
 	case Some[dense.ID[store.TKey]] as x:
@@ -508,7 +380,6 @@ func closedRow(s store.Store, expected Option[dense.ID[store.TKey]], back int) O
 	}
 }
 
-// closed is whether t names no type parameter.
 func closed(s store.Store, t dense.ID[store.TKey]) bool {
 	if store.KindOfType(s, t) == store.KParam {
 		return false
@@ -521,8 +392,6 @@ func closed(s store.Store, t dense.ID[store.TKey]) bool {
 	true
 }
 
-// body walks a function's block; its final expression statement is the
-// function's result.
 func body(s mut store.Store, k Pkg, t mut Typer, b dense.ID[syntax.Node]) {
 	if syntax.KindOf(tree(k, t.file), b) == syntax.KBlockStmt {
 		let bs = syntax.BlockStmtOf(tree(k, t.file), b)
@@ -545,7 +414,6 @@ func body(s mut store.Store, k Pkg, t mut Typer, b dense.ID[syntax.Node]) {
 	}
 }
 
-// block walks a block whose value nothing reads the typer knows.
 func block(s mut store.Store, k Pkg, t mut Typer, b dense.ID[syntax.Node]) {
 	let tr = tree(k, t.file)
 	if syntax.KindOf(tr, b) == syntax.KBlockStmt {
@@ -555,13 +423,8 @@ func block(s mut store.Store, k Pkg, t mut Typer, b dense.ID[syntax.Node]) {
 	}
 }
 
-// stmts walks a statement list. Its final expression statement may be the
-// list's value (an if or match used as an expression), whose context the
-// typer does not read.
 func stmts(s mut store.Store, k Pkg, t mut Typer, l syntax.List) { valued(s, k, t, l, Unsure) }
 
-// valued walks a statement list whose value w expects: its final
-// statement is the value (tail).
 func valued(s mut store.Store, k Pkg, t mut Typer, l syntax.List, w Want) {
 	let n = syntax.Len(l)
 	for i in 0..n {
@@ -574,10 +437,6 @@ func valued(s mut store.Store, k Pkg, t mut Typer, l syntax.List, w Want) {
 	}
 }
 
-// tail walks the final statement x of a list whose value w expects: an
-// expression statement is the value; a match's arms and an if's branches
-// end in it (the Go checker passes a function's result type into the
-// match or if that ends its body).
 func tail(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w Want) {
 	let tr = tree(k, t.file)
 	let kd = syntax.KindOf(tr, x)
@@ -586,8 +445,6 @@ func tail(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w Want
 	} else if kd == syntax.KTypeSwitchStmt {
 		matchStmt(s, k, t, x, w)
 	} else if kd == syntax.KSwitchStmt {
-		// A match on a value: its case values are not patterns that
-		// bind.
 		let m = syntax.SwitchStmtOf(tr, x)
 		expr(s, k, t, m.Tag, Unsure)
 		for i in 0..syntax.Len(m.Clauses) {
@@ -629,8 +486,6 @@ func tailBlock(s mut store.Store, k Pkg, t mut Typer, b dense.ID[syntax.Node], w
 	}
 }
 
-// matchStmt walks a match whose value w expects. Its subject's type fixes
-// the arguments of a generic pattern written bare.
 func matchStmt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w Want) {
 	let tr = tree(k, t.file)
 	let m = syntax.TypeSwitchStmtOf(tr, x)
@@ -647,14 +502,10 @@ func matchStmt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w
 	}
 }
 
-// walk visits x's children in a context the typer does not read.
 func walk(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 	for c in syntax.Children(tree(k, t.file), x, []uint32{}) {
 		let id = syntax.NodeAt(tree(k, t.file), int(c))
 		let kind = syntax.KindOf(tree(k, t.file), id)
-		// An expression's kinds run from Ident to CatchExpr, a function
-		// literal and a key-value pair aside; a tuple and an interpolated
-		// string are expressions too.
 		let isExpr = kind >= syntax.KIdent && kind <= syntax.KCatchExpr && kind != syntax.KFuncLit && kind != syntax.KKeyValueExpr || kind == syntax.KTupleExpr || kind == syntax.KInterpolatedString
 		if isExpr {
 			expr(s, k, t, id, Unsure)
@@ -670,7 +521,6 @@ func stmt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 	if kd == syntax.KExprStmt {
 		let e = syntax.ExprStmtOf(tr, x).X
 		if syntax.KindOf(tr, e) == syntax.KCatchExpr {
-			// A catch statement discards its value, and its arms theirs.
 			t.steps = t.steps + 1
 			match caught(s, k, t, syntax.CatchExprOf(tr, e), Free, true) {
 			case Some[dense.ID[store.TKey]] as r:
@@ -721,7 +571,6 @@ func stmt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 	} else if kd == syntax.KTypeSwitchStmt {
 		matchStmt(s, k, t, x, Unsure)
 	} else if kd == syntax.KCaseClause {
-		// A case's list is patterns, not expressions.
 		let cc = syntax.CaseClauseOf(tr, x)
 		patterns(s, k, t, cc.List, None)
 		stmts(s, k, t, cc.Body)
@@ -753,8 +602,6 @@ func stmt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 	}
 }
 
-// contextEntry types only the provider. A key names a capability or an
-// embedded context, not a value expression (context.go).
 func contextEntry(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 	let e = syntax.ContextEntryOf(tree(k, t.file), x)
 	match dense.Unpack(e.Value) {
@@ -764,12 +611,10 @@ func contextEntry(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 	}
 }
 
-// def gives the local declared at the name node x the type ty.
 func def(k Pkg, t mut Typer, x dense.ID[syntax.Node], ty dense.ID[store.TKey]) {
 	dense.SetOf(&t.defs, pnode(k, t.file, x), dense.OptOf(ty))
 }
 
-// letSpec types a let: its written type, or its value's.
 func letSpec(s mut store.Store, k Pkg, t mut Typer, spec dense.ID[syntax.Node]) {
 	let tr = tree(k, t.file)
 	if syntax.KindOf(tr, spec) == syntax.KVarSpec {
@@ -803,8 +648,6 @@ func letSpec(s mut store.Store, k Pkg, t mut Typer, spec dense.ID[syntax.Node]) 
 				if n == 1 {
 					def(k, t, syntax.Item(tr, v.Names, 0), ty.Value)
 				} else if store.KindOfType(*s, ty.Value) == store.KTuple && len(store.OperandsOf(*s, ty.Value)) == n {
-					// let a, b = f(): each name a result of the tuple
-					// (the Go checker's tuple assignment).
 					let parts = store.OperandsOf(*s, ty.Value)
 					for i in 0..n {
 						def(k, t, syntax.Item(tr, v.Names, i), parts[i])
@@ -818,10 +661,6 @@ func letSpec(s mut store.Store, k Pkg, t mut Typer, spec dense.ID[syntax.Node]) 
 	}
 }
 
-// bindTuple gives the names of the let pattern x their types from ty: a
-// name takes ty, and a tuple pattern (a, b) of a tuple of its length gives
-// each element its part (the Go checker's tuple destructuring). Another
-// pattern (a variant's) binds nothing here.
 func bindTuple(s store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], ty dense.ID[store.TKey]) {
 	let tr = tree(k, t.file)
 	let kd = syntax.KindOf(tr, x)
@@ -842,8 +681,6 @@ func bindTuple(s store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], ty de
 	}
 }
 
-// rangeStmt types `for k, v in x`: a range a..b gives its bound's type, a
-// slice its index (int) and element.
 func rangeStmt(s mut store.Store, k Pkg, t mut Typer, r syntax.RangeStmt) {
 	let tr = tree(k, t.file)
 	let p = k.Parsed[t.file]
@@ -874,7 +711,6 @@ func rangeStmt(s mut store.Store, k Pkg, t mut Typer, r syntax.RangeStmt) {
 		case None:
 		}
 	}
-	// `for v in x` names the element; `for i, v in x` the index first.
 	match dense.Unpack(r.Key) {
 	case Some[dense.ID[syntax.Node]] as kn:
 		if syntax.KindOf(tr, kn.Value) == syntax.KIdent {
@@ -905,11 +741,8 @@ func rangeStmt(s mut store.Store, k Pkg, t mut Typer, r syntax.RangeStmt) {
 	block(s, k, t, r.Body)
 }
 
-// isConst is whether x is a constant the typer reads: a basic literal, a
-// signed one, or an operation on constants; its type is its context's.
 func isConst(k Pkg, file int, x dense.ID[syntax.Node]) bool { constIn(k.Parsed[file], x) }
 
-// constIn is isConst in the file p.
 func constIn(p syntax.Parsed, x dense.ID[syntax.Node]) bool {
 	let kd = syntax.KindOf(p.Tree, x)
 	if kd == syntax.KBasicLit {
@@ -929,11 +762,8 @@ func constIn(p syntax.Parsed, x dense.ID[syntax.Node]) bool {
 	}
 }
 
-// constKind is the default kind of the constant x: 0 int, 1 rune, 2
-// float, 3 string, 4 duration, -1 another.
 func constKind(k Pkg, file int, x dense.ID[syntax.Node]) int { kindIn(k.Parsed[file], x) }
 
-// kindIn is constKind in the file p.
 func kindIn(p syntax.Parsed, x dense.ID[syntax.Node]) int {
 	let kd = syntax.KindOf(p.Tree, x)
 	if kd == syntax.KBasicLit {
@@ -953,8 +783,6 @@ func kindIn(p syntax.Parsed, x dense.ID[syntax.Node]) int {
 	}
 }
 
-// constType is the type the constant x takes in want, none when the typer
-// cannot tell.
 func constType(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w Want) Option[dense.ID[store.TKey]] {
 	let ck = constKind(k, t.file, x)
 	if ck < 0 {
@@ -973,7 +801,6 @@ func constType(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w Wan
 	}
 }
 
-// expr types x in want, records its type when known, and returns it.
 func expr(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w Want) Option[dense.ID[store.TKey]] {
 	t.steps = t.steps + 1
 	let ty = exprType(s, k, t, x, w)
@@ -992,10 +819,6 @@ func expr(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w Want
 	ty
 }
 
-// misfits is whether x, typed ty, cannot be assigned to the basic type
-// want: a constant of a kind want does not take (constType gave none), or
-// a typed expression of another basic type. A want that is no basic type,
-// or an x the typer left untyped, is not judged.
 func misfits(s mut store.Store, k Pkg, file int, x dense.ID[syntax.Node], want dense.ID[store.TKey], ty Option[dense.ID[store.TKey]]) bool {
 	let b = basic(s, want)
 	if b <= 0 {
@@ -1012,7 +835,6 @@ func misfits(s mut store.Store, k Pkg, file int, x dense.ID[syntax.Node], want d
 
 func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w Want) Option[dense.ID[store.TKey]] {
 	let tr = k.Parsed[t.file].Tree
-	// The common kinds first: a name, a call or a selector is no constant.
 	let kd = syntax.KindOf(tr, x)
 	if kd == syntax.KIdent {
 		return ident(s, k, t, x)
@@ -1026,9 +848,6 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 	let p = k.Parsed[t.file]
 	if (kd == syntax.KBasicLit || kd == syntax.KParenExpr || kd == syntax.KUnaryExpr || kd == syntax.KBinaryExpr) && constIn(p, x) {
 		let ty = constType(s, k, *t, x, w)
-		// The parts of a constant operation take its type; a signed
-		// literal is one constant, its literal not recorded (the Go
-		// checker folds the sign into it).
 		let ck = syntax.KindOf(tr, x)
 		if ck == syntax.KParenExpr {
 			constParts(s, k, t, syntax.ParenExprOf(tr, x).X, ty)
@@ -1061,9 +880,6 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 		} else if op == syntax.And {
 			match expr(s, k, t, u.X, Free) {
 			case Some[dense.ID[store.TKey]] as xt:
-				// &x of a mut parameter passes its borrow on, mut T
-				// (operators.go relend): a name of a borrow's type is a
-				// parameter, since no local holds a borrow.
 				if syntax.KindOf(tree(k, t.file), unparen(tree(k, t.file), u.X)) == syntax.KIdent && store.KindOfType(*s, xt.Value) == store.KPointer {
 					some(xt.Value)
 				} else {
@@ -1101,12 +917,6 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 		case None:
 		}
 		if !isSome(out) {
-			// An untyped X leaves open whether its indices are values or
-			// type arguments (rpc.Decode[domains.Down], config.Load[S]):
-			// an index that names a type is a type argument, resolved as
-			// a type and typed as no expression (the Go checker's
-			// typExpr records none); a fieldless record's name, both at
-			// once, is not typed either.
 			for i in 0..syntax.Len(ie.Indices) {
 				let ix = syntax.Item(tr, ie.Indices, i)
 				if !namesBare(s, k, t, ix) && (isSome(xt) || !namesType(s, k, *t, ix)) {
@@ -1121,8 +931,6 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 		block(s, k, t, x)
 		None
 	case _:
-		// A tuple an expected tuple type fixes: each element takes its
-		// part.
 		if kd == syntax.KTupleExpr {
 			match w {
 			case Exactly as e:
@@ -1130,9 +938,6 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 				let n = syntax.Len(te.Elts)
 				let want = infer.Unmarked(*s, e.T)
 				if store.KindOfType(*s, want) == store.KTuple && len(store.OperandsOf(*s, want)) == n {
-					// Each part is read just before its element is typed:
-					// a slice of the store's operands held across expr,
-					// which writes the store, keeps the store it read.
 					for i in 0..n {
 						let part = operand(*s, want, i)
 						expr(s, k, t, syntax.Item(tr, te.Elts, i), Exactly{T: part})
@@ -1147,8 +952,6 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 	}
 }
 
-// index types a slice's index: a constant takes int; a typed index is of
-// any integer type, and one of another basic type is a diagnostic.
 func index(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 	if isConst(k, t.file, x) {
 		expr(s, k, t, x, Exactly{T: store.TBasic(s, bInt)})
@@ -1164,7 +967,6 @@ func index(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 	}
 }
 
-// constParts records the parts of a constant operation with its type.
 func constParts(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], ty Option[dense.ID[store.TKey]]) {
 	match ty {
 	case Some[dense.ID[store.TKey]] as r:
@@ -1182,9 +984,6 @@ func constParts(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], 
 	}
 }
 
-// binary types x op y: a comparison or a logical operation is bool, an
-// arithmetic one has its operands' type; a constant operand takes the
-// other's type.
 func binary(s mut store.Store, k Pkg, t mut Typer, b syntax.BinaryExpr, w Want) Option[dense.ID[store.TKey]] {
 	let op = syntax.TokKind(k.Parsed[t.file], b.Op)
 	let boolT = t.boolT
@@ -1200,7 +999,6 @@ func binary(s mut store.Store, k Pkg, t mut Typer, b syntax.BinaryExpr, w Want) 
 		expr(s, k, t, b.Y, Unsure)
 		return None
 	}
-	// The operand that is no constant first: the constant takes its type.
 	let xc = isConst(k, t.file, b.X)
 	let first = if xc { b.Y } else { b.X }
 	let second = if xc { b.X } else { b.Y }
@@ -1215,25 +1013,16 @@ func binary(s mut store.Store, k Pkg, t mut Typer, b syntax.BinaryExpr, w Want) 
 		}
 		if cmp { some(boolT) } else if bt > 0 { ft } else { None }
 	case None:
-		// An untyped first operand fixes nothing. A comparison's other
-		// operand that is no constant is typed on its own, as a bare
-		// generic literal's field values bind its arguments
-		// (lru's `c.Get("a") == Some{1}`, c bound by try); a constant
-		// would take a default type, where Go gives it the first
-		// operand's.
 		expr(s, k, t, second, if cmp && !isConst(k, t.file, second) { Free } else { Unsure })
 		if cmp { some(boolT) } else { None }
 	}
 }
 
-// nameAt is the text of the name x.
 func nameAt(k Pkg, t Typer, x dense.ID[syntax.Node]) string {
 	let p = k.Parsed[t.file]
 	syntax.TokText(p, syntax.TokStartingAt(p, syntax.NodePos(p, x)))
 }
 
-// ident is the type of the name x: a parameter's, a local's, a function's
-// (not a generic one's: its instance is the call's), true or false.
 func ident(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) Option[dense.ID[store.TKey]] {
 	match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, x)) {
 	case bind.Declared as d:
@@ -1252,10 +1041,6 @@ func ident(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) Optio
 		if f >= 0 && len(k.Fns[f].Params) == 0 {
 			return some(k.Fns[f].Sig)
 		}
-		// A record written bare is its value: the Go checker accepts only
-		// one with no fields and no type parameters (types.md,
-		// Structs 2), so the name alone decides. Its type is the one its
-		// declaration names.
 		match dense.Unpack(bind.ParentOf(k.Ps, d.At)) {
 		case Some{Value: up}:
 			let (uf, row) = bind.RowOf(k.Ps, up)
@@ -1281,8 +1066,6 @@ func ident(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) Optio
 			report(k, t, x)
 			return None
 		}
-		// The prelude's record written bare (None) is its value, of the
-		// foreign table's type.
 		let p = depOf(k, "prelude")
 		if p >= 0 && recOf(k.Deps[p].S, k.Deps[p].K, text) >= 0 {
 			let fi = foreignAt(k, "prelude", text)

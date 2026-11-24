@@ -1,16 +1,3 @@
-// Package facts is the self-hosted checker's refinement facts (types.md,
-// Refinements; the Go checker's refine.go): `type Port int where 1 <= it
-// && it <= 65535` refines a defined type by a predicate in a decidable
-// fragment, comparisons of the subject (it, or len(it) for a string or
-// slice base) with integer literals, joined by &&, || and !. The
-// predicate is normalised to the set of subject values that satisfy it,
-// sorted, disjoint, non-adjacent closed spans, which decide every
-// constant at check time, the zero value and the generator's draws.
-//
-// This first part is the normalisation (S3-FACTS slice 1); the
-// diagnostics of a where outside the fragment and of a constant outside
-// a refinement are its next part.
-
 import compiler/check/diag
 import compiler/check/expr
 import compiler/check/store
@@ -20,19 +7,12 @@ import dense
 import strconv
 import strings
 
-// Num is a subject value: below every domain, a value as its sign and
-// magnitude (zero is never negative), or above every domain. Every
-// domain is inside int64's and uint64's ranges, so a literal past them
-// stands for any value past them: Below and Above saturate.
 type Num = Below{} | At{Neg bool, Mag uint64} | Above{}
 
-// maxNeg is the magnitude of int64's least value.
 let maxNeg uint64 = 9223372036854775808
 
-// maxMag is uint64's greatest value.
 let maxMag uint64 = 18446744073709551615
 
-// NumOf is the value of n.
 func NumOf(n int64) Num {
 	if n >= 0 {
 		At{Neg: false, Mag: uint64(n)}
@@ -43,7 +23,6 @@ func NumOf(n int64) Num {
 	}
 }
 
-// negated is -n, saturating.
 func negated(n Num) Num {
 	match n {
 	case Below:
@@ -72,7 +51,6 @@ func rank(n Num) int {
 	}
 }
 
-// Compare is -1, 0 or 1 as a is less than, equal to or greater than b.
 func Compare(a Num, b Num) int {
 	match (a, b) {
 	case (At as x, At as y):
@@ -91,7 +69,6 @@ func Compare(a Num, b Num) int {
 	}
 }
 
-// Inc is n+1, saturating.
 func Inc(n Num) Num {
 	match n {
 	case Below:
@@ -109,7 +86,6 @@ func Inc(n Num) Num {
 	}
 }
 
-// Dec is n-1, saturating.
 func Dec(n Num) Num {
 	match n {
 	case Below:
@@ -127,20 +103,15 @@ func Dec(n Num) Num {
 	}
 }
 
-// IncThenDecIsIdentity: one step up and one down is the value, for a
-// value inside the domains (a saturated end stays where it is).
 law IncThenDecIsIdentity(n int64) {
 	Compare(Dec(Inc(NumOf(n))), NumOf(n)) == 0 && Compare(Inc(Dec(NumOf(n))), NumOf(n)) == 0
 }
 
-// CompareAgreesWithInt: Num orders as int64 does.
 law CompareAgreesWithInt(a int64, b int64) {
 	let want = if a < b { -1 } else if a > b { 1 } else { 0 }
 	Compare(NumOf(a), NumOf(b)) == want
 }
 
-// NumText is n in decimal; Below and Above, which no span holds, print
-// as -inf and +inf.
 func NumText(n Num) string {
 	match n {
 	case Below:
@@ -169,20 +140,14 @@ func digits(m uint64) string {
 	out.String()
 }
 
-// Span is the closed span of subject values Lo to Hi.
 type Span { Lo Num, Hi Num }
 
-// Refinement is a refined type's predicate as its subject's values: Len
-// when the subject is len(it), a string's or slice's length, and the
-// spans that satisfy it, sorted, disjoint and not adjacent.
 type Refinement { Len bool, Spans []Span }
 
-// one is lo..hi, empty when lo is past hi.
 func one(lo Num, hi Num) []Span {
 	if Compare(lo, hi) > 0 { []Span{} } else { []Span{Span{Lo: lo, Hi: hi}} }
 }
 
-// Union is the spans of a or b, in normal form.
 func Union(a []Span, b []Span) []Span {
 	let mut all = []Span{}
 	for s in a {
@@ -191,7 +156,6 @@ func Union(a []Span, b []Span) []Span {
 	for s in b {
 		all = all.Append(s)
 	}
-	// Insertion sort by Lo: the sets are small.
 	for i in 1..len(all) {
 		let mut j = i
 		for j > 0 && Compare(all[j].Lo, all[j-1].Lo) < 0 {
@@ -215,7 +179,6 @@ func Union(a []Span, b []Span) []Span {
 	out
 }
 
-// Complement is the values of dom that a does not hold.
 func Complement(a []Span, dom Span) []Span {
 	let mut out = []Span{}
 	let mut lo = dom.Lo
@@ -231,19 +194,16 @@ func Complement(a []Span, dom Span) []Span {
 	out
 }
 
-// Intersect is the values of dom that a and b both hold.
 func Intersect(a []Span, b []Span, dom Span) []Span {
 	Complement(Union(Complement(a, dom), Complement(b, dom)), dom)
 }
 
-// clip is lo..hi inside dom.
 func clip(lo Num, hi Num, dom Span) []Span {
 	let l = if Compare(lo, dom.Lo) < 0 { dom.Lo } else { lo }
 	let h = if Compare(hi, dom.Hi) > 0 { dom.Hi } else { hi }
 	one(l, h)
 }
 
-// holds is whether v is in one of a's spans.
 func holds(a []Span, v Num) bool {
 	for s in a {
 		if Compare(s.Lo, v) <= 0 && Compare(v, s.Hi) <= 0 {
@@ -253,13 +213,10 @@ func holds(a []Span, v Num) bool {
 	false
 }
 
-// sample is a few values of dom, its ends among them.
 func sample(dom Span) []Num {
 	[]Num{dom.Lo, Inc(dom.Lo), NumOf(-1), NumOf(0), NumOf(1), NumOf(7), Dec(dom.Hi), dom.Hi}
 }
 
-// SetOpsAreBoolean: Union, Intersect and Complement hold a value as or,
-// and and not do, for spans drawn inside the domain of int8.
 law SetOpsAreBoolean(a0 int8, a1 int8, b0 int8, b1 int8, v int8) {
 	let dom = Span{Lo: NumOf(-128), Hi: NumOf(127)}
 	let a = one(NumOf(int64(a0)), NumOf(int64(a1)))
@@ -268,7 +225,6 @@ law SetOpsAreBoolean(a0 int8, a1 int8, b0 int8, b1 int8, v int8) {
 	holds(Union(a, b), x) == (holds(a, x) || holds(b, x)) && holds(Intersect(a, b, dom), x) == (holds(a, x) && holds(b, x)) && holds(Complement(a, dom), x) == !holds(a, x)
 }
 
-// UnionIsNormal: a union's spans are sorted, disjoint and not adjacent.
 law UnionIsNormal(a0 int8, a1 int8, b0 int8, b1 int8, c int8) {
 	let u = Union(Union(one(NumOf(int64(a0)), NumOf(int64(a1))), one(NumOf(int64(b0)), NumOf(int64(b1)))), one(NumOf(int64(c)), NumOf(int64(c))))
 	for i in 1..len(u) {
@@ -279,9 +235,6 @@ law UnionIsNormal(a0 int8, a1 int8, b0 int8, b1 int8, c int8) {
 	true
 }
 
-// domain is the range of a refinement's subject over the basic type of
-// ordinal ord, and whether the subject is len(it); None for a base no
-// refinement takes (the Go checker's refinementDomain).
 func domain(ord int) Option[(Span, bool)] {
 	let (lo, hi, isLen) = if ord == 3 || ord == 7 {
 		(NumOf(-9223372036854775807 - 1), NumOf(9223372036854775807), false)
@@ -309,15 +262,8 @@ func domain(ord int) Option[(Span, bool)] {
 
 let sliceDomain = Span{Lo: At{Neg: false, Mag: 0}, Hi: At{Neg: false, Mag: 9223372036854775807}}
 
-// Refined is one refined type declaration of a package: its file, its
-// name node, its refinement, None where the Go checker gives it none (a
-// where outside the fragment, an unsatisfiable one, a base no refinement
-// takes, type parameters, a base refined already), and the diagnostics
-// deciding it gave.
 type Refined { File int, Name dense.ID[syntax.Node], R Option[Refinement], Diags []diag.Diag }
 
-// Refinements is the refined type declarations of the package k, in file
-// and source order, each with its refinement.
 func Refinements(s mut store.Store, k expr.Pkg) []Refined {
 	let mut out = []Refined{}
 	let mut done = []string{}
@@ -351,28 +297,20 @@ func Refinements(s mut store.Store, k expr.Pkg) []Refined {
 	out
 }
 
-// whereOf is one where being decided: the package, its file, the where,
-// its subject (it, or a law parameter's name) and what it refines (the
-// type's or the parameter's name), and the names of the package's types
-// refined before it (the Go checker decides them in order, so a base
-// declared later is not refined yet).
 type whereOf { k expr.Pkg, f int, where dense.ID[syntax.Node], subject string, what string, done []string }
 
-// at is a diagnostic of the node x of w's file.
 func at(w whereOf, x dense.ID[syntax.Node], message string) diag.Diag {
 	let p = w.k.Parsed[w.f]
 	let from = syntax.NodePos(p, x)
 	diag.Diag{File: w.f, Offset: from, Length: syntax.NodeEnd(p, x) - from, Code: CodeType, Message: message}
 }
 
-// The code of the diagnostics this package reports (internal/sketch/check/codes.go).
 let CodeType = "S108"
 
 func refuse(w whereOf, message string) (Option[Refinement], []diag.Diag) {
 	(None, []diag.Diag{at(w, w.where, message)})
 }
 
-// refinementOf decides the where of the refined type declaration td.
 func refinementOf(s mut store.Store, w whereOf, td syntax.TypeDecl) (Option[Refinement], []diag.Diag) {
 	match dense.Unpack(td.TypeParams) {
 	case Some:
@@ -394,11 +332,8 @@ func refinementOf(s mut store.Store, w whereOf, td syntax.TypeDecl) (Option[Refi
 	decide(s, w, types.Resolve(s, env, base))
 }
 
-// decide decides w's where over the type t of its subject.
 func decide(s mut store.Store, w whereOf, t dense.ID[store.TKey]) (Option[Refinement], []diag.Diag) {
 	let p = w.k.Parsed[w.f]
-	// A message names the package's own types unqualified, as the Go
-	// checker's do.
 	let shown = types.Text(*s, types.Names{Params: []string{}, Foreign: w.k.Foreign, Pkg: "", Deps: w.k.Ifaces}, t)
 	let (dom, isLen) = match domainOf(s, w.k, t, 0) {
 	case Dom as d:
@@ -429,15 +364,8 @@ func decide(s mut store.Store, w whereOf, t dense.ID[store.TKey]) (Option[Refine
 	}
 }
 
-// Domain is a refinement's subject range over a base type: its span and
-// whether the subject is len(it); NoDomain for a base no refinement
-// takes; Invalid for a base that does not resolve, which is reported
-// where it is written.
 type Domain = Dom{Span Span, Len bool} | NoDomain{} | Invalid{}
 
-// domainOf is the subject's domain over the type t: a basic type's, a
-// slice's length, or, for a defined type of the package, its base's (the
-// Go checker's refinementDomain over under(t)).
 func domainOf(s mut store.Store, k expr.Pkg, t dense.ID[store.TKey], depth int) Domain {
 	if depth > 8 {
 		return NoDomain
@@ -479,7 +407,6 @@ func domainOf(s mut store.Store, k expr.Pkg, t dense.ID[store.TKey], depth int) 
 	NoDomain
 }
 
-// refinedBefore is whether t is a type of the package that done names.
 func refinedBefore(s store.Store, done []string, t dense.ID[store.TKey]) bool {
 	if store.KindOfType(s, t) != store.KNamed {
 		return false
@@ -493,10 +420,6 @@ func refinedBefore(s store.Store, done []string, t dense.ID[store.TKey]) bool {
 	false
 }
 
-// patternDiags is the first diagnostic of the where's pattern conjuncts:
-// a second one, one on a base that is no string, or one not of the shape
-// matches(it, `…`) (the Go checker's pattern and compileWherePattern;
-// the pattern's own syntax is checked when patterns are compiled here).
 func patternDiags(w whereOf, r refiner, s store.Store, t dense.ID[store.TKey], shown string) Option[diag.Diag] {
 	let p = r.p
 	let mut seen = false
@@ -529,7 +452,6 @@ func patternDiags(w whereOf, r refiner, s store.Store, t dense.ID[store.TKey], s
 	None
 }
 
-// conjuncts are the operands of the top-level && chain of x.
 func conjuncts(p syntax.Parsed, x0 dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
 	let x = unparen(p, x0)
 	if syntax.KindOf(p.Tree, x) == syntax.KBinaryExpr {
@@ -545,10 +467,6 @@ func conjuncts(p syntax.Parsed, x0 dense.ID[syntax.Node]) []dense.ID[syntax.Node
 	[]dense.ID[syntax.Node]{x}
 }
 
-// ParamWheres is the diagnostics of the wheres on parameters: a law's is
-// decided, its subject the parameter's name (laws.go checkLaw; done names
-// the package's refined types); one on a parameter of anything but a law
-// is refused (the Go checker's checkRefinements, Refinements 10).
 func ParamWheres(s mut store.Store, k expr.Pkg, done []string) []diag.Diag {
 	let mut out = []diag.Diag{}
 	for f in 0..len(k.Parsed) {
@@ -556,9 +474,6 @@ func ParamWheres(s mut store.Store, k expr.Pkg, done []string) []diag.Diag {
 		if p.Failed {
 			continue
 		}
-		// inLaw maps each law parameter field to its law's parameter
-		// fields, lawOf to its law; ops maps a member law to its operation
-		// type's operations.
 		let mut inLaw = Map[int, []dense.ID[syntax.Node]]{}
 		let mut lawOf = Map[int, int]{}
 		let mut ops = Map[int, []string]{}
@@ -610,9 +525,6 @@ func ParamWheres(s mut store.Store, k expr.Pkg, done []string) []diag.Diag {
 				case Some{Value: wh}:
 					match inLaw.Get(dense.Index(x)) {
 					case Some{Value: fields}:
-						// The names a where may relate to (Laws 15): the
-						// operations of a member law's type, then each
-						// parameter before the one it qualifies.
 						let mut before = match lawOf.Get(dense.Index(x)) {
 						case Some{Value: l}:
 							match ops.Get(l) {
@@ -646,9 +558,6 @@ func ParamWheres(s mut store.Store, k expr.Pkg, done []string) []diag.Diag {
 							let relational = names(p, wh, before)
 							before = before.Append(name)
 							if relational {
-								// An admission, not a refinement: a case
-								// runs only when it holds (types.md, Laws
-								// 15; the Go checker's relationalWhere).
 								continue
 							}
 							let (_, ds) = decide(s, whereOf{k: k, f: f, where: wh, subject: name, what: name, done: done}, ty)
@@ -669,10 +578,6 @@ func ParamWheres(s mut store.Store, k expr.Pkg, done []string) []diag.Diag {
 	out
 }
 
-// opsOf is the operations of the operation type whose spec is the
-// interface type it, in file f of k: its own, then each included type's
-// (..T; the Go checker's method set). depth stops an include cycle,
-// which the Go checker refuses elsewhere.
 func opsOf(k expr.Pkg, f int, it dense.ID[syntax.Node], depth int) []string {
 	let p = k.Parsed[f]
 	let mut out = []string{}
@@ -703,9 +608,6 @@ func opsOf(k expr.Pkg, f int, it dense.ID[syntax.Node], depth int) []string {
 	out
 }
 
-// included is the operations of the operation type the include tx of
-// file f names: k's own, the prelude's (a bare name k does not declare),
-// or, qualified, an import's from k.Deps.
 func included(k expr.Pkg, f int, tx dense.ID[syntax.Node], depth int) []string {
 	let p = k.Parsed[f]
 	let mut x = tx
@@ -738,8 +640,6 @@ func included(k expr.Pkg, f int, tx dense.ID[syntax.Node], depth int) []string {
 	[]string{}
 }
 
-// declaredOps is whether k declares an operation type named name, and
-// its operations.
 func declaredOps(k expr.Pkg, name string, depth int) (bool, []string) {
 	for f in 0..len(k.Parsed) {
 		let p = k.Parsed[f]
@@ -768,7 +668,6 @@ func declaredOps(k expr.Pkg, name string, depth int) (bool, []string) {
 	(false, []string{})
 }
 
-// importPath is the path of the Ergo import of file p named name, "" for none.
 func importPath(p syntax.Parsed, name string) string {
 	let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
 	for i in 0..syntax.Len(decls) {
@@ -796,8 +695,6 @@ func importPath(p syntax.Parsed, name string) string {
 	""
 }
 
-// names is whether the expression x names one of among: an
-// identifier inside x's span spelled as one of them.
 func names(p syntax.Parsed, x dense.ID[syntax.Node], among []string) bool {
 	if len(among) == 0 {
 		return false
@@ -823,7 +720,6 @@ func names(p syntax.Parsed, x dense.ID[syntax.Node], among []string) bool {
 	false
 }
 
-// Diags is the refinement diagnostics of the package k.
 func Diags(s mut store.Store, k expr.Pkg) []diag.Diag {
 	let mut out = []diag.Diag{}
 	let mut done = []string{}
@@ -843,9 +739,6 @@ func Diags(s mut store.Store, k expr.Pkg) []diag.Diag {
 	out
 }
 
-// refiner is what deciding one where reads: its file, its subject, whether
-// the subject is len(subject), the subject's domain and the where's one pattern
-// conjunct, which set admits as the whole domain.
 type refiner { p syntax.Parsed, subject string, isLen bool, dom Span, allowed dense.Opt[syntax.Node] }
 
 func unparen(p syntax.Parsed, x dense.ID[syntax.Node]) dense.ID[syntax.Node] {
@@ -873,9 +766,6 @@ func isMatchesCall(p syntax.Parsed, x dense.ID[syntax.Node]) bool {
 	syntax.KindOf(p.Tree, x) == syntax.KCallExpr && identIs(p, syntax.CallExprOf(p.Tree, x).Fun, "matches")
 }
 
-// allowedPattern is the first matches call among the top-level conjuncts
-// of where (the Go checker's pattern marks it; a second one, or one on a
-// base that is no string, refuses the where).
 func allowedPattern(p syntax.Parsed, where dense.ID[syntax.Node]) dense.Opt[syntax.Node] {
 	let x = unparen(p, where)
 	if syntax.KindOf(p.Tree, x) == syntax.KBinaryExpr {
@@ -888,17 +778,13 @@ func allowedPattern(p syntax.Parsed, where dense.ID[syntax.Node]) dense.Opt[synt
 	if isMatchesCall(p, x) { dense.OptOf(x) } else { dense.NoID[syntax.Node]() }
 }
 
-// Decided is a where decided: the subject values for which it holds, or
-// the first node outside the fragment and its message.
 type Decided = Holds{Spans []Span} | Outside{At dense.ID[syntax.Node], Message string}
 
-// outside is the refusal of x, the Go checker's whereOutside.
 func outside(r refiner, x dense.ID[syntax.Node]) Decided {
 	let shown = if r.isLen { "len(\(r.subject))" } else { r.subject }
 	Outside{At: x, Message: "a where is decidable: comparisons of \(shown) with integer literals, joined by &&, || and !; this is outside it (types.md, Refinements 2)"}
 }
 
-// set decides x.
 func set(r refiner, x dense.ID[syntax.Node]) Decided {
 	let tr = r.p.Tree
 	let kd = syntax.KindOf(tr, x)
@@ -958,12 +844,10 @@ func set(r refiner, x dense.ID[syntax.Node]) Decided {
 	outside(r, x)
 }
 
-// flipped is the comparison c OP it written as it OP' c.
 func flipped(op uint8) uint8 {
 	if op == syntax.Lss { syntax.Gtr } else if op == syntax.Leq { syntax.Geq } else if op == syntax.Gtr { syntax.Lss } else if op == syntax.Geq { syntax.Leq } else { op }
 }
 
-// compare decides the comparison x, b, of operator op0.
 func compare(r refiner, x dense.ID[syntax.Node], b syntax.BinaryExpr, op0 uint8) Decided {
 	let (op, lit) = if isSubject(r, b.X) {
 		(op0, b.Y)
@@ -994,7 +878,6 @@ func compare(r refiner, x dense.ID[syntax.Node], b syntax.BinaryExpr, op0 uint8)
 	}}
 }
 
-// isSubject is whether x is the subject: it, or len(it) for a length.
 func isSubject(r refiner, x0 dense.ID[syntax.Node]) bool {
 	let x = unparen(r.p, x0)
 	if !r.isLen {
@@ -1010,7 +893,6 @@ func isSubject(r refiner, x0 dense.ID[syntax.Node]) bool {
 	identIs(r.p, unparen(r.p, syntax.Item(r.p.Tree, c.Args, 0)), r.subject)
 }
 
-// intLiteral is the value of an integer literal with optional signs.
 func intLiteral(p syntax.Parsed, x0 dense.ID[syntax.Node]) Option[Num] {
 	let mut x = unparen(p, x0)
 	let mut neg = false
@@ -1040,8 +922,6 @@ func intLiteral(p syntax.Parsed, x0 dense.ID[syntax.Node]) Option[Num] {
 	}
 }
 
-// ParseInt is the value of an integer literal's text, saturating past
-// uint64; None for a legacy octal (0 then a digit) or a malformed text.
 func ParseInt(text string) Option[Num] {
 	let mut base = uint64(10)
 	let mut i = 0
@@ -1095,7 +975,6 @@ func ParseInt(text string) Option[Num] {
 	Some{Value: if over { Above } else { At{Neg: false, Mag: mag} }}
 }
 
-// ParseIntReadsDecimal: a decimal literal reads as its value.
 law ParseIntReadsDecimal(n int64) {
 	let m = if n < 0 { -(n + 1) } else { n }
 	match ParseInt(strconv.FormatInt(m, 10)) {
@@ -1106,7 +985,6 @@ law ParseIntReadsDecimal(n int64) {
 	}
 }
 
-// Text is r's spans as "len|it LO..HI ...".
 func Text(r Refinement) string {
 	let mut b = strings.NewBuilder()
 	b.WriteString(if r.Len { "len" } else { "it" })

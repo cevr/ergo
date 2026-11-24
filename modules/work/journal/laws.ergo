@@ -2,8 +2,6 @@ import github.com/cevr/ergo/modules/work/memory
 import github.com/cevr/ergo/modules/work/work
 import strings
 
-// TornWriteIsDropped: a line a crash cut short (any prefix of a put with
-// no newline) is not a record, and the records before it stay.
 law TornWriteIsDropped(kept work.Workspace, torn work.Workspace, cut int) {
 	let line = PutLine(torn)
 	let n = ((cut % len(line)) + len(line)) % len(line)
@@ -15,8 +13,6 @@ law TornWriteIsDropped(kept work.Workspace, torn work.Workspace, cut int) {
 	records == []work.Workspace{kept}
 }
 
-// ReplayIsTheMemoryRegistry: the journal's records after any puts and
-// drops are the memory registry's.
 law ReplayIsTheMemoryRegistry(puts []work.Workspace, drops []int) {
 	let r = NewRegistry()
 	let mut want = []work.Workspace{}

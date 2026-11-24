@@ -1,50 +1,3 @@
-// The ownership flow's S108s (OWN-WALK; resources R4, R10, R15-R17, R20,
-// R21, R42, R43; the Go checker's ownership.go). A value whose type holds
-// a resource has one owner. One forward pass per body over the structured
-// control flow decides, for each owned local, parameter and temporary,
-// whether it is owned, handed off (moved) or handed off on some paths only
-// (maybe), and reports:
-//
-//  1. a use after a hand-off, or of a value handed off on some path (R15,
-//     R20, R21); the use names the hand-off;
-//  2. a hand-off of a lent parameter (R10, R17), with the own word to
-//     write, or of a local of the enclosing function from a block passed
-//     to a call (R4, R30);
-//  3. a lend and a hand-off of one value in one call (R17);
-//  4. a resource no one owns: a call or literal whose value is dropped, or
-//     bound to _ (R42);
-//  5. a hand-off of a package let (R11, R15), or a with's resource
-//     provider read through an element of one (R11), and a hand-off,
-//     close or replacement of a local a with lends to its block (R11, R28);
-//  6. a hand-off of a for-in's element, lent from its container (R35),
-//     or of an element or a field of a local (R35, R36, R39);
-//  7. a held context made in the block of a with that builds or lends a
-//     resource, leaving the block (heldCheck; resources, Context
-//     ownership 7).
-//
-// A hand-off is a let, an assignment, a return or a block's value, a part
-// of a tuple or composite literal that is handed off (R14), an argument for
-// a parameter the callee takes (Fn.Takes) and a Close's receiver; every
-// other use lends (R16). A loop body runs to its fixpoint (the lattice per
-// value is owned, moved < maybe), memoized per loop so nesting does not
-// multiply the work.
-//
-// This part reads what the package says: a resource is a type of the
-// package that holds one (resources, own.ergo), a callee's takes are its
-// declaration's. A resource converted to an operation type moves into the
-// interface value (R23); a with owns the new resource providers of an
-// inline context whose capabilities its block names, and borrows the ones
-// that name a place (withProviders); a match clause that binds a resource
-// by name from a whole local this frame owns moves the local into the
-// binding (patternClauses). Where it cannot tell,
-// it says nothing: an untyped value is not tracked, an unknown callee lends
-// its arguments, and these forms are not walked yet: another pattern's
-// bindings (a lent subject's, a let pattern's, a queue's for-in elements,
-// a field pattern's), a provider its
-// with's block reaches only through a callee's needs, a function literal
-// or block that may escape, and the lends a value keeps (R31). The Go
-// checker's release plan is the lowering's and is not built here.
-
 import compiler/check/bind
 import compiler/check/expr
 import compiler/check/store
@@ -54,114 +7,66 @@ import dense
 import slices
 import strings
 
-// A slot's state: not live, owned on every path, handed off on every
-// path, handed off on some.
 let stNone = 0
 let stOwned = 1
 let stMoved = 2
 let stMaybe = 3
 
-// Where a value goes: lent, moved to a new owner, dropped, or held by the
-// statement's result slot (the value of a lent if, match or catch).
 let mLend = 0
 let mMove = 1
 let mDiscard = 2
 let mHold = 3
 
-// loan is an operand lent to a call still being evaluated: the call, the
-// name lent and the callee's name.
 type loan { call int, at dense.ID[syntax.Node], name string }
 
-// slot is one value's state at a program point; at and how name its
-// hand-off (an offset in the body's file, -1 for none). taken is the
-// fields of an owned record taken in place (`b.r.Close()`, R39, Gap 38)
-// on some path, and takenAt the first such take (-1 for none):
-// ownership.go's fields|maybe and fieldAt. Its split of every path
-// from some feeds the release plan, which this part does not build;
-// each diagnostic reads the union.
-// paramFree marks a value whose type holds an own type parameter, matched
-// on every path that still holds it to a variant that holds none (the Go
-// checker's ownSlot.paramFree, GEN9-GAP42 D).
 type slot { st int, at int, how string, loans []loan, taken []string, takenAt int, paramFree bool }
 
-// state is the flow state at one program point: whether a path reaches
-// it, and one slot per tracked value in scope.
 type state { reached bool, slots []slot }
 
-// local is what a slot holds: a local or parameter (decl, its name's
-// package row) or a temporary (decl -1), its type when known, and the
-// node a release of it names (its name, or the temporary's expression);
-// from is the container a for-in's lent element is lent from ("" for
-// none).
 type local { decl int, name string, lent bool, depth int, param int, ty Option[dense.ID[store.TKey]], site dense.Opt[syntax.Node], from string }
 
-// hand names a hand-off: where it is (an offset) and what it does; lend is
-// the call an operand is lent to (0 for none), yieldRoot marks a root
-// projected into an enclosing block's value, failed the catch whose call
-// this is (its index plus 1, 0 for none) and root the root of a place.
 type hand { at int, how string, lend int, yieldRoot bool, failed int, root bool }
 
-// tail is where the value of the block being walked goes: its mode and
-// hand-off, and for mHold the slot of the temporary that owns a new value
-// (-1 for none); first is the first slot that cannot outlive the value.
 type tail { mode int, how string, slot int, first int, lend int, yieldRoot bool }
 
 type loopFrame { first int, breaks []state, cont []state }
 
 type memo { entry state, out state, diags []fdiag }
 
-// fdiag is a diagnostic of the body walked: its offset, length and
-// message, and the declaration's parameter (1-based) whose hand-off it
-// refuses (0 for none).
 type fdiag { at int, length int, msg string, take int }
 
 type walker {
-	res Map[string, bool],
-	// infos is the package's type declarations by name (typeInfos).
-	infos   Map[string, typeInfo],
-	types   dense.Col[store.PNode, dense.Opt[store.TKey]],
-	calls   dense.Col[store.PNode, int],
-	fn      int,
-	file    int,
-	lines   []syntax.Lines,
-	st      state,
-	vars    []local,
-	depth   int,
-	first   int,
-	name    string,
-	nested  string,
-	loops   []loopFrame,
-	catches [][]state,
-	memos   Map[int, memo],
-	diags   []fdiag,
-	tl      tail,
-	serial  int,
-	active  []int,
-	lenders Map[int, string],
-	pkgLets []int,
-	// own is whether each bracket parameter of the function walked is
-	// marked own (expr.Fn.Own): a value of one is tracked.
-	own []bool,
-	// tries counts the try expressions the walk is in, outside a catch:
-	// a failing call there leaves the frame.
-	tries int,
-	// lends are the slots the withs around the point lend to their
-	// blocks (providers), innermost last; lendAt is each with's offset.
-	lends  []int,
-	lendAt []int,
-	// tryCatch is the catch a try writes around (try … catch), by its
-	// node's index, or -1: the failures no arm of it handles escape.
+	res      Map[string, bool],
+	infos    Map[string, typeInfo],
+	types    dense.Col[store.PNode, dense.Opt[store.TKey]],
+	calls    dense.Col[store.PNode, int],
+	fn       int,
+	file     int,
+	lines    []syntax.Lines,
+	st       state,
+	vars     []local,
+	depth    int,
+	first    int,
+	name     string,
+	nested   string,
+	loops    []loopFrame,
+	catches  [][]state,
+	memos    Map[int, memo],
+	diags    []fdiag,
+	tl       tail,
+	serial   int,
+	active   []int,
+	lenders  Map[int, string],
+	pkgLets  []int,
+	own      []bool,
+	tries    int,
+	lends    []int,
+	lendAt   []int,
 	tryCatch int,
-	// carry is the package's types whose value can carry a held context
-	// (carriers); held is the locals a with's block binds from one, by
-	// their declaration's row (heldCheck).
-	carry Map[string, bool],
-	held  []int,
+	carry    Map[string, bool],
+	held     []int,
 }
 
-// Flow is the ownership flow's S108s of the package k, typed by t, in the
-// Go checker's order; srcs is each file's source (a hand-off prints its
-// line and column, a lent parameter's the signature to write).
 func Flow(s store.Store, k expr.Pkg, t expr.Typer, srcs []string) []Diag {
 	let (infos, names) = typeInfos(k)
 	let res = resources(s, k, infos, names)
@@ -187,7 +92,6 @@ func Flow(s store.Store, k expr.Pkg, t expr.Typer, srcs []string) []Diag {
 			dense.SetOf(&cs, c.Call, i)
 		}
 	}
-	// Each file's line table, made once: a hand-off names its line.
 	let mut lines = []syntax.Lines{}
 	for src in srcs {
 		lines = lines.Append(syntax.LinesOf(src))
@@ -238,12 +142,8 @@ func Flow(s store.Store, k expr.Pkg, t expr.Typer, srcs []string) []Diag {
 	Sorted(out)
 }
 
-// param is a parameter of a body walked: its name's row, name and type,
-// and whether the body takes it.
 type param { decl int, name string, t Option[dense.ID[store.TKey]], taken bool, site dense.Opt[syntax.Node] }
 
-// yields is whether a body of the signature sig gives a value: its result
-// is not the empty tuple.
 func yields(s store.Store, sig dense.ID[store.TKey]) bool {
 	let ops = store.OperandsOf(s, sig)
 	if len(ops) < 3 {
@@ -253,9 +153,6 @@ func yields(s store.Store, sig dense.ID[store.TKey]) bool {
 	!(store.KindOfType(s, r) == store.KTuple && len(store.OperandsOf(s, r)) == 0)
 }
 
-// report adds to out the body's diagnostics, each once, a refused hand-off
-// of a lent parameter naming the signature with own written where the
-// body hands it off (q137; the Go checker's takesFix).
 func report(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, f expr.Fn, decl uint8, close bool, src string, out0 []Diag) []Diag {
 	let mut out = out0
 	let mut missing = []int{}
@@ -288,11 +185,6 @@ func report(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, f expr.Fn,
 	out
 }
 
-// takesFix is the signature of the declaration f with own written before
-// the type of each parameter field of missing that does not write it
-// (clausefix.go takesFix and signatureText, its words joined by one space):
-// "" when there is none. When a field names a parameter outside missing,
-// or a parameter has no name, the signature is printed as written.
 func takesFix(p syntax.Parsed, f expr.Fn, missing []int, src string) string {
 	let fd = syntax.FuncDeclOf(p.Tree, f.Decl)
 	let ft = syntax.FuncTypeOf(p.Tree, fd.Type)
@@ -370,18 +262,11 @@ func takesFix(p syntax.Parsed, f expr.Fn, missing []int, src string) string {
 	strings.Join(strings.Fields(header), " ")
 }
 
-// ---------------------------------------------------------------- facts
-
-// typeOf is the type the typer gave the node x of the walked file, none
-// when it gave none.
 func typeOf(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node]) Option[dense.ID[store.TKey]] {
 	let n = bind.PNodeOf(wk.Ps, w.file, x)
 	if dense.In(w.types, n) { dense.Unpack(dense.Of(w.types, n)) } else { None }
 }
 
-// tracked is whether a value of type t has an owner here: t holds a
-// resource as the package says, or a type parameter of the function
-// marked own (holds; the Go checker's mayHoldResource).
 func tracked(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, t Option[dense.ID[store.TKey]]) bool {
 	match t {
 	case Some[dense.ID[store.TKey]] as ty:
@@ -391,20 +276,10 @@ func tracked(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, t Option[
 	}
 }
 
-// genericOnly is whether t holds a resource only through a type
-// parameter marked own: a refusal of its value names the mark (ownSite).
 func genericOnly(w mut walker, ws store.Store, wk expr.Pkg, t dense.ID[store.TKey]) bool { !holds(ws, wk, w.res, []bool{}, t) }
 
-// holdsOwnParam is whether t holds a value of a type parameter of the
-// function marked own, directly or through a part, whatever concrete
-// resources it also holds (the Go checker's holdsOwnParam): no package
-// type counts as a resource to it.
 func holdsOwnParam(w mut walker, ws store.Store, wk expr.Pkg, t dense.ID[store.TKey]) bool { holds(ws, wk, Map[string, bool]{}, w.own, t) }
 
-// paramFreeType is whether the pattern's type name x names a type of the
-// package with no type parameters: a variant that holds no value of the
-// function's own type parameters. A generic variant counts as one that
-// may (the Go checker reads its instance; this mirror does not).
 func paramFreeType(w mut walker, wk expr.Pkg, x dense.ID[syntax.Node]) bool {
 	if syntax.KindOf(wk.Parsed[w.file].Tree, x) != syntax.KIdent {
 		return false
@@ -417,8 +292,6 @@ func paramFreeType(w mut walker, wk expr.Pkg, x dense.ID[syntax.Node]) bool {
 	}
 }
 
-// ownNames is the own-marked type parameters t mentions, each once, in
-// the order a walk of t meets them.
 func ownNames(w mut walker, ws store.Store, wk expr.Pkg, t dense.ID[store.TKey], names0 []string) []string {
 	let mut names = names0
 	if store.KindOfType(ws, t) == store.KParam {
@@ -435,9 +308,6 @@ func ownNames(w mut walker, ws store.Store, wk expr.Pkg, t dense.ID[store.TKey],
 	names
 }
 
-// refuse reports msg at x, or, when ty holds a resource only through own
-// type parameters, what with the mark named (takes.go ownSite); take is
-// the lent parameter a hand-off refuses (reportAt).
 func refuse(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, ty Option[dense.ID[store.TKey]], x dense.ID[syntax.Node], what string, msg string, take int) {
 	match ty {
 	case Some{Value: t}:
@@ -450,8 +320,6 @@ func refuse(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, ty Option[
 	reportAt(w, ws, wk, wt, x, msg, take)
 }
 
-// ownSite reports what at x, with the own type parameters t mentions
-// named, when t may hold a resource (takes.go ownSite).
 func ownSite(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, t dense.ID[store.TKey], x dense.ID[syntax.Node], what string, take int) {
 	let names = ownNames(w, ws, wk, t, []string{})
 	if len(names) > 0 && holds(ws, wk, w.res, w.own, t) {
@@ -461,7 +329,6 @@ func ownSite(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, t dense.I
 
 func trackedAt(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node]) bool { tracked(w, ws, wk, wt, typeOf(w, ws, wk, wt, un(w, ws, wk, wt, x))) }
 
-// text is the Go checker's text of t, a type of the package unqualified.
 func text(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, t dense.ID[store.TKey]) string {
 	types.Text(ws, types.Names{Params: wk.Fns[w.fn].Params, Foreign: wk.Foreign, Pkg: "", Deps: wk.Ifaces}, t)
 }
@@ -487,7 +354,6 @@ func handAt(at int, how string) hand { hand{at: at, how: how, lend: 0, yieldRoot
 
 func frameTail() tail { tail{mode: mMove, how: "it is the block's value", slot: -1, first: 0, lend: 0, yieldRoot: false} }
 
-// declOf is the row of the declaration the name x uses, -1 for none.
 func declOf(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node]) int {
 	match bind.ResolutionOf(wk.U, wk.Ps, bind.PNodeOf(wk.Ps, w.file, x)) {
 	case bind.Declared as d:
@@ -497,7 +363,6 @@ func declOf(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID
 	}
 }
 
-// slotOf is the slot of the local x uses, -1 for none.
 func slotOf(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node]) int {
 	let d = declOf(w, ws, wk, wt, x)
 	if d < 0 {
@@ -513,17 +378,12 @@ func slotOf(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID
 	-1
 }
 
-// ---------------------------------------------------------------- states
-
 func unreached() state { state{reached: false, slots: []slot{}} }
 
 func none() slot { slot{st: stNone, at: -1, how: "", loans: []loan{}, taken: []string{}, takenAt: -1, paramFree: false} }
 
-// live reports an owned or maybe-moved slot.
 func live(s slot) bool { s.st == stOwned || s.st == stMaybe }
 
-// liveLoans is the loans of xs and ys whose call is still being
-// evaluated, each once.
 func liveLoans(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, xs []loan, ys []loan) []loan {
 	let mut out = []loan{}
 	for l in xs.Concat(ys) {
@@ -541,7 +401,6 @@ func liveLoans(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, xs []lo
 	out
 }
 
-// pad cuts s to n slots, or extends it with slots not live yet.
 func pad(s state, n int) state {
 	if !s.reached {
 		return s
@@ -556,7 +415,6 @@ func pad(s state, n int) state {
 	state{reached: true, slots: out}
 }
 
-// join is the state where two paths meet, cut to n slots.
 func join(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, sa state, sb state, n int) state {
 	if !sa.reached {
 		return pad(sb, n)
@@ -580,7 +438,6 @@ func join(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, sa state, sb
 			out[i] = slot{st: stMaybe, at: x.at, how: x.how, loans: []loan{}, taken: []string{}, takenAt: -1, paramFree: false}
 		}
 		out[i].loans = liveLoans(w, ws, wk, wt, x.loans, y.loans)
-		// The fields taken on a path where the record is still held.
 		let mut taken = []string{}
 		if live(x) {
 			taken = x.taken
@@ -599,8 +456,6 @@ func join(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, sa state, sb
 	state{reached: true, slots: out}
 }
 
-// same is whether two states agree on every slot's state and live loans;
-// exact also on their hand-offs, which name the diagnostics.
 func same(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, sa state, sb state, exact bool) bool {
 	if sa.reached != sb.reached || len(sa.slots) != len(sb.slots) {
 		return false
@@ -624,7 +479,6 @@ func same(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, sa state, sb
 	true
 }
 
-// acquire adds a value the current scope owns.
 func acquire(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, l0 local) int {
 	let mut l = l0
 	l.depth = w.depth
@@ -635,15 +489,8 @@ func acquire(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, l0 local)
 	len(w.vars) - 1
 }
 
-// temp acquires a temporary: the value of x, of type ty when known.
 func temp(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node], ty Option[dense.ID[store.TKey]]) int { acquire(w, ws, wk, wt, local{decl: -1, name: "", lent: false, depth: 0, param: 0, ty: ty, site: dense.OptOf(x), from: ""}) }
 
-// release refuses each value from slot first on that a path still owns
-// (or may) and that holds a value of an own type parameter, whatever
-// concrete resources it also holds, unless a pattern matched it to a
-// variant that holds none (paramFree): a generic body does not release
-// one yet (#197 Gap 42; the Go checker's releases), last acquired first.
-// Its owner releases a lent one.
 func release(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, first int) {
 	if !w.st.reached {
 		return
@@ -665,8 +512,6 @@ func release(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, first int
 	}
 }
 
-// close ends a scope that began at first: what it still owns is released
-// (release) and its values leave the flow.
 func close(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, first int) {
 	release(w, ws, wk, wt, first)
 	w.vars = w.vars[0:first]
@@ -675,8 +520,6 @@ func close(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, first int) 
 	}
 }
 
-// ---------------------------------------------------------------- reports
-
 func reportAt(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node], msg string, take int) {
 	if !w.st.reached {
 		return
@@ -684,11 +527,8 @@ func reportAt(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.
 	spanDiag(w, ws, wk, wt, x, msg, take)
 }
 
-// spanDiag adds msg at x, its span kept on its first line.
 func spanDiag(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node], msg string, take int) {
 	let a = syntax.NodePos(wk.Parsed[w.file], x)
-	// A span stays on its first line (check.go report): an if or match
-	// is underlined at its header.
 	let mut end = syntax.NodeEnd(wk.Parsed[w.file], x)
 	let line = syntax.PositionOf(w.lines[w.file], a).Line
 	if line < syntax.NumLines(w.lines[w.file]) {
@@ -700,8 +540,6 @@ func spanDiag(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.
 	w.diags = w.diags.Append(fdiag{at: a, length: end - a, msg: msg, take: take})
 }
 
-// use checks a lend of slot i at x: of the whole value, so none of its
-// fields may be taken (R39, Gap 38).
 func use(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, i int, x dense.ID[syntax.Node]) {
 	useRoot(w, ws, wk, wt, i, x)
 	if !w.st.reached {
@@ -715,7 +553,6 @@ func use(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, i int, x dens
 	}
 }
 
-// sameSet is whether xs and ys hold the same names.
 func sameSet(xs []string, ys []string) bool {
 	if len(xs) != len(ys) {
 		return false
@@ -728,7 +565,6 @@ func sameSet(xs []string, ys []string) bool {
 	true
 }
 
-// useRoot checks a use of slot i at x as the root of a place (x.f, x[i]).
 func useRoot(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, i int, x dense.ID[syntax.Node]) {
 	if !w.st.reached {
 		return
@@ -745,7 +581,6 @@ func useRoot(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, i int, x 
 
 func nestedText(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer) string { if w.nested != "" { w.nested } else { "this function literal" } }
 
-// move hands slot i off at h.
 func move(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, i int, x dense.ID[syntax.Node], h hand) {
 	if !w.st.reached {
 		return
@@ -756,7 +591,6 @@ func move(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, i int, x den
 	}
 	let s = w.st.slots[i]
 	if s.st != stOwned {
-		// Reported by use; the first hand-off stays the one named.
 		w.st.slots[i] = slot{st: stMoved, at: s.at, how: s.how, loans: []loan{}, taken: []string{}, takenAt: -1, paramFree: false}
 		return
 	}
@@ -779,9 +613,6 @@ func move(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, i int, x den
 	w.st.slots[i] = slot{st: stMoved, at: h.at, how: h.how, loans: w.st.slots[i].loans, taken: []string{}, takenAt: -1, paramFree: false}
 }
 
-// withLent refuses a take of slot i at x while a with around it lends the
-// slot's value to its block (providers; R11, R28), and reports whether it
-// refused (ownership.go withLent).
 func withLent(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, i int, x dense.ID[syntax.Node]) bool {
 	if !w.st.reached {
 		return false
@@ -799,8 +630,6 @@ func withLent(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, i int, x
 	false
 }
 
-// loanConflict refuses each operand lent to a call still being evaluated
-// whose value is now handed off (R17).
 func loanConflict(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, i int, h hand) {
 	for l in w.st.slots[i].loans {
 		if slices.Contains(w.active, l.call) {
@@ -810,12 +639,6 @@ func loanConflict(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, i in
 	}
 }
 
-// ---------------------------------------------------------------- bodies
-
-// frame checks one body: a declaration's (depth 1) or a block passed to a
-// call. A parameter the body takes is owned, any other is lent (all when
-// lendAll: a Close's receiver). A nested frame starts from the enclosing
-// state and leaves it unchanged.
 func frame(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, body dense.ID[syntax.Node], ps []param, name string, nested string, lendAll bool, yield bool) {
 	let savedLoops = w.loops
 	let savedCatches = w.catches
@@ -835,7 +658,6 @@ func frame(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, body dense.
 	w.name = name
 	w.nested = nested
 	if !w.st.reached {
-		// A body no path reaches is still checked on its own.
 		let mut sl = []slot{}
 		for _ in 0..len(w.vars) {
 			sl = sl.Append(none())
@@ -862,9 +684,6 @@ func frame(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, body dense.
 	w.tries = savedTries
 }
 
-// stmts checks a statement list; when yield, its last statement gives the
-// value of the block (an expression statement is then a tail, and the
-// arms of a last if or match yield in turn).
 func stmts(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, l syntax.List, yield bool) {
 	let n = syntax.Len(l)
 	for i in 0..n {
@@ -872,7 +691,6 @@ func stmts(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, l syntax.Li
 	}
 }
 
-// block checks a scope's statements.
 func block(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, l syntax.List, yield bool) {
 	let first = len(w.vars)
 	stmts(w, ws, wk, wt, l, yield)
@@ -887,8 +705,6 @@ func blockOf(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, b dense.I
 	}
 }
 
-// region evaluates x in mode at h as a statement or header whose
-// temporaries end with it.
 func region(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node], mode int, h hand) {
 	let first = len(w.vars)
 	eval(w, ws, wk, wt, x, mode, h)
@@ -970,8 +786,6 @@ func stmt(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, s dense.ID[s
 		let fs = syntax.ForStmtOf(wk.Parsed[w.file].Tree, s)
 		loop(w, ws, wk, wt, s, fs.Cond, false, fs.Body, []local{})
 	} else if kind == syntax.KRangeStmt {
-		// The container is lent, and an element of a slice, array or map
-		// local is lent from it to the body (R35; ownership.go rangeBinds).
 		let rs = syntax.RangeStmtOf(wk.Parsed[w.file].Tree, s)
 		region(w, ws, wk, wt, rs.X, mLend, noHand())
 		loop(w, ws, wk, wt, s, dense.NoID[syntax.Node](), true, rs.Body, rangeBinds(w, ws, wk, wt, rs))
@@ -980,14 +794,6 @@ func stmt(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, s dense.ID[s
 	}
 }
 
-// clauses walks a match's clauses from one entry state; they meet after
-// it.
-// patternClauses walks a match's clauses on subject (ownpattern.go
-// patternClauses): where the subject is a whole local this frame owns and
-// a clause's first pattern binds a resource by name (`case Res as v`),
-// the clause moves the subject into the binding, which owns it there.
-// Another binding (of a lent subject, or a resource part of a pattern
-// that names fields) is not walked yet: it is not tracked.
 func patternClauses(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, subject dense.ID[syntax.Node], l syntax.List, yield bool) {
 	let count = syntax.Len(l)
 	if count == 0 {
@@ -1037,13 +843,6 @@ func patternClauses(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, su
 	w.st = out
 }
 
-// narrow is a clause's one pattern, of type name tx and, when fields, the
-// keyed fields elts, on subj, a whole local this frame owns whose type holds a value
-// of an own type parameter (GEN9-GAP42 D; ownpattern.go patternClauses):
-// a field bound by name to a tracked part moves the subject into the
-// bindings, which own their parts there; a pattern that binds none and
-// names a variant with no type parameters leaves the subject owned but
-// holding nothing of T (paramFree).
 func narrow(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, subj dense.ID[syntax.Node], tx dense.ID[syntax.Node], elts syntax.List, fields bool) {
 	let tr = wk.Parsed[w.file].Tree
 	if syntax.KindOf(tr, subj) != syntax.KIdent || !w.st.reached {
@@ -1105,10 +904,6 @@ func clauses(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, l syntax.
 	w.st = out
 }
 
-// loop runs a loop body to its fixpoint. A for-in's body runs zero or
-// more times, as a for with a condition does; a bare for ends only by
-// break. Each loop keeps its last fixpoint (entry, exit, diagnostics), so
-// an enclosing loop's later pass with the same entry reuses it.
 func loop(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, n dense.ID[syntax.Node], cond dense.Opt[syntax.Node], ranged bool, body dense.ID[syntax.Node], binds []local) {
 	let first = len(w.vars)
 	let key = dense.Index(n)
@@ -1168,10 +963,6 @@ func loop(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, n dense.ID[s
 	}
 }
 
-// rangeBinds is the for-in rs's bindings that hold a resource, each lent
-// from the container (ownership.go rangeBinds, R35), when the container is
-// a local of a slice, array or map type; a binding of any other container
-// (a queue's Values(), whose elements the body owns) is not walked yet.
 func rangeBinds(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, rs syntax.RangeStmt) []local {
 	let p = wk.Parsed[w.file]
 	let mut out = []local{}
@@ -1199,7 +990,6 @@ func rangeBinds(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, rs syn
 	out
 }
 
-// containerAt is whether x's type is a slice, array or map.
 func containerAt(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node]) bool {
 	match typeOf(w, ws, wk, wt, x) {
 	case Some{Value: t}:
@@ -1210,8 +1000,6 @@ func containerAt(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x den
 	}
 }
 
-// fieldPlace is whether the selector x is a field of a record local, the
-// record a type of the package that is no union and no operation type.
 func fieldPlace(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node]) bool {
 	let t = wk.Parsed[w.file].Tree
 	if syntax.KindOf(t, x) != syntax.KSelectorExpr {
@@ -1229,8 +1017,6 @@ func fieldPlace(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dens
 	}
 }
 
-// rootInfo is the declaration of the type of x when it is a type of the
-// package (typeInfos).
 func rootInfo(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node]) Option[typeInfo] {
 	match typeOf(w, ws, wk, wt, x) {
 	case Some{Value: rt}:
@@ -1248,8 +1034,6 @@ func rootInfo(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.
 	}
 }
 
-// takenUse refuses a use of the field x of a record local after the field
-// is taken in place on some path (ownership.go selector; R39, R20).
 func takenUse(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node]) {
 	if !w.st.reached || !fieldPlace(w, ws, wk, wt, x) {
 		return
@@ -1266,11 +1050,6 @@ func takenUse(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.
 	}
 }
 
-// fieldTake takes the field x of an owned record local in place, as the
-// receiver a consuming call is on (`b.r.Close()`): the field is marked,
-// and the record's release skips it (ownership.go fieldTake; R39, Gap 38).
-// It is false when x is no field of a local that holds a resource; the
-// caller then hands x off whole.
 func fieldTake(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node], h hand) bool {
 	if !fieldPlace(w, ws, wk, wt, x) || !trackedAt(w, ws, wk, wt, x) {
 		return false
@@ -1314,10 +1093,6 @@ func fieldTake(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense
 	true
 }
 
-// placeMove refuses a hand-off of a place that holds a resource
-// (ownership.go placeMove): an element of a slice, array or map local
-// (R35, R36) or a field of a record local (R39). A generic-only one names
-// the own mark (refuse).
 func placeMove(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node]) {
 	let p = wk.Parsed[w.file]
 	let ty = typeOf(w, ws, wk, wt, x)
@@ -1348,7 +1123,6 @@ func placeMove(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense
 	}
 }
 
-// letSpec binds a let's names; the value moves into them.
 func letSpec(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, spec dense.ID[syntax.Node]) {
 	let vs = syntax.VarSpecOf(wk.Parsed[w.file].Tree, spec)
 	let value = match dense.Unpack(vs.Value) {
@@ -1358,7 +1132,6 @@ func letSpec(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, spec dens
 		return
 	}
 	if isSome(dense.Unpack(vs.Pattern)) {
-		// A pattern's parts are not walked yet: its value is lent.
 		region(w, ws, wk, wt, value, mLend, noHand())
 		return
 	}
@@ -1396,10 +1169,8 @@ func letSpec(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, spec dens
 	}
 }
 
-// defType is the type of the local declared at the row d.
 func defType(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, d dense.ID[store.PNode]) Option[dense.ID[store.TKey]] { expr.DefType(wt, d) }
 
-// parts is the elements of x: a tuple's, or x alone.
 func parts(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
 	let mut out = []dense.ID[syntax.Node]{}
 	if syntax.KindOf(wk.Parsed[w.file].Tree, x) == syntax.KTupleExpr {
@@ -1456,7 +1227,6 @@ func assign(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, a syntax.A
 	}
 }
 
-// lhsPlace evaluates an assigned place: its root is used, not moved.
 func lhsPlace(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node]) {
 	let kind = syntax.KindOf(wk.Parsed[w.file].Tree, x)
 	if kind == syntax.KSelectorExpr {
@@ -1474,8 +1244,6 @@ func lhsPlace(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.
 	}
 }
 
-// ---------------------------------------------------------------- expressions
-
 func lendOpt(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.Opt[syntax.Node]) {
 	match dense.Unpack(x) {
 	case Some[dense.ID[syntax.Node]] as v:
@@ -1490,7 +1258,6 @@ func lendList(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, l syntax
 	}
 }
 
-// eval evaluates x in mode.
 func eval(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node], mode int, h hand) {
 	let kind = syntax.KindOf(wk.Parsed[w.file].Tree, x)
 	if kind == syntax.KIfStmt || kind == syntax.KSwitchStmt || kind == syntax.KTypeSwitchStmt {
@@ -1592,13 +1359,8 @@ func eval(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[s
 			produced(w, ws, wk, wt, x, mode, h)
 		}
 	}
-	// A literal, a type, a pattern, a context literal (its with builds its
-	// providers) and a function literal that may escape: no value of a
-	// local is used here.
 }
 
-// lendRoot evaluates the root of a place whose value is x: it carries
-// the lend and the yielded root only when x's value holds a resource.
 func lendRoot(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, root dense.ID[syntax.Node], x dense.ID[syntax.Node], mode int, h0 hand) {
 	let mut h = h0
 	if !trackedAt(w, ws, wk, wt, x) {
@@ -1617,8 +1379,6 @@ func ident(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[
 		return
 	}
 	if mode == mHold && w.tl.slot >= 0 && i >= w.tl.first && !h.yieldRoot {
-		// The owner ends inside the value: the value moves to the slot
-		// of the statement that holds it.
 		let owned = w.st.reached && w.st.slots[i].st == stOwned
 		move(w, ws, wk, wt, i, x, handAt(at(w, ws, wk, wt, x), "it is yielded to its consumer"))
 		if owned && w.st.slots[i].st == stMoved {
@@ -1628,7 +1388,7 @@ func ident(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[
 		move(w, ws, wk, wt, i, x, h)
 	} else {
 		if h.root {
-			useRoot(w, ws, wk, wt, i, x) // the root of a field: R39 checks the field
+			useRoot(w, ws, wk, wt, i, x)
 		} else {
 			use(w, ws, wk, wt, i, x)
 		}
@@ -1641,7 +1401,6 @@ func ident(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[
 	}
 }
 
-// lender is the callee name of the call lend.
 func lender(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, lend int) string {
 	match w.lenders.Get(lend) {
 	case Some[string] as n:
@@ -1651,8 +1410,6 @@ func lender(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, lend int) 
 	}
 }
 
-// pkgLetMove refuses a hand-off of a package let that holds a resource:
-// it has no owner (R11, R15).
 func pkgLetMove(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node], mode int, h hand) {
 	if mode != mMove {
 		return
@@ -1664,9 +1421,6 @@ func pkgLetMove(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dens
 	reportAt(w, ws, wk, wt, x, "\(textAt(wk.Parsed[w.file], x)) is a package let, which has no owner to hand it off (\(h.how)) (resources R11, R15); lend it, or make a new value", 0)
 }
 
-// letsHolding is the rows of the names of the package's lets whose type,
-// as the typer gives it, holds a resource (a use of one resolves to its
-// name's row).
 func letsHolding(w mut walker, s store.Store, k expr.Pkg, t expr.Typer) []int {
 	let mut out = []int{}
 	for f, p in k.Parsed {
@@ -1689,11 +1443,6 @@ func letsHolding(w mut walker, s store.Store, k expr.Pkg, t expr.Typer) []int {
 	out
 }
 
-// produced owns or refuses a new value x of a resource type, a call's
-// result or a literal: a lent one is a temporary of the statement (R43);
-// a dropped one is discarded (R42); a moved one has its new owner; a held
-// one is the value of the lent if, match or catch whose slot is the
-// tail's.
 func produced(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node], mode int, h hand) {
 	let t = match typeOf(w, ws, wk, wt, x) {
 	case Some[dense.ID[store.TKey]] as v:
@@ -1710,8 +1459,6 @@ func produced(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.
 	if mode == mLend {
 		temp(w, ws, wk, wt, x, Some{Value: t})
 	} else if mode == mDiscard {
-		// A generic body may drop a value of an own T (plan 1.3): its
-		// release is its instance's.
 		if genericOnly(w, ws, wk, t) {
 			return
 		}
@@ -1724,8 +1471,6 @@ func produced(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.
 	}
 }
 
-// builds is whether some element of l that holds a resource is a new
-// value, not a name or a field of one.
 func builds(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, l syntax.List) bool {
 	for i in 0..syntax.Len(l) {
 		let e = syntax.Item(wk.Parsed[w.file].Tree, l, i)
@@ -1745,9 +1490,6 @@ func builds(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, l syntax.L
 	false
 }
 
-// moveParts moves the parts of a tuple or composite literal that is handed
-// off: a field's or element's value (not a field name or a map key, which
-// is plain, R40), and a ..base.
 func moveParts(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node], h hand) {
 	let mut src = []dense.ID[syntax.Node]{}
 	if syntax.KindOf(wk.Parsed[w.file].Tree, x) == syntax.KTupleExpr {
@@ -1779,10 +1521,6 @@ func moveParts(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense
 	}
 }
 
-// yieldValue walks an if, match or catch used as a value: every arm's
-// value goes to one destination before the arm's locals end. A lending
-// consumer owns a new or arm-local value until its statement ends (a
-// temporary, the tail's slot); an enclosing name keeps its owner.
 func yieldValue(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node], mode int, h hand, isCatch bool) {
 	let saved = w.tl
 	let mut t = tail{mode: mode, how: h.how, slot: -1, first: len(w.vars), lend: h.lend, yieldRoot: h.yieldRoot}
@@ -1806,14 +1544,8 @@ func yieldValue(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dens
 	w.tl = saved
 }
 
-// caught walks a catch: its call, then each arm from the state where the
-// call failed (after its operands); the paths meet after it. A target
-// that is no call has no failure state here, so its arms are not reached.
 func caught(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node], mode int, h hand) {
 	let ce = syntax.CatchExprOf(wk.Parsed[w.file].Tree, x)
-	// A try around the catch passes on what no arm handles (handlers.go
-	// Partial): each failure leaves the frame too, from the state where
-	// its call failed (the Go checker's catch, saved()).
 	let partial = w.tryCatch == dense.Index(x)
 	w.tryCatch = -1
 	w.catches = w.catches.Append([]state{})
@@ -1844,7 +1576,6 @@ func caught(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID
 	w.st = out
 }
 
-// callee is the function call x calls, as the typer resolved it.
 func callee(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node]) Option[expr.CallTo] {
 	let n = bind.PNodeOf(wk.Ps, w.file, x)
 	if !dense.In(w.calls, n) {
@@ -1854,8 +1585,6 @@ func callee(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID
 	if i >= 0 { Some[expr.CallTo]{Value: wt.Calls[i]} } else { None }
 }
 
-// calleeName is the name a call writes for its callee: f in f(…), pkg.f(…)
-// and x.f(…); "the call" for any other.
 func calleeName(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, fun dense.ID[syntax.Node]) string {
 	let f = un(w, ws, wk, wt, fun)
 	let kind = syntax.KindOf(wk.Parsed[w.file].Tree, f)
@@ -1870,8 +1599,6 @@ func calleeName(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, fun de
 	}
 }
 
-// calleeText is the written callee of a call, for a message: f, or x.f
-// when x is a name (ownership.go calleeText).
 func calleeText(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, fun dense.ID[syntax.Node]) string {
 	let kind = syntax.KindOf(wk.Parsed[w.file].Tree, fun)
 	if kind == syntax.KIdent {
@@ -1884,9 +1611,6 @@ func calleeText(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, fun de
 	}
 }
 
-// funcParam is the signature of the parameter i of f when it is a
-// function type the callee does not keep (no own, no escaping): a block
-// passed there runs while the call does.
 func funcParam(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, f expr.Fn, i int) Option[dense.ID[store.TKey]] {
 	let ops = store.OperandsOf(ws, f.Sig)
 	if i >= len(ops)-3 || store.KindOfType(ws, ops[i]) != store.KSig {
@@ -1895,8 +1619,6 @@ func funcParam(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, f expr.
 	Some[dense.ID[store.TKey]]{Value: ops[i]}
 }
 
-// call evaluates a call; it reports whether x is no produced value (a
-// with).
 func call(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node], mode int, h hand) bool {
 	let c = syntax.CallExprOf(wk.Parsed[w.file].Tree, x)
 	let fun = un(w, ws, wk, wt, c.Fun)
@@ -1908,8 +1630,6 @@ func call(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[s
 	case Some[expr.CallTo] as ct:
 		knownCall(w, ws, wk, wt, x, c, ct.Value, h)
 	case None:
-		// An unknown callee lends its operands, and keeps no loan: what it
-		// takes is not known here.
 		if syntax.KindOf(wk.Parsed[w.file].Tree, fun) == syntax.KSelectorExpr {
 			eval(w, ws, wk, wt, syntax.SelectorExprOf(wk.Parsed[w.file].Tree, fun).X, mLend, noHand())
 		} else if syntax.KindOf(wk.Parsed[w.file].Tree, fun) != syntax.KIdent {
@@ -1927,9 +1647,6 @@ func call(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[s
 	false
 }
 
-// failure saves the state where a caught call fails, after its operands;
-// a failing call under a try leaves the frame, which releases what it
-// owns (release; the Go checker's onFailure).
 func failure(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, h hand, canFail bool) {
 	if h.failed > 0 && w.st.reached && h.failed <= len(w.catches) {
 		w.catches[h.failed-1] = w.catches[h.failed-1].Append(w.st)
@@ -1938,7 +1655,6 @@ func failure(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, h hand, c
 	}
 }
 
-// sigFails is whether t is a signature whose error row is not empty.
 func sigFails(s store.Store, t dense.ID[store.TKey]) bool {
 	if store.KindOfType(s, t) != store.KSig {
 		return false
@@ -1947,10 +1663,6 @@ func sigFails(s store.Store, t dense.ID[store.TKey]) bool {
 	len(ops) >= 3 && len(store.OperandsOf(s, ops[len(ops)-2])) > 0
 }
 
-// knownCall evaluates a call of the function ct resolves: its receiver
-// and arguments in order (each one f takes moves, any other is lent to the
-// call while it runs), then a block passed to a function parameter it
-// does not keep, as a frame of its own.
 func knownCall(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node], c syntax.CallExpr, ct expr.CallTo, h hand) {
 	let f = ct.Callee
 	w.serial = w.serial + 1
@@ -1999,8 +1711,6 @@ func knownCall(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense
 	w.active = rest
 }
 
-// operand evaluates the argument a for the parameter i of f, at the call
-// id to name: a parameter f takes moves it, any other lends it.
 func operand(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, a dense.ID[syntax.Node], f expr.Fn, i int, name string, id int) {
 	if i < len(f.Takes) && f.Takes[i] {
 		let pname = if i < len(f.Pnames) { f.Pnames[i] } else { "" }
@@ -2010,8 +1720,6 @@ func operand(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, a dense.I
 	}
 	match converted(w, ws, wk, wt, a, f, i) {
 	case Some[dense.ID[store.TKey]] as pt:
-		// R23: a resource converted to an operation type moves into the
-		// interface value, which the statement owns (R43).
 		eval(w, ws, wk, wt, a, mMove, handAt(at(w, ws, wk, wt, a), "converting it to \(text(w, ws, wk, wt, pt.Value)) moves it"))
 		if w.st.reached {
 			let _ = temp(w, ws, wk, wt, a, None)
@@ -2022,10 +1730,6 @@ func operand(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, a dense.I
 	eval(w, ws, wk, wt, a, mLend, hand{at: -1, how: "", lend: id, yieldRoot: false, failed: 0, root: false})
 }
 
-// converted is the parameter type the argument a for the parameter i of f
-// is converted to when that moves it (ownership.go converts, R23): an
-// operation type that holds a resource, a's own type one that holds a
-// resource and is no operation type.
 func converted(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, a dense.ID[syntax.Node], f expr.Fn, i int) Option[dense.ID[store.TKey]] {
 	let ops = store.OperandsOf(ws, f.Sig)
 	if i >= len(ops)-3 {
@@ -2043,7 +1747,6 @@ func converted(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, a dense
 	}
 }
 
-// opType is whether t is an operation type of the package.
 func opType(w walker, ws store.Store, t dense.ID[store.TKey]) bool {
 	if store.KindOfType(ws, t) != store.KNamed {
 		return false
@@ -2056,14 +1759,6 @@ func opType(w walker, ws store.Store, t dense.ID[store.TKey]) bool {
 	}
 }
 
-// providers walks the entries of the inline context cl a with builds
-// (ownership.go withProviders): an entry whose capability the with's block
-// names (Store.Get()) is acquired. A resource provider that is a new value
-// moves into the with, which owns it; one that names a place (a local, a
-// parameter, a field path of one) is lent to the with until its block
-// ends, so the block cannot take it (withLent); any other provider is lent.
-// An entry the block does not name may be acquired through a callee's
-// needs, which this part does not read: it is not walked (no diagnostic).
 func providers(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, cl syntax.ContextLit, body dense.Opt[syntax.Node], withAt int) {
 	let p = wk.Parsed[w.file]
 	let b = match dense.Unpack(body) {
@@ -2086,11 +1781,6 @@ func providers(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, cl synt
 					if !named {
 						continue
 					}
-					// A provider that names a place is lent to the with
-					// for its block (R11, R16): its owner keeps it. A new
-					// value is the with's own. A package let read through
-					// an element has no owner to hand it to the with, and
-					// is refused at the provider (withown.go).
 					let root = pkgLetRoot(w, ws, wk, wt, v.Value)
 					let resource = trackedAt(w, ws, wk, wt, v.Value)
 					let place = isPlace(p, un(w, ws, wk, wt, v.Value))
@@ -2116,11 +1806,6 @@ func providers(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, cl synt
 	}
 }
 
-// pkgLetRoot is the name of the package let that the expression x reads
-// through its tries, selectors and indexes (`shared`, `shared.conn`,
-// `shared[0]`), or "" when x reads none (withown.go packageRoot). A let
-// counts when it holds a resource (letsHolding), the only provider R11
-// refuses.
 func pkgLetRoot(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node]) string {
 	let t = wk.Parsed[w.file].Tree
 	let mut y = un(w, ws, wk, wt, x)
@@ -2145,8 +1830,6 @@ func pkgLetRoot(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dens
 	""
 }
 
-// isPlace is whether x is a name or a field path of one (discard.go
-// isPlace): a provider the with lends.
 func isPlace(p syntax.Parsed, x dense.ID[syntax.Node]) bool {
 	let kind = syntax.KindOf(p.Tree, x)
 	if kind == syntax.KIdent {
@@ -2161,8 +1844,6 @@ func isPlace(p syntax.Parsed, x dense.ID[syntax.Node]) bool {
 	false
 }
 
-// placeSlot is the slot of the local a place starts from (b of b.r,
-// xs of xs[0]), or -1.
 func placeSlot(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node]) int {
 	let t = wk.Parsed[w.file].Tree
 	let mut y = un(w, ws, wk, wt, x)
@@ -2181,8 +1862,6 @@ func placeSlot(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense
 	-1
 }
 
-// namesCap is whether the node x of p names the capability key as a
-// receiver: a token key followed by a dot.
 func namesCap(p syntax.Parsed, x dense.ID[syntax.Node], key string) bool {
 	if key == "" {
 		return false
@@ -2201,8 +1880,6 @@ func namesCap(p syntax.Parsed, x dense.ID[syntax.Node], key string) bool {
 	false
 }
 
-// withCall walks `with E { body }`: its contexts are lent, and its block is
-// walked in this frame, its value the with's.
 func withCall(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node], c syntax.CallExpr, mode int, h hand) {
 	let saved = w.tl
 	let mut t = tail{mode: mode, how: h.how, slot: -1, first: len(w.vars), lend: h.lend, yieldRoot: h.yieldRoot}
@@ -2237,31 +1914,11 @@ func withCall(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.
 		block(w, ws, wk, wt, syntax.BlockStmtOf(wk.Parsed[w.file].Tree, b.Value).List, true)
 	case None:
 	}
-	// The block ends: the withs' lends end with it.
 	w.lends = w.lends[0:lent]
 	w.lendAt = w.lendAt[0:lent]
 	w.tl = saved
 }
 
-// ---------------------------------------------------------------- held
-
-// The escape rule for a held context (escaping.go checkHeldEscapes;
-// resources, Context ownership 7). A held context made in the block of a
-// with that builds or lends a resource is dead once the block ends, so it
-// cannot leave the block: as the block's value, a result of the block's
-// own return, the value of an assignment to a place declared outside the
-// block, or an argument the callee takes; each is S108 at the value. A
-// held value is an InForce call, a local the block binds from one, a
-// function literal that names one or calls InForce, or a literal, field,
-// call or branch whose type can carry one (carries) with a held part.
-// This part reads the withs whose inline context's resource providers
-// the block names (providers); a with of a named context, and a type of
-// an import whose fields it cannot read, are not walked here (no
-// diagnostic).
-
-// carriers is the package's types whose value can carry a held context:
-// an operation type, and a record, union or type of embeddings with a
-// part that can (escaping.go heldCarries).
 func carriers(s store.Store, k expr.Pkg, infos Map[string, typeInfo], names []string) Map[string, bool] {
 	let mut c = Map[string, bool]{}
 	for name in names {
@@ -2320,9 +1977,6 @@ func carriers(s store.Store, k expr.Pkg, infos Map[string, typeInfo], names []st
 	c
 }
 
-// carries is whether a value of type t can carry a held context: a
-// Context, a function value, an operation type, a type parameter outside
-// a declaration's body (body), or a type with a part that can.
 func carries(s store.Store, k expr.Pkg, c Map[string, bool], t dense.ID[store.TKey], body bool) bool {
 	let kind = store.KindOfType(s, t)
 	if kind == store.KParam {
@@ -2360,9 +2014,6 @@ func carries(s store.Store, k expr.Pkg, c Map[string, bool], t dense.ID[store.TK
 	false
 }
 
-// carriesAt is whether the value at x can carry a held context. A value
-// the typer leaves untyped (an InForce call's) is taken to carry one: it
-// is asked only of a value with a held part.
 func carriesAt(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node]) bool {
 	match typeOf(w, ws, wk, wt, x) {
 	case Some[dense.ID[store.TKey]] as t:
@@ -2372,8 +2023,6 @@ func carriesAt(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense
 	}
 }
 
-// heldScan applies the rule to each with in the subtree at x whose block
-// a resource provider of its inline context serves (scopedLit).
 func heldScan(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node]) {
 	let tr = wk.Parsed[w.file].Tree
 	if syntax.KindOf(tr, x) == syntax.KCallExpr && isWith(w, ws, wk, wt, x) {
@@ -2399,16 +2048,12 @@ func heldScan(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.
 	}
 }
 
-// isWith is whether the call x is a with.
 func isWith(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node]) bool {
 	let p = wk.Parsed[w.file]
 	let fun = un(w, ws, wk, wt, syntax.CallExprOf(p.Tree, x).Fun)
 	syntax.KindOf(p.Tree, fun) == syntax.KIdent && syntax.TokKind(p, syntax.TokStartingAt(p, syntax.NodePos(p, fun))) == syntax.With
 }
 
-// scopedLit is whether an entry of the inline context cl that the block b
-// names has a resource provider: the with builds or lends it, and opens a
-// scope (providers).
 func scopedLit(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, cl syntax.ContextLit, b dense.ID[syntax.Node]) bool {
 	let p = wk.Parsed[w.file]
 	match syntax.ViewOf(p.Tree, cl.Body) {
@@ -2435,13 +2080,10 @@ func scopedLit(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, cl synt
 	false
 }
 
-// heldCheck reports each way a held value leaves the block b of the with x.
 func heldCheck(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node], b dense.ID[syntax.Node]) {
 	let lo = syntax.NodePos(wk.Parsed[w.file], b)
 	let hi = syntax.NodeEnd(wk.Parsed[w.file], b)
 	w.held = []int{}
-	// The held locals, to their fixpoint: a let or an assignment of a
-	// local the block declares, anywhere in it.
 	let mut changed = true
 	for changed {
 		changed = false
@@ -2462,8 +2104,6 @@ func heldCheck(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense
 	heldFrame(w, ws, wk, wt, b, true, lo, hi, wat)
 }
 
-// heldBinds adds to w.held the locals the subtree at n binds from a held
-// value.
 func heldBinds(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, n dense.ID[syntax.Node], lo int, hi int) {
 	let p = wk.Parsed[w.file]
 	let kind = syntax.KindOf(p.Tree, n)
@@ -2515,9 +2155,6 @@ func heldBinds(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, n dense
 	}
 }
 
-// heldFrame reports, in the subtree at n, the held results of a return
-// of the block's own frame (own), the held values assigned to a place
-// declared outside the block, and the held arguments a callee takes.
 func heldFrame(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, n dense.ID[syntax.Node], own bool, lo int, hi int, wat string) {
 	let p = wk.Parsed[w.file]
 	let kind = syntax.KindOf(p.Tree, n)
@@ -2552,8 +2189,6 @@ func heldFrame(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, n dense
 		match dense.Unpack(c.Trailing) {
 		case Some[dense.ID[syntax.Node]] as tb:
 			if !isWith(w, ws, wk, wt, n) {
-				// The trailing block of another call is a frame of its
-				// own: its return leaves it, not the block.
 				heldFrame(w, ws, wk, wt, c.Fun, own, lo, hi, wat)
 				for i in 0..syntax.Len(c.Args) {
 					heldFrame(w, ws, wk, wt, syntax.Item(p.Tree, c.Args, i), own, lo, hi, wat)
@@ -2569,8 +2204,6 @@ func heldFrame(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, n dense
 	}
 }
 
-// takenHeld reports a held argument, or receiver, of the call x that its
-// callee takes.
 func takenHeld(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node], wat string) {
 	let p = wk.Parsed[w.file]
 	let c = syntax.CallExprOf(p.Tree, x)
@@ -2599,8 +2232,6 @@ func heldReport(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dens
 	spanDiag(w, ws, wk, wt, x, "\(exprText(wk.Parsed[w.file], x)) holds a context made inside the with at \(wat), which owns or lends a resource provider and ends with its block, so it cannot leave the block (\(how)) (rows.md, Context values, InForce); use it inside the block", 0)
 }
 
-// exprText is the Go checker's text of x in a message (expr.go
-// exprText): a name, or a selector path of one; else "this expression".
 func exprText(p syntax.Parsed, x dense.ID[syntax.Node]) string {
 	let kind = syntax.KindOf(p.Tree, x)
 	if kind == syntax.KIdent {
@@ -2616,8 +2247,6 @@ func exprText(p syntax.Parsed, x dense.ID[syntax.Node]) string {
 	"this expression"
 }
 
-// declaredInside is whether the declaration at the row d is in the span
-// [lo, hi) of the block.
 func declaredInside(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, d int, lo int, hi int) bool {
 	let p = wk.Parsed[w.file]
 	let row = d - dense.Index(bind.PNodeOf(wk.Ps, w.file, syntax.NodeAt(p.Tree, 0)))
@@ -2628,8 +2257,6 @@ func declaredInside(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, d 
 	at0 >= lo && at0 < hi
 }
 
-// assignedInside is whether the root of the assigned place l is a local
-// the block declares.
 func assignedInside(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, l dense.ID[syntax.Node], lo int, hi int) bool {
 	let t = wk.Parsed[w.file].Tree
 	let mut y = un(w, ws, wk, wt, l)
@@ -2649,7 +2276,6 @@ func assignedInside(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, l 
 	false
 }
 
-// isInForce is whether the call x is InForce[R]().
 func isInForce(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node]) bool {
 	let p = wk.Parsed[w.file]
 	let mut f = un(w, ws, wk, wt, syntax.CallExprOf(p.Tree, x).Fun)
@@ -2659,7 +2285,6 @@ func isInForce(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense
 	syntax.KindOf(p.Tree, f) == syntax.KIdent && textAt(p, f) == "InForce" && declOf(w, ws, wk, wt, f) < 0
 }
 
-// isHeld is whether x is a held value.
 func isHeld(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x0 dense.ID[syntax.Node]) bool {
 	let p = wk.Parsed[w.file]
 	let x = un(w, ws, wk, wt, x0)
@@ -2742,8 +2367,6 @@ func isHeld(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x0 dense.I
 	false
 }
 
-// namesHeld is whether the subtree at x names a held local or calls
-// InForce.
 func namesHeld(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[syntax.Node]) bool {
 	let p = wk.Parsed[w.file]
 	let kind = syntax.KindOf(p.Tree, x)
@@ -2764,8 +2387,6 @@ func namesHeld(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense
 	false
 }
 
-// branchHeld is whether an if's branch, a block or an else if, gives a
-// held value.
 func branchHeld(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, b dense.ID[syntax.Node]) bool {
 	if syntax.KindOf(wk.Parsed[w.file].Tree, b) == syntax.KIfStmt {
 		return isHeld(w, ws, wk, wt, b)
@@ -2801,7 +2422,6 @@ func clausesHeld(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, l syn
 	false
 }
 
-// blockTail is the value of the last statement of the block b.
 func blockTail(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, b dense.ID[syntax.Node]) Option[dense.ID[syntax.Node]] {
 	let tr = wk.Parsed[w.file].Tree
 	if syntax.KindOf(tr, b) != syntax.KBlockStmt {
@@ -2815,7 +2435,6 @@ func blockTail(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, b dense
 	stmtValue(w, ws, wk, wt, syntax.Item(tr, l, n-1))
 }
 
-// stmtValue is the value a statement gives as a block's last.
 func stmtValue(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, s dense.ID[syntax.Node]) Option[dense.ID[syntax.Node]] {
 	let tr = wk.Parsed[w.file].Tree
 	let kind = syntax.KindOf(tr, s)

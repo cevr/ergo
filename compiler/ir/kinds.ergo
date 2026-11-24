@@ -1,28 +1,12 @@
 import strconv
 import strings
 
-// Kind is one IR row kind: the k text the IR file writes ("" for a switch
-// case, which has none), its struct type, and its slots: the indices in
-// Fields(Class) of the fields it may set, in increasing order. A field
-// outside the slots is always Go's zero value.
-//
-// The table is S4b's census of every IR file ergo build writes for the
-// examples (selfhost/S4b/kinds.txt): 49 kinds, at most 7 slots. The Go
-// host refuses a node that sets a field outside its kind's slots, so a
-// field the Go builder starts to set turns TestIRWriteAgreesWithGo red
-// until the table has it (the freeze of capstone §2).
 type Kind { Name string, Quoted string, Class uint8, Slots []uint8 }
 
 func k(name string, class uint8, slots []uint8) Kind {
 	Kind{Name: name, Quoted: Quote(name), Class: class, Slots: slots}
 }
 
-// The slots name exprFields by index: 2 i, 3 t, 4 v, 5 op, 6 x, 7 y,
-// 8 name, 9 args, 10 elems, 11 keys, 12 params, 13 body, 14 end; and
-// stmtFields: 2 local, 3 key, 4 val, 5 x, 6 then, 7 else, 8 body, 9 end,
-// 10 epos, 11 eend, 12 op, 13 cases, 14 label, 15 y, 16 ls; caseFields:
-// 1 types, 2 body, 3 vals, 4 def. The kind's code is its index; 0 is no
-// kind.
 let kinds = []Kind{
 	k("", 0, []uint8{}),
 	k("", TCase, []uint8{1, 2, 3, 4}),
@@ -78,16 +62,10 @@ let kinds = []Kind{
 	k("defer", TStmt, []uint8{5}),
 }
 
-// NumKinds is the number of kind codes, the no-kind 0 included.
 func NumKinds() int { len(kinds) }
 
-// KindOf is the kind whose code is c; c must be below NumKinds.
 func KindOf(c uint8) Kind { kinds[int(c)] }
 
-// Slot is the word of row id's j-th slot (the kind's Slots[j]): a or b for
-// a kind of at most two slots, else a for the first and Extra from the
-// offset in b for the others, of a kind of n slots. b outside Extra is
-// Malformed.
 func Slot(body mut Body, id int, j int, n int) uint32 fails Malformed {
 	if j == 0 {
 		return body.A[id-1]
@@ -102,8 +80,6 @@ func Slot(body mut Body, id int, j int, n int) uint32 fails Malformed {
 	body.Extra[at]
 }
 
-// Table is the kinds as text for a host that packs rows: a line per kind,
-// "code class name|slot,slot,...", the case's name empty.
 func Table() string {
 	let mut b = strings.NewBuilder()
 	for c in 1..len(kinds) {
@@ -120,9 +96,6 @@ func Table() string {
 	b.String()
 }
 
-// SlotsAreFields: every kind but 0 has a struct type of rows, distinct
-// names within its type, and slots that are fields of that type, past
-// its kind and position, in increasing order; and a code is a byte.
 law SlotsAreFields(c uint8) {
 	let n = NumKinds()
 	let i = int(c) % n

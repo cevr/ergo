@@ -1,5 +1,3 @@
-// The laws of the file log, on a file system in memory (fstest).
-
 import fs
 import fstest
 import github.com/cevr/ergo/modules/domain
@@ -7,7 +5,6 @@ import journal
 import strconv
 import strings
 
-// Decimal is the codec of an int as its decimal text.
 type Decimal {} implements journal.Codec[int]
 
 func Encode(_ Decimal, v int) string { strconv.Itoa(v) }
@@ -19,12 +16,8 @@ func Decode(_ Decimal, text string) int fails journal.Failed {
 	}
 }
 
-// Ints is the file log of int events in a new file system: the instance
-// at which ergo test runs domain.Log's laws in this package (a generic
-// provider fixes no instance). NewInts builds a new one for each case.
 type Ints { log Log[int] } implements domain.Log[int]
 
-// NewInts is an empty file log of int events.
 func NewInts() Ints {
 	let disk = fstest.NewMemory()
 	let l = Open[int](disk, disk, "log", Decimal) catch {
@@ -42,13 +35,8 @@ func Read(l Ints, stream string, from int) []domain.Recorded[int] { l.log.Read(s
 
 func Seen(l Ints, id domain.CommandID) Option[domain.Receipt] { l.log.Seen(id) }
 
-// streamOf is one of three streams, by k.
 func streamOf(k int) string { "s\(((k % 3) + 3) % 3)" }
 
-// ReopenedLogReads: a log opened again on its file reads every record
-// written, in every stream, with each receipt; a record torn in its write
-// (cut at any byte before its end) is dropped, and the next Append follows
-// the last whole record.
 law ReopenedLogReads(batches [][]int, torn int) {
 	let disk = fstest.NewMemory()
 	let l = Open[int](disk, disk, "log", Decimal) catch {
@@ -62,7 +50,6 @@ law ReopenedLogReads(batches [][]int, torn int) {
 			return false
 		}
 	}
-	// A torn record: a prefix of a whole one, cut before its end mark.
 	let whole = recordText("s0", len(l.Read("s0", 0))+1, domain.CommandID("torn"), []int{torn}, Decimal)
 	let cut = ((torn % len(whole)) + len(whole)) % len(whole)
 	disk.AppendFile("log", strings.Slice(whole, 0, cut)) catch {

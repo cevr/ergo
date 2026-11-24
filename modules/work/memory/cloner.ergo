@@ -1,11 +1,3 @@
-// Package memory holds the providers of work's contracts in memory: the
-// tests' providers and the laws' reference. Its Cloner is a model of a
-// copy-on-write file system: a tree maps each file to a block, a clone
-// copies the map (so the clone shares every block), and a write to a
-// shared block gives the writer a new block. A root's volume is the text
-// before its first colon ("vol:/base"; a root with no colon is on the
-// volume ""), and a clone across volumes is NotSameVolume.
-
 import github.com/cevr/ergo/modules/work/work
 import maps
 import slices
@@ -17,9 +9,6 @@ import fs
 import json
 import time
 
-// Disk is the model: each root's tree (a file path to its block) and each
-// block's text; capacity is its bytes (0: not measured, so Free is
-// Unsupported and every copy fits).
 type Disk {
 	trees    Map[string, Map[string, int]],
 	blocks   Map[int, string],
@@ -28,18 +17,14 @@ type Disk {
 	capacity int,
 }
 
-// Cloner is a Cloner over a Disk: sharing (copy-on-write) or copying.
 type Cloner {
 	disk    sync.Ref[Disk],
 	shares  bool,
 	refuses bool,
 } implements work.Cloner
 
-// NewCloner is a copy-on-write Cloner over an empty disk.
 func NewCloner() Cloner { Cloner{disk: sync.NewRef(emptyDisk()), shares: true, refuses: false} }
 
-// WritesStayPrivate: a write in the clone does not change the base, and
-// a write in the base does not change the clone.
 law WritesStayPrivate(files Map[string, string], path string, t string, inClone bool) {
 	let c = NewCloner()
 	let to = cloneOf(c, files) catch {
@@ -51,26 +36,18 @@ law WritesStayPrivate(files Map[string, string], path string, t string, inClone 
 	Write(c, written, path, t) && Files(c, other) == before && Files(c, written).Get(path) == Some[string]{Value: t}
 }
 
-// NewCopier is a Cloner that copies each file's block, over an empty disk.
 func NewCopier() Cloner { Cloner{disk: sync.NewRef(emptyDisk()), shares: false, refuses: false} }
 
-// Beside is a Cloner over the same disk as c, sharing or copying as
-// shares says: the plain copy a sharing Cloner falls back to.
 func Beside(c Cloner, shares bool) Cloner { Cloner{disk: c.disk, shares: shares, refuses: false} }
 
-// Refusing is a Cloner over the same disk as c whose clones are all
-// Unsupported, as a file system with no copy-on-write call: the case
-// where only a plain copy can make a workspace.
 func Refusing(c Cloner) Cloner { Cloner{disk: c.disk, shares: true, refuses: true} }
 
 func emptyDisk() Disk { Disk{trees: Map[string, Map[string, int]]{}, blocks: Map[int, string]{}, next: 1, mounts: Map[string, string]{}, capacity: 0} }
 
-// Capacity gives c's disk room for bytes in all (0: not measured).
 func Capacity(c Cloner, bytes int) {
 	c.disk.Set(Disk{..c.disk.Get(), capacity: bytes})
 }
 
-// used is the bytes of the blocks some tree of d holds.
 func used(d Disk) int {
 	let mut seen = Map[int, bool]{}
 	let mut n = 0
@@ -85,7 +62,6 @@ func used(d Disk) int {
 	n
 }
 
-// Volume is the volume of root: the text before its first colon.
 func Volume(root string) string {
 	match strings.Cut(root, ":") {
 	case Some[strings.Halves] as h:
@@ -95,9 +71,6 @@ func Volume(root string) string {
 	}
 }
 
-// Mount puts the folder prefix and everything under it on volume, as a
-// file system mounted there: the case of a workspaces folder on another
-// file system than its base.
 func Mount(c Cloner, prefix string, volume string) {
 	let d = c.disk.Get()
 	let mut mounts = d.mounts
@@ -105,8 +78,6 @@ func Mount(c Cloner, prefix string, volume string) {
 	c.disk.Set(Disk{..d, mounts: mounts})
 }
 
-// volumeOf is the volume of root on d: its longest mount's, else the text
-// before its first colon.
 func volumeOf(d Disk, root string) string {
 	let mut best = ""
 	let mut volume = Volume(root)
@@ -128,8 +99,6 @@ func Name(c Cloner) string {
 
 func Shares(c Cloner) bool { c.shares }
 
-// KeepsInodes: the sharing model keeps them, as a snapshot does; its
-// copy does not.
 func KeepsInodes(c Cloner) bool { c.shares }
 
 func Clone(c Cloner, from string, to string) fails work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed {
@@ -146,8 +115,6 @@ func Clone(c Cloner, from string, to string) fails work.NotSameVolume | work.Uns
 	if held(d, to) {
 		return work.Exists{Path: to}
 	}
-	// A plain copy writes each file anew, so any volume takes it; only a
-	// clone that shares blocks needs the source's.
 	if c.shares && volumeOf(d, from) != volumeOf(d, to) {
 		return work.NotSameVolume{From: from, To: to}
 	}
@@ -177,8 +144,6 @@ func Clone(c Cloner, from string, to string) fails work.NotSameVolume | work.Uns
 	c.disk.Set(Disk{..d, trees: trees, blocks: blocks, next: next})
 }
 
-// CloneEqualsBase: a clone holds every file of its base, with its text,
-// and no other, by either kind of Cloner.
 law CloneEqualsBase(files Map[string, string], shares bool) {
 	let c = Beside(NewCloner(), shares)
 	let to = cloneOf(c, files) catch {
@@ -188,19 +153,14 @@ law CloneEqualsBase(files Map[string, string], shares bool) {
 	Files(c, to) == files
 }
 
-// base is the root the laws plant their tree at.
 let base = "vol:/base"
 
-// cloneOf plants files at base and clones it to a free root of the same
-// volume with copy-on-write (shares) or by copy; it is the clone's root.
 func cloneOf(c Cloner, files Map[string, string]) string fails work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed {
 	Plant(c, base, files)
 	try c.Clone(base, "vol:/clone")
 	"vol:/clone"
 }
 
-// CloneOfCloneEqualsBase: a clone of a clone (a stack) holds its base's
-// files, and a write at the top changes neither level below.
 law CloneOfCloneEqualsBase(files Map[string, string], path string, t string) {
 	let c = NewCloner()
 	let mid = cloneOf(c, files) catch {
@@ -215,8 +175,6 @@ law CloneOfCloneEqualsBase(files Map[string, string], path string, t string) {
 	Write(c, "vol:/top", path, t) && equal && Files(c, mid) == files && Files(c, base) == files
 }
 
-// CloneAcrossVolumesIsRefused: a clone to another volume fails
-// NotSameVolume and leaves nothing.
 law CloneAcrossVolumesIsRefused(files Map[string, string]) {
 	let c = NewCloner()
 	Plant(c, base, files)
@@ -229,22 +187,15 @@ law CloneAcrossVolumesIsRefused(files Map[string, string]) {
 	false
 }
 
-// Roots is the root of every tree on the disk, sorted.
 func Roots(c Cloner) []string { slices.Sorted(maps.Keys(c.disk.Get().trees)) }
 
-// Has: a tree is at root, or root is a folder inside a tree (a file
-// of the tree is under it) or a file of it, as leave_out finds one.
 func Has(c Cloner, root string) bool {
 	let d = c.disk.Get()
 	held(d, root) || inner(d, root) != None
 }
 
-// Inside is a folder inside a tree: the tree's root and the folder's
-// path in it.
 type Inside { Root string, Folder string }
 
-// inner is the tree root is a folder inside, when a file of it is under
-// root.
 func inner(d Disk, root string) Option[Inside] {
 	for at, tree in d.trees {
 		if !strings.HasPrefix(root, at+"/") {
@@ -279,8 +230,6 @@ func Move(c Cloner, from string, to string) fails work.Exists | work.Missing | w
 	c.disk.Set(Disk{..d, trees: trees})
 }
 
-// Placeable: the model has no folders to make; staging on another
-// volume than home is NotSameVolume.
 func Placeable(c Cloner, staging string, home string) fails work.NotSameVolume | work.CloneFailed {
 	let d = c.disk.Get()
 	if volumeOf(d, staging) != volumeOf(d, home) {
@@ -288,8 +237,6 @@ func Placeable(c Cloner, staging string, home string) fails work.NotSameVolume |
 	}
 }
 
-// Place moves the tree at from to to on one volume; across volumes it is
-// NotSameVolume and nothing moves (a rename, never a copy).
 func Place(c Cloner, from string, to string) fails work.NotSameVolume | work.Exists | work.Missing | work.CloneFailed {
 	let d = c.disk.Get()
 	let tree = match d.trees.Get(from) {
@@ -309,8 +256,6 @@ func Place(c Cloner, from string, to string) fails work.NotSameVolume | work.Exi
 	c.disk.Set(Disk{..d, trees: trees})
 }
 
-// Discard deletes the tree at root, or the files under a folder inside
-// a tree.
 func Discard(c Cloner, root string) fails work.Missing | work.CloneFailed {
 	let d = c.disk.Get()
 	if held(d, root) {
@@ -359,9 +304,6 @@ func Usage(c Cloner, root string) work.Usage fails work.Unsupported | work.Missi
 	work.Usage{Total: exclusive + shared, Exclusive: exclusive, Shared: shared}
 }
 
-// Free is the bytes the disk has left; Unsupported when its capacity is
-// not set. root must be a tree, a folder in one, or under a tree's root
-// folder (a target's parent).
 func Free(c Cloner, root string) int fails work.Unsupported | work.Missing | work.CloneFailed {
 	let d = c.disk.Get()
 	if d.capacity == 0 {
@@ -370,8 +312,6 @@ func Free(c Cloner, root string) int fails work.Unsupported | work.Missing | wor
 	d.capacity - used(d)
 }
 
-// Entries is the files under root and the folders that hold them, root
-// not counted.
 func Entries(c Cloner, root string) int fails work.Missing | work.CloneFailed {
 	let d = c.disk.Get()
 	let (tree, folder) = match d.trees.Get(root) {
@@ -399,9 +339,6 @@ func Entries(c Cloner, root string) int fails work.Missing | work.CloneFailed {
 	len(seen)
 }
 
-// UsageSplitsTheBlocks: a fresh clone's bytes are all shared, and after a
-// write of t to a new file the clone holds exactly t's bytes alone; a copy
-// holds every byte alone.
 law UsageSplitsTheBlocks(files Map[string, string], t string) {
 	let path = "new file"
 	if files.Get(path) != None {
@@ -437,7 +374,6 @@ law UsageSplitsTheBlocks(files Map[string, string], t string) {
 	fresh == work.Usage{Total: total, Exclusive: 0, Shared: total} && written.Exclusive == len(t) && written.Total == total+len(t) && copied == work.Usage{Total: total, Exclusive: total, Shared: 0}
 }
 
-// held reports whether a tree is at root.
 func held(d Disk, root string) bool {
 	match d.trees.Get(root) {
 	case Some[Map[string, int]]:
@@ -447,10 +383,8 @@ func held(d Disk, root string) bool {
 	}
 }
 
-// text is the text of block.
 func text(d Disk, block int) string { maps.GetOr(d.blocks, block, "") }
 
-// heldElsewhere reports whether a tree other than root's holds block.
 func heldElsewhere(d Disk, root string, block int) bool {
 	for other, tree in d.trees {
 		if other == root {
@@ -465,8 +399,6 @@ func heldElsewhere(d Disk, root string, block int) bool {
 	false
 }
 
-// Plant makes the tree at root with the files (a path to its text), each
-// in a block of its own, in place of any tree there.
 func Plant(c Cloner, root string, files Map[string, string]) {
 	let d = c.disk.Get()
 	let mut blocks = d.blocks
@@ -482,9 +414,6 @@ func Plant(c Cloner, root string, files Map[string, string]) {
 	c.disk.Set(Disk{..d, trees: trees, blocks: blocks, next: next})
 }
 
-// Write writes t to the file path of the tree at root. A block another
-// tree shares is never written: the file gets a new block (copy on
-// write). It is false when no tree is at root.
 func Write(c Cloner, root string, path string, t string) bool {
 	let d = c.disk.Get()
 	let mut tree = match d.trees.Get(root) {
@@ -502,8 +431,6 @@ func Write(c Cloner, root string, path string, t string) bool {
 	true
 }
 
-// Unlink removes the file path from the tree at root. It is false when
-// no tree is at root.
 func Unlink(c Cloner, root string, path string) bool {
 	let d = c.disk.Get()
 	let tree = match d.trees.Get(root) {
@@ -518,8 +445,6 @@ func Unlink(c Cloner, root string, path string) bool {
 	true
 }
 
-// Files is the tree at root: each file's path and text (empty when no
-// tree is there).
 func Files(c Cloner, root string) Map[string, string] {
 	let d = c.disk.Get()
 	let mut out = Map[string, string]{}
@@ -533,13 +458,6 @@ func Files(c Cloner, root string) Map[string, string] {
 	out
 }
 
-// AdoptRiftKeepsTheTree: adopt-rift registers each Rift copy of the base
-// whose marker names it and whose parent it adopted, with the folder of
-// the copy it was made from (the base for the root's) as its parent and
-// each parent first, and never a copy of another root; it moves no file
-// of any copy and writes none (no push guard: the copy's pushes are its
-// owner's, the Mac's WK-BASES); a second run adopts nothing; and doctor
-// -rift's list is then exactly the copies it left.
 law AdoptRiftKeepsTheTree(parents []int, bad []int) {
 	let w = riftWorldOf(parents, bad)
 	let mut before = Map[string, Map[string, string]]{}
@@ -595,14 +513,8 @@ law AdoptRiftKeepsTheTree(parents []int, bad []int) {
 	slices.Sort(paths) == slices.Sort(want) && len(again.Adopted) == 0 && slices.Sort(report.Rift) == slices.Sort(left)
 }
 
-// riftFile is the registry the laws name.
 let riftFile = "/rift/rift.sqlite"
 
-// riftWorld is a World whose base is a Rift root with a copy for each
-// entry of parents (copy i is made from the root when parents[i] folds to
-// 0, else from copy parents[i]-1, an earlier one), a root of another
-// repository with a copy of its own, and the registry's answer recorded.
-// Copy i's marker names it unless bad holds i (then another id).
 type riftWorld { tool work.Tool, trees Cloner, disk fstest.Memory, copies []work.RiftCopy, registry work.Registry }
 
 func riftWorldOf(parents []int, bad []int) riftWorld {
@@ -656,7 +568,6 @@ func riftWorldOf(parents []int, bad []int) riftWorld {
 
 let otherBase = "/w/other"
 
-// outside is the files of a checkout outside its Git folder.
 func outside(files Map[string, string]) Map[string, string] {
 	let mut out = Map[string, string]{}
 	for path, text in files {
@@ -667,10 +578,6 @@ func outside(files Map[string, string]) Map[string, string] {
 	out
 }
 
-// CloneCarriesEverything: a new workspace holds every file of its base
-// outside .git, tracked, untracked and ignored (installed packages,
-// build output), with its text, and the base is unchanged: the default
-// leaves nothing out and new writes nothing into its source.
 law CloneCarriesEverything(tree Map[string, string], sharing bool) {
 	let w = worldWith(sharing, tree, "", "")
 	let before = Files(w.trees, theBase)
@@ -681,8 +588,6 @@ law CloneCarriesEverything(tree Map[string, string], sharing bool) {
 	outside(Files(w.trees, made.Path)) == outside(before) && Files(w.trees, theBase) == before
 }
 
-// LeaveOutLeavesOnlyThose: with leave_out, the clone lacks exactly the
-// files under the folders it names.
 law LeaveOutLeavesOnlyThose(tree Map[string, string], modules bool, dist bool) {
 	let mut out = []string{}
 	if modules {
@@ -706,11 +611,8 @@ law LeaveOutLeavesOnlyThose(tree Map[string, string], modules bool, dist bool) {
 	outside(Files(w.trees, made.Path)) == want
 }
 
-// outRoot is a folder the clone laws clone into: an empty tree, so the
-// disk has a folder there and a clone's parent is present.
 let outRoot = "/w/out"
 
-// entriesOf is the files of a tree and every folder that holds one.
 func entriesOf(files Map[string, string]) int {
 	let mut seen = Map[string, bool]{}
 	for path, _ in files {
@@ -722,12 +624,6 @@ func entriesOf(files Map[string, string]) int {
 	len(seen)
 }
 
-// CloneIsTheSource: work clone of the base (or, with leave, of all but
-// node_modules) makes a tree holding exactly the base's other files, with
-// their text, shared, and answers the Cloner and the entries; the base is
-// unchanged, the only new tree is the clone, and no record or lock is
-// taken. Into a folder that is not there it is Missing with that folder,
-// and writes nothing.
 law CloneIsTheSource(tree Map[string, string], leave bool, noParent bool) {
 	let w = worldWith(true, tree, "", "")
 	Plant(w.trees, outRoot, Map[string, string]{})
@@ -762,15 +658,7 @@ law CloneIsTheSource(tree Map[string, string], leave bool, noParent bool) {
 	Files(w.trees, dst) == want && Files(w.trees, theBase) == before && Roots(w.trees) == made && after == records && w.lock.Holds() == 0 && got.Cloner == "memory" && got.Shared && got.BytesCopied == 0 && got.Entries == entriesOf(want)
 }
 
-// CopyIsAnAnswer: where no Cloner can share blocks (the disk has no
-// copy-on-write clone, or the target is on another volume), work clone
-// copies: it answers the copier, not shared, with the bytes it copied.
-// Before it writes it measures the room where the clone goes: with less
-// free than the source's bytes it is NoSpace with both, and writes
-// nothing.
 law CopyIsAnAnswer(tree Map[string, string], across bool, room int) {
-	// across: a sharing Cloner, refused by the other volume; else one
-	// that refuses every clone.
 	let w = worldWith(across, tree, "", "")
 	Plant(w.trees, outRoot, Map[string, string]{})
 	if across {

@@ -2,8 +2,6 @@ import compiler/ir
 import slices
 import strings
 
-// columns builds the test input from human-readable records. The producer
-// already has dense columns and does not use this helper.
 func columns(width int, rows [][]uint32) []uint32 {
 	let mut out = []uint32{}
 	for c in 0..width {
@@ -14,9 +12,6 @@ func columns(width int, rows [][]uint32) []uint32 {
 	out
 }
 
-// The specimen calls an imported generic using a local dictionary,
-// defines two init functions in non-symbol order, and keeps the same
-// package identity when the checked body's first literal changes.
 func specimen(seed uint32) Draft {
 	let names = []string{"Apply", "Generic", "a/dep", "amd64", "d.Gen", "dep", "go1.27.4",
 		"init.0", "init.1", "linux", "main.ergo", "plain", "tiny", "z/tiny"}
@@ -69,9 +64,6 @@ func specimen(seed uint32) Draft {
 
 func sample(seed uint32) Image fails Malformed { try Pack(specimen(seed)) }
 
-// VerifyFixture exercises the public codec over the selected specimen
-// and returns that image for independent readers. The laws quantify
-// over seeds; this entry provides an exact wire artifact for replay.
 func VerifyFixture(seed uint32) Image fails Malformed {
 	if !roundTrips(seed) {
 		return bad(-1, -1, "round-trip columns disagree with the specimen")
@@ -99,8 +91,6 @@ func recursiveSpecimen(seed uint32) Draft {
 	Draft{..d, Columns: cols}
 }
 
-// editWord mutates the real wire, not the checked producer. Its edited
-// column can reach Decode even if Pack would have refused to emit it.
 func editWord(p Image, s int, i int, c int, v uint32) string {
 	let bytes = Encode(p)
 	let at = p.dir[s].start + (Rows(p, s)*c+i)*4

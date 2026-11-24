@@ -2,23 +2,15 @@ import ergo.dev/fluid/part
 import strconv
 import strings
 
-// OfHTML is the access tree of markup, by the subset of HTML-AAM the web projector prints:
-// elements with their implicit roles (button, a with href, h1 to h6, input, textarea, ul, li,
-// table), a role attribute over them, aria-* states and relations, id as the key, tabindex,
-// disabled, and hidden, aria-hidden and inert removing a subtree. It reads the markup the
-// projector writes (well formed, attributes quoted); it is not a general HTML parser.
 func OfHTML(s string) Tree {
 	let doc = parse(s)
 	Tree{..box(part.Generic), Kids: joined(fromDom(doc))}
 }
 
-// Dom is an element or a text of parsed markup.
 type Dom = El{Tag string, Attrs []Attr, Kids []Dom} | Txt{S string}
 
-// Attr is an attribute; a bare one has the value "".
 type Attr { Name string, Value string }
 
-// parse reads markup into its top-level nodes.
 func parse(s string) []Dom {
 	let mut p = Parser{s: s, at: 0}
 	parseKids(&p, "")
@@ -37,7 +29,6 @@ func isVoid(tag string) bool {
 	false
 }
 
-// parseKids reads nodes up to the end tag of `until` (or the end of the text) and past it.
 func parseKids(p mut Parser, until string) []Dom {
 	let mut out = []Dom{}
 	for p.at < len(p.s) {
@@ -63,7 +54,6 @@ func parseKids(p mut Parser, until string) []Dom {
 	out
 }
 
-// parseEl reads an element at '<'.
 func parseEl(p mut Parser) Dom {
 	p.at = p.at + 1
 	let tag = word(p)
@@ -138,7 +128,6 @@ func indexFrom(s string, sub string, from int) int {
 	if i < 0 { -1 } else { from + i }
 }
 
-// unescape decodes the character references the html package writes.
 func unescape(s string) string {
 	if strings.Index(s, "&") < 0 {
 		return s
@@ -194,8 +183,6 @@ func fromDom(ds []Dom) []Tree {
 	out
 }
 
-// fromEl is what an element offers a reader: none, one tree, or (a generic element that
-// states nothing) its kids.
 func fromEl(e El) []Tree {
 	let a = e.Attrs
 	if hasAttr(a, "hidden") || hasAttr(a, "inert") || attrOr(a, "aria-hidden", "") == "true" || e.Tag == "svg" || e.Tag == "style" || e.Tag == "script" || e.Tag == "head" {
@@ -312,7 +299,6 @@ func float(s string) float64 {
 	}
 }
 
-// roleNamed is the role of a role attribute's value; an unknown one is generic.
 func roleNamed(s string) part.Role {
 	for r in Roles() {
 		if RoleName(r) == s {
@@ -322,7 +308,6 @@ func roleNamed(s string) part.Role {
 	part.Generic
 }
 
-// implicit is an element's role when it states none.
 func implicit(e El) part.Role {
 	let t = e.Tag
 	if t == "button" {

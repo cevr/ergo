@@ -1,14 +1,5 @@
-// Validation of the checked input. The producer writes nothing for a
-// package Check refuses: every index is in range, every slot an op reads
-// or writes has the kind the op needs, every call has an arity its target
-// accepts and ABIInternal can carry in registers, every branch names a
-// label, no body can run off its end, every init function is listed once,
-// and every import carries an 8-byte fingerprint. A refusal names the
-// first broken relation.
-
 import strings
 
-// Malformed is a checked input Check refuses.
 type Malformed { Why string }
 
 func bad(why string) Malformed { Malformed{Why: why} }
@@ -30,7 +21,6 @@ func validPath(s string) bool {
 
 func kindOf(p Package, f Func, s int) int { p.Types[f.Slots[s]].Kind }
 
-// targetOf is the function of p a call names, or -1 for a foreign one.
 func targetOf(p Package, name string) int {
 	for i, f in p.Funcs {
 		if f.Name != "init" && SymName(p, f.Name) == name {
@@ -187,7 +177,6 @@ func checkFunc(p Package, f Func) fails Malformed {
 	}
 }
 
-// Check validates p.
 func Check(p Package) fails Malformed {
 	if !validPath(p.Path) || p.Name == "" || p.File == "" {
 		return bad("package path, name or file missing or invalid")

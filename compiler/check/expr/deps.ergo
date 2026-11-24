@@ -1,28 +1,17 @@
-// Members of the package's imports (S3d2): a function or a record field
-// another package of the program declares, typed from that package's own
-// store and signatures, then ported into this package's pool.
-
 import compiler/check/bind
 import compiler/check/store
 import compiler/check/types
 import compiler/syntax
 import dense
 
-// Dep is an imported package as typing reads it: its import path, its
-// bound store (whose interface the importer's binding read, frozen) and
-// what Load made of it, its functions' signatures and its records' fields
-// in its own pool.
 type Dep { Path string, S store.Store, K Pkg }
 
-// WithDeps is k reading deps, the program's imported packages, by path:
-// an import the list does not hold has no members to type.
 func WithDeps(k Pkg, deps []Dep) Pkg {
 	let mut out = k
 	out.Deps = deps
 	out
 }
 
-// depOf is the index in k.Deps of the package at path, -1 when none is.
 func depOf(k Pkg, path string) int {
 	for i, d in k.Deps {
 		if d.Path == path {
@@ -32,9 +21,6 @@ func depOf(k Pkg, path string) int {
 	-1
 }
 
-// foreignAt is the index in k's foreign table of the type name declares
-// in the package at path (the prelude, the universe or a Go import), -1
-// when the table does not hold it.
 func foreignAt(k Pkg, path string, name string) int {
 	for i, f in k.Foreign {
 		if f.Path == path && f.Name == name {
@@ -44,12 +30,6 @@ func foreignAt(k Pkg, path string, name string) int {
 	-1
 }
 
-// imported is the type of s's pool that names the type name of the
-// package at path, with args: for an Ergo import of k's, an instance
-// whose origin is k's reference into its interface (types.ImportRef);
-// for the prelude, k's foreign type of the name (the prelude's types are
-// the foreign table's, as the Go side writes them). None when k can name
-// no such type.
 func imported(s mut store.Store, k Pkg, path string, name string, args []dense.ID[store.TKey]) Option[dense.ID[store.TKey]] {
 	match types.ImportRef(*s, k.Ifaces, path, name) {
 	case Some[store.XRef] as ref:
@@ -64,20 +44,10 @@ func imported(s mut store.Store, k Pkg, path string, name string, args []dense.I
 	if f >= 0 { some(store.TForeign(s, f)) } else { None }
 }
 
-// port is the type dt of the dependency d's pool as a type of s's pool:
-// a type d declares, or reads from one of its Ergo imports, is k's
-// reference into that package's interface (imported); one d reads from
-// its foreign table is k's foreign type of the same package and name. It
-// is none when k cannot name such a type, or dt holds a form a signature
-// of k's own cannot (a wired or row value): the member is then left
-// untyped.
 func port(s mut store.Store, k Pkg, d Dep, dt dense.ID[store.TKey]) Option[dense.ID[store.TKey]] {
 	types.Port(s, k.Ifaces, k.Foreign, d.S, d.Path, func(ref store.XRef) Option[types.DeclIdentity] { types.DepIdentity(d.K.Ifaces, ref) }, d.K.Foreign, dt)
 }
 
-// importedFn is the function the selector's name sel names in an import,
-// its signature ported into s's pool; none when sel names no function of
-// a package k.Deps holds, or its signature does not port.
 func importedFn(s mut store.Store, k Pkg, t mut Typer, name dense.Opt[syntax.Node]) Option[Fn] {
 	let sel = match dense.Unpack(name) {
 	case Some[dense.ID[syntax.Node]] as n:
@@ -107,7 +77,6 @@ func importedFn(s mut store.Store, k Pkg, t mut Typer, name dense.Opt[syntax.Nod
 		let fn = if f >= 0 {
 			d.K.Fns[f]
 		} else if store.KindName(int(decl.Kind)) == "func" {
-			// A refined type's parse function (config.ParsePort).
 			match parseFn(d.K, at) {
 			case Some[Fn] as pf:
 				pf.Value
@@ -145,8 +114,6 @@ func importedFn(s mut store.Store, k Pkg, t mut Typer, name dense.Opt[syntax.Nod
 	}
 }
 
-// fieldNames is the field names, in order, of the record ty instantiates:
-// of the package or of an import; none when ty is no record either knows.
 func fieldNames(s store.Store, k Pkg, ty dense.ID[store.TKey]) Option[[]string] {
 	let (r, _) = recordOf(s, k, ty)
 	if r >= 0 {
@@ -177,9 +144,6 @@ func namesOf(fs []Field) []string {
 	out
 }
 
-// importedRec is the import path, name and type arguments of the type
-// ty an import declares (an XRef into its interface, generic or not; or
-// a prelude type of the foreign table); an empty name for any other type.
 func importedRec(s store.Store, k Pkg, ty dense.ID[store.TKey]) (string, string, []dense.ID[store.TKey]) {
 	let kind = store.KindOfType(s, ty)
 	let o = store.OriginOfType(s, ty)
@@ -197,21 +161,13 @@ func importedRec(s store.Store, k Pkg, ty dense.ID[store.TKey]) (string, string,
 	}
 }
 
-// ImportedRec is importedRec for the passes after typing (diag's
-// resources of an imported type).
 func ImportedRec(s store.Store, k Pkg, ty dense.ID[store.TKey]) (string, string, []dense.ID[store.TKey]) { importedRec(s, k, ty) }
 
-// outsideRec is whether ty is a type of an import k holds only as its
-// interface (a package outside the run, whose fields it cannot read).
 func outsideRec(s store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
 	let (path, rec, _) = importedRec(s, k, ty)
 	rec != "" && depOf(k, path) < 0
 }
 
-// importedField is the type of field name (the at-th field when at is
-// not negative) of the record type ty an import declares (importedRec)
-// ported into s's pool with ty's type arguments in place; none when no
-// package of k.Deps declares it.
 func importedField(s mut store.Store, k Pkg, ty dense.ID[store.TKey], name string, at int) Option[dense.ID[store.TKey]] {
 	let (path, rec, targs) = importedRec(*s, k, ty)
 	if rec == "" {

@@ -1,45 +1,15 @@
-// Package inc is the plan of the incremental check (capstone S3e;
-// C0/plan.md §5, CAP-incr), on the Ergo store. A declaration's cached row
-// holds its fingerprint fp and its reads: each interface entry its check
-// looked up, with what the lookup saw. After an edit, the plan checks
-// again a declaration whose fp changed or one of whose reads now sees
-// another entry. Every other row is taken from the cache.
-// models/checkinc is the design this follows: there the rule is proved
-// over every edit sequence of a small world. The law here holds the code
-// to it on seeded edit sequences of a real program, checked by task.Check.
-//
-// What a row's check gave (Result) is the declaration's fingerprint and
-// its resolutions in a form that an edit elsewhere does not move: a local
-// by its row offset in the declaration, a package-level name or an import
-// by its name and the target's interface fingerprint ifp. The ifp stands
-// in for the types the later passes read through it. Until S3-SWAP this
-// is a plan and a law only; no `ergo check` reads it.
-
 import compiler/check/bind
 import compiler/check/store
 import compiler/check/task
 import compiler/syntax
 import dense
 
-// Read is one interface entry a declaration's check looked up. Via is
-// the import name of a selector, or empty for a name of the declaration's
-// own package. Name is the name. Seen is what the check saw: the target's
-// ifp, missing, or noImport when Via names no import. A name that did not
-// resolve is a read too (a negative read): a later declaration of it must
-// check the reader again.
 type Read { Via string, Name string, Seen string }
 
-// Row is one declaration's check. Key is its package path, its name and
-// its place among that package's declarations of the name.
 type Row { Key string, Pkg string, Fp string, Result string, Reads []Read }
 
-// Scope is what a package's names resolve to: the package-level
-// declarations its scope holds, with their ifp and whether an importer
-// sees them, and its imports.
 type Scope { Path string, Imports []string, Names []string, Ifps []string, Exported []bool }
 
-// Snap is a check from scratch: every declaration's row, in package and
-// collect order, and each package's scope.
 type Snap { Rows []Row, Scopes []Scope }
 
 let missing = "missing"
@@ -50,7 +20,6 @@ func printText(p store.Print) string { "\(p.Hi).\(p.Lo)" }
 
 func exportedName(text string) bool { len(text) > 0 && text[0] >= 65 && text[0] <= 90 }
 
-// lastSegment is an import path's last element, the name a selector uses.
 func lastSegment(path string) string {
 	let mut at = 0
 	for i in 0..len(path) {
@@ -61,7 +30,6 @@ func lastSegment(path string) string {
 	path[at:]
 }
 
-// importNamed is the import path whose name is via, or "".
 func importNamed(imports []string, via string) string {
 	for path in imports {
 		if lastSegment(path) == via {
@@ -91,8 +59,6 @@ func scopeOf(s store.Store) Scope {
 	Scope{Path: store.PathOf(s), Imports: store.ImportPaths(s), Names: names, Ifps: ifps, Exported: exported}
 }
 
-// ifpIn is name's ifp in sc, missing when sc holds no such name or, for
-// an importer, when it is not exported.
 func ifpIn(sc Scope, name string, importer bool) string {
 	for i, n in sc.Names {
 		if n == name {
@@ -114,8 +80,6 @@ func findScope(now Snap, path string) Option[Scope] {
 	None
 }
 
-// Lookup is what read r of a declaration of package pkg resolves to in
-// the program now.
 func Lookup(now Snap, pkg string, r Read) string {
 	let own = match findScope(now, pkg) {
 	case Some{Value: sc}:
@@ -149,8 +113,6 @@ func checkedOf(checked []task.Checked, path string) Option[task.Checked] {
 
 func identText(p syntax.Parsed, id dense.ID[syntax.Node]) string { syntax.TokText(p, syntax.NameOf(p.Tree, id).Tok) }
 
-// declAround is the place in s's declarations of the one of file f whose
-// row spans offset at, or -1.
 func declAround(s store.Store, files []bind.File, f int, at int) int {
 	for i in 0..store.NumDecls(s) {
 		let d = store.DeclOf(s, store.DeclAt(s, i))
@@ -165,9 +127,6 @@ func declAround(s store.Store, files []bind.File, f int, at int) int {
 	-1
 }
 
-// topRow is the top-level row of file f that holds row: a declaration's
-// row in the store is its Name row, and its body is the row above it
-// whose parent is the file's root.
 func topRow(ps bind.Parents, t syntax.Tree, f int, row int) dense.ID[syntax.Node] {
 	let mut pn = bind.PNodeOf(ps, f, syntax.NodeAt(t, row))
 	let mut climbing = true
@@ -188,8 +147,6 @@ func topRow(ps bind.Parents, t syntax.Tree, f int, row int) dense.ID[syntax.Node
 	syntax.NodeAt(t, r)
 }
 
-// rowOf is declaration i's row: its result and reads, from the package's
-// Uses as bind gave them.
 func rowOf(c task.Checked, files []bind.File, checked []task.Checked, i int, key string) Row {
 	let s = store.Of(c.Store)
 	let d = store.DeclOf(s, store.DeclAt(s, i))
@@ -243,7 +200,6 @@ func rowOf(c task.Checked, files []bind.File, checked []task.Checked, i int, key
 		let pn = bind.PNodeOf(c.Parents, f, id)
 		match bind.ResolutionOf(c.Uses, c.Parents, pn) {
 		case bind.Outside:
-			// The X or Sel of a selector is the selector's read.
 			let inSelector = match dense.Unpack(bind.ParentOf(c.Parents, pn)) {
 			case Some{Value: up}:
 				let (_, row) = bind.RowOf(c.Parents, up)
@@ -275,7 +231,6 @@ func rowOf(c task.Checked, files []bind.File, checked []task.Checked, i int, key
 	Row{Key: key, Pkg: c.Path, Fp: fp, Result: result, Reads: reads}
 }
 
-// Scratch is the snapshot of a check from scratch of pkgs.
 func Scratch(pkgs []task.Package, checked []task.Checked) Snap {
 	let mut rows = []Row{}
 	let mut scopes = []Scope{}
@@ -311,11 +266,6 @@ func cachedRow(cache []Row, key string) Option[Row] {
 	None
 }
 
-// Plan is, for each row of now, whether the incremental check checks it
-// again: it has no cached row, its fp changed, or one of its cached reads
-// now resolves to another entry. now's fingerprints and scopes are what
-// the collect pass and the frozen interfaces give; its results are not
-// read.
 func Plan(cache []Row, now Snap) []bool {
 	let mut again = []bool{}
 	for row in now.Rows {
@@ -336,8 +286,6 @@ func Plan(cache []Row, now Snap) []bool {
 	again
 }
 
-// Apply is the incremental check's rows: now's row where Plan checks it
-// again, the cached row elsewhere.
 func Apply(cache []Row, now Snap, again []bool) []Row {
 	let mut out = []Row{}
 	for i, row in now.Rows {
@@ -363,8 +311,6 @@ func readsText(r Row) string {
 	out
 }
 
-// Named is the set the rule names, from two checks from scratch: a row
-// that is new, whose fp changed, or one of whose reads saw another entry.
 func Named(prev Snap, now Snap) []bool {
 	let mut out = []bool{}
 	for row in now.Rows {
@@ -379,18 +325,6 @@ func Named(prev Snap, now Snap) []bool {
 	out
 }
 
-// IncrementalAgreesWithScratch: over a seeded sequence of edits of a
-// program of three packages, the incremental check after each edit equals
-// the check from scratch, row for row, and Plan checks again exactly the
-// rows the rule names. The edits are models/checkinc's: a comment, a body,
-// a signature, a new export, a new file, a generic body, an import
-// added or removed, and edits in b and c. a.Double and a.helper read each
-// other. a.UseLater reads a name a only declares after an edit, and b
-// reads a: names a only declares or exports after an edit, and one a
-// keeps unexported. c reads b. Each edit flips one flag, so every A to B to A sequence is
-// reachable. The law fails if no row was ever taken from the cache, so
-// that it cannot hold vacuously. (Invalidation of c through b is the
-// model's CutoffPasses: here b's interface does not change.)
 law IncrementalAgreesWithScratch(edits []int) {
 	let mut flags = []bool{}
 	for _ in 0..incFlags {
@@ -427,8 +361,6 @@ law IncrementalAgreesWithScratch(edits []int) {
 
 let incFlags = 10
 
-// incProgram is the law's program: inc/a, inc/b (imports inc/a while
-// flags[6] is false) and inc/c (imports inc/b), written from the flags.
 func incProgram(flags []bool) []task.Package {
 	let mut a = ""
 	if flags[0] {
@@ -439,8 +371,6 @@ func incProgram(flags []bool) []task.Package {
 	a = a + (if flags[5] { "\nfunc Map[T](xs []T) []T {\n\tlet ys = xs\n\tys\n}\n" } else { "\nfunc Map[T](xs []T) []T {\n\txs\n}\n" })
 	a = a + "\ntype Box { V int }\n"
 	a = a + (if flags[9] { "\nfunc Open(box Box) int {\n\tbox.V\n}\n" } else { "\nfunc Open(b Box) int {\n\tb.V\n}\n" })
-	// UseLater reads a name of its own package that only the new export
-	// declares: a negative read inside one package.
 	a = a + "\nfunc UseLater() int {\n\tlater()\n}\n"
 	if flags[3] {
 		a = a + "\nfunc Triple(n int) int {\n\tn * 3\n}\n\nfunc later() int {\n\t2\n}\n"
@@ -455,8 +385,6 @@ func incProgram(flags []bool) []task.Package {
 	b = b + "\nfunc UseTriple(n int) int {\n\ta.Triple(n)\n}\n"
 	b = b + "\nfunc UseExtra() int {\n\ta.Extra()\n}\n"
 	b = b + "\nfunc UseMap(xs []int) []int {\n\ta.Map(xs)\n}\n"
-	// UseHelper reads a name a declares unexported: an importer never
-	// sees it.
 	b = b + "\nfunc UseHelper(n int) int {\n\ta.helper(n)\n}\n"
 	let c = if flags[8] { "import inc/b\n\nfunc Top(n int) int {\n\tb.Quad(n) + 1\n}\n" } else { "import inc/b\n\nfunc Top(n int) int {\n\tb.Quad(n)\n}\n" }
 	[]task.Package{

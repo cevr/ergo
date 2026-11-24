@@ -1,34 +1,3 @@
-// Package rows is the self-hosted checker's row pass (capstone S3, tip 5b
-// S3-ROWS; the Go checker's rows.go escape and charge, clausefix.go): what
-// a function declaration's body lets escape and what it charges, checked
-// against the rows its signature writes. Every check, build and test path
-// checks each declaration against its written signature (q137): an
-// unwritten fails or needs clause is the empty clause, and a body that
-// exceeds a clause is
-//
-//  1. S101, a failure that escapes the body and is not in the error row: a
-//     fallible call under try (the try itself, or an argument of a call
-//     under it), a fallible call returned or left as the body's value;
-//  2. S102, a capability the body charges and the capability row does not
-//     hold: a call of a function whose signature needs it, or of an
-//     operation of a capability named as the receiver (Console.Println).
-//
-// Each message carries the clause to write, the signature with every
-// missing element of that clause added ("; write: …"), as clauseReport
-// prints it.
-//
-// This part reads what the package says: the callee's signature is the one
-// the typer gave the call (compiler/check/expr), the capability a call
-// charges is the operation type the typer read its receiver as. Where it
-// cannot tell, it says nothing: a body or call it does not walk yet (a
-// call with a trailing block, so every with and go block; a context
-// literal's providers, charged at the with that names it; a catch's
-// operand; a law's and a test's body), a function literal whose row is
-// inferred, a row
-// whose elements are not all named types, and the failures the Go checker
-// also reads from values (a returned error value, a value tail that is not
-// a call, the covering rules of cover.go).
-
 import compiler/check/bind
 import compiler/check/diag
 import compiler/check/expr
@@ -38,44 +7,30 @@ import compiler/syntax
 import dense
 import slices
 
-// The two clauses a site exceeds.
 let kErrors = 0
 let kUses = 1
 
-// site is one place where a body exceeds a clause of kind: its node and
-// the elements outside the written clause.
 type site { at dense.ID[syntax.Node], kind int, extra []dense.ID[store.TKey], lit bool, decl []dense.ID[store.TKey] }
 
-// walker is one function body's walk: the tables read for every node, the
-// declared rows (known is false for one with an element this pass does
-// not read: nothing is reported against it), the try depth and the sites.
 type walker {
-	types   dense.Col[store.PNode, dense.Opt[store.TKey]],
-	calls   dense.Col[store.PNode, dense.Opt[store.TKey]],
-	caps    dense.Col[store.PNode, dense.Opt[store.TKey]],
-	lits    dense.Col[store.PNode, int],
-	litRows []expr.LitRows,
-	// decs is the index in decRows of each decode[T](r) whose row expr
-	// reads (expr.DecodeRow), -1 for none.
-	decs    dense.Col[store.PNode, int],
-	decRows []expr.DecodeRow,
-	file    int,
-	errs    []dense.ID[store.TKey],
-	uses    []dense.ID[store.TKey],
-	known   []bool,
-	tries   int,
-	sites   []site,
-	// lit is whether the body walked is a function literal's.
-	lit bool,
-	// result is the declaration's one result, none for none or several;
-	// failures is each named type an error row of the package lists (an
-	// error type: types.md, Error types 1).
+	types    dense.Col[store.PNode, dense.Opt[store.TKey]],
+	calls    dense.Col[store.PNode, dense.Opt[store.TKey]],
+	caps     dense.Col[store.PNode, dense.Opt[store.TKey]],
+	lits     dense.Col[store.PNode, int],
+	litRows  []expr.LitRows,
+	decs     dense.Col[store.PNode, int],
+	decRows  []expr.DecodeRow,
+	file     int,
+	errs     []dense.ID[store.TKey],
+	uses     []dense.ID[store.TKey],
+	known    []bool,
+	tries    int,
+	sites    []site,
+	lit      bool,
 	result   Option[dense.ID[store.TKey]],
 	failures []dense.ID[store.TKey],
 }
 
-// Rows is the S101 and S102 diagnostics of one typed package, in the Go
-// checker's order.
 func Rows(s store.Store, k expr.Pkg, t expr.Typer) []diag.Diag {
 	let mut rows = 0
 	for p in k.Parsed {
@@ -129,8 +84,6 @@ func Rows(s store.Store, k expr.Pkg, t expr.Typer) []diag.Diag {
 			continue
 		}
 		if syntax.KindOf(p.Tree, f.Decl) == syntax.KTestDecl {
-			// A test's capability row is empty: what it charges outside a
-			// with is S102 (E4). Its failures are not read here.
 			w.file = f.File
 			w.errs = []dense.ID[store.TKey]{}
 			w.uses = []dense.ID[store.TKey]{}
@@ -191,8 +144,6 @@ func isSome[T](o Option[T]) bool {
 	}
 }
 
-// simple is whether every element of a row is a type this pass reads: a
-// named type of the package or an import, or a prelude or Go one.
 func simple(s store.Store, row []dense.ID[store.TKey]) bool {
 	for e in row {
 		let k = store.KindOfType(s, e)
@@ -210,8 +161,6 @@ func un(tr syntax.Tree, x dense.ID[syntax.Node]) dense.ID[syntax.Node] {
 	if syntax.KindOf(tr, x) == syntax.KParenExpr { un(tr, syntax.ParenExprOf(tr, x).X) } else { x }
 }
 
-// body walks a function body: its statements, the last one the body's
-// value (a tail: rows.md, Error rows 4).
 func body(w mut walker, s store.Store, k expr.Pkg, b dense.ID[syntax.Node]) {
 	let tr = k.Parsed[w.file].Tree
 	let l = syntax.BlockStmtOf(tr, b).List
@@ -226,9 +175,6 @@ func body(w mut walker, s store.Store, k expr.Pkg, b dense.ID[syntax.Node]) {
 	}
 }
 
-// tailStmt walks the statement x that ends the body, or a branch of an
-// if or match that ends it: a fallible call there is the body's value,
-// whose failure escapes (tails.go, k.ret).
 func tailStmt(w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node]) {
 	let tr = k.Parsed[w.file].Tree
 	match syntax.ViewOf(tr, x) {
@@ -258,8 +204,6 @@ func tailStmt(w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node]) 
 	}
 }
 
-// clauses walks the case clauses of a match that ends the body: each
-// clause's last statement is a tail.
 func clauses(w mut walker, s store.Store, k expr.Pkg, l syntax.List) {
 	let tr = k.Parsed[w.file].Tree
 	for i in 0..syntax.Len(l) {
@@ -275,8 +219,6 @@ func clauses(w mut walker, s store.Store, k expr.Pkg, l syntax.List) {
 	}
 }
 
-// valueAt walks x, a value that leaves the body (returned or its tail):
-// when x is a call that can fail, its failure escapes at at.
 func valueAt(w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], at dense.ID[syntax.Node]) {
 	let tr = k.Parsed[w.file].Tree
 	let y = un(tr, x)
@@ -288,12 +230,6 @@ func valueAt(w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], a
 	}
 }
 
-// errorValue records the escape of x, a value that leaves the body at at,
-// when it is of an error type (stmt.go returnedErrorRow): a failure, not
-// the success value. This part reads a function whose one result is no
-// union and no type parameter: a result that is the value's own type
-// makes it the success value (a constructor, K1); a union result may take
-// it as a variant (variantExit), which this part does not decide.
 func errorValue(w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], at dense.ID[syntax.Node]) {
 	if w.lit {
 		return
@@ -326,8 +262,6 @@ func errorValue(w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node]
 	}
 }
 
-// isRecord is whether the package declares a record (no operation type)
-// named name.
 func isRecord(k expr.Pkg, name string) bool {
 	for r in k.Recs {
 		if r.Name == name && !r.Op {
@@ -337,14 +271,10 @@ func isRecord(k expr.Pkg, name string) bool {
 	false
 }
 
-// oneResult is a signature's result when it is one type: none for no
-// result (the empty tuple) or a tuple of several.
 func oneResult(s store.Store, r dense.ID[store.TKey]) Option[dense.ID[store.TKey]] {
 	if store.KindOfType(s, r) == store.KTuple { None } else { Some[dense.ID[store.TKey]]{Value: r} }
 }
 
-// errorTypes is each of the package's named types that an error row of
-// one of its functions lists (owners.go: an error type of its package).
 func errorTypes(s store.Store, k expr.Pkg) []dense.ID[store.TKey] {
 	let mut out = []dense.ID[store.TKey]{}
 	for f in k.Fns {
@@ -361,7 +291,6 @@ func errorTypes(s store.Store, k expr.Pkg) []dense.ID[store.TKey] {
 	out
 }
 
-// walk walks the node x of the body.
 func walk(w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node]) {
 	let tr = k.Parsed[w.file].Tree
 	let kind = syntax.KindOf(tr, x)
@@ -370,8 +299,6 @@ func walk(w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node]) {
 		return
 	}
 	if kind == syntax.KContextLit {
-		// A local context's provider expressions are charged at each with
-		// that names it (D-E5), which this pass does not walk yet.
 		return
 	}
 	if kind == syntax.KCallExpr {
@@ -396,7 +323,6 @@ func walk(w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node]) {
 		return
 	}
 	if kind == syntax.KCatchExpr {
-		// The operand's failures are the catch's; its arms are walked.
 		let ce = syntax.CatchExprOf(tr, x)
 		let saved = w.tries
 		w.tries = 0
@@ -420,10 +346,6 @@ func walk(w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node]) {
 	}
 }
 
-// funcLit walks the body of the function literal x, a target of its own
-// (call.go funcLit): its rows are the ones it writes, else its context's
-// function type's when closed (expr.LitRows). A row the literal infers is
-// checked against nothing.
 func funcLit(w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node]) {
 	let n = bind.PNodeOf(k.Ps, w.file, x)
 	if !dense.In(w.lits, n) || dense.Of(w.lits, n) < 0 {
@@ -446,8 +368,6 @@ func funcLit(w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node]) {
 	w.lit = lit
 }
 
-// rowOf is the elements of a literal's row and whether it is known: a row
-// it infers, or one with an element this pass does not read, is not.
 func rowOf(s store.Store, r Option[dense.ID[store.TKey]]) ([]dense.ID[store.TKey], bool) {
 	match r {
 	case Some[dense.ID[store.TKey]] as row:
@@ -458,12 +378,6 @@ func rowOf(s store.Store, r Option[dense.ID[store.TKey]]) ([]dense.ID[store.TKey
 	}
 }
 
-// tryCatch walks `try e catch { … }` at x, the catch y (handlers.go try):
-// one partial catch, whose rest escapes through the try, at the try. The
-// rest is read when e is a call of a row of the package's named types and
-// every arm names one of them by a bare name: an arm of another form (a
-// rest `case err:` or `case _`, an as-pattern, a record pattern) may
-// handle more, so nothing is reported then.
 func tryCatch(w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], y dense.ID[syntax.Node]) {
 	let tr = k.Parsed[w.file].Tree
 	let ce = syntax.CatchExprOf(tr, y)
@@ -525,8 +439,6 @@ func tryCatch(w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], 
 	}
 }
 
-// walkNoEscape walks a catch's operand: its calls charge, and its
-// failures are the catch's, so a call there escapes nothing.
 func walkNoEscape(w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node]) {
 	let tr = k.Parsed[w.file].Tree
 	if syntax.KindOf(tr, un(tr, x)) == syntax.KCallExpr {
@@ -536,8 +448,6 @@ func walkNoEscape(w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Nod
 	}
 }
 
-// call walks the call x: its callee and arguments, then what it charges
-// and, when esc is set, its failure escaping at esc.
 func call(w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], esc Option[dense.ID[syntax.Node]]) {
 	let tr = k.Parsed[w.file].Tree
 	let c = syntax.CallExprOf(tr, x)
@@ -546,7 +456,6 @@ func call(w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], esc 
 		if isWith(k.Parsed[w.file], c.Fun) && syntax.KindOf(tr, b.Value) == syntax.KBlockStmt {
 			withBlock(w, s, k, b.Value)
 		}
-		// A go block or a block argument: not walked yet.
 		return
 	case None:
 	}
@@ -554,8 +463,6 @@ func call(w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], esc 
 	for i in 0..syntax.Len(c.Args) {
 		let a = syntax.Item(tr, c.Args, i)
 		if w.tries > 0 && syntax.KindOf(tr, un(tr, a)) == syntax.KCallExpr {
-			// Under try an argument's failure escapes at the argument
-			// (handled, argValue).
 			call(w, s, k, un(tr, a), Some[dense.ID[syntax.Node]]{Value: a})
 		} else {
 			walk(w, s, k, a)
@@ -570,7 +477,6 @@ func call(w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], esc 
 		}
 	}
 	if dense.In(w.decs, n) && dense.Of(w.decs, n) >= 0 {
-		// decode[T](r): its row is the codec's (expr.DecodeRow).
 		match esc {
 		case Some[dense.ID[syntax.Node]] as at:
 			let errs = w.decRows[dense.Of(w.decs, n)].Errs
@@ -605,20 +511,10 @@ func call(w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], esc 
 	}
 }
 
-// isWith is whether the callee fun of a call with a trailing block is the
-// word with (bind's isWith): `with W { block }`.
 func isWith(p syntax.Parsed, fun dense.ID[syntax.Node]) bool {
 	syntax.KindOf(p.Tree, fun) == syntax.KIdent && types.NameText(p, fun) == "with"
 }
 
-// withBlock walks the block b of a with (context.go with): a try in it
-// lets its failure escape the target, as anywhere in the body (rows.md,
-// With 6). What it charges is not read: the with discharges what its
-// context binds, which this pass does not resolve, so the capability row
-// is unknown inside it. Its operands are not walked either: an inline
-// context's providers charge the target and a local context's are charged
-// at the with (D-E5), both unread here. Its last expression is the with's
-// value, not the body's, so no tail escapes from it.
 func withBlock(w mut walker, s store.Store, k expr.Pkg, b dense.ID[syntax.Node]) {
 	let tr = k.Parsed[w.file].Tree
 	let (known, tries) = (w.known[kUses], w.tries)
@@ -632,8 +528,6 @@ func withBlock(w mut walker, s store.Store, k expr.Pkg, b dense.ID[syntax.Node])
 	w.tries = tries
 }
 
-// sigOf is the signature the typer gave the callee of the call x: the
-// package function it resolved, else the type of the callee expression.
 func sigOf(w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], fun dense.ID[syntax.Node]) Option[dense.ID[store.TKey]] {
 	let tr = k.Parsed[w.file].Tree
 	let n = bind.PNodeOf(k.Ps, w.file, x)
@@ -656,8 +550,6 @@ func sigOf(w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], fun
 	}
 }
 
-// charge records that the call x charges cap: a site when the capability
-// row does not hold it.
 func charge(w mut walker, s store.Store, x dense.ID[syntax.Node], cap dense.ID[store.TKey]) {
 	if !w.known[kUses] || slices.Contains(w.uses, cap) {
 		return
@@ -665,8 +557,6 @@ func charge(w mut walker, s store.Store, x dense.ID[syntax.Node], cap dense.ID[s
 	w.sites = w.sites.Append(site{at: x, kind: kUses, extra: []dense.ID[store.TKey]{cap}, lit: w.lit, decl: w.uses})
 }
 
-// escape records that the failures errs escape at x: a site with the ones
-// the error row does not list.
 func escape(w mut walker, x dense.ID[syntax.Node], errs []dense.ID[store.TKey]) {
 	if !w.known[kErrors] {
 		return

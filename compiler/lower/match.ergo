@@ -6,8 +6,6 @@ import dense
 import slices
 import strconv
 
-// The ordered arms live next to CONTROL's flat statement spans. An arm
-// with one `T as x` binds a checked local at the case token, not at x.
 type matchArm {
 	at      int,
 	tags    []int,
@@ -23,7 +21,6 @@ func matchPrepare(st mut fnb, p mut controlPlan, m syntax.TypeSwitchStmt, row co
 	}
 	let src = try paramLocal(*st, m.Subject)
 	if src >= p.formals {
-		// Locals can take the oracle's scalar tag-and-slots in place.
 		return stop("match: local subject's scalar form")
 	}
 	let t = try typeOf(*st, m.Subject, "match subject")
@@ -148,8 +145,6 @@ func matchTemp(st fnb, p mut controlPlan, typ string, at int) int fails Unported
 
 func matchTerminates(s controlStmt) bool { s.second.terminates }
 
-// Check the selector's root against its lexical `as` declaration. The
-// source name alone cannot establish the binding or its field.
 func unionField(st fnb, x dense.ID[syntax.Node], se syntax.SelectorExpr) string fails Unported {
 	let d = match bind.ResolutionOf(st.k.U, st.k.Ps, bind.PNodeOf(st.k.Ps, st.file, se.X)) {
 	case bind.Declared as local:

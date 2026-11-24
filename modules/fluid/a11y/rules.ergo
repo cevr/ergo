@@ -1,9 +1,5 @@
 import ergo.dev/fluid/part
 
-// The rule tables: total functions of part.Role, after WAI-ARIA 1.2 (as @ui-sdk/core's
-// kernel/roles.ts lists them).
-
-// FromContent reports whether a role takes its name from its content when none is stated.
 func FromContent(r part.Role) bool {
 	match r {
 	case part.Button, part.Link, part.Checkbox, part.Radio, part.Switch, part.Tab, part.MenuItem, part.MenuItemCheckbox, part.Choice, part.Row, part.GridCell, part.ColumnHeader, part.RowHeader, part.ListItem, part.Tooltip, part.Heading:
@@ -13,8 +9,6 @@ func FromContent(r part.Role) bool {
 	}
 }
 
-// Named reports whether a node of the role must have a name: the controls, and the containers
-// a reader announces by name.
 func Named(r part.Role) bool {
 	match r {
 	case part.Button, part.Link, part.Checkbox, part.Radio, part.Switch, part.Slider, part.SpinButton, part.TextBox, part.SearchBox, part.Tab, part.MenuItem, part.MenuItemCheckbox, part.Choice, part.ComboBox, part.Dialog, part.Image, part.Heading:
@@ -24,7 +18,6 @@ func Named(r part.Role) bool {
 	}
 }
 
-// Requires is the states a node of the role must state.
 func Requires(r part.Role) []part.State {
 	match r {
 	case part.Tab, part.Choice:
@@ -40,7 +33,6 @@ func Requires(r part.Role) []part.State {
 	}
 }
 
-// Supports reports whether a node of the role may state s.
 func Supports(r part.Role, s part.State) bool {
 	match s {
 	case part.Busy, part.Current:
@@ -96,8 +88,6 @@ func Supports(r part.Role, s part.State) bool {
 	}
 }
 
-// Keyed reports whether a node of the role must have a keyboard map (or be a native control,
-// which has the browser's).
 func Keyed(r part.Role) bool {
 	match r {
 	case part.ComboBox, part.Grid, part.ListBox, part.Menu, part.RadioGroup, part.Slider, part.SpinButton, part.TabList:
@@ -107,10 +97,8 @@ func Keyed(r part.Role) bool {
 	}
 }
 
-// Focusable reports whether a node of the role takes focus by some reach.
 func Focusable(r part.Role) bool { widget(r) || isRole(r, part.GridCell) }
 
-// Composite reports whether a node of the role is one tab stop with arrows inside.
 func Composite(r part.Role) bool { composite(r) }
 
 func widget(r part.Role) bool {
@@ -142,10 +130,8 @@ func inGrid(r part.Role) bool {
 
 func isRole(r part.Role, want part.Role) bool { RoleName(r) == RoleName(want) }
 
-// Problem is a node that breaks a rule, by its key ("" when it has none) and its role.
 type Problem = Unnamed{Key string} | Missing{Key string, State string} | Unsupported{Key string, State string} | NoKeys{Key string} | NoReach{Key string} | NamedGeneric{Key string} | Dangling{Key string, To string} | TabStops{Key string, Count int} | NoPopupState{Key string}
 
-// Check is every problem of the tree, in tree order.
 func Check(t Tree) []Problem {
 	let keys = keysOf(t)
 	let mut out = []Problem{}
@@ -213,7 +199,6 @@ func reaches(r part.Reach) bool {
 	}
 }
 
-// stops is how many tab stops trees hold.
 func stops(ts []Tree) int {
 	let mut n = 0
 	for t in ts {
@@ -240,7 +225,6 @@ func keysTo(t Tree, seen Map[string, bool]) Map[string, bool] {
 	out
 }
 
-// count is how many problems of the kind ps hold. (the laws' helper)
 func count(ps []Problem, kind string) int {
 	let mut n = 0
 	for p in ps {
@@ -274,8 +258,6 @@ func kindOf(p Problem) string {
 	}
 }
 
-// fit is a node of role r that every rule but the one a law draws is satisfied by: its required
-// states, a name, a reach and a keyboard map when its role takes them. (the laws' helper)
 func fit(r part.Role) Tree {
 	let reach = if Focusable(r) { part.Stop } else { part.Out }
 	let mut kids = []Tree{}
@@ -285,8 +267,6 @@ func fit(r part.Role) Tree {
 	Tree{..box(r), Name: if isRole(r, part.Generic) { "" } else { "n" }, States: Requires(r), Reach: reach, TabStop: Focusable(r), Focusable: Focusable(r), Keyed: Keyed(r), Kids: kids}
 }
 
-// RolesHaveRequiredStates: a node with its role's required states has none missing, and one
-// without any of them is missing that one; a required state is one the role supports.
 law RolesHaveRequiredStates(r part.Role, i int) {
 	let need = Requires(r)
 	let mut ok = count(Check(fit(r)), "missing") == 0
@@ -306,35 +286,26 @@ law RolesHaveRequiredStates(r part.Role, i int) {
 	ok && (!isRole(r, part.Tab) || len(need) == 1) && (!isRole(r, part.Checkbox) || len(need) == 1)
 }
 
-// StatesAreSupportedByRole: a node stating s is flagged exactly when its role does not take s;
-// aria-selected is a tab's and an option's, never a button's.
 law StatesAreSupportedByRole(r part.Role, s part.State) {
 	let t = Tree{..fit(r), States: if has(Requires(r), s) { Requires(r) } else { Requires(r).Append(s) }}
 	(count(Check(t), "unsupported") == 1) == !Supports(r, s) && Supports(part.Tab, part.Selected{Yes: true}) && !Supports(part.Button, part.Selected{Yes: true}) && !Supports(part.Generic, part.Checked{Value: part.On})
 }
 
-// KeyedRolesHaveKeys: a node of a keyed role with no keyboard map is flagged unless it is a
-// native control; a tab list is keyed.
 law KeyedRolesHaveKeys(r part.Role, keyed bool, native bool) {
 	let t = Tree{..fit(r), Keyed: keyed, Native: native}
 	(count(Check(t), "nokeys") == 1) == (Keyed(r) && !keyed && !native) && Keyed(part.TabList) && Keyed(part.Slider)
 }
 
-// FocusKindIsStated: a node of a focusable role states how it takes focus; one that reaches no
-// way is flagged.
 law FocusKindIsStated(r part.Role, reach part.Reach) {
 	let t = Tree{..fit(r), Reach: reach}
 	(count(Check(t), "noreach") == 1) == (Focusable(r) && !reaches(reach)) && Focusable(part.Button) && Focusable(part.Tab)
 }
 
-// NamelessRolesHaveNoName: a generic node with a name is flagged (a reader ignores it); no
-// other role is.
 law NamelessRolesHaveNoName(r part.Role, name string) {
 	let t = Tree{..fit(r), Name: if name == "" && !isRole(r, part.Generic) { "n" } else { name }}
 	(count(Check(t), "namedgeneric") == 1) == (isRole(r, part.Generic) && name != "")
 }
 
-// RelationsResolve: a relation is flagged exactly when it names a key the tree does not hold.
 law RelationsResolve(keys []string, to string, which int) {
 	let mut kids = []Tree{}
 	for k in keys {
@@ -350,8 +321,6 @@ law RelationsResolve(keys []string, to string, which int) {
 	(count(Check(t), "dangling") == 1) == (to != "" && !held) && (to != "" || count(Check(t), "dangling") == 0)
 }
 
-// OneTabStopPerComposite: a composite with other than one tab stop inside is flagged; a group
-// is not a composite.
 law OneTabStopPerComposite(r part.Role, n int) {
 	let k = ((n % 4) + 4) % 4
 	let mut kids = []Tree{}
@@ -362,8 +331,6 @@ law OneTabStopPerComposite(r part.Role, n int) {
 	(count(Check(t), "tabstops") == 1) == (composite(r) && k != 1) && composite(part.TabList) && !composite(part.Group)
 }
 
-// ModalHidesTheRest: while a modal layer is shown, the access tree is the layer: nothing outside
-// it is a tab stop or offered to a reader.
 law ModalHidesTheRest(outside int, modal bool) {
 	let n = ((outside % 5) + 5) % 5
 	let mut kids = []part.Node[int]{}
@@ -376,7 +343,6 @@ law ModalHidesTheRest(outside int, modal bool) {
 	stops(t.Kids) == (if modal { 1 } else { n + 1 }) && (!modal || textOf(t.Kids) == "in")
 }
 
-// press is an enabled button. (a law's helper)
 func press(label string) part.Node[int] {
 	part.Press{Sem: part.Of(part.Button), Skin: part.Control{Root: part.Bare(), Plate: part.Bare(), Content: part.Bare()}, On: Some[int]{Value: 1}, Kids: []part.Node[int]{part.Text{Value: label, Skin: part.Bare()}}}
 }

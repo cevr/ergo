@@ -1,20 +1,10 @@
-// The parser's facts the printer reads from a parse: the spelling and
-// precedence of a token, and which nodes print on several lines. Spans,
-// tokens and comments come from compiler/syntax.
-
 import compiler/syntax
 import dense
 
-// NoPos is an absent position: a byte offset of the source, -1 when the
-// tree has no token there.
 let NoPos = -1
 
 func last(xs []int) int { xs[len(xs)-1] }
 
-// ---------------------------------------------------------------- tokens
-
-// tokens are the spellings of the token kinds of compiler/syntax, in their
-// order (Go's syntax.Token).
 let tokens = []string{
 	"ILLEGAL", "EOF", "COMMENT", "IDENT", "INT", "FLOAT", "DURATION", "STRING", "RUNE", "PATH",
 	"STRING_HEAD", "STRING_MID", "STRING_TAIL",
@@ -36,7 +26,6 @@ let tokens = []string{
 	"~",
 }
 
-// tokenText is the spelling of token kind n.
 func tokenText(n uint8) string {
 	let i = int(n)
 	if i < len(tokens) && tokens[i] != "" {
@@ -45,7 +34,6 @@ func tokenText(n uint8) string {
 	"token(?)"
 }
 
-// precedence is a binary operator's precedence (Go's), 0 for another kind.
 func precedence(n uint8) int {
 	if n == syntax.Lor {
 		return 1
@@ -65,11 +53,6 @@ func precedence(n uint8) int {
 	0
 }
 
-// ---------------------------------------------------------------- line breaks
-
-// forcesBreak reports whether node id prints on several lines even when
-// its source is on one line: it holds a clause list (match, catch) or a
-// statement block with more than one statement.
 func forcesBreak(t syntax.Tree, id dense.ID[syntax.Node]) bool {
 	let k = syntax.KindOf(t, id)
 	if k == syntax.KSwitchStmt || k == syntax.KTypeSwitchStmt || k == syntax.KCatchExpr {

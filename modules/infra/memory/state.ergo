@@ -1,13 +1,8 @@
-// A state store and a lock in memory.
-
 import github.com/cevr/ergo/modules/infra
 import sync
 
-// State is the memory state store of one kind with props P. Its writes go
-// through a fuse. Its values are copies of one store.
 type State[P comparable] { rows sync.Ref[Map[string, infra.Row[P]]], fuse Fuse } implements infra.State[P]
 
-// NewState is an empty store whose writes go through fuse.
 func NewState[P comparable](fuse Fuse) State[P] {
 	State[P]{rows: sync.NewRef(Map[string, infra.Row[P]]{}), fuse: fuse}
 }
@@ -30,11 +25,8 @@ func List[P comparable](s State[P]) []infra.Row[P] {
 	out
 }
 
-// Lock is the memory lock of a stack's stage. Its values are copies of
-// one lock.
 type Lock { holder sync.Ref[Option[string]] } implements infra.Lock
 
-// NewLock is a free lock.
 func NewLock() Lock { Lock{holder: sync.NewRef[Option[string]](None)} }
 
 func Acquire(l Lock, holder string) fails infra.Held {
@@ -80,12 +72,8 @@ func Break(l Lock, holder string) fails infra.Held {
 
 func Holder(l Lock) Option[string] { l.holder.Get() }
 
-// IntRows is the memory store of int props: the instance at which ergo
-// test runs infra.State's laws in this package, since a generic provider
-// fixes no instance (types.md, Laws 10).
 type IntRows { s State[int] } implements infra.State[int]
 
-// NewIntRows is an empty store of int props with an unarmed fuse.
 func NewIntRows() IntRows { IntRows{s: NewState[int](NewFuse())} }
 
 func Get(r IntRows, id string) Option[infra.Row[int]] { r.s.Get(id) }

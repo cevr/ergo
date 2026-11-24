@@ -1,6 +1,3 @@
-// nativehandoff verifies and identifies the canonical handoff specimen.
-// From compiler/: ergo run ./cmd/nativehandoff -- verify --seed 17.
-// Add --emit to write raw EIR bytes instead of the textual receipt.
 import compiler/ir
 import compiler/ir/handoff
 import hex

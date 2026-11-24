@@ -17,8 +17,6 @@ type functionHead {
 
 type functionGroup { head functionHead, members []functionHead }
 
-// HasFunctionClaims keeps the interface's ordinary path from resolving
-// function signatures a second time.
 func HasFunctionClaims(files []syntax.Parsed) bool {
 	for p in files {
 		if p.Failed { continue }
@@ -31,8 +29,6 @@ func HasFunctionClaims(files []syntax.Parsed) bool {
 	false
 }
 
-// ImportFunctionClaims rebases the types only once and keeps the provider
-// members as references to their declarations in their original package.
 func ImportFunctionClaims(s mut store.Store, deps []Iface, foreign []Foreign) {
 	for dep in deps {
 		let source = dep.Types
@@ -183,8 +179,6 @@ func overlapIssue(s store.Store, e Env, h functionHead, prev functionHead) Claim
 	localClaimIssue(h, "S106", "function claim of \(Text(s, n, h.claim.Role)) for \(Text(s, n, h.claim.Receiver)) overlaps the clause at \(pos.Line):\(pos.Column)")
 }
 
-// FunctionClaimFacts collects checked heads after signatures and before
-// the bodies. A frozen interface carries the same receiver and slot facts.
 func FunctionClaimFacts(s mut store.Store, e Env, roles []Role, fns []FuncKinds) []ClaimIssue {
 	let mut out = []ClaimIssue{}
 	let mut groups = []functionGroup{}
@@ -340,8 +334,6 @@ func projectedOverlap(s mut store.Store, e Env, roles []Role, a functionGroup, b
 	false
 }
 
-// Read a finite set from its declaring interface body. A bound that
-// carries only operations has no finite set to intersect here.
 func functionClaimTerms(s mut store.Store, e Env, name string) []store.ClaimTerm {
 	let mut terms = []store.ClaimTerm{}
 	if name == "ordered" || name == "number" {

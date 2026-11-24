@@ -1,15 +1,3 @@
-// parsedump parses files with compiler/syntax and prints each tree through
-// its view, in the canonical dump of the decoder property
-// (compiler/syntax/dump.Parse; internal/sketch/syntax, TestDecodeAgreesWithView):
-//
-//	parsedump FILE...      per file: "F path", then "G pos end n" per
-//	                       comment group and a line per node, or the
-//	                       diagnostic "E code offset length line column msg"
-//	parsedump -n FILE...   one line: files= bytes= rows= words= failed=
-//
-// This binary is the only place that chooses the providers: the host's
-// files and standard output.
-
 import compiler/syntax
 import compiler/syntax/dump
 import fs
@@ -17,7 +5,6 @@ import io
 import os
 import strings
 
-// listing is the dump of one file: "F path" and dump.Parse of its text.
 func listing(b mut strings.Builder, path string, src string) {
 	b.WriteString("F " + path + "\n" + dump.Parse(src))
 }

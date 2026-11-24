@@ -1,30 +1,18 @@
-// Package btrfs is a work.Cloner by btrfs subvolume snapshot: one call
-// clones the whole tree, whatever its size, when the base is a
-// subvolume. A base that is a plain folder, or a host with no btrfs, is
-// Unsupported, so the next Cloner is tried.
-//
-// Go control: the same call Rift makes (rift create on btrfs).
-
 import exec
 import github.com/cevr/ergo/modules/work/system
 import github.com/cevr/ergo/modules/work/work
 import strconv
 
-// Cloner snapshots subvolumes through the btrfs command.
 type Cloner { trees system.Trees } implements work.Cloner
 
-// New is the Cloner over the host tree operations.
 func New(trees system.Trees) Cloner { Cloner{trees: trees} }
 
-// unsupported are the btrfs errors that mean "not here": the source is
-// not a subvolume, or not on btrfs.
 let unsupported = []string{"not a btrfs subvolume", "not a subvolume", "not a btrfs filesystem", "inappropriate ioctl", "operation not supported", "invalid argument"}
 
 func Name(_ Cloner) string { "btrfs" }
 
 func Shares(_ Cloner) bool { true }
 
-// KeepsInodes: a snapshot keeps every inode and time.
 func KeepsInodes(_ Cloner) bool { true }
 
 func Clone(c Cloner, from string, to string) fails work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed {
@@ -47,12 +35,6 @@ func Placeable(c Cloner, staging string, home string) fails work.NotSameVolume |
 
 func Place(c Cloner, from string, to string) fails work.NotSameVolume | work.Exists | work.Missing | work.CloneFailed { try system.Place(c.trees, "btrfs", from, to) }
 
-// Discard deletes the snapshot at root in one call (`btrfs subvolume
-// delete`: the mount must allow it by user_subvol_rm_allowed, which
-// doctor reports);
-// where that is refused it deletes the files one by one. A subvolume
-// nested in the snapshot makes the call fail, and the file removal then
-// deletes the rest.
 func Discard(c Cloner, root string) fails work.Missing | work.CloneFailed {
 	if !system.Has(c.trees, root) {
 		return work.Missing{Path: root}

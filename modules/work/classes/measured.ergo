@@ -2,23 +2,11 @@ import slices
 import strconv
 import strings
 
-// MergeMeasured merges two JSON objects of measured numbers (an object
-// whose values are numbers or such objects, as scripts/gate writes its
-// durations): key by key, a number only one side changed takes that side;
-// two sides that measured apart keep ours (the lander's), and the file is
-// marked to be measured again, since a measurement has no merge; a key
-// one side removed and the other left goes, and one the other changed
-// stays. The text is written again in the
-// layout Go's json.MarshalIndent gives it (keys sorted, two spaces), the
-// numbers as their sides wrote them.
 func MergeMeasured(base string, ours string, theirs string) Merged fails Unreadable {
 	let (text, again) = try measured(Some[string]{Value: base}, Some[string]{Value: ours}, Some[string]{Value: theirs}, 0)
 	Merged{Text: text + "\n", Conflicts: []string{}, Regenerate: again}
 }
 
-// measured is the merged text of one value at the depth depth, from each
-// side's raw text (None when the side has no such key), and whether a
-// number in it was measured apart by both sides.
 func measured(base Option[string], ours Option[string], theirs Option[string], depth int) (string, bool) fails Unreadable {
 	let objects = isObject(base) && isObject(ours) && isObject(theirs)
 	if !objects {
@@ -88,7 +76,6 @@ func membersOf(v Option[string], side string) []Entry fails Unreadable {
 	}
 }
 
-// sameNumber reports whether two raw numbers are equal as numbers.
 func sameNumber(a string, b string) bool {
 	if a == b {
 		return true
@@ -104,8 +91,6 @@ func sameNumber(a string, b string) bool {
 	x == y
 }
 
-// durations is units as the gate's durations file: one package of
-// tests, keyed in order, as Go's json.MarshalIndent writes it.
 func durations(units Map[int, int]) string {
 	let mut rows = []string{}
 	for key in 0..6 {
@@ -143,10 +128,6 @@ func durationsRead(text string) Option[Map[int, int]] {
 	Some[Map[int, int]]{Value: out}
 }
 
-// MeasuredIsTheReference: two scripts on a durations file merge key by
-// key to the reference; a number both measured apart is ours, the file
-// is marked to be measured again, and a key one removed and the other
-// changed stays. A measured file never conflicts.
 law MeasuredIsTheReference(units Map[int, int], ourEdits []Edit, theirEdits []Edit) {
 	let base = applied(units, []Edit{})
 	let ours = applied(base, ourEdits)

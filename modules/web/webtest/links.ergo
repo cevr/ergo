@@ -2,10 +2,6 @@ import github.com/cevr/ergo/modules/web
 import strings
 import ui
 
-// Links is the href of each <a> element of body, in order, as a browser
-// reads it: the references html writes (&amp; &lt; &gt; &#34; &#39;)
-// read back. It reads markup html.Render wrote: lower-case tags and
-// double-quoted values.
 func Links(body string) []string {
 	let mut out = []string{}
 	let mut rest = body
@@ -28,7 +24,6 @@ func Links(body string) []string {
 	}
 }
 
-// unescape reads back the references html's escape writes.
 func unescape(s string) string {
 	if !strings.Contains(s, "&") {
 		return s
@@ -40,10 +35,6 @@ func unescape(s string) string {
 	strings.ReplaceAll(t, "&amp;", "&")
 }
 
-// Unresolved is each link of body to the site itself (a path that starts
-// with one /) whose GET site does not answer with 200: a link to no
-// route, or to a route whose page fails. A link to another site, and a
-// fragment or query on a link, are not judged; the path is.
 func Unresolved[R comparable, P, F, N](site web.Site[R, P, F, N], body string) []string needs N {
 	let mut out = []string{}
 	for link in Links(body) {

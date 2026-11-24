@@ -1,14 +1,8 @@
-// Package sh is a work.Hooks by the shell: each hook command runs by
-// sh -c in its folder, with the hook's environment set over the
-// process's own.
-
 import exec
 import github.com/cevr/ergo/modules/work/work
 
-// Hooks runs the commands through a Runner.
 type Hooks { run exec.Runner } implements work.Hooks
 
-// NewHooks is the Hooks of a Runner.
 func NewHooks(run exec.Runner) Hooks { Hooks{run: run} }
 
 func Run(h Hooks, hook string, command string, dir string, env []work.Setting) fails work.HookFailed {

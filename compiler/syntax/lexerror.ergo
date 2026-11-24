@@ -1,16 +1,3 @@
-// Sources that end in a lexical error after a parser lookahead has
-// started: the lookahead runs into the scanner's error token and must stop
-// there (#226). For each, the token stream keeps its invariant (one EOF,
-// at the end; each token's span in the source; no token before the end of
-// the one before it), and the parse fails with S001 at the scanner's
-// offset, or a parser's earlier one, with the message. Before #226 each
-// panicked on a slice of the source or scanned without end. These tests
-// were internal/sketch/syntax's TestLexicalErrorInLookahead (wf10
-// TP-DIAG); its mutants are the diag-* rows of testdata/mutants.json.
-
-// lexStream is "" when the scan of src keeps the stream's invariant as the
-// parser reads it (a failed scan's ILLEGAL and EOF where it stopped, as
-// the parser's reader builds them), else the first break.
 func lexStream(src string) string {
 	let s = Scan(src)
 	let t = s.Toks
@@ -60,8 +47,6 @@ func lexStream(src string) string {
 	""
 }
 
-// lexOutcome is what the parse of src reports: the stream's break,
-// "parsed", or the failure's code, offset and, when withMessage, message.
 func lexOutcome(src string, withMessage bool) string {
 	let broken = lexStream(src)
 	if broken != "" {
@@ -76,9 +61,6 @@ func lexOutcome(src string, withMessage bool) string {
 	}
 	"\(p.Code) \(p.Offset)"
 }
-
-// The two FuzzCheck crashers: positionalElement scanned past the
-// unterminated string of a header literal's body.
 
 test MatchHeaderUnterminatedString {
 	assert lexOutcome("func A(){match A{\"", true) == "S001 17 string literal not terminated"
@@ -100,9 +82,6 @@ test MatchHeaderInvalidByte {
 	assert lexOutcome("func A(){match A{\xff", false) == "S001 17"
 }
 
-// The scanner reports an open interpolation at its string's opening
-// quote, behind the interpolation's tokens.
-
 test MatchHeaderOpenInterpolation {
 	assert lexOutcome("func A(){match A{\"\\(b", true) == "S001 17 string literal not terminated"
 }
@@ -114,12 +93,6 @@ test MatchHeaderNewlineInInterpolation {
 test MatchHeaderUnterminatedStringAfterInterpolation {
 	assert lexOutcome("func A(){match A{\"\\(b)c", true) == "S001 17 string literal not terminated"
 }
-
-// bracketsThenParen and the for header's habit scan stopped only at EOF
-// or a closing token. A member's `[` right before the error may open `[]T`
-// or `[N]T`, so the lexical error is the first; a member's `[` before a
-// name is an operation's type parameters or a length that is not a
-// literal, an error at that name whatever follows (196y).
 
 test MemberBracketsUnterminatedString {
 	assert lexOutcome("type A{F[\"", true) == "S001 9 string literal not terminated"
@@ -145,11 +118,6 @@ test ForHeaderOpenInterpolation {
 	assert lexOutcome("func A(){for x in \"\\(y", true) == "S001 18 string literal not terminated"
 }
 
-// A speculative reading (attempt) that reaches the lexical error read the
-// source without fault up to it; the fallback reading must not report an
-// earlier error. The range-pattern reading of a for header, and the type
-// reading of an index.
-
 test ForHeaderNoBreakSpaceBeforeIn {
 	assert lexOutcome("func A(xs []int){for i, x\u00a0in xs {\n}}", true) == "S001 25 unexpected character U+00A0 '\\u00a0'"
 }
@@ -162,14 +130,9 @@ test ForHeaderUnterminatedStringAfterPatterns {
 	assert lexOutcome("func A(){for i, x \"", true) == "S001 18 string literal not terminated"
 }
 
-// `escaping func(` reads only as a type: with no repair, the fallback
-// expression reading reports "a type is not a value" at the `escaping`.
-
 test IndexTypeReadingReachesTheError {
 	assert lexOutcome("func A(){let y = f[escaping func(\"", true) == "S001 33 string literal not terminated"
 }
-
-// keysContinue reads a context body's key list.
 
 test ContextEntryKeysUnterminatedString {
 	assert lexOutcome("func A(){with context{A, \"", true) == "S001 25 string literal not terminated"

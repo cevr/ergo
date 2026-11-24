@@ -1,12 +1,7 @@
-// infra's command line on the memory providers (IA3): a scripted session,
-// and the law of plan -refresh.
-
 import github.com/cevr/ergo/modules/infra
 import fstest
 import strings
 
-// deployment is the stack of want on w as infra's command line runs it,
-// its outputs written at Path in disk. Every stage is w.
 func deployment(w World, want Want, disk fstest.Memory) infra.Deployment[Sample] {
 	infra.Deployment[Sample]{
 		Name:   "stack",
@@ -26,16 +21,11 @@ func deployment(w World, want Want, disk fstest.Memory) infra.Deployment[Sample]
 	}
 }
 
-// said is an Output on standard output with status 0.
 func said(text string) infra.Output { infra.Output{Out: text, Err: "", Code: 0} }
 
-// A session of an operator: plan, an apply refused without -yes, the
-// apply, an empty plan, the state, a lock another holds and its unlock,
-// a destroy refused and then done.
 test CommandLineSession {
 	let w = newWorld()
 	let disk = newDisk()
-	// d0 and f0 (wantOf's base-3 digits: d0 = 1, f0 = 1).
 	let d = deployment(w, wantOf(28), disk)
 	assert infra.Exec(d, []string{"plan"}) == said("create dir/d0\ncreate file/f0\nplan: 2 changes\n")
 	assert infra.Exec(d, []string{"plan", "-json"}) == said("{\"stage\":\"dev\",\"steps\":[{\"kind\":\"dir\",\"id\":\"d0\",\"change\":\"create\"},{\"kind\":\"file\",\"id\":\"f0\",\"change\":\"create\"}]}\n")
@@ -60,8 +50,6 @@ test CommandLineSession {
 	assert infra.Exec(d, []string{"deploy"}).Code == 2
 }
 
-// idsOf is the ids of the objects the stack of want ensures, in the
-// stack's order.
 func idsOf(want Want) []string {
 	let mut ids = []string{}
 	for i in 0..6 {
@@ -72,8 +60,6 @@ func idsOf(want Want) []string {
 	ids
 }
 
-// spoil takes the object id out of w's cloud (gone) or changes it behind
-// the engine's back (not gone).
 func spoil(w World, id string, gone bool) {
 	if strings.HasPrefix(id, "d") {
 		w.cloud.dirs.Update(func(m Map[string, Dir]) Map[string, Dir] {
@@ -92,11 +78,6 @@ func spoil(w World, id string, gone bool) {
 	}
 }
 
-// RefreshFindsDrift: after an apply, an object is taken out of the cloud
-// and another changed behind the engine's back. A plan sees nothing (it
-// reads only the rows); plan -refresh lists the first as Gone and the
-// second as Drifted, in the stack's order, and leaves the cloud as it
-// found it.
 law RefreshFindsDrift(n int, gone int, drift int) {
 	let w = newWorld()
 	let want = wantOf(n)

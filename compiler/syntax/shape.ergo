@@ -1,12 +1,6 @@
 import strconv
 import strings
 
-// Shape is the text of a parse's tree without positions and comments, the
-// formatter's law ShapeKept compares (compiler/format): per node, in
-// preorder, its kind; the text of its main token when that is a name, a
-// literal or an operator; whether each token or flag word of its record is
-// set (a doc comment left out); and its children in brackets. Formatting
-// changes blanks, commas and semicolons, which no shape holds.
 func Shape(p Parsed) string {
 	let mut b = strings.NewBuilder()
 	if p.Tree.n > 0 {
@@ -56,7 +50,6 @@ func shapeOf(p Parsed, x uint32, b mut strings.Builder) {
 	b.WriteByte(']')
 }
 
-// recordWords is fixedWords for a kind whose row holds a record, else 0.
 func recordWords(k uint8) int {
 	if k == KIdent || k == KBasicLit || k == KBranchStmt || k == KSkipStmt || k == KKeyValueExpr || k == KFuncLit || k == KSelectorExpr || k == KBinaryExpr || k == KAsPattern || k == KAssignStmt || k == KImportDecl || k == KMachineEntry || k == KParenExpr || k == KStarExpr || k == KUnaryExpr || k == KTryExpr || k == KArrayType || k == KStructType || k == KDeclStmt || k == KExprStmt || k == KAssertStmt || k == KExternSpec || k == KImportSpec || k == KReturnStmt || k == KForStmt {
 		return 0
@@ -64,7 +57,6 @@ func recordWords(k uint8) int {
 	fixedWords(k)
 }
 
-// hasDoc reports a record whose first fixed word is its doc comment.
 func hasDoc(k uint8) bool {
 	k == KVarDecl || k == KTypeDecl || k == KFuncDecl || k == KContextDecl || k == KTestDecl || k == KLawDecl || k == KContextEntry || k == KField
 }

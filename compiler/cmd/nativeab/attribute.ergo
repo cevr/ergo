@@ -1,54 +1,17 @@
-// The stage attribution of one measured build (NATIVE-AB-MEASURE). A
-// build is a process tree: drivers (ergo, go), one compile per action
-// and the link. Each process reports the user-mode instructions it ran
-// alone (Self, its children not included); a compile also reports
-// counted intervals (Span), one per stage and thread, its parser workers
-// included. Attribute turns the records into cells, the instructions of
-// one stage of one package of one origin, so that:
-//   - every counted instruction lands in exactly one cell: the spans of a
-//     compile, its rest as "unassigned", a driver's or the link's Self
-//     under its tool;
-//   - the cells sum to the process tree's total (Tree, the count
-//     perf_event_open with inherit gives at the root);
-//   - a warm hit (a cached action) records no compile work;
-//   - a stage nobody measured has no cell: absent is not zero.
-// Any record that breaks one of those is refused, never repaired.
-
 import maps
 import slices
 import strings
 
-// Stages are a compile's stages, in order. Route A (generated Go into
-// stock gc) runs parse, check, the IR bodies' attachment (-ergoir) and the
-// unified write and read before the
-// rest of gc; route B hands gc a checked package (adapter encode/decode)
-// and so has no parse or check of Go text.
 let Stages = []string{"parse", "check", "ergoir", "unified-write", "unified-read", "adapter", "gc"}
 
-// Tools are the processes whose whole Self is one cell. "driver" is ergo
-// and whatever of the go command a capture cannot tell apart from it.
 let Tools = []string{"driver", "go", "link", "asm", "cgo"}
 
-// Proc is one process of a measured build. Pid and Gen name it (Gen tells
-// apart two processes the host gave the same pid); Parent is "" for the
-// root, else the parent's "pid/gen". Tool is "compile" or one of Tools.
-// Pkg and Origin ("ergo" for generated Go, "go" for an ordinary Go
-// package) name what a compile compiled. Cached is a warm hit: the
-// action's output came from the cache and no compile ran.
 type Proc { Pid int, Gen int, Parent string, Tool string, Pkg string, Origin string, Cached bool, Self int }
 
-// Span is one counted interval of a compile: Count instructions of thread
-// Worker (0 the main thread, then the parser workers) in Stage. Seq
-// numbers the spans of one process.
 type Span { Pid int, Gen int, Seq int, Worker int, Stage string, Count int }
 
-// Trace is the records of one build, in the order they arrived, and the
-// process tree's total.
 type Trace { Procs []Proc, Spans []Span, Tree int }
 
-// Refused is a trace Attribute will not account for. Why is one of
-// "duplicate", "incomplete", "tree-mismatch", "unknown-stage",
-// "warm-compile" and "overcharged".
 type Refused { Why string, At string }
 
 func procKey(pid int, gen int) string { "\(pid)/\(gen)" }
@@ -73,8 +36,6 @@ func has[V](m Map[string, V], k string) bool {
 	}
 }
 
-// under is the Self of the direct children of the process k: what a
-// count with inherit at k adds to k's own (the tree command prints it).
 func under(t Trace, k string) int {
 	let mut n = 0
 	for p in t.Procs {
@@ -85,8 +46,6 @@ func under(t Trace, k string) int {
 	n
 }
 
-// Attribute is the cells of t, keyed "origin|pkg|stage" (tools under
-// origin "tool" and package ""), or the reason it refuses t.
 func Attribute(t Trace) Map[string, int] fails Refused {
 	let mut procs = Map[string, Proc]{}
 	let mut total = 0
@@ -157,8 +116,6 @@ func Attribute(t Trace) Map[string, int] fails Refused {
 	cells
 }
 
-// Lines is cells written one "key count" line each, sorted: the form two
-// attributions are compared in and a receipt prints.
 func Lines(cells Map[string, int]) []string {
 	let mut out = []string{}
 	for k in slices.Sorted(maps.Keys(cells)) {
@@ -167,7 +124,6 @@ func Lines(cells Map[string, int]) []string {
 	slices.Sorted(slices.Values(out))
 }
 
-// Sum is the instructions of all cells.
 func Sum(cells Map[string, int]) int {
 	let mut n = 0
 	for k in slices.Sorted(maps.Keys(cells)) {
@@ -176,7 +132,6 @@ func Sum(cells Map[string, int]) int {
 	n
 }
 
-// StagesOf is the stages with a cell for origin and package pkg.
 func StagesOf(cells Map[string, int], origin string, pkg string) []string {
 	let mut out = []string{}
 	for k in slices.Sorted(maps.Keys(cells)) {
@@ -188,24 +143,14 @@ func StagesOf(cells Map[string, int], origin string, pkg string) []string {
 	slices.Sorted(slices.Values(out))
 }
 
-// recovers (law AttributeRecoversTheTruth): on a drawn build (Draw: packages of both
-// origins and both routes, a cold build or one after a private, public or
-// dependency edit, parser workers, records in any order, reused pids and
-// at most one broken record), Attribute gives the cells the generator
-// knows, or refuses exactly the broken record's kind.
 func recovers(seed int) bool {
 	traceAgrees(Draw(seed), TraceRecovery)
 }
 
-// conserves (law CellsConserveTheTree): the cells of a trace Attribute accepts sum to the
-// process tree's total, so no instruction is lost or charged twice.
 func conserves(seed int) bool {
 	traceAgrees(Draw(seed), TraceConservation)
 }
 
-// chargesStages (law RoutesChargeTheirStages): in an accepted trace, a rebuilt route B
-// package has no parse or check cell, a rebuilt route A package and a
-// rebuilt ordinary Go package have both, and a warm hit has no cell.
 func chargesStages(seed int) bool {
 	traceAgrees(Draw(seed), TraceStages)
 }
@@ -283,8 +228,6 @@ func stageDifference(c Case, cells Map[string, int]) Option[Difference] {
 	None
 }
 
-// The laws over the drawn builds; verify runs the same checks over a
-// seed range and prints a failing seed's input and replay command.
 law AttributeRecoversTheTruth(seed int) { recovers(seed) }
 
 law CellsConserveTheTree(seed int) { conserves(seed) }

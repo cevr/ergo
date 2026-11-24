@@ -1,20 +1,10 @@
-// Independent decoders of what the producer wrote: the ar archive, the
-// export data and the object file are read back here with readers of
-// their own (they share only the byte reader of buf.ergo and the pin's
-// constants with the writers), and the machine code with a small x86
-// decoder of the forms amd64.ergo encodes. The metadata checks
-// (verify.ergo) compare what these decoders find with the checked input,
-// never with the writers' own records.
-
 import sha256
 import strings
 
-// Bad is bytes a decoder refuses.
 type Bad { Why string }
 
 func short(s Short) Bad { Bad{Why: "short read at \(s.At) wanting \(s.Want)"} }
 
-// ArMember is one archive member as read.
 type ArMember { Name string, Data string }
 
 func decimal(s string) int fails Bad {
@@ -45,7 +35,6 @@ func trimRight(s string) string {
 	s[0:n]
 }
 
-// ReadAr reads the members of an ar archive.
 func ReadAr(data string) []ArMember fails Bad {
 	let magic = "!<arch>\n"
 	if len(data) < len(magic) || data[0:len(magic)] != magic {
@@ -72,7 +61,6 @@ func ReadAr(data string) []ArMember fails Bad {
 	out
 }
 
-// firstLine is s up to and with its first line end ("" when none).
 func firstLine(s string) string {
 	for i in 0..len(s) {
 		if int(s[i]) == 10 {
@@ -82,19 +70,13 @@ func firstLine(s string) string {
 	""
 }
 
-// PkgDefParts is a __.PKGDEF member split: its header line and the export
-// data (from the version word to the fingerprint, inclusive).
 type PkgDefParts { Header string, Export string }
 
-// SplitPkgDef splits a __.PKGDEF member as the stock importer reads one:
-// header lines up to a blank line, "$$B\n", the 'u' format byte, the
-// export data, "\n$$\n".
 func SplitPkgDef(m string) PkgDefParts fails Bad {
 	let header = firstLine(m)
 	if header == "" {
 		return Bad{Why: "__.PKGDEF has no header line"}
 	}
-	// Header lines run up to the line that starts with "$$".
 	let mut at = len(header)
 	for at+2 <= len(m) && m[at:at+2] != "$$" {
 		let line = firstLine(m[at:len(m)])
@@ -115,11 +97,8 @@ func SplitPkgDef(m string) PkgDefParts fails Bad {
 	PkgDefParts{Header: header, Export: m[start:end]}
 }
 
-// ObjParts is a _go_.o member split: its header line and the object.
 type ObjParts { Header string, Object string }
 
-// SplitObj splits a _go_.o member as the linker does: the header line,
-// then everything after the first "\n!\n".
 func SplitObj(m string) ObjParts fails Bad {
 	let header = firstLine(m)
 	for i in len(header)-1..len(m)-2 {
@@ -130,14 +109,10 @@ func SplitObj(m string) ObjParts fails Bad {
 	Bad{Why: "_go_.o has no object after its header"}
 }
 
-// ExpObj is one exported object as the export data names it, with the
-// extension record a stock importer reads for a function.
 type ExpObj { Name string, Code int, SymIdx int, ABI int, HasExt bool }
 
-// ExportInfo is what a stock importer learns from export data.
 type ExportInfo { Version int, Path string, Fingerprint string, Digest string, Objs []ExpObj, HasInit bool }
 
-// elems locates the elements of export data.
 type elems { blob string, secEnd []int, elemEnd []int, dataAt int }
 
 func span(e elems, sec int, idx int) (int, int) fails Bad {
@@ -150,7 +125,6 @@ func span(e elems, sec int, idx int) (int, int) fails Bad {
 	(e.dataAt + from, e.dataAt + e.elemEnd[g])
 }
 
-// elemReader is one element's references and a reader over its data.
 type elemReader { refs []RefEntry, r Reader, end int }
 
 func open(e elems, sec int, idx int) elemReader fails Bad {
@@ -216,7 +190,6 @@ func str(e elems, idx int) string fails Bad {
 	e.blob[from:to]
 }
 
-// ReadExport decodes export data (version word to fingerprint).
 func ReadExport(blob string) ExportInfo fails Bad {
 	let mut r = NewReader(blob)
 	let version = r.R32() catch {
@@ -276,8 +249,6 @@ func ReadExport(blob string) ExportInfo fails Bad {
 			try x.sv()
 			let idx = try x.sv()
 			if idx < 0 {
-				// A linknamed function: its name and the std flag follow,
-				// and the importer refers to it by name.
 				objs = objs.Append(obj)
 				continue
 			}
@@ -292,17 +263,12 @@ func ReadExport(blob string) ExportInfo fails Bad {
 	ExportInfo{Version: version, Path: path, Fingerprint: fp, Digest: sha256.Sum(body)[0:8], Objs: objs, HasInit: hasInit}
 }
 
-// DSym is a symbol of an object as read.
 type DSym { Name string, ABI int, Kind int, Flag int, Flag2 int, Size int, Align int }
 
-// DReloc is a relocation as read, its target resolved to a name ("" for
-// none) and, for the package's own symbols, the definition's index.
 type DReloc { Off int, Size int, Type int, Add int, Target string, Own int }
 
-// DAux is an aux symbol as read: its type and the definition it names.
 type DAux { Type int, Def int }
 
-// DObj is an object file as read.
 type DObj {
 	Fingerprint string,
 	Autolib     []Import,
@@ -340,7 +306,6 @@ func symAt(data string, at int) DSym fails Bad {
 		Flag2: try le(data, at+12, 1), Size: try le(data, at+13, 4), Align: try le(data, at+17, 4)}
 }
 
-// ReadObject decodes an object file.
 func ReadObject(data string) DObj fails Bad {
 	if len(data) < HeaderSize || data[0:8] != ObjMagic {
 		return Bad{Why: "no object magic"}
@@ -435,13 +400,8 @@ func ReadObject(data string) DObj fails Bad {
 	DObj{Fingerprint: fp, Autolib: autolib, Files: files, Defs: defs, Refs: refs, Relocs: relocs, Aux: auxs, Data: datas}
 }
 
-// Ins is one decoded instruction: its PC and size, its opcode (two-byte
-// opcodes as 0x0F00 plus the second byte), the ModRM reg field (or the
-// opcode's register), the memory or register operand (Base; RIP-relative
-// when Rip), whether it is memory, its displacement and its immediate.
 type Ins { Pc int, Size int, Op int, R int, B int, Mem bool, Rip bool, Disp int, Imm int }
 
-// Disasm decodes code made of the forms amd64.ergo encodes.
 func Disasm(code string) []Ins fails Bad {
 	let mut out = []Ins{}
 	let mut pc = 0
@@ -508,11 +468,8 @@ func Disasm(code string) []Ins fails Bad {
 	out
 }
 
-// Decoded is a whole archive as read: its members' header lines, its
-// export data and its object.
 type Decoded { Members []string, PkgHeader string, ObjHeader string, Export ExportInfo, Obj DObj }
 
-// Decode reads an archive the producer wrote.
 func Decode(ar string) Decoded fails Bad {
 	let ms = try ReadAr(ar)
 	let mut names = []string{}
@@ -527,8 +484,6 @@ func Decode(ar string) Decoded fails Bad {
 	Decoded{Members: names, PkgHeader: pd.Header, ObjHeader: ob.Header, Export: try ReadExport(pd.Export), Obj: try ReadObject(ob.Object)}
 }
 
-// ReadStockExport reads the export data of a stock archive's __.PKGDEF
-// (a dependency's), for its fingerprint and whether it has an init.
 func ReadStockExport(ar string) ExportInfo fails Bad {
 	for m in try ReadAr(ar) {
 		if m.Name == "__.PKGDEF" {
@@ -539,7 +494,6 @@ func ReadStockExport(ar string) ExportInfo fails Bad {
 	Bad{Why: "no __.PKGDEF member"}
 }
 
-// StockHeader is the header line of a stock archive's first member.
 func StockHeader(ar string) string fails Bad {
 	let ms = try ReadAr(ar)
 	if len(ms) == 0 {

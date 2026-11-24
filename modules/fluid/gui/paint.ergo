@@ -4,24 +4,14 @@ import strconv
 import strings
 import ergo.dev/fluid/web
 
-// Tint is a colour resolved for one scheme: a shade, a blend of two (color-mix), or clear.
-// Nothing in it names a token: each token was looked up in the theme for the scheme.
 type Tint = Clear{} | Solid{S token.Shade} | Blend{A Tint, Percent float64, Into Tint, Space token.Space}
 
-// Corner is a resolved corner radius: pixels, a pill (as round as the box allows) or half the
-// box (a circle).
 type Corner = Px{N int} | Pill{} | Half{}
 
-// Lift is a resolved box shadow: none, a focus ring, or a surface's layers.
 type Lift = Flat{} | Ring{Px int, Color Tint} | Layers{Of []token.Shadow}
 
-// Paint is everything a GUI host paints for a box, complete: no field is optional, nothing is
-// inherited, and the theme and scheme are already applied. Fill is clear and Ink and Edge are
-// the page's ink unless the style sets them (the web's body colour; border-color's
-// currentcolor); widths and radii are 0, Lift is Flat and Opacity 100 (per cent).
 type Paint { Fill Tint, Ink Tint, Edge Tint, Top int, Right int, Bottom int, Left int, TL Corner, TR Corner, BR Corner, BL Corner, Lift Lift, Opacity int }
 
-// TintOf is token r in theme t for a scheme.
 func TintOf(t token.Theme, r token.Ref, dark bool) Tint {
 	let s = match t.Color(r) {
 	case token.Pair as p:
@@ -42,8 +32,6 @@ func TintOf(t token.Theme, r token.Ref, dark bool) Tint {
 	}
 }
 
-// Of is the paint of style s in theme t for a scheme: each paint declaration of s, over the
-// defaults.
 func Of(s look.Style, t token.Theme, dark bool) Paint {
 	let ink = TintOf(t, token.Ink, dark)
 	let mut p = Paint{Fill: Clear, Ink: ink, Edge: ink, Top: 0, Right: 0, Bottom: 0, Left: 0, TL: Px{N: 0}, TR: Px{N: 0}, BR: Px{N: 0}, BL: Px{N: 0}, Lift: Flat, Opacity: 100}
@@ -91,13 +79,10 @@ func Of(s look.Style, t token.Theme, dark bool) Paint {
 	p
 }
 
-// In is the paint of look l in state st: its rest style with the state's overlay laid over it
-// (the last applied wins), the same style the web's atoms print for that state.
 func In(l look.Look, st look.State, t token.Theme, dark bool) Paint {
 	Of(look.Merge(l.Rest, look.Overlay(l, st)), t, dark)
 }
 
-// cornerOf is a corner's radius, read from the token's CSS length.
 func cornerOf(c look.Corner) Corner {
 	let text = match c {
 	case look.Outer as o:
@@ -120,11 +105,8 @@ func cornerOf(c look.Corner) Corner {
 	Px{N: n}
 }
 
-// Decl is one painted property and its CSS value.
 type Decl { Prop string, Value string }
 
-// Declarations is a paint as the CSS properties it stands for: what HostsResolveAlike compares
-// with the sheet.
 func Declarations(p Paint) []Decl {
 	[]Decl{
 		Decl{Prop: "background-color", Value: TintCSS(p.Fill)},
@@ -143,13 +125,6 @@ func Declarations(p Paint) []Decl {
 	}
 }
 
-// HostsResolveAlike: for every look of the module, every state and both schemes, the
-// declarations a CSS reference resolves from the web's sheet for the look's class list are the
-// declarations of the paint the GUI gets (In). The reference is the oracle: it applies the
-// sheet's rules in sheet order to a class list in a state (the group's state is the box's, as
-// the GUI projector passes it down), the last rule for a property wins, and each var(--f-…)
-// becomes the scheme's half of the token's light-dark(); a property no rule sets has its value
-// after the reset (transparent, the body's ink, currentcolor, 0, none, 100%).
 law HostsResolveAlike(i int, st look.State, dark bool) {
 	let looks = web.Looks()
 	let l = looks[((i%len(looks))+len(looks))%len(looks)]
@@ -169,12 +144,8 @@ law HostsResolveAlike(i int, st look.State, dark bool) {
 	ok
 }
 
-// cssRule is a rule of the sheet: a class, the state it holds in ("" at rest), and one
-// declaration. (the reference's)
 type cssRule { Class string, State string, Prop string, Value string }
 
-// rules is the sheet's rules in order, past the reset and the tokens; media rules (a wide
-// viewport, which the GUI's paint does not take yet) are skipped.
 func rules(sheet string) []cssRule {
 	let mut out = []cssRule{}
 	let mut rest = strings.Slice(sheet, strings.Index(sheet, ":root{"), len(sheet))
@@ -198,7 +169,6 @@ func rules(sheet string) []cssRule {
 	out
 }
 
-// cssResolve is the declarations rules give a box of classes in state (a pseudo-class, "" at rest).
 func cssResolve(rs []cssRule, classes []string, state string) Map[string, string] {
 	let mut out = Map[string, string]{}
 	for r in rs {
@@ -218,7 +188,6 @@ func slicesHas(xs []string, x string) bool {
 	false
 }
 
-// rootVars is the tokens' custom properties: name to value.
 func rootVars(sheet string) Map[string, string] {
 	let from = strings.Index(sheet, ":root{") + 6
 	let body = strings.Slice(sheet, from, from+strings.Index(strings.Slice(sheet, from, len(sheet)), "}"))
@@ -232,7 +201,6 @@ func rootVars(sheet string) Map[string, string] {
 	out
 }
 
-// substitute is v with each var(--f-…) replaced by the scheme's value of the token.
 func substitute(v string, vars Map[string, string], dark bool) string {
 	let at = strings.Index(v, "var(")
 	if at < 0 {
@@ -249,7 +217,6 @@ func substitute(v string, vars Map[string, string], dark bool) string {
 	strings.Slice(v, 0, at) + substitute(value, vars, dark) + substitute(strings.Slice(v, end+1, len(v)), vars, dark)
 }
 
-// scheme is a light-dark(a, b) value's half for the scheme, or the value itself.
 func scheme(v string, dark bool) string {
 	if !strings.HasPrefix(v, "light-dark(") {
 		return v
@@ -269,7 +236,6 @@ func scheme(v string, dark bool) string {
 	v
 }
 
-// reset is a property's value when no rule sets it.
 func reset(prop string, set Map[string, string]) string {
 	match prop {
 	case "background-color":
@@ -292,7 +258,6 @@ func reset(prop string, set Map[string, string]) string {
 	}
 }
 
-// statePseudo is a state's pseudo-class as the sheet prints it.
 func statePseudo(s look.State) string {
 	match s {
 	case look.Rest:
@@ -310,7 +275,6 @@ func statePseudo(s look.State) string {
 	}
 }
 
-// TintCSS is a tint as a CSS colour.
 func TintCSS(t Tint) string {
 	match t {
 	case Clear:

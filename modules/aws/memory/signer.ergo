@@ -1,14 +1,3 @@
-// How a credential travels. A static key (an API key, a bearer token) is
-// an http.Credential the Net holds (std http's ForOrigin, as config's
-// LoadSecret gives it): the Api never sees it and no request it builds
-// carries it, so a recording of the requests the Api hands to its Net
-// (CASSETTE's Record) holds no key. A Signer stays for what a key cannot
-// be: a header computed from each request (SigV4, AWS-CORE).
-//
-// Seen is a test signer: it marks each request it was given and keeps
-// it, so the laws below can read what the Api built and check that every
-// request the net gets went through the signer.
-
 import github.com/cevr/ergo/modules/aws/aws
 import github.com/cevr/ergo/modules/aws/s3
 import config
@@ -19,7 +8,6 @@ import sync
 
 type Seen { seen sync.Ref[[]http.Request] } implements aws.Signer
 
-// NewSeen is a signer that has seen no request.
 func NewSeen() Seen { Seen{seen: sync.NewRef[[]http.Request]([]http.Request{})} }
 
 func Sign(s Seen, r http.Request) http.Request {
@@ -27,10 +15,8 @@ func Sign(s Seen, r http.Request) http.Request {
 	http.Request{..r, Header: r.Header.Append(http.Field{Name: "X-Signed", Value: "1"})}
 }
 
-// Requests is every request s was given, in order.
 func Requests(s Seen) []http.Request { s.seen.Get() }
 
-// textOf is every byte of a request: its line, query, headers and body.
 func textOf(r http.Request) string {
 	let mut s = r.Method + " " + r.Path + " " + r.RawPath
 	for f in r.Query.Concat(r.Header) {
@@ -48,7 +34,6 @@ let keys = []string{"k", "a/b c", "dir/x%2F+y/", "", "über/ünder"}
 
 func keyOf(n int) string { keys[(n%len(keys)+len(keys))%len(keys)] }
 
-// call sends one drawn operation through api, its outcome dropped.
 func call(api s3.Api, n int, key string) {
 	let op = (n/8%4 + 4) % 4
 	if op == 0 {
@@ -76,11 +61,6 @@ func call(api s3.Api, n int, key string) {
 
 let origin = "http://s3.test"
 
-// KeyOnlyInTheNet: a key bound to the Net as an http.Credential reaches
-// the server on every request and is in none of the requests the Api
-// builds or its signer hands on, the requests a recording of the Api's
-// traffic holds; and each request the server gets went through the
-// signer once.
 law KeyOnlyInTheNet(secret string, steps []int) {
 	let key = "Bearer k3y-" + secret + "-AKIA"
 	let c = http.ForOrigin(origin, "Authorization", config.NewRedacted(key)) catch {
@@ -115,10 +95,6 @@ law KeyOnlyInTheNet(secret string, steps []int) {
 	len(got.Get()) == len(signer.Requests())
 }
 
-// SlashesStayInThePath: a key's "/" is sent as a path separator, each
-// segment escaped once (S3's {Key+}): the escaped path has one "/" more
-// than the key, and decodes to it. SigV4 (AWS-CORE) signs that path as
-// sent, and S3's consoles list a key's segments as folders.
 law SlashesStayInThePath(n int) {
 	let key = keyOf(n)
 	let signer = NewSeen()
@@ -137,11 +113,6 @@ func holds(r http.Request, name string, value string) bool {
 	}
 }
 
-// Derived is a test signer whose header is computed from the request and
-// a secret, as SigV4's is: Authorization carries a digest of the secret,
-// the method and the path. It stands until std http holds a computed
-// credential the Net applies as it writes a request
-// (HTTP-SIGNED-CREDENTIAL), when aws.Signer goes away.
 type Derived { secret config.Redacted[string] } implements aws.Signer
 
 func Sign(d Derived, r http.Request) http.Request {
@@ -153,9 +124,6 @@ func Sign(d Derived, r http.Request) http.Request {
 	http.Request{..r, Header: r.Header.Append(http.Field{Name: "Authorization", Value: "TEST4-HMAC " + strconv.AppendUint([]byte{}, h, 16).Text()})}
 }
 
-// Recorded keeps each request before its inner signer signs it: where a
-// recording of a client's traffic sits (CASSETTE's Record over the Api)
-// until signing moves into the Net.
 type Recorded { inner aws.Signer, log sync.Ref[[]http.Request] } implements aws.Signer
 
 func Sign(r Recorded, q http.Request) http.Request {
@@ -163,9 +131,6 @@ func Sign(r Recorded, q http.Request) http.Request {
 	r.inner.Sign(q)
 }
 
-// RecordingSitsAboveTheSigner: a recording placed over the signer holds
-// no Authorization value and no byte of the secret, while every request
-// the server gets carries the signature the signer derived.
 law RecordingSitsAboveTheSigner(secret string, steps []int) {
 	let key = "s3cr3t-" + secret
 	let rec = Recorded{inner: Derived{secret: config.NewRedacted(key)}, log: sync.NewRef[[]http.Request]([]http.Request{})}
@@ -198,5 +163,4 @@ law RecordingSitsAboveTheSigner(secret string, steps []int) {
 	len(got.Get()) == len(rec.log.Get())
 }
 
-// The signer Signer's law runs under: a Recorded over Unsigned.
 let lawRecorded = context { aws.Signer: Recorded{inner: aws.Unsigned, log: sync.NewRef[[]http.Request]([]http.Request{})} }

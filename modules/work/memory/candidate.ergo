@@ -1,7 +1,3 @@
-// A candidate driver line (SEMWS M1) against Git's line merge: the
-// memory tool `drv` and check `chk` it runs, and the law that the
-// candidate is never worse than Git.
-
 import exec
 import fs
 import fstest
@@ -10,21 +6,12 @@ import strings
 import sync
 import github.com/cevr/ergo/modules/work/work
 
-// Driver is an exec.Runner that plays a candidate line's tool and check
-// on a disk: `drv --version` prints "drv VERSION" (status 127 with no
-// version: the tool is missing); `drv FILE` writes text into FILE and
-// ends with status (127 writes nothing); `chk FILE` prints FILE when its
-// text holds "BAD" (a file that does not parse, as `gofmt -l` prints a
-// file it would change) and nothing else. Any other command is not found.
-// It records "driver" and "check" for each run of either.
 type Driver { disk fstest.Memory, text string, status int, version string, ran sync.Ref[[]string] } implements exec.Runner
 
-// NewDriver is a Driver on disk that ran nothing.
 func NewDriver(disk fstest.Memory, text string, status int, version string) Driver {
 	Driver{disk: disk, text: text, status: status, version: version, ran: sync.NewRef([]string{})}
 }
 
-// Env is empty: the fake runs nothing (exec.Runner.Env).
 func Env(_ Driver) Map[string, string] { Map[string, string]{} }
 
 func Run(d Driver, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
@@ -63,24 +50,12 @@ func Start(d Driver, c exec.Command, s exec.Streams) exec.Running fails exec.Not
 	try exec.Script{Results: Map[string, exec.Result]{exec.Key(c): r}}.Start(c, s)
 }
 
-// unquoted is a word quoted for sh (with no quote inside) bare.
 func unquoted(s string) string { strings.TrimSuffix(strings.TrimPrefix(s, "'"), "'") }
 
-// Ran is "driver" and "check" for each run, in order.
 func Ran(d Driver) []string { d.ran.Get() }
 
-// candidateConfig is a work.toml whose *.go files merge by the candidate
-// `drv`, version 1.0, checked by `chk`.
 let candidateConfig = "[[class]]\nmatch = \"*.go\"\nkind = \"driver\"\ndriver = \"drv %A\"\ncandidate = true\ncheck = \"chk %A\"\nversion = \"1.0\"\n"
 
-// CandidateNeverWorseThanGit: merge-file auto on a candidate line is Git's
-// line merge, and runs no driver, wherever that merge is clean. Where it
-// conflicts, the driver's text is taken (clean) only when work trust
-// allows it, its tool answers the pinned version, it ends with status 0,
-// leaves no conflict marker and its check holds; its own conflict (status
-// 1) keeps its text, conflicted; anything else (the tool missing, another
-// version, a marker, a failed check, no trust) is Git's line merge,
-// conflicted.
 law CandidateNeverWorseThanGit(base string, ours string, theirs string, same int, outcome int, fault int, gate int) {
 	let o = if same%4 == 0 { base } else { ours }
 	let status = []int{0, 1, 127}[((outcome%3)+3)%3]

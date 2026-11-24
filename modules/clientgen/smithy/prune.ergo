@@ -1,24 +1,5 @@
-// Prune reduces a model to named operations and the shapes they reach, so
-// ergo commits only the slice of a provider's model that its infra needs
-// (owner, 2026-11-20: people run the generator on what they want; ergo
-// holds only what its own drivers use).
-
 import json
 
-// Prune is m with only the operations keep names and the shapes they
-// reach: input, output and errors, member targets, list and map members,
-// union variants, transitively. A service that reaches a kept operation
-// (directly or through its resources) stays, its operations trimmed to the
-// kept ones and its resources dropped; its errors stay, with their
-// shapes. Shapes keep their traits as written and the order of m, so a
-// slice diffs cleanly when the model is synced again. An id of keep that
-// is not an operation of m fails Unknown.
-//
-// drop names trait ids to leave out of the slice (test data or a derived
-// form nothing generated reads, such as smithy.rules#endpointTests); with
-// none, every trait is kept as written. A dropped id appears nowhere in
-// the result: not on a shape, not on a member. It does not reach into an
-// Unsupported shape's text, which keeps what it held.
 func Prune(m Model, keep []string, drop []string) Model fails Unknown {
 	let cut = try pruned(m, keep)
 	if len(drop) == 0 {
@@ -31,8 +12,6 @@ func Prune(m Model, keep []string, drop []string) Model fails Unknown {
 	Model{Version: cut.Version, Metadata: cut.Metadata, Shapes: out}
 }
 
-// stripped is s without the traits drop names, on the shape and on each
-// member.
 func stripped(s Shape, drop []string) Shape {
 	let k = match s.Kind {
 	case Enum as e:
@@ -84,11 +63,6 @@ func traitId(t Trait) string {
 	}
 }
 
-// Provenance is where a slice came from: the source's address (with its
-// commit or tag), the sha256 of the source text, the operations kept, the
-// trait ids dropped, and a note (where to fetch what was dropped, if a law
-// needs it). WithProvenance writes it into the slice's metadata, under
-// "clientgen.provenance", so the slice carries it.
 type Provenance { Source string, Sha256 string, Kept []string, Dropped []string, Note string }
 
 func WithProvenance(m Model, p Provenance) Model {
@@ -121,7 +95,6 @@ func strs(xs []string) json.Value {
 	v
 }
 
-// pruned is Prune with no trait dropped.
 func pruned(m Model, keep []string) Model fails Unknown {
 	let index = indexOf(m)
 	for k in keep {
@@ -136,8 +109,6 @@ func pruned(m Model, keep []string) Model fails Unknown {
 			return Unknown{Id: k}
 		}
 	}
-	// The services that reach a kept operation, with the kept operations
-	// each reaches; their errors join the roots.
 	let mut roots = keep
 	let mut services = Map[string, []string]{}
 	for s in m.Shapes {
@@ -176,7 +147,6 @@ func pruned(m Model, keep []string) Model fails Unknown {
 	Model{Version: m.Version, Metadata: m.Metadata, Shapes: out}
 }
 
-// indexOf is each shape id's place in m.Shapes.
 func indexOf(m Model) Map[string, int] {
 	let mut index = Map[string, int]{}
 	for i, s in m.Shapes {
@@ -185,8 +155,6 @@ func indexOf(m Model) Map[string, int] {
 	index
 }
 
-// opsUnder is every operation a service or resource lists, directly or
-// through its resources (lifecycle, operations and collection operations).
 func opsUnder(m Model, index Map[string, int], ops []string, resources []string) []string {
 	let mut out = ops
 	let mut seen = Map[string, bool]{}
@@ -215,9 +183,6 @@ func opsUnder(m Model, index Map[string, int], ops []string, resources []string)
 	out
 }
 
-// reach is the set of ids reachable from roots through the references of
-// shapes (refsOf). Ids the model does not declare (Smithy's prelude,
-// `smithy.api#String`) are reached but hold nothing.
 func reach(m Model, index Map[string, int], roots []string) Map[string, bool] {
 	let mut seen = Map[string, bool]{}
 	let mut work = roots
@@ -237,8 +202,6 @@ func reach(m Model, index Map[string, int], roots []string) Map[string, bool] {
 	seen
 }
 
-// refsOf is every shape id a kind names, except a service's or
-// resource's (Prune trims those).
 func refsOf(k Kind) []string {
 	match k {
 	case Operation as o:
@@ -263,9 +226,6 @@ func refsOf(k Kind) []string {
 	}
 }
 
-// closure is the shapes of m reachable from id, in m's order: the law's
-// reference, a fixed point over named (each kind's references spelled out
-// by hand), sharing nothing with Prune's reach, refsOf or membersOf.
 func closure(m Model, id string) []Shape {
 	let mut reached = Map[string, bool]{}
 	reached[id] = true
@@ -292,10 +252,6 @@ func closure(m Model, id string) []Shape {
 	out
 }
 
-// named is every shape id k names, by the Smithy JSON AST's rules: an
-// operation's input, output and errors; the members of an aggregate; a
-// list's member; a map's key and value. A service's and resource's names
-// are left out, as Prune trims them.
 func named(k Kind) []string {
 	match k {
 	case Operation as o:
@@ -336,12 +292,6 @@ func targetsOf(ms []Member) []string {
 	out
 }
 
-// PruneKeepsClosure: on a drawn model (references in every position: an
-// operation's input, output and errors, structure and union members, list
-// and map members, a service over every operation), each kept operation
-// reaches the same shapes, traits and all, in the pruned model as in the
-// whole one, and the pruned model holds no shape outside those closures
-// and the trimmed service's errors.
 law PruneKeepsClosure(kinds []int, refs []int, keepBits []int, dropDocs bool, dropUnread bool) {
 	let m = drawnModel(kinds, refs, true)
 	let mut drop = []string{}
@@ -417,11 +367,6 @@ law PruneKeepsClosure(kinds []int, refs []int, keepBits []int, dropDocs bool, dr
 	true
 }
 
-// drawnModel is a model of at most 12 shapes `t#S<i>` (string, structure,
-// list, map, union or operation by kinds[i]) whose references are drawn
-// from refs, an error shape `t#E0` and a service `t#Svc` over every
-// operation with that error. With noisy, shapes also carry a known and a
-// refused trait and an unread key.
 func drawnModel(kinds []int, refs []int, noisy bool) Model {
 	let n = if len(kinds) > 12 { 12 } else { len(kinds) }
 	let mut shapes = []Shape{}
@@ -456,7 +401,6 @@ func drawnModel(kinds []int, refs []int, noisy bool) Model {
 	Model{Version: "2.0", Metadata: jobj([]json.Member{}), Shapes: shapes}
 }
 
-// isIn is whether m holds k.
 func isIn(m Map[string, bool], k string) bool {
 	match m.Get(k) {
 	case Some[bool]:
@@ -466,8 +410,6 @@ func isIn(m Map[string, bool], k string) bool {
 	}
 }
 
-// refAt is the k-th drawn reference: the shape t#S<r mod n> for refs' k-th
-// entry (cycled), or t#S0 when nothing is drawn.
 func refAt(refs []int, k int, n int) string {
 	let r = if len(refs) == 0 { 0 } else { refs[k%len(refs)] }
 	"t#S\(((r % n) + n) % n)"

@@ -1,25 +1,11 @@
-// The row of decode[T](r) (types.md, Codecs 2; the Go checker's wirecall.go
-// wireRow): WireWrongKind for any value read, WireMissingField when T
-// reaches a record with fields or a union, WireUnknownTag when it reaches
-// a union, Unsatisfied when it reaches a refined type, and the row of each
-// by-name ParseX it reaches. This part reads a T whose wire form reaches
-// only what the package declares (its records, unions, refined types and
-// by-name pairs), Go's basic types, slices, maps and tuples; for any other
-// T (a type parameter, an import's type, a defined type, a type with its
-// own WireRead) it records no row, so nothing is reported against it.
-
 import compiler/check/bind
 import compiler/check/store
 import compiler/check/types
 import compiler/syntax
 import dense
 
-// wireWalk is one decode's walk: the row so far, the types seen, and
-// whether every type reached is one this part reads.
 type wireWalk { row []dense.ID[store.TKey], seen []dense.ID[store.TKey], ok bool }
 
-// isBuiltin is whether fun names the predeclared word: a name the package
-// does not declare, written word.
 func isBuiltin(k Pkg, t Typer, fun dense.ID[syntax.Node], word string) bool {
 	if syntax.KindOf(tree(k, t.file), fun) != syntax.KIdent {
 		return false
@@ -33,7 +19,6 @@ func isBuiltin(k Pkg, t Typer, fun dense.ID[syntax.Node], word string) bool {
 	}
 }
 
-// decodeCall records the row of the call x, decode[T](r), T written tx.
 func decodeCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], tx dense.ID[syntax.Node]) {
 	let ty = types.Resolve(s, envOf(*s, k, *t), tx)
 	if !valid(*s, ty) {
@@ -50,8 +35,6 @@ func decodeCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], 
 	}
 }
 
-// prelude is the prelude's type named name, none when the package's
-// foreign types do not list it.
 func prelude(s mut store.Store, k Pkg, name string) Option[dense.ID[store.TKey]] {
 	for i, f in k.Foreign {
 		if f.Qual == "-" && f.Name == name {
@@ -61,8 +44,6 @@ func prelude(s mut store.Store, k Pkg, name string) Option[dense.ID[store.TKey]]
 	None
 }
 
-// add puts x in the walk's row once, or ends the walk's trust when x is
-// none.
 func add(w mut wireWalk, x Option[dense.ID[store.TKey]]) {
 	match x {
 	case Some[dense.ID[store.TKey]] as e:
@@ -77,8 +58,6 @@ func add(w mut wireWalk, x Option[dense.ID[store.TKey]]) {
 	}
 }
 
-// wireEach adds the row of ty's wire form and walks what it reaches, each
-// type once (wirecall.go wireEach and wireRow's visit).
 func wireEach(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.ID[store.TKey]) {
 	if !w.ok {
 		return
@@ -94,8 +73,6 @@ func wireEach(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.ID[sto
 		return
 	}
 	if kind == store.KSlice || kind == store.KMap || kind == store.KTuple {
-		// A map's key is a string or a basic type on the wire: its
-		// element is walked (wireEach walks Map's Elem only).
 		let ops = store.OperandsOf(*s, ty)
 		if kind == store.KMap {
 			wireEach(s, k, t, w, ops[len(ops)-1])
@@ -112,7 +89,6 @@ func wireEach(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.ID[sto
 	}
 	let name = store.TypeNameText(*s, store.ArgOf(*s, ty))
 	if fnNamed(*s, k, "WireRead") >= 0 {
-		// X's own read (Codecs 11): not read here.
 		w.ok = false
 		return
 	}
@@ -133,8 +109,6 @@ func wireEach(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.ID[sto
 			}
 			wireEach(s, k, t, w, p.Value.base)
 		case None:
-			// A ParseX or a Wire of another shape (or the append form):
-			// not read here.
 			w.ok = false
 		}
 		return
@@ -155,7 +129,6 @@ func wireEach(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.ID[sto
 	}
 	let vs = types.Variants(s, envOf(*s, k, t), ty)
 	if len(vs) == 0 {
-		// A defined type, a machine or another form: not read here.
 		w.ok = false
 		return
 	}
@@ -166,12 +139,8 @@ func wireEach(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.ID[sto
 	}
 }
 
-// Pair is a by-name wire pair (wirecall.go WirePair): the index in k.Fns
-// of ParseX, and the base its Wire writes.
 type Pair { parse int, base dense.ID[store.TKey] }
 
-// wireOf is the index in k.Fns of the package's Wire whose first parameter
-// is ty, -1 when none is.
 func wireOf(s store.Store, k Pkg, ty dense.ID[store.TKey]) int {
 	let mut i = fnNamed(s, k, "Wire")
 	for i >= 0 {
@@ -184,10 +153,6 @@ func wireOf(s store.Store, k Pkg, ty dense.ID[store.TKey]) int {
 	-1
 }
 
-// pairOf is the by-name pair of ty (wirecall.go wirePair): its ParseX(b B)
-// X, k.Fns[pi], and its Wire(x X) B, k.Fns[wire], neither generic and
-// Wire failing nothing; none for another shape, the append form (Wire(x
-// X, into []byte) []byte) included, which this part does not read.
 func pairOf(s store.Store, k Pkg, ty dense.ID[store.TKey], pi int, wire int) Option[Pair] {
 	if pi < 0 || wire < 0 || len(k.Fns[pi].Params) > 0 || len(k.Fns[wire].Params) > 0 {
 		return None
@@ -199,7 +164,6 @@ func pairOf(s store.Store, k Pkg, ty dense.ID[store.TKey], pi int, wire int) Opt
 	}
 	let base = ws[len(ws)-3]
 	if len(ws) == 5 {
-		// The append form: its base on the wire is the string event.
 		return None
 	}
 	if ps[0] != base {

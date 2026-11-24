@@ -1,5 +1,3 @@
-// Import a type template by nominal identity into another dense pool.
-// Both ordinary dependency signatures and role signatures use this path.
 import compiler/check/store
 import dense
 
@@ -32,9 +30,6 @@ func portNamed(s mut store.Store, deps []Iface, foreign []Foreign, path string, 
 	Some{Value: if len(args) == 0 { store.TForeign(s, f) } else { store.TInstance(s, store.XRef{Import: uint32(store.ForeignBit), Decl: uint32(f)}, args) }}
 }
 
-// Port transplants dt from a dependency's pool. A symbolic Self uses
-// the same type constructor as a local template; its receiver is read
-// separately through the operation fact.
 func Port(s mut store.Store, deps []Iface, foreign []Foreign, ds store.Store, path string, lookup func(ref store.XRef) Option[DeclIdentity], sourceForeign []Foreign, dt dense.ID[store.TKey]) Option[dense.ID[store.TKey]] {
 	let kind = store.KindOfType(ds, dt)
 	if kind == store.KBasic {

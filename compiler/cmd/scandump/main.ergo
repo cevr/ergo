@@ -1,14 +1,3 @@
-// scandump scans files with compiler/syntax and prints what it found, for
-// the Go scanner agreement check and the counted receipt:
-//
-//	scandump FILE...      per file: "F path", "T kind start end" per token,
-//	                      "C start end" per comment, "N lines", then
-//	                      "E code offset length" or "OK"
-//	scandump -n FILE...   one line: files= bytes= tokens= comments= lines= failed=
-//
-// This binary is the only place that chooses the providers: the host's
-// files and standard output.
-
 import compiler/syntax
 import compiler/syntax/dump
 import fs
@@ -16,7 +5,6 @@ import io
 import os
 import strings
 
-// listing is the dump of one file: "F path" and dump.Scan of its text.
 func listing(b mut strings.Builder, path string, src string) {
 	b.WriteString("F " + path + "\n" + dump.Scan(src))
 }

@@ -9,7 +9,6 @@ import strings
 
 type directOp { call dense.ID[syntax.Node], args syntax.List, member string, cap string, result string, tail dense.ID[syntax.Node] }
 
-// scheduledOp is a call whose checked plan supplies its temporary.
 func scheduledOp(st fnb, x dense.ID[syntax.Node]) Option[directOp] {
 	match st.frame.op {
 	case Some[directOp] as o:
@@ -43,9 +42,6 @@ func frameTail(st fnb, body dense.ID[syntax.Node]) dense.ID[syntax.Node] fails U
 	stop("operation needs one tail expression")
 }
 
-// frameAtom has no hidden statements, objects that need a context
-// conversion, or calls. The ordinary expression check still verifies that
-// each leaf resolves to an admitted local, constant or plain record field.
 func frameAtom(st fnb, x dense.ID[syntax.Node]) bool {
 	let p = st.p
 	let y = unparen(st, x)
@@ -61,9 +57,6 @@ func frameAtom(st fnb, x dense.ID[syntax.Node]) bool {
 	}
 }
 
-// operationIn proves the operation is the only effect and no operand is
-// evaluated before it. Right operands and operation arguments are scalar
-// leaves, so there is no need to spill or move control-dependent work.
 func operationIn(st fnb, tail dense.ID[syntax.Node], cap dense.ID[store.TKey]) directOp fails Unported {
 	let mut x = unparen(st, tail)
 	for {
@@ -83,8 +76,6 @@ func operationIn(st fnb, tail dense.ID[syntax.Node], cap dense.ID[store.TKey]) d
 	}
 }
 
-// localRole rejects foreign-bodied and inherited operation declarations
-// before reading their members out of the checked local role row.
 func localRole(st fnb, cap dense.ID[store.TKey]) types.Role fails Unported {
 	let origin = match types.Nominal(st.s, cap) {
 	case Some[store.XRef] as r:
@@ -142,10 +133,6 @@ func directOperation(st fnb, x dense.ID[syntax.Node], c syntax.CallExpr, cap den
 		return stop("operation temporary name taken")
 	}
 	let sig = try typeOf(st, fun, "operation signature")
-	// CapCall proves which capability was resolved. Match the selector's
-	// checked signature to the corresponding declared operation; a same
-	// spelling on another capability or a generic specialization is not
-	// a target receipt.
 	let role = try localRole(st, cap)
 	let mut found = false
 	for o in role.Members {
@@ -177,9 +164,6 @@ func directOperation(st fnb, x dense.ID[syntax.Node], c syntax.CallExpr, cap den
 	directOp{call: x, args: c.Args, member: if goKeyword(member) { member + "_" } else { member }, cap: "", result: result, tail: x}
 }
 
-// envMember admits the unsuffixed member only when nothing in the
-// complete program closure can compete for it. The Go allocator may add
-// a _N suffix, so this profile excludes all underscored capability names.
 func envMember(st fnb, cap dense.ID[store.TKey]) string fails Unported {
 	let name = store.TypeNameText(st.s, store.ArgOf(st.s, cap))
 	if name == "" || name == "task" || name == "with" || name == "from" || goKeyword(name) || strings.Contains(name, "_") {

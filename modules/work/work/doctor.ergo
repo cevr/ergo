@@ -6,13 +6,6 @@ import slices
 import strings
 import toml
 
-// Report is what work doctor finds about a base: its storage, the
-// Cloners tried in order and the one that made the last workspace, the
-// file system and mount options of the base, whether a purge of a btrfs
-// workspace is one call (the mount allows a user's subvolume delete),
-// how many tracked files the base's Git index holds a stale stat of (each
-// is read again by the next Git command in the base and in every clone),
-// whether work.toml's commands are allowed, and what to do.
 type Report {
 	Base         string,
 	Storage      string,
@@ -26,22 +19,8 @@ type Report {
 	Rift         []string,
 }
 
-// DoctorOptions are doctor's flags: -rift lists the base's Rift copies
-// that no workspace holds (in the registry -registry names, else
-// Rift's own); -unguard drops the push guard an older adopt or
-// adopt-rift wrote into an adopted workspace's remotes; -fix registers
-// work's merge drivers (DriverSettings) in each checkout whose attributes
-// name a driver its configuration lacks; -here narrows the merge
-// drivers' notes, and -fix, to the one checkout doctor runs in (the base
-// or a workspace), so a lane's own gate fixes its clone and no other;
-// -repair activates a whole checkout left Creating by a maker that is
-// gone. It reports, but does not change, a checkout whose setup disagrees.
 type DoctorOptions { Rift bool, Registry Option[string], Unguard bool, Fix bool, Here bool, Repair bool }
 
-// mountOf is the file system type and options of the mount that holds
-// path, from /proc/mounts (the longest mount point that is a prefix); on
-// a host with no such file (macOS), from mount(8)'s list (mountedOf);
-// ("", "") when neither answers.
 func mountOf(t Tool, path string) (string, string) {
 	let text = t.files.ReadFile("/proc/mounts") catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
@@ -71,10 +50,6 @@ func mountOf(t Tool, path string) (string, string) {
 	(kind, opts)
 }
 
-// mountedOf is the type and options of the mount that holds path in the
-// list BSD's and macOS's mount(8) prints, a line a mount:
-// "DEVICE on POINT (TYPE, OPTION, ...)", the point possibly with spaces;
-// the options are given comma-separated, as /proc/mounts gives them.
 func mountedOf(text string, path string) (string, string) {
 	let abs = filepath.Clean(path)
 	let mut best = ""
@@ -98,9 +73,6 @@ func mountedOf(text string, path string) (string, string) {
 	(kind, opts)
 }
 
-// MacMountsNameAPFS: the smallest repro of the doctor that named no file
-// system on a Mac (it read only /proc/mounts): mount(8)'s list, with a
-// volume whose point has a space, gives the mount that holds the path.
 test MacMountsNameAPFS {
 	let list = "/dev/disk3s1s1 on / (apfs, sealed, local, read-only, journaled)\n/dev/disk3s5 on /System/Volumes/Data (apfs, local, journaled, nobrowse, protect, root data)\nmap auto_home on /System/Volumes/Data/home (autofs, automounted, nobrowse)\n/dev/disk5s1 on /Volumes/My Disk (msdos, local, nodev, nosuid, noowners)\n"
 	assert mountedOf(list, "/System/Volumes/Data/Users/c/Developer") == ("apfs", "local,journaled,nobrowse,protect,root data")
@@ -108,7 +80,6 @@ test MacMountsNameAPFS {
 	assert mountedOf(list, "/opt/x") == ("apfs", "sealed,local,read-only,journaled")
 }
 
-// Doctor reports on the base.
 func Doctor(t Tool, o DoctorOptions) Report fails NoBase | BadConfig | Unkept | VcsFailed | RiftUnread | Locked {
 	try initialized(t)
 	if o.Repair {
@@ -143,14 +114,8 @@ func Doctor(t Tool, o DoctorOptions) Report fails NoBase | BadConfig | Unkept | 
 	if !ok {
 		notes = notes.Append("work.toml runs commands work trust has not allowed: run work trust")
 	}
-	// adopt and adopt-rift write nothing into a copy now; an older one
-	// gave each adopted copy's remotes the push guard, which stopped the
-	// owner's own pushes (the Mac's fork). -unguard drops it from adopted
-	// workspaces only: a workspace new made keeps its guard.
 	let mut guarded = []string{}
 	for w in try t.registry.All() {
-		// A record whose folder was deleted outside work has no Git to
-		// ask: doctor names it (GoneNote) and goes on with the others.
 		if livesAt(w) && !t.copier.Has(w.Path) {
 			notes = notes.Append(GoneNote(w))
 			continue
@@ -183,14 +148,6 @@ func Doctor(t Tool, o DoctorOptions) Report fails NoBase | BadConfig | Unkept | 
 	Report{Base: t.base, Storage: t.home, Cloners: names, LastCloner: last, FileSystem: kind, PurgeOneCall: oneCall, StaleIndex: stale, Trusted: ok, Notes: notes, Rift: rift}
 }
 
-// strayNotes are doctor's notes on the staging folders no record holds:
-// a folder in StagingFolder named by no record's id (its tomb's name, the
-// id and ".gone", counts as the id's). new writes its record before its
-// staging folder and settle drops a record only after its staging folder
-// is gone, so this work never leaves one; a work of another version on
-// the same home, or a hand edit of the registry, can. Doctor names each
-// and deletes none, -repair or not: a folder an older process still
-// writes into must not be guessed at (no delete without ownership).
 func strayNotes(t Tool) []string fails Unkept {
 	let staging = StagingFolder(t.home)
 	let names = t.files.ReadDir(staging) catch {
@@ -209,8 +166,6 @@ func strayNotes(t Tool) []string fails Unkept {
 	notes
 }
 
-// StrayNote is doctor's note on a staging folder at path that no record
-// holds.
 func StrayNote(path string) string {
 	"\(path) is a staging folder no workspace record holds (a work of another version, or a registry edited by hand, left it): work deletes none; once no work runs on this home, check it and delete it by hand"
 }
@@ -219,11 +174,6 @@ func recoveryNote(w Workspace, why string) string {
 	"\(w.Name) is \(StateName(w.State)) at \(w.Path): \(why); preserve the checkout and verify its setup before using it"
 }
 
-// repairNotes are doctor's notes on the records left Creating over a
-// whole clone by a maker that is gone (a `work new` killed after its
-// clone). An incomplete checkout is named and kept; otherwise -repair
-// activates an unmarked checkout under the lock. Marked activation goes
-// through settle. With here, only the containing workspace is checked.
 func repairNotes(t Tool, repair bool, here bool) []string fails Unkept | Locked {
 	if repair {
 		try hold(t)
@@ -263,7 +213,6 @@ func repairNotes(t Tool, repair bool, here bool) []string fails Unkept | Locked 
 				continue
 			}
 		} else {
-			// The oldest unmarked records have no branch to compare.
 			let head = t.vcs.Head(w.Path) catch {
 			case VcsFailed:
 				""
@@ -274,8 +223,6 @@ func repairNotes(t Tool, repair bool, here bool) []string fails Unkept | Locked 
 			}
 		}
 		if marker != "" {
-			// settle is the only marked activation path, even if the maker
-			// died after this command's hold checked the reservation.
 			notes = notes.Append("\(w.Name) is creating over a prepared checkout; the next writing command will check it again")
 			unreserved(t, w)
 			continue
@@ -299,12 +246,6 @@ func repairNotes(t Tool, repair bool, here bool) []string fails Unkept | Locked 
 	notes
 }
 
-// driverNotes are doctor's notes on the merge drivers of the base and of
-// each active workspace: a checkout whose attributes name a driver its
-// configuration lacks merges those files as text (with fix, its drivers
-// are registered and the note says so), and a merge line that takes no
-// file of the base merges nothing. With here, only the checkout that
-// holds the folder doctor runs in is checked and fixed.
 func driverNotes(t Tool, fix bool, here bool) []string fails Unkept | VcsFailed {
 	let mut all = []string{t.base}
 	for w in try t.registry.All() {
@@ -319,8 +260,6 @@ func driverNotes(t Tool, fix bool, here bool) []string fails Unkept | VcsFailed 
 	let again = if here { "work doctor -here -fix" } else { "work doctor -fix" }
 	let mut notes = []string{}
 	for root in roots {
-		// An older work wrote rerere.enabled with the drivers (M0); work
-		// no longer owns the key, so doctor names it and changes nothing.
 		if here && try t.vcs.OwnSetting(root, "rerere.enabled") == "true" {
 			notes = notes.Append(rerereNote(root))
 		}
@@ -361,9 +300,6 @@ func driverNotes(t Tool, fix bool, here bool) []string fails Unkept | VcsFailed 
 	notes
 }
 
-// livesAt reports whether w's record says a folder is at its path: an
-// active, landing, landed or abandoned workspace. A reservation may have
-// no folder yet, and a trashed one's is in the trash or purged.
 func livesAt(w Workspace) bool {
 	match w.State {
 	case Active, Landing, Landed, Abandoned:
@@ -373,10 +309,6 @@ func livesAt(w Workspace) bool {
 	}
 }
 
-// GoneNote is doctor's note on a record whose folder is not there (it
-// was deleted outside work): the record stays, and the two commands that
-// drop it, by its id so that no other record is touched (rm trashes only
-// that record; gc -id purges only it).
 func GoneNote(w Workspace) string {
 	if w.Id == "" {
 		return "\(w.Name): its folder \(w.Path) is gone (deleted outside work); drop its record with work rm -abandon \(w.Name), then work gc -older 0s"
@@ -384,16 +316,10 @@ func GoneNote(w Workspace) string {
 	"\(w.Name): its folder \(w.Path) is gone (deleted outside work); drop its record with work rm -abandon -expect \(w.Id) \(w.Name), then work gc -id \(w.Id)"
 }
 
-// rerereNote is doctor -here's note on a checkout whose own Git config
-// sets rerere.enabled: Git replays each recorded resolution into its later
-// merges, and the one command that stops it.
 func rerereNote(root string) string {
 	"\(root): its own Git config sets rerere.enabled=true (an older work wrote it with the merge drivers; work no longer sets it), so Git replays recorded resolutions in its merges: to stop, run git -C \(root) config --local --unset rerere.enabled"
 }
 
-// holding is the checkout of roots that holds the folder dir, the
-// deepest when one holds another (a storage inside the base), as a list
-// of one; none holds it, the empty list.
 func holding(roots []string, dir string) []string {
 	let mut best = ""
 	for r in roots {
@@ -404,9 +330,6 @@ func holding(roots []string, dir string) []string {
 	if best == "" { []string{} } else { []string{best} }
 }
 
-// Refresh refreshes the stat data of the base's Git index (git
-// update-index --refresh), so that a clone starts with a fresh index; it
-// is the number of tracked files that had a stale stat.
 func Refresh(t Tool) int fails NoBase | Unkept | VcsFailed {
 	try initialized(t)
 	let stale = try t.vcs.StatDirty(t.base)
@@ -414,18 +337,10 @@ func Refresh(t Tool) int fails NoBase | Unkept | VcsFailed {
 	stale
 }
 
-// BasesFile is the list of the bases init registered, one a line, in
-// the user's data folder.
 func BasesFile(data string) string { filepath.Join([]string{data, "bases"}) }
 
-// Bases is every base init registered on this host whose folder is
-// there: one whose folder is gone (a test's scratch, a repository moved
-// or removed) is not listed, so no caller walks into it (the Mac's
-// WK-BASES); prune-bases forgets it.
 func Bases(t Tool) []string fails Unkept { slices.Filter(try registered(t), func(b string) bool { exists(t, b) }) }
 
-// ForgetBase drops base from the list (its folder, its storage and its
-// workspaces stay); it is the bases still registered.
 func ForgetBase(t Tool, base string) []string fails Unkept | fs.Denied | fs.Failed {
 	let gone = filepath.Clean(base)
 	let left = slices.Filter(try registered(t), func(b string) bool { filepath.Clean(b) != gone })
@@ -433,8 +348,6 @@ func ForgetBase(t Tool, base string) []string fails Unkept | fs.Denied | fs.Fail
 	left
 }
 
-// PruneBases forgets every registered base whose folder is gone; it is
-// the bases it forgot.
 func PruneBases(t Tool) []string fails Unkept | fs.Denied | fs.Failed {
 	let all = try registered(t)
 	let gone = slices.Filter(all, func(b string) bool { !exists(t, b) })
@@ -444,8 +357,6 @@ func PruneBases(t Tool) []string fails Unkept | fs.Denied | fs.Failed {
 	gone
 }
 
-// rewriteBases writes the list whole, by a rename, so a reader sees the
-// old list or the new one.
 func rewriteBases(t Tool, bases []string) fails fs.Denied | fs.Failed {
 	let file = BasesFile(t.data)
 	let text = if len(bases) == 0 { "" } else { strings.Join(bases, "\n") + "\n" }
@@ -469,7 +380,6 @@ func rewriteBases(t Tool, bases []string) fails fs.Denied | fs.Failed {
 	}
 }
 
-// registered is every line of the list, once each, in order.
 func registered(t Tool) []string fails Unkept {
 	let text = t.files.ReadFile(BasesFile(t.data)) catch {
 	case fs.NotFound:
@@ -486,16 +396,10 @@ func registered(t Tool) []string fails Unkept {
 	out
 }
 
-// ShellLines is what work shell-init prints, for eval "$(work
-// shell-init)": a shell function work that runs the binary and, after a
-// new that succeeded, changes to the new workspace's folder.
 let ShellLines = "work() {\n\tif [ \"$1\" = new ]; then\n\t\tout=$(command work --json \"$@\") || { printf '%s\\n' \"$out\"; return 1; }\n\t\tprintf '%s\\n' \"$out\"\n\t\tcd \"$(printf '%s\\n' \"$out\" | sed -n 's/.*\"path\":\"\\([^\"]*\\)\".*/\\1/p')\" || return\n\telse\n\t\tcommand work \"$@\"\n\tfi\n}"
 
-// ShellInit is the shell lines of ShellLines.
 func ShellInit(t Tool) string { ShellLines }
 
-// ImportRiftOptions name the .rift.toml to read (-file; the base's when
-// absent).
 type ImportRiftOptions { File Option[string] }
 
 type riftHook { Run json.Optional[string] "run" }
@@ -523,10 +427,6 @@ func riftRun(h json.Optional[riftHook]) []string {
 	}
 }
 
-// ImportRift is the work.toml of a Rift configuration (.rift.toml: its
-// four hooks, each a `run` command): the hooks as they are, and Rift's
-// default copy (leave_out = ["rift-filtered"]) named so a reader sees
-// what work's default changes. It writes nothing.
 func ImportRift(t Tool, o ImportRiftOptions) string fails BadConfig | fs.NotFound | fs.Denied | fs.Failed {
 	let file = match o.File {
 	case Some[string] as f:
@@ -566,7 +466,6 @@ func hookLine(lines []string, name string, commands []string) []string {
 	lines.Append(name + " = [" + strings.Join(quoted, ", ") + "]")
 }
 
-// tomlString is s as a TOML basic string.
 func tomlString(s string) string {
 	"\"" + strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(s, "\\", "\\\\"), "\"", "\\\""), "\n", "\\n"), "\t", "\\t") + "\""
 }

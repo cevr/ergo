@@ -1,15 +1,5 @@
 import strings
 
-// The metadata checks: what the decoders (decode.ergo) read back from an
-// archive, held against the checked input it was made from. Each check
-// derives what the bytes must say from the input and the pin's contract
-// (the frame layout, ABIInternal's registers, the runtime's tables), not
-// from the writer's own records, and returns the broken relations, one
-// line each; none is a pass. Verify runs them all; one law per check holds
-// it at zero for the fixture over drawn constants, so each mutant of the
-// writers in testdata/mutants.json breaks the law of its contract.
-
-// FuncView is one function as the object holds it.
 type FuncView {
 	Name     string,
 	Code     string,
@@ -54,7 +44,6 @@ func table(data string) []PcVal fails Bad {
 	}
 }
 
-// ViewOf reads definition j of d's object as a function.
 func ViewOf(d Decoded, j int) FuncView fails Bad {
 	let o = d.Obj
 	let mut fds = []string{}
@@ -86,8 +75,6 @@ func ViewOf(d Decoded, j int) FuncView fails Bad {
 		Smi:     try table(pcd[PcdataStackMapIndex]), NPcdata: len(pcd), NFuncdat: len(fds)}
 }
 
-// symOf is the linker name the checked input gives function i: the
-// package path and its name; the k-th init function is init.k.
 func symOf(p Package, i int) string {
 	if p.Funcs[i].Name != "init" {
 		return p.Path + "." + p.Funcs[i].Name
@@ -120,7 +107,6 @@ func relocAt(rs []DReloc, off int) Option[DReloc] {
 	None
 }
 
-// frameOf is the frame size the code sets up: the pcsp value in the body.
 func frameOf(v FuncView) int {
 	let mut m = 0
 	for pv in v.Sp {
@@ -131,16 +117,12 @@ func frameOf(v FuncView) int {
 	m
 }
 
-// slotDisp is slot j's displacement from SP in a frame of size: the slots
-// sit below the saved BP (at SP+size-8), slot 0 first.
 func slotDisp(size int, j int) int { size - 8 - 8*(j+1) }
 
 func isMov(ins Ins, op int, reg int, base int, disp int) bool {
 	ins.Op == op && ins.Mem && !ins.Rip && ins.R == reg && ins.B == base && ins.Disp == disp
 }
 
-// goCall says whether ins is a call into Go code: a direct call to a
-// symbol outside the runtime, or an indirect one.
 func goCall(v FuncView, ins Ins) bool {
 	if ins.Op == 0xFF && ins.R == 2 {
 		return true
@@ -178,8 +160,6 @@ func callOps(f Func) []int {
 	out
 }
 
-// funcViews pairs every function of p with its view, or names what is
-// missing.
 func funcViews(p Package, d Decoded) []FuncView fails Bad {
 	let mut out = []FuncView{}
 	for i in 0..len(p.Funcs) {
@@ -195,8 +175,6 @@ func funcViews(p Package, d Decoded) []FuncView fails Bad {
 	out
 }
 
-// CheckMembers: the archive is __.PKGDEF then _go_.o, each opening with
-// the stock header line.
 func CheckMembers(d Decoded, header string) []string {
 	let mut out = []string{}
 	if d.Members != []string{"__.PKGDEF", "_go_.o"} {
@@ -208,9 +186,6 @@ func CheckMembers(d Decoded, header string) []string {
 	out
 }
 
-// CheckFingerprints: the export data ends with the first 8 bytes of its
-// own SHA-256, and the object's header carries the same 8 bytes, so a
-// stock importer's recorded fingerprint is the one the linker finds.
 func CheckFingerprints(p Package, d Decoded) []string {
 	let mut out = []string{}
 	if d.Export.Version != ExportVersion {
@@ -237,12 +212,6 @@ func CheckFingerprints(p Package, d Decoded) []string {
 	out
 }
 
-// CheckExports: every exported function of p, and nothing else, is in
-// the export data as a function whose extension names its definition by
-// index, with ABIInternal; and every function's code takes its parameters
-// from ABIInternal's registers in order, passes each call's arguments and
-// takes its results in them, returns its results in them, and spills and
-// reloads them around morestack at the caller's spill words.
 func CheckExports(p Package, d Decoded) []string {
 	let mut out = []string{}
 	let mut n = 0
@@ -286,7 +255,6 @@ func abiOf(p Package, f Func, v FuncView) []string {
 		return out
 	}
 	let ins = v.Ins
-	// The parameter stores follow the SUBQ that sets up the frame.
 	let mut at = -1
 	for k, x in ins {
 		if at < 0 && x.Op == 0x81 && x.R == 5 && x.B == RSP && !x.Mem {
@@ -334,7 +302,6 @@ func abiOf(p Package, f Func, v FuncView) []string {
 			m = m + 1
 		}
 		if x.Op == 0xC3 {
-			// Results are loaded before ADDQ and POPQ BP.
 			let mut vals = []int{}
 			let mut seen = 0
 			for op in f.Ops {
@@ -369,7 +336,6 @@ func abiOf(p Package, f Func, v FuncView) []string {
 	out
 }
 
-// countRets is the number of RET instructions before instruction q.
 func countRets(ins []Ins, q int) int {
 	let mut n = 0
 	for k in 0..q {
@@ -380,11 +346,6 @@ func countRets(ins []Ins, q int) int {
 	n
 }
 
-// CheckSafePoints: the stack-map index at each call's return address
-// minus one names that call's map (1, 2, ... in code order) and the call
-// is not an unsafe point; the morestack call and the stack check run at
-// index -1 (the runtime then reads map 0, the entry's) and are unsafe;
-// each function has one map per call plus the entry's, in both tables.
 func CheckSafePoints(p Package, d Decoded) []string {
 	let mut out = []string{}
 	let views = funcViews(p, d) catch {
@@ -420,11 +381,6 @@ func CheckSafePoints(p Package, d Decoded) []string {
 	out
 }
 
-// CheckLiveSlots: at each call, the locals map marks exactly the pointer
-// slots the path model (LiveByPaths, with the address-taken pointer
-// slots) finds live across it, each at its word below varp; the entry's
-// args map marks the pointer parameters, every other args map nothing;
-// the maps have a bit per slot and per parameter and result word.
 func CheckLiveSlots(p Package, d Decoded) []string {
 	let mut out = []string{}
 	let views = funcViews(p, d) catch {
@@ -453,7 +409,6 @@ func CheckLiveSlots(p Package, d Decoded) []string {
 		for m in 0..len(calls)+1 {
 			let want = if m == 0 { []int{} } else { ModelAcross(p, f, calls[m-1]) }
 			for j in 0..len(f.Slots) {
-				// Slot j's word is at varp-8*(nbit-b): b = nbit - (varp-off)/8.
 				let b = v.LocBits - (size-8-slotDisp(size, j))/8
 				if b < 0 || b >= len(v.Locals[m]) {
 					out = out.Append("\(f.Name): slot \(j) has no bit")
@@ -485,11 +440,6 @@ func storePtrs(f Func) int {
 	n
 }
 
-// CheckBarriers: every pointer store of the input is preceded by the
-// write barrier: CMPL runtime.writeBarrier(SB), $0; JEQ to the store;
-// CALL runtime.gcWriteBarrier2; the new value and the old one into the
-// buffer at 0(R11) and 8(R11); and the whole sequence, store included, is
-// one unsafe span, so no GC phase change falls between test and store.
 func CheckBarriers(p Package, d Decoded) []string {
 	let mut out = []string{}
 	let views = funcViews(p, d) catch {
@@ -546,12 +496,6 @@ func wantRef(o DObj, name string, abi int) bool {
 	true
 }
 
-// CheckRelocs: each call relocation patches the 4 bytes after its CALL
-// and names, in code order, what the input calls there (or the runtime's
-// barrier and morestack); each RIP-relative access names the variable
-// its op reads or writes, the barrier flag's test with addend -1; no
-// relocation is left over; and the runtime and foreign references carry
-// the ABI their definitions have.
 func CheckRelocs(p Package, d Decoded) []string {
 	let mut out = []string{}
 	let views = funcViews(p, d) catch {
@@ -625,11 +569,6 @@ func CheckRelocs(p Package, d Decoded) []string {
 	out
 }
 
-// CheckInitTask: the package's inittask exists exactly when it has init
-// functions, holds state 0, their count and one address per init function
-// (each a distinct init definition flagged as a package init), orders
-// every imported package with an init before it, and no other definition
-// is flagged as a package init.
 func CheckInitTask(p Package, d Decoded) []string {
 	let mut out = []string{}
 	let o = d.Obj
@@ -694,8 +633,6 @@ func CheckInitTask(p Package, d Decoded) []string {
 	out
 }
 
-// Verify decodes ar and runs every check against p and the stock header
-// line, returning every broken relation.
 func Verify(p Package, header string, ar string) []string {
 	let d = Decode(ar) catch {
 	case Bad as b:
@@ -704,7 +641,6 @@ func Verify(p Package, header string, ar string) []string {
 	CheckMembers(d, header).Concat(CheckFingerprints(p, d)).Concat(CheckExports(p, d)).Concat(CheckSafePoints(p, d)).Concat(CheckLiveSlots(p, d)).Concat(CheckBarriers(p, d)).Concat(CheckRelocs(p, d)).Concat(CheckInitTask(p, d))
 }
 
-// sample builds the fixture for drawn constants and decodes its archive.
 func sample(k1 int, k2 int) (Package, Decoded) fails Bad {
 	let p = Tiny(k1%1000000, k2%1000000, SampleDep())
 	let b = Archive(p, SampleHeader) catch {

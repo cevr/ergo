@@ -1,38 +1,11 @@
-// The engine: a run in one mode, the Engine that provides a Kind in it,
-// and the sweep. A program (or infra's CLI) runs a stack so:
-//
-//	let pass = infra.NewPass(infra.Applying)
-//	let dirs = infra.Engine[DirProps, Dir]{Kind: "dir", Driver: driver, State: state, Pass: pass}
-//	try infra.Begin(pass, lock, "runner", []infra.Sweeper{dirs})
-//	try with context { infra.Kind[DirProps, Dir]: dirs } { Stack() }
-//	try infra.Finish(pass, lock, "runner", []infra.Sweeper{dirs})
-//
-// A failure between Begin and Finish leaves the lock held, as a crash
-// does: the rows say what was in flight, and the next run, once an
-// operator broke the lock, takes them up (models/infra, CrashThenResume).
-
 import sync
 
-// Mode is what a run does: Planning records the steps and calls no host
-// (a driver's Attrs gives the values); Refreshing is a plan that also
-// reads each live object the stack ensures and records the drift (a
-// driver's Read: it writes nothing); Applying runs the row's protocol.
 type Mode = Planning{} | Refreshing{} | Applying{}
 
-// Change is a step's: create an object, update its props, resume a row
-// a crashed run left (creating or deleting) with these props, or delete
-// an object the stack no longer wants. A refreshing plan adds Drifted (the
-// object is not what its row says) and Gone (it is not there): it only
-// reports them; an apply does not repair drift.
 type Change = Create{} | Update{} | Resume{} | Delete{} | Drifted{} | Gone{}
 
-// Step is one change a run made (Applying) or would make (Planning), in
-// order.
 type Step { Kind string, ID string, Change Change }
 
-// Pass is one plan or apply of a stack: its mode, the steps so far, each
-// object the stack ensured (by kind and id), and the next place in the
-// order of creation. Its values are copies of one run.
 type Pass {
 	mode  Mode,
 	steps sync.Ref[[]Step],
@@ -40,17 +13,12 @@ type Pass {
 	seq   sync.Ref[int],
 }
 
-// NewPass is a run in mode with no step.
 func NewPass(mode Mode) Pass {
 	Pass{mode: mode, steps: sync.NewRef([]Step{}), seen: sync.NewRef(Map[string, bool]{}), seq: sync.NewRef(1)}
 }
 
-// Steps is the steps of r so far.
 func Steps(r Pass) []Step { r.steps.Get() }
 
-// Engine provides the kind Kind of objects to a stack in run's mode,
-// through its driver and its state store. It provides Kind[P, A] and
-// Sweeper.
 type Engine[P comparable, A comparable] {
 	Kind   string,
 	Driver Driver[P, A],
@@ -58,14 +26,10 @@ type Engine[P comparable, A comparable] {
 	Pass   Pass,
 } implements Sweeper, Kind[P, A]
 
-// keyOf names an object across kinds.
 func keyOf(kind string, id string) string { kind + "/" + id }
 
-// note adds a step to r.
 func note(r Pass, s Step) { r.steps.Update(func(steps []Step) []Step { steps.Append(s) }) }
 
-// ChangeOf is the change an Ensure of p makes to the object whose row is
-// prior: none (None) when the row is live with p.
 func ChangeOf[P comparable](prior Option[Row[P]], p P) Option[Change] {
 	match prior {
 	case None:
@@ -83,12 +47,6 @@ func ChangeOf[P comparable](prior Option[Row[P]], p P) Option[Change] {
 	}
 }
 
-// Ensure is the object id with p, through the row's protocol when e's
-// run applies: write the row creating (with p), call the driver's Apply,
-// write the row live. A plan records the step and gives the driver's
-// Attrs; so does an apply of an object whose row is live with p. A plan
-// that ensures the object again records nothing more: the step it
-// recorded is the object's (an apply sees the row the first Ensure wrote).
 func Ensure[P comparable, A comparable](e Engine[P, A], id string, p P) A fails Failed {
 	let key = keyOf(e.Kind, id)
 	let again = e.Pass.seen.Get().Get(key) != None
@@ -132,9 +90,6 @@ func Ensure[P comparable, A comparable](e Engine[P, A], id string, p P) A fails 
 	a
 }
 
-// refresh records the drift of the object id, whose row is live with p:
-// Gone when the driver reads nothing, Drifted when what it reads is not
-// what Apply gave. It writes nothing.
 func refresh[P comparable, A comparable](e Engine[P, A], id string, p P) fails Failed {
 	match try e.Driver.Read(id) {
 	case None:
@@ -146,26 +101,16 @@ func refresh[P comparable, A comparable](e Engine[P, A], id string, p P) fails F
 	}
 }
 
-// Leftover is a row the sweep deletes: its kind, its id and its place.
 type Leftover { Kind string, ID string, Seq int }
 
-// Listed is a row as infra's state command shows it, whatever its kind's
-// props.
 type Listed { Kind string, ID string, Status Status, Seq int }
 
-// Sweeper is an engine as the sweep sees it, whatever its kind's types.
 type Sweeper {
-	// Leftovers is the rows of its kind whose object the run did not
-	// ensure.
 	Leftovers() []Leftover,
-	// Sweep deletes the object id: in a plan it records the step.
 	Sweep(id string) fails Failed,
-	// Newest is the greatest Seq of its rows, 0 for none.
 	Newest() int,
-	// Rows is every row of its kind, in the store's order.
 	Rows() []Listed,
 
-	// NewestBoundsLeftovers: no leftover row is newer than Newest.
 	law NewestBoundsLeftovers() {
 		let newest = Newest()
 		for l in Leftovers() {
@@ -188,8 +133,6 @@ func Leftovers[P comparable, A comparable](e Engine[P, A]) []Leftover {
 	out
 }
 
-// Sweep deletes the object id when e's run applies: write the row
-// deleting, call the driver's Delete, remove the row.
 func Sweep[P comparable, A comparable](e Engine[P, A], id string) fails Failed {
 	let row = match e.State.Get(id) {
 	case None:
@@ -226,9 +169,6 @@ func Rows[P comparable, A comparable](e Engine[P, A]) []Listed {
 	out
 }
 
-// Begin starts run over the engines: an apply takes the lock for holder
-// (it fails Held while another holds it), and the order of creation goes
-// on after the newest row.
 func Begin(pass Pass, lock Lock, holder string, engines []Sweeper) fails Held {
 	match pass.mode {
 	case Applying:
@@ -244,9 +184,6 @@ func Begin(pass Pass, lock Lock, holder string, engines []Sweeper) fails Held {
 	pass.seq.Set(newest + 1)
 }
 
-// Finish ends run: the sweep deletes every object of the engines that the
-// stack did not ensure, the newest first, and an apply then releases the
-// lock. A failure leaves the lock held.
 func Finish(pass Pass, lock Lock, holder string, engines []Sweeper) fails Failed {
 	let mut left = []Owned{}
 	for i, e in engines {
@@ -264,18 +201,13 @@ func Finish(pass Pass, lock Lock, holder string, engines []Sweeper) fails Failed
 	}
 }
 
-// Destroy deletes every object of the engines, the newest first: a run
-// whose stack ensures nothing.
 func Destroy(pass Pass, lock Lock, holder string, engines []Sweeper) fails Held | Failed {
 	try Begin(pass, lock, holder, engines)
 	try Finish(pass, lock, holder, engines)
 }
 
-// Owned is a leftover row and the index of its engine.
 type Owned { Engine int, Row Leftover }
 
-// insertNewestFirst is xs with o in place, xs being ordered by Seq from the
-// greatest.
 func insertNewestFirst(xs []Owned, o Owned) []Owned {
 	let mut out = []Owned{}
 	let mut placed = false

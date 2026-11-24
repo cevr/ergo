@@ -15,8 +15,6 @@ type unionVariant {
 	field Option[expr.Field],
 }
 
-// The variants are indexed by the checked declaration order. The small
-// flat profile has one byte tag and at most one scalar shared slot.
 type unionShape {
 	name     string,
 	typ      string,
@@ -32,9 +30,6 @@ func unionGo(st fnb, t dense.ID[store.TKey]) string {
 	}
 }
 
-// This is type spelling only. The same nominal type names a native
-// generic union whether it has shared slots or a sealed interface.
-// Host/niche/row arguments do not acquire a Go type here.
 func unionInstanceGo(st fnb, t dense.ID[store.TKey]) string {
 	if store.KindOfType(st.s, t) != store.KInstance {
 		return ""
@@ -64,7 +59,6 @@ func unionNamed(st fnb, t dense.ID[store.TKey]) Option[unionShape] {
 	if store.KindOfType(st.s, t) != store.KNamed {
 		return None
 	}
-	// VariantsOf on a local non-instance only reads the checked table.
 	let mut s = st.s
 	let vs = infer.VariantsOf(&s, st.k.Unions, t)
 	if len(vs) < 2 || len(vs) > 255 {
@@ -178,11 +172,6 @@ func unionDeclParent(st fnb, name string) Option[(syntax.Parsed, dense.ID[syntax
 	}
 }
 
-// Layout-sensitive nodes require a root-local declaration: a consumer
-// of a library may name it in an extern or charge its variants to a
-// failure row. Root dependencies cannot refer back to the root's types.
-// Reject an extern or a wire form rather than predicting a restarted
-// interface layout. The admitted scalar slots fit the register profile.
 func unionFlat(st fnb, shape unionShape) bool {
 	if st.rootImports == None || st.alias != "" {
 		return false
@@ -196,14 +185,10 @@ func unionFlat(st fnb, shape unionShape) bool {
 			}
 			match syntax.ViewOf(p.Tree, n) {
 			case syntax.TypeDecl as td:
-				// Another declaration can hide a row head behind an
-				// alias, or use this union in a different wire shape.
 				if nameText(p, td.Name) != shape.name && unionNames(p, n, shape) {
 					return false
 				}
 			case syntax.IndexExpr as ix:
-				// A written generic row argument also charges its
-				// members as error types (collectRowArgs).
 				for j in 0..syntax.Len(ix.Indices) {
 					if unionNames(p, syntax.Item(p.Tree, ix.Indices, j), shape) {
 						return false
@@ -224,8 +209,6 @@ func unionFlat(st fnb, shape unionShape) bool {
 				}
 				for j in 0..syntax.Len(list) {
 					let site = syntax.Item(p.Tree, list, j)
-					// A case on the union's own name is not a variant
-					// test. A dynamic narrowing or a row needs its proof.
 					if names(p, site, shape.name) {
 						return false
 					}

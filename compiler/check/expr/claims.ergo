@@ -1,4 +1,3 @@
-// Implements clauses, resolved at the claimant's own parameters.
 import compiler/check/store
 import compiler/check/types
 import compiler/syntax

@@ -1,56 +1,26 @@
-// Rendering: the cells of each column block are aligned and the lines
-// joined, after the output's size is known.
-
 import cmp
 import math
 import slices
 import strings
 import utf8
 
-// OutputLimit is the refusal of an output larger than the caller's bound.
-// Built is the bytes of text built before the refusal: none, since the
-// size is known first (Steps reports it, so a test observes it).
 type OutputLimit { Limit int, Built int }
 
-// Rendered is the text of a layout and the bytes written to build it: a
-// refusal builds none.
 type Rendered { Text string, Built int }
 
-// Alignment sections follow go/printer's exprList heuristic on every
-// column: a cell whose width differs from the geometric mean of its
-// section's non-empty widths by a factor of alignRatio or more starts a new
-// section, unless both it and the previous non-empty cell are at most
-// alignSmall wide. An empty cell may share a section only while the
-// section's width is at most alignSmall, and a section that holds an empty
-// cell ends before a cell wider than alignSmall. In a section whose widest
-// cell is wider than alignSmall, every non-empty cell is wider than the
-// widest over alignRatio, so the output is linear in the input.
 let alignRatio = 2.5
 let alignSmall = 40
 
-// Grid is a finished layout's cells as Finish reads them: the text they
-// are ranges of, the width in runes of each cell but a line's last, and
-// the padded width of each cell but a line's last (0 is no padding).
 type Grid {
 	Text  string,
 	Width []int,
 	Pad   []int,
 }
 
-// Finish ends a layout: it aligns the cells of each column block and joins
-// the lines. A column block is a run of adjacent lines with the same
-// indentation that all have a cell in that column followed by another
-// cell; blocks of a column nest inside the blocks of the column before it.
-// Cells are padded with spaces to the block's widest cell plus one; a
-// block of empty cells takes no width. A positive limit bounds the output
-// in bytes: the size is computed before any text is built, and a larger
-// output is OutputLimit with no text. It closes l's open line.
 func Finish(l mut Layout, limit int) Rendered fails OutputLimit {
 	l.endLine()
 	let n = len(l.CellA)
 	let text = l.Buf.String()
-	// Only a cell that a cell follows on its line is padded, so only its
-	// width is read: a line's last cell keeps width 0.
 	let mut c = Grid{Text: text, Width: slices.Repeat([]int{0}, n), Pad: slices.Repeat([]int{0}, n)}
 	for i in 0..len(l.LineIndent) {
 		let a = l.LineFirst[i]
@@ -59,7 +29,6 @@ func Finish(l mut Layout, limit int) Rendered fails OutputLimit {
 		}
 	}
 	c.align(l, 0, len(l.LineIndent), 0)
-	// Leading empty lines are dropped: no output starts with a blank line.
 	let mut first = 0
 	for first < len(l.LineIndent) && lineLen(l, c, first) == 0 {
 		first += 1
@@ -71,9 +40,6 @@ func Finish(l mut Layout, limit int) Rendered fails OutputLimit {
 	Rendered{Text: out, Built: len(out)}
 }
 
-// sizeOver reports whether the text of l's lines from first is longer
-// than limit, from the cells and their padding alone; it stops at the
-// first line past the limit.
 func sizeOver(l mut Layout, c Grid, first int, limit int) bool {
 	let mut size = 0
 	for i in first..len(l.LineIndent) {
@@ -85,9 +51,6 @@ func sizeOver(l mut Layout, c Grid, first int, limit int) bool {
 	false
 }
 
-// build is the text of l's lines from first: the indentation, and each
-// cell but the last padded to its width. The builder is grown to the
-// output's size first, as go/printer's is, so the text is written once.
 func build(l mut Layout, c Grid, first int) string {
 	let mut size = 0
 	for i in first..len(l.LineIndent) {
@@ -114,8 +77,6 @@ func build(l mut Layout, c Grid, first int) string {
 	out.String()
 }
 
-// lineLen is the length in bytes of line i with its padding, without its
-// line break.
 func lineLen(l mut Layout, c Grid, i int) int {
 	let mut n = cmp.Max(l.LineIndent[i], 0)
 	let a = l.LineFirst[i]
@@ -129,8 +90,6 @@ func lineLen(l mut Layout, c Grid, i int) int {
 	n
 }
 
-// align sets the padded widths of column for lines from to to, and of the
-// columns after it within each block.
 func align(c mut Grid, l mut Layout, from int, to int, column int) {
 	let mut i = from
 	for i < to {

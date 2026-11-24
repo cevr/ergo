@@ -6,48 +6,24 @@ import strconv
 import strings
 import sync
 
-// Vcs is a Vcs over the trees of a memory Cloner, so a clone carries its
-// Git folder as a real clone does. A checkout keeps, under .git/: HEAD
-// (its commit), branch (its branch, "" when detached), refs/... (each
-// ref's value), index/PATH (the committed text of each file) and
-// config/KEY. The objects (trees and commits) are in one store every
-// checkout of the Vcs shares, as Git's objects are once fetched. A
-// .gitignore at the root names ignored paths, one a line (a path or a
-// folder).
-//
-// calls counts the reads of a checkout, one for each call of the Vcs
-// (Calls): list -status's cost law counts them.
 type Vcs { trees Cloner, store sync.Ref[Store], calls sync.Ref[int] } implements work.Vcs
 
-// Store is the object store: each tree's files, each tree's content key,
-// and each commit.
 type Store {
-	trees   Map[string, Map[string, string]],
-	keys    Map[string, string],
-	commits Map[string, Node],
-	next    int,
-	// indexWrites counts the writes of an index file, as Git writes the
-	// whole file: one each time a checkout's index is written.
+	trees       Map[string, Map[string, string]],
+	keys        Map[string, string],
+	commits     Map[string, Node],
+	next        int,
 	indexWrites int,
-	// stale is each checkout's count of index entries with a stale stat.
-	stale Map[string, int],
-	// times is each commit's committer time: the number of commits the
-	// store held when it was made.
-	times Map[string, int64],
+	stale       Map[string, int],
+	times       Map[string, int64],
 }
 
-// Node is a commit object: its tree and its parents.
 type Node { Tree string, Parents []string }
 
-// Guard is the push URL Start gives a checkout's origin, as lane-rift.sh
-// does: a push to origin fails.
 let Guard = "no-push:workspaces-never-push-origin"
 
-// VcsOver is the Vcs over the trees of c, with an empty object store.
 func VcsOver(c Cloner) Vcs { Vcs{trees: c, store: sync.NewRef(Store{trees: Map[string, Map[string, string]]{}, keys: Map[string, string]{}, commits: Map[string, Node]{}, next: 1, indexWrites: 0, stale: Map[string, int]{}, times: Map[string, int64]{}}), calls: sync.NewRef(0)} }
 
-// NewVcs is the laws' Vcs: a checkout at "." on branch main, committed
-// twice, with an uncommitted change, an untracked file and an ignored one.
 func NewVcs() Vcs {
 	let c = NewCloner()
 	let v = VcsOver(c)
@@ -78,9 +54,6 @@ func Holds(v Vcs, parent string, commit string) bool fails work.VcsFailed {
 
 func Snapshot(v Vcs, root string) string fails work.VcsFailed { stored(v, Working(try checkout(v, root))) }
 
-// SnapshotIsTheFiles: a snapshot read back is the working files: a
-// committed file with an uncommitted change, an untracked file, and not
-// an ignored one.
 law SnapshotIsTheFiles(files Map[string, string], changed string, added string) {
 	let v = VcsOver(NewCloner())
 	Repo(v, "r", "main", tracked(files), "c1")
@@ -97,8 +70,6 @@ law SnapshotIsTheFiles(files Map[string, string], changed string, added string) 
 	edited && got == want && got.Get("a.txt") == Some[string]{Value: changed} && got.Get("new/untracked.txt") == Some[string]{Value: added} && got.Get("out/build") == None
 }
 
-// tracked is files without the paths the law writes itself, with a
-// .gitignore that ignores out/.
 func tracked(files Map[string, string]) Map[string, string] {
 	let mut out = Map[string, string]{".gitignore": "out\n"}
 	for path, text in files {
@@ -175,7 +146,6 @@ func Contains(v Vcs, root string, commit string, ancestor string) bool fails wor
 func Start(v Vcs, root string, branch string, commit string) fails work.VcsFailed {
 	let files = try checkout(v, root)
 	if files.Get(".git/HEAD") == (Some[string]{Value: commit}) {
-		// At the head: two ref writes, the index as it is.
 		let _ = Write(v.trees, root, ".git/branch", branch) && Write(v.trees, root, ".git/refs/heads/"+branch, commit)
 		return
 	}
@@ -199,8 +169,6 @@ func Start(v Vcs, root string, branch string, commit string) fails work.VcsFaile
 	let _ = Write(v.trees, root, ".git/branch", branch) && Write(v.trees, root, ".git/refs/heads/"+branch, commit) && Write(v.trees, root, ".git/HEAD", commit)
 }
 
-// GuardPushes writes the push URL Guard of the one remote a memory checkout
-// has, origin.
 func GuardPushes(v Vcs, root string) fails work.VcsFailed {
 	let _ = try checkout(v, root)
 	let _ = Write(v.trees, root, ".git/config/remote.origin.pushurl", Guard)
@@ -208,20 +176,16 @@ func GuardPushes(v Vcs, root string) fails work.VcsFailed {
 
 func PushesGuarded(v Vcs, root string) bool fails work.VcsFailed { len(try Guarded(v, root)) == 1 }
 
-// Guarded is origin when its push URL is Guard.
 func Guarded(v Vcs, root string) []string fails work.VcsFailed {
 	if (try checkout(v, root)).Get(".git/config/remote.origin.pushurl") == (Some[string]{Value: Guard}) { []string{"origin"} } else { []string{} }
 }
 
-// Unguard drops origin's push URL when it is Guard.
 func Unguard(v Vcs, root string) fails work.VcsFailed {
 	if len(try Guarded(v, root)) > 0 {
 		let _ = Unlink(v.trees, root, ".git/config/remote.origin.pushurl")
 	}
 }
 
-// Locals is each .git/refs/heads/ file and each .git/refs/stash/N file
-// of the checkout (Stash writes them), in path order.
 func Locals(v Vcs, root string) []work.Local fails work.VcsFailed {
 	let files = try checkout(v, root)
 	let mut out = []work.Local{}
@@ -237,7 +201,6 @@ func Tracked(v Vcs, root string, path string) bool fails work.VcsFailed {
 	(try checkout(v, root)).Get(".git/index/"+path) != None
 }
 
-// Exclude adds the line to .git/info/exclude, once.
 func Exclude(v Vcs, root string, pattern string) fails work.VcsFailed {
 	let have = maps.GetOr(try checkout(v, root), ".git/info/exclude", "")
 	if !slices.Contains(strings.Split(have, "\n"), pattern) {
@@ -245,8 +208,6 @@ func Exclude(v Vcs, root string, pattern string) fails work.VcsFailed {
 	}
 }
 
-// Remote: the memory checkout keeps a remote's default branch as the
-// commit at .git/refs/remotes/R/HEAD itself (no symbolic ref).
 func Remote(v Vcs, root string, commit string, onDefault bool) bool fails work.VcsFailed {
 	let s = v.store.Get()
 	for path, value in try checkout(v, root) {
@@ -258,9 +219,6 @@ func Remote(v Vcs, root string, commit string, onDefault bool) bool fails work.V
 	false
 }
 
-// Stash commits the checkout's working files as a stash entry on top of
-// HEAD (refs/stash/N, N the entries before it) and puts the files back as HEAD has
-// them, as git stash does; false when the checkout is not there.
 func Stash(v Vcs, root string) bool {
 	let files = checkout(v, root) catch {
 	case work.VcsFailed:
@@ -286,9 +244,6 @@ func Stash(v Vcs, root string) bool {
 	Write(v.trees, root, ".git/refs/stash/\(n)", commit)
 }
 
-// SideCommit commits HEAD's files with path set to text, on top of HEAD,
-// as the branch named branch, and leaves the checkout as it is; it is
-// the commit, "" when the checkout is not there.
 func SideCommit(v Vcs, root string, branch string, path string, text string) string {
 	let files = checkout(v, root) catch {
 	case work.VcsFailed:
@@ -363,16 +318,8 @@ func Merge(v Vcs, root string, parent string, branch string) string fails work.C
 	theirs
 }
 
-// Driven is a checkout's merge drivers as Git reads them: its attribute
-// lines that name a driver, the class each configured driver's
-// `work merge-file` command names, and whether a line's driver is
-// configured at all.
 type Driven { lines []work.MergeLine, classOf Map[string, string] }
 
-// drivers is the Driven of a checkout's files: the lines of its
-// .gitattributes and .git/info/attributes, and for each driver its
-// configuration names (.git/config/merge.NAME.driver), the word after %P
-// in the command, when the command is work's merge-file.
 func drivers(files Map[string, string]) Driven {
 	let lines = work.MergeLines(maps.GetOr(files, ".gitattributes", "") + "\n" + maps.GetOr(files, ".git/info/attributes", ""))
 	let mut classOf = Map[string, string]{}
@@ -386,10 +333,6 @@ func drivers(files Map[string, string]) Driven {
 	Driven{lines: lines, classOf: classOf}
 }
 
-// drivenClass is the class Git's driver merges path by: the last line
-// that takes path names the driver (as Git reads attributes), and a
-// driver with no configuration, or one that is not merge-file, is none
-// (Git's line merge).
 func drivenClass(d Driven, path string) Option[classes.Class] {
 	let mut driver = ""
 	for l in d.lines {
@@ -405,11 +348,6 @@ func drivenClass(d Driven, path string) Option[classes.Class] {
 	}
 }
 
-// threeWay is the merge of two trees against their base, file by file: a
-// side that left a file as the base had it takes the other side's; two
-// sides that changed it alike agree; a file both changed apart merges by
-// the class its driver names (d), when it has one; else the file
-// conflicts.
 func threeWay(base Map[string, string], ours Map[string, string], theirs Map[string, string], d Driven) Map[string, string] fails work.Conflicted {
 	let mut paths = Map[string, bool]{}
 	for p, _ in base {
@@ -459,8 +397,6 @@ func threeWay(base Map[string, string], ours Map[string, string], theirs Map[str
 	out
 }
 
-// mergeBase is a common ancestor of ours and theirs that no other common
-// ancestor descends from ("" when they share none).
 func mergeBase(s Store, ours string, theirs string) string {
 	let common = slices.Filter(ancestors(s, theirs), func(c string) bool { reaches(s, ours, c) })
 	for c in common {
@@ -472,7 +408,6 @@ func mergeBase(s Store, ours string, theirs string) string {
 	""
 }
 
-// ancestors is commit and every commit it reaches.
 func ancestors(s Store, commit string) []string {
 	let mut out = []string{commit}
 	match s.commits.Get(commit) {
@@ -489,7 +424,6 @@ func ancestors(s Store, commit string) []string {
 	out
 }
 
-// same reports whether two file maps are equal.
 func same(a Map[string, string], b Map[string, string]) bool {
 	if len(a) != len(b) {
 		return false
@@ -502,7 +436,6 @@ func same(a Map[string, string], b Map[string, string]) bool {
 	true
 }
 
-// reaches reports whether ancestor is commit or one of its ancestors.
 func reaches(s Store, commit string, ancestor string) bool {
 	if commit == ancestor {
 		return true
@@ -522,7 +455,6 @@ func reaches(s Store, commit string, ancestor string) bool {
 
 func known(s Store, id string) bool { s.commits.Get(id) != None || s.trees.Get(id) != None }
 
-// treeOf is the files of commit's tree ("" is the empty tree).
 func treeOf(v Vcs, root string, commit string) Map[string, string] fails work.VcsFailed {
 	if commit == "" {
 		return Map[string, string]{}
@@ -536,9 +468,6 @@ func treeOf(v Vcs, root string, commit string) Map[string, string] fails work.Vc
 	}
 }
 
-// checkOut makes the working files of root files and its index index:
-// each file that differs is written, each one that is gone removed; the
-// ignored files stay.
 func checkOut(v Vcs, root string, files Map[string, string], index Map[string, string]) fails work.VcsFailed {
 	let have = try checkout(v, root)
 	for path, _ in have {
@@ -562,7 +491,6 @@ func checkOut(v Vcs, root string, files Map[string, string], index Map[string, s
 	v.store.Set(Store{..s, indexWrites: s.indexWrites + 1})
 }
 
-// IndexWrites is the number of index writes the store has seen.
 func IndexWrites(v Vcs) int { v.store.Get().indexWrites }
 
 func Configure(v Vcs, root string, key string, value string) fails work.VcsFailed {
@@ -572,11 +500,8 @@ func Configure(v Vcs, root string, key string, value string) fails work.VcsFaile
 
 func Setting(v Vcs, root string, key string) string fails work.VcsFailed { maps.GetOr(try checkout(v, root), ".git/config/"+key, "") }
 
-// OwnSetting is Setting: the model has no user's or system's file, so
-// every value is the checkout's own.
 func OwnSetting(v Vcs, root string, key string) string fails work.VcsFailed { try Setting(v, root, key) }
 
-// notesFolder holds a checkout's notes, one file per commit.
 let notesFolder = ".git/notes/work/"
 
 func TreeOf(v Vcs, root string, commit string) string fails work.NoRevision | work.VcsFailed {
@@ -599,8 +524,6 @@ func SetNote(v Vcs, root string, commit string, text string) fails work.VcsFaile
 	let _ = Write(v.trees, root, notesFolder+commit, text)
 }
 
-// Touch gives n index entries of the checkout at root a stale stat, as
-// a copy made file by file or a touch of a file does.
 func Touch(v Vcs, root string, n int) {
 	let s = v.store.Get()
 	let mut stale = s.stale
@@ -608,7 +531,6 @@ func Touch(v Vcs, root string, n int) {
 	v.store.Set(Store{..s, stale: stale})
 }
 
-// StatDirty is the count Touch left (0 for a checkout never touched).
 func StatDirty(v Vcs, root string) int fails work.VcsFailed {
 	let _ = try checkout(v, root)
 	maps.GetOr(v.store.Get().stale, root, 0)
@@ -619,7 +541,6 @@ func Refresh(v Vcs, root string) fails work.VcsFailed {
 	Touch(v, root, 0)
 }
 
-// stored is the id of the tree of files in the store, which keeps it once.
 func stored(v Vcs, files Map[string, string]) string {
 	let mut key = ""
 	for path in slices.Sorted(maps.Keys(files)) {
@@ -640,7 +561,6 @@ func stored(v Vcs, files Map[string, string]) string {
 	}
 }
 
-// committed stores c under a new id that starts with prefix.
 func committed(v Vcs, prefix string, c Node) string {
 	let s = v.store.Get()
 	let id = "\(prefix)\(s.next)"
@@ -652,8 +572,6 @@ func committed(v Vcs, prefix string, c Node) string {
 	id
 }
 
-// Working is the working files of a checkout's files: every file outside
-// .git/ that .gitignore does not name.
 func Working(files Map[string, string]) Map[string, string] {
 	let mut out = Map[string, string]{}
 	for path, text in files {
@@ -664,8 +582,6 @@ func Working(files Map[string, string]) Map[string, string] {
 	out
 }
 
-// ignored reports whether the checkout's .gitignore names path or a
-// folder above it.
 func ignored(files Map[string, string], path string) bool {
 	for line in strings.Split(maps.GetOr(files, ".gitignore", ""), "\n") {
 		let name = strings.TrimSuffix(strings.TrimSpace(line), "/")
@@ -676,7 +592,6 @@ func ignored(files Map[string, string], path string) bool {
 	false
 }
 
-// indexOf is the index of a checkout's files.
 func indexOf(files Map[string, string]) Map[string, string] {
 	let mut out = Map[string, string]{}
 	for path, text in files {
@@ -687,7 +602,6 @@ func indexOf(files Map[string, string]) Map[string, string] {
 	out
 }
 
-// checkout is the files of the checkout at root.
 func checkout(v Vcs, root string) Map[string, string] fails work.VcsFailed {
 	v.calls.Update(func(n int) int { n + 1 })
 	if !v.trees.Has(root) {
@@ -709,8 +623,6 @@ func at(v Vcs, root string, path string) string fails work.VcsFailed {
 	}
 }
 
-// Repo plants a checkout at root on branch with the files, committed as
-// commit.
 func Repo(v Vcs, root string, branch string, files Map[string, string], commit string) {
 	let mut all = Map[string, string]{}
 	for path, text in files {
@@ -721,9 +633,6 @@ func Repo(v Vcs, root string, branch string, files Map[string, string], commit s
 	let _ = Commit(v, root, commit)
 }
 
-// Commit commits every working file of the checkout at root as commit,
-// on top of its head, and moves its branch there. It is false when no
-// checkout is at root.
 func Commit(v Vcs, root string, commit string) bool {
 	let files = checkout(v, root) catch {
 	case work.VcsFailed:
@@ -754,9 +663,6 @@ func Commit(v Vcs, root string, commit string) bool {
 	Write(v.trees, root, ".git/HEAD", commit)
 }
 
-// Land makes the parent's branch of the checkout at root's name hold its
-// head, as a push of its branch does. It is false when there is no head
-// or no branch.
 func Land(v Vcs, root string, parent string) bool {
 	let files = Files(v.trees, root)
 	match (files.Get(".git/HEAD"), files.Get(".git/branch")) {
@@ -767,8 +673,6 @@ func Land(v Vcs, root string, parent string) bool {
 	}
 }
 
-// BranchAtHeadWritesNoIndex: a new workspace that starts at its base's
-// head makes its branch by ref writes alone: no index is written.
 law BranchAtHeadWritesNoIndex(tree Map[string, string]) {
 	let w = worldWith(true, tree, "", "")
 	let before = IndexWrites(w.vcs)
@@ -779,8 +683,6 @@ law BranchAtHeadWritesNoIndex(tree Map[string, string]) {
 	IndexWrites(w.vcs) == before
 }
 
-// InitRefreshesTheIndex: init leaves the base's index with no stale
-// stat, so the clones made after it start fresh.
 law InitRefreshesTheIndex(n int) {
 	let w = world(true)
 	Touch(w.vcs, theBase, (n%5+5)%5+1)
@@ -795,12 +697,8 @@ law InitRefreshesTheIndex(n int) {
 	left == 0
 }
 
-// Calls is the number of checkout reads the Vcs has made: one for each
-// call of it (a Merge or a Push reads two).
 func Calls(v Vcs) int { v.calls.Get() }
 
-// OriginHead names, in a memory checkout, the branch its origin's HEAD
-// points to (the memory checkout keeps no symbolic ref): a branch name.
 let OriginHead = ".git/origin-head"
 
 func TipOf(v Vcs, root string) work.Tip fails work.VcsFailed {
@@ -809,8 +707,6 @@ func TipOf(v Vcs, root string) work.Tip fails work.VcsFailed {
 	work.Tip{Commit: head, Branch: maps.GetOr(files, ".git/branch", ""), Time: maps.GetOr(v.store.Get().times, head, int64(0))}
 }
 
-// Default: the branch OriginHead names when the checkout has it, else its
-// own branch; no object folder (the store is every checkout's).
 func Default(v Vcs, parent string) work.Located fails work.VcsFailed {
 	let files = try checkout(v, parent)
 	let mut ref = ""
@@ -846,14 +742,12 @@ func Unpicked(v Vcs, root string, objects string, base string, head string) int 
 	len(slices.Filter(only(s, ours, theirs), func(c string) bool { landed.Get(patchOf(s, c)) == None }))
 }
 
-// commitIn fails unless the store has commit.
 func commitIn(s Store, root string, commit string) fails work.VcsFailed {
 	if s.commits.Get(commit) == None {
 		return work.VcsFailed{Reason: "\(root): no commit \(commit)"}
 	}
 }
 
-// only is the commits of a that b lacks, merges left out.
 func only(s Store, a []string, b []string) []string {
 	slices.Filter(a, func(c string) bool {
 		let merge = match s.commits.Get(c) {
@@ -866,9 +760,6 @@ func only(s Store, a []string, b []string) []string {
 	})
 }
 
-// patchOf is a commit's change against its first parent, as text: each
-// path whose text differs, with its text before and after (a quoted
-// "absent" for a path one side lacks), as Git's patch id compares.
 func patchOf(s Store, commit string) string {
 	match s.commits.Get(commit) {
 	case Some[Node] as n:

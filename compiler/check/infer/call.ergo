@@ -1,43 +1,21 @@
-// The inference of one call, after the Go checker's callGeneric (call.go):
-// the typed arguments unify in source order, then a parameter that only
-// literals bind takes their common default (196u rule 6), then a row
-// parameter nothing bound is the empty row.
-
 import compiler/check/store
 import dense
 
-// Arg is what inference reads of one argument: its type, or a literal's
-// default type (a literal binds a parameter only when no typed argument
-// does), or nothing known (the call is not inferred).
 type Arg = Typed | Literal | Unknown
 
-// Typed is an argument of a known type.
 type Typed { T dense.ID[store.TKey] }
 
-// Literal is a constant literal argument and its default type.
 type Literal { Default dense.ID[store.TKey] }
 
-// Unknown is an argument whose type inference cannot read.
 type Unknown {}
 
-// Callee is a generic function as a call sees it: its parameter types in
-// the caller's pool with its type parameters renamed to Base, Base+1, …,
-// and whether each type parameter is a row parameter.
 type Callee { Params []dense.ID[store.TKey], Rows []bool, Base int }
 
-// Infer is the type arguments of a call to callee with the written type
-// arguments explicit (a prefix of the callee's) and the arguments args, one
-// per parameter, or none when the call is not inferred: an argument does
-// not match, an unknown argument, two literals with different defaults
-// for one parameter, or a type parameter nothing binds. The frame is
-// begun on f and cut before Infer returns.
 func Infer(s mut store.Store, f mut Frame, u Unions, callee Callee, explicit []dense.ID[store.TKey], args []Arg) Option[[]dense.ID[store.TKey]] {
 	let (got, _) = InferAt(s, f, u, callee, explicit, args)
 	got
 }
 
-// InferAt also returns the first unbound slot when argument matching
-// succeeded but could not bind all the type parameters; -1 otherwise.
 func InferAt(s mut store.Store, f mut Frame, u Unions, callee Callee, explicit []dense.ID[store.TKey], args []Arg) (Option[[]dense.ID[store.TKey]], int) {
 	if len(args) != len(callee.Params) || len(explicit) > len(callee.Rows) {
 		return (None, -1)
@@ -49,10 +27,6 @@ func InferAt(s mut store.Store, f mut Frame, u Unions, callee Callee, explicit [
 	(out, unbound)
 }
 
-// InferRecoversBindings: arguments made by substituting bindings into the
-// callee's parameter types infer those bindings, T and U always, F when a
-// parameter names it (else the empty row), whatever the caller's own
-// parameter count; and the frame is cut after (C0/plan.md §2.6).
 law InferRecoversBindings(picks []int) {
 	let mut s = store.New("p", []string{})
 	let mut f = NewFrame()
@@ -76,7 +50,6 @@ func at(xs []int, i int) int {
 	if r < 0 { r + 1000003 } else { r }
 }
 
-// form is a parameter type over T (slot 0), U (slot 1) and F (slot 2).
 func form(s mut store.Store, c Call, k int) dense.ID[store.TKey] {
 	let t = Param(s, c, 0)
 	let u = Param(s, c, 1)
@@ -96,7 +69,6 @@ func form(s mut store.Store, c Call, k int) dense.ID[store.TKey] {
 	} else if k8 == 5 {
 		store.TSig(s, []dense.ID[store.TKey]{store.TOwn(s, t)}, u, store.TRow(s, []dense.ID[store.TKey]{f}), none)
 	} else if k8 == 6 {
-		// F beside a fixed element: F binds to what the argument adds.
 		store.TSig(s, []dense.ID[store.TKey]{}, t, store.TRow(s, []dense.ID[store.TKey]{f, store.TBasic(s, 40)}), none)
 	} else if k8 == 7 {
 		store.TInstance(s, store.XRef{Import: uint32(0), Decl: uint32(7)}, []dense.ID[store.TKey]{t, store.TRow(s, []dense.ID[store.TKey]{f})})
@@ -105,7 +77,6 @@ func form(s mut store.Store, c Call, k int) dense.ID[store.TKey] {
 	}
 }
 
-// leaf is a closed type, or the caller's own first parameter.
 func leaf(s mut store.Store, k int) dense.ID[store.TKey] {
 	let k6 = k % 6
 	if k6 == 0 {
@@ -123,7 +94,6 @@ func leaf(s mut store.Store, k int) dense.ID[store.TKey] {
 	}
 }
 
-// row is a closed row of stand-in error types (never the fixed one, 40).
 func row(s mut store.Store, k int) dense.ID[store.TKey] {
 	let mut es = []dense.ID[store.TKey]{store.TBasic(s, 30+k%3)}
 	if k%2 == 1 {
@@ -132,9 +102,6 @@ func row(s mut store.Store, k int) dense.ID[store.TKey] {
 	store.TRow(s, es)
 }
 
-// Case is a callee of two parameters, the second always a tuple of T and
-// U so both are bound, and the bindings an argument of each was made
-// with.
 type Case { callee Callee, args []Arg, t dense.ID[store.TKey], u dense.ID[store.TKey], f dense.ID[store.TKey], rowed bool }
 
 func caseOf(s mut store.Store, f mut Frame, picks []int) Case {
@@ -152,14 +119,11 @@ func caseOf(s mut store.Store, f mut Frame, picks []int) Case {
 	}
 	subst = subst.Append(bt).Append(bu).Append(bf)
 	let rowed = at(picks, 1)%9 >= 5
-	// A row binding substitutes as an element of the row it stands in: the
-	// argument's row is the binding's elements, so flatten them.
 	let a0 = flatten(s, store.TSubst(s, p0, subst))
 	let a1 = store.TSubst(s, p1, subst)
 	Case{callee: Callee{Params: []dense.ID[store.TKey]{p0, p1}, Rows: []bool{false, false, true}, Base: base}, args: []Arg{Typed{T: a0}, Typed{T: a1}}, t: bt, u: bu, f: bf, rowed: rowed}
 }
 
-// flatten is t with each row's row elements spliced into it.
 func flatten(s mut store.Store, t dense.ID[store.TKey]) dense.ID[store.TKey] {
 	let k = store.KindOfType(*s, t)
 	if k == store.KBasic || k == store.KNamed || k == store.KParam || k == store.KForeign {
@@ -185,7 +149,6 @@ func flatten(s mut store.Store, t dense.ID[store.TKey]) dense.ID[store.TKey] {
 	rebuild(s, t, ts)
 }
 
-// rebuild is a type of t's kind over the operands ts.
 func rebuild(s mut store.Store, t dense.ID[store.TKey], ts []dense.ID[store.TKey]) dense.ID[store.TKey] {
 	let k = store.KindOfType(*s, t)
 	if k == store.KSlice {
@@ -208,11 +171,6 @@ func rebuild(s mut store.Store, t dense.ID[store.TKey], ts []dense.ID[store.TKey
 	}
 }
 
-// InferRejectsMismatches: a call infers nothing when an argument has
-// another shape than its parameter (a tuple of another length; a pointer
-// where the parameter is a slice), when an argument conflicts with what an
-// earlier one bound, or when a type parameter no argument names stays
-// unbound.
 law InferRejectsMismatches(picks []int) {
 	let mut s = store.New("p", []string{})
 	let mut f = NewFrame()
@@ -242,9 +200,6 @@ func isNone[T](o Option[T]) bool {
 	}
 }
 
-// InferStepsPerCallAreConstant: inferring n calls and 2n calls of one
-// callee takes twice the steps (the counted guard of C0/plan.md §2.6:
-// no call's work grows with the calls before it).
 law InferStepsPerCallAreConstant(picks []int, n int) {
 	let m = 1 + at([]int{n}, 0)%16
 	let mut s = store.New("p", []string{})
@@ -279,16 +234,10 @@ func inferIn(s mut store.Store, f mut Frame, u Unions, c Call, callee Callee, ex
 	Finish(s, f, c, callee.Params, args, all, unbound)
 }
 
-// Argument unifies a typed argument in source order. A fully written
-// instantiation, or a parameter with no variables of this call, needs
-// assignment only and binds nothing.
 func Argument(s mut store.Store, f mut Frame, u Unions, c Call, param dense.ID[store.TKey], arg dense.ID[store.TKey], all bool) bool {
 	all || !mentions(*s, *f, c, param) || Unify(s, f, u, c, param, arg)
 }
 
-// Expected is the instantiated parameter type when its type arguments
-// are all known at this argument's turn. The caller's own variables stay
-// intact: they are below the slots of this call.
 func Expected(s mut store.Store, f Frame, c Call, param dense.ID[store.TKey]) Option[dense.ID[store.TKey]] {
 	if !mentions(*s, f, c, param) {
 		return Some{Value: param}
@@ -311,12 +260,8 @@ func Expected(s mut store.Store, f Frame, c Call, param dense.ID[store.TKey]) Op
 	Some{Value: store.TSubst(s, param, bindings)}
 }
 
-// Finish applies the deferred literal defaults after the typed arguments,
-// then reads the type arguments (unbound row variables are empty).
 func Finish(s mut store.Store, f mut Frame, c Call, params []dense.ID[store.TKey], args []Arg, all bool, unbound mut int) Option[[]dense.ID[store.TKey]] {
 	if !all {
-		// A parameter that only literals bind takes their common default;
-		// two different defaults name no type (S108).
 		for i, a in args {
 			match a {
 			case Literal as l:
@@ -327,7 +272,6 @@ func Finish(s mut store.Store, f mut Frame, c Call, params []dense.ID[store.TKey
 				match Binding(*f, c, k) {
 				case None:
 					Bind(f, c, k, l.Default)
-					// A default, not a unification: a later literal compares.
 					f.slots[c.at+k].joined = true
 				case Some{Value: b}:
 					if f.slots[c.at+k].joined && b != l.Default {
@@ -345,7 +289,6 @@ func Finish(s mut store.Store, f mut Frame, c Call, params []dense.ID[store.TKey
 			targs = targs.Append(b)
 		case None:
 			if !f.slots[c.at+i].row {
-				// Outside the inferred subset: write the type arguments.
 				*unbound = i
 				return None
 			}

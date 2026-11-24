@@ -1,32 +1,15 @@
-// work plugin-test (SEMWS §2.13, WG3a): the laws of the three contracts
-// as the admission test of a plugin, run against the child process on
-// the base's own files and on edits made from them. A plugin that fails
-// a law is refused with the law's name, the file and why.
-
 import filepath
 import maps
 import slices
 import strings
 import utf8
 
-// PluginTestOptions: -files lists the patterns of the files to read
-// (comma-separated, as a [[class]] matches; the language's files when the
-// command is a [language.NAME], else every file), -max the most files
-// read (200), -seed picks the edits.
 type PluginTestOptions { Files Option[string], Max Option[int], Seed Option[int] }
 
-// PluginAdmitted is a plugin that held every law it was asked: its
-// level (1: a Splitter; 2: an Indexer or a Checker too), the files it
-// read, those it could not parse, and the laws that ran.
 type PluginAdmitted { Command string, Level int, Files int, Unreadable int, Laws []string }
 
-// PluginRefused is a plugin that broke a law (or gave no answer, law
-// "Answers"): its name, the file and why.
 type PluginRefused { Command string, Law string, File string, Why string }
 
-// PluginTest runs the admission test of the plugin command (or of the
-// [language.NAME] that command names, whose command runs only once work
-// trust allowed it).
 func PluginTest(t Tool, command string, o PluginTestOptions) PluginAdmitted fails NoBase | BadConfig | Untrusted | VcsFailed | PluginRefused {
 	let c = try config(t)
 	let mut run = command
@@ -92,11 +75,6 @@ func PluginTest(t Tool, command string, o PluginTestOptions) PluginAdmitted fail
 	PluginAdmitted{Command: run, Level: level, Files: len(files), Unreadable: unreadable, Laws: laws}
 }
 
-// sample is the base's files that match one of patterns (every file
-// when there are none), at most max of them, spread over the sorted list.
-// It lists the working files by name (Vcs.Listed: no file is hashed) and
-// reads only those it keeps; a file it cannot read, or that is not UTF-8
-// (the protocol's JSON cannot carry it), is left.
 func sample(t Tool, patterns []string, max int) Map[string, string] fails VcsFailed {
 	let mut paths = []string{}
 	for path in try t.vcs.Listed(t.base) {
@@ -128,11 +106,8 @@ func layerOf(files Map[string, string]) []FileEdit {
 	out
 }
 
-// refused is the refusal of p by law at file.
 func refused(p Plugin, rule string, file string, why string) PluginRefused { PluginRefused{Command: p.command, Law: rule, File: file, Why: why} }
 
-// asked is the answers of p to requests, refused by law Answers when it
-// gave none or answered one with Unanswered.
 func asked(p Plugin, file string, requests []Request) []Answer fails PluginRefused {
 	let answers = Ask(p, requests) catch {
 	case Unanswered as u:
@@ -148,13 +123,8 @@ func asked(p Plugin, file string, requests []Request) []Answer fails PluginRefus
 	answers
 }
 
-// Batch is how many files plugin-test asks a plugin about in one run.
 let Batch = 256
 
-// splits holds the Splitter's laws on the files at paths, in two runs of
-// the plugin: the units of each file, then of each edited file. It is the
-// number of files the plugin cannot parse (Unreadable, which is no
-// refusal); the file of number i takes the edit of seed+i.
 func splits(p Plugin, files Map[string, string], paths []string, seed int) int fails PluginRefused {
 	let mut asks = []Request{}
 	for path in paths {
@@ -218,8 +188,6 @@ func joined(units []Unit) int {
 	n
 }
 
-// spaceEdit is the edit that adds a space after a space inside a unit
-// (picked by seed): a change no language reads as another unit.
 func spaceEdit(units []Unit, seed int) Edit {
 	let mut start = 0
 	let mut spots = []int{}
@@ -237,7 +205,6 @@ func spaceEdit(units []Unit, seed int) Edit {
 	Edit{At: spots[((seed%len(spots))+len(spots))%len(spots)], Cut: 0, Insert: " "}
 }
 
-// indexes holds the Indexer's laws on the snapshot of the files read.
 func indexes(p Plugin, snap Snapshot, files Map[string, string], comment string) []string fails PluginRefused {
 	let paths = slices.Sorted(maps.Keys(files))
 	let head = Commented(snap, 0, comment)
@@ -264,8 +231,6 @@ func indexes(p Plugin, snap Snapshot, files Map[string, string], comment string)
 	[]string{"ChangesOfSameIsEmpty", "CommentEditIsNoChange"}
 }
 
-// checks holds the Checker's laws: the same check again, and a layer
-// that writes the files as they are, give the first diagnostics.
 func checks(p Plugin, snap Snapshot, files Map[string, string], first []Diagnostic) []string fails PluginRefused {
 	let answers = try asked(p, "", []Request{CheckOf{Base: snap, Layer: []FileEdit{}}, CheckOf{Base: snap, Layer: layerOf(files)}})
 	for i, rule in []string{"CheckIsPure", "EmptyLayerIsTheBase"} {

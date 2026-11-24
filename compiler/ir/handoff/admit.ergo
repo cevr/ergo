@@ -1,12 +1,7 @@
 import compiler/ir
 
-// Target is the package and compile tuple independent of the image.
-// Profile must include every output-affecting flag choice. A consumer
-// must support this tuple itself before it invokes Admit.
 type Target { Path string, GOOS string, GOARCH string, Pin string, Profile string }
 
-// Import is the identity independently observed from a compiled archive.
-// Fingerprint is the eight raw export bytes, not a hex string.
 type Import { Path string, Name string, HasInit bool, Fingerprint string }
 
 type Expect { Target Target, Imports []Import }
@@ -20,9 +15,6 @@ func target(p Image) Target {
 		GOARCH: name(p, ir.HPackage, 0, 3), Pin: name(p, ir.HPackage, 0, 4), Profile: name(p, ir.HPackage, 0, 5)}
 }
 
-// Admit matches a structurally checked image to the actual compile
-// action and ordered import closure before any compiler output is made.
-// Do not derive want from the file itself: use toolchain and archive inputs.
 func Admit(p Image, want Expect) fails WrongTarget | StaleImport {
 	let got = target(p)
 	if got != want.Target {

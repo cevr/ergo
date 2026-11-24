@@ -11,9 +11,6 @@ type aggregate {
 	values []dense.ID[syntax.Node],
 }
 
-// aggregateLiteral resolves the literal's operands in source order. A
-// new slice has no seeded capacity in an immutable binding or tail; an
-// ordinary record with every field set has no default or slot adapter.
 func aggregateLiteral(st fnb, x dense.ID[syntax.Node], cl syntax.CompositeLit) aggregate fails Unported {
 	let t = try typeOf(st, x, "CompositeLit")
 	let gt = shapeGo(st, t)
@@ -50,8 +47,6 @@ func aggregateLiteral(st fnb, x dense.ID[syntax.Node], cl syntax.CompositeLit) a
 	let n = syntax.Len(cl.Elts)
 	match dense.Unpack(cl.Base) {
 	case Some{Value: base}:
-		// Keep the original basic-record update. For a reference-bearing
-		// base the Go value rules decide which paths to copy or transfer.
 		if plainRecord(st, t) < 0 {
 			return stop("record update of a non-basic shape")
 		}
@@ -127,13 +122,11 @@ func emitAggregate(st fnb, b mut ir.Builder, x dense.ID[syntax.Node], cl syntax.
 	try ir.Row(b, ir.KindCode(ir.TExpr, "lit"), at, []uint32{ir.Text(b, a.typ), ir.List(b, elems), ir.List(b, keyIDs)})
 }
 
-// field selects a checked field, not a method value or a package member.
 func field(st fnb, x dense.ID[syntax.Node], se syntax.SelectorExpr) string fails Unported {
 	let t = try typeOf(st, se.X, "selector operand")
 	if ordinaryRecord(st, t) < 0 {
 		match importedFields(st, t) {
 		case Some{Value: fields}:
-			// The selector's type is checked in the consumer's pool.
 			let name = nameText(st.p, se.Sel)
 			let i = fieldIndex(fields, name)
 			if i < 0 || fields[i].T != (try typeOf(st, x, "SelectorExpr")) {
@@ -147,9 +140,6 @@ func field(st fnb, x dense.ID[syntax.Node], se syntax.SelectorExpr) string fails
 	try fieldOn(st, x, se, t)
 }
 
-// fieldOn also serves a place whose caller has checked and peeled one
-// borrow marker. It only resolves the member; it does not admit the place
-// or say how to read or write it.
 func fieldOn(st fnb, x dense.ID[syntax.Node], se syntax.SelectorExpr, recordType dense.ID[store.TKey]) string fails Unported {
 	let r = ordinaryRecord(st, recordType)
 	if r < 0 || shapeGo(st, recordType) == "" {
@@ -165,8 +155,6 @@ func fieldOn(st fnb, x dense.ID[syntax.Node], se syntax.SelectorExpr, recordType
 	name
 }
 
-// readPlace admits immutable local roots and nested record fields, never
-// a borrow, computed receiver or a place passed to an operation that writes.
 func readPlace(st fnb, x dense.ID[syntax.Node]) fails Unported {
 	match syntax.ViewOf(st.p.Tree, x) {
 	case syntax.Name:
@@ -181,8 +169,6 @@ func readPlace(st fnb, x dense.ID[syntax.Node]) fails Unported {
 	}
 }
 
-// sliceIndex admits Go's checked read. This straight-line profile has
-// no dominating comparisons from which the oracle can prove bounds.
 func sliceIndex(st fnb, x dense.ID[syntax.Node], ie syntax.IndexExpr) dense.ID[syntax.Node] fails Unported {
 	let t = try typeOf(st, ie.X, "index operand")
 	if store.KindOfType(st.s, t) != store.KSlice || shapeGo(st, t) == "" || syntax.Len(ie.Indices) != 1 {

@@ -3,10 +3,6 @@ import compiler/check/load
 import compiler/check/store
 import compiler/lower
 
-// callOrder walks the exact import graph once. Ready imports are visited
-// first, with input-ordered roots and edges. Cycles and packages transitively
-// blocked by a cycle are typed in input order without importing or publishing
-// facts. Missing or ambiguous imports do not supply edges or summaries.
 type CallOrder { Units []int, Ready int }
 
 func orderCalls(p load.Program, exact Map[string, int]) CallOrder {
@@ -55,8 +51,6 @@ func orderCalls(p load.Program, exact Map[string, int]) CallOrder {
 	CallOrder{Units: order, Ready: ready}
 }
 
-// directCallFacts pairs facts with the same direct deps TypeAt put in k.
-// An exact loaded slot is the only source of a summary, never an iface.
 func directCallFacts(deps []expr.Dep, exact Map[string, int], summaries []Option[lower.CallFacts]) []lower.ImportCallFacts {
 	let mut out = []lower.ImportCallFacts{}
 	for d in deps {

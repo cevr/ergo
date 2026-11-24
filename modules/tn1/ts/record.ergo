@@ -1,38 +1,7 @@
-// FromSource: the feature record of a TypeScript file, by the record's
-// rules (modules/tn1/record.ergo) stated over tokens:
-//
-//   - A line's kind: Code when it holds a byte outside comments that is
-//     not a space; else Blank with no comment byte; else DocComment when a
-//     /** comment on it is followed by a token that is not ), ] or }
-//     (TypeScript attaches it to what follows); else Directive when a
-//     comment on it is a tool's (directives); else CommentOnly.
-//   - Depth: the braces open at the line's first byte (a template's ${
-//     counts), as the brace before it is closed.
-//   - Starts: function (function, =>), type (class, interface, enum, and
-//     type before a name), branch (if, switch), loop (for, while, do),
-//     handler (catch, or a call of a name catchX), return, call (a name
-//     before "(" that is not a control word, nor a declared name: one
-//     after function, or one whose list a { or a : follows), assignment (const, let,
-//     var, an assignment operator), test (a call of test, it or describe).
-//   - Code words: the words of the bytes outside comments and literals,
-//     with every name an import binds blanked (Effect, Layer and Schema
-//     would fill the sketch on most lines), and each start's neutral word.
-//   - Nodes: the module; each top-level statement (Statements) as a
-//     function, a type, a test or the module's own; each catch block.
-
 import ergo.dev/tn1
 import slices
 import strings
 
-// directives are the openings of a tool's directive comment, read after
-// its // or /* and any JSDoc gutter: effect-oxlint's list
-// (src/rules/_comment-directives.ts: suppressions, type-check and Effect
-// switches, references, bundler annotations, pragmas, formatter and
-// coverage ignores, a licence, nosemgrep, a source map URL; LANDMINES
-// 4.4), and the openings only TN1 reads (an eslint configuration
-// comment, biome-ignore, ergo-lint-, traits-ignore). The vector
-// src/directives.ts.txt holds them. A comment that only names one later
-// in its prose is prose.
 let directives = []string{
 	"oxlint-disable", "oxlint-enable", "eslint-disable", "eslint-enable", "eslint ",
 	"@effect-diagnostics", "@ts-expect-error", "@ts-ignore", "@ts-nocheck", "@ts-check",
@@ -45,7 +14,6 @@ let directives = []string{
 	"biome-ignore", "ergo-lint-", "traits-ignore",
 }
 
-// control reports a word before "(" that is not a call.
 func control(s string) bool {
 	match s {
 	case "if", "for", "while", "switch", "catch", "function", "return", "typeof", "void", "delete", "await", "yield", "in", "of", "instanceof", "as", "satisfies", "keyof":
@@ -55,7 +23,6 @@ func control(s string) bool {
 	}
 }
 
-// assign reports an assignment operator.
 func assign(s string) bool {
 	match s {
 	case "=", "+=", "-=", "*=", "/=", "%=", "**=", "<<=", ">>=", ">>>=", "&=", "|=", "^=", "&&=", "||=", "??=":
@@ -65,12 +32,8 @@ func assign(s string) bool {
 	}
 }
 
-// neutral are the start bits' words, in StartNames' order; "" for a
-// start with no word.
 let neutral = []string{"function", "type", "branch", "loop", "handler", "return", "", "", "test"}
 
-// directive reports whether a comment token's text is a tool's: a
-// shebang, or a comment whose body opens with one of directives.
 func directive(text string) bool {
 	if strings.HasPrefix(text, "#!") {
 		return true
@@ -84,7 +47,6 @@ func directive(text string) bool {
 	false
 }
 
-// lineStarts is the offset of each line's first byte.
 func lineStarts(src string) []int {
 	let mut out = []int{0}
 	for i in 0..len(src) {
@@ -98,9 +60,6 @@ func lineStarts(src string) []int {
 	out
 }
 
-// lineFrom is lineOf(starts, p) for a p on line l or after it: a walk
-// forward from l, which costs the lines passed, so a pass over tokens in
-// order costs the file's lines once.
 func lineFrom(starts []int, l int, p int) int {
 	let mut k = l
 	for k+1 < len(starts) && starts[k+1] <= p {
@@ -109,7 +68,6 @@ func lineFrom(starts []int, l int, p int) int {
 	k
 }
 
-// lineOf is the 0-based line of offset p.
 func lineOf(starts []int, p int) int {
 	let mut lo = 0
 	let mut hi = len(starts) - 1
@@ -124,11 +82,8 @@ func lineOf(starts []int, p int) int {
 	lo
 }
 
-// imported is the names the file's import statements bind, and the
-// tokens that are in an import clause.
 type Imports { Names Map[string, bool], Clause []bool }
 
-// binds reports whether an import binds name.
 func binds(imp Imports, name string) bool {
 	match imp.Names.Get(name) {
 	case Some:
@@ -168,9 +123,6 @@ func imports(code []Token) Imports {
 	Imports{Names: names, Clause: clause}
 }
 
-// Scanned is what the record's lines and nodes read of a source: its
-// line starts, its tokens, its code tokens and its imports. It is made
-// once per file.
 type Scanned { Starts []int, Toks []Token, Code []Token, Imp Imports }
 
 func scanOf(src string) Scanned {
@@ -179,25 +131,18 @@ func scanOf(src string) Scanned {
 	Scanned{Starts: lineStarts(src), Toks: toks, Code: code, Imp: imports(code)}
 }
 
-// FromSource is the record of TypeScript source src.
 func FromSource(src string) tn1.Features {
 	let s = scanOf(src)
 	tn1.Features{Version: 2, Language: "ts", Lines: linesOf(src, s), Nodes: nodes(src, s.Starts, s.Code, s.Imp), Packages: []tn1.PackageItem{}, Files: []tn1.FileItem{}}
 }
 
-// Linted is what a lint run reads of a source: the record's lines (the
-// network reads no node) and each line's comment span, from one scan.
 type Linted { Lines []tn1.Line, Spans []Span }
 
-// ForLint is the lines and comment spans of TypeScript source src: the
-// lines FromSource has, without its nodes, and CommentSpans, without a
-// second scan.
 func ForLint(src string) Linted {
 	let s = scanOf(src)
 	Linted{Lines: linesOf(src, s), Spans: spansOf(src, s.Starts, s.Toks)}
 }
 
-// linesOf is the record's lines of src.
 func linesOf(src string, s Scanned) []tn1.Line {
 	let starts = s.Starts
 	let n = len(starts)
@@ -205,7 +150,6 @@ func linesOf(src string, s Scanned) []tn1.Line {
 	let code = s.Code
 	let imp = s.Imp
 
-	// Per byte: in a comment, in a literal, blanked as an imported name.
 	let mut kind = strings.Bytes(strings.Repeat("c", len(src)))
 	for t in toks {
 		let mut mark = byte('c')
@@ -231,8 +175,6 @@ func linesOf(src string, s Scanned) []tn1.Line {
 		}
 	}
 
-	// Doc and directive comments, by line; depth at each line's first
-	// token.
 	let mut doc = []bool{}
 	let mut dir = []bool{}
 	let mut depth = []int{}
@@ -245,7 +187,6 @@ func linesOf(src string, s Scanned) []tn1.Line {
 		deep = deep.Append(false)
 		startBits = startBits.Append(0)
 	}
-	// Tokens come in order, so their lines are found by walking forward.
 	let mut at = 0
 	for ti in 0..len(toks) {
 		let t = toks[ti]
@@ -269,7 +210,6 @@ func linesOf(src string, s Scanned) []tn1.Line {
 		}
 	}
 
-	// Starts.
 	at = 0
 	for j in 0..len(code) {
 		let t = code[j]
@@ -314,9 +254,6 @@ func linesOf(src string, s Scanned) []tn1.Line {
 	let mut lines = slices.WithCapacity[tn1.Line](n)
 	for l in 0..n {
 		let from = starts[l]
-		// A line ends before its newline, the file's last line too: its
-		// newline is no code byte (a file's closing comment, such as a
-		// source map URL, was Code).
 		let to = if l+1 < n { starts[l+1] - 1 } else if strings.HasSuffix(src, "\n") { len(src) - 1 } else { len(src) }
 		let mut comment = strings.NewBuilder()
 		let mut hasCode = false
@@ -359,10 +296,6 @@ func linesOf(src string, s Scanned) []tn1.Line {
 	lines
 }
 
-// CommentSpans is, for each line of src, the bytes of the comments on
-// it, from the first comment byte on the line to the last; From == To at
-// the line's start when it has none. A finding of a local network points
-// at its line's span.
 func CommentSpans(src string) []Span { spansOf(src, lineStarts(src), Scan(src)) }
 
 func spansOf(src string, starts []int, toks []Token) []Span {
@@ -397,9 +330,6 @@ func spansOf(src string, starts []int, toks []Token) []Span {
 	out
 }
 
-// codeSketch is tn1.SketchOf of src[from:to] with every byte outside
-// code (kind not c: a comment, a literal, an imported name) read as a
-// space, without making that text.
 func codeSketch(src string, kind []byte, from int, to int) uint64 {
 	let mut sk = uint64(0)
 	let mut start = -1
@@ -428,7 +358,6 @@ func codeSketch(src string, kind []byte, from int, to int) uint64 {
 	sk
 }
 
-// trimBlank is s without the spaces and tabs at either end.
 func trimBlank(s string) string {
 	let mut a = 0
 	let mut b = len(s)
@@ -441,16 +370,11 @@ func trimBlank(s string) string {
 	strings.Slice(s, a, b)
 }
 
-// signature reports whether the parenthesised list at code[open] is a
-// declaration's (a function's or a method's), not a call's: a { or a :
-// follows it.
 func signature(code []Token, open int) bool {
 	let close = closing(code, open, len(code))
 	close+1 < len(code) && (code[close+1].Text == "{" || code[close+1].Text == ":") && isPunctOrWord(code[close+1])
 }
 
-// attached reports whether the token after the comment toks[i] (comments
-// skipped) exists and is not ), ] or }.
 func attached(toks []Token, i int) bool {
 	for j in i+1..len(toks) {
 		if !IsComment(toks[j]) {

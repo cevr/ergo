@@ -1,12 +1,3 @@
-// Functions on a type (types.md, Methods; 196m): `x.f(a)` calls the
-// package function f, in the package that declares x's type, whose first
-// parameter is x's type (T, *T, or a generic T[A, B] of f's own
-// parameters), and the language's operations (the prelude's builtin.ergo:
-// Append, Get, Put, …) on an unnamed slice or Map, a string or a rune
-// (Methods 7; D-D8). The selector's type is f's signature without its
-// first parameter; a generic f is inferred with x as its first argument
-// (S3d3).
-
 import compiler/check/bind
 import compiler/check/infer
 import compiler/check/store
@@ -15,10 +6,6 @@ import compiler/syntax
 import dense
 import strings
 
-// ownerOf is the package that declares base's type, base a receiver's
-// type with its pointer and marks taken off: -1 for the package itself,
-// a dep's index, or -2 for none. An unnamed slice or Map is the
-// prelude's.
 func ownerOf(s store.Store, k Pkg, base dense.ID[store.TKey]) int {
 	let kind = store.KindOfType(s, base)
 	if kind == store.KNamed {
@@ -32,8 +19,6 @@ func ownerOf(s store.Store, k Pkg, base dense.ID[store.TKey]) int {
 		if int(o.Import) == store.ForeignBit {
 			return if int(o.Decl) < len(k.Foreign) { depOf(k, k.Foreign[int(o.Decl)].Path) } else { -2 }
 		}
-		// An Ergo import's type, generic or not: an XRef into its
-		// interface.
 		return if int(o.Import) <= len(k.Ifaces) { depOf(k, k.Ifaces[int(o.Import)-1].Path) } else { -2 }
 	}
 	if kind == store.KForeign {
@@ -46,9 +31,6 @@ func ownerOf(s store.Store, k Pkg, base dense.ID[store.TKey]) int {
 	-2
 }
 
-// operandBasic is whether t is a basic type the language's operations
-// reach: string or rune (int32), as the Go checker's collFunc reads them
-// (PRIM-4).
 func operandBasic(s store.Store, t dense.ID[store.TKey]) bool {
 	if store.KindOfType(s, t) != store.KBasic {
 		return false
@@ -57,10 +39,6 @@ func operandBasic(s store.Store, t dense.ID[store.TKey]) bool {
 	name == "string" || name == "int32"
 }
 
-// operation is whether f is one of the language's operations: a function
-// of the prelude's file builtin.ergo, the one file the Go checker
-// registers them from (check/collop.go, PRELUDE-ONE-SOURCE). No other
-// function is reached from a slice, a Map, a string or a rune.
 func operation(files []bind.File, f Fn) bool {
 	if f.File >= len(files) {
 		return false
@@ -69,20 +47,11 @@ func operation(files []bind.File, f Fn) bool {
 	name == "builtin.ergo" || strings.HasSuffix(name, "/builtin.ergo")
 }
 
-// receiverBase is t with its marks and one pointer taken off.
 func receiverBase(s store.Store, t dense.ID[store.TKey]) dense.ID[store.TKey] {
 	let u = infer.Unmarked(s, t)
 	if store.KindOfType(s, u) == store.KPointer { store.OperandsOf(s, u)[0] } else { u }
 }
 
-// sameHead is whether the first parameter's base p names base's type:
-// the same named type, the same origin (a generic first parameter's
-// arguments are f's own parameters, which the call binds), or for the
-// prelude's operations the same unnamed form: a slice, a Map, or exactly
-// string or rune. A []byte operation (bs.Text()) is matched as any slice:
-// no []T operation shares its name, so only a program the Go checker
-// refuses (xs.Text() on []int) would tell them apart, and the typer
-// reports no missing function.
 func sameHead(s store.Store, p dense.ID[store.TKey], base dense.ID[store.TKey]) bool {
 	let pk = store.KindOfType(s, p)
 	let bk = store.KindOfType(s, base)
@@ -106,18 +75,12 @@ func sameHead(s store.Store, p dense.ID[store.TKey], base dense.ID[store.TKey]) 
 	pk == store.KSlice || pk == store.KMap
 }
 
-// methodOf is the function name on the type of the receiver xt, with its
-// signature in s's pool; none when the package that declares the type
-// declares no such function, or its signature does not port.
 func methodOf(s mut store.Store, k Pkg, t mut Typer, xt dense.ID[store.TKey], name string) Option[Fn] {
 	let base = receiverBase(*s, xt)
 	let owner = ownerOf(*s, k, base)
 	if owner == -2 {
 		return None
 	}
-	// A slice, Map, string or rune receiver reaches only the language's
-	// operations: the prelude's, or the package's own when it is the
-	// prelude (sameHead reads which).
 	let bk = store.KindOfType(*s, base)
 	let unnamed = bk == store.KSlice || bk == store.KMap || bk == store.KBasic
 	if owner == -1 {
@@ -155,10 +118,6 @@ func methodOf(s mut store.Store, k Pkg, t mut Typer, xt dense.ID[store.TKey], na
 	None
 }
 
-// opTypeAt is the type of the name x, declared at the package node at,
-// when it names an operation type of the package: a capability the
-// function needs, used as the value its operations are called on
-// (Console.Println(s)).
 func opTypeAt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], at dense.ID[store.PNode]) Option[dense.ID[store.TKey]] {
 	let text = types.NameText(k.Parsed[t.file], x)
 	let r = recOf(*s, k, text)
@@ -175,8 +134,6 @@ func opTypeAt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], at
 	}
 }
 
-// opReceiver is the type of x when x names an operation type, of the
-// package or of an import.
 func opReceiver(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) Option[dense.ID[store.TKey]] {
 	let tr = k.Parsed[t.file].Tree
 	match syntax.ViewOf(tr, x) {
@@ -197,16 +154,11 @@ func opReceiver(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) 
 	}
 }
 
-// bare is whether the record name of the package k (in the pool s) has no
-// fields and no bracket parameters: its name is its one value, written
-// bare (Absent, IntT).
 func bare(s store.Store, k Pkg, name string) bool {
 	let r = recOf(s, k, name)
 	r >= 0 && !k.Recs[r].Op && len(k.Recs[r].Fields) == 0 && len(k.Recs[r].Params) == 0
 }
 
-// bareRecord is the type of the name x, declared at the package node at,
-// when it names a record of the package with no fields: the record.
 func bareRecord(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], at dense.ID[store.PNode]) Option[dense.ID[store.TKey]] {
 	let text = types.NameText(k.Parsed[t.file], x)
 	if !bare(*s, k, text) {
@@ -225,8 +177,6 @@ func bareRecord(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], 
 	}
 }
 
-// namesBare is whether x is a name, or an import's selector, of a record
-// with no fields.
 func namesBare(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) bool {
 	let tr = tree(k, t.file)
 	let y = unparen(tr, x)
@@ -245,9 +195,6 @@ func namesBare(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) b
 	}
 }
 
-// importedBare is the type of the selector name sel when it names a
-// record of an import with no fields (ast.IntT): the importer's
-// reference into the import's interface.
 func importedBare(s mut store.Store, k Pkg, t mut Typer, sel dense.ID[syntax.Node]) Option[dense.ID[store.TKey]] {
 	if len(k.Deps) == 0 {
 		return None
@@ -275,8 +222,6 @@ func importedBare(s mut store.Store, k Pkg, t mut Typer, sel dense.ID[syntax.Nod
 	}
 }
 
-// preludeBare is the type of the name x when it names a record of the
-// prelude with no fields (None): the foreign type of the name.
 func preludeBare(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) Option[dense.ID[store.TKey]] {
 	let di = depOf(k, "prelude")
 	if di < 0 {
@@ -290,8 +235,6 @@ func preludeBare(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node])
 	if f >= 0 { some(store.TForeign(s, f)) } else { None }
 }
 
-// preludeOp is the type of the name x when it names an operation type of
-// the prelude (Random): the foreign type of the name.
 func preludeOp(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) Option[dense.ID[store.TKey]] {
 	let di = depOf(k, "prelude")
 	if di < 0 {
@@ -306,9 +249,6 @@ func preludeOp(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) O
 	if f >= 0 { some(store.TForeign(s, f)) } else { None }
 }
 
-// importedOp is the type of the selector name sel when it names an
-// operation type of an import (io.Stdout): the importer's reference into
-// the import's interface.
 func importedOp(s mut store.Store, k Pkg, t mut Typer, sel dense.ID[syntax.Node]) Option[dense.ID[store.TKey]] {
 	if len(k.Deps) == 0 {
 		return None
@@ -341,8 +281,6 @@ func importedOp(s mut store.Store, k Pkg, t mut Typer, sel dense.ID[syntax.Node]
 	}
 }
 
-// fnNamed is the index in k.Fns of the last function named name (the
-// others of the name follow through k.sameName), -1 when none is.
 func fnNamed(s store.Store, k Pkg, name string) int {
 	match store.FindName(s, name) {
 	case Some{Value: n}:
@@ -352,8 +290,6 @@ func fnNamed(s store.Store, k Pkg, name string) int {
 	}
 }
 
-// withoutFirst is the signature sig without its first parameter: the type
-// of a selector that calls a function on a type.
 func withoutFirst(s mut store.Store, sig dense.ID[store.TKey]) dense.ID[store.TKey] {
 	let ops = store.OperandsOf(*s, sig)
 	let n = len(ops)

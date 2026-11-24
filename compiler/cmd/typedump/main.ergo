@@ -1,21 +1,3 @@
-// typedump resolves the types of one package with compiler/check/types
-// and prints them: one line "REC [P,…]" per record with its parameters and
-// one per written field, then the base of each defined type and the
-// signature of each function declaration; with -kinds, the solved kinds
-// of its generic types and functions instead:
-//
-//	typedump [-std DIR] EXT FOREIGN FILE...          "REC.FIELD TYPE", "def NAME TYPE", "func NAME TYPE"
-//	typedump [-std DIR] -kinds EXT FOREIGN FILE...   "NAME KIND,…", "func NAME KIND,…", "cycle LINE:COL INST ARG"
-//
-// -std DIR loads the Ergo packages the files import, transitively
-// (compiler/check/load: the module's folders, its go.mod's local
-// replaces, then DIR/PATH); each import's types are an XRef into its
-// interface (types.Iface), computed in import order. EXT is the kinds of the
-// prelude's generic types and FOREIGN its types and a Go import's ("QUAL
-// NAME ARITY PATH PRINT KEY", PRINT with its spaces as ^;
-// "@pkg NAME PATH QUALIFY", the package's own). The Go
-// side writes both. It is the Ergo side of S3t's type agreement.
-
 import compiler/check/bind
 import compiler/check/load
 import compiler/check/store
@@ -52,7 +34,6 @@ func read(path string) string fails os.Exit needs fs.Files {
 	}
 }
 
-// fieldLines appends "REC.FIELD TYPE" for each written field of list l.
 func fieldLines(s mut store.Store, env types.Env, names types.Names, p syntax.Parsed, rec string, l dense.ID[syntax.Node], out mut []string) {
 	match syntax.ViewOf(p.Tree, l) {
 	case syntax.FieldList as fl:
@@ -113,8 +94,6 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 	let mut pkgPath = "main"
 	for line in strings.Split(try read(args[1]), "\n") {
 		let parts = strings.Fields(line)
-		// "@pkg NAME PATH QUALIFY": the package's name and path, and
-		// whether its types print with its name (the prelude's do not).
 		if len(parts) == 4 && parts[0] == "@pkg" {
 			pkgName = if parts[3] == "1" { parts[1] } else { "" }
 			pkgPath = parts[2]
@@ -159,7 +138,6 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 			out = out.Append("\(name) \(strings.Join(ws, ","))")
 		}
 		let fks = types.SolveFuncKinds(s, parsed, ext2, kinds)
-		// "cycle LINE:COL INST ARG": an instantiation cycle (S108).
 		for cy in types.Cycles(s, parsed, kinds, fks, ext2, table, deps) {
 			let pos = syntax.PositionOf(syntax.LinesOf(srcs[cy.File]), cy.Offset)
 			out = out.Append("cycle \(pos.Line):\(pos.Column) \(cy.Inst) \(cy.Arg)")
@@ -199,7 +177,6 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 		for d in types.Defined(p) {
 			let env = types.NewEnv(s, parsed, p, d.Params, kinds, ext2, table, deps)
 			let names = types.Names{Params: d.Params, Foreign: table, Pkg: pkgName, Deps: deps}
-			// Resolve first: it adds to the pool Text reads.
 			let t = types.Resolve(&s, env, d.Base)
 			out = out.Append("def \(d.Name) \(types.Text(s, names, t))")
 		}
@@ -222,8 +199,6 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 			let env = types.NewEnv(s, parsed, p, f.Params, kinds, ext2, table, deps)
 			let names = types.Names{Params: f.Params, Foreign: table, Pkg: pkgName, Deps: deps}
 			if types.WiredOfType(s, env, fd.Type) {
-				// Not resolved yet: the agreement test skips it, by the
-				// same rule on the Go side.
 				out = out.Append("func \(f.Name) ?")
 				continue
 			}

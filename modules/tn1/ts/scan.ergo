@@ -1,16 +1,6 @@
-// Package ts is the TypeScript host of TN1's feature record: a scanner
-// for TypeScript and JavaScript source, the record it fills
-// (FromSource), and the top-level statements a trait reads as chunks
-// (Chunks). Every rule here is stated over tokens, so another host with a
-// TypeScript lexer (the ESTree extractor of oxlint-plugin-effect) fills
-// the same record; the conformance vectors hold the two equal. JSX is not
-// scanned: a .tsx file's markup reads as code.
-
 import slices
 import strings
 
-// A token's kind. Ident holds names and keywords alike; Literal holds
-// strings, numbers, regular expressions and each piece of a template.
 type Ident {}
 type Punct {}
 type Literal {}
@@ -18,9 +8,6 @@ type LineComment {}
 type BlockComment {}
 type Kind = Ident | Punct | Literal | LineComment | BlockComment
 
-// Token is one token: its kind, its bytes from From to To, its text (for
-// an Ident or a Punct), whether a line break comes before it, and how
-// many braces are open at its start.
 type Token {
 	Kind    Kind,
 	From    int,
@@ -36,8 +23,6 @@ func identByte(c byte) bool { identStart(c) || c >= '0' && c <= '9' }
 
 func digit(c byte) bool { c >= '0' && c <= '9' }
 
-// A byte's class, which the scanner reads from one table: cIdent and
-// cDigit come first, so an identifier byte is a class of at most cDigit.
 let cIdent = byte(0)
 let cDigit = byte(1)
 let cSpace = byte(2)
@@ -88,7 +73,6 @@ func classOf(c byte) byte {
 	cOther
 }
 
-// classes is classOf of each byte.
 let classes = classTable()
 
 func classTable() []byte {
@@ -99,10 +83,8 @@ func classTable() []byte {
 	t
 }
 
-// ClassesAreClassOf: the table is the rule it was built from.
 law ClassesAreClassOf(c byte) { classes[int(c)] == classOf(c) }
 
-// at is src[i], or 0 past its end.
 func at(src string, i int) byte {
 	if i < len(src) {
 		return src[i]
@@ -110,12 +92,6 @@ func at(src string, i int) byte {
 	byte(0)
 }
 
-// punctLen is the length of the punctuator at src[i]: the longest of
-// "...", "===", "!==", "**=", "<<=", "&&=", "||=", "??=", "=>", "==",
-// "!=", "<=", "&&", "||", "??", "?.", "++", "--", "+=", "-=", "*=", "/=",
-// "%=", "&=", "|=", "^=", "**", "<<" that starts there, else 1. A > is
-// always one token, as TypeScript's scanner reads it (its parser joins >>
-// where an expression needs it): Array<Array<X>> closes two type lists.
 func punctLen(src string, i int) int {
 	let c = src[i]
 	let d = at(src, i+1)
@@ -150,8 +126,6 @@ func punctLen(src string, i int) int {
 	1
 }
 
-// regexAfter reports a word after which a slash starts a regular
-// expression.
 func regexAfter(s string) bool {
 	match s {
 	case "return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else", "yield", "await":
@@ -161,9 +135,6 @@ func regexAfter(s string) bool {
 	}
 }
 
-// regexAllowed reports whether a slash after prev starts a regular
-// expression: at the start, after a punctuator other than ) and ], or
-// after one of regexAfter.
 func regexAllowed(toks []Token) bool {
 	if len(toks) == 0 {
 		return true
@@ -179,8 +150,6 @@ func regexAllowed(toks []Token) bool {
 	}
 }
 
-// quoted is the end of the string that opens at i: after its closing
-// quote, or at the end of its line when it has none.
 func quoted(src string, i int) int {
 	let q = src[i]
 	let mut j = i + 1
@@ -203,9 +172,6 @@ func lo(a int, b int) int {
 	b
 }
 
-// templateEnd is the end of the template piece that starts at i (after
-// a backtick or a closing brace): after its closing backtick, or after
-// the ${ that opens a substitution. opens reports which.
 type Piece { End int, Opens bool }
 
 func templateEnd(src string, i int) Piece {
@@ -225,8 +191,6 @@ func templateEnd(src string, i int) Piece {
 	Piece{End: len(src), Opens: false}
 }
 
-// regexEnd is the end of the regular expression that opens at i, flags
-// included; a class [...] may hold a slash.
 func regexEnd(src string, i int) int {
 	let mut j = i + 1
 	let mut class = false
@@ -252,13 +216,8 @@ func regexEnd(src string, i int) int {
 	lo(j, len(src))
 }
 
-// Scan is the tokens of src, comments included, in order.
 func Scan(src string) []Token {
-	// About one token in four bytes: room for that many, so the array
-	// grows once or not at all, as hand Go's make([]T, 0, n).
 	let mut toks = slices.WithCapacity[Token](len(src) / 4)
-	// stack holds one entry per open brace: false for a block or an
-	// object, true for a template substitution.
 	let mut stack = []bool{}
 	let mut i = 0
 	let mut newLine = false
@@ -346,7 +305,6 @@ func Scan(src string) []Token {
 	toks
 }
 
-// IsComment reports a comment token.
 func IsComment(t Token) bool {
 	match t.Kind {
 	case LineComment, BlockComment:
@@ -356,9 +314,6 @@ func IsComment(t Token) bool {
 	}
 }
 
-// Code is the tokens of toks that are not comments. A line break before
-// a comment, or in it, or after a // comment, is a line break before the
-// next token.
 func Code(src string, toks []Token) []Token {
 	let mut out = slices.WithCapacity[Token](len(toks))
 	let mut pending = false

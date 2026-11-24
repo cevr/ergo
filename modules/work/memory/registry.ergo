@@ -1,11 +1,8 @@
 import github.com/cevr/ergo/modules/work/work
 import sync
 
-// Registry is a Registry in memory: the records in the order their names
-// were first put, and the tombs.
 type Registry { records sync.Ref[[]work.Workspace], tombs sync.Ref[[]work.Tomb] } implements work.Registry
 
-// NewRegistry is an empty registry.
 func NewRegistry() Registry { Registry{records: sync.NewRef([]work.Workspace{}), tombs: sync.NewRef([]work.Tomb{})} }
 
 func Put(r Registry, w work.Workspace) fails work.Unkept {
@@ -28,8 +25,6 @@ func Tombs(r Registry) []work.Tomb fails work.Unkept { r.tombs.Get() }
 
 func Compact(r Registry, since int64) fails work.Unkept { r.tombs.Set(Recent(r.tombs.Get(), since)) }
 
-// Kept is records with w as the record of its name: in the place of the
-// one before, or last.
 func Kept(records []work.Workspace, w work.Workspace) []work.Workspace {
 	let mut out = []work.Workspace{}
 	let mut placed = false
@@ -47,7 +42,6 @@ func Kept(records []work.Workspace, w work.Workspace) []work.Workspace {
 	out
 }
 
-// Dropped is records without the record of name.
 func Dropped(records []work.Workspace, name string) []work.Workspace {
 	let mut out = []work.Workspace{}
 	for r in records {
@@ -58,8 +52,6 @@ func Dropped(records []work.Workspace, name string) []work.Workspace {
 	out
 }
 
-// Buried is records without the record of name, and tombs with its id's
-// tomb made at the second at (unchanged when name has no record).
 func Buried(records []work.Workspace, tombs []work.Tomb, name string, at int64) ([]work.Workspace, []work.Tomb) {
 	for r in records {
 		if r.Name == name {
@@ -69,7 +61,6 @@ func Buried(records []work.Workspace, tombs []work.Tomb, name string, at int64) 
 	(records, tombs)
 }
 
-// Recent is the tombs made at the second since or later.
 func Recent(tombs []work.Tomb, since int64) []work.Tomb {
 	let mut out = []work.Tomb{}
 	for t in tombs {

@@ -1,10 +1,7 @@
 import ergo.dev/fluid/token
 
-// Chip is the look of a small label in a hue (a badge): its box, the dot an outlined chip
-// starts with, and its label.
 type Chip { Root Look, Dot Look, Label Look }
 
-// ChipLook is a chip of hue h: filled with a tint of the hue, or outlined with a dot of it.
 func ChipLook(h token.Hue, outline bool, d token.Density) Chip {
 	let (size, line) = token.TextPx(token.Caption, d)
 	let mut root = []Decl{Display{V: InlineFlex}, Items{V: Center}, Shrink{V: 0}, Height{V: Px{N: line + 8}}, PadLeft{Px: 10}, PadRight{Px: 10}, FontPx{V: size}, LinePx{V: line}, Nowrap}

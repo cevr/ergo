@@ -1,7 +1,3 @@
-// The work.Cloner laws on the host, in a folder of each case's own
-// (TestAmbient): every case runs cp, test, mkdir, mv, rm and du for
-// real, confined to its folder.
-
 import exec
 import fs
 import os
@@ -34,9 +30,6 @@ test CloneCopiesATree {
 	}
 }
 
-// DiscardRepairsReadOnlyDirectories reproduces the failed host rm: the
-// kernel checks the directory mode on unlink, not the mode of its file.
-// A link in the discard tree must not change the outside directory.
 test DiscardRepairsReadOnlyDirectories {
 	with onHost {
 		let plant = "set -eu\nmkdir -p src/locked/nested outside\nprintf 'delete\\n' > src/locked/nested/file\nprintf 'preserve\\n' > outside/file\nln -s \"$(pwd -P)/outside\" src/locked/link\nchmod 500 src/locked src/locked/nested outside\n"
@@ -48,13 +41,10 @@ test DiscardRepairsReadOnlyDirectories {
 		assert try fs.Files.ReadFile("outside/file") == "preserve\n"
 		let outside = try fs.Files.Stat("outside")
 		assert outside.Perm&128 == 0
-		// Allow the case's own cleanup to delete the original and outside.
 		assert try exec.Runner.Run(exec.New("sh", []string{"-c", "chmod u+w src/locked src/locked/nested outside"})).Status == 0
 	}
 }
 
-// RepairAcceptsBsdChmod: the helper's chmod operands must be a mode and
-// a single absolute path, with no GNU-only option separator.
 test RepairAcceptsBsdChmod {
 	with onHost {
 		try plantPermissionFixture()
@@ -65,8 +55,6 @@ test RepairAcceptsBsdChmod {
 	}
 }
 
-// RepairReturnsTheChmodFailure: even when a sibling chmod succeeds,
-// a failed chmod ends repair with that status and no retry marker.
 test RepairReturnsTheChmodFailure {
 	with onHost {
 		try plantPermissionFixture()
@@ -98,16 +86,8 @@ func permissionFixture(path string) exec.Result fails exec.NotFound | exec.Denie
 	try exec.Runner.Run(c.WithEnv("PATH", dir+"/bin:/usr/bin:/bin"))
 }
 
-// BaseScript makes base a checkout whose files hold every kind git's
-// status tells apart: a committed file, an executable script, a symbolic
-// link, a change not staged, a staged new file, an untracked file and an
-// ignored one.
 let BaseScript = "git init -q -b main base && cd base && git config user.name t && git config user.email t@example.com && printf 'one\\n' > a.txt && printf '#!/bin/sh\\n' > run.sh && chmod +x run.sh && ln -s a.txt link && printf 'ignored\\n' > .gitignore && git add -A && git commit -q -m one && printf 'two\\n' >> a.txt && printf 'staged\\n' > s.txt && git add s.txt && printf 'new\\n' > new.txt && printf 'x\\n' > ignored"
 
-// CloneStatusEqualsBaseStatus: git's status in a clone of a checkout is
-// the base's, line for line: the clone carries the index, the modes, the
-// links and every untracked and ignored file, and its first status reads
-// no change the base does not have.
 test CloneStatusEqualsBaseStatus {
 	with onHost {
 		assert try exec.Runner.Run(exec.New("sh", []string{"-c", BaseScript})).Status == 0
@@ -121,21 +101,10 @@ test CloneStatusEqualsBaseStatus {
 	}
 }
 
-// LinkScript makes src with three links that leave it: an absolute one
-// to outside/secret, a relative one that climbs out (../outside/secret)
-// and the first of a chain that goes out and back (a -> ../outside/b,
-// outside/b -> ../src/c); and src/c.
 let LinkScript = "set -eu\nmkdir -p src outside trees\nprintf 'secret\\n' > outside/secret\nprintf 'c\\n' > src/c\nln -s \"$(pwd)/outside/secret\" src/abs\nln -s ../outside/secret src/climb\nln -s ../outside/b src/a\nln -s ../src/c outside/b\n"
 
-// LinkCheck exits 0 when every link of src is a link in trees/one with
-// the same text and the files outside src are as they were.
 let LinkCheck = "set -eu\nfor l in abs climb a; do test -L \"trees/one/$l\"; test \"$(readlink \"trees/one/$l\")\" = \"$(readlink \"src/$l\")\"; done\ntest \"$(cat outside/secret)\" = secret\ntest \"$(readlink outside/b)\" = ../src/c\ntest \"$(find trees/one | wc -l)\" -eq 5\n"
 
-// CloneKeepsLinksAsLinks: a link that leaves the source (absolute,
-// climbing out, or the start of a chain out and back) is cloned as a
-// link with its text, its target never followed; the clone answers four
-// entries, the files and links under it (the copy's cp -a; cp -aL would
-// copy the targets).
 test CloneKeepsLinksAsLinks {
 	with onHost {
 		assert try exec.Runner.Run(exec.New("sh", []string{"-c", LinkScript})).Status == 0
@@ -146,18 +115,8 @@ test CloneKeepsLinksAsLinks {
 	}
 }
 
-// PlacedCheck exits 0 when the checkout placed at home/one is whole and
-// names no staging path: its status is the base's, its top level is its
-// own folder, it has no core.worktree, its root kept its inode through
-// the rename ($1), a build step's output is ignored there as in the base,
-// and nothing in it (its .git, objects aside) holds ".creating".
 let PlacedCheck = "set -eu\ntest \"$(git -C home/one status --porcelain=v1 --untracked-files=all --ignored)\" = \"$(git -C base status --porcelain=v1 --untracked-files=all --ignored)\"\ntest \"$(git -C home/one rev-parse --show-toplevel)\" = \"$(cd home/one && pwd -P)\"\n! git -C home/one config --local --get core.worktree\ntest \"$(stat -c %i home/one)\" = \"$1\"\nprintf 'built\\n' > home/one/ignored\ntest -z \"$(git -C home/one status --porcelain=v1 --untracked-files=all | grep -v '^ M a.txt$' | grep -v '^A  s.txt$' | grep -v '^?? new.txt$' || true)\"\n! grep -rlI --exclude-dir=objects -e .creating home/one\ntest ! -e home/.creating/id\n"
 
-// PlacedCheckoutIsWhole: a checkout staged in the home's staging folder
-// and placed by one rename is the checkout it was, at its own path: git
-// reads its status, its top level and its config from the placed folder,
-// a build step there behaves as in the base, and nothing it holds names
-// the staging folder; the rename kept the tree's root (its inode).
 test PlacedCheckoutIsWhole {
 	with onHost {
 		assert try exec.Runner.Run(exec.New("sh", []string{"-c", BaseScript})).Status == 0
@@ -168,7 +127,6 @@ test PlacedCheckoutIsWhole {
 		try work.Cloner.Place("home/.creating/id", "home/one")
 		let check = try exec.Runner.Run(exec.New("sh", []string{"-c", PlacedCheck, "placed-check", strings.TrimSpace(inode.Stdout)}))
 		assert check.Status == 0
-		// A second place onto a taken folder is Exists, and moves nothing.
 		try work.Cloner.Clone("base", "home/.creating/two")
 		let mut exists = false
 		work.Cloner.Place("home/.creating/two", "home/one") catch {
@@ -180,8 +138,6 @@ test PlacedCheckoutIsWhole {
 	}
 }
 
-// PlaceSyncsBothFolders: Place's script renames with no copy and then
-// syncs the two folders the rename changed (sh -x's trace of it).
 test PlaceSyncsBothFolders {
 	with onHost {
 		try fs.Writes.MkdirAll("home/.creating/id")

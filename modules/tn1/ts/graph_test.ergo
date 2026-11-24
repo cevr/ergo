@@ -1,7 +1,3 @@
-// Project against a model: seeded projects whose graph the generator
-// knows (which file imports which, how, and how often it uses each name),
-// and the record version 3 items Project must give them.
-
 import ergo.dev/tn1
 import rand
 import strings
@@ -10,12 +6,8 @@ let dirs = []string{"core", "core/util", "app", "web"}
 let verbs = []string{"load", "parse", "store", "render", "count", "merge"}
 let nouns = []string{"Order", "Menu", "Price", "Table", "Guest", "Shift"}
 
-// genDecl is one exported function of a generated file: its name, the
-// line it is on, and the uses of it from each package (by index).
 type genDecl { Name string, Line int, From []int }
 
-// genFile is one generated file: its package, its path, its source, its
-// decls, the files it imports and its uses of each package's names.
 type genFile {
 	Pkg     int,
 	Path    string,
@@ -26,8 +18,6 @@ type genFile {
 	Users   int,
 }
 
-// relative is the specifier from a file in dir from to path (no
-// extension), with ext added.
 func relative(from string, path string, ext string) string {
 	if PackageOf(path) == from {
 		return "./" + baseName(path) + ext
@@ -36,9 +26,6 @@ func relative(from string, path string, ext string) string {
 	strings.Repeat("../", up) + path + ext
 }
 
-// genProject is a seeded project of 1 to 4 packages; a file imports only
-// from files before it (an earlier package, or earlier in its own), so
-// the graph has no cycle and its depths have one answer.
 func genProject(seed int) []genFile {
 	with context { Random: rand.Seeded(uint64(seed)) } {
 		let pkgs = 1 + Random.IntN(len(dirs))
@@ -146,9 +133,6 @@ func share(part int, whole int) int {
 	part * 1000 / whole
 }
 
-// ProjectIsTheModel: on a seeded project, each file's F item, its
-// package's P item and its functions' caller counts are what the
-// generator wrote.
 law ProjectIsTheModel(seed int) {
 	let files = genProject(seed)
 	let mut named = []tn1.Named{}
@@ -184,7 +168,6 @@ law ProjectIsTheModel(seed int) {
 		if fi.FanIn != fanIn || fi.FanOut != len(f.Imports) || fi.UsesInPackage != f.UsesOf[f.Pkg] || fi.UsesOut != total-f.UsesOf[f.Pkg] || fi.BestOtherPackageShare != share(best, total) || fi.Decls != len(f.Decls)+f.Users || fi.NameWords != tn1.SketchOf(baseName(f.Path)) {
 			return false
 		}
-		// The package.
 		let p = r.Packages[0]
 		let mut pFiles = 0
 		let mut decls = 0
@@ -218,7 +201,6 @@ law ProjectIsTheModel(seed int) {
 		if p.Files != pFiles || p.Decls != decls || p.Exported != exported || p.InternalUses != internal || p.ExternalUses != external || p.FanOut != trues(out) || p.FanIn != trues(inn) || p.Depth != modelDepth(files, f.Pkg) || p.UpEdges != 0 || p.ChurnTogether != 0 {
 			return false
 		}
-		// The callers of each exported function, found by its line.
 		for d in f.Decls {
 			let mut found = false
 			for n in r.Nodes {

@@ -1,35 +1,14 @@
-// Package emit writes a provider client's Ergo source from a Smithy model
-// slice (wf10 GEN-EMIT; DISTILLED route C). Emit first builds a plan, a
-// record of what each kept operation sends and reads and where (the HTTP
-// bindings), then writes the plan's text. The plan is what the laws check;
-// the text is checked by ergo check and ergo fmt in the module's example
-// run (EmitIsCommitted).
-//
-// Departure (orchestrator q17): the text is written from one names table,
-// not through std code, which reads declarations and has no writer yet.
-// CODE-WRITER, a later unit, gives std code a writer; the emitter then
-// builds declarations through it.
-
 import github.com/cevr/ergo/modules/clientgen/smithy
 import json
 import strconv
 import strings
 
-// Provider is what the model does not say: the generated package's name,
-// the protocol runtime's import path and its package name, the service
-// type's name, and the operations to write, by shape id.
 type Provider { Package string, Runtime string, RuntimeName string, Service string, Operations []string }
 
-// File is one written file: a path relative to the package folder, and
-// its text as ergo fmt writes it.
 type File { Path string, Text string }
 
-// Refused is a model the emitter will not write: the operation (or
-// shape) and why. A refusal is never a skip: nothing is written.
 type Refused { Operation string, Reason string }
 
-// Ty is a member's Ergo type: a scalar, a model enum by name, a string
-// map (prefix headers), or a blob payload.
 type TString {}
 type TInt {}
 type TBool {}
@@ -39,7 +18,6 @@ type TMap {}
 type TBlob { Streaming bool }
 type Ty = TString | TInt | TBool | TTime | TEnum | TMap | TBlob
 
-// Where is a member's place on the wire (Smithy's HTTP bindings).
 type AtLabel { Greedy bool }
 type AtQuery { Name string }
 type AtHeader { Name string }
@@ -48,33 +26,23 @@ type AtPayload {}
 type AtBody {}
 type Where = AtLabel | AtQuery | AtHeader | AtPrefix | AtPayload | AtBody
 
-// Field is one member of a request or an output.
 type Field { Name string, Ty Ty, Where Where, Required bool }
 
-// Seg is a piece of an operation's path: text, or a label.
 type SegText { Text string }
 type SegLabel { Member string, Greedy bool }
 type Seg = SegText | SegLabel
 
-// Lit is a query pair the path template fixes (`?x-id=GetObject`).
 type Lit { Name string, Value string }
 
-// Op is one operation's plan.
 type Op { Name string, Doc string, Method string, Path []Seg, Query []Lit, Input string, Output string, In []Field, Out []Field, Errors []string }
 
-// Enum is a model enum: its name and its values, each a variant name and
-// its wire text.
 type Value { Variant string, Wire string }
 type Enum { Name string, Doc string, Values []Value }
 
-// Failure is a model error: its name, its HTTP status if the model gives
-// one, and its members (read from the error body).
 type Failure { Name string, Doc string, Status Option[int], Fields []Field }
 
-// Plan is the whole package's plan.
 type Plan { Service string, Doc string, Ops []Op, Enums []Enum, Failures []Failure }
 
-// PlanOf is the plan of p's operations in m, or the first refusal.
 func PlanOf(m smithy.Model, p Provider) Plan fails Refused {
 	let index = indexOf(m)
 	let mut ops = []Op{}
@@ -138,7 +106,6 @@ func once(xs []string, x string) []string {
 	xs.Append(x)
 }
 
-// local is a shape id's name (`ns#Name` -> `Name`).
 func local(id string) string {
 	let at = strings.Index(id, "#")
 	if at < 0 { id } else { strings.Slice(id, at+1, len(id)) }
@@ -211,8 +178,6 @@ func member(o json.Value, key string) json.Value {
 	json.Null
 }
 
-// docOf is the first sentence of a documentation trait, its HTML tags
-// and entities removed, at most 200 bytes.
 func docOf(ts []smithy.Trait) string {
 	match traitOf(ts, "smithy.api#documentation") {
 	case Some as d:
@@ -279,7 +244,6 @@ func opOf(index Map[string, smithy.Shape], id string) Op fails Refused {
 	Op{Name: local(id), Doc: docOf(s.Traits), Method: textOf(member(http, "method")), Path: path, Query: query, Input: local(input), Output: local(output), In: ins, Out: outs, Errors: o.Errors}
 }
 
-// templateOf splits a uri template into path pieces and fixed query pairs.
 func templateOf(uri string, op string) ([]Seg, []Lit) fails Refused {
 	let parts = strings.SplitN(uri, "?", 2)
 	let mut segs = []Seg{}
@@ -323,9 +287,6 @@ func fieldsOf(index Map[string, smithy.Shape], id string, op string, input bool)
 	}
 	let mut out = []Field{}
 	for m in members {
-		// An operation's member with no HTTP binding is in the XML body,
-		// refused before its type is read; an error's members are read
-		// from the error body (ErrorOf).
 		if op != id && unbound(m) {
 			return Refused{Operation: op, Reason: "member \(m.Name) is in the XML body: restXml structure bodies wait for the XML wire rules (G4)"}
 		}
@@ -435,8 +396,6 @@ func enumOf(index Map[string, smithy.Shape], name string) Enum fails Refused {
 	Refused{Operation: name, Reason: "no enum \(name) in the slice"}
 }
 
-// pascal is an enum member's name as a variant suffix: STANDARD_IA is
-// StandardIa, ABORTED is Aborted, crc32 is Crc32.
 func pascal(name string) string {
 	let mut out = ""
 	for part in strings.Split(name, "_") {
@@ -470,7 +429,6 @@ func failureOf(index Map[string, smithy.Shape], id string) Failure fails Refused
 	Failure{Name: local(id), Doc: docOf(s.Traits), Status: status, Fields: fields}
 }
 
-// greedyOf marks the labels the path template writes as `{Name+}`.
 func greedyOf(fs []Field, path []Seg) []Field {
 	let mut out = []Field{}
 	for f in fs {
@@ -493,9 +451,6 @@ func greedyOf(fs []Field, path []Seg) []Field {
 	out
 }
 
-// EveryMemberIsBound: each member of a drawn operation's input lands in
-// exactly one field of the plan, in the place its trait names, and each
-// output member is read from exactly one place.
 law EveryMemberIsBound(ins []int, outs []int) {
 	let m = drawnModel(ins, outs)
 	let plan = PlanOf(m, Provider{Package: "t", Runtime: "rt", RuntimeName: "rt", Service: "T", Operations: []string{"t#Op"}}) catch {
@@ -506,7 +461,6 @@ law EveryMemberIsBound(ins []int, outs []int) {
 	bound(op.In, drawnMembers(ins, true)) && bound(op.Out, drawnMembers(outs, false))
 }
 
-// bound is whether fs holds each of want's (name, place) once and nothing else.
 func bound(fs []Field, want [](string, int)) bool {
 	if len(fs) != len(want) {
 		return false
@@ -543,10 +497,6 @@ func placeOf(w Where) int {
 	}
 }
 
-// drawnMembers are a drawn structure's members, at most four, by name
-// and place: an input's places are label, query, header, prefix and
-// payload, an output's header, prefix and payload; one prefix and one
-// payload at most.
 func drawnMembers(kinds []int, input bool) [](string, int) {
 	let mut out = [](string, int){}
 	let mut prefix = false
@@ -592,8 +542,6 @@ func drawnStruct(id string, ms [](string, int)) smithy.Shape {
 	smithy.Shape{Id: id, Kind: smithy.Structure{Members: members}, Traits: []smithy.Trait{}, Keys: []smithy.Unread{}}
 }
 
-// drawnModel is one GET operation whose input and output hold the drawn
-// members; its uri names each label, the last one greedy.
 func drawnModel(ins []int, outs []int) smithy.Model {
 	let im = drawnMembers(ins, true)
 	let mut uri = ""
@@ -612,8 +560,6 @@ func drawnModel(ins []int, outs []int) smithy.Model {
 	smithy.Model{Version: "2.0", Metadata: json.Object{Members: []json.Member{}}, Shapes: []smithy.Shape{op, drawnStruct("t#In", im), drawnStruct("t#Out", drawnMembers(outs, false)), str, blob, meta}}
 }
 
-// GreedyLabelIsGreedy: the label a uri template writes as {Name+} is
-// planned greedy (its "/" stays a separator) and the others are not.
 test GreedyLabelIsGreedy {
 	let plan = try PlanOf(drawnModel([]int{0, 5}, []int{}), Provider{Package: "t", Runtime: "rt", RuntimeName: "rt", Service: "T", Operations: []string{"t#Op"}})
 	assert plan.Ops[0].In == []Field{Field{Name: "M0", Ty: TString, Where: AtLabel{Greedy: false}, Required: true}, Field{Name: "M1", Ty: TString, Where: AtLabel{Greedy: true}, Required: true}}

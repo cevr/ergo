@@ -2,9 +2,6 @@ import compiler/syntax
 import dense
 import strings
 
-// Record is a record declaration of a file: a `type R[…] { fields }`, or
-// an inline variant of a union, whose parameters are the union's its
-// fields mention, in the union's order (shapes.go variantParams).
 type Record { Name string, Params []string, Fields dense.ID[syntax.Node] }
 
 func fieldCount(p syntax.Parsed, l dense.ID[syntax.Node]) int {
@@ -16,12 +13,8 @@ func fieldCount(p syntax.Parsed, l dense.ID[syntax.Node]) int {
 	}
 }
 
-// NameText is the text of a name row, "" for any other row.
 func NameText(p syntax.Parsed, id dense.ID[syntax.Node]) string { nameText(p, id) }
 
-// Records is the record declarations of p, in source order, a union's
-// inline variants after it. In the prelude, Never written with no fields
-// is the empty union, not a record (never.go emptyUnion).
 func Records(p syntax.Parsed, prelude bool) []Record {
 	let mut out = []Record{}
 	for d in topDecls(p) {
@@ -67,12 +60,8 @@ func Records(p syntax.Parsed, prelude bool) []Record {
 	out
 }
 
-// DefinedType is a defined type declaration of a file, `type N[…] T`:
-// its name, its parameters and its base expression.
 type DefinedType { Name string, Params []string, Base dense.ID[syntax.Node] }
 
-// Defined is the defined type declarations of p, in source order: a type
-// declaration whose body is no record, union, operation type or machine.
 func Defined(p syntax.Parsed) []DefinedType {
 	let mut out = []DefinedType{}
 	for d in topDecls(p) {
@@ -102,14 +91,8 @@ func Defined(p syntax.Parsed) []DefinedType {
 	out
 }
 
-// RefinedType is a refined type declaration of a file, `type N B where
-// …`: its name, the name of the parse function it derives, and its base.
 type RefinedType { Name string, Parse string, Base dense.ID[syntax.Node] }
 
-// Refined is the refined type declarations of p, in source order. Each
-// derives func ParseN(it B) N fails Unsatisfied (parseN for a lower-case
-// N), which the Go parser writes into the file (syntax refine.go) and
-// this parser leaves to the checker.
 func Refined(p syntax.Parsed) []RefinedType {
 	let mut out = []RefinedType{}
 	for d in topDecls(p) {
@@ -131,12 +114,8 @@ func Refined(p syntax.Parsed) []RefinedType {
 	out
 }
 
-// ParseName is the name of the type name's parse function: a refinement's
-// derived one, a by-name wire pair's (syntax/refine.go ParseName).
 func ParseName(name string) string { parseName(name) }
 
-// parseName is the name of the parse function a refinement of the type
-// name derives: ParsePort for Port, parsePort for port.
 func parseName(name string) string {
 	if len(name) == 0 {
 		return "parse"

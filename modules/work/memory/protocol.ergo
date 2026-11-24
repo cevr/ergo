@@ -1,12 +1,3 @@
-// The registry protocol of work (SEMWS plan §2.12) on the memory world:
-// the laws of a retried removal, of a removal after the name was taken
-// again, of the token, of a purge by id and of the clone with no lock;
-// and the parts the scheduler property (schedule.ergo) runs: each call
-// in its steps. The property interleaves two or three callers, stops any
-// of them after any step, and holds the model's invariants
-// (models/registry) on what is left; it is the law of every other rule
-// of the protocol (a refused parent, a refused id, a stopped writer).
-
 import github.com/cevr/ergo/modules/work/work
 import json
 import slices
@@ -14,8 +5,6 @@ import sync
 import strings
 import time
 
-// toolOf is a Tool over w's trees, registry, Git and disk, for the holder
-// lock (a process of its own) with the Cloners cloners.
 func toolOf(w World, lock Lock, cloners []work.Cloner) work.Tool {
 	let p = work.Providers{Cloners: cloners, Copier: Beside(w.trees, false), Registry: w.registry, Lock: lock, Hooks: Recording(lock, ""), Vcs: w.vcs, Files: w.disk, Writes: w.disk, Runner: NewRunner(), Clock: w.clock}
 	work.NewTool(theBase, work.Home(theBase, ""), "/data", p, "/")
@@ -25,14 +14,8 @@ func on(name string) work.NewOptions { work.NewOptions{Copy: false, From: None, 
 
 func some(text string) Option[string] { Some[string]{Value: text} }
 
-// Watching is a Cloner that records whether the registry's lock was held
-// at any clone (the copy runs with no lock but its reservation's), and
-// counts its Has and Discard calls.
 type Watching { c Cloner, lock Lock, locked sync.Ref[bool], calls sync.Ref[int], refuse sync.Ref[int] } implements work.Cloner
 
-// Watch is a Watching of c under lock: locked is whether a Clone or a
-// Discard ran with the registry's lock held, calls counts the Has and
-// Discard calls, and the next refuse Discards fail.
 func Watch(c Cloner, lock Lock) Watching { Watching{c: c, lock: lock, locked: sync.NewRef(false), calls: sync.NewRef(0), refuse: sync.NewRef(0)} }
 
 let watching = context { work.Cloner: Watch(NewCloner(), NewLock()) }
@@ -79,8 +62,6 @@ func Free(w Watching, root string) int fails work.Unsupported | work.Missing | w
 
 func Entries(w Watching, root string) int fails work.Missing | work.CloneFailed { try w.c.Entries(root) }
 
-// GcKeepsGoingAfterFailures: the first two discards fail, but the third
-// tree and its record must still be removed.
 law GcKeepsGoingAfterFailures() {
 	let w = world(true)
 	let watch = Watch(w.trees, w.lock)
@@ -147,8 +128,6 @@ law GcPreviewDoesNotDiscard() {
 	out.Preview == json.Present[[]work.PurgeCandidate]{Value: []work.PurgeCandidate{work.PurgeCandidate{Name: "a", Path: path}}} && len(out.Purged) == 0 && before == after && watch.calls.Get() == calls+1 && !w.trees.Has(path) && real.Purged == []string{"a"} && w.lock.Holds() == 0
 }
 
-// NoCopyUnderTheLock: new clones with the registry's lock free, for a
-// workspace of the base and one made on it.
 law NoCopyUnderTheLock(stack bool) {
 	let w = world(true)
 	let watch = Watch(w.trees, w.lock)
@@ -166,34 +145,12 @@ law NoCopyUnderTheLock(stack bool) {
 	!watch.locked.Get() && w.lock.Holds() == 0
 }
 
-// Call is one caller of the scheduler property: a new (of y or z, on the
-// base or on x, with a token or not), an rm of x (expecting x's first id
-// or not), a gc, or a replace of x (rm, then a new of the name).
 type Call =
 	| NewCall{Name int, OnX bool, Token bool}
 	| RmCall{Expect bool}
 	| GcCall{}
 	| ReplaceCall{}
 
-// SchedulesKeepTheInvariants: the steps of two or three callers are
-// interleaved by choices drawn from seed until every caller ends: each
-// picks a caller that may step (the one holding the registry's lock if
-// one does), and, when dies, one choice in eight stops that caller
-// instead (a process that dies holds no lock). Then a gc of another
-// process recovers. No new failed in a way the protocol never fails (a
-// Git failure on a parent an rm took, a failed clone), and each new's
-// claim found its parent live. Then no
-// intent and no reservation is left; the trees under the storage are
-// exactly the live records' folders (no orphan, no record without its
-// tree); every live record's parent is the base or a live record (no
-// workspace left the registry under a child); and an rm that expected
-// x's first id trashed only that id. With no caller stopped, the records
-// are those of the same calls run one by one in the order their deciding
-// steps ran, unless a replace's new of x (a trashed name is free, G8)
-// meets another call of x (reuses): an rm that decides while that new
-// still clones answers Busy, and a new on x that looked at the first x
-// is refused at its claim, where run one by one each acts on the second
-// x, so the order of decisions alone does not fix the records then.
 law SchedulesKeepTheInvariants(calls []Call, seed int, dies bool) {
 	if len(calls) < 2 {
 		return true
@@ -204,7 +161,6 @@ law SchedulesKeepTheInvariants(calls []Call, seed int, dies bool) {
 			mine = mine.Append(c)
 		}
 	}
-	// Eight schedules of the same calls, each from its own seed.
 	for k in []int{0, 1, 2, 3, 4, 5, 6, 7} {
 		if !scheduleHolds(mine, seed*8+k, dies) {
 			return false
@@ -213,8 +169,6 @@ law SchedulesKeepTheInvariants(calls []Call, seed int, dies bool) {
 	true
 }
 
-// callerOf is the Caller of call c by the holder numbered owner of w;
-// first is x's first id, which an rm that expects an id expects.
 func callerOf(w World, c Call, owner int, first string) Caller {
 	let lock = Sharing(w.lock, owner)
 	let t = toolOf(w, lock, []work.Cloner{w.trees})
@@ -238,7 +192,6 @@ func callerOf(w World, c Call, owner int, first string) Caller {
 	Caller{steps: steps.run, cuts: steps.cut, parts: parts, decides: decides, lock: lock, pc: sync.NewRef(0), dead: sync.NewRef(false), stamps: sync.NewRef([]int{}), answers: answers, wrong: wrong, expects: expects}
 }
 
-// scheduled is a world with x made, and the callers of calls; and x's id.
 func scheduled(calls []Call) (World, string, []Caller) {
 	let w = world(true)
 	let x = w.tool.New("x", fresh(false)) catch {
@@ -252,8 +205,6 @@ func scheduled(calls []Call) (World, string, []Caller) {
 	(w, x.Id, callers)
 }
 
-// scheduleHolds runs one schedule of mine drawn from seed and holds the
-// invariants on it.
 func scheduleHolds(mine []Call, seed int, dies bool) bool {
 	let (w, first, callers) = scheduled(mine)
 	let mut clock = 0
@@ -269,8 +220,6 @@ func scheduleHolds(mine []Call, seed int, dies bool) bool {
 		let holding = slices.Filter(live, func(c Caller) bool { c.lock.Held("") })
 		let c = if len(holding) > 0 { holding[0] } else { live[small(ch, len(live))] }
 		if dies && small(ch/3, 8) == 0 {
-			// A process stopped inside its next step: the part of it a
-			// cut leaves (a clone or a delete cut short).
 			if small(ch/24, 2) == 0 {
 				c.cuts[c.pc.Get()]()
 			}
@@ -283,9 +232,6 @@ func scheduleHolds(mine []Call, seed int, dies bool) bool {
 		clock = clock + 1
 		w.clock.Advance(1s)
 	}
-	// After a stop, any next command that takes the lock, by another
-	// process, settles what the stopped ones left: no reservation of a
-	// dead maker and no intent outlives it.
 	if stopped && !nextSettles(w, small(s/7, 4)) {
 		return false
 	}
@@ -315,9 +261,6 @@ func scheduleHolds(mine []Call, seed int, dies bool) bool {
 	sameRecords(all, serially(mine, callers))
 }
 
-// nextSettles runs the next command k of another process (a gc, a new
-// of a fresh name, an rm of x, a pin of x; its own answer does not
-// matter) and is whether it left no reservation and no intent.
 func nextSettles(w World, k int) bool {
 	let t = toolOf(w, Sharing(w.lock, 98), []work.Cloner{w.trees})
 	if k == 0 {
@@ -348,14 +291,12 @@ func nextSettles(w World, k int) bool {
 	slices.IndexFunc(all, func(x work.Workspace) bool { x.Moving != "" || work.StateName(x.State) == "creating" }) < 0 && w.lock.Holds() == 0
 }
 
-// recovered is the records after a gc of another process.
 func recovered(w World) []work.Workspace fails work.NoBase | work.BadConfig | work.BadAge | work.BadRequest | work.NoWorkspace | work.Exists | work.Missing | work.CloneFailed | work.GcFailed | work.Unkept | work.VcsFailed | work.HookFailed | work.Locked {
 	let t = toolOf(w, Sharing(w.lock, 99), []work.Cloner{w.trees})
 	let _ = try t.Gc(work.GcOptions{Older: None, Idle: None, Id: None, Archive: false, Dry: false})
 	try records(t)
 }
 
-// invariants are the model's, on the records all of w after recovery.
 func invariants(w World, all []work.Workspace) bool {
 	let home = work.Home(theBase, "") + "/"
 	let mut paths = []string{}
@@ -376,9 +317,6 @@ func invariants(w World, all []work.Workspace) bool {
 	slices.Filter(Roots(w.trees), func(r string) bool { strings.HasPrefix(r, home) }) == slices.Sort(paths) && w.lock.Holds() == 0
 }
 
-// sameRecords reports whether two record lists name the same workspaces, in
-// order, with the same states, folders and parents (ids are made from the
-// time, so they differ).
 func sameRecords(a []work.Workspace, b []work.Workspace) bool {
 	if len(a) != len(b) {
 		return false
@@ -392,8 +330,6 @@ func sameRecords(a []work.Workspace, b []work.Workspace) bool {
 	true
 }
 
-// serially is the records of the same calls run one by one, each part
-// whole, in the order their deciding steps ran, then the same recovery.
 func serially(calls []Call, ran []Caller) []work.Workspace {
 	let (w, _, callers) = scheduled(calls)
 	let mut order = []Stamp{}
@@ -418,9 +354,6 @@ func serially(calls []Call, ran []Caller) []work.Workspace {
 	}
 }
 
-// reuses reports whether a replace makes x again while another call of
-// x runs: an rm, a second replace, or a new on x (whose Look may find the
-// first x and its claim the second, and refuse: NoWorkspace).
 func reuses(calls []Call) bool {
 	let replaces = len(slices.Filter(calls, func(c Call) bool {
 		match c {
@@ -443,13 +376,6 @@ func reuses(calls []Call) bool {
 	replaces > 0 && replaces+rms >= 2
 }
 
-// Caller is a call's steps as the scheduler runs them: each returns
-// whether the call goes on. A call has one part (a replace has two: its
-// rm and its new); parts are where each starts, and decides the step of
-// each whose lock orders it (its linear point). stamps are the times its
-// deciding steps ran (-1 for one it never reached), answers the Removed
-// its rm answered, wrong the failures its new must never give (newSteps),
-// and expects whether that rm expected x's first id.
 type Caller {
 	steps   []func() bool,
 	cuts    []func(),
@@ -464,23 +390,16 @@ type Caller {
 	expects bool,
 }
 
-// Steps are a call's steps and, for each, what a cut inside it leaves
-// (nothing for a step of one write or one rename).
 type Steps { run []func() bool, cut []func() }
 
-// joined is the steps of a, then of b.
 func joined(a Steps, b Steps) Steps { Steps{run: slices.Concat(a.run, b.run), cut: slices.Concat(a.cut, b.cut)} }
 
-// uncut is a step a cut leaves as it was.
 func uncut() {}
 
-// Stamp is when part Part of caller Caller decided.
 type Stamp { At int, Caller int, Part int }
 
-// running is whether c has steps left and is not stopped.
 func running(c Caller) bool { !c.dead.Get() && c.pc.Get() < len(c.steps) }
 
-// step runs c's next step at the time stamp.
 func step(c Caller, stamp int) {
 	let i = c.pc.Get()
 	if slices.Contains(c.decides, i) {
@@ -489,7 +408,6 @@ func step(c Caller, stamp int) {
 	let goes = c.steps[i]()
 	c.pc.Set(if goes { i + 1 } else { len(c.steps) })
 	if !goes {
-		// A call that ended early decides nothing later.
 		let mut left = []int{}
 		for d in c.decides {
 			if d > i {
@@ -502,14 +420,8 @@ func step(c Caller, stamp int) {
 	}
 }
 
-// newSteps are the steps of a new by t: the look and the start (no
-// lock), the claim (the lock), the clone (none) and the activation (the
-// lock). wrong keeps each failure the protocol never gives: Git's on a
-// parent an rm took (it is NoWorkspace), and any failed clone (a claimed
-// parent cannot be taken while its child is made).
 func newSteps(t work.Tool, trees Cloner, name string, o work.NewOptions, wrong sync.Ref[[]string]) Steps {
 	let made = sync.NewRef(work.Making{Name: "", Id: "", Path: "", Parent: "", ParentId: "", Branch: "", Start: "", Token: "", Config: work.EmptyConfig(), Copy: false, Cloner: ""})
-	// A cut inside Stage leaves its staging folder part copied.
 	let staged = func() { Plant(trees, work.StagingOf(work.Home(theBase, ""), made.Get().Id), Map[string, string]{"half": "a clone cut short"}) }
 	let run = []func() bool{
 		func() bool {
@@ -541,8 +453,6 @@ func newSteps(t work.Tool, trees Cloner, name string, o work.NewOptions, wrong s
 			}) {
 			case work.Making as m:
 				made.Set(m)
-				// The claim is the new's linear point: its parent is, at
-				// that moment, the base or the live workspace Look found.
 				if m.ParentId != "" {
 					let all = records(t) catch {
 					case _:
@@ -584,9 +494,6 @@ func newSteps(t work.Tool, trees Cloner, name string, o work.NewOptions, wrong s
 	Steps{run: run, cut: []func(){uncut, uncut, uncut, staged, uncut, uncut}}
 }
 
-// rmSteps are the steps of an rm by t: the check, then, under one hold of
-// the lock, the intent, the move and the settle. answers keeps each
-// Removed it answered.
 func rmSteps(t work.Tool, name string, expect Option[string], answers sync.Ref[[]work.Removed]) Steps {
 	let intent = sync.NewRef(work.Workspace{Name: "", Id: "", Path: "", Parent: "", Branch: "", Cloner: "", State: work.Trashed, Since: 0, Base: "", Latest: "", Deps: "", Token: "", Moving: "", Pinned: false, Until: 0})
 	let run = []func() bool{
@@ -626,15 +533,11 @@ func rmSteps(t work.Tool, name string, expect Option[string], answers sync.Ref[[
 			true
 		},
 	}
-	// The move is one rename: a cut leaves it done or not.
 	Steps{run: run, cut: []func(){uncut, uncut, uncut, uncut}}
 }
 
-// gcSteps are the steps of a gc by t: the collect (under the lock), the
-// discards (with none), the purge (under the lock).
 func gcSteps(t work.Tool, trees Cloner) Steps {
 	let due = sync.NewRef([]work.Workspace{})
-	// A cut inside the discards leaves the first folder part deleted.
 	let halved = func() {
 		for x in due.Get() {
 			if trees.Has(x.Path) {
@@ -671,10 +574,6 @@ func gcSteps(t work.Tool, trees Cloner) Steps {
 	Steps{run: run, cut: []func(){uncut, halved, uncut}}
 }
 
-// stranded is the reservation of name by the holder owner of w, which
-// then dies: before its clone (at 0), inside Stage (1: its staging
-// folder part copied), after Stage (2: staged whole and marked) or after
-// Place (3: placed). It is the reservation.
 func stranded(w World, name string, owner int, at int) work.Making fails work.NoBase | work.BadConfig | work.BadName | work.NameTaken | work.NoWorkspace | work.NoRevision | work.Diverged | work.CopyRefused | work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.Unkept | work.VcsFailed | work.HookFailed | work.Locked | work.Busy {
 	let maker = Sharing(w.lock, owner)
 	let t = toolOf(w, maker, []work.Cloner{w.trees})
@@ -698,11 +597,6 @@ func stranded(w World, name string, owner int, at int) work.Making fails work.No
 	out
 }
 
-// ListShowsAStrandedReservation: a new stopped at any point of its
-// making leaves a reservation that list (which takes no lock) shows as
-// creating; the next command that takes the lock, here a pin of a name
-// that is not there, settles it: a placed clone is active at its path,
-// any other is gone, its staging folder with it.
 law ListShowsAStrandedReservation(at int) {
 	let w = world(true)
 	let cut = small(at, 4)
@@ -730,11 +624,6 @@ law ListShowsAStrandedReservation(at int) {
 	pinned.Name == "" && shown && settledRight && !w.trees.Has(staging) && !w.trees.Has(work.TombOf(work.Home(theBase, ""), m.Id)) && w.lock.Holds() == 0
 }
 
-// SettleNeverTakesALiveMaker: a reservation whose maker lives (it holds
-// its reservation's lock), staged and not yet placed, is left whole by
-// every command of another process, however long after (past the hour
-// a record with no id is given), and its maker then places and
-// activates it.
 law SettleNeverTakesALiveMaker(next int) {
 	let w = world(true)
 	let maker = Sharing(w.lock, 2)
@@ -796,10 +685,6 @@ law SettleNeverTakesALiveMaker(next int) {
 	kept && done.Path == m.Path && w.trees.Has(m.Path) && !w.trees.Has(staging)
 }
 
-// PlaceNeverCopies: with the staging folder on another file system than
-// the home, new refuses at Stage, before any copy (the refusal names the
-// staging folder and the home, not the workspace's folder), and leaves no
-// record, no tree under the home and no lock.
 law PlaceNeverCopies(copy bool) {
 	let w = world(!copy)
 	let home = work.Home(theBase, "")
@@ -819,13 +704,6 @@ law PlaceNeverCopies(copy bool) {
 	refused && len(all) == 0 && slices.Filter(Roots(w.trees), func(r string) bool { strings.HasPrefix(r, home+"/") }) == []string{} && w.lock.Holds() == 0
 }
 
-// NoDeleteUnderTheLock: a reservation whose maker died with its staging
-// folder there (cut at 1 or 2), or with the tomb a cut after settle's
-// rename left, is deleted by the next command (a pin, a gc or an rm of
-// it) with the registry's lock free. A delete that fails once leaves the
-// record, listed as creating, with its tomb, for the command after; the
-// gc and the rm leave it too. After that command no record, staging
-// folder or tomb is left, and no lock is held.
 law NoDeleteUnderTheLock(at int, renamed bool, refused bool, by int) {
 	let w = world(true)
 	let home = work.Home(theBase, "")
@@ -868,10 +746,6 @@ law NoDeleteUnderTheLock(at int, renamed bool, refused bool, by int) {
 	kept && len(after) == 0 && !w.trees.Has(staging) && !w.trees.Has(tomb) && !copier.locked.Get() && !cloner.locked.Get() && w.lock.Holds() == 0
 }
 
-// poked runs the command k of NoDeleteUnderTheLock on the name a: a pin
-// of a name that is not there, a gc, or an rm (which a reservation still
-// being deleted answers Busy, and one gone NoWorkspace). It is false on
-// any other failure.
 func poked(t work.Tool, k int) bool {
 	if k == 0 {
 		let _ = t.Pin("none") catch {
@@ -896,11 +770,6 @@ func poked(t work.Tool, k int) bool {
 	true
 }
 
-// SettleCostsAtMost: settling costs a command at most four folder calls
-// (a Has or a Discard; settle's rename to the tomb is a Move) per
-// reservation whose maker is gone, and none per
-// other record: a pin in a registry of active workspaces and stranded
-// reservations makes no more.
 law SettleCostsAtMost(actives int, strands int, at int) {
 	let w = world(true)
 	let a = 1 + small(actives, 6)

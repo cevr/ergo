@@ -1,16 +1,10 @@
 import ergo.dev/fluid/look
 import ergo.dev/fluid/token
 
-// Components is the module's components' looks, one list per component in package order
-// (badge, then button): the
-// sheet a site of the whole library serves is built from them all. Each component's list is
-// its whole domain (every tone, density, radius and shape), so its sheet holds every class a
-// view of it can print.
 func Components() [][]look.Look {
 	[][]look.Look{chips(), controls()}
 }
 
-// Looks is every look of the module.
 func Looks() []look.Look {
 	let mut out = []look.Look{}
 	for c in Components() {

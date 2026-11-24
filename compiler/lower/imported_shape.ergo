@@ -7,9 +7,6 @@ import strings
 
 type importedShape { dep expr.Dep, decl dense.ID[store.Decl] }
 
-// Shape traversal may cross into another checked pool. Never look up a
-// type by the alias its importer wrote, or use a declaration row from
-// one pool in another.
 func importedShapeOf(st fnb, t dense.ID[store.TKey], deps Map[string, expr.Dep]) Option[importedShape] {
 	let kind = store.KindOfType(st.s, t)
 	if kind != store.KForeign && kind != store.KInstance {
@@ -56,9 +53,6 @@ func missingShapeStore(st fnb, t dense.ID[store.TKey]) string {
 	""
 }
 
-// Project declaration queries into the defining package. Ergo sources
-// share the oracle's joined name in the pre-split comparison; this is
-// not the spelling of a genuine host Go import.
 func importedOwner(st fnb, src importedShape) (fnb, dense.ID[store.TKey]) {
 	let mut s = src.dep.S
 	let t = store.TNamed(&s, src.decl)
@@ -89,9 +83,6 @@ func importedRecord(owner fnb, t dense.ID[store.TKey]) Option[importedRecordType
 	None
 }
 
-// The Go checker validates the runtime package, exported declaration,
-// arity and struct fields. Go's spelling uses the real import path, not
-// the Ergo package prefix nor the alias spelling of that import.
 func runtimeRecordType(owner fnb, name string) string {
 	let (p, parent, at) = match unionDeclParent(owner, name) {
 	case Some{Value: decl}:
@@ -131,9 +122,6 @@ func runtimeRecordType(owner fnb, name string) string {
 	if path == rt || strings.HasPrefix(path, rt+"/") { target } else { "" }
 }
 
-// Verify and port only the fields of a declared, admitted record. The
-// checked owner type and the consumer's expression types are in different
-// pools, even when their printed spellings happen to be identical.
 func importedFields(st fnb, t dense.ID[store.TKey]) Option[[]expr.Field] {
 	let deps = shapeDeps(st)
 	let src = match importedShapeOf(st, t, deps) {

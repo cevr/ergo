@@ -1,25 +1,11 @@
 import dense
 
-// List is a run of node ids in a tree's extra pool.
 type List { at uint32, n uint32 }
 
-// Len is the number of nodes in l.
 func Len(l List) int { int(l.n) }
 
-// Item is node i of l.
 func Item(t Tree, l List, i int) dense.ID[Node] { dense.IDAt(t.ids, int(t.extra[int(l.at)+i])) }
 
-// View is a row read by its kind: one variant per node of the Go parser's
-// tree, with its fields in the Go node's order (ast.go). A token is its
-// index in the file's token columns, -1 for none; a doc comment is the
-// index of its comment group, -1 for none. The kind and the payload cannot
-// disagree, and View(t, Put(&t, v)) == v (ViewRoundTrips).
-//
-// Three nodes keep a child where the Go node keeps a position, so that no
-// row is left without a parent: MapType keeps the name Map (X), Field keeps
-// the `any` that ends a group of type parameters (Any) and the `lent` of a
-// lent constraint (Lent), and a TypeSwitchStmt keeps its subject, whose
-// elements are the subjects when it is a tuple.
 type View =
 	| File{Decls List, EOF int}
 	| ImportDecl{Doc int, Import int, Spec dense.ID[Node]}
@@ -143,12 +129,8 @@ type View =
 	| AssertStmt{Assert int, X dense.ID[Node]}
 	| SkipStmt{Skip int, Reason int}
 
-// ---------------------------------------------------------------- words
-
-// nid is the node id a word holds.
 func nid(t Tree, w uint32) dense.ID[Node] { dense.IDAt(t.ids, int(w)) }
 
-// onid is the optional node id a word holds: 0 for none, else id+1.
 func onid(t Tree, w uint32) dense.Opt[Node] {
 	if w == uint32(0) {
 		return dense.NoID[Node]()
@@ -156,17 +138,12 @@ func onid(t Tree, w uint32) dense.Opt[Node] {
 	dense.OptOf(dense.IDAt(t.ids, int(w)-1))
 }
 
-// otok is the optional token (or comment group) a word holds: 0 for none,
-// else its index+1; -1 for none.
 func otok(w uint32) int { int(w) - 1 }
 
-// flag is the boolean a word holds.
 func flag(w uint32) bool { w != uint32(0) }
 
-// wid is the word of a node id.
 func wid(id dense.ID[Node]) uint32 { uint32(dense.Index(id)) }
 
-// wopt is the word of an optional node id.
 func wopt(o dense.Opt[Node]) uint32 {
 	match dense.Unpack(o) {
 	case Some{Value: s}:
@@ -176,28 +153,20 @@ func wopt(o dense.Opt[Node]) uint32 {
 	}
 }
 
-// wtok is the word of an optional token: -1 is 0.
 func wtok(tok int) uint32 { uint32(tok + 1) }
 
-// wflag is the word of a boolean.
 func wflag(b bool) uint32 { if b { uint32(1) } else { uint32(0) } }
 
-// listAt is the n items of row i's record from item j on.
 func listAt(t Tree, i uint32, j int, n int) List { List{at: t.a[int(i)] + uint32(j), n: uint32(n)} }
 
-// items is the number of items before the f fixed words of row i's record.
 func items(t Tree, i uint32, f int) int { int(t.b[int(i)]) - f }
 
-// pushList pushes the node ids of l.
 func pushList(t mut Tree, l List) {
 	for j in 0..int(l.n) {
 		pushW(t, t.extra[int(l.at)+j])
 	}
 }
 
-// ---------------------------------------------------------------- View
-
-// View is node id's row read by its kind.
 func ViewOf(t Tree, id dense.ID[Node]) View {
 	let k = uint8(t.kind[dense.Index(id)])
 	if k == KIdent {
@@ -389,10 +358,6 @@ func ViewOf(t Tree, id dense.ID[Node]) View {
 	FileOf(t, id)
 }
 
-// ---------------------------------------------------------------- Put
-
-// Put appends the row of v and returns its id: the children v names are
-// rows of t already.
 func Put(t mut Tree, v View) dense.ID[Node] {
 	let m = mark(*t)
 	let i = match v {
@@ -563,12 +528,6 @@ func Put(t mut Tree, v View) dense.ID[Node] {
 	}
 	nid(*t, i)
 }
-
-// ---------------------------------------------------------------- encoders
-//
-// Each mk function ends the record of one kind: the list items are on the
-// stack from m, it pushes the fixed words and moves the record to extra.
-// The parser and Put share them, so the two write one encoding.
 
 func mkFile(t mut Tree, m int, eof int) uint32 { rec(t, KFile, uint32(eof), m) }
 

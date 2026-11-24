@@ -1,24 +1,3 @@
-// inferdump infers the type arguments of one package's calls to its own
-// generic functions with compiler/check/infer and prints one line per call
-// it infers, unsorted:
-//
-//	inferdump [-std DIR] EXT FOREIGN FILE...   "FILE OFFSET T1 ; T2 …" per call
-//
-// OFFSET is the callee name's; the types print as the Go checker's
-// Type.String (compiler/check/types Text), a result parameter bound to no
-// value as "no value". A call is inferred when its callee is a generic
-// function declared in the package, called by name (with or without
-// written type arguments) from a function declaration, and each argument
-// is a basic literal or a parameter of that declaration: the types the
-// signatures give. EXT and FOREIGN are typedump's: the Go side writes
-// them, for the prelude's, the universe's and the Go imports' types. An
-// Ergo import's types are XRefs into its interface (types.Iface), which
-// -std DIR loads as typedump does (compiler/check/load); without it each
-// is empty and a type of an Ergo import resolves invalid.
-//
-// It is the Ergo side of S3d's inference agreement
-// (internal/selfhostcheck's TestCompilerInferAgreesWithChecker).
-
 import compiler/check/bind
 import compiler/check/infer
 import compiler/check/load
@@ -52,7 +31,6 @@ func read(path string) string fails os.Exit needs fs.Files {
 	}
 }
 
-// Tables is what EXT and FOREIGN hold (typedump reads them alike).
 type Tables { ext []types.Ext, foreign []types.Foreign, pkgName string, pkgPath string }
 
 func tables(extText string, foreignText string) Tables {
@@ -90,10 +68,6 @@ func tables(extText string, foreignText string) Tables {
 	Tables{ext: ext, foreign: types.WithUnions(foreign, foreignText), pkgName: pkgName, pkgPath: pkgPath}
 }
 
-// Fn is one function declaration of the package with its signature: its
-// file, its declaration and name nodes, its bracket parameters and their
-// row bits, its parameters' name nodes (one per parameter, none for an
-// unnamed one) and its signature in the pool.
 type Fn {
 	file   int,
 	decl   dense.ID[syntax.Node],
@@ -104,8 +78,6 @@ type Fn {
 	sig    dense.ID[store.TKey],
 }
 
-// paramNames is the name node of each parameter of the function type ft,
-// in order (an unnamed parameter has none).
 func paramNames(p syntax.Parsed, ft dense.ID[syntax.Node]) []dense.Opt[syntax.Node] {
 	let mut out = []dense.Opt[syntax.Node]{}
 	match syntax.ViewOf(p.Tree, ft) {
@@ -141,8 +113,6 @@ func unparen(p syntax.Parsed, x dense.ID[syntax.Node]) dense.ID[syntax.Node] {
 	}
 }
 
-// declOf is the index in fns of the function whose name node is at, -1
-// when none is.
 func declOf(fns []Fn, file int, at dense.ID[syntax.Node]) int {
 	for i, f in fns {
 		if f.file == file && f.name == at {
@@ -152,8 +122,6 @@ func declOf(fns []Fn, file int, at dense.ID[syntax.Node]) int {
 	-1
 }
 
-// literal is the default type of the basic literal x, or of a numeric one
-// with a sign; none for any other expression.
 func literal(s mut store.Store, p syntax.Parsed, x dense.ID[syntax.Node]) Option[dense.ID[store.TKey]] {
 	match syntax.ViewOf(p.Tree, x) {
 	case syntax.UnaryExpr as u:
@@ -168,8 +136,6 @@ func literal(s mut store.Store, p syntax.Parsed, x dense.ID[syntax.Node]) Option
 		None
 	case syntax.BasicLit as b:
 		let k = syntax.TokKind(p, b.Tok)
-		// The basic ordinals of types.BasicName: string 2, int 3, int32
-		// (rune) 6, float64 15, duration 18.
 		if k == syntax.Int {
 			Some[dense.ID[store.TKey]]{Value: store.TBasic(s, 3)}
 		} else if k == syntax.Float {
@@ -188,7 +154,6 @@ func literal(s mut store.Store, p syntax.Parsed, x dense.ID[syntax.Node]) Option
 	}
 }
 
-// isCallSite is whether t is the prelude's CallSite.
 func isCallSite(s store.Store, foreign []types.Foreign, t dense.ID[store.TKey]) bool {
 	if store.KindOfType(s, t) != store.KForeign {
 		return false
@@ -260,7 +225,6 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 			if call.Trailing != dense.NoID[syntax.Node]() {
 				continue
 			}
-			// The callee: a name, or a name with written type arguments.
 			let mut fun = unparen(p, call.Fun)
 			let mut written = []dense.ID[syntax.Node]{}
 			match syntax.ViewOf(p.Tree, fun) {
@@ -284,7 +248,6 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 			if callee < 0 || len(fns[callee].params) == 0 || len(written) > len(fns[callee].params) {
 				continue
 			}
-			// The caller: the function declaration around the call.
 			let mut up = bind.PNodeOf(ps, fi, id)
 			let mut caller = -1
 			for caller < 0 {
@@ -309,15 +272,12 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 			}
 			let from = fns[caller]
 			let to = fns[callee]
-			// The callee's parameters, renamed past the caller's.
 			let m = len(from.params)
 			let mut rename = []dense.ID[store.TKey]{}
 			for k in 0..len(to.params) {
 				rename = rename.Append(store.TParam(&s, m+k))
 			}
 			let ops = store.OperandsOf(s, to.sig)
-			// A final CallSite parameter the call leaves out is the
-			// call's site, no argument (call.go siteless).
 			let mut np = len(ops) - 3
 			if np > 0 && syntax.Len(call.Args) == np-1 && isCallSite(s, table, ops[np-1]) {
 				np = np - 1

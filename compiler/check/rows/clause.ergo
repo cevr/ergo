@@ -1,8 +1,3 @@
-// The clause a body's sites ask for (the Go checker's clausefix.go
-// clauseReport, clauseFix and signatureText): every site of one clause
-// prints one text, the declaration's signature with all of that clause's
-// missing elements written, its words joined by one space.
-
 import compiler/check/diag
 import compiler/check/expr
 import compiler/check/store
@@ -12,7 +7,6 @@ import dense
 import slices
 import strings
 
-// report is the diagnostics of the sites of the declaration f's body.
 func report(w mut walker, s store.Store, k expr.Pkg, f expr.Fn, fd syntax.FuncDecl) []diag.Diag {
 	if len(w.sites) == 0 {
 		return []diag.Diag{}
@@ -42,8 +36,6 @@ func report(w mut walker, s store.Store, k expr.Pkg, f expr.Fn, fd syntax.FuncDe
 		let at = syntax.NodePos(p, st.at)
 		let length = spanLen(p, at, syntax.NodeEnd(p, st.at))
 		if st.lit {
-			// A literal is no declaration: its sites carry no clause to
-			// write (pend; rows.go escape and chargeAs).
 			let msg = if st.kind == kErrors {
 				"\(rowText(s, names, st.extra)) escapes this function literal, whose error row \(rowText(s, names, st.decl)) does not list it"
 			} else {
@@ -63,24 +55,16 @@ func report(w mut walker, s store.Store, k expr.Pkg, f expr.Fn, fd syntax.FuncDe
 	out
 }
 
-// reportTest is the diagnostics of the sites of the test f's body: a test
-// has no clause to write (pend asks for one only of a function), so its
-// messages end at the row.
 func reportTest(w mut walker, s store.Store, k expr.Pkg, f expr.Fn) []diag.Diag {
 	let p = k.Parsed[f.File]
 	let names = types.Names{Params: f.Params, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
 	let mut out = []diag.Diag{}
-	// A test with no parameters runs a body that needs a capability with a
-	// harness under it (runtime.md, Tests: harnesses 2; check harness.go
-	// chargeHarness): the charge is admitted, and one of a second harness
-	// is S102.
 	let harnessable = syntax.KindOf(p.Tree, f.Decl) == syntax.KTestDecl && !isSome(dense.Unpack(syntax.TestDeclOf(p.Tree, f.Decl).Params))
 	let mut firstCap = ""
 	let mut firstHarness = ""
 	for st in w.sites {
 		let at = syntax.NodePos(p, st.at)
 		if st.kind == kErrors {
-			// Only a literal's: the test's own failures are not read.
 			let msg = "\(rowText(s, names, st.extra)) escapes this function literal, whose error row \(rowText(s, names, st.decl)) does not list it"
 			out = out.Append(diag.Diag{File: f.File, Offset: at, Length: spanLen(p, at, syntax.NodeEnd(p, st.at)), Code: "S101", Message: msg})
 			continue
@@ -112,10 +96,6 @@ func reportTest(w mut walker, s store.Store, k expr.Pkg, f expr.Fn) []diag.Diag 
 	out
 }
 
-// spanLen is the length of a report from at to end (check.go report): a
-// span stays on its first line, cut before a comment that ends that line
-// and before the blanks in front of it, so `try e catch { //want` is
-// underlined at `try e catch {`.
 func spanLen(p syntax.Parsed, at int, end int) int {
 	let src = syntax.SourceOf(p)
 	let mut n = if end > at { end - at } else { 0 }
@@ -146,7 +126,6 @@ func spanLen(p syntax.Parsed, at int, end int) int {
 	n
 }
 
-// rowText is a row as a message writes it, in braces (typeops.go rowText).
 func rowText(s store.Store, names types.Names, xs []dense.ID[store.TKey]) string {
 	if len(xs) == 0 {
 		return "{}"
@@ -154,9 +133,6 @@ func rowText(s store.Store, names types.Names, xs []dense.ID[store.TKey]) string
 	"{" + types.RowText(s, names, xs) + "}"
 }
 
-// signature is the header of fd with the elements missing of the clause
-// kind added: after the written elements of that clause, or as a new
-// clause after the results (fails) or after the fails clause (needs).
 func signature(s store.Store, names types.Names, p syntax.Parsed, fd syntax.FuncDecl, kind int, missing []dense.ID[store.TKey]) string {
 	let tr = p.Tree
 	let ft = syntax.FuncTypeOf(tr, fd.Type)
@@ -214,9 +190,6 @@ func signature(s store.Store, names types.Names, p syntax.Parsed, fd syntax.Func
 	strings.Join(strings.Fields(src[start:at]+text+src[at:end]), " ")
 }
 
-// harnessOf is the type name of the capability c and the H of its harness
-// member `test H` of the shape (types.Harness; an import's from its
-// interface), or "" for H when it has none.
 func harnessOf(s store.Store, k expr.Pkg, c dense.ID[store.TKey]) (string, string) {
 	let kind = store.KindOfType(s, c)
 	if kind == store.KNamed {

@@ -1,28 +1,15 @@
-// Package web is the browser's side of the library: the atoms of a look, their classes, and
-// the one sheet that holds every atom once (spec §4.1). A look resolves to atoms, one per
-// (condition, property, value); an atom's class is a function of the atom alone, so a
-// component's classes are known in its own package and two components that set the same
-// declaration share its class; the sheet is the union of the atoms of the looks it is built
-// from, in rank order, so it grows with the distinct declarations and not with the components.
-
 import ergo.dev/fluid/look
 import ergo.dev/fluid/token
 import html
 import slices
 import strings
 
-// Cond is when an atom holds: a state of its own box, a state of its group (an ancestor
-// marked as a group), or a viewport at least Min pixels wide.
 type Cond = Self{S look.State} | Of{S look.State} | Wide{Min int}
 
-// Atom is one declaration under one condition.
 type Atom { Cond Cond, Decl look.Decl }
 
-// GroupClass is the class that marks a box as a group for its descendants' looks.
 let GroupClass = "fg"
 
-// rank orders the conditions: the states in look.States' order (a box's own state before its
-// group's, at each state), then the viewport conditions, narrowest first. A later rank wins.
 func rank(c Cond) int {
 	match c {
 	case Self as s:
@@ -51,7 +38,6 @@ func stateIndex(s look.State) int {
 	}
 }
 
-// pseudo is the selector of a state.
 func pseudo(s look.State) string {
 	match s {
 	case look.Rest:
@@ -69,7 +55,6 @@ func pseudo(s look.State) string {
 	}
 }
 
-// key is an atom's identity: its condition, its property and its value.
 func key(a Atom) string {
 	let cond = match a.Cond {
 	case Self as s:
@@ -82,7 +67,6 @@ func key(a Atom) string {
 	cond + "|" + look.Key(a.Decl) + ":" + look.Value(a.Decl)
 }
 
-// Class is an atom's class: f and the FNV-1a hash of its key in base 36.
 func Class(a Atom) string { "f" + base36(fnv(key(a))) }
 
 func fnv(s string) int {
@@ -112,8 +96,6 @@ func base36(n int) string {
 	b.String()
 }
 
-// Atoms is a look's atoms: its rest style's declarations, each state's overlay under its own
-// or its group's state, and each wider viewport's overlay; in rank order, then by key.
 func Atoms(l look.Look) []Atom {
 	let mut out = []Atom{}
 	for d in look.Decls(l.Rest) {
@@ -142,7 +124,6 @@ func Atoms(l look.Look) []Atom {
 	inRank(out)
 }
 
-// inRank is atoms in rank order, then by key, each once.
 func inRank(atoms []Atom) []Atom {
 	let sorted = slices.SortFunc(atoms, func(a Atom, b Atom) int {
 		let ra = rank(a.Cond)
@@ -161,14 +142,10 @@ func inRank(atoms []Atom) []Atom {
 	out
 }
 
-// Classes is the class attribute of a box with look l: its atoms' classes, and the group
-// class when the box is a group.
 func Classes(l look.Look) string { Named(Long(), l) }
 
-// Rule is an atom's rule in the sheet.
 func Rule(a Atom) string { ruleAs(a, Class(a)) }
 
-// ruleAs is an atom's rule under class c.
 func ruleAs(a Atom, c string) string {
 	let body = "{" + look.Key(a.Decl) + ":" + look.Value(a.Decl) + "}"
 	match a.Cond {
@@ -186,20 +163,14 @@ func ruleAs(a Atom, c string) string {
 	}
 }
 
-// base is what every page of the library starts from: no box model surprises, no default
-// margins, controls that take their font and colour from their box (the reset Tailwind's
-// preflight makes, which the original's pages run on).
 let base = "*,::before,::after{box-sizing:border-box;margin:0;padding:0;border:0 solid}" +
 	"html{color-scheme:light dark;-webkit-text-size-adjust:100%;line-height:1.5;font-family:Inter,system-ui,sans-serif}" +
 	"body{background-color:var(--f-page);color:var(--f-ink);font-size:16px;line-height:24px;-webkit-font-smoothing:antialiased}" +
 	"button,input{font:inherit;font-feature-settings:inherit;font-variation-settings:inherit;letter-spacing:inherit;color:inherit;background-color:transparent;border-radius:0;opacity:1;appearance:button}" +
 	"svg{display:block;vertical-align:middle}"
 
-// Sheet is the sheet of theme t and looks: the reset, the tokens as custom properties, then
-// the rule of every distinct atom of the looks, in rank order.
 func Sheet(t token.Theme, looks []look.Look) string { SheetNamed(t, Long(), looks) }
 
-// Union is the distinct atoms of looks, in rank order: the sheet's rules.
 func Union(looks []look.Look) []Atom {
 	let mut all = []Atom{}
 	for l in looks {
@@ -210,20 +181,12 @@ func Union(looks []look.Look) []Atom {
 	inRank(all)
 }
 
-// Style is the sheet as a style element, for a page's head.
 func Style(t token.Theme, looks []look.Look) html.Node { html.Style([]html.Attr{}, html.Trust(Sheet(t, looks))) }
 
-// Names is a program's short class names: each atom of the looks it was made from is named by
-// its index in their union (shortName: a, b, …), so a page's class attributes are a few bytes
-// each.
-// Make it once, from every look the program draws; an atom it does not name keeps its long
-// class (Class).
 type Names { of Map[string, string] }
 
-// Long is no short names: every atom keeps its long class.
 func Long() Names { Names{of: Map[string, string]{}} }
 
-// NamesOf is the short names of the atoms of looks.
 func NamesOf(looks []look.Look) Names {
 	let mut of = Map[string, string]{}
 	let all = Union(looks)
@@ -233,7 +196,6 @@ func NamesOf(looks []look.Look) Names {
 	Names{of: of}
 }
 
-// shortName is the i-th short name: one of 51 first letters, then digits in base 64.
 func shortName(i int) string {
 	let first = "abcdeghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 	let rest = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
@@ -247,7 +209,6 @@ func shortName(i int) string {
 	b.String()
 }
 
-// nameOf is an atom's class under names n.
 func nameOf(n Names, a Atom) string {
 	match n.of.Get(key(a)) {
 	case Some as s:
@@ -257,7 +218,6 @@ func nameOf(n Names, a Atom) string {
 	}
 }
 
-// Named is the class attribute of a box with look l under names n.
 func Named(n Names, l look.Look) string {
 	let mut b = strings.NewBuilder()
 	if l.Marks {
@@ -272,7 +232,6 @@ func Named(n Names, l look.Look) string {
 	b.String()
 }
 
-// SheetNamed is Sheet with the atoms' classes under names n.
 func SheetNamed(t token.Theme, n Names, looks []look.Look) string {
 	let mut b = strings.NewBuilder()
 	b.WriteString(base)
@@ -285,8 +244,6 @@ func SheetNamed(t token.Theme, n Names, looks []look.Look) string {
 	b.String()
 }
 
-// NamesAreDistinct: two atoms never share a short name, and the sheet under the names has a
-// rule for every class a look's box prints under them.
 law NamesAreDistinct(a []look.Decl, b []look.Decl, group bool) {
 	let looks = []look.Look{lookOf(a, b, group, b), lookOf(b, a, !group, a)}
 	let n = NamesOf(looks)
@@ -310,14 +267,11 @@ law NamesAreDistinct(a []look.Decl, b []look.Decl, group bool) {
 	ok
 }
 
-// lookOf is a look built from generated declarations: a rest style, a hover overlay that
-// follows the box or its group, and an overlay at a wide viewport. (a law's helper)
 func lookOf(rest []look.Decl, hover []look.Decl, group bool, wide []look.Decl) look.Look {
 	let l = look.Plain(rest)
 	look.Look{..l, Hover: look.Of(hover), From: if group { look.Group } else { look.Own }, Wide: []look.Above{look.Above{Min: 640, Style: look.Of(wide)}}}
 }
 
-// keys is the keys of atoms. (a law's helper)
 func keys(atoms []Atom) Map[string, bool] {
 	let mut out = Map[string, bool]{}
 	for a in atoms {
@@ -326,8 +280,6 @@ func keys(atoms []Atom) Map[string, bool] {
 	out
 }
 
-// rulesOf is a sheet without its reset and token block: the rules of its atoms. (a law's
-// helper)
 func rulesOf(sheet string) string {
 	let at = strings.Index(sheet, ":root{")
 	if at < 0 {
@@ -338,15 +290,11 @@ func rulesOf(sheet string) string {
 	strings.Slice(rest, end+1, len(rest))
 }
 
-// SheetCoversEveryLook: every class a look's box prints has its rule in the sheet built from
-// the looks, for generated looks and for every look of the module.
 law SheetCoversEveryLook(a []look.Decl, b []look.Decl, group bool, wide []look.Decl) {
 	let looks = []look.Look{lookOf(a, b, group, wide), lookOf(b, a, !group, wide)}
 	covers(looks) && covers(Looks())
 }
 
-// covers reports whether the sheet of looks has a rule for every atom of every look. (a law's
-// helper)
 func covers(looks []look.Look) bool {
 	let sheet = Sheet(token.Default, looks)
 	for l in looks {
@@ -359,14 +307,10 @@ func covers(looks []look.Look) bool {
 	true
 }
 
-// SheetNamesOnlyTokens: every custom property the sheet's rules read is a token the sheet
-// defines, for the module's looks and generated ones.
 law SheetNamesOnlyTokens(a []look.Decl, b []look.Decl) {
 	namesTokens(Sheet(token.Default, []look.Look{lookOf(a, b, false, b)})) && namesTokens(Sheet(token.Default, Looks()))
 }
 
-// namesTokens reports whether each var(--f-…) of sheet names a property its root block
-// defines. (a law's helper)
 func namesTokens(sheet string) bool {
 	let mut rest = sheet
 	for {
@@ -384,8 +328,6 @@ func namesTokens(sheet string) bool {
 	}
 }
 
-// OneAtomPerKey: a box's classes hold at most one atom per condition and property, also for
-// a look laid over another (the merge decides, never the browser's cascade).
 law OneAtomPerKey(a []look.Decl, b []look.Decl, c []look.Decl, group bool) {
 	let l = look.Over(lookOf(a, b, group, c), lookOf(c, a, group, b))
 	let mut seen = Map[string, bool]{}
@@ -398,7 +340,6 @@ law OneAtomPerKey(a []look.Decl, b []look.Decl, c []look.Decl, group bool) {
 	ok
 }
 
-// condKey is a condition's identity. (a law's helper)
 func condKey(c Cond) string {
 	match c {
 	case Self as s:
@@ -410,8 +351,6 @@ func condKey(c Cond) string {
 	}
 }
 
-// SheetOrderIsRankOrder: the sheet prints its rules in rank order, so a state's rule comes
-// after the rest rule it overrides and a wide viewport's after both.
 law SheetOrderIsRankOrder(a []look.Decl, b []look.Decl, group bool) {
 	let atoms = Union([]look.Look{lookOf(a, b, group, b), lookOf(b, a, !group, a)})
 	let sheet = Sheet(token.Default, []look.Look{lookOf(a, b, group, b), lookOf(b, a, !group, a)})
@@ -431,8 +370,6 @@ law SheetOrderIsRankOrder(a []look.Decl, b []look.Decl, group bool) {
 	ok
 }
 
-// SheetIsOneRulePerDistinctDecl: the sheet of looks has one rule per distinct atom of the
-// looks: as many rules as distinct atoms, each printed once.
 law SheetIsOneRulePerDistinctDecl(a []look.Decl, b []look.Decl, group bool) {
 	let looks = []look.Look{lookOf(a, b, group, b), lookOf(b, a, group, a), lookOf(a, a, group, a)}
 	let mut all = []Atom{}
@@ -452,9 +389,6 @@ law SheetIsOneRulePerDistinctDecl(a []look.Decl, b []look.Decl, group bool) {
 	len(Union(looks)) == len(keys(all)) && printed == len(rules)
 }
 
-// SheetGrowsSlowerThanDeclarations: with the module's components in package order, doubling
-// the components grows the sheet's rules by less than it grows the declarations a sheet of one
-// class per look would print. Both sides are counted here; nothing is pinned.
 law SheetGrowsSlowerThanDeclarations() {
 	let cs = Components()
 	let n = len(cs) / 2
@@ -475,8 +409,6 @@ law SheetGrowsSlowerThanDeclarations() {
 	rn > 0 && dn > 0 && r2*dn < d2*rn
 }
 
-// declarations is how many declarations the looks set across their states and viewports.
-// (a law's helper)
 func declarations(looks []look.Look) int {
 	let mut n = 0
 	for l in looks {
@@ -485,15 +417,12 @@ func declarations(looks []look.Look) int {
 	n
 }
 
-// ThemeChangesNoAtom: a theme changes the token block and no rule: a sheet under another
-// theme has the same rules, and the atoms do not read the theme.
 law ThemeChangesNoAtom(o token.Ref, a []look.Decl, b []look.Decl) {
 	let theme = token.With(token.Default, []token.Override{token.Override{Ref: o, Color: token.Fixed{V: token.Rgba{V: 0x123456ff}}}})
 	let looks = []look.Look{lookOf(a, b, false, a)}
 	rulesOf(Sheet(theme, looks)) == rulesOf(Sheet(token.Default, looks)) && rulesOf(Sheet(theme, Looks())) == rulesOf(Sheet(token.Default, Looks()))
 }
 
-// BuiltSheetIsSheet: the style element a page's head holds is the sheet, byte for byte.
 law BuiltSheetIsSheet(a []look.Decl, b []look.Decl) {
 	let looks = []look.Look{lookOf(a, b, true, b)}
 	html.Render(Style(token.Default, looks)) == "<style>"+Sheet(token.Default, looks)+"</style>"

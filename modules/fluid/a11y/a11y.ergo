@@ -1,36 +1,18 @@
-// Package a11y is the access tree and the library's rules over it (spec §6). Of gives the tree a
-// part.Node means; each host's projection must give the same tree (OfHTML reads the web
-// projector's markup back); Check finds the nodes that break a rule, by tables that are total
-// functions of part.Role (WAI-ARIA 1.2).
-//
-// The tree is what a reader is offered: hidden subtrees are gone, a generic box that states
-// nothing is spliced into its parent (readers skip it), adjacent text joins, and while a modal
-// layer is shown it is the whole tree.
-
 import ergo.dev/fluid/part
 import slices
 import strconv
 import strings
 
-// Tree is a node a reader is offered. Text is set on a text leaf (role Generic, nothing else).
-// Reach is how the node takes focus (read from the part tree; markup does not carry it); TabStop
-// and Focusable are what Tab and a click reach; Keyed is a node with a keyboard map; Native is a
-// control the browser runs (a button, an input).
 type Tree { Role part.Role, Name string, Key string, Text string, States []part.State, Rels []part.Rel, Reach part.Reach, TabStop bool, Focusable bool, Keyed bool, Native bool, Kids []Tree }
 
-// leaf is a text leaf.
 func leaf(s string) Tree {
 	Tree{Role: part.Generic, Name: "", Key: "", Text: s, States: []part.State{}, Rels: []part.Rel{}, Reach: part.Out, TabStop: false, Focusable: false, Keyed: false, Native: false, Kids: []Tree{}}
 }
 
-// box is an empty node of role r. (the rules' laws build trees from it)
 func box(r part.Role) Tree { Tree{..leaf(""), Role: r} }
 
-// Of is the access tree of a part tree. While a modal layer is shown, the branches beside the
-// ones that hold it are inert, as the web projector marks them.
 func Of[E](n part.Node[E]) Tree { Tree{..box(part.Generic), Kids: joined(nodes[E](n))} }
 
-// nodes is what one part node offers a reader: none, one tree, or (a spliced box) its kids.
 func nodes[E](n part.Node[E]) []Tree {
 	match n {
 	case part.Box as b:
@@ -108,7 +90,6 @@ func nodes[E](n part.Node[E]) []Tree {
 	}
 }
 
-// hostOf is a host leaf's tree, read from its markup; a glyph is hidden.
 func hostOf[E](n part.Node[E]) []Tree {
 	match n {
 	case part.Host as h:
@@ -131,7 +112,6 @@ func all[E](kids []part.Node[E]) []Tree {
 	out
 }
 
-// withValue is states with the scale's value, unless they state one.
 func withValue(states []part.State, now float64, min float64, max float64) []part.State {
 	for s in states {
 		match s {
@@ -143,7 +123,6 @@ func withValue(states []part.State, now float64, min float64, max float64) []par
 	states.Append(part.Value{Now: now, Min: min, Max: max, Text: ""})
 }
 
-// spliced reports whether a node states nothing a reader is told, so its kids take its place.
 func spliced(t Tree) bool {
 	let generic = match t.Role {
 	case part.Generic:
@@ -154,7 +133,6 @@ func spliced(t Tree) bool {
 	generic && t.Text == "" && t.Name == "" && t.Key == "" && len(t.States) == 0 && len(t.Rels) == 0 && !t.TabStop && !t.Focusable && !t.Keyed
 }
 
-// joined is trees with adjacent text leaves joined and empty ones dropped.
 func joined(ts []Tree) []Tree {
 	let mut out = []Tree{}
 	for t in ts {
@@ -174,7 +152,6 @@ func joined(ts []Tree) []Tree {
 
 func isLeaf(t Tree) bool { t.Text != "" || (spliced(t) && len(t.Kids) == 0) }
 
-// nameOf is a node's name: its stated name, else its text when its role is named by content.
 func nameOf(s part.Sem, kids []Tree) string {
 	if s.Name != "" {
 		return s.Name
@@ -182,7 +159,6 @@ func nameOf(s part.Sem, kids []Tree) string {
 	if FromContent(s.Role) { textOf(kids) } else { "" }
 }
 
-// textOf is the text of trees.
 func textOf(ts []Tree) string {
 	let mut b = strings.NewBuilder()
 	for t in ts {
@@ -216,7 +192,6 @@ func focusable(r part.Reach, enabled bool) bool {
 	}
 }
 
-// has reports whether states holds s's kind.
 func has(states []part.State, s part.State) bool {
 	for x in states {
 		if StateName(x) == StateName(s) {
@@ -226,7 +201,6 @@ func has(states []part.State, s part.State) bool {
 	false
 }
 
-// StateName is a state's ARIA attribute ("disabled" for Disabled).
 func StateName(s part.State) string {
 	match s {
 	case part.Disabled:
@@ -254,7 +228,6 @@ func StateName(s part.State) string {
 	}
 }
 
-// StateValue is a state's ARIA value ("true", "mixed", a number).
 func StateValue(s part.State) string {
 	match s {
 	case part.Disabled, part.Busy, part.Invalid, part.Modal, part.MultiSelectable:
@@ -283,10 +256,8 @@ func StateValue(s part.State) string {
 
 func yes(b bool) string { if b { "true" } else { "false" } }
 
-// numeral is a float as the markup prints it: the shortest decimal.
 func numeral(f float64) string { strconv.FormatFloat(f, 'g', -1) }
 
-// RoleName is a role's ARIA name.
 func RoleName(r part.Role) string {
 	match r {
 	case part.Generic:
@@ -370,8 +341,6 @@ func RoleName(r part.Role) string {
 	}
 }
 
-// Roles is every role (a heading at each level), in RoleName's order: the domain the tables'
-// laws draw and the markup reader parses.
 func Roles() []part.Role {
 	let mut out = []part.Role{part.Generic, part.Button, part.Link, part.Checkbox, part.Radio, part.RadioGroup, part.Switch, part.Slider, part.SpinButton, part.TextBox, part.SearchBox, part.Tab, part.TabList, part.TabPanel, part.Dialog, part.Menu, part.MenuItem, part.MenuItemCheckbox, part.ListBox, part.Choice, part.ComboBox, part.Grid, part.Row, part.GridCell, part.ColumnHeader, part.RowHeader, part.Table, part.Group, part.Region, part.Navigation, part.List, part.ListItem, part.Separator, part.Tooltip, part.Status, part.Alert, part.Image, part.Toolbar}
 	for l in 1..7 {
@@ -380,7 +349,6 @@ func Roles() []part.Role {
 	out
 }
 
-// RelName is a relation's ARIA attribute; RelValue its value.
 func RelName(r part.Rel) string {
 	match r {
 	case part.Controls:
@@ -416,7 +384,6 @@ func RelValue(r part.Rel) string {
 	}
 }
 
-// relKey is the key a relation names; "" for one that names none.
 func relKey(r part.Rel) string {
 	match r {
 	case part.HasPopup:
@@ -426,9 +393,6 @@ func relKey(r part.Rel) string {
 	}
 }
 
-// Print is a tree as text, one node a line, two spaces of indent a level: what two trees are
-// compared by (a host's tree equals Of's when their prints are equal) and what a failing law
-// prints. Reach is not printed: markup does not carry it.
 func Print(t Tree) string {
 	let mut b = strings.NewBuilder()
 	printTo(&b, t, 0)

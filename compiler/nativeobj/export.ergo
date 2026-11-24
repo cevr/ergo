@@ -1,21 +1,5 @@
 import sha256
 
-// The unified export data of the pin (internal/pkgbits version 5, the
-// shape cmd/compile's noder linker writes into __.PKGDEF), without sync
-// markers (the stock default). Ten sections of elements; each element is
-// a table of references (section, index) followed by its data, in which
-// a reference is the table position. Strings are interned in the string
-// section. The stock compiler reads it twice, for types2 and for its
-// backend, so every record follows the reader of both exactly.
-//
-// The package exports its functions with Go types built from int,
-// pointers and func types. A function's extension record carries its
-// symbol index in the object (so a stock caller refers to it by index,
-// and the linker holds the two to one fingerprint), ABIInternal, an empty
-// escape note for each parameter (every pointer escapes: the producer
-// claims no escape facts it has not proved), and no inline body.
-
-// Sections (pkgbits.Section*).
 let SecString = 0
 let SecMeta = 1
 let SecPosBase = 2
@@ -28,22 +12,18 @@ let SecObjDict = 8
 let SecBody = 9
 let NumSections = 10
 
-// Codes (pkgbits.Type*, Obj*) and types2 basic kinds.
 let TypeBasic = 0
 let TypePointer = 2
 let TypeSignature = 7
 let ObjFunc = 3
 let BasicInt = 2
 
-// RefEntry is one reference of an element.
 type RefEntry { Sec int, Idx int }
 
-// Enc is an element being written.
 type Enc { refs []RefEntry, data Buf }
 
 func newEnc() Enc { Enc{refs: []RefEntry{}, data: NewBuf()} }
 
-// ExportW is the export data being written.
 type ExportW { elems [][]string, strs Map[string, int] }
 
 func newExportW() ExportW {
@@ -89,7 +69,6 @@ func strIdx(x mut ExportW, s string) int {
 	i
 }
 
-// Rel writes a reference to element idx of section sec.
 func Rel(e mut Enc, sec int, idx int) {
 	for i, r in e.refs {
 		if r.Sec == sec && r.Idx == idx {
@@ -114,7 +93,6 @@ func typ(e mut Enc, t int) {
 	e.Rel(SecType, t)
 }
 
-// pos writes a known position in the package's one file.
 func pos(e mut Enc, line int, col int) {
 	e.Bool(true)
 	e.Rel(SecPosBase, 0)
@@ -138,14 +116,10 @@ func signature(e mut Enc, x mut ExportW, ps []int, rs []int) {
 	e.Bool(false)
 }
 
-// ExportBlob is the export data of p (what follows "$$B\nu"), with its
-// fingerprint at the end, and that fingerprint. symIdx is each exported
-// function's index in the object's definitions (its place in p.Funcs).
 func ExportBlob(p Package) (string, string) {
 	let mut x = newExportW()
 	let pub = x.reserve(SecMeta)
 	let priv = x.reserve(SecMeta)
-	// Packages: this one at 0, then each import.
 	let self = x.reserve(SecPkg)
 	let mut impIdx = []int{}
 	for imp in p.Imports {
@@ -170,7 +144,6 @@ func ExportBlob(p Package) (string, string) {
 	be.Str(&x, p.File)
 	be.Bool(true)
 	x.put(SecPosBase, base, be)
-	// Types: one element per type id, in order.
 	for _ in p.Types {
 		x.reserve(SecType)
 	}
@@ -188,7 +161,6 @@ func ExportBlob(p Package) (string, string) {
 		}
 		x.put(SecType, t, e)
 	}
-	// Objects: the exported functions.
 	let mut objs = []int{}
 	for i, f in p.Funcs {
 		if !Exported(f.Name) {
@@ -263,6 +235,4 @@ func ExportBlob(p Package) (string, string) {
 	(body + fp, fp)
 }
 
-// PkgDef is the __.PKGDEF member: the object header, a blank line, then
-// the export data between "$$B\nu" and "\n$$\n".
 func PkgDef(header string, blob string) string { header + "\n" + "\n$$B\n" + "u" + blob + "\n$$\n" }

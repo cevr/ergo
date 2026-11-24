@@ -1,18 +1,6 @@
 import compiler/report
 import strings
 
-// ReportProject runs report.Project and report.Lines on what a Go host
-// sends (capstone S5, the driver's pure parts). The agreement property in
-// internal/selfhostcheck (TestReportAgreesWithGo) compares the answer with
-// internal/report's Report and WriteText on the same input.
-//
-// files are name, text pairs. Each diagnostic is three strings (code,
-// file, message) and four numbers (offset, length, line, column). The
-// answer is one line per finding, "<code> <file> <message> <offset>
-// <length> <line> <column> <located> <start line> <start character> <end
-// line> <end character>\n", with each text written as "<len>:<bytes>",
-// then "--\n" and the lines of report.Lines naming the source as source.
-// It is "malformed\n" when the counts do not fit.
 func ReportProject(source string, text string, files []string, strs []string, nums []int) string {
 	if len(files)%2 != 0 || len(strs)%3 != 0 || len(nums) != len(strs)/3*4 {
 		return "malformed\n"
@@ -49,14 +37,10 @@ func ReportProject(source string, text string, files []string, strs []string, nu
 
 func field(s string) string { "\(len(s)):" + s }
 
-// ReportRevision is report.Revision of source.
 func ReportRevision(source string) string { report.Revision(source) }
 
-// ReportStatus is report.EvaluationStatus of statuses.
 func ReportStatus(statuses []string) string { report.EvaluationStatus(statuses) }
 
-// ReportTarget is the message of report.UnsupportedTarget's refusal of
-// target, or "" for Go.
 func ReportTarget(target string) string {
 	match report.UnsupportedTarget(target) {
 	case Some[report.Diagnostic] as d:
@@ -66,7 +50,6 @@ func ReportTarget(target string) string {
 	}
 }
 
-// ReportPlatform is the code and message of report.UnsupportedPlatform.
 func ReportPlatform(platform string, platforms []string) string {
 	let d = report.UnsupportedPlatform(platform, platforms)
 	d.Code + " " + d.Message

@@ -4,31 +4,20 @@ import fs
 import hex
 import sha256
 
-// Installed is an install that ran: the digest of the lock it installed.
 type Installed { Digest string }
 
-// Unchanged is a lock whose digest is the one of the last install: no
-// process was started.
 type Unchanged { Digest string }
 
-// NoDeps is a work.toml with no [deps].
 type NoDeps {}
 
-// DepsFailed is an install that did not end with status 0.
 type DepsFailed { Command string, Status int, Stderr string }
 
-// DepsRun is what the deps step of new or sync did.
 type DepsRun = DepsDone | Untrusted | DepsFailed
 
-// DepsDone is what work deps did when it did not fail.
 type DepsDone = Installed | Unchanged | NoDeps
 
-// DepsOptions name the workspace (-name); when absent it is the one the
-// working folder is in.
 type DepsOptions { Name Option[string] }
 
-// lockDigest is the digest of the workspace's lock file ("" when it has
-// none).
 func lockDigest(t Tool, path string, c Config) string {
 	let text = t.files.ReadFile(filepath.Join([]string{path, c.Lock})) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
@@ -37,9 +26,6 @@ func lockDigest(t Tool, path string, c Config) string {
 	hex.Encode(sha256.Sum(text))
 }
 
-// install runs [deps]'s install in w when its lock's digest is not the
-// one w last installed, and records the new digest; it starts no process
-// when the digests are equal.
 func install(t Tool, w Workspace, c Config) (Workspace, DepsRun) fails Unkept | Locked {
 	if c.Lock == "" {
 		return (w, NoDeps)
@@ -65,8 +51,6 @@ func install(t Tool, w Workspace, c Config) (Workspace, DepsRun) fails Unkept | 
 	(done, Installed{Digest: digest})
 }
 
-// Deps installs the workspace's packages when its lock changed since the
-// last install (workrift deps).
 func Deps(t Tool, o DepsOptions) DepsDone fails NoBase | NotHere | NoWorkspace | BadConfig | Unkept | Untrusted | DepsFailed | Locked {
 	try initialized(t)
 	try settled(t)

@@ -1,8 +1,3 @@
-// The pages of the library: its 34 components and its 5 foundation pages,
-// each with the slug of its docs path (/docs/<slug>). The gallery's routes
-// and the pixel harness name pages by these slugs; a component with no
-// slug does not compile (the matches below are exhaustive).
-
 type Accordion {}
 type AskUserQuestions {}
 type Badge {}
@@ -38,7 +33,6 @@ type ThinkingIndicator {}
 type ThinkingSteps {}
 type Tooltip {}
 
-// Component is one of the library's components.
 type Component =
 	| Accordion
 	| AskUserQuestions
@@ -81,10 +75,8 @@ type Surfaces {}
 type Scrollbars {}
 type FluidHover {}
 
-// Foundation is one of the pages about what every component shares.
 type Foundation = Motion | Sizes | Surfaces | Scrollbars | FluidHover
 
-// Components lists every component once, in the docs' order.
 func Components() []Component {
 	[]Component{Accordion, AskUserQuestions, Badge, Banner, Breadcrumb, Button, Calendar, Card,
 		CarouselDots, ChatMessage, Checkbox, CheckboxGroup, ColorPicker, Combobox, CommandMenu,
@@ -92,12 +84,10 @@ func Components() []Component {
 		Select, Sidebar, Slider, Switch, Table, Tabs, Textarea, ThinkingIndicator, ThinkingSteps, Tooltip}
 }
 
-// Foundations lists every foundation page once, in the docs' order.
 func Foundations() []Foundation {
 	[]Foundation{Motion, Sizes, Surfaces, Scrollbars, FluidHover}
 }
 
-// Slug is the component's docs path segment.
 func Slug(c Component) string {
 	match c {
 	case Accordion:
@@ -171,7 +161,6 @@ func Slug(c Component) string {
 	}
 }
 
-// FoundationSlug is the foundation page's docs path segment.
 func FoundationSlug(f Foundation) string {
 	match f {
 	case Motion:
@@ -187,7 +176,6 @@ func FoundationSlug(f Foundation) string {
 	}
 }
 
-// ParseComponent is the component whose slug is s, if one has it.
 func ParseComponent(s string) Option[Component] {
 	for c in Components() {
 		if Slug(c) == s {
@@ -197,7 +185,6 @@ func ParseComponent(s string) Option[Component] {
 	None
 }
 
-// ParseFoundation is the foundation page whose slug is s, if one has it.
 func ParseFoundation(s string) Option[Foundation] {
 	for f in Foundations() {
 		if FoundationSlug(f) == s {
@@ -207,19 +194,14 @@ func ParseFoundation(s string) Option[Foundation] {
 	None
 }
 
-// SlugParses: every component's slug parses back to it, so no two share a
-// slug and the list holds every component.
 law SlugParses(c Component) {
 	ParseComponent(Slug(c)) == Some[Component]{Value: c}
 }
 
-// FoundationSlugParses: the same for the foundation pages.
 law FoundationSlugParses(f Foundation) {
 	ParseFoundation(FoundationSlug(f)) == Some[Foundation]{Value: f}
 }
 
-// ListedOnce: the list names each component once, so a page per entry
-// gives a page per component.
 law ListedOnce(c Component) {
 	let mut n = 0
 	for x in Components() {

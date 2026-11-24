@@ -1,15 +1,3 @@
-// Liveness of a function's slots, and the stack-move model.
-//
-// The lowering keeps every value in a frame slot, so the GC and the stack
-// copier see a function's pointers only through its locals pointer
-// bitmaps: at each call (a safe point) the bitmap must mark every pointer
-// slot whose value is used after the call. Live computes that by backward
-// dataflow; LiveByPaths, the independent slot model the metadata checks
-// compare against, asks for one slot and one call whether some path from
-// the call reaches a use of the slot before a write to it. The two are
-// different algorithms over the same ops; LivenessAgrees holds them equal.
-
-// targets maps each label id to the index of its op.
 func targets(f Func) Map[int, int] {
 	let mut m = Map[int, int]{}
 	for i, op in f.Ops {
@@ -31,7 +19,6 @@ func labelAt(m Map[int, int], id int) int {
 	}
 }
 
-// Succs is the ops control may reach right after op i.
 func Succs(f Func, m Map[int, int], i int) []int {
 	let n = len(f.Ops)
 	let next = if i+1 < n { []int{i + 1} } else { []int{} }
@@ -58,8 +45,6 @@ func has(xs []int, x int) bool {
 	false
 }
 
-// AddressTaken is the slots some AddrOf names: the pointer among them stay
-// live at every call, since a pointer to them may be read at any time.
 func AddressTaken(f Func) []int {
 	let mut out = []int{}
 	for op in f.Ops {
@@ -74,8 +59,6 @@ func AddressTaken(f Func) []int {
 	out
 }
 
-// LiveAfter is, for each op, the slots live right after it (before its
-// successors run), by backward dataflow to a fixed point.
 func LiveAfter(f Func) [][]bool {
 	let n = len(f.Ops)
 	let k = len(f.Slots)
@@ -124,8 +107,6 @@ func LiveAfter(f Func) [][]bool {
 	liveOut
 }
 
-// LiveAcross is the pointer slots a call at op i must keep: live after
-// it and not among its results, plus every address-taken pointer slot.
 func LiveAcross(p Package, f Func, after [][]bool, i int) []int {
 	let defs = OpDefs(f.Ops[i])
 	let taken = AddressTaken(f)
@@ -138,12 +119,7 @@ func LiveAcross(p Package, f Func, after [][]bool, i int) []int {
 	out
 }
 
-// LiveByPaths is the independent model: slot s is live across the op at
-// c when a path from c's successors reaches an op that reads s before
-// one that writes it, and the call itself does not write it.
 func LiveByPaths(f Func, c int, s int) bool {
-	// A result of the call is written when it returns: the slot's old
-	// value is dead during the call.
 	if has(OpDefs(f.Ops[c]), s) {
 		return false
 	}
@@ -170,7 +146,6 @@ func LiveByPaths(f Func, c int, s int) bool {
 	false
 }
 
-// ModelAcross is LiveAcross by the independent model.
 func ModelAcross(p Package, f Func, i int) []int {
 	let taken = AddressTaken(f)
 	let mut out = []int{}
@@ -213,9 +188,6 @@ func drawnOp(kind int, i int, a int, b int, l int) Op {
 	Return{Vals: []int{a}}
 }
 
-// drawn is a function over k slots (the even ones pointers) drawn from
-// codes: each code picks an op over slots and labels 0..3, so loops and
-// branches over the same slots come up.
 func drawn(codes []int) (Package, Func) {
 	let p = Package{Path: "p", Name: "p", File: "p.ergo",
 		Types:   []TypeDef{TypeDef{Kind: KInt, Elem: 0, Params: []int{}, Results: []int{}}, TypeDef{Kind: KPtr, Elem: 0, Params: []int{}, Results: []int{}}},
@@ -240,8 +212,6 @@ func drawn(codes []int) (Package, Func) {
 	(p, Func{Name: "F", Params: []int{}, Results: []int{}, Slots: slots, Ops: ops, Lines: lines, Line: 1, Col: 1})
 }
 
-// LivenessAgrees: at every call of any drawn function, the dataflow's
-// pointer slots are exactly the path model's.
 law LivenessAgrees(codes []int) {
 	let (p, f) = drawn(codes)
 	let after = LiveAfter(f)
@@ -254,14 +224,6 @@ law LivenessAgrees(codes []int) {
 	ok
 }
 
-// The stack-move model (planner's model native_object_r2, ported from
-// Quint to an Ergo machine, docs/decisions.md q76-q78). One pointer slot
-// holds the address of a value in the frame. The stack may move
-// (Move) while the frame waits at a call, the GC may scan it (Scan), and
-// the call returns to Go code (Back). The slot follows a move only when
-// the frame's bitmap at that call marks it (Marked): the copier adjusts
-// marked words and no others. Safe: the slot never names a stale address
-// at a scan or at the return.
 type Frame0 { Current int, Slot int, Marked bool }
 
 type Moves = Live{F Frame0} | Stale{} | Returned{} | MovedBack{}
@@ -298,10 +260,6 @@ func moveStep(s Moves, sig MoveSig) Decision[Moves, string] {
 	}
 }
 
-// AnchorMarked says whether the producer marks, at the callback call of
-// the fixture's Anchor (fixture.ergo), the slot q that holds the address
-// of the frame's own v: the fact the model's Marked stands for, read from
-// the locals bitmap the producer emits for that call (LowerFunc).
 func AnchorMarked() bool {
 	let p = Tiny(1, 2, SampleDep())
 	let f = p.Funcs[FuncNamed(p, "Anchor")]
@@ -309,7 +267,6 @@ func AnchorMarked() bool {
 	case Undefined:
 		return false
 	}
-	// The callback is Anchor's one call: stack map 1. Slot 2 holds &v.
 	let bits = lf.Locals[1]
 	bits[SlotBit(lf.Frame, 2)]
 }
@@ -318,14 +275,8 @@ func designStart() Moves { Live{F: Frame0{Current: 0, Slot: 0, Marked: AnchorMar
 
 func missingStart() Moves { Live{F: Frame0{Current: 0, Slot: 0, Marked: false}} }
 
-// Design is the model with the bitmap the producer emits: no schedule of
-// moves and scans reaches a stale slot.
 type Design machine[Moves, MoveSig] { initial: designStart(), step: moveStep, law Safe never reaches Stale }
 
-// MissingMap is the model with the slot's bitmap entry omitted: some
-// schedule (one move, then a scan or the return) reaches a stale slot.
 type MissingMap machine[Moves, MoveSig] { initial: missingStart(), step: moveStep, law Breaks reaches Stale }
 
-// MovedAndReturned witnesses that Safe is not vacuous: a schedule moves
-// the stack and returns with the slot intact.
 type MovedAndReturned machine[Moves, MoveSig] { initial: designStart(), step: moveStep, law Exists reaches MovedBack }

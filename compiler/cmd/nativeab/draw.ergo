@@ -1,33 +1,14 @@
-// Drawn builds: the reference the attribution is checked against. Draw
-// builds the truth first (which packages a build compiles, each stage's
-// work, each process's rest) and only then writes the records a build
-// would leave: parser workers' spans, records in any order, pids the host
-// reused, at most one broken record. Attribute sees only the records.
-
 import rand
 import slices
 
-// Package is one package of a drawn build: Route "A" (generated Go
-// through stock gc), "B" (a checked package handed to gc) or "go" (an
-// ordinary Go package, origin "go").
 type Package { Name string, Origin string, Route string }
 
-// Truth is what the generator knows of a build: the cells, the packages
-// it compiled and the kind of the broken record ("" for none).
 type Truth { Cells Map[string, int], Rebuilt []string, Refusal string }
 
-// Case is one drawn build. FaultTarget is the process a deliberate bad
-// record refers to, if any. It cannot be removed when reducing the case.
 type Case { Trace Trace, Truth Truth, Packages []Package, FaultTarget string }
 
-// Edits are the builds a sequence holds: the first (cold), a warm one
-// with no edit, and one after a private (body) or a public (export) edit
-// of one package. A dependency edit is an edit of an ordinary Go package.
 let Edits = []string{"cold", "none", "private", "public"}
 
-// keys is each package's action key in an import chain (package i
-// imports i-1): its own body and export versions and its import's
-// export version.
 func keys(priv []int, pub []int) []string {
 	let mut out = []string{}
 	for i in 0..len(priv) {
@@ -37,8 +18,6 @@ func keys(priv []int, pub []int) []string {
 	out
 }
 
-// Rebuild is the packages a build compiles after edit kind of package at
-// in a chain of n, by the cache: a package whose action key changed.
 func Rebuild(n int, kind string, at int) []string {
 	let mut priv = slices.Repeat([]int{0}, n)
 	let mut pub = slices.Repeat([]int{0}, n)
@@ -58,9 +37,6 @@ func Rebuild(n int, kind string, at int) []string {
 	out
 }
 
-// scratch is Rebuild's answer from the rule, with no cache: a cold build
-// compiles all, a warm one none, a private edit its package, a public
-// edit its package and its direct importer.
 func scratch(n int, kind string, at int) []string {
 	let mut out = []string{}
 	for i in 0..n {
@@ -72,8 +48,6 @@ func scratch(n int, kind string, at int) []string {
 	out
 }
 
-// rebuildAgrees (law RebuildMatchesScratch): the cache compiles what the rule says, for every
-// chain length, edit kind and edited package.
 func rebuildAgrees(n int, kind int, at int) bool {
 	cacheAgrees(drawCacheCase(n, kind, at))
 }
@@ -89,10 +63,8 @@ func cacheAgrees(c CacheCase) bool {
 	slices.Equal(Rebuild(c.N, c.Kind, c.At), scratch(c.N, c.Kind, c.At))
 }
 
-// mod is n modulo m in 0..m-1, for every n (no negation, so no overflow).
 func mod(n int, m int) int { ((n % m) + m) % m }
 
-// stagesOf is the stages a route's compile runs.
 func stagesOf(route string) []string {
 	if route == "B" {
 		[]string{"adapter", "unified-read", "gc"}
@@ -101,7 +73,6 @@ func stagesOf(route string) []string {
 	}
 }
 
-// Draw is the build of seed.
 func Draw(seed int) Case {
 	with context { Random: rand.Seeded(uint64(seed)) } { draw() }
 }
@@ -128,7 +99,6 @@ func draw() Case needs Random {
 	let mut spans = []Span{}
 	let mut cells = Map[string, int]{}
 	let mut tree = 0
-	// the drivers: ergo (driver) at the root, go under it
 	let rootPid = 100 + Random.IntN(6)
 	let rootGen = got(gens, rootPid) + 1
 	gens[rootPid] = rootGen
@@ -145,7 +115,6 @@ func draw() Case needs Random {
 	procs = procs.Append(Proc{Pid: goPid, Gen: goGen, Parent: root, Tool: "go", Pkg: "", Origin: "tool", Cached: false, Self: goSelf})
 	cells[cellKey("tool", "", "go")] = goSelf
 	tree = tree + goSelf
-	// one compile action per package, a warm hit for each it does not compile
 	for p in pkgs {
 		let pid = 100 + Random.IntN(6)
 		let gen = got(gens, pid) + 1
@@ -184,7 +153,6 @@ func draw() Case needs Random {
 	procs = procs.Append(Proc{Pid: linkPid, Gen: linkGen, Parent: goKey, Tool: "link", Pkg: "", Origin: "tool", Cached: false, Self: linkSelf})
 	cells[cellKey("tool", "", "link")] = linkSelf
 	tree = tree + linkSelf
-	// at most one broken record
 	let mut refusal = ""
 	let mut faultTarget = ""
 	let fault = Random.IntN(8)
@@ -197,7 +165,6 @@ func draw() Case needs Random {
 		spans = spans.Append(Span{Pid: 9999, Gen: 1, Seq: 0, Worker: 0, Stage: "parse", Count: 1})
 		refusal = "incomplete"
 	} else if fault == 2 {
-		// the link's record lost: its instructions are in the tree's total only
 		procs = slices.Slice(procs, 0, len(procs)-1)
 		refusal = "tree-mismatch"
 	} else if fault == 3 && len(spans) > 0 {

@@ -3,13 +3,6 @@ import compiler/syntax
 import dense
 import slices
 
-// Parents is the package's parent column (C0/plan.md §2.7): for each row
-// of each file, laid end to end in file order (a PNode is the file's base
-// plus the row), the row whose child it is, or none for a file's root. It
-// is built once per package before the bodies are bound, and read only
-// after, where the Go checker rebuilt a parent map per body (C0a: 423,362
-// entries in 7,156 rebuilds). It keeps each row's children too, the rows
-// kids[first[n]:first[n+1]] of its file, so a walk reads them in place.
 type Parents {
 	base    []uint32,
 	ids     dense.Count[store.PNode],
@@ -19,18 +12,14 @@ type Parents {
 	written int,
 }
 
-// numKids is the count of PNode n's children; kidAt is the i-th's row in
-// n's file.
 func numKids(ps Parents, n int) int { int(ps.first[n+1]) - int(ps.first[n]) }
 
 func kidAt(ps Parents, n int, i int) int { int(ps.kids[int(ps.first[n])+i]) }
 
-// PNodeOf is the package-wide id of row id of file f.
 func PNodeOf(ps Parents, f int, id dense.ID[syntax.Node]) dense.ID[store.PNode] {
 	dense.IDAt(ps.ids, int(ps.base[f])+dense.Index(id))
 }
 
-// RowOf is the file and the row index of n.
 func RowOf(ps Parents, n dense.ID[store.PNode]) (int, int) {
 	let i = dense.Index(n)
 	let mut f = len(ps.base) - 1
@@ -40,18 +29,11 @@ func RowOf(ps Parents, n dense.ID[store.PNode]) (int, int) {
 	(f, i - int(ps.base[f]))
 }
 
-// ParentOf is the row whose child n is, or none for a file's root.
 func ParentOf(ps Parents, n dense.ID[store.PNode]) dense.Opt[store.PNode] { dense.Of(ps.up, n) }
 
-// Written is the count of parent entries written: the package's rows
-// less its files, one per row that is a child (the column's guard).
 func Written(ps Parents) int { ps.written }
 
-// BuildParents is the parent column of the package's files; a file that
-// failed to parse has no rows.
 func BuildParents(files []File) Parents {
-	// The columns are sized once from the package's node count: a node has
-	// one up and one first, and is at most one child.
 	let mut total = 0
 	for file in files {
 		if !file.Parsed.Failed {
@@ -76,8 +58,6 @@ func BuildParents(files []File) Parents {
 		let t = file.Parsed.Tree
 		let base = int(ps.base[f])
 		for i in 0..syntax.NumNodes(t) {
-			// The buffer is passed whole and only grows: a re-slice passed
-			// in is a copy, and a copy's append allocates.
 			let from = len(kids)
 			first = first.Append(uint32(from))
 			kids = syntax.Children(t, syntax.NodeAt(t, i), kids)
@@ -94,9 +74,6 @@ func BuildParents(files []File) Parents {
 	ps
 }
 
-// ParentsInvertChildren: each row's parent is the row whose children hold
-// it, a file's root has none, and the column writes one entry per row
-// that is a child: the rows less the files (C0/plan.md §2.7's guard).
 law ParentsInvertChildren(picks []int) {
 	let files = packageOf(picks)
 	let ps = BuildParents(files)
@@ -105,8 +82,6 @@ law ParentsInvertChildren(picks []int) {
 	let mut parsed = 0
 	let mut kids = []uint32{}
 	for f, file in files {
-		// Every assembly of the fragments parses, so the law is never
-		// vacuous.
 		if file.Parsed.Failed {
 			return false
 		}
@@ -116,7 +91,6 @@ law ParentsInvertChildren(picks []int) {
 		for i in 0..syntax.NumNodes(t) {
 			let me = PNodeOf(ps, f, syntax.NodeAt(t, i))
 			kids = syntax.Children(t, syntax.NodeAt(t, i), kids[0:0])
-			// The column's children of the row are the tree's, in order.
 			let n = dense.Index(me)
 			ok = ok && numKids(ps, n) == len(kids)
 			for j, c in kids {
@@ -148,11 +122,8 @@ let fragments = []string{
 	"func two() int { 2 }\n",
 }
 
-// packageOf is the files the picks assemble: a new file at each pick
-// divisible by 5, at most four.
 func packageOf(picks []int) []File { packageIn(picks, func(src string) string { src }) }
 
-// packageIn is packageOf with each file's source passed through layout.
 func packageIn(picks []int, layout func(string) string) []File {
 	let mut files = []File{}
 	let mut src = ""

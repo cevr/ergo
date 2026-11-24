@@ -1,29 +1,13 @@
-// The instantiation-cycle check at the declaration level (S108; the Go
-// checker's mono.go). Each instantiation G[targs] written in a generic
-// declaration D (a type's body, or a function's signature) adds, for each
-// type parameter Q of D in targs[i], an edge from Q to G's i-th
-// parameter: weight 0 when targs[i] is Q, 1 when Q is inside a larger type.
-// A strongly connected component of the parameter graph that holds a
-// weight-1 edge instantiates D with ever larger types: it is reported once,
-// at its first weight-1 edge.
-
 import compiler/check/store
 import compiler/syntax
 import dense
 
-// Cycle is one reported instantiation cycle: the file and offset of the
-// growing instantiation, the instantiated type's name and its argument's
-// text.
 type Cycle { File int, Offset int, Inst string, Arg string }
 
-// monoEdge is an edge of the parameter graph: vertices are parameter
-// places (gen.base + i for a type's, after every type's for a function's).
 type monoEdge { from int, to int, weight int, file int, at int, inst string, arg string }
 
-// byFrom[v] is the indices in edges of v's edges, in edges' order.
 type mono { edges []monoEdge, byFrom [][]int, steps int }
 
-// edgeAt is the index of the edge from-to, or -1.
 func edgeAt(m mono, from int, to int) int {
 	if from < len(m.byFrom) {
 		for i in m.byFrom[from] {
@@ -35,7 +19,6 @@ func edgeAt(m mono, from int, to int) int {
 	-1
 }
 
-// pushEdge appends e and indexes it by its source.
 func pushEdge(m mut mono, e monoEdge) {
 	for len(m.byFrom) <= e.from {
 		m.byFrom = m.byFrom.Append([]int{})
@@ -44,8 +27,6 @@ func pushEdge(m mut mono, e monoEdge) {
 	m.edges = m.edges.Append(e)
 }
 
-// addEdge adds the edge from-to, or makes an existing one heavier (the
-// heavier kept, in its place).
 func addEdge(m mut mono, e monoEdge) {
 	let i = edgeAt(*m, e.from, e.to)
 	if i < 0 {
@@ -55,10 +36,6 @@ func addEdge(m mut mono, e monoEdge) {
 	}
 }
 
-// occursIn reports whether the parameter q occurs in t (mono.go occurs).
-// The Go walk skips a signature's capability row; a type parameter there
-// is a conflicted one, whose instantiation validArgs refuses, so walking
-// every operand finds the same.
 func occursIn(s mut store.Store, t dense.ID[store.TKey], q dense.ID[store.TKey]) bool {
 	if t == q {
 		return true
@@ -71,18 +48,12 @@ func occursIn(s mut store.Store, t dense.ID[store.TKey], q dense.ID[store.TKey])
 	false
 }
 
-// owner is the declaration whose instantiations a walk records: its
-// parameter names, their vertices, whether each is a type and their
-// kinds.
 type owner { names []string, verts []int, typed []bool, kinds []int }
 
 type cyc { s store.Store, files []syntax.Parsed, gens []gen, kinds Kinds, ext []Ext, foreign []Foreign, deps []Iface, ownMap bool, m mono, heads solve }
 
-// genIndex is the index in gens of the local generic type the head x
-// names, or -1 (localGen, on the solve Cycles set up once).
 func genIndex(c cyc, p syntax.Parsed, x dense.ID[syntax.Node]) int { localGen(c.heads, p, x) }
 
-// record adds the edges of the instantiation head[indices] at.
 func record(c mut cyc, o owner, f int, env Env, head dense.ID[syntax.Node], indices []dense.ID[syntax.Node], at dense.ID[syntax.Node]) {
 	let p = env.p
 	let g = genIndex(*c, p, head)
@@ -91,14 +62,9 @@ func record(c mut cyc, o owner, f int, env Env, head dense.ID[syntax.Node], indi
 	}
 	let ks = c.kinds.Of[g]
 	if !validArgs(c, o, env, p, ks, indices) {
-		// An instantiation the checker rejects records nothing
-		// (decl.go instantiateExprs returns before it).
 		return
 	}
 	for i, a in indices {
-		// A row parameter's argument adds no edge (mono.go: type
-		// parameters only). Its growth is CK-ROWGROW, which the Go
-		// checker does not end on, so no test reaches this yet.
 		if i >= len(c.gens[g].params) || (i < len(ks) && (ks[i] == kindErrors || ks[i] == kindUses)) {
 			continue
 		}
@@ -112,15 +78,12 @@ func record(c mut cyc, o owner, f int, env Env, head dense.ID[syntax.Node], indi
 			if !occursIn(&c.s, t, q) {
 				continue
 			}
-			// A diagnostic names the package's own types bare.
 			let arg = Text(c.s, Names{Params: o.names, Foreign: c.foreign, Pkg: "", Deps: c.deps}, t)
 			addEdge(&c.m, monoEdge{from: v, to: c.gens[g].base + i, weight: if t == q { 0 } else { 1 }, file: f, at: syntax.NodePos(p, at), inst: nameText(p, head), arg: arg})
 		}
 	}
 }
 
-// paramKind is the kind of the owner's parameter a bare name x names,
-// or -1 when x names none.
 func paramKind(o owner, p syntax.Parsed, x dense.ID[syntax.Node]) int {
 	let t = nameText(p, unparen(p, x))
 	for j, n in o.names {
@@ -131,14 +94,8 @@ func paramKind(o owner, p syntax.Parsed, x dense.ID[syntax.Node]) int {
 	-1
 }
 
-// conflicted reports whether x is a conflicted parameter of o.
 func conflicted(o owner, p syntax.Parsed, x dense.ID[syntax.Node]) bool { paramKind(o, p, x) == KindConflict }
 
-// refused reports whether the checker refuses the type argument x: x is
-// a borrow, or a conflicted parameter, which resolves to nothing
-// (decl.go typExpr, rowArg); an instance takes a refused argument; or a
-// function type's row names a conflicted parameter. A slice, map or a
-// function's parameter of one stays a type of an invalid part.
 func refused(o owner, p syntax.Parsed, x dense.ID[syntax.Node]) bool {
 	match syntax.ViewOf(p.Tree, x) {
 	case syntax.Name:
@@ -146,8 +103,6 @@ func refused(o owner, p syntax.Parsed, x dense.ID[syntax.Node]) bool {
 	case syntax.ParenExpr as pe:
 		refused(o, p, pe.X)
 	case syntax.StarExpr:
-		// A borrow is only a parameter or receiver type (types.md,
-		// Borrows 1): as a type argument it is refused.
 		true
 	case syntax.IndexExpr as ix:
 		for a in listIDs(p, ix.Indices) {
@@ -209,11 +164,6 @@ func refused(o owner, p syntax.Parsed, x dense.ID[syntax.Node]) bool {
 	}
 }
 
-// validArgs reports whether the checker takes the arguments indices for
-// parameters of kinds ks (decl.go instantiateExprs and rowArg): a row
-// parameter takes parameters of its kind and named types; a row written
-// for a type parameter takes error row parameters and named types; any
-// other argument is a type that resolves.
 func validArgs(c mut cyc, o owner, env Env, p syntax.Parsed, ks []int, indices []dense.ID[syntax.Node]) bool {
 	for i, a in indices {
 		if refused(o, p, a) {
@@ -223,7 +173,6 @@ func validArgs(c mut cyc, o owner, env Env, p syntax.Parsed, ks []int, indices [
 		let leaves = orLeaves(p, a)
 		let row = k == kindErrors || k == kindUses
 		if !row && len(leaves) == 1 {
-			// Resolve first: it grows the pool isInvalid reads.
 			let t = Resolve(&c.s, env, a)
 			if isInvalid(c.s, t) {
 				return false
@@ -268,11 +217,6 @@ func cfields(c mut cyc, o owner, f int, env Env, l dense.ID[syntax.Node]) {
 	}
 }
 
-// cwalk records the instantiations of the type expression x of file
-// env.p (c.files[f]), inner ones first (an instantiation's arguments
-// resolve before it). The walk takes the owner's Env from Cycles, made
-// once from its parameters: reading c.files[f] or making an Env of c's
-// fields per node copies the file whole.
 func cwalk(c mut cyc, o owner, f int, env Env, x dense.ID[syntax.Node]) {
 	let p = env.p
 	match syntax.ViewOf(p.Tree, x) {
@@ -322,8 +266,6 @@ func cwalk(c mut cyc, o owner, f int, env Env, x dense.ID[syntax.Node]) {
 	case syntax.StructType as st:
 		cfields(c, o, f, env, st.Fields)
 	case syntax.InterfaceType as it:
-		// Operations, includes and union members written as types; an
-		// inline variant is its own declaration, a law no type.
 		for mb in listIDs(p, it.Members) {
 			match syntax.ViewOf(p.Tree, mb) {
 			case syntax.Field as fd:
@@ -346,8 +288,6 @@ func cwalk(c mut cyc, o owner, f int, env Env, x dense.ID[syntax.Node]) {
 	}
 }
 
-// isOps reports whether a type's body is an operation type: an interface
-// with an operation or an include (a union's members are types).
 func isOps(p syntax.Parsed, body dense.ID[syntax.Node]) bool {
 	match syntax.ViewOf(p.Tree, body) {
 	case syntax.InterfaceType as it:
@@ -364,11 +304,6 @@ func isOps(p syntax.Parsed, body dense.ID[syntax.Node]) bool {
 	}
 }
 
-// link joins a function's parameters to its receiver type's, both ways
-// at weight 0, when its first parameter writes a local generic type that
-// is no operation type with distinct parameters of the function, one per
-// type parameter and one per function parameter (mono.go monoLinkSelf;
-// decl.go selfOwner).
 func link(c mut cyc, o owner, f int, env Env, fd syntax.FuncDecl) {
 	let p = env.p
 	let mut first = dense.NoID[syntax.Node]()
@@ -441,7 +376,6 @@ func link(c mut cyc, o owner, f int, env Env, fd syntax.FuncDecl) {
 	}
 }
 
-// linkEdge adds e unless its pair of vertices has an edge already.
 func linkEdge(m mut mono, e monoEdge) {
 	if edgeAt(*m, e.from, e.to) < 0 {
 		pushEdge(m, e)
@@ -451,15 +385,11 @@ func linkEdge(m mut mono, e monoEdge) {
 func typedOf(kinds []int) []bool {
 	let mut out = []bool{}
 	for k in kinds {
-		// A conflicted parameter is no type: it resolves to nothing.
 		out = out.Append(k != kindErrors && k != kindUses && k != KindConflict)
 	}
 	out
 }
 
-// Cycles is the package's instantiation cycles, in the order their
-// growing instantiations were recorded: the type declarations' bodies in
-// collect order, then each function's receiver link and signature.
 func Cycles(s store.Store, files []syntax.Parsed, kinds Kinds, funcs []FuncKinds, ext []Ext, foreign []Foreign, deps []Iface) []Cycle {
 	let mut ownMap = false
 	match store.Lookup(s, "Map") {
@@ -505,7 +435,6 @@ func Cycles(s store.Store, files []syntax.Parsed, kinds Kinds, funcs []FuncKinds
 	report(c.m, next)
 }
 
-// tarjan is the state of Tarjan's strongly connected components.
 type tarjan { index []int, low []int, on []bool, comp []int, stack []int, next int, ncomp int }
 
 func visit(m mono, t mut tarjan, v int) {
@@ -538,7 +467,6 @@ func visit(m mono, t mut tarjan, v int) {
 	}
 }
 
-// report is each component's first weight-1 edge inside it.
 func report(m mono, n int) []Cycle {
 	let mut t = tarjan{index: []int{}, low: []int{}, on: []bool{}, comp: []int{}, stack: []int{}, next: 0, ncomp: 0}
 	for _ in 0..n {

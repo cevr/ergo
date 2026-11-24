@@ -2,14 +2,6 @@ import compiler/syntax
 import dense
 import strings
 
-// AsWritten is S108 for each `// ergo:aswritten` line above a function
-// that is no pure identity of one parameter (AW-ERGO, owner q230; the Go
-// checker's checkAsWritten, internal/sketch/check/aswritten.go): no
-// receiver and no extern, one parameter, one result of the parameter's
-// type, no needs clause and no failure row, and a body that is the
-// parameter (`{ v }` or `{ return v }`). The result's type is compared
-// with the parameter's as written, which the shapes the line is for
-// (`func AsWritten[T](v T) T { v }`) decide exactly.
 func AsWritten(k []syntax.Parsed) []Diag {
 	let mut out = []Diag{}
 	for f, p in k {
@@ -32,7 +24,6 @@ func AsWritten(k []syntax.Parsed) []Diag {
 	out
 }
 
-// asWrittenLine reports a doc comment group g that holds the marker line.
 func asWrittenLine(p syntax.Parsed, g int) bool {
 	let text = syntax.SourceOf(p)[syntax.GroupPos(p, g):syntax.GroupEnd(p, g)]
 	for l in strings.Split(text, "\n") {
@@ -43,7 +34,6 @@ func asWrittenLine(p syntax.Parsed, g int) bool {
 	false
 }
 
-// has reports a word that holds a node.
 func has(o dense.Opt[syntax.Node]) bool {
 	match dense.Unpack(o) {
 	case Some[dense.ID[syntax.Node]]:
@@ -53,7 +43,6 @@ func has(o dense.Opt[syntax.Node]) bool {
 	}
 }
 
-// asWrittenShape reports a function the line may mark.
 func asWrittenShape(p syntax.Parsed, fd syntax.FuncDecl) bool {
 	if has(fd.Extern) || has(fd.Recv) {
 		return false
@@ -84,9 +73,6 @@ func asWrittenShape(p syntax.Parsed, fd syntax.FuncDecl) bool {
 	}
 }
 
-// fieldShape is a list's one field: its one name ("" for none) and its
-// type's source text ("" when the list is not one field with a type, or
-// its type is a failure row).
 type fieldShape { name string, typ string }
 
 func oneField(p syntax.Parsed, list dense.ID[syntax.Node]) fieldShape {
@@ -122,8 +108,6 @@ func oneField(p syntax.Parsed, list dense.ID[syntax.Node]) fieldShape {
 	}
 }
 
-// bodyIs reports a block of one statement that is the name v, as an
-// expression or a return, parentheses aside.
 func bodyIs(p syntax.Parsed, body dense.ID[syntax.Node], v string) bool {
 	match syntax.ViewOf(p.Tree, body) {
 	case syntax.BlockStmt as b:
@@ -148,7 +132,6 @@ func bodyIs(p syntax.Parsed, body dense.ID[syntax.Node], v string) bool {
 	}
 }
 
-// isName reports an expression that is the name v, parentheses aside.
 func isName(p syntax.Parsed, x dense.ID[syntax.Node], v string) bool {
 	match syntax.ViewOf(p.Tree, x) {
 	case syntax.ParenExpr as pe:

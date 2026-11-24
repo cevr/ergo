@@ -2,21 +2,6 @@ import slices
 import strconv
 import strings
 
-// MergeJson merges two JSON (or JSONC) objects by key path (SEMWS WG2,
-// class json): member by member, and an object both sides hold member by
-// member again, so two branches that each add a dependency merge. A
-// member only one side changed, added or removed takes that side; two
-// equal changes are one; two different changes of one key are a conflict
-// named by its key path ("dependencies/react"). A list is one value, which
-// two different changes merge by lines when that is clean; a list whose
-// key path is in sets is a set of elements: each side's additions and
-// removals. The merge is written in ours' bytes: a member nothing changed
-// keeps its text, and a comment outside a changed value stays where it
-// is; a member theirs added goes after the member before it in theirs.
-// A side that reordered an object's members (a tool that sorts the
-// dependencies) while the other kept the base's order is carried: that
-// object is written in the reordering side's bytes, when its merge is
-// clean that way.
 func MergeJson(base string, ours string, theirs string, sets []string) Merged fails Unreadable {
 	if ours == base {
 		let _ = try Members(theirs, "theirs")
@@ -30,10 +15,8 @@ func MergeJson(base string, ours string, theirs string, sets []string) Merged fa
 	Merged{Text: text, Conflicts: conflicts, Regenerate: false}
 }
 
-// keyPath is the key path of key in the object at path.
 func keyPath(path string, key string) string { if path == "" { key } else { path + "/" + key } }
 
-// isObjectText reports whether a raw JSON value is an object.
 func isObjectText(v Option[string]) bool {
 	match v {
 	case Some[string] as s:
@@ -43,7 +26,6 @@ func isObjectText(v Option[string]) bool {
 	}
 }
 
-// isListText reports whether a raw JSON value is a list.
 func isListText(v Option[string]) bool {
 	match v {
 	case Some[string] as s:
@@ -53,8 +35,6 @@ func isListText(v Option[string]) bool {
 	}
 }
 
-// mergeObject is the merge of three objects at path, in ours' bytes, and
-// the key paths that conflict.
 func mergeObject(path string, base string, ours string, theirs string, sets []string) (string, []string) fails Unreadable {
 	let b = try Members(base, "base")
 	let o = try Members(ours, "ours")
@@ -66,8 +46,6 @@ func mergeObject(path string, base string, ours string, theirs string, sets []st
 		}
 	}
 	let mut conflicts = []string{}
-	// What becomes of each member of ours: its value's new text (its own
-	// when unchanged), or gone.
 	let mut values = []Option[string]{}
 	for m in o {
 		let p = keyPath(path, m.Key)
@@ -97,8 +75,6 @@ func mergeObject(path string, base string, ours string, theirs string, sets []st
 			}
 		}
 	}
-	// The members theirs added, each after the member before it in
-	// theirs that the merge keeps (at the start when there is none).
 	let mut added = Map[string, []string]{}
 	let mut first = []string{}
 	let mut after Option[string] = None
@@ -130,8 +106,6 @@ func mergeObject(path string, base string, ours string, theirs string, sets []st
 	(objectText(ours, o, values, added, first), conflicts)
 }
 
-// sameOrder reports whether the members both objects hold are in one
-// order in each.
 func sameOrder(x []Entry, y []Entry) bool {
 	let mut a = []string{}
 	for m in x {
@@ -148,7 +122,6 @@ func sameOrder(x []Entry, y []Entry) bool {
 	a == b
 }
 
-// maps0 is the list of key in m, empty when absent.
 func maps0(m Map[string, []string], key string) []string {
 	match m.Get(key) {
 	case Some[[]string] as v:
@@ -158,8 +131,6 @@ func maps0(m Map[string, []string], key string) []string {
 	}
 }
 
-// objectText is ours with each member's new value, the members gone
-// taken out, and the added members put in, in ours' layout.
 func objectText(ours string, o []Entry, values []Option[string], added Map[string, []string], first []string) string {
 	let sep = memberSep(ours, o)
 	let mut spans = []Span{}
@@ -198,15 +169,12 @@ func objectText(ours string, o []Entry, values []Option[string], added Map[strin
 		}
 	}
 	if kept < len(o)-1 {
-		// The members after the last one kept go with the comma before them.
 		let start = if kept >= 0 { o[kept].End } else { o[kept+1].KeyStart }
 		spans = spans.Append(Span{Raw: "", Start: start, End: o[len(o)-1].End})
 	}
 	replaced(ours, spans)
 }
 
-// memberSep is what goes between two members of the object ours: a line
-// break and the first member's indent (", " on one line).
 func memberSep(ours string, o []Entry) string {
 	if len(o) == 0 {
 		return "\n  "
@@ -218,8 +186,6 @@ func memberSep(ours string, o []Entry) string {
 	"\n" + strings.Slice(ours, start, o[0].KeyStart)
 }
 
-// lineStart is the start of the line of i when only spaces or tabs come
-// before i on it, else i.
 func lineStart(s string, i int) int {
 	let mut at = i
 	for at > 0 && (s[at-1] == ' ' || s[at-1] == '\t') {
@@ -228,9 +194,6 @@ func lineStart(s string, i int) int {
 	if at == 0 || s[at-1] == '\n' { at } else { i }
 }
 
-// afterComma is the index after the comma that follows the value ending
-// at end, and after the rest of its line when only white space is left
-// on it.
 func afterComma(s string, end int) int {
 	let mut at = space(s, end)
 	if at < len(s) && s[at] == ',' {
@@ -243,9 +206,6 @@ func afterComma(s string, end int) int {
 	if rest < len(s) && s[rest] == '\n' { rest + 1 } else { at }
 }
 
-// mergeSet merges three lists as sets of elements (equal when equal
-// bare): ours' elements without those theirs removed, with those theirs
-// added after the element before them in theirs, in ours' layout.
 func mergeSet(base string, ours string, theirs string) string fails Unreadable {
 	let b = try Elements(base, "base")
 	let o = try Elements(ours, "ours")
@@ -279,13 +239,8 @@ func mergeSet(base string, ours string, theirs string) string fails Unreadable {
 	listText(ours, o, out)
 }
 
-// manifest is units as a package manifest in JSONC: a comment, a name and
-// an object "meta" in a layout of their own, the keys 0 to 2 at the top, 3 to 5 in an object
-// "deps", and "files", the set of "f<key>" for each key.
 func manifest(units Map[int, int]) string { manifestIn(units, false) }
 
-// manifestIn is manifest with the members of "deps" in descending key
-// order when reversed (as a side that sorted them another way writes it).
 func manifestIn(units Map[int, int], reversed bool) string {
 	let mut top = []string{"\"name\":   \"app\"", "\"meta\": { \"x\":  [1,  2] }"}
 	let mut deps = []string{}
@@ -310,7 +265,6 @@ func manifestIn(units Map[int, int], reversed bool) string {
 	"{\n  // a comment no merge touches\n  " + strings.Join(top, ",\n  ") + "\n}\n"
 }
 
-// Read is a manifest's units and files, or None when it does not read.
 type Read { Units Map[int, int], Files []string }
 
 func manifestRead(text string) Option[Read] {
@@ -348,13 +302,6 @@ func manifestRead(text string) Option[Read] {
 	Some[Read]{Value: Read{Units: units, Files: files}}
 }
 
-// JsonIsTheReference: two edit scripts on a JSONC manifest (each a key
-// set or dropped, at the top or in a nested object, and its file added
-// to or taken from a set) merge by key path to the reference "apply both
-// scripts to the base": the clashes are the keys both changed apart,
-// named by key path; a clean merge has the reference's keys and the set
-// with both sides' additions and removals, and keeps the comment and the
-// bytes of the member no script touched.
 law JsonIsTheReference(units Map[int, int], ourEdits []Edit, theirEdits []Edit) {
 	let base = applied(units, []Edit{})
 	let ours = applied(base, ourEdits)
@@ -391,9 +338,6 @@ law JsonIsTheReference(units Map[int, int], ourEdits []Edit, theirEdits []Edit) 
 	}
 }
 
-// JsonCarriesAReorder: theirs only reorders "deps" (descending), ours
-// edits keys: the merge is clean, holds ours' values, and writes the keys
-// of deps the base had in theirs' order.
 law JsonCarriesAReorder(units Map[int, int], ourEdits []Edit) {
 	let base = applied(units, []Edit{})
 	let ours = applied(base, ourEdits)
