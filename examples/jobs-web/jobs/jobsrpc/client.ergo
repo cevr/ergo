@@ -2,19 +2,10 @@ import rpc
 import jobsweb/jobs
 import jobsweb/jobs/jobsapi
 
-// Client is jobs.Jobs over the wire: each operation is one call to the
-// server its Conn names. <Op>Checked fails the wire's failures as typed
-// failures: rpc.Unrepresentable for an int the wire cannot carry (an
-// operation that carries one), rpc.Transport for a lost server, a refused
-// call or an answer that is not the contract's. <Op> provides the
-// operation type, whose row cannot name them, so there they are defects.
 type Client { conn rpc.Conn } implements jobs.Jobs
 
-// NewClient is the jobs.Jobs that conn serves.
 func NewClient(conn rpc.Conn) Client { Client{conn: conn} }
 
-// SubmitChecked calls jobs.Jobs's Submit on the server; the wire's failures are
-// typed failures.
 func SubmitChecked(client Client, spec jobs.Spec) int fails jobs.Rejected | rpc.Unrepresentable | rpc.Transport {
 	let p = jobsapi.SubmitRequest{Spec: spec}
 	try exactSubmitRequest(p)
@@ -33,8 +24,6 @@ func SubmitChecked(client Client, spec jobs.Spec) int fails jobs.Rejected | rpc.
 	v
 }
 
-// Submit calls jobs.Jobs's Submit on the server, as SubmitChecked does; an int the
-// wire cannot carry and a failure of the wire are defects.
 func Submit(client Client, spec jobs.Spec) int fails jobs.Rejected {
 	try SubmitChecked(client, spec) catch {
 	case rpc.Unrepresentable as u:
@@ -44,8 +33,6 @@ func Submit(client Client, spec jobs.Spec) int fails jobs.Rejected {
 	}
 }
 
-// CancelChecked calls jobs.Jobs's Cancel on the server; the wire's failures are
-// typed failures.
 func CancelChecked(client Client, id int) fails jobs.NoSuchJob | jobs.AlreadyDone | rpc.Unrepresentable | rpc.Transport {
 	let p = jobsapi.CancelRequest{Id: id}
 	try exactCancelRequest(p)
@@ -66,8 +53,6 @@ func CancelChecked(client Client, id int) fails jobs.NoSuchJob | jobs.AlreadyDon
 	}
 }
 
-// Cancel calls jobs.Jobs's Cancel on the server, as CancelChecked does; an int the
-// wire cannot carry and a failure of the wire are defects.
 func Cancel(client Client, id int) fails jobs.NoSuchJob | jobs.AlreadyDone {
 	try CancelChecked(client, id) catch {
 	case rpc.Unrepresentable as u:
@@ -77,8 +62,6 @@ func Cancel(client Client, id int) fails jobs.NoSuchJob | jobs.AlreadyDone {
 	}
 }
 
-// StatusChecked calls jobs.Jobs's Status on the server; the wire's failures are
-// typed failures.
 func StatusChecked(client Client, id int) Option[jobs.Job] fails rpc.Unrepresentable | rpc.Transport {
 	let p = jobsapi.StatusRequest{Id: id}
 	try exactStatusRequest(p)
@@ -91,8 +74,6 @@ func StatusChecked(client Client, id int) Option[jobs.Job] fails rpc.Unrepresent
 	v
 }
 
-// Status calls jobs.Jobs's Status on the server, as StatusChecked does; an int the
-// wire cannot carry and a failure of the wire are defects.
 func Status(client Client, id int) Option[jobs.Job] {
 	StatusChecked(client, id) catch {
 	case rpc.Unrepresentable as u:
@@ -102,8 +83,6 @@ func Status(client Client, id int) Option[jobs.Job] {
 	}
 }
 
-// ListChecked calls jobs.Jobs's List on the server; the wire's failures are
-// typed failures.
 func ListChecked(client Client) []jobs.Job fails rpc.Unrepresentable | rpc.Transport {
 	let p = jobsapi.ListRequest
 	let text = try rpc.Call(client.conn, "List", rpc.Encode(p)) catch {
@@ -115,8 +94,6 @@ func ListChecked(client Client) []jobs.Job fails rpc.Unrepresentable | rpc.Trans
 	v
 }
 
-// List calls jobs.Jobs's List on the server, as ListChecked does; an int the
-// wire cannot carry and a failure of the wire are defects.
 func List(client Client) []jobs.Job {
 	ListChecked(client) catch {
 	case rpc.Unrepresentable as u:
@@ -126,8 +103,6 @@ func List(client Client) []jobs.Job {
 	}
 }
 
-// WorkChecked calls jobs.Jobs's Work on the server; the wire's failures are
-// typed failures.
 func WorkChecked(client Client, ticks int) fails rpc.Unrepresentable | rpc.Transport {
 	let p = jobsapi.WorkRequest{Ticks: ticks}
 	try exactWorkRequest(p)
@@ -137,8 +112,6 @@ func WorkChecked(client Client, ticks int) fails rpc.Unrepresentable | rpc.Trans
 	}
 }
 
-// Work calls jobs.Jobs's Work on the server, as WorkChecked does; an int the
-// wire cannot carry and a failure of the wire are defects.
 func Work(client Client, ticks int) {
 	WorkChecked(client, ticks) catch {
 	case rpc.Unrepresentable as u:

@@ -5,7 +5,6 @@ import rpc
 import mcpbench/counter
 import mcpbench/counter/counterapi
 
-// Request is one call of counter.Counter: the hub's Request.
 type Request = counterapi.Request
 
 func valueOf(text string) json.Value {
@@ -32,11 +31,8 @@ func untagged(v json.Value) json.Value {
 	}
 }
 
-// Names are the tools' names, one per operation of counter.Counter, in its order.
 let Names = []string{"add", "get"}
 
-// Description is what the tool name does: its operation's doc comment,
-// or its signature (the hub's Doc).
 func Description(name string) string {
 	match name {
 	case "add":
@@ -48,9 +44,6 @@ func Description(name string) string {
 	}
 }
 
-// Input is the JSON schema of the tool name's arguments (the hub's
-// Schema; an object schema with no properties for a name that is no
-// tool's).
 func Input(name string) json.Value {
 	match name {
 	case "add":
@@ -62,9 +55,6 @@ func Input(name string) json.Value {
 	}
 }
 
-// Call is the Request that a call of the tool name with arguments asks
-// for: arguments that are not the tool's fail ToolError, a name that is
-// no tool's UnknownTool.
 func Call(name string, arguments json.Value) Request fails mcp.ToolError | mcp.UnknownTool {
 	let text = match name {
 	case "add":
@@ -80,8 +70,6 @@ func Call(name string, arguments json.Value) Request fails mcp.ToolError | mcp.U
 	}
 }
 
-// Arguments is the tool and the arguments that ask for r: Call reads
-// them as r again.
 func Arguments(r Request) (string, json.Value) {
 	match r {
 	case counterapi.AddRequest as x:
@@ -91,9 +79,6 @@ func Arguments(r Request) (string, json.Value) {
 	}
 }
 
-// Show is the outcome o as a tool's answer: its value as JSON (null for
-// none), or its typed failure as a ToolError whose message is the
-// failure's tagged JSON.
 func Show(o counterapi.Outcome) json.Value fails mcp.ToolError {
 	match o {
 	case counterapi.Done as done:
@@ -113,14 +98,10 @@ func Show(o counterapi.Outcome) json.Value fails mcp.ToolError {
 	}
 }
 
-// Answer answers r through the hub's Call on the bound counter.Counter (Show).
 func Answer(r Request) json.Value fails mcp.ToolError needs counter.Counter {
 	try Show(counterapi.Call(r))
 }
 
-// ReadAnswer is the outcome of r that a tool's result says: its value's
-// JSON, or, when it is an error, its failure's tagged JSON. Any other
-// result is not an answer to r, a defect.
 func ReadAnswer(r Request, result mcp.Called) counterapi.Outcome {
 	if len(result.Content) != 1 {
 		Unreachable("a tool answered \(len(result.Content)) blocks, not one")
@@ -181,7 +162,6 @@ func toolsOver(answer own func(r Request) counterapi.Outcome) []mcp.Tool {
 	out
 }
 
-// Tools are the tools of the counter.Counter in force, one per operation, in its order.
 func Tools() []mcp.Tool needs counter.Counter {
 	let held = InForce[counter.Counter]()
 	toolsOver(func(r Request) counterapi.Outcome {
@@ -207,17 +187,12 @@ func carry(c Request, answer own func(c Request) counterapi.Outcome) counterapi.
 	}
 }
 
-// Wire is the protocol as a transport of the hub's calls.
 type Wire {} implements api.Transport[Request, counterapi.Outcome]
 
-// Carry is carry.
 func Carry(w Wire, c Request, answer own func(c Request) counterapi.Outcome) counterapi.Outcome { carry(c, answer) }
 
-// Agrees: the protocol carries every call and every outcome the call
-// can have unchanged.
 law Agrees(r Request, g counterapi.Given) { api.Agrees(Wire, r, counterapi.OutcomeOf(r, g)) }
 
-// RoundTrips reports whether Call reads what Arguments writes of r as r.
 func RoundTrips(r Request) bool {
 	let (name, arguments) = Arguments(r)
 	let back = Call(name, arguments) catch {
@@ -227,16 +202,11 @@ func RoundTrips(r Request) bool {
 	back == r
 }
 
-// FitsSchema reports whether the arguments that ask for r fit the
-// schema their tool lists.
 func FitsSchema(r Request) bool {
 	let (name, arguments) = Arguments(r)
 	mcp.Conforms(Input(name), arguments)
 }
 
-// ArgumentsRoundTrip: Call reads what Arguments writes as the same Request.
 law ArgumentsRoundTrip(r Request) { RoundTrips(r) }
 
-// ArgumentsFitTheSchema: the arguments of every Request fit the schema
-// of their tool.
 law ArgumentsFitTheSchema(r Request) { FitsSchema(r) }

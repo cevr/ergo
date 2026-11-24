@@ -2,4 +2,4 @@ kind api
 generator ergo gen api
 subject github.com/cevr/ergo/modules/work/work.Api
 contract sha256:718b078ff86883bf0f29216d1a570cb1a5dce467ffeff1be40f2cdf3b74e17fa
-digest sha256:b85dbcb77505cba0bda259b6ac6fa43f3124475e65bab86482cb572cb1f2583e
+digest sha256:0a8189596b25bf6a84d9d5cc920e672af80063f47cc7421f6db089fba2233f7b

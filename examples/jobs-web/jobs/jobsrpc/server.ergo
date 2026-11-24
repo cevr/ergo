@@ -3,12 +3,6 @@ import rpc
 import jobsweb/jobs
 import jobsweb/jobs/jobsapi
 
-// Handle runs one call of jobs.Jobs on the provider the caller binds,
-// through the hub's Call: tag names the operation and payload is its
-// Request's JSON. Its value is the result's JSON; a typed failure is
-// Failed with the failure's tagged JSON. A request the contract does not
-// hold and an int the wire cannot carry are defects, which the server
-// answers as Die.
 func Handle(tag string, payload string) string fails rpc.Failed needs jobs.Jobs {
 	try handle(tag, payload, jobsapi.Call)
 }
@@ -100,14 +94,10 @@ func carry(c Request, answer own func(c Request) jobsapi.Outcome) jobsapi.Outcom
 	with context { jobs.Jobs: client } { jobsapi.Call(c) }
 }
 
-// Wire is Effect RPC as a transport of the hub's calls.
 type Wire {} implements api.Transport[Request, jobsapi.Outcome]
 
-// Carry is carry.
 func Carry(w Wire, c Request, answer own func(c Request) jobsapi.Outcome) jobsapi.Outcome { carry(c, answer) }
 
-// Fits reports whether r and o hold only ints the wire carries exactly
-// (an int beyond 2^53-1 is Unrepresentable, a defect on either side).
 func Fits(r Request, o jobsapi.Outcome) bool {
 	match r {
 	case jobsapi.SubmitRequest as x:
@@ -171,8 +161,6 @@ func Fits(r Request, o jobsapi.Outcome) bool {
 	true
 }
 
-// Agrees: the wire carries every call and every outcome the call can
-// have unchanged, when they hold only ints it carries exactly (Fits).
 law Agrees(r Request, g jobsapi.Given) {
 	let o = jobsapi.OutcomeOf(r, g)
 	!Fits(r, o) || api.Agrees(Wire, r, o)

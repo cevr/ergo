@@ -2,25 +2,16 @@ import code
 import json
 import sync
 
-// Request is one call of code.Reader: a variant per operation, whose fields
-// are the operation's parameters. It is the request every transport carries.
 type Request = DescribeRequest{} | SymbolsRequest{Q code.SymbolQuery} | SymbolRequest{A string} | ReferencesRequest{Q code.RefQuery} | CallsRequest{Q code.CallQuery} | ApiRequest{Q code.ApiQuery} | ReachRequest{Q code.ReachQuery} | MachineOfRequest{A string}
 
-// Op is an operation of code.Reader: what a policy matches on.
 type Op = DescribeOp{} | SymbolsOp{} | SymbolOp{} | ReferencesOp{} | CallsOp{} | ApiOp{} | ReachOp{} | MachineOfOp{}
 
-// Reply is the value of an operation: a variant per operation.
 type Reply = DescribeReply{Value code.Summary} | SymbolsReply{Value code.SymbolPage} | SymbolReply{Value code.Decl} | ReferencesReply{Value code.SitePage} | CallsReply{Value code.CallPage} | ApiReply{Value code.ApiView} | ReachReply{Value code.ReachPage} | MachineOfReply{Value code.MachineView}
 
-// Failure is a failure of an operation: a variant per failure type of
-// any row, named like the type (its JSON tag).
 type Failure = NoSymbol{E code.NoSymbol} | Ambiguous{E code.Ambiguous} | NotCallable{E code.NotCallable} | NoPackage{E code.NoPackage} | NotMachine{E code.NotMachine}
 
-// Outcome is what one call ends in: its operation's value or one of
-// its failures.
 type Outcome = Done{Reply Reply} | Rejected{Failure Failure}
 
-// OpOf is the operation r calls.
 func OpOf(r Request) Op {
 	match r {
 	case DescribeRequest:
@@ -42,7 +33,6 @@ func OpOf(r Request) Op {
 	}
 }
 
-// Name is op's name on every transport: the operation's, in kebab case.
 func Name(op Op) string {
 	match op {
 	case DescribeOp:
@@ -64,25 +54,24 @@ func Name(op Op) string {
 	}
 }
 
-// Doc is what op does: its doc comment, or its signature.
 func Doc(op Op) string {
 	match op {
 	case DescribeOp:
-		"Describe is the revision and the extent of the tables."
+		"Describe() code.Summary"
 	case SymbolsOp:
-		"Symbols is a page of the declarations q asks for."
+		"Symbols(q code.SymbolQuery) code.SymbolPage"
 	case SymbolOp:
-		"Symbol is the declaration at the address a."
+		"Symbol(a string) code.Decl fails code.NoSymbol | code.Ambiguous"
 	case ReferencesOp:
-		"References is a page of the sites of the declaration at q.Of."
+		"References(q code.RefQuery) code.SitePage fails code.NoSymbol | code.Ambiguous"
 	case CallsOp:
-		"Calls is a page of the calls out of the declaration at q.Of, or into it, to a depth."
+		"Calls(q code.CallQuery) code.CallPage fails code.NoSymbol | code.Ambiguous | code.NotCallable"
 	case ApiOp:
-		"Api is the contracts of a package's exported functions."
+		"Api(q code.ApiQuery) code.ApiView fails code.NoPackage"
 	case ReachOp:
-		"Reach is a page of the functions whose row holds a capability, each with a chain of calls that brings it, and where withs discharge it."
+		"Reach(q code.ReachQuery) code.ReachPage fails code.NoSymbol | code.Ambiguous"
 	case MachineOfOp:
-		"MachineOf is the graph of the machine declaration at a, and the pairs a run of it can step."
+		"MachineOf(a string) code.MachineView fails code.NoSymbol | code.Ambiguous | code.NotMachine"
 	}
 }
 
@@ -93,8 +82,6 @@ func valueOf(text string) json.Value {
 	}
 }
 
-// Schema is the JSON schema of op's arguments: an object whose keys are
-// its parameters' JSON keys, or the fields of its one record parameter.
 func Schema(op Op) json.Value {
 	match op {
 	case DescribeOp:
@@ -116,8 +103,6 @@ func Schema(op Op) json.Value {
 	}
 }
 
-// Call answers r on the bound code.Reader: the operation's value as its
-// Reply, or its typed failure as its Failure. It fails nothing.
 func Call(r Request) Outcome needs code.Reader {
 	match r {
 	case DescribeRequest:
@@ -179,15 +164,10 @@ func Call(r Request) Outcome needs code.Reader {
 	}
 }
 
-// Client provides code.Reader over send, any way to carry a Request to a
-// Call and its Outcome back. An Outcome that is not the operation's (the
-// value of another, a failure outside its row) is a defect.
 type Client { send func(r Request) Outcome } implements code.Reader
 
-// NewClient is the code.Reader that send answers.
 func NewClient(send own func(r Request) Outcome) Client { Client{send: send} }
 
-// Describe sends code.Reader's Describe and answers its Outcome.
 func Describe(client Client) code.Summary {
 	match client.send(DescribeRequest) {
 	case Done as done:
@@ -202,7 +182,6 @@ func Describe(client Client) code.Summary {
 	}
 }
 
-// Symbols sends code.Reader's Symbols and answers its Outcome.
 func Symbols(client Client, q code.SymbolQuery) code.SymbolPage {
 	match client.send(SymbolsRequest{Q: q}) {
 	case Done as done:
@@ -217,7 +196,6 @@ func Symbols(client Client, q code.SymbolQuery) code.SymbolPage {
 	}
 }
 
-// Symbol sends code.Reader's Symbol and answers its Outcome.
 func Symbol(client Client, a string) code.Decl fails code.NoSymbol | code.Ambiguous {
 	match client.send(SymbolRequest{A: a}) {
 	case Done as done:
@@ -239,7 +217,6 @@ func Symbol(client Client, a string) code.Decl fails code.NoSymbol | code.Ambigu
 	}
 }
 
-// References sends code.Reader's References and answers its Outcome.
 func References(client Client, q code.RefQuery) code.SitePage fails code.NoSymbol | code.Ambiguous {
 	match client.send(ReferencesRequest{Q: q}) {
 	case Done as done:
@@ -261,7 +238,6 @@ func References(client Client, q code.RefQuery) code.SitePage fails code.NoSymbo
 	}
 }
 
-// Calls sends code.Reader's Calls and answers its Outcome.
 func Calls(client Client, q code.CallQuery) code.CallPage fails code.NoSymbol | code.Ambiguous | code.NotCallable {
 	match client.send(CallsRequest{Q: q}) {
 	case Done as done:
@@ -285,7 +261,6 @@ func Calls(client Client, q code.CallQuery) code.CallPage fails code.NoSymbol | 
 	}
 }
 
-// Api sends code.Reader's Api and answers its Outcome.
 func Api(client Client, q code.ApiQuery) code.ApiView fails code.NoPackage {
 	match client.send(ApiRequest{Q: q}) {
 	case Done as done:
@@ -305,7 +280,6 @@ func Api(client Client, q code.ApiQuery) code.ApiView fails code.NoPackage {
 	}
 }
 
-// Reach sends code.Reader's Reach and answers its Outcome.
 func Reach(client Client, q code.ReachQuery) code.ReachPage fails code.NoSymbol | code.Ambiguous {
 	match client.send(ReachRequest{Q: q}) {
 	case Done as done:
@@ -327,7 +301,6 @@ func Reach(client Client, q code.ReachQuery) code.ReachPage fails code.NoSymbol 
 	}
 }
 
-// MachineOf sends code.Reader's MachineOf and answers its Outcome.
 func MachineOf(client Client, a string) code.MachineView fails code.NoSymbol | code.Ambiguous | code.NotMachine {
 	match client.send(MachineOfRequest{A: a}) {
 	case Done as done:
@@ -351,8 +324,6 @@ func MachineOf(client Client, a string) code.MachineView fails code.NoSymbol | c
 	}
 }
 
-// Values holds a value of each operation's value type, so a law can
-// answer any operation.
 type Values { Describe code.Summary, Symbols code.SymbolPage, Symbol code.Decl, References code.SitePage, Calls code.CallPage, Api code.ApiView, Reach code.ReachPage, MachineOf code.MachineView }
 
 func inRow(op Op, f Failure) bool {
@@ -404,13 +375,8 @@ func inRow(op Op, f Failure) bool {
 	}
 }
 
-// Given is what a law gives a call: a value of each operation's value
-// type, a failure, and whether the call fails with it.
 type Given { Values Values, Failure Failure, Failing bool }
 
-// OutcomeOf is the Outcome g gives r: its failure when g fails and the
-// failure is in the row of r's operation, else the operation's value
-// from g. It is always an Outcome r's operation can have.
 func OutcomeOf(r Request, g Given) Outcome {
 	if g.Failing && inRow(OpOf(r), g.Failure) {
 		return Rejected{Failure: g.Failure}
@@ -442,8 +408,6 @@ func scripted(want Outcome, sent sync.Ref[[]Request]) Client {
 	})
 }
 
-// CallIsTheOperation: Call(r) calls r's operation once, with r's
-// arguments, and answers its value or failure as r's own Outcome.
 law CallIsTheOperation(r Request, g Given) {
 	let want = OutcomeOf(r, g)
 	let sent = sync.NewRef[[]Request]([]Request{})
@@ -451,8 +415,6 @@ law CallIsTheOperation(r Request, g Given) {
 	got == want && sent.Get() == []Request{r}
 }
 
-// ClientIsCall: a Client whose send is Call answers each call as the
-// provider Call is bound to does.
 law ClientIsCall(r Request, g Given) {
 	let want = OutcomeOf(r, g)
 	let sent = sync.NewRef[[]Request]([]Request{})

@@ -764,23 +764,23 @@ func strings__Split(s string, sep string) []string {
 //line compiler.go:639
 
 func slices__Contains[T comparable](xs []T, x T) bool {
-	/*line std/slices/slices.ergo:246:1*/ for _, y := range xs {
-		/*line std/slices/slices.ergo:247:2*/ if y == x {
-			/*line std/slices/slices.ergo:248:3*/ return true
+	/*line std/slices/slices.ergo:245:1*/ for _, y := range xs {
+		/*line std/slices/slices.ergo:246:2*/ if y == x {
+			/*line std/slices/slices.ergo:247:3*/ return true
 		}
 	}
-	/*line std/slices/slices.ergo:251:1*/ return false
+	/*line std/slices/slices.ergo:250:1*/ return false
 }
 
 //line compiler.go:641
 
 func slices__ContainsMono_i398550328(xs []string, x string) bool {
-	/*line std/slices/slices.ergo:246:1*/ for _, y := range xs {
-		/*line std/slices/slices.ergo:247:2*/ if y == x {
-			/*line std/slices/slices.ergo:248:3*/ return true
+	/*line std/slices/slices.ergo:245:1*/ for _, y := range xs {
+		/*line std/slices/slices.ergo:246:2*/ if y == x {
+			/*line std/slices/slices.ergo:247:3*/ return true
 		}
 	}
-	/*line std/slices/slices.ergo:251:1*/ return false
+	/*line std/slices/slices.ergo:250:1*/ return false
 }
 
 //line compiler.go:643
@@ -874,13 +874,13 @@ func dense__CountIDAtMono_i1428406671(c dense__Count[compiler_ssyntax__Node], i 
 //line compiler.go:671
 
 func slices__Slice_2[T any](xs []T, i int, j int) []T {
-	/*line std/slices/slices.ergo:516:42*/ return ergo.SlicesSlice[T](xs, i, j)
+	/*line std/slices/slices.ergo:514:42*/ return ergo.SlicesSlice[T](xs, i, j)
 }
 
 //line compiler.go:673
 
 func slices__SliceMono_i848563180(xs []uint32, i int, j int) []uint32 {
-	/*line std/slices/slices.ergo:516:42*/ return ergo.SlicesSlice[uint32](xs, i, j)
+	/*line std/slices/slices.ergo:514:42*/ return ergo.SlicesSlice[uint32](xs, i, j)
 }
 
 //line compiler.go:675
@@ -916,13 +916,13 @@ func strings__ReplaceAll(s string, old string, repl string) string {
 //line compiler.go:685
 
 func slices__Repeat_1[T any](xs []T, n int) []T {
-	/*line std/slices/slices.ergo:498:36*/ return ergo.SlicesRepeat[T](slices.Clip[[]T, T](xs), n)
+	/*line std/slices/slices.ergo:496:36*/ return ergo.SlicesRepeat[T](slices.Clip[[]T, T](xs), n)
 }
 
 //line compiler.go:687
 
 func slices__RepeatMono_i2515107422(xs []int, n int) []int {
-	/*line std/slices/slices.ergo:498:36*/ return ergo.SlicesRepeat[int](slices.Clip[[]int, int](xs), n)
+	/*line std/slices/slices.ergo:496:36*/ return ergo.SlicesRepeat[int](slices.Clip[[]int, int](xs), n)
 }
 
 //line compiler.go:689
@@ -934,13 +934,13 @@ func utf8__RuneCount(s string) int {
 //line compiler.go:691
 
 func slices__RepeatMono_i1097503029(xs []compiler_sreport__Position, n int) []compiler_sreport__Position {
-	/*line std/slices/slices.ergo:498:36*/ return ergo.SlicesRepeat[compiler_sreport__Position](slices.Clip[[]compiler_sreport__Position, compiler_sreport__Position](xs), n)
+	/*line std/slices/slices.ergo:496:36*/ return ergo.SlicesRepeat[compiler_sreport__Position](slices.Clip[[]compiler_sreport__Position, compiler_sreport__Position](xs), n)
 }
 
 //line compiler.go:693
 
 func slices__RepeatMono_i3365180733(xs []bool, n int) []bool {
-	/*line std/slices/slices.ergo:498:36*/ return ergo.SlicesRepeat[bool](slices.Clip[[]bool, bool](xs), n)
+	/*line std/slices/slices.ergo:496:36*/ return ergo.SlicesRepeat[bool](slices.Clip[[]bool, bool](xs), n)
 }
 
 //line compiler.go:695
@@ -1123,7 +1123,7 @@ func strings__TrimRight(s string, cutset string) string {
 //line compiler.go:777
 
 func slices__SliceMono_i2515107422(xs []int, i int, j int) []int {
-	/*line std/slices/slices.ergo:516:42*/ return ergo.SlicesSlice[int](xs, i, j)
+	/*line std/slices/slices.ergo:514:42*/ return ergo.SlicesSlice[int](xs, i, j)
 }
 
 //line compiler.go:779
@@ -1141,7 +1141,7 @@ func math__Exp(f float64) float64 {
 //line compiler.go:783
 
 func slices__RepeatMono_i848563180(xs []uint32, n int) []uint32 {
-	/*line std/slices/slices.ergo:498:36*/ return ergo.SlicesRepeat[uint32](slices.Clip[[]uint32, uint32](xs), n)
+	/*line std/slices/slices.ergo:496:36*/ return ergo.SlicesRepeat[uint32](slices.Clip[[]uint32, uint32](xs), n)
 }
 
 //line compiler.go:785
@@ -1423,7 +1423,7 @@ func ergo__compiler_ssyntax__tabwflagFill(i int, a0 bool) uint32 {
 }
 
 func slices__SliceMono_i3320569705(xs []dense__ID[compiler_ssyntax__Node], i int, j int) []dense__ID[compiler_ssyntax__Node] {
-	/*line std/slices/slices.ergo:516:42*/ return ergo.SlicesSlice[dense__ID[compiler_ssyntax__Node]](xs, i, j)
+	/*line std/slices/slices.ergo:514:42*/ return ergo.SlicesSlice[dense__ID[compiler_ssyntax__Node]](xs, i, j)
 }
 
 //line compiler.go:930
@@ -1459,7 +1459,7 @@ func ergo__compiler_ssyntax__tabprecedenceFill(i int, a0 uint8) int {
 }
 
 func slices__RepeatMono_i2826136942(xs []compiler_sformat__Walk, n int) []compiler_sformat__Walk {
-	/*line std/slices/slices.ergo:498:36*/ return ergo.SlicesRepeat[compiler_sformat__Walk](slices.Clip[[]compiler_sformat__Walk, compiler_sformat__Walk](xs), n)
+	/*line std/slices/slices.ergo:496:36*/ return ergo.SlicesRepeat[compiler_sformat__Walk](slices.Clip[[]compiler_sformat__Walk, compiler_sformat__Walk](xs), n)
 }
 
 //line compiler.go:951

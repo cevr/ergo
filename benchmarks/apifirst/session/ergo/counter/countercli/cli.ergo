@@ -9,14 +9,10 @@ import term
 import sessionbench/counter
 import sessionbench/counter/counterapi
 
-// Request is one call of counter.Counter: the hub's Request.
 type Request = counterapi.Request
 
-// Output is what Run prints: std api's Output (Out to standard output,
-// Err to standard error, and the exit status).
 type Output = api.Output
 
-// Commands are the commands of counter.Counter, one per operation, in its order.
 func Commands() []flag.Command[Request] {
 	[]flag.Command[Request]{commandAdd(), commandGet()}
 }
@@ -48,9 +44,6 @@ func argText(a flag.ArgSpec, v flag.Values) string {
 	}
 }
 
-// Parse reads args as a command line of counter.Counter: a command and its
-// flags and arguments. It builds only the command args[0] names; the
-// list of every command is built only for help or an unknown command.
 func Parse(args []string) Request fails flag.Failure {
 	let first = if len(args) > 0 { args[0] } else { "" }
 	match first {
@@ -67,8 +60,6 @@ func Parse(args []string) Request fails flag.Failure {
 	}
 }
 
-// Print is a command line that Parse reads as r again: the command,
-// each flag as -name=value, then "--" and the positional arguments.
 func Print(r Request) []string {
 	match r {
 	case counterapi.AddRequest as x:
@@ -84,7 +75,6 @@ func Print(r Request) []string {
 	}
 }
 
-// RoundTrips reports whether Parse reads what Print writes of r as r.
 func RoundTrips(r Request) bool {
 	let back = Parse(Print(r)) catch {
 	case flag.Failure:
@@ -93,17 +83,10 @@ func RoundTrips(r Request) bool {
 	back == r
 }
 
-// ArgsRoundTrip: Parse reads what Print writes as the same Request.
 law ArgsRoundTrip(r Request) { RoundTrips(r) }
 
-// Policy is what a binary decides of its command line: Code, the exit
-// status of a typed failure (default 1); Text, the text of a value
-// without --json (default None: a basic value as its text, else its
-// JSON; --json never calls it); Confirm, the question a call asks before
-// it runs (default None: none; --yes answers it).
 type Policy { Code func(f counterapi.Failure) int, Text func(r counterapi.Reply) Option[string], Confirm func(r Request) Option[string] }
 
-// Defaults is the Policy of a binary that decides nothing.
 func Defaults() Policy {
 	Policy{Code: func(f counterapi.Failure) int { 1 }, Text: func(r counterapi.Reply) Option[string] { None }, Confirm: func(r Request) Option[string] { None }}
 }
@@ -131,10 +114,6 @@ func failed(asJSON bool, tagged string, status int) Output {
 	}
 }
 
-// Show is what Run prints of the outcome o under the policy p: the value
-// (p's Text when it has one and there is no --json; else its text when it
-// is a basic value, else its JSON; its JSON with --json), or a typed
-// failure (failed) with p's Code.
 func Show(o counterapi.Outcome, asJSON bool, p Policy) Output {
 	match o {
 	case counterapi.Done as done:
@@ -164,10 +143,6 @@ func Show(o counterapi.Outcome, asJSON bool, p Policy) Output {
 	}
 }
 
-// Read is the outcome of r that the Output of Run with --json and its
-// default status policy says: its value's JSON on standard output with
-// status 0, or an admitted failure's tagged JSON with status 1. Invalid
-// or missing replies fail Transport, outside the operation's own row.
 func Read(r Request, out Output) counterapi.Outcome fails rpc.Transport {
 	let text = strings.TrimSuffix(out.Out, "\n")
 	if out.Code == 0 {
@@ -253,19 +228,10 @@ func runOver[R](args []string, p Policy, answer func(r Request) counterapi.Outco
 	}
 }
 
-// Run reads args as [--json] [--yes] COMMAND ARGS..., answers the call
-// through the hub's Call on the counter.Counter the caller binds, and is what to
-// print under the policy p: the value, a typed failure with p's Code, the
-// help (status 0) or a usage error (status 2). It asks nothing: a call p
-// asks a question of needs --yes (status 2 without it).
 func Run(args []string, p Policy) Output needs counter.Counter {
 	runOver(args, p, counterapi.Call)
 }
 
-// RunOnTerminal is Run that asks p's question on the terminal (std
-// prompt) when there is no --yes: a yes runs the call, a no or a cancel
-// ends with status 1, and standard input that is not a terminal ends with
-// status 2, as Run does.
 func RunOnTerminal(args []string, p Policy) Output needs counter.Counter | term.Terminal | io.Stderr {
 	match frontOf(args) {
 	case ended as e:
@@ -292,17 +258,12 @@ func RunOnTerminal(args []string, p Policy) Output needs counter.Counter | term.
 	}
 }
 
-// Completion is the script that completes counter's commands in shell.
 func Completion(shell api.Shell) string {
 	api.Completion("counter", shell, []api.Entry{api.Entry{Name: counterapi.Name(counterapi.AddOp), Doc: counterapi.Doc(counterapi.AddOp)}, api.Entry{Name: counterapi.Name(counterapi.GetOp), Doc: counterapi.Doc(counterapi.GetOp)}})
 }
 
-// Wire is the command line as a transport of the hub's calls.
 type Wire {} implements api.Transport[Request, counterapi.Outcome, rpc.Transport]
 
-// Carry prints c with --json, runs it against answer using the default
-// status policy, and reads back the reply. Delivery can fail separately
-// from answer's outcome.
 func Carry(w Wire, c Request, answer own func(c Request) counterapi.Outcome) counterapi.Outcome fails rpc.Transport {
 	let mut args = []string{"--json"}
 	for a in Print(c) {
@@ -311,12 +272,8 @@ func Carry(w Wire, c Request, answer own func(c Request) counterapi.Outcome) cou
 	try Read(c, runOver(args, Defaults(), answer))
 }
 
-// Agrees: the command line carries every call and every outcome the
-// call can have unchanged.
 law Agrees(r Request, g counterapi.Given) { api.Agrees[Request, counterapi.Outcome, rpc.Transport](Wire, r, counterapi.OutcomeOf(r, g)) }
 
-// CodeIsThePolicy: a call's status is 0 for a value and the policy's
-// Code for a typed failure.
 law CodeIsThePolicy(r Request, g counterapi.Given, k int) {
 	let status = 1 + ((k%125)+125)%125
 	let d = Defaults()
@@ -331,8 +288,6 @@ law CodeIsThePolicy(r Request, g counterapi.Given, k int) {
 	}
 }
 
-// TextIsThePolicy: without --json a value prints as the policy's Text;
-// with --json every outcome prints as the wire's JSON, whatever Text says.
 law TextIsThePolicy(r Request, g counterapi.Given, t string) {
 	let d = Defaults()
 	let p = Policy{..d, Text: func(reply counterapi.Reply) Option[string] { Some[string]{Value: t} }}

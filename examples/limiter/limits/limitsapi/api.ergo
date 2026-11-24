@@ -2,25 +2,16 @@ import json
 import sync
 import limiter/limits
 
-// Request is one call of limits.Limiter: a variant per operation, whose fields
-// are the operation's parameters. It is the request every transport carries.
 type Request = TakeRequest{Key string, Cost int} | HoldRequest{Key string, Cost int} | PeekRequest{Key string} | AdvanceRequest{Ms int} | BucketsRequest{}
 
-// Op is an operation of limits.Limiter: what a policy matches on.
 type Op = TakeOp{} | HoldOp{} | PeekOp{} | AdvanceOp{} | BucketsOp{}
 
-// Reply is the value of an operation: a variant per operation.
 type Reply = TakeReply{Value limits.Grant} | HoldReply{Value limits.Grant} | PeekReply{Value Option[limits.Level]} | AdvanceReply{} | BucketsReply{Value []string}
 
-// Failure is a failure of an operation: a variant per failure type of
-// any row, named like the type (its JSON tag).
 type Failure = Limited{E limits.Limited} | UnknownBucket{E limits.UnknownBucket} | BadCost{E limits.BadCost}
 
-// Outcome is what one call ends in: its operation's value or one of
-// its failures.
 type Outcome = Done{Reply Reply} | Rejected{Failure Failure}
 
-// OpOf is the operation r calls.
 func OpOf(r Request) Op {
 	match r {
 	case TakeRequest:
@@ -36,7 +27,6 @@ func OpOf(r Request) Op {
 	}
 }
 
-// Name is op's name on every transport: the operation's, in kebab case.
 func Name(op Op) string {
 	match op {
 	case TakeOp:
@@ -52,7 +42,6 @@ func Name(op Op) string {
 	}
 }
 
-// Doc is what op does: its doc comment, or its signature.
 func Doc(op Op) string {
 	match op {
 	case TakeOp:
@@ -75,8 +64,6 @@ func valueOf(text string) json.Value {
 	}
 }
 
-// Schema is the JSON schema of op's arguments: an object whose keys are
-// its parameters' JSON keys, or the fields of its one record parameter.
 func Schema(op Op) json.Value {
 	match op {
 	case TakeOp:
@@ -92,8 +79,6 @@ func Schema(op Op) json.Value {
 	}
 }
 
-// Call answers r on the bound limits.Limiter: the operation's value as its
-// Reply, or its typed failure as its Failure. It fails nothing.
 func Call(r Request) Outcome needs limits.Limiter {
 	match r {
 	case TakeRequest as x:
@@ -126,15 +111,10 @@ func Call(r Request) Outcome needs limits.Limiter {
 	}
 }
 
-// Client provides limits.Limiter over send, any way to carry a Request to a
-// Call and its Outcome back. An Outcome that is not the operation's (the
-// value of another, a failure outside its row) is a defect.
 type Client { send func(r Request) Outcome } implements limits.Limiter
 
-// NewClient is the limits.Limiter that send answers.
 func NewClient(send own func(r Request) Outcome) Client { Client{send: send} }
 
-// Take sends limits.Limiter's Take and answers its Outcome.
 func Take(client Client, key string, cost int) limits.Grant fails limits.Limited | limits.UnknownBucket | limits.BadCost {
 	match client.send(TakeRequest{Key: key, Cost: cost}) {
 	case Done as done:
@@ -156,7 +136,6 @@ func Take(client Client, key string, cost int) limits.Grant fails limits.Limited
 	}
 }
 
-// Hold sends limits.Limiter's Hold and answers its Outcome.
 func Hold(client Client, key string, cost int) limits.Grant fails limits.UnknownBucket | limits.BadCost {
 	match client.send(HoldRequest{Key: key, Cost: cost}) {
 	case Done as done:
@@ -178,7 +157,6 @@ func Hold(client Client, key string, cost int) limits.Grant fails limits.Unknown
 	}
 }
 
-// Peek sends limits.Limiter's Peek and answers its Outcome.
 func Peek(client Client, key string) Option[limits.Level] {
 	match client.send(PeekRequest{Key: key}) {
 	case Done as done:
@@ -193,7 +171,6 @@ func Peek(client Client, key string) Option[limits.Level] {
 	}
 }
 
-// Advance sends limits.Limiter's Advance and answers its Outcome.
 func Advance(client Client, ms int) {
 	match client.send(AdvanceRequest{Ms: ms}) {
 	case Done as done:
@@ -207,7 +184,6 @@ func Advance(client Client, ms int) {
 	}
 }
 
-// Buckets sends limits.Limiter's Buckets and answers its Outcome.
 func Buckets(client Client) []string {
 	match client.send(BucketsRequest) {
 	case Done as done:
@@ -222,8 +198,6 @@ func Buckets(client Client) []string {
 	}
 }
 
-// Values holds a value of each operation's value type, so a law can
-// answer any operation.
 type Values { Take limits.Grant, Hold limits.Grant, Peek Option[limits.Level], Buckets []string }
 
 func inRow(op Op, f Failure) bool {
@@ -245,13 +219,8 @@ func inRow(op Op, f Failure) bool {
 	}
 }
 
-// Given is what a law gives a call: a value of each operation's value
-// type, a failure, and whether the call fails with it.
 type Given { Values Values, Failure Failure, Failing bool }
 
-// OutcomeOf is the Outcome g gives r: its failure when g fails and the
-// failure is in the row of r's operation, else the operation's value
-// from g. It is always an Outcome r's operation can have.
 func OutcomeOf(r Request, g Given) Outcome {
 	if g.Failing && inRow(OpOf(r), g.Failure) {
 		return Rejected{Failure: g.Failure}
@@ -277,8 +246,6 @@ func scripted(want Outcome, sent sync.Ref[[]Request]) Client {
 	})
 }
 
-// CallIsTheOperation: Call(r) calls r's operation once, with r's
-// arguments, and answers its value or failure as r's own Outcome.
 law CallIsTheOperation(r Request, g Given) {
 	let want = OutcomeOf(r, g)
 	let sent = sync.NewRef[[]Request]([]Request{})
@@ -286,8 +253,6 @@ law CallIsTheOperation(r Request, g Given) {
 	got == want && sent.Get() == []Request{r}
 }
 
-// ClientIsCall: a Client whose send is Call answers each call as the
-// provider Call is bound to does.
 law ClientIsCall(r Request, g Given) {
 	let want = OutcomeOf(r, g)
 	let sent = sync.NewRef[[]Request]([]Request{})

@@ -3,25 +3,16 @@ import json
 import sync
 import github.com/cevr/ergo/modules/work/work
 
-// Request is one call of work.Api: a variant per operation, whose fields
-// are the operation's parameters. It is the request every transport carries.
 type Request = VersionRequest{} | InitRequest{} | NewRequest{Name string, O work.NewOptions} | AdoptRequest{Dir string, O work.AdoptOptions} | AdoptRiftRequest{O work.RiftOptions} | ListRequest{O work.ListOptions} | RmRequest{Name string, O work.RmOptions} | GcRequest{O work.GcOptions} | PinRequest{Name string} | UnpinRequest{Name string} | DuRequest{} | ReadyRequest{O work.ReadyOptions} | RecordRequest{Tip string} | SyncRequest{O work.SyncOptions} | EnvRequest{O work.EnvOptions} | MergeFileRequest{Class string, Base string, Ours string, Theirs string, O work.MergeFileOptions} | MergeFoldersRequest{Base string, Ours string, Theirs string, Out string} | DeriveRequest{O work.DeriveOptions} | DepsRequest{O work.DepsOptions} | TrustRequest{} | DoctorRequest{O work.DoctorOptions} | PluginTestRequest{Command string, O work.PluginTestOptions} | RefreshRequest{} | CloneRequest{Src string, Dst string, O work.CloneOptions} | BasesRequest{} | ForgetBaseRequest{Base string} | PruneBasesRequest{} | ShellInitRequest{} | ImportRiftRequest{O work.ImportRiftOptions}
 
-// Op is an operation of work.Api: what a policy matches on.
 type Op = VersionOp{} | InitOp{} | NewOp{} | AdoptOp{} | AdoptRiftOp{} | ListOp{} | RmOp{} | GcOp{} | PinOp{} | UnpinOp{} | DuOp{} | ReadyOp{} | RecordOp{} | SyncOp{} | EnvOp{} | MergeFileOp{} | MergeFoldersOp{} | DeriveOp{} | DepsOp{} | TrustOp{} | DoctorOp{} | PluginTestOp{} | RefreshOp{} | CloneOp{} | BasesOp{} | ForgetBaseOp{} | PruneBasesOp{} | ShellInitOp{} | ImportRiftOp{}
 
-// Reply is the value of an operation: a variant per operation.
 type Reply = VersionReply{Value string} | InitReply{Value string} | NewReply{Value work.Created} | AdoptReply{Value work.Workspace} | AdoptRiftReply{Value work.RiftAdopted} | ListReply{Value []work.Listed} | RmReply{Value []work.Removed} | GcReply{Value work.Collected} | PinReply{Value work.Workspace} | UnpinReply{Value work.Workspace} | DuReply{Value []work.Space} | ReadyReply{Value work.Handed} | RecordReply{Value work.LaneRecord} | SyncReply{Value work.Synced} | EnvReply{Value string} | MergeFileReply{Value work.FileMerged} | MergeFoldersReply{Value work.TreeMerged} | DeriveReply{Value work.Derived} | DepsReply{Value work.DepsDone} | TrustReply{Value work.Trusted} | DoctorReply{Value work.Report} | PluginTestReply{Value work.PluginAdmitted} | RefreshReply{Value int} | CloneReply{Value work.TreeCloned} | BasesReply{Value []string} | ForgetBaseReply{Value []string} | PruneBasesReply{Value []string} | ShellInitReply{Value string} | ImportRiftReply{Value string}
 
-// Failure is a failure of an operation: a variant per failure type of
-// any row, named like the type (its JSON tag).
 type Failure = Unkept{E work.Unkept} | BadConfig{E work.BadConfig} | Denied{E fs.Denied} | Failed{E fs.Failed} | HookFailed{E work.HookFailed} | Missing{E work.Missing} | CloneFailed{E work.CloneFailed} | Locked{E work.Locked} | NoBase{E work.NoBase} | BadName{E work.BadName} | NameTaken{E work.NameTaken} | NoWorkspace{E work.NoWorkspace} | NoRevision{E work.NoRevision} | Diverged{E work.Diverged} | CopyRefused{E work.CopyRefused} | NotSameVolume{E work.NotSameVolume} | Unsupported{E work.Unsupported} | Exists{E work.Exists} | NoSpace{E work.NoSpace} | VcsFailed{E work.VcsFailed} | Busy{E work.Busy} | RiftUnread{E work.RiftUnread} | NotHeld{E work.NotHeld} | IdMismatch{E work.IdMismatch} | HasDescendants{E work.HasDescendants} | BadAge{E work.BadAge} | BadRequest{E work.BadRequest} | GcFailed{E work.GcFailed} | NotHere{E work.NotHere} | Detached{E work.Detached} | NotFastForward{E work.NotFastForward} | Moved{E work.Moved} | NoRecord{E work.NoRecord} | BadRecord{E work.BadRecord} | Dirty{E work.Dirty} | Conflicted{E work.Conflicted} | BadClass{E work.BadClass} | MergeConflict{E work.MergeConflict} | NotFound{E fs.NotFound} | Untrusted{E work.Untrusted} | DeriveFailed{E work.DeriveFailed} | DepsFailed{E work.DepsFailed} | PluginRefused{E work.PluginRefused}
 
-// Outcome is what one call ends in: its operation's value or one of
-// its failures.
 type Outcome = Done{Reply Reply} | Rejected{Failure Failure}
 
-// OpOf is the operation r calls.
 func OpOf(r Request) Op {
 	match r {
 	case VersionRequest:
@@ -85,7 +76,6 @@ func OpOf(r Request) Op {
 	}
 }
 
-// Name is op's name on every transport: the operation's, in kebab case.
 func Name(op Op) string {
 	match op {
 	case VersionOp:
@@ -149,67 +139,66 @@ func Name(op Op) string {
 	}
 }
 
-// Doc is what op does: its doc comment, or its signature.
 func Doc(op Op) string {
 	match op {
 	case VersionOp:
-		"Version prints this executable's build commit and date."
+		"Version() string"
 	case InitOp:
-		"Init registers the base: it writes a starter work.toml when the base has none, the registry, the trust of the work.toml's commands (the user who inits allows them), refreshes the base's Git index, and adds the base to the user's list of bases. A second init changes nothing."
+		"Init() string fails work.Unkept | work.BadConfig | fs.Denied | fs.Failed"
 	case NewOp:
-		"New clones the base into a new workspace named name and prints its folder."
+		"New(name string, o work.NewOptions) work.Created fails work.HookFailed | work.Missing | work.CloneFailed | work.Unkept | work.Locked | work.BadConfig | work.NoBase | work.BadName | work.NameTaken | work.NoWorkspace | work.NoRevision | work.Diverged | work.CopyRefused | work.NotSameVolume | work.Unsupported | work.Exists | work.NoSpace | work.VcsFailed | work.Busy"
 	case AdoptOp:
-		"Adopt registers an existing clone (a Rift, a Git clone) as a workspace; it moves no file."
+		"Adopt(dir string, o work.AdoptOptions) work.Workspace fails work.Missing | work.Unkept | work.Locked | work.NoBase | work.BadName | work.NameTaken | work.VcsFailed"
 	case AdoptRiftOp:
-		"AdoptRift registers each Rift copy of the base (Rift's registry, read only) as a workspace, a copy made on a copy with that one as its parent; it moves no file, and a second run adopts nothing."
+		"AdoptRift(o work.RiftOptions) work.RiftAdopted fails work.Unkept | work.Locked | work.NoBase | work.VcsFailed | work.RiftUnread"
 	case ListOp:
-		"List is every workspace of the base; with -status, each active one's commits against its parent's default branch, whether it has a change and its last commit (LaneStatus), by read-only Git calls."
+		"List(o work.ListOptions) []work.Listed fails work.Unkept | work.NoBase"
 	case RmOp:
-		"Rm moves a workspace to the trash."
+		"Rm(name string, o work.RmOptions) []work.Removed fails work.HookFailed | work.Missing | work.CloneFailed | work.Unkept | work.Locked | work.BadConfig | work.NoBase | work.NoWorkspace | work.Exists | work.VcsFailed | work.Busy | work.NotHeld | work.IdMismatch | work.HasDescendants"
 	case GcOp:
-		"Gc deletes the trash of this base (never another's) and the workspaces whose clone never ended, and names each; -idle removes the idle workspaces whose work is held first, and reports the rest. -dry lists eligible paths without deleting them (not with -idle or -archive)."
+		"Gc(o work.GcOptions) work.Collected fails work.HookFailed | work.Missing | work.CloneFailed | work.Unkept | work.Locked | work.BadConfig | work.NoBase | work.NoWorkspace | work.Exists | work.VcsFailed | work.BadAge | work.BadRequest | work.GcFailed"
 	case PinOp:
-		"Pin keeps a workspace from gc -idle: a pinned one is never removed as idle. It is the workspace pinned."
+		"Pin(name string) work.Workspace fails work.Unkept | work.Locked | work.NoBase | work.NoWorkspace"
 	case UnpinOp:
-		"Unpin lets gc -idle take the workspace again."
+		"Unpin(name string) work.Workspace fails work.Unkept | work.Locked | work.NoBase | work.NoWorkspace"
 	case DuOp:
-		"Du is the bytes each live workspace takes, exclusive and shared."
+		"Du() []work.Space fails work.Missing | work.CloneFailed | work.Unkept | work.NoBase | work.Unsupported"
 	case ReadyOp:
-		"Ready snapshots the workspace and hands its branch (fast-forward only) and the snapshot to the parent's repository; it changes no file of the parent and never pushes to origin. With -request FILE, the record ready writes (work record) takes the request's digest and its work-record block."
+		"Ready(o work.ReadyOptions) work.Handed fails work.Unkept | work.Locked | work.NoBase | work.NoWorkspace | work.VcsFailed | work.Busy | work.BadRequest | work.NotHere | work.Detached | work.NotFastForward | work.Moved"
 	case RecordOp:
-		"Record is the lane record ready wrote for the commit tip (HEAD too), read in the workspace the working folder is in, else the base."
+		"Record(tip string) work.LaneRecord fails work.Unkept | work.NoBase | work.NoRevision | work.VcsFailed | work.NoRecord | work.BadRecord"
 	case SyncOp:
-		"Sync merges the parent's branch into the workspace's (Git's merge) and records the parent's commit as its base; it is that commit."
+		"Sync(o work.SyncOptions) work.Synced fails work.Unkept | work.Locked | work.BadConfig | work.NoBase | work.NoWorkspace | work.VcsFailed | work.Busy | work.NotHere | work.Detached | work.Dirty | work.Conflicted"
 	case EnvOp:
-		"Env is the shell lines of work.toml's env for the workspace, for eval \"$(ergo work env)\"."
+		"Env(o work.EnvOptions) string fails work.Unkept | work.BadConfig | work.NoBase | work.NoWorkspace | work.NotHere"
 	case MergeFileOp:
-		"MergeFile is a Git merge driver (merge.<name>.driver = work merge-file -path %P CLASS %O %A %B): it merges the files ours and theirs against base by the units of the class (rows, measured, lines, derived, json; auto takes the class of -path from work.toml's [[class]] lines and the lock presets) and writes the merge into ours. A conflict fails, so the driver ends with status 1 and Git keeps the file conflicted."
+		"MergeFile(class string, base string, ours string, theirs string, o work.MergeFileOptions) work.FileMerged fails work.BadConfig | fs.Denied | fs.Failed | work.BadClass | work.MergeConflict | fs.NotFound"
 	case MergeFoldersOp:
-		"MergeFolders merges the files under ours and theirs against those under base (three folders, each a tree) into the folder out, each path by its class as merge-file auto takes it, a [language.NAME]'s files with one start of its plugin for all their sides and one for the merges cut again; then, when nothing conflicts, makes the derived files again there."
+		"MergeFolders(base string, ours string, theirs string, out string) work.TreeMerged fails work.Untrusted | work.BadConfig | fs.Denied | fs.Failed | fs.NotFound | work.DeriveFailed"
 	case DeriveOp:
-		"Derive makes the derived files again (each derived class line's command, a lock by its package manager) in the workspace, or the base, after a merge."
+		"Derive(o work.DeriveOptions) work.Derived fails work.Untrusted | work.Unkept | work.BadConfig | work.NoBase | work.NoWorkspace | work.NotHere | work.DeriveFailed"
 	case DepsOp:
-		"Deps installs the workspace's packages ([deps] of work.toml) when its lock file changed since its last install, and starts no process when it did not."
+		"Deps(o work.DepsOptions) work.DepsDone fails work.Untrusted | work.DepsFailed | work.Unkept | work.Locked | work.BadConfig | work.NoBase | work.NoWorkspace | work.NotHere"
 	case TrustOp:
-		"Trust allows the commands work.toml runs (its hooks and install): until then no hook and no install runs."
+		"Trust() work.Trusted fails work.Unkept | work.BadConfig | fs.Denied | fs.Failed | work.NoBase | fs.NotFound"
 	case DoctorOp:
-		"Doctor reports on the base: the clone providers, the file system, whether a purge is one call, a stale index, the trust; with -rift, the base's Rift copies no workspace holds yet; the checkouts whose merge drivers are missing (with -here, only the one it runs in), which -fix registers."
+		"Doctor(o work.DoctorOptions) work.Report fails work.Unkept | work.Locked | work.BadConfig | work.NoBase | work.VcsFailed | work.RiftUnread"
 	case PluginTestOp:
-		"PluginTest runs the laws of the language contracts against a plugin (a command, or the [language.NAME] it names) on the base's files, and refuses it with the law it broke."
+		"PluginTest(command string, o work.PluginTestOptions) work.PluginAdmitted fails work.Untrusted | work.BadConfig | work.NoBase | work.VcsFailed | work.PluginRefused"
 	case RefreshOp:
-		"Refresh refreshes the stat data of the base's Git index, so that a clone starts fresh; it is the number of stale entries it had."
+		"Refresh() int fails work.Unkept | work.NoBase | work.VcsFailed"
 	case CloneOp:
-		"Clone clones the folder src to dst, which must be absent with its parent there, as new clones a workspace but with no base, registry, lock, hook or record: every entry not left out, links as links, nothing written in src or outside dst. A plain copy where no Cloner can share blocks is an answer (cloner copy), measured for room before it writes; a failure leaves no dst."
+		"Clone(src string, dst string, o work.CloneOptions) work.TreeCloned fails work.Missing | work.CloneFailed | work.BadConfig | work.Unsupported | work.Exists | work.NoSpace"
 	case BasesOp:
-		"Bases is every base init registered on this host whose folder is there."
+		"Bases() []string fails work.Unkept"
 	case ForgetBaseOp:
-		"ForgetBase drops base from the list of bases; its folder and its workspaces stay. It is the bases still registered."
+		"ForgetBase(base string) []string fails work.Unkept | fs.Denied | fs.Failed"
 	case PruneBasesOp:
-		"PruneBases forgets every base whose folder is gone; it is the bases it forgot."
+		"PruneBases() []string fails work.Unkept | fs.Denied | fs.Failed"
 	case ShellInitOp:
-		"ShellInit is a shell function for eval \"$(work shell-init)\": work new changes to the new workspace."
+		"ShellInit() string"
 	case ImportRiftOp:
-		"ImportRift is the work.toml of a .rift.toml (Rift's hooks); it writes nothing."
+		"ImportRift(o work.ImportRiftOptions) string fails work.BadConfig | fs.Denied | fs.Failed | fs.NotFound"
 	}
 }
 
@@ -220,8 +209,6 @@ func valueOf(text string) json.Value {
 	}
 }
 
-// Schema is the JSON schema of op's arguments: an object whose keys are
-// its parameters' JSON keys, or the fields of its one record parameter.
 func Schema(op Op) json.Value {
 	match op {
 	case VersionOp:
@@ -285,8 +272,6 @@ func Schema(op Op) json.Value {
 	}
 }
 
-// Call answers r on the bound work.Api: the operation's value as its
-// Reply, or its typed failure as its Failure. It fails nothing.
 func Call(r Request) Outcome needs work.Api {
 	match r {
 	case VersionRequest:
@@ -754,15 +739,10 @@ func Call(r Request) Outcome needs work.Api {
 	}
 }
 
-// Client provides work.Api over send, any way to carry a Request to a
-// Call and its Outcome back. An Outcome that is not the operation's (the
-// value of another, a failure outside its row) is a defect.
 type Client { send func(r Request) Outcome } implements work.Api
 
-// NewClient is the work.Api that send answers.
 func NewClient(send own func(r Request) Outcome) Client { Client{send: send} }
 
-// Version sends work.Api's Version and answers its Outcome.
 func Version(client Client) string {
 	match client.send(VersionRequest) {
 	case Done as done:
@@ -777,7 +757,6 @@ func Version(client Client) string {
 	}
 }
 
-// Init sends work.Api's Init and answers its Outcome.
 func Init(client Client) string fails work.Unkept | work.BadConfig | fs.Denied | fs.Failed {
 	match client.send(InitRequest) {
 	case Done as done:
@@ -803,7 +782,6 @@ func Init(client Client) string fails work.Unkept | work.BadConfig | fs.Denied |
 	}
 }
 
-// New sends work.Api's New and answers its Outcome.
 func New(client Client, name string, o work.NewOptions) work.Created fails work.HookFailed | work.Missing | work.CloneFailed | work.Unkept | work.Locked | work.BadConfig | work.NoBase | work.BadName | work.NameTaken | work.NoWorkspace | work.NoRevision | work.Diverged | work.CopyRefused | work.NotSameVolume | work.Unsupported | work.Exists | work.NoSpace | work.VcsFailed | work.Busy {
 	match client.send(NewRequest{Name: name, O: o}) {
 	case Done as done:
@@ -859,7 +837,6 @@ func New(client Client, name string, o work.NewOptions) work.Created fails work.
 	}
 }
 
-// Adopt sends work.Api's Adopt and answers its Outcome.
 func Adopt(client Client, dir string, o work.AdoptOptions) work.Workspace fails work.Missing | work.Unkept | work.Locked | work.NoBase | work.BadName | work.NameTaken | work.VcsFailed {
 	match client.send(AdoptRequest{Dir: dir, O: o}) {
 	case Done as done:
@@ -891,7 +868,6 @@ func Adopt(client Client, dir string, o work.AdoptOptions) work.Workspace fails 
 	}
 }
 
-// AdoptRift sends work.Api's AdoptRift and answers its Outcome.
 func AdoptRift(client Client, o work.RiftOptions) work.RiftAdopted fails work.Unkept | work.Locked | work.NoBase | work.VcsFailed | work.RiftUnread {
 	match client.send(AdoptRiftRequest{O: o}) {
 	case Done as done:
@@ -919,7 +895,6 @@ func AdoptRift(client Client, o work.RiftOptions) work.RiftAdopted fails work.Un
 	}
 }
 
-// List sends work.Api's List and answers its Outcome.
 func List(client Client, o work.ListOptions) []work.Listed fails work.Unkept | work.NoBase {
 	match client.send(ListRequest{O: o}) {
 	case Done as done:
@@ -941,7 +916,6 @@ func List(client Client, o work.ListOptions) []work.Listed fails work.Unkept | w
 	}
 }
 
-// Rm sends work.Api's Rm and answers its Outcome.
 func Rm(client Client, name string, o work.RmOptions) []work.Removed fails work.HookFailed | work.Missing | work.CloneFailed | work.Unkept | work.Locked | work.BadConfig | work.NoBase | work.NoWorkspace | work.Exists | work.VcsFailed | work.Busy | work.NotHeld | work.IdMismatch | work.HasDescendants {
 	match client.send(RmRequest{Name: name, O: o}) {
 	case Done as done:
@@ -987,7 +961,6 @@ func Rm(client Client, name string, o work.RmOptions) []work.Removed fails work.
 	}
 }
 
-// Gc sends work.Api's Gc and answers its Outcome.
 func Gc(client Client, o work.GcOptions) work.Collected fails work.HookFailed | work.Missing | work.CloneFailed | work.Unkept | work.Locked | work.BadConfig | work.NoBase | work.NoWorkspace | work.Exists | work.VcsFailed | work.BadAge | work.BadRequest | work.GcFailed {
 	match client.send(GcRequest{O: o}) {
 	case Done as done:
@@ -1031,7 +1004,6 @@ func Gc(client Client, o work.GcOptions) work.Collected fails work.HookFailed | 
 	}
 }
 
-// Pin sends work.Api's Pin and answers its Outcome.
 func Pin(client Client, name string) work.Workspace fails work.Unkept | work.Locked | work.NoBase | work.NoWorkspace {
 	match client.send(PinRequest{Name: name}) {
 	case Done as done:
@@ -1057,7 +1029,6 @@ func Pin(client Client, name string) work.Workspace fails work.Unkept | work.Loc
 	}
 }
 
-// Unpin sends work.Api's Unpin and answers its Outcome.
 func Unpin(client Client, name string) work.Workspace fails work.Unkept | work.Locked | work.NoBase | work.NoWorkspace {
 	match client.send(UnpinRequest{Name: name}) {
 	case Done as done:
@@ -1083,7 +1054,6 @@ func Unpin(client Client, name string) work.Workspace fails work.Unkept | work.L
 	}
 }
 
-// Du sends work.Api's Du and answers its Outcome.
 func Du(client Client) []work.Space fails work.Missing | work.CloneFailed | work.Unkept | work.NoBase | work.Unsupported {
 	match client.send(DuRequest) {
 	case Done as done:
@@ -1111,7 +1081,6 @@ func Du(client Client) []work.Space fails work.Missing | work.CloneFailed | work
 	}
 }
 
-// Ready sends work.Api's Ready and answers its Outcome.
 func Ready(client Client, o work.ReadyOptions) work.Handed fails work.Unkept | work.Locked | work.NoBase | work.NoWorkspace | work.VcsFailed | work.Busy | work.BadRequest | work.NotHere | work.Detached | work.NotFastForward | work.Moved {
 	match client.send(ReadyRequest{O: o}) {
 	case Done as done:
@@ -1151,7 +1120,6 @@ func Ready(client Client, o work.ReadyOptions) work.Handed fails work.Unkept | w
 	}
 }
 
-// Record sends work.Api's Record and answers its Outcome.
 func Record(client Client, tip string) work.LaneRecord fails work.Unkept | work.NoBase | work.NoRevision | work.VcsFailed | work.NoRecord | work.BadRecord {
 	match client.send(RecordRequest{Tip: tip}) {
 	case Done as done:
@@ -1181,7 +1149,6 @@ func Record(client Client, tip string) work.LaneRecord fails work.Unkept | work.
 	}
 }
 
-// Sync sends work.Api's Sync and answers its Outcome.
 func Sync(client Client, o work.SyncOptions) work.Synced fails work.Unkept | work.Locked | work.BadConfig | work.NoBase | work.NoWorkspace | work.VcsFailed | work.Busy | work.NotHere | work.Detached | work.Dirty | work.Conflicted {
 	match client.send(SyncRequest{O: o}) {
 	case Done as done:
@@ -1221,7 +1188,6 @@ func Sync(client Client, o work.SyncOptions) work.Synced fails work.Unkept | wor
 	}
 }
 
-// Env sends work.Api's Env and answers its Outcome.
 func Env(client Client, o work.EnvOptions) string fails work.Unkept | work.BadConfig | work.NoBase | work.NoWorkspace | work.NotHere {
 	match client.send(EnvRequest{O: o}) {
 	case Done as done:
@@ -1249,7 +1215,6 @@ func Env(client Client, o work.EnvOptions) string fails work.Unkept | work.BadCo
 	}
 }
 
-// MergeFile sends work.Api's MergeFile and answers its Outcome.
 func MergeFile(client Client, class string, base string, ours string, theirs string, o work.MergeFileOptions) work.FileMerged fails work.BadConfig | fs.Denied | fs.Failed | work.BadClass | work.MergeConflict | fs.NotFound {
 	match client.send(MergeFileRequest{Class: class, Base: base, Ours: ours, Theirs: theirs, O: o}) {
 	case Done as done:
@@ -1279,7 +1244,6 @@ func MergeFile(client Client, class string, base string, ours string, theirs str
 	}
 }
 
-// MergeFolders sends work.Api's MergeFolders and answers its Outcome.
 func MergeFolders(client Client, base string, ours string, theirs string, out string) work.TreeMerged fails work.Untrusted | work.BadConfig | fs.Denied | fs.Failed | fs.NotFound | work.DeriveFailed {
 	match client.send(MergeFoldersRequest{Base: base, Ours: ours, Theirs: theirs, Out: out}) {
 	case Done as done:
@@ -1309,7 +1273,6 @@ func MergeFolders(client Client, base string, ours string, theirs string, out st
 	}
 }
 
-// Derive sends work.Api's Derive and answers its Outcome.
 func Derive(client Client, o work.DeriveOptions) work.Derived fails work.Untrusted | work.Unkept | work.BadConfig | work.NoBase | work.NoWorkspace | work.NotHere | work.DeriveFailed {
 	match client.send(DeriveRequest{O: o}) {
 	case Done as done:
@@ -1341,7 +1304,6 @@ func Derive(client Client, o work.DeriveOptions) work.Derived fails work.Untrust
 	}
 }
 
-// Deps sends work.Api's Deps and answers its Outcome.
 func Deps(client Client, o work.DepsOptions) work.DepsDone fails work.Untrusted | work.DepsFailed | work.Unkept | work.Locked | work.BadConfig | work.NoBase | work.NoWorkspace | work.NotHere {
 	match client.send(DepsRequest{O: o}) {
 	case Done as done:
@@ -1375,7 +1337,6 @@ func Deps(client Client, o work.DepsOptions) work.DepsDone fails work.Untrusted 
 	}
 }
 
-// Trust sends work.Api's Trust and answers its Outcome.
 func Trust(client Client) work.Trusted fails work.Unkept | work.BadConfig | fs.Denied | fs.Failed | work.NoBase | fs.NotFound {
 	match client.send(TrustRequest) {
 	case Done as done:
@@ -1405,7 +1366,6 @@ func Trust(client Client) work.Trusted fails work.Unkept | work.BadConfig | fs.D
 	}
 }
 
-// Doctor sends work.Api's Doctor and answers its Outcome.
 func Doctor(client Client, o work.DoctorOptions) work.Report fails work.Unkept | work.Locked | work.BadConfig | work.NoBase | work.VcsFailed | work.RiftUnread {
 	match client.send(DoctorRequest{O: o}) {
 	case Done as done:
@@ -1435,7 +1395,6 @@ func Doctor(client Client, o work.DoctorOptions) work.Report fails work.Unkept |
 	}
 }
 
-// PluginTest sends work.Api's PluginTest and answers its Outcome.
 func PluginTest(client Client, command string, o work.PluginTestOptions) work.PluginAdmitted fails work.Untrusted | work.BadConfig | work.NoBase | work.VcsFailed | work.PluginRefused {
 	match client.send(PluginTestRequest{Command: command, O: o}) {
 	case Done as done:
@@ -1463,7 +1422,6 @@ func PluginTest(client Client, command string, o work.PluginTestOptions) work.Pl
 	}
 }
 
-// Refresh sends work.Api's Refresh and answers its Outcome.
 func Refresh(client Client) int fails work.Unkept | work.NoBase | work.VcsFailed {
 	match client.send(RefreshRequest) {
 	case Done as done:
@@ -1487,7 +1445,6 @@ func Refresh(client Client) int fails work.Unkept | work.NoBase | work.VcsFailed
 	}
 }
 
-// Clone sends work.Api's Clone and answers its Outcome.
 func Clone(client Client, src string, dst string, o work.CloneOptions) work.TreeCloned fails work.Missing | work.CloneFailed | work.BadConfig | work.Unsupported | work.Exists | work.NoSpace {
 	match client.send(CloneRequest{Src: src, Dst: dst, O: o}) {
 	case Done as done:
@@ -1517,7 +1474,6 @@ func Clone(client Client, src string, dst string, o work.CloneOptions) work.Tree
 	}
 }
 
-// Bases sends work.Api's Bases and answers its Outcome.
 func Bases(client Client) []string fails work.Unkept {
 	match client.send(BasesRequest) {
 	case Done as done:
@@ -1537,7 +1493,6 @@ func Bases(client Client) []string fails work.Unkept {
 	}
 }
 
-// ForgetBase sends work.Api's ForgetBase and answers its Outcome.
 func ForgetBase(client Client, base string) []string fails work.Unkept | fs.Denied | fs.Failed {
 	match client.send(ForgetBaseRequest{Base: base}) {
 	case Done as done:
@@ -1561,7 +1516,6 @@ func ForgetBase(client Client, base string) []string fails work.Unkept | fs.Deni
 	}
 }
 
-// PruneBases sends work.Api's PruneBases and answers its Outcome.
 func PruneBases(client Client) []string fails work.Unkept | fs.Denied | fs.Failed {
 	match client.send(PruneBasesRequest) {
 	case Done as done:
@@ -1585,7 +1539,6 @@ func PruneBases(client Client) []string fails work.Unkept | fs.Denied | fs.Faile
 	}
 }
 
-// ShellInit sends work.Api's ShellInit and answers its Outcome.
 func ShellInit(client Client) string {
 	match client.send(ShellInitRequest) {
 	case Done as done:
@@ -1600,7 +1553,6 @@ func ShellInit(client Client) string {
 	}
 }
 
-// ImportRift sends work.Api's ImportRift and answers its Outcome.
 func ImportRift(client Client, o work.ImportRiftOptions) string fails work.BadConfig | fs.Denied | fs.Failed | fs.NotFound {
 	match client.send(ImportRiftRequest{O: o}) {
 	case Done as done:
@@ -1626,8 +1578,6 @@ func ImportRift(client Client, o work.ImportRiftOptions) string fails work.BadCo
 	}
 }
 
-// Values holds a value of each operation's value type, so a law can
-// answer any operation.
 type Values { Version string, Init string, New work.Created, Adopt work.Workspace, AdoptRift work.RiftAdopted, List []work.Listed, Rm []work.Removed, Gc work.Collected, Pin work.Workspace, Unpin work.Workspace, Du []work.Space, Ready work.Handed, Record work.LaneRecord, Sync work.Synced, Env string, MergeFile work.FileMerged, MergeFolders work.TreeMerged, Derive work.Derived, Deps work.DepsDone, Trust work.Trusted, Doctor work.Report, PluginTest work.PluginAdmitted, Refresh int, Clone work.TreeCloned, Bases []string, ForgetBase []string, PruneBases []string, ShellInit string, ImportRift string }
 
 func inRow(op Op, f Failure) bool {
@@ -1826,13 +1776,8 @@ func inRow(op Op, f Failure) bool {
 	}
 }
 
-// Given is what a law gives a call: a value of each operation's value
-// type, a failure, and whether the call fails with it.
 type Given { Values Values, Failure Failure, Failing bool }
 
-// OutcomeOf is the Outcome g gives r: its failure when g fails and the
-// failure is in the row of r's operation, else the operation's value
-// from g. It is always an Outcome r's operation can have.
 func OutcomeOf(r Request, g Given) Outcome {
 	if g.Failing && inRow(OpOf(r), g.Failure) {
 		return Rejected{Failure: g.Failure}
@@ -1906,8 +1851,6 @@ func scripted(want Outcome, sent sync.Ref[[]Request]) Client {
 	})
 }
 
-// CallIsTheOperation: Call(r) calls r's operation once, with r's
-// arguments, and answers its value or failure as r's own Outcome.
 law CallIsTheOperation(r Request, g Given) {
 	let want = OutcomeOf(r, g)
 	let sent = sync.NewRef[[]Request]([]Request{})
@@ -1915,8 +1858,6 @@ law CallIsTheOperation(r Request, g Given) {
 	got == want && sent.Get() == []Request{r}
 }
 
-// ClientIsCall: a Client whose send is Call answers each call as the
-// provider Call is bound to does.
 law ClientIsCall(r Request, g Given) {
 	let want = OutcomeOf(r, g)
 	let sent = sync.NewRef[[]Request]([]Request{})

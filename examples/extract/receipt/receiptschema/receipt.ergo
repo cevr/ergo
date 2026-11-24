@@ -2,8 +2,6 @@ import json
 import jsonschema
 import extract/receipt
 
-// Receipt is the JSON schema of receipt.Receipt's wire form: the JSON its derived
-// codec writes and reads.
 func Receipt() jsonschema.Schema { receiptSchema }
 
 let receiptSchema = parseReceipt()
@@ -15,8 +13,6 @@ func parseReceipt() jsonschema.Schema {
 	}
 }
 
-// ReceiptValuesFitTheSchema: the JSON the codec writes for any receipt.Receipt fits
-// Receipt().
 law ReceiptValuesFitTheSchema(v receipt.Receipt) {
 	let written = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, json.Encode(json.Codec[receipt.Receipt]{MaxBytes: 0, MaxDepth: 0}, v)) catch {
 	case _:

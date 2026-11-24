@@ -2,4 +2,4 @@ kind cli
 generator ergo gen cli
 subject clibench/counter.Counter
 contract sha256:5792144027580f0a19bee6b738889674c8f586fa72032869bd8042c096c18a99
-digest sha256:7f63fdc0eb34005537743a7f9fcff0a3a617bcdc95029a4676c72f87c2148fa5
+digest sha256:3171263f9296f3a8d6cb9ebb7194a5a1e93d1254c355fd7fb74e0256e59407bd
