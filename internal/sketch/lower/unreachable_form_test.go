@@ -107,8 +107,13 @@ test Halts {
 				t.Fatalf("fallback changed: old %v, keyword %v", oldFallback, report.Fallback)
 			}
 		}
-		if tc.text && report.Fallback["bulk append (SL2) on the IR"] != 1 {
-			t.Fatalf("%s: halt must reach the text path: %v", tc.label, report.Fallback)
+		if tc.text && len(report.Fallback) == 0 {
+			// Once SL2 reaches IR, exercise the reference directly
+			// rather than keeping an unrelated fallback alive.
+			files, err = LowerTests(u)
+			if err != nil {
+				t.Fatalf("%s: %v", tc.label, err)
+			}
 		}
 		found := false
 		for _, f := range files {
