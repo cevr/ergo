@@ -1,0 +1,242 @@
+// Rect is the rectangle of Width by Height pixels whose top-left pixel
+// is at column X, row Y.
+type Rect { X int, Y int, Width int, Height int }
+
+// OutOfBounds is the failure of a crop whose rectangle is not inside the
+// image, or has a negative side.
+type OutOfBounds { Rect Rect, Width int, Height int }
+
+// Right is a quarter turn clockwise.
+type Right {}
+
+// Half is a half turn.
+type Half {}
+
+// Left is a quarter turn anticlockwise.
+type Left {}
+
+// Turn is a rotation by a multiple of a quarter turn.
+type Turn = Right | Half | Left
+
+// Geometry is the set of geometric operations on an Image. None changes
+// a sample: each moves whole pixels.
+type Geometry {
+	Crop(img Image, r Rect) Image fails OutOfBounds,
+	Rotate(img Image, t Turn) Image,
+	Flip(img Image) Image,
+	Flop(img Image) Image,
+
+	// FourRightsAreIdentity: four quarter turns clockwise give the image
+	// back.
+	law FourRightsAreIdentity(w int, h int, k int, fill []byte) {
+		let img = drawn(w, h, k, fill)
+		Same(Rotate(Rotate(Rotate(Rotate(img, Right), Right), Right), Right), img)
+	},
+
+	// LeftUndoesRight: a quarter turn anticlockwise undoes one clockwise.
+	law LeftUndoesRight(w int, h int, k int, fill []byte) {
+		let img = drawn(w, h, k, fill)
+		Same(Rotate(Rotate(img, Right), Left), img)
+	},
+
+	// HalfIsFlipFlop: a half turn is a flip then a flop, and two rights.
+	law HalfIsFlipFlop(w int, h int, k int, fill []byte) {
+		let img = drawn(w, h, k, fill)
+		let half = Rotate(img, Half)
+		Same(half, Flop(Flip(img))) && Same(half, Rotate(Rotate(img, Right), Right))
+	},
+
+	// FlipAndFlopAreInvolutions: flipping twice, or flopping twice, gives
+	// the image back.
+	law FlipAndFlopAreInvolutions(w int, h int, k int, fill []byte) {
+		let img = drawn(w, h, k, fill)
+		Same(Flip(Flip(img)), img) && Same(Flop(Flop(img)), img)
+	},
+
+	// RotateMovesPixels: a quarter turn clockwise puts the pixel at (x, y)
+	// at (h-1-y, x) of a h by w image, by the pixel-at-a-time reference.
+	law RotateMovesPixels(w int, h int, k int, fill []byte) {
+		let img = drawn(w, h, k, fill)
+		let r = Rotate(img, Right)
+		let mut ok = r.Width == img.Height && r.Height == img.Width
+		for y in 0..img.Height {
+			for x in 0..img.Width {
+				ok = ok && samePixel(img, x, y, r, img.Height-1-y, x)
+			}
+		}
+		ok
+	},
+
+	// CropReadsTheRectangle: a crop inside the image has the rectangle's
+	// size and its pixel (x, y) is the image's (r.X+x, r.Y+y); a crop that
+	// reaches outside fails OutOfBounds.
+	law CropReadsTheRectangle(w int, h int, k int, fill []byte, rx int, ry int, rw int, rh int) {
+		let img = drawn(w, h, k, fill)
+		let r = Rect{X: small(rx, img.Width+2) - 1, Y: small(ry, img.Height+2) - 1, Width: small(rw, img.Width+2), Height: small(rh, img.Height+2)}
+		let inside = r.X >= 0 && r.Y >= 0 && r.X+r.Width <= img.Width && r.Y+r.Height <= img.Height
+		sometimes inside
+		sometimes !inside
+		let c = Crop(img, r) catch {
+		case OutOfBounds:
+			return !inside
+		}
+		let mut ok = inside && c.Width == r.Width && c.Height == r.Height
+		for y in 0..c.Height {
+			for x in 0..c.Width {
+				ok = ok && samePixel(c, x, y, img, r.X+x, r.Y+y)
+			}
+		}
+		ok
+	},
+}
+
+// Pixels is the provider of Geometry over flat buffers.
+type Pixels {} implements Geometry
+
+// NewPixels is the Pixels provider.
+func NewPixels() Pixels { Pixels }
+
+// Crop implements Geometry.Crop on Pixels.
+func Crop(_ Pixels, img Image, r Rect) Image fails OutOfBounds { try CropRect(img, r) }
+
+// Rotate implements Geometry.Rotate on Pixels.
+func Rotate(_ Pixels, img Image, t Turn) Image { RotateTurn(img, t) }
+
+// Flip implements Geometry.Flip on Pixels.
+func Flip(_ Pixels, img Image) Image { FlipRows(img) }
+
+// Flop implements Geometry.Flop on Pixels.
+func Flop(_ Pixels, img Image) Image { FlopColumns(img) }
+
+// CropRect is the rectangle r of img, copied: sharp's extract. A
+// rectangle that reaches outside img, or has a negative side, fails.
+func CropRect(img Image, r Rect) Image fails OutOfBounds {
+	if r.X < 0 || r.Y < 0 || r.Width < 0 || r.Height < 0 || r.X+r.Width > img.Width || r.Y+r.Height > img.Height {
+		return OutOfBounds{Rect: r, Width: img.Width, Height: img.Height}
+	}
+	let bpp = PixelBytes(img.Layout, img.Depth)
+	let stride = img.Width * bpp
+	let row = r.Width * bpp
+	let mut out = MakeSlice[byte](row * r.Height)
+	for y in 0..r.Height {
+		let at = (r.Y+y)*stride + r.X*bpp
+		out = out.AppendBytes(img.Pix[at:at+row])
+	}
+	Image{Width: r.Width, Height: r.Height, Layout: img.Layout, Depth: img.Depth, Pix: out}
+}
+
+// FlipRows is img mirrored about its horizontal axis: the last row
+// first.
+func FlipRows(img Image) Image {
+	let stride = Stride(img)
+	let mut out = MakeSlice[byte](img.Pix.Len())
+	let mut y = img.Height - 1
+	for y >= 0 {
+		out = out.AppendBytes(img.Pix[y*stride:(y+1)*stride])
+		y = y - 1
+	}
+	Image{..img, Pix: out}
+}
+
+// FlopColumns is img mirrored about its vertical axis: each row's last
+// pixel first.
+func FlopColumns(img Image) Image {
+	let bpp = PixelBytes(img.Layout, img.Depth)
+	let stride = img.Width * bpp
+	let mut out = zeroed(img.Pix.Len())
+	for y in 0..img.Height {
+		let base = y * stride
+		for x in 0..img.Width {
+			let from = base + x*bpp
+			let to = base + (img.Width-1-x)*bpp
+			for c in 0..bpp {
+				out[to+c] = img.Pix[from+c]
+			}
+		}
+	}
+	Image{..img, Pix: out}
+}
+
+// RotateTurn is img turned by t.
+func RotateTurn(img Image, t Turn) Image {
+	match t {
+	case Half:
+		halfTurn(img)
+	case Right:
+		quarter(img, true)
+	case Left:
+		quarter(img, false)
+	}
+}
+
+func halfTurn(img Image) Image {
+	let bpp = PixelBytes(img.Layout, img.Depth)
+	let n = img.Width * img.Height
+	let mut out = zeroed(img.Pix.Len())
+	for i in 0..n {
+		let from = i * bpp
+		let to = (n-1-i) * bpp
+		for c in 0..bpp {
+			out[to+c] = img.Pix[from+c]
+		}
+	}
+	Image{..img, Pix: out}
+}
+
+func quarter(img Image, clockwise bool) Image {
+	let bpp = PixelBytes(img.Layout, img.Depth)
+	let w = img.Width
+	let h = img.Height
+	let mut out = zeroed(img.Pix.Len())
+	for y in 0..h {
+		for x in 0..w {
+			let from = (y*w + x) * bpp
+			let to = if clockwise { (x*h + (h-1-y)) * bpp } else { ((w-1-x)*h + y) * bpp }
+			for c in 0..bpp {
+				out[to+c] = img.Pix[from+c]
+			}
+		}
+	}
+	Image{Width: h, Height: w, Layout: img.Layout, Depth: img.Depth, Pix: out}
+}
+
+func samePixel(a Image, ax int, ay int, b Image, bx int, by int) bool {
+	let bpp = PixelBytes(a.Layout, a.Depth)
+	let i = (ay*a.Width + ax) * bpp
+	let j = (by*b.Width + bx) * bpp
+	let mut ok = true
+	for c in 0..bpp {
+		ok = ok && a.Pix[i+c] == b.Pix[j+c]
+	}
+	ok
+}
+
+func small(v int, n int) int { ((v % n) + n) % n }
+
+func layoutOf(k int) Layout {
+	match small(k, 4) {
+	case 0:
+		Gray
+	case 1:
+		GrayAlpha
+	case 2:
+		RGB
+	case _:
+		RGBA
+	}
+}
+
+func depthOf(k int) Depth { if small(k/4, 2) == 0 { Bits8 } else { Bits16 } }
+
+func drawn(w int, h int, k int, fill []byte) Image {
+	let l = layoutOf(k)
+	let d = depthOf(k)
+	let width = small(w, 7) + 1
+	let height = small(h, 6) + 1
+	let n = Size(width, height, l, d)
+	let mut pix = MakeSlice[byte](n)
+	for i in 0..n {
+		pix = pix.Append(if fill.Len() == 0 { byte(i * 37) } else { fill[i%fill.Len()] ^ byte(i) })
+	}
+	Image{Width: width, Height: height, Layout: l, Depth: d, Pix: pix}
+}
