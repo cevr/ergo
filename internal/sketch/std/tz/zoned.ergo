@@ -215,7 +215,7 @@ func Load(_ lawZones, name string) Zone fails UnknownZone {
 	}
 	FromTZif(name, data) catch {
 	case BadData:
-		Unreachable("std's IANA copy holds only zones Go's reader reads")
+		return UnknownZone{Name: name}
 	}
 }
 

@@ -170,7 +170,7 @@ func anyZone(i int64) Zone {
 	let name = names[int(within(i, 0, int64(names.Len()-1)))]
 	FromTZif(name, ianaZone(name)) catch {
 	case BadData:
-		Unreachable("std's IANA copy holds only zones Go's reader reads")
+		return UTC()
 	}
 }
 
