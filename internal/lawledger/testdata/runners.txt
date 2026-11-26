@@ -740,6 +740,7 @@ proof/file OpenRefusesABrokenLine	TestStdProofLawsRun
 proof/memory RedeemHasOneWinner	TestStdProofLawsRun
 proof/memory SentCodeRedeems	TestStdProofLawsRun
 proof/memory StepIsUsedOnce	TestStdProofLawsRun
+pubsub CapacityWhere	none
 pubsub ClosedSubscriberIsSkipped	TestStdPubsubLawsRun
 pubsub EverySubscriberSeesEveryValueAfterItJoined	TestStdPubsubLawsRun
 pubsub SlowSubscriberBoundsThePublisher	TestStdPubsubLawsRun
@@ -914,6 +915,7 @@ sync LatchOpensOnce	TestSyncLaws
 sync ModifyReturnsAndStores	TestSyncLaws
 sync NeverMoreThanN	TestSyncLaws
 sync OpenReleasesWaiters	TestSyncLaws
+sync PermitsWhere	none
 sync Ref.UpdateCallsOnce	TestSyncLaws
 sync ReleaseOnFailure	TestSyncLaws
 sync ReleaseOnInterrupt	TestSyncLaws
