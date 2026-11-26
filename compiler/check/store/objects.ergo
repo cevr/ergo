@@ -37,6 +37,7 @@ type Objects {
 	funcs     dense.Table[Func],
 	vars      dense.Table[Var],
 	typeNames dense.Table[TypeName],
+	typeIDs   []dense.ID[TypeName],
 	consts    dense.Table[Const],
 	contexts  dense.Table[Context],
 	laws      dense.Table[Law],
@@ -50,6 +51,7 @@ func NewObjects() Objects {
 		funcs:     dense.New[Func](),
 		vars:      dense.New[Var](),
 		typeNames: dense.New[TypeName](),
+		typeIDs:   []dense.ID[TypeName]{},
 		consts:    dense.New[Const](),
 		contexts:  dense.New[Context](),
 		laws:      dense.New[Law](),
@@ -66,7 +68,9 @@ func Add(t mut Objects, o Object) ObjRef {
 	case VarObj as v:
 		refOf(kVar, dense.Index(dense.Put(&t.vars, v.Row)))
 	case TypeNameObj as n:
-		refOf(kTypeName, dense.Index(dense.Put(&t.typeNames, n.Row)))
+		let id = dense.Put(&t.typeNames, n.Row)
+		t.typeIDs = t.typeIDs.Append(id)
+		refOf(kTypeName, dense.Index(id))
 	case ConstObj as c:
 		refOf(kConst, dense.Index(dense.Put(&t.consts, c.Row)))
 	case ContextObj as c:

@@ -77,9 +77,9 @@ func lawIDsAreDense(xs []int) bool {
 		j = j + 1
 	}
 	for k, row in dense.Rows(t) {
-		ok = ok && row == xs[k] && dense.IDOf(t, k) == ids[k]
+		ok = ok && row == xs[k] && dense.IDOf(t, k) == (Some[dense.ID[int]]{Value: ids[k]})
 	}
-	ok && i == len(xs) && j == len(xs) && len(dense.Rows(t)) == len(xs)
+	ok && i == len(xs) && j == len(xs) && len(dense.Rows(t)) == len(xs) && dense.IDOf(t, -1) == None && dense.IDOf(t, len(xs)) == None
 }
 
 test DenseIDsAreDense(xs []int) { assert lawIDsAreDense(xs) }
@@ -176,7 +176,7 @@ func lawNextThenOf(xs []int) bool {
 		ids = ids.Append(c.Next())
 		col.Push(x)
 	}
-	let mut ok = dense.Total(c) == len(xs)
+	let mut ok = dense.Total(c) == len(xs) && slices.Equal(dense.ColRows(col), xs)
 	for i, id in ids {
 		ok = ok && dense.In(col, id) && dense.Of(col, id) == xs[i] && dense.Index(id) == i
 	}
@@ -410,13 +410,40 @@ func lawIDAtIsNext(k int) bool {
 		ids = ids.Append(c.Next())
 	}
 	let mut ok = true
-	for i, id in ids {
-		ok = ok && dense.IDAt(c, i) == id
+	let mut j = 0
+	for id in dense.CountIDs(c) {
+		ok = ok && j < len(ids) && id == ids[j]
+		j = j + 1
 	}
-	ok
+	for i, id in ids {
+		ok = ok && dense.IDAt(c, i) == (Some[dense.ID[int]]{Value: id})
+	}
+	ok && j == n && dense.IDAt(c, -1) == None && dense.IDAt(c, n) == None
 }
 
 test DenseIDAtIsNext(k int) { assert lawIDAtIsNext(k) }
+
+func lawCountIDsStops(k int) bool {
+	let n = (k%32 + 32) % 32
+	let mut c = dense.NewCount[int]()
+	for _ in 0..n {
+		let _ = c.Next()
+	}
+	let s = dense.CountIDs(c)
+	for stop in 1..n+2 {
+		let mut calls = 0
+		s(func(id dense.ID[int]) bool {
+			calls = calls + 1
+			calls < stop
+		})
+		if calls != (if stop < n { stop } else { n }) {
+			return false
+		}
+	}
+	true
+}
+
+test DenseCountIDsStops(k int) { assert lawCountIDsStops(k) }
 
 func lawEmptyRunsKeepTheirPlace(xs []int) bool {
 	let mut p = dense.NewPool[int]()
@@ -502,27 +529,28 @@ test DenseWithCapIsNew(xs []int, n int) { assert lawWithCapIsNew(xs, n) }
 // stdDenseLawStatements is the statement of each dense law, as the ledger
 // writes it, by ledger key.
 var stdDenseLawStatements = map[string]string{
-	"dense PutThenAt":                 `PutThenAt(xs []int, v int) { let (start, _) = filled(xs) let mut t = start let id = t.Put(v) At(t, id) == v && Has(t, id) && Len(t) == len(xs)+1 }`,
+	"dense PutThenAt":                 `PutThenAt(xs []int, v int) { let (start, _) = filled(xs) let mut t = start let id = t.Put(v) At(t, id) == v && Has(t, id) && Len(t) == xs.Len()+1 }`,
 	"dense PutKeepsOthers":            `PutKeepsOthers(xs []int, v int) { let (start, ids) = filled(xs) let mut t = start let fresh = t.Put(v) let mut ok = true for i, id in ids { ok = ok && id != fresh && At(t, id) == xs[i] } ok }`,
-	"dense IDsAreDense":               `IDsAreDense(xs []int) { let (t, ids) = filled(xs) let mut i = 0 let mut ok = true for e in Each(t) { ok = ok && i < len(xs) && e.ID == ids[i] && Index(e.ID) == i && e.Row == xs[i] i = i + 1 } let mut j = 0 for id in IDs(t) { ok = ok && j < len(ids) && id == ids[j] j = j + 1 } for k, row in Rows(t) { ok = ok && row == xs[k] && IDOf(t, k) == ids[k] } ok && i == len(xs) && j == len(xs) && len(Rows(t)) == len(xs) }`,
-	"dense TableEachStops":            `TableEachStops(xs []int) { let (t, _) = filled(xs) let s = Each(t) let n = len(xs) for k in 1..n+2 { let mut calls = 0 s(func(e Entry[int]) bool { calls = calls + 1 calls < k }) if calls != (if k < n { k } else { n }) { return false } } true }`,
-	"dense TableIDsStops":             `TableIDsStops(xs []int) { let (t, _) = filled(xs) let s = IDs(t) let n = len(xs) for k in 1..n+2 { let mut calls = 0 s(func(id ID[int]) bool { calls = calls + 1 calls < k }) if calls != (if k < n { k } else { n }) { return false } } true }`,
-	"dense GetAgreesWithHas":          `GetAgreesWithHas(xs []int) { let (t, _) = filled(xs) let (_, ids) = filled(xs.Append(0).Append(0)) let mut ok = true for id in ids { match Get(t, id) { case Some[int] as v: ok = ok && Has(t, id) && v.Value == At(t, id) case None: ok = ok && !Has(t, id) } } ok }`,
-	"dense SetThenAt":                 `SetThenAt(xs []int, k int, v int) { if len(xs) == 0 { return true } let (start, ids) = filled(xs) let mut t = start let i = pick(k, len(xs)) t.Set(ids[i], v) let mut ok = At(t, ids[i]) == v && Len(t) == len(xs) for j, id in ids { ok = ok && (j == i || At(t, id) == xs[j]) } ok }`,
-	"dense OptRoundTrips":             `OptRoundTrips(xs []int, k int) { if len(xs) == 0 { return Unpack(NoID[int]()) == None } let (_, ids) = filled(xs) let id = ids[pick(k, len(ids))] let other = ids[0] Unpack(OptOf(id)) == Some[ID[int]]{Value: id} && Unpack(NoID[int]()) == None && Or(OptOf(id), other) == id && Or(NoID[int](), other) == other }`,
-	"dense NextThenOf":                `NextThenOf(xs []int) { let mut c = NewCount[int]() let mut col = NewCol[int, int]() let mut ids = []ID[int]{} for x in xs { ids = ids.Append(c.Next()) col.Push(x) } let mut ok = Total(c) == len(xs) for i, id in ids { ok = ok && In(col, id) && Of(col, id) == xs[i] && Index(id) == i } if len(ids) > 0 { col.SetOf(ids[0], -1) ok = ok && Of(col, ids[0]) == -1 } ok }`,
-	"dense SideDefaults":              `SideDefaults(xs []int, sets []int, d int) { let (_, ids) = filled(xs) let mut s = NewSide[int, int](d) let mut model = Map[ID[int], int]{} if len(ids) > 0 { for v in sets { let id = ids[pick(v, len(ids))] s.SideSet(id, v) model[id] = v } } let mut ok = true for id in ids { ok = ok && SideOf(s, id) == maps.GetOr(model, id, d) } ok }`,
-	"dense ListRoundTrips":            `ListRoundTrips(xs []int) { let mut p = NewPool[int]() let r = p.PutList(xs) slices.Equal(List(p, r), xs) && RunLen(r) == len(xs) }`,
-	"dense ListsDoNotOverlap":         `ListsDoNotOverlap(a []int, b []int, c []int) { let mut p = NewPool[int]() let ra = p.PutList(a) let rb = p.PutList(b) let rc = p.PutList(c) slices.Equal(List(p, ra), a) && slices.Equal(List(p, rb), b) && slices.Equal(List(p, rc), c) && Items(p) == len(a)+len(b)+len(c) }`,
+	"dense IDsAreDense":               `IDsAreDense(xs []int) { let (t, ids) = filled(xs) let mut i = 0 let mut ok = true for e in Each(t) { ok = ok && i < xs.Len() && e.ID == ids[i] && Index(e.ID) == i && e.Row == xs[i] i = i + 1 } let mut j = 0 for id in IDs(t) { ok = ok && j < ids.Len() && id == ids[j] j = j + 1 } for k, row in Rows(t) { ok = ok && row == xs[k] && IDOf(t, k) == (option.Some[ID[int]]{Value: ids[k]}) } ok && i == xs.Len() && j == xs.Len() && Rows(t).Len() == xs.Len() && IDOf(t, -1) == option.None && IDOf(t, xs.Len()) == option.None }`,
+	"dense TableEachStops":            `TableEachStops(xs []int) { let (t, _) = filled(xs) let s = Each(t) let n = xs.Len() for k in 1..n+2 { let mut calls = 0 s(func(e Entry[int]) bool { calls = calls + 1 calls < k }) if calls != (if k < n { k } else { n }) { return false } } true }`,
+	"dense TableIDsStops":             `TableIDsStops(xs []int) { let (t, _) = filled(xs) let s = IDs(t) let n = xs.Len() for k in 1..n+2 { let mut calls = 0 s(func(id ID[int]) bool { calls = calls + 1 calls < k }) if calls != (if k < n { k } else { n }) { return false } } true }`,
+	"dense GetAgreesWithHas":          `GetAgreesWithHas(xs []int) { let (t, _) = filled(xs) let (_, ids) = filled(xs.Append(0).Append(0)) let mut ok = true for id in ids { match Get(t, id) { case option.Some[int] as v: ok = ok && Has(t, id) && v.Value == At(t, id) case option.None: ok = ok && !Has(t, id) } } ok }`,
+	"dense SetThenAt":                 `SetThenAt(xs []int, k int, v int) { if xs.Len() == 0 { return true } let (start, ids) = filled(xs) let mut t = start let i = pick(k, xs.Len()) t.Set(ids[i], v) let mut ok = At(t, ids[i]) == v && Len(t) == xs.Len() for j, id in ids { ok = ok && (j == i || At(t, id) == xs[j]) } ok }`,
+	"dense OptRoundTrips":             `OptRoundTrips(xs []int, k int) { if xs.Len() == 0 { return Unpack(NoID[int]()) == option.None } let (_, ids) = filled(xs) let id = ids[pick(k, ids.Len())] let other = ids[0] Unpack(OptOf(id)) == option.Some[ID[int]]{Value: id} && Unpack(NoID[int]()) == option.None && Or(OptOf(id), other) == id && Or(NoID[int](), other) == other }`,
+	"dense NextThenOf":                `NextThenOf(xs []int) { let mut c = NewCount[int]() let mut col = NewCol[int, int]() let mut ids = []ID[int]{} for x in xs { ids = ids.Append(c.Next()) col.Push(x) } let mut ok = Total(c) == xs.Len() && slices.Equal(ColRows(col), xs) for i, id in ids { ok = ok && In(col, id) && Of(col, id) == xs[i] && Index(id) == i } if ids.Len() > 0 { col.SetOf(ids[0], -1) ok = ok && Of(col, ids[0]) == -1 } ok }`,
+	"dense SideDefaults":              `SideDefaults(xs []int, sets []int, d int) { let (_, ids) = filled(xs) let mut s = NewSide[int, int](d) let mut model = Map[ID[int], int]{} if ids.Len() > 0 { for v in sets { let id = ids[pick(v, ids.Len())] s.SideSet(id, v) model[id] = v } } let mut ok = true for id in ids { ok = ok && SideOf(s, id) == maps.GetOr(model, id, d) } ok }`,
+	"dense ListRoundTrips":            `ListRoundTrips(xs []int) { let mut p = NewPool[int]() let r = p.PutList(xs) slices.Equal(List(p, r), xs) && RunLen(r) == xs.Len() }`,
+	"dense ListsDoNotOverlap":         `ListsDoNotOverlap(a []int, b []int, c []int) { let mut p = NewPool[int]() let ra = p.PutList(a) let rb = p.PutList(b) let rc = p.PutList(c) slices.Equal(List(p, ra), a) && slices.Equal(List(p, rb), b) && slices.Equal(List(p, rc), c) && Items(p) == a.Len()+b.Len()+c.Len() }`,
 	"dense InternTwiceSameID":         `InternTwiceSameID(xs []int) { let (s0, ids, t0, tids) = interned(xs) let mut s = s0 let mut t = t0 let mut ok = true for i, x in xs { ok = ok && s.Intern(x) == ids[i] && t.InternText(word(x)) == tids[i] } ok && Interned(s) == Interned(s0) && Texts(t) == Texts(t0) }`,
 	"dense DistinctValuesDistinctIDs": `DistinctValuesDistinctIDs(xs []int) { let (_, ids, _, tids) = interned(xs) let mut ok = true for i, x in xs { for j, y in xs { ok = ok && (x == y) == (ids[i] == ids[j]) && (word(x) == word(y)) == (tids[i] == tids[j]) } } ok }`,
-	"dense ValueOfIntern":             `ValueOfIntern(xs []int, probe int) { let (s, ids, t, tids) = interned(xs) let mut values = Map[int, bool]{} let mut texts = Map[string, bool]{} let mut ok = true for i, x in xs { values[x] = true texts[word(x)] = true ok = ok && Value(s, ids[i]) == x && Text(t, tids[i]) == word(x) ok = ok && Lookup(s, x) == Some[ID[int]]{Value: ids[i]} && FindText(t, word(x)) == Some[ID[Str]]{Value: tids[i]} } let absent = maps.GetOr(values, probe, false) let absentText = maps.GetOr(texts, word(probe), false) ok = ok && (absent || Lookup(s, probe) == None) && (absentText || FindText(t, word(probe)) == None) ok && Interned(s) == len(values) && Texts(t) == len(texts) }`,
-	"dense ReleaseThenReuse":          `ReleaseThenReuse(seed int, count int) { let n = (count%64 + 64) % 64 let mut x = (seed%2147483648 + 2147483648) % 2147483648 let mut c = NewCounted[int]() let mut live = Map[int, ID[int]]{} let mut held = Map[int, int]{} let mut freed = Map[ID[int], bool]{} for _ in 0..n { x = (x*1103515245 + 12345) % 2147483648 let v = (x / 16) % 8 let op = (x / 1024) % 3 match live.Get(v) { case Some[ID[int]] as id: if c.Add(v) != id.Value { return false } let has = maps.GetOr(held, v, 0) let k = (x / 65536) % 4 if op == 1 && k == 0 { c.Use(id.Value) held[v] = has + 1 } else if op == 1 { c.UseN(id.Value, k) held[v] = has + k } else if op == 2 && has > 0 && k == 0 { c.Release(id.Value) held[v] = has - 1 } else if op == 2 && has > 0 { let m = 1 + k%has c.ReleaseN(id.Value, m) held[v] = has - m } if op == 2 && has > 0 && maps.GetOr(held, v, 0) == 0 { live = live.Delete(v) held = held.Delete(v) freed[id.Value] = true } case None: let reuse = len(freed) > 0 let id = c.Add(v) for _, other in live { if other == id { return false } } if reuse != maps.GetOr(freed, id, false) { return false } freed = freed.Delete(id) live[v] = id } if Live(c) != len(live) { return false } for w, id in live { if Member(c, id) != w || Uses(c, id) != maps.GetOr(held, w, 0) || Find(c, w) != (Some[ID[int]]{Value: id}) { return false } } if live.Get(v) == None && Find(c, v) != None { return false } } true }`,
-	"dense SparseAgreesWithSet":       `SparseAgreesWithSet(seed int, count int) { let n = (count%64 + 64) % 64 let mut x = (seed%2147483648 + 2147483648) % 2147483648 let (_, ids) = filled([]int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}) let mut s = NewSparse[int]() let mut model = Map[ID[int], bool]{} for _ in 0..n { x = (x*1103515245 + 12345) % 2147483648 let id = ids[(x/16)%16] let op = (x / 1024) % 7 if op < 4 { s.Insert(id) model[id] = true } else if op < 6 { s.Remove(id) model = model.Delete(id) } else { s.Clear() model = Map[ID[int], bool]{} } if Size(s) != len(model) { return false } for other in ids { if Contains(s, other) != maps.GetOr(model, other, false) { return false } } let mut seen = Map[ID[int], bool]{} for m in Members(s) { if !maps.GetOr(model, m, false) || maps.GetOr(seen, m, false) { return false } seen[m] = true } } true }`,
-	"dense FlatRowsKeepIDs":           `FlatRowsKeepIDs(k int, c int) { let n = (k%300 + 300) % 300 let mut a = New[flat]() let room = Reserve((c%40 + 40) % 40) catch { case Capacity: return false } let mut b = WithCap[flat](room) let mut ok = true for i in 0..n { let ia = a.Put(flat) let ib = b.Put(flat) ok = ok && Index(ia) == i && Index(ib) == i && Len(a) == i+1 && Len(b) == i+1 && Has(a, ia) && Has(b, ib) } ok && len(Rows(a)) == n && len(Rows(b)) == n }`,
-	"dense IDAtIsNext":                `IDAtIsNext(k int) { let n = (k%32 + 32) % 32 let mut c = NewCount[int]() let mut ids = []ID[int]{} for _ in 0..n { ids = ids.Append(c.Next()) } let mut ok = true for i, id in ids { ok = ok && IDAt(c, i) == id } ok }`,
-	"dense EmptyRunsKeepTheirPlace":   `EmptyRunsKeepTheirPlace(xs []int) { let mut p = NewPool[int]() let before = p.PutList([]int{}) let _ = p.PutList(xs) let after = p.PutList([]int{}) RunLen(before) == 0 && RunLen(after) == 0 && (before == after) == (len(xs) == 0) }`,
-	"dense CutRestores":               `CutRestores(below []int, above []int, v int) { let mut s = NewStack[int]() for x in below { s.StackPush(x) } let m = Mark(s) for x in above { s.StackPush(x) } let deep = Depth(s) == len(below)+len(above) && slices.Equal(Since(s, m), above) s.Cut(m) let cut = Depth(s) == m && m == len(below) && slices.Equal(Since(s, 0), below) && len(Since(s, m)) == 0 s.StackPush(v) deep && cut && Depth(s) == m+1 && Since(s, m)[0] == v && slices.Equal(Since(s, 0)[0:m], below) }`,
+	"dense ValueOfIntern":             `ValueOfIntern(xs []int, probe int) { let (s, ids, t, tids) = interned(xs) let mut values = Map[int, bool]{} let mut texts = Map[string, bool]{} let mut ok = true for i, x in xs { values[x] = true texts[word(x)] = true ok = ok && Value(s, ids[i]) == x && Text(t, tids[i]) == word(x) ok = ok && Lookup(s, x) == option.Some[ID[int]]{Value: ids[i]} && FindText(t, word(x)) == option.Some[ID[Str]]{Value: tids[i]} } let absent = maps.GetOr(values, probe, false) let absentText = maps.GetOr(texts, word(probe), false) ok = ok && (absent || Lookup(s, probe) == option.None) && (absentText || FindText(t, word(probe)) == option.None) ok && Interned(s) == values.Len() && Texts(t) == texts.Len() }`,
+	"dense ReleaseThenReuse":          `ReleaseThenReuse(seed int, count int) { let n = (count%64 + 64) % 64 let mut x = (seed%2147483648 + 2147483648) % 2147483648 let mut c = NewCounted[int]() let mut live = Map[int, ID[int]]{} let mut held = Map[int, int]{} let mut freed = Map[ID[int], bool]{} for _ in 0..n { x = (x*1103515245 + 12345) % 2147483648 let v = (x / 16) % 8 let op = (x / 1024) % 3 match live.Get(v) { case option.Some[ID[int]] as id: if c.Add(v) != id.Value { return false } let has = maps.GetOr(held, v, 0) let k = (x / 65536) % 4 if op == 1 && k == 0 { c.Use(id.Value) held[v] = has + 1 } else if op == 1 { c.UseN(id.Value, k) held[v] = has + k } else if op == 2 && has > 0 && k == 0 { c.Release(id.Value) held[v] = has - 1 } else if op == 2 && has > 0 { let m = 1 + k%has c.ReleaseN(id.Value, m) held[v] = has - m } if op == 2 && has > 0 && maps.GetOr(held, v, 0) == 0 { live = live.Delete(v) held = held.Delete(v) freed[id.Value] = true } case option.None: let reuse = freed.Len() > 0 let id = c.Add(v) for _, other in live { if other == id { return false } } if reuse != maps.GetOr(freed, id, false) { return false } freed = freed.Delete(id) live[v] = id } if Live(c) != live.Len() { return false } for w, id in live { if Member(c, id) != w || Uses(c, id) != maps.GetOr(held, w, 0) || Find(c, w) != (option.Some[ID[int]]{Value: id}) { return false } } if live.Get(v) == option.None && Find(c, v) != option.None { return false } } true }`,
+	"dense SparseAgreesWithSet":       `SparseAgreesWithSet(seed int, count int) { let n = (count%64 + 64) % 64 let mut x = (seed%2147483648 + 2147483648) % 2147483648 let (_, ids) = filled([]int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}) let mut s = NewSparse[int]() let mut model = Map[ID[int], bool]{} for _ in 0..n { x = (x*1103515245 + 12345) % 2147483648 let id = ids[(x/16)%16] let op = (x / 1024) % 7 if op < 4 { s.Insert(id) model[id] = true } else if op < 6 { s.Remove(id) model = model.Delete(id) } else { s.Clear() model = Map[ID[int], bool]{} } if Size(s) != model.Len() { return false } for other in ids { if Contains(s, other) != maps.GetOr(model, other, false) { return false } } let mut seen = Map[ID[int], bool]{} for m in Members(s) { if !maps.GetOr(model, m, false) || maps.GetOr(seen, m, false) { return false } seen[m] = true } } true }`,
+	"dense FlatRowsKeepIDs":           `FlatRowsKeepIDs(k int, c int) { let n = (k%300 + 300) % 300 let mut a = New[flat]() let room = Reserve((c%40 + 40) % 40) catch { case Capacity: return false } let mut b = WithCap[flat](room) let mut ok = true for i in 0..n { let ia = a.Put(flat) let ib = b.Put(flat) ok = ok && Index(ia) == i && Index(ib) == i && Len(a) == i+1 && Len(b) == i+1 && Has(a, ia) && Has(b, ib) } ok && Rows(a).Len() == n && Rows(b).Len() == n }`,
+	"dense IDAtIsNext":                `IDAtIsNext(k int) { let n = (k%32 + 32) % 32 let mut c = NewCount[int]() let mut ids = []ID[int]{} for _ in 0..n { ids = ids.Append(c.Next()) } let mut ok = true let mut j = 0 for id in CountIDs(c) { ok = ok && j < ids.Len() && id == ids[j] j = j + 1 } for i, id in ids { ok = ok && IDAt(c, i) == (option.Some[ID[int]]{Value: id}) } ok && j == n && IDAt(c, -1) == option.None && IDAt(c, n) == option.None }`,
+	"dense CountIDsStops":             `CountIDsStops(k int) { let n = (k%32 + 32) % 32 let mut c = NewCount[int]() for _ in 0..n { let _ = c.Next() } let s = CountIDs(c) for stop in 1..n+2 { let mut calls = 0 s(func(id ID[int]) bool { calls = calls + 1 calls < stop }) if calls != (if stop < n { stop } else { n }) { return false } } true }`,
+	"dense EmptyRunsKeepTheirPlace":   `EmptyRunsKeepTheirPlace(xs []int) { let mut p = NewPool[int]() let before = p.PutList([]int{}) let _ = p.PutList(xs) let after = p.PutList([]int{}) RunLen(before) == 0 && RunLen(after) == 0 && (before == after) == (xs.Len() == 0) }`,
+	"dense CutRestores":               `CutRestores(below []int, above []int, v int) { let mut s = NewStack[int]() for x in below { s.StackPush(x) } let m = Mark(s) for x in above { s.StackPush(x) } let deep = Depth(s) == below.Len()+above.Len() && slices.Equal(Since(s, m), above) s.Cut(m) let cut = Depth(s) == m && m == below.Len() && slices.Equal(Since(s, 0), below) && Since(s, m).Len() == 0 s.StackPush(v) deep && cut && Depth(s) == m+1 && Since(s, m)[0] == v && slices.Equal(Since(s, 0)[0:m], below) }`,
 	"dense PutSinceIsPutList":         `PutSinceIsPutList(before []int, below []int, above []int) { let mut p = NewPool[int]() let _ = p.PutList(before) let mut q = p let mut s = NewStack[int]() for x in below { s.StackPush(x) } let m = Mark(s) for x in above { s.StackPush(x) } let mut t = s let r = PutSince(&p, &s, m) let rq = q.PutList(Since(t, m)) t.Cut(m) r == rq && slices.Equal(List(p, r), above) && Items(p) == Items(q) && Depth(s) == Depth(t) && slices.Equal(Since(s, 0), Since(t, 0)) }`,
 	"dense WithCapIsNew":              `WithCapIsNew(xs []int, n int) { let c = (n%64 + 64) % 64 let mut a = New[int]() let room = Reserve(c) catch { case Capacity: return false } let mut b = WithCap[int](room) let mut ca = NewCol[int, int]() let mut cb = ColWithCap[int, int](c) let mut pa = NewPool[int]() let mut pb = PoolWithCap[int](c) let mut sa = NewStack[int]() let mut sb = StackWithCap[int](c) let mut ok = Len(b) == 0 && Items(pb) == 0 && Depth(sb) == 0 for x in xs { let ia = a.Put(x) let ib = b.Put(x) ca.Push(x) cb.Push(x) sa.StackPush(x) sb.StackPush(x) ok = ok && ia == ib && At(b, ib) == x && Of(cb, ib) == x } let ra = pa.PutList(xs) let rb = pb.PutList(xs) ok && Len(a) == Len(b) && slices.Equal(Rows(a), Rows(b)) && ra == rb && slices.Equal(List(pa, ra), List(pb, rb)) && Items(pa) == Items(pb) && slices.Equal(Since(sa, 0), Since(sb, 0)) }`,
 }

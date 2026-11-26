@@ -41,7 +41,7 @@ type Parsed {
 // EmptyParsed is a failed empty parse holding no syntax tables.
 func EmptyParsed() Parsed {
 	Parsed{
-		Tree:      Tree{ids: dense.NewCount[Node](), n: 0, kind: []uint32{}, tok: []uint32{}, a: []uint32{}, b: []uint32{}, extra: []uint32{}, ne: 0, stack: []uint32{}, top: 0},
+		Tree:      Tree{ids: dense.NewCount[Node](), nodes: []dense.ID[Node]{}, n: 0, kind: []uint32{}, tok: []uint32{}, a: []uint32{}, b: []uint32{}, extra: []uint32{}, ne: 0, stack: []uint32{}, top: 0},
 		Failed:    true,
 		Code:      "",
 		Message:   "",

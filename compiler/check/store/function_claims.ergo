@@ -19,6 +19,7 @@ type ClaimHead {
 
 type FunctionClaims {
 	count     dense.Count[FunctionClaim],
+	ids       []dense.ID[FunctionClaim],
 	roles     dense.Col[FunctionClaim, dense.ID[TKey]],
 	receivers dense.Col[FunctionClaim, dense.ID[TKey]],
 	binds     dense.Col[FunctionClaim, []bool],
@@ -32,6 +33,7 @@ type FunctionClaims {
 func newFunctionClaims() FunctionClaims {
 	FunctionClaims{
 		count:     dense.NewCount[FunctionClaim](),
+		ids:       []dense.ID[FunctionClaim]{},
 		roles:     dense.NewCol[FunctionClaim, dense.ID[TKey]](),
 		receivers: dense.NewCol[FunctionClaim, dense.ID[TKey]](),
 		binds:     dense.NewCol[FunctionClaim, []bool](),
@@ -46,7 +48,7 @@ func newFunctionClaims() FunctionClaims {
 func FunctionClaimCount(s Store) int { dense.Total(s.pool.functionClaims.count) }
 
 func FunctionClaimAt(s Store, at int) ClaimHead {
-	functionClaimOf(s.pool.functionClaims, dense.IDAt(s.pool.functionClaims.count, at))
+	functionClaimOf(s.pool.functionClaims, s.pool.functionClaims.ids[at])
 }
 
 func HasFunctionClaimRole(s mut Store, ref XRef) bool {
@@ -75,6 +77,7 @@ func AddFunctionClaim(s mut Store, role XRef, g ClaimHead) {
 		}
 	}
 	let id = dense.Next(&s.pool.functionClaims.count)
+	s.pool.functionClaims.ids = s.pool.functionClaims.ids.Append(id)
 	dense.Push(&s.pool.functionClaims.roles, g.Role)
 	dense.Push(&s.pool.functionClaims.receivers, g.Receiver)
 	dense.Push(&s.pool.functionClaims.binds, g.Binds)

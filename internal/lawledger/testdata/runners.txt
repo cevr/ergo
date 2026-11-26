@@ -306,6 +306,7 @@ decimal HalfUpDiffersFromHalfEvenOnlyAtTies	TestStdDecimalLawsRun
 decimal RingLaws	TestStdDecimalLawsRun
 decimal RoundIsNearest	TestStdDecimalLawsRun
 decimal TextRoundTrips	TestStdDecimalLawsRun
+dense CountIDsStops	TestStdDenseLawsRun
 dense CutRestores	TestStdDenseLawsRun
 dense DistinctValuesDistinctIDs	TestStdDenseLawsRun
 dense EmptyRunsKeepTheirPlace	TestStdDenseLawsRun

@@ -8,7 +8,7 @@ type List { at uint32, n uint32 }
 func Len(l List) int { int(l.n) }
 
 // Item is node i of l.
-func Item(t Tree, l List, i int) dense.ID[Node] { dense.IDAt(t.ids, int(t.extra[int(l.at)+i])) }
+func Item(t Tree, l List, i int) dense.ID[Node] { t.nodes[int(t.extra[int(l.at)+i])] }
 
 // View is a row read by its kind: one variant per node of the Go parser's
 // tree, with its fields in the Go node's order (ast.go). A token is its
@@ -152,14 +152,14 @@ type View =
 // ---------------------------------------------------------------- words
 
 // nid is the node id a word holds.
-func nid(t Tree, w uint32) dense.ID[Node] { dense.IDAt(t.ids, int(w)) }
+func nid(t Tree, w uint32) dense.ID[Node] { t.nodes[int(w)] }
 
 // onid is the optional node id a word holds: 0 for none, else id+1.
 func onid(t Tree, w uint32) dense.Opt[Node] {
 	if w == uint32(0) {
 		return dense.NoID[Node]()
 	}
-	dense.OptOf(dense.IDAt(t.ids, int(w)-1))
+	dense.OptOf(t.nodes[int(w)-1])
 }
 
 // otok is the optional token (or comment group) a word holds: 0 for none,

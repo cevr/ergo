@@ -78,7 +78,7 @@ func ResolutionOf(u Uses, ps Parents, n dense.ID[store.PNode]) Resolution {
 	if w == outside {
 		return Outside
 	}
-	Declared{At: dense.IDAt(ps.ids, w-2)}
+	Declared{At: ps.nodes[w-2]}
 }
 
 // nm is a name as a body task sees it: an id of the package's names

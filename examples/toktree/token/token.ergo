@@ -5,7 +5,9 @@
 // scanner for Ergo-like text: identifiers, numbers, strings, runes,
 // comments, brackets and punctuation. It is not Ergo's grammar.
 
+import core
 import dense
+import option
 
 // The kinds of a token.
 let Comment = 1
@@ -31,8 +33,11 @@ type Toks {
 // Len is the number of tokens.
 func Len(t Toks) int { dense.Total(t.ids) }
 
-// At is the id of the token at index i.
-func At(t Toks, i int) dense.ID[Tok] { dense.IDAt(t.ids, i) }
+// IDs is the token ids in scan order.
+func IDs(t Toks) core.Seq[dense.ID[Tok]] { dense.CountIDs(t.ids) }
+
+// At is the id of the token at index i, or None when i is outside 0..Len(t).
+func At(t Toks, i int) option.Option[dense.ID[Tok]] { dense.IDAt(t.ids, i) }
 
 // Kind is the kind of token id.
 func Kind(t Toks, id dense.ID[Tok]) int { int(dense.Of(t.kind, id)) }
@@ -131,8 +136,8 @@ law StartsAdvance(picks []int) {
 	let src = Sample(picks)
 	let t = Scan(src)
 	let mut last = -1
-	for i in 0..Len(t) {
-		let s = Start(t, At(t, i))
+	for id in IDs(t) {
+		let s = Start(t, id)
 		if s <= last || s >= src.Len() {
 			return false
 		}
@@ -166,8 +171,8 @@ func Sample(picks []int) string {
 law BracketsAreTheirOwnTokens(picks []int) {
 	let src = Sample(picks)
 	let t = Scan(src)
-	for i in 0..Len(t) {
-		let id = At(t, i)
+	let mut i = 0
+	for id in IDs(t) {
 		let k = Kind(t, id)
 		if k == Open || k == Close {
 			let c = src[Start(t, id)]
@@ -176,7 +181,12 @@ law BracketsAreTheirOwnTokens(picks []int) {
 			if (k == Open && !open) || (k == Close && !close) {
 				return false
 			}
-			let end = if i+1 < Len(t) { Start(t, At(t, i+1)) } else { src.Len() }
+			let end = match At(t, i+1) {
+			case option.Some as next:
+				Start(t, next.Value)
+			case option.None:
+				src.Len()
+			}
 			for j in Start(t, id)+1..end {
 				let d = src[j]
 				if d != 32 && d != 9 && d != 10 && d != 13 {
@@ -184,6 +194,7 @@ law BracketsAreTheirOwnTokens(picks []int) {
 				}
 			}
 		}
+		i = i + 1
 	}
 	true
 }

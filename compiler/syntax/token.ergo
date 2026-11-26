@@ -132,6 +132,7 @@ type Tok {}
 // by the token's id; ids counts the tokens.
 type Toks {
 	ids   dense.Count[Tok],
+	list  []dense.ID[Tok],
 	kind  []uint32,
 	start []uint32,
 	end   []uint32,
@@ -141,7 +142,7 @@ type Toks {
 func NumToks(t Toks) int { dense.Total(t.ids) }
 
 // TokAt is the id of the token at index i.
-func TokAt(t Toks, i int) dense.ID[Tok] { dense.IDAt(t.ids, i) }
+func TokAt(t Toks, i int) dense.ID[Tok] { t.list[i] }
 
 // Kind is the kind of token id.
 func Kind(t Toks, id dense.ID[Tok]) uint8 { uint8(t.kind[dense.Index(id)]) }

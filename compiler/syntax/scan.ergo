@@ -72,7 +72,7 @@ func scanAll(src string) scanner {
 	let mut s = scanner{
 		src:    src,
 		offset: 0,
-		toks:   Toks{ids: dense.NewCount[Tok](), kind: zeros32(room), start: zeros32(room), end: zeros32(room)},
+		toks:   Toks{ids: dense.NewCount[Tok](), list: slices.WithCapacity[dense.ID[Tok]](room), kind: zeros32(room), start: zeros32(room), end: zeros32(room)},
 		// Room for a comment per 64 bytes: the corpus has one per 132.
 		comments: newComments(src.Len()/64 + 4),
 		semi:     false,
@@ -131,7 +131,7 @@ func push(s mut scanner, kind uint8, start int, end int) {
 	s.toks.kind[i] = uint32(kind)
 	s.toks.start[i] = uint32(start)
 	s.toks.end[i] = uint32(end)
-	let _ = dense.Next(&s.toks.ids)
+	s.toks.list = s.toks.list.Append(dense.Next(&s.toks.ids))
 }
 
 // semiAfter reports whether a newline after a token of kind inserts a

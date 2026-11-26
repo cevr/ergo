@@ -17,7 +17,7 @@ func at(x int, d int, n int) int {
 func declareType(s mut Store, text string) dense.ID[TypeName] {
 	let n = Name(s, text)
 	let d = Declare(s, n, 0, 0, TypeNameObj{Row: TypeName{Name: n, Type: Basic(&s.pool, 0)}})
-	dense.IDOf(s.objects.typeNames, indexOf(DeclOf(*s, d).Obj))
+	s.objects.typeIDs[indexOf(DeclOf(*s, d).Obj)]
 }
 
 // lib is the frozen package "lib" that declares the generic types G0 and

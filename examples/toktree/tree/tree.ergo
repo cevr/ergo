@@ -8,6 +8,7 @@
 // unclosed group closes at the end; the root holds the top level.
 
 import dense
+import option
 import toktree/token
 
 // The kinds of a row.
@@ -20,7 +21,15 @@ let Root = 3
 law OneParentRootLast(picks []int) {
 	let tr = Build(token.Scan(token.Sample(picks))).Tree
 	let n = Len(tr)
-	if n == 0 || Kind(tr, At(tr, n-1)) != Root {
+	if n == 0 {
+		return false
+	}
+	match At(tr, n-1) {
+	case option.Some as last:
+		if Kind(tr, last.Value) != Root {
+			return false
+		}
+	case option.None:
 		return false
 	}
 	let mut parents = []int{}
@@ -28,15 +37,21 @@ law OneParentRootLast(picks []int) {
 		parents = parents.Append(0)
 	}
 	for i in 0..n {
-		if i < n-1 && Kind(tr, At(tr, i)) == Root {
+		let id = match At(tr, i) {
+		case option.Some as v:
+			v.Value
+		case option.None:
 			return false
 		}
-		for c in Kids(tr, At(tr, i)) {
+		if i < n-1 && Kind(tr, id) == Root {
+			return false
+		}
+		for c in Kids(tr, id) {
 			parents[dense.Index(c)] += 1
 		}
 	}
-	for i in 0..n-1 {
-		if parents[i] != 1 {
+	for k in 0..n-1 {
+		if parents[k] != 1 {
 			return false
 		}
 	}
@@ -58,8 +73,8 @@ type Tree {
 // Len is the number of rows.
 func Len(tr Tree) int { dense.Total(tr.ids) }
 
-// At is the id of row i.
-func At(tr Tree, i int) dense.ID[Node] { dense.IDAt(tr.ids, i) }
+// At is the id of row i, or None when i is outside 0..Len(tr).
+func At(tr Tree, i int) option.Option[dense.ID[Node]] { dense.IDAt(tr.ids, i) }
 
 // Kind is the kind of row id.
 func Kind(tr Tree, id dense.ID[Node]) int { int(dense.Of(tr.kind, id)) }
@@ -107,7 +122,13 @@ func Build(t token.Toks) Built {
 	let mut depth = 0
 	let none = dense.PutList(&tr.pool, []dense.ID[Node]{})
 	for i in 0..token.Len(t) {
-		let k = token.Kind(t, token.At(t, i))
+		let tid = match token.At(t, i) {
+		case option.Some as id:
+			id.Value
+		case option.None:
+			break
+		}
+		let k = token.Kind(t, tid)
 		if k == token.Comment {
 			continue
 		}
@@ -146,7 +167,13 @@ func Build(t token.Toks) Built {
 law ChildrenBeforeParent(picks []int) {
 	let tr = Build(token.Scan(token.Sample(picks))).Tree
 	for i in 0..Len(tr) {
-		for c in Kids(tr, At(tr, i)) {
+		let id = match At(tr, i) {
+		case option.Some as v:
+			v.Value
+		case option.None:
+			return false
+		}
+		for c in Kids(tr, id) {
 			if dense.Index(c) >= i {
 				return false
 			}
@@ -163,23 +190,43 @@ law GroupsAreOpens(picks []int) {
 	let tr = Build(t).Tree
 	let mut opens = 0
 	for i in 0..token.Len(t) {
-		if token.Kind(t, token.At(t, i)) == token.Open {
-			opens = opens + 1
+		match token.At(t, i) {
+		case option.Some as tid:
+			if token.Kind(t, tid.Value) == token.Open {
+				opens = opens + 1
+			}
+		case option.None:
+			return false
 		}
 	}
 	let mut groups = 0
 	for i in 0..Len(tr) {
-		let id = At(tr, i)
+		let id = match At(tr, i) {
+		case option.Some as v:
+			v.Value
+		case option.None:
+			return false
+		}
 		let k = Kind(tr, id)
 		if k == Group {
 			groups = groups + 1
-			if token.Kind(t, token.At(t, Tok(tr, id))) != token.Open {
+			match token.At(t, Tok(tr, id)) {
+			case option.Some as tid:
+				if token.Kind(t, tid.Value) != token.Open {
+					return false
+				}
+			case option.None:
 				return false
 			}
 		}
 		if k == Leaf {
-			let tk = token.Kind(t, token.At(t, Tok(tr, id)))
-			if tk == token.Comment || tk == token.Open {
+			match token.At(t, Tok(tr, id)) {
+			case option.Some as tid:
+				let tk = token.Kind(t, tid.Value)
+				if tk == token.Comment || tk == token.Open {
+					return false
+				}
+			case option.None:
 				return false
 			}
 		}

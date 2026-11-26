@@ -14,6 +14,7 @@ import slices
 type Parents {
 	base    []uint32,
 	ids     dense.Count[store.PNode],
+	nodes   []dense.ID[store.PNode],
 	up      dense.Col[store.PNode, dense.Opt[store.PNode]],
 	first   []uint32,
 	kids    []uint32,
@@ -28,13 +29,13 @@ func kidAt(ps Parents, n int, i int) int { int(ps.kids[int(ps.first[n])+i]) }
 
 // PNodeOf is the package-wide id of row id of file f.
 func PNodeOf(ps Parents, f int, id dense.ID[syntax.Node]) dense.ID[store.PNode] {
-	dense.IDAt(ps.ids, int(ps.base[f])+dense.Index(id))
+	ps.nodes[int(ps.base[f])+dense.Index(id)]
 }
 
-// PNodeIndex is ps keeping only what PNodeOf reads (base and ids),
+// PNodeIndex is ps keeping only what PNodeOf reads (base and nodes),
 // dropping the parent and child columns.
 func PNodeIndex(ps Parents) Parents {
-	Parents{base: ps.base, ids: ps.ids, up: dense.ColWithCap[store.PNode, dense.Opt[store.PNode]](0), first: []uint32{}, kids: []uint32{}, written: 0}
+	Parents{base: ps.base, ids: ps.ids, nodes: ps.nodes, up: dense.ColWithCap[store.PNode, dense.Opt[store.PNode]](0), first: []uint32{}, kids: []uint32{}, written: 0}
 }
 
 // RowOf is the file and the row index of n.
@@ -65,12 +66,12 @@ func BuildParents(files []File) Parents {
 			total = total + syntax.NumNodes(file.Parsed.Tree)
 		}
 	}
-	let mut ps = Parents{base: []uint32{}, ids: dense.NewCount[store.PNode](), up: dense.ColWithCap[store.PNode, dense.Opt[store.PNode]](total), first: []uint32{}, kids: []uint32{}, written: 0}
+	let mut ps = Parents{base: []uint32{}, ids: dense.NewCount[store.PNode](), nodes: slices.WithCapacity[dense.ID[store.PNode]](total), up: dense.ColWithCap[store.PNode, dense.Opt[store.PNode]](total), first: []uint32{}, kids: []uint32{}, written: 0}
 	for file in files {
 		ps.base = ps.base.Append(uint32(dense.Total(ps.ids)))
 		let n = if file.Parsed.Failed { 0 } else { syntax.NumNodes(file.Parsed.Tree) }
 		for _ in 0..n {
-			let _ = dense.Next(&ps.ids)
+			ps.nodes = ps.nodes.Append(dense.Next(&ps.ids))
 			dense.Push(&ps.up, dense.NoID[store.PNode]())
 		}
 	}
@@ -88,10 +89,10 @@ func BuildParents(files []File) Parents {
 			let from = kids.Len()
 			first = first.Append(uint32(from))
 			kids = syntax.Children(t, syntax.NodeAt(t, i), kids)
-			let me = dense.OptOf(dense.IDAt(ps.ids, base+i))
+			let me = dense.OptOf(ps.nodes[base+i])
 			for j in from..kids.Len() {
 				let c = kids[j]
-				dense.SetOf(&ps.up, dense.IDAt(ps.ids, base+int(c)), me)
+				dense.SetOf(&ps.up, ps.nodes[base+int(c)], me)
 				ps.written = ps.written + 1
 			}
 		}

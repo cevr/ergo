@@ -161,7 +161,7 @@ func genDense(seed int, reach map[string]bool) denseCase {
 			for i, row := range m.rows {
 				sum += row * (i + 2)
 			}
-			say(fmt.Sprintf("let mut s%s = 0\n\tfor i, row in P.Rows(t) {\n\t\ts%s += row * (P.Index(P.IDOf(t, i)) + 2)\n\t}\n\tConsole.Println(\"rows \\(s%s) \\(len(P.Rows(t)))\")", s, s, s),
+			say(fmt.Sprintf("let mut s%s = 0\n\tfor i, row in P.Rows(t) {\n\t\tlet id%s = match P.IDOf(t, i) {\n\t\tcase Some[P.ID[int]] as id:\n\t\t\tP.Index(id.Value)\n\t\tcase None:\n\t\t\t-1000\n\t\t}\n\t\ts%s += row * (id%s + 2)\n\t}\n\tConsole.Println(\"rows \\(s%s) \\(len(P.Rows(t)))\")", s, s, s, s, s),
 				fmt.Sprintf("rows %d %d", sum, len(m.rows)))
 		case "opt":
 			i := r.IntN(len(m.rows))

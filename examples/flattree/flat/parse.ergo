@@ -136,8 +136,8 @@ law ChildrenStayInside(seed int) {
 		}
 		let mut items = 0
 		let mut members = 0
-		for i in 0..Size(t) {
-			let id = dense.IDAt(t.data.ids, i)
+		let mut i = 0
+		for id in dense.CountIDs(t.data.ids) {
 			match ViewOf(t, id) {
 			case Array as a:
 				items += a.Items.Len()
@@ -155,6 +155,7 @@ law ChildrenStayInside(seed int) {
 				}
 			case Null, Bool, Number, Str:
 			}
+			i += 1
 		}
 		if items != dense.Items(t.data.items) || members != dense.Items(t.data.members) || dense.Index(Root(t)) != Size(t)-1 {
 			return false
@@ -172,8 +173,8 @@ law KeysAreInterned(seed int) {
 			return false
 		}
 		let mut all = []Member{}
-		for i in 0..Size(t) {
-			match ViewOf(t, dense.IDAt(t.data.ids, i)) {
+		for id in dense.CountIDs(t.data.ids) {
+			match ViewOf(t, id) {
 			case Object as o:
 				for m in o.Members {
 					all = all.Append(m)
@@ -261,8 +262,9 @@ func numeral(r mut reader) dense.ID[Node] fails tree.Malformed {
 
 // text reads a string literal: a span of the source when it has no
 // escape and only ASCII, else tree's decoding, interned. It is the row
-// the string has, or the first malformed byte.
-func text(r mut reader) cell fails tree.Malformed {
+// the string has and its interned key id when decoded, or the first
+// malformed byte.
+func text(r mut reader) (cell, dense.Opt[Key]) fails tree.Malformed {
 	let src = r.t.src
 	let start = r.pos + 1
 	let mut i = start
@@ -270,7 +272,7 @@ func text(r mut reader) cell fails tree.Malformed {
 		let c = src[i]
 		if c == '"' {
 			r.pos = i + 1
-			return cell{kind: kSpan, a: uint32(start), b: uint32(i - start)}
+			return (cell{kind: kSpan, a: uint32(start), b: uint32(i - start)}, dense.NoID[Key]())
 		}
 		if c == '\\' || c < 0x20 || c >= 0x80 {
 			break
@@ -280,22 +282,24 @@ func text(r mut reader) cell fails tree.Malformed {
 	let d = try tree.ReadString(src, r.pos)
 	r.pos = d.End
 	let k = intern(&r.t, d.Text)
-	cell{kind: kText, a: uint32(dense.Index(k)), b: 0}
+	(cell{kind: kText, a: uint32(dense.Index(k)), b: 0}, dense.OptOf(k))
 }
 
 func str(r mut reader) dense.ID[Node] fails tree.Malformed {
-	let row = try text(r)
+	let (row, _) = try text(r)
 	put(&r.t, row)
 }
 
 // key reads a member's key and is its interned id.
 func key(r mut reader) dense.ID[Key] fails tree.Malformed {
-	let row = try text(r)
-	if row.kind == kText {
-		return dense.IDOf(r.t.keys.texts, int(row.a))
+	let (row, id) = try text(r)
+	match dense.Unpack(id) {
+	case option.Some as k:
+		k.Value
+	case option.None:
+		let s = strings.Slice(r.t.src, int(row.a), int(row.a)+int(row.b))
+		intern(&r.t, s)
 	}
-	let s = strings.Slice(r.t.src, int(row.a), int(row.a)+int(row.b))
-	intern(&r.t, s)
 }
 
 // enter opens a container: one level deeper, at most tree.MaxDepth.

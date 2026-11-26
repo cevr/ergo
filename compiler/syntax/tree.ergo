@@ -92,6 +92,7 @@ let KSometimesStmt = uint8(67)
 // to extra at once), and Put encodes on it too.
 type Tree {
 	ids   dense.Count[Node],
+	nodes []dense.ID[Node],
 	n     int,
 	kind  []uint32,
 	tok   []uint32,
@@ -107,6 +108,7 @@ type Tree {
 func NewTree(rows int, words int) Tree {
 	Tree{
 		ids:   dense.NewCount[Node](),
+		nodes: slices.WithCapacity[dense.ID[Node]](rows + 1),
 		n:     0,
 		kind:  zeros32(rows + 1),
 		tok:   zeros32(rows + 1),
@@ -123,10 +125,10 @@ func NewTree(rows int, words int) Tree {
 func NumNodes(t Tree) int { t.n }
 
 // NodeAt is the id of the row at index i.
-func NodeAt(t Tree, i int) dense.ID[Node] { dense.IDAt(t.ids, i) }
+func NodeAt(t Tree, i int) dense.ID[Node] { t.nodes[i] }
 
 // Root is the last row: the file.
-func Root(t Tree) dense.ID[Node] { dense.IDAt(t.ids, t.n-1) }
+func Root(t Tree) dense.ID[Node] { t.nodes[t.n-1] }
 
 // KindOf is the kind of node id.
 func KindOf(t Tree, id dense.ID[Node]) uint8 { uint8(t.kind[dense.Index(id)]) }
@@ -144,8 +146,8 @@ func row(t mut Tree, kind uint8, tok uint32, a uint32, b uint32) uint32 {
 	t.tok[i] = tok
 	t.a[i] = a
 	t.b[i] = b
-	if i == dense.Total(t.ids) {
-		let _ = dense.Next(&t.ids)
+	if i == t.nodes.Len() {
+		t.nodes = t.nodes.Append(dense.Next(&t.ids))
 	}
 	t.n = i + 1
 	uint32(i)

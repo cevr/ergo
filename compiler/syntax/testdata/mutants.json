@@ -200,7 +200,7 @@
       "origin": "wf10 S2b (SL6)",
       "file": "compiler/syntax/view.ergo",
       "from": "\t\treturn dense.NoID[Node]()\n",
-      "to": "\t\treturn dense.OptOf(dense.IDAt(t.ids, 0))\n",
+      "to": "\t\treturn dense.OptOf(t.nodes[0])\n",
       "rule": "An optional child's 0 word is none, never row 0.",
       "killers": [
         "internal/sketch/syntax:TestDecodeAgreesWithView"

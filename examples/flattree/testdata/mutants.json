@@ -222,7 +222,7 @@
             "origin": "wf10 DF1",
             "file": "examples/flattree/flat/parse.ergo",
             "from": "Tree{data: r.t, root: root}",
-            "to": "Tree{data: r.t, root: if dense.Index(root) > 0 { dense.IDAt(r.t.ids, 0) } else { root }}",
+            "to": "Tree{data: r.t, root: if dense.Index(root) > 0 {\n\t\tmatch dense.IDAt(r.t.ids, 0) {\n\t\tcase option.Some as first:\n\t\t\tfirst.Value\n\t\tcase option.None:\n\t\t\troot\n\t\t}\n\t} else {\n\t\troot\n\t}}",
             "rule": "The root is the last value put: children come first (law flat.ChildrenStayInside).",
             "killers": [
                 "examples:flattree"

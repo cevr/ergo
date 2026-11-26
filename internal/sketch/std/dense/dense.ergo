@@ -316,8 +316,8 @@ func IDs[T](t Table[T]) core.Seq[ID[T]] {
 	})
 }
 
-// IDsAreDense: Each, IDs and Rows give the rows in the order they were
-// put, with ids 0 to Len-1, and IDOf is the id of each position.
+// IDsAreDense: Each, IDs, IDOf and Rows give the rows in the order they
+// were put, with ids 0 to Len-1, and IDOf outside 0..Len is None.
 law IDsAreDense(xs []int) {
 	let (t, ids) = filled(xs)
 	let mut i = 0
@@ -332,22 +332,21 @@ law IDsAreDense(xs []int) {
 		j = j + 1
 	}
 	for k, row in Rows(t) {
-		ok = ok && row == xs[k] && IDOf(t, k) == ids[k]
+		ok = ok && row == xs[k] && IDOf(t, k) == (option.Some[ID[int]]{Value: ids[k]})
 	}
-	ok && i == xs.Len() && j == xs.Len() && Rows(t).Len() == xs.Len()
+	ok && i == xs.Len() && j == xs.Len() && Rows(t).Len() == xs.Len() && IDOf(t, -1) == option.None && IDOf(t, xs.Len()) == option.None
 }
 
 // Rows is the rows of t in id order: for i, row in Rows(t), with
 // IDOf(t, i) the id of position i.
 func Rows[T](t Table[T]) []T { t.rows }
 
-// IDOf is the id of position i of t. A position outside 0..Len(t) is a
-// defect.
-func IDOf[T](t Table[T], i int) ID[T] {
+// IDOf is the id of position i of t, or None when i is outside 0..Len(t).
+func IDOf[T](t Table[T], i int) option.Option[ID[T]] {
 	if i < 0 || i >= t.rows.Len() {
-		Unreachable("dense: IDOf of a position outside the table")
+		return option.None
 	}
-	ID[T]{n: uint32(i)}
+	option.Some[ID[T]]{Value: ID[T]{n: uint32(i)}}
 }
 
 // Count makes the ids of hand columns: one Count per row type, and a Col
@@ -375,7 +374,7 @@ law NextThenOf(xs []int) {
 		ids = ids.Append(c.Next())
 		col.Push(x)
 	}
-	let mut ok = Total(c) == xs.Len()
+	let mut ok = Total(c) == xs.Len() && slices.Equal(ColRows(col), xs)
 	for i, id in ids {
 		ok = ok && In(col, id) && Of(col, id) == xs[i] && Index(id) == i
 	}
@@ -389,17 +388,30 @@ law NextThenOf(xs []int) {
 // Total is the count of ids Next made.
 func Total[K](c Count[K]) int { int(c.n) }
 
-// IDAt is the id Next made at position i of c: for i in 0..Total(c). A
-// position outside it is a defect. With it, rows whose fields all live in
-// Cols need no Table: a Table of a type with no fields still keeps a slice.
-func IDAt[K](c Count[K], i int) ID[K] {
-	if i < 0 || i >= int(c.n) {
-		Unreachable("dense: IDAt of a position outside the count")
-	}
-	ID[K]{n: uint32(i)}
+// CountIDs is the ids c made, in the order Next made them.
+func CountIDs[K](c Count[K]) core.Seq[ID[K]] {
+	let n = int(c.n)
+	core.Seq[ID[K]](func(yield func(id ID[K]) bool) {
+		for i in 0..n {
+			if !yield(ID[K]{n: uint32(i)}) {
+				return
+			}
+		}
+	})
 }
 
-// IDAtIsNext: IDAt of each position is the id Next made there.
+// IDAt is the id Next made at position i of c, or None when i is outside
+// 0..Total(c). With it, rows whose fields all live in Cols need no Table:
+// a Table of a type with no fields still keeps a slice.
+func IDAt[K](c Count[K], i int) option.Option[ID[K]] {
+	if i < 0 || i >= int(c.n) {
+		return option.None
+	}
+	option.Some[ID[K]]{Value: ID[K]{n: uint32(i)}}
+}
+
+// IDAtIsNext: IDAt of each position is the id Next made there, None outside
+// 0..Total(c), and CountIDs yields those ids in order.
 law IDAtIsNext(k int) {
 	let n = (k%32 + 32) % 32
 	let mut c = NewCount[int]()
@@ -408,10 +420,36 @@ law IDAtIsNext(k int) {
 		ids = ids.Append(c.Next())
 	}
 	let mut ok = true
-	for i, id in ids {
-		ok = ok && IDAt(c, i) == id
+	let mut j = 0
+	for id in CountIDs(c) {
+		ok = ok && j < ids.Len() && id == ids[j]
+		j = j + 1
 	}
-	ok
+	for i, id in ids {
+		ok = ok && IDAt(c, i) == (option.Some[ID[int]]{Value: id})
+	}
+	ok && j == n && IDAt(c, -1) == option.None && IDAt(c, n) == option.None
+}
+
+// CountIDsStops: CountIDs stops after false from yield.
+law CountIDsStops(k int) {
+	let n = (k%32 + 32) % 32
+	let mut c = NewCount[int]()
+	for _ in 0..n {
+		let _ = c.Next()
+	}
+	let s = CountIDs(c)
+	for stop in 1..n+2 {
+		let mut calls = 0
+		s(func(id ID[int]) bool {
+			calls = calls + 1
+			calls < stop
+		})
+		if calls != (if stop < n { stop } else { n }) {
+			return false
+		}
+	}
+	true
 }
 
 // Col is a column of V for the rows of K: one field of hand columns.
@@ -435,6 +473,9 @@ func Of[K, V](c Col[K, V], id ID[K]) V { c.xs[int(id.n)] }
 
 // SetOf replaces the value of id. An id past the end is a defect.
 func SetOf[K, V](c mut Col[K, V], id ID[K], v V) { c.xs[int(id.n)] = v }
+
+// ColRows is the values of c in id order.
+func ColRows[K, V](c Col[K, V]) []V { c.xs }
 
 // Side holds data that few rows of K have, with a default for the rest:
 // where Go keeps a map keyed by a pointer. It is as long as the largest

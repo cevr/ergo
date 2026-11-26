@@ -14,6 +14,7 @@
 
 import fs
 import io
+import option
 import os
 import toktree/token
 import toktree/tree
@@ -23,20 +24,28 @@ func Summary(src string) string {
 	let t = token.Scan(src)
 	let mut tokSum = uint32(0)
 	for i in 0..token.Len(t) {
-		let id = token.At(t, i)
-		tokSum = tokSum*uint32(31) + uint32(token.Kind(t, id)) + uint32(token.Start(t, id))
+		match token.At(t, i) {
+		case option.Some as id:
+			tokSum = tokSum*uint32(31) + uint32(token.Kind(t, id.Value)) + uint32(token.Start(t, id.Value))
+		case option.None:
+			break
+		}
 	}
 	let built = tree.Build(t)
 	let tr = built.Tree
 	let mut nodeSum = uint32(0)
 	let mut groups = 0
 	for i in 0..tree.Len(tr) {
-		let id = tree.At(tr, i)
-		if tree.Kind(tr, id) != tree.Leaf {
-			groups = groups + 1
-			for c in tree.Kids(tr, id) {
-				nodeSum = nodeSum*uint32(31) + uint32(tree.Kind(tr, c))
+		match tree.At(tr, i) {
+		case option.Some as id:
+			if tree.Kind(tr, id.Value) != tree.Leaf {
+				groups = groups + 1
+				for c in tree.Kids(tr, id.Value) {
+					nodeSum = nodeSum*uint32(31) + uint32(tree.Kind(tr, c))
+				}
 			}
+		case option.None:
+			break
 		}
 	}
 	"tokens=\(token.Len(t)) nodes=\(tree.Len(tr)) groups=\(groups) depth=\(built.Depth) pool=\(tree.Pooled(tr)) toksum=\(tokSum) nodesum=\(nodeSum)"

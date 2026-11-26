@@ -1,4 +1,5 @@
 import dense
+import slices
 
 // Cmt is the row tag of comments.
 type Cmt {}
@@ -10,17 +11,18 @@ type Cmt {}
 // when a reader needs it.
 type Comments {
 	ids   dense.Count[Cmt],
+	list  []dense.ID[Cmt],
 	start dense.Col[Cmt, uint32],
 	end   dense.Col[Cmt, uint32],
 }
 
 // newComments is an empty comment store with room for n comments.
 func newComments(n int) Comments {
-	Comments{ids: dense.NewCount[Cmt](), start: dense.ColWithCap[Cmt, uint32](n), end: dense.ColWithCap[Cmt, uint32](n)}
+	Comments{ids: dense.NewCount[Cmt](), list: slices.WithCapacity[dense.ID[Cmt]](n), start: dense.ColWithCap[Cmt, uint32](n), end: dense.ColWithCap[Cmt, uint32](n)}
 }
 
 func addComment(c mut Comments, start int, end int) {
-	let _ = dense.Next(&c.ids)
+	c.list = c.list.Append(dense.Next(&c.ids))
 	dense.Push(&c.start, uint32(start))
 	dense.Push(&c.end, uint32(end))
 }
@@ -29,7 +31,7 @@ func addComment(c mut Comments, start int, end int) {
 func NumComments(c Comments) int { dense.Total(c.ids) }
 
 // CommentAt is the id of the comment at index i.
-func CommentAt(c Comments, i int) dense.ID[Cmt] { dense.IDAt(c.ids, i) }
+func CommentAt(c Comments, i int) dense.ID[Cmt] { c.list[i] }
 
 // CommentStart is the offset of comment id's first byte.
 func CommentStart(c Comments, id dense.ID[Cmt]) int { int(dense.Of(c.start, id)) }
