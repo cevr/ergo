@@ -89,7 +89,16 @@ func (fc *funcCtx) patternMatch(s syntax.Stmt, subjects []syntax.Expr, clauses [
 		// A match of no arm: the checker took it as total, so a subject
 		// has no value (a Never; types.md, Never) and the match never
 		// runs. It is the Go panic of Unreachable, a terminating
-		// statement, in every lowering; its subjects are not evaluated.
+		// statement, in every lowering; its subjects are not evaluated,
+		// but a subject that names a local is read, so a local bound only
+		// to be matched (`let n = q.Pop() … match n {}`) is used in Go.
+		for _, x := range subjects {
+			if id, ok := unparen(x).(*syntax.Ident); ok {
+				if _, local := fc.l.info.Uses[id].(*check.Var); local {
+					fc.line("_ = " + fc.operands([]syntax.Expr{x}, false)[0])
+				}
+			}
+		}
 		fc.line("panic(" + fc.atSite(s, s.Pos(), fc.l.rt()+".UnreachableAt("+strconv.Quote("a match on a value of a type with none")+", "+strconv.Quote(fc.l.siteText(s))+")") + ")")
 		return true
 	}
