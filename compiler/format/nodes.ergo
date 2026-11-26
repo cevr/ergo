@@ -34,25 +34,6 @@ func ids(p mut Printer, l syntax.List) []dense.ID[syntax.Node] {
 	out
 }
 
-// some reports an optional node that is there; the is that node.
-func some(o dense.Opt[syntax.Node]) bool {
-	match dense.Unpack(o) {
-	case option.Some[dense.ID[syntax.Node]]:
-		true
-	case option.None:
-		false
-	}
-}
-
-func the(o dense.Opt[syntax.Node]) dense.ID[syntax.Node] {
-	match dense.Unpack(o) {
-	case option.Some[dense.ID[syntax.Node]] as s:
-		s.Value
-	case option.None:
-		Unreachable("an optional node read where the parser always sets one")
-	}
-}
-
 // starts are the first bytes of the nodes xs.
 func starts(p mut Printer, xs []dense.ID[syntax.Node]) []int {
 	let mut out = slices.WithCapacity[int](xs.Len())
@@ -92,29 +73,36 @@ func decl(p mut Printer, d dense.ID[syntax.Node]) {
 		p.externSpec(x.Extern)
 		p.token(p.tp(x.Func), "func")
 		p.space()
-		if some(x.Recv) {
-			p.fieldList(the(x.Recv), "(", ")")
+		match dense.Unpack(x.Recv) {
+		case option.Some{Value: recv}:
+			p.fieldList(recv, "(", ")")
 			p.space()
+		case option.None:
 		}
 		p.ident(x.Name)
-		if some(x.TypeParams) {
-			p.fieldList(the(x.TypeParams), "[", "]")
+		match dense.Unpack(x.TypeParams) {
+		case option.Some{Value: tparams}:
+			p.fieldList(tparams, "[", "]")
+		case option.None:
 		}
 		p.signature(x.Type)
-		if some(x.Implements) {
+		match dense.Unpack(x.Implements) {
+		case option.Some{Value: imp}:
 			p.space()
 			p.token(p.tp(x.ImplementsPos), "implements")
 			p.space()
-			p.expr(the(x.Implements))
+			p.expr(imp)
+		case option.None:
 		}
-		if some(x.Body) {
-			let body = the(x.Body)
+		match dense.Unpack(x.Body) {
+		case option.Some{Value: body}:
 			if p.blockOneLine(body) {
-				p.L.sep() // consecutive one-line functions align their bodies (gofmt)
+				p.L.sep()
 			} else {
 				p.space()
 			}
 			p.block(body, true)
+		case option.None:
 		}
 	} else if k == syntax.KContextDecl {
 		let x = syntax.ContextDeclOf(p.P.Tree, d)
@@ -130,15 +118,18 @@ func decl(p mut Printer, d dense.ID[syntax.Node]) {
 		p.token(p.tp(x.Test), "test")
 		p.space()
 		p.ident(x.Name)
-		if some(x.Params) {
-			p.fieldList(the(x.Params), "(", ")")
+		match dense.Unpack(x.Params) {
+		case option.Some{Value: params}:
+			p.fieldList(params, "(", ")")
+		case option.None:
 		}
-		if some(x.Body) {
+		match dense.Unpack(x.Body) {
+		case option.Some{Value: body}:
 			p.space()
-			p.block(the(x.Body), true)
+			p.block(body, true)
+		case option.None:
 		}
 	} else if k == syntax.KLawDecl {
-		// A top-level law prints as a top-level test does (law-top).
 		let x = syntax.LawDeclOf(p.P.Tree, d)
 		p.token(p.tp(x.Law), "law")
 		p.space()
@@ -147,24 +138,34 @@ func decl(p mut Printer, d dense.ID[syntax.Node]) {
 			p.space()
 			p.token(p.tp(x.Quant), p.text(x.Quant))
 		}
-		if some(x.TypeParams) {
-			p.fieldList(the(x.TypeParams), "[", "]")
+		match dense.Unpack(x.TypeParams) {
+		case option.Some{Value: tparams}:
+			p.fieldList(tparams, "[", "]")
+		case option.None:
 		}
-		p.fieldList(the(x.Params), "(", ")")
-		p.space()
-		if x.Rewrite {
-			// The rewrite form (types.md, Laws 14; LF6a): its Body holds the
-			// two blocks, printed as written with == between them.
-			let stmts = p.ids(syntax.BlockStmtOf(p.P.Tree, the(x.Body)).List)
-			let n = stmts.Len()
-			p.block(stmts[n-2], true)
-			p.space()
-			p.token(p.tp(x.Eq), "==")
-			p.space()
-			p.block(stmts[n-1], true)
-			return
+		match dense.Unpack(x.Params) {
+		case option.Some{Value: params}:
+			p.fieldList(params, "(", ")")
+		case option.None:
 		}
-		p.block(the(x.Body), true)
+		match dense.Unpack(x.Body) {
+		case option.Some{Value: body}:
+			p.space()
+			if x.Rewrite {
+				// The rewrite form (types.md, Laws 14; LF6a): its Body holds the
+				// two blocks, printed as written with == between them.
+				let stmts = p.ids(syntax.BlockStmtOf(p.P.Tree, body).List)
+				let n = stmts.Len()
+				p.block(stmts[n-2], true)
+				p.space()
+				p.token(p.tp(x.Eq), "==")
+				p.space()
+				p.block(stmts[n-1], true)
+				return
+			}
+			p.block(body, true)
+		case option.None:
+		}
 	}
 }
 
@@ -177,28 +178,35 @@ func typeDecl(p mut Printer, d dense.ID[syntax.Node]) {
 	p.token(p.tp(x.Type), "type")
 	p.space()
 	p.ident(x.Name)
-	if some(x.TypeParams) {
-		p.fieldList(the(x.TypeParams), "[", "]")
+	match dense.Unpack(x.TypeParams) {
+	case option.Some{Value: tparams}:
+		p.fieldList(tparams, "[", "]")
+	case option.None:
 	}
 	p.space()
-	if some(x.Derive) {
-		// As written: the bundle it derives is not printed.
+	match dense.Unpack(x.Derive) {
+	case option.Some{Value: derive}:
 		p.token(p.tp(x.DerivePos), "derive")
 		p.space()
-		p.expr(the(x.Derive))
-	} else {
-		let spec = the(x.Spec)
-		if p.kind(spec) == syntax.KInterfaceType && syntax.InterfaceTypeOf(p.P.Tree, spec).Lbrace < 0 {
-			p.unionType(spec)
-		} else {
-			p.expr(spec)
+		p.expr(derive)
+	case option.None:
+		match dense.Unpack(x.Spec) {
+		case option.Some{Value: spec}:
+			if p.kind(spec) == syntax.KInterfaceType && syntax.InterfaceTypeOf(p.P.Tree, spec).Lbrace < 0 {
+				p.unionType(spec)
+			} else {
+				p.expr(spec)
+			}
+		case option.None:
 		}
 	}
-	if some(x.Where) {
+	match dense.Unpack(x.Where) {
+	case option.Some{Value: w}:
 		p.space()
 		p.token(p.tp(x.WherePos), "where")
 		p.space()
-		p.expr(the(x.Where))
+		p.expr(w)
+	case option.None:
 	}
 	let implements = p.ids(x.Implements)
 	if implements.Len() > 0 {
@@ -234,9 +242,11 @@ func importDecl(p mut Printer, d dense.ID[syntax.Node]) {
 		p.token(p.tp(spec.NamePos), "go")
 		p.space()
 	}
-	if some(spec.Name) {
-		p.ident(the(spec.Name))
+	match dense.Unpack(spec.Name) {
+	case option.Some{Value: name}:
+		p.ident(name)
 		p.space()
+	case option.None:
 	}
 	p.basicLit(spec.Path)
 }
@@ -244,16 +254,17 @@ func importDecl(p mut Printer, d dense.ID[syntax.Node]) {
 // externSpec prints `extern go target `, the head of an extern declaration,
 // when the declaration has one.
 func externSpec(p mut Printer, o dense.Opt[syntax.Node]) {
-	if !some(o) {
-		return
+	match dense.Unpack(o) {
+	case option.Some{Value: ext}:
+		let x = syntax.ExternSpecOf(p.P.Tree, ext)
+		p.token(p.tp(x.Extern), "extern")
+		p.space()
+		p.token(p.tp(x.Go), "go")
+		p.space()
+		p.basicLit(x.Target)
+		p.space()
+	case option.None:
 	}
-	let x = syntax.ExternSpecOf(p.P.Tree, the(o))
-	p.token(p.tp(x.Extern), "extern")
-	p.space()
-	p.token(p.tp(x.Go), "go")
-	p.space()
-	p.basicLit(x.Target)
-	p.space()
 }
 
 // letDecl prints `[extern go target] let [mut] patterns [Type] [= value]`.
@@ -267,19 +278,24 @@ func letDecl(p mut Printer, d dense.ID[syntax.Node]) {
 		p.space()
 	}
 	let spec = syntax.VarSpecOf(p.P.Tree, x.Spec)
-	if some(spec.Pattern) {
-		p.expr(the(spec.Pattern))
-	} else {
+	match dense.Unpack(spec.Pattern) {
+	case option.Some{Value: pat}:
+		p.expr(pat)
+	case option.None:
 		p.identList(p.ids(spec.Names), true)
 	}
-	if some(spec.Type) {
+	match dense.Unpack(spec.Type) {
+	case option.Some{Value: ty}:
 		p.space()
-		p.typ(the(spec.Type))
+		p.typ(ty)
+	case option.None:
 	}
-	if some(spec.Value) {
+	match dense.Unpack(spec.Value) {
+	case option.Some{Value: val}:
 		p.space()
 		p.token(p.tp(spec.Assign), "=")
-		p.assignRHS(the(spec.Value))
+		p.assignRHS(val)
+	case option.None:
 	}
 }
 
@@ -394,13 +410,17 @@ func fieldList(p mut Printer, l dense.ID[syntax.Node], open string, close string
 		let f = syntax.FieldOf(p.P.Tree, fields[i])
 		let names = p.ids(f.Names)
 		p.identList(names, !p.ListIndented)
-		if some(f.Any) {
+		match dense.Unpack(f.Any) {
+		case option.Some{Value: anyNode}:
 			p.space()
-			p.token(p.start(the(f.Any)), "any")
+			p.token(p.start(anyNode), "any")
+		case option.None:
 		}
-		if some(f.Lent) {
+		match dense.Unpack(f.Lent) {
+		case option.Some{Value: lentNode}:
 			p.space()
-			p.token(p.start(the(f.Lent)), "lent")
+			p.token(p.start(lentNode), "lent")
+		case option.None:
 		}
 		if f.PurePos >= 0 {
 			p.space()
@@ -413,17 +433,21 @@ func fieldList(p mut Printer, l dense.ID[syntax.Node], open string, close string
 			}
 			p.token(p.tp(f.Own), "own")
 		}
-		if some(f.Type) {
+		match dense.Unpack(f.Type) {
+		case option.Some{Value: ty}:
 			if names.Len() > 0 || own {
 				p.space()
 			}
-			p.typ(the(f.Type))
+			p.typ(ty)
+		case option.None:
 		}
-		if some(f.Where) {
+		match dense.Unpack(f.Where) {
+		case option.Some{Value: w}:
 			p.space()
 			p.token(p.tp(f.WherePos), "where")
 			p.space()
-			p.expr(the(f.Where))
+			p.expr(w)
+		case option.None:
 		}
 	}, p.tp(fl.Closing), close)
 }
@@ -431,22 +455,33 @@ func fieldList(p mut Printer, l dense.ID[syntax.Node], open string, close string
 // signature prints `(params) [Result] [fails …] [needs …] [takes …]`.
 func signature(p mut Printer, ft dense.ID[syntax.Node]) {
 	let x = syntax.FuncTypeOf(p.P.Tree, ft)
-	if some(x.TypeParams) {
-		p.fieldList(the(x.TypeParams), "[", "]") // an operation's own (GENERIC-OP)
+	match dense.Unpack(x.TypeParams) {
+	case option.Some{Value: tparams}:
+		p.fieldList(tparams, "[", "]")
+	case option.None:
 	}
 	p.fieldList(x.Params, "(", ")")
-	if some(x.Results) {
-		for f in p.ids(syntax.FieldListOf(p.P.Tree, the(x.Results)).List) {
+	match dense.Unpack(x.Results) {
+	case option.Some{Value: res}:
+		for f in p.ids(syntax.FieldListOf(p.P.Tree, res).List) {
 			p.space()
-			p.typ(the(syntax.FieldOf(p.P.Tree, f).Type))
+			match dense.Unpack(syntax.FieldOf(p.P.Tree, f).Type) {
+			case option.Some{Value: ty}:
+				p.typ(ty)
+			case option.None:
+			}
 		}
+	case option.None:
 	}
-	if some(x.Needs) {
+	match dense.Unpack(x.Needs) {
+	case option.Some{Value: nd}:
 		p.space()
-		p.needsClause(the(x.Needs))
+		p.needsClause(nd)
+	case option.None:
 	}
-	if some(x.Takes) {
-		let tk = syntax.TakesClauseOf(p.P.Tree, the(x.Takes))
+	match dense.Unpack(x.Takes) {
+	case option.Some{Value: tkn}:
+		let tk = syntax.TakesClauseOf(p.P.Tree, tkn)
 		p.space()
 		p.token(p.tp(tk.Takes), "takes")
 		let names = p.ids(tk.Names)
@@ -454,6 +489,7 @@ func signature(p mut Printer, ft dense.ID[syntax.Node]) {
 			p.space()
 			p.identList(names, true)
 		}
+	case option.None:
 	}
 	if x.Defects >= 0 {
 		p.space()
@@ -524,7 +560,11 @@ func fieldMember(p mut Printer, id dense.ID[syntax.Node], aligned bool) {
 	let f = syntax.FieldOf(p.P.Tree, id)
 	if f.Dots >= 0 {
 		p.token(p.tp(f.Dots), "..")
-		p.typ(the(f.Type))
+		match dense.Unpack(f.Type) {
+		case option.Some{Value: ty}:
+			p.typ(ty)
+		case option.None:
+		}
 		return
 	}
 	p.identList(p.ids(f.Names), false)
@@ -533,11 +573,16 @@ func fieldMember(p mut Printer, id dense.ID[syntax.Node], aligned bool) {
 	} else {
 		p.space()
 	}
-	p.typ(the(f.Type))
-	if some(f.Key) {
-		let key = the(f.Key)
+	match dense.Unpack(f.Type) {
+	case option.Some{Value: ty}:
+		p.typ(ty)
+	case option.None:
+	}
+	match dense.Unpack(f.Key) {
+	case option.Some{Value: key}:
 		p.space()
 		p.token(p.start(key), p.text(syntax.BasicLitOf(p.P.Tree, key).Tok))
+	case option.None:
 	}
 }
 
@@ -598,7 +643,11 @@ func operationType(p mut Printer, t dense.ID[syntax.Node]) {
 			p.space()
 		}
 		p.ident(p.nth(f.Names, 0))
-		p.signature(the(f.Type))
+		match dense.Unpack(f.Type) {
+		case option.Some{Value: ft}:
+			p.signature(ft)
+		case option.None:
+		}
 	}, false)
 }
 
@@ -686,8 +735,10 @@ func variant(p mut Printer, x dense.ID[syntax.Node]) {
 	}
 	let v = syntax.VariantSpecOf(p.P.Tree, x)
 	p.ident(v.Name)
-	if some(v.TypeArgs) {
-		p.fieldList(the(v.TypeArgs), "[", "]")
+	match dense.Unpack(v.TypeArgs) {
+	case option.Some{Value: ta}:
+		p.fieldList(ta, "[", "]")
+	case option.None:
 	}
 	p.fieldMembers(v.Fields, true)
 }
@@ -737,18 +788,21 @@ func memberLaw(p mut Printer, l dense.ID[syntax.Node]) {
 	p.token(p.tp(x.Law), "law")
 	p.space()
 	p.ident(x.Name)
-	if some(x.Reach) {
-		let r = syntax.LawReachOf(p.P.Tree, the(x.Reach))
+	match dense.Unpack(x.Reach) {
+	case option.Some{Value: reachNode}:
+		let r = syntax.LawReachOf(p.P.Tree, reachNode)
 		p.space()
 		if r.Never >= 0 {
 			p.token(p.tp(r.Never), "never")
 			p.space()
 		}
-		if some(r.Pred) {
+		match dense.Unpack(r.Pred) {
+		case option.Some{Value: pred}:
 			p.token(p.tp(r.Word), if r.Invariant { p.text(r.Word) } else { "" })
 			p.space()
-			p.ident(the(r.Pred))
+			p.ident(pred)
 			return
+		case option.None:
 		}
 		let targets = p.ids(r.Targets)
 		if !r.Path {
@@ -769,54 +823,71 @@ func memberLaw(p mut Printer, l dense.ID[syntax.Node]) {
 		}
 		p.token(p.tp(r.Rbrack), "]")
 		return
+	case option.None:
 	}
 	if x.Quant >= 0 {
 		p.space()
 		p.token(p.tp(x.Quant), p.text(x.Quant))
 	}
-	if some(x.TypeParams) {
-		p.fieldList(the(x.TypeParams), "[", "]")
+	match dense.Unpack(x.TypeParams) {
+	case option.Some{Value: tparams}:
+		p.fieldList(tparams, "[", "]")
+	case option.None:
 	}
-	p.fieldList(the(x.Params), "(", ")")
-	p.space()
-	if x.Rewrite {
-		// The rewrite form (types.md, Laws 14): its Body is synthetic, the
-		// guard (when written) then the left and right blocks.
-		let stmts = p.ids(syntax.BlockStmtOf(p.P.Tree, the(x.Body)).List)
-		let n = stmts.Len()
-		if x.When >= 0 {
-			p.token(p.tp(x.When), "when")
+	match dense.Unpack(x.Params) {
+	case option.Some{Value: params}:
+		p.fieldList(params, "(", ")")
+	case option.None:
+	}
+	match dense.Unpack(x.Body) {
+	case option.Some{Value: body}:
+		p.space()
+		if x.Rewrite {
+			// The rewrite form (types.md, Laws 14): its Body is synthetic, the
+			// guard (when written) then the left and right blocks.
+			let stmts = p.ids(syntax.BlockStmtOf(p.P.Tree, body).List)
+			let n = stmts.Len()
+			if x.When >= 0 {
+				p.token(p.tp(x.When), "when")
+				p.space()
+				p.expr(syntax.ExprStmtOf(p.P.Tree, stmts[0]).X)
+				p.space()
+			}
+			p.lawBody(stmts[n-2])
 			p.space()
-			p.expr(syntax.ExprStmtOf(p.P.Tree, stmts[0]).X)
+			p.token(p.tp(x.Eq), "==")
 			p.space()
+			p.lawBody(stmts[n-1])
+			return
 		}
-		p.lawBody(stmts[n-2])
-		p.space()
-		p.token(p.tp(x.Eq), "==")
-		p.space()
-		p.lawBody(stmts[n-1])
-		return
+		p.lawBody(body)
+	case option.None:
 	}
-	p.lawBody(the(x.Body))
 }
 
 // printContext prints `context [provides …] [fails …] [needs …] { entries }`,
 // a context declaration's or literal's.
 func printContext(p mut Printer, contextPos int, prov dense.Opt[syntax.Node], failRow dense.Opt[syntax.Node], need dense.Opt[syntax.Node], body dense.ID[syntax.Node]) {
 	p.token(contextPos, "context")
-	if some(prov) {
-		let pr = syntax.ProvidesClauseOf(p.P.Tree, the(prov))
+	match dense.Unpack(prov) {
+	case option.Some{Value: prNode}:
+		let pr = syntax.ProvidesClauseOf(p.P.Tree, prNode)
 		p.space()
 		p.token(p.tp(pr.Provides), "provides")
 		p.row(p.ids(pr.Names))
+	case option.None:
 	}
-	if some(failRow) {
+	match dense.Unpack(failRow) {
+	case option.Some{Value: fr}:
 		p.space()
-		p.typ(the(failRow))
+		p.typ(fr)
+	case option.None:
 	}
-	if some(need) {
+	match dense.Unpack(need) {
+	case option.Some{Value: nd}:
 		p.space()
-		p.needsClause(the(need))
+		p.needsClause(nd)
+	case option.None:
 	}
 	p.space()
 	let b = syntax.ContextBodyOf(p.P.Tree, body)
@@ -833,16 +904,17 @@ func printContext(p mut Printer, contextPos int, prov dense.Opt[syntax.Node], fa
 			p.space()
 			p.typ(key)
 		}
-		if e.Replace < 0 && !some(e.Value) {
-			return // an embedded context
+		match dense.Unpack(e.Value) {
+		case option.Some{Value: val}:
+			p.tok(p.tp(e.Assign), ":")
+			if aligned {
+				p.L.sep()
+			} else {
+				p.space()
+			}
+			p.expr(val)
+		case option.None:
 		}
-		p.tok(p.tp(e.Assign), ":")
-		if aligned {
-			p.L.sep()
-		} else {
-			p.space()
-		}
-		p.expr(the(e.Value))
 	}, false)
 }
 
@@ -942,9 +1014,11 @@ func stmt(p mut Printer, x dense.ID[syntax.Node]) {
 	} else if k == syntax.KReturnStmt {
 		let s = syntax.ReturnStmtOf(p.P.Tree, x)
 		p.token(p.tp(s.Return), "return")
-		if some(s.Result) {
+		match dense.Unpack(s.Result) {
+		case option.Some{Value: res}:
 			p.space()
-			p.expr1(the(s.Result), 1)
+			p.expr1(res, 1)
+		case option.None:
 		}
 	} else if k == syntax.KBranchStmt {
 		let s = syntax.BranchStmtOf(p.P.Tree, x)
@@ -1008,9 +1082,11 @@ func stmt(p mut Printer, x dense.ID[syntax.Node]) {
 	} else if k == syntax.KForStmt {
 		let s = syntax.ForStmtOf(p.P.Tree, x)
 		p.token(p.tp(s.For), "for")
-		if some(s.Cond) {
+		match dense.Unpack(s.Cond) {
+		case option.Some{Value: cond}:
 			p.space()
-			p.expr(the(s.Cond))
+			p.expr(cond)
+		case option.None:
 		}
 		p.space()
 		p.block(s.Body, p.sameLine(x))
@@ -1018,10 +1094,12 @@ func stmt(p mut Printer, x dense.ID[syntax.Node]) {
 		let s = syntax.RangeStmtOf(p.P.Tree, x)
 		p.token(p.tp(s.For), "for")
 		p.space()
-		if some(s.Key) {
-			p.expr(the(s.Key))
+		match dense.Unpack(s.Key) {
+		case option.Some{Value: key}:
+			p.expr(key)
 			p.synth(",")
 			p.space()
+		case option.None:
 		}
 		p.expr(s.Value)
 		p.space()
@@ -1040,16 +1118,17 @@ func ifStmt(p mut Printer, x dense.ID[syntax.Node], oneLineOK bool) {
 	p.expr(s.Cond)
 	p.space()
 	p.block(s.Body, oneLineOK)
-	if some(s.Else) {
+	match dense.Unpack(s.Else) {
+	case option.Some{Value: e}:
 		p.space()
 		p.token(p.tp(s.ElsePos), "else")
 		p.space()
-		let e = the(s.Else)
 		if p.kind(e) == syntax.KIfStmt {
 			p.ifStmt(e, oneLineOK)
 		} else {
 			p.block(e, oneLineOK)
 		}
+	case option.None:
 	}
 }
 
@@ -1218,29 +1297,32 @@ func expr1(p mut Printer, x dense.ID[syntax.Node], depth int) {
 		p.call(x, depth)
 	} else if k == syntax.KCompositeLit {
 		let c = syntax.CompositeLitOf(p.P.Tree, x)
-		if some(c.Type) {
-			p.expr1(the(c.Type), depth)
+		match dense.Unpack(c.Type) {
+		case option.Some{Value: ty}:
+			p.expr1(ty, depth)
+		case option.None:
 		}
 		let elts = p.ids(c.Elts)
-		if !some(c.Base) {
+		match dense.Unpack(c.Base) {
+		case option.None:
 			p.list(p.tp(c.Lbrace), "{", p.starts(elts), func(i int) { p.element(elts[i]) }, p.tp(c.Rbrace), "}")
-			return
-		}
-		// A record update: `..base` is the first item of the list, so it
-		// shares the line rules of the fields after it.
-		let dotdot = p.tp(c.DotDot)
-		let mut itemStarts = []int{dotdot}
-		for e in elts {
-			itemStarts = itemStarts.Append(p.start(e))
-		}
-		p.list(p.tp(c.Lbrace), "{", itemStarts, func(i int) {
-			if i == 0 {
-				p.token(dotdot, "..")
-				p.expr(the(c.Base))
-				return
+		case option.Some{Value: base}:
+			// A record update: `..base` is the first item of the list, so it
+			// shares the line rules of the fields after it.
+			let dotdot = p.tp(c.DotDot)
+			let mut itemStarts = []int{dotdot}
+			for e in elts {
+				itemStarts = itemStarts.Append(p.start(e))
 			}
-			p.element(elts[i-1])
-		}, p.tp(c.Rbrace), "}")
+			p.list(p.tp(c.Lbrace), "{", itemStarts, func(i int) {
+				if i == 0 {
+					p.token(dotdot, "..")
+					p.expr(base)
+					return
+				}
+				p.element(elts[i-1])
+			}, p.tp(c.Rbrace), "}")
+		}
 	} else if k == syntax.KKeyValueExpr {
 		p.element(x)
 	} else if k == syntax.KOrPattern {
@@ -1299,8 +1381,10 @@ func expr1(p mut Printer, x dense.ID[syntax.Node], depth int) {
 		let m = syntax.MapTypeOf(p.P.Tree, x)
 		p.token(p.start(m.X), "Map")
 		let mut params = []dense.ID[syntax.Node]{m.Key, m.Value}
-		if some(m.Hashing) {
-			params = params.Append(the(m.Hashing)) // `Map[K, V, H]` (CONSTRAINTS C5)
+		match dense.Unpack(m.Hashing) {
+		case option.Some{Value: hashing}:
+			params = params.Append(hashing) // `Map[K, V, H]` (CONSTRAINTS C5)
+		case option.None:
 		}
 		p.list(p.tp(m.Lbrack), "[", p.starts(params), func(i int) { p.typ(params[i]) }, p.tp(m.Rbrack), "]")
 	} else if k == syntax.KFuncType {
@@ -1335,14 +1419,18 @@ func call(p mut Printer, x dense.ID[syntax.Node], depth int) {
 	let fun = c.Fun
 	let all = p.ids(c.Args)
 	if c.Lparen < 0 && p.kind(fun) == syntax.KIdent && p.text(syntax.NameOf(p.P.Tree, fun).Tok) == "with" {
-		// `with E, F { body }`, the call shape of the with form; one
-		// argument prints without parentheses (#196, D4).
-		p.token(p.start(fun), "with")
-		p.space()
-		p.exprList(all, 1)
-		p.space()
-		p.block(the(c.Trailing), true)
-		return
+		match dense.Unpack(c.Trailing) {
+		case option.Some{Value: trailing}:
+			// `with E, F { body }`, the call shape of the with form; one
+			// argument prints without parentheses (#196, D4).
+			p.token(p.start(fun), "with")
+			p.space()
+			p.exprList(all, 1)
+			p.space()
+			p.block(trailing, true)
+			return
+		case option.None:
+		}
 	}
 	p.expr1(fun, depth)
 	// The trailing function literal goes back after the `)` (grammar.md,
@@ -1354,9 +1442,11 @@ func call(p mut Printer, x dense.ID[syntax.Node], depth int) {
 		p.space()
 		p.expr1(all[all.Len()-1], depth)
 	}
-	if some(c.Trailing) {
+	match dense.Unpack(c.Trailing) {
+	case option.Some{Value: trailing}:
 		p.space()
-		p.block(the(c.Trailing), true)
+		p.block(trailing, true)
+	case option.None:
 	}
 }
 
@@ -1414,26 +1504,39 @@ func slice(p mut Printer, x dense.ID[syntax.Node], depth int) {
 		let mut count = 0
 		let mut binary = false
 		for e in indices {
-			if some(e) {
+			match dense.Unpack(e) {
+			case option.Some{Value: n}:
 				count += 1
-				binary = binary || p.kind(the(e)) == syntax.KBinaryExpr
+				binary = binary || p.kind(n) == syntax.KBinaryExpr
+			case option.None:
 			}
 		}
 		blanks = count > 1 && binary
 	}
+	let mut prevSome = false
 	for i, e in indices {
+		let cur = dense.Unpack(e)
+		let curSome = match cur {
+		case option.Some{Value: _}:
+			true
+		case option.None:
+			false
+		}
 		if i > 0 {
-			if some(indices[i-1]) && blanks {
+			if prevSome && blanks {
 				p.space()
 			}
 			p.synth(":")
-			if some(e) && blanks {
+			if curSome && blanks {
 				p.space()
 			}
 		}
-		if some(e) {
-			p.expr1(the(e), depth+1)
+		match cur {
+		case option.Some{Value: n}:
+			p.expr1(n, depth+1)
+		case option.None:
 		}
+		prevSome = curSome
 	}
 }
 

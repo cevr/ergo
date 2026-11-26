@@ -423,9 +423,17 @@
       "name": "sh-derive-reads-spec",
       "origin": "wf10/selfhost/S2c",
       "file": "compiler/format/nodes.ergo",
-      "from": "\tif some(x.Derive) {\n\t\t// As written",
-      "to": "\tif false {\n\t\t// As written",
+      "from": "\tmatch dense.Unpack(x.Derive) {\n\tcase option.Some{Value: derive}:\n\t\tp.token(p.tp(x.DerivePos), \"derive\")\n\t\tp.space()\n\t\tp.expr(derive)\n\tcase option.None:\n\t\tmatch dense.Unpack(x.Spec) {\n\t\tcase option.Some{Value: spec}:\n\t\t\tif p.kind(spec) == syntax.KInterfaceType && syntax.InterfaceTypeOf(p.P.Tree, spec).Lbrace < 0 {\n\t\t\t\tp.unionType(spec)\n\t\t\t} else {\n\t\t\t\tp.expr(spec)\n\t\t\t}\n\t\tcase option.None:\n\t\t}\n\t}",
+      "to": "\tmatch dense.Unpack(x.Spec) {\n\tcase option.Some{Value: spec}:\n\t\tif p.kind(spec) == syntax.KInterfaceType && syntax.InterfaceTypeOf(p.P.Tree, spec).Lbrace < 0 {\n\t\t\tp.unionType(spec)\n\t\t} else {\n\t\t\tp.expr(spec)\n\t\t}\n\tcase option.None:\n\t}",
       "rule": "A derived type prints as written, `derive Bundle(…)`: it has no spec to read.",
+      "regenerate": {
+        "dir": ".",
+        "argv": [
+          "go",
+          "run",
+          "./scripts/linked"
+        ]
+      },
       "killers": [
         "internal/selfhostcheck:TestSelfhostFormatLaws"
       ]

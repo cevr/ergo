@@ -29,6 +29,6 @@ func point(p mut Point) {
 // A lent type parameter still parses and formats, for ergo fix; the
 // checker refuses it (MODES-4).
 // expect: "func bumped[T lent Counter](x T) int {"
-func bumped[T Counter](x mut T) int {
+func bumped[T lent   Counter](x T) int {
 	x.Bump()
 }
