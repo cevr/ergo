@@ -1052,13 +1052,11 @@ func (c *checker) resolveNamedLocked(n *Named) {
 	if n.state != 0 || n.Obj.Decl == nil {
 		return
 	}
-	if n.Obj.Pkg.Host() {
-		defer func() {
-			if n.state == 2 && n.under != nil {
-				n.underReady.Store(true)
-			}
-		}()
-	}
+	defer func() {
+		if n.state == 2 && n.under != nil {
+			n.underReady.Store(true)
+		}
+	}()
 	n.state = 1
 	saved, shallow := c.cur, c.shallow
 	c.cur, c.shallow = n.Obj.file, 0

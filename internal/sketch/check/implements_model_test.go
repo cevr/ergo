@@ -230,13 +230,13 @@ func (m *relModel) program() (string, string) {
 		var ln int
 		switch kind {
 		case rkRecord:
-			ln = m.add("type %s { v int }%s", name, tail)
+			ln = m.add("type %s { V int }%s", name, tail)
 		case rkUnion:
 			ln = m.add("type %s = %sA{} | %sB{}%s", name, name, name, tail)
 		case rkDefined:
 			ln = m.add("type %s int%s", name, tail)
 		case rkGeneric:
-			ln = m.add("type %s[X] { v X }%s", name, tail)
+			ln = m.add("type %s[X] { V X }%s", name, tail)
 		}
 		for range clauseS108 {
 			m.want = append(m.want, fmt.Sprintf("%d S108", ln))
@@ -259,13 +259,13 @@ func (m *relModel) program() (string, string) {
 		}
 		switch kind {
 		case rkRecord:
-			m.add("func mk%d() %s { %s{v: 1} }", i, ref, name)
+			m.add("func mk%d() %s { %s{V: 1} }", i, ref, name)
 		case rkUnion:
 			m.add("func mk%d() %s { %sA }", i, ref, name)
 		case rkDefined:
 			m.add("func mk%d() %s { %s(1) }", i, ref, name)
 		case rkGeneric:
-			m.add("func mk%d() %s { %s{v: 1} }", i, ref, ref)
+			m.add("func mk%d() %s { %s{V: 1} }", i, ref, ref)
 		}
 		// The model: the clause closed over the includes.
 		declared := map[int]bool{}
