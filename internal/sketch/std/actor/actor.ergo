@@ -1081,7 +1081,7 @@ extern go ergo.local/prototype/runtime/v1.ActorKeep func keep[S, E, G, R](save f
 // gets each decision with deliver, which gives a child output to the
 // parent as a signal of the entry that owns the child. host is the host
 // the child fills (ChildIn), or noHost() (Child).
-extern go ergo.local/prototype/runtime/v1.MachineChild func child[S, E, D, W, F, R, P](host Host[Actor[S, E, D, F]], initial S, step own func(s S, e E) D fails F needs R, fire own func(at S, s S) D fails F needs R, delay own func(s S) duration, workOf own func(s S) W, hasWork own func(w W) bool, work own func(w W, send func(e E)) needs R, hasExit own func(s S) bool, leave own func(s S) needs R, kind own func(d D) int, next own func(s S, d D) S, out own func(d D, deliver func(p P)) needs R, capacity int) Actor[S, E, D, F] needs R | time.Scheduler
+extern go ergo.local/prototype/runtime/v1.MachineChild func child[S, E, D, W, F, R, P](host Host[Actor[S, E, D, F]], initial S, step own func(s S, e E) D fails F needs R defects, fire own func(at S, s S) D fails F needs R defects, delay own func(s S) duration, workOf own func(s S) W, hasWork own func(w W) bool, work own func(w W, send entry func(e E)) needs R defects, hasExit own func(s S) bool, leave own func(s S) needs R, kind own func(d D) int, next own func(s S, d D) S, out own func(d D, deliver func(p P)) needs R, capacity int) Actor[S, E, D, F] needs R | time.Scheduler
 
 // Child runs m as an actor that the entry of the calling work owns
 // (runtime.md, Machines and actors 14), with an inbox of capacity
@@ -1101,7 +1101,13 @@ extern go ergo.local/prototype/runtime/v1.MachineChild func child[S, E, D, W, F,
 // parameter written entry; no other value is one (types.md, Function
 // values).
 func Child[S, E, O, F, R, W, P](send entry func(e P), m machines.Machine[S, E, O, F, R, W], capacity int, toParent own func(o O) P) Actor[S, E, machines.Decision[S, O], F] needs R | W | time.Scheduler {
-	childOf(noHost[Actor[S, E, machines.Decision[S, O], F]](), m, capacity, toParent)
+	childOfLive(noHost[Actor[S, E, machines.Decision[S, O], F]](), liveOf(m), capacity, toParent)
+}
+
+// ChildLive is Child for a LiveMachine whose step or work may raise
+// deliberate defects (`die`).
+func ChildLive[S, E, O, F, R, W, P](send entry func(e P), m LiveMachine[S, E, O, F, R, W], capacity int, toParent own func(o O) P) Actor[S, E, machines.Decision[S, O], F] needs R | W | time.Scheduler {
+	childOfLive(noHost[Actor[S, E, machines.Decision[S, O], F]](), m, capacity, toParent)
 }
 
 // Hosts (mu-host; runtime.md, Machines and actors 16): a name for a child
@@ -1142,13 +1148,18 @@ extern go ergo.local/prototype/runtime/v1.ActorNoHost func noHost[A]() Host[A]
 // started: a host of an ended entry (a state that carried it into a new
 // entry), a filled host, or one that no entry owns.
 func ChildIn[S, E, O, F, R, W, P](send entry func(e P), host Host[Actor[S, E, machines.Decision[S, O], F]], m machines.Machine[S, E, O, F, R, W], capacity int, toParent own func(o O) P) Actor[S, E, machines.Decision[S, O], F] needs R | W | time.Scheduler {
-	childOf(host, m, capacity, toParent)
+	childOfLive(host, liveOf(m), capacity, toParent)
 }
 
-// childOf is the body of Child and ChildIn.
-func childOf[S, E, O, F, R, W, P](host Host[Actor[S, E, machines.Decision[S, O], F]], m machines.Machine[S, E, O, F, R, W], capacity int, toParent own func(o O) P) Actor[S, E, machines.Decision[S, O], F] needs R | W | time.Scheduler {
-	child(host, m.Initial, m.Step, func(at S, s S) machines.Decision[S, O] fails F needs R {
-		match fired(m, at) {
+// ChildInLive is ChildIn for a LiveMachine whose step or work may raise
+// deliberate defects (`die`).
+func ChildInLive[S, E, O, F, R, W, P](send entry func(e P), host Host[Actor[S, E, machines.Decision[S, O], F]], m LiveMachine[S, E, O, F, R, W], capacity int, toParent own func(o O) P) Actor[S, E, machines.Decision[S, O], F] needs R | W | time.Scheduler {
+	childOfLive(host, m, capacity, toParent)
+}
+
+func childOfLive[S, E, O, F, R, W, P](host Host[Actor[S, E, machines.Decision[S, O], F]], m LiveMachine[S, E, O, F, R, W], capacity int, toParent own func(o O) P) Actor[S, E, machines.Decision[S, O], F] needs R | W | time.Scheduler {
+	child(host, m.Initial, m.Step, func(at S, s S) machines.Decision[S, O] fails F needs R defects {
+		match firedLive(m, at) {
 		case option.Some[machines.Timeout[E]] as t:
 			try m.Step(s, t.Value.Signal)
 		case option.None:
@@ -1161,20 +1172,20 @@ func childOf[S, E, O, F, R, W, P](host Host[Actor[S, E, machines.Decision[S, O],
 		case option.None:
 			noTimer()
 		}
-	}, m.Work, func(w option.Option[func(send func(e E)) needs W]) bool {
+	}, m.Work, func(w option.Option[func(send entry func(e E)) needs W defects]) bool {
 		match w {
-		case option.Some[func(send func(e E)) needs W]:
+		case option.Some[func(send entry func(e E)) needs W defects]:
 			true
 		case option.None:
 			false
 		}
-	}, func(w option.Option[func(send func(e E)) needs W], wsend func(e E)) needs W {
+	}, func(w option.Option[func(send entry func(e E)) needs W defects], wsend entry func(e E)) needs W defects {
 		match w {
-		case option.Some[func(send func(e E)) needs W] as wk:
+		case option.Some[func(send entry func(e E)) needs W defects] as wk:
 			wk.Value(wsend)
 		case option.None:
 		}
-	}, func(s S) bool { exits(m, s) }, func(s S) needs W { exitOf(m, s) }, func(d machines.Decision[S, O]) int {
+	}, func(s S) bool { exitsLive(m, s) }, func(s S) needs W { exitOfLive(m, s) }, func(d machines.Decision[S, O]) int {
 		match d {
 		case machines.Enter[S]:
 			0

@@ -537,7 +537,7 @@ func LiveWork(beforeCheck own func() defects) func(s Router) option.Option[func(
 		case Idle as i:
 			option.Some{Value: func(send entry func(e Signal)) needs Registry | time.Scheduler defects {
 				for l in i.Lanes {
-					let _ = actor.ChildIn(send, l.Courier, machines.Start(Couriers{}, l.Route), 4, told)
+					let _ = actor.ChildInLive(send, l.Courier, LiveCourier(l.Route), 4, told)
 				}
 			}}
 		case Confirming:

@@ -18,6 +18,10 @@ type Carry = Message{Body string}
 // Delivered is a message a courier carried, which it tells the router.
 type Delivered { Topic string, Dest string, Body string }
 
+// CourierCrashInjected is the deliberate defect payload raised by CarriedLive
+// when a test or script sends a message whose Body is "crash".
+type CourierCrashInjected { Topic string }
+
 // Carried is a courier's step: count the message and tell it.
 func Carried(s Courier, sig Carry) machines.Decision[Courier, Delivered] {
 	let c = match s {
@@ -28,10 +32,24 @@ func Carried(s Courier, sig Carry) machines.Decision[Courier, Delivered] {
 	case Message as g:
 		g
 	}
-	if m.Body == "crash" {
-		Unreachable("the courier of \(c.Route.Topic) crashed")
-	}
 	machines.Emit[Courier, Delivered]{Next: Open{..c, Sent: c.Sent + 1}, Output: Delivered{Topic: c.Route.Topic, Dest: c.Route.Dest, Body: m.Body}}
+}
+
+// CarriedLive is Carried for a live courier that injects
+// CourierCrashInjected when a message's Body is "crash".
+func CarriedLive(s Courier, sig Carry) machines.Decision[Courier, Delivered] defects {
+	let c = match s {
+	case Open as o:
+		o
+	}
+	let m = match sig {
+	case Message as g:
+		g
+	}
+	if m.Body == "crash" {
+		die CourierCrashInjected{Topic: c.Route.Topic}
+	}
+	Carried(s, sig)
 }
 
 func courierOf(r Route) Courier { Open{Route: r, Sent: 0} }
@@ -40,6 +58,17 @@ func courierOf(r Route) Courier { Open{Route: r, Sent: 0} }
 type Couriers machine[Courier, Carry] {
 	initial: courierOf,
 	step:    Carried,
+}
+
+// LiveCourier is the live courier for r whose step defects on "crash".
+func LiveCourier(r Route) actor.LiveMachine[Courier, Carry, Delivered] {
+	actor.LiveMachine[Courier, Carry, Delivered]{
+		Initial: courierOf(r),
+		Step:    CarriedLive,
+		After:   func(s Courier) option.Option[machines.Timeout[Carry]] { option.None },
+		Work:    func(s Courier) option.Option[func(send entry func(e Carry)) defects] { option.None },
+		Exit:    func(s Courier) option.Option[func()] { option.None },
+	}
 }
 
 // Lane is a route and the host of its courier: empty until the entry's
