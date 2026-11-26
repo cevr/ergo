@@ -95,7 +95,7 @@ Instructions per unit of work, Ergo's against Go written by hand with the same a
 
 Ergo compiles to Go: Go's runtime, Go's garbage collector, one Go binary. A Go module stays a Go module: `go.mod` and `go.sum` sit beside `ergo.mod`, `ergo get` runs `go get`, and `import go` makes a Go package's exported declarations callable, its errors arriving as failures the signature must list. [admit](examples/admit) uses `golang.org/x/sync/semaphore`:
 
-<!-- quote examples/admit/semaphore/semaphore.ergo 8,44-49 -->
+<!-- quote examples/admit/semaphore/semaphore.ergo 9,47-52 -->
 ```go
 import go golang.org/x/sync/semaphore
 …
@@ -112,7 +112,7 @@ func Wait(g Gate, n int) fails jobs.Stopped needs go.Foreign {
 <!-- shows site/examples/refused/go-error -->
 ```console
 $ ergo diagnostics semaphore
-semaphore/semaphore.ergo:45:2: error S101: {go.Error} escapes function Wait, whose error row {jobs.Stopped} does not list it; write: func Wait(g Gate, n int) fails jobs.Stopped | go.Error needs go.Foreign
+semaphore/semaphore.ergo:48:2: error S101: {go.Error} escapes function Wait, whose error row {jobs.Stopped} does not list it; write: func Wait(g Gate, n int) fails jobs.Stopped | go.Error needs go.Foreign
 ```
 
 ## TypeScript reads Ergo types
