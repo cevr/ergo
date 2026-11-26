@@ -15,6 +15,15 @@ func Checksum(s string) uint32 { crc32.ChecksumIEEE(strings.Bytes(s)) }
 // with IEEETable: a checksum of a text read in parts.
 func Update(crc uint32, s string) uint32 { crc32.Update(crc, crc32.IEEETable, strings.Bytes(s)) }
 
+// UpdateBytes is the checksum crc carried over b, as Go's Update with
+// IEEETable: Update over bytes, for a framed format whose checksummed
+// parts are byte views of its input (a PNG chunk), with no copy to text.
+func UpdateBytes(crc uint32, b []byte) uint32 { crc32.Update(crc, crc32.IEEETable, b) }
+
+// UpdateBytesIsUpdate: carrying a checksum over the bytes of s is
+// carrying it over s.
+law UpdateBytesIsUpdate(crc uint32, s string) { UpdateBytes(crc, strings.Bytes(s)) == Update(crc, s) }
+
 // UpdateChains: the checksum of a, carried over b, is the checksum of a +
 // b.
 law UpdateChains(a string, b string) { Update(Checksum(a), b) == Checksum(a + b) }
