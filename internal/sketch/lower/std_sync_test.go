@@ -107,7 +107,7 @@ func crowd(s sync.Semaphore, inside sync.Ref[int], most sync.Ref[int], done sync
 
 test SyncNeverMoreThanN(n int) {
 	let size = 1 + (n % 3 + 3) % 3
-	let s = sync.NewSemaphore(size)
+	let s = sync.NewSemaphore(try sync.ParsePermits(size))
 	let inside = sync.NewRef[int](0)
 	let most = sync.NewRef[int](0)
 	let done = sync.NewRef[int](0)
@@ -125,7 +125,7 @@ test SyncNeverMoreThanN(n int) {
 }
 
 test SyncReleaseOnFailure(n int) {
-	let s = sync.NewSemaphore(1 + (n % 3 + 3) % 3)
+	let s = sync.NewSemaphore(try sync.ParsePermits(1 + (n % 3 + 3) % 3))
 	let failed = s.With(func() bool fails queue.Closed { queue.Closed }) catch {
 	case queue.Closed:
 		true
@@ -211,8 +211,8 @@ var syncLawStatements = map[string]string{
 	"sync Ref.UpdateCallsOnce":    `UpdateCallsOnce() { let mut calls = 0 Update(func(v T) T { calls = calls + 1 v }) calls == 1 }`,
 	"sync UpdateComposes":         `UpdateComposes(a int) { let r = NewRef[int](a) r.Update(func(v int) int { v + 1 }) r.Update(func(v int) int { v * 3 }) r.Get() == (a+1)*3 }`,
 	"sync UpdateIsAtomic":         `UpdateIsAtomic(n int) { let k = 1000 + (n%1000+1000)%1000 let r = NewRef[int](0) let a = task.Go() { for _ in 0..k { r.Update(func(v int) int { v + 1 }) } } let b = task.Go() { for _ in 0..k { r.Update(func(v int) int { v + 1 }) } } a.Wait() b.Wait() r.Get() == 2*k }`,
-	"sync NeverMoreThanN":         `NeverMoreThanN(n int) { let size = 1 + (n%3+3)%3 let s = NewSemaphore(size) let inside = NewRef[int](0) let most = NewRef[int](0) let done = NewRef[int](0) let a = task.Go() { crowd(s, inside, most, done) } let b = task.Go() { crowd(s, inside, most, done) } let c = task.Go() { crowd(s, inside, most, done) } let d = task.Go() { crowd(s, inside, most, done) } a.Wait() b.Wait() c.Wait() d.Wait() most.Get() <= size && done.Get() == 4*50 && Available(s) == size }`,
-	"sync ReleaseOnFailure":       `ReleaseOnFailure(n int) { let s = NewSemaphore(1 + (n%3+3)%3) let failed = With(s, func() bool fails queue.Closed { queue.Closed }) catch { case queue.Closed: true } failed && Available(s) == Size(s) }`,
+	"sync NeverMoreThanN":         `NeverMoreThanN(n int) { let size = 1 + (n%3+3)%3 let permits = ParsePermits(size) catch { case Unsatisfied: return false } let s = NewSemaphore(permits) let inside = NewRef[int](0) let most = NewRef[int](0) let done = NewRef[int](0) let a = task.Go() { crowd(s, inside, most, done) } let b = task.Go() { crowd(s, inside, most, done) } let c = task.Go() { crowd(s, inside, most, done) } let d = task.Go() { crowd(s, inside, most, done) } a.Wait() b.Wait() c.Wait() d.Wait() most.Get() <= size && done.Get() == 4*50 && Available(s) == size }`,
+	"sync ReleaseOnFailure":       `ReleaseOnFailure(n Permits) { let s = NewSemaphore(n) let failed = With(s, func() bool fails queue.Closed { queue.Closed }) catch { case queue.Closed: true } failed && Available(s) == Size(s) }`,
 	"sync ReleaseOnInterrupt":     `ReleaseOnInterrupt() { let s = NewSemaphore(1) let m = time.NewManual(0) let holder = with context { time.Scheduler: m } { task.Go() { With(s) { time.Scheduler.Sleep(1h) } } } for m.Sleepers() == 0 { } let taken = Available(s) == 0 let waiter = task.Go() { With(s) { } } waiter.Stop() let none = Available(s) == 0 holder.Stop() taken && none && Available(s) == 1 }`,
 	"sync LatchOpensOnce":         `LatchOpensOnce(k int) { let l = NewLatch() let closed = !IsOpen(l) let first = Open(l) let mut later = true for _ in 0..(k%3+3)%3+1 { later = later && !Open(l) } Await(l) closed && first && later && IsOpen(l) }`,
 	"sync OpenReleasesWaiters":    `OpenReleasesWaiters(n int) { let l = NewLatch() let copy = l let a = task.Go() { Await(l) IsOpen(l) } let b = task.Go() { Await(copy) IsOpen(copy) } let opened = if n%2 == 0 { Open(l) } else { Open(copy) } opened && a.Wait() && b.Wait() }`,
