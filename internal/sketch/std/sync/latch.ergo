@@ -7,15 +7,16 @@
 // Every copy of a Latch is the same latch: its fields are a queue handle
 // and a Ref, which tasks share.
 
+import core
 import queue
 import task
 
 // Latch is closed until its first Open. Its fields are unexported, so only
 // NewLatch makes one.
-type Latch { gate queue.Queue[bool], open Ref[bool] }
+type Latch { gate queue.Queue[core.Never], open Ref[bool] }
 
 // NewLatch is a closed latch.
-func NewLatch() Latch { Latch{gate: queue.New[bool](0), open: NewRef[bool](false)} }
+func NewLatch() Latch { Latch{gate: queue.New[core.Never](0), open: NewRef[bool](false)} }
 
 // Open opens l, so every Await returns, those waiting now and those to
 // come. It is true for the call that opened l, and false when l was open
@@ -31,11 +32,12 @@ func Open(l Latch) bool {
 // Await returns when l is open, at once when it is open already. It is an
 // interruption point: a stop of the task ends the wait.
 func Await(l Latch) {
-	let _ = l.gate.Pop() catch {
+	let n = l.gate.Pop() catch {
 	case queue.Closed:
 		return
 	}
-	Unreachable("sync: nothing is pushed into a latch")
+	match n {
+	}
 }
 
 // IsOpen is whether an Open of l has happened. It never waits.

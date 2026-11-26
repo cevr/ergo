@@ -10,46 +10,62 @@
 import option
 import task
 
-// Deferred is empty until its first Complete. Its fields are unexported,
-// so only NewDeferred makes one.
-type Deferred[T] { value Ref[option.Option[T]], done Latch }
+// Deferred is empty until its first Complete. Its field is unexported, so
+// only NewDeferred makes one.
+type Deferred[T] { state Ref[deferredState[T]] }
+
+type waiting { gate Latch }
+type stored[T] { value T }
+type deferredState[T] = waiting | stored[T]
 
 // NewDeferred is an empty Deferred.
-func NewDeferred[T]() Deferred[T] { Deferred[T]{value: NewRef[option.Option[T]](option.None), done: NewLatch()} }
+func NewDeferred[T]() Deferred[T] { Deferred[T]{state: NewRef[deferredState[T]](waiting{gate: NewLatch()})} }
 
 // Complete stores v when d holds no value yet, and every Wait then gives
 // v. It is true for the call that stored its value, and false, storing
 // nothing, when d held one already. It never waits.
 func Complete[T](d Deferred[T], v T) bool {
-	let first = Modify(d.value, func(o option.Option[T]) (bool, option.Option[T]) {
-		match o {
-		case option.None:
-			(true, option.Some[T]{Value: v})
-		case option.Some[T]:
-			(false, o)
+	let opened = Modify(d.state, func(s deferredState[T]) (option.Option[Latch], deferredState[T]) {
+		match s {
+		case waiting as w:
+			(option.Some[Latch]{Value: w.gate}, stored[T]{value: v})
+		case stored[T]:
+			(option.None, s)
 		}
 	})
-	if first {
-		let _ = Open(d.done)
+	match opened {
+	case option.Some[Latch] as g:
+		let _ = Open(g.Value)
+		true
+	case option.None:
+		false
 	}
-	first
 }
 
 // Wait gives the value of d, waiting until a Complete stores one. It is an
-// interruption point: a stop of the task ends the wait.
+// interruption point: a stop of the task ends the wait and leaves d as it
+// was.
 func Wait[T](d Deferred[T]) T {
-	Await(d.done)
-	match d.value.Get() {
-	case option.Some[T] as s:
-		s.Value
-	case option.None:
-		Unreachable("sync: a Deferred's latch opens after its value is stored")
+	for {
+		match d.state.Get() {
+		case stored[T] as s:
+			return s.value
+		case waiting as w:
+			Await(w.gate)
+		}
 	}
 }
 
 // Peek is the value of d when one is stored, and None before. It never
 // waits.
-func Peek[T](d Deferred[T]) option.Option[T] { d.value.Get() }
+func Peek[T](d Deferred[T]) option.Option[T] {
+	match d.state.Get() {
+	case stored[T] as s:
+		option.Some[T]{Value: s.value}
+	case waiting:
+		option.None
+	}
+}
 
 // DeferredSetsOnce: the first Complete stores its value and is true; a
 // later Complete is false and changes nothing, so Wait and Peek give the
