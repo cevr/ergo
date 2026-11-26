@@ -46,50 +46,64 @@ let set = flag.Set{Name: "gent", Usage: "", Flags: []flag.Flag{promptFlag, scrip
 
 let usage = "usage: gent --script FILE [--here] [--session FILE] [-p TEXT [--allow-shell] [--record FILE]] | gent --replay FILE"
 
+type options { prompt string, script string, replay string, record string, steps int, retries int, allowShell bool, session string, here bool }
+
+func parseArgs(args []string) options fails flag.Failure {
+	let v = try flag.Parse(set, args)
+	options{
+		prompt:     try promptFlag.Get(v),
+		script:     try scriptFlag.Get(v),
+		replay:     try replayFlag.Get(v),
+		record:     try recordFlag.Get(v),
+		steps:      try stepsFlag.Get(v),
+		retries:    try retriesFlag.Get(v),
+		allowShell: try allowShellFlag.Get(v),
+		session:    try sessionFlag.Get(v),
+		here:       try hereFlag.Get(v),
+	}
+}
+
 // run is the program on args.
 func run(args []string) fails os.Exit needs os.Ambient | io.Stdout | io.Stdin | fs.Files | fs.Writes | term.Terminal | time.Scheduler | time.Clock {
-	let v = flag.Parse(set, args) catch {
+	let o = parseArgs(args) catch {
 	case err:
 		try flag.Exit(err, usage)
 		return
 	}
-	let replay = replayFlag.Get(v)
-	if replay != "" {
-		let r = try loadRecorded(replay, json.Codec[agent.Recorded]{MaxBytes: 64 << 20, MaxDepth: 64})
+	if o.replay != "" {
+		let r = try loadRecorded(o.replay, json.Codec[agent.Recorded]{MaxBytes: 64 << 20, MaxDepth: 64})
 		print(agent.Replay(r).Log)
 		return
 	}
-	let script = scriptFlag.Get(v)
-	if script == "" {
+	if o.script == "" {
 		return os.Exit{Code: 2, Message: "gent: no model: pass --script FILE (a live model is a later unit)\n" + usage}
 	}
-	let world = try loadWorld(script, json.Codec[memory.World]{MaxBytes: 16 << 20, MaxDepth: 64})
-	let limits = agent.Limits{MaxSteps: stepsFlag.Get(v), MaxRetries: retriesFlag.Get(v)}
+	let world = try loadWorld(o.script, json.Codec[memory.World]{MaxBytes: 16 << 20, MaxDepth: 64})
+	let limits = agent.Limits{MaxSteps: o.steps, MaxRetries: o.retries}
 	let model = memory.Scripted{Replies: world.Replies}
 	let disk = fs.NewHost()
-	if hereFlag.Get(v) {
+	if o.here {
 		let root = fs.OpenRoot(".") catch {
 		case _:
 			return os.Exit{Code: 1, Message: "gent: cannot open the working directory"}
 		}
 		with context { agent.Model: model, agent.Tools: host.Workdir{Root: root}, exec.Runner: exec.NewHost().InheritEnv(os.NewHost().Environ()) } {
-			try talk(v, limits, disk)
+			try talk(o, limits, disk)
 		}
 		return
 	}
 	with context { agent.Model: model, agent.Tools: memory.Tree{Files: world.Files}, exec.Runner: memory.Commands(world) } {
-		try talk(v, limits, disk)
+		try talk(o, limits, disk)
 	}
 }
 
 // talk is one turn with no terminal (-p), or a chat at the terminal; the
 // session file, if any, is read and written with disk.
-func talk(v flag.Values, limits agent.Limits, disk fs.Host) fails os.Exit needs agent.Model | agent.Tools | exec.Runner | io.Stdout | io.Stdin | fs.Writes | term.Terminal | time.Scheduler | time.Clock {
-	let text = promptFlag.Get(v)
-	if text != "" {
-		let (last, record) = agent.Headless(try openSession(disk, limits, sessionFlag.Get(v)), []string{text}, allowShellFlag.Get(v))
+func talk(o options, limits agent.Limits, disk fs.Host) fails os.Exit needs agent.Model | agent.Tools | exec.Runner | io.Stdout | io.Stdin | fs.Writes | term.Terminal | time.Scheduler | time.Clock {
+	if o.prompt != "" {
+		let (last, record) = agent.Headless(try openSession(disk, limits, o.session), []string{o.prompt}, o.allowShell)
 		print(last.Log)
-		let path = recordFlag.Get(v)
+		let path = o.record
 		if path != "" {
 			fs.Writes.WriteFile(path, json.Encode(json.Codec[agent.Recorded]{MaxBytes: 0, MaxDepth: 0}, record)+"\n") catch {
 			case _:
@@ -101,7 +115,7 @@ func talk(v flag.Values, limits agent.Limits, disk fs.Host) fails os.Exit needs 
 	if !io.Stdin.IsTerminal() {
 		return os.Exit{Code: 2, Message: "gent: standard input is not a terminal: pass -p TEXT for one turn, or --replay FILE\n" + usage}
 	}
-	let s = try openSession(disk, limits, sessionFlag.Get(v))
+	let s = try openSession(disk, limits, o.session)
 	term.Raw() {
 		io.Stdout.Print("\x1b[?1049h")
 		Chat(s)

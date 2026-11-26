@@ -28,9 +28,14 @@ let usage = "usage: weather [-live] < script"
 // clock: a script shows the lookup loading until it waits this long.
 let Delay = 500ms
 
+func parseLive(args []string) bool fails flag.Failure {
+	let v = try flag.Parse(set, args)
+	try liveFlag.Get(v)
+}
+
 func main() fails os.Exit needs io.Console | os.Ambient {
-	let v = with context { os.Process: os.NewHost() } {
-		flag.Parse(set, os.Process.Args()) catch {
+	let isLive = with context { os.Process: os.NewHost() } {
+		parseLive(os.Process.Args()) catch {
 		case err:
 			with context { io.Stdout: io.NewHost(), io.Stderr: io.NewErrors() } {
 				try flag.Exit(err, usage)
@@ -40,7 +45,7 @@ func main() fails os.Exit needs io.Console | os.Ambient {
 	}
 	let c = time.NewManual(0)
 	let status = with context { io.Stdin: io.NewStdin(), time.Scheduler: c } {
-		if liveFlag.Get(v) {
+		if isLive {
 			let live = web.Live() catch {
 			case http.InvalidClient, http.InvalidLimits:
 				return os.Exit{Code: 1, Message: "weather: no client for open-meteo"}

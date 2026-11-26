@@ -16,11 +16,11 @@ func Set() flag.Set {
 
 // FromFlags is the plan the flags give, or None when they give no name:
 // then a person is asked.
-func FromFlags(v flag.Values) option.Option[plan.Plan] {
-	match name.Get(v) {
+func FromFlags(v flag.Values) option.Option[plan.Plan] fails flag.NotInSet {
+	match try name.Get(v) {
 	case option.Some[string] as n:
 		let mut chosen = []plan.Feature{}
-		for f in features.Get(v) {
+		for f in try features.Get(v) {
 			for each in plan.Features {
 				if plan.FeatureName(each) == f {
 					chosen = chosen.Append(each)
@@ -28,12 +28,13 @@ func FromFlags(v flag.Values) option.Option[plan.Plan] {
 			}
 		}
 		let mut l plan.License = plan.MIT
+		let picked = try license.Get(v)
 		for each in plan.Licenses {
-			if plan.LicenseName(each) == license.Get(v) {
+			if plan.LicenseName(each) == picked {
 				l = each
 			}
 		}
-		option.Some[plan.Plan]{Value: plan.Plan{Name: n.Value, License: l, Features: chosen, Git: git.Get(v)}}
+		option.Some[plan.Plan]{Value: plan.Plan{Name: n.Value, License: l, Features: chosen, Git: try git.Get(v)}}
 	case option.None:
 		option.None
 	}

@@ -37,6 +37,16 @@ let genSet = flag.Set{Name: "stars-gui gen", Usage: "", Flags: []flag.Flag{seedF
 let runSet = flag.Set{Name: "stars-gui run", Usage: "", Flags: []flag.Flag{rowsFlag}, Args: []flag.ArgSpec{catalogueArg}}
 let sceneSet = flag.Set{Name: "stars-gui scene", Usage: "", Flags: []flag.Flag{rowsFlag}, Args: []flag.ArgSpec{catalogueArg}}
 
+func parseGen(args []string) (int, int) fails flag.Failure {
+	let v = try flag.Parse(genSet, args)
+	(try countFlag.Get(v), try seedFlag.Get(v))
+}
+
+func parseWithRows(s flag.Set, args []string) (flag.Values, int) fails flag.Failure {
+	let v = try flag.Parse(s, args)
+	(v, try rowsFlag.Get(v))
+}
+
 // run is stars-gui on args.
 func run(args []string) fails os.Exit needs catalog.Shelf | io.Stdout | io.Stdin {
 	if args.Len() == 0 {
@@ -44,28 +54,27 @@ func run(args []string) fails os.Exit needs catalog.Shelf | io.Stdout | io.Stdin
 	}
 	match args[0] {
 	case "gen":
-		let v = flag.Parse(genSet, slices.Slice(args, 1, args.Len())) catch {
+		let (n, seed) = parseGen(slices.Slice(args, 1, args.Len())) catch {
 		case err:
 			try flag.Exit(err, Usage)
 			return
 		}
-		let n = countFlag.Get(v)
 		if n < 0 {
 			return os.Exit{Code: 2, Message: "stars-gui: -n must not be negative\n" + Usage}
 		}
-		with context { rand.Random: rand.Seeded(uint64(seedFlag.Get(v))) } {
+		with context { rand.Random: rand.Seeded(uint64(seed)) } {
 			io.Stdout.Print(catalog.Format(catalog.Generate(n)))
 		}
 	case "run":
-		let v = flag.Parse(runSet, slices.Slice(args, 1, args.Len())) catch {
+		let (v, rowCount) = parseWithRows(runSet, slices.Slice(args, 1, args.Len())) catch {
 		case err:
 			try flag.Exit(err, Usage)
 			return
 		}
 		let rows = try load(v)
-		let _ = script.Play(catalog.Open(rows, rowsFlag.Get(v)), io.Stdin.Lines())
+		let _ = script.Play(catalog.Open(rows, rowCount), io.Stdin.Lines())
 	case "scene":
-		let v = flag.Parse(sceneSet, slices.Slice(args, 1, args.Len())) catch {
+		let (v, rowCount) = parseWithRows(sceneSet, slices.Slice(args, 1, args.Len())) catch {
 		case err:
 			try flag.Exit(err, Usage)
 			return
@@ -73,7 +82,7 @@ func run(args []string) fails os.Exit needs catalog.Shelf | io.Stdout | io.Stdin
 		let rows = try load(v)
 		let clock = time.NewManual(0)
 		with context { time.Scheduler: clock } {
-			script.Scene(rows, rowsFlag.Get(v), io.Stdin.Lines(), clock) catch {
+			script.Scene(rows, rowCount, io.Stdin.Lines(), clock) catch {
 			case ui.BadPatch as b:
 				return os.Exit{Code: 1, Message: "stars-gui: the view's patch did not apply: " + b.Why}
 			case actor.Stopped:

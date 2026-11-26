@@ -69,31 +69,37 @@ func readFile(path string) Batch fails os.Exit needs fs.Files | io.Stderr {
 	}
 }
 
+type options { files []string, json bool, by string, top int, strict bool }
+
+func parseArgs(args []string) options fails flag.Failure {
+	let v = try flag.Parse(set, args)
+	options{files: flag.Rest(v), json: try jsonFlag.Get(v), by: try byFlag.Get(v), top: try topFlag.Get(v), strict: try strictFlag.Get(v)}
+}
+
 func run(args []string) fails os.Exit needs io.Stdout | io.Stderr | io.Stdin | fs.Files {
-	let v = flag.Parse(set, args) catch {
+	let o = parseArgs(args) catch {
 	case err:
 		try flag.Exit(err, flag.UsageText(set))
 		return
 	}
-	let files = flag.Rest(v)
 	let mut reqs = []access.Request{}
 	let mut bad = 0
-	let batches = if files.Len() == 0 { []Batch{read("stdin")} } else { try readAll(files) }
+	let batches = if o.files.Len() == 0 { []Batch{read("stdin")} } else { try readAll(o.files) }
 	for b in batches {
 		for r in b.Requests {
 			reqs = reqs.Append(r)
 		}
 		bad += b.Bad
 	}
-	let style = if jsonFlag.Get(v) { report.JSON } else { report.Plain }
-	let by = match report.KeyNamed(byFlag.Get(v)) {
+	let style = if o.json { report.JSON } else { report.Plain }
+	let by = match report.KeyNamed(o.by) {
 	case option.Some as k:
 		k.Value
 	case option.None:
-		return os.Exit{Code: 2, Message: "logstat: unknown key " + byFlag.Get(v)}
+		return os.Exit{Code: 2, Message: "logstat: unknown key " + o.by}
 	}
-	io.Stdout.Print(report.Write(style, report.Summarize(reqs, bad, by, topFlag.Get(v))))
-	if strictFlag.Get(v) && bad > 0 {
+	io.Stdout.Print(report.Write(style, report.Summarize(reqs, bad, by, o.top)))
+	if o.strict && bad > 0 {
 		return os.Exit{Code: 1, Message: "logstat: " + report.BadLines(bad)}
 	}
 }

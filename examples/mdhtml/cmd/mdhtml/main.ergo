@@ -64,26 +64,32 @@ func highlighter(on bool) markdown.Highlighter {
 	if on { markdown.Keywords{Lang: "go", Words: markdown.GoKeywords} } else { markdown.NoColor }
 }
 
+type options { gen int, seed int, file option.Option[string], blocks bool, highlight bool, unsafe bool, title string }
+
+func parseArgs(args []string) options fails flag.Failure {
+	let v = try flag.Parse(set, args)
+	options{gen: try genFlag.Get(v), seed: try seedFlag.Get(v), file: fileArg.Get(v), blocks: try blocksFlag.Get(v), highlight: try highlightFlag.Get(v), unsafe: try unsafeFlag.Get(v), title: try titleFlag.Get(v)}
+}
+
 func run(args []string) fails os.Exit needs io.Stdout | io.Stdin | fs.Files {
-	let v = flag.Parse(set, args) catch {
+	let o = parseArgs(args) catch {
 	case err:
 		try flag.Exit(err, flag.UsageText(set))
 		return
 	}
-	if genFlag.Get(v) > 0 {
-		io.Stdout.Print(workload.Document(seedFlag.Get(v), genFlag.Get(v)))
+	if o.gen > 0 {
+		io.Stdout.Print(workload.Document(o.seed, o.gen))
 		return
 	}
-	let text = try source(fileArg.Get(v))
-	if blocksFlag.Get(v) {
+	let text = try source(o.file)
+	if o.blocks {
 		io.Stdout.Println("\(markdown.Blocks(markdown.Parse(text)))")
 		return
 	}
-	let body = with context { markdown.Highlighter: highlighter(highlightFlag.Get(v)) } {
-		markdown.Render(text, if unsafeFlag.Get(v) { markdown.Unsafe } else { markdown.Safe })
+	let body = with context { markdown.Highlighter: highlighter(o.highlight) } {
+		markdown.Render(text, if o.unsafe { markdown.Unsafe } else { markdown.Safe })
 	}
-	let title = titleFlag.Get(v)
-	io.Stdout.Print(if title == "" { body } else { page(title, body) })
+	io.Stdout.Print(if o.title == "" { body } else { page(o.title, body) })
 }
 
 func main() fails os.Exit needs os.Ambient {

@@ -38,30 +38,36 @@ let limits = http.Limits{MaxBodyBytes: api.MaxBody, MaxHeaderBytes: 1 << 20, Idl
 // answers are the -replay client's budgets for one answer: the server's.
 let answers = limits
 
+type options { addr string, site string, replay bool }
+
+func parseArgs(args []string) options fails flag.Failure {
+	let v = try flag.Parse(set, args)
+	options{addr: try addrFlag.Get(v), site: try siteFlag.Get(v), replay: try replayFlag.Get(v)}
+}
+
 func main() fails os.Exit needs os.Ambient {
 	with context { os.Process: os.NewHost(), io.Stdout: io.NewHost(), io.Stdin: io.NewStdin() } {
-		let v = flag.Parse(set, os.Process.Args()) catch {
+		let o = parseArgs(os.Process.Args()) catch {
 		case err:
 			try flag.Exit(err, usage)
 			return
 		}
-		let dir = siteFlag.Get(v)
-		if dir == "" {
-			try run(v, api.Handle)
+		if o.site == "" {
+			try run(o, api.Handle)
 			return
 		}
-		let root = fs.OpenRoot(dir) catch {
+		let root = fs.OpenRoot(o.site) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
-			return os.Exit{Code: 1, Message: "jobs: cannot open the site " + dir}
+			return os.Exit{Code: 1, Message: "jobs: cannot open the site " + o.site}
 		}
-		try run(v, func(r http.Request) http.Response needs api.Jobs | http.Streaming { api.WithSite(root, r) })
+		try run(o, func(r http.Request) http.Response needs api.Jobs | http.Streaming { api.WithSite(root, r) })
 	}
 }
 
 // run answers with handle, from standard input or on the listener.
-func run(v flag.Values, handle own func(http.Request) http.Response needs api.Jobs | http.Streaming) fails os.Exit needs os.Ambient | io.Stdout | io.Stdin {
+func run(o options, handle own func(http.Request) http.Response needs api.Jobs | http.Streaming) fails os.Exit needs os.Ambient | io.Stdout | io.Stdin {
 	let store = memory.NewTable()
-	if replayFlag.Get(v) {
+	if o.replay {
 		let l = try listen("127.0.0.1:0")
 		let client = http.NewClient("http://"+l.Addr(), answers, []http.Credential{}) catch {
 		case http.InvalidLimits:
@@ -95,7 +101,7 @@ func run(v flag.Values, handle own func(http.Request) http.Response needs api.Jo
 		}
 		return
 	}
-	let l = try listen(addrFlag.Get(v))
+	let l = try listen(o.addr)
 	io.Stdout.Println("jobs: listening on " + l.Addr())
 	with context { api.Jobs: api.Bind(store, time.NewHost()), time.Scheduler: time.NewLiveScheduler() } {
 		try serve(l, handle)

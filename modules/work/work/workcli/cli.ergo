@@ -47,7 +47,7 @@ func commandNew() flag.Command[Request] {
 	let usage = workapi.Doc(workapi.NewOp)
 	flag.Command[Request]{Name: "new", Usage: usage, Set: flag.Set{Name: "new", Usage: usage, Flags: []flag.Flag{f2, f3, f4, f5, f6}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
 		let t1 = argText(a0, v)
-		workapi.NewRequest{Name: t1, O: work.NewOptions{Copy: f2.Get(v), From: f3.Get(v), Branch: f4.Get(v), On: f5.Get(v), Token: f6.Get(v)}}
+		workapi.NewRequest{Name: t1, O: work.NewOptions{Copy: try f2.Get(v), From: try f3.Get(v), Branch: try f4.Get(v), On: try f5.Get(v), Token: try f6.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -57,7 +57,7 @@ func commandAdopt() flag.Command[Request] {
 	let usage = workapi.Doc(workapi.AdoptOp)
 	flag.Command[Request]{Name: "adopt", Usage: usage, Set: flag.Set{Name: "adopt", Usage: usage, Flags: []flag.Flag{f2}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
 		let t1 = argText(a0, v)
-		workapi.AdoptRequest{Dir: t1, O: work.AdoptOptions{Name: f2.Get(v)}}
+		workapi.AdoptRequest{Dir: t1, O: work.AdoptOptions{Name: try f2.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -65,7 +65,7 @@ func commandAdoptRift() flag.Command[Request] {
 	let f0 = flag.OptionalString("registry", "o.Registry (option.Option[string])")
 	let usage = workapi.Doc(workapi.AdoptRiftOp)
 	flag.Command[Request]{Name: "adopt-rift", Usage: usage, Set: flag.Set{Name: "adopt-rift", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.AdoptRiftRequest{O: work.RiftOptions{Registry: f0.Get(v)}}
+		workapi.AdoptRiftRequest{O: work.RiftOptions{Registry: try f0.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -73,7 +73,7 @@ func commandList() flag.Command[Request] {
 	let f0 = flag.Bool("status", false, "o.Status (bool)")
 	let usage = workapi.Doc(workapi.ListOp)
 	flag.Command[Request]{Name: "list", Usage: usage, Set: flag.Set{Name: "list", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.ListRequest{O: work.ListOptions{Status: f0.Get(v)}}
+		workapi.ListRequest{O: work.ListOptions{Status: try f0.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -85,7 +85,7 @@ func commandRm() flag.Command[Request] {
 	let usage = workapi.Doc(workapi.RmOp)
 	flag.Command[Request]{Name: "rm", Usage: usage, Set: flag.Set{Name: "rm", Usage: usage, Flags: []flag.Flag{f2, f3, f4}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
 		let t1 = argText(a0, v)
-		workapi.RmRequest{Name: t1, O: work.RmOptions{Abandon: f2.Get(v), Expect: f3.Get(v), Tree: f4.Get(v)}}
+		workapi.RmRequest{Name: t1, O: work.RmOptions{Abandon: try f2.Get(v), Expect: try f3.Get(v), Tree: try f4.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -97,7 +97,7 @@ func commandGc() flag.Command[Request] {
 	let f4 = flag.Bool("dry", false, "o.Dry (bool)")
 	let usage = workapi.Doc(workapi.GcOp)
 	flag.Command[Request]{Name: "gc", Usage: usage, Set: flag.Set{Name: "gc", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.GcRequest{O: work.GcOptions{Older: f0.Get(v), Id: f1.Get(v), Idle: f2.Get(v), Archive: f3.Get(v), Dry: f4.Get(v)}}
+		workapi.GcRequest{O: work.GcOptions{Older: try f0.Get(v), Id: try f1.Get(v), Idle: try f2.Get(v), Archive: try f3.Get(v), Dry: try f4.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -131,7 +131,7 @@ func commandReady() flag.Command[Request] {
 	let f1 = flag.OptionalString("request", "o.Request (option.Option[string])")
 	let usage = workapi.Doc(workapi.ReadyOp)
 	flag.Command[Request]{Name: "ready", Usage: usage, Set: flag.Set{Name: "ready", Usage: usage, Flags: []flag.Flag{f0, f1}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.ReadyRequest{O: work.ReadyOptions{Name: f0.Get(v), Request: f1.Get(v)}}
+		workapi.ReadyRequest{O: work.ReadyOptions{Name: try f0.Get(v), Request: try f1.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -148,7 +148,7 @@ func commandSync() flag.Command[Request] {
 	let f0 = flag.OptionalString("name", "o.Name (option.Option[string])")
 	let usage = workapi.Doc(workapi.SyncOp)
 	flag.Command[Request]{Name: "sync", Usage: usage, Set: flag.Set{Name: "sync", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.SyncRequest{O: work.SyncOptions{Name: f0.Get(v)}}
+		workapi.SyncRequest{O: work.SyncOptions{Name: try f0.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -156,7 +156,7 @@ func commandEnv() flag.Command[Request] {
 	let f0 = flag.OptionalString("name", "o.Name (option.Option[string])")
 	let usage = workapi.Doc(workapi.EnvOp)
 	flag.Command[Request]{Name: "env", Usage: usage, Set: flag.Set{Name: "env", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.EnvRequest{O: work.EnvOptions{Name: f0.Get(v)}}
+		workapi.EnvRequest{O: work.EnvOptions{Name: try f0.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -172,7 +172,7 @@ func commandMergeFile() flag.Command[Request] {
 		let t3 = argText(a2, v)
 		let t5 = argText(a4, v)
 		let t7 = argText(a6, v)
-		workapi.MergeFileRequest{Class: t1, Base: t3, Ours: t5, Theirs: t7, O: work.MergeFileOptions{Path: f8.Get(v)}}
+		workapi.MergeFileRequest{Class: t1, Base: t3, Ours: t5, Theirs: t7, O: work.MergeFileOptions{Path: try f8.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -195,7 +195,7 @@ func commandDerive() flag.Command[Request] {
 	let f0 = flag.OptionalString("name", "o.Name (option.Option[string])")
 	let usage = workapi.Doc(workapi.DeriveOp)
 	flag.Command[Request]{Name: "derive", Usage: usage, Set: flag.Set{Name: "derive", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.DeriveRequest{O: work.DeriveOptions{Name: f0.Get(v)}}
+		workapi.DeriveRequest{O: work.DeriveOptions{Name: try f0.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -203,7 +203,7 @@ func commandDeps() flag.Command[Request] {
 	let f0 = flag.OptionalString("name", "o.Name (option.Option[string])")
 	let usage = workapi.Doc(workapi.DepsOp)
 	flag.Command[Request]{Name: "deps", Usage: usage, Set: flag.Set{Name: "deps", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.DepsRequest{O: work.DepsOptions{Name: f0.Get(v)}}
+		workapi.DepsRequest{O: work.DepsOptions{Name: try f0.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -223,7 +223,7 @@ func commandDoctor() flag.Command[Request] {
 	let f5 = flag.Bool("repair", false, "o.Repair (bool)")
 	let usage = workapi.Doc(workapi.DoctorOp)
 	flag.Command[Request]{Name: "doctor", Usage: usage, Set: flag.Set{Name: "doctor", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.DoctorRequest{O: work.DoctorOptions{Rift: f0.Get(v), Registry: f1.Get(v), Unguard: f2.Get(v), Fix: f3.Get(v), Here: f4.Get(v), Repair: f5.Get(v)}}
+		workapi.DoctorRequest{O: work.DoctorOptions{Rift: try f0.Get(v), Registry: try f1.Get(v), Unguard: try f2.Get(v), Fix: try f3.Get(v), Here: try f4.Get(v), Repair: try f5.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -235,7 +235,7 @@ func commandPluginTest() flag.Command[Request] {
 	let usage = workapi.Doc(workapi.PluginTestOp)
 	flag.Command[Request]{Name: "plugin-test", Usage: usage, Set: flag.Set{Name: "plugin-test", Usage: usage, Flags: []flag.Flag{f2, f3, f4}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
 		let t1 = argText(a0, v)
-		workapi.PluginTestRequest{Command: t1, O: work.PluginTestOptions{Files: f2.Get(v), Max: f3.Get(v), Seed: f4.Get(v)}}
+		workapi.PluginTestRequest{Command: t1, O: work.PluginTestOptions{Files: try f2.Get(v), Max: try f3.Get(v), Seed: try f4.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -254,7 +254,7 @@ func commandClone() flag.Command[Request] {
 	flag.Command[Request]{Name: "clone", Usage: usage, Set: flag.Set{Name: "clone", Usage: usage, Flags: []flag.Flag{f4}, Args: []flag.ArgSpec{a0, a2}}, Build: func(v flag.Values) Request fails flag.Failure {
 		let t1 = argText(a0, v)
 		let t3 = argText(a2, v)
-		workapi.CloneRequest{Src: t1, Dst: t3, O: work.CloneOptions{LeaveOut: f4.Get(v)}}
+		workapi.CloneRequest{Src: t1, Dst: t3, O: work.CloneOptions{LeaveOut: try f4.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -292,7 +292,7 @@ func commandImportRift() flag.Command[Request] {
 	let f0 = flag.OptionalString("file", "o.File (option.Option[string])")
 	let usage = workapi.Doc(workapi.ImportRiftOp)
 	flag.Command[Request]{Name: "import-rift", Usage: usage, Set: flag.Set{Name: "import-rift", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.ImportRiftRequest{O: work.ImportRiftOptions{File: f0.Get(v)}}
+		workapi.ImportRiftRequest{O: work.ImportRiftOptions{File: try f0.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 

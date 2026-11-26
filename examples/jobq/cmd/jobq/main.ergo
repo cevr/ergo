@@ -36,20 +36,38 @@ func Set() flag.Set {
 // Options is the command line, read.
 type Options { C sched.Config, Live bool }
 
+type rawFlags { workers int, attempts int, backoffMs int, maxMs int, burst int, everyMs int, live bool }
+
+func parseRaw(set flag.Set, args []string) rawFlags fails flag.Failure {
+	let v = try flag.Parse(set, args)
+	rawFlags{
+		workers:   try Workers.Get(v),
+		attempts:  try Attempts.Get(v),
+		backoffMs: try BackoffMs.Get(v),
+		maxMs:     try MaxMs.Get(v),
+		burst:     try Burst.Get(v),
+		everyMs:   try EveryMs.Get(v),
+		live:      try Live.Get(v),
+	}
+}
+
 // read is the options of args, None after help, or the end of the
 // program.
 func read(args []string) option.Option[Options] fails os.Exit needs io.Stdout {
 	let set = Set()
-	let v = flag.Parse(set, args) catch {
+	let r = parseRaw(set, args) catch {
+	case flag.Help as h:
+		try flag.Exit(h, flag.UsageText(set))
+		return option.None
 	case err:
 		try flag.Exit(err, flag.UsageText(set))
 		return option.None
 	}
-	if Workers.Get(v) < 1 || Attempts.Get(v) < 1 || Burst.Get(v) < 1 || BackoffMs.Get(v) < 0 || EveryMs.Get(v) < 0 || MaxMs.Get(v) < BackoffMs.Get(v) {
+	if r.workers < 1 || r.attempts < 1 || r.burst < 1 || r.backoffMs < 0 || r.everyMs < 0 || r.maxMs < r.backoffMs {
 		return os.Exit{Code: 2, Message: "jobq: -workers, -attempts and -burst are at least 1, the times are not negative, and -max-ms is at least -backoff-ms"}
 	}
-	let c = sched.Config{Workers: Workers.Get(v), Policy: jobs.Policy{Attempts: Attempts.Get(v), Base: time.Times(1ms, BackoffMs.Get(v)), Max: time.Times(1ms, MaxMs.Get(v))}, Burst: Burst.Get(v), Every: time.Times(1ms, EveryMs.Get(v))}
-	option.Some[Options]{Value: Options{C: c, Live: Live.Get(v)}}
+	let c = sched.Config{Workers: r.workers, Policy: jobs.Policy{Attempts: r.attempts, Base: time.Times(1ms, r.backoffMs), Max: time.Times(1ms, r.maxMs)}, Burst: r.burst, Every: time.Times(1ms, r.everyMs)}
+	option.Some[Options]{Value: Options{C: c, Live: r.live}}
 }
 
 // BadJob is a line of input that is not a job.

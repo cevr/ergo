@@ -42,17 +42,27 @@ let genSet = flag.Set{
 	Args:  []flag.ArgSpec{},
 }
 
+func parseGen(args []string) (int, int) fails flag.Failure {
+	let v = try flag.Parse(genSet, args)
+	(try seedFlag.Get(v), try stepsFlag.Get(v))
+}
+
+func parsePlay(args []string) bool fails flag.Failure {
+	let v = try flag.Parse(playSet, args)
+	try screenFlag.Get(v)
+}
+
 func run(args []string, input io.Stdin) fails os.Exit needs io.Stdout {
 	if args.Len() > 0 && args[0] == "gen" {
-		let v = flag.Parse(genSet, slices.Slice(args, 1, args.Len())) catch {
+		let (seed, steps) = parseGen(slices.Slice(args, 1, args.Len())) catch {
 		case err:
 			try flag.Exit(err, flag.UsageText(genSet))
 			return
 		}
-		io.Stdout.Print(script.Gen(uint64(seedFlag.Get(v)), stepsFlag.Get(v)))
+		io.Stdout.Print(script.Gen(uint64(seed), steps))
 		return
 	}
-	let v = flag.Parse(playSet, args) catch {
+	let screen = parsePlay(args) catch {
 	case err:
 		try flag.Exit(err, flag.UsageText(playSet))
 		return
@@ -90,7 +100,7 @@ func run(args []string, input io.Stdin) fails os.Exit needs io.Stdout {
 			}
 			io.Stdout.Println("\(i + 1): \(counter.Summary(ui.StateOf(&h)))")
 		}
-		if screenFlag.Get(v) {
+		if screen {
 			io.Stdout.Print(ui.Screenshot(&h))
 		}
 	}

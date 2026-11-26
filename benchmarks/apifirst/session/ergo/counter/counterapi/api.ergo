@@ -1,5 +1,6 @@
 import json
 import rpc
+import scope
 import sync
 import sessionbench/counter
 
@@ -102,7 +103,7 @@ func NewClient(inner counter.Counter) Client {
 
 // ClientInForce is the counter.Counter that invokes the provider currently in force.
 func ClientInForce() Client needs counter.Counter {
-	let held = InForce[counter.Counter]()
+	let held = scope.InForce[counter.Counter]()
 	Client{
 		opAdd: func(entry counter.Entry) int fails counter.Negative { with held { try counter.Counter.Add(entry) } },
 		opGet: func(key string) int fails counter.Unknown { with held { try counter.Counter.Get(key) } },

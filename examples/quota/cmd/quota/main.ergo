@@ -23,16 +23,21 @@ func Set() flag.Set {
 	flag.Set{Name: "quota", Usage: "quota answers an operator's commands from standard input: open VOL [OVERCOMMIT], grant KEY VOL SIZE, reclaim KEY VOL SIZE, move KEY FROM TO SIZE, size VOL, volumes.", Flags: []flag.Flag{Journal}, Args: []flag.ArgSpec{}}
 }
 
+func parseJournal(set flag.Set, args []string) string fails flag.Failure {
+	let v = try flag.Parse(set, args)
+	try Journal.Get(v)
+}
+
 // read is the journal path of args ("" for memory), None after help, or
 // the end of the program.
 func read(args []string) option.Option[string] fails os.Exit needs io.Stdout {
 	let set = Set()
-	let v = flag.Parse(set, args) catch {
+	let path = parseJournal(set, args) catch {
 	case err:
 		try flag.Exit(err, flag.UsageText(set))
 		return option.None
 	}
-	option.Some[string]{Value: Journal.Get(v)}
+	option.Some[string]{Value: path}
 }
 
 func main() fails os.Exit needs os.Ambient {

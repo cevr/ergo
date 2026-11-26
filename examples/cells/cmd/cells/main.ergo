@@ -100,6 +100,16 @@ func live[E comparable, S, D, F](h mut host.Host[S, E, D, F]) fails os.Exit need
 	io.Stdout.Print("\x1b[0m\x1b[2J\x1b[H")
 }
 
+func parseGen(args []string) (int, int) fails flag.Failure {
+	let v = try flag.Parse(genSet, args)
+	(try seedFlag.Get(v), try stepsFlag.Get(v))
+}
+
+func parsePlay(args []string) (int, int, bool) fails flag.Failure {
+	let v = try flag.Parse(playSet, args)
+	(try colsFlag.Get(v), try rowsFlag.Get(v), try framesFlag.Get(v))
+}
+
 func run(args []string, input io.Stdin) fails os.Exit needs io.Stdout | term.Terminal | time.Scheduler {
 	if args.Len() == 0 {
 		return os.Exit{Code: 2, Message: usage}
@@ -109,15 +119,15 @@ func run(args []string, input io.Stdin) fails os.Exit needs io.Stdout | term.Ter
 		if args.Len() < 2 {
 			return os.Exit{Code: 2, Message: usage}
 		}
-		let v = flag.Parse(genSet, slices.Slice(args, 2, args.Len())) catch {
+		let (seed, steps) = parseGen(slices.Slice(args, 2, args.Len())) catch {
 		case err:
 			try flag.Exit(err, usage)
 			return
 		}
 		if args[1] == "counter" {
-			io.Stdout.Print(script.Gen(uint64(seedFlag.Get(v)), stepsFlag.Get(v)))
+			io.Stdout.Print(script.Gen(uint64(seed), steps))
 		} else if args[1] == "todo" {
-			io.Stdout.Print(todoscript.Gen(uint64(seedFlag.Get(v)), stepsFlag.Get(v)))
+			io.Stdout.Print(todoscript.Gen(uint64(seed), steps))
 		} else {
 			return os.Exit{Code: 2, Message: usage}
 		}
@@ -126,7 +136,7 @@ func run(args []string, input io.Stdin) fails os.Exit needs io.Stdout | term.Ter
 	let isLive = verb == "live"
 	let app = if isLive && args.Len() > 1 { args[1] } else { verb }
 	let rest = slices.Slice(args, if isLive { 2 } else { 1 }, args.Len())
-	let v = flag.Parse(playSet, if rest.Len() > 0 { rest } else { []string{} }) catch {
+	let (cols, rows, frames) = parsePlay(if rest.Len() > 0 { rest } else { []string{} }) catch {
 	case err:
 		try flag.Exit(err, usage)
 		return
@@ -137,7 +147,7 @@ func run(args []string, input io.Stdin) fails os.Exit needs io.Stdout | term.Ter
 			return os.Exit{Code: 2, Message: "cells: live needs a terminal"}
 		}
 	} else {
-		term.Window{Cols: colsFlag.Get(v), Rows: rowsFlag.Get(v)}
+		term.Window{Cols: cols, Rows: rows}
 	}
 	let text = if isLive {
 		""
@@ -157,7 +167,7 @@ func run(args []string, input io.Stdin) fails os.Exit needs io.Stdout | term.Ter
 		case ui.BadPatch as b:
 			return os.Exit{Code: 1, Message: "cells: \(b.Why)"}
 		}
-		if isLive { try live(&h) } else { try play(&h, acts, framesFlag.Get(v)) }
+		if isLive { try live(&h) } else { try play(&h, acts, frames) }
 	} else if app == "todo" {
 		let acts = todoscript.Parse(text) catch {
 		case todoscript.BadLine as b:
@@ -168,7 +178,7 @@ func run(args []string, input io.Stdin) fails os.Exit needs io.Stdout | term.Ter
 		case ui.BadPatch as b:
 			return os.Exit{Code: 1, Message: "cells: \(b.Why)"}
 		}
-		if isLive { try live(&h) } else { try play(&h, acts, framesFlag.Get(v)) }
+		if isLive { try live(&h) } else { try play(&h, acts, frames) }
 	} else {
 		return os.Exit{Code: 2, Message: usage}
 	}

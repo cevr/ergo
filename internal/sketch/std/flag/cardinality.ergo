@@ -29,7 +29,7 @@ func Repeated(f StringFlag) RepeatedStringFlag { RepeatedStringFlag{base: f} }
 law RepeatedKeepsOrder(items []string) {
 	let mut args = []string{}
 	for item in items { args = args.Append("-i=" + item) }
-	sameStrings(treeItems.Get(try Parse(treeSet(), args)), items)
+	sameStrings(try treeItems.Get(try Parse(treeSet(), args)), items)
 }
 func Repeated(f IntFlag) RepeatedIntFlag           { RepeatedIntFlag{base: f} }
 func Repeated(f BoolFlag) RepeatedBoolFlag         { RepeatedBoolFlag{base: f} }
@@ -79,16 +79,16 @@ func cardinality(f Flag) int {
 	}
 }
 
-func Get(f OptionalStringFlag, v Values) option.Option[string] {
-	let s = v.slots[heldFlag(f, v)]
+func Get(f OptionalStringFlag, v Values) option.Option[string] fails NotInSet {
+	let s = v.slots[try heldFlag(f, v)]
 	if s.given == 0 {
 		return option.None
 	}
 	option.Some[string]{Value: s.last.text}
 }
 
-func Get(f OptionalIntFlag, v Values) option.Option[int] {
-	let s = v.slots[heldFlag(f, v)]
+func Get(f OptionalIntFlag, v Values) option.Option[int] fails NotInSet {
+	let s = v.slots[try heldFlag(f, v)]
 	if s.given == 0 {
 		return option.None
 	}
@@ -96,10 +96,10 @@ func Get(f OptionalIntFlag, v Values) option.Option[int] {
 }
 
 // items is every occurrence of a repeated f in v, in input order.
-func items(f Flag, v Values) []item { v.slots[heldFlag(f, v)].all }
+func items(f Flag, v Values) []item fails NotInSet { v.slots[try heldFlag(f, v)].all }
 
-func Get(f RepeatedStringFlag, v Values) []string {
-	let xs = items(f, v)
+func Get(f RepeatedStringFlag, v Values) []string fails NotInSet {
+	let xs = try items(f, v)
 	let mut out = slices.WithCapacity[string](xs.Len())
 	for x in xs {
 		out = out.Append(x.text)
@@ -107,8 +107,8 @@ func Get(f RepeatedStringFlag, v Values) []string {
 	out
 }
 
-func Get(f RepeatedChoiceFlag, v Values) []string {
-	let xs = items(f, v)
+func Get(f RepeatedChoiceFlag, v Values) []string fails NotInSet {
+	let xs = try items(f, v)
 	let mut out = slices.WithCapacity[string](xs.Len())
 	for x in xs {
 		out = out.Append(x.text)
@@ -116,8 +116,8 @@ func Get(f RepeatedChoiceFlag, v Values) []string {
 	out
 }
 
-func Get(f RepeatedIntFlag, v Values) []int {
-	let xs = items(f, v)
+func Get(f RepeatedIntFlag, v Values) []int fails NotInSet {
+	let xs = try items(f, v)
 	let mut out = slices.WithCapacity[int](xs.Len())
 	for x in xs {
 		out = out.Append(x.n)
@@ -136,7 +136,7 @@ law RepeatedIntsKeepOrder(ns []int) {
 		let spelling = if i%2 == 0 { "-c=" } else { "--count=" }
 		args = args.Append(spelling + strconv.Itoa(n))
 	}
-	let got = counts.Get(try Parse(s, args))
+	let got = try counts.Get(try Parse(s, args))
 	if got.Len() != ns.Len() {
 		return false
 	}
@@ -148,8 +148,8 @@ law RepeatedIntsKeepOrder(ns []int) {
 	true
 }
 
-func Get(f RepeatedBoolFlag, v Values) []bool {
-	let xs = items(f, v)
+func Get(f RepeatedBoolFlag, v Values) []bool fails NotInSet {
+	let xs = try items(f, v)
 	let mut out = slices.WithCapacity[bool](xs.Len())
 	for x in xs {
 		out = out.Append(x.b)
@@ -157,8 +157,8 @@ func Get(f RepeatedBoolFlag, v Values) []bool {
 	out
 }
 
-func Get(f RepeatedDurationFlag, v Values) []duration {
-	let xs = items(f, v)
+func Get(f RepeatedDurationFlag, v Values) []duration fails NotInSet {
+	let xs = try items(f, v)
 	let mut out = slices.WithCapacity[duration](xs.Len())
 	for x in xs {
 		out = out.Append(x.d)
@@ -245,8 +245,11 @@ func aliasOf(f Flag) string {
 // stored is each value v keeps for f, as a value of f's kind: none when
 // it was not given, its last for a scalar or optional flag, every
 // occurrence for a repeated one.
-func stored(f Flag, v Values) []value {
-	let s = v.slots[heldFlag(f, v)]
+func stored(f Flag, v Values) []value fails NotInSet {
+	storedAt(f, v.slots[try heldFlag(f, v)])
+}
+
+func storedAt(f Flag, s slot) []value {
 	if s.given == 0 {
 		return []value{}
 	}

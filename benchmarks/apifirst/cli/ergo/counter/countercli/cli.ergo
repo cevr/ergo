@@ -1,6 +1,7 @@
 import api
 import flag
 import io
+import option
 import prompt
 import rpc
 import slices
@@ -26,7 +27,7 @@ func commandAdd() flag.Command[Request] {
 	let f1 = flag.RequiredInt("n", "entry.N (int)")
 	let usage = counterapi.Doc(counterapi.AddOp)
 	flag.Command[Request]{Name: "add", Usage: usage, Set: flag.Set{Name: "add", Usage: usage, Flags: []flag.Flag{f0, f1}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		counterapi.AddRequest{Entry: counter.Entry{Key: f0.Get(v), N: f1.Get(v)}}
+		counterapi.AddRequest{Entry: counter.Entry{Key: try f0.Get(v), N: try f1.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -41,9 +42,9 @@ func commandGet() flag.Command[Request] {
 
 func argText(a flag.ArgSpec, v flag.Values) string {
 	match a.Get(v) {
-	case Some[string] as s:
+	case option.Some[string] as s:
 		s.Value
-	case None:
+	case option.None:
 		""
 	}
 }
@@ -52,15 +53,15 @@ func argText(a flag.ArgSpec, v flag.Values) string {
 // flags and arguments. It builds only the command args[0] names; the
 // list of every command is built only for help or an unknown command.
 func Parse(args []string) Request fails flag.Failure {
-	let first = if len(args) > 0 { args[0] } else { "" }
+	let first = if args.Len() > 0 { args[0] } else { "" }
 	match first {
 	case "add":
 		let c = commandAdd()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "counter add"}, slices.Slice(args, 1, len(args)))
+		let v = try flag.Parse(flag.Set{..c.Set, Name: "counter add"}, slices.Slice(args, 1, args.Len()))
 		try c.Build(v)
 	case "get":
 		let c = commandGet()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "counter get"}, slices.Slice(args, 1, len(args)))
+		let v = try flag.Parse(flag.Set{..c.Set, Name: "counter get"}, slices.Slice(args, 1, args.Len()))
 		try c.Build(v)
 	case _:
 		try flag.ParseCommand("counter", "counter.Counter on a command line", Commands(), args)
@@ -101,11 +102,11 @@ law ArgsRoundTrip(r Request) { RoundTrips(r) }
 // without --json (default None: a basic value as its text, else its
 // JSON; --json never calls it); Confirm, the question a call asks before
 // it runs (default None: none; --yes answers it).
-type Policy { Code func(f counterapi.Failure) int, Text func(r counterapi.Reply) Option[string], Confirm func(r Request) Option[string] }
+type Policy { Code func(f counterapi.Failure) int, Text func(r counterapi.Reply) option.Option[string], Confirm func(r Request) option.Option[string] }
 
 // Defaults is the Policy of a binary that decides nothing.
 func Defaults() Policy {
-	Policy{Code: func(f counterapi.Failure) int { 1 }, Text: func(r counterapi.Reply) Option[string] { None }, Confirm: func(r Request) Option[string] { None }}
+	Policy{Code: func(f counterapi.Failure) int { 1 }, Text: func(r counterapi.Reply) option.Option[string] { option.None }, Confirm: func(r Request) option.Option[string] { option.None }}
 }
 
 func answer(asJSON bool, plain string, encoded string) Output {
@@ -140,9 +141,9 @@ func Show(o counterapi.Outcome, asJSON bool, p Policy) Output {
 	case counterapi.Done as done:
 		if !asJSON {
 			match p.Text(done.Reply) {
-			case Some[string] as s:
+			case option.Some[string] as s:
 				return Output{Out: line(s.Value), Err: "", Code: 0}
-			case None:
+			case option.None:
 			}
 		}
 		match done.Reply {
@@ -244,9 +245,9 @@ func runOver[R](args []string, p Policy, answer func(r Request) counterapi.Outco
 	case asked as a:
 		if !a.Yes {
 			match p.Confirm(a.R) {
-			case Some[string] as q:
+			case option.Some[string] as q:
 				return needsYes(q.Value)
-			case None:
+			case option.None:
 			}
 		}
 		Show(answer(a.R), a.JSON, p)
@@ -273,7 +274,7 @@ func RunOnTerminal(args []string, p Policy) Output needs counter.Counter | term.
 	case asked as a:
 		if !a.Yes {
 			match p.Confirm(a.R) {
-			case Some[string] as q:
+			case option.Some[string] as q:
 				let yes = prompt.Confirm(q.Value, false) catch {
 				case prompt.NotInteractive:
 					return needsYes(q.Value)
@@ -285,7 +286,7 @@ func RunOnTerminal(args []string, p Policy) Output needs counter.Counter | term.
 				if !yes {
 					return declined(q.Value)
 				}
-			case None:
+			case option.None:
 			}
 		}
 		Show(counterapi.Call(a.R), a.JSON, p)
@@ -335,7 +336,7 @@ law CodeIsThePolicy(r Request, g counterapi.Given, k int) {
 // with --json every outcome prints as the wire's JSON, whatever Text says.
 law TextIsThePolicy(r Request, g counterapi.Given, t string) {
 	let d = Defaults()
-	let p = Policy{..d, Text: func(reply counterapi.Reply) Option[string] { Some[string]{Value: t} }}
+	let p = Policy{..d, Text: func(reply counterapi.Reply) option.Option[string] { option.Some[string]{Value: t} }}
 	let o = counterapi.OutcomeOf(r, g)
 	let same = Show(o, true, p) == Show(o, true, d)
 	match o {

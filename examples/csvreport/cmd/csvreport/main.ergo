@@ -28,15 +28,17 @@ let usage = "usage: csvreport [-by site|device] [-site name] [-min hours] file"
 type Query { File string, Keeps []report.Keep, Key report.Key }
 
 // parse reads args as csvreport's command line.
-func parse(args []string) Query fails flag.Help | flag.Unknown | flag.NeedsValue | flag.Invalid | flag.Missing | flag.Extra {
+func parse(args []string) Query fails flag.Failure {
 	let v = try flag.Parse(set, args)
 	let mut keeps = []report.Keep{}
-	let by = byFlag.Get(v)
-	if siteFlag.Get(v) != "" {
-		keeps = keeps.Append(report.AtSite{Name: siteFlag.Get(v)})
+	let by = try byFlag.Get(v)
+	let site = try siteFlag.Get(v)
+	if site != "" {
+		keeps = keeps.Append(report.AtSite{Name: site})
 	}
-	if minFlag.Get(v) != 0 {
-		keeps = keeps.Append(report.AtLeast{Hours: minFlag.Get(v)})
+	let min = try minFlag.Get(v)
+	if min != 0 {
+		keeps = keeps.Append(report.AtLeast{Hours: min})
 	}
 	let file = match fileArg.Get(v) {
 	case option.Some[string] as f:

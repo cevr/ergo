@@ -333,15 +333,14 @@ func TestFlagMatchesGo(t *testing.T) {
 }
 
 // TestFlagForeignHandle (S1d round 2, M3; spec: "A handle that is not in
-// the parsed Set is a defect"): reading Values with a handle of another
+// the parsed Set fails NotInSet"): reading Values with a handle of another
 // set, or with a handle of another kind or another default under the name
-// of one of the set's flags, ends the program with a defect (status 2 and
-// a runtime report), whether or not the flag was given. The set's own
-// handle reads its value.
+// of one of the set's flags, fails NotInSet naming it, whether or not the
+// flag was given. A Set declaring a spelling twice fails Ambiguous before
+// help. The set's own handle reads its value.
 //
-// It builds Go because it checks what the built program prints and how it
-// exits; no in-process check observes that, and Ergo has no reference
-// interpreter yet (test-speed T8).
+// It builds Go because it checks what the built program prints and what
+// mutant flagfloor-doubled-not-checked does to it.
 func TestFlagForeignHandle(t *testing.T) {
 	needsBuild(t)
 	const program = `import flag
@@ -353,6 +352,9 @@ func main() needs Console | Ambient {
 	let args = with context { os.Process: os.NewHost() } { os.Process.Args() }
 	if args[0] == "doubled" {
 		let _ = flag.Parse(flag.Set{Name: "p", Usage: "", Flags: []flag.Flag{Json, flag.String("json", "", "")}, Args: []flag.ArgSpec{}}, []string{"-h"}) catch {
+		case flag.Ambiguous as a:
+			Console.Println("ambiguous=\(a.Spelling)")
+			return
 		case _:
 			Console.Println("refused")
 			return
@@ -366,13 +368,33 @@ func main() needs Console | Ambient {
 		return
 	}
 	if args[0] == "own" {
-		Console.Println("json=\(Json.Get(v))")
+		let b = Json.Get(v) catch {
+		case flag.NotInSet as e:
+			Console.Println("notinset=\(e.Name)")
+			return
+		}
+		Console.Println("json=\(b)")
 	} else if args[0] == "kind" {
-		Console.Println("wrongkind=\(flag.Int("json", 7, "").Get(v))")
+		let n = flag.Int("json", 7, "").Get(v) catch {
+		case flag.NotInSet as e:
+			Console.Println("notinset=\(e.Name)")
+			return
+		}
+		Console.Println("wrongkind=\(n)")
 	} else if args[0] == "default" {
-		Console.Println("wrongdefault=\(flag.Bool("json", true, "print JSON").Get(v))")
+		let b = flag.Bool("json", true, "print JSON").Get(v) catch {
+		case flag.NotInSet as e:
+			Console.Println("notinset=\(e.Name)")
+			return
+		}
+		Console.Println("wrongdefault=\(b)")
 	} else if args[0] == "set" {
-		Console.Println("other=\(flag.String("other", "x", "").Get(v))")
+		let s = flag.String("other", "x", "").Get(v) catch {
+		case flag.NotInSet as e:
+			Console.Println("notinset=\(e.Name)")
+			return
+		}
+		Console.Println("other=\(s)")
 	}
 }
 `
@@ -382,21 +404,27 @@ func main() needs Console | Ambient {
 	}
 	for _, given := range []string{"absent", "given"} {
 		want := map[string]string{"absent": "json=false\n", "given": "json=true\n"}[given]
-		if stdout, stderr, code := runExeInput(t, exes["flagforeign"], "", "own", given); code != 0 || stdout != want {
+		if stdout, stderr, code := runExeInput(t, exes["flagforeign"], "", "own", given); code != 0 || stdout != want || stderr != "" {
 			t.Errorf("own handle, flag %s: exit %d, stdout %q, stderr %q", given, code, stdout, stderr)
 		}
-		for _, foreign := range []string{"kind", "default", "set"} {
-			stdout, stderr, code := runExeInput(t, exes["flagforeign"], "", foreign, given)
-			// notInSet raises its defect with Unreachable (stdlib.md flag 6).
-			if code != 2 || stdout != "" || !strings.HasPrefix(stderr, "panic: unreachable at std/flag/flag.ergo") {
-				t.Errorf("%s handle, flag %s: exit %d (want 2), stdout %q, stderr %q", foreign, given, code, stdout, firstLines(stderr, 5))
+		for _, tc := range []struct {
+			kind string
+			want string
+		}{
+			{"kind", "notinset=json\n"},
+			{"default", "notinset=json\n"},
+			{"set", "notinset=other\n"},
+		} {
+			stdout, stderr, code := runExeInput(t, exes["flagforeign"], "", tc.kind, given)
+			if code != 0 || stdout != tc.want || stderr != "" {
+				t.Errorf("%s handle, flag %s: exit %d (want 0), stdout %q (want %q), stderr %q", tc.kind, given, code, stdout, tc.want, firstLines(stderr, 5))
 			}
 		}
 	}
-	// A set that declares a spelling twice is a defect before help
+	// A set that declares a spelling twice fails Ambiguous before help
 	// (validateFlags; mutant flagfloor-doubled-not-checked).
-	if stdout, stderr, code := runExeInput(t, exes["flagforeign"], "", "doubled", "absent"); code != 2 || stdout != "" || !strings.Contains(stderr, "a flag spelling is declared twice: json") {
-		t.Errorf("doubled spelling: exit %d (want 2), stdout %q, stderr %q", code, stdout, firstLines(stderr, 5))
+	if stdout, stderr, code := runExeInput(t, exes["flagforeign"], "", "doubled", "absent"); code != 0 || stdout != "ambiguous=json\n" || stderr != "" {
+		t.Errorf("doubled spelling: exit %d (want 0), stdout %q, stderr %q", code, stdout, firstLines(stderr, 5))
 	}
 }
 
@@ -467,8 +495,8 @@ func text(o Option[string]) string {
 
 // reads is every read of a Values of argsSet, through the handles: the
 // round trip's oracle, independent of Render and Equal.
-func reads(v flag.Values) []string {
-	[]string{S.Get(v), strconv.Itoa(N.Get(v)), strconv.FormatBool(B.Get(v)), text(First.Get(v)), text(Second.Get(v)), strings.Join(flag.Rest(v), "\x00"), strconv.Itoa(len(flag.Rest(v)))}
+func reads(v flag.Values) []string fails flag.NotInSet {
+	[]string{try S.Get(v), strconv.Itoa(try N.Get(v)), strconv.FormatBool(try B.Get(v)), text(First.Get(v)), text(Second.Get(v)), strings.Join(flag.Rest(v), "\x00"), strconv.Itoa(len(flag.Rest(v)))}
 }
 
 // roundTrips holds the law for one parsed v: every read of the re-parse
@@ -478,8 +506,8 @@ func roundTrips(v flag.Values) bool {
 	case _:
 		return false
 	}
-	let want = reads(v)
-	let got = reads(again)
+	let want = reads(v) catch { case flag.NotInSet: return false }
+	let got = reads(again) catch { case flag.NotInSet: return false }
 	for i, w in want {
 		if got[i] != w {
 			return false
@@ -496,7 +524,7 @@ test FlagRenderParseRoundTrip(picks []int, words []string, s string, n int, b bo
 		args = args.Append(r)
 	}
 	let v = try flag.Parse(argsSet(), args)
-	assert S.Get(v) == s && N.Get(v) == n && B.Get(v) == b && text(First.Get(v)) == "some " + first
+	assert try S.Get(v) == s && try N.Get(v) == n && try B.Get(v) == b && text(First.Get(v)) == "some " + first
 	assert roundTrips(v)
 	// Lists drawn from the flag alphabet: those that parse.
 	let picked = flag.Parse(argsSet(), pick(picks, words)) catch {
@@ -523,12 +551,12 @@ test EqualSeesEachRead(a string, n int) {
 test FlagIndependentFlagsCommute(a string, n int) {
 	let first = try flag.Parse(set(), []string{"-s=" + a, "-n=" + strconv.Itoa(n)})
 	assert flag.Equal(first, try flag.Parse(set(), []string{"-n=" + strconv.Itoa(n), "-s=" + a}))
-	assert S.Get(first) == a && N.Get(first) == n
+	assert try S.Get(first) == a && try N.Get(first) == n
 }
 
 test FlagLastWins(a string, b string) {
 	let v = try flag.Parse(set(), []string{"-s", a, "-s", b})
-	assert S.Get(v) == b
+	assert try S.Get(v) == b
 }
 
 test FlagDoubleDashEndsFlags(x string) {
@@ -542,7 +570,7 @@ test FlagShortAndLongAgree(v string) {
 
 test FlagDefaultWhenAbsent {
 	let v = try flag.Parse(set(), []string{})
-	assert S.Get(v) == "d" && N.Get(v) == 0 && !B.Get(v)
+	assert try S.Get(v) == "d" && try N.Get(v) == 0 && !(try B.Get(v))
 	let required = flag.Set{Name: "law", Usage: "", Flags: []flag.Flag{S, R}, Args: []flag.ArgSpec{}}
 	let mut name = ""
 	flag.Parse(required, []string{"-s=x"}) catch {
@@ -609,8 +637,8 @@ test FlagEachCommandReaches(i int) {
 
 type Refused { Text string }
 
-func refuse(v flag.Values) Cmd fails Refused {
-	return Refused{Text: S.Get(v)}
+func refuse(v flag.Values) Cmd fails Refused | flag.NotInSet {
+	return Refused{Text: try S.Get(v)}
 }
 
 test FlagBuildFailureReaches(text string) {
@@ -632,12 +660,52 @@ test DeclaredHelpIsAFlag(v string) {
 	let help = flag.Bool("help", false, "a switch")
 	let s = flag.Set{Name: "h", Usage: "", Flags: []flag.Flag{h, help}, Args: []flag.ArgSpec{}}
 	let got = try flag.Parse(s, []string{"-h", v, "--help"})
-	assert h.Get(got) == v && help.Get(got)
+	let hv = try h.Get(got)
+	let bv = try help.Get(got)
+	assert hv == v && bv
 }
 
 test FlagFlagCrossesPositional(p string, a string) {
 	let before = try flag.Parse(set(), []string{"p" + p, "-s=" + a})
 	assert flag.Equal(before, try flag.Parse(set(), []string{"-s=" + a, "p" + p}))
+}
+
+test FlagForeignHandleFailsNotInSet(given bool) {
+	let args = if given { []string{"-s=hi"} } else { []string{} }
+	let v = try flag.Parse(set(), args)
+	let kindBad = flag.Int("s", 7, "").Get(v) catch {
+	case flag.NotInSet as e:
+		assert e.Name == "s"
+		-1
+	}
+	assert kindBad == -1
+	let setBad = flag.String("other", "x", "").Get(v) catch {
+	case flag.NotInSet as e:
+		assert e.Name == "other"
+		"ok"
+	}
+	assert setBad == "ok"
+	let defaultBad = flag.Bool("b", true, "a switch").Get(v) catch {
+	case flag.NotInSet as e:
+		assert e.Name == "b"
+		return
+	}
+	let _ = defaultBad
+	assert false
+}
+
+test FlagAmbiguousSetFailsBeforeHelp(spelling string) {
+	let name = if spelling == "" { "dup" } else { spelling }
+	let s = flag.Set{Name: "dup", Usage: "", Flags: []flag.Flag{flag.String(name, "", "a"), flag.Int(name, 0, "b")}, Args: []flag.ArgSpec{}}
+	let _ = flag.Parse(s, []string{"-h"}) catch {
+	case flag.Ambiguous as a:
+		assert a.Spelling == name
+		return
+	case _:
+		assert false
+		return
+	}
+	assert false
 }
 `
 
@@ -646,18 +714,20 @@ test FlagFlagCrossesPositional(p string, a string) {
 // holds it equal to the ledger, so a law changed in source fails here
 // until its restatement is changed with it.
 var flagLawStatements = map[string]string{
-	"flag BuildFailureReaches":     `BuildFailureReaches(text string) { let commands = []Command[lawCommand, lawRefused]{Command[lawCommand, lawRefused]{Name: "refuse", Usage: "refuse", Set: lawSet(), Build: buildRefuse, Commands: []Command[lawCommand, lawRefused]{}}} ParseCommand("law", "", commands, []string{"refuse", "-s=" + text}) catch { case lawRefused as r: return r.Text == text case _: return false } false }`,
-	"flag DefaultWhenAbsent":       `DefaultWhenAbsent() { let v = try Parse(lawSet(), []string{}) let required = Set{Name: "law", Usage: "", Flags: []Flag{lawText, lawRequired}, Args: []ArgSpec{}} Parse(required, []string{}) catch { case Missing as m: return m.Name == "r" && lawText.Get(v) == "d" && lawNumber.Get(v) == 0 && !lawSwitch.Get(v) case _: return false } false }`,
-	"flag DoubleDashEndsFlags":     `DoubleDashEndsFlags(x string) { let rest = Rest(try Parse(lawSet(), []string{"--", "-" + x})) rest.Len() == 1 && rest[0] == "-"+x }`,
-	"flag EachCommandReaches":      `EachCommandReaches(i int) { let commands = lawCommands() if i < 0 || i >= commands.Len() { return true } commandName(try ParseCommand("law", "", commands, []string{commands[i].Name})) == commands[i].Name }`,
-	"flag FlagCrossesPositional":   `FlagCrossesPositional(p string, a string) { let before = try Parse(lawSet(), []string{"p" + p, "-s=" + a}) Equal(before, try Parse(lawSet(), []string{"-s=" + a, "p" + p})) }`,
-	"flag HelpNamesEveryFlag":      `HelpNamesEveryFlag(names []string) { let mut flags = []Flag{} let mut seen Map[string, bool] for name in names { match seen.Get(name) { case option.Some[bool]: case option.None: seen[name] = true flags = flags.Append(String(name, "", "u")) } } let help = UsageText(Set{Name: "law", Usage: "", Flags: flags, Args: []ArgSpec{}}) for name in names { if !strings.Contains(help, "\n  -"+name+" string\n") { return false } } true }`,
-	"flag HelpWinsInEveryForm":     `HelpWinsInEveryForm(k int, x string) { let forms = []string{"-h", "--h", "-help", "--help", "-h=" + x, "--help=" + x} let form = forms[((k%6)+6)%6] asksHelp([]string{"-s", x, form, "-q"}) && asksHelp([]string{"-s", "--", form, "-q"}) }`,
-	"flag IndependentFlagsCommute": `IndependentFlagsCommute(a string, n int) { let first = try Parse(lawSet(), []string{"-s=" + a, "-n=" + strconv.Itoa(n)}) Equal(first, try Parse(lawSet(), []string{"-n=" + strconv.Itoa(n), "-s=" + a})) }`,
-	"flag LastWins":                `LastWins(a string, b string) { let v = try Parse(lawSet(), []string{"-s", a, "-s", b}) lawText.Get(v) == b }`,
-	"flag RenderParseRoundTrip":    `RenderParseRoundTrip(args []string) { let v = Parse(lawArgsSet(), args) catch { case _: return true } sameReads(try Parse(lawArgsSet(), Render(v)), v) }`,
-	"flag ShortAndLongAgree":       `ShortAndLongAgree(v string) { Equal(try Parse(lawSet(), []string{"-s=" + v}), try Parse(lawSet(), []string{"--s=" + v})) }`,
-	"flag UnknownNamesTheFlag":     `UnknownNamesTheFlag(name string) { if name == "" || name == "h" || name == "help" || name == "s" || name == "n" || name == "b" || strings.Contains(name, "=") || strings.HasPrefix(name, "-") { return true } Parse(lawSet(), []string{"-" + name}) catch { case Unknown as u: return u.Name == name case _: return false } false }`,
+	"flag AmbiguousSetFailsBeforeHelp": `AmbiguousSetFailsBeforeHelp(spelling string) { let name = if spelling == "" { "dup" } else { spelling } let s = Set{Name: "dup", Usage: "", Flags: []Flag{String(name, "", "a"), Int(name, 0, "b")}, Args: []ArgSpec{}} Parse(s, []string{"-h"}) catch { case Ambiguous as a: return a.Spelling == name case _: return false } false }`,
+	"flag BuildFailureReaches":         `BuildFailureReaches(text string) { let commands = []Command[lawCommand, lawRefused]{Command[lawCommand, lawRefused]{Name: "refuse", Usage: "refuse", Set: lawSet(), Build: buildRefuse, Commands: []Command[lawCommand, lawRefused]{}}} ParseCommand("law", "", commands, []string{"refuse", "-s=" + text}) catch { case lawRefused as r: return r.Text == text case _: return false } false }`,
+	"flag DefaultWhenAbsent":           `DefaultWhenAbsent() { let v = try Parse(lawSet(), []string{}) let tv = try lawText.Get(v) let nv = try lawNumber.Get(v) let bv = try lawSwitch.Get(v) let required = Set{Name: "law", Usage: "", Flags: []Flag{lawText, lawRequired}, Args: []ArgSpec{}} Parse(required, []string{}) catch { case Missing as m: return m.Name == "r" && tv == "d" && nv == 0 && !bv case _: return false } false }`,
+	"flag DoubleDashEndsFlags":         `DoubleDashEndsFlags(x string) { let rest = Rest(try Parse(lawSet(), []string{"--", "-" + x})) rest.Len() == 1 && rest[0] == "-"+x }`,
+	"flag EachCommandReaches":          `EachCommandReaches(i int) { let commands = lawCommands() if i < 0 || i >= commands.Len() { return true } commandName(try ParseCommand("law", "", commands, []string{commands[i].Name})) == commands[i].Name }`,
+	"flag FlagCrossesPositional":       `FlagCrossesPositional(p string, a string) { let before = try Parse(lawSet(), []string{"p" + p, "-s=" + a}) Equal(before, try Parse(lawSet(), []string{"-s=" + a, "p" + p})) }`,
+	"flag ForeignHandleFailsNotInSet":  `ForeignHandleFailsNotInSet(given bool) { let args = if given { []string{"-s=hi"} } else { []string{} } let v = try Parse(lawSet(), args) let kindBad = Int("s", 7, "").Get(v) catch { case NotInSet as e: if e.Name != "s" { return false } -1 } if kindBad != -1 { return false } let setBad = String("other", "x", "").Get(v) catch { case NotInSet as e: if e.Name != "other" { return false } "ok" } if setBad != "ok" { return false } let defaultBad = Bool("b", true, "a switch").Get(v) catch { case NotInSet as e: return e.Name == "b" } let _ = defaultBad false }`,
+	"flag HelpNamesEveryFlag":          `HelpNamesEveryFlag(names []string) { let mut flags = []Flag{} let mut seen Map[string, bool] for name in names { match seen.Get(name) { case option.Some[bool]: case option.None: seen[name] = true flags = flags.Append(String(name, "", "u")) } } let help = UsageText(Set{Name: "law", Usage: "", Flags: flags, Args: []ArgSpec{}}) for name in names { if !strings.Contains(help, "\n  -"+name+" string\n") { return false } } true }`,
+	"flag HelpWinsInEveryForm":         `HelpWinsInEveryForm(k int, x string) { let forms = []string{"-h", "--h", "-help", "--help", "-h=" + x, "--help=" + x} let form = forms[((k%6)+6)%6] asksHelp([]string{"-s", x, form, "-q"}) && asksHelp([]string{"-s", "--", form, "-q"}) }`,
+	"flag IndependentFlagsCommute":     `IndependentFlagsCommute(a string, n int) { let first = try Parse(lawSet(), []string{"-s=" + a, "-n=" + strconv.Itoa(n)}) Equal(first, try Parse(lawSet(), []string{"-n=" + strconv.Itoa(n), "-s=" + a})) }`,
+	"flag LastWins":                    `LastWins(a string, b string) { let v = try Parse(lawSet(), []string{"-s", a, "-s", b}) try lawText.Get(v) == b }`,
+	"flag RenderParseRoundTrip":        `RenderParseRoundTrip(args []string) { let v = Parse(lawArgsSet(), args) catch { case _: return true } sameReads(try Parse(lawArgsSet(), Render(v)), v) }`,
+	"flag ShortAndLongAgree":           `ShortAndLongAgree(v string) { Equal(try Parse(lawSet(), []string{"-s=" + v}), try Parse(lawSet(), []string{"--s=" + v})) }`,
+	"flag UnknownNamesTheFlag":         `UnknownNamesTheFlag(name string) { if name == "" || name == "h" || name == "help" || name == "s" || name == "n" || name == "b" || strings.Contains(name, "=") || strings.HasPrefix(name, "-") { return true } Parse(lawSet(), []string{"-" + name}) catch { case Unknown as u: return u.Name == name case _: return false } false }`,
 }
 
 // TestFlagLaws runs each law of std flag as an Ergo property test with

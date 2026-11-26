@@ -45,18 +45,18 @@ let commands = []flag.Command[Cmd]{
 		Commands: []flag.Command[Cmd]{},
 		Usage:    "print each file of the site",
 		Set:      flag.Set{Name: "fieldnotes print", Usage: "", Flags: []flag.Flag{srcFlag, originFlag}, Args: []flag.ArgSpec{}},
-		Build:    func(v flag.Values) Cmd { Print{Src: srcFlag.Get(v), Origin: originFlag.Get(v)} },
+		Build:    func(v flag.Values) Cmd fails flag.NotInSet { Print{Src: try srcFlag.Get(v), Origin: try originFlag.Get(v)} },
 	},
 }
 
-func buildCmd(v flag.Values) Cmd {
+func buildCmd(v flag.Values) Cmd fails flag.NotInSet {
 	let out = match outArg.Get(v) {
 	case option.Some[string] as o:
 		o.Value
 	case option.None:
 		""
 	}
-	Build{Src: srcFlag.Get(v), Origin: originFlag.Get(v), Out: out}
+	Build{Src: try srcFlag.Get(v), Origin: try originFlag.Get(v), Out: out}
 }
 
 let usage = "usage: fieldnotes build [-src folder] [-origin url] folder | fieldnotes print [-src folder] [-origin url]"

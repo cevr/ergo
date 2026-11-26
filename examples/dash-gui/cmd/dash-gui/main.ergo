@@ -68,6 +68,21 @@ func pacing(name string) pace.Pacing needs go.Foreign {
 let framesFlag = flag.Int("frames", 0, "frames the scene moves before its script")
 let sceneSet = flag.Set{Name: "dash-gui scene", Usage: "", Flags: []flag.Flag{seedFlag, framesFlag}, Args: []flag.ArgSpec{}}
 
+func parseGen(args []string) (int, int) fails flag.Failure {
+	let v = try flag.Parse(genSet, args)
+	(try countFlag.Get(v), try seedFlag.Get(v))
+}
+
+func parsePlay(args []string) (int, string, int, int) fails flag.Failure {
+	let v = try flag.Parse(playSet, args)
+	(try seedFlag.Get(v), try paceFlag.Get(v), try everyFlag.Get(v), try holdFlag.Get(v))
+}
+
+func parseScene(args []string) (int, int) fails flag.Failure {
+	let v = try flag.Parse(sceneSet, args)
+	(try framesFlag.Get(v), try seedFlag.Get(v))
+}
+
 // run is dash-gui on args.
 func run(args []string) fails os.Exit | queue.Closed | tasks.Closed needs io.Stdout | io.Stdin | go.Foreign {
 	if args.Len() == 0 {
@@ -76,39 +91,37 @@ func run(args []string) fails os.Exit | queue.Closed | tasks.Closed needs io.Std
 	let rest = slices.Slice(args, 1, args.Len())
 	match args[0] {
 	case "gen":
-		let v = flag.Parse(genSet, rest) catch {
+		let (n, seed) = parseGen(rest) catch {
 		case err:
 			try flag.Exit(err, Usage)
 			return
 		}
-		let n = countFlag.Get(v)
 		if n < 0 {
 			return os.Exit{Code: 2, Message: "dash-gui: -n must not be negative\n" + Usage}
 		}
-		with context { rand.Random: rand.Seeded(uint64(seedFlag.Get(v))) } {
+		with context { rand.Random: rand.Seeded(uint64(seed)) } {
 			io.Stdout.Print(script.Generate(n))
 		}
 	case "play":
-		let v = flag.Parse(playSet, rest) catch {
+		let (seed, paceName, every, hold) = parsePlay(rest) catch {
 		case err:
 			try flag.Exit(err, Usage)
 			return
 		}
-		with context { feed.Sensors: synth.Bank{Seed: seedFlag.Get(v)}, pace.Pacing: pace.NewEvery(pacing(paceFlag.Get(v)), everyFlag.Get(v)) } {
-			try script.Play(io.Stdin.Lines(), holdFlag.Get(v))
+		with context { feed.Sensors: synth.Bank{Seed: seed}, pace.Pacing: pace.NewEvery(pacing(paceName), every) } {
+			try script.Play(io.Stdin.Lines(), hold)
 		}
 	case "scene":
-		let v = flag.Parse(sceneSet, rest) catch {
+		let (frames, seed) = parseScene(rest) catch {
 		case err:
 			try flag.Exit(err, Usage)
 			return
 		}
-		let frames = framesFlag.Get(v)
 		if frames < 0 {
 			return os.Exit{Code: 2, Message: "dash-gui: -frames must not be negative\n" + Usage}
 		}
 		let clock = time.NewManual(0)
-		with context { feed.Sensors: synth.Bank{Seed: seedFlag.Get(v)}, time.Scheduler: clock } {
+		with context { feed.Sensors: synth.Bank{Seed: seed}, time.Scheduler: clock } {
 			script.Scene(io.Stdin.Lines(), frames, clock) catch {
 			case ui.BadPatch as b:
 				return os.Exit{Code: 1, Message: "dash-gui: the view's patch did not apply: " + b.Why}

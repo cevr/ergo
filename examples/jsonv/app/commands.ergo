@@ -51,15 +51,15 @@ let commands = []flag.Command[Cmd, BadIndent]{
 }
 
 // Parse reads args as a jsonv command line.
-func Parse(args []string) Cmd fails BadIndent | flag.Help | flag.Unknown | flag.NeedsValue | flag.Invalid | flag.Missing | flag.Extra | flag.UnknownCommand {
+func Parse(args []string) Cmd fails BadIndent | flag.Failure {
 	try flag.ParseCommand("jsonv", "", commands, args)
 }
 
-func buildFormat(v flag.Values) Cmd fails BadIndent {
-	if tabFlag.Get(v) {
+func buildFormat(v flag.Values) Cmd fails BadIndent | flag.NotInSet {
+	if try tabFlag.Get(v) {
 		return Format{Doc: docOf(v), Indent: "\t"}
 	}
-	let n = indentFlag.Get(v)
+	let n = try indentFlag.Get(v)
 	if n < 0 || n > 8 {
 		return BadIndent{N: n}
 	}

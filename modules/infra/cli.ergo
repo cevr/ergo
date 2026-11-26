@@ -94,16 +94,16 @@ func Commands(holder string) []flag.Command[Order] {
 	let who = flag.Arg("holder", "the holder of the lock to break")
 	[]flag.Command[Order]{
 		leaf("plan", "plan lists the changes an apply would make", []flag.Flag{stage, asJSON, refresh}, []flag.ArgSpec{}, func(v flag.Values) Order fails flag.Failure {
-			PlanOrder{Stage: stage.Get(v), JSON: asJSON.Get(v), Refresh: refresh.Get(v)}
+			PlanOrder{Stage: try stage.Get(v), JSON: try asJSON.Get(v), Refresh: try refresh.Get(v)}
 		}),
 		leaf("apply", "apply makes the changes, then writes the stack's outputs", []flag.Flag{stage, asJSON, yes, by}, []flag.ArgSpec{}, func(v flag.Values) Order fails flag.Failure {
-			ApplyOrder{Stage: stage.Get(v), JSON: asJSON.Get(v), Yes: yes.Get(v), Holder: by.Get(v)}
+			ApplyOrder{Stage: try stage.Get(v), JSON: try asJSON.Get(v), Yes: try yes.Get(v), Holder: try by.Get(v)}
 		}),
 		leaf("destroy", "destroy deletes every object of the stage, the newest first", []flag.Flag{stage, asJSON, yes, by}, []flag.ArgSpec{}, func(v flag.Values) Order fails flag.Failure {
-			DestroyOrder{Stage: stage.Get(v), JSON: asJSON.Get(v), Yes: yes.Get(v), Holder: by.Get(v)}
+			DestroyOrder{Stage: try stage.Get(v), JSON: try asJSON.Get(v), Yes: try yes.Get(v), Holder: try by.Get(v)}
 		}),
 		leaf("state", "state lists the rows of the stage and who holds its lock", []flag.Flag{stage, asJSON}, []flag.ArgSpec{}, func(v flag.Values) Order fails flag.Failure {
-			StateOrder{Stage: stage.Get(v), JSON: asJSON.Get(v)}
+			StateOrder{Stage: try stage.Get(v), JSON: try asJSON.Get(v)}
 		}),
 		leaf("unlock", "unlock breaks the lock of a run that crashed, naming its holder", []flag.Flag{stage}, []flag.ArgSpec{who}, func(v flag.Values) Order fails flag.Failure {
 			let named = match who.Get(v) {
@@ -112,7 +112,7 @@ func Commands(holder string) []flag.Command[Order] {
 			case option.None:
 				""
 			}
-			UnlockOrder{Stage: stage.Get(v), Holder: named}
+			UnlockOrder{Stage: try stage.Get(v), Holder: named}
 		}),
 	}
 }

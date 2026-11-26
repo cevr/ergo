@@ -44,12 +44,17 @@ let Paced = sim.Pace{Frame: 50ms, Dt: 20ms}
 // status of 0 is a return from main.
 func read(args []string) option.Option[Options] fails os.Exit needs io.Stdout {
 	let set = Set()
-	let v = flag.Parse(set, args) catch {
+	let o = parseOptions(set, args) catch {
 	case err:
 		try flag.Exit(err, flag.UsageText(set))
 		return option.None
 	}
-	option.Some[Options]{Value: Options{Seed: Seed.Get(v), Count: Count.Get(v), Width: Width.Get(v), Height: Height.Get(v), Loss: Loss.Get(v), Frames: Frames.Get(v), Keys: Keys.Get(v), Live: Live.Get(v)}}
+	option.Some[Options]{Value: o}
+}
+
+func parseOptions(set flag.Set, args []string) Options fails flag.Failure {
+	let v = try flag.Parse(set, args)
+	Options{Seed: try Seed.Get(v), Count: try Count.Get(v), Width: try Width.Get(v), Height: try Height.Get(v), Loss: try Loss.Get(v), Frames: try Frames.Get(v), Keys: try Keys.Get(v), Live: try Live.Get(v)}
 }
 
 // spawn is the box of o, or the end of the program with the reason.

@@ -30,7 +30,7 @@ func commandSubmit() flag.Command[Request] {
 	let f2 = flag.RequiredInt("stages", "c.Stages (int)")
 	let usage = pipelineapi.Doc(pipelineapi.SubmitOp)
 	flag.Command[Request]{Name: "submit", Usage: usage, Set: flag.Set{Name: "submit", Usage: usage, Flags: []flag.Flag{f0, f1, f2}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		pipelineapi.SubmitRequest{C: pipeline.SubmitRun{ID: f0.Get(v), Run: f1.Get(v), Stages: f2.Get(v)}}
+		pipelineapi.SubmitRequest{C: pipeline.SubmitRun{ID: try f0.Get(v), Run: try f1.Get(v), Stages: try f2.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -40,7 +40,7 @@ func commandCancel() flag.Command[Request] {
 	let f2 = flag.RequiredString("why", "c.Why (string)")
 	let usage = pipelineapi.Doc(pipelineapi.CancelOp)
 	flag.Command[Request]{Name: "cancel", Usage: usage, Set: flag.Set{Name: "cancel", Usage: usage, Flags: []flag.Flag{f0, f1, f2}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		pipelineapi.CancelRequest{C: pipeline.CancelRun{ID: f0.Get(v), Run: f1.Get(v), Why: f2.Get(v)}}
+		pipelineapi.CancelRequest{C: pipeline.CancelRun{ID: try f0.Get(v), Run: try f1.Get(v), Why: try f2.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -50,7 +50,7 @@ func commandRetry() flag.Command[Request] {
 	let f2 = flag.RequiredInt("stage", "c.Stage (int)")
 	let usage = pipelineapi.Doc(pipelineapi.RetryOp)
 	flag.Command[Request]{Name: "retry", Usage: usage, Set: flag.Set{Name: "retry", Usage: usage, Flags: []flag.Flag{f0, f1, f2}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		pipelineapi.RetryRequest{C: pipeline.RetryRun{ID: f0.Get(v), Run: f1.Get(v), Stage: f2.Get(v)}}
+		pipelineapi.RetryRequest{C: pipeline.RetryRun{ID: try f0.Get(v), Run: try f1.Get(v), Stage: try f2.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 

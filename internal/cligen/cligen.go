@@ -445,7 +445,8 @@ func (g *gen) jsonFlag(c *command, t check.Type, name, path, acc string) string 
 	usage := fmt.Sprintf("%s (%s, as JSON)", path, g.expr(t))
 	c.decls = append(c.decls, fmt.Sprintf("let %s = flag.RequiredString(%q, %q)", f, name, usage))
 	j := c.local("j")
-	c.build = append(c.build, fmt.Sprintf("let %s = json.Decode(json.Codec[%s]{MaxBytes: %d, MaxDepth: %d}, %s.Get(v)) catch {\ncase _:\nreturn flag.Invalid{Name: %q, Text: %s.Get(v), Reason: \"not the JSON of a %s\"}\n}", j, g.expr(t), jsonMaxBytes, jsonMaxDepth, f, name, f, strings.ReplaceAll(g.expr(t), `"`, `'`)))
+	raw := c.local("t")
+	c.build = append(c.build, fmt.Sprintf("let %s = try %s.Get(v)\nlet %s = json.Decode(json.Codec[%s]{MaxBytes: %d, MaxDepth: %d}, %s) catch {\ncase _:\nreturn flag.Invalid{Name: %q, Text: %s, Reason: \"not the JSON of a %s\"}\n}", raw, f, j, g.expr(t), jsonMaxBytes, jsonMaxDepth, raw, name, raw, strings.ReplaceAll(g.expr(t), `"`, `'`)))
 	c.print = append(c.print, fmt.Sprintf("out = out.Append(\"-%s=\" + json.Encode(json.Codec[%s]{MaxBytes: 0, MaxDepth: 0}, %s))", name, g.expr(t), acc))
 	return j
 }
@@ -510,7 +511,7 @@ func (g *gen) leaf(c *command, t check.Type, name, path, acc string, seen map[*c
 		}
 		c.decls = append(c.decls, fmt.Sprintf("let %s = flag.Choice(%q, \"\", []string{%s}, %q)", f, name, strings.Join(words, ", "), usage))
 		k := c.local("u")
-		c.build = append(c.build, fmt.Sprintf("let %s = match %s.Get(v) {\n%s\ncase _:\nreturn flag.Missing{Name: %q}\n}", k, f, strings.Join(arms, "\n"), name))
+		c.build = append(c.build, fmt.Sprintf("let %s = match try %s.Get(v) {\n%s\ncase _:\nreturn flag.Missing{Name: %q}\n}", k, f, strings.Join(arms, "\n"), name))
 		c.print = append(c.print, fmt.Sprintf("match %s {\n%s\n}", acc, strings.Join(prints, "\n")))
 		return k
 	}
@@ -524,7 +525,7 @@ func (g *gen) leaf(c *command, t check.Type, name, path, acc string, seen map[*c
 			c.decls = append(c.decls, fmt.Sprintf("let %s = flag.Bool(%q, false, %q)", f, name, usage))
 		}
 		c.print = append(c.print, fmt.Sprintf("out = out.Append(\"-%s=\\(%s)\")", name, acc))
-		return convert(kind, conv, f+".Get(v)")
+		return convert(kind, conv, "try "+f+".Get(v)")
 	}
 	if sl, ok := unalias(t).(*check.Slice); ok {
 		if k := basicElem(sl.Elem); k != "" {
@@ -532,7 +533,7 @@ func (g *gen) leaf(c *command, t check.Type, name, path, acc string, seen map[*c
 			ctor := map[string]string{"string": "String", "int": "Int", "bool": "Bool"}[k]
 			c.decls = append(c.decls, fmt.Sprintf("let %s = flag.%s(%q, %s, %q).Repeated()", f, ctor, name, def, usage))
 			c.print = append(c.print, fmt.Sprintf("for e in %s {\nout = out.Append(\"-%s=\\(e)\")\n}", acc, name))
-			return f + ".Get(v)"
+			return "try " + f + ".Get(v)"
 		}
 	}
 	if elem, ok := optionOf(t); ok {
@@ -540,7 +541,7 @@ func (g *gen) leaf(c *command, t check.Type, name, path, acc string, seen map[*c
 			ctor := map[string]string{"string": "OptionalString", "int": "OptionalInt"}[k]
 			c.decls = append(c.decls, fmt.Sprintf("let %s = flag.%s(%q, %q)", f, ctor, name, usage))
 			c.print = append(c.print, fmt.Sprintf("match %s {\ncase option.Some[%s] as s:\nout = out.Append(\"-%s=\\(s.Value)\")\ncase option.None:\n}", acc, k, name))
-			return f + ".Get(v)"
+			return "try " + f + ".Get(v)"
 		}
 	}
 	g.noForm(c.op.Name, "the field "+path, t)

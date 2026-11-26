@@ -38,8 +38,8 @@ let commands = []flag.Command[Cmd]{
 		Commands: []flag.Command[Cmd]{},
 		Usage:    "print the next times an expression fires",
 		Set:      flag.Set{Name: "cron next", Usage: "", Flags: []flag.Flag{fromFlag, countFlag, zoneFlag}, Args: []flag.ArgSpec{exprArg}},
-		Build:    func(v flag.Values) Cmd fails flag.Help | flag.Unknown | flag.NeedsValue | flag.Invalid | flag.Missing | flag.Extra | flag.UnknownCommand {
-			NextCmd{Expr: argOf(exprArg, v), From: fromFlag.Get(v), Count: countFlag.Get(v), Zone: zoneFlag.Get(v)}
+		Build:    func(v flag.Values) Cmd fails flag.Failure {
+			NextCmd{Expr: argOf(exprArg, v), From: try fromFlag.Get(v), Count: try countFlag.Get(v), Zone: try zoneFlag.Get(v)}
 		},
 	},
 	flag.Command[Cmd]{
@@ -47,8 +47,8 @@ let commands = []flag.Command[Cmd]{
 		Commands: []flag.Command[Cmd]{},
 		Usage:    "fire the jobs of a table and print each firing",
 		Set:      flag.Set{Name: "cron run", Usage: "", Flags: []flag.Flag{fromFlag, untilFlag, liveFlag, zoneFlag}, Args: []flag.ArgSpec{tableArg}},
-		Build:    func(v flag.Values) Cmd fails flag.Help | flag.Unknown | flag.NeedsValue | flag.Invalid | flag.Missing | flag.Extra | flag.UnknownCommand {
-			RunCmd{Table: argOf(tableArg, v), From: fromFlag.Get(v), Until: untilFlag.Get(v), Live: liveFlag.Get(v), Zone: zoneFlag.Get(v)}
+		Build:    func(v flag.Values) Cmd fails flag.Failure {
+			RunCmd{Table: argOf(tableArg, v), From: try fromFlag.Get(v), Until: try untilFlag.Get(v), Live: try liveFlag.Get(v), Zone: try zoneFlag.Get(v)}
 		},
 	},
 }

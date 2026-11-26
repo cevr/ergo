@@ -39,8 +39,8 @@ let commands = []flag.Command[Cmd]{
 		Commands: []flag.Command[Cmd]{},
 		Usage:    "list the trains that call at a stop on a day",
 		Set:      flag.Set{Name: "timetable departures", Usage: "", Flags: []flag.Flag{nowFlag}, Args: []flag.ArgSpec{stopArg, dayArg}},
-		Build:    func(v flag.Values) Cmd fails flag.Help | flag.Unknown | flag.NeedsValue | flag.Invalid | flag.Missing | flag.Extra | flag.UnknownCommand {
-			DeparturesCmd{Stop: argOf(stopArg, v), Day: argOf(dayArg, v), Now: nowFlag.Get(v)}
+		Build:    func(v flag.Values) Cmd fails flag.Failure {
+			DeparturesCmd{Stop: argOf(stopArg, v), Day: argOf(dayArg, v), Now: try nowFlag.Get(v)}
 		},
 	},
 	flag.Command[Cmd]{
@@ -48,8 +48,8 @@ let commands = []flag.Command[Cmd]{
 		Commands: []flag.Command[Cmd]{},
 		Usage:    "show the trains of each day of the ISO weeks from a day",
 		Set:      flag.Set{Name: "timetable week", Usage: "", Flags: []flag.Flag{countFlag}, Args: []flag.ArgSpec{dayArg}},
-		Build:    func(v flag.Values) Cmd fails flag.Help | flag.Unknown | flag.NeedsValue | flag.Invalid | flag.Missing | flag.Extra | flag.UnknownCommand {
-			WeekCmd{Day: argOf(dayArg, v), Count: countFlag.Get(v)}
+		Build:    func(v flag.Values) Cmd fails flag.Failure {
+			WeekCmd{Day: argOf(dayArg, v), Count: try countFlag.Get(v)}
 		},
 	},
 	flag.Command[Cmd]{
@@ -57,8 +57,8 @@ let commands = []flag.Command[Cmd]{
 		Commands: []flag.Command[Cmd]{},
 		Usage:    "follow one train from boarding to arrival",
 		Set:      flag.Set{Name: "timetable trip", Usage: "", Flags: []flag.Flag{nowFlag, delayFlag, cancelFlag}, Args: []flag.ArgSpec{serviceArg, dayArg}},
-		Build:    func(v flag.Values) Cmd fails flag.Help | flag.Unknown | flag.NeedsValue | flag.Invalid | flag.Missing | flag.Extra | flag.UnknownCommand {
-			TripCmd{Number: argOf(serviceArg, v), Day: argOf(dayArg, v), Now: nowFlag.Get(v), Delay: delayFlag.Get(v), Cancel: cancelFlag.Get(v)}
+		Build:    func(v flag.Values) Cmd fails flag.Failure {
+			TripCmd{Number: argOf(serviceArg, v), Day: argOf(dayArg, v), Now: try nowFlag.Get(v), Delay: try delayFlag.Get(v), Cancel: try cancelFlag.Get(v)}
 		},
 	},
 }

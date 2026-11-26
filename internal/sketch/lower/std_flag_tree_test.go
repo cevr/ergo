@@ -105,8 +105,8 @@ func set() flag.Set {
 	flag.Set{Name: "leaf", Usage: "a leaf", Flags: []flag.Flag{T, N, S, I, B, D, C}, Args: []flag.ArgSpec{flag.Remaining("rest", "the rest")}}
 }
 func leaf(name string, path string) flag.Command[Parsed, Refused] {
-	flag.Command[Parsed, Refused]{Name: name, Usage: "a leaf", Set: set(), Commands: []flag.Command[Parsed, Refused]{}, Build: func(v flag.Values) Parsed fails Refused {
-		if T.Get(v) == (Some[string]{Value: "refuse"}) { return Refused{Path: path} }
+	flag.Command[Parsed, Refused]{Name: name, Usage: "a leaf", Set: set(), Commands: []flag.Command[Parsed, Refused]{}, Build: func(v flag.Values) Parsed fails Refused | flag.NotInSet {
+		if try T.Get(v) == (Some[string]{Value: "refuse"}) { return Refused{Path: path} }
 		Parsed{Path: path, V: v}
 	}}
 }
@@ -130,15 +130,17 @@ func outcome(root flag.Root[Parsed, Refused], args []string) string {
 	case flag.Invalid as i: return "invalid " + strconv.Quote(i.Name)
 	case flag.Missing as m: return "missing " + strconv.Quote(m.Name)
 	case flag.Extra as e: return "extra " + strconv.Quote(e.Text)
+	case flag.Ambiguous as a: return "ambiguous " + strconv.Quote(a.Spelling)
+	case flag.NotInSet as n: return "notinset " + strconv.Quote(n.Name)
 	case Refused as r: return "refused " + strconv.Quote(r.Path)
 	}
 	let v = p.V
-	let mut out = "ok " + strconv.Quote(p.Path) + "|" + text(T.Get(v)) + "|" + optInt(N.Get(v))
-	for x in S.Get(v) { out = out + "|s:" + strconv.Quote(x) }
-	for x in I.Get(v) { out = out + "|i:" + strconv.Itoa(x) }
-	for x in B.Get(v) { out = out + "|b:" + strconv.FormatBool(x) }
-	for x in D.Get(v) { out = out + "|d:" + time.DurationText(x) }
-	for x in C.Get(v) { out = out + "|c:" + strconv.Quote(x) }
+	let mut out = "ok " + strconv.Quote(p.Path) + "|" + text(T.Get(v) catch { case flag.NotInSet as n: return "notinset " + strconv.Quote(n.Name) }) + "|" + optInt(N.Get(v) catch { case flag.NotInSet as n: return "notinset " + strconv.Quote(n.Name) })
+	for x in (S.Get(v) catch { case flag.NotInSet as n: return "notinset " + strconv.Quote(n.Name) }) { out = out + "|s:" + strconv.Quote(x) }
+	for x in (I.Get(v) catch { case flag.NotInSet as n: return "notinset " + strconv.Quote(n.Name) }) { out = out + "|i:" + strconv.Itoa(x) }
+	for x in (B.Get(v) catch { case flag.NotInSet as n: return "notinset " + strconv.Quote(n.Name) }) { out = out + "|b:" + strconv.FormatBool(x) }
+	for x in (D.Get(v) catch { case flag.NotInSet as n: return "notinset " + strconv.Quote(n.Name) }) { out = out + "|d:" + time.DurationText(x) }
+	for x in (C.Get(v) catch { case flag.NotInSet as n: return "notinset " + strconv.Quote(n.Name) }) { out = out + "|c:" + strconv.Quote(x) }
 	for x in flag.Rest(v) { out = out + "|r:" + strconv.Quote(x) }
 	out
 }
@@ -457,19 +459,24 @@ test RenderParseTreeRoundTrip(n int, text string, num int, items []string, rest 
 	for r in rest { args = args.Append(r) }
 	let v = try flag.ParseCommand("tree", "", cs, args)
 	let again = try flag.ParseCommand("tree", "", cs, flag.RenderCommand(p, v))
-	assert flag.Equal(v, again) && T.Get(again) == Some[string]{Value: text} && N.Get(again) == Some[int]{Value: num} && same(I.Get(again), items) && same(flag.Rest(again), rest)
+	let gotT = try T.Get(again)
+	let gotN = try N.Get(again)
+	let gotI = try I.Get(again)
+	assert flag.Equal(v, again) && gotT == Some[string]{Value: text} && gotN == Some[int]{Value: num} && same(gotI, items) && same(flag.Rest(again), rest)
 }
 test DeclaredShortAndLongAgree(text string) {
 	assert flag.Equal(try flag.Parse(set(), []string{"-t=" + text}), try flag.Parse(set(), []string{"--text=" + text}))
 }
 test AbsentIsNone {
 	let v = try flag.Parse(set(), []string{})
-	assert T.Get(v) == None && N.Get(v) == None
+	let t = try T.Get(v)
+	let n = try N.Get(v)
+	assert t == None && n == None
 }
 test RepeatedKeepsOrder(items []string) {
 	let mut args = []string{}
 	for item in items { args = args.Append("-i=" + item) }
-	assert same(I.Get(try flag.Parse(set(), args)), items)
+	assert same(try I.Get(try flag.Parse(set(), args)), items)
 }
 test RepeatedIntsKeepOrder(ns []int) {
 	let counts = flag.Int("count", 0, "a count").Repeated().WithAlias("c")
@@ -479,7 +486,7 @@ test RepeatedIntsKeepOrder(ns []int) {
 		let spelling = if i % 2 == 0 { "-c=" } else { "--count=" }
 		args = args.Append(spelling + strconv.Itoa(n))
 	}
-	let got = counts.Get(try flag.Parse(s, args))
+	let got = try counts.Get(try flag.Parse(s, args))
 	assert len(got) == len(ns)
 	for i, n in ns {
 		assert got[i] == n
@@ -508,7 +515,7 @@ test UnknownCommandNamesItsGroup(n int, word string) {
 	case flag.UnknownCommand as u:
 		assert u.Name == name && same(u.Group, groups)
 		return
-	case flag.Help, flag.Unknown, flag.NeedsValue, flag.Invalid, flag.Missing, flag.Extra:
+	case flag.Help, flag.Unknown, flag.NeedsValue, flag.Invalid, flag.Missing, flag.Extra, flag.Ambiguous, flag.NotInSet:
 		assert false
 		return
 	}
@@ -517,13 +524,13 @@ test UnknownCommandNamesItsGroup(n int, word string) {
 `
 
 var flagTreeStatements = map[string]string{
-	"flag RenderParseTreeRoundTrip":    `RenderParseTreeRoundTrip(n int, text string, num int, items []string, rest []string) { let depth = treeDepth(n) let commands = treeCommands(depth) let path = treePath(depth, treeOwn(n)) let mut args = path args = args.Append("--text=" + text).Append("--number=" + strconv.Itoa(num)) for item in items { args = args.Append("--item=" + item) } args = args.Append("--") for r in rest { args = args.Append(r) } let v = try ParseCommand("tree", "", commands, args) let again = try ParseCommand("tree", "", commands, RenderCommand(path, v)) Equal(v, again) && treeText.Get(again) == option.Some[string]{Value: text} && treeNumber.Get(again) == option.Some[int]{Value: num} && sameStrings(treeItems.Get(again), items) && sameStrings(Rest(again), rest) }`,
+	"flag RenderParseTreeRoundTrip":    `RenderParseTreeRoundTrip(n int, text string, num int, items []string, rest []string) { let depth = treeDepth(n) let commands = treeCommands(depth) let path = treePath(depth, treeOwn(n)) let mut args = path args = args.Append("--text=" + text).Append("--number=" + strconv.Itoa(num)) for item in items { args = args.Append("--item=" + item) } args = args.Append("--") for r in rest { args = args.Append(r) } let v = try ParseCommand("tree", "", commands, args) let again = try ParseCommand("tree", "", commands, RenderCommand(path, v)) let gotText = try treeText.Get(again) let gotNum = try treeNumber.Get(again) let gotItems = try treeItems.Get(again) Equal(v, again) && gotText == option.Some[string]{Value: text} && gotNum == option.Some[int]{Value: num} && sameStrings(gotItems, items) && sameStrings(Rest(again), rest) }`,
 	"flag DeclaredShortAndLongAgree":   `DeclaredShortAndLongAgree(text string) { Equal(try Parse(treeSet(), []string{"-t=" + text}), try Parse(treeSet(), []string{"--text=" + text})) }`,
-	"flag AbsentIsNone":                `AbsentIsNone() { let v = try Parse(treeSet(), []string{}) treeText.Get(v) == option.None && treeNumber.Get(v) == option.None }`,
-	"flag RepeatedKeepsOrder":          `RepeatedKeepsOrder(items []string) { let mut args = []string{} for item in items { args = args.Append("-i=" + item) } sameStrings(treeItems.Get(try Parse(treeSet(), args)), items) }`,
-	"flag RepeatedIntsKeepOrder":       `RepeatedIntsKeepOrder(ns []int) { let counts = Int("count", 0, "a count").Repeated().WithAlias("c") let s = Set{Name: "law", Usage: "", Flags: []Flag{counts}, Args: []ArgSpec{}} let mut args = []string{} for i, n in ns { let spelling = if i%2 == 0 { "-c=" } else { "--count=" } args = args.Append(spelling + strconv.Itoa(n)) } let got = counts.Get(try Parse(s, args)) if got.Len() != ns.Len() { return false } for i, n in ns { if got[i] != n { return false } } true }`,
+	"flag AbsentIsNone":                `AbsentIsNone() { let v = try Parse(treeSet(), []string{}) let t = try treeText.Get(v) let n = try treeNumber.Get(v) t == option.None && n == option.None }`,
+	"flag RepeatedKeepsOrder":          `RepeatedKeepsOrder(items []string) { let mut args = []string{} for item in items { args = args.Append("-i=" + item) } sameStrings(try treeItems.Get(try Parse(treeSet(), args)), items) }`,
+	"flag RepeatedIntsKeepOrder":       `RepeatedIntsKeepOrder(ns []int) { let counts = Int("count", 0, "a count").Repeated().WithAlias("c") let s = Set{Name: "law", Usage: "", Flags: []Flag{counts}, Args: []ArgSpec{}} let mut args = []string{} for i, n in ns { let spelling = if i%2 == 0 { "-c=" } else { "--count=" } args = args.Append(spelling + strconv.Itoa(n)) } let got = try counts.Get(try Parse(s, args)) if got.Len() != ns.Len() { return false } for i, n in ns { if got[i] != n { return false } } true }`,
 	"flag HelpNamesEveryCommand":       `HelpNamesEveryCommand(n int) { let depth = treeDepth(n) let help = CommandUsage("tree", "", treeCommands(depth)) let own = "\n    \tthe level's own\n" if !strings.Contains(help, "\n  tree"+own) { return false } let mut prefix = "" for _ in 0..depth { if !strings.Contains(help, "\n  "+prefix+"read\n") { return false } prefix = prefix + "group" if !strings.Contains(help, "\n  "+prefix+own) { return false } prefix = prefix + " " } strings.Contains(help, "\n  "+prefix+"read\n") }`,
-	"flag UnknownCommandNamesItsGroup": `UnknownCommandNamesItsGroup(n int, word string) { let depth = treeDepth(n) let groups = treeGroupPath(depth) let name = if word == "read" || word == "group" || strings.HasPrefix(word, "-") { "" } else { word } let args = if name == "" { groups } else { groups.Append(name) } let _ = ParseCommand("tree", "", treeGroups(depth), args) catch { case UnknownCommand as u: return u.Name == name && sameStrings(u.Group, groups) case Help, Unknown, NeedsValue, Invalid, Missing, Extra: return false } false }`,
+	"flag UnknownCommandNamesItsGroup": `UnknownCommandNamesItsGroup(n int, word string) { let depth = treeDepth(n) let groups = treeGroupPath(depth) let name = if word == "read" || word == "group" || strings.HasPrefix(word, "-") { "" } else { word } let args = if name == "" { groups } else { groups.Append(name) } let _ = ParseCommand("tree", "", treeGroups(depth), args) catch { case UnknownCommand as u: return u.Name == name && sameStrings(u.Group, groups) case Help, Unknown, NeedsValue, Invalid, Missing, Extra, Ambiguous, NotInSet: return false } false }`,
 }
 
 // TestFlagTreeLaws kills CU1's dropped-cardinality render, optional-default,

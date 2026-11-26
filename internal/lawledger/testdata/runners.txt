@@ -376,6 +376,7 @@ filepath MatchItself	TestStdLawsRun
 filepath RelThenJoin	none
 filepath SplitRebuilds	none
 flag AbsentIsNone	TestFlagTreeLaws
+flag AmbiguousSetFailsBeforeHelp	TestFlagLaws
 flag BuildFailureReaches	TestFlagLaws
 flag DeclaredShortAndLongAgree	TestFlagTreeLaws
 flag DefaultWhenAbsent	TestFlagLaws
@@ -383,6 +384,7 @@ flag DoubleDashEndsFlags	TestFlagLaws
 flag DoubledSpellingIsFound	none
 flag EachCommandReaches	TestFlagLaws
 flag FlagCrossesPositional	TestFlagLaws
+flag ForeignHandleFailsNotInSet	TestFlagLaws
 flag HelpNamesEveryCommand	TestFlagTreeLaws
 flag HelpNamesEveryFlag	TestFlagLaws
 flag HelpWinsInEveryForm	TestFlagLaws

@@ -24,9 +24,14 @@ let set = flag.Set{Name: "query-table", Usage: "", Flags: []flag.Flag{statsFlag}
 
 let usage = "usage: query-table [-stats] < script"
 
+func parseStats(args []string) bool fails flag.Failure {
+	let v = try flag.Parse(set, args)
+	try statsFlag.Get(v)
+}
+
 func main() fails os.Exit needs io.Console | os.Ambient {
-	let v = with context { os.Process: os.NewHost() } {
-		flag.Parse(set, os.Process.Args()) catch {
+	let stats = with context { os.Process: os.NewHost() } {
+		parseStats(os.Process.Args()) catch {
 		case err:
 			with context { io.Stdout: io.NewHost(), io.Stderr: io.NewErrors() } {
 				try flag.Exit(err, usage)
@@ -35,7 +40,7 @@ func main() fails os.Exit needs io.Console | os.Ambient {
 		}
 	}
 	let clock = time.NewManual(0)
-	let status = with context { io.Stdin: io.NewStdin(), time.Scheduler: clock } { script.Run(clock, statsFlag.Get(v)) }
+	let status = with context { io.Stdin: io.NewStdin(), time.Scheduler: clock } { script.Run(clock, stats) }
 	if status != 0 {
 		return os.Exit{Code: 1, Message: "query-table: the script did not run"}
 	}

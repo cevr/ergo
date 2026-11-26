@@ -213,7 +213,7 @@
       "name": "gc-dry-flag-ignored",
       "origin": "WORK-GC-EMPTY-CLONEFAILED",
       "file": "modules/work/work/workcli/cli.ergo",
-      "from": "Dry: f4.Get(v)",
+      "from": "Dry: try f4.Get(v)",
       "to": "Dry: false",
       "rule": "The gc-dry CLI case catches a parsed flag that does not reach the domain.",
       "anchor": {

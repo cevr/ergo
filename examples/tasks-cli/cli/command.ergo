@@ -83,7 +83,7 @@ func Parse(args []string) Cmd fails flag.Failure {
 
 func buildList(v flag.Values) Cmd fails flag.Failure {
 	// A Choice reads a string, so each match needs a case _ (G-ex-c-6).
-	let which = match stateFlag.Get(v) {
+	let which = match try stateFlag.Get(v) {
 	case "closed":
 		tasks.ClosedOnly
 	case "all":
@@ -91,7 +91,7 @@ func buildList(v flag.Values) Cmd fails flag.Failure {
 	case _:
 		tasks.OpenOnly
 	}
-	List{Which: which, Min: priority(minFlag.Get(v)), JSON: jsonFlag.Get(v)}
+	List{Which: which, Min: priority(try minFlag.Get(v)), JSON: try jsonFlag.Get(v)}
 }
 
 func buildCreate(v flag.Values) Cmd fails flag.Failure {
@@ -99,7 +99,7 @@ func buildCreate(v flag.Values) Cmd fails flag.Failure {
 	if title == "" {
 		return flag.Missing{Name: "title"}
 	}
-	Create{Title: title, Priority: priority(priorityFlag.Get(v)), JSON: jsonFlag.Get(v)}
+	Create{Title: title, Priority: priority(try priorityFlag.Get(v)), JSON: try jsonFlag.Get(v)}
 }
 
 func buildClose(v flag.Values) Cmd fails flag.Failure {
@@ -108,7 +108,7 @@ func buildClose(v flag.Values) Cmd fails flag.Failure {
 	case strconv.Malformed, strconv.OutOfRange:
 		return flag.Invalid{Name: "id", Text: text, Reason: "not a task number"}
 	}
-	Close{ID: id, Yes: yesFlag.Get(v), JSON: jsonFlag.Get(v)}
+	Close{ID: id, Yes: try yesFlag.Get(v), JSON: try jsonFlag.Get(v)}
 }
 
 func buildCompletion(v flag.Values) Cmd fails flag.Failure {

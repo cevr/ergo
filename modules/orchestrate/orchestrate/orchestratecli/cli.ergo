@@ -1,6 +1,7 @@
 import api
 import flag
 import io
+import option
 import prompt
 import rpc
 import slices
@@ -29,11 +30,11 @@ func commandUnitOpen() flag.Command[Request] {
 	let f4 = flag.RequiredString("id", "input.ID (string)")
 	let f5 = flag.RequiredString("title", "input.Title (string)")
 	let f6 = flag.String("requires", "", "input.Requires ([]string)").Repeated()
-	let f7 = flag.OptionalString("lane", "input.Lane (Option[string])")
-	let f8 = flag.OptionalString("branch", "input.Branch (Option[string])")
+	let f7 = flag.OptionalString("lane", "input.Lane (option.Option[string])")
+	let f8 = flag.OptionalString("branch", "input.Branch (option.Option[string])")
 	let usage = orchestrateapi.Doc(orchestrateapi.UnitOpenOp)
 	flag.Command[Request]{Name: "unit-open", Usage: usage, Set: flag.Set{Name: "unit-open", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5, f6, f7, f8}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		orchestrateapi.UnitOpenRequest{Input: orchestrate.UnitOpenInput{CommandID: orchestrate.CommandID(f0.Get(v)), Actor: f1.Get(v), Repo: f2.Get(v), Run: f3.Get(v), ID: f4.Get(v), Title: f5.Get(v), Requires: f6.Get(v), Lane: f7.Get(v), Branch: f8.Get(v)}}
+		orchestrateapi.UnitOpenRequest{Input: orchestrate.UnitOpenInput{CommandID: orchestrate.CommandID(try f0.Get(v)), Actor: try f1.Get(v), Repo: try f2.Get(v), Run: try f3.Get(v), ID: try f4.Get(v), Title: try f5.Get(v), Requires: try f6.Get(v), Lane: try f7.Get(v), Branch: try f8.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -50,7 +51,7 @@ func commandReceiptRecord() flag.Command[Request] {
 	let f9 = flag.RequiredString("exit-lines", "input.ExitLines (string)")
 	let usage = orchestrateapi.Doc(orchestrateapi.ReceiptRecordOp)
 	flag.Command[Request]{Name: "receipt-record", Usage: usage, Set: flag.Set{Name: "receipt-record", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5, f6, f7, f8, f9}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		orchestrateapi.ReceiptRecordRequest{Input: orchestrate.ReceiptRecordInput{CommandID: orchestrate.CommandID(f0.Get(v)), Actor: f1.Get(v), Repo: f2.Get(v), Run: f3.Get(v), ID: f4.Get(v), Kind: f5.Get(v), Command: f6.Get(v), Head: f7.Get(v), ExitCode: f8.Get(v), ExitLines: f9.Get(v)}}
+		orchestrateapi.ReceiptRecordRequest{Input: orchestrate.ReceiptRecordInput{CommandID: orchestrate.CommandID(try f0.Get(v)), Actor: try f1.Get(v), Repo: try f2.Get(v), Run: try f3.Get(v), ID: try f4.Get(v), Kind: try f5.Get(v), Command: try f6.Get(v), Head: try f7.Get(v), ExitCode: try f8.Get(v), ExitLines: try f9.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -60,7 +61,7 @@ func commandUnitState() flag.Command[Request] {
 	let f2 = flag.RequiredString("id", "input.ID (string)")
 	let usage = orchestrateapi.Doc(orchestrateapi.UnitStateOp)
 	flag.Command[Request]{Name: "unit-state", Usage: usage, Set: flag.Set{Name: "unit-state", Usage: usage, Flags: []flag.Flag{f0, f1, f2}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		orchestrateapi.UnitStateRequest{Input: orchestrate.UnitStateInput{Repo: f0.Get(v), Run: f1.Get(v), ID: f2.Get(v)}}
+		orchestrateapi.UnitStateRequest{Input: orchestrate.UnitStateInput{Repo: try f0.Get(v), Run: try f1.Get(v), ID: try f2.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -73,7 +74,7 @@ func commandUnitAccept() flag.Command[Request] {
 	let f5 = flag.RequiredString("head", "input.Head (string)")
 	let usage = orchestrateapi.Doc(orchestrateapi.UnitAcceptOp)
 	flag.Command[Request]{Name: "unit-accept", Usage: usage, Set: flag.Set{Name: "unit-accept", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		orchestrateapi.UnitAcceptRequest{Input: orchestrate.UnitVerdictInput{CommandID: orchestrate.CommandID(f0.Get(v)), Actor: f1.Get(v), Repo: f2.Get(v), Run: f3.Get(v), ID: f4.Get(v), Head: f5.Get(v)}}
+		orchestrateapi.UnitAcceptRequest{Input: orchestrate.UnitVerdictInput{CommandID: orchestrate.CommandID(try f0.Get(v)), Actor: try f1.Get(v), Repo: try f2.Get(v), Run: try f3.Get(v), ID: try f4.Get(v), Head: try f5.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -86,15 +87,15 @@ func commandUnitLand() flag.Command[Request] {
 	let f5 = flag.RequiredString("head", "input.Head (string)")
 	let usage = orchestrateapi.Doc(orchestrateapi.UnitLandOp)
 	flag.Command[Request]{Name: "unit-land", Usage: usage, Set: flag.Set{Name: "unit-land", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		orchestrateapi.UnitLandRequest{Input: orchestrate.UnitVerdictInput{CommandID: orchestrate.CommandID(f0.Get(v)), Actor: f1.Get(v), Repo: f2.Get(v), Run: f3.Get(v), ID: f4.Get(v), Head: f5.Get(v)}}
+		orchestrateapi.UnitLandRequest{Input: orchestrate.UnitVerdictInput{CommandID: orchestrate.CommandID(try f0.Get(v)), Actor: try f1.Get(v), Repo: try f2.Get(v), Run: try f3.Get(v), ID: try f4.Get(v), Head: try f5.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
 func argText(a flag.ArgSpec, v flag.Values) string {
 	match a.Get(v) {
-	case Some[string] as s:
+	case option.Some[string] as s:
 		s.Value
-	case None:
+	case option.None:
 		""
 	}
 }
@@ -103,27 +104,27 @@ func argText(a flag.ArgSpec, v flag.Values) string {
 // flags and arguments. It builds only the command args[0] names; the
 // list of every command is built only for help or an unknown command.
 func Parse(args []string) Request fails flag.Failure {
-	let first = if len(args) > 0 { args[0] } else { "" }
+	let first = if args.Len() > 0 { args[0] } else { "" }
 	match first {
 	case "unit-open":
 		let c = commandUnitOpen()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "orchestrate unit-open"}, slices.Slice(args, 1, len(args)))
+		let v = try flag.Parse(flag.Set{..c.Set, Name: "orchestrate unit-open"}, slices.Slice(args, 1, args.Len()))
 		try c.Build(v)
 	case "receipt-record":
 		let c = commandReceiptRecord()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "orchestrate receipt-record"}, slices.Slice(args, 1, len(args)))
+		let v = try flag.Parse(flag.Set{..c.Set, Name: "orchestrate receipt-record"}, slices.Slice(args, 1, args.Len()))
 		try c.Build(v)
 	case "unit-state":
 		let c = commandUnitState()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "orchestrate unit-state"}, slices.Slice(args, 1, len(args)))
+		let v = try flag.Parse(flag.Set{..c.Set, Name: "orchestrate unit-state"}, slices.Slice(args, 1, args.Len()))
 		try c.Build(v)
 	case "unit-accept":
 		let c = commandUnitAccept()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "orchestrate unit-accept"}, slices.Slice(args, 1, len(args)))
+		let v = try flag.Parse(flag.Set{..c.Set, Name: "orchestrate unit-accept"}, slices.Slice(args, 1, args.Len()))
 		try c.Build(v)
 	case "unit-land":
 		let c = commandUnitLand()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "orchestrate unit-land"}, slices.Slice(args, 1, len(args)))
+		let v = try flag.Parse(flag.Set{..c.Set, Name: "orchestrate unit-land"}, slices.Slice(args, 1, args.Len()))
 		try c.Build(v)
 	case _:
 		try flag.ParseCommand("orchestrate", "orchestrate.Api on a command line", Commands(), args)
@@ -146,14 +147,14 @@ func Print(r Request) []string {
 			out = out.Append("-requires=\(e)")
 		}
 		match x.Input.Lane {
-		case Some[string] as s:
+		case option.Some[string] as s:
 			out = out.Append("-lane=\(s.Value)")
-		case None:
+		case option.None:
 		}
 		match x.Input.Branch {
-		case Some[string] as s:
+		case option.Some[string] as s:
 			out = out.Append("-branch=\(s.Value)")
-		case None:
+		case option.None:
 		}
 		out
 	case orchestrateapi.ReceiptRecordRequest as x:
@@ -213,11 +214,11 @@ law ArgsRoundTrip(r Request) { RoundTrips(r) }
 // without --json (default None: a basic value as its text, else its
 // JSON; --json never calls it); Confirm, the question a call asks before
 // it runs (default None: none; --yes answers it).
-type Policy { Code func(f orchestrateapi.Failure) int, Text func(r orchestrateapi.Reply) Option[string], Confirm func(r Request) Option[string] }
+type Policy { Code func(f orchestrateapi.Failure) int, Text func(r orchestrateapi.Reply) option.Option[string], Confirm func(r Request) option.Option[string] }
 
 // Defaults is the Policy of a binary that decides nothing.
 func Defaults() Policy {
-	Policy{Code: func(f orchestrateapi.Failure) int { 1 }, Text: func(r orchestrateapi.Reply) Option[string] { None }, Confirm: func(r Request) Option[string] { None }}
+	Policy{Code: func(f orchestrateapi.Failure) int { 1 }, Text: func(r orchestrateapi.Reply) option.Option[string] { option.None }, Confirm: func(r Request) option.Option[string] { option.None }}
 }
 
 func answer(asJSON bool, plain string, encoded string) Output {
@@ -252,9 +253,9 @@ func Show(o orchestrateapi.Outcome, asJSON bool, p Policy) Output {
 	case orchestrateapi.Done as done:
 		if !asJSON {
 			match p.Text(done.Reply) {
-			case Some[string] as s:
+			case option.Some[string] as s:
 				return Output{Out: line(s.Value), Err: "", Code: 0}
-			case None:
+			case option.None:
 			}
 		}
 		match done.Reply {
@@ -505,9 +506,9 @@ func runOver[R](args []string, p Policy, answer func(r Request) orchestrateapi.O
 	case asked as a:
 		if !a.Yes {
 			match p.Confirm(a.R) {
-			case Some[string] as q:
+			case option.Some[string] as q:
 				return needsYes(q.Value)
-			case None:
+			case option.None:
 			}
 		}
 		Show(answer(a.R), a.JSON, p)
@@ -534,7 +535,7 @@ func RunOnTerminal(args []string, p Policy) Output needs orchestrate.Api | term.
 	case asked as a:
 		if !a.Yes {
 			match p.Confirm(a.R) {
-			case Some[string] as q:
+			case option.Some[string] as q:
 				let yes = prompt.Confirm(q.Value, false) catch {
 				case prompt.NotInteractive:
 					return needsYes(q.Value)
@@ -546,7 +547,7 @@ func RunOnTerminal(args []string, p Policy) Output needs orchestrate.Api | term.
 				if !yes {
 					return declined(q.Value)
 				}
-			case None:
+			case option.None:
 			}
 		}
 		Show(orchestrateapi.Call(a.R), a.JSON, p)
@@ -596,7 +597,7 @@ law CodeIsThePolicy(r Request, g orchestrateapi.Given, k int) {
 // with --json every outcome prints as the wire's JSON, whatever Text says.
 law TextIsThePolicy(r Request, g orchestrateapi.Given, t string) {
 	let d = Defaults()
-	let p = Policy{..d, Text: func(reply orchestrateapi.Reply) Option[string] { Some[string]{Value: t} }}
+	let p = Policy{..d, Text: func(reply orchestrateapi.Reply) option.Option[string] { option.Some[string]{Value: t} }}
 	let o = orchestrateapi.OutcomeOf(r, g)
 	let same = Show(o, true, p) == Show(o, true, d)
 	match o {

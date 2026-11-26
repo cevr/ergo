@@ -11,22 +11,24 @@ let targets = flag.String("target", "", "a target").Repeated().WithAlias("t")
 // AddRequiresName: parsed values without the route name cannot build an Add.
 law AddRequiresName() {
 	let v = try flag.Parse(flag.Set{Name: "empty", Usage: "", Flags: []flag.Flag{}, Args: []flag.ArgSpec{}}, []string{})
-	let build func(flag.Values) routing.Command fails flag.Missing = add
+	let build func(flag.Values) routing.Command fails flag.Missing | flag.NotInSet = add
 	let _ = build(v) catch {
 	case flag.Missing as m:
 		return m.Name == "name"
+	case flag.NotInSet:
+		return false
 	}
 	false
 }
 
-func add(v flag.Values) routing.Command fails flag.Missing {
+func add(v flag.Values) routing.Command fails flag.Missing | flag.NotInSet {
 	let route = match name.Get(v) {
 	case option.Some as n:
 		n.Value
 	case option.None:
 		return flag.Missing{Name: routeName}
 	}
-	routing.Add{Name: route, Note: note.Get(v), Priority: priority.Get(v), Targets: targets.Get(v)}
+	routing.Add{Name: route, Note: try note.Get(v), Priority: try priority.Get(v), Targets: try targets.Get(v)}
 }
 
 let commands = root()
@@ -38,6 +40,6 @@ func root() flag.Root[routing.Command] {
 	flag.Root[routing.Command]{Name: "routecli", Usage: "a typed route planner", Commands: []flag.Command[routing.Command]{flag.Group("route", "route commands", []flag.Command[routing.Command]{listCommand, flag.Group("rule", "rule commands", []flag.Command[routing.Command]{addCommand})})}, Version: option.Some[string]{Value: "routecli v1"}}
 }
 
-func Parse(args []string) routing.Command fails flag.Version | flag.Help | flag.Unknown | flag.NeedsValue | flag.Invalid | flag.Missing | flag.Extra | flag.UnknownCommand {
+func Parse(args []string) routing.Command fails flag.Version | flag.Failure {
 	try flag.ParseRoot(commands, args)
 }

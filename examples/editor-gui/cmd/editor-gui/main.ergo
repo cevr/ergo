@@ -37,6 +37,11 @@ let genSet = flag.Set{Name: "editor-gui gen", Usage: "", Flags: []flag.Flag{seed
 let editSet = flag.Set{Name: "editor-gui edit", Usage: "", Flags: []flag.Flag{}, Args: []flag.ArgSpec{fileArg}}
 let sceneSet = flag.Set{Name: "editor-gui scene", Usage: "", Flags: []flag.Flag{}, Args: []flag.ArgSpec{fileArg}}
 
+func parseGen(args []string) (int, int) fails flag.Failure {
+	let v = try flag.Parse(genSet, args)
+	(try countFlag.Get(v), try seedFlag.Get(v))
+}
+
 // run is editor-gui on args; a window's saves go to store, and its
 // copies and pastes to clip.
 func run(args []string, store edit.Store, clip ui.Clipboard) fails os.Exit needs edit.Store | ui.Clipboard | io.Stdout | io.Stdin {
@@ -46,16 +51,15 @@ func run(args []string, store edit.Store, clip ui.Clipboard) fails os.Exit needs
 	let rest = slices.Slice(args, 1, args.Len())
 	match args[0] {
 	case "gen":
-		let v = flag.Parse(genSet, rest) catch {
+		let (n, seed) = parseGen(rest) catch {
 		case err:
 			try flag.Exit(err, Usage)
 			return
 		}
-		let n = countFlag.Get(v)
 		if n < 0 {
 			return os.Exit{Code: 2, Message: "editor-gui: -n must not be negative\n" + Usage}
 		}
-		with context { rand.Random: rand.Seeded(uint64(seedFlag.Get(v))) } {
+		with context { rand.Random: rand.Seeded(uint64(seed)) } {
 			io.Stdout.Print(edit.Generate(n))
 		}
 	case "edit":

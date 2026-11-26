@@ -35,14 +35,19 @@ let Usage = "usage: kvstore [-store file|memory] [-dir DIR] [-pace default|perce
 // whatever a request allocates.
 let PaceLimit = int64(256 << 20)
 
+func parsePace(args []string) string fails flag.Failure {
+	let v = try flag.Parse(set, args)
+	try paceFlag.Get(v)
+}
+
 // pacing is the provider the -pace flag of args names; an args that does
 // not parse gets Go's own pace, and run reports the error.
 func pacing(args []string) pace.Pacing needs go.Foreign {
-	let v = flag.Parse(set, args) catch {
+	let p = parsePace(args) catch {
 	case _:
 		return pace.Default
 	}
-	match paceFlag.Get(v) {
+	match p {
 	case "percent":
 		pace.NewPercent(400)
 	case "edges":
@@ -55,24 +60,28 @@ func pacing(args []string) pace.Pacing needs go.Foreign {
 // Memory binds the memory store.
 let Memory = context { kv.Store: memory.NewTable() }
 
+func parseStore(args []string) (string, string, []string) fails flag.Failure {
+	let v = try flag.Parse(set, args)
+	(try storeFlag.Get(v), try dirFlag.Get(v), flag.Rest(v))
+}
+
 // run is kvstore on args, with the file system files and writes for the
 // file store. A broken store ends it with status 1.
 func run(args []string, files fs.Files, writes fs.Writes) fails os.Exit needs io.Stdout | io.Stdin | pace.Pacing {
-	let v = flag.Parse(set, args) catch {
+	let (store, dir, command) = parseStore(args) catch {
 	case err:
 		try flag.Exit(err, Usage)
 		return
 	}
-	let command = flag.Rest(v)
 	// A Choice is read as a string, so the match needs a case _ although
 	// the set has two choices (Limits found: a choice is not a union).
-	match storeFlag.Get(v) {
+	match store {
 	case "memory":
 		with Memory {
 			try serve(command)
 		}
 	case _:
-		let log = file.Open(dirFlag.Get(v), files, writes) catch {
+		let log = file.Open(dir, files, writes) catch {
 		case kv.Broken as b:
 			return broken(b)
 		}

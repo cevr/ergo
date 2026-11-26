@@ -24,9 +24,14 @@ let set = flag.Set{Name: "scoped-engine", Usage: "", Flags: []flag.Flag{statsFla
 
 let usage = "usage: scoped-engine [-stats] < script"
 
+func parseStats(args []string) bool fails flag.Failure {
+	let v = try flag.Parse(set, args)
+	try statsFlag.Get(v)
+}
+
 func main() fails os.Exit needs io.Console | os.Ambient {
-	let v = with context { os.Process: os.NewHost() } {
-		flag.Parse(set, os.Process.Args()) catch {
+	let stats = with context { os.Process: os.NewHost() } {
+		parseStats(os.Process.Args()) catch {
 		case err:
 			with context { io.Stdout: io.NewHost(), io.Stderr: io.NewErrors() } {
 				try flag.Exit(err, usage)
@@ -36,7 +41,7 @@ func main() fails os.Exit needs io.Console | os.Ambient {
 	}
 	let clock = time.NewManual(0)
 	let pool = memory.OnClock(clock, script.BootTakes())
-	let status = with context { io.Stdin: io.NewStdin(), time.Scheduler: clock, engine.Engines: pool } { script.Run(clock, pool, statsFlag.Get(v)) }
+	let status = with context { io.Stdin: io.NewStdin(), time.Scheduler: clock, engine.Engines: pool } { script.Run(clock, pool, stats) }
 	if status != 0 {
 		return os.Exit{Code: 1, Message: "scoped-engine: the script did not run"}
 	}

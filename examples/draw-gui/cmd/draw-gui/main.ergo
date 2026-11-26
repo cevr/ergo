@@ -39,6 +39,11 @@ let genSet = flag.Set{Name: "draw-gui gen", Usage: "", Flags: []flag.Flag{seedFl
 let playSet = flag.Set{Name: "draw-gui play", Usage: "", Flags: []flag.Flag{}, Args: []flag.ArgSpec{fileArg}}
 let sceneSet = flag.Set{Name: "draw-gui scene", Usage: "", Flags: []flag.Flag{}, Args: []flag.ArgSpec{fileArg}}
 
+func parseGen(args []string) (int, int) fails flag.Failure {
+	let v = try flag.Parse(genSet, args)
+	(try countFlag.Get(v), try seedFlag.Get(v))
+}
+
 // run is draw-gui on args.
 func run(args []string) fails os.Exit needs canvas.Store | io.Stdout | io.Stdin {
 	if args.Len() == 0 {
@@ -47,16 +52,15 @@ func run(args []string) fails os.Exit needs canvas.Store | io.Stdout | io.Stdin 
 	let rest = slices.Slice(args, 1, args.Len())
 	match args[0] {
 	case "gen":
-		let v = flag.Parse(genSet, rest) catch {
+		let (n, seed) = parseGen(rest) catch {
 		case err:
 			try flag.Exit(err, Usage)
 			return
 		}
-		let n = countFlag.Get(v)
 		if n < 0 {
 			return os.Exit{Code: 2, Message: "draw-gui: -n must not be negative\n" + Usage}
 		}
-		with context { rand.Random: rand.Seeded(uint64(seedFlag.Get(v))) } {
+		with context { rand.Random: rand.Seeded(uint64(seed)) } {
 			io.Stdout.Print(canvas.Generate(n))
 		}
 	case "play":

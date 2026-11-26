@@ -22,15 +22,20 @@ let atFlag = flag.OptionalInt("at", "run on a clock stopped at this Unix `second
 
 let set = flag.Set{Name: "respd", Usage: "", Flags: []flag.Flag{atFlag}, Args: []flag.ArgSpec{}}
 
+func parseAt(args []string) option.Option[int] fails flag.Failure {
+	let v = try flag.Parse(set, args)
+	try atFlag.Get(v)
+}
+
 // run is respd on args, on the host's clock unless -at stops one.
 func run(args []string, host time.Host) fails os.Exit needs io.Stdout | io.Source {
-	let v = flag.Parse(set, args) catch {
+	let atOpt = parseAt(args) catch {
 	case err:
 		try flag.Exit(err, "usage: respd [-at SECOND] < REQUESTS")
 		return
 	}
 	let engine = memory.NewEngine()
-	match atFlag.Get(v) {
+	match atOpt {
 	case option.Some[int] as at:
 		with context { time.Clock: time.NewManual(int64(at.Value)), store.Engine: engine, store.Leases: engine } {
 			try serve()

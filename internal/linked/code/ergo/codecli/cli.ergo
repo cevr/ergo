@@ -38,7 +38,7 @@ func commandSymbols() flag.Command[Request] {
 	let f5 = flag.OptionalInt("limit", "q.Limit (option.Option[int])")
 	let usage = codeapi.Doc(codeapi.SymbolsOp)
 	flag.Command[Request]{Name: "symbols", Usage: usage, Set: flag.Set{Name: "symbols", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		codeapi.SymbolsRequest{Q: code.SymbolQuery{Name: f0.Get(v), Match: f1.Get(v), Kind: f2.Get(v), Package: f3.Get(v), Offset: f4.Get(v), Limit: f5.Get(v)}}
+		codeapi.SymbolsRequest{Q: code.SymbolQuery{Name: try f0.Get(v), Match: try f1.Get(v), Kind: try f2.Get(v), Package: try f3.Get(v), Offset: try f4.Get(v), Limit: try f5.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -58,7 +58,7 @@ func commandReferences() flag.Command[Request] {
 	let f3 = flag.OptionalInt("limit", "q.Limit (option.Option[int])")
 	let usage = codeapi.Doc(codeapi.ReferencesOp)
 	flag.Command[Request]{Name: "references", Usage: usage, Set: flag.Set{Name: "references", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		codeapi.ReferencesRequest{Q: code.RefQuery{Of: f0.Get(v), Kinds: f1.Get(v), Offset: f2.Get(v), Limit: f3.Get(v)}}
+		codeapi.ReferencesRequest{Q: code.RefQuery{Of: try f0.Get(v), Kinds: try f1.Get(v), Offset: try f2.Get(v), Limit: try f3.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -70,7 +70,7 @@ func commandCalls() flag.Command[Request] {
 	let f4 = flag.OptionalInt("limit", "q.Limit (option.Option[int])")
 	let usage = codeapi.Doc(codeapi.CallsOp)
 	flag.Command[Request]{Name: "calls", Usage: usage, Set: flag.Set{Name: "calls", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		codeapi.CallsRequest{Q: code.CallQuery{Of: f0.Get(v), Direction: f1.Get(v), Depth: f2.Get(v), Offset: f3.Get(v), Limit: f4.Get(v)}}
+		codeapi.CallsRequest{Q: code.CallQuery{Of: try f0.Get(v), Direction: try f1.Get(v), Depth: try f2.Get(v), Offset: try f3.Get(v), Limit: try f4.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -78,7 +78,7 @@ func commandApi() flag.Command[Request] {
 	let f0 = flag.OptionalString("package", "q.Package (option.Option[string])")
 	let usage = codeapi.Doc(codeapi.ApiOp)
 	flag.Command[Request]{Name: "api", Usage: usage, Set: flag.Set{Name: "api", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		codeapi.ApiRequest{Q: code.ApiQuery{Package: f0.Get(v)}}
+		codeapi.ApiRequest{Q: code.ApiQuery{Package: try f0.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -88,7 +88,7 @@ func commandReach() flag.Command[Request] {
 	let f2 = flag.OptionalInt("limit", "q.Limit (option.Option[int])")
 	let usage = codeapi.Doc(codeapi.ReachOp)
 	flag.Command[Request]{Name: "reach", Usage: usage, Set: flag.Set{Name: "reach", Usage: usage, Flags: []flag.Flag{f0, f1, f2}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		codeapi.ReachRequest{Q: code.ReachQuery{Of: f0.Get(v), Offset: f1.Get(v), Limit: f2.Get(v)}}
+		codeapi.ReachRequest{Q: code.ReachQuery{Of: try f0.Get(v), Offset: try f1.Get(v), Limit: try f2.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 

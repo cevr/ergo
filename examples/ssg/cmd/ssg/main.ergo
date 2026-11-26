@@ -21,20 +21,25 @@ let printFlag = flag.Bool("print", false, "print each page instead of writing it
 let siteArg = flag.Arg("site", "the folder that holds content/ and templates/")
 let set = flag.Set{Name: "ssg", Usage: "", Flags: []flag.Flag{outFlag, printFlag}, Args: []flag.ArgSpec{siteArg}}
 
-// run is ssg on args. Every failure of the build is caught by name, with
-// no case _, and ends the program with status 1 and one line that names
-// the file and the line.
-func run(args []string) fails os.Exit needs io.Stdout | fs.Files | fs.Writes {
-	let v = flag.Parse(set, args) catch {
-	case err:
-		try flag.Exit(err, flag.UsageText(set))
-		return
-	}
+func parseArgs(args []string) (string, bool, string) fails flag.Failure {
+	let v = try flag.Parse(set, args)
 	let root = match siteArg.Get(v) {
 	case option.Some[string] as s:
 		s.Value
 	case option.None:
 		"."
+	}
+	(root, try printFlag.Get(v), try outFlag.Get(v))
+}
+
+// run is ssg on args. Every failure of the build is caught by name, with
+// no case _, and ends the program with status 1 and one line that names
+// the file and the line.
+func run(args []string) fails os.Exit needs io.Stdout | fs.Files | fs.Writes {
+	let (root, printOut, outDir) = parseArgs(args) catch {
+	case err:
+		try flag.Exit(err, flag.UsageText(set))
+		return
 	}
 	let src = files.Read(root) catch {
 	case site.Unreadable as u:
@@ -62,14 +67,14 @@ func run(args []string) fails os.Exit needs io.Stdout | fs.Files | fs.Writes {
 	case site.IncludeCycle as c:
 		return failed("include cycle: " + strings.Join(c.Chain, " > "))
 	}
-	if printFlag.Get(v) {
+	if printOut {
 		for o in outputs {
 			io.Stdout.Println("== " + o.Path)
 			io.Stdout.Println(o.Text)
 		}
 		return
 	}
-	let wrote = files.Write(outFlag.Get(v), outputs) catch {
+	let wrote = files.Write(outDir, outputs) catch {
 	case files.Unwritable as u:
 		return failed("cannot write \(u.Path): \(u.Reason)")
 	}

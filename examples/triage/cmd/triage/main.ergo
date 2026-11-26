@@ -67,19 +67,23 @@ func report(entries []entry.Entry) string {
 	b.String()
 }
 
+func parseArgs(args []string) (int, string) fails flag.Failure {
+	let v = try flag.Parse(set, args)
+	(try genFlag.Get(v), try byFlag.Get(v))
+}
+
 func run(args []string) fails os.Exit needs io.Stdout | io.Stdin {
-	let v = flag.Parse(set, args) catch {
+	let (n, by) = parseArgs(args) catch {
 	case err:
 		try flag.Exit(err, flag.UsageText(set))
 		return
 	}
-	let n = genFlag.Get(v)
 	if n >= 0 {
 		io.Stdout.Print(entry.Generate(n))
 		return
 	}
 	let entries = try read()
-	match byFlag.Get(v) {
+	match by {
 	case "host":
 		io.Stdout.Print(report(slices.SortBy(entries, entry.ByHost)))
 	case "count":

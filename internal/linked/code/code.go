@@ -33756,9 +33756,15 @@ func flag__Describe(f flag__Failure) string {
 			v_7 := ergo.StringsJoin(c.Known, ", ")
 			return (t_1 + v_7)
 		}
+	case flag__Ambiguous:
+		a := v
+		return ("flag: a flag spelling is declared twice: " + a.Spelling)
+	case flag__NotInSet:
+		n_1 := v
+		return (("flag -" + n_1.Name) + " is not a flag of the parsed set")
 	default:
 		_ = v
-		panic("ergo: defect: no case of the match at std/flag/flag.ergo:774:2 matched")
+		panic("ergo: defect: no case of the match at std/flag/flag.ergo:877:2 matched")
 	}
 }
 
@@ -33812,6 +33818,22 @@ type flag__UnknownCommand struct {
 
 func (e flag__UnknownCommand) Error() string {
 	return "UnknownCommand" + ergo__textflag__UnknownCommand(e)
+}
+
+type flag__Ambiguous struct {
+	Spelling string
+}
+
+func (e flag__Ambiguous) Error() string {
+	return "Ambiguous" + ergo__textflag__Ambiguous(e)
+}
+
+type flag__NotInSet struct {
+	Name string
+}
+
+func (e flag__NotInSet) Error() string {
+	return "NotInSet" + ergo__textflag__NotInSet(e)
 }
 
 type flag__Failure = error
@@ -35039,6 +35061,8 @@ func ergo__Cloneslot(v flag__slot) flag__slot {
 }
 
 func (s flag__Set) Parse(args []string) (flag__Values, error) {
+	var err error
+	_ = err
 	{
 		var flags []flag__Flag = s.Flags
 		v := flag__doubled(flags)
@@ -35046,12 +35070,20 @@ func (s flag__Set) Parse(args []string) (flag__Values, error) {
 		switch s_1.tag {
 		case 0:
 			d := s_1.as0()
-			panic(ergo.UnreachableAt(("flag: a flag spelling is declared twice: " + d.Value), "std/flag/parse.ergo:273:3"))
+			err = flag__Ambiguous{Spelling: d.Value}
+			goto fail
 		case 1:
 		default:
-			panic("ergo: defect: no case of the match at std/flag/parse.ergo:271:2 matched")
+			panic("ergo: defect: no case of the match at std/flag/parse.ergo:276:2 matched")
 		}
 	}
+	goto past
+fail:
+	if err != nil {
+		return *new(flag__Values), err
+	}
+past:
+	;
 	v_1 := flag__mayAskHelp(args)
 	b := v_1
 	if b {
@@ -35159,8 +35191,8 @@ func (s flag__Set) Parse(args []string) (flag__Values, error) {
 		v_30 := flag__isSwitch(f)
 		if v_30 {
 			if hasValue {
-				v_31, err := strconv__ParseBool(given)
-				if err != nil {
+				v_31, err_1 := strconv__ParseBool(given)
+				if err_1 != nil {
 					return *new(flag__Values), flag__Invalid{Name: name, Text: given, Reason: "parse error"}
 				}
 				v_29.b = v_31
@@ -35177,9 +35209,9 @@ func (s flag__Set) Parse(args []string) (flag__Values, error) {
 				given = args[i]
 				i += int(1)
 			}
-			v_33, err_1 := flag__read(f, name, given)
-			if err_1 != nil {
-				return *new(flag__Values), err_1
+			v_33, err_2 := flag__read(f, name, given)
+			if err_2 != nil {
+				return *new(flag__Values), err_2
 			}
 			v_29 = v_33
 		}
@@ -35325,6 +35357,14 @@ func ergo__textflag__Extra(v flag__Extra) string {
 
 func ergo__textflag__UnknownCommand(v flag__UnknownCommand) string {
 	return "{" + "Name:" + v.Name + " Known:" + ergo__textList_4(v.Known) + " Group:" + ergo__textList_4(v.Group) + "}"
+}
+
+func ergo__textflag__Ambiguous(v flag__Ambiguous) string {
+	return "{" + "Spelling:" + v.Spelling + "}"
+}
+
+func ergo__textflag__NotInSet(v flag__NotInSet) string {
+	return "{" + "Name:" + v.Name + "}"
 }
 
 func json__EncodeMono_i3933687382(env *ergo__Env, wT struct {
@@ -36140,7 +36180,7 @@ func flag__read(f flag__Flag, name string, given string) (flag__item, error) {
 		return flag__item{text: given, n: int(0), b: false, d: time.Duration(0)}, nil
 	default:
 		_ = v
-		panic("ergo: defect: no case of the match at std/flag/parse.ergo:221:2 matched")
+		panic("ergo: defect: no case of the match at std/flag/parse.ergo:226:2 matched")
 	}
 }
 
@@ -36209,7 +36249,7 @@ func flag__nameOf(f flag__Flag) string {
 		return c_1.base.name
 	default:
 		_ = v
-		panic("ergo: defect: no case of the match at std/flag/flag.ergo:545:2 matched")
+		panic("ergo: defect: no case of the match at std/flag/flag.ergo:621:2 matched")
 	}
 }
 
@@ -36240,24 +36280,30 @@ func flag__Int(name string, def int, usage string) flag__IntFlag {
 	return flag__IntFlag{name: name, def: def, usage: usage, required: false, alias: ""}
 }
 
-func (f flag__OptionalStringFlag) Get(v flag__Values) option__Option[string] {
+func (f flag__OptionalStringFlag) Get(v flag__Values) (option__Option[string], error) {
 	t := v.slots
-	v_1 := flag__heldFlag(f, v)
+	v_1, err := flag__heldFlag(f, v)
+	if err != nil {
+		return *new(option__Option[string]), err
+	}
 	var s flag__slot = t[v_1]
 	if s.given == int(0) {
-		return (option__Option[string]{tag: 1})
+		return (option__Option[string]{tag: 1}), nil
 	}
-	return (option__Option[string]{}).of0(option__Some[string]{Value: s.last.text})
+	return (option__Option[string]{}).of0(option__Some[string]{Value: s.last.text}), nil
 }
 
-func (f flag__OptionalIntFlag) Get(v flag__Values) option__Option[int] {
+func (f flag__OptionalIntFlag) Get(v flag__Values) (option__Option[int], error) {
 	t := v.slots
-	v_1 := flag__heldFlag(f, v)
+	v_1, err := flag__heldFlag(f, v)
+	if err != nil {
+		return *new(option__Option[int]), err
+	}
 	var s flag__slot = t[v_1]
 	if s.given == int(0) {
-		return (option__Option[int]{tag: 1})
+		return (option__Option[int]{tag: 1}), nil
 	}
-	return (option__Option[int]{}).of0(option__Some[int]{Value: s.last.n})
+	return (option__Option[int]{}).of0(option__Some[int]{Value: s.last.n}), nil
 }
 
 func flag__Arg(name string, usage string) flag__ArgSpec {
@@ -36272,25 +36318,41 @@ func (f flag__StringFlag) Repeated() flag__RepeatedStringFlag {
 	return flag__RepeatedStringFlag{base: f}
 }
 
-func (f flag__StringFlag) Get(v flag__Values) string {
+func (f flag__StringFlag) Get(v flag__Values) (string, error) {
 	t := v.slots
-	v_1 := (f).held(v)
+	v_1, err := (f).held(v)
+	if err != nil {
+		return "", err
+	}
 	var s flag__slot = t[v_1]
 	if s.given == int(0) {
-		return f.def
+		return f.def, nil
 	} else {
-		return s.last.text
+		return s.last.text, nil
 	}
 }
 
-func (f flag__RepeatedStringFlag) Get(v flag__Values) []string {
+func (f flag__RepeatedStringFlag) Get(v flag__Values) ([]string, error) {
 	var v_1 []flag__item
+	var err error
+	_ = err
 	{
 		var f_1 flag__Flag = f
 		t := v.slots
-		v_2 := flag__heldFlag(f_1, v)
+		v_2, err_1 := flag__heldFlag(f_1, v)
+		if err_1 != nil {
+			err = err_1
+			goto fail
+		}
 		v_1 = t[v_2].all
 	}
+	goto past
+fail:
+	if err != nil {
+		return *new([]string), err
+	}
+past:
+	;
 	v_3 := len(v_1)
 	var v_4 []string
 	{
@@ -36303,7 +36365,7 @@ func (f flag__RepeatedStringFlag) Get(v flag__Values) []string {
 		var x flag__item = v_6
 		v_4 = ergo__Append[string](v_4, x.text)
 	}
-	return v_4
+	return v_4, nil
 }
 
 func flag__parseLevel[C any](env *ergo__Env, name string, usage string, groups []string, commands []flag__Command[C], args []string) (C, error) {
@@ -36385,47 +36447,70 @@ func flag__parseLevel[C any](env *ergo__Env, name string, usage string, groups [
 			}
 			return v_17, nil
 		}
+		var err_4 error
+		_ = err_4
+		{
+			var flags []flag__Flag = leaf.Set.Flags
+			v_18 := flag__doubled(flags)
+			s_1 := v_18
+			switch s_1.tag {
+			case 0:
+				d := s_1.as0()
+				err_4 = flag__Ambiguous{Spelling: d.Value}
+				goto fail
+			case 1:
+			default:
+				panic("ergo: defect: no case of the match at std/flag/parse.ergo:276:2 matched")
+			}
+		}
+		goto past
+	fail:
+		if err_4 != nil {
+			return *new(C), err_4
+		}
+	past:
+		;
 		u_1 := leaf.Set
 		u_1.Name = name
-		v_18 := (u_1).helpAsked(args)
-		if v_18 {
-			v_19 := flag__CommandUsage[C](name, usage, commands)
-			return *new(C), flag__Help{Text: v_19}
+		v_19 := (u_1).helpAsked(args)
+		if v_19 {
+			v_20 := flag__CommandUsage[C](name, usage, commands)
+			return *new(C), flag__Help{Text: v_20}
 		}
-		v_20 := len(args)
-		b_1 := (v_20 == int(0))
+		v_21 := len(args)
+		b_1 := (v_21 == int(0))
 		if !b_1 {
-			v_21 := strings__HasPrefix(first, "-")
-			b_1 = v_21
+			v_22 := strings__HasPrefix(first, "-")
+			b_1 = v_22
 		}
 		b := b_1
 		if !b {
-			v_22 := len(leaf.Set.Args)
-			b = (v_22 > int(0))
+			v_23 := len(leaf.Set.Args)
+			b = (v_23 > int(0))
 		}
 		if b {
 			u_2 := leaf.Set
 			u_2.Name = name
-			v_23, err_4 := (u_2).Parse(args)
-			if err_4 != nil {
-				return *new(C), err_4
-			}
-			v_24, err_5 := leaf.Build(env, v_23)
+			v_24, err_5 := (u_2).Parse(args)
 			if err_5 != nil {
 				return *new(C), err_5
 			}
-			return v_24, nil
+			v_25, err_6 := leaf.Build(env, v_24)
+			if err_6 != nil {
+				return *new(C), err_6
+			}
+			return v_25, nil
 		}
 	case 1:
-		v_25 := (flag__Set{Name: name, Usage: usage, Flags: []flag__Flag{}, Args: []flag__ArgSpec{}}).helpAsked(args)
-		if v_25 {
-			v_26 := flag__CommandUsage[C](name, usage, commands)
-			return *new(C), flag__Help{Text: v_26}
+		v_26 := (flag__Set{Name: name, Usage: usage, Flags: []flag__Flag{}, Args: []flag__ArgSpec{}}).helpAsked(args)
+		if v_26 {
+			v_27 := flag__CommandUsage[C](name, usage, commands)
+			return *new(C), flag__Help{Text: v_27}
 		}
 	}
 	t_3 := first
-	v_27 := flag__commandNames[C](commands)
-	return *new(C), flag__UnknownCommand{Name: t_3, Known: v_27, Group: groups}
+	v_28 := flag__commandNames[C](commands)
+	return *new(C), flag__UnknownCommand{Name: t_3, Known: v_28, Group: groups}
 }
 
 func flag__parseLevelMono_i93032418(env *ergo__Env, name string, usage string, groups []string, commands []flag__Command[codetool_scodeapi__Request], args []string) (codetool_scodeapi__Request, error) {
@@ -36507,47 +36592,70 @@ func flag__parseLevelMono_i93032418(env *ergo__Env, name string, usage string, g
 			}
 			return v_17, nil
 		}
+		var err_4 error
+		_ = err_4
+		{
+			var flags []flag__Flag = leaf.Set.Flags
+			v_18 := flag__doubled(flags)
+			s_1 := v_18
+			switch s_1.tag {
+			case 0:
+				d := s_1.as0()
+				err_4 = flag__Ambiguous{Spelling: d.Value}
+				goto fail
+			case 1:
+			default:
+				panic("ergo: defect: no case of the match at std/flag/parse.ergo:276:2 matched")
+			}
+		}
+		goto past
+	fail:
+		if err_4 != nil {
+			return *new(codetool_scodeapi__Request), err_4
+		}
+	past:
+		;
 		u_1 := leaf.Set
 		u_1.Name = name
-		v_18 := (u_1).helpAsked(args)
-		if v_18 {
-			v_19 := flag__CommandUsageMono_i93032418(name, usage, commands)
-			return *new(codetool_scodeapi__Request), flag__Help{Text: v_19}
+		v_19 := (u_1).helpAsked(args)
+		if v_19 {
+			v_20 := flag__CommandUsageMono_i93032418(name, usage, commands)
+			return *new(codetool_scodeapi__Request), flag__Help{Text: v_20}
 		}
-		v_20 := len(args)
-		b_1 := (v_20 == int(0))
+		v_21 := len(args)
+		b_1 := (v_21 == int(0))
 		if !b_1 {
-			v_21 := strings__HasPrefix(first, "-")
-			b_1 = v_21
+			v_22 := strings__HasPrefix(first, "-")
+			b_1 = v_22
 		}
 		b := b_1
 		if !b {
-			v_22 := len(leaf.Set.Args)
-			b = (v_22 > int(0))
+			v_23 := len(leaf.Set.Args)
+			b = (v_23 > int(0))
 		}
 		if b {
 			u_2 := leaf.Set
 			u_2.Name = name
-			v_23, err_4 := (u_2).Parse(args)
-			if err_4 != nil {
-				return *new(codetool_scodeapi__Request), err_4
-			}
-			v_24, err_5 := leaf.Build(env, v_23)
+			v_24, err_5 := (u_2).Parse(args)
 			if err_5 != nil {
 				return *new(codetool_scodeapi__Request), err_5
 			}
-			return v_24, nil
+			v_25, err_6 := leaf.Build(env, v_24)
+			if err_6 != nil {
+				return *new(codetool_scodeapi__Request), err_6
+			}
+			return v_25, nil
 		}
 	case 1:
-		v_25 := (flag__Set{Name: name, Usage: usage, Flags: []flag__Flag{}, Args: []flag__ArgSpec{}}).helpAsked(args)
-		if v_25 {
-			v_26 := flag__CommandUsageMono_i93032418(name, usage, commands)
-			return *new(codetool_scodeapi__Request), flag__Help{Text: v_26}
+		v_26 := (flag__Set{Name: name, Usage: usage, Flags: []flag__Flag{}, Args: []flag__ArgSpec{}}).helpAsked(args)
+		if v_26 {
+			v_27 := flag__CommandUsageMono_i93032418(name, usage, commands)
+			return *new(codetool_scodeapi__Request), flag__Help{Text: v_27}
 		}
 	}
 	t_3 := first
-	v_27 := flag__commandNamesMono_i93032418(commands)
-	return *new(codetool_scodeapi__Request), flag__UnknownCommand{Name: t_3, Known: v_27, Group: groups}
+	v_28 := flag__commandNamesMono_i93032418(commands)
+	return *new(codetool_scodeapi__Request), flag__UnknownCommand{Name: t_3, Known: v_28, Group: groups}
 }
 
 type flag__arity struct {
@@ -36974,7 +37082,7 @@ func (c flag__ChoiceFlag) chosen(name string, given string) (flag__item, error) 
 	return *new(flag__item), flag__Invalid{Name: t, Text: t_1, Reason: ("not one of " + v_1)}
 }
 
-func flag__heldFlag(f flag__Flag, v flag__Values) int {
+func flag__heldFlag(f flag__Flag, v flag__Values) (int, error) {
 	v_1 := flag__nameOf(f)
 	v_2 := flag__position(v.set.Flags, v_1)
 	b := (v_2 >= int(0))
@@ -36983,11 +37091,9 @@ func flag__heldFlag(f flag__Flag, v flag__Values) int {
 		b = v_3
 	}
 	if b {
-		return v_2
+		return v_2, nil
 	}
-	v_4 := flag__notInSet(v_1)
-	v_5 := len(v_4)
-	return v_5
+	return 0, flag__NotInSet{Name: v_1}
 }
 
 func (a flag__ArgSpec) Get(v flag__Values) option__Option[string] {
@@ -37005,22 +37111,20 @@ func (a flag__ArgSpec) Get(v flag__Values) option__Option[string] {
 	return (option__Option[string]{tag: 1})
 }
 
-func (f flag__StringFlag) held(v flag__Values) int {
+func (f flag__StringFlag) held(v flag__Values) (int, error) {
 	v_1 := flag__position(v.set.Flags, f.name)
 	if v_1 >= int(0) {
 		switch v_2 := v.set.Flags[v_1].(type) {
 		case flag__StringFlag:
 			g := v_2
 			if g == f {
-				return v_1
+				return v_1, nil
 			}
 		default:
 			_ = v_2
 		}
 	}
-	v_3 := flag__notInSet(f.name)
-	v_4 := len(v_3)
-	return v_4
+	return 0, flag__NotInSet{Name: f.name}
 }
 
 func flag__ownLeaf[C any](commands []flag__Command[C]) option__Option[flag__Command[C]] {
@@ -37465,12 +37569,8 @@ func flag__sameHandle(a flag__Flag, b flag__Flag) bool {
 		}
 	default:
 		_ = v
-		panic("ergo: defect: no case of the match at std/flag/flag.ergo:588:2 matched")
+		panic("ergo: defect: no case of the match at std/flag/flag.ergo:664:2 matched")
 	}
-}
-
-func flag__notInSet(name string) string {
-	panic(ergo.UnreachableAt((("flag -" + name) + " is not a flag of the parsed set"), "std/flag/flag.ergo:679:2"))
 }
 
 func flag__commandHelp[C any](name string, prefix string, commands []flag__Command[C]) string {
@@ -37739,12 +37839,12 @@ var ergoCalls = [...]ergoCall{
 	{Func: 69, Callee: 71, File: 59, Line: 37, Column: 11},
 	{Func: 69, Callee: 71, File: 59, Line: 38, Column: 11},
 	{Func: 69, Callee: 68, File: 59, Line: 39, Column: 14},
-	{Func: 69, Callee: 72, File: 59, Line: 41, Column: 52},
-	{Func: 69, Callee: 72, File: 59, Line: 41, Column: 70},
-	{Func: 69, Callee: 72, File: 59, Line: 41, Column: 87},
-	{Func: 69, Callee: 72, File: 59, Line: 41, Column: 107},
-	{Func: 69, Callee: 73, File: 59, Line: 41, Column: 126},
-	{Func: 69, Callee: 73, File: 59, Line: 41, Column: 144},
+	{Func: 69, Callee: 72, File: 59, Line: 41, Column: 56},
+	{Func: 69, Callee: 72, File: 59, Line: 41, Column: 78},
+	{Func: 69, Callee: 72, File: 59, Line: 41, Column: 99},
+	{Func: 69, Callee: 72, File: 59, Line: 41, Column: 123},
+	{Func: 69, Callee: 73, File: 59, Line: 41, Column: 146},
+	{Func: 69, Callee: 73, File: 59, Line: 41, Column: 168},
 	{Func: 74, Callee: 75, File: 59, Line: 46, Column: 11},
 	{Func: 74, Callee: 68, File: 59, Line: 47, Column: 14},
 	{Func: 74, Callee: 76, File: 59, Line: 49, Column: 12},
@@ -37754,31 +37854,31 @@ var ergoCalls = [...]ergoCall{
 	{Func: 77, Callee: 71, File: 59, Line: 57, Column: 11},
 	{Func: 77, Callee: 71, File: 59, Line: 58, Column: 11},
 	{Func: 77, Callee: 68, File: 59, Line: 59, Column: 14},
-	{Func: 77, Callee: 81, File: 59, Line: 61, Column: 50},
-	{Func: 77, Callee: 82, File: 59, Line: 61, Column: 68},
-	{Func: 77, Callee: 73, File: 59, Line: 61, Column: 87},
-	{Func: 77, Callee: 73, File: 59, Line: 61, Column: 105},
+	{Func: 77, Callee: 81, File: 59, Line: 61, Column: 54},
+	{Func: 77, Callee: 82, File: 59, Line: 61, Column: 76},
+	{Func: 77, Callee: 73, File: 59, Line: 61, Column: 99},
+	{Func: 77, Callee: 73, File: 59, Line: 61, Column: 121},
 	{Func: 83, Callee: 78, File: 59, Line: 66, Column: 11},
 	{Func: 83, Callee: 70, File: 59, Line: 67, Column: 11},
 	{Func: 83, Callee: 71, File: 59, Line: 68, Column: 11},
 	{Func: 83, Callee: 71, File: 59, Line: 69, Column: 11},
 	{Func: 83, Callee: 71, File: 59, Line: 70, Column: 11},
 	{Func: 83, Callee: 68, File: 59, Line: 71, Column: 14},
-	{Func: 83, Callee: 81, File: 59, Line: 73, Column: 46},
-	{Func: 83, Callee: 72, File: 59, Line: 73, Column: 68},
-	{Func: 83, Callee: 73, File: 59, Line: 73, Column: 86},
-	{Func: 83, Callee: 73, File: 59, Line: 73, Column: 105},
-	{Func: 83, Callee: 73, File: 59, Line: 73, Column: 123},
+	{Func: 83, Callee: 81, File: 59, Line: 73, Column: 50},
+	{Func: 83, Callee: 72, File: 59, Line: 73, Column: 76},
+	{Func: 83, Callee: 73, File: 59, Line: 73, Column: 98},
+	{Func: 83, Callee: 73, File: 59, Line: 73, Column: 121},
+	{Func: 83, Callee: 73, File: 59, Line: 73, Column: 143},
 	{Func: 84, Callee: 70, File: 59, Line: 78, Column: 11},
 	{Func: 84, Callee: 68, File: 59, Line: 79, Column: 14},
-	{Func: 84, Callee: 72, File: 59, Line: 81, Column: 48},
+	{Func: 84, Callee: 72, File: 59, Line: 81, Column: 52},
 	{Func: 85, Callee: 78, File: 59, Line: 86, Column: 11},
 	{Func: 85, Callee: 71, File: 59, Line: 87, Column: 11},
 	{Func: 85, Callee: 71, File: 59, Line: 88, Column: 11},
 	{Func: 85, Callee: 68, File: 59, Line: 89, Column: 14},
-	{Func: 85, Callee: 81, File: 59, Line: 91, Column: 47},
-	{Func: 85, Callee: 73, File: 59, Line: 91, Column: 66},
-	{Func: 85, Callee: 73, File: 59, Line: 91, Column: 84},
+	{Func: 85, Callee: 81, File: 59, Line: 91, Column: 51},
+	{Func: 85, Callee: 73, File: 59, Line: 91, Column: 74},
+	{Func: 85, Callee: 73, File: 59, Line: 91, Column: 96},
 	{Func: 86, Callee: 75, File: 59, Line: 96, Column: 11},
 	{Func: 86, Callee: 68, File: 59, Line: 97, Column: 14},
 	{Func: 86, Callee: 76, File: 59, Line: 99, Column: 12},
@@ -41673,30 +41773,54 @@ func codetool_scodecli__commandSymbols() flag__Command[codetool_scodeapi__Reques
 //line codecli/cli.ergo:40:2
 	return flag__Command[codetool_scodeapi__Request]{Name: "symbols", Usage: v_13, Set: flag__Set{Name: "symbols", Usage: v_13, Flags: []flag__Flag{v, v_2, v_4, v_6, v_8, v_10}, Args: []flag__ArgSpec{}}, Build: func(env *ergo__Env, v_14 flag__Values) (codetool_scodeapi__Request, error) {
 //line codecli/cli.ergo:41:3
-//line codecli/cli.ergo:41:52
-		v_15 := (v).Get(v_14)
+//line codecli/cli.ergo:41:56
+		v_15, err := (v).Get(v_14)
 //line codecli/cli.ergo:41:3
-		t := v_15
-//line codecli/cli.ergo:41:70
-		v_16 := (v_2).Get(v_14)
+		if err != nil {
+			/*line codecli/cli.ergo:41:3*/ return *new(codetool_scodeapi__Request), err
+			/*line codecli/cli.ergo:41:3*/
+		}
+		/*line codecli/cli.ergo:41:3*/ t := v_15
+//line codecli/cli.ergo:41:78
+		v_16, err_1 := (v_2).Get(v_14)
 //line codecli/cli.ergo:41:3
-		t_1 := v_16
-//line codecli/cli.ergo:41:87
-		v_17 := (v_4).Get(v_14)
+		if err_1 != nil {
+			/*line codecli/cli.ergo:41:3*/ return *new(codetool_scodeapi__Request), err_1
+			/*line codecli/cli.ergo:41:3*/
+		}
+		/*line codecli/cli.ergo:41:3*/ t_1 := v_16
+//line codecli/cli.ergo:41:99
+		v_17, err_2 := (v_4).Get(v_14)
 //line codecli/cli.ergo:41:3
-		t_2 := v_17
-//line codecli/cli.ergo:41:107
-		v_18 := (v_6).Get(v_14)
+		if err_2 != nil {
+			/*line codecli/cli.ergo:41:3*/ return *new(codetool_scodeapi__Request), err_2
+			/*line codecli/cli.ergo:41:3*/
+		}
+		/*line codecli/cli.ergo:41:3*/ t_2 := v_17
+//line codecli/cli.ergo:41:123
+		v_18, err_3 := (v_6).Get(v_14)
 //line codecli/cli.ergo:41:3
-		t_3 := v_18
-//line codecli/cli.ergo:41:126
-		v_19 := (v_8).Get(v_14)
+		if err_3 != nil {
+			/*line codecli/cli.ergo:41:3*/ return *new(codetool_scodeapi__Request), err_3
+			/*line codecli/cli.ergo:41:3*/
+		}
+		/*line codecli/cli.ergo:41:3*/ t_3 := v_18
+//line codecli/cli.ergo:41:146
+		v_19, err_4 := (v_8).Get(v_14)
 //line codecli/cli.ergo:41:3
-		t_4 := v_19
-//line codecli/cli.ergo:41:144
-		v_20 := (v_10).Get(v_14)
+		if err_4 != nil {
+			/*line codecli/cli.ergo:41:3*/ return *new(codetool_scodeapi__Request), err_4
+			/*line codecli/cli.ergo:41:3*/
+		}
+		/*line codecli/cli.ergo:41:3*/ t_4 := v_19
+//line codecli/cli.ergo:41:168
+		v_20, err_5 := (v_10).Get(v_14)
 //line codecli/cli.ergo:41:3
-		return codetool_scodeapi__SymbolsRequest{Q: code__SymbolQuery{Name: t, Match: t_1, Kind: t_2, Package: t_3, Offset: t_4, Limit: v_20}}, nil
+		if err_5 != nil {
+			/*line codecli/cli.ergo:41:3*/ return *new(codetool_scodeapi__Request), err_5
+			/*line codecli/cli.ergo:41:3*/
+		}
+		/*line codecli/cli.ergo:41:3*/ return codetool_scodeapi__SymbolsRequest{Q: code__SymbolQuery{Name: t, Match: t_1, Kind: t_2, Package: t_3, Offset: t_4, Limit: v_20}}, nil
 		/*line codecli/cli.ergo:41:3*/
 	}, Commands: []flag__Command[codetool_scodeapi__Request]{}}
 	/*line codecli/cli.ergo:41:3*/
@@ -41787,22 +41911,38 @@ func codetool_scodecli__commandReferences() flag__Command[codetool_scodeapi__Req
 //line codecli/cli.ergo:60:2
 	return flag__Command[codetool_scodeapi__Request]{Name: "references", Usage: v_8, Set: flag__Set{Name: "references", Usage: v_8, Flags: []flag__Flag{v, v_2, v_3, v_5}, Args: []flag__ArgSpec{}}, Build: func(env *ergo__Env, v_9 flag__Values) (codetool_scodeapi__Request, error) {
 //line codecli/cli.ergo:61:3
-//line codecli/cli.ergo:61:50
-		v_10 := (v).Get(v_9)
+//line codecli/cli.ergo:61:54
+		v_10, err := (v).Get(v_9)
 //line codecli/cli.ergo:61:3
-		t := v_10
-//line codecli/cli.ergo:61:68
-		v_11 := (v_2).Get(v_9)
+		if err != nil {
+			/*line codecli/cli.ergo:61:3*/ return *new(codetool_scodeapi__Request), err
+			/*line codecli/cli.ergo:61:3*/
+		}
+		/*line codecli/cli.ergo:61:3*/ t := v_10
+//line codecli/cli.ergo:61:76
+		v_11, err_1 := (v_2).Get(v_9)
 //line codecli/cli.ergo:61:3
-		t_1 := v_11
-//line codecli/cli.ergo:61:87
-		v_12 := (v_3).Get(v_9)
+		if err_1 != nil {
+			/*line codecli/cli.ergo:61:3*/ return *new(codetool_scodeapi__Request), err_1
+			/*line codecli/cli.ergo:61:3*/
+		}
+		/*line codecli/cli.ergo:61:3*/ t_1 := v_11
+//line codecli/cli.ergo:61:99
+		v_12, err_2 := (v_3).Get(v_9)
 //line codecli/cli.ergo:61:3
-		t_2 := v_12
-//line codecli/cli.ergo:61:105
-		v_13 := (v_5).Get(v_9)
+		if err_2 != nil {
+			/*line codecli/cli.ergo:61:3*/ return *new(codetool_scodeapi__Request), err_2
+			/*line codecli/cli.ergo:61:3*/
+		}
+		/*line codecli/cli.ergo:61:3*/ t_2 := v_12
+//line codecli/cli.ergo:61:121
+		v_13, err_3 := (v_5).Get(v_9)
 //line codecli/cli.ergo:61:3
-		return codetool_scodeapi__ReferencesRequest{Q: code__RefQuery{Of: t, Kinds: t_1, Offset: t_2, Limit: v_13}}, nil
+		if err_3 != nil {
+			/*line codecli/cli.ergo:61:3*/ return *new(codetool_scodeapi__Request), err_3
+			/*line codecli/cli.ergo:61:3*/
+		}
+		/*line codecli/cli.ergo:61:3*/ return codetool_scodeapi__ReferencesRequest{Q: code__RefQuery{Of: t, Kinds: t_1, Offset: t_2, Limit: v_13}}, nil
 		/*line codecli/cli.ergo:61:3*/
 	}, Commands: []flag__Command[codetool_scodeapi__Request]{}}
 	/*line codecli/cli.ergo:61:3*/
@@ -41872,26 +42012,46 @@ func codetool_scodecli__commandCalls() flag__Command[codetool_scodeapi__Request]
 //line codecli/cli.ergo:72:2
 	return flag__Command[codetool_scodeapi__Request]{Name: "calls", Usage: v_10, Set: flag__Set{Name: "calls", Usage: v_10, Flags: []flag__Flag{v, v_1, v_3, v_5, v_7}, Args: []flag__ArgSpec{}}, Build: func(env *ergo__Env, v_11 flag__Values) (codetool_scodeapi__Request, error) {
 //line codecli/cli.ergo:73:3
-//line codecli/cli.ergo:73:46
-		v_12 := (v).Get(v_11)
+//line codecli/cli.ergo:73:50
+		v_12, err := (v).Get(v_11)
 //line codecli/cli.ergo:73:3
-		t := v_12
-//line codecli/cli.ergo:73:68
-		v_13 := (v_1).Get(v_11)
+		if err != nil {
+			/*line codecli/cli.ergo:73:3*/ return *new(codetool_scodeapi__Request), err
+			/*line codecli/cli.ergo:73:3*/
+		}
+		/*line codecli/cli.ergo:73:3*/ t := v_12
+//line codecli/cli.ergo:73:76
+		v_13, err_1 := (v_1).Get(v_11)
 //line codecli/cli.ergo:73:3
-		t_1 := v_13
-//line codecli/cli.ergo:73:86
-		v_14 := (v_3).Get(v_11)
+		if err_1 != nil {
+			/*line codecli/cli.ergo:73:3*/ return *new(codetool_scodeapi__Request), err_1
+			/*line codecli/cli.ergo:73:3*/
+		}
+		/*line codecli/cli.ergo:73:3*/ t_1 := v_13
+//line codecli/cli.ergo:73:98
+		v_14, err_2 := (v_3).Get(v_11)
 //line codecli/cli.ergo:73:3
-		t_2 := v_14
-//line codecli/cli.ergo:73:105
-		v_15 := (v_5).Get(v_11)
+		if err_2 != nil {
+			/*line codecli/cli.ergo:73:3*/ return *new(codetool_scodeapi__Request), err_2
+			/*line codecli/cli.ergo:73:3*/
+		}
+		/*line codecli/cli.ergo:73:3*/ t_2 := v_14
+//line codecli/cli.ergo:73:121
+		v_15, err_3 := (v_5).Get(v_11)
 //line codecli/cli.ergo:73:3
-		t_3 := v_15
-//line codecli/cli.ergo:73:123
-		v_16 := (v_7).Get(v_11)
+		if err_3 != nil {
+			/*line codecli/cli.ergo:73:3*/ return *new(codetool_scodeapi__Request), err_3
+			/*line codecli/cli.ergo:73:3*/
+		}
+		/*line codecli/cli.ergo:73:3*/ t_3 := v_15
+//line codecli/cli.ergo:73:143
+		v_16, err_4 := (v_7).Get(v_11)
 //line codecli/cli.ergo:73:3
-		return codetool_scodeapi__CallsRequest{Q: code__CallQuery{Of: t, Direction: t_1, Depth: t_2, Offset: t_3, Limit: v_16}}, nil
+		if err_4 != nil {
+			/*line codecli/cli.ergo:73:3*/ return *new(codetool_scodeapi__Request), err_4
+			/*line codecli/cli.ergo:73:3*/
+		}
+		/*line codecli/cli.ergo:73:3*/ return codetool_scodeapi__CallsRequest{Q: code__CallQuery{Of: t, Direction: t_1, Depth: t_2, Offset: t_3, Limit: v_16}}, nil
 		/*line codecli/cli.ergo:73:3*/
 	}, Commands: []flag__Command[codetool_scodeapi__Request]{}}
 	/*line codecli/cli.ergo:73:3*/
@@ -41927,10 +42087,14 @@ func codetool_scodecli__commandApi() flag__Command[codetool_scodeapi__Request] {
 //line codecli/cli.ergo:80:2
 	return flag__Command[codetool_scodeapi__Request]{Name: "api", Usage: v_3, Set: flag__Set{Name: "api", Usage: v_3, Flags: []flag__Flag{v}, Args: []flag__ArgSpec{}}, Build: func(env *ergo__Env, v_4 flag__Values) (codetool_scodeapi__Request, error) {
 //line codecli/cli.ergo:81:3
-//line codecli/cli.ergo:81:48
-		v_5 := (v).Get(v_4)
+//line codecli/cli.ergo:81:52
+		v_5, err := (v).Get(v_4)
 //line codecli/cli.ergo:81:3
-		return codetool_scodeapi__ApiRequest{Q: code__ApiQuery{Package: v_5}}, nil
+		if err != nil {
+			/*line codecli/cli.ergo:81:3*/ return *new(codetool_scodeapi__Request), err
+			/*line codecli/cli.ergo:81:3*/
+		}
+		/*line codecli/cli.ergo:81:3*/ return codetool_scodeapi__ApiRequest{Q: code__ApiQuery{Package: v_5}}, nil
 		/*line codecli/cli.ergo:81:3*/
 	}, Commands: []flag__Command[codetool_scodeapi__Request]{}}
 	/*line codecli/cli.ergo:81:3*/
@@ -41980,18 +42144,30 @@ func codetool_scodecli__commandReach() flag__Command[codetool_scodeapi__Request]
 //line codecli/cli.ergo:90:2
 	return flag__Command[codetool_scodeapi__Request]{Name: "reach", Usage: v_6, Set: flag__Set{Name: "reach", Usage: v_6, Flags: []flag__Flag{v, v_1, v_3}, Args: []flag__ArgSpec{}}, Build: func(env *ergo__Env, v_7 flag__Values) (codetool_scodeapi__Request, error) {
 //line codecli/cli.ergo:91:3
-//line codecli/cli.ergo:91:47
-		v_8 := (v).Get(v_7)
+//line codecli/cli.ergo:91:51
+		v_8, err := (v).Get(v_7)
 //line codecli/cli.ergo:91:3
-		t := v_8
-//line codecli/cli.ergo:91:66
-		v_9 := (v_1).Get(v_7)
+		if err != nil {
+			/*line codecli/cli.ergo:91:3*/ return *new(codetool_scodeapi__Request), err
+			/*line codecli/cli.ergo:91:3*/
+		}
+		/*line codecli/cli.ergo:91:3*/ t := v_8
+//line codecli/cli.ergo:91:74
+		v_9, err_1 := (v_1).Get(v_7)
 //line codecli/cli.ergo:91:3
-		t_1 := v_9
-//line codecli/cli.ergo:91:84
-		v_10 := (v_3).Get(v_7)
+		if err_1 != nil {
+			/*line codecli/cli.ergo:91:3*/ return *new(codetool_scodeapi__Request), err_1
+			/*line codecli/cli.ergo:91:3*/
+		}
+		/*line codecli/cli.ergo:91:3*/ t_1 := v_9
+//line codecli/cli.ergo:91:96
+		v_10, err_2 := (v_3).Get(v_7)
 //line codecli/cli.ergo:91:3
-		return codetool_scodeapi__ReachRequest{Q: code__ReachQuery{Of: t, Offset: t_1, Limit: v_10}}, nil
+		if err_2 != nil {
+			/*line codecli/cli.ergo:91:3*/ return *new(codetool_scodeapi__Request), err_2
+			/*line codecli/cli.ergo:91:3*/
+		}
+		/*line codecli/cli.ergo:91:3*/ return codetool_scodeapi__ReachRequest{Q: code__ReachQuery{Of: t, Offset: t_1, Limit: v_10}}, nil
 		/*line codecli/cli.ergo:91:3*/
 	}, Commands: []flag__Command[codetool_scodeapi__Request]{}}
 	/*line codecli/cli.ergo:91:3*/

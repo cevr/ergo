@@ -29,16 +29,35 @@ func Rack(stock int) []forge.Slot {
 	[]forge.Slot{forge.Slot{Name: "A1", Item: "sword", Cost: 125, Count: stock}, forge.Slot{Name: "A2", Item: "shield", Cost: 100, Count: stock}, forge.Slot{Name: "B1", Item: "arrows", Cost: 75, Count: stock}}
 }
 
-// read is the options of args, None after help, or the end of the
-// program: help prints the usage, and any other failure exits 2 with it.
-func read(args []string) option.Option[Options] fails os.Exit needs io.Stdout {
+func parseOptions(args []string) option.Option[Options] fails os.Exit needs io.Stdout {
 	let set = Set()
 	let v = flag.Parse(set, args) catch {
 	case err:
 		try flag.Exit(err, flag.UsageText(set))
 		return option.None
 	}
-	let o = Options{Brief: Brief.Get(v), Stock: Stock.Get(v)}
+	let brief = Brief.Get(v) catch {
+	case err:
+		try flag.Exit(err, flag.UsageText(set))
+		return option.None
+	}
+	let stock = Stock.Get(v) catch {
+	case err:
+		try flag.Exit(err, flag.UsageText(set))
+		return option.None
+	}
+	option.Some[Options]{Value: Options{Brief: brief, Stock: stock}}
+}
+
+// read is the options of args, None after help, or the end of the
+// program: help prints the usage, and any other failure exits 2 with it.
+func read(args []string) option.Option[Options] fails os.Exit needs io.Stdout {
+	let o = match try parseOptions(args) {
+	case option.Some[Options] as s:
+		s.Value
+	case option.None:
+		return option.None
+	}
 	if o.Stock < 0 {
 		return os.Exit{Code: 2, Message: "forge: a stock of \(o.Stock) is less than none"}
 	}

@@ -182,6 +182,11 @@ func call(r Remote) fails os.Exit needs os.Ambient | io.Console {
 	try api.Exit(with context { pipeline.Pipeline: client } { pipelinecli.Run(r.Command, pipelinecli.Defaults()) })
 }
 
+func parseFail(args []string) []string fails flag.Failure {
+	let v = try flag.Parse(set, args)
+	try failFlag.Get(v)
+}
+
 func main() fails os.Exit needs os.Ambient | io.Console {
 	let args = with context { os.Process: os.NewHost() } { os.Process.Args() }
 	match remoteOf(args) {
@@ -190,14 +195,14 @@ func main() fails os.Exit needs os.Ambient | io.Console {
 		return
 	case option.None:
 	}
-	let v = with context { io.Stdout: io.NewHost(), io.Stderr: io.NewErrors() } {
-		flag.Parse(set, args) catch {
+	let failsList = with context { io.Stdout: io.NewHost(), io.Stderr: io.NewErrors() } {
+		parseFail(args) catch {
 		case err:
 			try flag.Exit(err, flag.UsageText(set))
 			return
 		}
 	}
-	let table = try failing(failFlag.Get(v))
+	let table = try failing(failsList)
 	let mut lines = []string{}
 	with context { io.Stdin: io.NewStdin() } {
 		for line in io.Stdin.Lines() {

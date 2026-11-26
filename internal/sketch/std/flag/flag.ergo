@@ -149,38 +149,38 @@ func OptionalArg(name string, usage string) ArgSpec { ArgSpec{name: name, usage:
 // stands last.
 func Remaining(name string, usage string) ArgSpec { ArgSpec{name: name, usage: usage, arity: many} }
 
-// Get is the value of f: the last one given, or its default. A handle
-// that is not a flag of v's set is a defect.
-func Get(f StringFlag, v Values) string {
-	let s = v.slots[f.held(v)]
+// Get is the value of f: the last one given, or its default. Fails
+// NotInSet when f is not a flag of v's set.
+func Get(f StringFlag, v Values) string fails NotInSet {
+	let s = v.slots[try f.held(v)]
 	if s.given == 0 { f.def } else { s.last.text }
 }
 
-// Get is the value of f: the last one given, or its default. A handle
-// that is not a flag of v's set is a defect.
-func Get(f IntFlag, v Values) int {
-	let s = v.slots[f.held(v)]
+// Get is the value of f: the last one given, or its default. Fails
+// NotInSet when f is not a flag of v's set.
+func Get(f IntFlag, v Values) int fails NotInSet {
+	let s = v.slots[try f.held(v)]
 	if s.given == 0 { f.def } else { s.last.n }
 }
 
-// Get is the value of f: the last one given, or its default. A handle
-// that is not a flag of v's set is a defect.
-func Get(f BoolFlag, v Values) bool {
-	let s = v.slots[f.held(v)]
+// Get is the value of f: the last one given, or its default. Fails
+// NotInSet when f is not a flag of v's set.
+func Get(f BoolFlag, v Values) bool fails NotInSet {
+	let s = v.slots[try f.held(v)]
 	if s.given == 0 { f.def } else { s.last.b }
 }
 
-// Get is the value of f: the last one given, or its default. A handle
-// that is not a flag of v's set is a defect.
-func Get(f ChoiceFlag, v Values) string {
-	let s = v.slots[f.held(v)]
+// Get is the value of f: the last one given, or its default. Fails
+// NotInSet when f is not a flag of v's set.
+func Get(f ChoiceFlag, v Values) string fails NotInSet {
+	let s = v.slots[try f.held(v)]
 	if s.given == 0 { f.def } else { s.last.text }
 }
 
-// Get is the value of f: the last one given, or its default. A handle
-// that is not a flag of v's set is a defect.
-func Get(f DurationFlag, v Values) duration {
-	let s = v.slots[f.held(v)]
+// Get is the value of f: the last one given, or its default. Fails
+// NotInSet when f is not a flag of v's set.
+func Get(f DurationFlag, v Values) duration fails NotInSet {
+	let s = v.slots[try f.held(v)]
 	if s.given == 0 { f.def } else { s.last.d }
 }
 
@@ -255,9 +255,9 @@ func spellings(f Flag) (string, string) {
 
 // held is the position in v's set of f: the set's flag of f's name is f,
 // of the same kind with the same default. A handle of another set, or of
-// another kind under the name of one of the set's flags, is a defect. One
-// function per kind, so f is compared as it is, never boxed as a Flag.
-func held(f StringFlag, v Values) int {
+// another kind under the name of one of the set's flags, fails NotInSet.
+// One function per kind, so f is compared as it is, never boxed as a Flag.
+func held(f StringFlag, v Values) int fails NotInSet {
 	let i = position(v.set.Flags, f.name)
 	if i >= 0 {
 		match v.set.Flags[i] {
@@ -266,10 +266,10 @@ func held(f StringFlag, v Values) int {
 		case _:
 		}
 	}
-	notInSet(f.name).Len()
+	return NotInSet{Name: f.name}
 }
 
-func held(f IntFlag, v Values) int {
+func held(f IntFlag, v Values) int fails NotInSet {
 	let i = position(v.set.Flags, f.name)
 	if i >= 0 {
 		match v.set.Flags[i] {
@@ -278,10 +278,10 @@ func held(f IntFlag, v Values) int {
 		case _:
 		}
 	}
-	notInSet(f.name).Len()
+	return NotInSet{Name: f.name}
 }
 
-func held(f BoolFlag, v Values) int {
+func held(f BoolFlag, v Values) int fails NotInSet {
 	let i = position(v.set.Flags, f.name)
 	if i >= 0 {
 		match v.set.Flags[i] {
@@ -290,10 +290,10 @@ func held(f BoolFlag, v Values) int {
 		case _:
 		}
 	}
-	notInSet(f.name).Len()
+	return NotInSet{Name: f.name}
 }
 
-func held(f DurationFlag, v Values) int {
+func held(f DurationFlag, v Values) int fails NotInSet {
 	let i = position(v.set.Flags, f.name)
 	if i >= 0 {
 		match v.set.Flags[i] {
@@ -302,10 +302,10 @@ func held(f DurationFlag, v Values) int {
 		case _:
 		}
 	}
-	notInSet(f.name).Len()
+	return NotInSet{Name: f.name}
 }
 
-func held(f ChoiceFlag, v Values) int {
+func held(f ChoiceFlag, v Values) int fails NotInSet {
 	let i = position(v.set.Flags, f.name)
 	if i >= 0 {
 		match v.set.Flags[i] {
@@ -314,7 +314,7 @@ func held(f ChoiceFlag, v Values) int {
 		case _:
 		}
 	}
-	notInSet(f.name).Len()
+	return NotInSet{Name: f.name}
 }
 
 // sameChoice reports whether x and y are one Choice handle.
@@ -323,13 +323,13 @@ func sameChoice(x ChoiceFlag, y ChoiceFlag) bool {
 }
 
 // heldFlag is held for any handle: the position of f in v's set.
-func heldFlag(f Flag, v Values) int {
+func heldFlag(f Flag, v Values) int fails NotInSet {
 	let name = nameOf(f)
 	let i = position(v.set.Flags, name)
 	if i >= 0 && sameHandle(v.set.Flags[i], f) {
 		return i
 	}
-	notInSet(name).Len()
+	return NotInSet{Name: name}
 }
 
 // Rest is the positional arguments that the Remaining spec took.
@@ -361,8 +361,8 @@ func Declared(v Values) []string {
 // over other sources (std config) takes a flag only when it was typed.
 func GivenFlags(v Values) []Given {
 	let mut out = []Given{}
-	for f in v.set.Flags {
-		let xs = stored(f, v)
+	for i, f in v.set.Flags {
+		let xs = storedAt(f, v.slots[i])
 		if xs.Len() > 0 {
 			let mut texts = []string{}
 			for x in xs {
@@ -379,20 +379,26 @@ func GivenFlags(v Values) []Given {
 // arguments.
 func Render(v Values) []string {
 	let mut out = []string{}
-	for f in v.set.Flags {
+	for i, f in v.set.Flags {
+		let s = v.slots[i]
 		match f {
-		case StringFlag as s:
-			out = out.Append("-" + s.name + "=" + s.Get(v))
-		case IntFlag as n:
-			out = out.Append("-" + n.name + "=" + strconv.Itoa(n.Get(v)))
-		case BoolFlag as b:
-			out = out.Append("-" + b.name + "=" + strconv.FormatBool(b.Get(v)))
-		case ChoiceFlag as c:
-			out = out.Append("-" + c.name + "=" + c.Get(v))
-		case DurationFlag as d:
-			out = out.Append("-" + d.name + "=" + time.DurationText(d.Get(v)))
+		case StringFlag as sf:
+			let val = if s.given == 0 { sf.def } else { s.last.text }
+			out = out.Append("-" + sf.name + "=" + val)
+		case IntFlag as nf:
+			let val = if s.given == 0 { nf.def } else { s.last.n }
+			out = out.Append("-" + nf.name + "=" + strconv.Itoa(val))
+		case BoolFlag as bf:
+			let val = if s.given == 0 { bf.def } else { s.last.b }
+			out = out.Append("-" + bf.name + "=" + strconv.FormatBool(val))
+		case ChoiceFlag as cf:
+			let val = if s.given == 0 { cf.def } else { s.last.text }
+			out = out.Append("-" + cf.name + "=" + val)
+		case DurationFlag as df:
+			let val = if s.given == 0 { df.def } else { s.last.d }
+			out = out.Append("-" + df.name + "=" + time.DurationText(val))
 		case OptionalStringFlag, OptionalIntFlag, RepeatedStringFlag, RepeatedIntFlag, RepeatedBoolFlag, RepeatedDurationFlag, RepeatedChoiceFlag:
-			for x in stored(f, v) {
+			for x in storedAt(f, s) {
 				out = out.Append("-" + nameOf(f) + "=" + shownValue(x))
 			}
 		}
@@ -441,7 +447,31 @@ func lawArgsSet() Set {
 // lawArgsSet: each flag's Get, each argument's Get and Rest. It reads
 // through the handles, not through Render or Equal.
 func sameReads(a Values, b Values) bool {
-	lawText.Get(a) == lawText.Get(b) && lawNumber.Get(a) == lawNumber.Get(b) && lawSwitch.Get(a) == lawSwitch.Get(b) && sameArg(lawFirst.Get(a), lawFirst.Get(b)) && sameArg(lawSecond.Get(a), lawSecond.Get(b)) && sameStrings(Rest(a), Rest(b))
+	let ta = lawText.Get(a) catch {
+	case NotInSet:
+		return false
+	}
+	let tb = lawText.Get(b) catch {
+	case NotInSet:
+		return false
+	}
+	let na = lawNumber.Get(a) catch {
+	case NotInSet:
+		return false
+	}
+	let nb = lawNumber.Get(b) catch {
+	case NotInSet:
+		return false
+	}
+	let ba = lawSwitch.Get(a) catch {
+	case NotInSet:
+		return false
+	}
+	let bb = lawSwitch.Get(b) catch {
+	case NotInSet:
+		return false
+	}
+	ta == tb && na == nb && ba == bb && sameArg(lawFirst.Get(a), lawFirst.Get(b)) && sameArg(lawSecond.Get(a), lawSecond.Get(b)) && sameStrings(Rest(a), Rest(b))
 }
 
 // Equal reports whether a and b have sets with the same flags and
@@ -489,8 +519,14 @@ func sameStrings(x []string, y []string) bool {
 
 // sameValue reports whether a and b hold one value for f.
 func sameStored(f Flag, a Values, b Values) bool {
-	let x = stored(f, a)
-	let y = stored(f, b)
+	let x = stored(f, a) catch {
+	case NotInSet:
+		return false
+	}
+	let y = stored(f, b) catch {
+	case NotInSet:
+		return false
+	}
 	if x.Len() != y.Len() {
 		return false
 	}
@@ -505,15 +541,55 @@ func sameStored(f Flag, a Values, b Values) bool {
 func sameValue(f Flag, a Values, b Values) bool {
 	match f {
 	case StringFlag as s:
-		s.Get(a) == s.Get(b)
+		let av = s.Get(a) catch {
+		case NotInSet:
+			return false
+		}
+		let bv = s.Get(b) catch {
+		case NotInSet:
+			return false
+		}
+		av == bv
 	case IntFlag as n:
-		n.Get(a) == n.Get(b)
+		let av = n.Get(a) catch {
+		case NotInSet:
+			return false
+		}
+		let bv = n.Get(b) catch {
+		case NotInSet:
+			return false
+		}
+		av == bv
 	case BoolFlag as x:
-		x.Get(a) == x.Get(b)
+		let av = x.Get(a) catch {
+		case NotInSet:
+			return false
+		}
+		let bv = x.Get(b) catch {
+		case NotInSet:
+			return false
+		}
+		av == bv
 	case ChoiceFlag as c:
-		c.Get(a) == c.Get(b)
+		let av = c.Get(a) catch {
+		case NotInSet:
+			return false
+		}
+		let bv = c.Get(b) catch {
+		case NotInSet:
+			return false
+		}
+		av == bv
 	case DurationFlag as d:
-		d.Get(a) == d.Get(b)
+		let av = d.Get(a) catch {
+		case NotInSet:
+			return false
+		}
+		let bv = d.Get(b) catch {
+		case NotInSet:
+			return false
+		}
+		av == bv
 	case OptionalStringFlag, OptionalIntFlag, RepeatedStringFlag, RepeatedIntFlag, RepeatedBoolFlag, RepeatedDurationFlag, RepeatedChoiceFlag:
 		sameStored(f, a, b)
 	}
@@ -673,11 +749,38 @@ func sameHandle(a Flag, b Flag) bool {
 	}
 }
 
-// notInSet ends the program with a defect: a handle read from Values of a
-// Set that does not hold it, or holds another kind under its name.
-func notInSet(name string) string {
-	Unreachable("flag -" + name + " is not a flag of the parsed set")
+// NotInSet is a handle read from Values of a Set that does not hold it,
+// or holds another handle kind or default under its name.
+type NotInSet { Name string }
+
+// ForeignHandleFailsNotInSet: reading a handle of another set, kind or
+// default from parsed Values fails NotInSet naming it, whether or not
+// the flag was given.
+law ForeignHandleFailsNotInSet(given bool) {
+	let args = if given { []string{"-s=hi"} } else { []string{} }
+	let v = try Parse(lawSet(), args)
+	let kindBad = Int("s", 7, "").Get(v) catch {
+	case NotInSet as e:
+		if e.Name != "s" { return false }
+		-1
+	}
+	if kindBad != -1 { return false }
+	let setBad = String("other", "x", "").Get(v) catch {
+	case NotInSet as e:
+		if e.Name != "other" { return false }
+		"ok"
+	}
+	if setBad != "ok" { return false }
+	let defaultBad = Bool("b", true, "a switch").Get(v) catch {
+	case NotInSet as e:
+		return e.Name == "b"
+	}
+	let _ = defaultBad
+	false
 }
+
+// Ambiguous is a Set whose Flags declare the same long name or alias twice.
+type Ambiguous { Spelling string }
 
 // The failures of a command line. Each one's text is Describe's.
 
@@ -753,7 +856,7 @@ law UnknownCommandNamesItsGroup(n int, word string) {
 	let _ = ParseCommand("tree", "", treeGroups(depth), args) catch {
 	case UnknownCommand as u:
 		return u.Name == name && sameStrings(u.Group, groups)
-	case Help, Unknown, NeedsValue, Invalid, Missing, Extra:
+	case Help, Unknown, NeedsValue, Invalid, Missing, Extra, Ambiguous, NotInSet:
 		return false
 	}
 	false
@@ -766,8 +869,8 @@ func treeGroups(depth int) []Command[Values] {
 	[]Command[Values]{leaf, Group("group", "a group", treeGroups(depth-1))}
 }
 
-// Failure is every failure of Parse and ParseCommand.
-type Failure = Help | Unknown | NeedsValue | Invalid | Missing | Extra | UnknownCommand
+// Failure is every failure of Parse, ParseCommand, ParseRoot and flag Get.
+type Failure = Help | Unknown | NeedsValue | Invalid | Missing | Extra | UnknownCommand | Ambiguous | NotInSet
 
 // Describe is the text of f, Go's where Go's flag has one.
 func Describe(f Failure) string {
@@ -795,6 +898,10 @@ func Describe(f Failure) string {
 		} else {
 			"unknown command " + strconv.Quote(c.Name) + at + "; commands: " + strings.Join(c.Known, ", ")
 		}
+	case Ambiguous as a:
+		"flag: a flag spelling is declared twice: " + a.Spelling
+	case NotInSet as n:
+		"flag -" + n.Name + " is not a flag of the parsed set"
 	}
 }
 

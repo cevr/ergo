@@ -40,15 +40,20 @@ func Route(r http.Request) http.Response needs pipeline.Pipeline | http.Streamin
 	rpc.Answer(r, "/rpc", pipelinerpc.Handle)
 }
 
+func parseAddr(args []string) string fails flag.Failure {
+	let v = try flag.Parse(set, args)
+	try addrFlag.Get(v)
+}
+
 func main() fails os.Exit needs os.Ambient {
-	let v = with context { os.Process: os.NewHost(), io.Stdout: io.NewHost(), io.Stderr: io.NewErrors() } {
-		flag.Parse(set, os.Process.Args()) catch {
+	let addr = with context { os.Process: os.NewHost(), io.Stdout: io.NewHost(), io.Stderr: io.NewErrors() } {
+		parseAddr(os.Process.Args()) catch {
 		case err:
 			try flag.Exit(err, flag.UsageText(set))
 			return
 		}
 	}
-	let l = http.Listen(addrFlag.Get(v)) catch {
+	let l = http.Listen(addr) catch {
 	case http.ListenFailed as f:
 		return os.Exit{Code: 1, Message: "pipeline-server: cannot listen on \(f.Addr): \(f.Reason)"}
 	}

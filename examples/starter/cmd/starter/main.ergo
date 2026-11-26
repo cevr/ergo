@@ -8,16 +8,21 @@ import starter/plan
 import starter/terminal
 import term
 
+func parsePlan(args []string) option.Option[plan.Plan] fails flag.Failure {
+	let v = try flag.Parse(cli.Set(), args)
+	try cli.FromFlags(v)
+}
+
 func main() fails os.Exit needs os.Ambient | io.Console {
 	let args = with context { os.Process: os.NewHost() } { os.Process.Args() }
-	let v = flag.Parse(cli.Set(), args) catch {
+	let fromFlags = parsePlan(args) catch {
 	case flag.Help as h:
 		io.Console.Println(h.Text)
 		return
 	case err:
 		return os.Exit{Code: 2, Message: flag.Describe(err)}
 	}
-	let p = match cli.FromFlags(v) {
+	let p = match fromFlags {
 	case option.Some[plan.Plan] as given:
 		given.Value
 	case option.None:

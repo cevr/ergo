@@ -27,7 +27,7 @@ func commandWhoami() flag.Command[Request] {
 	let f0 = flag.OptionalString("board", "input.Board (option.Option[string])")
 	let usage = boardapi.Doc(boardapi.WhoamiOp)
 	flag.Command[Request]{Name: "whoami", Usage: usage, Set: flag.Set{Name: "whoami", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.WhoamiRequest{Input: board.WhoamiInput{Board: f0.Get(v)}}
+		boardapi.WhoamiRequest{Input: board.WhoamiInput{Board: try f0.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -43,7 +43,7 @@ func commandChannels() flag.Command[Request] {
 	let f1 = flag.OptionalString("prefix", "input.Prefix (option.Option[string])")
 	let usage = boardapi.Doc(boardapi.ChannelsOp)
 	flag.Command[Request]{Name: "channels", Usage: usage, Set: flag.Set{Name: "channels", Usage: usage, Flags: []flag.Flag{f0, f1}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.ChannelsRequest{Input: board.ChannelsInput{Board: f0.Get(v), Prefix: f1.Get(v)}}
+		boardapi.ChannelsRequest{Input: board.ChannelsInput{Board: try f0.Get(v), Prefix: try f1.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -53,7 +53,7 @@ func commandChannelCreate() flag.Command[Request] {
 	let f2 = flag.Bool("private", false, "input.Private (bool)")
 	let usage = boardapi.Doc(boardapi.ChannelCreateOp)
 	flag.Command[Request]{Name: "channel-create", Usage: usage, Set: flag.Set{Name: "channel-create", Usage: usage, Flags: []flag.Flag{f0, f1, f2}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.ChannelCreateRequest{Input: board.ChannelCreateInput{Board: f0.Get(v), Path: f1.Get(v), Private: f2.Get(v)}}
+		boardapi.ChannelCreateRequest{Input: board.ChannelCreateInput{Board: try f0.Get(v), Path: try f1.Get(v), Private: try f2.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -61,7 +61,7 @@ func commandActors() flag.Command[Request] {
 	let f0 = flag.OptionalString("query", "input.Query (option.Option[string])")
 	let usage = boardapi.Doc(boardapi.ActorsOp)
 	flag.Command[Request]{Name: "actors", Usage: usage, Set: flag.Set{Name: "actors", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.ActorsRequest{Input: board.ActorsInput{Query: f0.Get(v)}}
+		boardapi.ActorsRequest{Input: board.ActorsInput{Query: try f0.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -77,7 +77,7 @@ func commandRead() flag.Command[Request] {
 	let f8 = flag.OptionalInt("limit", "input.Limit (option.Option[int])")
 	let usage = boardapi.Doc(boardapi.ReadOp)
 	flag.Command[Request]{Name: "read", Usage: usage, Set: flag.Set{Name: "read", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5, f6, f7, f8}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.ReadRequest{Input: board.ReadInput{Board: f0.Get(v), Channel: f1.Get(v), ID: f2.Get(v), By: f3.Get(v), Mentions: f4.Get(v), Label: f5.Get(v), Text: f6.Get(v), After: f7.Get(v), Limit: f8.Get(v)}}
+		boardapi.ReadRequest{Input: board.ReadInput{Board: try f0.Get(v), Channel: try f1.Get(v), ID: try f2.Get(v), By: try f3.Get(v), Mentions: try f4.Get(v), Label: try f5.Get(v), Text: try f6.Get(v), After: try f7.Get(v), Limit: try f8.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -88,7 +88,7 @@ func commandSearch() flag.Command[Request] {
 	let f3 = flag.OptionalInt("limit", "input.Limit (option.Option[int])")
 	let usage = boardapi.Doc(boardapi.SearchOp)
 	flag.Command[Request]{Name: "search", Usage: usage, Set: flag.Set{Name: "search", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.SearchRequest{Input: board.SearchInput{Board: f0.Get(v), Query: f1.Get(v), Channel: f2.Get(v), Limit: f3.Get(v)}}
+		boardapi.SearchRequest{Input: board.SearchInput{Board: try f0.Get(v), Query: try f1.Get(v), Channel: try f2.Get(v), Limit: try f3.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -101,7 +101,7 @@ func commandPost() flag.Command[Request] {
 	let f5 = flag.OptionalString("idempotency-key", "input.IdempotencyKey (option.Option[string])")
 	let usage = boardapi.Doc(boardapi.PostOp)
 	flag.Command[Request]{Name: "post", Usage: usage, Set: flag.Set{Name: "post", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.PostRequest{Input: board.PostInput{Board: f0.Get(v), Channel: f1.Get(v), Text: f2.Get(v), Labels: f3.Get(v), NoSync: f4.Get(v), IdempotencyKey: f5.Get(v)}}
+		boardapi.PostRequest{Input: board.PostInput{Board: try f0.Get(v), Channel: try f1.Get(v), Text: try f2.Get(v), Labels: try f3.Get(v), NoSync: try f4.Get(v), IdempotencyKey: try f5.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -115,7 +115,7 @@ func commandThreadReply() flag.Command[Request] {
 	let f6 = flag.OptionalString("idempotency-key", "input.IdempotencyKey (option.Option[string])")
 	let usage = boardapi.Doc(boardapi.ThreadReplyOp)
 	flag.Command[Request]{Name: "thread-reply", Usage: usage, Set: flag.Set{Name: "thread-reply", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5, f6}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.ThreadReplyRequest{Input: board.ReplyInput{Board: f0.Get(v), ID: f1.Get(v), Text: f2.Get(v), After: f3.Get(v), Labels: f4.Get(v), NoSync: f5.Get(v), IdempotencyKey: f6.Get(v)}}
+		boardapi.ThreadReplyRequest{Input: board.ReplyInput{Board: try f0.Get(v), ID: try f1.Get(v), Text: try f2.Get(v), After: try f3.Get(v), Labels: try f4.Get(v), NoSync: try f5.Get(v), IdempotencyKey: try f6.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -126,7 +126,7 @@ func commandEdit() flag.Command[Request] {
 	let f3 = flag.OptionalInt("if-revision", "input.IfRevision (option.Option[int])")
 	let usage = boardapi.Doc(boardapi.EditOp)
 	flag.Command[Request]{Name: "edit", Usage: usage, Set: flag.Set{Name: "edit", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.EditRequest{Input: board.EditInput{Board: f0.Get(v), ID: f1.Get(v), Text: f2.Get(v), IfRevision: f3.Get(v)}}
+		boardapi.EditRequest{Input: board.EditInput{Board: try f0.Get(v), ID: try f1.Get(v), Text: try f2.Get(v), IfRevision: try f3.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -136,7 +136,7 @@ func commandDelete() flag.Command[Request] {
 	let f2 = flag.OptionalInt("if-revision", "input.IfRevision (option.Option[int])")
 	let usage = boardapi.Doc(boardapi.DeleteOp)
 	flag.Command[Request]{Name: "delete", Usage: usage, Set: flag.Set{Name: "delete", Usage: usage, Flags: []flag.Flag{f0, f1, f2}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.DeleteRequest{Input: board.DeleteInput{Board: f0.Get(v), ID: f1.Get(v), IfRevision: f2.Get(v)}}
+		boardapi.DeleteRequest{Input: board.DeleteInput{Board: try f0.Get(v), ID: try f1.Get(v), IfRevision: try f2.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -147,7 +147,7 @@ func commandReact() flag.Command[Request] {
 	let f3 = flag.Bool("remove", false, "input.Remove (bool)")
 	let usage = boardapi.Doc(boardapi.ReactOp)
 	flag.Command[Request]{Name: "react", Usage: usage, Set: flag.Set{Name: "react", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.ReactRequest{Input: board.ReactInput{Board: f0.Get(v), ID: f1.Get(v), Emoji: f2.Get(v), Remove: f3.Get(v)}}
+		boardapi.ReactRequest{Input: board.ReactInput{Board: try f0.Get(v), ID: try f1.Get(v), Emoji: try f2.Get(v), Remove: try f3.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -160,7 +160,7 @@ func commandLabel() flag.Command[Request] {
 	let f5 = flag.String("if-unset", "", "input.IfUnset ([]string)").Repeated()
 	let usage = boardapi.Doc(boardapi.LabelOp)
 	flag.Command[Request]{Name: "label", Usage: usage, Set: flag.Set{Name: "label", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.LabelRequest{Input: board.LabelInput{Board: f0.Get(v), ID: f1.Get(v), Set: f2.Get(v), Unset: f3.Get(v), If: f4.Get(v), IfUnset: f5.Get(v)}}
+		boardapi.LabelRequest{Input: board.LabelInput{Board: try f0.Get(v), ID: try f1.Get(v), Set: try f2.Get(v), Unset: try f3.Get(v), If: try f4.Get(v), IfUnset: try f5.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -176,7 +176,7 @@ func commandAsk() flag.Command[Request] {
 	let f8 = flag.OptionalString("idempotency-key", "input.IdempotencyKey (option.Option[string])")
 	let usage = boardapi.Doc(boardapi.AskOp)
 	flag.Command[Request]{Name: "ask", Usage: usage, Set: flag.Set{Name: "ask", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5, f6, f7, f8}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.AskRequest{Input: board.AskInput{Board: f0.Get(v), Channel: f1.Get(v), Thread: f2.Get(v), Text: f3.Get(v), To: f4.Get(v), OnlyFromAsked: f5.Get(v), ExpiresInMs: f6.Get(v), NoSync: f7.Get(v), IdempotencyKey: f8.Get(v)}}
+		boardapi.AskRequest{Input: board.AskInput{Board: try f0.Get(v), Channel: try f1.Get(v), Thread: try f2.Get(v), Text: try f3.Get(v), To: try f4.Get(v), OnlyFromAsked: try f5.Get(v), ExpiresInMs: try f6.Get(v), NoSync: try f7.Get(v), IdempotencyKey: try f8.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -185,7 +185,7 @@ func commandAskWithdraw() flag.Command[Request] {
 	let f1 = flag.RequiredString("id", "input.ID (string)")
 	let usage = boardapi.Doc(boardapi.AskWithdrawOp)
 	flag.Command[Request]{Name: "ask-withdraw", Usage: usage, Set: flag.Set{Name: "ask-withdraw", Usage: usage, Flags: []flag.Flag{f0, f1}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.AskWithdrawRequest{Input: board.AskWithdrawInput{Board: f0.Get(v), ID: f1.Get(v)}}
+		boardapi.AskWithdrawRequest{Input: board.AskWithdrawInput{Board: try f0.Get(v), ID: try f1.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -199,7 +199,7 @@ func commandTasksList() flag.Command[Request] {
 	let f6 = flag.OptionalInt("limit", "input.Limit (option.Option[int])")
 	let usage = boardapi.Doc(boardapi.TasksListOp)
 	flag.Command[Request]{Name: "tasks-list", Usage: usage, Set: flag.Set{Name: "tasks-list", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5, f6}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.TasksListRequest{Input: board.TasksListInput{Board: f0.Get(v), Channel: f1.Get(v), State: f2.Get(v), Label: f3.Get(v), By: f4.Get(v), For: f5.Get(v), Limit: f6.Get(v)}}
+		boardapi.TasksListRequest{Input: board.TasksListInput{Board: try f0.Get(v), Channel: try f1.Get(v), State: try f2.Get(v), Label: try f3.Get(v), By: try f4.Get(v), For: try f5.Get(v), Limit: try f6.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -217,7 +217,7 @@ func commandTasksCreate() flag.Command[Request] {
 	let f10 = flag.OptionalString("idempotency-key", "input.IdempotencyKey (option.Option[string])")
 	let usage = boardapi.Doc(boardapi.TasksCreateOp)
 	flag.Command[Request]{Name: "tasks-create", Usage: usage, Set: flag.Set{Name: "tasks-create", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.TasksCreateRequest{Input: board.TasksCreateInput{Board: f0.Get(v), Channel: f1.Get(v), ID: f2.Get(v), Text: f3.Get(v), Labels: f4.Get(v), Needs: f5.Get(v), For: f6.Get(v), Claim: f7.Get(v), LeaseMs: f8.Get(v), NoSync: f9.Get(v), IdempotencyKey: f10.Get(v)}}
+		boardapi.TasksCreateRequest{Input: board.TasksCreateInput{Board: try f0.Get(v), Channel: try f1.Get(v), ID: try f2.Get(v), Text: try f3.Get(v), Labels: try f4.Get(v), Needs: try f5.Get(v), For: try f6.Get(v), Claim: try f7.Get(v), LeaseMs: try f8.Get(v), NoSync: try f9.Get(v), IdempotencyKey: try f10.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -225,9 +225,10 @@ func commandTasksPlan() flag.Command[Request] {
 	let f0 = flag.RequiredString("input-json", "input (board.TasksPlanInput, as JSON)")
 	let usage = boardapi.Doc(boardapi.TasksPlanOp)
 	flag.Command[Request]{Name: "tasks-plan", Usage: usage, Set: flag.Set{Name: "tasks-plan", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		let j1 = json.Decode(json.Codec[board.TasksPlanInput]{MaxBytes: 1048576, MaxDepth: 64}, f0.Get(v)) catch {
+		let t2 = try f0.Get(v)
+		let j1 = json.Decode(json.Codec[board.TasksPlanInput]{MaxBytes: 1048576, MaxDepth: 64}, t2) catch {
 		case _:
-			return flag.Invalid{Name: "input-json", Text: f0.Get(v), Reason: "not the JSON of a board.TasksPlanInput"}
+			return flag.Invalid{Name: "input-json", Text: t2, Reason: "not the JSON of a board.TasksPlanInput"}
 		}
 		boardapi.TasksPlanRequest{Input: j1}
 	}, Commands: []flag.Command[Request]{}}
@@ -241,7 +242,7 @@ func commandTasksClaim() flag.Command[Request] {
 	let f4 = flag.OptionalInt("lease-ms", "input.LeaseMs (option.Option[int])")
 	let usage = boardapi.Doc(boardapi.TasksClaimOp)
 	flag.Command[Request]{Name: "tasks-claim", Usage: usage, Set: flag.Set{Name: "tasks-claim", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.TasksClaimRequest{Input: board.TasksClaimInput{Board: f0.Get(v), ID: f1.Get(v), Ready: f2.Get(v), Label: f3.Get(v), LeaseMs: f4.Get(v)}}
+		boardapi.TasksClaimRequest{Input: board.TasksClaimInput{Board: try f0.Get(v), ID: try f1.Get(v), Ready: try f2.Get(v), Label: try f3.Get(v), LeaseMs: try f4.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -252,7 +253,7 @@ func commandTasksRenew() flag.Command[Request] {
 	let f3 = flag.OptionalInt("lease-ms", "input.LeaseMs (option.Option[int])")
 	let usage = boardapi.Doc(boardapi.TasksRenewOp)
 	flag.Command[Request]{Name: "tasks-renew", Usage: usage, Set: flag.Set{Name: "tasks-renew", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.TasksRenewRequest{Input: board.TasksRenewInput{Board: f0.Get(v), ID: f1.Get(v), Token: f2.Get(v), LeaseMs: f3.Get(v)}}
+		boardapi.TasksRenewRequest{Input: board.TasksRenewInput{Board: try f0.Get(v), ID: try f1.Get(v), Token: try f2.Get(v), LeaseMs: try f3.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -262,7 +263,7 @@ func commandTasksRelease() flag.Command[Request] {
 	let f2 = flag.RequiredInt("token", "input.Token (int)")
 	let usage = boardapi.Doc(boardapi.TasksReleaseOp)
 	flag.Command[Request]{Name: "tasks-release", Usage: usage, Set: flag.Set{Name: "tasks-release", Usage: usage, Flags: []flag.Flag{f0, f1, f2}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.TasksReleaseRequest{Input: board.TasksReleaseInput{Board: f0.Get(v), ID: f1.Get(v), Token: f2.Get(v)}}
+		boardapi.TasksReleaseRequest{Input: board.TasksReleaseInput{Board: try f0.Get(v), ID: try f1.Get(v), Token: try f2.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -273,7 +274,7 @@ func commandTasksComplete() flag.Command[Request] {
 	let f3 = flag.OptionalString("result", "input.Result (option.Option[string])")
 	let usage = boardapi.Doc(boardapi.TasksCompleteOp)
 	flag.Command[Request]{Name: "tasks-complete", Usage: usage, Set: flag.Set{Name: "tasks-complete", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.TasksCompleteRequest{Input: board.TasksCompleteInput{Board: f0.Get(v), ID: f1.Get(v), Token: f2.Get(v), Result: f3.Get(v)}}
+		boardapi.TasksCompleteRequest{Input: board.TasksCompleteInput{Board: try f0.Get(v), ID: try f1.Get(v), Token: try f2.Get(v), Result: try f3.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -284,7 +285,7 @@ func commandTasksFail() flag.Command[Request] {
 	let f3 = flag.RequiredString("reason", "input.Reason (string)")
 	let usage = boardapi.Doc(boardapi.TasksFailOp)
 	flag.Command[Request]{Name: "tasks-fail", Usage: usage, Set: flag.Set{Name: "tasks-fail", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.TasksFailRequest{Input: board.TasksFailInput{Board: f0.Get(v), ID: f1.Get(v), Token: f2.Get(v), Reason: f3.Get(v)}}
+		boardapi.TasksFailRequest{Input: board.TasksFailInput{Board: try f0.Get(v), ID: try f1.Get(v), Token: try f2.Get(v), Reason: try f3.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -296,7 +297,7 @@ func commandTasksBlock() flag.Command[Request] {
 	let f4 = flag.OptionalInt("token", "input.Token (option.Option[int])")
 	let usage = boardapi.Doc(boardapi.TasksBlockOp)
 	flag.Command[Request]{Name: "tasks-block", Usage: usage, Set: flag.Set{Name: "tasks-block", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.TasksBlockRequest{Input: board.TasksBlockInput{Board: f0.Get(v), ID: f1.Get(v), Reason: f2.Get(v), Kind: f3.Get(v), Token: f4.Get(v)}}
+		boardapi.TasksBlockRequest{Input: board.TasksBlockInput{Board: try f0.Get(v), ID: try f1.Get(v), Reason: try f2.Get(v), Kind: try f3.Get(v), Token: try f4.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -305,7 +306,7 @@ func commandTasksUnblock() flag.Command[Request] {
 	let f1 = flag.RequiredString("id", "input.ID (string)")
 	let usage = boardapi.Doc(boardapi.TasksUnblockOp)
 	flag.Command[Request]{Name: "tasks-unblock", Usage: usage, Set: flag.Set{Name: "tasks-unblock", Usage: usage, Flags: []flag.Flag{f0, f1}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.TasksUnblockRequest{Input: board.TasksUnblockInput{Board: f0.Get(v), ID: f1.Get(v)}}
+		boardapi.TasksUnblockRequest{Input: board.TasksUnblockInput{Board: try f0.Get(v), ID: try f1.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -314,7 +315,7 @@ func commandTasksReopen() flag.Command[Request] {
 	let f1 = flag.RequiredString("id", "input.ID (string)")
 	let usage = boardapi.Doc(boardapi.TasksReopenOp)
 	flag.Command[Request]{Name: "tasks-reopen", Usage: usage, Set: flag.Set{Name: "tasks-reopen", Usage: usage, Flags: []flag.Flag{f0, f1}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.TasksReopenRequest{Input: board.TasksReopenInput{Board: f0.Get(v), ID: f1.Get(v)}}
+		boardapi.TasksReopenRequest{Input: board.TasksReopenInput{Board: try f0.Get(v), ID: try f1.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -325,7 +326,7 @@ func commandTasksAssign() flag.Command[Request] {
 	let f3 = flag.Bool("pool", false, "input.Pool (bool)")
 	let usage = boardapi.Doc(boardapi.TasksAssignOp)
 	flag.Command[Request]{Name: "tasks-assign", Usage: usage, Set: flag.Set{Name: "tasks-assign", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.TasksAssignRequest{Input: board.TasksAssignInput{Board: f0.Get(v), ID: f1.Get(v), For: f2.Get(v), Pool: f3.Get(v)}}
+		boardapi.TasksAssignRequest{Input: board.TasksAssignInput{Board: try f0.Get(v), ID: try f1.Get(v), For: try f2.Get(v), Pool: try f3.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -335,7 +336,7 @@ func commandTasksNeeds() flag.Command[Request] {
 	let f2 = flag.String("needs", "", "input.Needs ([]string)").Repeated()
 	let usage = boardapi.Doc(boardapi.TasksNeedsOp)
 	flag.Command[Request]{Name: "tasks-needs", Usage: usage, Set: flag.Set{Name: "tasks-needs", Usage: usage, Flags: []flag.Flag{f0, f1, f2}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.TasksNeedsRequest{Input: board.TasksNeedsInput{Board: f0.Get(v), ID: f1.Get(v), Needs: f2.Get(v)}}
+		boardapi.TasksNeedsRequest{Input: board.TasksNeedsInput{Board: try f0.Get(v), ID: try f1.Get(v), Needs: try f2.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -345,7 +346,7 @@ func commandTasksCancel() flag.Command[Request] {
 	let f2 = flag.RequiredString("reason", "input.Reason (string)")
 	let usage = boardapi.Doc(boardapi.TasksCancelOp)
 	flag.Command[Request]{Name: "tasks-cancel", Usage: usage, Set: flag.Set{Name: "tasks-cancel", Usage: usage, Flags: []flag.Flag{f0, f1, f2}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.TasksCancelRequest{Input: board.TasksCancelInput{Board: f0.Get(v), ID: f1.Get(v), Reason: f2.Get(v)}}
+		boardapi.TasksCancelRequest{Input: board.TasksCancelInput{Board: try f0.Get(v), ID: try f1.Get(v), Reason: try f2.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -353,7 +354,7 @@ func commandGrants() flag.Command[Request] {
 	let f0 = flag.OptionalString("board", "input.Board (option.Option[string])")
 	let usage = boardapi.Doc(boardapi.GrantsOp)
 	flag.Command[Request]{Name: "grants", Usage: usage, Set: flag.Set{Name: "grants", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.GrantsRequest{Input: board.GrantsInput{Board: f0.Get(v)}}
+		boardapi.GrantsRequest{Input: board.GrantsInput{Board: try f0.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -363,7 +364,7 @@ func commandGrantExplain() flag.Command[Request] {
 	let f2 = flag.OptionalString("principal", "input.Principal (option.Option[string])")
 	let usage = boardapi.Doc(boardapi.GrantExplainOp)
 	flag.Command[Request]{Name: "grant-explain", Usage: usage, Set: flag.Set{Name: "grant-explain", Usage: usage, Flags: []flag.Flag{f0, f1, f2}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.GrantExplainRequest{Input: board.GrantExplainInput{Board: f0.Get(v), Channel: f1.Get(v), Principal: f2.Get(v)}}
+		boardapi.GrantExplainRequest{Input: board.GrantExplainInput{Board: try f0.Get(v), Channel: try f1.Get(v), Principal: try f2.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -371,9 +372,10 @@ func commandGrantCreate() flag.Command[Request] {
 	let f0 = flag.RequiredString("input-json", "input (board.GrantCreateInput, as JSON)")
 	let usage = boardapi.Doc(boardapi.GrantCreateOp)
 	flag.Command[Request]{Name: "grant-create", Usage: usage, Set: flag.Set{Name: "grant-create", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		let j1 = json.Decode(json.Codec[board.GrantCreateInput]{MaxBytes: 1048576, MaxDepth: 64}, f0.Get(v)) catch {
+		let t2 = try f0.Get(v)
+		let j1 = json.Decode(json.Codec[board.GrantCreateInput]{MaxBytes: 1048576, MaxDepth: 64}, t2) catch {
 		case _:
-			return flag.Invalid{Name: "input-json", Text: f0.Get(v), Reason: "not the JSON of a board.GrantCreateInput"}
+			return flag.Invalid{Name: "input-json", Text: t2, Reason: "not the JSON of a board.GrantCreateInput"}
 		}
 		boardapi.GrantCreateRequest{Input: j1}
 	}, Commands: []flag.Command[Request]{}}
@@ -384,7 +386,7 @@ func commandGrantRevoke() flag.Command[Request] {
 	let f1 = flag.RequiredString("id", "input.ID (string)")
 	let usage = boardapi.Doc(boardapi.GrantRevokeOp)
 	flag.Command[Request]{Name: "grant-revoke", Usage: usage, Set: flag.Set{Name: "grant-revoke", Usage: usage, Flags: []flag.Flag{f0, f1}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.GrantRevokeRequest{Input: board.GrantRevokeInput{Board: f0.Get(v), ID: f1.Get(v)}}
+		boardapi.GrantRevokeRequest{Input: board.GrantRevokeInput{Board: try f0.Get(v), ID: try f1.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -392,7 +394,7 @@ func commandBoardCreate() flag.Command[Request] {
 	let f0 = flag.RequiredString("name", "input.Name (string)")
 	let usage = boardapi.Doc(boardapi.BoardCreateOp)
 	flag.Command[Request]{Name: "board-create", Usage: usage, Set: flag.Set{Name: "board-create", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.BoardCreateRequest{Input: board.BoardCreateInput{Name: f0.Get(v)}}
+		boardapi.BoardCreateRequest{Input: board.BoardCreateInput{Name: try f0.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -401,7 +403,7 @@ func commandBoardRename() flag.Command[Request] {
 	let f1 = flag.RequiredString("new-name", "input.NewName (string)")
 	let usage = boardapi.Doc(boardapi.BoardRenameOp)
 	flag.Command[Request]{Name: "board-rename", Usage: usage, Set: flag.Set{Name: "board-rename", Usage: usage, Flags: []flag.Flag{f0, f1}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.BoardRenameRequest{Input: board.BoardRenameInput{Board: f0.Get(v), NewName: f1.Get(v)}}
+		boardapi.BoardRenameRequest{Input: board.BoardRenameInput{Board: try f0.Get(v), NewName: try f1.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -409,7 +411,7 @@ func commandBoardArchive() flag.Command[Request] {
 	let f0 = flag.RequiredString("board", "input.Board (string)")
 	let usage = boardapi.Doc(boardapi.BoardArchiveOp)
 	flag.Command[Request]{Name: "board-archive", Usage: usage, Set: flag.Set{Name: "board-archive", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.BoardArchiveRequest{Input: board.BoardArchiveInput{Board: f0.Get(v)}}
+		boardapi.BoardArchiveRequest{Input: board.BoardArchiveInput{Board: try f0.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -418,7 +420,7 @@ func commandTrustUpdate() flag.Command[Request] {
 	let f1 = flag.String("takes-from", "", "input.TakesFrom ([]string)").Repeated()
 	let usage = boardapi.Doc(boardapi.TrustUpdateOp)
 	flag.Command[Request]{Name: "trust-update", Usage: usage, Set: flag.Set{Name: "trust-update", Usage: usage, Flags: []flag.Flag{f0, f1}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		boardapi.TrustUpdateRequest{Input: board.TrustUpdateInput{Subject: f0.Get(v), TakesFrom: f1.Get(v)}}
+		boardapi.TrustUpdateRequest{Input: board.TrustUpdateInput{Subject: try f0.Get(v), TakesFrom: try f1.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 

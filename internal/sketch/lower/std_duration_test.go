@@ -40,7 +40,15 @@ func flags(args []string) string {
 	case _:
 		return "other failure"
 	}
-	time.DurationText(Every.Get(v)) + " " + time.DurationText(Wait.Get(v)) + " " + strings.Join(flag.Render(v), " ")
+	let ev = Every.Get(v) catch {
+	case flag.NotInSet:
+		return "not in set"
+	}
+	let wv = Wait.Get(v) catch {
+	case flag.NotInSet:
+		return "not in set"
+	}
+	time.DurationText(ev) + " " + time.DurationText(wv) + " " + strings.Join(flag.Render(v), " ")
 }
 
 func main() needs Console {

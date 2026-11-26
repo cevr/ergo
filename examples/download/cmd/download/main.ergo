@@ -13,22 +13,28 @@ let hops = flag.Int("hops", 3, "the maximum redirects to follow")
 let out = flag.OptionalString("out", "save the body to this file below the working directory, as it arrives")
 let urlArg = flag.Arg("url", "the absolute URL to read")
 
-func main() needs os.Ambient | io.Console {
-	let args = with context { os.Process: os.NewHost() } { os.Process.Args() }
-	let values = flag.Parse(flag.Set{Name: "download", Usage: "fetch a runtime URL under a stated policy", Flags: []flag.Flag{allowed, anyOrigin, hops, out}, Args: []flag.ArgSpec{urlArg}}, args) catch {
-	case err:
-		io.Console.Println(flag.Describe(err))
-		return
-	}
+type options { url string, anyOrigin bool, allowed []string, hops int, out option.Option[string] }
+
+func parseArgs(args []string) options fails flag.Failure {
+	let values = try flag.Parse(flag.Set{Name: "download", Usage: "fetch a runtime URL under a stated policy", Flags: []flag.Flag{allowed, anyOrigin, hops, out}, Args: []flag.ArgSpec{urlArg}}, args)
 	let url = match urlArg.Get(values) {
 	case option.Some as u:
 		u.Value
 	case option.None:
-		io.Console.Println(flag.Describe(flag.Missing{Name: "url"}))
+		return flag.Missing{Name: "url"}
+	}
+	options{url: url, anyOrigin: try anyOrigin.Get(values), allowed: try allowed.Get(values), hops: try hops.Get(values), out: try out.Get(values)}
+}
+
+func main() needs os.Ambient | io.Console {
+	let args = with context { os.Process: os.NewHost() } { os.Process.Args() }
+	let opts = parseArgs(args) catch {
+	case err:
+		io.Console.Println(flag.Describe(err))
 		return
 	}
-	let policy http.OriginPolicy = if anyOrigin.Get(values) { http.AnyOrigin } else { http.Origins{Values: allowed.Get(values)} }
-	let net = http.NewNet(policy, http.Limits{MaxBodyBytes: 32768, MaxHeaderBytes: 8192, IdleTimeout: 5s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 30s}, http.Follow{MaxHops: hops.Get(values)}) catch {
+	let policy http.OriginPolicy = if opts.anyOrigin { http.AnyOrigin } else { http.Origins{Values: opts.allowed} }
+	let net = http.NewNet(policy, http.Limits{MaxBodyBytes: 32768, MaxHeaderBytes: 8192, IdleTimeout: 5s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 30s}, http.Follow{MaxHops: opts.hops}) catch {
 	case http.InvalidLimits:
 		io.Console.Println("invalid network limits")
 		return
@@ -43,11 +49,11 @@ func main() needs os.Ambient | io.Console {
 		return
 	}
 	let report = with context { domain.Downloader: network.New(net, root) } {
-		match out.Get(values) {
+		match opts.out {
 		case option.Some as path:
-			domain.Store(url, path.Value)
+			domain.Store(opts.url, path.Value)
 		case option.None:
-			domain.Run(url)
+			domain.Run(opts.url)
 		}
 	}
 	io.Console.Println(report)

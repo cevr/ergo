@@ -22,22 +22,27 @@ let keepFlag = flag.Int("keep", 600, "the `ticks` a session keeps to rewind")
 
 let set = flag.Set{Name: "ritmo", Usage: "", Flags: []flag.Flag{storeFlag, dirFlag, keepFlag}, Args: []flag.ArgSpec{}}
 
+func parseArgs(args []string) (string, string, int) fails flag.Failure {
+	let v = try flag.Parse(set, args)
+	(try storeFlag.Get(v), try dirFlag.Get(v), try keepFlag.Get(v))
+}
+
 // run plays standard input on args. A line that fails ends the run with
 // status 1 after the last line.
 func run(args []string, files fs.Files, writes fs.Writes) fails os.Exit needs io.Stdout | io.Stdin {
-	let v = flag.Parse(set, args) catch {
+	let (store, dir, keep) = parseArgs(args) catch {
 	case err:
 		try flag.Exit(err, "usage: ritmo [-store memory|disk] [-dir DIR] [-keep TICKS] < SCRIPT")
 		return
 	}
-	let failed = match storeFlag.Get(v) {
+	let failed = match store {
 	case "disk":
-		with context { topdown.Saves: disk.At(dirFlag.Get(v), files, writes) } {
-			script.Run(keepFlag.Get(v))
+		with context { topdown.Saves: disk.At(dir, files, writes) } {
+			script.Run(keep)
 		}
 	case _:
 		with context { topdown.Saves: memory.NewShelf() } {
-			script.Run(keepFlag.Get(v))
+			script.Run(keep)
 		}
 	}
 	if failed > 0 {
