@@ -34,7 +34,7 @@ func LowerIRLibrary(u Unit, name string) ([]File, IRReport, error) {
 		return nil, IRReport{}, err
 	}
 	for i := range files {
-		if files[i].Path == "main.go" {
+		if path := files[i].Path; path == "main.go" {
 			files[i].Path = name + ".go"
 		}
 	}
@@ -60,10 +60,10 @@ func LowerIRLibrary(u Unit, name string) ([]File, IRReport, error) {
 func LibraryModule(u Unit, files []File, module, name string, text []byte) []File {
 	out := []File{{Path: "go.mod", Data: goModFileAt(module, u.Go)}}
 	for _, f := range files {
-		switch f.Path {
+		switch path := f.Path; path {
 		case "go.mod", IRFileName:
 		case name + ".go":
-			out = append(out, File{Path: f.Path, Data: text})
+			out = append(out, File{Path: path, Data: text})
 		default:
 			out = append(out, f) // go.sum and the assets
 		}

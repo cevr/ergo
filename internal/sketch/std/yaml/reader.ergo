@@ -1,6 +1,7 @@
 import codec
 import strconv
 
+// law-exempt: internal codec.Reader cursor used only by Decode and DecodeAll; EncodeRoundTrips, JSONIsYAML, StreamRoundTrips, and HostileInputTyped state its rules.
 type cursor {
 	..codec.Reader,
 	mut rest() int,

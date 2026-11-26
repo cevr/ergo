@@ -66,7 +66,7 @@ func (c *checker) defectPayloadWalk(t Type, seen map[Type]bool) (string, *wireFa
 	if IsGoAny(t) {
 		return "", &wireFault{t, "is go.Any"}
 	}
-	if isCapability(t) || isAmbient(t) {
+	if isCapability(t) {
 		return "", &wireFault{t, "is a capability"}
 	}
 	if isHostNamed(t) {

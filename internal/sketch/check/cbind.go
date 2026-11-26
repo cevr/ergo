@@ -202,11 +202,30 @@ func (h *hostPkg) verifyCBindFunc(fn *Func, isMethod bool) {
 	// Package loader (`Load(path string)`), callback counter (`LiveCallbacks()`),
 	// error formatting (`Status.Error()`), handle Close, and record marker
 	// methods have fixed Go interop shapes.
-	if !isMethod && (fn.Name == "Load" || fn.Name == "LiveCallbacks") {
-		return
+	var targetName string
+	if fn.Decl.Extern != nil && fn.Decl.Extern.Target != nil {
+		_, targetName = fn.Decl.Extern.Split()
 	}
-	if isMethod && (fn.Name == "Error" || fn.Name == "Close" || strings.HasPrefix(fn.Name, "Is")) {
-		return
+	if !isMethod {
+		if targetName == "Load" && len(fn.Sig.Params) == 1 && isString(fn.Sig.Params[0].Type) && len(fn.Sig.Results) == 0 {
+			return
+		}
+		if targetName == "LiveCallbacks" && len(fn.Sig.Params) == 0 && len(fn.Sig.Results) == 1 && !fn.Sig.Fallible {
+			if b, ok := under(fn.Sig.Results[0]).(*Basic); ok && b.Kind == Int {
+				return
+			}
+		}
+	}
+	if isMethod && len(fn.Sig.Params) == 0 {
+		if targetName == "Error" && len(fn.Sig.Results) == 1 && isString(fn.Sig.Results[0]) && !fn.Sig.Fallible {
+			return
+		}
+		if targetName == "Close" && len(fn.Sig.Results) == 0 {
+			return
+		}
+		if strings.HasPrefix(targetName, "Is") && len(fn.Sig.Results) == 0 && !fn.Sig.Fallible {
+			return
+		}
 	}
 	h.verifyCBindScoped(fn)
 	for i, p := range fn.Sig.Params {
@@ -306,19 +325,56 @@ func (c *checker) cBindBoundaryType(t Type, param bool) (bool, string) {
 		}
 		return false, fmt.Sprintf("go.Ref[%s] is not an opaque C handle", elem)
 	}
-	// Optional CData value: Option[go.Ref[CData]].
-	if n, ok := t.(*Named); ok && n.Orig != nil && len(n.TArgs) == 1 {
-		if opt := PreludeType("Option"); opt != nil && n.Orig.Obj == opt.Obj {
-			if elem := refElem(n.TArgs[0]); elem != nil {
-				return c.isCData(elem)
-			}
-		}
+	// Optional CData value: two-variant Option[go.Ref[CData]] shape.
+	if elem := cBindOptionRefElem(t); elem != nil {
+		return c.isCData(elem)
 	}
 	// Record-kind interface (e.g. ShapeHeaderRecord).
 	if param && c.isCRecordInterface(t) {
 		return true, ""
 	}
 	return c.isCData(t)
+}
+
+func cBindOptionRefElem(t Type) Type {
+	n, ok := t.(*Named)
+	if !ok || n.Orig == nil || len(n.TArgs) != 1 {
+		return nil
+	}
+	elem := refElem(n.TArgs[0])
+	if elem == nil {
+		return nil
+	}
+	u, ok := n.Underlying().(*Union)
+	if !ok || len(u.Variants) != 2 {
+		return nil
+	}
+	var empty, payload int
+	for _, v := range u.Variants {
+		vn, ok := v.(*Named)
+		if !ok {
+			return nil
+		}
+		st, ok := vn.Underlying().(*Struct)
+		if !ok {
+			return nil
+		}
+		switch len(st.Fields) {
+		case 0:
+			empty++
+		case 1:
+			if refElem(st.Fields[0].Type) != elem {
+				return nil
+			}
+			payload++
+		default:
+			return nil
+		}
+	}
+	if empty == 1 && payload == 1 {
+		return elem
+	}
+	return nil
 }
 
 // cBindLentParam reports whether a non-`own` parameter of type t in a

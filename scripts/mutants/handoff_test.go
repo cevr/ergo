@@ -332,7 +332,7 @@ func TestHandoffMixedGoAndErgoAndFallbackWhenErgoAbsent(t *testing.T) {
 		{"add", "."},
 		{"commit", "-q", "-m", "init"},
 	} {
-		c := exec.Command("git", argv...)
+		c := exec.Command("git", append([]string{"--no-optional-locks"}, argv...)...)
 		c.Dir = root
 		if out, err := c.CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v\n%s", argv, err, out)

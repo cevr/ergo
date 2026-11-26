@@ -16,6 +16,7 @@ import (
 // InputMachine) checks with 0 diagnostics, evaluates cleanly at check time,
 // lowers strictly via IR (NoFallback=true), and runs natively under
 // ERGO_FALLBACK=off with matching stdout.
+// It builds Go because native execution of lowered machines against runtime/v1 verifies agreement with check-time evaluation.
 func TestMachinesStdTypesNativeRun(t *testing.T) {
 	src := `import io
 import machines

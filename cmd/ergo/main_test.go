@@ -66,7 +66,10 @@ func TestMain(m *testing.M) {
 			fmt.Fprintln(os.Stderr, "cmd/ergo tests: private cache directory:", err)
 			return 2
 		}
-		defer cases.RemoveAll(cache)
+		defer func() {
+			cases.RemoveAll(cache)
+			_ = os.RemoveAll(cache)
+		}()
 		processCache = cache
 		if store := os.Getenv(goStoreVariable); store != "" {
 			// The outer run's Go action store, outside the HOME it

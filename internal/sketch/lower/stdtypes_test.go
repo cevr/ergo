@@ -19,6 +19,7 @@ import (
 //     ERGO_FALLBACK=off with hostProvides binding io.Console and os.Ambient.
 //  2. Qualified and unqualified spellings resolve to the exact same canonical
 //     *check.TypeName and interoperate seamlessly in the same program.
+// It builds Go because the compiled host binary verifies native IR execution of bound io.Console and os.Ambient.
 func TestStdTypesNativeHostEntry(t *testing.T) {
 	src := `import cmp
 import codec

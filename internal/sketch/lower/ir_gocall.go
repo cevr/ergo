@@ -211,7 +211,7 @@ func (b *irBuilder) hostValue(t check.Type) bool {
 		return true // a Go array of basic values ([32]byte, sha256.Sum256): a value (PORT-CALLS-2)
 	}
 	n, ok := t.(*check.Named)
-	return ok && n.Obj != nil && n.Obj.Pkg.Host() && !check.IsGoError(n) && !isGoRef(n) && len(n.TArgs) == 0 && !b.l.holdsValue(n)
+	return ok && n.Obj != nil && n.Obj.BindsGoType() && !check.IsGoError(n) && !isGoRef(n) && len(n.TArgs) == 0 && !b.l.holdsValue(n)
 }
 
 // hostArgValue reports a Go parameter type beyond hostValue/basicSlice/go.Error/
@@ -226,7 +226,7 @@ func (b *irBuilder) hostArgValue(t check.Type) bool {
 	}
 	switch t := t.(type) {
 	case *check.Named:
-		return t.Obj != nil && t.Obj.Pkg.Host() && !check.IsGoError(t) && !isGoRef(t) && len(t.TArgs) == 0
+		return t.Obj != nil && t.Obj.BindsGoType() && !check.IsGoError(t) && !isGoRef(t) && len(t.TArgs) == 0
 	case *check.Slice:
 		return b.hostArgElem(t.Elem)
 	case *check.Array:

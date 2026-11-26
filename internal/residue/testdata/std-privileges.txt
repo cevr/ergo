@@ -7,7 +7,7 @@
 # through stdPrivilegesBaseline, a go-boundary row only through goBoundaryKeys
 # (std_privileges_baseline_test.go).
 debt	cmd/ergo/test.go:printSteps	runtime	"rt.TraceStep"	printSteps: a runtime key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
-debt	cmd/ergo/test.go:runTestBinary	runtime	"v1.TraceEnv"	runTestBinary: a runtime key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
+debt	cmd/ergo/test.go:runTestBinaryIO	runtime	"v1.TraceEnv"	runTestBinaryIO: a runtime key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 go-boundary	internal/cligen/cligen.go:Generate	table	"flag"	Generate: a fact about Go's flag (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
 go-boundary	internal/cligen/cligen.go:Generate	table	"io"	Generate: a fact about Go's io (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/cligen/cligen.go:Generate	table	"json"	Generate: a table key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
@@ -73,6 +73,8 @@ debt	internal/sketch/check/cells.go:checker.cellType	mark	"Host()"	checker.cellT
 debt	internal/sketch/check/cells.go:checker.checkCells	flag	"goConfinedRef"	checker.checkCells: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 seam	internal/sketch/check/check.go:StdFixture	mark	".std"	a test fixture checked as std (no Ergo source reaches it)	-
 debt	internal/sketch/check/check.go:StdFixture	mark	".trusted"	StdFixture: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
+seam	internal/sketch/check/check.go:StdOverlayImporter	mark	"stdlib.Package"	checks edited embedded std packages over source overlays	-
+seam	internal/sketch/check/check.go:StdOverlayImporter	mark	"stdlib.Packages"	walks std packages to propagate transitive overlay dependencies	-
 debt	internal/sketch/check/check.go:check	mark	".trusted"	check: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 seam	internal/sketch/check/check.go:installPrelude	mark	".std"	installs a snapshot's decoded prelude and marks it std, as prelude marks the checked one	-
 seam	internal/sketch/check/check.go:prelude	mark	".std"	loads the embedded prelude and marks it std	-
@@ -298,6 +300,7 @@ go-boundary	internal/sketch/eval/nativesgo.go:goNativeReads	table	"strings.TrimR
 go-boundary	internal/sketch/eval/nativesgo.go:goNativeReads	table	"unicode.IsDigit"	goNativeReads: a fact about Go's unicode.IsDigit (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
 go-boundary	internal/sketch/eval/nativesgo.go:goNativeReads	table	"unicode.IsLetter"	goNativeReads: a fact about Go's unicode.IsLetter (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
 go-boundary	internal/sketch/eval/nativesgo.go:goNativeReads	table	"unicode.IsSpace"	goNativeReads: a fact about Go's unicode.IsSpace (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
+go-boundary	internal/sketch/eval/nativesgo.go:goNativeReads	table	"unicode.IsUpper"	goNativeReads: a fact about Go's unicode.IsUpper (a table or test of Go library names)	-
 go-boundary	internal/sketch/eval/nativesgo.go:goNatives	table	"math.Exp"	goNatives: a fact about Go's math.Exp (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
 go-boundary	internal/sketch/eval/nativesgo.go:goNatives	table	"math.Float32bits"	goNatives: a fact about Go's math.Float32bits (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
 go-boundary	internal/sketch/eval/nativesgo.go:goNatives	table	"math.Float32frombits"	goNatives: a fact about Go's math.Float32frombits (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
@@ -310,6 +313,7 @@ go-boundary	internal/sketch/eval/nativesgo.go:goNatives	table	"strings.TrimRight
 go-boundary	internal/sketch/eval/nativesgo.go:goNatives	table	"unicode.IsDigit"	goNatives: a fact about Go's unicode.IsDigit (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
 go-boundary	internal/sketch/eval/nativesgo.go:goNatives	table	"unicode.IsLetter"	goNatives: a fact about Go's unicode.IsLetter (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
 go-boundary	internal/sketch/eval/nativesgo.go:goNatives	table	"unicode.IsSpace"	goNatives: a fact about Go's unicode.IsSpace (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
+go-boundary	internal/sketch/eval/nativesgo.go:goNatives	table	"unicode.IsUpper"	goNatives: a fact about Go's unicode.IsUpper (a table or test of Go library names)	-
 go-boundary	internal/sketch/eval/nativespure.go:goVars	table	"encoding/base64.RawStdEncoding"	goVars: a fact about Go's encoding/base64.RawStdEncoding (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
 go-boundary	internal/sketch/eval/nativespure.go:goVars	table	"encoding/base64.RawURLEncoding"	goVars: a fact about Go's encoding/base64.RawURLEncoding (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
 go-boundary	internal/sketch/eval/nativespure.go:goVars	table	"encoding/base64.StdEncoding"	goVars: a fact about Go's encoding/base64.StdEncoding (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
@@ -340,6 +344,10 @@ debt	internal/sketch/fix/fix.go:Run	mark	"Host()"	Run: a mark key the function-l
 debt	internal/sketch/fix/fix.go:Run	mark	"stdlib.Packages"	Run: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/fix/fix.go:Run	mark	"stdlib.PreludePath"	Run: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/fix/fix.go:stdFile	mark	"stdlib.Packages"	stdFile: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
+language	internal/sketch/fix/stdtypes.go:resolvedStdTypeIdent	mark	"Std()"	matches canonical std targets of migrated prelude types	-
+language	internal/sketch/fix/stdtypes.go:resolvedStdTypeIdent	mark	"stdlib.PreludePath"	matches predeclared prelude type declarations for migration rewriting	-
+language	internal/sketch/fix/stdtypes.go:resolvedStdTypeIdent	name	"Seq"	matches transitional collections.Seq re-export during migration	-
+language	internal/sketch/fix/stdtypes.go:resolvedStdTypeIdent	name	"collections"	matches transitional collections.Seq re-export during migration	-
 debt	internal/sketch/lawfix/run.go:Run	mark	"stdlib.Packages"	Run: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lint/facts.go:extractor.unit	mark	"Host()"	extractor.unit: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lint/facts.go:extractor.unit	mark	"Std()"	decides by std membership or a std name; came with a batch-19 unit developed beside the rule (batch 19 combined integration)	B19-NP
@@ -366,7 +374,6 @@ debt	internal/sketch/lower/calls.go:funcCtx.call	flag	"hostCalled"	funcCtx.call:
 debt	internal/sketch/lower/calls.go:funcCtx.callStmt	flag	"hostCalled"	funcCtx.callStmt: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/calls.go:funcCtx.callText	flag	"userExtern"	funcCtx.callText: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 language	internal/sketch/lower/calls.go:funcCtx.callee	name	"prelude"	a prelude function is written unqualified in the call table	-
-debt	internal/sketch/lower/calls.go:funcCtx.funcValue	flag	"hostValue"	funcCtx.funcValue: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/calls.go:funcCtx.funcValue	flag	"userExtern"	funcCtx.funcValue: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/calls.go:funcCtx.funcValue	mark	"Host()"	funcCtx.funcValue: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/calls.go:funcCtx.hostTarget	mark	"Host()"	funcCtx.hostTarget: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
@@ -444,11 +451,8 @@ debt	internal/sketch/lower/ir_forms_match.go:irBuilder.fuseBuild	flag	"isSourced
 debt	internal/sketch/lower/ir_fusion.go:irBuilder.fuseOr	runtime	"v1.PackageOf"	irBuilder.fuseOr: a runtime key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/ir_gocall.go:irBuilder.callbackShape	runtime	"v1.Body"	irBuilder.callbackShape: a runtime key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/ir_gocall.go:irBuilder.callbackShape	runtime	"v1.Param"	irBuilder.callbackShape: a runtime key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
-debt	internal/sketch/lower/ir_gocall.go:irBuilder.hostArgs	flag	"hostValue"	irBuilder.hostArgs: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/ir_gocall.go:irBuilder.hostArgs	runtime	"v1.Body"	irBuilder.hostArgs: a runtime key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/ir_gocall.go:irBuilder.hostArgs	runtime	"v1.Param"	irBuilder.hostArgs: a runtime key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
-debt	internal/sketch/lower/ir_gocall.go:irBuilder.hostValue	mark	"Host()"	irBuilder.hostValue: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
-debt	internal/sketch/lower/ir_golib.go:irBuilder.goTarget	flag	"hostValue"	irBuilder.goTarget: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/ir_govar.go:goInterface	mark	"Host()"	goInterface: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/ir_govar.go:hostVarPath	mark	"Host()"	hostVarPath: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/ir_intrinsic.go:irState.intrinsicBody	mark	"Std()"	decides by std membership or a std name; came with a unit developed beside the rule (batch 20 integration)	B20-NP
@@ -562,6 +566,7 @@ debt	internal/sketchfront/inspect.go:reachWalker.reaches	mark	"Host()"	reachWalk
 seam	internal/sketchfront/load.go:StdTestPlan	mark	"stdlib.Packages"	lists the shipped package roots for the native and in-place test plan	-
 seam	internal/sketchfront/load.go:isStdPath	mark	"stdlib.Package"	a std path names std: the loader reads no module package for it (no shadowing, C30)	-
 seam	internal/sketchfront/load.go:isStdPath	mark	"stdlib.PreludePath"	a std path names std: the loader reads no module package for it (no shadowing, C30)	-
+seam	internal/sketchfront/load.go:loader.Import	flag	"isStdPath"	routes std imports to the std overlay importer when active	-
 debt	internal/sketchfront/load.go:loader.read	flag	"isStdPath"	loader.read: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 seam	internal/sketchfront/load.go:modulePathProblem	mark	"stdlib.Package"	a module path may not take a std package's name	-
 seam	internal/sketchfront/load.go:modulePathProblem	mark	"stdlib.PreludePath"	a module path may not take a std package's name	-
@@ -569,12 +574,13 @@ seam	internal/sketchfront/load.go:shippedImport	mark	"stdlib.Package"	std paths 
 seam	internal/sketchfront/load.go:shippedNativeOnly	mark	"stdlib.PreludePath"	names the shipped root that has no importable evaluator directory	-
 seam	internal/sketchfront/load.go:stdTestSource	mark	"stdlib.Package"	locates the embedded text for the selected test root	-
 seam	internal/sketchfront/load.go:stdTestSource	mark	"stdlib.Prelude"	locates the embedded text for the unimportable root	-
+seam	internal/sketchfront/overlay.go:overlayFS.stdOverrides	mark	"stdlib.Package"	matches in-memory overlay paths belonging to embedded std packages	-
 debt	internal/sketchfront/rewrite.go:FreshStdLedger	mark	"stdlib.Package"	std's ledger is written by a std-only path	NP5
 debt	internal/sketchfront/rewrite.go:FreshStdLedger	mark	"stdlib.Packages"	std's ledger is written by a std-only path	NP5
-seam	internal/sketchfront/sketchfront.go:stdDependencies	mark	"stdlib.Package"	the digest of std's sources in the build key	-
-seam	internal/sketchfront/sketchfront.go:stdDependencies	mark	"stdlib.Packages"	the digest of std's sources in the build key	-
-seam	internal/sketchfront/sketchfront.go:stdDependencies	mark	"stdlib.Prelude"	the digest of std's sources in the build key	-
-seam	internal/sketchfront/sketchfront.go:stdDependencies	mark	"stdlib.PreludePath"	the digest of std's sources in the build key	-
+seam	internal/sketchfront/sketchfront.go:stdDependenciesWith	mark	"stdlib.Package"	the digest of std's sources in the build key	-
+seam	internal/sketchfront/sketchfront.go:stdDependenciesWith	mark	"stdlib.Packages"	the digest of std's sources in the build key	-
+seam	internal/sketchfront/sketchfront.go:stdDependenciesWith	mark	"stdlib.Prelude"	the digest of std's sources in the build key	-
+seam	internal/sketchfront/sketchfront.go:stdDependenciesWith	mark	"stdlib.PreludePath"	the digest of std's sources in the build key	-
 debt	internal/tsproj/http.go:httpFailureStatuses	mark	"Std()"	http.FailureStatus by name	NP7
 debt	internal/tsproj/http.go:httpFailureStatuses	name	"FailureStatus"	http.FailureStatus by name	NP7
 debt	internal/tsproj/http.go:httpFailureStatuses	name	"http"	http.FailureStatus by name	NP7
@@ -584,4 +590,5 @@ debt	internal/tsproj/http.go:httpTables	name	"http"	http.Route by name	NP7
 language	internal/tsproj/project.go:emitter.declare	name	"Wire"	Wire, the codec's conversion protocol	-
 language	internal/tsproj/project.go:emitter.schema	mark	"stdlib.PreludePath"	Option	-
 language	internal/tsproj/project.go:emitter.schema	name	"Option"	Option	-
+language	scripts/nou/inventory.go:legacyIdent	name	"Unreachable"	Unreachable bare-identifier scan during retirement	-
 debt	scripts/stdlaws/main.go:main	mark	"stdlib.Ledger"	main: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP

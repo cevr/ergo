@@ -68,7 +68,7 @@ var digestLaws = map[string]func(r *rand.Rand) (bool, any){
 }
 
 var digestLawStatements = map[string]string{
-	"sha256 PartsAreTheWhole":     `PartsAreTheWhole(s string, cuts []int) { let h = New() let mut at = 0 for c in cuts { let end = at + (c%(len(s)+1)+len(s)+1)%(len(s)+1) let stop = if end > len(s) { len(s) } else { end } h.Write(s[at:stop]) at = stop } h.Write(s[at:len(s)]) h.Digest() == Sum(s) }`,
+	"sha256 PartsAreTheWhole":     `PartsAreTheWhole(s string, cuts []int) { let h = New() let mut at = 0 for c in cuts { let end = at + (c%(s.Len()+1)+s.Len()+1)%(s.Len()+1) let stop = if end > s.Len() { s.Len() } else { end } h.Write(s[at:stop]) at = stop } h.Write(s[at:s.Len()]) h.Digest() == Sum(s) }`,
 	"sha256 NothingIsSumOfEmpty":  `NothingIsSumOfEmpty() { let h = New() h.Digest() == Sum("") }`,
 	"sha256 DigestKeepsTheHasher": `DigestKeepsTheHasher(a string, b string) { let h = New() h.Write(a) let _ = h.Digest() h.Write(b) h.Digest() == Sum(a + b) }`,
 	"sha256 CloneForks":           `CloneForks(a string, b string, c string) { let h = New() h.Write(a) let k = h.Clone() h.Write(b) k.Write(c) h.Digest() == Sum(a + b) && k.Digest() == Sum(a + c) }`,

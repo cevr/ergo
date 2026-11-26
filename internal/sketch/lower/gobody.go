@@ -407,7 +407,41 @@ func mapTakeExtern(f *check.Func) bool {
 		return false
 	}
 	tuple, ok := s.Results[0].(*check.Tuple)
-	return ok && len(tuple.Types) == 2 && isPreludeType(tuple.Types[0], "Option") && isMapOf(tuple.Types[1], s.TParams[0], s.TParams[1])
+	return ok && len(tuple.Types) == 2 && isOptionOfElemShape(tuple.Types[0], s.TParams[1]) && isMapOf(tuple.Types[1], s.TParams[0], s.TParams[1])
+}
+
+func isOptionOfElemShape(t, elem check.Type) bool {
+	n, ok := t.(*check.Named)
+	if !ok || n.Orig == nil || len(n.TArgs) != 1 || n.TArgs[0] != elem {
+		return false
+	}
+	u, ok := n.Underlying().(*check.Union)
+	if !ok || len(u.Variants) != 2 {
+		return false
+	}
+	var empty, payload int
+	for _, v := range u.Variants {
+		vn, ok := v.(*check.Named)
+		if !ok {
+			return false
+		}
+		st, ok := vn.Underlying().(*check.Struct)
+		if !ok {
+			return false
+		}
+		switch len(st.Fields) {
+		case 0:
+			empty++
+		case 1:
+			if st.Fields[0].Type != elem {
+				return false
+			}
+			payload++
+		default:
+			return false
+		}
+	}
+	return empty == 1 && payload == 1
 }
 
 // mapOpOf returns the primitive Map operation kind for f, or mapOpNone.

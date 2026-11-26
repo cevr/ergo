@@ -212,6 +212,8 @@ func main() needs Console {
 	})
 }
 
+// lowerAndRunIRCollOps builds Go because it lowers IR collection operations
+// and runs the compiled program under ERGO_FALLBACK=off.
 func lowerAndRunIRCollOps(t *testing.T, pkg *check.Package, src string) (stdout string, irJSON string) {
 	t.Helper()
 	dir := t.TempDir()

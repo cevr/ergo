@@ -167,24 +167,33 @@ func (fc *funcCtx) slotTaken(call *syntax.CallExpr, site *slotSite, val string) 
 	return true
 }
 
-// slotAdmit is the site of the call x of c.Func, of declaration fd, that
-// goes to the slot variant: offered, its callee qualifying, its result the
-// site's union. It declares the site's slots. A qualifying callee's call
-// that keeps the box is counted (SlotKept).
-func (fc *funcCtx) slotAdmit(x *syntax.CallExpr, c *check.Call, fd *funcDecl) *slotSite {
-	if c.Func.Pkg != fc.l.bodyPkg() || fc.goGeneric || !fc.l.slotCallee(c.Func, fd) {
-		return nil
-	}
-	site := fc.slotAt[x]
-	if site == nil || site.took || fc.goType(c.Func.Sig.Results[0]) != site.sl.union || !fc.l.takes("uni-slot") {
-		fc.l.stats.SlotKept++
-		return nil
+// slotAdmit reports whether the call of f (declaration fd), whose union
+// result matches the site's union (sameUnion), takes the slot variant.
+func (fc *funcCtx) slotAdmit(f *check.Func, fd *funcDecl, sameUnion bool) bool {
+	if f.Pkg != fc.l.bodyPkg() || fc.goGeneric || !fc.l.slotCallee(f, fd) || !sameUnion || !fc.l.takes("uni-slot") {
+		return false
 	}
 	fc.l.took("uni-slot")
 	if fc.l.stats.SlotSites == nil {
 		fc.l.stats.SlotSites = map[string]int{}
 	}
-	fc.l.stats.SlotSites[c.Func.Name]++
+	fc.l.stats.SlotSites[f.Name]++
+	return true
+}
+
+// slotAdmitSite is the site of the call x of c.Func, of declaration fd,
+// that goes to the slot variant: offered, its callee qualifying, its result
+// the site's union. It declares the site's slots. A qualifying callee's
+// call that keeps the box is counted (SlotKept).
+func (fc *funcCtx) slotAdmitSite(x *syntax.CallExpr, c *check.Call, fd *funcDecl) *slotSite {
+	if c.Func.Pkg != fc.l.bodyPkg() || fc.goGeneric || !fc.l.slotCallee(c.Func, fd) {
+		return nil
+	}
+	site := fc.slotAt[x]
+	if site == nil || site.took || !fc.slotAdmit(c.Func, fd, fc.goType(c.Func.Sig.Results[0]) == site.sl.union) {
+		fc.l.stats.SlotKept++
+		return nil
+	}
 	site.took = true
 	if !site.sl.declared {
 		fc.scalarDeclare(site.sl, site.sl.name)

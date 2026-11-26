@@ -1222,7 +1222,7 @@ func (h *heldWalk) isHeld(x syntax.Expr) bool {
 					found = true
 				}
 			case *syntax.CallExpr:
-				found = found || IsInForce(info.Calls[n])
+				found = found || PrimitiveOf(info.Calls[n]) == PrimitiveCaptureContext
 			}
 			return !found
 		})
@@ -1245,7 +1245,7 @@ func (h *heldWalk) isHeld(x syntax.Expr) bool {
 		return h.isHeld(e.X) && carries()
 	case *syntax.CallExpr:
 		call := info.Calls[e]
-		if IsInForce(call) {
+		if PrimitiveOf(call) == PrimitiveCaptureContext {
 			return true
 		}
 		if call != nil && call.Kind == CallWith {
@@ -1356,7 +1356,7 @@ func (c *checker) heldCarries(t Type, seen map[Type]bool, body bool) bool {
 		if IsContext(t) {
 			return true
 		}
-		if t.foreign || t.Obj != nil && t.Obj.Pkg != nil && t.Obj.Pkg.Host() {
+		if t.foreign || t.Obj.BindsGoType() {
 			return false
 		}
 		for _, a := range t.TArgs {

@@ -1,10 +1,7 @@
 package lint
 
 import (
-	"encoding/json"
 	"fmt"
-	"strconv"
-	"strings"
 )
 
 // wideDirectory (layout, advisory): a directory whose immediate checked
@@ -19,23 +16,7 @@ var wideDirectory = &Rule{
 	Instead: "split the directory into coherent concept subpackages rather than moving files arbitrarily",
 	Default: Hint,
 	Check:   checkWideDirectory,
-	Options: options(func() wideDirOptions { return wideDirOptions{} }, func(o wideDirOptions) error {
-		if o.MaxDirectoryMembers < 0 {
-			return fmt.Errorf("maxDirectoryMembers is %d; it is a positive number of entries, or absent for no finding", o.MaxDirectoryMembers)
-		}
-		return nil
-	}),
-}
-
-type wideDirOptions struct {
-	MaxDirectoryMembers int `json:"maxDirectoryMembers"`
-}
-
-type directoryRow struct {
-	Path    string
-	Members []string
-	Anchor  int
-	Wide    bool
+	Options: options(func() wideDirOptions { return wideDirOptions{} }, validateWideDirOptions),
 }
 
 func checkWideDirectory(p *Pass) {
@@ -45,19 +26,9 @@ func checkWideDirectory(p *Pass) {
 	}
 	g := p.run.shared.programGraph()
 	found, ok := p.Memo(func() any {
-		raw, err := g.query(p.run.in.Units, "directories", "--max", strconv.Itoa(max), "--json")
+		byFile, err := wideDirFindings(g, p.run.in.Units, max)
 		if err != nil {
 			return err
-		}
-		var rows []directoryRow
-		if err := json.Unmarshal(raw, &rows); err != nil {
-			return err
-		}
-		byFile := map[uint32][]directoryRow{}
-		for _, r := range rows {
-			if r.Anchor >= 0 {
-				byFile[uint32(r.Anchor)] = append(byFile[uint32(r.Anchor)], r)
-			}
 		}
 		return byFile
 	}).(map[uint32][]directoryRow)
@@ -68,17 +39,13 @@ func checkWideDirectory(p *Pass) {
 		return
 	}
 	for _, d := range found[g.fileOf(p)] {
-		preview := strings.Join(d.Members, ", ")
-		if len(d.Members) > 5 {
-			preview = fmt.Sprintf("%s, and %d more", strings.Join(d.Members[:5], ", "), len(d.Members)-5)
-		}
 		p.found = append(p.found, Finding{
 			File:    p.rel,
 			Offset:  0,
 			Length:  1,
 			Line:    1,
 			Column:  1,
-			Message: fmt.Sprintf("%s/ holds %d source entries (configured directory max: %d): %s", d.Path, len(d.Members), max, preview),
+			Message: wideDirMessage(d, max),
 		})
 	}
 }

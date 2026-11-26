@@ -29,7 +29,6 @@ examples/README.md	1	EX-README
 examples/lookup/README.md	1	EX-README
 examples/sudoku/README.md	1	EX-README
 examples/sudoku/board/grid.ergo	1	ISSUE-TAGS (comments and test texts)
-internal/bindc/ergonames_test.go	1	ISSUE-TAGS (comments and test texts)
 internal/experimental/irspike/view_test.go	1	ISSUE-TAGS (comments and test texts)
 internal/gobind/map.go	5	STD-REGEN (messages mirrored in internal/sketch/std/gostd; change with the std regeneration)
 internal/hostsyntax/rows_test.go	2	ISSUE-TAGS (comments and test texts)
@@ -50,7 +49,7 @@ internal/sketch/check/authority.go	2	ISSUE-TAGS (comments and test texts)
 internal/sketch/check/authority_gen_test.go	3	ISSUE-TAGS (comments and test texts)
 internal/sketch/check/authority_test.go	4	ISSUE-TAGS (comments and test texts)
 internal/sketch/check/bindings.go	1	ISSUE-TAGS (comments and test texts)
-internal/sketch/check/call.go	7	ISSUE-TAGS (comments and test texts)
+internal/sketch/check/call.go	5	ISSUE-TAGS (comments and test texts)
 internal/sketch/check/canon.go	1	ISSUE-TAGS (comments and test texts)
 internal/sketch/check/check.go	4	ISSUE-TAGS (comments and test texts)
 internal/sketch/check/close.go	1	ISSUE-TAGS (comments and test texts)

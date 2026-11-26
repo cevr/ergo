@@ -175,6 +175,10 @@ var zlibDriver struct {
 	err  error
 }
 
+// buildZlibDriver compiles the std zlib oracle binary once per test process.
+//
+// It builds Go because the oracle exercises the lowered IR and Go runtime
+// streams against Go's own compress/zlib and git loose-object formats.
 func buildZlibDriver(t *testing.T) string {
 	t.Helper()
 	if testing.Short() {
@@ -182,8 +186,8 @@ func buildZlibDriver(t *testing.T) string {
 	}
 	zlibDriver.once.Do(func() {
 		root := moduleRootDir(t)
-		dir, err := os.MkdirTemp("", "ergo-zlib-oracle-")
-		if err != nil {
+		dir := filepath.Join(stdlibOracleRoot, "zlib")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
 			zlibDriver.err = err
 			return
 		}
@@ -447,7 +451,7 @@ func TestZlibCrossDecodeGitLoose(t *testing.T) {
 
 	runGit := func(stdin []byte, args ...string) string {
 		t.Helper()
-		cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
+		cmd := exec.Command("git", append([]string{"--no-optional-locks", "-C", repo}, args...)...)
 		cmd.Env = []string{
 			"PATH=" + os.Getenv("PATH"),
 			"HOME=" + repo,
@@ -547,7 +551,7 @@ func TestZlibCrossDecodeGitLoose(t *testing.T) {
 	writeRepo := t.TempDir()
 	runWriteGit := func(args ...string) string {
 		t.Helper()
-		cmd := exec.Command("git", append([]string{"-C", writeRepo}, args...)...)
+		cmd := exec.Command("git", append([]string{"--no-optional-locks", "-C", writeRepo}, args...)...)
 		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + writeRepo, "GIT_CONFIG_NOSYSTEM=1"}
 		out, err := runBound(cmd)
 		if err != nil {

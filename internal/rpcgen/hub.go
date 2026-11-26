@@ -48,7 +48,9 @@ func GenerateAPI(pkg *check.Package, path, opName string) (Files, error) {
 		return Files{}, err
 	}
 	pkgName := lastElem(path)
-	g := &hubGen{pkg: pkg, path: path, op: opName, imports: map[string]string{"json": "json", "rpc": "rpc", "scope": "scope", "sync": "sync"}}
+	g := &hubGen{pkg: pkg, path: path, op: opName, imports: map[string]string{"json": "json", "sync": "sync"}}
+	g.imports["rpc"] = "rpc"
+	g.imports["scope"] = "scope"
 	g.importOf(pkg)
 	g.failures(ops)
 	docs := Docs(pkg, opName)
@@ -502,8 +504,9 @@ func (g *hubGen) callFunc(b *strings.Builder, capName string, ops []Op) {
 
 // hasTransport reports whether op's failure row already contains rpc.Transport.
 func (g *hubGen) hasTransport(op Op) bool {
+	target := g.imports["rpc"] + ".Transport"
 	for _, f := range op.Fails {
-		if g.expr(f) == "rpc.Transport" {
+		if g.expr(f) == target {
 			return true
 		}
 	}

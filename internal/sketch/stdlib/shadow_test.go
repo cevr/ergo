@@ -164,9 +164,9 @@ test TwoStageShadowMigrationNative {
 }
 `
 
-// TestStdShadowNativeAndTwoStageMigration executes a two-stage checkpointed
-// differential migration test with ERGO_FALLBACK=off using `ergo test --native`,
-// proving shadow primitives lower cleanly to native code without fallback.
+// TestStdShadowNativeAndTwoStageMigration builds Go because it executes a
+// two-stage checkpointed differential migration test with ERGO_FALLBACK=off
+// using `ergo test --native`, verifying shadow primitives lower cleanly to native code without fallback.
 func TestStdShadowNativeAndTwoStageMigration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("full tier: builds ergo binary")

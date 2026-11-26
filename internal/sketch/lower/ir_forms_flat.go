@@ -109,7 +109,7 @@ func flatFailure(f *check.Func) *check.Named {
 		return nil // Go returns a tuple as its elements.
 	}
 	for _, p := range f.Sig.Params {
-		if p == nil || p.Name == "" || p.Name == "_" {
+		if p == nil || len(p.Name) == 0 || p.Name == "_" {
 			return nil
 		}
 		if _, fn := p.Type.(*check.Signature); fn {

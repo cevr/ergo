@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"ergo.local/prototype/internal/testwait"
 )
 
 func runMutantsTextInProc(t *testing.T, args ...string) (string, int) {
@@ -138,7 +142,7 @@ law WeakClampLaw(x int where x > 10 && x < 100) {
 	Clamp(x) == x
 }
 `)
-	// Without --strict: exit 0, reports surviving derived mutant in law-covered decl as FINDING.
+	// Without --strict: exit 0, reports surviving derived mutant in law covered decl as FINDING.
 	rep, code := runMutantsInProc(t, "--fresh", "--derived", dir)
 	if code != 0 {
 		t.Fatalf("expected exit 0 without --strict, got %d (%+v)", code, rep)
@@ -175,7 +179,7 @@ law WeakClampLaw(x int where x > 10 && x < 100) {
 		t.Fatalf("expected FINDING naming Clamp and cmp-swap in text output:\n%s", text)
 	}
 
-	// With --strict: exit 1 because a derived mutant survived in law-covered Clamp.
+	// With --strict: exit 1 because a derived mutant survived in law covered Clamp.
 	repStrict, strictCode := runMutantsInProc(t, "--fresh", "--derived", "--strict", dir)
 	if strictCode != 1 {
 		t.Fatalf("expected exit 1 with --derived --strict on law-covered survivor, got %d (%+v)", strictCode, repStrict)
@@ -209,7 +213,7 @@ test TestClampZero {
 }
 `)
 	// Note: for Clamp, `x < 0` vs `x <= 0` returns 0 for x == 0 either way (equivalent mutant at x==0!),
-	// so use a non-equivalent boundary function to test strict exit 0 when all law-covered mutants die.
+	// so use a function without equivalent boundary to test strict exit 0 when all mutants in law covered decls die.
 	smokeWrite(t, dir, "lib.ergo", `func IsStrictPos(x int) bool {
 	x > 0
 }
@@ -346,38 +350,60 @@ func TestMutantsTimeoutKillsProcessGroup(t *testing.T) {
 		t.Skip("unix process group test")
 	}
 	// 1. Direct process-group test: child spawns a long-running grandchild and
-	// prints its PID. On timeout, runBoundedChild must kill BOTH child and
-	// grandchild before returning.
-	pidFile := filepath.Join(t.TempDir(), "grandchild.pid")
-	cmd := exec.Command("sh", "-c", "sleep 60 & echo $! > "+pidFile+"; wait")
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	// signals its PID over a pipe. On cancellation, runBoundedChild must kill
+	// BOTH child and grandchild before returning.
+	pidR, pidW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pidR.Close()
+	cmd := exec.Command("sh", "-c", "sleep 60 3>&- >/dev/null 2>&1 & echo $! >&3; exec 3>&-; wait")
+	cmd.ExtraFiles = []*os.File{pidW}
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	start := time.Now()
-	err := runBoundedChild(ctx, cmd, 0)
-	elapsed := time.Since(start)
-	if err != context.DeadlineExceeded {
-		t.Fatalf("expected DeadlineExceeded, got %v", err)
-	}
-	if elapsed > 3*time.Second {
-		t.Fatalf("runBoundedChild took too long to kill timed-out process group: %v", elapsed)
-	}
-	raw, rerr := os.ReadFile(pidFile)
-	if rerr != nil {
-		t.Fatalf("grandchild pid file missing: %v", rerr)
-	}
-	gpid, perr := strconv.Atoi(strings.TrimSpace(string(raw)))
-	if perr != nil || gpid <= 1 {
-		t.Fatalf("bad grandchild pid %q: %v", string(raw), perr)
-	}
-	// Give the kernel a tiny window to terminate the SIGKILLed grandchild, then verify it is dead.
-	deadline := time.Now().Add(1 * time.Second)
-	for time.Now().Before(deadline) {
-		if !processAlive(gpid) {
-			break
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- runBoundedChild(ctx, cmd, 0)
+	}()
+	lineCh := make(chan string, 1)
+	readErrCh := make(chan error, 1)
+	go func() {
+		s, rerr := bufio.NewReader(pidR).ReadString('\n')
+		if rerr != nil {
+			readErrCh <- rerr
+			return
 		}
-		time.Sleep(20 * time.Millisecond)
+		lineCh <- s
+	}()
+	var raw string
+	select {
+	case raw = <-lineCh:
+	case rerr := <-readErrCh:
+		cancel()
+		_ = pidW.Close()
+		t.Fatalf("read grandchild pid pipe: %v", rerr)
+	case <-testwait.After(t):
+		cancel()
+		_ = pidW.Close()
+		t.Fatal("timed out waiting for grandchild pid")
 	}
-	if processAlive(gpid) {
+	_ = pidW.Close()
+	gpid, perr := strconv.Atoi(strings.TrimSpace(raw))
+	if perr != nil || gpid <= 1 {
+		cancel()
+		t.Fatalf("bad grandchild pid %q: %v", raw, perr)
+	}
+	cancel()
+	select {
+	case err = <-errCh:
+	case <-testwait.After(t):
+		_ = syscall.Kill(gpid, syscall.SIGKILL)
+		t.Fatal("runBoundedChild did not return after cancel")
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected Canceled, got %v", err)
+	}
+	if !testwait.Until(t, func() bool { return !processAlive(gpid) }) {
 		_ = syscall.Kill(gpid, syscall.SIGKILL)
 		t.Fatalf("grandchild pid %d survived timeout (process group was not killed)", gpid)
 	}

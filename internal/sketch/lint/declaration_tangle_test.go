@@ -38,7 +38,7 @@ func tangleConf(t *testing.T, max int) *lint.Configuration {
 // - disjoint one-way declaration edges forming a file-level cycle (NOT a declaration SCC);
 // - a law referencing a type across files (test/law filtered out).
 // Mutant: layout-tangle-file-instead-of-decl-scc (projects onto file nodes
-// instead of top-level declarations, falsely reporting the disjoint edges).
+// instead of top level declarations, falsely reporting the disjoint edges).
 func TestDeclarationTangleAgreesWithReference(t *testing.T) {
 	crossHits, sizeHits, clean := 0, 0, 0
 	for _, seed := range propertySeeds(16) {

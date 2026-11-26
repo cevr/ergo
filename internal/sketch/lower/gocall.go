@@ -624,10 +624,43 @@ func isOptionType(t check.Type) bool {
 	if !ok {
 		return false
 	}
+	orig := n
 	if n.Orig != nil {
-		n = n.Orig
+		orig = n.Orig
 	}
-	return n.Obj.Pkg != nil && (n.Obj.Pkg.Path == "prelude" || n.Obj.Pkg.Path == "option") && n.Obj.Name == "Option"
+	if orig.Obj != nil && orig.Obj.Pkg != nil && orig.Obj.Pkg.Path == "prelude" && orig.Obj.Name == "Option" {
+		return true
+	}
+	if len(n.TArgs) != 1 || n.Orig == nil {
+		return false
+	}
+	u, ok := n.Underlying().(*check.Union)
+	if !ok || len(u.Variants) != 2 {
+		return false
+	}
+	var empty, payload int
+	for _, v := range u.Variants {
+		vn, ok := v.(*check.Named)
+		if !ok {
+			return false
+		}
+		st, ok := vn.Underlying().(*check.Struct)
+		if !ok {
+			return false
+		}
+		switch len(st.Fields) {
+		case 0:
+			empty++
+		case 1:
+			if !check.Identical(st.Fields[0].Type, n.TArgs[0]) {
+				return false
+			}
+			payload++
+		default:
+			return false
+		}
+	}
+	return empty == 1 && payload == 1
 }
 
 func isGoRef(t check.Type) bool {

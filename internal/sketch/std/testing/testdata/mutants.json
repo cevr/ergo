@@ -76,8 +76,8 @@
       "origin": "wf10 PROPERTY-TESTING P6",
       "file": "internal/sketch/std/testing/faulty.ergo",
       "decl": "Wrap",
-      "from": "\tcase Some[int] as idx:\n\t\tlet res = failWith(idx.Value) catch {\n",
-      "to": "\tcase Some[int] as idx:\n\t\tlet _ = inner() catch {\n\t\tcase _:\n\t\t\treturn try failWith(idx.Value)\n\t\t}\n\t\tlet res = failWith(idx.Value) catch {\n",
+      "from": "case option.Some[int] as idx:\n\t\tlet res = failWith(idx.Value) catch {",
+      "to": "case option.Some[int] as idx:\n\t\tlet _ = inner() catch {\n\t\tcase _:\n\t\t\treturn try failWith(idx.Value)\n\t\t}\n\t\tlet res = failWith(idx.Value) catch {",
       "rule": "Wrap injects the chosen failure before calling inner so an injected fault causes zero side effects on inner (FaultyNeverRunsInnerOnInjectedFault).",
       "killers": ["internal/sketch/std/testing:law:FaultyNeverRunsInnerOnInjectedFault"]
     },
@@ -86,8 +86,8 @@
       "origin": "wf10 PROPERTY-TESTING P6",
       "file": "internal/sketch/std/testing/faulty.ergo",
       "decl": "ChooseFault",
-      "from": "\tif k == uint64(0) {\n\t\treturn None\n\t}\n",
-      "to": "\tif k == uint64(count) {\n\t\treturn None\n\t}\n",
+      "from": "if k == uint64(0) {\n\t\treturn option.None\n\t}",
+      "to": "if k == uint64(count) {\n\t\treturn option.None\n\t}",
       "rule": "A zero draw on the tape always passes through to inner without injecting a failure (FaultyZeroTapeMatchesInner).",
       "killers": ["internal/sketch/std/testing:law:FaultyZeroTapeMatchesInner"]
     },

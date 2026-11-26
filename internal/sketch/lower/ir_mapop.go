@@ -61,7 +61,8 @@ func (b *irBuilder) mapOp(x *syntax.CallExpr, c *check.Call, p irPos, stmt bool)
 	}
 	out := b.temp("entry", b.goType(option, x), p)
 	some, _ := optionVariants(option, x)
-	lit := &irExpr{K: "lit", Pos: p, T: b.goType(some, x), Keys: []string{memberName("Value")}, Elems: []*irExpr{local(v)}}
+	field := optionPayloadField(some)
+	lit := &irExpr{K: "lit", Pos: p, T: b.goType(some, x), Keys: []string{field}, Elems: []*irExpr{local(v)}}
 	pre = append(pre,
 		&irStmt{K: "def", Pos: p, Local: out, X: b.machineNone(option, p, x)},
 		&irStmt{K: "if", Pos: p, End: p, X: local(found), Then: []*irStmt{{K: "set", Pos: p, Local: out, X: b.variantInto(some, option, lit, x)}}})
@@ -69,4 +70,16 @@ func (b *irBuilder) mapOp(x *syntax.CallExpr, c *check.Call, p irPos, stmt bool)
 		return pre, b.tupleLit(result.(*check.Tuple), []*irExpr{local(out), m}, x, p), false
 	}
 	return pre, local(out), false
+}
+
+func optionPayloadField(some check.Type) string {
+	n, ok := some.(*check.Named)
+	if !ok {
+		return ""
+	}
+	st, ok := n.Underlying().(*check.Struct)
+	if !ok || len(st.Fields) != 1 {
+		return ""
+	}
+	return memberName(st.Fields[0].Name)
 }

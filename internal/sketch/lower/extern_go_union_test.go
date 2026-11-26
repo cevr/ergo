@@ -27,6 +27,7 @@ import (
 //
 // Strictly lowered via IR (NoFallback: true) and executed natively via
 // `ergo run .` with ERGO_FALLBACK=off.
+// It builds Go because extern Go struct union variants compile into Go interface/type switches exercised at runtime.
 // Mutant: extern-go-union-variant-emits-local.
 func TestExternGoStructUnionVariant(t *testing.T) {
 	const srvSrc = `import http

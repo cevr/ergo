@@ -17,6 +17,7 @@ import (
 // package declares package-scope types with the exact same Go names
 // (`OpenErr`, `DriveErr` — matching the P8 std/explore CheckResult collision).
 //
+// It builds Go because package-split generic type parameter resolution is verified by compiling and running the multi-file package.
 // Mutant: pkgsplit-qualifies-generic-tparam.
 func TestPkgSplitPreservesGenericTypeParams(t *testing.T) {
 	const modelSrc = `type Choice[OpenErr, DriveErr] = Left{A OpenErr} | Right{B DriveErr}

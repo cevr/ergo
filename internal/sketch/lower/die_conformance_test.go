@@ -17,6 +17,7 @@ import (
 // and the native Go test binary lowered strictly via IR (NoFallback: true),
 // and checks that a `defects` function adds no error tag, recover frame, or
 // allocation overhead to its ordinary success path.
+// It builds Go because defect-free allocation/signature overhead and native recover behavior require compiling and running the emitted Go.
 func TestDieConformance(t *testing.T) {
 	path := filepath.Join("testdata", "die_conformance", "main.ergo")
 	raw, err := os.ReadFile(path)

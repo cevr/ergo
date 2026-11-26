@@ -11,7 +11,6 @@ import (
 	"ergo.local/prototype/internal/genmark"
 	"ergo.local/prototype/internal/hostsyntax"
 	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/stdlib"
 	"ergo.local/prototype/internal/sketch/syntax"
 	"ergo.local/prototype/internal/sketchfront"
 )
@@ -103,7 +102,7 @@ func GlobalFuncsSource(src, name string) (string, []GlobalFuncRewrite, error) {
 	if len(files) != 1 {
 		return src, nil, nil
 	}
-	out, rewrites, err := rewriteGlobalFuncFiles(map[string]string{name: src}, []string{name}, files, pkg.Info, "")
+	out, rewrites, err := rewriteGlobalFuncFiles(map[string]string{name: src}, []string{name}, files, pkg.Info, "", nil)
 	if err != nil {
 		return src, nil, err
 	}
@@ -130,7 +129,7 @@ func GlobalFuncsPackage(dir string, texts map[string]string) (map[string]string,
 	if len(paths) != len(files) {
 		return texts, nil, fmt.Errorf("%s: checked file count %d does not match texts", abs, len(files))
 	}
-	out, rewrites, err := rewriteGlobalFuncFiles(texts, paths, files, pkg.Info, "")
+	out, rewrites, err := rewriteGlobalFuncFiles(texts, paths, files, pkg.Info, "", nil)
 	if err != nil || len(rewrites) == 0 {
 		return out, rewrites, err
 	}
@@ -169,7 +168,7 @@ func RunGlobalFuncs(opts Options) (GlobalFuncsReport, error) {
 	doneFile := map[string]bool{}
 	if stdRoot != "" {
 		doneDir[stdRoot] = true
-		for _, p := range stdlib.Packages() {
+		for _, p := range stdTreePackages(stdRoot) {
 			doneDir[filepath.Join(stdRoot, filepath.FromSlash(p))] = true
 		}
 	}
@@ -218,7 +217,7 @@ func RunGlobalFuncs(opts Options) (GlobalFuncsReport, error) {
 		if doneFile[abs] || doneDir[filepath.Dir(abs)] {
 			return nil
 		}
-		if stdRoot != "" && stdFile(stdRoot, abs) {
+		if stdRoot != "" && stdTreeFile(stdRoot, abs) {
 			return nil
 		}
 		doneFile[abs] = true
@@ -265,7 +264,7 @@ func RunGlobalFuncs(opts Options) (GlobalFuncsReport, error) {
 			if stdRoot == "" && isStdTreeRoot(mod) {
 				stdRoot = mod
 				doneDir[stdRoot] = true
-				for _, p := range stdlib.Packages() {
+				for _, p := range stdTreePackages(stdRoot) {
 					doneDir[filepath.Join(stdRoot, filepath.FromSlash(p))] = true
 				}
 				return runGlobalFuncsStd(&rep, stdRoot)
@@ -310,7 +309,8 @@ func isStdTreeRoot(dir string) bool {
 }
 
 func runGlobalFuncsStd(rep *GlobalFuncsReport, stdRoot string) error {
-	for _, pkgPath := range stdlib.Packages() {
+	deps := stdTransitiveDepsIn(stdRoot)
+	for _, pkgPath := range stdTreePackages(stdRoot) {
 		dir := filepath.Join(stdRoot, filepath.FromSlash(pkgPath))
 		if genmark.Held(dir) {
 			continue
@@ -351,7 +351,7 @@ func runGlobalFuncsStd(rep *GlobalFuncsReport, stdRoot string) error {
 				continue
 			}
 			matched := matchGlobalFuncFiles(dir, texts, cfiles)
-			out, rewrites, err := rewriteGlobalFuncFiles(texts, matched, cfiles, pkg.Info, pkgPath)
+			out, rewrites, err := rewriteGlobalFuncFiles(texts, matched, cfiles, pkg.Info, pkgPath, deps)
 			if err != nil {
 				rep.Errs = append(rep.Errs, err.Error())
 				continue
@@ -383,7 +383,7 @@ func runGlobalFuncsStd(rep *GlobalFuncsReport, stdRoot string) error {
 		if pkg == nil || pkg.Info == nil {
 			continue
 		}
-		out, rewrites, err := rewriteGlobalFuncFiles(texts, files, parsed, pkg.Info, pkgPath)
+		out, rewrites, err := rewriteGlobalFuncFiles(texts, files, parsed, pkg.Info, pkgPath, deps)
 		if err != nil {
 			rep.Errs = append(rep.Errs, err.Error())
 			continue
@@ -557,7 +557,7 @@ func pickImportAlias(base string, used map[string]bool) string {
 	}
 }
 
-func rewriteGlobalFuncFiles(texts map[string]string, filePaths []string, files []*syntax.File, info *check.Info, currentStdPkg string) (map[string]string, []GlobalFuncRewrite, error) {
+func rewriteGlobalFuncFiles(texts map[string]string, filePaths []string, files []*syntax.File, info *check.Info, currentStdPkg string, stdDeps map[string]map[string]bool) (map[string]string, []GlobalFuncRewrite, error) {
 	out := make(map[string]string, len(texts))
 	for k, v := range texts {
 		out[k] = v
@@ -567,7 +567,7 @@ func rewriteGlobalFuncFiles(texts map[string]string, filePaths []string, files [
 	for i, f := range files {
 		p := filePaths[i]
 		src := texts[p]
-		eds, needImports, rewrites := collectGlobalFuncEdits(src, p, f, info, currentStdPkg, pkgNames)
+		eds, needImports, rewrites := collectGlobalFuncEdits(src, p, f, info, currentStdPkg, pkgNames, stdDeps)
 		if len(eds) == 0 {
 			continue
 		}
@@ -594,7 +594,7 @@ func rewriteGlobalFuncFiles(texts map[string]string, filePaths []string, files [
 // imported. When a newly imported package's default name clashes with a
 // package-level declaration or an existing import in f, it picks a non-clashing
 // alias (`import std<pkg> <pkg>`).
-func collectGlobalFuncEdits(src, filePath string, f *syntax.File, info *check.Info, currentStdPkg string, pkgNames map[string]bool) ([]edit, []neededImport, []GlobalFuncRewrite) {
+func collectGlobalFuncEdits(src, filePath string, f *syntax.File, info *check.Info, currentStdPkg string, pkgNames map[string]bool, stdDeps map[string]map[string]bool) ([]edit, []neededImport, []GlobalFuncRewrite) {
 	imported := fileImports(f)
 	usedQuals := map[string]bool{}
 	for name := range pkgNames {
@@ -628,7 +628,7 @@ func collectGlobalFuncEdits(src, filePath string, f *syntax.File, info *check.In
 			if currentStdPkg == spec.pkg && enclosingFn == spec.target {
 				return true
 			}
-			if wouldCycleStd(currentStdPkg, spec.pkg) {
+			if wouldCycleStd(currentStdPkg, spec.pkg, stdDeps) {
 				return true
 			}
 			start, end := int(id.Pos()), int(id.End())
@@ -729,7 +729,7 @@ func resolvedGlobalFuncCall(call *syntax.CallExpr, info *check.Info) (*syntax.Id
 		}
 		return id, spec, true
 	}
-	if c.Kind != check.CallFunc || c.Func == nil || c.Func.Name != id.Name || c.Func.Pkg == nil || c.Func.Pkg.Path != stdlib.PreludePath {
+	if c.Kind != check.CallFunc || c.Func == nil || c.Func.Name != id.Name || c.Func.Pkg == nil || !c.Func.Pkg.Prelude() {
 		return nil, globalFuncSpec{}, false
 	}
 	u, ok := info.Uses[id].(*check.Func)

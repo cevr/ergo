@@ -34,6 +34,8 @@ type caseEvBlock struct {
 	Complete bool   `json:"complete"`
 }
 
+// TestCaseEvidenceDowngradesProofAndReportsReceipt builds Go because it runs
+// the compiled native test runner and verifies its bounded receipt output.
 func TestCaseEvidenceDowngradesProofAndReportsReceipt(t *testing.T) {
 	needsBuild(t)
 	src := `import explore
@@ -198,6 +200,8 @@ law FiniteOnly() { 2 + 2 == 4 }
 	}
 }
 
+// TestCaseEvidenceIncompleteIsNonGreenEvenWhenBodyReturnsTrue builds Go because
+// it checks that the compiled native test runner classifies incomplete evidence as non-green.
 func TestCaseEvidenceIncompleteIsNonGreenEvenWhenBodyReturnsTrue(t *testing.T) {
 	needsBuild(t)
 	src := `import testing
@@ -246,6 +250,8 @@ law IncompleteCap() {
 	}
 }
 
+// TestCaseEvidenceMismatchDetailsAfterCleanup builds Go because it runs the
+// compiled native test runner to verify cleanup-time mismatch reporting.
 func TestCaseEvidenceMismatchDetailsAfterCleanup(t *testing.T) {
 	needsBuild(t)
 	src := `import explore

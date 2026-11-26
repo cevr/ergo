@@ -348,6 +348,16 @@ func (p *Package) Lookup(name string) Object {
 	return p.Scope.names[name]
 }
 
+// LookupVisible returns the object bound to name in p's package scope or
+// enclosing universe scope, or nil if none.
+func (p *Package) LookupVisible(name string) Object {
+	if p == nil || p.Scope == nil {
+		return nil
+	}
+	o, _ := p.Scope.lookup(name)
+	return o
+}
+
 type fileInfo struct {
 	syntax  *syntax.File
 	index   int

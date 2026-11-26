@@ -70,6 +70,8 @@ func MakeMixedWithSecret(name string, secret int, tag string) MixedOpts {
 }
 `
 
+// runIRHostModule builds Go because Go host package interop binds generated
+// Go types and exercises ERGO_FALLBACK=off native execution.
 func runIRHostModule(t *testing.T, mainSrc string) string {
 	t.Helper()
 	needsBuild(t)

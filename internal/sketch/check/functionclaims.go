@@ -740,7 +740,7 @@ func (c *checker) claimLookup(recv Type, name string) (*Func, []claimCandidate) 
 	sources := make([]source, 0, 1+len(c.curImports()))
 	sources = append(sources, source{pkg: c.pkg})
 	for _, pn := range c.curImports() {
-		if pn == nil || pn.broken || pn.Pkg == nil || pn.Pkg.Host() || pn.Name == "_" {
+		if pn == nil || pn.broken || pn.Pkg == nil || pn.Name == "_" {
 			continue
 		}
 		sources = append(sources, source{pkg: pn.Pkg, pn: pn})

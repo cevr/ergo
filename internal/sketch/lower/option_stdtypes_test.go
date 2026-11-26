@@ -17,6 +17,7 @@ import (
 // .Fold/.MapOr combinators checks with 0 diagnostics, evaluates cleanly at
 // check time, lowers strictly via IR (NoFallback=true), and runs natively
 // under ERGO_FALLBACK=off with identical stdout.
+// It builds Go because native execution of lowered Option methods verifies the emitted Go agrees with check-time evaluation.
 func TestOptionStdTypesNativeRun(t *testing.T) {
 	src := `import io
 import option

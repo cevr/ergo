@@ -229,7 +229,8 @@ func TestGoCallsErgo(t *testing.T) {
 // this package.
 var LibraryTextForTest func(files []File, name string) ([]byte, error)
 
-// goCallsErgo is TestGoCallsErgo over the libraries lib lowers.
+// goCallsErgo is TestGoCallsErgo over the libraries lib lowers; it builds Go because
+// a Go host module compiles against and invokes the lowered Ergo library package.
 func goCallsErgo(t *testing.T, mk func(u Unit, name string) []File) {
 	lower := func(src, name string) []File {
 		file, err := syntax.Parse(src)

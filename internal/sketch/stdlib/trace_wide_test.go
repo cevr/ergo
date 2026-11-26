@@ -175,6 +175,8 @@ func main() needs io.Console {
 }
 `
 
+// TestStdTraceWideEventsEndToEnd builds Go because end-to-end wide-event
+// tracing exercises the compiled driver binary's environment configuration and JSONLines output.
 func TestStdTraceWideEventsEndToEnd(t *testing.T) {
 	if testing.Short() {
 		t.Skip("full tier: builds Go")

@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 
 	"ergo.local/prototype/internal/genmark"
 	"ergo.local/prototype/internal/hostsyntax"
@@ -114,7 +113,7 @@ func stdTypesSourceWith(src, name string, lookup func(string) (stdTypeSpec, bool
 	if len(files) != 1 {
 		return src, nil, nil
 	}
-	out, rewrites, err := rewriteStdTypeFiles(map[string]string{name: src}, []string{name}, files, pkg.Info, "", lookup)
+	out, rewrites, err := rewriteStdTypeFiles(map[string]string{name: src}, []string{name}, files, pkg.Info, "", nil, lookup)
 	if err != nil {
 		return src, nil, err
 	}
@@ -145,7 +144,7 @@ func stdTypesPackageWith(dir string, texts map[string]string, lookup func(string
 	if len(paths) != len(files) {
 		return texts, nil, fmt.Errorf("%s: checked file count %d does not match texts", abs, len(files))
 	}
-	out, rewrites, err := rewriteStdTypeFiles(texts, paths, files, pkg.Info, "", lookup)
+	out, rewrites, err := rewriteStdTypeFiles(texts, paths, files, pkg.Info, "", nil, lookup)
 	if err != nil || len(rewrites) == 0 {
 		return out, rewrites, err
 	}
@@ -188,7 +187,7 @@ func runStdTypesWith(opts Options, lookup func(string) (stdTypeSpec, bool)) (Std
 	doneFile := map[string]bool{}
 	if stdRoot != "" {
 		doneDir[stdRoot] = true
-		for _, p := range stdlib.Packages() {
+		for _, p := range stdTreePackages(stdRoot) {
 			doneDir[filepath.Join(stdRoot, filepath.FromSlash(p))] = true
 		}
 	}
@@ -237,7 +236,7 @@ func runStdTypesWith(opts Options, lookup func(string) (stdTypeSpec, bool)) (Std
 		if doneFile[abs] || doneDir[filepath.Dir(abs)] {
 			return nil
 		}
-		if stdRoot != "" && stdFile(stdRoot, abs) {
+		if stdRoot != "" && stdTreeFile(stdRoot, abs) {
 			return nil
 		}
 		doneFile[abs] = true
@@ -284,7 +283,7 @@ func runStdTypesWith(opts Options, lookup func(string) (stdTypeSpec, bool)) (Std
 			if stdRoot == "" && isStdTreeRoot(mod) {
 				stdRoot = mod
 				doneDir[stdRoot] = true
-				for _, p := range stdlib.Packages() {
+				for _, p := range stdTreePackages(stdRoot) {
 					doneDir[filepath.Join(stdRoot, filepath.FromSlash(p))] = true
 				}
 				return runStdTypesStd(&rep, stdRoot, lookup)
@@ -318,7 +317,8 @@ func runStdTypesWith(opts Options, lookup func(string) (stdTypeSpec, bool)) (Std
 }
 
 func runStdTypesStd(rep *StdTypesReport, stdRoot string, lookup func(string) (stdTypeSpec, bool)) error {
-	for _, pkgPath := range stdlib.Packages() {
+	deps := stdTransitiveDepsIn(stdRoot)
+	for _, pkgPath := range stdTreePackages(stdRoot) {
 		dir := filepath.Join(stdRoot, filepath.FromSlash(pkgPath))
 		if genmark.Held(dir) {
 			continue
@@ -359,7 +359,7 @@ func runStdTypesStd(rep *StdTypesReport, stdRoot string, lookup func(string) (st
 				continue
 			}
 			matched := matchGlobalFuncFiles(dir, texts, cfiles)
-			out, rewrites, err := rewriteStdTypeFiles(texts, matched, cfiles, pkg.Info, pkgPath, lookup)
+			out, rewrites, err := rewriteStdTypeFiles(texts, matched, cfiles, pkg.Info, pkgPath, deps, lookup)
 			if err != nil {
 				rep.Errs = append(rep.Errs, err.Error())
 				continue
@@ -391,7 +391,7 @@ func runStdTypesStd(rep *StdTypesReport, stdRoot string, lookup func(string) (st
 		if pkg == nil || pkg.Info == nil {
 			continue
 		}
-		out, rewrites, err := rewriteStdTypeFiles(texts, files, parsed, pkg.Info, pkgPath, lookup)
+		out, rewrites, err := rewriteStdTypeFiles(texts, files, parsed, pkg.Info, pkgPath, deps, lookup)
 		if err != nil {
 			rep.Errs = append(rep.Errs, err.Error())
 			continue
@@ -432,20 +432,18 @@ func isBootstrapStdPath(pkgPath string) bool {
 	return pkgPath == "core" || pkgPath == "option" || pkgPath == "collections"
 }
 
-// stdTransitiveDeps returns, for every std package p, the set of std packages
-// reachable from p's imports. Used inside std packages to skip rewrites whose
-// added import would introduce a std import cycle during the two-spelling
-// window (for example, time referencing Task while task imports time).
-var stdTransitiveDeps = sync.OnceValue(func() map[string]map[string]bool {
+func stdTransitiveDepsIn(stdRoot string) map[string]map[string]bool {
+	pkgs := stdTreePackages(stdRoot)
 	direct := map[string][]string{}
-	for _, p := range stdlib.Packages() {
-		files, ok := stdlib.Package(p)
-		if !ok {
-			continue
-		}
+	for _, p := range pkgs {
+		dir := filepath.Join(stdRoot, filepath.FromSlash(p))
 		seen := map[string]bool{}
-		for _, src := range files {
-			f, err := syntax.Parse(src)
+		for _, file := range ergoFiles(dir) {
+			b, err := os.ReadFile(file)
+			if err != nil {
+				continue
+			}
+			f, err := syntax.Parse(string(b))
 			if err != nil {
 				continue
 			}
@@ -458,7 +456,7 @@ var stdTransitiveDeps = sync.OnceValue(func() map[string]map[string]bool {
 		}
 	}
 	reach := map[string]map[string]bool{}
-	for _, p := range stdlib.Packages() {
+	for _, p := range pkgs {
 		vis := map[string]bool{}
 		stack := slices.Clone(direct[p])
 		for len(stack) > 0 {
@@ -473,19 +471,19 @@ var stdTransitiveDeps = sync.OnceValue(func() map[string]map[string]bool {
 		reach[p] = vis
 	}
 	return reach
-})
+}
 
-func wouldCycleStd(currentStdPkg, targetPkg string) bool {
+func wouldCycleStd(currentStdPkg, targetPkg string, stdDeps map[string]map[string]bool) bool {
 	if currentStdPkg == "" || currentStdPkg == targetPkg {
 		return false
 	}
 	if isBootstrapStdPath(currentStdPkg) {
 		return !(currentStdPkg == "core" && targetPkg == "option")
 	}
-	return stdTransitiveDeps()[targetPkg][currentStdPkg]
+	return stdDeps[targetPkg][currentStdPkg]
 }
 
-func rewriteStdTypeFiles(texts map[string]string, filePaths []string, files []*syntax.File, info *check.Info, currentStdPkg string, lookup func(string) (stdTypeSpec, bool)) (map[string]string, []StdTypeRewrite, error) {
+func rewriteStdTypeFiles(texts map[string]string, filePaths []string, files []*syntax.File, info *check.Info, currentStdPkg string, stdDeps map[string]map[string]bool, lookup func(string) (stdTypeSpec, bool)) (map[string]string, []StdTypeRewrite, error) {
 	out := make(map[string]string, len(texts))
 	for k, v := range texts {
 		out[k] = v
@@ -495,7 +493,7 @@ func rewriteStdTypeFiles(texts map[string]string, filePaths []string, files []*s
 	for i, f := range files {
 		p := filePaths[i]
 		src := texts[p]
-		eds, needImports, rewrites := collectStdTypeEdits(src, p, f, info, currentStdPkg, pkgNames, lookup)
+		eds, needImports, rewrites := collectStdTypeEdits(src, p, f, info, currentStdPkg, pkgNames, stdDeps, lookup)
 		if len(eds) == 0 {
 			continue
 		}
@@ -521,7 +519,7 @@ func rewriteStdTypeFiles(texts map[string]string, filePaths []string, files []*s
 // literals, implements clauses, composite literals, patterns, and generic
 // constraints), replacing only the type identifier span (preserving `[T]`
 // type arguments and `.Method` selectors) and recording missing std imports.
-func collectStdTypeEdits(src, filePath string, f *syntax.File, info *check.Info, currentStdPkg string, pkgNames map[string]bool, lookup func(string) (stdTypeSpec, bool)) ([]edit, []neededImport, []StdTypeRewrite) {
+func collectStdTypeEdits(src, filePath string, f *syntax.File, info *check.Info, currentStdPkg string, pkgNames map[string]bool, stdDeps map[string]map[string]bool, lookup func(string) (stdTypeSpec, bool)) ([]edit, []neededImport, []StdTypeRewrite) {
 	imported := fileImports(f)
 	usedQuals := map[string]bool{}
 	for name := range pkgNames {
@@ -565,7 +563,7 @@ func collectStdTypeEdits(src, filePath string, f *syntax.File, info *check.Info,
 			if !ok {
 				return true
 			}
-			if wouldCycleStd(currentStdPkg, spec.pkg) {
+			if wouldCycleStd(currentStdPkg, spec.pkg, stdDeps) {
 				return true
 			}
 			start, end := int(id.Pos()), int(id.End())

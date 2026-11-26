@@ -342,8 +342,8 @@
       "name": "ws0-gc-keeps-cut-clones",
       "origin": "wf10/semws WS0",
       "file": "modules/work/work/remove.ergo",
-      "from": "\t\t\t} else if taken && strings.HasPrefix(w.Path, t.home+\"/\") && !t.copier.Has(w.Path+\"/.git\") && !t.copier.Has(TombOf(t.home, w.Id)) {\n",
-      "to": "\t\t\t} else if false {\n",
+      "from": "\t\t\tif taken && unmarkedClone(t, w) {\n",
+      "to": "\t\t\tif false {\n",
       "rule": "A crash between the reservation and the clone leaves Creating, and gc removes its record and its tree once its maker is gone: memory's ToolAgreesWithTheReference (CrashOp, GcOp), StoppedWriterIsFinished.",
       "anchor": {
         "tests": [
@@ -1260,8 +1260,8 @@
       "name": "wg1-gc-id-takes-all",
       "origin": "wf10/semws WG1",
       "file": "modules/work/work/remove.ergo",
-      "from": "\t\t\tw.Id == i.Value\n",
-      "to": "\t\t\ti.Value != \"\"\n",
+      "from": "\t\tw.Id == i.Value\n",
+      "to": "\t\ti.Value != \"\"\n",
       "rule": "gc -id purges that entry only: PurgingTouchesOneEntry.",
       "anchor": {
         "tests": [
@@ -1404,8 +1404,8 @@
       "name": "wg1-memory-lock-shared",
       "origin": "wf10/semws WG1",
       "file": "modules/work/memory/hooks.ergo",
-      "from": "\tif t.Get(key) != None {\n\t\treturn false",
-      "to": "\tif false {\n\t\treturn false",
+      "from": "if t.Get(key) != option.None {\n\t\t\treturn (false",
+      "to": "if false {\n\t\t\treturn (false",
       "rule": "A held key is not held again by another holder: Lock.HoldExcludes on memory.Lock.",
       "anchor": {
         "tests": [
@@ -2988,8 +2988,8 @@
       "name": "m1-trash-purged-at-once",
       "origin": "wf10/semws verify r1 M1",
       "file": "modules/work/work/remove.ergo",
-      "from": "if old && at >= w.Until && w.Moving",
-      "to": "if old && w.Moving",
+      "from": "&& at >= w.Until && InTrash(w.Path)",
+      "to": "&& InTrash(w.Path)",
       "rule": "The trash gc -idle makes waits IdleTrash before any gc purges it (memory's IdleTrashWaitsADay).",
       "anchor": {
         "tests": [
@@ -3068,8 +3068,8 @@
       "name": "b4-guard-origin-only",
       "origin": "wf10/semws verify r1 B4",
       "file": "modules/work/git/git.ergo",
-      "from": "\tfor name in exec.Split(try answer(v, root, []string{\"remote\"})) {\n",
-      "to": "\tfor name in []string{\"origin\"} {\n",
+      "from": "\tfor name in exec.Split(try answer(v, root, []string{\"remote\"})) {\n\t\tlet _ = try writes(v, root, []string{\"config\", \"remote.\\(name).pushurl\", Guard})",
+      "to": "\tfor name in []string{\"origin\"} {\n\t\tlet _ = try writes(v, root, []string{\"config\", \"remote.\\(name).pushurl\", Guard})",
       "rule": "The push guard covers every remote (git's LocalsRemotesAndGuards).",
       "anchor": {
         "tests": [
@@ -3244,8 +3244,8 @@
       "name": "b24-fake-answers-unmodelled-script",
       "origin": "wf10 WORK-B24-FALLOUT",
       "file": "modules/work/memory/hooks.ergo",
-      "from": "\tstrings.HasPrefix(lines[len(lines)-1], \"exit \")\n",
-      "to": "\tfalse && strings.HasPrefix(lines[len(lines)-1], \"exit \")\n",
+      "from": "\tif install == \"\" || shellScript(c) != install {\n\t\treturn exec.NotFound{Name: c.Name}\n\t}",
+      "to": "\tif false && (install == \"\" || shellScript(c) != install) {\n\t\treturn exec.NotFound{Name: c.Name}\n\t}",
       "rule": "A memory fake that does not model a script stating its own status answers exec.NotFound, never status 0: exec.Runner.ShellRunsAsWritten for Runner, Serving and PackageManager.",
       "anchor": {
         "tests": [
@@ -4453,8 +4453,8 @@
       "name": "rb-gc-purges-tomb",
       "origin": "wf10/semws WORK-ROLLBACK-OUTSIDE-LOCK",
       "file": "modules/work/work/remove.ergo",
-      "from": " && !t.copier.Has(w.Path+\"/.git\") && !t.copier.Has(TombOf(t.home, w.Id)) {",
-      "to": " && !t.copier.Has(w.Path+\"/.git\") {",
+      "from": " && !t.copier.Has(w.Path+\"/.git\") && !t.copier.Has(TombOf(t.home, w.Id))",
+      "to": " && !t.copier.Has(w.Path+\"/.git\")",
       "rule": "gc leaves a reservation with a tomb to buried, which drops it only once the tomb is gone.",
       "anchor": {
         "tests": [
@@ -4677,8 +4677,8 @@
       "name": "registry-first-write-omits-format",
       "origin": "WORK-REGISTRY-FORMAT-VERSION",
       "file": "modules/work/journal/registry.ergo",
-      "from": "(if versioned { \"\" } else { formatLine(r.writer) }) + complete + line",
-      "to": "complete + line",
+      "from": "(if versioned { \"\" } else { formatLine(r.writer) })+complete+line",
+      "to": "complete+line",
       "rule": "RegistryUpgradeKeepsCompleteRecords requires the format and writer stamp to appear on the very first legacy-journal mutation.",
       "anchor": {
         "tests": [

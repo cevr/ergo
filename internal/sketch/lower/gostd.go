@@ -54,14 +54,14 @@ func stdTypesOf(t GoTarget) *stdTypes {
 	if s, ok := stdTypesFor.Load(t.ID()); ok {
 		return s.(*stdTypes)
 	}
-	s, _ := stdTypesFor.LoadOrStore(t.ID(), &stdTypes{ctx: stdContext(build.Default, t), fset: stdSharedFset, pkgs: map[string]*types.Package{}, dirs: map[string]string{}})
+	s, _ := stdTypesFor.LoadOrStore(t.ID(), &stdTypes{ctx: targetBuildContext(build.Default, t), fset: stdSharedFset, pkgs: map[string]*types.Package{}, dirs: map[string]string{}})
 	return s.(*stdTypes)
 }
 
-// stdContext is the build context std is typed in for t, from the
+// targetBuildContext is the build context std is typed in for t, from the
 // process's default ctx: t's platform and experiments, cgo off, and the
 // GOROOT of stdRoot when ctx has none.
-func stdContext(ctx build.Context, t GoTarget) build.Context {
+func targetBuildContext(ctx build.Context, t GoTarget) build.Context {
 	if ctx.GOROOT == "" {
 		ctx.GOROOT = stdRoot.get()
 	}
@@ -357,7 +357,7 @@ func pruneStdFile(f *ast.File) {
 	hasDot := false
 	for _, im := range f.Imports {
 		if im.Name != nil {
-			switch im.Name.Name {
+			switch alias := im.Name.Name; alias {
 			case "_":
 				continue
 			case ".":
@@ -365,9 +365,9 @@ func pruneStdFile(f *ast.File) {
 				hasDot = true
 				continue
 			default:
-				if usedIdents[im.Name.Name] {
+				if usedIdents[alias] {
 					keepSpec[im] = true
-					matchedImportNames[im.Name.Name] = true
+					matchedImportNames[alias] = true
 				}
 				continue
 			}

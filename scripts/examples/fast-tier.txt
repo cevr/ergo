@@ -33,12 +33,14 @@ gallery
 address-routes
 stopwatch
 query-table
+tally-board
 transfers
 weather
 permit-wizard
 flattree
 fluid-gallery
 gent
+gointerop
 jobq
 jobs
 jsonparse

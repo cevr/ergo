@@ -32,7 +32,7 @@ func fieldWriteConf(t *testing.T) *lint.Configuration {
 // through a third package), all-public data records (control), external
 // reads (control), own-package edits (control), and test-only writes
 // (control). Mutants: layout-field-write-any-use (admits reads/constructs),
-// layout-field-write-admits-data-record (drops the private-field gate).
+// layout-field-write-admits-data-record (drops the private field gate).
 func TestForeignRecordFieldWriteAgreesWithReference(t *testing.T) {
 	hits, clean := 0, 0
 	for _, seed := range propertySeeds(16) {

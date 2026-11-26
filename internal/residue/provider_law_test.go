@@ -20,6 +20,7 @@ func TestErgoKillerResolvesProviderLaws(t *testing.T) {
 		"app/ergo.mod":                        "module app\n",
 		"app/store/s.ergo":                    "type Box {\n\tPut(n int),\n\tlaw Holds(n int) { true },\n}\n",
 		"app/disk/d.ergo":                     "import app/store\n\nfunc put() {}\n",
+		"app/machine/m.ergo":                  "type Design machine[int, int] { initial: 0, step: step, law Safe never reaches 1 }\n",
 	} {
 		p := filepath.Join(root, filepath.FromSlash(f))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -39,6 +40,9 @@ func TestErgoKillerResolvesProviderLaws(t *testing.T) {
 	}{
 		{"internal/sketch/std/w/memory", "law:w.Store.Kept", true},
 		{"app/disk", "law:store.Box.Holds", true},
+		{"app/machine", "law:Design.Safe", true},
+		{"app/machine", "law:Other.Safe", false},
+		{"app/machine", "law:Design.Missing", false},
 		{"internal/sketch/std/w/memory", "law:w.Store.Gone", false},
 		{"internal/sketch/std/w/memory", "law:v.Store.Kept", false},
 		{"internal/sketch/std/w/memory", "law:Store.Kept", false},

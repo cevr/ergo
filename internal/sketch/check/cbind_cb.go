@@ -483,11 +483,15 @@ func (w *escWalk) scopedSlicePlace(x syntax.Expr, v *Var) bool {
 		if !ok || call.Fun != gc {
 			return false
 		}
-		if (p.Sel.Name == "Len" || p.Sel.Name == "Clone") && len(call.Args) == 0 {
+		k := w.info.Calls[call]
+		if k == nil {
+			return true // an unchecked call has its own diagnostic
+		}
+		if IsLenCall(k) {
 			return true
 		}
-		if k := w.info.Calls[call]; k != nil && k.Kind == CallFunc && k.Recv != nil {
-			return w.isScopedSafeCallArg(k, 0)
+		if k.Kind == CallFunc && k.Recv != nil {
+			return w.isScopedSafeCallArg(k, 0, true)
 		}
 		return false
 	case *syntax.CallExpr:
@@ -498,12 +502,12 @@ func (w *escWalk) scopedSlicePlace(x syntax.Expr, v *Var) bool {
 		if k == nil {
 			return true // an unchecked call has its own diagnostic
 		}
-		if k.Kind == CallLen {
+		if IsLenCall(k) {
 			return true
 		}
 		for i, a := range p.Args {
 			if a == child {
-				return w.isScopedSafeCallArg(k, i)
+				return w.isScopedSafeCallArg(k, i, false)
 			}
 		}
 		return false
@@ -512,22 +516,28 @@ func (w *escWalk) scopedSlicePlace(x syntax.Expr, v *Var) bool {
 }
 
 // isScopedSafeCallArg reports whether passing a `// ergo:scoped` slice as
-// argument argIdx of call k is statically safe (a known clone function or a
-// `// ergo:reads` non-`own` parameter).
-func (w *escWalk) isScopedSafeCallArg(k *Call, argIdx int) bool {
+// argument argIdx (or receiver when isRecv is true) of call k is statically safe
+// (a known clone function, a single-call wrapper over one, or a `// ergo:reads`
+// non-`own` parameter).
+func (w *escWalk) isScopedSafeCallArg(k *Call, argIdx int, isRecv bool) bool {
+	return w.isScopedSafeCallArgSeen(k, argIdx, isRecv, map[*Func]bool{})
+}
+
+func (w *escWalk) isScopedSafeCallArgSeen(k *Call, argIdx int, isRecv bool, seen map[*Func]bool) bool {
 	if k.Kind != CallFunc || k.Func == nil {
 		return false
 	}
 	fn := k.Func
-	// Ergo std `slices.Clone(data)`.
-	if fn.Pkg != nil && fn.Pkg.Path == "slices" && fn.Name == "Clone" {
-		return true
-	}
 	if fn.Decl != nil && fn.Decl.Extern != nil && fn.Decl.Extern.Target != nil {
 		path, name := fn.Decl.Extern.Split()
 		if (path == "slices" && name == "Clone") ||
 			(path == "bytes" && name == "Clone") ||
 			(path == "ergo.local/prototype/runtime/v1" && name == "SlicesClone") {
+			return true
+		}
+	}
+	if !seen[fn] && fn.Decl != nil && fn.Decl.Extern == nil && fn.Decl.Body != nil && fn.Pkg != nil && fn.Pkg.Info != nil {
+		if w.isScopedSafeForwarder(k, argIdx, isRecv, fn, seen) {
 			return true
 		}
 	}
@@ -550,6 +560,69 @@ func (w *escWalk) isScopedSafeCallArg(k *Call, argIdx int) bool {
 	for _, name := range h.reads[fn] {
 		if operandIndex(fn, name) == opIdx {
 			return true
+		}
+	}
+	return false
+}
+
+// isScopedSafeForwarder reports whether fn has a single-expression body whose
+// forwarded parameter is used once and passed directly to a scoped-safe call.
+func (w *escWalk) isScopedSafeForwarder(k *Call, argIdx int, isRecv bool, fn *Func, seen map[*Func]bool) bool {
+	paramIdx := argIdx
+	if isRecv {
+		if !k.RecvIsParam() || fn.Decl.Recv != nil {
+			return false
+		}
+		paramIdx = 0
+	} else if k.Recv != nil && k.RecvIsParam() && fn.Decl.Recv == nil {
+		paramIdx++
+	}
+	info := fn.Pkg.Info
+	params := declParams(info, fn.Decl)
+	if paramIdx < 0 || paramIdx >= len(params) || params[paramIdx] == nil {
+		return false
+	}
+	pVar := params[paramIdx]
+	if len(fn.Decl.Body.List) != 1 {
+		return false
+	}
+	var res syntax.Expr
+	switch s := fn.Decl.Body.List[0].(type) {
+	case *syntax.ExprStmt:
+		res = s.X
+	case *syntax.ReturnStmt:
+		if len(s.Results) == 1 {
+			res = s.Results[0]
+		}
+	}
+	call, ok := unparen(res).(*syntax.CallExpr)
+	if !ok {
+		return false
+	}
+	inner := info.Calls[call]
+	if inner == nil || inner.Kind != CallFunc {
+		return false
+	}
+	uses := 0
+	syntax.Inspect(fn.Decl.Body, func(n syntax.Node) bool {
+		if id, ok := n.(*syntax.Ident); ok && info.Uses[id] == pVar {
+			uses++
+		}
+		return true
+	})
+	if uses != 1 {
+		return false
+	}
+	seen[fn] = true
+	defer delete(seen, fn)
+	if inner.Recv != nil {
+		if id, ok := unparen(inner.Recv).(*syntax.Ident); ok && info.Uses[id] == pVar {
+			return w.isScopedSafeCallArgSeen(inner, 0, true, seen)
+		}
+	}
+	for i, a := range call.Args {
+		if id, ok := unparen(a).(*syntax.Ident); ok && info.Uses[id] == pVar {
+			return w.isScopedSafeCallArgSeen(inner, i, false, seen)
 		}
 	}
 	return false

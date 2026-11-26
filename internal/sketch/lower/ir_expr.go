@@ -518,7 +518,7 @@ func (b *irBuilder) exprOf(x syntax.Expr) *irExpr {
 			if plain {
 				lit.FT = b.recordFieldTypes(fts, x) // ir_forms_store.go
 			}
-			if tt.Obj != nil && tt.Obj.Pkg != nil && tt.Obj.Pkg.Host() {
+			if tt.Obj != nil && tt.Obj.BindsGoType() {
 				return b.hostStructLit(lit.T, td, s, names, lit.Keys, lit.Elems, values, x, p)
 			}
 			if len(names) != len(s.Fields) {

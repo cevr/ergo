@@ -14,6 +14,7 @@ type writer {
 	failPath string,
 } implements sink
 
+// law-exempt: internal codec.Writer sink used only by Encode and EncodeAll; EncodeRoundTrips, StreamRoundTrips, and EncodeWritesBlockStyle state its rules.
 type sink {
 	..codec.Writer,
 	mut result() string fails Unrepresentable,

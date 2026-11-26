@@ -235,8 +235,8 @@ func buildArchiveOracle(t *testing.T) string {
 	}
 	archiveOracle.once.Do(func() {
 		root := moduleRootDir(t)
-		dir, err := os.MkdirTemp("", "ergo-archive-oracle-")
-		if err != nil {
+		dir := filepath.Join(stdlibOracleRoot, "archive")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
 			archiveOracle.err = err
 			return
 		}

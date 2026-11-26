@@ -26,7 +26,7 @@ internal/sketch/lower/json_value_test.go	It needs json, strconv and strings.
 # Diagnostic text: "needs evaluating" is a verb phrase.
 internal/sketch/lower/ir_methodvalue.go	receiver that needs evaluating, outside a value position
 # A parameter list: the comma ends the parameter `body func() fails F needs R`.
-internal/sketch/std/ui/track.ergo	fails F needs R, at CallSite
+internal/sketch/std/ui/track.ergo	fails F needs R, at core.CallSite
 # LAW-UNFED's diagnostic (types.md, Laws 10): "no package of module M provides X, so no case
 # runs it"; the comma ends the clause, and "so" starts prose
 docs/spec/types.md	provides Store, so no case runs it
@@ -38,7 +38,10 @@ docs/spec/status.json	a written needs row, charged at each with
 # contextneeds.go (CTX-ROWS-2): "no with site provides it, so it is not charged there": prose
 internal/sketch/check/contextneeds.go	no with site provides it, so it is not charged there
 NORTH_STAR.md	A build needs Node, Effect
-README.md	error and needs rows, contexts
+docs/why.md	error and needs rows, contexts
+internal/sketch/check/cbind_cb.go	fails and needs rows, so Ergo's escape/row checker
+internal/sketch/check/cbind_test.go	without needs go.Foreign, got
+modules/board/models/tasks/tasks.ergo	two tasks T0 and T1, T1 needs T0, at most MaxEpoch
 docs/spec/rows.md	the entry that provides it, and
 internal/sketch/check/context.go	written needs row, the
 internal/sketch/check/context.go	// the needs row, then
@@ -60,35 +63,39 @@ internal/sketch/eval/licencefuncs_test.go	f func(x T) U fails E needs R, keep fu
 internal/sketch/eval/licencefuncs_test.go	keep func(x T) bool fails E needs R, f func(x T) U
 # std ui's view, block and fetch parameters carry the view's row (H8b, stdlib.md UI 19),
 # and the lower mutant ledger quotes them
-internal/sketch/std/ui/boundary.ergo	needs R, at CallSite
-internal/sketch/std/ui/frame.ergo	needs R, at CallSite
-internal/sketch/std/ui/look.ergo	needs R, at CallSite
+internal/sketch/std/ui/boundary.ergo	needs R, at core.CallSite
+internal/sketch/std/ui/frame.ergo	needs R, at core.CallSite
+internal/sketch/std/ui/look.ergo	needs R, at core.CallSite
 internal/sketch/std/ui/crash.ergo	needs Q, crashes Crashes[S, E, F]
 internal/sketch/std/ui/frame.ergo	needs R, s S
-internal/sketch/std/ui/input.ergo	needs R, at CallSite
-internal/sketch/std/ui/rows.ergo	needs R, at CallSite
-internal/sketch/std/ui/same.ergo	needs R, at CallSite
+internal/sketch/std/ui/input.ergo	needs R, at core.CallSite
+internal/sketch/std/ui/rows.ergo	needs R, at core.CallSite
+internal/sketch/std/ui/same.ergo	needs R, at core.CallSite
 internal/sketch/std/ui/session.ergo	needs R, post own
-internal/sketch/std/ui/state.ergo	needs R, at CallSite
+internal/sketch/std/ui/state.ergo	needs R, at core.CallSite
 internal/sketch/std/ui/testhost.ergo	needs R, clock time.Manual
-internal/sketch/std/ui/zone.ergo	needs R, at CallSite
-internal/sketch/std/ui/presence.ergo	needs R, at CallSite
-internal/sketch/std/ui/focus.ergo	needs R, at CallSite
-internal/sketch/std/ui/layer.ergo	needs R, at CallSite
+internal/sketch/std/ui/zone.ergo	needs R, at core.CallSite
+internal/sketch/std/ui/presence.ergo	needs R, at core.CallSite
+internal/sketch/std/ui/focus.ergo	needs R, at core.CallSite
+internal/sketch/std/ui/layer.ergo	needs R, at core.CallSite
 internal/sketch/lower/testdata/mutants.json	needs R, s S
 internal/sketch/lower/testdata/mutants.json	needs R, clock time.Manual
-internal/sketch/lower/testdata/mutants.json	needs R, at CallSite
-internal/sketch/std/actor/actor.ergo	sink own func(o O) needs R, recover func() Option[S] fails G needs R, save own func
+internal/sketch/lower/testdata/mutants.json	needs R, at core.CallSite
+internal/sketch/std/actor/actor.ergo	sink own func(o O) needs R, recover func() option.Option[S] fails G needs R, save own func
 internal/sketch/std/actor/actor.ergo	save func(prev S, next S, sig E) fails G needs R, prev S
-internal/sketch/std/actor/actor.ergo	fresh own func() S fails G needs R, limit int, step
+internal/sketch/std/actor/actor.ergo	fresh own func() S fails G needs R, limit int, decide
+internal/sketch/std/actor/actor.ergo	decide own func() duration needs C, step own func
 internal/sketch/std/actor/actor.ergo	sink own func(o O) needs R, policy tasks.Restart)
-internal/sketch/std/actor/actor.ergo	sink own func(o O) needs R, fresh own func() S fails G needs R, limit int)
-internal/sketch/std/actor/actor.ergo	sink own func(o O) needs R, policy tasks.Restart, recover own func() Option[S] fails G needs R, save own func
+internal/sketch/std/actor/actor.ergo	sink own func(o O) needs R, policy tasks.Supervision
+internal/sketch/std/actor/actor.ergo	sink own func(o O) needs R, fresh own func() S fails G needs R, limit int, decide own func() duration needs C)
+internal/sketch/std/actor/actor.ergo	sink own func(o O) needs R, policy tasks.Restart, recover own func() option.Option[S] fails G needs R, save own func
+internal/sketch/std/actor/actor.ergo	sink own func(o O) needs R, policy tasks.Supervision, recover own func() option.Option[S] fails G needs R, save own func
+internal/sketch/std/http/client.ergo	handle func(Request) Response needs Streaming, credentials []Credential
 internal/sketch/std/rpc/rpc.ergo	fails Failed needs R, emit func(line string)
 internal/sketch/std/machines/machines.ergo	run own func() T fails F needs R, onSuccess own func(t T) E needs R, onFailure
 internal/sketch/std/machines/machines.ergo	run func() T fails F needs R, onSuccess func(t T) E needs R)
 internal/sketch/std/actor/actor.ergo	recover func() S fails G needs R, start func(s S) A needs Q)
-internal/sketch/std/actor/actor.ergo	step own func(s S, e E) D fails F needs R, fire own func(at S, s S) D fails F needs R, delay own func(s S) duration, workOf own func(s S) W, hasWork own func(w W) bool, work own func(w W, send func(e E)) needs R, hasExit own func(s S) bool, leave own func(s S) needs R, kind own func(d D) int, next own func(s S, d D) S, out own func(d D) needs R, capacity int
+internal/sketch/std/actor/actor.ergo	step own func(s S, e E) D fails F needs R defects, fire own func(at S, s S) D fails F needs R defects, delay own func(s S) duration, workOf own func(s S) W, hasWork own func(w W) bool, work own func(w W, send entry func(e E)) needs R defects, hasExit own func(s S) bool, leave own func(s S) needs R, kind own func(d D) int, next own func(s S, d D) S, out own func(d D) needs R, capacity int
 internal/sketch/std/actor/actor.ergo	step own func(s S, e E) D fails F needs R, fire own func(at S, s S) D fails F needs R, delay own func(s S) duration, workOf own func(s S) W, hasWork own func(w W) bool, work own func(w W, send func(e E)) needs R, hasExit own func(s S) bool, leave own func(s S) needs R, kind own func(d D) int, next own func(s S, d D) S, out own func(d D, deliver func(p P)) needs R, capacity int
 
 # the old spelling, named where it is refused: grammar.md rule 9, its diagnostics entry,
@@ -161,5 +168,5 @@ internal/sketch/check/testdata/corpus/corpus-10.txtar	*
 internal/sketch/std/gostd/src/bytes/bytes.ergo	mapping func(rune) rune needs CR, s []byte
 internal/sketch/std/gostd/src/strings/strings.ergo	mapping func(rune) rune needs CR, s string
 internal/sketch/fix/property_test.go	// Impl declares each capability it provides (types.md, Interface
-internal/sketch/std/actor/actor.ergo	func recovered[S, G, R](recover func() Option[S] fails G needs R, initial own S) S fails G needs R {
-internal/sketch/std/journal/journal.ergo	func replay[S, E, O, F, R](step func(s S, e E) Decision[S, O] fails F needs R, s own S, signals []E) S fails Diverged needs R {
+internal/sketch/std/actor/actor.ergo	func recovered[S, G, R](recover func() option.Option[S] fails G needs R, initial own S) S fails G needs R {
+internal/sketch/std/journal/journal.ergo	func replay[S, E, O, F, R](step func(s S, e E) machines.Decision[S, O] fails F needs R, s own S, signals []E) S fails Diverged needs R {

@@ -278,6 +278,18 @@ func (c *checker) substRowWith(r *Row, read func(Type) Type, share bool) *Row {
 // an interface by method names and identical signatures; a signature by
 // identical parameters and results and equal rows; a row argument by its
 // set; a union and a machine only to themselves.
+// Identical reports whether a and b are identical checked types.
+func Identical(a, b Type) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	tab := newTypeTable()
+	return tab.id(a) == tab.id(b)
+}
+
 func (c *checker) identical(a, b Type) bool {
 	if a == b {
 		return true

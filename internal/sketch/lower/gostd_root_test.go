@@ -9,7 +9,7 @@ import (
 // ergo built with -trimpath, internal/ergobuild) types Go's standard
 // library from the root UseStdRoot resolves, as a process with a GOROOT
 // does, so its closure keys are the typed ones. Mutant:
-// std-root-fallback-dropped (stdContext keeps the empty GOROOT, std is read
+// std-root-fallback-dropped (targetBuildContext keeps the empty GOROOT, std is read
 // untyped and every foreign key differs from a typed process's).
 func TestStdTypedWithoutOwnGOROOT(t *testing.T) {
 	want := build.Default.GOROOT
@@ -20,7 +20,7 @@ func TestStdTypedWithoutOwnGOROOT(t *testing.T) {
 	defer UseStdRoot(nil)
 	ctx := build.Default
 	ctx.GOROOT = ""
-	got := stdContext(ctx, GoTarget{GOOS: "linux", GOARCH: "amd64"})
+	got := targetBuildContext(ctx, GoTarget{GOOS: "linux", GOARCH: "amd64"})
 	if got.GOROOT != want {
 		t.Fatalf("std's GOROOT without one of the process's own = %q, want the resolved %q", got.GOROOT, want)
 	}

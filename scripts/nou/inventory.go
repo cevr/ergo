@@ -22,7 +22,7 @@ type site struct {
 func boundSites(file, src string, f *syntax.File, pkg *check.Package) []site {
 	return callSites(file, src, f, func(call *syntax.CallExpr) bool {
 		info := pkg.Info.Calls[call]
-		return check.IsUnreachable(info) && info.Func.Pkg.Prelude()
+		return check.PrimitiveOf(info) == check.PrimitiveDefect && info.Func.Pkg.Prelude()
 	})
 }
 

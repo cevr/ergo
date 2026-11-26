@@ -94,6 +94,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	flags.StringVar(&jsonOut, "json", "", "write one JSON result per mutant to `FILE`")
 	var checkApplyFlag bool
 	flags.BoolVar(&checkApplyFlag, "check-apply", false, "judge nothing: print each selected row whose edit does not apply (ledger, row, owner, why, the commit that last changed its from in its file) and exit 1 if any")
+	var reanchorFlag bool
+	flags.BoolVar(&reanchorFlag, "reanchor", false, "judge nothing: carry each selected row whose edit does not apply from the newest commit of its file it applied to onto the file today (package rebase), widening its from until it occurs once; print each row carried or left, exit 1 if one is left; with -write, rewrite the carried rows")
 	var checkEditedKillers bool
 	var baseRev string
 	var dryRun bool
@@ -137,11 +139,25 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "mutants: -run: %v\n", err)
 			return 2
 		}
-		var ledgers []string
-		for _, arg := range flags.Args() {
-			ledgers = append(ledgers, ledgerPath(cfg.Root, arg))
+		ledgers, err := selectedLedgers(cfg.Root, flags.Args())
+		if err != nil {
+			fmt.Fprintf(stderr, "mutants: %v\n", err)
+			return 2
 		}
 		return checkApply(cfg.Root, ledgers, sel.MatchString, stdout, stderr)
+	}
+	if reanchorFlag {
+		sel, err := regexp.Compile(selectRE)
+		if err != nil {
+			fmt.Fprintf(stderr, "mutants: -run: %v\n", err)
+			return 2
+		}
+		ledgers, err := selectedLedgers(cfg.Root, flags.Args())
+		if err != nil {
+			fmt.Fprintf(stderr, "mutants: %v\n", err)
+			return 2
+		}
+		return reanchor(cfg.Root, ledgers, sel.MatchString, write, stdout, stderr)
 	}
 	if anchorDecls {
 		sel, err := regexp.Compile(selectRE)

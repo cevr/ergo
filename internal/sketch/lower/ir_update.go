@@ -74,7 +74,7 @@ func (b *irBuilder) updateLit(x *syntax.CompositeLit, t check.Type, p irPos) *ir
 		lit.Elems = append(lit.Elems, b.expr(kv.Value))
 		set[id.Name] = true
 	}
-	if n.Obj != nil && n.Obj.Pkg != nil && n.Obj.Pkg.Host() {
+	if n.Obj != nil && n.Obj.BindsGoType() {
 		tmp := b.temp("upd", gt, p)
 		stmts := []*irStmt{{K: "def", Pos: p, Local: tmp, X: base}}
 		for i, e := range lit.Elems {

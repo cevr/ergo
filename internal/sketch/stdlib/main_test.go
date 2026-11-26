@@ -4,12 +4,26 @@
 package stdlib_test
 
 import (
+	"fmt"
 	"os"
 	"testing"
 
 	"ergo.local/prototype/internal/testinputs"
 )
 
+var stdlibOracleRoot string
+
 // TestMain runs the tests under observation, so the files and variables
 // any process they start reads are inputs of Go's test cache.
-func TestMain(m *testing.M) { os.Exit(testinputs.Main(m)) }
+func TestMain(m *testing.M) {
+	os.Exit(testinputs.MainFunc(m, func() int {
+		dir, err := os.MkdirTemp("", "ergo-stdlib-oracle-")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+		defer os.RemoveAll(dir)
+		stdlibOracleRoot = dir
+		return m.Run()
+	}))
+}

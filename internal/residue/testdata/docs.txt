@@ -31,6 +31,7 @@ docs/receipts/jsonv.md	-	delete: DEL-DEAD
 docs/receipts/lower-map.md	-	delete: DEL-DEAD
 docs/receipts/lower-state.md	-	delete: DEL-DEAD
 docs/receipts/lower-v1.md	-	delete: DEL-DEAD
+docs/receipts/native-ab.md	-	delete: RECEIPTS
 docs/receipts/retire-ef.md	-	delete: DEL-DEAD
 docs/receipts/runtime-199.md	-	delete: DEL-DEAD
 docs/receipts/self-host.md	-	delete: DEL-DEAD

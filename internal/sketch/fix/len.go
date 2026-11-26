@@ -2,15 +2,16 @@ package fix
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 
 	"ergo.local/prototype/internal/genmark"
 	"ergo.local/prototype/internal/hostsyntax"
 	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/stdlib"
 	"ergo.local/prototype/internal/sketch/syntax"
 	"ergo.local/prototype/internal/sketchfront"
 )
@@ -133,7 +134,7 @@ func RunLen(opts Options) (LenReport, error) {
 	doneFile := map[string]bool{}
 	if stdRoot != "" {
 		doneDir[stdRoot] = true
-		for _, p := range stdlib.Packages() {
+		for _, p := range stdTreePackages(stdRoot) {
 			doneDir[filepath.Join(stdRoot, filepath.FromSlash(p))] = true
 		}
 	}
@@ -182,7 +183,7 @@ func RunLen(opts Options) (LenReport, error) {
 		if doneFile[abs] || doneDir[filepath.Dir(abs)] {
 			return nil
 		}
-		if stdRoot != "" && stdFile(stdRoot, abs) {
+		if stdRoot != "" && stdTreeFile(stdRoot, abs) {
 			return nil
 		}
 		doneFile[abs] = true
@@ -230,7 +231,7 @@ func RunLen(opts Options) (LenReport, error) {
 			if stdRoot == "" && isStdRoot(mod) {
 				stdRoot = mod
 				doneDir[stdRoot] = true
-				for _, p := range stdlib.Packages() {
+				for _, p := range stdTreePackages(stdRoot) {
 					doneDir[filepath.Join(stdRoot, filepath.FromSlash(p))] = true
 				}
 				return runLenStd(&rep, stdRoot)
@@ -275,11 +276,53 @@ func isStdRoot(dir string) bool {
 	return err == nil
 }
 
+func stdTreePackages(stdRoot string) []string {
+	if stdRoot == "" {
+		return nil
+	}
+	var out []string
+	_ = filepath.WalkDir(stdRoot, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() || p == stdRoot {
+			return nil
+		}
+		if d.Name() == "testdata" || strings.HasPrefix(d.Name(), ".") {
+			return filepath.SkipDir
+		}
+		if len(ergoFiles(p)) > 0 {
+			if rel, err := filepath.Rel(stdRoot, p); err == nil {
+				out = append(out, filepath.ToSlash(rel))
+			}
+		}
+		return nil
+	})
+	sort.Strings(out)
+	return out
+}
+
+func stdTreeFile(stdRoot, file string) bool {
+	if stdRoot == "" {
+		return false
+	}
+	dir := filepath.Dir(file)
+	rel, err := filepath.Rel(stdRoot, dir)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return false
+	}
+	rel = filepath.ToSlash(rel)
+	if rel == "." {
+		return true
+	}
+	if slices.Contains(strings.Split(rel, "/"), "testdata") {
+		return false
+	}
+	return len(ergoFiles(dir)) > 0
+}
+
 // runLenStd rewrites universe len(e) calls in every stdlib package folder
 // under stdRoot (leaving prelude.ergo untouched, matching the other NO-PRELUDE
 // passes).
 func runLenStd(rep *LenReport, stdRoot string) error {
-	for _, pkgPath := range stdlib.Packages() {
+	for _, pkgPath := range stdTreePackages(stdRoot) {
 		dir := filepath.Join(stdRoot, filepath.FromSlash(pkgPath))
 		if genmark.Held(dir) {
 			continue

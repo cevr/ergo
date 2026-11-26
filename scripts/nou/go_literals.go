@@ -127,9 +127,14 @@ func goHostText(stack []ast.Node, n ast.Node) bool {
 
 func goDiagnosticArg(call *ast.CallExpr, n ast.Node) bool {
 	isArg := func(i int) bool { return len(call.Args) > i && call.Args[i] == n }
-	switch goSelector(call.Fun) {
-	case "strings.Contains", "strings.HasPrefix", "strings.HasSuffix", "strings.Index", "strings.Count":
-		return isArg(1)
+	sel := goSelector(call.Fun)
+	if pkg, fn, ok := strings.Cut(sel, "."); ok && pkg == "strings" {
+		switch fn {
+		case "Contains", "HasPrefix", "HasSuffix", "Index", "Count":
+			return isArg(1)
+		}
+	}
+	switch sel {
 	case "c.errorf":
 		return isArg(2)
 	case "fmt.Errorf", "t.Fatalf", "t.Errorf", "t.Logf":

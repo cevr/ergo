@@ -250,6 +250,9 @@ test DefaultsRoundTrip(v settings) {
 }
 `
 
+// TestConfigDefaultsRoundTrip verifies compiled default configuration values
+// round-trip in a generated binary; it builds Go because defaults lowering
+// initializes Go runtime values only seen by compiling and running.
 func TestConfigDefaultsRoundTrip(t *testing.T) {
 	needsBuild(t)
 	exes := buildAll(t, []*lowered{lowerTestBuild(t, "configdefaults", configDefaultsProbe)}, true)

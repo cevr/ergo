@@ -286,7 +286,7 @@ func (fc *funcCtx) callText(x *syntax.CallExpr, c *check.Call) (string, bool, bo
 		// slots (slot.go).
 		var slot *slotSite
 		if !known && !dropped && sp == nil && mono == nil { // a plain instance copy has no slot variant
-			slot = fc.slotAdmit(x, c, fd)
+			slot = fc.slotAdmitSite(x, c, fd)
 		}
 		// An argument for a parameter func(…) T whose T a block with no
 		// value binds needs no adapter: a function value with no result

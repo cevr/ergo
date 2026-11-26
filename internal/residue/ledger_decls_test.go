@@ -87,10 +87,7 @@ func declSpansDiffer(src []byte) string {
 	type span struct{ start, end int }
 	var parsed []span
 	for _, d := range f.Decls {
-		if _, ok := d.(*syntax.ImportDecl); ok {
-			continue
-		}
-		if fd, ok := d.(*syntax.FuncDecl); ok && fd.Derived != nil {
+		if _, ok := d.(*syntax.ImportDecl); ok || syntax.IsDerived(d) {
 			continue
 		}
 		start := int(d.Pos())

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"path"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -15,7 +16,6 @@ import (
 	"ergo.local/prototype/internal/gobind"
 	"ergo.local/prototype/internal/report"
 	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/stdlib"
 	"ergo.local/prototype/internal/sketch/syntax"
 	"ergo.local/prototype/internal/sketchfront"
 )
@@ -478,7 +478,7 @@ func collectMatchArmDefaults(pkg *check.Package, file *syntax.File, declName str
 	var zeroExpr string
 	if isValue {
 		var ok bool
-		zeroExpr, ok = zeroExprForType(t, pkg)
+		zeroExpr, ok = zeroExprForType(t, file, pkg)
 		if !ok {
 			return nil
 		}
@@ -489,7 +489,7 @@ func collectMatchArmDefaults(pkg *check.Package, file *syntax.File, declName str
 		if len(cl.Body) == 0 {
 			continue
 		}
-		if endsWithReturnOrUnreachable(cl.Body) {
+		if endsWithReturnOrUnreachable(pkg, cl.Body) {
 			continue
 		}
 		start := int(cl.Body[0].Pos())
@@ -572,17 +572,18 @@ func clausePatternBindings(pkg *check.Package, cl *syntax.CaseClause) []string {
 	return names
 }
 
-func endsWithReturnOrUnreachable(stmts []syntax.Stmt) bool {
+func endsWithReturnOrUnreachable(pkg *check.Package, stmts []syntax.Stmt) bool {
 	if len(stmts) == 0 {
 		return false
 	}
 	last := stmts[len(stmts)-1]
-	if _, ok := last.(*syntax.ReturnStmt); ok {
+	switch last.(type) {
+	case *syntax.ReturnStmt, *syntax.DieStmt:
 		return true
 	}
-	if es, ok := last.(*syntax.ExprStmt); ok {
+	if es, ok := last.(*syntax.ExprStmt); ok && pkg != nil && pkg.Info != nil {
 		if call, ok := es.X.(*syntax.CallExpr); ok {
-			if id, ok := call.Fun.(*syntax.Ident); ok && id.Name == "Unreachable" {
+			if c := pkg.Info.Calls[call]; c != nil && check.PrimitiveOf(c) == check.PrimitiveDefect {
 				return true
 			}
 		}
@@ -610,7 +611,7 @@ func collectReturnZero(pkg *check.Package, file *syntax.File, fn *syntax.FuncDec
 	case 0:
 		repl = "{}"
 	case 1:
-		z, ok := zeroExprForType(sig.Results[0], pkg)
+		z, ok := zeroExprForType(sig.Results[0], file, pkg)
 		if !ok {
 			return nil
 		}
@@ -623,7 +624,7 @@ func collectReturnZero(pkg *check.Package, file *syntax.File, fn *syntax.FuncDec
 	}
 	// Also skip if body is just `return <zero>`.
 	if len(sig.Results) == 1 {
-		z, _ := zeroExprForType(sig.Results[0], pkg)
+		z, _ := zeroExprForType(sig.Results[0], file, pkg)
 		if syntax.CheckText(orig) == syntax.CheckText("{\n\treturn "+z+"\n}") {
 			return nil
 		}
@@ -702,15 +703,31 @@ func collectDropFails(pkg *check.Package, file *syntax.File, fn *syntax.FuncDecl
 }
 
 func collectFlipSomeNone(pkg *check.Package, file *syntax.File, declName string, lit *syntax.CompositeLit) (rawCandidate, bool) {
-	t := pkg.Info.Types[lit]
-	if !isSomeType(t) {
+	n, ok := pkg.Info.Types[lit].(*check.Named)
+	if !ok {
 		return rawCandidate{}, false
 	}
-	// Only flip when the enclosing context expects Option[T] (proven by the
-	// checker's implicit widening conversion), so `None` never leaves an
-	// unconstrained type parameter or changes a `Some[T]`-typed variable.
+	st, ok := underlying(n).(*check.Struct)
+	if !ok || len(st.Fields) != 1 {
+		return rawCandidate{}, false
+	}
+	// Only flip when the enclosing context expects a 2-variant generic union
+	// whose second variant is fieldless (Option[T] -> None / option.None), so
+	// replacing the payload constructor never leaves an unconstrained type parameter.
 	conv, ok := pkg.Info.Implicit[lit]
-	if !ok || !isOptionType(conv.To) {
+	if !ok {
+		return rawCandidate{}, false
+	}
+	to, ok := conv.To.(*check.Named)
+	if !ok || len(to.TArgs) != 1 {
+		return rawCandidate{}, false
+	}
+	u, ok := underlying(to).(*check.Union)
+	if !ok || len(u.Variants) != 2 {
+		return rawCandidate{}, false
+	}
+	repl, ok := unionZeroExpr(u, file, pkg)
+	if !ok {
 		return rawCandidate{}, false
 	}
 	start, end := int(lit.Pos()), int(lit.End())
@@ -722,10 +739,10 @@ func collectFlipSomeNone(pkg *check.Package, file *syntax.File, declName string,
 		op:       OpFlipSomeNone,
 		start:    start,
 		end:      end,
-		replace:  "None",
+		replace:  repl,
 		line:     file.Line(lit.Pos()),
 		fromText: file.Src[start:end],
-		toText:   "None",
+		toText:   repl,
 	}, true
 }
 
@@ -859,7 +876,7 @@ func isEarlyExitBlock(b *syntax.BlockStmt) bool {
 	return false
 }
 
-func zeroExprForType(t check.Type, pkg *check.Package) (string, bool) {
+func zeroExprForType(t check.Type, file *syntax.File, pkg *check.Package) (string, bool) {
 	if t == nil {
 		return "", false
 	}
@@ -870,26 +887,21 @@ func zeroExprForType(t check.Type, pkg *check.Package) (string, bool) {
 		if typ.Obj == nil {
 			return "", false
 		}
-		// Prelude Option[T] -> None.
-		if isPreludeObj(typ.Obj, "Option") {
-			return "None", true
-		}
-		// Same-package non-generic named types.
-		if typ.Obj.Pkg == pkg && len(typ.TArgs) == 0 {
-			u := underlying(typ)
-			switch under := u.(type) {
-			case *check.Struct:
-				if len(under.Fields) == 0 {
-					return typ.Obj.Name, true
-				}
-			case *check.Basic:
+		u := underlying(typ)
+		switch under := u.(type) {
+		case *check.Struct:
+			if typ.Obj.Pkg == pkg && len(typ.TArgs) == 0 && len(under.Fields) == 0 {
+				return typ.Obj.Name, true
+			}
+		case *check.Basic:
+			if typ.Obj.Pkg == pkg && len(typ.TArgs) == 0 {
 				if z, ok := basicZeroExpr(under.Kind); ok {
 					return typ.Obj.Name + "(" + z + ")", true
 				}
-			case *check.Union:
-				if z, ok := unionZeroExpr(under, pkg); ok {
-					return z, true
-				}
+			}
+		case *check.Union:
+			if z, ok := unionZeroExpr(under, file, pkg); ok {
+				return z, true
 			}
 		}
 		return "", false
@@ -899,25 +911,71 @@ func zeroExprForType(t check.Type, pkg *check.Package) (string, bool) {
 		}
 		return "", false
 	case *check.Union:
-		return unionZeroExpr(typ, pkg)
+		return unionZeroExpr(typ, file, pkg)
 	}
 	return "", false
 }
 
-func unionZeroExpr(u *check.Union, pkg *check.Package) (string, bool) {
+func unionZeroExpr(u *check.Union, file *syntax.File, pkg *check.Package) (string, bool) {
 	for _, v := range u.Variants {
 		n, ok := v.(*check.Named)
-		if !ok || n.Obj == nil || len(n.TArgs) != 0 {
+		if !ok || n.Obj == nil || len(n.TArgs) != 0 || len(n.TParams) != 0 {
 			continue
 		}
-		if isPreludeObj(n.Obj, "None") {
-			return "None", true
+		st, ok := underlying(n).(*check.Struct)
+		if !ok || len(st.Fields) != 0 {
+			continue
 		}
-		if n.Obj.Pkg == pkg {
-			if st, ok := underlying(n).(*check.Struct); ok && len(st.Fields) == 0 {
-				return n.Obj.Name, true
+		if name, ok := spellTypeInFile(file, pkg, n.Obj); ok {
+			return name, true
+		}
+	}
+	return "", false
+}
+
+func spellTypeInFile(file *syntax.File, pkg *check.Package, obj *check.TypeName) (string, bool) {
+	if obj == nil {
+		return "", false
+	}
+	if obj.Pkg == pkg {
+		return obj.Name, true
+	}
+	shadowed := false
+	if obj.Pkg != nil && file != nil {
+		for _, d := range file.Decls {
+			im, ok := d.(*syntax.ImportDecl)
+			if !ok {
+				continue
+			}
+			for _, s := range im.Specs {
+				if s.Kind == syntax.ImportGo || s.Path == nil {
+					continue
+				}
+				p := strings.Trim(s.Path.Value, `"`)
+				local := path.Base(p)
+				if s.Kind == syntax.ImportNamed && s.Name != nil {
+					local = s.Name.Name
+				}
+				if s.Kind != syntax.ImportDot && local == obj.Name {
+					shadowed = true
+				}
+				if p != obj.Pkg.Path {
+					continue
+				}
+				if s.Kind == syntax.ImportDot {
+					return obj.Name, true
+				}
+				if s.Kind == syntax.ImportNamed && s.Name != nil && s.Name.Name != "_" {
+					return s.Name.Name + "." + obj.Name, true
+				}
+				if s.Name == nil {
+					return path.Base(p) + "." + obj.Name, true
+				}
 			}
 		}
+	}
+	if !shadowed && pkg != nil && pkg.LookupVisible(obj.Name) == obj {
+		return obj.Name, true
 	}
 	return "", false
 }
@@ -1001,23 +1059,6 @@ func isUnsignedIntType(t check.Type) bool {
 		return true
 	}
 	return false
-}
-
-func isPreludeObj(obj *check.TypeName, name string) bool {
-	if obj == nil || obj.Name != name {
-		return false
-	}
-	return obj.Pkg == nil || obj.Pkg.Path == stdlib.PreludePath
-}
-
-func isSomeType(t check.Type) bool {
-	n, ok := t.(*check.Named)
-	return ok && isPreludeObj(n.Obj, "Some")
-}
-
-func isOptionType(t check.Type) bool {
-	n, ok := t.(*check.Named)
-	return ok && isPreludeObj(n.Obj, "Option")
 }
 
 func diagCounts(a sketchfront.Analysis) map[string]int {

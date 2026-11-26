@@ -154,9 +154,9 @@ func main() needs io.Console {
 }
 `
 
-// TestStdTraceSamplingAndLogCorrelation builds and runs an end-to-end native
-// Ergo program exercising trace.FromEnv tail sampling, TailSampledSink field/tag
-// rules, and automatic trace_id/span_id correlation in log.JSONLines.
+// TestStdTraceSamplingAndLogCorrelation builds Go because it executes an
+// end-to-end native Ergo program exercising trace.FromEnv tail sampling,
+// TailSampledSink field/tag rules, and automatic trace_id/span_id correlation in log.JSONLines.
 func TestStdTraceSamplingAndLogCorrelation(t *testing.T) {
 	if testing.Short() {
 		t.Skip("full tier: builds Go")

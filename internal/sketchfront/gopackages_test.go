@@ -20,7 +20,7 @@ import (
 // another module than go.mod is refused. It checks in process.
 //
 // Mutants: sketchfront-golib-relative-lines (GoPackages keeps the
-// module-relative names), sketchfront-gomodule-mismatch (an ergo.mod
+// module relative names), sketchfront-gomodule-mismatch (an ergo.mod
 // naming another module is read as the module's).
 func TestGoPackagesNameTheErgoFiles(t *testing.T) {
 	root := t.TempDir()

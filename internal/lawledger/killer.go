@@ -30,10 +30,18 @@ func LawDeclared(root, dir, name string) bool {
 		dirs = importedDirs(root, dirs[0], parts[0])
 	}
 	decl := regexp.MustCompile(`(?m)^\s*law ` + regexp.QuoteMeta(law) + `\b`)
+	var machine *regexp.Regexp
+	if len(parts) == 2 {
+		machine = regexp.MustCompile(`(?m)^\s*type\s+` + regexp.QuoteMeta(parts[0]) + `\s+machine\b(?:[^\n/]|/[^/\n])*?\blaw\s+` + regexp.QuoteMeta(law) + `\b`)
+	}
 	for _, d := range dirs {
 		files, _ := filepath.Glob(filepath.Join(d, "*.ergo"))
 		for _, f := range files {
-			if data, err := os.ReadFile(f); err == nil && decl.Match(data) {
+			data, err := os.ReadFile(f)
+			if err != nil {
+				continue
+			}
+			if decl.Match(data) || (machine != nil && machine.Match(data)) {
 				return true
 			}
 		}

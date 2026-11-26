@@ -54,16 +54,12 @@ func (b *irBuilder) slotTarget(call *syntax.CallExpr, u check.Type) (name string
 		return "", nil, false
 	}
 	fd = b.l.funcDecl(c.Func)
-	if fd == nil || !b.l.slotCallee(c.Func, fd) || b.goType(c.Func.Sig.Results[0], call) != b.goType(u, call) {
+	if fd == nil || b.copyName(c.Func) != "" || b.monoName(c.Func) != "" {
 		return "", nil, false
 	}
-	if b.copyName(c.Func) != "" || b.monoName(c.Func) != "" {
+	if !b.fc.slotAdmit(c.Func, fd, b.goType(c.Func.Sig.Results[0], call) == b.goType(u, call)) {
 		return "", nil, false
 	}
-	if !b.l.takes("uni-slot") {
-		return "", nil, false
-	}
-	b.l.took("uni-slot")
 	return b.l.slotName(c.Func, fd), fd, true
 }
 

@@ -12,6 +12,9 @@ import (
 	"ergo.local/prototype/internal/sketch/syntax"
 )
 
+// runAlwaysSometimesProgram checks and natively runs a law program with
+// always/sometimes clauses; it builds Go because it compares native `ergo test`
+// verdicts against check-time evaluation under ERGO_FALLBACK=off.
 func runAlwaysSometimesProgram(t *testing.T, src string, seed uint64) (*eval.Report, string, int) {
 	t.Helper()
 	f, err := syntax.Parse(src)
