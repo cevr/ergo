@@ -362,6 +362,56 @@ type Store {
 		}
 		memberHits.Len() == 0 && adminHits.Len() >= 1 && pubHits.Len() >= 1
 	},
+
+	// OneWinnerAcrossBoards verifies that two decisions made on one snapshot
+	// for two different boards cannot both commit: the second fails
+	// StalePosition and leaves the first's message in place.
+	law OneWinnerAcrossBoards(tag int) {
+		let admin = defaultLawAdmin()
+		let snap0 = Snapshot() catch {
+		case StoreFailed:
+			return false
+		}
+		let side = "side-\(((tag % 50) + 50) % 50)"
+		let created = Decide(snap0, CreateBoard{Caller: admin, Name: side}, 6000) catch {
+		case _:
+			return false
+		}
+		Commit(side, boardHead(snap0, side), created) catch {
+		case StalePosition, StoreFailed:
+			return false
+		}
+		let snap = Snapshot() catch {
+		case StoreFailed:
+			return false
+		}
+		let onGeneral = samplePostEvents(snap, "general-\(tag)", 6001)
+		let onSide = Decide(snap, PostMessage{Caller: admin, Board: side, Channel: "dev", Text: "side-\(tag)", Labels: Map[string, string]{}, NoSync: false, From: "", IdempotencyKey: ""}, 6002) catch {
+		case _:
+			return false
+		}
+		Commit(DefaultBoard, boardHead(snap, DefaultBoard), onGeneral) catch {
+		case StalePosition, StoreFailed:
+			return false
+		}
+		let mut lost = false
+		let _ = Commit(side, boardHead(snap, side), onSide) catch {
+		case StalePosition:
+			lost = true
+			0
+		case StoreFailed:
+			return false
+		}
+		let after = Snapshot() catch {
+		case StoreFailed:
+			return false
+		}
+		let mut texts = []string{}
+		for _, m in after.Messages {
+			texts = texts.Append(m.Text)
+		}
+		lost && texts.Len() == 1 && texts[0] == "general-\(tag)"
+	},
 }
 
 // Execute runs Decide against store.Snapshot() and atomically commits any
