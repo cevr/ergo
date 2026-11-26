@@ -24,7 +24,7 @@ test UrlQueryRoundTrips(names []string, values []string) {
 // stdURLLawStatements are the url laws' statements, as the ledger writes
 // them.
 var stdURLLawStatements = map[string]string{
-	"url QueryRoundTrips": `QueryRoundTrips(names []string, values []string) { let mut pairs = []Pair{} for i, n in names { pairs = pairs.Append(Pair{Name: n, Value: if i < len(values) { values[i] } else { "" }}) } ParseQuery(EncodeQuery(pairs)) == pairs }`,
+	"url QueryRoundTrips": `QueryRoundTrips(names []string, values []string) { let mut pairs = []Pair{} for i, n in names { pairs = pairs.Append(Pair{Name: n, Value: if i < values.Len() { values[i] } else { "" }}) } ParseQuery(EncodeQuery(pairs)) == pairs }`,
 }
 
 // TestStdURLLawsRun runs the url probe's tests with --seed 1;

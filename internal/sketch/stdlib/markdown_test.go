@@ -276,6 +276,10 @@ test MarkdownNativeSuite {
 
 // TestStdMarkdownNative compiles and runs the CommonMark 0.31.2 (652 cases),
 // GFM (24 cases), Safe, and ToANSI tests natively with ERGO_FALLBACK=off.
+//
+// TestStdMarkdownNative builds Go because native lowering, IR code generation,
+// and ERGO_FALLBACK=off compliance for the full CommonMark/GFM spec corpus
+// require running `ergo build` on a compiled driver binary.
 func TestStdMarkdownNative(t *testing.T) {
 	if testing.Short() {
 		t.Skip("full tier: builds ergo binary")

@@ -6,6 +6,7 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"os"
 	"strings"
@@ -20,6 +21,17 @@ import (
 )
 
 func main() {
+	sync := flag.Bool("sync-runners", false, "regenerate drifted restated law statements in Go runner tests from std sources")
+	flag.Parse()
+	if *sync {
+		n, err := syncRunners(flag.Args())
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "stdlaws:", err)
+			os.Exit(1)
+		}
+		fmt.Printf("sync-runners: updated %d statements\n", n)
+		return
+	}
 	// The guards of the reviewed tables in runtime/v1 run first, and the
 	// checker reads their fresh lines (check.FactLedger; LAWFFI LF2d): a
 	// shipped ledger with a stale or missing line would otherwise stop std

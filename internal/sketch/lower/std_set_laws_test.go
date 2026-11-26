@@ -52,6 +52,6 @@ test SetSetAlgebra(xs []int, ys []int, k int) {
 // restates, by ledger key; lawledger.Run holds it equal to the ledger.
 var stdSetLawStatements = map[string]string{
 	"set SetValuesStops":     `SetValuesStops(xs []int) { let s = Values(Of(xs)) let n = Len(Of(xs)) for k in 1..n+2 { let mut calls = 0 s(func(v int) bool { calls = calls + 1 calls < k }) if calls != (if k < n { k } else { n }) { return false } } true }`,
-	"set AddHasRemoveHasNot": `AddHasRemoveHasNot(xs []int, k int) { let s = Of(xs) let added = Add(s, k) let removed = Remove(s, k) let mut ok = Has(added, k) && !Has(removed, k) && Has(s, k) == slices.Contains(xs, k) for x in xs { ok = ok && Has(s, x) && Has(added, x) && Has(removed, x) == (x != k) } ok && Len(s) == len(slices.Dedupe(xs)) }`,
+	"set AddHasRemoveHasNot": `AddHasRemoveHasNot(xs []int, k int) { let s = Of(xs) let added = Add(s, k) let removed = Remove(s, k) let mut ok = Has(added, k) && !Has(removed, k) && Has(s, k) == slices.Contains(xs, k) for x in xs { ok = ok && Has(s, x) && Has(added, x) && Has(removed, x) == (x != k) } ok && Len(s) == slices.Dedupe(xs).Len() }`,
 	"set SetAlgebra":         `SetAlgebra(xs []int, ys []int, k int) { let a = Of(xs) let b = Of(ys) let inA = Has(a, k) let inB = Has(b, k) let d = Difference(a, b) let i = Intersection(a, b) Has(Union(a, b), k) == (inA || inB) && Has(i, k) == (inA && inB) && Has(d, k) == (inA && !inB) && Equal(Union(a, b), Union(b, a)) && Equal(Union(d, i), a) && Len(Intersection(d, i)) == 0 && IsSubset(i, a) && IsSubset(i, b) }`,
 }

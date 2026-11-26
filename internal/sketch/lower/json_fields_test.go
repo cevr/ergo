@@ -168,7 +168,7 @@ func TestJSONFieldsAgree(t *testing.T) {
 }
 
 var jsonFieldLawStatements = map[string]string{
-	"json OptionalRoundTrips": `OptionalRoundTrips(v Option[int]) { optionalRoundTrips(v) }`,
-	"json NullableRoundTrips": `NullableRoundTrips(v Option[int]) { nullableRoundTrips(v) }`,
-	"json NestedRoundTrips":   `NestedRoundTrips(v Option[Option[int]]) { nestedRoundTrips(v) }`,
+	"json OptionalRoundTrips": `OptionalRoundTrips(v option.Option[int]) { optionalRoundTrips(v) }`,
+	"json NullableRoundTrips": `NullableRoundTrips(v option.Option[int]) { nullableRoundTrips(v) }`,
+	"json NestedRoundTrips":   `NestedRoundTrips(v option.Option[option.Option[int]]) { nestedRoundTrips(v) }`,
 }

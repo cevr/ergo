@@ -149,7 +149,7 @@ test LintAnswerAdmitsAndChecks(offset int, length int, sameVersion bool) {
 var stdLintLawStatements = map[string]string{
 	"lint SnapshotRoundTrips":     `SnapshotRoundTrips(s Snapshot) { let back = DecodeSnapshot(EncodeSnapshot(s)) catch { case SnapshotFailed: return false } back == s }`,
 	"lint FrameRoundTrips":        `FrameRoundTrips(payload string) { let f = ReadFrame(WriteFrame(payload)) catch { case FrameMalformed: return false } f == Frame{Version: ProtocolVersion, Payload: payload} }`,
-	"lint FrameIsExact":           `FrameIsExact(payload string, extra string) { let framed = WriteFrame(payload) let _ = ReadFrame(framed + extra + "x") catch { case FrameMalformed: let _ = ReadFrame(strings.Slice(framed, 0, len(framed)-1)) catch { case FrameMalformed: return true } return false } false }`,
+	"lint FrameIsExact":           `FrameIsExact(payload string, extra string) { let framed = WriteFrame(payload) let _ = ReadFrame(framed + extra + "x") catch { case FrameMalformed: let _ = ReadFrame(strings.Slice(framed, 0, framed.Len()-1)) catch { case FrameMalformed: return true } return false } false }`,
 	"lint FamilyRoundTrips":       `FamilyRoundTrips(x Family) { try ParseFamily(x.Wire()) == x }`,
 	"lint TypeKindRoundTrips":     `TypeKindRoundTrips(x TypeKind) { try ParseTypeKind(x.Wire()) == x }`,
 	"lint CallableKindRoundTrips": `CallableKindRoundTrips(x CallableKind) { try ParseCallableKind(x.Wire()) == x }`,

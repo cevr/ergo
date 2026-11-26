@@ -334,10 +334,10 @@ test MemoryDroppedIsNotJournaled() { assert DroppedIsNotJournaled() }
 // ledger writes it.
 var journalLawStatements = map[string]string{
 	"journal Codec.RoundTrips":             `RoundTrips(v T) { let text = Encode(v) let back = Decode(text) catch { case Failed: return false } Encode(back) == text }`,
-	"journal Journal.AppendAddsOne":        `AppendAddsOne(e E) { let before = Load() catch { case Failed: return true } Append(e, len(before.Signals)) catch { case Stale, Failed: return true } let after = Load() catch { case Failed: return false } len(after.Signals) == len(before.Signals)+1 && same(after.Snapshot, before.Snapshot) }`,
-	"journal Journal.SnapshotDropsSignals": `SnapshotDropsSignals(s S) { Snapshot(s) catch { case Failed: return true } let after = Load() catch { case Failed: return false } len(after.Signals) == 0 && same(after.Snapshot, Some[S]{Value: s}) }`,
-	"journal/memory DroppedIsNotJournaled": `DroppedIsNotJournaled() { with context { Scheduler: time.NewManual(0) } { dropped(New[int, int]()) } }`,
-	"journal/memory RecoveryIsTheFold":     `RecoveryIsTheFold(ops []int, every int) { with context { Scheduler: time.NewManual(0) } { let (j, arm, all) = crashing() recovers(j, arm, all, ops, every) } }`,
+	"journal Journal.AppendAddsOne":        `AppendAddsOne(e E) { let before = Load() catch { case Failed: return true } Append(e, before.Signals.Len()) catch { case Stale, Failed: return true } let after = Load() catch { case Failed: return false } after.Signals.Len() == before.Signals.Len()+1 && same(after.Snapshot, before.Snapshot) }`,
+	"journal Journal.SnapshotDropsSignals": `SnapshotDropsSignals(s S) { Snapshot(s) catch { case Failed: return true } let after = Load() catch { case Failed: return false } after.Signals.Len() == 0 && same(after.Snapshot, option.Some[S]{Value: s}) }`,
+	"journal/memory DroppedIsNotJournaled": `DroppedIsNotJournaled() { with context { time.Scheduler: time.NewManual(0) } { dropped(New[int, int]()) } }`,
+	"journal/memory RecoveryIsTheFold":     `RecoveryIsTheFold(ops []int, every int) { with context { time.Scheduler: time.NewManual(0) } { let (j, arm, all) = crashing() recovers(j, arm, all, ops, every) } }`,
 }
 
 // journalLawTestName is the probe's test of a ledger key: the last element

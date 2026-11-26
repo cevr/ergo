@@ -39,6 +39,6 @@ test IanaLoadRefusesOtherNames(name string) {
 // stdIanaLawStatements is the statement of each law the probe
 // restates, by ledger key; lawledger.Run holds it equal to the ledger.
 var stdIanaLawStatements = map[string]string{
-	"tz/iana EveryNameLoads":        `EveryNameLoads(i int) { let names = Names() let name = names[(if i < 0 { -(i + 1) } else { i }) % len(names)] let z = Load(New(), name) catch { case tz.UnknownZone: return false } tz.Name(z) == name && len(Release()) >= 5 }`,
+	"tz/iana EveryNameLoads":        `EveryNameLoads(i int) { let names = Names() let name = names[(if i < 0 { -(i + 1) } else { i })%names.Len()] let z = Load(New(), name) catch { case tz.UnknownZone: return false } tz.Name(z) == name && Release().Len() >= 5 }`,
 	"tz/iana LoadRefusesOtherNames": `LoadRefusesOtherNames(name string) { for n in Names() { if n == name { return true } } let _ = Load(New(), name) catch { case tz.UnknownZone as e: return e.Name == name } false }`,
 }

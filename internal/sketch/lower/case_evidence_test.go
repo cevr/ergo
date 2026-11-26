@@ -12,8 +12,8 @@ import (
 )
 
 type caseEvReceipt struct {
-	Schema int            `json:"schema"`
-	Laws   []caseEvEntry  `json:"laws"`
+	Schema int           `json:"schema"`
+	Laws   []caseEvEntry `json:"laws"`
 }
 
 type caseEvEntry struct {
