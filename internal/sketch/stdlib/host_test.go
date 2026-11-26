@@ -292,6 +292,12 @@ var hostOracle struct {
 	err  error
 }
 
+// buildHostOracle builds the oracle program with the ergo CLI under
+// ERGO_FALLBACK=off.
+//
+// It builds Go because the agreement is with the host operating system on
+// live process, load, memory and disk state through the lowered runtime,
+// which the check-time evaluator cannot measure directly.
 func buildHostOracle(t *testing.T) string {
 	t.Helper()
 	if testing.Short() {
@@ -299,8 +305,8 @@ func buildHostOracle(t *testing.T) string {
 	}
 	hostOracle.once.Do(func() {
 		root := moduleRootDir(t)
-		dir, err := os.MkdirTemp("", "ergo-host-oracle-")
-		if err != nil {
+		dir := filepath.Join(stdlibOracleRoot, "host")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
 			hostOracle.err = err
 			return
 		}
