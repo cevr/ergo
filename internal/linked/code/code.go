@@ -36394,49 +36394,53 @@ func flag__parseLevel[C any](env *ergo__Env, name string, usage string, groups [
 		var leaf flag__Command[C] = own.Value
 		v_16 := len(leaf.Commands)
 		if v_16 > int(0) {
-			return ergo.Never[C]("flag: a group's own leaf has no children", "std/flag/command.ergo:235:11"), nil
+			v_17, err_3 := flag__parseLevel[C](env, name, usage, groups, leaf.Commands, args)
+			if err_3 != nil {
+				return *new(C), err_3
+			}
+			return v_17, nil
 		}
 		u_1 := leaf.Set
 		u_1.Name = name
-		v_17 := (u_1).helpAsked(args)
-		if v_17 {
-			v_18 := flag__CommandUsage[C](name, usage, commands)
-			return *new(C), flag__Help{Text: v_18}
+		v_18 := (u_1).helpAsked(args)
+		if v_18 {
+			v_19 := flag__CommandUsage[C](name, usage, commands)
+			return *new(C), flag__Help{Text: v_19}
 		}
-		v_19 := len(args)
-		b_1 := (v_19 == int(0))
+		v_20 := len(args)
+		b_1 := (v_20 == int(0))
 		if !b_1 {
-			v_20 := strings__HasPrefix(first, "-")
-			b_1 = v_20
+			v_21 := strings__HasPrefix(first, "-")
+			b_1 = v_21
 		}
 		b := b_1
 		if !b {
-			v_21 := len(leaf.Set.Args)
-			b = (v_21 > int(0))
+			v_22 := len(leaf.Set.Args)
+			b = (v_22 > int(0))
 		}
 		if b {
 			u_2 := leaf.Set
 			u_2.Name = name
-			v_22, err_3 := (u_2).Parse(args)
-			if err_3 != nil {
-				return *new(C), err_3
-			}
-			v_23, err_4 := leaf.Build(env, v_22)
+			v_23, err_4 := (u_2).Parse(args)
 			if err_4 != nil {
 				return *new(C), err_4
 			}
-			return v_23, nil
+			v_24, err_5 := leaf.Build(env, v_23)
+			if err_5 != nil {
+				return *new(C), err_5
+			}
+			return v_24, nil
 		}
 	case 1:
-		v_24 := (flag__Set{Name: name, Usage: usage, Flags: []flag__Flag{}, Args: []flag__ArgSpec{}}).helpAsked(args)
-		if v_24 {
-			v_25 := flag__CommandUsage[C](name, usage, commands)
-			return *new(C), flag__Help{Text: v_25}
+		v_25 := (flag__Set{Name: name, Usage: usage, Flags: []flag__Flag{}, Args: []flag__ArgSpec{}}).helpAsked(args)
+		if v_25 {
+			v_26 := flag__CommandUsage[C](name, usage, commands)
+			return *new(C), flag__Help{Text: v_26}
 		}
 	}
 	t_3 := first
-	v_26 := flag__commandNames[C](commands)
-	return *new(C), flag__UnknownCommand{Name: t_3, Known: v_26, Group: groups}
+	v_27 := flag__commandNames[C](commands)
+	return *new(C), flag__UnknownCommand{Name: t_3, Known: v_27, Group: groups}
 }
 
 func flag__parseLevelMono_i93032418(env *ergo__Env, name string, usage string, groups []string, commands []flag__Command[codetool_scodeapi__Request], args []string) (codetool_scodeapi__Request, error) {
@@ -36512,49 +36516,53 @@ func flag__parseLevelMono_i93032418(env *ergo__Env, name string, usage string, g
 		var leaf flag__Command[codetool_scodeapi__Request] = own.Value
 		v_16 := len(leaf.Commands)
 		if v_16 > int(0) {
-			return ergo.Never[codetool_scodeapi__Request]("flag: a group's own leaf has no children", "std/flag/command.ergo:235:11"), nil
+			v_17, err_3 := flag__parseLevelMono_i93032418(env, name, usage, groups, leaf.Commands, args)
+			if err_3 != nil {
+				return *new(codetool_scodeapi__Request), err_3
+			}
+			return v_17, nil
 		}
 		u_1 := leaf.Set
 		u_1.Name = name
-		v_17 := (u_1).helpAsked(args)
-		if v_17 {
-			v_18 := flag__CommandUsageMono_i93032418(name, usage, commands)
-			return *new(codetool_scodeapi__Request), flag__Help{Text: v_18}
+		v_18 := (u_1).helpAsked(args)
+		if v_18 {
+			v_19 := flag__CommandUsageMono_i93032418(name, usage, commands)
+			return *new(codetool_scodeapi__Request), flag__Help{Text: v_19}
 		}
-		v_19 := len(args)
-		b_1 := (v_19 == int(0))
+		v_20 := len(args)
+		b_1 := (v_20 == int(0))
 		if !b_1 {
-			v_20 := strings__HasPrefix(first, "-")
-			b_1 = v_20
+			v_21 := strings__HasPrefix(first, "-")
+			b_1 = v_21
 		}
 		b := b_1
 		if !b {
-			v_21 := len(leaf.Set.Args)
-			b = (v_21 > int(0))
+			v_22 := len(leaf.Set.Args)
+			b = (v_22 > int(0))
 		}
 		if b {
 			u_2 := leaf.Set
 			u_2.Name = name
-			v_22, err_3 := (u_2).Parse(args)
-			if err_3 != nil {
-				return *new(codetool_scodeapi__Request), err_3
-			}
-			v_23, err_4 := leaf.Build(env, v_22)
+			v_23, err_4 := (u_2).Parse(args)
 			if err_4 != nil {
 				return *new(codetool_scodeapi__Request), err_4
 			}
-			return v_23, nil
+			v_24, err_5 := leaf.Build(env, v_23)
+			if err_5 != nil {
+				return *new(codetool_scodeapi__Request), err_5
+			}
+			return v_24, nil
 		}
 	case 1:
-		v_24 := (flag__Set{Name: name, Usage: usage, Flags: []flag__Flag{}, Args: []flag__ArgSpec{}}).helpAsked(args)
-		if v_24 {
-			v_25 := flag__CommandUsageMono_i93032418(name, usage, commands)
-			return *new(codetool_scodeapi__Request), flag__Help{Text: v_25}
+		v_25 := (flag__Set{Name: name, Usage: usage, Flags: []flag__Flag{}, Args: []flag__ArgSpec{}}).helpAsked(args)
+		if v_25 {
+			v_26 := flag__CommandUsageMono_i93032418(name, usage, commands)
+			return *new(codetool_scodeapi__Request), flag__Help{Text: v_26}
 		}
 	}
 	t_3 := first
-	v_26 := flag__commandNamesMono_i93032418(commands)
-	return *new(codetool_scodeapi__Request), flag__UnknownCommand{Name: t_3, Known: v_26, Group: groups}
+	v_27 := flag__commandNamesMono_i93032418(commands)
+	return *new(codetool_scodeapi__Request), flag__UnknownCommand{Name: t_3, Known: v_27, Group: groups}
 }
 
 type flag__arity struct {
