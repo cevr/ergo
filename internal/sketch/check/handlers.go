@@ -707,13 +707,22 @@ func (c *checker) catchArm(arm *syntax.CatchArm, valueType Type, yield bool) {
 	c.yieldList(list, k, list[len(list)-1].Pos())
 }
 
-// preludeType returns a prelude declaration's type by name.
+// preludeType returns a language-tie declaration's type by name.
 func preludeType(name string) *Named {
-	p := prelude().pkg
+	var p *Package
+	target := name
+	if t, ok := tieByName()[name]; ok {
+		target = t.Name
+		if imp, isStd := Std.(*stdImporter); isStd {
+			p = imp.tiePkg(t.DeclPkg)
+		}
+	} else {
+		p = prelude().pkg
+	}
 	if p == nil {
 		return nil
 	}
-	tn, ok := p.Scope.names[name].(*TypeName)
+	tn, ok := p.Scope.names[target].(*TypeName)
 	if !ok {
 		return nil
 	}

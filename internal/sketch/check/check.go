@@ -910,7 +910,10 @@ func prelude() preludeResult {
 			"TestAmbient":  testAuthorityAmbient,
 			"TestLoopback": testAuthorityLoopback,
 		}
+		imp.setInFlight(stdlib.PreludePath, c.pkg)
 		pkg := c.run(files)
+		imp.clearInFlight(stdlib.PreludePath)
+		imp.setBuilt(stdlib.PreludePath, pkg)
 		pkg.qualify = false
 		// Install the language call forms once, on the canonical
 		// declarations. The lowering only sees the resulting action.
@@ -980,10 +983,12 @@ func PreludePackage() *Package { return prelude().pkg }
 // With an installed snapshot (InstallBase; snapshot.InstallStd), a
 // package's first import decodes it from the snapshot instead.
 type stdImporter struct {
-	mu      sync.Mutex
-	entries map[string]*stdEntry
-	work    Work // guarded by mu
-	snap    SnapshotSource
+	mu       sync.Mutex
+	entries  map[string]*stdEntry
+	inFlight map[string]*Package // guarded by mu: active checks during load/prelude bootstrap
+	built    map[string]*Package // guarded by mu: packages built outside entries (prelude)
+	work     Work                // guarded by mu
+	snap     SnapshotSource
 	// order lists the std packages in the order they became available
 	// (checked or decoded), so each follows its imports (ExportStd).
 	order []string
@@ -1016,7 +1021,45 @@ type stdEntry struct {
 var Std Importer = newStdImporter()
 
 func newStdImporter() *stdImporter {
-	return &stdImporter{entries: map[string]*stdEntry{}, ready: map[string]bool{}}
+	return &stdImporter{
+		entries:  map[string]*stdEntry{},
+		inFlight: map[string]*Package{},
+		built:    map[string]*Package{},
+		ready:    map[string]bool{},
+	}
+}
+
+func (s *stdImporter) setInFlight(path string, pkg *Package) {
+	s.mu.Lock()
+	s.inFlight[path] = pkg
+	s.mu.Unlock()
+}
+
+func (s *stdImporter) clearInFlight(path string) {
+	s.mu.Lock()
+	delete(s.inFlight, path)
+	s.mu.Unlock()
+}
+
+func (s *stdImporter) setBuilt(path string, pkg *Package) {
+	s.mu.Lock()
+	s.built[path] = pkg
+	s.mu.Unlock()
+}
+
+func (s *stdImporter) tiePkg(path string) *Package {
+	s.mu.Lock()
+	if p := s.inFlight[path]; p != nil {
+		s.mu.Unlock()
+		return p
+	}
+	if p := s.built[path]; p != nil {
+		s.mu.Unlock()
+		return p
+	}
+	s.mu.Unlock()
+	p, _ := s.Import(path)
+	return p
 }
 
 // isBootstrapStd reports a low-level std package checked above the
@@ -1107,6 +1150,9 @@ func installPrelude(r preludeResult) {
 		}
 		r.pkg.std = true
 		preludeOnce.r = r
+		if s, ok := Std.(*stdImporter); ok && r.pkg != nil {
+			s.setBuilt(r.pkg.Path, r.pkg)
+		}
 	})
 }
 
@@ -1196,7 +1242,9 @@ func (s *stdImporter) load(path string) (*Package, error) {
 	c.pkg.trusted = true     // the toolchain vouches for what it ships
 	c.pkg.module = StdModule // its laws are judged over std as one module (lawmodule.go)
 	c.pkg.testOf = s.testOf(path)
+	s.setInFlight(path, c.pkg)
 	pkg := c.run(files)
+	s.clearInFlight(path)
 	var err error
 	if len(c.diags) > 0 {
 		// The importer says why, with the first diagnostic and its file, so

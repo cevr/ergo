@@ -694,19 +694,31 @@ func selfBoundsWhy(s store.Store, d typeDecl, op types.Role, m types.RoleMember,
 }
 
 // builtHeld is whether every capability of more is one a provider's build
-// site holds for it: go.Foreign, which has no provider value, or Ambient
-// (README Gap 17; the Go checker's captured.add at a clause).
+// site holds for it: go.Foreign, which has no provider value, or a
+// declared built-held capability tie (README Gap 17; the Go checker's
+// captured.add at a clause).
 func builtHeld(s store.Store, k expr.Pkg, more []dense.ID[store.TKey]) bool {
 	for x in more {
-		if store.KindOfType(s, x) != store.KForeign {
-			return false
-		}
-		let i = store.ArgOf(s, x)
-		if i >= k.Foreign.Len() {
-			return false
-		}
-		let f = k.Foreign[i]
-		if !(f.Qual == "go" && f.Name == "Foreign") && !(f.Path == "prelude" && f.Name == "Ambient") {
+		let kind = store.KindOfType(s, x)
+		if kind == store.KForeign {
+			let i = store.ArgOf(s, x)
+			if i >= k.Foreign.Len() {
+				return false
+			}
+			let f = k.Foreign[i]
+			if !(f.Qual == "go" && f.Name == "Foreign") && !store.IsBuiltHeldTie(f.Path, f.Name) {
+				return false
+			}
+		} else if kind == store.KInstance {
+			let o = store.OriginOfType(s, x)
+			if int(o.Import) == store.ForeignBit || o.Import == uint32(0) || int(o.Import) > k.Ifaces.Len() || store.OperandsOf(s, x).Len() != 0 {
+				return false
+			}
+			let dep = k.Ifaces[int(o.Import)-1]
+			if int(o.Decl) >= dep.Decls.Len() || !store.IsBuiltHeldTie(dep.Path, dep.Decls[int(o.Decl)].Name) {
+				return false
+			}
+		} else {
 			return false
 		}
 	}

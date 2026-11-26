@@ -70,6 +70,33 @@ func Interface(s store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, for
 		}
 		ds = ds.Append(IfaceDecl{Name: name, Type: isType, Kinds: ks, Variants: vs, Alias: alias, Print: print, Key: key, Harness: harness})
 	}
+	for p in files {
+		for d in topDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.TypeDecl as td:
+				let target = AliasDirectiveTarget(p, td.Doc)
+				if target == "" {
+					continue
+				}
+				let name = NameText(p, td.Name)
+				if declPresent(ds, name) {
+					continue
+				}
+				let mut ks = []int{}
+				let mut print = target
+				let mut key = target
+				match store.FindTie(target) {
+				case option.Some{Value: tie}:
+					ks = tie.Kinds
+					print = tie.Name
+					key = if tie.DeclPkg == "" || tie.DeclPkg == "-" { tie.Name } else { tie.DeclPkg + "." + tie.Name }
+				case option.None:
+				}
+				ds = ds.Append(IfaceDecl{Name: name, Type: true, Kinds: ks, Variants: []int{}, Alias: true, Print: print, Key: key, Harness: ""})
+			case _:
+			}
+		}
+	}
 	let mut roles = []Role{}
 	let mut claims = [][]store.ClaimLayout{}
 	if files.Len() > 0 {
@@ -81,7 +108,8 @@ func Interface(s store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, for
 			FunctionClaimFacts(&pool, env, roles, SolveFuncKinds(s, files, ext, kinds))
 		}
 	}
-	Iface{Path: store.PathOf(s), Name: lastOf(store.PathOf(s)), Decls: ds, Types: pool, Roles: roles, Claims: claims, Foreign: table, Refs: RoleRefs(pool, deps, roles, claims)}
+	let ifaceForeign = if roles.Len() == 0 && claims.Len() == 0 && store.FunctionClaimCount(pool) == 0 { []Foreign{} } else { table }
+	Iface{Path: store.PathOf(s), Name: lastOf(store.PathOf(s)), Decls: ds, Types: pool, Roles: roles, Claims: claims, Foreign: ifaceForeign, Refs: RoleRefs(pool, deps, roles, claims)}
 }
 
 // variantDecls is the variants of the non-generic union d as decl
@@ -129,6 +157,15 @@ func importDep(s store.Store, deps []Iface, q string) option.Option[int] {
 
 // declOf is the index of the exported type declaration name of dep, or
 // -1 (an XRef names no other; C0/plan.md §4).
+func declPresent(ds []IfaceDecl, name string) bool {
+	for d in ds {
+		if d.Name == name {
+			return true
+		}
+	}
+	false
+}
+
 func declOf(dep Iface, name string) int {
 	if name.Len() == 0 || name[0] < 65 || name[0] > 90 {
 		return -1
@@ -177,18 +214,49 @@ func AliasEntries(s store.Store, deps []Iface) []Foreign {
 		let dep = deps[imp-1]
 		for x in dep.Decls {
 			if x.Alias && declOf(dep, x.Name) >= 0 {
-				out = out.Append(Foreign{Qual: store.DeclText(s, i), Name: x.Name, Arity: 0, Path: dep.Path, Print: x.Print, Key: x.Key, Variants: []int{}})
+				let mut fpath = dep.Path
+				let mut fname = x.Name
+				match store.FindTieByDest(dep.Path, x.Name) {
+				case option.Some{Value: tie}:
+					fpath = tie.DeclPkg
+					fname = tie.Name
+				case option.None:
+				}
+				out = out.Append(Foreign{Qual: store.DeclText(s, i), Name: fname, Arity: x.Kinds.Len(), Path: fpath, Print: x.Print, Key: x.Key, Variants: []int{}})
 			}
 		}
 	}
 	out
 }
 
+func hasTieName(name string) bool {
+	match store.FindTie(name) {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+}
+
+func hasAliasForeign(table []Foreign, x Foreign) bool {
+	for f in table {
+		if f.Path == x.Path && f.Name == x.Name && hasTieName(x.Name) {
+			return true
+		}
+		if f.Qual == x.Qual && f.Name == x.Name {
+			return true
+		}
+	}
+	false
+}
+
 // WithAliases is foreign followed by AliasEntries(s, deps).
 func WithAliases(foreign []Foreign, s store.Store, deps []Iface) []Foreign {
 	let mut out = foreign
 	for x in AliasEntries(s, deps) {
-		out = out.Append(x)
+		if !hasAliasForeign(out, x) {
+			out = out.Append(x)
+		}
 	}
 	out
 }

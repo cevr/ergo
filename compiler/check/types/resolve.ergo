@@ -386,6 +386,16 @@ func foreignIndex(e Env, qual string, name string) int {
 	-1
 }
 
+// foreignDeclIndex is the index in e.foreign of the declaration path.name, or -1.
+func foreignDeclIndex(e Env, path string, name string) int {
+	for i, f in e.foreign {
+		if f.Path == path && f.Name == name {
+			return i
+		}
+	}
+	-1
+}
+
 func foreignRef(i int) store.XRef { store.XRef{Import: uint32(store.ForeignBit), Decl: uint32(i)} }
 
 // head is what the head of a type name or an index expression names: a
@@ -428,8 +438,20 @@ func headOf(s store.Store, e Env, x dense.ID[syntax.Node]) head {
 			if i >= 0 && e.deps[imp.Value-1].Decls[i].Alias {
 				// An import's alias reads as its target's text
 				// (AliasEntries).
-				let f = foreignIndex(e, q, sel)
-				return if f >= 0 { HForeign{At: f, Text: q + "." + sel} } else { HNone }
+				let mut f = -1
+				let mut txt = q + "." + sel
+				match store.FindTieByDest(e.deps[imp.Value-1].Path, sel) {
+				case option.Some{Value: tie}:
+					f = foreignDeclIndex(e, tie.DeclPkg, tie.Name)
+					if f >= 0 && e.foreign[f].Qual == "-" {
+						txt = e.foreign[f].Name
+					}
+				case option.None:
+				}
+				if f < 0 {
+					f = foreignIndex(e, q, sel)
+				}
+				return if f >= 0 { HForeign{At: f, Text: txt} } else { HNone }
 			}
 			return if i >= 0 { HImport{Ref: store.XRef{Import: uint32(imp.Value), Decl: uint32(i)}} } else { HNone }
 		case option.None:

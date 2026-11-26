@@ -20,17 +20,24 @@ func fieldCount(p syntax.Parsed, l dense.ID[syntax.Node]) int {
 // NameText is the text of a name row, "" for any other row.
 func NameText(p syntax.Parsed, id dense.ID[syntax.Node]) string { nameText(p, id) }
 
-func hasAliasDirective(p syntax.Parsed, g int) bool {
+// AliasDirectiveTarget returns the target name declared by a `// ergo:alias <target>`
+// doc comment directive in group g, or "".
+func AliasDirectiveTarget(p syntax.Parsed, g int) string {
 	if g < 0 {
-		return false
+		return ""
 	}
 	let src = syntax.SourceOf(p)[syntax.GroupPos(p, g):syntax.GroupEnd(p, g)]
 	for l in strings.Split(src, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(l), "// ergo:alias ") {
-			return true
+		let line = strings.TrimSpace(l)
+		if strings.HasPrefix(line, "// ergo:alias ") {
+			return strings.TrimSpace(line[14:line.Len()])
 		}
 	}
-	false
+	""
+}
+
+func hasAliasDirective(p syntax.Parsed, g int) bool {
+	AliasDirectiveTarget(p, g) != ""
 }
 
 // Records is the record declarations of p, in source order, a union's
