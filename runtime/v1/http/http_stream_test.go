@@ -20,13 +20,22 @@ import (
 // so each Write reaches the client before it returns (kills
 // stream-flush). The body is the parts alone, not the response the
 // handler returns after streaming (stream-second-answer), and a writer
-// kept past the request's end fails WriteFailed (stream-late-write). No
+// kept past the request's end fails WriteFailed (stream-late-write). A
+// second Begin or Send in the stream is false and sends nothing, so the
+// client reads the first response alone (exchange-second-begin,
+// exchange-second-send; std http's law SecondResponseSendsNothing holds
+// it over a Recorder). No
 // buffered row or Ergo law sees a socket's flush or the transport's end.
 func TestHTTPStreamFlushesEachPart(t *testing.T) {
 	release := make(chan struct{})
 	kept := make(chan *Exchange, 1)
 	l, _ := startHTTP(t, func(ct *rt.Task, x *Exchange, _, _, _ string, _, _ []HTTPField, _ string, _ bool, _ string) HTTPResponse {
-		x.Begin(200, []HTTPField{{"Content-Type", "application/x-ndjson"}})
+		if !x.Begin(200, []HTTPField{{"Content-Type", "application/x-ndjson"}}) {
+			t.Errorf("the first Begin did not start the response")
+		}
+		if x.Begin(500, nil) || x.Send(500, nil, []byte("second")) {
+			t.Errorf("a second response started")
+		}
 		if err := x.Write(ct, "one\n"); err != nil {
 			t.Errorf("first part: %v", err)
 		}

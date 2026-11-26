@@ -442,6 +442,7 @@ http MatchIsSplitMatch	TestStdHTTPLawsRun
 http QueryDecodesByTheRule	TestStdHTTPLawsRun
 http QueryStringBytesReadsString	TestStdHTTPLawsRun
 http RawPathDecodesToPath	TestStdHTTPLawsRun
+http SecondResponseSendsNothing	TestStdHTTPLawsRun
 http StreamIsItsWrites	TestStdHTTPLawsRun
 http SuccessJSONIsSuccess	TestStdHTTPLawsRun
 http SuccessUsesRoute	TestStdHTTPLawsRun

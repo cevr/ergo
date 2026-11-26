@@ -93,11 +93,11 @@ func (*Exchange) runtimeOnly() {}
 // a response starts once.
 //
 //ergo:wait none
-func (x *Exchange) Begin(status int, header []HTTPField) {
+func (x *Exchange) Begin(status int, header []HTTPField) bool {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	if x.started || x.ended {
-		panic("http.Stream: the response has already started")
+		return false
 	}
 	x.started = true
 	h := x.w.Header()
@@ -110,6 +110,7 @@ func (x *Exchange) Begin(status int, header []HTTPField) {
 	}
 	x.w.WriteHeader(status)
 	_ = http.NewResponseController(x.w).Flush()
+	return true
 }
 
 // Write sends text as the next part of the body and flushes it. A stop of
@@ -142,11 +143,11 @@ func (x *Exchange) Write(t *rt.Task, text string) error {
 // went away, and the request ends with it.
 //
 //ergo:wait none
-func (x *Exchange) Send(status int, header []HTTPField, body []byte) {
+func (x *Exchange) Send(status int, header []HTTPField, body []byte) bool {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	if x.started || x.ended {
-		panic("http.SendBytes: the response has already started")
+		return false
 	}
 	x.started, x.ended = true, true
 	h := x.w.Header()
@@ -161,6 +162,7 @@ func (x *Exchange) Send(status int, header []HTTPField, body []byte) {
 	if len(body) > 0 {
 		_, _ = x.w.Write(body)
 	}
+	return true
 }
 
 // End closes the stream: every later Write fails.

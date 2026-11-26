@@ -137,22 +137,48 @@ law WriteAfterStreamFails(text string) {
 
 // Streaming is the response side of the request a handler answers: Serve
 // binds one per request, and NewRecorder makes one for a test. Its
-// operations are this package's; a program streams through Stream.
-// law-exempt: its rules are Stream's, held by StreamIsItsWrites and WriteAfterStreamFails over a Recorder and by the runtime/v1 stream tests over Serve's provider.
+// operations are this package's; a program streams through Stream. A
+// request has one response: open and reply start it, and once it has
+// started they are None and send nothing.
+// law-exempt: its rules are Stream's and SendBytes's, held by StreamIsItsWrites, WriteAfterStreamFails and SecondResponseSendsNothing over a Recorder and by the runtime/v1 stream tests over Serve's provider, which only the transport makes.
 type Streaming {
-	open(status int, header []Field) BodyWriter,
+	open(status int, header []Field) option.Option[BodyWriter],
 	close() string,
-	reply(status int, header []Field, body []byte) string,
+	reply(status int, header []Field, body []byte) option.Option[string],
+}
+
+// SecondResponseSendsNothing: a request has one response. A SendBytes or
+// Stream after it started sends nothing, and the Stream's writes fail.
+law SecondResponseSendsNothing(status int, body string) {
+	let late = sync.NewRef[bool](false)
+	let (sent, again, streamed) = with context { Streaming: NewRecorder() } {
+		let sent = SendBytes(status, []Field{}, body.Bytes())
+		let again = SendBytes(status, []Field{}, "more".Bytes())
+		let streamed = Stream(status, []Field{}, func(w BodyWriter) fails WriteFailed {
+			w.Write("part") catch {
+			case WriteFailed:
+				late.Set(true)
+			}
+		})
+		(sent, again, streamed)
+	}
+	sent.Body == body && again.Body == "" && streamed.Body == "" && late.Get()
 }
 
 // SendBytes answers the request with status, header and body, of body's
 // length. Under Serve it writes body to the connection where it is, with
 // no string of it, and the result's Body is empty; under a Recorder the
-// Body is body's text. A response that has started (a Stream or a
-// SendBytes before) is a defect. json.EncodeWith lends a value's text as
+// Body is body's text. When the response has started (a Stream or a
+// SendBytes before) it sends nothing and the result's Body is empty.
+// json.EncodeWith lends a value's text as
 // bytes, so a JSON body is written once, into a pooled buffer (GX9).
 func SendBytes(status int, header []Field, body []byte) Response needs Streaming {
-	Response{Status: status, Header: header, Body: Streaming.reply(status, header, body)}
+	match Streaming.reply(status, header, body) {
+	case option.Some[string] as sent:
+		Response{Status: status, Header: header, Body: sent.Value}
+	case option.None:
+		Response{Status: status, Header: header, Body: ""}
+	}
 }
 
 // Stream answers the request with status and header, then a body that
@@ -161,16 +187,28 @@ func SendBytes(status int, header []Field, body []byte) Response needs Streaming
 // on what it writes. Each Write is flushed. The BodyWriter closes when
 // write returns: a later Write fails WriteFailed. A WriteFailed of write
 // ends the stream; a client that goes away also stops the request task,
-// so write ends at its next Write. A second Stream in one request is a
-// defect. Under Serve the result's Body is empty, and Serve sends nothing
-// more; under a Recorder it is every part written, in order.
+// so write ends at its next Write. When the response has started (a
+// Stream or a SendBytes before) every Write fails WriteFailed and the
+// result's Body is empty. Under Serve the result's Body is empty, and
+// Serve sends nothing more; under a Recorder it is every part written, in
+// order.
 func Stream[R](status int, header []Field, write func(w BodyWriter) fails WriteFailed needs R) Response needs R | Streaming {
-	let w = Streaming.open(status, header)
-	write(w) catch {
-	case WriteFailed:
+	match Streaming.open(status, header) {
+	case option.Some[BodyWriter] as w:
+		write(w.Value) catch {
+		case WriteFailed:
+		}
+		Response{Status: status, Header: header, Body: Streaming.close()}
+	case option.None:
+		write(BodyWriter{put: started}) catch {
+		case WriteFailed:
+		}
+		Response{Status: status, Header: header, Body: ""}
 	}
-	Response{Status: status, Header: header, Body: Streaming.close()}
 }
+
+// started is the Write of a Stream whose response had started already.
+func started(_ string) fails WriteFailed { WriteFailed{Reason: "the response has already started"} }
 
 // StreamIsItsWrites: Stream answers with its status and header, and its
 // body is every part write wrote, in order (under a Recorder, which keeps
@@ -196,20 +234,24 @@ law StreamIsItsWrites(status int, parts []string) {
 // law-exempt: only the transport makes one; the runtime/v1 stream tests hold its writes, its end and its hang-up.
 extern go ergo.local/prototype/runtime/v1/http.Exchange type Exchange {
 	runtimeOnly(),
-	Begin(status int, header []Field),
+	// Begin starts the response with status and header, and is false,
+	// sending nothing, when it had started.
+	Begin(status int, header []Field) bool,
 	Write(text string) fails WriteFailed,
 	End(),
 	// Send writes status, header and body as the whole response, with its
-	// length.
-	Send(status int, header []Field, body []byte),
+	// length, and is false, sending nothing, when it had started.
+	Send(status int, header []Field, body []byte) bool,
 }
 
 // live is Serve's Streaming provider for one request.
 type live { x Exchange } implements Streaming
 
-func open(l live, status int, header []Field) BodyWriter {
-	l.x.Begin(status, header)
-	BodyWriter{put: func(text string) fails WriteFailed { try l.x.Write(text) }}
+func open(l live, status int, header []Field) option.Option[BodyWriter] {
+	if !l.x.Begin(status, header) {
+		return option.None
+	}
+	option.Some[BodyWriter]{Value: BodyWriter{put: func(text string) fails WriteFailed { try l.x.Write(text) }}}
 }
 
 func close(l live) string {
@@ -217,9 +259,11 @@ func close(l live) string {
 	""
 }
 
-func reply(l live, status int, header []Field, body []byte) string {
-	l.x.Send(status, header, body)
-	""
+func reply(l live, status int, header []Field, body []byte) option.Option[string] {
+	if !l.x.Send(status, header, body) {
+		return option.None
+	}
+	option.Some[string]{Value: ""}
 }
 
 // Recorder is a Streaming provider for a test: Stream under it returns
@@ -231,17 +275,16 @@ type Recorder { text sync.Ref[string], state sync.Ref[int] } implements Streamin
 func NewRecorder() Recorder { Recorder{text: sync.NewRef[string](""), state: sync.NewRef[int](0)} }
 
 // The Recorder's states: 0 not started, 1 streaming, 2 ended.
-func open(r Recorder, status int, header []Field) BodyWriter {
-	if r.state.Get() != 0 {
-		Unreachable("http.Stream: the response has already started")
+func open(r Recorder, status int, header []Field) option.Option[BodyWriter] {
+	if !sync.Modify(r.state, func(s int) (bool, int) { if s == 0 { (true, 1) } else { (false, s) } }) {
+		return option.None
 	}
-	r.state.Set(1)
-	BodyWriter{put: func(text string) fails WriteFailed {
+	option.Some[BodyWriter]{Value: BodyWriter{put: func(text string) fails WriteFailed {
 		if r.state.Get() != 1 {
 			return WriteFailed{Reason: "the stream has ended"}
 		}
 		r.text.Update(func(s string) string { s + text })
-	}}
+	}}}
 }
 
 func close(r Recorder) string {
@@ -249,10 +292,9 @@ func close(r Recorder) string {
 	r.text.Get()
 }
 
-func reply(r Recorder, status int, header []Field, body []byte) string {
-	if r.state.Get() != 0 {
-		Unreachable("http.SendBytes: the response has already started")
+func reply(r Recorder, status int, header []Field, body []byte) option.Option[string] {
+	if !sync.Modify(r.state, func(s int) (bool, int) { if s == 0 { (true, 2) } else { (false, s) } }) {
+		return option.None
 	}
-	r.state.Set(2)
-	utf8.String(body)
+	option.Some[string]{Value: utf8.String(body)}
 }
