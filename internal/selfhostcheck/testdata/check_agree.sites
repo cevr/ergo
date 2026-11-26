@@ -95,13 +95,10 @@ case examples/deps/memory
 case examples/deps/resolve
 case examples/domain-search/cmd/domain-search
 case examples/domain-search/domains
-case examples/domain-search/domains
 case examples/domain-search/domains/domainsapi
 case examples/domain-search/domains/domainsrpc
 case examples/domain-search/loopback
 case examples/domain-search/sample
-case examples/domain-search/search
-case examples/domain-search/search
 case examples/domain-search/search
 case examples/domain-search/search/cache
 case examples/domain-search/search/plan
@@ -204,7 +201,6 @@ case examples/jobs-web/jobs/jobsapi
 case examples/jobs-web/jobs/jobsrpc
 case examples/jobs-web/loopback
 case examples/jobs-web/memory
-case examples/jobs/api
 case examples/jobs/api
 case examples/jobs/api/endpoint
 case examples/jobs/cmd/jobs
@@ -320,7 +316,6 @@ case examples/pipeline/cmd/pipeline-server
 case examples/pipeline/deploy
 case examples/pipeline/memory
 case examples/pipeline/notify
-case examples/pipeline/pipeline
 case examples/pipeline/pipeline
 case examples/pipeline/pipeline/pipelineapi
 case examples/pipeline/pipeline/pipelinecli
@@ -1019,7 +1014,6 @@ case internal/sketch/check/testdata/v1/G9-extern-allowlist.neg.ergo
 case internal/sketch/check/testdata/v1/L8-C1-lends.neg.ergo
 case internal/sketch/check/testdata/v1/L8-captures.neg.ergo
 case internal/sketch/std
-case internal/sketch/std
 case internal/sketch/std/actor
 case internal/sketch/std/ansi
 case internal/sketch/std/api
@@ -1049,7 +1043,6 @@ case internal/sketch/std/explore
 case internal/sketch/std/filepath
 case internal/sketch/std/flag
 case internal/sketch/std/fs
-case internal/sketch/std/fs
 case internal/sketch/std/fs/mapped
 case internal/sketch/std/fstest
 case internal/sketch/std/gen
@@ -1072,8 +1065,6 @@ case internal/sketch/std/kv
 case internal/sketch/std/kv/file
 case internal/sketch/std/kv/memory
 case internal/sketch/std/lint
-case internal/sketch/std/llm
-case internal/sketch/std/llm
 case internal/sketch/std/llm
 case internal/sketch/std/llm/memory
 case internal/sketch/std/llm/recorded
@@ -1132,10 +1123,8 @@ case internal/sketch/std/toml
 case internal/sketch/std/totp
 case internal/sketch/std/trace
 case internal/sketch/std/tz
-case internal/sketch/std/tz
 case internal/sketch/std/tz/host
 case internal/sketch/std/tz/iana
-case internal/sketch/std/ui
 case internal/sketch/std/ui
 case internal/sketch/std/ui/layout
 case internal/sketch/std/url
@@ -1145,6 +1134,7 @@ case internal/sketch/std/workflow
 case internal/sketch/std/workflow/file
 case internal/sketch/std/workflow/memory
 case internal/sketch/std/xml
+case internal/sketch/std/yaml
 case internal/sketch/std/zlib
 case unused examples/address-routes/files/tree.ergo
 case unused examples/address-routes/people/people.ergo
@@ -1174,7 +1164,6 @@ case unused examples/dash-gui/panel/ring.ergo
 case unused examples/deploys/deploys/lifecycle.ergo
 case unused examples/deps/graph/graph.ergo
 case unused examples/deps/resolve/index.ergo
-case unused examples/domain-search/domains/catalog.ergo
 case unused examples/domain-search/domains/catalog.ergo
 case unused examples/domain-search/search/cache/cache.ergo
 case unused examples/domain-search/search/window/window.ergo
@@ -1349,8 +1338,6 @@ case unused internal/sketch/std/kv/file/file.ergo
 case unused internal/sketch/std/kv/kv.ergo
 case unused internal/sketch/std/kv/memory/memory.ergo
 case unused internal/sketch/std/llm/llm.ergo
-case unused internal/sketch/std/llm/llm.ergo
-case unused internal/sketch/std/llm/llm.ergo
 case unused internal/sketch/std/llm/memory/scripted.ergo
 case unused internal/sketch/std/llm/recorded/recorded.ergo
 case unused internal/sketch/std/log/level.ergo
@@ -1392,6 +1379,7 @@ case unused internal/sketch/std/uuid/uuid.ergo
 case unused internal/sketch/std/workflow/file/file.ergo
 case unused internal/sketch/std/workflow/memory/memory.ergo
 case unused internal/sketch/std/workflow/store.ergo
+case unused internal/sketch/std/yaml/scalar.ergo
 case unused internal/sketch/std/zlib/adler32.ergo
 site S101 missing in internal/sketch/check/testdata/fixtures/negative/codec-rows.ergo: codec-rows.ergo 62:2: S101 {WireMissingField | WireUnknownTag} escapes function optional, whose error row {WireWrongKind | wired[T]} does not list it; write: func optional[T wire](r Reader) Option[T] fails wired[T] | WireMissingField | WireUnknownTag needs wired[T]
 site S101 missing in internal/sketch/check/testdata/fixtures/negative/codec-rows.ergo: codec-rows.ergo 70:2: S101 {BadHost | Unsatisfied | WireMissingField | WireUnknownTag} escapes function usesNarrow, whose error row {WireWrongKind} does not list it; write: func usesNarrow(r Reader) []State fails WireWrongKind | BadHost | Unsatisfied | WireMissingField | WireUnknownTag
