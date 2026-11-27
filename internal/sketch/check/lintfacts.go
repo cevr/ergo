@@ -10,7 +10,7 @@ import (
 	"ergo.local/prototype/internal/sketch/syntax"
 )
 
-// Facts for lint (internal/sketch/lint). Each reads what the checker has
+// Facts for lint (compiler/lint and internal/lintpacks). Each reads what the checker has
 // already decided; none decides anything new, so a lint rule can match a
 // resolved object or a fact and never an identifier's spelling.
 

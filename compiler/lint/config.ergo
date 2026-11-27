@@ -942,6 +942,70 @@ func validateTopPresetAndRuleNames(doc Config, presets []string) fails BadConfig
 	}
 }
 
+// StripPacks returns a copy of doc retaining only built-in presets and unqualified rules.
+func StripPacks(doc Config) Config {
+	let mut exts = []string{}
+	for e in doc.Extends {
+		if !strings.Contains(e, "/") {
+			exts = exts.Append(e)
+		}
+	}
+	let mut rules = Map[string, Setting]{}
+	for k, v in doc.Rules {
+		if !strings.Contains(k, "/") {
+			rules[k] = v
+		}
+	}
+	Config{
+		Version: doc.Version,
+		Packs:   []PackSelection{},
+		Extends: exts,
+		Rules:   rules,
+		Dir:     doc.Dir,
+	}
+}
+
+// StripQualifiedPresets filters out namespace/preset names so only built-in preset names remain.
+func StripQualifiedPresets(presets []string) []string {
+	let mut out = []string{}
+	for p in presets {
+		if !strings.Contains(p, "/") {
+			out = out.Append(p)
+		}
+	}
+	out
+}
+
+// RequiredGlossaries returns deduplicated resolved paths of glossaries referenced by active rules.
+func RequiredGlossaries(doc Config, presets []string) []string {
+	let mut out = []string{}
+	let bdoc = StripPacks(doc)
+	match bdoc.Rules.Get("banned-words") {
+	case option.Some{Value: s}:
+		if s.HasOptions {
+			let ro = decodeWordOptions(s.Options) catch {
+			case _:
+				OptWords{V: WordOptions{Words: []string{}, Verbs: []string{}, Glossary: "", Avoid: []AvoidTerm{}}}
+			}
+			match ro {
+			case OptWords as w:
+				if w.V.Glossary != "" {
+					let path = if strings.HasPrefix(w.V.Glossary, "/") || doc.Dir == "" {
+						w.V.Glossary
+					} else {
+						CleanSlashPath(doc.Dir + "/" + w.V.Glossary)
+					}
+					out = out.Append(path)
+				}
+			case _:
+			}
+		}
+	case option.None:
+	}
+	let _ = presets
+	out
+}
+
 // Configure resolves effective severities and validated options over BuiltinRules.
 func Configure(doc Config, presets []string, glossaries Map[string, string]) Configuration fails BadConfig {
 	try validateTopPresetAndRuleNames(doc, presets)

@@ -1573,21 +1573,7 @@
     "TestPlanKeepsProvidersAndNamesFiles": 0,
     "TestPlanPlacesEveryLaw": 0.52
   },
-  "ergo.local/prototype/internal/sketch/lint": {
-    "TestBannedWordsAgreesWithReference": 0.01,
-    "TestComplexityAgreesWithReference": 0.09,
-    "TestDeprecatedAgreesWithReference": 0.2,
-    "TestForeignErrorPublicAgreesWithReference": 0.01,
-    "TestForeignWhereStdAgreesWithReference": 0.04,
-    "TestKnownValueWideningAgreesWithReference": 0.02,
-    "TestLayoutPresetOnExamples": 10.52,
-    "TestPackSuppressionAgreesWithModel": 0.08,
-    "TestRaceForTimeoutAgreesWithReference": 0.07,
-    "TestSilentCatchAgreesWithReference": 0.04,
-    "TestSuppressionAgreesWithModel": 0.04,
-    "TestUnboundedCollectAgreesWithReference": 0.02
-  },
-  "ergo.local/prototype/internal/sketch/lint/features": {
+  "ergo.local/prototype/internal/sketch/features": {
     "TestRecordSurvivesWhitespace": 2.42,
     "TestVectorRecordsRegenerate": 0.01
   },

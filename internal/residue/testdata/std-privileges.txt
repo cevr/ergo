@@ -7,7 +7,6 @@
 # through stdPrivilegesBaseline, a go-boundary row only through goBoundaryKeys
 # (std_privileges_baseline_test.go).
 debt	cmd/ergo/test.go:printSteps	runtime	"rt.TraceStep"	printSteps: a runtime key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
-debt	cmd/ergo/test.go:runTestBinary	runtime	"v1.TraceEnv"	runTestBinary: a runtime key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 go-boundary	internal/cligen/cligen.go:Generate	table	"flag"	Generate: a fact about Go's flag (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
 go-boundary	internal/cligen/cligen.go:Generate	table	"io"	Generate: a fact about Go's io (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/cligen/cligen.go:Generate	table	"json"	Generate: a table key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
@@ -91,9 +90,7 @@ debt	internal/sketch/check/codec_access_gen.go:CodecFieldsOf_hand	flag	"hostLend
 debt	internal/sketch/check/context.go:checker.contextEntry	flag	"isAmbient"	checker.contextEntry: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 language	internal/sketch/check/contextvalues.go:contextRow	mark	"stdlib.PreludePath"	Context, the predeclared row value	-
 language	internal/sketch/check/contextvalues.go:contextRow	name	"Context"	Context, the predeclared row value	-
-debt	internal/sketch/check/decl.go:checker.funcSig	mark	"Host()"	checker.funcSig: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 seam	internal/sketch/check/decl.go:checker.importSpec	mark	"stdlib.Package"	a std path always names std (no shadowing)	-
-debt	internal/sketch/check/decl.go:checker.resolveNamed	flag	"emptyUnion"	checker.resolveNamed: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 seam	internal/sketch/check/decl.go:checker.run	mark	".std"	the second check of a package keeps its std mark	-
 debt	internal/sketch/check/decl.go:checker.run	mark	".trusted"	checker.run: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/check/decl.go:checker.structType	mark	"Host()"	checker.structType: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
@@ -227,8 +224,6 @@ debt	internal/sketch/check/typeops.go:checker.assignability	flag	"hostLendArg"	c
 debt	internal/sketch/check/typeops.go:checker.assignability	flag	"isPreludeMachine"	checker.assignability: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/check/typeops.go:checker.assignability	flag	"isPreludeMachineValue"	checker.assignability: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/check/typeops.go:checker.assignability	mark	"Host()"	checker.assignability: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
-debt	internal/sketch/check/types.go:Named.underlying	mark	"Host()"	Named.underlying: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
-debt	internal/sketch/check/types.go:isCapability	mark	"Host()"	isCapability: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/check/unify.go:inferer.nify	flag	"isPreludeMachineValue"	inferer.nify: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 language	internal/sketch/eval/cases.go:qualifiedLaw	mark	"stdlib.PreludePath"	a prelude law is named unqualified, as prelude names are written	-
 debt	internal/sketch/eval/compile.go:interp.compileCall	flag	"ergo"	interp.compileCall: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
@@ -340,19 +335,6 @@ debt	internal/sketch/fix/fix.go:Run	mark	"stdlib.Packages"	Run: a mark key the f
 debt	internal/sketch/fix/fix.go:Run	mark	"stdlib.PreludePath"	Run: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/fix/fix.go:stdFile	mark	"stdlib.Packages"	stdFile: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lawfix/run.go:Run	mark	"stdlib.Packages"	Run: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
-debt	internal/sketch/lint/facts.go:extractor.unit	mark	"Host()"	extractor.unit: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
-debt	internal/sketch/lint/facts.go:extractor.unit	mark	"Std()"	decides by std membership or a std name; came with a batch-19 unit developed beside the rule (batch 19 combined integration)	B19-NP
-debt	internal/sketch/lint/graphlayout.go:implementations	flag	"ProgramType"	implementations: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
-debt	internal/sketch/lint/rule_console_outside_entry.go:checkConsoleOutsideEntry	flag	"IsConsole"	checkConsoleOutsideEntry: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
-debt	internal/sketch/lint/rule_foreign_outside_adapter.go:checkForeignOutsideAdapter	flag	"IsGoImport"	checkForeignOutsideAdapter: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
-debt	internal/sketch/lint/rule_foreign_where_std.go:checkForeignWhereStd	mark	"Host()"	checkForeignWhereStd: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
-debt	internal/sketch/lint/rule_foreign_where_std.go:checkForeignWhereStd	mark	"stdlib.CoveredBy"	decides by std membership or a std name; came with a batch-19 unit developed beside the rule (batch 19 combined integration)	B19-NP
-debt	internal/sketch/lint/rule_race_for_timeout.go:failsExpired	flag	"IsTimeoutExpired"	failsExpired: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
-debt	internal/sketch/lint/rule_race_for_timeout.go:sleeperOf	flag	"IsSchedulerSleep"	sleeperOf: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
-debt	internal/sketch/lint/rule_race_for_timeout.go:timeoutFixOf	flag	"IsTimeoutPackage"	timeoutFixOf: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
-debt	internal/sketch/lint/rule_silent_catch.go:leavesTrace	flag	"IsUnreachable"	leavesTrace: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
-debt	internal/sketch/lint/rule_with_at_entry.go:checkWithAtEntry	flag	"ProgramType"	checkWithAtEntry: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
-debt	internal/sketch/lint/rule_with_at_entry.go:contextPick	flag	"ProgramType"	contextPick: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/blocking.go:funcCtx.runtimeCall	runtime	"v1.CallerTask"	funcCtx.runtimeCall: a runtime key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/blocking.go:funcCtx.runtimeCall	runtime	"v1.ReadingPackage"	funcCtx.runtimeCall: a runtime key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/body.go:funcCtx.at	flag	"marks"	funcCtx.at: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
@@ -570,10 +552,6 @@ seam	internal/sketchfront/load.go:stdTestSource	mark	"stdlib.Package"	locates th
 seam	internal/sketchfront/load.go:stdTestSource	mark	"stdlib.Prelude"	locates the embedded text for the unimportable root	-
 debt	internal/sketchfront/rewrite.go:FreshStdLedger	mark	"stdlib.Package"	std's ledger is written by a std-only path	NP5
 debt	internal/sketchfront/rewrite.go:FreshStdLedger	mark	"stdlib.Packages"	std's ledger is written by a std-only path	NP5
-seam	internal/sketchfront/sketchfront.go:stdDependencies	mark	"stdlib.Package"	the digest of std's sources in the build key	-
-seam	internal/sketchfront/sketchfront.go:stdDependencies	mark	"stdlib.Packages"	the digest of std's sources in the build key	-
-seam	internal/sketchfront/sketchfront.go:stdDependencies	mark	"stdlib.Prelude"	the digest of std's sources in the build key	-
-seam	internal/sketchfront/sketchfront.go:stdDependencies	mark	"stdlib.PreludePath"	the digest of std's sources in the build key	-
 debt	internal/tsproj/http.go:httpFailureStatuses	mark	"Std()"	http.FailureStatus by name	NP7
 debt	internal/tsproj/http.go:httpFailureStatuses	name	"FailureStatus"	http.FailureStatus by name	NP7
 debt	internal/tsproj/http.go:httpFailureStatuses	name	"http"	http.FailureStatus by name	NP7

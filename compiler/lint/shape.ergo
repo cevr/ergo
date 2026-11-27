@@ -26,6 +26,8 @@ type shapeCtx {
 	fIdx        int,
 	u           bind.Uses,
 	ps          bind.Parents,
+	unitKey     string,
+	impPaths    []string,
 	typeParamPN []bool,
 	free        bool,
 	gen         int,
@@ -73,6 +75,52 @@ func markLocalDefs(t syntax.Tree, node dense.ID[syntax.Node], isDef mut []bool) 
 			stack = stack.Append(kids[j])
 			j -= 1
 		}
+	}
+}
+
+func isBodyVarPN(t syntax.Tree, ps bind.Parents, fIdx int, decAt dense.ID[store.PNode]) bool {
+	let (df, _) = bind.RowOf(ps, decAt)
+	if df != fIdx {
+		return false
+	}
+	match dense.Unpack(bind.ParentOf(ps, decAt)) {
+	case option.Some{Value: parPN}:
+		let (_, parRow) = bind.RowOf(ps, parPN)
+		let pk = syntax.KindOf(t, syntax.NodeAt(t, parRow))
+		if pk == syntax.KRangeStmt || pk == syntax.KAsPattern {
+			return true
+		}
+		if pk == syntax.KVarSpec {
+			match dense.Unpack(bind.ParentOf(ps, parPN)) {
+			case option.Some{Value: vdPN}:
+				match dense.Unpack(bind.ParentOf(ps, vdPN)) {
+				case option.Some{Value: dsPN}:
+					let (_, dsRow) = bind.RowOf(ps, dsPN)
+					return syntax.KindOf(t, syntax.NodeAt(t, dsRow)) == syntax.KDeclStmt
+				case option.None:
+					return false
+				}
+			case option.None:
+				return false
+			}
+		}
+		if pk == syntax.KField {
+			match dense.Unpack(bind.ParentOf(ps, parPN)) {
+			case option.Some{Value: flPN}:
+				match dense.Unpack(bind.ParentOf(ps, flPN)) {
+				case option.Some{Value: ftPN}:
+					let (_, ftRow) = bind.RowOf(ps, ftPN)
+					return syntax.KindOf(t, syntax.NodeAt(t, ftRow)) == syntax.KFuncType
+				case option.None:
+					return false
+				}
+			case option.None:
+				return false
+			}
+		}
+		false
+	case option.None:
+		false
 	}
 }
 
@@ -125,7 +173,7 @@ func shapeIdent(
 				sbWrite(b, "(local \((*localOrd)[di]))")
 				return
 			}
-			if ctx.free {
+			if ctx.free && isBodyVarPN(ctx.p.Tree, ctx.ps, ctx.fIdx, dec.At) {
 				(*localGen)[di] = (*ctx).gen
 				(*localOrd)[di] = (*ctx).nextLoc
 				(*ctx).nextLoc += 1
@@ -133,9 +181,18 @@ func shapeIdent(
 				return
 			}
 		}
-		sbWrite(b, "(obj d:\(di))")
+		if ctx.unitKey != "" {
+			sbWrite(b, "(obj d:\(ctx.unitKey):\(di))")
+		} else {
+			sbWrite(b, "(obj d:\(di))")
+		}
 	case bind.Imported as im:
-		sbWrite(b, "(obj i:\(im.Ref.Import):\(im.Ref.Decl))")
+		let ii = int(im.Ref.Import) - 1
+		if ii >= 0 && ii < ctx.impPaths.Len() {
+			sbWrite(b, "(obj i:\(ctx.impPaths[ii]):\(im.Ref.Decl))")
+		} else {
+			sbWrite(b, "(obj i:\(im.Ref.Import):\(im.Ref.Decl))")
+		}
 	case bind.Outside:
 		sbWrite(b, "(obj x:\(name))")
 	case bind.NotUse:
@@ -637,6 +694,26 @@ func ShapeOfNodesTyped(
 	gen mut int,
 	isDef mut []bool,
 ) string {
+	ShapeOfNodesScoped(p, hasTyped, fIdx, u, ps, "", []string{}, typeParamPN, free, nodes, localGen, localOrd, gen, isDef)
+}
+
+// ShapeOfNodesScoped computes a canonical structural signature distinguishing cross-unit objects and imports.
+func ShapeOfNodesScoped(
+	p syntax.Parsed,
+	hasTyped bool,
+	fIdx int,
+	u bind.Uses,
+	ps bind.Parents,
+	unitKey string,
+	impPaths []string,
+	typeParamPN []bool,
+	free bool,
+	nodes []dense.ID[syntax.Node],
+	localGen mut []int,
+	localOrd mut []int,
+	gen mut int,
+	isDef mut []bool,
+) string {
 	*gen += 1
 	let mut ctx = shapeCtx{
 		p:           p,
@@ -644,6 +721,8 @@ func ShapeOfNodesTyped(
 		fIdx:        fIdx,
 		u:           u,
 		ps:          ps,
+		unitKey:     unitKey,
+		impPaths:    impPaths,
 		typeParamPN: typeParamPN,
 		free:        free,
 		gen:         *gen,

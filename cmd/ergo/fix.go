@@ -13,10 +13,10 @@ import (
 	"strings"
 
 	"ergo.local/prototype/internal/linked/code"
+	"ergo.local/prototype/internal/lintpacks"
 	"ergo.local/prototype/internal/report"
 	ckpkg "ergo.local/prototype/internal/sketch/check"
 	"ergo.local/prototype/internal/sketch/fix"
-	"ergo.local/prototype/internal/sketch/lint"
 	"ergo.local/prototype/internal/sketchfront"
 )
 
@@ -235,16 +235,16 @@ func fixCommand(args []string) error {
 		}
 		var linter fix.Linter
 		if withLint {
-			doc, err := lintConfig(path)
+			data, cfgDir, err := readModuleLintConfig(path)
 			if err != nil {
 				return invalidInvocation(err)
 			}
 			// fix applies built-in fixes only and never starts a rule pack.
-			conf, err := lint.Builtin().Configure(doc.Builtins(), nil)
-			if err != nil {
-				return invalidInvocation(fmt.Errorf("%s: %w", lint.ConfigFile, err))
+			lintOpts := lintpacks.RunOptions{ConfigJSON: data, ConfigDir: cfgDir, BuiltinsOnly: true}
+			if _, err := lintpacks.ValidateConfig(context.Background(), lintOpts); err != nil {
+				return invalidInvocation(fmt.Errorf("%s: %w", lintpacks.ConfigFile, err))
 			}
-			if linter, err = fix.LintOf(path, conf); err != nil {
+			if linter, err = fix.LintOf(path, lintOpts); err != nil {
 				return err
 			}
 		}

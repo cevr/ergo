@@ -1,6 +1,6 @@
 // tn1record writes the feature record (TN1 input version 2,
 // modules/tn1/record.ergo) of Ergo source files, as Ergo's parser fills
-// it (internal/sketch/lint/features).
+// it (internal/sketch/features).
 //
 //	go run ./scripts/tn1record FILE            the record, to standard output
 //	go run ./scripts/tn1record -out DIR FILE…  DIR/NAME.record for each FILE
@@ -16,7 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"ergo.local/prototype/internal/sketch/lint/features"
+	"ergo.local/prototype/internal/sketch/features"
 	"ergo.local/prototype/internal/sketch/syntax"
 )
 

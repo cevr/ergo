@@ -1,0 +1,1470 @@
+import compiler/check/bind
+import compiler/check/diag
+import compiler/check/expr
+import compiler/check/infer
+import compiler/check/load
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+let roleNone = uint8(0)
+let roleRace = uint8(1)
+let roleCollect = uint8(2)
+let roleAppend = uint8(3)
+
+func stdPkgMatches(path string, target string) bool {
+	if path == target || stdShortPath(path) == target {
+		return true
+	}
+	target == "prelude" && strings.HasSuffix(path, "/internal/sketch/std")
+}
+
+func fixFinding(
+	rule string,
+	sev uint8,
+	file string,
+	fi FileIndex,
+	off int,
+	spanLen int,
+	msg string,
+	instead string,
+	hasFix bool,
+	fix Fix,
+) Finding {
+	let base = semFinding(rule, sev, file, fi, off, spanLen, msg, []Related{})
+	let ins = if instead != "" { instead } else { base.Instead }
+	Finding{..base, Instead: ins, HasFix: hasFix, Fix: fix}
+}
+
+func makeSilentCtx(inp Input, g ProgramGraph) silentCtx {
+	let nUnits = inp.Units.Len()
+	let mut unitByPkg = Map[string, int]{}
+	for uIdx, u in inp.Units {
+		let up = unitPkgPath(u)
+		if up != "" {
+			unitByPkg[up] = uIdx
+			let short = stdShortPath(up)
+			if short != "" {
+				unitByPkg[short] = uIdx
+			}
+		}
+	}
+	let mut sc = silentCtx{
+		inp:           inp,
+		unitByPkg:     unitByPkg,
+		opTypes:       collectSilentOpTypes(inp),
+		unitBuilt:     slices.Repeat([]bool{false}, nUnits),
+		unitTypes:     slices.Repeat([][]dense.Opt[store.TKey]{[]dense.Opt[store.TKey]{}}, nUnits),
+		unitCalls:     slices.Repeat([][]int{[]int{}}, nUnits),
+		unitCaps:      slices.Repeat([][]dense.Opt[store.TKey]{[]dense.Opt[store.TKey]{}}, nUnits),
+		unitTypeNodes: slices.Repeat([][]bool{[]bool{}}, nUnits),
+		unitAliases:   slices.Repeat([][]Map[string, string]{[]Map[string, string]{}}, nUnits),
+		unitGoAliases: slices.Repeat([][]Map[string, string]{[]Map[string, string]{}}, nUnits),
+		fnPureState:   slices.Repeat([][]uint8{[]uint8{}}, nUnits),
+	}
+	for uIdx in 0..nUnits {
+		if !inp.Units[uIdx].Dependency {
+			ensureSilentUnit(&sc, g, uIdx)
+		}
+	}
+	sc
+}
+
+func paramFieldList(t syntax.Tree, ftNode dense.ID[syntax.Node]) ([]dense.ID[syntax.Node], bool) {
+	if syntax.KindOf(t, ftNode) != syntax.KFuncType {
+		return ([]dense.ID[syntax.Node]{}, false)
+	}
+	let ft = syntax.FuncTypeOf(t, ftNode)
+	if syntax.KindOf(t, ft.Params) != syntax.KFieldList {
+		return ([]dense.ID[syntax.Node]{}, true)
+	}
+	let fl = syntax.FieldListOf(t, ft.Params)
+	let mut out = []dense.ID[syntax.Node]{}
+	for i in 0..syntax.Len(fl.List) {
+		let fNode = syntax.Item(t, fl.List, i)
+		if syntax.KindOf(t, fNode) != syntax.KField {
+			return ([]dense.ID[syntax.Node]{}, false)
+		}
+		let fld = syntax.FieldOf(t, fNode)
+		if syntax.Len(fld.Names) == 0 {
+			return ([]dense.ID[syntax.Node]{}, false)
+		}
+		for j in 0..syntax.Len(fld.Names) {
+			out = out.Append(syntax.Item(t, fld.Names, j))
+		}
+	}
+	(out, true)
+}
+
+func etaPassesParams(
+	t syntax.Tree,
+	fIdx int,
+	u bind.Uses,
+	ps bind.Parents,
+	ftNode dense.ID[syntax.Node],
+	args syntax.List,
+) ([]int, bool) {
+	let (params, ok) = paramFieldList(t, ftNode)
+	if !ok {
+		return ([]int{}, false)
+	}
+	let mut paramPIs = slices.WithCapacity[int](params.Len())
+	for pnNode in params {
+		let pi = dense.Index(bind.PNodeOf(ps, fIdx, pnNode))
+		if pi < 0 {
+			return ([]int{}, false)
+		}
+		paramPIs = paramPIs.Append(pi)
+	}
+	if syntax.Len(args) != paramPIs.Len() {
+		return ([]int{}, false)
+	}
+	for i in 0..syntax.Len(args) {
+		let arg = syntax.Item(t, args, i)
+		if syntax.KindOf(t, arg) != syntax.KIdent {
+			return ([]int{}, false)
+		}
+		match bind.ResolutionOf(u, ps, bind.PNodeOf(ps, fIdx, arg)) {
+		case bind.Declared as dec:
+			if dense.Index(dec.At) != paramPIs[i] {
+				return ([]int{}, false)
+			}
+		case _:
+			return ([]int{}, false)
+		}
+	}
+	(paramPIs, true)
+}
+
+func firstParamIsMut(p syntax.Parsed, fdNode dense.ID[syntax.Node]) bool {
+	let t = p.Tree
+	if syntax.KindOf(t, fdNode) != syntax.KFuncDecl {
+		return false
+	}
+	let fd = syntax.FuncDeclOf(t, fdNode)
+	if syntax.KindOf(t, fd.Type) != syntax.KFuncType {
+		return false
+	}
+	let ft = syntax.FuncTypeOf(t, fd.Type)
+	if syntax.KindOf(t, ft.Params) != syntax.KFieldList {
+		return false
+	}
+	let fl = syntax.FieldListOf(t, ft.Params)
+	if syntax.Len(fl.List) == 0 {
+		return false
+	}
+	let f0 = syntax.Item(t, fl.List, 0)
+	syntax.KindOf(t, f0) == syntax.KField && syntax.FieldOf(t, f0).Mut >= 0
+}
+
+func calleeBorrowsReceiver(typed load.Typed, call expr.CallTo) bool {
+	let ops = store.OperandsOf(typed.S, call.Callee.Sig)
+	if ops.Len() >= 4 && store.KindOfType(typed.S, infer.Unmarked(typed.S, ops[0])) == store.KPointer {
+		return true
+	}
+	let fIdx = call.Callee.File
+	if fIdx >= 0 && fIdx < typed.K.Parsed.Len() {
+		let fp = typed.K.Parsed[fIdx]
+		if !fp.Failed && validTreeNode(fp, call.Callee.Decl) {
+			if firstParamIsMut(fp, call.Callee.Decl) {
+				return true
+			}
+		}
+	}
+	false
+}
+
+func declIsImmutablePlainVar(typed load.Typed, decAt dense.ID[store.PNode]) bool {
+	match dense.Unpack(bind.ParentOf(typed.K.Ps, decAt)) {
+	case option.Some{Value: parPN}:
+		let (pf, pr) = bind.RowOf(typed.K.Ps, parPN)
+		if pf < 0 || pf >= typed.K.Parsed.Len() || typed.K.Parsed[pf].Failed {
+			return false
+		}
+		let pt = typed.K.Parsed[pf].Tree
+		let pNode = syntax.NodeAt(pt, pr)
+		let pk = syntax.KindOf(pt, pNode)
+		if pk == syntax.KVarSpec {
+			let vs = syntax.VarSpecOf(pt, pNode)
+			if vs.Assign < 0 {
+				return false
+			}
+			return match dense.Unpack(bind.ParentOf(typed.K.Ps, parPN)) {
+			case option.Some{Value: vdPN}:
+				let (vf, vr) = bind.RowOf(typed.K.Ps, vdPN)
+				if vf != pf {
+					return false
+				}
+				let vdNode = syntax.NodeAt(pt, vr)
+				syntax.KindOf(pt, vdNode) == syntax.KVarDecl && syntax.VarDeclOf(pt, vdNode).Mut < 0
+			case option.None:
+				false
+			}
+		}
+		if pk == syntax.KField {
+			let fld = syntax.FieldOf(pt, pNode)
+			return fld.Mut < 0
+		}
+		false
+	case option.None:
+		false
+	}
+}
+
+func isNamedOrInstance(s store.Store, t dense.ID[store.TKey]) bool {
+	let k = store.KindOfType(s, t)
+	k == store.KNamed || k == store.KInstance
+}
+
+func sameTKey(s store.Store, a dense.ID[store.TKey], b dense.ID[store.TKey]) bool {
+	if a == b {
+		return true
+	}
+	let ka = store.KindOfType(s, a)
+	let kb = store.KindOfType(s, b)
+	if ka != kb {
+		return false
+	}
+	if ka == store.KBasic || ka == store.KParam || ka == store.KNamed || ka == store.KForeign {
+		return store.ArgOf(s, a) == store.ArgOf(s, b)
+	}
+	if ka == store.KInstance {
+		let oa = store.OriginOfType(s, a)
+		let ob = store.OriginOfType(s, b)
+		if oa.Import != ob.Import || oa.Decl != ob.Decl {
+			return false
+		}
+	}
+	let aOps = store.OperandsOf(s, a)
+	let bOps = store.OperandsOf(s, b)
+	if aOps.Len() != bOps.Len() {
+		return false
+	}
+	if ka == store.KRow {
+		for ao in aOps {
+			let mut matched = false
+			for bo in bOps {
+				if sameTKey(s, ao, bo) {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				return false
+			}
+		}
+		return true
+	}
+	for i in 0..aOps.Len() {
+		if !sameTKey(s, aOps[i], bOps[i]) {
+			return false
+		}
+	}
+	true
+}
+
+func sigMatchesEtaMethodValue(
+	typed load.Typed,
+	p syntax.Parsed,
+	fl syntax.FuncLit,
+	calleeSig dense.ID[store.TKey],
+	recvT dense.ID[store.TKey],
+	pnodeTypes []dense.Opt[store.TKey],
+	litPN dense.ID[store.PNode],
+) bool {
+	if store.KindOfType(typed.S, calleeSig) != store.KSig {
+		return false
+	}
+	let cOps = store.OperandsOf(typed.S, calleeSig)
+	if cOps.Len() < 4 {
+		return false
+	}
+	let mut sMut = typed.S
+	let subst = if store.KindOfType(sMut, recvT) == store.KInstance {
+		store.OperandsOf(sMut, recvT)
+	} else {
+		[]dense.ID[store.TKey]{}
+	}
+	let instantiatedSig = if subst.Len() > 0 {
+		store.TSubst(&sMut, calleeSig, subst)
+	} else {
+		calleeSig
+	}
+	let iOps = store.OperandsOf(sMut, instantiatedSig)
+	let cn = iOps.Len()
+	if cn < 4 {
+		return false
+	}
+	let litPI = dense.Index(litPN)
+	let fullLitSig = if litPI >= 0 && litPI < pnodeTypes.Len() {
+		pnodeTypes[litPI]
+	} else {
+		dense.NoID[store.TKey]()
+	}
+	let checkSig = match dense.Unpack(fullLitSig) {
+	case option.Some{Value: ts}:
+		ts
+	case option.None:
+		let env = types.NewEnv(sMut, typed.K.Parsed, p, []string{}, typed.K.Kinds, typed.K.Ext, typed.K.Foreign, typed.K.Ifaces)
+		types.Resolve(&sMut, env, fl.Type)
+	}
+	if store.KindOfType(sMut, checkSig) != store.KSig {
+		return false
+	}
+	let lOps = store.OperandsOf(sMut, checkSig)
+	let ln = lOps.Len()
+	if ln < 3 || ln != cn-1 {
+		return false
+	}
+	for i in 0..(ln - 3) {
+		if !sameTKey(sMut, lOps[i], iOps[i+1]) {
+			return false
+		}
+	}
+	if !sameTKey(sMut, lOps[ln-3], iOps[cn-3]) {
+		return false
+	}
+	let ft = syntax.FuncTypeOf(p.Tree, fl.Type)
+	let hasFullLit = dense.Unpack(fullLitSig) != option.None
+	let mut hasWrittenErrs = false
+	match dense.Unpack(ft.Results) {
+	case option.Some{Value: rs}:
+		if syntax.KindOf(p.Tree, rs) == syntax.KFieldList {
+			let rfl = syntax.FieldListOf(p.Tree, rs).List
+			for j in 0..syntax.Len(rfl) {
+				let rf = syntax.Item(p.Tree, rfl, j)
+				if syntax.KindOf(p.Tree, rf) == syntax.KField {
+					match dense.Unpack(syntax.FieldOf(p.Tree, rf).Type) {
+					case option.Some{Value: rty}:
+						if syntax.KindOf(p.Tree, rty) == syntax.KErrorRow {
+							hasWrittenErrs = true
+						}
+					case option.None:
+					}
+				}
+			}
+		}
+	case option.None:
+	}
+	if hasFullLit || hasWrittenErrs {
+		if !sameTKey(sMut, lOps[ln-2], iOps[cn-2]) {
+			return false
+		}
+	} else {
+		if store.OperandsOf(sMut, iOps[cn-2]).Len() > 0 {
+			return false
+		}
+	}
+	if hasFullLit || dense.Unpack(ft.Needs) != option.None {
+		if !sameTKey(sMut, lOps[ln-1], iOps[cn-1]) {
+			return false
+		}
+	}
+	true
+}
+
+// CheckEtaMethodValue emits eta-method-value (L162) findings and safe fixes for plain eta closures.
+func CheckEtaMethodValue(inp Input, g ProgramGraph, sev uint8, out mut []Finding) {
+	if sev == SeverityOff {
+		return
+	}
+	let mut depResByPath = Map[string, Map[string, bool]]{}
+	let mut unitRes = slices.WithCapacity[Map[string, bool]](inp.Units.Len())
+	for u in inp.Units {
+		let uPath = unitPkgPath(u)
+		let r = match u.Typed {
+		case option.Some{Value: td}:
+			let res = diag.Resources(td.S, td.K, depResByPath)
+			if uPath != "" {
+				depResByPath[uPath] = res
+			}
+			res
+		case option.None:
+			Map[string, bool]{}
+		}
+		unitRes = unitRes.Append(r)
+	}
+	for uIdx, u in inp.Units {
+		if u.Dependency {
+			continue
+		}
+		let typed = match u.Typed {
+		case option.Some{Value: td}:
+			td
+		case option.None:
+			continue
+		}
+		let (pnodeTypes, pnodeCalls, _) = buildUnitTypedCols(typed)
+		let uRes = unitRes[uIdx]
+		for fIdx, f in u.Files {
+			if f.Parsed.Failed {
+				continue
+			}
+			let t = f.Parsed.Tree
+			let src = syntax.SourceOf(f.Parsed)
+			let fi = g.FileIndexes[uIdx][fIdx]
+			let mut skipUntil = -1
+			for flRow in fi.FuncLits {
+				let flNode = syntax.NodeAt(t, int(flRow))
+				let flPos = syntax.NodePos(f.Parsed, flNode)
+				let flEnd = syntax.NodeEnd(f.Parsed, flNode)
+				if skipUntil >= 0 && flPos < skipUntil {
+					continue
+				}
+				let fl = syntax.FuncLitOf(t, flNode)
+				if syntax.KindOf(t, fl.Body) != syntax.KBlockStmt {
+					continue
+				}
+				let bs = syntax.BlockStmtOf(t, fl.Body)
+				if syntax.Len(bs.List) != 1 {
+					continue
+				}
+				let s0 = syntax.Item(t, bs.List, 0)
+				let s0k = syntax.KindOf(t, s0)
+				let callExprOpt = if s0k == syntax.KExprStmt {
+					option.Some{Value: syntax.ExprStmtOf(t, s0).X}
+				} else if s0k == syntax.KReturnStmt {
+					dense.Unpack(syntax.ReturnStmtOf(t, s0).Result)
+				} else {
+					option.None
+				}
+				let cNode = match callExprOpt {
+				case option.Some{Value: cn}:
+					cn
+				case option.None:
+					continue
+				}
+				if syntax.KindOf(t, cNode) != syntax.KCallExpr {
+					continue
+				}
+				let ce = syntax.CallExprOf(t, cNode)
+				if dense.Unpack(ce.Trailing) != option.None {
+					continue
+				}
+				if syntax.KindOf(t, ce.Fun) != syntax.KSelectorExpr {
+					continue
+				}
+				let se = syntax.SelectorExprOf(t, ce.Fun)
+				if syntax.KindOf(t, se.X) != syntax.KIdent {
+					continue
+				}
+				let cPN = bind.PNodeOf(typed.K.Ps, fIdx, cNode)
+				let cPI = dense.Index(cPN)
+				let cIdx = if cPI >= 0 && cPI < pnodeCalls.Len() { pnodeCalls[cPI] } else { -1 }
+				if cIdx < 0 || cIdx >= typed.T.Calls.Len() {
+					continue
+				}
+				let callTo = typed.T.Calls[cIdx]
+				if !callTo.Recv {
+					continue
+				}
+				if callTo.Callee.File >= 0 && callTo.Callee.File < typed.K.Parsed.Len() {
+					let cp = typed.K.Parsed[callTo.Callee.File]
+					if !cp.Failed && validTreeNode(cp, callTo.Callee.Decl) && syntax.KindOf(cp.Tree, callTo.Callee.Decl) == syntax.KFuncDecl {
+						if dense.Unpack(syntax.FuncDeclOf(cp.Tree, callTo.Callee.Decl).Extern) != option.None {
+							continue
+						}
+					}
+				}
+				let recvPN = bind.PNodeOf(typed.K.Ps, fIdx, se.X)
+				let decPN = match bind.ResolutionOf(typed.K.U, typed.K.Ps, recvPN) {
+				case bind.Declared as dec:
+					dec.At
+				case _:
+					continue
+				}
+				if !declIsImmutablePlainVar(typed, decPN) {
+					continue
+				}
+				let (paramPIs, okParams) = etaPassesParams(t, fIdx, typed.K.U, typed.K.Ps, fl.Type, ce.Args)
+				if !okParams {
+					continue
+				}
+				if slices.Contains(paramPIs, dense.Index(decPN)) {
+					continue
+				}
+				let recvT = match expr.DefType(typed.T, decPN) {
+				case option.Some{Value: dt}:
+					infer.Unmarked(typed.S, dt)
+				case option.None:
+					let rpi = dense.Index(recvPN)
+					if rpi >= 0 && rpi < pnodeTypes.Len() {
+						match dense.Unpack(pnodeTypes[rpi]) {
+						case option.Some{Value: rt}:
+							infer.Unmarked(typed.S, rt)
+						case option.None:
+							continue
+						}
+					} else {
+						continue
+					}
+				}
+				if !isNamedOrInstance(typed.S, recvT) {
+					continue
+				}
+				if calleeBorrowsReceiver(typed, callTo) {
+					continue
+				}
+				if diag.HoldsResource(typed.S, typed.K, depResByPath, uRes, recvT) {
+					continue
+				}
+				let extraTPs = callTo.Callee.Params.Len() - callTo.Callee.SelfArity
+				if callTo.Callee.Params.Len() > 0 && extraTPs > 0 && callTo.Callee.SelfArity == 0 {
+					let rOps = store.OperandsOf(typed.S, recvT)
+					if rOps.Len() < callTo.Callee.Params.Len() {
+						continue
+					}
+				}
+				let flPN = bind.PNodeOf(typed.K.Ps, fIdx, flNode)
+				if !sigMatchesEtaMethodValue(typed, f.Parsed, fl, callTo.Callee.Sig, recvT, pnodeTypes, flPN) {
+					continue
+				}
+				let selPos = syntax.NodePos(f.Parsed, ce.Fun)
+				let selEnd = syntax.NodeEnd(f.Parsed, ce.Fun)
+				if selPos < 0 || selEnd < selPos || selEnd > src.Len() {
+					continue
+				}
+				let selText = src[selPos:selEnd]
+				let fix = Fix{
+					Rule:     "eta-method-value",
+					InsertAt: flPos,
+					Replace:  flEnd - flPos,
+					Text:     selText,
+					Imports:  []string{},
+					Unused:   []string{},
+				}
+				let msg = "this literal only calls \(selText) with its parameters: it is the method value \(selText)"
+				*out = (*out).Append(fixFinding("eta-method-value", sev, f.Rel, fi, flPos, flEnd-flPos, msg, "", true, fix))
+				skipUntil = flEnd
+			}
+		}
+	}
+}
+
+func exprIsQuiet(
+	sc mut silentCtx,
+	g ProgramGraph,
+	uIdx int,
+	fIdx int,
+	typed load.Typed,
+	p syntax.Parsed,
+	rootNode dense.ID[syntax.Node],
+) bool {
+	let t = p.Tree
+	let mut stack = []uint32{uint32(dense.Index(rootNode))}
+	let mut kids = []uint32{}
+	for stack.Len() > 0 {
+		let curIdx = stack[stack.Len()-1]
+		stack = stack[:stack.Len()-1]
+		let n = syntax.NodeAt(t, int(curIdx))
+		let k = syntax.KindOf(t, n)
+		if k == syntax.KFuncLit {
+			continue
+		}
+		if k == syntax.KTryExpr {
+			return false
+		}
+		if k == syntax.KCallExpr && catchCallLeavesTrace(sc, g, uIdx, fIdx, p, n) {
+			return false
+		}
+		kids = syntax.Children(t, n, kids[:0])
+		for c in kids {
+			stack = stack.Append(c)
+		}
+	}
+	true
+}
+
+func isSchedulerType(typed load.Typed, uPath string, ty dense.ID[store.TKey]) bool {
+	let k = store.KindOfType(typed.S, ty)
+	if k == store.KForeign {
+		let fi = store.ArgOf(typed.S, ty)
+		if fi >= 0 && fi < typed.K.Foreign.Len() {
+			let fr = typed.K.Foreign[fi]
+			return fr.Name == "Scheduler" && stdPkgMatches(fr.Path, "prelude")
+		}
+	}
+	let (ownerPath, ownerName, _) = nominalTypeOwner(typed, uPath, ty)
+	ownerName == "Scheduler" && (ownerPath == "" || stdPkgMatches(ownerPath, "prelude"))
+}
+
+func callIsSchedulerSleep(
+	sc silentCtx,
+	uIdx int,
+	fIdx int,
+	typed load.Typed,
+	p syntax.Parsed,
+	uPath string,
+	cNode dense.ID[syntax.Node],
+) bool {
+	let t = p.Tree
+	let ce = syntax.CallExprOf(t, cNode)
+	if syntax.Len(ce.Args) != 1 {
+		return false
+	}
+	let fun = unwrapCallFun(t, ce.Fun)
+	if syntax.KindOf(t, fun) != syntax.KSelectorExpr {
+		return false
+	}
+	let se = syntax.SelectorExprOf(t, fun)
+	if NodeText(p, se.Sel) != "Sleep" {
+		return false
+	}
+	let cPI = dense.Index(bind.PNodeOf(typed.K.Ps, fIdx, cNode))
+	let pnodeCaps = sc.unitCaps[uIdx]
+	if cPI < 0 || cPI >= pnodeCaps.Len() {
+		return false
+	}
+	match dense.Unpack(pnodeCaps[cPI]) {
+	case option.Some{Value: capT}:
+		return isSchedulerType(typed, uPath, capT)
+	case option.None:
+	}
+	if syntax.KindOf(t, se.X) == syntax.KIdent && NodeText(p, se.X) == "Scheduler" {
+		match bind.ResolutionOf(typed.K.U, typed.K.Ps, bind.PNodeOf(typed.K.Ps, fIdx, se.X)) {
+		case bind.Outside:
+			for fr in typed.K.Foreign {
+				if fr.Name == "Scheduler" && stdPkgMatches(fr.Path, "prelude") {
+					return true
+				}
+			}
+		case _:
+		}
+	}
+	false
+}
+
+type raceSleeper {
+	ok       bool,
+	d        dense.ID[syntax.Node],
+	fallback dense.ID[syntax.Node],
+}
+
+func sleeperOfBlock(
+	sc mut silentCtx,
+	g ProgramGraph,
+	uIdx int,
+	fIdx int,
+	typed load.Typed,
+	p syntax.Parsed,
+	uPath string,
+	flNode dense.ID[syntax.Node],
+) raceSleeper {
+	let no = raceSleeper{ok: false, d: flNode, fallback: flNode}
+	let t = p.Tree
+	let fl = syntax.FuncLitOf(t, flNode)
+	if syntax.KindOf(t, fl.Body) != syntax.KBlockStmt {
+		return no
+	}
+	let bs = syntax.BlockStmtOf(t, fl.Body)
+	if syntax.Len(bs.List) != 2 {
+		return no
+	}
+	let s0 = syntax.Item(t, bs.List, 0)
+	if syntax.KindOf(t, s0) != syntax.KExprStmt {
+		return no
+	}
+	let sleepExpr = syntax.ExprStmtOf(t, s0).X
+	if syntax.KindOf(t, sleepExpr) != syntax.KCallExpr {
+		return no
+	}
+	if !callIsSchedulerSleep(*sc, uIdx, fIdx, typed, p, uPath, sleepExpr) {
+		return no
+	}
+	let sleepCall = syntax.CallExprOf(t, sleepExpr)
+	let dArg = syntax.Item(t, sleepCall.Args, 0)
+	let s1 = syntax.Item(t, bs.List, 1)
+	let s1k = syntax.KindOf(t, s1)
+	let fbOpt = if s1k == syntax.KExprStmt {
+		option.Some{Value: syntax.ExprStmtOf(t, s1).X}
+	} else if s1k == syntax.KReturnStmt {
+		dense.Unpack(syntax.ReturnStmtOf(t, s1).Result)
+	} else {
+		option.None
+	}
+	let fbNode = match fbOpt {
+	case option.Some{Value: fb}:
+		fb
+	case option.None:
+		return no
+	}
+	if !exprIsQuiet(sc, g, uIdx, fIdx, typed, p, dArg) || !exprIsQuiet(sc, g, uIdx, fIdx, typed, p, fbNode) {
+		return no
+	}
+	raceSleeper{ok: true, d: dArg, fallback: fbNode}
+}
+
+func typeContainsTimeoutExpired(typed load.Typed, uPath string, rootT dense.ID[store.TKey]) bool {
+	let mut stack = []dense.ID[store.TKey]{rootT}
+	for stack.Len() > 0 {
+		let cur = stack[stack.Len()-1]
+		stack = stack[:stack.Len()-1]
+		let k = store.KindOfType(typed.S, cur)
+		if k == store.KForeign {
+			let fi = store.ArgOf(typed.S, cur)
+			if fi >= 0 && fi < typed.K.Foreign.Len() {
+				let fr = typed.K.Foreign[fi]
+				if fr.Name == "Expired" && stdPkgMatches(fr.Path, "timeout") {
+					return true
+				}
+			}
+		} else if k == store.KNamed || k == store.KInstance {
+			let (ownerPath, ownerName, _) = nominalTypeOwner(typed, uPath, cur)
+			if ownerName == "Expired" && stdPkgMatches(ownerPath, "timeout") {
+				return true
+			}
+		}
+		for op in store.OperandsOf(typed.S, cur) {
+			stack = stack.Append(op)
+		}
+	}
+	false
+}
+
+func raceCallFailsExpired(typed load.Typed, uPath string, callPN dense.ID[store.PNode], callTo expr.CallTo) bool {
+	let ops = store.OperandsOf(typed.S, callTo.Callee.Sig)
+	if ops.Len() >= 2 && typeContainsTimeoutExpired(typed, uPath, ops[ops.Len()-2]) {
+		return true
+	}
+	let callPI = dense.Index(callPN)
+	for inst in typed.T.Insts {
+		if dense.Index(inst.Call) == callPI {
+			for a in inst.Args {
+				if typeContainsTimeoutExpired(typed, uPath, a) {
+					return true
+				}
+			}
+		}
+	}
+	false
+}
+
+func lineIndentAt(src string, at int) string {
+	let mut pos = at
+	if pos > src.Len() {
+		pos = src.Len()
+	}
+	if pos < 0 {
+		pos = 0
+	}
+	let mut start = pos
+	for start > 0 && src[start-1] != '\n' {
+		start -= 1
+	}
+	let mut end = start
+	for end < src.Len() && (src[end] == '\t' || src[end] == ' ') {
+		end += 1
+	}
+	src[start:end]
+}
+
+func outdentText(text string, extra string) (string, bool) {
+	if extra == "" {
+		return (text, true)
+	}
+	let mut lines = strings.Split(text, "\n")
+	for i in 1..lines.Len() {
+		if lines[i] == "" {
+			continue
+		}
+		if !strings.HasPrefix(lines[i], extra) {
+			return ("", false)
+		}
+		lines[i] = lines[i][extra.Len():lines[i].Len()]
+	}
+	(strings.Join(lines, "\n"), true)
+}
+
+func packageScopeBinds(u UnitInput, fi FileIndex, p syntax.Parsed, name string) bool {
+	match unitFileImportAliases(p, fi).Get(name) {
+	case option.Some:
+		return true
+	case option.None:
+	}
+	for uf in u.Files {
+		if uf.Parsed.Failed {
+			continue
+		}
+		let t = uf.Parsed.Tree
+		let fl = syntax.FileOf(t, syntax.Root(t))
+		for i in 0..syntax.Len(fl.Decls) {
+			let d = syntax.Item(t, fl.Decls, i)
+			let dk = syntax.KindOf(t, d)
+			if dk == syntax.KFuncDecl && NodeText(uf.Parsed, syntax.FuncDeclOf(t, d).Name) == name {
+				return true
+			}
+			if dk == syntax.KTypeDecl && NodeText(uf.Parsed, syntax.TypeDeclOf(t, d).Name) == name {
+				return true
+			}
+			if dk == syntax.KContextDecl && NodeText(uf.Parsed, syntax.ContextDeclOf(t, d).Name) == name {
+				return true
+			}
+			if dk == syntax.KVarDecl {
+				let vd = syntax.VarDeclOf(t, d)
+				let sp = syntax.VarSpecOf(t, vd.Spec)
+				for k in 0..syntax.Len(sp.Names) {
+					if NodeText(uf.Parsed, syntax.Item(t, sp.Names, k)) == name {
+						return true
+					}
+				}
+			}
+		}
+	}
+	false
+}
+
+func callImportsRolePkg(
+	p syntax.Parsed,
+	fi FileIndex,
+	typed load.Typed,
+	fIdx int,
+	ce syntax.CallExpr,
+	targetPkg string,
+	targetName string,
+) (string, bool) {
+	let t = p.Tree
+	let fun = unwrapCallFun(t, ce.Fun)
+	if syntax.KindOf(t, fun) != syntax.KSelectorExpr {
+		return ("", false)
+	}
+	let se = syntax.SelectorExprOf(t, fun)
+	if NodeText(p, se.Sel) != targetName {
+		return ("", false)
+	}
+	match bind.ResolutionOf(typed.K.U, typed.K.Ps, bind.PNodeOf(typed.K.Ps, fIdx, se.Sel)) {
+	case bind.Imported as im:
+		let imps = store.ImportPaths(typed.S)
+		let ii = int(im.Ref.Import) - 1
+		if ii >= 0 && ii < imps.Len() && stdPkgMatches(imps[ii], targetPkg) {
+			return (imps[ii], true)
+		}
+	case _:
+	}
+	if syntax.KindOf(t, se.X) == syntax.KIdent {
+		let aliases = unitFileImportAliases(p, fi)
+		match aliases.Get(NodeText(p, se.X)) {
+		case option.Some{Value: path}:
+			if stdPkgMatches(path, targetPkg) {
+				return (path, true)
+			}
+		case option.None:
+		}
+	}
+	("", false)
+}
+
+func buildTimeoutFix(
+	u UnitInput,
+	p syntax.Parsed,
+	fi FileIndex,
+	racePkg string,
+	xNode dense.ID[syntax.Node],
+	bodyNode dense.ID[syntax.Node],
+	s raceSleeper,
+) option.Option[Fix] {
+	let src = syntax.SourceOf(p)
+	let mut qual = "timeout"
+	let mut imported = false
+	let mut impList = []string{}
+	let aliases = unitFileImportAliases(p, fi)
+	for alias, path in aliases {
+		if stdPkgMatches(path, "timeout") {
+			qual = alias
+			imported = true
+			break
+		}
+	}
+	if !imported {
+		if packageScopeBinds(u, fi, p, "timeout") {
+			return option.None
+		}
+		impList = []string{"timeout"}
+	}
+	let xPos = syntax.NodePos(p, xNode)
+	let xEnd = syntax.NodeEnd(p, xNode)
+	let bodyPos = syntax.NodePos(p, bodyNode)
+	let bodyEnd = syntax.NodeEnd(p, bodyNode)
+	let dPos = syntax.NodePos(p, s.d)
+	let dEnd = syntax.NodeEnd(p, s.d)
+	let fbPos = syntax.NodePos(p, s.fallback)
+	let fbEnd = syntax.NodeEnd(p, s.fallback)
+	if xPos < 0 || bodyPos < 0 || dPos < 0 || fbPos < 0 || xEnd > src.Len() || bodyEnd > src.Len() || dEnd > src.Len() || fbEnd > src.Len() {
+		return option.None
+	}
+	let indent = lineIndentAt(src, xPos)
+	let bodyIndent = lineIndentAt(src, bodyPos)
+	if !strings.HasPrefix(bodyIndent, indent) {
+		return option.None
+	}
+	let extra = bodyIndent[indent.Len():bodyIndent.Len()]
+	let (bodyText, okBody) = outdentText(src[bodyPos:bodyEnd], extra)
+	if !okBody {
+		return option.None
+	}
+	let (fbText, okFb) = outdentText(src[fbPos:fbEnd], extra)
+	if !okFb {
+		return option.None
+	}
+	let dText = src[dPos:dEnd]
+	let text = qual + ".After(" + dText + ", " + bodyText + ") catch {\n" +
+		indent + "// " + DirectiveWord + " silent-catch -- the deadline's fallback, as the race against a sleep gave it\n" +
+		indent + "case " + qual + ".Expired:\n" +
+		indent + "\t" + fbText + "\n" +
+		indent + "}"
+	option.Some{Value: Fix{
+		Rule:     "race-for-timeout",
+		InsertAt: xPos,
+		Replace:  xEnd - xPos,
+		Text:     text,
+		Imports:  impList,
+		Unused:   []string{racePkg},
+	}}
+}
+
+func funcTypeFailsTimeout(p syntax.Parsed, fi FileIndex, ftNode dense.ID[syntax.Node]) bool {
+	let t = p.Tree
+	if syntax.KindOf(t, ftNode) != syntax.KFuncType {
+		return false
+	}
+	let ft = syntax.FuncTypeOf(t, ftNode)
+	let rl = match dense.Unpack(ft.Results) {
+	case option.Some{Value: r}:
+		r
+	case option.None:
+		return false
+	}
+	if syntax.KindOf(t, rl) != syntax.KFieldList {
+		return false
+	}
+	let aliases = unitFileImportAliases(p, fi)
+	let fl = syntax.FieldListOf(t, rl)
+	for ri in 0..syntax.Len(fl.List) {
+		let fld = syntax.FieldOf(t, syntax.Item(t, fl.List, ri))
+		let ty = match dense.Unpack(fld.Type) {
+		case option.Some{Value: x}:
+			x
+		case option.None:
+			continue
+		}
+		if syntax.KindOf(t, ty) != syntax.KErrorRow {
+			continue
+		}
+		let er = syntax.ErrorRowOf(t, ty)
+		for ei in 0..syntax.Len(er.Types) {
+			let et = unwrapCallFun(t, syntax.Item(t, er.Types, ei))
+			if syntax.KindOf(t, et) != syntax.KSelectorExpr {
+				continue
+			}
+			let se = syntax.SelectorExprOf(t, et)
+			if NodeText(p, se.Sel) == "Expired" && syntax.KindOf(t, se.X) == syntax.KIdent {
+				match aliases.Get(NodeText(p, se.X)) {
+				case option.Some{Value: path}:
+					if stdPkgMatches(path, "timeout") {
+						return true
+					}
+				case option.None:
+				}
+			}
+		}
+	}
+	false
+}
+
+func raceCompositeFailsTimeout(p syntax.Parsed, fi FileIndex, litNode dense.ID[syntax.Node]) bool {
+	let t = p.Tree
+	let cl = syntax.CompositeLitOf(t, litNode)
+	match dense.Unpack(cl.Type) {
+	case option.Some{Value: cty}:
+		if syntax.KindOf(t, cty) == syntax.KArrayType {
+			if funcTypeFailsTimeout(p, fi, syntax.ArrayTypeOf(t, cty).Elt) {
+				return true
+			}
+		}
+	case option.None:
+	}
+	for i in 0..syntax.Len(cl.Elts) {
+		let el = syntax.Item(t, cl.Elts, i)
+		if syntax.KindOf(t, el) == syntax.KFuncLit {
+			if funcTypeFailsTimeout(p, fi, syntax.FuncLitOf(t, el).Type) {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// CheckRaceForTimeout emits race-for-timeout (L106) findings and safe timeout.After rewrites.
+func CheckRaceForTimeout(inp Input, g ProgramGraph, sev uint8, out mut []Finding) {
+	if sev == SeverityOff {
+		return
+	}
+	let mut sc = makeSilentCtx(inp, g)
+	for uIdx, u in inp.Units {
+		if u.Dependency {
+			continue
+		}
+		let typed = match u.Typed {
+		case option.Some{Value: td}:
+			td
+		case option.None:
+			continue
+		}
+		let uPath = unitPkgPath(u)
+		let pnodeCalls = sc.unitCalls[uIdx]
+		for fIdx, f in u.Files {
+			if f.Parsed.Failed {
+				continue
+			}
+			let fi = g.FileIndexes[uIdx][fIdx]
+			if fi.Calls.Len() == 0 {
+				continue
+			}
+			let t = f.Parsed.Tree
+			let mut caughtNodes = Map[int, bool]{}
+			for catRow in fi.Catches {
+				let cat = syntax.CatchExprOf(t, syntax.NodeAt(t, int(catRow)))
+				caughtNodes[dense.Index(cat.X)] = true
+			}
+			for cRow in fi.Calls {
+				let xNode = syntax.NodeAt(t, int(cRow))
+				let ce = syntax.CallExprOf(t, xNode)
+				if syntax.Len(ce.Args) != 1 {
+					continue
+				}
+				let cPN = bind.PNodeOf(typed.K.Ps, fIdx, xNode)
+				let cPI = dense.Index(cPN)
+				let cIdx = if cPI >= 0 && cPI < pnodeCalls.Len() { pnodeCalls[cPI] } else { -1 }
+				let (racePkg, isRace) = callImportsRolePkg(f.Parsed, fi, typed, fIdx, ce, "tasks", "Race")
+				if !isRace {
+					continue
+				}
+				let litNode = syntax.Item(t, ce.Args, 0)
+				if syntax.KindOf(t, litNode) != syntax.KCompositeLit {
+					continue
+				}
+				let cl = syntax.CompositeLitOf(t, litNode)
+				if syntax.Len(cl.Elts) != 2 {
+					continue
+				}
+				let b0 = syntax.Item(t, cl.Elts, 0)
+				let b1 = syntax.Item(t, cl.Elts, 1)
+				if syntax.KindOf(t, b0) != syntax.KFuncLit || syntax.KindOf(t, b1) != syntax.KFuncLit {
+					continue
+				}
+				let s0 = sleeperOfBlock(&sc, g, uIdx, fIdx, typed, f.Parsed, uPath, b0)
+				let s1 = sleeperOfBlock(&sc, g, uIdx, fIdx, typed, f.Parsed, uPath, b1)
+				if s0.ok == s1.ok {
+					continue
+				}
+				let (timerSleeper, bodyNode) = if s0.ok { (s0, b1) } else { (s1, b0) }
+				let failsExp = if cIdx >= 0 && cIdx < typed.T.Calls.Len() {
+					raceCallFailsExpired(typed, uPath, cPN, typed.T.Calls[cIdx])
+				} else {
+					raceCompositeFailsTimeout(f.Parsed, fi, litNode)
+				}
+				let alreadyCaught = caughtNodes.Get(int(cRow)) != option.None || failsExp
+				let fixOpt = if !alreadyCaught {
+					buildTimeoutFix(u, f.Parsed, fi, racePkg, xNode, bodyNode, timerSleeper)
+				} else {
+					option.None
+				}
+				let (hasFix, fix) = match fixOpt {
+				case option.Some{Value: fx}:
+					(true, fx)
+				case option.None:
+					(false, EmptyFix())
+				}
+				let off = syntax.NodePos(f.Parsed, xNode)
+				let endOff = syntax.NodeEnd(f.Parsed, xNode)
+				*out = (*out).Append(fixFinding("race-for-timeout", sev, f.Rel, fi, off, endOff-off, "this race against a sleep is a timeout", "", hasFix, fix))
+			}
+		}
+	}
+}
+
+func docHasUnboundedParagraph(p syntax.Parsed, docGroupIdx int) bool {
+	if docGroupIdx < 0 || docGroupIdx >= syntax.NumGroups(p) {
+		return false
+	}
+	let raw = CommentGroupText(syntax.SourceOf(p), syntax.GroupPos(p, docGroupIdx), syntax.GroupEnd(p, docGroupIdx))
+	let mut inPara = false
+	for ln in strings.Split(raw, "\n") {
+		let mut s = strings.TrimSpace(ln)
+		if strings.HasPrefix(s, "//") {
+			s = strings.TrimSpace(s[2:s.Len()])
+		} else if strings.HasPrefix(s, "/*") {
+			s = strings.TrimSpace(strings.TrimSuffix(s[2:s.Len()], "*/"))
+		} else if strings.HasSuffix(s, "*/") {
+			s = strings.TrimSpace(strings.TrimSuffix(s, "*/"))
+		}
+		if s == "" {
+			inPara = false
+			continue
+		}
+		if !inPara {
+			if strings.HasPrefix(s, "Unbounded:") {
+				return true
+			}
+			inPara = true
+		}
+	}
+	false
+}
+
+func buildUnboundedDocTables(inp Input) (Map[string, bool], Map[string, bool]) {
+	let mut fnUnbounded = Map[string, bool]{}
+	let mut opUnbounded = Map[string, bool]{}
+	for u in inp.Units {
+		let uPath = unitPkgPath(u)
+		let short = stdShortPath(uPath)
+		for f in u.Files {
+			if f.Parsed.Failed {
+				continue
+			}
+			let t = f.Parsed.Tree
+			let fl = syntax.FileOf(t, syntax.Root(t))
+			for i in 0..syntax.Len(fl.Decls) {
+				let d = syntax.Item(t, fl.Decls, i)
+				let dk = syntax.KindOf(t, d)
+				if dk == syntax.KFuncDecl {
+					let fd = syntax.FuncDeclOf(t, d)
+					if docHasUnboundedParagraph(f.Parsed, fd.Doc) {
+						let name = NodeText(f.Parsed, fd.Name)
+						fnUnbounded[uPath+"\x00"+name] = true
+						if short != "" {
+							fnUnbounded[short+"\x00"+name] = true
+						}
+					}
+				} else if dk == syntax.KTypeDecl {
+					let td = syntax.TypeDeclOf(t, d)
+					let tname = NodeText(f.Parsed, td.Name)
+					match dense.Unpack(td.Spec) {
+					case option.Some{Value: sp}:
+						if syntax.KindOf(t, sp) == syntax.KInterfaceType {
+							let it = syntax.InterfaceTypeOf(t, sp)
+							for mi in 0..syntax.Len(it.Members) {
+								let m = syntax.Item(t, it.Members, mi)
+								if syntax.KindOf(t, m) == syntax.KField {
+									let fld = syntax.FieldOf(t, m)
+									if docHasUnboundedParagraph(f.Parsed, fld.Doc) {
+										for ni in 0..syntax.Len(fld.Names) {
+											let mname = NodeText(f.Parsed, syntax.Item(t, fld.Names, ni))
+											opUnbounded[uPath+"\x00"+tname+"\x00"+mname] = true
+											if short != "" {
+												opUnbounded[short+"\x00"+tname+"\x00"+mname] = true
+											}
+										}
+									}
+								}
+							}
+						}
+					case option.None:
+					}
+				}
+			}
+		}
+	}
+	(fnUnbounded, opUnbounded)
+}
+
+func exprIsUnbounded(
+	sc mut silentCtx,
+	g ProgramGraph,
+	uIdx int,
+	fIdx int,
+	typed load.Typed,
+	uPath string,
+	bound Map[int, dense.ID[syntax.Node]],
+	fnUnbounded Map[string, bool],
+	opUnbounded Map[string, bool],
+	eNode dense.ID[syntax.Node],
+	depth int,
+) bool {
+	let p = typed.K.Parsed[fIdx]
+	let cur = Unparen(p.Tree, eNode)
+	let k = syntax.KindOf(p.Tree, cur)
+	if k == syntax.KIdent {
+		match bind.ResolutionOf(typed.K.U, typed.K.Ps, bind.PNodeOf(typed.K.Ps, fIdx, cur)) {
+		case bind.Declared as dec:
+			if depth >= 8 {
+				return false
+			}
+			match bound.Get(dense.Index(dec.At)) {
+			case option.Some{Value: valNode}:
+				return exprIsUnbounded(sc, g, uIdx, fIdx, typed, uPath, bound, fnUnbounded, opUnbounded, valNode, depth+1)
+			case option.None:
+				return false
+			}
+		case _:
+			return false
+		}
+	}
+	if k != syntax.KCallExpr {
+		return false
+	}
+	let ce = syntax.CallExprOf(p.Tree, cur)
+	let cPN = bind.PNodeOf(typed.K.Ps, fIdx, cur)
+	let cPI = dense.Index(cPN)
+	let pnodeCaps = (*sc).unitCaps[uIdx]
+	if cPI >= 0 && cPI < pnodeCaps.Len() {
+		match dense.Unpack(pnodeCaps[cPI]) {
+		case option.Some{Value: capT}:
+			let fun = unwrapCallFun(p.Tree, ce.Fun)
+			if syntax.KindOf(p.Tree, fun) == syntax.KSelectorExpr {
+				let opName = NodeText(p, syntax.SelectorExprOf(p.Tree, fun).Sel)
+				let (ownerPath, ownerType, _) = nominalTypeOwner(typed, uPath, capT)
+				if opUnbounded.Get(ownerPath+"\x00"+ownerType+"\x00"+opName) != option.None {
+					return true
+				}
+			}
+		case option.None:
+		}
+	}
+	let pnodeCalls = (*sc).unitCalls[uIdx]
+	let cIdx = if cPI >= 0 && cPI < pnodeCalls.Len() { pnodeCalls[cPI] } else { -1 }
+	if cIdx >= 0 && cIdx < typed.T.Calls.Len() {
+		let callTo = typed.T.Calls[cIdx]
+		if callTo.Callee.File >= 0 && callTo.Callee.File < typed.K.Parsed.Len() {
+			let cp = typed.K.Parsed[callTo.Callee.File]
+			if !cp.Failed && validTreeNode(cp, callTo.Callee.Decl) && syntax.KindOf(cp.Tree, callTo.Callee.Decl) == syntax.KFuncDecl {
+				if docHasUnboundedParagraph(cp, syntax.FuncDeclOf(cp.Tree, callTo.Callee.Decl).Doc) {
+					return true
+				}
+			}
+		}
+	}
+	let fun = unwrapCallFun(p.Tree, ce.Fun)
+	if syntax.KindOf(p.Tree, fun) == syntax.KSelectorExpr {
+		let se = syntax.SelectorExprOf(p.Tree, fun)
+		let fnName = NodeText(p, se.Sel)
+		match bind.ResolutionOf(typed.K.U, typed.K.Ps, bind.PNodeOf(typed.K.Ps, fIdx, se.Sel)) {
+		case bind.Imported as im:
+			let imps = store.ImportPaths(typed.S)
+			let ii = int(im.Ref.Import) - 1
+			if ii >= 0 && ii < imps.Len() {
+				if fnUnbounded.Get(imps[ii]+"\x00"+fnName) != option.None {
+					return true
+				}
+			}
+		case _:
+		}
+		if syntax.KindOf(p.Tree, se.X) == syntax.KIdent {
+			let aliases = (*sc).unitAliases[uIdx][fIdx]
+			match aliases.Get(NodeText(p, se.X)) {
+			case option.Some{Value: path}:
+				if fnUnbounded.Get(path+"\x00"+fnName) != option.None {
+					return true
+				}
+			case option.None:
+			}
+		}
+		if cPI >= 0 && cPI < pnodeCalls.Len() && pnodeCalls[cPI] >= 0 && typed.T.Calls[pnodeCalls[cPI]].Recv {
+			let (xTyped, xuPath, xOpt) = resolveSilentNodeTKey(sc, g, uIdx, fIdx, typed, se.X, 0)
+			match dense.Unpack(xOpt) {
+			case option.Some{Value: xt}:
+				let (ownerPath, _, _) = nominalTypeOwner(xTyped, xuPath, xt)
+				if fnUnbounded.Get(ownerPath+"\x00"+fnName) != option.None {
+					return true
+				}
+			case option.None:
+			}
+		}
+	} else if syntax.KindOf(p.Tree, fun) == syntax.KIdent {
+		match bind.ResolutionOf(typed.K.U, typed.K.Ps, bind.PNodeOf(typed.K.Ps, fIdx, fun)) {
+		case bind.Declared as dec:
+			let fnIdx = expr.FnAt(typed.K, dec.At)
+			if fnIdx >= 0 && fnIdx < typed.K.Fns.Len() {
+				let cf = typed.K.Fns[fnIdx]
+				if cf.File >= 0 && cf.File < typed.K.Parsed.Len() {
+					let cp = typed.K.Parsed[cf.File]
+					if !cp.Failed && validTreeNode(cp, cf.Decl) && syntax.KindOf(cp.Tree, cf.Decl) == syntax.KFuncDecl {
+						return docHasUnboundedParagraph(cp, syntax.FuncDeclOf(cp.Tree, cf.Decl).Doc)
+					}
+				}
+			}
+		case _:
+		}
+	}
+	false
+}
+
+func callIsPreludeAppend(typed load.Typed, fIdx int, pnodeCalls []int, pnodeTypes []dense.Opt[store.TKey], p syntax.Parsed, cNode dense.ID[syntax.Node]) bool {
+	let ce = syntax.CallExprOf(p.Tree, cNode)
+	let fun = unwrapCallFun(p.Tree, ce.Fun)
+	let fk = syntax.KindOf(p.Tree, fun)
+	if fk == syntax.KIdent {
+		if NodeText(p, fun) != "Append" {
+			return false
+		}
+		match bind.ResolutionOf(typed.K.U, typed.K.Ps, bind.PNodeOf(typed.K.Ps, fIdx, fun)) {
+		case bind.Outside:
+			return true
+		case _:
+			return false
+		}
+	}
+	if fk == syntax.KSelectorExpr {
+		let se = syntax.SelectorExprOf(p.Tree, fun)
+		if NodeText(p, se.Sel) != "Append" {
+			return false
+		}
+		let cPI = dense.Index(bind.PNodeOf(typed.K.Ps, fIdx, cNode))
+		if cPI >= 0 && cPI < pnodeCalls.Len() && pnodeCalls[cPI] >= 0 && typed.T.Calls[pnodeCalls[cPI]].Recv {
+			let xPI = dense.Index(bind.PNodeOf(typed.K.Ps, fIdx, se.X))
+			if xPI >= 0 && xPI < pnodeTypes.Len() {
+				match dense.Unpack(pnodeTypes[xPI]) {
+				case option.Some{Value: xt}:
+					if store.KindOfType(typed.S, infer.Unmarked(typed.S, xt)) == store.KSlice {
+						return true
+					}
+				case option.None:
+				}
+			}
+		}
+	}
+	false
+}
+
+func bodyAppendsWithoutLeaving(typed load.Typed, fIdx int, pnodeCalls []int, pnodeTypes []dense.Opt[store.TKey], p syntax.Parsed, bodyNode dense.ID[syntax.Node]) bool {
+	let t = p.Tree
+	let mut appends = false
+	let mut leaves = false
+	let mut stack = []uint32{uint32(dense.Index(bodyNode))}
+	let mut nestedFlags = []bool{false}
+	let mut kids = []uint32{}
+	for stack.Len() > 0 {
+		let curIdx = stack[stack.Len()-1]
+		let nested = nestedFlags[nestedFlags.Len()-1]
+		stack = stack[:stack.Len()-1]
+		nestedFlags = nestedFlags[:nestedFlags.Len()-1]
+		let n = syntax.NodeAt(t, int(curIdx))
+		let k = syntax.KindOf(t, n)
+		if k == syntax.KFuncLit {
+			continue
+		}
+		if k == syntax.KBranchStmt {
+			if !nested && syntax.BranchStmtOf(t, n).Tok == int(syntax.Break) {
+				leaves = true
+			}
+			continue
+		}
+		if k == syntax.KReturnStmt || k == syntax.KTryExpr {
+			leaves = true
+		}
+		if k == syntax.KCallExpr && callIsPreludeAppend(typed, fIdx, pnodeCalls, pnodeTypes, p, n) {
+			appends = true
+		}
+		let childNested = nested || (k == syntax.KForStmt || k == syntax.KRangeStmt)
+		kids = syntax.Children(t, n, kids[:0])
+		for c in kids {
+			stack = stack.Append(c)
+			nestedFlags = nestedFlags.Append(childNested)
+		}
+	}
+	appends && !leaves
+}
+
+// CheckUnboundedCollect emits unbounded-collect (L105) findings on unbounded stream collections.
+func CheckUnboundedCollect(inp Input, g ProgramGraph, sev uint8, out mut []Finding) {
+	if sev == SeverityOff {
+		return
+	}
+	let mut sc = makeSilentCtx(inp, g)
+	let (fnUnbounded, opUnbounded) = buildUnboundedDocTables(inp)
+	for uIdx, u in inp.Units {
+		if u.Dependency {
+			continue
+		}
+		let typed = match u.Typed {
+		case option.Some{Value: td}:
+			td
+		case option.None:
+			continue
+		}
+		let uPath = unitPkgPath(u)
+		let pnodeCalls = sc.unitCalls[uIdx]
+		let pnodeTypes = sc.unitTypes[uIdx]
+		for fIdx, f in u.Files {
+			if f.Parsed.Failed {
+				continue
+			}
+			let fi = g.FileIndexes[uIdx][fIdx]
+			if fi.Calls.Len() == 0 && fi.Switches.Len() == 0 {
+			}
+			let t = f.Parsed.Tree
+			let mut rangeRows = []uint32{}
+			let nNodes = syntax.NumNodes(t)
+			for ni in 0..nNodes {
+				if syntax.KindOf(t, syntax.NodeAt(t, ni)) == syntax.KRangeStmt {
+					rangeRows = rangeRows.Append(uint32(ni))
+				}
+			}
+			if fi.Calls.Len() == 0 && rangeRows.Len() == 0 {
+				continue
+			}
+			let mut bound = Map[int, dense.ID[syntax.Node]]{}
+			for dsRow in fi.DeclStmts {
+				let ds = syntax.DeclStmtOf(t, syntax.NodeAt(t, int(dsRow)))
+				let vd = syntax.VarDeclOf(t, ds.Decl)
+				if vd.Mut >= 0 {
+					continue
+				}
+				let vs = syntax.VarSpecOf(t, vd.Spec)
+				if syntax.Len(vs.Names) == 1 {
+					match dense.Unpack(vs.Value) {
+					case option.Some{Value: val}:
+						let n0 = syntax.Item(t, vs.Names, 0)
+						let nPI = dense.Index(bind.PNodeOf(typed.K.Ps, fIdx, n0))
+						if nPI >= 0 {
+							bound[nPI] = val
+						}
+					case option.None:
+					}
+				}
+			}
+			for cRow in fi.Calls {
+				let cNode = syntax.NodeAt(t, int(cRow))
+				let ce = syntax.CallExprOf(t, cNode)
+				if syntax.Len(ce.Args) != 1 {
+					continue
+				}
+				let (_, isCollect) = callImportsRolePkg(f.Parsed, fi, typed, fIdx, ce, "slices", "Collect")
+				let (_, isSorted) = callImportsRolePkg(f.Parsed, fi, typed, fIdx, ce, "slices", "Sorted")
+				if !(isCollect || isSorted) {
+					continue
+				}
+				let arg0 = syntax.Item(t, ce.Args, 0)
+				if exprIsUnbounded(&sc, g, uIdx, fIdx, typed, uPath, bound, fnUnbounded, opUnbounded, arg0, 0) {
+					let off = syntax.NodePos(f.Parsed, cNode)
+					let endOff = syntax.NodeEnd(f.Parsed, cNode)
+					*out = (*out).Append(fixFinding("unbounded-collect", sev, f.Rel, fi, off, endOff-off, "this collects a Seq that ends only when its source is closed, so it waits for that close", "", false, EmptyFix()))
+				}
+			}
+			for rRow in rangeRows {
+				let rs = syntax.RangeStmtOf(t, syntax.NodeAt(t, int(rRow)))
+				if !exprIsUnbounded(&sc, g, uIdx, fIdx, typed, uPath, bound, fnUnbounded, opUnbounded, rs.X, 0) {
+					continue
+				}
+				if bodyAppendsWithoutLeaving(typed, fIdx, pnodeCalls, pnodeTypes, f.Parsed, rs.Body) {
+					let off = syntax.TokPos(f.Parsed, rs.For)
+					let endOff = syntax.NodePos(f.Parsed, rs.Body) + 1
+					*out = (*out).Append(fixFinding("unbounded-collect", sev, f.Rel, fi, off, endOff-off, "this loop appends every value of a Seq that ends only when its source is closed and never leaves early", "handle each value, or say why with // \(DirectiveWord) unbounded-collect -- REASON", false, EmptyFix()))
+				}
+			}
+		}
+	}
+}
+
+test DocUnboundedAndLineIndent {
+	let src = "// Values returns a stream.\n//\n// Unbounded: ends when closed.\nfunc Values() int { 1 }\n"
+	let p = syntax.Parse(src)
+	assert !p.Failed
+	assert docHasUnboundedParagraph(p, 0)
+	assert lineIndentAt("\tfoo()", 3) == "\t"
+	let (od, ok) = outdentText("a\n\t\tb\n\t\tc", "\t")
+	assert ok && od == "a\n\tb\n\tc"
+}

@@ -1,0 +1,729 @@
+import cmp
+import compiler/check/bind
+import compiler/check/store
+import compiler/syntax
+import dense
+import json
+import option
+import slices
+import strconv
+import strings
+
+// CoChangeCommits is the number of recent commits scanned for co-change pairs.
+let CoChangeCommits = 200
+
+// CoChangeMaxFiles caps commit size when counting co-change pairs.
+let CoChangeMaxFiles = 50
+
+let scatteredMin = 3
+
+let scatteredLines = 3
+
+// FileChange records line counts changed in one file.
+type FileChange {
+	// Path is the module-relative file path.
+	Path string,
+	// Added is the count of added lines.
+	Added int,
+	// Deleted is the count of deleted lines.
+	Deleted int,
+}
+
+// CoChange records how often two files changed together across recent commits.
+type CoChange {
+	// A is the lexicographically smaller file path.
+	A string,
+	// B is the lexicographically larger file path.
+	B string,
+	// Count is the number of commits modifying both files.
+	Count int,
+}
+
+// ChangeSet holds the structured change metadata built from git for diff-scoped lint.
+type ChangeSet {
+	// Base is the revision compared with HEAD and the working tree.
+	Base string,
+	// Files lists changed and untracked files with line delta counts.
+	Files []FileChange,
+	// Packages lists distinct directory paths of changed Ergo source files.
+	Packages []string,
+	// Subjects lists commit subjects from Base to HEAD in chronological order.
+	Subjects []string,
+	// CoChange lists file pairs sorted by descending co-change frequency.
+	CoChange []CoChange,
+	// Purpose summarizes the change intent from flag or branch and subjects.
+	Purpose string,
+}
+
+func compactSortedStrings(xs []string) []string {
+	let sorted = slices.Sort(xs)
+	let mut out = []string{}
+	for x in sorted {
+		if out.Len() == 0 || out[out.Len()-1] != x {
+			out = out.Append(x)
+		}
+	}
+	out
+}
+
+func parseDiffHeaderFile(line string) (string, bool) {
+	let raw = strings.TrimSuffix(line[4:line.Len()], "\t")
+	let decoded = if strings.HasPrefix(raw, "\"") {
+		strconv.Unquote(raw) catch {
+		case _:
+			raw
+		}
+	} else {
+		raw
+	}
+	if decoded == "/dev/null" {
+		return ("", false)
+	}
+	(decoded, true)
+}
+
+func parsePlusRange(tok string) (LineRange, bool) {
+	if !strings.HasPrefix(tok, "+") {
+		return (LineRange{From: 0, To: 0}, false)
+	}
+	let body = tok[1:tok.Len()]
+	let comma = strings.Index(body, ",")
+	let (startText, countText, hasCount) = if comma >= 0 {
+		(body[0:comma], body[comma+1:body.Len()], true)
+	} else {
+		(body, "", false)
+	}
+	let start = strconv.Atoi(startText) catch {
+	case _:
+		return (LineRange{From: 0, To: 0}, false)
+	}
+	let count = if hasCount {
+		strconv.Atoi(countText) catch {
+		case _:
+			return (LineRange{From: 0, To: 0}, false)
+		}
+	} else {
+		1
+	}
+	if count <= 0 {
+		return (LineRange{From: 0, To: 0}, false)
+	}
+	(LineRange{From: start, To: start + count - 1}, true)
+}
+
+// ParseDiff parses a zero-context unified diff into per-file inclusive 1-based added line ranges.
+func ParseDiff(unified string) Map[string, []LineRange] {
+	let mut added = Map[string, []LineRange]{}
+	let mut cur = ""
+	for line in strings.Split(unified, "\n") {
+		if strings.HasPrefix(line, "+++ ") {
+			let (f, ok) = parseDiffHeaderFile(line)
+			if !ok {
+				cur = ""
+				continue
+			}
+			cur = f
+			match added.Get(cur) {
+			case option.Some:
+			case option.None:
+				added[cur] = []LineRange{}
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "@@ ") && cur != "" {
+			let fields = strings.Fields(line)
+			if fields.Len() < 3 {
+				continue
+			}
+			let (lr, ok) = parsePlusRange(fields[2])
+			if !ok {
+				continue
+			}
+			let prev = match added.Get(cur) {
+			case option.Some{Value: xs}:
+				xs
+			case option.None:
+				[]LineRange{}
+			}
+			added[cur] = prev.Append(lr)
+		}
+	}
+	added
+}
+
+// ParseNumstat parses git diff --numstat lines into FileChange records.
+func ParseNumstat(text string) []FileChange {
+	let mut out = []FileChange{}
+	for line in strings.Split(text, "\n") {
+		let t1 = strings.Index(line, "\t")
+		if t1 < 0 {
+			continue
+		}
+		let r1 = line[t1+1:line.Len()]
+		let t2 = strings.Index(r1, "\t")
+		if t2 < 0 {
+			continue
+		}
+		let aText = line[0:t1]
+		let dText = r1[0:t2]
+		let pText = r1[t2+1:r1.Len()]
+		let a = strconv.Atoi(aText) catch {
+		case _:
+			0
+		}
+		let d = strconv.Atoi(dText) catch {
+		case _:
+			0
+		}
+		out = out.Append(FileChange{Path: pText, Added: a, Deleted: d})
+	}
+	out
+}
+
+// ParseLog parses nul-delimited git log subject and name-only output.
+func ParseLog(text string) ([]string, [][]string) {
+	let parts = strings.Split(text, "\x00")
+	let mut subjects = []string{}
+	let mut commits = [][]string{}
+	for i in 1..parts.Len() {
+		let lines = strings.Split(parts[i], "\n")
+		subjects = subjects.Append(lines[0])
+		let mut paths = []string{}
+		for j in 1..lines.Len() {
+			if lines[j] != "" {
+				paths = paths.Append(lines[j])
+			}
+		}
+		commits = commits.Append(paths)
+	}
+	(subjects, commits)
+}
+
+func compareCoChange(x CoChange, y CoChange) int {
+	if x.Count != y.Count {
+		return if y.Count < x.Count { -1 } else { 1 }
+	}
+	let ca = cmp.Compare(x.A, y.A)
+	if ca != 0 {
+		return ca
+	}
+	cmp.Compare(x.B, y.B)
+}
+
+// CoChanges counts co-occurring file pairs across commit path lists excluding wide sweeps.
+func CoChanges(commits [][]string) []CoChange {
+	let mut counts = Map[string, Map[string, int]]{}
+	for paths in commits {
+		let files = compactSortedStrings(paths)
+		if files.Len() > CoChangeMaxFiles {
+			continue
+		}
+		for i in 0..files.Len() {
+			let a = files[i]
+			let mut byB = match counts.Get(a) {
+			case option.Some{Value: m}:
+				m
+			case option.None:
+				Map[string, int]{}
+			}
+			for j in (i+1)..files.Len() {
+				let b = files[j]
+				let prev = match byB.Get(b) {
+				case option.Some{Value: c}:
+					c
+				case option.None:
+					0
+				}
+				byB[b] = prev + 1
+			}
+			counts[a] = byB
+		}
+	}
+	let mut out = []CoChange{}
+	for a, byB in counts {
+		for b, cnt in byB {
+			out = out.Append(CoChange{A: a, B: b, Count: cnt})
+		}
+	}
+	slices.SortFunc(out, compareCoChange)
+}
+
+func slashDir(p string) string {
+	let idx = strings.LastIndex(p, "/")
+	if idx < 0 {
+		return "."
+	}
+	if idx == 0 {
+		return "/"
+	}
+	p[0:idx]
+}
+
+// PackagesOf returns sorted unique parent directories of changed Ergo source files.
+func PackagesOf(files []FileChange) []string {
+	let mut dirs = []string{}
+	for f in files {
+		if strings.HasSuffix(f.Path, ".ergo") {
+			dirs = dirs.Append(slashDir(CleanSlashPath(f.Path)))
+		}
+	}
+	compactSortedStrings(dirs)
+}
+
+// PurposeOf returns the explicit purpose if provided, else branch and commit subjects.
+func PurposeOf(stated string, branch string, subjects []string) string {
+	if stated != "" {
+		return stated
+	}
+	let mut parts = []string{"branch " + branch}
+	for s in subjects {
+		parts = parts.Append(s)
+	}
+	strings.Join(parts, "; ")
+}
+
+// BuildChangeSet assembles a ChangeSet from raw git command outputs and untracked file deltas.
+func BuildChangeSet(
+	rev string,
+	numstat string,
+	subjectLog string,
+	coLog string,
+	branch string,
+	purpose string,
+	singleBase string,
+	untracked []FileChange,
+) ChangeSet {
+	let mut files = ParseNumstat(numstat)
+	for uf in untracked {
+		files = files.Append(uf)
+	}
+	if singleBase != "" {
+		let mut mine = []FileChange{}
+		for f in files {
+			if f.Path == singleBase {
+				mine = mine.Append(FileChange{Path: "", Added: f.Added, Deleted: f.Deleted})
+			}
+		}
+		files = mine
+	}
+	let (subjects, _) = ParseLog(subjectLog)
+	let (_, commits) = ParseLog(coLog)
+	let co = CoChanges(commits)
+	ChangeSet{
+		Base:     rev,
+		Files:    files,
+		Packages: PackagesOf(files),
+		Subjects: subjects,
+		CoChange: co,
+		Purpose:  PurposeOf(purpose, branch, subjects),
+	}
+}
+
+// FormatChangeSetJSON encodes a ChangeSet as JSON matching cmd/ergo changeSet schema.
+func FormatChangeSetJSON(cs ChangeSet) string {
+	let t = json.NewText()
+	t.BeginObject(6)
+	t.Key("base")
+	t.String(cs.Base)
+	t.Key("files")
+	t.BeginList(cs.Files.Len())
+	for f in cs.Files {
+		t.BeginObject(3)
+		t.Key("path")
+		t.String(f.Path)
+		t.Key("added")
+		t.Int(int64(f.Added))
+		t.Key("deleted")
+		t.Int(int64(f.Deleted))
+		t.EndObject()
+	}
+	t.EndList()
+	t.Key("packages")
+	t.BeginList(cs.Packages.Len())
+	for p in cs.Packages {
+		t.String(p)
+	}
+	t.EndList()
+	t.Key("subjects")
+	t.BeginList(cs.Subjects.Len())
+	for s in cs.Subjects {
+		t.String(s)
+	}
+	t.EndList()
+	t.Key("coChange")
+	t.BeginList(cs.CoChange.Len())
+	for c in cs.CoChange {
+		t.BeginObject(3)
+		t.Key("a")
+		t.String(c.A)
+		t.Key("b")
+		t.String(c.B)
+		t.Key("count")
+		t.Int(int64(c.Count))
+		t.EndObject()
+	}
+	t.EndList()
+	t.Key("purpose")
+	t.String(cs.Purpose)
+	t.EndObject()
+	t.Written()
+}
+
+// InDiff filters res findings to those whose span intersects any added line range in added.
+func InDiff(res Result, inp Input, g ProgramGraph, added Map[string, []LineRange]) Result {
+	let mut fileIdx = Map[string, FileIndex]{}
+	for uIdx, u in inp.Units {
+		for fIdx, f in u.Files {
+			if !f.Parsed.Failed && fileIdx.Get(f.Rel) == option.None {
+				fileIdx[f.Rel] = g.FileIndexes[uIdx][fIdx]
+			}
+		}
+	}
+	let mut out = []Finding{}
+	for f in res.Findings {
+		if f.Line == 0 {
+			out = out.Append(f)
+			continue
+		}
+		let last = if f.Length > 0 {
+			match fileIdx.Get(f.File) {
+			case option.Some{Value: fi}:
+				syntax.PositionOf(fi.Lines, f.Offset+f.Length-1).Line
+			case option.None:
+				f.Line
+			}
+		} else {
+			f.Line
+		}
+		match added.Get(f.File) {
+		case option.Some{Value: ranges}:
+			for r in ranges {
+				if r.From <= last && f.Line <= r.To {
+					out = out.Append(f)
+					break
+				}
+			}
+		case option.None:
+		}
+	}
+	Result{..res, Findings: out}
+}
+
+type funcShapeRec {
+	uIdx    int,
+	fIdx    int,
+	nodeIdx int,
+	rel     string,
+	name    string,
+	fi      FileIndex,
+	off     int,
+	spanLen int,
+	shape   string,
+	added   bool,
+}
+
+func lineWithinRanges(ranges []LineRange, from int, to int) bool {
+	for r in ranges {
+		if r.From <= from && to <= r.To {
+			return true
+		}
+	}
+	false
+}
+
+func compareFuncShapeRec(a funcShapeRec, b funcShapeRec) int {
+	let rc = cmp.Compare(a.rel, b.rel)
+	if rc != 0 {
+		return rc
+	}
+	let nc = cmp.Compare(a.name, b.name)
+	if nc != 0 {
+		return nc
+	}
+	if a.off != b.off {
+		return if a.off < b.off { -1 } else { 1 }
+	}
+	0
+}
+
+// CheckAddedClone emits added-clone (L130) findings for diff-added functions duplicating any existing function shape.
+func CheckAddedClone(inp Input, g ProgramGraph, ch ChangeInput, sev uint8, out mut []Finding) {
+	if !ch.Active || sev == SeverityOff {
+		return
+	}
+	let mut all = []funcShapeRec{}
+	for uIdx, u in inp.Units {
+		let uPath = unitPkgPath(u)
+		let (hasTyped, ps, uses, impPaths, pTotal) = match u.Typed {
+		case option.Some{Value: td}:
+			(true, td.K.Ps, td.K.U, store.ImportPaths(td.S), bind.Written(td.K.Ps)+1)
+		case option.None:
+			(false, bind.BuildParents([]bind.File{}), bind.NoUses(), []string{}, 1)
+		}
+		let mut localGen = slices.Repeat([]int{0}, pTotal)
+		let mut localOrd = slices.Repeat([]int{0}, pTotal)
+		let mut gen = 0
+		for fIdx, f in u.Files {
+			if f.Parsed.Failed {
+				continue
+			}
+			let t = f.Parsed.Tree
+			let fi = g.FileIndexes[uIdx][fIdx]
+			let mut isDef = slices.Repeat([]bool{false}, syntax.NumNodes(t))
+			if !hasTyped && syntax.NumNodes(t) > localGen.Len() {
+				localGen = slices.Repeat([]int{0}, syntax.NumNodes(t))
+				localOrd = slices.Repeat([]int{0}, syntax.NumNodes(t))
+			}
+			let fileAdded = match ch.Added.Get(f.Rel) {
+			case option.Some{Value: rs}:
+				rs
+			case option.None:
+				[]LineRange{}
+			}
+			for dr in fi.Decls {
+				if dr.Kind != syntax.KFuncDecl {
+					continue
+				}
+				let dNode = syntax.NodeAt(t, int(dr.Node))
+				let fd = syntax.FuncDeclOf(t, dNode)
+				let bodyNode = match dense.Unpack(fd.Body) {
+				case option.Some{Value: bn}:
+					bn
+				case option.None:
+					continue
+				}
+				if dense.Unpack(fd.Extern) != option.None {
+					continue
+				}
+				let mut nodes = []dense.ID[syntax.Node]{}
+				match dense.Unpack(fd.TypeParams) {
+				case option.Some{Value: tp}:
+					nodes = nodes.Append(tp)
+				case option.None:
+				}
+				nodes = nodes.Append(fd.Type)
+				nodes = nodes.Append(bodyNode)
+				let shape = ShapeOfNodesScoped(f.Parsed, hasTyped, fIdx, uses, ps, uPath, impPaths, []bool{}, false, nodes, &localGen, &localOrd, &gen, &isDef)
+				let startOff = syntax.NodePos(f.Parsed, dNode)
+				let endOff = syntax.NodeEnd(f.Parsed, dNode)
+				let fromLine = syntax.PositionOf(fi.Lines, startOff).Line
+				let toLine = syntax.PositionOf(fi.Lines, if endOff > startOff { endOff - 1 } else { endOff }).Line
+				let fname = NodeText(f.Parsed, fd.Name)
+				let nOff = syntax.NodePos(f.Parsed, fd.Name)
+				all = all.Append(funcShapeRec{
+					uIdx:    uIdx,
+					fIdx:    fIdx,
+					nodeIdx: int(dr.Node),
+					rel:     f.Rel,
+					name:    fname,
+					fi:      fi,
+					off:     nOff,
+					spanLen: fname.Len(),
+					shape:   shape,
+					added:   lineWithinRanges(fileAdded, fromLine, toLine),
+				})
+			}
+		}
+	}
+	let sorted = slices.SortFunc(all, compareFuncShapeRec)
+	for s in sorted {
+		if !s.added || inp.Units[s.uIdx].Dependency {
+			continue
+		}
+		for tRec in sorted {
+			if (tRec.uIdx != s.uIdx || tRec.fIdx != s.fIdx || tRec.nodeIdx != s.nodeIdx) && tRec.shape == s.shape {
+				let where = if tRec.rel != s.rel { " in \(tRec.rel)" } else { "" }
+				let msg = "\(s.name), which this change adds, does what \(tRec.name)\(where) does"
+				*out = (*out).Append(shapeFinding("added-clone", sev, s.rel, s.fi, s.off, s.spanLen, msg, []Related{}))
+				break
+			}
+		}
+	}
+}
+
+func isDeclKind(k uint8) bool {
+	k == syntax.KImportDecl ||
+		k == syntax.KVarDecl ||
+		k == syntax.KTypeDecl ||
+		k == syntax.KFuncDecl ||
+		k == syntax.KContextDecl ||
+		k == syntax.KTestDecl ||
+		k == syntax.KLawDecl
+}
+
+func isStmtKind(k uint8) bool {
+	k == syntax.KDeclStmt ||
+		k == syntax.KExprStmt ||
+		k == syntax.KAssignStmt ||
+		k == syntax.KReturnStmt ||
+		k == syntax.KBranchStmt ||
+		k == syntax.KBlockStmt ||
+		k == syntax.KIfStmt ||
+		k == syntax.KSwitchStmt ||
+		k == syntax.KTypeSwitchStmt ||
+		k == syntax.KForStmt ||
+		k == syntax.KRangeStmt ||
+		k == syntax.KAssertStmt ||
+		k == syntax.KSkipStmt ||
+		k == syntax.KDieStmt ||
+		k == syntax.KAlwaysStmt ||
+		k == syntax.KSometimesStmt
+}
+
+func nodesWithinRange(p syntax.Parsed, fi FileIndex, declNode dense.ID[syntax.Node], r LineRange) []dense.ID[syntax.Node] {
+	let t = p.Tree
+	let mut out = []dense.ID[syntax.Node]{}
+	let mut stack = []uint32{uint32(dense.Index(declNode))}
+	let mut kids = []uint32{}
+	for stack.Len() > 0 {
+		let curIdx = stack[stack.Len()-1]
+		stack = stack[:stack.Len()-1]
+		let n = syntax.NodeAt(t, int(curIdx))
+		let nPos = syntax.NodePos(p, n)
+		let nEnd = syntax.NodeEnd(p, n)
+		let fromLine = syntax.PositionOf(fi.Lines, nPos).Line
+		let toLine = syntax.PositionOf(fi.Lines, if nEnd > nPos { nEnd - 1 } else { nEnd }).Line
+		let inside = r.From <= fromLine && toLine <= r.To
+		let k = syntax.KindOf(t, n)
+		if isDeclKind(k) {
+			if inside {
+				continue
+			}
+		} else if isStmtKind(k) && inside {
+			out = out.Append(n)
+			continue
+		}
+		kids = syntax.Children(t, n, kids[:0])
+		let mut j = kids.Len() - 1
+		for j >= 0 {
+			stack = stack.Append(kids[j])
+			j -= 1
+		}
+	}
+	out
+}
+
+type hunkRec {
+	rel     string,
+	fi      FileIndex,
+	pkg     string,
+	off     int,
+	spanLen int,
+	shape   string,
+}
+
+// CheckScatteredEdit emits scattered-edit (L131) findings for identical added code snippets across 3+ packages.
+func CheckScatteredEdit(inp Input, g ProgramGraph, ch ChangeInput, sev uint8, out mut []Finding) {
+	if !ch.Active || sev == SeverityOff {
+		return
+	}
+	let mut byShape = Map[string, []hunkRec]{}
+	for uIdx, u in inp.Units {
+		if u.Dependency {
+			continue
+		}
+		let uPath = unitPkgPath(u)
+		let (hasTyped, ps, uses, impPaths, pTotal) = match u.Typed {
+		case option.Some{Value: td}:
+			(true, td.K.Ps, td.K.U, store.ImportPaths(td.S), bind.Written(td.K.Ps)+1)
+		case option.None:
+			(false, bind.BuildParents([]bind.File{}), bind.NoUses(), []string{}, 1)
+		}
+		let mut localGen = slices.Repeat([]int{0}, pTotal)
+		let mut localOrd = slices.Repeat([]int{0}, pTotal)
+		let mut gen = 0
+		for fIdx, f in u.Files {
+			if f.Parsed.Failed {
+				continue
+			}
+			let ranges = match ch.Added.Get(f.Rel) {
+			case option.Some{Value: rs}:
+				rs
+			case option.None:
+				continue
+			}
+			let t = f.Parsed.Tree
+			let fi = g.FileIndexes[uIdx][fIdx]
+			let mut isDef = slices.Repeat([]bool{false}, syntax.NumNodes(t))
+			if !hasTyped && syntax.NumNodes(t) > localGen.Len() {
+				localGen = slices.Repeat([]int{0}, syntax.NumNodes(t))
+				localOrd = slices.Repeat([]int{0}, syntax.NumNodes(t))
+			}
+			for r in ranges {
+				let mut nodes = []dense.ID[syntax.Node]{}
+				for dr in fi.Decls {
+					let found = nodesWithinRange(f.Parsed, fi, syntax.NodeAt(t, int(dr.Node)), r)
+					for n in found {
+						nodes = nodes.Append(n)
+					}
+				}
+				if nodes.Len() == 0 {
+					continue
+				}
+				let firstOff = syntax.NodePos(f.Parsed, nodes[0])
+				let firstEnd = syntax.NodeEnd(f.Parsed, nodes[0])
+				let lastEnd = syntax.NodeEnd(f.Parsed, nodes[nodes.Len()-1])
+				let firstLine = syntax.PositionOf(fi.Lines, firstOff).Line
+				let lastLine = syntax.PositionOf(fi.Lines, if lastEnd > firstOff { lastEnd - 1 } else { lastEnd }).Line
+				if lastLine-firstLine+1 < scatteredLines {
+					continue
+				}
+				let sh = ShapeOfNodesScoped(f.Parsed, hasTyped, fIdx, uses, ps, uPath, impPaths, []bool{}, true, nodes, &localGen, &localOrd, &gen, &isDef)
+				let h = hunkRec{
+					rel:     f.Rel,
+					fi:      fi,
+					pkg:     uPath,
+					off:     firstOff,
+					spanLen: firstEnd - firstOff,
+					shape:   sh,
+				}
+				let prev = match byShape.Get(sh) {
+				case option.Some{Value: xs}:
+					xs
+				case option.None:
+					[]hunkRec{}
+				}
+				byShape[sh] = prev.Append(h)
+			}
+		}
+	}
+	for _, grp in byShape {
+		let mut pkgs = []string{}
+		for h in grp {
+			pkgs = pkgs.Append(h.pkg)
+		}
+		pkgs = compactSortedStrings(pkgs)
+		if pkgs.Len() < scatteredMin {
+			continue
+		}
+		let msg = "this change adds the same code in \(pkgs.Len()) packages: \(strings.Join(pkgs, ", "))"
+		for h in grp {
+			*out = (*out).Append(shapeFinding("scattered-edit", sev, h.rel, h.fi, h.off, h.spanLen, msg, []Related{}))
+		}
+	}
+}
+
+test ChangeParsingAndChangeRules {
+	let diff = "+++ b/a.ergo\n@@ -1,0 +3,3 @@\n+line\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-gone\n"
+	let added = ParseDiff(diff)
+	let bRanges = match added.Get("b/a.ergo") {
+	case option.Some{Value: rs}:
+		rs
+	case option.None:
+		[]LineRange{}
+	}
+	assert bRanges.Len() == 1 && bRanges[0].From == 3 && bRanges[0].To == 5
+	assert added.Get("/dev/null") == option.None
+
+	let ns = ParseNumstat("4\t1\tp0/a.ergo\n-\t-\timg.png\n")
+	assert ns.Len() == 2 && ns[0].Added == 4 && ns[0].Deleted == 1 && ns[1].Added == 0
+
+	let (subjs, commits) = ParseLog("\x00first\np0/a.ergo\np1/a.ergo\n\x00second\np0/a.ergo\np1/a.ergo\n")
+	assert subjs.Len() == 2 && subjs[0] == "first" && commits.Len() == 2
+	let co = CoChanges(commits)
+	assert co.Len() == 1 && co[0].A == "p0/a.ergo" && co[0].B == "p1/a.ergo" && co[0].Count == 2
+
+	let cs = BuildChangeSet("HEAD", "2\t0\tp0/a.ergo\n", "\x00edit\np0/a.ergo\n", "\x00edit\np0/a.ergo\np1/a.ergo\n", "main", "", "", []FileChange{})
+	let j = FormatChangeSetJSON(cs)
+	assert strings.Contains(j, "\"purpose\":\"branch main; edit\"") && strings.Contains(j, "\"packages\":[\"p0\"]")
+}

@@ -7,9 +7,10 @@ import (
 	"testing"
 
 	format "ergo.local/prototype/internal/hostsyntax"
-	"ergo.local/prototype/internal/sketch/check"
+	"ergo.local/prototype/internal/lintpacks"
 	"ergo.local/prototype/internal/sketch/eval"
-	"ergo.local/prototype/internal/sketch/lint"
+	"ergo.local/prototype/internal/sketch/syntax"
+	"ergo.local/prototype/internal/sketchfront"
 )
 
 // etaRecv is how an eta case's receiver a is bound, and what writes it
@@ -42,10 +43,7 @@ func (r etaRecv) fixed() bool { return r == etaParam || r == etaLet }
 // cv-fix-literal-own-recv, cv-fix-refused-resource (check),
 // cv-fix-not-safe (lint).
 func TestFixEtaMethodValueProperty(t *testing.T) {
-	conf, err := lint.Builtin().Configure(lint.Config{Version: lint.ConfigVersion}, []string{lint.Strict})
-	if err != nil {
-		t.Fatal(err)
-	}
+	opts := lintpacks.RunOptions{Presets: []string{lintpacks.Strict}, BuiltinsOnly: true}
 	const key = "/p/main.ergo"
 	seeds := []uint64{}
 	if *fixSeed != 0 {
@@ -117,11 +115,24 @@ func TestFixEtaMethodValueProperty(t *testing.T) {
 		if out, err := format.Source(src); err != nil || out != src {
 			fail("the generator's source is not formatted (%v):\n%s", err, out)
 		}
-		printed := func(text string) string {
+		printed := func(text string, wantEta int) string {
 			t.Helper()
-			pkg, diags := check.CheckSource(text)
-			if len(diags) > 0 {
-				fail("does not check: %v\n%s", diags, text)
+			a := sketchfront.Check(text)
+			pkg := a.Root().Package
+			if len(a.Diagnostics) > 0 || len(a.Checked()) == 0 || pkg == nil {
+				fail("does not check: %v\n%s", a.Diagnostics, text)
+			}
+			gotEta := 0
+			for _, f := range a.Root().Files {
+				syntax.Inspect(f.Syntax, func(n syntax.Node) bool {
+					if fl, ok := n.(*syntax.FuncLit); ok && pkg.Info.EtaMethodValue(fl) != nil {
+						gotEta++
+					}
+					return true
+				})
+			}
+			if gotEta != wantEta {
+				fail("check.Info.EtaMethodValue found %d literals, want %d\n%s", gotEta, wantEta, text)
 			}
 			out, err := eval.RunMain(pkg, eval.DefaultBudget(), eval.Process{})
 			if err != nil {
@@ -129,10 +140,10 @@ func TestFixEtaMethodValueProperty(t *testing.T) {
 			}
 			return out.Stdout
 		}
-		if got := printed(src); got != line {
+		if got := printed(src, fixes); got != line {
 			fail("before the fix the evaluator prints %q, the model %q", got, line)
 		}
-		chk, lintr := Source(key), LintSource(key, conf)
+		chk, lintr := Source(key), LintSource(key, opts)
 		res, err := RunLint(map[string]string{key: src}, chk, lintr)
 		if err != nil {
 			fail("fix --lint: %v", err)
@@ -149,7 +160,7 @@ func TestFixEtaMethodValueProperty(t *testing.T) {
 		if got := strings.Count(fixed, "a.Add\n") + strings.Count(fixed, "a.Add,"); got != fixes {
 			fail("the fixed program holds %d method values a.Add, want %d\n%s", got, fixes, fixed)
 		}
-		if got := printed(fixed); got != line {
+		if got := printed(fixed, 0); got != line {
 			fail("after the fix the evaluator prints %q, the model %q\n%s", got, line, fixed)
 		}
 		again, err := RunLint(res.Texts, chk, lintr)

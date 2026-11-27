@@ -1,16 +1,29 @@
 package fix_test
 
 import (
+	"context"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"ergo.local/prototype/internal/linked/compiler"
 	"ergo.local/prototype/internal/sketch/fix"
-	"ergo.local/prototype/internal/sketch/lint"
 	"ergo.local/prototype/internal/sketchfront"
 )
+
+func testNormalizeErgoFileName(t *testing.T, base, style string) (string, bool) {
+	t.Helper()
+	raw, err := compiler.LintNormalizeErgoFileName(context.Background(), base, style)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.HasPrefix(raw, "1 ") {
+		return strings.TrimSuffix(strings.TrimPrefix(raw, "1 "), "\n"), true
+	}
+	return base, false
+}
 
 func writeFixModFile(t *testing.T, root, rel, content string) string {
 	t.Helper()
@@ -51,7 +64,7 @@ func assertModuleChecksClean(t *testing.T, root string) {
 // Mutants: file-name-case-fix-overwrites-collision,
 // file-name-case-fix-overwrites-existing-target, file-name-case-fix-writes-on-check.
 func TestFixFileNameCaseProperty(t *testing.T) {
-	styles := []string{lint.CaseSnake, lint.CaseKebab, lint.CaseCamel, lint.CasePascal, lint.CaseFlat}
+	styles := []string{"snake_case", "kebab-case", "camelCase", "PascalCase", "flatcase"}
 	wordPairs := [][2]string{
 		{"HTTP", "Client"},
 		{"JSON", "Parser"},
@@ -71,7 +84,7 @@ func TestFixFileNameCaseProperty(t *testing.T) {
 		pair := wordPairs[r.IntN(len(wordPairs))]
 		suf := suffixes[r.IntN(len(suffixes))]
 		origName := pair[0] + pair[1] + "Item" + suf + ".ergo"
-		wantName, ok := lint.NormalizeErgoFileName(origName, style)
+		wantName, ok := testNormalizeErgoFileName(t, origName, style)
 		if !ok {
 			t.Fatalf("seed %d: NormalizeErgoFileName(%q) failed", seed, origName)
 		}
@@ -90,11 +103,11 @@ func TestFixFileNameCaseProperty(t *testing.T) {
 		writeFixModFile(t, root, "pkg/"+suppressedName, "// ergo-lint-disable-next-line file-name-case -- keep legacy name\nfunc KeptFn() int { 1 }\n")
 
 		// Two non-conforming files that collide onto the same normalized target must BOTH be skipped.
-		colTarget, _ := lint.NormalizeErgoFileName("DupWord.ergo", style)
+		colTarget, _ := testNormalizeErgoFileName(t, "DupWord.ergo", style)
 		if colTarget != "DupWord.ergo" {
 			writeFixModFile(t, root, "pkg/DupWord.ergo", "func DupA() int { 1 }\n")
 			altCol := "dup_word.ergo"
-			if style == lint.CaseSnake {
+			if style == "snake_case" {
 				altCol = "dup-word.ergo"
 			}
 			writeFixModFile(t, root, "pkg/"+altCol, "func DupB() int { 2 }\n")
@@ -102,7 +115,7 @@ func TestFixFileNameCaseProperty(t *testing.T) {
 
 		// Pre-existing directory or non-regular entry at a target filename must block rename.
 		diskBlockOrig := "DiskBlock.ergo"
-		diskBlockWant, _ := lint.NormalizeErgoFileName(diskBlockOrig, style)
+		diskBlockWant, _ := testNormalizeErgoFileName(t, diskBlockOrig, style)
 		if diskBlockWant != diskBlockOrig {
 			writeFixModFile(t, root, "other/"+diskBlockOrig, "func BlockFn() int { 1 }\n")
 			if err := os.MkdirAll(filepath.Join(root, "other", diskBlockWant), 0o755); err != nil {

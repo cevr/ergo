@@ -1004,7 +1004,7 @@ func typeMentionsForeignError(s store.Store, td expr.Pkg, t dense.ID[store.TKey]
 			let idx = store.ArgOf(s, cur)
 			if idx >= 0 && idx < td.Foreign.Len() {
 				let fr = td.Foreign[idx]
-				if fr.Name == "error" && (fr.Path == "universe" || fr.Path == "builtin" || fr.Path == "") {
+				if (fr.Name == "error" || (fr.Qual == "go" && fr.Name == "Error")) && (fr.Path == "universe" || fr.Path == "builtin" || fr.Path == "go" || fr.Path == "") {
 					return true
 				}
 			}
@@ -3989,6 +3989,21 @@ func RunSemanticRules(conf Configuration, inp Input, g ProgramGraph, out mut []F
 	match RuleIndex("silent-catch") {
 	case option.Some{Value: idx}:
 		CheckSilentCatch(inp, g, conf.Severities[idx], out)
+	case option.None:
+	}
+	match RuleIndex("eta-method-value") {
+	case option.Some{Value: idx}:
+		CheckEtaMethodValue(inp, g, conf.Severities[idx], out)
+	case option.None:
+	}
+	match RuleIndex("race-for-timeout") {
+	case option.Some{Value: idx}:
+		CheckRaceForTimeout(inp, g, conf.Severities[idx], out)
+	case option.None:
+	}
+	match RuleIndex("unbounded-collect") {
+	case option.Some{Value: idx}:
+		CheckUnboundedCollect(inp, g, conf.Severities[idx], out)
 	case option.None:
 	}
 }

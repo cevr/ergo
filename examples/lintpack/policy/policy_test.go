@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	sketchlint "ergo.local/prototype/internal/sketch/lint"
+	"ergo.local/prototype/internal/lintpacks"
 	"ergo.local/prototype/internal/sketchfront"
 	"ergo.local/prototype/lint"
 )
@@ -55,7 +55,7 @@ func TestFixturesInProcess(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want, err := sketchlint.ParseExpectation(data)
+			want, err := lintpacks.ParseExpectation(data)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -85,7 +85,7 @@ func TestForbiddenFailureReadsOperatorRows(t *testing.T) {
 
 // runInProcess lints source under the configuration at config, with every
 // selected pack evaluated in process.
-func runInProcess(t *testing.T, source, config string) sketchlint.Expectation {
+func runInProcess(t *testing.T, source, config string) lintpacks.Expectation {
 	t.Helper()
 	data, err := os.ReadFile(config)
 	if err != nil {
@@ -96,31 +96,25 @@ func runInProcess(t *testing.T, source, config string) sketchlint.Expectation {
 
 // runConfig lints source under the configuration document data, whose
 // directory is dir.
-func runConfig(t *testing.T, source string, data []byte, dir string) sketchlint.Expectation {
+func runConfig(t *testing.T, source string, data []byte, dir string) lintpacks.Expectation {
 	t.Helper()
 	text, err := os.ReadFile(source)
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, err := sketchlint.ParseConfig(data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	doc.Dir = dir
-	packs, err := sketchlint.LoadPacks(&doc, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	conf, err := sketchlint.Builtin().ConfigureWith(doc, nil, packs)
-	if err != nil {
-		t.Fatal(err)
-	}
-	conf.UsePackRunner(func(_ context.Context, c *lint.Configuration, _ string, snapshot *lint.Snapshot, _ lint.RunOptions) (lint.Report, error) {
-		return lint.Evaluate(Pack, c, snapshot)
-	})
-	in := sketchlint.InputOf(sketchfront.Check(string(text)))
+	in := lintpacks.InputOf(sketchfront.Check(string(text)))
 	if !in.Checked {
 		t.Fatalf("%s does not check", source)
 	}
-	return sketchlint.ExpectationOf(conf.Run(in))
+	res, _, err := lintpacks.Run(context.Background(), in, lintpacks.RunOptions{
+		ConfigJSON: data,
+		ConfigDir:  dir,
+		Runner: func(_ context.Context, c *lint.Configuration, _ string, snapshot *lint.Snapshot, _ lint.RunOptions) (lint.Report, error) {
+			return lint.Evaluate(Pack, c, snapshot)
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return lintpacks.ExpectationOf(res)
 }

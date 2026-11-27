@@ -1,3 +1,4 @@
+import json
 import option
 
 // RuleMeta describes a single built-in lint rule.
@@ -63,6 +64,69 @@ func PrecisionOf(rule string) (int, bool) {
 	(0, false)
 }
 
+// PrecisionSampleOf returns the published read sample description for a rule when available.
+func PrecisionSampleOf(rule string) string {
+	let src = "first committed version of each examples/ program (77 of 100 check), read at 1f3454ed9"
+	if rule == "banned-words" {
+		return "2 of 6 true, \(src)"
+	}
+	if rule == "cognitive-complexity" {
+		return "9 of 14 true, \(src)"
+	}
+	if rule == "cyclomatic-complexity" {
+		return "1 of 4 true, \(src)"
+	}
+	if rule == "halstead-difficulty" {
+		return "0 of 1 true, \(src)"
+	}
+	if rule == "known-value-widening" {
+		return "5 of 5 true, \(src)"
+	}
+	if rule == "silent-catch" {
+		return "7 of 43 true, \(src)"
+	}
+	if rule == "unbounded-collect" {
+		return "0 of 1 true, \(src)"
+	}
+	""
+}
+
+// InspectBuiltinRulesJSON encodes built-in rule metadata and effective severities matching sdk.RuleInfo JSON.
+func InspectBuiltinRulesJSON(conf Configuration) string {
+	let t = json.NewText()
+	t.BeginList(allRulesList.Len())
+	for i, r in allRulesList {
+		let mut fc = 7
+		if r.HasPrecision {
+			fc += 2
+		}
+		t.BeginObject(fc)
+		t.Key("rule")
+		t.String(r.Name)
+		t.Key("builtin")
+		t.Bool(true)
+		t.Key("code")
+		t.String(r.Code)
+		t.Key("description")
+		t.String(r.Doc)
+		t.Key("instead")
+		t.String(r.Instead)
+		t.Key("defaultSeverity")
+		t.String(SeverityName(r.Default))
+		t.Key("severity")
+		t.String(SeverityName(conf.Severities[i]))
+		if r.HasPrecision {
+			t.Key("precision")
+			t.Float(float64(r.Precision) / 100.0)
+			t.Key("sample")
+			t.String(PrecisionSampleOf(r.Name))
+		}
+		t.EndObject()
+	}
+	t.EndList()
+	t.Written()
+}
+
 // BuiltinRules returns all 71 built-in rules ordered by rule name.
 func BuiltinRules() []RuleMeta {
 	[]RuleMeta{
@@ -112,7 +176,7 @@ func BuiltinRules() []RuleMeta {
 		ruleDef("parameter-clump", "L139", SeverityWarning, "name the group as a record and pass it, or pass the record that already holds these fields", false, false),
 		ruleDef("production-uses-test-support", "L168", SeverityHint, "move the fixture use into a test or law, or pass a capability provider bound at entry", false, true),
 		ruleDef("quadratic-scan", "L146", SeverityHint, "build a map (or a set) from the collection once, before the loop, and look each value up in it", false, false),
-		ruleDef("race-for-timeout", "L106", SeverityHint, "write timeout.After(d, block) and catch timeout.Expired with the fallback", false, false),
+		ruleDef("race-for-timeout", "L106", SeverityHint, "write timeout.After(d, block) and catch timeout.Expired with the fallback", true, false),
 		ruleDef("repeated-case", "L154", SeverityHint, "delete the repeat, or assert the case it was meant to be", false, false),
 		ruleDef("repeated-guard", "L129", SeverityWarning, "declare a refined type (type T base where …) for the values the guard accepts, and take it as the parameter's type", false, false),
 		ruleDef("repeated-pure-call", "L127", SeverityWarning, "bind the first call's value with let and read the name", false, false),
@@ -170,6 +234,16 @@ func RuleByName(name string) (RuleMeta, bool) {
 // IsReservedRuleName reports whether name is reserved for runner or suppression diagnostics.
 func IsReservedRuleName(name string) bool {
 	name == "lint-runner" || name == "invalid-suppression"
+}
+
+// IsSafeFixRule reports whether name is a built-in rule whose automatic fixes are safe to apply.
+func IsSafeFixRule(name string) bool {
+	match RuleIndex(name) {
+	case option.Some{Value: i}:
+		allRulesList[i].SafeFix
+	case option.None:
+		false
+	}
 }
 
 let builtinPresetMap = Map[string, []string]{

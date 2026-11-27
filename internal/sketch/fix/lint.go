@@ -2,21 +2,23 @@ package fix
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"ergo.local/prototype/internal/linked/compiler"
+	"ergo.local/prototype/internal/lintpacks"
 	"ergo.local/prototype/internal/report"
 	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/lint"
 	"ergo.local/prototype/internal/sketch/syntax"
 	"ergo.local/prototype/internal/sketchfront"
 )
 
 // Linter lints the program texts and returns the findings `ergo fix
-// --lint` applies (lint.Configuration.Fixable), each with its Fix, in the
+// --lint` applies (rules with safe auto-fixes), each with its Fix, in the
 // file with the key File.
 type Linter func(texts map[string]string) ([]Diagnostic, error)
 
@@ -198,8 +200,8 @@ func applyLint(texts map[string]string, ds []Diagnostic) (map[string]string, []L
 }
 
 // LintOf is the Linter of the program at path, a source file or a package
-// folder, as Load reads it, under the configuration conf.
-func LintOf(path string, conf *lint.Configuration) (Linter, error) {
+// folder, as Load reads it, under opts.
+func LintOf(path string, opts lintpacks.RunOptions) (Linter, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
@@ -209,7 +211,7 @@ func LintOf(path string, conf *lint.Configuration) (Linter, error) {
 		return nil, err
 	}
 	if !info.IsDir() {
-		return LintSource(abs, conf), nil
+		return LintSource(abs, opts), nil
 	}
 	return func(texts map[string]string) ([]Diagnostic, error) {
 		a, err := sketchfront.CheckDirOptions(abs, texts, check.Options{})
@@ -217,37 +219,46 @@ func LintOf(path string, conf *lint.Configuration) (Linter, error) {
 			return nil, err
 		}
 		paths := a.SourcePaths()
-		return fixable(conf, a, func(rel string) string {
+		return fixable(opts, a, func(rel string) string {
 			if p, ok := paths[rel]; ok {
 				return p
 			}
 			return rel
-		}), nil
+		})
 	}, nil
 }
 
 // LintSource is the Linter of a program of one source text, keyed by key
 // (Source's).
-func LintSource(key string, conf *lint.Configuration) Linter {
+func LintSource(key string, opts lintpacks.RunOptions) Linter {
 	return func(texts map[string]string) ([]Diagnostic, error) {
 		text, ok := texts[key]
 		if !ok {
 			return nil, fmt.Errorf("fix: no text for %s", key)
 		}
-		return fixable(conf, sketchfront.Check(text), func(string) string { return key }), nil
+		return fixable(opts, sketchfront.Check(text), func(string) string { return key })
 	}
 }
 
-// fixable lints the analysis and keeps the findings the run applies.
-func fixable(conf *lint.Configuration, a sketchfront.Analysis, key func(rel string) string) []Diagnostic {
+// fixable lints the analysis and keeps the findings with safe auto-fixes.
+func fixable(opts lintpacks.RunOptions, a sketchfront.Analysis, key func(rel string) string) ([]Diagnostic, error) {
+	opts.BuiltinsOnly = true
+	res, _, err := lintpacks.Run(context.Background(), lintpacks.InputOf(a), opts)
+	if err != nil {
+		return nil, err
+	}
 	var out []Diagnostic
-	for _, f := range conf.Run(lint.InputOf(a)).Findings {
-		if conf.Fixable(f) {
+	for _, f := range res.Findings {
+		safe, serr := compiler.LintIsSafeFixRule(context.Background(), f.Rule)
+		if serr != nil {
+			return nil, serr
+		}
+		if f.Fix != nil && safe {
 			out = append(out, Diagnostic{File: key(f.File), Diagnostic: report.Diagnostic{
 				Code: f.Code, Message: f.Message, Fix: f.Fix,
 				Span: report.Span{Offset: f.Offset, Length: f.Length, Line: f.Line, Column: f.Column},
 			}})
 		}
 	}
-	return out
+	return out, nil
 }

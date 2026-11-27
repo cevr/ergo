@@ -219,6 +219,11 @@ func Resources(s store.Store, k expr.Pkg, deps Map[string, Map[string, bool]]) M
 	resourcesWith(s, k, infos, names, deps, true)
 }
 
+// HoldsResource reports whether t holds a resource using precomputed Resources maps.
+func HoldsResource(s store.Store, k expr.Pkg, deps Map[string, Map[string, bool]], res Map[string, bool], t dense.ID[store.TKey]) bool {
+	holdsAcross(s, k, res, deps, t)
+}
+
 // NoneHeld is Unused's held for a caller with no typer: every let is
 // reported.
 func NoneHeld(_ dense.ID[store.PNode]) bool { false }

@@ -13,7 +13,7 @@ import (
 // TestLintRulesReadNoSpelling holds lint to checked facts (plan LINT0;
 // docs/specs/custom-lint.md: "a rule must not reconstruct import aliases,
 // lexical shadowing or effect contracts from identifier spelling"). It
-// parses every non-test Go file of internal/sketch/lint and fails on:
+// parses every non-test Go file of internal/lintpacks and fails on:
 //
 //   - anywhere: a comparison (==, !=, a switch case, or a strings test such
 //     as HasPrefix or EqualFold) of a spelling, a .Name, .Text, .Src,
@@ -28,7 +28,7 @@ import (
 // Calls, Patterns, a type's identity), so a same-spelled local, an alias or
 // a type of another package cannot satisfy it.
 func TestLintRulesReadNoSpelling(t *testing.T) {
-	dir := filepath.Join("..", "sketch", "lint")
+	dir := filepath.Join("..", "lintpacks")
 	names, err := filepath.Glob(filepath.Join(dir, "*.go"))
 	if err != nil || len(names) == 0 {
 		t.Fatalf("no lint sources under %s: %v", dir, err)

@@ -1,6 +1,8 @@
 package fix
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,10 +11,37 @@ import (
 
 	"ergo.local/prototype/internal/genmark"
 	"ergo.local/prototype/internal/hostsyntax"
-	"ergo.local/prototype/internal/sketch/lint"
+	"ergo.local/prototype/internal/linked/compiler"
 	"ergo.local/prototype/internal/sketch/syntax"
 	"ergo.local/prototype/internal/sketchfront"
 )
+
+type bannedComment struct {
+	Group     int    `json:"group"`
+	Pos       int    `json:"pos"`
+	End       int    `json:"end"`
+	From      int    `json:"from"`
+	To        int    `json:"to"`
+	Text      string `json:"text"`
+	Decl      string `json:"decl"`
+	Position  string `json:"position"`
+	GroupText string `json:"groupText"`
+}
+
+func bannedComments(src string) ([]bannedComment, error) {
+	raw, err := compiler.LintBannedCommentsJSON(context.Background(), src)
+	if err != nil {
+		return nil, err
+	}
+	if !strings.HasPrefix(raw, "ok\n") {
+		return nil, fmt.Errorf("%s", strings.TrimSpace(strings.TrimPrefix(raw, "bad ")))
+	}
+	var out []bannedComment
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(raw, "ok\n")), &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
 
 // Removed is one comment group the comment pass took out of a file: where
 // it stood in the file as it was read, and its text. It is a row of the
@@ -26,7 +55,7 @@ type Removed struct {
 }
 
 // Comments takes out of src every comment the no-comments rule refuses
-// (lint.BannedComments); name is the file's path, for the rows it
+// (compiler.LintBannedCommentsJSON); name is the file's path, for the rows it
 // returns and the errors it names. A src the formatter
 // leaves as it is comes out formatted, so the removal leaves a formatter
 // fixpoint. The result has src's tokens (syntax.TokenText), so it checks
@@ -37,17 +66,16 @@ func Comments(src, name string) (string, []Removed, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	banned := lint.BannedComments(f)
+	banned, err := bannedComments(src)
+	if err != nil {
+		return "", nil, fmt.Errorf("%s: %w", name, err)
+	}
 	if len(banned) == 0 {
 		return src, nil, nil
 	}
 	removed := make([]Removed, 0, len(banned))
 	for _, b := range banned {
-		text := make([]string, 0, len(b.Group.List))
-		for _, c := range b.Group.List {
-			text = append(text, c.Text)
-		}
-		removed = append(removed, Removed{File: name, Line: f.Line(b.Group.Pos()), Decl: b.Decl, Position: b.Position, Text: strings.Join(text, "\n")})
+		removed = append(removed, Removed{File: name, Line: f.Line(syntax.Pos(b.Pos)), Decl: b.Decl, Position: b.Position, Text: b.GroupText})
 	}
 	out := src
 	for round := 0; len(banned) > 0; round++ {
@@ -55,11 +83,12 @@ func Comments(src, name string) (string, []Removed, error) {
 			return "", nil, fmt.Errorf("%s: the comment removal reaches no fixed point", name)
 		}
 		out = applyRemovals(out, banned)
-		g, err := syntax.Parse(out)
-		if err != nil {
+		if _, err := syntax.Parse(out); err != nil {
 			return "", nil, fmt.Errorf("%s: the comment removal does not parse: %w", name, err)
 		}
-		banned = lint.BannedComments(g)
+		if banned, err = bannedComments(out); err != nil {
+			return "", nil, fmt.Errorf("%s: %w", name, err)
+		}
 	}
 	if formatted, err := hostsyntax.Source(src); err == nil && formatted == src {
 		if out, err = hostsyntax.Source(out); err != nil {
@@ -75,7 +104,7 @@ func Comments(src, name string) (string, []Removed, error) {
 // applyRemovals applies the edits in source order. Two removals of whole
 // lines that share a blank line merge; any other edit that overlaps an
 // earlier one waits for the next round.
-func applyRemovals(src string, banned []lint.Banned) string {
+func applyRemovals(src string, banned []bannedComment) string {
 	var b strings.Builder
 	at := 0
 	for i := 0; i < len(banned); i++ {

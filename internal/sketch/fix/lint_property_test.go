@@ -1,14 +1,15 @@
 package fix
 
 import (
+	"context"
 	"fmt"
 	"math/rand/v2"
 	"strings"
 	"testing"
 
 	format "ergo.local/prototype/internal/hostsyntax"
+	"ergo.local/prototype/internal/lintpacks"
 	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/lint"
 	"ergo.local/prototype/internal/sketchfront"
 )
 
@@ -46,10 +47,7 @@ func raceBody(r *rand.Rand, indent, inner string) string {
 // finding of another rule; a second fix changes nothing; and the
 // formatter keeps the text (EX1's properties, with --lint).
 func TestFixLintProperty(t *testing.T) {
-	conf, err := lint.Builtin().Configure(lint.Config{Version: lint.ConfigVersion}, []string{lint.Justifiers})
-	if err != nil {
-		t.Fatal(err)
-	}
+	opts := lintpacks.RunOptions{Presets: []string{lintpacks.Justifiers}, BuiltinsOnly: true}
 	const key = "/p/main.ergo"
 	seeds := []uint64{}
 	if *fixSeed != 0 {
@@ -113,7 +111,7 @@ func TestFixLintProperty(t *testing.T) {
 		if out, err := format.Source(src); err != nil || out != src {
 			fail("the generator's source is not formatted (%v):\n%s", err, out)
 		}
-		chk, lintr := Source(key), LintSource(key, conf)
+		chk, lintr := Source(key), LintSource(key, opts)
 		res, err := RunLint(map[string]string{key: src}, chk, lintr)
 		if refused {
 			if err == nil {
@@ -137,7 +135,11 @@ func TestFixLintProperty(t *testing.T) {
 		if left, err := lintr(res.Texts); err != nil || len(left) > 0 {
 			fail("lint after fix --lint still has fixable findings (%v): %v\n%s", err, left, fixed)
 		}
-		for _, f := range conf.Run(lint.InputOf(sketchfront.Check(fixed))).Findings {
+		res2, _, err := lintpacks.Run(context.Background(), lintpacks.InputOf(sketchfront.Check(fixed)), opts)
+		if err != nil {
+			fail("lint after fix --lint failed: %v", err)
+		}
+		for _, f := range res2.Findings {
 			if f.Rule != "race-for-timeout" {
 				fail("lint after fix --lint reports %s at line %d: %s\n%s", f.Rule, f.Line, f.Message, fixed)
 			}

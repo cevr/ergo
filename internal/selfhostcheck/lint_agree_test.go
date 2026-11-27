@@ -12,8 +12,7 @@ import (
 	"testing"
 
 	linked "ergo.local/prototype/internal/linked/compiler"
-	"ergo.local/prototype/internal/sketch/lint"
-	"ergo.local/prototype/internal/sketch/syntax"
+	"ergo.local/prototype/internal/lintpacks"
 	"ergo.local/prototype/internal/sketchfront"
 	"ergo.local/prototype/internal/testwait"
 )
@@ -130,71 +129,70 @@ func buildParityConfigJSON(extraRules map[string]any) string {
 	return string(b)
 }
 
-func goConfigured(t *testing.T, configJSON string, presets []string, configDir string) *lint.Configuration {
-	t.Helper()
-	doc := lint.DefaultConfig()
-	if configJSON != "" {
-		var err error
-		doc, err = lint.ParseConfig([]byte(configJSON))
-		if err != nil {
-			t.Fatalf("go ParseConfig(%s): %v", configJSON, err)
-		}
-	}
-	doc.Dir = configDir
-	conf, err := lint.Builtin().Configure(doc, presets)
-	if err != nil {
-		t.Fatalf("go Configure: %v", err)
-	}
-	return conf
-}
-
 func runLinkedSourcesLint(
 	t *testing.T,
 	ctx context.Context,
 	configJSON string,
 	presets []string,
 	closed bool,
-	in lint.Input,
+	as []sketchfront.Analysis,
 	glossaries map[string]string,
 ) ergoLintResult {
 	t.Helper()
 	var pkgMeta, pkgExt, pkgForeign []string
 	var filePkgIdx []int
 	var fileRels, fileSrcs []string
-	for pi, u := range in.Units {
-		flag := ""
-		if u.Dependency {
-			flag = "dep"
-		} else if u.Package != nil && u.Package.Entry() != nil {
-			flag = "entry"
+	var units []lintpacks.Unit
+	checked := true
+	seenUnit := map[string]bool{}
+	pi := 0
+	for _, a := range as {
+		in := lintpacks.InputOf(a)
+		if !in.Checked {
+			checked = false
 		}
-		dir := ""
-		if len(u.Files) > 0 {
-			dir = filepath.ToSlash(filepath.Dir(u.Files[0].Rel))
-		}
-		name := ""
-		if u.Package != nil {
-			name = u.Package.Name
-		}
-		pkgMeta = append(pkgMeta, u.Module, u.Path, dir, name, flag)
-		var extText, foreignText string
-		if u.Package != nil {
-			_, extLines := goKinds(u.Package)
-			_, foreignLines := goTypes(u.Package)
-			extText = strings.Join(extLines, "\n")
-			foreignText = strings.Join(foreignLines, "\n")
-		}
-		pkgExt = append(pkgExt, extText)
-		pkgForeign = append(pkgForeign, foreignText)
-		for _, f := range u.Files {
-			filePkgIdx = append(filePkgIdx, pi)
-			fileRels = append(fileRels, f.Rel)
-			src := ""
-			if f.Syntax != nil {
-				src = f.Syntax.Src
+		for _, u := range in.Units {
+			key := u.Module + "\x00" + u.Path
+			if seenUnit[key] {
+				continue
 			}
-			fileSrcs = append(fileSrcs, src)
+			seenUnit[key] = true
+			if len(u.Files) == 0 {
+				continue
+			}
+			units = append(units, u)
+			flag := ""
+			if u.Dependency {
+				flag = "dep"
+			} else if u.Package != nil && u.Package.Entry() != nil {
+				flag = "entry"
+			}
+			dir := filepath.ToSlash(filepath.Dir(u.Files[0].Rel))
+			name := ""
+			if u.Package != nil {
+				name = u.Package.Name
+			}
+			pkgMeta = append(pkgMeta, u.Module, u.Path, dir, name, flag)
+			var extText, foreignText string
+			if u.Package != nil {
+				extText, foreignText = lintpacks.PackageTables(u.Package)
+			}
+			pkgExt = append(pkgExt, extText)
+			pkgForeign = append(pkgForeign, foreignText)
+			for _, f := range u.Files {
+				filePkgIdx = append(filePkgIdx, pi)
+				fileRels = append(fileRels, f.Rel)
+				src := f.Src
+				if src == "" && f.Syntax != nil {
+					src = f.Syntax.Src
+				}
+				fileSrcs = append(fileSrcs, src)
+			}
+			pi++
 		}
+	}
+	if checked {
+		lintpacks.AppendStdDepUnits(units, &pkgMeta, &pkgExt, &pkgForeign, &filePkgIdx, &fileRels, &fileSrcs)
 	}
 	var gPairs []string
 	for k, v := range glossaries {
@@ -205,7 +203,7 @@ func runLinkedSourcesLint(
 		configJSON,
 		presets,
 		closed,
-		in.Checked,
+		checked,
 		pkgMeta,
 		pkgExt,
 		pkgForeign,
@@ -234,25 +232,23 @@ func runLintDumpOnAnalyses(
 	closed bool,
 	as []sketchfront.Analysis,
 	diskDirByUnit map[string]string,
-) (goFindings []lint.Finding, ergoFindings []ergoLintFinding) {
+) ergoLintResult {
 	t.Helper()
 	tmp := t.TempDir()
 	cfgPath := filepath.Join(tmp, "ergo.lint.json")
 	if err := os.WriteFile(cfgPath, []byte(configJSON), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	conf := goConfigured(t, configJSON, presets, tmp)
 
 	var manifestLines []string
-	var combinedIn lint.Input
-	combinedIn.Checked = true
+	checked := true
 	seenUnit := map[string]bool{}
 	tableIdx := 0
 
 	for _, a := range as {
-		in := lint.InputOf(a)
+		in := lintpacks.InputOf(a)
 		if !in.Checked {
-			combinedIn.Checked = false
+			checked = false
 		}
 		for _, u := range in.Units {
 			key := u.Module + "\x00" + u.Path
@@ -260,7 +256,6 @@ func runLintDumpOnAnalyses(
 				continue
 			}
 			seenUnit[key] = true
-			combinedIn.Units = append(combinedIn.Units, u)
 			flag := "-"
 			if u.Dependency {
 				flag = "dep"
@@ -299,8 +294,8 @@ func runLintDumpOnAnalyses(
 					if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
 						t.Fatal(err)
 					}
-					src := ""
-					if f.Syntax != nil {
+					src := f.Src
+					if src == "" && f.Syntax != nil {
 						src = f.Syntax.Src
 					}
 					if err := os.WriteFile(abs, []byte(src), 0o644); err != nil {
@@ -339,7 +334,7 @@ func runLintDumpOnAnalyses(
 	if closed {
 		args = append(args, "-closed")
 	}
-	if !combinedIn.Checked {
+	if !checked {
 		args = append(args, "-unchecked")
 	}
 	cmd := exec.CommandContext(ctx, bin, args...)
@@ -351,8 +346,7 @@ func runLintDumpOnAnalyses(
 	if err := json.Unmarshal(out, &res); err != nil {
 		t.Fatalf("decode lintdump JSON: %v\n%s", err, string(out))
 	}
-	goRes := conf.Run(combinedIn)
-	return goRes.Findings, res.Findings
+	return res
 }
 
 type findingKey struct {
@@ -366,12 +360,12 @@ type findingKey struct {
 	Column   int
 }
 
-func compareFindings(t *testing.T, label string, want []lint.Finding, got []ergoLintFinding) {
+func compareErgoFindings(t *testing.T, label string, want, got []ergoLintFinding) {
 	t.Helper()
-	wantSet := map[findingKey]lint.Finding{}
+	wantSet := map[findingKey]ergoLintFinding{}
 	for _, f := range want {
 		k := findingKey{
-			Code: f.Code, Rule: f.Rule, Severity: f.Severity.String(),
+			Code: f.Code, Rule: f.Rule, Severity: f.Severity,
 			File: f.File, Offset: f.Offset, Length: f.Length, Line: f.Line, Column: f.Column,
 		}
 		wantSet[k] = f
@@ -386,8 +380,7 @@ func compareFindings(t *testing.T, label string, want []lint.Finding, got []ergo
 	}
 	var missing []string
 	for k, wf := range wantSet {
-		if gf, ok := gotSet[k]; ok {
-			_ = gf
+		if _, ok := gotSet[k]; ok {
 			continue
 		}
 		missing = append(missing, fmt.Sprintf("%s (%s) %s:%d:%d [%d..%d]: %s", wf.Code, wf.Rule, wf.File, wf.Line, wf.Column, wf.Offset, wf.Offset+wf.Length, wf.Message))
@@ -416,10 +409,10 @@ func firstN(xs []string, n int) []string {
 	return xs[:n]
 }
 
-// TestCompilerLintAgrees proves 100% diagnostic, config, file-case, and suppression
-// parity between self-hosted compiler/lint and Go internal/sketch/lint across
-// planted rule fixtures and real repository packages (compiler, std, modules).
-func TestCompilerLintAgrees(t *testing.T) {
+// TestCompilerLintSelfHost exercises self-hosted compiler/lint across config
+// validation, file-name-case path normalization, planted fixtures/suppressions,
+// and parity between in-process linked compiler/lint and the compiled lintdump binary.
+func TestCompilerLintSelfHost(t *testing.T) {
 	ctx, cancel := testwait.Context(t, context.Background())
 	defer cancel()
 
@@ -450,14 +443,10 @@ func TestCompilerLintAgrees(t *testing.T) {
 			{"long-file-zero", `{"version":1,"rules":{"long-file":{"severity":"hint","options":{"maxFileLines":0}}}}`, nil, false},
 		}
 		for _, tc := range cfgCases {
-			doc, err := lint.ParseConfig([]byte(tc.json))
-			if err == nil {
-				_, err = lint.Builtin().Configure(doc, tc.presets)
-			}
 			got := must(t)(linked.LintConfigValidate(ctx, tc.json, tc.presets, nil))
 			gotErr := strings.HasPrefix(got, "bad ")
-			if gotErr != tc.wantErr || (err != nil) != tc.wantErr {
-				t.Errorf("%s: goErr=%v ergo=%q wantErr=%v", tc.name, err, got, tc.wantErr)
+			if gotErr != tc.wantErr {
+				t.Errorf("%s: ergo=%q gotErr=%v wantErr=%v", tc.name, got, gotErr, tc.wantErr)
 			}
 		}
 
@@ -465,23 +454,19 @@ func TestCompilerLintAgrees(t *testing.T) {
 			rel   string
 			style string
 			dirs  bool
+			want  string
 		}{
-			{"pkg/FileName.ergo", lint.CaseSnake, false},
-			{"pkg/fileName_test.ergo", lint.CaseSnake, false},
-			{"pkg/File_Name_law.ergo", lint.CaseKebab, true},
-			{"cmd/MyBin/MainFile.ergo", lint.CaseCamel, true},
-			{"sub/MyDir/FooBar.ergo", lint.CasePascal, true},
-			{"sub/already_snake.ergo", lint.CaseSnake, false},
+			{"pkg/FileName.ergo", "snake_case", false, "1 pkg/file_name.ergo\n"},
+			{"pkg/fileName_test.ergo", "snake_case", false, "1 pkg/file_name_test.ergo\n"},
+			{"pkg/File_Name_law.ergo", "kebab-case", true, "1 pkg/file-name_law.ergo\n"},
+			{"cmd/MyBin/MainFile.ergo", "camelCase", true, "1 cmd/myBin/mainFile.ergo\n"},
+			{"sub/MyDir/FooBar.ergo", "PascalCase", true, "1 Sub/MyDir/FooBar.ergo\n"},
+			{"sub/already_snake.ergo", "snake_case", false, "1 sub/already_snake.ergo\n"},
 		}
 		for _, tc := range pathCases {
-			wantRel, _, _, ok := lint.NormalizeRelPath(tc.rel, lint.FileNameCaseOptions{Case: tc.style, Dirs: tc.dirs})
-			wantStr := "0 " + tc.rel + "\n"
-			if ok {
-				wantStr = "1 " + wantRel + "\n"
-			}
 			gotStr := must(t)(linked.LintFileCasePath(ctx, tc.rel, tc.style, tc.dirs))
-			if gotStr != wantStr {
-				t.Errorf("fileCase(%q,%q,%v): got %q, want %q", tc.rel, tc.style, tc.dirs, gotStr, wantStr)
+			if gotStr != tc.want {
+				t.Errorf("fileCase(%q,%q,%v): got %q, want %q", tc.rel, tc.style, tc.dirs, gotStr, tc.want)
 			}
 		}
 	})
@@ -492,61 +477,9 @@ func TestCompilerLintAgrees(t *testing.T) {
 			t.Fatal(err)
 		}
 		files := map[string]string{
-			"dom/dom.ergo": `// Console writes lines.
-type Console {
-	Write(s string)
-}
-
-type Status = Active{} | Retired{}
-
-func Keep(x int) int { x }
-`,
-			"impl/impl.ergo": `import example.com/app/dom
-
-type StdConsole {} implements dom.Console
-
-func Helper(a int, b int, c int, d int, e int, f int) int {
-	let mut x = a
-	x = x
-	x
-}
-`,
-			"app/BadFile_helpers.ergo": `import example.com/app/dom
-import example.com/app/impl
-import go strings
-
-// shape comment triggers no-comments and narration
-func BadShape[T](n int) int {
-	// let skipped = 1
-	// ergo-lint-disable-next-line self-assignment -- keep
-	let mut y = n
-	y = y
-	// ergo-lint-disable-next-line unknown-rule-xyz -- bad
-	let z = impl.Helper(1, 2, 3, 4, 5, 6)
-	match n {
-	case 1:
-		return z + 10
-	case 2:
-		return z + 10
-	case _:
-		return y
-	}
-}
-
-func run(s dom.Status) int {
-	match s {
-	case dom.Active:
-		1
-	case dom.Retired:
-		0
-	}
-}
-
-test EmptyTest {
-	let v = 1
-	let _ = v
-}
-`,
+			"dom/dom.ergo": "// Writer writes lines.\ntype Writer {\n\tWrite(s string),\n}\n\ntype Status = Active{} | Retired{}\n\nfunc Keep(x int) int { x }\n",
+			"impl/impl.ergo": "import example.com/app/dom\n\ntype StdWriter {} implements dom.Writer\n\nfunc Write(_ StdWriter, _ string) {}\n\nfunc Helper(a int, b int, c int, d int, e int, f int) int {\n\tlet mut x = a\n\tx = x\n\tx\n}\n",
+			"app/BadFile_helpers.ergo": "import example.com/app/dom\nimport example.com/app/impl\nimport go strings\n\n// shape comment triggers no-comments\nfunc BadShape[T](n int) int {\n\t// impl helper\n\tlet z = impl.Helper(1, 2, 3, 4, 5, 6)\n\tlet mut y = n\n\t// ergo-lint-disable-next-line self-assignment -- keep\n\ty = y\n\tlet _ = strings.TrimSpace(\"a\")\n\t// let skipped = 1\n\tlet w = z + y\n\t// ergo-lint-disable-next-line unknown-rule-xyz -- bad\n\tmatch n {\n\tcase 1:\n\t\treturn w + 10\n\tcase 2:\n\t\treturn w + 10\n\tcase _:\n\t\treturn y\n\t}\n}\n\nfunc run(s dom.Status) int {\n\tmatch s {\n\tcase dom.Active:\n\t\t1\n\tcase dom.Retired:\n\t\t0\n\t}\n}\n\ntest EmptyTest {\n\tlet v = 1\n\tlet _ = v\n}\n",
 		}
 		for rel, content := range files {
 			full := filepath.Join(tmp, filepath.FromSlash(rel))
@@ -571,12 +504,41 @@ test EmptyTest {
 				"options":  map[string]any{"maxFileLines": 25},
 			},
 		})
+		seenRules := map[string]int{}
+		seenSups := map[string]string{}
 		for _, a := range as {
-			in := lint.InputOf(a)
-			conf := goConfigured(t, cfgJSON, nil, tmp)
-			goRes := conf.Run(in)
-			ergoRes := runLinkedSourcesLint(t, ctx, cfgJSON, nil, false, in, nil)
-			compareFindings(t, "planted:"+a.Root().Path, goRes.Findings, ergoRes.Findings)
+			res := runLinkedSourcesLint(t, ctx, cfgJSON, nil, false, []sketchfront.Analysis{a}, nil)
+			if !res.Checked {
+				t.Fatalf("%s unchecked (diags=%v)", a.Root().Path, a.Diagnostics)
+			}
+			for _, f := range res.Findings {
+				seenRules[f.Rule]++
+				if f.Rule == "" {
+					seenRules[f.Code]++
+				}
+			}
+			for _, s := range res.Suppressions {
+				seenSups[s.Rule] = s.Status
+			}
+		}
+		for _, wantRule := range []string{
+			"self-assignment",
+			"long-parameter-list",
+			"no-comments",
+			"narration-comment",
+			"commented-code",
+			"unused-type-parameter",
+			"identical-arms",
+			"vacuous-test",
+			"file-name-case",
+			"L001",
+		} {
+			if seenRules[wantRule] == 0 {
+				t.Errorf("planted fixtures missing expected rule %q; seen=%v", wantRule, seenRules)
+			}
+		}
+		if got := seenSups["self-assignment"]; got != "applied" {
+			t.Errorf("expected self-assignment suppression applied in app, got %q (%v)", got, seenSups)
 		}
 	})
 
@@ -628,30 +590,24 @@ test EmptyTest {
 					}
 				}
 			}
-			goF, ergoF := runLintDumpOnAnalyses(t, ctx, bin, parityConfig, nil, false, as, diskRoots)
-			compareFindings(t, c.name, goF, ergoF)
-			t.Logf("%s: compared %d Go findings vs %d Ergo findings cleanly", c.name, len(goF), len(ergoF))
-
-			var checkedOnly []sketchfront.Analysis
-			var uncheckedRoots []string
+			var checked []sketchfront.Analysis
 			for _, a := range as {
-				if lint.InputOf(a).Checked {
-					checkedOnly = append(checkedOnly, a)
-				} else if r := a.Root(); r.Path != "" {
-					uncheckedRoots = append(uncheckedRoots, r.Path)
+				if lintpacks.InputOf(a).Checked {
+					checked = append(checked, a)
 				}
 			}
-			if len(uncheckedRoots) > 0 && len(checkedOnly) > 0 {
-				t.Logf("%s has %d unchecked analyses (%v); also verifying %d checked analyses", c.name, len(uncheckedRoots), uncheckedRoots, len(checkedOnly))
-				goCF, ergoCF := runLintDumpOnAnalyses(t, ctx, bin, parityConfig, nil, false, checkedOnly, diskRoots)
-				compareFindings(t, c.name+"/checked", goCF, ergoCF)
-				t.Logf("%s/checked: compared %d Go findings vs %d Ergo findings cleanly", c.name, len(goCF), len(ergoCF))
+			if len(checked) == 0 {
+				t.Fatalf("%s: no checked packages in corpus", c.name)
 			}
+			linkedRes := runLinkedSourcesLint(t, ctx, parityConfig, nil, false, checked, nil)
+			dumpRes := runLintDumpOnAnalyses(t, ctx, bin, parityConfig, nil, false, checked, diskRoots)
+			compareErgoFindings(t, c.name, linkedRes.Findings, dumpRes.Findings)
+			t.Logf("%s: compared %d linked findings vs %d lintdump findings cleanly (%d/%d checked pkgs)", c.name, len(linkedRes.Findings), len(dumpRes.Findings), len(checked), len(as))
 		})
 	}
 }
 
-func BenchmarkLintSelfHostVsGo(b *testing.B) {
+func BenchmarkLintSelfHost(b *testing.B) {
 	ctx := context.Background()
 	compilerDir := filepath.Join(repoRoot(), "compiler", "lint")
 	entries, err := os.ReadDir(compilerDir)
@@ -660,7 +616,6 @@ func BenchmarkLintSelfHostVsGo(b *testing.B) {
 	}
 	var srcs []string
 	var rels []string
-	var goFiles []lint.File
 	var totalBytes int64
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".ergo") {
@@ -675,34 +630,14 @@ func BenchmarkLintSelfHostVsGo(b *testing.B) {
 		totalBytes += int64(len(src))
 		rels = append(rels, "lint/"+e.Name())
 		srcs = append(srcs, src)
-		pf, err := syntax.Parse(src)
-		if err != nil {
-			b.Fatal(err)
-		}
-		goFiles = append(goFiles, lint.File{Rel: "lint/" + e.Name(), Syntax: pf})
 	}
 	cfgJSON := buildParityConfigJSON(map[string]any{
 		"file-name-case": map[string]any{"severity": "warning", "options": map[string]any{"case": "snake_case"}},
 		"long-file":      map[string]any{"severity": "hint", "options": map[string]any{"maxFileLines": 800}},
 	})
-	doc, _ := lint.ParseConfig([]byte(cfgJSON))
-	conf, _ := lint.Builtin().Configure(doc, nil)
-	goIn := lint.Input{
-		Checked: true,
-		Units: []lint.Unit{{
-			Path: "compiler/lint", Module: "ergo.local/prototype/compiler", Files: goFiles,
-		}},
-	}
 	fileIdx := make([]int, len(rels))
 	pkgMeta := []string{"ergo.local/prototype/compiler", "compiler/lint", "lint", "lint", ""}
 
-	b.Run("Go", func(b *testing.B) {
-		b.ReportAllocs()
-		b.SetBytes(totalBytes)
-		for i := 0; i < b.N; i++ {
-			_ = conf.Run(goIn)
-		}
-	})
 	b.Run("SelfHost", func(b *testing.B) {
 		b.ReportAllocs()
 		b.SetBytes(totalBytes)

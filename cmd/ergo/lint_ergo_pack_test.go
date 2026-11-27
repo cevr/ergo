@@ -14,7 +14,7 @@ import (
 	"testing"
 
 	"ergo.local/prototype/examples/lintpack/policy"
-	sketchlint "ergo.local/prototype/internal/sketch/lint"
+	"ergo.local/prototype/internal/lintpacks"
 	"ergo.local/prototype/internal/sketchfront"
 	"ergo.local/prototype/lint"
 )
@@ -101,7 +101,7 @@ func TestErgoPackAgreesWithGoPack(t *testing.T) {
 	}()
 	for _, seed := range seeds {
 		source, config := lintPackFixture(seed)
-		in := sketchlint.InputOf(sketchfront.Check(source))
+		in := lintpacks.InputOf(sketchfront.Check(source))
 		if !in.Checked {
 			t.Fatalf("seed %d: the generated program does not check:\n%s\nreplay: ERGO_LINT4_SEED=%d go test ./cmd/ergo -run TestErgoPackAgreesWithGoPack", seed, source, seed)
 		}
@@ -113,7 +113,7 @@ func TestErgoPackAgreesWithGoPack(t *testing.T) {
 			t.Fatalf("seed %d: the Ergo pack's report differs from the Go pack's\nprogram:\n%s\nconfiguration: %s\n%s\nreplay: ERGO_LINT4_SEED=%d go test ./cmd/ergo -run TestErgoPackAgreesWithGoPack", seed, source, config, strings.ReplaceAll(strings.ReplaceAll(diff, "want:", "go:"), "got:", "ergo:"), seed)
 		}
 		for _, f := range ergoReport.Findings {
-			if f.Code == sketchlint.CodeRunner {
+			if f.Code == lintpacks.CodeRunner {
 				reached["failed"]++
 			} else {
 				reached["finding"]++
@@ -134,25 +134,18 @@ func TestErgoPackAgreesWithGoPack(t *testing.T) {
 // lintPackRun lints in under the configuration document config, whose
 // packs entry names manifest in dir. With run nil the pack runs as its
 // process.
-func lintPackRun(t *testing.T, in sketchlint.Input, config, manifest, dir string, run func(context.Context, *lint.Configuration, string, *lint.Snapshot, lint.RunOptions) (lint.Report, error)) sketchlint.Expectation {
+func lintPackRun(t *testing.T, in lintpacks.Input, config, manifest, dir string, run func(context.Context, *lint.Configuration, string, *lint.Snapshot, lint.RunOptions) (lint.Report, error)) lintpacks.Expectation {
 	t.Helper()
-	doc, err := sketchlint.ParseConfig([]byte(strings.Replace(config, "MANIFEST", manifest, 1)))
+	rawCfg := []byte(strings.Replace(config, "MANIFEST", manifest, 1))
+	res, _, err := lintpacks.Run(context.Background(), in, lintpacks.RunOptions{
+		ConfigJSON: rawCfg,
+		ConfigDir:  dir,
+		Runner:     run,
+	})
 	if err != nil {
 		t.Fatalf("%v\n%s", err, config)
 	}
-	doc.Dir = dir
-	packs, err := sketchlint.LoadPacks(&doc, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	conf, err := sketchlint.Builtin().ConfigureWith(doc, nil, packs)
-	if err != nil {
-		t.Fatalf("%v\n%s", err, config)
-	}
-	if run != nil {
-		conf.UsePackRunner(run)
-	}
-	return sketchlint.ExpectationOf(conf.Run(in))
+	return lintpacks.ExpectationOf(res)
 }
 
 // lintPackFixture is the program and the configuration of seed. The

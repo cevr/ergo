@@ -157,6 +157,31 @@ type Fix {
 	Replace int,
 	// Text is the replacement string.
 	Text string,
+	// Imports lists package paths to add when applying the fix.
+	Imports []string,
+	// Unused lists package paths the fix may leave unused.
+	Unused []string,
+}
+
+// LineRange records an inclusive 1-based line interval [From, To] of added lines.
+type LineRange {
+	// From is the first 1-based added line in the range.
+	From int,
+	// To is the last 1-based added line in the range.
+	To int,
+}
+
+// ChangeInput describes diff-added lines passed to diff-scoped lint rules.
+type ChangeInput {
+	// Active reports whether the run is scoped by a diff.
+	Active bool,
+	// Added maps module-relative file paths to inclusive 1-based added line ranges.
+	Added Map[string, []LineRange],
+}
+
+// EmptyChangeInput returns an inactive ChangeInput for non-diff lint runs.
+func EmptyChangeInput() ChangeInput {
+	ChangeInput{Active: false, Added: Map[string, []LineRange]{}}
 }
 
 // Related points to another source location relevant to a finding.
@@ -357,7 +382,7 @@ law SeverityRoundTrips(n int) {
 
 // EmptyFix returns an empty Fix value.
 func EmptyFix() Fix {
-	Fix{Rule: "", InsertAt: 0, Replace: 0, Text: ""}
+	Fix{Rule: "", InsertAt: 0, Replace: 0, Text: "", Imports: []string{}, Unused: []string{}}
 }
 
 // EmptyFinding returns a zeroed Finding template.

@@ -140,6 +140,7 @@ func runFileCaseRules(conf Configuration, inp Input, f FileInput, fi FileIndex, 
 }
 
 func ruleHasRunner(name string) bool {
+		name == "added-clone" ||
 		name == "banned-words" ||
 		name == "capability-outside-owner" ||
 		name == "cognitive-complexity" ||
@@ -152,6 +153,7 @@ func ruleHasRunner(name string) bool {
 		name == "domain-imports-implementation" ||
 		name == "duplicate-shape" ||
 		name == "duplicate-test" ||
+		name == "eta-method-value" ||
 		name == "file-cycle" ||
 		name == "file-name-case" ||
 		name == "foreign-error-public" ||
@@ -167,11 +169,14 @@ func ruleHasRunner(name string) bool {
 		name == "narration-comment" ||
 		name == "no-comments" ||
 		name == "production-uses-test-support" ||
+		name == "race-for-timeout" ||
+		name == "scattered-edit" ||
 		name == "seam-entrypoints" ||
 		name == "self-assignment" ||
 		name == "sibling-folder-cycle" ||
 		name == "silent-catch" ||
 		name == "test-reads-unexported" ||
+		name == "unbounded-collect" ||
 		name == "unbuilt-variant" ||
 		name == "unused-declaration" ||
 		name == "unused-type-parameter" ||
@@ -376,6 +381,17 @@ func Run(conf Configuration, inp Input) Result {
 
 // RunWithGraph executes all configured lint rules reusing a prebuilt ProgramGraph.
 func RunWithGraph(conf Configuration, inp Input, g ProgramGraph) Result {
+	RunWithGraphChange(conf, inp, g, EmptyChangeInput())
+}
+
+// RunWithChange executes all configured lint rules including diff-scoped change rules.
+func RunWithChange(conf Configuration, inp Input, ch ChangeInput) Result {
+	let g = BuildProgramGraph(inp)
+	RunWithGraphChange(conf, inp, g, ch)
+}
+
+// RunWithGraphChange executes all configured lint rules reusing g with optional diff-added ranges.
+func RunWithGraphChange(conf Configuration, inp Input, g ProgramGraph, ch ChangeInput) Result {
 	let statuses = computeRuleStatuses(conf, inp)
 	let mut raw = []Finding{}
 	if !inp.Checked {
@@ -424,6 +440,18 @@ func RunWithGraph(conf Configuration, inp Input, g ProgramGraph) Result {
 	case option.None:
 	}
 	RunSemanticRules(conf, inp, g, &raw)
+	if ch.Active {
+		match RuleIndex("added-clone") {
+		case option.Some{Value: idx}:
+			CheckAddedClone(inp, g, ch, conf.Severities[idx], &raw)
+		case option.None:
+		}
+		match RuleIndex("scattered-edit") {
+		case option.Some{Value: idx}:
+			CheckScatteredEdit(inp, g, ch, conf.Severities[idx], &raw)
+		case option.None:
+		}
+	}
 	let (kept, supps) = applySuppressions(statuses, inp, g, raw)
 	Result{
 		Checked:      inp.Checked,
@@ -556,7 +584,7 @@ test RunnerProducesSortedFindingsAndAppliesSuppressions {
 		}
 	}
 	assert sawNoComments && l159Count == 1
-	assert ApplyFixes("abc// hi\ndef", []Fix{Fix{Rule: "no-comments", InsertAt: 3, Replace: 5, Text: ""}}) == "abc\ndef"
+	assert ApplyFixes("abc// hi\ndef", []Fix{Fix{Rule: "no-comments", InsertAt: 3, Replace: 5, Text: "", Imports: []string{}, Unused: []string{}}}) == "abc\ndef"
 	let diff = ParseChangedLines("+++ b/p/a.ergo\n@@ -1,0 +5,2 @@\n+line5\n+line6\n")
 	match diff.Get("p/a.ergo") {
 	case option.Some{Value: lm}:
@@ -619,8 +647,15 @@ func FormatResultJSON(r Result) string {
 			t.Int(int64(f.Precision))
 		}
 		if f.HasFix {
+			let mut fxc = 4
+			if f.Fix.Imports.Len() > 0 {
+				fxc += 1
+			}
+			if f.Fix.Unused.Len() > 0 {
+				fxc += 1
+			}
 			t.Key("fix")
-			t.BeginObject(4)
+			t.BeginObject(fxc)
 			t.Key("rule")
 			t.String(f.Fix.Rule)
 			t.Key("insertAt")
@@ -629,6 +664,22 @@ func FormatResultJSON(r Result) string {
 			t.Int(int64(f.Fix.Replace))
 			t.Key("text")
 			t.String(f.Fix.Text)
+			if f.Fix.Imports.Len() > 0 {
+				t.Key("imports")
+				t.BeginList(f.Fix.Imports.Len())
+				for im in f.Fix.Imports {
+					t.String(im)
+				}
+				t.EndList()
+			}
+			if f.Fix.Unused.Len() > 0 {
+				t.Key("unused")
+				t.BeginList(f.Fix.Unused.Len())
+				for un in f.Fix.Unused {
+					t.String(un)
+				}
+				t.EndList()
+			}
 			t.EndObject()
 		}
 		if f.Related.Len() > 0 {

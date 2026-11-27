@@ -1,10 +1,10 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
-	"math"
 	"os"
 	"os/exec"
 	"path"
@@ -12,9 +12,9 @@ import (
 	"strconv"
 	"strings"
 
+	"ergo.local/prototype/internal/lintpacks"
 	"ergo.local/prototype/internal/producer"
 	"ergo.local/prototype/internal/report"
-	"ergo.local/prototype/internal/sketch/lint"
 	"ergo.local/prototype/internal/sketchfront"
 	sourcefile "ergo.local/prototype/internal/source"
 )
@@ -33,7 +33,7 @@ const lintHelp = "usage: ergo lint [PATH...] [--preset P]... [--lint-config FILE
 	"and the subjects), which --json prints as changeSet and the change preset's rules read.\n" +
 	"--lint-config FILE reads that document instead of the module's; only it may select rule packs (packs).\n" +
 	"--rules MANIFEST selects one more rule pack. A pack is a separate program; nothing else starts one.\n" +
-	"Suppress one finding with // " + lint.DirectiveWord + " RULE -- REASON on the line above; the reason is required.\n" +
+	"Suppress one finding with // " + lintpacks.DirectiveWord + " RULE -- REASON on the line above; the reason is required.\n" +
 	"Codes: L000 lint-runner failure; L001 invalid or unused suppression; L1xx rules; namespace/rule a pack's rule.\n" +
 	"Exit codes: 0 policy passed; 1 failed policy (an error finding, a warning with --strict, an incomplete run or unchecked source) or operational failure; 2 invalid invocation or configuration.\n"
 
@@ -55,10 +55,10 @@ const lintTestHelp = "usage: ergo lint test PATH... [--update] (--lint-config FI
 // lint merged, and every rule's status.
 type lintReport struct {
 	report.DiagnosticReport
-	Rules []lint.RuleStatus `json:"rules"`
-	Gate  *lintGate         `json:"gate,omitempty"`
+	Rules []lintpacks.RuleStatus `json:"rules"`
+	Gate  *lintGate              `json:"gate,omitempty"`
 	// ChangeSet is the change --diff linted (anti-slop AS6).
-	ChangeSet *lint.ChangeSet `json:"changeSet,omitempty"`
+	ChangeSet *lintpacks.ChangeSet `json:"changeSet,omitempty"`
 }
 
 // packSelection is the explicit pack selection of a lint command:
@@ -272,19 +272,21 @@ func lintPackage(opts fileOptions, scope lintScope, presets []string, sel packSe
 	if err != nil {
 		return err
 	}
-	conf, err := lintConfiguration(l.source.Admitted(), presets, sel)
+	runOpts, _, err := lintRunOptions(l.source.Admitted(), presets, sel)
 	if err != nil {
 		return invalidInvocation(err)
 	}
 	in := lintInput(l)
 	if scope.diffSet {
-		if in.Change, err = changeSetOf(l.source.Admitted(), scope.diff, scope.purpose); err != nil {
-			return err
+		diffOpts, derr := diffOptionsOf(l.source.Admitted(), scope.diff, scope.purpose, true)
+		if derr != nil {
+			return derr
 		}
+		runOpts.Diff = &diffOpts
 	}
-	run := conf.Run(in)
-	if in.Change != nil {
-		run = run.InDiff(in, in.Change.Added)
+	run, cs, err := lintpacks.Run(context.Background(), in, runOpts)
+	if err != nil {
+		return err
 	}
 	if err := l.result.Qualify(producer.Current()); err != nil {
 		return err
@@ -292,11 +294,11 @@ func lintPackage(opts fileOptions, scope lintScope, presets []string, sel packSe
 	findings := l.result.ReportWithLint(l.snapshot, opts.strict, run.Advice())
 	var gate *lintGate
 	if scope.gateSet {
-		gate = &lintGate{Precision: scope.gate, Passed: !lint.GateFails(run.Findings, scope.gate)}
+		gate = &lintGate{Precision: scope.gate, Passed: !lintpacks.GateFails(run.Findings, scope.gate)}
 		findings.PolicyPassed = findings.PolicyPassed && gate.Passed
 	}
 	if opts.json {
-		err = printJSON(lintReport{DiagnosticReport: findings, Rules: run.Rules, Gate: gate, ChangeSet: in.Change})
+		err = printJSON(lintReport{DiagnosticReport: findings, Rules: run.Rules, Gate: gate, ChangeSet: cs})
 	} else {
 		err = findings.WriteText(os.Stdout, l.source.String())
 	}
@@ -313,45 +315,13 @@ func lintPackage(opts fileOptions, scope lintScope, presets []string, sel packSe
 }
 
 // lintLoaded configures lint for the loaded program and runs it.
-func lintLoaded(l loaded, presets []string, sel packSelection) (lint.Result, error) {
-	conf, err := lintConfiguration(l.source.Admitted(), presets, sel)
+func lintLoaded(l loaded, presets []string, sel packSelection) (lintpacks.Result, error) {
+	runOpts, _, err := lintRunOptions(l.source.Admitted(), presets, sel)
 	if err != nil {
-		return lint.Result{}, err
+		return lintpacks.Result{}, err
 	}
-	return conf.Run(lintInput(l)), nil
-}
-
-// addedLines is what the change from rev to the working tree added under
-// the program at path, keyed as lint names files: relative to the module
-// root (the directory of ergo.mod above path, else path's directory), or
-// "" for a program of one source file. An untracked file is all added.
-func addedLines(path, rev string) (lint.Added, error) {
-	root, single, err := diffRoot(path)
-	if err != nil {
-		return nil, err
-	}
-	git := gitAt(root)
-	diff := ""
-	// A repository with no commit yet has no HEAD: every file is untracked.
-	if _, headErr := git("rev-parse", "--verify", "--quiet", "HEAD^{commit}"); headErr == nil || rev != "HEAD" {
-		if diff, err = git("diff", "-U0", "--no-color", "--no-ext-diff", "--no-prefix", "--relative", rev, "--", "."); err != nil {
-			return nil, err
-		}
-	}
-	added := lint.ParseDiff(diff)
-	untracked, err := git("ls-files", "--others", "--exclude-standard", "--", ".")
-	if err != nil {
-		return nil, err
-	}
-	for _, f := range strings.Split(untracked, "\n") {
-		if f != "" {
-			added[f] = []lint.LineRange{{From: 1, To: math.MaxInt}}
-		}
-	}
-	if single {
-		return lint.Added{"": added[filepath.Base(path)]}, nil
-	}
-	return added, nil
+	res, _, err := lintpacks.Run(context.Background(), lintInput(l), runOpts)
+	return res, err
 }
 
 // diffRoot is the directory a change of the program at path is read
@@ -401,61 +371,75 @@ func gitAt(root string) func(args ...string) (string, error) {
 // the packs it and --rules select, and configures the built-in rules and
 // the packs. A module document that selects packs is refused: packs run
 // only from an explicit selection (custom-lint.md). Nothing starts.
-func lintConfiguration(path string, presets []string, sel packSelection) (*lint.Configuration, error) {
-	var doc lint.Config
+func buildLintRunOptions(path string, presets []string, sel packSelection) (lintpacks.RunOptions, error) {
+	var data []byte
+	var dir string
 	var err error
 	if sel.configSet {
-		doc, err = readLintConfig(sel.config)
+		data, dir, err = readLintConfigFile(sel.config)
 	} else {
-		doc, err = lintConfig(path)
-		if err == nil && len(doc.Packs) > 0 {
-			err = fmt.Errorf("%s selects rule packs, which run only from an explicit selection; name it with --lint-config", filepath.Join(doc.Dir, lint.ConfigFile))
+		data, dir, err = readModuleLintConfig(path)
+		if err == nil && len(data) > 0 {
+			doc, perr := lintpacks.ParseConfigMeta(data, dir)
+			if perr != nil {
+				err = perr
+			} else if len(doc.Packs) > 0 {
+				err = fmt.Errorf("%s selects rule packs, which run only from an explicit selection; name it with --lint-config", filepath.Join(doc.Dir, lintpacks.ConfigFile))
+			}
 		}
 	}
 	if err != nil {
-		return nil, err
+		return lintpacks.RunOptions{}, err
 	}
-	packs, err := lint.LoadPacks(&doc, sel.rules)
-	if err != nil {
-		return nil, err
-	}
-	conf, err := lint.Builtin().ConfigureWith(doc, presets, packs)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", lint.ConfigFile, err)
-	}
-	return conf, nil
+	return lintpacks.RunOptions{
+		ConfigJSON:     data,
+		ConfigDir:      dir,
+		Presets:        presets,
+		ExtraManifests: sel.rules,
+	}, nil
 }
 
-// readLintConfig reads the configuration document at path; its directory
-// resolves the manifests it selects.
-func readLintConfig(path string) (lint.Config, error) {
-	data, err := sourcefile.ReadRegularFile(path, lint.MaxConfigBytes)
+// lintRunOptions reads the configuration (the --lint-config document,
+// else the module's ergo.lint.json around path), validates manifests and
+// built-in/pack rules, and returns the RunOptions and whether any pack is selected.
+// A module document that selects packs is refused: packs run only from an explicit selection.
+func lintRunOptions(path string, presets []string, sel packSelection) (lintpacks.RunOptions, bool, error) {
+	opts, err := buildLintRunOptions(path, presets, sel)
 	if err != nil {
-		return lint.Config{}, err
+		return lintpacks.RunOptions{}, false, err
 	}
-	doc, err := lint.ParseConfig(data)
+	hasPacks, err := lintpacks.ValidateConfig(context.Background(), opts)
 	if err != nil {
-		return lint.Config{}, err
+		return lintpacks.RunOptions{}, false, fmt.Errorf("%s: %w", lintpacks.ConfigFile, err)
+	}
+	return opts, hasPacks, nil
+}
+
+// readLintConfigFile reads the configuration document at path; its directory
+// resolves the manifests it selects.
+func readLintConfigFile(path string) ([]byte, string, error) {
+	data, err := sourcefile.ReadRegularFile(path, lintpacks.MaxConfigBytes)
+	if err != nil {
+		return nil, "", err
 	}
 	absolute, err := filepath.Abs(path)
 	if err != nil {
-		return lint.Config{}, err
+		return nil, "", err
 	}
-	doc.Dir = filepath.Dir(absolute)
-	return doc, nil
+	return data, filepath.Dir(absolute), nil
 }
 
 // lintInput is the program as lint reads it: each package's checked facts
 // and parsed files, dependencies first.
-func lintInput(l loaded) lint.Input {
-	in := lint.InputOf(l.analysis)
+func lintInput(l loaded) lintpacks.Input {
+	in := lintpacks.InputOf(l.analysis)
 	in.Checked = l.result.Checked && l.analysis.Checked() != nil
 	return in
 }
 
-// lintConfig reads the ergo.lint.json beside the module's ergo.mod, found
-// upward from path; with no module or no document it is the default.
-func lintConfig(path string) (lint.Config, error) {
+// readModuleLintConfig reads the ergo.lint.json beside the module's ergo.mod, found
+// upward from path; with no module or no document it returns nil bytes.
+func readModuleLintConfig(path string) ([]byte, string, error) {
 	dir := path
 	if info, err := os.Stat(path); err != nil || !info.IsDir() {
 		dir = filepath.Dir(path)
@@ -466,20 +450,18 @@ func lintConfig(path string) (lint.Config, error) {
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return lint.DefaultConfig(), nil
+			return nil, "", nil
 		}
 		dir = parent
 	}
-	data, err := sourcefile.ReadRegularFile(filepath.Join(dir, lint.ConfigFile), lint.MaxConfigBytes)
+	data, err := sourcefile.ReadRegularFile(filepath.Join(dir, lintpacks.ConfigFile), lintpacks.MaxConfigBytes)
 	if errors.Is(err, fs.ErrNotExist) {
-		return lint.DefaultConfig(), nil
+		return nil, "", nil
 	}
 	if err != nil {
-		return lint.Config{}, err
+		return nil, "", err
 	}
-	doc, err := lint.ParseConfig(data)
-	doc.Dir = dir
-	return doc, err
+	return data, dir, nil
 }
 
 // lintRulesCommand prints the rule inspection of the configuration.
@@ -498,11 +480,15 @@ func lintRulesCommand(args []string) error {
 	if err != nil {
 		return err
 	}
-	conf, err := lintConfiguration(dir, presets, sel)
+	opts, err := buildLintRunOptions(dir, presets, sel)
 	if err != nil {
 		return invalidInvocation(err)
 	}
-	return printJSON(conf.Inspect())
+	rules, err := lintpacks.InspectRules(context.Background(), opts)
+	if err != nil {
+		return invalidInvocation(fmt.Errorf("%s: %w", lintpacks.ConfigFile, err))
+	}
+	return printJSON(rules)
 }
 
 // lintTestCommand runs the selected packs over source fixtures and compares
@@ -531,13 +517,13 @@ func lintTestCommand(args []string) error {
 	if !sel.configSet && len(sel.rules) == 0 {
 		return invalidInvocation(fmt.Errorf("lint test needs --lint-config or --rules"))
 	}
-	var confs []*lint.Configuration
+	var runOpts []lintpacks.RunOptions
 	for _, fixture := range fixtures {
-		conf, err := lintConfiguration(fixture, presets, sel)
+		opts, hasPacks, err := lintRunOptions(fixture, presets, sel)
 		if err != nil {
 			return invalidInvocation(err)
 		}
-		if !conf.PacksSelected() {
+		if !hasPacks {
 			return invalidInvocation(fmt.Errorf("lint test needs a selected rule pack"))
 		}
 		if !update {
@@ -545,11 +531,11 @@ func lintTestCommand(args []string) error {
 				return invalidInvocation(err)
 			}
 		}
-		confs = append(confs, conf)
+		runOpts = append(runOpts, opts)
 	}
 	failed := 0
 	for i, fixture := range fixtures {
-		problem := runLintFixture(fixture, confs[i], update)
+		problem := runLintFixture(fixture, runOpts[i], update)
 		if problem != "" {
 			failed++
 			fmt.Fprintf(os.Stdout, "FAIL %s: %s\n", fixture, problem)
@@ -565,7 +551,7 @@ func lintTestCommand(args []string) error {
 
 // runLintFixture runs one fixture: "" when it matches its expectation (or
 // --update wrote it), else what went wrong.
-func runLintFixture(fixture string, conf *lint.Configuration, update bool) string {
+func runLintFixture(fixture string, opts lintpacks.RunOptions, update bool) string {
 	l, err := load(fixture, report.Target)
 	if err != nil {
 		return err.Error()
@@ -573,7 +559,11 @@ func runLintFixture(fixture string, conf *lint.Configuration, update bool) strin
 	if !l.result.Checked {
 		return "the fixture does not check"
 	}
-	got := lint.ExpectationOf(conf.Run(lintInput(l)))
+	res, _, err := lintpacks.Run(context.Background(), lintInput(l), opts)
+	if err != nil {
+		return err.Error()
+	}
+	got := lintpacks.ExpectationOf(res)
 	path := expectationPath(fixture)
 	if update {
 		if err := writeAtomically(path, got.Encode()); err != nil {
@@ -581,11 +571,11 @@ func runLintFixture(fixture string, conf *lint.Configuration, update bool) strin
 		}
 		return ""
 	}
-	data, err := sourcefile.ReadRegularFile(path, lint.MaxConfigBytes)
+	data, err := sourcefile.ReadRegularFile(path, lintpacks.MaxConfigBytes)
 	if err != nil {
 		return "expectation: " + err.Error()
 	}
-	want, err := lint.ParseExpectation(data)
+	want, err := lintpacks.ParseExpectation(data)
 	if err != nil {
 		return "invalid expectation " + path + ": " + err.Error()
 	}

@@ -2,6 +2,7 @@ package fix
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -13,12 +14,40 @@ import (
 	"strings"
 	"unicode"
 
+	"ergo.local/prototype/internal/linked/compiler"
+	"ergo.local/prototype/internal/lintpacks"
 	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/lint"
 	"ergo.local/prototype/internal/sketch/syntax"
 	"ergo.local/prototype/internal/sketchfront"
 	sourcefile "ergo.local/prototype/internal/source"
 )
+
+type fileCaseOptions struct {
+	Case string
+	Dirs bool
+}
+
+func normalizeDirSegment(seg, style string) (string, bool) {
+	raw, err := compiler.LintNormalizeDirSegment(context.Background(), seg, style)
+	if err != nil {
+		return seg, false
+	}
+	if strings.HasPrefix(raw, "1 ") {
+		return strings.TrimSuffix(strings.TrimPrefix(raw, "1 "), "\n"), true
+	}
+	return seg, false
+}
+
+func normalizeErgoFileName(base, style string) (string, bool) {
+	raw, err := compiler.LintNormalizeErgoFileName(context.Background(), base, style)
+	if err != nil {
+		return base, false
+	}
+	if strings.HasPrefix(raw, "1 ") {
+		return strings.TrimSuffix(strings.TrimPrefix(raw, "1 "), "\n"), true
+	}
+	return base, false
+}
 
 // ConfigError wraps an invalid lint configuration encountered during auto-fix.
 type ConfigError struct {
@@ -30,9 +59,9 @@ func (e *ConfigError) Unwrap() error { return e.Err }
 
 // FileCaseOptions controls deterministic, collision-safe file-name-case renames.
 type FileCaseOptions struct {
-	Paths  []string
-	Write  bool
-	Config *lint.Configuration
+	Paths []string
+	Write bool
+	Lint  *lintpacks.RunOptions
 }
 
 // FileCaseRename describes one planned or applied file or directory rename.
@@ -195,44 +224,39 @@ func parseModulePath(src string) string {
 	return ""
 }
 
-func loadScopeLintConfig(sc *fileCaseScope, override *lint.Configuration) (*lint.Configuration, error) {
+func loadScopeLintConfig(sc *fileCaseScope, override *lintpacks.RunOptions) (lintpacks.RunOptions, fileCaseOptions, bool, error) {
+	var opts lintpacks.RunOptions
 	if override != nil {
-		return override, nil
+		opts = *override
+		opts.BuiltinsOnly = true
+	} else if sc.hasMod {
+		cfgPath := filepath.Join(sc.root, lintpacks.ConfigFile)
+		data, err := sourcefile.ReadRegularFile(cfgPath, lintpacks.MaxConfigBytes)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return lintpacks.RunOptions{}, fileCaseOptions{}, false, &ConfigError{Err: err}
+		}
+		if err == nil {
+			opts = lintpacks.RunOptions{ConfigJSON: data, ConfigDir: sc.root, BuiltinsOnly: true}
+		}
 	}
-	if !sc.hasMod {
-		return lint.Builtin().Configure(lint.DefaultConfig(), nil)
-	}
-	cfgPath := filepath.Join(sc.root, lint.ConfigFile)
-	data, err := sourcefile.ReadRegularFile(cfgPath, lint.MaxConfigBytes)
-	if errors.Is(err, fs.ErrNotExist) {
-		return lint.Builtin().Configure(lint.DefaultConfig(), nil)
-	}
+	style, dirs, active, err := lintpacks.FileNameCaseConfig(context.Background(), opts)
 	if err != nil {
-		return nil, &ConfigError{Err: err}
+		return lintpacks.RunOptions{}, fileCaseOptions{}, false, &ConfigError{Err: fmt.Errorf("%s: %w", lintpacks.ConfigFile, err)}
 	}
-	doc, err := lint.ParseConfig(data)
-	if err != nil {
-		return nil, &ConfigError{Err: fmt.Errorf("%s: %w", lint.ConfigFile, err)}
-	}
-	conf, err := lint.Builtin().Configure(doc.Builtins(), nil)
-	if err != nil {
-		return nil, &ConfigError{Err: fmt.Errorf("%s: %w", lint.ConfigFile, err)}
-	}
-	return conf, nil
+	return opts, fileCaseOptions{Case: style, Dirs: dirs}, active, nil
 }
 
 func runFileCaseScope(sc *fileCaseScope, opts FileCaseOptions) (FileCaseReport, error) {
 	var rep FileCaseReport
-	conf, err := loadScopeLintConfig(sc, opts.Config)
+	confOpts, caseOpts, active, err := loadScopeLintConfig(sc, opts.Lint)
 	if err != nil {
 		return rep, err
 	}
-	caseOpts, active := conf.FileNameCase()
 	if !active {
 		return rep, nil
 	}
 
-	filesRel, dirsRel, pkgByRelDir, suppressed, fileTexts, err := walkAndInspectScope(sc, conf)
+	filesRel, dirsRel, pkgByRelDir, suppressed, fileTexts, err := walkAndInspectScope(sc, confOpts)
 	if err != nil {
 		return rep, err
 	}
@@ -361,7 +385,7 @@ func targetCoversFile(targets []fileCaseTarget, absFile string) bool {
 	return false
 }
 
-func walkAndInspectScope(sc *fileCaseScope, conf *lint.Configuration) (
+func walkAndInspectScope(sc *fileCaseScope, confOpts lintpacks.RunOptions) (
 	filesRel []string,
 	dirsRel []string,
 	pkgByRelDir map[string]*packageInfo,
@@ -433,7 +457,7 @@ func walkAndInspectScope(sc *fileCaseScope, conf *lint.Configuration) (
 	})
 
 	// Check packages to resolve imports/uses for import rewriting and suppression evaluation.
-	if err := inspectPackages(sc, conf, filesRel, fileTexts, pkgByRelDir, suppressed); err != nil {
+	if err := inspectPackages(sc, confOpts, filesRel, fileTexts, pkgByRelDir, suppressed); err != nil {
 		return nil, nil, nil, nil, nil, err
 	}
 	return filesRel, dirsRel, pkgByRelDir, suppressed, fileTexts, nil
@@ -441,7 +465,7 @@ func walkAndInspectScope(sc *fileCaseScope, conf *lint.Configuration) (
 
 func inspectPackages(
 	sc *fileCaseScope,
-	conf *lint.Configuration,
+	confOpts lintpacks.RunOptions,
 	filesRel []string,
 	fileTexts map[string]string,
 	pkgByRelDir map[string]*packageInfo,
@@ -469,7 +493,7 @@ func inspectPackages(
 				if cerr != nil {
 					continue
 				}
-				recordCheckedAnalysis(sc, conf, a, pkgByRelDir, suppressed, checked)
+				recordCheckedAnalysis(sc, confOpts, a, pkgByRelDir, suppressed, checked)
 			}
 		}
 	}
@@ -483,7 +507,7 @@ func inspectPackages(
 		}
 		a, cerr := sketchfront.CheckDir(absDir)
 		if cerr == nil {
-			recordCheckedAnalysis(sc, conf, a, pkgByRelDir, suppressed, nil)
+			recordCheckedAnalysis(sc, confOpts, a, pkgByRelDir, suppressed, nil)
 		}
 		if pkgByRelDir[d] == nil {
 			// Fallback to syntax-only parse when package is incomplete/broken.
@@ -503,18 +527,20 @@ func inspectPackages(
 
 func recordCheckedAnalysis(
 	sc *fileCaseScope,
-	conf *lint.Configuration,
+	confOpts lintpacks.RunOptions,
 	a sketchfront.Analysis,
 	pkgByRelDir map[string]*packageInfo,
 	suppressed map[string]bool,
 	checked map[string]bool,
 ) {
-	in := lint.InputOf(a)
+	in := lintpacks.InputOf(a)
 	if in.Checked {
-		res := conf.Run(in)
-		for _, s := range res.Suppressions {
-			if s.Rule == "file-name-case" && s.Status == lint.Applied && s.File != "" {
-				suppressed[path.Clean(s.File)] = true
+		confOpts.BuiltinsOnly = true
+		if res, _, err := lintpacks.Run(context.Background(), in, confOpts); err == nil {
+			for _, s := range res.Suppressions {
+				if s.Rule == "file-name-case" && s.Status == lintpacks.Applied && s.File != "" {
+					suppressed[path.Clean(s.File)] = true
+				}
 			}
 		}
 	}
@@ -549,7 +575,7 @@ func recordCheckedAnalysis(
 
 func planDirectoryRenames(
 	sc *fileCaseScope,
-	caseOpts lint.FileNameCaseOptions,
+	caseOpts fileCaseOptions,
 	dirsRel []string,
 	inTargetDir map[string]bool,
 	pkgByRelDir map[string]*packageInfo,
@@ -607,7 +633,7 @@ func planDirectoryRenames(
 				origInfos[d] = info
 			}
 
-			wantSeg, canNorm := lint.NormalizeDirSegment(seg, caseOpts.Case)
+			wantSeg, canNorm := normalizeDirSegment(seg, caseOpts.Case)
 			if !inTargetDir[d] || !canNorm || wantSeg == seg || dirSuppressed(d) {
 				stays[d] = true
 				desired[d] = joinRel(effParent, seg)
@@ -1029,7 +1055,7 @@ func rewritePkgIdentUses(sf *syntax.File, info *check.Info, pn *check.PkgName, o
 
 func planFileRenames(
 	sc *fileCaseScope,
-	caseOpts lint.FileNameCaseOptions,
+	caseOpts fileCaseOptions,
 	filesRel []string,
 	inTargetFile map[string]bool,
 	effectiveDir map[string]string,
@@ -1071,7 +1097,7 @@ func planFileRenames(
 			if info, err := os.Lstat(absOrig); err == nil {
 				origInfos[rel] = info
 			}
-			wantBase, ok := lint.NormalizeErgoFileName(base, caseOpts.Case)
+			wantBase, ok := normalizeErgoFileName(base, caseOpts.Case)
 			if !inTargetFile[rel] || suppressed[rel] || !ok || wantBase == base {
 				stays[rel] = true
 				desiredBase[rel] = base

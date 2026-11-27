@@ -1,10 +1,13 @@
 import compiler/check/bind
 import compiler/check/load
+import compiler/check/task
 import compiler/check/types
 import compiler/lint
 import compiler/syntax
+import json
 import option
 import slices
+import strings
 
 func buildGlossaries(pairs []string) Map[string, string] {
 	let mut out = Map[string, string]{}
@@ -16,23 +19,81 @@ func buildGlossaries(pairs []string) Map[string, string] {
 	out
 }
 
-func buildConfig(configJSON string, presets []string, glossaries Map[string, string]) lint.Configuration fails lint.BadConfig {
-	let cfg = if configJSON == "" {
+func buildConfig(configJSON string, configDir string, presets []string, glossaries Map[string, string], stripPacks bool) lint.Configuration fails lint.BadConfig {
+	let rawCfg = if configJSON == "" {
 		lint.DefaultConfig()
 	} else {
 		try lint.ParseConfig(configJSON)
 	}
-	try lint.Configure(cfg, presets, glossaries)
+	let baseCfg = if configDir != "" { lint.Config{..rawCfg, Dir: configDir} } else { rawCfg }
+	let cfg = if stripPacks { lint.StripPacks(baseCfg) } else { baseCfg }
+	let ps = if stripPacks { lint.StripQualifiedPresets(presets) } else { presets }
+	try lint.Configure(cfg, ps, glossaries)
+}
+
+func ensureForeignGoError(foreignText string) string {
+	if strings.Contains(foreignText, "go Error ") {
+		return foreignText
+	}
+	if foreignText == "" {
+		return "go Error 0 universe error error\n"
+	}
+	if strings.HasSuffix(foreignText, "\n") {
+		foreignText + "go Error 0 universe error error\n"
+	} else {
+		foreignText + "\ngo Error 0 universe error error\n"
+	}
 }
 
 // LintConfigValidate parses and layers an ergo.lint.json configuration with presets and glossaries.
 func LintConfigValidate(configJSON string, presets []string, glossaryPairs []string) string {
 	let glossaries = buildGlossaries(glossaryPairs)
-	let _ = buildConfig(configJSON, presets, glossaries) catch {
+	let _ = buildConfig(configJSON, "", presets, glossaries, false) catch {
 	case lint.BadConfig as e:
 		return "bad \(e.Message)\n"
 	}
 	"ok\n"
+}
+
+// LintConfigValidateWithDir parses and configures built-in lint settings from configJSON with optional pack stripping.
+func LintConfigValidateWithDir(configJSON string, configDir string, presets []string, glossaryPairs []string, stripPacks bool) string {
+	let glossaries = buildGlossaries(glossaryPairs)
+	let _ = buildConfig(configJSON, configDir, presets, glossaries, stripPacks) catch {
+	case lint.BadConfig as e:
+		return "bad \(e.Message)\n"
+	}
+	"ok\n"
+}
+
+// LintConfigInspectJSON configures built-in rules and encodes rule metadata and effective severities as JSON.
+func LintConfigInspectJSON(configJSON string, configDir string, presets []string, glossaryPairs []string, stripPacks bool) string {
+	let glossaries = buildGlossaries(glossaryPairs)
+	let conf = buildConfig(configJSON, configDir, presets, glossaries, stripPacks) catch {
+	case lint.BadConfig as e:
+		return "bad \(e.Message)\n"
+	}
+	"ok\n" + lint.InspectBuiltinRulesJSON(conf)
+}
+
+// LintConfigRequiredGlossariesJSON parses configJSON and returns resolved glossary paths needed by active rules.
+func LintConfigRequiredGlossariesJSON(configJSON string, configDir string, presets []string) string {
+	let rawCfg = if configJSON == "" {
+		lint.DefaultConfig()
+	} else {
+		lint.ParseConfig(configJSON) catch {
+		case lint.BadConfig as e:
+			return "bad \(e.Message)\n"
+		}
+	}
+	let cfg = if configDir != "" { lint.Config{..rawCfg, Dir: configDir} } else { rawCfg }
+	let paths = lint.RequiredGlossaries(cfg, lint.StripQualifiedPresets(presets))
+	let t = json.NewText()
+	t.BeginList(paths.Len())
+	for p in paths {
+		t.String(p)
+	}
+	t.EndList()
+	"ok\n" + t.Written()
 }
 
 // LintFileCasePath normalizes a module-relative path under a configured file-name-case style.
@@ -41,12 +102,183 @@ func LintFileCasePath(rel string, style string, dirs bool) string {
 	if n.Valid { "1 \(n.Rel)\n" } else { "0 \(rel)\n" }
 }
 
-// LintSourcesJSON runs the self-hosted linter over an in-memory multi-package program and encodes JSON output.
-func LintSourcesJSON(
+// LintNormalizeErgoFileName normalizes a single .ergo filename under a file-name-case style.
+func LintNormalizeErgoFileName(base string, style string) string {
+	let (name, ok) = lint.NormalizeErgoFileName(base, style)
+	if ok { "1 \(name)\n" } else { "0 \(base)\n" }
+}
+
+// LintNormalizeDirSegment normalizes a single folder segment under a file-name-case style.
+func LintNormalizeDirSegment(seg string, style string) string {
+	let (name, ok) = lint.NormalizeDirSegment(seg, style)
+	if ok { "1 \(name)\n" } else { "0 \(seg)\n" }
+}
+
+// LintFileNameCaseConfigJSON resolves file-name-case options and active status from a lint config as JSON.
+func LintFileNameCaseConfigJSON(configJSON string, configDir string, presets []string, glossaryPairs []string) string {
+	let glossaries = buildGlossaries(glossaryPairs)
+	let conf = buildConfig(configJSON, configDir, presets, glossaries, true) catch {
+	case lint.BadConfig as e:
+		return "bad \(e.Message)\n"
+	}
+	let t = json.NewText()
+	t.BeginObject(3)
+	t.Key("active")
+	t.Bool(conf.FileNameCaseActive)
+	t.Key("case")
+	t.String(conf.FileNameCaseOpts.Case)
+	t.Key("dirs")
+	t.Bool(conf.FileNameCaseOpts.Dirs)
+	t.EndObject()
+	"ok\n" + t.Written()
+}
+
+// LintValidateCaseStyle checks whether style is a supported file-name-case style and returns any error message.
+func LintValidateCaseStyle(style string) string {
+	lint.ValidateFileNameCaseOptions(lint.FileNameCaseOptions{Case: style, Dirs: false}) catch {
+	case lint.BadConfig as e:
+		return e.Message
+	}
+	""
+}
+
+// LintIsSafeFixRule reports whether rule is a built-in rule with safe auto-fixes.
+func LintIsSafeFixRule(rule string) bool {
+	lint.IsSafeFixRule(rule)
+}
+
+// LintBannedCommentsJSON returns banned non-doc comment groups and removal edits for Ergo source src.
+func LintBannedCommentsJSON(src string) string {
+	let p = syntax.Parse(src)
+	if p.Failed {
+		return "bad syntax error\n"
+	}
+	let fi = lint.BuildFileIndex(p)
+	let banned = lint.BannedCommentList(p, fi)
+	let t = json.NewText()
+	t.BeginList(banned.Len())
+	for b in banned {
+		t.BeginObject(9)
+		t.Key("group")
+		t.Int(int64(b.Group))
+		t.Key("pos")
+		t.Int(int64(b.Pos))
+		t.Key("end")
+		t.Int(int64(b.End))
+		t.Key("from")
+		t.Int(int64(b.From))
+		t.Key("to")
+		t.Int(int64(b.To))
+		t.Key("text")
+		t.String(b.Text)
+		t.Key("decl")
+		t.String(b.Decl)
+		t.Key("position")
+		t.String(b.Position)
+		t.Key("groupText")
+		t.String(lint.CommentGroupText(src, b.Pos, b.End))
+		t.EndObject()
+	}
+	t.EndList()
+	"ok\n" + t.Written()
+}
+
+// LintParseDiffJSON parses a zero-context unified diff and returns added line intervals per file as JSON.
+func LintParseDiffJSON(unified string) string {
+	let added = lint.ParseDiff(unified)
+	let mut keys = []string{}
+	for k, _ in added {
+		keys = keys.Append(k)
+	}
+	let sorted = slices.Sort(keys)
+	let t = json.NewText()
+	t.BeginObject(sorted.Len())
+	for k in sorted {
+		let ranges = match added.Get(k) {
+		case option.Some{Value: rs}:
+			rs
+		case option.None:
+			[]lint.LineRange{}
+		}
+		t.Key(k)
+		t.BeginList(ranges.Len())
+		for r in ranges {
+			t.BeginObject(2)
+			t.Key("from")
+			t.Int(int64(r.From))
+			t.Key("to")
+			t.Int(int64(r.To))
+			t.EndObject()
+		}
+		t.EndList()
+	}
+	t.EndObject()
+	t.Written()
+}
+
+// LintBuildChangeSetJSON builds and JSON-encodes a ChangeSet from git command outputs.
+func LintBuildChangeSetJSON(
+	rev string,
+	numstat string,
+	subjectLog string,
+	coLog string,
+	branch string,
+	purpose string,
+	singleBase string,
+	untrackedPaths []string,
+	untrackedAdded []int,
+) string {
+	let mut extra = []lint.FileChange{}
+	for i in 0..untrackedPaths.Len() {
+		let cnt = if i < untrackedAdded.Len() { untrackedAdded[i] } else { 0 }
+		extra = extra.Append(lint.FileChange{Path: untrackedPaths[i], Added: cnt, Deleted: 0})
+	}
+	let cs = lint.BuildChangeSet(rev, numstat, subjectLog, coLog, branch, purpose, singleBase, extra)
+	lint.FormatChangeSetJSON(cs)
+}
+
+func buildDiffChange(
+	diffActive bool,
+	diffUnified string,
+	untrackedPaths []string,
+	untrackedLines []int,
+	singleDiffRel string,
+) lint.ChangeInput {
+	if !diffActive {
+		return lint.EmptyChangeInput()
+	}
+	let mut added = lint.ParseDiff(diffUnified)
+	if singleDiffRel != "" {
+		let mapped = match added.Get(singleDiffRel) {
+		case option.Some{Value: rs}:
+			rs
+		case option.None:
+			[]lint.LineRange{}
+		}
+		let mut singleMap = Map[string, []lint.LineRange]{}
+		singleMap[""] = mapped
+		added = singleMap
+	}
+	for i in 0..untrackedPaths.Len() {
+		let up = untrackedPaths[i]
+		let nLines = if i < untrackedLines.Len() { untrackedLines[i] } else { 0 }
+		let key = if singleDiffRel != "" && up == singleDiffRel { "" } else { up }
+		if nLines > 0 {
+			added[key] = []lint.LineRange{lint.LineRange{From: 1, To: nLines}}
+		} else if added.Get(key) == option.None {
+			added[key] = []lint.LineRange{}
+		}
+	}
+	lint.ChangeInput{Active: true, Added: added}
+}
+
+func runLintCore(
 	configJSON string,
+	configDir string,
 	presets []string,
 	closed bool,
 	check bool,
+	stripPacks bool,
 	pkgMeta []string,
 	pkgExt []string,
 	pkgForeign []string,
@@ -54,6 +286,11 @@ func LintSourcesJSON(
 	fileRels []string,
 	fileSrcs []string,
 	glossaryPairs []string,
+	diffActive bool,
+	diffUnified string,
+	untrackedPaths []string,
+	untrackedLines []int,
+	singleDiffRel string,
 	repeat int,
 ) string {
 	if pkgMeta.Len()%5 != 0 {
@@ -67,7 +304,7 @@ func LintSourcesJSON(
 		return "malformed files\n"
 	}
 	let glossaries = buildGlossaries(glossaryPairs)
-	let conf = buildConfig(configJSON, presets, glossaries) catch {
+	let conf = buildConfig(configJSON, configDir, presets, glossaries, stripPacks) catch {
 	case lint.BadConfig as e:
 		return "bad \(e.Message)\n"
 	}
@@ -98,20 +335,45 @@ func LintSourcesJSON(
 
 	let mut units = slices.WithCapacity[lint.UnitInput](nPkgs)
 	if check && !anyParseErr && nPkgs > 0 {
-		let mut loadUnits = slices.WithCapacity[load.Unit](nPkgs)
+		let mut loadUnits = []load.Unit{}
+		let mut loadUnitIdx = []int{}
+		let mut outPkgs = []task.Package{}
+		let mut outExt = []types.Ext{}
+		let mut outForeign = []types.Foreign{}
 		for pi in 0..nPkgs {
-			let tab = load.TablesOf(pkgExt[pi], pkgForeign[pi])
+			let flag = pkgMeta[pi*5+4]
+			let fgn = ensureForeignGoError(pkgForeign[pi])
+			let tab = load.TablesOf(pkgExt[pi], fgn)
+			if flag == "outside" {
+				outPkgs = outPkgs.Append(task.Package{Path: pkgMeta[pi*5+1], Files: pkgBind[pi]})
+				for ex in tab.Ext {
+					outExt = outExt.Append(ex)
+				}
+				for fr in tab.Foreign {
+					outForeign = outForeign.Append(fr)
+				}
+				continue
+			}
 			let mut lu = load.UnitOf(tab, pkgBind[pi], pkgPaths[pi])
 			lu.Path = pkgMeta[pi*5+1]
 			loadUnits = loadUnits.Append(lu)
+			loadUnitIdx = loadUnitIdx.Append(pi)
 		}
-		let prog = load.LoadAll(loadUnits, []types.Iface{}, 1)
+		let outside = if outPkgs.Len() > 0 {
+			load.Interfaces(outPkgs, outExt, outForeign, []types.Iface{})
+		} else {
+			[]types.Iface{}
+		}
+		let prog = load.LoadAll(loadUnits, outside, 1)
 		let mut typedByUnit = slices.Repeat([]int{-1}, nPkgs)
 		for li, uIdx in prog.Units {
-			typedByUnit[uIdx] = li
+			typedByUnit[loadUnitIdx[uIdx]] = li
 		}
 		for pi in 0..nPkgs {
 			let flag = pkgMeta[pi*5+4]
+			if flag == "outside" {
+				continue
+			}
 			let isDep = flag == "dep"
 			let isEntry = flag == "entry"
 			let typedOpt = if typedByUnit[pi] >= 0 {
@@ -134,6 +396,9 @@ func LintSourcesJSON(
 	} else {
 		for pi in 0..nPkgs {
 			let flag = pkgMeta[pi*5+4]
+			if flag == "outside" {
+				continue
+			}
 			units = units.Append(lint.UnitInput{
 				Module:     pkgMeta[pi*5+0],
 				Path:       pkgMeta[pi*5+1],
@@ -155,10 +420,97 @@ func LintSourcesJSON(
 		Glossaries: glossaries,
 		Units:      units,
 	}
+	let ch = buildDiffChange(diffActive, diffUnified, untrackedPaths, untrackedLines, singleDiffRel)
+	let g = lint.BuildProgramGraph(inp)
 	let reps = if repeat < 1 { 1 } else { repeat }
-	let mut res = lint.Run(conf, inp)
+	let mut res = lint.RunWithGraphChange(conf, inp, g, ch)
 	for _ in 1..reps {
-		res = lint.Run(conf, inp)
+		res = lint.RunWithGraphChange(conf, inp, g, ch)
+	}
+	if ch.Active {
+		res = lint.InDiff(res, inp, g, ch.Added)
 	}
 	"ok\n" + lint.FormatResultJSON(res)
+}
+
+// LintSourcesJSON runs the self-hosted linter over an in-memory multi-package program and encodes JSON output.
+func LintSourcesJSON(
+	configJSON string,
+	presets []string,
+	closed bool,
+	check bool,
+	pkgMeta []string,
+	pkgExt []string,
+	pkgForeign []string,
+	filePkgIdx []int,
+	fileRels []string,
+	fileSrcs []string,
+	glossaryPairs []string,
+	repeat int,
+) string {
+	runLintCore(
+		configJSON,
+		"",
+		presets,
+		closed,
+		check,
+		false,
+		pkgMeta,
+		pkgExt,
+		pkgForeign,
+		filePkgIdx,
+		fileRels,
+		fileSrcs,
+		glossaryPairs,
+		false,
+		"",
+		[]string{},
+		[]int{},
+		"",
+		repeat,
+	)
+}
+
+// LintProgramJSON runs the self-hosted linter with optional pack stripping, configDir, and git diff scoping.
+func LintProgramJSON(
+	configJSON string,
+	configDir string,
+	presets []string,
+	closed bool,
+	check bool,
+	stripPacks bool,
+	pkgMeta []string,
+	pkgExt []string,
+	pkgForeign []string,
+	filePkgIdx []int,
+	fileRels []string,
+	fileSrcs []string,
+	glossaryPairs []string,
+	diffActive bool,
+	diffUnified string,
+	untrackedPaths []string,
+	untrackedLines []int,
+	singleDiffRel string,
+) string {
+	runLintCore(
+		configJSON,
+		configDir,
+		presets,
+		closed,
+		check,
+		stripPacks,
+		pkgMeta,
+		pkgExt,
+		pkgForeign,
+		filePkgIdx,
+		fileRels,
+		fileSrcs,
+		glossaryPairs,
+		diffActive,
+		diffUnified,
+		untrackedPaths,
+		untrackedLines,
+		singleDiffRel,
+		1,
+	)
 }

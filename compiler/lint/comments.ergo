@@ -475,9 +475,30 @@ func CheckNoComments(p syntax.Parsed, fi FileIndex, rel string, out mut []Findin
 			Column:  pos.Column,
 			Message: "this comment is not the doc comment of a public declaration",
 			HasFix:  true,
-			Fix:     Fix{Rule: "no-comments", InsertAt: from, Replace: to - from, Text: text},
+			Fix:     Fix{Rule: "no-comments", InsertAt: from, Replace: to - from, Text: text, Imports: []string{}, Unused: []string{}},
 		})
 	}
+}
+
+// CommentGroupText extracts the comment lines of a group joined by newlines.
+func CommentGroupText(src string, pos int, end int) string {
+	if pos < 0 || end < pos || end > src.Len() {
+		return ""
+	}
+	let raw = src[pos:end]
+	let lines = strings.Split(raw, "\n")
+	if lines.Len() <= 1 {
+		return raw
+	}
+	let mut out = slices.WithCapacity[string](lines.Len())
+	for i, ln in lines {
+		if i == 0 {
+			out = out.Append(ln)
+		} else {
+			out = out.Append(strings.TrimLeft(ln, " \t"))
+		}
+	}
+	strings.Join(out, "\n")
 }
 
 // BannedCommentList returns detailed BannedComment records for a parsed file.

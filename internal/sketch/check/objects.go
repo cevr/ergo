@@ -188,6 +188,14 @@ type PkgName struct {
 	broken bool
 }
 
+// ImportSpec returns the syntax import declaration that introduced pn.
+func (pn *PkgName) ImportSpec() *syntax.ImportSpec {
+	if pn == nil {
+		return nil
+	}
+	return pn.spec
+}
+
 // Builtin is a predeclared function such as len or append, or the with
 // construct.
 type Builtin struct{ Name string }
@@ -363,6 +371,29 @@ func (p *Package) Lookup(name string) Object {
 		return nil
 	}
 	return p.Scope.names[name]
+}
+
+// Qualifies reports whether p prints its exported types qualified by package name.
+func (p *Package) Qualifies() bool {
+	return p != nil && p.qualify
+}
+
+// Parent returns the enclosing lexical scope, or nil at package/universe scope.
+func (s *Scope) Parent() *Scope {
+	if s == nil {
+		return nil
+	}
+	return s.parent
+}
+
+// EachName calls fn for each object bound directly in s.
+func (s *Scope) EachName(fn func(name string, o Object)) {
+	if s == nil {
+		return
+	}
+	for name, o := range s.names {
+		fn(name, o)
+	}
 }
 
 type fileInfo struct {
