@@ -995,11 +995,212 @@ func (w *refWalker) typ(n syntax.Node) {
 		return
 	}
 	syntax.Inspect(n, func(x syntax.Node) bool {
+		if fc, ok := x.(*syntax.FactClause); ok {
+			w.factClause(fc)
+			return false
+		}
 		if id, ok := x.(*syntax.Ident); ok {
 			w.name(id)
 		} else {
 			w.visit(x)
 		}
+		return true
+	})
+}
+
+func (w *refWalker) factClause(fc *syntax.FactClause) {
+	if fc == nil {
+		return
+	}
+	w.visit(fc)
+	var frees map[string]bool
+	if fc.Cond != nil {
+		cal, ok := unparen(fc.Cond).(*syntax.CallExpr)
+		if ok {
+			if fc.Kind == syntax.FactKeeps && fc.When != nil {
+				frees = map[string]bool{}
+				for _, arg := range cal.Args {
+					if id, isID := unparen(arg).(*syntax.Ident); isID && id.Name != "_" && id.Name != "it" && !w.local(id.Name) {
+						frees[id.Name] = true
+					}
+				}
+			}
+			w.factVisitWrappers(fc.Cond, cal)
+			w.factCallee(cal.Fun)
+			for _, arg := range cal.Args {
+				w.factArg(arg)
+			}
+		} else {
+			w.factFallback(fc.Cond, nil)
+		}
+	}
+	if fc.When != nil {
+		u := unparen(fc.When)
+		if cal, ok := u.(*syntax.CallExpr); ok && !isLenCallExpr(cal) {
+			w.factVisitWrappers(fc.When, cal)
+			w.factCallee(cal.Fun)
+			for _, arg := range cal.Args {
+				w.factWhenExpr(arg, frees)
+			}
+		} else {
+			w.factWhenExpr(fc.When, frees)
+		}
+	}
+}
+
+func (w *refWalker) factVisitWrappers(outer, stop syntax.Node) {
+	cur := outer
+	for cur != nil && cur != stop {
+		w.visit(cur)
+		p, ok := cur.(*syntax.ParenExpr)
+		if !ok {
+			break
+		}
+		cur = p.X
+	}
+	w.visit(stop)
+}
+
+func (w *refWalker) factCallee(fun syntax.Expr) {
+	if fun == nil {
+		return
+	}
+	base := unparen(fun)
+	if ix, ok := base.(*syntax.IndexExpr); ok {
+		w.factVisitWrappers(fun, ix)
+		for _, te := range ix.Indices {
+			w.typ(te)
+		}
+		base = unparen(ix.X)
+		w.factVisitWrappers(ix.X, base)
+	} else {
+		w.factVisitWrappers(fun, base)
+	}
+	if sel, ok := base.(*syntax.SelectorExpr); ok {
+		w.visit(sel)
+		if id, ok := unparen(sel.X).(*syntax.Ident); ok && !w.tparams[id.Name] {
+			if _, isPkg := w.c.typeObject(id.Name, w.c.cur).(*PkgName); isPkg {
+				w.factVisitWrappers(sel.X, id)
+				w.visit(sel.Sel)
+				if w.idents != nil {
+					w.idents[id] = nil
+					w.idents[sel.Sel] = nil
+				}
+				return
+			}
+		}
+		w.factArg(sel.X)
+		w.visit(sel.Sel)
+		var o any
+		if fn, ok := w.c.pkg.Scope.names[sel.Sel.Name].(*Func); ok {
+			o = fn
+			w.refs[fn] = true
+		}
+		if w.idents != nil {
+			w.idents[sel.Sel] = o
+		}
+		return
+	}
+	if id, ok := base.(*syntax.Ident); ok {
+		w.factPkgIdent(id)
+		return
+	}
+	w.factFallback(base, nil)
+}
+
+func (w *refWalker) factPkgIdent(id *syntax.Ident) {
+	w.visit(id)
+	var o any
+	if !w.tparams[id.Name] {
+		switch obj := w.c.typeObject(id.Name, w.c.cur).(type) {
+		case *Func:
+			if w.c.pkg.Scope.names[obj.Name] == Object(obj) {
+				o = obj
+			}
+		case *Var:
+			if pv := w.c.pkgVarOf(obj); pv != nil {
+				o = pv
+			}
+		}
+	}
+	if o != nil {
+		w.refs[o] = true
+	}
+	if w.idents != nil {
+		w.idents[id] = o
+	}
+}
+
+func (w *refWalker) factArg(x syntax.Expr) {
+	if x == nil {
+		return
+	}
+	syntax.Inspect(x, func(n syntax.Node) bool {
+		if sel, ok := n.(*syntax.SelectorExpr); ok {
+			w.visit(sel)
+			w.visit(sel.Sel)
+			w.factArg(sel.X)
+			return false
+		}
+		w.visit(n)
+		return true
+	})
+}
+
+func (w *refWalker) factWhenExpr(x syntax.Expr, frees map[string]bool) {
+	if x == nil {
+		return
+	}
+	syntax.Inspect(x, func(n syntax.Node) bool {
+		switch e := n.(type) {
+		case *syntax.CallExpr:
+			w.visit(e)
+			if isLenCallExpr(e) {
+				if id, ok := unparen(e.Fun).(*syntax.Ident); ok {
+					w.factVisitWrappers(e.Fun, id)
+				} else {
+					w.factArg(e.Fun)
+				}
+				for _, a := range e.Args {
+					w.factWhenExpr(a, frees)
+				}
+				return false
+			}
+			w.factFallback(e, frees)
+			return false
+		case *syntax.SelectorExpr:
+			w.visit(e)
+			w.visit(e.Sel)
+			w.factWhenExpr(e.X, frees)
+			return false
+		case *syntax.Ident:
+			if e.Name == "_" || e.Name == "it" || e.Name == "true" || e.Name == "false" || w.local(e.Name) || (frees != nil && frees[e.Name]) {
+				w.visit(e)
+				return true
+			}
+			w.factPkgIdent(e)
+			return true
+		default:
+			w.visit(n)
+			return true
+		}
+	})
+}
+
+func (w *refWalker) factFallback(x syntax.Node, frees map[string]bool) {
+	if x == nil {
+		return
+	}
+	syntax.Inspect(x, func(n syntax.Node) bool {
+		if id, ok := n.(*syntax.Ident); ok {
+			if id.Name == "_" || id.Name == "it" || (frees != nil && frees[id.Name]) {
+				w.visit(id)
+				return true
+			}
+			w.factPkgIdent(id)
+			return true
+		}
+		w.visit(n)
 		return true
 	})
 }

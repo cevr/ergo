@@ -138,13 +138,13 @@ type pendingOptionFact struct {
 }
 
 type factEnv struct {
-	facts        []factItem
-	hyps         []factHyp
-	nonNeg       map[string]bool
-	optionGives  map[*Var]pendingOptionFact
-	terminated   bool
-	breaks       []*factEnv
-	breakTarget  bool
+	facts       []factItem
+	hyps        []factHyp
+	nonNeg      map[string]bool
+	optionGives map[*Var]pendingOptionFact
+	terminated  bool
+	breaks      []*factEnv
+	breakTarget bool
 }
 
 func newFactEnv() *factEnv {
@@ -308,16 +308,125 @@ type factFlowChecker struct {
 }
 
 type loopWrite struct {
-	place      factPlace
-	viaCall    bool
-	calleeSig  *Signature
-	callArgs   []factPlace
-	borrowIdx  int
+	place     factPlace
+	viaCall   bool
+	calleeSig *Signature
+	callArgs  []factPlace
+	borrowIdx int
+}
+
+func (c *checker) needsFactsFlow() bool {
+	seen := map[Type]bool{}
+	var hasType func(t Type) bool
+	hasType = func(t Type) bool {
+		if t == nil || seen[t] {
+			return false
+		}
+		seen[t] = true
+		switch x := t.(type) {
+		case *Pointer:
+			return hasType(x.Elem)
+		case *Slice:
+			return hasType(x.Elem)
+		case *Array:
+			return hasType(x.Elem)
+		case *Map:
+			return hasType(x.Key) || hasType(x.Elem)
+		case *Tuple:
+			for _, el := range x.Types {
+				if hasType(el) {
+					return true
+				}
+			}
+		case *Signature:
+			if len(x.Facts) > 0 {
+				return true
+			}
+			for _, p := range x.Params {
+				if p != nil && hasType(p.Type) {
+					return true
+				}
+			}
+			for _, r := range x.Results {
+				if hasType(r) {
+					return true
+				}
+			}
+		case *Named:
+			orig := x.origin()
+			if orig.Obj != nil && orig.Obj.WhereFact != nil {
+				return true
+			}
+			for _, a := range x.TArgs {
+				if hasType(a) {
+					return true
+				}
+			}
+			if orig.under != nil {
+				switch u := orig.under.(type) {
+				case *Signature:
+					return hasType(u)
+				case *Interface:
+					for _, m := range u.Methods {
+						if m.Sig != nil && hasType(m.Sig) {
+							return true
+						}
+					}
+				}
+			}
+		case *Interface:
+			for _, m := range x.Methods {
+				if m.Sig != nil && hasType(m.Sig) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	for _, tn := range c.pkg.Types {
+		if tn.WhereFact != nil || hasType(tn.Type) {
+			return true
+		}
+	}
+	for _, fn := range c.funcs {
+		if fn.Sig != nil && hasType(fn.Sig) {
+			return true
+		}
+	}
+	if c.pkg.Info != nil {
+		for _, litSig := range c.pkg.Info.Literals {
+			if litSig != nil && hasType(litSig) {
+				return true
+			}
+		}
+		for _, ci := range c.pkg.Info.Calls {
+			if ci == nil {
+				continue
+			}
+			if ci.Func != nil && ci.Func.Sig != nil && hasType(ci.Func.Sig) {
+				return true
+			}
+			if ci.Op != nil && ci.Op.Sig != nil && hasType(ci.Op.Sig) {
+				return true
+			}
+		}
+		for _, t := range c.pkg.Info.Types {
+			if hasType(t) {
+				return true
+			}
+		}
+		for _, obj := range c.pkg.Info.Defs {
+			if v, ok := obj.(*Var); ok && hasType(v.Type) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (c *checker) checkFactsAndFlow() {
 	c.validateFactPurity()
-	if c.pkg.Info == nil {
+	if c.pkg.Info == nil || !c.needsFactsFlow() {
 		return
 	}
 	w := &factFlowChecker{

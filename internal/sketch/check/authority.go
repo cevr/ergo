@@ -431,6 +431,14 @@ func (m *mentioner) walk(t Type) {
 		for _, r := range u.Results {
 			m.walk(r)
 		}
+		for _, f := range u.Facts {
+			for _, a := range f.TypeArgs {
+				m.walk(a)
+			}
+			for _, a := range f.WhenTArgs {
+				m.walk(a)
+			}
+		}
 		m.row(u.Errors)
 		m.row(u.Uses)
 	case *Interface:
