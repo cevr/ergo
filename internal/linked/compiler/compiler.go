@@ -23059,7 +23059,7 @@ var ergoCalls = [...]ergoCall{
 	{Func: 750, Callee: 251, File: 738, Line: 185, Column: 67},
 	{Func: 750, Callee: 766, File: 738, Line: 186, Column: 9},
 	{Func: 750, Callee: 639, File: 738, Line: 191, Column: 11},
-	{Func: 750, Callee: 739, File: 738, Line: 191, Column: 38},
+	{Func: 750, Callee: 739, File: 738, Line: 191, Column: 37},
 	{Func: 750, Callee: 295, File: 738, Line: 194, Column: 17},
 	{Func: 750, Callee: 251, File: 738, Line: 195, Column: 16},
 	{Func: 750, Callee: 739, File: 738, Line: 195, Column: 34},
@@ -23072,7 +23072,7 @@ var ergoCalls = [...]ergoCall{
 	{Func: 750, Callee: 206, File: 738, Line: 213, Column: 19},
 	{Func: 750, Callee: 474, File: 738, Line: 213, Column: 68},
 	{Func: 750, Callee: 639, File: 738, Line: 214, Column: 9},
-	{Func: 750, Callee: 739, File: 738, Line: 214, Column: 36},
+	{Func: 750, Callee: 739, File: 738, Line: 214, Column: 35},
 	{Func: 750, Callee: 295, File: 738, Line: 217, Column: 15},
 	{Func: 750, Callee: 251, File: 738, Line: 218, Column: 14},
 	{Func: 750, Callee: 739, File: 738, Line: 218, Column: 32},
@@ -191099,7 +191099,7 @@ func compiler_scheck_sexpr__call(env *ergo__Env, s *compiler_scheck_sstore__Stor
 			/*line check/expr/call.ergo:186:2*/ n_2_2 := option__None{}
 			/*line check/expr/call.ergo:186:2*/ _ = n_2_2
 			/*line check/expr/call.ergo:190:3*/ if !c.TrailingFunc && !indexed {
-				/*line check/expr/call.ergo:191:10*/ s49 := compiler_scheck_sexpr__conversionTarget(env, s, k, ergo__CloneTyper(*t), compiler_scheck_sexpr__unparen(tr, c.Fun))
+				/*line check/expr/call.ergo:191:10*/ s49 := compiler_scheck_sexpr__conversionTarget(env, s, k, t, compiler_scheck_sexpr__unparen(tr, c.Fun))
 				/*line check/expr/call.ergo:191:4*/ switch s49.tag {
 				case uint8(0):
 					/*line check/expr/call.ergo:191:4*/ n_3_2 := s49.as0()
@@ -191148,7 +191148,7 @@ func compiler_scheck_sexpr__call(env *ergo__Env, s *compiler_scheck_sstore__Stor
 		}
 	}
 	/*line check/expr/call.ergo:213:1*/ if c.Trailing == dense__NoIDMono_i1428406671() && !c.TrailingFunc && !compiler_scheck_sexpr__isSomeMono_i1024504717(s80) {
-		/*line check/expr/call.ergo:214:8*/ s60 := compiler_scheck_sexpr__conversionTarget(env, s, k, ergo__CloneTyper(*t), compiler_scheck_sexpr__unparen(tr, c.Fun))
+		/*line check/expr/call.ergo:214:8*/ s60 := compiler_scheck_sexpr__conversionTarget(env, s, k, t, compiler_scheck_sexpr__unparen(tr, c.Fun))
 		/*line check/expr/call.ergo:214:2*/ switch s60.tag {
 		case uint8(0):
 			/*line check/expr/call.ergo:214:2*/ n_4_1 := s60.as0()
@@ -198493,7 +198493,7 @@ func compiler_scheck_sexpr__valueCall(env *ergo__Env, s *compiler_scheck_sstore_
 //line check/expr/call.ergo:298
 
 //line check/expr/assign.ergo:1870:1
-func compiler_scheck_sexpr__conversionTarget(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, t compiler_scheck_sexpr__Typer, fun dense__ID[compiler_ssyntax__Node]) option__Option[dense__ID[compiler_scheck_sstore__TKey]] {
+func compiler_scheck_sexpr__conversionTarget(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, t *compiler_scheck_sexpr__Typer, fun dense__ID[compiler_ssyntax__Node]) option__Option[dense__ID[compiler_scheck_sstore__TKey]] {
 	/*line check/expr/assign.ergo:1870:1*/ env.task.Check()
 	/*line check/expr/assign.ergo:1871:1*/ tr := k.tree(t.file)
 	/*line check/expr/assign.ergo:1872:1*/ p := k.Parsed[t.file]
@@ -198636,7 +198636,7 @@ func compiler_scheck_sexpr__conversionTarget(env *ergo__Env, s *compiler_scheck_
 							/*line check/expr/assign.ergo:1887:5*/ {
 								/*line check/expr/assign.ergo:1887:5*/ dec := n_2.Value
 								/*line check/expr/assign.ergo:1889:6*/ kd := compiler_scheck_sstore__KindName(int((*s).DeclOf(dec).Kind))
-								/*line check/expr/assign.ergo:1890:6*/ if kd == "type" && !compiler_scheck_sexpr__isSomeMono_i1298541596(t.DefType(d_1.At)) {
+								/*line check/expr/assign.ergo:1890:6*/ if kd == "type" && !compiler_scheck_sexpr__isSomeMono_i1298541596((*t).DefType(d_1.At)) {
 									/*line check/expr/assign.ergo:1891:7*/ isTypExpr = true
 								}
 							}
@@ -198776,7 +198776,7 @@ func compiler_scheck_sexpr__conversionTarget(env *ergo__Env, s *compiler_scheck_
 	/*line check/expr/assign.ergo:1916:1*/ if !isTypExpr {
 		/*line check/expr/assign.ergo:1917:2*/ return option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
 	}
-	/*line check/expr/assign.ergo:1919:10*/ ty := compiler_scheck_stypes__Resolve(env, s, compiler_scheck_sexpr__envOf(*s, k, t), u)
+	/*line check/expr/assign.ergo:1919:10*/ ty := compiler_scheck_stypes__Resolve(env, s, compiler_scheck_sexpr__envOf(*s, k, *t), u)
 	/*line check/expr/assign.ergo:1920:1*/ if compiler_scheck_sexpr__isInvalidT(*s, ty) {
 		/*line check/expr/assign.ergo:1921:2*/ return option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
 	}
