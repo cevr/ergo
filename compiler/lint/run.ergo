@@ -398,7 +398,7 @@ func RunWithGraphChange(conf Configuration, inp Input, g ProgramGraph, ch Change
 		let (kept, supps) = applySuppressions(statuses, inp, g, raw)
 		return Result{
 			Checked:      false,
-			Complete:     true,
+			Complete:     false,
 			Findings:     SortFindings(kept),
 			Rules:        statuses,
 			Suppressions: supps,

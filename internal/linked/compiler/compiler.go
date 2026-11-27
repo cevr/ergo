@@ -45655,7 +45655,7 @@ func (conf compiler_slint__Configuration) RunWithGraphChange(env *ergo__Env, inp
 		/*line lint/run.ergo:398:2*/ kept := p.F0
 		/*line lint/run.ergo:398:2*/ supps := p.F1
 		/*line lint/run.ergo:402:17*/ v := compiler_slint__SortFindings(env, kept)
-		/*line lint/run.ergo:399:2*/ return compiler_slint__Result{Checked: false, Complete: true, Findings: v, Rules: statuses, Suppressions: supps}
+		/*line lint/run.ergo:399:2*/ return compiler_slint__Result{Checked: false, Complete: false, Findings: v, Rules: statuses, Suppressions: supps}
 	}
 	/*line lint/run.ergo:407:1*/ for uIdx, u := range inp.Units {
 		/*line lint/run.ergo:408:2*/ if u.Dependency {
