@@ -89,7 +89,7 @@ func parsePlusRange(tok string) (LineRange, bool) {
 	let body = tok[1:tok.Len()]
 	let comma = strings.Index(body, ",")
 	let (startText, countText, hasCount) = if comma >= 0 {
-		(body[0:comma], body[comma+1:body.Len()], true)
+		(body[0:comma], body[comma+1 : body.Len()], true)
 	} else {
 		(body, "", false)
 	}
@@ -159,14 +159,14 @@ func ParseNumstat(text string) []FileChange {
 		if t1 < 0 {
 			continue
 		}
-		let r1 = line[t1+1:line.Len()]
+		let r1 = line[t1+1 : line.Len()]
 		let t2 = strings.Index(r1, "\t")
 		if t2 < 0 {
 			continue
 		}
 		let aText = line[0:t1]
 		let dText = r1[0:t2]
-		let pText = r1[t2+1:r1.Len()]
+		let pText = r1[t2+1 : r1.Len()]
 		let a = strconv.Atoi(aText) catch {
 		case _:
 			0
@@ -226,7 +226,7 @@ func CoChanges(commits [][]string) []CoChange {
 			case option.None:
 				Map[string, int]{}
 			}
-			for j in (i+1)..files.Len() {
+			for j in (i + 1)..files.Len() {
 				let b = files[j]
 				let prev = match byB.Get(b) {
 				case option.Some{Value: c}:
@@ -456,7 +456,7 @@ func CheckAddedClone(inp Input, g ProgramGraph, ch ChangeInput, sev uint8, out m
 		let uPath = unitPkgPath(u)
 		let (hasTyped, ps, uses, impPaths, pTotal) = match u.Typed {
 		case option.Some{Value: td}:
-			(true, td.K.Ps, td.K.U, store.ImportPaths(td.S), bind.Written(td.K.Ps)+1)
+			(true, td.K.Ps, td.K.U, store.ImportPaths(td.S), bind.Written(td.K.Ps) + 1)
 		case option.None:
 			(false, bind.BuildParents([]bind.File{}), bind.NoUses(), []string{}, 1)
 		}
@@ -542,7 +542,7 @@ func CheckAddedClone(inp Input, g ProgramGraph, ch ChangeInput, sev uint8, out m
 }
 
 func isDeclKind(k uint8) bool {
-	k == syntax.KImportDecl ||
+		k == syntax.KImportDecl ||
 		k == syntax.KVarDecl ||
 		k == syntax.KTypeDecl ||
 		k == syntax.KFuncDecl ||
@@ -552,7 +552,7 @@ func isDeclKind(k uint8) bool {
 }
 
 func isStmtKind(k uint8) bool {
-	k == syntax.KDeclStmt ||
+		k == syntax.KDeclStmt ||
 		k == syntax.KExprStmt ||
 		k == syntax.KAssignStmt ||
 		k == syntax.KReturnStmt ||
@@ -625,7 +625,7 @@ func CheckScatteredEdit(inp Input, g ProgramGraph, ch ChangeInput, sev uint8, ou
 		let uPath = unitPkgPath(u)
 		let (hasTyped, ps, uses, impPaths, pTotal) = match u.Typed {
 		case option.Some{Value: td}:
-			(true, td.K.Ps, td.K.U, store.ImportPaths(td.S), bind.Written(td.K.Ps)+1)
+			(true, td.K.Ps, td.K.U, store.ImportPaths(td.S), bind.Written(td.K.Ps) + 1)
 		case option.None:
 			(false, bind.BuildParents([]bind.File{}), bind.NoUses(), []string{}, 1)
 		}

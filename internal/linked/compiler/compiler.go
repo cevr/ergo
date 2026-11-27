@@ -28819,7 +28819,7 @@ var ergoCalls = [...]ergoCall{
 	{Func: 2072, Callee: 194, File: 2068, Line: 86, Column: 6},
 	{Func: 2072, Callee: 39, File: 2068, Line: 89, Column: 19},
 	{Func: 2072, Callee: 922, File: 2068, Line: 90, Column: 14},
-	{Func: 2072, Callee: 39, File: 2068, Line: 92, Column: 32},
+	{Func: 2072, Callee: 39, File: 2068, Line: 92, Column: 34},
 	{Func: 2072, Callee: 1277, File: 2068, Line: 96, Column: 14},
 	{Func: 2072, Callee: 1277, File: 2068, Line: 101, Column: 3},
 	{Func: 2073, Callee: 198, File: 2068, Line: 118, Column: 14},
@@ -28832,9 +28832,9 @@ var ergoCalls = [...]ergoCall{
 	{Func: 2073, Callee: 2076, File: 2068, Line: 148, Column: 17},
 	{Func: 2077, Callee: 198, File: 2068, Line: 157, Column: 14},
 	{Func: 2077, Callee: 922, File: 2068, Line: 158, Column: 12},
-	{Func: 2077, Callee: 39, File: 2068, Line: 162, Column: 22},
+	{Func: 2077, Callee: 39, File: 2068, Line: 162, Column: 24},
 	{Func: 2077, Callee: 922, File: 2068, Line: 163, Column: 12},
-	{Func: 2077, Callee: 39, File: 2068, Line: 169, Column: 23},
+	{Func: 2077, Callee: 39, File: 2068, Line: 169, Column: 25},
 	{Func: 2077, Callee: 1277, File: 2068, Line: 170, Column: 11},
 	{Func: 2077, Callee: 1277, File: 2068, Line: 174, Column: 11},
 	{Func: 2077, Callee: 130, File: 2068, Line: 178, Column: 9},
@@ -28850,7 +28850,7 @@ var ergoCalls = [...]ergoCall{
 	{Func: 2081, Callee: 2082, File: 2068, Line: 217, Column: 15},
 	{Func: 2081, Callee: 1, File: 2068, Line: 218, Column: 6},
 	{Func: 2081, Callee: 1, File: 2068, Line: 221, Column: 15},
-	{Func: 2081, Callee: 1, File: 2068, Line: 229, Column: 20},
+	{Func: 2081, Callee: 1, File: 2068, Line: 229, Column: 22},
 	{Func: 2081, Callee: 2083, File: 2068, Line: 245, Column: 10},
 	{Func: 2081, Callee: 1387, File: 2068, Line: 248, Column: 2},
 	{Func: 2084, Callee: 359, File: 2068, Line: 252, Column: 12},
@@ -122743,14 +122743,14 @@ func (b compiler_slint__shapeBuf) sbString() string {
 
 //line lint/change.ergo:544:1
 func compiler_slint__isDeclKind(k uint8) bool {
-	/*line lint/change.ergo:545:1*/ return k == uint8(2) || k == uint8(4) || k == uint8(6) || k == uint8(7) || k == uint8(8) || k == uint8(9) || k == uint8(10)
+	/*line lint/change.ergo:545:2*/ return k == uint8(2) || k == uint8(4) || k == uint8(6) || k == uint8(7) || k == uint8(8) || k == uint8(9) || k == uint8(10)
 }
 
 //line lint/change.ergo:545
 
 //line lint/change.ergo:554:1
 func compiler_slint__isStmtKind(k uint8) bool {
-	/*line lint/change.ergo:555:1*/ return k == uint8(52) || k == uint8(53) || k == uint8(54) || k == uint8(55) || k == uint8(56) || k == uint8(57) || k == uint8(58) || k == uint8(59) || k == uint8(60) || k == uint8(61) || k == uint8(62) || k == uint8(63) || k == uint8(64) || k == uint8(65) || k == uint8(66) || k == uint8(67)
+	/*line lint/change.ergo:555:2*/ return k == uint8(52) || k == uint8(53) || k == uint8(54) || k == uint8(55) || k == uint8(56) || k == uint8(57) || k == uint8(58) || k == uint8(59) || k == uint8(60) || k == uint8(61) || k == uint8(62) || k == uint8(63) || k == uint8(64) || k == uint8(65) || k == uint8(66) || k == uint8(67)
 }
 
 //line lint/change.ergo:555
