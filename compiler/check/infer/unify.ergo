@@ -67,7 +67,7 @@ func AddGeneric(u mut Unions, origin store.XRef, ts []dense.ID[store.TKey]) {
 
 // VariantsOf is the variants of t when t is a union u holds, or an
 // instance of a generic one (its templates at t's arguments), else none.
-func VariantsOf(s mut store.Store, u Unions, t dense.ID[store.TKey]) []dense.ID[store.TKey] {
+func VariantsOf(s mut store.Store, u Unions, t dense.ID[store.TKey]) []dense.ID[store.TKey] fails dense.Capacity {
 	let i = dense.SideOf(u.at, t)
 	if i >= 0 {
 		return u.variants[i]
@@ -81,7 +81,7 @@ func VariantsOf(s mut store.Store, u Unions, t dense.ID[store.TKey]) []dense.ID[
 			let args = store.OperandsOf(*s, t)
 			let mut out = []dense.ID[store.TKey]{}
 			for v in u.templates[j] {
-				out = out.Append(store.TSubst(s, v, args))
+				out = out.Append(try store.TSubst(s, v, args))
 			}
 			return out
 		}
@@ -108,14 +108,14 @@ func matched(o option.Option[bool]) bool {
 // unionMatch is unify.go's named-union rule, x a union of u's: x matches
 // y of another origin when a variant of x has y's origin and matches y
 // exactly; y of x's origin is left to the structural rules (none).
-func unionMatch(s mut store.Store, f mut Frame, u Unions, c Call, x dense.ID[store.TKey], y dense.ID[store.TKey], d int) option.Option[bool] {
-	let vs = VariantsOf(s, u, x)
+func unionMatch(s mut store.Store, f mut Frame, u Unions, c Call, x dense.ID[store.TKey], y dense.ID[store.TKey], d int) option.Option[bool] fails dense.Capacity {
+	let vs = try VariantsOf(s, u, x)
 	if vs.Len() == 0 || sameOrigin(*s, x, y) {
 		return option.None
 	}
 	for v in vs {
 		if sameOrigin(*s, v, y) {
-			return option.Some[bool]{Value: nify(s, f, u, c, v, y, exact, d)}
+			return option.Some[bool]{Value: try nify(s, f, u, c, v, y, exact, d)}
 		}
 	}
 	option.Some[bool]{Value: false}
@@ -123,7 +123,7 @@ func unionMatch(s mut store.Store, f mut Frame, u Unions, c Call, x dense.ID[sto
 
 // NoValue is the binding of a result parameter matched against a function
 // with no result: the empty tuple, a signature's absent result.
-func NoValue(s mut store.Store) dense.ID[store.TKey] { store.TTuple(s, []dense.ID[store.TKey]{}) }
+func NoValue(s mut store.Store) dense.ID[store.TKey] fails dense.Capacity { try store.TTuple(s, []dense.ID[store.TKey]{}) }
 
 // Unmarked is t without an own or entry mark: the Go checker's signature
 // unification reads a parameter's type with its marks ignored.
@@ -136,7 +136,7 @@ func Unmarked(s store.Store, t dense.ID[store.TKey]) dense.ID[store.TKey] {
 // binding c's free parameters, and reports whether they match: a is
 // assigned to p (callGeneric's unifyAssign), so a variant of u's unions
 // matches its union.
-func Unify(s mut store.Store, f mut Frame, u Unions, c Call, p dense.ID[store.TKey], a dense.ID[store.TKey]) bool { nify(s, f, u, c, p, a, assign, 0) }
+func Unify(s mut store.Store, f mut Frame, u Unions, c Call, p dense.ID[store.TKey], a dense.ID[store.TKey]) bool fails dense.Capacity { try nify(s, f, u, c, p, a, assign, 0) }
 
 // InferWidensVariantsToTheirUnion: in unify.go's order, a variant argument
 // infers its union wherever the union binds the parameter, before it (the
@@ -145,29 +145,36 @@ func Unify(s mut store.Store, f mut Frame, u Unions, c Call, p dense.ID[store.TK
 // conflicts; and a slice's element matches exactly, so a variant bound
 // first refuses a later []U, as the Go checker does.
 law InferWidensVariantsToTheirUnion(picks []int) {
+	inferWidensVariantsToTheirUnionRun(picks) catch {
+	case dense.Capacity:
+		false
+	}
+}
+
+func inferWidensVariantsToTheirUnionRun(picks []int) bool fails dense.Capacity {
 	let mut s = store.New("p", []string{})
 	let mut f = NewFrame()
 	// Stand-ins: U a union of A and B; X no variant.
-	let ut = store.TBasic(&s, 30+at(picks, 0)%3)
-	let a = store.TBasic(&s, 34)
-	let b = store.TBasic(&s, 35)
-	let x = store.TBasic(&s, 36)
+	let ut = try store.TBasic(&s, 30+at(picks, 0)%3)
+	let a = try store.TBasic(&s, 34)
+	let b = try store.TBasic(&s, 35)
+	let x = try store.TBasic(&s, 36)
 	let mut u = NoUnions()
 	AddUnion(&u, ut, []dense.ID[store.TKey]{a, b})
 	let v = if at(picks, 1)%2 == 0 { a } else { b }
 	let base = 1 + at(picks, 2)%3
 	let c = Begin(&f, []bool{false}, base)
-	let t = Param(&s, c, 0)
-	let ts = store.TSlice(&s, t)
+	let t = try Param(&s, c, 0)
+	let ts = try store.TSlice(&s, t)
 	End(&f, c)
 	let none = []dense.ID[store.TKey]{}
 	let rows = []bool{false}
 	let pair = Callee{Params: []dense.ID[store.TKey]{t, t}, Rows: rows, Base: base}
-	let appends = Infer(&s, &f, u, Callee{Params: []dense.ID[store.TKey]{ts, t}, Rows: rows, Base: base}, none, []Arg{Typed{T: store.TSlice(&s, ut)}, Typed{T: v}})
-	let variantFirst = Infer(&s, &f, u, pair, none, []Arg{Typed{T: v}, Typed{T: ut}})
-	let unionFirst = Infer(&s, &f, u, pair, none, []Arg{Typed{T: ut}, Typed{T: v}})
-	let stranger = Infer(&s, &f, u, pair, none, []Arg{Typed{T: v}, Typed{T: x}})
-	let invariant = Infer(&s, &f, u, Callee{Params: []dense.ID[store.TKey]{t, ts}, Rows: rows, Base: base}, none, []Arg{Typed{T: v}, Typed{T: store.TSlice(&s, ut)}})
+	let appends = try Infer(&s, &f, u, Callee{Params: []dense.ID[store.TKey]{ts, t}, Rows: rows, Base: base}, none, []Arg{Typed{T: try store.TSlice(&s, ut)}, Typed{T: v}})
+	let variantFirst = try Infer(&s, &f, u, pair, none, []Arg{Typed{T: v}, Typed{T: ut}})
+	let unionFirst = try Infer(&s, &f, u, pair, none, []Arg{Typed{T: ut}, Typed{T: v}})
+	let stranger = try Infer(&s, &f, u, pair, none, []Arg{Typed{T: v}, Typed{T: x}})
+	let invariant = try Infer(&s, &f, u, Callee{Params: []dense.ID[store.TKey]{t, ts}, Rows: rows, Base: base}, none, []Arg{Typed{T: v}, Typed{T: try store.TSlice(&s, ut)}})
 	infers(appends, ut) && infers(variantFirst, ut) && infers(unionFirst, ut) && isNone(stranger) && isNone(invariant) && Depth(f) == 0
 }
 
@@ -178,34 +185,41 @@ law InferWidensVariantsToTheirUnion(picks []int) {
 // union, a parameter Opt[T] matched against Sm[E] binds T to E, and a
 // variant at other arguments than the union's conflicts.
 law InferWidensGenericVariants(picks []int) {
+	inferWidensGenericVariantsRun(picks) catch {
+	case dense.Capacity:
+		false
+	}
+}
+
+func inferWidensGenericVariantsRun(picks []int) bool fails dense.Capacity {
 	let mut s = store.New("p", []string{})
 	let mut f = NewFrame()
 	// Stand-ins: Opt[T] = Sm[T] | Nn, declarations 9 and 10 of the package.
 	let opt = store.XRef{Import: uint32(0), Decl: uint32(9)}
 	let sm = store.XRef{Import: uint32(0), Decl: uint32(10)}
-	let nn = store.TBasic(&s, 37)
+	let nn = try store.TBasic(&s, 37)
 	let mut u = NoUnions()
-	AddGeneric(&u, opt, []dense.ID[store.TKey]{store.TInstance(&s, sm, []dense.ID[store.TKey]{store.TParam(&s, 0)}), nn})
-	let e = store.TBasic(&s, 2+at(picks, 0)%5)
-	let other = store.TBasic(&s, 8)
-	let oe = store.TInstance(&s, opt, []dense.ID[store.TKey]{e})
-	let se = store.TInstance(&s, sm, []dense.ID[store.TKey]{e})
+	AddGeneric(&u, opt, []dense.ID[store.TKey]{try store.TInstance(&s, sm, []dense.ID[store.TKey]{try store.TParam(&s, 0)}), nn})
+	let e = try store.TBasic(&s, 2+at(picks, 0)%5)
+	let other = try store.TBasic(&s, 8)
+	let oe = try store.TInstance(&s, opt, []dense.ID[store.TKey]{e})
+	let se = try store.TInstance(&s, sm, []dense.ID[store.TKey]{e})
 	let base = 1 + at(picks, 1)%3
 	let c = Begin(&f, []bool{false}, base)
-	let t = Param(&s, c, 0)
-	let ts = store.TSlice(&s, t)
-	let ot = store.TInstance(&s, opt, []dense.ID[store.TKey]{t})
+	let t = try Param(&s, c, 0)
+	let ts = try store.TSlice(&s, t)
+	let ot = try store.TInstance(&s, opt, []dense.ID[store.TKey]{t})
 	End(&f, c)
 	let none = []dense.ID[store.TKey]{}
 	let rows = []bool{false}
 	let pair = Callee{Params: []dense.ID[store.TKey]{t, t}, Rows: rows, Base: base}
 	let appendTo = Callee{Params: []dense.ID[store.TKey]{ts, t}, Rows: rows, Base: base}
 	let v = if at(picks, 2)%2 == 0 { se } else { nn }
-	let appends = Infer(&s, &f, u, appendTo, none, []Arg{Typed{T: store.TSlice(&s, oe)}, Typed{T: v}})
-	let variantFirst = Infer(&s, &f, u, pair, none, []Arg{Typed{T: v}, Typed{T: oe}})
-	let unionFirst = Infer(&s, &f, u, pair, none, []Arg{Typed{T: oe}, Typed{T: v}})
-	let unwraps = Infer(&s, &f, u, Callee{Params: []dense.ID[store.TKey]{ot}, Rows: rows, Base: base}, none, []Arg{Typed{T: se}})
-	let conflict = Infer(&s, &f, u, pair, none, []Arg{Typed{T: se}, Typed{T: store.TInstance(&s, opt, []dense.ID[store.TKey]{other})}})
+	let appends = try Infer(&s, &f, u, appendTo, none, []Arg{Typed{T: try store.TSlice(&s, oe)}, Typed{T: v}})
+	let variantFirst = try Infer(&s, &f, u, pair, none, []Arg{Typed{T: v}, Typed{T: oe}})
+	let unionFirst = try Infer(&s, &f, u, pair, none, []Arg{Typed{T: oe}, Typed{T: v}})
+	let unwraps = try Infer(&s, &f, u, Callee{Params: []dense.ID[store.TKey]{ot}, Rows: rows, Base: base}, none, []Arg{Typed{T: se}})
+	let conflict = try Infer(&s, &f, u, pair, none, []Arg{Typed{T: se}, Typed{T: try store.TInstance(&s, opt, []dense.ID[store.TKey]{other})}})
 	infers(appends, oe) && infers(variantFirst, oe) && infers(unionFirst, oe) && infers(unwraps, e) && isNone(conflict) && Depth(f) == 0
 }
 
@@ -219,7 +233,7 @@ func infers(o option.Option[[]dense.ID[store.TKey]], t dense.ID[store.TKey]) boo
 	}
 }
 
-func nify(s mut store.Store, f mut Frame, u Unions, c Call, x0 dense.ID[store.TKey], y0 dense.ID[store.TKey], mode int, depth int) bool {
+func nify(s mut store.Store, f mut Frame, u Unions, c Call, x0 dense.ID[store.TKey], y0 dense.ID[store.TKey], mode int, depth int) bool fails dense.Capacity {
 	f.steps = f.steps + 1
 	let x = Unmarked(*s, x0)
 	let y = Unmarked(*s, y0)
@@ -255,7 +269,7 @@ func nify(s mut store.Store, f mut Frame, u Unions, c Call, x0 dense.ID[store.TK
 			Bind(f, c, k, y)
 			return true
 		case option.Some{Value: b}:
-			let none = NoValue(s)
+			let none = try NoValue(s)
 			if b == none || y == none {
 				return b == y
 			}
@@ -263,16 +277,16 @@ func nify(s mut store.Store, f mut Frame, u Unions, c Call, x0 dense.ID[store.TK
 			// when a later argument names the union (G-exup-2): the
 			// variant is assignable to it. The union first then the
 			// variant matches by the union rule below.
-			if mode&exact == 0 && matched(unionMatch(s, f, u, c, y, b, d)) {
+			if mode&exact == 0 && matched(try unionMatch(s, f, u, c, y, b, d)) {
 				Bind(f, c, k, y)
 				return true
 			}
-			return nify(s, f, u, c, b, y, mode, d)
+			return try nify(s, f, u, c, b, y, mode, d)
 		}
 	}
 	// A union matches one of its variants (types.md, Unions).
 	if mode&exact == 0 {
-		match unionMatch(s, f, u, c, x, y, d) {
+		match try unionMatch(s, f, u, c, x, y, d) {
 		case option.Some[bool] as m:
 			return m.Value
 		case option.None:
@@ -294,10 +308,10 @@ func nify(s mut store.Store, f mut Frame, u Unions, c Call, x0 dense.ID[store.TK
 				if store.KindOfType(*s, ys[i]) != store.KRow {
 					return false
 				}
-				unifyRow(s, f, c, xs[i], ys[i])
+				try unifyRow(s, f, c, xs[i], ys[i])
 				continue
 			}
-			if !nify(s, f, u, c, xs[i], ys[i], mode, d) {
+			if !try nify(s, f, u, c, xs[i], ys[i], mode, d) {
 				return false
 			}
 		}
@@ -307,11 +321,11 @@ func nify(s mut store.Store, f mut Frame, u Unions, c Call, x0 dense.ID[store.TK
 		if ky != store.KRow {
 			return false
 		}
-		unifyRow(s, f, c, x, y)
+		try unifyRow(s, f, c, x, y)
 		return true
 	}
 	if kx == store.KSig {
-		return ky == store.KSig && nifySig(s, f, u, c, x, y, elemMode(mode), d)
+		return ky == store.KSig && try nifySig(s, f, u, c, x, y, elemMode(mode), d)
 	}
 	if kx == store.KSlice || kx == store.KMap || kx == store.KPointer || kx == store.KArray || kx == store.KTuple {
 		if kx != ky {
@@ -327,7 +341,7 @@ func nify(s mut store.Store, f mut Frame, u Unions, c Call, x0 dense.ID[store.TK
 		// exactly under assign.
 		let m = if kx == store.KTuple { mode } else { elemMode(mode) }
 		for i in 0..xs.Len() {
-			if !nify(s, f, u, c, xs[i], ys[i], m, d) {
+			if !try nify(s, f, u, c, xs[i], ys[i], m, d) {
 				return false
 			}
 		}
@@ -346,7 +360,7 @@ func results(s store.Store, r dense.ID[store.TKey]) int {
 // nifySig unifies two signatures: parameters and results, then the rows by
 // the row rule. A result parameter matched against no result binds to no
 // value (unify.go nifySig).
-func nifySig(s mut store.Store, f mut Frame, u Unions, c Call, x dense.ID[store.TKey], y dense.ID[store.TKey], mode int, d int) bool {
+func nifySig(s mut store.Store, f mut Frame, u Unions, c Call, x dense.ID[store.TKey], y dense.ID[store.TKey], mode int, d int) bool fails dense.Capacity {
 	let xs = store.OperandsOf(*s, x)
 	let ys = store.OperandsOf(*s, y)
 	if xs.Len() != ys.Len() {
@@ -354,7 +368,7 @@ func nifySig(s mut store.Store, f mut Frame, u Unions, c Call, x dense.ID[store.
 	}
 	let n = xs.Len() - 3
 	for i in 0..n {
-		if !nify(s, f, u, c, xs[i], ys[i], mode, d) {
+		if !try nify(s, f, u, c, xs[i], ys[i], mode, d) {
 			return false
 		}
 	}
@@ -363,7 +377,7 @@ func nifySig(s mut store.Store, f mut Frame, u Unions, c Call, x dense.ID[store.
 	let rx = results(*s, xr)
 	let ry = results(*s, yr)
 	if rx == ry {
-		if rx > 0 && !nify(s, f, u, c, xr, yr, mode, d) {
+		if rx > 0 && !try nify(s, f, u, c, xr, yr, mode, d) {
 			return false
 		}
 	} else if rx == 1 && ry == 0 {
@@ -371,7 +385,7 @@ func nifySig(s mut store.Store, f mut Frame, u Unions, c Call, x dense.ID[store.
 		if k < 0 || !free(*f, c, k) {
 			return false
 		}
-		Bind(f, c, k, NoValue(s))
+		Bind(f, c, k, try NoValue(s))
 	} else {
 		return false
 	}
@@ -382,8 +396,8 @@ func nifySig(s mut store.Store, f mut Frame, u Unions, c Call, x dense.ID[store.
 	} else if store.SigDefects(*s, y) && !store.SigDefects(*s, x) {
 		return false
 	}
-	unifyRow(s, f, c, xs[n+1], ys[n+1])
-	unifyRow(s, f, c, xs[n+2], ys[n+2])
+	try unifyRow(s, f, c, xs[n+1], ys[n+1])
+	try unifyRow(s, f, c, xs[n+2], ys[n+2])
 	true
 }
 
@@ -393,7 +407,7 @@ func nifySig(s mut store.Store, f mut Frame, u Unions, c Call, x dense.ID[store.
 // ordered by inclusion, so the least binding that admits every argument
 // is the union. A written type argument is never widened (call.go
 // unifyRow).
-func unifyRow(s mut store.Store, f mut Frame, c Call, p dense.ID[store.TKey], a dense.ID[store.TKey]) {
+func unifyRow(s mut store.Store, f mut Frame, c Call, p dense.ID[store.TKey], a dense.ID[store.TKey]) fails dense.Capacity {
 	f.steps = f.steps + 1
 	if store.KindOfType(*s, p) != store.KRow || store.KindOfType(*s, a) != store.KRow {
 		return
@@ -426,18 +440,18 @@ func unifyRow(s mut store.Store, f mut Frame, c Call, p dense.ID[store.TKey], a 
 	}
 	let extra = minus(*s, store.OperandsOf(*s, a), rest)
 	if frees > 0 {
-		let empty = store.TRow(s, []dense.ID[store.TKey]{})
+		let empty = try store.TRow(s, []dense.ID[store.TKey]{})
 		for e in store.OperandsOf(*s, p) {
 			let k = slotOf(*s, c, e)
 			if k >= 0 && free(*f, c, k) {
-				Bind(f, c, k, if k == firstFree { store.TRow(s, extra) } else { empty })
+				Bind(f, c, k, if k == firstFree { try store.TRow(s, extra) } else { empty })
 				f.slots[c.at+k].joined = true
 			}
 		}
 	} else if firstJoined >= 0 && extra.Len() > 0 {
 		match Binding(*f, c, firstJoined) {
 		case option.Some{Value: b}:
-			Bind(f, c, firstJoined, store.TRow(s, union(*s, store.OperandsOf(*s, b), extra)))
+			Bind(f, c, firstJoined, try store.TRow(s, union(*s, store.OperandsOf(*s, b), extra)))
 		case option.None:
 		}
 	}

@@ -170,12 +170,12 @@ func hasSig(s store.Store, t dense.ID[store.TKey]) bool {
 
 // declared is a law's or a test's Fn: its parameters' types from the
 // field list params (none when absent) and its result.
-func declared(s mut store.Store, env types.Env, p syntax.Parsed, file int, decl dense.ID[syntax.Node], name dense.ID[syntax.Node], params dense.Opt[syntax.Node], result dense.ID[store.TKey], b dense.Opt[syntax.Node]) Fn {
+func declared(s mut store.Store, env types.Env, p syntax.Parsed, file int, decl dense.ID[syntax.Node], name dense.ID[syntax.Node], params dense.Opt[syntax.Node], result dense.ID[store.TKey], b dense.Opt[syntax.Node]) Fn fails dense.Capacity {
 	let mut ts = []dense.ID[store.TKey]{}
 	let mut names = []dense.Opt[syntax.Node]{}
 	match dense.Unpack(params) {
 	case option.Some{Value: l}:
-		for f in fieldsOf(s, env, p, l) {
+		for f in try fieldsOf(s, env, p, l) {
 			ts = ts.Append(f.T)
 		}
 		// A law's function-typed parameter has a row the law's draw
@@ -185,8 +185,8 @@ func declared(s mut store.Store, env types.Env, p syntax.Parsed, file int, decl 
 		}
 	case option.None:
 	}
-	let none = store.TRow(s, []dense.ID[store.TKey]{})
-	Fn{File: file, Decl: decl, Name: name, Params: []string{}, Rows: []bool{}, Own: []bool{}, Names: names, Sig: store.TSig(s, ts, result, none, none), Body: b, Takes: []bool{}, Pnames: []string{}, Close: false, SelfBounds: []types.SelfBound{}, SelfArity: 0, SelfRole: dense.NoID[store.TKey]()}
+	let none = try store.TRow(s, []dense.ID[store.TKey]{})
+	Fn{File: file, Decl: decl, Name: name, Params: []string{}, Rows: []bool{}, Own: []bool{}, Names: names, Sig: try store.TSig(s, ts, result, none, none), Body: b, Takes: []bool{}, Pnames: []string{}, Close: false, SelfBounds: []types.SelfBound{}, SelfArity: 0, SelfRole: dense.NoID[store.TKey]()}
 }
 
 // sigFacts is what a function's declaration says of its parameters: the
@@ -310,7 +310,7 @@ func closerNames(parsed []syntax.Parsed) []string {
 
 // opTypes is recs with p's operation types that have no bracket
 // parameters: each operation a field of its signature's type.
-func opTypes(s mut store.Store, p syntax.Parsed, parsed []syntax.Parsed, kinds types.Kinds, ext []types.Ext, foreign []types.Foreign, deps []types.Iface, recs []Rec) []Rec {
+func opTypes(s mut store.Store, p syntax.Parsed, parsed []syntax.Parsed, kinds types.Kinds, ext []types.Ext, foreign []types.Foreign, deps []types.Iface, recs []Rec) []Rec fails dense.Capacity {
 	let mut out = recs
 	let env = types.NewEnv(*s, parsed, p, []string{}, kinds, ext, foreign, deps)
 	match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
@@ -334,7 +334,7 @@ func opTypes(s mut store.Store, p syntax.Parsed, parsed []syntax.Parsed, kinds t
 								case option.Some{Value: ft}:
 									if syntax.KindOf(p.Tree, ft) == syntax.KFuncType && syntax.Len(fd.Names) == 1 {
 										any = true
-										ops = ops.Append(Field{Name: types.NameText(p, syntax.Item(p.Tree, fd.Names, 0)), T: types.Resolve(s, env, ft)})
+										ops = ops.Append(Field{Name: types.NameText(p, syntax.Item(p.Tree, fd.Names, 0)), T: try types.Resolve(s, env, ft)})
 									}
 								case option.None:
 								}
@@ -357,7 +357,7 @@ func opTypes(s mut store.Store, p syntax.Parsed, parsed []syntax.Parsed, kinds t
 }
 
 // fieldsOf is the written fields of the field list l, resolved in env.
-func fieldsOf(s mut store.Store, env types.Env, p syntax.Parsed, l dense.ID[syntax.Node]) []Field {
+func fieldsOf(s mut store.Store, env types.Env, p syntax.Parsed, l dense.ID[syntax.Node]) []Field fails dense.Capacity {
 	let mut out = []Field{}
 	match syntax.ViewOf(p.Tree, l) {
 	case syntax.FieldList as fl:
@@ -369,7 +369,7 @@ func fieldsOf(s mut store.Store, env types.Env, p syntax.Parsed, l dense.ID[synt
 				}
 				match dense.Unpack(fd.Type) {
 				case option.Some{Value: t}:
-					let ty = types.Resolve(s, env, t)
+					let ty = try types.Resolve(s, env, t)
 					for j in 0..syntax.Len(fd.Names) {
 						out = out.Append(Field{Name: types.NameText(p, syntax.Item(p.Tree, fd.Names, j)), T: ty})
 					}
@@ -412,7 +412,7 @@ func writesWired(p syntax.Parsed, x dense.ID[syntax.Node]) bool {
 // deps (its Ergo imports' interfaces, in s's import list's order; an
 // import the program does not hold is types.EmptyIface), prelude telling
 // whether the package is the prelude.
-func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ext0 []types.Ext, foreign0 []types.Foreign, deps []types.Iface, prelude bool) Pkg {
+func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ext0 []types.Ext, foreign0 []types.Foreign, deps []types.Iface, prelude bool) Pkg fails dense.Capacity {
 	let mut parsed = []syntax.Parsed{}
 	for f in files {
 		parsed = parsed.Append(f.Parsed)
@@ -423,13 +423,13 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 	}
 	let foreign = types.WithAliases(foreign0, *s, deps)
 	let kinds = types.SolveKinds(*s, parsed, ext)
-	let roles = if parsed.Len() == 0 { []types.Role{} } else { types.Roles(s, types.NewEnv(*s, parsed, parsed[0], []string{}, kinds, ext, foreign, deps)) }
-	types.ImportClaimLayouts(s, deps)
-	let claims = claimsOf(s, parsed, kinds, ext, foreign, deps, roles)
-	types.ImportFunctionClaims(s, deps, foreign)
+	let roles = if parsed.Len() == 0 { []types.Role{} } else { try types.Roles(s, types.NewEnv(*s, parsed, parsed[0], []string{}, kinds, ext, foreign, deps)) }
+	try types.ImportClaimLayouts(s, deps)
+	let claims = try claimsOf(s, parsed, kinds, ext, foreign, deps, roles)
+	try types.ImportFunctionClaims(s, deps, foreign)
 	let solved = types.SolveFuncKinds(*s, parsed, ext, kinds)
 	let functionClaims = if parsed.Len() != 0 {
-		types.FunctionClaimFacts(s, types.NewEnv(*s, parsed, parsed[0], []string{}, kinds, ext, foreign, deps), roles, solved)
+		try types.FunctionClaimFacts(s, types.NewEnv(*s, parsed, parsed[0], []string{}, kinds, ext, foreign, deps), roles, solved)
 	} else {
 		[]types.ClaimIssue{}
 	}
@@ -443,8 +443,8 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 			if writesWired(p, fd.Type) && types.WiredOfType(*s, env, fd.Type) {
 				continue
 			}
-			let bounds = types.SelfBounds(s, env, roles, fd.TypeParams)
-			let sig = types.Resolve(s, types.WithSelfBounds(env, bounds), fd.Type)
+			let bounds = try types.SelfBounds(s, env, roles, fd.TypeParams)
+			let sig = try types.Resolve(s, types.WithSelfBounds(env, bounds), fd.Type)
 			let mut rows = []bool{}
 			for k in f.Kinds {
 				rows = rows.Append(k != 1)
@@ -478,7 +478,7 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 						// it as lhs == rhs: no side is the law's bool, so
 						// its body has no result to want (TUPLE-WANT's
 						// tail blocks would type the right side as one).
-						let result = if ld.Equation { store.TTuple(s, []dense.ID[store.TKey]{}) } else { store.TBasic(s, bBool) }
+						let result = if ld.Equation { try store.TTuple(s, []dense.ID[store.TKey]{}) } else { try store.TBasic(s, bBool) }
 						// Its type parameters name its parameters' types,
 						// as a function's do (adf427bfe).
 						let mut tnames = []string{}
@@ -490,7 +490,7 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 						case option.None:
 						}
 						let lenv = if isSome(dense.Unpack(ld.TypeParams)) { types.NewEnv(*s, parsed, p, tnames, kinds, ext, foreign, deps) } else { env }
-						let mut lf = declared(s, lenv, p, file, d, ld.Name, ld.Params, result, ld.Body)
+						let mut lf = try declared(s, lenv, p, file, d, ld.Name, ld.Params, result, ld.Body)
 						lf.Params = tnames
 						lf.Own = towns
 						for _ in tnames {
@@ -499,14 +499,14 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 						fns = fns.Append(lf)
 					}
 				case syntax.TestDecl as td:
-					fns = fns.Append(declared(s, env, p, file, d, td.Name, td.Params, store.TTuple(s, []dense.ID[store.TKey]{}), td.Body))
+					fns = fns.Append(try declared(s, env, p, file, d, td.Name, td.Params, try store.TTuple(s, []dense.ID[store.TKey]{}), td.Body))
 				case syntax.TypeDecl as td:
 					// A refined type with no bracket parameters derives its
 					// parse function (types.RefinedParse).
 					if isSome(dense.Unpack(td.Where)) && !isSome(dense.Unpack(td.TypeParams)) {
 						match dense.Unpack(td.Spec) {
 						case option.Some[dense.ID[syntax.Node]] as base:
-							parses = parses.Append(ParseName{File: file, Name: td.Name, T: types.RefinedParse(s, env, base.Value, types.NameText(p, td.Name))})
+							parses = parses.Append(ParseName{File: file, Name: td.Name, T: try types.RefinedParse(s, env, base.Value, types.NameText(p, td.Name))})
 						case option.None:
 						}
 					}
@@ -525,16 +525,16 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 										let own = bracketList(p, ld.TypeParams)
 										let names = owner.Concat(own)
 										let scope = types.WithSelf(types.NewEnv(*s, parsed, p, names, kinds, ext, foreign, deps), owner.Len())
-										let mut member = declared(s, scope, p, file, m, ld.Name, ld.Params, store.TBasic(s, bBool), ld.Body)
+										let mut member = try declared(s, scope, p, file, m, ld.Name, ld.Params, try store.TBasic(s, bBool), ld.Body)
 										member.SelfArity = owner.Len() + 1
 										member.Params = names
 										match store.Lookup(*s, types.NameText(p, td.Name)) {
 										case option.Some{Value: id}:
 											let mut actual = []dense.ID[store.TKey]{}
 											for a in 0..owner.Len() {
-												actual = actual.Append(store.TParam(s, a))
+												actual = actual.Append(try store.TParam(s, a))
 											}
-											member.SelfRole = dense.OptOf(if actual.Len() == 0 { store.TNamed(s, id) } else { store.TInstance(s, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(id))}, actual) })
+											member.SelfRole = dense.OptOf(if actual.Len() == 0 { try store.TNamed(s, id) } else { try store.TInstance(s, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(id))}, actual) })
 										case option.None:
 										}
 										fns = fns.Append(member)
@@ -559,9 +559,9 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 		}
 		for r in types.Records(p, prelude) {
 			let env = types.NewEnv(*s, parsed, p, r.Params, kinds, ext, foreign, deps)
-			recs = recs.Append(Rec{Name: r.Name, Params: r.Params, Fields: fieldsOf(s, env, p, r.Fields), Op: false})
+			recs = recs.Append(Rec{Name: r.Name, Params: r.Params, Fields: try fieldsOf(s, env, p, r.Fields), Op: false})
 		}
-		recs = opTypes(s, p, parsed, kinds, ext, foreign, deps, recs)
+		recs = try opTypes(s, p, parsed, kinds, ext, foreign, deps, recs)
 	}
 	// The functions by their name's node and the records by their
 	// declaration: a lookup per expression reads one slot, so typing a
@@ -602,7 +602,7 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 	}
 	// The unions a call meets, read once: inference looks one up per
 	// union argument, not per declaration.
-	let unions = if parsed.Len() > 0 { types.UnionsOf(s, types.NewEnv(*s, parsed, parsed[0], []string{}, kinds, ext, foreign, deps)) } else { infer.NoUnions() }
+	let unions = if parsed.Len() > 0 { try types.UnionsOf(s, types.NewEnv(*s, parsed, parsed[0], []string{}, kinds, ext, foreign, deps)) } else { infer.NoUnions() }
 	Pkg{Files: files, Parsed: parsed, U: u, Ps: ps, Kinds: kinds, Ext: ext, Foreign: foreign, Ifaces: deps, Fns: fns, Recs: recs, Parses: parses, Claims: claims, FunctionClaimIssues: functionClaims, Roles: roles, Deps: []Dep{}, Unions: unions, fnBy: fnBy, named: named, sameName: sameName, recBy: recBy}
 }
 
@@ -636,9 +636,18 @@ func parseFn(k Pkg, at dense.ID[store.PNode]) option.Option[Fn] {
 // package and the package-sized tables grow by the function, not faster.
 law TyperWorkPerFunctionIsConstant(n int) {
 	let m = 1 + ((n%3)+3)%3
-	let (s1, e1, r1) = typedShape(m)
-	let (s2, e2, r2) = typedShape(2 * m)
-	let (s3, e3, r3) = typedShape(3 * m)
+	let (s1, e1, r1) = typedShape(m) catch {
+	case dense.Capacity:
+		return false
+	}
+	let (s2, e2, r2) = typedShape(2 * m) catch {
+	case dense.Capacity:
+		return false
+	}
+	let (s3, e3, r3) = typedShape(3 * m) catch {
+	case dense.Capacity:
+		return false
+	}
 	e2 > e1 && s2-s1 == s3-s2 && e2-e1 == e3-e2 && r2 > r1 && r2-r1 == r3-r2
 }
 
@@ -656,13 +665,13 @@ func shaped(m int) string {
 
 // typedShape types the package of m shaped functions: the typer's steps,
 // its count of typed expressions and the slots it reserved.
-func typedShape(m int) (int, int, int) {
+func typedShape(m int) (int, int, int) fails dense.Capacity {
 	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(shaped(m))}}
-	let ps = bind.BuildParents(files)
-	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let ps = try bind.BuildParents(files)
+	let (bound, u) = try bind.Bind(try bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
 	let mut s = bound
-	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
-	let t = Check(&s, k)
+	let k = try Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = try Check(&s, k)
 	(Steps(t), t.Entries.Len(), Reserved(t))
 }
 

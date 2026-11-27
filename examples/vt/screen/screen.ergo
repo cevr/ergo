@@ -648,7 +648,7 @@ func SetPen(s mut Screen, pen vt.Style) {
 	retain(&s.styles, id)
 	release(&s.styles, s.penID)
 	s.penID = id
-	s.pen = pen
+	s.pen = if id == noStyle && pen != vt.Default { vt.Default } else { pen }
 }
 
 // SetMode sets a mode.

@@ -397,7 +397,10 @@ law IncrementalAgreesWithScratch(edits []int) {
 	for _ in 0..incFlags {
 		flags = flags.Append(false)
 	}
-	let mut prev = scratchOf(flags)
+	let mut prev = scratchOf(flags) catch {
+	case dense.Capacity:
+		return false
+	}
 	let mut cache = prev.Rows
 	let mut ok = true
 	let mut reused = 0
@@ -407,7 +410,10 @@ law IncrementalAgreesWithScratch(edits []int) {
 		}
 		let i = ((e % incFlags) + incFlags) % incFlags
 		flags[i] = !flags[i]
-		let now = scratchOf(flags)
+		let now = scratchOf(flags) catch {
+		case dense.Capacity:
+			return false
+		}
 		let again = Plan(cache, now)
 		let rows = Apply(cache, now, again)
 		let named = Named(prev, now)
@@ -469,7 +475,7 @@ func incProgram(flags []bool) []task.Package {
 
 func incFile(name string, src string) bind.File { bind.File{Name: name, Parsed: syntax.Parse(src)} }
 
-func scratchOf(flags []bool) Snap {
+func scratchOf(flags []bool) Snap fails dense.Capacity {
 	let pkgs = incProgram(flags)
-	Scratch(pkgs, task.Check(pkgs, 1))
+	Scratch(pkgs, try task.Check(pkgs, 1))
 }

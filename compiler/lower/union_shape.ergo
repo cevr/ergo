@@ -70,7 +70,10 @@ func unionNamed(st fnb, t dense.ID[store.TKey]) option.Option[unionShape] {
 	}
 	// VariantsOf on a local non-instance only reads the checked table.
 	let mut s = st.s
-	let vs = infer.VariantsOf(&s, st.k.Unions, t)
+	let vs = infer.VariantsOf(&s, st.k.Unions, t) catch {
+	case dense.Capacity:
+		return option.None
+	}
 	if vs.Len() < 2 || vs.Len() > 255 {
 		return option.None
 	}

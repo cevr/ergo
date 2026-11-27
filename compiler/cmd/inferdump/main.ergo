@@ -23,6 +23,7 @@ import compiler/check/bind
 import compiler/check/infer
 import compiler/check/load
 import compiler/check/store
+import compiler/check/task
 import compiler/check/types
 import compiler/syntax
 import dense
@@ -155,7 +156,7 @@ func declOf(fns []Fn, file int, at dense.ID[syntax.Node]) int {
 
 // literal is the default type of the basic literal x, or of a numeric one
 // with a sign; none for any other expression.
-func literal(s mut store.Store, p syntax.Parsed, x dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+func literal(s mut store.Store, p syntax.Parsed, x dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] fails dense.Capacity {
 	match syntax.ViewOf(p.Tree, x) {
 	case syntax.UnaryExpr as u:
 		let op = syntax.TokKind(p, u.Op)
@@ -163,7 +164,7 @@ func literal(s mut store.Store, p syntax.Parsed, x dense.ID[syntax.Node]) option
 		if (op == syntax.Sub || op == syntax.Add) && syntax.KindOf(p.Tree, y) == syntax.KBasicLit {
 			let k = syntax.TokKind(p, syntax.BasicLitOf(p.Tree, y).Tok)
 			if k == syntax.Int || k == syntax.Float || k == syntax.Duration {
-				return literal(s, p, y)
+				return try literal(s, p, y)
 			}
 		}
 		option.None
@@ -172,15 +173,15 @@ func literal(s mut store.Store, p syntax.Parsed, x dense.ID[syntax.Node]) option
 		// The basic ordinals of types.BasicName: string 2, int 3, int32
 		// (rune) 6, float64 15, duration 18.
 		if k == syntax.Int {
-			option.Some[dense.ID[store.TKey]]{Value: store.TBasic(s, 3)}
+			option.Some[dense.ID[store.TKey]]{Value: try store.TBasic(s, 3)}
 		} else if k == syntax.Float {
-			option.Some[dense.ID[store.TKey]]{Value: store.TBasic(s, 15)}
+			option.Some[dense.ID[store.TKey]]{Value: try store.TBasic(s, 15)}
 		} else if k == syntax.String {
-			option.Some[dense.ID[store.TKey]]{Value: store.TBasic(s, 2)}
+			option.Some[dense.ID[store.TKey]]{Value: try store.TBasic(s, 2)}
 		} else if k == syntax.Rune {
-			option.Some[dense.ID[store.TKey]]{Value: store.TBasic(s, 6)}
+			option.Some[dense.ID[store.TKey]]{Value: try store.TBasic(s, 6)}
 		} else if k == syntax.Duration {
-			option.Some[dense.ID[store.TKey]]{Value: store.TBasic(s, 18)}
+			option.Some[dense.ID[store.TKey]]{Value: try store.TBasic(s, 18)}
 		} else {
 			option.None
 		}
@@ -216,13 +217,21 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 		files = files.Append(bind.File{Name: base(path), Parsed: p})
 		parsed = parsed.Append(p)
 	}
-	let collected = bind.Collect(tab.pkgPath, files)
-	let ps = bind.BuildParents(files)
-	let (bound, u) = bind.Bind(collected, []store.Frozen{}, ps, files, 1)
-	let mut s = bound
 	let mod = if args.Len() > 2 { load.ModuleOf(load.Dir(args[2])) } else { option.None }
 	let pkgs = load.Imported(bind.Imports(files), []string{tab.pkgPath}, mod, std)
-	let deps = load.Deps(s, load.Interfaces(pkgs, tab.ext, tab.foreign, []types.Iface{}))
+	let out = inferOutput(tab, files, parsed, pkgs) catch {
+	case dense.Capacity:
+		return os.Exit{Code: 1, Message: "inferdump: dense capacity"}
+	}
+	io.Stdout.Print(out)
+}
+
+func inferOutput(tab Tables, files []bind.File, parsed []syntax.Parsed, pkgs []task.Package) string fails dense.Capacity {
+	let collected = try bind.Collect(tab.pkgPath, files)
+	let ps = try bind.BuildParents(files)
+	let (bound, u) = try bind.Bind(collected, []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let deps = load.Deps(s, try load.Interfaces(pkgs, tab.ext, tab.foreign, []types.Iface{}))
 	let ext = load.Join(tab.ext, types.ExtOf(s, deps))
 	let table = types.WithAliases(tab.foreign, s, deps)
 	let kinds = types.SolveKinds(s, parsed, ext)
@@ -235,7 +244,7 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 			if types.WiredOfType(s, env, fd.Type) {
 				continue
 			}
-			let sig = types.Resolve(&s, env, fd.Type)
+			let sig = try types.Resolve(&s, env, fd.Type)
 			let mut rows = []bool{}
 			for k in f.Kinds {
 				rows = rows.Append(k != 1)
@@ -245,7 +254,7 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 		}
 	}
 	let mut frame = infer.NewFrame()
-	let unions = if parsed.Len() > 0 { types.UnionsOf(&s, types.NewEnv(s, parsed, parsed[0], []string{}, kinds, ext, table, deps)) } else { infer.NoUnions() }
+	let unions = if parsed.Len() > 0 { try types.UnionsOf(&s, types.NewEnv(s, parsed, parsed[0], []string{}, kinds, ext, table, deps)) } else { infer.NoUnions() }
 	let mut b = strings.NewBuilder()
 	for fi, file in files {
 		let p = file.Parsed
@@ -314,7 +323,7 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 			let m = from.params.Len()
 			let mut rename = []dense.ID[store.TKey]{}
 			for k in 0..to.params.Len() {
-				rename = rename.Append(store.TParam(&s, m+k))
+				rename = rename.Append(try store.TParam(&s, m+k))
 			}
 			let ops = store.OperandsOf(s, to.sig)
 			// A final CallSite parameter the call leaves out is the
@@ -325,7 +334,7 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 			}
 			let mut params = []dense.ID[store.TKey]{}
 			for k in 0..np {
-				params = params.Append(store.TSubst(&s, ops[k], rename))
+				params = params.Append(try store.TSubst(&s, ops[k], rename))
 			}
 			let callerOps = store.OperandsOf(s, from.sig)
 			let mut inArgs = []infer.Arg{}
@@ -355,7 +364,7 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 					}
 					continue
 				}
-				match literal(&s, p, x) {
+				match try literal(&s, p, x) {
 				case option.Some[dense.ID[store.TKey]] as d:
 					inArgs = inArgs.Append(infer.Literal{Default: d.Value})
 				case option.None:
@@ -368,12 +377,12 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 			let env = types.NewEnv(s, parsed, p, from.params, kinds, ext, table, deps)
 			let mut explicit = []dense.ID[store.TKey]{}
 			for w in written {
-				explicit = explicit.Append(types.Resolve(&s, env, w))
+				explicit = explicit.Append(try types.Resolve(&s, env, w))
 			}
-			match infer.Infer(&s, &frame, unions, infer.Callee{Params: params, Rows: to.rows, Base: m}, explicit, inArgs) {
+			match try infer.Infer(&s, &frame, unions, infer.Callee{Params: params, Rows: to.rows, Base: m}, explicit, inArgs) {
 			case option.Some[[]dense.ID[store.TKey]] as targs:
 				let names = types.Names{Params: from.params, Foreign: table, Pkg: tab.pkgName, Deps: deps}
-				let none = infer.NoValue(&s)
+				let none = try infer.NoValue(&s)
 				let mut texts = []string{}
 				for t in targs.Value {
 					texts = texts.Append(if t == none { "no value" } else { types.Text(s, names, t) })
@@ -383,7 +392,7 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 			}
 		}
 	}
-	io.Stdout.Print(b.String())
+	b.String()
 }
 
 func main() fails os.Exit needs os.Ambient {

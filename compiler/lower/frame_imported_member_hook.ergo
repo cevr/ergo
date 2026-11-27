@@ -7,7 +7,10 @@ import option
 func frameImportedMemberAdmitted(st fnb, member dense.ID[store.TKey]) bool {
 	match importedShapeOf(st, member, shapeDeps(st)) {
 	case option.Some{Value: src}:
-		let (owner, t) = importedOwner(st, src)
+		let (owner, t) = importedOwner(st, src) catch {
+		case dense.Capacity:
+			return false
+		}
 		importedRecord(owner, t) != option.None
 	case option.None:
 		false

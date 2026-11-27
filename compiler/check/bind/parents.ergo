@@ -57,7 +57,7 @@ func Written(ps Parents) int { ps.written }
 
 // BuildParents is the parent column of the package's files; a file that
 // failed to parse has no rows.
-func BuildParents(files []File) Parents {
+func BuildParents(files []File) Parents fails dense.Capacity {
 	// The columns are sized once from the package's node count: a node has
 	// one up and one first, and is at most one child.
 	let mut total = 0
@@ -71,7 +71,7 @@ func BuildParents(files []File) Parents {
 		ps.base = ps.base.Append(uint32(dense.Total(ps.ids)))
 		let n = if file.Parsed.Failed { 0 } else { syntax.NumNodes(file.Parsed.Tree) }
 		for _ in 0..n {
-			ps.nodes = ps.nodes.Append(dense.Next(&ps.ids))
+			ps.nodes = ps.nodes.Append(try dense.Next(&ps.ids))
 			dense.Push(&ps.up, dense.NoID[store.PNode]())
 		}
 	}
@@ -107,7 +107,10 @@ func BuildParents(files []File) Parents {
 // that is a child: the rows less the files (C0/plan.md §2.7's guard).
 law ParentsInvertChildren(picks []int) {
 	let files = packageOf(picks)
-	let ps = BuildParents(files)
+	let ps = BuildParents(files) catch {
+	case dense.Capacity:
+		return false
+	}
 	let mut ok = true
 	let mut rows = 0
 	let mut parsed = 0

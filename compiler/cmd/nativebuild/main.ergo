@@ -116,7 +116,10 @@ func sigOf(d load.Typed, site lower.Site) native.Sig fails os.Exit {
 }
 
 func checkAndLower(units []load.Unit, files []string, path string, outside []types.Iface) native.Unit fails os.Exit {
-	let p = load.LoadAll(units, outside, 4)
+	let p = load.LoadAll(units, outside, 4) catch {
+	case dense.Capacity:
+		return fail("dense capacity")
+	}
 	let mut at = -1
 	for i, ui in p.Units {
 		if ui == 0 {
@@ -126,7 +129,10 @@ func checkAndLower(units []load.Unit, files []string, path string, outside []typ
 	if at < 0 {
 		return fail("\(path) did not load")
 	}
-	let d = load.TypeAt(p, at)
+	let d = load.TypeAt(p, at) catch {
+	case dense.Capacity:
+		return fail("dense capacity")
+	}
 	if d.T.Diags.Len() > 0 || d.T.SelfInference.Len() > 0 || d.T.BareSelfCalls.Len() > 0 || d.T.LookupDiags.Len() > 0 {
 		return fail("type error in \(path)")
 	}
@@ -160,7 +166,14 @@ func unitOf(std string, path string, files []string, sources []string) native.Un
 	let mut u = load.UnitOf(tab, parsed, files)
 	u.Path = path
 	let units = []load.Unit{u}
-	let outside = if bind.Imports(parsed).Len() == 0 { []types.Iface{} } else { load.Outside(units, std) }
+	let outside = if bind.Imports(parsed).Len() == 0 {
+		[]types.Iface{}
+	} else {
+		load.Outside(units, std) catch {
+		case dense.Capacity:
+			return fail("dense capacity")
+		}
+	}
 	try checkAndLower(units, files, path, outside)
 }
 

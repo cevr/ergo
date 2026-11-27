@@ -19,7 +19,15 @@ let Root = 3
 // OneParentRootLast: the last row is the root, and every other row is a
 // child of exactly one row; the pool holds exactly those children.
 law OneParentRootLast(picks []int) {
-	let tr = Build(token.Scan(token.Sample(picks))).Tree
+	let toks = token.Scan(token.Sample(picks)) catch {
+	case dense.Capacity:
+		return false
+	}
+	let built = Build(toks) catch {
+	case dense.Capacity:
+		return false
+	}
+	let tr = built.Tree
 	let n = Len(tr)
 	if n == 0 {
 		return false
@@ -90,8 +98,8 @@ func Kids(tr Tree, id dense.ID[Node]) []dense.ID[Node] { dense.List(tr.pool, den
 func Pooled(tr Tree) int { dense.Items(tr.pool) }
 
 // add puts one row with the child run kids and returns its id.
-func add(tr mut Tree, kind int, tok int, kids dense.Run[dense.ID[Node]]) dense.ID[Node] {
-	let id = dense.Next(&tr.ids)
+func add(tr mut Tree, kind int, tok int, kids dense.Run[dense.ID[Node]]) dense.ID[Node] fails dense.Capacity {
+	let id = try dense.Next(&tr.ids)
 	dense.Push(&tr.kind, uint8(kind))
 	dense.Push(&tr.tok, uint32(tok))
 	dense.Push(&tr.kids, kids)
@@ -106,7 +114,7 @@ type Built { Tree Tree, Depth int }
 // every child list is gathered on one dense.Stack: a group's children are
 // the rows pushed since its open bracket's mark, which PutSince moves into
 // the pool in one bulk append while it cuts the stack back to the mark.
-func Build(t token.Toks) Built {
+func Build(t token.Toks) Built fails dense.Capacity {
 	let n = token.Len(t) + 1
 	let mut tr = Tree{
 		ids:  dense.NewCount[Node](),
@@ -120,7 +128,7 @@ func Build(t token.Toks) Built {
 	let mut opens = []int{}
 	let mut open = 0
 	let mut depth = 0
-	let none = dense.PutList(&tr.pool, []dense.ID[Node]{})
+	let none = try dense.PutList(&tr.pool, []dense.ID[Node]{})
 	for i in 0..token.Len(t) {
 		let tid = match token.At(t, i) {
 		case option.Some as id:
@@ -148,24 +156,32 @@ func Build(t token.Toks) Built {
 		}
 		let id = if k == token.Close && open > 0 {
 			open = open - 1
-			add(&tr, Group, opens[open], dense.PutSince(&tr.pool, &stack, marks[open]))
+			try add(&tr, Group, opens[open], try dense.PutSince(&tr.pool, &stack, marks[open]))
 		} else {
-			add(&tr, Leaf, i, none)
+			try add(&tr, Leaf, i, none)
 		}
 		dense.StackPush(&stack, id)
 	}
 	for open > 0 {
 		open = open - 1
-		let id = add(&tr, Group, opens[open], dense.PutSince(&tr.pool, &stack, marks[open]))
+		let id = try add(&tr, Group, opens[open], try dense.PutSince(&tr.pool, &stack, marks[open]))
 		dense.StackPush(&stack, id)
 	}
-	let _ = add(&tr, Root, 0, dense.PutSince(&tr.pool, &stack, 0))
+	let _ = try add(&tr, Root, 0, try dense.PutSince(&tr.pool, &stack, 0))
 	Built{Tree: tr, Depth: depth}
 }
 
 // ChildrenBeforeParent: every child's id is below its parent's.
 law ChildrenBeforeParent(picks []int) {
-	let tr = Build(token.Scan(token.Sample(picks))).Tree
+	let toks = token.Scan(token.Sample(picks)) catch {
+	case dense.Capacity:
+		return false
+	}
+	let built = Build(toks) catch {
+	case dense.Capacity:
+		return false
+	}
+	let tr = built.Tree
 	for i in 0..Len(tr) {
 		let id = match At(tr, i) {
 		case option.Some as v:
@@ -186,8 +202,14 @@ law ChildrenBeforeParent(picks []int) {
 // token is an open bracket, and a leaf's is neither a comment nor an open
 // bracket.
 law GroupsAreOpens(picks []int) {
-	let t = token.Scan(token.Sample(picks))
-	let tr = Build(t).Tree
+	let t = token.Scan(token.Sample(picks)) catch {
+	case dense.Capacity:
+		return false
+	}
+	let tr = (Build(t) catch {
+	case dense.Capacity:
+		return false
+	}).Tree
 	let mut opens = 0
 	for i in 0..token.Len(t) {
 		match token.At(t, i) {

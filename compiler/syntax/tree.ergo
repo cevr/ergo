@@ -101,6 +101,7 @@ type Tree {
 	extra []uint32,
 	ne    int,
 	stack []uint32,
+	full  bool,
 	top   int,
 }
 
@@ -117,6 +118,7 @@ func NewTree(rows int, words int) Tree {
 		extra: slices.WithCapacity[uint32](words + 1),
 		ne:    0,
 		stack: zeros32(256),
+		full:  false,
 		top:   0,
 	}
 }
@@ -137,8 +139,21 @@ func KindOf(t Tree, id dense.ID[Node]) uint8 { uint8(t.kind[dense.Index(id)]) }
 func ExtraWords(t Tree) int { t.ne }
 
 // row appends a row and returns its index.
+let noRow = uint32(4294967295)
+
 func row(t mut Tree, kind uint8, tok uint32, a uint32, b uint32) uint32 {
+	if t.full {
+		return noRow
+	}
 	let i = t.n
+	if i == t.nodes.Len() {
+		let id = dense.Next(&t.ids) catch {
+		case dense.Capacity:
+			t.full = true
+			return noRow
+		}
+		t.nodes = t.nodes.Append(id)
+	}
 	if i >= t.kind.Len() {
 		growRows(t)
 	}
@@ -146,9 +161,6 @@ func row(t mut Tree, kind uint8, tok uint32, a uint32, b uint32) uint32 {
 	t.tok[i] = tok
 	t.a[i] = a
 	t.b[i] = b
-	if i == t.nodes.Len() {
-		t.nodes = t.nodes.Append(dense.Next(&t.ids))
-	}
 	t.n = i + 1
 	uint32(i)
 }

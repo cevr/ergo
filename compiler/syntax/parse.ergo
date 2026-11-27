@@ -41,7 +41,7 @@ type Parsed {
 // EmptyParsed is a failed empty parse holding no syntax tables.
 func EmptyParsed() Parsed {
 	Parsed{
-		Tree:      Tree{ids: dense.NewCount[Node](), nodes: []dense.ID[Node]{}, n: 0, kind: []uint32{}, tok: []uint32{}, a: []uint32{}, b: []uint32{}, extra: []uint32{}, ne: 0, stack: []uint32{}, top: 0},
+		Tree:      Tree{ids: dense.NewCount[Node](), nodes: []dense.ID[Node]{}, n: 0, kind: []uint32{}, tok: []uint32{}, a: []uint32{}, b: []uint32{}, extra: []uint32{}, ne: 0, stack: []uint32{}, full: false, top: 0},
 		Failed:    true,
 		Code:      "",
 		Message:   "",
@@ -168,6 +168,10 @@ func Parse(src string) Parsed {
 	}
 	groupComments(&p)
 	parseFile(&p)
+	if p.t.full && !p.failed {
+		p.quiet = 0
+		errorAt(&p, 0, 0, "syntax tree full")
+	}
 	// A failure reports its line and column, from a line table built for it
 	// alone; a parse that succeeds builds none.
 	let pos = if p.failed { PositionOf(LinesOf(src), p.eoff) } else { Position{Line: 0, Column: 0} }
@@ -460,7 +464,10 @@ law ViewRoundTrips(picks []int) {
 	let mut ok = true
 	for i in 0..n {
 		let id = NodeAt(t, i)
-		let again = Put(&t, ViewOf(t, id))
+		let again = Put(&t, ViewOf(t, id)) catch {
+		case dense.Capacity:
+			return false
+		}
 		ok = ok && sameRow(t, uint32(i), uint32(dense.Index(again)))
 	}
 	ok

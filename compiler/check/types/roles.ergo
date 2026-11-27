@@ -137,7 +137,7 @@ func DeclSlot(s store.Store, t dense.ID[store.TKey]) int {
 	}
 	if store.KindOfType(s, a) == store.KParam { store.ArgOf(s, a) } else { -1 }
 }
-func rawRole(s mut store.Store, e Env, id dense.ID[store.Decl]) Role {
+func rawRole(s mut store.Store, e Env, id dense.ID[store.Decl]) Role fails dense.Capacity {
 	let d = store.DeclOf(*s, id)
 	let mut info = Role{Name: "", Params: []Bracket{}, Members: []RoleMember{}, Self: 0, Includes: []dense.ID[store.TKey]{}}
 	if store.KindName(int(d.Kind)) != "type" || int(d.File) >= e.files.Len() {
@@ -183,11 +183,11 @@ func rawRole(s mut store.Store, e Env, id dense.ID[store.Decl]) Role {
 			match dense.Unpack(f.Type) {
 			case option.Some{Value: ft}:
 				if f.Dots >= 0 {
-					info.Includes = info.Includes.Append(Resolve(s, env, ft))
+					info.Includes = info.Includes.Append(try Resolve(s, env, ft))
 				} else if syntax.KindOf(p.Tree, spec) == syntax.KInterfaceType && syntax.Len(f.Names) == 1 && syntax.KindOf(p.Tree, ft) == syntax.KFuncType {
 					let own = Brackets(p, syntax.FuncTypeOf(p.Tree, ft).TypeParams)
 					let inner = WithSelf(Env{..env, params: bases.Concat(roleNames(own))}, bases.Len())
-					info.Members = info.Members.Append(RoleMember{Name: NameText(p, syntax.Item(p.Tree, f.Names, 0)), Own: own, Mut: f.Mut >= 0, Fallible: WrittenFails(p, ft), Sig: Resolve(s, inner, ft), Positions: positions})
+					info.Members = info.Members.Append(RoleMember{Name: NameText(p, syntax.Item(p.Tree, f.Names, 0)), Own: own, Mut: f.Mut >= 0, Fallible: WrittenFails(p, ft), Sig: try Resolve(s, inner, ft), Positions: positions})
 				} else {
 					return Role{Name: "", Params: []Bracket{}, Members: []RoleMember{}, Self: 0, Includes: []dense.ID[store.TKey]{}}
 				}
@@ -204,11 +204,11 @@ func rawRole(s mut store.Store, e Env, id dense.ID[store.Decl]) Role {
 
 // Roles reads every role once, then flattens includes in declaration order.
 // A member keeps the projection used to replace Self’s arguments.
-func Roles(s mut store.Store, e Env) []Role {
+func Roles(s mut store.Store, e Env) []Role fails dense.Capacity {
 	let mut raw = []Role{}
 	let mut out = []Role{}
 	for i in 0..store.NumDecls(*s) {
-		let d = rawRole(s, e, store.DeclAt(*s, i))
+		let d = try rawRole(s, e, store.DeclAt(*s, i))
 		raw = raw.Append(d)
 		out = out.Append(d)
 	}
@@ -217,12 +217,12 @@ func Roles(s mut store.Store, e Env) []Role {
 		states = states.Append(0)
 	}
 	for i in 0..out.Len() {
-		flattenRole(s, e, raw, &out, &states, i)
+		try flattenRole(s, e, raw, &out, &states, i)
 	}
 	out
 }
 
-func flattenRole(s mut store.Store, e Env, raw []Role, out mut []Role, states mut []int, at int) {
+func flattenRole(s mut store.Store, e Env, raw []Role, out mut []Role, states mut []int, at int) fails dense.Capacity {
 	if (*states)[at] != 0 {
 		return
 	}
@@ -235,10 +235,10 @@ func flattenRole(s mut store.Store, e Env, raw []Role, out mut []Role, states mu
 		let r = match Nominal(*s, inc) {
 		case option.Some{Value: o}:
 			if o.Import == uint32(0) && int(o.Decl) < raw.Len() {
-				flattenRole(s, e, raw, out, states, int(o.Decl))
+				try flattenRole(s, e, raw, out, states, int(o.Decl))
 				(*out)[int(o.Decl)]
 			} else {
-				match ReadRole(s, e.deps, e.foreign, []Role{}, inc) {
+				match try ReadRole(s, e.deps, e.foreign, []Role{}, inc) {
 				case option.Some{Value: dep}:
 					dep
 				case option.None:
@@ -254,13 +254,13 @@ func flattenRole(s mut store.Store, e Env, raw []Role, out mut []Role, states mu
 		if r.Name != "" {
 			includes = includes.Append(inc)
 			for parent in r.Includes {
-				includes = includes.Append(store.TSubst(s, parent, args))
+				includes = includes.Append(try store.TSubst(s, parent, args))
 			}
 		}
 		for m in r.Members {
 			let mut bindings = args
 			for j in 0..m.Own.Len() {
-				bindings = bindings.Append(store.TParam(s, role.Params.Len()+j))
+				bindings = bindings.Append(try store.TParam(s, role.Params.Len()+j))
 			}
 			let mut projected = []int{}
 			for pos in m.Positions {
@@ -270,7 +270,7 @@ func flattenRole(s mut store.Store, e Env, raw []Role, out mut []Role, states mu
 				}
 				projected = projected.Append(slot)
 			}
-			members = members.Append(RoleMember{..m, Sig: store.TSubst(s, m.Sig, bindings), Positions: projected})
+			members = members.Append(RoleMember{..m, Sig: try store.TSubst(s, m.Sig, bindings), Positions: projected})
 		}
 	}
 	role.Members = members.Concat(role.Members)
@@ -283,7 +283,7 @@ func flattenRole(s mut store.Store, e Env, raw []Role, out mut []Role, states mu
 }
 
 // ReadRole ports a dependency's signature templates into the caller's pool.
-func ReadRole(s mut store.Store, deps []Iface, foreign []Foreign, roles []Role, t dense.ID[store.TKey]) option.Option[Role] {
+func ReadRole(s mut store.Store, deps []Iface, foreign []Foreign, roles []Role, t dense.ID[store.TKey]) option.Option[Role] fails dense.Capacity {
 	let role = match RoleAt(*s, roles, deps, t) {
 	case option.Some{Value: r}:
 		r
@@ -298,7 +298,7 @@ func ReadRole(s mut store.Store, deps []Iface, foreign []Foreign, roles []Role, 
 	let mut members = []RoleMember{}
 	let lookup = func(ref store.XRef) option.Option[DeclIdentity] { roleRef(from.Refs, ref) }
 	for m in role.Members {
-		match Port(s, deps, foreign, from.Types, from.Path, lookup, from.Foreign, m.Sig) {
+		match try Port(s, deps, foreign, from.Types, from.Path, lookup, from.Foreign, m.Sig) {
 		case option.Some{Value: sig}:
 			members = members.Append(RoleMember{..m, Sig: sig})
 		case option.None:
@@ -307,7 +307,7 @@ func ReadRole(s mut store.Store, deps []Iface, foreign []Foreign, roles []Role, 
 	}
 	let mut includes = []dense.ID[store.TKey]{}
 	for inc in role.Includes {
-		match Port(s, deps, foreign, from.Types, from.Path, lookup, from.Foreign, inc) {
+		match try Port(s, deps, foreign, from.Types, from.Path, lookup, from.Foreign, inc) {
 		case option.Some{Value: moved}:
 			includes = includes.Append(moved)
 		case option.None:
@@ -326,15 +326,15 @@ func appendLayout(s store.Store, layouts mut []store.ClaimLayout, typ dense.ID[s
 
 // LayoutsOf includes the nominal layouts inherited by a claim. The
 // included role is read at the outer role's written arguments first.
-func LayoutsOf(s mut store.Store, roles []Role, deps []Iface, foreign []Foreign, typ dense.ID[store.TKey], count int) []store.ClaimLayout {
+func LayoutsOf(s mut store.Store, roles []Role, deps []Iface, foreign []Foreign, typ dense.ID[store.TKey], count int) []store.ClaimLayout fails dense.Capacity {
 	let mut layouts = []store.ClaimLayout{}
-	match ReadRole(s, deps, foreign, roles, typ) {
+	match try ReadRole(s, deps, foreign, roles, typ) {
 	case option.Some{Value: role}:
 		if role.Self == 2 {
 			appendLayout(*s, &layouts, typ, count)
 			let args = store.OperandsOf(*s, typ)
 			for inc in role.Includes {
-				let parent = store.TSubst(s, inc, args)
+				let parent = try store.TSubst(s, inc, args)
 				match RoleAt(*s, roles, deps, parent) {
 				case option.Some{Value: included}:
 					if included.Self == 2 {
@@ -351,7 +351,7 @@ func LayoutsOf(s mut store.Store, roles []Role, deps []Iface, foreign []Foreign,
 
 // LocalClaimLayouts publishes the stable positions of the module's
 // claims at their declarations, before any application has arguments.
-func LocalClaimLayouts(s mut store.Store, e Env, roles []Role) [][]store.ClaimLayout {
+func LocalClaimLayouts(s mut store.Store, e Env, roles []Role) [][]store.ClaimLayout fails dense.Capacity {
 	let mut out = [][]store.ClaimLayout{}
 	for i in 0..store.NumDecls(*s) {
 		let d = store.DeclOf(*s, store.DeclAt(*s, i))
@@ -364,8 +364,8 @@ func LocalClaimLayouts(s mut store.Store, e Env, roles []Role) [][]store.ClaimLa
 				let params = roleNames(Brackets(p, td.TypeParams))
 				let env = Env{..e, p: p, params: params}
 				for j in 0..syntax.Len(td.Implements) {
-					let typ = Resolve(s, env, syntax.Item(p.Tree, td.Implements, j))
-					layouts = layouts.Concat(LayoutsOf(s, roles, e.deps, e.foreign, typ, params.Len()))
+					let typ = try Resolve(s, env, syntax.Item(p.Tree, td.Implements, j))
+					layouts = layouts.Concat(try LayoutsOf(s, roles, e.deps, e.foreign, typ, params.Len()))
 				}
 			case option.None:
 			}
@@ -377,7 +377,7 @@ func LocalClaimLayouts(s mut store.Store, e Env, roles []Role) [][]store.ClaimLa
 
 // ImportClaimLayouts rebases the two declaration references that name a
 // layout; it never reads the arguments of a concrete claimant.
-func ImportClaimLayouts(s mut store.Store, deps []Iface) {
+func ImportClaimLayouts(s mut store.Store, deps []Iface) fails dense.Capacity {
 	for i, d in deps {
 		for j, claims in d.Claims {
 			let claimant = store.XRef{Import: uint32(i + 1), Decl: uint32(j)}
@@ -404,7 +404,7 @@ func ImportClaimLayouts(s mut store.Store, deps []Iface) {
 				}
 				match o {
 				case option.Some{Value: role}:
-					store.AddClaimLayout(s, claimant, store.ClaimLayout{Op: role, Positions: lay.Positions})
+					try store.AddClaimLayout(s, claimant, store.ClaimLayout{Op: role, Positions: lay.Positions})
 				case option.None:
 				}
 			}

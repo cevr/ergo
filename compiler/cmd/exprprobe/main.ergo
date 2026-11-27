@@ -14,6 +14,7 @@ import compiler/check/expr
 import compiler/check/store
 import compiler/check/types
 import compiler/syntax
+import dense
 import io
 import os
 import strings
@@ -72,15 +73,38 @@ func run(args []string) fails os.Exit needs io.Stdout {
 		return
 	}
 	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: p}}
-	let ps = bind.BuildParents(files)
-	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let ps = bind.BuildParents(files) catch {
+	case dense.Capacity:
+		return os.Exit{Code: 1, Message: "exprprobe: dense capacity"}
+	}
+	let col = bind.Collect("p", files) catch {
+	case dense.Capacity:
+		return os.Exit{Code: 1, Message: "exprprobe: dense capacity"}
+	}
+	let (bound, u) = bind.Bind(col, []store.Frozen{}, ps, files, 1) catch {
+	case dense.Capacity:
+		return os.Exit{Code: 1, Message: "exprprobe: dense capacity"}
+	}
 	let mut s = bound
-	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false) catch {
+	case dense.Capacity:
+		return os.Exit{Code: 1, Message: "exprprobe: dense capacity"}
+	}
 	if mode == "setup" {
 		io.Stdout.Println("fns=\(k.Fns.Len())")
 		return
 	}
-	let t = if mode == "check-fused" { expr.CheckFused(&s, k) } else { expr.Check(&s, k) }
+	let t = if mode == "check-fused" {
+		expr.CheckFused(&s, k) catch {
+		case dense.Capacity:
+			return os.Exit{Code: 1, Message: "exprprobe: dense capacity"}
+		}
+	} else {
+		expr.Check(&s, k) catch {
+		case dense.Capacity:
+			return os.Exit{Code: 1, Message: "exprprobe: dense capacity"}
+		}
+	}
 	let bad = t.Diags.Len()
 	if bad > 0 {
 		return os.Exit{Code: 1, Message: "rejected: \(bad) type errors"}

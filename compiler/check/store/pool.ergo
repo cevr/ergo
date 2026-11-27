@@ -56,9 +56,9 @@ func NewPool() Pool {
 // intern is the id of k; a new id gets its open bit, which is whether
 // the type mentions a type parameter (a pure function of the key, so it
 // is the same at 1 and at 8 threads).
-func intern(p mut Pool, k TKey, open bool) dense.ID[TKey] {
+func intern(p mut Pool, k TKey, open bool) dense.ID[TKey] fails dense.Capacity {
 	let n = dense.Interned(p.keys)
-	let id = dense.Intern(&p.keys, k)
+	let id = try dense.Intern(&p.keys, k)
 	if dense.Index(id) == n {
 		dense.Push(&p.open, open)
 	}
@@ -67,7 +67,7 @@ func intern(p mut Pool, k TKey, open bool) dense.ID[TKey] {
 
 // list is the number of the list prefix then ts: a list equal to one
 // interned before shares its number.
-func list(p mut Pool, prefix string, ts []dense.ID[TKey]) uint32 {
+func list(p mut Pool, prefix string, ts []dense.ID[TKey]) uint32 fails dense.Capacity {
 	let mut b = strings.NewBuilder()
 	b.WriteString(prefix)
 	for t in ts {
@@ -78,7 +78,7 @@ func list(p mut Pool, prefix string, ts []dense.ID[TKey]) uint32 {
 	case option.Some{Value: id}:
 		uint32(dense.Index(id))
 	case option.None:
-		let id = dense.InternText(&p.lists, text)
+		let id = try dense.InternText(&p.lists, text)
 		p.starts = p.starts.Append(uint32(p.extra.Len()))
 		for t in ts {
 			p.extra = p.extra.Append(t)
@@ -97,44 +97,44 @@ func anyOpen(p Pool, ts []dense.ID[TKey]) bool {
 }
 
 // composite interns a type of kind k over the operands ts.
-func composite(p mut Pool, k int, ts []dense.ID[TKey]) dense.ID[TKey] {
-	let l = list(p, "", ts)
+func composite(p mut Pool, k int, ts []dense.ID[TKey]) dense.ID[TKey] fails dense.Capacity {
+	let l = try list(p, "", ts)
 	intern(p, TKey{k: uint8(k), a: l, b: uint32(ts.Len())}, anyOpen(*p, ts))
 }
 
-func sigDefects(p mut Pool, ts []dense.ID[TKey]) dense.ID[TKey] {
-	let l = list(p, "d", ts)
-	let id = intern(p, TKey{k: uint8(tSig), a: l, b: uint32(ts.Len())}, anyOpen(*p, ts))
+func sigDefects(p mut Pool, ts []dense.ID[TKey]) dense.ID[TKey] fails dense.Capacity {
+	let l = try list(p, "d", ts)
+	let id = try intern(p, TKey{k: uint8(tSig), a: l, b: uint32(ts.Len())}, anyOpen(*p, ts))
 	dense.SideSet(&p.sigDefects, id, true)
 	id
 }
 
-func symbolic(p mut Pool, k int, ts []dense.ID[TKey]) dense.ID[TKey] {
-	let l = list(p, "", ts)
+func symbolic(p mut Pool, k int, ts []dense.ID[TKey]) dense.ID[TKey] fails dense.Capacity {
+	let l = try list(p, "", ts)
 	intern(p, TKey{k: uint8(k), a: l, b: uint32(ts.Len())}, true)
 }
 
 // Basic is the basic type of ordinal n (int, string, …).
-func Basic(p mut Pool, n int) dense.ID[TKey] { intern(p, TKey{k: uint8(tBasic), a: uint32(n), b: uint32(0)}, false) }
+func Basic(p mut Pool, n int) dense.ID[TKey] fails dense.Capacity { intern(p, TKey{k: uint8(tBasic), a: uint32(n), b: uint32(0)}, false) }
 
 // Named is the type a TypeName row of this package names.
-func Named(p mut Pool, n dense.ID[TypeName]) dense.ID[TKey] { intern(p, TKey{k: uint8(tNamed), a: uint32(dense.Index(n)), b: uint32(0)}, false) }
+func Named(p mut Pool, n dense.ID[TypeName]) dense.ID[TKey] fails dense.Capacity { intern(p, TKey{k: uint8(tNamed), a: uint32(dense.Index(n)), b: uint32(0)}, false) }
 
 // Param is the type parameter at position i of the declaration in hand.
-func Param(p mut Pool, i int) dense.ID[TKey] { intern(p, TKey{k: uint8(tParam), a: uint32(i), b: uint32(0)}, true) }
+func Param(p mut Pool, i int) dense.ID[TKey] fails dense.Capacity { intern(p, TKey{k: uint8(tParam), a: uint32(i), b: uint32(0)}, true) }
 
 // Slice is []e.
-func Slice(p mut Pool, e dense.ID[TKey]) dense.ID[TKey] { composite(p, tSlice, []dense.ID[TKey]{e}) }
+func Slice(p mut Pool, e dense.ID[TKey]) dense.ID[TKey] fails dense.Capacity { composite(p, tSlice, []dense.ID[TKey]{e}) }
 
 // MapOf is Map[k, v].
-func MapOf(p mut Pool, k dense.ID[TKey], v dense.ID[TKey]) dense.ID[TKey] { composite(p, tMap, []dense.ID[TKey]{k, v}) }
+func MapOf(p mut Pool, k dense.ID[TKey], v dense.ID[TKey]) dense.ID[TKey] fails dense.Capacity { composite(p, tMap, []dense.ID[TKey]{k, v}) }
 
 // FuncOf is a function from params to result.
-func FuncOf(p mut Pool, params []dense.ID[TKey], result dense.ID[TKey]) dense.ID[TKey] { composite(p, tFunc, params.Append(result)) }
+func FuncOf(p mut Pool, params []dense.ID[TKey], result dense.ID[TKey]) dense.ID[TKey] fails dense.Capacity { composite(p, tFunc, params.Append(result)) }
 
 // Row is the row of the types ts: a sorted run with no repeats, so two
 // rows of the same types are one id (design.md: a row is a sorted set).
-func Row(p mut Pool, ts []dense.ID[TKey]) dense.ID[TKey] {
+func Row(p mut Pool, ts []dense.ID[TKey]) dense.ID[TKey] fails dense.Capacity {
 	let sorted = slices.SortFunc(ts, func(a dense.ID[TKey], b dense.ID[TKey]) int { dense.Index(a) - dense.Index(b) })
 	let mut set = []dense.ID[TKey]{}
 	for t in sorted {
@@ -148,9 +148,9 @@ func Row(p mut Pool, ts []dense.ID[TKey]) dense.ID[TKey] {
 // Instance is the instance of the generic declaration origin at the
 // type arguments args, interned in this package's pool (C0/plan.md §2.4
 // ruling: identity across packages is Canon's key, never this id).
-func Instance(p mut Pool, o XRef, args []dense.ID[TKey]) dense.ID[TKey] {
-	let l = list(p, "\(o.Import).\(o.Decl)", args)
-	let id = intern(p, TKey{k: uint8(tInstance), a: l, b: uint32(args.Len())}, anyOpen(*p, args))
+func Instance(p mut Pool, o XRef, args []dense.ID[TKey]) dense.ID[TKey] fails dense.Capacity {
+	let l = try list(p, "\(o.Import).\(o.Decl)", args)
+	let id = try intern(p, TKey{k: uint8(tInstance), a: l, b: uint32(args.Len())}, anyOpen(*p, args))
 	dense.SideSet(&p.origin, id, o)
 	id
 }
@@ -178,11 +178,11 @@ func Open(p Pool, t dense.ID[TKey]) bool { dense.Of(p.open, t) }
 // Subst is t with the type parameter at position i replaced by args[i]
 // (a position past args stays). A closed type is itself, at once (Bun
 // T11: no walk for the common case).
-func Subst(p mut Pool, t dense.ID[TKey], args []dense.ID[TKey]) dense.ID[TKey] {
+func Subst(p mut Pool, t dense.ID[TKey], args []dense.ID[TKey]) dense.ID[TKey] fails dense.Capacity {
 	substAt(p, t, args, dense.NoID[TKey](), dense.NoID[TKey](), []int{}, []bool{})
 }
 
-func replaceAt(p mut Pool, recv dense.ID[TKey], args []dense.ID[TKey], positions []int) dense.ID[TKey] {
+func replaceAt(p mut Pool, recv dense.ID[TKey], args []dense.ID[TKey], positions []int) dense.ID[TKey] fails dense.Capacity {
 	if args.Len() == 0 {
 		return recv
 	}
@@ -199,8 +199,8 @@ func replaceAt(p mut Pool, recv dense.ID[TKey], args []dense.ID[TKey], positions
 	Instance(p, OriginOf(*p, recv), ts)
 }
 
-func reapply(p mut Pool, recv dense.ID[TKey], op dense.ID[TKey], args []dense.ID[TKey]) dense.ID[TKey] {
-	match reapplyFunctionClaim(p, recv, op, args) {
+func reapply(p mut Pool, recv dense.ID[TKey], op dense.ID[TKey], args []dense.ID[TKey]) dense.ID[TKey] fails dense.Capacity {
+	match try reapplyFunctionClaim(p, recv, op, args) {
 	case option.Some{Value: applied}:
 		return applied
 	case option.None:
@@ -208,7 +208,7 @@ func reapply(p mut Pool, recv dense.ID[TKey], op dense.ID[TKey], args []dense.ID
 	let k = int(Key(*p, recv).k)
 	if k == tInstance && int(Key(*p, op).k) == tInstance {
 		let claimant = OriginOf(*p, recv)
-		let key = Instance(p, claimant, []dense.ID[TKey]{})
+		let key = try Instance(p, claimant, []dense.ID[TKey]{})
 		for lay in dense.SideOf(p.layouts, key) {
 			if lay.Op == OriginOf(*p, op) {
 				return replaceAt(p, recv, args, lay.Positions)
@@ -220,7 +220,7 @@ func reapply(p mut Pool, recv dense.ID[TKey], op dense.ID[TKey], args []dense.ID
 	symbolic(p, tReapplied, []dense.ID[TKey]{recv, op}.Concat(args))
 }
 
-func substAt(p mut Pool, t dense.ID[TKey], args []dense.ID[TKey], self dense.Opt[TKey], op dense.Opt[TKey], positions []int, shape []bool) dense.ID[TKey] {
+func substAt(p mut Pool, t dense.ID[TKey], args []dense.ID[TKey], self dense.Opt[TKey], op dense.Opt[TKey], positions []int, shape []bool) dense.ID[TKey] fails dense.Capacity {
 	if !Open(*p, t) {
 		return t
 	}
@@ -235,7 +235,7 @@ func substAt(p mut Pool, t dense.ID[TKey], args []dense.ID[TKey], self dense.Opt
 	let n = Operands(*p, t).Len()
 	let mut ts = slices.WithCapacity[dense.ID[TKey]](n)
 	for i in 0..n {
-		ts = ts.Append(substAt(p, operandAt(*p, t, i), args, self, op, positions, shape))
+		ts = ts.Append(try substAt(p, operandAt(*p, t, i), args, self, op, positions, shape))
 	}
 	if kind == tSelf {
 		return match dense.Unpack(self) {
@@ -252,20 +252,20 @@ func substAt(p mut Pool, t dense.ID[TKey], args []dense.ID[TKey], self dense.Opt
 						}
 						outer[slot] = ts[i]
 					}
-					if int(Key(*p, recv).k) == tSelf { symbolic(p, tSelf, outer) } else { reapply(p, recv, role, outer) }
+					if int(Key(*p, recv).k) == tSelf { try symbolic(p, tSelf, outer) } else { try reapply(p, recv, role, outer) }
 				case option.None:
 					if shape.Len() == 0 {
-						replaceAt(p, recv, ts, positions)
+						try replaceAt(p, recv, ts, positions)
 					} else {
 						let mut slots = []dense.ID[TKey]{}
-						for i in 0..shape.Len() { slots = slots.Append(Param(p, i)) }
+						for i in 0..shape.Len() { slots = slots.Append(try Param(p, i)) }
 						for i, at in positions { slots[at] = ts[i] }
-						Subst(p, recv, slots)
+						try Subst(p, recv, slots)
 					}
 				}
 			}
 		case option.None:
-			symbolic(p, tSelf, ts)
+			try symbolic(p, tSelf, ts)
 		}
 	}
 	if kind == tReapplied {
@@ -285,7 +285,7 @@ func substAt(p mut Pool, t dense.ID[TKey], args []dense.ID[TKey], self dense.Opt
 				flat = flat.Append(o)
 			}
 		}
-		return Row(p, flat)
+		return try Row(p, flat)
 	}
 	if kind == tInstance {
 		return Instance(p, OriginOf(*p, t), ts)
@@ -319,8 +319,14 @@ law InstancesKeepTheirOrigins(i int, j int) {
 	let mut p = NewPool()
 	let a = XRef{Import: uint32(0), Decl: uint32(((i % 4) + 4) % 4)}
 	let b = XRef{Import: uint32(0), Decl: uint32(((j % 4) + 4) % 4)}
-	let x = Instance(&p, a, []dense.ID[TKey]{})
-	let y = Instance(&p, b, []dense.ID[TKey]{})
+	let x = Instance(&p, a, []dense.ID[TKey]{}) catch {
+	case dense.Capacity:
+		return false
+	}
+	let y = Instance(&p, b, []dense.ID[TKey]{}) catch {
+	case dense.Capacity:
+		return false
+	}
 	(x == y) == (a == b) && OriginOf(p, x) == a && OriginOf(p, y) == b
 }
 
@@ -331,14 +337,42 @@ law ImportedClaimKeepsItsFixedSlot(first bool) {
 	let claimant = XRef{Import: uint32(2), Decl: uint32(1)}
 	let role = XRef{Import: uint32(1), Decl: uint32(1)}
 	let slot = if first { 0 } else { 1 }
-	AddClaimLayout(&s, claimant, ClaimLayout{Op: role, Positions: []int{slot}})
-	let original = TBasic(&s, 3)
-	let replacement = TBasic(&s, 2)
-	let recv = TInstance(&s, claimant, []dense.ID[TKey]{original, original})
-	let bound = TInstance(&s, role, []dense.ID[TKey]{original})
-	let symbolicType = TReapplied(&s, TParam(&s, 0), bound, []dense.ID[TKey]{replacement})
-	let got = TSubst(&s, symbolicType, []dense.ID[TKey]{recv})
-	let want = TInstance(&s, claimant, if first { []dense.ID[TKey]{replacement, original} } else { []dense.ID[TKey]{original, replacement} })
+	AddClaimLayout(&s, claimant, ClaimLayout{Op: role, Positions: []int{slot}}) catch {
+	case dense.Capacity:
+		return false
+	}
+	let original = TBasic(&s, 3) catch {
+	case dense.Capacity:
+		return false
+	}
+	let replacement = TBasic(&s, 2) catch {
+	case dense.Capacity:
+		return false
+	}
+	let recv = TInstance(&s, claimant, []dense.ID[TKey]{original, original}) catch {
+	case dense.Capacity:
+		return false
+	}
+	let bound = TInstance(&s, role, []dense.ID[TKey]{original}) catch {
+	case dense.Capacity:
+		return false
+	}
+	let pt = TParam(&s, 0) catch {
+	case dense.Capacity:
+		return false
+	}
+	let symbolicType = TReapplied(&s, pt, bound, []dense.ID[TKey]{replacement}) catch {
+	case dense.Capacity:
+		return false
+	}
+	let got = TSubst(&s, symbolicType, []dense.ID[TKey]{recv}) catch {
+	case dense.Capacity:
+		return false
+	}
+	let want = TInstance(&s, claimant, if first { []dense.ID[TKey]{replacement, original} } else { []dense.ID[TKey]{original, replacement} }) catch {
+	case dense.Capacity:
+		return false
+	}
 	got == want
 }
 
@@ -346,9 +380,15 @@ law ImportedClaimKeepsItsFixedSlot(first bool) {
 // canonical texts (the model's) are equal, and a row's operands are a
 // strictly rising run of ids.
 law PoolInterns(xs []int) {
-	let (s0, named) = setup("a", false)
+	let (s0, named) = setup("a", false) catch {
+	case dense.Capacity:
+		return false
+	}
 	let mut s = s0
-	let ids = build(&s, named, xs)
+	let ids = build(&s, named, xs) catch {
+	case dense.Capacity:
+		return false
+	}
 	let texts = model("a", xs, []string{})
 	let mut ok = true
 	for i, t in ids {
@@ -363,9 +403,15 @@ law PoolInterns(xs []int) {
 // OpenIsMentionsAParam: a type's open bit is whether its canonical text
 // mentions a type parameter (the bit Subst trusts to return at once).
 law OpenIsMentionsAParam(xs []int) {
-	let (s0, named) = setup("a", false)
+	let (s0, named) = setup("a", false) catch {
+	case dense.Capacity:
+		return false
+	}
 	let mut s = s0
-	let ids = build(&s, named, xs)
+	let ids = build(&s, named, xs) catch {
+	case dense.Capacity:
+		return false
+	}
 	let texts = model("a", xs, []string{})
 	let mut ok = true
 	for i, t in ids {
@@ -379,16 +425,41 @@ law OpenIsMentionsAParam(xs []int) {
 // their place, a row it gives is a sorted set again, and a closed type is
 // its own id.
 law SubstAgreesWithModel(xs []int) {
-	let (s0, named) = setup("a", false)
+	let (s0, named) = setup("a", false) catch {
+	case dense.Capacity:
+		return false
+	}
 	let mut s = s0
-	let ids = build(&s, named, xs)
-	let args = []dense.ID[TKey]{Basic(&s.pool, 1), Slice(&s.pool, Basic(&s.pool, 2))}
+	let ids = build(&s, named, xs) catch {
+	case dense.Capacity:
+		return false
+	}
+	let b1 = Basic(&s.pool, 1) catch {
+	case dense.Capacity:
+		return false
+	}
+	let b2 = Basic(&s.pool, 2) catch {
+	case dense.Capacity:
+		return false
+	}
+	let s2 = Slice(&s.pool, b2) catch {
+	case dense.Capacity:
+		return false
+	}
+	let args = []dense.ID[TKey]{b1, s2}
 	let want = model("a", xs, []string{"B1", "S(B2)"})
 	let closed = model("a", xs, []string{})
 	let mut ok = true
+	let dep = lib() catch {
+	case dense.Capacity:
+		return false
+	}
 	for i, t in ids {
-		let u = Subst(&s.pool, t, args)
-		ok = ok && Canon(s, []Frozen{lib()}, u) == want[i] && rising(s.pool, u)
+		let u = Subst(&s.pool, t, args) catch {
+		case dense.Capacity:
+			return false
+		}
+		ok = ok && Canon(s, []Frozen{dep}, u) == want[i] && rising(s.pool, u)
 		if !strings.Contains(closed[i], "P") {
 			ok = ok && u == t
 		}

@@ -26,6 +26,7 @@ import compiler/check/load
 import compiler/ir
 import compiler/lower
 import compiler/syntax
+import dense
 import fs
 import io
 import option
@@ -122,7 +123,14 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 			inputs = inputs.Append(tables)
 		}
 	}
-	let p = load.LoadAll(units, load.Outside(units, std), 4)
+	let outside = load.Outside(units, std) catch {
+	case dense.Capacity:
+		return os.Exit{Code: 1, Message: "irdump: dense capacity"}
+	}
+	let p = load.LoadAll(units, outside, 4) catch {
+	case dense.Capacity:
+		return os.Exit{Code: 1, Message: "irdump: dense capacity"}
+	}
 	let available = importUnits(p, units)
 	let exact = exactLoadedUnits(p)
 	let shapeUnits = shapeLoadedUnits(p, units, inputs)
@@ -146,7 +154,10 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 			testMode = testMode || tp == units[ui].Path
 		}
 		let imports = if root { rootImports(p, i, available) } else { option.None }
-		let d = load.TypeAt(p, i)
+		let d = load.TypeAt(p, i) catch {
+		case dense.Capacity:
+			return os.Exit{Code: 1, Message: "irdump: dense capacity"}
+		}
 		if counts {
 			typed[i] = typed[i] + 1
 			io.Stdout.Print("@typed \(ui) \(typed[i])\n")

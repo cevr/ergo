@@ -60,9 +60,9 @@ func missingShapeStore(st fnb, t dense.ID[store.TKey]) string {
 // Project declaration queries into the defining package. Ergo sources
 // share the oracle's joined name in the pre-split comparison; this is
 // not the spelling of a genuine host Go import.
-func importedOwner(st fnb, src importedShape) (fnb, dense.ID[store.TKey]) {
+func importedOwner(st fnb, src importedShape) (fnb, dense.ID[store.TKey]) fails dense.Capacity {
 	let mut s = src.dep.S
-	let t = store.TNamed(&s, src.decl)
+	let t = try store.TNamed(&s, src.decl)
 	(fnb{..st, k: src.dep.K, s: s, alias: pkgAlias(src.dep.Path)}, t)
 }
 
@@ -143,7 +143,10 @@ func importedFields(st fnb, t dense.ID[store.TKey]) option.Option[[]expr.Field] 
 	case option.None:
 		return option.None
 	}
-	let (owner, named) = importedOwner(st, src)
+	let (owner, named) = importedOwner(st, src) catch {
+	case dense.Capacity:
+		return option.None
+	}
 	let rec = match importedRecord(owner, named) {
 	case option.Some{Value: rec}:
 		rec
@@ -156,7 +159,11 @@ func importedFields(st fnb, t dense.ID[store.TKey]) option.Option[[]expr.Field] 
 	let mut fields = []expr.Field{}
 	let mut local = st.s
 	for f in rec.fields {
-		match types.Port(&local, st.k.Ifaces, st.k.Foreign, owner.s, src.dep.Path, func(ref store.XRef) option.Option[types.DeclIdentity] { types.DepIdentity(owner.k.Ifaces, ref) }, owner.k.Foreign, f.T) {
+		let ported = types.Port(&local, st.k.Ifaces, st.k.Foreign, owner.s, src.dep.Path, func(ref store.XRef) option.Option[types.DeclIdentity] { types.DepIdentity(owner.k.Ifaces, ref) }, owner.k.Foreign, f.T) catch {
+		case dense.Capacity:
+			return option.None
+		}
+		match ported {
 		case option.Some{Value: ft}:
 			fields = fields.Append(expr.Field{Name: f.Name, T: ft})
 		case option.None:

@@ -408,7 +408,7 @@ func ViewOf(t Tree, id dense.ID[Node]) View {
 
 // Put appends the row of v and returns its id: the children v names are
 // rows of t already.
-func Put(t mut Tree, v View) dense.ID[Node] {
+func Put(t mut Tree, v View) dense.ID[Node] fails dense.Capacity {
 	let m = mark(*t)
 	let i = match v {
 	case File as x:
@@ -581,6 +581,9 @@ func Put(t mut Tree, v View) dense.ID[Node] {
 		row(t, KAlwaysStmt, uint32(x.Always), wid(x.X), uint32(0))
 	case SometimesStmt as x:
 		row(t, KSometimesStmt, uint32(x.Sometimes), wid(x.X), uint32(0))
+	}
+	if t.full {
+		return dense.Capacity
 	}
 	nid(*t, i)
 }

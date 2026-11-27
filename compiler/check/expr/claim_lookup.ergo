@@ -80,7 +80,7 @@ func directImportName(ims []fileImport, path string) string {
 	""
 }
 
-func claimFnOf(s mut store.Store, k Pkg, mem store.FunctionMember) option.Option[Fn] {
+func claimFnOf(s mut store.Store, k Pkg, mem store.FunctionMember) option.Option[Fn] fails dense.Capacity {
 	if mem.Path == store.PathOf(*s) {
 		for f in k.Fns {
 			if f.File == int(mem.File) && dense.Index(f.Decl) == int(mem.Decl) {
@@ -96,7 +96,7 @@ func claimFnOf(s mut store.Store, k Pkg, mem store.FunctionMember) option.Option
 	let d = k.Deps[di]
 	for f in d.K.Fns {
 		if f.File == int(mem.File) && dense.Index(f.Decl) == int(mem.Decl) {
-			match port(s, k, d, f.Sig) {
+			match try port(s, k, d, f.Sig) {
 			case option.Some{Value: sig}:
 				let mut out = f
 				out.Sig = sig
@@ -130,7 +130,7 @@ func sortClaimCandidates(xs []claimCandidate) []claimCandidate {
 	out
 }
 
-func claimLookup(s mut store.Store, k Pkg, t Typer, xt dense.ID[store.TKey], name string) claimResult {
+func claimLookup(s mut store.Store, k Pkg, t Typer, xt dense.ID[store.TKey], name string) claimResult fails dense.Capacity {
 	let recv = receiverBase(*s, xt)
 	if store.KindOfType(*s, recv) == store.KParam || store.FunctionClaimCount(*s) == 0 {
 		return ClaimNone
@@ -161,7 +161,7 @@ func claimLookup(s mut store.Store, k Pkg, t Typer, xt dense.ID[store.TKey], nam
 			continue
 		}
 		let mut memberIdx = -1
-		match types.ReadRole(s, k.Ifaces, k.Foreign, k.Roles, g.Role) {
+		match try types.ReadRole(s, k.Ifaces, k.Foreign, k.Roles, g.Role) {
 		case option.Some{Value: role}:
 			for idx, rm in role.Members {
 				if rm.Name == name && idx < g.Members.Len() {
@@ -178,12 +178,12 @@ func claimLookup(s mut store.Store, k Pkg, t Typer, xt dense.ID[store.TKey], nam
 		if mem.Path != store.PathOf(*s) && !isExportedName(name) {
 			continue
 		}
-		match store.ClaimMatch(s, g, recv) {
+		match try store.ClaimMatch(s, g, recv) {
 		case option.None:
 			continue
 		case option.Some:
 		}
-		let fn = match claimFnOf(s, k, mem) {
+		let fn = match try claimFnOf(s, k, mem) {
 		case option.Some{Value: f}:
 			f
 		case option.None:

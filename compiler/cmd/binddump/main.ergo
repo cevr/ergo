@@ -213,7 +213,10 @@ func unused(b mut strings.Builder, paths []string, std string, threads int) fail
 	}
 	let m = moduleOf(dir(paths[0]))
 	let pkgs = program(task.Package{Path: rootPath(paths, m), Files: files}, m, std)
-	let checked = task.Check(pkgs, threads)
+	let checked = task.Check(pkgs, threads) catch {
+	case dense.Capacity:
+		return os.Exit{Code: 1, Message: "binddump: dense capacity"}
+	}
 	let c = checked[checked.Len()-1]
 	// An import no package answers (with -std: none was loaded for it).
 	let mut missing = []string{}
@@ -285,7 +288,10 @@ func run(args []string) fails os.Exit needs fs.Files | io.Stdout {
 	}
 	let m = if paths.Len() > 0 { moduleOf(dir(paths[0])) } else { option.None }
 	let pkgs = program(task.Package{Path: if paths.Len() > 0 { rootPath(paths, m) } else { "main" }, Files: files}, m, std)
-	let checked = task.Check(pkgs, threads)
+	let checked = task.Check(pkgs, threads) catch {
+	case dense.Capacity:
+		return os.Exit{Code: 1, Message: "binddump: dense capacity"}
+	}
 	let c = checked[checked.Len()-1]
 	let s = store.Of(c.Store)
 	let deps = store.ImportPaths(s)

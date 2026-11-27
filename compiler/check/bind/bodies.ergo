@@ -167,7 +167,7 @@ func pnode(b binder, id dense.ID[syntax.Node]) dense.ID[store.PNode] { PNodeOf(b
 // nameID is the name of text, with a slot in the inner column: the
 // package's id when its names hold text, else the overlay's. A body task
 // interns into its overlay only (C0/plan.md §3.2).
-func nameID(b mut binder, text string) nm {
+func nameID(b mut binder, text string) nm fails dense.Capacity {
 	match store.FindName(b.s, text) {
 	case option.Some{Value: n}:
 		for !dense.In(b.inner, n) {
@@ -176,7 +176,7 @@ func nameID(b mut binder, text string) nm {
 		nm{over: false, id: n}
 	case option.None:
 		let before = dense.Texts(b.body.overlay)
-		let o = dense.InternText(&b.body.overlay, text)
+		let o = try dense.InternText(&b.body.overlay, text)
 		if dense.Texts(b.body.overlay) > before {
 			b.body.texts = b.body.texts.Append(text)
 		}
@@ -215,12 +215,12 @@ func kindOf(b binder, n nm) int {
 }
 
 // define declares the Name row id as a local.
-func define(b mut binder, id dense.ID[syntax.Node]) {
+func define(b mut binder, id dense.ID[syntax.Node]) fails dense.Capacity {
 	let t = text(b.p, id)
 	if t == "_" {
 		return
 	}
-	let n = nameID(b, t)
+	let n = try nameID(b, t)
 	let at = pnode(*b, id)
 	dense.StackPush(&b.locals, local{name: n, at: at, prev: innerOf(*b, n)})
 	b.body.defs = b.body.defs.Append(def{at: at, v: defLocal})
@@ -230,8 +230,8 @@ func define(b mut binder, id dense.ID[syntax.Node]) {
 
 // resolveText is what text names here: the innermost local, else the
 // package's declaration, else outside.
-func resolveText(b mut binder, t string) uint32 {
-	let n = nameID(b, t)
+func resolveText(b mut binder, t string) uint32 fails dense.Capacity {
+	let n = try nameID(b, t)
 	let l = int(innerOf(*b, n))
 	if l > 0 {
 		return uint32(dense.Index(dense.Since(b.locals, 0)[l-1].at) + 2)
@@ -254,11 +254,11 @@ func resolveText(b mut binder, t string) uint32 {
 // selector records sel as a use of an import's declaration when x is a
 // name of an import no local shadows, and the import's interface
 // declares sel's text, exported (C0/plan.md §4: an XRef names no other).
-func selector(b mut binder, x dense.ID[syntax.Node], sel dense.ID[syntax.Node]) {
+func selector(b mut binder, x dense.ID[syntax.Node], sel dense.ID[syntax.Node]) fails dense.Capacity {
 	if syntax.KindOf(b.p.Tree, x) != syntax.KIdent {
 		return
 	}
-	let n = nameID(b, text(b.p, x))
+	let n = try nameID(b, text(b.p, x))
 	if n.over || innerOf(*b, n) > 0 {
 		return
 	}
@@ -288,12 +288,12 @@ func selector(b mut binder, x dense.ID[syntax.Node], sel dense.ID[syntax.Node]) 
 }
 
 // use records the Name row id as a use.
-func use(b mut binder, id dense.ID[syntax.Node]) {
+func use(b mut binder, id dense.ID[syntax.Node]) fails dense.Capacity {
 	let t = text(b.p, id)
 	if t == "_" {
 		return
 	}
-	let r = resolveText(b, t)
+	let r = try resolveText(b, t)
 	// Map and wired are predeclared formers (a map type, a codec row):
 	// the Go checker records no object for them.
 	if (t == "Map" || t == "wired") && int(r) == outside {
@@ -304,8 +304,8 @@ func use(b mut binder, id dense.ID[syntax.Node]) {
 
 // isType is whether text names a type here (a match pattern's name then
 // tests the value instead of binding it).
-func isType(b mut binder, t string) bool {
-	let n = nameID(b, t)
+func isType(b mut binder, t string) bool fails dense.Capacity {
+	let n = try nameID(b, t)
 	if int(innerOf(*b, n)) > 0 {
 		return false
 	}
@@ -319,29 +319,29 @@ func isType(b mut binder, t string) bool {
 // qualifiers records the package names a derive clause qualifies with:
 // the deriving pass reads the clause, and the Go checker records only the
 // imports it names.
-func qualifiers(b mut binder, x dense.ID[syntax.Node]) {
+func qualifiers(b mut binder, x dense.ID[syntax.Node]) fails dense.Capacity {
 	match syntax.ViewOf(b.p.Tree, x) {
 	case syntax.Name:
 	case syntax.SelectorExpr as e:
 		match syntax.ViewOf(b.p.Tree, e.X) {
 		case syntax.Name:
-			use(b, e.X)
-			selector(b, e.X, e.Sel)
+			try use(b, e.X)
+			try selector(b, e.X, e.Sel)
 		case _:
-			qualifiers(b, e.X)
+			try qualifiers(b, e.X)
 		}
 	case _:
 		for c in syntax.Children(b.p.Tree, x, []uint32{}) {
-			qualifiers(b, syntax.NodeAt(b.p.Tree, int(c)))
+			try qualifiers(b, syntax.NodeAt(b.p.Tree, int(c)))
 		}
 	}
 }
 
 // isPackageContext is whether the Name row x names a package-level
 // context (no local shadows it).
-func isPackageContext(b mut binder, x dense.ID[syntax.Node]) bool {
+func isPackageContext(b mut binder, x dense.ID[syntax.Node]) bool fails dense.Capacity {
 	let t = text(b.p, x)
-	let n = nameID(b, t)
+	let n = try nameID(b, t)
 	if int(innerOf(*b, n)) > 0 {
 		return false
 	}
@@ -393,7 +393,7 @@ func split(n int, pieces int) []span {
 
 // bodyOf binds the top-level rows from..to of tops: one body task. It
 // reads s, ps and files and writes only its Body.
-func bodyOf(s store.Store, deps []store.Frozen, ps Parents, files []File, tops []top, from int, to int) Body {
+func bodyOf(s store.Store, deps []store.Frozen, ps Parents, files []File, tops []top, from int, to int) Body fails dense.Capacity {
 	let mut b = binder{s: s, deps: deps, ps: ps, file: 0, p: files[0].Parsed, locals: dense.NewStack[local](), inner: dense.NewCol[dense.Str, uint32](), innerO: dense.NewCol[dense.Str, uint32](), body: Body{uses: []use32{}, defs: []def{}, names: []localName{}, ext: []extUse{}, overlay: dense.NewStrings(), texts: []string{}}, depth: 0}
 	for i in from..to {
 		let t = tops[i]
@@ -402,7 +402,7 @@ func bodyOf(s store.Store, deps []store.Frozen, ps Parents, files []File, tops [
 			b.file = t.file
 			b.p = files[t.file].Parsed
 		}
-		walk(&b, t.row)
+		try walk(&b, t.row)
 	}
 	b.body
 }
@@ -412,13 +412,13 @@ func bodyOf(s store.Store, deps []store.Frozen, ps Parents, files []File, tops [
 // the package's names in the overlay's order, its local names are mapped
 // through that, and its entries are set. The result does not depend on
 // how the rows were cut or on when each task ended.
-func Join(s mut store.Store, bodies []Body) Uses {
+func Join(s mut store.Store, bodies []Body) Uses fails dense.Capacity {
 	let mut u = newUses()
 	let mut remap = []dense.ID[dense.Str]{}
 	for body in bodies {
 		remap = remap[0:0]
 		for t in body.texts {
-			remap = remap.Append(store.Name(s, t))
+			remap = remap.Append(try store.Name(s, t))
 		}
 		for e in body.uses {
 			dense.SideSet(&u.at, e.at, e.v)
@@ -442,53 +442,53 @@ func Join(s mut store.Store, bodies []Body) Uses {
 // (C0/plan.md §3): the top-level rows in pieces, at most threads tasks at
 // once, joined in order. It gives the store with the bodies' names
 // interned, and the Uses.
-func Bind(s store.Store, deps []store.Frozen, ps Parents, files []File, threads int) (store.Store, Uses) {
-	bindIn(s, deps, ps, files, threads, threads*4)
+func Bind(s store.Store, deps []store.Frozen, ps Parents, files []File, threads int) (store.Store, Uses) fails dense.Capacity {
+	try bindIn(s, deps, ps, files, threads, threads*4)
 }
 
 // bindIn is Bind with the rows cut into pieces.
-func bindIn(s store.Store, deps []store.Frozen, ps Parents, files []File, threads int, pieces int) (store.Store, Uses) {
+func bindIn(s store.Store, deps []store.Frozen, ps Parents, files []File, threads int, pieces int) (store.Store, Uses) fails dense.Capacity {
 	let tops = topsOf(files)
 	let spans = split(tops.Len(), pieces)
-	let bodies = tasks.Transform(spans, threads, func(c span) Body { bodyOf(s, deps, ps, files, tops, c.from, c.to) })
+	let bodies = try tasks.Transform(spans, threads, func(c span) Body fails dense.Capacity { try bodyOf(s, deps, ps, files, tops, c.from, c.to) })
 	let mut out = s
-	let u = Join(&out, bodies)
+	let u = try Join(&out, bodies)
 	(out, u)
 }
 
 // BindUses is Bind on one task: the Uses alone.
-func BindUses(s store.Store, ps Parents, files []File) Uses {
-	let (_, u) = bindIn(s, []store.Frozen{}, ps, files, 1, 1)
+func BindUses(s store.Store, ps Parents, files []File) Uses fails dense.Capacity {
+	let (_, u) = try bindIn(s, []store.Frozen{}, ps, files, 1, 1)
 	u
 }
 
 // each walks the items of l.
-func each(b mut binder, l syntax.List) {
+func each(b mut binder, l syntax.List) fails dense.Capacity {
 	for i in 0..syntax.Len(l) {
-		walk(b, syntax.Item(b.p.Tree, l, i))
+		try walk(b, syntax.Item(b.p.Tree, l, i))
 	}
 }
 
 // opt walks o, if present.
-func opt(b mut binder, o dense.Opt[syntax.Node]) {
+func opt(b mut binder, o dense.Opt[syntax.Node]) fails dense.Capacity {
 	match dense.Unpack(o) {
 	case option.Some{Value: x}:
-		walk(b, x)
+		try walk(b, x)
 	case option.None:
 	}
 }
 
 // children walks every child row of x.
-func children(b mut binder, x dense.ID[syntax.Node]) {
+func children(b mut binder, x dense.ID[syntax.Node]) fails dense.Capacity {
 	let n = dense.Index(pnode(*b, x))
 	for i in 0..numKids(b.ps, n) {
-		walk(b, syntax.NodeAt(b.p.Tree, kidAt(b.ps, n, i)))
+		try walk(b, syntax.NodeAt(b.p.Tree, kidAt(b.ps, n, i)))
 	}
 }
 
 // params declares the names of a field list's fields, after walking
 // their types (a parameter's type cannot name a later parameter).
-func params(b mut binder, o dense.Opt[syntax.Node]) {
+func params(b mut binder, o dense.Opt[syntax.Node]) fails dense.Capacity {
 	match dense.Unpack(o) {
 	case option.Some{Value: x}:
 		if syntax.KindOf(b.p.Tree, x) == syntax.KFieldList {
@@ -500,16 +500,16 @@ func params(b mut binder, o dense.Opt[syntax.Node]) {
 					let f = syntax.FieldOf(b.p.Tree, fd)
 					// A parameter's where is the refinement type the checker
 					// derives; its names are that type's, not the body's.
-					opt(b, f.Type)
+					try opt(b, f.Type)
 					for j in 0..syntax.Len(f.Names) {
-						define(b, syntax.Item(b.p.Tree, f.Names, j))
+						try define(b, syntax.Item(b.p.Tree, f.Names, j))
 					}
 				} else {
-					walk(b, fd)
+					try walk(b, fd)
 				}
 			}
 		} else {
-			walk(b, x)
+			try walk(b, x)
 		}
 	case option.None:
 	}
@@ -517,30 +517,30 @@ func params(b mut binder, o dense.Opt[syntax.Node]) {
 
 // fieldTypes walks the types of a field list's fields, not their names
 // (a record's fields, a method's parameters with no body).
-func fieldTypes(b mut binder, x dense.ID[syntax.Node]) {
+func fieldTypes(b mut binder, x dense.ID[syntax.Node]) fails dense.Capacity {
 	match syntax.ViewOf(b.p.Tree, x) {
 	case syntax.FieldList as fl:
 		for i in 0..syntax.Len(fl.List) {
 			let fd = syntax.Item(b.p.Tree, fl.List, i)
 			match syntax.ViewOf(b.p.Tree, fd) {
 			case syntax.Field as f:
-				opt(b, f.Type)
-				opt(b, f.Key)
-				opt(b, f.Where)
+				try opt(b, f.Type)
+				try opt(b, f.Key)
+				try opt(b, f.Where)
 			case _:
-				walk(b, fd)
+				try walk(b, fd)
 			}
 		}
 	case _:
-		walk(b, x)
+		try walk(b, x)
 	}
 }
 
 // signature declares a function type's parameters and walks its result
 // and clauses.
-func signature(b mut binder, x dense.ID[syntax.Node]) {
+func signature(b mut binder, x dense.ID[syntax.Node]) fails dense.Capacity {
 	if syntax.KindOf(b.p.Tree, x) != syntax.KFuncType {
-		walk(b, x)
+		try walk(b, x)
 		return
 	}
 	// A function type's children are its parameters, then its result and
@@ -549,9 +549,9 @@ func signature(b mut binder, x dense.ID[syntax.Node]) {
 	for i in 0..numKids(b.ps, n) {
 		let c = syntax.NodeAt(b.p.Tree, kidAt(b.ps, n, i))
 		if i == 0 {
-			params(b, dense.OptOf(c))
+			try params(b, dense.OptOf(c))
 		} else {
-			walk(b, c)
+			try walk(b, c)
 		}
 	}
 }
@@ -559,53 +559,53 @@ func signature(b mut binder, x dense.ID[syntax.Node]) {
 // pattern declares the names a pattern binds and walks the rest as uses
 // (patterns.go patternNames): in a match a name that names a type tests
 // the value; at a let (let) every name binds.
-func pattern(b mut binder, x dense.ID[syntax.Node], atLet bool) {
+func pattern(b mut binder, x dense.ID[syntax.Node], atLet bool) fails dense.Capacity {
 	if syntax.KindOf(b.p.Tree, x) == syntax.KIdent {
-		if !atLet && isType(b, text(b.p, x)) {
-			use(b, x)
+		if !atLet && try isType(b, text(b.p, x)) {
+			try use(b, x)
 		} else {
-			define(b, x)
+			try define(b, x)
 		}
 		return
 	}
 	// The kind decides and the reader reads the fields: no view is made.
 	let k = syntax.KindOf(b.p.Tree, x)
 	if k == syntax.KParenExpr {
-		pattern(b, syntax.ParenExprOf(b.p.Tree, x).X, atLet)
+		try pattern(b, syntax.ParenExprOf(b.p.Tree, x).X, atLet)
 	} else if k == syntax.KTupleExpr {
 		let e = syntax.TupleExprOf(b.p.Tree, x)
 		for i in 0..syntax.Len(e.Elts) {
-			pattern(b, syntax.Item(b.p.Tree, e.Elts, i), atLet)
+			try pattern(b, syntax.Item(b.p.Tree, e.Elts, i), atLet)
 		}
 	} else if k == syntax.KCompositeLit {
 		let e = syntax.CompositeLitOf(b.p.Tree, x)
-		opt(b, e.Type)
+		try opt(b, e.Type)
 		for i in 0..syntax.Len(e.Elts) {
 			let el = syntax.Item(b.p.Tree, e.Elts, i)
 			if syntax.KindOf(b.p.Tree, el) == syntax.KKeyValueExpr {
-				pattern(b, syntax.KeyValueExprOf(b.p.Tree, el).Value, atLet)
+				try pattern(b, syntax.KeyValueExprOf(b.p.Tree, el).Value, atLet)
 			} else {
-				pattern(b, el, atLet)
+				try pattern(b, el, atLet)
 			}
 		}
 	} else if k == syntax.KAsPattern {
 		let e = syntax.AsPatternOf(b.p.Tree, x)
-		pattern(b, e.X, atLet)
-		define(b, e.Name)
+		try pattern(b, e.X, atLet)
+		try define(b, e.Name)
 	} else if k == syntax.KOrPattern {
-		alternatives(b, syntax.OrPatternOf(b.p.Tree, x).Alts)
+		try alternatives(b, syntax.OrPatternOf(b.p.Tree, x).Alts)
 	} else {
-		walk(b, x)
+		try walk(b, x)
 	}
 }
 
 // alternatives declares the names of a case's patterns: every alternative
 // binds the same names, and the first's rows are the declarations (a later
 // one's names declare nothing more).
-func alternatives(b mut binder, l syntax.List) {
+func alternatives(b mut binder, l syntax.List) fails dense.Capacity {
 	for i in 0..syntax.Len(l) {
 		let m = mark(*b)
-		pattern(b, syntax.Item(b.p.Tree, l, i), false)
+		try pattern(b, syntax.Item(b.p.Tree, l, i), false)
 		if i > 0 {
 			release(b, m)
 		}
@@ -613,44 +613,44 @@ func alternatives(b mut binder, l syntax.List) {
 }
 
 // walk resolves the uses of row x and declares the locals it binds.
-func walk(b mut binder, x dense.ID[syntax.Node]) {
+func walk(b mut binder, x dense.ID[syntax.Node]) fails dense.Capacity {
 	// The kind decides first: a name is a use, and a row bind treats as
 	// its children are walks them with no view (a view is a union value,
 	// made per call; capstone S3b's counted guard).
 	let k = syntax.KindOf(b.p.Tree, x)
 	if k == syntax.KIdent {
-		use(b, x)
+		try use(b, x)
 		return
 	}
 	if k == syntax.KBlockStmt {
 		// A block's children are its statements, in a scope of their own.
 		let m = mark(*b)
-		children(b, x)
+		try children(b, x)
 		release(b, m)
 		return
 	}
 	if !apart(k) {
-		children(b, x)
+		try children(b, x)
 		return
 	}
 	if k == syntax.KCallExpr && !isWithCall(b, x) {
-		children(b, x)
+		try children(b, x)
 		return
 	}
 	// The hot kinds read their fields through their readers, with no view.
 	if k == syntax.KFuncDecl {
 		let d = syntax.FuncDeclOf(b.p.Tree, x)
 		let m = enter(b)
-		params(b, d.TypeParams)
-		signature(b, d.Type)
-		opt(b, d.Implements)
+		try params(b, d.TypeParams)
+		try signature(b, d.Type)
+		try opt(b, d.Implements)
 		match dense.Unpack(d.Body) {
 		case option.Some{Value: body}:
 			// The body block's statements are in the function's scope.
 			if syntax.KindOf(b.p.Tree, body) == syntax.KBlockStmt {
-				children(b, body)
+				try children(b, body)
 			} else {
-				walk(b, body)
+				try walk(b, body)
 			}
 		case option.None:
 		}
@@ -660,26 +660,26 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 	if k == syntax.KFuncLit {
 		let e = syntax.FuncLitOf(b.p.Tree, x)
 		let m = enter(b)
-		signature(b, e.Type)
-		walk(b, e.Body)
+		try signature(b, e.Type)
+		try walk(b, e.Body)
 		leave(b, m)
 		return
 	}
 	if k == syntax.KVarSpec {
 		let v = syntax.VarSpecOf(b.p.Tree, x)
-		opt(b, v.Type)
-		opt(b, v.Value)
+		try opt(b, v.Type)
+		try opt(b, v.Value)
 		for i in 0..syntax.Len(v.Names) {
 			if b.depth > 0 {
-				define(b, syntax.Item(b.p.Tree, v.Names, i))
+				try define(b, syntax.Item(b.p.Tree, v.Names, i))
 			}
 		}
 		match dense.Unpack(v.Pattern) {
 		case option.Some{Value: pat}:
 			if b.depth > 0 {
-				pattern(b, pat, true)
+				try pattern(b, pat, true)
 			} else {
-				patternUses(b, pat)
+				try patternUses(b, pat)
 			}
 		case option.None:
 		}
@@ -687,48 +687,48 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 	}
 	if k == syntax.KRangeStmt {
 		let e = syntax.RangeStmtOf(b.p.Tree, x)
-		walk(b, e.X)
+		try walk(b, e.X)
 		let m = mark(*b)
 		match dense.Unpack(e.Key) {
 		case option.Some{Value: key}:
-			pattern(b, key, true)
+			try pattern(b, key, true)
 		case option.None:
 		}
-		pattern(b, e.Value, true)
-		walk(b, e.Body)
+		try pattern(b, e.Value, true)
+		try walk(b, e.Body)
 		release(b, m)
 		return
 	}
 	if k == syntax.KCaseClause {
 		let c = syntax.CaseClauseOf(b.p.Tree, x)
 		let m = mark(*b)
-		alternatives(b, c.List)
-		each(b, c.Body)
+		try alternatives(b, c.List)
+		try each(b, c.Body)
 		release(b, m)
 		return
 	}
 	if k == syntax.KCatchArm {
 		let c = syntax.CatchArmOf(b.p.Tree, x)
 		let m = mark(*b)
-		alternatives(b, c.Types)
-		each(b, c.Body)
+		try alternatives(b, c.Types)
+		try each(b, c.Body)
 		release(b, m)
 		return
 	}
 	match syntax.ViewOf(b.p.Tree, x) {
 	case syntax.Name:
-		use(b, x)
+		try use(b, x)
 	case syntax.ImportDecl:
 	case syntax.ExternSpec:
 	case syntax.SelectorExpr as e:
-		walk(b, e.X)
-		selector(b, e.X, e.Sel)
+		try walk(b, e.X)
+		try selector(b, e.X, e.Sel)
 	case syntax.KeyValueExpr as e:
-		walk(b, e.Key)
-		walk(b, e.Value)
+		try walk(b, e.Key)
+		try walk(b, e.Value)
 	case syntax.CompositeLit as e:
-		opt(b, e.Type)
-		opt(b, e.Base)
+		try opt(b, e.Type)
+		try opt(b, e.Base)
 		let isMap = match dense.Unpack(e.Type) {
 		case option.Some{Value: t}:
 			match syntax.ViewOf(b.p.Tree, t) {
@@ -745,30 +745,30 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 			match syntax.ViewOf(b.p.Tree, el) {
 			case syntax.KeyValueExpr as kv:
 				if isMap {
-					walk(b, kv.Key)
+					try walk(b, kv.Key)
 				}
-				walk(b, kv.Value)
+				try walk(b, kv.Value)
 			case _:
-				walk(b, el)
+				try walk(b, el)
 			}
 		}
 	case syntax.TypeDecl as d:
 		let m = enter(b)
-		params(b, d.TypeParams)
-		opt(b, d.Spec)
+		try params(b, d.TypeParams)
+		try opt(b, d.Spec)
 		match dense.Unpack(d.Derive) {
 		case option.Some{Value: dv}:
-			qualifiers(b, dv)
+			try qualifiers(b, dv)
 		case option.None:
 		}
-		each(b, d.Implements)
+		try each(b, d.Implements)
 		leave(b, m)
 	case syntax.StructType as e:
-		fieldTypes(b, e.Fields)
+		try fieldTypes(b, e.Fields)
 	case syntax.VariantSpec as e:
 		// A variant's brackets restate the union's parameters it uses: no
 		// use and no declaration; its fields name the union's.
-		fieldTypes(b, e.Fields)
+		try fieldTypes(b, e.Fields)
 	case syntax.ContextEntry as e:
 		// A bare entry includes a context: the context pass's, no use.
 		let included = match (syntax.ViewOf(b.p.Tree, e.Key), dense.Unpack(e.Value)) {
@@ -778,9 +778,9 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 			false
 		}
 		if !included {
-			walk(b, e.Key)
-			each(b, e.Keys)
-			opt(b, e.Value)
+			try walk(b, e.Key)
+			try each(b, e.Keys)
+			try opt(b, e.Value)
 		}
 	case syntax.InterfaceType as e:
 		// An operation type's laws call its operations by their bare names:
@@ -791,7 +791,7 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 			case syntax.LawDecl:
 			case syntax.TestDecl as h:
 				// `test H`: H names a function of the package (harness).
-				use(b, h.Name)
+				try use(b, h.Name)
 			case syntax.Field as f:
 				match dense.Unpack(f.Type) {
 				case option.Some{Value: t}:
@@ -803,21 +803,21 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 						// signature (types.md, Interface assignability,
 						// Generic operations).
 						let tm = mark(*b)
-						params(b, ft.TypeParams)
+						try params(b, ft.TypeParams)
 						let pm = mark(*b)
-						params(b, dense.OptOf(ft.Params))
+						try params(b, dense.OptOf(ft.Params))
 						release(b, pm)
-						opt(b, ft.Results)
-						opt(b, ft.Needs)
-						opt(b, ft.Takes)
+						try opt(b, ft.Results)
+						try opt(b, ft.Needs)
+						try opt(b, ft.Takes)
 						release(b, tm)
 					case _:
-						walk(b, t)
+						try walk(b, t)
 					}
 				case option.None:
 				}
 			case _:
-				walk(b, mem)
+				try walk(b, mem)
 			}
 		}
 		let m = mark(*b)
@@ -825,7 +825,7 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 			match syntax.ViewOf(b.p.Tree, syntax.Item(b.p.Tree, e.Members, i)) {
 			case syntax.Field as f:
 				for j in 0..syntax.Len(f.Names) {
-					define(b, syntax.Item(b.p.Tree, f.Names, j))
+					try define(b, syntax.Item(b.p.Tree, f.Names, j))
 				}
 			case _:
 			}
@@ -834,7 +834,7 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 			let mem = syntax.Item(b.p.Tree, e.Members, i)
 			match syntax.ViewOf(b.p.Tree, mem) {
 			case syntax.LawDecl:
-				walk(b, mem)
+				try walk(b, mem)
 			case _:
 			}
 		}
@@ -843,17 +843,17 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 		// A function type's parameter names are declared, in a scope with
 		// no body: nothing can name them.
 		let pm = mark(*b)
-		params(b, dense.OptOf(ft.Params))
+		try params(b, dense.OptOf(ft.Params))
 		release(b, pm)
-		opt(b, ft.Results)
-		opt(b, ft.Needs)
-		opt(b, ft.Takes)
+		try opt(b, ft.Results)
+		try opt(b, ft.Needs)
+		try opt(b, ft.Takes)
 	case syntax.ContextDecl as d:
 		// Its header's rows, fails too, name types: uses (CTX-ROWS-2).
-		opt(b, d.Provides)
-		opt(b, d.Fails)
-		opt(b, d.Needs)
-		walk(b, d.Body)
+		try opt(b, d.Provides)
+		try opt(b, d.Fails)
+		try opt(b, d.Needs)
+		try walk(b, d.Body)
 	case syntax.CallExpr as e:
 		// with E, F { body } is the call with(E, F) { body }: with is no
 		// name, and a package context a head (with's or within's) names by
@@ -865,7 +865,7 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 			false
 		}
 		if !isWith || text(b.p, e.Fun) != "with" {
-			walk(b, e.Fun)
+			try walk(b, e.Fun)
 		}
 		for i in 0..syntax.Len(e.Args) {
 			let a = syntax.Item(b.p.Tree, e.Args, i)
@@ -875,28 +875,28 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 			case _:
 				false
 			}
-			if !(isWith && bare && isPackageContext(b, a)) {
-				walk(b, a)
+			if !(isWith && bare && try isPackageContext(b, a)) {
+				try walk(b, a)
 			}
 		}
-		opt(b, e.Trailing)
+		try opt(b, e.Trailing)
 	case syntax.LawDecl as d:
 		named(b, d.Name, defLaw)
 		let m = enter(b)
 		// A top-level law's type parameters scope its parameters and
 		// sides, as a function's do (adf427bfe; types.md, Laws).
-		params(b, d.TypeParams)
-		params(b, d.Params)
-		opt(b, d.Body)
-		opt(b, d.Reach)
+		try params(b, d.TypeParams)
+		try params(b, d.Params)
+		try opt(b, d.Body)
+		try opt(b, d.Reach)
 		leave(b, m)
 	case syntax.TestDecl as d:
 		let m = enter(b)
-		params(b, d.Params)
-		opt(b, d.Body)
+		try params(b, d.Params)
+		try opt(b, d.Body)
 		leave(b, m)
 	case _:
-		children(b, x)
+		try children(b, x)
 	}
 }
 
@@ -918,29 +918,29 @@ func isWithCall(b mut binder, x dense.ID[syntax.Node]) bool {
 
 // patternUses walks a package-level pattern for its uses only: its names
 // are the store's declarations.
-func patternUses(b mut binder, x dense.ID[syntax.Node]) {
+func patternUses(b mut binder, x dense.ID[syntax.Node]) fails dense.Capacity {
 	match syntax.ViewOf(b.p.Tree, x) {
 	case syntax.Name:
 	case syntax.ParenExpr as e:
-		patternUses(b, e.X)
+		try patternUses(b, e.X)
 	case syntax.TupleExpr as e:
 		for i in 0..syntax.Len(e.Elts) {
-			patternUses(b, syntax.Item(b.p.Tree, e.Elts, i))
+			try patternUses(b, syntax.Item(b.p.Tree, e.Elts, i))
 		}
 	case syntax.CompositeLit as e:
-		opt(b, e.Type)
+		try opt(b, e.Type)
 		for i in 0..syntax.Len(e.Elts) {
 			let el = syntax.Item(b.p.Tree, e.Elts, i)
 			match syntax.ViewOf(b.p.Tree, el) {
 			case syntax.KeyValueExpr as kv:
-				patternUses(b, kv.Value)
+				try patternUses(b, kv.Value)
 			case _:
-				patternUses(b, el)
+				try patternUses(b, el)
 			}
 		}
 	case syntax.AsPattern as e:
-		patternUses(b, e.X)
+		try patternUses(b, e.X)
 	case _:
-		walk(b, x)
+		try walk(b, x)
 	}
 }

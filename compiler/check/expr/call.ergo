@@ -95,21 +95,21 @@ func derivesParse(k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
 }
 
 // args types a call's arguments against params (Unsure past them).
-func args(s mut store.Store, k Pkg, t mut Typer, c syntax.CallExpr, params []dense.ID[store.TKey]) {
+func args(s mut store.Store, k Pkg, t mut Typer, c syntax.CallExpr, params []dense.ID[store.TKey]) fails dense.Capacity {
 	let tr = tree(k, t.file)
 	for i in 0..syntax.Len(c.Args) {
 		let a = syntax.Item(tr, c.Args, i)
 		if i < params.Len() && syntax.Len(c.Args) == params.Len() {
-			expr(s, k, t, a, Exactly{T: infer.Unmarked(*s, params[i])})
+			try expr(s, k, t, a, Exactly{T: infer.Unmarked(*s, params[i])})
 		} else {
-			expr(s, k, t, a, Unsure)
+			try expr(s, k, t, a, Unsure)
 		}
 	}
 }
 
 // call types a call: to a function of the package by name (a generic one
 // through inference), or to a value of a function type.
-func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr) option.Option[dense.ID[store.TKey]] {
+func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr) option.Option[dense.ID[store.TKey]] fails dense.Capacity {
 	let tr = tree(k, t.file)
 	let n = syntax.Len(c.Args)
 	let mut fun = unparen(tr, c.Fun)
@@ -131,14 +131,14 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 		case option.Some{Value: op}:
 			if !shadowsMember(k, *t, fun) {
 				let name = nameAt(k, *t, fun)
-				match roleMember(s, k, op, name, true) {
+				match try roleMember(s, k, op, name, true) {
 				case option.Some{Value: selected}:
 					if selected.NeedsReceiver {
 						t.BareSelfCalls = t.BareSelfCalls.Append(BareSelfCall{File: t.file, At: fun, Name: name})
 						return option.None
 					}
-					let recv = store.TSelf(s, store.OperandsOf(*s, op))
-					return callMember(s, k, t, x, c, c.Fun, written, recv, op, selected.Member)
+					let recv = try store.TSelf(s, store.OperandsOf(*s, op))
+					return try callMember(s, k, t, x, c, c.Fun, written, recv, op, selected.Member)
 				case option.None:
 				}
 			}
@@ -146,16 +146,16 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 		}
 	}
 	if c.Trailing == dense.NoID[syntax.Node]() && indexed && n == 1 && written.Len() == 1 && isBuiltin(k, *t, fun, "decode") {
-		decodeCall(s, k, t, x, written[0])
+		try decodeCall(s, k, t, x, written[0])
 	}
 	if c.Trailing == dense.NoID[syntax.Node]() && !indexed && n == 1 {
 		let arg = syntax.Item(tr, c.Args, 0)
 		if isBuiltin(k, *t, fun, "len") {
-			return lenCall(s, k, t, arg)
+			return try lenCall(s, k, t, arg)
 		}
 		if isBuiltin(k, *t, fun, "hash") {
-			expr(s, k, t, arg, Free)
-			return some(store.TBasic(s, bUint64))
+			try expr(s, k, t, arg, Free)
+			return some(try store.TBasic(s, bUint64))
 		}
 	}
 	// The callee: a function of the package, or of an import (pkg.F).
@@ -172,7 +172,7 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 			option.None
 		}
 	} else {
-		importedFn(s, k, t, selOf(tr, fun))
+		try importedFn(s, k, t, selOf(tr, fun))
 	}
 	match callee {
 	case option.Some[Fn] as cf:
@@ -180,27 +180,27 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 	case option.None:
 	}
 	if c.Trailing == dense.NoID[syntax.Node]() && !isSome(callee) && syntax.KindOf(tr, fun) == syntax.KSelectorExpr {
-		return valueCall(s, k, t, x, c, fun, written)
+		return try valueCall(s, k, t, x, c, fun, written)
 	}
 	if c.Trailing != dense.NoID[syntax.Node]() || !isSome(callee) {
 		if c.Trailing == dense.NoID[syntax.Node]() && !indexed {
-			match expr(s, k, t, c.Fun, Free) {
+			match try expr(s, k, t, c.Fun, Free) {
 			case option.Some[dense.ID[store.TKey]] as ft:
 				let f = infer.Unmarked(*s, ft.Value)
 				if store.KindOfType(*s, f) == store.KSig {
 					let (params, r) = sigParts(*s, k, f, n)
 					arity(k, t, x, n, params.Len())
-					args(s, k, t, c, params)
+					try args(s, k, t, c, params)
 					return resultOf(*s, r)
 				}
 			case option.None:
 			}
 		}
-		args(s, k, t, c, []dense.ID[store.TKey]{})
+		try args(s, k, t, c, []dense.ID[store.TKey]{})
 		// A trailing block's body is walked; the call is not typed.
 		match dense.Unpack(c.Trailing) {
 		case option.Some[dense.ID[syntax.Node]] as b:
-			expr(s, k, t, b.Value, Unsure)
+			try expr(s, k, t, b.Value, Unsure)
 		case option.None:
 		}
 		return option.None
@@ -213,7 +213,7 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 	}
 	if f.Params.Len() == 0 {
 		if indexed {
-			args(s, k, t, c, []dense.ID[store.TKey]{})
+			try args(s, k, t, c, []dense.ID[store.TKey]{})
 			return option.None
 		}
 		if !dropsSite(*s, k, f.Sig, n) {
@@ -221,21 +221,21 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 		}
 		let (params, r) = sigParts(*s, k, f.Sig, n)
 		arity(k, t, x, n, params.Len())
-		args(s, k, t, c, params)
+		try args(s, k, t, c, params)
 		return resultOf(*s, r)
 	}
-	generic(s, k, t, x, c, fun, written, f, option.None)
+	try generic(s, k, t, x, c, fun, written, f, option.None)
 }
 
 // lenCall types len(a): an int, of a string, a slice, an array or a Map
 // (the builtin's callee has no type of its own).
-func lenCall(s mut store.Store, k Pkg, t mut Typer, a dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
-	match expr(s, k, t, a, Free) {
+func lenCall(s mut store.Store, k Pkg, t mut Typer, a dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] fails dense.Capacity {
+	match try expr(s, k, t, a, Free) {
 	case option.Some[dense.ID[store.TKey]] as at:
 		let u = infer.Unmarked(*s, at.Value)
 		let kind = store.KindOfType(*s, u)
 		if kind == store.KSlice || kind == store.KArray || kind == store.KMap || basic(s, u) == bString {
-			some(store.TBasic(s, bInt))
+			some(try store.TBasic(s, bInt))
 		} else {
 			option.None
 		}
@@ -246,7 +246,7 @@ func lenCall(s mut store.Store, k Pkg, t mut Typer, a dense.ID[syntax.Node]) opt
 
 // valueCall types x.f(…) on a value x: a call of the field f when x's
 // type has one, else of the function f on x's type (methods.ergo).
-func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, fun dense.ID[syntax.Node], written []dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, fun dense.ID[syntax.Node], written []dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] fails dense.Capacity {
 	let tr = tree(k, t.file)
 	let n = syntax.Len(c.Args)
 	let se = match syntax.ViewOf(tr, fun) {
@@ -257,60 +257,60 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 	}
 	let name = types.NameText(k.Parsed[t.file], se.Sel)
 	let mut isOpRecv = false
-	let xt = match opReceiver(s, k, t, unparen(tr, se.X)) {
+	let xt = match try opReceiver(s, k, t, unparen(tr, se.X)) {
 	case option.Some[dense.ID[store.TKey]] as o:
 		isOpRecv = true
 		note(k, t, se.X, o.Value)
 		t.Caps = t.Caps.Append(CapCall{Call: pnode(k, t.file, x), T: o.Value})
 		o.Value
 	case option.None:
-		match expr(s, k, t, se.X, Free) {
+		match try expr(s, k, t, se.X, Free) {
 		case option.Some[dense.ID[store.TKey]] as v:
 			v.Value
 		case option.None:
-			args(s, k, t, c, []dense.ID[store.TKey]{})
+			try args(s, k, t, c, []dense.ID[store.TKey]{})
 			return option.None
 		}
 	}
-	match roleOf(s, k, *t, xt) {
+	match try roleOf(s, k, *t, xt) {
 	case option.Some{Value: op}:
-		return roleCall(s, k, t, x, c, fun, written, xt, op, name)
+		return try roleCall(s, k, t, x, c, fun, written, xt, op, name)
 	case option.None:
 	}
 	if written.Len() != 0 {
-		args(s, k, t, c, []dense.ID[store.TKey]{})
+		try args(s, k, t, c, []dense.ID[store.TKey]{})
 		return option.None
 	}
-	match fieldType(s, k, xt, name, -1) {
+	match try fieldType(s, k, xt, name, -1) {
 	case option.Some[dense.ID[store.TKey]] as ft:
 		note(k, t, fun, ft.Value)
 		let f = infer.Unmarked(*s, ft.Value)
 		if store.KindOfType(*s, f) == store.KSig {
 			let (params, r) = sigParts(*s, k, f, n)
 			arity(k, t, x, n, params.Len())
-			args(s, k, t, c, params)
+			try args(s, k, t, c, params)
 			return resultOf(*s, r)
 		}
-		args(s, k, t, c, []dense.ID[store.TKey]{})
+		try args(s, k, t, c, []dense.ID[store.TKey]{})
 		return option.None
 	case option.None:
 	}
-	match methodOf(s, k, t, xt, name) {
+	match try methodOf(s, k, t, xt, name) {
 	case option.Some[Fn] as mf:
-		callMethodFn(s, k, t, x, c, fun, xt, mf.Value)
+		try callMethodFn(s, k, t, x, c, fun, xt, mf.Value)
 	case option.None:
-		match claimLookup(s, k, *t, xt, name) {
+		match try claimLookup(s, k, *t, xt, name) {
 		case ClaimFound as cf:
 			if cf.UsedImport != "" {
 				t.UsedImports = t.UsedImports.Append(UsedImport{File: t.file, Name: cf.UsedImport})
 			}
-			callMethodFn(s, k, t, x, c, fun, xt, cf.Fn)
+			try callMethodFn(s, k, t, x, c, fun, xt, cf.Fn)
 		case ClaimAmbiguous as ca:
 			for u in ca.UsedImports {
 				t.UsedImports = t.UsedImports.Append(UsedImport{File: t.file, Name: u})
 			}
 			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: se.Sel, Code: "S108", Message: ambiguousMethodMessage(*s, k, *t, xt, name, ca.Labels)})
-			args(s, k, t, c, []dense.ID[store.TKey]{})
+			try args(s, k, t, c, []dense.ID[store.TKey]{})
 			option.None
 		case ClaimNone:
 			if !isOpRecv {
@@ -320,13 +320,13 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 				case option.None:
 				}
 			}
-			args(s, k, t, c, []dense.ID[store.TKey]{})
+			try args(s, k, t, c, []dense.ID[store.TKey]{})
 			option.None
 		}
 	}
 }
 
-func callMethodFn(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, fun dense.ID[syntax.Node], xt dense.ID[store.TKey], f Fn) option.Option[dense.ID[store.TKey]] {
+func callMethodFn(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, fun dense.ID[syntax.Node], xt dense.ID[store.TKey], f Fn) option.Option[dense.ID[store.TKey]] fails dense.Capacity {
 	let n = syntax.Len(c.Args)
 	t.Calls = t.Calls.Append(CallTo{Call: pnode(k, t.file, x), Callee: f, Recv: true})
 	if f.Params.Len() > 0 {
@@ -334,24 +334,24 @@ func callMethodFn(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 		let rb = receiverBase(*s, xt)
 		let ops = store.OperandsOf(*s, f.Sig)
 		if store.KindOfType(*s, rb) == store.KArray && ops.Len() > 3 && store.KindOfType(*s, receiverBase(*s, ops[0])) == store.KSlice {
-			recvT = store.TSlice(s, store.OperandsOf(*s, rb)[0])
+			recvT = try store.TSlice(s, store.OperandsOf(*s, rb)[0])
 		}
-		return generic(s, k, t, x, c, fun, []dense.ID[syntax.Node]{}, f, some(recvT))
+		return try generic(s, k, t, x, c, fun, []dense.ID[syntax.Node]{}, f, some(recvT))
 	}
 	if !dropsSite(*s, k, f.Sig, n+1) {
-		note(k, t, fun, withoutFirst(s, f.Sig))
+		note(k, t, fun, try withoutFirst(s, f.Sig))
 	}
 	let (params, r) = sigParts(*s, k, f.Sig, n+1)
 	arity(k, t, x, n+1, params.Len())
-	args(s, k, t, c, params[1:params.Len()])
+	try args(s, k, t, c, params[1:params.Len()])
 	resultOf(*s, r)
 }
 
-func roleOf(s mut store.Store, k Pkg, t Typer, recv dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+func roleOf(s mut store.Store, k Pkg, t Typer, recv dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] fails dense.Capacity {
 	let kind = store.KindOfType(*s, recv)
 	if kind == store.KReapplied {
 		let ops = store.OperandsOf(*s, recv)
-		return option.Some{Value: store.TInstance(s, store.OriginOfType(*s, ops[1]), ops[2:ops.Len()])}
+		return option.Some{Value: try store.TInstance(s, store.OriginOfType(*s, ops[1]), ops[2:ops.Len()])}
 	}
 	if t.fn >= 0 {
 		let fn = k.Fns[t.fn]
@@ -365,7 +365,7 @@ func roleOf(s mut store.Store, k Pkg, t Typer, recv dense.ID[store.TKey]) option
 			match dense.Unpack(fn.SelfRole) {
 			case option.Some{Value: op}:
 				let args = store.OperandsOf(*s, recv)
-				return option.Some{Value: if args.Len() == 0 { op } else { store.TInstance(s, store.OriginOfType(*s, op), args) }}
+				return option.Some{Value: if args.Len() == 0 { op } else { try store.TInstance(s, store.OriginOfType(*s, op), args) }}
 			case option.None:
 			}
 		}
@@ -377,8 +377,8 @@ type RoleSelection { Member types.RoleMember, NeedsReceiver bool }
 
 // roleMember resolves both dot calls and member-law calls through the
 // same flattened nominal role. Only the bare spelling can lack a receiver.
-func roleMember(s mut store.Store, k Pkg, op dense.ID[store.TKey], name string, bare bool) option.Option[RoleSelection] {
-	match types.ReadRole(s, k.Ifaces, k.Foreign, k.Roles, op) {
+func roleMember(s mut store.Store, k Pkg, op dense.ID[store.TKey], name string, bare bool) option.Option[RoleSelection] fails dense.Capacity {
+	match try types.ReadRole(s, k.Ifaces, k.Foreign, k.Roles, op) {
 	case option.Some{Value: role}:
 		for m in role.Members {
 			if m.Name == name {
@@ -428,17 +428,17 @@ func rowSlot(s store.Store, typ dense.ID[store.TKey], slot int) bool {
 	false
 }
 
-func roleCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, fun dense.ID[syntax.Node], written []dense.ID[syntax.Node], recv dense.ID[store.TKey], op dense.ID[store.TKey], name string) option.Option[dense.ID[store.TKey]] {
-	match roleMember(s, k, op, name, false) {
+func roleCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, fun dense.ID[syntax.Node], written []dense.ID[syntax.Node], recv dense.ID[store.TKey], op dense.ID[store.TKey], name string) option.Option[dense.ID[store.TKey]] fails dense.Capacity {
+	match try roleMember(s, k, op, name, false) {
 	case option.Some{Value: selected}:
-		callMember(s, k, t, x, c, fun, written, recv, op, selected.Member)
+		try callMember(s, k, t, x, c, fun, written, recv, op, selected.Member)
 	case option.None:
-		args(s, k, t, c, []dense.ID[store.TKey]{})
+		try args(s, k, t, c, []dense.ID[store.TKey]{})
 		option.None
 	}
 }
 
-func callMember(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, fun dense.ID[syntax.Node], written []dense.ID[syntax.Node], recv dense.ID[store.TKey], op dense.ID[store.TKey], m types.RoleMember) option.Option[dense.ID[store.TKey]] {
+func callMember(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, fun dense.ID[syntax.Node], written []dense.ID[syntax.Node], recv dense.ID[store.TKey], op dense.ID[store.TKey], m types.RoleMember) option.Option[dense.ID[store.TKey]] fails dense.Capacity {
 	let n = syntax.Len(c.Args)
 	let tr = tree(k, t.file)
 	let actual = store.OperandsOf(*s, op)
@@ -446,21 +446,21 @@ func callMember(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], 
 	let mut subst = slices.Clone(actual)
 	let mut rows = []bool{}
 	for i in 0..m.Own.Len() {
-		subst = subst.Append(store.TParam(s, base+i))
+		subst = subst.Append(try store.TParam(s, base+i))
 		rows = rows.Append(rowSlot(*s, m.Sig, actual.Len()+i))
 	}
-	let sig = store.ReadAbstractSelf(s, m.Sig, subst, recv, op, m.Positions)
+	let sig = try store.ReadAbstractSelf(s, m.Sig, subst, recv, op, m.Positions)
 	let (params, result) = sigParts(*s, k, sig, n)
 	arity(k, t, x, n, params.Len())
 	if m.Own.Len() == 0 {
 		note(k, t, fun, sig)
-		args(s, k, t, c, params)
+		try args(s, k, t, c, params)
 		return some(result)
 	}
 	let mut ins = []infer.Arg{}
 	for i in 0..n {
 		let a = syntax.Item(tr, c.Args, i)
-		match expr(s, k, t, a, Free) {
+		match try expr(s, k, t, a, Free) {
 		case option.Some{Value: v}:
 			ins = ins.Append(infer.Typed{T: v})
 		case option.None:
@@ -470,48 +470,27 @@ func callMember(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], 
 	let mut explicit = []dense.ID[store.TKey]{}
 	let env = envOf(*s, k, *t)
 	for node in written {
-		explicit = explicit.Append(types.Resolve(s, env, node))
+		explicit = explicit.Append(try types.Resolve(s, env, node))
 	}
-	match infer.Infer(s, &t.frame, k.Unions, infer.Callee{Params: params, Rows: rows, Base: base}, explicit, ins) {
+	match try infer.Infer(s, &t.frame, k.Unions, infer.Callee{Params: params, Rows: rows, Base: base}, explicit, ins) {
 	case option.Some{Value: bindings}:
 		let mut binding = []dense.ID[store.TKey]{}
 		for i in 0..base {
-			binding = binding.Append(store.TParam(s, i))
+			binding = binding.Append(try store.TParam(s, i))
 		}
-		return some(store.TSubst(s, result, binding.Concat(bindings)))
+		return some(try store.TSubst(s, result, binding.Concat(bindings)))
 	case option.None:
 		return option.None
 	}
 }
 
-// generic infers a call's type arguments from its typed arguments, then
-// types its constant arguments with the instantiated parameters. A call
-// x.f(…) of a function on x's type passes recv, x's type, as the first
-// argument; the selector's type is then the instance without its first
-// parameter.
-func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, fun dense.ID[syntax.Node], written []dense.ID[syntax.Node], f Fn, recv option.Option[dense.ID[store.TKey]]) option.Option[dense.ID[store.TKey]] {
-	let tr = tree(k, t.file)
+func genericInfer(s mut store.Store, k Pkg, t mut Typer, tr syntax.Tree, frame infer.Call, c syntax.CallExpr, params []dense.ID[store.TKey], renamed []dense.ID[store.TKey], env types.Env, written []dense.ID[syntax.Node], f Fn, recv option.Option[dense.ID[store.TKey]], all bool) (option.Option[[]dense.ID[store.TKey]], int) fails dense.Capacity {
 	let n = syntax.Len(c.Args)
 	let m = if isSome(recv) { 1 } else { 0 }
-	let (params, r) = sigParts(*s, k, f.Sig, n+m)
-	arity(k, t, x, n+m, params.Len())
-	let mine = ownParams(k, *t)
-	let base = mine.Len()
-	let mut rename = []dense.ID[store.TKey]{}
-	for i in 0..f.Params.Len() {
-		rename = rename.Append(store.TParam(s, base+i))
-	}
-	let mut renamed = []dense.ID[store.TKey]{}
-	for p in params {
-		renamed = renamed.Append(store.TSubst(s, p, rename))
-	}
-	let env = types.NewEnv(*s, k.Parsed, k.Parsed[t.file], mine, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
-	let frame = infer.Begin(&t.frame, f.Rows, base)
-	let all = written.Len() == f.Rows.Len()
 	let mut ok = n+m == params.Len() && written.Len() <= f.Rows.Len()
 	if ok {
 		for i, w in written {
-			infer.Bind(&t.frame, frame, i, types.Resolve(s, env, w))
+			infer.Bind(&t.frame, frame, i, try types.Resolve(s, env, w))
 		}
 	}
 	let mut ins = []infer.Arg{}
@@ -520,7 +499,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 		if ok {
 			let p0 = if store.KindOfType(*s, renamed[0]) == store.KPointer || store.KindOfType(*s, rt.Value) == store.KPointer { receiverBase(*s, renamed[0]) } else { renamed[0] }
 			let a0 = if store.KindOfType(*s, renamed[0]) == store.KPointer || store.KindOfType(*s, rt.Value) == store.KPointer { receiverBase(*s, rt.Value) } else { rt.Value }
-			ok = infer.Argument(s, &t.frame, k.Unions, frame, p0, a0, all)
+			ok = try infer.Argument(s, &t.frame, k.Unions, frame, p0, a0, all)
 		}
 		ins = ins.Append(infer.Unknown)
 	case option.None:
@@ -528,7 +507,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 	for i in 0..n {
 		let a = syntax.Item(tr, c.Args, i)
 		if isConst(k, t.file, a) {
-			match constType(s, k, *t, a, Free) {
+			match try constType(s, k, *t, a, Free) {
 			case option.Some[dense.ID[store.TKey]] as d:
 				ins = ins.Append(infer.Literal{Default: d.Value})
 			case option.None:
@@ -538,7 +517,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 			continue
 		}
 		let want = if ok {
-			match infer.Expected(s, t.frame, frame, renamed[i+m]) {
+			match try infer.Expected(s, t.frame, frame, renamed[i+m]) {
 			case option.Some{Value: p}:
 				Exactly{T: infer.Unmarked(*s, p)}
 			case option.None:
@@ -547,10 +526,10 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 		} else {
 			Free
 		}
-		match expr(s, k, t, a, want) {
+		match try expr(s, k, t, a, want) {
 		case option.Some[dense.ID[store.TKey]] as at:
 			if ok {
-				ok = infer.Argument(s, &t.frame, k.Unions, frame, renamed[i+m], at.Value, all)
+				ok = try infer.Argument(s, &t.frame, k.Unions, frame, renamed[i+m], at.Value, all)
 			}
 		case option.None:
 			ok = false
@@ -558,7 +537,39 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 		ins = ins.Append(infer.Unknown)
 	}
 	let mut unbound = -1
-	let inferred = if ok { infer.Finish(s, &t.frame, frame, renamed, ins, all, &unbound) } else { option.None }
+	let inferred = if ok { try infer.Finish(s, &t.frame, frame, renamed, ins, all, &unbound) } else { option.None }
+	(inferred, unbound)
+}
+
+// generic infers a call's type arguments from its typed arguments, then
+// types its constant arguments with the instantiated parameters. A call
+// x.f(…) of a function on x's type passes recv, x's type, as the first
+// argument; the selector's type is then the instance without its first
+// parameter.
+func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, fun dense.ID[syntax.Node], written []dense.ID[syntax.Node], f Fn, recv option.Option[dense.ID[store.TKey]]) option.Option[dense.ID[store.TKey]] fails dense.Capacity {
+	let tr = tree(k, t.file)
+	let n = syntax.Len(c.Args)
+	let m = if isSome(recv) { 1 } else { 0 }
+	let (params, r) = sigParts(*s, k, f.Sig, n+m)
+	arity(k, t, x, n+m, params.Len())
+	let mine = ownParams(k, *t)
+	let base = mine.Len()
+	let mut rename = []dense.ID[store.TKey]{}
+	for i in 0..f.Params.Len() {
+		rename = rename.Append(try store.TParam(s, base+i))
+	}
+	let mut renamed = []dense.ID[store.TKey]{}
+	for p in params {
+		renamed = renamed.Append(try store.TSubst(s, p, rename))
+	}
+	let env = types.NewEnv(*s, k.Parsed, k.Parsed[t.file], mine, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
+	let frame = infer.Begin(&t.frame, f.Rows, base)
+	let all = written.Len() == f.Rows.Len()
+	let (inferred, unbound) = genericInfer(s, k, t, tr, frame, c, params, renamed, env, written, f, recv, all) catch {
+	case dense.Capacity as e:
+		infer.End(&t.frame, frame)
+		return e
+	}
 	infer.End(&t.frame, frame)
 	match inferred {
 	case option.Some[[]dense.ID[store.TKey]] as targs:
@@ -570,11 +581,11 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 			fun
 		}
 		t.Insts = t.Insts.Append(Inst{At: pnode(k, t.file, named), Args: targs.Value, Fn: t.fn, Call: pnode(k, t.file, x), Callee: f})
-		let inst = store.TSubst(s, f.Sig, targs.Value)
+		let inst = try store.TSubst(s, f.Sig, targs.Value)
 		// The callee records the instance: the name when inferred, the
 		// index expression when written.
 		if !dropsSite(*s, k, f.Sig, n+m) && !hasWired(*s, inst) && !funcArg(*s, targs.Value) {
-			let shown = if m == 1 { withoutFirst(s, inst) } else { inst }
+			let shown = if m == 1 { try withoutFirst(s, inst) } else { inst }
 			note(k, t, if written.Len() > 0 { unparen(tr, c.Fun) } else { fun }, shown)
 		}
 		for i in 0..n {
@@ -582,11 +593,11 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 			if isConst(k, t.file, a) && i+m < params.Len() {
 				// The substitution writes the pool, so it runs before the
 				// store is read: read after, the store is not copied.
-				let p = store.TSubst(s, params[i+m], targs.Value)
-				expr(s, k, t, a, Exactly{T: infer.Unmarked(*s, p)})
+				let p = try store.TSubst(s, params[i+m], targs.Value)
+				try expr(s, k, t, a, Exactly{T: infer.Unmarked(*s, p)})
 			}
 		}
-		let res = store.TSubst(s, r, targs.Value)
+		let res = try store.TSubst(s, r, targs.Value)
 		resultOf(*s, res)
 	case option.None:
 		if unbound >= 0 && unbound < f.SelfBounds.Len() && f.SelfBounds[unbound].Arity >= 0 {
@@ -601,7 +612,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 		for i in 0..n {
 			let a = syntax.Item(tr, c.Args, i)
 			if isConst(k, t.file, a) {
-				expr(s, k, t, a, Unsure)
+				try expr(s, k, t, a, Unsure)
 			}
 		}
 		option.None
@@ -624,21 +635,21 @@ func recordOf(s store.Store, k Pkg, ty dense.ID[store.TKey]) (int, []dense.ID[st
 	(-1, []dense.ID[store.TKey]{})
 }
 
-func fieldType(s mut store.Store, k Pkg, ty dense.ID[store.TKey], name string, at int) option.Option[dense.ID[store.TKey]] {
+func fieldType(s mut store.Store, k Pkg, ty dense.ID[store.TKey], name string, at int) option.Option[dense.ID[store.TKey]] fails dense.Capacity {
 	// A field of *T is T's (Go's selector dereferences).
 	if store.KindOfType(*s, ty) == store.KPointer {
-		return fieldType(s, k, store.OperandsOf(*s, ty)[0], name, at)
+		return try fieldType(s, k, store.OperandsOf(*s, ty)[0], name, at)
 	}
 	let (r, targs) = recordOf(*s, k, ty)
 	if r < 0 {
-		return importedField(s, k, ty, name, at)
+		return try importedField(s, k, ty, name, at)
 	}
 	if targs.Len() != k.Recs[r].Params.Len() {
 		return option.None
 	}
 	for j, fd in k.Recs[r].Fields {
 		if at < 0 && fd.Name == name || j == at {
-			return some(store.TSubst(s, fd.T, targs))
+			return some(try store.TSubst(s, fd.T, targs))
 		}
 	}
 	option.None
@@ -646,10 +657,10 @@ func fieldType(s mut store.Store, k Pkg, ty dense.ID[store.TKey], name string, a
 
 // elided is the type of the bare generic name x where w expects a type
 // (types.Elided), or none.
-func elided(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w Want) option.Option[dense.ID[store.TKey]] {
+func elided(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w Want) option.Option[dense.ID[store.TKey]] fails dense.Capacity {
 	match w {
 	case Exactly as e:
-		elidedIn(s, k, t, x, e.T)
+		try elidedIn(s, k, t, x, e.T)
 	case _:
 		option.None
 	}
@@ -657,12 +668,12 @@ func elided(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w Want) 
 
 // elidedIn is the type of the bare generic name x in the context ctx: a
 // literal's expected type or a pattern's subject.
-func elidedIn(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], ctx dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+func elidedIn(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], ctx dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] fails dense.Capacity {
 	let kd = syntax.KindOf(tree(k, t.file), x)
 	if kd != syntax.KIdent && kd != syntax.KSelectorExpr {
 		return option.None
 	}
-	match types.Elided(s, envOf(*s, k, t), x, infer.Unmarked(*s, ctx)) {
+	match try types.Elided(s, envOf(*s, k, t), x, infer.Unmarked(*s, ctx)) {
 	case option.Some{Value: r}:
 		if valid(*s, r) { some(r) } else { option.None }
 	case option.None:
@@ -678,7 +689,7 @@ type BareLit { b types.Bare, values []dense.ID[syntax.Node], fields []dense.ID[s
 // inferable is the literal cl of the bare generic name tx when its
 // elements' values can bind its type arguments: each element keys a
 // field of the type by name. It types nothing.
-func inferable(s mut store.Store, k Pkg, t Typer, cl syntax.CompositeLit, tx dense.ID[syntax.Node]) option.Option[BareLit] {
+func inferable(s mut store.Store, k Pkg, t Typer, cl syntax.CompositeLit, tx dense.ID[syntax.Node]) option.Option[BareLit] fails dense.Capacity {
 	let tr = tree(k, t.file)
 	let kd = syntax.KindOf(tr, tx)
 	if kd != syntax.KIdent && kd != syntax.KSelectorExpr {
@@ -692,9 +703,9 @@ func inferable(s mut store.Store, k Pkg, t Typer, cl syntax.CompositeLit, tx den
 	}
 	let mut params = []dense.ID[store.TKey]{}
 	for i in 0..b.Rows.Len() {
-		params = params.Append(store.TParam(s, i))
+		params = params.Append(try store.TParam(s, i))
 	}
-	let gen = store.TInstance(s, b.Ref, params)
+	let gen = try store.TInstance(s, b.Ref, params)
 	let p = k.Parsed[t.file]
 	let names = match fieldNames(*s, k, gen) {
 	case option.Some{Value: ns}:
@@ -720,7 +731,7 @@ func inferable(s mut store.Store, k Pkg, t Typer, cl syntax.CompositeLit, tx den
 			}
 			(names[i], el)
 		}
-		match fieldType(s, k, gen, name, -1) {
+		match try fieldType(s, k, gen, name, -1) {
 		case option.Some{Value: ft}:
 			values = values.Append(value)
 			fields = fields.Append(ft)
@@ -735,20 +746,20 @@ func inferable(s mut store.Store, k Pkg, t Typer, cl syntax.CompositeLit, tx den
 // its type arguments: its values bind them as a call's arguments bind a
 // generic function's (infer.Infer; the Go checker's literal inference,
 // 196u rule 6). It types each value once, as generic does a call's.
-func inferred(s mut store.Store, k Pkg, t mut Typer, g BareLit) option.Option[dense.ID[store.TKey]] {
+func inferred(s mut store.Store, k Pkg, t mut Typer, g BareLit) option.Option[dense.ID[store.TKey]] fails dense.Capacity {
 	let base = k.Fns[t.fn].Params.Len()
 	let mut rename = []dense.ID[store.TKey]{}
 	for i in 0..g.b.Rows.Len() {
-		rename = rename.Append(store.TParam(s, base+i))
+		rename = rename.Append(try store.TParam(s, base+i))
 	}
 	let mut renamed = []dense.ID[store.TKey]{}
 	for f in g.fields {
-		renamed = renamed.Append(store.TSubst(s, f, rename))
+		renamed = renamed.Append(try store.TSubst(s, f, rename))
 	}
 	let mut ins = []infer.Arg{}
 	for v in g.values {
 		if isConst(k, t.file, v) {
-			match constType(s, k, *t, v, Free) {
+			match try constType(s, k, *t, v, Free) {
 			case option.Some{Value: d}:
 				ins = ins.Append(infer.Literal{Default: d})
 			case option.None:
@@ -756,27 +767,27 @@ func inferred(s mut store.Store, k Pkg, t mut Typer, g BareLit) option.Option[de
 			}
 			continue
 		}
-		match expr(s, k, t, v, Free) {
+		match try expr(s, k, t, v, Free) {
 		case option.Some{Value: vt}:
 			ins = ins.Append(infer.Typed{T: vt})
 		case option.None:
 			ins = ins.Append(infer.Unknown)
 		}
 	}
-	match infer.Infer(s, &t.frame, k.Unions, infer.Callee{Params: renamed, Rows: g.b.Rows, Base: base}, []dense.ID[store.TKey]{}, ins) {
+	match try infer.Infer(s, &t.frame, k.Unions, infer.Callee{Params: renamed, Rows: g.b.Rows, Base: base}, []dense.ID[store.TKey]{}, ins) {
 	case option.Some{Value: targs}:
 		for i, v in g.values {
 			if isConst(k, t.file, v) {
-				let ft = store.TSubst(s, g.fields[i], targs)
-				expr(s, k, t, v, Exactly{T: infer.Unmarked(*s, ft)})
+				let ft = try store.TSubst(s, g.fields[i], targs)
+				try expr(s, k, t, v, Exactly{T: infer.Unmarked(*s, ft)})
 			}
 		}
-		let r = store.TInstance(s, g.b.Ref, targs)
+		let r = try store.TInstance(s, g.b.Ref, targs)
 		if valid(*s, r) { some(r) } else { option.None }
 	case option.None:
 		for v in g.values {
 			if isConst(k, t.file, v) {
-				expr(s, k, t, v, Unsure)
+				try expr(s, k, t, v, Unsure)
 			}
 		}
 		option.None
@@ -787,21 +798,21 @@ func inferred(s mut store.Store, k Pkg, t mut Typer, g BareLit) option.Option[de
 // variant written without its type arguments, the type its expected type
 // fixes (types.Elided); a record's fields, a slice's elements and a map's
 // entries take their types.
-func composite(s mut store.Store, k Pkg, t mut Typer, cl syntax.CompositeLit, w Want) option.Option[dense.ID[store.TKey]] {
+func composite(s mut store.Store, k Pkg, t mut Typer, cl syntax.CompositeLit, w Want) option.Option[dense.ID[store.TKey]] fails dense.Capacity {
 	let tr = tree(k, t.file)
 	let p = k.Parsed[t.file]
 	match dense.Unpack(cl.Base) {
 	case option.Some[dense.ID[syntax.Node]] as b:
-		expr(s, k, t, b.Value, Free)
+		try expr(s, k, t, b.Value, Free)
 	case option.None:
 	}
 	let ty = match dense.Unpack(cl.Type) {
 	case option.Some{Value: tx}:
-		let r = types.Resolve(s, envOf(*s, k, *t), tx)
+		let r = try types.Resolve(s, envOf(*s, k, *t), tx)
 		if valid(*s, r) {
 			some(r)
 		} else {
-			match elided(s, k, *t, tx, w) {
+			match try elided(s, k, *t, tx, w) {
 			case option.Some{Value: e}:
 				some(e)
 			case option.None:
@@ -809,9 +820,9 @@ func composite(s mut store.Store, k Pkg, t mut Typer, cl syntax.CompositeLit, w 
 				// does not read (Unsure) would fix the arguments instead.
 				match w {
 				case Free:
-					match inferable(s, k, *t, cl, tx) {
+					match try inferable(s, k, *t, cl, tx) {
 					case option.Some{Value: g}:
-						return inferred(s, k, t, g)
+						return try inferred(s, k, t, g)
 					case option.None:
 					}
 				case _:
@@ -832,13 +843,13 @@ func composite(s mut store.Store, k Pkg, t mut Typer, cl syntax.CompositeLit, w 
 			case syntax.KeyValueExpr as kv:
 				if kind == store.KMap {
 					let ops = store.OperandsOf(*s, rt.Value)
-					expr(s, k, t, kv.Key, Exactly{T: ops[0]})
-					expr(s, k, t, kv.Value, Exactly{T: ops[1]})
+					try expr(s, k, t, kv.Key, Exactly{T: ops[0]})
+					try expr(s, k, t, kv.Value, Exactly{T: ops[1]})
 					done = true
 				} else if syntax.KindOf(tr, kv.Key) == syntax.KIdent {
-					match fieldType(s, k, rt.Value, types.NameText(p, kv.Key), -1) {
+					match try fieldType(s, k, rt.Value, types.NameText(p, kv.Key), -1) {
 					case option.Some[dense.ID[store.TKey]] as ft:
-						expr(s, k, t, kv.Value, Exactly{T: infer.Unmarked(*s, ft.Value)})
+						try expr(s, k, t, kv.Value, Exactly{T: infer.Unmarked(*s, ft.Value)})
 						done = true
 					case option.None:
 						unread(*s, k, t, rt.Value, kv.Value)
@@ -847,14 +858,14 @@ func composite(s mut store.Store, k Pkg, t mut Typer, cl syntax.CompositeLit, w 
 			case _:
 				if kind == store.KSlice || kind == store.KArray {
 					let ops = store.OperandsOf(*s, rt.Value)
-					expr(s, k, t, e, Exactly{T: ops[ops.Len()-1]})
+					try expr(s, k, t, e, Exactly{T: ops[ops.Len()-1]})
 					done = true
 				} else {
 					// A record's values written in order take its fields'
 					// types (Some{v}).
-					match fieldType(s, k, rt.Value, "", i) {
+					match try fieldType(s, k, rt.Value, "", i) {
 					case option.Some{Value: ft}:
-						expr(s, k, t, e, Exactly{T: infer.Unmarked(*s, ft)})
+						try expr(s, k, t, e, Exactly{T: infer.Unmarked(*s, ft)})
 						done = true
 					case option.None:
 						unread(*s, k, t, rt.Value, e)
@@ -866,9 +877,9 @@ func composite(s mut store.Store, k Pkg, t mut Typer, cl syntax.CompositeLit, w 
 		if !done {
 			match syntax.ViewOf(tr, e) {
 			case syntax.KeyValueExpr as kv:
-				expr(s, k, t, kv.Value, Unsure)
+				try expr(s, k, t, kv.Value, Unsure)
 			case _:
-				expr(s, k, t, e, Unsure)
+				try expr(s, k, t, e, Unsure)
 			}
 		}
 	}
@@ -890,20 +901,20 @@ func selOf(tr syntax.Tree, x dense.ID[syntax.Node]) dense.Opt[syntax.Node] {
 
 // selector types x.F: a function of an import, or a field of a record of
 // the package or of an import.
-func selector(s mut store.Store, k Pkg, t mut Typer, se syntax.SelectorExpr) option.Option[dense.ID[store.TKey]] {
-	match importedFn(s, k, t, dense.OptOf(se.Sel)) {
+func selector(s mut store.Store, k Pkg, t mut Typer, se syntax.SelectorExpr) option.Option[dense.ID[store.TKey]] fails dense.Capacity {
+	match try importedFn(s, k, t, dense.OptOf(se.Sel)) {
 	case option.Some[Fn] as f:
 		return if f.Value.Params.Len() == 0 { some(f.Value.Sig) } else { option.None }
 	case option.None:
 	}
-	match importedBare(s, k, t, se.Sel) {
+	match try importedBare(s, k, t, se.Sel) {
 	case option.Some[dense.ID[store.TKey]] as b:
 		return some(b.Value)
 	case option.None:
 	}
-	match expr(s, k, t, se.X, Free) {
+	match try expr(s, k, t, se.X, Free) {
 	case option.Some[dense.ID[store.TKey]] as xt:
-		fieldType(s, k, xt.Value, types.NameText(k.Parsed[t.file], se.Sel), -1)
+		try fieldType(s, k, xt.Value, types.NameText(k.Parsed[t.file], se.Sel), -1)
 	case option.None:
 		option.None
 	}

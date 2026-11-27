@@ -68,11 +68,7 @@ func genDense(seed int, reach map[string]bool) denseCase {
 	if seed%2 == 1 {
 		k := r.IntN(80)
 		newTable, newCol, newPool, newStack = "P.WithCap[int](room)", fmt.Sprintf("P.ColWithCap[int, int](%d)", k), fmt.Sprintf("P.PoolWithCap[int](%d)", k), fmt.Sprintf("P.StackWithCap[int](%d)", k)
-		c.body = append(c.body, fmt.Sprintf(`let room = P.Reserve(%d) catch {
-	case P.Capacity:
-		Console.Println("unexpected table capacity failure")
-		return
-	}`, k))
+		c.body = append(c.body, fmt.Sprintf(`let room = try P.Reserve(%d)`, k))
 		reach["with a capacity"] = true
 	}
 	c.body = append(c.body,
@@ -80,7 +76,7 @@ func genDense(seed int, reach map[string]bool) denseCase {
 		"let mut ids = []P.ID[int]{}",
 		"let mut big = P.New[int]()",
 		"let mut far = []P.ID[int]{}",
-		fmt.Sprintf("for i in 0..%d {\n\t\tfar = far.Append(big.Put(i))\n\t}", denseBig),
+		fmt.Sprintf("for i in 0..%d {\n\t\tfar = far.Append(try big.Put(i))\n\t}", denseBig),
 		"let mut c = P.NewCount[int]()",
 		"let mut col = "+newCol,
 		"let mut cids = []P.ID[int]{}",
@@ -115,7 +111,7 @@ func genDense(seed int, reach map[string]bool) denseCase {
 		switch op {
 		case "put":
 			m.rows = append(m.rows, v)
-			say(fmt.Sprintf("ids = ids.Append(t.Put(%d))\n\tConsole.Println(\"put \\(P.Index(ids[len(ids)-1])) \\(P.Len(t))\")", v),
+			say(fmt.Sprintf("ids = ids.Append(try t.Put(%d))\n\tConsole.Println(\"put \\(P.Index(ids[len(ids)-1])) \\(P.Len(t))\")", v),
 				fmt.Sprintf("put %d %d", len(m.rows)-1, len(m.rows)))
 		case "at":
 			i := r.IntN(len(m.rows))
@@ -169,7 +165,7 @@ func genDense(seed int, reach map[string]bool) denseCase {
 				fmt.Sprintf("opt %d 0 %d 0", i, i))
 		case "next":
 			m.col = append(m.col, v)
-			say(fmt.Sprintf("cids = cids.Append(c.Next())\n\tcol.Push(%d)\n\tConsole.Println(\"next \\(P.Index(cids[len(cids)-1])) \\(P.Total(c))\")", v),
+			say(fmt.Sprintf("cids = cids.Append(try c.Next())\n\tcol.Push(%d)\n\tConsole.Println(\"next \\(P.Index(cids[len(cids)-1])) \\(P.Total(c))\")", v),
 				fmt.Sprintf("next %d %d", len(m.col)-1, len(m.col)))
 		case "of":
 			i := r.IntN(len(m.col))
@@ -204,7 +200,7 @@ func genDense(seed int, reach map[string]bool) denseCase {
 			}
 			m.lists = append(m.lists, list)
 			m.items += len(list)
-			say(fmt.Sprintf("runs = runs.Append(pool.PutList([]int{%s}))\n\tConsole.Println(\"putlist \\(P.RunLen(runs[len(runs)-1])) \\(P.Items(pool))\")", strings.Join(xs, ", ")),
+			say(fmt.Sprintf("runs = runs.Append(try pool.PutList([]int{%s}))\n\tConsole.Println(\"putlist \\(P.RunLen(runs[len(runs)-1])) \\(P.Items(pool))\")", strings.Join(xs, ", ")),
 				fmt.Sprintf("putlist %d %d", len(list), m.items))
 		case "push":
 			m.stack = append(m.stack, v)
@@ -234,7 +230,7 @@ func genDense(seed int, reach map[string]bool) denseCase {
 			m.lists = append(m.lists, list)
 			m.items += len(list)
 			m.stack = m.stack[:k]
-			say(fmt.Sprintf("runs = runs.Append(P.PutSince(&pool, &st, %d))\n\tConsole.Println(\"putsince \\(P.RunLen(runs[len(runs)-1])) \\(P.Items(pool)) \\(P.Depth(st))\")", k),
+			say(fmt.Sprintf("runs = runs.Append(try P.PutSince(&pool, &st, %d))\n\tConsole.Println(\"putsince \\(P.RunLen(runs[len(runs)-1])) \\(P.Items(pool)) \\(P.Depth(st))\")", k),
 				fmt.Sprintf("putsince %d %d %d", len(list), m.items, k))
 		case "list":
 			i := r.IntN(len(m.lists))
@@ -277,7 +273,7 @@ func genDense(seed int, reach map[string]bool) denseCase {
 // function is the case as an Ergo function over package pkg.
 func (c denseCase) function(pkg string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "func seed%d%s() needs Console {\n", c.seed, pkg)
+	fmt.Fprintf(&b, "func seed%d%s() fails %s.Capacity needs Console {\n", c.seed, pkg, pkg)
 	for _, stmt := range c.body {
 		b.WriteString("\t" + strings.ReplaceAll(stmt, "P.", pkg+".") + "\n")
 	}
@@ -359,7 +355,7 @@ func denseBuildAndRun(t *testing.T) {
 		denseRun.cases = append(denseRun.cases, c)
 		for _, pkg := range []string{"dense", "local"} {
 			prog.WriteString(c.function(pkg) + "\n")
-			fmt.Fprintf(&calls, "\tConsole.Println(\"== %d %s\")\n\tseed%d%s()\n", seed, pkg, seed, pkg)
+			fmt.Fprintf(&calls, "\tConsole.Println(\"== %d %s\")\n\tseed%d%s() catch {\n\tcase %s.Capacity:\n\t\tConsole.Println(\"unexpected table capacity failure\")\n\t}\n", seed, pkg, seed, pkg, pkg)
 		}
 	}
 	prog.WriteString("func main() needs Console {\n" + calls.String() + "}\n")

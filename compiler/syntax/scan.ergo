@@ -124,14 +124,22 @@ func growToks(s mut scanner) {
 
 // push appends a token with no change of context.
 func push(s mut scanner, kind uint8, start int, end int) {
+	if s.failed {
+		return
+	}
 	let i = NumToks(s.toks)
 	if i+2 >= s.toks.kind.Len() {
 		growToks(s)
 	}
+	let id = dense.Next(&s.toks.ids) catch {
+	case dense.Capacity:
+		fail(s, start, 0, "token table full")
+		return
+	}
 	s.toks.kind[i] = uint32(kind)
 	s.toks.start[i] = uint32(start)
 	s.toks.end[i] = uint32(end)
-	s.toks.list = s.toks.list.Append(dense.Next(&s.toks.ids))
+	s.toks.list = s.toks.list.Append(id)
 }
 
 // semiAfter reports whether a newline after a token of kind inserts a
@@ -251,6 +259,9 @@ func run(s mut scanner) {
 	// scan function, which reads it, moves it and may fail.
 	let mut i = s.offset
 	for {
+		if s.failed {
+			return
+		}
 		if i >= n {
 			s.offset = i
 			if s.open > 0 {
@@ -577,7 +588,11 @@ func comment(s mut scanner, start int) {
 		for text > start && src[text-1] == '\r' {
 			text = text - 1
 		}
-		addComment(&s.comments, start, text)
+		addComment(&s.comments, start, text) catch {
+		case dense.Capacity:
+			fail(s, start, 0, "comment table full")
+			return
+		}
 		s.offset = end
 		return
 	}
@@ -590,7 +605,11 @@ func comment(s mut scanner, start int) {
 	if strings.IndexByte(src[start:end], '\n') >= 0 {
 		insertSemi(s, start)
 	}
-	addComment(&s.comments, start, end)
+	addComment(&s.comments, start, end) catch {
+	case dense.Capacity:
+		fail(s, start, 0, "comment table full")
+		return
+	}
 	s.offset = end
 }
 

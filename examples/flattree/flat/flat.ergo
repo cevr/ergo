@@ -108,12 +108,12 @@ func Root(t Tree) dense.ID[Node] { t.root }
 func Size(t Tree) int { dense.Total(t.data.ids) }
 
 // intern is the id of text in t's keys, put there when it is new.
-func intern(t mut rows, text string) dense.ID[Key] {
+func intern(t mut rows, text string) dense.ID[Key] fails dense.Capacity {
 	match t.keys.ids.Get(text) {
 	case option.Some[dense.ID[Key]] as id:
 		id.Value
 	case option.None:
-		let id = dense.Put(&t.keys.texts, Key{Text: text})
+		let id = try dense.Put(&t.keys.texts, Key{Text: text})
 		t.keys.ids = t.keys.ids.Put(text, id)
 		id
 	}
@@ -126,23 +126,23 @@ func Lookup(t Tree, text string) option.Option[dense.ID[Key]] { t.data.keys.ids.
 func KeyText(t Tree, id dense.ID[Key]) string { dense.At(t.data.keys.texts, id).Text }
 
 // put adds a value and returns its ID.
-func put(t mut rows, r cell) dense.ID[Node] {
-	let id = dense.Next(&t.ids)
+func put(t mut rows, r cell) dense.ID[Node] fails dense.Capacity {
+	let id = try dense.Next(&t.ids)
 	dense.Push(&t.kind, r.kind)
 	dense.Push(&t.a, r.a)
 	dense.Push(&t.b, r.b)
 	id
 }
 
-func putArray(t mut rows, items []dense.ID[Node]) dense.ID[Node] {
-	let run = dense.PutList(&t.items, items)
-	let at = dense.Index(dense.Put(&t.arrays, run))
+func putArray(t mut rows, items []dense.ID[Node]) dense.ID[Node] fails dense.Capacity {
+	let run = try dense.PutList(&t.items, items)
+	let at = dense.Index(try dense.Put(&t.arrays, run))
 	put(t, cell{kind: kArray, a: uint32(at), b: 0})
 }
 
-func putObject(t mut rows, members []Member) dense.ID[Node] {
-	let run = dense.PutList(&t.members, members)
-	let at = dense.Index(dense.Put(&t.objects, run))
+func putObject(t mut rows, members []Member) dense.ID[Node] fails dense.Capacity {
+	let run = try dense.PutList(&t.members, members)
+	let at = dense.Index(try dense.Put(&t.objects, run))
 	put(t, cell{kind: kObject, a: uint32(at), b: 0})
 }
 
@@ -168,16 +168,28 @@ law ViewRoundTrips(words []string, digits int) {
 	let mut ids = []dense.ID[Node]{}
 	let mut views = []View{}
 	for leaf in leaves {
-		ids = ids.Append(encode(&t, leaf))
+		let lid = encode(&t, leaf) catch {
+		case dense.Capacity:
+			return false
+		}
+		ids = ids.Append(lid)
 		views = views.Append(leaf)
 	}
 	let mut members = []Member{}
 	for i, w in words {
-		members = members.Append(Member{Key: intern(&t, w), Value: ids[i]})
+		let k = intern(&t, w) catch {
+		case dense.Capacity:
+			return false
+		}
+		members = members.Append(Member{Key: k, Value: ids[i]})
 	}
 	let containers = []View{Array{Items: ids}, Object{Members: members}, Array{Items: []dense.ID[Node]{}}, Object{Members: []Member{}}}
 	for c in containers {
-		ids = ids.Append(encode(&t, c))
+		let cid = encode(&t, c) catch {
+		case dense.Capacity:
+			return false
+		}
+		ids = ids.Append(cid)
 		views = views.Append(c)
 	}
 	for i, id in ids {
@@ -227,7 +239,7 @@ func same(a View, b View) bool {
 // encode puts the value v views and is its id. Every id in an Array or
 // an Object must be a value of t, and every key a key of t: they are its
 // children, so they come first.
-func encode(t mut rows, v View) dense.ID[Node] {
+func encode(t mut rows, v View) dense.ID[Node] fails dense.Capacity {
 	match v {
 	case Null:
 		put(t, cell{kind: kNull, a: 0, b: 0})
@@ -236,7 +248,7 @@ func encode(t mut rows, v View) dense.ID[Node] {
 	case Number as n:
 		put(t, cell{kind: kNumber, a: uint32(n.At), b: uint32(n.Len)})
 	case Str as s:
-		let k = intern(t, s.S)
+		let k = try intern(t, s.S)
 		put(t, cell{kind: kText, a: uint32(dense.Index(k)), b: 0})
 	case Array as a:
 		putArray(t, a.Items)

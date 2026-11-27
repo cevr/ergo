@@ -20,8 +20,8 @@
     {
       "name": "toktree-group-keeps-stack", "origin": "wf10 SL1, SL2",
       "file": "examples/toktree/tree/tree.ergo",
-      "from": "\t\t\tadd(&tr, Group, opens[open], dense.PutSince(&tr.pool, &stack, marks[open]))\n",
-      "to": "\t\t\tadd(&tr, Group, opens[open], dense.PutList(&tr.pool, dense.Since(stack, marks[open])))\n",
+      "from": "\t\t\ttry add(&tr, Group, opens[open], try dense.PutSince(&tr.pool, &stack, marks[open]))\n",
+      "to": "\t\t\ttry add(&tr, Group, opens[open], try dense.PutList(&tr.pool, dense.Since(stack, marks[open])))\n",
       "rule": "A closed group takes its children off the stack, so each row has one parent (law tree.OneParentRootLast).",
       "killers": ["examples:toktree"]
     },

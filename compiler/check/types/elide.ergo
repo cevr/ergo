@@ -17,7 +17,7 @@ import option
 // instance) or names a union the tables do not describe. An instance at
 // the enclosing function's type parameters fixes them (Some{Value: v}
 // where an Option[E] is expected is Some[E]).
-func Elided(s mut store.Store, e Env, x dense.ID[syntax.Node], ctx dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+func Elided(s mut store.Store, e Env, x dense.ID[syntax.Node], ctx dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] fails dense.Capacity {
 	if store.KindOfType(*s, ctx) != store.KInstance {
 		return option.None
 	}
@@ -37,7 +37,7 @@ func Elided(s mut store.Store, e Env, x dense.ID[syntax.Node], ctx dense.ID[stor
 		// table): one of the union's arity takes the union's arguments.
 		let u = e.foreign[int(o.Decl)]
 		if u.Arity == args.Len() && e.foreign[f.At].Arity == args.Len() && hasInt(u.Variants, f.At) {
-			return option.Some{Value: store.TInstance(s, ref, args)}
+			return option.Some{Value: try store.TInstance(s, ref, args)}
 		}
 		option.None
 	case HLocal as l:
@@ -48,7 +48,7 @@ func Elided(s mut store.Store, e Env, x dense.ID[syntax.Node], ctx dense.ID[stor
 		if o.Import != uint32(0) {
 			return option.None
 		}
-		localVariant(s, e, l, ref, int(o.Decl), args)
+		try localVariant(s, e, l, ref, int(o.Decl), args)
 	case HImport as hi:
 		// An import's generic type, where an instance of it is expected.
 		// A variant of an import's union is not elided yet: its interface
@@ -67,7 +67,7 @@ func Elided(s mut store.Store, e Env, x dense.ID[syntax.Node], ctx dense.ID[stor
 // an inline variant takes the union's parameters its fields mention, in
 // the union's order (records.go Records); a member written as l[…] is that
 // type with the union's arguments for its parameters.
-func localVariant(s mut store.Store, e Env, l HLocal, ref store.XRef, union int, args []dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+func localVariant(s mut store.Store, e Env, l HLocal, ref store.XRef, union int, args []dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] fails dense.Capacity {
 	let d = match store.Lookup(*s, store.DeclText(*s, union)) {
 	case option.Some{Value: d}:
 		d
@@ -128,16 +128,16 @@ func localVariant(s mut store.Store, e Env, l HLocal, ref store.XRef, union int,
 			if vargs.Len() == 0 || vargs.Len() != arity {
 				return option.None
 			}
-			return option.Some{Value: store.TInstance(s, ref, vargs)}
+			return option.Some{Value: try store.TInstance(s, ref, vargs)}
 		case syntax.IndexExpr as ix:
 			if syntax.KindOf(p.Tree, ix.X) != syntax.KIdent || nameText(p, ix.X) != l.Name {
 				continue
 			}
-			let t = Resolve(s, Env{..e, p: p, params: params}, m)
+			let t = try Resolve(s, Env{..e, p: p, params: params}, m)
 			if isInvalid(*s, t) {
 				return option.None
 			}
-			return option.Some{Value: store.TSubst(s, t, args)}
+			return option.Some{Value: try store.TSubst(s, t, args)}
 		case _:
 		}
 	}

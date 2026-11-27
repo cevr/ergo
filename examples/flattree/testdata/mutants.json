@@ -13,7 +13,7 @@
             "origin": "wf10 NOU-DATA-REP (not-run-crunch)",
             "file": "examples/flattree/flat/flat.ergo",
             "from": "func Root(t Tree) dense.ID[Node] { t.root }",
-            "to": "func Root(t Tree) dense.ID[Node] { t.root }\n\nfunc Empty(src string) Tree {\n\tlet mut ids = dense.NewCount[Node]()\n\tTree{data: empty(src), root: dense.Next(&ids)}\n}",
+            "to": "func Root(t Tree) dense.ID[Node] { t.root }\n\nfunc Empty(src string) Tree fails dense.Capacity {\n\tlet mut ids = dense.NewCount[Node]()\n\tTree{data: empty(src), root: try dense.Next(&ids)}\n}",
             "rule": "An empty builder is not a document and does not supply a root. Positive parsing and round-trip laws cannot detect an exported invalid constructor.",
             "killers": [
                 "command:unrooted"

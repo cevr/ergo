@@ -70,7 +70,10 @@ law OptRoundTrips(xs []int, k int) {
 	if xs.Len() == 0 {
 		return Unpack(NoID[int]()) == option.None
 	}
-	let (_, ids) = filled(xs)
+	let (_, ids) = filled(xs) catch {
+	case Capacity:
+		return false
+	}
 	let id = ids[pick(k, ids.Len())]
 	let other = ids[0]
 	Unpack(OptOf(id)) == option.Some[ID[int]]{Value: id} && Unpack(NoID[int]()) == option.None && Or(OptOf(id), other) == id && Or(NoID[int](), other) == other
@@ -80,9 +83,9 @@ law OptRoundTrips(xs []int, k int) {
 func Index[K](id ID[K]) int { int(id.n) }
 
 // next is the id of a store that holds n rows already.
-func next[K](n int) ID[K] {
-	if n >= int(limit) {
-		Unreachable(full)
+func next[K](n int) ID[K] fails Capacity {
+	if uint64(n) >= uint64(limit) {
+		return Capacity
 	}
 	ID[K]{n: uint32(n)}
 }
@@ -94,7 +97,10 @@ type Table[T] { rows []T }
 
 // TableEachStops: Each stops when its yield returns false.
 law TableEachStops(xs []int) {
-	let (t, _) = filled(xs)
+	let (t, _) = filled(xs) catch {
+	case Capacity:
+		return false
+	}
 	let s = Each(t)
 	let n = xs.Len()
 	for k in 1..n+2 {
@@ -112,7 +118,10 @@ law TableEachStops(xs []int) {
 
 // TableIDsStops: IDs stops when its yield returns false.
 law TableIDsStops(xs []int) {
-	let (t, _) = filled(xs)
+	let (t, _) = filled(xs) catch {
+	case Capacity:
+		return false
+	}
 	let s = IDs(t)
 	let n = xs.Len()
 	for k in 1..n+2 {
@@ -166,14 +175,14 @@ func Has[T](t Table[T], id ID[T]) bool { int(id.n) < t.rows.Len() }
 
 // Put appends v and returns its id. Every id that named a row before
 // still names the same row.
-func Put[T](t mut Table[T], v T) ID[T] {
+func Put[T](t mut Table[T], v T) ID[T] fails Capacity {
 	let n = t.rows.Len()
 	let grows = room(t.rows) == n
 	// A table's room is at most one per id (WithCap, and the regrowth
 	// below), so a store with room left is not full: only a Put that grows
 	// the table checks (SL2b).
 	if grows && n >= int(limit) {
-		Unreachable(full)
+		return Capacity
 	}
 	t.rows = t.rows.Append(v)
 	if grows && (room(t.rows) > int(limit) || (n > 1 && room(t.rows) == n+1)) {
@@ -192,17 +201,29 @@ func Put[T](t mut Table[T], v T) ID[T] {
 
 // PutThenAt: At reads what Put appended, and Len counts it.
 law PutThenAt(xs []int, v int) {
-	let (start, _) = filled(xs)
+	let (start, _) = filled(xs) catch {
+	case Capacity:
+		return false
+	}
 	let mut t = start
-	let id = t.Put(v)
+	let id = t.Put(v) catch {
+	case Capacity:
+		return false
+	}
 	At(t, id) == v && Has(t, id) && Len(t) == xs.Len()+1
 }
 
 // PutKeepsOthers: a Put changes no row an earlier id names.
 law PutKeepsOthers(xs []int, v int) {
-	let (start, ids) = filled(xs)
+	let (start, ids) = filled(xs) catch {
+	case Capacity:
+		return false
+	}
 	let mut t = start
-	let fresh = t.Put(v)
+	let fresh = t.Put(v) catch {
+	case Capacity:
+		return false
+	}
 	let mut ok = true
 	for i, id in ids {
 		ok = ok && id != fresh && At(t, id) == xs[i]
@@ -229,8 +250,14 @@ law FlatRowsKeepIDs(k int, c int) {
 	let mut b = WithCap[flat](room)
 	let mut ok = true
 	for i in 0..n {
-		let ia = a.Put(flat)
-		let ib = b.Put(flat)
+		let ia = a.Put(flat) catch {
+		case Capacity:
+			return false
+		}
+		let ib = b.Put(flat) catch {
+		case Capacity:
+			return false
+		}
 		ok = ok && Index(ia) == i && Index(ib) == i && Len(a) == i+1 && Len(b) == i+1 && Has(a, ia) && Has(b, ib)
 	}
 	ok && Rows(a).Len() == n && Rows(b).Len() == n
@@ -251,8 +278,14 @@ func Get[T](t Table[T], id ID[T]) option.Option[T] {
 // GetAgreesWithHas: Get is Some exactly when Has, and then holds the row
 // At reads. The ids come from a longer table, so some are past the end.
 law GetAgreesWithHas(xs []int) {
-	let (t, _) = filled(xs)
-	let (_, ids) = filled(xs.Append(0).Append(0))
+	let (t, _) = filled(xs) catch {
+	case Capacity:
+		return false
+	}
+	let (_, ids) = filled(xs.Append(0).Append(0)) catch {
+	case Capacity:
+		return false
+	}
 	let mut ok = true
 	for id in ids {
 		match Get(t, id) {
@@ -273,7 +306,10 @@ law SetThenAt(xs []int, k int, v int) {
 	if xs.Len() == 0 {
 		return true
 	}
-	let (start, ids) = filled(xs)
+	let (start, ids) = filled(xs) catch {
+	case Capacity:
+		return false
+	}
 	let mut t = start
 	let i = pick(k, xs.Len())
 	t.Set(ids[i], v)
@@ -319,7 +355,10 @@ func IDs[T](t Table[T]) core.Seq[ID[T]] {
 // IDsAreDense: Each, IDs, IDOf and Rows give the rows in the order they
 // were put, with ids 0 to Len-1, and IDOf outside 0..Len is None.
 law IDsAreDense(xs []int) {
-	let (t, ids) = filled(xs)
+	let (t, ids) = filled(xs) catch {
+	case Capacity:
+		return false
+	}
 	let mut i = 0
 	let mut ok = true
 	for e in Each(t) {
@@ -358,10 +397,13 @@ type Count[K] { n uint32 }
 func NewCount[K]() Count[K] { Count[K]{n: uint32(0)} }
 
 // Next is the id of the next row.
-func Next[K](c mut Count[K]) ID[K] {
-	let id = next[K](int(c.n))
-	c.n = c.n + 1
-	id
+func Next[K](c mut Count[K]) ID[K] fails Capacity {
+	let n = c.n
+	if n == limit {
+		return Capacity
+	}
+	c.n = n + 1
+	ID[K]{n: n}
 }
 
 // NextThenOf: hand columns pushed once per Next read back by the id Next
@@ -371,7 +413,11 @@ law NextThenOf(xs []int) {
 	let mut col = NewCol[int, int]()
 	let mut ids = []ID[int]{}
 	for x in xs {
-		ids = ids.Append(c.Next())
+		let id = c.Next() catch {
+		case Capacity:
+			return false
+		}
+		ids = ids.Append(id)
 		col.Push(x)
 	}
 	let mut ok = Total(c) == xs.Len() && slices.Equal(ColRows(col), xs)
@@ -417,7 +463,11 @@ law IDAtIsNext(k int) {
 	let mut c = NewCount[int]()
 	let mut ids = []ID[int]{}
 	for _ in 0..n {
-		ids = ids.Append(c.Next())
+		let id = c.Next() catch {
+		case Capacity:
+			return false
+		}
+		ids = ids.Append(id)
 	}
 	let mut ok = true
 	let mut j = 0
@@ -436,7 +486,10 @@ law CountIDsStops(k int) {
 	let n = (k%32 + 32) % 32
 	let mut c = NewCount[int]()
 	for _ in 0..n {
-		let _ = c.Next()
+		let _ = c.Next() catch {
+		case Capacity:
+			return false
+		}
 	}
 	let s = CountIDs(c)
 	for stop in 1..n+2 {
@@ -488,7 +541,10 @@ func NewSide[K, V](zero V) Side[K, V] { Side[K, V]{xs: []V{}, zero: zero} }
 // SideDefaults: SideOf is the value last set for an id, and the default
 // for every other id, past the end too.
 law SideDefaults(xs []int, sets []int, d int) {
-	let (_, ids) = filled(xs)
+	let (_, ids) = filled(xs) catch {
+	case Capacity:
+		return false
+	}
 	let mut s = NewSide[int, int](d)
 	let mut model = Map[ID[int], int]{}
 	if ids.Len() > 0 {
@@ -532,9 +588,18 @@ func NewPool[E]() Pool[E] { Pool[E]{items: []E{}} }
 // ListsDoNotOverlap: a later PutList changes no earlier list.
 law ListsDoNotOverlap(a []int, b []int, c []int) {
 	let mut p = NewPool[int]()
-	let ra = p.PutList(a)
-	let rb = p.PutList(b)
-	let rc = p.PutList(c)
+	let ra = p.PutList(a) catch {
+	case Capacity:
+		return false
+	}
+	let rb = p.PutList(b) catch {
+	case Capacity:
+		return false
+	}
+	let rc = p.PutList(c) catch {
+	case Capacity:
+		return false
+	}
 	slices.Equal(List(p, ra), a) && slices.Equal(List(p, rb), b) && slices.Equal(List(p, rc), c) && Items(p) == a.Len()+b.Len()+c.Len()
 }
 
@@ -545,13 +610,13 @@ func PoolWithCap[E](n int) Pool[E] { Pool[E]{items: slices.WithCapacity[E](n)} }
 // PutList appends xs as one list and returns its run. No earlier list
 // changes. The items go in one bulk append, and an empty list does no
 // work but give its run the pool's end.
-func PutList[E](p mut Pool[E], xs []E) Run[E] {
+func PutList[E](p mut Pool[E], xs []E) Run[E] fails Capacity {
 	let start = p.items.Len()
 	if xs.Len() == 0 {
 		return Run[E]{start: uint32(start), n: uint32(0)}
 	}
-	if start+xs.Len() >= int(limit) {
-		Unreachable(full)
+	if start >= int(limit) || xs.Len() >= int(limit)-start {
+		return Capacity
 	}
 	p.items = slices.AppendAll(p.items, xs)
 	Run[E]{start: uint32(start), n: uint32(xs.Len())}
@@ -561,9 +626,18 @@ func PutList[E](p mut Pool[E], xs []E) Run[E] {
 // so two empty runs put on either side of a list are different runs.
 law EmptyRunsKeepTheirPlace(xs []int) {
 	let mut p = NewPool[int]()
-	let before = p.PutList([]int{})
-	let _ = p.PutList(xs)
-	let after = p.PutList([]int{})
+	let before = p.PutList([]int{}) catch {
+	case Capacity:
+		return false
+	}
+	let _ = p.PutList(xs) catch {
+	case Capacity:
+		return false
+	}
+	let after = p.PutList([]int{}) catch {
+	case Capacity:
+		return false
+	}
 	RunLen(before) == 0 && RunLen(after) == 0 && (before == after) == (xs.Len() == 0)
 }
 
@@ -574,7 +648,10 @@ func List[E](p Pool[E], r Run[E]) []E { p.items[int(r.start) : int(r.start)+int(
 // ListRoundTrips: List reads the items PutList put.
 law ListRoundTrips(xs []int) {
 	let mut p = NewPool[int]()
-	let r = p.PutList(xs)
+	let r = p.PutList(xs) catch {
+	case Capacity:
+		return false
+	}
 	slices.Equal(List(p, r), xs) && RunLen(r) == xs.Len()
 }
 
@@ -639,11 +716,11 @@ func Cut[T](s mut Stack[T], m int) {
 // PutSince puts the rows pushed on s after mark m into p as one list and
 // cuts s to m: PutList(p, Since(s, m)), then Cut(s, m), with no copy
 // between.
-func PutSince[E](p mut Pool[E], s mut Stack[E], m int) Run[E] {
+func PutSince[E](p mut Pool[E], s mut Stack[E], m int) Run[E] fails Capacity {
 	if m < 0 || m > s.top {
 		Unreachable("dense: a mark above the stack's top")
 	}
-	let r = PutList(p, s.items[m:s.top])
+	let r = try PutList(p, s.items[m:s.top])
 	s.top = m
 	r
 }
@@ -671,7 +748,10 @@ law CutRestores(below []int, above []int, v int) {
 // that holds lists already.
 law PutSinceIsPutList(before []int, below []int, above []int) {
 	let mut p = NewPool[int]()
-	let _ = p.PutList(before)
+	let _ = p.PutList(before) catch {
+	case Capacity:
+		return false
+	}
 	let mut q = p
 	let mut s = NewStack[int]()
 	for x in below {
@@ -682,8 +762,14 @@ law PutSinceIsPutList(before []int, below []int, above []int) {
 		s.StackPush(x)
 	}
 	let mut t = s
-	let r = PutSince(&p, &s, m)
-	let rq = q.PutList(Since(t, m))
+	let r = PutSince(&p, &s, m) catch {
+	case Capacity:
+		return false
+	}
+	let rq = q.PutList(Since(t, m)) catch {
+	case Capacity:
+		return false
+	}
 	t.Cut(m)
 	r == rq && slices.Equal(List(p, r), above) && Items(p) == Items(q) && Depth(s) == Depth(t) && slices.Equal(Since(s, 0), Since(t, 0))
 }
@@ -706,15 +792,27 @@ law WithCapIsNew(xs []int, n int) {
 	let mut sb = StackWithCap[int](c)
 	let mut ok = Len(b) == 0 && Items(pb) == 0 && Depth(sb) == 0
 	for x in xs {
-		let ia = a.Put(x)
-		let ib = b.Put(x)
+		let ia = a.Put(x) catch {
+		case Capacity:
+			return false
+		}
+		let ib = b.Put(x) catch {
+		case Capacity:
+			return false
+		}
 		ca.Push(x)
 		cb.Push(x)
 		sa.StackPush(x)
 		sb.StackPush(x)
 		ok = ok && ia == ib && At(b, ib) == x && Of(cb, ib) == x
 	}
-	let ra = pa.PutList(xs)
-	let rb = pb.PutList(xs)
+	let ra = pa.PutList(xs) catch {
+	case Capacity:
+		return false
+	}
+	let rb = pb.PutList(xs) catch {
+	case Capacity:
+		return false
+	}
 	ok && Len(a) == Len(b) && slices.Equal(Rows(a), Rows(b)) && ra == rb && slices.Equal(List(pa, ra), List(pb, rb)) && Items(pa) == Items(pb) && slices.Equal(Since(sa, 0), Since(sb, 0))
 }

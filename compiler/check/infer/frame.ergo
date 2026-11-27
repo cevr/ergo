@@ -36,12 +36,22 @@ law FramesNest(picks []int) {
 	let mut s = store.New("p", []string{})
 	let mut f = NewFrame()
 	let outer = Begin(&f, []bool{false, true}, 5)
-	Bind(&f, outer, 0, store.TBasic(&s, 3))
-	let k = caseOf(&s, &f, picks)
-	let inner = Infer(&s, &f, NoUnions(), k.callee, []dense.ID[store.TKey]{}, k.args)
+	let b3 = store.TBasic(&s, 3) catch {
+	case dense.Capacity:
+		return false
+	}
+	Bind(&f, outer, 0, b3)
+	let k = caseOf(&s, &f, picks) catch {
+	case dense.Capacity:
+		return false
+	}
+	let inner = Infer(&s, &f, NoUnions(), k.callee, []dense.ID[store.TKey]{}, k.args) catch {
+	case dense.Capacity:
+		return false
+	}
 	let kept = match Binding(f, outer, 0) {
 	case option.Some[dense.ID[store.TKey]] as b:
-		b.Value == store.TBasic(&s, 3)
+		b.Value == b3
 	case option.None:
 		false
 	}
@@ -103,4 +113,4 @@ func slotOf(s store.Store, c Call, t dense.ID[store.TKey]) int {
 func free(f Frame, c Call, i int) bool { f.slots[c.at+i].bound == dense.NoID[store.TKey]() }
 
 // Param is the pool's parameter for c's parameter i.
-func Param(s mut store.Store, c Call, i int) dense.ID[store.TKey] { store.TParam(s, c.base+i) }
+func Param(s mut store.Store, c Call, i int) dense.ID[store.TKey] fails dense.Capacity { try store.TParam(s, c.base+i) }

@@ -846,9 +846,9 @@ func chain(n int) string {
 }
 
 // solveChain is the solved kinds of chain(n).
-func solveChain(n int) Kinds {
+func solveChain(n int) Kinds fails dense.Capacity {
 	let p = syntax.Parse(chain(n))
-	let s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let s = try bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
 	SolveKinds(s, []syntax.Parsed{p}, []Ext{})
 }
 
@@ -857,9 +857,16 @@ func solveChain(n int) Kinds {
 // a find without path compression is quadratic and does not), and every
 // parameter of the chain takes the error row's kind.
 law KindSolveWorkIsNearLinear(xs []int) {
+	kindSolveWorkIsNearLinearRun(xs) catch {
+	case dense.Capacity:
+		false
+	}
+}
+
+func kindSolveWorkIsNearLinearRun(xs []int) bool fails dense.Capacity {
 	let n = 8 + xs.Len()%24
-	let a = solveChain(n)
-	let b = solveChain(2 * n)
+	let a = try solveChain(n)
+	let b = try solveChain(2 * n)
 	let mut ok = b.Steps <= 2*a.Steps+2*n
 	for ks in b.Of {
 		ok = ok && ks.Len() == 1 && ks[0] == kindErrors
@@ -879,10 +886,10 @@ func funcs(n int) string {
 }
 
 // solveFuncsOf is the function kinds of funcs(n) and the solves set up.
-func solveFuncsOf(n int) ([]FuncKinds, int) {
+func solveFuncsOf(n int) ([]FuncKinds, int) fails dense.Capacity {
 	let p = syntax.Parse(funcs(n))
 	let files = []syntax.Parsed{p}
-	let s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let s = try bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
 	solveFuncs(s, files, []Ext{}, SolveKinds(s, files, []Ext{}))
 }
 
@@ -891,9 +898,16 @@ func solveFuncsOf(n int) ([]FuncKinds, int) {
 // function: quadratic setup), and every function's parameter is an error
 // row.
 law FuncKindSetupIsShared(xs []int) {
+	funcKindSetupIsSharedRun(xs) catch {
+	case dense.Capacity:
+		false
+	}
+}
+
+func funcKindSetupIsSharedRun(xs []int) bool fails dense.Capacity {
 	let n = 4 + xs.Len()%12
-	let (a, sa) = solveFuncsOf(n)
-	let (b, sb) = solveFuncsOf(2 * n)
+	let (a, sa) = try solveFuncsOf(n)
+	let (b, sb) = try solveFuncsOf(2 * n)
 	let mut ok = sa == 1 && sb == 1 && a.Len() == n && b.Len() == 2*n
 	for fk in b {
 		ok = ok && fk.Kinds.Len() == 1 && fk.Kinds[0] == kindErrors

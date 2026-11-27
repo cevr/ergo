@@ -50,7 +50,7 @@ func lastOf(path string) string { path[strings.LastIndex(path, "/")+1 : path.Len
 // Interface is the interface of the package whose store bind.Collect
 // built from files, its kinds solved; ext, foreign and deps are what its
 // declarations resolve against (Env).
-func Interface(s store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, foreign []Foreign, deps []Iface) Iface {
+func Interface(s store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, foreign []Foreign, deps []Iface) Iface fails dense.Capacity {
 	let mut pool = s
 	let table = WithAliases(foreign, s, deps)
 	let names = Names{Params: []string{}, Foreign: table, Pkg: lastOf(store.PathOf(s)), Deps: deps}
@@ -75,7 +75,7 @@ func Interface(s store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, for
 			case option.Some[AliasOf] as a:
 				alias = true
 				let env = NewEnv(s, files, a.Value.p, []string{}, kinds, ext, table, deps)
-				let t = named(&pool, env, HLocal{Decl: d, Name: name})
+				let t = try named(&pool, env, HLocal{Decl: d, Name: name})
 				print = Text(pool, names, t)
 				key = sortKey(pool, names, t)
 			case option.None:
@@ -89,11 +89,11 @@ func Interface(s store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, for
 	let mut claims = [][]store.ClaimLayout{}
 	if files.Len() > 0 {
 		let env = NewEnv(s, files, files[0], []string{}, kinds, ext, table, deps)
-		roles = Roles(&pool, env)
-		claims = LocalClaimLayouts(&pool, env, roles)
-		ImportFunctionClaims(&pool, deps, table)
+		roles = try Roles(&pool, env)
+		claims = try LocalClaimLayouts(&pool, env, roles)
+		try ImportFunctionClaims(&pool, deps, table)
 		if HasFunctionClaims(files) {
-			FunctionClaimFacts(&pool, env, roles, SolveFuncKinds(s, files, ext, kinds))
+			try FunctionClaimFacts(&pool, env, roles, SolveFuncKinds(s, files, ext, kinds))
 		}
 	}
 	Iface{Path: store.PathOf(s), Name: lastOf(store.PathOf(s)), Decls: ds, Types: pool, Roles: roles, Claims: claims, Foreign: table, Refs: RoleRefs(pool, deps, roles, claims)}

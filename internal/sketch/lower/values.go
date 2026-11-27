@@ -2476,9 +2476,9 @@ func (w *valueWalk) classify(vv *vvar, o *vocc) {
 			if (w.recvOf(p) == child || check.AppendSpreads(c.Func)) && !w.l.holdsValue(elemOf(t)) {
 				o.kind = occRead
 			}
-		case c.Kind == check.CallFunc && c.Func != nil && basicResult(w.typeOf(p)) && w.l.isPure(c.Func):
+		case c.Kind == check.CallFunc && c.Func != nil && basicResult(w.typeOf(p)) && w.l.pureNoErrorEscape(c.Func):
 			o.kind, o.call = occRead, p
-		case c.Kind == check.CallFunc && c.Func != nil && (w.l.isPure(c.Func) || pureStdBody(c.Func)) && (valueMutant == "share-blind" || !w.l.mayShare(w.typeOf(p), t)):
+		case c.Kind == check.CallFunc && c.Func != nil && (w.l.pureNoErrorEscape(c.Func) || pureStdBody(c.Func)) && (valueMutant == "share-blind" || !w.l.mayShare(w.typeOf(p), t)):
 			// A pure call keeps nothing of its argument past its result,
 			// and a result that reaches no Map or slice type the argument
 			// reaches shares none of it (V6: find(t, path) is a place).
@@ -2508,11 +2508,11 @@ func (w *valueWalk) classify(vv *vvar, o *vocc) {
 			// either: Go neither writes nor keeps it (S2-COPY: Write(b[:n])
 			// leaves b fresh for `buf = b`).
 			o.kind, o.call = occRead, p
-		case w.unkept(p, c, child) && !w.l.isPure(c.Func):
+		case w.unkept(p, c, child) && !w.l.pureNoErrorEscape(c.Func):
 			// The callee keeps nothing of it (keeps.go), unless it sees a
 			// write to the root during the call (decide, callWrites).
 			o.kind, o.call, o.unkept = occRead, p, true
-		case aliasLowering != "type" && c.Kind == check.CallFunc && c.Func != nil && w.l.isPure(c.Func):
+		case aliasLowering != "type" && c.Kind == check.CallFunc && c.Func != nil && w.l.pureNoErrorEscape(c.Func):
 			// The result-alias summary (alias.go): a result that does not
 			// depend on the argument keeps nothing of it; one that does
 			// keeps it only in the result, which is copied instead.
@@ -2701,6 +2701,24 @@ func (w *valueWalk) dotCall(x syntax.Node) *syntax.CallExpr {
 		return call
 	}
 	return nil
+}
+
+// pureNoErrorEscape reports a pure function, or an env-free fallible
+// function whose error row types carry no Map, slice or hidden parts.
+func (l *lowerer) pureNoErrorEscape(f *check.Func) bool {
+	if l.isPure(f) {
+		return true
+	}
+	if f == nil || f.Sig == nil || !l.isEnvFree(f) {
+		return false
+	}
+	for _, e := range rowElems(f.Sig.Errors) {
+		set := map[string]bool{}
+		if l.holdsValue(e) || hidesParts(e) || l.reaches(e, set, map[check.Type]bool{}) || len(set) > 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // basicResult reports a result that can keep no part of an argument: a

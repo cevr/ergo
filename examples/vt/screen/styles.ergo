@@ -18,7 +18,10 @@ func intern(t mut dense.Counted[vt.Style], st vt.Style) dense.Opt[vt.Style] {
 	if st == vt.Default {
 		return noStyle
 	}
-	dense.OptOf(t.Add(st))
+	dense.OptOf(t.Add(st) catch {
+	case dense.Capacity:
+		return noStyle
+	})
 }
 
 // retain counts one more holder of id.

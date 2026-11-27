@@ -61,26 +61,26 @@ func NewObjects() Objects {
 }
 
 // Add puts o in its kind's table and is its ref.
-func Add(t mut Objects, o Object) ObjRef {
+func Add(t mut Objects, o Object) ObjRef fails dense.Capacity {
 	match o {
 	case FuncObj as f:
-		refOf(kFunc, dense.Index(dense.Put(&t.funcs, f.Row)))
+		refOf(kFunc, dense.Index(try dense.Put(&t.funcs, f.Row)))
 	case VarObj as v:
-		refOf(kVar, dense.Index(dense.Put(&t.vars, v.Row)))
+		refOf(kVar, dense.Index(try dense.Put(&t.vars, v.Row)))
 	case TypeNameObj as n:
-		let id = dense.Put(&t.typeNames, n.Row)
+		let id = try dense.Put(&t.typeNames, n.Row)
 		t.typeIDs = t.typeIDs.Append(id)
 		refOf(kTypeName, dense.Index(id))
 	case ConstObj as c:
-		refOf(kConst, dense.Index(dense.Put(&t.consts, c.Row)))
+		refOf(kConst, dense.Index(try dense.Put(&t.consts, c.Row)))
 	case ContextObj as c:
-		refOf(kContext, dense.Index(dense.Put(&t.contexts, c.Row)))
+		refOf(kContext, dense.Index(try dense.Put(&t.contexts, c.Row)))
 	case LawObj as l:
-		refOf(kLaw, dense.Index(dense.Put(&t.laws, l.Row)))
+		refOf(kLaw, dense.Index(try dense.Put(&t.laws, l.Row)))
 	case TestObj as x:
-		refOf(kTest, dense.Index(dense.Put(&t.tests, x.Row)))
+		refOf(kTest, dense.Index(try dense.Put(&t.tests, x.Row)))
 	case PkgNameObj as p:
-		refOf(kPkgName, dense.Index(dense.Put(&t.pkgNames, p.Row)))
+		refOf(kPkgName, dense.Index(try dense.Put(&t.pkgNames, p.Row)))
 	}
 }
 
@@ -141,13 +141,27 @@ func object(n dense.ID[dense.Str], t dense.ID[TKey], x int) Object {
 // View reads back the object that was declared.
 law ObjectViewRoundTrips(xs []int) {
 	let mut s = New("a", []string{})
-	let t = Slice(&s.pool, Basic(&s.pool, 1))
+	let bt = Basic(&s.pool, 1) catch {
+	case dense.Capacity:
+		return false
+	}
+	let t = Slice(&s.pool, bt) catch {
+	case dense.Capacity:
+		return false
+	}
 	let mut ds = []dense.ID[Decl]{}
 	let mut os = []Object{}
 	for i, x in xs {
-		let n = Name(&s, "d\(i)")
+		let n = Name(&s, "d\(i)") catch {
+		case dense.Capacity:
+			return false
+		}
 		let o = object(n, t, x)
-		ds = ds.Append(Declare(&s, n, 0, i, o))
+		let d = Declare(&s, n, 0, i, o) catch {
+		case dense.Capacity:
+			return false
+		}
+		ds = ds.Append(d)
 		os = os.Append(o)
 	}
 	let mut ok = true

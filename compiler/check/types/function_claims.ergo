@@ -34,20 +34,20 @@ func HasFunctionClaims(files []syntax.Parsed) bool {
 
 // ImportFunctionClaims rebases the types only once and keeps the provider
 // members as references to their declarations in their original package.
-func ImportFunctionClaims(s mut store.Store, deps []Iface, foreign []Foreign) {
+func ImportFunctionClaims(s mut store.Store, deps []Iface, foreign []Foreign) fails dense.Capacity {
 	for dep in deps {
 		let source = dep.Types
 		let lookup = func(ref store.XRef) option.Option[DeclIdentity] { roleRef(dep.Refs, ref) }
 		for j in 0..store.FunctionClaimCount(source) {
 			let g = store.FunctionClaimAt(source, j)
 			if !namedInStore(source, g.Role) { continue }
-			let role = match Port(s, deps, foreign, source, dep.Path, lookup, dep.Foreign, g.Role) {
+			let role = match try Port(s, deps, foreign, source, dep.Path, lookup, dep.Foreign, g.Role) {
 			case option.Some{Value: t}:
 				t
 			case option.None:
 				continue
 			}
-			let recv = match Port(s, deps, foreign, source, dep.Path, lookup, dep.Foreign, g.Receiver) {
+			let recv = match try Port(s, deps, foreign, source, dep.Path, lookup, dep.Foreign, g.Receiver) {
 			case option.Some{Value: t}:
 				t
 			case option.None:
@@ -57,7 +57,7 @@ func ImportFunctionClaims(s mut store.Store, deps []Iface, foreign []Foreign) {
 			for group in g.Bounds {
 				let mut terms = []store.ClaimTerm{}
 				for term in group {
-					match Port(s, deps, foreign, source, dep.Path, lookup, dep.Foreign, term.Type) {
+					match try Port(s, deps, foreign, source, dep.Path, lookup, dep.Foreign, term.Type) {
 					case option.Some{Value: moved}:
 						terms = terms.Append(store.ClaimTerm{..term, Type: moved})
 					case option.None:
@@ -67,7 +67,7 @@ func ImportFunctionClaims(s mut store.Store, deps []Iface, foreign []Foreign) {
 			}
 			match Nominal(*s, role) {
 			case option.Some{Value: ref}:
-				store.AddFunctionClaim(s, ref, store.ClaimHead{..g, Role: role, Receiver: recv, Bounds: bounds})
+				try store.AddFunctionClaim(s, ref, store.ClaimHead{..g, Role: role, Receiver: recv, Bounds: bounds})
 			case option.None:
 			}
 		}
@@ -177,14 +177,14 @@ func claimProjection(s store.Store, e Env, h functionHead, role Role) string {
 	""
 }
 
-func sameFunctionGroup(s mut store.Store, a functionHead, b functionHead) bool {
-	let args = match store.ShapeBindings(s, a.claim, b.claim.Receiver) {
+func sameFunctionGroup(s mut store.Store, a functionHead, b functionHead) bool fails dense.Capacity {
+	let args = match try store.ShapeBindings(s, a.claim, b.claim.Receiver) {
 	case option.Some{Value: renamed}:
 		renamed
 	case option.None:
 		return false
 	}
-	let n = store.TSubst(s, a.claim.Role, args)
+	let n = try store.TSubst(s, a.claim.Role, args)
 	if n != b.claim.Role { return false }
 	let mut other = []int{}
 	for i, on in a.claim.Binds {
@@ -201,8 +201,8 @@ func sameFunctionGroup(s mut store.Store, a functionHead, b functionHead) bool {
 	count == other.Len()
 }
 
-func functionOverlap(s mut store.Store, a functionHead, b functionHead) bool {
-	store.ClaimIntersection(s, a.claim, b.claim)
+func functionOverlap(s mut store.Store, a functionHead, b functionHead) bool fails dense.Capacity {
+	try store.ClaimIntersection(s, a.claim, b.claim)
 }
 
 func overlapIssue(s store.Store, e Env, h functionHead, prev functionHead) ClaimIssue {
@@ -214,7 +214,7 @@ func overlapIssue(s store.Store, e Env, h functionHead, prev functionHead) Claim
 
 // FunctionClaimFacts collects checked heads after signatures and before
 // the bodies. A frozen interface carries the same receiver and slot facts.
-func FunctionClaimFacts(s mut store.Store, e Env, roles []Role, fns []FuncKinds) []ClaimIssue {
+func FunctionClaimFacts(s mut store.Store, e Env, roles []Role, fns []FuncKinds) []ClaimIssue fails dense.Capacity {
 	let mut out = []ClaimIssue{}
 	let mut groups = []functionGroup{}
 	for f in fns {
@@ -227,17 +227,17 @@ func FunctionClaimFacts(s mut store.Store, e Env, roles []Role, fns []FuncKinds)
 			continue
 		}
 		let env = Env{..e, p: p, params: f.Params}
-		let sig = Resolve(s, env, fd.Type)
-		let op = Resolve(s, env, at)
+		let sig = try Resolve(s, env, fd.Type)
+		let op = try Resolve(s, env, at)
 		let parts = store.OperandsOf(*s, sig)
-		let head = store.ClaimHead{Role: op, Receiver: if parts.Len() > 3 { parts[0] } else { store.TBasic(s, 0) }, Binds: []bool{}, Positions: []int{}, Bounds: [][]store.ClaimTerm{}, Members: []store.FunctionMember{}, ArrayLen: false}
+		let head = store.ClaimHead{Role: op, Receiver: if parts.Len() > 3 { parts[0] } else { try store.TBasic(s, 0) }, Binds: []bool{}, Positions: []int{}, Bounds: [][]store.ClaimTerm{}, Members: []store.FunctionMember{}, ArrayLen: false}
 		let mut h = functionHead{file: f.File, node: f.Decl, at: at, name: f.Name, params: Brackets(p, fd.TypeParams), sig: sig, fallible: WrittenFails(p, fd.Type), claim: head}
 		if parts.Len() <= 3 {
 			out = out.Append(localClaimIssue(h, "S108", "a function claim needs its receiver as the first parameter"))
 			continue
 		}
 		if store.KindOfType(*s, op) == store.KBasic && store.ArgOf(*s, op) == 0 { continue }
-		let role = match ReadRole(s, e.deps, e.foreign, roles, op) {
+		let role = match try ReadRole(s, e.deps, e.foreign, roles, op) {
 		case option.Some{Value: r}:
 			r
 		case option.None:
@@ -267,7 +267,7 @@ func FunctionClaimFacts(s mut store.Store, e Env, roles []Role, fns []FuncKinds)
 		}
 		let mut bounds = [][]store.ClaimTerm{}
 		for i, param in h.params {
-			bounds = bounds.Append(if binds[i] { functionClaimTerms(s, e, param.Cons) } else { []store.ClaimTerm{} })
+			bounds = bounds.Append(if binds[i] { try functionClaimTerms(s, e, param.Cons) } else { []store.ClaimTerm{} })
 		}
 		h.claim = store.ClaimHead{..head, Receiver: receiver, Binds: binds, Positions: positions, Bounds: bounds}
 		let member = match claimsMember(role, f.Name) {
@@ -282,7 +282,7 @@ func FunctionClaimFacts(s mut store.Store, e Env, roles []Role, fns []FuncKinds)
 			out = out.Append(localClaimIssue(h, "S106", why))
 			continue
 		}
-		let incompatible = functionMemberWhy(s, e, h, role, member)
+		let incompatible = try functionMemberWhy(s, e, h, role, member)
 		if incompatible != "" {
 			let n = claimNames(e, h)
 			out = out.Append(localClaimIssue(h, "S106", "\(Text(*s, n, receiver)) does not implement \(Text(*s, n, op)): \(incompatible)"))
@@ -290,7 +290,7 @@ func FunctionClaimFacts(s mut store.Store, e Env, roles []Role, fns []FuncKinds)
 		}
 		let mut merged = false
 		for i, g in groups {
-			if !sameFunctionGroup(s, g.head, h) { continue }
+			if !try sameFunctionGroup(s, g.head, h) { continue }
 			let mut duplicate = false
 			for previous in g.members {
 				if h.name == previous.name {
@@ -312,30 +312,30 @@ func FunctionClaimFacts(s mut store.Store, e Env, roles []Role, fns []FuncKinds)
 		for j in 0..i {
 			let prior = groups[j]
 			let old = prior.head
-			if functionOverlap(s, old, h) {
+			if try functionOverlap(s, old, h) {
 				out = out.Append(overlapIssue(*s, e, h, old))
 				overlap = true
 				break
 			}
-			if projectedOverlap(s, e, roles, prior, g) {
+			if try projectedOverlap(s, e, roles, prior, g) {
 				out = out.Append(overlapIssue(*s, e, h, old))
 				overlap = true
 				break
 			}
 		}
 		if overlap { continue }
-		out = out.Concat(publishFunctionGroup(s, e, roles, g, groups))
+		out = out.Concat(try publishFunctionGroup(s, e, roles, g, groups))
 	}
 	out
 }
 
-func projectedHeads(s mut store.Store, e Env, roles []Role, h functionHead) []functionHead {
+func projectedHeads(s mut store.Store, e Env, roles []Role, h functionHead) []functionHead fails dense.Capacity {
 	let mut out = []functionHead{h}
-	match ReadRole(s, e.deps, e.foreign, roles, h.claim.Role) {
+	match try ReadRole(s, e.deps, e.foreign, roles, h.claim.Role) {
 	case option.Some{Value: root}:
 		let args = store.OperandsOf(*s, h.claim.Role)
 		for inc in root.Includes {
-			let op = store.TSubst(s, inc, args)
+			let op = try store.TSubst(s, inc, args)
 			if namedInStore(*s, op) {
 				out = out.Append(functionHead{..h, claim: store.ClaimHead{..h.claim, Role: op}})
 			}
@@ -345,14 +345,14 @@ func projectedHeads(s mut store.Store, e Env, roles []Role, h functionHead) []fu
 	out
 }
 
-func projectedOverlap(s mut store.Store, e Env, roles []Role, a functionGroup, b functionGroup) bool {
-	let left = projectedHeads(s, e, roles, a.head)
-	let right = projectedHeads(s, e, roles, b.head)
+func projectedOverlap(s mut store.Store, e Env, roles []Role, a functionGroup, b functionGroup) bool fails dense.Capacity {
+	let left = try projectedHeads(s, e, roles, a.head)
+	let right = try projectedHeads(s, e, roles, b.head)
 	for i, old in left {
 		for j, next in right {
-			if i == 0 && j == 0 || !functionOverlap(s, old, next) { continue }
-			if !sameFunctionGroup(s, old, next) { return true }
-			match ReadRole(s, e.deps, e.foreign, roles, old.claim.Role) {
+			if i == 0 && j == 0 || !try functionOverlap(s, old, next) { continue }
+			if !try sameFunctionGroup(s, old, next) { return true }
+			match try ReadRole(s, e.deps, e.foreign, roles, old.claim.Role) {
 			case option.Some{Value: shared}:
 				for slot in shared.Members {
 					for x in a.members {
@@ -371,13 +371,13 @@ func projectedOverlap(s mut store.Store, e Env, roles []Role, a functionGroup, b
 
 // Read a finite set from its declaring interface body. A bound that
 // carries only operations has no finite set to intersect here.
-func functionClaimTerms(s mut store.Store, e Env, name string) []store.ClaimTerm {
+func functionClaimTerms(s mut store.Store, e Env, name string) []store.ClaimTerm fails dense.Capacity {
 	let mut terms = []store.ClaimTerm{}
 	if name == "ordered" || name == "number" {
 		for n in (if name == "ordered" { 2 } else { 3 })..17 {
-			terms = terms.Append(store.ClaimTerm{Type: store.TBasic(s, n), Under: true})
+			terms = terms.Append(store.ClaimTerm{Type: try store.TBasic(s, n), Under: true})
 		}
-		return if name == "ordered" { terms.Append(store.ClaimTerm{Type: store.TBasic(s, 19), Under: true}) } else { terms }
+		return if name == "ordered" { terms.Append(store.ClaimTerm{Type: try store.TBasic(s, 19), Under: true}) } else { terms }
 	}
 	let d = match store.Lookup(*s, name) {
 	case option.Some{Value: id}:
@@ -412,9 +412,9 @@ func functionClaimTerms(s mut store.Store, e Env, name string) []store.ClaimTerm
 		case syntax.TestDecl:
 			continue
 		case syntax.UnaryExpr as un:
-			store.ClaimTerm{Type: Resolve(s, env, un.X), Under: true}
+			store.ClaimTerm{Type: try Resolve(s, env, un.X), Under: true}
 		case _:
-			store.ClaimTerm{Type: Resolve(s, env, item), Under: false}
+			store.ClaimTerm{Type: try Resolve(s, env, item), Under: false}
 		}
 		if !isInvalid(*s, term.Type) { terms = terms.Append(term) }
 	}
@@ -452,7 +452,7 @@ func claimRowExtra(s store.Store, got dense.ID[store.TKey], want dense.ID[store.
 	extra
 }
 
-func functionMemberWhy(s mut store.Store, e Env, h functionHead, role Role, mem RoleMember) string {
+func functionMemberWhy(s mut store.Store, e Env, h functionHead, role Role, mem RoleMember) string fails dense.Capacity {
 	let n = claimNames(e, h)
 	let recv = Text(*s, n, h.claim.Receiver)
 	let mut args = store.OperandsOf(*s, h.claim.Role)
@@ -468,13 +468,13 @@ func functionMemberWhy(s mut store.Store, e Env, h functionHead, role Role, mem 
 		if param.Cons != mem.Own[i].Cons && !(param.Cons == "any" && mem.Own[i].Cons == "") && !(param.Cons == "" && mem.Own[i].Cons == "any") {
 			return "\(h.name) has incompatible type parameter \(param.Name)"
 		}
-		args = args.Append(store.TParam(s, j))
+		args = args.Append(try store.TParam(s, j))
 	}
 	let mut positions = []int{}
 	for i in mem.Positions {
 		if i >= 0 && i < h.claim.Positions.Len() { positions = positions.Append(h.claim.Positions[i]) }
 	}
-	let want = store.ReadFunctionSelf(s, mem.Sig, args, store.ClaimHead{..h.claim, Positions: positions})
+	let want = try store.ReadFunctionSelf(s, mem.Sig, args, store.ClaimHead{..h.claim, Positions: positions})
 	let g = store.OperandsOf(*s, h.sig)
 	let w = store.OperandsOf(*s, want)
 	if w.Len() < 3 { return "" }
@@ -504,11 +504,11 @@ func functionMemberWhy(s mut store.Store, e Env, h functionHead, role Role, mem 
 	""
 }
 
-func publishFunctionGroup(s mut store.Store, e Env, roles []Role, g functionGroup, groups []functionGroup) []ClaimIssue {
+func publishFunctionGroup(s mut store.Store, e Env, roles []Role, g functionGroup, groups []functionGroup) []ClaimIssue fails dense.Capacity {
 	let h = g.head
 	let op = h.claim.Role
 	let mut out = []ClaimIssue{}
-	let role = match ReadRole(s, e.deps, e.foreign, roles, op) {
+	let role = match try ReadRole(s, e.deps, e.foreign, roles, op) {
 	case option.Some{Value: role}:
 		role
 	case option.None:
@@ -518,12 +518,12 @@ func publishFunctionGroup(s mut store.Store, e Env, roles []Role, g functionGrou
 	let mut includes = []dense.ID[store.TKey]{}
 	let mut foreign = []store.ClaimHead{}
 	for inc in role.Includes {
-		let at = store.TSubst(s, inc, args)
+		let at = try store.TSubst(s, inc, args)
 		includes = includes.Append(at)
 		match Nominal(*s, at) {
 		case option.Some{Value: ref}:
 			if ref.Import == uint32(0) { continue }
-			match store.FunctionClaimBindings(s, at, ref, h.claim.Receiver) {
+			match try store.FunctionClaimBindings(s, at, ref, h.claim.Receiver) {
 			case option.Some{Value: binding}:
 				foreign = foreign.Append(binding)
 			case option.None:
@@ -539,8 +539,8 @@ func publishFunctionGroup(s mut store.Store, e Env, roles []Role, g functionGrou
 	let mut members = []store.FunctionMember{}
 	let mut names = []string{}
 	for m in role.Members {
-		let written = groupMember(s, e, roles, g, includes, groups, m.Name)
-		let inherited = importedFunctionMember(s, e, roles, foreign, m.Name)
+		let written = try groupMember(s, e, roles, g, includes, groups, m.Name)
+		let inherited = try importedFunctionMember(s, e, roles, foreign, m.Name)
 		match (written, inherited) {
 		case (option.Some, option.Some{Value: existing}):
 			let n = claimNames(e, h)
@@ -563,14 +563,14 @@ func publishFunctionGroup(s mut store.Store, e Env, roles []Role, g functionGrou
 	let mainArrayLen = sliceRecv && membersAllGoLen(e, members, store.PathOf(*s))
 	match Nominal(*s, op) {
 	case option.Some{Value: ref}:
-		store.AddFunctionClaim(s, ref, store.ClaimHead{..h.claim, Members: members, ArrayLen: mainArrayLen})
+		try store.AddFunctionClaim(s, ref, store.ClaimHead{..h.claim, Members: members, ArrayLen: mainArrayLen})
 	case option.None:
 	}
 	for at in includes {
 		match Nominal(*s, at) {
 		case option.Some{Value: ref}:
 			if ref.Import != uint32(0) { continue }
-			match ReadRole(s, e.deps, e.foreign, roles, at) {
+			match try ReadRole(s, e.deps, e.foreign, roles, at) {
 			case option.Some{Value: r}:
 				let mut selected = []store.FunctionMember{}
 				for slot in r.Members {
@@ -588,7 +588,7 @@ func publishFunctionGroup(s mut store.Store, e Env, roles []Role, g functionGrou
 					[]int{}
 				}
 				let incArrayLen = sliceRecv && membersAllGoLen(e, selected, store.PathOf(*s))
-				store.AddFunctionClaim(s, ref, store.ClaimHead{..h.claim, Role: at, Positions: positions, Members: selected, ArrayLen: incArrayLen})
+				try store.AddFunctionClaim(s, ref, store.ClaimHead{..h.claim, Role: at, Positions: positions, Members: selected, ArrayLen: incArrayLen})
 			case option.None:
 			}
 		case option.None:
@@ -597,9 +597,9 @@ func publishFunctionGroup(s mut store.Store, e Env, roles []Role, g functionGrou
 	out
 }
 
-func importedFunctionMember(s mut store.Store, e Env, roles []Role, claims []store.ClaimHead, name string) option.Option[store.FunctionMember] {
+func importedFunctionMember(s mut store.Store, e Env, roles []Role, claims []store.ClaimHead, name string) option.Option[store.FunctionMember] fails dense.Capacity {
 	for other in claims {
-		match ReadRole(s, e.deps, e.foreign, roles, other.Role) {
+		match try ReadRole(s, e.deps, e.foreign, roles, other.Role) {
 		case option.Some{Value: r}:
 			for j, slot in r.Members {
 				if slot.Name == name && j < other.Members.Len() {
@@ -612,22 +612,22 @@ func importedFunctionMember(s mut store.Store, e Env, roles []Role, claims []sto
 	option.None
 }
 
-func groupMember(s mut store.Store, e Env, roles []Role, g functionGroup, includes []dense.ID[store.TKey], groups []functionGroup, name string) option.Option[functionHead] {
+func groupMember(s mut store.Store, e Env, roles []Role, g functionGroup, includes []dense.ID[store.TKey], groups []functionGroup, name string) option.Option[functionHead] fails dense.Capacity {
 	for h in g.members {
 		if h.name == name { return option.Some{Value: h} }
 	}
 	for op in includes {
 		let shape = functionHead{..g.head, claim: store.ClaimHead{..g.head.claim, Role: op}}
 		for other in groups {
-			let mut matched = sameFunctionGroup(s, other.head, shape)
+			let mut matched = try sameFunctionGroup(s, other.head, shape)
 			if !matched {
-				match ReadRole(s, e.deps, e.foreign, roles, other.head.claim.Role) {
+				match try ReadRole(s, e.deps, e.foreign, roles, other.head.claim.Role) {
 				case option.Some{Value: otherRole}:
 					let otherArgs = store.OperandsOf(*s, other.head.claim.Role)
 					for inc in otherRole.Includes {
-						let at = store.TSubst(s, inc, otherArgs)
+						let at = try store.TSubst(s, inc, otherArgs)
 						let proj = functionHead{..other.head, claim: store.ClaimHead{..other.head.claim, Role: at}}
-						if sameFunctionGroup(s, proj, shape) {
+						if try sameFunctionGroup(s, proj, shape) {
 							matched = true
 							break
 						}

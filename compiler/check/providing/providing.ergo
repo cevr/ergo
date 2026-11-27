@@ -715,7 +715,7 @@ func builtHeld(s store.Store, k expr.Pkg, more []dense.ID[store.TKey]) bool {
 
 // clauses checks each implements clause of the package that names a
 // local operation type this pass reads.
-func clauses(s mut store.Store, k expr.Pkg, decls Map[string, typeDecl], order []string) []diag.Diag {
+func clauses(s mut store.Store, k expr.Pkg, decls Map[string, typeDecl], order []string) []diag.Diag fails dense.Capacity {
 	let mut out = []diag.Diag{}
 	for name in order {
 		let d = match decls.Get(name) {
@@ -742,7 +742,7 @@ func clauses(s mut store.Store, k expr.Pkg, decls Map[string, typeDecl], order [
 			case option.None:
 				continue
 			}
-			let op = match types.ReadRole(s, k.Ifaces, k.Foreign, k.Roles, t) {
+			let op = match try types.ReadRole(s, k.Ifaces, k.Foreign, k.Roles, t) {
 			case option.Some{Value: o}:
 				o
 			case option.None:
@@ -1234,7 +1234,7 @@ func refusedLets(out mut []dense.ID[store.PNode], k expr.Pkg, decls Map[string, 
 }
 
 // Check is the providing check's diagnostics of the package.
-func Check(s store.Store, k expr.Pkg) []diag.Diag {
+func Check(s store.Store, k expr.Pkg) []diag.Diag fails dense.Capacity {
 	let decls = typeDecls(s, k)
 	let mut order = []string{}
 	for p in k.Parsed {
@@ -1250,7 +1250,7 @@ func Check(s store.Store, k expr.Pkg) []diag.Diag {
 		}
 	}
 	let mut pool = s
-	let mut out = clauses(&pool, k, decls, order)
+	let mut out = try clauses(&pool, k, decls, order)
 	for issue in k.FunctionClaimIssues {
 		out = out.Append(at(k, issue.File, issue.At, issue.Code, issue.Message))
 	}
@@ -1267,17 +1267,24 @@ func Check(s store.Store, k expr.Pkg) []diag.Diag {
 // operation is accepted at the types named in its brackets, even when
 // their order differs from the claimant's parameter order.
 law MatchingProviderHasNoS106(reversed bool) {
+	matchingProviderNoS106(reversed) catch {
+	case dense.Capacity:
+		false
+	}
+}
+
+func matchingProviderNoS106(reversed bool) bool fails dense.Capacity {
 	let parsed = syntax.Parse(providerSource(reversed))
 	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: parsed}}
-	let ps = bind.BuildParents(files)
+	let ps = try bind.BuildParents(files)
 	// The providing check reads package signatures, not body uses.
-	let mut s = bind.Collect("p", files)
-	let u = bind.Join(&s, []bind.Body{})
-	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let mut s = try bind.Collect("p", files)
+	let u = try bind.Join(&s, []bind.Body{})
+	let k = try expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
 	if parsed.Failed || k.Claims.Len() != 1 || k.Fns.Len() != 2 {
 		return false
 	}
-	for g in Check(s, k) {
+	for g in try Check(s, k) {
 		if g.Code == "S106" {
 			return false
 		}

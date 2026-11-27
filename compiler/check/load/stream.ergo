@@ -4,6 +4,7 @@ import compiler/check/store
 import compiler/check/task
 import compiler/check/types
 import compiler/syntax
+import dense
 import option
 import slices
 
@@ -112,29 +113,29 @@ type Stepped { T Typed, A option.Option[Art] }
 // hold. A caller that steps the packages of a Plan wave by wave and keeps
 // each Art (when keep is true) to its Last wave holds what is still read,
 // not the run.
-func Step(u Unit, arts Map[string, option.Option[Art]], have0 []types.Iface, threads int, keep bool) Stepped {
-	let c = task.CheckOne(task.Package{Path: u.Path, Files: u.Files}, frozenOf(bind.Imports(u.Files), arts), threads)
+func Step(u Unit, arts Map[string, option.Option[Art]], have0 []types.Iface, threads int, keep bool) Stepped fails dense.Capacity {
+	let c = try task.CheckOne(task.Package{Path: u.Path, Files: u.Files}, frozenOf(bind.Imports(u.Files), arts), threads)
 	let mut bound = store.Of(c.Store)
 	store.SetPath(&bound, u.Tab.PkgPath)
 	let ifs = ifacesOf(store.ImportPaths(bound), arts, have0)
 	if !keep {
 		let mut s = bound
-		let k = expr.Load(&s, u.Files, c.Uses, c.Parents, u.Tab.Ext, u.Tab.Foreign, ifs, u.Tab.PkgName == "")
+		let k = try expr.Load(&s, u.Files, c.Uses, c.Parents, u.Tab.Ext, u.Tab.Foreign, ifs, u.Tab.PkgName == "")
 		let deps = depsOf(typingPaths(u.Path, store.ImportPaths(s)), arts)
 		let tk = expr.WithDeps(k, deps)
-		let t = expr.Check(&s, tk)
+		let t = try expr.Check(&s, tk)
 		return Stepped{T: Typed{S: s, K: tk, T: t}, A: option.None}
 	}
 	let mut at = bound
 	store.SetPath(&at, u.Path)
 	let mut s = bound
-	let k = expr.Load(&s, u.Files, c.Uses, c.Parents, u.Tab.Ext, u.Tab.Foreign, ifs, u.Tab.PkgName == "")
-	let iface = types.Interface(at, k.Parsed, k.Kinds, k.Ext, u.Tab.Foreign, ifs)
+	let k = try expr.Load(&s, u.Files, c.Uses, c.Parents, u.Tab.Ext, u.Tab.Foreign, ifs, u.Tab.PkgName == "")
+	let iface = try types.Interface(at, k.Parsed, k.Kinds, k.Ext, u.Tab.Foreign, ifs)
 	let dep = expr.Dep{Path: c.Path, S: s, K: expr.Exported(k)}
 	let deps = depsOf(typingPaths(u.Path, store.ImportPaths(s)), arts)
 	let mut ts = s
 	let tk = expr.WithDeps(k, deps)
-	let t = expr.Check(&ts, tk)
+	let t = try expr.Check(&ts, tk)
 	Stepped{T: Typed{S: ts, K: tk, T: t}, A: option.Some[Art]{Value: Art{Frozen: c.Store, Iface: iface, Dep: dep}}}
 }
 
@@ -424,9 +425,9 @@ func typedEqual(a Typed, b Typed, path string) bool {
 	true
 }
 
-func streamMatches(picks []int, n int) bool {
+func streamMatches(picks []int, n int) bool fails dense.Capacity {
 	let units = streamUnits(picks)
-	let prog = LoadAll(units, []types.Iface{}, 1)
+	let prog = try LoadAll(units, []types.Iface{}, 1)
 	if prog.Loaded.Len() != units.Len() {
 		return false
 	}
@@ -459,7 +460,7 @@ func streamMatches(picks []int, n int) bool {
 		for w, wave in plan.Waves {
 			let mut nextArts = []option.Option[Art]{}
 			for idx in wave {
-				let r = Step(units[idx], arts, []types.Iface{}, threads, plan.Last[idx] >= 0)
+				let r = try Step(units[idx], arts, []types.Iface{}, threads, plan.Last[idx] >= 0)
 				got[idx] = option.Some[Typed]{Value: r.T}
 				nextArts = nextArts.Append(r.A)
 			}
@@ -483,7 +484,7 @@ func streamMatches(picks []int, n int) bool {
 			if pos < 0 {
 				return false
 			}
-			let want = TypeAt(prog, pos)
+			let want = try TypeAt(prog, pos)
 			match got[i] {
 			case option.Some{Value: d}:
 				if !typedEqual(d, want, u.Path) {
@@ -501,5 +502,8 @@ func streamMatches(picks []int, n int) bool {
 // Last produces the same types and diagnostics as LoadAll + TypeAt,
 // independent of threads.
 law StreamMatchesLoadAll(picks []int, n int) {
-	streamMatches(picks, n)
+	streamMatches(picks, n) catch {
+	case dense.Capacity:
+		false
+	}
 }

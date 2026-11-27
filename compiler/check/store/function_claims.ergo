@@ -51,8 +51,8 @@ func FunctionClaimAt(s Store, at int) ClaimHead {
 	functionClaimOf(s.pool.functionClaims, s.pool.functionClaims.ids[at])
 }
 
-func HasFunctionClaimRole(s mut Store, ref XRef) bool {
-	let key = TInstance(s, ref, []dense.ID[TKey]{})
+func HasFunctionClaimRole(s mut Store, ref XRef) bool fails dense.Capacity {
+	let key = try TInstance(s, ref, []dense.ID[TKey]{})
 	dense.SideOf(s.pool.functionClaims.byRole, key).Len() != 0
 }
 
@@ -66,8 +66,8 @@ func functionClaimOf(cs FunctionClaims, id dense.ID[FunctionClaim]) ClaimHead {
 	}
 }
 
-func AddFunctionClaim(s mut Store, role XRef, g ClaimHead) {
-	let key = TInstance(s, role, []dense.ID[TKey]{})
+func AddFunctionClaim(s mut Store, role XRef, g ClaimHead) fails dense.Capacity {
+	let key = try TInstance(s, role, []dense.ID[TKey]{})
 	let old = dense.SideOf(s.pool.functionClaims.byRole, key)
 	for row in old {
 		let prior = functionClaimOf(s.pool.functionClaims, row)
@@ -76,7 +76,7 @@ func AddFunctionClaim(s mut Store, role XRef, g ClaimHead) {
 			return
 		}
 	}
-	let id = dense.Next(&s.pool.functionClaims.count)
+	let id = try dense.Next(&s.pool.functionClaims.count)
 	s.pool.functionClaims.ids = s.pool.functionClaims.ids.Append(id)
 	dense.Push(&s.pool.functionClaims.roles, g.Role)
 	dense.Push(&s.pool.functionClaims.receivers, g.Receiver)
@@ -109,14 +109,14 @@ func markClaimBinders(p Pool, t dense.ID[TKey], out mut []bool) {
 
 // ShapeBindings matches a receiver template against an actual type. The
 // result uses the declaration's indices, never the caller's name spelling.
-func ShapeBindings(s mut Store, g ClaimHead, receiver dense.ID[TKey]) option.Option[[]dense.ID[TKey]] {
+func ShapeBindings(s mut Store, g ClaimHead, receiver dense.ID[TKey]) option.Option[[]dense.ID[TKey]] fails dense.Capacity {
 	shapeBindings(&s.pool, g, receiver)
 }
 
 // ClaimMatch matches a receiver template against an actual type and checks
 // the receiver-bound type-set bounds.
-func ClaimMatch(s mut Store, g ClaimHead, receiver dense.ID[TKey]) option.Option[[]dense.ID[TKey]] {
-	match shapeBindings(&s.pool, g, receiver) {
+func ClaimMatch(s mut Store, g ClaimHead, receiver dense.ID[TKey]) option.Option[[]dense.ID[TKey]] fails dense.Capacity {
+	match try shapeBindings(&s.pool, g, receiver) {
 	case option.Some{Value: args}:
 		if claimBoundsFit(s.pool, g, args) { option.Some{Value: args} } else { option.None }
 	case option.None:
@@ -124,14 +124,14 @@ func ClaimMatch(s mut Store, g ClaimHead, receiver dense.ID[TKey]) option.Option
 	}
 }
 
-func shapeBindings(p mut Pool, g ClaimHead, receiver dense.ID[TKey]) option.Option[[]dense.ID[TKey]] {
+func shapeBindings(p mut Pool, g ClaimHead, receiver dense.ID[TKey]) option.Option[[]dense.ID[TKey]] fails dense.Capacity {
 	let actual = if g.ArrayLen && int(Key(*p, receiver).k) == tArray {
-		Slice(p, operandAt(*p, receiver, 0))
+		try Slice(p, operandAt(*p, receiver, 0))
 	} else {
 		receiver
 	}
 	let mut args = []dense.ID[TKey]{}
-	for i in 0..g.Binds.Len() { args = args.Append(Param(p, i)) }
+	for i in 0..g.Binds.Len() { args = args.Append(try Param(p, i)) }
 	let mut seen = []bool{}
 	for _ in g.Binds { seen = seen.Append(false) }
 	if shapeBind(*p, g.Receiver, actual, g.Binds, &args, &seen) {
@@ -163,16 +163,16 @@ func shapeBind(p Pool, shape dense.ID[TKey], actual dense.ID[TKey], binds []bool
 // ClaimIntersection solves equality of the two receiver and role shapes
 // together. Neither declaration's binders are rigid: []([T] etc.) on one
 // side can make a different part of the other side concrete.
-func ClaimIntersection(s mut Store, a ClaimHead, b ClaimHead) bool {
+func ClaimIntersection(s mut Store, a ClaimHead, b ClaimHead) bool fails dense.Capacity {
 	let mut bindings = []dense.ID[TKey]{}
 	let mut moved = []dense.ID[TKey]{}
 	for i in 0..a.Binds.Len()+b.Binds.Len() {
-		let t = TParam(s, i)
+		let t = try TParam(s, i)
 		bindings = bindings.Append(t)
 		if i >= a.Binds.Len() { moved = moved.Append(t) }
 	}
-	let recv = TSubst(s, b.Receiver, moved)
-	let role = TSubst(s, b.Role, moved)
+	let recv = try TSubst(s, b.Receiver, moved)
+	let role = try TSubst(s, b.Role, moved)
 	if !intersect(s.pool, a.Receiver, recv, &bindings) || !intersect(s.pool, a.Role, role, &bindings) {
 		return false
 	}
@@ -276,8 +276,8 @@ func intersect(p Pool, a dense.ID[TKey], b dense.ID[TKey], bindings mut []dense.
 
 // FunctionClaimBindings selects a claim by its full nominal contract and
 // receiver pattern. Reapplication uses the same row as provision checks.
-func FunctionClaimBindings(s mut Store, role dense.ID[TKey], ref XRef, receiver dense.ID[TKey]) option.Option[ClaimHead] {
-	match selectFunctionClaim(&s.pool, role, ref, receiver) {
+func FunctionClaimBindings(s mut Store, role dense.ID[TKey], ref XRef, receiver dense.ID[TKey]) option.Option[ClaimHead] fails dense.Capacity {
+	match try selectFunctionClaim(&s.pool, role, ref, receiver) {
 	case option.Some{Value: (g, _)}:
 		option.Some{Value: g}
 	case option.None:
@@ -285,14 +285,14 @@ func FunctionClaimBindings(s mut Store, role dense.ID[TKey], ref XRef, receiver 
 	}
 }
 
-func selectFunctionClaim(p mut Pool, role dense.ID[TKey], ref XRef, receiver dense.ID[TKey]) option.Option[(ClaimHead, []dense.ID[TKey])] {
-	let key = Instance(p, ref, []dense.ID[TKey]{})
+func selectFunctionClaim(p mut Pool, role dense.ID[TKey], ref XRef, receiver dense.ID[TKey]) option.Option[(ClaimHead, []dense.ID[TKey])] fails dense.Capacity {
+	let key = try Instance(p, ref, []dense.ID[TKey]{})
 	let mut selected option.Option[(ClaimHead, []dense.ID[TKey])] = option.None
 	for id in dense.SideOf(p.functionClaims.byRole, key) {
 		let g = functionClaimOf(p.functionClaims, id)
-		match shapeBindings(p, g, receiver) {
+		match try shapeBindings(p, g, receiver) {
 		case option.Some{Value: args}:
-			let read = Subst(p, g.Role, args)
+			let read = try Subst(p, g.Role, args)
 			if !sameClaimRole(*p, read, role) || !claimBoundsFit(*p, g, args) { continue }
 			match selected {
 			case option.Some{Value: (prior, _)}:
@@ -311,15 +311,15 @@ func sameClaimRole(p Pool, a dense.ID[TKey], b dense.ID[TKey]) bool {
 		OriginOf(p, a) == OriginOf(p, b) && slices.Equal(Operands(p, a), Operands(p, b))
 }
 
-func reapplyFunctionClaim(p mut Pool, recv dense.ID[TKey], op dense.ID[TKey], args []dense.ID[TKey]) option.Option[dense.ID[TKey]] {
+func reapplyFunctionClaim(p mut Pool, recv dense.ID[TKey], op dense.ID[TKey], args []dense.ID[TKey]) option.Option[dense.ID[TKey]] fails dense.Capacity {
 	if int(Key(*p, op).k) != tInstance { return option.None }
-	match selectFunctionClaim(p, op, OriginOf(*p, op), recv) {
+	match try selectFunctionClaim(p, op, OriginOf(*p, op), recv) {
 	case option.Some{Value: (g, slots)}:
 		if g.Positions.Len() != args.Len() { return option.None }
 		let mut to = slices.Clone(slots)
 		for i, at in g.Positions { to[at] = args[i] }
-		if !claimBoundsFit(*p, g, to) { return option.Some{Value: Basic(p, 0)} }
-		option.Some{Value: Subst(p, g.Receiver, to)}
+		if !claimBoundsFit(*p, g, to) { return option.Some{Value: try Basic(p, 0)} }
+		option.Some{Value: try Subst(p, g.Receiver, to)}
 	case option.None:
 		option.None
 	}
@@ -327,6 +327,6 @@ func reapplyFunctionClaim(p mut Pool, recv dense.ID[TKey], op dense.ID[TKey], ar
 
 // ReadFunctionSelf applies a signature to the receiver template, not to a
 // synthetic nominal type. Positions maps Self's arguments to its binders.
-func ReadFunctionSelf(s mut Store, t dense.ID[TKey], args []dense.ID[TKey], g ClaimHead) dense.ID[TKey] {
+func ReadFunctionSelf(s mut Store, t dense.ID[TKey], args []dense.ID[TKey], g ClaimHead) dense.ID[TKey] fails dense.Capacity {
 	substAt(&s.pool, t, args, dense.OptOf(g.Receiver), dense.NoID[TKey](), g.Positions, g.Binds)
 }

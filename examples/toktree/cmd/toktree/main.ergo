@@ -12,6 +12,7 @@
 // prints the same line. This binary is the only place that chooses the
 // providers: the host's files and standard output.
 
+import dense
 import fs
 import io
 import option
@@ -20,8 +21,8 @@ import toktree/token
 import toktree/tree
 
 // Summary is the line toktree prints for src.
-func Summary(src string) string {
-	let t = token.Scan(src)
+func Summary(src string) string fails dense.Capacity {
+	let t = try token.Scan(src)
 	let mut tokSum = uint32(0)
 	for i in 0..token.Len(t) {
 		match token.At(t, i) {
@@ -31,7 +32,7 @@ func Summary(src string) string {
 			break
 		}
 	}
-	let built = tree.Build(t)
+	let built = try tree.Build(t)
 	let tr = built.Tree
 	let mut nodeSum = uint32(0)
 	let mut groups = 0
@@ -64,7 +65,11 @@ func run(args []string) fails os.Exit needs fs.Files | io.Stdout {
 	case fs.Failed as e:
 		return os.Exit{Code: 1, Message: "toktree: cannot read \(file): \(e.Reason)"}
 	}
-	io.Stdout.Println(Summary(src))
+	let line = Summary(src) catch {
+	case dense.Capacity:
+		return os.Exit{Code: 1, Message: "toktree: input exceeds store capacity"}
+	}
+	io.Stdout.Println(line)
 }
 
 func main() fails os.Exit needs os.Ambient {

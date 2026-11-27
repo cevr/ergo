@@ -37,8 +37,15 @@ law PositionsKeepSourceBytes(seed uint32) {
 		return false
 	}
 	let mut c = dense.NewCount[ir.HandoffSpan]()
-	let _ = c.Next()
-	let second = ir.HandoffID(c.Next())
+	let _ = c.Next() catch {
+	case dense.Capacity:
+		return false
+	}
+	let n1 = c.Next() catch {
+	case dense.Capacity:
+		return false
+	}
+	let second = ir.HandoffID(n1)
 		SpanAt(p, second) == option.Some[Position]{Value: Position{Path: "main.ergo", Start: 40, End: 43, Line: 2, Column: 11}} &&
 		PositionOf(p, 3) == option.None
 }

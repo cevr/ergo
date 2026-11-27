@@ -16,7 +16,10 @@ func NewSparse[K]() Sparse[K] { Sparse[K]{members: []ID[K]{}, at: []uint32{}} }
 law SparseAgreesWithSet(seed int, count int) {
 	let n = (count%64 + 64) % 64
 	let mut x = (seed%2147483648 + 2147483648) % 2147483648
-	let (_, ids) = filled([]int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15})
+	let (_, ids) = filled([]int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}) catch {
+	case Capacity:
+		return false
+	}
 	let mut s = NewSparse[int]()
 	let mut model = Map[ID[int], bool]{}
 	for _ in 0..n {
@@ -53,11 +56,11 @@ law SparseAgreesWithSet(seed int, count int) {
 }
 
 // filled is a table after a Put of each of xs, and the ids Put returned.
-func filled(xs []int) (Table[int], []ID[int]) {
+func filled(xs []int) (Table[int], []ID[int]) fails Capacity {
 	let mut t = New[int]()
 	let mut ids = []ID[int]{}
 	for x in xs {
-		ids = ids.Append(t.Put(x))
+		ids = ids.Append(try t.Put(x))
 	}
 	(t, ids)
 }

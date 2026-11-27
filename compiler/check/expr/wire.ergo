@@ -35,15 +35,15 @@ func isBuiltin(k Pkg, t Typer, fun dense.ID[syntax.Node], word string) bool {
 }
 
 // decodeCall records the row of the call x, decode[T](r), T written tx.
-func decodeCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], tx dense.ID[syntax.Node]) {
-	let ty = types.Resolve(s, envOf(*s, k, *t), tx)
+func decodeCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], tx dense.ID[syntax.Node]) fails dense.Capacity {
+	let ty = try types.Resolve(s, envOf(*s, k, *t), tx)
 	if !valid(*s, ty) {
 		return
 	}
-	match prelude(s, k, "WireWrongKind") {
+	match try prelude(s, k, "WireWrongKind") {
 	case option.Some[dense.ID[store.TKey]] as kind:
 		let mut w = wireWalk{row: []dense.ID[store.TKey]{kind.Value}, seen: []dense.ID[store.TKey]{}, ok: true}
-		wireEach(s, k, *t, &w, ty)
+		try wireEach(s, k, *t, &w, ty)
 		if w.ok {
 			t.Decodes = t.Decodes.Append(DecodeRow{Call: pnode(k, t.file, x), Errs: w.row})
 		}
@@ -53,10 +53,10 @@ func decodeCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], 
 
 // prelude is the prelude's type named name, none when the package's
 // foreign types do not list it.
-func prelude(s mut store.Store, k Pkg, name string) option.Option[dense.ID[store.TKey]] {
+func prelude(s mut store.Store, k Pkg, name string) option.Option[dense.ID[store.TKey]] fails dense.Capacity {
 	for i, f in k.Foreign {
 		if f.Qual == "-" && f.Name == name {
-			return option.Some[dense.ID[store.TKey]]{Value: store.TForeign(s, i)}
+			return option.Some[dense.ID[store.TKey]]{Value: try store.TForeign(s, i)}
 		}
 	}
 	option.None
@@ -80,7 +80,7 @@ func add(w mut wireWalk, x option.Option[dense.ID[store.TKey]]) {
 
 // wireEach adds the row of ty's wire form and walks what it reaches, each
 // type once (wirecall.go wireEach and wireRow's visit).
-func wireEach(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.ID[store.TKey]) {
+func wireEach(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.ID[store.TKey]) fails dense.Capacity {
 	if !w.ok {
 		return
 	}
@@ -99,10 +99,10 @@ func wireEach(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.ID[sto
 		// element is walked (wireEach walks Map's Elem only).
 		let ops = store.OperandsOf(*s, ty)
 		if kind == store.KMap {
-			wireEach(s, k, t, w, ops[ops.Len()-1])
+			try wireEach(s, k, t, w, ops[ops.Len()-1])
 		} else {
 			for o in ops {
-				wireEach(s, k, t, w, o)
+				try wireEach(s, k, t, w, o)
 			}
 		}
 		return
@@ -119,7 +119,7 @@ func wireEach(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.ID[sto
 	}
 	for p in k.Parses {
 		if types.NameText(k.Parsed[p.File], p.Name) == name {
-			add(w, prelude(s, k, "Unsatisfied"))
+			add(w, try prelude(s, k, "Unsatisfied"))
 			return
 		}
 	}
@@ -132,7 +132,7 @@ func wireEach(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.ID[sto
 			for e in store.OperandsOf(*s, ops[ops.Len()-2]) {
 				add(w, option.Some[dense.ID[store.TKey]]{Value: e})
 			}
-			wireEach(s, k, t, w, p.Value.base)
+			try wireEach(s, k, t, w, p.Value.base)
 		case option.None:
 			// A ParseX or a Wire of another shape (or the append form):
 			// not read here.
@@ -147,23 +147,23 @@ func wireEach(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.ID[sto
 			return
 		}
 		if k.Recs[r].Fields.Len() > 0 {
-			add(w, prelude(s, k, "WireMissingField"))
+			add(w, try prelude(s, k, "WireMissingField"))
 		}
 		for f in k.Recs[r].Fields {
-			wireEach(s, k, t, w, f.T)
+			try wireEach(s, k, t, w, f.T)
 		}
 		return
 	}
-	let vs = types.Variants(s, envOf(*s, k, t), ty)
+	let vs = try types.Variants(s, envOf(*s, k, t), ty)
 	if vs.Len() == 0 {
 		// A defined type, a machine or another form: not read here.
 		w.ok = false
 		return
 	}
-	add(w, prelude(s, k, "WireMissingField"))
-	add(w, prelude(s, k, "WireUnknownTag"))
+	add(w, try prelude(s, k, "WireMissingField"))
+	add(w, try prelude(s, k, "WireUnknownTag"))
 	for v in vs {
-		wireEach(s, k, t, w, v)
+		try wireEach(s, k, t, w, v)
 	}
 }
 

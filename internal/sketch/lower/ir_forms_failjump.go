@@ -361,6 +361,9 @@ func (in *irInliner) failThrough(l []*irStmt, i int) ([]*irStmt, bool) {
 		return nil, false
 	}
 	j := i - 1
+	for j >= 0 && l[j].K == "discard" && !irNamesStmt(l[j], e) {
+		j--
+	}
 	endLabel := ""
 	if j >= 0 && l[j].K == "block" && l[j].Label != "" && len(l[j].Body) == 0 {
 		endLabel = l[j].Label

@@ -204,7 +204,15 @@
       "rule": "An optional child's 0 word is none, never row 0.",
       "killers": [
         "internal/sketch/syntax:TestDecodeAgreesWithView"
-      ]
+      ],
+      "regenerate": {
+        "dir": ".",
+        "argv": [
+          "go",
+          "run",
+          "./scripts/linked"
+        ]
+      }
     },
     {
       "name": "tree-row-gains-string",

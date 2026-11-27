@@ -130,7 +130,7 @@ func isGoLenFn(k Pkg, f Fn) bool {
 	}
 }
 
-func coreClaimMethod(s mut store.Store, k Pkg, t mut Typer, base dense.ID[store.TKey], name string) option.Option[Fn] {
+func coreClaimMethod(s mut store.Store, k Pkg, t mut Typer, base dense.ID[store.TKey], name string) option.Option[Fn] fails dense.Capacity {
 	let bk = store.KindOfType(*s, base)
 	if bk != store.KSlice && bk != store.KMap && bk != store.KArray && bk != store.KBasic {
 		return option.None
@@ -149,7 +149,7 @@ func coreClaimMethod(s mut store.Store, k Pkg, t mut Typer, base dense.ID[store.
 		let f = d.K.Fns[i]
 		let ops = store.OperandsOf(d.S, f.Sig)
 		if ops.Len() > 3 && isClaimFn(d.K, f) {
-			match port(s, k, d, f.Sig) {
+			match try port(s, k, d, f.Sig) {
 			case option.Some{Value: sig}:
 				let pBase = receiverBase(*s, store.OperandsOf(*s, sig)[0])
 				let arrayLen = bk == store.KArray && store.KindOfType(*s, pBase) == store.KSlice && isGoLenFn(d.K, f)
@@ -169,11 +169,11 @@ func coreClaimMethod(s mut store.Store, k Pkg, t mut Typer, base dense.ID[store.
 // methodOf is the function name on the type of the receiver xt, with its
 // signature in s's pool; none when the package that declares the type
 // declares no such function, or its signature does not port.
-func methodOf(s mut store.Store, k Pkg, t mut Typer, xt dense.ID[store.TKey], name string) option.Option[Fn] {
+func methodOf(s mut store.Store, k Pkg, t mut Typer, xt dense.ID[store.TKey], name string) option.Option[Fn] fails dense.Capacity {
 	let base = receiverBase(*s, xt)
 	let owner = ownerOf(*s, k, base)
 	if owner == -2 {
-		return coreClaimMethod(s, k, t, base, name)
+		return try coreClaimMethod(s, k, t, base, name)
 	}
 	// A slice, Map, string or rune receiver reaches only the language's
 	// operations: the prelude's, or the package's own when it is the
@@ -200,7 +200,7 @@ func methodOf(s mut store.Store, k Pkg, t mut Typer, xt dense.ID[store.TKey], na
 		let f = d.K.Fns[i]
 		let ops = store.OperandsOf(d.S, f.Sig)
 		if ops.Len() > 3 && (!unnamed || operation(d.K.Files, f)) {
-			match port(s, k, d, f.Sig) {
+			match try port(s, k, d, f.Sig) {
 			case option.Some{Value: sig}:
 				if sameHead(*s, receiverBase(*s, store.OperandsOf(*s, sig)[0]), base) {
 					let mut out = f
@@ -213,7 +213,7 @@ func methodOf(s mut store.Store, k Pkg, t mut Typer, xt dense.ID[store.TKey], na
 		i = d.K.sameName[i]
 	}
 	if unnamed {
-		return coreClaimMethod(s, k, t, base, name)
+		return try coreClaimMethod(s, k, t, base, name)
 	}
 	option.None
 }
@@ -222,7 +222,7 @@ func methodOf(s mut store.Store, k Pkg, t mut Typer, xt dense.ID[store.TKey], na
 // when it names an operation type of the package: a capability the
 // function needs, used as the value its operations are called on
 // (Console.Println(s)).
-func opTypeAt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], at dense.ID[store.PNode]) option.Option[dense.ID[store.TKey]] {
+func opTypeAt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], at dense.ID[store.PNode]) option.Option[dense.ID[store.TKey]] fails dense.Capacity {
 	let text = types.NameText(k.Parsed[t.file], x)
 	let r = recOf(*s, k, text)
 	if r < 0 || !k.Recs[r].Op {
@@ -232,7 +232,7 @@ func opTypeAt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], at
 	case option.Some{Value: d}:
 		let decl = store.DeclOf(*s, d)
 		let here = bind.PNodeOf(k.Ps, int(decl.File), syntax.NodeAt(k.Parsed[int(decl.File)].Tree, int(decl.Node)))
-		if here == at { some(store.TNamed(s, d)) } else { option.None }
+		if here == at { some(try store.TNamed(s, d)) } else { option.None }
 	case option.None:
 		option.None
 	}
@@ -240,20 +240,20 @@ func opTypeAt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], at
 
 // opReceiver is the type of x when x names an operation type, of the
 // package or of an import.
-func opReceiver(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+func opReceiver(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] fails dense.Capacity {
 	let tr = k.Parsed[t.file].Tree
 	match syntax.ViewOf(tr, x) {
 	case syntax.SelectorExpr as se:
-		importedOp(s, k, t, se.Sel)
+		try importedOp(s, k, t, se.Sel)
 	case _:
 		if syntax.KindOf(tr, x) != syntax.KIdent {
 			return option.None
 		}
 		match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, x)) {
 		case bind.Declared as d:
-			if isSome(dense.Unpack(dense.Of(t.defs, d.At))) { option.None } else { opTypeAt(s, k, t, x, d.At) }
+			if isSome(dense.Unpack(dense.Of(t.defs, d.At))) { option.None } else { try opTypeAt(s, k, t, x, d.At) }
 		case bind.Outside:
-			preludeOp(s, k, t, x)
+			try preludeOp(s, k, t, x)
 		case _:
 			option.None
 		}
@@ -270,7 +270,7 @@ func bare(s store.Store, k Pkg, name string) bool {
 
 // bareRecord is the type of the name x, declared at the package node at,
 // when it names a record of the package with no fields: the record.
-func bareRecord(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], at dense.ID[store.PNode]) option.Option[dense.ID[store.TKey]] {
+func bareRecord(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], at dense.ID[store.PNode]) option.Option[dense.ID[store.TKey]] fails dense.Capacity {
 	let text = types.NameText(k.Parsed[t.file], x)
 	if !bare(*s, k, text) {
 		return option.None
@@ -282,7 +282,7 @@ func bareRecord(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], 
 			return option.None
 		}
 		let here = bind.PNodeOf(k.Ps, int(decl.File), syntax.NodeAt(k.Parsed[int(decl.File)].Tree, int(decl.Node)))
-		if here == at { some(store.TNamed(s, d.Value)) } else { option.None }
+		if here == at { some(try store.TNamed(s, d.Value)) } else { option.None }
 	case option.None:
 		option.None
 	}
@@ -290,19 +290,19 @@ func bareRecord(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], 
 
 // namesBare is whether x is a name, or an import's selector, of a record
 // with no fields.
-func namesBare(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) bool {
+func namesBare(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) bool fails dense.Capacity {
 	let tr = tree(k, t.file)
 	let y = unparen(tr, x)
 	match syntax.ViewOf(tr, y) {
 	case syntax.Name:
 		match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, y)) {
 		case bind.Declared as d:
-			isSome(bareRecord(s, k, t, y, d.At))
+			isSome(try bareRecord(s, k, t, y, d.At))
 		case _:
 			false
 		}
 	case syntax.SelectorExpr as se:
-		isSome(importedBare(s, k, t, se.Sel))
+		isSome(try importedBare(s, k, t, se.Sel))
 	case _:
 		false
 	}
@@ -311,7 +311,7 @@ func namesBare(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) b
 // importedBare is the type of the selector name sel when it names a
 // record of an import with no fields (ast.IntT): the importer's
 // reference into the import's interface.
-func importedBare(s mut store.Store, k Pkg, t mut Typer, sel dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+func importedBare(s mut store.Store, k Pkg, t mut Typer, sel dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] fails dense.Capacity {
 	if k.Deps.Len() == 0 {
 		return option.None
 	}
@@ -332,7 +332,7 @@ func importedBare(s mut store.Store, k Pkg, t mut Typer, sel dense.ID[syntax.Nod
 		if store.KindName(int(decl.Kind)) != "type" || !bare(d.S, d.K, text) {
 			return option.None
 		}
-		imported(s, k, d.Path, text, []dense.ID[store.TKey]{})
+		try imported(s, k, d.Path, text, []dense.ID[store.TKey]{})
 	case _:
 		option.None
 	}
@@ -340,14 +340,14 @@ func importedBare(s mut store.Store, k Pkg, t mut Typer, sel dense.ID[syntax.Nod
 
 // preludeBare is the type of the name x when it names a record of the
 // prelude with no fields (None): the foreign type of the name.
-func preludeBare(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+func preludeBare(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] fails dense.Capacity {
 	let text = types.NameText(k.Parsed[t.file], x)
 	for path in []string{"prelude", "option"} {
 		let di = depOf(k, path)
 		if di >= 0 && bare(k.Deps[di].S, k.Deps[di].K, text) {
 			let f = foreignAt(k, path, text)
 			if f >= 0 {
-				return some(store.TForeign(s, f))
+				return some(try store.TForeign(s, f))
 			}
 		}
 	}
@@ -356,7 +356,7 @@ func preludeBare(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node])
 
 // preludeOp is the type of the name x when it names an operation type of
 // the prelude (Random): the foreign type of the name.
-func preludeOp(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+func preludeOp(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] fails dense.Capacity {
 	let di = depOf(k, "prelude")
 	if di < 0 {
 		return option.None
@@ -367,13 +367,13 @@ func preludeOp(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) o
 		return option.None
 	}
 	let f = foreignAt(k, "prelude", text)
-	if f >= 0 { some(store.TForeign(s, f)) } else { option.None }
+	if f >= 0 { some(try store.TForeign(s, f)) } else { option.None }
 }
 
 // importedOp is the type of the selector name sel when it names an
 // operation type of an import (io.Stdout): the importer's reference into
 // the import's interface.
-func importedOp(s mut store.Store, k Pkg, t mut Typer, sel dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+func importedOp(s mut store.Store, k Pkg, t mut Typer, sel dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] fails dense.Capacity {
 	if k.Deps.Len() == 0 {
 		return option.None
 	}
@@ -396,7 +396,7 @@ func importedOp(s mut store.Store, k Pkg, t mut Typer, sel dense.ID[syntax.Node]
 		}
 		match types.ImportRef(*s, k.Ifaces, d.Path, text) {
 		case option.Some[store.XRef] as ref:
-			some(store.TInstance(s, ref.Value, []dense.ID[store.TKey]{}))
+			some(try store.TInstance(s, ref.Value, []dense.ID[store.TKey]{}))
 		case option.None:
 			option.None
 		}
@@ -418,8 +418,8 @@ func fnNamed(s store.Store, k Pkg, name string) int {
 
 // withoutFirst is the signature sig without its first parameter: the type
 // of a selector that calls a function on a type.
-func withoutFirst(s mut store.Store, sig dense.ID[store.TKey]) dense.ID[store.TKey] {
+func withoutFirst(s mut store.Store, sig dense.ID[store.TKey]) dense.ID[store.TKey] fails dense.Capacity {
 	let ops = store.OperandsOf(*s, sig)
 	let n = ops.Len()
-	store.TSig(s, ops[1:n-3], ops[n-3], ops[n-2], ops[n-1])
+	try store.TSig(s, ops[1:n-3], ops[n-3], ops[n-2], ops[n-1])
 }

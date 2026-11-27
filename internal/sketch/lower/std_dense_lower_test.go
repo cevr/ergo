@@ -13,10 +13,10 @@ import (
 // table for the growth guard.
 const denseUseSource = `import dense
 
-func grow(n int) dense.Table[int] {
+func grow(n int) dense.Table[int] fails dense.Capacity {
 	let mut t = dense.New[int]()
 	for i in 0..n {
-		let _ = t.Put(i)
+		let _ = try t.Put(i)
 	}
 	t
 }
@@ -33,12 +33,12 @@ func main() {}
 `
 
 // denseFlatCallees are the only callees a promised dense operation's
-// lowered body may name: conversions, len, the prelude's Append (Go's
-// append), the defect of a full store, and ergo.Let, the identity that
-// reads a let lowered as a Go constant (decls.go, letRead), which gc
+// lowered body may name: conversions, len, new (the generic zero result on
+// failure), the prelude's Append (Go's append), and ergo.Let, the identity
+// that reads a let lowered as a Go constant (decls.go, letRead), which gc
 // inlines. Any other call (a dictionary
 // call, a Map read, a helper the body reaches through) breaks the promise.
-var denseFlatCallees = map[string]bool{"int": true, "uint32": true, "len": true, "cap": true, "append": true, "Append": true, "panic": true, "ergo.UnreachableAt": true, "ergo.Let": true}
+var denseFlatCallees = map[string]bool{"int": true, "uint32": true, "len": true, "cap": true, "append": true, "Append": true, "new": true, "ergo.Let": true}
 
 // denseFlatOnce is the call Put makes once for a table of rows of no size
 // (Dense stores 4, SL2b): it takes room for every id.
@@ -130,18 +130,18 @@ extern go cap func room[T](xs []T) int
 
 type tag {}
 
-func roomAfter(n int) int {
+func roomAfter(n int) int fails dense.Capacity {
 	let mut t = dense.New[tag]()
 	for _ in 0..n {
-		let _ = t.Put(tag)
+		let _ = try t.Put(tag)
 	}
 	room(dense.Rows(t))
 }
 
-func intRoomAfter(n int) int {
+func intRoomAfter(n int) int fails dense.Capacity {
 	let mut t = dense.New[int]()
 	for i in 0..n {
-		let _ = t.Put(i)
+		let _ = try t.Put(i)
 	}
 	room(dense.Rows(t))
 }
@@ -208,11 +208,11 @@ func TestDensePutGrowsLinearly(t *testing.T) {
 // denseStringsSource interns n words twice each in a dense.Strings.
 const denseStringsSource = `import dense
 
-func words(n int) dense.Strings {
+func words(n int) dense.Strings fails dense.Capacity {
 	let mut s = dense.NewStrings()
 	for _ in 0..2 {
 		for i in 0..n {
-			let _ = s.InternText("w\(i)")
+			let _ = try s.InternText("w\(i)")
 		}
 	}
 	s

@@ -47,7 +47,10 @@ func shapeWithin(st fnb, t dense.ID[store.TKey], trail shapeTrail) string {
 	}
 	match importedShapeOf(st, t, trail.deps) {
 	case option.Some{Value: imported}:
-		let (owner, named) = importedOwner(st, imported)
+		let (owner, named) = importedOwner(st, imported) catch {
+		case dense.Capacity:
+			return ""
+		}
 		match importedRecord(owner, named) {
 		case option.Some{Value: rec}:
 			return recordShape(owner, named, rec.fields, rec.typ, trail)
@@ -95,7 +98,10 @@ func shapeIssue(st fnb, t dense.ID[store.TKey], trail shapeTrail) string {
 	}
 	match importedShapeOf(st, t, trail.deps) {
 	case option.Some{Value: src}:
-		let (owner, named) = importedOwner(st, src)
+		let (owner, named) = importedOwner(st, src) catch {
+		case dense.Capacity:
+			return "dense capacity"
+		}
 		match importedRecord(owner, named) {
 		case option.Some{Value: rec}:
 			return fieldShapeIssue(owner, rec.fields, next)
@@ -110,7 +116,11 @@ func shapeIssue(st fnb, t dense.ID[store.TKey], trail shapeTrail) string {
 			return fieldShapeIssue(st, st.k.Recs[r].Fields, next)
 		}
 		let mut s = st.s
-		if infer.VariantsOf(&s, st.k.Unions, t).Len() > 0 {
+		let vs = infer.VariantsOf(&s, st.k.Unions, t) catch {
+		case dense.Capacity:
+			return "dense capacity"
+		}
+		if vs.Len() > 0 {
 			return "UNION: no admitted named union descriptor"
 		}
 	}

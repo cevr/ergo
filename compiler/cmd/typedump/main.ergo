@@ -54,7 +54,7 @@ func read(path string) string fails os.Exit needs fs.Files {
 }
 
 // fieldLines appends "REC.FIELD TYPE" for each written field of list l.
-func fieldLines(s mut store.Store, env types.Env, names types.Names, p syntax.Parsed, rec string, l dense.ID[syntax.Node], out mut []string) {
+func fieldLines(s mut store.Store, env types.Env, names types.Names, p syntax.Parsed, rec string, l dense.ID[syntax.Node], out mut []string) fails dense.Capacity {
 	match syntax.ViewOf(p.Tree, l) {
 	case syntax.FieldList as fl:
 		for i in 0..syntax.Len(fl.List) {
@@ -65,7 +65,7 @@ func fieldLines(s mut store.Store, env types.Env, names types.Names, p syntax.Pa
 				}
 				match dense.Unpack(fd.Type) {
 				case option.Some{Value: t}:
-					let ty = types.Resolve(s, env, t)
+					let ty = try types.Resolve(s, env, t)
 					let text = types.Text(*s, names, ty)
 					for j in 0..syntax.Len(fd.Names) {
 						*out = (*out).Append("\(rec).\(types.NameText(p, syntax.Item(p.Tree, fd.Names, j))) \(text)")
@@ -144,8 +144,14 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 	let paths = args[2:args.Len()]
 	let m = if paths.Len() > 0 { load.ModuleOf(load.Dir(paths[0])) } else { option.None }
 	let pkgs = load.Imported(bind.Imports(files), []string{pkgPath}, m, std)
-	let done = load.Interfaces(pkgs, ext, foreign, []types.Iface{})
-	let mut s = bind.Collect(pkgPath, files)
+	let done = load.Interfaces(pkgs, ext, foreign, []types.Iface{}) catch {
+	case dense.Capacity:
+		return os.Exit{Code: 1, Message: "typedump: dense capacity"}
+	}
+	let mut s = bind.Collect(pkgPath, files) catch {
+	case dense.Capacity:
+		return os.Exit{Code: 1, Message: "typedump: dense capacity"}
+	}
 	let deps = load.Deps(s, done)
 	let ext2 = load.Join(ext, types.ExtOf(s, deps))
 	let table = types.WithAliases(foreign, s, deps)
@@ -161,7 +167,11 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 		}
 		let fks = types.SolveFuncKinds(s, parsed, ext2, kinds)
 		// "cycle LINE:COL INST ARG": an instantiation cycle (S108).
-		for cy in types.Cycles(s, parsed, kinds, fks, ext2, table, deps) {
+		let cycles = types.Cycles(s, parsed, kinds, fks, ext2, table, deps) catch {
+		case dense.Capacity:
+			return os.Exit{Code: 1, Message: "typedump: dense capacity"}
+		}
+		for cy in cycles {
 			let pos = syntax.PositionOf(syntax.LinesOf(srcs[cy.File]), cy.Offset)
 			out = out.Append("cycle \(pos.Line):\(pos.Column) \(cy.Inst) \(cy.Arg)")
 		}
@@ -190,7 +200,10 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 			let env = types.NewEnv(s, parsed, p, r.Params, kinds, ext2, table, deps)
 			let names = types.Names{Params: r.Params, Foreign: table, Pkg: pkgName, Deps: deps}
 			out = out.Append("\(r.Name) [\(strings.Join(r.Params, ","))]")
-			fieldLines(&s, env, names, p, r.Name, r.Fields, &out)
+			fieldLines(&s, env, names, p, r.Name, r.Fields, &out) catch {
+			case dense.Capacity:
+				return os.Exit{Code: 1, Message: "typedump: dense capacity"}
+			}
 		}
 	}
 	for p in parsed {
@@ -201,7 +214,10 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 			let env = types.NewEnv(s, parsed, p, d.Params, kinds, ext2, table, deps)
 			let names = types.Names{Params: d.Params, Foreign: table, Pkg: pkgName, Deps: deps}
 			// Resolve first: it adds to the pool Text reads.
-			let t = types.Resolve(&s, env, d.Base)
+			let t = types.Resolve(&s, env, d.Base) catch {
+			case dense.Capacity:
+				return os.Exit{Code: 1, Message: "typedump: dense capacity"}
+			}
 			out = out.Append("def \(d.Name) \(types.Text(s, names, t))")
 		}
 	}
@@ -212,7 +228,10 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 		for r in types.Refined(p) {
 			let env = types.NewEnv(s, parsed, p, []string{}, kinds, ext2, table, deps)
 			let names = types.Names{Params: []string{}, Foreign: table, Pkg: pkgName, Deps: deps}
-			let t = types.RefinedParse(&s, env, r.Base, r.Name)
+			let t = types.RefinedParse(&s, env, r.Base, r.Name) catch {
+			case dense.Capacity:
+				return os.Exit{Code: 1, Message: "typedump: dense capacity"}
+			}
 			out = out.Append("func \(r.Parse) \(types.Text(s, names, t))")
 		}
 	}
@@ -228,7 +247,10 @@ func run(args0 []string) fails os.Exit needs fs.Files | io.Stdout {
 				out = out.Append("func \(f.Name) ?")
 				continue
 			}
-			let t = types.Resolve(&s, env, fd.Type)
+			let t = types.Resolve(&s, env, fd.Type) catch {
+			case dense.Capacity:
+				return os.Exit{Code: 1, Message: "typedump: dense capacity"}
+			}
 			out = out.Append("func \(f.Name) \(types.Text(s, names, t))")
 		case _:
 		}

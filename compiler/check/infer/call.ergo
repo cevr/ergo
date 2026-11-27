@@ -32,20 +32,24 @@ type Callee { Params []dense.ID[store.TKey], Rows []bool, Base int }
 // not match, an unknown argument, two literals with different defaults
 // for one parameter, or a type parameter nothing binds. The frame is
 // begun on f and cut before Infer returns.
-func Infer(s mut store.Store, f mut Frame, u Unions, callee Callee, explicit []dense.ID[store.TKey], args []Arg) option.Option[[]dense.ID[store.TKey]] {
-	let (got, _) = InferAt(s, f, u, callee, explicit, args)
+func Infer(s mut store.Store, f mut Frame, u Unions, callee Callee, explicit []dense.ID[store.TKey], args []Arg) option.Option[[]dense.ID[store.TKey]] fails dense.Capacity {
+	let (got, _) = try InferAt(s, f, u, callee, explicit, args)
 	got
 }
 
 // InferAt also returns the first unbound slot when argument matching
 // succeeded but could not bind all the type parameters; -1 otherwise.
-func InferAt(s mut store.Store, f mut Frame, u Unions, callee Callee, explicit []dense.ID[store.TKey], args []Arg) (option.Option[[]dense.ID[store.TKey]], int) {
+func InferAt(s mut store.Store, f mut Frame, u Unions, callee Callee, explicit []dense.ID[store.TKey], args []Arg) (option.Option[[]dense.ID[store.TKey]], int) fails dense.Capacity {
 	if args.Len() != callee.Params.Len() || explicit.Len() > callee.Rows.Len() {
 		return (option.None, -1)
 	}
 	let c = Begin(f, callee.Rows, callee.Base)
 	let mut unbound = -1
-	let out = inferIn(s, f, u, c, callee, explicit, args, &unbound)
+	let out = inferIn(s, f, u, c, callee, explicit, args, &unbound) catch {
+	case dense.Capacity as e:
+		End(f, c)
+		return e
+	}
 	End(f, c)
 	(out, unbound)
 }
@@ -55,11 +59,18 @@ func InferAt(s mut store.Store, f mut Frame, u Unions, callee Callee, explicit [
 // parameter names it (else the empty row), whatever the caller's own
 // parameter count; and the frame is cut after (C0/plan.md §2.6).
 law InferRecoversBindings(picks []int) {
+	inferRecoversBindingsRun(picks) catch {
+	case dense.Capacity:
+		false
+	}
+}
+
+func inferRecoversBindingsRun(picks []int) bool fails dense.Capacity {
 	let mut s = store.New("p", []string{})
 	let mut f = NewFrame()
-	let k = caseOf(&s, &f, picks)
-	let empty = store.TRow(&s, []dense.ID[store.TKey]{})
-	match Infer(&s, &f, NoUnions(), k.callee, []dense.ID[store.TKey]{}, k.args) {
+	let k = try caseOf(&s, &f, picks)
+	let empty = try store.TRow(&s, []dense.ID[store.TKey]{})
+	match try Infer(&s, &f, NoUnions(), k.callee, []dense.ID[store.TKey]{}, k.args) {
 	case option.Some[[]dense.ID[store.TKey]] as got:
 		let wantF = if k.rowed { k.f } else { empty }
 		got.Value.Len() == 3 && got.Value[0] == k.t && got.Value[1] == k.u && got.Value[2] == wantF && Depth(f) == 0
@@ -78,59 +89,59 @@ func at(xs []int, i int) int {
 }
 
 // form is a parameter type over T (slot 0), U (slot 1) and F (slot 2).
-func form(s mut store.Store, c Call, k int) dense.ID[store.TKey] {
-	let t = Param(s, c, 0)
-	let u = Param(s, c, 1)
-	let f = Param(s, c, 2)
-	let none = store.TRow(s, []dense.ID[store.TKey]{})
+func form(s mut store.Store, c Call, k int) dense.ID[store.TKey] fails dense.Capacity {
+	let t = try Param(s, c, 0)
+	let u = try Param(s, c, 1)
+	let f = try Param(s, c, 2)
+	let none = try store.TRow(s, []dense.ID[store.TKey]{})
 	let k8 = k % 9
 	if k8 == 0 {
 		t
 	} else if k8 == 1 {
-		store.TSlice(s, t)
+		try store.TSlice(s, t)
 	} else if k8 == 2 {
-		store.TMap(s, store.TBasic(s, 2), t)
+		try store.TMap(s, try store.TBasic(s, 2), t)
 	} else if k8 == 3 {
-		store.TPointer(s, store.TArray(s, 3, t))
+		try store.TPointer(s, try store.TArray(s, 3, t))
 	} else if k8 == 4 {
-		store.TTuple(s, []dense.ID[store.TKey]{t, u})
+		try store.TTuple(s, []dense.ID[store.TKey]{t, u})
 	} else if k8 == 5 {
-		store.TSig(s, []dense.ID[store.TKey]{store.TOwn(s, t)}, u, store.TRow(s, []dense.ID[store.TKey]{f}), none)
+		try store.TSig(s, []dense.ID[store.TKey]{try store.TOwn(s, t)}, u, try store.TRow(s, []dense.ID[store.TKey]{f}), none)
 	} else if k8 == 6 {
 		// F beside a fixed element: F binds to what the argument adds.
-		store.TSig(s, []dense.ID[store.TKey]{}, t, store.TRow(s, []dense.ID[store.TKey]{f, store.TBasic(s, 40)}), none)
+		try store.TSig(s, []dense.ID[store.TKey]{}, t, try store.TRow(s, []dense.ID[store.TKey]{f, try store.TBasic(s, 40)}), none)
 	} else if k8 == 7 {
-		store.TInstance(s, store.XRef{Import: uint32(0), Decl: uint32(7)}, []dense.ID[store.TKey]{t, store.TRow(s, []dense.ID[store.TKey]{f})})
+		try store.TInstance(s, store.XRef{Import: uint32(0), Decl: uint32(7)}, []dense.ID[store.TKey]{t, try store.TRow(s, []dense.ID[store.TKey]{f})})
 	} else {
-		store.TSig(s, []dense.ID[store.TKey]{u}, t, none, store.TRow(s, []dense.ID[store.TKey]{f}))
+		try store.TSig(s, []dense.ID[store.TKey]{u}, t, none, try store.TRow(s, []dense.ID[store.TKey]{f}))
 	}
 }
 
 // leaf is a closed type, or the caller's own first parameter.
-func leaf(s mut store.Store, k int) dense.ID[store.TKey] {
+func leaf(s mut store.Store, k int) dense.ID[store.TKey] fails dense.Capacity {
 	let k6 = k % 6
 	if k6 == 0 {
-		store.TBasic(s, 3)
+		try store.TBasic(s, 3)
 	} else if k6 == 1 {
-		store.TBasic(s, 2)
+		try store.TBasic(s, 2)
 	} else if k6 == 2 {
-		store.TSlice(s, store.TBasic(s, 15))
+		try store.TSlice(s, try store.TBasic(s, 15))
 	} else if k6 == 3 {
-		store.TMap(s, store.TBasic(s, 2), store.TBasic(s, 1))
+		try store.TMap(s, try store.TBasic(s, 2), try store.TBasic(s, 1))
 	} else if k6 == 4 {
-		store.TInstance(s, store.XRef{Import: uint32(1), Decl: uint32(2)}, []dense.ID[store.TKey]{store.TBasic(s, 6)})
+		try store.TInstance(s, store.XRef{Import: uint32(1), Decl: uint32(2)}, []dense.ID[store.TKey]{try store.TBasic(s, 6)})
 	} else {
-		store.TParam(s, 0)
+		try store.TParam(s, 0)
 	}
 }
 
 // row is a closed row of stand-in error types (never the fixed one, 40).
-func row(s mut store.Store, k int) dense.ID[store.TKey] {
-	let mut es = []dense.ID[store.TKey]{store.TBasic(s, 30+k%3)}
+func row(s mut store.Store, k int) dense.ID[store.TKey] fails dense.Capacity {
+	let mut es = []dense.ID[store.TKey]{try store.TBasic(s, 30+k%3)}
 	if k%2 == 1 {
-		es = es.Append(store.TBasic(s, 34))
+		es = es.Append(try store.TBasic(s, 34))
 	}
-	store.TRow(s, es)
+	try store.TRow(s, es)
 }
 
 // Case is a callee of two parameters, the second always a tuple of T and
@@ -138,37 +149,37 @@ func row(s mut store.Store, k int) dense.ID[store.TKey] {
 // with.
 type Case { callee Callee, args []Arg, t dense.ID[store.TKey], u dense.ID[store.TKey], f dense.ID[store.TKey], rowed bool }
 
-func caseOf(s mut store.Store, f mut Frame, picks []int) Case {
+func caseOf(s mut store.Store, f mut Frame, picks []int) Case fails dense.Capacity {
 	let base = 1 + at(picks, 0)%3
 	let c = Begin(f, []bool{false, false, true}, base)
-	let p0 = form(s, c, at(picks, 1))
-	let p1 = store.TTuple(s, []dense.ID[store.TKey]{Param(s, c, 0), Param(s, c, 1)})
+	let p0 = try form(s, c, at(picks, 1))
+	let p1 = try store.TTuple(s, []dense.ID[store.TKey]{try Param(s, c, 0), try Param(s, c, 1)})
 	End(f, c)
-	let bt = leaf(s, at(picks, 2))
-	let bu = leaf(s, at(picks, 3))
-	let bf = row(s, at(picks, 4))
+	let bt = try leaf(s, at(picks, 2))
+	let bu = try leaf(s, at(picks, 3))
+	let bf = try row(s, at(picks, 4))
 	let mut subst = []dense.ID[store.TKey]{}
 	for i in 0..base {
-		subst = subst.Append(store.TParam(s, i))
+		subst = subst.Append(try store.TParam(s, i))
 	}
 	subst = subst.Append(bt).Append(bu).Append(bf)
 	let rowed = at(picks, 1)%9 >= 5
 	// A row binding substitutes as an element of the row it stands in: the
 	// argument's row is the binding's elements, so flatten them.
-	let a0 = flatten(s, store.TSubst(s, p0, subst))
-	let a1 = store.TSubst(s, p1, subst)
+	let a0 = try flatten(s, try store.TSubst(s, p0, subst))
+	let a1 = try store.TSubst(s, p1, subst)
 	Case{callee: Callee{Params: []dense.ID[store.TKey]{p0, p1}, Rows: []bool{false, false, true}, Base: base}, args: []Arg{Typed{T: a0}, Typed{T: a1}}, t: bt, u: bu, f: bf, rowed: rowed}
 }
 
 // flatten is t with each row's row elements spliced into it.
-func flatten(s mut store.Store, t dense.ID[store.TKey]) dense.ID[store.TKey] {
+func flatten(s mut store.Store, t dense.ID[store.TKey]) dense.ID[store.TKey] fails dense.Capacity {
 	let k = store.KindOfType(*s, t)
 	if k == store.KBasic || k == store.KNamed || k == store.KParam || k == store.KForeign {
 		return t
 	}
 	let mut ts = []dense.ID[store.TKey]{}
 	for o in store.OperandsOf(*s, t) {
-		let x = flatten(s, o)
+		let x = try flatten(s, o)
 		if k == store.KRow && store.KindOfType(*s, x) == store.KRow {
 			for e in store.OperandsOf(*s, x) {
 				ts = ts.Append(e)
@@ -178,32 +189,32 @@ func flatten(s mut store.Store, t dense.ID[store.TKey]) dense.ID[store.TKey] {
 		}
 	}
 	if k == store.KRow {
-		return store.TRow(s, ts)
+		return try store.TRow(s, ts)
 	}
 	if k == store.KInstance {
-		return store.TInstance(s, store.OriginOfType(*s, t), ts)
+		return try store.TInstance(s, store.OriginOfType(*s, t), ts)
 	}
-	rebuild(s, t, ts)
+	try rebuild(s, t, ts)
 }
 
 // rebuild is a type of t's kind over the operands ts.
-func rebuild(s mut store.Store, t dense.ID[store.TKey], ts []dense.ID[store.TKey]) dense.ID[store.TKey] {
+func rebuild(s mut store.Store, t dense.ID[store.TKey], ts []dense.ID[store.TKey]) dense.ID[store.TKey] fails dense.Capacity {
 	let k = store.KindOfType(*s, t)
 	if k == store.KSlice {
-		store.TSlice(s, ts[0])
+		try store.TSlice(s, ts[0])
 	} else if k == store.KMap {
-		store.TMap(s, ts[0], ts[1])
+		try store.TMap(s, ts[0], ts[1])
 	} else if k == store.KPointer {
-		store.TPointer(s, ts[0])
+		try store.TPointer(s, ts[0])
 	} else if k == store.KArray {
-		store.TArray(s, store.ArrayLen(*s, t), ts[1])
+		try store.TArray(s, store.ArrayLen(*s, t), ts[1])
 	} else if k == store.KTuple {
-		store.TTuple(s, ts)
+		try store.TTuple(s, ts)
 	} else if k == store.KOwn {
-		store.TOwn(s, ts[0])
+		try store.TOwn(s, ts[0])
 	} else if k == store.KSig {
 		let n = ts.Len() - 3
-		store.TSigWith(s, ts[0:n], ts[n], ts[n+1], ts[n+2], store.SigDefects(*s, t))
+		try store.TSigWith(s, ts[0:n], ts[n], ts[n+1], ts[n+2], store.SigDefects(*s, t))
 	} else {
 		t
 	}
@@ -215,22 +226,29 @@ func rebuild(s mut store.Store, t dense.ID[store.TKey], ts []dense.ID[store.TKey
 // earlier one bound, or when a type parameter no argument names stays
 // unbound.
 law InferRejectsMismatches(picks []int) {
+	inferRejectsMismatchesRun(picks) catch {
+	case dense.Capacity:
+		false
+	}
+}
+
+func inferRejectsMismatchesRun(picks []int) bool fails dense.Capacity {
 	let mut s = store.New("p", []string{})
 	let mut f = NewFrame()
-	let k = caseOf(&s, &f, picks)
+	let k = try caseOf(&s, &f, picks)
 	let none = []dense.ID[store.TKey]{}
-	let wrong = store.TTuple(&s, []dense.ID[store.TKey]{k.t, k.u, k.t})
-	let bad = Infer(&s, &f, NoUnions(), k.callee, none, []Arg{k.args[0], Typed{T: wrong}})
+	let wrong = try store.TTuple(&s, []dense.ID[store.TKey]{k.t, k.u, k.t})
+	let bad = try Infer(&s, &f, NoUnions(), k.callee, none, []Arg{k.args[0], Typed{T: wrong}})
 	let c = Begin(&f, []bool{false, false, true}, k.callee.Base)
-	let t = Param(&s, c, 0)
-	let slice = store.TSlice(&s, t)
-	let pair = store.TTuple(&s, []dense.ID[store.TKey]{t, Param(&s, c, 1)})
+	let t = try Param(&s, c, 0)
+	let slice = try store.TSlice(&s, t)
+	let pair = try store.TTuple(&s, []dense.ID[store.TKey]{t, try Param(&s, c, 1)})
 	End(&f, c)
-	let b = store.TBasic(&s, 2+at(picks, 5)%14)
-	let other = store.TBasic(&s, 16)
-	let shape = Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{slice, pair}, Rows: k.callee.Rows, Base: k.callee.Base}, none, []Arg{Typed{T: store.TPointer(&s, b)}, Typed{T: store.TTuple(&s, []dense.ID[store.TKey]{b, b})}})
-	let conflict = Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{t, pair}, Rows: k.callee.Rows, Base: k.callee.Base}, none, []Arg{Typed{T: b}, Typed{T: store.TTuple(&s, []dense.ID[store.TKey]{other, b})}})
-	let unbound = Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{slice}, Rows: k.callee.Rows, Base: k.callee.Base}, none, []Arg{Typed{T: store.TSlice(&s, b)}})
+	let b = try store.TBasic(&s, 2+at(picks, 5)%14)
+	let other = try store.TBasic(&s, 16)
+	let shape = try Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{slice, pair}, Rows: k.callee.Rows, Base: k.callee.Base}, none, []Arg{Typed{T: try store.TPointer(&s, b)}, Typed{T: try store.TTuple(&s, []dense.ID[store.TKey]{b, b})}})
+	let conflict = try Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{t, pair}, Rows: k.callee.Rows, Base: k.callee.Base}, none, []Arg{Typed{T: b}, Typed{T: try store.TTuple(&s, []dense.ID[store.TKey]{other, b})}})
+	let unbound = try Infer(&s, &f, NoUnions(), Callee{Params: []dense.ID[store.TKey]{slice}, Rows: k.callee.Rows, Base: k.callee.Base}, none, []Arg{Typed{T: try store.TSlice(&s, b)}})
 	isNone(bad) && isNone(shape) && isNone(conflict) && isNone(unbound) && Depth(f) == 0
 }
 
@@ -247,21 +265,28 @@ func isNone[T](o option.Option[T]) bool {
 // callee takes twice the steps (the counted guard of C0/plan.md §2.6:
 // no call's work grows with the calls before it).
 law InferStepsPerCallAreConstant(picks []int, n int) {
+	inferStepsPerCallAreConstantRun(picks, n) catch {
+	case dense.Capacity:
+		false
+	}
+}
+
+func inferStepsPerCallAreConstantRun(picks []int, n int) bool fails dense.Capacity {
 	let m = 1 + at([]int{n}, 0)%16
 	let mut s = store.New("p", []string{})
 	let mut f = NewFrame()
-	let k = caseOf(&s, &f, picks)
+	let k = try caseOf(&s, &f, picks)
 	for _ in 0..m {
-		Infer(&s, &f, NoUnions(), k.callee, []dense.ID[store.TKey]{}, k.args)
+		try Infer(&s, &f, NoUnions(), k.callee, []dense.ID[store.TKey]{}, k.args)
 	}
 	let one = Steps(f)
 	for _ in 0..m {
-		Infer(&s, &f, NoUnions(), k.callee, []dense.ID[store.TKey]{}, k.args)
+		try Infer(&s, &f, NoUnions(), k.callee, []dense.ID[store.TKey]{}, k.args)
 	}
 	one > 0 && Steps(f) == 2*one && Depth(f) == 0
 }
 
-func inferIn(s mut store.Store, f mut Frame, u Unions, c Call, callee Callee, explicit []dense.ID[store.TKey], args []Arg, unbound mut int) option.Option[[]dense.ID[store.TKey]] {
+func inferIn(s mut store.Store, f mut Frame, u Unions, c Call, callee Callee, explicit []dense.ID[store.TKey], args []Arg, unbound mut int) option.Option[[]dense.ID[store.TKey]] fails dense.Capacity {
 	for i, t in explicit {
 		Bind(f, c, i, t)
 	}
@@ -272,25 +297,25 @@ func inferIn(s mut store.Store, f mut Frame, u Unions, c Call, callee Callee, ex
 			return option.None
 		case Literal:
 		case Typed as ta:
-			if !Argument(s, f, u, c, callee.Params[i], ta.T, all) {
+			if !try Argument(s, f, u, c, callee.Params[i], ta.T, all) {
 				return option.None
 			}
 		}
 	}
-	Finish(s, f, c, callee.Params, args, all, unbound)
+	try Finish(s, f, c, callee.Params, args, all, unbound)
 }
 
 // Argument unifies a typed argument in source order. A fully written
 // instantiation, or a parameter with no variables of this call, needs
 // assignment only and binds nothing.
-func Argument(s mut store.Store, f mut Frame, u Unions, c Call, param dense.ID[store.TKey], arg dense.ID[store.TKey], all bool) bool {
-	all || !mentions(*s, *f, c, param) || Unify(s, f, u, c, param, arg)
+func Argument(s mut store.Store, f mut Frame, u Unions, c Call, param dense.ID[store.TKey], arg dense.ID[store.TKey], all bool) bool fails dense.Capacity {
+	all || !mentions(*s, *f, c, param) || try Unify(s, f, u, c, param, arg)
 }
 
 // Expected is the instantiated parameter type when its type arguments
 // are all known at this argument's turn. The caller's own variables stay
 // intact: they are below the slots of this call.
-func Expected(s mut store.Store, f Frame, c Call, param dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+func Expected(s mut store.Store, f Frame, c Call, param dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] fails dense.Capacity {
 	if !mentions(*s, f, c, param) {
 		return option.Some{Value: param}
 	}
@@ -299,22 +324,22 @@ func Expected(s mut store.Store, f Frame, c Call, param dense.ID[store.TKey]) op
 	}
 	let mut bindings = []dense.ID[store.TKey]{}
 	for i in 0..c.base {
-		bindings = bindings.Append(store.TParam(s, i))
+		bindings = bindings.Append(try store.TParam(s, i))
 	}
 	for i in 0..c.n {
 		match Binding(f, c, i) {
 		case option.Some{Value: b}:
 			bindings = bindings.Append(b)
 		case option.None:
-			bindings = bindings.Append(Param(s, c, i))
+			bindings = bindings.Append(try Param(s, c, i))
 		}
 	}
-	option.Some{Value: store.TSubst(s, param, bindings)}
+	option.Some{Value: try store.TSubst(s, param, bindings)}
 }
 
 // Finish applies the deferred literal defaults after the typed arguments,
 // then reads the type arguments (unbound row variables are empty).
-func Finish(s mut store.Store, f mut Frame, c Call, params []dense.ID[store.TKey], args []Arg, all bool, unbound mut int) option.Option[[]dense.ID[store.TKey]] {
+func Finish(s mut store.Store, f mut Frame, c Call, params []dense.ID[store.TKey], args []Arg, all bool, unbound mut int) option.Option[[]dense.ID[store.TKey]] fails dense.Capacity {
 	if !all {
 		// A parameter that only literals bind takes their common default;
 		// two different defaults name no type (S108).
@@ -350,7 +375,7 @@ func Finish(s mut store.Store, f mut Frame, c Call, params []dense.ID[store.TKey
 				*unbound = i
 				return option.None
 			}
-			targs = targs.Append(store.TRow(s, []dense.ID[store.TKey]{}))
+			targs = targs.Append(try store.TRow(s, []dense.ID[store.TKey]{}))
 		}
 	}
 	option.Some{Value: targs}

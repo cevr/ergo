@@ -58,8 +58,14 @@ func run(argv []string) fails os.Exit needs fs.Files | io.Stdout {
 			units = units.Append(u)
 		}
 	}
-	let outside = load.Outside(units, argv[1])
-	let p = load.LoadAll(units, outside, 1)
+	let outside = load.Outside(units, argv[1]) catch {
+	case dense.Capacity:
+		return os.Exit{Code: 1, Message: "footdump: dense capacity"}
+	}
+	let p = load.LoadAll(units, outside, 1) catch {
+	case dense.Capacity:
+		return os.Exit{Code: 1, Message: "footdump: dense capacity"}
+	}
 	let mut deps = Map[string, Map[string, bool]]{}
 	let mut sizes = slices.Repeat([]int{0}, p.Loaded.Len())
 	let mut grew = true
@@ -76,7 +82,10 @@ func run(argv []string) fails os.Exit needs fs.Files | io.Stdout {
 	}
 	let mut b = strings.NewBuilder()
 	for i in 0..p.Loaded.Len() {
-		let d = load.TypeAt(p, i)
+		let d = load.TypeAt(p, i) catch {
+		case dense.Capacity:
+			return os.Exit{Code: 1, Message: "footdump: dense capacity"}
+		}
 		let facts = footprint.Of(d.S, d.K, d.T)
 		b.WriteString("@pkg \(i)\n")
 		for j, f in d.K.Fns {

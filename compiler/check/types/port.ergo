@@ -13,48 +13,48 @@ func portForeign(foreign []Foreign, path string, name string) int {
 	-1
 }
 
-func portNamed(s mut store.Store, deps []Iface, foreign []Foreign, path string, name string, args []dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+func portNamed(s mut store.Store, deps []Iface, foreign []Foreign, path string, name string, args []dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] fails dense.Capacity {
 	if path == store.PathOf(*s) {
 		match store.Lookup(*s, name) {
 		case option.Some{Value: id}:
-			return option.Some{Value: if args.Len() == 0 { store.TNamed(s, id) } else { store.TInstance(s, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(id))}, args) }}
+			return option.Some{Value: if args.Len() == 0 { try store.TNamed(s, id) } else { try store.TInstance(s, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(id))}, args) }}
 		case option.None:
 		}
 	}
 	match ImportRef(*s, deps, path, name) {
 	case option.Some{Value: ref}:
-		return option.Some{Value: store.TInstance(s, ref, args)}
+		return option.Some{Value: try store.TInstance(s, ref, args)}
 	case option.None:
 	}
 	let f = portForeign(foreign, path, name)
 	if f < 0 || path == "-" {
 		return option.None
 	}
-	option.Some{Value: if args.Len() == 0 { store.TForeign(s, f) } else { store.TInstance(s, store.XRef{Import: uint32(store.ForeignBit), Decl: uint32(f)}, args) }}
+	option.Some{Value: if args.Len() == 0 { try store.TForeign(s, f) } else { try store.TInstance(s, store.XRef{Import: uint32(store.ForeignBit), Decl: uint32(f)}, args) }}
 }
 
 // Port transplants dt from a dependency's pool. A symbolic Self uses
 // the same type constructor as a local template; its receiver is read
 // separately through the operation fact.
-func Port(s mut store.Store, deps []Iface, foreign []Foreign, ds store.Store, path string, lookup func(ref store.XRef) option.Option[DeclIdentity], sourceForeign []Foreign, dt dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+func Port(s mut store.Store, deps []Iface, foreign []Foreign, ds store.Store, path string, lookup func(ref store.XRef) option.Option[DeclIdentity], sourceForeign []Foreign, dt dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] fails dense.Capacity {
 	let kind = store.KindOfType(ds, dt)
 	if kind == store.KBasic {
-		return option.Some{Value: store.TBasic(s, store.ArgOf(ds, dt))}
+		return option.Some{Value: try store.TBasic(s, store.ArgOf(ds, dt))}
 	}
 	if kind == store.KParam {
-		return option.Some{Value: store.TParam(s, store.ArgOf(ds, dt))}
+		return option.Some{Value: try store.TParam(s, store.ArgOf(ds, dt))}
 	}
 	if kind == store.KNamed {
-		return portNamed(s, deps, foreign, path, store.TypeNameText(ds, store.ArgOf(ds, dt)), []dense.ID[store.TKey]{})
+		return try portNamed(s, deps, foreign, path, store.TypeNameText(ds, store.ArgOf(ds, dt)), []dense.ID[store.TKey]{})
 	}
 	if kind == store.KForeign {
 		let f = sourceForeign[store.ArgOf(ds, dt)]
 		let at = portForeign(foreign, f.Path, f.Name)
-		return if at >= 0 && f.Path != "-" { option.Some{Value: store.TForeign(s, at)} } else { option.None }
+		return if at >= 0 && f.Path != "-" { option.Some{Value: try store.TForeign(s, at)} } else { option.None }
 	}
 	let mut ops = []dense.ID[store.TKey]{}
 	for o in store.OperandsOf(ds, dt) {
-		match Port(s, deps, foreign, ds, path, lookup, sourceForeign, o) {
+		match try Port(s, deps, foreign, ds, path, lookup, sourceForeign, o) {
 		case option.Some{Value: moved}:
 			ops = ops.Append(moved)
 		case option.None:
@@ -62,52 +62,52 @@ func Port(s mut store.Store, deps []Iface, foreign []Foreign, ds store.Store, pa
 		}
 	}
 	if kind == store.KArray {
-		return option.Some{Value: store.TArray(s, store.ArrayLen(ds, dt), ops[1])}
+		return option.Some{Value: try store.TArray(s, store.ArrayLen(ds, dt), ops[1])}
 	}
 	if kind == store.KSlice {
-		return option.Some{Value: store.TSlice(s, ops[0])}
+		return option.Some{Value: try store.TSlice(s, ops[0])}
 	}
 	if kind == store.KMap {
-		return option.Some{Value: store.TMap(s, ops[0], ops[1])}
+		return option.Some{Value: try store.TMap(s, ops[0], ops[1])}
 	}
 	if kind == store.KPointer {
-		return option.Some{Value: store.TPointer(s, ops[0])}
+		return option.Some{Value: try store.TPointer(s, ops[0])}
 	}
 	if kind == store.KTuple {
-		return option.Some{Value: store.TTuple(s, ops)}
+		return option.Some{Value: try store.TTuple(s, ops)}
 	}
 	if kind == store.KRow {
-		return option.Some{Value: store.TRow(s, ops)}
+		return option.Some{Value: try store.TRow(s, ops)}
 	}
 	if kind == store.KOwn {
-		return option.Some{Value: store.TOwn(s, ops[0])}
+		return option.Some{Value: try store.TOwn(s, ops[0])}
 	}
 	if kind == store.KEntry {
-		return option.Some{Value: store.TEntry(s, ops[0])}
+		return option.Some{Value: try store.TEntry(s, ops[0])}
 	}
 	if kind == store.KSig {
 		let n = ops.Len()
-		return option.Some{Value: store.TSigWith(s, ops[0:n-3], ops[n-3], ops[n-2], ops[n-1], store.SigDefects(ds, dt))}
+		return option.Some{Value: try store.TSigWith(s, ops[0:n-3], ops[n-3], ops[n-2], ops[n-1], store.SigDefects(ds, dt))}
 	}
 	if kind == store.KSelf {
-		return option.Some{Value: store.TSelf(s, ops)}
+		return option.Some{Value: try store.TSelf(s, ops)}
 	}
 	if kind == store.KReapplied {
-		return option.Some{Value: store.TReapplied(s, ops[0], ops[1], ops[2:ops.Len()])}
+		return option.Some{Value: try store.TReapplied(s, ops[0], ops[1], ops[2:ops.Len()])}
 	}
 	if kind == store.KInstance {
 		let o = store.OriginOfType(ds, dt)
 		if int(o.Import) == store.ForeignBit {
 			let f = sourceForeign[int(o.Decl)]
 			let at = portForeign(foreign, f.Path, f.Name)
-			return if at >= 0 && f.Path != "-" { option.Some{Value: store.TInstance(s, store.XRef{Import: uint32(store.ForeignBit), Decl: uint32(at)}, ops)} } else { option.None }
+			return if at >= 0 && f.Path != "-" { option.Some{Value: try store.TInstance(s, store.XRef{Import: uint32(store.ForeignBit), Decl: uint32(at)}, ops)} } else { option.None }
 		}
 		if o.Import == uint32(0) {
-			return portNamed(s, deps, foreign, path, store.DeclText(ds, int(o.Decl)), ops)
+			return try portNamed(s, deps, foreign, path, store.DeclText(ds, int(o.Decl)), ops)
 		}
 		match lookup(o) {
 		case option.Some{Value: id}:
-			return portNamed(s, deps, foreign, id.Path, id.Name, ops)
+			return try portNamed(s, deps, foreign, id.Path, id.Name, ops)
 		case option.None:
 		}
 	}

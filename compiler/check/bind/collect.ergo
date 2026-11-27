@@ -42,18 +42,18 @@ func parseName(name string) string {
 
 // declare puts a package-level declaration named by the Name row id of
 // file f.
-func declare(s mut store.Store, p syntax.Parsed, f int, id dense.ID[syntax.Node], kind int) {
-	declareAs(s, p, f, id, text(p, id), kind)
+func declare(s mut store.Store, p syntax.Parsed, f int, id dense.ID[syntax.Node], kind int) fails dense.Capacity {
+	try declareAs(s, p, f, id, text(p, id), kind)
 }
 
 // declareAs puts a package-level declaration of name text at the Name row
 // id of file f: a derived declaration stands at its origin's name.
-func declareAs(s mut store.Store, p syntax.Parsed, f int, id dense.ID[syntax.Node], text string, kind int) {
-	let n = store.Name(s, text)
+func declareAs(s mut store.Store, p syntax.Parsed, f int, id dense.ID[syntax.Node], text string, kind int) fails dense.Capacity {
+	let n = try store.Name(s, text)
 	if text == "_" {
 		return
 	}
-	let t = store.Unset(s)
+	let t = try store.Unset(s)
 	let o = if kind == 1 {
 		store.FuncObj{Row: store.Func{Name: n, Sig: t}}
 	} else if kind == 2 {
@@ -65,17 +65,17 @@ func declareAs(s mut store.Store, p syntax.Parsed, f int, id dense.ID[syntax.Nod
 	} else {
 		store.PkgNameObj{Row: store.PkgName{Name: n, Import: uint32(0)}}
 	}
-	let _ = store.Declare(s, n, f, dense.Index(id), o)
+	let _ = try store.Declare(s, n, f, dense.Index(id), o)
 }
 
 // declareImport puts the import of name text at row id of file f: imp is
 // its place in the store's import list plus one, 0 for a Go import.
-func declareImport(s mut store.Store, f int, id dense.ID[syntax.Node], text string, imp int) {
+func declareImport(s mut store.Store, f int, id dense.ID[syntax.Node], text string, imp int) fails dense.Capacity {
 	if text == "_" {
 		return
 	}
-	let n = store.Name(s, text)
-	let _ = store.Declare(s, n, f, dense.Index(id), store.PkgNameObj{Row: store.PkgName{Name: n, Import: uint32(imp)}})
+	let n = try store.Name(s, text)
+	let _ = try store.Declare(s, n, f, dense.Index(id), store.PkgNameObj{Row: store.PkgName{Name: n, Import: uint32(imp)}})
 }
 
 // importSpec is an import's path, the name it binds and whether it is a
@@ -121,12 +121,12 @@ func Imports(files []File) []string {
 // Collect is the store of the package at path with each file's
 // package-level declarations, in file order then source order, each with
 // the prints of the top-level declaration it comes from (prints.ergo).
-func Collect(path string, files []File) store.Store {
+func Collect(path string, files []File) store.Store fails dense.Capacity {
 	let mut s = store.New(path, Imports(files))
 	for f, file in files {
 		for d in topDecls(file.Parsed) {
 			let from = store.NumDecls(s)
-			collectDecl(&s, file.Parsed, f, d)
+			try collectDecl(&s, file.Parsed, f, d)
 			setPrints(&s, file.Parsed, d, from)
 		}
 	}
@@ -142,7 +142,7 @@ func Collect(path string, files []File) store.Store {
 					match dense.Unpack(vs.Pattern) {
 					case option.Some{Value: pat}:
 						let from = store.NumDecls(s)
-						patternNames(&s, p, f, pat)
+						try patternNames(&s, p, f, pat)
 						setPrints(&s, p, d, from)
 					case option.None:
 					}
@@ -162,9 +162,18 @@ func Collect(path string, files []File) store.Store {
 // vacuous.
 law UsesNameTheirDeclarations(picks []int) {
 	let files = packageOf(picks.Append(2))
-	let s = Collect("p", files)
-	let ps = BuildParents(files)
-	let u = BindUses(s, ps, files)
+	let s = Collect("p", files) catch {
+	case dense.Capacity:
+		return false
+	}
+	let ps = BuildParents(files) catch {
+	case dense.Capacity:
+		return false
+	}
+	let u = BindUses(s, ps, files) catch {
+	case dense.Capacity:
+		return false
+	}
 	let mut ok = true
 	let mut resolved = 0
 	for f, file in files {
@@ -201,10 +210,22 @@ law UsesNameTheirDeclarations(picks []int) {
 // locals), so the law is never vacuous.
 law JoinIsThreadFree(picks []int, t int, k int) {
 	let files = packageOf(picks.Append(2))
-	let s = Collect("p", files)
-	let ps = BuildParents(files)
-	let (s1, u1) = bindIn(s, []store.Frozen{}, ps, files, 1, 1)
-	let (sn, un) = bindIn(s, []store.Frozen{}, ps, files, 1+((t%8)+8)%8, 1+((k%16)+16)%16)
+	let s = Collect("p", files) catch {
+	case dense.Capacity:
+		return false
+	}
+	let ps = BuildParents(files) catch {
+	case dense.Capacity:
+		return false
+	}
+	let (s1, u1) = bindIn(s, []store.Frozen{}, ps, files, 1, 1) catch {
+	case dense.Capacity:
+		return false
+	}
+	let (sn, un) = bindIn(s, []store.Frozen{}, ps, files, 1+((t%8)+8)%8, 1+((k%16)+16)%16) catch {
+	case dense.Capacity:
+		return false
+	}
 	let mut ok = store.NumNames(s1) == store.NumNames(sn)
 	let mut locals = 0
 	for f, file in files {
@@ -232,8 +253,14 @@ law JoinIsThreadFree(picks []int, t int, k int) {
 law PrintsIgnoreLayout(picks []int) {
 	let files = packageOf(picks)
 	let moved = packageIn(picks, relaid)
-	let s = Collect("p", files)
-	let t = Collect("p", moved)
+	let s = Collect("p", files) catch {
+	case dense.Capacity:
+		return false
+	}
+	let t = Collect("p", moved) catch {
+	case dense.Capacity:
+		return false
+	}
 	let n = store.NumDecls(s)
 	let mut ok = n == store.NumDecls(t)
 	for i in 0..n {
@@ -300,31 +327,31 @@ func topDecls(p syntax.Parsed) []dense.ID[syntax.Node] {
 // source order (patterns.go patternNames): a name that is not a package
 // type (which tests; a prelude name never tests at a let), the values of
 // a record pattern, the elements of a tuple and an as pattern's name.
-func patternNames(s mut store.Store, p syntax.Parsed, f int, x dense.ID[syntax.Node]) {
+func patternNames(s mut store.Store, p syntax.Parsed, f int, x dense.ID[syntax.Node]) fails dense.Capacity {
 	match syntax.ViewOf(p.Tree, x) {
 	case syntax.Name:
 		if store.KindOfName(*s, text(p, x)) != 3 {
-			declare(s, p, f, x, 2)
+			try declare(s, p, f, x, 2)
 		}
 	case syntax.ParenExpr as e:
-		patternNames(s, p, f, e.X)
+		try patternNames(s, p, f, e.X)
 	case syntax.TupleExpr as e:
 		for i in 0..syntax.Len(e.Elts) {
-			patternNames(s, p, f, syntax.Item(p.Tree, e.Elts, i))
+			try patternNames(s, p, f, syntax.Item(p.Tree, e.Elts, i))
 		}
 	case syntax.CompositeLit as e:
 		for i in 0..syntax.Len(e.Elts) {
 			let el = syntax.Item(p.Tree, e.Elts, i)
 			match syntax.ViewOf(p.Tree, el) {
 			case syntax.KeyValueExpr as kv:
-				patternNames(s, p, f, kv.Value)
+				try patternNames(s, p, f, kv.Value)
 			case _:
-				patternNames(s, p, f, el)
+				try patternNames(s, p, f, el)
 			}
 		}
 	case syntax.AsPattern as e:
-		patternNames(s, p, f, e.X)
-		declare(s, p, f, e.Name, 2)
+		try patternNames(s, p, f, e.X)
+		try declare(s, p, f, e.Name, 2)
 	case _:
 	}
 }
@@ -345,19 +372,19 @@ func hasAliasDirective(p syntax.Parsed, g int) bool {
 }
 
 // collectDecl puts the declarations of one top-level declaration row.
-func collectDecl(s mut store.Store, p syntax.Parsed, f int, d dense.ID[syntax.Node]) {
+func collectDecl(s mut store.Store, p syntax.Parsed, f int, d dense.ID[syntax.Node]) fails dense.Capacity {
 	match syntax.ViewOf(p.Tree, d) {
 	case syntax.FuncDecl as fd:
-		declare(s, p, f, fd.Name, 1)
+		try declare(s, p, f, fd.Name, 1)
 	case syntax.TypeDecl as td:
 		if hasAliasDirective(p, td.Doc) {
 			return
 		}
-		declare(s, p, f, td.Name, 3)
+		try declare(s, p, f, td.Name, 3)
 		// A refinement of a type with no type parameters derives its
 		// parse function, at the type's name (syntax/refine.go).
 		if dense.Unpack(td.Where) != option.None && dense.Unpack(td.TypeParams) == option.None {
-			declareAs(s, p, f, td.Name, parseName(text(p, td.Name)), 1)
+			try declareAs(s, p, f, td.Name, parseName(text(p, td.Name)), 1)
 		}
 		match dense.Unpack(td.Spec) {
 		case option.Some{Value: spec}:
@@ -366,7 +393,7 @@ func collectDecl(s mut store.Store, p syntax.Parsed, f int, d dense.ID[syntax.No
 				for i in 0..syntax.Len(it.Members) {
 					match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, it.Members, i)) {
 					case syntax.VariantSpec as vs:
-						declare(s, p, f, vs.Name, 3)
+						try declare(s, p, f, vs.Name, 3)
 					case _:
 					}
 				}
@@ -378,12 +405,12 @@ func collectDecl(s mut store.Store, p syntax.Parsed, f int, d dense.ID[syntax.No
 		match syntax.ViewOf(p.Tree, vd.Spec) {
 		case syntax.VarSpec as vs:
 			for i in 0..syntax.Len(vs.Names) {
-				declare(s, p, f, syntax.Item(p.Tree, vs.Names, i), 2)
+				try declare(s, p, f, syntax.Item(p.Tree, vs.Names, i), 2)
 			}
 		case _:
 		}
 	case syntax.ContextDecl as cd:
-		declare(s, p, f, cd.Name, 5)
+		try declare(s, p, f, cd.Name, 5)
 	case syntax.ImportDecl as id:
 		match syntax.ViewOf(p.Tree, id.Spec) {
 		case syntax.ImportSpec as is:
@@ -397,7 +424,7 @@ func collectDecl(s mut store.Store, p syntax.Parsed, f int, d dense.ID[syntax.No
 				is.Path
 			}
 			let imp = if im.isGo { 0 } else { store.ImportIndex(*s, im.path) + 1 }
-			declareImport(s, f, at, im.name, imp)
+			try declareImport(s, f, at, im.name, imp)
 		case _:
 		}
 	case _:

@@ -65,47 +65,47 @@ func OperandsOf(s Store, t dense.ID[TKey]) []dense.ID[TKey] {
 func OriginOfType(s Store, t dense.ID[TKey]) XRef { OriginOf(s.pool, t) }
 
 // TBasic is the basic type of ordinal n; 0 is the invalid type.
-func TBasic(s mut Store, n int) dense.ID[TKey] { Basic(&s.pool, n) }
+func TBasic(s mut Store, n int) dense.ID[TKey] fails dense.Capacity { Basic(&s.pool, n) }
 
 // TParam is the type parameter at position i.
-func TParam(s mut Store, i int) dense.ID[TKey] { Param(&s.pool, i) }
+func TParam(s mut Store, i int) dense.ID[TKey] fails dense.Capacity { Param(&s.pool, i) }
 
 // TNamed is the type the package's type declaration d names.
-func TNamed(s mut Store, d dense.ID[Decl]) dense.ID[TKey] {
+func TNamed(s mut Store, d dense.ID[Decl]) dense.ID[TKey] fails dense.Capacity {
 	let r = DeclOf(*s, d).Obj
 	intern(&s.pool, TKey{k: uint8(tNamed), a: uint32(indexOf(r)), b: uint32(0)}, false)
 }
 
 // TSlice is []e.
-func TSlice(s mut Store, e dense.ID[TKey]) dense.ID[TKey] { Slice(&s.pool, e) }
+func TSlice(s mut Store, e dense.ID[TKey]) dense.ID[TKey] fails dense.Capacity { Slice(&s.pool, e) }
 
 // TMap is Map[k, v], the map type.
-func TMap(s mut Store, k dense.ID[TKey], v dense.ID[TKey]) dense.ID[TKey] { MapOf(&s.pool, k, v) }
+func TMap(s mut Store, k dense.ID[TKey], v dense.ID[TKey]) dense.ID[TKey] fails dense.Capacity { MapOf(&s.pool, k, v) }
 
 // TRow is the row of ts.
-func TRow(s mut Store, ts []dense.ID[TKey]) dense.ID[TKey] { Row(&s.pool, ts) }
+func TRow(s mut Store, ts []dense.ID[TKey]) dense.ID[TKey] fails dense.Capacity { Row(&s.pool, ts) }
 
 // TInstance is origin o at args.
-func TInstance(s mut Store, o XRef, args []dense.ID[TKey]) dense.ID[TKey] { Instance(&s.pool, o, args) }
+func TInstance(s mut Store, o XRef, args []dense.ID[TKey]) dense.ID[TKey] fails dense.Capacity { Instance(&s.pool, o, args) }
 
 // TPointer is *e.
-func TPointer(s mut Store, e dense.ID[TKey]) dense.ID[TKey] { composite(&s.pool, tPointer, []dense.ID[TKey]{e}) }
+func TPointer(s mut Store, e dense.ID[TKey]) dense.ID[TKey] fails dense.Capacity { composite(&s.pool, tPointer, []dense.ID[TKey]{e}) }
 
 // TTuple is (ts…); the empty tuple is a signature's absent result.
-func TTuple(s mut Store, ts []dense.ID[TKey]) dense.ID[TKey] { composite(&s.pool, tTuple, ts) }
+func TTuple(s mut Store, ts []dense.ID[TKey]) dense.ID[TKey] fails dense.Capacity { composite(&s.pool, tTuple, ts) }
 
 // TOwn marks a parameter's function type written own.
-func TOwn(s mut Store, t dense.ID[TKey]) dense.ID[TKey] { composite(&s.pool, tOwn, []dense.ID[TKey]{t}) }
+func TOwn(s mut Store, t dense.ID[TKey]) dense.ID[TKey] fails dense.Capacity { composite(&s.pool, tOwn, []dense.ID[TKey]{t}) }
 
 // TSig is a signature: its operands are the parameters, then the result
 // (a tuple when there are several or none), the error row and the
 // capability row.
-func TSig(s mut Store, params []dense.ID[TKey], result dense.ID[TKey], errs dense.ID[TKey], uses dense.ID[TKey]) dense.ID[TKey] {
+func TSig(s mut Store, params []dense.ID[TKey], result dense.ID[TKey], errs dense.ID[TKey], uses dense.ID[TKey]) dense.ID[TKey] fails dense.Capacity {
 	composite(&s.pool, tSig, params.Append(result).Append(errs).Append(uses))
 }
 
 // TSigWith is TSig with an explicit deliberate-defect effect mark.
-func TSigWith(s mut Store, params []dense.ID[TKey], result dense.ID[TKey], errs dense.ID[TKey], uses dense.ID[TKey], defects bool) dense.ID[TKey] {
+func TSigWith(s mut Store, params []dense.ID[TKey], result dense.ID[TKey], errs dense.ID[TKey], uses dense.ID[TKey], defects bool) dense.ID[TKey] fails dense.Capacity {
 	let ops = params.Append(result).Append(errs).Append(uses)
 	if defects { sigDefects(&s.pool, ops) } else { composite(&s.pool, tSig, ops) }
 }
@@ -117,16 +117,16 @@ func SigDefects(s Store, t dense.ID[TKey]) bool { dense.SideOf(s.pool.sigDefects
 // foreign table. (Not an Instance with no arguments: every empty operand
 // list has one start in extra, so two such instances of different origins
 // would share a key; S3t/store-request.md reports it.)
-func TForeign(s mut Store, i int) dense.ID[TKey] { intern(&s.pool, TKey{k: uint8(tForeign), a: uint32(i), b: uint32(0)}, false) }
+func TForeign(s mut Store, i int) dense.ID[TKey] fails dense.Capacity { intern(&s.pool, TKey{k: uint8(tForeign), a: uint32(i), b: uint32(0)}, false) }
 
 // TEntry marks a parameter's function type written entry.
-func TEntry(s mut Store, t dense.ID[TKey]) dense.ID[TKey] { composite(&s.pool, tEntry, []dense.ID[TKey]{t}) }
+func TEntry(s mut Store, t dense.ID[TKey]) dense.ID[TKey] fails dense.Capacity { composite(&s.pool, tEntry, []dense.ID[TKey]{t}) }
 
 // TSelf is the claimant of an operation signature, optionally re-applied.
-func TSelf(s mut Store, args []dense.ID[TKey]) dense.ID[TKey] { symbolic(&s.pool, tSelf, args) }
+func TSelf(s mut Store, args []dense.ID[TKey]) dense.ID[TKey] fails dense.Capacity { symbolic(&s.pool, tSelf, args) }
 
 // TReapplied is a type parameter at arguments different from its bound's.
-func TReapplied(s mut Store, recv dense.ID[TKey], op dense.ID[TKey], args []dense.ID[TKey]) dense.ID[TKey] {
+func TReapplied(s mut Store, recv dense.ID[TKey], op dense.ID[TKey], args []dense.ID[TKey]) dense.ID[TKey] fails dense.Capacity {
 	symbolic(&s.pool, tReapplied, []dense.ID[TKey]{recv, op}.Concat(args))
 }
 
@@ -134,8 +134,8 @@ func TReapplied(s mut Store, recv dense.ID[TKey], op dense.ID[TKey], args []dens
 // claim names, in claim argument order.
 type ClaimLayout { Op XRef, Positions []int }
 
-func AddClaimLayout(s mut Store, claimant XRef, layout ClaimLayout) {
-	let key = TInstance(s, claimant, []dense.ID[TKey]{})
+func AddClaimLayout(s mut Store, claimant XRef, layout ClaimLayout) fails dense.Capacity {
+	let key = try TInstance(s, claimant, []dense.ID[TKey]{})
 	let old = dense.SideOf(s.pool.layouts, key)
 	for known in old {
 		if known.Op == layout.Op {
@@ -147,17 +147,17 @@ func AddClaimLayout(s mut Store, claimant XRef, layout ClaimLayout) {
 
 // ReadSelf substitutes a contract's arguments and claimant in a signature
 // or a member law type, keeping the declaration's positional layout.
-func ReadSelf(s mut Store, t dense.ID[TKey], args []dense.ID[TKey], recv dense.ID[TKey], positions []int) dense.ID[TKey] {
+func ReadSelf(s mut Store, t dense.ID[TKey], args []dense.ID[TKey], recv dense.ID[TKey], positions []int) dense.ID[TKey] fails dense.Capacity {
 	substAt(&s.pool, t, args, dense.OptOf(recv), dense.NoID[TKey](), positions, []bool{})
 }
 
-func ReadAbstractSelf(s mut Store, t dense.ID[TKey], args []dense.ID[TKey], recv dense.ID[TKey], op dense.ID[TKey], positions []int) dense.ID[TKey] {
+func ReadAbstractSelf(s mut Store, t dense.ID[TKey], args []dense.ID[TKey], recv dense.ID[TKey], op dense.ID[TKey], positions []int) dense.ID[TKey] fails dense.Capacity {
 	substAt(&s.pool, t, args, dense.OptOf(recv), dense.OptOf(op), positions, []bool{})
 }
 
 // TArray is [n]e: its operands are the length, as a marked basic, and e.
-func TArray(s mut Store, n int, e dense.ID[TKey]) dense.ID[TKey] {
-	composite(&s.pool, tArray, []dense.ID[TKey]{Basic(&s.pool, arrayLenBit|n), e})
+func TArray(s mut Store, n int, e dense.ID[TKey]) dense.ID[TKey] fails dense.Capacity {
+	composite(&s.pool, tArray, []dense.ID[TKey]{try Basic(&s.pool, arrayLenBit|n), e})
 }
 
 // ArrayLen is the length of the array type t.

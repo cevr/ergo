@@ -18,7 +18,7 @@ func NewCounted[T comparable]() Counted[T] {
 // Add is the id of v: its id when v is in the set, else a free id, or a
 // new one, with no holder yet. A value added and never used stays in the
 // set until a Use and a Release of its id.
-func Add[T comparable](c mut Counted[T], v T) ID[T] {
+func Add[T comparable](c mut Counted[T], v T) ID[T] fails Capacity {
 	match c.ids.Get(v) {
 	case option.Some[ID[T]] as id:
 		return id.Value
@@ -30,7 +30,7 @@ func Add[T comparable](c mut Counted[T], v T) ID[T] {
 		c.free = c.free[0 : c.free.Len()-1]
 		c.rows[int(id.n)] = v
 	} else {
-		id = next[T](c.rows.Len())
+		id = try next[T](c.rows.Len())
 		c.rows = c.rows.Append(v)
 		c.counts = c.counts.Append(uint32(0))
 	}
@@ -84,7 +84,11 @@ law ReleaseThenReuse(seed int, count int) {
 		let op = (x / 1024) % 3
 		match live.Get(v) {
 		case option.Some[ID[int]] as id:
-			if c.Add(v) != id.Value {
+			let got = c.Add(v) catch {
+			case Capacity:
+				return false
+			}
+			if got != id.Value {
 				return false
 			}
 			let has = maps.GetOr(held, v, 0)
@@ -110,7 +114,10 @@ law ReleaseThenReuse(seed int, count int) {
 			}
 		case option.None:
 			let reuse = freed.Len() > 0
-			let id = c.Add(v)
+			let id = c.Add(v) catch {
+			case Capacity:
+				return false
+			}
 			for _, other in live {
 				if other == id {
 					return false

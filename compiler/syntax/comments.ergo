@@ -21,8 +21,9 @@ func newComments(n int) Comments {
 	Comments{ids: dense.NewCount[Cmt](), list: slices.WithCapacity[dense.ID[Cmt]](n), start: dense.ColWithCap[Cmt, uint32](n), end: dense.ColWithCap[Cmt, uint32](n)}
 }
 
-func addComment(c mut Comments, start int, end int) {
-	c.list = c.list.Append(dense.Next(&c.ids))
+func addComment(c mut Comments, start int, end int) fails dense.Capacity {
+	let id = try dense.Next(&c.ids)
+	c.list = c.list.Append(id)
 	dense.Push(&c.start, uint32(start))
 	dense.Push(&c.end, uint32(end))
 }

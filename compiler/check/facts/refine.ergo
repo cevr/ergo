@@ -319,7 +319,7 @@ type Refined { File int, Name dense.ID[syntax.Node], R option.Option[Refinement]
 
 // Refinements is the refined type declarations of the package k, in file
 // and source order, each with its refinement.
-func Refinements(s mut store.Store, k expr.Pkg) []Refined {
+func Refinements(s mut store.Store, k expr.Pkg) []Refined fails dense.Capacity {
 	let mut out = []Refined{}
 	let mut done = []string{}
 	for f in 0..k.Parsed.Len() {
@@ -338,7 +338,7 @@ func Refinements(s mut store.Store, k expr.Pkg) []Refined {
 			case option.Some{Value: where}:
 				let name = types.NameText(p, td.Name)
 				let w = whereOf{k: k, f: f, where: where, subject: "it", what: name, done: done}
-				let (r, ds) = refinementOf(s, w, td)
+				let (r, ds) = try refinementOf(s, w, td)
 				match r {
 				case option.Some:
 					done = done.Append(name)
@@ -374,7 +374,7 @@ func refuse(w whereOf, message string) (option.Option[Refinement], []diag.Diag) 
 }
 
 // refinementOf decides the where of the refined type declaration td.
-func refinementOf(s mut store.Store, w whereOf, td syntax.TypeDecl) (option.Option[Refinement], []diag.Diag) {
+func refinementOf(s mut store.Store, w whereOf, td syntax.TypeDecl) (option.Option[Refinement], []diag.Diag) fails dense.Capacity {
 	match dense.Unpack(td.TypeParams) {
 	case option.Some:
 		return refuse(w, "a refined type has no type parameters: refine an instance, type N Box[int] where … (types.md, Refinements 3)")
@@ -392,16 +392,16 @@ func refinementOf(s mut store.Store, w whereOf, td syntax.TypeDecl) (option.Opti
 		return refuse(w, "a where refines a defined type, type N T where … (types.md, Refinements 1)")
 	}
 	let env = types.NewEnv(*s, w.k.Parsed, p, []string{}, w.k.Kinds, w.k.Ext, w.k.Foreign, w.k.Ifaces)
-	decide(s, w, types.Resolve(s, env, base))
+	try decide(s, w, try types.Resolve(s, env, base))
 }
 
 // decide decides w's where over the type t of its subject.
-func decide(s mut store.Store, w whereOf, t dense.ID[store.TKey]) (option.Option[Refinement], []diag.Diag) {
+func decide(s mut store.Store, w whereOf, t dense.ID[store.TKey]) (option.Option[Refinement], []diag.Diag) fails dense.Capacity {
 	let p = w.k.Parsed[w.f]
 	// A message names the package's own types unqualified, as the Go
 	// checker's do.
 	let shown = types.Text(*s, types.Names{Params: []string{}, Foreign: w.k.Foreign, Pkg: "", Deps: w.k.Ifaces}, t)
-	let (dom, isLen) = match domainOf(s, w.k, t, 0) {
+	let (dom, isLen) = match try domainOf(s, w.k, t, 0) {
 	case Dom as d:
 		(d.Span, d.Len)
 	case Invalid:
@@ -439,7 +439,7 @@ type Domain = Dom{Span Span, Len bool} | NoDomain{} | Invalid{}
 // domainOf is the subject's domain over the type t: a basic type's, a
 // slice's length, or, for a defined type of the package, its base's (the
 // Go checker's refinementDomain over under(t)).
-func domainOf(s mut store.Store, k expr.Pkg, t dense.ID[store.TKey], depth int) Domain {
+func domainOf(s mut store.Store, k expr.Pkg, t dense.ID[store.TKey], depth int) Domain fails dense.Capacity {
 	if depth > 8 {
 		return NoDomain
 	}
@@ -472,8 +472,8 @@ func domainOf(s mut store.Store, k expr.Pkg, t dense.ID[store.TKey], depth int) 
 		for d in types.Defined(q) {
 			if d.Name == name && d.Params.Len() == 0 {
 				let env = types.NewEnv(*s, k.Parsed, q, []string{}, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
-				let b = types.Resolve(s, env, d.Base)
-				return domainOf(s, k, b, depth+1)
+				let b = try types.Resolve(s, env, d.Base)
+				return try domainOf(s, k, b, depth+1)
 			}
 		}
 	}
@@ -550,7 +550,7 @@ func conjuncts(p syntax.Parsed, x0 dense.ID[syntax.Node]) []dense.ID[syntax.Node
 // decided, its subject the parameter's name (laws.go checkLaw; done names
 // the package's refined types); one on a parameter of anything but a law
 // is refused (the Go checker's checkRefinements, Refinements 10).
-func ParamWheres(s mut store.Store, k expr.Pkg, done []string) []diag.Diag {
+func ParamWheres(s mut store.Store, k expr.Pkg, done []string) []diag.Diag fails dense.Capacity {
 	let mut out = []diag.Diag{}
 	for f in 0..k.Parsed.Len() {
 		let p = k.Parsed[f]
@@ -641,7 +641,7 @@ func ParamWheres(s mut store.Store, k expr.Pkg, done []string) []diag.Diag {
 							continue
 						}
 						let env = types.NewEnv(*s, k.Parsed, p, []string{}, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
-						let ty = types.Resolve(s, env, tx)
+						let ty = try types.Resolve(s, env, tx)
 						for j in 0..syntax.Len(fd.Names) {
 							let name = types.NameText(p, syntax.Item(p.Tree, fd.Names, j))
 							let relational = names(p, wh, before)
@@ -652,7 +652,7 @@ func ParamWheres(s mut store.Store, k expr.Pkg, done []string) []diag.Diag {
 								// 15; the Go checker's relationalWhere).
 								continue
 							}
-							let (_, ds) = decide(s, whereOf{k: k, f: f, where: wh, subject: name, what: name, done: done}, ty)
+							let (_, ds) = try decide(s, whereOf{k: k, f: f, where: wh, subject: name, what: name, done: done}, ty)
 							for g in ds {
 								out = out.Append(g)
 							}
@@ -825,10 +825,10 @@ func names(p syntax.Parsed, x dense.ID[syntax.Node], among []string) bool {
 }
 
 // Diags is the refinement diagnostics of the package k.
-func Diags(s mut store.Store, k expr.Pkg) []diag.Diag {
+func Diags(s mut store.Store, k expr.Pkg) []diag.Diag fails dense.Capacity {
 	let mut out = []diag.Diag{}
 	let mut done = []string{}
-	for r in Refinements(s, k) {
+	for r in try Refinements(s, k) {
 		for g in r.Diags {
 			out = out.Append(g)
 		}
@@ -838,7 +838,7 @@ func Diags(s mut store.Store, k expr.Pkg) []diag.Diag {
 		case option.None:
 		}
 	}
-	for g in ParamWheres(s, k, done) {
+	for g in try ParamWheres(s, k, done) {
 		out = out.Append(g)
 	}
 	out

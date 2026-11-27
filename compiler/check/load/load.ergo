@@ -11,6 +11,7 @@ import compiler/check/store
 import compiler/check/task
 import compiler/check/types
 import compiler/syntax
+import dense
 import fs
 import option
 import slices
@@ -195,7 +196,7 @@ func Deps(s store.Store, have []types.Iface) []types.Iface {
 // the interfaces of have and of pkgs done before it. A package of an
 // import cycle reads empty interfaces for the imports not done when no
 // pass does more.
-func Interfaces(pkgs []task.Package, ext []types.Ext, foreign []types.Foreign, have []types.Iface) []types.Iface {
+func Interfaces(pkgs []task.Package, ext []types.Ext, foreign []types.Foreign, have []types.Iface) []types.Iface fails dense.Capacity {
 	let mut done = have
 	let mut did = []bool{}
 	for _ in pkgs {
@@ -212,7 +213,7 @@ func Interfaces(pkgs []task.Package, ext []types.Ext, foreign []types.Foreign, h
 				if did[i] || (pass == 1 && progress) {
 					continue
 				}
-				let s = bind.Collect(p.Path, p.Files)
+				let s = try bind.Collect(p.Path, p.Files)
 				if pass == 0 {
 					let mut ready = true
 					for path in store.ImportPaths(s) {
@@ -230,7 +231,7 @@ func Interfaces(pkgs []task.Package, ext []types.Ext, foreign []types.Foreign, h
 				let parsed = parsedOf(p.Files)
 				let e = Join(ext, types.ExtOf(s, deps))
 				let kinds = types.SolveKinds(s, parsed, e)
-				done = done.Append(types.Interface(s, parsed, kinds, e, foreign, deps))
+				done = done.Append(try types.Interface(s, parsed, kinds, e, foreign, deps))
 				did[i] = true
 				left = left - 1
 				progress = true

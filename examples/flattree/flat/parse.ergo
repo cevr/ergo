@@ -16,7 +16,7 @@ type reader {
 
 // Parse is the flat tree of the JSON text src. It fails where tree.Parse
 // fails, with the same failure.
-func Parse(src string) Tree fails tree.Malformed {
+func Parse(src string) Tree fails tree.Malformed | dense.Capacity {
 	let mut r = reader{t: empty(src), pos: 0, depth: 0}
 	skip(&r)
 	let root = try value(&r)
@@ -33,7 +33,7 @@ law FlatEqualsTree(seed int) {
 	for v in tree.Samples(seed) {
 		for form in []string{tree.Compact(v), tree.Indent(v)} {
 			let t = Parse(form) catch {
-			case tree.Malformed:
+			case tree.Malformed, dense.Capacity:
 				return false
 			}
 			let want = tree.Parse(form) catch {
@@ -68,11 +68,13 @@ law FailsWhereTheTreeFails(seed int, at int, c byte) {
 					return false
 				}
 				continue
+			case dense.Capacity:
+				return false
 			}
 			return false
 		}
 		let t = Parse(broken) catch {
-		case tree.Malformed:
+		case tree.Malformed, dense.Capacity:
 			return false
 		}
 		if !tree.Equal(ToTree(t, Root(t)), want) {
@@ -87,13 +89,13 @@ law FailsWhereTheTreeFails(seed int, at int, c byte) {
 law PrintRoundTrips(seed int) {
 	for v in tree.Samples(seed) {
 		let t = Parse(tree.Compact(v)) catch {
-		case tree.Malformed:
+		case tree.Malformed, dense.Capacity:
 			return false
 		}
 		let value = ToTree(t, Root(t))
 		for form in []string{Compact(t, Root(t)), Indent(t, Root(t))} {
 			let back = Parse(form) catch {
-			case tree.Malformed:
+			case tree.Malformed, dense.Capacity:
 				return false
 			}
 			if !tree.Equal(ToTree(back, Root(back)), value) {
@@ -109,7 +111,7 @@ law PrintRoundTrips(seed int) {
 law PointersReachTheTreesPlaces(seed int) {
 	for v in tree.Samples(seed) {
 		let t = Parse(tree.Compact(v)) catch {
-		case tree.Malformed:
+		case tree.Malformed, dense.Capacity:
 			return false
 		}
 		for p in tree.Places(v) {
@@ -131,7 +133,7 @@ law PointersReachTheTreesPlaces(seed int) {
 law ChildrenStayInside(seed int) {
 	for v in tree.Samples(seed) {
 		let t = Parse(tree.Indent(v)) catch {
-		case tree.Malformed:
+		case tree.Malformed, dense.Capacity:
 			return false
 		}
 		let mut items = 0
@@ -169,7 +171,7 @@ law ChildrenStayInside(seed int) {
 law KeysAreInterned(seed int) {
 	for v in tree.Samples(seed) {
 		let t = Parse(tree.Compact(v)) catch {
-		case tree.Malformed:
+		case tree.Malformed, dense.Capacity:
 			return false
 		}
 		let mut all = []Member{}
@@ -211,7 +213,7 @@ func skip(r mut reader) {
 	}
 }
 
-func value(r mut reader) dense.ID[Node] fails tree.Malformed {
+func value(r mut reader) dense.ID[Node] fails tree.Malformed | dense.Capacity {
 	let src = r.t.src
 	if r.pos >= src.Len() {
 		return tree.Locate(src, r.pos, "expected a value, found the end")
@@ -236,7 +238,7 @@ func value(r mut reader) dense.ID[Node] fails tree.Malformed {
 	}
 }
 
-func word(r mut reader, w string, kind uint8) dense.ID[Node] fails tree.Malformed {
+func word(r mut reader, w string, kind uint8) dense.ID[Node] fails tree.Malformed | dense.Capacity {
 	let src = r.t.src
 	for k in 0..w.Len() {
 		if r.pos >= src.Len() || src[r.pos] != w[k] {
@@ -248,7 +250,7 @@ func word(r mut reader, w string, kind uint8) dense.ID[Node] fails tree.Malforme
 }
 
 // numeral reads a number with tree's machine and keeps its span.
-func numeral(r mut reader) dense.ID[Node] fails tree.Malformed {
+func numeral(r mut reader) dense.ID[Node] fails tree.Malformed | dense.Capacity {
 	let start = r.pos
 	let (n, broken) = tree.Scan(strings.Slice(r.t.src, start, r.t.src.Len()))
 	match broken {
@@ -264,7 +266,7 @@ func numeral(r mut reader) dense.ID[Node] fails tree.Malformed {
 // escape and only ASCII, else tree's decoding, interned. It is the row
 // the string has and its interned key id when decoded, or the first
 // malformed byte.
-func text(r mut reader) (cell, dense.Opt[Key]) fails tree.Malformed {
+func text(r mut reader) (cell, dense.Opt[Key]) fails tree.Malformed | dense.Capacity {
 	let src = r.t.src
 	let start = r.pos + 1
 	let mut i = start
@@ -281,17 +283,17 @@ func text(r mut reader) (cell, dense.Opt[Key]) fails tree.Malformed {
 	}
 	let d = try tree.ReadString(src, r.pos)
 	r.pos = d.End
-	let k = intern(&r.t, d.Text)
+	let k = try intern(&r.t, d.Text)
 	(cell{kind: kText, a: uint32(dense.Index(k)), b: 0}, dense.OptOf(k))
 }
 
-func str(r mut reader) dense.ID[Node] fails tree.Malformed {
+func str(r mut reader) dense.ID[Node] fails tree.Malformed | dense.Capacity {
 	let (row, _) = try text(r)
 	put(&r.t, row)
 }
 
 // key reads a member's key and is its interned id.
-func key(r mut reader) dense.ID[Key] fails tree.Malformed {
+func key(r mut reader) dense.ID[Key] fails tree.Malformed | dense.Capacity {
 	let (row, id) = try text(r)
 	match dense.Unpack(id) {
 	case option.Some as k:
@@ -312,7 +314,7 @@ func enter(r mut reader) fails tree.Malformed {
 	skip(r)
 }
 
-func array(r mut reader) dense.ID[Node] fails tree.Malformed {
+func array(r mut reader) dense.ID[Node] fails tree.Malformed | dense.Capacity {
 	try enter(r)
 	let src = r.t.src
 	// Room for a typical container's children: gathering them grows no
@@ -345,7 +347,7 @@ func array(r mut reader) dense.ID[Node] fails tree.Malformed {
 	}
 }
 
-func object(r mut reader) dense.ID[Node] fails tree.Malformed {
+func object(r mut reader) dense.ID[Node] fails tree.Malformed | dense.Capacity {
 	try enter(r)
 	let src = r.t.src
 	// Room for a typical object's members, as array's items.

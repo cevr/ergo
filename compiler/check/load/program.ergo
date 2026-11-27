@@ -8,6 +8,7 @@ import compiler/check/expr
 import compiler/check/store
 import compiler/check/task
 import compiler/check/types
+import dense
 import fs
 import option
 import slices
@@ -72,14 +73,14 @@ func UnitOf(tab Tables, files []bind.File, paths []string) Unit {
 
 // Outside is the interfaces of the packages the units import and do not
 // hold, loaded from std, transitively: each unit's, against its tables.
-func Outside(units []Unit, std string) []types.Iface needs fs.Files {
+func Outside(units []Unit, std string) []types.Iface fails dense.Capacity needs fs.Files {
 	let mut held = []string{}
 	for u in units {
 		held = held.Append(u.Path)
 	}
 	let mut have = []types.Iface{}
 	for u in units {
-		let (h, o) = OutsideOne(bind.Imports(u.Files), u.Dir, u.Tab, held, have, std)
+		let (h, o) = try OutsideOne(bind.Imports(u.Files), u.Dir, u.Tab, held, have, std)
 		held = h
 		have = o
 	}
@@ -89,7 +90,7 @@ func Outside(units []Unit, std string) []types.Iface needs fs.Files {
 // OutsideOne is Outside's step for one unit, of imports, in folder dir,
 // with tables tab: held and have with the packages its imports reach that
 // held does not name, loaded from std, and their interfaces after have.
-func OutsideOne(imports []string, dir string, tab Tables, held []string, have []types.Iface, std string) ([]string, []types.Iface) needs fs.Files {
+func OutsideOne(imports []string, dir string, tab Tables, held []string, have []types.Iface, std string) ([]string, []types.Iface) fails dense.Capacity needs fs.Files {
 	if std == "" {
 		return (held, have)
 	}
@@ -111,7 +112,7 @@ func OutsideOne(imports []string, dir string, tab Tables, held []string, have []
 	for p in pkgs {
 		h = h.Append(p.Path)
 	}
-	(h, Interfaces(pkgs, tab.Ext, tab.Foreign, have))
+	(h, try Interfaces(pkgs, tab.Ext, tab.Foreign, have))
 }
 
 // Program is a run's units bound and loaded: each loaded package (Loaded)
@@ -136,12 +137,12 @@ func isSome[T](o option.Option[T]) bool {
 // imports' interfaces (types.Iface) done first (those of have0, the
 // imports outside the run) (S3d3, S3d12). Up to threads package tasks
 // bind at once (check/task); the result does not depend on it.
-func LoadAll(units []Unit, have0 []types.Iface, threads int) Program {
+func LoadAll(units []Unit, have0 []types.Iface, threads int) Program fails dense.Capacity {
 	let mut pkgs = []task.Package{}
 	for u in units {
 		pkgs = pkgs.Append(task.Package{Path: u.Path, Files: u.Files})
 	}
-	let checked = task.Check(pkgs, threads)
+	let checked = try task.Check(pkgs, threads)
 	let mut stores = []store.Store{}
 	let mut have = have0
 	let mut done = []bool{}
@@ -182,7 +183,7 @@ func LoadAll(units []Unit, have0 []types.Iface, threads int) Program {
 				}
 				let deps = Deps(stores[i], have)
 				let mut s = stores[i]
-				let k = expr.Load(&s, units[i].Files, c.Uses, c.Parents, units[i].Tab.Ext, units[i].Tab.Foreign, deps, units[i].Tab.PkgName == "")
+				let k = try expr.Load(&s, units[i].Files, c.Uses, c.Parents, units[i].Tab.Ext, units[i].Tab.Foreign, deps, units[i].Tab.PkgName == "")
 				// Its importers read it by its import path, which its
 				// types print with (a checked root's own path is main).
 				// Freeze from the bound declarations, not the separately
@@ -190,7 +191,7 @@ func LoadAll(units []Unit, have0 []types.Iface, threads int) Program {
 				// function provider at its import path exactly once.
 				let mut at = stores[i]
 				store.SetPath(&at, units[i].Path)
-				have = have.Append(types.Interface(at, k.Parsed, k.Kinds, k.Ext, units[i].Tab.Foreign, deps))
+				have = have.Append(try types.Interface(at, k.Parsed, k.Kinds, k.Ext, units[i].Tab.Foreign, deps))
 				done[i] = true
 				stores[i] = s
 				ks[i] = option.Some[expr.Pkg]{Value: k}
@@ -234,7 +235,7 @@ func appendDep(deps []expr.Dep, e expr.Dep) []expr.Dep {
 // Append, Get, Put and Delete are functions on slices and Maps; types.md,
 // Methods 7). A caller that writes each package as it is typed holds one
 // typing at a time.
-func TypeAt(p Program, i int) Typed {
+func TypeAt(p Program, i int) Typed fails dense.Capacity {
 	let d = p.Loaded[i]
 	let mut deps = []expr.Dep{}
 	for e in p.Loaded {
@@ -271,6 +272,6 @@ func TypeAt(p Program, i int) Typed {
 	}
 	let mut s = d.S
 	let k = expr.WithDeps(d.K, deps)
-	let t = expr.Check(&s, k)
+	let t = try expr.Check(&s, k)
 	Typed{S: s, K: k, T: t}
 }

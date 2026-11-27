@@ -95,7 +95,7 @@ func (b *irBuilder) retOf(x syntax.Expr, p irPos) []*irStmt {
 			// returns (ir_with.go), as a with that is the body's tail.
 			return b.withStmt(w, true, nil)
 		}
-		if _, implicit := b.l.info.Implicit[x]; implicit || b.l.info.ReturnedTemps[call] {
+		if _, implicit := b.l.info.Implicit[x]; implicit || b.l.info.ReturnedTemps[call] || b.result != nil && b.l.vals != nil && b.l.vals.clone[call] {
 			// A converted or kept result needs a success edge of its
 			// own. A failed call produces no value to own or convert.
 			pre, v := b.tryValue(call)
@@ -275,7 +275,15 @@ func (b *irBuilder) failExpr(x syntax.Expr) ([]*irStmt, *irExpr) {
 // result can acquire its owner (R43, R10), which precedes any conversion.
 func (b *irBuilder) tryValue(call *syntax.CallExpr) ([]*irStmt, *irExpr) {
 	pre, v := b.try(call)
-	if v == nil || b.l.info.OwnedTemps[call] == nil {
+	if v == nil {
+		return pre, nil
+	}
+	if b.l.vals != nil && b.l.vals.clone[call] {
+		hold, nv := b.collect(func() ([]*irStmt, *irExpr) { return nil, b.valueCopy(call, v) })
+		pre = append(pre, hold...)
+		v = nv
+	}
+	if b.l.info.OwnedTemps[call] == nil {
 		return pre, v
 	}
 	hold, v := b.collect(func() ([]*irStmt, *irExpr) { return nil, b.ownTemp(call, v) })
@@ -639,11 +647,16 @@ func irCatchLeaves(then []*irStmt, result int) bool {
 // catch's arms, as tryValue does on a try's success edge.
 func (b *irBuilder) catchValue(src syntax.Expr, val *irExpr, result check.Type) ([]*irStmt, *irExpr) {
 	key := unparen(src)
-	if !b.l.info.ReturnedTemps[key] {
+	cloned := b.l.vals != nil && b.l.vals.clone[key]
+	if !b.l.info.ReturnedTemps[key] && !cloned {
 		return nil, b.variantInto(b.l.info.Types[src], result, val, src)
 	}
 	return b.collect(func() ([]*irStmt, *irExpr) {
-		return nil, b.assignedTo(src, b.implicit(src, b.ownTemp(key, val)), result)
+		v := b.valueCopy(key, val)
+		if !b.l.info.ReturnedTemps[key] {
+			return nil, b.variantInto(b.l.info.Types[src], result, v, src)
+		}
+		return nil, b.assignedTo(src, b.implicit(src, b.ownTemp(key, v)), result)
 	})
 }
 

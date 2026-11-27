@@ -22,6 +22,7 @@ import compiler/check/bind
 import compiler/check/inc
 import compiler/check/task
 import compiler/syntax
+import dense
 import fs
 import io
 import os
@@ -90,7 +91,11 @@ func run(args []string) fails os.Exit needs fs.Files | io.Stdout {
 				pkgs = pkgs.Append(loadDir(f[0], f[1]))
 			}
 		}
-		let now = inc.Scratch(pkgs, task.Check(pkgs, 1))
+		let checked = task.Check(pkgs, 1) catch {
+		case dense.Capacity:
+			return os.Exit{Code: 1, Message: "incdump: dense capacity"}
+		}
+		let now = inc.Scratch(pkgs, checked)
 		let mut paths = []string{}
 		let mut agrees = true
 		if n == 0 {

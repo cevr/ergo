@@ -4,6 +4,7 @@
 // failure as the line flattree: FILE:LINE:COL: reason. The two sides
 // give the same bytes for every command.
 
+import dense
 import flattree/flat
 import flattree/tree
 
@@ -61,6 +62,8 @@ func LoadFlat(path string) flat.Tree fails Failed needs Documents {
 	flat.Parse(src) catch {
 	case tree.Malformed as m:
 		return malformed(path, m)
+	case dense.Capacity:
+		return Failed{Line: path + ": document exceeds store capacity"}
 	}
 }
 

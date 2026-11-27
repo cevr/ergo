@@ -117,7 +117,11 @@ func failureVariant(st fnb, t dense.ID[store.TKey]) option.Option[dense.ID[store
 	match store.Lookup(st.s, nameText(p, td.Name)) {
 	case option.Some{Value: union}:
 		let mut s = st.s
-		option.Some[dense.ID[store.TKey]]{Value: store.TNamed(&s, union)}
+		let tn = store.TNamed(&s, union) catch {
+		case dense.Capacity:
+			return option.None
+		}
+		option.Some[dense.ID[store.TKey]]{Value: tn}
 	case option.None:
 		option.None
 	}
@@ -249,7 +253,11 @@ func recordFailure(st fnb, x dense.ID[syntax.Node], success dense.ID[store.TKey]
 		return stop("return does not build a declared failure")
 	}
 	let mut s = st.s
-	if t == success || failureMember(infer.VariantsOf(&s, st.k.Unions, success), t) {
+	let vs = infer.VariantsOf(&s, st.k.Unions, success) catch {
+	case dense.Capacity:
+		return stop("dense capacity")
+	}
+	if t == success || failureMember(vs, t) {
 		return stop("checker: failure also inhabits the success result")
 	}
 	if store.KindOfType(st.s, t) == store.KNamed && failureVariant(st, t) != option.None {

@@ -205,9 +205,16 @@ func roundTrips(seed uint32) bool {
 	}
 	let mut names = dense.NewCount[dense.Str]()
 	for _ in 0..10 {
-		let _ = names.Next()
+		let _ = names.Next() catch {
+		case dense.Capacity:
+			return false
+		}
 	}
-		NameAt(q, ir.HandoffID(names.Next())) == option.Some[string]{Value: "main.ergo"} &&
+	let target = names.Next() catch {
+	case dense.Capacity:
+		return false
+	}
+		NameAt(q, ir.HandoffID(target)) == option.Some[string]{Value: "main.ergo"} &&
 		Word(q, ir.HInit, 0, 0) == option.Some[uint32]{Value: uint32(4)} &&
 		Word(q, ir.HInit, 1, 0) == option.Some[uint32]{Value: uint32(3)}
 }

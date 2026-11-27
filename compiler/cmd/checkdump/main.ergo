@@ -29,6 +29,7 @@ import compiler/check/providing
 import compiler/check/rows
 import compiler/check/types
 import compiler/syntax
+import dense
 import fs
 import io
 import json
@@ -96,7 +97,7 @@ func missingOf(ims []string, known Map[string, bool]) []string {
 	out
 }
 
-func dumpOne(i int, srcs []string, miss []string, d load.Typed, deps Map[string, Map[string, bool]]) string {
+func dumpOne(i int, srcs []string, miss []string, d load.Typed, deps Map[string, Map[string, bool]]) string fails dense.Capacity {
 	let held = diag.Held(d.S, d.K, d.T, deps)
 	let mut ds = diag.UnusedWithImports(d.K.Files, d.S, d.K.U, d.K.Ps, miss, providing.Quiet(d.S, d.K, held), d.T.UsedImports)
 	for g in diag.Flow(d.S, d.K, d.T, srcs) {
@@ -117,7 +118,7 @@ func dumpOne(i int, srcs []string, miss []string, d load.Typed, deps Map[string,
 	for g in rows.Rows(d.S, d.K, d.T) {
 		ds = ds.Append(g)
 	}
-	for g in providing.Check(d.S, d.K) {
+	for g in try providing.Check(d.S, d.K) {
 		ds = ds.Append(g)
 	}
 	for g in diag.Dropped(d.S, d.K, d.T, footprint.Of(d.S, d.K, d.T), deps) {
@@ -139,7 +140,7 @@ func dumpOne(i int, srcs []string, miss []string, d load.Typed, deps Map[string,
 		ds = ds.Append(diag.Diag{File: g.File, Offset: offset, Length: syntax.NodeEnd(parsed, g.At) - offset, Code: g.Code, Message: g.Message})
 	}
 	let mut s = d.S
-	for g in facts.Diags(&s, d.K) {
+	for g in try facts.Diags(&s, d.K) {
 		ds = ds.Append(g)
 	}
 	let mut lines = []syntax.Lines{}
@@ -233,7 +234,10 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 			let tab = load.TablesOf(try read(sp.ext), try read(sp.foreign))
 			let dir = if sp.files.Len() > 0 { load.Dir(sp.files[0]) } else { "." }
 			let prev = held.Len()
-			let (h, o) = load.OutsideOne(ims, dir, tab, held, outside, std)
+			let (h, o) = load.OutsideOne(ims, dir, tab, held, outside, std) catch {
+			case dense.Capacity:
+				return os.Exit{Code: 1, Message: "checkdump: dense capacity"}
+			}
 			held = h
 			outside = o
 			for k in prev..held.Len() {
@@ -257,7 +261,10 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 			units = units.Append(u)
 			srcs = srcs.Append(s)
 		}
-		let p = load.LoadAll(units, outside, threads)
+		let p = load.LoadAll(units, outside, threads) catch {
+		case dense.Capacity:
+			return os.Exit{Code: 1, Message: "checkdump: dense capacity"}
+		}
 		let mut deps = Map[string, Map[string, bool]]{}
 		let mut sizes = slices.Repeat([]int{0}, p.Loaded.Len())
 		let mut grew = true
@@ -275,8 +282,15 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 		let mut b = strings.NewBuilder()
 		for i in 0..p.Loaded.Len() {
 			let at = p.Units[i]
-			let d = load.TypeAt(p, i)
-			b.WriteString(dumpOne(i, srcs[at], missingOf(imports[at], known), d, deps))
+			let d = load.TypeAt(p, i) catch {
+			case dense.Capacity:
+				return os.Exit{Code: 1, Message: "checkdump: dense capacity"}
+			}
+			let one = dumpOne(i, srcs[at], missingOf(imports[at], known), d, deps) catch {
+			case dense.Capacity:
+				return os.Exit{Code: 1, Message: "checkdump: dense capacity"}
+			}
+			b.WriteString(one)
 		}
 		io.Stdout.Print(b.String())
 		return
@@ -298,8 +312,14 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 			let (u, s) = try specUnit(specs[i])
 			let keep = plan.Last[i] >= 0
 			let path = u.Path
-			let st = load.Step(u, arts, outside, threads, keep)
-			blocks[i] = dumpOne(i, s, missingOf(imports[i], known), st.T, resDeps)
+			let st = load.Step(u, arts, outside, threads, keep) catch {
+			case dense.Capacity:
+				return os.Exit{Code: 1, Message: "checkdump: dense capacity"}
+			}
+			blocks[i] = dumpOne(i, s, missingOf(imports[i], known), st.T, resDeps) catch {
+			case dense.Capacity:
+				return os.Exit{Code: 1, Message: "checkdump: dense capacity"}
+			}
 			match st.A {
 			case option.Some{Value: a}:
 				arts[path] = option.Some[load.Art]{Value: a}

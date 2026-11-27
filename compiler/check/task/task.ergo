@@ -77,10 +77,10 @@ func indexOf(pkgs []Package, path string) int {
 // CheckOne is one package task: collect, the parent column, bind as body
 // tasks against deps (the frozen interfaces of its imports, in its import
 // list's order), then freeze.
-func CheckOne(p Package, deps []store.Frozen, threads int) Checked {
-	let s = bind.Collect(p.Path, p.Files)
-	let ps = bind.BuildParents(p.Files)
-	let (bound, u) = bind.Bind(s, deps, ps, p.Files, threads)
+func CheckOne(p Package, deps []store.Frozen, threads int) Checked fails dense.Capacity {
+	let s = try bind.Collect(p.Path, p.Files)
+	let ps = try bind.BuildParents(p.Files)
+	let (bound, u) = try bind.Bind(s, deps, ps, p.Files, threads)
 	Checked{Path: p.Path, Store: store.Freeze(bound), Parents: ps, Uses: u}
 }
 
@@ -116,7 +116,7 @@ func depsOf(p Package, pkgs []Package, done []option.Option[Checked]) []store.Fr
 // to threads tasks too. The result has one Checked per package, in pkgs'
 // order. The packages of an import cycle run last, against empty
 // interfaces for the imports of the cycle.
-func Check(pkgs []Package, threads int) []Checked {
+func Check(pkgs []Package, threads int) []Checked fails dense.Capacity {
 	let level = levels(pkgs)
 	let mut done = []option.Option[Checked]{}
 	let mut top = 0
@@ -138,7 +138,7 @@ func Check(pkgs []Package, threads int) []Checked {
 			continue
 		}
 		let frozen = done
-		let out = tasks.Transform(members, threads, func(i int) Checked { CheckOne(pkgs[i], depsOf(pkgs[i], pkgs, frozen), threads) })
+		let out = try tasks.Transform(members, threads, func(i int) Checked fails dense.Capacity { try CheckOne(pkgs[i], depsOf(pkgs[i], pkgs, frozen), threads) })
 		for k, i in members {
 			done[i] = option.Some{Value: out[k]}
 		}
@@ -161,7 +161,10 @@ func Check(pkgs []Package, threads int) []Checked {
 // H1 always resolve, so the law is never vacuous.
 law ImportsNameTheirDeclarations(picks []int) {
 	let pkgs = programOf(picks)
-	let checked = Check(pkgs, 1)
+	let checked = Check(pkgs, 1) catch {
+	case dense.Capacity:
+		return false
+	}
 	let mut ok = checked.Len() == 4
 	let mut resolved = 0
 	for c in checked {
@@ -250,8 +253,14 @@ func rowText(p syntax.Parsed, id dense.ID[syntax.Node]) string { syntax.TokText(
 // packages' order (C0/plan.md §3 rule 4 for package tasks).
 law ProgramIsThreadFree(picks []int, n int) {
 	let pkgs = programOf(picks)
-	let one = Check(pkgs, 1)
-	let many = Check(pkgs, 1+((n%8)+8)%8)
+	let one = Check(pkgs, 1) catch {
+	case dense.Capacity:
+		return false
+	}
+	let many = Check(pkgs, 1+((n%8)+8)%8) catch {
+	case dense.Capacity:
+		return false
+	}
 	let mut ok = one.Len() == many.Len()
 	for k, c in one {
 		if !ok {
