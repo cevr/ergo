@@ -146,6 +146,11 @@ func UpdateLedger(a Analysis, req BuildRequest) (int, error) {
 	if err != nil && !errors.As(err, &refuted) {
 		return 0, err
 	}
+	factEntries, ferr := factLawEntries(unit.Package, names, old, keys)
+	if ferr != nil {
+		return 0, ferr
+	}
+	fresh = append(fresh, factEntries...)
 	// A skipped licence fails the test once the ledger is written
 	// (AC10): the entry records it, and the error names the fix.
 	verdict := err
@@ -228,9 +233,8 @@ func (s ledgerSource) declares(e lower.LedgerEntry) bool {
 	provPkg, prov := e.ProviderPackage()
 	if p, known := s.pkg(lawPkg); known && (p == nil || !slices.ContainsFunc(p.Laws, func(l *check.Law) bool {
 		if e.Provider == "" {
-			// A top-level law's entry (LF6b): the law, in the
-			// rewrite's scope still.
-			return l.Owner == nil && l.Machine == nil && l.Name == law && l.TopRewrite() != nil
+			// A top-level law's entry (LF6b, Facts 7): the law, in scope still.
+			return l.Owner == nil && l.Machine == nil && l.Name == law && (l.TopRewrite() != nil || l.FactPlan != nil)
 		}
 		return l.Owner != nil && l.Owner.Name+"."+l.Name == law
 	})) {

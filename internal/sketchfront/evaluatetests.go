@@ -50,6 +50,9 @@ type TestAnswer struct {
 	// PassedStored records the indices of Budget.StoredCases[name] that passed
 	// during replay, keyed by obligation name.
 	PassedStored map[string][]int
+	// RefutedFactLaws records the law names of derived fact/invariant laws that
+	// evaluated to Refuted during this test run.
+	RefutedFactLaws []string
 }
 
 // EvaluateTests answers the root package's full `ergo test` (no --law,
@@ -129,7 +132,16 @@ func (a Analysis) EvaluateTestsWithCases(seed uint64, states int, admitted, sour
 	var out strings.Builder
 	stored := 0
 	var refutedTapes []RefutedTape
+	var refutedFactLaws []string
 	passedStored := map[string][]int{}
+	factLawNames := map[string]bool{}
+	if pkg != nil {
+		for _, law := range pkg.Laws {
+			if law.FactPlan != nil {
+				factLawNames["law "+law.Title(pkg)] = true
+			}
+		}
+	}
 	for i, line := range lines {
 		if i == len(lines)-1 {
 			out.WriteString(line + "\n")
@@ -138,6 +150,9 @@ func (a Analysis) EvaluateTestsWithCases(seed uint64, states int, admitted, sour
 		r := rep.Results[i]
 		if r.Status == eval.Refuted && r.ShrunkTape != nil {
 			refutedTapes = append(refutedTapes, RefutedTape{Name: r.Name, Tape: r.ShrunkTape})
+		}
+		if r.Status == eval.Refuted && factLawNames[r.Name] {
+			refutedFactLaws = append(refutedFactLaws, r.Name)
 		}
 		if len(r.PassedStored) > 0 {
 			passedStored[r.Name] = r.PassedStored
@@ -158,8 +173,9 @@ func (a Analysis) EvaluateTestsWithCases(seed uint64, states int, admitted, sour
 		Obligations:  len(rep.Results) - stored,
 		Stored:       stored,
 		Steps:        rep.Steps,
-		RefutedTapes: refutedTapes,
-		PassedStored: passedStored,
+		RefutedTapes:    refutedTapes,
+		PassedStored:    passedStored,
+		RefutedFactLaws: refutedFactLaws,
 	}
 	if stderr != "" {
 		answer.Stderr = stderr + "\n"

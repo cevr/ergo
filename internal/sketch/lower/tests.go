@@ -252,7 +252,7 @@ func (l *lowerer) nameTests() {
 				}
 			}
 		}
-		if law := r.Law; lawLowered(r) && law.Machine != nil && law.Decl.Reach != nil {
+		if law := r.Law; lawLowered(r) && law.Machine != nil && law.Decl != nil && law.Decl.Reach != nil {
 			state := law.Machine.Type.(*check.Named).Underlying().(*check.MachineType).State
 			if l.keyWhy(state) == "" {
 				l.keyTypes(state, map[string]bool{}, func(t check.Type) {
@@ -298,28 +298,30 @@ func (l *lowerer) nameTests() {
 			continue
 		}
 		l.lawSometimesSites(r.Law)
-		syntax.Inspect(r.Law.Decl, func(n syntax.Node) bool {
-			var x syntax.Expr
-			switch a := n.(type) {
-			case *syntax.AssertStmt:
-				if l.ir != nil {
-					l.pkgName(assertShowKey(a), "ergoAssertShow")
+		if r.Law.Decl != nil {
+			syntax.Inspect(r.Law.Decl, func(n syntax.Node) bool {
+				var x syntax.Expr
+				switch a := n.(type) {
+				case *syntax.AssertStmt:
+					if l.ir != nil {
+						l.pkgName(assertShowKey(a), "ergoAssertShow")
+					}
+					x = a.X
+				case *syntax.AlwaysStmt:
+					if l.ir != nil {
+						l.pkgName(assertShowKey(a), "ergoAssertShow")
+					}
+					x = a.X
 				}
-				x = a.X
-			case *syntax.AlwaysStmt:
-				if l.ir != nil {
-					l.pkgName(assertShowKey(a), "ergoAssertShow")
+				if x != nil && r.Law.Pkg == l.pkg {
+					if _, lt, rt, shown := l.assertShown(x); shown {
+						reserveLit(lt)
+						reserveLit(rt)
+					}
 				}
-				x = a.X
-			}
-			if x != nil && r.Law.Pkg == l.pkg {
-				if _, lt, rt, shown := l.assertShown(x); shown {
-					reserveLit(lt)
-					reserveLit(rt)
-				}
-			}
-			return true
-		})
+				return true
+			})
+		}
 	}
 	if l.ir != nil {
 		l.pkgName(refutedKey, "ergoLawRefuted") // ir_assert.go
@@ -382,6 +384,10 @@ func (l *lowerer) genRoots(f func(check.Type)) {
 		if !lawLowered(r) {
 			continue
 		}
+		if law.FactPlan != nil {
+			l.factLawGenTypes(law, f)
+			continue
+		}
 		if law.Claimed() {
 			for _, b := range r.Bindings {
 				for _, in := range testplan.Law(law, b).Inputs {
@@ -406,7 +412,7 @@ func (l *lowerer) genRoots(f func(check.Type)) {
 				}
 			}
 		}
-		if law.Decl.Reach != nil {
+		if law.Decl != nil && law.Decl.Reach != nil {
 			// A machine's reachability law (MU6) generates its signals.
 			for _, t := range l.reachTypes(law) {
 				f(t)
@@ -589,6 +595,10 @@ func lawFrame(info *check.Info, d *syntax.LawDecl, result check.Type) *frame {
 // operation type from env, which the run binds to the provider under test.
 // A rewrite law lowers to its sides instead (rewriteDecl).
 func (l *lowerer) lawDecl(law *check.Law, sp *specCopy) {
+	if law.FactPlan != nil {
+		l.factLawDecl(law)
+		return
+	}
 	if law.Rewrite != nil {
 		l.rewriteDecl(law)
 		return
@@ -933,7 +943,7 @@ func (l *lowerer) testEntry(b *strings.Builder) {
 		return s + "\t\treturn " + l.helper("Tests") + "(" + env + ", " + seed + ")\n"
 	}) + ")\n}\n\n")
 	for _, r := range l.runLaws() {
-		if !lawLowered(r) || r.Law.Decl.Reach != nil {
+		if !lawLowered(r) || (r.Law.Decl != nil && r.Law.Decl.Reach != nil) {
 			continue
 		}
 		if r.Law.Claimed() {
@@ -1197,7 +1207,7 @@ func (l *lowerer) lawRuns(b *strings.Builder, lr check.LawRun, scope *namer, env
 	}
 	// A machine's reachability law has no operation-type slot, so no
 	// context binds it: it runs before the context runs are deferred.
-	if l.machineLawRuns(b, law, scope, env, seed, failed) {
+	if l.machineLawRuns(b, law, scope, env, seed, failed) || l.factLawRuns(b, law, scope, env, seed, failed) {
 		return
 	}
 	// The runs under a context take the case's task from here, the one
@@ -1231,7 +1241,7 @@ func (l *lowerer) lawRuns(b *strings.Builder, lr check.LawRun, scope *namer, env
 		}
 		targets = append(targets, target{label: label, b: bd})
 	}
-	at := strconv.Quote(l.siteText(law.Decl))
+	at := strconv.Quote(l.siteText(l.lawSiteNode(law)))
 	for _, tg := range targets {
 		// A run whose verdict ergo test found in its store (--cached;
 		// lawcache) prints that verdict, marked, and does not run.
@@ -1258,6 +1268,7 @@ func (l *lowerer) lawTarget(b *strings.Builder, law *check.Law, label string, bd
 		label string
 		b     []check.LawProvider
 	}{label, bd}
+	site := l.lawSiteNode(law)
 	{
 		if law.Rewrite != nil {
 			l.rewriteRuns(b, law, tg.label, tg.b[0], scope, env, seed, failed, at)
@@ -1294,7 +1305,7 @@ func (l *lowerer) lawTarget(b *strings.Builder, law *check.Law, label string, bd
 		var bind []string
 		e, held, err := inner.alloc("e"), inner.alloc("held"), inner.alloc("err")
 		fc := newFuncCtx(l, inner, false)
-		fc.site = law.Decl
+		fc.site = site
 		// provide writes the case's build of the provider p, named by base
 		// and shown as `name = …`, and returns its value converted to the
 		// slot's operation type.
@@ -1307,27 +1318,27 @@ func (l *lowerer) lawTarget(b *strings.Builder, law *check.Law, label string, bd
 				shownArgs := []string{}
 				for _, v := range ctor.Sig.Params {
 					a := inner.alloc(v.Name)
-					b.WriteString("\t\t\t" + a + " := " + l.genExpr(v.Type, r, strconv.Itoa(testDepth), inner, law.Decl) + "\n")
+					b.WriteString("\t\t\t" + a + " := " + l.genExpr(v.Type, r, strconv.Itoa(testDepth), inner, site) + "\n")
 					cargs = append(cargs, a)
-					shownArgs = append(shownArgs, l.litExpr(v.Type, a, law.Decl))
+					shownArgs = append(shownArgs, l.litExpr(v.Type, a, site))
 				}
-				b.WriteString("\t\t\t" + pv + ", _ := " + fc.funcValue(ctor, ctor.Sig, law.Decl, nil) + "(" + strings.Join(cargs, ", ") + ")\n")
+				b.WriteString("\t\t\t" + pv + ", _ := " + fc.funcValue(ctor, ctor.Sig, site, nil) + "(" + strings.Join(cargs, ", ") + ")\n")
 				call := strconv.Quote(sep + name + " = " + l.pkg.Qualified(ctor.Pkg, ctor.Name) + "(")
 				if len(shownArgs) > 0 {
 					call += " + " + strings.Join(shownArgs, ` + ", " + `)
 				}
 				shown = append(shown, call, strconv.Quote(")"))
 			} else {
-				b.WriteString("\t\t\t" + pv + " := " + l.genExpr(p.Type, r, strconv.Itoa(testDepth), inner, law.Decl) + "\n")
-				shown = append(shown, strconv.Quote(sep+name+" = "), l.litExpr(p.Type, pv, law.Decl))
+				b.WriteString("\t\t\t" + pv + " := " + l.genExpr(p.Type, r, strconv.Itoa(testDepth), inner, site) + "\n")
+				shown = append(shown, strconv.Quote(sep+name+" = "), l.litExpr(p.Type, pv, site))
 			}
 			sep = ", "
 			if p.Ptr {
 				// A borrow provider: its operations take *P, so the run
 				// binds the address of the case's P (types.md, Laws 10).
-				return fc.convert(p.Conv, "&"+pv, law.Decl)
+				return fc.convert(p.Conv, "&"+pv, site)
 			}
-			return fc.lawProvider(p, pv, law.Decl)
+			return fc.lawProvider(p, pv, site)
 		}
 		args := []string{"&" + e}
 		callee := l.lawFunc(law)
@@ -1343,7 +1354,7 @@ func (l *lowerer) lawTarget(b *strings.Builder, law *check.Law, label string, bd
 				// after the environment, at the instance the provider
 				// fixes (lawDecl).
 				args = append(args, provide(tg.b[k], "provider", "provider"))
-				args = append(args, fc.lawWitnessArgs(tg.b[k], law.Decl)...)
+				args = append(args, fc.lawWitnessArgs(tg.b[k], site)...)
 				callee = l.lawCallee(law, lawGenericOwner(law), tg.b[k].Slot.TArgs) // mono.go
 				copyArgs = tg.b[k].Slot.TArgs
 				continue
@@ -1375,9 +1386,9 @@ func (l *lowerer) lawTarget(b *strings.Builder, law *check.Law, label string, bd
 			a := inner.alloc(base)
 			draw := func(dst string, t check.Type) {
 				if build := input.ClaimCtor; build != nil {
-					l.drawClaimCtor(b, fc, law.Decl, dst, env, r, build, t)
+					l.drawClaimCtor(b, fc, site, dst, env, r, build, t)
 				} else {
-					b.WriteString("\t\t\t" + dst + " := " + l.genExpr(t, r, strconv.Itoa(testDepth), inner, law.Decl) + "\n")
+					b.WriteString("\t\t\t" + dst + " := " + l.genExpr(t, r, strconv.Itoa(testDepth), inner, site) + "\n")
 				}
 			}
 			if sig := input.Callback; sig != nil {
@@ -1403,13 +1414,13 @@ func (l *lowerer) lawTarget(b *strings.Builder, law *check.Law, label string, bd
 			if input.ClaimCtor != nil {
 				draw(a, vt)
 				args = append(args, a)
-				shown = append(shown, strconv.Quote(sep+v.Name+" = "), l.litExpr(vt, a, law.Decl))
+				shown = append(shown, strconv.Quote(sep+v.Name+" = "), l.litExpr(vt, a, site))
 				sep = ", "
 				continue
 			}
-			gen := l.genExpr(vt, r, strconv.Itoa(testDepth), inner, law.Decl)
+			gen := l.genExpr(vt, r, strconv.Itoa(testDepth), inner, site)
 			if input.Where != nil {
-				gen = l.genRefined(vt, input.Where, r, strconv.Itoa(testDepth), inner, law.Decl)
+				gen = l.genRefined(vt, input.Where, r, strconv.Itoa(testDepth), inner, site)
 			}
 			drawn[k+offset] = a
 			if adm := admissionOf(law, k); adm != nil {
@@ -1427,13 +1438,13 @@ func (l *lowerer) lawTarget(b *strings.Builder, law *check.Law, label string, bd
 				}
 				l.nearDraw(b, adm, k, a, vt, gen, args, bind, admCallee, e, env, r, admitted, distinct, inner, drawn, offset, law)
 				args = append(args, a)
-				shown = append(shown, strconv.Quote(sep+v.Name+" = "), l.litExpr(vt, a, law.Decl))
+				shown = append(shown, strconv.Quote(sep+v.Name+" = "), l.litExpr(vt, a, site))
 				sep = ", "
 				continue
 			}
-			b.WriteString("\t\t\t" + a + " := " + l.tieExpr(plan, k+offset, drawn, vt, r, gen, law.Decl) + "\n")
+			b.WriteString("\t\t\t" + a + " := " + l.tieExpr(plan, k+offset, drawn, vt, r, gen, site) + "\n")
 			args = append(args, a)
-			shown = append(shown, strconv.Quote(sep+v.Name+" = "), l.litExpr(vt, a, law.Decl))
+			shown = append(shown, strconv.Quote(sep+v.Name+" = "), l.litExpr(vt, a, site))
 			sep = ", "
 		}
 		prefix := ""
@@ -1528,7 +1539,7 @@ func (l *lowerer) drawClaimCtor(b *strings.Builder, fc *funcCtx, site syntax.Nod
 // law alone, with flags, a Go string expression: the seed of its generated
 // cases, or none when its values were listed.
 func (l *lowerer) replayLine(law *check.Law, flags string) string {
-	file := l.siteText(law.Decl)
+	file := l.siteText(l.lawSiteNode(law))
 	if i := strings.Index(file, ":"); i >= 0 {
 		file = file[:i]
 	}

@@ -20,9 +20,16 @@
     {
       "file": "facts.md",
       "heading": "Value-tied facts",
-      "status": "designed",
-      "text": ": no compiler support yet. The parser refuses the clauses `given`, `gives` and `keeps`, and a `where` after a record type, with S001.",
-      "witnesses": []
+      "status": "partly implemented",
+      "text": ": parsed and formatted (`internal/sketch/syntax`, `compiler/syntax`), checked for fact validation, flow-sensitive tracking, 2-subject decidable fragment, record invariants and construction authority (`internal/sketch/check`, `compiler/check/facts`), and axiom/invariant derived laws with `ergo.laws` admission (`internal/sketch/lower`, `internal/sketchfront`); lowering reload elimination and unchecked loads remain designed.",
+      "witnesses": [
+        "internal/sketch/syntax:TestFactClausesParseAndFormatRoundTrip",
+        "internal/sketch/check:TestFactsModel",
+        "internal/sketch/check:TestInvariantModel",
+        "internal/sketch/lower:TestFactChecksCatchWrongAxioms",
+        "internal/sketch/lower:TestFactRecordInvariantCatchesFailureExitBreak",
+        "internal/sketchfront:TestFactLedgerAdmissionAndRefusal"
+      ]
     },
     {
       "file": "grammar.md",
@@ -631,10 +638,17 @@
     },
     {
       "construct": "Value-tied facts: `given`, `gives`, `keeps`; record invariants `type T { … } where P(it)`",
-      "status": "designed",
-      "cell": "Designed, not yet implemented: the parser refuses the clauses and a `where` after a record type with S001",
+      "status": "partly implemented",
+      "cell": "Parsed, formatted, checked (`Facts` 1–6, `Record invariants` 1–4), and derived laws/invariant boundary checks with `ergo.laws` admission (`Facts` 7, `Record invariants` 5–6); run-build reload elimination and unchecked loads are designed",
       "section": "[facts](facts.md)",
-      "witnesses": []
+      "witnesses": [
+        "internal/sketch/syntax:TestFactClausesParseAndFormatRoundTrip",
+        "internal/sketch/check:TestFactsModel",
+        "internal/sketch/check:TestInvariantModel",
+        "internal/sketch/lower:TestFactChecksCatchWrongAxioms",
+        "internal/sketch/lower:TestFactRecordInvariantCatchesFailureExitBreak",
+        "internal/sketchfront:TestFactLedgerAdmissionAndRefusal"
+      ]
     },
     {
       "construct": "Derived types `type T derive E`: type plans, plan functions and typed byte patterns",

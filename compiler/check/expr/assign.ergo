@@ -20,15 +20,15 @@ type eqWork { ty dense.ID[store.TKey], seen []store.XRef }
 type astCheckItem { node dense.ID[syntax.Node], inType bool }
 
 type paramCons {
-	name      string,
-	text      string,
-	isComp    bool,
-	isOrd     bool,
-	isNum     bool,
-	isWire    bool,
-	terms     []tsTerm,
-	hasSet    bool,
-	role      dense.Opt[store.TKey],
+	name   string,
+	text   string,
+	isComp bool,
+	isOrd  bool,
+	isNum  bool,
+	isWire bool,
+	terms  []tsTerm,
+	hasSet bool,
+	role   dense.Opt[store.TKey],
 }
 
 type declFact {
@@ -336,8 +336,8 @@ func buildTypeFacts(s mut store.Store, parsed []syntax.Parsed, kinds types.Kinds
 	let mut decls = []declFact{}
 	for _ in 0..nDecls {
 		decls = decls.Append(declFact{
-			file: 0, decl: dense.NoID[syntax.Node](), isStruct: false, isOp: false, isUnion: false, isMachine: false,
-			refined: false, whereText: "", parseName: "", specNode: dense.NoID[syntax.Node](), underT: dense.NoID[store.TKey](),
+			file:     0, decl: dense.NoID[syntax.Node](), isStruct: false, isOp: false, isUnion: false, isMachine: false,
+			refined:  false, whereText: "", parseName: "", specNode: dense.NoID[syntax.Node](), underT: dense.NoID[store.TKey](),
 			variants: []dense.ID[store.TKey]{}, params: []paramCons{}, claims: []dense.ID[store.TKey]{},
 		})
 	}
@@ -452,7 +452,7 @@ func buildTypeFacts(s mut store.Store, parsed []syntax.Parsed, kinds types.Kinds
 					}
 					variants = types.Variants(s, env, uSelf)
 				}
-				let refined = isSome(dense.Unpack(td.Where))
+				let refined = !isStruct && isSome(dense.Unpack(td.Where))
 				let whereText = match dense.Unpack(td.Where) {
 				case option.Some{Value: w}:
 					nodeSrcText(p, w)
@@ -460,8 +460,8 @@ func buildTypeFacts(s mut store.Store, parsed []syntax.Parsed, kinds types.Kinds
 					""
 				}
 				decls[di] = declFact{
-					file: file, decl: dense.OptOf(node), isStruct: isStruct, isOp: isOp, isUnion: isUnion, isMachine: isMachine,
-					refined: refined, whereText: whereText, parseName: parseNameOf(tname),
+					file:     file, decl: dense.OptOf(node), isStruct: isStruct, isOp: isOp, isUnion: isUnion, isMachine: isMachine,
+					refined:  refined, whereText: whereText, parseName: parseNameOf(tname),
 					specNode: specNode, underT: underT, variants: variants, params: pcons, claims: claims,
 				}
 			}
@@ -2057,7 +2057,7 @@ func parseRuneLitText(raw string) intConst {
 	if raw.Len() < 3 || int(raw[0]) != 39 || int(raw[raw.Len()-1]) != 39 {
 		return intConst{ok: false, neg: false, mag: uint64(0), huge: false}
 	}
-	let body = raw[1:raw.Len()-1]
+	let body = raw[1 : raw.Len()-1]
 	if body.Len() == 1 && int(body[0]) != 92 {
 		return intConst{ok: true, neg: false, mag: uint64(int(body[0])), huge: false}
 	}
@@ -2252,7 +2252,7 @@ func intOverflows(c intConst, ord int) bool {
 	} else {
 		uint64(9223372036854775807)
 	}
-	if c.neg { c.mag > maxPos + uint64(1) } else { c.mag > maxPos }
+	if c.neg { c.mag > maxPos+uint64(1) } else { c.mag > maxPos }
 }
 
 func checkConstOverflow(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], want dense.ID[store.TKey]) bool {
@@ -2847,7 +2847,10 @@ func satisfiesConstraint(s mut store.Store, k Pkg, t Typer, callerCons []paramCo
 		for tm in curReq.terms {
 			if tm.comparable {
 				let (cok, _) = isComparableType(s, k, callerCons, u)
-				if cok { ok = true; break }
+				if cok {
+					ok = true
+					break
+				}
 			} else if tm.under {
 				match dense.Unpack(tm.named) {
 				case option.Some{Value: nt}:

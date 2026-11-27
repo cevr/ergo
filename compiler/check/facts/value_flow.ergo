@@ -1,0 +1,2063 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+type factItem { neg bool, fn fnRef, args []factPlace, deps []factPlace, key string }
+
+func factSubjectPlaces(f factItem) []factPlace {
+	if f.deps.Len() > 0 { f.deps } else { f.args }
+}
+
+type factHyp { fid int, key string, places []factPlace }
+
+type optionGiveEntry {
+	root   int,
+	callee fnRef,
+	args   []factCallBinding,
+	specs  []factSpec,
+}
+
+type factEnv {
+	facts       []factItem,
+	hyps        []factHyp,
+	nonNeg      []string,
+	optionGives []optionGiveEntry,
+	terminated  bool,
+}
+
+type loopWrite {
+	place     factPlace,
+	viaCall   bool,
+	hasCallee bool,
+	callee    fnRef,
+	callArgs  []factPlace,
+	borrowIdx int,
+}
+
+func zeroLoopWrite() loopWrite {
+	loopWrite{place: zeroPlace(), viaCall: false, hasCallee: false, callee: noFnRef(), callArgs: []factPlace{}, borrowIdx: 0}
+}
+
+type closureVarEntry { root int, lits []int }
+
+type loopWriteEntry { loopNode int, writes []loopWrite }
+
+type bodyMeta {
+	aliases     Map[int, factPlace],
+	litWrites   Map[int, []factPlace],
+	varClosures Map[int, []int],
+	loopWrites  Map[int, []loopWrite],
+}
+
+type flowWalker {
+	ctx        factCtx,
+	file       int,
+	fn         int,
+	fRef       fnRef,
+	pool       dPool,
+	meta       bodyMeta,
+	loopBreaks [][]factEnv,
+}
+
+func newFactEnv() factEnv {
+	factEnv{facts: []factItem{}, hyps: []factHyp{}, nonNeg: []string{}, optionGives: []optionGiveEntry{}, terminated: false}
+}
+
+func mkFactItem(neg bool, fn fnRef, args []factPlace) factItem {
+	mkFactItemDeps(neg, fn, args, []factPlace{})
+}
+
+func mkFactItemDeps(neg bool, fn fnRef, args []factPlace, deps []factPlace) factItem {
+	let mut argKeys = []string{}
+	for a in args {
+		argKeys = argKeys.Append(placeKey(a))
+	}
+	let prefix = if neg { "!" } else { "" }
+	let k = "\(prefix)\(fnRefKey(fn))(" + strings.Join(argKeys, ",") + ")"
+	factItem{neg: neg, fn: fn, args: args, deps: deps, key: k}
+}
+
+func addEnvFact(e mut factEnv, item factItem) {
+	if !validFnRef(item.fn) {
+		return
+	}
+	for ex in e.facts {
+		if ex.key == item.key {
+			return
+		}
+	}
+	e.facts = e.facts.Append(item)
+}
+
+func addEnvHyp(pool dPool, e mut factEnv, fid int, places []factPlace) {
+	if fid < 0 || fid >= pool.nodes.Len() {
+		return
+	}
+	if pool.nodes[fid].kind == dTrue {
+		return
+	}
+	let k = dFormulaKey(pool, fid)
+	for ex in e.hyps {
+		if ex.key == k {
+			return
+		}
+	}
+	e.hyps = e.hyps.Append(factHyp{fid: fid, key: k, places: places})
+}
+
+func addEnvNonNeg(e mut factEnv, ns []string) {
+	for a in ns {
+		addNonNeg(&e.nonNeg, a)
+	}
+}
+
+func setOptionGive(e mut factEnv, entry optionGiveEntry) {
+	let mut out = []optionGiveEntry{}
+	for ex in e.optionGives {
+		if ex.root != entry.root {
+			out = out.Append(ex)
+		}
+	}
+	out = out.Append(entry)
+	e.optionGives = out
+}
+
+func getOptionGive(e factEnv, root int) option.Option[optionGiveEntry] {
+	for ex in e.optionGives {
+		if ex.root == root {
+			return option.Some[optionGiveEntry]{Value: ex}
+		}
+	}
+	option.None
+}
+
+func killEnvPlace(e mut factEnv, w factPlace) {
+	if !placeValid(w) {
+		return
+	}
+	let mut keptFacts = []factItem{}
+	for f in e.facts {
+		let mut hit = false
+		for a in factSubjectPlaces(f) {
+			if placeOverlaps(a, w) {
+				hit = true
+				break
+			}
+		}
+		if !hit {
+			keptFacts = keptFacts.Append(f)
+		}
+	}
+	e.facts = keptFacts
+	let mut keptHyps = []factHyp{}
+	for h in e.hyps {
+		let mut hit = false
+		for p in h.places {
+			if placeOverlaps(p, w) {
+				hit = true
+				break
+			}
+		}
+		if !hit {
+			keptHyps = keptHyps.Append(h)
+		}
+	}
+	e.hyps = keptHyps
+	let mut keptOpt = []optionGiveEntry{}
+	for pg in e.optionGives {
+		if pg.root == w.root {
+			continue
+		}
+		let mut hit = false
+		for b in pg.args {
+			if b.hasPlace && placeOverlaps(b.place, w) {
+				hit = true
+				break
+			}
+		}
+		if !hit {
+			keptOpt = keptOpt.Append(pg)
+		}
+	}
+	e.optionGives = keptOpt
+}
+
+func intersectFactEnvs(a factEnv, b factEnv) factEnv {
+	let mut out = newFactEnv()
+	for fa in a.facts {
+		for fb in b.facts {
+			if fa.key == fb.key {
+				out.facts = out.facts.Append(fa)
+				break
+			}
+		}
+	}
+	for ha in a.hyps {
+		for hb in b.hyps {
+			if ha.key == hb.key {
+				out.hyps = out.hyps.Append(ha)
+				break
+			}
+		}
+	}
+	for na in a.nonNeg {
+		if slices.Contains(b.nonNeg, na) {
+			addNonNeg(&out.nonNeg, na)
+		}
+	}
+	for oa in a.optionGives {
+		for ob in b.optionGives {
+			if oa.root == ob.root && oa.callee.pkg == ob.callee.pkg && oa.callee.idx == ob.callee.idx {
+				out.optionGives = out.optionGives.Append(oa)
+				break
+			}
+		}
+	}
+	out
+}
+
+func factPlacesEqual(a []factPlace, b []factPlace) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if placeKey(a[i]) != placeKey(b[i]) {
+			return false
+		}
+	}
+	true
+}
+
+func runFactsFlow(c mut factCtx) {
+	if c.fnFacts.Len() == 0 && c.whereFacts.Len() == 0 {
+		return
+	}
+	for fi, fnObj in c.k.Fns {
+		let p = c.k.Parsed[fnObj.File]
+		if p.Failed {
+			continue
+		}
+		let body = match dense.Unpack(fnObj.Body) {
+		case option.Some{Value: b}:
+			b
+		case option.None:
+			continue
+		}
+		let mut w = flowWalker{
+			ctx:        *c, file: fnObj.File, fn: fi, fRef: fnRef{pkg: -1, idx: fi},
+			pool:       newDPool(),
+			meta:       bodyMeta{aliases: Map[int, factPlace]{}, litWrites: Map[int, []factPlace]{}, varClosures: Map[int, []int]{}, loopWrites: Map[int, []loopWrite]{}},
+			loopBreaks: [][]factEnv{},
+		}
+		scanBodyMeta(&w, body)
+		checkFuncFlow(&w, body)
+		*c = w.ctx
+	}
+}
+
+func emptyMeta() bodyMeta {
+	bodyMeta{aliases: Map[int, factPlace]{}, litWrites: Map[int, []factPlace]{}, varClosures: Map[int, []int]{}, loopWrites: Map[int, []loopWrite]{}}
+}
+
+func scanBodyMeta(w mut flowWalker, root dense.ID[syntax.Node]) {
+	let p = w.ctx.k.Parsed[w.file]
+	let tr = p.Tree
+	let mut varAliasCand = Map[int, factPlace]{}
+	let mut varAliasCount = Map[int, int]{}
+	let mut assignedVars = Map[int, bool]{}
+	let mut vsNodes = []dense.ID[syntax.Node]{}
+	let mut stack = []dense.ID[syntax.Node]{root}
+	for stack.Len() > 0 {
+		let cur = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		let kd = syntax.KindOf(tr, cur)
+		if kd == syntax.KVarSpec {
+			let vs = syntax.VarSpecOf(tr, cur)
+			if syntax.Len(vs.Names) == 1 && isSomeOpt(vs.Value) {
+				let nid = syntax.Item(tr, vs.Names, 0)
+				let valNode = match dense.Unpack(vs.Value) {
+				case option.Some{Value: vn}:
+					vn
+				case option.None:
+					cur
+				}
+				let pn = dense.Index(bind.PNodeOf(w.ctx.k.Ps, w.file, nid))
+				let ctx = w.ctx
+				let (rp, rok) = callerRawPlaceOf(ctx, &w.ctx.stores, w.file, valNode)
+				if rok && rp.root != pn {
+					let cnt = match varAliasCount.Get(pn) {
+					case option.Some{Value: n}:
+						n
+					case option.None:
+						0
+					}
+					varAliasCount[pn] = cnt + 1
+					varAliasCand[pn] = rp
+					vsNodes = vsNodes.Append(nid)
+				}
+				let uv = factUnparen(tr, valNode)
+				if syntax.KindOf(tr, uv) == syntax.KFuncLit {
+					let old = match w.meta.varClosures.Get(pn) {
+					case option.Some{Value: ls}:
+						ls
+					case option.None:
+						[]int{}
+					}
+					w.meta.varClosures[pn] = old.Append(dense.Index(uv))
+				}
+			}
+		} else if kd == syntax.KAssignStmt {
+			let ast = syntax.AssignStmtOf(tr, cur)
+			let lhsList = if syntax.KindOf(tr, ast.Lhs) == syntax.KTupleExpr {
+				let te = syntax.TupleExprOf(tr, ast.Lhs)
+				let mut ls = []dense.ID[syntax.Node]{}
+				for li in 0..syntax.Len(te.Elts) {
+					ls = ls.Append(syntax.Item(tr, te.Elts, li))
+				}
+				ls
+			} else {
+				[]dense.ID[syntax.Node]{ast.Lhs}
+			}
+			for l in lhsList {
+				let rid = exprRootPNode(w.ctx.k, w.file, l)
+				if rid >= 0 {
+					assignedVars[rid] = true
+				}
+			}
+			if syntax.KindOf(tr, ast.Rhs) == syntax.KFuncLit {
+				let rid = exprRootPNode(w.ctx.k, w.file, ast.Lhs)
+				if rid >= 0 {
+					let old = match w.meta.varClosures.Get(rid) {
+					case option.Some{Value: ls}:
+						ls
+					case option.None:
+						[]int{}
+					}
+					w.meta.varClosures[rid] = old.Append(dense.Index(ast.Rhs))
+				}
+			}
+		} else if kd == syntax.KFuncLit {
+			let fl = syntax.FuncLitOf(tr, cur)
+			w.meta.litWrites[dense.Index(cur)] = collectWrittenPlaces(&w.ctx, w.file, fl.Body, emptyMeta())
+		}
+		for kid in syntax.Children(tr, cur, []uint32{}) {
+			stack = stack.Append(syntax.NodeAt(tr, int(kid)))
+		}
+	}
+	for nid in vsNodes {
+		let pn = dense.Index(bind.PNodeOf(w.ctx.k.Ps, w.file, nid))
+		let cnt = match varAliasCount.Get(pn) {
+		case option.Some{Value: n}:
+			n
+		case option.None:
+			0
+		}
+		if cnt == 1 && !optSome(assignedVars.Get(pn)) {
+			match varAliasCand.Get(pn) {
+			case option.Some{Value: rp}:
+				w.meta.aliases[pn] = rp
+			case option.None:
+			}
+		}
+	}
+	let mut lStack = []dense.ID[syntax.Node]{root}
+	for lStack.Len() > 0 {
+		let cur = lStack[lStack.Len()-1]
+		lStack = lStack[0 : lStack.Len()-1]
+		let kd = syntax.KindOf(tr, cur)
+		if kd == syntax.KForStmt || kd == syntax.KRangeStmt {
+			w.meta.loopWrites[dense.Index(cur)] = collectLoopWrites(&w.ctx, w.file, cur, w.meta)
+		}
+		for kid in syntax.Children(tr, cur, []uint32{}) {
+			lStack = lStack.Append(syntax.NodeAt(tr, int(kid)))
+		}
+	}
+}
+
+func collectWrittenPlaces(c mut factCtx, file int, root dense.ID[syntax.Node], meta bodyMeta) []factPlace {
+	let p = c.k.Parsed[file]
+	let tr = p.Tree
+	let mut out = []factPlace{}
+	let mut stack = []dense.ID[syntax.Node]{root}
+	for stack.Len() > 0 {
+		let cur = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		let kd = syntax.KindOf(tr, cur)
+		if kd == syntax.KAssignStmt {
+			let ast = syntax.AssignStmtOf(tr, cur)
+			let lhsList = if syntax.KindOf(tr, ast.Lhs) == syntax.KTupleExpr {
+				let te = syntax.TupleExprOf(tr, ast.Lhs)
+				let mut ls = []dense.ID[syntax.Node]{}
+				for li in 0..syntax.Len(te.Elts) {
+					ls = ls.Append(syntax.Item(tr, te.Elts, li))
+				}
+				ls
+			} else {
+				[]dense.ID[syntax.Node]{ast.Lhs}
+			}
+			for l in lhsList {
+				let ctx = *c
+				let (pl, ok) = callerRawPlaceOf(ctx, &c.stores, file, l)
+				if ok {
+					out = out.Append(canonicalPlace(*c, meta.aliases, pl))
+				}
+			}
+		} else if kd == syntax.KCallExpr {
+			let calleeRef = callFnRefInPkg(*c, -1, file, cur)
+			if !isFactCallClean(c, calleeRef) {
+				let ctx = *c
+				let borrowed = callBorrowedPlaces(ctx, &c.stores, file, cur, calleeRef, meta.aliases)
+				for bp in borrowed {
+					out = out.Append(bp.place)
+				}
+			}
+		}
+		for kid in syntax.Children(tr, cur, []uint32{}) {
+			stack = stack.Append(syntax.NodeAt(tr, int(kid)))
+		}
+	}
+	out
+}
+
+func isFactCallClean(c mut factCtx, r fnRef) bool {
+	if !validFnRef(r) {
+		return false
+	}
+	let ps = pkgStore(*c, r.pkg)
+	let f = fnOf(*c, r)
+	if !isValidFactFuncSig(ps, f.Sig) {
+		return false
+	}
+	isPureTotalFact(c, r, Map[string, bool]{})
+}
+
+type borrowedPlaceInfo { paramIdx int, place factPlace }
+
+func callBorrowedPlaces(c factCtx, fs mut factStores, file int, callNode dense.ID[syntax.Node], calleeRef fnRef, aliases Map[int, factPlace]) []borrowedPlaceInfo {
+	let p = c.k.Parsed[file]
+	let tr = p.Tree
+	let ce = syntax.CallExprOf(tr, callNode)
+	let mut out = []borrowedPlaceInfo{}
+	let hasSig = validFnRef(calleeRef)
+	let pTypes = if hasSig { sigParamTypes(storeIn(*fs, calleeRef.pkg), fnOf(c, calleeRef).Sig) } else { []dense.ID[store.TKey]{} }
+	let mut isRecvMethod = false
+	let pn = bind.PNodeOf(c.k.Ps, file, callNode)
+	if dense.In(c.calls, pn) {
+		let ci = dense.Of(c.calls, pn)
+		if ci >= 0 && ci < c.t.Calls.Len() {
+			isRecvMethod = c.t.Calls[ci].Recv
+		}
+	}
+	let mut argOffset = 0
+	if isRecvMethod {
+		let fun = factUnparen(tr, ce.Fun)
+		if syntax.KindOf(tr, fun) == syntax.KSelectorExpr {
+			let recvNode = syntax.SelectorExprOf(tr, fun).X
+			if pTypes.Len() > 0 && factIsPtrType(storeIn(*fs, calleeRef.pkg), pTypes[0]) {
+				let (pl, ok) = callerPlaceOf(c, fs, aliases, file, recvNode)
+				if ok {
+					out = out.Append(borrowedPlaceInfo{paramIdx: 0, place: pl})
+				}
+			}
+			argOffset = 1
+		}
+	}
+	for i in 0..syntax.Len(ce.Args) {
+		let argNode = syntax.Item(tr, ce.Args, i)
+		let pi = i + argOffset
+		let u = factUnparen(tr, argNode)
+		let mut isBorrowArg = syntax.KindOf(tr, u) == syntax.KUnaryExpr && syntax.TokKind(p, syntax.UnaryExprOf(tr, u).Op) == syntax.And
+		if !isBorrowArg && hasSig && pi < pTypes.Len() && factIsPtrType(storeIn(*fs, calleeRef.pkg), pTypes[pi]) {
+			isBorrowArg = true
+		}
+		if isBorrowArg {
+			let (pl, ok) = callerPlaceOf(c, fs, aliases, file, argNode)
+			if ok {
+				out = out.Append(borrowedPlaceInfo{paramIdx: pi, place: pl})
+			}
+		}
+	}
+	out
+}
+
+func callArgBindings(c factCtx, fs mut factStores, file int, callNode dense.ID[syntax.Node], calleeRef fnRef, aliases Map[int, factPlace]) []factCallBinding {
+	let p = c.k.Parsed[file]
+	let tr = p.Tree
+	let ce = syntax.CallExprOf(tr, callNode)
+	let mut raw = []dense.ID[syntax.Node]{}
+	let pn = bind.PNodeOf(c.k.Ps, file, callNode)
+	let mut isRecvMethod = false
+	if dense.In(c.calls, pn) {
+		let ci = dense.Of(c.calls, pn)
+		if ci >= 0 && ci < c.t.Calls.Len() {
+			isRecvMethod = c.t.Calls[ci].Recv
+		}
+	}
+	if isRecvMethod {
+		let fun = factUnparen(tr, ce.Fun)
+		if syntax.KindOf(tr, fun) == syntax.KSelectorExpr {
+			raw = raw.Append(syntax.SelectorExprOf(tr, fun).X)
+		}
+	}
+	for i in 0..syntax.Len(ce.Args) {
+		raw = raw.Append(syntax.Item(tr, ce.Args, i))
+	}
+	let mut out = []factCallBinding{}
+	for aNode in raw {
+		let (pl, ok) = callerPlaceOf(c, fs, aliases, file, aNode)
+		let nt = dense.Of(c.types, bind.PNodeOf(c.k.Ps, file, aNode))
+		let atype = if isSomeTKey(nt) { nt } else if ok { pl.typ } else { dense.NoID[store.TKey]() }
+		out = out.Append(factCallBinding{
+			hasPlace: ok, place: pl, hasExpr: true, exprPkg: -1, exprFile: file, exprNode: dense.OptOf(aNode), typ: atype, typePkg: -1,
+		})
+	}
+	out
+}
+
+func collectLoopWrites(c mut factCtx, file int, loopNode dense.ID[syntax.Node], meta bodyMeta) []loopWrite {
+	let p = c.k.Parsed[file]
+	let tr = p.Tree
+	let mut out = []loopWrite{}
+	let mut stack = []dense.ID[syntax.Node]{loopNode}
+	for stack.Len() > 0 {
+		let cur = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		let kd = syntax.KindOf(tr, cur)
+		if kd == syntax.KAssignStmt {
+			let ast = syntax.AssignStmtOf(tr, cur)
+			let lhsList = if syntax.KindOf(tr, ast.Lhs) == syntax.KTupleExpr {
+				let te = syntax.TupleExprOf(tr, ast.Lhs)
+				let mut ls = []dense.ID[syntax.Node]{}
+				for li in 0..syntax.Len(te.Elts) {
+					ls = ls.Append(syntax.Item(tr, te.Elts, li))
+				}
+				ls
+			} else {
+				[]dense.ID[syntax.Node]{ast.Lhs}
+			}
+			for l in lhsList {
+				let ctx = *c
+				let (pl, ok) = callerRawPlaceOf(ctx, &c.stores, file, l)
+				if ok {
+					out = out.Append(loopWrite{..zeroLoopWrite(), place: canonicalPlace(*c, meta.aliases, pl)})
+				}
+			}
+		} else if kd == syntax.KCallExpr {
+			let ce = syntax.CallExprOf(tr, cur)
+			let calleeRef = callFnRefInPkg(*c, -1, file, cur)
+			if !isFactCallClean(c, calleeRef) {
+				let ctx = *c
+				let argsB = callArgBindings(ctx, &c.stores, file, cur, calleeRef, meta.aliases)
+				let mut argPlaces = []factPlace{}
+				for ab in argsB {
+					if ab.hasPlace {
+						argPlaces = argPlaces.Append(ab.place)
+					} else {
+						argPlaces = argPlaces.Append(zeroPlace())
+					}
+				}
+				let ctx2 = *c
+				for bp in callBorrowedPlaces(ctx2, &c.stores, file, cur, calleeRef, meta.aliases) {
+					out = out.Append(loopWrite{
+						place:  bp.place, viaCall: true, hasCallee: validFnRef(calleeRef),
+						callee: calleeRef, callArgs: argPlaces, borrowIdx: bp.paramIdx,
+					})
+				}
+				let fun = factUnparen(tr, ce.Fun)
+				if syntax.KindOf(tr, fun) == syntax.KIdent {
+					match bind.ResolutionOf(c.k.U, c.k.Ps, bind.PNodeOf(c.k.Ps, file, fun)) {
+					case bind.Declared as d:
+						match meta.varClosures.Get(dense.Index(d.At)) {
+						case option.Some{Value: lits}:
+							for litIdx in lits {
+								match meta.litWrites.Get(litIdx) {
+								case option.Some{Value: wps}:
+									for wp in wps {
+										out = out.Append(loopWrite{..zeroLoopWrite(), place: wp})
+									}
+								case option.None:
+								}
+							}
+						case option.None:
+						}
+					case _:
+					}
+				}
+				for ai in 0..syntax.Len(ce.Args) {
+					let argU = factUnparen(tr, syntax.Item(tr, ce.Args, ai))
+					if syntax.KindOf(tr, argU) == syntax.KFuncLit {
+						match meta.litWrites.Get(dense.Index(argU)) {
+						case option.Some{Value: wps}:
+							for wp in wps {
+								out = out.Append(loopWrite{..zeroLoopWrite(), place: wp})
+							}
+						case option.None:
+						}
+					}
+				}
+			}
+		}
+		for kid in syntax.Children(tr, cur, []uint32{}) {
+			stack = stack.Append(syntax.NodeAt(tr, int(kid)))
+		}
+	}
+	out
+}
+
+func boundaryRecordsForFunc(c factCtx, fnIdx int) []whereSpec {
+	if c.whereFacts.Len() == 0 {
+		return []whereSpec{}
+	}
+	let fnObj = c.k.Fns[fnIdx]
+	let p = c.k.Parsed[fnObj.File]
+	let fnName = types.NameText(p, fnObj.Name)
+	let fnExported = isExportedIdent(fnName)
+	let mut out = []whereSpec{}
+	for _, fp in c.k.Parsed {
+		if fp.Failed {
+			continue
+		}
+		match syntax.ViewOf(fp.Tree, syntax.Root(fp.Tree)) {
+		case syntax.File as root:
+			for i in 0..syntax.Len(root.Decls) {
+				match syntax.ViewOf(fp.Tree, syntax.Item(fp.Tree, root.Decls, i)) {
+				case syntax.TypeDecl as td:
+					let tnName = types.NameText(fp, td.Name)
+					match c.whereFacts.Get("-1:\(tnName)") {
+					case option.Some{Value: ws}:
+						if ws.invalid {
+							continue
+						}
+						let isBoundary = !isExportedIdent(tnName) || fnExported
+						if !isBoundary {
+							continue
+						}
+						if fnTakesOrReturnsRecord(c, fnObj, tnName) {
+							out = out.Append(ws)
+						}
+					case option.None:
+					}
+				case _:
+				}
+			}
+		case _:
+		}
+	}
+	out
+}
+
+func fnTakesOrReturnsRecord(c factCtx, fnObj expr.Fn, recName string) bool {
+	for pt in sigParamTypes(c.stores.s, fnObj.Sig) {
+		let (opkg, oname, _, ok) = factTypeOrigin(c, -1, pt)
+		if ok && opkg == -1 && oname == recName {
+			return true
+		}
+	}
+	let ops = store.OperandsOf(c.stores.s, fnObj.Sig)
+	if ops.Len() >= 3 {
+		if typeContainsLocalRecord(c, ops[ops.Len()-3], recName) {
+			return true
+		}
+	}
+	false
+}
+
+func typeContainsLocalRecord(c factCtx, t dense.ID[store.TKey], recName string) bool {
+	let k = store.KindOfType(c.stores.s, t)
+	if k == store.KNamed || k == store.KInstance {
+		let (opkg, oname, _, ok) = factTypeOrigin(c, -1, t)
+		if ok && opkg == -1 && oname == recName {
+			return true
+		}
+	}
+	for op in store.OperandsOf(c.stores.s, t) {
+		if typeContainsLocalRecord(c, op, recName) {
+			return true
+		}
+	}
+	false
+}
+
+func checkFuncFlow(w mut flowWalker, body dense.ID[syntax.Node]) {
+	let fnObj = w.ctx.k.Fns[w.fn]
+	let pTypes = sigParamTypes(w.ctx.stores.s, fnObj.Sig)
+	let pPNodes = fnParamDeclPNodes(w.ctx, w.fRef)
+	let mut pBindings = []factCallBinding{}
+	let mut paramPlaces = []factPlace{}
+	for i, pt in pTypes {
+		let pid = if i < pPNodes.Len() { pPNodes[i] } else { -1 }
+		let pname = if i < fnObj.Pnames.Len() { fnObj.Pnames[i] } else { "" }
+		let ptOpt = dense.OptOf(pt)
+		let fp = factPlace{root: pid, fields: []string{}, typ: ptOpt, typePkg: -1, text: pname}
+		paramPlaces = paramPlaces.Append(fp)
+		pBindings = pBindings.Append(factCallBinding{..zeroCallBinding(), hasPlace: pid >= 0, place: fp, typ: ptOpt, typePkg: -1})
+	}
+	let mut env = newFactEnv()
+	for i, pt in pTypes {
+		let pid = if i < pPNodes.Len() { pPNodes[i] } else { -1 }
+		if pid >= 0 && factIsUnsignedType(w.ctx.stores.s, pt) {
+			addNonNeg(&env.nonNeg, "\(pid)")
+		}
+	}
+	match w.ctx.fnFacts.Get(fnRefKey(w.fRef)) {
+	case option.Some{Value: specs}:
+		for sp in specs {
+			if sp.kind != syntax.FactGiven || !validFnRef(sp.fn) {
+				continue
+			}
+			let ctx = w.ctx
+			let (places, pok) = substFactPlaces(ctx, &w.ctx.stores, sp, pBindings)
+			if pok {
+				let bs = placesToBindings(places)
+				let ctx2 = w.ctx
+				let (fid, hypPlaces, fok) = funcDecidableFormulaPlaces(ctx2, &w.ctx.stores, w.meta.aliases, &w.pool, sp.fn, bs, &env.nonNeg, 0)
+				let mut deps = []factPlace{}
+				if fok {
+					deps = hypPlaces
+					let hps = if hypPlaces.Len() > 0 { hypPlaces } else { places }
+					addEnvHyp(w.pool, &env, fid, hps)
+				}
+				addEnvFact(&env, mkFactItemDeps(false, sp.fn, places, deps))
+			}
+		}
+	case option.None:
+	}
+	let boundaries = boundaryRecordsForFunc(w.ctx, w.fn)
+	for ws in boundaries {
+		for i, pt in pTypes {
+			let (opkg, oname, _, ok) = factTypeOrigin(w.ctx, -1, pt)
+			if ok && opkg == -1 && oname == ws.recName && i < paramPlaces.Len() && placeValid(paramPlaces[i]) {
+				let ps1 = []factPlace{paramPlaces[i]}
+				let ctx = w.ctx
+				let (fid, hypPlaces, fok) = funcDecidableFormulaPlaces(ctx, &w.ctx.stores, w.meta.aliases, &w.pool, ws.fn, placesToBindings(ps1), &env.nonNeg, 0)
+				let mut deps = []factPlace{}
+				if fok {
+					deps = hypPlaces
+					let hps = if hypPlaces.Len() > 0 { hypPlaces } else { ps1 }
+					addEnvHyp(w.pool, &env, fid, hps)
+				}
+				addEnvFact(&env, mkFactItemDeps(false, ws.fn, ps1, deps))
+			}
+		}
+	}
+	let _ = checkBlockStmt(w, body, &env)
+}
+
+func substFactPlaces(c factCtx, fs mut factStores, sp factSpec, callArgs []factCallBinding) ([]factPlace, bool) {
+	let mut out = []factPlace{}
+	for a in sp.args {
+		if a.kind != argParam || a.param < 0 || a.param >= callArgs.Len() || !callArgs[a.param].hasPlace {
+			return ([]factPlace{}, false)
+		}
+		let pl = applyPlaceSteps(c, fs, callArgs[a.param].place, a.fields)
+		if !placeValid(pl) {
+			return ([]factPlace{}, false)
+		}
+		out = out.Append(pl)
+	}
+	(out, true)
+}
+
+func substGivesFactPlaces(c factCtx, fs mut factStores, sp factSpec, callArgs []factCallBinding, itPlace factPlace) ([]factPlace, bool) {
+	let mut out = []factPlace{}
+	for a in sp.args {
+		if a.kind == argIt {
+			let pl = applyPlaceSteps(c, fs, itPlace, a.fields)
+			if !placeValid(pl) {
+				return ([]factPlace{}, false)
+			}
+			out = out.Append(pl)
+		} else if a.kind == argParam && a.param >= 0 && a.param < callArgs.Len() && callArgs[a.param].hasPlace {
+			let pl = applyPlaceSteps(c, fs, callArgs[a.param].place, a.fields)
+			if !placeValid(pl) {
+				return ([]factPlace{}, false)
+			}
+			out = out.Append(pl)
+		} else {
+			return ([]factPlace{}, false)
+		}
+	}
+	(out, true)
+}
+
+func substFactBindings(c factCtx, fs mut factStores, sp factSpec, callArgs []factCallBinding) []factCallBinding {
+	let mut out = []factCallBinding{}
+	for a in sp.args {
+		if a.kind != argParam || a.param < 0 || a.param >= callArgs.Len() {
+			out = out.Append(zeroCallBinding())
+			continue
+		}
+		let mut b = callArgs[a.param]
+		if a.fields.Len() > 0 && b.hasPlace {
+			let pl = applyPlaceSteps(c, fs, b.place, a.fields)
+			out = out.Append(factCallBinding{..zeroCallBinding(), hasPlace: true, place: pl, typ: pl.typ, typePkg: pl.typePkg})
+			continue
+		}
+		if a.deref {
+			match dense.Unpack(b.typ) {
+			case option.Some{Value: bty}:
+				match factPointeeType(storeIn(*fs, b.typePkg), bty) {
+				case option.Some{Value: et}:
+					b.typ = dense.OptOf(et)
+				case option.None:
+				}
+			case option.None:
+			}
+		}
+		out = out.Append(b)
+	}
+	out
+}
+
+func placesToBindings(ps []factPlace) []factCallBinding {
+	let mut out = []factCallBinding{}
+	for p in ps {
+		out = out.Append(factCallBinding{..zeroCallBinding(), hasPlace: placeValid(p), place: p, typ: p.typ, typePkg: p.typePkg})
+	}
+	out
+}
+
+func checkBlockStmt(w mut flowWalker, blk dense.ID[syntax.Node], env mut factEnv) option.Option[optionGiveEntry] {
+	let p = w.ctx.k.Parsed[w.file]
+	let tr = p.Tree
+	if syntax.KindOf(tr, blk) != syntax.KBlockStmt {
+		return option.None
+	}
+	let bs = syntax.BlockStmtOf(tr, blk)
+	checkStmtList(w, bs.List, env)
+}
+
+func checkStmtList(w mut flowWalker, list syntax.List, env mut factEnv) option.Option[optionGiveEntry] {
+	let mut last option.Option[optionGiveEntry] = option.None
+	let n = syntax.Len(list)
+	for i in 0..n {
+		last = checkStmt(w, syntax.Item(w.ctx.k.Parsed[w.file].Tree, list, i), env)
+	}
+	last
+}
+
+func checkStmt(w mut flowWalker, s dense.ID[syntax.Node], env mut factEnv) option.Option[optionGiveEntry] {
+	let p = w.ctx.k.Parsed[w.file]
+	let tr = p.Tree
+	let kd = syntax.KindOf(tr, s)
+	if kd == syntax.KExprStmt {
+		return checkExprGives(w, syntax.ExprStmtOf(tr, s).X, env)
+	}
+	if kd == syntax.KDeclStmt {
+		let vd = syntax.DeclStmtOf(tr, s).Decl
+		if syntax.KindOf(tr, vd) == syntax.KVarDecl {
+			let sp = syntax.VarDeclOf(tr, vd).Spec
+			if syntax.KindOf(tr, sp) == syntax.KVarSpec {
+				checkVarSpec(w, syntax.VarSpecOf(tr, sp), env)
+			}
+		}
+		return option.None
+	}
+	if kd == syntax.KAssignStmt {
+		let ast = syntax.AssignStmtOf(tr, s)
+		checkExpr(w, ast.Rhs, env, true)
+		let lhsList = if syntax.KindOf(tr, ast.Lhs) == syntax.KTupleExpr {
+			let te = syntax.TupleExprOf(tr, ast.Lhs)
+			let mut ls = []dense.ID[syntax.Node]{}
+			for li in 0..syntax.Len(te.Elts) {
+				ls = ls.Append(syntax.Item(tr, te.Elts, li))
+			}
+			ls
+		} else {
+			[]dense.ID[syntax.Node]{ast.Lhs}
+		}
+		let rhsList = if syntax.KindOf(tr, ast.Rhs) == syntax.KTupleExpr {
+			let te = syntax.TupleExprOf(tr, ast.Rhs)
+			let mut rs = []dense.ID[syntax.Node]{}
+			for ri in 0..syntax.Len(te.Elts) {
+				rs = rs.Append(syntax.Item(tr, te.Elts, ri))
+			}
+			rs
+		} else {
+			[]dense.ID[syntax.Node]{ast.Rhs}
+		}
+		for i, l in lhsList {
+			checkExpr(w, l, env, true)
+			let ctx = w.ctx
+			let (pl, ok) = callerPlaceOf(ctx, &w.ctx.stores, w.meta.aliases, w.file, l)
+			if ok {
+				killEnvPlace(env, pl)
+				if syntax.TokKind(p, ast.Tok) == syntax.Assign && i < rhsList.Len() {
+					let mut nn = env.nonNeg
+					let ctx2 = w.ctx
+					let lin = callerExprLinear(ctx2, &w.ctx.stores, w.meta.aliases, w.file, rhsList[i], &nn)
+					if lin.ok {
+						let ctx3 = w.ctx
+						let rhsPlaces = placesInExpr(ctx3, &w.ctx.stores, w.meta.aliases, w.file, rhsList[i])
+						let mut selfRef = false
+						for rp in rhsPlaces {
+							if placeOverlaps(rp, pl) {
+								selfRef = true
+								break
+							}
+						}
+						if !selfRef {
+							let eq = linearCompareFormula(&w.pool, syntax.Eql, dLinear{ok: true, atom: placeKey(pl), k: int64(0)}, lin)
+							if eq >= 0 {
+								addEnvHyp(w.pool, env, eq, []factPlace{pl}.Concat(rhsPlaces))
+								addEnvNonNeg(env, nn)
+							}
+						}
+					}
+				}
+			}
+		}
+		return option.None
+	}
+	if kd == syntax.KReturnStmt {
+		let rs = syntax.ReturnStmtOf(tr, s)
+		match dense.Unpack(rs.Result) {
+		case option.Some{Value: rx}:
+			let _ = checkExprGives(w, rx, env)
+		case option.None:
+		}
+		env.terminated = true
+		return option.None
+	}
+	if kd == syntax.KBranchStmt {
+		let bs = syntax.BranchStmtOf(tr, s)
+		if syntax.TokKind(p, bs.Tok) == syntax.Break && w.loopBreaks.Len() > 0 {
+			let top = w.loopBreaks.Len() - 1
+			w.loopBreaks[top] = w.loopBreaks[top].Append(*env)
+		}
+		env.terminated = true
+		return option.None
+	}
+	if kd == syntax.KDieStmt {
+		checkExpr(w, syntax.DieStmtOf(tr, s).X, env, true)
+		env.terminated = true
+		return option.None
+	}
+	if kd == syntax.KBlockStmt {
+		return checkBlockStmt(w, s, env)
+	}
+	if kd == syntax.KIfStmt {
+		let ifs = syntax.IfStmtOf(tr, s)
+		let (thenEnv0, elseEnv0) = evalBoolCond(w, ifs.Cond, *env)
+		let mut thenEnv = thenEnv0
+		let mut elseEnv = elseEnv0
+		let _ = checkBlockStmt(w, ifs.Body, &thenEnv)
+		match dense.Unpack(ifs.Else) {
+		case option.Some{Value: el}:
+			let _ = checkStmt(w, el, &elseEnv)
+		case option.None:
+		}
+		if thenEnv.terminated && !elseEnv.terminated {
+			*env = elseEnv
+		} else if elseEnv.terminated && !thenEnv.terminated {
+			*env = thenEnv
+		} else if thenEnv.terminated && elseEnv.terminated {
+			env.terminated = true
+		} else {
+			*env = intersectFactEnvs(thenEnv, elseEnv)
+		}
+		return option.None
+	}
+	if kd == syntax.KForStmt {
+		let fs = syntax.ForStmtOf(tr, s)
+		applyLoopHeadKills(w, s, env)
+		let mut bodyEnv = *env
+		let mut exitEnv = *env
+		match dense.Unpack(fs.Cond) {
+		case option.Some{Value: cond}:
+			let (tEnv, fEnv) = evalBoolCond(w, cond, *env)
+			bodyEnv = tEnv
+			exitEnv = fEnv
+		case option.None:
+		}
+		w.loopBreaks = w.loopBreaks.Append([]factEnv{})
+		let _ = checkBlockStmt(w, fs.Body, &bodyEnv)
+		let brks = w.loopBreaks[w.loopBreaks.Len()-1]
+		w.loopBreaks = w.loopBreaks[0 : w.loopBreaks.Len()-1]
+		if !isSomeOpt(fs.Cond) {
+			if brks.Len() > 0 {
+				let mut merged = brks[0]
+				for bi in 1..brks.Len() {
+					merged = intersectFactEnvs(merged, brks[bi])
+				}
+				*env = merged
+			} else {
+				*env = newFactEnv()
+				env.terminated = true
+			}
+		} else {
+			let mut merged = exitEnv
+			for br in brks {
+				merged = intersectFactEnvs(merged, br)
+			}
+			*env = merged
+		}
+		return option.None
+	}
+	if kd == syntax.KRangeStmt {
+		let rs = syntax.RangeStmtOf(tr, s)
+		checkExpr(w, rs.X, env, true)
+		applyLoopHeadKills(w, s, env)
+		w.loopBreaks = w.loopBreaks.Append([]factEnv{})
+		let mut bodyEnv = *env
+		let _ = checkBlockStmt(w, rs.Body, &bodyEnv)
+		let brks = w.loopBreaks[w.loopBreaks.Len()-1]
+		w.loopBreaks = w.loopBreaks[0 : w.loopBreaks.Len()-1]
+		let mut merged = *env
+		for br in brks {
+			merged = intersectFactEnvs(merged, br)
+		}
+		*env = merged
+		return option.None
+	}
+	if kd == syntax.KSwitchStmt {
+		let ss = syntax.SwitchStmtOf(tr, s)
+		let mut pending = checkExprGives(w, ss.Tag, env)
+		match pending {
+		case option.None:
+			let ctx = w.ctx
+			let (tp, tok) = callerPlaceOf(ctx, &w.ctx.stores, w.meta.aliases, w.file, ss.Tag)
+			if tok && tp.fields.Len() == 0 {
+				pending = getOptionGive(*env, tp.root)
+			}
+		case option.Some:
+		}
+		let baseEnv = *env
+		let mut hasMerged = false
+		let mut merged = newFactEnv()
+		for i in 0..syntax.Len(ss.Clauses) {
+			let ccNode = syntax.Item(tr, ss.Clauses, i)
+			if syntax.KindOf(tr, ccNode) != syntax.KCaseClause {
+				continue
+			}
+			let cc = syntax.CaseClauseOf(tr, ccNode)
+			let mut armEnv = baseEnv
+			match pending {
+			case option.Some{Value: pg}:
+				if caseBindsSome(*w, cc) {
+					applyCaseGives(w, cc, pg, &armEnv)
+				}
+			case option.None:
+			}
+			let _ = checkStmtList(w, cc.Body, &armEnv)
+			if !armEnv.terminated {
+				if !hasMerged {
+					merged = armEnv
+					hasMerged = true
+				} else {
+					merged = intersectFactEnvs(merged, armEnv)
+				}
+			}
+		}
+		if hasMerged {
+			*env = merged
+		}
+		return option.None
+	}
+	if kd == syntax.KTypeSwitchStmt {
+		let tss = syntax.TypeSwitchStmtOf(tr, s)
+		let pending = checkExprGives(w, tss.Subject, env)
+		let _ = pending
+		let baseEnv = *env
+		let mut hasMerged = false
+		let mut merged = newFactEnv()
+		for i in 0..syntax.Len(tss.Clauses) {
+			let ccNode = syntax.Item(tr, tss.Clauses, i)
+			if syntax.KindOf(tr, ccNode) != syntax.KCaseClause {
+				continue
+			}
+			let cc = syntax.CaseClauseOf(tr, ccNode)
+			let mut armEnv = baseEnv
+			let _ = checkStmtList(w, cc.Body, &armEnv)
+			if !armEnv.terminated {
+				if !hasMerged {
+					merged = armEnv
+					hasMerged = true
+				} else {
+					merged = intersectFactEnvs(merged, armEnv)
+				}
+			}
+		}
+		if hasMerged {
+			*env = merged
+		}
+		return option.None
+	}
+	option.None
+}
+
+func applyLoopHeadKills(w mut flowWalker, loopNode dense.ID[syntax.Node], env mut factEnv) {
+	match w.meta.loopWrites.Get(dense.Index(loopNode)) {
+	case option.Some{Value: writes}:
+		let pre = *env
+		for lw in writes {
+			if lw.viaCall && lw.hasCallee {
+				match w.ctx.fnFacts.Get(fnRefKey(lw.callee)) {
+				case option.Some{Value: specs}:
+					let argBs = placesToBindings(lw.callArgs)
+					let mut kept = []factItem{}
+					for f in env.facts {
+						let mut touches = false
+						for a in f.args {
+							if placeOverlaps(a, lw.place) {
+								touches = true
+								break
+							}
+						}
+						if !touches || factKeptAtCall(w, pre, f, lw.callee, specs, lw.callArgs, argBs) {
+							kept = kept.Append(f)
+						}
+					}
+					env.facts = kept
+					let mut keptHyps = []factHyp{}
+					for h in env.hyps {
+						let mut hit = false
+						for hp in h.places {
+							if placeOverlaps(hp, lw.place) {
+								hit = true
+								break
+							}
+						}
+						if !hit {
+							keptHyps = keptHyps.Append(h)
+						}
+					}
+					env.hyps = keptHyps
+				case option.None:
+					killEnvPlace(env, lw.place)
+				}
+			} else {
+				killEnvPlace(env, lw.place)
+			}
+		}
+	case option.None:
+	}
+}
+
+func checkVarSpec(w mut flowWalker, vs syntax.VarSpec, env mut factEnv) {
+	let valNode = match dense.Unpack(vs.Value) {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return
+	}
+	let p = w.ctx.k.Parsed[w.file]
+	let tr = p.Tree
+	let pf = checkExprGives(w, valNode, env)
+	match pf {
+	case option.Some{Value: pg}:
+		if syntax.Len(vs.Names) == 1 {
+			let nid = syntax.Item(tr, vs.Names, 0)
+			let root = dense.Index(bind.PNodeOf(w.ctx.k.Ps, w.file, nid))
+			let nt = dense.Of(w.ctx.types, bind.PNodeOf(w.ctx.k.Ps, w.file, nid))
+			let isOpt = match dense.Unpack(nt) {
+			case option.Some{Value: nty}:
+				optSome(factOptionPayload(w.ctx, -1, nty))
+			case option.None:
+				false
+			}
+			if isOpt {
+				setOptionGive(env, optionGiveEntry{root: root, callee: pg.callee, args: pg.args, specs: pg.specs})
+			} else {
+				let itPlace = factPlace{root: root, fields: []string{}, typ: nt, typePkg: -1, text: types.NameText(p, nid)}
+				for gs in pg.specs {
+					if gs.kind != syntax.FactGives || !validFnRef(gs.fn) {
+						continue
+					}
+					let ctx = w.ctx
+					let (places, pok) = substGivesFactPlaces(ctx, &w.ctx.stores, gs, pg.args, itPlace)
+					if pok {
+						let ctx2 = w.ctx
+						let (fid, hypPlaces, fok) = funcDecidableFormulaPlaces(ctx2, &w.ctx.stores, w.meta.aliases, &w.pool, gs.fn, placesToBindings(places), &env.nonNeg, 0)
+						let mut deps = []factPlace{}
+						if fok {
+							deps = hypPlaces
+							let hps = if hypPlaces.Len() > 0 { hypPlaces } else { places }
+							addEnvHyp(w.pool, env, fid, hps)
+						}
+						addEnvFact(env, mkFactItemDeps(false, gs.fn, places, deps))
+					}
+				}
+			}
+		}
+	case option.None:
+	}
+}
+
+func caseBindsSome(w flowWalker, cc syntax.CaseClause) bool {
+	let tr = w.ctx.k.Parsed[w.file].Tree
+	for i in 0..syntax.Len(cc.List) {
+		if isSomePatternAst(w, syntax.Item(tr, cc.List, i)) {
+			return true
+		}
+	}
+	false
+}
+
+func isSomePatternAst(w flowWalker, pat dense.ID[syntax.Node]) bool {
+	let p = w.ctx.k.Parsed[w.file]
+	let tr = p.Tree
+	let u = factUnparen(tr, pat)
+	let kd = syntax.KindOf(tr, u)
+	if kd == syntax.KAsPattern {
+		return isSomeTypeHead(p, syntax.AsPatternOf(tr, u).X)
+	}
+	if kd == syntax.KCompositeLit {
+		let cl = syntax.CompositeLitOf(tr, u)
+		return match dense.Unpack(cl.Type) {
+		case option.Some{Value: ty}:
+			isSomeTypeHead(p, ty)
+		case option.None:
+			false
+		}
+	}
+	isSomeTypeHead(p, u)
+}
+
+func isSomeTypeHead(p syntax.Parsed, x dense.ID[syntax.Node]) bool {
+	let tr = p.Tree
+	let mut cur = factUnparen(tr, x)
+	if syntax.KindOf(tr, cur) == syntax.KIndexExpr {
+		cur = factUnparen(tr, syntax.IndexExprOf(tr, cur).X)
+	}
+	if syntax.KindOf(tr, cur) == syntax.KSelectorExpr {
+		return types.NameText(p, syntax.SelectorExprOf(tr, cur).Sel) == "Some"
+	}
+	syntax.KindOf(tr, cur) == syntax.KIdent && types.NameText(p, cur) == "Some"
+}
+
+func applyCaseGives(w mut flowWalker, cc syntax.CaseClause, pg optionGiveEntry, armEnv mut factEnv) {
+	let p = w.ctx.k.Parsed[w.file]
+	let tr = p.Tree
+	let mut hasPayload = false
+	let mut payload = zeroPlace()
+	for i in 0..syntax.Len(cc.List) {
+		let pat = factUnparen(tr, syntax.Item(tr, cc.List, i))
+		if !isSomePatternAst(*w, pat) {
+			continue
+		}
+		let kd = syntax.KindOf(tr, pat)
+		if kd == syntax.KAsPattern {
+			let ap = syntax.AsPatternOf(tr, pat)
+			let nid = ap.Name
+			let root = dense.Index(bind.PNodeOf(w.ctx.k.Ps, w.file, nid))
+			let vtype = dense.Of(w.ctx.types, bind.PNodeOf(w.ctx.k.Ps, w.file, nid))
+			let mut fPkg = -1
+			let mut fType = dense.NoID[store.TKey]()
+			let ctx = w.ctx
+			let (fp0, ft0, fok) = factFieldType(ctx, &w.ctx.stores, -1, vtype, []string{"Value"})
+			if fok {
+				fPkg = fp0
+				fType = ft0
+			}
+			payload = factPlace{root: root, fields: []string{"Value"}, typ: fType, typePkg: fPkg, text: types.NameText(p, nid) + ".Value"}
+			hasPayload = true
+			break
+		}
+		if kd == syntax.KCompositeLit {
+			let cl = syntax.CompositeLitOf(tr, pat)
+			if syntax.Len(cl.Elts) > 0 {
+				let el = syntax.Item(tr, cl.Elts, 0)
+				let mut bindNode = el
+				if syntax.KindOf(tr, el) == syntax.KKeyValueExpr {
+					bindNode = syntax.KeyValueExprOf(tr, el).Value
+				}
+				let bn = factUnparen(tr, bindNode)
+				if syntax.KindOf(tr, bn) == syntax.KIdent {
+					let root = dense.Index(bind.PNodeOf(w.ctx.k.Ps, w.file, bn))
+					let btype = dense.Of(w.ctx.types, bind.PNodeOf(w.ctx.k.Ps, w.file, bn))
+					payload = factPlace{root: root, fields: []string{}, typ: btype, typePkg: -1, text: types.NameText(p, bn)}
+					hasPayload = true
+					break
+				}
+			}
+		}
+	}
+	if !hasPayload {
+		return
+	}
+	for gs in pg.specs {
+		if gs.kind != syntax.FactGives || !validFnRef(gs.fn) {
+			continue
+		}
+		let ctx = w.ctx
+		let (places, pok) = substGivesFactPlaces(ctx, &w.ctx.stores, gs, pg.args, payload)
+		if pok {
+			let ctx2 = w.ctx
+			let (fid, hypPlaces, fok) = funcDecidableFormulaPlaces(ctx2, &w.ctx.stores, w.meta.aliases, &w.pool, gs.fn, placesToBindings(places), &armEnv.nonNeg, 0)
+			let mut deps = []factPlace{}
+			if fok {
+				deps = hypPlaces
+				let hps = if hypPlaces.Len() > 0 { hypPlaces } else { places }
+				addEnvHyp(w.pool, armEnv, fid, hps)
+			}
+			addEnvFact(armEnv, mkFactItemDeps(false, gs.fn, places, deps))
+		}
+	}
+}
+
+func checkExprGives(w mut flowWalker, x dense.ID[syntax.Node], env mut factEnv) option.Option[optionGiveEntry] {
+	let p = w.ctx.k.Parsed[w.file]
+	let tr = p.Tree
+	let u = factUnparen(tr, x)
+	let kd = syntax.KindOf(tr, u)
+	if kd == syntax.KCallExpr {
+		return checkCall(w, u, env)
+	}
+	if kd == syntax.KTryExpr {
+		return checkExprGives(w, syntax.TryExprOf(tr, u).X, env)
+	}
+	if kd == syntax.KCatchExpr {
+		let ce = syntax.CatchExprOf(tr, u)
+		let baseEnv = *env
+		let pf = checkExprGives(w, ce.X, env)
+		let mut hasMerged = false
+		let mut merged = newFactEnv()
+		for ai in 0..syntax.Len(ce.Arms) {
+			let armNode = syntax.Item(tr, ce.Arms, ai)
+			if syntax.KindOf(tr, armNode) != syntax.KCatchArm {
+				continue
+			}
+			let mut armEnv = baseEnv
+			let _ = checkStmtList(w, syntax.CatchArmOf(tr, armNode).Body, &armEnv)
+			if !armEnv.terminated {
+				if !hasMerged {
+					merged = armEnv
+					hasMerged = true
+				} else {
+					merged = intersectFactEnvs(merged, armEnv)
+				}
+			}
+		}
+		if hasMerged {
+			*env = intersectFactEnvs(*env, merged)
+		}
+		return pf
+	}
+	checkExpr(w, x, env, true)
+	option.None
+}
+
+func checkExpr(w mut flowWalker, x dense.ID[syntax.Node], env mut factEnv, descendClosures bool) {
+	let p = w.ctx.k.Parsed[w.file]
+	let tr = p.Tree
+	let u = factUnparen(tr, x)
+	let kd = syntax.KindOf(tr, u)
+	if kd == syntax.KCallExpr {
+		let _ = checkCall(w, u, env)
+		return
+	}
+	if kd == syntax.KTryExpr {
+		checkExpr(w, syntax.TryExprOf(tr, u).X, env, descendClosures)
+		return
+	}
+	if kd == syntax.KCatchExpr {
+		let ce = syntax.CatchExprOf(tr, u)
+		let baseEnv = *env
+		checkExpr(w, ce.X, env, descendClosures)
+		for ai in 0..syntax.Len(ce.Arms) {
+			let armNode = syntax.Item(tr, ce.Arms, ai)
+			if syntax.KindOf(tr, armNode) == syntax.KCatchArm {
+				let mut armEnv = baseEnv
+				let _ = checkStmtList(w, syntax.CatchArmOf(tr, armNode).Body, &armEnv)
+			}
+		}
+		return
+	}
+	if kd == syntax.KBinaryExpr {
+		let be = syntax.BinaryExprOf(tr, u)
+		let op = syntax.TokKind(p, be.Op)
+		if op == syntax.Land || op == syntax.Lor {
+			let (_, _) = evalBoolCond(w, u, *env)
+			return
+		}
+		checkExpr(w, be.X, env, descendClosures)
+		checkExpr(w, be.Y, env, descendClosures)
+		return
+	}
+	if kd == syntax.KFuncLit {
+		if descendClosures {
+			let fl = syntax.FuncLitOf(tr, u)
+			let mut fresh = newFactEnv()
+			let mut closedW = flowWalker{
+				ctx:  w.ctx, file: w.file, fn: w.fn, fRef: w.fRef,
+				pool: w.pool, meta: w.meta, loopBreaks: [][]factEnv{},
+			}
+			let _ = checkBlockStmt(&closedW, fl.Body, &fresh)
+			w.ctx = closedW.ctx
+			w.pool = closedW.pool
+		}
+		return
+	}
+	if kd == syntax.KBlockStmt {
+		let _ = checkBlockStmt(w, u, env)
+		return
+	}
+	if kd == syntax.KIfStmt || kd == syntax.KForStmt || kd == syntax.KRangeStmt || kd == syntax.KSwitchStmt || kd == syntax.KTypeSwitchStmt || kd == syntax.KExprStmt || kd == syntax.KDeclStmt || kd == syntax.KAssignStmt || kd == syntax.KReturnStmt || kd == syntax.KBranchStmt || kd == syntax.KDieStmt {
+		let _ = checkStmt(w, u, env)
+		return
+	}
+	for kid in syntax.Children(tr, u, []uint32{}) {
+		checkExpr(w, syntax.NodeAt(tr, int(kid)), env, descendClosures)
+	}
+}
+
+func evalBoolCond(w mut flowWalker, x dense.ID[syntax.Node], env factEnv) (factEnv, factEnv) {
+	let p = w.ctx.k.Parsed[w.file]
+	let tr = p.Tree
+	let u = factUnparen(tr, x)
+	let kd = syntax.KindOf(tr, u)
+	if kd == syntax.KUnaryExpr {
+		let un = syntax.UnaryExprOf(tr, u)
+		if syntax.TokKind(p, un.Op) == syntax.Not {
+			let (te, fe) = evalBoolCond(w, un.X, env)
+			return (fe, te)
+		}
+		let mut e0 = env
+		checkExpr(w, un.X, &e0, true)
+		return (e0, e0)
+	}
+	if kd == syntax.KBinaryExpr {
+		let be = syntax.BinaryExprOf(tr, u)
+		let op = syntax.TokKind(p, be.Op)
+		if op == syntax.Land {
+			let (t1, f1) = evalBoolCond(w, be.X, env)
+			let (t2, _) = evalBoolCond(w, be.Y, t1)
+			let mut fOut = f1
+			let mut nn = fOut.nonNeg
+			let (df, pls, ok) = callerBoolFormula(w, u, &nn)
+			if ok && df >= 0 {
+				let ndf = dPushNot(&w.pool, df, true)
+				addEnvHyp(w.pool, &fOut, ndf, pls)
+				addEnvNonNeg(&fOut, nn)
+			}
+			return (t2, fOut)
+		}
+		if op == syntax.Lor {
+			let (t1, f1) = evalBoolCond(w, be.X, env)
+			let (t2, f2) = evalBoolCond(w, be.Y, f1)
+			let mut tOut = intersectFactEnvs(t1, t2)
+			addEnvNonNeg(&tOut, t1.nonNeg)
+			addEnvNonNeg(&tOut, t2.nonNeg)
+			let mut nn = tOut.nonNeg
+			let (df, pls, ok) = callerBoolFormula(w, u, &nn)
+			if ok && df >= 0 {
+				addEnvHyp(w.pool, &tOut, df, pls)
+				addEnvNonNeg(&tOut, nn)
+			}
+			return (tOut, f2)
+		}
+		let mut e0 = env
+		checkExpr(w, be.X, &e0, true)
+		checkExpr(w, be.Y, &e0, true)
+		let mut tOut = e0
+		let mut fOut = e0
+		let mut nn = tOut.nonNeg
+		let ctx = w.ctx
+		let lx = callerExprLinear(ctx, &w.ctx.stores, w.meta.aliases, w.file, be.X, &nn)
+		let ctx2 = w.ctx
+		let ry = callerExprLinear(ctx2, &w.ctx.stores, w.meta.aliases, w.file, be.Y, &nn)
+		if lx.ok && ry.ok {
+			let df = linearCompareFormula(&w.pool, op, lx, ry)
+			if df >= 0 {
+				let ctx3 = w.ctx
+				let mut pls = placesInExpr(ctx3, &w.ctx.stores, w.meta.aliases, w.file, be.X)
+				let ctx4 = w.ctx
+				pls = pls.Concat(placesInExpr(ctx4, &w.ctx.stores, w.meta.aliases, w.file, be.Y))
+				addEnvHyp(w.pool, &tOut, df, pls)
+				let ndf = dPushNot(&w.pool, df, true)
+				addEnvHyp(w.pool, &fOut, ndf, pls)
+				addEnvNonNeg(&tOut, nn)
+				addEnvNonNeg(&fOut, nn)
+			}
+		}
+		return (tOut, fOut)
+	}
+	if kd == syntax.KCallExpr {
+		let mut callEnv = env
+		let _ = checkCall(w, u, &callEnv)
+		let mut tOut = callEnv
+		let mut fOut = callEnv
+		let calleeRef = callFnRefInPkg(w.ctx, -1, w.file, u)
+		if validFnRef(calleeRef) && isFactCallClean(&w.ctx, calleeRef) {
+			let ctx = w.ctx
+			let bindings = callArgBindings(ctx, &w.ctx.stores, w.file, u, calleeRef, w.meta.aliases)
+			let mut places = []factPlace{}
+			let mut allOk = true
+			for b in bindings {
+				if !b.hasPlace || !placeValid(b.place) {
+					allOk = false
+					break
+				}
+				places = places.Append(b.place)
+			}
+			let mut nn = tOut.nonNeg
+			let ctx2 = w.ctx
+			let (fid, hypPlaces, fok) = funcDecidableFormulaPlaces(ctx2, &w.ctx.stores, w.meta.aliases, &w.pool, calleeRef, bindings, &nn, 0)
+			let mut deps = []factPlace{}
+			if fok {
+				deps = hypPlaces
+				let hps = if hypPlaces.Len() > 0 { hypPlaces } else { places }
+				addEnvHyp(w.pool, &tOut, fid, hps)
+				let nfid = dPushNot(&w.pool, fid, true)
+				addEnvHyp(w.pool, &fOut, nfid, hps)
+				addEnvNonNeg(&tOut, nn)
+				addEnvNonNeg(&fOut, nn)
+			}
+			if allOk {
+				addEnvFact(&tOut, mkFactItemDeps(false, calleeRef, places, deps))
+				addEnvFact(&fOut, mkFactItemDeps(true, calleeRef, places, deps))
+			}
+		}
+		return (tOut, fOut)
+	}
+	let mut e0 = env
+	checkExpr(w, u, &e0, true)
+	(e0, e0)
+}
+
+func callerBoolFormula(w mut flowWalker, x dense.ID[syntax.Node], nonNeg mut []string) (int, []factPlace, bool) {
+	let p = w.ctx.k.Parsed[w.file]
+	let tr = p.Tree
+	let u = factUnparen(tr, x)
+	let kd = syntax.KindOf(tr, u)
+	if kd == syntax.KUnaryExpr {
+		let un = syntax.UnaryExprOf(tr, u)
+		if syntax.TokKind(p, un.Op) == syntax.Not {
+			let (df, pls, ok) = callerBoolFormula(w, un.X, nonNeg)
+			if !ok {
+				return (-1, []factPlace{}, false)
+			}
+			return (dPushNot(&w.pool, df, true), pls, true)
+		}
+		return (-1, []factPlace{}, false)
+	}
+	if kd == syntax.KBinaryExpr {
+		let be = syntax.BinaryExprOf(tr, u)
+		let op = syntax.TokKind(p, be.Op)
+		if op == syntax.Land {
+			let (l, lp, ok1) = callerBoolFormula(w, be.X, nonNeg)
+			let (r, rp, ok2) = callerBoolFormula(w, be.Y, nonNeg)
+			if ok1 && ok2 {
+				return (dMkAnd(&w.pool, l, r), lp.Concat(rp), true)
+			}
+			return (-1, []factPlace{}, false)
+		}
+		if op == syntax.Lor {
+			let (l, lp, ok1) = callerBoolFormula(w, be.X, nonNeg)
+			let (r, rp, ok2) = callerBoolFormula(w, be.Y, nonNeg)
+			if ok1 && ok2 {
+				return (dMkOr(&w.pool, l, r), lp.Concat(rp), true)
+			}
+			return (-1, []factPlace{}, false)
+		}
+		let ctx = w.ctx
+		let lx = callerExprLinear(ctx, &w.ctx.stores, w.meta.aliases, w.file, be.X, nonNeg)
+		let ctx2 = w.ctx
+		let ry = callerExprLinear(ctx2, &w.ctx.stores, w.meta.aliases, w.file, be.Y, nonNeg)
+		if lx.ok && ry.ok {
+			let df = linearCompareFormula(&w.pool, op, lx, ry)
+			if df >= 0 {
+				let ctx3 = w.ctx
+				let mut pls = placesInExpr(ctx3, &w.ctx.stores, w.meta.aliases, w.file, be.X)
+				let ctx4 = w.ctx
+				pls = pls.Concat(placesInExpr(ctx4, &w.ctx.stores, w.meta.aliases, w.file, be.Y))
+				return (df, pls, true)
+			}
+		}
+		return (-1, []factPlace{}, false)
+	}
+	if kd == syntax.KCallExpr {
+		let calleeRef = callFnRefInPkg(w.ctx, -1, w.file, u)
+		if validFnRef(calleeRef) && isFactCallClean(&w.ctx, calleeRef) {
+			let ctx = w.ctx
+			let bindings = callArgBindings(ctx, &w.ctx.stores, w.file, u, calleeRef, w.meta.aliases)
+			let mut places = []factPlace{}
+			for b in bindings {
+				if !b.hasPlace || !placeValid(b.place) {
+					return (-1, []factPlace{}, false)
+				}
+				places = places.Append(b.place)
+			}
+			let ctx2 = w.ctx
+			let (fid, fok) = funcDecidableFormula(ctx2, &w.ctx.stores, w.meta.aliases, &w.pool, calleeRef, bindings, nonNeg, 0)
+			if fok {
+				return (fid, places, true)
+			}
+		}
+	}
+	(-1, []factPlace{}, false)
+}
+
+func placesInExpr(c factCtx, fs mut factStores, aliases Map[int, factPlace], file int, x dense.ID[syntax.Node]) []factPlace {
+	let p = c.k.Parsed[file]
+	let tr = p.Tree
+	let mut out = []factPlace{}
+	let mut stack = []dense.ID[syntax.Node]{x}
+	for stack.Len() > 0 {
+		let cur = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		let (pl, ok) = callerPlaceOf(c, fs, aliases, file, cur)
+		if ok {
+			out = out.Append(pl)
+			continue
+		}
+		for kid in syntax.Children(tr, cur, []uint32{}) {
+			stack = stack.Append(syntax.NodeAt(tr, int(kid)))
+		}
+	}
+	out
+}
+
+func checkCall(w mut flowWalker, callNode dense.ID[syntax.Node], env mut factEnv) option.Option[optionGiveEntry] {
+	let p = w.ctx.k.Parsed[w.file]
+	let tr = p.Tree
+	let ce = syntax.CallExprOf(tr, callNode)
+	let fun = factUnparen(tr, ce.Fun)
+	let isWith = syntax.KindOf(tr, fun) == syntax.KIdent && syntax.TokKind(p, syntax.TokStartingAt(p, syntax.NodePos(p, fun))) == syntax.With
+	if isWith {
+		for ai in 0..syntax.Len(ce.Args) {
+			let arg = syntax.Item(tr, ce.Args, ai)
+			let ua = factUnparen(tr, arg)
+			if syntax.KindOf(tr, ua) == syntax.KContextLit {
+				let cl = syntax.ContextLitOf(tr, ua)
+				if syntax.KindOf(tr, cl.Body) == syntax.KContextBody {
+					let cb = syntax.ContextBodyOf(tr, cl.Body)
+					for ei in 0..syntax.Len(cb.Entries) {
+						let en = syntax.Item(tr, cb.Entries, ei)
+						if syntax.KindOf(tr, en) == syntax.KContextEntry {
+							let ent = syntax.ContextEntryOf(tr, en)
+							match dense.Unpack(ent.Value) {
+							case option.Some{Value: ev}:
+								checkExpr(w, ev, env, true)
+							case option.None:
+							}
+						}
+					}
+				}
+			} else {
+				checkExpr(w, arg, env, true)
+			}
+		}
+		match dense.Unpack(ce.Trailing) {
+		case option.Some{Value: tb}:
+			return checkBlockStmt(w, tb, env)
+		case option.None:
+		}
+		return option.None
+	}
+	checkExpr(w, ce.Fun, env, true)
+	for ai in 0..syntax.Len(ce.Args) {
+		checkExpr(w, syntax.Item(tr, ce.Args, ai), env, false)
+	}
+	if syntax.KindOf(tr, fun) == syntax.KIdent && types.NameText(p, fun) == "die" {
+		env.terminated = true
+		return option.None
+	}
+	let calleeRef = callFnRefInPkg(w.ctx, -1, w.file, callNode)
+	if validFnRef(calleeRef) && fnNameOf(w.ctx, calleeRef) == "Unreachable" {
+		let cpath = store.PathOf(pkgStore(w.ctx, calleeRef.pkg))
+		if cpath == "" || strings.HasSuffix(cpath, "/prelude") {
+			env.terminated = true
+			return option.None
+		}
+	}
+	let mut specs = []factSpec{}
+	if validFnRef(calleeRef) {
+		match w.ctx.fnFacts.Get(fnRefKey(calleeRef)) {
+		case option.Some{Value: sps}:
+			specs = sps
+		case option.None:
+		}
+	}
+	let ctx = w.ctx
+	let bindings = callArgBindings(ctx, &w.ctx.stores, w.file, callNode, calleeRef, w.meta.aliases)
+	if validFnRef(calleeRef) {
+		for sp in specs {
+			if sp.kind != syntax.FactGiven || !validFnRef(sp.fn) {
+				continue
+			}
+			let ctx2 = w.ctx
+			let (reqPlaces, okPlaces) = substFactPlaces(ctx2, &w.ctx.stores, sp, bindings)
+			let ctx3 = w.ctx
+			let reqBindings = substFactBindings(ctx3, &w.ctx.stores, sp, bindings)
+			if !satisfiesFact(w, *env, sp, reqPlaces, reqBindings, okPlaces) {
+				reportUnmetFact(w, callNode, calleeRef, sp, reqPlaces, reqBindings, okPlaces)
+			}
+		}
+	}
+	let preEnv = *env
+	let ctx4 = w.ctx
+	let borrowed = callBorrowedPlaces(ctx4, &w.ctx.stores, w.file, callNode, calleeRef, w.meta.aliases)
+	let mut allCallPlaces = []factPlace{}
+	for b in bindings {
+		if b.hasPlace {
+			allCallPlaces = allCallPlaces.Append(b.place)
+		} else {
+			allCallPlaces = allCallPlaces.Append(zeroPlace())
+		}
+	}
+	for bp in borrowed {
+		let mut kept = []factItem{}
+		for f in env.facts {
+			let mut touches = false
+			for a in factSubjectPlaces(f) {
+				if placeOverlaps(a, bp.place) {
+					touches = true
+					break
+				}
+			}
+			if !touches || (validFnRef(calleeRef) && factKeptAtCall(w, preEnv, f, calleeRef, specs, allCallPlaces, bindings)) {
+				kept = kept.Append(f)
+			}
+		}
+		env.facts = kept
+		let mut keptHyps = []factHyp{}
+		for h in env.hyps {
+			let mut hit = false
+			for hp in h.places {
+				if placeOverlaps(hp, bp.place) {
+					hit = true
+					break
+				}
+			}
+			if !hit {
+				keptHyps = keptHyps.Append(h)
+			}
+		}
+		env.hyps = keptHyps
+	}
+	if syntax.KindOf(tr, fun) == syntax.KIdent {
+		match bind.ResolutionOf(w.ctx.k.U, w.ctx.k.Ps, bind.PNodeOf(w.ctx.k.Ps, w.file, fun)) {
+		case bind.Declared as d:
+			match w.meta.varClosures.Get(dense.Index(d.At)) {
+			case option.Some{Value: lits}:
+				for litIdx in lits {
+					match w.meta.litWrites.Get(litIdx) {
+					case option.Some{Value: wps}:
+						for wp in wps {
+							killEnvPlace(env, wp)
+						}
+					case option.None:
+					}
+				}
+			case option.None:
+			}
+		case _:
+		}
+	}
+	for ai in 0..syntax.Len(ce.Args) {
+		let argU = factUnparen(tr, syntax.Item(tr, ce.Args, ai))
+		if syntax.KindOf(tr, argU) == syntax.KFuncLit {
+			let fl = syntax.FuncLitOf(tr, argU)
+			match w.meta.litWrites.Get(dense.Index(argU)) {
+			case option.Some{Value: wps}:
+				for wp in wps {
+					killEnvPlace(env, wp)
+				}
+			case option.None:
+			}
+			let mut fresh = newFactEnv()
+			let mut closedW = flowWalker{
+				ctx:  w.ctx, file: w.file, fn: w.fn, fRef: w.fRef,
+				pool: w.pool, meta: w.meta, loopBreaks: [][]factEnv{},
+			}
+			let _ = checkBlockStmt(&closedW, fl.Body, &fresh)
+			w.ctx = closedW.ctx
+			w.pool = closedW.pool
+		}
+	}
+	match dense.Unpack(ce.Trailing) {
+	case option.Some{Value: tb}:
+		let wps = collectWrittenPlaces(&w.ctx, w.file, tb, w.meta)
+		for wp in wps {
+			killEnvPlace(env, wp)
+		}
+		let mut fresh = newFactEnv()
+		let mut closedW = flowWalker{
+			ctx:  w.ctx, file: w.file, fn: w.fn, fRef: w.fRef,
+			pool: w.pool, meta: w.meta, loopBreaks: [][]factEnv{},
+		}
+		let _ = checkBlockStmt(&closedW, tb, &fresh)
+		w.ctx = closedW.ctx
+		w.pool = closedW.pool
+	case option.None:
+	}
+	if !validFnRef(calleeRef) {
+		return option.None
+	}
+	let mut hasItGives = false
+	let mut outSpecs = []factSpec{}
+	for gs in specs {
+		if gs.kind != syntax.FactGives || !validFnRef(gs.fn) {
+			continue
+		}
+		let mut usesIt = false
+		for ga in gs.args {
+			if ga.kind == argIt {
+				usesIt = true
+				break
+			}
+		}
+		if usesIt {
+			hasItGives = true
+			outSpecs = outSpecs.Append(gs)
+		} else {
+			let ctx5 = w.ctx
+			let (places, pok) = substFactPlaces(ctx5, &w.ctx.stores, gs, bindings)
+			if pok {
+				let ctx6 = w.ctx
+				let (fid, hypPlaces, fok) = funcDecidableFormulaPlaces(ctx6, &w.ctx.stores, w.meta.aliases, &w.pool, gs.fn, placesToBindings(places), &env.nonNeg, 0)
+				let mut deps = []factPlace{}
+				if fok {
+					deps = hypPlaces
+					let hps = if hypPlaces.Len() > 0 { hypPlaces } else { places }
+					addEnvHyp(w.pool, env, fid, hps)
+				}
+				addEnvFact(env, mkFactItemDeps(false, gs.fn, places, deps))
+			}
+		}
+	}
+	if hasItGives {
+		return option.Some[optionGiveEntry]{Value: optionGiveEntry{root: -1, callee: calleeRef, args: bindings, specs: outSpecs}}
+	}
+	option.None
+}
+
+func satisfiesFact(w mut flowWalker, env factEnv, fs factSpec, reqPlaces []factPlace, reqBindings []factCallBinding, okPlaces bool) bool {
+	if fs.args.Len() == 1 && reqBindings.Len() == 1 {
+		match dense.Unpack(reqBindings[0].typ) {
+		case option.Some{Value: rbt}:
+			let (opkg, oname, _, ok) = factTypeOrigin(w.ctx, reqBindings[0].typePkg, rbt)
+			if ok && opkg >= 0 {
+				match w.ctx.whereFacts.Get("\(opkg):\(oname)") {
+				case option.Some{Value: ws}:
+					if !ws.invalid && ws.fn.pkg == fs.fn.pkg && ws.fn.idx == fs.fn.idx {
+						return true
+					}
+				case option.None:
+				}
+			}
+		case option.None:
+		}
+	}
+	if okPlaces {
+		for f in env.facts {
+			if !f.neg && f.fn.pkg == fs.fn.pkg && f.fn.idx == fs.fn.idx && factPlacesEqual(f.args, reqPlaces) {
+				return true
+			}
+		}
+	}
+	let mut nn = env.nonNeg
+	let ctx = w.ctx
+	let (goal, gok) = funcDecidableFormula(ctx, &w.ctx.stores, w.meta.aliases, &w.pool, fs.fn, reqBindings, &nn, 0)
+	if !gok {
+		return false
+	}
+	let mut hypIds = []int{}
+	for h in env.hyps {
+		hypIds = hypIds.Append(h.fid)
+	}
+	dDecides(&w.pool, hypIds, nn, goal)
+}
+
+func factKeptAtCall(w mut flowWalker, preEnv factEnv, f factItem, callee fnRef, specs []factSpec, callPlaces []factPlace, callBindings []factCallBinding) bool {
+	let _ = callBindings
+	for ks in specs {
+		if ks.kind != syntax.FactKeeps || ks.fn.pkg != f.fn.pkg || ks.fn.idx != f.fn.idx || ks.args.Len() != f.args.Len() {
+			continue
+		}
+		let mut freeMap = Map[string, factPlace]{}
+		let mut matched = true
+		for j, ka in ks.args {
+			if ka.kind == argWild {
+			} else if ka.kind == argFree {
+				match freeMap.Get(ka.free) {
+				case option.Some{Value: prev}:
+					if placeKey(prev) != placeKey(f.args[j]) {
+						matched = false
+					}
+				case option.None:
+					freeMap[ka.free] = f.args[j]
+				}
+			} else if ka.kind == argParam {
+				if ka.param < 0 || ka.param >= callPlaces.Len() || !placeValid(callPlaces[ka.param]) {
+					matched = false
+					break
+				}
+				let ctx = w.ctx
+				let cp = applyPlaceSteps(ctx, &w.ctx.stores, callPlaces[ka.param], ka.fields)
+				if !placeValid(cp) || placeKey(cp) != placeKey(f.args[j]) {
+					matched = false
+				}
+			} else {
+				matched = false
+			}
+			if !matched {
+				break
+			}
+		}
+		if !matched {
+			continue
+		}
+		if !ks.hasWhen {
+			return true
+		}
+		if validFnRef(ks.whenFn) {
+			let mut wPlaces = []factPlace{}
+			let mut okAll = true
+			for wa in ks.whenArgs {
+				if wa.kind == argFree {
+					match freeMap.Get(wa.free) {
+					case option.Some{Value: fp}:
+						wPlaces = wPlaces.Append(fp)
+					case option.None:
+						okAll = false
+						break
+					}
+				} else if wa.kind == argParam {
+					if wa.param < 0 || wa.param >= callPlaces.Len() || !placeValid(callPlaces[wa.param]) {
+						okAll = false
+						break
+					}
+					let ctx = w.ctx
+					let cp = applyPlaceSteps(ctx, &w.ctx.stores, callPlaces[wa.param], wa.fields)
+					if !placeValid(cp) {
+						okAll = false
+						break
+					}
+					wPlaces = wPlaces.Append(cp)
+				} else {
+					okAll = false
+					break
+				}
+			}
+			if !okAll {
+				continue
+			}
+			let wBindings = placesToBindings(wPlaces)
+			let mut nn = preEnv.nonNeg
+			let ctx = w.ctx
+			let (goal, gok) = funcDecidableFormula(ctx, &w.ctx.stores, w.meta.aliases, &w.pool, ks.whenFn, wBindings, &nn, 0)
+			if gok {
+				let mut hypIds = []int{}
+				for h in preEnv.hyps {
+					hypIds = hypIds.Append(h.fid)
+				}
+				if dDecides(&w.pool, hypIds, nn, goal) {
+					return true
+				}
+			}
+			continue
+		}
+		let mut nn = preEnv.nonNeg
+		let cf = fnOf(w.ctx, callee)
+		let cFile = pkgOf(w.ctx, callee.pkg).Parsed[cf.File]
+		let cft = if !cFile.Failed && syntax.KindOf(cFile.Tree, cf.Decl) == syntax.KFuncDecl {
+			dense.OptOf(syntax.FuncDeclOf(cFile.Tree, cf.Decl).Type)
+		} else {
+			dense.NoID[syntax.Node]()
+		}
+		let cPnames = if isSomeOpt(cft) { pkgSigParamNames(w.ctx, callee) } else { cf.Pnames }
+		let (goal, gok) = match dense.Unpack(ks.whenNode) {
+		case option.Some{Value: wn}:
+			let ctx = w.ctx
+			callerWhenFormulaOrdered(ctx, &w.ctx.stores, w.meta.aliases, &w.pool, callee.pkg, cf.File, wn, cPnames, placesToBindings(callPlaces), ks.freeOrder, freeMap, &nn)
+		case option.None:
+			(-1, false)
+		}
+		if gok {
+			let mut hypIds = []int{}
+			for h in preEnv.hyps {
+				hypIds = hypIds.Append(h.fid)
+			}
+			if dDecides(&w.pool, hypIds, nn, goal) {
+				return true
+			}
+		}
+	}
+	false
+}
+
+func importQualForPkg(c factCtx, file int, targetPkg int) string {
+	let p = c.k.Parsed[file]
+	let tr = p.Tree
+	let targetPath = store.PathOf(pkgStore(c, targetPkg))
+	let mut qual = pkgDisplayName(c, targetPkg)
+	match syntax.ViewOf(tr, syntax.Root(tr)) {
+	case syntax.File as root:
+		for i in 0..syntax.Len(root.Decls) {
+			let d = syntax.Item(tr, root.Decls, i)
+			if syntax.KindOf(tr, d) == syntax.KImportDecl {
+				let id = syntax.ImportDeclOf(tr, d)
+				if syntax.KindOf(tr, id.Spec) == syntax.KImportSpec {
+					let sp = syntax.ImportSpecOf(tr, id.Spec)
+					let pathLit = syntax.BasicLitOf(tr, sp.Path)
+					let txt = syntax.TokText(p, pathLit.Tok)
+					let unq = if txt.Len() >= 2 { txt[1 : txt.Len()-1] } else { txt }
+					if unq == targetPath {
+						match dense.Unpack(sp.Name) {
+						case option.Some{Value: n}:
+							qual = types.NameText(p, n)
+						case option.None:
+						}
+						return qual
+					}
+				}
+			}
+		}
+	case _:
+	}
+	qual
+}
+
+func reportUnmetFact(w mut flowWalker, callNode dense.ID[syntax.Node], calleeRef fnRef, sp factSpec, reqPlaces []factPlace, reqBindings []factCallBinding, okPlaces bool) {
+	let p = w.ctx.k.Parsed[w.file]
+	let calleeName = fnNameOf(w.ctx, calleeRef)
+	let mut calleeLabel = calleeName
+	let calleePath = store.PathOf(pkgStore(w.ctx, calleeRef.pkg))
+	if calleeRef.pkg >= 0 && calleePath != "" && !strings.HasSuffix(calleePath, "/prelude") {
+		calleeLabel = importQualForPkg(w.ctx, w.file, calleeRef.pkg) + "." + calleeName
+	}
+	let src = syntax.SourceOf(p)
+	let mut argsText = []string{}
+	for i, b in reqBindings {
+		let hasFa = i < sp.args.Len()
+		let exprOpt = if b.hasExpr { dense.Unpack(b.exprNode) } else { option.None }
+		match exprOpt {
+		case option.Some{Value: en}:
+			let lo = syntax.NodePos(p, en)
+			let hi = syntax.NodeEnd(p, en)
+			let mut s0 = if lo >= 0 && hi >= lo && hi <= src.Len() { src[lo:hi] } else { "_" }
+			s0 = strings.TrimPrefix(s0, "&")
+			if hasFa && sp.args[i].fields.Len() > 0 {
+				s0 = s0 + "." + strings.Join(sp.args[i].fields, ".")
+			}
+			argsText = argsText.Append(s0)
+		case option.None:
+			if okPlaces && i < reqPlaces.Len() && placeValid(reqPlaces[i]) {
+				argsText = argsText.Append(reqPlaces[i].text)
+			} else {
+				argsText = argsText.Append("_")
+			}
+		}
+	}
+	let argStr = strings.Join(argsText, ", ")
+	let factName = fnNameOf(w.ctx, sp.fn)
+	let factPath = store.PathOf(pkgStore(w.ctx, sp.fn.pkg))
+	let mut needName = factName
+	if sp.fn.pkg >= 0 && sp.fn.pkg != calleeRef.pkg && factPath != "" && !strings.HasSuffix(factPath, "/prelude") {
+		needName = pkgDisplayName(w.ctx, sp.fn.pkg) + "." + factName
+	}
+	let mut checkName = factName
+	if sp.fn.pkg >= 0 && factPath != "" && !strings.HasSuffix(factPath, "/prelude") {
+		checkName = importQualForPkg(w.ctx, w.file, sp.fn.pkg) + "." + factName
+	}
+	addFactDiag(&w.ctx, w.file, callNode, factCodeType, "\(calleeLabel) needs \(needName)(\(argStr)); check it first: if \(checkName)(\(argStr)) { … }")
+}

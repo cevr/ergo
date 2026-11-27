@@ -205,3 +205,127 @@ func parseCorpus(text string) (corpus, []lawledger.PropertyCase, error) {
 func (c corpus) formatWith(props []lawledger.PropertyCase) string {
 	return (&lawledger.CaseStore{Shadow: map[string][]string(c), Property: props}).Format()
 }
+
+func factLawEntries(pkg *check.Package, names lower.LedgerNames, old map[string]lower.LedgerEntry, keys lower.ForeignKeys) ([]lower.LedgerEntry, error) {
+	if pkg == nil {
+		return nil, nil
+	}
+	var out []lower.LedgerEntry
+	var need []*check.Law
+	wanted := map[string]bool{}
+	for _, law := range pkg.Laws {
+		if law.FactPlan == nil || law.Unrun != "" {
+			continue
+		}
+		stub := lower.FactLawEntry(names, law, "", "", keys)
+		if prev, ok := old[stub.Key()]; ok && prev.Digest == stub.Digest && prev.Verdict != "skipped" {
+			out = append(out, prev)
+			continue
+		}
+		need = append(need, law)
+		wanted["law "+law.Title(pkg)] = true
+	}
+	if len(need) == 0 {
+		return out, nil
+	}
+	b := eval.DefaultBudget()
+	b.Select = func(name string) bool { return wanted[name] }
+	savedName := pkg.Name
+	pkg.Name = "main"
+	rep, err := eval.Run(pkg, b)
+	pkg.Name = savedName
+	if err != nil {
+		return nil, err
+	}
+	byName := map[string]eval.Result{}
+	for _, r := range rep.Results {
+		byName[r.Name] = r
+	}
+	for _, law := range need {
+		res, ok := byName["law "+law.Title(pkg)]
+		if !ok {
+			continue
+		}
+		verdict, by := "skipped", ""
+		switch res.Status {
+		case eval.Passed:
+			by = "eval"
+			if res.Evidence == "proved" {
+				verdict = "proved"
+			} else {
+				verdict = "tested"
+			}
+		case eval.Refuted, eval.Defect:
+			verdict, by = "refuted", "eval"
+		}
+		out = append(out, lower.FactLawEntry(names, law, verdict, by, keys))
+	}
+	return out, nil
+}
+
+// RecordFactRefutations records current refuted verdicts into req.Ledger for
+// derived fact/invariant laws that failed during ergo test so subsequent builds
+// refuse to compile against refuted assumptions.
+func RecordFactRefutations(a Analysis, req BuildRequest, lawNames []string, by string) (int, error) {
+	if len(lawNames) == 0 || req.Ledger == "" || a.pkg == nil {
+		return 0, nil
+	}
+	want := map[string]bool{}
+	for _, name := range lawNames {
+		want[name] = true
+	}
+	names, keys := ledgerNames(a), foreignKeys(a, req.Inputs)
+	text, err := ledgerText(req.Inputs, req.Ledger)
+	if err != nil {
+		return 0, err
+	}
+	old, err := lower.ParseLedger(text)
+	if err != nil {
+		return 0, err
+	}
+	next := map[string]lower.LedgerEntry{}
+	for k, e := range old {
+		next[k] = e
+	}
+	changed := 0
+	for _, law := range a.pkg.Laws {
+		if law.FactPlan == nil {
+			continue
+		}
+		label := "law " + law.Title(a.pkg)
+		if !want[label] && !want[law.Name] {
+			continue
+		}
+		e := lower.FactLawEntry(names, law, "refuted", by, keys)
+		if prev, ok := next[e.Key()]; !ok || prev.Line() != e.Line() {
+			changed++
+		}
+		next[e.Key()] = e
+	}
+	if changed == 0 {
+		return 0, nil
+	}
+	if err := writeFileAtomic(req.Ledger, []byte(lower.FormatLedger(next))); err != nil {
+		return 0, err
+	}
+	return changed, nil
+}
+
+// RefutedFactLawsInOutput returns derived fact law labels whose FAIL lines
+// appear in native test runner stdout output.
+func RefutedFactLawsInOutput(a Analysis, stdout string) []string {
+	if a.pkg == nil || stdout == "" {
+		return nil
+	}
+	var out []string
+	for _, law := range a.pkg.Laws {
+		if law.FactPlan == nil {
+			continue
+		}
+		label := "law " + law.Title(a.pkg)
+		if strings.Contains(stdout, "FAIL "+label) {
+			out = append(out, label)
+		}
+	}
+	return out
+}

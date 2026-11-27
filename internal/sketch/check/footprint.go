@@ -215,8 +215,8 @@ func (c *checker) footprints() {
 	}
 	// So is a law body; its footprint is OwnerLaw's, which no build reads.
 	for _, l := range c.pkg.Laws {
-		if l.Decl.Body == nil {
-			continue // a machine's reachability law has no body (MU6)
+		if l.Decl == nil || l.Decl.Body == nil {
+			continue // a machine's reachability law or derived fact law has no body
 		}
 		bodies = append(bodies, body{fp.node(l.Decl), l.Decl.Body})
 		for _, adm := range l.Admit {

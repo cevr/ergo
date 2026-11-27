@@ -1,0 +1,8 @@
+func Positive(n int) bool { n > 0 }
+
+func RequirePos(n int) int given Positive(n) { n }
+
+func main() {
+	let x = 0
+	_ = RequirePos(x) // want S108
+}

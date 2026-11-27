@@ -445,6 +445,16 @@ func runTestBinaryIO(opts fileOptions, l loaded, tc build.Toolchain, binary stri
 		}
 	}
 	if err != nil {
+		if !isStdTarget(opts.file) {
+			if refuted := sketchfront.RefutedFactLawsInOutput(l.analysis, printed.String()); len(refuted) > 0 {
+				ledgerWriteMu.Lock()
+				_, _ = sketchfront.RecordFactRefutations(l.analysis, sketchfront.BuildRequest{
+					Source: l.source.Admitted(),
+					Ledger: ledgerPath(opts.file),
+				}, refuted, "native")
+				ledgerWriteMu.Unlock()
+			}
+		}
 		return err
 	}
 	// A run that passed with a skip its module does not expect fails: a

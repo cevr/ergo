@@ -462,6 +462,33 @@ type Info struct {
 	// in Signature.Takes; a function that takes nothing has no key. Added
 	// in L8 A3 (additive).
 	Takes map[*Func][]int
+	// FactUses records every checked call site of a function with `given`
+	// value-tied fact clauses, together with whether the requirement was
+	// established from flow/decidable facts (`facts.md`).
+	FactUses []FactUse
+	// BoundaryExits records each exit edge of a record-invariant boundary
+	// that writes T (via *T param or returned T), including failure exits,
+	// excluding defects (`facts.md`, Record invariants 5).
+	BoundaryExits []BoundaryExit
+}
+
+// FactUse records one call-site verification of a `given` fact clause.
+type FactUse struct {
+	Call    *syntax.CallExpr
+	Func    *Func
+	Spec    FactSpec
+	Places  []string
+	Decided bool
+}
+
+// BoundaryExit records an exit of a boundary function where a written record T
+// must preserve its invariant `where P(it)`.
+type BoundaryExit struct {
+	Func   *Func
+	Record *TypeName
+	Node   syntax.Node
+	Param  *Var
+	Fail   bool
 }
 
 // Release is one value a place releases: an owned local or taken
@@ -1351,6 +1378,10 @@ type Law struct {
 	// functions (Decl.Equation; funcrewrite.go), nil for any other law or
 	// one outside the rewrite's scope.
 	FuncRewrite *FuncRewrite
+	// FactPlan is the checked form of a derived value-tied fact or record
+	// invariant law (`gives`, `keeps [when]`, record `where`; facts_laws.go),
+	// nil for any user-written law.
+	FactPlan *FactLawPlan
 
 	// A transient projection of a checked claim rewrite, not kept on
 	// the declaration. The checked binding holds its persisted inputs.
@@ -1359,6 +1390,40 @@ type Law struct {
 	rewriteRead  func(Type) Type
 
 	file *fileInfo // the declaring file, selected while the law is checked
+}
+
+// FactLawKind classifies a derived value-tied fact law.
+type FactLawKind uint8
+
+const (
+	FactLawGives  FactLawKind = iota + 1 // gives postcondition law
+	FactLawKeeps                         // keeps preservation law
+	FactLawRecord                        // record invariant constructor/boundary preservation law
+)
+
+// FactLawRecordArg specifies how one parameter of a derived fact law builds a
+// record with construction authority/where via a constructor and boundaries.
+type FactLawRecordArg struct {
+	ParamIndex int
+	Record     *TypeName
+	Ctors      []*Func
+	Boundaries []*Func
+	StepCount  int
+}
+
+// FactLawPlan specifies how check, eval, and lower execute a derived fact law.
+type FactLawPlan struct {
+	Kind       FactLawKind
+	Anchor     syntax.Node // original FactClause or TypeDecl node in source
+	Fn         *Func       // target function (for gives/keeps) or nil (for record law)
+	TArgs      []Type      // instantiated type arguments of Fn (when Fn is generic)
+	Spec       FactSpec    // the gives or keeps clause (when Kind != FactLawRecord)
+	Givens     []FactSpec  // precondition clauses of Fn
+	Record     *TypeName   // record type (for FactLawRecord)
+	Where      RecordWhereFact
+	ArgBuild   []FactLawRecordArg // record parameters constructed via constructors+boundaries
+	ExtraFree  int                // number of trailing quantified free/wildcard parameters
+	Boundaries []*Func            // boundary functions exercised (for FactLawRecord)
 }
 
 // LawSlot is an operation type a law quantifies over (Law.Slots): its

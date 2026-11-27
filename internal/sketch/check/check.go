@@ -524,6 +524,11 @@ type checker struct {
 	subjects map[any]*switchUnion
 	mono     monoState // the instantiation graph (instantiation cycles)
 
+	sigFactsReady   bool
+	pendingFactSigs []pendingFactSig
+	factBad         map[*syntax.FactClause]bool
+	recordWhereBad  map[*TypeName]bool
+
 	// errorTypes are, by owner, the origin error types an error row of this
 	// package names (owners.go), each with the first row element that names
 	// it in source order; owner is the owner of the body being checked,

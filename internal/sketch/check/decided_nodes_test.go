@@ -1023,7 +1023,7 @@ type Breaker machine[State, Signal] {
 }
 func main() {}
 `, nil},
-	{"value-tied facts", "signature fact clauses wait for VF-1-FACTS-CHECK r2", `
+	{"value-tied facts", "signature fact clauses (given, gives, keeps when)", `
 type Box { V int }
 type Ref { ID int }
 type Stale {}
@@ -1035,9 +1035,10 @@ func Update(a mut Box, r Ref, x Ref) int fails Stale given Valid(*a) keeps Live(
 	1
 }
 func main() {}
-`, []string{"S109:8", "S109:8", "S109:8"}},
-	{"value-tied facts", "record where waits for VF-1-FACTS-CHECK r2", `
-type Ascending { xs []int } where len(it.xs) >= 0
+`, nil},
+	{"value-tied facts", "record where with construction authority", `
+type Ascending { _priv int, xs []int } where NonEmpty(it)
+func NonEmpty(a Ascending) bool { len(a.xs) >= 0 }
 func main() {}
-`, []string{"S109:2"}},
+`, nil},
 }

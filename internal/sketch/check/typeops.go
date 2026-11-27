@@ -222,6 +222,11 @@ func (c *checker) substWith(t Type, m map[*TypeParam]Type, self selfReader) Type
 		if !t.Errors.Empty() && s.Errors.Empty() {
 			s.Fallible = false
 		}
+		if len(t.Facts) > 0 {
+			var factsChanged bool
+			s.Facts, factsChanged = substFactSpecs(t.Facts, read)
+			changed = changed || factsChanged
+		}
 		// Type parameters that stay unbound remain the signature's own.
 		for _, tp := range t.TParams {
 			if _, bound := m[tp]; !bound {
@@ -650,6 +655,11 @@ func (c *checker) assignability(v, t Type) (assignment, string) {
 	}
 	if vu := vs.Uses.known(c.types); !ts.Uses.unknown(c.types) && !vu.subsetOf(c.types, ts.Uses) {
 		return assignment{}, fmt.Sprintf("its capability row %s is wider than %s", rowText(vu), rowText(ts.Uses))
+	}
+	if len(vs.Facts) > 0 || len(ts.Facts) > 0 {
+		if why := c.factsAssignable(vs, ts); why != "" {
+			return assignment{}, why
+		}
 	}
 	return assignment{clause: assignSignature}, ""
 }

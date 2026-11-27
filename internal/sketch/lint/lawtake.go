@@ -58,7 +58,7 @@ func (lt lawTakes) of(pkg *check.Package) []takeFact {
 // equations in its final expression.
 func takeFacts(info *check.Info, law *check.Law) []takeFact {
 	d := law.Decl
-	if info == nil || d.Body == nil || d.Rewrite != nil || law.Owner != nil || law.Machine != nil || len(d.Body.List) == 0 {
+	if d == nil || info == nil || d.Body == nil || d.Rewrite != nil || law.Owner != nil || law.Machine != nil || len(d.Body.List) == 0 {
 		return nil
 	}
 	params := map[*check.Var]int{}

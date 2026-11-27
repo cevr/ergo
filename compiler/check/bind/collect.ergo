@@ -357,7 +357,15 @@ func collectDecl(s mut store.Store, p syntax.Parsed, f int, d dense.ID[syntax.No
 		// A refinement of a type with no type parameters derives its
 		// parse function, at the type's name (syntax/refine.go).
 		if dense.Unpack(td.Where) != option.None && dense.Unpack(td.TypeParams) == option.None {
-			declareAs(s, p, f, td.Name, parseName(text(p, td.Name)), 1)
+			let isRec = match dense.Unpack(td.Spec) {
+			case option.Some{Value: sp}:
+				syntax.KindOf(p.Tree, sp) == syntax.KStructType
+			case option.None:
+				false
+			}
+			if !isRec {
+				declareAs(s, p, f, td.Name, parseName(text(p, td.Name)), 1)
+			}
 		}
 		match dense.Unpack(td.Spec) {
 		case option.Some{Value: spec}:

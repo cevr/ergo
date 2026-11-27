@@ -120,7 +120,8 @@ func dumpOne(i int, srcs []string, miss []string, d load.Typed, deps Map[string,
 	for g in providing.Check(d.S, d.K) {
 		ds = ds.Append(g)
 	}
-	for g in diag.Dropped(d.S, d.K, d.T, footprint.Of(d.S, d.K, d.T), deps) {
+	let fp = footprint.Of(d.S, d.K, d.T)
+	for g in diag.Dropped(d.S, d.K, d.T, fp, deps) {
 		ds = ds.Append(g)
 	}
 	for g in d.T.SelfInference {
@@ -140,6 +141,9 @@ func dumpOne(i int, srcs []string, miss []string, d load.Typed, deps Map[string,
 	}
 	let mut s = d.S
 	for g in facts.Diags(&s, d.K) {
+		ds = ds.Append(g)
+	}
+	for g in facts.ValueDiags(&s, d.K, d.T, fp) {
 		ds = ds.Append(g)
 	}
 	let mut lines = []syntax.Lines{}

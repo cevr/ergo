@@ -1,0 +1,5 @@
+type Box { X int } where Valid(it) // want S108
+
+func Valid(b Box) bool { b.X > 0 }
+
+func main() {}

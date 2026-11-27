@@ -30,9 +30,13 @@ type Codec_bodyHeap = bodyHeap
 
 type Codec_bodyNode = bodyNode
 
+type Codec_bodyParamBindings = bodyParamBindings
+
 type Codec_bodySum = bodySum
 
 type Codec_borrowWalk = borrowWalk
+
+type Codec_borrowedPlaceInfo = borrowedPlaceInfo
 
 type Codec_branch = branch
 
@@ -100,7 +104,15 @@ type Codec_contextPass = contextPass
 
 type Codec_contextValueSite = contextValueSite
 
+type Codec_dFormula = dFormula
+
+type Codec_dFormulaKind = dFormulaKind
+
+type Codec_dLinear = dLinear
+
 type Codec_declKinds = declKinds
+
+type Codec_diffEdge = diffEdge
 
 type Codec_domain = domain
 
@@ -111,6 +123,20 @@ type Codec_droppedCall = droppedCall
 type Codec_escWalk = escWalk
 
 type Codec_explicitArgs = explicitArgs
+
+type Codec_factCallBinding = factCallBinding
+
+type Codec_factEnv = factEnv
+
+type Codec_factFlowChecker = factFlowChecker
+
+type Codec_factHyp = factHyp
+
+type Codec_factItem = factItem
+
+type Codec_factPlace = factPlace
+
+type Codec_factStep = factStep
 
 type Codec_fedBinding = fedBinding
 
@@ -185,6 +211,8 @@ type Codec_litUse = litUse
 type Codec_localBinding = localBinding
 
 type Codec_lookupSteps = lookupSteps
+
+type Codec_loopWrite = loopWrite
 
 type Codec_machineEntryKey = machineEntryKey
 
@@ -271,6 +299,10 @@ type Codec_patternMeter = patternMeter
 type Codec_patternPart = patternPart
 
 type Codec_pendingClause = pendingClause
+
+type Codec_pendingFactSig = pendingFactSig
+
+type Codec_pendingOptionFact = pendingOptionFact
 
 type Codec_pendingSelf = pendingSelf
 
@@ -365,6 +397,8 @@ type Codec_typeWalker = typeWalker
 type Codec_unassignedLocal = unassignedLocal
 
 type Codec_unfedBinding = unfedBinding
+
+type Codec_unfoldCtx = unfoldCtx
 
 type Codec_universeState = universeState
 
@@ -790,6 +824,18 @@ func CodecFieldsOf_bodyNode(v *bodyNode) CodecFields_bodyNode {
 	return CodecFields_bodyNode{F_fn: &v.fn, F_v: &v.v, F_edges: &v.edges, F_index: &v.index, F_low: &v.low, F_onStack: &v.onStack, F_size: &v.size, F_post: &v.post, F_slot: &v.slot, F_active: &v.active}
 }
 
+type CodecFields_bodyParamBindings struct {
+	F_fn     **Func
+	F_params *map[*Var]syntax.Expr
+	F_places *map[*Var]factPlace
+	F_free   *map[string]factPlace
+	F_info   **Info
+}
+
+func CodecFieldsOf_bodyParamBindings(v *bodyParamBindings) CodecFields_bodyParamBindings {
+	return CodecFields_bodyParamBindings{F_fn: &v.fn, F_params: &v.params, F_places: &v.places, F_free: &v.free, F_info: &v.info}
+}
+
 type CodecFields_bodySum struct {
 	F_binds      **capSet
 	F_known      *bool
@@ -823,6 +869,15 @@ type CodecFields_borrowWalk struct {
 
 func CodecFieldsOf_borrowWalk(v *borrowWalk) CodecFields_borrowWalk {
 	return CodecFields_borrowWalk{F_c: &v.c, F_info: &v.info, F_stack: &v.stack, F_varFrame: &v.varFrame, F_paramSig: &v.paramSig, F_aliasPlaces: &v.aliasPlaces, F_localLits: &v.localLits, F_nonEscOrigins: &v.nonEscOrigins}
+}
+
+type CodecFields_borrowedPlaceInfo struct {
+	F_paramIdx *int
+	F_place    *factPlace
+}
+
+func CodecFieldsOf_borrowedPlaceInfo(v *borrowedPlaceInfo) CodecFields_borrowedPlaceInfo {
+	return CodecFields_borrowedPlaceInfo{F_paramIdx: &v.paramIdx, F_place: &v.place}
 }
 
 type CodecFields_branch struct {
@@ -1299,6 +1354,28 @@ func CodecFieldsOf_contextValueSite(v *contextValueSite) CodecFields_contextValu
 	return CodecFields_contextValueSite{F_x: &v.x, F_w: &v.w, F_file: &v.file}
 }
 
+type CodecFields_dFormula struct {
+	F_kind *dFormulaKind
+	F_a    *string
+	F_b    *string
+	F_k    *int64
+	F_l    **dFormula
+	F_r    **dFormula
+}
+
+func CodecFieldsOf_dFormula(v *dFormula) CodecFields_dFormula {
+	return CodecFields_dFormula{F_kind: &v.kind, F_a: &v.a, F_b: &v.b, F_k: &v.k, F_l: &v.l, F_r: &v.r}
+}
+
+type CodecFields_dLinear struct {
+	F_atom *string
+	F_k    *int64
+}
+
+func CodecFieldsOf_dLinear(v *dLinear) CodecFields_dLinear {
+	return CodecFields_dLinear{F_atom: &v.atom, F_k: &v.k}
+}
+
 type CodecFields_declKinds struct {
 	F_kinds     *map[*TypeName][]Kind
 	F_conflicts *map[*TypeName]map[string]bool
@@ -1306,6 +1383,16 @@ type CodecFields_declKinds struct {
 
 func CodecFieldsOf_declKinds(v *declKinds) CodecFields_declKinds {
 	return CodecFields_declKinds{F_kinds: &v.kinds, F_conflicts: &v.conflicts}
+}
+
+type CodecFields_diffEdge struct {
+	F_u *int
+	F_v *int
+	F_w *int64
+}
+
+func CodecFieldsOf_diffEdge(v *diffEdge) CodecFields_diffEdge {
+	return CodecFields_diffEdge{F_u: &v.u, F_v: &v.v, F_w: &v.w}
 }
 
 type CodecFields_dropWalk struct {
@@ -1361,6 +1448,87 @@ type CodecFields_explicitArgs struct {
 
 func CodecFieldsOf_explicitArgs(v *explicitArgs) CodecFields_explicitArgs {
 	return CodecFields_explicitArgs{F_targs: &v.targs}
+}
+
+type CodecFields_factCallBinding struct {
+	F_place **factPlace
+	F_expr  *syntax.Expr
+	F_typ   *Type
+}
+
+func CodecFieldsOf_factCallBinding(v *factCallBinding) CodecFields_factCallBinding {
+	return CodecFields_factCallBinding{F_place: &v.place, F_expr: &v.expr, F_typ: &v.typ}
+}
+
+type CodecFields_factEnv struct {
+	F_facts       *[]factItem
+	F_hyps        *[]factHyp
+	F_nonNeg      *map[string]bool
+	F_optionGives *map[*Var]pendingOptionFact
+	F_terminated  *bool
+	F_breaks      *[]*factEnv
+	F_breakTarget *bool
+}
+
+func CodecFieldsOf_factEnv(v *factEnv) CodecFields_factEnv {
+	return CodecFields_factEnv{F_facts: &v.facts, F_hyps: &v.hyps, F_nonNeg: &v.nonNeg, F_optionGives: &v.optionGives, F_terminated: &v.terminated, F_breaks: &v.breaks, F_breakTarget: &v.breakTarget}
+}
+
+type CodecFields_factFlowChecker struct {
+	F_c           **checker
+	F_info        **Info
+	F_curFn       **Func
+	F_aliases     *map[*Var][]factPlace
+	F_litWrites   *map[*syntax.FuncLit][]factPlace
+	F_varClosures *map[*Var][]*syntax.FuncLit
+	F_loopWrites  *map[syntax.Node][]loopWrite
+	F_bounds      *map[*Func]*TypeName
+	F_boundaryTNs *[]*TypeName
+}
+
+func CodecFieldsOf_factFlowChecker(v *factFlowChecker) CodecFields_factFlowChecker {
+	return CodecFields_factFlowChecker{F_c: &v.c, F_info: &v.info, F_curFn: &v.curFn, F_aliases: &v.aliases, F_litWrites: &v.litWrites, F_varClosures: &v.varClosures, F_loopWrites: &v.loopWrites, F_bounds: &v.bounds, F_boundaryTNs: &v.boundaryTNs}
+}
+
+type CodecFields_factHyp struct {
+	F_formula **dFormula
+	F_places  *[]factPlace
+}
+
+func CodecFieldsOf_factHyp(v *factHyp) CodecFields_factHyp {
+	return CodecFields_factHyp{F_formula: &v.formula, F_places: &v.places}
+}
+
+type CodecFields_factItem struct {
+	F_fn        **Func
+	F_typeArgs  *[]Type
+	F_args      *[]factPlace
+	F_neg       *bool
+	F_decidable *bool
+}
+
+func CodecFieldsOf_factItem(v *factItem) CodecFields_factItem {
+	return CodecFields_factItem{F_fn: &v.fn, F_typeArgs: &v.typeArgs, F_args: &v.args, F_neg: &v.neg, F_decidable: &v.decidable}
+}
+
+type CodecFields_factPlace struct {
+	F_root  *Object
+	F_steps *[]factStep
+	F_typ   *Type
+}
+
+func CodecFieldsOf_factPlace(v *factPlace) CodecFields_factPlace {
+	return CodecFields_factPlace{F_root: &v.root, F_steps: &v.steps, F_typ: &v.typ}
+}
+
+type CodecFields_factStep struct {
+	F_field *string
+	F_index *string
+	F_anyIx *bool
+}
+
+func CodecFieldsOf_factStep(v *factStep) CodecFields_factStep {
+	return CodecFields_factStep{F_field: &v.field, F_index: &v.index, F_anyIx: &v.anyIx}
 }
 
 type CodecFields_fedBinding struct {
@@ -1765,6 +1933,18 @@ type CodecFields_lookupSteps struct {
 
 func CodecFieldsOf_lookupSteps(v *lookupSteps) CodecFields_lookupSteps {
 	return CodecFields_lookupSteps{F_steps: &v.steps, F_over: &v.over, F_ops: &v.ops}
+}
+
+type CodecFields_loopWrite struct {
+	F_place     *factPlace
+	F_viaCall   *bool
+	F_calleeSig **Signature
+	F_callArgs  *[]factPlace
+	F_borrowIdx *int
+}
+
+func CodecFieldsOf_loopWrite(v *loopWrite) CodecFields_loopWrite {
+	return CodecFields_loopWrite{F_place: &v.place, F_viaCall: &v.viaCall, F_calleeSig: &v.calleeSig, F_callArgs: &v.callArgs, F_borrowIdx: &v.borrowIdx}
 }
 
 type CodecFields_machineEntryKey struct {
@@ -2220,6 +2400,29 @@ type CodecFields_pendingClause struct {
 
 func CodecFieldsOf_pendingClause(v *pendingClause) CodecFields_pendingClause {
 	return CodecFields_pendingClause{F_n: &v.n, F_kind: &v.kind, F_extra: &v.extra, F_what: &v.what}
+}
+
+type CodecFields_pendingFactSig struct {
+	F_ft      **syntax.FuncType
+	F_sig     **Signature
+	F_file    **fileInfo
+	F_fnScope **Scope
+	F_tparams *map[string]*TypeParam
+}
+
+func CodecFieldsOf_pendingFactSig(v *pendingFactSig) CodecFields_pendingFactSig {
+	return CodecFields_pendingFactSig{F_ft: &v.ft, F_sig: &v.sig, F_file: &v.file, F_fnScope: &v.fnScope, F_tparams: &v.tparams}
+}
+
+type CodecFields_pendingOptionFact struct {
+	F_callee **Func
+	F_targs  *[]Type
+	F_args   *[]factCallBinding
+	F_specs  *[]FactSpec
+}
+
+func CodecFieldsOf_pendingOptionFact(v *pendingOptionFact) CodecFields_pendingOptionFact {
+	return CodecFields_pendingOptionFact{F_callee: &v.callee, F_targs: &v.targs, F_args: &v.args, F_specs: &v.specs}
 }
 
 type CodecFields_pendingSelf struct {
@@ -2773,6 +2976,19 @@ type CodecFields_unfedBinding struct {
 
 func CodecFieldsOf_unfedBinding(v *unfedBinding) CodecFields_unfedBinding {
 	return CodecFields_unfedBinding{F_law: &v.law, F_provider: &v.provider, F_claim: &v.claim, F_diag: &v.diag}
+}
+
+type CodecFields_unfoldCtx struct {
+	F_w        **factFlowChecker
+	F_finfo    **Info
+	F_bindings *map[*Var]factCallBinding
+	F_nonNeg   *map[string]bool
+	F_depth    *int
+	F_subjects *map[string]bool
+}
+
+func CodecFieldsOf_unfoldCtx(v *unfoldCtx) CodecFields_unfoldCtx {
+	return CodecFields_unfoldCtx{F_w: &v.w, F_finfo: &v.finfo, F_bindings: &v.bindings, F_nonNeg: &v.nonNeg, F_depth: &v.depth, F_subjects: &v.subjects}
 }
 
 type CodecFields_universeState struct {

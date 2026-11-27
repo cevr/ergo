@@ -464,7 +464,6 @@ func (c *checker) checkRefinements() {
 		}
 		c.cur = tn.file
 		if _, isStruct := d.Spec.(*syntax.StructType); isStruct {
-			c.errorf(d.Where, CodeOutside, "value-tied fact clause waits for VF-1-FACTS-CHECK r2 (facts.md)")
 			continue
 		}
 		n, _ := tn.Type.(*Named)

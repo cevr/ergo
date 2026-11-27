@@ -503,9 +503,13 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 				case syntax.TestDecl as td:
 					fns = fns.Append(declared(s, env, p, file, d, td.Name, td.Params, store.TTuple(s, []dense.ID[store.TKey]{}), td.Body))
 				case syntax.TypeDecl as td:
-					// A refined type with no bracket parameters derives its
-					// parse function (types.RefinedParse).
-					if isSome(dense.Unpack(td.Where)) && !isSome(dense.Unpack(td.TypeParams)) {
+					let isStruct = match dense.Unpack(td.Spec) {
+					case option.Some{Value: sp}:
+						syntax.KindOf(p.Tree, sp) == syntax.KStructType
+					case option.None:
+						false
+					}
+					if !isStruct && isSome(dense.Unpack(td.Where)) && !isSome(dense.Unpack(td.TypeParams)) {
 						match dense.Unpack(td.Spec) {
 						case option.Some[dense.ID[syntax.Node]] as base:
 							parses = parses.Append(ParseName{File: file, Name: td.Name, T: types.RefinedParse(s, env, base.Value, types.NameText(p, td.Name))})
@@ -672,6 +676,13 @@ func typedShape(m int) (int, int, int) {
 // FnAt is the index in k.Fns of the function whose name node is the
 // package node at, -1 when none is.
 func FnAt(k Pkg, at dense.ID[store.PNode]) int { if dense.In(k.fnBy, at) { dense.Of(k.fnBy, at) } else { -1 } }
+
+// FnDep is the index in k.Deps of f's declaring package, or -1 if f is
+// declared in k itself.
+func FnDep(f Fn) int { f.fromDep }
+
+// RecAt is the index in k.Recs of the record named name, -1 when none is.
+func RecAt(s store.Store, k Pkg, name string) int { recOf(s, k, name) }
 
 // recOf is the index in k.Recs of the record named name, -1 when none is.
 func recOf(s store.Store, k Pkg, name string) int {

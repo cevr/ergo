@@ -165,10 +165,7 @@ func canonicalize(u Unit) *canonical {
 			return t.Decl.Name
 		})
 		d.laws = declOrder(c, p.Laws, func(l *check.Law) syntax.Node {
-			if l.Decl == nil {
-				return nil
-			}
-			return l.Decl.Name
+			return factAnchorName(l)
 		})
 		c.lists[p] = d
 	}
@@ -313,10 +310,7 @@ func (c *canonical) laws(p *check.Package) []*check.Law {
 // providers' declaration names, slot by slot.
 func (c *canonical) lawRuns(p *check.Package) []check.LawRun {
 	runs := declOrder(c, p.LawRuns, func(r check.LawRun) syntax.Node {
-		if r.Law.Decl == nil {
-			return nil
-		}
-		return r.Law.Decl.Name
+		return factAnchorName(r.Law)
 	})
 	for i, r := range runs {
 		b := slices.Clone(r.Bindings)

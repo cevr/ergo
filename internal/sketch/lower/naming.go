@@ -522,6 +522,9 @@ func (l *lowerer) genPackages(add func(*check.Package)) {
 		if !lawLowered(r) {
 			continue
 		}
+		if r.Law.FactPlan != nil {
+			l.factLawGenPackages(r.Law, add)
+		}
 		for _, b := range r.Bindings {
 			if bindingUnrun(b) != "" {
 				continue

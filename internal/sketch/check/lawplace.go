@@ -327,7 +327,7 @@ func helperKind(d syntax.Decl, exported bool) bool {
 func (c *checker) checkLawPlacement() {
 	var top []*Law
 	for _, law := range c.pkg.Laws {
-		if law.Owner == nil && law.Machine == nil && law.Decl.Derived == nil && law.Decl.Pair == nil {
+		if law.Owner == nil && law.Machine == nil && law.Decl != nil && law.Decl.Derived == nil && law.Decl.Pair == nil {
 			top = append(top, law)
 		}
 	}
@@ -443,7 +443,7 @@ func (c *checker) reportLawPlacements() {
 		return
 	}
 	for _, law := range c.pkg.Laws {
-		if law.Owner == nil && law.Machine == nil && law.Decl.Derived == nil && law.Decl.Pair == nil {
+		if law.Owner == nil && law.Machine == nil && law.Decl != nil && law.Decl.Derived == nil && law.Decl.Pair == nil {
 			c.reportLawPlacement(law)
 		}
 	}

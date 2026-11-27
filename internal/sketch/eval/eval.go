@@ -411,7 +411,15 @@ func runOrdered(pkg *check.Package, b Budget, order mapOrder) (rep Report, range
 			if b.Select != nil && !b.Select(target.name) {
 				continue
 			}
-			res := Result{Name: target.name, Site: in.site(run.Law.Pkg, run.Law.Decl, run.Law.Decl.Pos()), title: run.Law.Title(pkg)}
+			var anchorDecl syntax.Decl
+			anchorPos := syntax.NoPos
+			if run.Law.Decl != nil {
+				anchorDecl = run.Law.Decl
+				anchorPos = anchorDecl.Pos()
+			} else if run.Law.FactPlan != nil {
+				anchorDecl, anchorPos = factLawAnchor(run.Law)
+			}
+			res := Result{Name: target.name, Site: in.site(run.Law.Pkg, anchorDecl, anchorPos), title: run.Law.Title(pkg)}
 			if stopped != "" || initFail != nil {
 				add(res)
 				continue

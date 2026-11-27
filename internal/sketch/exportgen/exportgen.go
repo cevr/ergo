@@ -126,6 +126,10 @@ var skipFields = map[string]string{
 	"check.Package.fed":        "judged before the snapshot is written (check.ReportUnfed)",
 	"check.Package.unprovided": "judged before the snapshot is written (check.ReportUnfed)",
 	"check.checker.lazyMu":     "rebuilt: the checker's lazy read mutex (RestoreChecker)",
+	"check.checker.sigFactsReady":   "phase flag for resolving fact clauses once signatures are declared",
+	"check.checker.pendingFactSigs": "scratch queue drained once signatures are declared",
+	"check.checker.factBad":         "per-check scratch tracking invalid fact clauses",
+	"check.checker.recordWhereBad":  "per-check scratch tracking invalid record where clauses",
 }
 
 // Generate returns the generated sources, by their path from root (the

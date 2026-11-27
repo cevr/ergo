@@ -1,0 +1,20 @@
+func Pos(n int) bool { n > 0 }
+
+func Add(x mut int, delta int) keeps Pos(*x) when delta >= 0 {
+	*x = *x + delta
+}
+
+func NeedPos(n int) int given Pos(n) { n }
+
+func Check(delta int) int {
+	let mut x = 1
+	if Pos(x) && delta < 0 {
+		Add(&x, delta)
+		return NeedPos(x) // want S108
+	}
+	0
+}
+
+func main() {
+	_ = Check(-1)
+}

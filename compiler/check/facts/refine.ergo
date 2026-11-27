@@ -334,6 +334,15 @@ func Refinements(s mut store.Store, k expr.Pkg) []Refined {
 				continue
 			}
 			let td = syntax.TypeDeclOf(p.Tree, d)
+			let isRec = match dense.Unpack(td.Spec) {
+			case option.Some{Value: sp}:
+				syntax.KindOf(p.Tree, sp) == syntax.KStructType
+			case option.None:
+				false
+			}
+			if isRec {
+				continue
+			}
 			match dense.Unpack(td.Where) {
 			case option.Some{Value: where}:
 				let name = types.NameText(p, td.Name)

@@ -352,6 +352,10 @@ func (c *checker) planLaws() {
 	saved := c.cur
 	for _, law := range c.pkg.Laws {
 		c.cur = law.file
+		if law.FactPlan != nil {
+			c.planFactLaw(law)
+			continue
+		}
 		if law.Decl.Reach != nil {
 			c.planMachineLaw(law)
 			continue
@@ -361,7 +365,7 @@ func (c *checker) planLaws() {
 	c.cur = saved
 	c.pkg.LawRuns = c.lawRuns()
 	for _, r := range c.pkg.LawRuns {
-		if r.Law.Decl.Rewrite == nil || r.Law.Claimed() {
+		if r.Law.Decl == nil || r.Law.Decl.Rewrite == nil || r.Law.Claimed() {
 			continue
 		}
 		// A rewrite law runs each side on a fresh provider (Laws 14): its
@@ -452,7 +456,7 @@ func (c *checker) planLaw(law *Law) {
 			}
 			return
 		}
-		if law.Decl.Pair != nil {
+		if law.Decl != nil && law.Decl.Pair != nil {
 			if why := c.pairUngeneratable(v.Type); why != "" {
 				law.Unrun = why
 				return
@@ -476,7 +480,7 @@ func (c *checker) planLaw(law *Law) {
 			own = n
 		}
 		slots = append([]LawSlot{{Param: -1, Type: own}}, slots...)
-		if law.Decl.Rewrite != nil {
+		if law.Decl != nil && law.Decl.Rewrite != nil {
 			// A rewrite law runs two sides on fresh providers of its
 			// owner (Laws 14): a parameter of an operation type or a
 			// generic owner has no such run yet.
@@ -1038,6 +1042,12 @@ func (c *checker) reportUnfedLaw(law *Law, at syntax.Node) {
 
 // lawParamNode is the type of law's i-th parameter as written.
 func lawParamNode(law *Law, i int) syntax.Node {
+	if law.Decl == nil {
+		if law.FactPlan != nil {
+			return law.FactPlan.Anchor
+		}
+		return nil
+	}
 	k := 0
 	for _, field := range law.Decl.Params.List {
 		n := max(len(field.Names), 1)
@@ -1129,6 +1139,9 @@ func (c *checker) checkLaws() {
 }
 
 func (c *checker) checkLaw(law *Law) {
+	if law.FactPlan != nil {
+		return
+	}
 	d := law.Decl
 	saved := c.cur
 	c.cur = law.file

@@ -101,7 +101,7 @@ func Plan(pkg *check.Package, files []*syntax.File) (Result, error) {
 		moving[d] = true
 	}
 	for _, law := range pkg.Laws {
-		if law.Owner != nil || law.Machine != nil || law.Decl.Derived != nil || law.Decl.Pair != nil {
+		if law.Owner != nil || law.Machine != nil || law.Decl == nil || law.Decl.Derived != nil || law.Decl.Pair != nil {
 			continue
 		}
 		from := law.File()

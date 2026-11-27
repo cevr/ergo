@@ -1,0 +1,2371 @@
+import compiler/check/bind
+import compiler/check/diag
+import compiler/check/expr
+import compiler/check/footprint
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import strings
+
+let factCodeType = "S108"
+let factCodeUnknown = "S104"
+
+let argParam = 0
+let argIt = 1
+let argWild = 2
+let argFree = 3
+
+let bBool = 1
+let bString = 2
+let bInt = 3
+let bInt64 = 7
+let bUint = 8
+let bUintptr = 13
+
+type fnRef { pkg int, idx int }
+
+type factArg { kind int, param int, free string, fields []string, deref bool }
+
+func zeroFactArg() factArg {
+	factArg{kind: 0, param: 0, free: "", fields: []string{}, deref: false}
+}
+
+func isSomeTKey(o dense.Opt[store.TKey]) bool {
+	match dense.Unpack(o) {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+}
+
+func optSome[T](o option.Option[T]) bool {
+	match o {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+}
+
+type factSpec {
+	kind      int,
+	clause    dense.ID[syntax.Node],
+	fn        fnRef,
+	targs     []dense.ID[store.TKey],
+	args      []factArg,
+	hasWhen   bool,
+	whenNode  dense.Opt[syntax.Node],
+	whenFn    fnRef,
+	whenArgs  []factArg,
+	freeOrder []string,
+	freeTypes Map[string, dense.ID[store.TKey]],
+}
+
+type whereSpec {
+	recPkg    int,
+	recName   string,
+	declNode  dense.ID[syntax.Node],
+	whereNode dense.ID[syntax.Node],
+	fn        fnRef,
+	invalid   bool,
+}
+
+type factStores {
+	s         store.Store,
+	depStores []store.Store,
+}
+
+type factCtx {
+	stores          factStores,
+	k               expr.Pkg,
+	t               expr.Typer,
+	fp              footprint.Facts,
+	types           dense.Col[store.PNode, dense.Opt[store.TKey]],
+	calls           dense.Col[store.PNode, int],
+	depMap          Map[string, int],
+	sigFacts        Map[string, []factSpec],
+	fnFacts         Map[string, []factSpec],
+	whereFacts      Map[string, whereSpec],
+	badClauses      Map[string, bool],
+	purityCache     Map[string, int],
+	bodyPurityCache Map[string, int],
+	writeCache      Map[string, int],
+	diags           []diag.Diag,
+}
+
+func noFnRef() fnRef { fnRef{pkg: -1, idx: -1} }
+
+func validFnRef(r fnRef) bool { r.idx >= 0 }
+
+func fnRefKey(r fnRef) string { "\(r.pkg):\(r.idx)" }
+
+func nodeKey(pkg int, file int, id dense.ID[syntax.Node]) string { "\(pkg):\(file):\(dense.Index(id))" }
+
+func storeIn(fs factStores, pkg int) store.Store {
+	if pkg < 0 { fs.s } else { fs.depStores[pkg] }
+}
+
+func setStoreIn(fs mut factStores, pkg int, st store.Store) {
+	if pkg < 0 {
+		fs.s = st
+	} else {
+		fs.depStores[pkg] = st
+	}
+}
+
+func pkgStore(c factCtx, pkg int) store.Store { storeIn(c.stores, pkg) }
+
+func setPkgStore(c mut factCtx, pkg int, st store.Store) { setStoreIn(&c.stores, pkg, st) }
+
+func pkgOf(c factCtx, pkg int) expr.Pkg {
+	if pkg < 0 { c.k } else { c.k.Deps[pkg].K }
+}
+
+func pkgDisplayName(c factCtx, pkg int) string {
+	let path = store.PathOf(pkgStore(c, pkg))
+	let i = strings.LastIndex(path, "/")
+	if i >= 0 && i+1 < path.Len() { path[i+1 : path.Len()] } else { path }
+}
+
+func pkgFrozenDeps(c factCtx, pkg int) []store.Frozen {
+	let p = pkgOf(c, pkg)
+	let mut out = []store.Frozen{}
+	for iface in p.Ifaces {
+		out = out.Append(store.Freeze(iface.Types))
+	}
+	out
+}
+
+func fnOf(c factCtx, r fnRef) expr.Fn { pkgOf(c, r.pkg).Fns[r.idx] }
+
+func fnNameOf(c factCtx, r fnRef) string {
+	let f = fnOf(c, r)
+	let p = pkgOf(c, r.pkg).Parsed[f.File]
+	types.NameText(p, f.Name)
+}
+
+func fnRefFromExprFn(c factCtx, f expr.Fn) fnRef {
+	let dp = expr.FnDep(f)
+	if dp < 0 {
+		let fi = expr.FnAt(c.k, bind.PNodeOf(c.k.Ps, f.File, f.Name))
+		return fnRef{pkg: -1, idx: fi}
+	}
+	if dp < c.k.Deps.Len() {
+		let dk = c.k.Deps[dp].K
+		let fi = expr.FnAt(dk, bind.PNodeOf(dk.Ps, f.File, f.Name))
+		return fnRef{pkg: dp, idx: fi}
+	}
+	noFnRef()
+}
+
+func factText(c factCtx, pkg int, params []string, t dense.ID[store.TKey]) string {
+	let ps = pkgStore(c, pkg)
+	let pk = pkgOf(c, pkg)
+	types.Text(ps, types.Names{Params: params, Foreign: pk.Foreign, Pkg: "", Deps: pk.Ifaces}, t)
+}
+
+func factUnparen(tr syntax.Tree, x dense.ID[syntax.Node]) dense.ID[syntax.Node] {
+	let mut y = x
+	for syntax.KindOf(tr, y) == syntax.KParenExpr {
+		y = syntax.ParenExprOf(tr, y).X
+	}
+	y
+}
+
+func isExportedIdent(name string) bool {
+	if name.Len() == 0 {
+		return false
+	}
+	let ch = int(name[0])
+	ch >= 65 && ch <= 90
+}
+
+func addFactDiag(c mut factCtx, file int, id dense.ID[syntax.Node], code string, msg string) {
+	if file < 0 || file >= c.k.Parsed.Len() {
+		return
+	}
+	let p = c.k.Parsed[file]
+	let off = syntax.NodePos(p, id)
+	let end = syntax.NodeEnd(p, id)
+	let length = if end >= off { end - off } else { 0 }
+	c.diags = c.diags.Append(diag.Diag{File: file, Offset: off, Length: length, Code: code, Message: msg})
+}
+
+func factUnwrapAlias(c factCtx, pkg int, t dense.ID[store.TKey]) dense.ID[store.TKey] {
+	let ps = pkgStore(c, pkg)
+	if store.KindOfType(ps, t) == store.KTuple {
+		let ops = store.OperandsOf(ps, t)
+		if ops.Len() == 1 {
+			return ops[0]
+		}
+	}
+	t
+}
+
+func factSingleResult(s store.Store, sig dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+	let ops = store.OperandsOf(s, sig)
+	if ops.Len() < 3 {
+		return option.None
+	}
+	let res = ops[ops.Len()-3]
+	if store.KindOfType(s, res) == store.KTuple {
+		let rs = store.OperandsOf(s, res)
+		if rs.Len() == 1 {
+			return option.Some[dense.ID[store.TKey]]{Value: rs[0]}
+		}
+		return option.None
+	}
+	option.Some[dense.ID[store.TKey]]{Value: res}
+}
+
+func factResultCount(s store.Store, sig dense.ID[store.TKey]) int {
+	let ops = store.OperandsOf(s, sig)
+	if ops.Len() < 3 {
+		return 0
+	}
+	let res = ops[ops.Len()-3]
+	if store.KindOfType(s, res) == store.KTuple {
+		store.OperandsOf(s, res).Len()
+	} else {
+		1
+	}
+}
+
+func factIsBoolType(s store.Store, t dense.ID[store.TKey]) bool {
+	store.KindOfType(s, t) == store.KBasic && store.ArgOf(s, t) == bBool
+}
+
+func factIsIntType(s store.Store, t dense.ID[store.TKey]) bool {
+	if store.KindOfType(s, t) != store.KBasic {
+		return false
+	}
+	let ord = store.ArgOf(s, t)
+	ord >= bInt && ord <= bUintptr
+}
+
+func factIsUnsignedType(s store.Store, t dense.ID[store.TKey]) bool {
+	if store.KindOfType(s, t) != store.KBasic {
+		return false
+	}
+	let ord = store.ArgOf(s, t)
+	ord >= bUint && ord <= bUintptr
+}
+
+func factIsOrderedType(s store.Store, t dense.ID[store.TKey]) bool {
+	if store.KindOfType(s, t) != store.KBasic {
+		return false
+	}
+	let ord = store.ArgOf(s, t)
+	ord == bString || (ord >= bInt && ord <= 15)
+}
+
+func factIsPtrType(s store.Store, t dense.ID[store.TKey]) bool { store.KindOfType(s, t) == store.KPointer }
+
+func factPointeeType(s store.Store, t dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+	if store.KindOfType(s, t) == store.KPointer {
+		option.Some[dense.ID[store.TKey]]{Value: store.OperandsOf(s, t)[0]}
+	} else {
+		option.None
+	}
+}
+
+func factOptionPayload(c factCtx, pkg int, t dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+	let ps = pkgStore(c, pkg)
+	if store.KindOfType(ps, t) != store.KInstance {
+		return option.None
+	}
+	let ops = store.OperandsOf(ps, t)
+	if ops.Len() != 1 {
+		return option.None
+	}
+	let o = store.OriginOfType(ps, t)
+	if int(o.Import) == store.ForeignBit {
+		return option.None
+	}
+	let mut name = ""
+	let mut path = ""
+	if o.Import == uint32(0) {
+		let di = int(o.Decl)
+		if di < 0 || di >= store.NumDecls(ps) {
+			return option.None
+		}
+		name = store.DeclText(ps, di)
+		path = store.PathOf(ps)
+	} else {
+		let pk = pkgOf(c, pkg)
+		let ii = int(o.Import) - 1
+		let di = int(o.Decl)
+		if ii < 0 || ii >= pk.Ifaces.Len() || di < 0 || di >= pk.Ifaces[ii].Decls.Len() {
+			return option.None
+		}
+		name = pk.Ifaces[ii].Decls[di].Name
+		path = pk.Ifaces[ii].Path
+	}
+	if name == "Option" && (path == "option" || strings.HasSuffix(path, "/prelude") || path == "") {
+		return option.Some[dense.ID[store.TKey]]{Value: ops[0]}
+	}
+	option.None
+}
+
+func factCanon(c factCtx, pkg int, t dense.ID[store.TKey]) string {
+	store.Canon(pkgStore(c, pkg), pkgFrozenDeps(c, pkg), t)
+}
+
+func factSameType(c factCtx, pkgA int, tA dense.ID[store.TKey], pkgB int, tB dense.ID[store.TKey]) bool {
+	factCanon(c, pkgA, tA) == factCanon(c, pkgB, tB)
+}
+
+func factTypeOrigin(c factCtx, pkg int, t dense.ID[store.TKey]) (int, string, []dense.ID[store.TKey], bool) {
+	factTypeOriginIn(c, c.stores, pkg, t)
+}
+
+func factTypeOriginIn(c factCtx, fs factStores, pkg int, t dense.ID[store.TKey]) (int, string, []dense.ID[store.TKey], bool) {
+	let ps = storeIn(fs, pkg)
+	let mut cur = t
+	if store.KindOfType(ps, cur) == store.KPointer {
+		let pops = store.OperandsOf(ps, cur)
+		if pops.Len() == 0 {
+			return (-1, "", []dense.ID[store.TKey]{}, false)
+		}
+		cur = pops[0]
+	}
+	let kind = store.KindOfType(ps, cur)
+	if kind == store.KNamed {
+		let name = store.TypeNameText(ps, store.ArgOf(ps, cur))
+		return (pkg, name, []dense.ID[store.TKey]{}, true)
+	}
+	if kind == store.KInstance {
+		let o = store.OriginOfType(ps, cur)
+		if int(o.Import) == store.ForeignBit {
+			return (-1, "", []dense.ID[store.TKey]{}, false)
+		}
+		let di = int(o.Decl)
+		if o.Import == uint32(0) {
+			if di < 0 || di >= store.NumDecls(ps) {
+				return (-1, "", []dense.ID[store.TKey]{}, false)
+			}
+			return (pkg, store.DeclText(ps, di), store.OperandsOf(ps, cur), true)
+		}
+		let pk = pkgOf(c, pkg)
+		let ii = int(o.Import) - 1
+		if ii < 0 || ii >= pk.Ifaces.Len() || di < 0 || di >= pk.Ifaces[ii].Decls.Len() {
+			return (-1, "", []dense.ID[store.TKey]{}, false)
+		}
+		let ifc = pk.Ifaces[ii]
+		let dName = ifc.Decls[di].Name
+		match c.depMap.Get(ifc.Path) {
+		case option.Some{Value: dp}:
+			return (dp, dName, store.OperandsOf(ps, cur), true)
+		case option.None:
+			return (-1, "", []dense.ID[store.TKey]{}, false)
+		}
+	}
+	(-1, "", []dense.ID[store.TKey]{}, false)
+}
+
+func factTextOpt(c factCtx, pkg int, pnames []string, tOpt dense.Opt[store.TKey]) string {
+	match dense.Unpack(tOpt) {
+	case option.Some{Value: t}:
+		factText(c, pkg, pnames, t)
+	case option.None:
+		"<unknown>"
+	}
+}
+
+func factFieldType(c factCtx, fs mut factStores, pkg int, tOpt dense.Opt[store.TKey], fields []string) (int, dense.Opt[store.TKey], bool) {
+	let mut curPkg = pkg
+	let mut curT = match dense.Unpack(tOpt) {
+	case option.Some{Value: ty}:
+		ty
+	case option.None:
+		return (pkg, tOpt, false)
+	}
+	for fname in fields {
+		let ps = storeIn(*fs, curPkg)
+		if store.KindOfType(ps, curT) == store.KPointer {
+			curT = store.OperandsOf(ps, curT)[0]
+		}
+		let (origPkg, name, targs, ok) = factTypeOriginIn(c, *fs, curPkg, curT)
+		if !ok {
+			return (curPkg, dense.OptOf(curT), false)
+		}
+		let origStore = storeIn(*fs, origPkg)
+		let origK = pkgOf(c, origPkg)
+		let ri = expr.RecAt(origStore, origK, name)
+		if ri < 0 || ri >= origK.Recs.Len() {
+			return (curPkg, dense.OptOf(curT), false)
+		}
+		let rec = origK.Recs[ri]
+		let mut found = false
+		let mut ft = curT
+		for f in rec.Fields {
+			if f.Name == fname {
+				ft = f.T
+				found = true
+				break
+			}
+		}
+		if !found {
+			return (curPkg, dense.OptOf(curT), false)
+		}
+		if targs.Len() > 0 && targs.Len() == rec.Params.Len() {
+			if store.KindOfType(origStore, ft) == store.KParam {
+				let pi = store.ArgOf(origStore, ft)
+				if pi >= 0 && pi < targs.Len() {
+					curT = targs[pi]
+					continue
+				}
+			}
+			let mut os = origStore
+			let ported = if origPkg == curPkg {
+				targs
+			} else {
+				let mut outArgs = []dense.ID[store.TKey]{}
+				for a in targs {
+					match portToPkgIn(&os, c, *fs, curPkg, origPkg, a) {
+					case option.Some{Value: pt}:
+						outArgs = outArgs.Append(pt)
+					case option.None:
+					}
+				}
+				outArgs
+			}
+			if ported.Len() == rec.Params.Len() {
+				ft = store.TSubst(&os, ft, ported)
+				setStoreIn(fs, origPkg, os)
+			}
+		}
+		curPkg = origPkg
+		curT = ft
+	}
+	(curPkg, dense.OptOf(curT), true)
+}
+
+func portToPkg(dst mut store.Store, c factCtx, srcPkg int, dstPkg int, t dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+	portToPkgIn(dst, c, c.stores, srcPkg, dstPkg, t)
+}
+
+func portToPkgIn(dst mut store.Store, c factCtx, fs factStores, srcPkg int, dstPkg int, t dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+	let src = storeIn(fs, srcPkg)
+	let k = store.KindOfType(src, t)
+	let ops = store.OperandsOf(src, t)
+	if k == store.KBasic {
+		return option.Some[dense.ID[store.TKey]]{Value: store.TBasic(dst, store.ArgOf(src, t))}
+	}
+	if k == store.KParam {
+		return option.Some[dense.ID[store.TKey]]{Value: store.TParam(dst, store.ArgOf(src, t))}
+	}
+	if k == store.KSlice {
+		return match portToPkgIn(dst, c, fs, srcPkg, dstPkg, ops[0]) {
+		case option.Some{Value: e}:
+			option.Some[dense.ID[store.TKey]]{Value: store.TSlice(dst, e)}
+		case option.None:
+			option.None
+		}
+	}
+	if k == store.KPointer {
+		return match portToPkgIn(dst, c, fs, srcPkg, dstPkg, ops[0]) {
+		case option.Some{Value: e}:
+			option.Some[dense.ID[store.TKey]]{Value: store.TPointer(dst, e)}
+		case option.None:
+			option.None
+		}
+	}
+	if k == store.KArray {
+		return match portToPkgIn(dst, c, fs, srcPkg, dstPkg, ops[1]) {
+		case option.Some{Value: e}:
+			option.Some[dense.ID[store.TKey]]{Value: store.TArray(dst, store.ArrayLen(src, t), e)}
+		case option.None:
+			option.None
+		}
+	}
+	if k == store.KMap {
+		return match (portToPkgIn(dst, c, fs, srcPkg, dstPkg, ops[0]), portToPkgIn(dst, c, fs, srcPkg, dstPkg, ops[1])) {
+		case (option.Some{Value: kt}, option.Some{Value: vt}):
+			option.Some[dense.ID[store.TKey]]{Value: store.TMap(dst, kt, vt)}
+		case _:
+			option.None
+		}
+	}
+	if k == store.KTuple {
+		let mut out = []dense.ID[store.TKey]{}
+		for op in ops {
+			match portToPkgIn(dst, c, fs, srcPkg, dstPkg, op) {
+			case option.Some{Value: pt}:
+				out = out.Append(pt)
+			case option.None:
+				return option.None
+			}
+		}
+		return option.Some[dense.ID[store.TKey]]{Value: store.TTuple(dst, out)}
+	}
+	if k == store.KNamed {
+		let name = store.TypeNameText(src, store.ArgOf(src, t))
+		let srcPath = store.PathOf(src)
+		let dstPath = store.PathOf(*dst)
+		if srcPath == dstPath {
+			return match store.Lookup(*dst, name) {
+			case option.Some{Value: d}:
+				option.Some[dense.ID[store.TKey]]{Value: store.TNamed(dst, d)}
+			case option.None:
+				option.None
+			}
+		}
+		let imp = store.ImportIndex(*dst, srcPath)
+		if imp >= 0 {
+			match store.Lookup(src, name) {
+			case option.Some{Value: sd}:
+				return option.Some[dense.ID[store.TKey]]{Value: store.TInstance(dst, store.XRef{Import: uint32(imp + 1), Decl: uint32(dense.Index(sd))}, []dense.ID[store.TKey]{})}
+			case option.None:
+			}
+		}
+		return option.None
+	}
+	if k == store.KInstance {
+		let (origPkg, origName, _, ok) = factTypeOriginIn(c, fs, srcPkg, t)
+		if !ok {
+			return option.None
+		}
+		let mut pArgs = []dense.ID[store.TKey]{}
+		for op in ops {
+			match portToPkgIn(dst, c, fs, srcPkg, dstPkg, op) {
+			case option.Some{Value: pt}:
+				pArgs = pArgs.Append(pt)
+			case option.None:
+				return option.None
+			}
+		}
+		let origPath = store.PathOf(storeIn(fs, origPkg))
+		if origPath == store.PathOf(*dst) {
+			return match store.Lookup(*dst, origName) {
+			case option.Some{Value: d}:
+				if pArgs.Len() == 0 {
+					option.Some[dense.ID[store.TKey]]{Value: store.TNamed(dst, d)}
+				} else {
+					option.Some[dense.ID[store.TKey]]{Value: store.TInstance(dst, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(d))}, pArgs)}
+				}
+			case option.None:
+				option.None
+			}
+		}
+		let imp = store.ImportIndex(*dst, origPath)
+		if imp >= 0 {
+			match store.Lookup(storeIn(fs, origPkg), origName) {
+			case option.Some{Value: sd}:
+				return option.Some[dense.ID[store.TKey]]{Value: store.TInstance(dst, store.XRef{Import: uint32(imp + 1), Decl: uint32(dense.Index(sd))}, pArgs)}
+			case option.None:
+			}
+		}
+	}
+	option.None
+}
+
+func isValidFactFuncSig(s store.Store, sig dense.ID[store.TKey]) bool {
+	if store.SigDefects(s, sig) {
+		return false
+	}
+	let ops = store.OperandsOf(s, sig)
+	if ops.Len() < 3 {
+		return false
+	}
+	if store.OperandsOf(s, ops[ops.Len()-2]).Len() > 0 || store.OperandsOf(s, ops[ops.Len()-1]).Len() > 0 {
+		return false
+	}
+	match factSingleResult(s, sig) {
+	case option.Some{Value: r}:
+		factIsBoolType(s, r)
+	case option.None:
+		false
+	}
+}
+
+func isExternFunc(c factCtx, r fnRef) bool {
+	let f = fnOf(c, r)
+	let p = pkgOf(c, r.pkg).Parsed[f.File]
+	if p.Failed || syntax.KindOf(p.Tree, f.Decl) != syntax.KFuncDecl {
+		return true
+	}
+	let fd = syntax.FuncDeclOf(p.Tree, f.Decl)
+	isSomeOpt(fd.Extern) || !isSomeOpt(fd.Body)
+}
+
+func isSomeOpt(o dense.Opt[syntax.Node]) bool {
+	match dense.Unpack(o) {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+}
+
+func funcDeclParamNames(p syntax.Parsed, ftNode dense.ID[syntax.Node]) []string {
+	if syntax.KindOf(p.Tree, ftNode) != syntax.KFuncType {
+		return []string{}
+	}
+	let ft = syntax.FuncTypeOf(p.Tree, ftNode)
+	if syntax.KindOf(p.Tree, ft.Params) != syntax.KFieldList {
+		return []string{}
+	}
+	let fl = syntax.FieldListOf(p.Tree, ft.Params)
+	let mut out = []string{}
+	for i in 0..syntax.Len(fl.List) {
+		let fNode = syntax.Item(p.Tree, fl.List, i)
+		if syntax.KindOf(p.Tree, fNode) == syntax.KField {
+			let fd = syntax.FieldOf(p.Tree, fNode)
+			let count = syntax.Len(fd.Names)
+			if count == 0 {
+				out = out.Append("")
+			} else {
+				for j in 0..count {
+					out = out.Append(types.NameText(p, syntax.Item(p.Tree, fd.Names, j)))
+				}
+			}
+		}
+	}
+	out
+}
+
+func sigParamTypes(s store.Store, sig dense.ID[store.TKey]) []dense.ID[store.TKey] {
+	let ops = store.OperandsOf(s, sig)
+	if ops.Len() < 3 {
+		return []dense.ID[store.TKey]{}
+	}
+	ops[0 : ops.Len()-3]
+}
+
+func pkgSigParamNames(c factCtx, r fnRef) []string {
+	let f = fnOf(c, r)
+	let p = pkgOf(c, r.pkg).Parsed[f.File]
+	if !p.Failed && syntax.KindOf(p.Tree, f.Decl) == syntax.KFuncDecl {
+		let fd = syntax.FuncDeclOf(p.Tree, f.Decl)
+		let base = funcDeclParamNames(p, fd.Type)
+		match dense.Unpack(fd.Recv) {
+		case option.Some{Value: recvf}:
+			let rfl = if syntax.KindOf(p.Tree, recvf) == syntax.KFieldList { syntax.FieldListOf(p.Tree, recvf) } else { return base }
+			let mut rnames = []string{}
+			for i in 0..syntax.Len(rfl.List) {
+				let rf = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, rfl.List, i))
+				if syntax.Len(rf.Names) > 0 {
+					rnames = rnames.Append(types.NameText(p, syntax.Item(p.Tree, rf.Names, 0)))
+				} else {
+					rnames = rnames.Append("")
+				}
+			}
+			return rnames.Concat(base)
+		case option.None:
+			return base
+		}
+	}
+	f.Pnames
+}
+
+func resolveBuiltinOrMethod(c factCtx, pkg int, file int, recvT dense.ID[store.TKey], selName string) fnRef {
+	let (origPkg, typeName, _, ok) = factTypeOrigin(c, pkg, recvT)
+	if !ok {
+		return noFnRef()
+	}
+	let origK = pkgOf(c, origPkg)
+	for fi, fn in origK.Fns {
+		let p = origK.Parsed[fn.File]
+		if p.Failed || syntax.KindOf(p.Tree, fn.Decl) != syntax.KFuncDecl {
+			continue
+		}
+		if types.NameText(p, fn.Name) != selName {
+			continue
+		}
+		let fd = syntax.FuncDeclOf(p.Tree, fn.Decl)
+		if isSomeOpt(fd.Recv) {
+			let pTypes = sigParamTypes(pkgStore(c, origPkg), fn.Sig)
+			if pTypes.Len() > 0 {
+				let (_, rName, _, rok) = factTypeOrigin(c, origPkg, pTypes[0])
+				if rok && rName == typeName {
+					return fnRef{pkg: origPkg, idx: fi}
+				}
+			}
+		}
+	}
+	noFnRef()
+}
+
+func resolveFactCallee(c mut factCtx, pkg int, file int, fun dense.ID[syntax.Node], paramsByName Map[string, int], paramTypes []dense.ID[store.TKey], emit bool) (fnRef, []dense.ID[store.TKey], option.Option[dense.ID[syntax.Node]], bool) {
+	let pk = pkgOf(*c, pkg)
+	let ps = pkgStore(*c, pkg)
+	let p = pk.Parsed[file]
+	let tr = p.Tree
+	let mut cur = factUnparen(tr, fun)
+	let mut explicitExprs = []dense.ID[syntax.Node]{}
+	if syntax.KindOf(tr, cur) == syntax.KIndexExpr {
+		let ix = syntax.IndexExprOf(tr, cur)
+		for i in 0..syntax.Len(ix.Indices) {
+			explicitExprs = explicitExprs.Append(syntax.Item(tr, ix.Indices, i))
+		}
+		cur = factUnparen(tr, ix.X)
+	}
+	if syntax.KindOf(tr, cur) == syntax.KSelectorExpr {
+		let sel = syntax.SelectorExprOf(tr, cur)
+		let sx = factUnparen(tr, sel.X)
+		let selName = types.NameText(p, sel.Sel)
+		if syntax.KindOf(tr, sx) == syntax.KIdent {
+			let qual = types.NameText(p, sx)
+			let isLocalParam = optSome(paramsByName.Get(qual))
+			if !isLocalParam {
+				match bind.ResolutionOf(pk.U, pk.Ps, bind.PNodeOf(pk.Ps, file, sel.Sel)) {
+				case bind.Imported as im:
+					let ii = int(im.Ref.Import) - 1
+					let paths = store.ImportPaths(ps)
+					if ii >= 0 && ii < paths.Len() {
+						match c.depMap.Get(paths[ii]) {
+						case option.Some{Value: dp}:
+							let dk = c.k.Deps[dp].K
+							let ds = c.k.Deps[dp].S
+							let dec = store.DeclOf(ds, store.DeclAt(ds, int(im.Ref.Decl)))
+							let at = bind.PNodeOf(dk.Ps, int(dec.File), syntax.NodeAt(dk.Parsed[int(dec.File)].Tree, int(dec.Node)))
+							let fi = expr.FnAt(dk, at)
+							if fi >= 0 {
+								return finishFactCallee(c, pkg, file, fnRef{pkg: dp, idx: fi}, explicitExprs, option.None, cur, emit)
+							}
+						case option.None:
+						}
+					}
+					if emit {
+						addFactDiag(c, file, sel.Sel, factCodeType, "\(qual).\(selName) is not a fact function")
+					}
+					return (noFnRef(), []dense.ID[store.TKey]{}, option.None, false)
+				case _:
+					match bind.ResolutionOf(pk.U, pk.Ps, bind.PNodeOf(pk.Ps, file, sx)) {
+					case bind.Declared as d:
+						let (df, dn) = bind.RowOf(pk.Ps, d.At)
+						let dp2 = pk.Parsed[df]
+						if syntax.KindOf(dp2.Tree, syntax.NodeAt(dp2.Tree, dn)) == syntax.KImportSpec {
+							if emit {
+								addFactDiag(c, file, sel.Sel, factCodeUnknown, "unknown exported function \(qual).\(selName)")
+							}
+							return (noFnRef(), []dense.ID[store.TKey]{}, option.None, false)
+						}
+					case _:
+					}
+				}
+			}
+			let recvRes = resolvePlaceExpr(c, pkg, file, sel.X, paramsByName, paramTypes, argParam, false, false, false)
+			let (_, rType, _, rok) = recvRes
+			if rok {
+				match dense.Unpack(rType) {
+				case option.Some{Value: rTy}:
+					let mr = resolveBuiltinOrMethod(*c, pkg, file, rTy, selName)
+					if validFnRef(mr) {
+						return finishFactCallee(c, pkg, file, mr, explicitExprs, option.Some[dense.ID[syntax.Node]]{Value: sel.X}, cur, emit)
+					}
+				case option.None:
+				}
+			}
+		} else {
+			let (_, rType, _, rok) = resolvePlaceExpr(c, pkg, file, sel.X, paramsByName, paramTypes, argParam, false, false, false)
+			if rok {
+				match dense.Unpack(rType) {
+				case option.Some{Value: rTy}:
+					let mr = resolveBuiltinOrMethod(*c, pkg, file, rTy, selName)
+					if validFnRef(mr) {
+						return finishFactCallee(c, pkg, file, mr, explicitExprs, option.Some[dense.ID[syntax.Node]]{Value: sel.X}, cur, emit)
+					}
+				case option.None:
+				}
+			}
+		}
+		if emit {
+			addFactDiag(c, file, sel.Sel, factCodeType, "a fact clause must call a fact function returning bool, not selector .\(selName)")
+		}
+		return (noFnRef(), []dense.ID[store.TKey]{}, option.None, false)
+	}
+	if syntax.KindOf(tr, cur) != syntax.KIdent {
+		if emit {
+			addFactDiag(c, file, fun, factCodeType, "a fact clause must call a fact function F(...)")
+		}
+		return (noFnRef(), []dense.ID[store.TKey]{}, option.None, false)
+	}
+	let name = types.NameText(p, cur)
+	match bind.ResolutionOf(pk.U, pk.Ps, bind.PNodeOf(pk.Ps, file, cur)) {
+	case bind.Declared as d:
+		let fi = expr.FnAt(pk, d.At)
+		if fi >= 0 {
+			return finishFactCallee(c, pkg, file, fnRef{pkg: pkg, idx: fi}, explicitExprs, option.None, cur, emit)
+		}
+		match store.Lookup(ps, name) {
+		case option.Some{Value: decId}:
+			let dec = store.DeclOf(ps, decId)
+			if store.KindName(int(dec.Kind)) == "context" {
+				if emit {
+					addFactDiag(c, file, cur, factCodeType, "a fact clause must call a fact function returning bool, not context \(name)")
+				}
+				return (noFnRef(), []dense.ID[store.TKey]{}, option.None, false)
+			}
+		case option.None:
+		}
+		if emit {
+			addFactDiag(c, file, cur, factCodeType, "\(name) is not a fact function")
+		}
+		return (noFnRef(), []dense.ID[store.TKey]{}, option.None, false)
+	case bind.Outside:
+		if emit {
+			addFactDiag(c, file, cur, factCodeUnknown, "unknown fact function \(name)")
+		}
+		return (noFnRef(), []dense.ID[store.TKey]{}, option.None, false)
+	case _:
+		if emit {
+			addFactDiag(c, file, cur, factCodeUnknown, "unknown fact function \(name)")
+		}
+		return (noFnRef(), []dense.ID[store.TKey]{}, option.None, false)
+	}
+}
+
+func finishFactCallee(c mut factCtx, callerPkg int, file int, r fnRef, explicitExprs []dense.ID[syntax.Node], dotRecv option.Option[dense.ID[syntax.Node]], at dense.ID[syntax.Node], emit bool) (fnRef, []dense.ID[store.TKey], option.Option[dense.ID[syntax.Node]], bool) {
+	let f = fnOf(*c, r)
+	let fnName = fnNameOf(*c, r)
+	if f.Params.Len() != explicitExprs.Len() && explicitExprs.Len() > 0 {
+		if emit {
+			addFactDiag(c, file, at, factCodeType, "\(fnName) expects \(f.Params.Len()) type arguments, got \(explicitExprs.Len())")
+		}
+		return (noFnRef(), []dense.ID[store.TKey]{}, option.None, false)
+	}
+	let mut targs = []dense.ID[store.TKey]{}
+	if explicitExprs.Len() > 0 {
+		let ps = pkgStore(*c, callerPkg)
+		let pk = pkgOf(*c, callerPkg)
+		let env = types.NewEnv(ps, pk.Parsed, pk.Parsed[file], []string{}, pk.Kinds, pk.Ext, pk.Foreign, pk.Ifaces)
+		let mut mutS = ps
+		for ex in explicitExprs {
+			targs = targs.Append(types.Resolve(&mutS, env, ex))
+		}
+		setPkgStore(c, callerPkg, mutS)
+	}
+	let fStore = pkgStore(*c, r.pkg)
+	if !validateFactFuncSig(c, r.pkg, file, fStore, f.Sig, fnName, at, emit) {
+		return (noFnRef(), []dense.ID[store.TKey]{}, option.None, false)
+	}
+	if isExternFunc(*c, r) {
+		if emit {
+			addFactDiag(c, file, at, factCodeType, "a fact clause must call a pure total bool fact function, not extern \(fnName)")
+		}
+		return (noFnRef(), []dense.ID[store.TKey]{}, option.None, false)
+	}
+	(r, targs, dotRecv, true)
+}
+
+func validateFactFuncSig(c mut factCtx, pkg int, file int, s store.Store, sig dense.ID[store.TKey], fnName string, at dense.ID[syntax.Node], emit bool) bool {
+	let okRes = match factSingleResult(s, sig) {
+	case option.Some{Value: r}:
+		factIsBoolType(s, r)
+	case option.None:
+		false
+	}
+	if !okRes {
+		if emit {
+			addFactDiag(c, file, at, factCodeType, "fact function \(fnName) must return bool (facts.md, Facts 1)")
+		}
+		return false
+	}
+	let ops = store.OperandsOf(s, sig)
+	if ops.Len() < 3 {
+		return false
+	}
+	if store.OperandsOf(s, ops[ops.Len()-2]).Len() > 0 {
+		if emit {
+			addFactDiag(c, file, at, factCodeType, "fact function \(fnName) cannot have a fails row (facts.md, Facts 1)")
+		}
+		return false
+	}
+	if store.OperandsOf(s, ops[ops.Len()-1]).Len() > 0 {
+		if emit {
+			addFactDiag(c, file, at, factCodeType, "fact function \(fnName) cannot have a needs row (facts.md, Facts 1)")
+		}
+		return false
+	}
+	if store.SigDefects(s, sig) {
+		if emit {
+			addFactDiag(c, file, at, factCodeType, "fact function \(fnName) must be total and cannot declare defects (facts.md, Facts 1)")
+		}
+		return false
+	}
+	true
+}
+
+func resolvePlaceExpr(c mut factCtx, pkg int, file int, x dense.ID[syntax.Node], paramsByName Map[string, int], paramTypes []dense.ID[store.TKey], kind int, hasWhen bool, allowIt bool, emit bool) (factArg, dense.Opt[store.TKey], dense.ID[syntax.Node], bool) {
+	let pk = pkgOf(*c, pkg)
+	let ps = pkgStore(*c, pkg)
+	let p = pk.Parsed[file]
+	let tr = p.Tree
+	let mut cur = factUnparen(tr, x)
+	if syntax.KindOf(tr, cur) == syntax.KUnaryExpr {
+		let u = syntax.UnaryExprOf(tr, cur)
+		if syntax.TokKind(p, u.Op) == syntax.And {
+			cur = factUnparen(tr, u.X)
+		}
+	}
+	let mut deref = false
+	if syntax.KindOf(tr, cur) == syntax.KStarExpr {
+		deref = true
+		cur = factUnparen(tr, syntax.StarExprOf(tr, cur).X)
+	}
+	let mut revFields = []string{}
+	for syntax.KindOf(tr, cur) == syntax.KSelectorExpr {
+		let sel = syntax.SelectorExprOf(tr, cur)
+		revFields = revFields.Append(types.NameText(p, sel.Sel))
+		cur = factUnparen(tr, sel.X)
+		if syntax.KindOf(tr, cur) == syntax.KStarExpr {
+			let inner = factUnparen(tr, syntax.StarExprOf(tr, cur).X)
+			if syntax.KindOf(tr, inner) == syntax.KIdent {
+				let iname = types.NameText(p, inner)
+				match paramsByName.Get(iname) {
+				case option.Some{Value: pi}:
+					let pt = paramTypes[pi]
+					match factPointeeType(ps, pt) {
+					case option.Some{Value: et}:
+						let fields = reverseStrings(revFields)
+						let ctx = *c
+						let (fPkg, fType, ok) = factFieldType(ctx, &c.stores, pkg, dense.OptOf(et), fields)
+						let _ = fPkg
+						if !ok {
+							if emit {
+								let tText = factText(*c, pkg, []string{}, et)
+								addFactDiag(c, file, sel.Sel, factCodeUnknown, "type \(tText) has no field \(types.NameText(p, sel.Sel))")
+							}
+							return (zeroFactArg(), dense.NoID[store.TKey](), x, false)
+						}
+						return (factArg{..zeroFactArg(), kind: argParam, param: pi, fields: fields, deref: true}, fType, inner, true)
+					case option.None:
+						if emit {
+							addFactDiag(c, file, x, factCodeType, "cannot dereference non-borrow \(factText(*c, pkg, []string{}, pt)) in fact argument")
+						}
+						return (zeroFactArg(), dense.NoID[store.TKey](), x, false)
+					}
+				case option.None:
+				}
+			}
+		}
+	}
+	if syntax.KindOf(tr, cur) != syntax.KIdent {
+		if emit {
+			addFactDiag(c, file, x, factCodeType, "fact argument must be a place (a parameter or field path of one)")
+		}
+		return (zeroFactArg(), dense.NoID[store.TKey](), x, false)
+	}
+	let idName = types.NameText(p, cur)
+	let fields = reverseStrings(revFields)
+	if idName == "_" {
+		if kind != syntax.FactKeeps {
+			if emit {
+				addFactDiag(c, file, cur, factCodeType, "_ is allowed only in a keeps clause")
+			}
+			return (zeroFactArg(), dense.NoID[store.TKey](), cur, false)
+		}
+		return (factArg{..zeroFactArg(), kind: argWild, fields: fields}, dense.NoID[store.TKey](), cur, true)
+	}
+	if idName == "it" {
+		if kind != syntax.FactGives || !allowIt {
+			if emit {
+				addFactDiag(c, file, cur, factCodeType, "it is allowed only in a gives clause or a record where")
+			}
+			return (zeroFactArg(), dense.NoID[store.TKey](), cur, false)
+		}
+		return (factArg{..zeroFactArg(), kind: argIt, fields: fields, deref: deref}, dense.NoID[store.TKey](), cur, true)
+	}
+	match paramsByName.Get(idName) {
+	case option.Some{Value: pi}:
+		let mut pt = paramTypes[pi]
+		if deref {
+			match factPointeeType(ps, pt) {
+			case option.Some{Value: et}:
+				pt = et
+			case option.None:
+				if emit {
+					addFactDiag(c, file, x, factCodeType, "cannot dereference non-borrow \(factText(*c, pkg, []string{}, pt))")
+				}
+				return (zeroFactArg(), dense.NoID[store.TKey](), x, false)
+			}
+		}
+		let ctx = *c
+		let (_, fType, ok) = factFieldType(ctx, &c.stores, pkg, dense.OptOf(pt), fields)
+		if !ok && fields.Len() > 0 {
+			if emit {
+				let tText = factText(*c, pkg, []string{}, pt)
+				addFactDiag(c, file, x, factCodeUnknown, "type \(tText) has no field \(fields[fields.Len()-1])")
+			}
+			return (zeroFactArg(), dense.NoID[store.TKey](), x, false)
+		}
+		return (factArg{..zeroFactArg(), kind: argParam, param: pi, fields: fields, deref: deref}, fType, cur, true)
+	case option.None:
+	}
+	if fields.Len() == 0 && kind == syntax.FactKeeps && hasWhen {
+		return (factArg{..zeroFactArg(), kind: argFree, free: idName}, dense.NoID[store.TKey](), cur, true)
+	}
+	if emit {
+		addFactDiag(c, file, cur, factCodeUnknown, "unknown place \(idName) in fact clause")
+	}
+	(zeroFactArg(), dense.NoID[store.TKey](), cur, false)
+}
+
+func reverseStrings(xs []string) []string {
+	let n = xs.Len()
+	let mut out = []string{}
+	let mut i = n - 1
+	for i >= 0 {
+		out = out.Append(xs[i])
+		i = i - 1
+	}
+	out
+}
+
+func inferFactTypeArgs(c factCtx, callerPkg int, fnPkg int, pat []dense.ID[store.TKey], valPkg []int, vals []dense.Opt[store.TKey], tparamCount int) []dense.ID[store.TKey] {
+	let mut bound = []dense.Opt[store.TKey]{}
+	for _ in 0..tparamCount {
+		bound = bound.Append(dense.NoID[store.TKey]())
+	}
+	for i in 0..pat.Len() {
+		if i < vals.Len() {
+			match dense.Unpack(vals[i]) {
+			case option.Some{Value: v}:
+				matchFactTypePattern(c, fnPkg, pat[i], valPkg[i], v, &bound)
+			case option.None:
+			}
+		}
+	}
+	let mut out = []dense.ID[store.TKey]{}
+	for b in bound {
+		match dense.Unpack(b) {
+		case option.Some{Value: ty}:
+			out = out.Append(ty)
+		case option.None:
+			return []dense.ID[store.TKey]{}
+		}
+	}
+	out
+}
+
+func matchFactTypePattern(c factCtx, patPkg int, pat dense.ID[store.TKey], valPkg int, val dense.ID[store.TKey], bound mut []dense.Opt[store.TKey]) {
+	let pS = pkgStore(c, patPkg)
+	let vS = pkgStore(c, valPkg)
+	let pk = store.KindOfType(pS, pat)
+	let vk = store.KindOfType(vS, val)
+	if pk == store.KParam {
+		let idx = store.ArgOf(pS, pat)
+		if idx >= 0 && idx < (*bound).Len() {
+			match dense.Unpack((*bound)[idx]) {
+			case option.None:
+				(*bound)[idx] = dense.OptOf(val)
+			case option.Some:
+			}
+		}
+		return
+	}
+	let pops = store.OperandsOf(pS, pat)
+	let vops = store.OperandsOf(vS, val)
+	if pk == vk && pops.Len() == vops.Len() {
+		for i in 0..pops.Len() {
+			matchFactTypePattern(c, patPkg, pops[i], valPkg, vops[i], bound)
+		}
+	}
+}
+
+func substCalleeParamType(c mut factCtx, callerPkg int, fnPkg int, t dense.ID[store.TKey], targs []dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+	let fS = pkgStore(*c, fnPkg)
+	let mut mutFS = fS
+	let substituted = if targs.Len() > 0 && fnPkg == callerPkg {
+		store.TSubst(&mutFS, t, targs)
+	} else if targs.Len() > 0 {
+		let mut portedArgs = []dense.ID[store.TKey]{}
+		for a in targs {
+			match portToPkg(&mutFS, *c, callerPkg, fnPkg, a) {
+			case option.Some{Value: pt}:
+				portedArgs = portedArgs.Append(pt)
+			case option.None:
+				return option.None
+			}
+		}
+		store.TSubst(&mutFS, t, portedArgs)
+	} else {
+		t
+	}
+	if targs.Len() > 0 {
+		setPkgStore(c, fnPkg, mutFS)
+	}
+	if fnPkg == callerPkg {
+		return option.Some[dense.ID[store.TKey]]{Value: substituted}
+	}
+	let mut callerS = pkgStore(*c, callerPkg)
+	let res = portToPkg(&callerS, *c, fnPkg, callerPkg, substituted)
+	setPkgStore(c, callerPkg, callerS)
+	res
+}
+
+func isLenCallNode(p syntax.Parsed, x dense.ID[syntax.Node]) bool {
+	if syntax.KindOf(p.Tree, x) != syntax.KCallExpr {
+		return false
+	}
+	let ce = syntax.CallExprOf(p.Tree, x)
+	let fun = factUnparen(p.Tree, ce.Fun)
+	syntax.KindOf(p.Tree, fun) == syntax.KIdent && types.NameText(p, fun) == "len"
+}
+
+func resolveFactClause(c mut factCtx, pkg int, file int, fc syntax.FactClause, fcNode dense.ID[syntax.Node], paramsByName Map[string, int], paramTypes []dense.ID[store.TKey], resultType option.Option[dense.ID[store.TKey]], pnames []string, emit bool) option.Option[factSpec] {
+	let pk = pkgOf(*c, pkg)
+	let p = pk.Parsed[file]
+	let tr = p.Tree
+	let hasWhen = isSomeOpt(fc.When)
+	if hasWhen && fc.Kind != syntax.FactKeeps {
+		if emit {
+			match dense.Unpack(fc.When) {
+			case option.Some{Value: w}:
+				addFactDiag(c, file, w, factCodeType, "when belongs only on a keeps clause")
+			case option.None:
+			}
+		}
+		return option.None
+	}
+	let cond = factUnparen(tr, fc.Cond)
+	if syntax.KindOf(tr, cond) != syntax.KCallExpr {
+		if emit {
+			addFactDiag(c, file, cond, factCodeType, "a fact clause must call a fact function F(...)")
+		}
+		return option.None
+	}
+	let cal = syntax.CallExprOf(tr, cond)
+	let (fn, explicitTArgs, dotRecv, okCallee) = resolveFactCallee(c, pkg, file, cal.Fun, paramsByName, paramTypes, emit)
+	if !okCallee {
+		return option.None
+	}
+	let fnS = pkgStore(*c, fn.pkg)
+	let fParams = sigParamTypes(fnS, fnOf(*c, fn).Sig)
+	let mut rawArgs = []dense.ID[syntax.Node]{}
+	match dotRecv {
+	case option.Some{Value: rv}:
+		rawArgs = rawArgs.Append(rv)
+	case option.None:
+	}
+	for i in 0..syntax.Len(cal.Args) {
+		rawArgs = rawArgs.Append(syntax.Item(tr, cal.Args, i))
+	}
+	let fnName = fnNameOf(*c, fn)
+	if rawArgs.Len() != fParams.Len() {
+		if emit {
+			addFactDiag(c, file, cond, factCodeType, "fact \(fnName) expects \(fParams.Len()) arguments, got \(rawArgs.Len())")
+		}
+		return option.None
+	}
+	let mut itType = dense.NoID[store.TKey]()
+	let mut hasResult = false
+	match resultType {
+	case option.Some{Value: rt}:
+		hasResult = true
+		itType = match factOptionPayload(*c, pkg, rt) {
+		case option.Some{Value: pl}:
+			dense.OptOf(pl)
+		case option.None:
+			dense.OptOf(rt)
+		}
+	case option.None:
+	}
+	let mut args = []factArg{}
+	let mut argTypes = []dense.Opt[store.TKey]{}
+	let mut argOk = true
+	for raw in rawArgs {
+		let (fa, at, nodeId, ok) = resolvePlaceExpr(c, pkg, file, raw, paramsByName, paramTypes, fc.Kind, hasWhen, true, emit)
+		if !ok {
+			argOk = false
+			continue
+		}
+		if fa.kind == argIt {
+			if !hasResult {
+				if emit {
+					addFactDiag(c, file, nodeId, factCodeType, "gives uses it, so the function must return a result")
+				}
+				argOk = false
+				continue
+			}
+			let ctx = *c
+			let (_, ft, okf) = factFieldType(ctx, &c.stores, pkg, itType, fa.fields)
+			if !okf && fa.fields.Len() > 0 {
+				if emit {
+					addFactDiag(c, file, nodeId, factCodeUnknown, "type \(factTextOpt(*c, pkg, pnames, itType)) has no field \(fa.fields[fa.fields.Len()-1])")
+				}
+				argOk = false
+				continue
+			}
+			args = args.Append(fa)
+			argTypes = argTypes.Append(ft)
+		} else {
+			args = args.Append(fa)
+			argTypes = argTypes.Append(at)
+		}
+	}
+	if !argOk {
+		return option.None
+	}
+	let mut targs = explicitTArgs
+	let fnObj = fnOf(*c, fn)
+	if targs.Len() == 0 && fnObj.Params.Len() > 0 {
+		let mut valPkgs = []int{}
+		for _ in argTypes {
+			valPkgs = valPkgs.Append(pkg)
+		}
+		targs = inferFactTypeArgs(*c, pkg, fn.pkg, fParams, valPkgs, argTypes, fnObj.Params.Len())
+	}
+	let mut freeTypes = Map[string, dense.ID[store.TKey]]{}
+	let mut freeOrder = []string{}
+	for i, fa in args {
+		let ptOpt = substCalleeParamType(c, pkg, fn.pkg, fParams[i], targs)
+		let wantType = match ptOpt {
+		case option.Some{Value: wt}:
+			wt
+		case option.None:
+			fParams[i]
+		}
+		if fa.kind == argWild {
+			continue
+		}
+		if fa.kind == argFree {
+			match freeTypes.Get(fa.free) {
+			case option.Some{Value: prev}:
+				if !factSameType(*c, pkg, prev, pkg, wantType) {
+					if emit {
+						addFactDiag(c, file, rawArgs[i], factCodeType, "free variable \(fa.free) has conflicting types \(factText(*c, pkg, pnames, prev)) and \(factText(*c, pkg, pnames, wantType)) in \(fnName)")
+					}
+					return option.None
+				}
+			case option.None:
+				freeTypes[fa.free] = wantType
+				freeOrder = freeOrder.Append(fa.free)
+			}
+			continue
+		}
+		match dense.Unpack(argTypes[i]) {
+		case option.Some{Value: atId}:
+			if !factSameType(*c, pkg, atId, pkg, wantType) {
+				if emit {
+					addFactDiag(c, file, rawArgs[i], factCodeType, "cannot use argument of type \(factText(*c, pkg, pnames, atId)) as \(factText(*c, pkg, pnames, wantType)) in fact \(fnName)")
+				}
+				return option.None
+			}
+		case option.None:
+		}
+	}
+	let mut whenFn = noFnRef()
+	let mut whenArgs = []factArg{}
+	let mut whenNode = fc.When
+	match dense.Unpack(fc.When) {
+	case option.Some{Value: wn}:
+		whenNode = dense.OptOf(wn)
+		let wu = factUnparen(tr, wn)
+		if syntax.KindOf(tr, wu) == syntax.KCallExpr && !isLenCallNode(p, wu) {
+			let wc = syntax.CallExprOf(tr, wu)
+			let (wfn, wtargs, wrecv, wok) = resolveFactCallee(c, pkg, file, wc.Fun, paramsByName, paramTypes, emit)
+			if !wok {
+				return option.None
+			}
+			let wfParams = sigParamTypes(pkgStore(*c, wfn.pkg), fnOf(*c, wfn).Sig)
+			let mut wraw = []dense.ID[syntax.Node]{}
+			match wrecv {
+			case option.Some{Value: rv}:
+				wraw = wraw.Append(rv)
+			case option.None:
+			}
+			for wi in 0..syntax.Len(wc.Args) {
+				wraw = wraw.Append(syntax.Item(tr, wc.Args, wi))
+			}
+			let wName = fnNameOf(*c, wfn)
+			if wraw.Len() != wfParams.Len() {
+				if emit {
+					addFactDiag(c, file, wu, factCodeType, "when fact \(wName) expects \(wfParams.Len()) arguments, got \(wraw.Len())")
+				}
+				return option.None
+			}
+			let mut wTypes = []dense.Opt[store.TKey]{}
+			for waNode in wraw {
+				let (wa, wt, wOk) = resolveWhenArg(c, pkg, file, waNode, paramsByName, paramTypes, freeTypes, emit)
+				if !wOk {
+					return option.None
+				}
+				whenArgs = whenArgs.Append(wa)
+				wTypes = wTypes.Append(wt)
+			}
+			let wfnObj = fnOf(*c, wfn)
+			let mut effWTArgs = wtargs
+			if effWTArgs.Len() == 0 && wfnObj.Params.Len() > 0 {
+				let mut vPkgs = []int{}
+				for _ in wTypes {
+					vPkgs = vPkgs.Append(pkg)
+				}
+				effWTArgs = inferFactTypeArgs(*c, pkg, wfn.pkg, wfParams, vPkgs, wTypes, wfnObj.Params.Len())
+			}
+			for wi, wt in wTypes {
+				let wWant = match substCalleeParamType(c, pkg, wfn.pkg, wfParams[wi], effWTArgs) {
+				case option.Some{Value: ww}:
+					ww
+				case option.None:
+					wfParams[wi]
+				}
+				match dense.Unpack(wt) {
+				case option.Some{Value: wtId}:
+					if !factSameType(*c, pkg, wtId, pkg, wWant) {
+						if emit {
+							addFactDiag(c, file, wraw[wi], factCodeType, "cannot use argument of type \(factText(*c, pkg, pnames, wtId)) as \(factText(*c, pkg, pnames, wWant)) in when \(wName)")
+						}
+						return option.None
+					}
+				case option.None:
+				}
+			}
+			whenFn = wfn
+		} else {
+			if !checkWhenBoolExpr(c, pkg, file, wn, paramsByName, paramTypes, freeTypes, emit) {
+				return option.None
+			}
+		}
+	case option.None:
+	}
+	option.Some[factSpec]{
+		Value: factSpec{
+			kind:      fc.Kind, clause: fcNode, fn: fn, targs: targs, args: args,
+			hasWhen:   hasWhen, whenNode: whenNode, whenFn: whenFn, whenArgs: whenArgs,
+			freeOrder: freeOrder, freeTypes: freeTypes,
+		},
+	}
+}
+
+func resolveWhenArg(c mut factCtx, pkg int, file int, x dense.ID[syntax.Node], paramsByName Map[string, int], paramTypes []dense.ID[store.TKey], freeTypes Map[string, dense.ID[store.TKey]], emit bool) (factArg, dense.Opt[store.TKey], bool) {
+	let pk = pkgOf(*c, pkg)
+	let ps = pkgStore(*c, pkg)
+	let p = pk.Parsed[file]
+	let tr = p.Tree
+	let mut cur = factUnparen(tr, x)
+	if syntax.KindOf(tr, cur) == syntax.KUnaryExpr && syntax.TokKind(p, syntax.UnaryExprOf(tr, cur).Op) == syntax.And {
+		cur = factUnparen(tr, syntax.UnaryExprOf(tr, cur).X)
+	}
+	let mut deref = false
+	if syntax.KindOf(tr, cur) == syntax.KStarExpr {
+		deref = true
+		cur = factUnparen(tr, syntax.StarExprOf(tr, cur).X)
+	}
+	let mut revFields = []string{}
+	for syntax.KindOf(tr, cur) == syntax.KSelectorExpr {
+		let sel = syntax.SelectorExprOf(tr, cur)
+		revFields = revFields.Append(types.NameText(p, sel.Sel))
+		cur = factUnparen(tr, sel.X)
+	}
+	if syntax.KindOf(tr, cur) != syntax.KIdent {
+		if emit {
+			addFactDiag(c, file, x, factCodeType, "when fact argument must be a parameter or quantified variable")
+		}
+		return (zeroFactArg(), dense.NoID[store.TKey](), false)
+	}
+	let name = types.NameText(p, cur)
+	let fields = reverseStrings(revFields)
+	match paramsByName.Get(name) {
+	case option.Some{Value: pi}:
+		let mut pt = paramTypes[pi]
+		if deref {
+			match factPointeeType(ps, pt) {
+			case option.Some{Value: et}:
+				pt = et
+			case option.None:
+				if emit {
+					addFactDiag(c, file, x, factCodeType, "cannot dereference non-borrow \(factText(*c, pkg, []string{}, pt))")
+				}
+				return (zeroFactArg(), dense.NoID[store.TKey](), false)
+			}
+		}
+		let ctx = *c
+		let (_, ft, ok) = factFieldType(ctx, &c.stores, pkg, dense.OptOf(pt), fields)
+		if !ok && fields.Len() > 0 {
+			if emit {
+				addFactDiag(c, file, x, factCodeUnknown, "type \(factText(*c, pkg, []string{}, pt)) has no field \(fields[fields.Len()-1])")
+			}
+			return (zeroFactArg(), dense.NoID[store.TKey](), false)
+		}
+		return (factArg{..zeroFactArg(), kind: argParam, param: pi, fields: fields, deref: deref}, ft, true)
+	case option.None:
+	}
+	match freeTypes.Get(name) {
+	case option.Some{Value: baseT}:
+		let ctx = *c
+		let (_, ft, ok) = factFieldType(ctx, &c.stores, pkg, dense.OptOf(baseT), fields)
+		if !ok && fields.Len() > 0 {
+			if emit {
+				addFactDiag(c, file, x, factCodeUnknown, "type \(factText(*c, pkg, []string{}, baseT)) has no field \(fields[fields.Len()-1])")
+			}
+			return (zeroFactArg(), dense.NoID[store.TKey](), false)
+		}
+		return (factArg{..zeroFactArg(), kind: argFree, free: name, fields: fields}, ft, true)
+	case option.None:
+	}
+	if emit {
+		addFactDiag(c, file, cur, factCodeUnknown, "unknown name \(name) in keeps when")
+	}
+	(zeroFactArg(), dense.NoID[store.TKey](), false)
+}
+
+func checkWhenBoolExpr(c mut factCtx, pkg int, file int, x dense.ID[syntax.Node], paramsByName Map[string, int], paramTypes []dense.ID[store.TKey], freeTypes Map[string, dense.ID[store.TKey]], emit bool) bool {
+	let p = pkgOf(*c, pkg).Parsed[file]
+	let tr = p.Tree
+	let u = factUnparen(tr, x)
+	let kd = syntax.KindOf(tr, u)
+	if kd == syntax.KIdent {
+		let name = types.NameText(p, u)
+		if name == "true" || name == "false" {
+			return true
+		}
+		let (_, _, ok) = resolveWhenArg(c, pkg, file, u, paramsByName, paramTypes, freeTypes, emit)
+		return ok
+	}
+	if kd == syntax.KUnaryExpr {
+		let un = syntax.UnaryExprOf(tr, u)
+		if syntax.TokKind(p, un.Op) == syntax.Not {
+			return checkWhenBoolExpr(c, pkg, file, un.X, paramsByName, paramTypes, freeTypes, emit)
+		}
+		if emit {
+			addFactDiag(c, file, u, factCodeType, "keeps when condition must be a fact or comparison")
+		}
+		return false
+	}
+	if kd == syntax.KBinaryExpr {
+		let be = syntax.BinaryExprOf(tr, u)
+		let op = syntax.TokKind(p, be.Op)
+		if op == syntax.Land || op == syntax.Lor {
+			return checkWhenBoolExpr(c, pkg, file, be.X, paramsByName, paramTypes, freeTypes, emit) && checkWhenBoolExpr(c, pkg, file, be.Y, paramsByName, paramTypes, freeTypes, emit)
+		}
+		if op == syntax.Lss || op == syntax.Leq || op == syntax.Gtr || op == syntax.Geq || op == syntax.Eql || op == syntax.Neq {
+			let (lt, isLitL, okL) = checkWhenValExpr(c, pkg, file, be.X, paramsByName, paramTypes, freeTypes, emit)
+			let (rt, isLitR, okR) = checkWhenValExpr(c, pkg, file, be.Y, paramsByName, paramTypes, freeTypes, emit)
+			if !okL || !okR {
+				return false
+			}
+			let ps = pkgStore(*c, pkg)
+			match dense.Unpack(lt) {
+			case option.Some{Value: ltId}:
+				match dense.Unpack(rt) {
+				case option.Some{Value: rtId}:
+					if !isLitL && !isLitR && !factSameType(*c, pkg, ltId, pkg, rtId) {
+						if emit {
+							addFactDiag(c, file, u, factCodeType, "cannot compare \(factText(*c, pkg, []string{}, ltId)) and \(factText(*c, pkg, []string{}, rtId)) in keeps when")
+						}
+						return false
+					}
+				case option.None:
+				}
+			case option.None:
+			}
+			let cmpTOpt = if !isLitL && isSomeTKey(lt) { lt } else { rt }
+			match dense.Unpack(cmpTOpt) {
+			case option.Some{Value: cmpT}:
+				if op != syntax.Eql && op != syntax.Neq && !factIsOrderedType(ps, cmpT) {
+					if emit {
+						addFactDiag(c, file, u, factCodeType, "type \(factText(*c, pkg, []string{}, cmpT)) is not ordered in keeps when")
+					}
+					return false
+				}
+			case option.None:
+			}
+			return true
+		}
+		if emit {
+			addFactDiag(c, file, u, factCodeType, "keeps when condition must be a fact or comparison")
+		}
+		return false
+	}
+	if kd == syntax.KCallExpr {
+		let ce = syntax.CallExprOf(tr, u)
+		let (wfn, _, wrecv, wok) = resolveFactCallee(c, pkg, file, ce.Fun, paramsByName, paramTypes, emit)
+		if !wok {
+			return false
+		}
+		let wfParams = sigParamTypes(pkgStore(*c, wfn.pkg), fnOf(*c, wfn).Sig)
+		let mut wraw = []dense.ID[syntax.Node]{}
+		match wrecv {
+		case option.Some{Value: rv}:
+			wraw = wraw.Append(rv)
+		case option.None:
+		}
+		for wi in 0..syntax.Len(ce.Args) {
+			wraw = wraw.Append(syntax.Item(tr, ce.Args, wi))
+		}
+		if wraw.Len() != wfParams.Len() {
+			if emit {
+				addFactDiag(c, file, u, factCodeType, "when fact \(fnNameOf(*c, wfn)) expects \(wfParams.Len()) arguments, got \(wraw.Len())")
+			}
+			return false
+		}
+		for aNode in wraw {
+			let (_, _, ok) = resolveWhenArg(c, pkg, file, aNode, paramsByName, paramTypes, freeTypes, emit)
+			if !ok {
+				return false
+			}
+		}
+		return true
+	}
+	if emit {
+		addFactDiag(c, file, u, factCodeType, "keeps when condition must be a fact or comparison")
+	}
+	false
+}
+
+func checkWhenValExpr(c mut factCtx, pkg int, file int, x dense.ID[syntax.Node], paramsByName Map[string, int], paramTypes []dense.ID[store.TKey], freeTypes Map[string, dense.ID[store.TKey]], emit bool) (dense.Opt[store.TKey], bool, bool) {
+	let ps = pkgStore(*c, pkg)
+	let p = pkgOf(*c, pkg).Parsed[file]
+	let tr = p.Tree
+	let u = factUnparen(tr, x)
+	let kd = syntax.KindOf(tr, u)
+	if kd == syntax.KBasicLit {
+		let bl = syntax.BasicLitOf(tr, u)
+		let tk = syntax.TokKind(p, bl.Tok)
+		let mut mutS = ps
+		if tk == syntax.Int {
+			let res = store.TBasic(&mutS, bInt)
+			setPkgStore(c, pkg, mutS)
+			return (dense.OptOf(res), true, true)
+		}
+		if tk == syntax.String {
+			let res = store.TBasic(&mutS, bString)
+			setPkgStore(c, pkg, mutS)
+			return (dense.OptOf(res), true, true)
+		}
+		if emit {
+			addFactDiag(c, file, u, factCodeType, "unsupported literal in keeps when")
+		}
+		return (dense.NoID[store.TKey](), false, false)
+	}
+	if kd == syntax.KUnaryExpr {
+		let un = syntax.UnaryExprOf(tr, u)
+		let op = syntax.TokKind(p, un.Op)
+		if op == syntax.Add || op == syntax.Sub {
+			let (vt, lit, ok) = checkWhenValExpr(c, pkg, file, un.X, paramsByName, paramTypes, freeTypes, emit)
+			if !ok {
+				return (dense.NoID[store.TKey](), false, false)
+			}
+			if !lit {
+				match dense.Unpack(vt) {
+				case option.Some{Value: vtId}:
+					if !factIsIntType(ps, vtId) {
+						if emit {
+							addFactDiag(c, file, u, factCodeType, "unary \(syntax.TokText(p, un.Op)) requires integer in keeps when")
+						}
+						return (dense.NoID[store.TKey](), false, false)
+					}
+				case option.None:
+				}
+			}
+			return (vt, lit, true)
+		}
+	}
+	if kd == syntax.KBinaryExpr {
+		let be = syntax.BinaryExprOf(tr, u)
+		let op = syntax.TokKind(p, be.Op)
+		if op == syntax.Add || op == syntax.Sub {
+			let (lt, llit, okl) = checkWhenValExpr(c, pkg, file, be.X, paramsByName, paramTypes, freeTypes, emit)
+			let (rt, rlit, okr) = checkWhenValExpr(c, pkg, file, be.Y, paramsByName, paramTypes, freeTypes, emit)
+			if !okl || !okr {
+				return (dense.NoID[store.TKey](), false, false)
+			}
+			if !llit && !rlit {
+				match dense.Unpack(lt) {
+				case option.Some{Value: ltId}:
+					match dense.Unpack(rt) {
+					case option.Some{Value: rtId}:
+						if !factSameType(*c, pkg, ltId, pkg, rtId) {
+							if emit {
+								addFactDiag(c, file, u, factCodeType, "arithmetic in keeps when requires matching integer types")
+							}
+							return (dense.NoID[store.TKey](), false, false)
+						}
+					case option.None:
+					}
+				case option.None:
+				}
+			}
+			let resT = if !llit { lt } else { rt }
+			return (resT, llit && rlit, true)
+		}
+	}
+	if kd == syntax.KCallExpr && isLenCallNode(p, u) {
+		let ce = syntax.CallExprOf(tr, u)
+		if syntax.Len(ce.Args) == 1 {
+			let (_, _, ok) = resolveWhenArg(c, pkg, file, syntax.Item(tr, ce.Args, 0), paramsByName, paramTypes, freeTypes, emit)
+			let mut mutS = ps
+			let res = store.TBasic(&mutS, bInt)
+			setPkgStore(c, pkg, mutS)
+			return (dense.OptOf(res), false, ok)
+		}
+	}
+	let (_, vt, ok) = resolveWhenArg(c, pkg, file, u, paramsByName, paramTypes, freeTypes, emit)
+	(vt, false, ok)
+}
+
+func resolveAllRecordWheres(c mut factCtx, pkg int, emit bool) {
+	let pk = pkgOf(*c, pkg)
+	let ps = pkgStore(*c, pkg)
+	for file, p in pk.Parsed {
+		if p.Failed {
+			continue
+		}
+		match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
+		case syntax.File as root:
+			for i in 0..syntax.Len(root.Decls) {
+				let dNode = syntax.Item(p.Tree, root.Decls, i)
+				match syntax.ViewOf(p.Tree, dNode) {
+				case syntax.TypeDecl as td:
+					let sp = match dense.Unpack(td.Spec) {
+					case option.Some{Value: sNode}:
+						sNode
+					case option.None:
+						continue
+					}
+					if syntax.KindOf(p.Tree, sp) != syntax.KStructType {
+						continue
+					}
+					let wh = match dense.Unpack(td.Where) {
+					case option.Some{Value: wNode}:
+						wNode
+					case option.None:
+						continue
+					}
+					let tnName = types.NameText(p, td.Name)
+					let wu = factUnparen(p.Tree, wh)
+					if syntax.KindOf(p.Tree, wu) != syntax.KCallExpr {
+						if emit {
+							addFactDiag(c, file, wh, factCodeType, "a record where must call a fact function F(...)")
+						}
+						continue
+					}
+					let cal = syntax.CallExprOf(p.Tree, wu)
+					let (fn, _, dotRecv, ok) = resolveFactCallee(c, pkg, file, cal.Fun, Map[string, int]{}, []dense.ID[store.TKey]{}, emit)
+					if !ok {
+						continue
+					}
+					let fnName = fnNameOf(*c, fn)
+					if fn.pkg != pkg {
+						if emit {
+							addFactDiag(c, file, cal.Fun, factCodeType, "record invariant \(fnName) must be a fact function declared in package \(pkgDisplayName(*c, pkg)) (facts.md, Record invariants 1)")
+						}
+						continue
+					}
+					let fParams = sigParamTypes(ps, fnOf(*c, fn).Sig)
+					if fParams.Len() != 1 {
+						if emit {
+							addFactDiag(c, file, wu, factCodeType, "record invariant \(fnName) must take one parameter it of type \(tnName)")
+						}
+						continue
+					}
+					let mut rawArgs = []dense.ID[syntax.Node]{}
+					match dotRecv {
+					case option.Some{Value: rv}:
+						rawArgs = rawArgs.Append(rv)
+					case option.None:
+					}
+					for ai in 0..syntax.Len(cal.Args) {
+						rawArgs = rawArgs.Append(syntax.Item(p.Tree, cal.Args, ai))
+					}
+					if rawArgs.Len() != 1 {
+						if emit {
+							addFactDiag(c, file, wu, factCodeType, "record invariant \(fnName) argument must be it (facts.md, Record invariants 1)")
+						}
+						continue
+					}
+					let a0 = factUnparen(p.Tree, rawArgs[0])
+					if syntax.KindOf(p.Tree, a0) != syntax.KIdent || types.NameText(p, a0) != "it" {
+						if emit {
+							addFactDiag(c, file, rawArgs[0], factCodeType, "record invariant \(fnName) argument must be it (facts.md, Record invariants 1)")
+						}
+						continue
+					}
+					let mut mutPS = ps
+					let recType = match store.Lookup(ps, tnName) {
+					case option.Some{Value: tdId}:
+						match dense.Unpack(td.TypeParams) {
+						case option.Some{Value: tp}:
+							let tpNames = types.BracketNames(p, tp)
+							let mut tps = []dense.ID[store.TKey]{}
+							for pi in 0..tpNames.Len() {
+								tps = tps.Append(store.TParam(&mutPS, pi))
+							}
+							dense.OptOf(store.TInstance(&mutPS, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(tdId))}, tps))
+						case option.None:
+							dense.OptOf(store.TNamed(&mutPS, tdId))
+						}
+					case option.None:
+						dense.NoID[store.TKey]()
+					}
+					setPkgStore(c, pkg, mutPS)
+					let _ = recType
+					let mut paramT = fParams[0]
+					match factPointeeType(ps, paramT) {
+					case option.Some{Value: et}:
+						paramT = et
+					case option.None:
+					}
+					let (_, pOrigName, _, pok) = factTypeOrigin(*c, pkg, paramT)
+					if !pok || pOrigName != tnName {
+						if emit {
+							let pnames = if isSomeOpt(td.TypeParams) {
+								match dense.Unpack(td.TypeParams) {
+								case option.Some{Value: tp}:
+									types.BracketNames(p, tp)
+								case option.None:
+									[]string{}
+								}
+							} else {
+								[]string{}
+							}
+							addFactDiag(c, file, rawArgs[0], factCodeType, "record invariant \(fnName) parameter has type \(factText(*c, pkg, pnames, fParams[0])), want \(tnName)")
+						}
+						continue
+					}
+					let st = syntax.StructTypeOf(p.Tree, sp)
+					let mut hasUnexported = false
+					if syntax.KindOf(p.Tree, st.Fields) == syntax.KFieldList {
+						let fl = syntax.FieldListOf(p.Tree, st.Fields)
+						for fi in 0..syntax.Len(fl.List) {
+							let fnNode = syntax.Item(p.Tree, fl.List, fi)
+							if syntax.KindOf(p.Tree, fnNode) == syntax.KField {
+								let fld = syntax.FieldOf(p.Tree, fnNode)
+								for ni in 0..syntax.Len(fld.Names) {
+									let fname = types.NameText(p, syntax.Item(p.Tree, fld.Names, ni))
+									if fname != "_" && !isExportedIdent(fname) {
+										hasUnexported = true
+										break
+									}
+								}
+							}
+							if hasUnexported {
+								break
+							}
+						}
+					}
+					if !hasUnexported {
+						if emit {
+							addFactDiag(c, file, wh, factCodeType, "type \(tnName) has no unexported field, so code outside its package can build a \(tnName) that breaks \(fnName); add an unexported field or drop the where")
+						}
+						continue
+					}
+					c.whereFacts["\(pkg):\(tnName)"] = whereSpec{
+						recPkg: pkg, recName: tnName, declNode: dNode, whereNode: wh, fn: fn, invalid: false,
+					}
+				case _:
+				}
+			}
+		case _:
+		}
+	}
+}
+
+func resolveAllFuncTypeFacts(c mut factCtx, pkg int, emit bool) {
+	let pk = pkgOf(*c, pkg)
+	let ps = pkgStore(*c, pkg)
+	for file, p in pk.Parsed {
+		if p.Failed {
+			continue
+		}
+		let tr = p.Tree
+		let n = syntax.NumNodes(tr)
+		for ni in 0..n {
+			let node = syntax.NodeAt(tr, ni)
+			if syntax.KindOf(tr, node) != syntax.KFuncType {
+				continue
+			}
+			let ft = syntax.FuncTypeOf(tr, node)
+			if syntax.Len(ft.Facts) == 0 {
+				continue
+			}
+			let mut paramsByName = Map[string, int]{}
+			let mut pnames = []string{}
+			let mut paramTypes = []dense.ID[store.TKey]{}
+			let mut resultType option.Option[dense.ID[store.TKey]] = option.None
+			let mut fRef = noFnRef()
+			if pkg < 0 {
+				match dense.Unpack(bind.ParentOf(pk.Ps, bind.PNodeOf(pk.Ps, file, node))) {
+				case option.Some{Value: ppn}:
+					let (pf, pnodeIdx) = bind.RowOf(pk.Ps, ppn)
+					let pNode = syntax.NodeAt(pk.Parsed[pf].Tree, pnodeIdx)
+					if pf == file && syntax.KindOf(tr, pNode) == syntax.KFuncDecl {
+						let fd = syntax.FuncDeclOf(tr, pNode)
+						if fd.Type == node {
+							let fi = expr.FnAt(pk, bind.PNodeOf(pk.Ps, file, fd.Name))
+							if fi >= 0 {
+								fRef = fnRef{pkg: pkg, idx: fi}
+								let fnObj = pk.Fns[fi]
+								pnames = pkgSigParamNames(*c, fRef)
+								paramTypes = sigParamTypes(ps, fnObj.Sig)
+								resultType = factSingleResult(ps, fnObj.Sig)
+							}
+						}
+					}
+				case option.None:
+				}
+			} else {
+				for fi, fnObj in pk.Fns {
+					if fnObj.File == file && syntax.KindOf(tr, fnObj.Decl) == syntax.KFuncDecl && syntax.FuncDeclOf(tr, fnObj.Decl).Type == node {
+						fRef = fnRef{pkg: pkg, idx: fi}
+						pnames = pkgSigParamNames(*c, fRef)
+						paramTypes = sigParamTypes(ps, fnObj.Sig)
+						resultType = factSingleResult(ps, fnObj.Sig)
+						break
+					}
+				}
+			}
+			if !validFnRef(fRef) {
+				pnames = funcDeclParamNames(p, node)
+				let tnames = []string{}
+				let env = types.NewEnv(ps, pk.Parsed, p, tnames, pk.Kinds, pk.Ext, pk.Foreign, pk.Ifaces)
+				let mut mutPS = ps
+				let sig = types.Resolve(&mutPS, env, node)
+				paramTypes = sigParamTypes(mutPS, sig)
+				resultType = factSingleResult(mutPS, sig)
+				setPkgStore(c, pkg, mutPS)
+			}
+			for pi, pn in pnames {
+				if pn != "" && pn != "_" && !optSome(paramsByName.Get(pn)) {
+					paramsByName[pn] = pi
+				}
+			}
+			let mut specs = []factSpec{}
+			for fi in 0..syntax.Len(ft.Facts) {
+				let fcNode = syntax.Item(tr, ft.Facts, fi)
+				if syntax.KindOf(tr, fcNode) == syntax.KFactClause {
+					let fc = syntax.FactClauseOf(tr, fcNode)
+					match resolveFactClause(c, pkg, file, fc, fcNode, paramsByName, paramTypes, resultType, pnames, emit) {
+					case option.Some{Value: sp}:
+						specs = specs.Append(sp)
+					case option.None:
+						c.badClauses[nodeKey(pkg, file, fcNode)] = true
+					}
+				}
+			}
+			c.sigFacts[nodeKey(pkg, file, node)] = specs
+			if validFnRef(fRef) {
+				c.fnFacts[fnRefKey(fRef)] = specs
+			}
+		}
+	}
+}
+
+func validatePurityAndBorrows(c mut factCtx) {
+	for file, p in c.k.Parsed {
+		if p.Failed {
+			continue
+		}
+		let tr = p.Tree
+		let n = syntax.NumNodes(tr)
+		for ni in 0..n {
+			let node = syntax.NodeAt(tr, ni)
+			if syntax.KindOf(tr, node) != syntax.KFuncType {
+				continue
+			}
+			match c.sigFacts.Get(nodeKey(-1, file, node)) {
+			case option.Some{Value: specs}:
+				let mut validSpecs = []factSpec{}
+				for sp in specs {
+					let mut ok = true
+					if !isPureTotalFact(c, sp.fn, Map[string, bool]{}) {
+						addFactDiag(c, file, sp.clause, factCodeType, "fact function \(fnNameOf(*c, sp.fn)) must be total, pure, and read-only (facts.md, Facts 1)")
+						c.badClauses[nodeKey(-1, file, sp.clause)] = true
+						ok = false
+					}
+					if ok && validFnRef(sp.whenFn) && !isPureTotalFact(c, sp.whenFn, Map[string, bool]{}) {
+						addFactDiag(c, file, sp.clause, factCodeType, "when fact function \(fnNameOf(*c, sp.whenFn)) must be total, pure, and read-only (facts.md, Facts 1)")
+						c.badClauses[nodeKey(-1, file, sp.clause)] = true
+						ok = false
+					}
+					if ok {
+						validSpecs = validSpecs.Append(sp)
+					}
+				}
+				c.sigFacts[nodeKey(-1, file, node)] = validSpecs
+			case option.None:
+			}
+		}
+	}
+	for fi, fnObj in c.k.Fns {
+		let r = fnRef{pkg: -1, idx: fi}
+		let p = c.k.Parsed[fnObj.File]
+		if !p.Failed && syntax.KindOf(p.Tree, fnObj.Decl) == syntax.KFuncDecl {
+			let ft = syntax.FuncDeclOf(p.Tree, fnObj.Decl).Type
+			match c.sigFacts.Get(nodeKey(-1, fnObj.File, ft)) {
+			case option.Some{Value: specs}:
+				c.fnFacts[fnRefKey(r)] = specs
+			case option.None:
+			}
+		}
+	}
+	for file, p in c.k.Parsed {
+		if p.Failed {
+			continue
+		}
+		match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
+		case syntax.File as root:
+			for i in 0..syntax.Len(root.Decls) {
+				let dNode = syntax.Item(p.Tree, root.Decls, i)
+				match syntax.ViewOf(p.Tree, dNode) {
+				case syntax.TypeDecl as td:
+					let tnName = types.NameText(p, td.Name)
+					let key = "-1:\(tnName)"
+					match c.whereFacts.Get(key) {
+					case option.Some{Value: ws}:
+						if !isPureTotalFact(c, ws.fn, Map[string, bool]{}) {
+							addFactDiag(c, file, ws.whereNode, factCodeType, "record invariant \(fnNameOf(*c, ws.fn)) must be total, pure, and read-only (facts.md, Record invariants 1)")
+							c.whereFacts[key] = whereSpec{..ws, invalid: true}
+						}
+					case option.None:
+					}
+				case _:
+				}
+			}
+		case _:
+		}
+	}
+}
+
+func isPureTotalFact(c mut factCtx, r fnRef, visiting Map[string, bool]) bool {
+	let key = fnRefKey(r)
+	match c.purityCache.Get(key) {
+	case option.Some{Value: v}:
+		return v == 1
+	case option.None:
+	}
+	if optSome(visiting.Get(key)) {
+		return true
+	}
+	let mut nextVisit = visiting
+	nextVisit[key] = true
+	let ps = pkgStore(*c, r.pkg)
+	let f = fnOf(*c, r)
+	if !isValidFactFuncSig(ps, f.Sig) || isExternFunc(*c, r) {
+		c.purityCache[key] = 2
+		return false
+	}
+	if r.pkg < 0 && footprint.Dies(c.fp, r.idx) {
+		c.purityCache[key] = 2
+		return false
+	}
+	let pk = pkgOf(*c, r.pkg)
+	let p = pk.Parsed[f.File]
+	let body = match dense.Unpack(f.Body) {
+	case option.Some{Value: b}:
+		b
+	case option.None:
+		c.purityCache[key] = 2
+		return false
+	}
+	if !bodyIsPureTotal(c, fnRefKey(r), r.pkg, f.File, p, body, nextVisit, true) {
+		c.purityCache[key] = 2
+		return false
+	}
+	if factWritesBorrowParam(c, r) {
+		c.purityCache[key] = 2
+		return false
+	}
+	c.purityCache[key] = 1
+	true
+}
+
+func bodyIsPureTotal(c mut factCtx, fnKey string, pkg int, file int, p syntax.Parsed, root dense.ID[syntax.Node], visiting Map[string, bool], isRoot bool) bool {
+	if fnKey != "" {
+		match c.bodyPurityCache.Get(fnKey) {
+		case option.Some{Value: cached}:
+			return cached == 1
+		case option.None:
+		}
+	}
+	let tr = p.Tree
+	let pk = pkgOf(*c, pkg)
+	let mut usedCycle = false
+	let mut stack = []dense.ID[syntax.Node]{root}
+	for stack.Len() > 0 {
+		let cur = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		let kd = syntax.KindOf(tr, cur)
+		if kd == syntax.KDieStmt {
+			return false
+		}
+		if kd == syntax.KContextLit {
+			return false
+		}
+		if kd == syntax.KCallExpr {
+			let ce = syntax.CallExprOf(tr, cur)
+			let fun = factUnparen(tr, ce.Fun)
+			if syntax.KindOf(tr, fun) == syntax.KIdent {
+				let fnText = types.NameText(p, fun)
+				if fnText == "die" || fnText == "panic" || fnText == "Unreachable" {
+					return false
+				}
+				if fnText == "len" || fnText == "min" || fnText == "max" {
+					let kids = syntax.Children(tr, cur, []uint32{})
+					for kid in kids {
+						stack = stack.Append(syntax.NodeAt(tr, int(kid)))
+					}
+					continue
+				}
+			}
+			let callRef = callFnRefInPkg(*c, pkg, file, cur)
+			if !validFnRef(callRef) {
+				if syntax.KindOf(tr, fun) == syntax.KIdent && (types.NameText(p, fun) == "int" || types.NameText(p, fun) == "uint" || types.NameText(p, fun) == "int64" || types.NameText(p, fun) == "uint64" || types.NameText(p, fun) == "int32" || types.NameText(p, fun) == "uint32" || types.NameText(p, fun) == "int16" || types.NameText(p, fun) == "uint16" || types.NameText(p, fun) == "int8" || types.NameText(p, fun) == "uint8" || types.NameText(p, fun) == "string") {
+					let kids = syntax.Children(tr, cur, []uint32{})
+					for kid in kids {
+						stack = stack.Append(syntax.NodeAt(tr, int(kid)))
+					}
+					continue
+				}
+				let mut isPureBuiltinOp = false
+				if syntax.KindOf(tr, fun) == syntax.KSelectorExpr {
+					let sel = syntax.SelectorExprOf(tr, fun)
+					let sname = types.NameText(p, sel.Sel)
+					if sname == "Len" || sname == "Get" || sname == "Append" {
+						isPureBuiltinOp = true
+					}
+					match bind.ResolutionOf(pk.U, pk.Ps, bind.PNodeOf(pk.Ps, file, sel.Sel)) {
+					case bind.Imported as im:
+						let ps = pkgStore(*c, pkg)
+						let paths = store.ImportPaths(ps)
+						let ii = int(im.Ref.Import) - 1
+						if ii >= 0 && ii < paths.Len() {
+							let ipath = paths[ii]
+							if ipath == "strings" || ipath == "cmp" || ipath == "math" || ipath == "slices" {
+								isPureBuiltinOp = true
+							}
+						}
+					case _:
+					}
+				}
+				if !isPureBuiltinOp {
+					return false
+				}
+			} else {
+				let cf = fnOf(*c, callRef)
+				let cs = pkgStore(*c, callRef.pkg)
+				if store.SigDefects(cs, cf.Sig) {
+					return false
+				}
+				let cops = store.OperandsOf(cs, cf.Sig)
+				if cops.Len() >= 3 && (store.OperandsOf(cs, cops[cops.Len()-2]).Len() > 0 || store.OperandsOf(cs, cops[cops.Len()-1]).Len() > 0) {
+					return false
+				}
+				if !isExternFunc(*c, callRef) {
+					let ck = fnRefKey(callRef)
+					if optSome(visiting.Get(ck)) {
+						usedCycle = true
+					} else {
+						let mut nextVisit = visiting
+						nextVisit[ck] = true
+						let cpk = pkgOf(*c, callRef.pkg)
+						let cp = cpk.Parsed[cf.File]
+						match dense.Unpack(cf.Body) {
+						case option.Some{Value: cb}:
+							if !bodyIsPureTotal(c, ck, callRef.pkg, cf.File, cp, cb, nextVisit, false) {
+								if fnKey != "" {
+									c.bodyPurityCache[fnKey] = 2
+								}
+								return false
+							}
+						case option.None:
+							if fnKey != "" {
+								c.bodyPurityCache[fnKey] = 2
+							}
+							return false
+						}
+					}
+				}
+			}
+		}
+		for kid in syntax.Children(tr, cur, []uint32{}) {
+			stack = stack.Append(syntax.NodeAt(tr, int(kid)))
+		}
+	}
+	if fnKey != "" && (isRoot || !usedCycle) {
+		c.bodyPurityCache[fnKey] = 1
+	}
+	true
+}
+
+func callFnRefInPkg(c factCtx, pkg int, file int, callNode dense.ID[syntax.Node]) fnRef {
+	if pkg < 0 {
+		let pn = bind.PNodeOf(c.k.Ps, file, callNode)
+		if dense.In(c.calls, pn) {
+			let ci = dense.Of(c.calls, pn)
+			if ci >= 0 && ci < c.t.Calls.Len() {
+				return fnRefFromExprFn(c, c.t.Calls[ci].Callee)
+			}
+		}
+	}
+	let pk = pkgOf(c, pkg)
+	let ps = pkgStore(c, pkg)
+	let p = pk.Parsed[file]
+	let ce = syntax.CallExprOf(p.Tree, callNode)
+	let mut fun = factUnparen(p.Tree, ce.Fun)
+	if syntax.KindOf(p.Tree, fun) == syntax.KIndexExpr {
+		fun = factUnparen(p.Tree, syntax.IndexExprOf(p.Tree, fun).X)
+	}
+	if syntax.KindOf(p.Tree, fun) == syntax.KIdent {
+		match bind.ResolutionOf(pk.U, pk.Ps, bind.PNodeOf(pk.Ps, file, fun)) {
+		case bind.Declared as d:
+			let fi = expr.FnAt(pk, d.At)
+			if fi >= 0 {
+				return fnRef{pkg: pkg, idx: fi}
+			}
+		case _:
+		}
+	} else if syntax.KindOf(p.Tree, fun) == syntax.KSelectorExpr {
+		let sel = syntax.SelectorExprOf(p.Tree, fun)
+		match bind.ResolutionOf(pk.U, pk.Ps, bind.PNodeOf(pk.Ps, file, sel.Sel)) {
+		case bind.Imported as im:
+			let ii = int(im.Ref.Import) - 1
+			let paths = store.ImportPaths(ps)
+			if ii >= 0 && ii < paths.Len() {
+				match c.depMap.Get(paths[ii]) {
+				case option.Some{Value: dp}:
+					let dk = c.k.Deps[dp].K
+					let ds = c.k.Deps[dp].S
+					let dec = store.DeclOf(ds, store.DeclAt(ds, int(im.Ref.Decl)))
+					let at = bind.PNodeOf(dk.Ps, int(dec.File), syntax.NodeAt(dk.Parsed[int(dec.File)].Tree, int(dec.Node)))
+					let fi = expr.FnAt(dk, at)
+					if fi >= 0 {
+						return fnRef{pkg: dp, idx: fi}
+					}
+				case option.None:
+				}
+			}
+		case _:
+		}
+	}
+	noFnRef()
+}
+
+func borrowParamPNodeSet(c factCtx, r fnRef) (Map[int, bool], bool) {
+	let mut out = Map[int, bool]{}
+	let mut anyBorrow = false
+	let pk = pkgOf(c, r.pkg)
+	let ps = pkgStore(c, r.pkg)
+	let f = fnOf(c, r)
+	let p = pk.Parsed[f.File]
+	let pTypes = sigParamTypes(ps, f.Sig)
+	let fd = syntax.FuncDeclOf(p.Tree, f.Decl)
+	let mut idx = 0
+	match dense.Unpack(fd.Recv) {
+	case option.Some{Value: rf}:
+		if syntax.KindOf(p.Tree, rf) == syntax.KFieldList {
+			let fl = syntax.FieldListOf(p.Tree, rf)
+			for i in 0..syntax.Len(fl.List) {
+				let fld = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, fl.List, i))
+				if idx < pTypes.Len() && factIsPtrType(ps, pTypes[idx]) {
+					for ni in 0..syntax.Len(fld.Names) {
+						out[dense.Index(bind.PNodeOf(pk.Ps, f.File, syntax.Item(p.Tree, fld.Names, ni)))] = true
+						anyBorrow = true
+					}
+				}
+				idx = idx + 1
+			}
+		}
+	case option.None:
+	}
+	if syntax.KindOf(p.Tree, fd.Type) == syntax.KFuncType {
+		let ft = syntax.FuncTypeOf(p.Tree, fd.Type)
+		if syntax.KindOf(p.Tree, ft.Params) == syntax.KFieldList {
+			let fl = syntax.FieldListOf(p.Tree, ft.Params)
+			for i in 0..syntax.Len(fl.List) {
+				let fld = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, fl.List, i))
+				let cnt = syntax.Len(fld.Names)
+				if cnt == 0 {
+					idx = idx + 1
+				} else {
+					for ni in 0..cnt {
+						if idx < pTypes.Len() && factIsPtrType(ps, pTypes[idx]) {
+							out[dense.Index(bind.PNodeOf(pk.Ps, f.File, syntax.Item(p.Tree, fld.Names, ni)))] = true
+							anyBorrow = true
+						}
+						idx = idx + 1
+					}
+				}
+			}
+		}
+	}
+	(out, anyBorrow)
+}
+
+func exprRootPNode(pk expr.Pkg, file int, x dense.ID[syntax.Node]) int {
+	let tr = pk.Parsed[file].Tree
+	let mut cur = factUnparen(tr, x)
+	for {
+		let kd = syntax.KindOf(tr, cur)
+		if kd == syntax.KParenExpr {
+			cur = syntax.ParenExprOf(tr, cur).X
+		} else if kd == syntax.KStarExpr {
+			cur = syntax.StarExprOf(tr, cur).X
+		} else if kd == syntax.KSelectorExpr {
+			cur = syntax.SelectorExprOf(tr, cur).X
+		} else if kd == syntax.KIndexExpr {
+			cur = syntax.IndexExprOf(tr, cur).X
+		} else if kd == syntax.KUnaryExpr && syntax.TokKind(pk.Parsed[file], syntax.UnaryExprOf(tr, cur).Op) == syntax.And {
+			cur = syntax.UnaryExprOf(tr, cur).X
+		} else {
+			break
+		}
+	}
+	if syntax.KindOf(tr, cur) != syntax.KIdent {
+		return -1
+	}
+	match bind.ResolutionOf(pk.U, pk.Ps, bind.PNodeOf(pk.Ps, file, cur)) {
+	case bind.Declared as d:
+		dense.Index(d.At)
+	case _:
+		-1
+	}
+}
+
+func factWritesBorrowParam(c mut factCtx, r fnRef) bool {
+	let key = fnRefKey(r)
+	match c.writeCache.Get(key) {
+	case option.Some{Value: v}:
+		return v == 1
+	case option.None:
+	}
+	let (borrows, anyBorrow) = borrowParamPNodeSet(*c, r)
+	if !anyBorrow {
+		c.writeCache[key] = 2
+		return false
+	}
+	let pk = pkgOf(*c, r.pkg)
+	let f = fnOf(*c, r)
+	let tr = pk.Parsed[f.File].Tree
+	let body = match dense.Unpack(f.Body) {
+	case option.Some{Value: b}:
+		b
+	case option.None:
+		c.writeCache[key] = 2
+		return false
+	}
+	let mut stack = []dense.ID[syntax.Node]{body}
+	for stack.Len() > 0 {
+		let cur = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		let kd = syntax.KindOf(tr, cur)
+		if kd == syntax.KAssignStmt {
+			let ast = syntax.AssignStmtOf(tr, cur)
+			let lhsList = if syntax.KindOf(tr, ast.Lhs) == syntax.KTupleExpr {
+				let te = syntax.TupleExprOf(tr, ast.Lhs)
+				let mut ls = []dense.ID[syntax.Node]{}
+				for li in 0..syntax.Len(te.Elts) {
+					ls = ls.Append(syntax.Item(tr, te.Elts, li))
+				}
+				ls
+			} else {
+				[]dense.ID[syntax.Node]{ast.Lhs}
+			}
+			for l in lhsList {
+				let rootId = exprRootPNode(pk, f.File, l)
+				if rootId >= 0 && optSome(borrows.Get(rootId)) {
+					c.writeCache[key] = 1
+					return true
+				}
+			}
+		} else if kd == syntax.KCallExpr {
+			let ce = syntax.CallExprOf(tr, cur)
+			let calleeRef = callFnRefInPkg(*c, r.pkg, f.File, cur)
+			let safeShallow = validFnRef(calleeRef) && isValidFactFuncSig(pkgStore(*c, calleeRef.pkg), fnOf(*c, calleeRef).Sig) && !factWritesBorrowParamShallow(*c, calleeRef)
+			if !safeShallow {
+				for ai in 0..syntax.Len(ce.Args) {
+					let argNode = syntax.Item(tr, ce.Args, ai)
+					let u = factUnparen(tr, argNode)
+					let isBorrow = syntax.KindOf(tr, u) == syntax.KUnaryExpr && syntax.TokKind(pk.Parsed[f.File], syntax.UnaryExprOf(tr, u).Op) == syntax.And
+					let rootId = exprRootPNode(pk, f.File, argNode)
+					if (isBorrow || (validFnRef(calleeRef) && ai < sigParamTypes(pkgStore(*c, calleeRef.pkg), fnOf(*c, calleeRef).Sig).Len() && factIsPtrType(pkgStore(*c, calleeRef.pkg), sigParamTypes(pkgStore(*c, calleeRef.pkg), fnOf(*c, calleeRef).Sig)[ai]))) && rootId >= 0 && optSome(borrows.Get(rootId)) {
+						c.writeCache[key] = 1
+						return true
+					}
+				}
+			}
+		}
+		for kid in syntax.Children(tr, cur, []uint32{}) {
+			stack = stack.Append(syntax.NodeAt(tr, int(kid)))
+		}
+	}
+	c.writeCache[key] = 2
+	false
+}
+
+func factWritesBorrowParamShallow(c factCtx, r fnRef) bool {
+	let (borrows, anyBorrow) = borrowParamPNodeSet(c, r)
+	if !anyBorrow {
+		return false
+	}
+	let pk = pkgOf(c, r.pkg)
+	let f = fnOf(c, r)
+	let tr = pk.Parsed[f.File].Tree
+	let body = match dense.Unpack(f.Body) {
+	case option.Some{Value: b}:
+		b
+	case option.None:
+		return false
+	}
+	let mut stack = []dense.ID[syntax.Node]{body}
+	for stack.Len() > 0 {
+		let cur = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		if syntax.KindOf(tr, cur) == syntax.KAssignStmt {
+			let ast = syntax.AssignStmtOf(tr, cur)
+			let rootId = exprRootPNode(pk, f.File, ast.Lhs)
+			if rootId >= 0 && optSome(borrows.Get(rootId)) {
+				return true
+			}
+		}
+		for kid in syntax.Children(tr, cur, []uint32{}) {
+			stack = stack.Append(syntax.NodeAt(tr, int(kid)))
+		}
+	}
+	false
+}
+
+// ValueDiags checks value-tied fact clauses (`given`, `gives`, `keeps [when]`)
+// and record `where` invariants in k, returning diagnostics in source order.
+func ValueDiags(s mut store.Store, k expr.Pkg, t expr.Typer, fp footprint.Facts) []diag.Diag {
+	let mut rows = 0
+	for p in k.Parsed {
+		if !p.Failed {
+			rows = rows + syntax.NumNodes(p.Tree)
+		}
+	}
+	let mut ts = dense.ColWithCap[store.PNode, dense.Opt[store.TKey]](rows)
+	let mut cs = dense.ColWithCap[store.PNode, int](rows)
+	for _ in 0..rows {
+		dense.Push(&ts, dense.NoID[store.TKey]())
+		dense.Push(&cs, -1)
+	}
+	for e in t.Entries {
+		if dense.In(ts, e.At) {
+			dense.SetOf(&ts, e.At, dense.OptOf(e.T))
+		}
+	}
+	for i, c0 in t.Calls {
+		if dense.In(cs, c0.Call) {
+			dense.SetOf(&cs, c0.Call, i)
+		}
+	}
+	let mut depMap = Map[string, int]{}
+	let mut depStores = []store.Store{}
+	for di, d in k.Deps {
+		depMap[d.Path] = di
+		depStores = depStores.Append(d.S)
+	}
+	let mut c = factCtx{
+		stores:      factStores{s: *s, depStores: depStores}, k: k, t: t, fp: fp, types: ts, calls: cs, depMap: depMap,
+		sigFacts:    Map[string, []factSpec]{}, fnFacts: Map[string, []factSpec]{},
+		whereFacts:  Map[string, whereSpec]{}, badClauses: Map[string, bool]{},
+		purityCache: Map[string, int]{}, bodyPurityCache: Map[string, int]{}, writeCache: Map[string, int]{}, diags: []diag.Diag{},
+	}
+	for di in 0..k.Deps.Len() {
+		resolveAllRecordWheres(&c, di, false)
+		resolveAllFuncTypeFacts(&c, di, false)
+	}
+	resolveAllRecordWheres(&c, -1, true)
+	resolveAllFuncTypeFacts(&c, -1, true)
+	validatePurityAndBorrows(&c)
+	runFactsFlow(&c)
+	*s = c.stores.s
+	diag.Sorted(c.diags)
+}

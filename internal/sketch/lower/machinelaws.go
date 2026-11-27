@@ -49,7 +49,7 @@ import (
 // machineLawRuns writes the run of a reachability law (Machine laws) and
 // reports whether law is one. Every other law runs by lawRuns.
 func (l *lowerer) machineLawRuns(b *strings.Builder, law *check.Law, scope *namer, env, seed, failed string) bool {
-	if law.Machine == nil || law.Decl.Reach == nil {
+	if law.Machine == nil || law.Decl == nil || law.Decl.Reach == nil {
 		return false
 	}
 	l.reachRuns(b, law, scope, env, seed, failed)

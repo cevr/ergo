@@ -166,22 +166,23 @@ func (l *lowerer) listedRuns(b *strings.Builder, law *check.Law, label string, b
 	for _, v := range plan.Inputs {
 		vals = append(vals, listedValue{v.Name, v.Type})
 	}
-	at := strconv.Quote(l.siteText(law.Decl))
-	return l.listedRun(b, label, law.Decl, vals, law, scope, env, failed, l.replayLine(law, `""`), func(inner *namer, vs []string) string {
+	site := l.lawSiteNode(law)
+	at := strconv.Quote(l.siteText(site))
+	return l.listedRun(b, label, site, vals, law, scope, env, failed, l.replayLine(law, `""`), func(inner *namer, vs []string) string {
 		e, held, err := inner.alloc("e"), inner.alloc("held"), inner.alloc("err")
 		fc := newFuncCtx(l, inner, false)
-		fc.site = law.Decl
+		fc.site = site
 		bind := ""
 		// provide converts the listed value v to its slot's operation
 		// type; a borrow provider's value is bound by its address, so
 		// it is held in a variable first (types.md, Laws 10).
 		provide := func(p check.LawProvider, v string) string {
 			if !p.Ptr {
-				return fc.lawProvider(p, v, law.Decl)
+				return fc.lawProvider(p, v, site)
 			}
 			a := inner.alloc("provider")
 			bind += a + " := " + v + "; "
-			return fc.convert(p.Conv, "&"+a, law.Decl)
+			return fc.convert(p.Conv, "&"+a, site)
 		}
 		args := []string{"&" + e}
 		callee := l.lawFunc(law)
@@ -191,7 +192,7 @@ func (l *lowerer) listedRuns(b *strings.Builder, law *check.Law, label string, b
 			pv := provide(bd[owner], vs[0])
 			if generic {
 				args = append(args, pv)
-				args = append(args, fc.lawWitnessArgs(bd[owner], law.Decl)...)
+				args = append(args, fc.lawWitnessArgs(bd[owner], site)...)
 				callee = l.lawCallee(law, lawGenericOwner(law), bd[owner].Slot.TArgs) // mono.go
 			} else {
 				bind += e + "." + l.envField(law.Slots[owner].Type) + " = " + pv + "; "

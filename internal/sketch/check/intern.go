@@ -347,6 +347,11 @@ func shape(t Type) (kind byte, ref any, n int64, s string, kids []Type) {
 		}
 		// The takes clause is part of the type (Gap 39, L8 A3).
 		s += takesKey(t)
+		if len(t.Facts) > 0 {
+			fs, fkids := factsKeyAndKids(t)
+			s += fs
+			kids = append(kids, fkids...)
+		}
 		return vSig, nil, 0, s, kids
 	case *Struct:
 		names := make([]string, len(t.Fields))

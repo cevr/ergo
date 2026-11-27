@@ -113,7 +113,7 @@ var contextPlaceRows = map[string]externPlaceRow{
 	"TypeDecl.Where": {guardType, "type T int where @w > 0\n"},
 	"Field.Where":    {guardType, "law L(x int where @w > 0) { true }\n"},
 	"FactClause.Cond": {guardType, "func f() given @w {}\n"},
-	"FactClause.When": {guardType, "func f() keeps x when @w {}\n"},
+	"FactClause.When": {guardType, "type Box { v int }\nfunc Live(b Box, k int) bool { b.v == k }\nfunc f(a mut Box) keeps Live(*a, x) when @w {}\n"},
 	// A derive's plan is built from constants (patterns.md, Derivation 2):
 	// a context's name there is its one S108.
 	"TypeDecl.Derive": {guardType, "type T derive @w\n"},

@@ -842,6 +842,7 @@ case internal/selfhostcheck/testdata/agree/claim-lookup/ok
 case internal/selfhostcheck/testdata/agree/claim-lookup/plain-func
 case internal/selfhostcheck/testdata/agree/claim-lookup/sibling-import
 case internal/selfhostcheck/testdata/agree/context-fails-import
+case internal/selfhostcheck/testdata/agree/facts-decidable
 case internal/selfhostcheck/testdata/agree/func-claim/client
 case internal/selfhostcheck/testdata/agree/func-claim/crossing
 case internal/selfhostcheck/testdata/agree/func-claim/disjoint-bounds
@@ -900,6 +901,8 @@ case internal/sketch/check/testdata/fixtures/negative/error-as-value-exported.er
 case internal/sketch/check/testdata/fixtures/negative/error-method-on-error-type.ergo
 case internal/sketch/check/testdata/fixtures/negative/error-row-non-struct.ergo
 case internal/sketch/check/testdata/fixtures/negative/export-guard-machine-step.ergo
+case internal/sketch/check/testdata/fixtures/negative/fact-given-unmet.ergo
+case internal/sketch/check/testdata/fixtures/negative/fact-keeps-when-unmet.ergo
 case internal/sketch/check/testdata/fixtures/negative/fallible-function-value.ergo
 case internal/sketch/check/testdata/fixtures/negative/generic-operation-provider.ergo
 case internal/sketch/check/testdata/fixtures/negative/generic-operation-value.ergo
@@ -939,6 +942,7 @@ case internal/sketch/check/testdata/fixtures/negative/product-not-total.ergo
 case internal/sketch/check/testdata/fixtures/negative/provider-method-needs.ergo
 case internal/sketch/check/testdata/fixtures/negative/provider-missing-method.ergo
 case internal/sketch/check/testdata/fixtures/negative/provider-wider-row.ergo
+case internal/sketch/check/testdata/fixtures/negative/record-where-no-authority.ergo
 case internal/sketch/check/testdata/fixtures/negative/recursive-struct.ergo
 case internal/sketch/check/testdata/fixtures/negative/refinement-ways-in.ergo
 case internal/sketch/check/testdata/fixtures/negative/return-mismatch.ergo

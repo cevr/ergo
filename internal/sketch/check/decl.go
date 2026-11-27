@@ -89,6 +89,7 @@ func (c *checker) runOnce(files []*syntax.File) *Package {
 				c.funcSig(f)
 			}
 		},
+		c.resolveFactDecls,
 		// Expanding instantiations in signatures, a method's receiver
 		// parameters included, are rejected before any row is inferred
 		// (round-4 M1).
@@ -117,6 +118,7 @@ func (c *checker) runOnce(files []*syntax.File) *Package {
 		// once bodies converge, before any generator is decided.
 		c.planConstructors,
 		c.planHarnesses,
+		c.deriveFactLaws,
 		c.checkTests,
 		c.checkLaws,
 		c.planLaws,
@@ -155,6 +157,11 @@ func (c *checker) runOnce(files []*syntax.File) *Package {
 		// After the footprints: the argument of a pure parameter runs a
 		// pure function (Footprints 6), a durable machine's step (MU9).
 		c.checkPureArgs,
+		// After the footprints: validate purity/totality of fact functions and
+		// run flow-sensitive checking of value-tied facts and record invariants.
+		c.checkFactsAndFlow,
+		// After the footprints and purity validation: mark impure fact laws unrun.
+		c.checkFactLawPurity,
 		// After the footprints: a dropped result of a pure call (discard.go).
 		c.checkDroppedResults,
 		// After the footprints: an invariant law's predicate is pure (X2).
@@ -2705,8 +2712,8 @@ func (c *checker) signature(ft *syntax.FuncType, ctx *typeCtx) *Signature {
 		c.takesClause(ft.Takes, sig, ctx.method, ctx.hostRecv)
 	}
 	sig.Defects = ft.Defects
-	for _, fc := range ft.Facts {
-		c.errorf(fc, CodeOutside, "value-tied fact clause waits for VF-1-FACTS-CHECK r2 (facts.md)")
+	if len(ft.Facts) > 0 {
+		c.queueOrResolveFacts(ft, sig, ctx)
 	}
 	return sig
 }

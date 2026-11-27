@@ -26,12 +26,13 @@ import (
 func (l *lowerer) lawContextRuns(b *strings.Builder, lr check.LawRun, scope *namer, env, task, seed, failed string) {
 	law := lr.Law
 	fmtPkg := l.helper("fmt")
-	at := strconv.Quote(l.siteText(law.Decl))
+	site := l.lawSiteNode(law)
+	at := strconv.Quote(l.siteText(site))
 	for _, lc := range lr.Contexts {
 		label := ContextLabel(l.pkg, law, &lc)
 		claimAt := at
 		if lc.Claim != nil {
-			claimAt = strconv.Quote(l.siteText(law.Decl) + lc.Claim.ClaimBlame())
+			claimAt = strconv.Quote(l.siteText(site) + lc.Claim.ClaimBlame())
 		}
 		if lc.Unrun != "" {
 			b.WriteString("\t" + fmtPkg + ".Println(" + strconv.Quote("skip "+label+": "+lc.Unrun) + ")\n")

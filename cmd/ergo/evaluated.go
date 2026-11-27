@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"io"
 	"strconv"
+
+	"ergo.local/prototype/internal/sketchfront"
 )
 
 // evaluatedTestRun answers a package's `ergo test` from the check-time
@@ -52,6 +54,14 @@ func evaluatedTestRun(opts fileOptions, l loaded, stdout, stderr io.Writer, keep
 		}
 	}
 	if answer.Exit != 0 {
+		if len(answer.RefutedFactLaws) > 0 && !isStdTarget(opts.file) {
+			ledgerWriteMu.Lock()
+			_, _ = sketchfront.RecordFactRefutations(l.analysis, sketchfront.BuildRequest{
+				Source: l.source.Admitted(),
+				Ledger: ledgerPath(opts.file),
+			}, answer.RefutedFactLaws, "eval")
+			ledgerWriteMu.Unlock()
+		}
 		_, _ = io.WriteString(stderr, answer.Stderr)
 		return true, exitStatusError{code: answer.Exit, handled: true}
 	}

@@ -1,0 +1,14 @@
+func Lt(a int, b int) bool { a < b }
+
+func RequireLt(a int, b int) int given Lt(a, b) { b - a }
+
+func CheckDecidable(a int, b int, c int) int {
+	if a < b && b <= c {
+		return RequireLt(a, c)
+	}
+	0
+}
+
+func main() {
+	let _ = CheckDecidable(1, 2, 3)
+}

@@ -756,6 +756,19 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 		let m = enter(b)
 		params(b, d.TypeParams)
 		opt(b, d.Spec)
+		let isRec = match dense.Unpack(d.Spec) {
+		case option.Some{Value: sp}:
+			syntax.KindOf(b.p.Tree, sp) == syntax.KStructType
+		case option.None:
+			false
+		}
+		if isRec {
+			match dense.Unpack(d.Where) {
+			case option.Some{Value: wh}:
+				walkRecordWhere(b, wh)
+			case option.None:
+			}
+		}
 		match dense.Unpack(d.Derive) {
 		case option.Some{Value: dv}:
 			qualifiers(b, dv)
@@ -810,6 +823,12 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 						opt(b, ft.Results)
 						opt(b, ft.Needs)
 						opt(b, ft.Takes)
+						if syntax.Len(ft.Facts) > 0 {
+							let fm = mark(*b)
+							pushParamNames(b, dense.OptOf(ft.Params))
+							each(b, ft.Facts)
+							release(b, fm)
+						}
 						release(b, tm)
 					case _:
 						walk(b, t)
@@ -848,6 +867,14 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 		opt(b, ft.Results)
 		opt(b, ft.Needs)
 		opt(b, ft.Takes)
+		if syntax.Len(ft.Facts) > 0 {
+			let fm = mark(*b)
+			pushParamNames(b, dense.OptOf(ft.Params))
+			each(b, ft.Facts)
+			release(b, fm)
+		}
+	case syntax.FactClause as fc:
+		walkFactClause(b, fc)
 	case syntax.ContextDecl as d:
 		// Its header's rows, fails too, name types: uses (CTX-ROWS-2).
 		opt(b, d.Provides)
@@ -902,7 +929,170 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 
 // apart is whether walk treats a row of kind k other than as its children.
 func apart(k uint8) bool {
-	k == syntax.KImportDecl || k == syntax.KExternSpec || k == syntax.KSelectorExpr || k == syntax.KCompositeLit || k == syntax.KFuncDecl || k == syntax.KFuncLit || k == syntax.KTypeDecl || k == syntax.KStructType || k == syntax.KVariantSpec || k == syntax.KInterfaceType || k == syntax.KFuncType || k == syntax.KContextDecl || k == syntax.KCallExpr || k == syntax.KLawDecl || k == syntax.KTestDecl || k == syntax.KVarSpec || k == syntax.KRangeStmt || k == syntax.KCaseClause || k == syntax.KCatchArm || k == syntax.KContextEntry
+	k == syntax.KImportDecl || k == syntax.KExternSpec || k == syntax.KSelectorExpr || k == syntax.KCompositeLit || k == syntax.KFuncDecl || k == syntax.KFuncLit || k == syntax.KTypeDecl || k == syntax.KStructType || k == syntax.KVariantSpec || k == syntax.KInterfaceType || k == syntax.KFuncType || k == syntax.KFactClause || k == syntax.KContextDecl || k == syntax.KCallExpr || k == syntax.KLawDecl || k == syntax.KTestDecl || k == syntax.KVarSpec || k == syntax.KRangeStmt || k == syntax.KCaseClause || k == syntax.KCatchArm || k == syntax.KContextEntry
+}
+
+func pushParamNames(b mut binder, fl dense.Opt[syntax.Node]) {
+	match dense.Unpack(fl) {
+	case option.Some{Value: id}:
+		match syntax.ViewOf(b.p.Tree, id) {
+		case syntax.FieldList as list:
+			for i in 0..syntax.Len(list.List) {
+				match syntax.ViewOf(b.p.Tree, syntax.Item(b.p.Tree, list.List, i)) {
+				case syntax.Field as f:
+					for j in 0..syntax.Len(f.Names) {
+						let nid = syntax.Item(b.p.Tree, f.Names, j)
+						let t = text(b.p, nid)
+						if t != "_" {
+							let n = nameID(b, t)
+							let at = pnode(*b, nid)
+							dense.StackPush(&b.locals, local{name: n, at: at, prev: innerOf(*b, n)})
+							setInner(b, n, uint32(dense.Depth(b.locals)))
+						}
+					}
+				case _:
+				}
+			}
+		case _:
+		}
+	case option.None:
+	}
+}
+
+func walkFactFuncHead(b mut binder, fun dense.ID[syntax.Node]) {
+	let mut base = fun
+	for syntax.KindOf(b.p.Tree, base) == syntax.KParenExpr {
+		base = syntax.ParenExprOf(b.p.Tree, base).X
+	}
+	if syntax.KindOf(b.p.Tree, base) == syntax.KIndexExpr {
+		let ix = syntax.IndexExprOf(b.p.Tree, base)
+		each(b, ix.Indices)
+		base = ix.X
+		for syntax.KindOf(b.p.Tree, base) == syntax.KParenExpr {
+			base = syntax.ParenExprOf(b.p.Tree, base).X
+		}
+	}
+	if syntax.KindOf(b.p.Tree, base) == syntax.KSelectorExpr {
+		let sel = syntax.SelectorExprOf(b.p.Tree, base)
+		let mut sx = sel.X
+		for syntax.KindOf(b.p.Tree, sx) == syntax.KParenExpr {
+			sx = syntax.ParenExprOf(b.p.Tree, sx).X
+		}
+		if syntax.KindOf(b.p.Tree, sx) == syntax.KIdent {
+			let t = text(b.p, sx)
+			let n = nameID(b, t)
+			if int(innerOf(*b, n)) == 0 && kindOf(*b, n) == 8 {
+				use(b, sx)
+				selector(b, sx, sel.Sel)
+				return
+			}
+		}
+		walkFactLocalExpr(b, sel.X)
+		use(b, sel.Sel)
+		return
+	}
+	if syntax.KindOf(b.p.Tree, base) == syntax.KIdent {
+		use(b, base)
+	}
+}
+
+func walkFactLocalExpr(b mut binder, x dense.ID[syntax.Node]) {
+	let mut cur = x
+	for {
+		let k = syntax.KindOf(b.p.Tree, cur)
+		if k == syntax.KParenExpr {
+			cur = syntax.ParenExprOf(b.p.Tree, cur).X
+		} else if k == syntax.KStarExpr {
+			cur = syntax.StarExprOf(b.p.Tree, cur).X
+		} else if k == syntax.KUnaryExpr {
+			cur = syntax.UnaryExprOf(b.p.Tree, cur).X
+		} else if k == syntax.KSelectorExpr {
+			cur = syntax.SelectorExprOf(b.p.Tree, cur).X
+		} else {
+			break
+		}
+	}
+	if syntax.KindOf(b.p.Tree, cur) == syntax.KIdent {
+		let t = text(b.p, cur)
+		if t != "it" && t != "_" {
+			let n = nameID(b, t)
+			if int(innerOf(*b, n)) > 0 {
+				use(b, cur)
+			}
+		}
+	}
+}
+
+func walkFactClause(b mut binder, fc syntax.FactClause) {
+	let mut cond = fc.Cond
+	for syntax.KindOf(b.p.Tree, cond) == syntax.KParenExpr {
+		cond = syntax.ParenExprOf(b.p.Tree, cond).X
+	}
+	if syntax.KindOf(b.p.Tree, cond) == syntax.KCallExpr {
+		let ce = syntax.CallExprOf(b.p.Tree, cond)
+		walkFactFuncHead(b, ce.Fun)
+		for i in 0..syntax.Len(ce.Args) {
+			walkFactLocalExpr(b, syntax.Item(b.p.Tree, ce.Args, i))
+		}
+	}
+	match dense.Unpack(fc.When) {
+	case option.Some{Value: wh}:
+		let mut w = wh
+		for syntax.KindOf(b.p.Tree, w) == syntax.KParenExpr {
+			w = syntax.ParenExprOf(b.p.Tree, w).X
+		}
+		if syntax.KindOf(b.p.Tree, w) == syntax.KCallExpr {
+			let ce = syntax.CallExprOf(b.p.Tree, w)
+			if !(syntax.KindOf(b.p.Tree, ce.Fun) == syntax.KIdent && text(b.p, ce.Fun) == "len") {
+				walkFactFuncHead(b, ce.Fun)
+				for i in 0..syntax.Len(ce.Args) {
+					walkFactLocalExpr(b, syntax.Item(b.p.Tree, ce.Args, i))
+				}
+				return
+			}
+		}
+		walkWhenLocalUses(b, w)
+	case option.None:
+	}
+}
+
+func walkWhenLocalUses(b mut binder, x dense.ID[syntax.Node]) {
+	let k = syntax.KindOf(b.p.Tree, x)
+	if k == syntax.KIdent {
+		let t = text(b.p, x)
+		if t != "true" && t != "false" && t != "_" {
+			let n = nameID(b, t)
+			if int(innerOf(*b, n)) > 0 {
+				use(b, x)
+			}
+		}
+		return
+	}
+	if k == syntax.KCallExpr {
+		let ce = syntax.CallExprOf(b.p.Tree, x)
+		for i in 0..syntax.Len(ce.Args) {
+			walkWhenLocalUses(b, syntax.Item(b.p.Tree, ce.Args, i))
+		}
+		return
+	}
+	if k == syntax.KSelectorExpr {
+		walkWhenLocalUses(b, syntax.SelectorExprOf(b.p.Tree, x).X)
+		return
+	}
+	for c in syntax.Children(b.p.Tree, x, []uint32{}) {
+		walkWhenLocalUses(b, syntax.NodeAt(b.p.Tree, int(c)))
+	}
+}
+
+func walkRecordWhere(b mut binder, wh dense.ID[syntax.Node]) {
+	let mut cur = wh
+	for syntax.KindOf(b.p.Tree, cur) == syntax.KParenExpr {
+		cur = syntax.ParenExprOf(b.p.Tree, cur).X
+	}
+	if syntax.KindOf(b.p.Tree, cur) == syntax.KCallExpr {
+		let ce = syntax.CallExprOf(b.p.Tree, cur)
+		walkFactFuncHead(b, ce.Fun)
+	}
 }
 
 // isWithCall is whether call row x may be with's or within's: its first

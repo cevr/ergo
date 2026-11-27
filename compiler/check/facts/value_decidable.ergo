@@ -1,0 +1,1322 @@
+import compiler/check/bind
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+let dTrue = 0
+let dFalse = 1
+let dLeq = 2
+let dAnd = 3
+let dOr = 4
+let dNot = 5
+
+type dNode { kind int, a string, b string, k int64, l int, r int }
+
+type dPool { nodes []dNode }
+
+type dEdge { u int, v int, w int64 }
+
+type dLinear { ok bool, atom string, k int64 }
+
+type factPlace {
+	root    int,
+	fields  []string,
+	typ     dense.Opt[store.TKey],
+	typePkg int,
+	text    string,
+}
+
+type factCallBinding {
+	hasPlace bool,
+	place    factPlace,
+	hasExpr  bool,
+	exprPkg  int,
+	exprFile int,
+	exprNode dense.Opt[syntax.Node],
+	typ      dense.Opt[store.TKey],
+	typePkg  int,
+}
+
+func zeroPlace() factPlace {
+	factPlace{root: -1, fields: []string{}, typ: dense.NoID[store.TKey](), typePkg: -1, text: ""}
+}
+
+func zeroCallBinding() factCallBinding {
+	factCallBinding{hasPlace: false, place: zeroPlace(), hasExpr: false, exprPkg: -1, exprFile: -1, exprNode: dense.NoID[syntax.Node](), typ: dense.NoID[store.TKey](), typePkg: -1}
+}
+
+func badLinear() dLinear { dLinear{ok: false, atom: "", k: int64(0)} }
+
+func newDPool() dPool { dPool{nodes: []dNode{}} }
+
+func dAddNode(p mut dPool, n dNode) int {
+	let id = p.nodes.Len()
+	p.nodes = p.nodes.Append(n)
+	id
+}
+
+func dMkTrue(p mut dPool) int { dAddNode(p, dNode{kind: dTrue, a: "", b: "", k: int64(0), l: -1, r: -1}) }
+
+func dMkFalse(p mut dPool) int { dAddNode(p, dNode{kind: dFalse, a: "", b: "", k: int64(0), l: -1, r: -1}) }
+
+func dMkDiff(p mut dPool, a string, b string, k int64) int {
+	dAddNode(p, dNode{kind: dLeq, a: a, b: b, k: k, l: -1, r: -1})
+}
+
+func dMkAnd(p mut dPool, l int, r int) int {
+	if l < 0 {
+		return r
+	}
+	if r < 0 {
+		return l
+	}
+	if p.nodes[l].kind == dFalse || p.nodes[r].kind == dFalse {
+		return dMkFalse(p)
+	}
+	if p.nodes[l].kind == dTrue {
+		return r
+	}
+	if p.nodes[r].kind == dTrue {
+		return l
+	}
+	dAddNode(p, dNode{kind: dAnd, a: "", b: "", k: int64(0), l: l, r: r})
+}
+
+func dMkOr(p mut dPool, l int, r int) int {
+	if l < 0 {
+		return r
+	}
+	if r < 0 {
+		return l
+	}
+	if p.nodes[l].kind == dTrue || p.nodes[r].kind == dTrue {
+		return dMkTrue(p)
+	}
+	if p.nodes[l].kind == dFalse {
+		return r
+	}
+	if p.nodes[r].kind == dFalse {
+		return l
+	}
+	dAddNode(p, dNode{kind: dOr, a: "", b: "", k: int64(0), l: l, r: r})
+}
+
+func dMkNot(p mut dPool, x int) int {
+	if x < 0 {
+		return -1
+	}
+	let n = p.nodes[x]
+	if n.kind == dTrue {
+		return dMkFalse(p)
+	}
+	if n.kind == dFalse {
+		return dMkTrue(p)
+	}
+	if n.kind == dNot {
+		return n.l
+	}
+	dAddNode(p, dNode{kind: dNot, a: "", b: "", k: int64(0), l: x, r: -1})
+}
+
+func dCollectAtoms(p dPool, id int, out mut []string) {
+	if id < 0 || id >= p.nodes.Len() {
+		return
+	}
+	let n = p.nodes[id]
+	if n.kind == dLeq {
+		if n.a != "" && !slices.Contains(*out, n.a) {
+			*out = (*out).Append(n.a)
+		}
+		if n.b != "" && !slices.Contains(*out, n.b) {
+			*out = (*out).Append(n.b)
+		}
+	} else if n.kind == dAnd || n.kind == dOr {
+		dCollectAtoms(p, n.l, out)
+		dCollectAtoms(p, n.r, out)
+	} else if n.kind == dNot {
+		dCollectAtoms(p, n.l, out)
+	}
+}
+
+func dPushNot(p mut dPool, id int, neg bool) int {
+	if id < 0 || id >= p.nodes.Len() {
+		return dMkTrue(p)
+	}
+	let n = p.nodes[id]
+	if n.kind == dTrue {
+		return if neg { dMkFalse(p) } else { dMkTrue(p) }
+	}
+	if n.kind == dFalse {
+		return if neg { dMkTrue(p) } else { dMkFalse(p) }
+	}
+	if n.kind == dNot {
+		return dPushNot(p, n.l, !neg)
+	}
+	if n.kind == dAnd {
+		let l = dPushNot(p, n.l, neg)
+		let r = dPushNot(p, n.r, neg)
+		return if neg { dMkOr(p, l, r) } else { dMkAnd(p, l, r) }
+	}
+	if n.kind == dOr {
+		let l = dPushNot(p, n.l, neg)
+		let r = dPushNot(p, n.r, neg)
+		return if neg { dMkAnd(p, l, r) } else { dMkOr(p, l, r) }
+	}
+	if n.kind == dLeq {
+		if !neg {
+			return id
+		}
+		return dMkDiff(p, n.b, n.a, -n.k-int64(1))
+	}
+	id
+}
+
+func dFormulaKey(p dPool, id int) string {
+	if id < 0 || id >= p.nodes.Len() {
+		return ""
+	}
+	let n = p.nodes[id]
+	if n.kind == dTrue {
+		"T"
+	} else if n.kind == dFalse {
+		"F"
+	} else if n.kind == dLeq {
+		"(\(n.a)-\(n.b)<=\(n.k))"
+	} else if n.kind == dAnd {
+		"(&" + dFormulaKey(p, n.l) + "," + dFormulaKey(p, n.r) + ")"
+	} else if n.kind == dOr {
+		"(|" + dFormulaKey(p, n.l) + "," + dFormulaKey(p, n.r) + ")"
+	} else {
+		"(!" + dFormulaKey(p, n.l) + ")"
+	}
+}
+
+func dDecides(p mut dPool, hyps []int, nonNeg []string, goal int) bool {
+	if goal < 0 {
+		return false
+	}
+	let mut active = []string{}
+	dCollectAtoms(*p, goal, &active)
+	let mut relevant = slices.Repeat([]bool{false}, hyps.Len())
+	let mut changed = true
+	for changed {
+		changed = false
+		for i, h in hyps {
+			if relevant[i] || h < 0 {
+				continue
+			}
+			let mut ha = []string{}
+			dCollectAtoms(*p, h, &ha)
+			if ha.Len() == 0 {
+				relevant[i] = true
+				changed = true
+				continue
+			}
+			let mut touches = false
+			for a in ha {
+				if slices.Contains(active, a) {
+					touches = true
+					break
+				}
+			}
+			if touches {
+				relevant[i] = true
+				for a in ha {
+					if !slices.Contains(active, a) {
+						active = active.Append(a)
+						changed = true
+					}
+				}
+			}
+		}
+	}
+	let mut conj = []int{}
+	for i, h in hyps {
+		if relevant[i] {
+			conj = conj.Append(dPushNot(p, h, false))
+		}
+	}
+	conj = conj.Append(dPushNot(p, goal, true))
+	let mut splits = 0
+	isUnsatList(*p, conj, nonNeg, &splits)
+}
+
+func isUnsatList(p dPool, list0 []int, nonNeg []string, splits mut int) bool {
+	let mut list = list0
+	let mut lits = []int{}
+	let mut ors = []int{}
+	let mut i = 0
+	for i < list.Len() {
+		let fid = list[i]
+		i = i + 1
+		if fid < 0 || fid >= p.nodes.Len() {
+			continue
+		}
+		let f = p.nodes[fid]
+		if f.kind == dFalse {
+			return true
+		} else if f.kind == dTrue {
+		} else if f.kind == dAnd {
+			list = list.Append(f.l).Append(f.r)
+		} else if f.kind == dOr {
+			ors = ors.Append(fid)
+		} else if f.kind == dLeq {
+			if f.a == f.b {
+				if f.k < int64(0) {
+					return true
+				}
+				continue
+			}
+			lits = lits.Append(fid)
+		}
+	}
+	if ors.Len() == 0 {
+		return differenceUnsat(p, lits, nonNeg)
+	}
+	if lits.Len() > 0 && differenceUnsat(p, lits, nonNeg) {
+		return true
+	}
+	if *splits >= 256 {
+		return false
+	}
+	*splits = *splits + 1
+	let split = p.nodes[ors[0]]
+	let rest = lits.Concat(ors[1:ors.Len()])
+	let left = rest.Append(split.l)
+	if !isUnsatList(p, left, nonNeg, splits) {
+		return false
+	}
+	let right = rest.Append(split.r)
+	isUnsatList(p, right, nonNeg, splits)
+}
+
+func differenceUnsat(p dPool, lits []int, nonNeg []string) bool {
+	let mut ids = Map[string, int]{"": 0}
+	let mut count = 1
+	let mut edges = []dEdge{}
+	for fid in lits {
+		let f = p.nodes[fid]
+		let u = match ids.Get(f.b) {
+		case option.Some{Value: id}:
+			id
+		case option.None:
+			let id = count
+			ids[f.b] = id
+			count = count + 1
+			id
+		}
+		let v = match ids.Get(f.a) {
+		case option.Some{Value: id}:
+			id
+		case option.None:
+			let id = count
+			ids[f.a] = id
+			count = count + 1
+			id
+		}
+		edges = edges.Append(dEdge{u: u, v: v, w: f.k})
+	}
+	for a in nonNeg {
+		match ids.Get(a) {
+		case option.Some{Value: id}:
+			edges = edges.Append(dEdge{u: id, v: 0, w: int64(0)})
+		case option.None:
+		}
+	}
+	let mut dist = slices.Repeat([]int64{int64(0)}, count)
+	for _ in 0..(count - 1) {
+		let mut changed = false
+		for e in edges {
+			let cand = dist[e.u] + e.w
+			if cand < dist[e.v] {
+				dist[e.v] = cand
+				changed = true
+			}
+		}
+		if !changed {
+			return false
+		}
+	}
+	for e in edges {
+		if dist[e.u]+e.w < dist[e.v] {
+			return true
+		}
+	}
+	false
+}
+
+func placeValid(p factPlace) bool { p.root >= 0 }
+
+func placeKey(p factPlace) string {
+	if p.root < 0 {
+		return ""
+	}
+	if p.fields.Len() == 0 {
+		return "\(p.root)"
+	}
+	"\(p.root)." + strings.Join(p.fields, ".")
+}
+
+func placeOverlaps(a factPlace, b factPlace) bool {
+	if a.root < 0 || b.root < 0 || a.root != b.root {
+		return false
+	}
+	let n = if a.fields.Len() < b.fields.Len() { a.fields.Len() } else { b.fields.Len() }
+	for i in 0..n {
+		if a.fields[i] != b.fields[i] {
+			return false
+		}
+	}
+	true
+}
+
+func applyPlaceSteps(c factCtx, fs mut factStores, base factPlace, fields []string) factPlace {
+	if base.root < 0 || fields.Len() == 0 {
+		return base
+	}
+	let all = base.fields.Concat(fields)
+	let (fPkg, ft, ok) = factFieldType(c, fs, base.typePkg, base.typ, fields)
+	let outT = if ok { ft } else { dense.NoID[store.TKey]() }
+	let outPkg = if ok { fPkg } else { base.typePkg }
+	factPlace{root: base.root, fields: all, typ: outT, typePkg: outPkg, text: base.text + "." + strings.Join(fields, ".")}
+}
+
+func factNumToInt64(n Num) option.Option[int64] {
+	let minMag = uint64(9223372036854775807) + uint64(1)
+	match n {
+	case At as a:
+		if a.Neg {
+			if a.Mag == minMag {
+				option.Some[int64]{Value: -9223372036854775807 - int64(1)}
+			} else if a.Mag < minMag {
+				option.Some[int64]{Value: -int64(a.Mag)}
+			} else {
+				option.None
+			}
+		} else if a.Mag <= uint64(9223372036854775807) {
+			option.Some[int64]{Value: int64(a.Mag)}
+		} else {
+			option.None
+		}
+	case _:
+		option.None
+	}
+}
+
+func linearCompareFormula(p mut dPool, op uint8, lx dLinear, ry dLinear) int {
+	let rhs = ry.k - lx.k
+	if op == syntax.Leq {
+		return dMkDiff(p, lx.atom, ry.atom, rhs)
+	}
+	if op == syntax.Lss {
+		return dMkDiff(p, lx.atom, ry.atom, rhs-int64(1))
+	}
+	if op == syntax.Geq {
+		return dMkDiff(p, ry.atom, lx.atom, -rhs)
+	}
+	if op == syntax.Gtr {
+		return dMkDiff(p, ry.atom, lx.atom, -rhs-int64(1))
+	}
+	if op == syntax.Eql {
+		let l = dMkDiff(p, lx.atom, ry.atom, rhs)
+		let r = dMkDiff(p, ry.atom, lx.atom, -rhs)
+		return dMkAnd(p, l, r)
+	}
+	if op == syntax.Neq {
+		let l = dMkDiff(p, lx.atom, ry.atom, rhs-int64(1))
+		let r = dMkDiff(p, ry.atom, lx.atom, -rhs-int64(1))
+		return dMkOr(p, l, r)
+	}
+	-1
+}
+
+func addNonNeg(nonNeg mut []string, atom string) {
+	if atom != "" && !slices.Contains(*nonNeg, atom) {
+		*nonNeg = (*nonNeg).Append(atom)
+	}
+}
+
+func addSubject(subjects mut []string, atom string) {
+	if atom == "" {
+		return
+	}
+	let subj = strings.TrimPrefix(atom, "len:")
+	if subj != "" && !slices.Contains(*subjects, subj) {
+		*subjects = (*subjects).Append(subj)
+	}
+}
+
+func singleBodyExpr(p syntax.Parsed, body dense.ID[syntax.Node]) dense.Opt[syntax.Node] {
+	let tr = p.Tree
+	if syntax.KindOf(tr, body) != syntax.KBlockStmt {
+		return dense.NoID[syntax.Node]()
+	}
+	let bs = syntax.BlockStmtOf(tr, body)
+	if syntax.Len(bs.List) != 1 {
+		return dense.NoID[syntax.Node]()
+	}
+	let st = syntax.Item(tr, bs.List, 0)
+	let sk = syntax.KindOf(tr, st)
+	if sk == syntax.KExprStmt {
+		return dense.OptOf(syntax.ExprStmtOf(tr, st).X)
+	}
+	if sk == syntax.KReturnStmt {
+		return syntax.ReturnStmtOf(tr, st).Result
+	}
+	dense.NoID[syntax.Node]()
+}
+
+func fnParamDeclPNodes(c factCtx, r fnRef) []int {
+	let pk = pkgOf(c, r.pkg)
+	let f = fnOf(c, r)
+	let p = pk.Parsed[f.File]
+	let tr = p.Tree
+	if p.Failed || syntax.KindOf(tr, f.Decl) != syntax.KFuncDecl {
+		return []int{}
+	}
+	let fd = syntax.FuncDeclOf(tr, f.Decl)
+	let mut out = []int{}
+	match dense.Unpack(fd.Recv) {
+	case option.Some{Value: rf}:
+		if syntax.KindOf(tr, rf) == syntax.KFieldList {
+			let fl = syntax.FieldListOf(tr, rf)
+			for i in 0..syntax.Len(fl.List) {
+				let fld = syntax.FieldOf(tr, syntax.Item(tr, fl.List, i))
+				if syntax.Len(fld.Names) > 0 {
+					out = out.Append(dense.Index(bind.PNodeOf(pk.Ps, f.File, syntax.Item(tr, fld.Names, 0))))
+				} else {
+					out = out.Append(-1)
+				}
+			}
+		}
+	case option.None:
+	}
+	if syntax.KindOf(tr, fd.Type) == syntax.KFuncType {
+		let ft = syntax.FuncTypeOf(tr, fd.Type)
+		if syntax.KindOf(tr, ft.Params) == syntax.KFieldList {
+			let fl = syntax.FieldListOf(tr, ft.Params)
+			for i in 0..syntax.Len(fl.List) {
+				let fld = syntax.FieldOf(tr, syntax.Item(tr, fl.List, i))
+				let cnt = syntax.Len(fld.Names)
+				if cnt == 0 {
+					out = out.Append(-1)
+				} else {
+					for ni in 0..cnt {
+						out = out.Append(dense.Index(bind.PNodeOf(pk.Ps, f.File, syntax.Item(tr, fld.Names, ni))))
+					}
+				}
+			}
+		}
+	}
+	out
+}
+
+func funcDecidableFormula(c factCtx, fs mut factStores, aliases Map[int, factPlace], pool mut dPool, r fnRef, args []factCallBinding, nonNeg mut []string, depth int) (int, bool) {
+	let (fid, _, ok) = funcDecidableFormulaPlaces(c, fs, aliases, pool, r, args, nonNeg, depth)
+	(fid, ok)
+}
+
+func funcDecidableFormulaPlaces(c factCtx, fs mut factStores, aliases Map[int, factPlace], pool mut dPool, r fnRef, args []factCallBinding, nonNeg mut []string, depth int) (int, []factPlace, bool) {
+	if !validFnRef(r) || depth > 4 {
+		return (-1, []factPlace{}, false)
+	}
+	let mut mc = c
+	mc.stores = *fs
+	if !isPureTotalFact(&mc, r, Map[string, bool]{}) {
+		return (-1, []factPlace{}, false)
+	}
+	let f = fnOf(c, r)
+	let body = match dense.Unpack(f.Body) {
+	case option.Some{Value: b}:
+		b
+	case option.None:
+		return (-1, []factPlace{}, false)
+	}
+	let pk = pkgOf(c, r.pkg)
+	let p = pk.Parsed[f.File]
+	let tail = match dense.Unpack(singleBodyExpr(p, body)) {
+	case option.Some{Value: te}:
+		te
+	case option.None:
+		return (-1, []factPlace{}, false)
+	}
+	let paramPNodes = fnParamDeclPNodes(c, r)
+	if paramPNodes.Len() != args.Len() {
+		return (-1, []factPlace{}, false)
+	}
+	let mut bindings = Map[int, factCallBinding]{}
+	for i, pid in paramPNodes {
+		if pid >= 0 {
+			bindings[pid] = args[i]
+		}
+	}
+	let mut subjects = []string{}
+	let mut atomPlaces = Map[string, factPlace]{}
+	let (fid, ok) = unfoldExprFormula(c, fs, aliases, pool, r.pkg, f.File, tail, bindings, nonNeg, &subjects, &atomPlaces, depth)
+	if !ok || subjects.Len() > 2 {
+		return (-1, []factPlace{}, false)
+	}
+	let mut usedAtoms = []string{}
+	dCollectAtoms(*pool, fid, &usedAtoms)
+	let mut outPlaces = []factPlace{}
+	let mut seenKeys = []string{}
+	for a in usedAtoms {
+		let subj = strings.TrimPrefix(a, "len:")
+		match atomPlaces.Get(subj) {
+		case option.Some{Value: fp}:
+			if placeValid(fp) {
+				let k = placeKey(fp)
+				if !slices.Contains(seenKeys, k) {
+					seenKeys = seenKeys.Append(k)
+					outPlaces = outPlaces.Append(fp)
+				}
+			}
+		case option.None:
+		}
+	}
+	(fid, outPlaces, true)
+}
+
+func resolveSelfPlace(c factCtx, fs mut factStores, pkg int, file int, x dense.ID[syntax.Node], bindings Map[int, factCallBinding]) (factPlace, bool) {
+	let pk = pkgOf(c, pkg)
+	let p = pk.Parsed[file]
+	let tr = p.Tree
+	let mut cur = factUnparen(tr, x)
+	if syntax.KindOf(tr, cur) == syntax.KUnaryExpr && syntax.TokKind(p, syntax.UnaryExprOf(tr, cur).Op) == syntax.And {
+		cur = factUnparen(tr, syntax.UnaryExprOf(tr, cur).X)
+	}
+	if syntax.KindOf(tr, cur) == syntax.KStarExpr {
+		cur = factUnparen(tr, syntax.StarExprOf(tr, cur).X)
+	}
+	let mut revFields = []string{}
+	for syntax.KindOf(tr, cur) == syntax.KSelectorExpr {
+		let sel = syntax.SelectorExprOf(tr, cur)
+		revFields = revFields.Append(types.NameText(p, sel.Sel))
+		cur = factUnparen(tr, sel.X)
+		if syntax.KindOf(tr, cur) == syntax.KStarExpr {
+			cur = factUnparen(tr, syntax.StarExprOf(tr, cur).X)
+		}
+	}
+	if syntax.KindOf(tr, cur) != syntax.KIdent {
+		return (zeroPlace(), false)
+	}
+	match bind.ResolutionOf(pk.U, pk.Ps, bind.PNodeOf(pk.Ps, file, cur)) {
+	case bind.Declared as d:
+		match bindings.Get(dense.Index(d.At)) {
+		case option.Some{Value: b}:
+			if !b.hasPlace {
+				return (zeroPlace(), false)
+			}
+			let fields = reverseStrings(revFields)
+			return (applyPlaceSteps(c, fs, b.place, fields), true)
+		case option.None:
+			return (zeroPlace(), false)
+		}
+	case _:
+		(zeroPlace(), false)
+	}
+}
+
+func isLenMethodCall(p syntax.Parsed, x dense.ID[syntax.Node]) (dense.ID[syntax.Node], bool) {
+	let tr = p.Tree
+	if syntax.KindOf(tr, x) != syntax.KCallExpr {
+		return (x, false)
+	}
+	let ce = syntax.CallExprOf(tr, x)
+	let fun = factUnparen(tr, ce.Fun)
+	if syntax.KindOf(tr, fun) == syntax.KIdent && types.NameText(p, fun) == "len" && syntax.Len(ce.Args) == 1 {
+		return (syntax.Item(tr, ce.Args, 0), true)
+	}
+	if syntax.KindOf(tr, fun) == syntax.KSelectorExpr && syntax.Len(ce.Args) == 0 {
+		let sel = syntax.SelectorExprOf(tr, fun)
+		if types.NameText(p, sel.Sel) == "Len" {
+			return (sel.X, true)
+		}
+	}
+	(x, false)
+}
+
+func unfoldExprFormula(c factCtx, fs mut factStores, aliases Map[int, factPlace], pool mut dPool, pkg int, file int, x dense.ID[syntax.Node], bindings Map[int, factCallBinding], nonNeg mut []string, subjects mut []string, atomPlaces mut Map[string, factPlace], depth int) (int, bool) {
+	let pk = pkgOf(c, pkg)
+	let p = pk.Parsed[file]
+	let tr = p.Tree
+	let e = factUnparen(tr, x)
+	let kd = syntax.KindOf(tr, e)
+	if kd == syntax.KIdent {
+		let name = types.NameText(p, e)
+		if name == "true" {
+			return (dMkTrue(pool), true)
+		}
+		if name == "false" {
+			return (dMkFalse(pool), true)
+		}
+		let lin = unfoldLinear(c, fs, aliases, pkg, file, e, bindings, nonNeg, subjects, atomPlaces)
+		if lin.ok {
+			let l = dMkDiff(pool, lin.atom, "", int64(1)-lin.k)
+			let r = dMkDiff(pool, "", lin.atom, lin.k-int64(1))
+			return (dMkAnd(pool, l, r), true)
+		}
+		return (-1, false)
+	}
+	if kd == syntax.KSelectorExpr {
+		let lin = unfoldLinear(c, fs, aliases, pkg, file, e, bindings, nonNeg, subjects, atomPlaces)
+		if lin.ok {
+			let (pl, ok) = resolveSelfPlace(c, fs, pkg, file, e, bindings)
+			if ok {
+				match dense.Unpack(pl.typ) {
+				case option.Some{Value: pt}:
+					if factIsBoolType(storeIn(*fs, pl.typePkg), pt) {
+						let l = dMkDiff(pool, lin.atom, "", int64(1)-lin.k)
+						let r = dMkDiff(pool, "", lin.atom, lin.k-int64(1))
+						return (dMkAnd(pool, l, r), true)
+					}
+				case option.None:
+				}
+			}
+		}
+		return (-1, false)
+	}
+	if kd == syntax.KUnaryExpr {
+		let un = syntax.UnaryExprOf(tr, e)
+		if syntax.TokKind(p, un.Op) == syntax.Not {
+			let (inner, ok) = unfoldExprFormula(c, fs, aliases, pool, pkg, file, un.X, bindings, nonNeg, subjects, atomPlaces, depth)
+			if !ok {
+				return (-1, false)
+			}
+			return (dMkNot(pool, inner), true)
+		}
+		return (-1, false)
+	}
+	if kd == syntax.KBinaryExpr {
+		let be = syntax.BinaryExprOf(tr, e)
+		let op = syntax.TokKind(p, be.Op)
+		if op == syntax.Land {
+			let (l, ok1) = unfoldExprFormula(c, fs, aliases, pool, pkg, file, be.X, bindings, nonNeg, subjects, atomPlaces, depth)
+			let (r, ok2) = unfoldExprFormula(c, fs, aliases, pool, pkg, file, be.Y, bindings, nonNeg, subjects, atomPlaces, depth)
+			if ok1 && ok2 {
+				return (dMkAnd(pool, l, r), true)
+			}
+			return (-1, false)
+		}
+		if op == syntax.Lor {
+			let (l, ok1) = unfoldExprFormula(c, fs, aliases, pool, pkg, file, be.X, bindings, nonNeg, subjects, atomPlaces, depth)
+			let (r, ok2) = unfoldExprFormula(c, fs, aliases, pool, pkg, file, be.Y, bindings, nonNeg, subjects, atomPlaces, depth)
+			if ok1 && ok2 {
+				return (dMkOr(pool, l, r), true)
+			}
+			return (-1, false)
+		}
+		if op == syntax.Lss || op == syntax.Leq || op == syntax.Gtr || op == syntax.Geq || op == syntax.Eql || op == syntax.Neq {
+			let lx = unfoldLinear(c, fs, aliases, pkg, file, be.X, bindings, nonNeg, subjects, atomPlaces)
+			let ry = unfoldLinear(c, fs, aliases, pkg, file, be.Y, bindings, nonNeg, subjects, atomPlaces)
+			if !lx.ok || !ry.ok {
+				return (-1, false)
+			}
+			return (linearCompareFormula(pool, op, lx, ry), true)
+		}
+	}
+	if kd == syntax.KCallExpr && depth < 4 {
+		let calleeRef = callFnRefInPkg(c, pkg, file, e)
+		if validFnRef(calleeRef) {
+			let ce = syntax.CallExprOf(tr, e)
+			let mut cArgs = []factCallBinding{}
+			for ai in 0..syntax.Len(ce.Args) {
+				let aNode = syntax.Item(tr, ce.Args, ai)
+				let (sp, pok) = resolveSelfPlace(c, fs, pkg, file, aNode, bindings)
+				if pok {
+					cArgs = cArgs.Append(factCallBinding{..zeroCallBinding(), hasPlace: true, place: sp, typ: sp.typ, typePkg: sp.typePkg})
+				} else {
+					let (eb, eok) = resolveSelfBoundExpr(c, pkg, file, aNode, bindings)
+					if !eok {
+						return (-1, false)
+					}
+					cArgs = cArgs.Append(eb)
+				}
+			}
+			let (fid, fPlaces, ok) = funcDecidableFormulaPlaces(c, fs, aliases, pool, calleeRef, cArgs, nonNeg, depth+1)
+			if !ok {
+				return (-1, false)
+			}
+			for fp in fPlaces {
+				if placeValid(fp) {
+					(*atomPlaces)[placeKey(fp)] = fp
+				}
+			}
+			let mut fa = []string{}
+			dCollectAtoms(*pool, fid, &fa)
+			for a in fa {
+				addSubject(subjects, a)
+			}
+			return (fid, true)
+		}
+	}
+	(-1, false)
+}
+
+func resolveSelfBoundExpr(c factCtx, pkg int, file int, x dense.ID[syntax.Node], bindings Map[int, factCallBinding]) (factCallBinding, bool) {
+	let pk = pkgOf(c, pkg)
+	let p = pk.Parsed[file]
+	let e = factUnparen(p.Tree, x)
+	if syntax.KindOf(p.Tree, e) == syntax.KIdent {
+		match bind.ResolutionOf(pk.U, pk.Ps, bind.PNodeOf(pk.Ps, file, e)) {
+		case bind.Declared as d:
+			match bindings.Get(dense.Index(d.At)) {
+			case option.Some{Value: b}:
+				return (b, true)
+			case option.None:
+			}
+		case _:
+		}
+	}
+	(zeroCallBinding(), false)
+}
+
+func unfoldLinear(c factCtx, fs mut factStores, aliases Map[int, factPlace], pkg int, file int, x dense.ID[syntax.Node], bindings Map[int, factCallBinding], nonNeg mut []string, subjects mut []string, atomPlaces mut Map[string, factPlace]) dLinear {
+	let pk = pkgOf(c, pkg)
+	let p = pk.Parsed[file]
+	let tr = p.Tree
+	let e = factUnparen(tr, x)
+	let kd = syntax.KindOf(tr, e)
+	if kd == syntax.KBasicLit {
+		let bl = syntax.BasicLitOf(tr, e)
+		let tk = syntax.TokKind(p, bl.Tok)
+		let txt = syntax.TokText(p, bl.Tok)
+		if tk == syntax.Int {
+			match ParseInt(txt) {
+			case option.Some{Value: num}:
+				match factNumToInt64(num) {
+				case option.Some{Value: iv}:
+					return dLinear{ok: true, atom: "", k: iv}
+				case option.None:
+				}
+			case option.None:
+			}
+		} else if tk == syntax.String {
+			return dLinear{ok: true, atom: "str:" + txt, k: int64(0)}
+		}
+	}
+	if kd == syntax.KUnaryExpr {
+		let un = syntax.UnaryExprOf(tr, e)
+		let op = syntax.TokKind(p, un.Op)
+		if op == syntax.Add {
+			return unfoldLinear(c, fs, aliases, pkg, file, un.X, bindings, nonNeg, subjects, atomPlaces)
+		}
+		if op == syntax.Sub {
+			let inner = unfoldLinear(c, fs, aliases, pkg, file, un.X, bindings, nonNeg, subjects, atomPlaces)
+			if inner.ok && inner.atom == "" {
+				return dLinear{ok: true, atom: "", k: -inner.k}
+			}
+			return badLinear()
+		}
+	}
+	if kd == syntax.KBinaryExpr {
+		let be = syntax.BinaryExprOf(tr, e)
+		let op = syntax.TokKind(p, be.Op)
+		if op == syntax.Add || op == syntax.Sub {
+			let lx = unfoldLinear(c, fs, aliases, pkg, file, be.X, bindings, nonNeg, subjects, atomPlaces)
+			let ry = unfoldLinear(c, fs, aliases, pkg, file, be.Y, bindings, nonNeg, subjects, atomPlaces)
+			if !lx.ok || !ry.ok {
+				return badLinear()
+			}
+			if op == syntax.Add {
+				if lx.atom == "" {
+					return dLinear{ok: true, atom: ry.atom, k: lx.k + ry.k}
+				}
+				if ry.atom == "" {
+					return dLinear{ok: true, atom: lx.atom, k: lx.k + ry.k}
+				}
+				return badLinear()
+			}
+			if ry.atom == "" {
+				return dLinear{ok: true, atom: lx.atom, k: lx.k - ry.k}
+			}
+			return badLinear()
+		}
+	}
+	let (lenArg, isLen) = isLenMethodCall(p, e)
+	if isLen {
+		let (sp, pok) = resolveSelfPlace(c, fs, pkg, file, lenArg, bindings)
+		if pok {
+			let k = placeKey(sp)
+			let atom = "len:" + k
+			(*atomPlaces)[k] = sp
+			addNonNeg(nonNeg, atom)
+			addSubject(subjects, atom)
+			return dLinear{ok: true, atom: atom, k: int64(0)}
+		}
+		let (eb, eok) = resolveSelfBoundExpr(c, pkg, file, lenArg, bindings)
+		if eok && eb.hasExpr {
+			match dense.Unpack(eb.exprNode) {
+			case option.Some{Value: en}:
+				let cl = callerExprLenLinear(c, fs, aliases, eb.exprFile, en, nonNeg)
+				if cl.ok {
+					addSubject(subjects, cl.atom)
+					let (cpl, cpok) = callerPlaceOf(c, fs, aliases, eb.exprFile, en)
+					if cpok {
+						(*atomPlaces)[placeKey(cpl)] = cpl
+					}
+				}
+				return cl
+			case option.None:
+			}
+		}
+		return badLinear()
+	}
+	let (sp, pok) = resolveSelfPlace(c, fs, pkg, file, e, bindings)
+	if pok {
+		let k = placeKey(sp)
+		(*atomPlaces)[k] = sp
+		addSubject(subjects, k)
+		match dense.Unpack(sp.typ) {
+		case option.Some{Value: spt}:
+			if factIsUnsignedType(storeIn(*fs, sp.typePkg), spt) {
+				addNonNeg(nonNeg, k)
+			}
+		case option.None:
+		}
+		return dLinear{ok: true, atom: k, k: int64(0)}
+	}
+	let (eb, eok) = resolveSelfBoundExpr(c, pkg, file, e, bindings)
+	if eok && eb.hasExpr {
+		match dense.Unpack(eb.exprNode) {
+		case option.Some{Value: en}:
+			let cl = callerExprLinear(c, fs, aliases, eb.exprFile, en, nonNeg)
+			if cl.ok && cl.atom != "" {
+				addSubject(subjects, cl.atom)
+				for ep in placesInExpr(c, fs, aliases, eb.exprFile, en) {
+					(*atomPlaces)[placeKey(ep)] = ep
+				}
+			}
+			return cl
+		case option.None:
+		}
+	}
+	badLinear()
+}
+
+func callerExprLenLinear(c factCtx, fs mut factStores, aliases Map[int, factPlace], file int, arg dense.ID[syntax.Node], nonNeg mut []string) dLinear {
+	let (pl, ok) = callerPlaceOf(c, fs, aliases, file, arg)
+	if ok {
+		let atom = "len:" + placeKey(pl)
+		addNonNeg(nonNeg, atom)
+		return dLinear{ok: true, atom: atom, k: int64(0)}
+	}
+	let p = c.k.Parsed[file]
+	let u = factUnparen(p.Tree, arg)
+	if syntax.KindOf(p.Tree, u) == syntax.KBasicLit {
+		let bl = syntax.BasicLitOf(p.Tree, u)
+		if syntax.TokKind(p, bl.Tok) == syntax.String {
+			let txt = syntax.TokText(p, bl.Tok)
+			if txt.Len() >= 2 {
+				return dLinear{ok: true, atom: "", k: int64(txt.Len() - 2)}
+			}
+		}
+	}
+	badLinear()
+}
+
+func callerExprLinear(c factCtx, fs mut factStores, aliases Map[int, factPlace], file int, x dense.ID[syntax.Node], nonNeg mut []string) dLinear {
+	let p = c.k.Parsed[file]
+	let tr = p.Tree
+	let e = factUnparen(tr, x)
+	let kd = syntax.KindOf(tr, e)
+	if kd == syntax.KBasicLit {
+		let bl = syntax.BasicLitOf(tr, e)
+		let tk = syntax.TokKind(p, bl.Tok)
+		let txt = syntax.TokText(p, bl.Tok)
+		if tk == syntax.Int {
+			match ParseInt(txt) {
+			case option.Some{Value: num}:
+				match factNumToInt64(num) {
+				case option.Some{Value: iv}:
+					return dLinear{ok: true, atom: "", k: iv}
+				case option.None:
+				}
+			case option.None:
+			}
+		} else if tk == syntax.String {
+			return dLinear{ok: true, atom: "str:" + txt, k: int64(0)}
+		}
+	}
+	if kd == syntax.KIdent {
+		let name = types.NameText(p, e)
+		if name == "true" {
+			return dLinear{ok: true, atom: "", k: int64(1)}
+		}
+		if name == "false" {
+			return dLinear{ok: true, atom: "", k: int64(0)}
+		}
+	}
+	if kd == syntax.KUnaryExpr {
+		let un = syntax.UnaryExprOf(tr, e)
+		let op = syntax.TokKind(p, un.Op)
+		if op == syntax.Add {
+			return callerExprLinear(c, fs, aliases, file, un.X, nonNeg)
+		}
+		if op == syntax.Sub {
+			let inner = callerExprLinear(c, fs, aliases, file, un.X, nonNeg)
+			if inner.ok && inner.atom == "" {
+				return dLinear{ok: true, atom: "", k: -inner.k}
+			}
+			return badLinear()
+		}
+	}
+	if kd == syntax.KBinaryExpr {
+		let be = syntax.BinaryExprOf(tr, e)
+		let op = syntax.TokKind(p, be.Op)
+		if op == syntax.Add || op == syntax.Sub {
+			let lx = callerExprLinear(c, fs, aliases, file, be.X, nonNeg)
+			let ry = callerExprLinear(c, fs, aliases, file, be.Y, nonNeg)
+			if !lx.ok || !ry.ok {
+				return badLinear()
+			}
+			if op == syntax.Add {
+				if lx.atom == "" {
+					return dLinear{ok: true, atom: ry.atom, k: lx.k + ry.k}
+				}
+				if ry.atom == "" {
+					return dLinear{ok: true, atom: lx.atom, k: lx.k + ry.k}
+				}
+				return badLinear()
+			}
+			if ry.atom == "" {
+				return dLinear{ok: true, atom: lx.atom, k: lx.k - ry.k}
+			}
+			return badLinear()
+		}
+	}
+	let (lenArg, isLen) = isLenMethodCall(p, e)
+	if isLen {
+		return callerExprLenLinear(c, fs, aliases, file, lenArg, nonNeg)
+	}
+	let (pl, ok) = callerPlaceOf(c, fs, aliases, file, e)
+	if ok {
+		let k = placeKey(pl)
+		match dense.Unpack(pl.typ) {
+		case option.Some{Value: pt}:
+			if factIsUnsignedType(storeIn(*fs, pl.typePkg), pt) {
+				addNonNeg(nonNeg, k)
+			}
+		case option.None:
+		}
+		return dLinear{ok: true, atom: k, k: int64(0)}
+	}
+	badLinear()
+}
+
+func callerPlaceOf(c factCtx, fs mut factStores, aliases Map[int, factPlace], file int, x dense.ID[syntax.Node]) (factPlace, bool) {
+	let (raw, ok) = callerRawPlaceOf(c, fs, file, x)
+	if !ok {
+		return (raw, false)
+	}
+	(canonicalPlace(c, aliases, raw), true)
+}
+
+func callerRawPlaceOf(c factCtx, fs mut factStores, file int, x dense.ID[syntax.Node]) (factPlace, bool) {
+	let p = c.k.Parsed[file]
+	let tr = p.Tree
+	let mut cur = factUnparen(tr, x)
+	if syntax.KindOf(tr, cur) == syntax.KUnaryExpr && syntax.TokKind(p, syntax.UnaryExprOf(tr, cur).Op) == syntax.And {
+		cur = factUnparen(tr, syntax.UnaryExprOf(tr, cur).X)
+	}
+	if syntax.KindOf(tr, cur) == syntax.KStarExpr {
+		cur = factUnparen(tr, syntax.StarExprOf(tr, cur).X)
+	}
+	let mut revFields = []string{}
+	for syntax.KindOf(tr, cur) == syntax.KSelectorExpr {
+		let sel = syntax.SelectorExprOf(tr, cur)
+		revFields = revFields.Append(types.NameText(p, sel.Sel))
+		cur = factUnparen(tr, sel.X)
+		if syntax.KindOf(tr, cur) == syntax.KStarExpr {
+			cur = factUnparen(tr, syntax.StarExprOf(tr, cur).X)
+		}
+	}
+	if syntax.KindOf(tr, cur) != syntax.KIdent {
+		return (zeroPlace(), false)
+	}
+	let rootName = types.NameText(p, cur)
+	match bind.ResolutionOf(c.k.U, c.k.Ps, bind.PNodeOf(c.k.Ps, file, cur)) {
+	case bind.Declared as d:
+		let rootId = dense.Index(d.At)
+		let def = bind.DefOf(c.k.U, d.At)
+		match def {
+		case bind.Local:
+		case _:
+			return (zeroPlace(), false)
+		}
+		let fields = reverseStrings(revFields)
+		let baseType = dense.Of(c.types, bind.PNodeOf(c.k.Ps, file, cur))
+		let mut resPkg = -1
+		let mut resTyp = baseType
+		if fields.Len() > 0 {
+			let (fpkg, ft, fok) = factFieldType(c, fs, -1, baseType, fields)
+			if fok {
+				resPkg = fpkg
+				resTyp = ft
+			}
+		} else {
+			let xt = dense.Of(c.types, bind.PNodeOf(c.k.Ps, file, x))
+			if isSomeTKey(xt) {
+				resTyp = xt
+			}
+		}
+		let txt = if fields.Len() == 0 { rootName } else { rootName + "." + strings.Join(fields, ".") }
+		(factPlace{root: rootId, fields: fields, typ: resTyp, typePkg: resPkg, text: txt}, true)
+	case _:
+		(zeroPlace(), false)
+	}
+}
+
+func canonicalPlace(c factCtx, aliases Map[int, factPlace], p factPlace) factPlace {
+	let mut cur = p
+	let mut seen = []int{}
+	for cur.root >= 0 && !slices.Contains(seen, cur.root) {
+		match aliases.Get(cur.root) {
+		case option.Some{Value: base}:
+			seen = seen.Append(cur.root)
+			let combined = base.fields.Concat(cur.fields)
+			cur = factPlace{root: base.root, fields: combined, typ: cur.typ, typePkg: cur.typePkg, text: cur.text}
+		case option.None:
+			break
+		}
+	}
+	cur
+}
+
+func callerWhenFormula(c factCtx, fs mut factStores, aliases Map[int, factPlace], pool mut dPool, whenPkg int, whenFile int, whenNode dense.ID[syntax.Node], paramNames []string, callArgs []factCallBinding, freeMap Map[string, factPlace], nonNeg mut []string) (int, bool) {
+	let mut byName = Map[string, factCallBinding]{}
+	for i, pn in paramNames {
+		if pn != "" && i < callArgs.Len() {
+			byName[pn] = callArgs[i]
+		}
+	}
+	for kName in freeMapKeyList(freeMap) {
+		match freeMap.Get(kName) {
+		case option.Some{Value: fp}:
+			byName[kName] = factCallBinding{..zeroCallBinding(), hasPlace: true, place: fp, typ: fp.typ, typePkg: fp.typePkg}
+		case option.None:
+		}
+	}
+	whenExprFormula(c, fs, aliases, pool, whenPkg, whenFile, whenNode, byName, nonNeg)
+}
+
+func freeMapKeyList(m Map[string, factPlace]) []string {
+	[]string{}
+}
+
+func callerWhenFormulaOrdered(c factCtx, fs mut factStores, aliases Map[int, factPlace], pool mut dPool, whenPkg int, whenFile int, whenNode dense.ID[syntax.Node], paramNames []string, callArgs []factCallBinding, freeOrder []string, freeMap Map[string, factPlace], nonNeg mut []string) (int, bool) {
+	let mut byName = Map[string, factCallBinding]{}
+	for i, pn in paramNames {
+		if pn != "" && i < callArgs.Len() {
+			byName[pn] = callArgs[i]
+		}
+	}
+	for kName in freeOrder {
+		match freeMap.Get(kName) {
+		case option.Some{Value: fp}:
+			byName[kName] = factCallBinding{..zeroCallBinding(), hasPlace: true, place: fp, typ: fp.typ, typePkg: fp.typePkg}
+		case option.None:
+		}
+	}
+	whenExprFormula(c, fs, aliases, pool, whenPkg, whenFile, whenNode, byName, nonNeg)
+}
+
+func whenExprFormula(c factCtx, fs mut factStores, aliases Map[int, factPlace], pool mut dPool, pkg int, file int, x dense.ID[syntax.Node], byName Map[string, factCallBinding], nonNeg mut []string) (int, bool) {
+	let p = pkgOf(c, pkg).Parsed[file]
+	let tr = p.Tree
+	let e = factUnparen(tr, x)
+	let kd = syntax.KindOf(tr, e)
+	if kd == syntax.KIdent {
+		let name = types.NameText(p, e)
+		if name == "true" {
+			return (dMkTrue(pool), true)
+		}
+		if name == "false" {
+			return (dMkFalse(pool), true)
+		}
+	}
+	if kd == syntax.KUnaryExpr {
+		let un = syntax.UnaryExprOf(tr, e)
+		if syntax.TokKind(p, un.Op) == syntax.Not {
+			let (inner, ok) = whenExprFormula(c, fs, aliases, pool, pkg, file, un.X, byName, nonNeg)
+			if !ok {
+				return (-1, false)
+			}
+			return (dMkNot(pool, inner), true)
+		}
+	}
+	if kd == syntax.KBinaryExpr {
+		let be = syntax.BinaryExprOf(tr, e)
+		let op = syntax.TokKind(p, be.Op)
+		if op == syntax.Land {
+			let (l, ok1) = whenExprFormula(c, fs, aliases, pool, pkg, file, be.X, byName, nonNeg)
+			let (r, ok2) = whenExprFormula(c, fs, aliases, pool, pkg, file, be.Y, byName, nonNeg)
+			if ok1 && ok2 {
+				return (dMkAnd(pool, l, r), true)
+			}
+			return (-1, false)
+		}
+		if op == syntax.Lor {
+			let (l, ok1) = whenExprFormula(c, fs, aliases, pool, pkg, file, be.X, byName, nonNeg)
+			let (r, ok2) = whenExprFormula(c, fs, aliases, pool, pkg, file, be.Y, byName, nonNeg)
+			if ok1 && ok2 {
+				return (dMkOr(pool, l, r), true)
+			}
+			return (-1, false)
+		}
+		if op == syntax.Lss || op == syntax.Leq || op == syntax.Gtr || op == syntax.Geq || op == syntax.Eql || op == syntax.Neq {
+			let lx = whenExprLinear(c, fs, aliases, pkg, file, be.X, byName, nonNeg)
+			let ry = whenExprLinear(c, fs, aliases, pkg, file, be.Y, byName, nonNeg)
+			if lx.ok && ry.ok {
+				return (linearCompareFormula(pool, op, lx, ry), true)
+			}
+		}
+	}
+	(-1, false)
+}
+
+func whenExprLinear(c factCtx, fs mut factStores, aliases Map[int, factPlace], pkg int, file int, x dense.ID[syntax.Node], byName Map[string, factCallBinding], nonNeg mut []string) dLinear {
+	let p = pkgOf(c, pkg).Parsed[file]
+	let tr = p.Tree
+	let e = factUnparen(tr, x)
+	let kd = syntax.KindOf(tr, e)
+	if kd == syntax.KBasicLit {
+		let bl = syntax.BasicLitOf(tr, e)
+		let tk = syntax.TokKind(p, bl.Tok)
+		let txt = syntax.TokText(p, bl.Tok)
+		if tk == syntax.Int {
+			match ParseInt(txt) {
+			case option.Some{Value: num}:
+				match factNumToInt64(num) {
+				case option.Some{Value: iv}:
+					return dLinear{ok: true, atom: "", k: iv}
+				case option.None:
+				}
+			case option.None:
+			}
+		} else if tk == syntax.String {
+			return dLinear{ok: true, atom: "str:" + txt, k: int64(0)}
+		}
+	}
+	if kd == syntax.KIdent {
+		let name = types.NameText(p, e)
+		if name == "true" {
+			return dLinear{ok: true, atom: "", k: int64(1)}
+		}
+		if name == "false" {
+			return dLinear{ok: true, atom: "", k: int64(0)}
+		}
+	}
+	if kd == syntax.KUnaryExpr {
+		let un = syntax.UnaryExprOf(tr, e)
+		let op = syntax.TokKind(p, un.Op)
+		if op == syntax.Add {
+			return whenExprLinear(c, fs, aliases, pkg, file, un.X, byName, nonNeg)
+		}
+		if op == syntax.Sub {
+			let inner = whenExprLinear(c, fs, aliases, pkg, file, un.X, byName, nonNeg)
+			if inner.ok && inner.atom == "" {
+				return dLinear{ok: true, atom: "", k: -inner.k}
+			}
+			return badLinear()
+		}
+	}
+	if kd == syntax.KBinaryExpr {
+		let be = syntax.BinaryExprOf(tr, e)
+		let op = syntax.TokKind(p, be.Op)
+		if op == syntax.Add || op == syntax.Sub {
+			let lx = whenExprLinear(c, fs, aliases, pkg, file, be.X, byName, nonNeg)
+			let ry = whenExprLinear(c, fs, aliases, pkg, file, be.Y, byName, nonNeg)
+			if lx.ok && ry.ok {
+				if op == syntax.Add {
+					if lx.atom == "" {
+						return dLinear{ok: true, atom: ry.atom, k: lx.k + ry.k}
+					}
+					if ry.atom == "" {
+						return dLinear{ok: true, atom: lx.atom, k: lx.k + ry.k}
+					}
+				} else if ry.atom == "" {
+					return dLinear{ok: true, atom: lx.atom, k: lx.k - ry.k}
+				}
+			}
+		}
+		return badLinear()
+	}
+	let (lenArg, isLen) = isLenMethodCall(p, e)
+	if isLen {
+		let (sub, ok) = whenPlace(c, fs, pkg, file, lenArg, byName)
+		if ok && sub.hasPlace {
+			let atom = "len:" + placeKey(sub.place)
+			addNonNeg(nonNeg, atom)
+			return dLinear{ok: true, atom: atom, k: int64(0)}
+		}
+		if ok && sub.hasExpr {
+			match dense.Unpack(sub.exprNode) {
+			case option.Some{Value: en}:
+				return callerExprLenLinear(c, fs, aliases, sub.exprFile, en, nonNeg)
+			case option.None:
+			}
+		}
+		return badLinear()
+	}
+	let (sub, ok) = whenPlace(c, fs, pkg, file, e, byName)
+	if !ok {
+		return badLinear()
+	}
+	if sub.hasPlace {
+		let k = placeKey(sub.place)
+		match dense.Unpack(sub.place.typ) {
+		case option.Some{Value: pt}:
+			if factIsUnsignedType(storeIn(*fs, sub.place.typePkg), pt) {
+				addNonNeg(nonNeg, k)
+			}
+		case option.None:
+		}
+		return dLinear{ok: true, atom: k, k: int64(0)}
+	}
+	if sub.hasExpr {
+		match dense.Unpack(sub.exprNode) {
+		case option.Some{Value: en}:
+			return callerExprLinear(c, fs, aliases, sub.exprFile, en, nonNeg)
+		case option.None:
+		}
+	}
+	badLinear()
+}
+
+func whenPlace(c factCtx, fs mut factStores, pkg int, file int, x dense.ID[syntax.Node], byName Map[string, factCallBinding]) (factCallBinding, bool) {
+	let p = pkgOf(c, pkg).Parsed[file]
+	let tr = p.Tree
+	let mut cur = factUnparen(tr, x)
+	let mut revFields = []string{}
+	for syntax.KindOf(tr, cur) == syntax.KSelectorExpr {
+		let sel = syntax.SelectorExprOf(tr, cur)
+		revFields = revFields.Append(types.NameText(p, sel.Sel))
+		cur = factUnparen(tr, sel.X)
+	}
+	if syntax.KindOf(tr, cur) == syntax.KStarExpr {
+		cur = factUnparen(tr, syntax.StarExprOf(tr, cur).X)
+	}
+	if syntax.KindOf(tr, cur) != syntax.KIdent {
+		return (zeroCallBinding(), false)
+	}
+	let name = types.NameText(p, cur)
+	match byName.Get(name) {
+	case option.Some{Value: b}:
+		let fields = reverseStrings(revFields)
+		if fields.Len() == 0 {
+			return (b, true)
+		}
+		if !b.hasPlace {
+			return (zeroCallBinding(), false)
+		}
+		let ap = applyPlaceSteps(c, fs, b.place, fields)
+		(factCallBinding{..zeroCallBinding(), hasPlace: true, place: ap, typ: ap.typ, typePkg: ap.typePkg}, true)
+	case option.None:
+		(zeroCallBinding(), false)
+	}
+}

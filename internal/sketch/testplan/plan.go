@@ -266,6 +266,21 @@ func Law(l *check.Law, bd []check.LawProvider) Plan {
 		}
 		return out
 	}
+	if l.FactPlan != nil && (l.FactPlan.Kind == check.FactLawRecord || len(l.FactPlan.ArgBuild) > 0) {
+		listed := l.FactPlan.Kind == check.FactLawRecord &&
+			len(l.FactPlan.ArgBuild) == 1 &&
+			len(l.FactPlan.ArgBuild[0].Ctors) == 1 &&
+			len(l.FactPlan.ArgBuild[0].Ctors[0].Sig.Params) == 0 &&
+			len(l.FactPlan.Boundaries) == 0
+		if listed && l.Unrun == "" {
+			return Plan{Count: 1, Listed: true}
+		}
+		p := Plan{Count: Cases, Listed: false}
+		if l.Unrun != "" {
+			p.Reason = l.Unrun
+		}
+		return p
+	}
 	bound := map[int]*check.LawProvider{}
 	var ins []Input
 	for k, slot := range l.Slots {

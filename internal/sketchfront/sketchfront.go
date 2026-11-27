@@ -600,7 +600,16 @@ func lowerWithLedger(a Analysis, unit lower.Unit, req BuildRequest, split bool) 
 	if err != nil {
 		return nil, nil, err
 	}
-	if !lower.HasRewriteLaws(unit) {
+	hasRw := lower.HasRewriteLaws(unit)
+	hasFact := lower.HasFactLaws(unit)
+	if !hasRw && !hasFact {
+		return nil, nil, nil
+	}
+	ev.CheckFactLaws(unit)
+	if !hasRw {
+		if refused := ev.Refusals(); len(refused) > 0 {
+			return nil, nil, &LedgerError{Lines: refused, Refuted: true}
+		}
 		return nil, nil, nil
 	}
 	unit.Rewrite = ev

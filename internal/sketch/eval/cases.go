@@ -188,6 +188,9 @@ func admits(law *check.Law) bool {
 }
 
 func (in *interp) runLawTarget(law *check.Law, tg lawTarget, res Result) (out Result) {
+	if law.FactPlan != nil {
+		return in.runFactLaw(law, res)
+	}
 	defer func() {
 		if out.Status == Refuted {
 			site := in.site(law.Pkg, law.Decl, law.Decl.Pos())

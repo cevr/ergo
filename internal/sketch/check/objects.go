@@ -46,6 +46,8 @@ type TypeName struct {
 	provides []*Builder
 	// Refine is the refinement of a refined defined type (refine.go), or nil.
 	Refine *Refinement
+	// WhereFact is the checked record invariant `where P(it)` (facts_check.go), or nil.
+	WhereFact *RecordWhereFact
 	// goType marks a declaration with Go's representation and method ABI,
 	// as read from a binding. A runtime-backed Ergo type still has Ergo's
 	// operation ABI.

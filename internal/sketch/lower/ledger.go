@@ -437,6 +437,156 @@ func targetDigest(m *Digests, pkg *check.Package, law *check.Law, binding []chec
 	return d, d.sum(pkg, slots)
 }
 
+func (d *digester) factLaw(law *check.Law) {
+	if law == nil || law.FactPlan == nil {
+		return
+	}
+	p := law.FactPlan
+	d.decls["fact law "+d.names.Of(law.Pkg)+"."+law.Name] = true
+	if p.Fn != nil {
+		d.fn(p.Fn)
+	}
+	if p.Spec.Fn != nil {
+		d.fn(p.Spec.Fn)
+	}
+	if p.Spec.WhenFn != nil {
+		d.fn(p.Spec.WhenFn)
+	}
+	for _, g := range p.Givens {
+		if g.Fn != nil {
+			d.fn(g.Fn)
+		}
+	}
+	if p.Record != nil {
+		d.typ(p.Record)
+	}
+	if p.Where.Fn != nil {
+		d.fn(p.Where.Fn)
+	}
+	for _, ab := range p.ArgBuild {
+		if ab.Record != nil {
+			d.typ(ab.Record)
+		}
+		for _, ct := range ab.Ctors {
+			d.fn(ct)
+		}
+		for _, bd := range ab.Boundaries {
+			d.fn(bd)
+		}
+	}
+}
+
+// FactLawDigest is the digest of every declaration reached by a derived fact or
+// invariant law.
+func FactLawDigest(names LedgerNames, law *check.Law, keys ForeignKeys) (digest, with, build string) {
+	d := newDigester()
+	d.names = names
+	d.derived = true
+	d.factLaw(law)
+	decls := make([]string, 0, len(d.decls))
+	for k := range d.decls {
+		decls = append(decls, k)
+	}
+	sort.Strings(decls)
+	h := sha256.New()
+	fmt.Fprintf(h, "%d:%s", len(LawRunVersion), LawRunVersion)
+	for _, k := range decls {
+		fmt.Fprintf(h, "%d:%s", len(k), k)
+	}
+	with, build = d.foreignKeys(h, keys)
+	return "h1:" + base64.StdEncoding.EncodeToString(h.Sum(nil)), with, build
+}
+
+// FactLawEntry builds a top-level ledger entry for a derived fact or invariant
+// law.
+func FactLawEntry(names LedgerNames, law *check.Law, verdict, by string, keys ForeignKeys) LedgerEntry {
+	digest, with, build := FactLawDigest(names, law, keys)
+	return LedgerEntry{
+		Law:     names.Of(law.Pkg) + "." + law.Name,
+		Build:   build,
+		Verdict: verdict,
+		By:      by,
+		With:    with,
+		Digest:  digest,
+	}
+}
+
+// HasFactLaws reports whether u's package or any imported package declares a
+// derived fact or invariant law.
+func HasFactLaws(u Unit) bool {
+	pkgs := []*check.Package{u.Package}
+	for _, imp := range u.Imports {
+		pkgs = append(pkgs, imp.Package)
+	}
+	for _, p := range pkgs {
+		if p == nil {
+			continue
+		}
+		for _, law := range p.Laws {
+			if law.FactPlan != nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// CheckFactLaws records read and current-refuted status in e for every derived
+// fact or invariant law reachable from u. Stale or missing entries remain
+// conservative without adding unlock-notes until VF-2 optimization consumes them.
+func (e *LedgerEvidence) CheckFactLaws(u Unit) {
+	pkgs := []*check.Package{u.Package}
+	for _, imp := range u.Imports {
+		pkgs = append(pkgs, imp.Package)
+	}
+	seen := map[*check.Package]bool{}
+	for _, p := range pkgs {
+		if p == nil || seen[p] {
+			continue
+		}
+		seen[p] = true
+		for _, law := range p.Laws {
+			if law.FactPlan == nil {
+				continue
+			}
+			stub := FactLawEntry(e.names, law, "", "", e.keys)
+			entry, found := e.entries[stub.Key()]
+			if !found {
+				continue
+			}
+			if stub.Digest != entry.Digest {
+				continue
+			}
+			e.read[stub.Key()] = true
+			if entry.Verdict == "refuted" {
+				loc := law.Title(u.Package)
+				if n := factAnchorNode(law); n != nil && p != nil && law.Pkg != nil {
+					if sf := factLawSiteString(p, n); sf != "" {
+						loc = sf
+					}
+				}
+				e.refused[fmt.Sprintf("ergo.laws: law %s is refuted, and the sources are those it was refuted on (%s): the build stops; correct the law or what it reaches, then run ergo test", stub.Key(), loc)] = true
+			}
+		}
+	}
+}
+
+func factLawSiteString(pkg *check.Package, n syntax.Node) string {
+	if pkg == nil || n == nil || !n.Pos().IsValid() {
+		return ""
+	}
+	for _, f := range pkg.Files() {
+		if f == nil || !n.Pos().IsValid() {
+			continue
+		}
+		line, col := f.Position(n.Pos())
+		if line > 0 {
+			return fmt.Sprintf("%s:%d:%d", f.Name, line, col)
+		}
+	}
+	return ""
+}
+
 // targetWalk is TargetDigest's walk: the digester holding what the run
 // reaches, and its slots.
 func targetWalk(m *Digests, law *check.Law, binding []check.LawProvider) (*digester, []string) {
@@ -447,6 +597,8 @@ func targetWalk(m *Digests, law *check.Law, binding []check.LawProvider) (*diges
 		d.typ(law.Owner)
 	case law.Machine != nil:
 		d.typ(law.Machine)
+	case law.FactPlan != nil:
+		d.factLaw(law)
 	case law.Pkg != nil && law.Decl != nil:
 		d.decl("law "+d.names.Of(law.Pkg)+"."+law.Name, law.Pkg, law.Decl)
 	}

@@ -284,6 +284,50 @@ type Signature struct {
 	// (NO-UNREACHABLE §3): its body may execute `die` or call `defects`
 	// functions. Plain fits marked; marked does not satisfy unmarked.
 	Defects bool
+	// Facts holds the checked value-tied fact clauses (`given`, `gives`,
+	// `keeps`) of the signature (docs/spec/facts.md).
+	Facts []FactSpec
+}
+
+// FactArgKind classifies one argument of a value-tied fact clause.
+type FactArgKind uint8
+
+const (
+	FactArgParam FactArgKind = iota // parameter place (with optional deref and fields)
+	FactArgIt                       // return value subject `it` (with optional fields)
+	FactArgWild                     // `_` wildcard in `keeps`
+	FactArgFree                     // free quantified variable in `keeps ... when`
+)
+
+// FactArg is a resolved argument place in a FactSpec.
+type FactArg struct {
+	Kind   FactArgKind
+	Param  int
+	Deref  bool
+	Fields []string
+	Free   string
+}
+
+// FactSpec is one checked `given`, `gives`, or `keeps` clause on a signature.
+type FactSpec struct {
+	Kind      syntax.FactKind
+	Clause    *syntax.FactClause
+	Fn        *Func
+	TypeArgs  []Type
+	Args      []FactArg
+	WhenExpr  syntax.Expr
+	WhenFn    *Func
+	WhenTArgs []Type
+	WhenArgs  []FactArg
+}
+
+// RecordWhereFact is the checked `where P(it)` invariant of a record declaration.
+type RecordWhereFact struct {
+	Decl     *syntax.TypeDecl
+	Type     *TypeName
+	Fn       *Func
+	TypeArgs []Type
+	ArgDeref bool
 }
 
 // Kind is the kind of a type parameter (rows-and-constraints §3: by
@@ -579,6 +623,10 @@ func (t *Signature) String() string {
 	}
 	if t.Defects {
 		b.WriteString(" defects")
+	}
+	for _, f := range t.Facts {
+		b.WriteString(" ")
+		b.WriteString(factSpecString(t, f))
 	}
 	return b.String()
 }

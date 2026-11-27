@@ -227,7 +227,13 @@ func canonKeys(p *Package) map[string][]string {
 		lists["Tests"] = append(lists["Tests"], key(x.file, x.Decl.Name.Pos(), x.Name))
 	}
 	for _, l := range p.Laws {
-		lists["Laws"] = append(lists["Laws"], key(l.file, l.Decl.Name.Pos(), l.Name))
+		pos := syntax.NoPos
+		if l.Decl != nil {
+			pos = l.Decl.Name.Pos()
+		} else if l.FactPlan != nil && l.FactPlan.Anchor != nil {
+			pos = l.FactPlan.Anchor.Pos()
+		}
+		lists["Laws"] = append(lists["Laws"], key(l.file, pos, l.Name))
 	}
 	for _, in := range p.Info.InitOrder {
 		var names []string

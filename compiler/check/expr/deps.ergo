@@ -19,6 +19,9 @@ type Dep { Path string, S store.Store, K Pkg }
 // an import the list does not hold has no members to type.
 func WithDeps(k Pkg, deps []Dep) Pkg { Pkg{..k, Deps: deps} }
 
+// DepOf is the index in k.Deps of the package at path, -1 when none is.
+func DepOf(k Pkg, path string) int { depOf(k, path) }
+
 // depOf is the index in k.Deps of the package at path, -1 when none is.
 func depOf(k Pkg, path string) int {
 	for i, d in k.Deps {
