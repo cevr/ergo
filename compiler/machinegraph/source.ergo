@@ -403,6 +403,8 @@ func lastStmtOfList(tr syntax.Tree, l syntax.List) (dense.ID[syntax.Node], bool)
 
 func readStepFn(env mut SourceEnv, b mut Builder, tEnv types.Env, names types.Names, fnIdx int) {
 	let fn = env.k.Fns[fnIdx]
+	let fnEnv = types.NewEnv(env.s, env.k.Parsed, env.k.Parsed[fn.File], names.Params, env.k.Kinds, env.k.Ext, env.k.Foreign, env.k.Ifaces)
+	let _ = tEnv
 	let params = fnParamPNodes(*env, fn)
 	if params.Len() != 2 {
 		return
@@ -420,13 +422,13 @@ func readStepFn(env mut SourceEnv, b mut Builder, tEnv types.Env, names types.Na
 	let list = syntax.BlockStmtOf(tr, bodyNode).List
 	let (tail, hasTail) = lastStmtOfList(tr, list)
 	if !hasTail || syntax.KindOf(tr, tail) != syntax.KTypeSwitchStmt {
-		addWholeStepArm(env, b, tEnv, names, fn.File, fn.Decl, list)
+		addWholeStepArm(env, b, fnEnv, names, fn.File, fn.Decl, list)
 		return
 	}
 	let ts = syntax.TypeSwitchStmtOf(tr, tail)
 	let (roles, okRoles) = subjectRoles(*env, fn.File, ts.Subject, params[0], params[1])
 	if !okRoles {
-		addWholeStepArm(env, b, tEnv, names, fn.File, fn.Decl, list)
+		addWholeStepArm(env, b, fnEnv, names, fn.File, fn.Decl, list)
 		return
 	}
 	for i in 0..syntax.Len(ts.Clauses) {
@@ -434,7 +436,7 @@ func readStepFn(env mut SourceEnv, b mut Builder, tEnv types.Env, names types.Na
 		if syntax.KindOf(tr, clNode) != syntax.KCaseClause {
 			continue
 		}
-		readStepClause(env, b, tEnv, names, fn.File, params, roles, clNode)
+		readStepClause(env, b, fnEnv, names, fn.File, params, roles, clNode)
 	}
 }
 
@@ -908,8 +910,9 @@ func edgesOfExpr(env mut SourceEnv, g Graph, tEnv types.Env, names types.Names, 
 			case option.Some[dense.ID[syntax.Node]] as bd:
 				let hTr = env.k.Parsed[f.File].Tree
 				if syntax.KindOf(hTr, bd.Value) == syntax.KBlockStmt {
+					let hEnv = types.NewEnv(env.s, env.k.Parsed, env.k.Parsed[f.File], names.Params, env.k.Kinds, env.k.Ext, env.k.Foreign, env.k.Ifaces)
 					(*seen)[fi] = true
-					let out = edgesOfList(env, g, tEnv, names, f.File, syntax.BlockStmtOf(hTr, bd.Value).List, seen)
+					let out = edgesOfList(env, g, hEnv, names, f.File, syntax.BlockStmtOf(hTr, bd.Value).List, seen)
 					(*seen)[fi] = false
 					return out
 				}
@@ -1047,6 +1050,8 @@ func applyPerStateExprs(env mut SourceEnv, b mut Builder, file int, tEnv types.E
 
 func readPerStateFn(env mut SourceEnv, b mut Builder, tEnv types.Env, names types.Names, fnIdx int, entryKind uint8) {
 	let fn = env.k.Fns[fnIdx]
+	let fnEnv = types.NewEnv(env.s, env.k.Parsed, env.k.Parsed[fn.File], names.Params, env.k.Kinds, env.k.Ext, env.k.Foreign, env.k.Ifaces)
+	let _ = tEnv
 	let params = fnParamPNodes(*env, fn)
 	let bodyNode = match dense.Unpack(fn.Body) {
 	case option.Some[dense.ID[syntax.Node]] as bd:
@@ -1066,12 +1071,12 @@ func readPerStateFn(env mut SourceEnv, b mut Builder, tEnv types.Env, names type
 	}
 	let (tail, hasTail) = lastStmtOfList(tr, list)
 	if !hasTail || params.Len() != 1 || syntax.KindOf(tr, tail) != syntax.KTypeSwitchStmt {
-		applyPerStateExprs(env, b, fn.File, tEnv, names, allStates, list, entryKind)
+		applyPerStateExprs(env, b, fn.File, fnEnv, names, allStates, list, entryKind)
 		return
 	}
 	let ts = syntax.TypeSwitchStmtOf(tr, tail)
 	if identRole(*env, fn.File, ts.Subject, params[0], params[0], false) != roleState {
-		applyPerStateExprs(env, b, fn.File, tEnv, names, allStates, list, entryKind)
+		applyPerStateExprs(env, b, fn.File, fnEnv, names, allStates, list, entryKind)
 		return
 	}
 	let mut taken = slices.Repeat([]bool{false}, nStates)
@@ -1081,7 +1086,7 @@ func readPerStateFn(env mut SourceEnv, b mut Builder, tEnv types.Env, names type
 			continue
 		}
 		let cl = syntax.CaseClauseOf(tr, clNode)
-		let spec = clauseArmSpec(env, b.g, tEnv, names, fn.File, cl.List, []uint8{roleState})
+		let spec = clauseArmSpec(env, b.g, fnEnv, names, fn.File, cl.List, []uint8{roleState})
 		let cand = if spec.StatesAny { allStates } else { spec.States }
 		let mut open = []uint32{}
 		for s in cand {
@@ -1090,7 +1095,7 @@ func readPerStateFn(env mut SourceEnv, b mut Builder, tEnv types.Env, names type
 				open = open.Append(s)
 			}
 		}
-		applyPerStateExprs(env, b, fn.File, tEnv, names, open, cl.Body, entryKind)
+		applyPerStateExprs(env, b, fn.File, fnEnv, names, open, cl.Body, entryKind)
 	}
 }
 

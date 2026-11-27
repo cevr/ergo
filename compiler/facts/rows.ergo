@@ -1,0 +1,1012 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/footprint
+import compiler/check/store
+import compiler/check/types
+import compiler/machinegraph
+import compiler/syntax
+import dense
+import option
+import slices
+
+type resolvedEntry {
+	pkg   string,
+	seq   uint32,
+	repl  bool,
+	provs []uint32,
+	caps  []uint32,
+	uses  []uint32,
+	convs []uint32,
+}
+
+func appendExpandedFailEdges(outFails mut EdgeTable, variants EdgeTable, fromSym uint32, errSym uint32, site uint32, depth int) {
+	if depth > 16 {
+		addEdge(outFails, fromSym, errSym, site)
+		return
+	}
+	let mut any = false
+	for vi in 0..variants.From.Len() {
+		if variants.From[vi] == errSym {
+			any = true
+			appendExpandedFailEdges(outFails, variants, fromSym, variants.To[vi], site, depth+1)
+		}
+	}
+	if !any {
+		addEdge(outFails, fromSym, errSym, site)
+	}
+}
+
+func buildDerivedRows(b mut builder) {
+	for i in 0..b.varFrom.Len() {
+		addEdge(&b.tbl.Variants, b.varFrom[i], b.varTo[i], NoSym)
+	}
+	for i in 0..b.callFrom.Len() {
+		addEdge(&b.tbl.Calls, b.callFrom[i], b.callTo[i], b.callSite[i])
+	}
+	for i in 0..b.opFrom.Len() {
+		addEdge(&b.tbl.Ops, b.opFrom[i], b.opTo[i], NoSym)
+	}
+	for i in 0..b.needFrom.Len() {
+		addEdge(&b.tbl.Needs, b.needFrom[i], b.needTo[i], b.needSite[i])
+	}
+	for i in 0..b.failFrom.Len() {
+		appendExpandedFailEdges(&b.tbl.Fails, b.tbl.Variants, b.failFrom[i], b.failTo[i], b.failSite[i], 0)
+	}
+
+	buildCharges(b)
+	buildCatches(b)
+	buildWiths(b)
+	applyChargeEdges(&b.tbl)
+	buildMachines(b)
+}
+
+func buildCharges(b mut builder) {
+	for ch in b.charges {
+		let _ = dense.Next(&b.tbl.Charges.Ids)
+		b.tbl.Charges.File = b.tbl.Charges.File.Append(ch.File)
+		b.tbl.Charges.Off = b.tbl.Charges.Off.Append(ch.Off)
+		b.tbl.Charges.Encl = b.tbl.Charges.Encl.Append(ch.Encl)
+		b.tbl.Charges.Site = b.tbl.Charges.Site.Append(ch.Site)
+		let cs = uint32(b.tbl.Charges.Caps.Len())
+		let uc = sortUniqueUint32(ch.Caps)
+		for x in uc {
+			b.tbl.Charges.Caps = b.tbl.Charges.Caps.Append(x)
+		}
+		b.tbl.Charges.CapStart = b.tbl.Charges.CapStart.Append(cs)
+		b.tbl.Charges.CapLen = b.tbl.Charges.CapLen.Append(uint32(uc.Len()))
+		let fs = uint32(b.tbl.Charges.Fails.Len())
+		let uf = sortUniqueUint32(ch.Fails)
+		for x in uf {
+			b.tbl.Charges.Fails = b.tbl.Charges.Fails.Append(x)
+		}
+		b.tbl.Charges.FailStart = b.tbl.Charges.FailStart.Append(fs)
+		b.tbl.Charges.FailLen = b.tbl.Charges.FailLen.Append(uint32(uf.Len()))
+	}
+}
+
+func buildCatches(b mut builder) {
+	for cr in b.catches {
+		let _ = dense.Next(&b.tbl.Catches.Ids)
+		b.tbl.Catches.File = b.tbl.Catches.File.Append(cr.File)
+		b.tbl.Catches.Start = b.tbl.Catches.Start.Append(cr.Start)
+		b.tbl.Catches.End = b.tbl.Catches.End.Append(cr.End)
+		b.tbl.Catches.All = b.tbl.Catches.All.Append(cr.All)
+		let fs = uint32(b.tbl.Catches.Fails.Len())
+		let uf = sortUniqueUint32(cr.Fails)
+		for x in uf {
+			b.tbl.Catches.Fails = b.tbl.Catches.Fails.Append(x)
+		}
+		b.tbl.Catches.FailStart = b.tbl.Catches.FailStart.Append(fs)
+		b.tbl.Catches.FailLen = b.tbl.Catches.FailLen.Append(uint32(uf.Len()))
+		let ps = uint32(b.tbl.Catches.Partly.Len())
+		let up = sortUniqueUint32(cr.Partly)
+		for x in up {
+			b.tbl.Catches.Partly = b.tbl.Catches.Partly.Append(x)
+		}
+		b.tbl.Catches.PartStart = b.tbl.Catches.PartStart.Append(ps)
+		b.tbl.Catches.PartLen = b.tbl.Catches.PartLen.Append(uint32(up.Len()))
+	}
+}
+
+func buildWiths(b mut builder) {
+	for w in b.withs {
+		let _ = dense.Next(&b.tbl.Withs.Ids)
+		let mut ctxSyms = []uint32{}
+		let mut entries = []resolvedEntry{}
+		let mut seenCtx = Map[string, bool]{}
+		for ai in 0..w.Args.Len() {
+			let argNode = w.Args[ai]
+			let argFile = w.ArgFiles[ai]
+			let p = b.k.Parsed[argFile]
+			expandWithOperand(b, p, argFile, argNode, &ctxSyms, &entries, &seenCtx)
+		}
+		let eff = effectiveEntries(entries)
+		b.tbl.Withs.File = b.tbl.Withs.File.Append(w.File)
+		b.tbl.Withs.Start = b.tbl.Withs.Start.Append(w.Start)
+		b.tbl.Withs.End = b.tbl.Withs.End.Append(w.End)
+		b.tbl.Withs.Encl = b.tbl.Withs.Encl.Append(w.Encl)
+		b.tbl.Withs.HasValue = b.tbl.Withs.HasValue.Append(w.HasValue)
+		b.tbl.Withs.Installs = b.tbl.Withs.Installs.Append(w.Installs)
+
+		let cs = uint32(b.tbl.Withs.CtxSyms.Len())
+		let uctx = sortUniqueUint32(ctxSyms)
+		for x in uctx {
+			b.tbl.Withs.CtxSyms = b.tbl.Withs.CtxSyms.Append(x)
+		}
+		b.tbl.Withs.CtxStart = b.tbl.Withs.CtxStart.Append(cs)
+		b.tbl.Withs.CtxLen = b.tbl.Withs.CtxLen.Append(uint32(uctx.Len()))
+
+		b.tbl.Withs.DisStart = b.tbl.Withs.DisStart.Append(uint32(0))
+		b.tbl.Withs.DisLen = b.tbl.Withs.DisLen.Append(uint32(0))
+
+		let es = uint32(b.tbl.Withs.EntryPkg.Len())
+		for en in eff {
+			b.tbl.Withs.EntryPkg = b.tbl.Withs.EntryPkg.Append(en.pkg)
+			b.tbl.Withs.EntrySeq = b.tbl.Withs.EntrySeq.Append(en.seq)
+			b.tbl.Withs.EntryIsRepl = b.tbl.Withs.EntryIsRepl.Append(en.repl)
+			b.tbl.Withs.EntryHasProv = b.tbl.Withs.EntryHasProv.Append(en.provs.Len() > 0)
+
+			let ps = uint32(b.tbl.Withs.EntryProvSyms.Len())
+			for x in en.provs {
+				b.tbl.Withs.EntryProvSyms = b.tbl.Withs.EntryProvSyms.Append(x)
+			}
+			b.tbl.Withs.EntryProvStart = b.tbl.Withs.EntryProvStart.Append(ps)
+			b.tbl.Withs.EntryProvLen = b.tbl.Withs.EntryProvLen.Append(uint32(en.provs.Len()))
+
+			let cps = uint32(b.tbl.Withs.EntryCapSyms.Len())
+			for x in en.caps {
+				b.tbl.Withs.EntryCapSyms = b.tbl.Withs.EntryCapSyms.Append(x)
+			}
+			b.tbl.Withs.EntryCapStart = b.tbl.Withs.EntryCapStart.Append(cps)
+			b.tbl.Withs.EntryCapLen = b.tbl.Withs.EntryCapLen.Append(uint32(en.caps.Len()))
+
+			let ups = uint32(b.tbl.Withs.EntryUseSyms.Len())
+			for x in en.uses {
+				b.tbl.Withs.EntryUseSyms = b.tbl.Withs.EntryUseSyms.Append(x)
+			}
+			b.tbl.Withs.EntryUseStart = b.tbl.Withs.EntryUseStart.Append(ups)
+			b.tbl.Withs.EntryUseLen = b.tbl.Withs.EntryUseLen.Append(uint32(en.uses.Len()))
+
+			let cvs = uint32(b.tbl.Withs.EntryConvSyms.Len())
+			for x in en.convs {
+				b.tbl.Withs.EntryConvSyms = b.tbl.Withs.EntryConvSyms.Append(x)
+			}
+			b.tbl.Withs.EntryConvStart = b.tbl.Withs.EntryConvStart.Append(cvs)
+			b.tbl.Withs.EntryConvLen = b.tbl.Withs.EntryConvLen.Append(uint32(en.convs.Len()))
+		}
+		b.tbl.Withs.EntryStart = b.tbl.Withs.EntryStart.Append(es)
+		b.tbl.Withs.EntryLen = b.tbl.Withs.EntryLen.Append(uint32(eff.Len()))
+	}
+}
+
+func findCtxDecl(b builder, pkgPath string, name string) int {
+	for i in 0..b.ctxDecls.Len() {
+		let cd = b.ctxDecls[i]
+		if cd.PkgPath == pkgPath && cd.Name == name {
+			return i
+		}
+	}
+	-1
+}
+
+func expandWithOperand(b mut builder, p syntax.Parsed, fileIdx int, node dense.ID[syntax.Node], ctxSyms mut []uint32, entries mut []resolvedEntry, seenCtx mut Map[string, bool]) {
+	let k = syntax.KindOf(p.Tree, node)
+	if k == syntax.KParenExpr {
+		expandWithOperand(b, p, fileIdx, syntax.ParenExprOf(p.Tree, node).X, ctxSyms, entries, seenCtx)
+		return
+	}
+	if k == syntax.KContextLit {
+		let cl = syntax.ContextLitOf(p.Tree, node)
+		expandContextBody(b, p, b.pkgPath, -1, fileIdx, cl.Body, entries, seenCtx)
+		return
+	}
+	if k == syntax.KIdent {
+		let name = types.NameText(p, node)
+		let key = "\(b.pkgPath).\(name)"
+		match b.symMap.Get(key) {
+		case option.Some{Value: sym}:
+			if b.tbl.Symbols.Kind[int(sym)] == Context {
+				*ctxSyms = (*ctxSyms).Append(sym)
+			}
+		case option.None:
+		}
+		let ci = findCtxDecl(*b, b.pkgPath, name)
+		if ci >= 0 {
+			expandCtxDeclIdx(b, ci, entries, seenCtx)
+		}
+		return
+	}
+	if k == syntax.KSelectorExpr {
+		let sel = syntax.SelectorExprOf(p.Tree, node)
+		let sname = types.NameText(p, sel.Sel)
+		let (pkgP, isPkg) = isPkgNameNode(*b, p, sel.X)
+		if isPkg {
+			let key = "\(pkgP).\(sname)"
+			match b.symMap.Get(key) {
+			case option.Some{Value: sym}:
+				*ctxSyms = (*ctxSyms).Append(sym)
+			case option.None:
+				let sym = ensureSym(b, key, sname, Context, false, uint32(0), uint32(0), isExported(sname))
+				*ctxSyms = (*ctxSyms).Append(sym)
+			}
+			let ci = findCtxDecl(*b, pkgP, sname)
+			if ci >= 0 {
+				expandCtxDeclIdx(b, ci, entries, seenCtx)
+			}
+		}
+	}
+}
+
+func expandCtxDeclIdx(b mut builder, ci int, entries mut []resolvedEntry, seenCtx mut Map[string, bool]) {
+	let info = b.ctxDecls[ci]
+	let key = "\(info.PkgPath).\(info.Name)"
+	match (*seenCtx).Get(key) {
+	case option.Some:
+		return
+	case option.None:
+	}
+	(*seenCtx)[key] = true
+	let p = if info.DepIdx < 0 { b.k.Parsed[info.File] } else { b.k.Deps[info.DepIdx].K.Parsed[info.File] }
+	let cd = syntax.ContextDeclOf(p.Tree, info.Node)
+	expandContextBody(b, p, info.PkgPath, info.DepIdx, info.File, cd.Body, entries, seenCtx)
+}
+
+func expandContextBody(b mut builder, p syntax.Parsed, pkgPath string, depIdx int, fileIdx int, body dense.ID[syntax.Node], entries mut []resolvedEntry, seenCtx mut Map[string, bool]) {
+	if syntax.KindOf(p.Tree, body) != syntax.KContextBody {
+		return
+	}
+	let cb = syntax.ContextBodyOf(p.Tree, body)
+	for i in 0..syntax.Len(cb.Entries) {
+		let en = syntax.Item(p.Tree, cb.Entries, i)
+		if syntax.KindOf(p.Tree, en) != syntax.KContextEntry {
+			continue
+		}
+		let ce = syntax.ContextEntryOf(p.Tree, en)
+		match dense.Unpack(ce.Value) {
+		case option.None:
+			let kn = ce.Key
+			if syntax.KindOf(p.Tree, kn) == syntax.KIdent {
+				let nm = types.NameText(p, kn)
+				let ci = findCtxDecl(*b, pkgPath, nm)
+				if ci >= 0 {
+					expandCtxDeclIdx(b, ci, entries, seenCtx)
+				}
+			} else if syntax.KindOf(p.Tree, kn) == syntax.KSelectorExpr {
+				let sl = syntax.SelectorExprOf(p.Tree, kn)
+				let snm = types.NameText(p, sl.Sel)
+				let qnm = if syntax.KindOf(p.Tree, sl.X) == syntax.KIdent { types.NameText(p, sl.X) } else { "" }
+				if qnm != "" {
+					let st = if depIdx < 0 { b.s } else { b.k.Deps[depIdx].S }
+					let mut foundPkg = ""
+					for ip in store.ImportPaths(st) {
+						if ip == qnm || slices.Contains(splitSlash(ip), qnm) {
+							foundPkg = ip
+						}
+					}
+					if foundPkg != "" {
+						let ci = findCtxDecl(*b, foundPkg, snm)
+						if ci >= 0 {
+							expandCtxDeclIdx(b, ci, entries, seenCtx)
+						}
+					}
+				}
+			}
+		case option.Some{Value: val}:
+			let mut caps = []uint32{}
+			let c0 = resolveCtxNodeTypeSym(b, p, pkgPath, depIdx, fileIdx, ce.Key, Type)
+			if c0 != NoSym {
+				caps = caps.Append(c0)
+			}
+			for j in 0..syntax.Len(ce.Keys) {
+				let cj = resolveCtxNodeTypeSym(b, p, pkgPath, depIdx, fileIdx, syntax.Item(p.Tree, ce.Keys, j), Type)
+				if cj != NoSym {
+					caps = caps.Append(cj)
+				}
+			}
+			let mut provs = []uint32{}
+			let psym = resolveCtxProviderSym(b, p, pkgPath, depIdx, fileIdx, val)
+			if psym != NoSym {
+				provs = provs.Append(psym)
+			}
+			let mut convs = []uint32{}
+			if depIdx < 0 {
+				match exprTypeAt(*b, fileIdx, val) {
+				case option.Some{Value: vt}:
+					let ts = resolveTypeSym(b, vt)
+					if ts != NoSym {
+						convs = convs.Append(ts)
+					}
+				case option.None:
+				}
+			}
+			*entries = (*entries).Append(resolvedEntry{
+				pkg:   pkgPath,
+				seq:   uint32((*entries).Len()),
+				repl:  ce.Replace >= 0,
+				provs: provs,
+				caps:  sortUniqueUint32(caps),
+				uses:  []uint32{},
+				convs: convs,
+			})
+		}
+	}
+}
+
+func splitSlash(s string) []string {
+	let mut out = []string{}
+	let mut start = 0
+	for i in 0..s.Len() {
+		if s[i] == '/' {
+			if i > start {
+				out = out.Append(s[start:i])
+			}
+			start = i + 1
+		}
+	}
+	if start < s.Len() {
+		out = out.Append(s[start:s.Len()])
+	}
+	out
+}
+
+func ensureCtxPkgSym(b mut builder, pkgPath string, depIdx int, snm string, defaultKind uint8) uint32 {
+	let key = "\(pkgPath).\(snm)"
+	match b.symMap.Get(key) {
+	case option.Some{Value: existing}:
+		return existing
+	case option.None:
+	}
+	let mut resolvedKind = defaultKind
+	let mut foundKind = false
+	if depIdx >= 0 && depIdx < b.k.Deps.Len() && b.k.Deps[depIdx].Path == pkgPath {
+		let ds = b.k.Deps[depIdx].S
+		for di in 0..store.NumDecls(ds) {
+			let decl = store.DeclOf(ds, store.DeclAt(ds, di))
+			if store.Text(ds, decl.Name) == snm {
+				let sk = store.KindName(int(decl.Kind))
+				if sk == "type" {
+					resolvedKind = Type
+					foundKind = true
+					break
+				} else if sk == "func" {
+					resolvedKind = Func
+					foundKind = true
+					break
+				} else if sk == "context" {
+					resolvedKind = Context
+					foundKind = true
+					break
+				} else if sk == "var" || sk == "const" {
+					resolvedKind = Let
+					foundKind = true
+					break
+				}
+			}
+		}
+	}
+	if !foundKind && pkgPath == b.pkgPath {
+		for di in 0..store.NumDecls(b.s) {
+			let decl = store.DeclOf(b.s, store.DeclAt(b.s, di))
+			if store.Text(b.s, decl.Name) == snm {
+				let sk = store.KindName(int(decl.Kind))
+				if sk == "type" {
+					resolvedKind = Type
+					foundKind = true
+					break
+				} else if sk == "func" {
+					resolvedKind = Func
+					foundKind = true
+					break
+				} else if sk == "context" {
+					resolvedKind = Context
+					foundKind = true
+					break
+				} else if sk == "var" || sk == "const" {
+					resolvedKind = Let
+					foundKind = true
+					break
+				}
+			}
+		}
+	}
+	if !foundKind {
+		for iface in b.k.Ifaces {
+			if iface.Path == pkgPath {
+				for di in 0..store.NumDecls(iface.Types) {
+					let decl = store.DeclOf(iface.Types, store.DeclAt(iface.Types, di))
+					if store.Text(iface.Types, decl.Name) == snm {
+						let sk = store.KindName(int(decl.Kind))
+						if sk == "type" {
+							resolvedKind = Type
+							foundKind = true
+							break
+						} else if sk == "func" {
+							resolvedKind = Func
+							foundKind = true
+							break
+						} else if sk == "context" {
+							resolvedKind = Context
+							foundKind = true
+							break
+						} else if sk == "var" || sk == "const" {
+							resolvedKind = Let
+							foundKind = true
+							break
+						}
+					}
+				}
+				if !foundKind {
+					for idcl in iface.Decls {
+						if idcl.Name == snm {
+							resolvedKind = if idcl.Type { Type } else { Func }
+							foundKind = true
+							break
+						}
+					}
+				}
+			}
+		}
+	}
+	ensureSym(b, key, snm, resolvedKind, false, uint32(0), uint32(0), isExported(snm))
+}
+
+func resolveCtxNodeTypeSym(b mut builder, p syntax.Parsed, pkgPath string, depIdx int, fileIdx int, node dense.ID[syntax.Node], defaultKind uint8) uint32 {
+	if depIdx < 0 && fileIdx >= 0 {
+		let savedFile = b.file
+		b.file = uint32(fileIdx)
+		let r = resolveTypeExprSym(b, p, node)
+		b.file = savedFile
+		return r
+	}
+	let k = syntax.KindOf(p.Tree, node)
+	if k == syntax.KIndexExpr {
+		return resolveCtxNodeTypeSym(b, p, pkgPath, depIdx, fileIdx, syntax.IndexExprOf(p.Tree, node).X, defaultKind)
+	}
+	if k == syntax.KIdent {
+		let nm = types.NameText(p, node)
+		return ensureCtxPkgSym(b, pkgPath, depIdx, nm, defaultKind)
+	}
+	if k == syntax.KSelectorExpr {
+		let sl = syntax.SelectorExprOf(p.Tree, node)
+		let snm = types.NameText(p, sl.Sel)
+		if depIdx >= 0 && syntax.KindOf(p.Tree, sl.X) == syntax.KIdent {
+			let qnm = types.NameText(p, sl.X)
+			for ip in store.ImportPaths(b.k.Deps[depIdx].S) {
+				let parts = splitSlash(ip)
+				if ip == qnm || (parts.Len() > 0 && parts[parts.Len()-1] == qnm) {
+					return ensureCtxPkgSym(b, ip, -1, snm, defaultKind)
+				}
+			}
+		}
+		return ensureCtxPkgSym(b, pkgPath, depIdx, snm, defaultKind)
+	}
+	NoSym
+}
+
+func resolveCtxProviderSym(b mut builder, p syntax.Parsed, pkgPath string, depIdx int, fileIdx int, val dense.ID[syntax.Node]) uint32 {
+	let k = syntax.KindOf(p.Tree, val)
+	if k == syntax.KCallExpr {
+		return resolveCtxNodeTypeSym(b, p, pkgPath, depIdx, fileIdx, syntax.CallExprOf(p.Tree, val).Fun, Func)
+	}
+	if k == syntax.KCompositeLit {
+		match dense.Unpack(syntax.CompositeLitOf(p.Tree, val).Type) {
+		case option.Some{Value: ty}:
+			return resolveCtxNodeTypeSym(b, p, pkgPath, depIdx, fileIdx, ty, Type)
+		case option.None:
+		}
+	}
+	if k == syntax.KIdent || k == syntax.KSelectorExpr {
+		return resolveCtxNodeTypeSym(b, p, pkgPath, depIdx, fileIdx, val, Let)
+	}
+	NoSym
+}
+
+func effectiveEntries(entries []resolvedEntry) []resolvedEntry {
+	let mut out = []resolvedEntry{}
+	for e in entries {
+		if e.repl {
+			for ci in 0..out.Len() {
+				let mut kept = []uint32{}
+				for c in out[ci].caps {
+					if !slices.Contains(e.caps, c) {
+						kept = kept.Append(c)
+					}
+				}
+				out[ci] = resolvedEntry{..out[ci], caps: kept}
+			}
+		}
+		out = out.Append(e)
+	}
+	let mut final = []resolvedEntry{}
+	for e in out {
+		if e.caps.Len() > 0 {
+			final = final.Append(e)
+		}
+	}
+	final
+}
+
+func withHasCap(w WithTable, wi int, capSym uint32) bool {
+	if w.Installs[wi] == capSym {
+		return true
+	}
+	let es = int(w.EntryStart[wi])
+	let el = int(w.EntryLen[wi])
+	for ei in es..(es + el) {
+		let cs = int(w.EntryCapStart[ei])
+		let cl = int(w.EntryCapLen[ei])
+		for ci in cs..(cs + cl) {
+			if w.EntryCapSyms[ci] == capSym {
+				return true
+			}
+		}
+	}
+	false
+}
+
+func withProviderForCap(w WithTable, wi int, capSym uint32) []uint32 {
+	let es = int(w.EntryStart[wi])
+	let el = int(w.EntryLen[wi])
+	for ei in es..(es + el) {
+		let cs = int(w.EntryCapStart[ei])
+		let cl = int(w.EntryCapLen[ei])
+		let mut found = false
+		for ci in cs..(cs + cl) {
+			if w.EntryCapSyms[ci] == capSym {
+				found = true
+				break
+			}
+		}
+		if found {
+			let ps = int(w.EntryProvStart[ei])
+			let pl = int(w.EntryProvLen[ei])
+			return w.EntryProvSyms[ps : ps+pl]
+		}
+	}
+	[]uint32{}
+}
+
+func unionContainsVariant(vars EdgeTable, unionSym uint32, errSym uint32) bool {
+	for i in 0..vars.From.Len() {
+		if vars.From[i] == unionSym && vars.To[i] == errSym {
+			return true
+		}
+	}
+	false
+}
+
+func catchMatchesFail(catches CatchTable, vars EdgeTable, ci int, errSym uint32) (bool, bool) {
+	if catches.All[ci] {
+		return (true, false)
+	}
+	let fs = int(catches.FailStart[ci])
+	let fl = int(catches.FailLen[ci])
+	for i in fs..(fs + fl) {
+		let f = catches.Fails[i]
+		if f == errSym || unionContainsVariant(vars, f, errSym) {
+			return (true, false)
+		}
+	}
+	let ps = int(catches.PartStart[ci])
+	let pl = int(catches.PartLen[ci])
+	for i in ps..(ps + pl) {
+		let p = catches.Partly[i]
+		if p == errSym || unionContainsVariant(vars, p, errSym) {
+			return (false, true)
+		}
+	}
+	(false, false)
+}
+
+func sortWithIndicesBySpan(w WithTable) []int {
+	let n = dense.Total(w.Ids)
+	let mut idx = slices.WithCapacity[int](n)
+	for i in 0..n {
+		idx = idx.Append(i)
+	}
+	for i in 1..n {
+		let cur = idx[i]
+		let span = w.End[cur] - w.Start[cur]
+		let mut j = i
+		for j > 0 && (w.End[idx[j-1]]-w.Start[idx[j-1]]) > span {
+			idx[j] = idx[j-1]
+			j = j - 1
+		}
+		idx[j] = cur
+	}
+	idx
+}
+
+func sortCatchIndicesBySpan(c CatchTable) []int {
+	let n = dense.Total(c.Ids)
+	let mut idx = slices.WithCapacity[int](n)
+	for i in 0..n {
+		idx = idx.Append(i)
+	}
+	for i in 1..n {
+		let cur = idx[i]
+		let span = c.End[cur] - c.Start[cur]
+		let mut j = i
+		for j > 0 && (c.End[idx[j-1]]-c.Start[idx[j-1]]) > span {
+			idx[j] = idx[j-1]
+			j = j - 1
+		}
+		idx[j] = cur
+	}
+	idx
+}
+
+func applyChargeEdges(tbl mut Table) {
+	let nWith = dense.Total(tbl.Withs.Ids)
+	let mut disPerWith = slices.WithCapacity[[]uint32](nWith)
+	for _ in 0..nWith {
+		disPerWith = disPerWith.Append([]uint32{})
+	}
+	let withOrder = sortWithIndicesBySpan(tbl.Withs)
+	let catchOrder = sortCatchIndicesBySpan(tbl.Catches)
+
+	let nCh = dense.Total(tbl.Charges.Ids)
+	for ci in 0..nCh {
+		let file = tbl.Charges.File[ci]
+		let off = tbl.Charges.Off[ci]
+		let encl = tbl.Charges.Encl[ci]
+		let site = tbl.Charges.Site[ci]
+
+		let cs = int(tbl.Charges.CapStart[ci])
+		let cl = int(tbl.Charges.CapLen[ci])
+		for k in cs..(cs + cl) {
+			let capSym = tbl.Charges.Caps[k]
+			let mut handled = false
+			for wi in withOrder {
+				if tbl.Withs.File[wi] == file && tbl.Withs.Start[wi] <= off && off < tbl.Withs.End[wi] {
+					if withHasCap(tbl.Withs, wi, capSym) {
+						handled = true
+						disPerWith[wi] = disPerWith[wi].Append(capSym)
+						if encl != NoSym {
+							addEdge(&tbl.Discharges, encl, capSym, site)
+						}
+						let provs = withProviderForCap(tbl.Withs, wi, capSym)
+						for ps in provs {
+							addEdge(&tbl.Provided, ps, capSym, site)
+						}
+						break
+					}
+				}
+			}
+			if !handled && encl != NoSym {
+				addEdge(&tbl.Brings, encl, capSym, site)
+			}
+		}
+
+		let fs = int(tbl.Charges.FailStart[ci])
+		let fl = int(tbl.Charges.FailLen[ci])
+		for k in fs..(fs + fl) {
+			let errSym = tbl.Charges.Fails[k]
+			let mut caughtFull = false
+			for cti in catchOrder {
+				if tbl.Catches.File[cti] == file && tbl.Catches.Start[cti] <= off && off < tbl.Catches.End[cti] {
+					let (full, partial) = catchMatchesFail(tbl.Catches, tbl.Variants, cti, errSym)
+					if full {
+						caughtFull = true
+						if encl != NoSym {
+							addEdge(&tbl.Caught, encl, errSym, site)
+						}
+						break
+					}
+					if partial && encl != NoSym {
+						addEdge(&tbl.Caught, encl, errSym, site)
+					}
+				}
+			}
+			if !caughtFull && encl != NoSym {
+				addEdge(&tbl.Raises, encl, errSym, site)
+			}
+		}
+	}
+
+	tbl.Withs.DisSyms = []uint32{}
+	for wi in 0..nWith {
+		let ds = uint32(tbl.Withs.DisSyms.Len())
+		let ud = sortUniqueUint32(disPerWith[wi])
+		for x in ud {
+			tbl.Withs.DisSyms = tbl.Withs.DisSyms.Append(x)
+		}
+		tbl.Withs.DisStart[wi] = ds
+		tbl.Withs.DisLen[wi] = uint32(ud.Len())
+	}
+}
+
+func machineTypeOrVariantSym(b builder, name string) uint32 {
+	if name == "" {
+		return NoSym
+	}
+	match b.symMap.Get("\(b.pkgPath).\(name)") {
+	case option.Some{Value: sym}:
+		sym
+	case option.None:
+		for i in 0..b.tbl.Symbols.Handle.Len() {
+			if b.tbl.Symbols.Name[i] == name {
+				return uint32(i)
+			}
+		}
+		NoSym
+	}
+}
+
+func buildMachines(b mut builder) {
+	if !b.hasMachine {
+		return
+	}
+	let fs = footprint.Of(b.s, b.k, b.t)
+	let mut menv = machinegraph.NewSourceEnv(b.s, b.k, b.t, fs)
+	let gs = machinegraph.Machines(&menv)
+	for g in gs {
+		let _ = dense.Next(&b.tbl.Machines.Ids)
+		let msym = machineTypeOrVariantSym(*b, g.Machine)
+		b.tbl.Machines.Sym = b.tbl.Machines.Sym.Append(msym)
+		b.tbl.Machines.Initial = b.tbl.Machines.Initial.Append(g.Initial)
+		b.tbl.Machines.Unsure = b.tbl.Machines.Unsure.Append(g.Unsure.Len() > 0)
+		b.tbl.Machines.Computed = b.tbl.Machines.Computed.Append(g.Computed.Len() > 0)
+
+		let stStart = uint32(b.tbl.Machines.StateNames.Len())
+		for sn in g.StateNames {
+			b.tbl.Machines.StateNames = b.tbl.Machines.StateNames.Append(sn)
+			b.tbl.Machines.StateSyms = b.tbl.Machines.StateSyms.Append(machineTypeOrVariantSym(*b, sn))
+		}
+		b.tbl.Machines.StateStart = b.tbl.Machines.StateStart.Append(stStart)
+		b.tbl.Machines.StateLen = b.tbl.Machines.StateLen.Append(uint32(g.StateNames.Len()))
+
+		let sigStart = uint32(b.tbl.Machines.SigNames.Len())
+		for en in g.SignalNames {
+			b.tbl.Machines.SigNames = b.tbl.Machines.SigNames.Append(en)
+			b.tbl.Machines.SigSyms = b.tbl.Machines.SigSyms.Append(machineTypeOrVariantSym(*b, en))
+		}
+		b.tbl.Machines.SigStart = b.tbl.Machines.SigStart.Append(sigStart)
+		b.tbl.Machines.SigLen = b.tbl.Machines.SigLen.Append(uint32(g.SignalNames.Len()))
+
+		let armStart = uint32(b.tbl.Machines.ArmSite.Len())
+		let altBase = uint32(b.tbl.Machines.AltDec.Len())
+		for ai in 0..g.ArmSite.Len() {
+			b.tbl.Machines.ArmSite = b.tbl.Machines.ArmSite.Append(machinegraph.FormatSite(g.ArmSite[ai]))
+			let stKind = if g.ArmStateAny[ai] { uint8(1) } else if g.ArmStateLen[ai] == uint32(1) { uint8(2) } else { uint8(0) }
+			let stSym = if !g.ArmStateAny[ai] && g.ArmStateLen[ai] > uint32(0) {
+				let vid = g.VariantPool[int(g.ArmStateStart[ai])]
+				if int(vid) < g.StateNames.Len() { machineTypeOrVariantSym(*b, g.StateNames[int(vid)]) } else { NoSym }
+			} else {
+				NoSym
+			}
+			b.tbl.Machines.ArmStateKind = b.tbl.Machines.ArmStateKind.Append(stKind)
+			b.tbl.Machines.ArmStateSym = b.tbl.Machines.ArmStateSym.Append(stSym)
+
+			let sgKind = if g.ArmSignalAny[ai] { uint8(1) } else if g.ArmSignalLen[ai] == uint32(1) { uint8(2) } else { uint8(0) }
+			let sgSym = if !g.ArmSignalAny[ai] && g.ArmSignalLen[ai] > uint32(0) {
+				let vid = g.VariantPool[int(g.ArmSignalStart[ai])]
+				if int(vid) < g.SignalNames.Len() { machineTypeOrVariantSym(*b, g.SignalNames[int(vid)]) } else { NoSym }
+			} else {
+				NoSym
+			}
+			b.tbl.Machines.ArmSigKind = b.tbl.Machines.ArmSigKind.Append(sgKind)
+			b.tbl.Machines.ArmSigSym = b.tbl.Machines.ArmSigSym.Append(sgSym)
+
+			let alStart = uint32(b.tbl.Machines.AltDec.Len())
+			let es = int(g.ArmEdgeStart[ai])
+			let el = int(g.ArmEdgeLen[ai])
+			for ei in es..(es + el) {
+				b.tbl.Machines.AltDec = b.tbl.Machines.AltDec.Append(g.EdgeKind[ei])
+				let toIdx = g.EdgeTo[ei]
+				let hasNext = toIdx < uint32(g.StateNames.Len())
+				let nextSym = if hasNext { machineTypeOrVariantSym(*b, g.StateNames[int(toIdx)]) } else { NoSym }
+				b.tbl.Machines.AltNextKind = b.tbl.Machines.AltNextKind.Append(if hasNext { uint8(2) } else { uint8(0) })
+				b.tbl.Machines.AltNextSym = b.tbl.Machines.AltNextSym.Append(nextSym)
+				b.tbl.Machines.AltHasPayload = b.tbl.Machines.AltHasPayload.Append(false)
+				b.tbl.Machines.AltEmitKind = b.tbl.Machines.AltEmitKind.Append(uint8(0))
+				b.tbl.Machines.AltEmitSym = b.tbl.Machines.AltEmitSym.Append(NoSym)
+				b.tbl.Machines.AltGuards = b.tbl.Machines.AltGuards.Append(g.ArmPartial[ai])
+			}
+			b.tbl.Machines.ArmAltStart = b.tbl.Machines.ArmAltStart.Append(alStart)
+			b.tbl.Machines.ArmAltLen = b.tbl.Machines.ArmAltLen.Append(uint32(el))
+		}
+		let _ = altBase
+		b.tbl.Machines.ArmStart = b.tbl.Machines.ArmStart.Append(armStart)
+		b.tbl.Machines.ArmLen = b.tbl.Machines.ArmLen.Append(uint32(g.ArmSite.Len()))
+
+		let trStart = uint32(b.tbl.Machines.TransKind.Len())
+		for ei in 0..g.EdgeKind.Len() {
+			b.tbl.Machines.TransKind = b.tbl.Machines.TransKind.Append(g.EdgeKind[ei])
+			let toIdx = g.EdgeTo[ei]
+			let toSym = if toIdx < uint32(g.StateNames.Len()) { machineTypeOrVariantSym(*b, g.StateNames[int(toIdx)]) } else { NoSym }
+			b.tbl.Machines.TransTo = b.tbl.Machines.TransTo.Append(toSym)
+			b.tbl.Machines.TransSite = b.tbl.Machines.TransSite.Append(machinegraph.FormatSite(g.EdgeSite[ei]))
+		}
+		b.tbl.Machines.TransStart = b.tbl.Machines.TransStart.Append(trStart)
+		b.tbl.Machines.TransLen = b.tbl.Machines.TransLen.Append(uint32(g.EdgeKind.Len()))
+
+		let tmStart = uint32(b.tbl.Machines.TimerState.Len())
+		let mut tmCount = uint32(0)
+		for si in 0..g.TimerSignal.Len() {
+			if g.TimerSignal[si] != machinegraph.NoEntry {
+				let stSym = if si < g.StateNames.Len() { machineTypeOrVariantSym(*b, g.StateNames[si]) } else { NoSym }
+				let sigIdx = g.TimerSignal[si]
+				let sigSym = if int(sigIdx) < g.SignalNames.Len() { machineTypeOrVariantSym(*b, g.SignalNames[int(sigIdx)]) } else { NoSym }
+				b.tbl.Machines.TimerState = b.tbl.Machines.TimerState.Append(stSym)
+				b.tbl.Machines.TimerSig = b.tbl.Machines.TimerSig.Append(sigSym)
+				b.tbl.Machines.TimerHasSig = b.tbl.Machines.TimerHasSig.Append(sigSym != NoSym)
+				b.tbl.Machines.TimerSite = b.tbl.Machines.TimerSite.Append(machinegraph.FormatSite(g.TimerSite[si]))
+				tmCount = tmCount + uint32(1)
+			}
+		}
+		b.tbl.Machines.TimerStart = b.tbl.Machines.TimerStart.Append(tmStart)
+		b.tbl.Machines.TimerLen = b.tbl.Machines.TimerLen.Append(tmCount)
+
+		let wkStart = uint32(b.tbl.Machines.WorkState.Len())
+		let mut wkCount = uint32(0)
+		for si in 0..g.HasWork.Len() {
+			if g.HasWork[si] {
+				let stSym = if si < g.StateNames.Len() { machineTypeOrVariantSym(*b, g.StateNames[si]) } else { NoSym }
+				let stName = if si < g.StateNames.Len() { g.StateNames[si] } else { "" }
+				b.tbl.Machines.WorkState = b.tbl.Machines.WorkState.Append(stSym)
+				b.tbl.Machines.WorkName = b.tbl.Machines.WorkName.Append(stName)
+				b.tbl.Machines.WorkStartPos = b.tbl.Machines.WorkStartPos.Append(machinegraph.FormatSite(g.WorkSite[si]))
+				b.tbl.Machines.WorkStopPos = b.tbl.Machines.WorkStopPos.Append("")
+				wkCount = wkCount + uint32(1)
+			}
+		}
+		b.tbl.Machines.WorkStart = b.tbl.Machines.WorkStart.Append(wkStart)
+		b.tbl.Machines.WorkLen = b.tbl.Machines.WorkLen.Append(wkCount)
+
+		let exStart = uint32(b.tbl.Machines.ExitName.Len())
+		let mut exCount = uint32(0)
+		for si in 0..g.HasExit.Len() {
+			if g.HasExit[si] {
+				let stName = if si < g.StateNames.Len() { g.StateNames[si] } else { "" }
+				b.tbl.Machines.ExitName = b.tbl.Machines.ExitName.Append(stName)
+				b.tbl.Machines.ExitSite = b.tbl.Machines.ExitSite.Append(machinegraph.FormatSite(g.ExitSite[si]))
+				exCount = exCount + uint32(1)
+			}
+		}
+		b.tbl.Machines.ExitStart = b.tbl.Machines.ExitStart.Append(exStart)
+		b.tbl.Machines.ExitLen = b.tbl.Machines.ExitLen.Append(exCount)
+	}
+}
+
+func checkBuiltPkg(src string) Table {
+	let p = syntax.Parse(src)
+	let files = []bind.File{bind.File{Name: "a.ergo", Parsed: p}}
+	let mut s = bind.Collect("example/rows", files)
+	let ps = bind.BuildParents(files)
+	let (s2, u) = bind.Bind(s, []store.Frozen{}, ps, files, 1)
+	s = s2
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	Build(s, k, t)
+}
+
+law InnermostWithOverridesOuter(off int) {
+	let p = uint64(off) % uint64(50)
+	let callOff = uint32(25) + uint32(p)
+	let mut tbl = NewTable("p", []string{"a.ergo"})
+	let sCaller = addSym(&tbl.Symbols, "p.fn", "fn", Func, true, uint32(0), uint32(1), true)
+	let sCap = addSym(&tbl.Symbols, "p.Cap", "Cap", Type, true, uint32(0), uint32(2), true)
+	let sOuterProv = addSym(&tbl.Symbols, "p.Outer", "Outer", Type, true, uint32(0), uint32(3), true)
+	let sInnerProv = addSym(&tbl.Symbols, "p.Inner", "Inner", Type, true, uint32(0), uint32(4), true)
+	let st = addSite(&tbl.Sites, sCap, callOff, sCaller, uint32(0), Call, uint8(0))
+
+	let _ = dense.Next(&tbl.Charges.Ids)
+	tbl.Charges.File = []uint32{uint32(0)}
+	tbl.Charges.Off = []uint32{callOff}
+	tbl.Charges.Encl = []uint32{sCaller}
+	tbl.Charges.Site = []uint32{st}
+	tbl.Charges.CapStart = []uint32{uint32(0)}
+	tbl.Charges.CapLen = []uint32{uint32(1)}
+	tbl.Charges.FailStart = []uint32{uint32(0)}
+	tbl.Charges.FailLen = []uint32{uint32(0)}
+	tbl.Charges.Caps = []uint32{sCap}
+
+	let _ = dense.Next(&tbl.Withs.Ids)
+	let _ = dense.Next(&tbl.Withs.Ids)
+	tbl.Withs.File = []uint32{uint32(0), uint32(0)}
+	tbl.Withs.Start = []uint32{uint32(10), uint32(20)}
+	tbl.Withs.End = []uint32{uint32(100), uint32(90)}
+	tbl.Withs.Encl = []uint32{sCaller, sCaller}
+	tbl.Withs.HasValue = []bool{false, false}
+	tbl.Withs.Installs = []uint32{NoSym, NoSym}
+	tbl.Withs.CtxStart = []uint32{uint32(0), uint32(0)}
+	tbl.Withs.CtxLen = []uint32{uint32(0), uint32(0)}
+	tbl.Withs.DisStart = []uint32{uint32(0), uint32(0)}
+	tbl.Withs.DisLen = []uint32{uint32(0), uint32(0)}
+	tbl.Withs.EntryStart = []uint32{uint32(0), uint32(1)}
+	tbl.Withs.EntryLen = []uint32{uint32(1), uint32(1)}
+	tbl.Withs.EntryPkg = []string{"p", "p"}
+	tbl.Withs.EntrySeq = []uint32{uint32(0), uint32(0)}
+	tbl.Withs.EntryIsRepl = []bool{false, false}
+	tbl.Withs.EntryHasProv = []bool{true, true}
+	tbl.Withs.EntryProvStart = []uint32{uint32(0), uint32(1)}
+	tbl.Withs.EntryProvLen = []uint32{uint32(1), uint32(1)}
+	tbl.Withs.EntryCapStart = []uint32{uint32(0), uint32(1)}
+	tbl.Withs.EntryCapLen = []uint32{uint32(1), uint32(1)}
+	tbl.Withs.EntryUseStart = []uint32{uint32(0), uint32(0)}
+	tbl.Withs.EntryUseLen = []uint32{uint32(0), uint32(0)}
+	tbl.Withs.EntryConvStart = []uint32{uint32(0), uint32(0)}
+	tbl.Withs.EntryConvLen = []uint32{uint32(0), uint32(0)}
+	tbl.Withs.EntryProvSyms = []uint32{sOuterProv, sInnerProv}
+	tbl.Withs.EntryCapSyms = []uint32{sCap, sCap}
+
+	applyChargeEdges(&tbl)
+	let r = Reindex(tbl)
+	let (sIn, _, okI) = LookupRaw(r, "p.Inner")
+	let (sOut, _, okO) = LookupRaw(r, "p.Outer")
+	let mut gotIn = false
+	let mut gotOut = false
+	for pr in r.Provided.From {
+		if pr == sIn {
+			gotIn = true
+		}
+		if pr == sOut {
+			gotOut = true
+		}
+	}
+	okI && okO && gotIn && !gotOut && r.Brings.From.Len() == 0 && r.Discharges.From.Len() == 1
+}
+
+law WithAndCatchPartitionCharges(useWith bool, useCatch bool) {
+	let head = "type Log { Put(s string) }\ntype Bad {}\ntype MemLog {}\nlet Ctx = context { Log: MemLog{} }\nfunc ping() int fails Bad needs Log { Log.Put(\"hi\"); 1 }\n"
+	let callExpr = if useCatch { "try ping() catch { case Bad: 0 }" } else { "ping()" }
+	let bodyExpr = if useWith { "with Ctx { \(callExpr) }" } else { callExpr }
+	let failsCl = if useCatch { "" } else { "fails Bad " }
+	let needsCl = if useWith { "" } else { "needs Log " }
+	let src = "\(head)func caller() int \(failsCl)\(needsCl){\n\t\(bodyExpr)\n}\n"
+	let tbl = checkBuiltPkg(src)
+	let (sCaller, _, okC) = LookupRaw(tbl, "example/rows.caller")
+	let (sLog, _, okL) = LookupRaw(tbl, "example/rows.Log")
+	let (sBad, _, okB) = LookupRaw(tbl, "example/rows.Bad")
+	let mut hasDis = false
+	let mut hasBrings = false
+	for i in 0..tbl.Discharges.From.Len() {
+		if tbl.Discharges.From[i] == sCaller && tbl.Discharges.To[i] == sLog {
+			hasDis = true
+		}
+	}
+	for i in 0..tbl.Brings.From.Len() {
+		if tbl.Brings.From[i] == sCaller && tbl.Brings.To[i] == sLog {
+			hasBrings = true
+		}
+	}
+	let mut hasCaught = false
+	let mut hasRaises = false
+	for i in 0..tbl.Caught.From.Len() {
+		if tbl.Caught.From[i] == sCaller && tbl.Caught.To[i] == sBad {
+			hasCaught = true
+		}
+	}
+	for i in 0..tbl.Raises.From.Len() {
+		if tbl.Raises.From[i] == sCaller && tbl.Raises.To[i] == sBad {
+			hasRaises = true
+		}
+	}
+	okC && okL && okB && hasDis == useWith && hasBrings == !useWith && hasCaught == useCatch && hasRaises == !useCatch
+}
+
+test PartialRecordCatchStillRaises {
+	let tbl = checkBuiltPkg("type Err { Code int }\nfunc boom() int fails Err { 0 }\nfunc partial() int fails Err {\n\ttry boom() catch {\n\t\tcase Err{Code: 1}: 0\n\t\tcase _: 1\n\t}\n}\nfunc partialOnly() int fails Err {\n\ttry boom() catch { case Err{Code: 1}: 0 }\n}\n")
+	let (sPartialOnly, _, okP) = LookupRaw(tbl, "example/rows.partialOnly")
+	let (sPartial, _, okF) = LookupRaw(tbl, "example/rows.partial")
+	let (sErr, _, okE) = LookupRaw(tbl, "example/rows.Err")
+	assert okP && okF && okE
+	let mut raisesPartialOnly = false
+	let mut caughtPartialOnly = false
+	let mut raisesFull = false
+	for i in 0..tbl.Raises.From.Len() {
+		if tbl.Raises.From[i] == sPartialOnly && tbl.Raises.To[i] == sErr {
+			raisesPartialOnly = true
+		}
+		if tbl.Raises.From[i] == sPartial && tbl.Raises.To[i] == sErr {
+			raisesFull = true
+		}
+	}
+	for i in 0..tbl.Caught.From.Len() {
+		if tbl.Caught.From[i] == sPartialOnly && tbl.Caught.To[i] == sErr {
+			caughtPartialOnly = true
+		}
+	}
+	assert raisesPartialOnly && caughtPartialOnly && !raisesFull
+}

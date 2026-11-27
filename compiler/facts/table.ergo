@@ -1,0 +1,1358 @@
+import dense
+import option
+import slices
+
+// Package is an imported package symbol.
+let Package = uint8(1)
+
+// Func is a package-level or receiver function symbol.
+let Func = uint8(2)
+
+// Type is a declared record, union, operation type, defined type, or predeclared type symbol.
+let Type = uint8(3)
+
+// Variant is a union variant symbol.
+let Variant = uint8(4)
+
+// Field is a record or variant field symbol.
+let Field = uint8(5)
+
+// Operation is an operation declared on an operation type.
+let Operation = uint8(6)
+
+// Machine is a machine declaration symbol.
+let Machine = uint8(7)
+
+// Law is a top-level or member law symbol.
+let Law = uint8(8)
+
+// Test is a top-level or member test declaration symbol.
+let Test = uint8(9)
+
+// Context is a named context declaration symbol.
+let Context = uint8(10)
+
+// Let is a package-level let declaration symbol.
+let Let = uint8(11)
+
+// Param is a parameter of a function, law, or test.
+let Param = uint8(12)
+
+// TypeParam is a generic type parameter symbol.
+let TypeParam = uint8(13)
+
+// Local is a local variable or pattern binding symbol.
+let Local = uint8(14)
+
+// Def marks the declaring name site.
+let Def = uint8(1)
+
+// Read marks a value read, package qualifier, or capability receiver site.
+let Read = uint8(2)
+
+// Write marks an assignment target site.
+let Write = uint8(3)
+
+// Call marks the callee site of a call.
+let Call = uint8(4)
+
+// TypeUse marks a type named in a type or value-type position.
+let TypeUse = uint8(5)
+
+// Construct marks the type and field keys of a composite value construction.
+let Construct = uint8(6)
+
+// Match marks a type or field key in a pattern.
+let Match = uint8(7)
+
+// Import marks a package import site.
+let Import = uint8(8)
+
+// Needs marks a capability in a needs row.
+let Needs = uint8(9)
+
+// Fails marks a failure in a fails row.
+let Fails = uint8(10)
+
+// Provides marks a capability a context provides clause names.
+let Provides = uint8(11)
+
+// Binds marks a capability a context entry binds.
+let Binds = uint8(12)
+
+// Handles marks a failure a catch arm handles.
+let Handles = uint8(13)
+
+// Inst marks a site that instantiates a generic function or type.
+let Inst = uint8(1)
+
+// NoSym denotes an absent symbol index.
+let NoSym = uint32(0xffffffff)
+
+// NoSite denotes an absent site index.
+let NoSite = uint32(0xffffffff)
+
+// Sym tags dense symbol identifiers.
+type Sym {}
+
+// SiteID tags dense site identifiers.
+type SiteID {}
+
+// ChargeID tags dense call charge identifiers.
+type ChargeID {}
+
+// WithID tags dense with-block identifiers.
+type WithID {}
+
+// CatchID tags dense catch-expression identifiers.
+type CatchID {}
+
+// MachID tags dense machine graph identifiers.
+type MachID {}
+
+// KindName returns the canonical name of symbol kind k.
+func KindName(k uint8) string {
+	if k == Package {
+		"package"
+	} else if k == Func {
+		"func"
+	} else if k == Type {
+		"type"
+	} else if k == Variant {
+		"variant"
+	} else if k == Field {
+		"field"
+	} else if k == Operation {
+		"operation"
+	} else if k == Machine {
+		"machine"
+	} else if k == Law {
+		"law"
+	} else if k == Test {
+		"test"
+	} else if k == Context {
+		"context"
+	} else if k == Let {
+		"let"
+	} else if k == Param {
+		"param"
+	} else if k == TypeParam {
+		"typeparam"
+	} else if k == Local {
+		"local"
+	} else {
+		"unknown"
+	}
+}
+
+// SiteKindName returns the canonical name of site kind k.
+func SiteKindName(k uint8) string {
+	if k == Def {
+		"def"
+	} else if k == Read {
+		"read"
+	} else if k == Write {
+		"write"
+	} else if k == Call {
+		"call"
+	} else if k == TypeUse {
+		"typeuse"
+	} else if k == Construct {
+		"construct"
+	} else if k == Match {
+		"match"
+	} else if k == Import {
+		"import"
+	} else if k == Needs {
+		"needs"
+	} else if k == Fails {
+		"fails"
+	} else if k == Provides {
+		"provides"
+	} else if k == Binds {
+		"binds"
+	} else if k == Handles {
+		"handles"
+	} else {
+		"unknown"
+	}
+}
+
+// SymbolTable stores symbols in parallel SoA columns indexed by dense.ID[Sym].
+type SymbolTable {
+	Ids      dense.Count[Sym],
+	Handle   []string,
+	Name     []string,
+	Kind     []uint8,
+	Declared []bool,
+	File     []uint32,
+	Off      []uint32,
+	Exported []bool,
+}
+
+// SiteTable stores source sites in parallel SoA columns indexed by dense.ID[SiteID].
+type SiteTable {
+	Ids   dense.Count[SiteID],
+	Sym   []uint32,
+	Off   []uint32,
+	Encl  []uint32,
+	File  []uint32,
+	Kind  []uint8,
+	Flags []uint8,
+}
+
+// EdgeTable stores directed edges between symbols in parallel SoA columns.
+type EdgeTable {
+	From []uint32,
+	To   []uint32,
+	Site []uint32,
+}
+
+// ChargeTable stores capability and failure charges at call sites in CSR columns.
+type ChargeTable {
+	Ids       dense.Count[ChargeID],
+	File      []uint32,
+	Off       []uint32,
+	Encl      []uint32,
+	Site      []uint32,
+	CapStart  []uint32,
+	CapLen    []uint32,
+	FailStart []uint32,
+	FailLen   []uint32,
+	Caps      []uint32,
+	Fails     []uint32,
+}
+
+// WithTable stores with scopes, discharged capabilities, and context entries in CSR columns.
+type WithTable {
+	Ids            dense.Count[WithID],
+	File           []uint32,
+	Start          []uint32,
+	End            []uint32,
+	Encl           []uint32,
+	HasValue       []bool,
+	Installs       []uint32,
+	CtxStart       []uint32,
+	CtxLen         []uint32,
+	CtxSyms        []uint32,
+	DisStart       []uint32,
+	DisLen         []uint32,
+	DisSyms        []uint32,
+	EntryStart     []uint32,
+	EntryLen       []uint32,
+	EntryPkg       []string,
+	EntrySeq       []uint32,
+	EntryIsRepl    []bool,
+	EntryHasProv   []bool,
+	EntryProvStart []uint32,
+	EntryProvLen   []uint32,
+	EntryCapStart  []uint32,
+	EntryCapLen    []uint32,
+	EntryUseStart  []uint32,
+	EntryUseLen    []uint32,
+	EntryConvStart []uint32,
+	EntryConvLen   []uint32,
+	EntryProvSyms  []uint32,
+	EntryCapSyms   []uint32,
+	EntryUseSyms   []uint32,
+	EntryConvSyms  []uint32,
+}
+
+// CatchTable stores try-catch scopes and caught failure sets in CSR columns.
+type CatchTable {
+	Ids       dense.Count[CatchID],
+	File      []uint32,
+	Start     []uint32,
+	End       []uint32,
+	All       []bool,
+	FailStart []uint32,
+	FailLen   []uint32,
+	PartStart []uint32,
+	PartLen   []uint32,
+	Fails     []uint32,
+	Partly    []uint32,
+}
+
+// MachineTable stores extracted machine graphs in parallel SoA and CSR columns.
+type MachineTable {
+	Ids           dense.Count[MachID],
+	Sym           []uint32,
+	Initial       []uint32,
+	Unsure        []bool,
+	Computed      []bool,
+	StateStart    []uint32,
+	StateLen      []uint32,
+	SigStart      []uint32,
+	SigLen        []uint32,
+	ArmStart      []uint32,
+	ArmLen        []uint32,
+	TransStart    []uint32,
+	TransLen      []uint32,
+	TimerStart    []uint32,
+	TimerLen      []uint32,
+	WorkStart     []uint32,
+	WorkLen       []uint32,
+	ExitStart     []uint32,
+	ExitLen       []uint32,
+	StateNames    []string,
+	StateSyms     []uint32,
+	SigNames      []string,
+	SigSyms       []uint32,
+	ArmSite       []string,
+	ArmStateKind  []uint8,
+	ArmStateSym   []uint32,
+	ArmSigKind    []uint8,
+	ArmSigSym     []uint32,
+	ArmAltStart   []uint32,
+	ArmAltLen     []uint32,
+	AltDec        []uint8,
+	AltNextKind   []uint8,
+	AltNextSym    []uint32,
+	AltHasPayload []bool,
+	AltEmitKind   []uint8,
+	AltEmitSym    []uint32,
+	AltGuards     []bool,
+	TransKind     []uint8,
+	TransTo       []uint32,
+	TransSite     []string,
+	TimerState    []uint32,
+	TimerSig      []uint32,
+	TimerHasSig   []bool,
+	TimerSite     []string,
+	WorkState     []uint32,
+	WorkName      []string,
+	WorkStartPos  []string,
+	WorkStopPos   []string,
+	ExitName      []string,
+	ExitSite      []string,
+}
+
+// Counts holds package size counters observed during extraction.
+type Counts {
+	Nodes uint32,
+	Names uint32,
+	Rows  uint32,
+}
+
+// Table is the complete DoD semantic facts index of one package.
+type Table {
+	Path       string,
+	Files      []string,
+	Symbols    SymbolTable,
+	Sites      SiteTable,
+	Handles    []uint32,
+	ByPos      []uint32,
+	Variants   EdgeTable,
+	Calls      EdgeTable,
+	Ops        EdgeTable,
+	Needs      EdgeTable,
+	Brings     EdgeTable,
+	Discharges EdgeTable,
+	Provided   EdgeTable,
+	Fails      EdgeTable,
+	Raises     EdgeTable,
+	Caught     EdgeTable,
+	Charges    ChargeTable,
+	Withs      WithTable,
+	Catches    CatchTable,
+	Machines   MachineTable,
+	Counts     Counts,
+}
+
+// SymView is an unpacked view of one row in SymbolTable.
+type SymView {
+	Id       dense.ID[Sym],
+	Handle   string,
+	Name     string,
+	Kind     uint8,
+	Declared bool,
+	File     uint32,
+	Off      uint32,
+	Exported bool,
+}
+
+// SiteView is an unpacked view of one row in SiteTable.
+type SiteView {
+	Id    dense.ID[SiteID],
+	Sym   uint32,
+	Off   uint32,
+	Encl  uint32,
+	File  uint32,
+	Kind  uint8,
+	Flags uint8,
+}
+
+// EdgeView is an unpacked view of one row in EdgeTable.
+type EdgeView {
+	From uint32,
+	To   uint32,
+	Site uint32,
+}
+
+// Refs slices a contiguous range [Start, End) of Sites referring to one symbol.
+type Refs {
+	Start int,
+	End   int,
+}
+
+// Ref holds all sites referencing one handle inside one package table.
+type Ref {
+	Pkg    int,
+	Sym    uint32,
+	Handle string,
+	Sites  []uint32,
+}
+
+// NewTable constructs an empty package facts table for pkgPath.
+func NewTable(pkgPath string, files []string) Table {
+	Table{
+		Path:       pkgPath,
+		Files:      files,
+		Symbols:    newSymbolTable(),
+		Sites:      newSiteTable(),
+		Handles:    []uint32{},
+		ByPos:      []uint32{},
+		Variants:   newEdgeTable(),
+		Calls:      newEdgeTable(),
+		Ops:        newEdgeTable(),
+		Needs:      newEdgeTable(),
+		Brings:     newEdgeTable(),
+		Discharges: newEdgeTable(),
+		Provided:   newEdgeTable(),
+		Fails:      newEdgeTable(),
+		Raises:     newEdgeTable(),
+		Caught:     newEdgeTable(),
+		Charges:    newChargeTable(),
+		Withs:      newWithTable(),
+		Catches:    newCatchTable(),
+		Machines:   newMachineTable(),
+		Counts:     Counts{Nodes: uint32(0), Names: uint32(0), Rows: uint32(0)},
+	}
+}
+
+func newSymbolTable() SymbolTable {
+	SymbolTable{
+		Ids:      dense.NewCount[Sym](),
+		Handle:   []string{},
+		Name:     []string{},
+		Kind:     []uint8{},
+		Declared: []bool{},
+		File:     []uint32{},
+		Off:      []uint32{},
+		Exported: []bool{},
+	}
+}
+
+func newSiteTable() SiteTable {
+	SiteTable{
+		Ids:   dense.NewCount[SiteID](),
+		Sym:   []uint32{},
+		Off:   []uint32{},
+		Encl:  []uint32{},
+		File:  []uint32{},
+		Kind:  []uint8{},
+		Flags: []uint8{},
+	}
+}
+
+func newEdgeTable() EdgeTable {
+	EdgeTable{
+		From: []uint32{},
+		To:   []uint32{},
+		Site: []uint32{},
+	}
+}
+
+func newChargeTable() ChargeTable {
+	ChargeTable{
+		Ids:       dense.NewCount[ChargeID](),
+		File:      []uint32{},
+		Off:       []uint32{},
+		Encl:      []uint32{},
+		Site:      []uint32{},
+		CapStart:  []uint32{},
+		CapLen:    []uint32{},
+		FailStart: []uint32{},
+		FailLen:   []uint32{},
+		Caps:      []uint32{},
+		Fails:     []uint32{},
+	}
+}
+
+func newWithTable() WithTable {
+	WithTable{
+		Ids:            dense.NewCount[WithID](),
+		File:           []uint32{},
+		Start:          []uint32{},
+		End:            []uint32{},
+		Encl:           []uint32{},
+		HasValue:       []bool{},
+		Installs:       []uint32{},
+		CtxStart:       []uint32{},
+		CtxLen:         []uint32{},
+		CtxSyms:        []uint32{},
+		DisStart:       []uint32{},
+		DisLen:         []uint32{},
+		DisSyms:        []uint32{},
+		EntryStart:     []uint32{},
+		EntryLen:       []uint32{},
+		EntryPkg:       []string{},
+		EntrySeq:       []uint32{},
+		EntryIsRepl:    []bool{},
+		EntryHasProv:   []bool{},
+		EntryProvStart: []uint32{},
+		EntryProvLen:   []uint32{},
+		EntryCapStart:  []uint32{},
+		EntryCapLen:    []uint32{},
+		EntryUseStart:  []uint32{},
+		EntryUseLen:    []uint32{},
+		EntryConvStart: []uint32{},
+		EntryConvLen:   []uint32{},
+		EntryProvSyms:  []uint32{},
+		EntryCapSyms:   []uint32{},
+		EntryUseSyms:   []uint32{},
+		EntryConvSyms:  []uint32{},
+	}
+}
+
+func newCatchTable() CatchTable {
+	CatchTable{
+		Ids:       dense.NewCount[CatchID](),
+		File:      []uint32{},
+		Start:     []uint32{},
+		End:       []uint32{},
+		All:       []bool{},
+		FailStart: []uint32{},
+		FailLen:   []uint32{},
+		PartStart: []uint32{},
+		PartLen:   []uint32{},
+		Fails:     []uint32{},
+		Partly:    []uint32{},
+	}
+}
+
+func newMachineTable() MachineTable {
+	MachineTable{
+		Ids:           dense.NewCount[MachID](),
+		Sym:           []uint32{},
+		Initial:       []uint32{},
+		Unsure:        []bool{},
+		Computed:      []bool{},
+		StateStart:    []uint32{},
+		StateLen:      []uint32{},
+		SigStart:      []uint32{},
+		SigLen:        []uint32{},
+		ArmStart:      []uint32{},
+		ArmLen:        []uint32{},
+		TransStart:    []uint32{},
+		TransLen:      []uint32{},
+		TimerStart:    []uint32{},
+		TimerLen:      []uint32{},
+		WorkStart:     []uint32{},
+		WorkLen:       []uint32{},
+		ExitStart:     []uint32{},
+		ExitLen:       []uint32{},
+		StateNames:    []string{},
+		StateSyms:     []uint32{},
+		SigNames:      []string{},
+		SigSyms:       []uint32{},
+		ArmSite:       []string{},
+		ArmStateKind:  []uint8{},
+		ArmStateSym:   []uint32{},
+		ArmSigKind:    []uint8{},
+		ArmSigSym:     []uint32{},
+		ArmAltStart:   []uint32{},
+		ArmAltLen:     []uint32{},
+		AltDec:        []uint8{},
+		AltNextKind:   []uint8{},
+		AltNextSym:    []uint32{},
+		AltHasPayload: []bool{},
+		AltEmitKind:   []uint8{},
+		AltEmitSym:    []uint32{},
+		AltGuards:     []bool{},
+		TransKind:     []uint8{},
+		TransTo:       []uint32{},
+		TransSite:     []string{},
+		TimerState:    []uint32{},
+		TimerSig:      []uint32{},
+		TimerHasSig:   []bool{},
+		TimerSite:     []string{},
+		WorkState:     []uint32{},
+		WorkName:      []string{},
+		WorkStartPos:  []string{},
+		WorkStopPos:   []string{},
+		ExitName:      []string{},
+		ExitSite:      []string{},
+	}
+}
+
+func addSym(s mut SymbolTable, handle string, name string, kind uint8, declared bool, file uint32, off uint32, exported bool) uint32 {
+	let id = dense.Next(&s.Ids)
+	s.Handle = s.Handle.Append(handle)
+	s.Name = s.Name.Append(name)
+	s.Kind = s.Kind.Append(kind)
+	s.Declared = s.Declared.Append(declared)
+	s.File = s.File.Append(file)
+	s.Off = s.Off.Append(off)
+	s.Exported = s.Exported.Append(exported)
+	uint32(dense.Index(id))
+}
+
+func addSite(s mut SiteTable, sym uint32, off uint32, encl uint32, file uint32, kind uint8, flags uint8) uint32 {
+	let id = dense.Next(&s.Ids)
+	s.Sym = s.Sym.Append(sym)
+	s.Off = s.Off.Append(off)
+	s.Encl = s.Encl.Append(encl)
+	s.File = s.File.Append(file)
+	s.Kind = s.Kind.Append(kind)
+	s.Flags = s.Flags.Append(flags)
+	uint32(dense.Index(id))
+}
+
+func addEdge(e mut EdgeTable, from uint32, to uint32, site uint32) {
+	e.From = e.From.Append(from)
+	e.To = e.To.Append(to)
+	e.Site = e.Site.Append(site)
+}
+
+// SymbolCount returns the number of symbols in t.
+func SymbolCount(t Table) int { dense.Total(t.Symbols.Ids) }
+
+// SiteCount returns the number of sites in t.
+func SiteCount(t Table) int { dense.Total(t.Sites.Ids) }
+
+// SymbolAt returns the unpacked symbol view at index i.
+func SymbolAt(t Table, i int) SymView {
+	SymView{
+		Id:       dense.IDAt(t.Symbols.Ids, i),
+		Handle:   t.Symbols.Handle[i],
+		Name:     t.Symbols.Name[i],
+		Kind:     t.Symbols.Kind[i],
+		Declared: t.Symbols.Declared[i],
+		File:     t.Symbols.File[i],
+		Off:      t.Symbols.Off[i],
+		Exported: t.Symbols.Exported[i],
+	}
+}
+
+// SiteAt returns the unpacked site view at index i.
+func SiteAt(t Table, i int) SiteView {
+	SiteView{
+		Id:    dense.IDAt(t.Sites.Ids, i),
+		Sym:   t.Sites.Sym[i],
+		Off:   t.Sites.Off[i],
+		Encl:  t.Sites.Encl[i],
+		File:  t.Sites.File[i],
+		Kind:  t.Sites.Kind[i],
+		Flags: t.Sites.Flags[i],
+	}
+}
+
+// EdgeCount returns the number of edges in e.
+func EdgeCount(e EdgeTable) int { e.From.Len() }
+
+// EdgeAt returns the unpacked edge view at index i.
+func EdgeAt(e EdgeTable, i int) EdgeView {
+	EdgeView{From: e.From[i], To: e.To[i], Site: e.Site[i]}
+}
+
+// Lookup finds handle in t using binary search over Handles, returning its dense symbol id, probe count, and found flag.
+func Lookup(t Table, handle string) (dense.Opt[Sym], int, bool) {
+	let n = t.Handles.Len()
+	let mut lo = 0
+	let mut hi = n
+	let mut probes = 0
+	for lo < hi {
+		probes = probes + 1
+		let mid = lo + (hi-lo)/2
+		let idx = int(t.Handles[mid])
+		let h = t.Symbols.Handle[idx]
+		if h == handle {
+			return (dense.OptOf(dense.IDAt(t.Symbols.Ids, idx)), probes, true)
+		}
+		if h < handle {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	(dense.NoID[Sym](), probes, false)
+}
+
+// LookupRaw finds handle in t and returns the raw uint32 symbol index, probe count, and found flag.
+func LookupRaw(t Table, handle string) (uint32, int, bool) {
+	let (opt, probes, _) = Lookup(t, handle)
+	match dense.Unpack(opt) {
+	case option.Some{Value: id}:
+		(uint32(dense.Index(id)), probes, true)
+	case option.None:
+		(NoSym, probes, false)
+	}
+}
+
+// RefsFor returns the Sites slice range of all sites referencing symbol idx and the number of binary-search probes performed.
+func RefsFor(t Table, idx uint32) (Refs, int) {
+	let n = SiteCount(t)
+	let mut probes = 0
+	let mut lo = 0
+	let mut hi = n
+	for lo < hi {
+		probes = probes + 1
+		let mid = lo + (hi-lo)/2
+		if t.Sites.Sym[mid] < idx {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	let start = lo
+	let mut lo2 = start
+	let mut hi2 = n
+	for lo2 < hi2 {
+		probes = probes + 1
+		let mid = lo2 + (hi2-lo2)/2
+		if t.Sites.Sym[mid] <= idx {
+			lo2 = mid + 1
+		} else {
+			hi2 = mid
+		}
+	}
+	(Refs{Start: start, End: lo2}, probes)
+}
+
+// At finds the site at (file, off) using binary search on ByPos and returns (sym, kind, ok).
+func At(t Table, file uint32, off uint32) (uint32, uint8, bool) {
+	let n = t.ByPos.Len()
+	if n == 0 {
+		return (NoSym, uint8(0), false)
+	}
+	let mut lo = 0
+	let mut hi = n
+	for lo < hi {
+		let mid = lo + (hi-lo)/2
+		let st = int(t.ByPos[mid])
+		let mf = t.Sites.File[st]
+		let mo = t.Sites.Off[st]
+		if mf < file || (mf == file && mo < off) {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	if lo < n {
+		let st = int(t.ByPos[lo])
+		if t.Sites.File[st] == file && t.Sites.Off[st] == off {
+			return (t.Sites.Sym[st], t.Sites.Kind[st], true)
+		}
+	}
+	(NoSym, uint8(0), false)
+}
+
+// References queries tables for all references to handle h and returns the per-package matches along with total index reads.
+func References(tables []Table, h string) ([]Ref, int) {
+	let mut out = []Ref{}
+	let mut reads = 0
+	for p in 0..tables.Len() {
+		let t = tables[p]
+		let (sym, lprobes, ok) = LookupRaw(t, h)
+		reads = reads + lprobes
+		if !ok {
+			continue
+		}
+		let (refs, rprobes) = RefsFor(t, sym)
+		reads = reads + rprobes
+		if refs.End > refs.Start {
+			let mut ss = slices.WithCapacity[uint32](refs.End - refs.Start)
+			for i in refs.Start..refs.End {
+				reads = reads + 1
+				ss = ss.Append(uint32(i))
+			}
+			out = out.Append(Ref{Pkg: p, Sym: sym, Handle: h, Sites: ss})
+		}
+	}
+	(out, reads)
+}
+
+func symLess(s SymbolTable, a int, b int) bool {
+	if s.Handle[a] != s.Handle[b] {
+		s.Handle[a] < s.Handle[b]
+	} else {
+		a < b
+	}
+}
+
+func siteLess(s SiteTable, a int, b int) bool {
+	if s.Sym[a] != s.Sym[b] {
+		return s.Sym[a] < s.Sym[b]
+	}
+	if s.File[a] != s.File[b] {
+		return s.File[a] < s.File[b]
+	}
+	if s.Off[a] != s.Off[b] {
+		return s.Off[a] < s.Off[b]
+	}
+	if s.Kind[a] != s.Kind[b] {
+		return s.Kind[a] < s.Kind[b]
+	}
+	a < b
+}
+
+func byPosLess(s SiteTable, a int, b int) bool {
+	if s.File[a] != s.File[b] {
+		return s.File[a] < s.File[b]
+	}
+	if s.Off[a] != s.Off[b] {
+		return s.Off[a] < s.Off[b]
+	}
+	if s.Kind[a] != s.Kind[b] {
+		return s.Kind[a] < s.Kind[b]
+	}
+	if s.Sym[a] != s.Sym[b] {
+		return s.Sym[a] < s.Sym[b]
+	}
+	a < b
+}
+
+func edgeLess(e EdgeTable, a int, b int) bool {
+	if e.From[a] != e.From[b] {
+		return e.From[a] < e.From[b]
+	}
+	if e.To[a] != e.To[b] {
+		return e.To[a] < e.To[b]
+	}
+	if e.Site[a] != e.Site[b] {
+		return e.Site[a] < e.Site[b]
+	}
+	a < b
+}
+
+func sortPermSyms(s SymbolTable, n int) []uint32 {
+	let mut order = slices.WithCapacity[uint32](n)
+	for i in 0..n {
+		order = order.Append(uint32(i))
+	}
+	if n < 2 {
+		return order
+	}
+	let mut tmp = slices.WithCapacity[uint32](n)
+	for _ in 0..n {
+		tmp = tmp.Append(uint32(0))
+	}
+	let mut width = 1
+	for width < n {
+		let mut i = 0
+		for i < n {
+			let lo = i
+			let mid = if i+width < n { i + width } else { n }
+			let hi = if i+2*width < n { i + 2*width } else { n }
+			let mut l = lo
+			let mut r = mid
+			let mut k = lo
+			for l < mid && r < hi {
+				if symLess(s, int(order[l]), int(order[r])) {
+					tmp[k] = order[l]
+					l = l + 1
+				} else {
+					tmp[k] = order[r]
+					r = r + 1
+				}
+				k = k + 1
+			}
+			for l < mid {
+				tmp[k] = order[l]
+				l = l + 1
+				k = k + 1
+			}
+			for r < hi {
+				tmp[k] = order[r]
+				r = r + 1
+				k = k + 1
+			}
+			for j in lo..hi {
+				order[j] = tmp[j]
+			}
+			i = i + 2*width
+		}
+		width = width * 2
+	}
+	order
+}
+
+func sortPermSites(s SiteTable, n int) []uint32 {
+	let mut order = slices.WithCapacity[uint32](n)
+	for i in 0..n {
+		order = order.Append(uint32(i))
+	}
+	if n < 2 {
+		return order
+	}
+	let mut tmp = slices.WithCapacity[uint32](n)
+	for _ in 0..n {
+		tmp = tmp.Append(uint32(0))
+	}
+	let mut width = 1
+	for width < n {
+		let mut i = 0
+		for i < n {
+			let lo = i
+			let mid = if i+width < n { i + width } else { n }
+			let hi = if i+2*width < n { i + 2*width } else { n }
+			let mut l = lo
+			let mut r = mid
+			let mut k = lo
+			for l < mid && r < hi {
+				if siteLess(s, int(order[l]), int(order[r])) {
+					tmp[k] = order[l]
+					l = l + 1
+				} else {
+					tmp[k] = order[r]
+					r = r + 1
+				}
+				k = k + 1
+			}
+			for l < mid {
+				tmp[k] = order[l]
+				l = l + 1
+				k = k + 1
+			}
+			for r < hi {
+				tmp[k] = order[r]
+				r = r + 1
+				k = k + 1
+			}
+			for j in lo..hi {
+				order[j] = tmp[j]
+			}
+			i = i + 2*width
+		}
+		width = width * 2
+	}
+	order
+}
+
+func sortPermByPos(s SiteTable, n int) []uint32 {
+	let mut order = slices.WithCapacity[uint32](n)
+	for i in 0..n {
+		order = order.Append(uint32(i))
+	}
+	if n < 2 {
+		return order
+	}
+	let mut tmp = slices.WithCapacity[uint32](n)
+	for _ in 0..n {
+		tmp = tmp.Append(uint32(0))
+	}
+	let mut width = 1
+	for width < n {
+		let mut i = 0
+		for i < n {
+			let lo = i
+			let mid = if i+width < n { i + width } else { n }
+			let hi = if i+2*width < n { i + 2*width } else { n }
+			let mut l = lo
+			let mut r = mid
+			let mut k = lo
+			for l < mid && r < hi {
+				if byPosLess(s, int(order[l]), int(order[r])) {
+					tmp[k] = order[l]
+					l = l + 1
+				} else {
+					tmp[k] = order[r]
+					r = r + 1
+				}
+				k = k + 1
+			}
+			for l < mid {
+				tmp[k] = order[l]
+				l = l + 1
+				k = k + 1
+			}
+			for r < hi {
+				tmp[k] = order[r]
+				r = r + 1
+				k = k + 1
+			}
+			for j in lo..hi {
+				order[j] = tmp[j]
+			}
+			i = i + 2*width
+		}
+		width = width * 2
+	}
+	order
+}
+
+func sortAndDedupEdges(e EdgeTable) EdgeTable {
+	let n = e.From.Len()
+	if n == 0 {
+		return e
+	}
+	let mut order = slices.WithCapacity[uint32](n)
+	for i in 0..n {
+		order = order.Append(uint32(i))
+	}
+	if n > 1 {
+		let mut tmp = slices.WithCapacity[uint32](n)
+		for _ in 0..n {
+			tmp = tmp.Append(uint32(0))
+		}
+		let mut width = 1
+		for width < n {
+			let mut i = 0
+			for i < n {
+				let lo = i
+				let mid = if i+width < n { i + width } else { n }
+				let hi = if i+2*width < n { i + 2*width } else { n }
+				let mut l = lo
+				let mut r = mid
+				let mut k = lo
+				for l < mid && r < hi {
+					if edgeLess(e, int(order[l]), int(order[r])) {
+						tmp[k] = order[l]
+						l = l + 1
+					} else {
+						tmp[k] = order[r]
+						r = r + 1
+					}
+					k = k + 1
+				}
+				for l < mid {
+					tmp[k] = order[l]
+					l = l + 1
+					k = k + 1
+				}
+				for r < hi {
+					tmp[k] = order[r]
+					r = r + 1
+					k = k + 1
+				}
+				for j in lo..hi {
+					order[j] = tmp[j]
+				}
+				i = i + 2*width
+			}
+			width = width * 2
+		}
+	}
+	let mut out = EdgeTable{
+		From: slices.WithCapacity[uint32](n),
+		To:   slices.WithCapacity[uint32](n),
+		Site: slices.WithCapacity[uint32](n),
+	}
+	for i in 0..n {
+		let idx = int(order[i])
+		let f = e.From[idx]
+		let to = e.To[idx]
+		let st = e.Site[idx]
+		let m = out.From.Len()
+		if m > 0 && out.From[m-1] == f && out.To[m-1] == to && out.Site[m-1] == st {
+			continue
+		}
+		out.From = out.From.Append(f)
+		out.To = out.To.Append(to)
+		out.Site = out.Site.Append(st)
+	}
+	out
+}
+
+func remapSymID(remap []uint32, x uint32) uint32 {
+	if x == NoSym {
+		NoSym
+	} else if int(x) < remap.Len() {
+		remap[int(x)]
+	} else {
+		x
+	}
+}
+
+func remapSiteID(remap []uint32, x uint32) uint32 {
+	if x == NoSite || x == NoSym {
+		x
+	} else if int(x) < remap.Len() {
+		remap[int(x)]
+	} else {
+		x
+	}
+}
+
+func remapEdge(e EdgeTable, symRemap []uint32, siteRemap []uint32) EdgeTable {
+	let n = e.From.Len()
+	let mut out = EdgeTable{
+		From: slices.WithCapacity[uint32](n),
+		To:   slices.WithCapacity[uint32](n),
+		Site: slices.WithCapacity[uint32](n),
+	}
+	for i in 0..n {
+		out.From = out.From.Append(remapSymID(symRemap, e.From[i]))
+		out.To = out.To.Append(remapSymID(symRemap, e.To[i]))
+		out.Site = out.Site.Append(remapSiteID(siteRemap, e.Site[i]))
+	}
+	sortAndDedupEdges(out)
+}
+
+func remapSymSlice(xs []uint32, symRemap []uint32) []uint32 {
+	let mut out = slices.WithCapacity[uint32](xs.Len())
+	for x in xs {
+		out = out.Append(remapSymID(symRemap, x))
+	}
+	out
+}
+
+func sortUniqueUint32(xs []uint32) []uint32 {
+	let n = xs.Len()
+	if n < 2 {
+		return xs
+	}
+	let mut ys = slices.Clone(xs)
+	let mut tmp = slices.WithCapacity[uint32](n)
+	for _ in 0..n {
+		tmp = tmp.Append(uint32(0))
+	}
+	let mut width = 1
+	for width < n {
+		let mut i = 0
+		for i < n {
+			let lo = i
+			let mid = if i+width < n { i + width } else { n }
+			let hi = if i+2*width < n { i + 2*width } else { n }
+			let mut l = lo
+			let mut r = mid
+			let mut k = lo
+			for l < mid && r < hi {
+				if ys[l] <= ys[r] {
+					tmp[k] = ys[l]
+					l = l + 1
+				} else {
+					tmp[k] = ys[r]
+					r = r + 1
+				}
+				k = k + 1
+			}
+			for l < mid {
+				tmp[k] = ys[l]
+				l = l + 1
+				k = k + 1
+			}
+			for r < hi {
+				tmp[k] = ys[r]
+				r = r + 1
+				k = k + 1
+			}
+			for j in lo..hi {
+				ys[j] = tmp[j]
+			}
+			i = i + 2*width
+		}
+		width = width * 2
+	}
+	let mut out = slices.WithCapacity[uint32](n)
+	for x in ys {
+		let m = out.Len()
+		if m == 0 || out[m-1] != x {
+			out = out.Append(x)
+		}
+	}
+	out
+}
+
+// Reindex canonicalizes symbol and site order, builds Handles and ByPos binary-search indexes, and remaps all cross-references.
+func Reindex(t Table) Table {
+	let nSym = dense.Total(t.Symbols.Ids)
+	let symOrder = sortPermSyms(t.Symbols, nSym)
+	let mut symRemap = slices.WithCapacity[uint32](nSym)
+	for _ in 0..nSym {
+		symRemap = symRemap.Append(uint32(0))
+	}
+	let mut syms = SymbolTable{
+		Ids:      dense.NewCount[Sym](),
+		Handle:   slices.WithCapacity[string](nSym),
+		Name:     slices.WithCapacity[string](nSym),
+		Kind:     slices.WithCapacity[uint8](nSym),
+		Declared: slices.WithCapacity[bool](nSym),
+		File:     slices.WithCapacity[uint32](nSym),
+		Off:      slices.WithCapacity[uint32](nSym),
+		Exported: slices.WithCapacity[bool](nSym),
+	}
+	let mut handles = slices.WithCapacity[uint32](nSym)
+	for newIdx in 0..nSym {
+		let oldIdx = int(symOrder[newIdx])
+		symRemap[oldIdx] = uint32(newIdx)
+		let _ = dense.Next(&syms.Ids)
+		syms.Handle = syms.Handle.Append(t.Symbols.Handle[oldIdx])
+		syms.Name = syms.Name.Append(t.Symbols.Name[oldIdx])
+		syms.Kind = syms.Kind.Append(t.Symbols.Kind[oldIdx])
+		syms.Declared = syms.Declared.Append(t.Symbols.Declared[oldIdx])
+		syms.File = syms.File.Append(t.Symbols.File[oldIdx])
+		syms.Off = syms.Off.Append(t.Symbols.Off[oldIdx])
+		syms.Exported = syms.Exported.Append(t.Symbols.Exported[oldIdx])
+		if t.Symbols.Handle[oldIdx] != "" {
+			handles = handles.Append(uint32(newIdx))
+		}
+	}
+
+	let nSite = dense.Total(t.Sites.Ids)
+	let remappedSites = SiteTable{
+		Ids:   t.Sites.Ids,
+		Sym:   remapSymSlice(t.Sites.Sym, symRemap),
+		Off:   t.Sites.Off,
+		Encl:  remapSymSlice(t.Sites.Encl, symRemap),
+		File:  t.Sites.File,
+		Kind:  t.Sites.Kind,
+		Flags: t.Sites.Flags,
+	}
+	let siteOrder = sortPermSites(remappedSites, nSite)
+	let mut siteRemap = slices.WithCapacity[uint32](nSite)
+	for _ in 0..nSite {
+		siteRemap = siteRemap.Append(uint32(0))
+	}
+	let mut sites = SiteTable{
+		Ids:   dense.NewCount[SiteID](),
+		Sym:   slices.WithCapacity[uint32](nSite),
+		Off:   slices.WithCapacity[uint32](nSite),
+		Encl:  slices.WithCapacity[uint32](nSite),
+		File:  slices.WithCapacity[uint32](nSite),
+		Kind:  slices.WithCapacity[uint8](nSite),
+		Flags: slices.WithCapacity[uint8](nSite),
+	}
+	for newIdx in 0..nSite {
+		let oldIdx = int(siteOrder[newIdx])
+		siteRemap[oldIdx] = uint32(newIdx)
+		let _ = dense.Next(&sites.Ids)
+		sites.Sym = sites.Sym.Append(remappedSites.Sym[oldIdx])
+		sites.Off = sites.Off.Append(remappedSites.Off[oldIdx])
+		sites.Encl = sites.Encl.Append(remappedSites.Encl[oldIdx])
+		sites.File = sites.File.Append(remappedSites.File[oldIdx])
+		sites.Kind = sites.Kind.Append(remappedSites.Kind[oldIdx])
+		sites.Flags = sites.Flags.Append(remappedSites.Flags[oldIdx])
+	}
+	let byPos = sortPermByPos(sites, nSite)
+
+	let mut chSites = slices.WithCapacity[uint32](t.Charges.Site.Len())
+	for st in t.Charges.Site {
+		chSites = chSites.Append(remapSiteID(siteRemap, st))
+	}
+	let charges = ChargeTable{
+		..t.Charges,
+		Encl:  remapSymSlice(t.Charges.Encl, symRemap),
+		Site:  chSites,
+		Caps:  remapSymSlice(t.Charges.Caps, symRemap),
+		Fails: remapSymSlice(t.Charges.Fails, symRemap),
+	}
+	let withs = WithTable{
+		..t.Withs,
+		Encl:          remapSymSlice(t.Withs.Encl, symRemap),
+		Installs:      remapSymSlice(t.Withs.Installs, symRemap),
+		CtxSyms:       remapSymSlice(t.Withs.CtxSyms, symRemap),
+		DisSyms:       remapSymSlice(t.Withs.DisSyms, symRemap),
+		EntryProvSyms: remapSymSlice(t.Withs.EntryProvSyms, symRemap),
+		EntryCapSyms:  remapSymSlice(t.Withs.EntryCapSyms, symRemap),
+		EntryUseSyms:  remapSymSlice(t.Withs.EntryUseSyms, symRemap),
+		EntryConvSyms: remapSymSlice(t.Withs.EntryConvSyms, symRemap),
+	}
+	let catches = CatchTable{
+		..t.Catches,
+		Fails:  remapSymSlice(t.Catches.Fails, symRemap),
+		Partly: remapSymSlice(t.Catches.Partly, symRemap),
+	}
+	let machines = MachineTable{
+		..t.Machines,
+		Sym:         remapSymSlice(t.Machines.Sym, symRemap),
+		StateSyms:   remapSymSlice(t.Machines.StateSyms, symRemap),
+		SigSyms:     remapSymSlice(t.Machines.SigSyms, symRemap),
+		ArmStateSym: remapSymSlice(t.Machines.ArmStateSym, symRemap),
+		ArmSigSym:   remapSymSlice(t.Machines.ArmSigSym, symRemap),
+		AltNextSym:  remapSymSlice(t.Machines.AltNextSym, symRemap),
+		AltEmitSym:  remapSymSlice(t.Machines.AltEmitSym, symRemap),
+		TransTo:     remapSymSlice(t.Machines.TransTo, symRemap),
+		TimerState:  remapSymSlice(t.Machines.TimerState, symRemap),
+		TimerSig:    remapSymSlice(t.Machines.TimerSig, symRemap),
+		WorkState:   remapSymSlice(t.Machines.WorkState, symRemap),
+	}
+	Table{
+		..t,
+		Symbols:    syms,
+		Sites:      sites,
+		Handles:    handles,
+		ByPos:      byPos,
+		Variants:   remapEdge(t.Variants, symRemap, siteRemap),
+		Calls:      remapEdge(t.Calls, symRemap, siteRemap),
+		Ops:        remapEdge(t.Ops, symRemap, siteRemap),
+		Needs:      remapEdge(t.Needs, symRemap, siteRemap),
+		Brings:     remapEdge(t.Brings, symRemap, siteRemap),
+		Discharges: remapEdge(t.Discharges, symRemap, siteRemap),
+		Provided:   remapEdge(t.Provided, symRemap, siteRemap),
+		Fails:      remapEdge(t.Fails, symRemap, siteRemap),
+		Raises:     remapEdge(t.Raises, symRemap, siteRemap),
+		Caught:     remapEdge(t.Caught, symRemap, siteRemap),
+		Charges:    charges,
+		Withs:      withs,
+		Catches:    catches,
+		Machines:   machines,
+	}
+}
+
+func ceilLog2(n int) int {
+	let mut k = 0
+	let mut v = 1
+	for v < n {
+		k = k + 1
+		v = v * 2
+	}
+	k + 1
+}
+
+law LookupFindsIndexedSymbols(h0 string, h1 string, h2 string) {
+	let a0 = "p." + h0 + "_0"
+	let a1 = "p." + h1 + "_1"
+	let a2 = "p." + h2 + "_2"
+	let mut tbl = NewTable("p", []string{"a.ergo"})
+	let _ = addSym(&tbl.Symbols, a0, a0, Func, true, uint32(0), uint32(10), true)
+	let _ = addSym(&tbl.Symbols, a1, a1, Func, true, uint32(0), uint32(20), true)
+	let _ = addSym(&tbl.Symbols, a2, a2, Func, true, uint32(0), uint32(30), true)
+	let r = Reindex(tbl)
+	let (s0, p0, ok0) = LookupRaw(r, a0)
+	let (s1, p1, ok1) = LookupRaw(r, a1)
+	let (s2, p2, ok2) = LookupRaw(r, a2)
+	let (_, _, miss) = LookupRaw(r, a0+"_missing")
+	ok0 && ok1 && ok2 && !miss && r.Symbols.Handle[int(s0)] == a0 && r.Symbols.Handle[int(s1)] == a1 && r.Symbols.Handle[int(s2)] == a2 && p0 <= 3 && p1 <= 3 && p2 <= 3
+}
+
+law AtAndReferencesStayBounded(raw0 int, raw1 int) {
+	let base = if raw0 < 0 { -raw0 % 1000 } else { raw0 % 1000 }
+	let delta = if raw1 < 0 { -raw1 % 500 } else { raw1 % 500 }
+	let off0 = uint32(base)
+	let off1 = uint32(base + 10 + delta)
+	let mut tbl = NewTable("p", []string{"a.ergo"})
+	let sa = addSym(&tbl.Symbols, "p.A", "A", Func, true, uint32(0), off0, true)
+	let sb = addSym(&tbl.Symbols, "p.B", "B", Func, true, uint32(0), off1, true)
+	let _ = addSite(&tbl.Sites, sa, off0, NoSym, uint32(0), Def, uint8(0))
+	let _ = addSite(&tbl.Sites, sb, off1, NoSym, uint32(0), Def, uint8(0))
+	let _ = addSite(&tbl.Sites, sa, off1+uint32(5), sb, uint32(0), Call, Inst)
+	let r = Reindex(tbl)
+	let (_, k0, ok0) = At(r, uint32(0), off0)
+	let (refs, reads) = References([]Table{r}, "p.A")
+	let bound = ceilLog2(SymbolCount(r)+1) + 2*ceilLog2(SiteCount(r)+1) + 4
+	ok0 && k0 == Def && refs.Len() == 1 && refs[0].Sites.Len() == 2 && reads <= bound
+}
+
+test ReindexSortsAndRemaps {
+	let mut tbl = NewTable("pkg", []string{"a.ergo"})
+	let sb = addSym(&tbl.Symbols, "pkg.Z", "Z", Func, true, uint32(0), uint32(20), true)
+	let sa = addSym(&tbl.Symbols, "pkg.A", "A", Func, true, uint32(0), uint32(10), true)
+	let st = addSite(&tbl.Sites, sa, uint32(30), sb, uint32(0), Call, Inst)
+	let _ = addSite(&tbl.Sites, sb, uint32(20), NoSym, uint32(0), Def, uint8(0))
+	addEdge(&tbl.Calls, sb, sa, st)
+	let r = Reindex(tbl)
+	let (ra, _, oka) = LookupRaw(r, "pkg.A")
+	let (rb, _, okb) = LookupRaw(r, "pkg.Z")
+	assert oka && okb
+	assert ra == uint32(0) && rb == uint32(1)
+	assert r.Calls.From.Len() == 1
+	assert r.Calls.From[0] == rb && r.Calls.To[0] == ra
+	let cs = r.Calls.Site[0]
+	assert r.Sites.Sym[int(cs)] == ra && r.Sites.Encl[int(cs)] == rb && r.Sites.Flags[int(cs)] == Inst
+	let (asym, ak, aok) = At(r, uint32(0), uint32(30))
+	assert aok && asym == ra && ak == Call
+	let (refs, _) = References([]Table{r}, "pkg.A")
+	assert refs.Len() == 1 && refs[0].Sites.Len() == 1 && refs[0].Sites[0] == cs
+}

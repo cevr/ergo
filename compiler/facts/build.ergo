@@ -1,0 +1,3589 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+type ctxDeclInfo {
+	PkgPath string,
+	DepIdx  int,
+	File    int,
+	Node    dense.ID[syntax.Node],
+	Name    string,
+}
+
+type withRaw {
+	File       uint32,
+	Start      uint32,
+	End        uint32,
+	Encl       uint32,
+	ArgFiles   []int,
+	Args       []dense.ID[syntax.Node],
+	DeclCtxIdx int,
+	Installs   uint32,
+	HasValue   bool,
+	ExtraCaps  []uint32,
+}
+
+type catchRaw {
+	File   uint32,
+	Start  uint32,
+	End    uint32,
+	All    bool,
+	Fails  []uint32,
+	Partly []uint32,
+}
+
+type chargeRaw {
+	File  uint32,
+	Off   uint32,
+	Encl  uint32,
+	Site  uint32,
+	Caps  []uint32,
+	Fails []uint32,
+}
+
+type builder {
+	s              store.Store,
+	k              expr.Pkg,
+	t              expr.Typer,
+	pkgPath        string,
+	tbl            Table,
+	symMap         Map[string, uint32],
+	funcCounts     Map[string, uint32],
+	depFuncCounts  []Map[string, uint32],
+	localSeen      Map[string, uint32],
+	localDupCounts Map[string, uint32],
+	filePkgAliases []Map[string, string],
+	exprType       []dense.Opt[store.TKey],
+	instByCall     []int,
+	instByAt       []int,
+	callByNode     []int,
+	capByNode      []int,
+	litByNode      []int,
+	decodeByNode   []int,
+	declByPNode    []int,
+	localSymByDef  []uint32,
+	encl           uint32,
+	file           uint32,
+	fnResType      dense.Opt[store.TKey],
+	inCall         bool,
+	inWrite        bool,
+	inType         bool,
+	inCatchPat     bool,
+	inCapRecv      bool,
+	hasMachine     bool,
+	lastCallSite   uint32,
+	lastCallSym    uint32,
+	opFrom         []uint32,
+	opTo           []uint32,
+	varFrom        []uint32,
+	varTo          []uint32,
+	needFrom       []uint32,
+	needTo         []uint32,
+	needSite       []uint32,
+	failFrom       []uint32,
+	failTo         []uint32,
+	failSite       []uint32,
+	callFrom       []uint32,
+	callTo         []uint32,
+	callSite       []uint32,
+	ctxDecls       []ctxDeclInfo,
+	withs          []withRaw,
+	catches        []catchRaw,
+	charges        []chargeRaw,
+}
+
+// Written reports whether node id is a source-written top-level declaration in p.
+func Written(p syntax.Parsed, id dense.ID[syntax.Node]) bool {
+	if p.Failed {
+		return false
+	}
+	let k = syntax.KindOf(p.Tree, id)
+	k == syntax.KImportDecl || k == syntax.KVarDecl || k == syntax.KTypeDecl || k == syntax.KFuncDecl || k == syntax.KContextDecl || k == syntax.KLawDecl || k == syntax.KTestDecl
+}
+
+// Build constructs the semantic facts Table for a checked package.
+func Build(s store.Store, k expr.Pkg, t expr.Typer) Table {
+	let mut b = newBuilder(s, k, t)
+	for f in 0..k.Parsed.Len() {
+		b.file = uint32(f)
+		let p = k.Parsed[f]
+		if p.Failed {
+			continue
+		}
+		let root = syntax.Root(p.Tree)
+		if syntax.KindOf(p.Tree, root) != syntax.KFile {
+			continue
+		}
+		let decls = syntax.FileOf(p.Tree, root).Decls
+		for i in 0..syntax.Len(decls) {
+			let d = syntax.Item(p.Tree, decls, i)
+			if Written(p, d) {
+				visitTopDecl(&b, p, d)
+			}
+		}
+	}
+	buildDerivedRows(&b)
+	Reindex(b.tbl)
+}
+
+func newBuilder(s store.Store, k expr.Pkg, t expr.Typer) builder {
+	let rawPkg = store.PathOf(s)
+	let pkgPath = if rawPkg == "" { "main" } else { rawPkg }
+	let mut files = slices.WithCapacity[string](k.Files.Len())
+	for f in k.Files {
+		files = files.Append(f.Name)
+	}
+	let rawRows = bind.Written(k.Ps)
+	let rows = if rawRows < 1 { 1 } else { rawRows }
+	let mut exprType = slices.WithCapacity[dense.Opt[store.TKey]](rows)
+	let mut instByCall = slices.WithCapacity[int](rows)
+	let mut instByAt = slices.WithCapacity[int](rows)
+	let mut callByNode = slices.WithCapacity[int](rows)
+	let mut capByNode = slices.WithCapacity[int](rows)
+	let mut litByNode = slices.WithCapacity[int](rows)
+	let mut decodeByNode = slices.WithCapacity[int](rows)
+	let mut declByPNode = slices.WithCapacity[int](rows)
+	let mut localSymByDef = slices.WithCapacity[uint32](rows)
+	for _ in 0..rows {
+		exprType = exprType.Append(dense.NoID[store.TKey]())
+		instByCall = instByCall.Append(-1)
+		instByAt = instByAt.Append(-1)
+		callByNode = callByNode.Append(-1)
+		capByNode = capByNode.Append(-1)
+		litByNode = litByNode.Append(-1)
+		decodeByNode = decodeByNode.Append(-1)
+		declByPNode = declByPNode.Append(-1)
+		localSymByDef = localSymByDef.Append(NoSym)
+	}
+	for e in t.Entries {
+		let idx = dense.Index(e.At)
+		if idx >= 0 && idx < rows {
+			exprType[idx] = dense.OptOf(e.T)
+		}
+	}
+	for i in 0..t.Insts.Len() {
+		let inst = t.Insts[i]
+		let ci = dense.Index(inst.Call)
+		if ci >= 0 && ci < rows {
+			instByCall[ci] = i
+		}
+		let ai = dense.Index(inst.At)
+		if ai >= 0 && ai < rows {
+			instByAt[ai] = i
+		}
+	}
+	for i in 0..t.Calls.Len() {
+		let ci = dense.Index(t.Calls[i].Call)
+		if ci >= 0 && ci < rows {
+			callByNode[ci] = i
+		}
+	}
+	for i in 0..t.Caps.Len() {
+		let ci = dense.Index(t.Caps[i].Call)
+		if ci >= 0 && ci < rows {
+			capByNode[ci] = i
+		}
+	}
+	for i in 0..t.Lits.Len() {
+		let li = dense.Index(t.Lits[i].At)
+		if li >= 0 && li < rows {
+			litByNode[li] = i
+		}
+	}
+	for i in 0..t.Decodes.Len() {
+		let di = dense.Index(t.Decodes[i].Call)
+		if di >= 0 && di < rows {
+			decodeByNode[di] = i
+		}
+	}
+	for i in 0..store.NumDecls(s) {
+		let d = store.DeclOf(s, store.DeclAt(s, i))
+		if int(d.File) < k.Parsed.Len() {
+			let tr = k.Parsed[int(d.File)].Tree
+			if int(d.Node) < syntax.NumNodes(tr) {
+				let nd = syntax.NodeAt(tr, int(d.Node))
+				let pn = bind.PNodeOf(k.Ps, int(d.File), nd)
+				let pi = dense.Index(pn)
+				if pi >= 0 && pi < rows {
+					declByPNode[pi] = i
+				}
+			}
+		}
+	}
+
+	let funcCounts = countFuncs(k.Parsed)
+	let mut depFuncCounts = slices.WithCapacity[Map[string, uint32]](k.Deps.Len())
+	for d in k.Deps {
+		depFuncCounts = depFuncCounts.Append(countFuncs(d.K.Parsed))
+	}
+
+	let mut nodes = uint32(0)
+	for p in k.Parsed {
+		nodes = nodes + uint32(syntax.NumNodes(p.Tree))
+	}
+	let mut tbl = NewTable(pkgPath, files)
+	tbl.Counts = Counts{
+		Nodes: nodes,
+		Names: uint32(store.NumNames(s)),
+		Rows:  uint32(rawRows),
+	}
+
+	let mut ctxDecls = []ctxDeclInfo{}
+	for f in 0..k.Parsed.Len() {
+		collectCtxDecls(&ctxDecls, pkgPath, -1, f, k.Parsed[f])
+	}
+	for di in 0..k.Deps.Len() {
+		let dep = k.Deps[di]
+		for f in 0..dep.K.Parsed.Len() {
+			collectCtxDecls(&ctxDecls, dep.Path, di, f, dep.K.Parsed[f])
+		}
+	}
+
+	let mut filePkgAliases = slices.WithCapacity[Map[string, string]](k.Parsed.Len())
+	for _ in 0..k.Parsed.Len() {
+		filePkgAliases = filePkgAliases.Append(Map[string, string]{})
+	}
+
+	builder{
+		s:              s,
+		k:              k,
+		t:              t,
+		pkgPath:        pkgPath,
+		tbl:            tbl,
+		symMap:         Map[string, uint32]{},
+		funcCounts:     funcCounts,
+		depFuncCounts:  depFuncCounts,
+		localSeen:      Map[string, uint32]{},
+		localDupCounts: Map[string, uint32]{},
+		filePkgAliases: filePkgAliases,
+		exprType:       exprType,
+		instByCall:     instByCall,
+		instByAt:       instByAt,
+		callByNode:     callByNode,
+		capByNode:      capByNode,
+		litByNode:      litByNode,
+		decodeByNode:   decodeByNode,
+		declByPNode:    declByPNode,
+		localSymByDef:  localSymByDef,
+		encl:           NoSym,
+		file:           uint32(0),
+		fnResType:      dense.NoID[store.TKey](),
+		inCall:         false,
+		inWrite:        false,
+		inType:         false,
+		inCatchPat:     false,
+		inCapRecv:      false,
+		hasMachine:     false,
+		lastCallSite:   NoSite,
+		lastCallSym:    NoSym,
+		opFrom:         []uint32{},
+		opTo:           []uint32{},
+		varFrom:        []uint32{},
+		varTo:          []uint32{},
+		needFrom:       []uint32{},
+		needTo:         []uint32{},
+		needSite:       []uint32{},
+		failFrom:       []uint32{},
+		failTo:         []uint32{},
+		failSite:       []uint32{},
+		callFrom:       []uint32{},
+		callTo:         []uint32{},
+		callSite:       []uint32{},
+		ctxDecls:       ctxDecls,
+		withs:          []withRaw{},
+		catches:        []catchRaw{},
+		charges:        []chargeRaw{},
+	}
+}
+
+func countFuncs(parsed []syntax.Parsed) Map[string, uint32] {
+	let mut counts = Map[string, uint32]{}
+	for p in parsed {
+		if p.Failed {
+			continue
+		}
+		let root = syntax.Root(p.Tree)
+		if syntax.KindOf(p.Tree, root) != syntax.KFile {
+			continue
+		}
+		let decls = syntax.FileOf(p.Tree, root).Decls
+		for i in 0..syntax.Len(decls) {
+			let d = syntax.Item(p.Tree, decls, i)
+			if syntax.KindOf(p.Tree, d) == syntax.KFuncDecl {
+				let fd = syntax.FuncDeclOf(p.Tree, d)
+				if dense.Unpack(fd.Recv) == option.None {
+					let nm = types.NameText(p, fd.Name)
+					let cur = match counts.Get(nm) {
+					case option.Some{Value: v}:
+						v
+					case option.None:
+						uint32(0)
+					}
+					counts[nm] = cur + uint32(1)
+				}
+			}
+		}
+	}
+	counts
+}
+
+func collectCtxDecls(out mut []ctxDeclInfo, pkgPath string, depIdx int, f int, p syntax.Parsed) {
+	if p.Failed {
+		return
+	}
+	let root = syntax.Root(p.Tree)
+	if syntax.KindOf(p.Tree, root) != syntax.KFile {
+		return
+	}
+	let decls = syntax.FileOf(p.Tree, root).Decls
+	for i in 0..syntax.Len(decls) {
+		let d = syntax.Item(p.Tree, decls, i)
+		if syntax.KindOf(p.Tree, d) == syntax.KContextDecl {
+			let cd = syntax.ContextDeclOf(p.Tree, d)
+			*out = (*out).Append(ctxDeclInfo{
+				PkgPath: pkgPath,
+				DepIdx:  depIdx,
+				File:    f,
+				Node:    d,
+				Name:    types.NameText(p, cd.Name),
+			})
+		}
+	}
+}
+
+func isExported(name string) bool {
+	if name.Len() == 0 {
+		return false
+	}
+	let c = name[0]
+	c >= 'A' && c <= 'Z'
+}
+
+func ensureSym(b mut builder, handle string, name string, kind uint8, declared bool, file uint32, off uint32, exported bool) uint32 {
+	if handle == "" {
+		return NoSym
+	}
+	match b.symMap.Get(handle) {
+	case option.Some{Value: idx}:
+		if declared && !b.tbl.Symbols.Declared[int(idx)] {
+			b.tbl.Symbols.Declared[int(idx)] = true
+			b.tbl.Symbols.File[int(idx)] = file
+			b.tbl.Symbols.Off[int(idx)] = off
+			b.tbl.Symbols.Kind[int(idx)] = kind
+			b.tbl.Symbols.Name[int(idx)] = name
+			b.tbl.Symbols.Exported[int(idx)] = exported
+		}
+		idx
+	case option.None:
+		let idx = addSym(&b.tbl.Symbols, handle, name, kind, declared, file, off, exported)
+		b.symMap[handle] = idx
+		idx
+	}
+}
+
+func emitSite(b mut builder, sym uint32, off uint32, kind uint8, flags uint8) uint32 {
+	if sym == NoSym {
+		return NoSite
+	}
+	addSite(&b.tbl.Sites, sym, off, b.encl, b.file, kind, flags)
+}
+
+func validNode(b builder, file int, id dense.ID[syntax.Node]) bool {
+	if file < 0 || file >= b.k.Parsed.Len() {
+		return false
+	}
+	let p = b.k.Parsed[file]
+	dense.Index(id) >= 0 && dense.Index(id) < syntax.NumNodes(p.Tree)
+}
+
+func pnodeOf(b builder, file int, id dense.ID[syntax.Node]) dense.ID[store.PNode] {
+	bind.PNodeOf(b.k.Ps, file, id)
+}
+
+func exprTypeAt(b builder, file int, id dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+	if !validNode(b, file, id) {
+		return option.None
+	}
+	let idx = dense.Index(pnodeOf(b, file, id))
+	if idx >= 0 && idx < b.exprType.Len() {
+		match dense.Unpack(b.exprType[idx]) {
+		case option.Some{Value: ty}:
+			return option.Some{Value: ty}
+		case option.None:
+		}
+	}
+	let p = b.k.Parsed[file]
+	let pk = syntax.KindOf(p.Tree, id)
+	if pk == syntax.KParenExpr {
+		return exprTypeAt(b, file, syntax.ParenExprOf(p.Tree, id).X)
+	}
+	if pk == syntax.KStarExpr {
+		return exprTypeAt(b, file, syntax.StarExprOf(p.Tree, id).X)
+	}
+	if pk == syntax.KUnaryExpr {
+		let un = syntax.UnaryExprOf(p.Tree, id)
+		if syntax.TokKind(p, un.Op) == syntax.Mul {
+			return exprTypeAt(b, file, un.X)
+		}
+	}
+	option.None
+}
+
+func hasInstCall(b builder, file int, id dense.ID[syntax.Node]) bool {
+	if !validNode(b, file, id) {
+		return false
+	}
+	let idx = dense.Index(pnodeOf(b, file, id))
+	idx >= 0 && idx < b.instByCall.Len() && b.instByCall[idx] >= 0
+}
+
+func hasInstAt(b builder, file int, id dense.ID[syntax.Node]) bool {
+	if !validNode(b, file, id) {
+		return false
+	}
+	let idx = dense.Index(pnodeOf(b, file, id))
+	idx >= 0 && idx < b.instByAt.Len() && b.instByAt[idx] >= 0
+}
+
+func unquoteString(raw string) string {
+	if raw.Len() < 2 {
+		return raw
+	}
+	let first = raw[0]
+	let last = raw[raw.Len()-1]
+	if (first == '"' && last == '"') || (first == '`' && last == '`') {
+		return raw[1 : raw.Len()-1]
+	}
+	raw
+}
+
+func pkgSymOfPath(b mut builder, path string, localName string) uint32 {
+	if path == "" {
+		return NoSym
+	}
+	let nm = if localName != "" {
+		localName
+	} else {
+		let slash = strings.LastIndex(path, "/")
+		if slash >= 0 { path[slash+1 : path.Len()] } else { path }
+	}
+	ensureSym(b, path, nm, Package, false, uint32(0), uint32(0), true)
+}
+
+func isUniverseTypeName(name string) bool {
+		name == "bool" || name == "byte" || name == "rune" || name == "string" ||
+		name == "int" || name == "int8" || name == "int16" || name == "int32" || name == "int64" ||
+		name == "uint" || name == "uint8" || name == "uint16" || name == "uint32" || name == "uint64" || name == "uintptr" ||
+		name == "float32" || name == "float64" || name == "complex64" || name == "complex128" ||
+		name == "error" || name == "any" || name == "comparable"
+}
+
+func ensureUniverseType(b mut builder, name string) uint32 {
+	ensureSym(b, name, name, Type, false, uint32(0), uint32(0), true)
+}
+
+func unwrapType(s store.Store, t0 dense.ID[store.TKey]) dense.ID[store.TKey] {
+	let mut t = t0
+	for {
+		let k = store.KindOfType(s, t)
+		if k == store.KOwn || k == store.KPointer || k == store.KEntry {
+			let ops = store.OperandsOf(s, t)
+			if ops.Len() > 0 {
+				t = ops[0]
+				continue
+			}
+		}
+		break
+	}
+	t
+}
+
+func unwrapPtrType(s store.Store, t0 dense.ID[store.TKey]) dense.ID[store.TKey] {
+	let mut t = t0
+	for {
+		let k = store.KindOfType(s, t)
+		if k == store.KOwn || k == store.KPointer {
+			let ops = store.OperandsOf(s, t)
+			if ops.Len() > 0 {
+				t = ops[0]
+				continue
+			}
+		}
+		break
+	}
+	t
+}
+
+func receiverTypeName(s store.Store, foreign []types.Foreign, ifaces []types.Iface, t0 dense.ID[store.TKey]) string {
+	let t = unwrapPtrType(s, t0)
+	match types.Nominal(s, t) {
+	case option.Some{Value: xref}:
+		if xref.Import == uint32(0) {
+			store.DeclText(s, int(xref.Decl))
+		} else if xref.Import == uint32(store.ForeignBit) {
+			let fi = int(xref.Decl)
+			if fi >= 0 && fi < foreign.Len() { foreign[fi].Name } else { "" }
+		} else {
+			let imp = int(xref.Import) - 1
+			if imp >= 0 && imp < ifaces.Len() {
+				let di = int(xref.Decl)
+				if di >= 0 && di < ifaces[imp].Decls.Len() { ifaces[imp].Decls[di].Name } else { "" }
+			} else {
+				""
+			}
+		}
+	case option.None:
+		""
+	}
+}
+
+func funcHandleOf(pkgPath string, name string, sig dense.ID[store.TKey], hasRecv bool, recvNode dense.Opt[syntax.Node], p syntax.Parsed, s store.Store, foreign []types.Foreign, ifaces []types.Iface, counts Map[string, uint32]) (string, uint8) {
+	if hasRecv {
+		let rname = match dense.Unpack(recvNode) {
+		case option.Some{Value: rn}:
+			recvNodeName(p, rn)
+		case option.None:
+			""
+		}
+		if rname != "" {
+			return ("\(pkgPath).\(rname).\(name)", Func)
+		}
+		return ("\(pkgPath).\(name)", Func)
+	}
+	let cnt = match counts.Get(name) {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		uint32(0)
+	}
+	if cnt > uint32(1) && store.KindOfType(s, sig) == store.KSig {
+		let ops = store.OperandsOf(s, sig)
+		if ops.Len() >= 4 {
+			let rn = receiverTypeName(s, foreign, ifaces, ops[0])
+			if rn != "" {
+				return ("\(pkgPath).\(rn).\(name)", Func)
+			}
+		}
+	}
+	("\(pkgPath).\(name)", Func)
+}
+
+func recvNodeName(p syntax.Parsed, rn dense.ID[syntax.Node]) string {
+	let mut cur = rn
+	if syntax.KindOf(p.Tree, cur) == syntax.KFieldList {
+		let fl = syntax.FieldListOf(p.Tree, cur).List
+		if syntax.Len(fl) == 0 {
+			return ""
+		}
+		let f0 = syntax.Item(p.Tree, fl, 0)
+		if syntax.KindOf(p.Tree, f0) != syntax.KField {
+			return ""
+		}
+		match dense.Unpack(syntax.FieldOf(p.Tree, f0).Type) {
+		case option.Some{Value: ft}:
+			cur = ft
+		case option.None:
+			return ""
+		}
+	}
+	for {
+		let k = syntax.KindOf(p.Tree, cur)
+		if k == syntax.KStarExpr {
+			cur = syntax.StarExprOf(p.Tree, cur).X
+		} else if k == syntax.KUnaryExpr {
+			cur = syntax.UnaryExprOf(p.Tree, cur).X
+		} else if k == syntax.KIndexExpr {
+			cur = syntax.IndexExprOf(p.Tree, cur).X
+		} else if k == syntax.KIdent {
+			return types.NameText(p, cur)
+		} else if k == syntax.KSelectorExpr {
+			return types.NameText(p, syntax.SelectorExprOf(p.Tree, cur).Sel)
+		} else {
+			return ""
+		}
+	}
+}
+
+func resolveXRefSym(b mut builder, xref store.XRef) uint32 {
+	if xref.Import == uint32(0) {
+		let di = int(xref.Decl)
+		if di >= 0 && di < store.NumDecls(b.s) {
+			return resolveLocalDeclSym(b, store.DeclAt(b.s, di))
+		}
+		return NoSym
+	}
+	if xref.Import == uint32(store.ForeignBit) {
+		let fi = int(xref.Decl)
+		if fi >= 0 && fi < b.k.Foreign.Len() {
+			let f = b.k.Foreign[fi]
+			if f.Path != "" && f.Path != "-" {
+				return ensureSym(b, "\(f.Path).\(f.Name)", f.Name, Type, false, uint32(0), uint32(0), isExported(f.Name))
+			}
+		}
+		return NoSym
+	}
+	resolveImportedRefSym(b, xref)
+}
+
+func resolveTypeSym(b mut builder, ty dense.ID[store.TKey]) uint32 {
+	let base = unwrapPtrType(b.s, ty)
+	match types.Nominal(b.s, base) {
+	case option.Some{Value: xref}:
+		resolveXRefSym(b, xref)
+	case option.None:
+		NoSym
+	}
+}
+
+func resolveLocalDeclSym(b mut builder, d dense.ID[store.Decl]) uint32 {
+	let decl = store.DeclOf(b.s, d)
+	let name = store.Text(b.s, decl.Name)
+	let sk = store.KindName(int(decl.Kind))
+	if sk == "pkg" {
+		let ii = store.ImportOf(b.s, d)
+		let paths = store.ImportPaths(b.s)
+		let path = if ii >= 0 && ii < paths.Len() { paths[ii] } else { name }
+		return pkgSymOfPath(b, path, name)
+	}
+	let f = int(decl.File)
+	if f < 0 || f >= b.k.Parsed.Len() {
+		return ensureSym(b, "\(b.pkgPath).\(name)", name, Func, false, uint32(0), uint32(0), isExported(name))
+	}
+	let p = b.k.Parsed[f]
+	let nd = if int(decl.Node) >= 0 && int(decl.Node) < syntax.NumNodes(p.Tree) { syntax.NodeAt(p.Tree, int(decl.Node)) } else { syntax.NodeAt(p.Tree, 0) }
+	if sk == "func" {
+		if syntax.KindOf(p.Tree, nd) == syntax.KFuncDecl {
+			let fd = syntax.FuncDeclOf(p.Tree, nd)
+			let fi = if validNode(*b, f, fd.Name) { expr.FnAt(b.k, pnodeOf(*b, f, fd.Name)) } else { -1 }
+			let sig = if fi >= 0 && fi < b.k.Fns.Len() { b.k.Fns[fi].Sig } else { store.TBasic(&b.s, 0) }
+			let (h, kind) = funcHandleOf(b.pkgPath, name, sig, dense.Unpack(fd.Recv) != option.None, fd.Recv, p, b.s, b.k.Foreign, b.k.Ifaces, b.funcCounts)
+			let off = uint32(syntax.NodePos(p, fd.Name))
+			return ensureSym(b, h, name, kind, true, uint32(f), off, isExported(name))
+		}
+		return ensureSym(b, "\(b.pkgPath).\(name)", name, Func, false, uint32(f), uint32(syntax.NodePos(p, nd)), isExported(name))
+	}
+	if sk == "type" {
+		let isVar = syntax.KindOf(p.Tree, nd) == syntax.KVariantSpec
+		let isMach = !isVar && syntax.KindOf(p.Tree, nd) == syntax.KTypeDecl && match dense.Unpack(syntax.TypeDeclOf(p.Tree, nd).Spec) {
+		case option.Some{Value: sp}:
+			syntax.KindOf(p.Tree, sp) == syntax.KMachineType
+		case option.None:
+			false
+		}
+		let kd = if isVar { Variant } else if isMach { Machine } else { Type }
+		let off = if isVar {
+			uint32(syntax.NodePos(p, syntax.VariantSpecOf(p.Tree, nd).Name))
+		} else if syntax.KindOf(p.Tree, nd) == syntax.KTypeDecl {
+			uint32(syntax.NodePos(p, syntax.TypeDeclOf(p.Tree, nd).Name))
+		} else {
+			uint32(syntax.NodePos(p, nd))
+		}
+		return ensureSym(b, "\(b.pkgPath).\(name)", name, kd, true, uint32(f), off, isExported(name))
+	}
+	if sk == "var" {
+		let off = uint32(syntax.NodePos(p, nd))
+		return ensureSym(b, "\(b.pkgPath).\(name)", name, Let, true, uint32(f), off, isExported(name))
+	}
+	if sk == "const" {
+		let off = uint32(syntax.NodePos(p, nd))
+		return ensureSym(b, "\(b.pkgPath).\(name)", name, Let, true, uint32(f), off, isExported(name))
+	}
+	if sk == "context" {
+		let off = if syntax.KindOf(p.Tree, nd) == syntax.KContextDecl { uint32(syntax.NodePos(p, syntax.ContextDeclOf(p.Tree, nd).Name)) } else { uint32(syntax.NodePos(p, nd)) }
+		return ensureSym(b, "\(b.pkgPath).\(name)", name, Context, true, uint32(f), off, isExported(name))
+	}
+	if sk == "law" {
+		let (h, off) = lawDeclHandle(*b, f, p, nd, name)
+		return ensureSym(b, h, name, Law, true, uint32(f), off, isExported(name))
+	}
+	if sk == "test" {
+		let (h, off) = testDeclHandle(*b, f, p, nd, name)
+		return ensureSym(b, h, name, Test, true, uint32(f), off, isExported(name))
+	}
+	NoSym
+}
+
+func parentTypeDeclName(b builder, f int, nd dense.ID[syntax.Node]) string {
+	if !validNode(b, f, nd) {
+		return ""
+	}
+	let mut cur = bind.ParentOf(b.k.Ps, pnodeOf(b, f, nd))
+	for {
+		match dense.Unpack(cur) {
+		case option.Some{Value: pn}:
+			let (pf, row) = bind.RowOf(b.k.Ps, pn)
+			if pf < 0 || pf >= b.k.Parsed.Len() {
+				return ""
+			}
+			let q = b.k.Parsed[pf]
+			if row < 0 || row >= syntax.NumNodes(q.Tree) {
+				return ""
+			}
+			let qn = syntax.NodeAt(q.Tree, row)
+			if syntax.KindOf(q.Tree, qn) == syntax.KTypeDecl {
+				return types.NameText(q, syntax.TypeDeclOf(q.Tree, qn).Name)
+			}
+			cur = bind.ParentOf(b.k.Ps, pn)
+		case option.None:
+			return ""
+		}
+	}
+}
+
+func lawDeclHandle(b builder, f int, p syntax.Parsed, nd dense.ID[syntax.Node], name string) (string, uint32) {
+	let off = if syntax.KindOf(p.Tree, nd) == syntax.KLawDecl { uint32(syntax.NodePos(p, syntax.LawDeclOf(p.Tree, nd).Name)) } else { uint32(syntax.NodePos(p, nd)) }
+	let owner = parentTypeDeclName(b, f, nd)
+	let h = if owner != "" { "\(b.pkgPath).\(owner).\(name)#law" } else { "\(b.pkgPath).\(name)#law" }
+	(h, off)
+}
+
+func testDeclHandle(b builder, f int, p syntax.Parsed, nd dense.ID[syntax.Node], name string) (string, uint32) {
+	let off = if syntax.KindOf(p.Tree, nd) == syntax.KTestDecl { uint32(syntax.NodePos(p, syntax.TestDeclOf(p.Tree, nd).Name)) } else { uint32(syntax.NodePos(p, nd)) }
+	let owner = parentTypeDeclName(b, f, nd)
+	let h = if owner != "" { "\(b.pkgPath).\(owner).\(name)#test" } else { "\(b.pkgPath).\(name)#test" }
+	(h, off)
+}
+
+func resolveImportedRefSym(b mut builder, ref store.XRef) uint32 {
+	let impIdx = int(ref.Import) - 1
+	if impIdx < 0 || impIdx >= b.k.Ifaces.Len() {
+		return NoSym
+	}
+	let iface = b.k.Ifaces[impIdx]
+	let di = int(ref.Decl)
+	if di >= 0 && di < store.NumDecls(iface.Types) {
+		let decl = store.DeclOf(iface.Types, store.DeclAt(iface.Types, di))
+		let name = store.Text(iface.Types, decl.Name)
+		let sk = store.KindName(int(decl.Kind))
+		let kind = if sk == "func" {
+			Func
+		} else if sk == "type" {
+			Type
+		} else if sk == "machine" {
+			Machine
+		} else if sk == "var" || sk == "const" {
+			Let
+		} else if sk == "context" {
+			Context
+		} else if sk == "law" {
+			Law
+		} else if sk == "test" {
+			Test
+		} else {
+			Package
+		}
+		if kind == Func {
+			let depIdx = findDepIdx(b.k.Deps, iface.Path)
+			if depIdx >= 0 {
+				let dep = b.k.Deps[depIdx]
+				let dfIdx = int(decl.File)
+				if dfIdx >= 0 && dfIdx < dep.K.Parsed.Len() && int(decl.Node) >= 0 && int(decl.Node) < syntax.NumNodes(dep.K.Parsed[dfIdx].Tree) {
+					let dp = dep.K.Parsed[dfIdx]
+					let fdNode = syntax.NodeAt(dp.Tree, int(decl.Node))
+					let keyNode = if syntax.KindOf(dp.Tree, fdNode) == syntax.KFuncDecl { syntax.FuncDeclOf(dp.Tree, fdNode).Name } else { fdNode }
+					if dense.Index(keyNode) >= 0 && dense.Index(keyNode) < syntax.NumNodes(dp.Tree) {
+						let fnIdx = expr.FnAt(dep.K, bind.PNodeOf(dep.K.Ps, dfIdx, keyNode))
+						if fnIdx >= 0 && fnIdx < dep.K.Fns.Len() {
+							let df = dep.K.Fns[fnIdx]
+							let hasRecv = syntax.KindOf(dp.Tree, fdNode) == syntax.KFuncDecl && dense.Unpack(syntax.FuncDeclOf(dp.Tree, fdNode).Recv) != option.None
+							let rn = if hasRecv { syntax.FuncDeclOf(dp.Tree, fdNode).Recv } else { dense.NoID[syntax.Node]() }
+							let (h, fk) = funcHandleOf(iface.Path, name, df.Sig, hasRecv, rn, dp, dep.S, dep.K.Foreign, dep.K.Ifaces, b.depFuncCounts[depIdx])
+							return ensureSym(b, h, name, fk, false, uint32(0), uint32(0), isExported(name))
+						}
+					}
+				}
+			}
+		}
+		if kind == Type {
+			let depIdx = findDepIdx(b.k.Deps, iface.Path)
+			if depIdx >= 0 {
+				let dep = b.k.Deps[depIdx]
+				let dfIdx = int(decl.File)
+				if dfIdx >= 0 && dfIdx < dep.K.Parsed.Len() && int(decl.Node) >= 0 && int(decl.Node) < syntax.NumNodes(dep.K.Parsed[dfIdx].Tree) {
+					let dp = dep.K.Parsed[dfIdx]
+					let tdNode = syntax.NodeAt(dp.Tree, int(decl.Node))
+					if syntax.KindOf(dp.Tree, tdNode) == syntax.KTypeDecl {
+						match dense.Unpack(syntax.TypeDeclOf(dp.Tree, tdNode).Spec) {
+						case option.Some{Value: sp}:
+							if syntax.KindOf(dp.Tree, sp) == syntax.KMachineType {
+								return ensureSym(b, "\(iface.Path).\(name)", name, Machine, false, uint32(0), uint32(0), isExported(name))
+							}
+						case option.None:
+						}
+					}
+				}
+			}
+		}
+		return ensureSym(b, "\(iface.Path).\(name)", name, kind, false, uint32(0), uint32(0), isExported(name))
+	}
+	if di >= 0 && di < iface.Decls.Len() {
+		let idcl = iface.Decls[di]
+		let kd = if idcl.Type { Type } else { Func }
+		return ensureSym(b, "\(iface.Path).\(idcl.Name)", idcl.Name, kd, false, uint32(0), uint32(0), isExported(idcl.Name))
+	}
+	NoSym
+}
+
+func findDepIdx(deps []expr.Dep, path string) int {
+	for i in 0..deps.Len() {
+		if deps[i].Path == path {
+			return i
+		}
+	}
+	-1
+}
+
+func localSymAtDef(b mut builder, defPNode dense.ID[store.PNode], name string, kind uint8, file uint32, off uint32) uint32 {
+	if name == "" || name == "_" {
+		return NoSym
+	}
+	let idx = dense.Index(defPNode)
+	if idx >= 0 && idx < b.localSymByDef.Len() && b.localSymByDef[idx] != NoSym {
+		return b.localSymByDef[idx]
+	}
+	let dup = kind == Local && match b.localDupCounts.Get(name) {
+	case option.Some{Value: v}:
+		v > uint32(1)
+	case option.None:
+		false
+	}
+	let sym = if b.encl == NoSym || dup {
+		addSym(&b.tbl.Symbols, "", name, kind, true, file, off, false)
+	} else {
+		let eh = b.tbl.Symbols.Handle[int(b.encl)]
+		let key = "\(eh).\(name)"
+		let c = match b.localSeen.Get(key) {
+		case option.Some{Value: v}:
+			v
+		case option.None:
+			uint32(0)
+		}
+		b.localSeen[key] = c + uint32(1)
+		let handle = if c == uint32(0) { key } else { "\(key)#\(int(c) + 1)" }
+		ensureSym(b, handle, name, kind, true, file, off, false)
+	}
+	if idx >= 0 && idx < b.localSymByDef.Len() {
+		b.localSymByDef[idx] = sym
+	}
+	sym
+}
+
+func typeParamSym(b mut builder, defPNode dense.ID[store.PNode], name string, file uint32, off uint32) uint32 {
+	if name == "" || name == "_" {
+		return NoSym
+	}
+	let idx = dense.Index(defPNode)
+	if idx >= 0 && idx < b.localSymByDef.Len() && b.localSymByDef[idx] != NoSym {
+		return b.localSymByDef[idx]
+	}
+	let sym = if b.encl == NoSym {
+		addSym(&b.tbl.Symbols, "", name, TypeParam, true, file, off, false)
+	} else {
+		let eh = b.tbl.Symbols.Handle[int(b.encl)]
+		let handle = "\(eh).\(name)"
+		ensureSym(b, handle, name, TypeParam, true, file, off, false)
+	}
+	if idx >= 0 && idx < b.localSymByDef.Len() {
+		b.localSymByDef[idx] = sym
+	}
+	sym
+}
+
+func resolveFieldSym(b mut builder, ownerT dense.ID[store.TKey], fieldName string) uint32 {
+	let base = unwrapPtrType(b.s, ownerT)
+	match types.Nominal(b.s, base) {
+	case option.Some{Value: xref}:
+		if xref.Import == uint32(0) {
+			let tname = store.DeclText(b.s, int(xref.Decl))
+			return ensureSym(b, "\(b.pkgPath).\(tname).\(fieldName)", fieldName, Field, false, uint32(0), uint32(0), isExported(tname) && isExported(fieldName))
+		}
+		if xref.Import == uint32(store.ForeignBit) {
+			let fi = int(xref.Decl)
+			if fi >= 0 && fi < b.k.Foreign.Len() {
+				let f = b.k.Foreign[fi]
+				if f.Path != "" && f.Path != "-" {
+					return ensureSym(b, "\(f.Path).\(f.Name).\(fieldName)", fieldName, Field, false, uint32(0), uint32(0), isExported(f.Name) && isExported(fieldName))
+				}
+			}
+			return NoSym
+		}
+		let imp = int(xref.Import) - 1
+		if imp >= 0 && imp < b.k.Ifaces.Len() {
+			let iface = b.k.Ifaces[imp]
+			let di = int(xref.Decl)
+			let tname = if di >= 0 && di < iface.Decls.Len() { iface.Decls[di].Name } else { "" }
+			if tname != "" {
+				return ensureSym(b, "\(iface.Path).\(tname).\(fieldName)", fieldName, Field, false, uint32(0), uint32(0), isExported(tname) && isExported(fieldName))
+			}
+		}
+		NoSym
+	case option.None:
+		NoSym
+	}
+}
+
+func resolveOpSym(b mut builder, opT dense.ID[store.TKey], opName string) uint32 {
+	let base = unwrapPtrType(b.s, opT)
+	match types.Nominal(b.s, base) {
+	case option.Some{Value: xref}:
+		if xref.Import == uint32(0) {
+			let tname = store.DeclText(b.s, int(xref.Decl))
+			return ensureSym(b, "\(b.pkgPath).\(tname).\(opName)", opName, Operation, false, uint32(0), uint32(0), isExported(tname) && isExported(opName))
+		}
+		if xref.Import == uint32(store.ForeignBit) {
+			let fi = int(xref.Decl)
+			if fi >= 0 && fi < b.k.Foreign.Len() {
+				let f = b.k.Foreign[fi]
+				if f.Path != "" && f.Path != "-" {
+					return ensureSym(b, "\(f.Path).\(f.Name).\(opName)", opName, Operation, false, uint32(0), uint32(0), isExported(f.Name) && isExported(opName))
+				}
+			}
+			return NoSym
+		}
+		let imp = int(xref.Import) - 1
+		if imp >= 0 && imp < b.k.Ifaces.Len() {
+			let iface = b.k.Ifaces[imp]
+			let di = int(xref.Decl)
+			let tname = if di >= 0 && di < iface.Decls.Len() { iface.Decls[di].Name } else { "" }
+			if tname != "" {
+				return ensureSym(b, "\(iface.Path).\(tname).\(opName)", opName, Operation, false, uint32(0), uint32(0), isExported(tname) && isExported(opName))
+			}
+		}
+		NoSym
+	case option.None:
+		NoSym
+	}
+}
+
+func roleOfType(b builder, ty0 dense.ID[store.TKey]) option.Option[types.Role] {
+	let ty = unwrapPtrType(b.s, ty0)
+	match types.Nominal(b.s, ty) {
+	case option.Some{Value: xref}:
+		if xref.Import == uint32(0) {
+			types.RoleAt(b.s, b.k.Roles, b.k.Ifaces, ty)
+		} else if xref.Import == uint32(store.ForeignBit) {
+			option.None
+		} else {
+			let imp = int(xref.Import) - 1
+			if imp < 0 || imp >= b.k.Ifaces.Len() {
+				return option.None
+			}
+			let iface = b.k.Ifaces[imp]
+			let di = int(xref.Decl)
+			let nm = if di >= 0 && di < iface.Decls.Len() { iface.Decls[di].Name } else { "" }
+			for r in iface.Roles {
+				if r.Name == nm {
+					return option.Some{Value: r}
+				}
+			}
+			option.None
+		}
+	case option.None:
+		option.None
+	}
+}
+
+func isOpInterfaceType(b builder, ty0 dense.ID[store.TKey]) bool {
+	match roleOfType(b, ty0) {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+}
+
+func recordOpEdge(b mut builder, fromSym uint32, toSym uint32) {
+	if fromSym != NoSym && toSym != NoSym && fromSym != toSym {
+		b.opFrom = b.opFrom.Append(fromSym)
+		b.opTo = b.opTo.Append(toSym)
+	}
+}
+
+func maybeRecordOpConversion(b mut builder, srcT dense.ID[store.TKey], dstT dense.ID[store.TKey]) {
+	if isOpInterfaceType(*b, srcT) {
+		return
+	}
+	match roleOfType(*b, dstT) {
+	case option.Some{Value: role}:
+		for m in role.Members {
+			let opSym = resolveOpSym(b, dstT, m.Name)
+			let fnSym = resolveReceiverFnSym(b, srcT, m.Name)
+			recordOpEdge(b, opSym, fnSym)
+		}
+	case option.None:
+	}
+}
+
+func preCountPatternLocals(p syntax.Parsed, pat dense.ID[syntax.Node], counts mut Map[string, uint32]) {
+	let k = syntax.KindOf(p.Tree, pat)
+	if k == syntax.KIdent {
+		let nm = types.NameText(p, pat)
+		if nm != "" && nm != "_" {
+			let cur = match (*counts).Get(nm) {
+			case option.Some{Value: v}:
+				v
+			case option.None:
+				uint32(0)
+			}
+			(*counts)[nm] = cur + uint32(1)
+		}
+	} else if k == syntax.KParenExpr {
+		preCountPatternLocals(p, syntax.ParenExprOf(p.Tree, pat).X, counts)
+	} else if k == syntax.KTupleExpr {
+		let elts = syntax.TupleExprOf(p.Tree, pat).Elts
+		for i in 0..syntax.Len(elts) {
+			preCountPatternLocals(p, syntax.Item(p.Tree, elts, i), counts)
+		}
+	} else if k == syntax.KCompositeLit {
+		let elts = syntax.CompositeLitOf(p.Tree, pat).Elts
+		for i in 0..syntax.Len(elts) {
+			let elt = syntax.Item(p.Tree, elts, i)
+			if syntax.KindOf(p.Tree, elt) == syntax.KKeyValueExpr {
+				preCountPatternLocals(p, syntax.KeyValueExprOf(p.Tree, elt).Value, counts)
+			} else {
+				preCountPatternLocals(p, elt, counts)
+			}
+		}
+	} else if k == syntax.KAsPattern {
+		let ap = syntax.AsPatternOf(p.Tree, pat)
+		preCountPatternLocals(p, ap.X, counts)
+		preCountPatternLocals(p, ap.Name, counts)
+	}
+}
+
+func preCountExprLocals(p syntax.Parsed, x dense.ID[syntax.Node], counts mut Map[string, uint32]) {
+	let k = syntax.KindOf(p.Tree, x)
+	if k == syntax.KCallExpr {
+		let cx = syntax.CallExprOf(p.Tree, x)
+		preCountExprLocals(p, cx.Fun, counts)
+		for i in 0..syntax.Len(cx.Args) {
+			preCountExprLocals(p, syntax.Item(p.Tree, cx.Args, i), counts)
+		}
+		match dense.Unpack(cx.Trailing) {
+		case option.Some{Value: body}:
+			preCountStmtLocals(p, body, counts)
+		case option.None:
+		}
+	} else if k == syntax.KCompositeLit {
+		let elts = syntax.CompositeLitOf(p.Tree, x).Elts
+		for i in 0..syntax.Len(elts) {
+			let elt = syntax.Item(p.Tree, elts, i)
+			if syntax.KindOf(p.Tree, elt) == syntax.KKeyValueExpr {
+				preCountExprLocals(p, syntax.KeyValueExprOf(p.Tree, elt).Value, counts)
+			} else {
+				preCountExprLocals(p, elt, counts)
+			}
+		}
+	} else if k == syntax.KBinaryExpr {
+		let bx = syntax.BinaryExprOf(p.Tree, x)
+		preCountExprLocals(p, bx.X, counts)
+		preCountExprLocals(p, bx.Y, counts)
+	} else if k == syntax.KUnaryExpr {
+		preCountExprLocals(p, syntax.UnaryExprOf(p.Tree, x).X, counts)
+	} else if k == syntax.KParenExpr {
+		preCountExprLocals(p, syntax.ParenExprOf(p.Tree, x).X, counts)
+	} else if k == syntax.KStarExpr {
+		preCountExprLocals(p, syntax.StarExprOf(p.Tree, x).X, counts)
+	} else if k == syntax.KTryExpr {
+		preCountExprLocals(p, syntax.TryExprOf(p.Tree, x).X, counts)
+	} else if k == syntax.KCatchExpr {
+		let ce = syntax.CatchExprOf(p.Tree, x)
+		preCountExprLocals(p, ce.X, counts)
+		for i in 0..syntax.Len(ce.Arms) {
+			let armNode = syntax.Item(p.Tree, ce.Arms, i)
+			if syntax.KindOf(p.Tree, armNode) == syntax.KCatchArm {
+				let arm = syntax.CatchArmOf(p.Tree, armNode)
+				for j in 0..syntax.Len(arm.Types) {
+					preCountPatternLocals(p, syntax.Item(p.Tree, arm.Types, j), counts)
+				}
+				for j in 0..syntax.Len(arm.Body) {
+					preCountStmtLocals(p, syntax.Item(p.Tree, arm.Body, j), counts)
+				}
+			}
+		}
+	} else if k == syntax.KTupleExpr {
+		let ts = syntax.TupleExprOf(p.Tree, x).Elts
+		for i in 0..syntax.Len(ts) {
+			preCountExprLocals(p, syntax.Item(p.Tree, ts, i), counts)
+		}
+	} else if k == syntax.KFuncLit {
+		let fl = syntax.FuncLitOf(p.Tree, x)
+		preCountStmtLocals(p, fl.Body, counts)
+	}
+}
+
+func preCountStmtLocals(p syntax.Parsed, st dense.ID[syntax.Node], counts mut Map[string, uint32]) {
+	let k = syntax.KindOf(p.Tree, st)
+	if k == syntax.KBlockStmt {
+		let list = syntax.BlockStmtOf(p.Tree, st).List
+		for i in 0..syntax.Len(list) {
+			preCountStmtLocals(p, syntax.Item(p.Tree, list, i), counts)
+		}
+	} else if k == syntax.KExprStmt {
+		preCountExprLocals(p, syntax.ExprStmtOf(p.Tree, st).X, counts)
+	} else if k == syntax.KDeclStmt {
+		let d = syntax.DeclStmtOf(p.Tree, st).Decl
+		if syntax.KindOf(p.Tree, d) == syntax.KVarDecl {
+			let sp = syntax.VarDeclOf(p.Tree, d).Spec
+			if syntax.KindOf(p.Tree, sp) == syntax.KVarSpec {
+				let vs = syntax.VarSpecOf(p.Tree, sp)
+				match dense.Unpack(vs.Pattern) {
+				case option.Some{Value: pat}:
+					preCountPatternLocals(p, pat, counts)
+				case option.None:
+					for j in 0..syntax.Len(vs.Names) {
+						preCountPatternLocals(p, syntax.Item(p.Tree, vs.Names, j), counts)
+					}
+				}
+				match dense.Unpack(vs.Value) {
+				case option.Some{Value: val}:
+					preCountExprLocals(p, val, counts)
+				case option.None:
+				}
+			}
+		}
+	} else if k == syntax.KAssignStmt {
+		preCountExprLocals(p, syntax.AssignStmtOf(p.Tree, st).Rhs, counts)
+	} else if k == syntax.KReturnStmt {
+		match dense.Unpack(syntax.ReturnStmtOf(p.Tree, st).Result) {
+		case option.Some{Value: r}:
+			preCountExprLocals(p, r, counts)
+		case option.None:
+		}
+	} else if k == syntax.KIfStmt {
+		let ifs = syntax.IfStmtOf(p.Tree, st)
+		preCountExprLocals(p, ifs.Cond, counts)
+		preCountStmtLocals(p, ifs.Body, counts)
+		match dense.Unpack(ifs.Else) {
+		case option.Some{Value: el}:
+			preCountStmtLocals(p, el, counts)
+		case option.None:
+		}
+	} else if k == syntax.KSwitchStmt {
+		let sw = syntax.SwitchStmtOf(p.Tree, st)
+		preCountExprLocals(p, sw.Tag, counts)
+		for i in 0..syntax.Len(sw.Clauses) {
+			let cc = syntax.Item(p.Tree, sw.Clauses, i)
+			if syntax.KindOf(p.Tree, cc) == syntax.KCaseClause {
+				let ccv = syntax.CaseClauseOf(p.Tree, cc)
+				for j in 0..syntax.Len(ccv.List) {
+					preCountPatternLocals(p, syntax.Item(p.Tree, ccv.List, j), counts)
+				}
+				for j in 0..syntax.Len(ccv.Body) {
+					preCountStmtLocals(p, syntax.Item(p.Tree, ccv.Body, j), counts)
+				}
+			}
+		}
+	} else if k == syntax.KTypeSwitchStmt {
+		let sw = syntax.TypeSwitchStmtOf(p.Tree, st)
+		preCountExprLocals(p, sw.Subject, counts)
+		for i in 0..syntax.Len(sw.Clauses) {
+			let cc = syntax.Item(p.Tree, sw.Clauses, i)
+			if syntax.KindOf(p.Tree, cc) == syntax.KCaseClause {
+				let ccv = syntax.CaseClauseOf(p.Tree, cc)
+				for j in 0..syntax.Len(ccv.List) {
+					preCountPatternLocals(p, syntax.Item(p.Tree, ccv.List, j), counts)
+				}
+				for j in 0..syntax.Len(ccv.Body) {
+					preCountStmtLocals(p, syntax.Item(p.Tree, ccv.Body, j), counts)
+				}
+			}
+		}
+	} else if k == syntax.KForStmt {
+		let fs = syntax.ForStmtOf(p.Tree, st)
+		match dense.Unpack(fs.Cond) {
+		case option.Some{Value: cond}:
+			preCountExprLocals(p, cond, counts)
+		case option.None:
+		}
+		preCountStmtLocals(p, fs.Body, counts)
+	} else if k == syntax.KRangeStmt {
+		let rs = syntax.RangeStmtOf(p.Tree, st)
+		preCountExprLocals(p, rs.X, counts)
+		match dense.Unpack(rs.Key) {
+		case option.Some{Value: kn}:
+			preCountPatternLocals(p, kn, counts)
+		case option.None:
+		}
+		preCountPatternLocals(p, rs.Value, counts)
+		preCountStmtLocals(p, rs.Body, counts)
+	}
+}
+
+func preCountDeclBodyLocals(b mut builder, p syntax.Parsed, body dense.ID[syntax.Node]) {
+	b.localDupCounts = Map[string, uint32]{}
+	preCountStmtLocals(p, body, &b.localDupCounts)
+}
+
+func visitTopDecl(b mut builder, p syntax.Parsed, d dense.ID[syntax.Node]) {
+	let k = syntax.KindOf(p.Tree, d)
+	if k == syntax.KImportDecl {
+		visitImportSpec(b, p, syntax.ImportDeclOf(p.Tree, d).Spec)
+	} else if k == syntax.KVarDecl {
+		visitVarDecl(b, p, d, true)
+	} else if k == syntax.KTypeDecl {
+		visitTypeDecl(b, p, d)
+	} else if k == syntax.KFuncDecl {
+		visitFuncDecl(b, p, d)
+	} else if k == syntax.KContextDecl {
+		visitContextDecl(b, p, d)
+	} else if k == syntax.KLawDecl {
+		visitLawDecl(b, p, d, NoSym, "")
+	} else if k == syntax.KTestDecl {
+		visitTestDecl(b, p, d, NoSym, "")
+	}
+}
+
+func resolveImportPath(b builder, p syntax.Parsed, spec syntax.ImportSpec) string {
+	let paths = store.ImportPaths(b.s)
+	let raw = unquoteString(syntax.TokText(p, syntax.BasicLitOf(p.Tree, spec.Path).Tok))
+	for ip in paths {
+		if ip == raw || strings.HasSuffix(ip, "/"+raw) {
+			return ip
+		}
+	}
+	match dense.Unpack(spec.Name) {
+	case option.Some{Value: nm}:
+		let pn = pnodeOf(b, int(b.file), nm)
+		let di = dense.Index(pn)
+		if di >= 0 && di < b.declByPNode.Len() && b.declByPNode[di] >= 0 {
+			let ii = store.ImportOf(b.s, store.DeclAt(b.s, b.declByPNode[di]))
+			if ii >= 0 && ii < paths.Len() {
+				return paths[ii]
+			}
+		}
+	case option.None:
+	}
+	raw
+}
+
+func visitImportSpec(b mut builder, p syntax.Parsed, spId dense.ID[syntax.Node]) {
+	if syntax.KindOf(p.Tree, spId) != syntax.KImportSpec {
+		return
+	}
+	let sp = syntax.ImportSpecOf(p.Tree, spId)
+	let path = resolveImportPath(*b, p, sp)
+	let alias = match dense.Unpack(sp.Name) {
+	case option.Some{Value: nm}:
+		types.NameText(p, nm)
+	case option.None:
+		""
+	}
+	let sym = pkgSymOfPath(b, path, alias)
+	let key = if alias != "" {
+		alias
+	} else {
+		let sl = strings.LastIndex(path, "/")
+		if sl >= 0 { path[sl+1 : path.Len()] } else { path }
+	}
+	if key != "" && key != "_" && int(b.file) >= 0 && int(b.file) < b.filePkgAliases.Len() {
+		b.filePkgAliases[int(b.file)][key] = path
+	}
+	let off = match dense.Unpack(sp.Name) {
+	case option.Some{Value: nm}:
+		uint32(syntax.NodePos(p, nm))
+	case option.None:
+		uint32(syntax.NodePos(p, sp.Path))
+	}
+	let savedEncl = b.encl
+	b.encl = NoSym
+	let _ = emitSite(b, sym, off, Import, uint8(0))
+	b.encl = savedEncl
+}
+
+func visitTypeParams(b mut builder, p syntax.Parsed, tpsOpt dense.Opt[syntax.Node]) {
+	match dense.Unpack(tpsOpt) {
+	case option.Some{Value: tpList}:
+		if syntax.KindOf(p.Tree, tpList) != syntax.KFieldList {
+			return
+		}
+		let fs = syntax.FieldListOf(p.Tree, tpList).List
+		for i in 0..syntax.Len(fs) {
+			let f = syntax.Item(p.Tree, fs, i)
+			if syntax.KindOf(p.Tree, f) != syntax.KField {
+				continue
+			}
+			let fd = syntax.FieldOf(p.Tree, f)
+			for j in 0..syntax.Len(fd.Names) {
+				let nm = syntax.Item(p.Tree, fd.Names, j)
+				let txt = types.NameText(p, nm)
+				let off = uint32(syntax.NodePos(p, nm))
+				let sym = typeParamSym(b, pnodeOf(*b, int(b.file), nm), txt, b.file, off)
+				let _ = emitSite(b, sym, off, Def, uint8(0))
+			}
+			match dense.Unpack(fd.Type) {
+			case option.Some{Value: ct}:
+				visitTypeNode(b, p, ct)
+			case option.None:
+			}
+		}
+	case option.None:
+	}
+}
+
+func visitFuncDecl(b mut builder, p syntax.Parsed, dc dense.ID[syntax.Node]) {
+	let fd = syntax.FuncDeclOf(p.Tree, dc)
+	let name = types.NameText(p, fd.Name)
+	let pn = pnodeOf(*b, int(b.file), fd.Name)
+	let fi = expr.FnAt(b.k, pn)
+	let sig = if fi >= 0 && fi < b.k.Fns.Len() { b.k.Fns[fi].Sig } else { store.TBasic(&b.s, 0) }
+	let (handle, kind) = funcHandleOf(b.pkgPath, name, sig, dense.Unpack(fd.Recv) != option.None, fd.Recv, p, b.s, b.k.Foreign, b.k.Ifaces, b.funcCounts)
+	let off = uint32(syntax.NodePos(p, fd.Name))
+	let sym = ensureSym(b, handle, name, kind, true, b.file, off, isExported(name))
+
+	let savedEncl = b.encl
+	let savedRes = b.fnResType
+	let savedDup = b.localDupCounts
+	b.encl = sym
+	let _ = emitSite(b, sym, off, Def, uint8(0))
+	b.fnResType = dense.NoID[store.TKey]()
+	if store.KindOfType(b.s, sig) == store.KSig {
+		let sops = store.OperandsOf(b.s, sig)
+		if sops.Len() >= 3 {
+			b.fnResType = dense.OptOf(sops[sops.Len()-3])
+		}
+	}
+
+	visitTypeParams(b, p, fd.TypeParams)
+	match dense.Unpack(fd.Recv) {
+	case option.Some{Value: recv}:
+		visitFieldListDecls(b, p, recv, Param)
+	case option.None:
+	}
+	visitFuncTypeNode(b, p, fd.Type, sym, Param)
+	match dense.Unpack(fd.Implements) {
+	case option.Some{Value: implNode}:
+		let s = visitTypeRefOrSym(b, p, implNode, TypeUse)
+		let _ = s
+	case option.None:
+	}
+	match dense.Unpack(fd.Body) {
+	case option.Some{Value: body}:
+		preCountDeclBodyLocals(b, p, body)
+		visitBlockStmt(b, p, body)
+	case option.None:
+	}
+	b.encl = savedEncl
+	b.fnResType = savedRes
+	b.localDupCounts = savedDup
+}
+
+func visitFuncTypeNode(b mut builder, p syntax.Parsed, ftNode dense.ID[syntax.Node], ownerSym uint32, paramKind uint8) {
+	if syntax.KindOf(p.Tree, ftNode) != syntax.KFuncType {
+		visitTypeNode(b, p, ftNode)
+		return
+	}
+	let ft = syntax.FuncTypeOf(p.Tree, ftNode)
+	visitTypeParams(b, p, ft.TypeParams)
+	visitFieldListDecls(b, p, ft.Params, paramKind)
+	match dense.Unpack(ft.Results) {
+	case option.Some{Value: rs}:
+		visitResultsNode(b, p, rs, ownerSym)
+	case option.None:
+	}
+	match dense.Unpack(ft.Needs) {
+	case option.Some{Value: nd}:
+		visitNeedsClause(b, p, nd, ownerSym)
+	case option.None:
+	}
+	match dense.Unpack(ft.Takes) {
+	case option.Some{Value: tk}:
+		visitTakesClause(b, p, tk)
+	case option.None:
+	}
+	for i in 0..syntax.Len(ft.Facts) {
+		let fc = syntax.Item(p.Tree, ft.Facts, i)
+		if syntax.KindOf(p.Tree, fc) == syntax.KFactClause {
+			let fcv = syntax.FactClauseOf(p.Tree, fc)
+			visitExpr(b, p, fcv.Cond)
+			match dense.Unpack(fcv.When) {
+			case option.Some{Value: wh}:
+				visitExpr(b, p, wh)
+			case option.None:
+			}
+		}
+	}
+}
+
+func visitResultsNode(b mut builder, p syntax.Parsed, rs dense.ID[syntax.Node], ownerSym uint32) {
+	let k = syntax.KindOf(p.Tree, rs)
+	if k == syntax.KErrorRow {
+		visitErrorRow(b, p, rs, ownerSym)
+		return
+	}
+	if k == syntax.KFieldList {
+		let fs = syntax.FieldListOf(p.Tree, rs).List
+		for i in 0..syntax.Len(fs) {
+			let f = syntax.Item(p.Tree, fs, i)
+			if syntax.KindOf(p.Tree, f) != syntax.KField {
+				visitResultsNode(b, p, f, ownerSym)
+				continue
+			}
+			let fd = syntax.FieldOf(p.Tree, f)
+			match dense.Unpack(fd.Type) {
+			case option.Some{Value: ty}:
+				if syntax.KindOf(p.Tree, ty) == syntax.KErrorRow {
+					visitErrorRow(b, p, ty, ownerSym)
+				} else {
+					visitTypeNode(b, p, ty)
+				}
+			case option.None:
+			}
+		}
+		return
+	}
+	visitTypeNode(b, p, rs)
+}
+
+func visitErrorRow(b mut builder, p syntax.Parsed, errNode dense.ID[syntax.Node], ownerSym uint32) {
+	if syntax.KindOf(p.Tree, errNode) != syntax.KErrorRow {
+		return
+	}
+	let er = syntax.ErrorRowOf(p.Tree, errNode)
+	for i in 0..syntax.Len(er.Types) {
+		let tn = syntax.Item(p.Tree, er.Types, i)
+		let sym = visitTypeRefOrSym(b, p, tn, Fails)
+		if ownerSym != NoSym && sym != NoSym {
+			b.failFrom = b.failFrom.Append(ownerSym)
+			b.failTo = b.failTo.Append(sym)
+			b.failSite = b.failSite.Append(NoSym)
+		}
+	}
+}
+
+func visitNeedsClause(b mut builder, p syntax.Parsed, nd dense.ID[syntax.Node], ownerSym uint32) {
+	if syntax.KindOf(p.Tree, nd) != syntax.KNeedsClause {
+		return
+	}
+	let nc = syntax.NeedsClauseOf(p.Tree, nd)
+	for i in 0..syntax.Len(nc.Names) {
+		let cn = syntax.Item(p.Tree, nc.Names, i)
+		let sym = visitTypeRefOrSym(b, p, cn, Needs)
+		if ownerSym != NoSym && sym != NoSym {
+			b.needFrom = b.needFrom.Append(ownerSym)
+			b.needTo = b.needTo.Append(sym)
+			b.needSite = b.needSite.Append(NoSym)
+		}
+	}
+}
+
+func visitTakesClause(b mut builder, p syntax.Parsed, tk dense.ID[syntax.Node]) {
+	if syntax.KindOf(p.Tree, tk) != syntax.KTakesClause {
+		return
+	}
+	let tc = syntax.TakesClauseOf(p.Tree, tk)
+	for i in 0..syntax.Len(tc.Names) {
+		let cn = syntax.Item(p.Tree, tc.Names, i)
+		visitExpr(b, p, cn)
+	}
+}
+
+func visitFieldListDecls(b mut builder, p syntax.Parsed, flNode dense.ID[syntax.Node], localKind uint8) {
+	if syntax.KindOf(p.Tree, flNode) != syntax.KFieldList {
+		return
+	}
+	let fs = syntax.FieldListOf(p.Tree, flNode).List
+	for i in 0..syntax.Len(fs) {
+		let f = syntax.Item(p.Tree, fs, i)
+		if syntax.KindOf(p.Tree, f) != syntax.KField {
+			continue
+		}
+		let fd = syntax.FieldOf(p.Tree, f)
+		for j in 0..syntax.Len(fd.Names) {
+			let nm = syntax.Item(p.Tree, fd.Names, j)
+			let txt = types.NameText(p, nm)
+			if txt != "_" {
+				let off = uint32(syntax.NodePos(p, nm))
+				let sym = localSymAtDef(b, pnodeOf(*b, int(b.file), nm), txt, localKind, b.file, off)
+				let _ = emitSite(b, sym, off, Def, uint8(0))
+			}
+		}
+		match dense.Unpack(fd.Type) {
+		case option.Some{Value: ty}:
+			visitTypeNode(b, p, ty)
+		case option.None:
+		}
+	}
+}
+
+func visitTypeDecl(b mut builder, p syntax.Parsed, dc dense.ID[syntax.Node]) {
+	let td = syntax.TypeDeclOf(p.Tree, dc)
+	let tname = types.NameText(p, td.Name)
+	let off = uint32(syntax.NodePos(p, td.Name))
+	let isMach = match dense.Unpack(td.Spec) {
+	case option.Some{Value: sp}:
+		syntax.KindOf(p.Tree, sp) == syntax.KMachineType
+	case option.None:
+		false
+	}
+	if isMach {
+		b.hasMachine = true
+	}
+	let tk = if isMach { Machine } else { Type }
+	let sym = ensureSym(b, "\(b.pkgPath).\(tname)", tname, tk, true, b.file, off, isExported(tname))
+
+	let savedEncl = b.encl
+	b.encl = sym
+	let _ = emitSite(b, sym, off, Def, uint8(0))
+	visitTypeParams(b, p, td.TypeParams)
+
+	for i in 0..syntax.Len(td.Implements) {
+		let im = syntax.Item(p.Tree, td.Implements, i)
+		let _ = visitTypeRefOrSym(b, p, im, TypeUse)
+	}
+
+	match dense.Unpack(td.Spec) {
+	case option.Some{Value: sp}:
+		let sk = syntax.KindOf(p.Tree, sp)
+		if sk == syntax.KStructType {
+			visitStructMembers(b, p, syntax.StructTypeOf(p.Tree, sp).Fields, tname, sym)
+		} else if sk == syntax.KInterfaceType {
+			let iface = syntax.InterfaceTypeOf(p.Tree, sp)
+			if iface.Lbrace < 0 {
+				visitUnionMembers(b, p, iface.Members, sym)
+			} else {
+				visitInterfaceMembers(b, p, iface.Members, tname, sym)
+			}
+		} else if sk == syntax.KMachineType {
+			visitMachineMembers(b, p, sp, tname, sym)
+		} else {
+			visitTypeNode(b, p, sp)
+		}
+	case option.None:
+	}
+
+	match dense.Unpack(td.Where) {
+	case option.Some{Value: wh}:
+		visitExpr(b, p, wh)
+	case option.None:
+	}
+	match dense.Unpack(td.Derive) {
+	case option.Some{Value: drv}:
+		visitExpr(b, p, drv)
+	case option.None:
+	}
+	b.encl = savedEncl
+}
+
+func visitStructMembers(b mut builder, p syntax.Parsed, flNode dense.ID[syntax.Node], ownerName string, ownerSym uint32) {
+	if syntax.KindOf(p.Tree, flNode) != syntax.KFieldList {
+		return
+	}
+	let fs = syntax.FieldListOf(p.Tree, flNode).List
+	for i in 0..syntax.Len(fs) {
+		let f = syntax.Item(p.Tree, fs, i)
+		if syntax.KindOf(p.Tree, f) != syntax.KField {
+			continue
+		}
+		let fd = syntax.FieldOf(p.Tree, f)
+		if fd.Dots >= 0 || syntax.Len(fd.Names) == 0 {
+			match dense.Unpack(fd.Type) {
+			case option.Some{Value: ty}:
+				visitTypeNode(b, p, ty)
+			case option.None:
+			}
+			continue
+		}
+		for j in 0..syntax.Len(fd.Names) {
+			let nm = syntax.Item(p.Tree, fd.Names, j)
+			let fname = types.NameText(p, nm)
+			let off = uint32(syntax.NodePos(p, nm))
+			let fhandle = "\(b.pkgPath).\(ownerName).\(fname)"
+			let fsym = ensureSym(b, fhandle, fname, Field, true, b.file, off, isExported(ownerName) && isExported(fname))
+			let _ = emitSite(b, fsym, off, Def, uint8(0))
+		}
+		match dense.Unpack(fd.Type) {
+		case option.Some{Value: ty}:
+			visitTypeNode(b, p, ty)
+		case option.None:
+		}
+		match dense.Unpack(fd.Where) {
+		case option.Some{Value: wh}:
+			visitExpr(b, p, wh)
+		case option.None:
+		}
+		let _ = ownerSym
+	}
+}
+
+func visitUnionMembers(b mut builder, p syntax.Parsed, members syntax.List, unionSym uint32) {
+	for i in 0..syntax.Len(members) {
+		let m = syntax.Item(p.Tree, members, i)
+		let mk = syntax.KindOf(p.Tree, m)
+		if mk == syntax.KVariantSpec {
+			let vs = syntax.VariantSpecOf(p.Tree, m)
+			let vname = types.NameText(p, vs.Name)
+			let off = uint32(syntax.NodePos(p, vs.Name))
+			let vsym = ensureSym(b, "\(b.pkgPath).\(vname)", vname, Variant, true, b.file, off, isExported(vname))
+			let _ = emitSite(b, vsym, off, Def, uint8(0))
+			if unionSym != NoSym && vsym != NoSym {
+				b.varFrom = b.varFrom.Append(unionSym)
+				b.varTo = b.varTo.Append(vsym)
+			}
+			match dense.Unpack(vs.TypeArgs) {
+			case option.Some{Value: ta}:
+				visitTypeParams(b, p, dense.OptOf(ta))
+			case option.None:
+			}
+			visitStructMembers(b, p, vs.Fields, vname, unionSym)
+		} else {
+			let vsym = visitTypeRefOrSym(b, p, m, TypeUse)
+			if unionSym != NoSym && vsym != NoSym {
+				b.varFrom = b.varFrom.Append(unionSym)
+				b.varTo = b.varTo.Append(vsym)
+			}
+		}
+	}
+}
+
+func visitInterfaceMembers(b mut builder, p syntax.Parsed, members syntax.List, ownerName string, ownerSym uint32) {
+	for i in 0..syntax.Len(members) {
+		let m = syntax.Item(p.Tree, members, i)
+		let mk = syntax.KindOf(p.Tree, m)
+		if mk == syntax.KLawDecl {
+			visitLawDecl(b, p, m, ownerSym, ownerName)
+		} else if mk == syntax.KTestDecl {
+			visitTestDecl(b, p, m, ownerSym, ownerName)
+		} else if mk == syntax.KField {
+			let fd = syntax.FieldOf(p.Tree, m)
+			if fd.Dots >= 0 || syntax.Len(fd.Names) == 0 {
+				match dense.Unpack(fd.Type) {
+				case option.Some{Value: ty}:
+					visitTypeNode(b, p, ty)
+				case option.None:
+				}
+				continue
+			}
+			let opNode = syntax.Item(p.Tree, fd.Names, 0)
+			let opName = types.NameText(p, opNode)
+			let off = uint32(syntax.NodePos(p, opNode))
+			let opHandle = "\(b.pkgPath).\(ownerName).\(opName)"
+			let opSym = ensureSym(b, opHandle, opName, Operation, true, b.file, off, isExported(ownerName) && isExported(opName))
+			let _ = emitSite(b, opSym, off, Def, uint8(0))
+			match dense.Unpack(fd.Type) {
+			case option.Some{Value: ty}:
+				visitFuncTypeNode(b, p, ty, opSym, Local)
+			case option.None:
+			}
+		} else {
+			visitTypeNode(b, p, m)
+		}
+	}
+}
+
+func visitMachineMembers(b mut builder, p syntax.Parsed, machNode dense.ID[syntax.Node], ownerName string, ownerSym uint32) {
+	let mt = syntax.MachineTypeOf(p.Tree, machNode)
+	visitTypeNode(b, p, mt.State)
+	visitTypeNode(b, p, mt.Signal)
+	for i in 0..syntax.Len(mt.Members) {
+		let m = syntax.Item(p.Tree, mt.Members, i)
+		let mk = syntax.KindOf(p.Tree, m)
+		if mk == syntax.KLawDecl {
+			visitLawDecl(b, p, m, ownerSym, ownerName)
+		} else if mk == syntax.KMachineEntry {
+			visitExpr(b, p, syntax.MachineEntryOf(p.Tree, m).Value)
+		}
+	}
+}
+
+func visitVarDecl(b mut builder, p syntax.Parsed, dc dense.ID[syntax.Node], topLevel bool) {
+	let vd = syntax.VarDeclOf(p.Tree, dc)
+	let spId = vd.Spec
+	if syntax.KindOf(p.Tree, spId) != syntax.KVarSpec {
+		return
+	}
+	let vs = syntax.VarSpecOf(p.Tree, spId)
+	let mut firstSym = NoSym
+	for i in 0..syntax.Len(vs.Names) {
+		let nm = syntax.Item(p.Tree, vs.Names, i)
+		let name = types.NameText(p, nm)
+		if name == "_" {
+			continue
+		}
+		let off = uint32(syntax.NodePos(p, nm))
+		let sym = if topLevel {
+			let s = ensureSym(b, "\(b.pkgPath).\(name)", name, Let, true, b.file, off, isExported(name))
+			let savedS = b.encl
+			if b.encl == NoSym {
+				b.encl = s
+			}
+			let _ = emitSite(b, s, off, Def, uint8(0))
+			b.encl = savedS
+			s
+		} else {
+			let s = localSymAtDef(b, pnodeOf(*b, int(b.file), nm), name, Local, b.file, off)
+			let _ = emitSite(b, s, off, Def, uint8(0))
+			s
+		}
+		if firstSym == NoSym {
+			firstSym = sym
+		}
+	}
+	match dense.Unpack(vs.Pattern) {
+	case option.Some{Value: pat}:
+		visitPatternDef(b, p, pat, if topLevel { uint8(0) } else { Local })
+	case option.None:
+	}
+	let saved = b.encl
+	if topLevel && firstSym != NoSym {
+		b.encl = firstSym
+	}
+	match dense.Unpack(vs.Type) {
+	case option.Some{Value: ty}:
+		visitTypeNode(b, p, ty)
+	case option.None:
+	}
+	match dense.Unpack(vs.Value) {
+	case option.Some{Value: val}:
+		visitExpr(b, p, val)
+		match dense.Unpack(vs.Type) {
+		case option.Some{Value: ty}:
+			match exprTypeAt(*b, int(b.file), ty) {
+			case option.Some{Value: dstT}:
+				match exprTypeAt(*b, int(b.file), val) {
+				case option.Some{Value: srcT}:
+					maybeRecordOpConversion(b, srcT, dstT)
+				case option.None:
+				}
+			case option.None:
+			}
+		case option.None:
+		}
+	case option.None:
+	}
+	if topLevel {
+		b.encl = saved
+	}
+}
+
+func visitContextDecl(b mut builder, p syntax.Parsed, dc dense.ID[syntax.Node]) {
+	let cd = syntax.ContextDeclOf(p.Tree, dc)
+	let name = types.NameText(p, cd.Name)
+	let off = uint32(syntax.NodePos(p, cd.Name))
+	let sym = ensureSym(b, "\(b.pkgPath).\(name)", name, Context, true, b.file, off, isExported(name))
+	let saved = b.encl
+	b.encl = sym
+	let _ = emitSite(b, sym, off, Def, uint8(0))
+	match dense.Unpack(cd.Provides) {
+	case option.Some{Value: pr}:
+		visitProvidesClause(b, p, pr)
+	case option.None:
+	}
+	match dense.Unpack(cd.Fails) {
+	case option.Some{Value: er}:
+		visitErrorRow(b, p, er, sym)
+	case option.None:
+	}
+	match dense.Unpack(cd.Needs) {
+	case option.Some{Value: nd}:
+		visitNeedsClause(b, p, nd, sym)
+	case option.None:
+	}
+	visitContextBody(b, p, cd.Body)
+	b.encl = saved
+}
+
+func visitProvidesClause(b mut builder, p syntax.Parsed, pr dense.ID[syntax.Node]) {
+	if syntax.KindOf(p.Tree, pr) != syntax.KProvidesClause {
+		return
+	}
+	let pc = syntax.ProvidesClauseOf(p.Tree, pr)
+	for i in 0..syntax.Len(pc.Names) {
+		let _ = visitTypeRefOrSym(b, p, syntax.Item(p.Tree, pc.Names, i), Provides)
+	}
+}
+
+func findRoleByCapHandle(b builder, capHandle string) option.Option[types.Role] {
+	for r in b.k.Roles {
+		if "\(b.pkgPath).\(r.Name)" == capHandle {
+			return option.Some{Value: r}
+		}
+	}
+	for iface in b.k.Ifaces {
+		for r in iface.Roles {
+			if "\(iface.Path).\(r.Name)" == capHandle {
+				return option.Some{Value: r}
+			}
+		}
+	}
+	option.None
+}
+
+func resolveMethodByTypeSym(b mut builder, srcPkg string, srcTypeName string, opName string) uint32 {
+	if srcPkg == b.pkgPath {
+		for f in b.k.Fns {
+			if f.File >= 0 && f.File < b.k.Parsed.Len() {
+				let fp = b.k.Parsed[f.File]
+				if types.NameText(fp, f.Name) == opName {
+					let sig = f.Sig
+					if store.KindOfType(b.s, sig) == store.KSig {
+						let ops = store.OperandsOf(b.s, sig)
+						if ops.Len() >= 4 && receiverTypeName(b.s, b.k.Foreign, b.k.Ifaces, ops[0]) == srcTypeName {
+							let hasRecv = syntax.KindOf(fp.Tree, f.Decl) == syntax.KFuncDecl && dense.Unpack(syntax.FuncDeclOf(fp.Tree, f.Decl).Recv) != option.None
+							let rn = if hasRecv { syntax.FuncDeclOf(fp.Tree, f.Decl).Recv } else { dense.NoID[syntax.Node]() }
+							let (h, kd) = funcHandleOf(b.pkgPath, opName, sig, hasRecv, rn, fp, b.s, b.k.Foreign, b.k.Ifaces, b.funcCounts)
+							return ensureSym(b, h, opName, kd, true, uint32(f.File), uint32(syntax.NodePos(fp, f.Name)), isExported(opName))
+						}
+					}
+				}
+			}
+		}
+		return NoSym
+	}
+	let di = findDepIdx(b.k.Deps, srcPkg)
+	if di >= 0 {
+		let dep = b.k.Deps[di]
+		for df in dep.K.Fns {
+			if df.File >= 0 && df.File < dep.K.Parsed.Len() {
+				let dp = dep.K.Parsed[df.File]
+				if types.NameText(dp, df.Name) == opName {
+					let sig = df.Sig
+					if store.KindOfType(dep.S, sig) == store.KSig {
+						let ops = store.OperandsOf(dep.S, sig)
+						if ops.Len() >= 4 && receiverTypeName(dep.S, dep.K.Foreign, dep.K.Ifaces, ops[0]) == srcTypeName {
+							let hasRecv = syntax.KindOf(dp.Tree, df.Decl) == syntax.KFuncDecl && dense.Unpack(syntax.FuncDeclOf(dp.Tree, df.Decl).Recv) != option.None
+							let rn = if hasRecv { syntax.FuncDeclOf(dp.Tree, df.Decl).Recv } else { dense.NoID[syntax.Node]() }
+							let (h, kd) = funcHandleOf(dep.Path, opName, sig, hasRecv, rn, dp, dep.S, dep.K.Foreign, dep.K.Ifaces, b.depFuncCounts[di])
+							return ensureSym(b, h, opName, kd, false, uint32(0), uint32(0), isExported(opName))
+						}
+					}
+				}
+			}
+		}
+	}
+	NoSym
+}
+
+func recordContextEntryOps(b mut builder, p syntax.Parsed, capSyms []uint32, val dense.ID[syntax.Node]) {
+	let mut srcSym = match exprTypeAt(*b, int(b.file), val) {
+	case option.Some{Value: vt}:
+		resolveTypeSym(b, vt)
+	case option.None:
+		NoSym
+	}
+	if srcSym == NoSym {
+		let vk = syntax.KindOf(p.Tree, val)
+		if vk == syntax.KCompositeLit {
+			match dense.Unpack(syntax.CompositeLitOf(p.Tree, val).Type) {
+			case option.Some{Value: tn}:
+				srcSym = resolveTypeExprSym(b, p, tn)
+			case option.None:
+			}
+		} else {
+			srcSym = resolveTypeExprSym(b, p, val)
+		}
+	}
+	if srcSym == NoSym {
+		return
+	}
+	let sh = b.tbl.Symbols.Handle[int(srcSym)]
+	let sn = b.tbl.Symbols.Name[int(srcSym)]
+	let dot = strings.LastIndex(sh, ".")
+	let spkg = if dot > 0 { sh[0:dot] } else { b.pkgPath }
+	for csym in capSyms {
+		if csym == NoSym {
+			continue
+		}
+		let ch = b.tbl.Symbols.Handle[int(csym)]
+		match findRoleByCapHandle(*b, ch) {
+		case option.Some{Value: role}:
+			let cexp = b.tbl.Symbols.Exported[int(csym)]
+			for m in role.Members {
+				let opSym = ensureSym(b, "\(ch).\(m.Name)", m.Name, Operation, false, uint32(0), uint32(0), cexp && isExported(m.Name))
+				let fnSym = resolveMethodByTypeSym(b, spkg, sn, m.Name)
+				recordOpEdge(b, opSym, fnSym)
+			}
+		case option.None:
+		}
+	}
+}
+
+func visitContextBody(b mut builder, p syntax.Parsed, body dense.ID[syntax.Node]) {
+	if syntax.KindOf(p.Tree, body) != syntax.KContextBody {
+		return
+	}
+	let cb = syntax.ContextBodyOf(p.Tree, body)
+	for i in 0..syntax.Len(cb.Entries) {
+		let en = syntax.Item(p.Tree, cb.Entries, i)
+		if syntax.KindOf(p.Tree, en) != syntax.KContextEntry {
+			continue
+		}
+		let ce = syntax.ContextEntryOf(p.Tree, en)
+		let mut capTypes = []dense.ID[store.TKey]{}
+		let mut capSyms = []uint32{}
+		match dense.Unpack(ce.Value) {
+		case option.Some:
+			let csym = visitTypeRefOrSym(b, p, ce.Key, Binds)
+			if csym != NoSym {
+				capSyms = capSyms.Append(csym)
+			}
+			match exprTypeAt(*b, int(b.file), ce.Key) {
+			case option.Some{Value: ct}:
+				capTypes = capTypes.Append(ct)
+			case option.None:
+			}
+			for j in 0..syntax.Len(ce.Keys) {
+				let kn = syntax.Item(p.Tree, ce.Keys, j)
+				let ksym = visitTypeRefOrSym(b, p, kn, Binds)
+				if ksym != NoSym {
+					capSyms = capSyms.Append(ksym)
+				}
+				match exprTypeAt(*b, int(b.file), kn) {
+				case option.Some{Value: kt}:
+					capTypes = capTypes.Append(kt)
+				case option.None:
+				}
+			}
+		case option.None:
+			visitExpr(b, p, ce.Key)
+		}
+		match dense.Unpack(ce.Value) {
+		case option.Some{Value: val}:
+			visitExpr(b, p, val)
+			let mut matched = false
+			match exprTypeAt(*b, int(b.file), val) {
+			case option.Some{Value: vt}:
+				if capTypes.Len() > 0 {
+					for ct in capTypes {
+						maybeRecordOpConversion(b, vt, ct)
+					}
+					matched = true
+				}
+			case option.None:
+			}
+			if !matched && capSyms.Len() > 0 {
+				recordContextEntryOps(b, p, capSyms, val)
+			}
+		case option.None:
+		}
+	}
+}
+
+func visitLawDecl(b mut builder, p syntax.Parsed, dc dense.ID[syntax.Node], ownerSym uint32, ownerName string) {
+	let ld = syntax.LawDeclOf(p.Tree, dc)
+	let name = types.NameText(p, ld.Name)
+	let off = uint32(syntax.NodePos(p, ld.Name))
+	let handle = if ownerName != "" { "\(b.pkgPath).\(ownerName).\(name)#law" } else { "\(b.pkgPath).\(name)#law" }
+	let sym = ensureSym(b, handle, name, Law, true, b.file, off, isExported(name))
+	let saved = b.encl
+	let savedDup = b.localDupCounts
+	b.encl = sym
+	let _ = emitSite(b, sym, off, Def, uint8(0))
+	visitTypeParams(b, p, ld.TypeParams)
+	match dense.Unpack(ld.Params) {
+	case option.Some{Value: ps}:
+		visitFieldListDecls(b, p, ps, Param)
+	case option.None:
+	}
+	match dense.Unpack(ld.Reach) {
+	case option.Some{Value: rch}:
+		if syntax.KindOf(p.Tree, rch) == syntax.KLawReach {
+			let lr = syntax.LawReachOf(p.Tree, rch)
+			for i in 0..syntax.Len(lr.Targets) {
+				let _ = visitTypeRefOrSym(b, p, syntax.Item(p.Tree, lr.Targets, i), TypeUse)
+			}
+			match dense.Unpack(lr.Pred) {
+			case option.Some{Value: pr}:
+				visitExpr(b, p, pr)
+			case option.None:
+			}
+		}
+	case option.None:
+	}
+	match dense.Unpack(ld.Body) {
+	case option.Some{Value: body}:
+		let bk = syntax.KindOf(p.Tree, body)
+		if bk == syntax.KBlockStmt {
+			preCountDeclBodyLocals(b, p, body)
+			visitBlockStmt(b, p, body)
+		} else {
+			b.localDupCounts = Map[string, uint32]{}
+			preCountExprLocals(p, body, &b.localDupCounts)
+			visitExpr(b, p, body)
+		}
+	case option.None:
+	}
+	b.encl = saved
+	b.localDupCounts = savedDup
+	let _ = ownerSym
+}
+
+func visitTestDecl(b mut builder, p syntax.Parsed, dc dense.ID[syntax.Node], ownerSym uint32, ownerName string) {
+	let td = syntax.TestDeclOf(p.Tree, dc)
+	let name = types.NameText(p, td.Name)
+	let off = uint32(syntax.NodePos(p, td.Name))
+	let handle = if ownerName != "" { "\(b.pkgPath).\(ownerName).\(name)#test" } else { "\(b.pkgPath).\(name)#test" }
+	let sym = ensureSym(b, handle, name, Test, true, b.file, off, isExported(name))
+	let saved = b.encl
+	let savedDup = b.localDupCounts
+	b.encl = sym
+	let _ = emitSite(b, sym, off, Def, uint8(0))
+	match dense.Unpack(td.Params) {
+	case option.Some{Value: ps}:
+		visitFieldListDecls(b, p, ps, Param)
+	case option.None:
+	}
+	match dense.Unpack(td.Body) {
+	case option.Some{Value: body}:
+		preCountDeclBodyLocals(b, p, body)
+		visitBlockStmt(b, p, body)
+	case option.None:
+	}
+	b.encl = saved
+	b.localDupCounts = savedDup
+	let _ = ownerSym
+}
+
+func visitBlockStmt(b mut builder, p syntax.Parsed, blk dense.ID[syntax.Node]) {
+	if syntax.KindOf(p.Tree, blk) != syntax.KBlockStmt {
+		visitStmt(b, p, blk)
+		return
+	}
+	let bs = syntax.BlockStmtOf(p.Tree, blk)
+	let n = syntax.Len(bs.List)
+	for i in 0..n {
+		let st = syntax.Item(p.Tree, bs.List, i)
+		visitStmt(b, p, st)
+		if i == n-1 && syntax.KindOf(p.Tree, st) == syntax.KExprStmt {
+			match dense.Unpack(b.fnResType) {
+			case option.Some{Value: rt}:
+				let ex = syntax.ExprStmtOf(p.Tree, st).X
+				match exprTypeAt(*b, int(b.file), ex) {
+				case option.Some{Value: vt}:
+					maybeRecordOpConversion(b, vt, rt)
+				case option.None:
+				}
+			case option.None:
+			}
+		}
+	}
+}
+
+func visitStmt(b mut builder, p syntax.Parsed, st dense.ID[syntax.Node]) {
+	let k = syntax.KindOf(p.Tree, st)
+	if k == syntax.KExprStmt {
+		visitExpr(b, p, syntax.ExprStmtOf(p.Tree, st).X)
+	} else if k == syntax.KDeclStmt {
+		let d = syntax.DeclStmtOf(p.Tree, st).Decl
+		if syntax.KindOf(p.Tree, d) == syntax.KVarDecl {
+			visitVarDecl(b, p, d, false)
+		}
+	} else if k == syntax.KAssignStmt {
+		let asgn = syntax.AssignStmtOf(p.Tree, st)
+		visitExpr(b, p, asgn.Rhs)
+		visitWriteTarget(b, p, asgn.Lhs)
+		match exprTypeAt(*b, int(b.file), asgn.Lhs) {
+		case option.Some{Value: lt}:
+			match exprTypeAt(*b, int(b.file), asgn.Rhs) {
+			case option.Some{Value: rt}:
+				maybeRecordOpConversion(b, rt, lt)
+			case option.None:
+			}
+		case option.None:
+		}
+	} else if k == syntax.KReturnStmt {
+		match dense.Unpack(syntax.ReturnStmtOf(p.Tree, st).Result) {
+		case option.Some{Value: r}:
+			visitExpr(b, p, r)
+			match dense.Unpack(b.fnResType) {
+			case option.Some{Value: rt}:
+				match exprTypeAt(*b, int(b.file), r) {
+				case option.Some{Value: vt}:
+					maybeRecordOpConversion(b, vt, rt)
+				case option.None:
+				}
+			case option.None:
+			}
+		case option.None:
+		}
+	} else if k == syntax.KBlockStmt {
+		visitBlockStmt(b, p, st)
+	} else if k == syntax.KIfStmt {
+		let ifs = syntax.IfStmtOf(p.Tree, st)
+		visitExpr(b, p, ifs.Cond)
+		visitBlockStmt(b, p, ifs.Body)
+		match dense.Unpack(ifs.Else) {
+		case option.Some{Value: el}:
+			visitStmt(b, p, el)
+		case option.None:
+		}
+	} else if k == syntax.KSwitchStmt {
+		let sw = syntax.SwitchStmtOf(p.Tree, st)
+		visitExpr(b, p, sw.Tag)
+		for i in 0..syntax.Len(sw.Clauses) {
+			visitCaseClause(b, p, syntax.Item(p.Tree, sw.Clauses, i))
+		}
+	} else if k == syntax.KTypeSwitchStmt {
+		let sw = syntax.TypeSwitchStmtOf(p.Tree, st)
+		visitExpr(b, p, sw.Subject)
+		for i in 0..syntax.Len(sw.Clauses) {
+			visitCaseClause(b, p, syntax.Item(p.Tree, sw.Clauses, i))
+		}
+	} else if k == syntax.KForStmt {
+		let fs = syntax.ForStmtOf(p.Tree, st)
+		match dense.Unpack(fs.Cond) {
+		case option.Some{Value: cond}:
+			visitExpr(b, p, cond)
+		case option.None:
+		}
+		visitBlockStmt(b, p, fs.Body)
+	} else if k == syntax.KRangeStmt {
+		let rs = syntax.RangeStmtOf(p.Tree, st)
+		visitExpr(b, p, rs.X)
+		match dense.Unpack(rs.Key) {
+		case option.Some{Value: kn}:
+			visitPatternDef(b, p, kn, Local)
+		case option.None:
+		}
+		visitPatternDef(b, p, rs.Value, Local)
+		visitBlockStmt(b, p, rs.Body)
+	} else if k == syntax.KAssertStmt {
+		visitExpr(b, p, syntax.AssertStmtOf(p.Tree, st).X)
+	} else if k == syntax.KDieStmt {
+		visitExpr(b, p, syntax.DieStmtOf(p.Tree, st).X)
+	} else if k == syntax.KAlwaysStmt {
+		visitExpr(b, p, syntax.AlwaysStmtOf(p.Tree, st).X)
+	} else if k == syntax.KSometimesStmt {
+		visitExpr(b, p, syntax.SometimesStmtOf(p.Tree, st).X)
+	}
+}
+
+func visitCaseClause(b mut builder, p syntax.Parsed, ccId dense.ID[syntax.Node]) {
+	if syntax.KindOf(p.Tree, ccId) != syntax.KCaseClause {
+		return
+	}
+	let cc = syntax.CaseClauseOf(p.Tree, ccId)
+	for i in 0..syntax.Len(cc.List) {
+		visitPatternMatch(b, p, syntax.Item(p.Tree, cc.List, i))
+	}
+	for i in 0..syntax.Len(cc.Body) {
+		visitStmt(b, p, syntax.Item(p.Tree, cc.Body, i))
+	}
+}
+
+func visitWriteTarget(b mut builder, p syntax.Parsed, x dense.ID[syntax.Node]) {
+	let k = syntax.KindOf(p.Tree, x)
+	if k == syntax.KIdent {
+		let savedW = b.inWrite
+		b.inWrite = true
+		visitIdent(b, p, x)
+		b.inWrite = savedW
+	} else if k == syntax.KSelectorExpr {
+		let sel = syntax.SelectorExprOf(p.Tree, x)
+		let savedW = b.inWrite
+		b.inWrite = true
+		visitSelector(b, p, x, sel, dense.NoID[syntax.Node]())
+		b.inWrite = savedW
+	} else if k == syntax.KStarExpr {
+		visitExpr(b, p, syntax.StarExprOf(p.Tree, x).X)
+	} else if k == syntax.KParenExpr {
+		visitWriteTarget(b, p, syntax.ParenExprOf(p.Tree, x).X)
+	} else if k == syntax.KTupleExpr {
+		let elts = syntax.TupleExprOf(p.Tree, x).Elts
+		for i in 0..syntax.Len(elts) {
+			visitWriteTarget(b, p, syntax.Item(p.Tree, elts, i))
+		}
+	} else {
+		visitExpr(b, p, x)
+	}
+}
+
+func visitPatternDef(b mut builder, p syntax.Parsed, pat dense.ID[syntax.Node], defKind uint8) {
+	let k = syntax.KindOf(p.Tree, pat)
+	if k == syntax.KIdent {
+		let name = types.NameText(p, pat)
+		if name == "_" {
+			return
+		}
+		let off = uint32(syntax.NodePos(p, pat))
+		let sym = if defKind == Let {
+			ensureSym(b, "\(b.pkgPath).\(name)", name, Let, true, b.file, off, isExported(name))
+		} else if defKind == uint8(0) {
+			addSym(&b.tbl.Symbols, "", name, Local, true, b.file, off, false)
+		} else {
+			localSymAtDef(b, pnodeOf(*b, int(b.file), pat), name, Local, b.file, off)
+		}
+		let _ = emitSite(b, sym, off, Def, uint8(0))
+	} else if k == syntax.KTupleExpr {
+		let elts = syntax.TupleExprOf(p.Tree, pat).Elts
+		for i in 0..syntax.Len(elts) {
+			visitPatternDef(b, p, syntax.Item(p.Tree, elts, i), defKind)
+		}
+	} else if k == syntax.KAsPattern {
+		let ap = syntax.AsPatternOf(p.Tree, pat)
+		visitPatternDef(b, p, ap.X, defKind)
+		visitPatternDef(b, p, ap.Name, defKind)
+	} else if k == syntax.KCompositeLit {
+		let cl = syntax.CompositeLitOf(p.Tree, pat)
+		let recT = match exprTypeAt(*b, int(b.file), pat) {
+		case option.Some{Value: rt}:
+			dense.OptOf(rt)
+		case option.None:
+			dense.NoID[store.TKey]()
+		}
+		match dense.Unpack(cl.Type) {
+		case option.Some{Value: tn}:
+			let _ = visitTypeRefOrSym(b, p, tn, Match)
+		case option.None:
+		}
+		for i in 0..syntax.Len(cl.Elts) {
+			let elt = syntax.Item(p.Tree, cl.Elts, i)
+			if syntax.KindOf(p.Tree, elt) == syntax.KKeyValueExpr {
+				let kv = syntax.KeyValueExprOf(p.Tree, elt)
+				if syntax.KindOf(p.Tree, kv.Key) == syntax.KIdent {
+					match dense.Unpack(recT) {
+					case option.Some{Value: rt}:
+						let fsym = resolveFieldSym(b, rt, types.NameText(p, kv.Key))
+						let _ = emitSite(b, fsym, uint32(syntax.NodePos(p, kv.Key)), Match, uint8(0))
+					case option.None:
+					}
+				}
+				visitPatternDef(b, p, kv.Value, defKind)
+			} else {
+				visitPatternDef(b, p, elt, defKind)
+			}
+		}
+	}
+}
+
+func visitPatternMatch(b mut builder, p syntax.Parsed, pat dense.ID[syntax.Node]) {
+	let k = syntax.KindOf(p.Tree, pat)
+	if k == syntax.KIdent {
+		let name = types.NameText(p, pat)
+		if name == "_" {
+			return
+		}
+		let pn = pnodeOf(*b, int(b.file), pat)
+		match bind.DefOf(b.k.U, pn) {
+		case bind.Local:
+			let off = uint32(syntax.NodePos(p, pat))
+			let sym = localSymAtDef(b, pn, name, Local, b.file, off)
+			let _ = emitSite(b, sym, off, Def, uint8(0))
+		case _:
+			let sym = resolveIdentSym(b, p, pat)
+			let kind = if sym != NoSym && (b.tbl.Symbols.Kind[int(sym)] == Type || b.tbl.Symbols.Kind[int(sym)] == Variant || b.tbl.Symbols.Kind[int(sym)] == Machine) {
+				if b.inCatchPat { Handles } else { Match }
+			} else {
+				Read
+			}
+			let flags = if hasInstAt(*b, int(b.file), pat) { Inst } else { uint8(0) }
+			let _ = emitSite(b, sym, uint32(syntax.NodePos(p, pat)), kind, flags)
+		}
+	} else if k == syntax.KAsPattern {
+		let ap = syntax.AsPatternOf(p.Tree, pat)
+		visitPatternMatch(b, p, ap.X)
+		visitPatternDef(b, p, ap.Name, Local)
+	} else if k == syntax.KOrPattern {
+		let alts = syntax.OrPatternOf(p.Tree, pat).Alts
+		for i in 0..syntax.Len(alts) {
+			visitPatternMatch(b, p, syntax.Item(p.Tree, alts, i))
+		}
+	} else if k == syntax.KTupleExpr {
+		let elts = syntax.TupleExprOf(p.Tree, pat).Elts
+		for i in 0..syntax.Len(elts) {
+			visitPatternMatch(b, p, syntax.Item(p.Tree, elts, i))
+		}
+	} else if k == syntax.KCompositeLit {
+		let savedCP = b.inCatchPat
+		b.inCatchPat = false
+		let cl = syntax.CompositeLitOf(p.Tree, pat)
+		let recT = match exprTypeAt(*b, int(b.file), pat) {
+		case option.Some{Value: rt}:
+			dense.OptOf(rt)
+		case option.None:
+			match dense.Unpack(cl.Type) {
+			case option.Some{Value: tn}:
+				match exprTypeAt(*b, int(b.file), tn) {
+				case option.Some{Value: rt}:
+					dense.OptOf(rt)
+				case option.None:
+					dense.NoID[store.TKey]()
+				}
+			case option.None:
+				dense.NoID[store.TKey]()
+			}
+		}
+		let mut tsym = NoSym
+		match dense.Unpack(cl.Type) {
+		case option.Some{Value: tn}:
+			tsym = visitTypeRefOrSym(b, p, tn, Match)
+		case option.None:
+		}
+		for i in 0..syntax.Len(cl.Elts) {
+			let elt = syntax.Item(p.Tree, cl.Elts, i)
+			if syntax.KindOf(p.Tree, elt) == syntax.KKeyValueExpr {
+				let kv = syntax.KeyValueExprOf(p.Tree, elt)
+				if syntax.KindOf(p.Tree, kv.Key) == syntax.KIdent {
+					let fname = types.NameText(p, kv.Key)
+					let mut fsym = match dense.Unpack(recT) {
+					case option.Some{Value: rt}:
+						resolveFieldSym(b, rt, fname)
+					case option.None:
+						NoSym
+					}
+					if fsym == NoSym && tsym != NoSym {
+						let th = b.tbl.Symbols.Handle[int(tsym)]
+						let texp = b.tbl.Symbols.Exported[int(tsym)]
+						fsym = ensureSym(b, "\(th).\(fname)", fname, Field, false, uint32(0), uint32(0), texp && isExported(fname))
+					}
+					let _ = emitSite(b, fsym, uint32(syntax.NodePos(p, kv.Key)), Match, uint8(0))
+				}
+				visitPatternMatch(b, p, kv.Value)
+			} else {
+				visitPatternMatch(b, p, elt)
+			}
+		}
+		b.inCatchPat = savedCP
+	} else if k == syntax.KSelectorExpr {
+		let sel = syntax.SelectorExprOf(p.Tree, pat)
+		let savedT = b.inType
+		b.inType = true
+		visitSelector(b, p, pat, sel, dense.NoID[syntax.Node]())
+		b.inType = savedT
+	} else if k == syntax.KIndexExpr {
+		let ix = syntax.IndexExprOf(p.Tree, pat)
+		visitPatternMatch(b, p, ix.X)
+		for i in 0..syntax.Len(ix.Indices) {
+			visitTypeNode(b, p, syntax.Item(p.Tree, ix.Indices, i))
+		}
+	} else {
+		visitExpr(b, p, pat)
+	}
+}
+
+func visitExpr(b mut builder, p syntax.Parsed, x dense.ID[syntax.Node]) {
+	let k = syntax.KindOf(p.Tree, x)
+	if k == syntax.KIdent {
+		visitIdent(b, p, x)
+	} else if k == syntax.KSelectorExpr {
+		let sel = syntax.SelectorExprOf(p.Tree, x)
+		visitSelector(b, p, x, sel, dense.NoID[syntax.Node]())
+	} else if k == syntax.KCallExpr {
+		visitCallExpr(b, p, x)
+	} else if k == syntax.KCompositeLit {
+		visitCompositeLit(b, p, x)
+	} else if k == syntax.KIndexExpr {
+		let ix = syntax.IndexExprOf(p.Tree, x)
+		visitExpr(b, p, ix.X)
+		for i in 0..syntax.Len(ix.Indices) {
+			visitExpr(b, p, syntax.Item(p.Tree, ix.Indices, i))
+		}
+	} else if k == syntax.KSliceExpr {
+		let sx = syntax.SliceExprOf(p.Tree, x)
+		visitExpr(b, p, sx.X)
+		match dense.Unpack(sx.Low) {
+		case option.Some{Value: l}:
+			visitExpr(b, p, l)
+		case option.None:
+		}
+		match dense.Unpack(sx.High) {
+		case option.Some{Value: h}:
+			visitExpr(b, p, h)
+		case option.None:
+		}
+		match dense.Unpack(sx.Max) {
+		case option.Some{Value: m}:
+			visitExpr(b, p, m)
+		case option.None:
+		}
+	} else if k == syntax.KBinaryExpr {
+		let bx = syntax.BinaryExprOf(p.Tree, x)
+		visitExpr(b, p, bx.X)
+		visitExpr(b, p, bx.Y)
+	} else if k == syntax.KUnaryExpr {
+		visitExpr(b, p, syntax.UnaryExprOf(p.Tree, x).X)
+	} else if k == syntax.KParenExpr {
+		visitExpr(b, p, syntax.ParenExprOf(p.Tree, x).X)
+	} else if k == syntax.KStarExpr {
+		visitExpr(b, p, syntax.StarExprOf(p.Tree, x).X)
+	} else if k == syntax.KTryExpr {
+		visitExpr(b, p, syntax.TryExprOf(p.Tree, x).X)
+	} else if k == syntax.KCatchExpr {
+		visitCatchExpr(b, p, x)
+	} else if k == syntax.KFuncLit {
+		let fl = syntax.FuncLitOf(p.Tree, x)
+		let savedRes = b.fnResType
+		b.fnResType = dense.NoID[store.TKey]()
+		match exprTypeAt(*b, int(b.file), x) {
+		case option.Some{Value: fty}:
+			if store.KindOfType(b.s, fty) == store.KSig {
+				let ops = store.OperandsOf(b.s, fty)
+				if ops.Len() >= 3 {
+					b.fnResType = dense.OptOf(ops[ops.Len()-3])
+				}
+			}
+		case option.None:
+		}
+		visitFuncTypeNode(b, p, fl.Type, NoSym, Local)
+		visitBlockStmt(b, p, fl.Body)
+		b.fnResType = savedRes
+	} else if k == syntax.KContextLit {
+		let cl = syntax.ContextLitOf(p.Tree, x)
+		match dense.Unpack(cl.Provides) {
+		case option.Some{Value: pr}:
+			visitProvidesClause(b, p, pr)
+		case option.None:
+		}
+		match dense.Unpack(cl.Fails) {
+		case option.Some{Value: er}:
+			visitErrorRow(b, p, er, b.encl)
+		case option.None:
+		}
+		match dense.Unpack(cl.Needs) {
+		case option.Some{Value: nd}:
+			visitNeedsClause(b, p, nd, b.encl)
+		case option.None:
+		}
+		visitContextBody(b, p, cl.Body)
+	} else if k == syntax.KTupleExpr {
+		let ts = syntax.TupleExprOf(p.Tree, x).Elts
+		for i in 0..syntax.Len(ts) {
+			visitExpr(b, p, syntax.Item(p.Tree, ts, i))
+		}
+	} else if k == syntax.KInterpolatedString {
+		let ps = syntax.InterpolatedStringOf(p.Tree, x).Parts
+		for i in 0..syntax.Len(ps) {
+			visitExpr(b, p, syntax.Item(p.Tree, ps, i))
+		}
+	} else if k == syntax.KMapType || k == syntax.KArrayType || k == syntax.KFuncType || k == syntax.KStructType || k == syntax.KInterfaceType {
+		visitTypeNode(b, p, x)
+	}
+}
+
+func isPkgNameNode(b builder, p syntax.Parsed, x dense.ID[syntax.Node]) (string, bool) {
+	if syntax.KindOf(p.Tree, x) != syntax.KIdent {
+		return ("", false)
+	}
+	let pn = pnodeOf(b, int(b.file), x)
+	let mut nonPkgDeclared = false
+	match bind.ResolutionOf(b.k.U, b.k.Ps, pn) {
+	case bind.Declared as dc:
+		let di = dense.Index(dc.At)
+		if di >= 0 && di < b.declByPNode.Len() && b.declByPNode[di] >= 0 {
+			let decl = store.DeclOf(b.s, store.DeclAt(b.s, b.declByPNode[di]))
+			if store.KindName(int(decl.Kind)) == "pkg" {
+				let ii = store.ImportOf(b.s, store.DeclAt(b.s, b.declByPNode[di]))
+				let paths = store.ImportPaths(b.s)
+				let path = if ii >= 0 && ii < paths.Len() { paths[ii] } else { types.NameText(p, x) }
+				return (path, true)
+			}
+		}
+		nonPkgDeclared = true
+	case _:
+	}
+	if !nonPkgDeclared && bind.DefOf(b.k.U, pn) == bind.NoDef && int(b.file) >= 0 && int(b.file) < b.filePkgAliases.Len() {
+		let nm = types.NameText(p, x)
+		match b.filePkgAliases[int(b.file)].Get(nm) {
+		case option.Some{Value: path}:
+			return (path, true)
+		case option.None:
+		}
+	}
+	("", false)
+}
+
+func resolveOutsideIdent(b mut builder, name string, x dense.ID[syntax.Node]) uint32 {
+	if isUniverseTypeName(name) {
+		return ensureUniverseType(b, name)
+	}
+	match exprTypeAt(*b, int(b.file), x) {
+	case option.Some{Value: ty}:
+		let s = resolveTypeSym(b, ty)
+		if s != NoSym {
+			return s
+		}
+	case option.None:
+	}
+	for iface in b.k.Ifaces {
+		if iface.Path == "prelude" || iface.Path == "std/prelude" {
+			for di in 0..store.NumDecls(iface.Types) {
+				let decl = store.DeclOf(iface.Types, store.DeclAt(iface.Types, di))
+				if store.Text(iface.Types, decl.Name) == name {
+					let sk = store.KindName(int(decl.Kind))
+					let kd = if sk == "func" {
+						Func
+					} else if sk == "type" {
+						Type
+					} else if sk == "var" || sk == "const" {
+						Let
+					} else if sk == "context" {
+						Context
+					} else if sk == "law" {
+						Law
+					} else if sk == "test" {
+						Test
+					} else {
+						Type
+					}
+					return ensureSym(b, "prelude.\(name)", name, kd, false, uint32(0), uint32(0), isExported(name))
+				}
+			}
+			for i in 0..iface.Decls.Len() {
+				let d = iface.Decls[i]
+				if d.Name == name {
+					let kd = if d.Type { Type } else { Func }
+					return ensureSym(b, "prelude.\(name)", name, kd, false, uint32(0), uint32(0), isExported(name))
+				}
+			}
+		}
+	}
+	for f in b.k.Foreign {
+		if f.Name == name && (f.Path == "prelude" || f.Path == "std/prelude") {
+			return ensureSym(b, "\(f.Path).\(f.Name)", f.Name, Type, false, uint32(0), uint32(0), isExported(f.Name))
+		}
+	}
+	for f in b.k.Foreign {
+		if f.Name == name && f.Path != "" && f.Path != "-" {
+			return ensureSym(b, "\(f.Path).\(f.Name)", f.Name, Type, false, uint32(0), uint32(0), isExported(f.Name))
+		}
+	}
+	NoSym
+}
+
+func resolveIdentSym(b mut builder, p syntax.Parsed, x dense.ID[syntax.Node]) uint32 {
+	let name = types.NameText(p, x)
+	if name == "_" {
+		return NoSym
+	}
+	let pn = pnodeOf(*b, int(b.file), x)
+	match bind.DefOf(b.k.U, pn) {
+	case bind.Local:
+		return localSymAtDef(b, pn, name, Local, b.file, uint32(syntax.NodePos(p, x)))
+	case bind.Law:
+		return ensureSym(b, "\(b.pkgPath).\(name)", name, Law, true, b.file, uint32(syntax.NodePos(p, x)), isExported(name))
+	case bind.NoDef:
+	}
+	match bind.ResolutionOf(b.k.U, b.k.Ps, pn) {
+	case bind.Declared as dc:
+		let di = dense.Index(dc.At)
+		if di >= 0 && di < b.declByPNode.Len() && b.declByPNode[di] >= 0 {
+			return resolveLocalDeclSym(b, store.DeclAt(b.s, b.declByPNode[di]))
+		}
+		if di >= 0 && di < b.localSymByDef.Len() && b.localSymByDef[di] != NoSym {
+			return b.localSymByDef[di]
+		}
+		let (df, drow) = bind.RowOf(b.k.Ps, dc.At)
+		if df < 0 || df >= b.k.Parsed.Len() {
+			return NoSym
+		}
+		let dp = b.k.Parsed[df]
+		if drow < 0 || drow >= syntax.NumNodes(dp.Tree) {
+			return NoSym
+		}
+		let dnd = syntax.NodeAt(dp.Tree, drow)
+		let off = uint32(syntax.NodePos(dp, dnd))
+		localSymAtDef(b, dc.At, name, Local, uint32(df), off)
+	case bind.Imported as im:
+		resolveImportedRefSym(b, im.Ref)
+	case bind.Outside:
+		resolveOutsideIdent(b, name, x)
+	case bind.NotUse:
+		NoSym
+	}
+}
+
+func visitIdent(b mut builder, p syntax.Parsed, x dense.ID[syntax.Node]) {
+	let name = types.NameText(p, x)
+	if name == "_" {
+		return
+	}
+	let pn = pnodeOf(*b, int(b.file), x)
+	if b.inCall {
+		let ci = dense.Index(pn)
+		let hasI = (ci >= 0 && ci < b.instByAt.Len() && b.instByAt[ci] >= 0)
+		let flags = if hasI { Inst } else { uint8(0) }
+		let sym = resolveIdentSym(b, p, x)
+		if sym != NoSym {
+			let st = emitSite(b, sym, uint32(syntax.NodePos(p, x)), Call, flags)
+			b.lastCallSite = st
+			b.lastCallSym = sym
+			return
+		}
+	}
+	let sym = resolveIdentSym(b, p, x)
+	if sym == NoSym {
+		return
+	}
+	let symK = b.tbl.Symbols.Kind[int(sym)]
+	let sk = if b.inWrite {
+		Write
+	} else if b.inType {
+		if b.inCatchPat { Handles } else { TypeUse }
+	} else if b.inCapRecv {
+		Read
+	} else if (symK == Type || symK == Variant || symK == Machine) && !b.inCall {
+		TypeUse
+	} else {
+		Read
+	}
+	let flags = if hasInstAt(*b, int(b.file), x) { Inst } else { uint8(0) }
+	let _ = emitSite(b, sym, uint32(syntax.NodePos(p, x)), sk, flags)
+}
+
+func visitSelector(b mut builder, p syntax.Parsed, selNode dense.ID[syntax.Node], sel syntax.SelectorExpr, callNode dense.Opt[syntax.Node]) {
+	let selName = types.NameText(p, sel.Sel)
+	let off = uint32(syntax.NodePos(p, sel.Sel))
+	let (pkgP, isPkg) = isPkgNameNode(*b, p, sel.X)
+	if isPkg {
+		let psym = pkgSymOfPath(b, pkgP, types.NameText(p, sel.X))
+		let pk = if b.inType { TypeUse } else { Read }
+		let _ = emitSite(b, psym, uint32(syntax.NodePos(p, sel.X)), pk, uint8(0))
+		let mut sym = NoSym
+		match bind.ResolutionOf(b.k.U, b.k.Ps, pnodeOf(*b, int(b.file), selNode)) {
+		case bind.Imported as im:
+			sym = resolveImportedRefSym(b, im.Ref)
+		case _:
+		}
+		if sym == NoSym {
+			match bind.ResolutionOf(b.k.U, b.k.Ps, pnodeOf(*b, int(b.file), sel.Sel)) {
+			case bind.Imported as im:
+				sym = resolveImportedRefSym(b, im.Ref)
+			case _:
+			}
+		}
+		if sym == NoSym {
+			sym = resolvePkgSelectorFallback(b, p, selNode, pkgP, selName, callNode)
+		}
+		let hasI = hasInstAt(*b, int(b.file), sel.Sel) || hasInstAt(*b, int(b.file), selNode) || match dense.Unpack(callNode) {
+		case option.Some{Value: cn}:
+			hasInstCall(*b, int(b.file), cn)
+		case option.None:
+			false
+		}
+		let flags = if hasI { Inst } else { uint8(0) }
+		let symK = if sym != NoSym { b.tbl.Symbols.Kind[int(sym)] } else { uint8(0) }
+		let sk = if b.inCall {
+			Call
+		} else if b.inWrite {
+			Write
+		} else if b.inType {
+			if b.inCatchPat { Handles } else { TypeUse }
+		} else if symK == Type || symK == Machine {
+			TypeUse
+		} else {
+			Read
+		}
+		let st = emitSite(b, sym, off, sk, flags)
+		if b.inCall {
+			b.lastCallSite = st
+			b.lastCallSym = sym
+		}
+		return
+	}
+
+	let mut isCapRecv = match dense.Unpack(callNode) {
+	case option.Some{Value: cn}:
+		if validNode(*b, int(b.file), cn) {
+			let cp = dense.Index(pnodeOf(*b, int(b.file), cn))
+			cp >= 0 && cp < b.capByNode.Len() && b.capByNode[cp] >= 0
+		} else {
+			false
+		}
+	case option.None:
+		false
+	}
+	if !isCapRecv {
+		match exprTypeAt(*b, int(b.file), sel.X) {
+		case option.Some{Value: rxT}:
+			if isOpInterfaceType(*b, rxT) {
+				isCapRecv = true
+			}
+		case option.None:
+		}
+	}
+	let savedCall = b.inCall
+	let savedType = b.inType
+	let savedCap = b.inCapRecv
+	b.inCall = false
+	b.inType = false
+	b.inCapRecv = isCapRecv
+	visitExpr(b, p, sel.X)
+	b.inCall = savedCall
+	b.inType = savedType
+	b.inCapRecv = savedCap
+
+	let mut sym = NoSym
+	let hasI = hasInstAt(*b, int(b.file), sel.Sel) || hasInstAt(*b, int(b.file), selNode) || match dense.Unpack(callNode) {
+	case option.Some{Value: cn}:
+		hasInstCall(*b, int(b.file), cn)
+	case option.None:
+		false
+	}
+	let mut hintPkg = b.pkgPath
+	match exprTypeAt(*b, int(b.file), sel.X) {
+	case option.Some{Value: rxT0}:
+		match types.Nominal(b.s, unwrapPtrType(b.s, rxT0)) {
+		case option.Some{Value: xr}:
+			if xr.Import > uint32(0) && xr.Import != uint32(store.ForeignBit) {
+				let imp = int(xr.Import) - 1
+				if imp >= 0 && imp < b.k.Ifaces.Len() {
+					hintPkg = b.k.Ifaces[imp].Path
+				}
+			}
+		case option.None:
+		}
+	case option.None:
+	}
+	match dense.Unpack(callNode) {
+	case option.Some{Value: cn}:
+		let cp = dense.Index(pnodeOf(*b, int(b.file), cn))
+		if cp >= 0 && cp < b.callByNode.Len() && b.callByNode[cp] >= 0 {
+			let ct = b.t.Calls[b.callByNode[cp]]
+			sym = resolveCallFnSym(b, ct.Callee, hintPkg)
+		} else if cp >= 0 && cp < b.capByNode.Len() && b.capByNode[cp] >= 0 {
+			let cc = b.t.Caps[b.capByNode[cp]]
+			sym = resolveOpSym(b, cc.T, selName)
+		}
+	case option.None:
+	}
+	if sym == NoSym {
+		match exprTypeAt(*b, int(b.file), sel.X) {
+		case option.Some{Value: rxT}:
+			if isOpInterfaceType(*b, rxT) {
+				sym = resolveOpSym(b, rxT, selName)
+			} else {
+				sym = resolveFieldSym(b, rxT, selName)
+				if sym == NoSym || (!b.tbl.Symbols.Declared[int(sym)] && !recHasField(b.s, b.k, rxT, selName)) {
+					let mSym = resolveReceiverFnSym(b, rxT, selName)
+					if mSym != NoSym {
+						sym = mSym
+					}
+				}
+			}
+		case option.None:
+		}
+	}
+	let flags = if hasI { Inst } else { uint8(0) }
+	let sk = if b.inCall { Call } else if b.inWrite { Write } else { Read }
+	let st = emitSite(b, sym, off, sk, flags)
+	if b.inCall {
+		b.lastCallSite = st
+		b.lastCallSym = sym
+	}
+}
+
+func recHasField(s store.Store, k expr.Pkg, rxT dense.ID[store.TKey], name string) bool {
+	let base = unwrapPtrType(s, rxT)
+	match types.Nominal(s, base) {
+	case option.Some{Value: xref}:
+		if xref.Import == uint32(0) {
+			let tn = store.DeclText(s, int(xref.Decl))
+			for r in k.Recs {
+				if !r.Op && r.Name == tn {
+					for fd in r.Fields {
+						if fd.Name == name {
+							return true
+						}
+					}
+				}
+			}
+		} else if xref.Import != uint32(store.ForeignBit) {
+			let imp = int(xref.Import) - 1
+			if imp >= 0 && imp < k.Ifaces.Len() {
+				let depIdx = findDepIdx(k.Deps, k.Ifaces[imp].Path)
+				if depIdx >= 0 {
+					let tn = if int(xref.Decl) < k.Ifaces[imp].Decls.Len() { k.Ifaces[imp].Decls[int(xref.Decl)].Name } else { "" }
+					for r in k.Deps[depIdx].K.Recs {
+						if !r.Op && r.Name == tn {
+							for fd in r.Fields {
+								if fd.Name == name {
+									return true
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	case option.None:
+	}
+	false
+}
+
+func resolvePkgSelectorFallback(b mut builder, p syntax.Parsed, selNode dense.ID[syntax.Node], pkgPath string, name string, callNode dense.Opt[syntax.Node]) uint32 {
+	match dense.Unpack(callNode) {
+	case option.Some{Value: cn}:
+		let cp = dense.Index(pnodeOf(*b, int(b.file), cn))
+		if cp >= 0 && cp < b.callByNode.Len() && b.callByNode[cp] >= 0 {
+			return resolveCallFnSym(b, b.t.Calls[b.callByNode[cp]].Callee, pkgPath)
+		}
+	case option.None:
+	}
+	let kind = if b.inType { Type } else { Func }
+	let _ = p
+	let _ = selNode
+	ensureSym(b, "\(pkgPath).\(name)", name, kind, false, uint32(0), uint32(0), isExported(name))
+}
+
+func resolveCallFnSym(b mut builder, f expr.Fn, hintPkg string) uint32 {
+	if f.File < 0 {
+		return NoSym
+	}
+	if hintPkg != "" && hintPkg == b.pkgPath && f.File < b.k.Parsed.Len() {
+		let lp = b.k.Parsed[f.File]
+		if dense.Index(f.Name) >= 0 && dense.Index(f.Name) < syntax.NumNodes(lp.Tree) && dense.Index(f.Decl) >= 0 && dense.Index(f.Decl) < syntax.NumNodes(lp.Tree) {
+			let pn = bind.PNodeOf(b.k.Ps, f.File, f.Name)
+			let lfi = expr.FnAt(b.k, pn)
+			if lfi >= 0 && lfi < b.k.Fns.Len() && b.k.Fns[lfi].Name == f.Name && b.k.Fns[lfi].Decl == f.Decl {
+				let nm = types.NameText(lp, f.Name)
+				let hasRecv = syntax.KindOf(lp.Tree, f.Decl) == syntax.KFuncDecl && dense.Unpack(syntax.FuncDeclOf(lp.Tree, f.Decl).Recv) != option.None
+				let rn = if hasRecv { syntax.FuncDeclOf(lp.Tree, f.Decl).Recv } else { dense.NoID[syntax.Node]() }
+				let (h, kind) = funcHandleOf(b.pkgPath, nm, b.k.Fns[lfi].Sig, hasRecv, rn, lp, b.s, b.k.Foreign, b.k.Ifaces, b.funcCounts)
+				return ensureSym(b, h, nm, kind, true, uint32(f.File), uint32(syntax.NodePos(lp, f.Name)), isExported(nm))
+			}
+		}
+	}
+	for i in 0..b.k.Deps.Len() {
+		let dep = b.k.Deps[i]
+		if hintPkg != "" && hintPkg != b.pkgPath && dep.Path != hintPkg {
+			continue
+		}
+		if f.File < dep.K.Parsed.Len() {
+			let dp = dep.K.Parsed[f.File]
+			if dense.Index(f.Name) >= 0 && dense.Index(f.Name) < syntax.NumNodes(dp.Tree) && dense.Index(f.Decl) >= 0 && dense.Index(f.Decl) < syntax.NumNodes(dp.Tree) {
+				let pn = bind.PNodeOf(dep.K.Ps, f.File, f.Name)
+				let idx = expr.FnAt(dep.K, pn)
+				if idx >= 0 && idx < dep.K.Fns.Len() && dep.K.Fns[idx].Name == f.Name && dep.K.Fns[idx].Decl == f.Decl {
+					let nm = types.NameText(dp, f.Name)
+					let hasRecv = syntax.KindOf(dp.Tree, f.Decl) == syntax.KFuncDecl && dense.Unpack(syntax.FuncDeclOf(dp.Tree, f.Decl).Recv) != option.None
+					let rn = if hasRecv { syntax.FuncDeclOf(dp.Tree, f.Decl).Recv } else { dense.NoID[syntax.Node]() }
+					let (h, kind) = funcHandleOf(dep.Path, nm, dep.K.Fns[idx].Sig, hasRecv, rn, dp, dep.S, dep.K.Foreign, dep.K.Ifaces, b.depFuncCounts[i])
+					return ensureSym(b, h, nm, kind, false, uint32(0), uint32(0), isExported(nm))
+				}
+			}
+		}
+	}
+	if f.File < b.k.Parsed.Len() {
+		let lp = b.k.Parsed[f.File]
+		if dense.Index(f.Name) >= 0 && dense.Index(f.Name) < syntax.NumNodes(lp.Tree) && dense.Index(f.Decl) >= 0 && dense.Index(f.Decl) < syntax.NumNodes(lp.Tree) {
+			let pn = bind.PNodeOf(b.k.Ps, f.File, f.Name)
+			let lfi = expr.FnAt(b.k, pn)
+			if lfi >= 0 && lfi < b.k.Fns.Len() && b.k.Fns[lfi].Name == f.Name && b.k.Fns[lfi].Decl == f.Decl {
+				let nm = types.NameText(lp, f.Name)
+				let hasRecv = syntax.KindOf(lp.Tree, f.Decl) == syntax.KFuncDecl && dense.Unpack(syntax.FuncDeclOf(lp.Tree, f.Decl).Recv) != option.None
+				let rn = if hasRecv { syntax.FuncDeclOf(lp.Tree, f.Decl).Recv } else { dense.NoID[syntax.Node]() }
+				let (h, kind) = funcHandleOf(b.pkgPath, nm, b.k.Fns[lfi].Sig, hasRecv, rn, lp, b.s, b.k.Foreign, b.k.Ifaces, b.funcCounts)
+				return ensureSym(b, h, nm, kind, true, uint32(f.File), uint32(syntax.NodePos(lp, f.Name)), isExported(nm))
+			}
+		}
+	}
+	NoSym
+}
+
+func resolveReceiverFnSym(b mut builder, rxT dense.ID[store.TKey], name string) uint32 {
+	let base = unwrapPtrType(b.s, rxT)
+	let recvName = receiverTypeName(b.s, b.k.Foreign, b.k.Ifaces, base)
+	for f in b.k.Fns {
+		if f.File >= 0 && f.File < b.k.Parsed.Len() {
+			let p = b.k.Parsed[f.File]
+			if types.NameText(p, f.Name) == name {
+				let sig = f.Sig
+				if store.KindOfType(b.s, sig) == store.KSig {
+					let ops = store.OperandsOf(b.s, sig)
+					if ops.Len() >= 4 && receiverTypeName(b.s, b.k.Foreign, b.k.Ifaces, ops[0]) == recvName {
+						let hasRecv = syntax.KindOf(p.Tree, f.Decl) == syntax.KFuncDecl && dense.Unpack(syntax.FuncDeclOf(p.Tree, f.Decl).Recv) != option.None
+						let rn = if hasRecv { syntax.FuncDeclOf(p.Tree, f.Decl).Recv } else { dense.NoID[syntax.Node]() }
+						let (h, kd) = funcHandleOf(b.pkgPath, name, sig, hasRecv, rn, p, b.s, b.k.Foreign, b.k.Ifaces, b.funcCounts)
+						return ensureSym(b, h, name, kd, true, uint32(f.File), uint32(syntax.NodePos(p, f.Name)), isExported(name))
+					}
+				}
+			}
+		}
+	}
+	match types.Nominal(b.s, base) {
+	case option.Some{Value: xref}:
+		if xref.Import != uint32(0) && xref.Import != uint32(store.ForeignBit) {
+			let imp = int(xref.Import) - 1
+			if imp >= 0 && imp < b.k.Ifaces.Len() {
+				let iface = b.k.Ifaces[imp]
+				let di = findDepIdx(b.k.Deps, iface.Path)
+				if di >= 0 {
+					let dep = b.k.Deps[di]
+					for df in dep.K.Fns {
+						if df.File >= 0 && df.File < dep.K.Parsed.Len() && types.NameText(dep.K.Parsed[df.File], df.Name) == name {
+							let (h, kd) = funcHandleOf(dep.Path, name, df.Sig, false, dense.NoID[syntax.Node](), dep.K.Parsed[df.File], dep.S, dep.K.Foreign, dep.K.Ifaces, b.depFuncCounts[di])
+							return ensureSym(b, h, name, kd, false, uint32(0), uint32(0), isExported(name))
+						}
+					}
+				}
+			}
+		}
+	case option.None:
+	}
+	NoSym
+}
+
+func isWithCallExpr(p syntax.Parsed, cx syntax.CallExpr) bool {
+	syntax.KindOf(p.Tree, cx.Fun) == syntax.KIdent && types.NameText(p, cx.Fun) == "with"
+}
+
+func visitCallExpr(b mut builder, p syntax.Parsed, callNode dense.ID[syntax.Node]) {
+	let cx = syntax.CallExprOf(p.Tree, callNode)
+	if isWithCallExpr(p, cx) {
+		visitWithCall(b, p, callNode, cx)
+		return
+	}
+	b.lastCallSite = NoSite
+	b.lastCallSym = NoSym
+	let savedCall = b.inCall
+	let savedWrite = b.inWrite
+	b.inCall = true
+	b.inWrite = false
+	let fk = syntax.KindOf(p.Tree, cx.Fun)
+	let cp = dense.Index(pnodeOf(*b, int(b.file), callNode))
+	let callCalleeSym = if cp >= 0 && cp < b.callByNode.Len() && b.callByNode[cp] >= 0 {
+		resolveCallFnSym(b, b.t.Calls[b.callByNode[cp]].Callee, b.pkgPath)
+	} else {
+		NoSym
+	}
+	if fk == syntax.KSelectorExpr {
+		visitSelector(b, p, cx.Fun, syntax.SelectorExprOf(p.Tree, cx.Fun), dense.OptOf(callNode))
+	} else if fk == syntax.KIndexExpr {
+		let ix = syntax.IndexExprOf(p.Tree, cx.Fun)
+		if syntax.KindOf(p.Tree, ix.X) == syntax.KSelectorExpr {
+			visitSelector(b, p, ix.X, syntax.SelectorExprOf(p.Tree, ix.X), dense.OptOf(callNode))
+		} else if syntax.KindOf(p.Tree, ix.X) == syntax.KIdent && callCalleeSym != NoSym {
+			let hasI = hasInstCall(*b, int(b.file), callNode) || hasInstAt(*b, int(b.file), ix.X) || syntax.Len(ix.Indices) > 0
+			let flags = if hasI { Inst } else { uint8(0) }
+			let st = emitSite(b, callCalleeSym, uint32(syntax.NodePos(p, ix.X)), Call, flags)
+			b.lastCallSite = st
+			b.lastCallSym = callCalleeSym
+		} else {
+			visitExpr(b, p, ix.X)
+		}
+		b.inCall = false
+		for i in 0..syntax.Len(ix.Indices) {
+			visitTypeNode(b, p, syntax.Item(p.Tree, ix.Indices, i))
+		}
+	} else if fk == syntax.KIdent && callCalleeSym != NoSym {
+		let hasI = hasInstCall(*b, int(b.file), callNode) || hasInstAt(*b, int(b.file), cx.Fun)
+		let flags = if hasI { Inst } else { uint8(0) }
+		let st = emitSite(b, callCalleeSym, uint32(syntax.NodePos(p, cx.Fun)), Call, flags)
+		b.lastCallSite = st
+		b.lastCallSym = callCalleeSym
+	} else {
+		visitExpr(b, p, cx.Fun)
+	}
+	b.inCall = savedCall
+
+	let cSite = b.lastCallSite
+	let cSym = b.lastCallSym
+	if b.encl != NoSym && cSym != NoSym && cSite != NoSite {
+		b.callFrom = b.callFrom.Append(b.encl)
+		b.callTo = b.callTo.Append(cSym)
+		b.callSite = b.callSite.Append(cSite)
+	}
+
+	recordCallChargeAndOps(b, p, callNode, cx, cSite)
+
+	for i in 0..syntax.Len(cx.Args) {
+		visitExpr(b, p, syntax.Item(p.Tree, cx.Args, i))
+	}
+	b.inWrite = savedWrite
+	match dense.Unpack(cx.Trailing) {
+	case option.Some{Value: tr}:
+		visitBlockStmt(b, p, tr)
+	case option.None:
+	}
+}
+
+func recordCallChargeAndOps(b mut builder, p syntax.Parsed, callNode dense.ID[syntax.Node], cx syntax.CallExpr, cSite uint32) {
+	let cp = dense.Index(pnodeOf(*b, int(b.file), callNode))
+	let mut sig = dense.NoID[store.TKey]()
+	let mut caps = []uint32{}
+	let mut failSyms = []uint32{}
+
+	if cp >= 0 && cp < b.callByNode.Len() && b.callByNode[cp] >= 0 {
+		let cal = b.t.Calls[b.callByNode[cp]].Callee
+		let mut baseSig = cal.Sig
+		if cp < b.instByCall.Len() && b.instByCall[cp] >= 0 {
+			let inst = b.t.Insts[b.instByCall[cp]]
+			baseSig = store.TSubst(&b.s, baseSig, inst.Args)
+		}
+		sig = dense.OptOf(baseSig)
+	} else if cp >= 0 && cp < b.capByNode.Len() && b.capByNode[cp] >= 0 {
+		match exprTypeAt(*b, int(b.file), cx.Fun) {
+		case option.Some{Value: ft}:
+			sig = dense.OptOf(ft)
+		case option.None:
+		}
+	} else {
+		match exprTypeAt(*b, int(b.file), cx.Fun) {
+		case option.Some{Value: ft}:
+			sig = dense.OptOf(ft)
+		case option.None:
+		}
+	}
+
+	match dense.Unpack(sig) {
+	case option.Some{Value: sg}:
+		if store.KindOfType(b.s, sg) == store.KSig {
+			let sops = store.OperandsOf(b.s, sg)
+			let nOps = sops.Len()
+			if nOps >= 3 {
+				let errsT = sops[nOps-2]
+				let usesT = sops[nOps-1]
+				collectRowSyms(b, errsT, &failSyms)
+				collectRowSyms(b, usesT, &caps)
+				let nParams = nOps - 3
+				for i in 0..syntax.Len(cx.Args) {
+					if i < nParams {
+						match exprTypeAt(*b, int(b.file), syntax.Item(p.Tree, cx.Args, i)) {
+						case option.Some{Value: at}:
+							maybeRecordOpConversion(b, at, sops[i])
+						case option.None:
+						}
+					}
+				}
+			}
+		}
+	case option.None:
+	}
+
+	if cp >= 0 && cp < b.decodeByNode.Len() && b.decodeByNode[cp] >= 0 {
+		for dt in b.t.Decodes[b.decodeByNode[cp]].Errs {
+			let sym = resolveTypeSym(b, dt)
+			if sym != NoSym {
+				failSyms = failSyms.Append(sym)
+			}
+		}
+	}
+
+	if caps.Len() > 0 || failSyms.Len() > 0 {
+		b.charges = b.charges.Append(chargeRaw{
+			File:  b.file,
+			Off:   uint32(syntax.NodePos(p, callNode)),
+			Encl:  b.encl,
+			Site:  cSite,
+			Caps:  caps,
+			Fails: failSyms,
+		})
+	}
+}
+
+func collectRowSyms(b mut builder, rowT dense.ID[store.TKey], out mut []uint32) {
+	let rk = store.KindOfType(b.s, rowT)
+	if rk == store.KBasic && store.ArgOf(b.s, rowT) == 0 {
+		return
+	}
+	if rk == store.KRow || rk == store.KRowValue {
+		for item in store.OperandsOf(b.s, rowT) {
+			collectRowSyms(b, item, out)
+		}
+		return
+	}
+	let sym = resolveTypeSym(b, rowT)
+	if sym != NoSym {
+		*out = (*out).Append(sym)
+	}
+}
+
+func isImportedContextArg(b builder, p syntax.Parsed, arg dense.ID[syntax.Node]) bool {
+	let mut cur = arg
+	for syntax.KindOf(p.Tree, cur) == syntax.KParenExpr {
+		cur = syntax.ParenExprOf(p.Tree, cur).X
+	}
+	if syntax.KindOf(p.Tree, cur) != syntax.KSelectorExpr {
+		return false
+	}
+	let sel = syntax.SelectorExprOf(p.Tree, cur)
+	let (pkgP, isPkg) = isPkgNameNode(b, p, sel.X)
+	if !isPkg {
+		return false
+	}
+	let nm = types.NameText(p, sel.Sel)
+	for cd in b.ctxDecls {
+		if cd.PkgPath == pkgP && cd.Name == nm {
+			return true
+		}
+	}
+	let di = findDepIdx(b.k.Deps, pkgP)
+	if di >= 0 && di < b.k.Deps.Len() {
+		let ds = b.k.Deps[di].S
+		for i in 0..store.NumDecls(ds) {
+			let decl = store.DeclOf(ds, store.DeclAt(ds, i))
+			if store.Text(ds, decl.Name) == nm && store.KindName(int(decl.Kind)) == "context" {
+				return true
+			}
+		}
+	}
+	false
+}
+
+func visitWithCall(b mut builder, p syntax.Parsed, callNode dense.ID[syntax.Node], cx syntax.CallExpr) {
+	for i in 0..syntax.Len(cx.Args) {
+		let arg = syntax.Item(p.Tree, cx.Args, i)
+		if !isImportedContextArg(*b, p, arg) {
+			visitExpr(b, p, arg)
+		}
+	}
+	match dense.Unpack(cx.Trailing) {
+	case option.Some{Value: body}:
+		let start = uint32(syntax.NodePos(p, body))
+		let end = uint32(syntax.NodeEnd(p, body))
+		let mut args = slices.WithCapacity[dense.ID[syntax.Node]](syntax.Len(cx.Args))
+		let mut argFiles = slices.WithCapacity[int](syntax.Len(cx.Args))
+		for i in 0..syntax.Len(cx.Args) {
+			args = args.Append(syntax.Item(p.Tree, cx.Args, i))
+			argFiles = argFiles.Append(int(b.file))
+		}
+		b.withs = b.withs.Append(withRaw{
+			File:       b.file,
+			Start:      start,
+			End:        end,
+			Encl:       b.encl,
+			ArgFiles:   argFiles,
+			Args:       args,
+			DeclCtxIdx: -1,
+			Installs:   NoSym,
+			HasValue:   false,
+			ExtraCaps:  []uint32{},
+		})
+		visitBlockStmt(b, p, body)
+	case option.None:
+	}
+	let _ = callNode
+}
+
+func visitCatchExpr(b mut builder, p syntax.Parsed, catchNode dense.ID[syntax.Node]) {
+	let ce = syntax.CatchExprOf(p.Tree, catchNode)
+	let start = uint32(syntax.NodePos(p, ce.X))
+	let end = uint32(syntax.NodeEnd(p, ce.X))
+	let mut all = false
+	let mut failSyms = []uint32{}
+	let mut partly = []uint32{}
+	for i in 0..syntax.Len(ce.Arms) {
+		let armNode = syntax.Item(p.Tree, ce.Arms, i)
+		if syntax.KindOf(p.Tree, armNode) != syntax.KCatchArm {
+			continue
+		}
+		let arm = syntax.CatchArmOf(p.Tree, armNode)
+		for j in 0..syntax.Len(arm.Types) {
+			let pat = syntax.Item(p.Tree, arm.Types, j)
+			collectCatchPat(b, p, pat, &all, &failSyms, &partly)
+		}
+	}
+	b.catches = b.catches.Append(catchRaw{
+		File:   b.file,
+		Start:  start,
+		End:    end,
+		All:    all,
+		Fails:  failSyms,
+		Partly: partly,
+	})
+	visitExpr(b, p, ce.X)
+	for i in 0..syntax.Len(ce.Arms) {
+		let armNode = syntax.Item(p.Tree, ce.Arms, i)
+		if syntax.KindOf(p.Tree, armNode) != syntax.KCatchArm {
+			continue
+		}
+		let arm = syntax.CatchArmOf(p.Tree, armNode)
+		let savedCP = b.inCatchPat
+		b.inCatchPat = true
+		for j in 0..syntax.Len(arm.Types) {
+			visitPatternMatch(b, p, syntax.Item(p.Tree, arm.Types, j))
+		}
+		b.inCatchPat = savedCP
+		for j in 0..syntax.Len(arm.Body) {
+			visitStmt(b, p, syntax.Item(p.Tree, arm.Body, j))
+		}
+	}
+}
+
+func isIrrefutablePat(b builder, p syntax.Parsed, pat dense.ID[syntax.Node]) bool {
+	let k = syntax.KindOf(p.Tree, pat)
+	if k == syntax.KIdent {
+		let nm = types.NameText(p, pat)
+		if nm == "_" {
+			return true
+		}
+		return bind.DefOf(b.k.U, pnodeOf(b, int(b.file), pat)) == bind.Local
+	}
+	if k == syntax.KAsPattern {
+		return isIrrefutablePat(b, p, syntax.AsPatternOf(p.Tree, pat).X)
+	}
+	if k == syntax.KTupleExpr {
+		let ts = syntax.TupleExprOf(p.Tree, pat).Elts
+		for i in 0..syntax.Len(ts) {
+			if !isIrrefutablePat(b, p, syntax.Item(p.Tree, ts, i)) {
+				return false
+			}
+		}
+		return true
+	}
+	if k == syntax.KCompositeLit {
+		let cl = syntax.CompositeLitOf(p.Tree, pat)
+		for i in 0..syntax.Len(cl.Elts) {
+			let elt = syntax.Item(p.Tree, cl.Elts, i)
+			if syntax.KindOf(p.Tree, elt) == syntax.KKeyValueExpr {
+				if !isIrrefutablePat(b, p, syntax.KeyValueExprOf(p.Tree, elt).Value) {
+					return false
+				}
+			} else if !isIrrefutablePat(b, p, elt) {
+				return false
+			}
+		}
+		return true
+	}
+	false
+}
+
+func collectCatchPat(b mut builder, p syntax.Parsed, pat dense.ID[syntax.Node], all mut bool, failSyms mut []uint32, partly mut []uint32) {
+	let k = syntax.KindOf(p.Tree, pat)
+	if k == syntax.KOrPattern {
+		let alts = syntax.OrPatternOf(p.Tree, pat).Alts
+		for i in 0..syntax.Len(alts) {
+			collectCatchPat(b, p, syntax.Item(p.Tree, alts, i), all, failSyms, partly)
+		}
+		return
+	}
+	if k == syntax.KIdent {
+		let nm = types.NameText(p, pat)
+		if nm == "_" || bind.DefOf(b.k.U, pnodeOf(*b, int(b.file), pat)) == bind.Local {
+			*all = true
+			return
+		}
+		let sym = resolveIdentSym(b, p, pat)
+		if sym != NoSym {
+			*failSyms = (*failSyms).Append(sym)
+		}
+		return
+	}
+	if k == syntax.KAsPattern {
+		collectCatchPat(b, p, syntax.AsPatternOf(p.Tree, pat).X, all, failSyms, partly)
+		return
+	}
+	if k == syntax.KCompositeLit {
+		let cl = syntax.CompositeLitOf(p.Tree, pat)
+		let mut sym = NoSym
+		match dense.Unpack(cl.Type) {
+		case option.Some{Value: tn}:
+			sym = resolveTypeExprSym(b, p, tn)
+		case option.None:
+			match exprTypeAt(*b, int(b.file), pat) {
+			case option.Some{Value: pt}:
+				sym = resolveTypeSym(b, pt)
+			case option.None:
+			}
+		}
+		if sym != NoSym {
+			if isIrrefutablePat(*b, p, pat) {
+				*failSyms = (*failSyms).Append(sym)
+			} else {
+				*partly = (*partly).Append(sym)
+			}
+		}
+		return
+	}
+	let sym = resolveTypeExprSym(b, p, pat)
+	if sym != NoSym {
+		*failSyms = (*failSyms).Append(sym)
+	}
+}
+
+func visitCompositeLit(b mut builder, p syntax.Parsed, litNode dense.ID[syntax.Node]) {
+	let cl = syntax.CompositeLitOf(p.Tree, litNode)
+	let recT = match exprTypeAt(*b, int(b.file), litNode) {
+	case option.Some{Value: rt}:
+		dense.OptOf(rt)
+	case option.None:
+		match dense.Unpack(cl.Type) {
+		case option.Some{Value: tn}:
+			match exprTypeAt(*b, int(b.file), tn) {
+			case option.Some{Value: rt}:
+				dense.OptOf(rt)
+			case option.None:
+				dense.NoID[store.TKey]()
+			}
+		case option.None:
+			dense.NoID[store.TKey]()
+		}
+	}
+	let isRec = match dense.Unpack(recT) {
+	case option.Some{Value: rt}:
+		let rk = store.KindOfType(b.s, unwrapPtrType(b.s, rt))
+		rk != store.KMap && rk != store.KSlice && rk != store.KArray
+	case option.None:
+		false
+	}
+	let mut tsym = NoSym
+	match dense.Unpack(cl.Type) {
+	case option.Some{Value: tn}:
+		let tk = syntax.KindOf(p.Tree, tn)
+		if isRec || (dense.Unpack(recT) == option.None && (tk == syntax.KIdent || tk == syntax.KSelectorExpr || tk == syntax.KIndexExpr)) {
+			tsym = visitTypeRefOrSym(b, p, tn, Construct)
+		} else {
+			visitTypeNode(b, p, tn)
+		}
+	case option.None:
+	}
+	match dense.Unpack(cl.Base) {
+	case option.Some{Value: base}:
+		visitExpr(b, p, base)
+	case option.None:
+	}
+	let recFieldMode = isRec || (dense.Unpack(recT) == option.None && tsym != NoSym)
+	for i in 0..syntax.Len(cl.Elts) {
+		let elt = syntax.Item(p.Tree, cl.Elts, i)
+		if syntax.KindOf(p.Tree, elt) == syntax.KKeyValueExpr {
+			let kv = syntax.KeyValueExprOf(p.Tree, elt)
+			if recFieldMode && syntax.KindOf(p.Tree, kv.Key) == syntax.KIdent {
+				let fname = types.NameText(p, kv.Key)
+				let mut fsym = NoSym
+				match dense.Unpack(recT) {
+				case option.Some{Value: rt}:
+					fsym = resolveFieldSym(b, rt, fname)
+					let ft = recFieldType(b.s, b.k, rt, fname)
+					match ft {
+					case option.Some{Value: fty}:
+						match exprTypeAt(*b, int(b.file), kv.Value) {
+						case option.Some{Value: vt}:
+							maybeRecordOpConversion(b, vt, fty)
+						case option.None:
+						}
+					case option.None:
+					}
+				case option.None:
+				}
+				if fsym == NoSym && tsym != NoSym {
+					let th = b.tbl.Symbols.Handle[int(tsym)]
+					let texp = b.tbl.Symbols.Exported[int(tsym)]
+					fsym = ensureSym(b, "\(th).\(fname)", fname, Field, false, uint32(0), uint32(0), texp && isExported(fname))
+				}
+				let _ = emitSite(b, fsym, uint32(syntax.NodePos(p, kv.Key)), Construct, uint8(0))
+			} else {
+				visitExpr(b, p, kv.Key)
+			}
+			visitExpr(b, p, kv.Value)
+		} else {
+			visitExpr(b, p, elt)
+		}
+	}
+}
+
+func recFieldType(s store.Store, k expr.Pkg, recT dense.ID[store.TKey], name string) option.Option[dense.ID[store.TKey]] {
+	let base = unwrapPtrType(s, recT)
+	match types.Nominal(s, base) {
+	case option.Some{Value: xref}:
+		if xref.Import == uint32(0) {
+			let tn = store.DeclText(s, int(xref.Decl))
+			for r in k.Recs {
+				if !r.Op && r.Name == tn {
+					for fd in r.Fields {
+						if fd.Name == name {
+							return option.Some{Value: fd.T}
+						}
+					}
+				}
+			}
+		}
+	case option.None:
+	}
+	option.None
+}
+
+func resolveTypeExprSym(b mut builder, p syntax.Parsed, x dense.ID[syntax.Node]) uint32 {
+	let k = syntax.KindOf(p.Tree, x)
+	if k == syntax.KStarExpr {
+		return resolveTypeExprSym(b, p, syntax.StarExprOf(p.Tree, x).X)
+	}
+	if k == syntax.KUnaryExpr {
+		return resolveTypeExprSym(b, p, syntax.UnaryExprOf(p.Tree, x).X)
+	}
+	if k == syntax.KIndexExpr {
+		return resolveTypeExprSym(b, p, syntax.IndexExprOf(p.Tree, x).X)
+	}
+	if k == syntax.KParenExpr {
+		return resolveTypeExprSym(b, p, syntax.ParenExprOf(p.Tree, x).X)
+	}
+	if k == syntax.KIdent {
+		return resolveIdentSym(b, p, x)
+	}
+	if k == syntax.KSelectorExpr {
+		match bind.ResolutionOf(b.k.U, b.k.Ps, pnodeOf(*b, int(b.file), x)) {
+		case bind.Imported as im:
+			return resolveImportedRefSym(b, im.Ref)
+		case _:
+		}
+		match bind.ResolutionOf(b.k.U, b.k.Ps, pnodeOf(*b, int(b.file), syntax.SelectorExprOf(p.Tree, x).Sel)) {
+		case bind.Imported as im:
+			return resolveImportedRefSym(b, im.Ref)
+		case _:
+		}
+		let (pkgP, isPkg) = isPkgNameNode(*b, p, syntax.SelectorExprOf(p.Tree, x).X)
+		if isPkg {
+			let sn = types.NameText(p, syntax.SelectorExprOf(p.Tree, x).Sel)
+			return ensureSym(b, "\(pkgP).\(sn)", sn, Type, false, uint32(0), uint32(0), isExported(sn))
+		}
+	}
+	NoSym
+}
+
+func visitTypeRefOrSym(b mut builder, p syntax.Parsed, x dense.ID[syntax.Node], siteKind uint8) uint32 {
+	let k = syntax.KindOf(p.Tree, x)
+	if k == syntax.KStarExpr {
+		return visitTypeRefOrSym(b, p, syntax.StarExprOf(p.Tree, x).X, siteKind)
+	}
+	if k == syntax.KUnaryExpr {
+		return visitTypeRefOrSym(b, p, syntax.UnaryExprOf(p.Tree, x).X, siteKind)
+	}
+	if k == syntax.KIndexExpr {
+		let ix = syntax.IndexExprOf(p.Tree, x)
+		let sym = visitTypeRefOrSym(b, p, ix.X, siteKind)
+		for i in 0..syntax.Len(ix.Indices) {
+			visitTypeNode(b, p, syntax.Item(p.Tree, ix.Indices, i))
+		}
+		return sym
+	}
+	if k == syntax.KIdent {
+		let sym = resolveIdentSym(b, p, x)
+		if sym != NoSym {
+			let flags = if hasInstAt(*b, int(b.file), x) { Inst } else { uint8(0) }
+			let _ = emitSite(b, sym, uint32(syntax.NodePos(p, x)), siteKind, flags)
+		}
+		return sym
+	}
+	if k == syntax.KSelectorExpr {
+		let sel = syntax.SelectorExprOf(p.Tree, x)
+		let (pkgP, isPkg) = isPkgNameNode(*b, p, sel.X)
+		if isPkg {
+			let psym = pkgSymOfPath(b, pkgP, types.NameText(p, sel.X))
+			let pk = if siteKind == Construct || siteKind == Match { Read } else { TypeUse }
+			let _ = emitSite(b, psym, uint32(syntax.NodePos(p, sel.X)), pk, uint8(0))
+			let sym = resolveTypeExprSym(b, p, x)
+			if sym != NoSym {
+				let flags = if hasInstAt(*b, int(b.file), sel.Sel) || hasInstAt(*b, int(b.file), x) { Inst } else { uint8(0) }
+				let _ = emitSite(b, sym, uint32(syntax.NodePos(p, sel.Sel)), siteKind, flags)
+			}
+			return sym
+		}
+		let sym = resolveTypeExprSym(b, p, x)
+		if sym != NoSym {
+			let flags = if hasInstAt(*b, int(b.file), sel.Sel) || hasInstAt(*b, int(b.file), x) { Inst } else { uint8(0) }
+			let _ = emitSite(b, sym, uint32(syntax.NodePos(p, sel.Sel)), siteKind, flags)
+			return sym
+		}
+		visitTypeNode(b, p, sel.X)
+		return NoSym
+	}
+	visitTypeNode(b, p, x)
+	NoSym
+}
+
+func visitTypeNode(b mut builder, p syntax.Parsed, x dense.ID[syntax.Node]) {
+	let k = syntax.KindOf(p.Tree, x)
+	if k == syntax.KIdent || k == syntax.KSelectorExpr || k == syntax.KIndexExpr {
+		let _ = visitTypeRefOrSym(b, p, x, TypeUse)
+	} else if k == syntax.KStarExpr {
+		visitTypeNode(b, p, syntax.StarExprOf(p.Tree, x).X)
+	} else if k == syntax.KUnaryExpr {
+		visitTypeNode(b, p, syntax.UnaryExprOf(p.Tree, x).X)
+	} else if k == syntax.KParenExpr {
+		visitTypeNode(b, p, syntax.ParenExprOf(p.Tree, x).X)
+	} else if k == syntax.KArrayType {
+		visitTypeNode(b, p, syntax.ArrayTypeOf(p.Tree, x).Elt)
+	} else if k == syntax.KMapType {
+		let mp = syntax.MapTypeOf(p.Tree, x)
+		visitTypeNode(b, p, mp.Key)
+		visitTypeNode(b, p, mp.Value)
+		match dense.Unpack(mp.Hashing) {
+		case option.Some{Value: h}:
+			visitTypeNode(b, p, h)
+		case option.None:
+		}
+	} else if k == syntax.KTupleExpr {
+		let ts = syntax.TupleExprOf(p.Tree, x).Elts
+		for i in 0..syntax.Len(ts) {
+			visitTypeNode(b, p, syntax.Item(p.Tree, ts, i))
+		}
+	} else if k == syntax.KFuncType {
+		visitFuncTypeNode(b, p, x, NoSym, Local)
+	} else if k == syntax.KErrorRow {
+		visitErrorRow(b, p, x, b.encl)
+	} else if k == syntax.KStructType {
+		visitStructMembers(b, p, syntax.StructTypeOf(p.Tree, x).Fields, "", NoSym)
+	} else if k == syntax.KInterfaceType {
+		let ifc = syntax.InterfaceTypeOf(p.Tree, x)
+		if ifc.Lbrace < 0 {
+			visitUnionMembers(b, p, ifc.Members, NoSym)
+		} else {
+			visitInterfaceMembers(b, p, ifc.Members, "", NoSym)
+		}
+	}
+}
+
+law OverloadedAndLocalHandlesLaw(overloaded bool, secondLocal bool) {
+	let secondShow = if overloaded { "func Show(t Tag) int { let y = 2; y }\n" } else { "" }
+	let callSecond = if overloaded { " + Show(Tag{})" } else { "" }
+	let extraLocal = if secondLocal { "let x = b.V + 1; " } else { "" }
+	let src = "type Box { V int }\ntype Tag {}\nfunc Show(b Box) int { let x = b.V; \(extraLocal)x }\n\(secondShow)func main() int { Show(Box{V: 1})\(callSecond) }\n"
+	let p = syntax.Parse(src)
+	let files = []bind.File{bind.File{Name: "a.ergo", Parsed: p}}
+	let mut s = bind.Collect("example/ov", files)
+	let ps = bind.BuildParents(files)
+	let (s2, u) = bind.Bind(s, []store.Frozen{}, ps, files, 1)
+	s = s2
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	let tbl = Build(s, k, t)
+	let wantShow = if overloaded { "example/ov.Box.Show" } else { "example/ov.Show" }
+	let (sshow, _, okShow) = LookupRaw(tbl, wantShow)
+	let (smain, _, okMain) = LookupRaw(tbl, "example/ov.main")
+	let (_, _, okLoc1) = LookupRaw(tbl, "\(wantShow).x")
+	let (_, _, okTag) = LookupRaw(tbl, "example/ov.Tag.Show")
+	let mut anonXCount = 0
+	for i in 0..tbl.Symbols.Name.Len() {
+		if tbl.Symbols.Name[i] == "x" && tbl.Symbols.Kind[i] == Local && tbl.Symbols.Handle[i] == "" {
+			anonXCount = anonXCount + 1
+		}
+	}
+	let mut hasCall = false
+	for i in 0..tbl.Calls.From.Len() {
+		if tbl.Calls.From[i] == smain && tbl.Calls.To[i] == sshow {
+			hasCall = true
+		}
+	}
+	let okLocalRule = if secondLocal { !okLoc1 && anonXCount == 2 } else { okLoc1 && anonXCount == 0 }
+	!p.Failed && okShow && okMain && okLocalRule && (okTag == overloaded) && hasCall
+}
+
+test BuildProducesReindexedHandles {
+	let p = syntax.Parse("func Alpha() int { 1 }\nfunc Beta() int { Alpha() }\n")
+	assert !p.Failed
+	let files = []bind.File{bind.File{Name: "a.ergo", Parsed: p}}
+	let mut s = bind.Collect("example/p", files)
+	let ps = bind.BuildParents(files)
+	let (s2, u) = bind.Bind(s, []store.Frozen{}, ps, files, 1)
+	s = s2
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	let tbl = Build(s, k, t)
+	let (sa, _, oka) = LookupRaw(tbl, "example/p.Alpha")
+	let (sb, _, okb) = LookupRaw(tbl, "example/p.Beta")
+	assert oka && okb && sa < sb && tbl.Calls.From.Len() == 1 && tbl.Calls.From[0] == sb && tbl.Calls.To[0] == sa
+}
+
+test BuildDisambiguatesOverloadsAndLocals {
+	let src = "type Box { V int }\ntype Tag {}\nfunc Show(b Box) int { let x = b.V; x }\nfunc Show(t Tag) int { let x = 2; x }\nfunc main() int { Show(Box{V: 1}) + Show(Tag{}) }\n"
+	let p = syntax.Parse(src)
+	assert !p.Failed
+	let files = []bind.File{bind.File{Name: "a.ergo", Parsed: p}}
+	let mut s = bind.Collect("example/ov", files)
+	let ps = bind.BuildParents(files)
+	let (s2, u) = bind.Bind(s, []store.Frozen{}, ps, files, 1)
+	s = s2
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	let tbl = Build(s, k, t)
+	let (_, _, ok1) = LookupRaw(tbl, "example/ov.Box.Show")
+	let (_, _, ok2) = LookupRaw(tbl, "example/ov.Tag.Show")
+	let (_, _, ok3) = LookupRaw(tbl, "example/ov.Box.Show.x")
+	let (_, _, ok4) = LookupRaw(tbl, "example/ov.Tag.Show.x")
+	assert ok1 && ok2 && ok3 && ok4
+}

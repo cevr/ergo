@@ -1,0 +1,335 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/load
+import compiler/check/store
+import compiler/check/types
+import compiler/facts
+import compiler/syntax
+import dense
+import fs
+import io
+import os
+import strconv
+import strings
+
+func baseName(path string) string {
+	let i = strings.LastIndex(path, "/")
+	if i < 0 { path } else { path[i+1 : path.Len()] }
+}
+
+func readFileText(path string) string fails os.Exit needs fs.Files {
+	fs.Files.ReadFile(path) catch {
+	case fs.NotFound:
+		return os.Exit{Code: 1, Message: "factsdump: no file \(path)"}
+	case fs.Denied:
+		return os.Exit{Code: 1, Message: "factsdump: cannot read \(path)"}
+	case fs.Failed as e:
+		return os.Exit{Code: 1, Message: "factsdump: cannot read \(path): \(e.Reason)"}
+	}
+}
+
+func unitOfArgs(g []string) load.Unit fails os.Exit needs fs.Files {
+	if g.Len() < 2 {
+		return os.Exit{Code: 2, Message: "factsdump: a package needs EXT FOREIGN FILE..."}
+	}
+	let tab = load.TablesOf(try readFileText(g[0]), try readFileText(g[1]))
+	let paths = g[2:g.Len()]
+	let mut files = []bind.File{}
+	for path in paths {
+		files = files.Append(bind.File{Name: baseName(path), Parsed: syntax.Parse(try readFileText(path))})
+	}
+	load.UnitOf(tab, files, paths)
+}
+
+func writeJSONString(b mut strings.Builder, s string) {
+	b.WriteByte('"')
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c == '"' {
+			b.WriteString(`\"`)
+		} else if c == '\\' {
+			b.WriteString(`\\`)
+		} else if c == '\n' {
+			b.WriteString(`\n`)
+		} else if c == '\r' {
+			b.WriteString(`\r`)
+		} else if c == '\t' {
+			b.WriteString(`\t`)
+		} else if c < uint8(0x20) {
+			let hex = "0123456789abcdef"
+			b.WriteString(`\u00`)
+			b.WriteByte(hex[int(c>>4)])
+			b.WriteByte(hex[int(c&uint8(15))])
+		} else {
+			b.WriteByte(c)
+		}
+	}
+	b.WriteByte('"')
+}
+
+func writeJSONStringSlice(b mut strings.Builder, xs []string) {
+	b.WriteByte('[')
+	for i in 0..xs.Len() {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		writeJSONString(b, xs[i])
+	}
+	b.WriteByte(']')
+}
+
+func writeJSONUint32Slice(b mut strings.Builder, xs []uint32) {
+	b.WriteByte('[')
+	for i in 0..xs.Len() {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(strconv.Itoa(int(xs[i])))
+	}
+	b.WriteByte(']')
+}
+
+func writeJSONEdges(b mut strings.Builder, t facts.Table, e facts.EdgeTable) {
+	b.WriteByte('[')
+	for i in 0..e.From.Len() {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		let fromH = if int(e.From[i]) < t.Symbols.Handle.Len() { t.Symbols.Handle[int(e.From[i])] } else { "" }
+		let toH = if int(e.To[i]) < t.Symbols.Handle.Len() { t.Symbols.Handle[int(e.To[i])] } else { "" }
+		b.WriteString(`{"from":`)
+		writeJSONString(b, fromH)
+		b.WriteString(`,"to":`)
+		writeJSONString(b, toH)
+		b.WriteString(`,"site":`)
+		if e.Site[i] == facts.NoSym || e.Site[i] == facts.NoSite {
+			b.WriteString("-1")
+		} else {
+			b.WriteString(strconv.Itoa(int(e.Site[i])))
+		}
+		b.WriteByte('}')
+	}
+	b.WriteByte(']')
+}
+
+func writeJSONTable(b mut strings.Builder, t facts.Table) {
+	b.WriteString(`{"path":`)
+	writeJSONString(b, t.Path)
+	b.WriteString(`,"files":`)
+	writeJSONStringSlice(b, t.Files)
+
+	b.WriteString(`,"symbols":[`)
+	let ns = facts.SymbolCount(t)
+	for i in 0..ns {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		let sv = facts.SymbolAt(t, i)
+		b.WriteString(`{"handle":`)
+		writeJSONString(b, sv.Handle)
+		b.WriteString(`,"name":`)
+		writeJSONString(b, sv.Name)
+		b.WriteString(`,"kind":`)
+		b.WriteString(strconv.Itoa(int(sv.Kind)))
+		b.WriteString(`,"kindName":`)
+		writeJSONString(b, facts.KindName(sv.Kind))
+		b.WriteString(`,"declared":`)
+		b.WriteString(if sv.Declared { "true" } else { "false" })
+		b.WriteString(`,"file":`)
+		b.WriteString(strconv.Itoa(int(sv.File)))
+		b.WriteString(`,"off":`)
+		b.WriteString(strconv.Itoa(int(sv.Off)))
+		b.WriteString(`,"exported":`)
+		b.WriteString(if sv.Exported { "true" } else { "false" })
+		b.WriteByte('}')
+	}
+	b.WriteByte(']')
+
+	b.WriteString(`,"sites":[`)
+	let m = facts.SiteCount(t)
+	for i in 0..m {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		let st = facts.SiteAt(t, i)
+		let symH = if int(st.Sym) < ns { t.Symbols.Handle[int(st.Sym)] } else { "" }
+		let enclH = if st.Encl != facts.NoSym && int(st.Encl) < ns { t.Symbols.Handle[int(st.Encl)] } else { "" }
+		b.WriteString(`{"sym":`)
+		b.WriteString(strconv.Itoa(int(st.Sym)))
+		b.WriteString(`,"symHandle":`)
+		writeJSONString(b, symH)
+		b.WriteString(`,"off":`)
+		b.WriteString(strconv.Itoa(int(st.Off)))
+		b.WriteString(`,"encl":`)
+		if st.Encl == facts.NoSym {
+			b.WriteString("-1")
+		} else {
+			b.WriteString(strconv.Itoa(int(st.Encl)))
+		}
+		b.WriteString(`,"enclHandle":`)
+		writeJSONString(b, enclH)
+		b.WriteString(`,"file":`)
+		b.WriteString(strconv.Itoa(int(st.File)))
+		b.WriteString(`,"kind":`)
+		b.WriteString(strconv.Itoa(int(st.Kind)))
+		b.WriteString(`,"kindName":`)
+		writeJSONString(b, facts.SiteKindName(st.Kind))
+		b.WriteString(`,"flags":`)
+		b.WriteString(strconv.Itoa(int(st.Flags)))
+		b.WriteByte('}')
+	}
+	b.WriteByte(']')
+
+	b.WriteString(`,"handles":`)
+	writeJSONUint32Slice(b, t.Handles)
+	b.WriteString(`,"byPos":`)
+	writeJSONUint32Slice(b, t.ByPos)
+	b.WriteString(`,"variants":`)
+	writeJSONEdges(b, t, t.Variants)
+	b.WriteString(`,"calls":`)
+	writeJSONEdges(b, t, t.Calls)
+	b.WriteString(`,"ops":`)
+	writeJSONEdges(b, t, t.Ops)
+	b.WriteString(`,"needs":`)
+	writeJSONEdges(b, t, t.Needs)
+	b.WriteString(`,"brings":`)
+	writeJSONEdges(b, t, t.Brings)
+	b.WriteString(`,"discharges":`)
+	writeJSONEdges(b, t, t.Discharges)
+	b.WriteString(`,"provided":`)
+	writeJSONEdges(b, t, t.Provided)
+	b.WriteString(`,"fails":`)
+	writeJSONEdges(b, t, t.Fails)
+	b.WriteString(`,"raises":`)
+	writeJSONEdges(b, t, t.Raises)
+	b.WriteString(`,"caught":`)
+	writeJSONEdges(b, t, t.Caught)
+
+	b.WriteString(`,"withCount":`)
+	b.WriteString(strconv.Itoa(dense.Total(t.Withs.Ids)))
+	b.WriteString(`,"catchCount":`)
+	b.WriteString(strconv.Itoa(dense.Total(t.Catches.Ids)))
+	b.WriteString(`,"chargeCount":`)
+	b.WriteString(strconv.Itoa(dense.Total(t.Charges.Ids)))
+
+	b.WriteString(`,"machines":[`)
+	let nm = dense.Total(t.Machines.Ids)
+	for mi in 0..nm {
+		if mi > 0 {
+			b.WriteByte(',')
+		}
+		let sym = t.Machines.Sym[mi]
+		let mH = if sym != facts.NoSym && int(sym) < ns { t.Symbols.Handle[int(sym)] } else { "" }
+		b.WriteString(`{"handle":`)
+		writeJSONString(b, mH)
+		b.WriteString(`,"initial":`)
+		b.WriteString(strconv.Itoa(int(t.Machines.Initial[mi])))
+		b.WriteString(`,"unsure":`)
+		b.WriteString(if t.Machines.Unsure[mi] { "true" } else { "false" })
+		b.WriteString(`,"computed":`)
+		b.WriteString(if t.Machines.Computed[mi] { "true" } else { "false" })
+		let ss = int(t.Machines.StateStart[mi])
+		let sl = int(t.Machines.StateLen[mi])
+		b.WriteString(`,"states":`)
+		writeJSONStringSlice(b, t.Machines.StateNames[ss:ss+sl])
+		let gs = int(t.Machines.SigStart[mi])
+		let gl = int(t.Machines.SigLen[mi])
+		b.WriteString(`,"signals":`)
+		writeJSONStringSlice(b, t.Machines.SigNames[gs:gs+gl])
+		b.WriteString(`,"arms":`)
+		b.WriteString(strconv.Itoa(int(t.Machines.ArmLen[mi])))
+		b.WriteString(`,"transitions":`)
+		b.WriteString(strconv.Itoa(int(t.Machines.TransLen[mi])))
+		b.WriteByte('}')
+	}
+	b.WriteByte(']')
+
+	b.WriteString(`,"counts":{"nodes":`)
+	b.WriteString(strconv.Itoa(int(t.Counts.Nodes)))
+	b.WriteString(`,"names":`)
+	b.WriteString(strconv.Itoa(int(t.Counts.Names)))
+	b.WriteString(`,"rows":`)
+	b.WriteString(strconv.Itoa(int(t.Counts.Rows)))
+	b.WriteString("}}")
+}
+
+func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
+	let mut b = strings.NewBuilder()
+	let mut std = ""
+	let mut argv = argv0
+	if argv.Len() > 1 && argv[0] == "-std" {
+		std = argv[1]
+		argv = argv[2:argv.Len()]
+	}
+	if argv.Len() == 2 && argv[0] == "-corpus" {
+		let mut units = []load.Unit{}
+		for line in strings.Split(try readFileText(argv[1]), "\n") {
+			let g = strings.Fields(line)
+			if g.Len() > 0 {
+				let mut u = try unitOfArgs(g[1:g.Len()])
+				u.Path = g[0]
+				units = units.Append(u)
+			}
+		}
+		let p = load.LoadAll(units, load.Outside(units, std), 4)
+		for i in 0..p.Loaded.Len() {
+			let d = load.TypeAt(p, i)
+			let tbl = facts.Build(d.S, d.K, d.T)
+			let mut pb = strings.NewBuilder()
+			pb.WriteString("@pkg \(p.Units[i])\n")
+			writeJSONTable(&pb, tbl)
+			pb.WriteByte('\n')
+			io.Stdout.Print(pb.String())
+		}
+		return
+	}
+	if argv.Len() < 2 {
+		return os.Exit{Code: 2, Message: "usage: factsdump [-std DIR] EXT FOREIGN FILE... [-- EXT FOREIGN FILE...]... | factsdump [-std DIR] -corpus MANIFEST"}
+	}
+	let mut groups = [][]string{[]string{}}
+	for a in argv {
+		if a == "--" {
+			groups = groups.Append([]string{})
+		} else {
+			groups[groups.Len()-1] = groups[groups.Len()-1].Append(a)
+		}
+	}
+	let mut units = []load.Unit{}
+	for g in groups {
+		units = units.Append(try unitOfArgs(g))
+	}
+	let p = load.LoadAll(units, load.Outside(units, std), 4)
+	let d = load.TypeAt(p, 0)
+	let tbl = facts.Build(d.S, d.K, d.T)
+	writeJSONTable(&b, tbl)
+	b.WriteByte('\n')
+	io.Stdout.Print(b.String())
+}
+
+func main() fails os.Exit needs os.Ambient {
+	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), io.Stdout: io.NewHost() } {
+		try run(os.Process.Args())
+	}
+}
+
+test DumpEmitsValidTableJSON {
+	let src = "type Pair { A int, B string }\nfunc Sum(p Pair) int { p.A }\nfunc main() int { Sum(Pair{A: 1, B: \"ok\"}) }\n"
+	let parsed = syntax.Parse(src)
+	assert !parsed.Failed
+	let files = []bind.File{bind.File{Name: "a.ergo", Parsed: parsed}}
+	let mut s = bind.Collect("example/dump", files)
+	let ps = bind.BuildParents(files)
+	let (s2, u) = bind.Bind(s, []store.Frozen{}, ps, files, 1)
+	s = s2
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	let tbl = facts.Build(s, k, t)
+	let mut b = strings.NewBuilder()
+	writeJSONTable(&b, tbl)
+	let text = b.String()
+	assert strings.Contains(text, `"path":"example/dump"`)
+	assert strings.Contains(text, `"handle":"example/dump.Pair.A"`)
+	assert strings.Contains(text, `"handle":"example/dump.Sum"`)
+	assert strings.Contains(text, `"from":"example/dump.main","to":"example/dump.Sum"`)
+	assert strings.Contains(text, `"kindName":"construct"`)
+}
