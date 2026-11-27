@@ -1007,6 +1007,17 @@ func stmt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 		let lt = expr(s, k, t, a.Lhs, Free)
 		if assignsImmutable(*s, k, *t, a.Lhs) {
 			report(k, t, a.Lhs)
+			if isSome(lt) || assignRootOf(tr, unparen(tr, a.Lhs)) == unparen(tr, a.Lhs) {
+				let msg = immutableMessage(k, *t, a.Lhs)
+				if msg != "" {
+					t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: a.Lhs, Code: "S108", Message: msg})
+				}
+			}
+		} else {
+			let pmsg = packageLetAssigned(k, *t, a.Lhs)
+			if pmsg != "" {
+				t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: a.Lhs, Code: "S108", Message: pmsg})
+			}
 		}
 		let op = syntax.TokKind(k.Parsed[t.file], a.Tok)
 		match lt {

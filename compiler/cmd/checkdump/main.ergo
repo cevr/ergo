@@ -194,6 +194,18 @@ func dumpOne(i int, srcs []string, miss []string, d load.Typed, deps Map[string,
 	for g in diag.AsWritten(d.K.Parsed) {
 		ds = ds.Append(g)
 	}
+	for g in diag.Entry(d.K.Parsed) {
+		ds = ds.Append(g)
+	}
+	for g in diag.PackageLets(d.K.Parsed) {
+		ds = ds.Append(g)
+	}
+	for g in diag.UnionVariants(d.K.Parsed) {
+		ds = ds.Append(g)
+	}
+	for g in diag.Shadowed(d.K.Files, d.K.U, d.K.Ps) {
+		ds = ds.Append(g)
+	}
 	for g in diag.MachineTuples(d.K.Parsed) {
 		ds = ds.Append(g)
 	}

@@ -1421,20 +1421,7 @@ site S108 missing in internal/sketch/check/testdata/fixtures/negative/parameter-
 site S108 missing in internal/sketch/check/testdata/fixtures/negative/recursive-struct.ergo: recursive-struct.ergo 1:6: S108 Node contains itself by value, through its fields or tuple elements; its size would be infinite (types.md, Structs 4)
 site S108 missing in internal/sketch/check/testdata/fixtures/negative/refinement-ways-in.ergo: refinement-ways-in.ergo 9:2: S108 70000 is not a Port: its where is 1 <= it && it <= 65535 (types.md, Refinements 6)
 site S108 missing in internal/sketch/check/testdata/fixtures/negative/try-infallible.ergo: try-infallible.ergo 4:21: S108 try on an expression that cannot fail (rows.md, Error rows 6)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/union-variant-interface.ergo: union-variant-interface.ergo 3:19: S108 a union variant is a record declared in this package; Store is an operation type (types.md, Unions 1)
-site S108 missing in internal/sketch/check/testdata/v1/B1-type-shapes.neg.ergo: B1-type-shapes.neg.ergo 11:14: S108 a union variant is a record declared in this package; Store is an operation type (types.md, Unions 1)
-site S108 missing in internal/sketch/check/testdata/v1/B1-type-shapes.neg.ergo: B1-type-shapes.neg.ergo 9:12: S108 a union variant is a record declared in this package, not int (types.md, Unions 1)
-site S108 missing in internal/sketch/check/testdata/v1/D1-let-mut.neg.ergo: D1-let-mut.neg.ergo 10:2: S108 base cannot be reassigned; declare base with let mut
-site S108 missing in internal/sketch/check/testdata/v1/D1-let-mut.neg.ergo: D1-let-mut.neg.ergo 15:2: S108 the parameter n cannot be reassigned; copy it into a local: let mut n2 = n
-site S108 missing in internal/sketch/check/testdata/v1/D1-let-mut.neg.ergo: D1-let-mut.neg.ergo 20:2: S108 the package-level let Limit is immutable; Ergo has no mutable package state
-site S108 missing in internal/sketch/check/testdata/v1/D1-let-mut.neg.ergo: D1-let-mut.neg.ergo 6:5: S108 a package-level let cannot be mut: Ergo has no mutable package state; pass the value as a parameter, or keep it in a let mut local
-site S108 missing in internal/sketch/check/testdata/v1/D2-no-shadowing.neg.ergo: D2-no-shadowing.neg.ergo 14:6: S108 total is already a local of an enclosing scope in this function; choose another name (no shadowing)
-site S108 missing in internal/sketch/check/testdata/v1/D2-no-shadowing.neg.ergo: D2-no-shadowing.neg.ergo 17:17: S108 total is already a local of an enclosing scope in this function; choose another name (no shadowing)
-site S108 missing in internal/sketch/check/testdata/v1/D2-no-shadowing.neg.ergo: D2-no-shadowing.neg.ergo 6:7: S108 x is already a parameter of an enclosing scope in this function; choose another name (no shadowing)
-site S108 missing in internal/sketch/check/testdata/v1/D4-one-for.neg.ergo: D4-one-for.neg.ergo 38:3: S108 the binding y cannot be reassigned; copy it into a local: let mut y2 = y
 site S108 missing in internal/sketch/check/testdata/v1/D7-satisfaction.neg.ergo: D7-satisfaction.neg.ergo 33:2: S108 several functions are named Get; call it as x.Get(…)
-site S108 missing in internal/sketch/check/testdata/v1/D9-assign-root.neg.ergo: D9-assign-root.neg.ergo 6:2: S108 the parameter o is immutable, and so are its fields and elements; copy it into a local: let mut o2 = o
-site S108 missing in internal/sketch/check/testdata/v1/D9-assign-root.neg.ergo: D9-assign-root.neg.ergo 8:2: S108 ys is immutable, and so are its fields and elements; declare ys with let mut
 site S108 missing in internal/sketch/check/testdata/v1/E1-generics.neg.ergo: E1-generics.neg.ergo 23:38: S108 E is used as a type and as a capability row; a parameter has one kind (types.md, Generics 1)
 site S108 missing in internal/sketch/check/testdata/v1/E4-tests.neg.ergo: E4-tests.neg.ergo 13:2: S108 assert stands only in a test or law body
 site S108 missing in internal/sketch/check/testdata/v1/E4-tests.neg.ergo: E4-tests.neg.ergo 24:6: S108 test Typed is declared twice
@@ -1464,6 +1451,3 @@ site S110 missing in flow seed 3: p.ergo 95:10: S110 r8 is declared and not used
 site S110 missing in internal/sketch/check/testdata/fixtures/negative/unused-expression.ergo: unused-expression.ergo 3:2: S110 this value is not used; an expression statement is a call, try, catch or with
 site S110 missing in internal/sketch/check/testdata/v1/D10-mut-reassigned.neg.ergo: D10-mut-reassigned.neg.ergo 4:10: S110 n is never reassigned; write let n
 site S111 missing in internal/sketch/check/testdata/fixtures/negative/duplicate-context-entry.ergo: duplicate-context-entry.ergo 7:45: S111 Store has a second entry in this context, entry 2; the first is entry 1, and a context binds a capability once (rows.md, Context 1)
-site S113 missing in internal/sketch/check/testdata/fixtures/negative/main-called.ergo: main-called.ergo 1:17: S113 main is called only by the host (rows.md, Capability rows 4)
-site S113 missing in internal/sketch/check/testdata/fixtures/negative/main-parameter.ergo: main-parameter.ergo 1:10: S113 main takes no parameters; the runtime calls it (rows.md, Capability rows 4)
-site S113 missing in internal/sketch/check/testdata/fixtures/negative/main-value-result.ergo: main-value-result.ergo 1:13: S113 main returns no value; only an error row is allowed, as Go's main returns nothing (rows.md, Capability rows 4; README Gap 4)

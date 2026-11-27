@@ -131,6 +131,79 @@ func assignsImmutable(s store.Store, k Pkg, t Typer, x dense.ID[syntax.Node]) bo
 	}
 }
 
+func assignRootOf(tr syntax.Tree, y dense.ID[syntax.Node]) dense.ID[syntax.Node] {
+	let kd = syntax.KindOf(tr, y)
+	if kd == syntax.KSelectorExpr { unparen(tr, syntax.SelectorExprOf(tr, y).X) } else if kd == syntax.KIndexExpr { unparen(tr, syntax.IndexExprOf(tr, y).X) } else { y }
+}
+
+func immutableMessage(k Pkg, t Typer, x dense.ID[syntax.Node]) string {
+	let tr = tree(k, t.file)
+	let y = unparen(tr, x)
+	let root = assignRootOf(tr, y)
+	let name = nameAt(k, t, root)
+	let how = if root == y { "cannot be reassigned" } else { "is immutable, and so are its fields and elements" }
+	match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, root)) {
+	case bind.Declared as d:
+		match dense.Unpack(bind.ParentOf(k.Ps, d.At)) {
+		case option.Some{Value: up}:
+			let (f, row) = bind.RowOf(k.Ps, up)
+			let ptr = k.Parsed[f].Tree
+			let pk = syntax.KindOf(ptr, syntax.NodeAt(ptr, row))
+			if pk == syntax.KVarSpec {
+				return "\(name) \(how); declare \(name) with let mut"
+			}
+			if pk == syntax.KField {
+				return "the parameter \(name) \(how); copy it into a local: let mut \(name)2 = \(name)"
+			}
+			"the binding \(name) \(how); copy it into a local: let mut \(name)2 = \(name)"
+		case option.None:
+			""
+		}
+	case _:
+		""
+	}
+}
+
+func packageLetAssigned(k Pkg, t Typer, x dense.ID[syntax.Node]) string {
+	let tr = tree(k, t.file)
+	let root = assignRootOf(tr, unparen(tr, x))
+	if syntax.KindOf(tr, root) != syntax.KIdent {
+		return ""
+	}
+	match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, root)) {
+	case bind.Declared as d:
+		match bind.DefOf(k.U, d.At) {
+		case bind.Local:
+			return ""
+		case _:
+		}
+		match dense.Unpack(bind.ParentOf(k.Ps, d.At)) {
+		case option.Some{Value: spec}:
+			let (f, row) = bind.RowOf(k.Ps, spec)
+			let ptr = k.Parsed[f].Tree
+			if syntax.KindOf(ptr, syntax.NodeAt(ptr, row)) != syntax.KVarSpec {
+				return ""
+			}
+			match dense.Unpack(bind.ParentOf(k.Ps, spec)) {
+			case option.Some{Value: decl}:
+				let (g, drow) = bind.RowOf(k.Ps, decl)
+				let dtr = k.Parsed[g].Tree
+				let did = syntax.NodeAt(dtr, drow)
+				if syntax.KindOf(dtr, did) != syntax.KVarDecl || syntax.VarDeclOf(dtr, did).Mut >= 0 {
+					return ""
+				}
+				"the package-level let \(nameAt(k, t, root)) is immutable; Ergo has no mutable package state"
+			case option.None:
+				""
+			}
+		case option.None:
+			""
+		}
+	case _:
+		""
+	}
+}
+
 // letMut is whether the name row at is a name of a let mut: its parent a
 // VarSpec whose VarDecl writes mut.
 func letMut(k Pkg, at dense.ID[store.PNode]) bool {
