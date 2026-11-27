@@ -1,0 +1,454 @@
+import filepath
+import fs
+import fstest
+import slices
+import strconv
+import strings
+
+// WorkloadFile is the file name holding a program folder's benchmark workload specification.
+let WorkloadFile = "workload"
+
+// Workload describes a parsed opcount benchmark workload file.
+type Workload {
+	Unit      string,
+	Small     int,
+	Large     int,
+	Args      []string,
+	Binary    string,
+	Procs     int,
+	InputKind string,
+	InputDir  string,
+	InputArgs []string,
+	Control   string,
+	Floor     string,
+}
+
+// Problem describes a diagnostic line in a workload file (Line 0 means file-level).
+type Problem {
+	Line int,
+	Text string,
+}
+
+// FormatProblem formats p as either a file-level message or "line N: TEXT".
+func FormatProblem(p Problem) string {
+	if p.Line == 0 {
+		return p.Text
+	}
+	"line " + strconv.Itoa(p.Line) + ": " + p.Text
+}
+
+func isValidUnitName(s string) bool {
+	if s.Len() == 0 {
+		return false
+	}
+	if s[0] < 'a' || s[0] > 'z' {
+		return false
+	}
+	for i in 1..s.Len() {
+		let c = s[i]
+		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
+			return false
+		}
+	}
+	true
+}
+
+func findPlaceholders(s string) []string {
+	let mut out = []string{}
+	let mut i = 0
+	for i < s.Len() {
+		if s[i] == '{' {
+			let mut j = i + 1
+			for j < s.Len() && s[j] != '}' {
+				j = j + 1
+			}
+			if j < s.Len() && s[j] == '}' {
+				out = out.Append(s[i : j+1])
+				i = j + 1
+				continue
+			}
+		}
+		i = i + 1
+	}
+	out
+}
+
+func cleanRel(p string) bool {
+	if p == "" || p == "." || p == ".." {
+		return false
+	}
+	if filepath.IsAbs(p) || strings.HasPrefix(p, "../") {
+		return false
+	}
+	let normalized = strings.ReplaceAll(filepath.Clean(p), "\\", "/")
+	normalized == p
+}
+
+func badBinaryName(s string) bool {
+	strings.Contains(s, "/") || strings.Contains(s, "\\") || strings.Contains(s, ".")
+}
+
+func seenLineIndex(keys []string, lines []int, key string) int {
+	for i in 0..keys.Len() {
+		if keys[i] == key {
+			return lines[i]
+		}
+	}
+	-1
+}
+
+// ParseWorkload parses workload text and collects every line-numbered diagnostic.
+func ParseWorkload(text string) (Workload, []Problem) {
+	let mut w = Workload{
+		Unit:      "",
+		Small:     0,
+		Large:     0,
+		Args:      []string{},
+		Binary:    "",
+		Procs:     1,
+		InputKind: "",
+		InputDir:  "",
+		InputArgs: []string{},
+		Control:   "",
+		Floor:     "",
+	}
+	let mut problems = []Problem{}
+	let mut seenKeys = []string{}
+	let mut seenLines = []int{}
+	let mut hasArgs = false
+	let mut usesInput = false
+	let mut sized = false
+
+	let rawLines = strings.Split(text, "\n")
+	for i in 0..rawLines.Len() {
+		let line = i + 1
+		let trimmed = strings.TrimSpace(rawLines[i])
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		let fields = strings.Fields(trimmed)
+		let key = fields[0]
+		let rest = fields[1:fields.Len()]
+		let prev = seenLineIndex(seenKeys, seenLines, key)
+		if prev >= 0 {
+			problems = problems.Append(Problem{Line: line, Text: key + " again (first on line " + strconv.Itoa(prev) + ")"})
+			continue
+		}
+		seenKeys = seenKeys.Append(key)
+		seenLines = seenLines.Append(line)
+
+		if key == "unit" {
+			if rest.Len() != 1 || !isValidUnitName(rest[0]) {
+				problems = problems.Append(Problem{Line: line, Text: "unit takes one lower-case name, such as op or row"})
+				continue
+			}
+			w.Unit = rest[0]
+		} else if key == "sizes" {
+			if rest.Len() != 2 {
+				problems = problems.Append(Problem{Line: line, Text: "sizes takes two sizes, SMALL LARGE"})
+				continue
+			}
+			let mut okNums = true
+			let small = strconv.Atoi(rest[0]) catch {
+			case _:
+				okNums = false
+				0
+			}
+			let large = strconv.Atoi(rest[1]) catch {
+			case _:
+				okNums = false
+				0
+			}
+			if !okNums || small <= 0 || large <= small {
+				problems = problems.Append(Problem{Line: line, Text: "sizes " + rest[0] + " " + rest[1] + ": want two whole numbers with 0 < SMALL < LARGE"})
+				continue
+			}
+			w.Small = small
+			w.Large = large
+		} else if key == "args" {
+			if rest.Len() == 0 {
+				problems = problems.Append(Problem{Line: line, Text: "args takes the program's arguments"})
+				continue
+			}
+			for f in rest {
+				for p in findPlaceholders(f) {
+					if p == "{n}" {
+						sized = true
+					} else if p == "{input}" {
+						usesInput = true
+					} else {
+						problems = problems.Append(Problem{Line: line, Text: p + ": unknown placeholder; args take {n} and {input}, an input's arguments {n}"})
+					}
+				}
+			}
+			hasArgs = true
+			w.Args = slices.Clone(rest)
+		} else if key == "binary" {
+			if rest.Len() != 1 || badBinaryName(rest[0]) {
+				problems = problems.Append(Problem{Line: line, Text: "binary takes the name of one cmd/NAME folder"})
+				continue
+			}
+			w.Binary = rest[0]
+		} else if key == "procs" {
+			let mut okProcs = true
+			let n = strconv.Atoi(strings.Join(rest, " ")) catch {
+			case _:
+				okProcs = false
+				0
+			}
+			if !okProcs || n < 1 {
+				problems = problems.Append(Problem{Line: line, Text: "procs takes a whole number of at least 1"})
+				continue
+			}
+			w.Procs = n
+		} else if key == "input" {
+			if rest.Len() >= 2 && rest[0] == "self" {
+				w.InputKind = "self"
+				w.InputArgs = slices.Clone(rest[1:rest.Len()])
+			} else if rest.Len() >= 2 && rest[0] == "go" && cleanRel(rest[1]) {
+				w.InputKind = "go"
+				w.InputDir = rest[1]
+				w.InputArgs = slices.Clone(rest[2:rest.Len()])
+			} else {
+				problems = problems.Append(Problem{Line: line, Text: "input takes `self ARGS…` or `go DIR ARGS…` (DIR relative to the repository root)"})
+				continue
+			}
+			for f in w.InputArgs {
+				for p in findPlaceholders(f) {
+					if p == "{n}" {
+						sized = true
+					} else {
+						problems = problems.Append(Problem{Line: line, Text: p + ": unknown placeholder; args take {n} and {input}, an input's arguments {n}"})
+					}
+				}
+			}
+		} else if key == "control" {
+			if rest.Len() != 1 || !cleanRel(rest[0]) {
+				problems = problems.Append(Problem{Line: line, Text: "control takes one Go package folder, relative to the repository root"})
+				continue
+			}
+			w.Control = rest[0]
+		} else if key == "floor" {
+			if rest.Len() != 1 || !cleanRel(rest[0]) {
+				problems = problems.Append(Problem{Line: line, Text: "floor takes one Go package folder, relative to the repository root"})
+				continue
+			}
+			w.Floor = rest[0]
+		} else {
+			problems = problems.Append(Problem{Line: line, Text: "unknown key " + strconv.Quote(key) + "; a workload has unit, sizes, args, binary, procs, input, control and floor"})
+		}
+	}
+
+	let required = []string{"unit", "sizes", "args"}
+	for req in required {
+		if seenLineIndex(seenKeys, seenLines, req) < 0 {
+			problems = problems.Append(Problem{Line: 0, Text: "no " + req + " line"})
+		}
+	}
+	let argsLine = seenLineIndex(seenKeys, seenLines, "args")
+	if argsLine >= 0 && hasArgs {
+		if usesInput && w.InputKind == "" {
+			problems = problems.Append(Problem{Line: argsLine, Text: "args name {input}, and there is no input line"})
+		}
+		if !sized {
+			problems = problems.Append(Problem{Line: argsLine, Text: "neither args nor the input name {n}: both sizes would do the same work"})
+		}
+	}
+	(w, problems)
+}
+
+// Expand substitutes {n} with n and {input} with input in each argument string.
+func Expand(args []string, n int, input string) []string {
+	let nStr = strconv.Itoa(n)
+	let mut out = []string{}
+	for a in args {
+		out = out.Append(strings.ReplaceAll(strings.ReplaceAll(a, "{n}", nStr), "{input}", input))
+	}
+	out
+}
+
+// FromStdin reports whether w supplies its input on standard input rather than {input} in args.
+func FromStdin(w Workload) bool {
+	if w.InputKind == "" {
+		return false
+	}
+	for a in w.Args {
+		if strings.Contains(a, "{input}") {
+			return false
+		}
+	}
+	true
+}
+
+// WorkloadPath returns the path to dir's workload file, descending into dir/workload/workload when workload is a folder.
+func WorkloadPath(dir string) string needs fs.Files {
+	let p = filepath.Join([]string{dir, WorkloadFile})
+	let st = fs.Files.Stat(p) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return p
+	}
+	if st.Dir {
+		return filepath.Join([]string{p, WorkloadFile})
+	}
+	p
+}
+
+func cmdMainNames(program string) []string needs fs.Files {
+	let cmdDir = filepath.Join([]string{program, "cmd"})
+	let names = fs.Files.ReadDir(cmdDir) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return []string{}
+	}
+	let mut out = []string{}
+	for nm in slices.Sort(names) {
+		let mainFile = filepath.Join([]string{cmdDir, nm, "main.ergo"})
+		let info = fs.Files.Stat(mainFile) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			continue
+		}
+		if !info.Dir {
+			out = out.Append(nm)
+		}
+	}
+	out
+}
+
+// CheckWorkload checks the workload file in dir when the program also lives in dir.
+func CheckWorkload(root string, dir string) (Workload, []Problem, bool) needs fs.Files {
+	CheckWorkloadIn(root, dir, dir)
+}
+
+func fileExists(target string) bool needs fs.Files {
+	let _ = fs.Files.Stat(target) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	true
+}
+
+// CheckWorkloadIn parses dir's workload file and verifies binary and repo folder references under root and program.
+func CheckWorkloadIn(root string, dir string, program string) (Workload, []Problem, bool) needs fs.Files {
+	let empty = Workload{
+		Unit:      "",
+		Small:     0,
+		Large:     0,
+		Args:      []string{},
+		Binary:    "",
+		Procs:     1,
+		InputKind: "",
+		InputDir:  "",
+		InputArgs: []string{},
+		Control:   "",
+		Floor:     "",
+	}
+	let path = WorkloadPath(dir)
+	let data = fs.Files.ReadFile(path) catch {
+	case fs.NotFound:
+		return (empty, []Problem{}, false)
+	case fs.Denied as dn:
+		return (empty, []Problem{Problem{Line: 0, Text: dn.Path + ": permission denied"}}, true)
+	case fs.Failed as fl:
+		return (empty, []Problem{Problem{Line: 0, Text: fl.Path + ": " + fl.Reason}}, true)
+	}
+	let (w0, probs0) = ParseWorkload(data)
+	let mut w = w0
+	let mut problems = probs0
+	let binaries = cmdMainNames(program)
+	if w.Binary != "" {
+		let target = filepath.Join([]string{program, "cmd", w.Binary, "main.ergo"})
+		if !fileExists(target) {
+			problems = problems.Append(Problem{Line: 0, Text: "binary " + w.Binary + ": no cmd/" + w.Binary + "/main.ergo"})
+		}
+	} else if binaries.Len() != 1 {
+		problems = problems.Append(Problem{Line: 0, Text: "the program has " + strconv.Itoa(binaries.Len()) + " cmd/NAME/main.ergo; a binary line names the one to run"})
+	} else {
+		w.Binary = binaries[0]
+	}
+	let refs = []string{w.InputDir, w.Control, w.Floor}
+	for d in refs {
+		if d == "" {
+			continue
+		}
+		let full = filepath.Join([]string{root, d})
+		let st = fs.Files.Stat(full) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			problems = problems.Append(Problem{Line: 0, Text: d + ": no such folder in the repository"})
+			continue
+		}
+		if !st.Dir {
+			problems = problems.Append(Problem{Line: 0, Text: d + ": no such folder in the repository"})
+		}
+	}
+	(w, problems, true)
+}
+
+// ExpandSubstitutesPlaceholders: Expand replaces every {n} and {input} without leaving literal markers when inputs avoid them.
+law ExpandSubstitutesPlaceholders(n int, input string) {
+	let clean = strings.ReplaceAll(strings.ReplaceAll(input, "{n}", "X"), "{input}", "Y")
+	let got = Expand([]string{"--n={n}", "{input}", "plain"}, n, clean)
+	got.Len() == 3 && got[0] == "--n="+strconv.Itoa(n) && got[1] == clean && got[2] == "plain"
+}
+
+test WorkloadParseAndCheckIn {
+	let text = strings.Join([]string{
+		"# comment",
+		"",
+		"unit msg-1",
+		"sizes 10 1000",
+		"input go cmd/x/gen {n} 7",
+		"args {input} 1",
+		"procs 4",
+		"control cmd/x/control",
+		"floor cmd/x/floor",
+	}, "\n")
+	let (w, probs) = ParseWorkload(text)
+	assert probs.Len() == 0
+	assert w.Unit == "msg-1" && w.Small == 10 && w.Large == 1000 && w.Procs == 4
+	assert w.InputKind == "go" && w.InputDir == "cmd/x/gen" && !FromStdin(w)
+	assert w.Control == "cmd/x/control" && w.Floor == "cmd/x/floor"
+
+	let stdinText = "unit op\nsizes 1 10\ninput self gen {n}\nargs -\n"
+	let (ws, p2) = ParseWorkload(stdinText)
+	assert p2.Len() == 0 && FromStdin(ws)
+
+	let badText = "unit op\nsizes 100 10\nargs 100\nunit row\n"
+	let (_, bprobs) = ParseWorkload(badText)
+	assert bprobs.Len() == 3
+	assert bprobs[0].Line == 2
+	assert bprobs[1].Line == 4
+	assert bprobs[2].Line == 3
+
+	let missingText = "sizes 1 10\nargs {n}\n"
+	let (_, mprobs) = ParseWorkload(missingText)
+	assert mprobs.Len() == 1 && mprobs[0].Line == 0
+
+	let mem = fstest.NewMemory()
+	with context { fs.Files: mem, fs.Writes: mem } {
+		fs.Writes.MkdirAll("repo/prog/cmd/run") catch {
+		case _:
+			assert false
+		}
+		fs.Writes.MkdirAll("repo/cmd/x/gen") catch {
+		case _:
+			assert false
+		}
+		fs.Writes.MkdirAll("repo/cmd/x/control") catch {
+		case _:
+			assert false
+		}
+		fs.Writes.MkdirAll("repo/cmd/x/floor") catch {
+		case _:
+			assert false
+		}
+		fs.Writes.WriteFile("repo/prog/cmd/run/main.ergo", "func main() {}\n") catch {
+		case _:
+			assert false
+		}
+		fs.Writes.WriteFile("repo/prog/workload", text) catch {
+		case _:
+			assert false
+		}
+		let (cw, cp, ok) = CheckWorkload("repo", "repo/prog")
+		assert ok && cp.Len() == 0 && cw.Binary == "run"
+	}
+}

@@ -1,0 +1,780 @@
+import compiler/check/bind
+import compiler/check/diag
+import compiler/check/expr
+import compiler/check/facts
+import compiler/check/footprint
+import compiler/check/load
+import compiler/check/providing
+import compiler/check/rows
+import compiler/check/store
+import compiler/check/types
+import compiler/driver
+import compiler/gen
+import compiler/syntax
+import dense
+import filepath
+import fs
+import option
+import slices
+import strconv
+import strings
+
+// CheckDiag represents one checked source diagnostic with file, byte/code-unit spans, code, and message.
+type CheckDiag {
+	FileRel string,
+	Line    int,
+	Column  int,
+	Offset  int,
+	Length  int,
+	Code    string,
+	Message string,
+}
+
+// OverlayCheckResult holds the loaded program, root unit metadata, and sorted diagnostics for an overlay check.
+type OverlayCheckResult {
+	Program     gen.LoadedProgram,
+	FileNames   []string,
+	FilePaths   []string,
+	FileSources []string,
+	TargetIndex int,
+	Diagnostics []CheckDiag,
+}
+
+func importPathOverlay(absDir string) string needs fs.Files {
+	let p = gen.ImportPathOf(absDir) catch {
+	case gen.GenError:
+		return "main"
+	}
+	p
+}
+
+func readPkgDirFilesOverlay(dir string, overlayAbs string, overlayText string) ([]bind.File, []string, []string, bool) needs fs.Files {
+	let cleanDir = filepath.Clean(dir)
+	let cleanOverlay = if overlayAbs != "" { filepath.Clean(overlayAbs) } else { "" }
+	let entries = fs.Files.ReadDir(cleanDir) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		[]string{}
+	}
+	let mut names = []string{}
+	for name in entries {
+		if driver.AdmitSourceFile(name) {
+			names = names.Append(name)
+		}
+	}
+	if cleanOverlay != "" && filepath.Dir(cleanOverlay) == cleanDir {
+		let base = filepath.Base(cleanOverlay)
+		if driver.AdmitSourceFile(base) && !slices.Contains(names, base) {
+			names = names.Append(base)
+		}
+	}
+	names = slices.Sort(names)
+	if names.Len() == 0 {
+		return ([]bind.File{}, []string{}, []string{}, false)
+	}
+	let mut bFiles = []bind.File{}
+	let mut paths = []string{}
+	let mut srcs = []string{}
+	for name in names {
+		let full = filepath.Clean(filepath.Join([]string{cleanDir, name}))
+		let src = if cleanOverlay != "" && full == cleanOverlay {
+			overlayText
+		} else {
+			fs.Files.ReadFile(full) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				return ([]bind.File{}, []string{}, []string{}, false)
+			}
+		}
+		bFiles = bFiles.Append(bind.File{Name: name, Parsed: syntax.Parse(src)})
+		paths = paths.Append(full)
+		srcs = srcs.Append(src)
+	}
+	(bFiles, paths, srcs, true)
+}
+
+func buildStdUnitLocal(stdDir string, pkgPath string) option.Option[(load.Unit, string)] needs fs.Files {
+	let dir = if pkgPath == "prelude" { stdDir } else { filepath.Join([]string{stdDir, pkgPath}) }
+	let mut rawNames = []string{}
+	if pkgPath == "prelude" {
+		rawNames = []string{"builtin.ergo", "prelude.ergo"}
+	} else {
+		let entries = fs.Files.ReadDir(dir) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return option.None
+		}
+		for name in entries {
+			if driver.AdmitSourceFile(name) {
+				rawNames = rawNames.Append(name)
+			}
+		}
+		rawNames = slices.Sort(rawNames)
+	}
+	if rawNames.Len() == 0 {
+		return option.None
+	}
+	let mut bFiles = []bind.File{}
+	let mut paths = []string{}
+	for name in rawNames {
+		let full = filepath.Join([]string{dir, name})
+		let src = fs.Files.ReadFile(full) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return option.None
+		}
+		bFiles = bFiles.Append(bind.File{Name: name, Parsed: syntax.Parse(src)})
+		paths = paths.Append(full)
+	}
+	let tab = load.TablesOf("", "@pkg "+gen.LastElem(pkgPath)+" "+pkgPath+" 1\n")
+	option.Some[(load.Unit, string)]{Value: (load.Unit{Tab: tab, Files: bFiles, Paths: paths, Path: pkgPath, Dir: dir}, dir)}
+}
+
+func resolveImportDirOverlay(imp string, fromDir string, rootMod option.Option[load.Module], stdDir string) string needs fs.Files {
+	let localMod = load.ModuleOf(fromDir)
+	let candLocal = load.FolderOf(imp, localMod, "")
+	if candLocal != "" && candLocal != "/"+imp {
+		let (_, _, _, ok) = readPkgDirFilesOverlay(candLocal, "", "")
+		if ok {
+			return candLocal
+		}
+	}
+	let candRoot = load.FolderOf(imp, rootMod, "")
+	if candRoot != "" && candRoot != "/"+imp {
+		let (_, _, _, ok) = readPkgDirFilesOverlay(candRoot, "", "")
+		if ok {
+			return candRoot
+		}
+	}
+	if stdDir != "" {
+		return filepath.Join([]string{stdDir, imp})
+	}
+	""
+}
+
+func extractPreludeTablesOverlay(bootProg load.Program) ([]types.Ext, []types.Foreign) {
+	let mut exts = []types.Ext{}
+	let mut foreigns = []types.Foreign{}
+	let mut preIdx = -1
+	let mut codecIdx = -1
+	for i, d in bootProg.Loaded {
+		if d.Path == "prelude" {
+			preIdx = i
+		} else if d.Path == "codec" {
+			codecIdx = i
+		}
+	}
+	if preIdx < 0 {
+		return (exts, foreigns)
+	}
+	let pre = bootProg.Loaded[preIdx]
+	let ifc = types.Interface(pre.S, pre.K.Parsed, pre.K.Kinds, pre.K.Ext, pre.K.Foreign, []types.Iface{})
+	let mut declToForeign = []int{}
+	for _ in ifc.Decls {
+		declToForeign = declToForeign.Append(-1)
+	}
+	for i, dc in ifc.Decls {
+		if !dc.Type {
+			continue
+		}
+		let fi = foreigns.Len()
+		declToForeign[i] = fi
+		let printText = if dc.Alias { dc.Print } else { dc.Name }
+		let keyText = if dc.Alias { dc.Key } else { "prelude." + dc.Name }
+		foreigns = foreigns.Append(types.Foreign{
+			Qual:     "-",
+			Name:     dc.Name,
+			Arity:    dc.Kinds.Len(),
+			Path:     "prelude",
+			Print:    printText,
+			Key:      keyText,
+			Variants: []int{},
+		})
+		if dc.Kinds.Len() > 0 {
+			exts = exts.Append(types.Ext{Head: dc.Name, Kinds: dc.Kinds})
+		}
+	}
+	for i, dc in ifc.Decls {
+		let fi = declToForeign[i]
+		if fi < 0 || dc.Variants.Len() == 0 {
+			continue
+		}
+		let mut vs = []int{}
+		for v in dc.Variants {
+			if v >= 0 && v < declToForeign.Len() && declToForeign[v] >= 0 {
+				vs = vs.Append(declToForeign[v])
+			}
+		}
+		foreigns[fi].Variants = vs
+	}
+	if codecIdx >= 0 {
+		let codec = bootProg.Loaded[codecIdx]
+		for p in codec.K.Parsed {
+			if p.Failed {
+				continue
+			}
+			let root = syntax.Root(p.Tree)
+			if syntax.KindOf(p.Tree, root) != syntax.KFile {
+				continue
+			}
+			let decls = syntax.FileOf(p.Tree, root).Decls
+			for i in 0..syntax.Len(decls) {
+				let d = syntax.Item(p.Tree, decls, i)
+				if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+					continue
+				}
+				let td = syntax.TypeDeclOf(p.Tree, d)
+				if td.Doc < 0 {
+					continue
+				}
+				let docText = syntax.SourceOf(p)[syntax.GroupPos(p, td.Doc):syntax.GroupEnd(p, td.Doc)]
+				for l in strings.Split(docText, "\n") {
+					let tr = strings.TrimSpace(l)
+					if strings.HasPrefix(tr, "// ergo:alias ") {
+						let target = strings.TrimSpace(tr[14:tr.Len()])
+						let name = types.NameText(p, td.Name)
+						foreigns = foreigns.Append(types.Foreign{
+							Qual:     "stdcodec",
+							Name:     name,
+							Arity:    0,
+							Path:     "prelude",
+							Print:    target,
+							Key:      "prelude." + target,
+							Variants: []int{},
+						})
+					}
+				}
+			}
+		}
+	}
+	(exts, foreigns)
+}
+
+func formatTabHeaderOverlay(ext []types.Ext, foreign []types.Foreign, pkgName string, pkgPath string) (string, string) {
+	let mut eb = strings.NewBuilder()
+	for x in ext {
+		let mut ks = []string{}
+		for k in x.Kinds {
+			if k == 1 {
+				ks = ks.Append("type")
+			} else if k == 2 {
+				ks = ks.Append("errors")
+			} else if k == 4 {
+				ks = ks.Append("uses")
+			} else {
+				ks = ks.Append("any")
+			}
+		}
+		eb.WriteString(x.Head + " " + strings.Join(ks, ",") + "\n")
+	}
+	let mut fb = strings.NewBuilder()
+	fb.WriteString("@pkg " + pkgName + " " + pkgPath + " 1\n")
+	for f in foreign {
+		let pr = if f.Print == "" { f.Name } else { strings.ReplaceAll(f.Print, " ", "^") }
+		let ky = if f.Key == "" { f.Name } else { f.Key }
+		fb.WriteString(f.Qual + " " + f.Name + " " + strconv.Itoa(f.Arity) + " " + f.Path + " " + pr + " " + ky + "\n")
+	}
+	for f in foreign {
+		if f.Variants.Len() == 0 {
+			continue
+		}
+		let mut vs = []string{}
+		for vi in f.Variants {
+			if vi >= 0 && vi < foreign.Len() {
+				vs = vs.Append(foreign[vi].Name)
+			}
+		}
+		fb.WriteString("@union " + f.Qual + " " + f.Name + " " + strings.Join(vs, ",") + "\n")
+	}
+	(strings.String(eb), strings.String(fb))
+}
+
+func isUniverseTypeName(name string) bool {
+	if name == "error" || name == "byte" || name == "rune" || name == "any" || name == "Self" {
+		return true
+	}
+	let mut i = 1
+	let mut b = types.BasicName(i)
+	for b != "invalid type" {
+		if b == name {
+			return true
+		}
+		i = i + 1
+		b = types.BasicName(i)
+	}
+	false
+}
+
+func isPreludeTypeName(s store.Store, k expr.Pkg, name string) bool {
+	for f in k.Foreign {
+		if f.Name == name && (f.Path == "prelude" || f.Path == "option" || f.Path == "collections") {
+			return true
+		}
+	}
+	match store.FindName(s, name) {
+	case option.Some{Value: n}:
+		match store.ScopeOf(s, n) {
+		case option.Some:
+			return true
+		case option.None:
+		}
+	case option.None:
+	}
+	false
+}
+
+func isKnownPackageTypeName(s store.Store, k expr.Pkg, fNames []string, typeParams []string, name string) bool {
+	if slices.Contains(typeParams, name) || isUniverseTypeName(name) || slices.Contains(fNames, name) {
+		return true
+	}
+	if match store.Lookup(s, name) {
+	case option.Some:
+		true
+	case option.None:
+		false
+	} {
+		return true
+	}
+	for dep in k.Deps {
+		if dep.Path == "prelude" {
+			if isPreludeTypeName(dep.S, dep.K, name) {
+				return true
+			}
+		}
+	}
+	isPreludeTypeName(s, k, name)
+}
+
+func collectFileImportNames(p syntax.Parsed) []string {
+	let mut out = []string{}
+	if p.Failed {
+		return out
+	}
+	let root = syntax.Root(p.Tree)
+	if syntax.KindOf(p.Tree, root) != syntax.KFile {
+		return out
+	}
+	let decls = syntax.FileOf(p.Tree, root).Decls
+	for i in 0..syntax.Len(decls) {
+		let d = syntax.Item(p.Tree, decls, i)
+		if syntax.KindOf(p.Tree, d) != syntax.KImportDecl {
+			continue
+		}
+		let id = syntax.ImportDeclOf(p.Tree, d)
+		let sp = syntax.ImportSpecOf(p.Tree, id.Spec)
+		match dense.Unpack(sp.Name) {
+		case option.Some{Value: nm}:
+			let t = types.NameText(p, nm)
+			if t != "" {
+				out = out.Append(t)
+			}
+		case option.None:
+			let pathRaw = types.NameText(p, sp.Path)
+			let unq = strconv.Unquote(pathRaw) catch {
+			case _:
+				pathRaw
+			}
+			out = out.Append(gen.LastElem(unq))
+		}
+	}
+	out
+}
+
+func scanUnknownTypeExpr(out mut []diag.Diag, f int, p syntax.Parsed, s store.Store, k expr.Pkg, fImports []string, tParams []string, x dense.ID[syntax.Node]) {
+	let kind = syntax.KindOf(p.Tree, x)
+	if kind == syntax.KIdent {
+		let name = types.NameText(p, x)
+		if name != "" && !isKnownPackageTypeName(s, k, fImports, tParams, name) {
+			let off = syntax.NodePos(p, x)
+			let ln = syntax.NodeEnd(p, x) - off
+			*out = (*out).Append(diag.Diag{File: f, Offset: off, Length: ln, Code: "S104", Message: "unknown type " + name})
+		}
+		return
+	}
+	match syntax.ViewOf(p.Tree, x) {
+	case syntax.IndexExpr as ix:
+		scanUnknownTypeExpr(out, f, p, s, k, fImports, tParams, ix.X)
+		for i in 0..syntax.Len(ix.Indices) {
+			scanUnknownTypeExpr(out, f, p, s, k, fImports, tParams, syntax.Item(p.Tree, ix.Indices, i))
+		}
+	case syntax.SliceExpr as sx:
+		match dense.Unpack(sx.Low) {
+		case option.Some{Value: e}:
+			scanUnknownTypeExpr(out, f, p, s, k, fImports, tParams, e)
+		case option.None:
+		}
+	case syntax.ArrayType as at:
+		scanUnknownTypeExpr(out, f, p, s, k, fImports, tParams, at.Elt)
+	case syntax.MapType as mt:
+		scanUnknownTypeExpr(out, f, p, s, k, fImports, tParams, mt.Key)
+		scanUnknownTypeExpr(out, f, p, s, k, fImports, tParams, mt.Value)
+		match dense.Unpack(mt.Hashing) {
+		case option.Some{Value: h}:
+			scanUnknownTypeExpr(out, f, p, s, k, fImports, tParams, h)
+		case option.None:
+		}
+	case syntax.StarExpr as st:
+		scanUnknownTypeExpr(out, f, p, s, k, fImports, tParams, st.X)
+	case syntax.ParenExpr as pe:
+		scanUnknownTypeExpr(out, f, p, s, k, fImports, tParams, pe.X)
+	case syntax.TupleExpr as te:
+		for i in 0..syntax.Len(te.Elts) {
+			scanUnknownTypeExpr(out, f, p, s, k, fImports, tParams, syntax.Item(p.Tree, te.Elts, i))
+		}
+	case syntax.ErrorRow as er:
+		for i in 0..syntax.Len(er.Types) {
+			scanUnknownTypeExpr(out, f, p, s, k, fImports, tParams, syntax.Item(p.Tree, er.Types, i))
+		}
+	case syntax.FuncType as ft:
+		scanUnknownFieldList(out, f, p, s, k, fImports, tParams, ft.Params)
+		match dense.Unpack(ft.Results) {
+		case option.Some{Value: rs}:
+			scanUnknownTypeExpr(out, f, p, s, k, fImports, tParams, rs)
+		case option.None:
+		}
+	case syntax.FieldList:
+		scanUnknownFieldList(out, f, p, s, k, fImports, tParams, x)
+	case syntax.StructType as st:
+		scanUnknownFieldList(out, f, p, s, k, fImports, tParams, st.Fields)
+	case syntax.InterfaceType as it:
+		for i in 0..syntax.Len(it.Members) {
+			let m = syntax.Item(p.Tree, it.Members, i)
+			match syntax.ViewOf(p.Tree, m) {
+			case syntax.Field as fd:
+				match dense.Unpack(fd.Type) {
+				case option.Some{Value: ty}:
+					scanUnknownTypeExpr(out, f, p, s, k, fImports, tParams, ty)
+				case option.None:
+				}
+			case syntax.VariantSpec as vs:
+				scanUnknownFieldList(out, f, p, s, k, fImports, tParams, vs.Fields)
+			case _:
+			}
+		}
+	case syntax.SelectorExpr:
+	case _:
+	}
+}
+
+func scanUnknownFieldList(out mut []diag.Diag, f int, p syntax.Parsed, s store.Store, k expr.Pkg, fImports []string, tParams []string, node dense.ID[syntax.Node]) {
+	if syntax.KindOf(p.Tree, node) != syntax.KFieldList {
+		return
+	}
+	let list = syntax.FieldListOf(p.Tree, node).List
+	for i in 0..syntax.Len(list) {
+		let item = syntax.Item(p.Tree, list, i)
+		if syntax.KindOf(p.Tree, item) != syntax.KField {
+			continue
+		}
+		let fd = syntax.FieldOf(p.Tree, item)
+		match dense.Unpack(fd.Type) {
+		case option.Some{Value: ty}:
+			scanUnknownTypeExpr(out, f, p, s, k, fImports, tParams, ty)
+		case option.None:
+		}
+	}
+}
+
+func collectUnknownTypeDiags(s store.Store, k expr.Pkg) []diag.Diag {
+	let mut out = []diag.Diag{}
+	for f in 0..k.Parsed.Len() {
+		let p = k.Parsed[f]
+		if p.Failed {
+			continue
+		}
+		let root = syntax.Root(p.Tree)
+		if syntax.KindOf(p.Tree, root) != syntax.KFile {
+			continue
+		}
+		let fImports = collectFileImportNames(p)
+		let decls = syntax.FileOf(p.Tree, root).Decls
+		for i in 0..syntax.Len(decls) {
+			let d = syntax.Item(p.Tree, decls, i)
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.TypeDecl as td:
+				let tp = match dense.Unpack(td.TypeParams) {
+				case option.Some{Value: node}:
+					types.BracketNames(p, node)
+				case option.None:
+					[]string{}
+				}
+				match dense.Unpack(td.Spec) {
+				case option.Some{Value: sp}:
+					scanUnknownTypeExpr(&out, f, p, s, k, fImports, tp, sp)
+				case option.None:
+				}
+			case syntax.FuncDecl as fd:
+				let mut tp = []string{}
+				match dense.Unpack(fd.TypeParams) {
+				case option.Some{Value: node}:
+					tp = types.BracketNames(p, node)
+				case option.None:
+				}
+				scanUnknownTypeExpr(&out, f, p, s, k, fImports, tp, fd.Type)
+			case syntax.VarDecl as vd:
+				let vs = syntax.VarSpecOf(p.Tree, vd.Spec)
+				match dense.Unpack(vs.Type) {
+				case option.Some{Value: ty}:
+					scanUnknownTypeExpr(&out, f, p, s, k, fImports, []string{}, ty)
+				case option.None:
+				}
+			case _:
+			}
+		}
+	}
+	out
+}
+
+// CheckDirOverlay loads and checks the package holding targetFile with overlay content applied in memory.
+func CheckDirOverlay(dir string, targetAbs string, content string, stdDir string) OverlayCheckResult fails ProjectionError needs fs.Files {
+	let absDir = filepath.Clean(dir)
+	let cleanTarget = if targetAbs != "" { filepath.Clean(targetAbs) } else { "" }
+	let pkgPath = importPathOverlay(absDir)
+	let effectiveStd = gen.ResolveStdDir(stdDir, absDir)
+	let rootMod = load.ModuleOf(absDir)
+
+	let bootNames = []string{"collections", "option", "core", "prelude", "codec"}
+	let mut bootUnits = []load.Unit{}
+	let mut unitPaths = []string{}
+	let mut unitDirs = []string{}
+	let mut userSeen Map[string, bool] = Map[string, bool]{}
+
+	if effectiveStd != "" {
+		for bName in bootNames {
+			match buildStdUnitLocal(effectiveStd, bName) {
+			case option.Some[(load.Unit, string)] as bu:
+				let (u, d) = bu.Value
+				bootUnits = bootUnits.Append(u)
+				unitPaths = unitPaths.Append(bName)
+				unitDirs = unitDirs.Append(d)
+				userSeen = userSeen.Put(bName, true)
+			case option.None:
+			}
+		}
+	}
+
+	let bootProg = load.LoadAll(bootUnits, []types.Iface{}, 1)
+	let (preExt, preForeign) = extractPreludeTablesOverlay(bootProg)
+	let (preExtText, _) = formatTabHeaderOverlay(preExt, preForeign, "main", "main")
+
+	let mut qPaths = []string{pkgPath}
+	let mut qDirs = []string{absDir}
+	let mut qi = 0
+	let mut units = bootUnits
+	let mut rootIdx = gen.NoIndex()
+	let mut rootNames = []string{}
+	let mut rootPaths = []string{}
+	let mut rootSrcs = []string{}
+	let mut rootParsed = []bind.File{}
+
+	for qi < qPaths.Len() {
+		let curPath = qPaths[qi]
+		let curDir = qDirs[qi]
+		qi = qi + 1
+		if userSeen.Get(curPath) != option.None {
+			continue
+		}
+		userSeen = userSeen.Put(curPath, true)
+		let ovAbs = if curPath == pkgPath { cleanTarget } else { "" }
+		let ovTxt = if curPath == pkgPath { content } else { "" }
+		let (files, filePaths, fileSrcs, ok) = readPkgDirFilesOverlay(curDir, ovAbs, ovTxt)
+		if !ok {
+			if curPath == pkgPath {
+				return ProjectionError{Reason: absDir + ": no .ergo files found"}
+			}
+			continue
+		}
+		if curPath == pkgPath {
+			rootParsed = files
+			rootPaths = filePaths
+			rootSrcs = fileSrcs
+			for f in files {
+				rootNames = rootNames.Append(f.Name)
+			}
+		}
+		for imp in bind.Imports(files) {
+			if userSeen.Get(imp) != option.None {
+				continue
+			}
+			let impDir = resolveImportDirOverlay(imp, curDir, rootMod, effectiveStd)
+			if impDir != "" {
+				qPaths = qPaths.Append(imp)
+				qDirs = qDirs.Append(impDir)
+			}
+		}
+		let (_, ft) = formatTabHeaderOverlay(preExt, preForeign, gen.LastElem(curPath), curPath)
+		let tab = load.TablesOf(preExtText, ft)
+		if curPath == pkgPath {
+			rootIdx = uint32(units.Len())
+		}
+		units = units.Append(load.Unit{
+			Tab:   tab,
+			Files: files,
+			Paths: filePaths,
+			Path:  curPath,
+			Dir:   curDir,
+		})
+		unitPaths = unitPaths.Append(curPath)
+		unitDirs = unitDirs.Append(curDir)
+	}
+
+	if rootIdx == gen.NoIndex() {
+		return ProjectionError{Reason: absDir + ": package could not be loaded"}
+	}
+
+	let mut targetIndex = -1
+	for i in 0..rootPaths.Len() {
+		if cleanTarget == "" || filepath.Clean(rootPaths[i]) == cleanTarget {
+			targetIndex = i
+			break
+		}
+	}
+
+	let mut parseDiags = []CheckDiag{}
+	for i in 0..rootParsed.Len() {
+		let pf = rootParsed[i].Parsed
+		if pf.Failed {
+			parseDiags = parseDiags.Append(CheckDiag{
+				FileRel: rootNames[i],
+				Line:    pf.Line,
+				Column:  pf.Column,
+				Offset:  pf.Offset,
+				Length:  pf.Length,
+				Code:    if pf.Code != "" { pf.Code } else { "S001" },
+				Message: pf.Message,
+			})
+		}
+	}
+
+	let prog = load.LoadAll(units, []types.Iface{}, 1)
+	let mut finalRoot = gen.NoIndex()
+	let mut finalPaths = []string{}
+	let mut finalDirs = []string{}
+	let mut refReady = []bool{}
+	let mut refStart = []uint32{}
+	let mut refLen = []uint32{}
+	for i, d in prog.Loaded {
+		let ui = prog.Units[i]
+		finalPaths = finalPaths.Append(d.Path)
+		finalDirs = finalDirs.Append(unitDirs[ui])
+		refReady = refReady.Append(false)
+		refStart = refStart.Append(uint32(0))
+		refLen = refLen.Append(uint32(0))
+		if uint32(ui) == rootIdx {
+			finalRoot = uint32(i)
+		}
+	}
+	if finalRoot == gen.NoIndex() {
+		return ProjectionError{Reason: absDir + ": failed to load root package"}
+	}
+
+	let mut allDiags = parseDiags
+	if parseDiags.Len() == 0 {
+		let mut resDeps = Map[string, Map[string, bool]]{}
+		let mut sizes = slices.Repeat([]int{0}, prog.Loaded.Len())
+		let mut grew = true
+		for grew {
+			grew = false
+			for i, e in prog.Loaded {
+				let r = diag.Resources(e.S, e.K, resDeps)
+				grew = grew || r.Len() != sizes[i]
+				sizes[i] = r.Len()
+				if e.Path != pkgPath {
+					resDeps = resDeps.Put(e.Path, r)
+				}
+			}
+		}
+		let typed = load.TypeAt(prog, int(finalRoot))
+		let mut knownPaths = Map[string, bool]{}
+		for up in finalPaths {
+			knownPaths = knownPaths.Put(up, true)
+		}
+		let mut miss = []string{}
+		for imp in bind.Imports(rootParsed) {
+			if knownPaths.Get(imp) == option.None {
+				miss = miss.Append(imp)
+			}
+		}
+		let held = diag.Held(typed.S, typed.K, typed.T, resDeps)
+		let mut ds = diag.UnusedWithImports(typed.K.Files, typed.S, typed.K.U, typed.K.Ps, miss, providing.Quiet(typed.S, typed.K, held), typed.T.UsedImports)
+		for g in diag.Flow(typed.S, typed.K, typed.T, rootSrcs) {
+			ds = ds.Append(g)
+		}
+		for g in diag.OwnMarks(typed.S, typed.K, typed.T) {
+			ds = ds.Append(g)
+		}
+		for g in diag.Harnesses(typed.K) {
+			ds = ds.Append(g)
+		}
+		for g in diag.AsWritten(typed.K.Parsed) {
+			ds = ds.Append(g)
+		}
+		for g in diag.MachineTuples(typed.K.Parsed) {
+			ds = ds.Append(g)
+		}
+		for g in rows.Rows(typed.S, typed.K, typed.T) {
+			ds = ds.Append(g)
+		}
+		for g in providing.Check(typed.S, typed.K) {
+			ds = ds.Append(g)
+		}
+		for g in diag.Dropped(typed.S, typed.K, typed.T, footprint.Of(typed.S, typed.K, typed.T), resDeps) {
+			ds = ds.Append(g)
+		}
+		for g in typed.T.SelfInference {
+			let parsed = typed.K.Parsed[g.File]
+			let offset = syntax.NodePos(parsed, g.At)
+			ds = ds.Append(diag.Diag{File: g.File, Offset: offset, Length: syntax.NodeEnd(parsed, g.At) - offset, Code: "S108", Message: "cannot infer " + g.Param + "; write the type arguments, e.g. " + g.Example + " (D6)"})
+		}
+		for g in typed.T.BareSelfCalls {
+			let parsed = typed.K.Parsed[g.File]
+			let offset = syntax.NodePos(parsed, g.At)
+			ds = ds.Append(diag.Diag{File: g.File, Offset: offset, Length: syntax.NodeEnd(parsed, g.At) - offset, Code: "S108", Message: g.Name + " needs a value: write x." + g.Name + "(…)"})
+		}
+		for g in typed.T.LookupDiags {
+			let parsed = typed.K.Parsed[g.File]
+			let offset = syntax.NodePos(parsed, g.At)
+			ds = ds.Append(diag.Diag{File: g.File, Offset: offset, Length: syntax.NodeEnd(parsed, g.At) - offset, Code: g.Code, Message: g.Message})
+		}
+		let mut stMut = typed.S
+		for g in facts.Diags(&stMut, typed.K) {
+			ds = ds.Append(g)
+		}
+		for g in collectUnknownTypeDiags(typed.S, typed.K) {
+			ds = ds.Append(g)
+		}
+		let mut lines = []syntax.Lines{}
+		for src in rootSrcs {
+			lines = lines.Append(syntax.LinesOf(src))
+		}
+		for g in diag.Sorted(ds) {
+			let pos = syntax.PositionOf(lines[g.File], g.Offset)
+			allDiags = allDiags.Append(CheckDiag{
+				FileRel: rootNames[g.File],
+				Line:    pos.Line,
+				Column:  pos.Column,
+				Offset:  g.Offset,
+				Length:  g.Length,
+				Code:    g.Code,
+				Message: g.Message,
+			})
+		}
+	}
+
+	let lp = gen.LoadedProgram{
+		RootIndex:  finalRoot,
+		StdDir:     effectiveStd,
+		PkgPath:    pkgPath,
+		UnitPaths:  finalPaths,
+		UnitDirs:   finalDirs,
+		Deps:       prog.Loaded,
+		RefReady:   refReady,
+		RefEntries: []gen.RefinedEntry{},
+		RefStart:   refStart,
+		RefLen:     refLen,
+	}
+	OverlayCheckResult{
+		Program:     lp,
+		FileNames:   rootNames,
+		FilePaths:   rootPaths,
+		FileSources: rootSrcs,
+		TargetIndex: targetIndex,
+		Diagnostics: allDiags,
+	}
+}

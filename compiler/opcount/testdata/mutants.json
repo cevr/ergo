@@ -1,0 +1,95 @@
+{
+  "about": "compiler/opcount perf counter decode, symbol/part share classification, workload validation, bench.v1 receipts, and exit hook parsing.",
+  "mutants": [
+    {
+      "name": "selfhost-opcount-multiplexed-admitted",
+      "origin": "wf10 SELFHOST-CLOSURE-OPCOUNT-TSPROJ",
+      "file": "compiler/opcount/opcount.ergo",
+      "decl": "DecodeCounter",
+      "from": "\tif running < enabled {\n\t\treturn (uint64(0), Multiplexed, \"the counter ran \" + formatUint64(running) + \" of \" + formatUint64(enabled) + \" ns enabled: the kernel multiplexed it, so the count is short\")\n\t}\n",
+      "to": "\tif false && running < enabled {\n\t\treturn (uint64(0), Multiplexed, \"the counter ran \" + formatUint64(running) + \" of \" + formatUint64(enabled) + \" ns enabled: the kernel multiplexed it, so the count is short\")\n\t}\n",
+      "rule": "DecodeCounter must refuse a multiplexed counter when running < enabled instead of returning its count.",
+      "killers": ["compiler/opcount:law:DecodeAlwaysMatchesModel"]
+    },
+    {
+      "name": "selfhost-opcount-share-ergo-runtime-path",
+      "origin": "wf10 SELFHOST-CLOSURE-OPCOUNT-TSPROJ",
+      "file": "compiler/opcount/share.ergo",
+      "decl": "Classify",
+      "from": "\tif strings.HasPrefix(name, ergoRuntimePrefix) {\n\t\treturn PartErgo\n\t}\n",
+      "to": "\tif false && strings.HasPrefix(name, ergoRuntimePrefix) {\n\t\treturn PartErgo\n\t}\n",
+      "rule": "Classify must route ergo.local/prototype/runtime/ symbols to PartErgo instead of PartProgram.",
+      "killers": ["compiler/opcount:ErgoRuntimeAndShortParts", "compiler/opcount:law:ClassifyRuntimePrioritizesBarrierAndAllocOverGC"]
+    },
+    {
+      "name": "selfhost-opcount-parts-short-admitted",
+      "origin": "wf10 SELFHOST-CLOSURE-OPCOUNT-TSPROJ",
+      "file": "compiler/opcount/share.ergo",
+      "decl": "CheckShares",
+      "from": "\tif d > PartsTolerance*fi || -d > PartsTolerance*fi {\n",
+      "to": "\tif false && (d > PartsTolerance*fi || -d > PartsTolerance*fi) {\n",
+      "rule": "CheckShares must refuse parts with PartsShort when sampling counts differ from run instructions beyond PartsTolerance.",
+      "killers": ["compiler/opcount:ErgoRuntimeAndShortParts"]
+    },
+    {
+      "name": "selfhost-opcount-slope-not-difference",
+      "origin": "wf10 SELFHOST-CLOSURE-OPCOUNT-TSPROJ",
+      "file": "compiler/opcount/receipt.ergo",
+      "decl": "Slope",
+      "from": "\t(large - small) / float64(largeN-smallN)\n",
+      "to": "\tlarge / float64(largeN)\n",
+      "rule": "Slope must divide the measurement difference by the size difference so fixed startup cancels.",
+      "killers": ["compiler/opcount:law:SlopeRecoversLinearCost"]
+    },
+    {
+      "name": "selfhost-opcount-series-refused-holds-value",
+      "origin": "wf10 SELFHOST-CLOSURE-OPCOUNT-TSPROJ",
+      "file": "compiler/opcount/receipt.ergo",
+      "decl": "NewSeries",
+      "from": "\tif hasRefused || values.Len() == 0 {\n",
+      "to": "\tif false && (hasRefused || values.Len() == 0) {\n",
+      "rule": "NewSeries must strip values, estimate, and spread when a series has a refusal.",
+      "killers": ["compiler/opcount:SeriesCompareRefuseAndJSON"]
+    },
+    {
+      "name": "selfhost-opcount-compare-refused-ratio",
+      "origin": "wf10 SELFHOST-CLOSURE-OPCOUNT-TSPROJ",
+      "file": "compiler/opcount/receipt.ergo",
+      "decl": "Compare",
+      "from": "\tif head.HasRefusal {\n",
+      "to": "\tif false && head.HasRefusal {\n",
+      "rule": "Compare must refuse the comparison with no ratio when either side carries a refusal.",
+      "killers": ["compiler/opcount:SeriesCompareRefuseAndJSON"]
+    },
+    {
+      "name": "selfhost-opcount-workload-sizes-unordered",
+      "origin": "wf10 SELFHOST-CLOSURE-OPCOUNT-TSPROJ",
+      "file": "compiler/opcount/workload.ergo",
+      "decl": "ParseWorkload",
+      "from": "\t\t\tif !okNums || small <= 0 || large <= small {\n",
+      "to": "\t\t\tif !okNums || small <= 0 {\n",
+      "rule": "ParseWorkload must reject sizes when large <= small.",
+      "killers": ["compiler/opcount:WorkloadParseAndCheckIn"]
+    },
+    {
+      "name": "selfhost-opcount-workload-unsized-admitted",
+      "origin": "wf10 SELFHOST-CLOSURE-OPCOUNT-TSPROJ",
+      "file": "compiler/opcount/workload.ergo",
+      "decl": "ParseWorkload",
+      "from": "\t\tif !sized {\n",
+      "to": "\t\tif false && !sized {\n",
+      "rule": "ParseWorkload must require {n} in args or input_args so both sizes do distinct work.",
+      "killers": ["compiler/opcount:WorkloadParseAndCheckIn"]
+    },
+    {
+      "name": "selfhost-opcount-workload-floor-dropped",
+      "origin": "wf10 SELFHOST-CLOSURE-OPCOUNT-TSPROJ",
+      "file": "compiler/opcount/workload.ergo",
+      "decl": "ParseWorkload",
+      "from": "\t\t\tw.Floor = rest[0]\n",
+      "to": "\t\t\tlet _ = rest[0]\n",
+      "rule": "ParseWorkload must preserve the floor directory when declared.",
+      "killers": ["compiler/opcount:WorkloadParseAndCheckIn"]
+    }
+  ]
+}

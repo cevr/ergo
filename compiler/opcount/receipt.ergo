@@ -1,0 +1,905 @@
+import json
+import math
+import option
+import slices
+import strconv
+import strings
+
+// Schema is the receipt JSON format identifier bench.v1.
+let Schema = "bench.v1"
+
+// KindExact marks an exact counter with one value per build or run.
+let KindExact = "exact"
+
+// KindCounted marks a hardware performance counter evaluated across rounds.
+let KindCounted = "counted"
+
+// KindSampled marks a sampled breakdown series.
+let KindSampled = "sampled"
+
+// KindTimed marks a wall-clock timing or memory series.
+let KindTimed = "timed"
+
+// Refused describes why a series or comparison has no number.
+type Refused {
+	ID     string,
+	Reason string,
+}
+
+// Host records machine and counter metadata on a bench.v1 receipt.
+type Host {
+	OS           string,
+	Arch         string,
+	CPUs         int,
+	GoVersion    string,
+	Level        string,
+	Counter      string,
+	SamplePeriod uint64,
+}
+
+// Bodies records IR vs text emission coverage for one emitted Go package.
+type Bodies {
+	Package string,
+	IR      int,
+	Funcs   int,
+}
+
+// Series holds one side's measurements for a counter, or its refusal (never both).
+type Series {
+	Side        string,
+	Counter     string,
+	Kind        string,
+	PerUnit     bool,
+	Values      []float64,
+	HasEstimate bool,
+	Estimate    float64,
+	HasSpread   bool,
+	Spread      float64,
+	HasRefusal  bool,
+	Refusal     Refused,
+}
+
+// Verdict records a comparison's bench.v1 refusal verdict when set.
+type Verdict {
+	Kind       string,
+	HasRefusal bool,
+	Refusal    Refused,
+}
+
+// Comparison compares two Series for the same counter.
+type Comparison {
+	Counter    string,
+	Base       string,
+	Head       string,
+	Pairs      int,
+	HasRatio   bool,
+	Ratio      float64,
+	HasVerdict bool,
+	Verdict    Verdict,
+}
+
+// Case holds all measurements and comparisons for one benchmark case.
+type Case {
+	Case        string,
+	Unit        string,
+	Sizes       []int,
+	Rounds      int,
+	HasWorkload bool,
+	Workload    Workload,
+	Path        string,
+	Bodies      []Bodies,
+	Series      []Series,
+	Comparisons []Comparison,
+}
+
+// Receipt is a complete bench.v1 measurement receipt.
+type Receipt {
+	Schema   string,
+	Tool     string,
+	Commit   string,
+	Host     Host,
+	Load0    string,
+	Load1    string,
+	Priority int,
+	Cases    []Case,
+}
+
+// Slope computes the per-unit slope between small and large measurements so startup cancels.
+func Slope(small float64, large float64, smallN int, largeN int) float64 {
+	(large - small) / float64(largeN-smallN)
+}
+
+// Median computes the median of xs without modifying the input slice.
+func Median(xs []float64) float64 {
+	let s = slices.Sort(slices.Clone(xs))
+	let n = s.Len()
+	if n%2 == 1 {
+		return s[n/2]
+	}
+	(s[n/2-1] + s[n/2]) / 2.0
+}
+
+func minMax(xs []float64) (float64, float64) {
+	let mut mn = xs[0]
+	let mut mx = xs[0]
+	for x in xs {
+		if x < mn {
+			mn = x
+		}
+		if x > mx {
+			mx = x
+		}
+	}
+	(mn, mx)
+}
+
+// NewSeries builds a Series from values or a refusal, omitting values when refused.
+func NewSeries(side string, counter string, kind string, perUnit bool, values []float64, hasRefused bool, refused Refused) Series {
+	if hasRefused || values.Len() == 0 {
+		let rf = if hasRefused { refused } else { Refused{ID: NoMetric, Reason: "no run reported it"} }
+		return Series{
+			Side:        side,
+			Counter:     counter,
+			Kind:        kind,
+			PerUnit:     perUnit,
+			Values:      []float64{},
+			HasEstimate: false,
+			Estimate:    0.0,
+			HasSpread:   false,
+			Spread:      0.0,
+			HasRefusal:  true,
+			Refusal:     rf,
+		}
+	}
+	let copied = slices.Clone(values)
+	let m = Median(copied)
+	let (mn, mx) = minMax(copied)
+	let mut spread = (mx - mn) / math.Abs(m)
+	if m == 0.0 {
+		spread = 0.0
+		if mx != mn {
+			spread = math.Inf(1)
+		}
+	}
+	if math.IsInf(spread, 0) {
+		spread = -1.0
+	}
+	Series{
+		Side:        side,
+		Counter:     counter,
+		Kind:        kind,
+		PerUnit:     perUnit,
+		Values:      copied,
+		HasEstimate: true,
+		Estimate:    m,
+		HasSpread:   true,
+		Spread:      spread,
+		HasRefusal:  false,
+		Refusal:     Refused{ID: "", Reason: ""},
+	}
+}
+
+// Compare computes the median head/base ratio over paired non-zero rounds, or propagates Refused.
+func Compare(base Series, head Series) Comparison {
+	let zeroRef = Refused{ID: "", Reason: ""}
+	let zeroVer = Verdict{Kind: "", HasRefusal: false, Refusal: zeroRef}
+	if base.HasRefusal {
+		return Comparison{
+			Counter:    head.Counter,
+			Base:       base.Side,
+			Head:       head.Side,
+			Pairs:      0,
+			HasRatio:   false,
+			Ratio:      0.0,
+			HasVerdict: true,
+			Verdict:    Verdict{Kind: "Refused", HasRefusal: true, Refusal: base.Refusal},
+		}
+	}
+	if head.HasRefusal {
+		return Comparison{
+			Counter:    head.Counter,
+			Base:       base.Side,
+			Head:       head.Side,
+			Pairs:      0,
+			HasRatio:   false,
+			Ratio:      0.0,
+			HasVerdict: true,
+			Verdict:    Verdict{Kind: "Refused", HasRefusal: true, Refusal: head.Refusal},
+		}
+	}
+	let n = if base.Values.Len() < head.Values.Len() { base.Values.Len() } else { head.Values.Len() }
+	let mut ratios = []float64{}
+	for i in 0..n {
+		if base.Values[i] != 0.0 {
+			ratios = ratios.Append(head.Values[i] / base.Values[i])
+		}
+	}
+	if ratios.Len() == 0 {
+		return Comparison{
+			Counter:    head.Counter,
+			Base:       base.Side,
+			Head:       head.Side,
+			Pairs:      0,
+			HasRatio:   false,
+			Ratio:      0.0,
+			HasVerdict: false,
+			Verdict:    zeroVer,
+		}
+	}
+	Comparison{
+		Counter:    head.Counter,
+		Base:       base.Side,
+		Head:       head.Side,
+		Pairs:      ratios.Len(),
+		HasRatio:   true,
+		Ratio:      Median(ratios),
+		HasVerdict: false,
+		Verdict:    zeroVer,
+	}
+}
+
+// RefuseCase returns a copy of c with every comparison marked refused with r and cleared ratio.
+func RefuseCase(c Case, r Refused) Case {
+	let mut outComps = []Comparison{}
+	for cmp in c.Comparisons {
+		outComps = outComps.Append(Comparison{
+			Counter:    cmp.Counter,
+			Base:       cmp.Base,
+			Head:       cmp.Head,
+			Pairs:      cmp.Pairs,
+			HasRatio:   false,
+			Ratio:      0.0,
+			HasVerdict: true,
+			Verdict:    Verdict{Kind: "Refused", HasRefusal: true, Refusal: r},
+		})
+	}
+	Case{..c, Comparisons: outComps}
+}
+
+func jsonString(s string) string {
+	json.Encode(json.Codec[string]{MaxBytes: 0, MaxDepth: 0}, s)
+}
+
+func jsonFloat(f float64) string {
+	json.Encode(json.Codec[float64]{MaxBytes: 0, MaxDepth: 0}, f)
+}
+
+func formatStringArray(xs []string) string {
+	let mut parts = []string{}
+	for x in xs {
+		parts = parts.Append(jsonString(x))
+	}
+	"[" + strings.Join(parts, ",") + "]"
+}
+
+func formatIntArray(xs []int) string {
+	let mut parts = []string{}
+	for x in xs {
+		parts = parts.Append(strconv.Itoa(x))
+	}
+	"[" + strings.Join(parts, ",") + "]"
+}
+
+func formatFloatArray(xs []float64) string {
+	let mut parts = []string{}
+	for x in xs {
+		parts = parts.Append(jsonFloat(x))
+	}
+	"[" + strings.Join(parts, ",") + "]"
+}
+
+func formatRefusedJSON(r Refused) string {
+	"{\"id\":" + jsonString(r.ID) + ",\"reason\":" + jsonString(r.Reason) + "}"
+}
+
+func formatWorkloadJSON(w Workload) string {
+	let mut fields = []string{
+		"\"unit\":" + jsonString(w.Unit),
+		"\"args\":" + formatStringArray(w.Args),
+	}
+	if w.Binary != "" {
+		fields = fields.Append("\"binary\":" + jsonString(w.Binary))
+	}
+	fields = fields.Append("\"procs\":" + strconv.Itoa(w.Procs))
+	if w.InputKind != "" {
+		fields = fields.Append("\"input_kind\":" + jsonString(w.InputKind))
+	}
+	if w.InputDir != "" {
+		fields = fields.Append("\"input_dir\":" + jsonString(w.InputDir))
+	}
+	if w.InputArgs.Len() > 0 {
+		fields = fields.Append("\"input_args\":" + formatStringArray(w.InputArgs))
+	}
+	if w.Control != "" {
+		fields = fields.Append("\"control\":" + jsonString(w.Control))
+	}
+	if w.Floor != "" {
+		fields = fields.Append("\"floor\":" + jsonString(w.Floor))
+	}
+	"{" + strings.Join(fields, ",") + "}"
+}
+
+func formatSeriesJSON(s Series) string {
+	let mut fields = []string{
+		"\"side\":" + jsonString(s.Side),
+		"\"counter\":" + jsonString(s.Counter),
+		"\"kind\":" + jsonString(s.Kind),
+		"\"per_unit\":" + if s.PerUnit { "true" } else { "false" },
+	}
+	if s.Values.Len() > 0 {
+		fields = fields.Append("\"values\":" + formatFloatArray(s.Values))
+	}
+	if s.HasEstimate {
+		fields = fields.Append("\"estimate\":" + jsonFloat(s.Estimate))
+	}
+	if s.HasSpread {
+		fields = fields.Append("\"spread\":" + jsonFloat(s.Spread))
+	}
+	if s.HasRefusal {
+		fields = fields.Append("\"refusal\":" + formatRefusedJSON(s.Refusal))
+	}
+	"{" + strings.Join(fields, ",") + "}"
+}
+
+func formatComparisonJSON(c Comparison) string {
+	let mut fields = []string{
+		"\"counter\":" + jsonString(c.Counter),
+		"\"base\":" + jsonString(c.Base),
+		"\"head\":" + jsonString(c.Head),
+		"\"pairs\":" + strconv.Itoa(c.Pairs),
+	}
+	if c.HasRatio {
+		fields = fields.Append("\"ratio\":" + jsonFloat(c.Ratio))
+	}
+	if c.HasVerdict {
+		let mut vfields = []string{"\"verdict_kind\":" + jsonString(c.Verdict.Kind)}
+		if c.Verdict.HasRefusal {
+			vfields = vfields.Append("\"refusal\":" + formatRefusedJSON(c.Verdict.Refusal))
+		}
+		fields = fields.Append("\"verdict\":{" + strings.Join(vfields, ",") + "}")
+	}
+	"{" + strings.Join(fields, ",") + "}"
+}
+
+func formatCaseJSON(c Case) string {
+	let mut fields = []string{"\"case\":" + jsonString(c.Case)}
+	if c.Unit != "" {
+		fields = fields.Append("\"unit\":" + jsonString(c.Unit))
+	}
+	if c.Sizes.Len() > 0 {
+		fields = fields.Append("\"sizes\":" + formatIntArray(c.Sizes))
+	}
+	fields = fields.Append("\"rounds\":" + strconv.Itoa(c.Rounds))
+	if c.HasWorkload {
+		fields = fields.Append("\"workload\":" + formatWorkloadJSON(c.Workload))
+	}
+	if c.Path != "" {
+		fields = fields.Append("\"path\":" + jsonString(c.Path))
+	}
+	if c.Bodies.Len() > 0 {
+		let mut bs = []string{}
+		for b in c.Bodies {
+			bs = bs.Append("{\"package\":" + jsonString(b.Package) + ",\"ir\":" + strconv.Itoa(b.IR) + ",\"funcs\":" + strconv.Itoa(b.Funcs) + "}")
+		}
+		fields = fields.Append("\"bodies\":[" + strings.Join(bs, ",") + "]")
+	}
+	let mut ss = []string{}
+	for s in c.Series {
+		ss = ss.Append(formatSeriesJSON(s))
+	}
+	fields = fields.Append("\"series\":[" + strings.Join(ss, ",") + "]")
+	if c.Comparisons.Len() > 0 {
+		let mut cs = []string{}
+		for cmp in c.Comparisons {
+			cs = cs.Append(formatComparisonJSON(cmp))
+		}
+		fields = fields.Append("\"comparisons\":[" + strings.Join(cs, ",") + "]")
+	}
+	"{" + strings.Join(fields, ",") + "}"
+}
+
+// FormatReceiptJSON encodes r as a bench.v1 JSON document matching Go encoding/json tags.
+func FormatReceiptJSON(r Receipt) string {
+	let mut hfields = []string{
+		"\"os\":" + jsonString(r.Host.OS),
+		"\"arch\":" + jsonString(r.Host.Arch),
+		"\"cpus\":" + strconv.Itoa(r.Host.CPUs),
+		"\"go_version\":" + jsonString(r.Host.GoVersion),
+	}
+	if r.Host.Level != "" {
+		hfields = hfields.Append("\"level\":" + jsonString(r.Host.Level))
+	}
+	hfields = hfields.Append("\"counter\":" + jsonString(r.Host.Counter))
+	if r.Host.SamplePeriod > uint64(0) {
+		hfields = hfields.Append("\"sample_period\":" + formatUint64(r.Host.SamplePeriod))
+	}
+	let mut cs = []string{}
+	for c in r.Cases {
+		cs = cs.Append(formatCaseJSON(c))
+	}
+		"{" +
+		"\"schema\":" + jsonString(r.Schema) + "," +
+		"\"tool\":" + jsonString(r.Tool) + "," +
+		"\"commit\":" + jsonString(r.Commit) + "," +
+		"\"host\":{" + strings.Join(hfields, ",") + "}," +
+		"\"load\":[" + jsonString(r.Load0) + "," + jsonString(r.Load1) + "]," +
+		"\"priority\":" + strconv.Itoa(r.Priority) + "," +
+		"\"cases\":[" + strings.Join(cs, ",") + "]}"
+}
+
+func objMember(m []json.Member, key string) option.Option[json.Value] {
+	let mut out option.Option[json.Value] = option.None
+	for mem in m {
+		if mem.Key == key {
+			out = option.Some{Value: mem.Value}
+		}
+	}
+	out
+}
+
+func asString(v json.Value) string fails OpcountError {
+	match v {
+	case json.Str as s:
+		s.Value
+	case _:
+		return OpcountError{Reason: "expected JSON string"}
+	}
+}
+
+func asBool(v json.Value) bool fails OpcountError {
+	match v {
+	case json.Boolean as b:
+		b.Value
+	case _:
+		return OpcountError{Reason: "expected JSON bool"}
+	}
+}
+
+func asFloat(v json.Value) float64 fails OpcountError {
+	let vc = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}
+	match v {
+	case json.Num:
+		let txt = json.Encode(vc, v)
+		let fc = json.Codec[float64]{MaxBytes: 0, MaxDepth: 0}
+		json.Decode(fc, txt) catch {
+		case _:
+			return OpcountError{Reason: "expected JSON number"}
+		}
+	case json.Str as s:
+		let fc = json.Codec[float64]{MaxBytes: 0, MaxDepth: 0}
+		json.Decode(fc, jsonString(s.Value)) catch {
+		case _:
+			return OpcountError{Reason: "expected JSON float"}
+		}
+	case _:
+		return OpcountError{Reason: "expected JSON number"}
+	}
+}
+
+func asInt(v json.Value) int fails OpcountError {
+	let vc = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}
+	match v {
+	case json.Num:
+		let txt = json.Encode(vc, v)
+		strconv.Atoi(txt) catch {
+		case _:
+			return OpcountError{Reason: "expected JSON integer"}
+		}
+	case _:
+		return OpcountError{Reason: "expected JSON integer"}
+	}
+}
+
+func asUint64(v json.Value) uint64 fails OpcountError {
+	let vc = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}
+	match v {
+	case json.Num:
+		let txt = json.Encode(vc, v)
+		let n = strconv.ParseInt(txt, 10, 64) catch {
+		case _:
+			return OpcountError{Reason: "expected JSON uint64"}
+		}
+		if n < int64(0) {
+			return OpcountError{Reason: "expected non-negative JSON uint64"}
+		}
+		uint64(n)
+	case _:
+		return OpcountError{Reason: "expected JSON uint64"}
+	}
+}
+
+func asObject(v json.Value) []json.Member fails OpcountError {
+	match v {
+	case json.Object as o:
+		o.Members
+	case _:
+		return OpcountError{Reason: "expected JSON object"}
+	}
+}
+
+func asArray(v json.Value) []json.Value fails OpcountError {
+	match v {
+	case json.Array as a:
+		a.Items
+	case _:
+		return OpcountError{Reason: "expected JSON array"}
+	}
+}
+
+func optStr(m []json.Member, key string) string fails OpcountError {
+	match objMember(m, key) {
+	case option.Some{Value: v}:
+		try asString(v)
+	case option.None:
+		""
+	}
+}
+
+func parseRefusedVal(v json.Value) Refused fails OpcountError {
+	let m = try asObject(v)
+	Refused{ID: try optStr(m, "id"), Reason: try optStr(m, "reason")}
+}
+
+// ParseReceiptJSON decodes a bench.v1 JSON document into a Receipt.
+func ParseReceiptJSON(text string) Receipt fails OpcountError {
+	let c = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}
+	let rootVal = json.Decode(c, text) catch {
+	case _:
+		return OpcountError{Reason: "invalid JSON receipt"}
+	}
+	let rm = try asObject(rootVal)
+	let hm = match objMember(rm, "host") {
+	case option.Some{Value: hv}:
+		try asObject(hv)
+	case option.None:
+		[]json.Member{}
+	}
+	let cpus = match objMember(hm, "cpus") {
+	case option.Some{Value: v}:
+		try asInt(v)
+	case option.None:
+		0
+	}
+	let sp = match objMember(hm, "sample_period") {
+	case option.Some{Value: v}:
+		try asUint64(v)
+	case option.None:
+		uint64(0)
+	}
+	let host = Host{
+		OS:           try optStr(hm, "os"),
+		Arch:         try optStr(hm, "arch"),
+		CPUs:         cpus,
+		GoVersion:    try optStr(hm, "go_version"),
+		Level:        try optStr(hm, "level"),
+		Counter:      try optStr(hm, "counter"),
+		SamplePeriod: sp,
+	}
+	let mut load0 = ""
+	let mut load1 = ""
+	match objMember(rm, "load") {
+	case option.Some{Value: lv}:
+		let xs = try asArray(lv)
+		if xs.Len() >= 1 {
+			load0 = try asString(xs[0])
+		}
+		if xs.Len() >= 2 {
+			load1 = try asString(xs[1])
+		}
+	case option.None:
+	}
+	let prio = match objMember(rm, "priority") {
+	case option.Some{Value: pv}:
+		try asInt(pv)
+	case option.None:
+		0
+	}
+	let mut cases = []Case{}
+	match objMember(rm, "cases") {
+	case option.Some{Value: cv}:
+		match cv {
+		case json.Null:
+		case _:
+			for item in try asArray(cv) {
+				let cm = try asObject(item)
+				let mut sizes = []int{}
+				match objMember(cm, "sizes") {
+				case option.Some{Value: sv}:
+					for x in try asArray(sv) {
+						sizes = sizes.Append(try asInt(x))
+					}
+				case option.None:
+				}
+				let rounds = match objMember(cm, "rounds") {
+				case option.Some{Value: rv}:
+					try asInt(rv)
+				case option.None:
+					0
+				}
+				let mut hasWl = false
+				let mut wl = Workload{
+					Unit:      "",
+					Small:     0,
+					Large:     0,
+					Args:      []string{},
+					Binary:    "",
+					Procs:     1,
+					InputKind: "",
+					InputDir:  "",
+					InputArgs: []string{},
+					Control:   "",
+					Floor:     "",
+				}
+				match objMember(cm, "workload") {
+				case option.Some{Value: wv}:
+					let wm = try asObject(wv)
+					hasWl = true
+					let mut args = []string{}
+					match objMember(wm, "args") {
+					case option.Some{Value: av}:
+						for a in try asArray(av) {
+							args = args.Append(try asString(a))
+						}
+					case option.None:
+					}
+					let mut iargs = []string{}
+					match objMember(wm, "input_args") {
+					case option.Some{Value: iv}:
+						for a in try asArray(iv) {
+							iargs = iargs.Append(try asString(a))
+						}
+					case option.None:
+					}
+					let procs = match objMember(wm, "procs") {
+					case option.Some{Value: pv}:
+						try asInt(pv)
+					case option.None:
+						1
+					}
+					wl = Workload{
+						Unit:      try optStr(wm, "unit"),
+						Small:     0,
+						Large:     0,
+						Args:      args,
+						Binary:    try optStr(wm, "binary"),
+						Procs:     procs,
+						InputKind: try optStr(wm, "input_kind"),
+						InputDir:  try optStr(wm, "input_dir"),
+						InputArgs: iargs,
+						Control:   try optStr(wm, "control"),
+						Floor:     try optStr(wm, "floor"),
+					}
+				case option.None:
+				}
+				let mut bodies = []Bodies{}
+				match objMember(cm, "bodies") {
+				case option.Some{Value: bv}:
+					for bx in try asArray(bv) {
+						let bm = try asObject(bx)
+						let irC = match objMember(bm, "ir") {
+						case option.Some{Value: v}:
+							try asInt(v)
+						case option.None:
+							0
+						}
+						let fC = match objMember(bm, "funcs") {
+						case option.Some{Value: v}:
+							try asInt(v)
+						case option.None:
+							0
+						}
+						bodies = bodies.Append(Bodies{Package: try optStr(bm, "package"), IR: irC, Funcs: fC})
+					}
+				case option.None:
+				}
+				let mut series = []Series{}
+				match objMember(cm, "series") {
+				case option.Some{Value: sv}:
+					for sx in try asArray(sv) {
+						let sm = try asObject(sx)
+						let pu = match objMember(sm, "per_unit") {
+						case option.Some{Value: v}:
+							try asBool(v)
+						case option.None:
+							false
+						}
+						let mut vals = []float64{}
+						match objMember(sm, "values") {
+						case option.Some{Value: vv}:
+							for x in try asArray(vv) {
+								vals = vals.Append(try asFloat(x))
+							}
+						case option.None:
+						}
+						let (hasEst, est) = match objMember(sm, "estimate") {
+						case option.Some{Value: v}:
+							(true, try asFloat(v))
+						case option.None:
+							(false, 0.0)
+						}
+						let (hasSpr, spr) = match objMember(sm, "spread") {
+						case option.Some{Value: v}:
+							(true, try asFloat(v))
+						case option.None:
+							(false, 0.0)
+						}
+						let (hasRef, ref) = match objMember(sm, "refusal") {
+						case option.Some{Value: v}:
+							(true, try parseRefusedVal(v))
+						case option.None:
+							(false, Refused{ID: "", Reason: ""})
+						}
+						series = series.Append(Series{
+							Side:        try optStr(sm, "side"),
+							Counter:     try optStr(sm, "counter"),
+							Kind:        try optStr(sm, "kind"),
+							PerUnit:     pu,
+							Values:      vals,
+							HasEstimate: hasEst,
+							Estimate:    est,
+							HasSpread:   hasSpr,
+							Spread:      spr,
+							HasRefusal:  hasRef,
+							Refusal:     ref,
+						})
+					}
+				case option.None:
+				}
+				let mut comps = []Comparison{}
+				match objMember(cm, "comparisons") {
+				case option.Some{Value: cv2}:
+					for cx in try asArray(cv2) {
+						let xm = try asObject(cx)
+						let pairs = match objMember(xm, "pairs") {
+						case option.Some{Value: v}:
+							try asInt(v)
+						case option.None:
+							0
+						}
+						let (hasRat, rat) = match objMember(xm, "ratio") {
+						case option.Some{Value: v}:
+							(true, try asFloat(v))
+						case option.None:
+							(false, 0.0)
+						}
+						let (hasVer, ver) = match objMember(xm, "verdict") {
+						case option.Some{Value: vv}:
+							let vm = try asObject(vv)
+							let (hasVR, vref) = match objMember(vm, "refusal") {
+							case option.Some{Value: vrv}:
+								(true, try parseRefusedVal(vrv))
+							case option.None:
+								(false, Refused{ID: "", Reason: ""})
+							}
+							(true, Verdict{Kind: try optStr(vm, "verdict_kind"), HasRefusal: hasVR, Refusal: vref})
+						case option.None:
+							(false, Verdict{Kind: "", HasRefusal: false, Refusal: Refused{ID: "", Reason: ""}})
+						}
+						comps = comps.Append(Comparison{
+							Counter:    try optStr(xm, "counter"),
+							Base:       try optStr(xm, "base"),
+							Head:       try optStr(xm, "head"),
+							Pairs:      pairs,
+							HasRatio:   hasRat,
+							Ratio:      rat,
+							HasVerdict: hasVer,
+							Verdict:    ver,
+						})
+					}
+				case option.None:
+				}
+				cases = cases.Append(Case{
+					Case:        try optStr(cm, "case"),
+					Unit:        try optStr(cm, "unit"),
+					Sizes:       sizes,
+					Rounds:      rounds,
+					HasWorkload: hasWl,
+					Workload:    wl,
+					Path:        try optStr(cm, "path"),
+					Bodies:      bodies,
+					Series:      series,
+					Comparisons: comps,
+				})
+			}
+		}
+	case option.None:
+	}
+	Receipt{
+		Schema:   try optStr(rm, "schema"),
+		Tool:     try optStr(rm, "tool"),
+		Commit:   try optStr(rm, "commit"),
+		Host:     host,
+		Load0:    load0,
+		Load1:    load1,
+		Priority: prio,
+		Cases:    cases,
+	}
+}
+
+// SlopeRecoversLinearCost: Slope eliminates any fixed startup cost across two sizes.
+law SlopeRecoversLinearCost(fixedRaw uint16, perRaw uint16, smallRaw uint16, spanRaw uint16) {
+	let fixed = float64(fixedRaw)
+	let per = float64(uint32(1) + uint32(perRaw%uint16(5000)))
+	let small = 1 + int(smallRaw%uint16(1000))
+	let span = 1 + int(spanRaw%uint16(5000))
+	let large = small + span
+	let got = Slope(fixed+per*float64(small), fixed+per*float64(large), small, large)
+	math.Abs(got-per) <= 0.000001*per
+}
+
+test SeriesCompareRefuseAndJSON {
+	let values = []float64{100.0, 101.0, 102.0}
+	let zeroRef = Refused{ID: "", Reason: ""}
+	let clean = NewSeries("control", "Instructions", KindCounted, true, values, false, zeroRef)
+	assert clean.HasEstimate && clean.Estimate == 101.0 && !clean.HasRefusal
+
+	let refused = Refused{ID: Multiplexed, Reason: "test"}
+	let s = NewSeries("ergo", "Instructions", KindCounted, true, values, true, refused)
+	assert s.Values.Len() == 0 && !s.HasEstimate && !s.HasSpread && s.HasRefusal
+
+	let c1 = Compare(clean, s)
+	let c2 = Compare(s, clean)
+	assert !c1.HasRatio && c1.HasVerdict && c1.Verdict.Kind == "Refused"
+	assert !c2.HasRatio && c2.HasVerdict && c2.Verdict.Kind == "Refused"
+
+	let spreadZero = NewSeries("ergo", "InstrGC", KindSampled, false, []float64{0.0, 0.0}, false, zeroRef)
+	assert spreadZero.HasSpread && spreadZero.Spread == 0.0
+	let spreadAroundZero = NewSeries("ergo", "InstrGC", KindSampled, false, []float64{-1.0, 1.0}, false, zeroRef)
+	assert spreadAroundZero.HasSpread && spreadAroundZero.Spread == -1.0
+
+	let cmp = Compare(clean, clean)
+	assert cmp.HasRatio && cmp.Ratio == 1.0 && cmp.Pairs == 3
+
+	let c = Case{
+		Case:        "demo",
+		Unit:        "op",
+		Sizes:       []int{10, 1000},
+		Rounds:      3,
+		HasWorkload: false,
+		Workload:    Workload{
+			Unit:      "",
+			Small:     0,
+			Large:     0,
+			Args:      []string{},
+			Binary:    "",
+			Procs:     1,
+			InputKind: "",
+			InputDir:  "",
+			InputArgs: []string{},
+			Control:   "",
+			Floor:     "",
+		},
+		Path:        "ir",
+		Bodies:      []Bodies{Bodies{Package: "main", IR: 3, Funcs: 3}},
+		Series:      []Series{clean, s},
+		Comparisons: []Comparison{cmp},
+	}
+	let refusedCase = RefuseCase(c, Refused{ID: NotEquivalent, Reason: "diff"})
+	assert !refusedCase.Comparisons[0].HasRatio && refusedCase.Comparisons[0].Verdict.Refusal.ID == NotEquivalent
+
+	let r = Receipt{
+		Schema: Schema,
+		Tool:   "opcount",
+		Commit: "abc",
+		Host:   Host{
+			OS:           "linux",
+			Arch:         "amd64",
+			CPUs:         16,
+			GoVersion:    "go1.27",
+			Level:        "v1",
+			Counter:      "user instructions",
+			SamplePeriod: uint64(200001),
+		},
+		Load0:    "1.00",
+		Load1:    "1.10",
+		Priority: 0,
+		Cases:    []Case{c},
+	}
+	let enc = FormatReceiptJSON(r)
+	let dec = ParseReceiptJSON(enc) catch {
+	case _:
+		assert false
+		return
+	}
+	assert FormatReceiptJSON(dec) == enc
+}

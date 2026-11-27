@@ -1,0 +1,115 @@
+{
+  "about": "compiler/tsproj Effect schema/RPC/HTTP projection, wire-key checks, UTF-16 position spans, and bounded JSON-RPC mapper.",
+  "mutants": [
+    {
+      "name": "units-surrogate-one",
+      "origin": "SELFHOST-CLOSURE-OPCOUNT-TSPROJ",
+      "file": "compiler/tsproj/project.ergo",
+      "from": "\t\tif d.Rune > 65535 {\n\t\t\tn = n + 2\n\t\t} else {\n",
+      "to": "\t\tif d.Rune > 65535 {\n\t\t\tn = n + 1\n\t\t} else {\n",
+      "rule": "Non-BMP UTF-16 runes consume 2 code units.",
+      "killers": [
+        "compiler/tsproj:ProjectionFormsAndRefusals"
+      ]
+    },
+    {
+      "name": "machine-emitted-as-wire",
+      "origin": "SELFHOST-CLOSURE-OPCOUNT-TSPROJ",
+      "file": "compiler/tsproj/project.ergo",
+      "from": "\t\t\tcase syntax.MachineType:\n\t\t\t\tisMachine = true\n",
+      "to": "\t\t\tcase syntax.MachineType:\n\t\t\t\tisMachine = false\n",
+      "rule": "Exported machines are not wire types.",
+      "killers": [
+        "compiler/tsproj:MapperOverlayAndRefusals"
+      ]
+    },
+    {
+      "name": "tag-wire-key-allowed",
+      "origin": "SELFHOST-CLOSURE-OPCOUNT-TSPROJ",
+      "file": "compiler/tsproj/project.ergo",
+      "from": "\t\t\tif tagged && fk == \"_tag\" {\n",
+      "to": "\t\t\tif false && tagged && fk == \"_tag\" {\n",
+      "rule": "Union variants reserve the \"_tag\" wire key.",
+      "killers": [
+        "compiler/tsproj:ProjectionFormsAndRefusals"
+      ]
+    },
+    {
+      "name": "dup-wire-key-allowed",
+      "origin": "SELFHOST-CLOSURE-OPCOUNT-TSPROJ",
+      "file": "compiler/tsproj/project.ergo",
+      "from": "\t\t\t\tif seenKeys[j] == fk {\n",
+      "to": "\t\t\t\tif false && seenKeys[j] == fk {\n",
+      "rule": "Distinct fields of one struct must not share a wire key.",
+      "killers": [
+        "compiler/tsproj:ProjectionFormsAndRefusals"
+      ]
+    },
+    {
+      "name": "float32-allowed",
+      "origin": "SELFHOST-CLOSURE-OPCOUNT-TSPROJ",
+      "file": "compiler/tsproj/project.ergo",
+      "from": "\tif bn == \"float32\" {\n\t\treturn emitFail(g, tid, \"a JavaScript number has no float32 form\")\n\t}\n",
+      "to": "\tif bn == \"float32\" {\n\t\treturn \"$Schema.Number\"\n\t}\n",
+      "rule": "float32 is rejected because JS numbers lack float32 representation.",
+      "killers": [
+        "compiler/tsproj:ProjectionFormsAndRefusals"
+      ]
+    },
+    {
+      "name": "http-fail-status-below-400",
+      "origin": "SELFHOST-CLOSURE-OPCOUNT-TSPROJ",
+      "file": "compiler/tsproj/http.ergo",
+      "from": "\t\t\t\tif status < 400 || status > 599 {\n",
+      "to": "\t\t\t\tif status > 599 {\n",
+      "rule": "HTTP failure table statuses must fall in 400..599.",
+      "killers": [
+        "compiler/tsproj:HttpTablesAndRefusals"
+      ]
+    },
+    {
+      "name": "http-head-result-allowed",
+      "origin": "SELFHOST-CLOSURE-OPCOUNT-TSPROJ",
+      "file": "compiler/tsproj/http.ergo",
+      "from": "\t\t\t\tif op.HasResult && (status == 204 || status == 205 || method == \"HEAD\") {\n",
+      "to": "\t\t\t\tif op.HasResult && (status == 204 || status == 205) {\n",
+      "rule": "HEAD responses cannot carry a result schema.",
+      "killers": [
+        "compiler/tsproj:HttpTablesAndRefusals"
+      ]
+    },
+    {
+      "name": "http-body-on-get-allowed",
+      "origin": "SELFHOST-CLOSURE-OPCOUNT-TSPROJ",
+      "file": "compiler/tsproj/http.ergo",
+      "from": "\t\t\t\tif hasPayload && method != \"POST\" && method != \"PUT\" && method != \"PATCH\" && method != \"DELETE\" {\n",
+      "to": "\t\t\t\tif false {\n",
+      "rule": "JSON payloads are permitted only on POST/PUT/PATCH/DELETE routes.",
+      "killers": [
+        "compiler/tsproj:HttpTablesAndRefusals"
+      ]
+    },
+    {
+      "name": "mapper-frame-max-ignored",
+      "origin": "SELFHOST-CLOSURE-OPCOUNT-TSPROJ",
+      "file": "compiler/tsproj/mapper.ergo",
+      "from": "\t\t\tif parsed < 0 || parsed > MaxFrameBytes {\n",
+      "to": "\t\t\tif parsed < 0 {\n",
+      "rule": "ReadFrameAt rejects frames exceeding MaxFrameBytes (16 MiB).",
+      "killers": [
+        "compiler/tsproj:MapperOverlayAndRefusals"
+      ]
+    },
+    {
+      "name": "overlay-misses-unknown-type",
+      "origin": "SELFHOST-CLOSURE-OPCOUNT-TSPROJ",
+      "file": "compiler/tsproj/overlay_check.ergo",
+      "from": "\t\tif name != \"\" && !isKnownPackageTypeName(s, k, fImports, tParams, name) {\n",
+      "to": "\t\tif false {\n",
+      "rule": "Overlay checking reports unknown bare type identifiers with S104.",
+      "killers": [
+        "compiler/tsproj:MapperOverlayAndRefusals"
+      ]
+    }
+  ]
+}

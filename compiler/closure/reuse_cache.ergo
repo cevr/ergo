@@ -1,0 +1,806 @@
+import filepath
+import hex
+import json
+import math
+import option
+import sha256
+import slices
+import strconv
+import strings
+
+// RecordScratchVars lists environment variables whose per-run scratch values are ignored when comparing environments.
+func RecordScratchVars() []string {
+	[]string{"TMPDIR", "GOTMPDIR", "XDG_CACHE_HOME", "GOCACHE", "PWD", "ERGO_CACHE", "ERGO_CLOSURE_RECORD", "ERGO_TESTINPUTS_IDENTITY"}
+}
+
+// UserNamespacesRefused is the prefix recorded when unprivileged user namespaces are unavailable.
+let UserNamespacesRefused = "refused: "
+
+// HangFloorNs is the minimum hang deadline in nanoseconds (30 minutes).
+let HangFloorNs = uint64(1800) * uint64(1000000000)
+
+// HangFactor scales a run's recorded cost into its hang deadline.
+let HangFactor = 10
+
+// RunReportMarginNs reserves 1 minute before the outer test binary deadline so failures report cleanly.
+let RunReportMarginNs = uint64(60) * uint64(1000000000)
+
+// ProgressSliceNs caps the polling slice while watching a sandboxed child (10 seconds).
+let ProgressSliceNs = uint64(10) * uint64(1000000000)
+
+// WatchExited indicates the watched process exited on its own.
+let WatchExited = uint8(0)
+
+// WatchQuiet indicates the watched process produced no progress within its quiet window.
+let WatchQuiet = uint8(1)
+
+// WatchEnd indicates the outer test binary deadline left no remaining window.
+let WatchEnd = uint8(2)
+
+// WithEnv returns env with each KEY=VAL entry in extra added or replacing any existing entry with the same key.
+func WithEnv(env []string, extra []string) []string {
+	let mut names = []string{}
+	for kv in extra {
+		let k = match strings.Cut(kv, "=") {
+		case option.Some{Value: h}:
+			h.Before
+		case option.None:
+			kv
+		}
+		names = names.Append(k)
+	}
+	let mut out = []string{}
+	for kv in env {
+		let k = match strings.Cut(kv, "=") {
+		case option.Some{Value: h}:
+			h.Before
+		case option.None:
+			kv
+		}
+		if !slices.Contains(names, k) {
+			out = out.Append(kv)
+		}
+	}
+	out.Concat(extra)
+}
+
+func envPairsToSorted(env []string, skipScratch bool) ([]string, []string) {
+	let scratch = RecordScratchVars()
+	let mut ks = []string{}
+	let mut vs = []string{}
+	for kv in env {
+		let (k, v) = match strings.Cut(kv, "=") {
+		case option.Some{Value: h}:
+			(h.Before, h.After)
+		case option.None:
+			(kv, "")
+		}
+		if skipScratch && slices.Contains(scratch, k) {
+			continue
+		}
+		let mut idx = -1
+		for i in 0..ks.Len() {
+			if ks[i] == k {
+				idx = i
+				break
+			}
+		}
+		if idx >= 0 {
+			vs[idx] = v
+		} else {
+			ks = ks.Append(k)
+			vs = vs.Append(v)
+		}
+	}
+	(ks, vs)
+}
+
+func lookupStrMap(ks []string, vs []string, key string) (string, bool) {
+	for i in 0..ks.Len() {
+		if ks[i] == key {
+			return (vs[i], true)
+		}
+	}
+	("", false)
+}
+
+// EnvDifference names the first environment variable outside RecordScratchVars that differs between recorded and swept.
+func EnvDifference(recorded []string, swept []string) string {
+	let (ak, av) = envPairsToSorted(recorded, true)
+	let (bk, bv) = envPairsToSorted(swept, true)
+	let mut allNames = slices.Clone(ak)
+	for k in bk {
+		if !slices.Contains(allNames, k) {
+			allNames = allNames.Append(k)
+		}
+	}
+	for k in slices.Sort(allNames) {
+		let (va, ina) = lookupStrMap(ak, av, k)
+		let (vb, inb) = lookupStrMap(bk, bv, k)
+		if ina && !inb {
+			return k + " is set in the recorded run only"
+		}
+		if inb && !ina {
+			return k + " is set in a swept run only"
+		}
+		if va != vb {
+			return k + "=" + strconv.Quote(va) + " in the recorded run, " + strconv.Quote(vb) + " in a swept run"
+		}
+	}
+	""
+}
+
+// OwnCache reports whether recCache lies at <base>/cache/<pkg_with_underscores> beside <base>/runs/<pkg>/<run>.
+func OwnCache(recCache string, recPkg string, dir string) bool {
+	let base = filepath.Dir(filepath.Dir(filepath.Dir(dir)))
+	let want = filepath.Join([]string{base, "cache", strings.ReplaceAll(recPkg, "/", "_")})
+	recCache == want
+}
+
+type rxCompiler {
+	Ops    []uint8,
+	Ch     []byte,
+	Out1   []int,
+	Out2   []int,
+	Ranges []string,
+	Pos    int,
+}
+
+let rxLit = uint8(1)
+
+let rxAny = uint8(2)
+
+let rxClass = uint8(3)
+
+let rxNegClass = uint8(4)
+
+let rxSplit = uint8(5)
+
+let rxMatch = uint8(6)
+
+let rxBol = uint8(7)
+
+let rxEol = uint8(8)
+
+func rxAdd(c mut rxCompiler, op uint8, ch byte, o1 int, o2 int, rng string) int {
+	let id = c.Ops.Len()
+	c.Ops = c.Ops.Append(op)
+	c.Ch = c.Ch.Append(ch)
+	c.Out1 = c.Out1.Append(o1)
+	c.Out2 = c.Out2.Append(o2)
+	c.Ranges = c.Ranges.Append(rng)
+	id
+}
+
+func rxMatchClass(spec string, b byte) bool {
+	let mut i = 0
+	for i < spec.Len() {
+		if i+2 < spec.Len() && spec[i+1] == '-' {
+			if b >= spec[i] && b <= spec[i+2] {
+				return true
+			}
+			i = i + 3
+		} else {
+			if b == spec[i] {
+				return true
+			}
+			i = i + 1
+		}
+	}
+	false
+}
+
+func parseRxAlt(c mut rxCompiler, pat string) (int, int) fails ClosureError {
+	let (sInit, eInit) = try parseRxSeq(c, pat)
+	let mut s0 = sInit
+	let mut e0 = eInit
+	for c.Pos < pat.Len() && pat[c.Pos] == '|' {
+		c.Pos = c.Pos + 1
+		let (s1, e1) = try parseRxSeq(c, pat)
+		let splitNode = rxAdd(c, rxSplit, byte(0), s0, s1, "")
+		let joinNode = rxAdd(c, rxSplit, byte(0), -1, -1, "")
+		c.Out1[e0] = joinNode
+		c.Out1[e1] = joinNode
+		s0 = splitNode
+		e0 = joinNode
+	}
+	(s0, e0)
+}
+
+func parseRxSeq(c mut rxCompiler, pat string) (int, int) fails ClosureError {
+	let start = rxAdd(c, rxSplit, byte(0), -1, -1, "")
+	let mut tail = start
+	for c.Pos < pat.Len() && pat[c.Pos] != '|' && pat[c.Pos] != ')' {
+		let (as0, ae0) = try parseRxAtom(c, pat)
+		let mut s = as0
+		let mut e = ae0
+		if c.Pos < pat.Len() && (pat[c.Pos] == '*' || pat[c.Pos] == '+' || pat[c.Pos] == '?') {
+			let q = pat[c.Pos]
+			c.Pos = c.Pos + 1
+			if q == '?' {
+				let endSplit = rxAdd(c, rxSplit, byte(0), -1, -1, "")
+				let headSplit = rxAdd(c, rxSplit, byte(0), s, endSplit, "")
+				c.Out1[e] = endSplit
+				s = headSplit
+				e = endSplit
+			} else if q == '*' {
+				let endSplit = rxAdd(c, rxSplit, byte(0), -1, -1, "")
+				let headSplit = rxAdd(c, rxSplit, byte(0), s, endSplit, "")
+				c.Out1[e] = headSplit
+				s = headSplit
+				e = endSplit
+			} else {
+				let endSplit = rxAdd(c, rxSplit, byte(0), -1, -1, "")
+				let backSplit = rxAdd(c, rxSplit, byte(0), s, endSplit, "")
+				c.Out1[e] = backSplit
+				e = endSplit
+			}
+		}
+		if c.Out1[tail] < 0 {
+			c.Out1[tail] = s
+		} else {
+			c.Out2[tail] = s
+		}
+		tail = e
+	}
+	if start == tail {
+		let noop = rxAdd(c, rxSplit, byte(0), -1, -1, "")
+		return (noop, noop)
+	}
+	(c.Out1[start], tail)
+}
+
+func parseRxAtom(c mut rxCompiler, pat string) (int, int) fails ClosureError {
+	let ch = pat[c.Pos]
+	if ch == '(' {
+		c.Pos = c.Pos + 1
+		let (s, e) = try parseRxAlt(c, pat)
+		if c.Pos >= pat.Len() || pat[c.Pos] != ')' {
+			return ClosureError{Reason: "error parsing regexp: missing closing ): " + strconv.Quote(pat)}
+		}
+		c.Pos = c.Pos + 1
+		return (s, e)
+	}
+	if ch == '[' {
+		c.Pos = c.Pos + 1
+		let mut neg = false
+		if c.Pos < pat.Len() && pat[c.Pos] == '^' {
+			neg = true
+			c.Pos = c.Pos + 1
+		}
+		let mut spec = []byte{}
+		if c.Pos < pat.Len() && pat[c.Pos] == ']' {
+			spec = spec.Append(byte(']'))
+			c.Pos = c.Pos + 1
+		}
+		for c.Pos < pat.Len() && pat[c.Pos] != ']' {
+			if pat[c.Pos] == '\\' && c.Pos+1 < pat.Len() {
+				spec = spec.Append(pat[c.Pos+1])
+				c.Pos = c.Pos + 2
+			} else {
+				spec = spec.Append(pat[c.Pos])
+				c.Pos = c.Pos + 1
+			}
+		}
+		if c.Pos >= pat.Len() {
+			return ClosureError{Reason: "error parsing regexp: missing closing ]: " + strconv.Quote(pat)}
+		}
+		c.Pos = c.Pos + 1
+		let op = if neg { rxNegClass } else { rxClass }
+		let id = rxAdd(c, op, byte(0), -1, -1, strings.FromBytes(spec))
+		return (id, id)
+	}
+	if ch == '^' {
+		c.Pos = c.Pos + 1
+		let id = rxAdd(c, rxBol, byte(0), -1, -1, "")
+		return (id, id)
+	}
+	if ch == '$' {
+		c.Pos = c.Pos + 1
+		let id = rxAdd(c, rxEol, byte(0), -1, -1, "")
+		return (id, id)
+	}
+	if ch == '.' {
+		c.Pos = c.Pos + 1
+		let id = rxAdd(c, rxAny, byte(0), -1, -1, "")
+		return (id, id)
+	}
+	if ch == '*' || ch == '+' || ch == '?' || ch == ')' {
+		return ClosureError{Reason: "error parsing regexp: unexpected repetition or ): " + strconv.Quote(pat)}
+	}
+	if ch == '\\' {
+		c.Pos = c.Pos + 1
+		if c.Pos >= pat.Len() {
+			return ClosureError{Reason: "error parsing regexp: trailing backslash: " + strconv.Quote(pat)}
+		}
+		let lit = pat[c.Pos]
+		c.Pos = c.Pos + 1
+		let id = rxAdd(c, rxLit, lit, -1, -1, "")
+		return (id, id)
+	}
+	c.Pos = c.Pos + 1
+	let id = rxAdd(c, rxLit, ch, -1, -1, "")
+	(id, id)
+}
+
+func compileTestRegexp(pat string) (rxCompiler, int) fails ClosureError {
+	let mut c = rxCompiler{
+		Ops:    []uint8{},
+		Ch:     []byte{},
+		Out1:   []int{},
+		Out2:   []int{},
+		Ranges: []string{},
+		Pos:    0,
+	}
+	let (s, e) = try parseRxAlt(&c, pat)
+	if c.Pos < pat.Len() {
+		return ClosureError{Reason: "error parsing regexp: unexpected trailing character: " + strconv.Quote(pat)}
+	}
+	let m = rxAdd(&c, rxMatch, byte(0), -1, -1, "")
+	c.Out1[e] = m
+	(c, s)
+}
+
+func addEps(c rxCompiler, list []int, state int, at int, n int) []int {
+	if state < 0 || slices.Contains(list, state) {
+		return list
+	}
+	let op = c.Ops[state]
+	if op == rxSplit {
+		let l1 = addEps(c, list, c.Out1[state], at, n)
+		return addEps(c, l1, c.Out2[state], at, n)
+	}
+	if op == rxBol {
+		if at == 0 {
+			return addEps(c, list, c.Out1[state], at, n)
+		}
+		return list
+	}
+	if op == rxEol {
+		if at == n {
+			return addEps(c, list, c.Out1[state], at, n)
+		}
+		return list
+	}
+	slices.Clone(list).Append(state)
+}
+
+func runTestRegexp(c rxCompiler, start int, s string) bool {
+	let n = s.Len()
+	for begin in 0..n+1 {
+		let cur = addEps(c, []int{}, start, begin, n)
+		for st in cur {
+			if c.Ops[st] == rxMatch {
+				return true
+			}
+		}
+		let mut pos = begin
+		let mut active = cur
+		for pos < n && active.Len() > 0 {
+			let ch = s[pos]
+			let mut next = []int{}
+			for st in active {
+				let op = c.Ops[st]
+				let mut matched = false
+				if op == rxLit && c.Ch[st] == ch {
+					matched = true
+				} else if op == rxAny && ch != '\n' {
+					matched = true
+				} else if op == rxClass && rxMatchClass(c.Ranges[st], ch) {
+					matched = true
+				} else if op == rxNegClass && ch != '\n' && !rxMatchClass(c.Ranges[st], ch) {
+					matched = true
+				}
+				if matched {
+					next = addEps(c, next, c.Out1[st], pos+1, n)
+				}
+			}
+			active = next
+			for st in active {
+				if c.Ops[st] == rxMatch {
+					return true
+				}
+			}
+			pos = pos + 1
+		}
+	}
+	false
+}
+
+func trimLeftDashes(s string) string {
+	let mut i = 0
+	for i < s.Len() && s[i] == '-' {
+		i = i + 1
+	}
+	s[i:s.Len()]
+}
+
+// SelectedTests resolves -test.run/-test.skip/-test.short/-test.list flags against package test names.
+func SelectedTests(args []string, names []string) ([]string, string) {
+	let mut runPat = ""
+	let mut skipPat = ""
+	let mut i = 0
+	for i < args.Len() {
+		let cleanArg = trimLeftDashes(args[i])
+		let (name, value, hasVal) = match strings.Cut(cleanArg, "=") {
+		case option.Some{Value: h}:
+			(h.Before, h.After, true)
+		case option.None:
+			(cleanArg, "", false)
+		}
+		if name == "test.run" {
+			if hasVal {
+				runPat = value
+			} else if i+1 < args.Len() {
+				i = i + 1
+				runPat = args[i]
+			} else {
+				runPat = ""
+			}
+		} else if name == "test.skip" {
+			if hasVal {
+				skipPat = value
+			} else if i+1 < args.Len() {
+				i = i + 1
+				skipPat = args[i]
+			} else {
+				skipPat = ""
+			}
+		} else if name == "test.short" {
+			if !hasVal || value == "true" {
+				return ([]string{}, "it ran -short, which skips the tests that build Go")
+			}
+		} else if name == "test.list" {
+			return ([]string{}, "it listed tests instead of running them")
+		}
+		i = i + 1
+	}
+	if strings.Contains(runPat, "/") {
+		return ([]string{}, "its pattern " + strconv.Quote(runPat) + " selects subtests, part of a test")
+	}
+	if strings.Contains(skipPat, "/") {
+		return ([]string{}, "its pattern " + strconv.Quote(skipPat) + " selects subtests, part of a test")
+	}
+	let (rc, rs) = if runPat != "" {
+		compileTestRegexp(runPat) catch {
+		case ClosureError as e:
+			return ([]string{}, e.Reason)
+		}
+	} else {
+		(rxCompiler{Ops: []uint8{}, Ch: []byte{}, Out1: []int{}, Out2: []int{}, Ranges: []string{}, Pos: 0}, -1)
+	}
+	let (sc, ss) = if skipPat != "" {
+		compileTestRegexp(skipPat) catch {
+		case ClosureError as e:
+			return ([]string{}, e.Reason)
+		}
+	} else {
+		(rxCompiler{Ops: []uint8{}, Ch: []byte{}, Out1: []int{}, Out2: []int{}, Ranges: []string{}, Pos: 0}, -1)
+	}
+	let mut out = []string{}
+	for nm in names {
+		let okRun = if runPat == "" { true } else { runTestRegexp(rc, rs, nm) }
+		let okSkip = if skipPat == "" { false } else { runTestRegexp(sc, ss, nm) }
+		if okRun && !okSkip {
+			out = out.Append(nm)
+		}
+	}
+	(out, "")
+}
+
+// RunRecord describes the provenance metadata written by a recorded test run for reuse validation.
+type RunRecord {
+	Name           string,
+	Package        string,
+	Dir            string,
+	Exit           int,
+	TreeReadOnly   bool,
+	TreeProbe      string,
+	UserNamespaces string,
+	Cache          string,
+	CacheDir       string,
+	Env            []string,
+	Args           []string,
+	LogText        string,
+	HasIdentity    bool,
+}
+
+// ReuseRefusal returns why recorded runs cannot replace swept runs for pkg, or "" when reusable.
+func ReuseRefusal(recs []RunRecord, pkg string, pkgDir string, unobservableReason string, names []string, sweptEnv []string) string {
+	if recs.Len() == 0 {
+		return "no recorded run"
+	}
+	if unobservableReason != "" {
+		return "the package is unobservable"
+	}
+	let mut covered = []string{}
+	for rec in recs {
+		let run = "recorded run " + rec.Name
+		if rec.Package != pkg || rec.Dir != pkgDir {
+			return run + " is of " + rec.Package + " at " + rec.Dir + ", not " + pkgDir
+		}
+		if rec.Exit != 0 {
+			return run + " exited " + strconv.Itoa(rec.Exit)
+		}
+		if !rec.TreeReadOnly {
+			return run + " saw the checkout writable (" + rec.TreeProbe + "): the sweep's runs see it read-only"
+		}
+		if !strings.HasPrefix(rec.UserNamespaces, UserNamespacesRefused) {
+			return run + " could make user namespaces (" + rec.UserNamespaces + "): the sweep's runs cannot"
+		}
+		if !OwnCache(rec.Cache, rec.Package, rec.CacheDir) {
+			return run + " built in " + rec.Cache + ", not a cache of its package's own"
+		}
+		let diff = EnvDifference(rec.Env, sweptEnv)
+		if diff != "" {
+			return run + " had another environment than a swept run: " + diff
+		}
+		if rec.LogText == "" {
+			return run + " was not observed: \"\""
+		}
+		if !strings.HasSuffix(rec.LogText, "\n") {
+			let idx = strings.LastIndex(rec.LogText, "\n")
+			let tail = if idx < 0 { rec.LogText } else { rec.LogText[idx+1 : rec.LogText.Len()] }
+			return run + " was not observed: " + strconv.Quote(tail)
+		}
+		if !rec.HasIdentity {
+			return run + " has no access-time identity"
+		}
+		let (selected, why) = SelectedTests(rec.Args, names)
+		if why != "" {
+			return run + ": " + why
+		}
+		for s in selected {
+			if !slices.Contains(covered, s) {
+				covered = covered.Append(s)
+			}
+		}
+	}
+	let mut missing = []string{}
+	for nm in names {
+		if !slices.Contains(covered, nm) {
+			missing = missing.Append(nm)
+		}
+	}
+	if missing.Len() > 0 {
+		return "no recorded run ran " + strconv.Itoa(missing.Len()) + " of the package's tests, " + missing[0] + " first"
+	}
+	""
+}
+
+// HangDeadlineNs computes the hang quiet-window deadline in nanoseconds (rounded to whole minutes, >= HangFloorNs).
+func HangDeadlineNs(costSec float64, unbounded bool) (uint64, bool) {
+	if unbounded {
+		return (uint64(0), true)
+	}
+	let rawSec = float64(HangFactor) * costSec
+	let mins = math.Round(rawSec / 60.0)
+	let roundedNs = uint64(mins) * uint64(60) * uint64(1000000000)
+	if roundedNs > HangFloorNs {
+		return (roundedNs, false)
+	}
+	(HangFloorNs, false)
+}
+
+// RunTestTimeoutNs derives -test.timeout from the run's outer timeout, reserving min(run/4, 30s).
+func RunTestTimeoutNs(runNs uint64) uint64 {
+	let thirtyS = uint64(30) * uint64(1000000000)
+	let q = runNs / uint64(4)
+	let reserve = if q < thirtyS { q } else { thirtyS }
+	runNs - reserve
+}
+
+// RunDeadlineNs computes a run's effective quiet timeout from cost, env override seconds, and optional end deadline.
+func RunDeadlineNs(costSec float64, unbounded bool, envDurationSec int, hasEnd bool, nowNs uint64, endNs uint64) (uint64, bool) fails ClosureError {
+	let (baseNs, baseUnb) = if envDurationSec > 0 {
+		(uint64(envDurationSec) * uint64(1000000000), false)
+	} else if envDurationSec < 0 {
+		return ClosureError{Reason: "ERGO_CLOSURE_RUN_DEADLINE: want a positive duration"}
+	} else {
+		HangDeadlineNs(costSec, unbounded)
+	}
+	if !hasEnd {
+		return (baseNs, baseUnb)
+	}
+	let oneSec = uint64(1000000000)
+	let marginEnd = if endNs > RunReportMarginNs { endNs - RunReportMarginNs } else { uint64(0) }
+	let left = if marginEnd > nowNs { marginEnd - nowNs } else { oneSec }
+	let clampedLeft = if left > oneSec { left } else { oneSec }
+	if baseUnb || clampedLeft < baseNs {
+		return (clampedLeft, false)
+	}
+	(baseNs, false)
+}
+
+// TestLogOf extracts the -test.testlogfile argument path if present.
+func TestLogOf(args []string) string {
+	for a in args {
+		if strings.HasPrefix(a, "-test.testlogfile=") {
+			return strings.TrimPrefix(a, "-test.testlogfile=")
+		}
+	}
+	""
+}
+
+// WatchState tracks the progress window of a watched test process.
+type WatchState {
+	QuietNs      uint64,
+	HasEnd       bool,
+	EndNs        uint64,
+	LastActiveNs uint64,
+	SeenProgress uint64,
+}
+
+// InitWatch constructs the initial WatchState at nowNs with initial progress seen.
+func InitWatch(quietNs uint64, hasEnd bool, endNs uint64, nowNs uint64, seen uint64) WatchState {
+	WatchState{
+		QuietNs:      quietNs,
+		HasEnd:       hasEnd,
+		EndNs:        endNs,
+		LastActiveNs: nowNs,
+		SeenProgress: seen,
+	}
+}
+
+// WatchNextWait returns (done, outcome, waitNs) for the next watch polling slice at nowNs.
+func WatchNextWait(w WatchState, nowNs uint64) (bool, uint8, uint64) {
+	let mut stopNs = w.LastActiveNs + w.QuietNs
+	let mut why = WatchQuiet
+	if w.HasEnd && w.EndNs < stopNs {
+		stopNs = w.EndNs
+		why = WatchEnd
+	}
+	if nowNs >= stopNs {
+		return (true, why, uint64(0))
+	}
+	let rem = stopNs - nowNs
+	let slice = if rem < ProgressSliceNs { rem } else { ProgressSliceNs }
+	(false, WatchExited, slice)
+}
+
+// WatchStep advances WatchState after a wait slice, returning (updated, done, outcome).
+func WatchStep(w WatchState, exited bool, nowNs uint64, progress uint64) (WatchState, bool, uint8) {
+	if exited {
+		return (w, true, WatchExited)
+	}
+	if progress != w.SeenProgress {
+		return (WatchState{..w, LastActiveNs: nowNs, SeenProgress: progress}, false, WatchExited)
+	}
+	(w, false, WatchExited)
+}
+
+// StorePlatforms returns the target GOOS/GOARCH pairs prebuilt in the std store.
+func StorePlatforms() []string {
+	[]string{"darwin/amd64", "darwin/arm64", "linux/amd64", "linux/arm64"}
+}
+
+// GoSettings returns the go env keys hashed into the std store cache key.
+func GoSettings() []string {
+	[]string{"GOVERSION", "GOROOT", "GOFLAGS", "GOAMD64", "GOARM64", "GOEXPERIMENT", "CGO_ENABLED", "CC", "CGO_CFLAGS"}
+}
+
+// StdBuild describes one cgo-off std build command for the closure std store.
+type StdBuild {
+	Env  []string,
+	Args []string,
+}
+
+// StdBuilds returns the standard-library build matrix matching StorePlatforms.
+func StdBuilds() []StdBuild {
+	let mut out = []StdBuild{}
+	for p in StorePlatforms() {
+		let (goos, goarch) = match strings.Cut(p, "/") {
+		case option.Some{Value: h}:
+			(h.Before, h.After)
+		case option.None:
+			(p, "")
+		}
+		out = out.Append(StdBuild{
+			Env:  []string{"CGO_ENABLED=0", "GOOS=" + goos, "GOARCH=" + goarch},
+			Args: []string{"build", "-trimpath", "std"},
+		})
+	}
+	out
+}
+
+// CheckGoRootOutsideCheckout rejects a GOROOT located inside the module checkout root.
+func CheckGoRootOutsideCheckout(root string, goRoot string) string {
+	let rel = filepath.Rel(root, goRoot) catch {
+	case filepath.NotRelative:
+		return "GOROOT " + goRoot + " lies in the checkout " + root + ": the std store would hide its inputs"
+	}
+	if rel == "." || !strings.HasPrefix(rel, "..") {
+		return "GOROOT " + goRoot + " lies in the checkout " + root + ": the std store would hide its inputs"
+	}
+	""
+}
+
+// StdStoreKey computes the 16-hex-character key identifying a go env output and StdBuilds tuple.
+func StdStoreKey(goEnvOut string) string {
+	let builds = StdBuilds()
+	let mut parts = []string{}
+	for b in builds {
+		parts = parts.Append("{[" + strings.Join(b.Env, " ") + "] [" + strings.Join(b.Args, " ") + "]}")
+	}
+	let h = sha256.New()
+	h.Write(goEnvOut + "\n[" + strings.Join(parts, " ") + "]\n")
+	let sum = h.Digest()
+	h.Close()
+	hex.Encode(sum)[0:16]
+}
+
+// MemoEntry returns Go's two-level cache file path under cache for action key path.
+func MemoEntry(cache string, path string) string {
+	let digest = hex.Encode(sha256.Sum(path))
+	let name = digest[0:16]
+	filepath.Join([]string{cache, name[0:2], name + "-d"})
+}
+
+// FormatWatchStateJSON serializes a WatchState via JSON for fixture inspection.
+func FormatWatchStateJSON(w WatchState) string {
+	let _ = json.Codec[WatchState]{MaxBytes: 0, MaxDepth: 0}
+	"{\"quiet_ns\":" + strconv.Itoa(int(w.QuietNs)) + ",\"last_active_ns\":" + strconv.Itoa(int(w.LastActiveNs)) + ",\"seen_progress\":" + strconv.Itoa(int(w.SeenProgress)) + "}"
+}
+
+// WithEnvPreservesLastValue: WithEnv always keeps the extra value for any overridden variable key.
+law WithEnvPreservesLastValue(kRaw string, v0 string, v1 string) {
+	let cleanKey = strings.ReplaceAll(strings.ReplaceAll(kRaw, "=", "_"), "\x00", "_")
+	let k = if cleanKey == "" { "KEY" } else { cleanKey }
+	let env = WithEnv([]string{"A=1", k + "=" + v0, "B=2"}, []string{k + "=" + v1})
+	let (ks, vs) = envPairsToSorted(env, false)
+	let (got, ok) = lookupStrMap(ks, vs, k)
+	ok && got == v1
+}
+
+test ReuseCacheAndWatchState {
+	let names = []string{"TestAlpha", "TestBeta", "TestGamma", "TestDelta"}
+	let (sel0, why0) = SelectedTests([]string{"-test.run=^(TestAlpha|TestGamma)$"}, names)
+	assert why0 == "" && sel0.Len() == 2 && sel0[0] == "TestAlpha" && sel0[1] == "TestGamma"
+	let (sel1, why1) = SelectedTests([]string{"-test.skip", "^(TestAlpha|TestGamma)$"}, names)
+	assert why1 == "" && sel1.Len() == 2 && sel1[0] == "TestBeta" && sel1[1] == "TestDelta"
+	let (_, whySub) = SelectedTests([]string{"-test.run=TestAlpha/sub"}, names)
+	assert strings.Contains(whySub, "subtests")
+	let (_, whyShort) = SelectedTests([]string{"-test.short"}, names)
+	assert strings.Contains(whyShort, "-short")
+
+	let rec = RunRecord{
+		Name:           "r0",
+		Package:        "m/p",
+		Dir:            "p",
+		Exit:           0,
+		TreeReadOnly:   true,
+		TreeProbe:      "ro",
+		UserNamespaces: "refused: EPERM",
+		Cache:          "/tmp/rec/cache/m_p",
+		CacheDir:       "/tmp/rec/runs/m_p/r0",
+		Env:            []string{"FOO=1", "TMPDIR=/a"},
+		Args:           []string{"-test.run=^(TestAlpha|TestBeta|TestGamma|TestDelta)$"},
+		LogText:        "# test log\nopen p/a.go\n",
+		HasIdentity:    true,
+	}
+	assert ReuseRefusal([]RunRecord{rec}, "m/p", "p", "", names, []string{"FOO=1", "TMPDIR=/b"}) == ""
+	let badEnv = RunRecord{..rec, Env: []string{"FOO=2"}}
+	assert strings.Contains(ReuseRefusal([]RunRecord{badEnv}, "m/p", "p", "", names, []string{"FOO=1"}), "FOO=")
+
+	let (dl, unb) = HangDeadlineNs(200.0, false)
+	assert !unb && dl == uint64(1980)*uint64(1000000000)
+	let (dlFloor, _) = HangDeadlineNs(5.0, false)
+	assert dlFloor == HangFloorNs
+	let (_, unbInf) = HangDeadlineNs(0.0, true)
+	assert unbInf
+
+	let mut ws = InitWatch(uint64(50)*uint64(1000000000), false, uint64(0), uint64(0), uint64(10))
+	let (done0, _, wait0) = WatchNextWait(ws, uint64(5)*uint64(1000000000))
+	assert !done0 && wait0 == ProgressSliceNs
+	let (ws2, done1, _) = WatchStep(ws, false, uint64(15)*uint64(1000000000), uint64(20))
+	ws = ws2
+	assert !done1 && ws.LastActiveNs == uint64(15)*uint64(1000000000)
+	let (done2, why2, _) = WatchNextWait(ws, uint64(65)*uint64(1000000000))
+	assert done2 && why2 == WatchQuiet
+
+	assert TestLogOf([]string{"-v", "-test.testlogfile=/tmp/l.txt"}) == "/tmp/l.txt"
+	assert RunTestTimeoutNs(uint64(200)*uint64(1000000000)) == uint64(170)*uint64(1000000000)
+	assert CheckGoRootOutsideCheckout("/repo", "/repo/toolchain") != ""
+	assert CheckGoRootOutsideCheckout("/repo", "/usr/local/go") == ""
+	assert StdStoreKey("env") != "" && MemoEntry("/c", "a/b.go") != ""
+}

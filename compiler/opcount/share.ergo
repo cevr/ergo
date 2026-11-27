@@ -1,0 +1,311 @@
+import slices
+import strings
+
+// PartProgram identifies instructions inside the program, Ergo std, or Go std.
+let PartProgram = uint8(0)
+
+// PartErgo identifies instructions inside ergo.local/prototype/runtime/.
+let PartErgo = uint8(1)
+
+// PartGC identifies instructions inside Go's garbage collector.
+let PartGC = uint8(2)
+
+// PartAlloc identifies instructions inside Go's allocator.
+let PartAlloc = uint8(3)
+
+// PartBarrier identifies instructions inside Go's write barriers.
+let PartBarrier = uint8(4)
+
+// PartSched identifies instructions inside Go's scheduler and locking.
+let PartSched = uint8(5)
+
+// PartStack identifies instructions inside Go's stack growth and adjustment.
+let PartStack = uint8(6)
+
+// PartRuntimeOther identifies remaining Go runtime helper instructions.
+let PartRuntimeOther = uint8(7)
+
+// PartOutside identifies instructions outside binary functions or in child processes.
+let PartOutside = uint8(8)
+
+// NumParts is the number of Share part buckets.
+let NumParts = 9
+
+// PeriodVariable is the environment variable overriding the sampling period.
+let PeriodVariable = "OPCOUNT_SAMPLE_PERIOD"
+
+// PartsTolerance is the allowed fractional discrepancy between counting and sampling events.
+let PartsTolerance = 0.0001
+
+let ergoRuntimePrefix = "ergo.local/prototype/runtime/"
+
+// Parts returns every Share part identifier in canonical receipt order.
+func Parts() []uint8 {
+	[]uint8{PartProgram, PartErgo, PartGC, PartAlloc, PartBarrier, PartSched, PartStack, PartRuntimeOther, PartOutside}
+}
+
+// RuntimeParts returns the five Go runtime overhead parts summed into RuntimeShare.
+func RuntimeParts() []uint8 {
+	[]uint8{PartGC, PartAlloc, PartBarrier, PartSched, PartStack}
+}
+
+// PartCounter returns the bench.v1 receipt counter name for p.
+func PartCounter(p uint8) string {
+	let names = []string{"InstrProgram", "InstrErgo", "InstrGC", "InstrAlloc", "InstrBarrier", "InstrSched", "InstrStack", "InstrRuntimeOther", "InstrOutside"}
+	let idx = int(p)
+	if idx < 0 || idx >= names.Len() {
+		return "InstrOutside"
+	}
+	names[idx]
+}
+
+func runtimeFunc(name string) (string, bool) {
+	let prefixes = []string{"runtime.", "internal/runtime/", "runtime/internal/"}
+	for p in prefixes {
+		if strings.HasPrefix(name, p) {
+			return (strings.TrimPrefix(name, p), true)
+		}
+	}
+	("", false)
+}
+
+func hasAnySub(s string, subs []string) bool {
+	for sub in subs {
+		if strings.Contains(s, sub) {
+			return true
+		}
+	}
+	false
+}
+
+let barrierSubs = []string{"WriteBarrier", "wbBuf", "wbMove", "bulkBarrier", "wbZero"}
+
+let stackSubs = []string{"morestack", "newstack", "copystack", "shrinkstack", "stackalloc", "stackfree", "stackcache", "adjustpointer", "adjustframe", "adjustctxt", "adjustdefers", "adjustsudogs", "syncadjustsudogs", "lessstack"}
+
+let allocSubs = []string{"malloc", "nextFreeFast", "mcache", "mcentral", "mheap", "newobject", "newarray", "makeslice", "growslice", "makemap", "rawstring", "rawbyteslice", "rawruneslice", "heapSetType", "nextFreeIndex", "refill", "allocSpan", "profilealloc", "publicationBarrier", "(*mspan).init", "fixalloc", "persistentalloc", "deductAssistCredit"}
+
+let gcSubs = []string{"gc", "GC", "mark", "Mark", "sweep", "Sweep", "scan", "Scan", "grey", "scaveng", "Scaveng", "findObject", "spanOf", "markBits", "typePointers", "heapBits", "finalizer", "Finalizer", "wbuf", "spanSet", "Cleanup", "(*gcWork)"}
+
+let schedSubs = []string{"schedule", "findRunnable", "findrunnable", "execute", "gopark", "park_m", "goready", "ready", "runq", "wakep", "startm", "stopm", "mput", "mget", "pidle", "notesleep", "notewakeup", "notetsleep", "futex", "mcall", "gogo", "gosched", "Gosched", "goexit", "newproc", "gfget", "gfput", "casgstatus", "sysmon", "retake", "preempt", "netpoll", "checkTimers", "timers", "(*timer)", "lock2", "unlock2", "lockWithRank", "unlockWithRank", "entersyscall", "exitsyscall", "usleep", "osyield", "procyield", "handoffp", "injectglist", "resetspinning", "spinning", "acquirep", "releasep", "mstart", "minit", "semacquire", "semrelease", "(*p).", "(*m).", "Semacquire", "Semrelease", "asyncPreempt", "doSigPreempt", "sighandler", "sigtramp", "badsignal"}
+
+// Classify returns the Part bucket of a Go/Ergo binary symbol name.
+func Classify(name string) uint8 {
+	if strings.HasPrefix(name, ergoRuntimePrefix) {
+		return PartErgo
+	}
+	let (fn, ok) = runtimeFunc(name)
+	if !ok {
+		return PartProgram
+	}
+	if hasAnySub(fn, barrierSubs) {
+		return PartBarrier
+	}
+	if hasAnySub(fn, stackSubs) {
+		return PartStack
+	}
+	if hasAnySub(fn, allocSubs) {
+		return PartAlloc
+	}
+	if hasAnySub(fn, gcSubs) {
+		return PartGC
+	}
+	if hasAnySub(fn, schedSubs) {
+		return PartSched
+	}
+	PartRuntimeOther
+}
+
+// SymbolTable holds a binary's function ranges sorted by entry address in SoA columns.
+type SymbolTable {
+	Starts []uint64,
+	Ends   []uint64,
+	Parts  []uint8,
+}
+
+// NewSymbolTable builds a SymbolTable sorted by entry address from parallel function spans and symbol names.
+func NewSymbolTable(starts []uint64, ends []uint64, names []string) SymbolTable {
+	let n = starts.Len()
+	let mut order = []int{}
+	for i in 0..n {
+		order = order.Append(i)
+	}
+	order = slices.SortStableFunc(order, func(a int, b int) int {
+		if starts[a] < starts[b] {
+			-1
+		} else if starts[a] > starts[b] {
+			1
+		} else {
+			0
+		}
+	})
+	let mut outS = []uint64{}
+	let mut outE = []uint64{}
+	let mut outP = []uint8{}
+	for idx in order {
+		outS = outS.Append(starts[idx])
+		outE = outE.Append(ends[idx])
+		outP = outP.Append(Classify(names[idx]))
+	}
+	SymbolTable{Starts: outS, Ends: outE, Parts: outP}
+}
+
+// SymbolPart returns the Part bucket covering instruction address ip, or PartOutside if none.
+func SymbolPart(syms SymbolTable, ip uint64) uint8 {
+	let n = syms.Starts.Len()
+	if n == 0 {
+		return PartOutside
+	}
+	let mut lo = 0
+	let mut hi = n
+	for lo < hi {
+		let mid = lo + (hi-lo)/2
+		if syms.Starts[mid] <= ip {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	let idx = lo - 1
+	if idx < 0 || ip >= syms.Ends[idx] {
+		return PartOutside
+	}
+	syms.Parts[idx]
+}
+
+// Shares holds one run's sampled instruction counts per Part and total sampling-event count.
+type Shares {
+	Samples []uint64,
+	Counted uint64,
+	Refused string,
+	Why     string,
+}
+
+// EmptyShares returns zeroed Shares with all NumParts buckets allocated.
+func EmptyShares() Shares {
+	let mut s = []uint64{}
+	for _ in 0..NumParts {
+		s = s.Append(uint64(0))
+	}
+	Shares{Samples: s, Counted: uint64(0), Refused: "", Why: ""}
+}
+
+// SharesTotal returns the sum of sampled instructions across all parts.
+func SharesTotal(sh Shares) uint64 {
+	let mut total = uint64(0)
+	for v in sh.Samples {
+		total = total + v
+	}
+	total
+}
+
+// SharesInstructions returns the estimated instructions attributable to part p.
+func SharesInstructions(sh Shares, p uint8) float64 {
+	let n = SharesTotal(sh)
+	if n == uint64(0) {
+		return 0.0
+	}
+	let idx = int(p)
+	if idx < 0 || idx >= sh.Samples.Len() {
+		return 0.0
+	}
+	(float64(sh.Samples[idx]) / float64(n)) * float64(sh.Counted)
+}
+
+// CheckShares validates sampling event consistency against r, returning updated Shares with Refused set if invalid.
+func CheckShares(sh Shares, r Run) Shares {
+	if sh.Refused != "" {
+		return sh
+	}
+	let (id, why) = RunRefusal(r)
+	if id != "" {
+		return Shares{..sh, Refused: id, Why: why}
+	}
+	let fi = float64(r.Instructions)
+	let fc = float64(sh.Counted)
+	let d = fc - fi
+	if d > PartsTolerance*fi || -d > PartsTolerance*fi {
+		return Shares{
+			..sh,
+			Refused: PartsShort,
+			Why:     "the sampling events counted " + formatUint64(sh.Counted) + " of the run's " + formatUint64(r.Instructions) + " instructions: the parts are not of the whole run",
+		}
+	}
+	if SharesTotal(sh) == uint64(0) {
+		return Shares{
+			..sh,
+			Refused: PartsShort,
+			Why:     "no sample: the run is shorter than one sampling period",
+		}
+	}
+	sh
+}
+
+// ClassifyRuntimePrioritizesBarrierAndAllocOverGC: runtime barrier and alloc symbols never misclassify as GC.
+law ClassifyRuntimePrioritizesBarrierAndAllocOverGC() {
+	let wb = Classify("runtime.gcWriteBarrier") == PartBarrier
+	let mal = Classify("runtime.mallocgc") == PartAlloc
+	let gc = Classify("runtime.gcDrain") == PartGC
+	let st = Classify("runtime.morestack") == PartStack
+	let sc = Classify("runtime.schedule") == PartSched
+	let ot = Classify("runtime.memmove") == PartRuntimeOther
+	let lib = Classify("runtime/metrics.Read") == PartProgram
+	let ergo = Classify("ergo.local/prototype/runtime/v1.LineageAppend") == PartErgo
+	wb && mal && gc && st && sc && ot && lib && ergo
+}
+
+// PartsSumToCounted: across non-empty samples, SharesInstructions sums to Counted within float tolerance.
+law PartsSumToCounted(counts []uint8, extra uint64) {
+	let mut sh = EmptyShares()
+	for i in 0..NumParts {
+		let v = if i < counts.Len() { uint64(counts[i]) } else { uint64(0) }
+		sh.Samples[i] = v
+	}
+	if SharesTotal(sh) == uint64(0) {
+		sh.Samples[0] = uint64(1)
+	}
+	sh.Counted = uint64(1000000) + extra
+	let mut sum = 0.0
+	for p in Parts() {
+		sum = sum + SharesInstructions(sh, p)
+	}
+	let fc = float64(sh.Counted)
+	let diff = if sum > fc { sum - fc } else { fc - sum }
+	diff <= 0.001*fc+1.0
+}
+
+test ErgoRuntimeAndShortParts {
+	let ergoSyms = []string{
+		"ergo.local/prototype/runtime/v1.LineageAppend[go.shape.struct { Text string; Mine bool }]",
+		"ergo.local/prototype/runtime/v1.(*Lineage).take",
+		"ergo.local/prototype/runtime/rt.(*Cause).Add",
+	}
+	for s in ergoSyms {
+		assert Classify(s) == PartErgo
+	}
+	let run = Run{
+		Instructions: uint64(1000000),
+		Uncounted:    "",
+		Why:          "",
+		Incomplete:   "",
+		UserCPUNs:    uint64(0),
+		SysCPUNs:     uint64(0),
+		MaxRSSKiB:    uint64(0),
+		ExitOK:       true,
+	}
+	let countedCases = []uint64{uint64(1000000), uint64(990000), uint64(1010000)}
+	let wants = []string{"", PartsShort, PartsShort}
+	for i in 0..countedCases.Len() {
+		let mut s = EmptyShares()
+		s.Counted = countedCases[i]
+		s.Samples[int(PartProgram)] = uint64(10)
+		let checked = CheckShares(s, run)
+		assert checked.Refused == wants[i]
+	}
+
+	let syms = NewSymbolTable([]uint64{uint64(200), uint64(100)}, []uint64{uint64(260), uint64(150)}, []string{"runtime.mallocgc", "main.work"})
+	assert SymbolPart(syms, uint64(99)) == PartOutside
+	assert SymbolPart(syms, uint64(100)) == PartProgram
+	assert SymbolPart(syms, uint64(150)) == PartOutside
+	assert SymbolPart(syms, uint64(200)) == PartAlloc
+	assert SymbolPart(syms, uint64(260)) == PartOutside
+}

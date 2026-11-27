@@ -1,0 +1,45 @@
+{
+  "about": "compiler/genmark marker parsing, canonical file-tree hashing, and memory/host tree verification.",
+  "mutants": [
+    {
+      "name": "selfhost-genmark-held-ignores-digest",
+      "origin": "wf10 SELFHOST-CLOSURE-OPCOUNT-TSPROJ",
+      "file": "compiler/genmark/genmark.ergo",
+      "decl": "Held",
+      "from": "\tDigest(files) == m.Digest\n",
+      "to": "\ttrue || Digest(files) == m.Digest\n",
+      "rule": "Held must reject folders whose marker digest does not match the current file tree.",
+      "killers": ["compiler/genmark:MarkerHoldsOnlyItsFolder"]
+    },
+    {
+      "name": "selfhost-genmark-digest-skips-content",
+      "origin": "wf10 SELFHOST-CLOSURE-OPCOUNT-TSPROJ",
+      "file": "compiler/genmark/genmark.ergo",
+      "decl": "Digest",
+      "from": "\t\th.Write(content)\n",
+      "to": "\t\tlet _ = content\n",
+      "rule": "Digest must hash file contents so edits to file bytes invalidate the marker.",
+      "killers": ["compiler/genmark:MarkerHoldsOnlyItsFolder"]
+    },
+    {
+      "name": "selfhost-genmark-digest-includes-marker",
+      "origin": "wf10 SELFHOST-CLOSURE-OPCOUNT-TSPROJ",
+      "file": "compiler/genmark/genmark.ergo",
+      "decl": "Digest",
+      "from": "\t\tif name == Name {\n\t\t\tcontinue\n\t\t}\n",
+      "to": "\t\tif false && name == Name {\n\t\t\tcontinue\n\t\t}\n",
+      "rule": "Digest must exclude ergo.gen itself so With and Stamp are idempotent across marker content.",
+      "killers": ["compiler/genmark:law:DigestExcludesMarker"]
+    },
+    {
+      "name": "selfhost-genmark-parse-accepts-bad-subject",
+      "origin": "wf10 SELFHOST-CLOSURE-OPCOUNT-TSPROJ",
+      "file": "compiler/genmark/genmark.ergo",
+      "decl": "Parse",
+      "from": "\t\t\tlet (_, _, ok) = SplitSubject(value)\n\t\t\tif !ok {\n",
+      "to": "\t\t\tlet (_, _, ok) = SplitSubject(value)\n\t\t\tif false && !ok {\n",
+      "rule": "Parse must reject subject lines that are not formatted as PATH.NAME.",
+      "killers": ["compiler/genmark:ParseEdgeCasesAndEmptySubjects"]
+    }
+  ]
+}

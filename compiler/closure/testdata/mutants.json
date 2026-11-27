@@ -1,0 +1,85 @@
+{
+  "about": "compiler/closure allowance closure classification, symlink resolution with identity verification, mount table validation, LPT run splitting, and reuse/watch/cache logic.",
+  "mutants": [
+    {
+      "name": "selfhost-closure-raced-covered-by-declared",
+      "origin": "wf10 SELFHOST-CLOSURE-OPCOUNT-TSPROJ",
+      "file": "compiler/closure/allowance.ergo",
+      "decl": "entryInside",
+      "from": "\tif strings.HasPrefix(op, OpRaced) {\n\t\treturn (false, \"\")\n\t}\n",
+      "to": "\tif false && strings.HasPrefix(op, OpRaced) {\n\t\treturn (false, \"\")\n\t}\n",
+      "rule": "entryInside must never permit raced entries to be covered by declared file allowances.",
+      "killers": ["compiler/closure:ClosureClassifiesInputs"]
+    },
+    {
+      "name": "selfhost-closure-listing-allows-open",
+      "origin": "wf10 SELFHOST-CLOSURE-OPCOUNT-TSPROJ",
+      "file": "compiler/closure/allowance.ergo",
+      "decl": "Covers",
+      "from": "\tif grant == GrantListing {\n\t\tif op != OpList && op != OpStat {\n\t\t\treturn false\n\t\t}\n",
+      "to": "\tif grant == GrantListing {\n\t\tif false && op != OpList && op != OpStat {\n\t\t\treturn false\n\t\t}\n",
+      "rule": "GrantListing permits directory stats and listings, never file opens.",
+      "killers": ["compiler/closure:ClosureClassifiesInputs"]
+    },
+    {
+      "name": "selfhost-closure-resolve-walk-leaves-checkout",
+      "origin": "wf10 SELFHOST-CLOSURE-OPCOUNT-TSPROJ",
+      "file": "compiler/closure/resolve.ergo",
+      "decl": "WalkWithStore",
+      "from": "\t\t} else if lastIn != \"\" && !slices.Contains(anc, next) {\n\t\t\treturn (leave(), missing)\n\t\t}\n",
+      "to": "\t\t} else if false && lastIn != \"\" && !slices.Contains(anc, next) {\n\t\t\treturn (leave(), missing)\n\t\t}\n",
+      "rule": "WalkWithStore must mark paths that exit the checkout into non-ancestor outside trees as unresolved.",
+      "killers": ["compiler/closure:WalkSymlinksAndReadLogIdentity"]
+    },
+    {
+      "name": "selfhost-closure-resolve-identity-ignores-changed",
+      "origin": "wf10 SELFHOST-CLOSURE-OPCOUNT-TSPROJ",
+      "file": "compiler/closure/resolve.ergo",
+      "decl": "ReadLog",
+      "from": "\t\t} else if changed {\n\t\t\tmarkEntries(&entries, OpChanged, atEntries)\n\t\t} else {\n",
+      "to": "\t\t} else if false && changed {\n\t\t\tmarkEntries(&entries, OpChanged, atEntries)\n\t\t} else {\n",
+      "rule": "ReadLog must prefix entries with OpChanged when an object identity differs after the run.",
+      "killers": ["compiler/closure:WalkSymlinksAndReadLogIdentity"]
+    },
+    {
+      "name": "selfhost-closure-mounts-allows-checkout-alias",
+      "origin": "wf10 SELFHOST-CLOSURE-OPCOUNT-TSPROJ",
+      "file": "compiler/closure/mounts.ergo",
+      "decl": "CheckMounts",
+      "from": "\t\tif mounts.Devs[i] == holderDev && (belowPath(mounts.Roots[i], inner) || belowPath(inner, mounts.Roots[i])) {\n",
+      "to": "\t\tif false && mounts.Devs[i] == holderDev && (belowPath(mounts.Roots[i], inner) || belowPath(inner, mounts.Roots[i])) {\n",
+      "rule": "CheckMounts must reject bind aliases showing the checkout directory elsewhere in the mount namespace.",
+      "killers": ["compiler/closure:CheckMountsRejectsViolations"]
+    },
+    {
+      "name": "selfhost-closure-split-plan-skips-budget-growth",
+      "origin": "wf10 SELFHOST-CLOSURE-OPCOUNT-TSPROJ",
+      "file": "compiler/closure/split.ergo",
+      "decl": "PlanRuns",
+      "from": "\tfor n < names.Len() && !Fits(groups, loads, budget) {\n",
+      "to": "\tfor false && n < names.Len() && !Fits(groups, loads, budget) {\n",
+      "rule": "PlanRuns must increment the run count until every multi-test group fits within budget.",
+      "killers": ["compiler/closure:SplitPlanAndFailureLines"]
+    },
+    {
+      "name": "selfhost-closure-reuse-ignores-env-diff",
+      "origin": "wf10 SELFHOST-CLOSURE-OPCOUNT-TSPROJ",
+      "file": "compiler/closure/reuse_cache.ergo",
+      "decl": "ReuseRefusal",
+      "from": "\t\tif diff != \"\" {\n\t\t\treturn run + \" had another environment than a swept run: \" + diff\n\t\t}\n",
+      "to": "\t\tif false && diff != \"\" {\n\t\t\treturn run + \" had another environment than a swept run: \" + diff\n\t\t}\n",
+      "rule": "ReuseRefusal must reject recorded runs whose non-scratch environment differs from the swept environment.",
+      "killers": ["compiler/closure:ReuseCacheAndWatchState"]
+    },
+    {
+      "name": "selfhost-closure-watch-ignores-quiet-timeout",
+      "origin": "wf10 SELFHOST-CLOSURE-OPCOUNT-TSPROJ",
+      "file": "compiler/closure/reuse_cache.ergo",
+      "decl": "WatchNextWait",
+      "from": "\tif nowNs >= stopNs {\n\t\treturn (true, why, uint64(0))\n\t}\n",
+      "to": "\tif false && nowNs >= stopNs {\n\t\treturn (true, why, uint64(0))\n\t}\n",
+      "rule": "WatchNextWait must signal WatchQuiet or WatchEnd once nowNs reaches stopNs.",
+      "killers": ["compiler/closure:ReuseCacheAndWatchState"]
+    }
+  ]
+}

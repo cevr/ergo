@@ -1,0 +1,1403 @@
+import compiler/check/store
+import compiler/check/types
+import compiler/gen
+import compiler/syntax
+import dense
+import fs
+import json
+import option
+import slices
+import strconv
+import strings
+import utf8
+
+// Options configures TypeScript/JavaScript projection and position span units.
+type Options {
+	JavaScript bool,
+	Encoding   string,
+}
+
+// Diagnostic represents one TypeScript mapper diagnostic anchored in source code units.
+type Diagnostic {
+	Message string,
+	Start   int,
+	Length  int,
+	Code    int,
+}
+
+// Output represents a TypeScript 7.1 MappedOutput payload with mappings and diagnostics.
+type Output {
+	Text        string,
+	Extension   string,
+	Mappings    [][]int,
+	Diagnostics []Diagnostic,
+}
+
+// ProjectionError reports a contract, HTTP table, or unsupported wire schema failure.
+type ProjectionError { Reason string }
+
+// ContractParam describes one RPC operation payload field.
+type ContractParam {
+	Name   string,
+	TypeID uint32,
+}
+
+// ContractOp describes one RPC operation on an exported operation contract.
+type ContractOp {
+	Name      string,
+	Params    []ContractParam,
+	HasResult bool,
+	Result    uint32,
+	Fails     []uint32,
+}
+
+// ContractSpec describes a checked exported operation interface in the root package.
+type ContractSpec {
+	Name  string,
+	Pos   int,
+	Local bool,
+	Doc   string,
+	Ops   []ContractOp,
+}
+
+// Public reports whether name begins with an uppercase Unicode letter.
+func Public(s string) bool {
+	if s == "" {
+		return false
+	}
+	let d = utf8.DecodeRuneInString(s)
+	utf8.IsUpper(d.Rune)
+}
+
+// Units counts s length in UTF-8 bytes or UTF-16 code units.
+func Units(s string, enc string) int {
+	if enc != "utf-16" {
+		return s.Len()
+	}
+	let mut n = 0
+	let mut i = 0
+	for i < s.Len() {
+		let d = utf8.DecodeRuneInString(s[i:s.Len()])
+		let step = if d.Size > 0 { d.Size } else { 1 }
+		if d.Rune > 65535 {
+			n = n + 2
+		} else {
+			n = n + 1
+		}
+		i = i + step
+	}
+	n
+}
+
+func nodeTextIn(p syntax.Parsed, id dense.ID[syntax.Node]) string {
+	let src = syntax.SourceOf(p)
+	let st = syntax.NodePos(p, id)
+	let en = syntax.NodeEnd(p, id)
+	if st < 0 || en < st || en > src.Len() {
+		return ""
+	}
+	src[st:en]
+}
+
+func resolveTypeOwner(lp gen.LoadedProgram, ui int, s store.Store, t dense.ID[store.TKey]) (int, string, []dense.ID[store.TKey], bool) {
+	let k = store.KindOfType(s, t)
+	if k == store.KNamed {
+		let nm = store.TypeNameText(s, store.ArgOf(s, t))
+		return (ui, nm, []dense.ID[store.TKey]{}, true)
+	}
+	if k == store.KForeign {
+		let u = lp.Deps[ui]
+		let fi = store.ArgOf(s, t)
+		if fi >= 0 && fi < u.K.Foreign.Len() {
+			let f = u.K.Foreign[fi]
+			let mut targetUi = -1
+			for i, up in lp.UnitPaths {
+				if up == f.Path {
+					targetUi = i
+					break
+				}
+			}
+			if targetUi >= 0 {
+				return (targetUi, f.Name, []dense.ID[store.TKey]{}, true)
+			}
+		}
+		return (-1, "", []dense.ID[store.TKey]{}, false)
+	}
+	if k == store.KInstance {
+		let u = lp.Deps[ui]
+		let o = store.OriginOfType(s, t)
+		let ops = store.OperandsOf(s, t)
+		if int(o.Import) == store.ForeignBit {
+			let fi = int(o.Decl)
+			if fi >= 0 && fi < u.K.Foreign.Len() {
+				let f = u.K.Foreign[fi]
+				let mut targetUi = -1
+				for i, up in lp.UnitPaths {
+					if up == f.Path {
+						targetUi = i
+						break
+					}
+				}
+				if targetUi >= 0 {
+					return (targetUi, f.Name, ops, true)
+				}
+			}
+			return (-1, "", []dense.ID[store.TKey]{}, false)
+		}
+		if o.Import == uint32(0) {
+			return (ui, store.DeclText(s, int(o.Decl)), ops, true)
+		}
+		let impIdx = int(o.Import) - 1
+		if impIdx >= 0 && impIdx < u.K.Ifaces.Len() {
+			let impPath = u.K.Ifaces[impIdx].Path
+			let mut targetUi = -1
+			for i, up in lp.UnitPaths {
+				if up == impPath {
+					targetUi = i
+					break
+				}
+			}
+			if targetUi >= 0 && int(o.Decl) < u.K.Ifaces[impIdx].Decls.Len() {
+				return (targetUi, u.K.Ifaces[impIdx].Decls[int(o.Decl)].Name, ops, true)
+			}
+		}
+	}
+	(-1, "", []dense.ID[store.TKey]{}, false)
+}
+
+type localPosIndex {
+	TypeKeys  []string,
+	TypePos   []int,
+	TypeDocs  []string,
+	FieldKeys []string,
+	FieldPos  []int,
+	VarNames  []string,
+	VarPos    []int,
+}
+
+func formatDocText(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	let mut b = strings.NewBuilder()
+	b.WriteString("/**\n")
+	for l in strings.Split(raw, "\n") {
+		let body = strings.ReplaceAll(strings.TrimPrefix(l, "//"), "*/", "* /")
+		b.WriteString(" * " + body + "\n")
+	}
+	b.WriteString(" */\n")
+	strings.String(b)
+}
+
+func docFromGroup(p syntax.Parsed, docIdx int) string {
+	if docIdx < 0 {
+		return ""
+	}
+	let raw = syntax.SourceOf(p)[syntax.GroupPos(p, docIdx):syntax.GroupEnd(p, docIdx)]
+	formatDocText(raw)
+}
+
+func buildLocalPosIndex(lp gen.LoadedProgram, rootUi int, targetFileIdx int) localPosIndex {
+	let mut out = localPosIndex{
+		TypeKeys:  []string{},
+		TypePos:   []int{},
+		TypeDocs:  []string{},
+		FieldKeys: []string{},
+		FieldPos:  []int{},
+		VarNames:  []string{},
+		VarPos:    []int{},
+	}
+	let root = lp.Deps[rootUi]
+	for fi in 0..root.K.Parsed.Len() {
+		let p = root.K.Parsed[fi]
+		if p.Failed {
+			continue
+		}
+		let fRoot = syntax.Root(p.Tree)
+		if syntax.KindOf(p.Tree, fRoot) != syntax.KFile {
+			continue
+		}
+		let isTarget = fi == targetFileIdx
+		let decls = syntax.FileOf(p.Tree, fRoot).Decls
+		for di in 0..syntax.Len(decls) {
+			let d = syntax.Item(p.Tree, decls, di)
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.TypeDecl as td:
+				let tName = types.NameText(p, td.Name)
+				let tKey = lp.PkgPath + "::" + tName
+				if isTarget {
+					out.TypeKeys = out.TypeKeys.Append(tKey)
+					out.TypePos = out.TypePos.Append(syntax.NodePos(p, td.Name))
+					out.TypeDocs = out.TypeDocs.Append(docFromGroup(p, td.Doc))
+				}
+				match dense.Unpack(td.Spec) {
+				case option.Some{Value: sp}:
+					match syntax.ViewOf(p.Tree, sp) {
+					case syntax.StructType as st:
+						if isTarget && syntax.KindOf(p.Tree, st.Fields) == syntax.KFieldList {
+							let fl = syntax.FieldListOf(p.Tree, st.Fields).List
+							for fidx in 0..syntax.Len(fl) {
+								let fn = syntax.Item(p.Tree, fl, fidx)
+								if syntax.KindOf(p.Tree, fn) != syntax.KField {
+									continue
+								}
+								let fd = syntax.FieldOf(p.Tree, fn)
+								for nj in 0..syntax.Len(fd.Names) {
+									let nNode = syntax.Item(p.Tree, fd.Names, nj)
+									let fName = types.NameText(p, nNode)
+									out.FieldKeys = out.FieldKeys.Append(tKey + "." + fName)
+									out.FieldPos = out.FieldPos.Append(syntax.NodePos(p, nNode))
+								}
+							}
+						}
+					case _:
+					}
+				case option.None:
+				}
+			case syntax.VarDecl as vd:
+				if isTarget {
+					let vs = syntax.VarSpecOf(p.Tree, vd.Spec)
+					for nj in 0..syntax.Len(vs.Names) {
+						let nNode = syntax.Item(p.Tree, vs.Names, nj)
+						out.VarNames = out.VarNames.Append(types.NameText(p, nNode))
+						out.VarPos = out.VarPos.Append(syntax.NodePos(p, nNode))
+					}
+				}
+			case _:
+			}
+		}
+	}
+	out
+}
+
+func lookupTypePos(lpi localPosIndex, pkgPath string, typeName string) (int, bool, string) {
+	let key = pkgPath + "::" + typeName
+	for i in 0..lpi.TypeKeys.Len() {
+		if lpi.TypeKeys[i] == key {
+			return (lpi.TypePos[i], true, lpi.TypeDocs[i])
+		}
+	}
+	(-1, false, "")
+}
+
+func lookupFieldPos(lpi localPosIndex, pkgPath string, typeName string, fieldName string) (int, bool) {
+	let key = pkgPath + "::" + typeName + "." + fieldName
+	for i in 0..lpi.FieldKeys.Len() {
+		if lpi.FieldKeys[i] == key {
+			return (lpi.FieldPos[i], true)
+		}
+	}
+	(-1, false)
+}
+
+func isProviderMap(tp gen.TypePool, tid uint32) bool {
+	tp.PkgPath[tid] == "prelude" && tp.TypeName[tid] == "hashTable" && tp.ArgLen[tid] == uint32(3)
+}
+
+func payloadOfType(tp gen.TypePool, ft gen.FieldTable, tid uint32) uint32 {
+	if tp.Kind[tid] != gen.TypeUnion {
+		return gen.NoIndex()
+	}
+	let st = int(tp.VariantStart[tid])
+	let en = st + int(tp.VariantLen[tid])
+	for i in st..en {
+		let vid = tp.VariantItems[i]
+		if tp.Kind[vid] == gen.TypeStruct && tp.FieldLen[vid] == uint32(1) {
+			return ft.TypeID[int(tp.FieldStart[vid])]
+		}
+	}
+	gen.NoIndex()
+}
+
+func formPayload(tp gen.TypePool, ft gen.FieldTable, tid uint32, form uint8) uint32 {
+	if tp.WireForm[tid] != form {
+		return gen.NoIndex()
+	}
+	payloadOfType(tp, ft, tid)
+}
+
+func checkTSWireKeys(tp gen.TypePool, ft gen.FieldTable, tid uint32, tagged bool, visited mut []bool) fails ProjectionError {
+	let idx = int(tid)
+	if idx < 0 || idx >= (*visited).Len() || (*visited)[idx] {
+		return
+	}
+	let k = tp.Kind[idx]
+	if k == gen.TypeStruct && !tp.IsByName[idx] {
+		let st = int(tp.FieldStart[idx])
+		let ln = int(tp.FieldLen[idx])
+		let mut seenKeys = []string{}
+		let mut seenFields = []string{}
+		for i in st..(st + ln) {
+			let fk = ft.WireKey[i]
+			let fn = ft.Name[i]
+			if tagged && fk == "_tag" {
+				return ProjectionError{Reason: tp.PrintText[idx] + " has the field " + fn + " with the wire key \"_tag\", reserved for a union tag"}
+			}
+			for j in 0..seenKeys.Len() {
+				if seenKeys[j] == fk {
+					return ProjectionError{Reason: tp.PrintText[idx] + " has the fields " + seenFields[j] + " and " + fn + ", which share the wire key " + strconv.Quote(fk) + "; rename one"}
+				}
+			}
+			seenKeys = seenKeys.Append(fk)
+			seenFields = seenFields.Append(fn)
+		}
+	}
+	(*visited)[idx] = true
+	if tp.IsByName[idx] && tp.ByNameBase[idx] != gen.NoIndex() {
+		try checkTSWireKeys(tp, ft, tp.ByNameBase[idx], false, visited)
+		return
+	}
+	if k == gen.TypeStruct {
+		let st = int(tp.FieldStart[idx])
+		let ln = int(tp.FieldLen[idx])
+		for i in st..(st + ln) {
+			try checkTSWireKeys(tp, ft, ft.TypeID[i], false, visited)
+		}
+	} else if k == gen.TypeUnion {
+		let vs = int(tp.VariantStart[idx])
+		let vl = int(tp.VariantLen[idx])
+		for i in vs..(vs + vl) {
+			try checkTSWireKeys(tp, ft, tp.VariantItems[i], true, visited)
+		}
+	} else if k == gen.TypeSlice || k == gen.TypeArray {
+		try checkTSWireKeys(tp, ft, tp.ElemType[idx], false, visited)
+	} else if k == gen.TypeMap {
+		try checkTSWireKeys(tp, ft, tp.KeyType[idx], false, visited)
+		try checkTSWireKeys(tp, ft, tp.ElemType[idx], false, visited)
+	} else if k == gen.TypeTuple {
+		let st = int(tp.FieldStart[idx])
+		let ln = int(tp.FieldLen[idx])
+		for i in st..(st + ln) {
+			try checkTSWireKeys(tp, ft, ft.TypeID[i], false, visited)
+		}
+	}
+}
+
+func isWireTypeCheck(tp gen.TypePool, ft gen.FieldTable, tid uint32, seen mut []bool) bool {
+	if tid == gen.NoIndex() || tid >= uint32(tp.Count) {
+		return false
+	}
+	if isProviderMap(tp, tid) {
+		return false
+	}
+	if tp.IsByName[tid] && tp.ByNameBase[tid] != gen.NoIndex() {
+		return isWireTypeCheck(tp, ft, tp.ByNameBase[tid], seen)
+	}
+	let idx = int(tid)
+	if (*seen)[idx] {
+		return true
+	}
+	(*seen)[idx] = true
+	let k = tp.Kind[idx]
+	if k == gen.TypeBasic {
+		let bn = types.BasicName(int(tp.BasicOrd[idx]))
+		return bn != "invalid type" && bn != "uintptr" && bn != "complex64" && bn != "complex128" && bn != "duration"
+	}
+	if k == gen.TypeStruct {
+		if tp.UnexportedField[idx] {
+			return false
+		}
+		let st = int(tp.FieldStart[idx])
+		let ln = int(tp.FieldLen[idx])
+		let mut ks = []string{}
+		for i in st..(st + ln) {
+			if !ft.Exported[i] {
+				return false
+			}
+			let wk = ft.WireKey[i]
+			if slices.Contains(ks, wk) {
+				return false
+			}
+			ks = ks.Append(wk)
+		}
+		for i in st..(st + ln) {
+			if !isWireTypeCheck(tp, ft, ft.TypeID[i], seen) {
+				return false
+			}
+		}
+		return true
+	}
+	if k == gen.TypeUnion {
+		let st = int(tp.VariantStart[idx])
+		let ln = int(tp.VariantLen[idx])
+		for i in st..(st + vlLen(ln)) {
+			let vid = tp.VariantItems[i]
+			if tp.Kind[vid] == gen.TypeStruct {
+				let vst = int(tp.FieldStart[vid])
+				let vln = int(tp.FieldLen[vid])
+				let mut ks = []string{}
+				for vi in vst..(vst + vln) {
+					let wk = ft.WireKey[vi]
+					if wk == "_tag" || slices.Contains(ks, wk) {
+						return false
+					}
+					ks = ks.Append(wk)
+				}
+			}
+			if !isWireTypeCheck(tp, ft, vid, seen) {
+				return false
+			}
+		}
+		return true
+	}
+	if k == gen.TypeSlice || k == gen.TypeArray {
+		return isWireTypeCheck(tp, ft, tp.ElemType[idx], seen)
+	}
+	if k == gen.TypeMap {
+		let kt = tp.KeyType[idx]
+		if tp.Kind[kt] != gen.TypeBasic || types.BasicName(int(tp.BasicOrd[kt])) != "string" || tp.IsRefined[kt] {
+			return false
+		}
+		return isWireTypeCheck(tp, ft, tp.ElemType[idx], seen)
+	}
+	if k == gen.TypeTuple {
+		let st = int(tp.FieldStart[idx])
+		let ln = int(tp.FieldLen[idx])
+		for i in st..(st + ln) {
+			if !isWireTypeCheck(tp, ft, ft.TypeID[i], seen) {
+				return false
+			}
+		}
+		return true
+	}
+	false
+}
+
+func vlLen(n int) int { n }
+
+func opSignatureFromRole(lp mut gen.LoadedProgram, tp mut gen.TypePool, ft mut gen.FieldTable, rootUi int, role types.Role, lpi localPosIndex) ContractSpec fails ProjectionError {
+	let root = lp.Deps[rootUi]
+	let (_, isLocal, doc) = lookupTypePos(lpi, lp.PkgPath, role.Name)
+	let (pos, _, _) = lookupTypePos(lpi, lp.PkgPath, role.Name)
+	let mut ops = []ContractOp{}
+	for m in role.Members {
+		if !gen.Exported(m.Name) {
+			return ProjectionError{Reason: role.Name + "." + m.Name + " is unexported; an RPC operation is exported"}
+		}
+		if m.Own.Len() > 0 {
+			return ProjectionError{Reason: role.Name + "." + m.Name + " is generic; an RPC operation has no type parameters"}
+		}
+		let sigOps = store.OperandsOf(root.S, m.Sig)
+		let np = sigOps.Len() - 3
+		let resKey = sigOps[np]
+		let errsRow = store.OperandsOf(root.S, sigOps[np+1])
+		let usesRow = store.OperandsOf(root.S, sigOps[np+2])
+		if usesRow.Len() > 0 {
+			let usesText = types.RowText(root.S, types.Names{Params: []string{}, Foreign: root.K.Foreign, Pkg: gen.LastElem(root.Path), Deps: root.K.Ifaces}, usesRow)
+			return ProjectionError{Reason: role.Name + "." + m.Name + " needs " + usesText + "; an RPC operation needs nothing"}
+		}
+		let pNames = opParamNamesFromSyntax(*lp, rootUi, role.Name, m.Name, []string{lp.PkgPath + "." + role.Name})
+		let mut params = []ContractParam{}
+		for pi in 0..np {
+			let pName = if pi < pNames.Len() { pNames[pi] } else { "" }
+			if pName == "" || pName == "_" || pName[0] < 'a' || pName[0] > 'z' {
+				return ProjectionError{Reason: role.Name + "." + m.Name + ": parameter " + strconv.Itoa(pi+1) + " needs a name that starts with a lower-case letter; it is the payload's key"}
+			}
+			let ptid = gen.LowerType(lp, tp, ft, rootUi, sigOps[pi])
+			let mut vis = slices.Repeat([]bool{false}, int(tp.Count))
+			try checkTSWireKeys(*tp, *ft, ptid, false, &vis)
+			params = params.Append(ContractParam{Name: pName, TypeID: ptid})
+		}
+
+		let mut hasRes = false
+		let mut resTid = gen.NoIndex()
+		if store.KindOfType(root.S, resKey) == store.KTuple {
+			let rs = store.OperandsOf(root.S, resKey)
+			if rs.Len() == 1 {
+				resTid = gen.LowerType(lp, tp, ft, rootUi, rs[0])
+				let mut vis = slices.Repeat([]bool{false}, int(tp.Count))
+				try checkTSWireKeys(*tp, *ft, resTid, false, &vis)
+				hasRes = true
+			} else if rs.Len() > 1 {
+				return ProjectionError{Reason: role.Name + "." + m.Name + " has " + strconv.Itoa(rs.Len()) + " results; an RPC operation has one"}
+			}
+		} else {
+			resTid = gen.LowerType(lp, tp, ft, rootUi, resKey)
+			let mut vis = slices.Repeat([]bool{false}, int(tp.Count))
+			try checkTSWireKeys(*tp, *ft, resTid, false, &vis)
+			hasRes = true
+		}
+
+		let mut failsList = []uint32{}
+		for fk in errsRow {
+			let ftid = gen.LowerType(lp, tp, ft, rootUi, fk)
+			let mut vis = slices.Repeat([]bool{false}, int(tp.Count))
+			try checkTSWireKeys(*tp, *ft, ftid, true, &vis)
+			failsList = failsList.Append(ftid)
+		}
+		ops = ops.Append(ContractOp{Name: m.Name, Params: params, HasResult: hasRes, Result: resTid, Fails: failsList})
+	}
+	ContractSpec{Name: role.Name, Pos: pos, Local: isLocal, Doc: doc, Ops: ops}
+}
+
+func opParamNamesFromSyntax(lp gen.LoadedProgram, rootUi int, opTypeName string, methodName string, seen []string) []string {
+	let u = lp.Deps[rootUi]
+	let mut includes = []dense.ID[syntax.Node]{}
+	let mut foundFile = -1
+	let mut foundList = []dense.ID[syntax.Node]{}
+	for fi in 0..u.K.Parsed.Len() {
+		let p = u.K.Parsed[fi]
+		if p.Failed {
+			continue
+		}
+		let fRoot = syntax.Root(p.Tree)
+		if syntax.KindOf(p.Tree, fRoot) != syntax.KFile {
+			continue
+		}
+		let decls = syntax.FileOf(p.Tree, fRoot).Decls
+		for di in 0..syntax.Len(decls) {
+			let d = syntax.Item(p.Tree, decls, di)
+			if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, d)
+			if types.NameText(p, td.Name) != opTypeName {
+				continue
+			}
+			match dense.Unpack(td.Spec) {
+			case option.Some{Value: sp}:
+				match syntax.ViewOf(p.Tree, sp) {
+				case syntax.InterfaceType as it:
+					foundFile = fi
+					for mi in 0..syntax.Len(it.Members) {
+						foundList = foundList.Append(syntax.Item(p.Tree, it.Members, mi))
+					}
+				case _:
+				}
+			case option.None:
+			}
+			break
+		}
+		if foundFile >= 0 {
+			break
+		}
+	}
+	if foundFile < 0 {
+		return []string{}
+	}
+	let dp = u.K.Parsed[foundFile]
+	for m in foundList {
+		match syntax.ViewOf(dp.Tree, m) {
+		case syntax.Field as fd:
+			if fd.Dots >= 0 {
+				match dense.Unpack(fd.Type) {
+				case option.Some{Value: ftNode}:
+					includes = includes.Append(ftNode)
+				case option.None:
+				}
+				continue
+			}
+			if syntax.Len(fd.Names) > 0 && types.NameText(dp, syntax.Item(dp.Tree, fd.Names, 0)) == methodName {
+				let mut pNames = []string{}
+				match dense.Unpack(fd.Type) {
+				case option.Some{Value: ftNode}:
+					if syntax.KindOf(dp.Tree, ftNode) == syntax.KFuncType {
+						let ft = syntax.FuncTypeOf(dp.Tree, ftNode)
+						if syntax.KindOf(dp.Tree, ft.Params) == syntax.KFieldList {
+							let pl = syntax.FieldListOf(dp.Tree, ft.Params).List
+							for pi in 0..syntax.Len(pl) {
+								let pf = syntax.FieldOf(dp.Tree, syntax.Item(dp.Tree, pl, pi))
+								let nCount = syntax.Len(pf.Names)
+								if nCount == 0 {
+									pNames = pNames.Append("")
+								} else {
+									for pj in 0..nCount {
+										pNames = pNames.Append(types.NameText(dp, syntax.Item(dp.Tree, pf.Names, pj)))
+									}
+								}
+							}
+						}
+					}
+				case option.None:
+				}
+				return pNames
+			}
+		case _:
+		}
+	}
+	let env = types.NewEnv(u.S, u.K.Parsed, dp, []string{}, u.K.Kinds, u.K.Ext, u.K.Foreign, u.K.Ifaces)
+	let mut s = u.S
+	for incNode in includes {
+		let t = types.Resolve(&s, env, incNode)
+		let (oUi, oName, _, ok) = resolveTypeOwner(lp, rootUi, s, t)
+		if ok && !slices.Contains(seen, lp.UnitPaths[oUi]+"."+oName) {
+			let pn = opParamNamesFromSyntax(lp, oUi, oName, methodName, slices.Clone(seen).Append(lp.UnitPaths[oUi]+"."+oName))
+			if pn.Len() > 0 {
+				return pn
+			}
+		}
+	}
+	[]string{}
+}
+
+type emitState {
+	JavaScript bool,
+	Encoding   string,
+	Source     string,
+	PkgPath    string,
+	LPI        localPosIndex,
+	TP         gen.TypePool,
+	FT         gen.FieldTable,
+	NamesCount int,
+	EmitNames  []string,
+	States     []uint8,
+	IsFailure  []bool,
+	Buf        strings.Builder,
+	MapGenSt   []int,
+	MapGenLn   []int,
+	MapSrcSt   []int,
+	MapSrcLn   []int,
+	MapKinds   []int,
+	Err        string,
+}
+
+func ensureEmitterCap(g mut emitState) {
+	let target = int(g.TP.Count)
+	for g.EmitNames.Len() < target {
+		g.EmitNames = g.EmitNames.Append("")
+		g.States = g.States.Append(uint8(0))
+		g.IsFailure = g.IsFailure.Append(false)
+	}
+}
+
+func emitS(g mut emitState, s string) {
+	g.Buf.WriteString(s)
+}
+
+func emitName(g mut emitState, text string, original string, pos int, local bool) {
+	if local && pos >= 0 && pos+original.Len() <= g.Source.Len() && g.Source[pos:pos+original.Len()] == original {
+		let kind = if text != original { 2 } else { 0 }
+		g.MapGenSt = g.MapGenSt.Append(Units(strings.String(g.Buf), g.Encoding))
+		g.MapGenLn = g.MapGenLn.Append(Units(text, g.Encoding))
+		g.MapSrcSt = g.MapSrcSt.Append(Units(g.Source[0:pos], g.Encoding))
+		g.MapSrcLn = g.MapSrcLn.Append(Units(original, g.Encoding))
+		g.MapKinds = g.MapKinds.Append(kind)
+	}
+	emitS(g, text)
+}
+
+func emitFail(g mut emitState, tid uint32, why string) string {
+	if g.Err == "" {
+		let label = if tid != gen.NoIndex() && int(tid) < int(g.TP.Count) { g.TP.PrintText[tid] } else { "type" }
+		g.Err = "TypeScript wire projection of " + label + ": " + why
+	}
+	""
+}
+
+func emitDoc(g mut emitState, typeName string, pkgPath string) {
+	let (_, local, doc) = lookupTypePos(g.LPI, pkgPath, typeName)
+	if local && doc != "" {
+		emitS(g, doc)
+	}
+}
+
+func unionExpr(xs []string) string {
+	if xs.Len() == 1 {
+		return xs[0]
+	}
+	"$Schema.Union([" + strings.Join(xs, ", ") + "])"
+}
+
+func markFailureType(g mut emitState, tid uint32) {
+	ensureEmitterCap(g)
+	if tid == gen.NoIndex() || int(tid) >= int(g.TP.Count) {
+		return
+	}
+	if g.TP.Kind[tid] == gen.TypeUnion {
+		let st = int(g.TP.VariantStart[tid])
+		let en = st + int(g.TP.VariantLen[tid])
+		for i in st..en {
+			markFailureType(g, g.TP.VariantItems[i])
+		}
+		return
+	}
+	if g.TP.TypeName[tid] != "" {
+		g.IsFailure[tid] = true
+	}
+}
+
+func projectedFieldNameAt(ft gen.FieldTable, start int, len int, fi int) string {
+	let raw = ft.Name[fi]
+	let defName = gen.ImplicitWireKey(raw)
+	for oi in start..(start + len) {
+		if oi != fi && gen.ImplicitWireKey(ft.Name[oi]) == defName {
+			return raw
+		}
+	}
+	defName
+}
+
+func keyMapForStruct(ft gen.FieldTable, start int, len int) string {
+	let mut entries = []string{}
+	for fi in start..(start + len) {
+		let name = projectedFieldNameAt(ft, start, len, fi)
+		let wireKey = ft.WireKey[fi]
+		if wireKey != name {
+			let enc = json.Encode(json.Codec[string]{MaxBytes: 0, MaxDepth: 0}, wireKey)
+			entries = entries.Append(strconv.Quote(name) + ": " + enc)
+		}
+	}
+	strings.Join(entries, ", ")
+}
+
+func emitStructKeys(g mut emitState, tid uint32) {
+	let st = int(g.TP.FieldStart[tid])
+	let ln = int(g.TP.FieldLen[tid])
+	let km = keyMapForStruct(g.FT, st, ln)
+	if km != "" {
+		emitS(g, ".pipe($Schema.encodeKeys({ "+km+" }))")
+	}
+}
+
+func emitStructFields(g mut emitState, tid uint32, local bool) {
+	let typeName = g.TP.TypeName[tid]
+	let pkgPath = g.TP.PkgPath[tid]
+	let st = int(g.TP.FieldStart[tid])
+	let ln = int(g.TP.FieldLen[tid])
+	emitS(g, "{ ")
+	for fi in st..(st + ln) {
+		emitS(g, "\"")
+		let fName = projectedFieldNameAt(g.FT, st, ln, fi)
+		let (fPos, fLocal) = lookupFieldPos(g.LPI, pkgPath, typeName, g.FT.Name[fi])
+		emitName(g, fName, g.FT.Name[fi], fPos, local && fLocal)
+		emitS(g, "\": "+emitFieldSchema(g, g.FT.TypeID[fi])+", ")
+	}
+	emitS(g, "}")
+}
+
+func emitFieldSchema(g mut emitState, tid uint32) string {
+	let p = formPayload(g.TP, g.FT, tid, gen.WireOmittable)
+	if p != gen.NoIndex() {
+		return "$Schema.optionalKey(" + emitSchema(g, p) + ")"
+	}
+	emitSchema(g, tid)
+}
+
+func emitBasicSchema(g mut emitState, tid uint32) string {
+	let bn = types.BasicName(int(g.TP.BasicOrd[tid]))
+	if bn == "string" {
+		return "$Schema.String"
+	}
+	if bn == "bool" {
+		return "$Schema.Boolean"
+	}
+	if bn == "int" || bn == "int8" || bn == "int16" || bn == "int32" || bn == "int64" || bn == "uint" || bn == "uint8" || bn == "uint16" || bn == "uint32" || bn == "uint64" || bn == "uintptr" || bn == "duration" {
+		return "$Schema.Int"
+	}
+	if bn == "float64" {
+		return "$Schema.Number"
+	}
+	if bn == "float32" {
+		return emitFail(g, tid, "a float32 rounds when decoded; a JavaScript number has no float32 form")
+	}
+	emitFail(g, tid, "unsupported wire shape")
+}
+
+func emitSchema(g mut emitState, tid uint32) string {
+	ensureEmitterCap(g)
+	if tid == gen.NoIndex() || int(tid) >= int(g.TP.Count) {
+		return emitFail(g, tid, "unsupported wire shape")
+	}
+	let np = formPayload(g.TP, g.FT, tid, gen.WireNullable)
+	if np != gen.NoIndex() {
+		return "$Schema.NullOr(" + emitSchema(g, np) + ")"
+	}
+	if g.TP.WireForm[tid] == gen.WireBare {
+		return "$Schema.Json"
+	}
+	if isProviderMap(g.TP, tid) {
+		return emitFail(g, tid, "a Map with a provider has no projection yet (S109; types.md, Maps 7)")
+	}
+	if g.TP.TypeName[tid] != "" {
+		emitDeclare(g, tid)
+		if g.IsFailure[tid] {
+			return "$value" + g.EmitNames[tid]
+		}
+		return g.EmitNames[tid]
+	}
+	let k = g.TP.Kind[tid]
+	if k == gen.TypeBasic {
+		return emitBasicSchema(g, tid)
+	}
+	if k == gen.TypeSlice {
+		return "$Schema.Array(" + emitSchema(g, g.TP.ElemType[tid]) + ")"
+	}
+	if k == gen.TypeMap {
+		let kt = g.TP.KeyType[tid]
+		if g.TP.Kind[kt] != gen.TypeBasic || types.BasicName(int(g.TP.BasicOrd[kt])) != "string" {
+			return emitFail(g, tid, "only string map keys are supported")
+		}
+		return "$Schema.Record($Schema.String, " + emitSchema(g, g.TP.ElemType[tid]) + ")"
+	}
+	if k == gen.TypeTuple {
+		let st = int(g.TP.FieldStart[tid])
+		let ln = int(g.TP.FieldLen[tid])
+		let mut xs = []string{}
+		for fi in st..(st + ln) {
+			xs = xs.Append(emitSchema(g, g.FT.TypeID[fi]))
+		}
+		return "$Schema.Tuple([" + strings.Join(xs, ", ") + "])"
+	}
+	emitFail(g, tid, "unsupported wire shape")
+}
+
+func emitNamedBaseSchema(g mut emitState, tid uint32) string {
+	let k = g.TP.Kind[tid]
+	if k == gen.TypeBasic {
+		return emitBasicSchema(g, tid)
+	}
+	if k == gen.TypeSlice {
+		return "$Schema.Array(" + emitSchema(g, g.TP.ElemType[tid]) + ")"
+	}
+	if k == gen.TypeMap {
+		let kt = g.TP.KeyType[tid]
+		if g.TP.Kind[kt] != gen.TypeBasic || types.BasicName(int(g.TP.BasicOrd[kt])) != "string" {
+			return emitFail(g, tid, "only string map keys are supported")
+		}
+		return "$Schema.Record($Schema.String, " + emitSchema(g, g.TP.ElemType[tid]) + ")"
+	}
+	if k == gen.TypeTuple {
+		let st = int(g.TP.FieldStart[tid])
+		let ln = int(g.TP.FieldLen[tid])
+		let mut xs = []string{}
+		for fi in st..(st + ln) {
+			xs = xs.Append(emitSchema(g, g.FT.TypeID[fi]))
+		}
+		return "$Schema.Tuple([" + strings.Join(xs, ", ") + "])"
+	}
+	emitFail(g, tid, "unsupported wire shape")
+}
+
+func emitDeclare(g mut emitState, tid uint32) {
+	ensureEmitterCap(g)
+	if g.States[tid] == uint8(2) {
+		return
+	}
+	if g.States[tid] == uint8(1) {
+		let _ = emitFail(g, tid, "recursive schemas are not supported yet")
+		return
+	}
+	g.States[tid] = uint8(1)
+	let mut name = g.EmitNames[tid]
+	if name == "" {
+		name = "ergoType" + strconv.Itoa(g.NamesCount)
+		g.NamesCount = g.NamesCount + 1
+		g.EmitNames[tid] = name
+	}
+	if g.TP.IsRefined[tid] {
+		let _ = emitFail(g, tid, "refinement predicates are not projected")
+		return
+	}
+	if g.TP.IsByName[tid] {
+		let _ = emitFail(g, tid, "by-name codecs need an explicit wire projection")
+		return
+	}
+	let k = g.TP.Kind[tid]
+	if k == gen.TypeStruct {
+		let st = int(g.TP.FieldStart[tid])
+		let ln = int(g.TP.FieldLen[tid])
+		for fi in st..(st + ln) {
+			let _ = emitFieldSchema(g, g.FT.TypeID[fi])
+		}
+	} else if k == gen.TypeUnion {
+		let st = int(g.TP.VariantStart[tid])
+		let ln = int(g.TP.VariantLen[tid])
+		for vi in st..(st + ln) {
+			let _ = emitSchema(g, g.TP.VariantItems[vi])
+		}
+	} else if k == gen.TypeBasic || k == gen.TypeSlice || k == gen.TypeMap || k == gen.TypeTuple {
+		let _ = emitNamedBaseSchema(g, tid)
+	} else {
+		let _ = emitFail(g, tid, "unsupported wire shape")
+		return
+	}
+
+	let objName = g.TP.TypeName[tid]
+	let objPkg = g.TP.PkgPath[tid]
+	emitDoc(g, objName, objPkg)
+	let exportPrefix = if name == objName && objPkg == g.PkgPath { "export " } else { "" }
+	let (tPos, isLocal, _) = lookupTypePos(g.LPI, objPkg, objName)
+
+	if g.IsFailure[tid] {
+		if k != gen.TypeStruct {
+			let _ = emitFail(g, tid, "failure is not a record")
+			return
+		}
+		let st = int(g.TP.FieldStart[tid])
+		let ln = int(g.TP.FieldLen[tid])
+		let hasKeyMap = keyMapForStruct(g.FT, st, ln) != ""
+		let className = if hasKeyMap { "$error" + name } else { name }
+		let classExport = if hasKeyMap { "" } else { exportPrefix }
+		emitS(g, classExport+"class ")
+		emitName(g, className, objName, tPos, isLocal)
+		emitS(g, " extends $Schema.TaggedError")
+		if !g.JavaScript {
+			emitS(g, "<"+className+">")
+		}
+		emitS(g, "()("+strconv.Quote(objName)+", ")
+		emitStructFields(g, tid, isLocal)
+		emitS(g, ") {}\n")
+		if className != name {
+			emitS(g, exportPrefix+"const ")
+			emitName(g, name, objName, tPos, isLocal)
+			emitS(g, " = "+className)
+			emitStructKeys(g, tid)
+			emitS(g, ";\n")
+			if !g.JavaScript {
+				emitS(g, exportPrefix+"type "+name+" = $Schema.Schema.Type<typeof "+name+">;\n")
+			}
+		}
+		emitS(g, "const $value"+name+" = $Schema.Struct(")
+		emitStructFields(g, tid, isLocal)
+		emitS(g, ")")
+		emitStructKeys(g, tid)
+		emitS(g, ";\n")
+	} else {
+		emitS(g, exportPrefix+"const ")
+		emitName(g, name, objName, tPos, isLocal)
+		emitS(g, " = ")
+		if k == gen.TypeStruct {
+			emitS(g, "$Schema.Struct(")
+			emitStructFields(g, tid, isLocal)
+			emitS(g, ")")
+			emitStructKeys(g, tid)
+		} else if k == gen.TypeUnion {
+			emitS(g, "$Schema.Union([")
+			let vSt = int(g.TP.VariantStart[tid])
+			let vLn = int(g.TP.VariantLen[tid])
+			for vi in vSt..(vSt + vLn) {
+				let vid = g.TP.VariantItems[vi]
+				if g.TP.TypeName[vid] == "" {
+					let _ = emitFail(g, vid, "union variant is not named")
+					continue
+				}
+				if g.TP.Kind[vid] != gen.TypeStruct {
+					let _ = emitFail(g, vid, "union variant is not a record")
+					continue
+				}
+				let (_, vLocal, _) = lookupTypePos(g.LPI, g.TP.PkgPath[vid], g.TP.TypeName[vid])
+				emitS(g, "$Schema.TaggedStruct("+strconv.Quote(g.TP.TypeName[vid])+", ")
+				emitStructFields(g, vid, vLocal)
+				emitS(g, ")")
+				emitStructKeys(g, vid)
+				emitS(g, ", ")
+			}
+			emitS(g, "])")
+		} else {
+			emitS(g, emitNamedBaseSchema(g, tid))
+		}
+		emitS(g, ";\n")
+		if !g.JavaScript {
+			emitS(g, exportPrefix+"type "+name+" = $Schema.Schema.Type<typeof "+name+">;\n")
+		}
+	}
+	g.States[tid] = uint8(2)
+}
+
+func emitErrorSchema(g mut emitState, tid uint32) string {
+	ensureEmitterCap(g)
+	if g.TP.TypeName[tid] != "" {
+		if g.TP.Kind[tid] == gen.TypeUnion {
+			let mut xs = []string{}
+			let st = int(g.TP.VariantStart[tid])
+			let ln = int(g.TP.VariantLen[tid])
+			for i in st..(st + ln) {
+				xs = xs.Append(emitErrorSchema(g, g.TP.VariantItems[i]))
+			}
+			return unionExpr(xs)
+		}
+		return g.EmitNames[tid]
+	}
+	emitFail(g, tid, "failure is not named")
+}
+
+func emitHttpAPI(g mut emitState, tables HttpTables, ti int) {
+	let rSt = int(tables.RouteStart[ti])
+	let rEn = rSt + int(tables.RouteLen[ti])
+	for ri in rSt..rEn {
+		let pSt = int(tables.ParamStart[ri])
+		let pEn = pSt + int(tables.ParamLen[ri])
+		for pi in pSt..pEn {
+			let _ = emitSchema(g, tables.ParamTypeID[pi])
+		}
+		if tables.HasPayload[ri] {
+			let _ = emitSchema(g, tables.PayloadType[ri])
+		}
+		if tables.HasResult[ri] {
+			let _ = emitSchema(g, tables.ResultType[ri])
+		}
+		let fSt = int(tables.FailStart[ri])
+		let fEn = fSt + int(tables.FailLen[ri])
+		for fi in fSt..fEn {
+			let _ = emitSchema(g, tables.FailTypeID[fi])
+		}
+	}
+	let tName = tables.Names[ti]
+	emitS(g, "export const ")
+	emitName(g, tName, tName, tables.Pos[ti], tables.Local[ti])
+	emitS(g, " = $HttpApi.make("+strconv.Quote(tName)+").add(\n")
+	let mut methods = []string{}
+	for ri in rSt..rEn {
+		let m = tables.RouteMethod[ri]
+		if !slices.Contains(methods, m) {
+			methods = methods.Append(m)
+		}
+	}
+	for method in methods {
+		emitS(g, "$HttpApiGroup.make("+strconv.Quote(method)+").add(\n")
+		for ri in rSt..rEn {
+			if tables.RouteMethod[ri] != method {
+				continue
+			}
+			emitS(g, "$HttpApiEndpoint.make("+strconv.Quote(method)+")("+strconv.Quote(tables.RouteName[ri])+", "+strconv.Quote(tables.RoutePath[ri])+", { success: ")
+			if !tables.HasResult[ri] {
+				emitS(g, "$HttpApiSchema.Empty("+strconv.Itoa(tables.RouteStatus[ri])+")")
+			} else {
+				emitS(g, emitSchema(g, tables.ResultType[ri])+".pipe($HttpApiSchema.status("+strconv.Itoa(tables.RouteStatus[ri])+"))")
+			}
+			let pSt = int(tables.ParamStart[ri])
+			let pEn = pSt + int(tables.ParamLen[ri])
+			if pEn > pSt {
+				emitS(g, ", params: { ")
+				for pi in pSt..pEn {
+					emitS(g, strconv.Quote(tables.ParamName[pi])+": "+emitSchema(g, tables.ParamTypeID[pi])+", ")
+				}
+				emitS(g, "}")
+			}
+			if tables.HasPayload[ri] {
+				emitS(g, ", payload: "+emitSchema(g, tables.PayloadType[ri]))
+			}
+			let fSt = int(tables.FailStart[ri])
+			let fEn = fSt + int(tables.FailLen[ri])
+			if fEn > fSt {
+				emitS(g, ", error: [")
+				for fi in fSt..fEn {
+					emitS(g, emitErrorSchema(g, tables.FailTypeID[fi])+".pipe($HttpApiSchema.status("+strconv.Itoa(tables.FailStatus[fi])+")), ")
+				}
+				emitS(g, "]")
+			}
+			emitS(g, " }),\n")
+		}
+		emitS(g, "),\n")
+	}
+	emitS(g, ");\n")
+}
+
+// ProjectLoaded projects checked contracts, wire types, and HTTP tables from lp for targetFileIdx.
+func ProjectLoaded(lp gen.LoadedProgram, targetFileIdx int, source string, options Options) Output fails ProjectionError {
+	let enc = if options.Encoding == "" { "utf-8" } else { options.Encoding }
+	if enc != "utf-8" && enc != "utf-16" {
+		return ProjectionError{Reason: "unsupported position encoding " + strconv.Quote(enc)}
+	}
+	let mut lpMut = lp
+	let rootUi = int(lp.RootIndex)
+	let root = lp.Deps[rootUi]
+	let lpi = buildLocalPosIndex(lp, rootUi, targetFileIdx)
+
+	let mut tp = gen.NewTypePool()
+	let mut ft = gen.NewFieldTable()
+	let mut contracts = []ContractSpec{}
+	let mut dataIDs = []uint32{}
+	let mut preNamedIDs = []uint32{}
+	let mut preNamedNames = []string{}
+
+	let registerNamed = func(name string, tid uint32) {
+		if !slices.Contains(preNamedNames, name) {
+			preNamedNames = preNamedNames.Append(name)
+			preNamedIDs = preNamedIDs.Append(tid)
+		}
+	}
+
+	let addExportedDecl = func(declName string, specOpt dense.Opt[syntax.Node], hasTypeParams bool, p syntax.Parsed) fails ProjectionError {
+		if !Public(declName) {
+			return
+		}
+		let mut isIface = false
+		let mut isMachine = false
+		let mut isStructOrUnion = false
+		match dense.Unpack(specOpt) {
+		case option.Some{Value: sp}:
+			match syntax.ViewOf(p.Tree, sp) {
+			case syntax.InterfaceType as it:
+				if it.Lbrace >= 0 {
+					isIface = true
+				} else {
+					isStructOrUnion = true
+				}
+			case syntax.MachineType:
+				isMachine = true
+			case syntax.StructType:
+				isStructOrUnion = true
+			case _:
+			}
+		case option.None:
+		}
+		if hasTypeParams {
+			if isIface {
+				return ProjectionError{Reason: declName + " is generic; an RPC contract names its types"}
+			}
+			return
+		}
+		match store.Lookup(root.S, declName) {
+		case option.Some{Value: declID}:
+			let tKey = store.TNamed(&lpMut.Deps[rootUi].S, declID)
+			let tid = gen.LowerType(&lpMut, &tp, &ft, rootUi, tKey)
+			registerNamed(declName, tid)
+			if isIface {
+				let mut roleIdx = -1
+				for ri, role in root.K.Roles {
+					if role.Name == declName {
+						roleIdx = ri
+						break
+					}
+				}
+				if roleIdx >= 0 {
+					let spec = try opSignatureFromRole(&lpMut, &tp, &ft, rootUi, root.K.Roles[roleIdx], lpi)
+					contracts = contracts.Append(spec)
+				}
+			} else if !isMachine && (isStructOrUnion || tp.Kind[tid] == gen.TypeStruct || tp.Kind[tid] == gen.TypeUnion) {
+				let mut seen = slices.Repeat([]bool{false}, int(tp.Count)+16)
+				if isWireTypeCheck(tp, ft, tid, &seen) {
+					dataIDs = dataIDs.Append(tid)
+				}
+			}
+		case option.None:
+		}
+	}
+
+	for fi in 0..root.K.Parsed.Len() {
+		let p = root.K.Parsed[fi]
+		if p.Failed {
+			continue
+		}
+		let fRoot = syntax.Root(p.Tree)
+		if syntax.KindOf(p.Tree, fRoot) != syntax.KFile {
+			continue
+		}
+		let decls = syntax.FileOf(p.Tree, fRoot).Decls
+		for di in 0..syntax.Len(decls) {
+			let d = syntax.Item(p.Tree, decls, di)
+			if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, d)
+			let dName = types.NameText(p, td.Name)
+			let hasTP = dense.Unpack(td.TypeParams) != option.None
+			try addExportedDecl(dName, td.Spec, hasTP, p)
+			if !hasTP {
+				match dense.Unpack(td.Spec) {
+				case option.Some{Value: sp}:
+					match syntax.ViewOf(p.Tree, sp) {
+					case syntax.InterfaceType as it:
+						if it.Lbrace < 0 {
+							for mi in 0..syntax.Len(it.Members) {
+								let m = syntax.Item(p.Tree, it.Members, mi)
+								match syntax.ViewOf(p.Tree, m) {
+								case syntax.VariantSpec as vs:
+									let vName = types.NameText(p, vs.Name)
+									try addExportedDecl(vName, dense.OptOf(m), false, p)
+								case _:
+								}
+							}
+						}
+					case _:
+					}
+				case option.None:
+				}
+			}
+		}
+	}
+
+	let tables = try ExtractHttpTables(&lpMut, &tp, &ft, rootUi, targetFileIdx, contracts)
+
+	let mut g = emitState{
+		JavaScript: options.JavaScript,
+		Encoding:   enc,
+		Source:     source,
+		PkgPath:    lp.PkgPath,
+		LPI:        lpi,
+		TP:         tp,
+		FT:         ft,
+		NamesCount: preNamedNames.Len(),
+		EmitNames:  []string{},
+		States:     []uint8{},
+		IsFailure:  []bool{},
+		Buf:        strings.NewBuilder(),
+		MapGenSt:   []int{},
+		MapGenLn:   []int{},
+		MapSrcSt:   []int{},
+		MapSrcLn:   []int{},
+		MapKinds:   []int{},
+		Err:        "",
+	}
+	ensureEmitterCap(&g)
+	for i in 0..preNamedNames.Len() {
+		let tid = preNamedIDs[i]
+		ensureEmitterCap(&g)
+		g.EmitNames[tid] = preNamedNames[i]
+	}
+	for c in contracts {
+		for op in c.Ops {
+			for f in op.Fails {
+				markFailureType(&g, f)
+			}
+		}
+	}
+
+	emitS(&g, "import { Schema as $Schema } from \"effect\";\nimport { Rpc as $Rpc, RpcGroup as $RpcGroup } from \"effect/rpc\";\n")
+	if tables.Names.Len() > 0 {
+		emitS(&g, "import { HttpApi as $HttpApi, HttpApiGroup as $HttpApiGroup, HttpApiEndpoint as $HttpApiEndpoint, HttpApiSchema as $HttpApiSchema } from \"effect/http-api\";\n")
+	}
+	for tid in dataIDs {
+		let _ = emitSchema(&g, tid)
+	}
+	for c in contracts {
+		for op in c.Ops {
+			for p in op.Params {
+				let _ = emitFieldSchema(&g, p.TypeID)
+			}
+			if op.HasResult {
+				let _ = emitSchema(&g, op.Result)
+			}
+			for f in op.Fails {
+				let _ = emitSchema(&g, f)
+			}
+		}
+		emitDoc(&g, c.Name, lp.PkgPath)
+		emitS(&g, "export class ")
+		emitName(&g, c.Name, c.Name, c.Pos, c.Local)
+		emitS(&g, " extends $RpcGroup.make(\n")
+		for op in c.Ops {
+			emitS(&g, "$Rpc.make("+strconv.Quote(op.Name)+", { payload: { ")
+			for p in op.Params {
+				emitS(&g, strconv.Quote(gen.ImplicitWireKey(gen.FieldName(p.Name)))+": "+emitFieldSchema(&g, p.TypeID)+", ")
+			}
+			emitS(&g, "}, success: ")
+			if !op.HasResult {
+				emitS(&g, "$Schema.Void")
+			} else {
+				emitS(&g, emitSchema(&g, op.Result))
+			}
+			if op.Fails.Len() > 0 {
+				emitS(&g, ", error: ")
+				let mut fs = []string{}
+				for f in op.Fails {
+					fs = fs.Append(emitErrorSchema(&g, f))
+				}
+				emitS(&g, unionExpr(fs))
+			}
+			emitS(&g, " }),\n")
+		}
+		emitS(&g, ") {}\n")
+	}
+	for ti in 0..tables.Names.Len() {
+		emitHttpAPI(&g, tables, ti)
+	}
+	if g.Err != "" {
+		return ProjectionError{Reason: g.Err}
+	}
+	let mut maps = [][]int{}
+	for i in 0..g.MapGenSt.Len() {
+		maps = maps.Append([]int{g.MapGenSt[i], g.MapGenLn[i], g.MapSrcSt[i], g.MapSrcLn[i], g.MapKinds[i]})
+	}
+	Output{
+		Text:        strings.String(g.Buf),
+		Extension:   if options.JavaScript { ".js" } else { ".ts" },
+		Mappings:    maps,
+		Diagnostics: []Diagnostic{},
+	}
+}
+
+// UnitsCountsNonBMPAsTwo: non-BMP runes consume 4 UTF-8 bytes and 2 UTF-16 code units.
+law UnitsCountsNonBMPAsTwo(prefix string) {
+	let s = prefix + "🧭"
+	let u8 = Units(s, "utf-8")
+	let u16 = Units(s, "utf-16")
+	u8 == prefix.Len()+4 && u16 == Units(prefix, "utf-16")+2
+}
+
+// PublicMatchesUppercaseInitial: Public accepts ASCII uppercase and non-ASCII uppercase letters while rejecting lowercase.
+law PublicMatchesUppercaseInitial(tail string) {
+	Public("A"+tail) && Public("É"+tail) && !Public("a"+tail) && !Public("")
+}
+
+func runProjectFormTest(src string, enc string) Output fails ProjectionError {
+	let mem = seedMemStd()
+	with context { fs.Files: mem, fs.Writes: mem } {
+		fs.Writes.MkdirAll("mod/app") catch {
+		case _:
+		}
+		fs.Writes.WriteFile("mod/ergo.mod", "module ex.com/mod\n") catch {
+		case _:
+		}
+		fs.Writes.WriteFile("mod/app/model.ergo", src) catch {
+		case _:
+		}
+		TransformWithStd("mod/app/model.ergo", src, "std", Options{JavaScript: false, Encoding: enc})
+	}
+}
+
+func expectFormTestFail(src string, enc string) string {
+	let out = runProjectFormTest(src, enc) catch {
+	case ProjectionError as e:
+		return e.Reason
+	}
+	if out.Diagnostics.Len() > 0 {
+		return out.Diagnostics[0].Message
+	}
+	""
+}
+
+test ProjectionFormsAndRefusals {
+	let richSrc = strings.Join([]string{
+		"import option",
+		"type State = Open{} | Closed{}",
+		"type Bag {",
+		"\tCount  int,",
+		"\tOpt    option.Option[string],",
+		"\tLabels Map[string, int],",
+		"\tState  State,",
+		"}",
+		"type CustomHash {} implements Hashing[string]",
+		"func Hash(_ CustomHash, _ string) uint64 { uint64(0) }",
+		"func Equal(_ CustomHash, a string, b string) bool { a == b }",
+		"func NormalForm(_ CustomHash) bool { true }",
+		"func NormalKey(_ CustomHash, k string) string { k }",
+		"type NotWireMap { M Map[string, int, CustomHash] }",
+		"type API {",
+		"\tRead(b Bag) State,",
+		"}",
+	}, "\n") + "\n"
+	let out = runProjectFormTest(richSrc, "utf-16") catch {
+	case ProjectionError:
+		assert false
+		return
+	}
+	assert strings.Contains(out.Text, "$Schema.TaggedStruct(\"Some\"")
+	assert strings.Contains(out.Text, "$Schema.Record($Schema.String, $Schema.Int)")
+	assert strings.Contains(out.Text, "$Schema.TaggedStruct(\"Open\"")
+	assert !strings.Contains(out.Text, "NotWireMap")
+	assert out.Mappings.Len() > 0
+	assert Units("a🧭", "utf-16") == 3 && Units("a🧭", "utf-8") == 5
+
+	let recSrc = strings.Join([]string{
+		"import option",
+		"type Node {",
+		"\tValue int,",
+		"\tNext  option.Option[Node],",
+		"}",
+		"type API { Read() Node }",
+	}, "\n") + "\n"
+	assert strings.Contains(expectFormTestFail(recSrc, "utf-8"), "recursive schemas are not supported yet")
+
+	let floatSrc = "type Bad { F float32 }\ntype API { Get() Bad }\n"
+	assert strings.Contains(expectFormTestFail(floatSrc, "utf-8"), "float32")
+
+	let tagSrc = "type Choice = Tagged{ Tag string \"_tag\" } | Other{}\ntype API { Get() Choice }\n"
+	assert strings.Contains(expectFormTestFail(tagSrc, "utf-8"), "\"_tag\"")
+
+	let dupSrc = "type Dup { ID string, Id string }\ntype API { Get() Dup }\n"
+	assert strings.Contains(expectFormTestFail(dupSrc, "utf-8"), "share the wire key")
+
+	assert strings.Contains(expectFormTestFail("type Item { ID string }\ntype API { Get() Item }\n", "latin-1"), "unsupported position encoding")
+}

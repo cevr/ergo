@@ -1,0 +1,581 @@
+import filepath
+import fs
+import fstest
+import hex
+import option
+import sha256
+import slices
+import strconv
+import strings
+
+// Name is the marker file name written inside generated folders.
+let Name = "ergo.gen"
+
+// Marker describes what a generator records about a folder it wrote.
+type Marker {
+	Kind      string,
+	Generator string,
+	Contract  string,
+	Digest    string,
+	Subjects  []string,
+}
+
+// BadMarker reports malformed ergo.gen marker text.
+type BadMarker { Reason string }
+
+// IOError reports a filesystem error while reading or stamping a marker folder.
+type IOError { Path string, Reason string }
+
+// FileTree holds a folder's slash paths and contents in parallel sorted SoA columns.
+type FileTree {
+	Paths []string,
+	Texts []string,
+}
+
+// EmptyTree returns an empty FileTree.
+func EmptyTree() FileTree {
+	FileTree{Paths: []string{}, Texts: []string{}}
+}
+
+// NewTree builds a canonical sorted FileTree, keeping the last value on duplicate paths.
+func NewTree(paths []string, texts []string) FileTree {
+	let n = if paths.Len() < texts.Len() { paths.Len() } else { texts.Len() }
+	if n == 0 {
+		return EmptyTree()
+	}
+	let mut order = []int{}
+	for i in 0..n {
+		order = order.Append(i)
+	}
+	order = slices.SortStableFunc(order, func(a int, b int) int {
+		strings.Compare(paths[a], paths[b])
+	})
+	let mut outPaths = []string{}
+	let mut outTexts = []string{}
+	let mut i = 0
+	for i < order.Len() {
+		let mut j = i
+		for j+1 < order.Len() && paths[order[j+1]] == paths[order[i]] {
+			j = j + 1
+		}
+		let pick = order[j]
+		outPaths = outPaths.Append(paths[pick])
+		outTexts = outTexts.Append(texts[pick])
+		i = j + 1
+	}
+	FileTree{Paths: outPaths, Texts: outTexts}
+}
+
+func findTreeIdx(t FileTree, path string) (int, bool) {
+	let mut lo = 0
+	let mut hi = t.Paths.Len()
+	for lo < hi {
+		let mid = lo + (hi-lo)/2
+		let p = t.Paths[mid]
+		if p == path {
+			return (mid, true)
+		}
+		if p < path {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	(lo, false)
+}
+
+// LookupFile returns the text recorded at path in t, if present.
+func LookupFile(t FileTree, path string) option.Option[string] {
+	let (idx, found) = findTreeIdx(t, path)
+	if !found {
+		return option.None
+	}
+	option.Some{Value: t.Texts[idx]}
+}
+
+// PutFile returns a FileTree with path set to text in canonical sorted order.
+func PutFile(t FileTree, path string, text string) FileTree {
+	let (idx, found) = findTreeIdx(t, path)
+	let mut paths = slices.Clone(t.Paths)
+	let mut texts = slices.Clone(t.Texts)
+	if found {
+		texts[idx] = text
+		return FileTree{Paths: paths, Texts: texts}
+	}
+	paths = paths.Append("")
+	texts = texts.Append("")
+	let mut k = paths.Len() - 1
+	for k > idx {
+		paths[k] = paths[k-1]
+		texts[k] = texts[k-1]
+		k = k - 1
+	}
+	paths[idx] = path
+	texts[idx] = text
+	FileTree{Paths: paths, Texts: texts}
+}
+
+// RemoveFile returns a FileTree with path omitted.
+func RemoveFile(t FileTree, path string) FileTree {
+	let (idx, found) = findTreeIdx(t, path)
+	if !found {
+		return FileTree{Paths: slices.Clone(t.Paths), Texts: slices.Clone(t.Texts)}
+	}
+	let mut paths = []string{}
+	let mut texts = []string{}
+	for i in 0..t.Paths.Len() {
+		if i != idx {
+			paths = paths.Append(t.Paths[i])
+			texts = texts.Append(t.Texts[i])
+		}
+	}
+	FileTree{Paths: paths, Texts: texts}
+}
+
+// SplitSubject separates a marker subject into its package import path and declaration name.
+func SplitSubject(subject string) (string, string, bool) {
+	let i = strings.LastIndex(subject, ".")
+	if i <= 0 || i == subject.Len()-1 {
+		return ("", "", false)
+	}
+	(subject[0:i], subject[i+1 : subject.Len()], true)
+}
+
+// Text formats m as ergo.gen marker text with fields in fixed order.
+func Text(m Marker) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("kind " + m.Kind + "\ngenerator " + m.Generator + "\n")
+	for subject in m.Subjects {
+		b.WriteString("subject " + subject + "\n")
+	}
+	if m.Contract != "" {
+		b.WriteString("contract " + m.Contract + "\n")
+	}
+	b.WriteString("digest " + m.Digest + "\n")
+	strings.String(b)
+}
+
+func linesOf(text string) []string {
+	if text == "" {
+		return []string{}
+	}
+	let mut out = []string{}
+	let mut start = 0
+	for i in 0..text.Len() {
+		if text[i] == '\n' {
+			out = out.Append(text[start : i+1])
+			start = i + 1
+		}
+	}
+	if start < text.Len() {
+		out = out.Append(text[start:text.Len()])
+	}
+	out
+}
+
+// Parse reads an ergo.gen marker text, matching Go genmark.Parse rules.
+func Parse(text string) Marker fails BadMarker {
+	let mut m = Marker{
+		Kind:      "",
+		Generator: "",
+		Contract:  "",
+		Digest:    "",
+		Subjects:  []string{},
+	}
+	for line in linesOf(text) {
+		let trimmed = strings.TrimSuffix(line, "\n")
+		let parts = strings.Cut(trimmed, " ")
+		let (key, value) = match parts {
+		case option.Some{Value: h}:
+			(h.Before, h.After)
+		case option.None:
+			return BadMarker{Reason: Name + ": the line " + strconv.Quote(line) + " is not a key and a value"}
+		}
+		if key == "kind" {
+			m.Kind = value
+		} else if key == "generator" {
+			m.Generator = value
+		} else if key == "subject" {
+			let (_, _, ok) = SplitSubject(value)
+			if !ok {
+				return BadMarker{Reason: Name + ": subject " + strconv.Quote(value) + " is not PATH.NAME"}
+			}
+			m.Subjects = m.Subjects.Append(value)
+		} else if key == "contract" {
+			m.Contract = value
+		} else if key == "digest" {
+			m.Digest = value
+		} else {
+			return BadMarker{Reason: Name + ": no key " + strconv.Quote(key)}
+		}
+	}
+	if m.Kind == "" || m.Generator == "" || m.Digest == "" {
+		return BadMarker{Reason: Name + ": a marker names its kind, generator and digest"}
+	}
+	m
+}
+
+// Digest computes the canonical SHA-256 digest of a folder tree, excluding ergo.gen.
+func Digest(t FileTree) string {
+	let h = sha256.New()
+	for i in 0..t.Paths.Len() {
+		let name = t.Paths[i]
+		if name == Name {
+			continue
+		}
+		let content = t.Texts[i]
+		h.Write(strconv.Itoa(name.Len()) + " " + name + " " + strconv.Itoa(content.Len()) + "\n")
+		h.Write(content)
+	}
+	let sum = h.Digest()
+	h.Close()
+	"sha256:" + hex.Encode(sum)
+}
+
+// With returns t with Name added holding m stamped by Digest(t).
+func With(t FileTree, m Marker) FileTree {
+	let stamped = Marker{..m, Digest: Digest(t)}
+	PutFile(t, Name, Text(stamped))
+}
+
+func toSlash(p string) string {
+	strings.ReplaceAll(p, "\\", "/")
+}
+
+// ReadTree walks dir through fs.Files and reads every non-directory file relative to dir.
+func ReadTree(dir string) FileTree fails IOError needs fs.Files {
+	let visited = fs.Walk(dir) catch {
+	case fs.NotFound as nf:
+		return IOError{Path: nf.Path, Reason: nf.Path + ": no such file or directory"}
+	case fs.Denied as dn:
+		return IOError{Path: dn.Path, Reason: dn.Path + ": permission denied"}
+	case fs.Failed as fl:
+		return IOError{Path: fl.Path, Reason: fl.Path + ": " + fl.Reason}
+	}
+	let mut paths = []string{}
+	let mut texts = []string{}
+	for p in visited {
+		let info = fs.Files.Lstat(p) catch {
+		case fs.NotFound as nf:
+			return IOError{Path: nf.Path, Reason: nf.Path + ": no such file or directory"}
+		case fs.Denied as dn:
+			return IOError{Path: dn.Path, Reason: dn.Path + ": permission denied"}
+		case fs.Failed as fl:
+			return IOError{Path: fl.Path, Reason: fl.Path + ": " + fl.Reason}
+		}
+		if info.Dir {
+			continue
+		}
+		let rel = filepath.Rel(dir, p) catch {
+		case err:
+			return IOError{Path: p, Reason: err.Base + ": cannot relativize " + err.Target}
+		}
+		let body = fs.Files.ReadFile(p) catch {
+		case fs.NotFound as nf:
+			return IOError{Path: nf.Path, Reason: nf.Path + ": no such file or directory"}
+		case fs.Denied as dn:
+			return IOError{Path: dn.Path, Reason: dn.Path + ": permission denied"}
+		case fs.Failed as fl:
+			return IOError{Path: fl.Path, Reason: fl.Path + ": " + fl.Reason}
+		}
+		paths = paths.Append(filepath.Clean(toSlash(rel)))
+		texts = texts.Append(body)
+	}
+	NewTree(paths, texts)
+}
+
+// Read reads and parses dir/ergo.gen, returning (zero, false) when absent.
+func Read(dir string) (Marker, bool) fails BadMarker | IOError needs fs.Files {
+	let file = filepath.Join([]string{dir, Name})
+	let info = fs.Files.Lstat(file) catch {
+	case fs.NotFound:
+		return (Marker{Kind: "", Generator: "", Contract: "", Digest: "", Subjects: []string{}}, false)
+	case fs.Denied as dn:
+		return IOError{Path: dn.Path, Reason: dn.Path + ": permission denied"}
+	case fs.Failed as fl:
+		return IOError{Path: fl.Path, Reason: fl.Path + ": " + fl.Reason}
+	}
+	if info.Dir {
+		return IOError{Path: file, Reason: file + ": not a regular file"}
+	}
+	let data = fs.Files.ReadFile(file) catch {
+	case fs.NotFound as nf:
+		return IOError{Path: nf.Path, Reason: nf.Path + ": no such file or directory"}
+	case fs.Denied as dn:
+		return IOError{Path: dn.Path, Reason: dn.Path + ": permission denied"}
+	case fs.Failed as fl:
+		return IOError{Path: fl.Path, Reason: fl.Path + ": " + fl.Reason}
+	}
+	let m = Parse(data) catch {
+	case BadMarker as bm:
+		return BadMarker{Reason: dir + ": " + bm.Reason}
+	}
+	(m, true)
+}
+
+// Held reports whether dir holds an ergo.gen marker whose digest matches the folder tree.
+func Held(dir string) bool needs fs.Files {
+	let (m, ok) = Read(dir) catch {
+	case BadMarker, IOError:
+		return false
+	}
+	if !ok {
+		return false
+	}
+	let files = ReadTree(dir) catch {
+	case IOError:
+		return false
+	}
+	Digest(files) == m.Digest
+}
+
+// Stamp stamps m with the digest of dir's current files and writes dir/ergo.gen.
+func Stamp(dir string, m Marker) fails IOError needs fs.Files | fs.Writes {
+	let files = try ReadTree(dir)
+	let stamped = Marker{..m, Digest: Digest(files)}
+	let target = filepath.Join([]string{dir, Name})
+	fs.Writes.WriteFile(target, Text(stamped)) catch {
+	case fs.NotFound as nf:
+		return IOError{Path: nf.Path, Reason: nf.Path + ": no such file or directory"}
+	case fs.Denied as dn:
+		return IOError{Path: dn.Path, Reason: dn.Path + ": permission denied"}
+	case fs.Failed as fl:
+		return IOError{Path: fl.Path, Reason: fl.Path + ": " + fl.Reason}
+	}
+}
+
+func cleanToken(s string, fallback string) string {
+	let cleaned = strings.ReplaceAll(strings.ReplaceAll(s, "\n", "_"), "\r", "_")
+	if cleaned == "" { fallback } else { cleaned }
+}
+
+func makeSubjects(xs []string) []string {
+	let mut out = []string{}
+	for i, s in xs {
+		let pkg = cleanToken(s, "pkg"+strconv.Itoa(i))
+		out = out.Append(pkg + ".Op" + strconv.Itoa(i))
+	}
+	out
+}
+
+func markerEqual(a Marker, b Marker) bool {
+	if a.Kind != b.Kind || a.Generator != b.Generator || a.Contract != b.Contract || a.Digest != b.Digest {
+		return false
+	}
+	if a.Subjects.Len() != b.Subjects.Len() {
+		return false
+	}
+	for i in 0..a.Subjects.Len() {
+		if a.Subjects[i] != b.Subjects[i] {
+			return false
+		}
+	}
+	true
+}
+
+// ParseRoundTrips: Parse reads back exactly what Text wrote for any valid Marker.
+law ParseRoundTrips(kind string, gen string, subjects []string, contract string, digest string) {
+	let m = Marker{
+		Kind:      cleanToken(kind, "cli"),
+		Generator: cleanToken(gen, "ergo gen cli"),
+		Contract:  cleanToken(contract, ""),
+		Digest:    cleanToken(digest, "sha256:00"),
+		Subjects:  makeSubjects(subjects),
+	}
+	let parsed = Parse(Text(m)) catch {
+	case BadMarker:
+		return false
+	}
+	markerEqual(parsed, m) && Text(parsed) == Text(m)
+}
+
+// SplitSubjectRoundTrips: SplitSubject recovers non-empty package path and declaration name.
+law SplitSubjectRoundTrips(pkg string, name string) {
+	let p = cleanToken(pkg, "m/p")
+	let n = strings.ReplaceAll(cleanToken(name, "Op"), ".", "_")
+	let (gotP, gotN, ok) = SplitSubject(p + "." + n)
+	ok && gotP == p && gotN == n
+}
+
+// DigestExcludesMarker: adding or editing ergo.gen in a tree never changes Digest.
+law DigestExcludesMarker(names []string, texts []string, markerBody string) {
+	let mut ps = []string{}
+	let mut ts = []string{}
+	for i, nm in names {
+		let clean = "f" + strconv.Itoa(i) + "_" + cleanToken(nm, "a.ergo")
+		if clean == Name {
+			continue
+		}
+		ps = ps.Append(clean)
+		ts = ts.Append(if i < texts.Len() { texts[i] } else { "" })
+	}
+	let base = NewTree(ps, ts)
+	let withMark = PutFile(base, Name, markerBody)
+	let changedMark = PutFile(base, Name, markerBody+"changed\n")
+	Digest(base) == Digest(withMark) && Digest(base) == Digest(changedMark)
+}
+
+// DigestOrderIndependent: permutation of input path/text insertion order preserves Digest.
+law DigestOrderIndependent(names []string, texts []string) {
+	let mut ps = []string{}
+	let mut ts = []string{}
+	for i, nm in names {
+		let p = "p" + strconv.Itoa(i) + "/" + cleanToken(nm, "file.ergo")
+		ps = ps.Append(p)
+		ts = ts.Append(if i < texts.Len() { texts[i] } else { "" })
+	}
+	let fwd = NewTree(ps, ts)
+	let mut rps = []string{}
+	let mut rts = []string{}
+	let mut j = ps.Len() - 1
+	for j >= 0 {
+		rps = rps.Append(ps[j])
+		rts = rts.Append(ts[j])
+		j = j - 1
+	}
+	let rev = NewTree(rps, rts)
+	Digest(fwd) == Digest(rev)
+}
+
+func memWriteTree(dir string, t FileTree) fails fs.NotFound | fs.Denied | fs.Failed needs fs.Writes {
+	try fs.Writes.MkdirAll(dir)
+	for i in 0..t.Paths.Len() {
+		let p = filepath.Join([]string{dir, t.Paths[i]})
+		let d = filepath.Dir(p)
+		if d != "" && d != "." {
+			try fs.Writes.MkdirAll(d)
+		}
+		try fs.Writes.WriteFile(p, t.Texts[i])
+	}
+}
+
+test MarkerHoldsOnlyItsFolder {
+	let dirs = []string{"dir0", "dir1"}
+	let files0Paths = []string{"f0.ergo", "d0/f1.ergo", "d1/sub/f2.ergo"}
+	let files0Texts = []string{"let x0 = 1\n", "let x1 = 2\n", "let x2 = 3\n"}
+	let tree0 = NewTree(files0Paths, files0Texts)
+	let mark = Marker{
+		Kind:      "cli",
+		Generator: "ergo gen cli",
+		Subjects:  []string{"m/p.Op"},
+		Contract:  "sha256:00",
+		Digest:    "",
+	}
+	let mem = fstest.NewMemory()
+	with context { fs.Files: mem, fs.Writes: mem } {
+		memWriteTree(dirs[0], tree0) catch {
+		case _:
+			assert false
+		}
+		Stamp(dirs[0], mark) catch {
+		case _:
+			assert false
+		}
+		assert Held(dirs[0])
+		let stamped = fs.Files.ReadFile(filepath.Join([]string{dirs[0], Name})) catch {
+		case _:
+			assert false
+			return
+		}
+		let expected = match LookupFile(With(tree0, mark), Name) {
+		case option.Some{Value: v}:
+			v
+		case option.None:
+			""
+		}
+		assert expected == stamped
+
+		let parsed = Parse(stamped) catch {
+		case _:
+			assert false
+			return
+		}
+		assert Text(parsed) == stamped
+
+		let moved = NewTree([]string{"f0.ergox", "d0/f1.ergox", "d1/sub/f2.ergox"}, files0Texts)
+		memWriteTree(dirs[1], moved) catch {
+		case _:
+			assert false
+		}
+		fs.Writes.WriteFile(filepath.Join([]string{dirs[1], Name}), stamped) catch {
+		case _:
+			assert false
+		}
+		assert !Held(dirs[1])
+
+		fs.Writes.WriteFile(filepath.Join([]string{dirs[0], "d0/f1.ergo"}), "let x1 = 9\n") catch {
+		case _:
+			assert false
+		}
+		assert !Held(dirs[0])
+
+		fs.Writes.WriteFile(filepath.Join([]string{dirs[0], "d0/f1.ergo"}), "let x1 = 2\n") catch {
+		case _:
+			assert false
+		}
+		assert Held(dirs[0])
+
+		fs.Writes.WriteFile(filepath.Join([]string{dirs[0], "added.ergo"}), "let y = 1\n") catch {
+		case _:
+			assert false
+		}
+		assert !Held(dirs[0])
+
+		fs.Writes.Remove(filepath.Join([]string{dirs[0], "added.ergo"})) catch {
+		case _:
+			assert false
+		}
+		assert Held(dirs[0])
+
+		fs.Writes.Remove(filepath.Join([]string{dirs[0], "f0.ergo"})) catch {
+		case _:
+			assert false
+		}
+		assert !Held(dirs[0])
+	}
+}
+
+test ParseEdgeCasesAndEmptySubjects {
+	let bind = Marker{
+		Kind:      "bind",
+		Generator: "ergo bind go",
+		Subjects:  []string{},
+		Contract:  "",
+		Digest:    "sha256:abc",
+	}
+	let raw = Text(bind)
+	let got = Parse(raw) catch {
+	case _:
+		assert false
+		return
+	}
+	assert got.Subjects.Len() == 0 && got.Kind == "bind" && got.Contract == ""
+	let noTrailing = strings.TrimSuffix(raw, "\n")
+	let gotNoNL = Parse(noTrailing) catch {
+	case _:
+		assert false
+		return
+	}
+	assert Text(gotNoNL) == raw
+
+	let bads = []string{
+		"",
+		"kind cli\n\ngenerator x\ndigest y\n",
+		"kind\n",
+		"kind cli\ngenerator x\nsubject noDot\ndigest y\n",
+		"kind cli\ngenerator x\nunknown z\ndigest y\n",
+		"kind cli\ngenerator x\n",
+	}
+	for bad in bads {
+		let _ = Parse(bad) catch {
+		case BadMarker:
+			continue
+		}
+		assert false
+	}
+
+	let (_, _, ok0) = SplitSubject("noslash")
+	let (_, _, ok1) = SplitSubject(".lead")
+	let (_, _, ok2) = SplitSubject("trail.")
+	assert !ok0 && !ok1 && !ok2
+}

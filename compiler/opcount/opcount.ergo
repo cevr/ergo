@@ -1,0 +1,441 @@
+import option
+import strconv
+import strings
+
+// NoCounter reports that no hardware user-instruction counter ran.
+let NoCounter = "NoCounter"
+
+// Multiplexed reports that the kernel multiplexed the hardware counter.
+let Multiplexed = "Multiplexed"
+
+// RunIncomplete reports that the measured process failed or left descendants running.
+let RunIncomplete = "RunIncomplete"
+
+// NotEquivalent reports that two compared programs produced different output.
+let NotEquivalent = "NotEquivalent"
+
+// NoMetric reports that no run reported a value for the requested metric.
+let NoMetric = "NoMetric"
+
+// NoSampler reports that host sampling or symbol reading is unavailable.
+let NoSampler = "NoSampler"
+
+// PartsShort reports that sampling lost events, throttled, or drifted from the count.
+let PartsShort = "PartsShort"
+
+// PerfRecordLost is the Linux perf_event record type for lost samples.
+let PerfRecordLost = uint32(2)
+
+// PerfRecordComm is the Linux perf_event record type for comm/exec metadata.
+let PerfRecordComm = uint32(3)
+
+// PerfRecordThrottle is the Linux perf_event record type for sample throttling.
+let PerfRecordThrottle = uint32(5)
+
+// PerfRecordSample is the Linux perf_event record type for an instruction sample.
+let PerfRecordSample = uint32(9)
+
+// PerfRecordLostSamples is the Linux perf_event record type for lost-sample counts.
+let PerfRecordLostSamples = uint32(13)
+
+// PerfMiscCommExec is the Linux perf_event_header.misc bit marking an exec record.
+let PerfMiscCommExec = uint32(8192)
+
+// OpcountError reports malformed binary counters or CPU list inputs.
+type OpcountError { Reason string }
+
+// Run holds the measured user-space instruction count, completion state, and rusage of a run.
+type Run {
+	Instructions uint64,
+	Uncounted    string,
+	Why          string,
+	Incomplete   string,
+	UserCPUNs    uint64,
+	SysCPUNs     uint64,
+	MaxRSSKiB    uint64,
+	ExitOK       bool,
+}
+
+// Refusal returns the run's refusal identifier and reason, preferring RunIncomplete.
+func RunRefusal(r Run) (string, string) {
+	if r.Incomplete != "" {
+		return (RunIncomplete, r.Incomplete)
+	}
+	(r.Uncounted, r.Why)
+}
+
+func formatUint64(n uint64) string {
+	strings.FromBytes(strconv.AppendUint([]byte{}, n, 10))
+}
+
+// DecodeCounter interprets perf_event read_format (value, enabled, running) words.
+func DecodeCounter(value uint64, enabled uint64, running uint64) (uint64, string, string) {
+	if enabled == uint64(0) {
+		return (uint64(0), NoCounter, "the counter was never enabled: the program was not exec'd under it")
+	}
+	if running < enabled {
+		return (uint64(0), Multiplexed, "the counter ran " + formatUint64(running) + " of " + formatUint64(enabled) + " ns enabled: the kernel multiplexed it, so the count is short")
+	}
+	(value, "", "")
+}
+
+// DecodeUint16 reads a 16-bit unsigned integer at offset in buf.
+func DecodeUint16(buf []byte, off int, bigEndian bool) uint16 {
+	if bigEndian {
+		return uint16(buf[off])*uint16(256) + uint16(buf[off+1])
+	}
+	uint16(buf[off]) + uint16(buf[off+1])*uint16(256)
+}
+
+// DecodeUint32 reads a 32-bit unsigned integer at offset in buf.
+func DecodeUint32(buf []byte, off int, bigEndian bool) uint32 {
+	if bigEndian {
+		return uint32(buf[off])*uint32(16777216) + uint32(buf[off+1])*uint32(65536) + uint32(buf[off+2])*uint32(256) + uint32(buf[off+3])
+	}
+	uint32(buf[off]) + uint32(buf[off+1])*uint32(256) + uint32(buf[off+2])*uint32(65536) + uint32(buf[off+3])*uint32(16777216)
+}
+
+// DecodeUint64 reads a 64-bit unsigned integer at offset in buf.
+func DecodeUint64(buf []byte, off int, bigEndian bool) uint64 {
+	let lo = uint64(DecodeUint32(buf, off, bigEndian))
+	let hi = uint64(DecodeUint32(buf, off+4, bigEndian))
+	if bigEndian {
+		return lo*uint64(4294967296) + hi
+	}
+	lo + hi*uint64(4294967296)
+}
+
+// DecodeCounterBytes decodes a 24-byte perf_event counter buffer (value, enabled, running).
+func DecodeCounterBytes(buf []byte, bigEndian bool) (uint64, string, string) fails OpcountError {
+	if buf.Len() < 24 {
+		return OpcountError{Reason: "read of the instruction counter: " + strconv.Itoa(buf.Len()) + " bytes"}
+	}
+	let value = DecodeUint64(buf, 0, bigEndian)
+	let enabled = DecodeUint64(buf, 8, bigEndian)
+	let running = DecodeUint64(buf, 16, bigEndian)
+	DecodeCounter(value, enabled, running)
+}
+
+// PeriodFromRate computes the odd instruction sampling period from env override and kernel max rate text.
+func PeriodFromRate(envPeriod string, maxRateText string) uint64 {
+	let trimmedEnv = strings.TrimSpace(envPeriod)
+	if trimmedEnv != "" {
+		let parsed = strconv.ParseInt(trimmedEnv, 10, 64) catch {
+		case _:
+			int64(0)
+		}
+		if parsed > int64(0) {
+			return uint64(parsed)
+		}
+	}
+	let mut rate = 100000.0
+	let trimmedRate = strings.TrimSpace(maxRateText)
+	if trimmedRate != "" {
+		let r = strconv.ParseFloat(trimmedRate) catch {
+		case _:
+			0.0
+		}
+		if r > 0.0 {
+			rate = r
+		}
+	}
+	let raw = uint64(20000000000.0 / rate)
+	raw | uint64(1)
+}
+
+// ParseOnlineCPUs parses a Linux sysfs CPU online list such as "0-15,18".
+func ParseOnlineCPUs(text string) []int fails OpcountError {
+	let trimmed = strings.TrimSpace(text)
+	if trimmed == "" {
+		return OpcountError{Reason: "cpu list " + strconv.Quote(text)}
+	}
+	let mut cpus = []int{}
+	for item in strings.Split(trimmed, ",") {
+		match strings.Cut(item, "-") {
+		case option.Some{Value: h}:
+			let a = strconv.Atoi(h.Before) catch {
+			case _:
+				return OpcountError{Reason: "cpu list " + strconv.Quote(text)}
+			}
+			let b = strconv.Atoi(h.After) catch {
+			case _:
+				return OpcountError{Reason: "cpu list " + strconv.Quote(text)}
+			}
+			let mut c = a
+			for c <= b {
+				cpus = cpus.Append(c)
+				c = c + 1
+			}
+		case option.None:
+			let a = strconv.Atoi(item) catch {
+			case _:
+				return OpcountError{Reason: "cpu list " + strconv.Quote(text)}
+			}
+			cpus = cpus.Append(a)
+		}
+	}
+	cpus
+}
+
+// SampleTable accumulates decoded perf_event samples, exec timestamps, and loss counters in SoA columns.
+type SampleTable {
+	Pids      []uint32,
+	Times     []uint64,
+	IPs       []uint64,
+	ExecPids  []uint32,
+	ExecTimes []uint64,
+	Lost      uint64,
+	Throttled uint64,
+}
+
+// NewSampleTable returns an empty SampleTable.
+func NewSampleTable() SampleTable {
+	SampleTable{
+		Pids:      []uint32{},
+		Times:     []uint64{},
+		IPs:       []uint64{},
+		ExecPids:  []uint32{},
+		ExecTimes: []uint64{},
+		Lost:      uint64(0),
+		Throttled: uint64(0),
+	}
+}
+
+func recordExecTime(st mut SampleTable, pid uint32, at uint64) {
+	for i in 0..st.ExecPids.Len() {
+		if st.ExecPids[i] == pid {
+			if at > st.ExecTimes[i] {
+				st.ExecTimes[i] = at
+			}
+			return
+		}
+	}
+	st.ExecPids = st.ExecPids.Append(pid)
+	st.ExecTimes = st.ExecTimes.Append(at)
+}
+
+func lookupExecTime(st SampleTable, pid uint32) uint64 {
+	for i in 0..st.ExecPids.Len() {
+		if st.ExecPids[i] == pid {
+			return st.ExecTimes[i]
+		}
+	}
+	uint64(0)
+}
+
+// RecordSampleEvent folds one perf_event ring record into st.
+func RecordSampleEvent(st mut SampleTable, typ uint32, misc uint32, rec []byte, bigEndian bool) {
+	if typ == PerfRecordSample {
+		if rec.Len() >= 32 {
+			let ip = DecodeUint64(rec, 8, bigEndian)
+			let pid = DecodeUint32(rec, 16, bigEndian)
+			let ts = DecodeUint64(rec, 24, bigEndian)
+			st.IPs = st.IPs.Append(ip)
+			st.Pids = st.Pids.Append(pid)
+			st.Times = st.Times.Append(ts)
+		}
+		return
+	}
+	if typ == PerfRecordComm {
+		if (misc&PerfMiscCommExec) != uint32(0) && rec.Len() >= 24 {
+			let pid = DecodeUint32(rec, 8, bigEndian)
+			let at = DecodeUint64(rec, rec.Len()-8, bigEndian)
+			recordExecTime(st, pid, at)
+		}
+		return
+	}
+	if typ == PerfRecordLost || typ == PerfRecordLostSamples {
+		if rec.Len() >= 24 {
+			st.Lost = st.Lost + DecodeUint64(rec, 16, bigEndian)
+		} else {
+			st.Lost = st.Lost + uint64(1)
+		}
+		return
+	}
+	if typ == PerfRecordThrottle {
+		st.Throttled = st.Throttled + uint64(1)
+	}
+}
+
+// DrainRing decodes perf_event records from ring bytes starting at tail up to head and returns the new tail.
+func DrainRing(st mut SampleTable, data []byte, head uint64, tail uint64, bigEndian bool) uint64 {
+	let n = uint64(data.Len())
+	if n == uint64(0) {
+		return tail
+	}
+	let mut cur = tail
+	for cur < head {
+		let mut hdr = []byte{byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0)}
+		for i in 0..8 {
+			hdr[i] = data[int((cur+uint64(i))%n)]
+		}
+		let typ = DecodeUint32(hdr, 0, bigEndian)
+		let misc = uint32(DecodeUint16(hdr, 4, bigEndian))
+		let size = uint64(DecodeUint16(hdr, 6, bigEndian))
+		if size < uint64(8) || cur+size > head {
+			break
+		}
+		let mut rec = []byte{}
+		let mut j = uint64(0)
+		for j < size {
+			rec = rec.Append(data[int((cur+j)%n)])
+			j = j + uint64(1)
+		}
+		RecordSampleEvent(st, typ, misc, rec, bigEndian)
+		cur = cur + size
+	}
+	cur
+}
+
+// FinishSamples classifies samples collected in st against syms and validates completeness against r.
+func FinishSamples(st SampleTable, syms SymbolTable, counted uint64, rootPid uint32, r Run) Shares {
+	let mut sh = EmptyShares()
+	sh.Counted = counted
+	if st.Lost > uint64(0) {
+		sh.Refused = PartsShort
+		sh.Why = "the rings lost " + formatUint64(st.Lost) + " samples"
+		return sh
+	}
+	if st.Throttled > uint64(0) {
+		sh.Refused = PartsShort
+		sh.Why = "the kernel throttled the sampling " + formatUint64(st.Throttled) + " times (perf_event_max_sample_rate)"
+		return sh
+	}
+	let since = lookupExecTime(st, rootPid)
+	for i in 0..st.IPs.Len() {
+		let mut p = PartOutside
+		if st.Pids[i] == rootPid && st.Times[i] >= since {
+			p = SymbolPart(syms, st.IPs[i])
+		}
+		let pi = int(p)
+		sh.Samples[pi] = sh.Samples[pi] + uint64(1)
+	}
+	CheckShares(sh, r)
+}
+
+func appendUint64LE(dst []byte, v uint64) []byte {
+	let mut out = dst
+	let mut x = v
+	for _ in 0..8 {
+		out = out.Append(byte(x % uint64(256)))
+		x = x / uint64(256)
+	}
+	out
+}
+
+func appendUint32LE(dst []byte, v uint32) []byte {
+	let mut out = dst
+	let mut x = v
+	for _ in 0..4 {
+		out = out.Append(byte(x % uint32(256)))
+		x = x / uint32(256)
+	}
+	out
+}
+
+func appendUint16LE(dst []byte, v uint16) []byte {
+	let lo = byte(v % uint16(256))
+	let hi = byte(v / uint16(256))
+	dst.Append(lo).Append(hi)
+}
+
+// DecodeAlwaysMatchesModel: DecodeCounter returns NoCounter when enabled is 0 and Multiplexed when running < enabled.
+law DecodeAlwaysMatchesModel(value uint64, enabled uint64, running uint64) {
+	let (got, ref, _) = DecodeCounter(value, enabled, running)
+	if enabled == uint64(0) {
+		return ref == NoCounter && got == uint64(0)
+	}
+	if running < enabled {
+		return ref == Multiplexed && got == uint64(0)
+	}
+	ref == "" && got == value
+}
+
+// CounterBytesRoundTrip: encoding (value, enabled, running) in LE decodes identically via DecodeCounterBytes.
+law CounterBytesRoundTrip(value uint64, enabled uint64, running uint64) {
+	let mut raw = []byte{}
+	raw = appendUint64LE(raw, value)
+	raw = appendUint64LE(raw, enabled)
+	raw = appendUint64LE(raw, running)
+	let (g0, r0, w0) = DecodeCounterBytes(raw, false) catch {
+	case OpcountError:
+		return false
+	}
+	let (g1, r1, w1) = DecodeCounter(value, enabled, running)
+	g0 == g1 && r0 == r1 && w0 == w1
+}
+
+test DecodePerfRingAndSamples {
+	let mut ring = []byte{}
+	for _ in 0..128 {
+		ring = ring.Append(byte(0))
+	}
+	let mut rec1 = []byte{}
+	rec1 = appendUint32LE(rec1, PerfRecordComm)
+	rec1 = appendUint16LE(rec1, uint16(PerfMiscCommExec))
+	rec1 = appendUint16LE(rec1, uint16(32))
+	rec1 = appendUint32LE(rec1, uint32(42))
+	rec1 = appendUint32LE(rec1, uint32(42))
+	rec1 = appendUint64LE(rec1, uint64(0))
+	rec1 = appendUint64LE(rec1, uint64(100))
+
+	let mut rec2 = []byte{}
+	rec2 = appendUint32LE(rec2, PerfRecordSample)
+	rec2 = appendUint16LE(rec2, uint16(0))
+	rec2 = appendUint16LE(rec2, uint16(32))
+	rec2 = appendUint64LE(rec2, uint64(4096))
+	rec2 = appendUint32LE(rec2, uint32(42))
+	rec2 = appendUint32LE(rec2, uint32(42))
+	rec2 = appendUint64LE(rec2, uint64(90))
+
+	let mut rec3 = []byte{}
+	rec3 = appendUint32LE(rec3, PerfRecordSample)
+	rec3 = appendUint16LE(rec3, uint16(0))
+	rec3 = appendUint16LE(rec3, uint16(32))
+	rec3 = appendUint64LE(rec3, uint64(4100))
+	rec3 = appendUint32LE(rec3, uint32(42))
+	rec3 = appendUint32LE(rec3, uint32(42))
+	rec3 = appendUint64LE(rec3, uint64(110))
+
+	let stream = rec1.Concat(rec2).Concat(rec3)
+	let start = 96
+	for i in 0..stream.Len() {
+		ring[(start+i)%ring.Len()] = stream[i]
+	}
+	let mut st = NewSampleTable()
+	let newTail = DrainRing(&st, ring, uint64(start+stream.Len()), uint64(start), false)
+	assert newTail == uint64(start+stream.Len())
+	let syms = NewSymbolTable([]uint64{uint64(4096)}, []uint64{uint64(4200)}, []string{"main.work"})
+	let run = Run{
+		Instructions: uint64(100000),
+		Uncounted:    "",
+		Why:          "",
+		Incomplete:   "",
+		UserCPUNs:    uint64(0),
+		SysCPUNs:     uint64(0),
+		MaxRSSKiB:    uint64(0),
+		ExitOK:       true,
+	}
+	let sh = FinishSamples(st, syms, uint64(100000), uint32(42), run)
+	assert sh.Refused == ""
+	assert sh.Samples[int(PartProgram)] == uint64(1)
+	assert sh.Samples[int(PartOutside)] == uint64(1)
+}
+
+test ParseOnlineCPUsAndPeriod {
+	let cpus = ParseOnlineCPUs("0-3,5,7-8\n") catch {
+	case OpcountError:
+		assert false
+		return
+	}
+	assert cpus.Len() == 7 && cpus[0] == 0 && cpus[3] == 3 && cpus[4] == 5 && cpus[6] == 8
+
+	assert PeriodFromRate("5001", "100000") == uint64(5001)
+	assert PeriodFromRate("", "100000") == uint64(200001)
+
+	let _ = ParseOnlineCPUs("bad-cpu") catch {
+	case OpcountError:
+		return
+	}
+	assert false
+}

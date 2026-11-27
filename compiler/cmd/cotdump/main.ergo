@@ -1,0 +1,1037 @@
+// Command cotdump executes pure-Ergo compiler/genmark, compiler/opcount,
+// compiler/closure, and compiler/tsproj specs for parity checks.
+
+import compiler/closure
+import compiler/genmark
+import compiler/opcount
+import compiler/tsproj
+import fs
+import fstest
+import hex
+import io
+import json
+import option
+import os
+import strconv
+import strings
+
+type ReqFile {
+	Path string "path",
+	Text string "text",
+}
+
+type ReqSym {
+	Start uint64 "start",
+	End   uint64 "end",
+	Name  string "name",
+}
+
+type ReqAllow {
+	Owner  string "owner",
+	Path   string "path",
+	Reason string "reason",
+	Kind   string "kind",
+	Paths  []string "paths",
+}
+
+type ReqEntry {
+	Op   string "op",
+	Path string "path",
+}
+
+type ReqVisit {
+	Path   string "path",
+	Kind   uint8 "kind",
+	Target string "target",
+	Err    string "err",
+	Dev    uint64 "dev",
+	Ino    uint64 "ino",
+}
+
+type ReqWalk {
+	Key    string "key",
+	Visits []ReqVisit "visits",
+}
+
+type ReqRun {
+	Instructions uint64 "instructions",
+	Uncounted    string "uncounted",
+	Why          string "why",
+	Incomplete   string "incomplete",
+	UserCPUNs    uint64 "userCPUNs",
+	SysCPUNs     uint64 "sysCPUNs",
+	MaxRSSKiB    uint64 "maxRSSKiB",
+	ExitOK       bool "exitOK",
+}
+
+type Request {
+	Mode        string,
+	Text        string,
+	Dir         string,
+	StdDir      string,
+	FileName    string,
+	Encoding    string,
+	JavaScript  bool,
+	Marker      genmark.Marker,
+	Files       []ReqFile,
+	HexBytes    string,
+	BigEndian   bool,
+	Period      uint64,
+	EnvPeriod   string,
+	MaxRate     string,
+	OnlineCPUs  string,
+	SymName     string,
+	Syms        []ReqSym,
+	IP          uint64,
+	Head        uint64,
+	Tail        uint64,
+	Counted     uint64,
+	Run         ReqRun,
+	Args        []string,
+	ExpandIn    string,
+	ExpandN     int,
+	SlopeSmall  float64,
+	SlopeLarge  float64,
+	SmallN      int,
+	LargeN      int,
+	MedXs       []float64,
+	HookText    string,
+	VmHWMText   string,
+	Deps        []string,
+	Embeds      []string,
+	Allows      []ReqAllow,
+	Entries     []ReqEntry,
+	Roots       []string,
+	Visits      []ReqVisit,
+	Target      string,
+	FailMissing bool,
+	Mountinfo   string,
+	Scratch     []string,
+	Kernel      []string,
+	InitPwd     string,
+	Walks       []ReqWalk,
+	Changed     []string,
+	Writable    []string,
+	HasIdentity bool,
+	Names       []string,
+	CostKeys    []string,
+	CostVals    []float64,
+	Budget      float64,
+	Alone       []string,
+	CPUKeys     []string,
+	CPUVals     []float64,
+	RecCost     float64,
+	Env1        []string,
+	Env2        []string,
+	Cache       string,
+	Pkg         string,
+	Unobs       string,
+	Recs        []closure.RunRecord,
+	CostSec     float64,
+	Unbounded   bool,
+	EnvDur      int,
+	HasEnd      bool,
+	NowNs       uint64,
+	EndNs       uint64,
+	GoEnv       string,
+	GoRoot      string,
+	MemoPath    string,
+	RootPid     uint32,
+}
+
+type RespParse {
+	Kind      string "kind",
+	Generator string "generator",
+	Contract  string "contract",
+	Digest    string "digest",
+	Subjects  []string "subjects",
+	Found     bool "found",
+	Held      bool "held",
+	Err       string "err",
+}
+
+func emptyRespParse() RespParse {
+	RespParse{Kind: "", Generator: "", Contract: "", Digest: "", Subjects: []string{}, Found: false, Held: false, Err: ""}
+}
+
+type RespDecode {
+	Value   uint64 "value",
+	RefID   string "refID",
+	RefWhy  string "refWhy",
+	Period  uint64 "period",
+	CPUs    []int "cpus",
+	Part    string "part",
+	SymPart string "symPart",
+	Err     string "err",
+}
+
+func emptyRespDecode() RespDecode {
+	RespDecode{Value: uint64(0), RefID: "", RefWhy: "", Period: uint64(0), CPUs: []int{}, Part: "", SymPart: "", Err: ""}
+}
+
+type RespWorkload {
+	Unit      string "unit",
+	Small     int "small",
+	Large     int "large",
+	Args      []string "args",
+	Binary    string "binary",
+	Procs     int "procs",
+	InputKind string "inputKind",
+	InputDir  string "inputDir",
+	InputArgs []string "inputArgs",
+	Control   string "control",
+	Floor     string "floor",
+	FromStdin bool "fromStdin",
+	Problems  []string "problems",
+	Expanded  []string "expanded",
+}
+
+type RespSamples {
+	NextHead uint64 "nextHead",
+	Total    uint64 "total",
+	Samples  []uint64 "samples",
+	Counted  uint64 "counted",
+	Refused  string "refused",
+	Why      string "why",
+}
+
+type RespClosureAllow {
+	ValErrs  []string "valErrs",
+	Ops      []string "ops",
+	Paths    []string "paths",
+	Outside  []string "outside",
+	Verdict  string "verdict",
+	IdCounts string "idCounts",
+	Err      string "err",
+}
+
+type RespResolve {
+	Exists      bool "exists",
+	Dir         bool "dir",
+	Links       []string "links",
+	Reached     string "reached",
+	Stop        string "stop",
+	Lost        string "lost",
+	HasErr      bool "hasErr",
+	MountErr    string "mountErr",
+	MountPoints []string "mountPoints",
+	MountTypes  []string "mountTypes",
+	MountRO     []bool "mountRO",
+}
+
+func emptyRespResolve() RespResolve {
+	RespResolve{
+		Exists:      false,
+		Dir:         false,
+		Links:       []string{},
+		Reached:     "",
+		Stop:        "",
+		Lost:        "",
+		HasErr:      false,
+		MountErr:    "",
+		MountPoints: []string{},
+		MountTypes:  []string{},
+		MountRO:     []bool{},
+	}
+}
+
+type RespSplitRun {
+	Args         []string "args",
+	Tests        []string "tests",
+	Cost         float64 "cost",
+	DeadlineCost float64 "deadlineCost",
+	Unbounded    bool "unbounded",
+	Slowest      string "slowest",
+}
+
+type RespSplit {
+	Tests    []string "tests",
+	Runs     []RespSplitRun "runs",
+	Heavy    []int "heavy",
+	PlanCost float64 "planCost",
+	Exact    string "exact",
+	Fails    string "fails",
+}
+
+type RespReuse {
+	EnvDiff    string "envDiff",
+	OwnCache   bool "ownCache",
+	ReuseErr   string "reuseErr",
+	DeadNs     uint64 "deadNs",
+	DeadSet    bool "deadSet",
+	DeadErr    string "deadErr",
+	StdKey     string "stdKey",
+	GoRootErr  string "goRootErr",
+	Memo       string "memo",
+	SelTests   []string "selTests",
+	SelPattern string "selPattern",
+	TestLog    string "testLog",
+}
+
+type RespTsproj {
+	Params  []string "params",
+	Pattern string "pattern",
+	UnitsN  int "unitsN",
+	Output  string "output",
+	Served  string "served",
+	Err     string "err",
+}
+
+func emptyRespTsproj() RespTsproj {
+	RespTsproj{Params: []string{}, Pattern: "", UnitsN: 0, Output: "", Served: "", Err: ""}
+}
+
+func formatUint64(n uint64) string {
+	strings.FromBytes(strconv.AppendUint([]byte{}, n, 10))
+}
+
+func readFileText(path string) string fails os.Exit needs fs.Files {
+	fs.Files.ReadFile(path) catch {
+	case _:
+		return os.Exit{Code: 1, Message: "failed to read " + path}
+	}
+}
+
+func findMem(ms []json.Member, key string) option.Option[json.Value] {
+	for m in ms {
+		if m.Key == key {
+			return option.Some{Value: m.Value}
+		}
+	}
+	option.None
+}
+
+func memStr(ms []json.Member, key string) string {
+	match findMem(ms, key) {
+	case option.Some{Value: v}:
+		match v {
+		case json.Str as s:
+			s.Value
+		case _:
+			""
+		}
+	case option.None:
+		""
+	}
+}
+
+func numText(v json.Value) string {
+	json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v)
+}
+
+func memBool(ms []json.Member, key string) bool {
+	match findMem(ms, key) {
+	case option.Some{Value: v}:
+		json.Decode(json.Codec[bool]{MaxBytes: 0, MaxDepth: 0}, numText(v)) catch {
+		case _:
+			false
+		}
+	case option.None:
+		false
+	}
+}
+
+func memInt(ms []json.Member, key string) int {
+	match findMem(ms, key) {
+	case option.Some{Value: v}:
+		match v {
+		case json.Num:
+			strconv.Atoi(numText(v)) catch {
+			case _:
+				0
+			}
+		case _:
+			0
+		}
+	case option.None:
+		0
+	}
+}
+
+func memU64(ms []json.Member, key string) uint64 {
+	match findMem(ms, key) {
+	case option.Some{Value: v}:
+		match v {
+		case json.Num:
+			let n = strconv.ParseInt(numText(v), 10, 64) catch {
+			case _:
+				int64(0)
+			}
+			if n < int64(0) { uint64(0) } else { uint64(n) }
+		case _:
+			uint64(0)
+		}
+	case option.None:
+		uint64(0)
+	}
+}
+
+func memF64(ms []json.Member, key string) float64 {
+	match findMem(ms, key) {
+	case option.Some{Value: v}:
+		match v {
+		case json.Num:
+			strconv.ParseFloat(numText(v)) catch {
+			case _:
+				0.0
+			}
+		case _:
+			0.0
+		}
+	case option.None:
+		0.0
+	}
+}
+
+func memStrSlice(ms []json.Member, key string) []string {
+	let mut out = []string{}
+	match findMem(ms, key) {
+	case option.Some{Value: v}:
+		match v {
+		case json.Array as arr:
+			for it in arr.Items {
+				match it {
+				case json.Str as s:
+					out = out.Append(s.Value)
+				case _:
+				}
+			}
+		case _:
+		}
+	case option.None:
+	}
+	out
+}
+
+func memF64Slice(ms []json.Member, key string) []float64 {
+	let mut out = []float64{}
+	match findMem(ms, key) {
+	case option.Some{Value: v}:
+		match v {
+		case json.Array as arr:
+			for it in arr.Items {
+				match it {
+				case json.Num:
+					let f = strconv.ParseFloat(numText(it)) catch {
+					case _:
+						0.0
+					}
+					out = out.Append(f)
+				case _:
+				}
+			}
+		case _:
+		}
+	case option.None:
+	}
+	out
+}
+
+func subRaw(ms []json.Member, key string) string {
+	match findMem(ms, key) {
+	case option.Some{Value: v}:
+		json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v)
+	case option.None:
+		""
+	}
+}
+
+func decodeMarker(ms []json.Member) genmark.Marker {
+	let raw = subRaw(ms, "marker")
+	if raw == "" || raw == "null" {
+		return genmark.Marker{Kind: "", Generator: "", Contract: "", Digest: "", Subjects: []string{}}
+	}
+	json.Decode(json.Codec[genmark.Marker]{MaxBytes: 0, MaxDepth: 0}, raw) catch {
+	case _:
+		genmark.Marker{Kind: "", Generator: "", Contract: "", Digest: "", Subjects: []string{}}
+	}
+}
+
+func decodeRun(ms []json.Member) ReqRun {
+	let raw = subRaw(ms, "run")
+	if raw == "" || raw == "null" {
+		return ReqRun{Instructions: uint64(0), Uncounted: "", Why: "", Incomplete: "", UserCPUNs: uint64(0), SysCPUNs: uint64(0), MaxRSSKiB: uint64(0), ExitOK: false}
+	}
+	json.Decode(json.Codec[ReqRun]{MaxBytes: 0, MaxDepth: 0}, raw) catch {
+	case _:
+		ReqRun{Instructions: uint64(0), Uncounted: "", Why: "", Incomplete: "", UserCPUNs: uint64(0), SysCPUNs: uint64(0), MaxRSSKiB: uint64(0), ExitOK: false}
+	}
+}
+
+func decodeReq(raw string) Request fails os.Exit {
+	let val = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, raw) catch {
+	case _:
+		return os.Exit{Code: 1, Message: "invalid request json"}
+	}
+	let ms = match val {
+	case json.Object as obj:
+		obj.Members
+	case _:
+		return os.Exit{Code: 1, Message: "request must be json object"}
+	}
+	let files = match subRaw(ms, "files") {
+	case "", "null":
+		[]ReqFile{}
+	case s:
+		json.Decode(json.Codec[[]ReqFile]{MaxBytes: 0, MaxDepth: 0}, s) catch {
+		case _:
+			[]ReqFile{}
+		}
+	}
+	let syms = match subRaw(ms, "syms") {
+	case "", "null":
+		[]ReqSym{}
+	case s:
+		json.Decode(json.Codec[[]ReqSym]{MaxBytes: 0, MaxDepth: 0}, s) catch {
+		case _:
+			[]ReqSym{}
+		}
+	}
+	let allows = match subRaw(ms, "allows") {
+	case "", "null":
+		[]ReqAllow{}
+	case s:
+		json.Decode(json.Codec[[]ReqAllow]{MaxBytes: 0, MaxDepth: 0}, s) catch {
+		case _:
+			[]ReqAllow{}
+		}
+	}
+	let entries = match subRaw(ms, "entries") {
+	case "", "null":
+		[]ReqEntry{}
+	case s:
+		json.Decode(json.Codec[[]ReqEntry]{MaxBytes: 0, MaxDepth: 0}, s) catch {
+		case _:
+			[]ReqEntry{}
+		}
+	}
+	let visits = match subRaw(ms, "visits") {
+	case "", "null":
+		[]ReqVisit{}
+	case s:
+		json.Decode(json.Codec[[]ReqVisit]{MaxBytes: 0, MaxDepth: 0}, s) catch {
+		case _:
+			[]ReqVisit{}
+		}
+	}
+	let walks = match subRaw(ms, "walks") {
+	case "", "null":
+		[]ReqWalk{}
+	case s:
+		json.Decode(json.Codec[[]ReqWalk]{MaxBytes: 0, MaxDepth: 0}, s) catch {
+		case _:
+			[]ReqWalk{}
+		}
+	}
+	let recs = match subRaw(ms, "recs") {
+	case "", "null":
+		[]closure.RunRecord{}
+	case s:
+		json.Decode(json.Codec[[]closure.RunRecord]{MaxBytes: 0, MaxDepth: 0}, s) catch {
+		case _:
+			[]closure.RunRecord{}
+		}
+	}
+	Request{
+		Mode:        memStr(ms, "mode"),
+		Text:        memStr(ms, "text"),
+		Dir:         memStr(ms, "dir"),
+		StdDir:      memStr(ms, "stdDir"),
+		FileName:    memStr(ms, "fileName"),
+		Encoding:    memStr(ms, "encoding"),
+		JavaScript:  memBool(ms, "javaScript"),
+		Marker:      decodeMarker(ms),
+		Files:       files,
+		HexBytes:    memStr(ms, "hexBytes"),
+		BigEndian:   memBool(ms, "bigEndian"),
+		Period:      memU64(ms, "period"),
+		EnvPeriod:   memStr(ms, "envPeriod"),
+		MaxRate:     memStr(ms, "maxRate"),
+		OnlineCPUs:  memStr(ms, "onlineCPUs"),
+		SymName:     memStr(ms, "symName"),
+		Syms:        syms,
+		IP:          memU64(ms, "ip"),
+		Head:        memU64(ms, "head"),
+		Tail:        memU64(ms, "tail"),
+		Counted:     memU64(ms, "counted"),
+		Run:         decodeRun(ms),
+		Args:        memStrSlice(ms, "args"),
+		ExpandIn:    memStr(ms, "expandIn"),
+		ExpandN:     memInt(ms, "expandN"),
+		SlopeSmall:  memF64(ms, "slopeSmall"),
+		SlopeLarge:  memF64(ms, "slopeLarge"),
+		SmallN:      memInt(ms, "smallN"),
+		LargeN:      memInt(ms, "largeN"),
+		MedXs:       memF64Slice(ms, "medXs"),
+		HookText:    memStr(ms, "hookText"),
+		VmHWMText:   memStr(ms, "vmHWMText"),
+		Deps:        memStrSlice(ms, "deps"),
+		Embeds:      memStrSlice(ms, "embeds"),
+		Allows:      allows,
+		Entries:     entries,
+		Roots:       memStrSlice(ms, "roots"),
+		Visits:      visits,
+		Target:      memStr(ms, "target"),
+		FailMissing: memBool(ms, "failMissing"),
+		Mountinfo:   memStr(ms, "mountinfo"),
+		Scratch:     memStrSlice(ms, "scratch"),
+		Kernel:      memStrSlice(ms, "kernel"),
+		InitPwd:     memStr(ms, "initPwd"),
+		Walks:       walks,
+		Changed:     memStrSlice(ms, "changed"),
+		Writable:    memStrSlice(ms, "writable"),
+		HasIdentity: memBool(ms, "hasIdentity"),
+		Names:       memStrSlice(ms, "names"),
+		CostKeys:    memStrSlice(ms, "costKeys"),
+		CostVals:    memF64Slice(ms, "costVals"),
+		Budget:      memF64(ms, "budget"),
+		Alone:       memStrSlice(ms, "alone"),
+		CPUKeys:     memStrSlice(ms, "cpuKeys"),
+		CPUVals:     memF64Slice(ms, "cpuVals"),
+		RecCost:     memF64(ms, "recCost"),
+		Env1:        memStrSlice(ms, "env1"),
+		Env2:        memStrSlice(ms, "env2"),
+		Cache:       memStr(ms, "cache"),
+		Pkg:         memStr(ms, "pkg"),
+		Unobs:       memStr(ms, "unobs"),
+		Recs:        recs,
+		CostSec:     memF64(ms, "costSec"),
+		Unbounded:   memBool(ms, "unbounded"),
+		EnvDur:      memInt(ms, "envDur"),
+		HasEnd:      memBool(ms, "hasEnd"),
+		NowNs:       memU64(ms, "nowNs"),
+		EndNs:       memU64(ms, "endNs"),
+		GoEnv:       memStr(ms, "goEnv"),
+		GoRoot:      memStr(ms, "goRoot"),
+		MemoPath:    memStr(ms, "memoPath"),
+		RootPid:     uint32(memU64(ms, "rootPid")),
+	}
+}
+
+func runGenmarkMode(r Request) string fails os.Exit needs fs.Files {
+	if r.Mode == "genmark_parse" {
+		let m = genmark.Parse(r.Text) catch {
+		case genmark.BadMarker as e:
+			return json.Encode(json.Codec[RespParse]{MaxBytes: 0, MaxDepth: 0}, RespParse{..emptyRespParse(), Err: e.Reason})
+		}
+		return json.Encode(json.Codec[RespParse]{MaxBytes: 0, MaxDepth: 0}, RespParse{
+			..emptyRespParse(),
+			Kind:      m.Kind,
+			Generator: m.Generator,
+			Contract:  m.Contract,
+			Digest:    m.Digest,
+			Subjects:  m.Subjects,
+			Found:     true,
+		})
+	}
+	if r.Mode == "genmark_text" {
+		return genmark.Text(r.Marker)
+	}
+	if r.Mode == "genmark_digest" {
+		let mut paths = []string{}
+		let mut texts = []string{}
+		for f in r.Files {
+			paths = paths.Append(f.Path)
+			texts = texts.Append(f.Text)
+		}
+		return genmark.Digest(genmark.NewTree(paths, texts))
+	}
+	let held = genmark.Held(r.Dir)
+	let (m, found) = genmark.Read(r.Dir) catch {
+	case genmark.BadMarker as e:
+		return json.Encode(json.Codec[RespParse]{MaxBytes: 0, MaxDepth: 0}, RespParse{..emptyRespParse(), Held: held, Err: e.Reason})
+	case genmark.IOError as e:
+		return json.Encode(json.Codec[RespParse]{MaxBytes: 0, MaxDepth: 0}, RespParse{..emptyRespParse(), Held: held, Err: e.Path + ": " + e.Reason})
+	}
+	let tree = genmark.ReadTree(r.Dir) catch {
+	case genmark.IOError as e:
+		return json.Encode(json.Codec[RespParse]{MaxBytes: 0, MaxDepth: 0}, RespParse{..emptyRespParse(), Held: held, Found: found, Err: e.Path + ": " + e.Reason})
+	}
+	json.Encode(json.Codec[RespParse]{MaxBytes: 0, MaxDepth: 0}, RespParse{
+		Kind:      m.Kind,
+		Generator: m.Generator,
+		Contract:  m.Contract,
+		Digest:    genmark.Digest(tree),
+		Subjects:  m.Subjects,
+		Found:     found,
+		Held:      held,
+		Err:       "",
+	})
+}
+
+func makeSymTable(syms []ReqSym) opcount.SymbolTable {
+	let mut starts = []uint64{}
+	let mut ends = []uint64{}
+	let mut names = []string{}
+	for s in syms {
+		starts = starts.Append(s.Start)
+		ends = ends.Append(s.End)
+		names = names.Append(s.Name)
+	}
+	opcount.NewSymbolTable(starts, ends, names)
+}
+
+func runOpcountMode(r Request) string {
+	if r.Mode == "opcount_decode" {
+		let mut out = RespDecode{
+			..emptyRespDecode(),
+			Period: opcount.PeriodFromRate(r.EnvPeriod, r.MaxRate),
+			Part:   opcount.PartCounter(opcount.Classify(r.SymName)),
+		}
+		if r.Syms.Len() > 0 {
+			out.SymPart = opcount.PartCounter(opcount.SymbolPart(makeSymTable(r.Syms), r.IP))
+		}
+		if r.OnlineCPUs != "" {
+			out.CPUs = opcount.ParseOnlineCPUs(r.OnlineCPUs) catch {
+			case opcount.OpcountError as e:
+				out.Err = e.Reason
+				[]int{}
+			}
+		}
+		if r.HexBytes != "" {
+			let rawStr = hex.Decode(r.HexBytes) catch {
+			case _:
+				""
+			}
+			let raw = strings.Bytes(rawStr)
+			let (v, rid, rwhy) = opcount.DecodeCounterBytes(raw, r.BigEndian) catch {
+			case opcount.OpcountError as e:
+				out.Err = e.Reason
+				(uint64(0), "", "")
+			}
+			out.Value = v
+			out.RefID = rid
+			out.RefWhy = rwhy
+		}
+		return json.Encode(json.Codec[RespDecode]{MaxBytes: 0, MaxDepth: 0}, out)
+	}
+	if r.Mode == "opcount_workload" {
+		let (w, probs) = opcount.ParseWorkload(r.Text)
+		let mut pStrs = []string{}
+		for p in probs {
+			pStrs = pStrs.Append(opcount.FormatProblem(p))
+		}
+		return json.Encode(json.Codec[RespWorkload]{MaxBytes: 0, MaxDepth: 0}, RespWorkload{
+			Unit:      w.Unit,
+			Small:     w.Small,
+			Large:     w.Large,
+			Args:      w.Args,
+			Binary:    w.Binary,
+			Procs:     w.Procs,
+			InputKind: w.InputKind,
+			InputDir:  w.InputDir,
+			InputArgs: w.InputArgs,
+			Control:   w.Control,
+			Floor:     w.Floor,
+			FromStdin: opcount.FromStdin(w),
+			Problems:  pStrs,
+			Expanded:  opcount.Expand(r.Args, r.ExpandN, r.ExpandIn),
+		})
+	}
+	if r.Mode == "opcount_receipt" {
+		let summary = "slope=" + strconv.FormatFloat(opcount.Slope(r.SlopeSmall, r.SlopeLarge, r.SmallN, r.LargeN), 'g', -1) + ",med=" + strconv.FormatFloat(opcount.Median(r.MedXs), 'g', -1)
+		if r.Text != "" {
+			let parsed = opcount.ParseReceiptJSON(r.Text) catch {
+			case opcount.OpcountError as e:
+				return "ERR:" + e.Reason
+			}
+			return opcount.FormatReceiptJSON(parsed) + "\n|" + summary
+		}
+		let hm = opcount.ParseHookOutput(r.HookText) catch {
+		case opcount.OpcountError as e:
+			return "ERR:" + e.Reason
+		}
+		let hwm = match opcount.ParseProcStatusVmHWM(r.VmHWMText) {
+		case option.Some{Value: v}:
+			formatUint64(v)
+		case option.None:
+			"none"
+		}
+		return summary + ",cyc=" + formatUint64(hm.GCCycles) + ",alloc=" + formatUint64(hm.Allocs) + ",hwm=" + hwm
+	}
+	let rawStr = hex.Decode(r.HexBytes) catch {
+	case _:
+		""
+	}
+	let rawRing = strings.Bytes(rawStr)
+	let mut st = opcount.NewSampleTable()
+	let nextHead = opcount.DrainRing(&st, rawRing, r.Head, r.Tail, r.BigEndian)
+	let run = opcount.Run{
+		Instructions: r.Run.Instructions,
+		Uncounted:    r.Run.Uncounted,
+		Why:          r.Run.Why,
+		Incomplete:   r.Run.Incomplete,
+		UserCPUNs:    r.Run.UserCPUNs,
+		SysCPUNs:     r.Run.SysCPUNs,
+		MaxRSSKiB:    r.Run.MaxRSSKiB,
+		ExitOK:       r.Run.ExitOK,
+	}
+	let syms = makeSymTable(r.Syms)
+	let sh0 = opcount.FinishSamples(st, syms, r.Counted, r.RootPid, run)
+	let sh = opcount.CheckShares(sh0, run)
+	json.Encode(json.Codec[RespSamples]{MaxBytes: 0, MaxDepth: 0}, RespSamples{
+		NextHead: nextHead,
+		Total:    opcount.SharesTotal(sh),
+		Samples:  sh.Samples,
+		Counted:  sh.Counted,
+		Refused:  sh.Refused,
+		Why:      sh.Why,
+	})
+}
+
+func buildVisitStore(vs []ReqVisit) closure.VisitStore {
+	let mut st = closure.EmptyVisitStore()
+	for v in vs {
+		closure.PutVisit(&st, v.Path, v.Kind, v.Target, v.Err, v.Dev, v.Ino)
+	}
+	st
+}
+
+func runClosureMode(r Request) string {
+	if r.Mode == "closure_allow" {
+		let mut parts = []closure.AllowanceTable{}
+		let mut firstErr = ""
+		for a in r.Allows {
+			if a.Kind == "glob" {
+				let t = closure.Glob(a.Owner, a.Path, a.Reason) catch {
+				case closure.ClosureError as e:
+					firstErr = e.Reason
+					closure.EmptyAllowances()
+				}
+				parts = parts.Append(t)
+			} else if a.Kind == "every" {
+				parts = parts.Append(closure.EveryPackageAllowances())
+			} else {
+				parts = parts.Append(closure.Exactly(a.Owner, a.Reason, a.Paths))
+			}
+		}
+		let decl = closure.Declare(parts)
+		let valErrs = closure.ValidateAllowances(decl)
+		let mut pool = closure.NewClosurePool()
+		let cid = closure.AddClosure(&pool, r.Dir, r.Deps, r.Embeds, decl)
+		let mut ents = closure.EmptyEntries()
+		for e in r.Entries {
+			closure.AddEntry(&ents, e.Op, e.Path)
+		}
+		let (outsideEnts, usedKeys) = closure.CheckEntries(pool, cid, ents)
+		return json.Encode(json.Codec[RespClosureAllow]{MaxBytes: 0, MaxDepth: 0}, RespClosureAllow{
+			ValErrs:  valErrs,
+			Ops:      outsideEnts.Ops,
+			Paths:    outsideEnts.Paths,
+			Used:     usedKeys,
+			Verdict:  closure.VerdictLine("1s", "", outsideEnts.Ops.Len()),
+			IdCounts: closure.IdentityCounts(outsideEnts),
+			Err:      firstErr,
+		})
+	}
+	if r.Mode == "closure_resolve" {
+		let st = buildVisitStore(r.Visits)
+		let (w, hasErr) = closure.WalkWithStore(r.Roots, st, r.Target, r.FailMissing)
+		let mt = closure.ParseMountinfo(r.Mountinfo) catch {
+		case closure.ClosureError as e:
+			return json.Encode(json.Codec[RespResolve]{MaxBytes: 0, MaxDepth: 0}, RespResolve{..emptyRespResolve(), MountErr: e.Reason})
+		}
+		let mut mountErr = ""
+		if r.Mountinfo != "" {
+			closure.CheckMounts(mt, closure.SandboxSpec{Root: r.Dir, Scratch: r.Scratch, Kernel: r.Kernel}) catch {
+			case closure.ClosureError as e:
+				mountErr = e.Reason
+			}
+		}
+		return json.Encode(json.Codec[RespResolve]{MaxBytes: 0, MaxDepth: 0}, RespResolve{
+			Exists:      w.Exists,
+			Dir:         w.Dir,
+			Links:       w.Links,
+			Reached:     w.Reached,
+			Stop:        w.Stop,
+			Lost:        w.Lost,
+			HasErr:      hasErr,
+			MountErr:    mountErr,
+			MountPoints: mt.Points,
+			MountTypes:  mt.FSTypes,
+			MountRO:     mt.ReadOnly,
+		})
+	}
+	if r.Mode == "closure_readlog" {
+		let st = buildVisitStore(r.Visits)
+		let mut id = closure.EmptyIdentity()
+		id.HasIdentity = r.HasIdentity
+		id.Changed = r.Changed
+		id.Writable = r.Writable
+		for wk in r.Walks {
+			id.WalkKeys = id.WalkKeys.Append(wk.Key)
+			let wst = uint32(id.VisitStarts.Len())
+			id.WalkStarts = id.WalkStarts.Append(wst)
+			id.WalkLens = id.WalkLens.Append(uint32(1))
+			let vst = uint32(id.Visits.Paths.Len())
+			id.VisitStarts = id.VisitStarts.Append(vst)
+			id.VisitLens = id.VisitLens.Append(uint32(wk.Visits.Len()))
+			for v in wk.Visits {
+				closure.PutVisit(&id.Visits, v.Path, v.Kind, v.Target, v.Err, v.Dev, v.Ino)
+			}
+		}
+		let ents = closure.ReadLog(r.Text, r.InitPwd, r.Roots, r.Scratch, st, id) catch {
+		case closure.ClosureError as e:
+			return "ERR:" + e.Reason
+		}
+		return json.Encode(json.Codec[closure.EntryTable]{MaxBytes: 0, MaxDepth: 0}, ents)
+	}
+	if r.Mode == "closure_split" {
+		let tests = closure.ScanTestsFromSource(r.Text)
+		let useNames = if r.Names.Len() > 0 { r.Names } else { tests }
+		let p0 = closure.PlanPackage(useNames, r.CostKeys, r.CostVals, r.Budget, r.Alone)
+		let runs = closure.WithDeadlineCosts(p0, r.CPUKeys, r.CPUVals, r.RecCost)
+		let mut rOut = []RespSplitRun{}
+		for sr in runs {
+			rOut = rOut.Append(RespSplitRun{
+				Args:         sr.Args,
+				Tests:        sr.Tests,
+				Cost:         sr.Cost,
+				DeadlineCost: sr.DeadlineCost,
+				Unbounded:    sr.Unbounded,
+				Slowest:      closure.Slowest(sr),
+			})
+		}
+		let ex = if useNames.Len() > 0 { closure.ExactNames(useNames) } else { "" }
+		return json.Encode(json.Codec[RespSplit]{MaxBytes: 0, MaxDepth: 0}, RespSplit{
+			Tests:    tests,
+			Runs:     rOut,
+			Heavy:    closure.HeaviestFirst(runs),
+			PlanCost: closure.PlanCost(runs),
+			Exact:    ex,
+			Fails:    closure.FailureLines(r.HookText),
+		})
+	}
+	let mut deadErr = ""
+	let (dNs, dSet) = closure.RunDeadlineNs(r.CostSec, r.Unbounded, r.EnvDur, r.HasEnd, r.NowNs, r.EndNs) catch {
+	case closure.ClosureError as e:
+		deadErr = e.Reason
+		(uint64(0), false)
+	}
+	let (selTests, selPat) = closure.SelectedTests(r.Args, r.Names)
+	json.Encode(json.Codec[RespReuse]{MaxBytes: 0, MaxDepth: 0}, RespReuse{
+		EnvDiff:    closure.EnvDifference(r.Env1, r.Env2),
+		OwnCache:   closure.OwnCache(r.Cache, r.Pkg, r.Dir),
+		ReuseErr:   closure.ReuseRefusal(r.Recs, r.Pkg, r.Dir, r.Unobs, r.Names, r.Env2),
+		DeadNs:     dNs,
+		DeadSet:    dSet,
+		DeadErr:    deadErr,
+		StdKey:     closure.StdStoreKey(r.GoEnv),
+		GoRootErr:  closure.CheckGoRootOutsideCheckout(r.Dir, r.GoRoot),
+		Memo:       closure.MemoEntry(r.Cache, r.MemoPath),
+		SelTests:   selTests,
+		SelPattern: selPat,
+		TestLog:    closure.TestLogOf(r.Args),
+	})
+}
+
+func runTsprojMode(r Request) string needs fs.Files {
+	if r.Mode == "tsproj_transform" {
+		let mut out = RespTsproj{..emptyRespTsproj(), UnitsN: tsproj.Units(r.Text, r.Encoding)}
+		if r.Target != "" {
+			let (ps, pat) = tsproj.PathParameters(r.Target) catch {
+			case tsproj.ProjectionError as e:
+				out.Err = e.Reason
+				([]string{}, "")
+			}
+			out.Params = ps
+			out.Pattern = pat
+		}
+		if r.FileName != "" {
+			let res = tsproj.TransformWithStd(r.FileName, r.Text, r.StdDir, tsproj.Options{JavaScript: r.JavaScript, Encoding: r.Encoding}) catch {
+			case tsproj.ProjectionError as e:
+				out.Err = e.Reason
+				return json.Encode(json.Codec[RespTsproj]{MaxBytes: 0, MaxDepth: 0}, out)
+			}
+			out.Output = tsproj.FormatOutputJSON(res)
+		}
+		if r.HookText != "" {
+			let served = tsproj.ServeBuffer(r.HookText, r.StdDir) catch {
+			case tsproj.MapperError as e:
+				out.Err = e.Reason
+				""
+			}
+			out.Served = served
+		}
+		return json.Encode(json.Codec[RespTsproj]{MaxBytes: 0, MaxDepth: 0}, out)
+	}
+	""
+}
+
+func runRequest(r Request) string fails os.Exit needs fs.Files {
+	if strings.HasPrefix(r.Mode, "genmark_") {
+		return try runGenmarkMode(r)
+	}
+	if strings.HasPrefix(r.Mode, "opcount_") {
+		return runOpcountMode(r)
+	}
+	if strings.HasPrefix(r.Mode, "closure_") {
+		return runClosureMode(r)
+	}
+	if strings.HasPrefix(r.Mode, "tsproj_") {
+		return runTsprojMode(r)
+	}
+	os.Exit{Code: 2, Message: "unknown mode " + r.Mode}
+}
+
+func run(args []string) fails os.Exit needs fs.Files | io.Stdout {
+	if args.Len() < 1 {
+		return os.Exit{Code: 2, Message: "usage: cotdump [-batch MANIFEST | REQ.json]"}
+	}
+	if args[0] == "-batch" {
+		if args.Len() != 2 {
+			return os.Exit{Code: 2, Message: "usage: cotdump -batch MANIFEST"}
+		}
+		let listText = try readFileText(args[1])
+		for raw in strings.Split(listText, "\n") {
+			let line = strings.TrimSpace(raw)
+			if line == "" {
+				continue
+			}
+			let req = try decodeReq(try readFileText(line))
+			let out = try runRequest(req)
+			io.Stdout.Println("@case " + line)
+			io.Stdout.Println("@len " + strconv.Itoa(out.Len()))
+			io.Stdout.Print(out)
+		}
+		return
+	}
+	let req = try decodeReq(try readFileText(args[0]))
+	io.Stdout.Print(try runRequest(req))
+}
+
+func main() fails os.Exit needs os.Ambient {
+	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), io.Stdout: io.NewHost() } {
+		try run(os.Process.Args())
+	}
+}
+
+test CotdumpDispatchesModes {
+	let mem = fstest.NewMemory()
+	let rec = io.NewRecorder()
+	with context { fs.Files: mem, fs.Writes: mem, io.Stdout: rec } {
+		let r1 = "{\"mode\":\"genmark_text\",\"marker\":{\"kind\":\"contracts\",\"generator\":\"apigen\",\"contract\":\"API\",\"digest\":\"abc\",\"subjects\":[\"a.ergo\"]}}"
+		let r2 = "{\"mode\":\"opcount_decode\",\"hexBytes\":\"0a0000000000000005000000000000000500000000000000\",\"envPeriod\":\"10000\",\"maxRate\":\"100000\",\"onlineCPUs\":\"0-1,4\",\"symName\":\"runtime.gopark\"}"
+		fs.Writes.WriteFile("r1.json", r1) catch {
+		case _:
+			assert false
+		}
+		fs.Writes.WriteFile("r2.json", r2) catch {
+		case _:
+			assert false
+		}
+		fs.Writes.WriteFile("manifest.txt", "r1.json\nr2.json\n") catch {
+		case _:
+			assert false
+		}
+		run([]string{"-batch", "manifest.txt"}) catch {
+		case _:
+			assert false
+		}
+	}
+	let out = io.Text(rec)
+	assert strings.Contains(out, "@case r1.json")
+	assert strings.Contains(out, "generator apigen")
+	assert strings.Contains(out, "\"value\":10")
+	assert strings.Contains(out, "\"part\":\"InstrSched\"")
+}

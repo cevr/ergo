@@ -1,0 +1,917 @@
+import compiler/check/bind
+import compiler/check/store
+import compiler/check/types
+import compiler/gen
+import compiler/syntax
+import dense
+import fs
+import option
+import slices
+import strconv
+import strings
+
+// HttpTables holds lowered HTTP API route groups and failure status mappings in SoA columns.
+type HttpTables {
+	Names       []string,
+	Pos         []int,
+	Local       []bool,
+	RouteStart  []uint32,
+	RouteLen    []uint32,
+	RouteName   []string,
+	RouteMethod []string,
+	RoutePath   []string,
+	RouteStatus []int,
+	ParamStart  []uint32,
+	ParamLen    []uint32,
+	ParamName   []string,
+	ParamTypeID []uint32,
+	PayloadName []string,
+	PayloadType []uint32,
+	HasPayload  []bool,
+	ResultType  []uint32,
+	HasResult   []bool,
+	FailStart   []uint32,
+	FailLen     []uint32,
+	FailTypeID  []uint32,
+	FailStatus  []int,
+}
+
+func emptyHttpTables() HttpTables {
+	HttpTables{
+		Names:       []string{},
+		Pos:         []int{},
+		Local:       []bool{},
+		RouteStart:  []uint32{},
+		RouteLen:    []uint32{},
+		RouteName:   []string{},
+		RouteMethod: []string{},
+		RoutePath:   []string{},
+		RouteStatus: []int{},
+		ParamStart:  []uint32{},
+		ParamLen:    []uint32{},
+		ParamName:   []string{},
+		ParamTypeID: []uint32{},
+		PayloadName: []string{},
+		PayloadType: []uint32{},
+		HasPayload:  []bool{},
+		ResultType:  []uint32{},
+		HasResult:   []bool{},
+		FailStart:   []uint32{},
+		FailLen:     []uint32{},
+		FailTypeID:  []uint32{},
+		FailStatus:  []int{},
+	}
+}
+
+func stringLiteralOf(p syntax.Parsed, e dense.ID[syntax.Node]) (string, bool) {
+	if syntax.KindOf(p.Tree, e) != syntax.KBasicLit {
+		return ("", false)
+	}
+	let bl = syntax.BasicLitOf(p.Tree, e)
+	let raw = syntax.TokText(p, bl.Tok)
+	let k = syntax.TokKind(p, bl.Tok)
+	if k != syntax.String {
+		return ("", false)
+	}
+	let s = strconv.Unquote(raw) catch {
+	case _:
+		return ("", false)
+	}
+	(s, true)
+}
+
+func intLiteralOf(p syntax.Parsed, e dense.ID[syntax.Node]) (int, bool) {
+	if syntax.KindOf(p.Tree, e) != syntax.KBasicLit {
+		return (0, false)
+	}
+	let bl = syntax.BasicLitOf(p.Tree, e)
+	if syntax.TokKind(p, bl.Tok) != syntax.Int {
+		return (0, false)
+	}
+	let raw = syntax.TokText(p, bl.Tok)
+	let v = strconv.ParseInt(raw, 0, 64) catch {
+	case _:
+		return (0, false)
+	}
+	(int(v), true)
+}
+
+// PathParameters validates an HTTP route path and returns extracted :param names plus normalized pattern.
+func PathParameters(path string) ([]string, string) fails ProjectionError {
+	if !strings.HasPrefix(path, "/") || strings.Contains(path, "?") || strings.Contains(path, "#") || strings.Contains(path, "*") {
+		return ProjectionError{Reason: "Path must be an absolute segment path without query, fragment or wildcard"}
+	}
+	let mut params = []string{}
+	let parts = strings.Split(path, "/")
+	let mut norm = []string{}
+	for part in parts {
+		if !strings.Contains(part, ":") {
+			norm = norm.Append(part)
+			continue
+		}
+		let name = strings.TrimPrefix(part, ":")
+		if name == part || name == "" || slices.Contains(params, name) || strings.Contains(name, ":") {
+			return ProjectionError{Reason: "Path needs distinct whole-segment :parameters"}
+		}
+		params = params.Append(name)
+		norm = norm.Append(":")
+	}
+	(params, strings.Join(norm, "/"))
+}
+
+func compositeFieldsMap(p syntax.Parsed, rec syntax.CompositeLit, errPrefix string) ([]string, []dense.ID[syntax.Node]) fails ProjectionError {
+	let mut keys = []string{}
+	let mut vals = []dense.ID[syntax.Node]{}
+	for i in 0..syntax.Len(rec.Elts) {
+		let elt = syntax.Item(p.Tree, rec.Elts, i)
+		if syntax.KindOf(p.Tree, elt) != syntax.KKeyValueExpr {
+			return ProjectionError{Reason: errPrefix + "requires named literal fields"}
+		}
+		let kv = syntax.KeyValueExprOf(p.Tree, elt)
+		if syntax.KindOf(p.Tree, kv.Key) != syntax.KIdent {
+			return ProjectionError{Reason: errPrefix + "requires named literal fields"}
+		}
+		let kName = types.NameText(p, kv.Key)
+		let mut idx = -1
+		for j in 0..keys.Len() {
+			if keys[j] == kName {
+				idx = j
+				break
+			}
+		}
+		if idx >= 0 {
+			vals[idx] = kv.Value
+		} else {
+			keys = keys.Append(kName)
+			vals = vals.Append(kv.Value)
+		}
+	}
+	(keys, vals)
+}
+
+func lookupFieldNode(keys []string, vals []dense.ID[syntax.Node], key string) option.Option[dense.ID[syntax.Node]] {
+	for i in 0..keys.Len() {
+		if keys[i] == key {
+			return option.Some[dense.ID[syntax.Node]]{Value: vals[i]}
+		}
+	}
+	option.None
+}
+
+type sliceInfer {
+	ok    bool,
+	exact bool,
+	elem  option.Option[dense.ID[store.TKey]],
+}
+
+func isStdHttpSliceType(lp gen.LoadedProgram, rootUi int, p syntax.Parsed, typNode dense.Opt[syntax.Node], wantName string) option.Option[dense.ID[store.TKey]] {
+	let root = lp.Deps[rootUi]
+	match dense.Unpack(typNode) {
+	case option.Some{Value: tn}:
+		let env = types.NewEnv(root.S, root.K.Parsed, p, []string{}, root.K.Kinds, root.K.Ext, root.K.Foreign, root.K.Ifaces)
+		let mut s = root.S
+		let tk = types.Resolve(&s, env, tn)
+		if store.KindOfType(s, tk) == store.KSlice {
+			let elem = store.OperandsOf(s, tk)[0]
+			let (oUi, oName, args, ok) = resolveTypeOwner(lp, rootUi, s, elem)
+			if ok && lp.UnitPaths[oUi] == "http" && oName == wantName {
+				if wantName == "FailureStatus" && args.Len() == 0 {
+					return option.Some{Value: elem}
+				}
+				if wantName == "Route" && args.Len() == 1 {
+					return option.Some{Value: args[0]}
+				}
+			}
+		}
+	case option.None:
+	}
+	option.None
+}
+
+func inferVarSliceType(lp gen.LoadedProgram, rootUi int, p syntax.Parsed, vs syntax.VarSpec, wantType string) sliceInfer {
+	let root = lp.Deps[rootUi]
+	match isStdHttpSliceType(lp, rootUi, p, vs.Type, wantType) {
+	case option.Some{Value: elemArg}:
+		return sliceInfer{ok: true, exact: true, elem: option.Some{Value: elemArg}}
+	case option.None:
+	}
+	match dense.Unpack(vs.Value) {
+	case option.Some{Value: vn}:
+		if syntax.KindOf(p.Tree, vn) != syntax.KCompositeLit {
+			let txt = nodeTextIn(p, vn)
+			if (wantType == "FailureStatus" && strings.Contains(txt, "FailureStatus")) || (wantType == "Route" && strings.Contains(txt, "Route")) {
+				return sliceInfer{ok: true, exact: false, elem: option.None}
+			}
+			return sliceInfer{ok: false, exact: false, elem: option.None}
+		}
+		let cl = syntax.CompositeLitOf(p.Tree, vn)
+		match dense.Unpack(cl.Type) {
+		case option.Some{Value: tn}:
+			let env = types.NewEnv(root.S, root.K.Parsed, p, []string{}, root.K.Kinds, root.K.Ext, root.K.Foreign, root.K.Ifaces)
+			let mut s = root.S
+			let tk = types.Resolve(&s, env, tn)
+			if store.KindOfType(s, tk) == store.KSlice {
+				let elem = store.OperandsOf(s, tk)[0]
+				let (oUi, oName, args, ok) = resolveTypeOwner(lp, rootUi, s, elem)
+				if ok && lp.UnitPaths[oUi] == "http" && oName == wantNameOrType(wantType) {
+					if wantType == "FailureStatus" && args.Len() == 0 {
+						return sliceInfer{ok: true, exact: true, elem: option.Some{Value: elem}}
+					}
+					if wantType == "Route" && args.Len() == 1 {
+						return sliceInfer{ok: true, exact: true, elem: option.Some{Value: args[0]}}
+					}
+				}
+			}
+		case option.None:
+		}
+	case option.None:
+	}
+	sliceInfer{ok: false, exact: false, elem: option.None}
+}
+
+func wantNameOrType(s string) string { s }
+
+func resolveEndpointArgNode(lp gen.LoadedProgram, rootUi int, p syntax.Parsed, valNode dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+	if syntax.KindOf(p.Tree, valNode) != syntax.KCompositeLit {
+		return option.None
+	}
+	let cl = syntax.CompositeLitOf(p.Tree, valNode)
+	match dense.Unpack(cl.Type) {
+	case option.Some{Value: tn}:
+		if syntax.KindOf(p.Tree, tn) == syntax.KArrayType {
+			let at = syntax.ArrayTypeOf(p.Tree, tn)
+			let root = lp.Deps[rootUi]
+			let env = types.NewEnv(root.S, root.K.Parsed, p, []string{}, root.K.Kinds, root.K.Ext, root.K.Foreign, root.K.Ifaces)
+			let mut s = root.S
+			let tk = types.Resolve(&s, env, at.Elt)
+			let (oUi, oName, args, ok) = resolveTypeOwner(lp, rootUi, s, tk)
+			if ok && lp.UnitPaths[oUi] == "http" && oName == "Route" && args.Len() == 1 {
+				return option.Some[dense.ID[store.TKey]]{Value: args[0]}
+			}
+		}
+	case option.None:
+	}
+	option.None
+}
+
+func resolveFailureTagsFromType(tp gen.TypePool, tid uint32) []uint32 {
+	if tp.Kind[tid] == gen.TypeUnion {
+		let mut out = []uint32{}
+		let st = int(tp.VariantStart[tid])
+		let en = st + int(tp.VariantLen[tid])
+		for i in st..en {
+			let sub = resolveFailureTagsFromType(tp, tp.VariantItems[i])
+			out = out.Concat(sub)
+		}
+		return out
+	}
+	if tp.TypeName[tid] != "" {
+		return []uint32{tid}
+	}
+	[]uint32{}
+}
+
+func parseFailureStatusTables(lp gen.LoadedProgram, rootUi int) ([]string, []int) fails ProjectionError {
+	let root = lp.Deps[rootUi]
+	let mut tags = []string{}
+	let mut statuses = []int{}
+	let mut foundTable = false
+	for fi in 0..root.K.Parsed.Len() {
+		let p = root.K.Parsed[fi]
+		if p.Failed {
+			continue
+		}
+		let fRoot = syntax.Root(p.Tree)
+		if syntax.KindOf(p.Tree, fRoot) != syntax.KFile {
+			continue
+		}
+		let decls = syntax.FileOf(p.Tree, fRoot).Decls
+		for di in 0..syntax.Len(decls) {
+			let d = syntax.Item(p.Tree, decls, di)
+			if syntax.KindOf(p.Tree, d) != syntax.KVarDecl {
+				continue
+			}
+			let vd = syntax.VarDeclOf(p.Tree, d)
+			let vs = syntax.VarSpecOf(p.Tree, vd.Spec)
+			if syntax.Len(vs.Names) != 1 {
+				continue
+			}
+			let vName = types.NameText(p, syntax.Item(p.Tree, vs.Names, 0))
+			if !Public(vName) {
+				continue
+			}
+			let fsInfo = inferVarSliceType(lp, rootUi, p, vs, "FailureStatus")
+			if !fsInfo.ok {
+				continue
+			}
+			let bad = func(why string) ProjectionError {
+				ProjectionError{Reason: "HTTP failure table " + vName + ": " + why}
+			}
+			if foundTable {
+				return bad("needs only one exported failure table per package")
+			}
+			foundTable = true
+			let valNode = match dense.Unpack(vs.Value) {
+			case option.Some{Value: v}:
+				v
+			case option.None:
+				return bad("requires a constant literal slice of literal failure statuses")
+			}
+			if syntax.KindOf(p.Tree, valNode) != syntax.KCompositeLit {
+				return bad("requires a constant literal slice of literal failure statuses")
+			}
+			let sliceLit = syntax.CompositeLitOf(p.Tree, valNode)
+			if dense.Unpack(sliceLit.Base) != option.None {
+				return bad("requires a constant literal slice of literal failure statuses")
+			}
+			for ei in 0..syntax.Len(sliceLit.Elts) {
+				let elemNode = syntax.Item(p.Tree, sliceLit.Elts, ei)
+				if syntax.KindOf(p.Tree, elemNode) != syntax.KCompositeLit {
+					return bad("requires literal failure statuses")
+				}
+				let recLit = syntax.CompositeLitOf(p.Tree, elemNode)
+				if dense.Unpack(recLit.Base) != option.None {
+					return bad("requires literal failure statuses")
+				}
+				let (fKeys, fVals) = try compositeFieldsMap(p, recLit, "HTTP failure table "+vName+": ")
+				let mut tag = ""
+				let mut tagOk = false
+				match lookupFieldNode(fKeys, fVals, "Tag") {
+				case option.Some{Value: tn}:
+					let (s, ok) = stringLiteralOf(p, tn)
+					tag = s
+					tagOk = ok
+				case option.None:
+				}
+				let mut status = 0
+				let mut stOk = false
+				match lookupFieldNode(fKeys, fVals, "Status") {
+				case option.Some{Value: sn}:
+					let (v, ok) = intLiteralOf(p, sn)
+					status = v
+					stOk = ok
+				case option.None:
+				}
+				if !tagOk || tag == "" || !stOk {
+					return bad("Tag and Status must be literals")
+				}
+				if status < 400 || status > 599 {
+					return bad("Status must be a failure status (400..599)")
+				}
+				if slices.Contains(tags, tag) {
+					return bad("repeated failure " + tag)
+				}
+				tags = tags.Append(tag)
+				statuses = statuses.Append(status)
+			}
+		}
+	}
+	(tags, statuses)
+}
+
+func checkRouteValueVariant(lp gen.LoadedProgram, rootUi int, fi int, p syntax.Parsed, valNode dense.ID[syntax.Node], variantNames []string, variantSet []bool) string {
+	let root = lp.Deps[rootUi]
+	let kind = syntax.KindOf(p.Tree, valNode)
+	if kind == syntax.KIdent {
+		let nm = types.NameText(p, valNode)
+		if !slices.Contains(variantNames, nm) {
+			return ""
+		}
+		match bind.ResolutionOf(root.K.U, root.K.Ps, bind.PNodeOf(root.K.Ps, fi, valNode)) {
+		case bind.Declared as loc:
+			if bind.DefOf(root.K.U, loc.At) != bind.Local && store.Lookup(root.S, nm) != option.None {
+				return nm
+			}
+		case bind.Outside:
+			if store.Lookup(root.S, nm) != option.None {
+				return nm
+			}
+		case _:
+		}
+		return ""
+	}
+	if kind == syntax.KSelectorExpr {
+		let se = syntax.SelectorExprOf(p.Tree, valNode)
+		if syntax.KindOf(p.Tree, se.X) != syntax.KIdent {
+			return ""
+		}
+		let selName = types.NameText(p, se.Sel)
+		if !slices.Contains(variantNames, selName) {
+			return ""
+		}
+		match bind.ResolutionOf(root.K.U, root.K.Ps, bind.PNodeOf(root.K.Ps, fi, se.X)) {
+		case bind.Declared:
+			return ""
+		case bind.Outside:
+			let fImports = collectFileImportNames(p)
+			if slices.Contains(fImports, types.NameText(p, se.X)) {
+				return selName
+			}
+		case _:
+		}
+		match bind.ResolutionOf(root.K.U, root.K.Ps, bind.PNodeOf(root.K.Ps, fi, se.Sel)) {
+		case bind.Imported:
+			return selName
+		case _:
+		}
+		return ""
+	}
+	if kind == syntax.KCompositeLit {
+		let cl = syntax.CompositeLitOf(p.Tree, valNode)
+		if dense.Unpack(cl.Base) != option.None || syntax.Len(cl.Elts) != 0 {
+			return ""
+		}
+		match dense.Unpack(cl.Type) {
+		case option.Some{Value: tn}:
+			let env = types.NewEnv(root.S, root.K.Parsed, p, []string{}, root.K.Kinds, root.K.Ext, root.K.Foreign, root.K.Ifaces)
+			let mut s = root.S
+			let tk = types.Resolve(&s, env, tn)
+			let (_, oName, _, ok) = resolveTypeOwner(lp, rootUi, s, tk)
+			if ok && slices.Contains(variantNames, oName) {
+				let _ = variantSet
+				return oName
+			}
+		case option.None:
+		}
+	}
+	""
+}
+
+// ExtractHttpTables validates and collects HTTP route tables and failure mappings from lp's root package.
+func ExtractHttpTables(lp mut gen.LoadedProgram, tp mut gen.TypePool, ft mut gen.FieldTable, rootUi int, targetFileIdx int, contracts []ContractSpec) HttpTables fails ProjectionError {
+	let (failTagKeys, failTagStatuses) = try parseFailureStatusTables(*lp, rootUi)
+	let mut tables = emptyHttpTables()
+	let mut failTagTypeNames = []string{}
+	let mut failTagTypes = []uint32{}
+
+	let root = lp.Deps[rootUi]
+	for fi in 0..root.K.Parsed.Len() {
+		let p = root.K.Parsed[fi]
+		if p.Failed {
+			continue
+		}
+		let fRoot = syntax.Root(p.Tree)
+		if syntax.KindOf(p.Tree, fRoot) != syntax.KFile {
+			continue
+		}
+		let decls = syntax.FileOf(p.Tree, fRoot).Decls
+		for di in 0..syntax.Len(decls) {
+			let d = syntax.Item(p.Tree, decls, di)
+			if syntax.KindOf(p.Tree, d) != syntax.KVarDecl {
+				continue
+			}
+			let vd = syntax.VarDeclOf(p.Tree, d)
+			let vs = syntax.VarSpecOf(p.Tree, vd.Spec)
+			if syntax.Len(vs.Names) != 1 {
+				continue
+			}
+			let vNameNode = syntax.Item(p.Tree, vs.Names, 0)
+			let vName = types.NameText(p, vNameNode)
+			if !Public(vName) {
+				continue
+			}
+			let rtInfo = inferVarSliceType(*lp, rootUi, p, vs, "Route")
+			if !rtInfo.ok {
+				continue
+			}
+			let mut endpointOpt = rtInfo.elem
+			let mut exactT = rtInfo.exact
+			let errTable = func(why string) ProjectionError {
+				ProjectionError{Reason: "HTTP table " + vName + ": " + why}
+			}
+			if !exactT {
+				match dense.Unpack(vs.Value) {
+				case option.Some{Value: vn}:
+					match resolveEndpointArgNode(*lp, rootUi, p, vn) {
+					case option.Some{Value: tk}:
+						endpointOpt = option.Some{Value: tk}
+						exactT = true
+					case option.None:
+					}
+				case option.None:
+				}
+			}
+			let endpointTKey = match endpointOpt {
+			case option.Some{Value: tk}:
+				if !exactT {
+					return errTable("requires a constant literal slice of literal routes")
+				}
+				tk
+			case option.None:
+				return errTable("requires a constant literal slice of literal routes")
+			}
+			let endpointTid = gen.LowerType(lp, tp, ft, rootUi, endpointTKey)
+			if tp.Kind[endpointTid] != gen.TypeUnion || tp.VariantLen[endpointTid] == uint32(0) {
+				return errTable("Route's endpoint must be a closed union")
+			}
+			let vSt = int(tp.VariantStart[endpointTid])
+			let vEn = vSt + int(tp.VariantLen[endpointTid])
+			let mut variantNames = []string{}
+			for vi in vSt..vEn {
+				let vid = tp.VariantItems[vi]
+				if tp.TypeName[vid] == "" || tp.Kind[vid] != gen.TypeStruct || tp.FieldLen[vid] != uint32(0) {
+					return errTable("endpoints must be named empty variants")
+				}
+				variantNames = variantNames.Append(tp.TypeName[vid])
+			}
+
+			let mut matchedContract = -1
+			for ci in 0..contracts.Len() {
+				let c = contracts[ci]
+				if c.Ops.Len() != variantNames.Len() {
+					continue
+				}
+				let mut opNames = []string{}
+				for op in c.Ops {
+					opNames = opNames.Append(op.Name)
+				}
+				let mut okMatch = true
+				for vn in variantNames {
+					if !slices.Contains(opNames, vn) {
+						okMatch = false
+						break
+					}
+				}
+				if !okMatch {
+					continue
+				}
+				if matchedContract >= 0 {
+					return errTable("more than one exported operation type names its endpoints")
+				}
+				matchedContract = ci
+			}
+			if matchedContract < 0 {
+				return errTable("needs one exported operation type naming every endpoint")
+			}
+			let matchedOps = contracts[matchedContract].Ops
+			let valNode = match dense.Unpack(vs.Value) {
+			case option.Some{Value: vn}:
+				vn
+			case option.None:
+				return errTable("requires a constant literal slice of literal routes")
+			}
+			if syntax.KindOf(p.Tree, valNode) != syntax.KCompositeLit {
+				return errTable("requires a constant literal slice of literal routes")
+			}
+			let sliceLit = syntax.CompositeLitOf(p.Tree, valNode)
+			if dense.Unpack(sliceLit.Base) != option.None {
+				return errTable("requires a constant literal slice of literal routes")
+			}
+
+			let tableIdx = tables.Names.Len()
+			tables.Names = tables.Names.Append(vName)
+			tables.Pos = tables.Pos.Append(syntax.NodePos(p, vNameNode))
+			tables.Local = tables.Local.Append(fi == targetFileIdx)
+			tables.RouteStart = tables.RouteStart.Append(uint32(tables.RouteName.Len()))
+
+			let mut seenVariants = []string{}
+			let mut seenPatterns = []string{}
+			let mut routeCount = uint32(0)
+
+			for ei in 0..syntax.Len(sliceLit.Elts) {
+				let elt = syntax.Item(p.Tree, sliceLit.Elts, ei)
+				if syntax.KindOf(p.Tree, elt) != syntax.KCompositeLit {
+					return errTable("requires a constant literal slice of literal routes")
+				}
+				let rec = syntax.CompositeLitOf(p.Tree, elt)
+				if dense.Unpack(rec.Base) != option.None {
+					return errTable("requires a constant literal slice of literal routes")
+				}
+				let (rKeys, rVals) = try compositeFieldsMap(p, rec, "HTTP table "+vName+": ")
+				let vNode = match lookupFieldNode(rKeys, rVals, "Value") {
+				case option.Some{Value: vn}:
+					vn
+				case option.None:
+					return errTable("Value must name an endpoint variant")
+				}
+				let epName = checkRouteValueVariant(*lp, rootUi, fi, p, vNode, variantNames, []bool{})
+				if epName == "" {
+					return errTable("Value must name an endpoint variant")
+				}
+				if slices.Contains(seenVariants, epName) {
+					return errTable("must route every endpoint exactly once: repeated " + epName)
+				}
+				seenVariants = seenVariants.Append(epName)
+
+				let mut method = ""
+				let mut mOk = false
+				match lookupFieldNode(rKeys, rVals, "Method") {
+				case option.Some{Value: mn}:
+					let (s, ok) = stringLiteralOf(p, mn)
+					method = s
+					mOk = ok
+				case option.None:
+				}
+				let mut rPath = ""
+				let mut pOk = false
+				match lookupFieldNode(rKeys, rVals, "Path") {
+				case option.Some{Value: pn}:
+					let (s, ok) = stringLiteralOf(p, pn)
+					rPath = s
+					pOk = ok
+				case option.None:
+				}
+				let mut status = 0
+				let mut sOk = false
+				match lookupFieldNode(rKeys, rVals, "Status") {
+				case option.Some{Value: sn}:
+					let (v, ok) = intLiteralOf(p, sn)
+					status = v
+					sOk = ok
+				case option.None:
+				}
+				if !mOk || !pOk || !sOk {
+					return errTable("Method, Path and Status must be literals")
+				}
+				if status < 200 || status > 299 {
+					return errTable("Status must be a success status (200..299)")
+				}
+				if method != "GET" && method != "HEAD" && method != "POST" && method != "PUT" && method != "PATCH" && method != "DELETE" && method != "OPTIONS" {
+					return errTable("unsupported HTTP method " + method)
+				}
+				let (pathParams, pattern) = PathParameters(rPath) catch {
+				case ProjectionError as pe:
+					return errTable(pe.Reason)
+				}
+				let patKey = method + " " + pattern
+				if slices.Contains(seenPatterns, patKey) {
+					return errTable("repeated method/path pattern " + patKey)
+				}
+				seenPatterns = seenPatterns.Append(patKey)
+
+				let mut opIdx = -1
+				for oi in 0..matchedOps.Len() {
+					if matchedOps[oi].Name == epName {
+						opIdx = oi
+						break
+					}
+				}
+				let op = matchedOps[opIdx]
+				if method == "HEAD" && op.Fails.Len() > 0 {
+					return errTable(epName + ": HEAD cannot carry a tagged failure body")
+				}
+
+				let failSt = uint32(tables.FailTypeID.Len())
+				let mut failCount = uint32(0)
+				for fTid in op.Fails {
+					let leafFails = resolveFailureTagsFromType(*tp, fTid)
+					for lf in leafFails {
+						let fTag = tp.TypeName[lf]
+						let mut priorIdx = -1
+						for fti in 0..failTagTypeNames.Len() {
+							if failTagTypeNames[fti] == fTag {
+								priorIdx = fti
+								break
+							}
+						}
+						if priorIdx >= 0 && tp.PrintText[failTagTypes[priorIdx]] != tp.PrintText[lf] {
+							return errTable("distinct failures share the tag " + fTag)
+						}
+						if priorIdx < 0 {
+							failTagTypeNames = failTagTypeNames.Append(fTag)
+							failTagTypes = failTagTypes.Append(lf)
+						}
+						let mut fStatus = -1
+						for ki in 0..failTagKeys.Len() {
+							if failTagKeys[ki] == fTag {
+								fStatus = failTagStatuses[ki]
+								break
+							}
+						}
+						if fStatus < 0 {
+							return errTable("missing status for failure " + fTag)
+						}
+						tables.FailTypeID = tables.FailTypeID.Append(lf)
+						tables.FailStatus = tables.FailStatus.Append(fStatus)
+						failCount = failCount + uint32(1)
+					}
+				}
+
+				let paramSt = uint32(tables.ParamName.Len())
+				let mut paramCount = uint32(0)
+				let mut remainingParams = slices.Clone(pathParams)
+				let mut hasPayload = false
+				let mut payloadName = ""
+				let mut payloadType = gen.NoIndex()
+
+				for pr in op.Params {
+					if slices.Contains(remainingParams, pr.Name) {
+						if tp.Kind[pr.TypeID] != gen.TypeBasic {
+							return errTable(epName + ": path parameters must be scalar")
+						}
+						tables.ParamName = tables.ParamName.Append(pr.Name)
+						tables.ParamTypeID = tables.ParamTypeID.Append(pr.TypeID)
+						paramCount = paramCount + uint32(1)
+						let mut nextRem = []string{}
+						for rp in remainingParams {
+							if rp != pr.Name {
+								nextRem = nextRem.Append(rp)
+							}
+						}
+						remainingParams = nextRem
+					} else {
+						if hasPayload {
+							return errTable(epName + ": at most one JSON payload parameter")
+						}
+						hasPayload = true
+						payloadName = pr.Name
+						payloadType = pr.TypeID
+					}
+				}
+				if remainingParams.Len() > 0 {
+					return errTable(epName + ": every path parameter needs an operation parameter of that name")
+				}
+				if hasPayload && method != "POST" && method != "PUT" && method != "PATCH" && method != "DELETE" {
+					return errTable(epName + ": a JSON payload needs a body method")
+				}
+				if op.HasResult && (status == 204 || status == 205 || method == "HEAD") {
+					return errTable(epName + ": a no-content response cannot carry a result")
+				}
+
+				tables.RouteName = tables.RouteName.Append(epName)
+				tables.RouteMethod = tables.RouteMethod.Append(method)
+				tables.RoutePath = tables.RoutePath.Append(rPath)
+				tables.RouteStatus = tables.RouteStatus.Append(status)
+				tables.ParamStart = tables.ParamStart.Append(paramSt)
+				tables.ParamLen = tables.ParamLen.Append(paramCount)
+				tables.PayloadName = tables.PayloadName.Append(payloadName)
+				tables.PayloadType = tables.PayloadType.Append(payloadType)
+				tables.HasPayload = tables.HasPayload.Append(hasPayload)
+				tables.ResultType = tables.ResultType.Append(op.Result)
+				tables.HasResult = tables.HasResult.Append(op.HasResult)
+				tables.FailStart = tables.FailStart.Append(failSt)
+				tables.FailLen = tables.FailLen.Append(failCount)
+				routeCount = routeCount + uint32(1)
+			}
+
+			if seenVariants.Len() != variantNames.Len() {
+				return errTable("must route every endpoint exactly once: missing endpoint")
+			}
+			tables.RouteLen = tables.RouteLen.Append(routeCount)
+			let _ = tableIdx
+		}
+	}
+
+	if tables.Names.Len() > 0 {
+		for tag in failTagKeys {
+			if !slices.Contains(failTagTypeNames, tag) {
+				return ProjectionError{Reason: "HTTP failure table: " + tag + " is not a contract failure"}
+			}
+		}
+	}
+	tables
+}
+
+// PathParametersNormalizesDistinctParams: PathParameters rejects wildcards/queries/duplicates and normalizes :params to ":".
+law PathParametersNormalizesDistinctParams(seg string) {
+	let clean = strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(seg, "/", "_"), ":", "c"), "?", "q"), "#", "h"), "*", "s")
+	let name = if clean == "" { "id" } else { clean }
+	let (ps, pat) = PathParameters("/items/:" + name + "/edit") catch {
+	case ProjectionError:
+		return false
+	}
+	ps.Len() == 1 && ps[0] == name && pat == "/items/:/edit"
+}
+
+func runHttpTestProj(src string, js bool) Output fails ProjectionError {
+	let mem = seedMemStd()
+	with context { fs.Files: mem, fs.Writes: mem } {
+		fs.Writes.MkdirAll("mod/app") catch {
+		case _:
+		}
+		fs.Writes.WriteFile("mod/ergo.mod", "module ex.com/mod\n") catch {
+		case _:
+		}
+		fs.Writes.WriteFile("mod/app/api.ergo", src) catch {
+		case _:
+		}
+		TransformWithStd("mod/app/api.ergo", src, "std", Options{JavaScript: js, Encoding: "utf-8"})
+	}
+}
+
+func expectHttpTestFail(src string) string {
+	let out = runHttpTestProj(src, false) catch {
+	case ProjectionError as e:
+		return e.Reason
+	}
+	if out.Diagnostics.Len() > 0 {
+		return out.Diagnostics[0].Message
+	}
+	""
+}
+
+test HttpTablesAndRefusals {
+	let validSrc = strings.Join([]string{
+		"import http",
+		"",
+		"type NotFound {}",
+		"type Conflict {}",
+		"type Item { ID string }",
+		"type CreateBody { Title string }",
+		"type Endpoint = Create{} | Get{} | Delete{}",
+		"",
+		"type API {",
+		"\tCreate(body CreateBody) Item fails Conflict,",
+		"\tGet(id string) Item fails NotFound,",
+		"\tDelete(id string) fails NotFound,",
+		"}",
+		"",
+		"let Failures = []http.FailureStatus{",
+		"\thttp.FailureStatus{Tag: \"NotFound\", Status: 404},",
+		"\thttp.FailureStatus{Tag: \"Conflict\", Status: 409},",
+		"}",
+		"",
+		"let Routes = []http.Route[Endpoint]{",
+		"\thttp.Route[Endpoint]{Value: Create, Method: \"POST\", Path: \"/items\", Status: 201},",
+		"\thttp.Route[Endpoint]{Value: Get, Method: \"GET\", Path: \"/items/:id\", Status: 200},",
+		"\thttp.Route[Endpoint]{Value: Delete, Method: \"DELETE\", Path: \"/items/:id\", Status: 204},",
+		"}",
+	}, "\n") + "\n"
+
+	let out = runHttpTestProj(validSrc, false) catch {
+	case ProjectionError:
+		assert false
+		return
+	}
+	assert out.Extension == ".ts"
+	assert strings.Contains(out.Text, "$HttpApi.make(\"Routes\")")
+	assert strings.Contains(out.Text, "$HttpApiGroup.make(\"POST\")")
+	assert strings.Contains(out.Text, "$HttpApiEndpoint.make(\"GET\")(\"Get\", \"/items/:id\"")
+	assert strings.Contains(out.Text, "$HttpApiSchema.Empty(204)")
+	assert strings.Contains(out.Text, "$HttpApiSchema.status(404)")
+	assert strings.Contains(out.Text, "payload:")
+	assert strings.Contains(out.Text, "params:")
+
+	let outJS = runHttpTestProj(validSrc, true) catch {
+	case ProjectionError:
+		assert false
+		return
+	}
+	assert outJS.Extension == ".js"
+
+	let badMissingFail = strings.Join([]string{
+		"import http",
+		"type NotFound {}",
+		"type Conflict {}",
+		"type Item { ID string }",
+		"type Endpoint = Get{}",
+		"type API { Get(id string) Item fails NotFound | Conflict }",
+		"let Failures = []http.FailureStatus{ http.FailureStatus{Tag: \"NotFound\", Status: 404} }",
+		"let Routes = []http.Route[Endpoint]{ http.Route[Endpoint]{Value: Get, Method: \"GET\", Path: \"/items/:id\", Status: 200} }",
+	}, "\n") + "\n"
+	assert strings.Contains(expectHttpTestFail(badMissingFail), "missing status for failure Conflict")
+
+	let badFailStatus = strings.Join([]string{
+		"import http",
+		"type NotFound {}",
+		"type Endpoint = Ping{}",
+		"type API { Ping() fails NotFound }",
+		"let Failures = []http.FailureStatus{ http.FailureStatus{Tag: \"NotFound\", Status: 200} }",
+		"let Routes = []http.Route[Endpoint]{ http.Route[Endpoint]{Value: Ping, Method: \"GET\", Path: \"/ping\", Status: 200} }",
+	}, "\n") + "\n"
+	assert strings.Contains(expectHttpTestFail(badFailStatus), "failure status")
+
+	let badHeadResult = strings.Join([]string{
+		"import http",
+		"type Item { ID string }",
+		"type Endpoint = HeadItem{}",
+		"type API { HeadItem(id string) Item }",
+		"let Routes = []http.Route[Endpoint]{ http.Route[Endpoint]{Value: HeadItem, Method: \"HEAD\", Path: \"/items/:id\", Status: 200} }",
+	}, "\n") + "\n"
+	assert strings.Contains(expectHttpTestFail(badHeadResult), "no-content response")
+
+	let badGetPayload = strings.Join([]string{
+		"import http",
+		"type Body { X int }",
+		"type Endpoint = Search{}",
+		"type API { Search(b Body) }",
+		"let Routes = []http.Route[Endpoint]{ http.Route[Endpoint]{Value: Search, Method: \"GET\", Path: \"/search\", Status: 200} }",
+	}, "\n") + "\n"
+	assert strings.Contains(expectHttpTestFail(badGetPayload), "JSON payload needs a body method")
+
+	let badDupMethodPath = strings.Join([]string{
+		"import http",
+		"type Endpoint = A{} | B{}",
+		"type API { A(), B() }",
+		"let Routes = []http.Route[Endpoint]{ http.Route[Endpoint]{Value: A, Method: \"GET\", Path: \"/x\", Status: 200}, http.Route[Endpoint]{Value: B, Method: \"GET\", Path: \"/x\", Status: 200} }",
+	}, "\n") + "\n"
+	assert strings.Contains(expectHttpTestFail(badDupMethodPath), "repeated method/path pattern GET /x")
+
+	let badAmbiguous = strings.Join([]string{
+		"import http",
+		"type Endpoint = Ping{}",
+		"type API1 { Ping() }",
+		"type API2 { Ping() }",
+		"let Routes = []http.Route[Endpoint]{ http.Route[Endpoint]{Value: Ping, Method: \"GET\", Path: \"/ping\", Status: 200} }",
+	}, "\n") + "\n"
+	assert strings.Contains(expectHttpTestFail(badAmbiguous), "more than one exported operation type")
+
+	let badScalarParam = strings.Join([]string{
+		"import http",
+		"type BadID { V string }",
+		"type Endpoint = Get{}",
+		"type API { Get(id BadID) }",
+		"let Routes = []http.Route[Endpoint]{ http.Route[Endpoint]{Value: Get, Method: \"GET\", Path: \"/items/:id\", Status: 200} }",
+	}, "\n") + "\n"
+	assert strings.Contains(expectHttpTestFail(badScalarParam), "path parameters must be scalar")
+}

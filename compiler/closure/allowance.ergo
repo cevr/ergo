@@ -1,0 +1,711 @@
+import filepath
+import slices
+import strconv
+import strings
+
+// GrantFile covers any access to an exact relative path.
+let GrantFile = uint8(1)
+
+// GrantListing covers directory lookup or listing without contents.
+let GrantListing = uint8(2)
+
+// GrantFiles covers file opens, stats, or links matching a pattern.
+let GrantFiles = uint8(3)
+
+// GrantSubtree covers a directory and every path below it at any depth.
+let GrantSubtree = uint8(4)
+
+// GrantMembers covers a directory path and direct children one level deep.
+let GrantMembers = uint8(5)
+
+// GrantProgram covers the dependency closure of a module main package.
+let GrantProgram = uint8(6)
+
+// OpOpen records a file open operation.
+let OpOpen = "open"
+
+// OpStat records a path metadata lookup operation.
+let OpStat = "stat"
+
+// OpList records a directory listing operation.
+let OpList = "list"
+
+// OpLink records traversal of a symbolic link.
+let OpLink = "link"
+
+// OpLost prefixes operations whose path resolution stopped before reaching a known object.
+let OpLost = "unresolved "
+
+// OpChanged prefixes operations whose object after the run differed from access time.
+let OpChanged = "changed "
+
+// OpRaced prefixes operations whose target location changed during the run.
+let OpRaced = "changed during "
+
+// OpUnidentified prefixes operations lacking access-time identity verification.
+let OpUnidentified = "unidentified "
+
+// ClosureError reports an invalid allowance, log, mount table, or plan input.
+type ClosureError { Reason string }
+
+// GrantString formats g as its canonical human-readable grant name.
+func GrantString(g uint8) string {
+	if g == GrantFile {
+		return "file"
+	}
+	if g == GrantListing {
+		return "listing"
+	}
+	if g == GrantFiles {
+		return "files"
+	}
+	if g == GrantSubtree {
+		return "subtree"
+	}
+	if g == GrantMembers {
+		return "members"
+	}
+	if g == GrantProgram {
+		return "program"
+	}
+	"grant(" + strconv.Itoa(int(g)) + ")"
+}
+
+// AllowanceKey returns the canonical deduplication key for a grant and path.
+func AllowanceKey(g uint8, path string) string {
+	GrantString(g) + " " + path
+}
+
+// FailsClosed reports whether op indicates unresolved, changed, raced, or unidentified access.
+func FailsClosed(op string) bool {
+	strings.HasPrefix(op, OpLost) || strings.HasPrefix(op, OpChanged) || strings.HasPrefix(op, OpRaced) || strings.HasPrefix(op, OpUnidentified)
+}
+
+// AllowanceTable holds closure allowance rules in SoA columns.
+type AllowanceTable {
+	Owners  []string,
+	Paths   []string,
+	Grants  []uint8,
+	Reasons []string,
+}
+
+// EmptyAllowances returns an empty AllowanceTable.
+func EmptyAllowances() AllowanceTable {
+	AllowanceTable{
+		Owners:  []string{},
+		Paths:   []string{},
+		Grants:  []uint8{},
+		Reasons: []string{},
+	}
+}
+
+func appendAllowance(t mut AllowanceTable, owner string, path string, grant uint8, reason string) {
+	t.Owners = t.Owners.Append(owner)
+	t.Paths = t.Paths.Append(path)
+	t.Grants = t.Grants.Append(grant)
+	t.Reasons = t.Reasons.Append(reason)
+}
+
+func hasGlobMeta(s string) bool {
+	strings.Contains(s, "*") || strings.Contains(s, "?") || strings.Contains(s, "[") || strings.Contains(s, "\\")
+}
+
+// Glob expands a pattern into intermediate directory listings and a final files grant.
+func Glob(owner string, pattern string, reason string) AllowanceTable fails ClosureError {
+	let elems = strings.Split(pattern, "/")
+	let mut first = -1
+	for i in 0..elems.Len() {
+		if hasGlobMeta(elems[i]) {
+			first = i
+			break
+		}
+	}
+	if first < 1 {
+		return ClosureError{Reason: "glob " + pattern + ": want a pattern below a directory"}
+	}
+	let mut out = EmptyAllowances()
+	appendAllowance(&out, owner, strings.Join(elems[0:first], "/"), GrantListing, reason)
+	let mut j = first
+	for j < elems.Len()-1 {
+		appendAllowance(&out, owner, strings.Join(elems[0:j+1], "/"), GrantListing, reason)
+		j = j + 1
+	}
+	appendAllowance(&out, owner, pattern, GrantFiles, reason)
+	out
+}
+
+// Exactly constructs one GrantFile row for each path in paths.
+func Exactly(owner string, reason string, paths []string) AllowanceTable {
+	let mut out = EmptyAllowances()
+	for p in paths {
+		appendAllowance(&out, owner, p, GrantFile, reason)
+	}
+	out
+}
+
+// Declare merges allowance tables in order, deduplicating identical (grant, path) keys per owner.
+func Declare(parts []AllowanceTable) AllowanceTable {
+	let mut out = EmptyAllowances()
+	let mut seen = []string{}
+	for part in parts {
+		for i in 0..part.Paths.Len() {
+			let k = part.Owners[i] + "\x00" + AllowanceKey(part.Grants[i], part.Paths[i])
+			if !slices.Contains(seen, k) {
+				seen = seen.Append(k)
+				appendAllowance(&out, part.Owners[i], part.Paths[i], part.Grants[i], part.Reasons[i])
+			}
+		}
+	}
+	out
+}
+
+// EveryPackageAllowances returns the baseline inputs permitted to every Go test package.
+func EveryPackageAllowances() AllowanceTable {
+	let mut out = EmptyAllowances()
+	appendAllowance(&out, "", "go.mod", GrantFile, "the go command reads the module file for every build in the module")
+	appendAllowance(&out, "", "go.sum", GrantFile, "the go command checks module sums for every build in the module")
+	let ldReason = "GNU ld's cwd lookup while the Go toolchain links a cgo dependency"
+	appendAllowance(&out, "", "-lc", GrantFile, ldReason)
+	appendAllowance(&out, "", "-lgcc", GrantFile, ldReason)
+	appendAllowance(&out, "", "-lgcc_s", GrantFile, ldReason)
+	appendAllowance(&out, "", "-lpthread", GrantFile, ldReason)
+	appendAllowance(&out, "", "-lresolv", GrantFile, ldReason)
+	appendAllowance(&out, "", "libgcc_s.so.1", GrantFile, "GNU ld's cwd library lookup while the Go toolchain links a cgo dependency")
+	out
+}
+
+// IsModuleLookup reports whether base is a module root sentinel checked via stat.
+func IsModuleLookup(base string) bool {
+	base == "go.mod" || base == "go.work" || base == "go.work.sum" || base == "vendor"
+}
+
+func slashClean(p string) string {
+	strings.ReplaceAll(filepath.Clean(strings.ReplaceAll(p, "\\", "/")), "\\", "/")
+}
+
+func slashDir(p string) string {
+	let idx = strings.LastIndex(p, "/")
+	if idx < 0 {
+		return "."
+	}
+	if idx == 0 {
+		return "/"
+	}
+	p[0:idx]
+}
+
+func slashBase(p string) string {
+	let idx = strings.LastIndex(p, "/")
+	if idx < 0 {
+		return p
+	}
+	p[idx+1 : p.Len()]
+}
+
+func validMatchPattern(p string) bool {
+	let _ = filepath.Match(p, "") catch {
+	case filepath.BadPattern:
+		return false
+	}
+	true
+}
+
+// ValidateAllowances validates every row of t and returns formatted diagnostic strings.
+func ValidateAllowances(t AllowanceTable) []string {
+	let mut errs = []string{}
+	let mut seen = []string{}
+	for i in 0..t.Paths.Len() {
+		let owner = t.Owners[i]
+		let label = if owner == "" { "every package" } else { owner }
+		let p = t.Paths[i]
+		let g = t.Grants[i]
+		let reason = t.Reasons[i]
+		if owner != "" && (slashClean(owner) != owner || strings.HasPrefix(owner, "/") || strings.HasPrefix(owner, "..")) {
+			errs = errs.Append("declared package " + strconv.Quote(owner) + " is not a clean relative directory")
+		}
+		if p == "" || slashClean(p) != p || strings.HasPrefix(p, "/") || strings.HasPrefix(p, "../") || p == ".." || (p == "." && g != GrantSubtree) {
+			errs = errs.Append(label + ": " + strconv.Quote(p) + " is not a clean path relative to the module root")
+		}
+		if g < GrantFile || g > GrantProgram {
+			errs = errs.Append(label + ": " + strconv.Quote(p) + " has an unknown grant " + GrantString(g))
+		} else if g == GrantFiles && !hasGlobMeta(slashBase(p)) {
+			errs = errs.Append(label + ": the files entry " + strconv.Quote(p) + " has no pattern in its last element; declare a file")
+		} else if g != GrantFiles && g != GrantListing && hasGlobMeta(p) {
+			errs = errs.Append(label + ": the " + GrantString(g) + " entry " + strconv.Quote(p) + " has a pattern")
+		}
+		if !validMatchPattern(p) {
+			errs = errs.Append(label + ": " + strconv.Quote(p) + ": bad pattern")
+		}
+		if strings.TrimSpace(reason) == "" {
+			errs = errs.Append(label + ": " + strconv.Quote(p) + " has no reason")
+		}
+		if owner != "" {
+			let k = owner + "\x00" + AllowanceKey(g, p)
+			if slices.Contains(seen, k) {
+				errs = errs.Append(owner + ": " + AllowanceKey(g, p) + " is declared twice")
+			}
+			seen = seen.Append(k)
+		}
+	}
+	errs
+}
+
+// EntryTable stores observed (op, path) file accesses in SoA columns.
+type EntryTable {
+	Ops   []string,
+	Paths []string,
+}
+
+// EmptyEntries returns an empty EntryTable.
+func EmptyEntries() EntryTable {
+	EntryTable{Ops: []string{}, Paths: []string{}}
+}
+
+// AddEntry appends (op, path) to t if not already present.
+func AddEntry(t mut EntryTable, op string, path string) {
+	for i in 0..t.Ops.Len() {
+		if t.Ops[i] == op && t.Paths[i] == path {
+			return
+		}
+	}
+	t.Ops = t.Ops.Append(op)
+	t.Paths = t.Paths.Append(path)
+}
+
+// SortUniqueEntries sorts t by (path, op) and deduplicates identical entries.
+func SortUniqueEntries(t EntryTable) EntryTable {
+	let n = t.Ops.Len()
+	if n == 0 {
+		return EmptyEntries()
+	}
+	let mut order = []int{}
+	for i in 0..n {
+		order = order.Append(i)
+	}
+	order = slices.SortStableFunc(order, func(a int, b int) int {
+		let cp = strings.Compare(t.Paths[a], t.Paths[b])
+		if cp != 0 {
+			return cp
+		}
+		strings.Compare(t.Ops[a], t.Ops[b])
+	})
+	let mut out = EmptyEntries()
+	for idx in order {
+		let op = t.Ops[idx]
+		let p = t.Paths[idx]
+		if out.Ops.Len() > 0 {
+			let last = out.Ops.Len() - 1
+			if out.Ops[last] == op && out.Paths[last] == p {
+				continue
+			}
+		}
+		out.Ops = out.Ops.Append(op)
+		out.Paths = out.Paths.Append(p)
+	}
+	out
+}
+
+// Covers reports whether an allowance (grant, patternPath) covers entry (op, path).
+func Covers(allowPath string, grant uint8, op string, path string) bool {
+	if grant == GrantFile {
+		return path == allowPath
+	}
+	if grant == GrantListing {
+		if op != OpList && op != OpStat {
+			return false
+		}
+		return filepath.Match(allowPath, path) catch {
+		case filepath.BadPattern:
+			false
+		}
+	}
+	if grant == GrantFiles {
+		if op != OpOpen && op != OpStat && op != OpLink {
+			return false
+		}
+		return filepath.Match(allowPath, path) catch {
+		case filepath.BadPattern:
+			false
+		}
+	}
+	if grant == GrantSubtree {
+		return allowPath == "." || path == allowPath || strings.HasPrefix(path, allowPath+"/")
+	}
+	if grant == GrantMembers {
+		return path == allowPath || slashDir(path) == allowPath
+	}
+	false
+}
+
+// ClosurePool stores compiled package closures and declared allowances in CSR SoA columns.
+type ClosurePool {
+	Dirs        []string,
+	DepStarts   []uint32,
+	DepLens     []uint32,
+	DepPaths    []string,
+	AncStarts   []uint32,
+	AncLens     []uint32,
+	AncPaths    []string,
+	EmbedStarts []uint32,
+	EmbedLens   []uint32,
+	EmbedPaths  []string,
+	DeclStarts  []uint32,
+	DeclLens    []uint32,
+	DeclPaths   []string,
+	DeclGrants  []uint8,
+	DeclReasons []string,
+}
+
+// NewClosurePool returns an empty ClosurePool.
+func NewClosurePool() ClosurePool {
+	ClosurePool{
+		Dirs:        []string{},
+		DepStarts:   []uint32{},
+		DepLens:     []uint32{},
+		DepPaths:    []string{},
+		AncStarts:   []uint32{},
+		AncLens:     []uint32{},
+		AncPaths:    []string{},
+		EmbedStarts: []uint32{},
+		EmbedLens:   []uint32{},
+		EmbedPaths:  []string{},
+		DeclStarts:  []uint32{},
+		DeclLens:    []uint32{},
+		DeclPaths:   []string{},
+		DeclGrants:  []uint8{},
+		DeclReasons: []string{},
+	}
+}
+
+func appendUniqueStr(xs []string, v string) []string {
+	if !slices.Contains(xs, v) {
+		return slices.Clone(xs).Append(v)
+	}
+	xs
+}
+
+// AddClosure appends a package closure to pool and returns its dense index.
+func AddClosure(pool mut ClosurePool, dir string, deps []string, embeds []string, decl AllowanceTable) uint32 {
+	let cid = uint32(pool.Dirs.Len())
+	pool.Dirs = pool.Dirs.Append(dir)
+
+	let mut depSet = []string{dir}
+	for d in deps {
+		depSet = appendUniqueStr(depSet, d)
+	}
+	let depStart = uint32(pool.DepPaths.Len())
+	for d in depSet {
+		pool.DepPaths = pool.DepPaths.Append(d)
+	}
+	pool.DepStarts = pool.DepStarts.Append(depStart)
+	pool.DepLens = pool.DepLens.Append(uint32(depSet.Len()))
+
+	let mut ancSet = []string{}
+	for d in depSet {
+		let mut a = slashDir(d)
+		for {
+			ancSet = appendUniqueStr(ancSet, a)
+			if a == "." || a == "/" {
+				break
+			}
+			a = slashDir(a)
+		}
+	}
+	let ancStart = uint32(pool.AncPaths.Len())
+	for a in ancSet {
+		pool.AncPaths = pool.AncPaths.Append(a)
+	}
+	pool.AncStarts = pool.AncStarts.Append(ancStart)
+	pool.AncLens = pool.AncLens.Append(uint32(ancSet.Len()))
+
+	let mut embedSet = []string{}
+	for e in embeds {
+		embedSet = appendUniqueStr(embedSet, e)
+		let mut a = slashDir(e)
+		for !slices.Contains(depSet, a) && a != "." && a != "/" {
+			embedSet = appendUniqueStr(embedSet, a)
+			a = slashDir(a)
+		}
+	}
+	let embedStart = uint32(pool.EmbedPaths.Len())
+	for e in embedSet {
+		pool.EmbedPaths = pool.EmbedPaths.Append(e)
+	}
+	pool.EmbedStarts = pool.EmbedStarts.Append(embedStart)
+	pool.EmbedLens = pool.EmbedLens.Append(uint32(embedSet.Len()))
+
+	let declStart = uint32(pool.DeclPaths.Len())
+	let mut declCount = uint32(0)
+	for i in 0..decl.Paths.Len() {
+		if decl.Owners[i] == "" || decl.Owners[i] == dir {
+			pool.DeclPaths = pool.DeclPaths.Append(decl.Paths[i])
+			pool.DeclGrants = pool.DeclGrants.Append(decl.Grants[i])
+			pool.DeclReasons = pool.DeclReasons.Append(decl.Reasons[i])
+			declCount = declCount + uint32(1)
+		}
+	}
+	pool.DeclStarts = pool.DeclStarts.Append(declStart)
+	pool.DeclLens = pool.DeclLens.Append(declCount)
+	cid
+}
+
+func spanContains(items []string, start uint32, count uint32, target string) bool {
+	let s = int(start)
+	let e = s + int(count)
+	for i in s..e {
+		if items[i] == target {
+			return true
+		}
+	}
+	false
+}
+
+func findClosureDir(pool ClosurePool, dir string) int {
+	for i in 0..pool.Dirs.Len() {
+		if pool.Dirs[i] == dir {
+			return i
+		}
+	}
+	-1
+}
+
+// Compiled reports whether entry (op, path) is part of the compiled test closure cid.
+func Compiled(pool ClosurePool, cid uint32, op string, path string) bool {
+	let idx = int(cid)
+	let ds = pool.DepStarts[idx]
+	let dl = pool.DepLens[idx]
+	if spanContains(pool.DepPaths, ds, dl, path) {
+		return true
+	}
+	if path != "." && spanContains(pool.DepPaths, ds, dl, slashDir(path)) {
+		return true
+	}
+	if spanContains(pool.EmbedPaths, pool.EmbedStarts[idx], pool.EmbedLens[idx], path) {
+		return true
+	}
+	op == OpStat && spanContains(pool.AncPaths, pool.AncStarts[idx], pool.AncLens[idx], path)
+}
+
+func entryInside(pool ClosurePool, cid uint32, base AllowanceTable, op string, path string) (bool, string) {
+	let idx = int(cid)
+	let ds = int(pool.DeclStarts[idx])
+	let de = ds + int(pool.DeclLens[idx])
+	if strings.HasPrefix(op, OpRaced) {
+		return (false, "")
+	}
+	if FailsClosed(op) {
+		for di in ds..de {
+			if pool.DeclGrants[di] == GrantFile && pool.DeclPaths[di] == path {
+				return (true, AllowanceKey(GrantFile, path))
+			}
+		}
+		return (false, "")
+	}
+	if Compiled(pool, cid, op, path) {
+		return (true, "")
+	}
+	let dir = pool.Dirs[idx]
+	if path == dir+"/testdata" || strings.HasPrefix(path, dir+"/testdata/") {
+		return (true, "")
+	}
+	if op == OpStat && IsModuleLookup(slashBase(path)) {
+		return (true, "")
+	}
+	for bi in 0..base.Paths.Len() {
+		if Covers(base.Paths[bi], base.Grants[bi], op, path) {
+			return (true, "")
+		}
+	}
+	for di in ds..de {
+		let dp = pool.DeclPaths[di]
+		let dg = pool.DeclGrants[di]
+		let mut hit = false
+		if dg == GrantProgram {
+			let progIdx = findClosureDir(pool, dp)
+			if progIdx >= 0 && Compiled(pool, uint32(progIdx), op, path) {
+				hit = true
+			}
+		}
+		if hit || Covers(dp, dg, op, path) {
+			return (true, AllowanceKey(dg, dp))
+		}
+	}
+	(false, "")
+}
+
+// CheckEntries returns recorded entries outside closure cid and the declared allowance keys used.
+func CheckEntries(pool ClosurePool, cid uint32, entries EntryTable) (EntryTable, []string) {
+	let base = EveryPackageAllowances()
+	let mut outside = EmptyEntries()
+	let mut used = []string{}
+	for i in 0..entries.Ops.Len() {
+		let op = entries.Ops[i]
+		let path = entries.Paths[i]
+		if op == "getenv" || op == "chdir" {
+			continue
+		}
+		let (inside, usedKey) = entryInside(pool, cid, base, op, path)
+		if inside {
+			if usedKey != "" {
+				used = appendUniqueStr(used, usedKey)
+			}
+		} else {
+			outside.Ops = outside.Ops.Append(op)
+			outside.Paths = outside.Paths.Append(path)
+		}
+	}
+	(outside, used)
+}
+
+// VerdictLine formats a package sweep outcome summary line.
+func VerdictLine(took string, errMsg string, outside int) string {
+	if errMsg != "" {
+		return took + "; failed: " + errMsg
+	}
+	if outside > 0 {
+		return took + "; " + strconv.Itoa(outside) + " recorded inputs outside its closure"
+	}
+	took + "; every recorded input lies in its closure"
+}
+
+// IdentityCounts summarizes raced, changed, and unidentified access entries.
+func IdentityCounts(entries EntryTable) string {
+	let mut raced = 0
+	let mut changed = 0
+	let mut unidentified = 0
+	for op in entries.Ops {
+		if strings.HasPrefix(op, OpRaced) {
+			raced = raced + 1
+		} else if strings.HasPrefix(op, OpChanged) {
+			changed = changed + 1
+		} else if strings.HasPrefix(op, OpUnidentified) {
+			unidentified = unidentified + 1
+		}
+	}
+	strconv.Itoa(raced) + " changed during, " + strconv.Itoa(changed) + " changed, " + strconv.Itoa(unidentified) + " unidentified, of " + strconv.Itoa(entries.Ops.Len()) + " entries"
+}
+
+// SweepVariable names the environment variable choosing closure sweep targets.
+let SweepVariable = "ERGO_CLOSURE_SWEEP"
+
+// SweepTargets validates skip entries and resolves selected package targets vs skipped packages.
+func SweepTargets(selection string, packageDirs []string, allSorted []string, skipDirs []string, skipReasons []string) ([]string, []string, []string) {
+	let mut errs = []string{}
+	let mut skipOrder = []int{}
+	for i in 0..skipDirs.Len() {
+		skipOrder = skipOrder.Append(i)
+	}
+	skipOrder = slices.SortStableFunc(skipOrder, func(a int, b int) int {
+		strings.Compare(skipDirs[a], skipDirs[b])
+	})
+	for idx in skipOrder {
+		let dir = skipDirs[idx]
+		let reason = if idx < skipReasons.Len() { skipReasons[idx] } else { "" }
+		if strings.TrimSpace(reason) == "" {
+			errs = errs.Append("the sweep skips " + dir + " with no reason; state why its tests cannot run in the sweep")
+		}
+		if !slices.Contains(packageDirs, dir) {
+			errs = errs.Append("the sweep skips " + dir + ", which is not a test package of the module")
+		}
+	}
+	let selected = if selection == "all" { allSorted } else { strings.Split(selection, ",") }
+	let mut targets = []string{}
+	let mut skipped = []string{}
+	for dir in selected {
+		if !slices.Contains(packageDirs, dir) {
+			errs = errs.Append(SweepVariable + ": " + strconv.Quote(dir) + " is not a test package of the module")
+			continue
+		}
+		if slices.Contains(skipDirs, dir) {
+			skipped = skipped.Append(dir)
+			continue
+		}
+		targets = targets.Append(dir)
+	}
+	(targets, skipped, errs)
+}
+
+// GlobCreatesParentListings: Glob prepends a listing allowance for the non-meta directory prefix and every intermediate pattern directory.
+law GlobCreatesParentListings(seg string) {
+	let cleanSeg = strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(seg, "/", "_"), "*", "x"), "?", "x"), "[", "x"), "\\", "x")
+	let p = if cleanSeg == "" { "a" } else { cleanSeg }
+	let pat = p + "/sub/*.ergo"
+	let al = Glob("pkg", pat, "reason") catch {
+	case ClosureError:
+		return false
+	}
+	let patNested = p + "/*/sub/*.ergo"
+	let al2 = Glob("pkg", patNested, "reason") catch {
+	case ClosureError:
+		return false
+	}
+		al.Paths.Len() == 2 && al.Grants[0] == GrantListing && al.Paths[0] == p+"/sub" && al.Grants[1] == GrantFiles && al.Paths[1] == pat &&
+		al2.Paths.Len() == 4 && al2.Grants[0] == GrantListing && al2.Paths[0] == p && al2.Grants[1] == GrantListing && al2.Paths[1] == p+"/*" && al2.Grants[2] == GrantListing && al2.Paths[2] == p+"/*/sub" && al2.Grants[3] == GrantFiles && al2.Paths[3] == patNested
+}
+
+test ClosureClassifiesInputs {
+	let decl = Declare([]AllowanceTable{
+		Exactly("pkg/a", "doc", []string{"docs/x.md"}),
+		Exactly("pkg/a", "dup", []string{"docs/x.md"}),
+		Glob("pkg/a", "docs/y/*.md", "glob") catch {
+		case ClosureError:
+			assert false
+			return
+		},
+		Exactly("pkg/a", "dir", []string{"tools"}),
+	})
+	assert decl.Paths.Len() == 4
+	let mut declSub = decl
+	declSub.Grants[3] = GrantSubtree
+	assert ValidateAllowances(declSub).Len() == 0
+
+	let mut pool = NewClosurePool()
+	let progCid = AddClosure(&pool, "cmd/tool", []string{"pkg/dep"}, []string{"pkg/dep/embed.txt"}, EmptyAllowances())
+	let _ = progCid
+	let mut fullDecl = declSub
+	appendAllowance(&fullDecl, "pkg/a", "cmd/tool", GrantProgram, "runs tool")
+	let aCid = AddClosure(&pool, "pkg/a", []string{"pkg/dep"}, []string{"pkg/dep/embed.txt"}, fullDecl)
+
+	let entries = EntryTable{
+		Ops: []string{
+			OpOpen,
+			OpStat,
+			OpOpen,
+			OpStat,
+			OpOpen,
+			OpOpen,
+			OpOpen,
+			OpOpen,
+			OpRaced + OpOpen,
+			OpChanged + OpOpen,
+			OpOpen,
+		},
+		Paths: []string{
+			"pkg/a/a_test.go",
+			"pkg/dep",
+			"pkg/dep/embed.txt",
+			"pkg/unknown/go.mod",
+			"pkg/a/testdata/in.txt",
+			"docs/x.md",
+			"docs/y/a.md",
+			"cmd/tool/main.go",
+			"docs/x.md",
+			"docs/x.md",
+			"secret/file.txt",
+		},
+	}
+	let (outside, used) = CheckEntries(pool, aCid, entries)
+	assert outside.Ops.Len() == 2
+	assert outside.Ops[0] == OpRaced+OpOpen && outside.Paths[1] == "secret/file.txt"
+	assert slices.Contains(used, "file docs/x.md")
+	assert slices.Contains(used, "files docs/y/*.md")
+	assert slices.Contains(used, "program cmd/tool")
+	assert IdentityCounts(entries) == "1 changed during, 1 changed, 0 unidentified, of 11 entries"
+	assert !Covers("docs/y", GrantListing, OpOpen, "docs/y")
+	assert Covers("docs/y", GrantListing, OpList, "docs/y") && Covers("docs/y", GrantListing, OpStat, "docs/y")
+
+	let (targets, skipped, errs) = SweepTargets("c,b", []string{"a", "b", "c"}, []string{"a", "b", "c"}, []string{"b"}, []string{"why"})
+	assert errs.Len() == 0 && targets.Len() == 1 && targets[0] == "c" && skipped.Len() == 1 && skipped[0] == "b"
+	let (_, _, errsBad) = SweepTargets("a,z", []string{"a"}, []string{"a"}, []string{"b"}, []string{""})
+	assert errsBad.Len() == 3
+}

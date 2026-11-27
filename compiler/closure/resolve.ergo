@@ -1,0 +1,544 @@
+import filepath
+import option
+import slices
+import strconv
+import strings
+
+// MaxLinks is Linux MAXSYMLINKS followed during one path resolution.
+let MaxLinks = 40
+
+// KindAbsent indicates no entry exists at a resolved location.
+let KindAbsent = uint8(0)
+
+// KindFile indicates a regular file entry.
+let KindFile = uint8(1)
+
+// KindDir indicates a directory entry.
+let KindDir = uint8(2)
+
+// KindLink indicates a symbolic link entry.
+let KindLink = uint8(3)
+
+// KindError indicates an lstat lookup error.
+let KindError = uint8(4)
+
+// KindOther indicates an irregular non-regular filesystem entry.
+let KindOther = uint8(5)
+
+// VisitStore holds filesystem lookup snapshots in parallel SoA columns.
+type VisitStore {
+	Paths   []string,
+	Kinds   []uint8,
+	Targets []string,
+	Errors  []string,
+	Devs    []uint64,
+	Inos    []uint64,
+}
+
+// EmptyVisitStore returns an empty VisitStore.
+func EmptyVisitStore() VisitStore {
+	VisitStore{
+		Paths:   []string{},
+		Kinds:   []uint8{},
+		Targets: []string{},
+		Errors:  []string{},
+		Devs:    []uint64{},
+		Inos:    []uint64{},
+	}
+}
+
+// PutVisit appends or updates an entry at path in store.
+func PutVisit(store mut VisitStore, path string, kind uint8, target string, errMsg string, dev uint64, ino uint64) {
+	for i in 0..store.Paths.Len() {
+		if store.Paths[i] == path {
+			store.Kinds[i] = kind
+			store.Targets[i] = target
+			store.Errors[i] = errMsg
+			store.Devs[i] = dev
+			store.Inos[i] = ino
+			return
+		}
+	}
+	store.Paths = store.Paths.Append(path)
+	store.Kinds = store.Kinds.Append(kind)
+	store.Targets = store.Targets.Append(target)
+	store.Errors = store.Errors.Append(errMsg)
+	store.Devs = store.Devs.Append(dev)
+	store.Inos = store.Inos.Append(ino)
+}
+
+func findVisit(store VisitStore, path string) int {
+	for i in 0..store.Paths.Len() {
+		if store.Paths[i] == path {
+			return i
+		}
+	}
+	-1
+}
+
+func visitsMatch(a VisitStore, ai int, b VisitStore, bi int) bool {
+		a.Paths[ai] == b.Paths[bi] &&
+		a.Kinds[ai] == b.Kinds[bi] &&
+		a.Targets[ai] == b.Targets[bi] &&
+		a.Errors[ai] == b.Errors[bi] &&
+		a.Devs[ai] == b.Devs[bi] &&
+		a.Inos[ai] == b.Inos[bi]
+}
+
+// WalkResult describes component-by-component path resolution matching Linux kernel walk rules.
+type WalkResult {
+	Links   []string,
+	Reached string,
+	Exists  bool,
+	Dir     bool,
+	Stop    string,
+	Lost    string,
+}
+
+func toSlash(p string) string {
+	strings.ReplaceAll(p, "\\", "/")
+}
+
+func joinRaw(at string, rest []string) string {
+	if rest.Len() == 0 {
+		return at
+	}
+	at + "/" + strings.Join(rest, "/")
+}
+
+func rootAncestors(roots []string) []string {
+	let mut anc = []string{}
+	for root in roots {
+		let mut a = filepath.Dir(root)
+		for {
+			if !slices.Contains(anc, a) {
+				anc = anc.Append(a)
+			}
+			let parent = filepath.Dir(a)
+			if parent == a {
+				break
+			}
+			a = parent
+		}
+	}
+	anc
+}
+
+func insideRoots(roots []string, p string) bool {
+	for root in roots {
+		if p == root || strings.HasPrefix(p, root+"/") {
+			return true
+		}
+	}
+	false
+}
+
+// Relative returns name relative to the first matching root using forward slashes, rejecting "..".
+func Relative(name string, roots []string) (string, bool) {
+	for root in roots {
+		if !strings.HasPrefix(name, root) {
+			continue
+		}
+		let rest = strings.TrimPrefix(name, root)
+		if rest == "" {
+			return (".", true)
+		}
+		if strings.HasPrefix(rest, "/") {
+			let rel = toSlash(rest[1:rest.Len()])
+			if slices.Contains(strings.Split(rel, "/"), "..") {
+				return ("", false)
+			}
+			return (rel, true)
+		}
+	}
+	("", false)
+}
+
+// IdentityKey canonicalizes an absolute log path unless it contains a ".." segment.
+func IdentityKey(path string) string {
+	let norm = toSlash(path)
+	if slices.Contains(strings.Split(norm, "/"), "..") {
+		return path
+	}
+	filepath.Clean(norm)
+}
+
+// WalkWithStore resolves name component by component against store, tracking visited links and checkout exits.
+func WalkWithStore(roots []string, store VisitStore, name string, failMissing bool) (WalkResult, bool) {
+	let mut missing = false
+	if !filepath.IsAbs(name) {
+		return (WalkResult{Links: []string{}, Reached: name, Exists: false, Dir: false, Stop: name, Lost: "the path is not absolute"}, false)
+	}
+	let anc = rootAncestors(roots)
+	let mut links = []string{}
+	let mut rest = strings.Split(toSlash(name), "/")
+	let mut cur = "/"
+	let mut followed = 0
+	let mut lastIn = ""
+
+	let leave = func() WalkResult {
+		WalkResult{
+			Links:   links,
+			Reached: lastIn,
+			Exists:  false,
+			Dir:     false,
+			Stop:    lastIn,
+			Lost:    "the path leaves the checkout after it entered it; the part outside is not read-only during the run, so what it read then is unknown now",
+		}
+	}
+
+	let mut idx = 0
+	for idx < rest.Len() {
+		let c = rest[idx]
+		idx = idx + 1
+		if c == "" || c == "." {
+			continue
+		}
+		if c == ".." {
+			cur = filepath.Dir(cur)
+			if insideRoots(roots, cur) {
+				lastIn = cur
+			} else if lastIn != "" && !slices.Contains(anc, cur) {
+				return (leave(), missing)
+			}
+			continue
+		}
+		let next = filepath.Join([]string{cur, c})
+		if insideRoots(roots, next) {
+			lastIn = next
+		} else if lastIn != "" && !slices.Contains(anc, next) {
+			return (leave(), missing)
+		}
+		let vi = findVisit(store, next)
+		let mut kind = KindAbsent
+		let mut target = ""
+		let mut errMsg = ""
+		if vi < 0 {
+			if failMissing {
+				missing = true
+				kind = KindError
+				errMsg = "the observer did not look this location up"
+			}
+		} else {
+			kind = store.Kinds[vi]
+			target = store.Targets[vi]
+			errMsg = store.Errors[vi]
+		}
+		let rem = rest[idx:rest.Len()]
+		if kind == KindError {
+			return (WalkResult{Links: links, Reached: joinRaw(next, rem), Exists: false, Dir: false, Stop: next, Lost: "the lookup failed: " + errMsg}, missing)
+		}
+		if kind == KindLink {
+			followed = followed + 1
+			if followed > MaxLinks {
+				return (WalkResult{Links: links, Reached: joinRaw(next, rem), Exists: false, Dir: false, Stop: next, Lost: "a loop of links"}, missing)
+			}
+			links = links.Append(next)
+			if filepath.IsAbs(target) {
+				cur = "/"
+			}
+			let tParts = strings.Split(toSlash(target), "/")
+			rest = tParts.Concat(rem)
+			idx = 0
+			continue
+		}
+		if kind == KindAbsent || (kind != KindDir && rem.Len() > 0) {
+			if slices.Contains(rem, "..") {
+				return (WalkResult{Links: links, Reached: joinRaw(next, rem), Exists: false, Dir: false, Stop: next, Lost: "a \"..\" after an absent component or a file"}, missing)
+			}
+			let reached = filepath.Join([]string{next}.Concat(rem))
+			return (WalkResult{Links: links, Reached: reached, Exists: false, Dir: false, Stop: "", Lost: ""}, missing)
+		}
+		cur = next
+	}
+	let mut isDir = cur == "/"
+	if cur != "/" {
+		let vi = findVisit(store, cur)
+		if vi < 0 {
+			if failMissing {
+				missing = true
+			}
+		} else {
+			isDir = store.Kinds[vi] == KindDir
+		}
+	}
+	(WalkResult{Links: links, Reached: cur, Exists: true, Dir: isDir, Stop: "", Lost: ""}, missing)
+}
+
+func entriesOfWalk(w WalkResult, op string, roots []string, scratches []string) EntryTable {
+	let mut out = EmptyEntries()
+	for link in w.Links {
+		let (rel, inRoot) = Relative(link, roots)
+		if inRoot {
+			out = EntryTable{Ops: out.Ops.Append(OpLink), Paths: out.Paths.Append(rel)}
+		}
+	}
+	if w.Lost != "" {
+		let (rel, inRoot) = Relative(w.Stop, roots)
+		if inRoot {
+			let rest = toSlash(strings.TrimPrefix(w.Reached, w.Stop))
+			out = EntryTable{Ops: out.Ops.Append(OpLost + op), Paths: out.Paths.Append(rel + rest)}
+		} else {
+			let (_, inScratch) = Relative(w.Stop, scratches)
+			if !inScratch {
+				out = EntryTable{Ops: out.Ops.Append(OpLost + op), Paths: out.Paths.Append(w.Reached)}
+			}
+		}
+		return out
+	}
+	let finalOp = if w.Dir && op == OpOpen { OpList } else { op }
+	let (rel, inRoot) = Relative(w.Reached, roots)
+	if inRoot {
+		out = EntryTable{Ops: out.Ops.Append(finalOp), Paths: out.Paths.Append(rel)}
+	}
+	out
+}
+
+// AccessIdentityData stores recorded access-time walks and modified paths in CSR SoA columns.
+type AccessIdentityData {
+	HasIdentity bool,
+	WalkKeys    []string,
+	WalkStarts  []uint32,
+	WalkLens    []uint32,
+	VisitStarts []uint32,
+	VisitLens   []uint32,
+	Visits      VisitStore,
+	Changed     []string,
+	Writable    []string,
+}
+
+// EmptyIdentity returns an empty AccessIdentityData with HasIdentity set to false.
+func EmptyIdentity() AccessIdentityData {
+	AccessIdentityData{
+		HasIdentity: false,
+		WalkKeys:    []string{},
+		WalkStarts:  []uint32{},
+		WalkLens:    []uint32{},
+		VisitStarts: []uint32{},
+		VisitLens:   []uint32{},
+		Visits:      EmptyVisitStore(),
+		Changed:     []string{},
+		Writable:    []string{},
+	}
+}
+
+func isWritablePath(writable []string, at string) bool {
+	for w in writable {
+		if at == w || strings.HasPrefix(at, w+"/") {
+			return true
+		}
+	}
+	false
+}
+
+func identityVisited(id AccessIdentityData, at string) bool {
+	for p in id.Visits.Paths {
+		if p == at {
+			return true
+		}
+	}
+	false
+}
+
+func markEntries(dst mut EntryTable, prefix string, src EntryTable) {
+	for i in 0..src.Ops.Len() {
+		let op = if strings.HasPrefix(src.Ops[i], OpLost) { src.Ops[i] } else { prefix + src.Ops[i] }
+		AddEntry(dst, op, src.Paths[i])
+	}
+}
+
+func containsEntry(t EntryTable, op string, path string) bool {
+	for i in 0..t.Ops.Len() {
+		if t.Ops[i] == op && t.Paths[i] == path {
+			return true
+		}
+	}
+	false
+}
+
+// ReadLog parses a Go/observer test log, resolves paths against postStore, and verifies id if present.
+func ReadLog(data string, initPwd string, roots []string, scratches []string, postStore VisitStore, id AccessIdentityData) EntryTable fails ClosureError {
+	let header = "# test log\n"
+	if !strings.HasPrefix(data, header) {
+		return ClosureError{Reason: "no test log header; the test binary did not write a log"}
+	}
+	if !strings.HasSuffix(data, "\n") {
+		let idx = strings.LastIndex(data, "\n")
+		let last = if idx < 0 { data } else { data[idx+1 : data.Len()] }
+		return ClosureError{Reason: "the log is marked uncacheable, so its inputs are unknown: " + strconv.Quote(last)}
+	}
+	let mut entries = EmptyEntries()
+	if id.HasIdentity {
+		let mut unseen = []string{}
+		for at in id.Changed {
+			let (rel, inside) = Relative(at, roots)
+			if inside && !identityVisited(id, at) && !slices.Contains(unseen, rel) {
+				unseen = unseen.Append(rel)
+			}
+		}
+		for rel in slices.Sort(unseen) {
+			AddEntry(&entries, OpRaced+OpStat, rel)
+		}
+	}
+	let body = strings.TrimPrefix(data, header)
+	if body == "" {
+		return entries
+	}
+	let mut pwd = initPwd
+	let trimmedBody = strings.TrimSuffix(body, "\n")
+	for line in strings.Split(trimmedBody, "\n") {
+		let (op, rawName) = match strings.Cut(line, " ") {
+		case option.Some{Value: h}:
+			(h.Before, h.After)
+		case option.None:
+			return ClosureError{Reason: "log line " + strconv.Quote(line)}
+		}
+		if op == "getenv" {
+			continue
+		}
+		if op != "chdir" && op != OpOpen && op != OpStat {
+			return ClosureError{Reason: "log line " + strconv.Quote(line) + ": unknown operation"}
+		}
+		let name = if filepath.IsAbs(rawName) { rawName } else { joinRaw(pwd, []string{rawName}) }
+		if op == "chdir" {
+			pwd = name
+			continue
+		}
+		let (postWalk, _) = WalkWithStore(roots, postStore, name, false)
+		let postEntries = entriesOfWalk(postWalk, op, roots, scratches)
+		if !id.HasIdentity {
+			markEntries(&entries, "", postEntries)
+			continue
+		}
+		let key = IdentityKey(name)
+		let mut keyIdx = -1
+		for ki in 0..id.WalkKeys.Len() {
+			if id.WalkKeys[ki] == key {
+				keyIdx = ki
+				break
+			}
+		}
+		if keyIdx < 0 || id.WalkLens[keyIdx] == uint32(0) {
+			markEntries(&entries, OpUnidentified, postEntries)
+			continue
+		}
+		let mut atEntries = EmptyEntries()
+		let mut changed = false
+		let mut raced = false
+		let mut unidentified = false
+		let ws = int(id.WalkStarts[keyIdx])
+		let we = ws + int(id.WalkLens[keyIdx])
+		for wi in ws..we {
+			let vs = int(id.VisitStarts[wi])
+			let ve = vs + int(id.VisitLens[wi])
+			let mut recStore = EmptyVisitStore()
+			for vi in vs..ve {
+				let atPath = id.Visits.Paths[vi]
+				if findVisit(recStore, atPath) < 0 {
+					PutVisit(&recStore, atPath, id.Visits.Kinds[vi], id.Visits.Targets[vi], id.Visits.Errors[vi], id.Visits.Devs[vi], id.Visits.Inos[vi])
+				}
+				if slices.Contains(id.Changed, atPath) {
+					raced = true
+				} else if !isWritablePath(id.Writable, atPath) {
+					let pi = findVisit(postStore, atPath)
+					if pi < 0 || !visitsMatch(postStore, pi, id.Visits, vi) {
+						changed = true
+					}
+				}
+			}
+			let (rw, missed) = WalkWithStore(roots, recStore, name, true)
+			if missed {
+				unidentified = true
+			}
+			let re = entriesOfWalk(rw, op, roots, scratches)
+			for ri in 0..re.Ops.Len() {
+				AddEntry(&atEntries, re.Ops[ri], re.Paths[ri])
+			}
+		}
+		if unidentified {
+			let (rel, inRoot) = Relative(name, roots)
+			let p = if inRoot { rel } else { name }
+			let mut single = EmptyEntries()
+			AddEntry(&single, op, p)
+			markEntries(&entries, OpUnidentified, single)
+			continue
+		}
+		for pi in 0..postEntries.Ops.Len() {
+			if !containsEntry(atEntries, postEntries.Ops[pi], postEntries.Paths[pi]) {
+				changed = true
+			}
+		}
+		if raced {
+			markEntries(&entries, OpRaced, atEntries)
+		} else if changed {
+			markEntries(&entries, OpChanged, atEntries)
+		} else {
+			markEntries(&entries, "", atEntries)
+		}
+	}
+	entries
+}
+
+// RelativeRejectsDotDot: Relative refuses any path carrying a ".." component inside a root.
+law RelativeRejectsDotDot(sub string) {
+	let cleanSub = strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(sub, "/", "_"), "..", "x"), "\\", "_")
+	let root = "/repo"
+	let insidePath = if cleanSub == "" { root } else { root + "/" + cleanSub }
+	let (rel, ok) = Relative(insidePath, []string{root})
+	let (_, badOk) = Relative(root+"/a/../b", []string{root})
+	ok && !badOk && (cleanSub != "" || rel == ".")
+}
+
+test WalkSymlinksAndReadLogIdentity {
+	let roots = []string{"/repo"}
+	let mut vfs = EmptyVisitStore()
+	PutVisit(&vfs, "/repo", KindDir, "", "", uint64(1), uint64(1))
+	PutVisit(&vfs, "/repo/testdata", KindDir, "", "", uint64(1), uint64(2))
+	PutVisit(&vfs, "/repo/testdata/link", KindLink, "../secret", "", uint64(1), uint64(3))
+	PutVisit(&vfs, "/repo/secret", KindDir, "", "", uint64(1), uint64(4))
+	PutVisit(&vfs, "/repo/secret/x.txt", KindFile, "", "", uint64(1), uint64(5))
+	PutVisit(&vfs, "/repo/outsideLink", KindLink, "/tmp/out", "", uint64(1), uint64(6))
+	PutVisit(&vfs, "/tmp", KindDir, "", "", uint64(2), uint64(1))
+	PutVisit(&vfs, "/tmp/out", KindDir, "", "", uint64(2), uint64(2))
+
+	let (w, _) = WalkWithStore(roots, vfs, "/repo/testdata/link/x.txt", false)
+	assert w.Lost == "" && w.Reached == "/repo/secret/x.txt" && w.Exists && !w.Dir
+	assert w.Links.Len() == 1 && w.Links[0] == "/repo/testdata/link"
+
+	let (wLeave, _) = WalkWithStore(roots, vfs, "/repo/outsideLink/sub", false)
+	assert wLeave.Lost != "" && wLeave.Stop == "/repo/outsideLink"
+
+	let log = "# test log\nopen testdata/link/x.txt\nstat /tmp/scratch/missing\n"
+	let es = ReadLog(log, "/repo", roots, []string{"/tmp/scratch"}, vfs, EmptyIdentity()) catch {
+	case ClosureError:
+		assert false
+		return
+	}
+	assert es.Ops.Len() == 2
+	assert es.Ops[0] == OpLink && es.Paths[0] == "testdata/link"
+	assert es.Ops[1] == OpOpen && es.Paths[1] == "secret/x.txt"
+
+	let mut recVisits = EmptyVisitStore()
+	PutVisit(&recVisits, "/repo", KindDir, "", "", uint64(1), uint64(1))
+	PutVisit(&recVisits, "/repo/testdata", KindDir, "", "", uint64(1), uint64(2))
+	PutVisit(&recVisits, "/repo/testdata/link", KindLink, "../secret", "", uint64(1), uint64(3))
+	PutVisit(&recVisits, "/repo/secret", KindDir, "", "", uint64(1), uint64(4))
+	PutVisit(&recVisits, "/repo/secret/x.txt", KindFile, "", "", uint64(1), uint64(99))
+	let id = AccessIdentityData{
+		HasIdentity: true,
+		WalkKeys:    []string{"/repo/testdata/link/x.txt"},
+		WalkStarts:  []uint32{uint32(0)},
+		WalkLens:    []uint32{uint32(1)},
+		VisitStarts: []uint32{uint32(0)},
+		VisitLens:   []uint32{uint32(5)},
+		Visits:      recVisits,
+		Changed:     []string{},
+		Writable:    []string{},
+	}
+	let esChanged = ReadLog("# test log\nopen testdata/link/x.txt\n", "/repo", roots, []string{"/tmp"}, vfs, id) catch {
+	case ClosureError:
+		assert false
+		return
+	}
+	assert esChanged.Ops.Len() == 2 && esChanged.Ops[0] == OpChanged+OpLink && esChanged.Ops[1] == OpChanged+OpOpen
+}

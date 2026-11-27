@@ -1,0 +1,237 @@
+import slices
+import strconv
+import strings
+
+// SharedMemory is the POSIX shared memory path masked by the sandbox.
+let SharedMemory = "/dev/shm"
+
+// KernelFSType is the only filesystem type allowed writable under Kernel grants.
+let KernelFSType = "cgroup2"
+
+// MountTable stores parsed /proc/self/mountinfo rows in parallel SoA columns.
+type MountTable {
+	IDs      []int,
+	Devs     []string,
+	Roots    []string,
+	Points   []string,
+	ReadOnly []bool,
+	FSTypes  []string,
+}
+
+// SandboxSpec describes the checkout root, writable scratch mounts, and declared kernel mounts.
+type SandboxSpec {
+	Root    string,
+	Scratch []string,
+	Kernel  []string,
+}
+
+// EmptyMountTable returns an empty MountTable.
+func EmptyMountTable() MountTable {
+	MountTable{
+		IDs:      []int{},
+		Devs:     []string{},
+		Roots:    []string{},
+		Points:   []string{},
+		ReadOnly: []bool{},
+		FSTypes:  []string{},
+	}
+}
+
+func isOctalDigit(c byte) bool {
+	c >= '0' && c <= '7'
+}
+
+// UnescapeMountinfo decodes octal \NNN escapes from /proc/self/mountinfo paths.
+func UnescapeMountinfo(s string) string {
+	let mut out = []byte{}
+	let mut i = 0
+	for i < s.Len() {
+		if s[i] == '\\' && i+3 < s.Len() && isOctalDigit(s[i+1]) && isOctalDigit(s[i+2]) && isOctalDigit(s[i+3]) {
+			let b = (s[i+1]-'0')*byte(64) + (s[i+2]-'0')*byte(8) + (s[i+3] - '0')
+			out = out.Append(b)
+			i = i + 4
+			continue
+		}
+		out = out.Append(s[i])
+		i = i + 1
+	}
+	strings.FromBytes(out)
+}
+
+// ParseMountinfo parses Linux /proc/self/mountinfo contents into a MountTable.
+func ParseMountinfo(data string) MountTable fails ClosureError {
+	let mut out = EmptyMountTable()
+	for line in strings.Split(data, "\n") {
+		if line == "" {
+			continue
+		}
+		let fields = strings.Fields(line)
+		if fields.Len() < 6 {
+			return ClosureError{Reason: "mountinfo line " + strconv.Quote(line) + ": too few fields"}
+		}
+		let id = strconv.Atoi(fields[0]) catch {
+		case _:
+			return ClosureError{Reason: "mountinfo line " + strconv.Quote(line) + ": invalid mount id"}
+		}
+		let options = strings.Split(fields[5], ",")
+		let mut sep = -1
+		for i in 6..fields.Len() {
+			if fields[i] == "-" {
+				sep = i - 6
+				break
+			}
+		}
+		if sep < 0 || 6+sep+1 >= fields.Len() {
+			return ClosureError{Reason: "mountinfo line " + strconv.Quote(line) + ": no file system type"}
+		}
+		out.IDs = out.IDs.Append(id)
+		out.Devs = out.Devs.Append(fields[2])
+		out.Roots = out.Roots.Append(UnescapeMountinfo(fields[3]))
+		out.Points = out.Points.Append(UnescapeMountinfo(fields[4]))
+		out.ReadOnly = out.ReadOnly.Append(options[0] == "ro")
+		out.FSTypes = out.FSTypes.Append(fields[6+sep+1])
+	}
+	out
+}
+
+func belowPath(p string, dir string) bool {
+	p == dir || dir == "/" || strings.HasPrefix(p, dir+"/")
+}
+
+type writableTracker {
+	Paths  []string,
+	Counts []int,
+}
+
+func countWritablePath(wt writableTracker, target string) int {
+	for i in 0..wt.Paths.Len() {
+		if wt.Paths[i] == target {
+			return wt.Counts[i]
+		}
+	}
+	0
+}
+
+func incWritablePath(wt mut writableTracker, target string) {
+	for i in 0..wt.Paths.Len() {
+		if wt.Paths[i] == target {
+			wt.Counts[i] = wt.Counts[i] + 1
+			return
+		}
+	}
+	wt.Paths = wt.Paths.Append(target)
+	wt.Counts = wt.Counts.Append(1)
+}
+
+func joinSlash(a string, b string) string {
+	let cleanB = strings.TrimPrefix(b, "/")
+	if a == "/" {
+		if cleanB == "" {
+			return "/"
+		}
+		return "/" + cleanB
+	}
+	if cleanB == "" {
+		return a
+	}
+	a + "/" + cleanB
+}
+
+// CheckMounts verifies invariants S1, S2, and non-aliasing of the sandbox checkout root.
+func CheckMounts(mounts MountTable, sb SandboxSpec) fails ClosureError {
+	let mut wt = writableTracker{Paths: []string{}, Counts: []int{}}
+	let mut holderIdx = -1
+	for i in 0..mounts.IDs.Len() {
+		let ro = mounts.ReadOnly[i]
+		let pt = mounts.Points[i]
+		let fsType = mounts.FSTypes[i]
+		let dev = mounts.Devs[i]
+		let root = mounts.Roots[i]
+		if !ro {
+			if slices.Contains(sb.Scratch, pt) {
+				incWritablePath(&wt, pt)
+			} else if pt == SharedMemory && fsType == "tmpfs" {
+				incWritablePath(&wt, pt)
+			} else if slices.Contains(sb.Kernel, pt) && fsType == KernelFSType {
+			} else {
+				return ClosureError{Reason: "the mount at " + pt + " (" + fsType + " " + dev + " " + root + ") is writable"}
+			}
+		}
+		if belowPath(sb.Root, pt) && (holderIdx < 0 || pt.Len() >= mounts.Points[holderIdx].Len()) {
+			holderIdx = i
+		}
+	}
+	let required = slices.Clone(sb.Scratch).Append(SharedMemory)
+	for dir in required {
+		let cnt = countWritablePath(wt, dir)
+		if cnt != 1 {
+			return ClosureError{Reason: "the scratch directory " + dir + " has " + strconv.Itoa(cnt) + " writable mounts, want 1"}
+		}
+	}
+	if holderIdx < 0 {
+		return ClosureError{Reason: "no mount holds the checkout " + sb.Root}
+	}
+	let holderID = mounts.IDs[holderIdx]
+	let holderDev = mounts.Devs[holderIdx]
+	let holderRoot = mounts.Roots[holderIdx]
+	let holderPoint = mounts.Points[holderIdx]
+	let inner = joinSlash(holderRoot, strings.TrimPrefix(sb.Root, holderPoint))
+	for i in 0..mounts.IDs.Len() {
+		if mounts.IDs[i] == holderID {
+			continue
+		}
+		if belowPath(mounts.Points[i], sb.Root) {
+			return ClosureError{Reason: "a mount lies inside the checkout at " + mounts.Points[i] + ": its files may have other names, which the sweep cannot classify"}
+		}
+		if mounts.Devs[i] == holderDev && (belowPath(mounts.Roots[i], inner) || belowPath(inner, mounts.Roots[i])) {
+			return ClosureError{Reason: "the mount at " + mounts.Points[i] + " shows the checkout again (" + mounts.Devs[i] + " " + mounts.Roots[i] + "): reads through it would not be classified"}
+		}
+	}
+}
+
+// UnescapeCleanKeepsPlain: paths free of backslashes pass through UnescapeMountinfo unchanged.
+law UnescapeCleanKeepsPlain(s string) {
+	let plain = strings.ReplaceAll(s, "\\", "/")
+	UnescapeMountinfo(plain) == plain
+}
+
+test CheckMountsRejectsViolations {
+	let sb = SandboxSpec{
+		Root:    "/home/u/src/m",
+		Scratch: []string{"/tmp/ec1/t", "/tmp/ec1/c"},
+		Kernel:  []string{"/sys/fs/cgroup"},
+	}
+	let base = []string{
+		"23 1 254:0 / / ro,relatime shared:1 - ext4 /dev/root rw",
+		"25 23 0:22 / /proc ro,relatime - proc proc rw",
+		"40 23 0:33 / /workspaces ro,noatime - btrfs /dev/loop0 rw",
+		"90 23 254:0 /tmp/ec1/t /tmp/ec1/t rw,relatime - ext4 /dev/root rw",
+		"91 23 254:0 /tmp/ec1/c /tmp/ec1/c rw,relatime - ext4 /dev/root rw",
+		"27 24 0:24 / /dev/shm ro,nosuid,nodev,relatime shared:4 - tmpfs shm rw",
+		"92 27 0:60 / /dev/shm rw,nosuid,nodev - tmpfs tmpfs rw,mode=1777",
+	}
+	let mt = ParseMountinfo(strings.Join(base, "\n")) catch {
+	case ClosureError:
+		assert false
+		return
+	}
+	CheckMounts(mt, sb) catch {
+	case ClosureError:
+		assert false
+	}
+
+	let aliasLines = slices.Clone(base).Append("97 23 254:0 /home/u/src/m /tmp/alias ro - ext4 /dev/root rw")
+	let mtAlias = ParseMountinfo(strings.Join(aliasLines, "\n")) catch {
+	case ClosureError:
+		assert false
+		return
+	}
+	let mut aliasRefused = false
+	CheckMounts(mtAlias, sb) catch {
+	case ClosureError as e:
+		aliasRefused = strings.Contains(e.Reason, "shows the checkout again")
+	}
+	assert aliasRefused
+
+	assert UnescapeMountinfo("/a\\040b\\011c\\134d") == "/a b\tc\\d"
+}

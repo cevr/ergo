@@ -1,0 +1,629 @@
+import fs
+import fstest
+import math
+import slices
+import strconv
+import strings
+
+// SweepRunBudget is the maximum recorded test seconds placed into one run unless a single test exceeds it.
+let SweepRunBudget = 45.0
+
+// SlowestShown is the maximum number of slowest test names reported on a deadline failure.
+let SlowestShown = 5
+
+// RunPlan holds a package's planned test runs in SoA + CSR columns.
+type RunPlan {
+	ArgsStarts  []uint32,
+	ArgsLens    []uint32,
+	ArgsFlat    []string,
+	TestStarts  []uint32,
+	TestLens    []uint32,
+	TestFlat    []string,
+	UnmStarts   []uint32,
+	UnmLens     []uint32,
+	UnmFlat     []string,
+	Costs       []float64,
+	DeadlineSec []float64,
+	IsUnbounded []bool,
+}
+
+// EmptyRunPlan returns an empty RunPlan.
+func EmptyRunPlan() RunPlan {
+	RunPlan{
+		ArgsStarts:  []uint32{},
+		ArgsLens:    []uint32{},
+		ArgsFlat:    []string{},
+		TestStarts:  []uint32{},
+		TestLens:    []uint32{},
+		TestFlat:    []string{},
+		UnmStarts:   []uint32{},
+		UnmLens:     []uint32{},
+		UnmFlat:     []string{},
+		Costs:       []float64{},
+		DeadlineSec: []float64{},
+		IsUnbounded: []bool{},
+	}
+}
+
+// SweepRun describes one run of a package's test binary.
+type SweepRun {
+	Args         []string,
+	Tests        []string,
+	Cost         float64,
+	Unmeasured   []string,
+	WeightKeys   []string,
+	WeightVals   []float64,
+	DeadlineCost float64,
+	Unbounded    bool,
+}
+
+// PlanToSoA packs a slice of SweepRun values into a dense RunPlan.
+func PlanToSoA(runs []SweepRun) RunPlan {
+	let mut p = EmptyRunPlan()
+	for r in runs {
+		p.ArgsStarts = p.ArgsStarts.Append(uint32(p.ArgsFlat.Len()))
+		p.ArgsLens = p.ArgsLens.Append(uint32(r.Args.Len()))
+		p.ArgsFlat = p.ArgsFlat.Concat(r.Args)
+
+		p.TestStarts = p.TestStarts.Append(uint32(p.TestFlat.Len()))
+		p.TestLens = p.TestLens.Append(uint32(r.Tests.Len()))
+		p.TestFlat = p.TestFlat.Concat(r.Tests)
+
+		p.UnmStarts = p.UnmStarts.Append(uint32(p.UnmFlat.Len()))
+		p.UnmLens = p.UnmLens.Append(uint32(r.Unmeasured.Len()))
+		p.UnmFlat = p.UnmFlat.Concat(r.Unmeasured)
+
+		p.Costs = p.Costs.Append(r.Cost)
+		p.DeadlineSec = p.DeadlineSec.Append(r.DeadlineCost)
+		p.IsUnbounded = p.IsUnbounded.Append(r.Unbounded)
+	}
+	p
+}
+
+// SweepCost holds a package's slowest run and total sweep duration in whole wall seconds.
+type SweepCost {
+	Run   float64,
+	Sweep float64,
+}
+
+// QuoteMeta escapes regexp metacharacters in s, matching Go's regexp.QuoteMeta.
+func QuoteMeta(s string) string {
+	let mut b = strings.NewBuilder()
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c == '\\' || c == '.' || c == '+' || c == '*' || c == '?' || c == '(' || c == ')' || c == '|' || c == '[' || c == ']' || c == '{' || c == '}' || c == '^' || c == '$' {
+			b.WriteByte('\\')
+		}
+		b.WriteByte(c)
+	}
+	strings.String(b)
+}
+
+// ExactNames returns a regexp matching only the exact test names in names.
+func ExactNames(names []string) string {
+	let mut quoted = []string{}
+	for name in names {
+		quoted = quoted.Append(QuoteMeta(name))
+	}
+	"^(" + strings.Join(quoted, "|") + ")$"
+}
+
+func isIdentByte(c byte) bool {
+	(c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'
+}
+
+// ScanTestsFromSource extracts top-level Test* function names from Go test source, excluding TestMain.
+func ScanTestsFromSource(src string) []string {
+	let mut names = []string{}
+	for raw in strings.Split(src, "\n") {
+		let line = strings.TrimSuffix(raw, "\r")
+		if !strings.HasPrefix(line, "func Test") {
+			continue
+		}
+		let mut j = 9
+		for j < line.Len() && isIdentByte(line[j]) {
+			j = j + 1
+		}
+		if j < line.Len() && line[j] == '(' {
+			let name = line[5:j]
+			if name != "TestMain" && !slices.Contains(names, name) {
+				names = names.Append(name)
+			}
+		}
+	}
+	slices.Sort(names)
+}
+
+// ScanTests reads every *_test.go file in pkgDir through fs.Files and returns sorted unique test names.
+func ScanTests(pkgDir string) []string fails ClosureError needs fs.Files {
+	let entries = fs.Files.ReadDir(pkgDir) catch {
+	case fs.NotFound as nf:
+		return ClosureError{Reason: nf.Path + ": no such directory"}
+	case fs.Denied as dn:
+		return ClosureError{Reason: dn.Path + ": permission denied"}
+	case fs.Failed as fl:
+		return ClosureError{Reason: fl.Path + ": " + fl.Reason}
+	}
+	let mut names = []string{}
+	for entry in slices.Sort(entries) {
+		if !strings.HasSuffix(entry, "_test.go") {
+			continue
+		}
+		let full = pkgDir + "/" + entry
+		let content = fs.Files.ReadFile(full) catch {
+		case fs.NotFound as nf:
+			return ClosureError{Reason: nf.Path + ": no such file"}
+		case fs.Denied as dn:
+			return ClosureError{Reason: dn.Path + ": permission denied"}
+		case fs.Failed as fl:
+			return ClosureError{Reason: fl.Path + ": " + fl.Reason}
+		}
+		for nm in ScanTestsFromSource(content) {
+			if !slices.Contains(names, nm) {
+				names = names.Append(nm)
+			}
+		}
+	}
+	slices.Sort(names)
+}
+
+func lookupCost(keys []string, vals []float64, name string) (float64, bool) {
+	for i in 0..keys.Len() {
+		if keys[i] == name {
+			return (vals[i], true)
+		}
+	}
+	(0.0, false)
+}
+
+// Deal partitions names longest-first across n groups, breaking ties by group length then group index.
+func Deal(names []string, weightKeys []string, weightVals []float64, n int) ([][]string, []float64) {
+	let ordered = slices.SortStableFunc(slices.Clone(names), func(a string, b string) int {
+		let (wa, _) = lookupCost(weightKeys, weightVals, a)
+		let (wb, _) = lookupCost(weightKeys, weightVals, b)
+		if wa != wb {
+			if wa > wb {
+				return -1
+			}
+			return 1
+		}
+		strings.Compare(a, b)
+	})
+	let mut groups = [][]string{}
+	let mut loads = []float64{}
+	for _ in 0..n {
+		groups = groups.Append([]string{})
+		loads = loads.Append(0.0)
+	}
+	for name in ordered {
+		let mut least = 0
+		for i in 1..n {
+			if loads[i] < loads[least] || (loads[i] == loads[least] && groups[i].Len() < groups[least].Len()) {
+				least = i
+			}
+		}
+		let (w, _) = lookupCost(weightKeys, weightVals, name)
+		groups[least] = groups[least].Append(name)
+		loads[least] = loads[least] + w
+	}
+	for i in 0..n {
+		groups[i] = slices.Sort(groups[i])
+	}
+	(groups, loads)
+}
+
+// Fits reports whether every group has load <= budget or contains a single test.
+func Fits(groups [][]string, loads []float64, budget float64) bool {
+	for i in 0..groups.Len() {
+		if loads[i] > budget && groups[i].Len() > 1 {
+			return false
+		}
+	}
+	true
+}
+
+// PlanRuns splits names into runs under budget using LPT scheduling with median fallback for unmeasured tests.
+func PlanRuns(names []string, costKeys []string, costVals []float64, budget float64) []SweepRun {
+	let mut known = []float64{}
+	for name in names {
+		let (c, ok) = lookupCost(costKeys, costVals, name)
+		if ok {
+			known = known.Append(c)
+		}
+	}
+	if known.Len() == 0 || names.Len() < 2 {
+		return []SweepRun{SweepRun{
+			Args:         []string{},
+			Tests:        slices.Clone(names),
+			Cost:         0.0,
+			Unmeasured:   slices.Clone(names),
+			WeightKeys:   []string{},
+			WeightVals:   []float64{},
+			DeadlineCost: 0.0,
+			Unbounded:    false,
+		}}
+	}
+	let sortedKnown = slices.Sort(known)
+	let median = sortedKnown[sortedKnown.Len()/2]
+	let mut weightKeys = []string{}
+	let mut weightVals = []float64{}
+	let mut total = 0.0
+	for name in names {
+		let (c, ok) = lookupCost(costKeys, costVals, name)
+		let w = if ok { c } else { median }
+		weightKeys = weightKeys.Append(name)
+		weightVals = weightVals.Append(w)
+		total = total + w
+	}
+	let ceilN = int(math.Ceil(total / budget))
+	let mut n = if ceilN < 1 { 1 } else { ceilN }
+	if n > names.Len() {
+		n = names.Len()
+	}
+	let (g0, l0) = Deal(names, weightKeys, weightVals, n)
+	let mut groups = g0
+	let mut loads = l0
+	for n < names.Len() && !Fits(groups, loads, budget) {
+		n = n + 1
+		let (g2, l2) = Deal(names, weightKeys, weightVals, n)
+		groups = g2
+		loads = l2
+	}
+	let mut runs = []SweepRun{}
+	let mut assigned = []string{}
+	for i in 0..groups.Len() {
+		let group = groups[i]
+		let mut unmeasured = []string{}
+		for name in group {
+			let (_, ok) = lookupCost(costKeys, costVals, name)
+			if !ok {
+				unmeasured = unmeasured.Append(name)
+			}
+		}
+		let mut args = []string{}
+		if n > 1 && i < n-1 {
+			args = []string{"-test.run=" + ExactNames(group)}
+			assigned = assigned.Concat(group)
+		} else if n > 1 {
+			args = []string{"-test.skip=" + ExactNames(assigned)}
+		}
+		runs = runs.Append(SweepRun{
+			Args:         args,
+			Tests:        group,
+			Cost:         loads[i],
+			Unmeasured:   unmeasured,
+			WeightKeys:   slices.Clone(weightKeys),
+			WeightVals:   slices.Clone(weightVals),
+			DeadlineCost: 0.0,
+			Unbounded:    false,
+		})
+	}
+	runs
+}
+
+// PlanPackage puts aloneNames each in its own run ahead of PlanRuns over the remaining tests.
+func PlanPackage(names []string, costKeys []string, costVals []float64, budget float64, aloneNames []string) []SweepRun {
+	let mut solo = []string{}
+	let mut rest = []string{}
+	for name in names {
+		if slices.Contains(aloneNames, name) {
+			solo = solo.Append(name)
+		} else {
+			rest = rest.Append(name)
+		}
+	}
+	if solo.Len() == 0 || rest.Len() == 0 {
+		return PlanRuns(names, costKeys, costVals, budget)
+	}
+	let mut others = PlanRuns(rest, costKeys, costVals, budget)
+	let mut selected = []string{}
+	for i in 0..others.Len()-1 {
+		selected = selected.Concat(others[i].Tests)
+	}
+	let lastIdx = others.Len() - 1
+	others[lastIdx].Args = []string{"-test.skip=" + ExactNames(slices.Clone(selected).Concat(solo))}
+	let mut plan = []SweepRun{}
+	for name in solo {
+		let (c, ok) = lookupCost(costKeys, costVals, name)
+		let w = if ok { c } else { 0.0 }
+		let unm = if ok { []string{} } else { []string{name} }
+		plan = plan.Append(SweepRun{
+			Args:         []string{"-test.run=" + ExactNames([]string{name})},
+			Tests:        []string{name},
+			Cost:         w,
+			Unmeasured:   unm,
+			WeightKeys:   []string{name},
+			WeightVals:   []float64{w},
+			DeadlineCost: 0.0,
+			Unbounded:    false,
+		})
+	}
+	plan.Concat(others)
+}
+
+// SweepPlan validates aloneNames against names and plans the package at SweepRunBudget.
+func SweepPlan(dir string, names []string, costKeys []string, costVals []float64, aloneNames []string) []SweepRun fails ClosureError {
+	for name in aloneNames {
+		if !slices.Contains(names, name) {
+			return ClosureError{Reason: "runsAlone names " + name + ", which is not a test of " + dir}
+		}
+	}
+	PlanPackage(names, costKeys, costVals, SweepRunBudget, aloneNames)
+}
+
+// WithDeadlineCosts computes each run's deadlineCost from CPU seconds, run cost, and recorded sweep run cost.
+func WithDeadlineCosts(plan []SweepRun, cpuKeys []string, cpuVals []float64, recordedRun float64) []SweepRun {
+	let mut out = slices.Clone(plan)
+	for i in 0..out.Len() {
+		if out[i].Unmeasured.Len() > 0 {
+			out[i].Unbounded = true
+			out[i].DeadlineCost = 0.0
+			continue
+		}
+		let mut sum = 0.0
+		for name in out[i].Tests {
+			let (c, _) = lookupCost(cpuKeys, cpuVals, name)
+			sum = sum + c
+		}
+		let mut mx = sum
+		if out[i].Cost > mx {
+			mx = out[i].Cost
+		}
+		if recordedRun > mx {
+			mx = recordedRun
+		}
+		out[i].Unbounded = false
+		out[i].DeadlineCost = mx
+	}
+	out
+}
+
+// MeasuredSweep builds a SweepCost from nanosecond build/run/whole durations rounded up to whole seconds.
+func MeasuredSweep(buildNs uint64, runNs []uint64, wholeNs uint64) SweepCost {
+	let mut slowestNs = buildNs
+	for d in runNs {
+		if d > slowestNs {
+			slowestNs = d
+		}
+	}
+	SweepCost{
+		Run:   math.Ceil(float64(slowestNs) / 1000000000.0),
+		Sweep: math.Ceil(float64(wholeNs) / 1000000000.0),
+	}
+}
+
+// HeaviestFirst returns run indices sorted in descending order of recorded run Cost.
+func HeaviestFirst(plan []SweepRun) []int {
+	let mut order = []int{}
+	for i in 0..plan.Len() {
+		order = order.Append(i)
+	}
+	slices.SortStableFunc(order, func(a int, b int) int {
+		if plan[a].Cost > plan[b].Cost {
+			return -1
+		}
+		if plan[a].Cost < plan[b].Cost {
+			return 1
+		}
+		0
+	})
+}
+
+// PlanCost sums the recorded cost across all runs of plan.
+func PlanCost(plan []SweepRun) float64 {
+	let mut total = 0.0
+	for r in plan {
+		total = total + r.Cost
+	}
+	total
+}
+
+// Slowest formats up to SlowestShown slowest tests in r and notes any unmeasured test count.
+func Slowest(r SweepRun) string {
+	let tests = slices.SortStableFunc(slices.Clone(r.Tests), func(a string, b string) int {
+		let (wa, _) = lookupCost(r.WeightKeys, r.WeightVals, a)
+		let (wb, _) = lookupCost(r.WeightKeys, r.WeightVals, b)
+		if wa > wb {
+			return -1
+		}
+		if wa < wb {
+			return 1
+		}
+		0
+	})
+	let limit = if tests.Len() < SlowestShown { tests.Len() } else { SlowestShown }
+	let mut shown = []string{}
+	for i in 0..limit {
+		let name = tests[i]
+		if slices.Contains(r.Unmeasured, name) {
+			shown = shown.Append(name + " (not recorded)")
+			continue
+		}
+		let (w, _) = lookupCost(r.WeightKeys, r.WeightVals, name)
+		shown = shown.Append(name + " " + strconv.FormatFloat(w, 'f', -1) + "s")
+	}
+	let mut text = strings.Join(shown, ", ")
+	if r.Unmeasured.Len() > 0 {
+		text = text + "; " + strconv.Itoa(r.Unmeasured.Len()) + " of its " + strconv.Itoa(r.Tests.Len()) + " tests have no recorded time"
+	}
+	text
+}
+
+// RunFailureMessage formats a split run failure message, including slowest tests on runTimeout.
+func RunFailureMessage(i int, n int, run SweepRun, timedOut bool, errMsg string) string {
+	if errMsg == "" {
+		return ""
+	}
+	let selection = if run.Args.Len() > 0 { strings.Join(run.Args, " ") } else { "every test" }
+	if timedOut {
+		return "run " + strconv.Itoa(i+1) + " of " + strconv.Itoa(n) + ": " + strconv.Itoa(run.Tests.Len()) + " tests of " + strconv.FormatFloat(run.Cost, 'f', 0) + "s recorded time (budget " + strconv.FormatFloat(SweepRunBudget, 'f', 0) + "s); its slowest by recorded time: " + Slowest(run) + "; selection " + selection + ": " + errMsg
+	}
+	if n == 1 {
+		return errMsg
+	}
+	"run " + strconv.Itoa(i+1) + " of " + strconv.Itoa(n) + " (" + selection + "): " + errMsg
+}
+
+func isSpaceByte(b byte) bool {
+	b == ' ' || b == '\t' || b == '\r' || b == '\n' || b == '\v' || b == '\f'
+}
+
+func leadingIndent(line string) string {
+	let mut i = 0
+	for i < line.Len() && (line[i] == ' ' || line[i] == '\t') {
+		i = i + 1
+	}
+	line[0:i]
+}
+
+func isTestLocationPrefix(s string) bool {
+	let pat = "_test.go:"
+	let mut i = 0
+	for i < s.Len() && !isSpaceByte(s[i]) {
+		if strings.HasPrefix(s[i:s.Len()], pat) {
+			if i == 0 {
+				return false
+			}
+			let mut k = i + pat.Len()
+			let digitStart = k
+			for k < s.Len() && s[k] >= '0' && s[k] <= '9' {
+				k = k + 1
+			}
+			if k > digitStart && k+1 < s.Len() && s[k] == ':' && s[k+1] == ' ' {
+				return true
+			}
+		}
+		i = i + 1
+	}
+	false
+}
+
+func isFailureLine(line string) bool {
+	let mut i = 0
+	for i < line.Len() && isSpaceByte(line[i]) {
+		i = i + 1
+	}
+	let rest = line[i:line.Len()]
+	strings.HasPrefix(rest, "--- FAIL: ") || strings.HasPrefix(rest, "panic: ") || strings.HasPrefix(rest, "running tests:") || isTestLocationPrefix(rest)
+}
+
+// FailureLines extracts up to 40 failure/panic/running-test lines and their immediately following lines.
+func FailureLines(out string) string {
+	let most = 40
+	let width = 300
+	let lines = strings.Split(out, "\n")
+	let mut kept = []string{}
+	let mut next = -1
+	let mut listed = ""
+	for i in 0..lines.Len() {
+		let mut line = lines[i]
+		let hit = isFailureLine(line)
+		let running = listed != "" && strings.HasPrefix(line, listed)
+		if !running {
+			listed = ""
+		}
+		if !hit && i != next && !running {
+			continue
+		}
+		if hit {
+			next = i + 1
+			if strings.TrimSpace(line) == "running tests:" {
+				listed = leadingIndent(line) + "\t"
+			}
+		}
+		if kept.Len() == most {
+			kept = kept.Append("  ... (more failure lines in the output)")
+			break
+		}
+		if line.Len() > width {
+			line = line[0:width] + " ..."
+		}
+		kept = kept.Append("  " + line)
+	}
+	if kept.Len() == 0 {
+		return "  (none: the output names no failing test)"
+	}
+	strings.Join(kept, "\n")
+}
+
+// HeaviestFirstMonotonic: HeaviestFirst orders runs in non-increasing order of recorded cost.
+law HeaviestFirstMonotonic(c0 uint8, c1 uint8, c2 uint8, c3 uint8) {
+	let cs = []float64{float64(c0), float64(c1), float64(c2), float64(c3)}
+	let mut runs = []SweepRun{}
+	for i in 0..cs.Len() {
+		runs = runs.Append(SweepRun{
+			Args:         []string{},
+			Tests:        []string{"Test" + strconv.Itoa(i)},
+			Cost:         cs[i],
+			Unmeasured:   []string{},
+			WeightKeys:   []string{},
+			WeightVals:   []float64{},
+			DeadlineCost: cs[i],
+			Unbounded:    false,
+		})
+	}
+	let ord = HeaviestFirst(runs)
+	let mut ok = ord.Len() == runs.Len()
+	for i in 1..ord.Len() {
+		if runs[ord[i-1]].Cost < runs[ord[i]].Cost {
+			ok = false
+		}
+	}
+	ok
+}
+
+test SplitPlanAndFailureLines {
+	let src = "package x\nfunc TestMain(m *testing.M) {}\nfunc TestAlpha(t *testing.T) {}\nfunc TestBeta(t *testing.T) {}\nfunc TestGamma(t *testing.T) {}\nfunc helper() {}\n"
+	let names = ScanTestsFromSource(src)
+	assert names.Len() == 3 && names[0] == "TestAlpha" && names[1] == "TestBeta" && names[2] == "TestGamma"
+
+	let keys = []string{"TestAlpha", "TestBeta", "TestGamma"}
+	let vals = []float64{30.0, 25.0, 20.0}
+	let plan = PlanRuns(names, keys, vals, 45.0)
+	assert plan.Len() == 2
+	assert plan[0].Tests.Len() == 1 && plan[0].Tests[0] == "TestAlpha" && plan[0].Cost == 30.0
+	assert plan[1].Tests.Len() == 2 && plan[1].Cost == 45.0
+	assert plan[1].Args.Len() == 1 && strings.HasPrefix(plan[1].Args[0], "-test.skip=")
+
+	let soloPlan = PlanPackage(names, keys, vals, 45.0, []string{"TestGamma"})
+	assert soloPlan.Len() == 3
+	assert soloPlan[0].Tests[0] == "TestGamma" && soloPlan[0].Args[0] == "-test.run=^(TestGamma)$"
+	assert soloPlan[1].Tests[0] == "TestAlpha" && soloPlan[1].Args[0] == "-test.run=^(TestAlpha)$"
+	assert soloPlan[2].Tests[0] == "TestBeta" && strings.Contains(soloPlan[2].Args[0], "TestGamma") && strings.Contains(soloPlan[2].Args[0], "TestAlpha")
+
+	let tightPlan = PlanRuns(names, keys, []float64{30.0, 30.0, 30.0}, 45.0)
+	assert tightPlan.Len() == 3
+	for r in tightPlan {
+		assert r.Tests.Len() == 1 && r.Cost == 30.0
+	}
+
+	let withDL = WithDeadlineCosts(plan, []string{"TestAlpha"}, []float64{60.0}, 10.0)
+	assert !withDL[0].Unbounded && withDL[0].DeadlineCost == 60.0
+	assert !withDL[1].Unbounded && withDL[1].DeadlineCost == 45.0
+	let _ = PlanToSoA(withDL)
+
+	let out = "ok stuff\npanic: test timed out\nrunning tests:\n\tTestStuck (5s)\n\t\tTestSub (5s)\nok later\n--- FAIL: TestBeta (1.2s)\n    foo_test.go:42: bad seed 7\n"
+	let fl = FailureLines(out)
+	assert strings.Contains(fl, "panic: test timed out")
+	assert strings.Contains(fl, "TestStuck")
+	assert strings.Contains(fl, "--- FAIL: TestBeta")
+	assert strings.Contains(fl, "foo_test.go:42: bad seed 7")
+
+	let mem = fstest.NewMemory()
+	with context { fs.Files: mem, fs.Writes: mem } {
+		fs.Writes.MkdirAll("pkg") catch {
+		case _:
+			assert false
+		}
+		fs.Writes.WriteFile("pkg/a_test.go", src) catch {
+		case _:
+			assert false
+		}
+		let scanned = ScanTests("pkg") catch {
+		case _:
+			assert false
+			return
+		}
+		assert scanned.Len() == 3
+	}
+}

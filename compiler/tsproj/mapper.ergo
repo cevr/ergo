@@ -1,0 +1,480 @@
+import filepath
+import fs
+import fstest
+import json
+import option
+import slices
+import strconv
+import strings
+
+// MaxFrameBytes bounds incoming JSON-RPC mapper payloads to 16 MiB.
+let MaxFrameBytes = 16777216
+
+// MaxHeaderBytes bounds incoming JSON-RPC Content-Length headers to 8 KiB.
+let MaxHeaderBytes = 8192
+
+// MapperError reports a framing, initialization, or project protocol failure.
+type MapperError { Reason string }
+
+// MapperState tracks the JSON-RPC mapper session encoding and opened project handles.
+type MapperState {
+	Encoding     string,
+	OpenProjects []string,
+}
+
+// NewMapperState returns an uninitialized MapperState.
+func NewMapperState() MapperState {
+	MapperState{Encoding: "", OpenProjects: []string{}}
+}
+
+// Transform checks the package holding fileName with content overlaid in memory and projects TS/JS output.
+func Transform(fileName string, content string, options Options) Output fails ProjectionError needs fs.Files {
+	TransformWithStd(fileName, content, "", options)
+}
+
+// TransformWithStd checks and projects fileName with an explicit stdlib directory when non-empty.
+func TransformWithStd(fileName string, content string, stdDir string, options Options) Output fails ProjectionError needs fs.Files {
+	let absFile = filepath.Clean(fileName)
+	let dir = filepath.Dir(absFile)
+	let enc = if options.Encoding == "" { "utf-8" } else { options.Encoding }
+	if enc != "utf-8" && enc != "utf-16" {
+		return ProjectionError{Reason: "unsupported position encoding " + strconv.Quote(enc)}
+	}
+	let res = try CheckDirOverlay(dir, absFile, content, stdDir)
+	if res.Diagnostics.Len() > 0 {
+		let targetRel = if res.TargetIndex >= 0 && res.TargetIndex < res.FileNames.Len() { res.FileNames[res.TargetIndex] } else { "" }
+		let mut diags = []Diagnostic{}
+		for d in res.Diagnostics {
+			let mut st = d.Offset
+			let mut ln = d.Length
+			let mut msg = d.Code + ": " + d.Message
+			if d.FileRel != targetRel {
+				st = 0
+				ln = 0
+				msg = d.FileRel + ":" + strconv.Itoa(d.Line) + ":" + strconv.Itoa(d.Column) + ": " + msg
+			}
+			if st < 0 || st+ln > content.Len() {
+				st = 0
+				ln = 0
+			}
+			diags = diags.Append(Diagnostic{
+				Message: msg,
+				Start:   Units(content[0:st], enc),
+				Length:  Units(content[st:st+ln], enc),
+				Code:    1001,
+			})
+		}
+		return Output{Text: "export {};\n", Extension: ".ts", Mappings: [][]int{}, Diagnostics: diags}
+	}
+	if res.TargetIndex < 0 {
+		return ProjectionError{Reason: fileName + " is not a package source file"}
+	}
+	let out = ProjectLoaded(res.Program, res.TargetIndex, content, Options{JavaScript: options.JavaScript, Encoding: enc}) catch {
+	case ProjectionError as pe:
+		return Output{
+			Text:        "export {};\n",
+			Extension:   ".ts",
+			Mappings:    [][]int{},
+			Diagnostics: []Diagnostic{Diagnostic{Message: pe.Reason, Start: 0, Length: 0, Code: 1002}},
+		}
+	}
+	out
+}
+
+// FormatFrame wraps body with an HTTP/LSP Content-Length header.
+func FormatFrame(body string) string {
+	"Content-Length: " + strconv.Itoa(body.Len()) + "\r\n\r\n" + body
+}
+
+// ReadFrameAt reads one bounded Content-Length frame starting at pos in buf, returning (body, nextPos, eof).
+func ReadFrameAt(buf string, startPos int) (string, int, bool) fails MapperError {
+	if startPos >= buf.Len() {
+		return ("", startPos, true)
+	}
+	let mut pos = startPos
+	let mut used = 0
+	let mut contentLen = -1
+	for {
+		let mut nl = -1
+		for i in pos..buf.Len() {
+			if buf[i] == '\n' {
+				nl = i
+				break
+			}
+		}
+		if nl < 0 {
+			return MapperError{Reason: "mapper header: EOF"}
+		}
+		let line = buf[pos : nl+1]
+		pos = nl + 1
+		used = used + line.Len()
+		if used > MaxHeaderBytes {
+			return MapperError{Reason: "mapper header exceeds 8192 bytes"}
+		}
+		let s = strings.TrimSpace(line)
+		if s == "" {
+			break
+		}
+		let (k, v) = match strings.Cut(s, ":") {
+		case option.Some{Value: h}:
+			(h.Before, h.After)
+		case option.None:
+			return MapperError{Reason: "malformed mapper header"}
+		}
+		if strings.EqualFold(strings.TrimSpace(k), "Content-Length") {
+			if contentLen != -1 {
+				return MapperError{Reason: "duplicate mapper Content-Length"}
+			}
+			let parsed = strconv.Atoi(strings.TrimSpace(v)) catch {
+			case _:
+				return MapperError{Reason: "invalid mapper Content-Length"}
+			}
+			if parsed < 0 || parsed > MaxFrameBytes {
+				return MapperError{Reason: "invalid mapper Content-Length"}
+			}
+			contentLen = parsed
+		}
+	}
+	if contentLen < 0 {
+		return MapperError{Reason: "mapper Content-Length missing"}
+	}
+	if pos+contentLen > buf.Len() {
+		return MapperError{Reason: "unexpected EOF"}
+	}
+	let body = buf[pos : pos+contentLen]
+	(body, pos + contentLen, false)
+}
+
+func jsonMember(members []json.Member, key string) option.Option[json.Value] {
+	let mut out option.Option[json.Value] = option.None
+	for m in members {
+		if m.Key == key {
+			out = option.Some{Value: m.Value}
+		}
+	}
+	out
+}
+
+func encodeValue(v json.Value) string {
+	json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v)
+}
+
+func encodeString(s string) string {
+	json.Encode(json.Codec[string]{MaxBytes: 0, MaxDepth: 0}, s)
+}
+
+func memberStr(members []json.Member, key string) string {
+	match jsonMember(members, key) {
+	case option.Some{Value: v}:
+		match v {
+		case json.Str as s:
+			s.Value
+		case _:
+			""
+		}
+	case option.None:
+		""
+	}
+}
+
+func encodeDiagnosticJSON(d Diagnostic) string {
+	"{\"messageText\":" + encodeString(d.Message) + ",\"start\":" + strconv.Itoa(d.Start) + ",\"length\":" + strconv.Itoa(d.Length) + ",\"code\":" + strconv.Itoa(d.Code) + "}"
+}
+
+// FormatOutputJSON serializes o into TypeScript 7.1 MappedOutput JSON.
+func FormatOutputJSON(o Output) string {
+	let mut mapParts = []string{}
+	for m in o.Mappings {
+		let mut ns = []string{}
+		for x in m {
+			ns = ns.Append(strconv.Itoa(x))
+		}
+		mapParts = mapParts.Append("[" + strings.Join(ns, ",") + "]")
+	}
+	let mut fields = []string{
+		"\"text\":" + encodeString(o.Text),
+		"\"extension\":" + encodeString(o.Extension),
+		"\"mappings\":[" + strings.Join(mapParts, ",") + "]",
+	}
+	if o.Diagnostics.Len() > 0 {
+		let mut ds = []string{}
+		for d in o.Diagnostics {
+			ds = ds.Append(encodeDiagnosticJSON(d))
+		}
+		fields = fields.Append("\"diagnostics\":[" + strings.Join(ds, ",") + "]")
+	}
+	"{" + strings.Join(fields, ",") + "}"
+}
+
+// StepMapper processes one JSON-RPC 2.0 request frame and returns the raw JSON response body.
+func StepMapper(st mut MapperState, body string, stdDir string) string fails MapperError needs fs.Files {
+	let rootVal = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, body) catch {
+	case _:
+		return MapperError{Reason: "invalid mapper request"}
+	}
+	let rm = match rootVal {
+	case json.Object as o:
+		o.Members
+	case _:
+		return MapperError{Reason: "invalid mapper request"}
+	}
+	if memberStr(rm, "jsonrpc") != "2.0" {
+		return MapperError{Reason: "mapper expects JSON-RPC 2.0 requests"}
+	}
+	let idVal = match jsonMember(rm, "id") {
+	case option.Some{Value: v}:
+		match v {
+		case json.Null:
+			return MapperError{Reason: "mapper expects JSON-RPC 2.0 requests"}
+		case _:
+			v
+		}
+	case option.None:
+		return MapperError{Reason: "mapper expects JSON-RPC 2.0 requests"}
+	}
+	let idRaw = encodeValue(idVal)
+	let method = memberStr(rm, "method")
+	let pMembers = match jsonMember(rm, "params") {
+	case option.Some{Value: pv}:
+		match pv {
+		case json.Object as po:
+			po.Members
+		case _:
+			[]json.Member{}
+		}
+	case option.None:
+		[]json.Member{}
+	}
+
+	if method == "initialize" {
+		let mut enc = ""
+		match jsonMember(pMembers, "positionEncodings") {
+		case option.Some{Value: ev}:
+			match ev {
+			case json.Array as arr:
+				for item in arr.Items {
+					match item {
+					case json.Str as s:
+						if s.Value == "utf-8" || s.Value == "utf-16" {
+							enc = s.Value
+							break
+						}
+					case _:
+					}
+				}
+			case _:
+			}
+		case option.None:
+		}
+		if enc == "" {
+			return MapperError{Reason: "mapper requires utf-8 or utf-16 positions"}
+		}
+		st.Encoding = enc
+		let result = "{\"positionEncoding\":" + encodeString(enc) + ",\"diagnosticSource\":\"ergo\"}"
+		return "{\"jsonrpc\":\"2.0\",\"id\":" + idRaw + ",\"result\":" + result + "}"
+	}
+
+	if method == "openProject" || method == "closeProject" {
+		if st.Encoding == "" {
+			return MapperError{Reason: "mapper not initialized"}
+		}
+		let handle = memberStr(pMembers, "projectHandle")
+		if method == "openProject" {
+			if !slices.Contains(st.OpenProjects, handle) {
+				st.OpenProjects = st.OpenProjects.Append(handle)
+			}
+			return "{\"jsonrpc\":\"2.0\",\"id\":" + idRaw + ",\"result\":{}}"
+		}
+		let mut nextProjects = []string{}
+		for h in st.OpenProjects {
+			if h != handle {
+				nextProjects = nextProjects.Append(h)
+			}
+		}
+		st.OpenProjects = nextProjects
+		return "{\"jsonrpc\":\"2.0\",\"id\":" + idRaw + ",\"result\":null}"
+	}
+
+	if method == "transform" {
+		let handle = memberStr(pMembers, "projectHandle")
+		if !slices.Contains(st.OpenProjects, handle) {
+			return MapperError{Reason: "mapper project is not open"}
+		}
+		let fileName = memberStr(pMembers, "fileName")
+		let content = memberStr(pMembers, "content")
+		let res = TransformWithStd(fileName, content, stdDir, Options{JavaScript: false, Encoding: st.Encoding}) catch {
+		case ProjectionError as pe:
+			let errObj = "{\"code\":-32603,\"message\":" + encodeString(pe.Reason) + "}"
+			return "{\"jsonrpc\":\"2.0\",\"id\":" + idRaw + ",\"error\":" + errObj + "}"
+		}
+		return "{\"jsonrpc\":\"2.0\",\"id\":" + idRaw + ",\"result\":" + FormatOutputJSON(res) + "}"
+	}
+
+	let errObj = "{\"code\":-32601,\"message\":" + encodeString("unknown mapper method "+method) + "}"
+	"{\"jsonrpc\":\"2.0\",\"id\":" + idRaw + ",\"error\":" + errObj + "}"
+}
+
+// ServeBuffer runs the full Content-Length JSON-RPC mapper loop over an input stream string.
+func ServeBuffer(input string, stdDir string) string fails MapperError needs fs.Files {
+	let mut st = NewMapperState()
+	let mut out = strings.NewBuilder()
+	let mut pos = 0
+	for {
+		let (body, nextPos, eof) = try ReadFrameAt(input, pos)
+		if eof {
+			break
+		}
+		pos = nextPos
+		let resp = try StepMapper(&st, body, stdDir)
+		out.WriteString(FormatFrame(resp))
+	}
+	strings.String(out)
+}
+
+// FrameRoundTrip: FormatFrame followed by ReadFrameAt always recovers the exact payload body.
+law FrameRoundTrip(body string) {
+	let framed = FormatFrame(body)
+	let (got, nextPos, eof) = ReadFrameAt(framed, 0) catch {
+	case MapperError:
+		return false
+	}
+	!eof && nextPos == framed.Len() && got == body
+}
+
+func seedMemStd() fstest.Memory {
+	let mem = fstest.NewMemory()
+	with context { fs.Files: mem, fs.Writes: mem } {
+		let dirs = []string{"std", "std/collections", "std/option", "std/core", "std/codec", "std/http"}
+		for d in dirs {
+			fs.Writes.MkdirAll(d) catch {
+			case _:
+			}
+		}
+		fs.Writes.WriteFile("std/collections/collections.ergo", "type Seq[T] interface {}\n") catch {
+		case _:
+		}
+		fs.Writes.WriteFile("std/option/option.ergo", "type Some[T own] { Value T }\ntype None {}\ntype Option[T own] = Some[T] | None\n") catch {
+		case _:
+		}
+		fs.Writes.WriteFile("std/core/core.ergo", "type Closer { own Close() }\n") catch {
+		case _:
+		}
+		fs.Writes.WriteFile("std/builtin.ergo", "func len(x any) int { 0 }\n") catch {
+		case _:
+		}
+		fs.Writes.WriteFile("std/prelude.ergo", strings.Join([]string{
+			"type WireForm interface {}",
+			"type WireDefault {}",
+			"type WireOmittable {}",
+			"type WireNullable {}",
+			"type WireBare {}",
+			"type WireNumberText {}",
+			"type WireMembers {}",
+			"type Hashing[K comparable] { Hash(k K) uint64, Equal(a K, b K) bool, NormalForm() bool, NormalKey(k K) K }",
+			"type Structural[K comparable] {} implements Hashing[K]",
+			"func Hash[K comparable](_ Structural[K], _ K) uint64 { uint64(0) }",
+			"func Equal[K comparable](_ Structural[K], a K, b K) bool { a == b }",
+			"func NormalForm[K comparable](_ Structural[K]) bool { true }",
+			"func NormalKey[K comparable](_ Structural[K], k K) K { k }",
+			"type hashTable[K comparable, H Hashing[K], V] { dummy int }",
+		}, "\n")+"\n") catch {
+		case _:
+		}
+		fs.Writes.WriteFile("std/codec/codec.ergo", "type Writer interface {}\n") catch {
+		case _:
+		}
+		fs.Writes.WriteFile("std/http/http.ergo", "type FailureStatus { Tag string, Status int }\ntype Route[E] { Value E, Method string, Path string, Status int }\n") catch {
+		case _:
+		}
+	}
+	mem
+}
+
+test MapperOverlayAndRefusals {
+	let mem = seedMemStd()
+	with context { fs.Files: mem, fs.Writes: mem } {
+		fs.Writes.MkdirAll("mod/app") catch {
+		case _:
+			assert false
+		}
+		fs.Writes.WriteFile("mod/ergo.mod", "module ex.com/mod\n") catch {
+		case _:
+			assert false
+		}
+		let diskSrc = "// disk\ntype API { Read() int }\n"
+		fs.Writes.WriteFile("mod/app/contract.ergo", diskSrc) catch {
+		case _:
+			assert false
+		}
+
+		let badSrc = "// café 🧭\ntype API { Read() Missing }\n"
+		let req0 = "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"positionEncodings\":[\"utf-16\"]}}"
+		let req1 = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"openProject\",\"params\":{\"projectHandle\":\"p\"}}"
+		let req2 = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"transform\",\"params\":{\"projectHandle\":\"p\",\"fileName\":\"mod/app/contract.ergo\",\"content\":" + encodeString(badSrc) + "}}"
+		let req3 = "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"closeProject\",\"params\":{\"projectHandle\":\"p\"}}"
+		let input = FormatFrame(req0) + FormatFrame(req1) + FormatFrame(req2) + FormatFrame(req3)
+		let output = ServeBuffer(input, "std") catch {
+		case MapperError:
+			assert false
+			return
+		}
+		let (r0, p1, _) = ReadFrameAt(output, 0) catch {
+		case MapperError:
+			assert false
+			return
+		}
+		assert strings.Contains(r0, "\"positionEncoding\":\"utf-16\"")
+		let (_, p2, _) = ReadFrameAt(output, p1) catch {
+		case MapperError:
+			assert false
+			return
+		}
+		let (r2, _, _) = ReadFrameAt(output, p2) catch {
+		case MapperError:
+			assert false
+			return
+		}
+		assert strings.Contains(r2, "unknown type Missing") && strings.Contains(r2, "\"code\":1001")
+		let stillDisk = fs.Files.ReadFile("mod/app/contract.ergo") catch {
+		case _:
+			""
+		}
+		assert stillDisk == diskSrc
+
+		let goodSrc = "// café 🧭\ntype Item { URL string, Count int }\ntype Bad { Tag string \"_tag\" }\ntype Tank machine[Item, Item] { initial: Item{URL: \"a\", Count: 1}, step: step }\nfunc step(s Item, e Item) Item { s }\ntype API { Read() Item }\n"
+		let projOut = TransformWithStd("mod/app/contract.ergo", goodSrc, "std", Options{JavaScript: false, Encoding: "utf-16"}) catch {
+		case ProjectionError:
+			assert false
+			return
+		}
+		assert projOut.Diagnostics.Len() == 0
+		assert strings.Contains(projOut.Text, "export const Item")
+		assert strings.Contains(projOut.Text, "export class API")
+		assert !strings.Contains(projOut.Text, "Tank")
+		assert projOut.Mappings.Len() > 0
+
+		let badFrames = []string{
+			"Content-Length: -1\r\n\r\n",
+			"Content-Length: 16777217\r\n\r\n",
+			"Content-Length: 1\r\nContent-Length: 1\r\n\r\nx",
+			"Content-Length: 10\r\n\r\n{}",
+			"Content-Length: 10",
+		}
+		let mut overMsg = ""
+		let _ = ServeBuffer("Content-Length: 16777217\r\n\r\n", "std") catch {
+		case MapperError as e:
+			overMsg = e.Reason
+			""
+		}
+		assert strings.Contains(overMsg, "invalid mapper Content-Length")
+		for bf in badFrames {
+			let mut failed = false
+			let _ = ServeBuffer(bf, "std") catch {
+			case MapperError:
+				failed = true
+				""
+			}
+			assert failed
+		}
+	}
+}
