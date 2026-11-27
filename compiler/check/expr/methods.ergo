@@ -360,6 +360,12 @@ func preludeBare(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node])
 				return some(store.TForeign(s, f))
 			}
 		}
+		if di < 0 && path == "option" && text == "None" {
+			let f = foreignAt(k, "option", text)
+			if f >= 0 && k.Foreign[f].Arity == 0 {
+				return some(store.TForeign(s, f))
+			}
+		}
 	}
 	option.None
 }

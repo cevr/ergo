@@ -1,0 +1,2828 @@
+import compiler/check/bind
+import compiler/check/infer
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+let mcDomOpaque = 0
+let mcDomUnion = 1
+let mcDomBool = 2
+let mcDomConst = 3
+let mcDomTuple = 4
+let mcDomRecord = 5
+let mcDomUnknownUnion = 6
+
+let mcBrLoop = 0
+let mcBrWith = 1
+let mcBrBarrier = 2
+
+let mcMaxSteps = 10000
+let mcMaxCells = 100000
+
+type mcCell { col int, pat int }
+
+type mcPatNode { ctor int, kids []mcCell }
+
+type mcChildSlot { ctor int, field int, col int }
+
+type mcFieldSpec { name string, t dense.ID[store.TKey] }
+
+type mcColInfo {
+	parent   int,
+	field    int,
+	dom      int,
+	size     int,
+	ty       dense.ID[store.TKey],
+	variants []dense.ID[store.TKey],
+	empty    []bool,
+	fields   []mcFieldSpec,
+	consts   []string,
+	children []mcChildSlot,
+}
+
+type mcPatSpace {
+	cols  []mcColInfo,
+	pats  []mcPatNode,
+	steps int,
+	cells int,
+	over  bool,
+	memo  Map[string, mcMissRes],
+}
+
+type mcMissRes { found bool, witness []int }
+
+type mcRowSet {
+	rows  [][]mcCell,
+	dead  []bool,
+	cover int,
+}
+
+type mcResolved {
+	pat  int,
+	more []int,
+	has  bool,
+	ok   bool,
+}
+
+type mcCaseItem {
+	row  []mcCell,
+	more [][]mcCell,
+	ok   bool,
+}
+
+type mcCatchItem {
+	te   dense.ID[syntax.Node],
+	skip bool,
+	rest bool,
+	ty   dense.ID[store.TKey],
+	hasT bool,
+	row  []mcCell,
+	hasR bool,
+}
+
+type mcIndex {
+	typesAt dense.Col[store.PNode, dense.Opt[store.TKey]],
+	callAt  dense.Col[store.PNode, int],
+	instAt  dense.Col[store.PNode, int],
+	decAt   dense.Col[store.PNode, int],
+}
+
+func mcDeclTypeName(s store.Store, k Pkg, ty dense.ID[store.TKey]) string {
+	let u = infer.Unmarked(s, ty)
+	let kd = store.KindOfType(s, u)
+	if kd == store.KNamed {
+		return store.TypeNameText(s, store.ArgOf(s, u))
+	}
+	if kd == store.KInstance {
+		let o = store.OriginOfType(s, u)
+		if int(o.Import) == store.ForeignBit {
+			let fi = int(o.Decl)
+			if fi >= 0 && fi < k.Foreign.Len() {
+				return k.Foreign[fi].Name
+			}
+		} else if int(o.Import) > 0 && int(o.Import) <= k.Ifaces.Len() {
+			let imp = int(o.Import) - 1
+			if int(o.Decl) >= 0 && int(o.Decl) < k.Ifaces[imp].Decls.Len() {
+				return k.Ifaces[imp].Decls[int(o.Decl)].Name
+			}
+		} else if o.Import == uint32(0) && int(o.Decl) < store.NumDecls(s) {
+			return store.DeclText(s, int(o.Decl))
+		}
+	}
+	""
+}
+
+func buildMcIndex(k Pkg, t Typer) mcIndex {
+	let mut rows = 0
+	for p in k.Parsed {
+		if !p.Failed {
+			rows = rows + syntax.NumNodes(p.Tree)
+		}
+	}
+	let mut ts = dense.ColWithCap[store.PNode, dense.Opt[store.TKey]](rows)
+	let mut cs = dense.ColWithCap[store.PNode, int](rows)
+	let mut is = dense.ColWithCap[store.PNode, int](rows)
+	let mut ds = dense.ColWithCap[store.PNode, int](rows)
+	for _ in 0..rows {
+		dense.Push(&ts, dense.NoID[store.TKey]())
+		dense.Push(&cs, -1)
+		dense.Push(&is, -1)
+		dense.Push(&ds, -1)
+	}
+	for f, p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		let nn = syntax.NumNodes(p.Tree)
+		for j in 0..nn {
+			let pn = pnode(k, f, syntax.NodeAt(p.Tree, j))
+			if dense.In(t.defs, pn) {
+				let d = dense.Of(t.defs, pn)
+				if isSome(dense.Unpack(d)) {
+					dense.SetOf(&ts, pn, d)
+				}
+			}
+		}
+	}
+	for e in t.Entries {
+		if dense.In(ts, e.At) {
+			dense.SetOf(&ts, e.At, dense.OptOf(e.T))
+		}
+	}
+	for i, c in t.Calls {
+		if dense.In(cs, c.Call) {
+			dense.SetOf(&cs, c.Call, i)
+		}
+	}
+	for i, ins in t.Insts {
+		if dense.In(is, ins.Call) {
+			dense.SetOf(&is, ins.Call, i)
+		}
+	}
+	for i, dc in t.Decodes {
+		if dense.In(ds, dc.Call) {
+			dense.SetOf(&ds, dc.Call, i)
+		}
+	}
+	mcIndex{typesAt: ts, callAt: cs, instAt: is, decAt: ds}
+}
+
+func mcTypeAt(idx mcIndex, k Pkg, file int, x dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+	let pn = pnode(k, file, x)
+	if !dense.In(idx.typesAt, pn) {
+		return option.None
+	}
+	dense.Unpack(dense.Of(idx.typesAt, pn))
+}
+
+func mcTypeAtUn(idx mcIndex, k Pkg, file int, x dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+	let tr = tree(k, file)
+	let u = unparen(tr, x)
+	match mcTypeAt(idx, k, file, x) {
+	case option.Some{Value: ty}:
+		some(ty)
+	case option.None:
+		mcTypeAt(idx, k, file, u)
+	}
+}
+
+// checkMatchTotalityAndControl runs statement control flow, return totality,
+// match/catch totality and reachability, and irrefutable pattern checks.
+func checkMatchTotalityAndControl(s mut store.Store, k Pkg, t mut Typer) {
+	let idx = buildMcIndex(k, *t)
+	let savedFile = t.file
+	let savedFn = t.fn
+	t.fn = -1
+	for lt in t.lets {
+		let lp = k.Parsed[lt.file]
+		if lp.Failed {
+			continue
+		}
+		t.file = lt.file
+		let vs = syntax.VarSpecOf(lp.Tree, lt.spec)
+		checkVarSpecPattern(s, k, t, idx, vs)
+		match dense.Unpack(vs.Value) {
+		case option.Some{Value: val}:
+			let mut br = []int{mcBrBarrier}
+			walkExprControl(s, k, t, idx, val, &br)
+		case option.None:
+		}
+	}
+	for i, f in k.Fns {
+		let p = k.Parsed[f.File]
+		if p.Failed {
+			continue
+		}
+		t.file = f.File
+		t.fn = i
+		match dense.Unpack(f.Body) {
+		case option.Some{Value: b}:
+			if syntax.KindOf(p.Tree, b) == syntax.KBlockStmt {
+				let bs = syntax.BlockStmtOf(p.Tree, b)
+				let kd = syntax.KindOf(p.Tree, f.Decl)
+				if kd == syntax.KFuncDecl || (kd == syntax.KLawDecl && !syntax.LawDeclOf(p.Tree, f.Decl).Equation && !syntax.LawDeclOf(p.Tree, f.Decl).Rewrite) {
+					match sigResult(*s, f.Sig) {
+					case option.Some{Value: rt}:
+						if !hasInvalidT(*s, rt, 0) {
+							let fnLabel = if kd == syntax.KLawDecl {
+								"law \(types.NameText(p, f.Name))"
+							} else {
+								"function \(types.NameText(p, f.Name))"
+							}
+							checkYieldList(s, k, t, idx, bs.List, bs.Rbrace, bs.Rbrace, fnLabel)
+						}
+					case option.None:
+					}
+				}
+				let mut br = []int{}
+				walkBlockControl(s, k, t, idx, bs.List, &br)
+			}
+		case option.None:
+		}
+	}
+	t.file = savedFile
+	t.fn = savedFn
+}
+
+func checkVarSpecPattern(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, vs syntax.VarSpec) {
+	match dense.Unpack(vs.Pattern) {
+	case option.Some{Value: pat}:
+		if hasBadNode(k, *t, pat, uint8(3)) {
+			return
+		}
+		let mut valType option.Option[dense.ID[store.TKey]] = option.None
+		match dense.Unpack(vs.Value) {
+		case option.Some{Value: val}:
+			if hasBadNode(k, *t, val, uint8(3)) {
+				return
+			}
+			valType = mcTypeAtUn(idx, k, t.file, val)
+		case option.None:
+		}
+		let subjOpt = match valType {
+		case option.Some{Value: ty}:
+			some(ty)
+		case option.None:
+			match dense.Unpack(vs.Type) {
+			case option.Some{Value: tx}:
+				let rt = types.Resolve(s, envOf(*s, k, *t), tx)
+				if valid(*s, rt) { some(rt) } else { option.None }
+			case option.None:
+				option.None
+			}
+		}
+		match subjOpt {
+		case option.Some{Value: st}:
+			if !hasInvalidT(*s, st, 0) {
+				checkIrrefutablePattern(s, k, t, pat, st, "let")
+			}
+		case option.None:
+		}
+	case option.None:
+	}
+}
+
+func walkStmtControl(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.ID[syntax.Node], br mut []int) {
+	let p = k.Parsed[t.file]
+	let tr = p.Tree
+	let kd = syntax.KindOf(tr, x)
+	if kd == syntax.KDeclStmt {
+		walkStmtControl(s, k, t, idx, syntax.DeclStmtOf(tr, x).Decl, br)
+		return
+	}
+	if kd == syntax.KVarDecl {
+		let vd = syntax.VarDeclOf(tr, x)
+		if syntax.KindOf(tr, vd.Spec) == syntax.KVarSpec {
+			let vs = syntax.VarSpecOf(tr, vd.Spec)
+			checkVarSpecPattern(s, k, t, idx, vs)
+			match dense.Unpack(vs.Value) {
+			case option.Some{Value: val}:
+				walkExprControl(s, k, t, idx, val, br)
+			case option.None:
+			}
+		}
+		return
+	}
+	if kd == syntax.KVarSpec {
+		let vs = syntax.VarSpecOf(tr, x)
+		checkVarSpecPattern(s, k, t, idx, vs)
+		match dense.Unpack(vs.Value) {
+		case option.Some{Value: val}:
+			walkExprControl(s, k, t, idx, val, br)
+		case option.None:
+		}
+		return
+	}
+	if kd == syntax.KBlockStmt {
+		walkBlockControl(s, k, t, idx, syntax.BlockStmtOf(tr, x).List, br)
+		return
+	}
+	if kd == syntax.KIfStmt {
+		let ifs = syntax.IfStmtOf(tr, x)
+		walkExprControl(s, k, t, idx, ifs.Cond, br)
+		walkStmtControl(s, k, t, idx, ifs.Body, br)
+		match dense.Unpack(ifs.Else) {
+		case option.Some{Value: e}:
+			walkStmtControl(s, k, t, idx, e, br)
+		case option.None:
+		}
+		return
+	}
+	if kd == syntax.KForStmt {
+		let fs = syntax.ForStmtOf(tr, x)
+		match dense.Unpack(fs.Cond) {
+		case option.Some{Value: c}:
+			walkExprControl(s, k, t, idx, c, br)
+		case option.None:
+		}
+		*br = (*br).Append(mcBrLoop)
+		walkStmtControl(s, k, t, idx, fs.Body, br)
+		*br = (*br).Slice(0, (*br).Len()-1)
+		return
+	}
+	if kd == syntax.KRangeStmt {
+		let rs = syntax.RangeStmtOf(tr, x)
+		walkExprControl(s, k, t, idx, rs.X, br)
+		checkRangeHeader(s, k, t, idx, rs)
+		*br = (*br).Append(mcBrLoop)
+		walkStmtControl(s, k, t, idx, rs.Body, br)
+		*br = (*br).Slice(0, (*br).Len()-1)
+		return
+	}
+	if kd == syntax.KSwitchStmt {
+		let ss = syntax.SwitchStmtOf(tr, x)
+		walkExprControl(s, k, t, idx, ss.Tag, br)
+		checkMatchNode(s, k, t, idx, x, ss.Switch, []dense.ID[syntax.Node]{ss.Tag}, ss.Clauses, br)
+		return
+	}
+	if kd == syntax.KTypeSwitchStmt {
+		let ts = syntax.TypeSwitchStmtOf(tr, x)
+		let subjects = if syntax.KindOf(tr, ts.Subject) == syntax.KTupleExpr {
+			let tup = syntax.TupleExprOf(tr, ts.Subject)
+			let mut xs = []dense.ID[syntax.Node]{}
+			for j in 0..syntax.Len(tup.Elts) {
+				xs = xs.Append(syntax.Item(tr, tup.Elts, j))
+			}
+			xs
+		} else {
+			[]dense.ID[syntax.Node]{ts.Subject}
+		}
+		walkExprControl(s, k, t, idx, ts.Subject, br)
+		checkMatchNode(s, k, t, idx, x, ts.Switch, subjects, ts.Clauses, br)
+		return
+	}
+	if kd == syntax.KBranchStmt {
+		let bs = syntax.BranchStmtOf(tr, x)
+		checkBranchStmt(k, t, x, bs.Tok, *br)
+		return
+	}
+	if kd == syntax.KExprStmt {
+		walkExprControl(s, k, t, idx, syntax.ExprStmtOf(tr, x).X, br)
+		return
+	}
+	if kd == syntax.KAssignStmt {
+		let a = syntax.AssignStmtOf(tr, x)
+		walkExprControl(s, k, t, idx, a.Lhs, br)
+		walkExprControl(s, k, t, idx, a.Rhs, br)
+		return
+	}
+	if kd == syntax.KReturnStmt {
+		match dense.Unpack(syntax.ReturnStmtOf(tr, x).Result) {
+		case option.Some{Value: r}:
+			walkExprControl(s, k, t, idx, r, br)
+		case option.None:
+		}
+		return
+	}
+	if kd == syntax.KDieStmt {
+		walkExprControl(s, k, t, idx, syntax.DieStmtOf(tr, x).X, br)
+		return
+	}
+	if kd == syntax.KAssertStmt {
+		walkExprControl(s, k, t, idx, syntax.AssertStmtOf(tr, x).X, br)
+		return
+	}
+	if kd == syntax.KAlwaysStmt {
+		walkExprControl(s, k, t, idx, syntax.AlwaysStmtOf(tr, x).X, br)
+		return
+	}
+	if kd == syntax.KSometimesStmt {
+		walkExprControl(s, k, t, idx, syntax.SometimesStmtOf(tr, x).X, br)
+		return
+	}
+}
+
+func walkBlockControl(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, l syntax.List, br mut []int) {
+	let tr = tree(k, t.file)
+	for i in 0..syntax.Len(l) {
+		walkStmtControl(s, k, t, idx, syntax.Item(tr, l, i), br)
+	}
+}
+
+func walkExprControl(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.ID[syntax.Node], br mut []int) {
+	let p = k.Parsed[t.file]
+	let tr = p.Tree
+	let kd = syntax.KindOf(tr, x)
+	if kd == syntax.KFuncLit {
+		let fl = syntax.FuncLitOf(tr, x)
+		let sig = types.Resolve(s, envOf(*s, k, *t), fl.Type)
+		if store.KindOfType(*s, sig) == store.KSig && syntax.KindOf(tr, fl.Body) == syntax.KBlockStmt {
+			let bs = syntax.BlockStmtOf(tr, fl.Body)
+			match sigResult(*s, sig) {
+			case option.Some{Value: rt}:
+				if !hasInvalidT(*s, rt, 0) {
+					checkYieldList(s, k, t, idx, bs.List, bs.Rbrace, bs.Rbrace, "this function literal")
+				}
+			case option.None:
+			}
+		}
+		let mut subBr = []int{mcBrBarrier}
+		walkStmtControl(s, k, t, idx, fl.Body, &subBr)
+		return
+	}
+	if kd == syntax.KSwitchStmt || kd == syntax.KTypeSwitchStmt || kd == syntax.KIfStmt || kd == syntax.KBlockStmt {
+		walkStmtControl(s, k, t, idx, x, br)
+		return
+	}
+	if kd == syntax.KTryExpr {
+		let te = syntax.TryExprOf(tr, x)
+		let y = unparen(tr, te.X)
+		if syntax.KindOf(tr, y) == syntax.KCatchExpr {
+			checkCatchExpr(s, k, t, idx, y, true, br)
+			return
+		}
+		walkExprControl(s, k, t, idx, te.X, br)
+		return
+	}
+	if kd == syntax.KCatchExpr {
+		checkCatchExpr(s, k, t, idx, x, false, br)
+		return
+	}
+	if kd == syntax.KCallExpr {
+		let ce = syntax.CallExprOf(tr, x)
+		walkExprControl(s, k, t, idx, ce.Fun, br)
+		for i in 0..syntax.Len(ce.Args) {
+			walkExprControl(s, k, t, idx, syntax.Item(tr, ce.Args, i), br)
+		}
+		match dense.Unpack(ce.Trailing) {
+		case option.Some{Value: tb}:
+			let isW = syntax.KindOf(tr, ce.Fun) == syntax.KIdent && types.NameText(p, ce.Fun) == "with"
+			let kind = if isW { mcBrWith } else { mcBrBarrier }
+			*br = (*br).Append(kind)
+			walkStmtControl(s, k, t, idx, tb, br)
+			*br = (*br).Slice(0, (*br).Len()-1)
+		case option.None:
+		}
+		return
+	}
+	if kd == syntax.KContextLit {
+		let cl = syntax.ContextLitOf(tr, x)
+		let entries = syntax.ContextBodyOf(tr, cl.Body).Entries
+		*br = (*br).Append(mcBrBarrier)
+		for i in 0..syntax.Len(entries) {
+			let ent = syntax.ContextEntryOf(tr, syntax.Item(tr, entries, i))
+			match dense.Unpack(ent.Value) {
+			case option.Some{Value: v}:
+				walkExprControl(s, k, t, idx, v, br)
+			case option.None:
+			}
+		}
+		*br = (*br).Slice(0, (*br).Len()-1)
+		return
+	}
+	for c in syntax.Children(tr, x, []uint32{}) {
+		let child = syntax.NodeAt(tr, int(c))
+		let ckd = syntax.KindOf(tr, child)
+		if ckd == syntax.KIfStmt || ckd == syntax.KBlockStmt {
+			walkStmtControl(s, k, t, idx, child, br)
+		} else {
+			walkExprControl(s, k, t, idx, child, br)
+		}
+	}
+}
+
+func checkBranchStmt(k Pkg, t mut Typer, x dense.ID[syntax.Node], tok int, br []int) {
+	let p = k.Parsed[t.file]
+	let word = syntax.TokText(p, tok)
+	let mut crossed = false
+	let mut i = br.Len() - 1
+	for i >= 0 {
+		let kind = br[i]
+		if kind == mcBrBarrier || kind == mcBrWith {
+			crossed = true
+			i = i - 1
+			continue
+		}
+		if kind != mcBrLoop {
+			i = i - 1
+			continue
+		}
+		if crossed {
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "\(word) cannot leave a with block or a block argument (grammar.md, Statements 5)"})
+		}
+		return
+	}
+	if crossed {
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "\(word) cannot leave a with block or a block argument (grammar.md, Statements 5)"})
+		return
+	}
+	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "\(word) is not inside a for"})
+}
+
+func checkRangeHeader(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, rs syntax.RangeStmt) {
+	let p = k.Parsed[t.file]
+	let tr = p.Tree
+	let rx = unparen(tr, rs.X)
+	let mut posT option.Option[dense.ID[store.TKey]] = option.None
+	let mut elemT option.Option[dense.ID[store.TKey]] = option.None
+	let mut singleDomain = false
+	let mut domainText = ""
+	match mcTypeAtUn(idx, k, t.file, rx) {
+	case option.Some{Value: xt}:
+		let name = mcDeclTypeName(*s, k, xt)
+		if name == "Range" || name == "Seq" {
+			singleDomain = true
+			domainText = typeText(*s, k, *t, xt)
+		}
+		let (_, pk, ek, _, _) = iterableParts(s, k, xt)
+		posT = pk
+		elemT = ek
+	case option.None:
+		if syntax.KindOf(tr, rx) == syntax.KBinaryExpr {
+			let be = syntax.BinaryExprOf(tr, rx)
+			if syntax.TokKind(p, be.Op) == syntax.DotDot {
+				let et = match mcTypeAtUn(idx, k, t.file, be.X) {
+				case option.Some{Value: v}:
+					v
+				case option.None:
+					match mcTypeAtUn(idx, k, t.file, be.Y) {
+					case option.Some{Value: v}:
+						v
+					case option.None:
+						store.TBasic(s, bInt)
+					}
+				}
+				singleDomain = true
+				domainText = "Range[\(typeText(*s, k, *t, et))]"
+				elemT = some(et)
+			}
+		}
+	}
+	match dense.Unpack(rs.Key) {
+	case option.Some{Value: keyNode}:
+		if singleDomain {
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: keyNode, Code: "S108", Message: "a for over \(domainText) binds one name, the element: for x in …"})
+		} else if syntax.KindOf(tr, keyNode) != syntax.KIdent {
+			match posT {
+			case option.Some{Value: pt}:
+				if !hasInvalidT(*s, pt, 0) {
+					checkIrrefutablePattern(s, k, t, keyNode, pt, "for")
+				}
+			case option.None:
+			}
+		}
+	case option.None:
+	}
+	if syntax.KindOf(tr, rs.Value) != syntax.KIdent {
+		match elemT {
+		case option.Some{Value: et}:
+			if !hasInvalidT(*s, et, 0) {
+				checkIrrefutablePattern(s, k, t, rs.Value, et, "for")
+			}
+		case option.None:
+		}
+	}
+}
+
+func emitMissingRet(p syntax.Parsed, t mut Typer, file int, endTok int, bodyRbrace int, fnLabel string) {
+	if endTok < 0 {
+		return
+	}
+	let msg = if endTok == bodyRbrace {
+		"\(fnLabel) can reach the end of its body without returning a value (rows.md, Totality 3)"
+	} else {
+		"this branch can reach its end without a value, and \(fnLabel) needs one: end it with an expression, return or an else (rows.md, Totality 3)"
+	}
+	t.ExactDiags = t.ExactDiags.Append(ExactDiag{File: file, Offset: syntax.TokPos(p, endTok), Length: 1, Code: "S107", Message: msg})
+}
+
+func hasLoopBreak(tr syntax.Tree, p syntax.Parsed, x dense.ID[syntax.Node]) bool {
+	let kd = syntax.KindOf(tr, x)
+	if kd == syntax.KFuncLit || kd == syntax.KForStmt || kd == syntax.KRangeStmt {
+		return false
+	}
+	if kd == syntax.KBranchStmt {
+		return syntax.TokKind(p, syntax.BranchStmtOf(tr, x).Tok) == syntax.Break
+	}
+	for c in syntax.Children(tr, x, []uint32{}) {
+		if hasLoopBreak(tr, p, syntax.NodeAt(tr, int(c))) {
+			return true
+		}
+	}
+	false
+}
+
+func exprIsNoValue(s store.Store, k Pkg, t Typer, idx mcIndex, file int, x0 dense.ID[syntax.Node]) bool {
+	let tr = tree(k, file)
+	let x = unparen(tr, x0)
+	let kd = syntax.KindOf(tr, x)
+	if kd == syntax.KCallExpr {
+		let ce = syntax.CallExprOf(tr, x)
+		let p = k.Parsed[file]
+		if syntax.KindOf(tr, ce.Fun) == syntax.KIdent && types.NameText(p, ce.Fun) == "with" && isSome(dense.Unpack(ce.Trailing)) {
+			return false
+		}
+		if isBuiltin(k, t, ce.Fun, "Unreachable") {
+			return false
+		}
+		let pn = pnode(k, file, x)
+		if dense.In(idx.callAt, pn) {
+			let ci = dense.Of(idx.callAt, pn)
+			if ci >= 0 {
+				return !isSome(sigResult(s, t.Calls[ci].Callee.Sig))
+			}
+		}
+		match mcTypeAtUn(idx, k, file, ce.Fun) {
+		case option.Some{Value: ft}:
+			if store.KindOfType(s, ft) == store.KSig {
+				return !isSome(sigResult(s, ft))
+			}
+		case option.None:
+		}
+		false
+	} else {
+		false
+	}
+}
+
+func checkYieldList(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, l syntax.List, endTok int, bodyRbrace int, fnLabel string) {
+	let tr = tree(k, t.file)
+	let p = k.Parsed[t.file]
+	let n = syntax.Len(l)
+	if n == 0 {
+		emitMissingRet(p, t, t.file, endTok, bodyRbrace, fnLabel)
+		return
+	}
+	let last = syntax.Item(tr, l, n-1)
+	checkYieldStmt(s, k, t, idx, last, endTok, bodyRbrace, fnLabel)
+}
+
+func checkYieldStmt(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.ID[syntax.Node], endTok int, bodyRbrace int, fnLabel string) {
+	let p = k.Parsed[t.file]
+	let tr = p.Tree
+	let kd = syntax.KindOf(tr, x)
+	if kd == syntax.KReturnStmt || kd == syntax.KDieStmt || kd == syntax.KBranchStmt {
+		return
+	}
+	if kd == syntax.KForStmt {
+		let fs = syntax.ForStmtOf(tr, x)
+		if !isSome(dense.Unpack(fs.Cond)) && !hasLoopBreak(tr, p, fs.Body) {
+			return
+		}
+		emitMissingRet(p, t, t.file, endTok, bodyRbrace, fnLabel)
+		return
+	}
+	if kd == syntax.KIfStmt {
+		let ifs = syntax.IfStmtOf(tr, x)
+		if syntax.KindOf(tr, ifs.Body) == syntax.KBlockStmt {
+			let bs = syntax.BlockStmtOf(tr, ifs.Body)
+			checkYieldList(s, k, t, idx, bs.List, bs.Rbrace, bodyRbrace, fnLabel)
+		}
+		match dense.Unpack(ifs.Else) {
+		case option.Some{Value: e}:
+			if syntax.KindOf(tr, e) == syntax.KBlockStmt {
+				let ebs = syntax.BlockStmtOf(tr, e)
+				checkYieldList(s, k, t, idx, ebs.List, ebs.Rbrace, bodyRbrace, fnLabel)
+			} else if syntax.KindOf(tr, e) == syntax.KIfStmt {
+				checkYieldStmt(s, k, t, idx, e, endTok, bodyRbrace, fnLabel)
+			}
+		case option.None:
+			emitMissingRet(p, t, t.file, endTok, bodyRbrace, fnLabel)
+		}
+		return
+	}
+	if kd == syntax.KSwitchStmt {
+		let ss = syntax.SwitchStmtOf(tr, x)
+		for i in 0..syntax.Len(ss.Clauses) {
+			let c = syntax.Item(tr, ss.Clauses, i)
+			if syntax.KindOf(tr, c) == syntax.KCaseClause {
+				checkYieldList(s, k, t, idx, syntax.CaseClauseOf(tr, c).Body, ss.Rbrace, bodyRbrace, fnLabel)
+			}
+		}
+		return
+	}
+	if kd == syntax.KTypeSwitchStmt {
+		let ts = syntax.TypeSwitchStmtOf(tr, x)
+		for i in 0..syntax.Len(ts.Clauses) {
+			let c = syntax.Item(tr, ts.Clauses, i)
+			if syntax.KindOf(tr, c) == syntax.KCaseClause {
+				checkYieldList(s, k, t, idx, syntax.CaseClauseOf(tr, c).Body, ts.Rbrace, bodyRbrace, fnLabel)
+			}
+		}
+		return
+	}
+	if kd == syntax.KExprStmt {
+		let es = syntax.ExprStmtOf(tr, x)
+		let y = unparen(tr, es.X)
+		let yk = syntax.KindOf(tr, y)
+		if yk == syntax.KIfStmt || yk == syntax.KSwitchStmt || yk == syntax.KTypeSwitchStmt {
+			checkYieldStmt(s, k, t, idx, y, endTok, bodyRbrace, fnLabel)
+			return
+		}
+		if yk == syntax.KCallExpr {
+			let ce = syntax.CallExprOf(tr, y)
+			if syntax.KindOf(tr, ce.Fun) == syntax.KIdent && types.NameText(p, ce.Fun) == "with" {
+				match dense.Unpack(ce.Trailing) {
+				case option.Some{Value: tb}:
+					if syntax.KindOf(tr, tb) == syntax.KBlockStmt {
+						let tbs = syntax.BlockStmtOf(tr, tb)
+						checkYieldList(s, k, t, idx, tbs.List, tbs.Rbrace, bodyRbrace, fnLabel)
+						return
+					}
+				case option.None:
+				}
+			}
+			if unreachableCall(k, t.file, y) {
+				return
+			}
+		}
+		if hasBadNode(k, *t, es.X, uint8(3)) {
+			return
+		}
+		if exprIsNoValue(*s, k, *t, idx, t.file, es.X) {
+			emitMissingRet(p, t, t.file, endTok, bodyRbrace, fnLabel)
+		}
+		return
+	}
+	emitMissingRet(p, t, t.file, endTok, bodyRbrace, fnLabel)
+}
+
+func newPatSpace() mcPatSpace {
+	mcPatSpace{cols: []mcColInfo{}, pats: []mcPatNode{}, steps: 0, cells: 0, over: false, memo: Map[string, mcMissRes]{}}
+}
+
+func chargeSteps(sp mut mcPatSpace, w int) bool {
+	if sp.over || w > mcMaxSteps-sp.steps {
+		sp.steps = mcMaxSteps
+		sp.over = true
+		return false
+	}
+	sp.steps = sp.steps + w
+	true
+}
+
+func chargeCells(sp mut mcPatSpace, n int) bool {
+	if sp.over || n > mcMaxCells-sp.cells {
+		sp.cells = mcMaxCells
+		sp.over = true
+		return false
+	}
+	sp.cells = sp.cells + n
+	true
+}
+
+func recordFieldList(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) option.Option[[]mcFieldSpec] {
+	let u = infer.Unmarked(*s, ty)
+	let (r, targs) = recordOf(*s, k, u)
+	if r >= 0 {
+		if k.Recs[r].Op || k.Recs[r].Derived || targs.Len() != k.Recs[r].Params.Len() {
+			return option.None
+		}
+		let mut out = []mcFieldSpec{}
+		for fd in k.Recs[r].Fields {
+			let st = store.TSubst(s, fd.T, targs)
+			out = out.Append(mcFieldSpec{name: fd.Name, t: infer.Unmarked(*s, st)})
+		}
+		return option.Some{Value: out}
+	}
+	let (path, rec, iargs) = importedRec(*s, k, u)
+	if rec != "" {
+		let di = depOf(k, path)
+		if di >= 0 {
+			let d = k.Deps[di]
+			let dr = recOf(d.S, d.K, rec)
+			if dr >= 0 && !d.K.Recs[dr].Op && !d.K.Recs[dr].Derived && iargs.Len() == d.K.Recs[dr].Params.Len() {
+				let mut out = []mcFieldSpec{}
+				for fd in d.K.Recs[dr].Fields {
+					match port(s, k, d, fd.T) {
+					case option.Some{Value: pt}:
+						let st = store.TSubst(s, pt, iargs)
+						out = out.Append(mcFieldSpec{name: fd.Name, t: infer.Unmarked(*s, st)})
+					case option.None:
+						return option.None
+					}
+				}
+				return option.Some{Value: out}
+			}
+		}
+	}
+	if store.KindOfType(*s, u) == store.KInstance {
+		let ops = store.OperandsOf(*s, u)
+		if mcDeclTypeName(*s, k, u) == "Some" && ops.Len() == 1 {
+			return option.Some{Value: []mcFieldSpec{mcFieldSpec{name: "Value", t: ops[0]}}}
+		}
+	}
+	option.None
+}
+
+func isUninhabitedType(s mut store.Store, k Pkg, ty dense.ID[store.TKey], depth int) bool {
+	if depth > 4 {
+		return false
+	}
+	let u = unwrapAlias(s, k, ty)
+	if isNeverType(*s, k, u) {
+		return true
+	}
+	if isUnionTypeHint(*s, k, k.facts, u) {
+		let vs = unionVariantsOf(s, k, k.facts, u)
+		if vs.Len() > 0 {
+			for v in vs {
+				if !isUninhabitedType(s, k, v, depth+1) {
+					return false
+				}
+			}
+			return true
+		}
+		return false
+	}
+	match recordFieldList(s, k, u) {
+	case option.Some{Value: fs}:
+		for f in fs {
+			if isUninhabitedType(s, k, f.t, depth+1) {
+				return true
+			}
+		}
+	case option.None:
+	}
+	false
+}
+
+func addCol(sp mut mcPatSpace, s mut store.Store, k Pkg, ty dense.ID[store.TKey], parent int, field int) int {
+	let u = unwrapAlias(s, k, ty)
+	let never = isNeverType(*s, k, u)
+	let isU = never || isUnionTypeHint(*s, k, k.facts, u) || infer.VariantsOf(s, k.Unions, u).Len() > 0
+	if isU {
+		let vs = if never { []dense.ID[store.TKey]{} } else { unionVariantsOf(s, k, k.facts, u) }
+		if vs.Len() == 0 && !never {
+			let idx = sp.cols.Len()
+			sp.cols = sp.cols.Append(mcColInfo{parent: parent, field: field, dom: mcDomUnknownUnion, size: -1, ty: ty, variants: []dense.ID[store.TKey]{}, empty: []bool{}, fields: []mcFieldSpec{}, consts: []string{}, children: []mcChildSlot{}})
+			return idx
+		}
+		let mut emp = []bool{}
+		for v in vs {
+			emp = emp.Append(isUninhabitedType(s, k, v, 0))
+		}
+		let idx = sp.cols.Len()
+		sp.cols = sp.cols.Append(mcColInfo{parent: parent, field: field, dom: mcDomUnion, size: vs.Len(), ty: ty, variants: vs, empty: emp, fields: []mcFieldSpec{}, consts: []string{}, children: []mcChildSlot{}})
+		return idx
+	}
+	let underT = underType(s, k, k.facts, u)
+	let uk = store.KindOfType(*s, underT)
+	if uk == store.KBasic {
+		let bo = store.ArgOf(*s, underT)
+		if bo == bBool {
+			let idx = sp.cols.Len()
+			sp.cols = sp.cols.Append(mcColInfo{parent: parent, field: field, dom: mcDomBool, size: 2, ty: ty, variants: []dense.ID[store.TKey]{}, empty: []bool{false, false}, fields: []mcFieldSpec{}, consts: []string{}, children: []mcChildSlot{}})
+			return idx
+		}
+		if (bo >= bInt && bo <= bUintptr) || bo == bString {
+			let idx = sp.cols.Len()
+			sp.cols = sp.cols.Append(mcColInfo{parent: parent, field: field, dom: mcDomConst, size: -1, ty: ty, variants: []dense.ID[store.TKey]{}, empty: []bool{}, fields: []mcFieldSpec{}, consts: []string{}, children: []mcChildSlot{}})
+			return idx
+		}
+	}
+	if uk == store.KTuple {
+		let ops = store.OperandsOf(*s, underT)
+		let mut fspecs = []mcFieldSpec{}
+		for op in ops {
+			fspecs = fspecs.Append(mcFieldSpec{name: "", t: op})
+		}
+		let idx = sp.cols.Len()
+		sp.cols = sp.cols.Append(mcColInfo{parent: parent, field: field, dom: mcDomTuple, size: 1, ty: ty, variants: []dense.ID[store.TKey]{}, empty: []bool{false}, fields: fspecs, consts: []string{}, children: []mcChildSlot{}})
+		return idx
+	}
+	match recordFieldList(s, k, underT) {
+	case option.Some{Value: fs}:
+		let idx = sp.cols.Len()
+		sp.cols = sp.cols.Append(mcColInfo{parent: parent, field: field, dom: mcDomRecord, size: 1, ty: ty, variants: []dense.ID[store.TKey]{}, empty: []bool{false}, fields: fs, consts: []string{}, children: []mcChildSlot{}})
+		return idx
+	case option.None:
+	}
+	let idx = sp.cols.Len()
+	sp.cols = sp.cols.Append(mcColInfo{parent: parent, field: field, dom: mcDomOpaque, size: -1, ty: ty, variants: []dense.ID[store.TKey]{}, empty: []bool{}, fields: []mcFieldSpec{}, consts: []string{}, children: []mcChildSlot{}})
+	idx
+}
+
+func childCol(sp mut mcPatSpace, s mut store.Store, k Pkg, parent int, ctor int, field int, ft dense.ID[store.TKey]) int {
+	for sl in sp.cols[parent].children {
+		if sl.ctor == ctor && sl.field == field {
+			return sl.col
+		}
+	}
+	let c = addCol(sp, s, k, ft, parent, field)
+	sp.cols[parent].children = sp.cols[parent].children.Append(mcChildSlot{ctor: ctor, field: field, col: c})
+	c
+}
+
+func addPatNode(sp mut mcPatSpace, ctor int, kids []mcCell) int {
+	let id = sp.pats.Len()
+	sp.pats = sp.pats.Append(mcPatNode{ctor: ctor, kids: kids})
+	id
+}
+
+func addConstCtor(sp mut mcPatSpace, col int, text string) int {
+	for i, c in sp.cols[col].consts {
+		if c == text {
+			return i
+		}
+	}
+	let id = sp.cols[col].consts.Len()
+	sp.cols[col].consts = sp.cols[col].consts.Append(text)
+	id
+}
+
+func sortCells(cs mut []mcCell) {
+	let n = (*cs).Len()
+	for i in 1..n {
+		let cur = (*cs)[i]
+		let mut j = i
+		for j > 0 && (*cs)[j-1].col > cur.col {
+			(*cs)[j] = (*cs)[j-1]
+			j = j - 1
+		}
+		(*cs)[j] = cur
+	}
+}
+
+func rowAtCol(row []mcCell, col int) (int, bool) {
+	for c in row {
+		if c.col == col {
+			return (c.pat, true)
+		}
+		if c.col > col {
+			return (-1, false)
+		}
+	}
+	(-1, false)
+}
+
+func mergeCells(a []mcCell, b []mcCell) []mcCell {
+	let mut out = []mcCell{}
+	let mut i = 0
+	let mut j = 0
+	for i < a.Len() || j < b.Len() {
+		if j == b.Len() || (i < a.Len() && a[i].col < b[j].col) {
+			out = out.Append(a[i])
+			i = i + 1
+		} else {
+			out = out.Append(b[j])
+			j = j + 1
+		}
+	}
+	out
+}
+
+func flattenRow(sp mut mcPatSpace, row []mcCell) []mcCell {
+	let mut srow = row
+	sortCells(&srow)
+	let mut out = []mcCell{}
+	for c in srow {
+		let p = sp.pats[c.pat]
+		if sp.cols[c.col].size == 1 {
+			if p.kids.Len() > 0 {
+				let flatKids = flattenRow(sp, p.kids)
+				if sp.over {
+					return []mcCell{}
+				}
+				out = mergeCells(out, flatKids)
+			}
+			continue
+		}
+		let mut fkids = p.kids
+		if fkids.Len() > 0 {
+			fkids = flattenRow(sp, fkids)
+			if sp.over {
+				return []mcCell{}
+			}
+		}
+		let np = addPatNode(sp, p.ctor, fkids)
+		out = mergeCells(out, []mcCell{mcCell{col: c.col, pat: np}})
+	}
+	out
+}
+
+func replaceColCell(row []mcCell, col int, kids []mcCell) []mcCell {
+	let mut keep = []mcCell{}
+	for c in row {
+		if c.col != col {
+			keep = keep.Append(c)
+		}
+	}
+	if kids.Len() == 0 {
+		return keep
+	}
+	mergeCells(keep, kids)
+}
+
+func patSubsumes(sp mcPatSpace, a int, b int) bool {
+	let pa = sp.pats[a]
+	let pb = sp.pats[b]
+	pa.ctor == pb.ctor && rowSubsumes(sp, pa.kids, pb.kids)
+}
+
+func rowSubsumes(sp mcPatSpace, a []mcCell, b []mcCell) bool {
+	let mut j = 0
+	for c in a {
+		for j < b.Len() && b[j].col < c.col {
+			j = j + 1
+		}
+		if j == b.Len() || b[j].col != c.col || !patSubsumes(sp, c.pat, b[j].pat) {
+			return false
+		}
+	}
+	true
+}
+
+func rowCompatible(sp mcPatSpace, r []mcCell, q []mcCell) bool {
+	let mut i = 0
+	let mut j = 0
+	for i < r.Len() && j < q.Len() {
+		if r[i].col < q[j].col {
+			i = i + 1
+		} else if q[j].col < r[i].col {
+			j = j + 1
+		} else {
+			if sp.pats[r[i].pat].ctor != sp.pats[q[j].pat].ctor {
+				return false
+			}
+			i = i + 1
+			j = j + 1
+		}
+	}
+	true
+}
+
+func canonicalRows(sp mut mcPatSpace, rows [][]mcCell) ([][]mcCell, string) {
+	if !chargeSteps(sp, rows.Len()*4+1) {
+		return ([][]mcCell{}, "")
+	}
+	let mut keyed = []string{}
+	let mut out = [][]mcCell{}
+	let mut seen = Map[string, bool]{}
+	for r in rows {
+		let mut b = strings.NewBuilder()
+		for c in r {
+			b.WriteString("\(c.col):\(c.pat),")
+		}
+		let k = b.String()
+		if !isSome(seen.Get(k)) {
+			seen[k] = true
+			keyed = keyed.Append(k)
+			out = out.Append(r)
+		}
+	}
+	let sorted = slices.Sort(keyed)
+	(out, strings.Join(sorted, ";"))
+}
+
+func defaultColRows(rows [][]mcCell, col int) [][]mcCell {
+	let mut out = [][]mcCell{}
+	for r in rows {
+		let (_, has) = rowAtCol(r, col)
+		if !has {
+			out = out.Append(r)
+		}
+	}
+	out
+}
+
+func chooseCol(rows [][]mcCell) int {
+	let mut best = rows[0][0].col
+	let mut bestCount = 0
+	let mut seenCols = []int{}
+	for r in rows {
+		for c in r {
+			if !slices.Contains(seenCols, c.col) {
+				seenCols = seenCols.Append(c.col)
+			}
+		}
+	}
+	for col in seenCols {
+		let mut cnt = 0
+		for r in rows {
+			let (_, has) = rowAtCol(r, col)
+			if has {
+				cnt = cnt + 1
+			}
+		}
+		if cnt > bestCount || (cnt == bestCount && col < best) {
+			best = col
+			bestCount = cnt
+		}
+	}
+	best
+}
+
+func solverMissing(sp mut mcPatSpace, rows [][]mcCell) mcMissRes {
+	if !chargeSteps(sp, rows.Len()+1) {
+		return mcMissRes{found: false, witness: []int{}}
+	}
+	for r in rows {
+		if r.Len() == 0 {
+			return mcMissRes{found: false, witness: []int{}}
+		}
+	}
+	if rows.Len() == 0 {
+		return mcMissRes{found: true, witness: slices.Repeat([]int{-1}, sp.cols.Len())}
+	}
+	let (_, key) = canonicalRows(sp, rows)
+	if sp.over {
+		return mcMissRes{found: false, witness: []int{}}
+	}
+	match sp.memo.Get(key) {
+	case option.Some{Value: cached}:
+		return cached
+	case option.None:
+	}
+	let col = chooseCol(rows)
+	let sz = sp.cols[col].size
+	let emp = sp.cols[col].empty
+	let mut present = []int{}
+	for r in rows {
+		let (pid, has) = rowAtCol(r, col)
+		if has {
+			let ct = sp.pats[pid].ctor
+			if !slices.Contains(present, ct) {
+				present = present.Append(ct)
+			}
+		}
+	}
+	let mut covered = present.Len()
+	if sz >= 0 {
+		for ctor in 0..sz {
+			if emp[ctor] && !slices.Contains(present, ctor) {
+				covered = covered + 1
+			}
+		}
+	}
+	let mut res = mcMissRes{found: false, witness: []int{}}
+	if sz >= 0 && covered == sz {
+		let mut realBuckets = [][][]mcCell{}
+		for _ in 0..sz {
+			realBuckets = realBuckets.Append([][]mcCell{})
+		}
+		for r in rows {
+			if !chargeCells(sp, r.Len()+1) {
+				return mcMissRes{found: false, witness: []int{}}
+			}
+			let (pid, has) = rowAtCol(r, col)
+			if has {
+				let k = sp.pats[pid].ctor
+				let fkids = flattenRow(sp, sp.pats[pid].kids)
+				if sp.over {
+					return mcMissRes{found: false, witness: []int{}}
+				}
+				realBuckets[k] = realBuckets[k].Append(replaceColCell(r, col, fkids))
+			} else {
+				for k in 0..sz {
+					realBuckets[k] = realBuckets[k].Append(r)
+				}
+			}
+		}
+		for ctor in 0..sz {
+			if emp[ctor] {
+				continue
+			}
+			let sub = solverMissing(sp, realBuckets[ctor])
+			if sp.over {
+				return mcMissRes{found: false, witness: []int{}}
+			}
+			if sub.found {
+				let mut w = sub.witness
+				for w.Len() <= col {
+					w = w.Append(-1)
+				}
+				w[col] = ctor
+				res = mcMissRes{found: true, witness: w}
+				break
+			}
+		}
+	} else {
+		let drows = defaultColRows(rows, col)
+		let sub = solverMissing(sp, drows)
+		if sp.over {
+			return mcMissRes{found: false, witness: []int{}}
+		}
+		if sub.found {
+			let mut w = sub.witness
+			for w.Len() <= col {
+				w = w.Append(-1)
+			}
+			if sz < 0 {
+				w[col] = -2
+				res = mcMissRes{found: true, witness: w}
+			} else {
+				for ctor in 0..sz {
+					if !emp[ctor] && !slices.Contains(present, ctor) {
+						w[col] = ctor
+						res = mcMissRes{found: true, witness: w}
+						break
+					}
+				}
+			}
+		}
+	}
+	if !sp.over {
+		sp.memo[key] = res
+	}
+	res
+}
+
+func solverUseful(sp mut mcPatSpace, rows0 [][]mcCell, q0 []mcCell) bool {
+	let mut rows = rows0
+	let mut q = q0
+	for q.Len() > 0 {
+		if sp.over {
+			return false
+		}
+		let mut kept = [][]mcCell{}
+		for r in rows {
+			if !chargeSteps(sp, r.Len()+q.Len()+1) {
+				return false
+			}
+			if rowCompatible(*sp, r, q) {
+				kept = kept.Append(r)
+			}
+		}
+		let mut next = []mcCell{}
+		let mut fixed = []int{}
+		for cq in q {
+			fixed = fixed.Append(cq.col)
+			for kc in sp.pats[cq.pat].kids {
+				next = next.Append(kc)
+			}
+		}
+		next = flattenRow(sp, next)
+		if sp.over {
+			return false
+		}
+		let mut resRows = [][]mcCell{}
+		for r in kept {
+			let mut keep = []mcCell{}
+			let mut kids = []mcCell{}
+			for c in r {
+				if slices.Contains(fixed, c.col) {
+					for kc in sp.pats[c.pat].kids {
+						kids = kids.Append(kc)
+					}
+				} else {
+					keep = keep.Append(c)
+				}
+			}
+			if kids.Len() == 0 {
+				resRows = resRows.Append(keep)
+			} else {
+				let fkids = flattenRow(sp, kids)
+				if sp.over {
+					return false
+				}
+				resRows = resRows.Append(mergeCells(keep, fkids))
+			}
+		}
+		rows = resRows
+		q = next
+	}
+	let m = solverMissing(sp, rows)
+	if sp.over {
+		return false
+	}
+	m.found
+}
+
+func rowSetSubsumer(sp mcPatSpace, m mcRowSet, q []mcCell) int {
+	for i, r in m.rows {
+		if !m.dead[i] && rowSubsumes(sp, r, q) {
+			return i
+		}
+	}
+	-1
+}
+
+func rowSetAdd(sp mut mcPatSpace, m mut mcRowSet, q []mcCell) {
+	if sp.over {
+		return
+	}
+	for i, r in m.rows {
+		if !m.dead[i] && rowSubsumes(*sp, q, r) {
+			(*m).dead[i] = true
+		}
+	}
+	(*m).rows = (*m).rows.Append(q)
+	(*m).dead = (*m).dead.Append(false)
+}
+
+func caseUseful(sp mut mcPatSpace, m mut mcRowSet, q []mcCell) (bool, bool) {
+	let sub = rowSetSubsumer(*sp, *m, q)
+	if sp.over {
+		return (false, false)
+	}
+	if sub >= 0 {
+		(*m).cover = sub
+		return (false, true)
+	}
+	let u = solverUseful(sp, (*m).rows, q)
+	(*m).cover = -1
+	(u, !sp.over)
+}
+
+func rowSetAddAt(sp mut mcPatSpace, mats mut []mcRowSet, ci int, q []mcCell) {
+	if sp.over {
+		return
+	}
+	let mut m = (*mats)[ci]
+	rowSetAdd(sp, &m, q)
+	(*mats)[ci] = m
+}
+
+func caseUsefulAt(sp mut mcPatSpace, mats mut []mcRowSet, ci int, q []mcCell) (bool, bool) {
+	let mut m = (*mats)[ci]
+	let (u, ok) = caseUseful(sp, &m, q)
+	(*mats)[ci] = m
+	(u, ok)
+}
+
+func solverTotal(sp mut mcPatSpace, rows [][]mcCell, subjCols []int) (bool, []int, bool) {
+	for j in subjCols {
+		if sp.cols[j].size == 0 {
+			return (false, []int{}, true)
+		}
+		if sp.cols[j].size > 0 {
+			let mut allEmpty = true
+			for e in sp.cols[j].empty {
+				if !e {
+					allEmpty = false
+					break
+				}
+			}
+			if allEmpty {
+				return (false, []int{}, true)
+			}
+		}
+	}
+	let res = solverMissing(sp, rows)
+	if sp.over {
+		return (false, []int{}, false)
+	}
+	if !res.found {
+		return (false, []int{}, true)
+	}
+	let mut w = res.witness
+	for w.Len() < sp.cols.Len() {
+		w = w.Append(-1)
+	}
+	let mut j = 0
+	for j < sp.cols.Len() {
+		if w[j] != -1 {
+			let mut p = sp.cols[j].parent
+			for p >= 0 {
+				if w[p] != -1 || sp.cols[p].size != 1 {
+					break
+				}
+				w[p] = 0
+				p = sp.cols[p].parent
+			}
+		}
+		j = j + 1
+	}
+	(true, w, true)
+}
+
+func writeWitnessText(sp mcPatSpace, s mut store.Store, k Pkg, t Typer, w []int, col int, out mut strings.Builder) {
+	let c = sp.cols[col]
+	let v = if col < w.Len() { w[col] } else { -1 }
+	if c.dom == mcDomUnion {
+		let mut ctor = v
+		if v < 0 {
+			if c.parent >= 0 || c.variants.Len() == 0 {
+				(*out).WriteString("_")
+				return
+			}
+			ctor = 0
+		}
+		if ctor < 0 || ctor >= c.variants.Len() {
+			(*out).WriteString("_")
+			return
+		}
+		writeRecordWitness(sp, s, k, t, w, col, ctor, c.variants[ctor], out)
+		return
+	}
+	if c.dom == mcDomBool {
+		if v < 0 {
+			(*out).WriteString("_")
+		} else if v == 1 {
+			(*out).WriteString("true")
+		} else {
+			(*out).WriteString("false")
+		}
+		return
+	}
+	if c.dom == mcDomTuple {
+		if v < 0 {
+			(*out).WriteString("_")
+			return
+		}
+		let mut kids = []int{}
+		for f in 0..c.fields.Len() {
+			let mut found = -1
+			for sl in c.children {
+				if sl.ctor == 0 && sl.field == f {
+					found = sl.col
+					break
+				}
+			}
+			kids = kids.Append(found)
+		}
+		(*out).WriteString("(")
+		for i, kcol in kids {
+			if i > 0 {
+				(*out).WriteString(", ")
+			}
+			if kcol >= 0 {
+				writeWitnessText(sp, s, k, t, w, kcol, out)
+			} else {
+				(*out).WriteString("_")
+			}
+		}
+		(*out).WriteString(")")
+		return
+	}
+	if c.dom == mcDomRecord {
+		if v < 0 {
+			(*out).WriteString("_")
+			return
+		}
+		writeRecordWitness(sp, s, k, t, w, col, 0, c.ty, out)
+		return
+	}
+	(*out).WriteString("_")
+}
+
+func writeRecordWitness(sp mcPatSpace, s mut store.Store, k Pkg, t Typer, w []int, col int, ctor int, ty dense.ID[store.TKey], out mut strings.Builder) {
+	let c = sp.cols[col]
+	let mut shown = []mcChildSlot{}
+	for sl in c.children {
+		if sl.ctor == ctor && sl.col < w.Len() && w[sl.col] != -1 {
+			shown = shown.Append(sl)
+		}
+	}
+	let n = shown.Len()
+	for i in 1..n {
+		let cur = shown[i]
+		let mut j = i
+		for j > 0 && shown[j-1].field > cur.field {
+			shown[j] = shown[j-1]
+			j = j - 1
+		}
+		shown[j] = cur
+	}
+	(*out).WriteString(typeText(*s, k, t, ty))
+	if shown.Len() == 0 {
+		return
+	}
+	let fnames = match recordFieldList(s, k, ty) {
+	case option.Some{Value: fs}:
+		fs
+	case option.None:
+		[]mcFieldSpec{}
+	}
+	if fnames.Len() == 0 {
+		return
+	}
+	(*out).WriteString("{")
+	for i, sl in shown {
+		if i > 0 {
+			(*out).WriteString(", ")
+		}
+		if sl.field >= 0 && sl.field < fnames.Len() {
+			(*out).WriteString(fnames[sl.field].name)
+		}
+		(*out).WriteString(": ")
+		writeWitnessText(sp, s, k, t, w, sl.col, out)
+	}
+	(*out).WriteString("}")
+}
+
+func witnessText(sp mcPatSpace, s mut store.Store, k Pkg, t Typer, w []int, col int) string {
+	let mut b = strings.NewBuilder()
+	writeWitnessText(sp, s, k, t, w, col, &b)
+	b.String()
+}
+
+func resolvePatternTypeNode(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], subj option.Option[dense.ID[store.TKey]]) option.Option[dense.ID[store.TKey]] {
+	let ty = types.Resolve(s, envOf(*s, k, t), x)
+	if valid(*s, ty) {
+		return some(ty)
+	}
+	match subj {
+	case option.Some{Value: st}:
+		elidedIn(s, k, t, x, st)
+	case option.None:
+		option.None
+	}
+}
+
+func lookupVariantIndex(s mut store.Store, k Pkg, col mcColInfo, file int, x dense.ID[syntax.Node], subj dense.ID[store.TKey], pt dense.ID[store.TKey]) (int, []int, dense.ID[store.TKey], bool) {
+	let ptU = unwrapAlias(s, k, pt)
+	let subjU = unwrapAlias(s, k, subj)
+	if identicalType(*s, k, ptU, subjU) {
+		return (-1, []int{}, subj, true)
+	}
+	if store.KindOfType(*s, ptU) == store.KNamed && store.KindOfType(*s, subjU) == store.KInstance {
+		if mcDeclTypeName(*s, k, ptU) == mcDeclTypeName(*s, k, subjU) {
+			return (-1, []int{}, subj, true)
+		}
+	}
+	if isUnionTypeHint(*s, k, k.facts, ptU) || infer.VariantsOf(s, k.Unions, ptU).Len() > 0 {
+		let subVars = unionVariantsOf(s, k, k.facts, ptU)
+		if subVars.Len() > 0 {
+			let mut set = []int{}
+			for sv in subVars {
+				let mut found = -1
+				for i, v in col.variants {
+					if identicalType(*s, k, v, sv) {
+						found = i
+						break
+					}
+				}
+				if found < 0 {
+					return (-2, []int{}, pt, false)
+				}
+				set = set.Append(found)
+			}
+			return (-4, set, pt, true)
+		}
+	}
+	for i, v in col.variants {
+		if identicalType(*s, k, v, pt) {
+			return (i, []int{}, v, true)
+		}
+	}
+	if store.KindOfType(*s, ptU) == store.KNamed {
+		let pname = mcDeclTypeName(*s, k, ptU)
+		for i, v in col.variants {
+			if mcDeclTypeName(*s, k, v) == pname {
+				return (i, []int{}, v, true)
+			}
+		}
+	}
+	if syntax.KindOf(tree(k, file), x) == syntax.KIndexExpr && store.KindOfType(*s, ptU) == store.KInstance {
+		let ix = syntax.IndexExprOf(tree(k, file), x)
+		let ixCount = syntax.Len(ix.Indices)
+		let pops = store.OperandsOf(*s, ptU)
+		let pname = mcDeclTypeName(*s, k, ptU)
+		for i, v in col.variants {
+			let vu = infer.Unmarked(*s, v)
+			if store.KindOfType(*s, vu) == store.KInstance && mcDeclTypeName(*s, k, vu) == pname {
+				let vops = store.OperandsOf(*s, vu)
+				if ixCount < vops.Len() && pops.Len() == vops.Len() {
+					let mut okMatch = true
+					for m in 0..ixCount {
+						if !identicalType(*s, k, pops[m], vops[m]) {
+							okMatch = false
+							break
+						}
+					}
+					if okMatch {
+						return (i, []int{}, v, true)
+					}
+				}
+			}
+		}
+	}
+	(-2, []int{}, pt, false)
+}
+
+func resolveHeadType(s mut store.Store, k Pkg, t mut Typer, sp mcPatSpace, x dense.ID[syntax.Node], subj dense.ID[store.TKey], colIdx int, nested int) (int, dense.ID[store.TKey], []int, bool) {
+	let col = sp.cols[colIdx]
+	if col.dom == mcDomUnknownUnion {
+		return (0, subj, []int{}, false)
+	}
+	if col.dom == mcDomUnion {
+		if syntax.KindOf(tree(k, t.file), x) == syntax.KIdent && types.NameText(k.Parsed[t.file], x) == "_" {
+			return (-1, subj, []int{}, true)
+		}
+		let ptOpt = resolvePatternTypeNode(s, k, *t, x, some(subj))
+		let pt = match ptOpt {
+		case option.Some{Value: v}:
+			v
+		case option.None:
+			return (0, subj, []int{}, false)
+		}
+		if hasInvalidT(*s, pt, 0) {
+			return (0, subj, []int{}, false)
+		}
+		let (vi, set, vt, ok) = lookupVariantIndex(s, k, col, t.file, x, subj, pt)
+		if !ok {
+			if vi == -2 {
+				let ptU = infer.Unmarked(*s, pt)
+				let subVars = unionVariantsOf(s, k, k.facts, ptU)
+				if subVars.Len() > 0 {
+					for sv in subVars {
+						let mut found = false
+						for cv in col.variants {
+							if identicalType(*s, k, cv, sv) {
+								found = true
+								break
+							}
+						}
+						if !found {
+							t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "\(typeText(*s, k, *t, pt)) holds \(typeText(*s, k, *t, sv)), which is not a variant of \(typeText(*s, k, *t, subj)) (rows.md, Totality 1)"})
+							break
+						}
+					}
+				} else {
+					t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "\(typeText(*s, k, *t, pt)) is not a variant of \(typeText(*s, k, *t, subj)) (rows.md, Totality 1)"})
+				}
+			}
+			return (0, subj, []int{}, false)
+		}
+		if vi == -4 {
+			if nested > 0 {
+				let p = k.Parsed[t.file]
+				let src = syntax.SourceOf(p)
+				let exText = strings.Join(strings.Fields(src[syntax.NodePos(p, x):syntax.NodeEnd(p, x)]), " ")
+				t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "a test of \(typeText(*s, k, *t, vt)), a union of the subject's variants, is a case of its own: case \(exText) as x: (rows.md, Totality 1)"})
+				return (0, subj, []int{}, false)
+			}
+			return (set[0], vt, set, true)
+		}
+		if vi == -1 {
+			return (-1, subj, []int{}, true)
+		}
+		if col.empty[vi] {
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "\(typeText(*s, k, *t, vt)) has no value: it holds a Never, so this case never runs; leave it out (types.md, Never)"})
+			return (0, subj, []int{}, false)
+		}
+		return (vi, vt, []int{}, true)
+	}
+	let ptOpt = resolvePatternTypeNode(s, k, *t, x, some(subj))
+	let mut pt = match ptOpt {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return (0, subj, []int{}, false)
+	}
+	if hasInvalidT(*s, pt, 0) {
+		return (0, subj, []int{}, false)
+	}
+	if isOpType(*s, k, infer.Unmarked(*s, subj)) {
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "a match on \(typeText(*s, k, *t, subj)), an operation-type value, admits only _ and bindings: Ergo has no type assertions (rows.md, Totality 1)"})
+		return (0, subj, []int{}, false)
+	}
+	if store.KindOfType(*s, infer.Unmarked(*s, pt)) == store.KNamed && store.KindOfType(*s, infer.Unmarked(*s, subj)) == store.KInstance {
+		if mcDeclTypeName(*s, k, pt) == mcDeclTypeName(*s, k, subj) {
+			pt = subj
+		}
+	}
+	if !identicalType(*s, k, pt, subj) {
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "\(typeText(*s, k, *t, pt)) does not match a value of \(typeText(*s, k, *t, subj)): a type in a pattern names a variant of the subject's union or the subject's own type (rows.md, Totality 1)"})
+		return (0, subj, []int{}, false)
+	}
+	(-1, subj, []int{}, true)
+}
+
+func isLocalShadowedIdent(k Pkg, file int, id dense.ID[syntax.Node]) bool {
+	match bind.ResolutionOf(k.U, k.Ps, pnode(k, file, id)) {
+	case bind.Declared as d:
+		match dense.Unpack(bind.ParentOf(k.Ps, d.At)) {
+		case option.Some{Value: par}:
+			let (pf, pr) = bind.RowOf(k.Ps, par)
+			if pf < 0 || pf >= k.Parsed.Len() {
+				return false
+			}
+			let pk = syntax.KindOf(k.Parsed[pf].Tree, syntax.NodeAt(k.Parsed[pf].Tree, pr))
+			pk == syntax.KVarSpec || pk == syntax.KField || pk == syntax.KAsPattern || pk == syntax.KRangeStmt
+		case option.None:
+			false
+		}
+	case _:
+		false
+	}
+}
+
+func isTypeIdentNode(s mut store.Store, k Pkg, t Typer, id dense.ID[syntax.Node], subj option.Option[dense.ID[store.TKey]]) bool {
+	if isLocalShadowedIdent(k, t.file, id) {
+		return false
+	}
+	let name = types.NameText(k.Parsed[t.file], id)
+	if name == "_" || name == "true" || name == "false" {
+		return false
+	}
+	match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, id)) {
+	case bind.Declared as d:
+		let (df, dnRow) = bind.RowOf(k.Ps, d.At)
+		if df >= 0 && df < k.Parsed.Len() {
+			let dtr = k.Parsed[df].Tree
+			let dn = syntax.NodeAt(dtr, dnRow)
+			let dk = syntax.KindOf(dtr, dn)
+			let pk = match dense.Unpack(bind.ParentOf(k.Ps, d.At)) {
+			case option.Some{Value: pn}:
+				let (pf, pndRow) = bind.RowOf(k.Ps, pn)
+				if pf == df { syntax.KindOf(dtr, syntax.NodeAt(dtr, pndRow)) } else { uint8(0) }
+			case option.None:
+				uint8(0)
+			}
+			if dk == syntax.KTypeDecl || dk == syntax.KVariantSpec || pk == syntax.KTypeDecl || pk == syntax.KVariantSpec {
+				return true
+			}
+		}
+	case bind.Imported as im:
+		let imp = int(im.Ref.Import)
+		let decl = int(im.Ref.Decl)
+		if imp > 0 && imp <= k.Ifaces.Len() && decl >= 0 && decl < k.Ifaces[imp-1].Decls.Len() {
+			return k.Ifaces[imp-1].Decls[decl].Type
+		}
+	case bind.Outside:
+		if types.IsKnownTypeName(*s, envOf(*s, k, t), id) {
+			return true
+		}
+	case bind.NotUse:
+	}
+	isSome(resolvePatternTypeNode(s, k, t, id, subj))
+}
+
+func expandPatternAlts(tr syntax.Tree, x dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
+	let kd = syntax.KindOf(tr, x)
+	if kd == syntax.KParenExpr {
+		return expandPatternAlts(tr, syntax.ParenExprOf(tr, x).X)
+	}
+	if kd == syntax.KOrPattern {
+		let op = syntax.OrPatternOf(tr, x)
+		let mut out = []dense.ID[syntax.Node]{}
+		for i in 0..syntax.Len(op.Alts) {
+			for sub in expandPatternAlts(tr, syntax.Item(tr, op.Alts, i)) {
+				out = out.Append(sub)
+				if out.Len() > 64 {
+					return out
+				}
+			}
+		}
+		return out
+	}
+	[]dense.ID[syntax.Node]{x}
+}
+
+func resolveConstPattern(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace, x dense.ID[syntax.Node], subj dense.ID[store.TKey], colIdx int) mcResolved {
+	let p = k.Parsed[t.file]
+	let tr = p.Tree
+	let u = underType(s, k, k.facts, subj)
+	let uk = store.KindOfType(*s, u)
+	let bo = if uk == store.KBasic { store.ArgOf(*s, u) } else { -1 }
+	let ck = constKind(k, t.file, x)
+	if ck == 2 || ck == 4 {
+		let what = if ck == 2 { "float" } else { "duration" }
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "a \(what) pattern compares for equality, a trap for floats and durations; test with if (rows.md, Totality 1)"})
+		return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+	}
+	if bo == 14 || bo == 15 || bo == 16 || bo == 17 || bo == bDuration {
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "a constant pattern on \(typeText(*s, k, *t, subj)) compares for equality, a trap for floats and durations; test with if (rows.md, Totality 1)"})
+		return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+	}
+	let name = if syntax.KindOf(tr, x) == syntax.KIdent { types.NameText(p, x) } else { "" }
+	let isBoolLit = name == "true" || name == "false"
+	let exact = if isBoolLit {
+		name
+	} else {
+		strings.Join(strings.Fields(syntax.SourceOf(p)[syntax.NodePos(p, x):syntax.NodeEnd(p, x)]), " ")
+	}
+	let constOrd = if isBoolLit {
+		bBool
+	} else if ck == 0 {
+		bInt
+	} else if ck == 1 {
+		bInt32
+	} else if ck == 3 {
+		bString
+	} else {
+		-1
+	}
+	if constOrd < 0 {
+		return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+	}
+	let fits = if isBoolLit {
+		bo == bBool
+	} else if ck == 0 || ck == 1 {
+		bo >= bInt && bo <= bUintptr
+	} else if ck == 3 {
+		bo == bString
+	} else {
+		false
+	}
+	if !fits {
+		let ct = store.TBasic(s, constOrd)
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "the constant \(exact) is \(typeText(*s, k, *t, ct)); the subject is \(typeText(*s, k, *t, subj)) (rows.md, Totality 1)"})
+		return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+	}
+	let dom = sp.cols[colIdx].dom
+	if dom == mcDomBool {
+		let ctor = if exact == "true" { 1 } else { 0 }
+		return mcResolved{pat: addPatNode(sp, ctor, []mcCell{}), more: []int{}, has: true, ok: true}
+	}
+	if dom == mcDomConst {
+		let ctor = addConstCtor(sp, colIdx, exact)
+		return mcResolved{pat: addPatNode(sp, ctor, []mcCell{}), more: []int{}, has: true, ok: true}
+	}
+	mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+}
+
+func resolvePatternOne(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace, x0 dense.ID[syntax.Node], subj dense.ID[store.TKey], colIdx int, letFor bool, nested int) mcResolved {
+	let p = k.Parsed[t.file]
+	let tr = p.Tree
+	let x = unparen(tr, x0)
+	let kd = syntax.KindOf(tr, x)
+	if kd == syntax.KAsPattern {
+		let ap = syntax.AsPatternOf(tr, x)
+		return resolvePatternOne(s, k, t, sp, ap.X, subj, colIdx, letFor, nested)
+	}
+	if kd == syntax.KIdent {
+		let nm = types.NameText(p, x)
+		if nm == "_" {
+			return mcResolved{pat: -1, more: []int{}, has: false, ok: true}
+		}
+		if (nm == "true" || nm == "false") && !isLocalShadowedIdent(k, t.file, x) && !letFor {
+			return resolveConstPattern(s, k, t, sp, x, subj, colIdx)
+		}
+		if !letFor && isTypeIdentNode(s, k, *t, x, some(subj)) {
+			let (ctor, _, set, ok) = resolveHeadType(s, k, t, *sp, x, subj, colIdx, nested)
+			if !ok {
+				return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+			}
+			if set.Len() > 0 {
+				let mut more = []int{}
+				for j in 1..set.Len() {
+					more = more.Append(addPatNode(sp, set[j], []mcCell{}))
+				}
+				return mcResolved{pat: addPatNode(sp, set[0], []mcCell{}), more: more, has: true, ok: true}
+			}
+			if ctor < 0 {
+				return mcResolved{pat: -1, more: []int{}, has: false, ok: true}
+			}
+			return mcResolved{pat: addPatNode(sp, ctor, []mcCell{}), more: []int{}, has: true, ok: true}
+		}
+		return mcResolved{pat: -1, more: []int{}, has: false, ok: true}
+	}
+	if kd == syntax.KSelectorExpr || kd == syntax.KIndexExpr {
+		let (ctor, _, set, ok) = resolveHeadType(s, k, t, *sp, x, subj, colIdx, nested)
+		if !ok {
+			return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+		}
+		if set.Len() > 0 {
+			let mut more = []int{}
+			for j in 1..set.Len() {
+				more = more.Append(addPatNode(sp, set[j], []mcCell{}))
+			}
+			return mcResolved{pat: addPatNode(sp, set[0], []mcCell{}), more: more, has: true, ok: true}
+		}
+		if ctor < 0 {
+			return mcResolved{pat: -1, more: []int{}, has: false, ok: true}
+		}
+		return mcResolved{pat: addPatNode(sp, ctor, []mcCell{}), more: []int{}, has: true, ok: true}
+	}
+	if kd == syntax.KBasicLit || kd == syntax.KUnaryExpr {
+		if !isConst(k, t.file, x) {
+			return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+		}
+		return resolveConstPattern(s, k, t, sp, x, subj, colIdx)
+	}
+	if kd == syntax.KCompositeLit {
+		let cl = syntax.CompositeLitOf(tr, x)
+		let tx = match dense.Unpack(cl.Type) {
+		case option.Some{Value: tp}:
+			tp
+		case option.None:
+			return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+		}
+		let (ctor0, rt, _, okHead) = resolveHeadType(s, k, t, *sp, tx, subj, colIdx, nested)
+		if !okHead {
+			return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+		}
+		let fs = match recordFieldList(s, k, rt) {
+		case option.Some{Value: fl}:
+			fl
+		case option.None:
+			return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+		}
+		let en = syntax.Len(cl.Elts)
+		if en == 0 {
+			return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+		}
+		let ctor = if ctor0 < 0 { 0 } else { ctor0 }
+		let mut kids = []mcCell{}
+		let first = syntax.Item(tr, cl.Elts, 0)
+		if syntax.KindOf(tr, first) != syntax.KKeyValueExpr {
+			if fs.Len() != 1 || en != 1 {
+				return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+			}
+			let cc = childCol(sp, s, k, colIdx, ctor, 0, fs[0].t)
+			let sub = resolvePatternOne(s, k, t, sp, first, fs[0].t, cc, letFor, nested+1)
+			if !sub.ok {
+				return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+			}
+			if sub.has {
+				kids = kids.Append(mcCell{col: cc, pat: sub.pat})
+			}
+		} else {
+			for i in 0..en {
+				let el = syntax.Item(tr, cl.Elts, i)
+				if syntax.KindOf(tr, el) != syntax.KKeyValueExpr {
+					return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+				}
+				let kv = syntax.KeyValueExprOf(tr, el)
+				if syntax.KindOf(tr, kv.Key) != syntax.KIdent {
+					return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+				}
+				let fnm = types.NameText(p, kv.Key)
+				let mut fi = -1
+				for j, fld in fs {
+					if fld.name == fnm {
+						fi = j
+						break
+					}
+				}
+				if fi < 0 {
+					return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+				}
+				let cc = childCol(sp, s, k, colIdx, ctor, fi, fs[fi].t)
+				let sub = resolvePatternOne(s, k, t, sp, kv.Value, fs[fi].t, cc, letFor, nested+1)
+				if !sub.ok {
+					return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+				}
+				if sub.has {
+					kids = kids.Append(mcCell{col: cc, pat: sub.pat})
+				}
+			}
+		}
+		sortCells(&kids)
+		return mcResolved{pat: addPatNode(sp, ctor, kids), more: []int{}, has: true, ok: true}
+	}
+	if kd == syntax.KTupleExpr {
+		let te = syntax.TupleExprOf(tr, x)
+		let u = underType(s, k, k.facts, subj)
+		if store.KindOfType(*s, u) != store.KTuple {
+			return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+		}
+		let tops = store.OperandsOf(*s, u)
+		let en = syntax.Len(te.Elts)
+		if en != tops.Len() {
+			return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+		}
+		let mut kids = []mcCell{}
+		for i in 0..en {
+			let cc = childCol(sp, s, k, colIdx, 0, i, tops[i])
+			let sub = resolvePatternOne(s, k, t, sp, syntax.Item(tr, te.Elts, i), tops[i], cc, letFor, nested+1)
+			if !sub.ok {
+				return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+			}
+			if sub.has {
+				kids = kids.Append(mcCell{col: cc, pat: sub.pat})
+			}
+		}
+		sortCells(&kids)
+		return mcResolved{pat: addPatNode(sp, 0, kids), more: []int{}, has: true, ok: true}
+	}
+	mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+}
+
+func resolvePatternAlts(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace, x dense.ID[syntax.Node], subj dense.ID[store.TKey], colIdx int, letFor bool, nested int) ([]mcResolved, bool) {
+	let alts = expandPatternAlts(tree(k, t.file), x)
+	if alts.Len() > 64 {
+		return ([]mcResolved{}, false)
+	}
+	if alts.Len() > 1 {
+		let mut out = []mcResolved{}
+		let mut allOk = true
+		for a in alts {
+			let res = resolvePatternOne(s, k, t, sp, a, subj, colIdx, letFor, nested)
+			if !res.ok {
+				allOk = false
+			}
+			out = out.Append(res)
+		}
+		return (out, allOk)
+	}
+	let tr = tree(k, t.file)
+	let u = unparen(tr, x)
+	let kd = syntax.KindOf(tr, u)
+	if kd == syntax.KAsPattern {
+		let ap = syntax.AsPatternOf(tr, u)
+		return resolvePatternAlts(s, k, t, sp, ap.X, subj, colIdx, letFor, nested)
+	}
+	if kd == syntax.KTupleExpr {
+		let te = syntax.TupleExprOf(tr, u)
+		let ut = underType(s, k, k.facts, subj)
+		if store.KindOfType(*s, ut) != store.KTuple {
+			return ([]mcResolved{}, false)
+		}
+		let tops = store.OperandsOf(*s, ut)
+		let en = syntax.Len(te.Elts)
+		if en != tops.Len() {
+			return ([]mcResolved{}, false)
+		}
+		let mut elemRows = [][]mcCell{[]mcCell{}}
+		for i in 0..en {
+			let cc = childCol(sp, s, k, colIdx, 0, i, tops[i])
+			let (subs, okSub) = resolvePatternAlts(s, k, t, sp, syntax.Item(tr, te.Elts, i), tops[i], cc, letFor, nested+1)
+			if !okSub {
+				return ([]mcResolved{}, false)
+			}
+			let mut nextRows = [][]mcCell{}
+			for r in elemRows {
+				for sb in subs {
+					let mut nr = r
+					if sb.has {
+						nr = nr.Append(mcCell{col: cc, pat: sb.pat})
+					}
+					nextRows = nextRows.Append(nr)
+					if nextRows.Len() > 64 {
+						return ([]mcResolved{}, false)
+					}
+				}
+			}
+			elemRows = nextRows
+		}
+		let mut out = []mcResolved{}
+		for r in elemRows {
+			let mut sr = r
+			sortCells(&sr)
+			out = out.Append(mcResolved{pat: addPatNode(sp, 0, sr), more: []int{}, has: true, ok: true})
+		}
+		return (out, true)
+	}
+	if kd == syntax.KCompositeLit {
+		let cl = syntax.CompositeLitOf(tr, u)
+		let tx = match dense.Unpack(cl.Type) {
+		case option.Some{Value: tp}:
+			tp
+		case option.None:
+			return ([]mcResolved{}, false)
+		}
+		let (ctor0, rt, _, okHead) = resolveHeadType(s, k, t, *sp, tx, subj, colIdx, nested)
+		if !okHead {
+			return ([]mcResolved{}, false)
+		}
+		let fs = match recordFieldList(s, k, rt) {
+		case option.Some{Value: fl}:
+			fl
+		case option.None:
+			return ([]mcResolved{}, false)
+		}
+		let en = syntax.Len(cl.Elts)
+		if en == 0 {
+			return ([]mcResolved{}, false)
+		}
+		let ctor = if ctor0 < 0 { 0 } else { ctor0 }
+		let first = syntax.Item(tr, cl.Elts, 0)
+		let mut fieldCols = []int{}
+		let mut fieldSubs = [][]mcResolved{}
+		if syntax.KindOf(tr, first) != syntax.KKeyValueExpr {
+			if fs.Len() != 1 || en != 1 {
+				return ([]mcResolved{}, false)
+			}
+			let cc = childCol(sp, s, k, colIdx, ctor, 0, fs[0].t)
+			let (subs, okSub) = resolvePatternAlts(s, k, t, sp, first, fs[0].t, cc, letFor, nested+1)
+			if !okSub {
+				return ([]mcResolved{}, false)
+			}
+			fieldCols = fieldCols.Append(cc)
+			fieldSubs = fieldSubs.Append(subs)
+		} else {
+			for i in 0..en {
+				let el = syntax.Item(tr, cl.Elts, i)
+				if syntax.KindOf(tr, el) != syntax.KKeyValueExpr {
+					return ([]mcResolved{}, false)
+				}
+				let kv = syntax.KeyValueExprOf(tr, el)
+				if syntax.KindOf(tr, kv.Key) != syntax.KIdent {
+					return ([]mcResolved{}, false)
+				}
+				let p = k.Parsed[t.file]
+				let fnm = types.NameText(p, kv.Key)
+				let mut fi = -1
+				for j, fld in fs {
+					if fld.name == fnm {
+						fi = j
+						break
+					}
+				}
+				if fi < 0 {
+					return ([]mcResolved{}, false)
+				}
+				let cc = childCol(sp, s, k, colIdx, ctor, fi, fs[fi].t)
+				let (subs, okSub) = resolvePatternAlts(s, k, t, sp, kv.Value, fs[fi].t, cc, letFor, nested+1)
+				if !okSub {
+					return ([]mcResolved{}, false)
+				}
+				fieldCols = fieldCols.Append(cc)
+				fieldSubs = fieldSubs.Append(subs)
+			}
+		}
+		let mut frows = [][]mcCell{[]mcCell{}}
+		for fi in 0..fieldCols.Len() {
+			let cc = fieldCols[fi]
+			let mut next = [][]mcCell{}
+			for r in frows {
+				for sb in fieldSubs[fi] {
+					let mut nr = r
+					if sb.has {
+						nr = nr.Append(mcCell{col: cc, pat: sb.pat})
+					}
+					next = next.Append(nr)
+					if next.Len() > 64 {
+						return ([]mcResolved{}, false)
+					}
+				}
+			}
+			frows = next
+		}
+		let mut out = []mcResolved{}
+		for r in frows {
+			let mut sr = r
+			sortCells(&sr)
+			out = out.Append(mcResolved{pat: addPatNode(sp, ctor, sr), more: []int{}, has: true, ok: true})
+		}
+		return (out, true)
+	}
+	let one = resolvePatternOne(s, k, t, sp, x, subj, colIdx, letFor, nested)
+	([]mcResolved{one}, one.ok)
+}
+
+func checkIrrefutablePattern(s mut store.Store, k Pkg, t mut Typer, pat dense.ID[syntax.Node], subj dense.ID[store.TKey], what string) {
+	let mut sp = newPatSpace()
+	let col = addCol(&sp, s, k, subj, -1, -1)
+	if sp.cols[col].dom == mcDomUnknownUnion {
+		return
+	}
+	let (alts, okPat) = resolvePatternAlts(s, k, t, &sp, pat, subj, col, true, 0)
+	if !okPat || alts.Len() == 0 {
+		return
+	}
+	let mut rows = [][]mcCell{}
+	for res in alts {
+		if res.has {
+			rows = rows.Append(flattenRow(&sp, []mcCell{mcCell{col: col, pat: res.pat}}))
+		} else {
+			rows = rows.Append([]mcCell{})
+		}
+	}
+	if sp.over {
+		return
+	}
+	let (missing, w, okTot) = solverTotal(&sp, rows, []int{col})
+	if okTot && missing {
+		let wt = witnessText(sp, s, k, *t, w, col)
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: pat, Code: "S103", Message: "this \(what) pattern does not match \(wt), a value of \(typeText(*s, k, *t, subj)): a \(what) pattern matches every value; use match (rows.md, Totality 6)"})
+	}
+}
+
+func coveredByText(k Pkg, file int, m mcRowSet, origin []dense.ID[syntax.Node], at dense.ID[syntax.Node]) string {
+	let p = k.Parsed[file]
+	let tr = p.Tree
+	let i = m.cover
+	if i < 0 || i >= origin.Len() {
+		return "this case is already covered by the cases before it"
+	}
+	let o = origin[i]
+	let text = if syntax.KindOf(tr, o) == syntax.KCaseClause {
+		"_"
+	} else {
+		let raw = strings.Join(strings.Fields(syntax.SourceOf(p)[syntax.NodePos(p, o):syntax.NodeEnd(p, o)]), " ")
+		if raw.Len() > 40 { raw[0:37] + "…" } else { raw }
+	}
+	if syntax.NodePos(p, o) == syntax.NodePos(p, at) && syntax.NodeEnd(p, o) == syntax.NodeEnd(p, at) {
+		return "an alternative of `\(text)` is already covered by an earlier alternative of it"
+	}
+	"this case is already covered by the earlier case `\(text)`"
+}
+
+func resolveMatchItem(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace, item dense.ID[syntax.Node], subjs []dense.ID[store.TKey], cols []int) ([]mcCaseItem, bool) {
+	let n = subjs.Len()
+	if n == 1 {
+		let (alts, okAlts) = resolvePatternAlts(s, k, t, sp, item, subjs[0], cols[0], false, 0)
+		if !okAlts {
+			return ([]mcCaseItem{}, false)
+		}
+		let mut out = []mcCaseItem{}
+		for res in alts {
+			let row = if res.has {
+				flattenRow(sp, []mcCell{mcCell{col: cols[0], pat: res.pat}})
+			} else {
+				[]mcCell{}
+			}
+			let mut more = [][]mcCell{}
+			for mp in res.more {
+				more = more.Append(flattenRow(sp, []mcCell{mcCell{col: cols[0], pat: mp}}))
+			}
+			out = out.Append(mcCaseItem{row: row, more: more, ok: true})
+		}
+		return (out, true)
+	}
+	let tr = tree(k, t.file)
+	let topAlts = expandPatternAlts(tr, item)
+	if topAlts.Len() > 64 {
+		return ([]mcCaseItem{}, false)
+	}
+	let mut out = []mcCaseItem{}
+	for top in topAlts {
+		let u = unparen(tr, top)
+		if syntax.KindOf(tr, u) != syntax.KTupleExpr {
+			return ([]mcCaseItem{}, false)
+		}
+		let te = syntax.TupleExprOf(tr, u)
+		if syntax.Len(te.Elts) != n {
+			return ([]mcCaseItem{}, false)
+		}
+		let mut rows = [][]mcCell{[]mcCell{}}
+		for j in 0..n {
+			let el = syntax.Item(tr, te.Elts, j)
+			let (subs, okSub) = resolvePatternAlts(s, k, t, sp, el, subjs[j], cols[j], false, 1)
+			if !okSub {
+				return ([]mcCaseItem{}, false)
+			}
+			let mut next = [][]mcCell{}
+			for r in rows {
+				for sb in subs {
+					let mut nr = r
+					if sb.has {
+						nr = nr.Append(mcCell{col: cols[j], pat: sb.pat})
+					}
+					next = next.Append(nr)
+					if next.Len() > 64 {
+						return ([]mcCaseItem{}, false)
+					}
+				}
+			}
+			rows = next
+		}
+		for r in rows {
+			out = out.Append(mcCaseItem{row: flattenRow(sp, r), more: [][]mcCell{}, ok: true})
+		}
+	}
+	(out, true)
+}
+
+func checkMatchNode(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, mNode dense.ID[syntax.Node], kwTok int, subjects []dense.ID[syntax.Node], clauses syntax.List, br mut []int) {
+	let p = k.Parsed[t.file]
+	let tr = p.Tree
+	let n = subjects.Len()
+	let mut subjs = []dense.ID[store.TKey]{}
+	let mut valid = true
+	if n > 1 && syntax.KindOf(tr, mNode) == syntax.KTypeSwitchStmt {
+		let ts = syntax.TypeSwitchStmtOf(tr, mNode)
+		for j in 0..n {
+			let st = match mcTypeAtUn(idx, k, t.file, subjects[j]) {
+			case option.Some{Value: v}:
+				some(v)
+			case option.None:
+				match mcTypeAtUn(idx, k, t.file, ts.Subject) {
+				case option.Some{Value: tv}:
+					let tu = underType(s, k, k.facts, tv)
+					if store.KindOfType(*s, tu) == store.KTuple && store.OperandsOf(*s, tu).Len() == n {
+						some(store.OperandsOf(*s, tu)[j])
+					} else {
+						option.None
+					}
+				case option.None:
+					option.None
+				}
+			}
+			match st {
+			case option.Some{Value: v}:
+				if hasInvalidT(*s, v, 0) {
+					valid = false
+				} else {
+					subjs = subjs.Append(v)
+				}
+			case option.None:
+				valid = false
+			}
+		}
+	} else {
+		for j in 0..n {
+			match mcTypeAtUn(idx, k, t.file, subjects[j]) {
+			case option.Some{Value: v}:
+				if hasInvalidT(*s, v, 0) {
+					valid = false
+				} else {
+					subjs = subjs.Append(v)
+				}
+			case option.None:
+				valid = false
+			}
+		}
+	}
+	let mut sp = newPatSpace()
+	let mut cols = []int{}
+	if valid {
+		for st in subjs {
+			let col = addCol(&sp, s, k, st, -1, -1)
+			if sp.cols[col].dom == mcDomUnknownUnion {
+				valid = false
+			}
+			cols = cols.Append(col)
+		}
+	}
+	let cn = syntax.Len(clauses)
+	let mut hasDefault = false
+	let mut patternsOK = valid
+	let mut clauseRows = [][][]mcCaseItem{}
+	let mut allRows = [][]mcCell{}
+	for ci in 0..cn {
+		let c = syntax.Item(tr, clauses, ci)
+		if syntax.KindOf(tr, c) != syntax.KCaseClause {
+			clauseRows = clauseRows.Append([][]mcCaseItem{})
+			continue
+		}
+		let cc = syntax.CaseClauseOf(tr, c)
+		let ln = syntax.Len(cc.List)
+		if ln == 0 {
+			if hasDefault {
+				t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: c, Code: "S108", Message: "a match has at most one case _"})
+			}
+			hasDefault = true
+		}
+		let mut items = [][]mcCaseItem{}
+		for ii in 0..ln {
+			let item = syntax.Item(tr, cc.List, ii)
+			if !valid {
+				items = items.Append([]mcCaseItem{})
+				continue
+			}
+			let (citems, okItem) = resolveMatchItem(s, k, t, &sp, item, subjs, cols)
+			if !okItem || sp.over {
+				patternsOK = false
+				items = items.Append([]mcCaseItem{})
+			} else {
+				items = items.Append(citems)
+				for cit in citems {
+					allRows = allRows.Append(cit.row)
+					for mr in cit.more {
+						allRows = allRows.Append(mr)
+					}
+				}
+			}
+		}
+		clauseRows = clauseRows.Append(items)
+	}
+	let mut matrix = mcRowSet{rows: [][]mcCell{}, dead: []bool{}, cover: -1}
+	let mut origin = []dense.ID[syntax.Node]{}
+	for ci in 0..cn {
+		let c = syntax.Item(tr, clauses, ci)
+		if syntax.KindOf(tr, c) != syntax.KCaseClause {
+			walkStmtControl(s, k, t, idx, c, br)
+			continue
+		}
+		let cc = syntax.CaseClauseOf(tr, c)
+		let ln = syntax.Len(cc.List)
+		for ii in 0..ln {
+			let item = syntax.Item(tr, cc.List, ii)
+			for cit in clauseRows[ci][ii] {
+				let mut qrows = [][]mcCell{cit.row}
+				for mr in cit.more {
+					qrows = qrows.Append(mr)
+				}
+				let mut decided = true
+				let mut anyUseful = false
+				for qr in qrows {
+					let (u, okU) = caseUseful(&sp, &matrix, qr)
+					decided = decided && okU
+					anyUseful = anyUseful || u
+				}
+				if decided && !anyUseful {
+					let cb = coveredByText(k, t.file, matrix, origin, item)
+					t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: item, Code: "S108", Message: "\(cb) (unreachable)"})
+				} else {
+					for qr in qrows {
+						let before = matrix.rows.Len()
+						rowSetAdd(&sp, &matrix, qr)
+						if matrix.rows.Len() > before {
+							origin = origin.Append(item)
+						}
+					}
+				}
+			}
+		}
+		if ln == 0 && valid && !sp.over {
+			if patternsOK {
+				let (u, okU) = caseUseful(&sp, &matrix, []mcCell{})
+				if okU && !u {
+					let cb = coveredByText(k, t.file, matrix, origin, c)
+					t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: c, Code: "S108", Message: "\(cb) (unreachable)"})
+				} else {
+					let before = matrix.rows.Len()
+					rowSetAdd(&sp, &matrix, []mcCell{})
+					if matrix.rows.Len() > before {
+						origin = origin.Append(c)
+					}
+				}
+			} else {
+				let before = matrix.rows.Len()
+				rowSetAdd(&sp, &matrix, []mcCell{})
+				if matrix.rows.Len() > before {
+					origin = origin.Append(c)
+				}
+			}
+		}
+		walkBlockControl(s, k, t, idx, cc.Body, br)
+	}
+	if sp.over {
+		t.ExactDiags = t.ExactDiags.Append(ExactDiag{File: t.file, Offset: syntax.TokPos(p, kwTok), Length: 5, Code: "S103", Message: "too many cases to prove which cases of this match are reachable; split it (rows.md, Totality 5)"})
+		return
+	}
+	if !valid || !patternsOK || hasDefault {
+		return
+	}
+	let (missing, w, okTot) = solverTotal(&sp, allRows, cols)
+	if !okTot {
+		t.ExactDiags = t.ExactDiags.Append(ExactDiag{File: t.file, Offset: syntax.TokPos(p, kwTok), Length: 5, Code: "S103", Message: "too many cases to prove this match total; split it or add case _ (rows.md, Totality 5)"})
+		return
+	}
+	if missing {
+		let mut parts = []string{}
+		let mut allConst = true
+		for colIdx in cols {
+			parts = parts.Append(witnessText(sp, s, k, *t, w, colIdx))
+			if sp.cols[colIdx].dom != mcDomConst {
+				allConst = false
+			}
+		}
+		if n == 1 && allConst {
+			t.ExactDiags = t.ExactDiags.Append(ExactDiag{File: t.file, Offset: syntax.TokPos(p, kwTok), Length: 5, Code: "S103", Message: "this match is not total: constant patterns never cover \(typeText(*s, k, *t, subjs[0])); add case _ (rows.md, Totality 2)"})
+			return
+		}
+		let what = if n > 1 { "(\(strings.Join(parts, ", ")))" } else { parts[0] }
+		t.ExactDiags = t.ExactDiags.Append(ExactDiag{File: t.file, Offset: syntax.TokPos(p, kwTok), Length: 5, Code: "S103", Message: "this match is not total: no case handles \(what); name every variant or add case _ (rows.md, Totality 2)"})
+	}
+}
+
+func substCallSig(s mut store.Store, k Pkg, idx mcIndex, file int, cNode dense.ID[syntax.Node], c syntax.CallExpr, t Typer) option.Option[dense.ID[store.TKey]] {
+	let pn = pnode(k, file, cNode)
+	let mut baseSig option.Option[dense.ID[store.TKey]] = option.None
+	let mut calleeGeneric = false
+	if dense.In(idx.callAt, pn) {
+		let ci = dense.Of(idx.callAt, pn)
+		if ci >= 0 {
+			baseSig = some(t.Calls[ci].Callee.Sig)
+			calleeGeneric = t.Calls[ci].Callee.Params.Len() > 0
+		}
+	}
+	if !isSome(baseSig) {
+		match mcTypeAtUn(idx, k, file, c.Fun) {
+		case option.Some{Value: ft}:
+			if store.KindOfType(*s, ft) == store.KSig {
+				baseSig = some(ft)
+			}
+		case option.None:
+		}
+	}
+	let sig0 = match baseSig {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return option.None
+	}
+	if dense.In(idx.instAt, pn) {
+		let ii = dense.Of(idx.instAt, pn)
+		if ii >= 0 {
+			return some(store.TSubst(s, sig0, t.Insts[ii].Args))
+		}
+	}
+	if calleeGeneric {
+		return option.None
+	}
+	some(sig0)
+}
+
+func isNonConcreteErrElem(s store.Store, e dense.ID[store.TKey]) bool {
+	let kd = store.KindOfType(s, e)
+	if hasInvalidT(s, e, 0) || kd == store.KParam || kd == store.KRow || kd == store.KRowValue || kd == store.KWired || kd == store.KWiredNeeds {
+		return true
+	}
+	for op in store.OperandsOf(s, e) {
+		if isNonConcreteErrElem(s, op) {
+			return true
+		}
+	}
+	false
+}
+
+func exprErrorRow(s mut store.Store, k Pkg, idx mcIndex, file int, x0 dense.ID[syntax.Node], t Typer) ([]dense.ID[store.TKey], bool) {
+	let tr = tree(k, file)
+	let x = unparen(tr, x0)
+	if syntax.KindOf(tr, x) != syntax.KCallExpr {
+		return ([]dense.ID[store.TKey]{}, false)
+	}
+	let pn = pnode(k, file, x)
+	if dense.In(idx.decAt, pn) {
+		let di = dense.Of(idx.decAt, pn)
+		if di >= 0 {
+			let errs = t.Decodes[di].Errs
+			let mut validRow = true
+			for e in errs {
+				if isNonConcreteErrElem(*s, e) {
+					validRow = false
+					break
+				}
+			}
+			return (errs, validRow && errs.Len() > 0)
+		}
+	}
+	let ce = syntax.CallExprOf(tr, x)
+	match substCallSig(s, k, idx, file, x, ce, t) {
+	case option.Some{Value: sig}:
+		match sigErrors(*s, sig) {
+		case option.Some{Value: errRow}:
+			let errs = store.OperandsOf(*s, errRow)
+			if errs.Len() == 0 {
+				return ([]dense.ID[store.TKey]{}, false)
+			}
+			for e in errs {
+				if isNonConcreteErrElem(*s, e) {
+					return ([]dense.ID[store.TKey]{}, false)
+				}
+			}
+			(errs, true)
+		case option.None:
+			([]dense.ID[store.TKey]{}, false)
+		}
+	case option.None:
+		([]dense.ID[store.TKey]{}, false)
+	}
+}
+
+func isCatchAllIdent(s mut store.Store, k Pkg, t Typer, id dense.ID[syntax.Node]) bool {
+	let p = k.Parsed[t.file]
+	let nm = types.NameText(p, id)
+	if nm == "_" {
+		return true
+	}
+	if nm == "true" || nm == "false" {
+		return false
+	}
+	!isTypeIdentNode(s, k, t, id, option.None)
+}
+
+func catchRowContains(s store.Store, k Pkg, row []dense.ID[store.TKey], ty dense.ID[store.TKey]) bool {
+	for e in row {
+		if identicalType(s, k, e, ty) {
+			return true
+		}
+	}
+	false
+}
+
+func formatCatchRow(s store.Store, k Pkg, t Typer, errs []dense.ID[store.TKey]) string {
+	if errs.Len() == 0 {
+		return "{}"
+	}
+	let names = types.Names{Params: ownParams(k, t), Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	"{\(types.RowText(s, names, errs))}"
+}
+
+func catchColIndex(s mut store.Store, k Pkg, sp mut mcPatSpace, cols mut []int, colTypes mut []dense.ID[store.TKey], mats mut []mcRowSet, origins mut [][]dense.ID[syntax.Node], ty dense.ID[store.TKey]) int {
+	for kIdx, ct in *colTypes {
+		if identicalType(*s, k, ct, ty) {
+			return kIdx
+		}
+	}
+	let idx = (*colTypes).Len()
+	let newCol = addCol(sp, s, k, ty, -1, -1)
+	*cols = (*cols).Append(newCol)
+	*colTypes = (*colTypes).Append(ty)
+	*mats = (*mats).Append(mcRowSet{rows: [][]mcCell{}, dead: []bool{}, cover: -1})
+	*origins = (*origins).Append([]dense.ID[syntax.Node]{})
+	idx
+}
+
+func checkCatchExpr(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.ID[syntax.Node], partial bool, br mut []int) {
+	let p = k.Parsed[t.file]
+	let tr = p.Tree
+	let ce = syntax.CatchExprOf(tr, x)
+	walkExprControl(s, k, t, idx, ce.X, br)
+	let (row, rowOK) = exprErrorRow(s, k, idx, t.file, ce.X, *t)
+	let an = syntax.Len(ce.Arms)
+	let mut valid = !hasBadNode(k, *t, ce.X, uint8(3))
+	let mut sp = newPatSpace()
+	let mut errCols = []int{}
+	let mut errColTypes = []dense.ID[store.TKey]{}
+	let mut errMats = []mcRowSet{}
+	let mut errOrigins = [][]dense.ID[syntax.Node]{}
+	let mut wholeSeen = []dense.ID[store.TKey]{}
+	let mut armItems = [][]mcCatchItem{}
+	for ai in 0..an {
+		let armNode = syntax.Item(tr, ce.Arms, ai)
+		let arm = syntax.CatchArmOf(tr, armNode)
+		let tn = syntax.Len(arm.Types)
+		let mut items = []mcCatchItem{}
+		for ti in 0..tn {
+			let te = syntax.Item(tr, arm.Types, ti)
+			let u = unparen(tr, te)
+			let hasAs = syntax.KindOf(tr, u) == syntax.KAsPattern
+			let core = if hasAs { syntax.AsPatternOf(tr, u).X } else { u }
+			let cu = unparen(tr, core)
+			if syntax.KindOf(tr, cu) == syntax.KIdent && isCatchAllIdent(s, k, *t, cu) {
+				let cname = types.NameText(p, cu)
+				if tn > 1 || hasAs {
+					t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: te, Code: "S108", Message: "case \(cname): handles the rest of the row and stands alone in its arm (rows.md, Catch 2)"})
+					valid = false
+					items = items.Append(mcCatchItem{te: te, skip: true, rest: false, ty: store.TBasic(s, bInt), hasT: false, row: []mcCell{}, hasR: false})
+					continue
+				}
+				items = items.Append(mcCatchItem{te: te, skip: false, rest: true, ty: store.TBasic(s, bInt), hasT: false, row: []mcCell{}, hasR: false})
+				continue
+			}
+			let mut etOpt option.Option[dense.ID[store.TKey]] = option.None
+			let mut patRow = []mcCell{}
+			let mut hasPatRow = false
+			if syntax.KindOf(tr, cu) == syntax.KCompositeLit {
+				let cl = syntax.CompositeLitOf(tr, cu)
+				match dense.Unpack(cl.Type) {
+				case option.Some{Value: tp}:
+					match resolvePatternTypeNode(s, k, *t, tp, option.None) {
+					case option.Some{Value: r}:
+						if !hasInvalidT(*s, r, 0) {
+							etOpt = some(r)
+						}
+					case option.None:
+					}
+				case option.None:
+				}
+				match etOpt {
+				case option.Some{Value: et}:
+					let ci = catchColIndex(s, k, &sp, &errCols, &errColTypes, &errMats, &errOrigins, et)
+					let res = resolvePatternOne(s, k, t, &sp, cu, et, errCols[ci], false, 0)
+					if !res.ok || sp.over {
+						valid = false
+					} else {
+						patRow = if res.has {
+							flattenRow(&sp, []mcCell{mcCell{col: errCols[ci], pat: res.pat}})
+						} else {
+							[]mcCell{}
+						}
+						hasPatRow = true
+					}
+				case option.None:
+					valid = false
+				}
+			} else {
+				match resolvePatternTypeNode(s, k, *t, cu, option.None) {
+				case option.Some{Value: r}:
+					if !hasInvalidT(*s, r, 0) {
+						etOpt = some(r)
+						patRow = []mcCell{}
+						hasPatRow = true
+					} else {
+						valid = false
+					}
+				case option.None:
+					valid = false
+				}
+			}
+			match etOpt {
+			case option.Some{Value: et}:
+				items = items.Append(mcCatchItem{te: te, skip: false, rest: false, ty: et, hasT: true, row: patRow, hasR: hasPatRow})
+			case option.None:
+				items = items.Append(mcCatchItem{te: te, skip: true, rest: false, ty: store.TBasic(s, bInt), hasT: false, row: []mcCell{}, hasR: false})
+			}
+		}
+		armItems = armItems.Append(items)
+	}
+	let mut rested = false
+	let mut coveredTypes = []dense.ID[store.TKey]{}
+	for ai in 0..an {
+		let armNode = syntax.Item(tr, ce.Arms, ai)
+		let arm = syntax.CatchArmOf(tr, armNode)
+		for it in armItems[ai] {
+			if rested && valid {
+				t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: it.te, Code: "S108", Message: "this arm is unreachable: the case err: or case _ before it handles every failure (rows.md, Catch 2)"})
+			}
+			if it.skip {
+				continue
+			}
+			if it.rest {
+				rested = true
+				for re in row {
+					if !slices.Contains(coveredTypes, re) {
+						coveredTypes = coveredTypes.Append(re)
+					}
+				}
+				continue
+			}
+			if !it.hasT {
+				continue
+			}
+			let uIt = unwrapAlias(s, k, it.ty)
+			if it.row.Len() == 0 && (isUnionTypeHint(*s, k, k.facts, uIt) || infer.VariantsOf(s, k.Unions, uIt).Len() > 0) {
+				let vs = unionVariantsOf(s, k, k.facts, uIt)
+				if vs.Len() > 0 && valid && rowOK {
+					let mut inRow = []dense.ID[store.TKey]{}
+					for v in vs {
+						if catchRowContains(*s, k, row, v) {
+							inRow = inRow.Append(v)
+						}
+					}
+					if inRow.Len() == 0 {
+						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: it.te, Code: "S108", Message: "\(typeText(*s, k, *t, it.ty)) has no variant in the caught row \(formatCatchRow(*s, k, *t, row)) (rows.md, Catch 2)"})
+						continue
+					}
+					let mut usefulU = false
+					for v in inRow {
+						let ci = catchColIndex(s, k, &sp, &errCols, &errColTypes, &errMats, &errOrigins, v)
+						if sp.over {
+							usefulU = true
+							continue
+						}
+						let (u, okU) = caseUsefulAt(&sp, &errMats, ci, []mcCell{})
+						if !okU || u {
+							usefulU = true
+							let before = errMats[ci].rows.Len()
+							rowSetAddAt(&sp, &errMats, ci, []mcCell{})
+							if errMats[ci].rows.Len() > before {
+								errOrigins[ci] = errOrigins[ci].Append(it.te)
+							}
+						}
+						wholeSeen = wholeSeen.Append(v)
+					}
+					if !usefulU {
+						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: it.te, Code: "S108", Message: "\(typeText(*s, k, *t, it.ty)) is caught twice: the arms before it handle each of its variants in the row (rows.md, Catch 2)"})
+					}
+					continue
+				}
+			}
+			let ci = catchColIndex(s, k, &sp, &errCols, &errColTypes, &errMats, &errOrigins, it.ty)
+			if it.hasR && !sp.over {
+				let (u, okU) = caseUsefulAt(&sp, &errMats, ci, it.row)
+				if okU && !u {
+					let mut seenW = false
+					for w in wholeSeen {
+						if identicalType(*s, k, w, it.ty) {
+							seenW = true
+							break
+						}
+					}
+					if it.row.Len() == 0 && seenW {
+						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: it.te, Code: "S108", Message: "\(typeText(*s, k, *t, it.ty)) is caught twice (rows.md, Catch 2)"})
+					} else {
+						let cb = coveredByText(k, t.file, errMats[ci], errOrigins[ci], it.te)
+						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: it.te, Code: "S108", Message: "\(cb) (unreachable; rows.md, Catch 2)"})
+					}
+					continue
+				}
+				if okU {
+					let before = errMats[ci].rows.Len()
+					rowSetAddAt(&sp, &errMats, ci, it.row)
+					if errMats[ci].rows.Len() > before {
+						errOrigins[ci] = errOrigins[ci].Append(it.te)
+					}
+				}
+			}
+			if it.row.Len() == 0 && it.hasR {
+				wholeSeen = wholeSeen.Append(it.ty)
+			}
+			if valid && rowOK && !catchRowContains(*s, k, row, it.ty) {
+				t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: it.te, Code: "S108", Message: "\(typeText(*s, k, *t, it.ty)) is not in the caught row \(formatCatchRow(*s, k, *t, row)) (rows.md, Catch 2)"})
+			}
+		}
+		walkBlockControl(s, k, t, idx, arm.Body, br)
+	}
+	if !valid || !rowOK || rested {
+		return
+	}
+	let mut uncovered = []dense.ID[store.TKey]{}
+	for re in row {
+		if slices.Contains(coveredTypes, re) {
+			continue
+		}
+		let mut ci = -1
+		for kIdx, ct in errColTypes {
+			if identicalType(*s, k, ct, re) {
+				ci = kIdx
+				break
+			}
+		}
+		if ci < 0 {
+			uncovered = uncovered.Append(re)
+		} else if !sp.over {
+			let (u, okU) = caseUsefulAt(&sp, &errMats, ci, []mcCell{})
+			if okU && u {
+				uncovered = uncovered.Append(re)
+			}
+		}
+	}
+	if !partial && uncovered.Len() > 0 {
+		t.ExactDiags = t.ExactDiags.Append(ExactDiag{File: t.file, Offset: syntax.TokPos(p, ce.Catch), Length: 5, Code: "S103", Message: "this catch does not handle \(formatCatchRow(*s, k, *t, uncovered)); a catch without try handles every error of the row (rows.md, Catch 4)"})
+	}
+}

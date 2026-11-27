@@ -66,7 +66,7 @@ type ParseName { File int, Name dense.ID[syntax.Node], T dense.ID[store.TKey] }
 // Rec is a record of the package: its name, bracket parameters and fields;
 // or, Op set, an operation type with its operations as fields, each of
 // its signature's type (S3d3).
-type Rec { Name string, Params []string, Fields []Field, Op bool }
+type Rec { Name string, Params []string, Fields []Field, Op bool, Derived bool }
 
 // Pkg is what typing a package reads.
 type Pkg {
@@ -310,6 +310,24 @@ func closerNames(parsed []syntax.Parsed) []string {
 	out
 }
 
+func derivedTypeNames(p syntax.Parsed) []string {
+	let mut out = []string{}
+	match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
+	case syntax.File as root:
+		for i in 0..syntax.Len(root.Decls) {
+			let dn = syntax.Item(p.Tree, root.Decls, i)
+			if syntax.KindOf(p.Tree, dn) == syntax.KTypeDecl {
+				let td = syntax.TypeDeclOf(p.Tree, dn)
+				if td.Derive != dense.NoID[syntax.Node]() {
+					out = out.Append(types.NameText(p, td.Name))
+				}
+			}
+		}
+	case _:
+	}
+	out
+}
+
 // opTypes is recs with p's operation types that have no bracket
 // parameters: each operation a field of its signature's type.
 func opTypes(s mut store.Store, p syntax.Parsed, parsed []syntax.Parsed, kinds types.Kinds, ext []types.Ext, foreign []types.Foreign, deps []types.Iface, recs []Rec) []Rec {
@@ -344,7 +362,7 @@ func opTypes(s mut store.Store, p syntax.Parsed, parsed []syntax.Parsed, kinds t
 							}
 						}
 						if any {
-							out = out.Append(Rec{Name: types.NameText(p, td.Name), Params: []string{}, Fields: ops, Op: true})
+							out = out.Append(Rec{Name: types.NameText(p, td.Name), Params: []string{}, Fields: ops, Op: true, Derived: false})
 						}
 					case _:
 					}
@@ -480,7 +498,7 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 						// it as lhs == rhs: no side is the law's bool, so
 						// its body has no result to want (TUPLE-WANT's
 						// tail blocks would type the right side as one).
-						let result = if ld.Equation { store.TTuple(s, []dense.ID[store.TKey]{}) } else { store.TBasic(s, bBool) }
+						let result = if ld.Equation || ld.Rewrite { store.TTuple(s, []dense.ID[store.TKey]{}) } else { store.TBasic(s, bBool) }
 						// Its type parameters name its parameters' types,
 						// as a function's do (adf427bfe).
 						let mut tnames = []string{}
@@ -527,7 +545,8 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 										let own = bracketList(p, ld.TypeParams)
 										let names = owner.Concat(own)
 										let scope = types.WithSelf(types.NewEnv(*s, parsed, p, names, kinds, ext, foreign, deps), owner.Len())
-										let mut member = declared(s, scope, p, file, m, ld.Name, ld.Params, store.TBasic(s, bBool), ld.Body)
+										let lres = if ld.Equation || ld.Rewrite { store.TTuple(s, []dense.ID[store.TKey]{}) } else { store.TBasic(s, bBool) }
+										let mut member = declared(s, scope, p, file, m, ld.Name, ld.Params, lres, ld.Body)
 										member.SelfArity = owner.Len() + 1
 										member.Params = names
 										match store.Lookup(*s, types.NameText(p, td.Name)) {
@@ -559,9 +578,10 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 		if p.Failed {
 			continue
 		}
+		let derived = derivedTypeNames(p)
 		for r in types.Records(p, prelude) {
 			let env = types.NewEnv(*s, parsed, p, r.Params, kinds, ext, foreign, deps)
-			recs = recs.Append(Rec{Name: r.Name, Params: r.Params, Fields: fieldsOf(s, env, p, r.Fields), Op: false})
+			recs = recs.Append(Rec{Name: r.Name, Params: r.Params, Fields: fieldsOf(s, env, p, r.Fields), Op: false, Derived: slices.Contains(derived, r.Name)})
 		}
 		recs = opTypes(s, p, parsed, kinds, ext, foreign, deps, recs)
 	}

@@ -12,6 +12,7 @@ import compiler/check/types
 import compiler/syntax
 import dense
 import option
+import strings
 
 // report records a diagnostic at x, in the function in hand.
 func report(k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
@@ -73,7 +74,7 @@ func inScope(s store.Store, text string) bool {
 // error, the go package, and Map, which the syntax spells.
 func universeName(text string) bool {
 	match text {
-	case "true", "false", "len", "hash", "with", "within", "encode", "decode", "embedded", "wired", "go", "Map", "byte", "rune", "error", "lent", "wire", "comparable", "ordered", "number":
+	case "true", "false", "len", "hash", "with", "within", "encode", "decode", "embedded", "wired", "go", "Map", "byte", "rune", "error", "lent", "wire", "comparable", "ordered", "number", "MakeSlice":
 		true
 	case _:
 		false
@@ -160,4 +161,68 @@ func arity(k Pkg, t mut Typer, x dense.ID[syntax.Node], n int, np int) {
 	if n != np {
 		report(k, t, x)
 	}
+}
+
+func removedBuiltinForm(name string) string {
+	match name {
+	case "append":
+		"write xs.Append(x)"
+	case "delete":
+		"write m.Delete(k)"
+	case "make":
+		"write a literal: []T{} or Map[K, V]{}"
+	case "new":
+		"write a literal T{…}"
+	case "cap":
+		"a slice's capacity is not part of the language; use len"
+	case "copy":
+		"build the slice with a for loop and xs.Append(x)"
+	case "close":
+		"Ergo has no channels"
+	case "clear":
+		"assign an empty literal"
+	case "print":
+		"write Console.Println(\"…\")"
+	case "println":
+		"write Console.Println(\"…\")"
+	case "min":
+		"write if a < b { a } else { b }"
+	case "max":
+		"write if a > b { a } else { b }"
+	case "panic":
+		"a failure is a value: declare it with fails and return it; for a path that cannot run, write Unreachable(\"why\")"
+	case "recover":
+		"a failure is a value: handle it with catch"
+	case "complex", "real", "imag":
+		"Ergo has no complex built-ins"
+	case _:
+		""
+	}
+}
+
+func preludeOpForm(k Pkg, text string) string {
+	if text == "MakeSlice" {
+		return ""
+	}
+	let p = depOf(k, "prelude")
+	if p < 0 {
+		return ""
+	}
+	let mut i = fnNamed(k.Deps[p].S, k.Deps[p].K, text)
+	for i >= 0 {
+		let f = k.Deps[p].K.Fns[i]
+		if operation(k.Deps[p].K.Files, f) {
+			if f.Pnames.Len() == 0 {
+				return text + "(…)"
+			}
+			let p0 = if f.Pnames[0] == "" { "x" } else { f.Pnames[0] }
+			let mut rest = []string{}
+			for j in 1..f.Pnames.Len() {
+				rest = rest.Append(if f.Pnames[j] == "" { "_" } else { f.Pnames[j] })
+			}
+			return p0 + "." + text + "(" + strings.Join(rest, ", ") + ")"
+		}
+		i = k.Deps[p].K.sameName[i]
+	}
+	""
 }
