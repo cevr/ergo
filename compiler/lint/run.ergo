@@ -573,6 +573,7 @@ test RunnerProducesSortedFindingsAndAppliesSuppressions {
 	}
 	let res = Run(conf, inp)
 	assert res.Complete
+	assert !Run(conf, Input{..inp, Checked: false}).Complete
 	let mut sawNoComments = false
 	let mut l159Count = 0
 	for f in res.Findings {

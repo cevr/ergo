@@ -150,6 +150,16 @@
       "to": "\t\t\t\tlet nParams = countFieldListParams(t, ft.Params)\n\t\t\t\tif nParams > maxParams+100 {\n",
       "rule": "CheckLongParameterList flags non-method functions whose parameter count exceeds maxParams.",
       "killers": ["compiler/lint:SemanticRulesCatchSelfAssignLongParamForeignStdAndVacuousTest"]
+    },
+    {
+      "name": "s2b-unchecked-run-complete",
+      "origin": "wf10 S2B-DELETE-GO-LINT",
+      "file": "compiler/lint/run.ergo",
+      "decl": "RunWithGraphChange",
+      "from": "\t\t\tChecked:      false,\n\t\t\tComplete:     false,\n",
+      "to": "\t\t\tChecked:      false,\n\t\t\tComplete:     true,\n",
+      "rule": "A lint run over unchecked source is incomplete (lintComplete false), as the Go lint reported it.",
+      "killers": ["compiler/lint:RunnerProducesSortedFindingsAndAppliesSuppressions"]
     }
   ]
 }

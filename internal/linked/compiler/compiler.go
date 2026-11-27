@@ -8966,7 +8966,7 @@ var ergoDecls = [...]ergoDecl{
 	{Name: "ParsedDirective.suppressionFinding", File: "lint/run.ergo", Line: 209, End: 227},
 	{Name: "applySuppressions", File: "lint/run.ergo", Line: 229, End: 374},
 	{Name: "Configuration.RunWithGraphChange", File: "lint/run.ergo", Line: 394, End: 463},
-	{Name: "Result.FormatResultJSON", File: "lint/run.ergo", Line: 600, End: 753},
+	{Name: "Result.FormatResultJSON", File: "lint/run.ergo", Line: 601, End: 754},
 	{Name: "shapeBuf.sbWrite", File: "lint/shape.ergo", Line: 15, End: 17},
 	{Name: "shapeBuf.sbString", File: "lint/shape.ergo", Line: 19, End: 21},
 	{Name: "markLocalDefs", File: "lint/shape.ergo", Line: 38, End: 79},
@@ -33266,132 +33266,132 @@ var ergoCalls = [...]ergoCall{
 	{Func: 2897, Callee: 2911, File: 2876, Line: 451, Column: 4},
 	{Func: 2897, Callee: 2899, File: 2876, Line: 455, Column: 22},
 	{Func: 2897, Callee: 2900, File: 2876, Line: 459, Column: 17},
-	{Func: 2912, Callee: 97, File: 2876, Line: 601, Column: 10},
-	{Func: 2912, Callee: 109, File: 2876, Line: 602, Column: 2},
-	{Func: 2912, Callee: 110, File: 2876, Line: 603, Column: 2},
-	{Func: 2912, Callee: 111, File: 2876, Line: 604, Column: 2},
-	{Func: 2912, Callee: 110, File: 2876, Line: 605, Column: 2},
-	{Func: 2912, Callee: 111, File: 2876, Line: 606, Column: 2},
-	{Func: 2912, Callee: 110, File: 2876, Line: 607, Column: 2},
-	{Func: 2912, Callee: 98, File: 2876, Line: 608, Column: 2},
-	{Func: 2912, Callee: 2893, File: 2876, Line: 608, Column: 14},
-	{Func: 2912, Callee: 2913, File: 2876, Line: 617, Column: 6},
-	{Func: 2912, Callee: 109, File: 2876, Line: 620, Column: 3},
-	{Func: 2912, Callee: 110, File: 2876, Line: 621, Column: 3},
-	{Func: 2912, Callee: 99, File: 2876, Line: 622, Column: 3},
-	{Func: 2912, Callee: 110, File: 2876, Line: 623, Column: 3},
-	{Func: 2912, Callee: 99, File: 2876, Line: 624, Column: 3},
-	{Func: 2912, Callee: 110, File: 2876, Line: 625, Column: 3},
-	{Func: 2912, Callee: 99, File: 2876, Line: 626, Column: 3},
-	{Func: 2912, Callee: 2287, File: 2876, Line: 626, Column: 12},
-	{Func: 2912, Callee: 110, File: 2876, Line: 627, Column: 3},
-	{Func: 2912, Callee: 99, File: 2876, Line: 628, Column: 3},
-	{Func: 2912, Callee: 110, File: 2876, Line: 629, Column: 3},
-	{Func: 2912, Callee: 99, File: 2876, Line: 630, Column: 3},
-	{Func: 2912, Callee: 110, File: 2876, Line: 631, Column: 3},
-	{Func: 2912, Callee: 99, File: 2876, Line: 632, Column: 3},
-	{Func: 2912, Callee: 110, File: 2876, Line: 633, Column: 3},
-	{Func: 2912, Callee: 122, File: 2876, Line: 634, Column: 3},
-	{Func: 2912, Callee: 110, File: 2876, Line: 635, Column: 3},
-	{Func: 2912, Callee: 122, File: 2876, Line: 636, Column: 3},
-	{Func: 2912, Callee: 110, File: 2876, Line: 637, Column: 3},
-	{Func: 2912, Callee: 122, File: 2876, Line: 638, Column: 3},
-	{Func: 2912, Callee: 110, File: 2876, Line: 639, Column: 3},
-	{Func: 2912, Callee: 122, File: 2876, Line: 640, Column: 3},
-	{Func: 2912, Callee: 110, File: 2876, Line: 641, Column: 3},
-	{Func: 2912, Callee: 111, File: 2876, Line: 642, Column: 3},
-	{Func: 2912, Callee: 110, File: 2876, Line: 643, Column: 3},
-	{Func: 2912, Callee: 111, File: 2876, Line: 644, Column: 3},
-	{Func: 2912, Callee: 110, File: 2876, Line: 646, Column: 4},
-	{Func: 2912, Callee: 122, File: 2876, Line: 647, Column: 4},
-	{Func: 2912, Callee: 1, File: 2876, Line: 651, Column: 7},
-	{Func: 2912, Callee: 1, File: 2876, Line: 654, Column: 7},
-	{Func: 2912, Callee: 110, File: 2876, Line: 657, Column: 4},
-	{Func: 2912, Callee: 109, File: 2876, Line: 658, Column: 4},
-	{Func: 2912, Callee: 110, File: 2876, Line: 659, Column: 4},
-	{Func: 2912, Callee: 99, File: 2876, Line: 660, Column: 4},
-	{Func: 2912, Callee: 110, File: 2876, Line: 661, Column: 4},
-	{Func: 2912, Callee: 122, File: 2876, Line: 662, Column: 4},
-	{Func: 2912, Callee: 110, File: 2876, Line: 663, Column: 4},
-	{Func: 2912, Callee: 122, File: 2876, Line: 664, Column: 4},
-	{Func: 2912, Callee: 110, File: 2876, Line: 665, Column: 4},
-	{Func: 2912, Callee: 99, File: 2876, Line: 666, Column: 4},
-	{Func: 2912, Callee: 1, File: 2876, Line: 667, Column: 7},
-	{Func: 2912, Callee: 110, File: 2876, Line: 668, Column: 5},
-	{Func: 2912, Callee: 98, File: 2876, Line: 669, Column: 5},
-	{Func: 2912, Callee: 1, File: 2876, Line: 669, Column: 17},
-	{Func: 2912, Callee: 99, File: 2876, Line: 671, Column: 6},
-	{Func: 2912, Callee: 100, File: 2876, Line: 673, Column: 5},
-	{Func: 2912, Callee: 1, File: 2876, Line: 675, Column: 7},
-	{Func: 2912, Callee: 110, File: 2876, Line: 676, Column: 5},
-	{Func: 2912, Callee: 98, File: 2876, Line: 677, Column: 5},
-	{Func: 2912, Callee: 1, File: 2876, Line: 677, Column: 17},
-	{Func: 2912, Callee: 99, File: 2876, Line: 679, Column: 6},
-	{Func: 2912, Callee: 100, File: 2876, Line: 681, Column: 5},
-	{Func: 2912, Callee: 112, File: 2876, Line: 683, Column: 4},
-	{Func: 2912, Callee: 2913, File: 2876, Line: 685, Column: 6},
-	{Func: 2912, Callee: 110, File: 2876, Line: 686, Column: 4},
-	{Func: 2912, Callee: 98, File: 2876, Line: 687, Column: 4},
-	{Func: 2912, Callee: 2913, File: 2876, Line: 687, Column: 16},
-	{Func: 2912, Callee: 109, File: 2876, Line: 689, Column: 5},
-	{Func: 2912, Callee: 110, File: 2876, Line: 690, Column: 5},
-	{Func: 2912, Callee: 99, File: 2876, Line: 691, Column: 5},
-	{Func: 2912, Callee: 110, File: 2876, Line: 692, Column: 5},
-	{Func: 2912, Callee: 99, File: 2876, Line: 693, Column: 5},
-	{Func: 2912, Callee: 110, File: 2876, Line: 694, Column: 5},
-	{Func: 2912, Callee: 122, File: 2876, Line: 695, Column: 5},
-	{Func: 2912, Callee: 110, File: 2876, Line: 696, Column: 5},
-	{Func: 2912, Callee: 122, File: 2876, Line: 697, Column: 5},
-	{Func: 2912, Callee: 110, File: 2876, Line: 698, Column: 5},
-	{Func: 2912, Callee: 122, File: 2876, Line: 699, Column: 5},
-	{Func: 2912, Callee: 110, File: 2876, Line: 700, Column: 5},
-	{Func: 2912, Callee: 122, File: 2876, Line: 701, Column: 5},
-	{Func: 2912, Callee: 112, File: 2876, Line: 702, Column: 5},
-	{Func: 2912, Callee: 100, File: 2876, Line: 704, Column: 4},
-	{Func: 2912, Callee: 112, File: 2876, Line: 706, Column: 3},
-	{Func: 2912, Callee: 100, File: 2876, Line: 708, Column: 2},
-	{Func: 2912, Callee: 110, File: 2876, Line: 709, Column: 2},
-	{Func: 2912, Callee: 98, File: 2876, Line: 710, Column: 2},
-	{Func: 2912, Callee: 2914, File: 2876, Line: 710, Column: 14},
-	{Func: 2912, Callee: 109, File: 2876, Line: 712, Column: 3},
-	{Func: 2912, Callee: 110, File: 2876, Line: 713, Column: 3},
-	{Func: 2912, Callee: 99, File: 2876, Line: 714, Column: 3},
-	{Func: 2912, Callee: 110, File: 2876, Line: 715, Column: 3},
-	{Func: 2912, Callee: 99, File: 2876, Line: 716, Column: 3},
-	{Func: 2912, Callee: 110, File: 2876, Line: 717, Column: 3},
-	{Func: 2912, Callee: 99, File: 2876, Line: 718, Column: 3},
-	{Func: 2912, Callee: 110, File: 2876, Line: 719, Column: 3},
-	{Func: 2912, Callee: 99, File: 2876, Line: 720, Column: 3},
-	{Func: 2912, Callee: 110, File: 2876, Line: 721, Column: 3},
-	{Func: 2912, Callee: 99, File: 2876, Line: 722, Column: 3},
-	{Func: 2912, Callee: 112, File: 2876, Line: 723, Column: 3},
-	{Func: 2912, Callee: 100, File: 2876, Line: 725, Column: 2},
-	{Func: 2912, Callee: 110, File: 2876, Line: 726, Column: 2},
-	{Func: 2912, Callee: 98, File: 2876, Line: 727, Column: 2},
-	{Func: 2912, Callee: 2915, File: 2876, Line: 727, Column: 14},
-	{Func: 2912, Callee: 109, File: 2876, Line: 729, Column: 3},
-	{Func: 2912, Callee: 110, File: 2876, Line: 730, Column: 3},
-	{Func: 2912, Callee: 99, File: 2876, Line: 731, Column: 3},
-	{Func: 2912, Callee: 110, File: 2876, Line: 732, Column: 3},
-	{Func: 2912, Callee: 99, File: 2876, Line: 733, Column: 3},
-	{Func: 2912, Callee: 110, File: 2876, Line: 734, Column: 3},
-	{Func: 2912, Callee: 99, File: 2876, Line: 735, Column: 3},
-	{Func: 2912, Callee: 110, File: 2876, Line: 736, Column: 3},
-	{Func: 2912, Callee: 99, File: 2876, Line: 737, Column: 3},
-	{Func: 2912, Callee: 110, File: 2876, Line: 738, Column: 3},
-	{Func: 2912, Callee: 122, File: 2876, Line: 739, Column: 3},
-	{Func: 2912, Callee: 110, File: 2876, Line: 740, Column: 3},
-	{Func: 2912, Callee: 122, File: 2876, Line: 741, Column: 3},
-	{Func: 2912, Callee: 110, File: 2876, Line: 742, Column: 3},
-	{Func: 2912, Callee: 122, File: 2876, Line: 743, Column: 3},
-	{Func: 2912, Callee: 110, File: 2876, Line: 744, Column: 3},
-	{Func: 2912, Callee: 122, File: 2876, Line: 745, Column: 3},
-	{Func: 2912, Callee: 110, File: 2876, Line: 746, Column: 3},
-	{Func: 2912, Callee: 122, File: 2876, Line: 747, Column: 3},
-	{Func: 2912, Callee: 112, File: 2876, Line: 748, Column: 3},
-	{Func: 2912, Callee: 100, File: 2876, Line: 750, Column: 2},
-	{Func: 2912, Callee: 112, File: 2876, Line: 751, Column: 2},
-	{Func: 2912, Callee: 101, File: 2876, Line: 752, Column: 2},
+	{Func: 2912, Callee: 97, File: 2876, Line: 602, Column: 10},
+	{Func: 2912, Callee: 109, File: 2876, Line: 603, Column: 2},
+	{Func: 2912, Callee: 110, File: 2876, Line: 604, Column: 2},
+	{Func: 2912, Callee: 111, File: 2876, Line: 605, Column: 2},
+	{Func: 2912, Callee: 110, File: 2876, Line: 606, Column: 2},
+	{Func: 2912, Callee: 111, File: 2876, Line: 607, Column: 2},
+	{Func: 2912, Callee: 110, File: 2876, Line: 608, Column: 2},
+	{Func: 2912, Callee: 98, File: 2876, Line: 609, Column: 2},
+	{Func: 2912, Callee: 2893, File: 2876, Line: 609, Column: 14},
+	{Func: 2912, Callee: 2913, File: 2876, Line: 618, Column: 6},
+	{Func: 2912, Callee: 109, File: 2876, Line: 621, Column: 3},
+	{Func: 2912, Callee: 110, File: 2876, Line: 622, Column: 3},
+	{Func: 2912, Callee: 99, File: 2876, Line: 623, Column: 3},
+	{Func: 2912, Callee: 110, File: 2876, Line: 624, Column: 3},
+	{Func: 2912, Callee: 99, File: 2876, Line: 625, Column: 3},
+	{Func: 2912, Callee: 110, File: 2876, Line: 626, Column: 3},
+	{Func: 2912, Callee: 99, File: 2876, Line: 627, Column: 3},
+	{Func: 2912, Callee: 2287, File: 2876, Line: 627, Column: 12},
+	{Func: 2912, Callee: 110, File: 2876, Line: 628, Column: 3},
+	{Func: 2912, Callee: 99, File: 2876, Line: 629, Column: 3},
+	{Func: 2912, Callee: 110, File: 2876, Line: 630, Column: 3},
+	{Func: 2912, Callee: 99, File: 2876, Line: 631, Column: 3},
+	{Func: 2912, Callee: 110, File: 2876, Line: 632, Column: 3},
+	{Func: 2912, Callee: 99, File: 2876, Line: 633, Column: 3},
+	{Func: 2912, Callee: 110, File: 2876, Line: 634, Column: 3},
+	{Func: 2912, Callee: 122, File: 2876, Line: 635, Column: 3},
+	{Func: 2912, Callee: 110, File: 2876, Line: 636, Column: 3},
+	{Func: 2912, Callee: 122, File: 2876, Line: 637, Column: 3},
+	{Func: 2912, Callee: 110, File: 2876, Line: 638, Column: 3},
+	{Func: 2912, Callee: 122, File: 2876, Line: 639, Column: 3},
+	{Func: 2912, Callee: 110, File: 2876, Line: 640, Column: 3},
+	{Func: 2912, Callee: 122, File: 2876, Line: 641, Column: 3},
+	{Func: 2912, Callee: 110, File: 2876, Line: 642, Column: 3},
+	{Func: 2912, Callee: 111, File: 2876, Line: 643, Column: 3},
+	{Func: 2912, Callee: 110, File: 2876, Line: 644, Column: 3},
+	{Func: 2912, Callee: 111, File: 2876, Line: 645, Column: 3},
+	{Func: 2912, Callee: 110, File: 2876, Line: 647, Column: 4},
+	{Func: 2912, Callee: 122, File: 2876, Line: 648, Column: 4},
+	{Func: 2912, Callee: 1, File: 2876, Line: 652, Column: 7},
+	{Func: 2912, Callee: 1, File: 2876, Line: 655, Column: 7},
+	{Func: 2912, Callee: 110, File: 2876, Line: 658, Column: 4},
+	{Func: 2912, Callee: 109, File: 2876, Line: 659, Column: 4},
+	{Func: 2912, Callee: 110, File: 2876, Line: 660, Column: 4},
+	{Func: 2912, Callee: 99, File: 2876, Line: 661, Column: 4},
+	{Func: 2912, Callee: 110, File: 2876, Line: 662, Column: 4},
+	{Func: 2912, Callee: 122, File: 2876, Line: 663, Column: 4},
+	{Func: 2912, Callee: 110, File: 2876, Line: 664, Column: 4},
+	{Func: 2912, Callee: 122, File: 2876, Line: 665, Column: 4},
+	{Func: 2912, Callee: 110, File: 2876, Line: 666, Column: 4},
+	{Func: 2912, Callee: 99, File: 2876, Line: 667, Column: 4},
+	{Func: 2912, Callee: 1, File: 2876, Line: 668, Column: 7},
+	{Func: 2912, Callee: 110, File: 2876, Line: 669, Column: 5},
+	{Func: 2912, Callee: 98, File: 2876, Line: 670, Column: 5},
+	{Func: 2912, Callee: 1, File: 2876, Line: 670, Column: 17},
+	{Func: 2912, Callee: 99, File: 2876, Line: 672, Column: 6},
+	{Func: 2912, Callee: 100, File: 2876, Line: 674, Column: 5},
+	{Func: 2912, Callee: 1, File: 2876, Line: 676, Column: 7},
+	{Func: 2912, Callee: 110, File: 2876, Line: 677, Column: 5},
+	{Func: 2912, Callee: 98, File: 2876, Line: 678, Column: 5},
+	{Func: 2912, Callee: 1, File: 2876, Line: 678, Column: 17},
+	{Func: 2912, Callee: 99, File: 2876, Line: 680, Column: 6},
+	{Func: 2912, Callee: 100, File: 2876, Line: 682, Column: 5},
+	{Func: 2912, Callee: 112, File: 2876, Line: 684, Column: 4},
+	{Func: 2912, Callee: 2913, File: 2876, Line: 686, Column: 6},
+	{Func: 2912, Callee: 110, File: 2876, Line: 687, Column: 4},
+	{Func: 2912, Callee: 98, File: 2876, Line: 688, Column: 4},
+	{Func: 2912, Callee: 2913, File: 2876, Line: 688, Column: 16},
+	{Func: 2912, Callee: 109, File: 2876, Line: 690, Column: 5},
+	{Func: 2912, Callee: 110, File: 2876, Line: 691, Column: 5},
+	{Func: 2912, Callee: 99, File: 2876, Line: 692, Column: 5},
+	{Func: 2912, Callee: 110, File: 2876, Line: 693, Column: 5},
+	{Func: 2912, Callee: 99, File: 2876, Line: 694, Column: 5},
+	{Func: 2912, Callee: 110, File: 2876, Line: 695, Column: 5},
+	{Func: 2912, Callee: 122, File: 2876, Line: 696, Column: 5},
+	{Func: 2912, Callee: 110, File: 2876, Line: 697, Column: 5},
+	{Func: 2912, Callee: 122, File: 2876, Line: 698, Column: 5},
+	{Func: 2912, Callee: 110, File: 2876, Line: 699, Column: 5},
+	{Func: 2912, Callee: 122, File: 2876, Line: 700, Column: 5},
+	{Func: 2912, Callee: 110, File: 2876, Line: 701, Column: 5},
+	{Func: 2912, Callee: 122, File: 2876, Line: 702, Column: 5},
+	{Func: 2912, Callee: 112, File: 2876, Line: 703, Column: 5},
+	{Func: 2912, Callee: 100, File: 2876, Line: 705, Column: 4},
+	{Func: 2912, Callee: 112, File: 2876, Line: 707, Column: 3},
+	{Func: 2912, Callee: 100, File: 2876, Line: 709, Column: 2},
+	{Func: 2912, Callee: 110, File: 2876, Line: 710, Column: 2},
+	{Func: 2912, Callee: 98, File: 2876, Line: 711, Column: 2},
+	{Func: 2912, Callee: 2914, File: 2876, Line: 711, Column: 14},
+	{Func: 2912, Callee: 109, File: 2876, Line: 713, Column: 3},
+	{Func: 2912, Callee: 110, File: 2876, Line: 714, Column: 3},
+	{Func: 2912, Callee: 99, File: 2876, Line: 715, Column: 3},
+	{Func: 2912, Callee: 110, File: 2876, Line: 716, Column: 3},
+	{Func: 2912, Callee: 99, File: 2876, Line: 717, Column: 3},
+	{Func: 2912, Callee: 110, File: 2876, Line: 718, Column: 3},
+	{Func: 2912, Callee: 99, File: 2876, Line: 719, Column: 3},
+	{Func: 2912, Callee: 110, File: 2876, Line: 720, Column: 3},
+	{Func: 2912, Callee: 99, File: 2876, Line: 721, Column: 3},
+	{Func: 2912, Callee: 110, File: 2876, Line: 722, Column: 3},
+	{Func: 2912, Callee: 99, File: 2876, Line: 723, Column: 3},
+	{Func: 2912, Callee: 112, File: 2876, Line: 724, Column: 3},
+	{Func: 2912, Callee: 100, File: 2876, Line: 726, Column: 2},
+	{Func: 2912, Callee: 110, File: 2876, Line: 727, Column: 2},
+	{Func: 2912, Callee: 98, File: 2876, Line: 728, Column: 2},
+	{Func: 2912, Callee: 2915, File: 2876, Line: 728, Column: 14},
+	{Func: 2912, Callee: 109, File: 2876, Line: 730, Column: 3},
+	{Func: 2912, Callee: 110, File: 2876, Line: 731, Column: 3},
+	{Func: 2912, Callee: 99, File: 2876, Line: 732, Column: 3},
+	{Func: 2912, Callee: 110, File: 2876, Line: 733, Column: 3},
+	{Func: 2912, Callee: 99, File: 2876, Line: 734, Column: 3},
+	{Func: 2912, Callee: 110, File: 2876, Line: 735, Column: 3},
+	{Func: 2912, Callee: 99, File: 2876, Line: 736, Column: 3},
+	{Func: 2912, Callee: 110, File: 2876, Line: 737, Column: 3},
+	{Func: 2912, Callee: 99, File: 2876, Line: 738, Column: 3},
+	{Func: 2912, Callee: 110, File: 2876, Line: 739, Column: 3},
+	{Func: 2912, Callee: 122, File: 2876, Line: 740, Column: 3},
+	{Func: 2912, Callee: 110, File: 2876, Line: 741, Column: 3},
+	{Func: 2912, Callee: 122, File: 2876, Line: 742, Column: 3},
+	{Func: 2912, Callee: 110, File: 2876, Line: 743, Column: 3},
+	{Func: 2912, Callee: 122, File: 2876, Line: 744, Column: 3},
+	{Func: 2912, Callee: 110, File: 2876, Line: 745, Column: 3},
+	{Func: 2912, Callee: 122, File: 2876, Line: 746, Column: 3},
+	{Func: 2912, Callee: 110, File: 2876, Line: 747, Column: 3},
+	{Func: 2912, Callee: 122, File: 2876, Line: 748, Column: 3},
+	{Func: 2912, Callee: 112, File: 2876, Line: 749, Column: 3},
+	{Func: 2912, Callee: 100, File: 2876, Line: 751, Column: 2},
+	{Func: 2912, Callee: 112, File: 2876, Line: 752, Column: 2},
+	{Func: 2912, Callee: 101, File: 2876, Line: 753, Column: 2},
 	{Func: 2916, Callee: 126, File: 2917, Line: 16, Column: 12},
 	{Func: 2918, Callee: 187, File: 2917, Line: 20, Column: 2},
 	{Func: 2919, Callee: 249, File: 2917, Line: 39, Column: 34},
@@ -45845,180 +45845,180 @@ func (res compiler_slint__Result) InDiff(inp compiler_slint__Input, g compiler_s
 
 //line lint/change.ergo:374
 
-//line lint/run.ergo:600:1
+//line lint/run.ergo:601:1
 func (r compiler_slint__Result) FormatResultJSON(env *ergo__Env) string {
-	/*line lint/run.ergo:600:1*/ env.task.Check()
-	/*line lint/run.ergo:601:1*/ t := json__NewText()
-	/*line lint/run.ergo:602:1*/ t.BeginObject(env.task, 5)
-	/*line lint/run.ergo:603:1*/ t.Key(env.task, "checked")
-	/*line lint/run.ergo:604:1*/ t.Bool(env.task, r.Checked)
-	/*line lint/run.ergo:605:1*/ t.Key(env.task, "complete")
-	/*line lint/run.ergo:606:1*/ t.Bool(env.task, r.Complete)
-	/*line lint/run.ergo:607:1*/ t.Key(env.task, "findings")
-	/*line lint/run.ergo:608:1*/ t.BeginList(env.task, len(r.Findings))
-	/*line lint/run.ergo:609:1*/ for _, f := range r.Findings {
-		/*line lint/run.ergo:610:2*/ fc := 12
-		/*line lint/run.ergo:611:2*/ if f.HasPrecision {
-			/*line lint/run.ergo:612:3*/ fc += 1
+	/*line lint/run.ergo:601:1*/ env.task.Check()
+	/*line lint/run.ergo:602:1*/ t := json__NewText()
+	/*line lint/run.ergo:603:1*/ t.BeginObject(env.task, 5)
+	/*line lint/run.ergo:604:1*/ t.Key(env.task, "checked")
+	/*line lint/run.ergo:605:1*/ t.Bool(env.task, r.Checked)
+	/*line lint/run.ergo:606:1*/ t.Key(env.task, "complete")
+	/*line lint/run.ergo:607:1*/ t.Bool(env.task, r.Complete)
+	/*line lint/run.ergo:608:1*/ t.Key(env.task, "findings")
+	/*line lint/run.ergo:609:1*/ t.BeginList(env.task, len(r.Findings))
+	/*line lint/run.ergo:610:1*/ for _, f := range r.Findings {
+		/*line lint/run.ergo:611:2*/ fc := 12
+		/*line lint/run.ergo:612:2*/ if f.HasPrecision {
+			/*line lint/run.ergo:613:3*/ fc += 1
 		}
-		/*line lint/run.ergo:614:2*/ if f.HasFix {
-			/*line lint/run.ergo:615:3*/ fc += 1
+		/*line lint/run.ergo:615:2*/ if f.HasFix {
+			/*line lint/run.ergo:616:3*/ fc += 1
 		}
-		/*line lint/run.ergo:617:2*/ if len(f.Related) > 0 {
-			/*line lint/run.ergo:618:3*/ fc += 1
+		/*line lint/run.ergo:618:2*/ if len(f.Related) > 0 {
+			/*line lint/run.ergo:619:3*/ fc += 1
 		}
-		/*line lint/run.ergo:620:2*/ t.BeginObject(env.task, fc)
-		/*line lint/run.ergo:621:2*/ t.Key(env.task, "code")
-		/*line lint/run.ergo:622:2*/ t.String(env.task, f.Code)
-		/*line lint/run.ergo:623:2*/ t.Key(env.task, "rule")
-		/*line lint/run.ergo:624:2*/ t.String(env.task, f.Rule)
-		/*line lint/run.ergo:625:2*/ t.Key(env.task, "severity")
-		/*line lint/run.ergo:626:11*/ a := f.Severity
-		/*line lint/run.ergo:626:11*/ i := 0
-		/*line lint/run.ergo:626:11*/ i = i*256 + int(a)
-		/*line lint/run.ergo:626:11*/ var v string
-		/*line lint/run.ergo:626:11*/ if (&ergo__compiler_slint__tabSeverityNameK[i]).Ready() {
-			/*line lint/run.ergo:626:11*/ v = ergo__compiler_slint__tabSeverityNameV[i]
+		/*line lint/run.ergo:621:2*/ t.BeginObject(env.task, fc)
+		/*line lint/run.ergo:622:2*/ t.Key(env.task, "code")
+		/*line lint/run.ergo:623:2*/ t.String(env.task, f.Code)
+		/*line lint/run.ergo:624:2*/ t.Key(env.task, "rule")
+		/*line lint/run.ergo:625:2*/ t.String(env.task, f.Rule)
+		/*line lint/run.ergo:626:2*/ t.Key(env.task, "severity")
+		/*line lint/run.ergo:627:11*/ a := f.Severity
+		/*line lint/run.ergo:627:11*/ i := 0
+		/*line lint/run.ergo:627:11*/ i = i*256 + int(a)
+		/*line lint/run.ergo:627:11*/ var v string
+		/*line lint/run.ergo:627:11*/ if (&ergo__compiler_slint__tabSeverityNameK[i]).Ready() {
+			/*line lint/run.ergo:627:11*/ v = ergo__compiler_slint__tabSeverityNameV[i]
 		} else {
-			/*line lint/run.ergo:626:11*/ v = ergo__compiler_slint__tabSeverityNameFill(i, a)
+			/*line lint/run.ergo:627:11*/ v = ergo__compiler_slint__tabSeverityNameFill(i, a)
 		}
-		/*line lint/run.ergo:626:2*/ t.String(env.task, v)
-		/*line lint/run.ergo:627:2*/ t.Key(env.task, "message")
-		/*line lint/run.ergo:628:2*/ t.String(env.task, f.Message)
-		/*line lint/run.ergo:629:2*/ t.Key(env.task, "instead")
-		/*line lint/run.ergo:630:2*/ t.String(env.task, f.Instead)
-		/*line lint/run.ergo:631:2*/ t.Key(env.task, "file")
-		/*line lint/run.ergo:632:2*/ t.String(env.task, f.File)
-		/*line lint/run.ergo:633:2*/ t.Key(env.task, "offset")
-		/*line lint/run.ergo:634:2*/ t.Int(env.task, int64(f.Offset))
-		/*line lint/run.ergo:635:2*/ t.Key(env.task, "length")
-		/*line lint/run.ergo:636:2*/ t.Int(env.task, int64(f.Length))
-		/*line lint/run.ergo:637:2*/ t.Key(env.task, "line")
-		/*line lint/run.ergo:638:2*/ t.Int(env.task, int64(f.Line))
-		/*line lint/run.ergo:639:2*/ t.Key(env.task, "column")
-		/*line lint/run.ergo:640:2*/ t.Int(env.task, int64(f.Column))
-		/*line lint/run.ergo:641:2*/ t.Key(env.task, "hasPrecision")
-		/*line lint/run.ergo:642:2*/ t.Bool(env.task, f.HasPrecision)
-		/*line lint/run.ergo:643:2*/ t.Key(env.task, "hasFix")
-		/*line lint/run.ergo:644:2*/ t.Bool(env.task, f.HasFix)
-		/*line lint/run.ergo:645:2*/ if f.HasPrecision {
-			/*line lint/run.ergo:646:3*/ t.Key(env.task, "precision")
-			/*line lint/run.ergo:647:3*/ t.Int(env.task, int64(f.Precision))
+		/*line lint/run.ergo:627:2*/ t.String(env.task, v)
+		/*line lint/run.ergo:628:2*/ t.Key(env.task, "message")
+		/*line lint/run.ergo:629:2*/ t.String(env.task, f.Message)
+		/*line lint/run.ergo:630:2*/ t.Key(env.task, "instead")
+		/*line lint/run.ergo:631:2*/ t.String(env.task, f.Instead)
+		/*line lint/run.ergo:632:2*/ t.Key(env.task, "file")
+		/*line lint/run.ergo:633:2*/ t.String(env.task, f.File)
+		/*line lint/run.ergo:634:2*/ t.Key(env.task, "offset")
+		/*line lint/run.ergo:635:2*/ t.Int(env.task, int64(f.Offset))
+		/*line lint/run.ergo:636:2*/ t.Key(env.task, "length")
+		/*line lint/run.ergo:637:2*/ t.Int(env.task, int64(f.Length))
+		/*line lint/run.ergo:638:2*/ t.Key(env.task, "line")
+		/*line lint/run.ergo:639:2*/ t.Int(env.task, int64(f.Line))
+		/*line lint/run.ergo:640:2*/ t.Key(env.task, "column")
+		/*line lint/run.ergo:641:2*/ t.Int(env.task, int64(f.Column))
+		/*line lint/run.ergo:642:2*/ t.Key(env.task, "hasPrecision")
+		/*line lint/run.ergo:643:2*/ t.Bool(env.task, f.HasPrecision)
+		/*line lint/run.ergo:644:2*/ t.Key(env.task, "hasFix")
+		/*line lint/run.ergo:645:2*/ t.Bool(env.task, f.HasFix)
+		/*line lint/run.ergo:646:2*/ if f.HasPrecision {
+			/*line lint/run.ergo:647:3*/ t.Key(env.task, "precision")
+			/*line lint/run.ergo:648:3*/ t.Int(env.task, int64(f.Precision))
 		}
-		/*line lint/run.ergo:649:2*/ if f.HasFix {
-			/*line lint/run.ergo:650:3*/ fxc := 4
-			/*line lint/run.ergo:651:3*/ if len(f.Fix.Imports) > 0 {
-				/*line lint/run.ergo:652:4*/ fxc += 1
+		/*line lint/run.ergo:650:2*/ if f.HasFix {
+			/*line lint/run.ergo:651:3*/ fxc := 4
+			/*line lint/run.ergo:652:3*/ if len(f.Fix.Imports) > 0 {
+				/*line lint/run.ergo:653:4*/ fxc += 1
 			}
-			/*line lint/run.ergo:654:3*/ if len(f.Fix.Unused) > 0 {
-				/*line lint/run.ergo:655:4*/ fxc += 1
+			/*line lint/run.ergo:655:3*/ if len(f.Fix.Unused) > 0 {
+				/*line lint/run.ergo:656:4*/ fxc += 1
 			}
-			/*line lint/run.ergo:657:3*/ t.Key(env.task, "fix")
-			/*line lint/run.ergo:658:3*/ t.BeginObject(env.task, fxc)
-			/*line lint/run.ergo:659:3*/ t.Key(env.task, "rule")
-			/*line lint/run.ergo:660:3*/ t.String(env.task, f.Fix.Rule)
-			/*line lint/run.ergo:661:3*/ t.Key(env.task, "insertAt")
-			/*line lint/run.ergo:662:3*/ t.Int(env.task, int64(f.Fix.InsertAt))
-			/*line lint/run.ergo:663:3*/ t.Key(env.task, "replace")
-			/*line lint/run.ergo:664:3*/ t.Int(env.task, int64(f.Fix.Replace))
-			/*line lint/run.ergo:665:3*/ t.Key(env.task, "text")
-			/*line lint/run.ergo:666:3*/ t.String(env.task, f.Fix.Text)
-			/*line lint/run.ergo:667:3*/ if len(f.Fix.Imports) > 0 {
-				/*line lint/run.ergo:668:4*/ t.Key(env.task, "imports")
-				/*line lint/run.ergo:669:4*/ t.BeginList(env.task, len(f.Fix.Imports))
-				/*line lint/run.ergo:670:4*/ for _, im := range f.Fix.Imports {
-					/*line lint/run.ergo:671:5*/ t.String(env.task, im)
-					/*line lint/run.ergo:670:4*/ env.task.Check()
+			/*line lint/run.ergo:658:3*/ t.Key(env.task, "fix")
+			/*line lint/run.ergo:659:3*/ t.BeginObject(env.task, fxc)
+			/*line lint/run.ergo:660:3*/ t.Key(env.task, "rule")
+			/*line lint/run.ergo:661:3*/ t.String(env.task, f.Fix.Rule)
+			/*line lint/run.ergo:662:3*/ t.Key(env.task, "insertAt")
+			/*line lint/run.ergo:663:3*/ t.Int(env.task, int64(f.Fix.InsertAt))
+			/*line lint/run.ergo:664:3*/ t.Key(env.task, "replace")
+			/*line lint/run.ergo:665:3*/ t.Int(env.task, int64(f.Fix.Replace))
+			/*line lint/run.ergo:666:3*/ t.Key(env.task, "text")
+			/*line lint/run.ergo:667:3*/ t.String(env.task, f.Fix.Text)
+			/*line lint/run.ergo:668:3*/ if len(f.Fix.Imports) > 0 {
+				/*line lint/run.ergo:669:4*/ t.Key(env.task, "imports")
+				/*line lint/run.ergo:670:4*/ t.BeginList(env.task, len(f.Fix.Imports))
+				/*line lint/run.ergo:671:4*/ for _, im := range f.Fix.Imports {
+					/*line lint/run.ergo:672:5*/ t.String(env.task, im)
+					/*line lint/run.ergo:671:4*/ env.task.Check()
 				}
-				/*line lint/run.ergo:673:4*/ t.EndList(env.task)
+				/*line lint/run.ergo:674:4*/ t.EndList(env.task)
 			}
-			/*line lint/run.ergo:675:3*/ if len(f.Fix.Unused) > 0 {
-				/*line lint/run.ergo:676:4*/ t.Key(env.task, "unused")
-				/*line lint/run.ergo:677:4*/ t.BeginList(env.task, len(f.Fix.Unused))
-				/*line lint/run.ergo:678:4*/ for _, un := range f.Fix.Unused {
-					/*line lint/run.ergo:679:5*/ t.String(env.task, un)
-					/*line lint/run.ergo:678:4*/ env.task.Check()
+			/*line lint/run.ergo:676:3*/ if len(f.Fix.Unused) > 0 {
+				/*line lint/run.ergo:677:4*/ t.Key(env.task, "unused")
+				/*line lint/run.ergo:678:4*/ t.BeginList(env.task, len(f.Fix.Unused))
+				/*line lint/run.ergo:679:4*/ for _, un := range f.Fix.Unused {
+					/*line lint/run.ergo:680:5*/ t.String(env.task, un)
+					/*line lint/run.ergo:679:4*/ env.task.Check()
 				}
-				/*line lint/run.ergo:681:4*/ t.EndList(env.task)
+				/*line lint/run.ergo:682:4*/ t.EndList(env.task)
 			}
-			/*line lint/run.ergo:683:3*/ t.EndObject(env.task)
+			/*line lint/run.ergo:684:3*/ t.EndObject(env.task)
 		}
-		/*line lint/run.ergo:685:2*/ if len(f.Related) > 0 {
-			/*line lint/run.ergo:686:3*/ t.Key(env.task, "related")
-			/*line lint/run.ergo:687:3*/ t.BeginList(env.task, len(f.Related))
-			/*line lint/run.ergo:688:3*/ for _, rel := range f.Related {
-				/*line lint/run.ergo:689:4*/ t.BeginObject(env.task, 6)
-				/*line lint/run.ergo:690:4*/ t.Key(env.task, "message")
-				/*line lint/run.ergo:691:4*/ t.String(env.task, rel.Message)
-				/*line lint/run.ergo:692:4*/ t.Key(env.task, "file")
-				/*line lint/run.ergo:693:4*/ t.String(env.task, rel.File)
-				/*line lint/run.ergo:694:4*/ t.Key(env.task, "offset")
-				/*line lint/run.ergo:695:4*/ t.Int(env.task, int64(rel.Offset))
-				/*line lint/run.ergo:696:4*/ t.Key(env.task, "length")
-				/*line lint/run.ergo:697:4*/ t.Int(env.task, int64(rel.Length))
-				/*line lint/run.ergo:698:4*/ t.Key(env.task, "line")
-				/*line lint/run.ergo:699:4*/ t.Int(env.task, int64(rel.Line))
-				/*line lint/run.ergo:700:4*/ t.Key(env.task, "column")
-				/*line lint/run.ergo:701:4*/ t.Int(env.task, int64(rel.Column))
-				/*line lint/run.ergo:702:4*/ t.EndObject(env.task)
-				/*line lint/run.ergo:688:3*/ env.task.Check()
+		/*line lint/run.ergo:686:2*/ if len(f.Related) > 0 {
+			/*line lint/run.ergo:687:3*/ t.Key(env.task, "related")
+			/*line lint/run.ergo:688:3*/ t.BeginList(env.task, len(f.Related))
+			/*line lint/run.ergo:689:3*/ for _, rel := range f.Related {
+				/*line lint/run.ergo:690:4*/ t.BeginObject(env.task, 6)
+				/*line lint/run.ergo:691:4*/ t.Key(env.task, "message")
+				/*line lint/run.ergo:692:4*/ t.String(env.task, rel.Message)
+				/*line lint/run.ergo:693:4*/ t.Key(env.task, "file")
+				/*line lint/run.ergo:694:4*/ t.String(env.task, rel.File)
+				/*line lint/run.ergo:695:4*/ t.Key(env.task, "offset")
+				/*line lint/run.ergo:696:4*/ t.Int(env.task, int64(rel.Offset))
+				/*line lint/run.ergo:697:4*/ t.Key(env.task, "length")
+				/*line lint/run.ergo:698:4*/ t.Int(env.task, int64(rel.Length))
+				/*line lint/run.ergo:699:4*/ t.Key(env.task, "line")
+				/*line lint/run.ergo:700:4*/ t.Int(env.task, int64(rel.Line))
+				/*line lint/run.ergo:701:4*/ t.Key(env.task, "column")
+				/*line lint/run.ergo:702:4*/ t.Int(env.task, int64(rel.Column))
+				/*line lint/run.ergo:703:4*/ t.EndObject(env.task)
+				/*line lint/run.ergo:689:3*/ env.task.Check()
 			}
-			/*line lint/run.ergo:704:3*/ t.EndList(env.task)
+			/*line lint/run.ergo:705:3*/ t.EndList(env.task)
 		}
-		/*line lint/run.ergo:706:2*/ t.EndObject(env.task)
-		/*line lint/run.ergo:609:1*/ env.task.Check()
+		/*line lint/run.ergo:707:2*/ t.EndObject(env.task)
+		/*line lint/run.ergo:610:1*/ env.task.Check()
 	}
-	/*line lint/run.ergo:708:1*/ t.EndList(env.task)
-	/*line lint/run.ergo:709:1*/ t.Key(env.task, "rules")
-	/*line lint/run.ergo:710:1*/ t.BeginList(env.task, len(r.Rules))
-	/*line lint/run.ergo:711:1*/ for _, rs := range r.Rules {
-		/*line lint/run.ergo:712:2*/ t.BeginObject(env.task, 5)
-		/*line lint/run.ergo:713:2*/ t.Key(env.task, "rule")
-		/*line lint/run.ergo:714:2*/ t.String(env.task, rs.Rule)
-		/*line lint/run.ergo:715:2*/ t.Key(env.task, "code")
-		/*line lint/run.ergo:716:2*/ t.String(env.task, rs.Code)
-		/*line lint/run.ergo:717:2*/ t.Key(env.task, "severity")
-		/*line lint/run.ergo:718:2*/ t.String(env.task, rs.Severity)
-		/*line lint/run.ergo:719:2*/ t.Key(env.task, "status")
-		/*line lint/run.ergo:720:2*/ t.String(env.task, rs.Status)
-		/*line lint/run.ergo:721:2*/ t.Key(env.task, "reason")
-		/*line lint/run.ergo:722:2*/ t.String(env.task, rs.Reason)
-		/*line lint/run.ergo:723:2*/ t.EndObject(env.task)
-		/*line lint/run.ergo:711:1*/ env.task.Check()
+	/*line lint/run.ergo:709:1*/ t.EndList(env.task)
+	/*line lint/run.ergo:710:1*/ t.Key(env.task, "rules")
+	/*line lint/run.ergo:711:1*/ t.BeginList(env.task, len(r.Rules))
+	/*line lint/run.ergo:712:1*/ for _, rs := range r.Rules {
+		/*line lint/run.ergo:713:2*/ t.BeginObject(env.task, 5)
+		/*line lint/run.ergo:714:2*/ t.Key(env.task, "rule")
+		/*line lint/run.ergo:715:2*/ t.String(env.task, rs.Rule)
+		/*line lint/run.ergo:716:2*/ t.Key(env.task, "code")
+		/*line lint/run.ergo:717:2*/ t.String(env.task, rs.Code)
+		/*line lint/run.ergo:718:2*/ t.Key(env.task, "severity")
+		/*line lint/run.ergo:719:2*/ t.String(env.task, rs.Severity)
+		/*line lint/run.ergo:720:2*/ t.Key(env.task, "status")
+		/*line lint/run.ergo:721:2*/ t.String(env.task, rs.Status)
+		/*line lint/run.ergo:722:2*/ t.Key(env.task, "reason")
+		/*line lint/run.ergo:723:2*/ t.String(env.task, rs.Reason)
+		/*line lint/run.ergo:724:2*/ t.EndObject(env.task)
+		/*line lint/run.ergo:712:1*/ env.task.Check()
 	}
-	/*line lint/run.ergo:725:1*/ t.EndList(env.task)
-	/*line lint/run.ergo:726:1*/ t.Key(env.task, "suppressions")
-	/*line lint/run.ergo:727:1*/ t.BeginList(env.task, len(r.Suppressions))
-	/*line lint/run.ergo:728:1*/ for _, sp := range r.Suppressions {
-		/*line lint/run.ergo:729:2*/ t.BeginObject(env.task, 9)
-		/*line lint/run.ergo:730:2*/ t.Key(env.task, "rule")
-		/*line lint/run.ergo:731:2*/ t.String(env.task, sp.Rule)
-		/*line lint/run.ergo:732:2*/ t.Key(env.task, "status")
-		/*line lint/run.ergo:733:2*/ t.String(env.task, sp.Status)
-		/*line lint/run.ergo:734:2*/ t.Key(env.task, "reason")
-		/*line lint/run.ergo:735:2*/ t.String(env.task, sp.Reason)
-		/*line lint/run.ergo:736:2*/ t.Key(env.task, "file")
-		/*line lint/run.ergo:737:2*/ t.String(env.task, sp.File)
-		/*line lint/run.ergo:738:2*/ t.Key(env.task, "offset")
-		/*line lint/run.ergo:739:2*/ t.Int(env.task, int64(sp.Offset))
-		/*line lint/run.ergo:740:2*/ t.Key(env.task, "length")
-		/*line lint/run.ergo:741:2*/ t.Int(env.task, int64(sp.Length))
-		/*line lint/run.ergo:742:2*/ t.Key(env.task, "line")
-		/*line lint/run.ergo:743:2*/ t.Int(env.task, int64(sp.Line))
-		/*line lint/run.ergo:744:2*/ t.Key(env.task, "column")
-		/*line lint/run.ergo:745:2*/ t.Int(env.task, int64(sp.Column))
-		/*line lint/run.ergo:746:2*/ t.Key(env.task, "covered")
-		/*line lint/run.ergo:747:2*/ t.Int(env.task, int64(sp.Covered))
-		/*line lint/run.ergo:748:2*/ t.EndObject(env.task)
-		/*line lint/run.ergo:728:1*/ env.task.Check()
+	/*line lint/run.ergo:726:1*/ t.EndList(env.task)
+	/*line lint/run.ergo:727:1*/ t.Key(env.task, "suppressions")
+	/*line lint/run.ergo:728:1*/ t.BeginList(env.task, len(r.Suppressions))
+	/*line lint/run.ergo:729:1*/ for _, sp := range r.Suppressions {
+		/*line lint/run.ergo:730:2*/ t.BeginObject(env.task, 9)
+		/*line lint/run.ergo:731:2*/ t.Key(env.task, "rule")
+		/*line lint/run.ergo:732:2*/ t.String(env.task, sp.Rule)
+		/*line lint/run.ergo:733:2*/ t.Key(env.task, "status")
+		/*line lint/run.ergo:734:2*/ t.String(env.task, sp.Status)
+		/*line lint/run.ergo:735:2*/ t.Key(env.task, "reason")
+		/*line lint/run.ergo:736:2*/ t.String(env.task, sp.Reason)
+		/*line lint/run.ergo:737:2*/ t.Key(env.task, "file")
+		/*line lint/run.ergo:738:2*/ t.String(env.task, sp.File)
+		/*line lint/run.ergo:739:2*/ t.Key(env.task, "offset")
+		/*line lint/run.ergo:740:2*/ t.Int(env.task, int64(sp.Offset))
+		/*line lint/run.ergo:741:2*/ t.Key(env.task, "length")
+		/*line lint/run.ergo:742:2*/ t.Int(env.task, int64(sp.Length))
+		/*line lint/run.ergo:743:2*/ t.Key(env.task, "line")
+		/*line lint/run.ergo:744:2*/ t.Int(env.task, int64(sp.Line))
+		/*line lint/run.ergo:745:2*/ t.Key(env.task, "column")
+		/*line lint/run.ergo:746:2*/ t.Int(env.task, int64(sp.Column))
+		/*line lint/run.ergo:747:2*/ t.Key(env.task, "covered")
+		/*line lint/run.ergo:748:2*/ t.Int(env.task, int64(sp.Covered))
+		/*line lint/run.ergo:749:2*/ t.EndObject(env.task)
+		/*line lint/run.ergo:729:1*/ env.task.Check()
 	}
-	/*line lint/run.ergo:750:1*/ t.EndList(env.task)
-	/*line lint/run.ergo:751:1*/ t.EndObject(env.task)
-	/*line lint/run.ergo:752:1*/ v_1 := t.Written(env.task)
-	/*line lint/run.ergo:752:1*/ return v_1
+	/*line lint/run.ergo:751:1*/ t.EndList(env.task)
+	/*line lint/run.ergo:752:1*/ t.EndObject(env.task)
+	/*line lint/run.ergo:753:1*/ v_1 := t.Written(env.task)
+	/*line lint/run.ergo:753:1*/ return v_1
 }
 
-//line lint/run.ergo:601
+//line lint/run.ergo:602
 
 //line report/report.ergo:38:1
 type compiler_sreport__Diagnostic struct {
