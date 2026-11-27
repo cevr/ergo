@@ -15,6 +15,10 @@ import (
 
 // TestStdMetricLawsRun runs every law of std metric at check time in process
 // and holds every metric row of runners.txt to a pass.
+//
+// It builds Go because laws that require native execution skip check-time
+// evaluation and must be verified through the compiled runner under
+// ERGO_FALLBACK=off.
 func TestStdMetricLawsRun(t *testing.T) {
 	rows, err := lawledger.Read()
 	if err != nil {
@@ -268,6 +272,9 @@ func main() needs io.Console {
 // with ERGO_FALLBACK=off exercising all metric primitives, cardinality budgets,
 // redacted labels, OpenMetrics formatting, JSON snapshot round-trip, and trace
 // emission.
+//
+// It builds Go because the test compiles and executes a standalone binary under
+// ERGO_FALLBACK=off to verify IR lowering and runtime metric behavior end to end.
 func TestStdMetricNativeEndToEnd(t *testing.T) {
 	if testing.Short() {
 		t.Skip("full tier: builds Go")
