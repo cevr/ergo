@@ -315,12 +315,12 @@ func wireFault(s mut store.Store, k Pkg, pnames []string, pcons []paramCons, roo
 	}
 	if kind == store.KSlice || kind == store.KArray {
 		let ops = store.OperandsOf(*s, ty)
-		return wireFault(s, k, pnames, pcons, rootStr, ops[ops.Len()-1], path + "[_]", seen)
+		return wireFault(s, k, pnames, pcons, rootStr, ops[ops.Len()-1], path+"[_]", seen)
 	}
 	if kind == store.KTuple {
 		let ops = store.OperandsOf(*s, ty)
 		for i, e in ops {
-			let msg = wireFault(s, k, pnames, pcons, rootStr, e, path + ".\(i)", seen)
+			let msg = wireFault(s, k, pnames, pcons, rootStr, e, path+".\(i)", seen)
 			if msg != "" {
 				return msg
 			}
@@ -336,7 +336,7 @@ func wireFault(s mut store.Store, k Pkg, pnames []string, pcons []paramCons, roo
 		if basicOrdOf(*s, keyT) != bString {
 			return wireFaultMsg(*s, k, pnames, rootStr, ty, path, "has the key type \(wireTypeStr(*s, k, pnames, keyT)), which is not a string")
 		}
-		return wireFault(s, k, pnames, pcons, rootStr, ops[1], path + "[k]", seen)
+		return wireFault(s, k, pnames, pcons, rootStr, ops[1], path+"[k]", seen)
 	}
 	if wireIsProviderMap(*s, k, ty) {
 		return wireFaultMsg(*s, k, pnames, rootStr, ty, path, "is a Map with a provider, which has no wire form yet")
@@ -366,7 +366,7 @@ func wireFault(s mut store.Store, k Pkg, pnames []string, pcons []paramCons, roo
 			}
 		}
 		for f in fs {
-			let msg = wireFault(s, k, pnames, pcons, rootStr, f.T, path + "." + f.Name, seen)
+			let msg = wireFault(s, k, pnames, pcons, rootStr, f.T, path+"."+f.Name, seen)
 			if msg != "" {
 				return msg
 			}
@@ -377,7 +377,7 @@ func wireFault(s mut store.Store, k Pkg, pnames []string, pcons []paramCons, roo
 	if isUn {
 		for v in vs {
 			let vn = wireBaseName(*s, k, v)
-			let msg = wireFault(s, k, pnames, pcons, rootStr, v, path + ".(\(vn))", seen)
+			let msg = wireFault(s, k, pnames, pcons, rootStr, v, path+".(\(vn))", seen)
 			if msg != "" {
 				return msg
 			}
