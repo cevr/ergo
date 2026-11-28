@@ -25,7 +25,10 @@ import (
 // a Range temp and a count loop (PortS4r3Tri, PortS4r3Steps), where it
 // stopped at "computed end takes counted form", as does a range whose
 // start is not a constant zero (PortS4r3Span, PortS4r3FromOne), where it
-// stopped at "nonzero start takes counted form".
+// stopped at "nonzero start takes counted form"; and a non-method that
+// fails with one declared record lowers as Go's flat worker and wrapper
+// (PortS4r3Check, Pick, Scaled, Guard and their ...Flat workers), where it
+// stopped at "non-flat method required".
 //
 // It builds compiler/cmd/irdump and runs it because the Ergo side is a
 // whole compiled program, as TestCompilerIRAgreesWithBuilder's is.
@@ -156,6 +159,14 @@ func TestIRS4R3Cutover(t *testing.T) {
 		"PortS4r3Steps",
 		"PortS4r3Span",
 		"PortS4r3FromOne",
+		"PortS4r3Check",
+		"PortS4r3CheckFlat",
+		"PortS4r3Pick",
+		"PortS4r3PickFlat",
+		"PortS4r3Guard",
+		"PortS4r3Scaled",
+		"PortS4r3ScaledFlat",
+		"PortS4r3GuardFlat",
 		"ports4r3demo_sproducer__Area",
 		"ports4r3demo_sproducer__MakeSquare",
 		"ports4r3demo_sproducer__Scale",

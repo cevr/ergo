@@ -8155,7 +8155,7 @@ var ergoDecls = [...]ergoDecl{
 	{Name: "Builder.List", File: "ir/build.ergo", Line: 117, End: 125},
 	{Name: "Builder.Row", File: "ir/build.ergo", Line: 130, End: 164},
 	{Name: "Builder.End", File: "ir/build.ergo", Line: 168, End: 175},
-	{Name: "Builder.Finish", File: "ir/build.ergo", Line: 178, End: 183},
+	{Name: "Builder.Finish", File: "ir/build.ergo", Line: 188, End: 193},
 	{Name: "TStmt", File: "ir/ir.ergo", Line: 75, End: 75},
 	{Name: "TExpr", File: "ir/ir.ergo", Line: 76, End: 76},
 	{Name: "TCase", File: "ir/ir.ergo", Line: 77, End: 77},
@@ -27504,7 +27504,7 @@ var ergoCalls = [...]ergoCall{
 	{Func: 1937, Callee: 63, File: 1926, Line: 162, Column: 30},
 	{Func: 1939, Callee: 1931, File: 1926, Line: 170, Column: 24},
 	{Func: 1939, Callee: 1931, File: 1926, Line: 172, Column: 11},
-	{Func: 1940, Callee: 1931, File: 1926, Line: 180, Column: 24},
+	{Func: 1940, Callee: 1931, File: 1926, Line: 190, Column: 24},
 	{Func: 1941, Callee: 1942, File: 1943, Line: 106, Column: 2},
 	{Func: 1941, Callee: 1942, File: 1943, Line: 107, Column: 2},
 	{Func: 1941, Callee: 1942, File: 1943, Line: 108, Column: 2},
@@ -40985,15 +40985,15 @@ func (b *compiler_sir__Builder) NoFuncs() {
 
 //line ir/build.ergo:70
 
-//line ir/build.ergo:178:1
+//line ir/build.ergo:188:1
 func (b compiler_sir__Builder) Finish() (compiler_sir__File, error) {
-	/*line ir/build.ergo:179:1*/ if b.open {
-		/*line ir/build.ergo:180:2*/ return compiler_sir__File{}, compiler_sir__Malformed{At: len(b.file.Funcs), Why: "a function not ended"}
+	/*line ir/build.ergo:189:1*/ if b.open {
+		/*line ir/build.ergo:190:2*/ return compiler_sir__File{}, compiler_sir__Malformed{At: len(b.file.Funcs), Why: "a function not ended"}
 	}
-	/*line ir/build.ergo:182:1*/ return b.file, nil
+	/*line ir/build.ergo:192:1*/ return b.file, nil
 }
 
-//line ir/build.ergo:179
+//line ir/build.ergo:189
 
 //line lint/config.ergo:166:1
 type compiler_slint__Configuration struct {

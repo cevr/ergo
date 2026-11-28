@@ -15,6 +15,39 @@ func PortS4r3Tri(n int) int {
 	acc
 }
 
+type PortS4r3Bad { Code int }
+
+func PortS4r3Check(x int) int fails PortS4r3Bad {
+	if x < 0 {
+		return PortS4r3Bad{Code: x}
+	}
+	x * 2
+}
+
+func PortS4r3Pick(x int, y int) int fails PortS4r3Bad {
+	if x > y {
+		x - y
+	} else if x == y {
+		return PortS4r3Bad{Code: 0}
+	} else {
+		y - x
+	}
+}
+
+func PortS4r3Scaled(x int, k int) int fails PortS4r3Bad {
+	let y = x * k
+	if y > 1000 {
+		return PortS4r3Bad{Code: y}
+	}
+	y + 1
+}
+
+func PortS4r3Guard(x int) fails PortS4r3Bad {
+	if x > 100 {
+		return PortS4r3Bad{Code: x}
+	}
+}
+
 func PortS4r3Span(lo int, hi int) int {
 	let mut acc = 0
 	for i in lo..hi {

@@ -2806,6 +2806,61 @@
       "killers": ["internal/selfhostcheck:TestIRS4R3Cutover"]
     },
     {
+      "name": "lower-s4r3-flat-convention",
+      "origin": "wf10/selfhost/S4-LOWER-CUTOVER-R3",
+      "file": "compiler/lower/fail_frame.ergo",
+      "decl": "flatConvention",
+      "from": "\t\treturn stop(\"flat: ergoFlat taken\")\n\t}\n\ttrue\n}",
+      "to": "\t\treturn stop(\"flat: ergoFlat taken\")\n\t}\n\tfalse\n}",
+      "rule": "A non-method with one declared record failure lowers as Go's flat worker and wrapper (PortS4r3Check, PortS4r3CheckFlat).",
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]},
+      "killers": ["internal/selfhostcheck:TestIRS4R3Cutover"]
+    },
+    {
+      "name": "lower-s4r3-flat-shift",
+      "origin": "wf10/selfhost/S4-LOWER-CUTOVER-R3",
+      "file": "compiler/ir/flat.ergo",
+      "decl": "shiftLocals",
+      "from": "\t\t\tif local && w < uint32(2147483648) && int(w) >= from {",
+      "to": "\t\t\tif local && w < uint32(2147483648) && int(w) > from {",
+      "rule": "The worker's out pointer takes the slot after the parameters, so the first local moves up too (PortS4r3ScaledFlat; law FlatSplitShiftsLocals).",
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]},
+      "killers": ["internal/selfhostcheck:TestIRS4R3Cutover"]
+    },
+    {
+      "name": "lower-s4r3-flat-fail-flag",
+      "origin": "wf10/selfhost/S4-LOWER-CUTOVER-R3",
+      "file": "compiler/ir/flat.ergo",
+      "decl": "flatList",
+      "from": "try flatFlag(b, kd.Name == \"fail\", at)",
+      "to": "try flatFlag(b, kd.Name == \"ret\", at)",
+      "rule": "A worker's fail returns true and its ret false (PortS4r3CheckFlat).",
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]},
+      "killers": ["internal/selfhostcheck:TestIRS4R3Cutover"]
+    },
+    {
+      "name": "lower-s4r3-flat-unit-end",
+      "origin": "wf10/selfhost/S4-LOWER-CUTOVER-R3",
+      "file": "compiler/ir/flat.ergo",
+      "decl": "FlatSplit",
+      "from": "\tif !ends {\n",
+      "to": "\tif false {\n",
+      "rule": "A worker whose body does not terminate returns false at its end (PortS4r3GuardFlat).",
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]},
+      "killers": ["internal/selfhostcheck:TestIRS4R3Cutover"]
+    },
+    {
+      "name": "lower-s4r3-flat-sites",
+      "origin": "wf10/selfhost/S4-LOWER-CUTOVER-R3",
+      "file": "compiler/lower/lower.ergo",
+      "decl": "PackageInProgram",
+      "from": "\t\t\t\tfor _ in sites.Len()..ir.FuncCount(&b) {",
+      "to": "\t\t\t\tfor _ in sites.Len()..sites.Len()+1 {",
+      "rule": "Each function a declaration lowers to has its site, so the IR lines name the wrapper and the worker (PortS4r3Steps after the flat functions).",
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]},
+      "killers": ["internal/selfhostcheck:TestIRS4R3Cutover"]
+    },
+    {
       "name": "lower-s4r3-counted-range-fields",
       "origin": "wf10/selfhost/S4-LOWER-CUTOVER-R3",
       "file": "compiler/lower/control.ergo",
