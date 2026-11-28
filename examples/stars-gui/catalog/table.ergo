@@ -1,3 +1,4 @@
+import math
 // The Table machine: a window of Height rows over the view, a cursor, a
 // selection, and three modes. Browsing moves, sorts, selects and starts a
 // filter or an edit; Filtering narrows the view as each letter is typed;
@@ -63,7 +64,7 @@ let MaxHeight = 1000
 // rows (1 to MaxHeight).
 func Open(rows []Star, height int) State {
 	let key = SortKey{Column: Name, Descending: false}
-	let h = clamp(height, 1, MaxHeight)
+	let h = math.Clamp(height, 1, MaxHeight)
 	let all = Order(rows, "", key)
 	Browsing{G: Grid{Rows: rows, Folds: FoldAll(rows), View: all, Whole: option.Some{Value: all}, Key: key, Filter: "", Top: 0, Cursor: 0, Height: h, Anchor: option.None, Selected: []int{}}}
 }
@@ -222,7 +223,7 @@ func kept(filter string, view []int) option.Option[[]int] {
 func Settle(g Grid) Grid {
 	let n = g.View.Len()
 	let last = if n == 0 { 0 } else { n - 1 }
-	let cursor = clamp(g.Cursor, 0, last)
+	let cursor = math.Clamp(g.Cursor, 0, last)
 	let mut top = g.Top
 	if cursor < top {
 		top = cursor
@@ -231,7 +232,7 @@ func Settle(g Grid) Grid {
 		top = cursor - g.Height + 1
 	}
 	let room = if n > g.Height { n - g.Height } else { 0 }
-	Grid{..g, Cursor: cursor, Top: clamp(top, 0, room)}
+	Grid{..g, Cursor: cursor, Top: math.Clamp(top, 0, room)}
 }
 
 // InBounds reports whether g keeps the window rule: the cursor on a row
@@ -242,16 +243,6 @@ func InBounds(g Grid) bool {
 	let room = if n > g.Height { n - g.Height } else { 0 }
 	let cursorOK = if n == 0 { g.Cursor == 0 } else { 0 <= g.Cursor && g.Cursor < n }
 	cursorOK && 0 <= g.Top && g.Top <= room && g.Top <= g.Cursor && (n == 0 || g.Cursor < g.Top+g.Height)
-}
-
-func clamp(v int, lo int, hi int) int {
-	if v < lo {
-		return lo
-	}
-	if v > hi {
-		return hi
-	}
-	v
 }
 
 // idAt is the id under the cursor, or None for an empty view.
