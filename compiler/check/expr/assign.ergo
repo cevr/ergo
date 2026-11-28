@@ -17,18 +17,22 @@ type tPair { a dense.ID[store.TKey], b dense.ID[store.TKey] }
 
 type eqWork { ty dense.ID[store.TKey], seen []store.XRef }
 
-type astCheckItem { node dense.ID[syntax.Node], inType bool }
+type astCheckItem { node dense.ID[syntax.Node], mode uint8 }
+
+let astModeExpr = uint8(0)
+let astModeType = uint8(1)
+let astModeParamCons = uint8(2)
 
 type paramCons {
-	name      string,
-	text      string,
-	isComp    bool,
-	isOrd     bool,
-	isNum     bool,
-	isWire    bool,
-	terms     []tsTerm,
-	hasSet    bool,
-	role      dense.Opt[store.TKey],
+	name   string,
+	text   string,
+	isComp bool,
+	isOrd  bool,
+	isNum  bool,
+	isWire bool,
+	terms  []tsTerm,
+	hasSet bool,
+	role   dense.Opt[store.TKey],
 }
 
 type declFact {
@@ -336,8 +340,8 @@ func buildTypeFacts(s mut store.Store, parsed []syntax.Parsed, kinds types.Kinds
 	let mut decls = []declFact{}
 	for _ in 0..nDecls {
 		decls = decls.Append(declFact{
-			file: 0, decl: dense.NoID[syntax.Node](), isStruct: false, isOp: false, isUnion: false, isMachine: false,
-			refined: false, whereText: "", parseName: "", specNode: dense.NoID[syntax.Node](), underT: dense.NoID[store.TKey](),
+			file:     0, decl: dense.NoID[syntax.Node](), isStruct: false, isOp: false, isUnion: false, isMachine: false,
+			refined:  false, whereText: "", parseName: "", specNode: dense.NoID[syntax.Node](), underT: dense.NoID[store.TKey](),
 			variants: []dense.ID[store.TKey]{}, params: []paramCons{}, claims: []dense.ID[store.TKey]{},
 		})
 	}
@@ -416,6 +420,20 @@ func buildTypeFacts(s mut store.Store, parsed []syntax.Parsed, kinds types.Kinds
 					} else if sk == syntax.KInterfaceType {
 						let it = syntax.InterfaceTypeOf(p.Tree, sp)
 						let ms = syntax.Len(it.Members)
+						for j in 0..ms {
+							let m = syntax.Item(p.Tree, it.Members, j)
+							if syntax.KindOf(p.Tree, m) == syntax.KVariantSpec {
+								let vs = syntax.VariantSpecOf(p.Tree, m)
+								match store.Lookup(*s, types.NameText(p, vs.Name)) {
+								case option.Some{Value: vd}:
+									let vdi = dense.Index(vd)
+									if vdi >= 0 && vdi < nDecls && vdi != di {
+										decls[vdi] = declFact{..decls[vdi], file: file, isStruct: true}
+									}
+								case option.None:
+								}
+							}
+						}
 						if ms > 0 {
 							let m0 = syntax.Item(p.Tree, it.Members, 0)
 							let mk = syntax.KindOf(p.Tree, m0)
@@ -460,8 +478,8 @@ func buildTypeFacts(s mut store.Store, parsed []syntax.Parsed, kinds types.Kinds
 					""
 				}
 				decls[di] = declFact{
-					file: file, decl: dense.OptOf(node), isStruct: isStruct, isOp: isOp, isUnion: isUnion, isMachine: isMachine,
-					refined: refined, whereText: whereText, parseName: parseNameOf(tname),
+					file:     file, decl: dense.OptOf(node), isStruct: isStruct, isOp: isOp, isUnion: isUnion, isMachine: isMachine,
+					refined:  refined, whereText: whereText, parseName: parseNameOf(tname),
 					specNode: specNode, underT: underT, variants: variants, params: pcons, claims: claims,
 				}
 			}
@@ -1065,7 +1083,7 @@ func preludeDeclType(s mut store.Store, k Pkg, name string, args []dense.ID[stor
 }
 
 func directUnionVariants(s mut store.Store, k Pkg, facts typeFacts, t dense.ID[store.TKey]) []dense.ID[store.TKey] {
-	let u = infer.Unmarked(*s, t)
+	let u = unwrapAlias(s, k, t)
 	match typeDeclIdentity(*s, k, u) {
 	case option.Some{Value: id}:
 		if id.Path == "prelude" && id.Name == "Decision" {
@@ -2057,7 +2075,7 @@ func parseRuneLitText(raw string) intConst {
 	if raw.Len() < 3 || int(raw[0]) != 39 || int(raw[raw.Len()-1]) != 39 {
 		return intConst{ok: false, neg: false, mag: uint64(0), huge: false}
 	}
-	let body = raw[1:raw.Len()-1]
+	let body = raw[1 : raw.Len()-1]
 	if body.Len() == 1 && int(body[0]) != 92 {
 		return intConst{ok: true, neg: false, mag: uint64(int(body[0])), huge: false}
 	}
@@ -2252,7 +2270,7 @@ func intOverflows(c intConst, ord int) bool {
 	} else {
 		uint64(9223372036854775807)
 	}
-	if c.neg { c.mag > maxPos + uint64(1) } else { c.mag > maxPos }
+	if c.neg { c.mag > maxPos+uint64(1) } else { c.mag > maxPos }
 }
 
 func checkConstOverflow(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], want dense.ID[store.TKey]) bool {
@@ -2349,7 +2367,8 @@ func checkShiftBinary(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.N
 	let xt = if cInt {
 		match w {
 		case Exactly as e:
-			let ord = basicOrdOf(*s, underType(s, k, k.facts, e.T))
+			let ue = underType(s, k, k.facts, e.T)
+			let ord = basicOrdOf(*s, ue)
 			if isIntOrd(ord) {
 				expr(s, k, t, b.X, w)
 			} else {
@@ -2366,7 +2385,8 @@ func checkShiftBinary(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.N
 	expr(s, k, t, b.Y, Free)
 	match xt {
 	case option.Some{Value: lt}:
-		let ord = basicOrdOf(*s, underType(s, k, k.facts, lt))
+		let ul = underType(s, k, k.facts, lt)
+		let ord = basicOrdOf(*s, ul)
 		if isIntOrd(ord) {
 			return xt
 		}
@@ -2687,7 +2707,8 @@ func isOrderedWithFacts(s mut store.Store, k Pkg, facts typeFacts, pcons []param
 		}
 		return false
 	}
-	isOrderedOrd(basicOrdOf(*s, underType(s, k, facts, u)))
+	let uu = underType(s, k, facts, u)
+	isOrderedOrd(basicOrdOf(*s, uu))
 }
 
 func checkBinaryOp(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], op uint8, ft dense.ID[store.TKey]) {
@@ -2765,8 +2786,11 @@ func checkBinaryOp(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 
 func satisfiesConstraint(s mut store.Store, k Pkg, t Typer, callerCons []paramCons, arg dense.ID[store.TKey], req paramCons) string {
 	let u = infer.Unmarked(*s, arg)
-	if hasInvalidT(*s, u, 0) || anyGoForeign(*s, k, u, 0) || req.text == "" || req.isWire {
+	if hasInvalidT(*s, u, 0) || anyGoForeign(*s, k, u, 0) || req.text == "" {
 		return ""
+	}
+	if req.isWire {
+		return WireReason(s, k, t, callerCons, u)
 	}
 	let argTxt = typePrint(*s, k, t, u)
 	let mut curReq = req
@@ -2823,7 +2847,8 @@ func satisfiesConstraint(s mut store.Store, k Pkg, t Typer, callerCons []paramCo
 			}
 			return "\(argTxt) is not in number's type set"
 		}
-		let ord = basicOrdOf(*s, underType(s, k, k.facts, u))
+		let uu = underType(s, k, k.facts, u)
+		let ord = basicOrdOf(*s, uu)
 		if isIntOrd(ord) || isFloatOrd(ord) {
 			return ""
 		}
@@ -2847,11 +2872,16 @@ func satisfiesConstraint(s mut store.Store, k Pkg, t Typer, callerCons []paramCo
 		for tm in curReq.terms {
 			if tm.comparable {
 				let (cok, _) = isComparableType(s, k, callerCons, u)
-				if cok { ok = true; break }
+				if cok {
+					ok = true
+					break
+				}
 			} else if tm.under {
 				match dense.Unpack(tm.named) {
 				case option.Some{Value: nt}:
-					if identicalType(*s, k, underType(s, k, k.facts, u), underType(s, k, k.facts, nt)) {
+					let uu = underType(s, k, k.facts, u)
+					let unt = underType(s, k, k.facts, nt)
+					if identicalType(*s, k, uu, unt) {
 						ok = true
 						break
 					}
@@ -2942,7 +2972,7 @@ func fnConstraintsOf(s mut store.Store, k Pkg, t Typer, f Fn) []paramCons {
 	[]paramCons{}
 }
 
-func checkCallConstraints(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], f Fn, targs []dense.ID[store.TKey]) {
+func checkCallConstraints(s mut store.Store, k Pkg, t mut Typer, callNode dense.ID[syntax.Node], x dense.ID[syntax.Node], f Fn, targs []dense.ID[store.TKey]) {
 	let fcons = fnConstraintsOf(s, k, *t, f)
 	if fcons.Len() == 0 {
 		return
@@ -2973,6 +3003,7 @@ func checkCallConstraints(s mut store.Store, k Pkg, t mut Typer, x dense.ID[synt
 			let argTxt = typePrint(*s, k, *t, targs[i])
 			let suffix = if strings.HasSuffix(why, "(types.md, Generics 2)") { why } else { "\(why) (types.md, Generics 2)" }
 			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "\(argTxt) does not satisfy the constraint \(req.text) of \(fName)'s \(f.Params[i]): \(suffix)"})
+			markBadNode(k, t, callNode, uint8(2))
 			return
 		}
 	}
@@ -3104,36 +3135,44 @@ func instanceIterableBindings(s store.Store, k Pkg, t dense.ID[store.TKey]) (boo
 	(false, option.None, option.None)
 }
 
-func iterableBindings(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], xt dense.ID[store.TKey]) (option.Option[dense.ID[store.TKey]], option.Option[dense.ID[store.TKey]]) {
+func iterableParts(s mut store.Store, k Pkg, xt dense.ID[store.TKey]) (bool, option.Option[dense.ID[store.TKey]], option.Option[dense.ID[store.TKey]], dense.ID[store.TKey], int) {
 	if hasInvalidT(*s, xt, 0) {
-		return (option.None, option.None)
+		return (true, option.None, option.None, xt, 0)
 	}
 	let (hit, ik, iv) = instanceIterableBindings(*s, k, infer.Unmarked(*s, xt))
 	if hit {
-		return (ik, iv)
+		return (true, ik, iv, xt, 0)
 	}
 	let u = underType(s, k, k.facts, xt)
 	let kind = store.KindOfType(*s, u)
 	if kind == store.KSlice || kind == store.KArray {
-		return (some(store.TBasic(s, bInt)), some(lastOperand(*s, u)))
+		return (true, some(store.TBasic(s, bInt)), some(lastOperand(*s, u)), u, int(kind))
 	}
 	if kind == store.KMap {
 		let ops = store.OperandsOf(*s, u)
-		return (some(ops[0]), some(ops[1]))
+		return (true, some(ops[0]), some(ops[1]), u, int(kind))
 	}
 	if basicOrdOf(*s, u) == bString {
-		return (some(store.TBasic(s, bInt)), some(store.TBasic(s, bInt32)))
+		return (true, some(store.TBasic(s, bInt)), some(store.TBasic(s, bInt32)), u, int(kind))
 	}
 	let (uhit, uik, uiv) = instanceIterableBindings(*s, k, u)
 	if uhit {
-		return (uik, uiv)
+		return (true, uik, uiv, u, int(kind))
 	}
 	if anyGoForeign(*s, k, u, 0) {
-		return (option.None, option.None)
+		return (true, option.None, option.None, u, int(kind))
+	}
+	(false, option.None, option.None, u, int(kind))
+}
+
+func iterableBindings(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], xt dense.ID[store.TKey]) (option.Option[dense.ID[store.TKey]], option.Option[dense.ID[store.TKey]]) {
+	let (ok, pk, ek, u, kind) = iterableParts(s, k, xt)
+	if ok {
+		return (pk, ek)
 	}
 	let msg = if isIntOrd(basicOrdOf(*s, u)) {
 		"\(typePrint(*s, k, *t, xt)) is not iterable: count with for i in 0..n"
-	} else if kind == store.KPointer {
+	} else if kind == int(store.KPointer) {
 		"a for does not iterate through a pointer: write for x in *p"
 	} else {
 		"cannot loop over \(typePrint(*s, k, *t, xt)): a for takes a slice, a Map, a string, a Range or a Seq"
@@ -3445,13 +3484,25 @@ func checkTypeNodes(s mut store.Store, k Pkg, t mut Typer) {
 					let pnames = optBracketNames(p, fd.TypeParams)
 					let env = if pnames.Len() > 0 { types.NewEnv(*s, k.Parsed, p, pnames, k.Kinds, k.Ext, k.Foreign, k.Ifaces) } else { baseEnv }
 					let fi = FnAt(k, bind.PNodeOf(k.Ps, file, fd.Name))
-					let pcons = if fi >= 0 && fi < k.facts.fnCons.Len() { k.facts.fnCons[fi] } else { []paramCons{} }
+					let pcons = if fi >= 0 && fi < k.facts.fnCons.Len() {
+						k.facts.fnCons[fi]
+					} else if fd.TypeParams != dense.NoID[syntax.Node]() {
+						buildDeclCons(s, env, p, fd.TypeParams, k.Roles, k.Parsed, k.Ifaces, k.Ext, k.Foreign, k.Kinds)
+					} else {
+						[]paramCons{}
+					}
 					walkTypeAst(s, k, t, p, pnames, om, env, pcons, dn, false)
 				case syntax.LawDecl as ld:
 					let pnames = optBracketNames(p, ld.TypeParams)
 					let env = if pnames.Len() > 0 { types.NewEnv(*s, k.Parsed, p, pnames, k.Kinds, k.Ext, k.Foreign, k.Ifaces) } else { baseEnv }
 					let fi = FnAt(k, bind.PNodeOf(k.Ps, file, ld.Name))
-					let pcons = if fi >= 0 && fi < k.facts.fnCons.Len() { k.facts.fnCons[fi] } else { []paramCons{} }
+					let pcons = if fi >= 0 && fi < k.facts.fnCons.Len() {
+						k.facts.fnCons[fi]
+					} else if ld.TypeParams != dense.NoID[syntax.Node]() {
+						buildDeclCons(s, env, p, ld.TypeParams, k.Roles, k.Parsed, k.Ifaces, k.Ext, k.Foreign, k.Kinds)
+					} else {
+						[]paramCons{}
+					}
 					walkTypeAst(s, k, t, p, pnames, om, env, pcons, dn, false)
 				case _:
 					walkTypeAst(s, k, t, p, []string{}, om, baseEnv, []paramCons{}, dn, false)
@@ -3471,15 +3522,59 @@ func ownMapIn(s store.Store) bool {
 	}
 }
 
-func walkTypeAst(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pnames []string, ownMap bool, env types.Env, pcons []paramCons, root dense.ID[syntax.Node], initInType bool) {
+func mergeParamNames(base []string, extra []string) []string {
+	let mut merged = []string{}
+	for pn in base {
+		merged = merged.Append(pn)
+	}
+	for pn in extra {
+		merged = merged.Append(pn)
+	}
+	merged
+}
+
+func checkPropertyParams(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pnames []string, env types.Env, ps dense.ID[syntax.Node]) {
 	let tr = p.Tree
-	let mut stack = []astCheckItem{astCheckItem{node: root, inType: initInType}}
+	if syntax.KindOf(tr, ps) != syntax.KFieldList {
+		return
+	}
+	let list = syntax.FieldListOf(tr, ps).List
+	for i in 0..syntax.Len(list) {
+		let fn = syntax.Item(tr, list, i)
+		if syntax.KindOf(tr, fn) != syntax.KField {
+			continue
+		}
+		match dense.Unpack(syntax.FieldOf(tr, fn).Type) {
+		case option.Some{Value: ft}:
+			let pt = types.Resolve(s, env, ft)
+			if !hasInvalidT(*s, pt, 0) {
+				let mut seen = []dense.ID[store.TKey]{}
+				let why = PropertyParamWhy(s, k, pt, &seen)
+				if why != "" {
+					let ptStr = types.Text(*s, types.Names{Params: pnames, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}, pt)
+					t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: ft, Code: "S108", Message: "a property parameter is generated, and \(ptStr) cannot be: \(why)"})
+				}
+			}
+		case option.None:
+		}
+	}
+}
+
+func walkTypeAst(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pnames []string, ownMap bool, env types.Env, pcons []paramCons, root dense.ID[syntax.Node], initInType bool) {
+	let initMode = if initInType { astModeType } else { astModeExpr }
+	walkTypeAstMode(s, k, t, p, pnames, ownMap, env, pcons, root, initMode)
+}
+
+func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pnames []string, ownMap bool, env types.Env, pcons []paramCons, root dense.ID[syntax.Node], initMode uint8) {
+	let tr = p.Tree
+	let mut stack = []astCheckItem{astCheckItem{node: root, mode: initMode}}
+	let mut kids = []astCheckItem{}
 	for stack.Len() > 0 {
 		let cur = stack[stack.Len()-1]
 		stack = stack.Slice(0, stack.Len()-1)
 		let x = cur.node
-		let inType = cur.inType
-		let mut kids = []astCheckItem{}
+		let mode = cur.mode
+		kids = kids.Slice(0, 0)
 		let kd = syntax.KindOf(tr, x)
 		if kd == syntax.KMapType {
 			let mt = syntax.MapTypeOf(tr, x)
@@ -3493,11 +3588,11 @@ func walkTypeAst(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pnames 
 					}
 				}
 			}
-			kids = kids.Append(astCheckItem{node: mt.Key, inType: true})
-			kids = kids.Append(astCheckItem{node: mt.Value, inType: true})
+			kids = kids.Append(astCheckItem{node: mt.Key, mode: astModeType})
+			kids = kids.Append(astCheckItem{node: mt.Value, mode: astModeType})
 			match dense.Unpack(mt.Hashing) {
 			case option.Some{Value: h}:
-				kids = kids.Append(astCheckItem{node: h, inType: true})
+				kids = kids.Append(astCheckItem{node: h, mode: astModeType})
 			case option.None:
 			}
 			let kn = kids.Len()
@@ -3506,20 +3601,31 @@ func walkTypeAst(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pnames 
 			}
 			continue
 		}
-		if kd == syntax.KIndexExpr && inType {
+		if kd == syntax.KIndexExpr && mode == astModeType {
 			let ix = syntax.IndexExprOf(tr, x)
 			let (gcons, _) = genericTypeConstraints(s, k, k.facts, p, ix.X)
-			if gcons.Len() > 0 {
-				let mut resolved = []dense.ID[store.TKey]{}
+			let slotKinds = types.IndexSlotKinds(*s, env, ix.X)
+			let mut resolved = []dense.ID[store.TKey]{}
+			if gcons.Len() > 0 || slotKinds.Len() > 0 {
 				for j in 0..syntax.Len(ix.Indices) {
 					let idxNode = syntax.Item(tr, ix.Indices, j)
 					resolved = resolved.Append(types.Resolve(s, env, idxNode))
 				}
-				for j in 0..syntax.Len(ix.Indices) {
-					if j >= gcons.Len() {
-						continue
+			}
+			if syntax.KindOf(tr, ix.X) == syntax.KIdent {
+				let headNm = types.NameText(p, ix.X)
+				if headNm != "Self" && headNm != "wired" && !types.IsKnownTypeName(*s, env, ix.X) {
+					if headNm == "any" {
+						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: ix.X, Code: "S104", Message: "Ergo has no any; use a type parameter or a union (types.md, Basic types)"})
+					} else {
+						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: ix.X, Code: "S104", Message: "unknown type \(headNm)"})
 					}
-					let idxNode = syntax.Item(tr, ix.Indices, j)
+					markBadNode(k, t, x, uint8(1))
+				}
+			}
+			for j in 0..syntax.Len(ix.Indices) {
+				let idxNode = syntax.Item(tr, ix.Indices, j)
+				if j < gcons.Len() {
 					let mut req = gcons[j]
 					match dense.Unpack(req.role) {
 					case option.Some{Value: r}:
@@ -3545,218 +3651,439 @@ func walkTypeAst(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pnames 
 							t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: idxNode, Code: "S108", Message: "\(argTxt) does not satisfy \(req.text): \(why)"})
 						}
 					}
-					kids = kids.Append(astCheckItem{node: idxNode, inType: true})
 				}
-				let kn = kids.Len()
-				for i in 0..kn {
-					stack = stack.Append(kids[kn-1-i])
+				if j < slotKinds.Len() && j < resolved.Len() && !hasInvalidT(*s, resolved[j], 0) {
+					if slotKinds[j] == types.KindUses {
+						if !checkCapTypeElem(s, k, t, pnames, idxNode, resolved[j]) {
+							markBadNode(k, t, x, uint8(1))
+						}
+					}
 				}
-				continue
+				kids = kids.Append(astCheckItem{node: idxNode, mode: astModeType})
 			}
+			let kn = kids.Len()
+			for i in 0..kn {
+				stack = stack.Append(kids[kn-1-i])
+			}
+			continue
+		}
+		if kd == syntax.KIdent && mode == astModeType {
+			let nm = types.NameText(p, x)
+			if !types.IsKnownTypeName(*s, env, x) {
+				if nm == "any" {
+					t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S104", Message: "Ergo has no any; use a type parameter or a union (types.md, Basic types)"})
+					markBadNode(k, t, x, uint8(1))
+				} else if nm != "_" && nm != "Self" && nm != "error" && nm != "wire" && nm != "comparable" && nm != "ordered" && nm != "number" && nm != "lent" {
+					t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S104", Message: "unknown type \(nm)"})
+					markBadNode(k, t, x, uint8(1))
+				}
+			}
+			continue
+		}
+		if kd == syntax.KNeedsClause {
+			let nc = syntax.NeedsClauseOf(tr, x)
+			for i in 0..syntax.Len(nc.Names) {
+				let nn = syntax.Item(tr, nc.Names, i)
+				if !isWiredNode(p, nn) {
+					let rt = types.Resolve(s, env, nn)
+					if syntax.KindOf(tr, nn) == syntax.KIdent && isInvalidT(*s, rt) {
+						if !types.IsKnownTypeName(*s, env, nn) {
+							t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: nn, Code: "S104", Message: "unknown capability \(types.NameText(p, nn))"})
+							markBadNode(k, t, nn, uint8(1))
+						}
+					} else if !isInvalidT(*s, rt) {
+						checkCapTypeElem(s, k, t, pnames, nn, rt)
+					}
+				} else {
+					let ix = syntax.IndexExprOf(tr, unparenExpr(tr, nn))
+					if syntax.Len(ix.Indices) == 1 {
+						let argNode = syntax.Item(tr, ix.Indices, 0)
+						let wt = types.Resolve(s, env, argNode)
+						if !hasInvalidT(*s, wt, 0) {
+							let wr = WireReasonNamed(s, k, pnames, pcons, wt)
+							if wr != "" {
+								t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: argNode, Code: "S108", Message: "wired takes a wire type: \(wr)"})
+							}
+						}
+					}
+				}
+				kids = kids.Append(astCheckItem{node: nn, mode: astModeExpr})
+			}
+			let kn = kids.Len()
+			for i in 0..kn {
+				stack = stack.Append(kids[kn-1-i])
+			}
+			continue
+		}
+		if kd == syntax.KErrorRow {
+			let er = syntax.ErrorRowOf(tr, x)
+			for i in 0..syntax.Len(er.Types) {
+				let rn = syntax.Item(tr, er.Types, i)
+				if !isWiredNode(p, rn) {
+					let rt = types.Resolve(s, env, rn)
+					if syntax.KindOf(tr, rn) == syntax.KIdent && isInvalidT(*s, rt) {
+						if !types.IsKnownTypeName(*s, env, rn) {
+							t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: rn, Code: "S104", Message: "unknown error type \(types.NameText(p, rn))"})
+							markBadNode(k, t, rn, uint8(1))
+						}
+					} else if !isInvalidT(*s, rt) {
+						checkErrorTypeElem(s, k, t, pnames, rn, rt)
+					}
+				} else {
+					let ix = syntax.IndexExprOf(tr, unparenExpr(tr, rn))
+					if syntax.Len(ix.Indices) == 1 {
+						let argNode = syntax.Item(tr, ix.Indices, 0)
+						let wt = types.Resolve(s, env, argNode)
+						if !hasInvalidT(*s, wt, 0) {
+							let wr = WireReasonNamed(s, k, pnames, pcons, wt)
+							if wr != "" {
+								t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: argNode, Code: "S108", Message: "wired takes a wire type: \(wr)"})
+							}
+						}
+					}
+				}
+				kids = kids.Append(astCheckItem{node: rn, mode: astModeExpr})
+			}
+			let kn = kids.Len()
+			for i in 0..kn {
+				stack = stack.Append(kids[kn-1-i])
+			}
+			continue
 		}
 		match syntax.ViewOf(tr, x) {
 		case syntax.TypeDecl as td:
+			match dense.Unpack(td.TypeParams) {
+			case option.Some{Value: tp}:
+				kids = kids.Append(astCheckItem{node: tp, mode: astModeParamCons})
+			case option.None:
+			}
 			match dense.Unpack(td.Spec) {
 			case option.Some{Value: sp}:
-				kids = kids.Append(astCheckItem{node: sp, inType: true})
+				kids = kids.Append(astCheckItem{node: sp, mode: astModeType})
 			case option.None:
 			}
 		case syntax.FuncDecl as fd:
-			kids = kids.Append(astCheckItem{node: fd.Type, inType: true})
+			if fd.Extern == dense.NoID[syntax.Node]() {
+				match dense.Unpack(fd.TypeParams) {
+				case option.Some{Value: tp}:
+					kids = kids.Append(astCheckItem{node: tp, mode: astModeParamCons})
+				case option.None:
+				}
+				kids = kids.Append(astCheckItem{node: fd.Type, mode: astModeType})
+			}
 			match dense.Unpack(fd.Body) {
 			case option.Some{Value: bd}:
-				kids = kids.Append(astCheckItem{node: bd, inType: false})
+				kids = kids.Append(astCheckItem{node: bd, mode: astModeExpr})
 			case option.None:
 			}
 		case syntax.LawDecl as ld:
+			if x != root && ld.TypeParams != dense.NoID[syntax.Node]() {
+				let extra = optBracketNames(p, ld.TypeParams)
+				if extra.Len() > 0 {
+					let merged = mergeParamNames(pnames, extra)
+					let extEnv = types.NewEnv(*s, k.Parsed, p, merged, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
+					match dense.Unpack(ld.TypeParams) {
+					case option.Some{Value: tp}:
+						walkTypeAstMode(s, k, t, p, merged, ownMap, extEnv, pcons, tp, astModeParamCons)
+					case option.None:
+					}
+					match dense.Unpack(ld.Params) {
+					case option.Some{Value: ps}:
+						checkPropertyParams(s, k, t, p, merged, extEnv, ps)
+						walkTypeAstMode(s, k, t, p, merged, ownMap, extEnv, pcons, ps, astModeType)
+					case option.None:
+					}
+					match dense.Unpack(ld.Body) {
+					case option.Some{Value: bd}:
+						walkTypeAstMode(s, k, t, p, merged, ownMap, extEnv, pcons, bd, astModeExpr)
+					case option.None:
+					}
+					continue
+				}
+			}
+			match dense.Unpack(ld.TypeParams) {
+			case option.Some{Value: tp}:
+				kids = kids.Append(astCheckItem{node: tp, mode: astModeParamCons})
+			case option.None:
+			}
 			match dense.Unpack(ld.Params) {
 			case option.Some{Value: ps}:
-				kids = kids.Append(astCheckItem{node: ps, inType: true})
+				checkPropertyParams(s, k, t, p, pnames, env, ps)
+				kids = kids.Append(astCheckItem{node: ps, mode: astModeType})
 			case option.None:
 			}
 			match dense.Unpack(ld.Body) {
 			case option.Some{Value: bd}:
-				kids = kids.Append(astCheckItem{node: bd, inType: false})
+				kids = kids.Append(astCheckItem{node: bd, mode: astModeExpr})
 			case option.None:
 			}
 		case syntax.TestDecl as td:
 			match dense.Unpack(td.Params) {
 			case option.Some{Value: ps}:
-				kids = kids.Append(astCheckItem{node: ps, inType: true})
+				checkPropertyParams(s, k, t, p, pnames, env, ps)
+				kids = kids.Append(astCheckItem{node: ps, mode: astModeType})
 			case option.None:
 			}
 			match dense.Unpack(td.Body) {
 			case option.Some{Value: bd}:
-				kids = kids.Append(astCheckItem{node: bd, inType: false})
+				kids = kids.Append(astCheckItem{node: bd, mode: astModeExpr})
+			case option.None:
+			}
+		case syntax.ContextDecl as cd:
+			match dense.Unpack(cd.Fails) {
+			case option.Some{Value: f}:
+				kids = kids.Append(astCheckItem{node: f, mode: astModeExpr})
+			case option.None:
+			}
+			match dense.Unpack(cd.Needs) {
+			case option.Some{Value: n}:
+				kids = kids.Append(astCheckItem{node: n, mode: astModeExpr})
+			case option.None:
+			}
+			kids = kids.Append(astCheckItem{node: cd.Body, mode: astModeExpr})
+		case syntax.ContextBody as cb:
+			for i in 0..syntax.Len(cb.Entries) {
+				kids = kids.Append(astCheckItem{node: syntax.Item(tr, cb.Entries, i), mode: astModeExpr})
+			}
+		case syntax.ContextLit as cl:
+			match dense.Unpack(cl.Fails) {
+			case option.Some{Value: f}:
+				kids = kids.Append(astCheckItem{node: f, mode: astModeExpr})
+			case option.None:
+			}
+			match dense.Unpack(cl.Needs) {
+			case option.Some{Value: n}:
+				kids = kids.Append(astCheckItem{node: n, mode: astModeExpr})
+			case option.None:
+			}
+			kids = kids.Append(astCheckItem{node: cl.Body, mode: astModeExpr})
+		case syntax.ContextEntry as ce:
+			match dense.Unpack(ce.Value) {
+			case option.Some{Value: v}:
+				let mut keys = []dense.ID[syntax.Node]{ce.Key}
+				for i in 0..syntax.Len(ce.Keys) {
+					keys = keys.Append(syntax.Item(tr, ce.Keys, i))
+				}
+				for kn in keys {
+					if !isWiredNode(p, kn) {
+						let rt = types.Resolve(s, env, kn)
+						if syntax.KindOf(tr, kn) == syntax.KIdent && isInvalidT(*s, rt) {
+							if !types.IsKnownTypeName(*s, env, kn) {
+								t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: kn, Code: "S104", Message: "unknown capability \(types.NameText(p, kn))"})
+								markBadNode(k, t, kn, uint8(1))
+							}
+						} else if !isInvalidT(*s, rt) {
+							checkCapTypeElem(s, k, t, pnames, kn, rt)
+						}
+					}
+				}
+				kids = kids.Append(astCheckItem{node: v, mode: astModeExpr})
 			case option.None:
 			}
 		case syntax.VarDecl as vd:
-			kids = kids.Append(astCheckItem{node: vd.Spec, inType: false})
+			kids = kids.Append(astCheckItem{node: vd.Spec, mode: astModeExpr})
 		case syntax.VarSpec as vs:
 			match dense.Unpack(vs.Type) {
 			case option.Some{Value: ty}:
-				kids = kids.Append(astCheckItem{node: ty, inType: true})
+				kids = kids.Append(astCheckItem{node: ty, mode: astModeType})
 			case option.None:
 			}
 			match dense.Unpack(vs.Value) {
 			case option.Some{Value: v}:
-				kids = kids.Append(astCheckItem{node: v, inType: false})
+				kids = kids.Append(astCheckItem{node: v, mode: astModeExpr})
 			case option.None:
 			}
 		case syntax.DeclStmt as ds:
-			kids = kids.Append(astCheckItem{node: ds.Decl, inType: false})
+			kids = kids.Append(astCheckItem{node: ds.Decl, mode: astModeExpr})
 		case syntax.BlockStmt as bs:
 			for i in 0..syntax.Len(bs.List) {
-				kids = kids.Append(astCheckItem{node: syntax.Item(tr, bs.List, i), inType: false})
+				kids = kids.Append(astCheckItem{node: syntax.Item(tr, bs.List, i), mode: astModeExpr})
 			}
 		case syntax.IfStmt as is:
-			kids = kids.Append(astCheckItem{node: is.Cond, inType: false})
-			kids = kids.Append(astCheckItem{node: is.Body, inType: false})
+			kids = kids.Append(astCheckItem{node: is.Cond, mode: astModeExpr})
+			kids = kids.Append(astCheckItem{node: is.Body, mode: astModeExpr})
 			match dense.Unpack(is.Else) {
 			case option.Some{Value: e}:
-				kids = kids.Append(astCheckItem{node: e, inType: false})
+				kids = kids.Append(astCheckItem{node: e, mode: astModeExpr})
 			case option.None:
 			}
 		case syntax.ForStmt as fs:
 			match dense.Unpack(fs.Cond) {
 			case option.Some{Value: c}:
-				kids = kids.Append(astCheckItem{node: c, inType: false})
+				kids = kids.Append(astCheckItem{node: c, mode: astModeExpr})
 			case option.None:
 			}
-			kids = kids.Append(astCheckItem{node: fs.Body, inType: false})
+			kids = kids.Append(astCheckItem{node: fs.Body, mode: astModeExpr})
 		case syntax.RangeStmt as rs:
-			kids = kids.Append(astCheckItem{node: rs.X, inType: false})
-			kids = kids.Append(astCheckItem{node: rs.Body, inType: false})
+			kids = kids.Append(astCheckItem{node: rs.X, mode: astModeExpr})
+			kids = kids.Append(astCheckItem{node: rs.Body, mode: astModeExpr})
 		case syntax.SwitchStmt as ss:
-			kids = kids.Append(astCheckItem{node: ss.Tag, inType: false})
+			kids = kids.Append(astCheckItem{node: ss.Tag, mode: astModeExpr})
 			for i in 0..syntax.Len(ss.Clauses) {
 				let cc = syntax.CaseClauseOf(tr, syntax.Item(tr, ss.Clauses, i))
 				for j in 0..syntax.Len(cc.List) {
-					kids = kids.Append(astCheckItem{node: syntax.Item(tr, cc.List, j), inType: false})
+					kids = kids.Append(astCheckItem{node: syntax.Item(tr, cc.List, j), mode: astModeExpr})
 				}
 				for j in 0..syntax.Len(cc.Body) {
-					kids = kids.Append(astCheckItem{node: syntax.Item(tr, cc.Body, j), inType: false})
+					kids = kids.Append(astCheckItem{node: syntax.Item(tr, cc.Body, j), mode: astModeExpr})
 				}
 			}
 		case syntax.TypeSwitchStmt as ts:
-			kids = kids.Append(astCheckItem{node: ts.Subject, inType: false})
+			kids = kids.Append(astCheckItem{node: ts.Subject, mode: astModeExpr})
 			for i in 0..syntax.Len(ts.Clauses) {
 				let cc = syntax.CaseClauseOf(tr, syntax.Item(tr, ts.Clauses, i))
 				for j in 0..syntax.Len(cc.List) {
-					kids = kids.Append(astCheckItem{node: syntax.Item(tr, cc.List, j), inType: true})
+					kids = kids.Append(astCheckItem{node: syntax.Item(tr, cc.List, j), mode: astModeExpr})
 				}
 				for j in 0..syntax.Len(cc.Body) {
-					kids = kids.Append(astCheckItem{node: syntax.Item(tr, cc.Body, j), inType: false})
+					kids = kids.Append(astCheckItem{node: syntax.Item(tr, cc.Body, j), mode: astModeExpr})
 				}
 			}
 		case syntax.AsPattern as ap:
-			kids = kids.Append(astCheckItem{node: ap.X, inType: inType})
+			kids = kids.Append(astCheckItem{node: ap.X, mode: mode})
 		case syntax.OrPattern as op:
 			for i in 0..syntax.Len(op.Alts) {
-				kids = kids.Append(astCheckItem{node: syntax.Item(tr, op.Alts, i), inType: inType})
+				kids = kids.Append(astCheckItem{node: syntax.Item(tr, op.Alts, i), mode: mode})
 			}
 		case syntax.ExprStmt as es:
-			kids = kids.Append(astCheckItem{node: es.X, inType: false})
+			kids = kids.Append(astCheckItem{node: es.X, mode: astModeExpr})
 		case syntax.AssignStmt as asg:
-			kids = kids.Append(astCheckItem{node: asg.Lhs, inType: false})
-			kids = kids.Append(astCheckItem{node: asg.Rhs, inType: false})
+			kids = kids.Append(astCheckItem{node: asg.Lhs, mode: astModeExpr})
+			kids = kids.Append(astCheckItem{node: asg.Rhs, mode: astModeExpr})
 		case syntax.ReturnStmt as ret:
 			match dense.Unpack(ret.Result) {
 			case option.Some{Value: r}:
-				kids = kids.Append(astCheckItem{node: r, inType: false})
+				kids = kids.Append(astCheckItem{node: r, mode: astModeExpr})
 			case option.None:
 			}
 		case syntax.StructType as st:
-			kids = kids.Append(astCheckItem{node: st.Fields, inType: true})
+			kids = kids.Append(astCheckItem{node: st.Fields, mode: astModeType})
 		case syntax.FieldList as fl:
 			for i in 0..syntax.Len(fl.List) {
-				kids = kids.Append(astCheckItem{node: syntax.Item(tr, fl.List, i), inType: inType})
+				kids = kids.Append(astCheckItem{node: syntax.Item(tr, fl.List, i), mode: mode})
 			}
 		case syntax.Field as fd:
 			match dense.Unpack(fd.Type) {
 			case option.Some{Value: ft}:
-				kids = kids.Append(astCheckItem{node: ft, inType: true})
+				if mode == astModeParamCons {
+					if syntax.KindOf(tr, ft) == syntax.KIdent {
+						let cn = types.NameText(p, ft)
+						if cn == "error" {
+							t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: ft, Code: "S104", Message: "error is not a constraint; write [E]: a parameter in an error row is an error row (types.md, Generics 1)"})
+						} else if cn == "any" && !inScope(*s, "any") && !types.IsKnownTypeName(*s, env, ft) {
+							t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: ft, Code: "S104", Message: "Ergo has no any; a parameter without a constraint is written bare, [T], and any only ends such a group before a constrained one, [E any, K comparable] (types.md, Generics 2)"})
+						}
+					} else {
+						kids = kids.Append(astCheckItem{node: ft, mode: astModeType})
+					}
+				} else {
+					kids = kids.Append(astCheckItem{node: ft, mode: astModeType})
+				}
 			case option.None:
 			}
 		case syntax.FuncType as ft:
-			kids = kids.Append(astCheckItem{node: ft.Params, inType: true})
+			if ft.TypeParams != dense.NoID[syntax.Node]() {
+				let extra = optBracketNames(p, ft.TypeParams)
+				if extra.Len() > 0 {
+					let merged = mergeParamNames(pnames, extra)
+					let extEnv = types.NewEnv(*s, k.Parsed, p, merged, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
+					match dense.Unpack(ft.TypeParams) {
+					case option.Some{Value: tp}:
+						walkTypeAstMode(s, k, t, p, merged, ownMap, extEnv, pcons, tp, astModeParamCons)
+					case option.None:
+					}
+					walkTypeAstMode(s, k, t, p, merged, ownMap, extEnv, pcons, ft.Params, astModeType)
+					match dense.Unpack(ft.Results) {
+					case option.Some{Value: r}:
+						walkTypeAstMode(s, k, t, p, merged, ownMap, extEnv, pcons, r, astModeType)
+					case option.None:
+					}
+					match dense.Unpack(ft.Needs) {
+					case option.Some{Value: n}:
+						walkTypeAstMode(s, k, t, p, merged, ownMap, extEnv, pcons, n, astModeType)
+					case option.None:
+					}
+					continue
+				}
+			}
+			kids = kids.Append(astCheckItem{node: ft.Params, mode: astModeType})
 			match dense.Unpack(ft.Results) {
 			case option.Some{Value: r}:
-				kids = kids.Append(astCheckItem{node: r, inType: true})
+				kids = kids.Append(astCheckItem{node: r, mode: astModeType})
 			case option.None:
 			}
 			match dense.Unpack(ft.Needs) {
 			case option.Some{Value: n}:
-				kids = kids.Append(astCheckItem{node: n, inType: true})
+				kids = kids.Append(astCheckItem{node: n, mode: astModeType})
 			case option.None:
 			}
 		case syntax.FuncLit as flt:
-			kids = kids.Append(astCheckItem{node: flt.Type, inType: true})
-			kids = kids.Append(astCheckItem{node: flt.Body, inType: false})
+			kids = kids.Append(astCheckItem{node: flt.Type, mode: astModeType})
+			kids = kids.Append(astCheckItem{node: flt.Body, mode: astModeExpr})
 		case syntax.InterfaceType as it:
 			for i in 0..syntax.Len(it.Members) {
-				kids = kids.Append(astCheckItem{node: syntax.Item(tr, it.Members, i), inType: true})
+				kids = kids.Append(astCheckItem{node: syntax.Item(tr, it.Members, i), mode: astModeType})
 			}
 		case syntax.ArrayType as at:
-			kids = kids.Append(astCheckItem{node: at.Elt, inType: true})
+			kids = kids.Append(astCheckItem{node: at.Elt, mode: astModeType})
 		case syntax.StarExpr as se:
-			kids = kids.Append(astCheckItem{node: se.X, inType: inType})
+			kids = kids.Append(astCheckItem{node: se.X, mode: mode})
 		case syntax.ParenExpr as pe:
-			kids = kids.Append(astCheckItem{node: pe.X, inType: inType})
+			kids = kids.Append(astCheckItem{node: pe.X, mode: mode})
 		case syntax.CompositeLit as cl:
 			match dense.Unpack(cl.Type) {
 			case option.Some{Value: ct}:
-				kids = kids.Append(astCheckItem{node: ct, inType: true})
+				kids = kids.Append(astCheckItem{node: ct, mode: astModeType})
 			case option.None:
 			}
 			for i in 0..syntax.Len(cl.Elts) {
-				kids = kids.Append(astCheckItem{node: syntax.Item(tr, cl.Elts, i), inType: false})
+				kids = kids.Append(astCheckItem{node: syntax.Item(tr, cl.Elts, i), mode: astModeExpr})
 			}
 		case syntax.KeyValueExpr as kv:
-			kids = kids.Append(astCheckItem{node: kv.Key, inType: false})
-			kids = kids.Append(astCheckItem{node: kv.Value, inType: false})
+			kids = kids.Append(astCheckItem{node: kv.Key, mode: astModeExpr})
+			kids = kids.Append(astCheckItem{node: kv.Value, mode: astModeExpr})
 		case syntax.CallExpr as ce:
-			kids = kids.Append(astCheckItem{node: ce.Fun, inType: false})
+			kids = kids.Append(astCheckItem{node: ce.Fun, mode: astModeExpr})
 			for i in 0..syntax.Len(ce.Args) {
-				kids = kids.Append(astCheckItem{node: syntax.Item(tr, ce.Args, i), inType: false})
+				kids = kids.Append(astCheckItem{node: syntax.Item(tr, ce.Args, i), mode: astModeExpr})
 			}
 			match dense.Unpack(ce.Trailing) {
 			case option.Some{Value: trl}:
-				kids = kids.Append(astCheckItem{node: trl, inType: false})
+				kids = kids.Append(astCheckItem{node: trl, mode: astModeExpr})
 			case option.None:
 			}
 		case syntax.TupleExpr as te:
 			for i in 0..syntax.Len(te.Elts) {
-				kids = kids.Append(astCheckItem{node: syntax.Item(tr, te.Elts, i), inType: inType})
+				kids = kids.Append(astCheckItem{node: syntax.Item(tr, te.Elts, i), mode: mode})
 			}
 		case syntax.TryExpr as tx:
-			kids = kids.Append(astCheckItem{node: tx.X, inType: false})
+			kids = kids.Append(astCheckItem{node: tx.X, mode: astModeExpr})
 		case syntax.CatchExpr as cx:
-			kids = kids.Append(astCheckItem{node: cx.X, inType: false})
+			kids = kids.Append(astCheckItem{node: cx.X, mode: astModeExpr})
 			for i in 0..syntax.Len(cx.Arms) {
-				kids = kids.Append(astCheckItem{node: syntax.Item(tr, cx.Arms, i), inType: false})
+				kids = kids.Append(astCheckItem{node: syntax.Item(tr, cx.Arms, i), mode: astModeExpr})
 			}
 		case syntax.CatchArm as ca:
 			for i in 0..syntax.Len(ca.Types) {
-				kids = kids.Append(astCheckItem{node: syntax.Item(tr, ca.Types, i), inType: true})
+				kids = kids.Append(astCheckItem{node: syntax.Item(tr, ca.Types, i), mode: astModeExpr})
 			}
 			for i in 0..syntax.Len(ca.Body) {
-				kids = kids.Append(astCheckItem{node: syntax.Item(tr, ca.Body, i), inType: false})
+				kids = kids.Append(astCheckItem{node: syntax.Item(tr, ca.Body, i), mode: astModeExpr})
 			}
 		case syntax.AssertStmt as asrt:
-			kids = kids.Append(astCheckItem{node: asrt.X, inType: false})
+			kids = kids.Append(astCheckItem{node: asrt.X, mode: astModeExpr})
 		case syntax.BinaryExpr as be:
-			kids = kids.Append(astCheckItem{node: be.X, inType: false})
-			kids = kids.Append(astCheckItem{node: be.Y, inType: false})
+			kids = kids.Append(astCheckItem{node: be.X, mode: astModeExpr})
+			kids = kids.Append(astCheckItem{node: be.Y, mode: astModeExpr})
 		case syntax.UnaryExpr as ue:
-			kids = kids.Append(astCheckItem{node: ue.X, inType: false})
+			kids = kids.Append(astCheckItem{node: ue.X, mode: astModeExpr})
 		case syntax.IndexExpr as ie:
-			kids = kids.Append(astCheckItem{node: ie.X, inType: false})
+			kids = kids.Append(astCheckItem{node: ie.X, mode: astModeExpr})
 			for i in 0..syntax.Len(ie.Indices) {
-				kids = kids.Append(astCheckItem{node: syntax.Item(tr, ie.Indices, i), inType: false})
+				kids = kids.Append(astCheckItem{node: syntax.Item(tr, ie.Indices, i), mode: astModeExpr})
 			}
 		case syntax.VariantSpec as vs:
-			kids = kids.Append(astCheckItem{node: vs.Fields, inType: true})
+			kids = kids.Append(astCheckItem{node: vs.Fields, mode: astModeType})
 		case _:
 		}
 		let kn = kids.Len()
@@ -3764,6 +4091,192 @@ func walkTypeAst(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pnames 
 			stack = stack.Append(kids[kn-1-i])
 		}
 	}
+}
+
+func isWiredNode(p syntax.Parsed, x dense.ID[syntax.Node]) bool {
+	let ux = unparenExpr(p.Tree, x)
+	if syntax.KindOf(p.Tree, ux) != syntax.KIndexExpr {
+		return false
+	}
+	let ix = syntax.IndexExprOf(p.Tree, ux)
+	syntax.KindOf(p.Tree, ix.X) == syntax.KIdent && types.NameText(p, ix.X) == "wired"
+}
+
+func isPreludeCapName(name string) bool {
+	match name {
+	case "Ambient", "TestAmbient", "TestLoopback", "Closer", "Console", "Random", "Reader", "Scheduler", "LiveScheduler", "Timeout", "Writer":
+		true
+	case _:
+		false
+	}
+}
+
+func isCapabilityType(s mut store.Store, k Pkg, rt dense.ID[store.TKey]) bool {
+	let kind = store.KindOfType(*s, rt)
+	if kind == store.KParam || kind == store.KRow {
+		return true
+	}
+	if kind == store.KBasic || kind == store.KSlice || kind == store.KArray || kind == store.KMap || kind == store.KTuple || kind == store.KSig || kind == store.KPointer {
+		return false
+	}
+	if kind == store.KNamed {
+		match store.Lookup(*s, store.TypeNameText(*s, store.ArgOf(*s, rt))) {
+		case option.Some{Value: d}:
+			let di = dense.Index(d)
+			if di >= 0 && di < k.facts.decls.Len() {
+				return k.facts.decls[di].isOp
+			}
+		case option.None:
+		}
+		return true
+	}
+	if kind == store.KInstance {
+		let o = store.OriginOfType(*s, rt)
+		if int(o.Import) == 0 {
+			let di = int(o.Decl)
+			if di >= 0 && di < k.facts.decls.Len() {
+				return k.facts.decls[di].isOp
+			}
+			return true
+		}
+		if int(o.Import) > 0 && int(o.Import) <= k.Ifaces.Len() {
+			let idx = int(o.Import) - 1
+			let declName = k.Ifaces[idx].Decls[int(o.Decl)].Name
+			if k.Ifaces[idx].Path == "testing" && declName == "Script" {
+				return true
+			}
+			for i in 0..k.Ifaces[idx].Roles.Len() {
+				if k.Ifaces[idx].Roles[i].Name == declName {
+					return true
+				}
+			}
+			return k.Ifaces[idx].Decls[int(o.Decl)].Alias
+		}
+		if int(o.Import) == store.ForeignBit && int(o.Decl) < k.Foreign.Len() {
+			let fi = int(o.Decl)
+			if k.Foreign[fi].Path == "testing" && k.Foreign[fi].Name == "Script" {
+				return true
+			}
+			if k.Foreign[fi].Path == "prelude" {
+				return isPreludeCapName(k.Foreign[fi].Name)
+			}
+		}
+		return true
+	}
+	if kind == store.KForeign {
+		let fi = store.ArgOf(*s, rt)
+		if fi >= 0 && fi < k.Foreign.Len() {
+			let f = k.Foreign[fi]
+			if f.Qual == "go" && f.Name == "Foreign" {
+				return true
+			}
+			if f.Path == "prelude" || f.Path == "-" {
+				return isPreludeCapName(f.Name)
+			}
+			if f.Path == "testing" && (f.Name == "TestAmbient" || f.Name == "TestLoopback") {
+				return true
+			}
+			for i in 0..k.Ifaces.Len() {
+				if k.Ifaces[i].Path == f.Path {
+					for rj in 0..k.Ifaces[i].Roles.Len() {
+						if k.Ifaces[i].Roles[rj].Name == f.Name {
+							return true
+						}
+					}
+					return false
+				}
+			}
+			return f.Qual != "go"
+		}
+	}
+	true
+}
+
+func checkCapTypeElem(s mut store.Store, k Pkg, t mut Typer, pnames []string, at dense.ID[syntax.Node], rt dense.ID[store.TKey]) bool {
+	if isCapabilityType(s, k, rt) {
+		return true
+	}
+	let txt = types.Text(*s, types.Names{Params: pnames, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}, rt)
+	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: at, Code: "S104", Message: "\(txt) is not a capability: a capability is a named interface with methods (rows.md, Capability rows 3)"})
+	markBadNode(k, t, at, uint8(1))
+	false
+}
+
+func isErrorTypeElem(s mut store.Store, k Pkg, rt dense.ID[store.TKey]) bool {
+	let kind = store.KindOfType(*s, rt)
+	if kind == store.KParam || kind == store.KRow {
+		return true
+	}
+	if kind == store.KBasic || kind == store.KSlice || kind == store.KArray || kind == store.KMap || kind == store.KTuple || kind == store.KSig || kind == store.KPointer {
+		return false
+	}
+	if kind == store.KNamed {
+		match store.Lookup(*s, store.TypeNameText(*s, store.ArgOf(*s, rt))) {
+		case option.Some{Value: d}:
+			let di = dense.Index(d)
+			if di >= 0 && di < k.facts.decls.Len() {
+				let df = k.facts.decls[di]
+				return df.isStruct || df.isUnion
+			}
+		case option.None:
+		}
+		return true
+	}
+	if kind == store.KInstance {
+		let o = store.OriginOfType(*s, rt)
+		if int(o.Import) == 0 {
+			let di = int(o.Decl)
+			if di >= 0 && di < k.facts.decls.Len() {
+				let df = k.facts.decls[di]
+				return df.isStruct || df.isUnion
+			}
+			return true
+		}
+		if int(o.Import) > 0 && int(o.Import) <= k.Ifaces.Len() {
+			let idx = int(o.Import) - 1
+			let declName = k.Ifaces[idx].Decls[int(o.Decl)].Name
+			for rj in 0..k.Ifaces[idx].Roles.Len() {
+				if k.Ifaces[idx].Roles[rj].Name == declName {
+					return false
+				}
+			}
+			return true
+		}
+		return true
+	}
+	if kind == store.KForeign {
+		let fi = store.ArgOf(*s, rt)
+		if fi >= 0 && fi < k.Foreign.Len() {
+			let f = k.Foreign[fi]
+			if f.Path == "prelude" && f.Name == "Never" {
+				return true
+			}
+			for i in 0..k.Ifaces.Len() {
+				if k.Ifaces[i].Path == f.Path {
+					for rj in 0..k.Ifaces[i].Roles.Len() {
+						if k.Ifaces[i].Roles[rj].Name == f.Name {
+							return false
+						}
+					}
+					return true
+				}
+			}
+			if f.Path == "prelude" || f.Path == "-" {
+				return !isPreludeCapName(f.Name)
+			}
+		}
+	}
+	true
+}
+
+func checkErrorTypeElem(s mut store.Store, k Pkg, t mut Typer, pnames []string, at dense.ID[syntax.Node], rt dense.ID[store.TKey]) bool {
+	if isErrorTypeElem(s, k, rt) {
+		return true
+	}
+	let txt = types.Text(*s, types.Names{Params: pnames, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}, rt)
+	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: at, Code: "S104", Message: "\(txt) is not an error type: an error type is a named struct type, or a union of error types that names a row (types.md, Error types 1)"})
+	markBadNode(k, t, at, uint8(1))
+	false
 }
 
 func canonicalDeclId(path string, name string) (string, string) {
@@ -3799,6 +4312,105 @@ func typeDeclIdentity(s store.Store, k Pkg, t dense.ID[store.TKey]) option.Optio
 	case option.None:
 	}
 	option.None
+}
+
+func isNeverType(s store.Store, k Pkg, t dense.ID[store.TKey]) bool {
+	match typeDeclIdentity(s, k, t) {
+	case option.Some{Value: id}:
+		id.Path == "core" && id.Name == "Never"
+	case option.None:
+		false
+	}
+}
+
+func unwrapAlias(s mut store.Store, k Pkg, t dense.ID[store.TKey]) dense.ID[store.TKey] {
+	let mut cur = infer.Unmarked(*s, t)
+	for _ in 0..25 {
+		if !isAliasType(*s, k, cur) {
+			return cur
+		}
+		let kind = store.KindOfType(*s, cur)
+		if kind == store.KForeign {
+			let f = foreignIdxOf(*s, cur)
+			if f >= 0 && f < k.Foreign.Len() {
+				let entry = k.Foreign[f]
+				let di = depIdxForPath(k, entry.Path)
+				if di >= 0 {
+					let d = k.Deps[di]
+					match store.Lookup(d.S, entry.Name) {
+					case option.Some{Value: dd}:
+						let ddi = dense.Index(dd)
+						if ddi >= 0 && ddi < d.K.facts.decls.Len() {
+							match dense.Unpack(d.K.facts.decls[ddi].underT) {
+							case option.Some{Value: dut}:
+								match types.Port(s, k.Ifaces, k.Foreign, d.S, d.Path, func(r store.XRef) option.Option[types.DeclIdentity] { types.DepIdentity(d.K.Ifaces, r) }, d.K.Foreign, dut) {
+								case option.Some{Value: ported}:
+									if !isInvalidT(*s, ported) && ported != cur {
+										cur = infer.Unmarked(*s, ported)
+										continue
+									}
+								case option.None:
+								}
+							case option.None:
+							}
+						}
+					case option.None:
+					}
+				}
+			}
+			return cur
+		}
+		let mut advanced = false
+		match lookupTypeDeclRef(*s, k, cur) {
+		case option.Some{Value: ref}:
+			if ref.Import == uint32(0) {
+				let di = int(ref.Decl)
+				if di >= 0 && di < k.facts.decls.Len() {
+					match dense.Unpack(k.facts.decls[di].underT) {
+					case option.Some{Value: ut}:
+						let next = if kind == store.KInstance { store.TSubst(s, ut, store.OperandsOf(*s, cur)) } else { ut }
+						if !isInvalidT(*s, next) && next != cur {
+							cur = infer.Unmarked(*s, next)
+							advanced = true
+						}
+					case option.None:
+					}
+				}
+			} else if int(ref.Import) <= k.Ifaces.Len() {
+				let imp = int(ref.Import)
+				let dec = k.Ifaces[imp-1].Decls[int(ref.Decl)]
+				let di = depIdxForPath(k, k.Ifaces[imp-1].Path)
+				if di >= 0 {
+					let d = k.Deps[di]
+					match store.Lookup(d.S, dec.Name) {
+					case option.Some{Value: dd}:
+						let ddi = dense.Index(dd)
+						if ddi >= 0 && ddi < d.K.facts.decls.Len() {
+							match dense.Unpack(d.K.facts.decls[ddi].underT) {
+							case option.Some{Value: dut}:
+								match types.Port(s, k.Ifaces, k.Foreign, d.S, d.Path, func(r store.XRef) option.Option[types.DeclIdentity] { types.DepIdentity(d.K.Ifaces, r) }, d.K.Foreign, dut) {
+								case option.Some{Value: ported}:
+									let next = if kind == store.KInstance { store.TSubst(s, ported, store.OperandsOf(*s, cur)) } else { ported }
+									if !isInvalidT(*s, next) && next != cur {
+										cur = infer.Unmarked(*s, next)
+										advanced = true
+									}
+								case option.None:
+								}
+							case option.None:
+							}
+						}
+					case option.None:
+					}
+				}
+			}
+		case option.None:
+		}
+		if !advanced {
+			return cur
+		}
+	}
+	cur
 }
 
 func isAliasType(s store.Store, k Pkg, t dense.ID[store.TKey]) bool {

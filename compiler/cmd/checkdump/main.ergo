@@ -29,6 +29,7 @@ import compiler/check/providing
 import compiler/check/rows
 import compiler/check/types
 import compiler/syntax
+import dense
 import fs
 import io
 import json
@@ -36,6 +37,91 @@ import option
 import os
 import slices
 import strings
+
+func parseNameOf(name string) string {
+	if name.Len() > 0 && name[0] >= 65 && name[0] <= 90 {
+		return "Parse" + name
+	}
+	if name.Len() == 0 {
+		return "parse"
+	}
+	"parse" + strings.ToUpper(name[0:1]) + name[1:name.Len()]
+}
+
+func numTupleOf(n facts.Num) (int, bool, uint64) {
+	match n {
+	case facts.Below:
+		(-1, false, uint64(0))
+	case facts.Above:
+		(1, false, uint64(0))
+	case facts.At as a:
+		(0, a.Neg, a.Mag)
+	}
+}
+
+func spansContainZero(spans []facts.Span) bool {
+	let z = facts.NumOf(0)
+	for sp in spans {
+		if facts.Compare(sp.Lo, z) <= 0 && facts.Compare(sp.Hi, z) >= 0 {
+			return true
+		}
+	}
+	false
+}
+
+func refinedTypesOf(refs []facts.Refined, parsed []syntax.Parsed) []diag.RefinedType {
+	let mut out = []diag.RefinedType{}
+	for r in refs {
+		let ref = match r.R {
+		case option.Some{Value: v}:
+			v
+		case option.None:
+			continue
+		}
+		let p = parsed[r.File]
+		let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
+		let name = types.NameText(p, r.Name)
+		let mut baseText = ""
+		let mut whereText = ""
+		for i in 0..syntax.Len(decls) {
+			let d = syntax.Item(p.Tree, decls, i)
+			if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, d)
+			if td.Name == r.Name {
+				let src = syntax.SourceOf(p)
+				match dense.Unpack(td.Spec) {
+				case option.Some{Value: sp}:
+					baseText = src[syntax.NodePos(p, sp):syntax.NodeEnd(p, sp)]
+				case option.None:
+				}
+				match dense.Unpack(td.Where) {
+				case option.Some{Value: wh}:
+					whereText = src[syntax.NodePos(p, wh):syntax.NodeEnd(p, wh)]
+				case option.None:
+				}
+				break
+			}
+		}
+		let mut spans = []diag.RefinedSpan{}
+		for sp in ref.Spans {
+			let (lk, ln, lm) = numTupleOf(sp.Lo)
+			let (hk, hn, hm) = numTupleOf(sp.Hi)
+			spans = spans.Append(diag.RefinedSpan{LoKind: lk, LoNeg: ln, LoMag: lm, HiKind: hk, HiNeg: hn, HiMag: hm})
+		}
+		out = out.Append(diag.RefinedType{
+			Name:      name,
+			ParseName: parseNameOf(name),
+			BaseText:  baseText,
+			WhereText: whereText,
+			IsLen:     ref.Len,
+			ZeroOk:    spansContainZero(ref.Spans),
+			Spans:     spans,
+		})
+	}
+	out
+}
 
 func base(path string) string {
 	let i = strings.LastIndex(path, "/")
@@ -98,10 +184,7 @@ func missingOf(ims []string, known Map[string, bool]) []string {
 
 func dumpOne(i int, srcs []string, miss []string, d load.Typed, deps Map[string, Map[string, bool]]) string {
 	let held = diag.Held(d.S, d.K, d.T, deps)
-	let mut ds = diag.UnusedWithImports(d.K.Files, d.S, d.K.U, d.K.Ps, miss, providing.Quiet(d.S, d.K, held), d.T.UsedImports)
-	for g in diag.Flow(d.S, d.K, d.T, srcs) {
-		ds = ds.Append(g)
-	}
+	let mut ds = diag.UnknownImports(d.K.Files, miss)
 	for g in diag.OwnMarks(d.S, d.K, d.T) {
 		ds = ds.Append(g)
 	}
@@ -111,6 +194,45 @@ func dumpOne(i int, srcs []string, miss []string, d load.Typed, deps Map[string,
 	for g in diag.AsWritten(d.K.Parsed) {
 		ds = ds.Append(g)
 	}
+	for g in diag.Entry(d.K.Parsed) {
+		ds = ds.Append(g)
+	}
+	for g in diag.PackageLets(d.K.Parsed) {
+		ds = ds.Append(g)
+	}
+	for g in diag.StrayAsserts(d.K.Files, d.K.Ps) {
+		ds = ds.Append(g)
+	}
+	for g in diag.TestNames(d.K.Parsed) {
+		ds = ds.Append(g)
+	}
+	for g in diag.Members(d.K.Parsed) {
+		ds = ds.Append(g)
+	}
+	for g in diag.RecursiveRecords(d.K.Parsed) {
+		ds = ds.Append(g)
+	}
+	for g in diag.ErrorMethods(d.K.Parsed) {
+		ds = ds.Append(g)
+	}
+	for g in diag.SameNames(d.K.Parsed) {
+		ds = ds.Append(g)
+	}
+	for g in diag.UnusedValues(d.K.Parsed) {
+		ds = ds.Append(g)
+	}
+	for g in diag.ParamKinds(d.K.Parsed) {
+		ds = ds.Append(g)
+	}
+	for g in diag.Contexts(d.K.Parsed) {
+		ds = ds.Append(g)
+	}
+	for g in diag.UnionVariants(d.K.Parsed) {
+		ds = ds.Append(g)
+	}
+	for g in diag.Shadowed(d.K.Files, d.K.U, d.K.Ps) {
+		ds = ds.Append(g)
+	}
 	for g in diag.MachineTuples(d.K.Parsed) {
 		ds = ds.Append(g)
 	}
@@ -118,9 +240,6 @@ func dumpOne(i int, srcs []string, miss []string, d load.Typed, deps Map[string,
 		ds = ds.Append(g)
 	}
 	for g in providing.Check(d.S, d.K) {
-		ds = ds.Append(g)
-	}
-	for g in diag.Dropped(d.S, d.K, d.T, footprint.Of(d.S, d.K, d.T), deps) {
 		ds = ds.Append(g)
 	}
 	for g in d.T.SelfInference {
@@ -138,8 +257,24 @@ func dumpOne(i int, srcs []string, miss []string, d load.Typed, deps Map[string,
 		let offset = syntax.NodePos(parsed, g.At)
 		ds = ds.Append(diag.Diag{File: g.File, Offset: offset, Length: syntax.NodeEnd(parsed, g.At) - offset, Code: g.Code, Message: g.Message})
 	}
+	for g in d.T.ExactDiags {
+		ds = ds.Append(diag.Diag{File: g.File, Offset: g.Offset, Length: g.Length, Code: g.Code, Message: g.Message})
+	}
 	let mut s = d.S
 	for g in facts.Diags(&s, d.K) {
+		ds = ds.Append(g)
+	}
+	let refs = refinedTypesOf(facts.Refinements(&s, d.K), d.K.Parsed)
+	for g in diag.RefinementUses(d.S, d.K, d.T, refs) {
+		ds = ds.Append(g)
+	}
+	for g in diag.UnusedWithDiags(d.K.Files, d.S, d.K.U, d.K.Ps, miss, providing.Quiet(d.S, d.K, held), d.T.UsedImports, ds) {
+		ds = ds.Append(g)
+	}
+	for g in diag.Flow(d.S, d.K, d.T, srcs) {
+		ds = ds.Append(g)
+	}
+	for g in diag.Dropped(d.S, d.K, d.T, footprint.Of(d.S, d.K, d.T), deps) {
 		ds = ds.Append(g)
 	}
 	let mut lines = []syntax.Lines{}

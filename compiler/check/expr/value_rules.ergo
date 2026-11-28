@@ -1,0 +1,478 @@
+import compiler/check/infer
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import strings
+
+type litAuth { qual string, text string, viaDefined bool }
+
+func litAuthOf(s mut store.Store, k Pkg, ty0 dense.ID[store.TKey], via bool) option.Option[litAuth] {
+	let ty = infer.Unmarked(*s, ty0)
+	if hasInvalidT(*s, ty, 0) || anyGoForeign(*s, k, ty, 0) {
+		return option.None
+	}
+	let kind = store.KindOfType(*s, ty)
+	if kind == store.KInstance {
+		let o = store.OriginOfType(*s, ty)
+		if int(o.Import) > 0 && int(o.Import) <= k.Ifaces.Len() {
+			let idx = int(o.Import) - 1
+			let pkgPath = k.Ifaces[idx].Path
+			let pkgName = k.Ifaces[idx].Name
+			let declName = k.Ifaces[idx].Decls[int(o.Decl)].Name
+			let di = depIdxForPath(k, pkgPath)
+			if di >= 0 {
+				let dr = recOf(k.Deps[di].S, k.Deps[di].K, declName)
+				if dr >= 0 && !k.Deps[di].K.Recs[dr].Op && !k.Deps[di].K.Recs[dr].Derived {
+					let mut hasUnexported = false
+					for fd in k.Deps[di].K.Recs[dr].Fields {
+						if !isExportedName(fd.Name) {
+							hasUnexported = true
+							break
+						}
+					}
+					if hasUnexported {
+						let ways = depConstructors(k.Deps[di].S, k.Deps[di].K, pkgName, declName)
+						let mut text = "\(pkgName).\(declName) has an unexported field, so only package \(pkgName) builds it"
+						if ways.Len() == 1 {
+							text = text + "; use \(ways[0])"
+						} else if ways.Len() > 1 {
+							text = text + "; use \(strings.Join(ways[0:ways.Len()-1], ", ")) or \(ways[ways.Len()-1])"
+						}
+						return option.Some{Value: litAuth{qual: "\(pkgName).\(declName)", text: text, viaDefined: via}}
+					}
+				}
+			}
+		}
+	}
+	let ut = underType(s, k, k.facts, ty)
+	if ut != ty && !hasInvalidT(*s, ut, 0) {
+		return litAuthOf(s, k, ut, true)
+	}
+	option.None
+}
+
+func depConstructors(s store.Store, dk Pkg, pkgName string, recName string) []string {
+	let mut out = []string{}
+	for f in dk.Fns {
+		if f.File < 0 || f.File >= dk.Parsed.Len() || dk.Parsed[f.File].Failed {
+			continue
+		}
+		if syntax.KindOf(dk.Parsed[f.File].Tree, f.Decl) != syntax.KFuncDecl {
+			continue
+		}
+		if syntax.FuncDeclOf(dk.Parsed[f.File].Tree, f.Decl).Recv != dense.NoID[syntax.Node]() {
+			continue
+		}
+		let fnName = types.NameText(dk.Parsed[f.File], f.Name)
+		if !isExportedName(fnName) {
+			continue
+		}
+		match sigResult(s, f.Sig) {
+		case option.Some{Value: res}:
+			let rkind = store.KindOfType(s, res)
+			let mut matched = false
+			if rkind == store.KNamed {
+				matched = store.TypeNameText(s, store.ArgOf(s, res)) == recName
+			} else if rkind == store.KInstance {
+				let ro = store.OriginOfType(s, res)
+				if ro.Import == uint32(0) && int(ro.Decl) < store.NumDecls(s) {
+					matched = store.DeclText(s, int(ro.Decl)) == recName
+				}
+			}
+			if matched {
+				let q = "\(pkgName).\(fnName)"
+				let mut dup = false
+				for x in out {
+					if x == q {
+						dup = true
+						break
+					}
+				}
+				if !dup {
+					out = out.Append(q)
+				}
+			}
+		case option.None:
+		}
+	}
+	out
+}
+
+func literalAuthorityMessage(s mut store.Store, k Pkg, t Typer, ty dense.ID[store.TKey], update bool) string {
+	match litAuthOf(s, k, ty, false) {
+	case option.Some{Value: a}:
+		let verb = if update { "a record update of " } else { "a literal of " }
+		let mut what = verb + typePrint(*s, k, t, ty)
+		if a.viaDefined {
+			what = what + ", defined over \(a.qual),"
+		}
+		what + " builds a new value: " + a.text
+	case option.None:
+		""
+	}
+}
+
+func zeroAuthorityText(s mut store.Store, k Pkg, ty0 dense.ID[store.TKey], seen mut []dense.ID[store.TKey]) (string, string) {
+	let ty = infer.Unmarked(*s, ty0)
+	if hasInvalidT(*s, ty, 0) || anyGoForeign(*s, k, ty, 0) || wireSeenHas(*seen, ty) {
+		return ("", "")
+	}
+	*seen = (*seen).Append(ty)
+	match litAuthOf(s, k, ty, false) {
+	case option.Some{Value: a}:
+		return (a.qual, a.text)
+	case option.None:
+	}
+	let kind = store.KindOfType(*s, ty)
+	if kind == store.KArray {
+		let ops = store.OperandsOf(*s, ty)
+		return zeroAuthorityText(s, k, ops[ops.Len()-1], seen)
+	}
+	if kind == store.KTuple {
+		for e in store.OperandsOf(*s, ty) {
+			let (q, a) = zeroAuthorityText(s, k, e, seen)
+			if q != "" {
+				return (q, a)
+			}
+		}
+		return ("", "")
+	}
+	let (r, targs) = recordOf(*s, k, ty)
+	if r >= 0 && targs.Len() == k.Recs[r].Params.Len() && !k.Recs[r].Op && !k.Recs[r].Derived {
+		for fd in k.Recs[r].Fields {
+			let ft = store.TSubst(s, fd.T, targs)
+			let (q, a) = zeroAuthorityText(s, k, ft, seen)
+			if q != "" {
+				return (q, a)
+			}
+		}
+	}
+	("", "")
+}
+
+func hasZeroValue(s mut store.Store, k Pkg, ty0 dense.ID[store.TKey], seen mut []dense.ID[store.TKey]) bool {
+	let ty = infer.Unmarked(*s, ty0)
+	if hasInvalidT(*s, ty, 0) || anyGoForeign(*s, k, ty, 0) || wireSeenHas(*seen, ty) {
+		return true
+	}
+	*seen = (*seen).Append(ty)
+	let kind = store.KindOfType(*s, ty)
+	if kind == store.KParam || kind == store.KBasic || kind == store.KSlice || kind == store.KMap || kind == store.KPointer {
+		return true
+	}
+	if kind == store.KSig {
+		return false
+	}
+	if kind == store.KArray {
+		let ops = store.OperandsOf(*s, ty)
+		return hasZeroValue(s, k, ops[ops.Len()-1], seen)
+	}
+	if kind == store.KTuple {
+		for e in store.OperandsOf(*s, ty) {
+			if !hasZeroValue(s, k, e, seen) {
+				return false
+			}
+		}
+		return true
+	}
+	if wireIsOpType(*s, k, ty) {
+		return false
+	}
+	if kind == store.KNamed {
+		match store.Lookup(*s, store.TypeNameText(*s, store.ArgOf(*s, ty))) {
+		case option.Some{Value: d}:
+			let di = dense.Index(d)
+			if di >= 0 && di < k.facts.decls.Len() {
+				let df = k.facts.decls[di]
+				if df.isUnion || df.isOp || df.isMachine {
+					return false
+				}
+			}
+		case option.None:
+		}
+	} else if kind == store.KInstance {
+		let o = store.OriginOfType(*s, ty)
+		if int(o.Import) == 0 {
+			let di = int(o.Decl)
+			if di >= 0 && di < k.facts.decls.Len() {
+				let df = k.facts.decls[di]
+				if df.isUnion || df.isOp || df.isMachine {
+					return false
+				}
+			}
+		} else if int(o.Import) > 0 && int(o.Import) <= k.Ifaces.Len() {
+			let idx = int(o.Import) - 1
+			let declName = k.Ifaces[idx].Decls[int(o.Decl)].Name
+			let di = depIdxForPath(k, k.Ifaces[idx].Path)
+			if di >= 0 {
+				match store.Lookup(k.Deps[di].S, declName) {
+				case option.Some{Value: dd}:
+					let ddi = dense.Index(dd)
+					if ddi >= 0 && ddi < k.Deps[di].K.facts.decls.Len() {
+						let df = k.Deps[di].K.facts.decls[ddi]
+						if df.isUnion || df.isOp || df.isMachine {
+							return false
+						}
+					}
+				case option.None:
+				}
+			}
+		}
+	}
+	let (r, targs) = recordOf(*s, k, ty)
+	if r >= 0 && targs.Len() == k.Recs[r].Params.Len() && !k.Recs[r].Op && !k.Recs[r].Derived {
+		for fd in k.Recs[r].Fields {
+			if !hasZeroValue(s, k, store.TSubst(s, fd.T, targs), seen) {
+				return false
+			}
+		}
+		return true
+	}
+	let ut = underType(s, k, k.facts, ty)
+	if ut != ty && !hasInvalidT(*s, ut, 0) {
+		return hasZeroValue(s, k, ut, seen)
+	}
+	true
+}
+
+func joinAndNames(names []string) string {
+	let n = names.Len()
+	if n == 0 {
+		return ""
+	}
+	if n == 1 {
+		return names[0]
+	}
+	strings.Join(names[0:n-1], ", ") + " and " + names[n-1]
+}
+
+func ctorNameOf(name string) string {
+	if name.Len() == 0 {
+		return "New"
+	}
+	"New" + strings.ToUpper(name[0:1]) + name[1:name.Len()]
+}
+
+func ctorMatchesNamed(s store.Store, ty dense.ID[store.TKey], name string) bool {
+	let k = store.KindOfType(s, ty)
+	if k == store.KNamed {
+		return store.TypeNameText(s, store.ArgOf(s, ty)) == name
+	}
+	if k == store.KInstance {
+		let o = store.OriginOfType(s, ty)
+		return o.Import == uint32(0) && int(o.Decl) < store.NumDecls(s) && store.DeclText(s, int(o.Decl)) == name && store.OperandsOf(s, ty).Len() == 0
+	}
+	false
+}
+
+func hasDepConstructorParams(s mut store.Store, k Pkg, di int, declName string, seen mut []dense.ID[store.TKey]) (bool, string) {
+	let dk = k.Deps[di].K
+	let ds = k.Deps[di].S
+	let cname = ctorNameOf(declName)
+	for f in dk.Fns {
+		if f.File < 0 || f.File >= dk.Parsed.Len() || dk.Parsed[f.File].Failed {
+			continue
+		}
+		if syntax.KindOf(dk.Parsed[f.File].Tree, f.Decl) != syntax.KFuncDecl {
+			continue
+		}
+		if syntax.FuncDeclOf(dk.Parsed[f.File].Tree, f.Decl).Recv != dense.NoID[syntax.Node]() {
+			continue
+		}
+		if types.NameText(dk.Parsed[f.File], f.Name) != cname {
+			continue
+		}
+		match sigResult(ds, f.Sig) {
+		case option.Some{Value: res}:
+			if ctorMatchesNamed(ds, res, declName) {
+				let pops = store.OperandsOf(ds, f.Sig)
+				let n = pops.Len()
+				let np = if n >= 3 { n - 3 } else { n }
+				for pi in 0..np {
+					match port(s, k, k.Deps[di], pops[pi]) {
+					case option.Some{Value: pt}:
+						let why = PropertyParamWhy(s, k, pt, seen)
+						if why != "" {
+							return (true, why)
+						}
+					case option.None:
+					}
+				}
+				return (true, "")
+			}
+		case option.None:
+		}
+	}
+	(false, "")
+}
+
+func PropertyParamWhy(s mut store.Store, k Pkg, ty0 dense.ID[store.TKey], seen mut []dense.ID[store.TKey]) string {
+	let ty = infer.Unmarked(*s, ty0)
+	if hasInvalidT(*s, ty, 0) || anyGoForeign(*s, k, ty, 0) || wireSeenHas(*seen, ty) {
+		return ""
+	}
+	*seen = (*seen).Append(ty)
+	let kind = store.KindOfType(*s, ty)
+	if kind == store.KSlice {
+		let ops = store.OperandsOf(*s, ty)
+		return PropertyParamWhy(s, k, ops[0], seen)
+	}
+	if kind == store.KMap {
+		let ops = store.OperandsOf(*s, ty)
+		let kw = PropertyParamWhy(s, k, ops[0], seen)
+		if kw != "" {
+			return kw
+		}
+		return PropertyParamWhy(s, k, ops[1], seen)
+	}
+	if kind == store.KArray {
+		let ops = store.OperandsOf(*s, ty)
+		return PropertyParamWhy(s, k, ops[ops.Len()-1], seen)
+	}
+	if kind == store.KTuple {
+		for e in store.OperandsOf(*s, ty) {
+			let ew = PropertyParamWhy(s, k, e, seen)
+			if ew != "" {
+				return ew
+			}
+		}
+		return ""
+	}
+	if kind == store.KForeign {
+		let fi = store.ArgOf(*s, ty)
+		if fi >= 0 && fi < k.Foreign.Len() && k.Foreign[fi].Arity == 0 {
+			let di = depIdxForPath(k, k.Foreign[fi].Path)
+			if di >= 0 {
+				let (found, why) = hasDepConstructorParams(s, k, di, k.Foreign[fi].Name, seen)
+				if found {
+					return why
+				}
+			}
+		}
+	} else if kind == store.KInstance {
+		let o = store.OriginOfType(*s, ty)
+		if int(o.Import) > 0 && int(o.Import) <= k.Ifaces.Len() && store.OperandsOf(*s, ty).Len() == 0 {
+			let idx = int(o.Import) - 1
+			let di = depIdxForPath(k, k.Ifaces[idx].Path)
+			if di >= 0 {
+				let declName = k.Ifaces[idx].Decls[int(o.Decl)].Name
+				let (found, why) = hasDepConstructorParams(s, k, di, declName, seen)
+				if found {
+					return why
+				}
+			}
+		}
+	}
+	match litAuthOf(s, k, ty, false) {
+	case option.Some{Value: a}:
+		return a.text
+	case option.None:
+	}
+	let (r, targs) = recordOf(*s, k, ty)
+	if r >= 0 && targs.Len() == k.Recs[r].Params.Len() && !k.Recs[r].Op && !k.Recs[r].Derived {
+		for fd in k.Recs[r].Fields {
+			let ft = store.TSubst(s, fd.T, targs)
+			let fw = PropertyParamWhy(s, k, ft, seen)
+			if fw != "" {
+				return fw
+			}
+		}
+		return ""
+	}
+	let (isUn, vs) = wireUnionVariants(s, k, ty)
+	if isUn {
+		for v in vs {
+			let vw = PropertyParamWhy(s, k, v, seen)
+			if vw != "" {
+				return vw
+			}
+		}
+		return ""
+	}
+	let ut = underType(s, k, k.facts, ty)
+	if ut != ty && !hasInvalidT(*s, ut, 0) {
+		return PropertyParamWhy(s, k, ut, seen)
+	}
+	""
+}
+
+func isContextType(s store.Store, k Pkg, ty0 dense.ID[store.TKey]) bool {
+	let ty = infer.Unmarked(s, ty0)
+	let kind = store.KindOfType(s, ty)
+	if kind == store.KForeign {
+		let fi = store.ArgOf(s, ty)
+		return fi >= 0 && fi < k.Foreign.Len() && (k.Foreign[fi].Path == "prelude" || k.Foreign[fi].Path == "core" || k.Foreign[fi].Path == "-") && k.Foreign[fi].Name == "Context"
+	}
+	if kind == store.KInstance {
+		let o = store.OriginOfType(s, ty)
+		if int(o.Import) == 0 && (store.PathOf(s) == "prelude" || store.PathOf(s) == "core") && int(o.Decl) < store.NumDecls(s) {
+			return store.DeclText(s, int(o.Decl)) == "Context"
+		}
+		if int(o.Import) > 0 && int(o.Import) <= k.Ifaces.Len() {
+			let idx = int(o.Import) - 1
+			return (k.Ifaces[idx].Path == "prelude" || k.Ifaces[idx].Path == "core") && k.Ifaces[idx].Decls[int(o.Decl)].Name == "Context"
+		}
+		if int(o.Import) == store.ForeignBit && int(o.Decl) < k.Foreign.Len() {
+			let fi = int(o.Decl)
+			return (k.Foreign[fi].Path == "prelude" || k.Foreign[fi].Path == "core" || k.Foreign[fi].Path == "-") && k.Foreign[fi].Name == "Context"
+		}
+	}
+	false
+}
+
+func fnReturnsContextAst(k Pkg, t Typer) bool {
+	if t.fn < 0 || t.fn >= k.Fns.Len() {
+		return false
+	}
+	let f = k.Fns[t.fn]
+	if f.File < 0 || f.File >= k.Parsed.Len() || k.Parsed[f.File].Failed {
+		return false
+	}
+	let p = k.Parsed[f.File]
+	if syntax.KindOf(p.Tree, f.Decl) != syntax.KFuncDecl {
+		return false
+	}
+	let ft = syntax.FuncDeclOf(p.Tree, f.Decl).Type
+	if syntax.KindOf(p.Tree, ft) != syntax.KFuncType {
+		return false
+	}
+	match dense.Unpack(syntax.FuncTypeOf(p.Tree, ft).Results) {
+	case option.Some{Value: rn0}:
+		let mut rn = rn0
+		if syntax.KindOf(p.Tree, rn) == syntax.KFieldList {
+			let fl = syntax.FieldListOf(p.Tree, rn).List
+			if syntax.Len(fl) != 1 {
+				return false
+			}
+			let fld = syntax.Item(p.Tree, fl, 0)
+			if syntax.KindOf(p.Tree, fld) != syntax.KField {
+				return false
+			}
+			match dense.Unpack(syntax.FieldOf(p.Tree, fld).Type) {
+			case option.Some{Value: ft0}:
+				rn = ft0
+			case option.None:
+				return false
+			}
+		}
+		let u = unparenExpr(p.Tree, rn)
+		let head = if syntax.KindOf(p.Tree, u) == syntax.KIndexExpr {
+			syntax.IndexExprOf(p.Tree, u).X
+		} else {
+			u
+		}
+		let hu = unparenExpr(p.Tree, head)
+		if syntax.KindOf(p.Tree, hu) == syntax.KIdent {
+			return types.NameText(p, hu) == "Context"
+		}
+		if syntax.KindOf(p.Tree, hu) == syntax.KSelectorExpr {
+			let se = syntax.SelectorExprOf(p.Tree, hu)
+			return types.NameText(p, se.Sel) == "Context"
+		}
+		false
+	case option.None:
+		false
+	}
+}

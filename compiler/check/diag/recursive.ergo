@@ -1,0 +1,125 @@
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+type recNode { file int, name string, at int, end int, spec dense.ID[syntax.Node] }
+
+// RecursiveRecords is S108 for each group of the package's records that
+// contain each other by value, through fields and tuple elements, so their
+// size would be infinite (the Go checker's value-cycle report,
+// internal/sketch/check/entry.go; types.md, Structs 4). A record with
+// bracket parameters, and any field type but a record's name or a tuple of
+// them, adds no edge: a slice, a map, an option, a union or a borrow has a
+// size of its own.
+func RecursiveRecords(k []syntax.Parsed) []Diag {
+	let mut nodes = []recNode{}
+	let mut index = Map[string, int]{}
+	for f, p in k {
+		if p.Failed {
+			continue
+		}
+		for d in topDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, d)
+			if has(td.TypeParams) {
+				continue
+			}
+			match dense.Unpack(td.Spec) {
+			case option.Some{Value: sp}:
+				if syntax.KindOf(p.Tree, sp) == syntax.KStructType {
+					let name = textAt(p, td.Name)
+					let at = syntax.NodePos(p, td.Name)
+					index[name] = nodes.Len()
+					nodes = nodes.Append(recNode{file: f, name: name, at: at, end: syntax.NodeEnd(p, td.Name), spec: sp})
+				}
+			case option.None:
+			}
+		}
+	}
+	let mut edges = [][]int{}
+	for n in nodes {
+		let p = k[n.file]
+		let mut out = []int{}
+		match syntax.ViewOf(p.Tree, syntax.StructTypeOf(p.Tree, n.spec).Fields) {
+		case syntax.FieldList as fl:
+			for j in 0..syntax.Len(fl.List) {
+				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, j)) {
+				case syntax.Field as fd:
+					match dense.Unpack(fd.Type) {
+					case option.Some{Value: ty}:
+						valueEdges(p, index, ty, &out)
+					case option.None:
+					}
+				case _:
+				}
+			}
+		case _:
+		}
+		edges = edges.Append(out)
+	}
+	let mut reported = slices.Repeat([]bool{false}, nodes.Len())
+	let mut out = []Diag{}
+	for i in 0..nodes.Len() {
+		if reported[i] {
+			continue
+		}
+		let from = reach(edges, i)
+		if !from[i] {
+			continue
+		}
+		let mut group = []string{}
+		let mut first = i
+		for j in 0..nodes.Len() {
+			if from[j] && reach(edges, j)[i] {
+				reported[j] = true
+				group = group.Append(nodes[j].name)
+				if strings.Compare(nodes[j].name, nodes[first].name) < 0 {
+					first = j
+				}
+			}
+		}
+		let sorted = slices.Sort(group)
+		let others = sorted[1:sorted.Len()]
+		let withText = if others.Len() > 0 { " with " + strings.Join(others, ", ") } else { "" }
+		let n = nodes[first]
+		out = out.Append(Diag{File: n.file, Offset: n.at, Length: n.end - n.at, Code: CodeType, Message: "\(n.name) contains itself by value\(withText), through its fields or tuple elements; its size would be infinite (types.md, Structs 4)"})
+	}
+	out
+}
+
+func valueEdges(p syntax.Parsed, index Map[string, int], ty dense.ID[syntax.Node], out mut []int) {
+	match syntax.ViewOf(p.Tree, ty) {
+	case syntax.Name:
+		match index.Get(textAt(p, ty)) {
+		case option.Some{Value: j}:
+			*out = (*out).Append(j)
+		case option.None:
+		}
+	case syntax.TupleExpr as tt:
+		for i in 0..syntax.Len(tt.Elts) {
+			valueEdges(p, index, syntax.Item(p.Tree, tt.Elts, i), out)
+		}
+	case _:
+	}
+}
+
+func reach(edges [][]int, from int) []bool {
+	let mut seen = slices.Repeat([]bool{false}, edges.Len())
+	let mut stack = edges[from]
+	for stack.Len() > 0 {
+		let v = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		if seen[v] {
+			continue
+		}
+		seen[v] = true
+		for w in edges[v] {
+			stack = stack.Append(w)
+		}
+	}
+	seen
+}

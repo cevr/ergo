@@ -1,0 +1,50 @@
+import compiler/syntax
+import dense
+
+// UnusedValues is S110 for an expression statement before the last of its
+// block, case or catch arm whose value is a name, a literal, an operator,
+// a selector or an index: not a call, try, catch or with, so its value is
+// dropped and it does nothing else (the Go checker's unusedValue,
+// internal/sketch/check/stmt.go). The last statement is the body's value
+// or its discarded tail, which this part does not decide yet.
+func UnusedValues(k []syntax.Parsed) []Diag {
+	let mut out = []Diag{}
+	for f, p in k {
+		if p.Failed {
+			continue
+		}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, i)
+			let list = match syntax.ViewOf(p.Tree, x) {
+			case syntax.BlockStmt as b:
+				b.List
+			case syntax.CaseClause as c:
+				c.Body
+			case syntax.CatchArm as a:
+				a.Body
+			case _:
+				continue
+			}
+			let n = syntax.Len(list)
+			for j in 0..n-1 {
+				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, list, j)) {
+				case syntax.ExprStmt as s:
+					if droppedValue(p, s.X) {
+						let at = syntax.NodePos(p, s.X)
+						out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, s.X) - at, Code: CodeUnused, Message: "this value is not used; an expression statement is a call, try, catch or with"})
+					}
+				case _:
+				}
+			}
+		}
+	}
+	out
+}
+
+func droppedValue(p syntax.Parsed, x dense.ID[syntax.Node]) bool {
+	let kd = syntax.KindOf(p.Tree, x)
+	if kd == syntax.KParenExpr {
+		return droppedValue(p, syntax.ParenExprOf(p.Tree, x).X)
+	}
+	kd == syntax.KIdent || kd == syntax.KBasicLit || kd == syntax.KBinaryExpr || kd == syntax.KSelectorExpr || kd == syntax.KIndexExpr || kd == syntax.KUnaryExpr
+}

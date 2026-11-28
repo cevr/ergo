@@ -1,0 +1,110 @@
+import compiler/check/bind
+import compiler/check/store
+import compiler/syntax
+import dense
+import option
+
+type shadowLocal { name string, at int, end int, from int, row dense.ID[syntax.Node], scope dense.ID[syntax.Node], top dense.ID[syntax.Node], param bool }
+
+// Shadowed is S108 for each local binder that reuses the name of a local
+// of an enclosing scope in the same function, a function literal's
+// included (the Go checker's shadowed, internal/sketch/check/bindings.go,
+// D-D2): the scopes are a block for its lets, a function for its
+// parameters, a for for its binding, an arm for its bindings.
+func Shadowed(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
+	let mut out = []Diag{}
+	for f, file in files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		let mut byName = Map[string, []shadowLocal]{}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let id = syntax.NodeAt(p.Tree, i)
+			let n = bind.PNodeOf(ps, f, id)
+			match bind.DefOf(u, n) {
+			case bind.Local:
+			case _:
+				continue
+			}
+			match shadowScope(p, ps, f, n) {
+			case option.Some{Value: l}:
+				let name = textAt(p, id)
+				let prior = match byName.Get(name) {
+				case option.Some{Value: ls}:
+					ls
+				case option.None:
+					[]shadowLocal{}
+				}
+				let at = syntax.NodePos(p, id)
+				let me = shadowLocal{name: name, at: at, end: syntax.NodeEnd(p, id), from: if l.from > 0 { l.from } else { at }, row: id, scope: l.scope, top: l.top, param: l.param}
+				for o in prior {
+					if o.top == me.top && o.scope != me.scope && o.from <= at && o.at < at && syntax.NodePos(p, o.scope) <= at && at < syntax.NodeEnd(p, o.scope) {
+						let what = if o.param { "a parameter" } else { "a local" }
+						out = out.Append(Diag{File: f, Offset: at, Length: me.end - at, Code: CodeType, Message: "\(name) is already \(what) of an enclosing scope in this function; choose another name (no shadowing)"})
+						break
+					}
+				}
+				byName[name] = prior.Append(me)
+			case option.None:
+			}
+		}
+	}
+	out
+}
+
+type shadowAt { from int, scope dense.ID[syntax.Node], top dense.ID[syntax.Node], param bool }
+
+func shadowScope(p syntax.Parsed, ps bind.Parents, f int, n dense.ID[store.PNode]) option.Option[shadowAt] {
+	let t = p.Tree
+	let mut cur = n
+	let mut scope = syntax.Root(t)
+	let mut found = false
+	let mut top = syntax.Root(t)
+	let mut param = false
+	let mut wantBlock = false
+	let mut wantFunc = false
+	let mut from = 0
+	for {
+		match dense.Unpack(bind.ParentOf(ps, cur)) {
+		case option.Some{Value: up}:
+			let (_, row) = bind.RowOf(ps, up)
+			let id = syntax.NodeAt(t, row)
+			let k = syntax.KindOf(t, id)
+			if k == syntax.KFuncDecl {
+				top = id
+			}
+			if !found {
+				if wantBlock && (k == syntax.KBlockStmt || k == syntax.KCaseClause || k == syntax.KCatchArm) {
+					scope = id
+					found = true
+				} else if wantFunc {
+					if k != syntax.KFuncDecl && k != syntax.KFuncLit {
+						return option.None
+					}
+					scope = id
+					found = true
+				} else if !wantBlock {
+					if k == syntax.KVarSpec {
+						from = syntax.NodeEnd(p, id)
+						wantBlock = true
+					} else if k == syntax.KFuncType {
+						wantFunc = true
+						param = true
+					} else if k == syntax.KRangeStmt || k == syntax.KCaseClause || k == syntax.KCatchArm {
+						scope = id
+						found = true
+					} else if k == syntax.KFuncDecl || k == syntax.KFuncLit || k == syntax.KBlockStmt {
+						return option.None
+					}
+				}
+			}
+			cur = up
+		case option.None:
+			if !found {
+				return option.None
+			}
+			return option.Some{Value: shadowAt{from: from, scope: scope, top: top, param: param}}
+		}
+	}
+}
