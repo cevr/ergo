@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 )
@@ -175,6 +176,12 @@ func fillCoverCopy(dst, src, importPath string) error {
 			// path; the line count does not change.
 			text := strings.ReplaceAll(string(data), `"`+old+`/`, `"`+importPath+`/`)
 			data = []byte(strings.ReplaceAll(text, `"`+old+`"`, `"`+importPath+`"`))
+		case path.Base(rel) == IRFile:
+			// The IR names the module's packages by import path inside
+			// its types and symbols ("ergo.local/program/shared.XergoFlat"),
+			// so it names the copy's path as the Go files do: the patched
+			// compile refuses a package the copy does not import.
+			data = []byte(strings.ReplaceAll(string(data), old+"/", importPath+"/"))
 		}
 		return os.WriteFile(target, data, 0o644)
 	})
