@@ -22,18 +22,6 @@ let onRepoAttrs = context {
 	AttrReader: NewRepoAttrs([]AttrRule{}),
 }
 
-type testFail {
-	reason string,
-}
-
-func runGitOk(dir string, args []string, pathEnv Map[string, string], step int) string fails testFail | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
-	let res = try exec.Runner.Run(oracle.GitCommand(dir, args, pathEnv, oracle.StepEpoch(step)))
-	if res.Status != 0 {
-		return testFail{reason: "git failed: " + res.Stderr}
-	}
-	res.Stdout
-}
-
 func parseCheckAttrZ(raw string) Map[string, AttrState] {
 	let fields = strings.Split(raw, "\x00")
 	let mut out = Map[string, AttrState]{}
@@ -101,7 +89,7 @@ test AttributesAndDriverTrustMatchGitCheckAttr {
 		try fs.Writes.MkdirAll(filepath.Join([]string{gitDir, "info"}))
 		try fs.Writes.WriteFile(filepath.Join([]string{gitDir, "info", "attributes"}), "sub/override.txt text merge=union\n")
 
-		let _ = try runGitOk(repoDir, []string{"config", "merge.my-evil-driver.driver", "sh -c 'exit 0'"}, pathEnv, 2)
+		let _ = try oracle.RunGitOk(repoDir, []string{"config", "merge.my-evil-driver.driver", "sh -c 'exit 0'"}, pathEnv, 2)
 
 		let testPaths = []string{
 			"notes.txt",
@@ -117,7 +105,7 @@ test AttributesAndDriverTrustMatchGitCheckAttr {
 			"script.ext",
 		}
 		for p in testPaths {
-			let gitOut = try runGitOk(repoDir, []string{"check-attr", "--all", "-z", "--", p}, pathEnv, 3)
+			let gitOut = try oracle.RunGitOk(repoDir, []string{"check-attr", "--all", "-z", "--", p}, pathEnv, 3)
 			let want = parseCheckAttrZ(gitOut)
 			let got = try LoadWorktreeAttrs(gitDir, repoDir, p)
 			assert mapsEqual(got, want)

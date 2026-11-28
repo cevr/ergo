@@ -123,28 +123,9 @@ func OpenDir(format oid.Format, infoDir string) Chain fails Truncated | BadMagic
 	try BuildChain(format, []Graph{g})
 }
 
-func sameFormat(a oid.Format, b oid.Format) bool {
-	match a {
-	case oid.Sha1:
-		match b {
-		case oid.Sha1:
-			true
-		case oid.Sha256:
-			false
-		}
-	case oid.Sha256:
-		match b {
-		case oid.Sha1:
-			false
-		case oid.Sha256:
-			true
-		}
-	}
-}
-
 func lookupInLayer(layer chainLayer, id oid.OID) option.Option[int] {
 	let g = layer.graph
-	if !sameFormat(g.format, id.Format) || id.Raw.Len() != oid.ByteLen(g.format) {
+	if !oid.SameFormat(g.format, id.Format) || id.Raw.Len() != oid.ByteLen(g.format) {
 		return option.None
 	}
 	let b = int(id.Raw[0])

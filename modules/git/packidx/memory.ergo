@@ -19,7 +19,7 @@ func compareEntries(a Entry, b Entry) int {
 func NewMemoryIndex(format oid.Format, raw []Entry) MemoryIndex {
 	let mut filtered = []Entry{}
 	for e in raw {
-		if sameFormat(format, e.OID.Format) && e.OID.Raw.Len() == oid.ByteLen(format) {
+		if oid.SameFormat(format, e.OID.Format) && e.OID.Raw.Len() == oid.ByteLen(format) {
 			filtered = filtered.Append(e)
 		}
 	}
@@ -51,7 +51,7 @@ func At(m MemoryIndex, i int) option.Option[Entry] {
 
 // Lookup implements IndexReader.Lookup on MemoryIndex.
 func Lookup(m MemoryIndex, id oid.OID) option.Option[Entry] {
-	if !sameFormat(m.format, id.Format) || id.Raw.Len() != oid.ByteLen(m.format) {
+	if !oid.SameFormat(m.format, id.Format) || id.Raw.Len() != oid.ByteLen(m.format) {
 		return option.None
 	}
 	let mut lo = 0

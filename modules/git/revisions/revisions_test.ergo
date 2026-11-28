@@ -37,10 +37,6 @@ let onOracleSha256 = context needs fstest.TestAmbient {
 	CommitDAG:   NewStoreDAG(oid.Sha256, filepath.Join([]string{fstest.TestFolder(), "repo-sha256", ".git", "objects"}), []string{}, true, fs.NewTestHost()),
 }
 
-type testFail {
-	reason string,
-}
-
 func makeSynthOID(format oid.Format, label string) oid.OID {
 	oid.HashObject(format, oid.Blob, ("revisions-synth-" + label).Bytes()) catch {
 	case oid.Collision:
@@ -106,14 +102,6 @@ let onStoreSha1 = context fails pack.Corrupt | pack.MismatchedPair | pack.Collis
 	CommitDAG: try makeLawStoreDAG(filepath.Join([]string{fstest.TestFolder(), "law-store-dag-objects"}), fs.NewTestHost()),
 }
 
-func runGitOk(dir string, args []string, pathEnv Map[string, string], step int) string fails testFail | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
-	let res = try exec.Runner.Run(oracle.GitCommand(dir, args, pathEnv, oracle.StepEpoch(step)))
-	if res.Status != 0 {
-		return testFail{reason: "git failed: " + res.Stderr}
-	}
-	res.Stdout
-}
-
 func parseGitOIDLines(format oid.Format, raw string) []oid.OID fails oid.BadHex | oid.WrongLength {
 	let mut out = []oid.OID{}
 	for line in strings.Split(strings.TrimSpace(raw), "\n") {
@@ -125,14 +113,14 @@ func parseGitOIDLines(format oid.Format, raw string) []oid.OID fails oid.BadHex 
 	out
 }
 
-func check(cond bool, msg string) fails testFail {
+func check(cond bool, msg string) fails oracle.Mismatch {
 	if !cond {
-		return testFail{reason: msg}
+		return oracle.Mismatch{Reason: msg}
 	}
 }
 
-func verifyDagAgainstGit(repoDir string, format oid.Format, resolver Resolver, pathEnv Map[string, string], step int, blobId oid.OID) fails testFail | NotFound | Ambiguous | InvalidRev | NotACommit | WrongKind | MissingParent | DepthExceeded | StoreError | oid.BadHex | oid.WrongLength | exec.NotFound | exec.Denied | exec.Failed needs CommitDAG | exec.Runner | fs.Files {
-	let gitMergeBases = try parseGitOIDLines(format, try runGitOk(repoDir, []string{"merge-base", "--all", "branchA", "branchB"}, pathEnv, step))
+func verifyDagAgainstGit(repoDir string, format oid.Format, resolver Resolver, pathEnv Map[string, string], step int, blobId oid.OID) fails oracle.Mismatch | NotFound | Ambiguous | InvalidRev | NotACommit | WrongKind | MissingParent | DepthExceeded | StoreError | oid.BadHex | oid.WrongLength | exec.NotFound | exec.Denied | exec.Failed needs CommitDAG | exec.Runner | fs.Files {
+	let gitMergeBases = try parseGitOIDLines(format, try oracle.RunGitOk(repoDir, []string{"merge-base", "--all", "branchA", "branchB"}, pathEnv, step))
 	try check(gitMergeBases.Len() == 2, "expected 2 criss-cross git merge bases")
 
 	let aId = try ResolveRev(resolver, "branchA")
@@ -181,19 +169,19 @@ func verifyDagAgainstGit(repoDir string, format oid.Format, resolver Resolver, p
 	}
 	try check(sawBlobDesc, "IsAncestor must fail NotACommit on blob descendant")
 
-	let gitRange = try parseGitOIDLines(format, try runGitOk(repoDir, []string{"rev-list", "branchA..branchB"}, pathEnv, step+1))
+	let gitRange = try parseGitOIDLines(format, try oracle.RunGitOk(repoDir, []string{"rev-list", "branchA..branchB"}, pathEnv, step+1))
 	let gotRange = try ResolveRevList(resolver, "branchA..branchB", DefaultRevListOptions())
 	try check(sameOIDSet(gotRange, gitRange), "A..B rev-list mismatch")
 
-	let gitCaretRange = try parseGitOIDLines(format, try runGitOk(repoDir, []string{"rev-list", "^branchA", "branchB"}, pathEnv, step+2))
+	let gitCaretRange = try parseGitOIDLines(format, try oracle.RunGitOk(repoDir, []string{"rev-list", "^branchA", "branchB"}, pathEnv, step+2))
 	let gotCaretRange = try ResolveRevList(resolver, "^branchA branchB", DefaultRevListOptions())
 	try check(sameOIDSet(gotCaretRange, gitCaretRange), "^A B rev-list mismatch")
 
-	let gitSym = try parseGitOIDLines(format, try runGitOk(repoDir, []string{"rev-list", "branchA...branchB"}, pathEnv, step+3))
+	let gitSym = try parseGitOIDLines(format, try oracle.RunGitOk(repoDir, []string{"rev-list", "branchA...branchB"}, pathEnv, step+3))
 	let gotSym = try ResolveRevList(resolver, "branchA...branchB", DefaultRevListOptions())
 	try check(sameOIDSet(gotSym, gitSym), "A...B symmetric rev-list mismatch")
 
-	let gitFirstParent = try parseGitOIDLines(format, try runGitOk(repoDir, []string{"rev-list", "--first-parent", "octopus"}, pathEnv, step+4))
+	let gitFirstParent = try parseGitOIDLines(format, try oracle.RunGitOk(repoDir, []string{"rev-list", "--first-parent", "octopus"}, pathEnv, step+4))
 	let gotFirstParent = try ResolveRevList(resolver, "octopus", RevListOptions{FirstParent: true, MaxCount: 0})
 	try check(sameOIDSet(gotFirstParent, gitFirstParent) && gotFirstParent.Len() == gitFirstParent.Len(), "--first-parent mismatch")
 
@@ -202,7 +190,7 @@ func verifyDagAgainstGit(repoDir string, format oid.Format, resolver Resolver, p
 	let contained = try Contains(b1Id, []oid.OID{rootId, a1Id, b1Id, aId, bId, octoId, linearId})
 	try check(sameOIDSet(contained, []oid.OID{b1Id, aId, bId, octoId}), "Contains mismatch")
 
-	let gitOctoBase = try parseGitOIDLines(format, try runGitOk(repoDir, []string{"merge-base", "--octopus", "branchA", "branchB", "linear"}, pathEnv, step+5))
+	let gitOctoBase = try parseGitOIDLines(format, try oracle.RunGitOk(repoDir, []string{"merge-base", "--octopus", "branchA", "branchB", "linear"}, pathEnv, step+5))
 	let gotOctoBase = try MergeBaseOctopus([]oid.OID{aId, bId, linearId})
 	try check(sameOIDSet(gotOctoBase, gitOctoBase), "MergeBaseOctopus mismatch")
 
@@ -234,7 +222,7 @@ func verifyDagAgainstGit(repoDir string, format oid.Format, resolver Resolver, p
 		"branchA:a.txt",
 	}
 	for expr in exprs {
-		let gitHex = strings.TrimSpace(try runGitOk(repoDir, []string{"rev-parse", expr}, pathEnv, step+6))
+		let gitHex = strings.TrimSpace(try oracle.RunGitOk(repoDir, []string{"rev-parse", expr}, pathEnv, step+6))
 		let wantId = try oid.ParseHex(format, gitHex)
 		let gotId = try ResolveRev(resolver, expr)
 		try check(oid.Equal(gotId, wantId), "ResolveRev mismatch for "+expr)
@@ -265,54 +253,54 @@ func verifyDagAgainstGit(repoDir string, format oid.Format, resolver Resolver, p
 	try check(sawWrongBlobPeel, "v2^{blob} must fail WrongKind")
 }
 
-func runOracleRepoForFormat(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv Map[string, string]) fails testFail | NotFound | Ambiguous | InvalidRev | NotACommit | WrongKind | MissingParent | DepthExceeded | StoreError | oid.BadHex | oid.WrongLength | oracle.Missing | oracle.Corrupt | oracle.Ambiguous | oracle.InvalidRef | oracle.Conflict | oracle.CommandFailed | root.NotARepository | root.BadGitDirFile | root.BadCommonDir | root.UnsupportedVersion | root.UnsupportedExtension | root.UntrustedPath | root.PathEscape | root.AlternateCycle | root.AlternateDepthExceeded | root.ConfigSyntax | root.ConfigBadValue | root.IncludeCycle | root.IncludeDepthExceeded | root.IncludeRefused | pack.Corrupt | pack.MismatchedPair | pack.IOFailed | graph.Truncated | graph.BadMagic | graph.UnsupportedVersion | graph.WrongFormat | graph.CorruptChunk | graph.MissingChunk | graph.ChecksumMismatch | graph.BadBaseChain | graph.IOFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs CommitDAG | exec.Runner | fs.Files | fs.Writes {
+func runOracleRepoForFormat(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv Map[string, string]) fails oracle.Mismatch | NotFound | Ambiguous | InvalidRev | NotACommit | WrongKind | MissingParent | DepthExceeded | StoreError | oid.BadHex | oid.WrongLength | oracle.Missing | oracle.Corrupt | oracle.Ambiguous | oracle.InvalidRef | oracle.Conflict | oracle.CommandFailed | root.NotARepository | root.BadGitDirFile | root.BadCommonDir | root.UnsupportedVersion | root.UnsupportedExtension | root.UntrustedPath | root.PathEscape | root.AlternateCycle | root.AlternateDepthExceeded | root.ConfigSyntax | root.ConfigBadValue | root.IncludeCycle | root.IncludeDepthExceeded | root.IncludeRefused | pack.Corrupt | pack.MismatchedPair | pack.IOFailed | graph.Truncated | graph.BadMagic | graph.UnsupportedVersion | graph.WrongFormat | graph.CorruptChunk | graph.MissingChunk | graph.ChecksumMismatch | graph.BadBaseChain | graph.IOFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs CommitDAG | exec.Runner | fs.Files | fs.Writes {
 	let label = oracle.FormatName(oFmt)
 	let repoDir = try oracle.InitRepo(filepath.Join([]string{cwd, "repo-" + label}), oracle.RepoSpec{Format: oFmt, Layout: oracle.Normal, DefaultBranch: "main"}, pathEnv, oracle.BaseEpoch)
 
 	try fs.Writes.MkdirAll(filepath.Join([]string{repoDir, "dir"}))
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "dir", "nested.txt"}), "root-nested\n")
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "base.txt"}), "base\n")
-	let _ = try runGitOk(repoDir, []string{"add", "."}, pathEnv, 1)
-	let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "root"}, pathEnv, 2)
-	let _ = try runGitOk(repoDir, []string{"branch", "root"}, pathEnv, 2)
+	let _ = try oracle.RunGitOk(repoDir, []string{"add", "."}, pathEnv, 1)
+	let _ = try oracle.RunGitOk(repoDir, []string{"commit", "-q", "-m", "root"}, pathEnv, 2)
+	let _ = try oracle.RunGitOk(repoDir, []string{"branch", "root"}, pathEnv, 2)
 
-	let _ = try runGitOk(repoDir, []string{"checkout", "-q", "-b", "branchA", "root"}, pathEnv, 3)
+	let _ = try oracle.RunGitOk(repoDir, []string{"checkout", "-q", "-b", "branchA", "root"}, pathEnv, 3)
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "a.txt"}), "a1\n")
-	let _ = try runGitOk(repoDir, []string{"add", "."}, pathEnv, 4)
-	let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "a1"}, pathEnv, 5)
-	let _ = try runGitOk(repoDir, []string{"branch", "a1"}, pathEnv, 5)
+	let _ = try oracle.RunGitOk(repoDir, []string{"add", "."}, pathEnv, 4)
+	let _ = try oracle.RunGitOk(repoDir, []string{"commit", "-q", "-m", "a1"}, pathEnv, 5)
+	let _ = try oracle.RunGitOk(repoDir, []string{"branch", "a1"}, pathEnv, 5)
 
-	let _ = try runGitOk(repoDir, []string{"checkout", "-q", "-b", "branchB", "root"}, pathEnv, 6)
+	let _ = try oracle.RunGitOk(repoDir, []string{"checkout", "-q", "-b", "branchB", "root"}, pathEnv, 6)
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "b.txt"}), "b1\n")
-	let _ = try runGitOk(repoDir, []string{"add", "."}, pathEnv, 7)
-	let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "b1"}, pathEnv, 8)
-	let _ = try runGitOk(repoDir, []string{"branch", "b1"}, pathEnv, 8)
+	let _ = try oracle.RunGitOk(repoDir, []string{"add", "."}, pathEnv, 7)
+	let _ = try oracle.RunGitOk(repoDir, []string{"commit", "-q", "-m", "b1"}, pathEnv, 8)
+	let _ = try oracle.RunGitOk(repoDir, []string{"branch", "b1"}, pathEnv, 8)
 
-	let _ = try runGitOk(repoDir, []string{"checkout", "-q", "branchA"}, pathEnv, 9)
-	let _ = try runGitOk(repoDir, []string{"merge", "-q", "--no-ff", "-m", "a2 merge b1", "b1"}, pathEnv, 10)
+	let _ = try oracle.RunGitOk(repoDir, []string{"checkout", "-q", "branchA"}, pathEnv, 9)
+	let _ = try oracle.RunGitOk(repoDir, []string{"merge", "-q", "--no-ff", "-m", "a2 merge b1", "b1"}, pathEnv, 10)
 
-	let _ = try runGitOk(repoDir, []string{"checkout", "-q", "branchB"}, pathEnv, 11)
-	let _ = try runGitOk(repoDir, []string{"merge", "-q", "--no-ff", "-m", "b2 merge a1", "a1"}, pathEnv, 12)
+	let _ = try oracle.RunGitOk(repoDir, []string{"checkout", "-q", "branchB"}, pathEnv, 11)
+	let _ = try oracle.RunGitOk(repoDir, []string{"merge", "-q", "--no-ff", "-m", "b2 merge a1", "a1"}, pathEnv, 12)
 
-	let _ = try runGitOk(repoDir, []string{"checkout", "-q", "-b", "branchC", "root"}, pathEnv, 13)
+	let _ = try oracle.RunGitOk(repoDir, []string{"checkout", "-q", "-b", "branchC", "root"}, pathEnv, 13)
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "c.txt"}), "c1\n")
-	let _ = try runGitOk(repoDir, []string{"add", "."}, pathEnv, 14)
-	let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "c1"}, pathEnv, 15)
+	let _ = try oracle.RunGitOk(repoDir, []string{"add", "."}, pathEnv, 14)
+	let _ = try oracle.RunGitOk(repoDir, []string{"commit", "-q", "-m", "c1"}, pathEnv, 15)
 
-	let _ = try runGitOk(repoDir, []string{"checkout", "-q", "-b", "octopus", "branchA"}, pathEnv, 16)
-	let _ = try runGitOk(repoDir, []string{"merge", "-q", "-m", "octopus merge", "branchB", "branchC"}, pathEnv, 17)
+	let _ = try oracle.RunGitOk(repoDir, []string{"checkout", "-q", "-b", "octopus", "branchA"}, pathEnv, 16)
+	let _ = try oracle.RunGitOk(repoDir, []string{"merge", "-q", "-m", "octopus merge", "branchB", "branchC"}, pathEnv, 17)
 
-	let _ = try runGitOk(repoDir, []string{"checkout", "-q", "-b", "linear", "root"}, pathEnv, 18)
+	let _ = try oracle.RunGitOk(repoDir, []string{"checkout", "-q", "-b", "linear", "root"}, pathEnv, 18)
 	for k in 1..4 {
 		try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "lin-\(k).txt"}), "linear-\(k)\n")
-		let _ = try runGitOk(repoDir, []string{"add", "."}, pathEnv, 18+k*2)
-		let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "lin \(k)"}, pathEnv, 19+k*2)
+		let _ = try oracle.RunGitOk(repoDir, []string{"add", "."}, pathEnv, 18+k*2)
+		let _ = try oracle.RunGitOk(repoDir, []string{"commit", "-q", "-m", "lin \(k)"}, pathEnv, 19+k*2)
 	}
 
-	let _ = try runGitOk(repoDir, []string{"tag", "-a", "v1", "-m", "tag v1", "linear"}, pathEnv, 30)
-	let _ = try runGitOk(repoDir, []string{"tag", "-a", "v2", "-m", "nested tag v2", "v1"}, pathEnv, 31)
+	let _ = try oracle.RunGitOk(repoDir, []string{"tag", "-a", "v1", "-m", "tag v1", "linear"}, pathEnv, 30)
+	let _ = try oracle.RunGitOk(repoDir, []string{"tag", "-a", "v2", "-m", "nested tag v2", "v1"}, pathEnv, 31)
 
-	let blobHex = strings.TrimSpace(try runGitOk(repoDir, []string{"rev-parse", "HEAD:dir/nested.txt"}, pathEnv, 32))
+	let blobHex = strings.TrimSpace(try oracle.RunGitOk(repoDir, []string{"rev-parse", "HEAD:dir/nested.txt"}, pathEnv, 32))
 	let blobId = try oid.ParseHex(fmt, blobHex)
 
 	let layout = try root.Discover(repoDir, root.DiscoverOptions{CeilingDirs: []string{cwd}, Trust: root.ConfinedTrust(cwd)})
@@ -322,7 +310,7 @@ func runOracleRepoForFormat(cwd string, oFmt oracle.OidFormat, fmt oid.Format, p
 
 	try verifyDagAgainstGit(repoDir, fmt, resolver, pathEnv, 40, blobId)
 
-	let _ = try runGitOk(repoDir, []string{"commit-graph", "write", "--reachable"}, pathEnv, 50)
+	let _ = try oracle.RunGitOk(repoDir, []string{"commit-graph", "write", "--reachable"}, pathEnv, 50)
 	let ch = try graph.OpenDir(fmt, filepath.Join([]string{layout.ObjectsDir, "info"}))
 	try check(ch.CommitCount() >= 8, "commit-graph should index all reachable commits")
 	let linearId = try ResolveRev(resolver, "linear")

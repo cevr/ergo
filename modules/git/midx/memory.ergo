@@ -25,7 +25,7 @@ func NewMemoryMIDX(format oid.Format, packNames []string, raw []Location) Memory
 	let mut filtered = []Location{}
 	for e in raw {
 		let pid = int(e.PackID)
-		if sameFormat(format, e.OID.Format) && e.OID.Raw.Len() == oid.ByteLen(format) && pid >= 0 && pid < packs.Len() {
+		if oid.SameFormat(format, e.OID.Format) && e.OID.Raw.Len() == oid.ByteLen(format) && pid >= 0 && pid < packs.Len() {
 			filtered = filtered.Append(Location{
 				OID:      e.OID,
 				PackName: packs[pid],
@@ -72,7 +72,7 @@ func PackNames(m MemoryMIDX) []string {
 
 // Lookup implements MIDXReader.Lookup on MemoryMIDX.
 func Lookup(m MemoryMIDX, id oid.OID) option.Option[Location] {
-	if !sameFormat(m.format, id.Format) || id.Raw.Len() != oid.ByteLen(m.format) {
+	if !oid.SameFormat(m.format, id.Format) || id.Raw.Len() != oid.ByteLen(m.format) {
 		return option.None
 	}
 	let mut lo = 0
