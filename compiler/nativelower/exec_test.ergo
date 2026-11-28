@@ -121,6 +121,27 @@ test NativeRecordsAgreeWithEval {
 	assert rep == ""
 }
 
+// NativeUnionsAgreeWithEval: on seeded programs, a closed union in the
+// flat tagged form (a tag word and the shared payload words) is built by
+// injection, returned and passed in memory, and an exhaustive match, with
+// or without a default arm, lowers to a tag switch that gives eval's
+// result. It builds and runs a native executable: the claim is about the
+// machine code.
+test NativeUnionsAgreeWithEval {
+	let rep = with onExecHost { agreeAll("union", "NativeUnionsAgreeWithEval") }
+	assert rep == ""
+}
+
+// NativeWideRecordsAgreeWithEval: on seeded programs, records over 16
+// bytes pass and return in the SysV memory class (on the stack, and through
+// the hidden result pointer), and scalar arguments past the sixth register
+// pass on the stack, giving eval's result. It builds and runs a native
+// executable: the claim is about the machine code.
+test NativeWideRecordsAgreeWithEval {
+	let rep = with onExecHost { agreeAll("wide", "NativeWideRecordsAgreeWithEval") }
+	assert rep == ""
+}
+
 // NativeHelloMatchesTheExampleCase runs examples/native-hello's pure package
 // as a native executable: its stdout, written through runtime/native's
 // ergo_write, is the case's expected.out, is eval's Main(), and the status

@@ -33,6 +33,26 @@ func WriteAr(ms []Member) string {
 	w.Bytes()
 }
 
+// GoArchiveLowers refuses a package the Go archive route cannot write: a
+// flat union type or a native-only op (MakeUnion, UnionTag, UnionData,
+// Trap), which only compiler/nativelower lowers.
+func GoArchiveLowers(p Package) fails Refused {
+	for t in p.Types {
+		if t.Kind == KUnion {
+			return Refused{Why: "flat union \(t.Name) is native-only"}
+		}
+	}
+	for f in p.Funcs {
+		for op in f.Ops {
+			match op {
+			case MakeUnion, UnionTag, UnionData, Trap:
+				return Refused{Why: "\(f.Name): a flat union or trap op is native-only"}
+			case _:
+			}
+		}
+	}
+}
+
 // Built is what the producer made: the archive, its fingerprint, and the
 // lowered functions (for the metadata checks).
 type Built { Archive string, Fingerprint string, Lowered []Lowered }
@@ -44,6 +64,7 @@ type Built { Archive string, Fingerprint string, Lowered []Lowered }
 func Archive(p Package, header string) Built fails Refused | Malformed | Undefined {
 	try CheckHeader(header)
 	try Check(p)
+	try GoArchiveLowers(p)
 	let layouts = ComputeLayouts(p)
 	let mut strs = CollectStrs(p)
 	let mut lowered = []Lowered{}

@@ -58,7 +58,7 @@ func (o nativeObs) String() string { return o.Kind + " " + strconv.Quote(o.Text)
 // TestNativeAgreesWithGoRoute is the native route's compliance gate
 // (docs/specs/native-backend/architecture.md, the Go route as the
 // compliance oracle; units.md, NB-4): each program of the seeded corpus
-// compiler/nativelower/agree writes (arith, control, record), and
+// compiler/nativelower/agree writes (arith, control, record, union, wide), and
 // examples/native-hello's pure package, is built by the Go route (one
 // dispatching binary, ergo build) and by the native route
 // (compiler/nativelower's ELF64 object, linked with runtime/native), and

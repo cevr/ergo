@@ -8,12 +8,14 @@
 //	nativeagree corpus -o DIR [-pkg NAME=FILE.ergo]...
 //
 // DIR/manifest.txt has one line per program, "NAME KIND SEED RESULT";
-// beside it NAME.ergo, NAME.o or NAME.refused, and NAME.eval, whose first
+// beside it NAME.ergo, NAME.ir (compiler/lower's IR, one function a line),
+// NAME.o or NAME.refused, and NAME.eval, whose first
 // line is value, defect or error and whose rest is the text.
 // internal/selfhostcheck's TestNativeAgreesWithGoRoute links the objects,
 // builds the same sources on the Go route and compares the three. Exit
 // status: 0 written, 1 a write failed, 2 usage.
 
+import compiler/ir
 import compiler/nativelower
 import compiler/nativelower/agree
 import fs
@@ -42,12 +44,29 @@ func evalText(r agree.Reference) string {
 	"error\n" + r.Text
 }
 
+func irOf(src string) string {
+	let unit = nativelower.CheckedUnit("prog", "prog.ergo", src) catch {
+	case nativelower.NotLowered as n:
+		return n.Stage + " " + n.Kind + ": " + n.Why + "\n"
+	}
+	let mut b = strings.NewBuilder()
+	for fi in 0..unit.IR.Funcs.Len() {
+		let text = ir.WriteFunc(unit.IR, fi) catch {
+		case ir.Malformed as m:
+			"malformed: " + m.Why
+		}
+		b.WriteString(text + "\n")
+	}
+	b.String()
+}
+
 func emit(dir string, name string, kind string, seed int, src string) string fails os.Exit needs fs.Writes {
 	let result = agree.ResultOf(src)
 	try write(dir+"/"+name+".ergo", src)
+	try write(dir+"/"+name+".ir", irOf(src))
 	let obj = nativelower.Build("prog", "prog.ergo", src) catch {
 	case nativelower.NotLowered as n:
-		try write(dir+"/"+name+".refused", n.Stage + " " + n.Kind + ": " + n.Why)
+		try write(dir+"/"+name+".refused", n.Stage+" "+n.Kind+": "+n.Why)
 		[]byte{}
 	}
 	if obj.Len() > 0 {
@@ -83,7 +102,7 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes {
 	for kind in agree.Kinds() {
 		for c in 0..agree.Cases {
 			let k = agree.Seed(c)
-			manifest.WriteString(try emit(dir, kind + "\(c)", kind, k, agree.Source(kind, k)))
+			manifest.WriteString(try emit(dir, kind+"\(c)", kind, k, agree.Source(kind, k)))
 		}
 	}
 	for p in pkgs {

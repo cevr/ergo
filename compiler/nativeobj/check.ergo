@@ -408,6 +408,19 @@ func checkOp(p Package, f Func, op Op, opIdx int, labels []int) fails Malformed 
 				return bad("\(f.Name): interface call result \(j) type mismatch")
 			}
 		}
+	case MakeUnion as mu:
+		if kindOf(p, f, mu.Dst) != KUnion || !inRange(mu.Tag, p.Types[slotType(f, mu.Dst)].Fields.Len()) || slotType(f, mu.Src) != p.Types[slotType(f, mu.Dst)].Fields[mu.Tag].Type {
+			return bad("\(f.Name): union injection of the wrong variant")
+		}
+	case UnionTag as ut:
+		if kindOf(p, f, ut.Src) != KUnion || kindOf(p, f, ut.Dst) != KUint8 {
+			return bad("\(f.Name): union tag of a non-union or into a non-uint8 slot")
+		}
+	case UnionData as ud:
+		if kindOf(p, f, ud.Src) != KUnion || !inRange(ud.Tag, p.Types[slotType(f, ud.Src)].Fields.Len()) || slotType(f, ud.Dst) != p.Types[slotType(f, ud.Src)].Fields[ud.Tag].Type {
+			return bad("\(f.Name): union payload read as the wrong variant")
+		}
+	case Trap:
 	case Label:
 	}
 }
@@ -524,7 +537,7 @@ func Check(p Package) fails Malformed {
 		}
 	}
 	for i, t in p.Types {
-		if !inRange(t.Kind, KIface+1) {
+		if !inRange(t.Kind, KUnion+1) {
 			return bad("type \(i): kind \(t.Kind)")
 		}
 		if (t.Kind == KPtr || t.Kind == KSlice) && !inRange(t.Elem, p.Types.Len()) {
@@ -544,6 +557,16 @@ func Check(p Package) fails Malformed {
 					if t.Fields[fj].Name == fd.Name {
 						return bad("type \(i): duplicate field \(fd.Name)")
 					}
+				}
+			}
+		}
+		if t.Kind == KUnion {
+			if t.Fields.Len() < 2 || t.Fields.Len() > 255 {
+				return bad("type \(i): a union has 2 to 255 variants")
+			}
+			for vi, vd in t.Fields {
+				if vd.Name == "" || !inRange(vd.Type, p.Types.Len()) || p.Types[vd.Type].Kind != KStruct {
+					return bad("type \(i): variant \(vi) is not a record")
 				}
 			}
 		}

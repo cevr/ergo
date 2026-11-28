@@ -21,7 +21,7 @@ let Cases = 16
 func Seed(i int) int { SeedBase + i*7919 }
 
 // Kinds are the corpus kinds the native route lowers.
-func Kinds() []string { []string{"arith", "control", "record"} }
+func Kinds() []string { []string{"arith", "control", "record", "union", "wide"} }
 
 func pick(xs []string, k int) string { xs[((k%xs.Len())+xs.Len())%xs.Len()] }
 
@@ -59,9 +59,39 @@ func recordSource(k int) string {
 	"type P { X int, Y int }\n\ntype R { A int, B int, C int }\n\nfunc mk(a int, b int) P {\n\tP{X: a \(o) b, Y: b - a}\n}\n\nfunc dot(p P, q P) int {\n\tp.X * q.X + p.Y * q.Y\n}\n\nfunc Main(argc int) int {\n\tlet a = argc * \(a)\n\tlet b = argc + \(b)\n\tlet p = mk(a, b)\n\tlet q = P{X: b, Y: a}\n\tlet r = R{A: p.X, B: q.Y, C: a - b}\n\tlet d = dot(p, q)\n\td - r.C * r.A + r.B\n}\n"
 }
 
-// Source is the seeded program of kind (arith, control, record or
-// narrow) for seed k: a pure package whose entry is Main(argc int).
+func unionSource(k int) string {
+	let sel = k % 3
+	let a = (k*13)%200 - 100
+	let b = (k*29)%150 + 1
+	let ops = []string{"+", "-", "*", "^"}
+	let cmps = []string{"<", ">", "<=", ">="}
+	let o1 = pick(ops, k)
+	let o2 = pick(ops, k/4)
+	let c1 = pick(cmps, k/16)
+	let lastArm = if (k/64)%2 == 0 { "case Tri as t:\n\t\t(t.A \(o2) t.B) * t.C ^ k" } else { "case _:\n\t\tk * 11" }
+	"type Shape =\n\t| Circle{R int}\n\t| Rect{W int, H int}\n\t| Tri{A int, B int, C int}\n\nfunc area(s Shape, k int) int {\n\tmatch s {\n\tcase Circle as c:\n\t\tc.R * c.R * 3 \(o1) k\n\tcase Rect as r:\n\t\tr.W * r.H - k\n\t\(lastArm)\n\t}\n}\n\nfunc pick(n int, a int, b int) Shape {\n\tif n == \(sel) {\n\t\treturn Circle{R: a}\n\t}\n\tif a \(c1) b {\n\t\treturn Rect{W: a, H: b}\n\t}\n\tTri{A: a, B: b, C: a - b}\n}\n\nfunc Main(argc int) int {\n\tlet s = pick(argc, argc * \(a), argc + \(b))\n\tarea(s, argc + \(k % 97))\n}\n"
+}
+
+func wideSource(k int) string {
+	let x = (k*7)%300 - 150
+	let y = (k * 11) % 500
+	let z = (k * 3) % 77
+	let ops = []string{"+", "-", "*", "^", "&", "|"}
+	let o1 = pick(ops, k)
+	let o2 = pick(ops, k/6)
+	"type W { A int, B int, C int }\n\nfunc mix(p W, q W, k int) W {\n\tW{A: (p.A \(o1) q.B) + k, B: p.B - q.C, C: p.C \(o2) q.A}\n}\n\nfunc fold(w W, a int, b int, c int, d int, e int, f int, g int) int {\n\tw.A * a + w.B * b + w.C * c + d - e + f * g\n}\n\nfunc Main(argc int) int {\n\tlet p = W{A: argc * \(x), B: argc + \(y), C: argc - \(z)}\n\tlet q = W{A: argc + \(z), B: argc * \(y), C: argc}\n\tlet m = mix(p, q, argc + \(k % 53))\n\tfold(m, argc, argc + 1, argc + 2, argc + 3, argc + 4, argc + 5, argc + 6)\n}\n"
+}
+
+// Source is the seeded program of kind (arith, control, record, union,
+// wide or narrow) for seed k: a pure package whose entry is Main(argc
+// int).
 func Source(kind string, k int) string {
+	if kind == "union" {
+		return unionSource(k)
+	}
+	if kind == "wide" {
+		return wideSource(k)
+	}
 	if kind == "arith" {
 		return arithSource(k)
 	}
