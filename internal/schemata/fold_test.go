@@ -55,7 +55,7 @@ func TestFoldedTreeTypeChecks(t *testing.T) {
 		if !strings.Contains(shapes, e.from) {
 			t.Fatalf("%s: %q not in the source", e.name, e.from)
 		}
-		variants = append(variants, Variant{ID: i + 1, Name: e.name, File: File{Path: base.Path, Data: []byte(strings.Replace(shapes, e.from, e.to, 1))}})
+		variants = append(variants, Variant{ID: i + 1, Name: e.name, Files: []File{{Path: base.Path, Data: []byte(strings.Replace(shapes, e.from, e.to, 1))}}})
 	}
 	res := Fold([]File{base}, variants)
 	if why := res.Isolated[6]; !strings.Contains(why, "type") {

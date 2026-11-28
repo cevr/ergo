@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 
+	"ergo.local/prototype/internal/schemata"
 	"ergo.local/prototype/internal/sketch/build"
 	"ergo.local/prototype/internal/sketch/lawcache"
 	"ergo.local/prototype/internal/stage"
@@ -67,7 +68,7 @@ var warmEnv = map[string]bool{
 	"GOMIPS": true, "GOMIPS64": true, "GOPPC64": true, "GORISCV64": true, "GOWASM": true,
 	"GOROOT": true, "GOTOOLCHAIN": true, "CGO_ENABLED": true,
 	"CGO_CFLAGS": true, "CGO_CPPFLAGS": true, "CGO_CXXFLAGS": true, "CGO_LDFLAGS": true,
-	"ERGO_GO": true, "ERGO_FALLBACK": true, "ERGO_LAWCACHE": true, "ERGO_SHARED_FALLBACK": true,
+	"ERGO_GO": true, "ERGO_FALLBACK": true, schemata.SpecEnv: true, "ERGO_LAWCACHE": true, "ERGO_SHARED_FALLBACK": true,
 	// Location: caches, scratch, the store's own folder, reports and the
 	// run budget's scheduling.
 	"GOTMPDIR": false, "GOCACHE": false, "GOMODCACHE": false, "GOPATH": false, "GOENV": false,

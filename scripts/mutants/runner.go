@@ -23,7 +23,7 @@ import (
 	"time"
 
 	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/scripts/mutants/schemata"
+	"ergo.local/prototype/internal/schemata"
 	"ergo.local/prototype/scripts/mutants/suitename"
 )
 
@@ -602,7 +602,7 @@ func (e *engine) env(extra ...string) []string {
 	for _, kv := range os.Environ() {
 		name, value, _ := strings.Cut(kv, "=")
 		switch name {
-		case "GOCOVERDIR", "GOMAXPROCS", "GOFLAGS", "GOWORK", MutantVariable, schemata.TraceEnv, coverGoVariable, embedObserveVariable:
+		case "GOCOVERDIR", "GOMAXPROCS", "GOFLAGS", "GOWORK", MutantVariable, schemata.TraceEnv, schemata.SpecEnv, coverGoVariable, embedObserveVariable:
 			continue
 		case "PATH":
 			if e.goRoot != "" {
