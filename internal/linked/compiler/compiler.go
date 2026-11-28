@@ -7124,7 +7124,7 @@ func strings__Repeat_1(s string, n int) string {
 
 //line compiler.go:3151
 
-func ergo__CloneTuple_63(v struct {
+func ergo__CloneTuple_64(v struct {
 	F0 string
 	F1 string
 	F2 []dense__ID[compiler_scheck_sstore__TKey]
@@ -193509,7 +193509,7 @@ func compiler_scheck_stypes__Elided(env *ergo__Env, s *compiler_scheck_sstore__S
 //line check/expr/deps.ergo:213:1
 func compiler_scheck_sexpr__importedField(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, ty dense__ID[compiler_scheck_sstore__TKey], name string, at int) option__Option[dense__ID[compiler_scheck_sstore__TKey]] {
 	/*line check/expr/deps.ergo:213:1*/ env.task.Check()
-	/*line check/expr/deps.ergo:214:1*/ p_1 := ergo__CloneTuple_63(compiler_scheck_sexpr__importedRec(*s, k, ty))
+	/*line check/expr/deps.ergo:214:1*/ p_1 := ergo__CloneTuple_64(compiler_scheck_sexpr__importedRec(*s, k, ty))
 	/*line check/expr/deps.ergo:214:1*/ path := p_1.F0
 	/*line check/expr/deps.ergo:214:1*/ rec := p_1.F1
 	/*line check/expr/deps.ergo:214:1*/ targs := p_1.F2

@@ -575,12 +575,94 @@ type Scans {
 	},
 }
 
+// OwnMethod is how a provider measured an Ownership: Extents read the
+// file's extent map (Linux FIEMAP), so Shared is the file system's own
+// figure; Unmeasured means the provider has no way to ask (a file system
+// without an extent map, a platform not yet read), so Shared is 0 and
+// says nothing about sharing.
+type OwnMethod = Extents{} | Unmeasured{}
+
+// Ownership is how many of a file's allocated bytes it shares with other
+// files (reflink clones, snapshots, deduplicated extents). Removing the
+// file frees at most Exclusive(o) bytes; a whole clone family removed
+// together frees its shared bytes once.
+type Ownership {
+	Allocated int,
+	Shared    int,
+	Method    OwnMethod,
+}
+
+// Exclusive is the bytes of o no other file shares: Allocated less Shared.
+func Exclusive(o Ownership) int { o.Allocated - o.Shared }
+
+// Owns reads, for one path without following a link, how many of its
+// allocated bytes other files share.
+type Owns {
+	..Entries,
+	// ReadOwnership measures the path's allocated and shared bytes. A
+	// directory, a link and any other non-regular entry share nothing and
+	// are Unmeasured: no extent map is read for them.
+	ReadOwnership(path string) Ownership fails NotFound | Denied | Failed,
+
+	// OwnershipAgreesWithEntry: for path and for ".", ReadOwnership fails
+	// exactly as ReadEntry fails, reports ReadEntry's AllocatedBytes,
+	// shares between none and all of them, shares nothing when
+	// Unmeasured, and is Unmeasured for every non-file.
+	law OwnershipAgreesWithEntry(path string) {
+		let dot = ReadOwnership(".") catch {
+		case NotFound, Denied, Failed:
+			Ownership{Allocated: 0, Shared: 0, Method: Unmeasured}
+		}
+		match dot.Method {
+		case Extents:
+			return false
+		case Unmeasured:
+		}
+		let mut ownFail = 0
+		let o = ReadOwnership(path) catch {
+		case NotFound:
+			ownFail = 1
+			Ownership{Allocated: 0, Shared: 0, Method: Unmeasured}
+		case Denied:
+			ownFail = 2
+			Ownership{Allocated: 0, Shared: 0, Method: Unmeasured}
+		case Failed:
+			ownFail = 3
+			Ownership{Allocated: 0, Shared: 0, Method: Unmeasured}
+		}
+		let e = ReadEntry(path) catch {
+		case NotFound:
+			return ownFail == 1
+		case Denied:
+			return ownFail == 2
+		case Failed:
+			return ownFail == 3
+		}
+		if ownFail != 0 {
+			return false
+		}
+		let file = match e.Kind {
+		case FileEntry:
+			true
+		case DirEntry, SymlinkEntry, OtherEntry:
+			false
+		}
+		let measured = match o.Method {
+		case Extents:
+			true
+		case Unmeasured:
+			false
+		}
+		o.Allocated == e.AllocatedBytes && o.Shared >= 0 && o.Shared <= o.Allocated && (measured || o.Shared == 0) && (file || !measured)
+	},
+}
+
 // Host is the file system of this host. Its unexported field gives this
 // package the construction authority (types.md, Zero values 6): no other
 // package writes fs.Host{}, its zero value or a record update of it. root
 // is "" for the host's own (NewHost), and the case's folder for a test's
 // (NewTestHost, confined.ergo).
-type Host { root string } implements Files, Writes, Entries, Scans
+type Host { root string } implements Files, Writes, Entries, Scans, Owns
 
 // NewHost is the host's Files and Writes provider. It needs Ambient: only
 // code whose row holds the authority to choose the host makes one.
@@ -723,6 +805,19 @@ func ReadEntry(h Host, path string) Entry fails NotFound | Denied | Failed {
 	}
 }
 
+// ReadOwnership measures path's allocated and shared bytes without
+// following a link: on Linux from the file's extent map (FIEMAP), counting
+// the extents the file system flags shared; elsewhere, and on a file
+// system with no extent map, Unmeasured.
+func ReadOwnership(h Host, path string) Ownership fails NotFound | Denied | Failed {
+	let raw = try hostOwnership(try atLast(h, path))
+	Ownership{
+		Allocated: raw.Allocated,
+		Shared:    raw.Shared,
+		Method:    if raw.Measured { Extents } else { Unmeasured },
+	}
+}
+
 // WriteFile makes the file at path hold text, by a new file in its
 // directory renamed over it.
 func WriteFile(h Host, path string, text string) fails NotFound | Denied | Failed {
@@ -846,6 +941,14 @@ extern go ergo.local/prototype/runtime/v1.FSDirEntry type rawDirEntry {
 }
 
 extern go ergo.local/prototype/runtime/v1.FSScanDir func hostScanDir(path string) []rawDirEntry fails NotFound | Denied | Failed
+
+extern go ergo.local/prototype/runtime/v1.FSOwnership type rawOwnership {
+	Allocated int,
+	Shared    int,
+	Measured  bool,
+}
+
+extern go ergo.local/prototype/runtime/v1.FSReadOwnership func hostOwnership(path string) rawOwnership fails NotFound | Denied | Failed
 
 func rawEntryToEntry(raw rawEntry) Entry {
 	let kind = match raw.Kind {
