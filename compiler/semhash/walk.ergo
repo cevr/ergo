@@ -1,0 +1,598 @@
+import compiler/check/bind
+import compiler/check/store
+import compiler/syntax
+import dense
+import option
+import slices
+import strconv
+
+// walker is one package's encoding state: the rows of the declaration
+// being encoded write two byte runs, x (exact) and sh (shape, literals
+// erased), from one walk. ordGen and ordVal number the locals by the
+// order they are bound (a local's name never counts), by PNode, for the
+// current generation gen; top and declOf name each package-level
+// declaration's Name row's top-level row and store row; done holds each
+// top-level row's hashes once its strongly connected part is hashed;
+// inPart marks the rows of the part being hashed; own collects the
+// imported names the row refers to.
+type walker {
+	s       store.Store,
+	u       bind.Uses,
+	ps      bind.Parents,
+	p       syntax.Parsed,
+	f       int,
+	x       []byte,
+	sh      []byte,
+	ordGen  []uint32,
+	ordVal  []uint32,
+	gen     uint32,
+	next    int,
+	topOf   []uint32,
+	declOf  []uint32,
+	exact   []string,
+	shape   []string,
+	inPart  []bool,
+	self    int,
+	own     []string,
+	imports Map[string, string],
+	visits  int,
+}
+
+func tag(w mut walker, c byte) {
+	w.x = w.x.Append(c)
+	w.sh = w.sh.Append(c)
+}
+
+func num(w mut walker, n int) {
+	let mut v = uint64(n)
+	for v >= uint64(128) {
+		tag(w, byte(v&uint64(127))|byte(128))
+		v = v >> 7
+	}
+	tag(w, byte(v))
+}
+
+func numX(w mut walker, n int) {
+	let mut v = uint64(n)
+	for v >= uint64(128) {
+		w.x = w.x.Append(byte(v&uint64(127)) | byte(128))
+		v = v >> 7
+	}
+	w.x = w.x.Append(byte(v))
+}
+
+// str writes s, length first, to both runs; strX to the exact run alone.
+func str(w mut walker, s string) {
+	num(w, s.Len())
+	w.x = w.x.AppendString(s)
+	w.sh = w.sh.AppendString(s)
+}
+
+func strX(w mut walker, s string) {
+	numX(w, s.Len())
+	w.x = w.x.AppendString(s)
+}
+
+func has(w mut walker, j int) { tag(w, if j >= 0 { byte('1') } else { byte('0') }) }
+
+func tokText(p syntax.Parsed, j int) string { if j < 0 { "" } else { syntax.TokText(p, j) } }
+
+func pnode(w walker, n dense.ID[syntax.Node]) dense.ID[store.PNode] { bind.PNodeOf(w.ps, w.f, n) }
+
+func opt(w mut walker, o dense.Opt[syntax.Node]) {
+	match dense.Unpack(o) {
+	case option.Some{Value: n}:
+		tag(w, byte('1'))
+		enc(w, n)
+	case option.None:
+		tag(w, byte('0'))
+	}
+}
+
+func list(w mut walker, l syntax.List) {
+	num(w, syntax.Len(l))
+	for i in 0..syntax.Len(l) {
+		enc(w, syntax.Item(w.p.Tree, l, i))
+	}
+}
+
+// setList writes l as a set: each item's runs, sorted, so an effect row
+// or a needs list in another order writes the same bytes.
+func setList(w mut walker, l syntax.List) {
+	let n = syntax.Len(l)
+	num(w, n)
+	let x0 = w.x.Len()
+	let s0 = w.sh.Len()
+	let mut xs = []string{}
+	let mut ss = []string{}
+	for i in 0..n {
+		let a = w.x.Len()
+		let b = w.sh.Len()
+		enc(w, syntax.Item(w.p.Tree, l, i))
+		xs = xs.Append(w.x[a:w.x.Len()].Text())
+		ss = ss.Append(w.sh[b:w.sh.Len()].Text())
+	}
+	if n < 2 {
+		return
+	}
+	w.x = w.x[0:x0]
+	w.sh = w.sh[0:s0]
+	for t in slices.Sort(xs) {
+		w.x = w.x.AppendString(t)
+	}
+	for t in slices.Sort(ss) {
+		w.sh = w.sh.AppendString(t)
+	}
+}
+
+// bindLocal numbers the local the Name row at pn declares.
+func bindLocal(w mut walker, pn dense.ID[store.PNode]) {
+	let i = dense.Index(pn)
+	w.ordGen[i] = w.gen
+	w.ordVal[i] = uint32(w.next)
+	w.next = w.next + 1
+	tag(w, byte('D'))
+}
+
+// importPath is the path of the import the store row d declares, or ""
+// for a Go import.
+func importPath(w walker, d int) string {
+	let i = store.ImportOf(w.s, store.DeclAt(w.s, d))
+	if i <= 0 { "" } else { store.ImportPaths(w.s)[i-1] }
+}
+
+// isImport reports a store row that is an import.
+func isImport(w walker, d int) bool { int(store.DeclOf(w.s, store.DeclAt(w.s, d)).Kind) == store.KindPkgName }
+
+// imported writes the imported name path.name and records it.
+func imported(w mut walker, path string, name string) {
+	let full = path + "." + name
+	tag(w, byte('I'))
+	str(w, full)
+	w.own = w.own.Append(full)
+}
+
+// ref writes a use of the top-level row t: its hashes once they are
+// known, or a mark for a row of the part being hashed (itself among
+// them).
+func ref(w mut walker, t int) {
+	if w.inPart[t] {
+		tag(w, if t == w.self { byte('S') } else { byte('P') })
+		return
+	}
+	tag(w, byte('R'))
+	w.x = w.x.AppendString(w.exact[t])
+	w.sh = w.sh.AppendString(w.shape[t])
+}
+
+// ident writes a Name row: a binding site, a local by its number, a
+// package declaration by its hashes, an import's name by path and name,
+// and any other name (a field, a member, a universe name) by its text.
+func ident(w mut walker, n dense.ID[syntax.Node]) {
+	let pn = pnode(*w, n)
+	let text = tokText(w.p, syntax.NameOf(w.p.Tree, n).Tok)
+	match bind.DefOf(w.u, pn) {
+	case bind.Local:
+		bindLocal(w, pn)
+		return
+	case bind.Law:
+		tag(w, byte('W'))
+		return
+	case bind.NoDef:
+	}
+	match bind.ResolutionOf(w.u, w.ps, pn) {
+	case bind.Declared as d:
+		let i = dense.Index(d.At)
+		if w.ordGen[i] == w.gen {
+			tag(w, byte('U'))
+			num(w, int(w.ordVal[i]))
+			return
+		}
+		let di = slot(w.declOf[i])
+		if di >= 0 && isImport(*w, di) {
+			tag(w, byte('M'))
+			str(w, importPath(*w, di))
+			return
+		}
+		let t = slot(w.topOf[i])
+		if t >= 0 {
+			ref(w, t)
+			return
+		}
+		tag(w, byte('N'))
+		str(w, text)
+	case bind.Imported as im:
+		let path = store.ImportPaths(w.s)[int(im.Ref.Import)-1]
+		imported(w, path, text)
+	case bind.Outside:
+		match importNamed(*w, text) {
+		case option.Some{Value: path}:
+			tag(w, byte('M'))
+			str(w, path)
+		case option.None:
+			tag(w, byte('O'))
+			str(w, text)
+		}
+	case bind.NotUse:
+		tag(w, byte('N'))
+		str(w, text)
+	}
+}
+
+// qualifier is the import path a selector's X names when X is an
+// import's name, or none.
+func qualifier(w walker, x dense.ID[syntax.Node]) option.Option[string] {
+	if syntax.KindOf(w.p.Tree, x) != syntax.KIdent {
+		return option.None
+	}
+	let pn = pnode(w, x)
+	match bind.ResolutionOf(w.u, w.ps, pn) {
+	case bind.Declared as d:
+		let i = dense.Index(d.At)
+		if w.ordGen[i] == w.gen {
+			return option.None
+		}
+		let di = slot(w.declOf[i])
+		if di >= 0 && isImport(w, di) {
+			let path = importPath(w, di)
+			return option.Some[string]{Value: if path == "" { "go:" + tokText(w.p, syntax.NameOf(w.p.Tree, x).Tok) } else { path }}
+		}
+		option.None
+	case bind.Outside:
+		importNamed(w, tokText(w.p, syntax.NameOf(w.p.Tree, x).Tok))
+	case _:
+		option.None
+	}
+}
+
+// importNamed is the path of the package's import named text, or none.
+func importNamed(w walker, text string) option.Option[string] { w.imports.Get(text) }
+
+// lit writes a literal token: its kind to both runs, its text to the
+// exact run alone.
+func lit(w mut walker, j int) {
+	if j < 0 {
+		tag(w, byte('0'))
+		return
+	}
+	tag(w, byte('B'))
+	tag(w, syntax.TokKind(w.p, j))
+	strX(w, syntax.TokText(w.p, j))
+}
+
+// op writes an operator or keyword token's text to both runs.
+func op(w mut walker, j int) { str(w, tokText(w.p, j)) }
+
+// enc writes row n: its kind, then its variant's semantic words and
+// children in the view's field order. Positions, doc comments and the
+// tokens a formatter may move (braces, parens, commas) are never written.
+func enc(w mut walker, n dense.ID[syntax.Node]) {
+	w.visits = w.visits + 1
+	let t = w.p.Tree
+	let k = syntax.KindOf(t, n)
+	if k == syntax.KIdent {
+		tag(w, k)
+		ident(w, n)
+		return
+	}
+	if k == syntax.KParenExpr {
+		// Parentheses group what the tree already groups.
+		enc(w, syntax.ParenExprOf(t, n).X)
+		return
+	}
+	tag(w, k)
+	match syntax.ViewOf(t, n) {
+	case syntax.File as v:
+		list(w, v.Decls)
+	case syntax.ImportDecl as v:
+		enc(w, v.Spec)
+	case syntax.ImportSpec as v:
+		opt(w, v.Name)
+		enc(w, v.Path)
+	case syntax.VarDecl as v:
+		opt(w, v.Extern)
+		has(w, v.Mut)
+		enc(w, v.Spec)
+	case syntax.VarSpec as v:
+		list(w, v.Names)
+		opt(w, v.Pattern)
+		opt(w, v.Type)
+		op(w, v.Assign)
+		opt(w, v.Value)
+	case syntax.TypeDecl as v:
+		opt(w, v.Extern)
+		enc(w, v.Name)
+		opt(w, v.TypeParams)
+		opt(w, v.Spec)
+		opt(w, v.Where)
+		opt(w, v.Derive)
+		setList(w, v.Implements)
+	case syntax.FuncDecl as v:
+		opt(w, v.Extern)
+		opt(w, v.Recv)
+		enc(w, v.Name)
+		opt(w, v.TypeParams)
+		enc(w, v.Type)
+		opt(w, v.Body)
+		opt(w, v.Implements)
+	case syntax.ContextDecl as v:
+		enc(w, v.Name)
+		opt(w, v.Fails)
+		opt(w, v.Needs)
+		enc(w, v.Body)
+	case syntax.TestDecl as v:
+		enc(w, v.Name)
+		opt(w, v.Params)
+		opt(w, v.Body)
+	case syntax.LawDecl as v:
+		enc(w, v.Name)
+		lawRest(w, v)
+	case syntax.LawReach as v:
+		has(w, v.Never)
+		op(w, v.Word)
+		tag(w, if v.Path { byte('1') } else { byte('0') })
+		list(w, v.Targets)
+		tag(w, if v.Invariant { byte('1') } else { byte('0') })
+		opt(w, v.Pred)
+	case syntax.ExternSpec as v:
+		has(w, v.Go)
+		enc(w, v.Target)
+	case syntax.ContextBody as v:
+		list(w, v.Entries)
+	case syntax.ContextEntry as v:
+		has(w, v.Replace)
+		enc(w, v.Key)
+		list(w, v.Keys)
+		opt(w, v.Value)
+	case syntax.Field as v:
+		list(w, v.Names)
+		opt(w, v.Type)
+		opt(w, v.Key)
+		opt(w, v.Any)
+		opt(w, v.Lent)
+		has(w, v.Dots)
+		opt(w, v.Where)
+		has(w, v.PurePos)
+		has(w, v.Own)
+		has(w, v.Mut)
+	case syntax.FieldList as v:
+		op(w, v.Opening)
+		list(w, v.List)
+	case syntax.NeedsClause as v:
+		setList(w, v.Names)
+	case syntax.FactClause as v:
+		num(w, v.Kind)
+		enc(w, v.Cond)
+		opt(w, v.When)
+	case syntax.MachineEntry as v:
+		op(w, v.Name)
+		enc(w, v.Value)
+	case syntax.CatchArm as v:
+		has(w, v.Case)
+		setList(w, v.Types)
+		list(w, v.Body)
+	case syntax.CaseClause as v:
+		has(w, v.Case)
+		list(w, v.List)
+		list(w, v.Body)
+	case syntax.VariantSpec as v:
+		enc(w, v.Name)
+		opt(w, v.TypeArgs)
+		enc(w, v.Fields)
+	case syntax.Name:
+	case syntax.BasicLit as v:
+		lit(w, v.Tok)
+	case syntax.CompositeLit as v:
+		opt(w, v.Type)
+		has(w, v.DotDot)
+		opt(w, v.Base)
+		list(w, v.Elts)
+	case syntax.KeyValueExpr as v:
+		enc(w, v.Key)
+		enc(w, v.Value)
+	case syntax.FuncLit as v:
+		enc(w, v.Type)
+		enc(w, v.Body)
+	case syntax.ParenExpr as v:
+		enc(w, v.X)
+	case syntax.SelectorExpr as v:
+		match qualifier(*w, v.X) {
+		case option.Some{Value: path}:
+			imported(w, path, tokText(w.p, syntax.NameOf(t, v.Sel).Tok))
+		case option.None:
+			enc(w, v.X)
+			enc(w, v.Sel)
+		}
+	case syntax.IndexExpr as v:
+		enc(w, v.X)
+		list(w, v.Indices)
+	case syntax.SliceExpr as v:
+		enc(w, v.X)
+		opt(w, v.Low)
+		opt(w, v.High)
+		opt(w, v.Max)
+		tag(w, if v.Slice3 { byte('1') } else { byte('0') })
+	case syntax.CallExpr as v:
+		enc(w, v.Fun)
+		list(w, v.Args)
+		opt(w, v.Trailing)
+		tag(w, if v.TrailingFunc { byte('1') } else { byte('0') })
+	case syntax.StarExpr as v:
+		enc(w, v.X)
+	case syntax.UnaryExpr as v:
+		op(w, v.Op)
+		enc(w, v.X)
+	case syntax.BinaryExpr as v:
+		op(w, v.Op)
+		enc(w, v.X)
+		enc(w, v.Y)
+	case syntax.TryExpr as v:
+		enc(w, v.X)
+	case syntax.CatchExpr as v:
+		enc(w, v.X)
+		list(w, v.Arms)
+	case syntax.ContextLit as v:
+		opt(w, v.Fails)
+		opt(w, v.Needs)
+		enc(w, v.Body)
+	case syntax.ArrayType as v:
+		lit(w, v.Len)
+		enc(w, v.Elt)
+	case syntax.MapType as v:
+		enc(w, v.X)
+		enc(w, v.Key)
+		enc(w, v.Value)
+		opt(w, v.Hashing)
+	case syntax.FuncType as v:
+		has(w, v.Entry)
+		has(w, v.Func)
+		opt(w, v.TypeParams)
+		enc(w, v.Params)
+		opt(w, v.Results)
+		opt(w, v.Needs)
+		has(w, v.Defects)
+		list(w, v.Facts)
+	case syntax.StructType as v:
+		enc(w, v.Fields)
+	case syntax.InterfaceType as v:
+		list(w, v.Members)
+	case syntax.ErrorRow as v:
+		setList(w, v.Types)
+	case syntax.MachineType as v:
+		enc(w, v.State)
+		enc(w, v.Signal)
+		list(w, v.Members)
+	case syntax.TupleExpr as v:
+		list(w, v.Elts)
+	case syntax.AsPattern as v:
+		enc(w, v.X)
+		enc(w, v.Name)
+	case syntax.OrPattern as v:
+		list(w, v.Alts)
+	case syntax.InterpolatedString as v:
+		list(w, v.Parts)
+	case syntax.DeclStmt as v:
+		enc(w, v.Decl)
+	case syntax.ExprStmt as v:
+		enc(w, v.X)
+	case syntax.AssignStmt as v:
+		enc(w, v.Lhs)
+		op(w, v.Tok)
+		enc(w, v.Rhs)
+	case syntax.ReturnStmt as v:
+		opt(w, v.Result)
+	case syntax.BranchStmt as v:
+		op(w, v.Tok)
+	case syntax.BlockStmt as v:
+		list(w, v.List)
+	case syntax.IfStmt as v:
+		enc(w, v.Cond)
+		enc(w, v.Body)
+		opt(w, v.Else)
+	case syntax.SwitchStmt as v:
+		enc(w, v.Tag)
+		list(w, v.Clauses)
+	case syntax.TypeSwitchStmt as v:
+		enc(w, v.Subject)
+		list(w, v.Clauses)
+	case syntax.ForStmt as v:
+		opt(w, v.Cond)
+		enc(w, v.Body)
+	case syntax.RangeStmt as v:
+		opt(w, v.Key)
+		enc(w, v.Value)
+		enc(w, v.X)
+		enc(w, v.Body)
+	case syntax.AssertStmt as v:
+		enc(w, v.X)
+	case syntax.SkipStmt as v:
+		lit(w, v.Reason)
+	case syntax.DieStmt as v:
+		enc(w, v.X)
+	case syntax.AlwaysStmt as v:
+		enc(w, v.X)
+	case syntax.SometimesStmt as v:
+		enc(w, v.X)
+	}
+}
+
+// lawRest writes a law past its name.
+func lawRest(w mut walker, v syntax.LawDecl) {
+	opt(w, v.TypeParams)
+	opt(w, v.Params)
+	opt(w, v.Body)
+	opt(w, v.Reach)
+	tag(w, if v.Equation { byte('2') } else if v.Rewrite { byte('1') } else { byte('0') })
+	has(w, v.When)
+	has(w, v.Eq)
+	op(w, v.Quant)
+}
+
+// top writes the top-level row n as enc does, but for the names it
+// declares: a declaration's own name is not its meaning, so two equal
+// bodies under two names write the same bytes.
+func top(w mut walker, n dense.ID[syntax.Node]) {
+	w.visits = w.visits + 1
+	let t = w.p.Tree
+	let k = syntax.KindOf(t, n)
+	tag(w, k)
+	match syntax.ViewOf(t, n) {
+	case syntax.FuncDecl as v:
+		opt(w, v.Extern)
+		opt(w, v.Recv)
+		opt(w, v.TypeParams)
+		enc(w, v.Type)
+		opt(w, v.Body)
+		opt(w, v.Implements)
+	case syntax.TypeDecl as v:
+		opt(w, v.Extern)
+		opt(w, v.TypeParams)
+		opt(w, v.Spec)
+		opt(w, v.Where)
+		opt(w, v.Derive)
+		setList(w, v.Implements)
+	case syntax.TestDecl as v:
+		opt(w, v.Params)
+		opt(w, v.Body)
+	case syntax.LawDecl as v:
+		lawRest(w, v)
+	case syntax.ContextDecl as v:
+		opt(w, v.Fails)
+		opt(w, v.Needs)
+		enc(w, v.Body)
+	case syntax.VarDecl as v:
+		opt(w, v.Extern)
+		has(w, v.Mut)
+		match syntax.ViewOf(t, v.Spec) {
+		case syntax.VarSpec as vs:
+			num(w, syntax.Len(vs.Names))
+			opt(w, vs.Pattern)
+			opt(w, vs.Type)
+			opt(w, vs.Value)
+		case _:
+			enc(w, v.Spec)
+		}
+	case _:
+		w.visits = w.visits - 1
+		enc(w, n)
+	}
+}
+
+// kindName is the word a top-level row's kind prints as.
+func kindName(k uint8) string {
+	if k == syntax.KFuncDecl {
+		"func"
+	} else if k == syntax.KTestDecl {
+		"test"
+	} else if k == syntax.KLawDecl {
+		"law"
+	} else if k == syntax.KTypeDecl {
+		"type"
+	} else if k == syntax.KVarDecl {
+		"let"
+	} else if k == syntax.KContextDecl {
+		"context"
+	} else {
+		"k" + strconv.Itoa(int(k))
+	}
+}
