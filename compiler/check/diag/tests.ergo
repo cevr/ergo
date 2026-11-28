@@ -1,0 +1,77 @@
+import compiler/check/bind
+import compiler/syntax
+import dense
+import option
+
+// StrayAsserts is S108 for each assert outside a test or law body (the Go
+// checker's strayAsserts, internal/sketch/check/tests.go, rule 4): its
+// innermost body is a function or a function literal, not a test or law.
+func StrayAsserts(files []bind.File, ps bind.Parents) []Diag {
+	let mut out = []Diag{}
+	for f, file in files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, i)
+			if syntax.KindOf(p.Tree, x) != syntax.KAssertStmt || assertAdmitted(p, ps, f, x) {
+				continue
+			}
+			let at = syntax.NodePos(p, x)
+			out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, x) - at, Code: CodeType, Message: "assert stands only in a test or law body"})
+		}
+	}
+	out
+}
+
+func assertAdmitted(p syntax.Parsed, ps bind.Parents, f int, x dense.ID[syntax.Node]) bool {
+	let mut cur = bind.PNodeOf(ps, f, x)
+	for {
+		match dense.Unpack(bind.ParentOf(ps, cur)) {
+		case option.Some{Value: up}:
+			let (_, row) = bind.RowOf(ps, up)
+			let k = syntax.KindOf(p.Tree, syntax.NodeAt(p.Tree, row))
+			if k == syntax.KTestDecl || k == syntax.KLawDecl {
+				return true
+			}
+			if k == syntax.KFuncLit || k == syntax.KFuncDecl {
+				return false
+			}
+			cur = up
+		case option.None:
+			return true
+		}
+	}
+}
+
+// TestNames is S108 for a test or top-level law whose name an earlier test
+// or top-level law already has (the Go checker's claimTestName,
+// internal/sketch/check/tests.go, rule 1): one namespace, declaration order.
+func TestNames(k []syntax.Parsed) []Diag {
+	let mut kinds = Map[string, string]{}
+	let mut out = []Diag{}
+	for f, p in k {
+		if p.Failed {
+			continue
+		}
+		for d in topDecls(p) {
+			let kd = syntax.KindOf(p.Tree, d)
+			if kd != syntax.KTestDecl && kd != syntax.KLawDecl {
+				continue
+			}
+			let kind = if kd == syntax.KTestDecl { "test" } else { "law" }
+			let nameNode = if kd == syntax.KTestDecl { syntax.TestDeclOf(p.Tree, d).Name } else { syntax.LawDeclOf(p.Tree, d).Name }
+			let name = textAt(p, nameNode)
+			let at = syntax.NodePos(p, nameNode)
+			match kinds.Get(name) {
+			case option.Some{Value: prior}:
+				let msg = if prior == kind { "\(kind) \(name) is declared twice" } else { "\(kind) \(name) is named like \(prior) \(name)" }
+				out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, nameNode) - at, Code: CodeType, Message: msg})
+			case option.None:
+				kinds[name] = kind
+			}
+		}
+	}
+	out
+}

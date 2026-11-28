@@ -148,20 +148,22 @@ func importedFn(s mut store.Store, k Pkg, t mut Typer, name dense.Opt[syntax.Nod
 func fieldNames(s store.Store, k Pkg, ty dense.ID[store.TKey]) option.Option[[]string] {
 	let (r, _) = recordOf(s, k, ty)
 	if r >= 0 {
+		if k.Recs[r].Derived {
+			return option.None
+		}
 		return option.Some{Value: namesOf(k.Recs[r].Fields)}
 	}
-	let kind = store.KindOfType(s, ty)
-	let f = if kind == store.KInstance && int(store.OriginOfType(s, ty).Import) == store.ForeignBit { int(store.OriginOfType(s, ty).Decl) } else { -1 }
-	if f < 0 || f >= k.Foreign.Len() {
+	let (path, rec, _) = importedRec(s, k, ty)
+	if rec == "" {
 		return option.None
 	}
-	let di = depOf(k, k.Foreign[f].Path)
+	let di = depOf(k, path)
 	if di < 0 {
 		return option.None
 	}
 	let d = k.Deps[di]
-	let dr = recOf(d.S, d.K, k.Foreign[f].Name)
-	if dr < 0 {
+	let dr = recOf(d.S, d.K, rec)
+	if dr < 0 || d.K.Recs[dr].Op || d.K.Recs[dr].Derived {
 		return option.None
 	}
 	option.Some{Value: namesOf(d.K.Recs[dr].Fields)}

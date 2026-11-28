@@ -1,0 +1,23 @@
+import compiler/syntax
+
+// PackageLets is S108 at the mut of each package-level let mut (the Go
+// checker's mutPackageLet, internal/sketch/check/bindings.go): Ergo has no
+// mutable package state.
+func PackageLets(k []syntax.Parsed) []Diag {
+	let mut out = []Diag{}
+	for f, p in k {
+		if p.Failed {
+			continue
+		}
+		for d in topDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KVarDecl {
+				continue
+			}
+			let vd = syntax.VarDeclOf(p.Tree, d)
+			if vd.Mut >= 0 {
+				out = out.Append(Diag{File: f, Offset: syntax.TokPos(p, vd.Mut), Length: 3, Code: CodeType, Message: "a package-level let cannot be mut: Ergo has no mutable package state; pass the value as a parameter, or keep it in a let mut local"})
+			}
+		}
+	}
+	out
+}

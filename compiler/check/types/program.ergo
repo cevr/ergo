@@ -104,14 +104,16 @@ func Interface(s store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, for
 // name. A member of any other form leaves the union unexpanded (none).
 func variantDecls(s store.Store, files []syntax.Parsed, d dense.ID[store.Decl]) []int {
 	let mut out = []int{}
-	match unionMembers(s, files, d) {
-	case option.Some[UnionOf] as u:
+	match unionSpec(s, files, d) {
+	case option.Some[UnionSpec] as u:
 		for m in u.Value.members {
 			let name = match syntax.ViewOf(u.Value.p.Tree, m) {
 			case syntax.VariantSpec as vs:
 				nameText(u.Value.p, vs.Name)
 			case syntax.Name:
 				nameText(u.Value.p, m)
+			case syntax.IndexExpr as ix:
+				nameText(u.Value.p, ix.X)
 			case _:
 				return []int{}
 			}
