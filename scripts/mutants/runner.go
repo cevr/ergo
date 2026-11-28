@@ -80,6 +80,10 @@ type Config struct {
 	// build once (schemata.go); the others, and every row it cannot judge
 	// beyond doubt, take the isolated path. Off: every row is isolated.
 	Schemata bool
+	// KillSets runs, with Schemata, every named test of the folded rows on
+	// each row whose site it reaches, and writes each ledger's kill sets
+	// (killsets.go).
+	KillSets bool
 	// Builds, when set, counts the run's suite builds.
 	Builds *Builds
 }

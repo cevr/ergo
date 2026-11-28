@@ -33,6 +33,11 @@ type schemaTree struct {
 	isolated map[string]string
 	base     map[string]*schemaBase
 	traces   atomic.Int64
+	// tests are the named tests of every folded row, each run on the
+	// tree once with no mutant; kills is what each did on each row
+	// (killsets.go).
+	tests []string
+	kills killSets
 }
 
 // schemaBase is a named test's run on the schemata tree with no mutant
@@ -153,6 +158,7 @@ func (e *engine) prepareSchemata(ctx context.Context, items []item, pending []in
 	}
 	slices.Sort(suites)
 	slices.Sort(tests)
+	tree.tests = tests
 	e.logf("schemata: %d rows folded into one tree (%d isolated), %d suites to build once", len(folded.Folded), len(tree.isolated), len(suites))
 	built := map[string]bool{}
 	for _, suite := range suites {
@@ -264,11 +270,26 @@ func (e *engine) judgeSchemata(ctx context.Context, w *worker, m *Mutant) (r Res
 		return Result{}, false
 	}
 	r.checked = true
-	for _, tid := range named {
+	order := slices.Clone(named)
+	if e.cfg.KillSets {
+		for _, tid := range t.tests {
+			if !slices.Contains(order, tid) {
+				order = append(order, tid)
+			}
+		}
+	}
+	outcomes := map[string]string{}
+	for _, tid := range order {
+		isNamed := slices.Contains(named, tid)
 		b := t.base[tid]
 		if b == nil || !b.ok {
-			e.logf("%s: isolated: %s %s", m.Name, tid, orElse(b.detailOf(), "has no run on the schemata tree"))
-			return Result{}, false
+			if isNamed && r.Killer == "" {
+				e.logf("%s: isolated: %s %s", m.Name, tid, orElse(b.detailOf(), "has no run on the schemata tree"))
+				t.unjudged(m.Name, tid+" "+orElse(b.detailOf(), "has no run on the schemata tree"))
+				return Result{}, false
+			}
+			outcomes[tid] = killDoubt
+			continue
 		}
 		if !b.hits[id] {
 			continue
@@ -280,21 +301,40 @@ func (e *engine) judgeSchemata(ctx context.Context, w *worker, m *Mutant) (r Res
 			r.Status, r.Detail = "", "interrupted"
 			return r, true
 		}
+		doubt := ""
 		switch {
 		case o.timeout || !o.started:
-			e.logf("%s: isolated: %s did not end as a test on the schemata tree", m.Name, tid)
-			return Result{}, false
+			doubt = tid + " did not end as a test on the schemata tree"
 		case o.reason == "":
-			r.Ran = append(r.Ran, tid)
+			outcomes[tid] = killPassed
+			if isNamed && r.Killer == "" {
+				r.Ran = append(r.Ran, tid)
+			}
 		case !hits[id]:
-			e.logf("%s: isolated: %s failed on the schemata tree without reaching the site", m.Name, tid)
-			return Result{}, false
+			doubt = tid + " failed on the schemata tree without reaching the site"
 		default:
-			r.Ran = append(r.Ran, tid)
-			r.Status, r.Killer, r.Killers, r.Reason = Killed, tid, []string{tid}, o.reason
-			r.Detail = lastLines(o.tail, 30)
-			return r, true
+			outcomes[tid] = killKilled
+			if isNamed && r.Killer == "" {
+				r.Ran = append(r.Ran, tid)
+				r.Status, r.Killer, r.Killers, r.Reason = Killed, tid, []string{tid}, o.reason
+				r.Detail = lastLines(o.tail, 30)
+				if !e.cfg.KillSets {
+					return r, true
+				}
+			}
 		}
+		if doubt != "" {
+			if isNamed && r.Killer == "" {
+				e.logf("%s: isolated: %s", m.Name, doubt)
+				t.unjudged(m.Name, doubt)
+				return Result{}, false
+			}
+			outcomes[tid] = killDoubt
+		}
+	}
+	t.record(m.Name, outcomes)
+	if r.Killer != "" {
+		return r, true
 	}
 	e.logf("%s: isolated: no test killed it on the schemata tree; the isolated path confirms the verdict", m.Name)
 	return Result{}, false
