@@ -4,9 +4,8 @@ import option
 
 // Contexts is the part of the Go checker's context rules that the
 // context's text decides (internal/sketch/check/context.go, contextsum.go):
-//   - S109 at a context's provides clause, and at an inline context's
-//     needs clause: they wait for context header checking (rows.md,
-//     Context 8);
+//   - S109 at an inline context's needs clause: it waits for context
+//     header checking (rows.md, Context 8);
 //   - S109 at an entry whose provider names a function of the package: a
 //     constructor entry waits for context construction;
 //   - S111 at an entry's key that an earlier entry of the same context
@@ -39,10 +38,7 @@ func Contexts(k []syntax.Parsed) []Diag {
 		for i in 0..syntax.NumNodes(p.Tree) {
 			let x = syntax.NodeAt(p.Tree, i)
 			match syntax.ViewOf(p.Tree, x) {
-			case syntax.ContextDecl as cd:
-				out = out.Concat(waitsAt(p, f, cd.Provides, "provides"))
 			case syntax.ContextLit as cl:
-				out = out.Concat(waitsAt(p, f, cl.Provides, "provides"))
 				out = out.Concat(waitsAt(p, f, cl.Needs, "needs"))
 			case syntax.ContextBody as cb:
 				out = out.Concat(entries(p, f, cb.Entries, funcs))

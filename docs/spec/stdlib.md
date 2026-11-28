@@ -249,7 +249,7 @@ Std `cache` (std-spike C1) remembers the value of a lookup per key, with a capac
 | Name | Signature |
 | --- | --- |
 | `Config` | `Config { Capacity int, Life duration, Idle duration }`; `0s` is no expiry |
-| `New`, `NewReleasing` | `New[K comparable, V](config Config) Cache[K, V] fails BadConfig`; `NewReleasing[K comparable, V](config Config, release escaping func(k K, v V)) Cache[K, V] fails BadConfig` (`BadConfig { Reason }`) |
+| `New`, `NewReleasing` | `New[K comparable, V](config Config) Cache[K, V] fails BadConfig`; `NewReleasing[K comparable, V](config Config, release own func(k K, v V)) Cache[K, V] fails BadConfig` (`BadConfig { Reason }`) |
 | `Get` | `Get[K comparable, V, E, R](c Cache[K, V], k K, lookup func(k K) V fails E needs R) V fails E needs time.Clock \| R` |
 | reads | `Peek[K comparable, V](c Cache[K, V], k K) Option[V] needs time.Clock`; `StatsOf(c Cache[K, V]) Stats` (`Stats { Hits, Misses, Size int }`) |
 | writes | `Put(c Cache[K, V], k K, v V) needs time.Clock`; `Invalidate(c Cache[K, V], k K) bool`; `InvalidateAll(c Cache[K, V])`; `Prune(c Cache[K, V]) needs time.Clock` |
@@ -797,6 +797,21 @@ Package `mcp` implements the Model Context Protocol (`2025-06-18`): JSON-RPC 2.0
 
 *Sources:* the MCP specification (`2025-06-18`: lifecycle, tools, resources, subscriptions, notifications, stdio, Streamable HTTP); JSON-RPC 2.0.
 
+## lsp
+
+Package `lsp` implements the Language Server Protocol (`3.17`) in pure Ergo: Content-Length byte framing over arbitrary stream chunks, a checked `Lifecycle` state machine with `$/cancelRequest` tracking, versioned incremental and full text document overlays, bidirectional UTF-8 / UTF-16 position and range codecs with `"utf-8"` capability negotiation, and unified `MemoryTransport`, `StdioTransport`, and queue-backed `LiveTransport` adapters behind the `Transport` operation type.
+
+| Declaration | What |
+| --- | --- |
+| `FrameLimits`, `DefaultLimits`, `FrameError`, `Frame`, `ParsedFrame`, `EncodeFrame`, `EncodeFrameWithType`, `ParseFrame`, `ParseExactFrame`, `ReadAllFrames`, `FrameReader`, `NewFrameReader`, `ReadFrame` | Pure-Ergo `Content-Length` header encoding/decoding by byte length, duplicate/malformed header rejection, configurable header/body bounds, and arbitrary chunked `io.Source` reassembly. |
+| `PositionEncoding` (`EncodingUTF16 \| EncodingUTF8`), `EncodingWire`, `ParseEncoding`, `NegotiateEncoding`, `NegotiateEncodingFromParams`, `Position`, `Range`, `Span`, `LineIndex`, `NewLineIndex`, `LineCount`, `LineText`, `OffsetToPosition`, `PositionToOffset`, `SpanToRange`, `RangeToSpan` | UTF-8 byte offsets/spans to/from LSP `(line, character)` coordinates with ASCII fast paths, BMP/astral surrogate-pair accounting, BOM preservation, single-break `\r\n`/`\r`/`\n` line tables, clamped EOL/EOF, and `"utf-8"` negotiation. |
+| `TextDocumentSyncKind`, `SyncError`, `TextDocumentItem`, `VersionedTextDocumentIdentifier`, `ContentChange`, `Overlay`, `NewOverlay`, `NewOverlayWithEncoding`, `DidOpen`, `DidChange`, `DidClose`, `Snapshot`, `ApplyChange`, `ApplyChanges`, `DecodeDidOpenParams`, `DecodeDidChangeParams`, `DecodeDidCloseParams` | Sequential incremental and full `didOpen`/`didChange`/`didClose` document synchronization, monotonic version checks, atomic invalid-range rollback, and sorted immutable `OverlaySnapshot` views. |
+| `LifecycleState`, `LifecycleSignal`, `LifecycleOutcome`, `StepLifecycle`, `NextLifecycle`, `Lifecycle`, `ExitCodeOf`, `IsExited`, `CancelRegistry`, `BeginRequest`, `CancelRequest`, `IsCancelled`, `FinishRequest` | Checked `Lifecycle` `machine` enforcing `Uninitialized -> Initializing -> Running -> ShuttingDown -> Exited` order (`-32002` before initialize, `-32600` after shutdown or duplicate initialize, exit `0` only after shutdown and `1` otherwise) plus `$/cancelRequest` request tracking (`-32800`). |
+| `Transport`, `TransportError`, `MemoryTransport`, `StdioTransport`, `NewStdioTransport` (`needs os.Ambient`), `NewStdioTransportFrom`, `LiveTransport`, `NewLive`, `SendClient`, `CloseClient`, `NextServer`, `ServerMessages` | Unified LSP `Transport` operation type with law `DrainsToEOF` exercised across deterministic memory scripts, chunked stdio streams, and concurrent live queues. |
+| `Server`, `ServerInfo`, `RPCError`, `Answer`, `RequestContext`, `Notification`, `Session`, `NewSession`, `HandleMessage`, `Serve`, `ServeConcurrent`, `EncodeResponse`, `EncodeErrorResponse`, `EncodeNotification`, `ParseNotification` | Session dispatch enforcing lifecycle order, negotiating encoding, routing `textDocument/*` sync notifications to the overlay, executing handlers sequentially or concurrently with preemption on `$/cancelRequest`. |
+
+*Prior art:* LSP 3.17 Base Protocol and Text Document Synchronization specification; JSON-RPC 2.0.
+
 ## lint
 
 Std `lint` (wf10 LINT4) writes a rule pack in Ergo: the program `ergo lint` starts for the rules of a namespace and talks to over the rule-pack process protocol v1 ([custom-lint.md](../specs/custom-lint.md)). It is the Ergo side of the Go SDK `ergo.local/prototype/lint` and reads and writes the same encoded form, fact schema `ergo.lint.facts` 2. Effect has no lint module. Its purpose here is that a team writes its own style guide in the language it lints, with rows and exhaustive `match` over the facts, where Effect's own rule sets (Effect-TS/tsgo, effect-oxlint) are TypeScript callbacks over syntax.
@@ -930,7 +945,7 @@ both against net/http's `DetectContentType`.
    close leaves bytes unread and the client's next read after the answer
    fails with the reset; on loopback that reset may also drop the answer,
    which is TCP's behaviour and Go's.
-2. `Serve[R](l, limits Limits, handle escaping func(Request) Response needs R | Streaming)`
+2. `Serve[R](l, limits Limits, handle own func(Request) Response needs R | Streaming)`
    has `fails InvalidLimits needs R | Scheduler`. Serve binds the request's `Streaming`
    provider around each invocation, so a handler that does not stream is a
    function of a narrower row and passes unchanged. `Limits{MaxBodyBytes,
@@ -1880,7 +1895,7 @@ The table has one row per std package, the prelude included. The Effect module i
 | `nettest` | `@effect/platform` `Socket.ts` (`makeChannel` over an in-memory pair, outside `packages/effect/src` at the pin) | W4, W5, W14 | a provider of `net.Network`, bound by `context` as `net.Host` is, with the same laws; `TestNetHostAgrees` holds it equal to the host ([net](#net) 5) | `runtime/v1/net.BenchmarkNetRoundTrip/ergo-pipe`: 2,090 (2,060 to 2,112) instructions per op, no system call |
 | `decimal` | `BigDecimal.ts` | W3, W5, W8, W10 | a value `Decimal` with a 128-bit coefficient and the scale the user wrote; `Overflow` and `DivideByZero` are typed failures, never a throw or an `Option`; `RoundingMode` is a union matched exhaustively ([decimal](#decimal)) | `internal/sketch/lower.BenchmarkStdDecimal` against the same 128-bit algorithm in hand Go on `math/bits`, as first written and with inlinable fast paths (the best hand Go), and against Go `int64` cents and `math/big.Rat` |
 | `os` | `ConfigProvider.ts`, `Config.ts` | W4, W5, W13 | the operation type `Process` with the law `GetenvIsStable`; `os.Exit` is a failure in the row ([os](#os)) | none: `Getenv` is two `runtime/v1` calls (`OSHasEnv`, `OSGetenv`); S4d makes it one lookup |
-| `os/host` | none: Effect relies on Node `os` / `@effect/platform` with throws and untyped process parsing | W4, W5, W6 | `System` capability with closed failure union `Unavailable \| NotFound \| Malformed`, construction-authorized `Host` provider (`NewHost() needs Ambient`), `Static` in-memory test provider, wire-compatible snapshots (`Status`, `LoadAvg`, `Memory`, `Volume`, `Process`), and pure `/proc` parsers with check-time invariant laws ([os/host](#oshost); [Host packages](#host-packages)) | none: reads `/proc` files and calls `runtime.NumCPU`, `os.Getpagesize`, and `hostfs.Statfs` once per query; no speed claim yet |
+| `os/host` | none: Effect relies on Node `os` / `@effect/platform` with throws and untyped process parsing | W4, W5, W6 | `System` and `Volumes` capabilities with closed failure union `Unavailable \| NotFound \| Malformed`, construction-authorized `Host` provider (`NewHost() needs Ambient`, reading `/proc` + `/proc/self/mountinfo` on Linux and `hostfs.Getfsstat` on Darwin), `Static` in-memory test provider (`NewStatic`, `WithMounts`, `NewStaticMounts`, `NewStaticMountinfo`), wire-compatible snapshots (`Status`, `LoadAvg`, `Memory`, `Volume`, `Process`, `Mount`, `MountInfo`, `MountKind`, `FilesystemGroup`), and pure `/proc` + mountinfo parsers and resolution/grouping helpers with check-time invariant laws ([os/host](#oshost); [Host packages](#host-packages)) | none: reads `/proc` files and calls `runtime.NumCPU`, `os.Getpagesize`, `hostfs.Statfs`, and `hostfs.Getfsstat` once per query; no speed claim yet |
 | `pace` | none: the pin has no collector policy (a JavaScript host owns its collector); the intent is Go's GOGC, GOMEMLIMIT and runtime.GC set per program | W4, W14, W18 | the operation type `Pacing` with the laws `EdgeKeepsValues` and `HoldKeepsValues`, and the block `Held`; its providers `Default`, `Percent`, `AtEdges` and `Counting` are bound by `context` in `cmd` main or a test ([Pacing](#pacing)) | none: `Default`'s edge is an empty call; `AtEdges`'s edge is an atomic step between reads of the heap; dash-gui's per-frame receipt is in [Pacing](#pacing) |
 | `queue` | `Queue.ts` | W5, W10, W14 | `Push` and `Pop` fail `Closed` in the row; `Poll` gives `Option`; `Offer` fails `Full` in the row, and the dropping and sliding strategies are the producer's choice per send (`Offer`, `Slide`), not queue kinds ([runtime.md, Queues](runtime.md#queues); [PubSub and send strategies](#pubsub-and-send-strategies)) | `runtime/v1.BenchmarkQueuePoll` and `runtime/v1.BenchmarkQueuePushPop` against a buffered channel; pending in `wf10/batch-10/s3/bench-pending.md` |
 | `pubsub` | `PubSub.ts` | W2, W3, W14 | a hub of shared handles with plain calls; a `Subscription` is a resource released by its scope in place of a scoped `subscribe` effect; the strategy is the producer's per send ([PubSub and send strategies](#pubsub-and-send-strategies)) | none: one `Push` per subscriber on the queue body, whose control is a buffered channel per subscriber; no speed claim |
@@ -2139,7 +2154,7 @@ Std `stream` (std-spike C4) holds the `Seq` operators that read time: Effect `St
   - `base64`: Go's two alphabets as the union `Encoding`;
   - `sync`: `Ref`, `TxRef`, `Atomically`, `Latch`;
   - `testing`: `T`, `VirtualClock`, `Discard`, `Idle`, `Point`, `At`.
-- **New:** `hmac`, `sha512`, `sha1`, `uuid` and `rand.Secure` (keyed digests, secure random bytes and RFC 9562 ids, std-spike D3), `decimal` (exact decimals, a 128-bit coefficient, std-spike D2), `set` (a value set over a Map, std-spike D1), `cache` (a capacity, a life and an idle time, one lookup per key), `tasks`, `schedule` (the schedule algebra, with laws), `retry`, `timeout`, `trace`, `log`, `metric`, `batch`, `actor` (the live machine runner: `StartMachine`, `Send`, `Ask`, `State`, `Stop`, `Changes`, `Dropped`, `Feed`, `Can`), `machines` (the runs of a machine value: the pure `Run` and `From`, `RunTimed` with state timers on the context's `time.Clock` and `Scheduler`, `Every` for a timer whose signal carries the clock's reading when it fires, `Start` for a machine with an input, `Next`, `Initial`, `Can`), `html`, `lint` (a rule pack in Ergo: the fact snapshot, `Serve`, `Manifest`; [lint](#lint)), `pubsub` (a hub that fans values out to subscriptions: [PubSub and send strategies](#pubsub-and-send-strategies)), `text` (pointer-free spans of a text: [Text spans](#text-spans)), `llm` (the contract of a language model and its providers: [llm](#llm)).
+- **New:** `hmac`, `sha512`, `sha1`, `uuid` and `rand.Secure` (keyed digests, secure random bytes and RFC 9562 ids, std-spike D3), `decimal` (exact decimals, a 128-bit coefficient, std-spike D2), `set` (a value set over a Map, std-spike D1), `cache` (a capacity, a life and an idle time, one lookup per key), `tasks`, `schedule` (the schedule algebra, with laws), `retry`, `timeout`, `trace`, `log`, `metric`, `batch`, `actor` (the live machine runner: `StartMachine`, `Send`, `Ask`, `State`, `Stop`, `Changes`, `Dropped`, `Feed`, `Can`), `machines` (the runs of a machine value: the pure `Run` and `From`, `RunTimed` with state timers on the context's `time.Clock` and `Scheduler`, `Every` for a timer whose signal carries the clock's reading when it fires, `Start` for a machine with an input, `Next`, `Initial`, `Can`), `html`, `lint` (a rule pack in Ergo: the fact snapshot, `Serve`, `Manifest`; [lint](#lint)), `lsp` (Language Server Protocol 3.17: framing, lifecycle machine, overlay sync, UTF-8/UTF-16 codecs, transports; [lsp](#lsp)), `pubsub` (a hub that fans values out to subscriptions: [PubSub and send strategies](#pubsub-and-send-strategies)), `text` (pointer-free spans of a text: [Text spans](#text-spans)), `llm` (the contract of a language model and its providers: [llm](#llm)).
 - **New:** `civil` (zone-less dates, times of day, periods and spans; Go's `cloud.google.com/go/civil` name), `tz` with `tz/iana` and `tz/host` (zones, std's own IANA copy, the host's zone files; Go's `Location` renamed zone), `tasks`, `schedule` (the schedule algebra, with laws), `retry`, `timeout`, `trace`, `log`, `metric`, `batch`, `actor` (the live machine runner: `StartMachine`, `Send`, `Ask`, `State`, `Stop`, `Changes`, `Dropped`, `Feed`, `Can`), `machines` (the runs of a machine value: the pure `Run` and `From`, `RunTimed` with state timers on the context's `time.Clock` and `Scheduler`, `Start` for a machine with an input, `Next`, `Initial`, `Can`), `html`.
 - **New:** `color` (pure CSS Color 4 parsing, spaces and contrast), `term` (terminal modes, keys, styles, SGR escapes, capability detection and colour depth), `content` (pure userland check-time content mapper contract `ContentInput -> MappedErgo`, `SourceSpanMap`, `MapperDiag`, `Plan`), `regex` (pure Ergo linear byte regular expression content mapper over `content.Plan`).
 
@@ -2260,7 +2275,7 @@ Std concurrency. `tasks.Set` is G4 ([runtime.md](runtime.md#g4-tasksset)).
 
 | Declaration | Meaning | Go body |
 | --- | --- | --- |
-| `func Transform[A, B, E, R](xs []A, limit int, f escaping func(x A) B fails E needs R) []B fails E needs R` | `f` of each element, each call on a task of its own, at most `limit` at once, the results in the order of `xs` (batch 12, C2; built). `f` is escaping: its calls run at the same time ([types.md](types.md#function-values), Function values 2; ESC1). | `TasksTransform(span Site, t *rt.Task, rel Releaser[[]B], xs []A, limit int, f func(*rt.Task, A) (B, error)) ([]B, error)` (task.go), over `rt.MapSpan` (rt tasks.go) |
+| `func Transform[A, B, E, R](xs []A, limit int, f own func(x A) B fails E needs R) []B fails E needs R` | `f` of each element, each call on a task of its own, at most `limit` at once, the results in the order of `xs` (batch 12, C2; built). `f` is escaping: its calls run at the same time ([types.md](types.md#function-values), Function values 2; ESC1). | `TasksTransform(span Site, t *rt.Task, rel Releaser[[]B], xs []A, limit int, f func(*rt.Task, A) (B, error)) ([]B, error)` (task.go), over `rt.MapSpan` (rt tasks.go) |
 | `func Race[T, E, R](blocks []func() T fails E needs R) T fails E needs R` | Each block on a task of its own; the first to end decides, and the rest are stopped and waited for (batch 12, C4; built). | `TasksRace(span Site, t *rt.Task, rel Releaser[T], blocks []func(*rt.Task) (T, error)) (T, error)` (task.go), over `rt.RaceSpan` (rt tasks.go) |
 | `law TransformEqualsLoop(xs []int, k int)`, `law TransformKeepsOrder(xs []int, k int)`, `law LimitHolds(xs []int, k int)`, `law EarliestWins(ds []int)`, `law LosersStopped(n int)` | The laws ([Std laws](#std-laws)). | `TestTasksLaws` (runtime/v1); `LosersStopped` runs in `ergo test std:tasks` |
 
@@ -2288,7 +2303,7 @@ Std concurrency. `tasks.Set` is G4 ([runtime.md](runtime.md#g4-tasksset)).
 | --- | --- | --- |
 | `type Policy = FailFast \| LogFailures \| Restart`, `type Restart { Limit int }`, `type Closed {}` | What a member's failure or defect does to its Set; the failure of `Go` on a Set that admits no more tasks. | `tasks.Closed` is `TasksClosed` (set.go); the policy records are the program's |
 | `type Set[E] { Wait() fails E, Stop(), Len() int }`, `func NewSet[E](p Policy) Set[E]`, `func NewSupervisedSet[E](s Supervision) Set[E] needs Scheduler \| time.Clock` | An owner of any number of tasks, which the calling frame owns. | `*Set` (set.go); `NewSet`'s Ergo body matches the policy and calls `newSetPolicy` (`TasksNewSetPolicy(s *Scope, kind, limit int, decide func(*rt.Task, int) time.Duration) *Set`), passing `NextRestart(LimitPolicy(r.Limit), ...)` for `Restart`; `NewSupervisedSet` calls `newSupervisedSet` (`TasksNewSupervisedSet(s *Scope, sl Sleeper, decide func(*rt.Task, int) time.Duration) *Set`), passing `NextRestart(s, ...)`; `Wait(t *rt.Task) error`, `Stop(t *rt.Task)`, `Len() int`, `Move(to *Scope) *Set` |
-| `func Go[E, R](set Set[E], body escaping func() fails E needs R) fails Closed needs R` | Starts `body` as a member. | `TasksGo(span Site, t *rt.Task, set *Set, body func(*rt.Task) error) error` (set.go) |
+| `func Go[E, R](set Set[E], body own func() fails E needs R) fails Closed needs R` | Starts `body` as a member. | `TasksGo(span Site, t *rt.Task, set *Set, body func(*rt.Task) error) error` (set.go) |
 | `law NoMemberOutlivesItsFrame(n int)`, `law FinishedAreDropped(n int)`, `law FailFastStopsTheRest(n int)`, `law RestartRunsAgain(n int)`, `law SetRestartUsesDecide(k int)`, `law SetSupervisedFollowsDecide(k int)`, `Set`'s `law StopEndsEveryMember()` | The laws ([Std laws](#std-laws)). | `TestTasksLaws` (runtime/v1) and `ergotests` |
 
 *Intent.* A program that serves (a listener's connections, a supervisor's actors) starts tasks for as long as it runs. It keeps no `Task` per started task: each should end on its own and be forgotten, and none may outlive the code that started it. Effect's `FiberSet` serves this purpose (a fiber leaves the set when it ends; the scope's close interrupts the rest; `join` fails with the first failure), and so does Go's `errgroup.Group` (`Go`, then `Wait` for the first error; `WithContext` cancels the rest). Erlang/OTP's `one_for_one` supervisor adds restarts within an intensity limit.
@@ -2752,28 +2767,34 @@ func main() fails os.Exit needs Console | Ambient {
 
 ### os/host
 
-Std `os/host` (imported as `host`) provides host resource telemetry: CPU logical cores, run-queue load averages, physical memory, volume capacities, and operating-system process snapshots.
+Std `os/host` (imported as `host`) provides host resource telemetry: CPU logical cores, run-queue load averages, physical memory, volume capacities, mounted filesystem enumeration and prefix resolution, and operating-system process snapshots.
 
 ```go
 import os/host
 
-func report() fails host.Unavailable | host.Malformed needs Console | host.System {
+func report() fails host.Unavailable | host.NotFound | host.Malformed needs Console | host.System | host.Volumes {
 	let st = try host.System.Status([]string{"/"})
 	let ps = try host.System.Processes()
-	Console.Println("cores=\(st.Cores) procs=\(ps.Len())")
+	let ms = try host.Volumes.Mounts()
+	let here = try host.Volumes.MountForPath("/")
+	Console.Println("cores=\(st.Cores) procs=\(ps.Len()) mounts=\(ms.Len()) root=\(here.Info.FSType)")
 }
 
-func main() fails host.Unavailable | host.Malformed needs Console | Ambient {
-	with context { host.System: host.NewHost() } { try report() }
+func main() fails host.Unavailable | host.NotFound | host.Malformed needs Console | Ambient {
+	let h = host.NewHost()
+	with context { host.System: h, host.Volumes: h } { try report() }
 }
 ```
 
 | Declaration | Meaning |
 | --- | --- |
-| `type System { Status(volumes []string) Status fails Unavailable \| Malformed, Processes() []Process fails Unavailable \| Malformed, law StatusInvariants(volumes []string), law ProcessesValid() }` | The capability. |
-| `type Host { live hostOnly, … }`; `func NewHost() Host needs Ambient`; `Status`, `Processes` | The live host provider over `/proc`, `runtime.NumCPU`, `os.Getpagesize`, and `hostfs.Statfs` ([Host packages](#host-packages)). |
-| `type Static { … }`; `func NewStatic(status Status, processes []Process) Static fails Malformed`; `Status`, `Processes` | The pure in-memory provider for tests and check-time laws. |
+| `type System { Status(volumes []string) Status fails Unavailable \| Malformed, Processes() []Process fails Unavailable \| Malformed, law StatusInvariants(volumes []string), law ProcessesValid() }` | The CPU, memory, volume-capacity, and process telemetry capability. |
+| `type Volumes { Mounts() []Mount fails Unavailable \| Malformed, MountForPath(path string) Mount fails Unavailable \| NotFound \| Malformed, law MountsValid(), law MountForPathMatchesPrefix() }` | The mount table enumeration and longest-prefix path-resolution capability. |
+| `type Host { live hostOnly, … }`; `func NewHost() Host needs Ambient`; `Status`, `Processes`, `Mounts`, `MountForPath` | The live host provider over `/proc` (including `/proc/self/mountinfo`), `runtime.NumCPU`, `os.Getpagesize`, `hostfs.Statfs`, and Darwin `hostfs.Getfsstat` ([Host packages](#host-packages)). |
+| `type Static { … }`; `NewStatic`, `WithMounts`, `NewStaticMounts`, `NewStaticMountinfo`; `Status`, `Processes`, `Mounts`, `MountForPath` | The pure in-memory provider of `System` and `Volumes` for tests and check-time laws. |
 | `type LoadAvg { One, Five, Fifteen float64, Running, Entities int }`; `type Memory { TotalBytes, AvailableBytes, FreeBytes, UsedBytes int64 }`; `type Volume { Path string, TotalBytes, FreeBytes, AvailableBytes, UsedBytes int64 }`; `type Status { Cores int, Load LoadAvg, Memory Memory, Volumes []Volume }` | Host status snapshot records (`UsedBytes == TotalBytes - AvailableBytes` for memory, `TotalBytes - FreeBytes` for volumes). |
+| `type PrimaryMount {}`; `type BindMount {}`; `type SubvolumeMount {}`; `type MountKind = PrimaryMount \| BindMount \| SubvolumeMount`; `type MountInfo { … }`; `type Mount { Info MountInfo, Volume Option[Volume] }`; `type FilesystemGroup { DeviceID string, Primary Mount, Mounts []Mount }` | Mount table types classifying primary, bind, and btrfs subvolume mounts with optional capacity telemetry and device grouping. |
+| `EscapeMountField`, `UnescapeMountField`, `ParseMountinfoLine`, `ParseMountinfo`, `FormatMountinfoLine`, `FormatMountinfo`, `MountsFromMountinfo`, `ValidMount`, `MatchesMountPrefix`, `ResolveMount`, `SameFilesystem`, `GroupByFilesystem` | Pure Linux `/proc/self/mountinfo` octal escape/parse/format helpers, path prefix matching, and `DeviceID` grouping with check-time laws. |
 | `type Process { PID, PPID int, State, Comm string, Cmdline []string, UserTicks, SysTicks, StartTicks, RSSBytes, VSizeBytes int64, Threads int }` | One process snapshot, sorted by `PID`; vanishing PIDs (`ENOENT` / `ESRCH` / `EACCES`) are skipped during `/proc/<pid>` scans. |
 | `type ProcStat`; `type ProcStatm`; `ParseLoadAvg`, `ParseMeminfo`, `ParseProcStat`, `ParseProcStatm`, `ParseCmdline`, `CPUTicks`, `CPUPercent`, `FindProcess` | Pure parsers and telemetry helpers with check-time invariant laws. |
 | `type Unavailable { Target, Reason string }`; `type NotFound { Target string }`; `type Malformed { Source, Reason string }`; `type Error = Unavailable \| NotFound \| Malformed` | The typed failures. |
@@ -3164,11 +3185,11 @@ A program that has ended gives its status at once and arms no deadline, whatever
 
 ### signal
 
-Std `signal` is the stops the host sends a process from outside (CAP-SIGNAL and CAP-INTERRUPT, the self-host driver's census): Ctrl-C at a terminal, a service manager's terminate, a closed terminal. Its model is Go's `os/signal` for SIGINT, SIGTERM and SIGHUP; its guarantee is Effect's interruption of the main fiber on SIGINT: a stop becomes structured cancellation, so the work it ends runs its exit actions.
+Std `signal` is the stops the host sends a process from outside (CAP-SIGNAL and CAP-INTERRUPT, the self-host driver's census): Ctrl-C at a terminal, a service manager's terminate, a closed terminal, and user-defined signals often used to trigger graceful reload or live server cutover. Its model is Go's `os/signal` for SIGINT, SIGTERM, SIGHUP, SIGUSR1 and SIGUSR2; its guarantee is Effect's interruption of the main fiber on SIGINT: a stop becomes structured cancellation, so the work it ends runs its exit actions.
 
 | Item | Meaning |
 | --- | --- |
-| `type Stop = Interrupt \| Terminate \| Hangup`; `type Stopped { Kind Stop }` | A stop the host sent, as a closed union a `match` covers; the failure of `UntilStop` when a stop ended its body. |
+| `type Stop = Interrupt \| Terminate \| Hangup \| User1 \| User2`; `type Stopped { Kind Stop }` | A stop the host sent, as a closed union a `match` covers; the failure of `UntilStop` when a stop ended its body. |
 | `type Stops { Next() Stop, Poll() Option[Stop] }` | The capability: `Next` waits for the next stop and takes it, an interruption point of the calling task; `Poll` takes a stop already delivered and never waits. |
 | `type Watched { … }`; `func Watch(kinds []Stop) Watched needs Ambient`; `func Unwatch(w Watched)` | The host's provider: from `Watch` until `Unwatch`, a stop of `kinds` no longer ends the process but is delivered to `Next` ([Host packages](#host-packages)). |
 | `type Script { … }`; `func NewScript(raised []Stop) Script`; `func Raise(s Script, k Stop)` | The provider a test or a law raises stops on, in order. |
@@ -3178,7 +3199,7 @@ Std `signal` is the stops the host sends a process from outside (CAP-SIGNAL and 
 1. Both providers deliver through a `queue.Queue`, so `Next` waits as `Pop` does: a stopped task never hangs in it. A stop that comes while eight wait untaken is dropped, as the host coalesces stops of one kind.
 2. `Watch` needs `Ambient`: only code that may choose the host's behaviour takes its stops. `Watched`'s fields give the package construction authority, so only `Watch` makes one (`TestStdHostProvidersHaveAuthority`). Pair it with `scope.OnExit() { signal.Unwatch(w) }`.
 3. When a stop comes first, `UntilStop` stops `body`'s task, whose exit actions run before `UntilStop` returns, and fails `Stopped{Kind}`. A stop that comes as `body` ends may be taken and dropped, as a loser of `tasks.Race` may take a value.
-4. `StatusOf(k)` is 128 plus the signal's number: 130 for `Interrupt`, 143 for `Terminate`, 129 for `Hangup`, the same on every Unix host, and never a status of a program's own failure (1 to 125; [os](#os) 3). A `main` ends with it as `signal.UntilStop(stops, run) catch { case signal.Stopped as s: return os.Exit{Code: signal.StatusOf(s.Kind), Message: ""} }`.
+4. `StatusOf(k)` is 128 plus the signal's number: 130 for `Interrupt`, 143 for `Terminate`, 129 for `Hangup` on every Unix host, and for `User1`/`User2`, 138/140 on Linux (144/145 on MIPS) and 158/159 on Darwin and the BSDs, never a status of a program's own failure (1 to 125; [os](#os) 3). A `main` ends with it as `signal.UntilStop(stops, run) catch { case signal.Stopped as s: return os.Exit{Code: signal.StatusOf(s.Kind), Message: ""} }`.
 5. Laws: `RaisedInOrder`, `PollTakesOnce`, `QuietRunsBody`, `StopEndsBody` and `StatusIsTheShells` ([Std laws](#std-laws)). `Stops` states no member law: it has no operation that makes a stop, so the laws state `Next` and `Poll` on `Script`.
 
 *Prior art:* Go's `signal.Notify` with `signal.Stop`, and `signal.NotifyContext` for the cancellation; Effect's runtime interrupts the main fiber on SIGINT (`runMain`); Elixir's `:os.set_signal/2` hands a signal to the `:erl_signal_server` event manager; Gleam and ReScript leave signals to their hosts (Erlang, Node's `process.on("SIGINT")`).
