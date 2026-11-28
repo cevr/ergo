@@ -77,6 +77,7 @@ type controlPlan {
 	counted       bool,
 	nested        bool,
 	borrowInvoked bool,
+	loopCall      bool,
 	inTest        bool,
 	inLaw         bool,
 	lawDeclSite   string,
@@ -116,7 +117,7 @@ func statementsWithMode(st fnb, binds localBinds, body dense.ID[syntax.Node], li
 		matches:  []matchArm{}, injections: []unionInjection{},
 		taken:    []string{}, sourceNames: []string{}, scannedNames: false, body: body, formals: n, loops: 0,
 		result:   result, unit: unit, borrowUnit: borrowUnit,
-		extended: false, nonScalar: false, counted: false, nested: false, borrowInvoked: false,
+		extended: false, nonScalar: false, counted: false, nested: false, borrowInvoked: false, loopCall: false,
 		inTest:   inTest, inLaw: inLaw, lawDeclSite: lawDeclSite,
 	}
 	if st.frame.env >= 0 {
@@ -139,7 +140,7 @@ func statementsWithMode(st fnb, binds localBinds, body dense.ID[syntax.Node], li
 	if p.extended && p.nonScalar {
 		return stop("control: non-scalar operand")
 	}
-	if p.extended && p.callees.Len() > 0 {
+	if p.callees.Len() > 0 && (p.loopCall || p.matches.Len() > 0) {
 		return stop("control: direct call decision")
 	}
 	if p.counted && p.nested {
@@ -564,11 +565,13 @@ func controlStatementYield(st fnb, binds mut localBinds, p mut controlPlan, node
 	case syntax.ForStmt as f:
 		p.extended = true
 		p.nested = p.nested || loops > 0
+		let headCalls = p.callees.Len()
 		match dense.Unpack(f.Cond) {
 		case option.Some{Value: c}:
 			try controlOperand(st, *binds, p, c)
 		case option.None:
 		}
+		p.loopCall = p.loopCall || p.callees.Len() > headCalls
 		row.readHi = p.reads.Len()
 		row.op = CWhile
 		row.x = f.Cond
@@ -1022,6 +1025,7 @@ func controlObserve(st fnb, binds localBinds, p mut controlPlan, x dense.ID[synt
 				}
 			case option.None:
 				let call = try callee(st, binds, x, ce)
+				p.loopCall = p.loopCall || p.loops > 0
 				match syntax.ViewOf(parsed.Tree, ce.Fun) {
 				case syntax.SelectorExpr as se:
 					p.callees = p.callees.Append(nameText(parsed, se.X) + "." + nameText(parsed, se.Sel))

@@ -9,7 +9,8 @@ import strings
 type failureExit { at dense.ID[syntax.Node], operands []dense.ID[syntax.Node] }
 type falliblePlan { exits []failureExit, flat bool }
 
-// envFreeFallibleFrame proves a no-call frame. Go excludes a
+// envFreeFallibleFrame proves a frame whose calls are direct calls of
+// proved pure functions (callee), so Go finds it env-free. Go excludes a
 // method or a row with several distinct failures from flat lowering.
 // No borrowed/owned operand, dynamic witness or other effect is admitted.
 func envFreeFallibleFrame(st fnb, f expr.Fn, body dense.ID[syntax.Node], name string, ops []dense.ID[store.TKey], n int) framePlan fails Unported {
@@ -36,9 +37,7 @@ func envFreeFallibleFrame(st fnb, f expr.Fn, body dense.ID[syntax.Node], name st
 			return stop("SHAPES: non-taking formals required")
 		}
 	}
-	if fallibleHasCall(st, body) {
-		return stop("CALLS: fallible frame contains a call")
-	}
+	try fallibleCalls(st, body)
 	let failure = falliblePlan{exits: try fallibleBody(st, body, ops[n], unit, members), flat: flat}
 	framePlan{env: -1, slots: n, pure: false, fallible: option.Some[falliblePlan]{Value: failure}, pollEntry: false, op: option.None}
 }
@@ -156,27 +155,27 @@ func failureVariant(st fnb, t dense.ID[store.TKey]) option.Option[dense.ID[store
 	}
 }
 
-func fallibleHasCall(st fnb, x dense.ID[syntax.Node]) bool {
+func fallibleCalls(st fnb, x dense.ID[syntax.Node]) fails Unported {
 	let p = st.p
 	match syntax.ViewOf(p.Tree, x) {
 	case syntax.FuncLit:
-		return true
+		return stop("CALLS: fallible frame contains a function literal")
 	case syntax.CallExpr as ce:
 		let bi = builtinOf(st, x, ce) catch {
-		case Unported:
-			return true
+		case Unported as u:
+			return stop("CALLS: " + u.Cause)
 		}
 		if bi == option.None {
-			return true
+			let _ = callee(st, emptyLocalBinds(), x, ce) catch {
+			case Unported as u:
+				return stop("CALLS: " + u.Cause)
+			}
 		}
 	case _:
 	}
 	for c in syntax.Children(p.Tree, x, []uint32{}) {
-		if fallibleHasCall(st, syntax.NodeAt(p.Tree, int(c))) {
-			return true
-		}
+		try fallibleCalls(st, syntax.NodeAt(p.Tree, int(c)))
 	}
-	false
 }
 
 func fallibleBody(st fnb, body dense.ID[syntax.Node], success dense.ID[store.TKey], unit bool, members []dense.ID[store.TKey]) []failureExit fails Unported {

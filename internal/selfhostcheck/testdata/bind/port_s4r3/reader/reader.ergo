@@ -42,6 +42,23 @@ func PortS4r3Scaled(x int, k int) int fails PortS4r3Bad {
 	y + 1
 }
 
+func PortS4r3Twice(x int) int { x*2 + 1 }
+
+func PortS4r3Branchy(x int) int {
+	if x > 0 {
+		PortS4r3Twice(x)
+	} else {
+		x - 1
+	}
+}
+
+func PortS4r3Doubled(x int) int fails PortS4r3Bad {
+	if x < 0 {
+		return PortS4r3Bad{Code: x}
+	}
+	PortS4r3Twice(x) + 1
+}
+
 func PortS4r3Guard(x int) fails PortS4r3Bad {
 	if x > 100 {
 		return PortS4r3Bad{Code: x}

@@ -28,7 +28,10 @@ import (
 // stopped at "nonzero start takes counted form"; and a non-method that
 // fails with one declared record lowers as Go's flat worker and wrapper
 // (PortS4r3Check, Pick, Scaled, Guard and their ...Flat workers), where it
-// stopped at "non-flat method required".
+// stopped at "non-flat method required"; and a direct call of a proved
+// pure function may sit in a fallible frame (PortS4r3Doubled) and in or
+// after a branch (PortS4r3Branchy), where it stopped at "fallible frame
+// contains a call" and "direct call decision".
 //
 // It builds compiler/cmd/irdump and runs it because the Ergo side is a
 // whole compiled program, as TestCompilerIRAgreesWithBuilder's is.
@@ -167,6 +170,9 @@ func TestIRS4R3Cutover(t *testing.T) {
 		"PortS4r3Scaled",
 		"PortS4r3ScaledFlat",
 		"PortS4r3GuardFlat",
+		"PortS4r3Branchy",
+		"PortS4r3Doubled",
+		"PortS4r3DoubledFlat",
 		"ports4r3demo_sproducer__Area",
 		"ports4r3demo_sproducer__MakeSquare",
 		"ports4r3demo_sproducer__Scale",
