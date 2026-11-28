@@ -97,7 +97,7 @@ func listing(s mut store.Store, e Env, a dense.ID[store.TKey], b dense.ID[store.
 			return out
 		}
 		for j, dd in e.deps[int(o.Import)-1].Decls {
-			if dd.Variants.Len() == 0 || dd.Name[0] < 65 || dd.Name[0] > 90 {
+			if dd.Variants.Len() == 0 || dd.Kinds.Len() > 0 || dd.Name[0] < 65 || dd.Name[0] > 90 {
 				continue
 			}
 			let u = store.TInstance(s, store.XRef{Import: o.Import, Decl: uint32(j)}, []dense.ID[store.TKey]{})

@@ -40,12 +40,18 @@ func Unused(files []bind.File, s store.Store, u bind.Uses, ps bind.Parents, miss
 // UnusedWithImports is Unused with file-local imports used by function-form
 // claim lookup counted as read.
 func UnusedWithImports(files []bind.File, s store.Store, u bind.Uses, ps bind.Parents, missing []string, held func(dense.ID[store.PNode]) bool, usedImports []expr.UsedImport) []Diag {
+	UnusedWithDiags(files, s, u, ps, missing, held, usedImports, []Diag{})
+}
+
+// UnusedWithDiags is UnusedWithImports with D3 cascade suppression from prior non-S110 diagnostics.
+func UnusedWithDiags(files []bind.File, s store.Store, u bind.Uses, ps bind.Parents, missing []string, held func(dense.ID[store.PNode]) bool, usedImports []expr.UsedImport, prior []Diag) []Diag {
 	let mut total = 0
 	for file in files {
 		if !file.Parsed.Failed {
 			total = total + syntax.NumNodes(file.Parsed.Tree)
 		}
 	}
+	let d3 = d3Exempt(files, ps, total, prior)
 	// read[n] is whether a row reads the local that row n declares.
 	let mut read = slices.Repeat([]bool{false}, total)
 	let mut locals = []dense.ID[store.PNode]{}
@@ -95,17 +101,24 @@ func UnusedWithImports(files []bind.File, s store.Store, u bind.Uses, ps bind.Pa
 		let tail = "\(hint(name)) (rows.md, Totality 1)"
 		let message = match binderOf(files, ps, n) {
 		case Let:
-			if held(n) && letBound(files, ps, n) {
-				// A resource held only for its release at scope end (D4;
-				// rows.go reportUnused, R42).
+			if (held(n) && letBound(files, ps, n)) || d3[dense.Index(n)] {
 				continue
 			}
 			"\(name) is declared and not used"
 		case ArmName:
+			if d3[dense.Index(n)] {
+				continue
+			}
 			arm + "write _ in its place" + tail
 		case ArmAs:
+			if d3[dense.Index(n)] {
+				continue
+			}
 			arm + "drop `as \(name)`" + tail
 		case CatchRest:
+			if d3[dense.Index(n)] {
+				continue
+			}
 			arm + "write case _" + tail
 		case Unreported:
 			continue
@@ -352,10 +365,131 @@ func clashKind(k int) string {
 	}
 }
 
-// anImport is an import of a file: the name it binds and the span the Go
-// checker reports it at (ImportSpec.Pos: the name's for a named, dot or
-// Go import, else the path's; to the path's end).
-type anImport { name string, last string, path string, isGo bool, alias bool, at int, end int }
+type anImport { name string, last string, path string, isGo bool, alias bool, at int, pathAt int, end int }
+
+// UnknownImports reports S104 for imported Ergo packages that are missing.
+func UnknownImports(files []bind.File, missing []string) []Diag {
+	let mut out = []Diag{}
+	if missing.Len() == 0 {
+		return out
+	}
+	for f, file in files {
+		for im in imports(file.Parsed) {
+			if !im.isGo && slices.Contains(missing, im.path) {
+				out = out.Append(Diag{File: f, Offset: im.pathAt, Length: im.end - im.pathAt, Code: "S104", Message: "unknown package \"\(im.path)\""})
+			}
+		}
+	}
+	out
+}
+
+func d3Exempt(files []bind.File, ps bind.Parents, total int, prior []Diag) []bool {
+	let mut out = slices.Repeat([]bool{false}, total)
+	let mut anyPrior = false
+	for g in prior {
+		if g.Code != CodeUnused && g.Code != "S106" {
+			anyPrior = true
+			break
+		}
+	}
+	if !anyPrior {
+		return out
+	}
+	for f, file in files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		let mut fileHas = false
+		for g in prior {
+			if g.File == f && g.Code != CodeUnused && g.Code != "S106" {
+				fileHas = true
+				break
+			}
+		}
+		if !fileHas {
+			continue
+		}
+		let tr = p.Tree
+		let n = syntax.NumNodes(tr)
+		for i in 0..n {
+			let node = syntax.NodeAt(tr, i)
+			let kd = syntax.KindOf(tr, node)
+			if kd == syntax.KVarSpec {
+				let vs = syntax.VarSpecOf(tr, node)
+				match dense.Unpack(vs.Value) {
+				case option.Some{Value: val}:
+					let lo = syntax.NodePos(p, val)
+					let hi = syntax.NodeEnd(p, val)
+					if holdsPrior(prior, f, lo, hi) {
+						for j in 0..syntax.Len(vs.Names) {
+							let idx = dense.Index(bind.PNodeOf(ps, f, syntax.Item(tr, vs.Names, j)))
+							if idx >= 0 && idx < total {
+								out[idx] = true
+							}
+						}
+						match dense.Unpack(vs.Pattern) {
+						case option.Some{Value: pat}:
+							markPatIdents(tr, ps, f, pat, &out)
+						case option.None:
+						}
+					}
+				case option.None:
+				}
+			} else if kd == syntax.KCaseClause {
+				let cc = syntax.CaseClauseOf(tr, node)
+				if syntax.Len(cc.List) > 0 && cc.Colon >= 0 {
+					let lo = syntax.NodePos(p, syntax.Item(tr, cc.List, 0))
+					let hi = syntax.TokPos(p, cc.Colon)
+					if holdsPrior(prior, f, lo, hi) {
+						for j in 0..syntax.Len(cc.List) {
+							markPatIdents(tr, ps, f, syntax.Item(tr, cc.List, j), &out)
+						}
+					}
+				}
+			} else if kd == syntax.KCatchArm {
+				let ca = syntax.CatchArmOf(tr, node)
+				if syntax.Len(ca.Types) > 0 && ca.Colon >= 0 {
+					let lo = syntax.NodePos(p, syntax.Item(tr, ca.Types, 0))
+					let hi = syntax.TokPos(p, ca.Colon)
+					if holdsPrior(prior, f, lo, hi) {
+						for j in 0..syntax.Len(ca.Types) {
+							markPatIdents(tr, ps, f, syntax.Item(tr, ca.Types, j), &out)
+						}
+					}
+				}
+			}
+		}
+	}
+	out
+}
+
+func holdsPrior(prior []Diag, f int, lo int, hi int) bool {
+	for g in prior {
+		if g.File == f && g.Code != CodeUnused && g.Code != "S106" && g.Offset >= lo && g.Offset < hi {
+			return true
+		}
+	}
+	false
+}
+
+func markPatIdents(tr syntax.Tree, ps bind.Parents, f int, root dense.ID[syntax.Node], out mut []bool) {
+	let mut stack = []dense.ID[syntax.Node]{root}
+	for stack.Len() > 0 {
+		let cur = stack[stack.Len()-1]
+		stack = stack.Slice(0, stack.Len()-1)
+		if syntax.KindOf(tr, cur) == syntax.KIdent {
+			let idx = dense.Index(bind.PNodeOf(ps, f, cur))
+			if idx >= 0 && idx < (*out).Len() {
+				(*out)[idx] = true
+			}
+			continue
+		}
+		for c in syntax.Children(tr, cur, []uint32{}) {
+			stack = stack.Append(syntax.NodeAt(tr, int(c)))
+		}
+	}
+}
 
 // imports is the file's imports, in source order.
 func imports(p syntax.Parsed) []anImport {
@@ -377,18 +511,19 @@ func imports(p syntax.Parsed) []anImport {
 			let is = syntax.ImportSpecOf(p.Tree, spec)
 			let path = strings.TrimRight(strings.TrimLeft(textAt(p, is.Path), "\""), "\"")
 			let last = path[strings.LastIndex(path, "/")+1 : path.Len()]
+			let pathAt = syntax.NodePos(p, is.Path)
 			let end = syntax.NodeEnd(p, is.Path)
 			match dense.Unpack(is.Name) {
 			case option.Some[dense.ID[syntax.Node]] as nm:
 				let alias = textAt(p, nm.Value)
 				let name = if alias == "go" { last } else { alias }
-				out = out.Append(anImport{name: name, last: last, path: path, isGo: alias == "go", alias: alias != "go", at: syntax.NodePos(p, nm.Value), end: end})
+				out = out.Append(anImport{name: name, last: last, path: path, isGo: alias == "go", alias: alias != "go", at: syntax.NodePos(p, nm.Value), pathAt: pathAt, end: end})
 			case option.None:
 				// import go PATH: the go word is its NamePos, with no name.
 				if is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go {
-					out = out.Append(anImport{name: last, last: last, path: path, isGo: true, alias: false, at: syntax.TokPos(p, is.NamePos), end: end})
+					out = out.Append(anImport{name: last, last: last, path: path, isGo: true, alias: false, at: syntax.TokPos(p, is.NamePos), pathAt: pathAt, end: end})
 				} else {
-					out = out.Append(anImport{name: last, last: last, path: path, isGo: false, alias: false, at: syntax.NodePos(p, is.Path), end: end})
+					out = out.Append(anImport{name: last, last: last, path: path, isGo: false, alias: false, at: pathAt, pathAt: pathAt, end: end})
 				}
 			}
 		}

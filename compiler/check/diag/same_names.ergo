@@ -1,0 +1,137 @@
+import compiler/syntax
+import dense
+import option
+
+type sameFunc { file int, name dense.ID[syntax.Node], key string, plain bool }
+
+// SameNames is S108 for each later function of a name whose group the
+// package cannot keep (the Go checker's collectSelfFuncs,
+// internal/sketch/check/decl.go; types.md, Methods 3): functions share a
+// name only when each one's first parameter is a distinct named type
+// declared in this package, and one other may be a plain function. main
+// is never a member.
+func SameNames(k []syntax.Parsed) []Diag {
+	let mut types = Map[string, bool]{}
+	for p in k {
+		if p.Failed {
+			continue
+		}
+		for d in topDecls(p) {
+			if syntax.KindOf(p.Tree, d) == syntax.KTypeDecl {
+				types[textAt(p, syntax.TypeDeclOf(p.Tree, d).Name)] = true
+			}
+		}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, i)
+			if syntax.KindOf(p.Tree, x) == syntax.KVariantSpec {
+				types[textAt(p, syntax.VariantSpecOf(p.Tree, x).Name)] = true
+			}
+		}
+	}
+	let mut groups = Map[string, []sameFunc]{}
+	let mut order = []string{}
+	for f, p in k {
+		if p.Failed {
+			continue
+		}
+		for d in topDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KFuncDecl {
+				continue
+			}
+			let fd = syntax.FuncDeclOf(p.Tree, d)
+			let name = textAt(p, fd.Name)
+			if has(fd.Recv) || name == "_" {
+				continue
+			}
+			let owner = ownerName(p, fd.Type)
+			let local = owner != "" && isSome(types.Get(owner))
+			let key = if has(fd.Implements) { "implements \(f) \(syntax.NodePos(p, d))" } else if local { owner } else if owner == "[]" || owner == "Map" || isBasicName(owner) { "builtin \(owner)" } else { "" }
+			let g = sameFunc{file: f, name: fd.Name, key: key, plain: key == "" && name != "main"}
+			match groups.Get(name) {
+			case option.Some{Value: gs}:
+				groups[name] = gs.Append(g)
+			case option.None:
+				groups[name] = []sameFunc{g}
+				order = order.Append(name)
+			}
+		}
+	}
+	let mut out = []Diag{}
+	for name in order {
+		let gs = match groups.Get(name) {
+		case option.Some{Value: v}:
+			v
+		case option.None:
+			[]sameFunc{}
+		}
+		if gs.Len() < 2 || sameValid(gs) {
+			continue
+		}
+		for g in gs[1:gs.Len()] {
+			let p = k[g.file]
+			let at = syntax.NodePos(p, g.name)
+			let msg = if name == "main" { "main is already declared in this package" } else { "\(name) is already declared in this package; functions share a name only when each one's first parameter is a distinct named type declared in this package, and one other may be a plain function (types.md, Methods 3)" }
+			out = out.Append(Diag{File: g.file, Offset: at, Length: syntax.NodeEnd(p, g.name) - at, Code: CodeType, Message: msg})
+		}
+	}
+	out
+}
+
+func sameValid(gs []sameFunc) bool {
+	let mut keys = Map[string, bool]{}
+	let mut plains = 0
+	for g in gs {
+		if g.plain {
+			plains = plains + 1
+			if plains > 1 {
+				return false
+			}
+			continue
+		}
+		if g.key == "" || isSome(keys.Get(g.key)) {
+			return false
+		}
+		keys[g.key] = true
+	}
+	true
+}
+
+func ownerName(p syntax.Parsed, ty dense.ID[syntax.Node]) string {
+	match syntax.ViewOf(p.Tree, ty) {
+	case syntax.FuncType as ft:
+		match syntax.ViewOf(p.Tree, ft.Params) {
+		case syntax.FieldList as fl:
+			if syntax.Len(fl.List) == 0 {
+				return ""
+			}
+			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, 0)) {
+			case syntax.Field as fd:
+				match dense.Unpack(fd.Type) {
+				case option.Some{Value: t}:
+					firstHead(p, t)
+				case option.None:
+					""
+				}
+			case _:
+				""
+			}
+		case _:
+			""
+		}
+	case _:
+		""
+	}
+}
+
+func firstHead(p syntax.Parsed, t dense.ID[syntax.Node]) string {
+	match syntax.ViewOf(p.Tree, t) {
+	case syntax.Name:
+		textAt(p, t)
+	case syntax.StarExpr as s:
+		firstHead(p, s.X)
+	case syntax.IndexExpr as ix:
+		firstHead(p, ix.X)
+	case _:
+		if syntax.KindOf(p.Tree, t) == syntax.KArrayType { "[]" } else { "" }
+	}
+}

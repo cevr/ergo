@@ -1,0 +1,113 @@
+import compiler/syntax
+import dense
+import option
+
+// CodeEntry is the code of main's rules (rows.md, Capability rows 4).
+let CodeEntry = "S113"
+
+// Entry is S113 for the package's main (the Go checker's checkEntry and
+// its call of main, internal/sketch/check/entry.go and call.go): main
+// takes no type parameters and no parameters, returns no value but an
+// error row, declares no defects, and only the host calls it.
+func Entry(k []syntax.Parsed) []Diag {
+	let mut out = []Diag{}
+	let mut declared = false
+	for f, p in k {
+		if p.Failed {
+			continue
+		}
+		for d in topDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KFuncDecl {
+				continue
+			}
+			let fd = syntax.FuncDeclOf(p.Tree, d)
+			if has(fd.Recv) || textAt(p, fd.Name) != "main" {
+				continue
+			}
+			declared = true
+			match dense.Unpack(fd.TypeParams) {
+			case option.Some[dense.ID[syntax.Node]] as tp:
+				if entryListLen(p, tp.Value) > 0 {
+					out = out.Append(entryAt(f, p, tp.Value, "main takes no type parameters; the runtime calls it (rows.md, Capability rows 4)"))
+				}
+			case option.None:
+			}
+			match syntax.ViewOf(p.Tree, fd.Type) {
+			case syntax.FuncType as ft:
+				if entryListLen(p, ft.Params) > 0 {
+					out = out.Append(entryAt(f, p, ft.Params, "main takes no parameters; the runtime calls it (rows.md, Capability rows 4)"))
+				}
+				match dense.Unpack(ft.Results) {
+				case option.Some[dense.ID[syntax.Node]] as rs:
+					match valueResult(p, rs.Value) {
+					case option.Some[dense.ID[syntax.Node]] as r:
+						out = out.Append(entryAt(f, p, r.Value, "main returns no value; only an error row is allowed, as Go's main returns nothing (rows.md, Capability rows 4; README Gap 4)"))
+					case option.None:
+					}
+				case option.None:
+				}
+				if ft.Defects >= 0 {
+					out = out.Append(entryAt(f, p, fd.Type, "main cannot declare defects: run deliberate defects inside a child task (task.Go) and observe via task.ExitOf"))
+				}
+			case _:
+			}
+		}
+	}
+	if !declared {
+		return out
+	}
+	for f, p in k {
+		if p.Failed {
+			continue
+		}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, i)
+			if syntax.KindOf(p.Tree, x) != syntax.KCallExpr {
+				continue
+			}
+			let fun = unparenRef(p.Tree, syntax.CallExprOf(p.Tree, x).Fun)
+			if syntax.KindOf(p.Tree, fun) == syntax.KIdent && textAt(p, fun) == "main" {
+				out = out.Append(entryAt(f, p, x, "main is called only by the host (rows.md, Capability rows 4)"))
+			}
+		}
+	}
+	out
+}
+
+func entryAt(f int, p syntax.Parsed, x dense.ID[syntax.Node], message string) Diag {
+	let at = syntax.NodePos(p, x)
+	Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, x) - at, Code: CodeEntry, Message: message}
+}
+
+func entryListLen(p syntax.Parsed, list dense.ID[syntax.Node]) int {
+	match syntax.ViewOf(p.Tree, list) {
+	case syntax.FieldList as fl:
+		syntax.Len(fl.List)
+	case _:
+		0
+	}
+}
+
+func valueResult(p syntax.Parsed, list dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] {
+	match syntax.ViewOf(p.Tree, list) {
+	case syntax.FieldList as fl:
+		for i in 0..syntax.Len(fl.List) {
+			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
+			case syntax.Field as fd:
+				match dense.Unpack(fd.Type) {
+				case option.Some[dense.ID[syntax.Node]] as t:
+					match syntax.ViewOf(p.Tree, t.Value) {
+					case syntax.ErrorRow:
+					case _:
+						return option.Some{Value: t.Value}
+					}
+				case option.None:
+				}
+			case _:
+			}
+		}
+		option.None
+	case _:
+		option.None
+	}
+}

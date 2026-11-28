@@ -49,7 +49,7 @@ func Dropped(s store.Store, k expr.Pkg, t expr.Typer, fs footprint.Facts, deps M
 		}
 	}
 	for c in t.Calls {
-		if !c.Recv && dense.In(cs, c.Call) {
+		if !c.Recv && !expr.IsFailedCall(t, c.Call) && dense.In(cs, c.Call) {
 			dense.SetOf(&cs, c.Call, true)
 		}
 	}

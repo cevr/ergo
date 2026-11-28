@@ -1,0 +1,491 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/infer
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+
+// RefinedSpan is one normalized interval [Lo, Hi] of a refined type.
+type RefinedSpan {
+	LoKind int,
+	LoNeg  bool,
+	LoMag  uint64,
+	HiKind int,
+	HiNeg  bool,
+	HiMag  uint64,
+}
+
+// RefinedType is a package's valid refined type declaration for expression checks.
+type RefinedType {
+	Name      string,
+	ParseName string,
+	BaseText  string,
+	WhereText string,
+	IsLen     bool,
+	ZeroOk    bool,
+	Spans     []RefinedSpan,
+}
+
+func cmpNum(k int, neg bool, mag uint64, vn bool, vm uint64) int {
+	if k < 0 {
+		return -1
+	}
+	if k > 0 {
+		return 1
+	}
+	let effNeg = neg && mag != uint64(0)
+	let vNeg = vn && vm != uint64(0)
+	if effNeg != vNeg {
+		if effNeg { -1 } else { 1 }
+	} else if mag == vm {
+		0
+	} else if (mag < vm) != effNeg {
+		-1
+	} else {
+		1
+	}
+}
+
+func spansHoldInt(spans []RefinedSpan, neg bool, mag uint64) bool {
+	for sp in spans {
+		if cmpNum(sp.LoKind, sp.LoNeg, sp.LoMag, neg, mag) <= 0 && cmpNum(sp.HiKind, sp.HiNeg, sp.HiMag, neg, mag) >= 0 {
+			return true
+		}
+	}
+	false
+}
+
+func unparenRef(tr syntax.Tree, x dense.ID[syntax.Node]) dense.ID[syntax.Node] {
+	let mut cur = x
+	for syntax.KindOf(tr, cur) == syntax.KParenExpr {
+		cur = syntax.ParenExprOf(tr, cur).X
+	}
+	cur
+}
+
+func srcTextOf(p syntax.Parsed, x dense.ID[syntax.Node]) string {
+	let src = syntax.SourceOf(p)
+	src[syntax.NodePos(p, x):syntax.NodeEnd(p, x)]
+}
+
+func parseUintLit(raw string) (bool, uint64) {
+	if raw.Len() == 0 {
+		return (false, uint64(0))
+	}
+	let mut base = uint64(10)
+	let mut i = 0
+	if raw.Len() >= 2 && raw[0] == '0' {
+		let c = raw[1]
+		if c == 'x' || c == 'X' {
+			base = uint64(16)
+			i = 2
+		} else if c == 'o' || c == 'O' {
+			base = uint64(8)
+			i = 2
+		} else if c == 'b' || c == 'B' {
+			base = uint64(2)
+			i = 2
+		}
+	}
+	let maxU uint64 = 18446744073709551615
+	let mut v = uint64(0)
+	let mut digits = false
+	for i < raw.Len() {
+		let c = raw[i]
+		i = i + 1
+		if c == '_' {
+			continue
+		}
+		let d = if c >= '0' && c <= '9' {
+			uint64(c - '0')
+		} else if c >= 'a' && c <= 'f' {
+			uint64(c-'a') + uint64(10)
+		} else if c >= 'A' && c <= 'F' {
+			uint64(c-'A') + uint64(10)
+		} else {
+			return (false, uint64(0))
+		}
+		if d >= base {
+			return (false, uint64(0))
+		}
+		digits = true
+		if v > (maxU-d)/base {
+			return (false, uint64(0))
+		}
+		v = v*base + d
+	}
+	(digits, v)
+}
+
+func utf8RuneLen(code uint64) int {
+	if code <= uint64(127) {
+		1
+	} else if code <= uint64(2047) {
+		2
+	} else if code <= uint64(65535) {
+		3
+	} else {
+		4
+	}
+}
+
+func unquoteStringLen(raw string) (bool, int) {
+	if raw.Len() < 2 {
+		return (false, 0)
+	}
+	if raw[0] == '`' && raw[raw.Len()-1] == '`' {
+		return (true, raw.Len() - 2)
+	}
+	if raw[0] != '"' || raw[raw.Len()-1] != '"' {
+		return (false, 0)
+	}
+	let mut i = 1
+	let end = raw.Len() - 1
+	let mut n = 0
+	for i < end {
+		let c = raw[i]
+		if c != '\\' {
+			n = n + 1
+			i = i + 1
+			continue
+		}
+		if i+1 >= end {
+			return (false, 0)
+		}
+		let e = raw[i+1]
+		if e == 'x' {
+			if i+3 >= end {
+				return (false, 0)
+			}
+			n = n + 1
+			i = i + 4
+		} else if e == 'u' {
+			if i+5 >= end {
+				return (false, 0)
+			}
+			let (ok, code) = parseUintLit("0x" + raw[i+2:i+6])
+			if !ok {
+				return (false, 0)
+			}
+			n = n + utf8RuneLen(code)
+			i = i + 6
+		} else if e == 'U' {
+			if i+9 >= end {
+				return (false, 0)
+			}
+			let (ok, code) = parseUintLit("0x" + raw[i+2:i+10])
+			if !ok {
+				return (false, 0)
+			}
+			n = n + utf8RuneLen(code)
+			i = i + 10
+		} else if e >= '0' && e <= '7' {
+			if i+3 >= end {
+				return (false, 0)
+			}
+			n = n + 1
+			i = i + 4
+		} else {
+			n = n + 1
+			i = i + 2
+		}
+	}
+	(true, n)
+}
+
+func parseConstStringVal(p syntax.Parsed, x0 dense.ID[syntax.Node]) (bool, int, string) {
+	let x = unparenRef(p.Tree, x0)
+	if syntax.KindOf(p.Tree, x) != syntax.KBasicLit {
+		return (false, 0, "")
+	}
+	let tok = syntax.BasicLitOf(p.Tree, x).Tok
+	if syntax.TokKind(p, tok) != syntax.String {
+		return (false, 0, "")
+	}
+	let raw = syntax.TokText(p, tok)
+	let (ok, ln) = unquoteStringLen(raw)
+	if !ok {
+		return (false, 0, "")
+	}
+	(true, ln, raw)
+}
+
+func typeAtPNode(s store.Store, k expr.Pkg, typesAt dense.Col[store.PNode, dense.Opt[store.TKey]], file int, node dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+	let pn = bind.PNodeOf(k.Ps, file, node)
+	if !dense.In(typesAt, pn) {
+		return option.None
+	}
+	dense.Unpack(dense.Of(typesAt, pn))
+}
+
+func constLenExprVal(s store.Store, k expr.Pkg, typesAt dense.Col[store.PNode, dense.Opt[store.TKey]], file int, p syntax.Parsed, x0 dense.ID[syntax.Node]) (bool, uint64) {
+	let tr = p.Tree
+	let x = unparenRef(tr, x0)
+	if syntax.KindOf(tr, x) != syntax.KCallExpr {
+		return (false, uint64(0))
+	}
+	let ce = syntax.CallExprOf(tr, x)
+	if ce.Trailing != dense.NoID[syntax.Node]() {
+		return (false, uint64(0))
+	}
+	let fun = unparenRef(tr, ce.Fun)
+	let mut targetOpt option.Option[dense.ID[syntax.Node]] = option.None
+	if syntax.KindOf(tr, fun) == syntax.KSelectorExpr && syntax.Len(ce.Args) == 0 {
+		let se = syntax.SelectorExprOf(tr, fun)
+		if types.NameText(p, se.Sel) == "Len" {
+			targetOpt = option.Some{Value: se.X}
+		}
+	} else if syntax.KindOf(tr, fun) == syntax.KIdent && syntax.Len(ce.Args) == 1 && types.NameText(p, fun) == "len" {
+		targetOpt = option.Some{Value: syntax.Item(tr, ce.Args, 0)}
+	}
+	let target = match targetOpt {
+	case option.Some{Value: tn}:
+		tn
+	case option.None:
+		return (false, uint64(0))
+	}
+	let (isS, slen, _) = parseConstStringVal(p, target)
+	if isS {
+		return (true, uint64(slen))
+	}
+	match typeAtPNode(s, k, typesAt, file, target) {
+	case option.Some{Value: ty0}:
+		let ty = infer.Unmarked(s, ty0)
+		if store.KindOfType(s, ty) == store.KArray {
+			let n = store.ArrayLen(s, ty)
+			if n >= 0 {
+				return (true, uint64(n))
+			}
+		}
+	case option.None:
+	}
+	(false, uint64(0))
+}
+
+func parseConstIntVal(s store.Store, k expr.Pkg, typesAt dense.Col[store.PNode, dense.Opt[store.TKey]], file int, p syntax.Parsed, x0 dense.ID[syntax.Node]) (bool, bool, uint64, string) {
+	let tr = p.Tree
+	let x = unparenRef(tr, x0)
+	let (isL, lv) = constLenExprVal(s, k, typesAt, file, p, x)
+	if isL {
+		return (true, false, lv, "\(lv)")
+	}
+	let kd = syntax.KindOf(tr, x)
+	let mut neg = false
+	let mut lit = x
+	if kd == syntax.KUnaryExpr {
+		let ue = syntax.UnaryExprOf(tr, x)
+		let tk = syntax.TokKind(p, ue.Op)
+		if tk == syntax.Sub {
+			neg = true
+		} else if tk != syntax.Add {
+			return (false, false, uint64(0), "")
+		}
+		lit = unparenRef(tr, ue.X)
+	}
+	if syntax.KindOf(tr, lit) != syntax.KBasicLit {
+		return (false, false, uint64(0), "")
+	}
+	let tok = syntax.BasicLitOf(tr, lit).Tok
+	if syntax.TokKind(p, tok) != syntax.Int {
+		return (false, false, uint64(0), "")
+	}
+	let raw = syntax.TokText(p, tok)
+	let (ok, v) = parseUintLit(raw)
+	if !ok {
+		return (false, false, uint64(0), "")
+	}
+	let shown = if neg && v != uint64(0) { "-\(v)" } else { "\(v)" }
+	(true, neg && v != uint64(0), v, shown)
+}
+
+func refinedTypeNameAt(s store.Store, k expr.Pkg, byName Map[string, int], typesAt dense.Col[store.PNode, dense.Opt[store.TKey]], file int, node dense.ID[syntax.Node]) int {
+	let pn = bind.PNodeOf(k.Ps, file, node)
+	if !dense.In(typesAt, pn) {
+		return -1
+	}
+	match dense.Unpack(dense.Of(typesAt, pn)) {
+	case option.Some{Value: ty0}:
+		let ty = infer.Unmarked(s, ty0)
+		if store.KindOfType(s, ty) == store.KNamed {
+			let nm = store.TypeNameText(s, store.ArgOf(s, ty))
+			match byName.Get(nm) {
+			case option.Some{Value: idx}:
+				return idx
+			case option.None:
+			}
+		}
+	case option.None:
+	}
+	-1
+}
+
+func refArithOpText(p syntax.Parsed, tokIdx int) string {
+	let tk = syntax.TokKind(p, tokIdx)
+	if tk >= syntax.Add && tk <= syntax.AndNot {
+		return syntax.TokText(p, tokIdx)
+	}
+	""
+}
+
+func refIsLocal(u bind.Uses, ps bind.Parents, file int, id dense.ID[syntax.Node]) bool {
+	match bind.ResolutionOf(u, ps, bind.PNodeOf(ps, file, id)) {
+	case bind.Declared as d:
+		match bind.DefOf(u, d.At) {
+		case bind.Local:
+			true
+		case _:
+			false
+		}
+	case _:
+		false
+	}
+}
+
+// RefinementUses checks conversions, literals, arithmetic, slices, and zero
+// values of the package's refined types.
+func RefinementUses(s store.Store, k expr.Pkg, t expr.Typer, refs []RefinedType) []Diag {
+	let mut out = []Diag{}
+	if refs.Len() == 0 {
+		return out
+	}
+	let mut byName = Map[string, int]{}
+	for i, r in refs {
+		byName[r.Name] = i
+	}
+	let mut total = 0
+	for p in k.Parsed {
+		if !p.Failed {
+			total = total + syntax.NumNodes(p.Tree)
+		}
+	}
+	let mut typesAt = dense.ColWithCap[store.PNode, dense.Opt[store.TKey]](total)
+	for _ in 0..total {
+		dense.Push(&typesAt, dense.NoID[store.TKey]())
+	}
+	for e in t.Entries {
+		if dense.In(typesAt, e.At) {
+			dense.SetOf(&typesAt, e.At, dense.OptOf(e.T))
+		}
+	}
+	for f, p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		let tr = p.Tree
+		let n = syntax.NumNodes(tr)
+		for i in 0..n {
+			let node = syntax.NodeAt(tr, i)
+			let kd = syntax.KindOf(tr, node)
+			if kd == syntax.KVarSpec {
+				let vs = syntax.VarSpecOf(tr, node)
+				if vs.Value == dense.NoID[syntax.Node]() && syntax.Len(vs.Names) > 0 {
+					match dense.Unpack(vs.Type) {
+					case option.Some{Value: tyNode}:
+						let uTy = unparenRef(tr, tyNode)
+						if syntax.KindOf(tr, uTy) == syntax.KIdent {
+							match byName.Get(types.NameText(p, uTy)) {
+							case option.Some{Value: ri}:
+								let r = refs[ri]
+								if !r.ZeroOk {
+									let nmNode = syntax.Item(tr, vs.Names, 0)
+									let pos = syntax.NodePos(p, nmNode)
+									out = out.Append(Diag{File: f, Offset: pos, Length: syntax.NodeEnd(p, nmNode) - pos, Code: "S108", Message: "let \(types.NameText(p, nmNode)) of type \(r.Name) needs a value: \(r.Name) has no zero value (types.md, Zero values 3)"})
+								}
+							case option.None:
+							}
+						}
+					case option.None:
+					}
+				}
+			} else if kd == syntax.KCallExpr {
+				let ce = syntax.CallExprOf(tr, node)
+				if ce.Trailing == dense.NoID[syntax.Node]() && syntax.Len(ce.Args) == 1 {
+					let fun = unparenRef(tr, ce.Fun)
+					if syntax.KindOf(tr, fun) == syntax.KIdent && !refIsLocal(k.U, k.Ps, f, fun) {
+						match byName.Get(types.NameText(p, fun)) {
+						case option.Some{Value: ri}:
+							let r = refs[ri]
+							let arg = syntax.Item(tr, ce.Args, 0)
+							let pos = syntax.NodePos(p, node)
+							let length = syntax.NodeEnd(p, node) - pos
+							if r.IsLen {
+								let (isS, slen, rawStr) = parseConstStringVal(p, arg)
+								if isS {
+									if !spansHoldInt(r.Spans, false, uint64(slen)) {
+										out = out.Append(Diag{File: f, Offset: pos, Length: length, Code: "S108", Message: "\(rawStr) (length \(slen)) is not a \(r.Name): its where is \(r.WhereText) (types.md, Refinements 6)"})
+									}
+									continue
+								}
+							}
+							let (isC, neg, mag, shown) = parseConstIntVal(s, k, typesAt, f, p, arg)
+							if isC && !r.IsLen {
+								if !spansHoldInt(r.Spans, neg, mag) {
+									out = out.Append(Diag{File: f, Offset: pos, Length: length, Code: "S108", Message: "\(shown) is not a \(r.Name): its where is \(r.WhereText) (types.md, Refinements 6)"})
+								}
+							} else if !isC {
+								let argTxt = srcTextOf(p, unparenRef(tr, arg))
+								out = out.Append(Diag{File: f, Offset: pos, Length: length, Code: "S108", Message: "a conversion into \(r.Name) is checked only for a constant; write \(r.ParseName)(\(argTxt)), which checks its where \(r.WhereText) (types.md, Refinements 6)"})
+							}
+						case option.None:
+						}
+					}
+				}
+			} else if kd == syntax.KCompositeLit {
+				let cl = syntax.CompositeLitOf(tr, node)
+				if cl.Base == dense.NoID[syntax.Node]() {
+					match dense.Unpack(cl.Type) {
+					case option.Some{Value: tyNode}:
+						let uTy = unparenRef(tr, tyNode)
+						if syntax.KindOf(tr, uTy) == syntax.KIdent {
+							match byName.Get(types.NameText(p, uTy)) {
+							case option.Some{Value: ri}:
+								let r = refs[ri]
+								let pos = syntax.NodePos(p, node)
+								out = out.Append(Diag{File: f, Offset: pos, Length: syntax.NodeEnd(p, node) - pos, Code: "S108", Message: "a literal of \(r.Name) is not checked against its where; write \(r.ParseName)(\(r.BaseText){…})"})
+							case option.None:
+							}
+						}
+					case option.None:
+					}
+				}
+			} else if kd == syntax.KBinaryExpr {
+				let be = syntax.BinaryExprOf(tr, node)
+				let opTxt = refArithOpText(p, be.Op)
+				if opTxt != "" {
+					let mut ri = refinedTypeNameAt(s, k, byName, typesAt, f, be.X)
+					if ri < 0 {
+						ri = refinedTypeNameAt(s, k, byName, typesAt, f, be.Y)
+					}
+					if ri >= 0 {
+						let r = refs[ri]
+						let pos = syntax.NodePos(p, node)
+						out = out.Append(Diag{File: f, Offset: pos, Length: syntax.NodeEnd(p, node) - pos, Code: "S108", Message: "operator \(opTxt) on \(r.Name) could leave its where; convert first: \(r.BaseText)(…) \(opTxt) … (types.md, Refinements 7)"})
+					}
+				}
+			} else if kd == syntax.KUnaryExpr {
+				let ue = syntax.UnaryExprOf(tr, node)
+				let tk = syntax.TokKind(p, ue.Op)
+				if tk == syntax.Add || tk == syntax.Sub || tk == syntax.Xor {
+					let ri = refinedTypeNameAt(s, k, byName, typesAt, f, ue.X)
+					if ri >= 0 {
+						let r = refs[ri]
+						let opTxt = syntax.TokText(p, ue.Op)
+						let pos = syntax.NodePos(p, node)
+						out = out.Append(Diag{File: f, Offset: pos, Length: syntax.NodeEnd(p, node) - pos, Code: "S108", Message: "operator \(opTxt) on \(r.Name) could leave its where; convert first: \(opTxt)\(r.BaseText)(…) (types.md, Refinements 7)"})
+					}
+				}
+			} else if kd == syntax.KSliceExpr {
+				let se = syntax.SliceExprOf(tr, node)
+				let ri = refinedTypeNameAt(s, k, byName, typesAt, f, se.X)
+				if ri >= 0 {
+					let r = refs[ri]
+					let pos = syntax.NodePos(p, node)
+					out = out.Append(Diag{File: f, Offset: pos, Length: syntax.NodeEnd(p, node) - pos, Code: "S108", Message: "a slice of \(r.Name) could leave its where; convert first: \(r.BaseText)(…)[…] (types.md, Refinements 7)"})
+				}
+			}
+		}
+	}
+	out
+}
