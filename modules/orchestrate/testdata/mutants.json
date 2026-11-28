@@ -845,6 +845,34 @@
           "examples:modules/orchestrate"
         ]
       }
+    },
+    {
+      "name": "tandem-migration-step-dropped",
+      "origin": "wf10/ORCH-TANDEM r2",
+      "file": "modules/orchestrate/sqlite/schema.ergo",
+      "from": "\tfor col in []string{\"lease_actor\", \"lease_base_head\", \"lease_since\", \"lease_until\"} {\n\t\tif !(try hasColumnTx(\"run_meta\", col)) {\n",
+      "to": "\tfor col in []string{} {\n\t\tif !(try hasColumnTx(\"run_meta\", col)) {\n",
+      "rule": "migration step dropped: a store of each earlier schema version, migrated, runs every command: PersistenceChecks.MigrationFromEachVersionRunsEveryCommand.",
+      "killers": [],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "tandem-migration-lease-copy-dropped",
+      "origin": "wf10/ORCH-TANDEM r2",
+      "file": "modules/orchestrate/sqlite/schema.ergo",
+      "from": "\t\t\t\"UPDATE run_meta SET lease_actor = l.actor, lease_base_head = l.base_head, lease_since = l.since, lease_until = l.until FROM landing_leases AS l WHERE l.repo = run_meta.repo AND l.run = run_meta.run\",\n",
+      "to": "\t\t\t\"SELECT 1 FROM landing_leases\",\n",
+      "rule": "A lease held in the schema-4 landing_leases table stays held after migration: PersistenceChecks.MigrationFromEachVersionRunsEveryCommand.",
+      "killers": [],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
     }
   ]
 }
