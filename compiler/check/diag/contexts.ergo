@@ -1,0 +1,97 @@
+import compiler/syntax
+import dense
+import option
+
+// Contexts is the part of the Go checker's context rules that the
+// context's text decides (internal/sketch/check/context.go, contextsum.go):
+//   - S109 at an inline context's needs clause: it waits for context
+//     header checking (rows.md, Context 8);
+//   - S109 at an entry whose provider names a function of the package: a
+//     constructor entry waits for context construction;
+//   - S111 at an entry's key that an earlier entry of the same context
+//     already binds: a context binds a capability once (rows.md,
+//     Context 1).
+func Contexts(k []syntax.Parsed) []Diag {
+	let mut out = []Diag{}
+	for f, p in k {
+		if p.Failed {
+			continue
+		}
+		let mut funcs = Map[string, bool]{}
+		for d in topDecls(p) {
+			if syntax.KindOf(p.Tree, d) == syntax.KFuncDecl {
+				let fd = syntax.FuncDeclOf(p.Tree, d)
+				if !has(fd.Extern) && !has(fd.Recv) {
+					funcs[textAt(p, fd.Name)] = true
+				}
+			}
+		}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			match syntax.ViewOf(p.Tree, syntax.NodeAt(p.Tree, i)) {
+			case syntax.VarSpec as vs:
+				for j in 0..syntax.Len(vs.Names) {
+					funcs = funcs.Delete(textAt(p, syntax.Item(p.Tree, vs.Names, j)))
+				}
+			case _:
+			}
+		}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, i)
+			match syntax.ViewOf(p.Tree, x) {
+			case syntax.ContextLit as cl:
+				out = out.Concat(waitsAt(p, f, cl.Needs, "needs"))
+			case syntax.ContextBody as cb:
+				out = out.Concat(entries(p, f, cb.Entries, funcs))
+			case _:
+			}
+		}
+	}
+	out
+}
+
+func waitsAt(p syntax.Parsed, f int, clause dense.Opt[syntax.Node], word string) []Diag {
+	match dense.Unpack(clause) {
+	case option.Some{Value: c}:
+		let at = syntax.NodePos(p, c)
+		[]Diag{Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, c) - at, Code: "S109", Message: "a context's \(word) clause waits for context header checking (rows.md Context 8); it is not checked yet"}}
+	case option.None:
+		[]Diag{}
+	}
+}
+
+func entries(p syntax.Parsed, f int, l syntax.List, funcs Map[string, bool]) []Diag {
+	let mut out = []Diag{}
+	let mut first = Map[string, int]{}
+	for i in 0..syntax.Len(l) {
+		let e = syntax.Item(p.Tree, l, i)
+		if syntax.KindOf(p.Tree, e) != syntax.KContextEntry {
+			continue
+		}
+		let ce = syntax.ContextEntryOf(p.Tree, e)
+		match dense.Unpack(ce.Value) {
+		case option.Some{Value: v}:
+			let mut keys = []dense.ID[syntax.Node]{ce.Key}
+			for j in 0..syntax.Len(ce.Keys) {
+				keys = keys.Append(syntax.Item(p.Tree, ce.Keys, j))
+			}
+			for key in keys {
+				let name = syntax.SourceOf(p)[syntax.NodePos(p, key):syntax.NodeEnd(p, key)]
+				match first.Get(name) {
+				case option.Some{Value: n}:
+					if n != i+1 {
+						let at = syntax.NodePos(p, key)
+						out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, key) - at, Code: "S111", Message: "\(name) has a second entry in this context, entry \(i + 1); the first is entry \(n), and a context binds a capability once (rows.md, Context 1)"})
+					}
+				case option.None:
+					first[name] = i + 1
+				}
+			}
+			if syntax.KindOf(p.Tree, v) == syntax.KIdent && isSome(funcs.Get(textAt(p, v))) {
+				let at = syntax.NodePos(p, v)
+				out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, v) - at, Code: "S109", Message: "a constructor entry waits for context construction; write a provider value, not a function"})
+			}
+		case option.None:
+		}
+	}
+	out
+}

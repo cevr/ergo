@@ -1,0 +1,392 @@
+import compiler/check/infer
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+
+// WireReason returns the diagnostic explanation when root does not satisfy
+// the wire constraint, or "" when root satisfies wire.
+func WireReason(s mut store.Store, k Pkg, t Typer, pcons []paramCons, root dense.ID[store.TKey]) string {
+	let pnames = if t.fn >= 0 && t.fn < k.Fns.Len() { k.Fns[t.fn].Params } else { []string{} }
+	WireReasonNamed(s, k, pnames, pcons, root)
+}
+
+// WireReasonNamed is WireReason using explicit type parameter names pnames.
+func WireReasonNamed(s mut store.Store, k Pkg, pnames []string, pcons []paramCons, root dense.ID[store.TKey]) string {
+	let u = infer.Unmarked(*s, root)
+	if hasInvalidT(*s, u, 0) || anyGoForeign(*s, k, u, 0) {
+		return ""
+	}
+	let rootStr = wireTypeStr(*s, k, pnames, u)
+	let mut seen = []dense.ID[store.TKey]{}
+	wireFault(s, k, pnames, pcons, rootStr, u, "", &seen)
+}
+
+func wireTypeStr(s store.Store, k Pkg, pnames []string, ty dense.ID[store.TKey]) string {
+	types.Text(s, types.Names{Params: pnames, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}, ty)
+}
+
+func wireSeenHas(seen []dense.ID[store.TKey], ty dense.ID[store.TKey]) bool {
+	for x in seen {
+		if x == ty {
+			return true
+		}
+	}
+	false
+}
+
+func wireFaultMsg(s store.Store, k Pkg, pnames []string, rootStr string, ty dense.ID[store.TKey], path string, why string) string {
+	if path == "" {
+		return "\(rootStr) does not satisfy wire: it \(why) (types.md, Codecs 1)"
+	}
+	"\(rootStr) does not satisfy wire: its part \(rootStr)\(path), of type \(wireTypeStr(s, k, pnames, ty)), \(why) (types.md, Codecs 1)"
+}
+
+func wireIsProviderMap(s store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
+	if store.KindOfType(s, ty) != store.KInstance {
+		return false
+	}
+	let o = store.OriginOfType(s, ty)
+	let ops = store.OperandsOf(s, ty)
+	if ops.Len() != 3 {
+		return false
+	}
+	if int(o.Import) == store.ForeignBit {
+		let f = int(o.Decl)
+		return f >= 0 && f < k.Foreign.Len() && k.Foreign[f].Name == "hashTable" && k.Foreign[f].Path == "prelude"
+	}
+	o.Import == uint32(0) && store.PathOf(s) == "prelude" && int(o.Decl) < store.NumDecls(s) && store.DeclText(s, int(o.Decl)) == "hashTable"
+}
+
+func wireIsRefined(s store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
+	if store.KindOfType(s, ty) == store.KNamed {
+		match store.Lookup(s, store.TypeNameText(s, store.ArgOf(s, ty))) {
+		case option.Some{Value: d}:
+			let di = dense.Index(d)
+			return di >= 0 && di < k.facts.decls.Len() && k.facts.decls[di].refined
+		case option.None:
+		}
+	}
+	false
+}
+
+func wireIsOpType(s store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
+	let kind = store.KindOfType(s, ty)
+	if kind == store.KNamed {
+		match store.Lookup(s, store.TypeNameText(s, store.ArgOf(s, ty))) {
+		case option.Some{Value: d}:
+			let di = dense.Index(d)
+			return di >= 0 && di < k.facts.decls.Len() && k.facts.decls[di].isOp
+		case option.None:
+		}
+		return false
+	}
+	if kind == store.KInstance {
+		let o = store.OriginOfType(s, ty)
+		if int(o.Import) == 0 {
+			let di = int(o.Decl)
+			return di >= 0 && di < k.facts.decls.Len() && k.facts.decls[di].isOp
+		}
+		if int(o.Import) > 0 && int(o.Import) <= k.Ifaces.Len() {
+			let idx = int(o.Import) - 1
+			let declName = k.Ifaces[idx].Decls[int(o.Decl)].Name
+			for rj in 0..k.Ifaces[idx].Roles.Len() {
+				if k.Ifaces[idx].Roles[rj].Name == declName {
+					return true
+				}
+			}
+			return false
+		}
+		if int(o.Import) == store.ForeignBit && int(o.Decl) < k.Foreign.Len() {
+			let fi = int(o.Decl)
+			if k.Foreign[fi].Path == "prelude" {
+				return isPreludeCapName(k.Foreign[fi].Name)
+			}
+		}
+		return false
+	}
+	if kind == store.KForeign {
+		let fi = store.ArgOf(s, ty)
+		if fi >= 0 && fi < k.Foreign.Len() {
+			let f = k.Foreign[fi]
+			if f.Path == "prelude" || f.Path == "-" {
+				return isPreludeCapName(f.Name)
+			}
+			for i in 0..k.Ifaces.Len() {
+				if k.Ifaces[i].Path == f.Path {
+					for rj in 0..k.Ifaces[i].Roles.Len() {
+						if k.Ifaces[i].Roles[rj].Name == f.Name {
+							return true
+						}
+					}
+					return false
+				}
+			}
+		}
+	}
+	false
+}
+
+func wireBaseName(s store.Store, k Pkg, ty dense.ID[store.TKey]) string {
+	let kind = store.KindOfType(s, ty)
+	if kind == store.KNamed {
+		return store.TypeNameText(s, store.ArgOf(s, ty))
+	}
+	if kind == store.KInstance {
+		let o = store.OriginOfType(s, ty)
+		if int(o.Import) == 0 && int(o.Decl) < store.NumDecls(s) {
+			return store.DeclText(s, int(o.Decl))
+		}
+		if int(o.Import) > 0 && int(o.Import) <= k.Ifaces.Len() {
+			return k.Ifaces[int(o.Import)-1].Decls[int(o.Decl)].Name
+		}
+	}
+	""
+}
+
+func depMatchesNamed(s store.Store, ty dense.ID[store.TKey], name string) bool {
+	let kind = store.KindOfType(s, ty)
+	if kind == store.KNamed {
+		return store.TypeNameText(s, store.ArgOf(s, ty)) == name
+	}
+	if kind == store.KInstance {
+		let o = store.OriginOfType(s, ty)
+		return o.Import == uint32(0) && int(o.Decl) < store.NumDecls(s) && store.DeclText(s, int(o.Decl)) == name && store.OperandsOf(s, ty).Len() == 0
+	}
+	false
+}
+
+func depHasWirePair(s store.Store, k Pkg, path string, declName string) bool {
+	let di = depIdxForPath(k, path)
+	if di < 0 {
+		return false
+	}
+	let dk = k.Deps[di].K
+	let ds = k.Deps[di].S
+	let pName = parseNameOf(declName)
+	let mut hasParse = false
+	let mut pi = fnNamed(ds, dk, pName)
+	for pi >= 0 {
+		let f = dk.Fns[pi]
+		if f.File >= 0 && f.File < dk.Parsed.Len() && !dk.Parsed[f.File].Failed && syntax.KindOf(dk.Parsed[f.File].Tree, f.Decl) == syntax.KFuncDecl {
+			match sigResult(ds, f.Sig) {
+			case option.Some{Value: res}:
+				if depMatchesNamed(ds, res, declName) {
+					hasParse = true
+					break
+				}
+			case option.None:
+			}
+		}
+		pi = dk.sameName[pi]
+	}
+	if !hasParse {
+		return false
+	}
+	let mut wi = fnNamed(ds, dk, "Wire")
+	for wi >= 0 {
+		let f = dk.Fns[wi]
+		if f.File >= 0 && f.File < dk.Parsed.Len() && !dk.Parsed[f.File].Failed && syntax.KindOf(dk.Parsed[f.File].Tree, f.Decl) == syntax.KFuncDecl {
+			let ops = store.OperandsOf(ds, f.Sig)
+			let np = if ops.Len() >= 3 { ops.Len() - 3 } else { ops.Len() }
+			if np >= 1 && depMatchesNamed(ds, ops[0], declName) {
+				return true
+			}
+		}
+		wi = dk.sameName[wi]
+	}
+	false
+}
+
+func wireHasPair(s store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
+	let kind = store.KindOfType(s, ty)
+	if kind == store.KNamed || (kind == store.KInstance && store.OriginOfType(s, ty).Import == uint32(0)) {
+		let wi = wireOf(s, k, ty)
+		if wi < 0 {
+			return false
+		}
+		let bn = wireBaseName(s, k, ty)
+		if bn == "" {
+			return false
+		}
+		let mut pi = fnNamed(s, k, parseNameOf(bn))
+		for pi >= 0 {
+			if isSome(pairOf(s, k, ty, pi, wi)) {
+				return true
+			}
+			pi = k.sameName[pi]
+		}
+		return false
+	}
+	if kind == store.KForeign {
+		let fi = store.ArgOf(s, ty)
+		if fi >= 0 && fi < k.Foreign.Len() && k.Foreign[fi].Arity == 0 {
+			return depHasWirePair(s, k, k.Foreign[fi].Path, k.Foreign[fi].Name)
+		}
+	} else if kind == store.KInstance {
+		let o = store.OriginOfType(s, ty)
+		if int(o.Import) > 0 && int(o.Import) <= k.Ifaces.Len() && store.OperandsOf(s, ty).Len() == 0 {
+			let idx = int(o.Import) - 1
+			return depHasWirePair(s, k, k.Ifaces[idx].Path, k.Ifaces[idx].Decls[int(o.Decl)].Name)
+		}
+	}
+	false
+}
+
+func wireStructFields(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) (bool, []Field) {
+	let (r, targs) = recordOf(*s, k, ty)
+	if r >= 0 {
+		if targs.Len() != k.Recs[r].Params.Len() || k.Recs[r].Op || k.Recs[r].Derived {
+			return (false, []Field{})
+		}
+		let mut fs = []Field{}
+		for fd in k.Recs[r].Fields {
+			fs = fs.Append(Field{Name: fd.Name, T: store.TSubst(s, fd.T, targs)})
+		}
+		return (true, fs)
+	}
+	let kind = store.KindOfType(*s, ty)
+	if kind == store.KInstance {
+		let o = store.OriginOfType(*s, ty)
+		if int(o.Import) > 0 && int(o.Import) <= k.Ifaces.Len() {
+			let di = depIdxForPath(k, k.Ifaces[int(o.Import)-1].Path)
+			if di >= 0 {
+				let declName = k.Ifaces[int(o.Import)-1].Decls[int(o.Decl)].Name
+				let dr = recOf(k.Deps[di].S, k.Deps[di].K, declName)
+				if dr >= 0 && !k.Deps[di].K.Recs[dr].Op && !k.Deps[di].K.Recs[dr].Derived {
+					let instArgs = store.OperandsOf(*s, ty)
+					if instArgs.Len() == k.Deps[di].K.Recs[dr].Params.Len() {
+						let mut fs = []Field{}
+						for fd in k.Deps[di].K.Recs[dr].Fields {
+							match port(s, k, k.Deps[di], fd.T) {
+							case option.Some{Value: pt}:
+								fs = fs.Append(Field{Name: fd.Name, T: store.TSubst(s, pt, instArgs)})
+							case option.None:
+								return (false, []Field{})
+							}
+						}
+						return (true, fs)
+					}
+				}
+			}
+		}
+	}
+	(false, []Field{})
+}
+
+func wireUnionVariants(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) (bool, []dense.ID[store.TKey]) {
+	let vs = unionVariantsOf(s, k, k.facts, ty)
+	if vs.Len() > 0 {
+		return (true, vs)
+	}
+	(false, []dense.ID[store.TKey]{})
+}
+
+func wireFault(s mut store.Store, k Pkg, pnames []string, pcons []paramCons, rootStr string, ty0 dense.ID[store.TKey], path string, seen mut []dense.ID[store.TKey]) string {
+	let ty = infer.Unmarked(*s, ty0)
+	if hasInvalidT(*s, ty, 0) || anyGoForeign(*s, k, ty, 0) {
+		return ""
+	}
+	if wireSeenHas(*seen, ty) {
+		return ""
+	}
+	*seen = (*seen).Append(ty)
+	let kind = store.KindOfType(*s, ty)
+	if kind == store.KParam {
+		let pi = store.ArgOf(*s, ty)
+		if pi >= 0 && pi < pcons.Len() && pcons[pi].isWire {
+			return ""
+		}
+		return wireFaultMsg(*s, k, pnames, rootStr, ty, path, "is a type parameter without the wire constraint")
+	}
+	if kind == store.KPointer {
+		return wireFaultMsg(*s, k, pnames, rootStr, ty, path, "is a pointer")
+	}
+	if kind == store.KSig {
+		return wireFaultMsg(*s, k, pnames, rootStr, ty, path, "is a function")
+	}
+	if kind == store.KBasic {
+		let ord = store.ArgOf(*s, ty)
+		if ord == bDuration || ord == bUintptr || ord == 16 || ord == 17 {
+			return wireFaultMsg(*s, k, pnames, rootStr, ty, path, "has no wire form")
+		}
+		return ""
+	}
+	if kind == store.KSlice || kind == store.KArray {
+		let ops = store.OperandsOf(*s, ty)
+		return wireFault(s, k, pnames, pcons, rootStr, ops[ops.Len()-1], path+"[_]", seen)
+	}
+	if kind == store.KTuple {
+		let ops = store.OperandsOf(*s, ty)
+		for i, e in ops {
+			let msg = wireFault(s, k, pnames, pcons, rootStr, e, path+".\(i)", seen)
+			if msg != "" {
+				return msg
+			}
+		}
+		return ""
+	}
+	if kind == store.KMap {
+		let ops = store.OperandsOf(*s, ty)
+		let keyT = infer.Unmarked(*s, ops[0])
+		if wireIsRefined(*s, k, keyT) {
+			return wireFaultMsg(*s, k, pnames, rootStr, ty, path, "has the refined key type \(wireTypeStr(*s, k, pnames, keyT)), which a decode would have to parse key by key (not yet: write Map[string, V])")
+		}
+		if basicOrdOf(*s, keyT) != bString {
+			return wireFaultMsg(*s, k, pnames, rootStr, ty, path, "has the key type \(wireTypeStr(*s, k, pnames, keyT)), which is not a string")
+		}
+		return wireFault(s, k, pnames, pcons, rootStr, ops[1], path+"[k]", seen)
+	}
+	if wireIsProviderMap(*s, k, ty) {
+		return wireFaultMsg(*s, k, pnames, rootStr, ty, path, "is a Map with a provider, which has no wire form yet")
+	}
+	if wireIsOpType(*s, k, ty) {
+		return wireFaultMsg(*s, k, pnames, rootStr, ty, path, "is an operation type")
+	}
+	if kind == store.KNamed {
+		match store.Lookup(*s, store.TypeNameText(*s, store.ArgOf(*s, ty))) {
+		case option.Some{Value: d}:
+			let di = dense.Index(d)
+			if di >= 0 && di < k.facts.decls.Len() && k.facts.decls[di].isMachine {
+				return wireFaultMsg(*s, k, pnames, rootStr, ty, path, "has no wire form")
+			}
+		case option.None:
+		}
+	}
+	if wireHasPair(*s, k, ty) {
+		return ""
+	}
+	let (isRec, fs) = wireStructFields(s, k, ty)
+	if isRec {
+		let bn = wireBaseName(*s, k, ty)
+		for f in fs {
+			if !isExportedName(f.Name) {
+				return wireFaultMsg(*s, k, pnames, rootStr, ty, path, "is built only by its package (its field \(f.Name) is unexported), which declares no Parse\(bn) and Wire pair")
+			}
+		}
+		for f in fs {
+			let msg = wireFault(s, k, pnames, pcons, rootStr, f.T, path+"."+f.Name, seen)
+			if msg != "" {
+				return msg
+			}
+		}
+		return ""
+	}
+	let (isUn, vs) = wireUnionVariants(s, k, ty)
+	if isUn {
+		for v in vs {
+			let vn = wireBaseName(*s, k, v)
+			let msg = wireFault(s, k, pnames, pcons, rootStr, v, path+".(\(vn))", seen)
+			if msg != "" {
+				return msg
+			}
+		}
+		return ""
+	}
+	let ut = underType(s, k, k.facts, ty)
+	if ut != ty && !hasInvalidT(*s, ut, 0) {
+		return wireFault(s, k, pnames, pcons, rootStr, ut, path, seen)
+	}
+	""
+}

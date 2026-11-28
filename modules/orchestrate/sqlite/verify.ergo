@@ -32,6 +32,9 @@ type PersistenceChecks {
 	// CheckMigrationV1ToV3 creates a v1 SQLite DB populated with existing v1 units, receipts, commitments, queue, and questions, opens it under v3, and verifies non-destructive upgrade to v3.
 	CheckMigrationV1ToV3() bool,
 
+	// CheckMigrationRunsEveryCommand creates a store of one earlier schema shape (1, 2 and 3 are those versions, 4 is schema 4 as first shipped with the landing_leases table holding a live lease, 5 is schema 4 with the lease in run_meta), opens it under the current schema, executes every command kind once, and opens it again.
+	CheckMigrationRunsEveryCommand(version int) bool,
+
 	// SqliteAgreesWithMemory verifies byte-identical state, events, queries, and refusals between memory.Store and WAL sqlite.Store including across reopen.
 	law SqliteAgreesWithMemory(steps []int) {
 		CheckAgreesWithMemory(steps)
@@ -60,6 +63,11 @@ type PersistenceChecks {
 	// MigrationV1ToV3PreservesExistingData verifies that opening a populated v1 SQLite database under v3 upgrades cleanly and keeps existing rows intact.
 	law MigrationV1ToV3PreservesExistingData() {
 		CheckMigrationV1ToV3()
+	},
+
+	// MigrationFromEachVersionRunsEveryCommand verifies that a store of each earlier schema version, opened under the current one, accepts every command kind once, keeps a landing lease held in the old landing_leases table, and opens again at the current version.
+	law MigrationFromEachVersionRunsEveryCommand() {
+		CheckMigrationRunsEveryCommand(1) && CheckMigrationRunsEveryCommand(2) && CheckMigrationRunsEveryCommand(3) && CheckMigrationRunsEveryCommand(4) && CheckMigrationRunsEveryCommand(5)
 	},
 }
 

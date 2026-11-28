@@ -1,0 +1,139 @@
+import compiler/syntax
+import dense
+import option
+
+// ErrorMethods is S108 for a function Error whose first parameter is an
+// error type of the program (the Go checker's checkErrorMethods,
+// internal/sketch/check/entry.go; types.md, Methods 6): a record that a
+// failure row outside the tests names, directly or as a variant of a
+// union the row names, gets its text from its fields.
+func ErrorMethods(k []syntax.Parsed) []Diag {
+	let mut errs = Map[string, bool]{}
+	let mut unions = Map[string, []string]{}
+	for p in k {
+		if p.Failed {
+			continue
+		}
+		for d in topDecls(p) {
+			if syntax.KindOf(p.Tree, d) == syntax.KTypeDecl {
+				let td = syntax.TypeDeclOf(p.Tree, d)
+				if specNoun(p, td.Spec) == "a union" {
+					unions[textAt(p, td.Name)] = unionNames(p, td.Spec)
+				}
+			}
+		}
+	}
+	for p in k {
+		if !p.Failed {
+			rowNames(p, unions, &errs)
+		}
+	}
+	let mut out = []Diag{}
+	for f, p in k {
+		if p.Failed {
+			continue
+		}
+		for d in topDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KFuncDecl {
+				continue
+			}
+			let fd = syntax.FuncDeclOf(p.Tree, d)
+			if has(fd.Recv) || textAt(p, fd.Name) != "Error" {
+				continue
+			}
+			let owner = firstParamName(p, fd.Type)
+			if owner != "" && isSome(errs.Get(owner)) {
+				let at = syntax.NodePos(p, fd.Name)
+				out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, fd.Name) - at, Code: CodeType, Message: "\(owner) is an error type, so it declares no Error method: its text comes from its fields (types.md, Methods 6)"})
+			}
+		}
+	}
+	out
+}
+
+func unionNames(p syntax.Parsed, spec dense.Opt[syntax.Node]) []string {
+	let mut out = []string{}
+	match dense.Unpack(spec) {
+	case option.Some{Value: sp}:
+		match syntax.ViewOf(p.Tree, sp) {
+		case syntax.InterfaceType as it:
+			for i in 0..syntax.Len(it.Members) {
+				let m = syntax.Item(p.Tree, it.Members, i)
+				if syntax.KindOf(p.Tree, m) == syntax.KIdent {
+					out = out.Append(textAt(p, m))
+				}
+			}
+		case _:
+		}
+	case option.None:
+	}
+	out
+}
+
+func rowNames(p syntax.Parsed, unions Map[string, []string], errs mut Map[string, bool]) {
+	let mut tests = []dense.ID[syntax.Node]{}
+	for d in topDecls(p) {
+		if syntax.KindOf(p.Tree, d) == syntax.KTestDecl {
+			tests = tests.Append(d)
+		}
+	}
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let x = syntax.NodeAt(p.Tree, i)
+		if syntax.KindOf(p.Tree, x) != syntax.KErrorRow {
+			continue
+		}
+		let at = syntax.NodePos(p, x)
+		let mut inTest = false
+		for d in tests {
+			if syntax.NodePos(p, d) <= at && at < syntax.NodeEnd(p, d) {
+				inTest = true
+			}
+		}
+		if inTest {
+			continue
+		}
+		let er = syntax.ErrorRowOf(p.Tree, x)
+		for j in 0..syntax.Len(er.Types) {
+			let t = syntax.Item(p.Tree, er.Types, j)
+			if syntax.KindOf(p.Tree, t) != syntax.KIdent {
+				continue
+			}
+			let name = textAt(p, t)
+			(*errs)[name] = true
+			match unions.Get(name) {
+			case option.Some{Value: vs}:
+				for v in vs {
+					(*errs)[v] = true
+				}
+			case option.None:
+			}
+		}
+	}
+}
+
+func firstParamName(p syntax.Parsed, ty dense.ID[syntax.Node]) string {
+	match syntax.ViewOf(p.Tree, ty) {
+	case syntax.FuncType as ft:
+		match syntax.ViewOf(p.Tree, ft.Params) {
+		case syntax.FieldList as fl:
+			if syntax.Len(fl.List) == 0 {
+				return ""
+			}
+			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, 0)) {
+			case syntax.Field as fd:
+				match dense.Unpack(fd.Type) {
+				case option.Some{Value: t}:
+					if syntax.KindOf(p.Tree, t) == syntax.KIdent { textAt(p, t) } else { "" }
+				case option.None:
+					""
+				}
+			case _:
+				""
+			}
+		case _:
+			""
+		}
+	case _:
+		""
+	}
+}
