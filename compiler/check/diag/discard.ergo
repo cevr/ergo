@@ -7,6 +7,7 @@ import compiler/check/types
 import compiler/syntax
 import dense
 import option
+import slices
 
 type dropper {
 	s     store.Store,
@@ -77,10 +78,19 @@ func Dropped(s store.Store, k expr.Pkg, t expr.Typer, fs footprint.Facts, deps M
 	Sorted(o.out)
 }
 
+// errorSet is a set of types: a side table indexed by the type's id.
+type errorSet { has []bool }
+
+// inErrorSet is whether e is in the set.
+func inErrorSet(set errorSet, e dense.ID[store.TKey]) bool {
+	let i = dense.Index(e)
+	i < set.has.Len() && set.has[i]
+}
+
 // errorTypeSet is each of the package's named types that an error row of
 // one of its functions lists (owners.go: an error type of its package).
-func errorTypeSet(s store.Store, k expr.Pkg) Map[dense.ID[store.TKey], bool] {
-	let mut out = Map[dense.ID[store.TKey], bool]{}
+func errorTypeSet(s store.Store, k expr.Pkg) errorSet {
+	let mut out = errorSet{has: []bool{}}
 	for f in k.Fns {
 		let ops = store.OperandsOf(s, f.Sig)
 		if ops.Len() < 3 {
@@ -88,7 +98,11 @@ func errorTypeSet(s store.Store, k expr.Pkg) Map[dense.ID[store.TKey], bool] {
 		}
 		for e in store.OperandsOf(s, ops[ops.Len()-2]) {
 			if store.KindOfType(s, e) == store.KNamed {
-				out[e] = true
+				let i = dense.Index(e)
+				if i >= out.has.Len() {
+					out.has = out.has.Concat(slices.Repeat([]bool{false}, i+1-out.has.Len()))
+				}
+				out.has[i] = true
 			}
 		}
 	}
@@ -100,7 +114,7 @@ func errorTypeSet(s store.Store, k expr.Pkg) Map[dense.ID[store.TKey], bool] {
 // whose value is of an error type of the package: the function fails with
 // it, as return e does (tails.go returnedErrorRow; rows.md, Error rows
 // 4), so nothing drops it.
-func tailFails(d dropper, errs Map[dense.ID[store.TKey], bool], file int, l syntax.List, out mut Map[int, bool]) {
+func tailFails(d dropper, errs errorSet, file int, l syntax.List, out mut Map[int, bool]) {
 	let tr = dtree(d, file)
 	let n = syntax.Len(l)
 	if n == 0 {
@@ -109,7 +123,7 @@ func tailFails(d dropper, errs Map[dense.ID[store.TKey], bool], file int, l synt
 	tailFailsAt(d, errs, file, syntax.Item(tr, l, n-1), out)
 }
 
-func tailFailsAt(d dropper, errs Map[dense.ID[store.TKey], bool], file int, x0 dense.ID[syntax.Node], out mut Map[int, bool]) {
+func tailFailsAt(d dropper, errs errorSet, file int, x0 dense.ID[syntax.Node], out mut Map[int, bool]) {
 	let tr = dtree(d, file)
 	let x = if syntax.KindOf(tr, x0) == syntax.KExprStmt { dun(tr, syntax.ExprStmtOf(tr, x0).X) } else { x0 }
 	match syntax.ViewOf(tr, x) {
@@ -117,7 +131,7 @@ func tailFailsAt(d dropper, errs Map[dense.ID[store.TKey], bool], file int, x0 d
 		let j = footprint.Callee(d.k, file, x)
 		if j >= 0 {
 			let ops = store.OperandsOf(d.s, d.k.Fns[j].Sig)
-			if ops.Len() >= 3 && isSome(errs.Get(ops[ops.Len()-3])) {
+			if ops.Len() >= 3 && inErrorSet(errs, ops[ops.Len()-3]) {
 				(*out)[dense.Index(x)] = true
 			}
 		}
@@ -138,7 +152,7 @@ func tailFailsAt(d dropper, errs Map[dense.ID[store.TKey], bool], file int, x0 d
 	}
 }
 
-func tailClauses(d dropper, errs Map[dense.ID[store.TKey], bool], file int, l syntax.List, out mut Map[int, bool]) {
+func tailClauses(d dropper, errs errorSet, file int, l syntax.List, out mut Map[int, bool]) {
 	let tr = dtree(d, file)
 	for i in 0..syntax.Len(l) {
 		tailFails(d, errs, file, syntax.CaseClauseOf(tr, syntax.Item(tr, l, i)).Body, out)
