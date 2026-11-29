@@ -1,0 +1,117 @@
+import strings
+
+// ResultKind is what a tool result brought into the context: file contents read, search hits, build or test output, or anything else.
+type ResultKind = KindRead{} | KindSearch{} | KindBuild{} | KindOther{}
+
+// ResultKindName is k as the meter records it.
+func ResultKindName(k ResultKind) string {
+	match k {
+	case KindRead:
+		"read"
+	case KindSearch:
+		"search"
+	case KindBuild:
+		"build"
+	case KindOther:
+		"other"
+	}
+}
+
+// ShellProgram is one program the shell tool's classifier knows, and the kind of result it brings in.
+type ShellProgram { Program string, Kind ResultKind }
+
+// ShellPrograms is the shell tool's declared classifier: the programs whose output is a read, a search or a build. A command is the kind of the first program it runs after any `cd` steps and environment assignments; a program not listed is other.
+func ShellPrograms() []ShellProgram {
+	[]ShellProgram{
+		ShellProgram{Program: "cat", Kind: KindRead},
+		ShellProgram{Program: "sed", Kind: KindRead},
+		ShellProgram{Program: "head", Kind: KindRead},
+		ShellProgram{Program: "tail", Kind: KindRead},
+		ShellProgram{Program: "less", Kind: KindRead},
+		ShellProgram{Program: "nl", Kind: KindRead},
+		ShellProgram{Program: "git", Kind: KindRead},
+		ShellProgram{Program: "grep", Kind: KindSearch},
+		ShellProgram{Program: "rg", Kind: KindSearch},
+		ShellProgram{Program: "find", Kind: KindSearch},
+		ShellProgram{Program: "ls", Kind: KindSearch},
+		ShellProgram{Program: "fd", Kind: KindSearch},
+		ShellProgram{Program: "wc", Kind: KindSearch},
+		ShellProgram{Program: "go", Kind: KindBuild},
+		ShellProgram{Program: "ergo", Kind: KindBuild},
+		ShellProgram{Program: "bun", Kind: KindBuild},
+		ShellProgram{Program: "make", Kind: KindBuild},
+		ShellProgram{Program: "cargo", Kind: KindBuild},
+		ShellProgram{Program: "npm", Kind: KindBuild},
+		ShellProgram{Program: "pnpm", Kind: KindBuild},
+		ShellProgram{Program: "sh", Kind: KindBuild},
+	}
+}
+
+func baseName(word string) string {
+	let parts = strings.Split(word, "/")
+	parts[parts.Len()-1]
+}
+
+func firstProgram(command string) string {
+	for _, step in strings.Split(command, "&&") {
+		for _, word in strings.Fields(strings.Split(step, "|")[0]) {
+			if word == "cd" {
+				break
+			}
+			if strings.Contains(word, "=") || word == "nice" || word == "env" || word == "time" {
+				continue
+			}
+			return baseName(word)
+		}
+	}
+	""
+}
+
+// ShellKind is the kind of result command brings in, by ShellPrograms.
+func ShellKind(command string) ResultKind {
+	let program = firstProgram(command)
+	for _, p in ShellPrograms() {
+		if p.Program == program {
+			return p.Kind
+		}
+	}
+	KindOther
+}
+
+// KindOf is the kind of result the call named name with arguments rawJSON brings in: read and search by their tool, shell by ShellKind of its command, anything else other.
+func KindOf(name string, rawJSON string) ResultKind {
+	if name == "read" {
+		return KindRead
+	}
+	if name == "search" {
+		return KindSearch
+	}
+	if name != "shell" {
+		return KindOther
+	}
+	let m = decodeJSONObject(name, rawJSON) catch {
+	case _:
+		return KindOther
+	}
+	match parseShellArgs(m) catch {
+	case _:
+		return KindOther
+	} {
+	case ParsedShell as s:
+		ShellKind(s.Args.Command)
+	case _:
+		KindOther
+	}
+}
+
+// AShellCommandIsItsFirstProgram: every declared program classifies as its kind, alone, with arguments, after `cd` steps and environment assignments, and piped into another program; an undeclared program is other.
+law AShellCommandIsItsFirstProgram(i int) {
+	let ps = ShellPrograms()
+	let p = ps[((i%ps.Len())+ps.Len())%ps.Len()]
+	let wrapped = []string{p.Program, "\(p.Program) -x a.txt", "cd /repo && GOMAXPROCS=4 nice /usr/bin/\(p.Program) a", "\(p.Program) a | head -5"}
+	let mut ok = ShellKind("no-such-program a") == KindOther
+	for _, c in wrapped {
+		ok = ok && ShellKind(c) == p.Kind
+	}
+	ok
+}

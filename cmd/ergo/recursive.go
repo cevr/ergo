@@ -66,9 +66,17 @@ func recursiveTestCommand(opts fileOptions) error {
 			return err
 		}
 	}
-	packages, err := sketchfront.DiscoverPackagesThrough(w.fsys(), filepath.Dir(filepath.Clean(opts.file)))
-	if err != nil {
-		return invalidInvocation(err)
+	// Each package is loaded in its module's one load (loadSharedFS),
+	// which also makes the module's judgment of its law bindings
+	// (types.md, Laws: judged by ergo test DIR/... of the whole module);
+	// a load of each package alone would decide nothing for them.
+	packages, loads, shared := loadSharedFS(opts, opts.platform, w.fsys())
+	if !shared {
+		var err error
+		packages, err = sketchfront.DiscoverPackagesThrough(w.fsys(), filepath.Dir(filepath.Clean(opts.file)))
+		if err != nil {
+			return invalidInvocation(err)
+		}
 	}
 	targets := make([]testTarget, len(packages))
 	for i, pkg := range packages {
@@ -83,9 +91,14 @@ func recursiveTestCommand(opts fileOptions) error {
 	outcomes := runTargetsParallel(targets, jobs, TestTimings{}, func(i int, outW, errW io.Writer) error {
 		one := opts
 		one.file = packages[i].Dir
-		l, lerr := loadPackageThrough(w.fsys(), one.file, one.target)
-		if lerr != nil {
-			return lerr
+		var l loaded
+		if shared {
+			l = loads[i]
+		} else {
+			var lerr error
+			if l, lerr = loadPackageThrough(w.fsys(), one.file, one.target); lerr != nil {
+				return lerr
+			}
 		}
 		if !l.result.Checked {
 			runFlags[i] = true

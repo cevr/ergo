@@ -50,6 +50,15 @@
       "to": "let n2 = if false { Node{..deposed(n), Seen: seen} }",
       "rule": "A holder whose record moved on learns it on its renewal read, so a live node with a valid lease can take the cell over (law Design.TakenOverWithin).",
       "killers": ["models/fleet:law:Design.TakenOverWithin"]
+    },
+    {
+      "name": "fleet-checkpoint-with-a-tail", "origin": "wf10 FLEET-REPLICATE r2",
+      "file": "models/fleet/fleet.ergo",
+      "decl": "next",
+      "from": "if !n.Up || n.Tail.Len() == 0 || f != CheckpointBeforePutFault {",
+      "to": "if !n.Up || n.Tail.Len() == 0 {",
+      "rule": "The design checkpoints a log with a commit not yet put: the put ships the tail without it and the write is acknowledged with no segment (law Design.AckedWriteSurvives; the machine CheckpointBeforePut is this fault).",
+      "killers": ["models/fleet:law:Design.AckedWriteSurvives"]
     }
   ]
 }

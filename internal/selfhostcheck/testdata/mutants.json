@@ -3099,6 +3099,16 @@
       "rule": "Print pre-sizes Layout from source length to enforce the format allocation and memory floor.",
       "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]},
       "killers": ["internal/selfhostcheck:TestCompilerDoDFloor"]
+    },
+    {
+      "name": "ir-head-shared-type-params-once",
+      "origin": "NB-4 r5 head contents",
+      "file": "internal/sketch/lower/ir_head.go",
+      "decl": "headList",
+      "from": "\t\tn := max(len(f.Names), 1)\n",
+      "to": "\t\tn := 1\n",
+      "rule": "A head signature lists each parameter of a shared-type group (a, b int): the head's contents agree with the bodies they reach, not just name them. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["internal/selfhostcheck:TestCompilerIRAgreesWithBuilder"]
     }
   ]
 }

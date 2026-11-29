@@ -26,9 +26,46 @@ type rcBuild {
 	open    bool,
 }
 
-func isRC(p nativeobj.Package, t int) bool { p.Types[t].Kind == nativeobj.KSlice || p.Types[t].Kind == nativeobj.KIface }
+// isRC says a slot of type t owns references: a slice or an interface, or
+// a record with a field that owns one (its dup and drop are its fields').
+func isRC(p nativeobj.Package, t int) bool {
+	let k = p.Types[t].Kind
+	if k == nativeobj.KSlice || k == nativeobj.KIface {
+		return true
+	}
+	if k == nativeobj.KStruct {
+		for fd in p.Types[t].Fields {
+			if isRC(p, fd.Type) {
+				return true
+			}
+		}
+	}
+	false
+}
 
-func rcWord(p nativeobj.Package, t int) int { if p.Types[t].Kind == nativeobj.KIface { 1 } else { 0 } }
+// rcWords are the words of a value of type t that hold a reference: a
+// slice's data word, an interface's box word, a record's fields' at
+// their offsets.
+func rcWords(p nativeobj.Package, t int) []int fails NotLowered {
+	let k = p.Types[t].Kind
+	if k == nativeobj.KSlice {
+		return []int{0}
+	}
+	if k == nativeobj.KIface {
+		return []int{1}
+	}
+	let mut out = []int{}
+	if k == nativeobj.KStruct {
+		let mut at = 0
+		for fd in p.Types[t].Fields {
+			for w in try rcWords(p, fd.Type) {
+				out = out.Append(at + w)
+			}
+			at = at + try slotWords(p, fd.Type)
+		}
+	}
+	out
+}
 
 func holdsRC(p nativeobj.Package, t int) bool {
 	if isRC(p, t) {
@@ -135,6 +172,12 @@ func rcOpFor(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, op na
 		}
 		note(rb, i)
 		bindSlot(rb, x.Dst, perceus.EmitCall(&rb.b, rb.blk, perceus.CallSpec{Args: []uint32{}, DstSpec: rcSpec(1 + i), Escapes: true, MayFail: false, HasDst: true}))
+	case nativeobj.RecordLit as x:
+		note(rb, i)
+		let r = perceus.EmitCall(&rb.b, rb.blk, perceus.CallSpec{Args: try rcArgs(*rb, p, f, x.Vals), DstSpec: rcSpec(1 + i), Escapes: true, MayFail: false, HasDst: isRC(p, f.Slots[x.Dst])})
+		if isRC(p, f.Slots[x.Dst]) {
+			bindSlot(rb, x.Dst, r)
+		}
 	case nativeobj.FieldSet as x:
 		note(rb, i)
 		let _ = perceus.EmitCall(&rb.b, rb.blk, perceus.CallSpec{Args: try rcArgs(*rb, p, f, []int{x.Val}), DstSpec: rcSpec(0), Escapes: true, MayFail: false, HasDst: false})
@@ -177,7 +220,8 @@ func rcOpFor(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, op na
 			note(rb, i)
 			bindSlot(rb, x.Dst, perceus.EmitMoveUse(&rb.b, rb.blk, try curOf(*rb, s.Value), rcSpec(0)))
 		case option.None:
-			return refuse("rc", "Load", "a load of a reference-counted value through a pointer is not lowered yet")
+			note(rb, i)
+			bindSlot(rb, x.Dst, perceus.EmitCall(&rb.b, rb.blk, perceus.CallSpec{Args: []uint32{}, DstSpec: rcSpec(1 + i), Escapes: true, MayFail: false, HasDst: true}))
 		}
 	case nativeobj.Store as x:
 		try storeRC(rb, i, x.Ptr, x.Val)
@@ -214,7 +258,8 @@ func storeRC(rb mut rcBuild, i int, ptr int, val int) fails NotLowered {
 		note(rb, i)
 		bindSlot(rb, s.Value, perceus.EmitMoveUse(&rb.b, rb.blk, try curOf(*rb, val), rcSpec(0)))
 	case option.None:
-		refuse("rc", "Store", "a store of a reference-counted value through a pointer is not lowered yet")
+		note(rb, i)
+		let _ = perceus.EmitCall(&rb.b, rb.blk, perceus.CallSpec{Args: []uint32{try curOf(*rb, val)}, DstSpec: rcSpec(0), Escapes: true, MayFail: false, HasDst: false})
 	}
 }
 
@@ -264,7 +309,97 @@ func countOps(xs []rcOp, dup bool) int {
 	n
 }
 
-func planRC(p nativeobj.Package, f nativeobj.Func) rcPlan fails NotLowered {
+// pinnedSlots are f's reference-counted slots whose address goes further
+// than the ops that read and write through it (Load, Store, StorePtr,
+// FieldGet, FieldSet): into another slot, a call, a record. Such a slot
+// is memory the frame owns, not a value compiler/perceus can follow: it
+// starts zeroed, every read through a pointer dups what it reads, every
+// store drops what it replaces, and it is dropped when the function
+// returns (lowerFunc; Escaped keeps its address inside the frame and
+// the calls it makes).
+func pinnedSlots(p nativeobj.Package, f nativeobj.Func) Map[int, bool] {
+	let mut to = Map[int, int]{}
+	for op in f.Ops {
+		match op {
+		case nativeobj.AddrOf as x:
+			if isRC(p, f.Slots[x.Of]) {
+				to = to.Put(x.Dst, x.Of)
+			}
+		case _:
+		}
+	}
+	let mut out = Map[int, bool]{}
+	for op in f.Ops {
+		let mut through = -1
+		match op {
+		case nativeobj.Load as x:
+			through = x.Ptr
+		case nativeobj.Store as x:
+			through = x.Ptr
+		case nativeobj.StorePtr as x:
+			through = x.Ptr
+		case nativeobj.FieldGet as x:
+			through = x.Base
+		case nativeobj.FieldSet as x:
+			through = x.Ptr
+		case _:
+		}
+		let mut skipped = false
+		for u in nativeobj.OpUses(op) {
+			if u == through && !skipped {
+				skipped = true
+				continue
+			}
+			match to.Get(u) {
+			case option.Some as s:
+				out = out.Put(s.Value, true)
+			case option.None:
+			}
+		}
+	}
+	out
+}
+
+// rcView is f as compiler/perceus plans it: a pinned slot is typed as an
+// integer, which it does not follow, and any op that names one but
+// AddrOf is refused.
+func rcView(p nativeobj.Package, f nativeobj.Func, pinned Map[int, bool]) nativeobj.Func fails NotLowered {
+	if pinned.Len() == 0 {
+		return f
+	}
+	let mut intT = -1
+	for t, td in p.Types {
+		if td.Kind == nativeobj.KInt && intT < 0 {
+			intT = t
+		}
+	}
+	if intT < 0 {
+		return refuse("rc", "pinned", "no integer type to stand for a pinned slot")
+	}
+	for op in f.Ops {
+		match op {
+		case nativeobj.AddrOf:
+			continue
+		case _:
+		}
+		for s in nativeobj.OpUses(op).Concat(nativeobj.OpDefs(op)) {
+			if pinned.Get(s) != option.None {
+				return refuse("rc", opName(op), "\(f.Name) reads or writes a slot whose address it passes on other than through it")
+			}
+		}
+	}
+	let mut slots = f.Slots
+	for s in 0..f.Slots.Len() {
+		if pinned.Get(s) != option.None {
+			slots[s] = intT
+		}
+	}
+	nativeobj.Func{..f, Slots: slots}
+}
+
+func planRC(p nativeobj.Package, f0 nativeobj.Func) rcPlan fails NotLowered {
+	let pinned = pinnedSlots(p, f0)
+	let f = try rcView(p, f0, pinned)
 	let mut slots = []int{}
 	for s, t in f.Slots {
 		if isRC(p, t) {
@@ -341,7 +476,9 @@ func planRC(p nativeobj.Package, f nativeobj.Func) rcPlan fails NotLowered {
 			} else {
 				match op {
 				case nativeobj.AddrOf as x:
-					rb.addrOf = rb.addrOf.Put(x.Dst, x.Of)
+					if pinned.Get(x.Of) == option.None {
+						rb.addrOf = rb.addrOf.Put(x.Dst, x.Of)
+					}
 				case _:
 				}
 			}

@@ -29,7 +29,7 @@ law RetiredRolesStayReadable(plain string) {
 
 // CurrentSchemaVersion returns the supported Atlas SQLite schema version.
 func CurrentSchemaVersion() int {
-	2
+	3
 }
 
 func commandDigest(payloadJSON string) string {
@@ -162,6 +162,32 @@ func decodeRefusalEntry(text string) memory.RefusalEntry fails memory.StoreFaile
 		return memory.StoreFailed{Reason: "decode refusal_ledger: tag \(e.Tag)"}
 	case WireWrongKind as e:
 		return memory.StoreFailed{Reason: "decode refusal_ledger: want \(e.Want)"}
+	}
+}
+
+func decodeMeterEntry(text string) memory.MeterEntry fails memory.StoreFailed {
+	json.Decode(json.Codec[memory.MeterEntry]{MaxBytes: 0, MaxDepth: 0}, readableRoles(text)) catch {
+	case json.Malformed as e:
+		return memory.StoreFailed{Reason: "decode meter_lines: \(e.Reason)"}
+	case WireMissingField as e:
+		return memory.StoreFailed{Reason: "decode meter_lines: missing \(e.Field)"}
+	case WireUnknownTag as e:
+		return memory.StoreFailed{Reason: "decode meter_lines: tag \(e.Tag)"}
+	case WireWrongKind as e:
+		return memory.StoreFailed{Reason: "decode meter_lines: want \(e.Want)"}
+	}
+}
+
+func decodeMeterIndex(text string) memory.MeterSessionIndex fails memory.StoreFailed {
+	json.Decode(json.Codec[memory.MeterSessionIndex]{MaxBytes: 0, MaxDepth: 0}, readableRoles(text)) catch {
+	case json.Malformed as e:
+		return memory.StoreFailed{Reason: "decode meter_sessions: \(e.Reason)"}
+	case WireMissingField as e:
+		return memory.StoreFailed{Reason: "decode meter_sessions: missing \(e.Field)"}
+	case WireUnknownTag as e:
+		return memory.StoreFailed{Reason: "decode meter_sessions: tag \(e.Tag)"}
+	case WireWrongKind as e:
+		return memory.StoreFailed{Reason: "decode meter_sessions: want \(e.Want)"}
 	}
 }
 
@@ -404,6 +430,8 @@ func schemaStatements() []string {
 		"CREATE INDEX idx_kernel_journals_session ON kernel_journals(session_id, seq_order)",
 		"CREATE TABLE kernel_root_usage (root_thread_id TEXT PRIMARY KEY, seq_order INTEGER NOT NULL, active_cell_ms INTEGER NOT NULL, window_start_ms INTEGER NOT NULL, last_updated_ms INTEGER NOT NULL, flagged INTEGER NOT NULL)",
 		refusalLedgerDDL(),
+		meterLinesDDL(),
+		meterSessionsDDL(),
 		"CREATE TABLE leases (lease_id TEXT PRIMARY KEY, seq_order INTEGER NOT NULL, owner_server TEXT NOT NULL, owner_location TEXT NOT NULL, owner_epoch INTEGER NOT NULL, fencing_token INTEGER NOT NULL, cutover_phase TEXT NOT NULL, active_owner TEXT NOT NULL, commit_persisted INTEGER NOT NULL, lease_json TEXT NOT NULL)",
 	}
 }
@@ -412,9 +440,23 @@ func refusalLedgerDDL() string {
 	"CREATE TABLE refusal_ledger (entry_key TEXT PRIMARY KEY, seq_order INTEGER NOT NULL, entry_json TEXT NOT NULL)"
 }
 
+// meterLinesDDL is the context meter's projection: every meter line in the order the event path recorded it, by unit and session.
+func meterLinesDDL() string {
+	"CREATE TABLE IF NOT EXISTS meter_lines (seq INTEGER PRIMARY KEY, unit TEXT NOT NULL, session TEXT NOT NULL, entry_json TEXT NOT NULL)"
+}
+
+// meterSessionsDDL is the index each session's next meter line is numbered against (its latest turn, tool results, delivered-line hashes).
+func meterSessionsDDL() string {
+	"CREATE TABLE IF NOT EXISTS meter_sessions (session TEXT PRIMARY KEY, index_json TEXT NOT NULL)"
+}
+
 func migrateSchema(from int) fails memory.StoreFailed needs sql.Tx {
 	if from < 2 {
 		let _ = try execTx(refusalLedgerDDL(), []sql.Value{})
+	}
+	if from < 3 {
+		let _ = try execTx(meterLinesDDL(), []sql.Value{})
+		let _ = try execTx(meterSessionsDDL(), []sql.Value{})
 	}
 	let _ = try execTx("UPDATE schema_meta SET schema_version = ? WHERE id = 1", []sql.Value{sql.Int{N: int64(CurrentSchemaVersion())}})
 	let _ = try execTx("PRAGMA user_version = "+strconv.Itoa(CurrentSchemaVersion()), []sql.Value{})

@@ -372,6 +372,16 @@ func GetLeaseAndBoot(s Store, query memory.BootQuery) memory.BootLeaseView fails
 	try readOn(s.db, s.err, func() memory.BootLeaseView fails memory.StoreFailed needs sql.Tx { try queryLeaseAndBootTx(query) })
 }
 
+// GetMeterLines queries the projected meter lines filter picks from Store.
+func GetMeterLines(s Store, filter memory.MeterFilter) []memory.MeterEntry fails memory.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() []memory.MeterEntry fails memory.StoreFailed needs sql.Tx { try queryMeterLinesTx(filter) })
+}
+
+// GetMeterLines queries the projected meter lines filter picks from WALStore.
+func GetMeterLines(w WALStore, filter memory.MeterFilter) []memory.MeterEntry fails memory.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() []memory.MeterEntry fails memory.StoreFailed needs sql.Tx { try queryMeterLinesTx(filter) })
+}
+
 // GetLeaseAndBoot queries leases, open call owners, and BootSnapshot from WALStore.
 func GetLeaseAndBoot(w WALStore, query memory.BootQuery) memory.BootLeaseView fails memory.StoreFailed needs go.Foreign {
 	try readOn(w.db, w.err, func() memory.BootLeaseView fails memory.StoreFailed needs sql.Tx { try queryLeaseAndBootTx(query) })

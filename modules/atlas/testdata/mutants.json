@@ -2456,10 +2456,10 @@
     {
       "name": "atlas-serve-core-meter-break-never",
       "origin": "ATLAS-SERVE-CORE",
-      "file": "modules/atlas/meter/record.ergo",
-      "decl": "BreakOf",
-      "from": "if now.N < before.N { memory.CacheBroken } else { memory.CacheKept }",
-      "to": "if now.N < 0 && before.N >= 0 { memory.CacheBroken } else { memory.CacheKept }",
+      "file": "modules/atlas/memory/meter.ergo",
+      "decl": "breakOf",
+      "from": "if now.N < before.N { CacheBroken } else { CacheKept }",
+      "to": "if now.N < 0 && before.N >= 0 { CacheBroken } else { CacheKept }",
       "rule": "A turn whose cached input is below its session's previous turn's is a cache break.",
       "killers": [
         "modules/atlas/meter:law:RecordedBreaksFollowTheCache"
@@ -2494,8 +2494,8 @@
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/meter/report.ergo",
       "decl": "addKind",
-      "from": "Bytes: k.Bytes + bytes})",
-      "to": "Bytes: k.Bytes})",
+      "from": "Bytes: k.Bytes + r.Bytes,",
+      "to": "Bytes: k.Bytes,",
       "rule": "Every tool result's bytes count in its kind.",
       "killers": [
         "modules/atlas/meter:law:ReportIsTheSumOfItsParts"
@@ -2529,12 +2529,12 @@
       "name": "atlas-serve-core-meter-line-not-stored",
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/memory/meter.ergo",
-      "decl": "decideMeterCmd",
-      "from": "\t[]Event{EvMeterRecorded{Entry: cmd.Entry}}\n",
-      "to": "\t[]Event{}\n",
+      "decl": "applyMeterRecorded",
+      "from": "MeterLines: s.MeterLines.Append(e.Entry),",
+      "to": "MeterLines: s.MeterLines,",
       "rule": "A meter line is an event in the ledger, so a restart replays it.",
       "killers": [
-        "modules/atlas/sqlite:law:PersistenceChecks.MeterReportSurvivesReopen"
+        "modules/atlas/meter:law:RecordedBreaksFollowTheCache"
       ]
     },
     {
@@ -2557,6 +2557,174 @@
       "from": "if seen.Input && seen.CacheWrite { memory.MeterReported{N: u.Input + u.CacheWrite} }",
       "to": "if seen.Input { memory.MeterReported{N: u.Input + u.CacheWrite} }",
       "rule": "Anthropic's uncached input is plain plus cache-written input; without the written count it is unreported.",
+      "killers": [
+        "modules/atlas/providers/direct:law:AMissingCountIsUnreported"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-meter-sqlite-line-not-stored",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/sqlite/sqlite_apply.ergo",
+      "decl": "applyRuntimeEventSQL",
+      "from": "\"INSERT INTO meter_lines (seq, unit, session, entry_json) VALUES (?, ?, ?, ?)\"",
+      "to": "\"INSERT INTO meter_lines (seq, unit, session, entry_json) SELECT ?, ?, ?, ? WHERE 0\"",
+      "rule": "The SQLite store keeps every meter line in its projection, so a report after a restart is the in-memory store's.",
+      "killers": [
+        "modules/atlas/sqlite:law:PersistenceChecks.MeterReportSurvivesReopen"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-meter-sqlite-index-not-loaded",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/sqlite/sqlite_scope.ergo",
+      "decl": "loadMeterScopeTx",
+      "from": "memory.State{..s, MeterSessions: s.MeterSessions.Put(session, try queryMeterIndexTx(session))}",
+      "to": "memory.State{..s, MeterSessions: s.MeterSessions.Put(session, memory.MeterIndexOf(memory.InitialState(), session))}",
+      "rule": "SQLite numbers a meter line against its session's index inside the command's own transaction, so two writers never share a turn number.",
+      "killers": [
+        "modules/atlas/sqlite:law:PersistenceChecks.MeterTwoWritersNumberTurnsOnce"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-meter-turn-index-stale",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/memory/meter.ergo",
+      "decl": "NextMeterIndex",
+      "from": "MeterSessionIndex{..idx, LastTurn: option.Some[TurnMeterRecord]{Value: t}}",
+      "to": "MeterSessionIndex{..idx, LastTurn: if t.Turn < 0 { option.Some[TurnMeterRecord]{Value: t} } else { idx.LastTurn }}",
+      "rule": "Each turn moves its session's index, so the next turn is numbered after it.",
+      "killers": [
+        "modules/atlas/meter:law:TwoWritersNumberTurnsOnce"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-meter-resident-uncached-dropped",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/memory/meter.ergo",
+      "decl": "residentOf",
+      "from": "MeterReported{N: c.N + u.N}",
+      "to": "MeterReported{N: c.N + u.N * 0}",
+      "rule": "A turn's resident context is its cached plus its uncached input.",
+      "killers": [
+        "modules/atlas/meter:law:ALineIsNumberedAgainstItsSession"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-meter-reread-unpriced",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/memory/meter.ergo",
+      "decl": "reReadOf",
+      "from": "MeterReported{N: c.N * p.N / 1000}",
+      "to": "MeterReported{N: c.N + p.N * 0}",
+      "rule": "A turn's re-read is its cached input at the provider's cache-read price.",
+      "killers": [
+        "modules/atlas/meter:law:ALineIsNumberedAgainstItsSession"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-meter-compaction-unlinked",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/memory/meter.ergo",
+      "decl": "decideMeterCmd",
+      "from": "Turn: lastTurnNumber(MeterIndexOf(s, c.Session)), CharsBefore",
+      "to": "Turn: 0, CharsBefore",
+      "rule": "A compaction is linked to its session's latest turn.",
+      "killers": [
+        "modules/atlas/meter:law:ALineIsNumberedAgainstItsSession"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-meter-hashes-unbounded",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/memory/meter.ergo",
+      "decl": "NextMeterIndex",
+      "from": "let kept = if all.Len() > MeterHashBound() { all.Slice(all.Len()-MeterHashBound(), all.Len()) } else { all }",
+      "to": "let kept = all",
+      "rule": "A session keeps at most MeterHashBound delivered-line hashes.",
+      "killers": [
+        "modules/atlas/meter:law:ALineIsNumberedAgainstItsSession"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-meter-repeat-not-counted",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/memory/meter.ergo",
+      "decl": "toolRecordOf",
+      "from": "repeat = repeat + l.Bytes",
+      "to": "repeat = repeat",
+      "rule": "A delivered line the session was delivered before counts its bytes as repeated.",
+      "killers": [
+        "modules/atlas/meter:law:RepeatShareCountsLinesAlreadyDelivered"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-meter-report-folds-events",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/meter/report.ergo",
+      "decl": "ReportFor",
+      "from": "ReportOf(scope, try Lines(s, FilterOf(scope)))",
+      "to": "ReportOf(scope, memory.Fold(try s.Events(0)).MeterLines)",
+      "rule": "A report reads its scope's lines from the projection and folds no ledger event.",
+      "killers": [
+        "modules/atlas/meter:law:AReportFoldsNoEvents"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-kind-cd-is-the-program",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/tools/kind.ergo",
+      "decl": "firstProgram",
+      "from": "if word == \"cd\" {\n\t\t\t\tbreak\n\t\t\t}",
+      "to": "if word == \"cd\" {\n\t\t\t\treturn \"cd\"\n\t\t\t}",
+      "rule": "A shell command's kind is the first program it runs after its cd steps.",
+      "killers": [
+        "modules/atlas/tools:law:AShellCommandIsItsFirstProgram"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-spill-holds-the-delivery",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/direct/spill.ergo",
+      "decl": "SpillResult",
+      "from": "fs.Writes.WriteFile(path, text) catch {",
+      "to": "fs.Writes.WriteFile(path, c.Delivered) catch {",
+      "rule": "The spill file holds every byte of the result.",
+      "killers": [
+        "modules/atlas/direct:law:TheSpillHoldsTheWholeResult"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-spill-note-over-cap",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/direct/spill.ergo",
+      "decl": "CapResult",
+      "from": "let left = capBytes - spillNote(text.Len(), text.Len(), path).Len()",
+      "to": "let left = capBytes",
+      "rule": "A capped result, its note included, fits the cap.",
+      "killers": [
+        "modules/atlas/direct:law:TheSpillHoldsTheWholeResult"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-adapter-window-fixed",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/providers/direct/meter.ergo",
+      "decl": "anthropicWindow",
+      "from": "let ms = if t == \"1h\" { 3600000 }",
+      "to": "let ms = if t == \"1h\" { 300000 }",
+      "rule": "An Anthropic request asking a 1h cache_control ttl has a one-hour window.",
+      "killers": [
+        "modules/atlas/providers/direct:law:AMissingCountIsUnreported"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-adapter-window-without-cache",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/providers/direct/meter.ergo",
+      "decl": "anthropicWindow",
+      "from": "if ttls.Len() == 0 {",
+      "to": "if ttls.Len() < 0 {",
+      "rule": "A request that sets no cache_control has no cache window: unreported, never a number.",
       "killers": [
         "modules/atlas/providers/direct:law:AMissingCountIsUnreported"
       ]

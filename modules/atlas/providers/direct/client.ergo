@@ -304,7 +304,7 @@ func sendBufferedTurn(c DirectClient, r llm.Request) llm.Turn fails llm.RateLimi
 	case adapter.CodexDirect, adapter.AntigravityDirect, adapter.ClaudeMeta, adapter.CodexMeta, adapter.AntigravityMeta, adapter.GenericAcpMeta, adapter.PaneFallbackMeta:
 		return llm.InvalidRequest{Reason: "driver does not use buffered non-stream json endpoint"}
 	}
-	noteUsage(c, t, bufferedUsageSeen(c.policy.Driver, resp.Body))
+	noteUsage(c, t, bufferedUsageSeen(c.policy.Driver, resp.Body), bodyText)
 	t
 }
 
@@ -349,6 +349,7 @@ type streamFinalInput {
 	Reader http.EventReader,
 	Deltas []llm.Delta,
 	Parser wireStreamState,
+	Body   string,
 }
 
 func finalizeStreamResponse(c DirectClient, arg streamFinalInput) llm.Turn fails llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema {
@@ -362,7 +363,7 @@ func finalizeStreamResponse(c DirectClient, arg streamFinalInput) llm.Turn fails
 	case option.None:
 	}
 	let t = try finishOrRecordStream(c, arg.Parser)
-	noteUsage(c, t, wireStreamSeen(arg.Parser))
+	noteUsage(c, t, wireStreamSeen(arg.Parser), arg.Body)
 	t
 }
 
@@ -431,6 +432,7 @@ func Stream(c DirectClient, r llm.Request, put func(d llm.Delta) fails llm.SinkF
 		Reader: readerRef.Get(),
 		Deltas: deltasRef.Get(),
 		Parser: parserRef.Get(),
+		Body:   bodyText,
 	})
 }
 
@@ -568,6 +570,8 @@ func BuildDirectConfig(c DirectClient, spec DirectLoopRunSpec) direct.DirectConf
 		MaxTurns:           spec.MaxTurns,
 		MaxPreDeltaRetries: spec.MaxPreDeltaRetries,
 		ToolContext:        spec.ToolContext,
+		ResultCap:          ResultCapOf(c.policy.Driver),
+		SpillDir:           SpillDirOf(spec),
 	}
 }
 

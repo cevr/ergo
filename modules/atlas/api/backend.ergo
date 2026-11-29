@@ -1260,11 +1260,11 @@ func rateView(r meter.Rate) ContextRate {
 func usageView(u meter.Usage) ContextUsage {
 	let mut kinds = []ToolKindBytes{}
 	for _, k in u.ToolBytes {
-		kinds = kinds.Append(ToolKindBytes{Kind: k.Kind, Results: k.Results, Bytes: k.Bytes})
+		kinds = kinds.Append(ToolKindBytes{Kind: k.Kind, Results: k.Results, Bytes: k.Bytes, FullBytes: k.FullBytes, RepeatBytes: k.RepeatBytes})
 	}
 	let mut top = []ToolResultBytes{}
 	for _, r in u.TopResults {
-		top = top.Append(ToolResultBytes{Session: r.Session, Turn: r.Turn, CallID: r.CallID, Kind: r.Kind, Bytes: r.Bytes})
+		top = top.Append(ToolResultBytes{Session: r.Session, Turn: r.Turn, CallID: r.CallID, Kind: r.Kind, Bytes: r.Bytes, FullBytes: r.FullBytes})
 	}
 	ContextUsage{
 		Session:          u.Session,
@@ -1273,14 +1273,20 @@ func usageView(u meter.Usage) ContextUsage {
 		Cached:           tallyView(u.Cached),
 		Uncached:         tallyView(u.Uncached),
 		Output:           tallyView(u.Output),
+		Resident:         tallyView(u.Resident),
+		ReRead:           tallyView(u.ReRead),
 		CacheBreaks:      u.CacheBreaks,
 		BreaksPastWindow: u.BreaksPastWindow,
 		CacheUnknown:     u.CacheUnknown,
 		BreaksPerHour:    rateView(u.BreaksPerHour),
 		UncachedPerHour:  rateView(u.UncachedPerHour),
 		ReusePer100:      rateView(u.ReusePer100),
+		Compactions:      u.Compactions,
+		CompactedChars:   u.CompactedChars,
 		ToolBytes:        kinds,
 		TopResults:       top,
+		SpilledBytes:     u.SpilledBytes,
+		RepeatPer1000:    rateView(u.RepeatPer1000),
 	}
 }
 
@@ -1295,7 +1301,11 @@ func ContextMeter(s Service, input ContextMeterInput) ContextMeterOutput fails m
 	for _, u in r.Sessions {
 		sessions = sessions.Append(usageView(u))
 	}
-	ContextMeterOutput{Scope: r.Scope, Sessions: sessions, Total: usageView(r.Total)}
+	let mut units = []UnitReReadView{}
+	for _, u in r.Units {
+		units = units.Append(UnitReReadView{Unit: u.Unit, Turns: u.Turns, ReRead: tallyView(u.ReRead)})
+	}
+	ContextMeterOutput{Scope: r.Scope, Units: units, Sessions: sessions, Total: usageView(r.Total)}
 }
 
 // PoolView queries durable quota pool accounts and active/due holds at NowMs.

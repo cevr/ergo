@@ -38,6 +38,9 @@ type Store {
 	// GetLeaseAndBoot queries ownership leases, open call owners, and a reconcile.BootSnapshot.
 	GetLeaseAndBoot(query BootQuery) BootLeaseView fails StoreFailed,
 
+	// GetMeterLines queries the context meter's lines filter picks, in the order they were recorded, from the projection the event path keeps.
+	GetMeterLines(filter MeterFilter) []MeterEntry fails StoreFailed,
+
 	// StoreReplayMatchesSnapshot verifies Fold(Events(0)) == Snapshot() across arbitrary step streams.
 	law StoreReplayMatchesSnapshot(steps []int) {
 		let prefix = "replay-\(steps.Len())"
@@ -442,4 +445,9 @@ func GetKernelView(s MemStore, sessionID handle.SessionID) KernelView fails Stor
 // GetLeaseAndBoot queries leases, open owners, and BootSnapshot in MemStore.
 func GetLeaseAndBoot(s MemStore, query BootQuery) BootLeaseView fails StoreFailed {
 	StateLeaseAndBoot(s.cell.Get().state, query)
+}
+
+// GetMeterLines queries the projected meter lines filter picks.
+func GetMeterLines(s MemStore, filter MeterFilter) []MeterEntry fails StoreFailed {
+	MeterLinesOf(s.cell.Get().state.MeterLines, filter)
 }

@@ -206,8 +206,20 @@ func callEntry(a mut objfmt.Amd64Asm, sym uint32, envWords int) {
 
 // EntrySpec is an executable's entry as the IR head states it: the
 // function Go's main calls, the words of the environment it passes (0:
-// none), and whether it returns the program's failure.
-type EntrySpec { Func string, EnvWords int, Fails bool }
+// none), and whether it returns the program's failure. Count builds the
+// executable a leak check runs instead: it runs the entry, drops its
+// failure, and exits 0 when no block the runtime allocated is live, else
+// LeakStatus.
+type EntrySpec { Func string, EnvWords int, Fails bool, Count bool }
+
+// LeakStatus is the exit status of a Count executable that leaves a
+// block live.
+let LeakStatus = 3
+
+// StatsSym is the runtime's allocation statistics (compiler/nativert,
+// ergo_alloc_stats): a record of five words returned through memory, its
+// first the live blocks.
+let StatsSym = "ergo_alloc_stats"
 
 // ExecutableWith lowers p and adds the C-ABI main that runs entry: a
 // failing entry's failure is reported as emitFailEntry reports it, an
@@ -216,7 +228,25 @@ func ExecutableWith(p nativeobj.Package, all []nativeobj.Package, entry EntrySpe
 	let mut o = try LowerPackage(p)
 	let sym = objfmt.EnsureUndefSym(&o, nativeobj.SymName(p, entry.Func))
 	let mut a = objfmt.NewAmd64Asm()
-	if entry.Fails {
+	if entry.Count {
+		let stats = 16 + 8*entry.EnvWords + 48
+		objfmt.Prologue(&a, uint32(stats))
+		callEntry(&a, sym, entry.EnvWords)
+		if entry.Fails {
+			objfmt.MovRR(&a, objfmt.X64Rdi, rdx)
+			objfmt.MovImm64(&a, objfmt.X64Rsi, uint64(0))
+			objfmt.CallSym(&a, objfmt.EnsureUndefSym(&o, DropSym))
+		}
+		leaRbp(&a, objfmt.X64Rdi, -stats)
+		objfmt.CallSym(&a, objfmt.EnsureUndefSym(&o, StatsSym))
+		objfmt.LoadMem(&a, rax, objfmt.X64Rbp, -stats)
+		let none = objfmt.NewLabel(&a)
+		objfmt.CmpImm32(&a, rax, 0)
+		objfmt.Je(&a, none)
+		exitWith(&a, LeakStatus)
+		objfmt.BindLabel(&a, none)
+		exitWith(&a, 0)
+	} else if entry.Fails {
 		try emitFailEntry(&a, &o, all, sym, entry.EnvWords)
 	} else {
 		objfmt.Prologue(&a, uint32(16+8*entry.EnvWords))

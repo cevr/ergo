@@ -236,17 +236,10 @@ func TestWorkspaceDiscoveryAgrees(t *testing.T) {
 		if !slices.Equal(diverge, tree.diverge) {
 			fail("divergences %v, want %v", diverge, tree.diverge)
 		}
-		// A root that is a module, with no ergo.work, is that module:
-		// ./... there is its packages alone, as before workspaces.
+		// A root that is a module, with no ergo.work and no version
+		// control above it, is the root the rule names (Discovery 1):
+		// ./... there is every member's packages, its nested modules too.
 		want := tree.pkgs
-		if _, work := tree.files[WorkFile]; !work && tree.names["."] != "" {
-			want = map[string]string{}
-			for p, m := range tree.pkgs {
-				if m == "." {
-					want[p] = m
-				}
-			}
-		}
 		if len(want) == 0 {
 			if _, err := DiscoverPackages(root); err == nil {
 				fail("DiscoverPackages selected packages in a workspace with none")
