@@ -2806,6 +2806,50 @@
       "killers": ["internal/selfhostcheck:TestIRS4R3Cutover"]
     },
     {
+      "name": "lower-s4r3-row-erased",
+      "origin": "wf10/selfhost/S4-LOWER-CUTOVER-R3",
+      "file": "compiler/lower/generics.ergo",
+      "decl": "planGenericBody",
+      "from": "\t\tif isRow && !erasedRow(st, sigOps, i) {",
+      "to": "\t\tif isRow {",
+      "rule": "A generic function whose row parameter Go erases builds, the row with no binder (types.md, Generics 1) (PortS4r3JobName, PortS4r3JobTries).",
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]},
+      "killers": ["internal/selfhostcheck:TestIRS4R3Cutover"]
+    },
+    {
+      "name": "lower-s4r3-row-slot",
+      "origin": "wf10/selfhost/S4-LOWER-CUTOVER-R3",
+      "file": "compiler/lower/generics.ergo",
+      "decl": "rowErasedIn",
+      "from": "\t\tif j < kinds.Len() && kinds[j] == types.KindErrors {",
+      "to": "\t\tif true {",
+      "rule": "A row parameter standing where a type goes is a Slot, a Go type parameter (rowslot.go): it is not erased and the function stops.",
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]},
+      "killers": ["internal/selfhostcheck:TestCompilerIRAgreesWithBuilder"]
+    },
+    {
+      "name": "lower-s4r3-row-method",
+      "origin": "wf10/selfhost/S4-LOWER-CUTOVER-R3",
+      "file": "compiler/lower/lower.ergo",
+      "decl": "genericMethodInfo",
+      "from": "\t\tif kinds[j] == types.KindType {\n\t\t\targs = args.Append(a)",
+      "to": "\t\tif true {\n\t\t\targs = args.Append(a)",
+      "rule": "A generic record's row arguments take no part in the method decision: Go compares only its type-kinded ones with the function's (decls.go methodReceiver) (PortS4r3JobName is PortS4r3Job.PortS4r3JobName).",
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]},
+      "killers": ["internal/selfhostcheck:TestIRS4R3Cutover"]
+    },
+    {
+      "name": "lower-s4r3-row-shape",
+      "origin": "wf10/selfhost/S4-LOWER-CUTOVER-R3",
+      "file": "compiler/lower/imported_shape.ergo",
+      "decl": "localGenericRecordShape",
+      "from": "\t\tif kinds[j] != types.KindType {",
+      "to": "\t\tif false {",
+      "rule": "A local generic record's Go type spells only its type-kinded arguments, as Go's goType does (types.go) (PortS4r3JobTries).",
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]},
+      "killers": ["internal/selfhostcheck:TestIRS4R3Cutover"]
+    },
+    {
       "name": "lower-s4r3-memo-invariant",
       "origin": "wf10/selfhost/S4-LOWER-CUTOVER-R3",
       "file": "compiler/lower/inline.ergo",

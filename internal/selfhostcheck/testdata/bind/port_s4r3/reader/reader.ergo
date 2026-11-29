@@ -74,6 +74,18 @@ func PortS4r3Both(x int, y int) int {
 	}
 }
 
+type PortS4r3Job[F] { Run func() int fails F, Name string, Tries int }
+
+func PortS4r3JobName[F](j PortS4r3Job[F]) string { j.Name }
+
+func PortS4r3JobTries[T, F](j PortS4r3Job[F], v T, n int) T {
+	if j.Tries > n {
+		v
+	} else {
+		v
+	}
+}
+
 func PortS4r3Memo(x int, n int) int {
 	let mut acc = 0
 	for i in 0..n {

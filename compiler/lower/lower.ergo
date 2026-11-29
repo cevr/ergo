@@ -41,6 +41,7 @@
 import compiler/check/bind
 import compiler/check/expr
 import compiler/check/store
+import compiler/check/types
 import compiler/ir
 import compiler/syntax
 import dense
@@ -334,7 +335,17 @@ func genericMethodInfo(st fnb, t dense.ID[store.TKey]) option.Option[(string, []
 	if !genericStructDecl(st, recName) || runtimeRecordType(st, recName) != "" {
 		return option.None
 	}
-	let args = store.OperandsOf(st.s, t)
+	let kinds = localParamKinds(st, recName)
+	let all = store.OperandsOf(st.s, t)
+	if kinds.Len() != all.Len() {
+		return option.None
+	}
+	let mut args = []dense.ID[store.TKey]{}
+	for j, a in all {
+		if kinds[j] == types.KindType {
+			args = args.Append(a)
+		}
+	}
 	if args.Len() != st.generic.Binders.Len() {
 		return option.None
 	}
@@ -358,7 +369,14 @@ func genericMethodInfo(st fnb, t dense.ID[store.TKey]) option.Option[(string, []
 	}
 	let fnCons = match genericConstraintList(st, st.generic.File, fnTp) {
 	case option.Some{Value: cs}:
-		cs
+		let mut typed = []string{}
+		for b in st.generic.Binders {
+			if b.Index >= cs.Len() {
+				return option.None
+			}
+			typed = typed.Append(cs[b.Index])
+		}
+		typed
 	case option.None:
 		return option.None
 	}
@@ -374,7 +392,16 @@ func genericMethodInfo(st fnb, t dense.ID[store.TKey]) option.Option[(string, []
 	}
 	let recCons = match genericConstraintList(st, tdFile, tdTp) {
 	case option.Some{Value: cs}:
-		cs
+		if cs.Len() != kinds.Len() {
+			return option.None
+		}
+		let mut typed = []string{}
+		for j, c in cs {
+			if kinds[j] == types.KindType {
+				typed = typed.Append(c)
+			}
+		}
+		typed
 	case option.None:
 		return option.None
 	}
@@ -387,7 +414,7 @@ func genericMethodInfo(st fnb, t dense.ID[store.TKey]) option.Option[(string, []
 		}
 	}
 	for rec in st.k.Recs {
-		if rec.Name == recName && !rec.Op && rec.Params.Len() == st.generic.Binders.Len() {
+		if rec.Name == recName && !rec.Op && rec.Params.Len() == kinds.Len() {
 			return option.Some{Value: (recName, rec.Fields)}
 		}
 	}
@@ -395,7 +422,7 @@ func genericMethodInfo(st fnb, t dense.ID[store.TKey]) option.Option[(string, []
 }
 
 func recordMethodInfo(st fnb, t dense.ID[store.TKey]) option.Option[(string, []expr.Field)] {
-	if hasGenericBinders(st.generic) {
+	if genericDecl(st.generic) {
 		return genericMethodInfo(st, t)
 	}
 	let r = ordinaryRecord(st, t)
@@ -713,7 +740,7 @@ func function(st0 fnb, b mut ir.Builder, f expr.Fn, path string) bool fails Unpo
 	let n = ops.Len() - 3
 	let errs = !emptyRow(stG, ops[n+1])
 	let uses = !emptyRow(stG, ops[n+2])
-	if hasGenericBinders(stG.generic) && (errs || uses) {
+	if genericDecl(stG.generic) && (errs || uses) {
 		return stop("generic: fails or needs row")
 	}
 	if errs && uses {
@@ -741,12 +768,12 @@ func function(st0 fnb, b mut ir.Builder, f expr.Fn, path string) bool fails Unpo
 		sig = "result: " + typeCause(stF, ops[n])
 	}
 	let unit = !uses && isUnit(stF, ops[n])
-	let borrowUnit = unit && !hasGenericBinders(stF.generic) && controlUnitAdmitted(stF, f, body)
+	let borrowUnit = unit && !genericDecl(stF.generic) && controlUnitAdmitted(stF, f, body)
 	if unit {
 		sig = ""
 	}
 	for i in 0..n {
-		if hasGenericBinders(stF.generic) && i < f.Takes.Len() && f.Takes[i] {
+		if genericDecl(stF.generic) && i < f.Takes.Len() && f.Takes[i] {
 			return stop("generic: owned parameter")
 		}
 		if sig == "" && unit && i < f.Takes.Len() && f.Takes[i] {
@@ -754,7 +781,7 @@ func function(st0 fnb, b mut ir.Builder, f expr.Fn, path string) bool fails Unpo
 		}
 		if sig == "" && shapeGo(stF, ops[i]) == "" {
 			sig = "parameter: " + typeCause(stF, ops[i])
-			if !hasGenericBinders(stF.generic) && (!unit || borrowUnit) && admittedBorrowParam(stF, f, i, ops[i], !errs && !uses) {
+			if !genericDecl(stF.generic) && (!unit || borrowUnit) && admittedBorrowParam(stF, f, i, ops[i], !errs && !uses) {
 				sig = ""
 			}
 		}
