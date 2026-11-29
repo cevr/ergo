@@ -13,6 +13,7 @@ import (
 var atlasReveals = []string{
 	"modules/atlas/credential/keys.ergo\tentries = entries.Append(keyEntry{Family: fam, Key: k.Value.Reveal()})",
 	"modules/atlas/credential/keys.ergo\t\tv.Value.Reveal()",
+	"modules/atlas/credential/keys.ergo\tfunc sameKey(a config.Redacted[string], b config.Redacted[string]) bool { a.Reveal() == b.Reveal() }",
 	"modules/atlas/credential/opencode/opencode.ergo\tgot.Reveal() == key && oauth.Reveal() == \"\"",
 	"modules/atlas/providers/direct/policy.ergo\tlet raw = b.Token.Reveal()",
 	"modules/atlas/providers/direct/policy.ergo\tlet raw = k.Key.Reveal()",
