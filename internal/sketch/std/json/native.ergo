@@ -17,6 +17,11 @@ func plainByte(c byte, html bool) bool {
 	!(html && (c == '<' || c == '>' || c == '&'))
 }
 
+// AppendQuoted is out with s appended as a JSON string, HTML escaped when
+// html: the quoting Encode writes for a string, for a package that builds
+// JSON text by hand.
+func AppendQuoted(out []byte, s string, html bool) []byte { appendQuoted(out, s, html) }
+
 // appendQuotedBody is runtime/v1's JSONAppendQuoted: the named and \u00XX
 // escapes, U+2028 and U+2029 escaped, and each invalid byte as the lone
 // surrogate \udcXX of the byte.

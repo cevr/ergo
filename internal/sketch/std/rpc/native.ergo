@@ -2,19 +2,15 @@
 // (docs/specs/native-backend/std-externs.md). Each law holds a body
 // equal to its runtime/v1 binding on the Go route.
 
+import json
 import strconv
 import strings
-
-// appendJSONQuoted is s as a JSON string appended to b, HTML escaped when
-// html: runtime/v1's JSONAppendQuoted, whose native body is json's
-// appendQuotedBody.
-extern go ergo.local/prototype/runtime/v1.JSONAppendQuoted func appendJSONQuoted(b []byte, s string, html bool) []byte
 
 // taggedBody is Tagged: "_tag" first, then the members of object; an
 // object text that is not an object is the RpcError defect.
 func taggedBody(tag string, object string) string {
 	let mut b = MakeSlice[byte](object.Len() + tag.Len() + 12).AppendString("{\"_tag\":")
-	b = appendJSONQuoted(b, tag, false)
+	b = json.AppendQuoted(b, tag, false)
 	let rest = strings.TrimSpace(object)
 	if rest.Len() < 2 || rest[0] != '{' {
 		return Die[string]("RpcError", "rpc.Tagged: not an object: "+object)
