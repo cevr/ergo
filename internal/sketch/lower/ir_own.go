@@ -428,7 +428,7 @@ func (b *irBuilder) startsOnFrame(c *check.Call) bool {
 // value like any other (Returned), registered with its Close.
 func (b *irBuilder) freshRuntimeValue(x *syntax.CallExpr, c *check.Call) bool {
 	f := c.Func
-	if c.Kind != check.CallFunc || f == nil || f.Pkg.Host() || f.Decl == nil || f.Decl.Extern == nil || x.Trailing != nil || b.startsOnFrame(c) {
+	if c.Kind != check.CallFunc || f == nil || f.Decl == nil || f.Decl.Extern == nil || x.Trailing != nil || b.startsOnFrame(c) {
 		return false
 	}
 	if _, _, ok := b.l.stdBody(b.l.funcDecl(f)); !ok {
