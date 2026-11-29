@@ -39,7 +39,7 @@ An unacknowledged write may survive or not. Either is safe, because only an ackn
 
 ## The case `route`
 
-Any node serves any cell (`modules/fleet/route`). `fleet node STORE NAME DIR CELL...` is a node of six cells, `c1` to `c6`: it claims and restores each CELL, publishes its address in the store, and serves `POST /request` (a client's "ID CELL") and `POST /forward` (another ingress's forward). Each cell is a database of its own, `DIR/<cell>/c.db`.
+Any node serves any cell (`modules/fleet/route`). `fleet node STORE NAME DIR CELL...` is a node of six cells, `c1` to `c6`: it claims and restores each CELL, publishes its address in the store, and serves `POST /request` (a client's "ID CELL") and `POST /forward` (another ingress's forward). Each cell is a database of its own, `DIR/<cell>/c.db`. One task of the node holds the open databases, at most `route.MaxOpenCells`, each open while the node owns its cell at that epoch, and it checkpoints a cell's log past 1000 frames, as `fleet serve` does. The renewer is a task of its own that never takes the write lock, so the node keeps the fleet's 1.5 s lease while its writes wait on their store.
 
 1. Three node processes share one file store: a serves `c1 c2`, b `c3 c4`, c `c5 c6`.
 2. Every node is sent a request for every cell. Each is applied by the cell's owner, the other two forwarding it there. A request for `c9` is `unknown cell c9`.

@@ -1,0 +1,152 @@
+import atomic
+import github.com/cevr/ergo/modules/fleet/bucket
+import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/objstore/memory
+import github.com/cevr/ergo/modules/objstore/objstore
+import queue
+import rand
+import scope
+import sync
+import time
+
+// Serving is what a node's writes change: its holder (its cells, its
+// claims) and its router. One write at a time changes it, under the
+// node's write lock (Locked).
+type Serving { H owner.Holder, Rt Router }
+
+// WriteLock is a node's lock of its writes, and the count of its takes.
+// A write holds it for as long as its store takes: the commit's sync, the
+// segment's put and the reread.
+type WriteLock { permit queue.OpenQueue[bool], takes atomic.Int64 }
+
+// Node is a node's shared state: what its writes change, behind the
+// write lock, and its lease, which the renewal path alone writes
+// (RenewDue). The renewal never takes the write lock: it is one
+// compare-and-swap of the lease object against the lease it last wrote
+// (owner.RenewLease), so it needs the bucket, the clock and the lease
+// cell, and no cell or record (models/fleet, RenewDesign).
+type Node { state sync.Ref[Serving], lease sync.Ref[owner.Leased], lock WriteLock }
+
+// NewNode is the node of h, serving with rt.
+func NewNode(h owner.Holder, rt Router) Node {
+	Node{state: sync.NewRef[Serving](Serving{H: h, Rt: rt}), lease: sync.NewRef[owner.Leased](h.Lease), lock: WriteLock{permit: queue.NewOpen[bool](1), takes: atomic.NewInt64(0)}}
+}
+
+// Now is n's state with its latest lease, read without the lock: a
+// reading of one moment, for what no write decides on (Known).
+func Now(n Node) Serving {
+	let s = n.state.Get()
+	Serving{..s, H: owner.Holder{..s.H, Lease: n.lease.Get()}}
+}
+
+// Locked runs block, a write, with n's write lock held: it gets n's state
+// with the latest lease and gives the state it leaves and its result.
+func Locked[T, E, R](n Node, block func(s Serving) (Serving, T) fails E needs R) T fails E needs R {
+	let mut held = false
+	scope.OnExit() {
+		if held {
+			let _ = n.lock.permit.Poll()
+		}
+	}
+	n.lock.permit.Push(true)
+	held = true
+	let _ = n.lock.takes.Add(1)
+	let (s, out) = try block(Now(n))
+	n.state.Set(s)
+	out
+}
+
+// Takes is how many times a write took n's lock.
+func Takes(n Node) int64 { n.lock.takes.Load() }
+
+// RenewDue is n's renewal: the lease extended by one compare-and-swap.
+// It takes no lock; a write in flight does not delay it.
+func RenewDue(n Node) fails owner.LeaseExpired | objstore.Unavailable needs owner.Ownership | time.Clock {
+	let cur = n.lease.Get()
+	let h = n.state.Get().H
+	n.lease.Set(try owner.RenewLease(h.Name, h.Inc, h.Config, cur))
+}
+
+// Renewer renews n's lease every third of its time to live, at a fixed
+// rate: a renewal that took long starts the next one sooner, so the lease
+// runs out only when a renewal's store write takes the whole time to
+// live, not two thirds of it. It ends when a renewal fails: LeaseExpired,
+// and the node fences itself.
+func Renewer(n Node) fails owner.LeaseExpired | objstore.Unavailable needs owner.Ownership | time.Clock | time.Scheduler {
+	let every = int64(n.state.Get().H.Config.TTL) / 3000000
+	let mut next = nowMs() + every
+	for {
+		let wait = next - nowMs()
+		if wait > int64(0) {
+			time.Scheduler.Sleep(duration(wait * int64(1000000)))
+		}
+		next = nowMs() + every
+		try RenewDue(n)
+	}
+}
+
+// KeepsItsLease is RenewDesign's law on the code: a node whose bucket is
+// reachable keeps its lease while its writes take arbitrarily long. The
+// seed draws a schedule of writes, each holding the write lock for 1 to
+// 20 events of its store (an event is a twelfth of the time to live, so
+// a write may hold the lock past the lease's deadline several times
+// over), and of the renewer's due steps, one each third. After every
+// event the lease is live, and the renewal path took the lock no time:
+// the lock's takes are the writes begun.
+law KeepsItsLease(seed int) { try keeps(seed) }
+
+func keeps(seed int) bool fails owner.StillLeased | owner.LeaseExpired | objstore.Unavailable {
+	let clock = time.NewManual(0)
+	with context { owner.Ownership: bucket.New(memory.New()), time.Clock: clock } {
+		let name = owner.ParseName("a") catch {
+		case Unsatisfied:
+			return false
+		}
+		let c = owner.Config{TTL: 3s, Skew: 1s}
+		let n = NewNode(try owner.Start(name, c), NewRouter([]owner.Cell{}))
+		let r = rand.Seeded(uint64(seed))
+		let tick = duration(int64(c.TTL) / 12)
+		let mut begun = int64(0)
+		let mut left = 0
+		for step in 0..240 {
+			if left == 0 && r.IntN(3) == 0 {
+				// A write begins: it holds the lock for its store's events.
+				if !hold(n) {
+					return false
+				}
+				begun = begun + 1
+				left = 1 + r.IntN(20)
+			}
+			clock.Advance(tick)
+			if step % 4 == 3 {
+				try RenewDue(n)
+			}
+			if left > 0 {
+				left = left - 1
+				if left == 0 {
+					free(n)
+				}
+			}
+			let l = n.lease.Get()
+			if time.Clock.Now().Milliseconds() >= l.Lease.Until || Takes(n) != begun {
+				return false
+			}
+		}
+		true
+	}
+}
+
+// hold and free are a write's lock, held across the walk's events: the
+// write's store is slow.
+func hold(n Node) bool {
+	n.lock.permit.Offer(true) catch {
+	case queue.Full:
+		return false
+	}
+	let _ = n.lock.takes.Add(1)
+	true
+}
+
+func free(n Node) {
+	let _ = n.lock.permit.Poll()
+}

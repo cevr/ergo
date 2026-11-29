@@ -1,3 +1,4 @@
+import compiler/nativeplan
 import compiler/nativelower/agree
 import compiler/nativert
 import compiler/objfmt
@@ -73,16 +74,16 @@ func nativeRun(name string, src string, rt rtObj) ran needs fs.Writes | exec.Run
 		return ran{Status: -1, Stdout: "", Stderr: "", Err: rt.Err}
 	}
 	let obj = Build("prog", "prog.ergo", src) catch {
-	case NotLowered as n:
-		return ran{Status: -1, Stdout: "", Stderr: "", Err: "NotLowered " + n.Stage + " " + n.Kind + ": " + n.Why}
+	case nativeplan.NotLowered as n:
+		return ran{Status: -1, Stdout: "", Stderr: "", Err: "nativeplan.NotLowered " + n.Stage + " " + n.Kind + ": " + n.Why}
 	}
 	runLinked(name, obj, rt)
 }
 
 func runLinked(name string, obj []byte, rt rtObj) ran needs fs.Writes | exec.Runner | os.Self {
 	let exe = LinkDev(obj, rt.Objs) catch {
-	case NotLowered as n:
-		return ran{Status: -1, Stdout: "", Stderr: "", Err: "NotLowered " + n.Stage + " " + n.Kind + ": " + n.Why}
+	case nativeplan.NotLowered as n:
+		return ran{Status: -1, Stdout: "", Stderr: "", Err: "nativeplan.NotLowered " + n.Stage + " " + n.Kind + ": " + n.Why}
 	}
 	let dir = os.Self.HomeDir() catch {
 	case os.NoDir:
@@ -195,12 +196,12 @@ let leakDriver = "#include \"ergo_rt.h\"\n\nextern int64_t prog_main(int64_t arg
 
 func leakRun(src string, drv rtObj, rt rtObj) ran needs fs.Writes | exec.Runner | os.Self {
 	let pkg = Checked("prog", "prog.ergo", src) catch {
-	case NotLowered as n:
-		return ran{Status: -1, Stdout: "", Stderr: "", Err: "NotLowered " + n.Stage + " " + n.Kind + ": " + n.Why}
+	case nativeplan.NotLowered as n:
+		return ran{Status: -1, Stdout: "", Stderr: "", Err: "nativeplan.NotLowered " + n.Stage + " " + n.Kind + ": " + n.Why}
 	}
 	let mut lowered = LowerPackage(pkg) catch {
-	case NotLowered as n:
-		return ran{Status: -1, Stdout: "", Stderr: "", Err: "NotLowered " + n.Stage + " " + n.Kind + ": " + n.Why}
+	case nativeplan.NotLowered as n:
+		return ran{Status: -1, Stdout: "", Stderr: "", Err: "nativeplan.NotLowered " + n.Stage + " " + n.Kind + ": " + n.Why}
 	}
 	bindLocalCalls(&lowered)
 	let obj = objfmt.WriteELF64(lowered) catch {
@@ -254,12 +255,12 @@ func sourcesOf(pkgs []agree.Package) []Source {
 
 func programRun(name string, pkgs []agree.Package, rt rtObj) ran needs fs.Writes | exec.Runner | os.Self {
 	let objs = BuildProgram(sourcesOf(pkgs)) catch {
-	case NotLowered as n:
-		return ran{Status: -1, Stdout: "", Stderr: "", Err: "NotLowered " + n.Stage + " " + n.Kind + ": " + n.Why}
+	case nativeplan.NotLowered as n:
+		return ran{Status: -1, Stdout: "", Stderr: "", Err: "nativeplan.NotLowered " + n.Stage + " " + n.Kind + ": " + n.Why}
 	}
 	let exe = LinkProgram(objs, rt.Objs) catch {
-	case NotLowered as n:
-		return ran{Status: -1, Stdout: "", Stderr: "", Err: "NotLowered " + n.Stage + " " + n.Kind + ": " + n.Why}
+	case nativeplan.NotLowered as n:
+		return ran{Status: -1, Stdout: "", Stderr: "", Err: "nativeplan.NotLowered " + n.Stage + " " + n.Kind + ": " + n.Why}
 	}
 	let dir = os.Self.HomeDir() catch {
 	case os.NoDir:
@@ -347,11 +348,11 @@ func failsAll() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
 		let (src, want) = agree.FailSource(k)
 		let replay = "replay (from the repository root): bin/ergo test compiler/nativelower --run NativeFailingMainExits (case k=\(k))"
 		let objs = BuildProgram([]Source{Source{Path: "prog", Files: []string{"prog.ergo"}, Texts: []string{src}}}) catch {
-		case NotLowered as n:
+		case nativeplan.NotLowered as n:
 			return "source:\n\(src)\nNotLowered \(n.Stage) \(n.Kind): \(n.Why)\n\(replay)"
 		}
 		let exe = LinkProgram(objs, rt.Objs) catch {
-		case NotLowered as n:
+		case nativeplan.NotLowered as n:
 			return "source:\n\(src)\nNotLowered \(n.Stage) \(n.Kind): \(n.Why)\n\(replay)"
 		}
 		fs.Writes.WriteFileMode("failing", exe.Text(), devMode) catch {
@@ -516,7 +517,7 @@ func actorRefusal() string needs fs.Files | fs.Writes | exec.Runner {
 		return prog.Err
 	}
 	let _ = LinkDev(prog.Objs[0], objs) catch {
-	case NotLowered as n:
+	case nativeplan.NotLowered as n:
 		return n.Stage + " " + n.Kind + ": " + n.Why
 	}
 	"linked"
@@ -544,14 +545,14 @@ test NativeRefusesWhatItDoesNotLower {
 	let console = "type Store {\n\tCount() int,\n}\n\nfunc read() int needs Store {\n\tStore.Count()\n}\n\nfunc Main(argc int) int {\n\targc\n}\n"
 	let mut row = ""
 	let _ = Build("prog", "prog.ergo", console) catch {
-	case NotLowered as n:
+	case nativeplan.NotLowered as n:
 		row = n.Stage + " " + n.Kind
 		[]byte{}
 	}
 	assert row == "check capability-row"
 	let mut missing = ""
 	let _ = BuildProgram([]Source{Source{Path: "prog", Files: []string{"prog.ergo"}, Texts: []string{"import prog/gone\n\nfunc main() {\n\tgone.F()\n}\n"}}}) catch {
-	case NotLowered as n:
+	case nativeplan.NotLowered as n:
 		missing = n.Stage + " " + n.Kind
 		[][]byte{}
 	}
@@ -559,14 +560,14 @@ test NativeRefusesWhatItDoesNotLower {
 	let rec = "func Main(argc int) int {\n\tlet xs = []string{\"a\", \"b\"}\n\targc + len(xs)\n}\n"
 	let mut refused = ""
 	let _ = Build("prog", "prog.ergo", rec) catch {
-	case NotLowered as n:
+	case nativeplan.NotLowered as n:
 		refused = n.Kind
 		[]byte{}
 	}
 	assert refused == "type slice of string"
 	let mut narrow = ""
 	let _ = Build("prog", "prog.ergo", agree.Source("narrow", agree.SeedBase)) catch {
-	case NotLowered as n:
+	case nativeplan.NotLowered as n:
 		narrow = n.Stage + " " + n.Kind
 		[]byte{}
 	}

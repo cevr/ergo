@@ -8,7 +8,7 @@
       "from": "\tif w == 0 || w == 8 {\n",
       "to": "\tif w >= 0 {\n",
       "rule": "An integer narrower than a word is sign- or zero-extended from its width after each operation, as nativelower normalizes it.",
-      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeWithEvalOnBunAndNode"]
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
     },
     {
       "name": "wasmlower-signed-div-minus-one-traps",
@@ -17,7 +17,7 @@
       "from": "\tget(c, x.B, 0)\n\twasm.I64Const(&c.code, int64(-1))\n\top(c, wasm.OpI64Eq)\n",
       "to": "\tget(c, x.B, 0)\n\twasm.I64Const(&c.code, int64(-7))\n\top(c, wasm.OpI64Eq)\n",
       "rule": "A signed division by -1 is negation and its remainder 0 (Go's MinInt / -1), never WASM's div_s trap.",
-      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeWithEvalOnBunAndNode"]
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
     },
     {
       "name": "wasmlower-div-zero-unchecked",
@@ -26,7 +26,7 @@
       "from": "\tdie(c, g, nativeabi.DivDefectText)\n",
       "to": "",
       "rule": "A division or remainder by zero is the division defect: its report on fd 2 and status 2.",
-      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeWithEvalOnBunAndNode"]
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
     },
     {
       "name": "wasmlower-shift-past-width-masked",
@@ -35,7 +35,7 @@
       "from": "\twasm.I64Const(&c.code, int64(64))\n\top(c, wasm.OpI64LtU)\n",
       "to": "\twasm.I64Const(&c.code, int64(1000))\n\top(c, wasm.OpI64LtU)\n",
       "rule": "A shift by 64 or more is 0 (or the sign for a signed right shift), as Go defines it, not WASM's count modulo 64.",
-      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeWithEvalOnBunAndNode"]
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
     },
     {
       "name": "wasmlower-unsigned-compare-as-signed",
@@ -44,17 +44,43 @@
       "from": "\t\treturn if signed { wasm.OpI64LtS } else { wasm.OpI64LtU }\n",
       "to": "\t\treturn wasm.OpI64LtS\n",
       "rule": "A comparison of an unsigned kind compares unsigned.",
-      "killers": [],
-      "gap": "agree's corpus compares no unsigned integers; a seeded kind with uint comparisons (owed to compiler/nativelower/agree, NB-4's file) kills it"
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
     },
     {
       "name": "wasmlower-jump-to-wrong-depth",
       "origin": "NB-6B-WASM-LOWER",
-      "file": "compiler/wasmlower/lower.ergo", "decl": "jumpTo",
-      "from": "\twasm.Br(&c.code, uint32(c.n-1-c.cur) + c.depth)\n",
+      "file": "compiler/wasmlower/control.ergo", "decl": "branch",
+      "from": "\twasm.Br(&c.code, uint32(c.n-1-c.cur)+c.depth)\n",
       "to": "\twasm.Br(&c.code, uint32(c.n-1-c.cur))\n",
-      "rule": "A jump sets the program counter and branches to the dispatch loop, past every block and if it is inside.",
-      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeWithEvalOnBunAndNode"]
+      "rule": "A jump in the dispatch loop sets the program counter and branches to the loop, past every block and if it is inside.",
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
+    },
+    {
+      "name": "wasmlower-structured-branch-depth-off",
+      "origin": "NB-6B-WASM-LOWER",
+      "file": "compiler/wasmlower/control.ergo", "decl": "depthOf",
+      "from": "\t\t\treturn uint32(c.stack.Len()-1-i) + c.depth\n",
+      "to": "\t\t\treturn uint32(c.stack.Len()-i) + c.depth\n",
+      "rule": "A structured jump branches to the construct of its label: as many levels out as the constructs and ifs opened inside it.",
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
+    },
+    {
+      "name": "wasmlower-loop-header-missed",
+      "origin": "NB-6B-WASM-LOWER",
+      "file": "compiler/wasmlower/control.ergo", "decl": "shapeOf",
+      "from": "\t\t\tif e >= 0 {\n",
+      "to": "\t\t\tif false && e >= 0 {\n",
+      "rule": "A label a jump reaches backward opens a loop there, closed past its last back-edge.",
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
+    },
+    {
+      "name": "wasmlower-steps-end-one-early",
+      "origin": "NB-6B-WASM-LOWER",
+      "file": "compiler/wasmlower/steps.ergo", "decl": "tick",
+      "from": "\top(c, wasm.OpI64LtS)\n",
+      "to": "\top(c, wasm.OpI64LeS)\n",
+      "rule": "Under a step limit L, L reductions run and the (L+1)-th ends the program with OverSteps{Limit:L}.",
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
     },
     {
       "name": "wasmlower-union-tag-lost",
@@ -63,16 +89,7 @@
       "from": "\t\twasm.I64Const(&c.code, int64(x.Tag))\n\t\tset(c, x.Dst, 0)\n",
       "to": "\t\twasm.I64Const(&c.code, int64(0))\n\t\tset(c, x.Dst, 0)\n",
       "rule": "A union value's first word is the tag of the variant it holds.",
-      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeWithEvalOnBunAndNode"]
-    },
-    {
-      "name": "wasmlower-field-word-off",
-      "origin": "NB-6B-WASM-LOWER",
-      "file": "compiler/wasmlower/lower.ergo", "decl": "fieldWord",
-      "from": "\tfor i in 0..field {\n",
-      "to": "\tfor i in 0..field/2 {\n",
-      "rule": "A field's first word follows the words of every field before it.",
-      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeWithEvalOnBunAndNode"]
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
     },
     {
       "name": "wasmlower-frame-not-popped",
@@ -81,17 +98,16 @@
       "from": "\top(c, wasm.OpI32Add)\n\twasm.GlobalSet(&c.code, c.sp)\n",
       "to": "\top(c, wasm.OpI32Sub)\n\twasm.GlobalSet(&c.code, c.sp)\n",
       "rule": "A return gives its frame back to the shadow stack.",
-      "killers": [],
-      "gap": "the corpus makes too few calls with a frame to exhaust the 1 MiB shadow stack; a program calling a framed function in a long loop kills it"
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
     },
     {
       "name": "wasmlower-int-status-unmasked",
       "origin": "NB-6B-WASM-LOWER",
       "file": "compiler/wasmlower/lower.ergo", "decl": "startCode",
-      "from": "\t\twasm.I32Const(&c, int32(255))\n",
-      "to": "\t\twasm.I32Const(&c, int32(-1))\n",
+      "from": "\t\twasm.I32Const(c, int32(255))\n",
+      "to": "\t\twasm.I32Const(c, int32(-1))\n",
       "rule": "An int entry exits with its value's low 8 bits, the status a native exit gives.",
-      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeWithEvalOnBunAndNode"]
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
     },
     {
       "name": "wasmlower-rt-free-list-not-reused",
@@ -137,6 +153,51 @@
       "to": "\tk(&a, -2)\n\tb(&a, wasm.OpI32Eq)\n",
       "rule": "An alloc memory cannot grow for is 0, which the caller reports as the out-of-memory defect.",
       "killers": ["compiler/wasmlower:law:WasmRun.RuntimeKeepsTheHeapLaws"]
+    },
+    {
+      "name": "wasmlower-rc-drop-as-dup",
+      "origin": "NB-6B-WASM-LOWER",
+      "file": "compiler/wasmlower/heap.ergo", "decl": "emitRC",
+      "from": "rcCall(c, o.Slot, w, if o.Dup { g.rt.dup } else { g.rt.drop })",
+      "to": "rcCall(c, o.Slot, w, g.rt.dup)",
+      "rule": "Each drop of PlanRC's plan drops the references of its slot, so a main that returns leaves no heap block live.",
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
+    },
+    {
+      "name": "wasmlower-index-unchecked",
+      "origin": "NB-6B-WASM-LOWER",
+      "file": "compiler/wasmlower/heap.ergo", "decl": "emitIndex",
+      "from": "\top(c, wasm.OpI64GeU)\n",
+      "to": "\top(c, wasm.OpI64GtU)\n",
+      "rule": "An index at or past the slice's length is the index defect, with Go's report.",
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
+    },
+    {
+      "name": "wasmlower-slicelit-length-off",
+      "origin": "NB-6B-WASM-LOWER",
+      "file": "compiler/wasmlower/heap.ergo", "decl": "emitSliceLit",
+      "from": "\twasm.I64Const(&c.code, int64(n))\n\tset(c, x.Dst, 1)\n",
+      "to": "\twasm.I64Const(&c.code, int64(n+1))\n\tset(c, x.Dst, 1)\n",
+      "rule": "A slice literal's length is its element count.",
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
+    },
+    {
+      "name": "wasmlower-concat-not-kept",
+      "origin": "NB-6B-WASM-LOWER",
+      "file": "compiler/wasmlower/heap.ergo", "decl": "emitConcat",
+      "from": "\twasm.LocalGet(&c.code, c.ptr)\n\twasm.Call(&c.code, g.rt.keep)\n\tget(c, x.A, 1)\n",
+      "to": "\tget(c, x.A, 1)\n",
+      "rule": "A concatenated string's block is kept static, outside the count of live blocks, since the plan counts no string.",
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
+    },
+    {
+      "name": "wasmlower-iface-type-word-off",
+      "origin": "NB-6B-WASM-LOWER",
+      "file": "compiler/wasmlower/heap.ergo", "decl": "emitIfaceIs",
+      "from": "int64(nativelower.TypeWord(c.p, x.ConcreteType))",
+      "to": "int64(nativelower.TypeWord(c.p, x.ConcreteType)+1)",
+      "rule": "An interface holds its concrete type's type word, the one nativelower writes.",
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
     }
   ]
 }
