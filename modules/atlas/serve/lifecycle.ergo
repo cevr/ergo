@@ -403,10 +403,13 @@ func generationsNested(w DaemonWorld) bool {
 	ok
 }
 
-func daemonZeroSpin(w DaemonWorld) bool             { !w.BlockingSpin }
-func daemonChildWaits(w DaemonWorld) bool           { !w.PrematureHandBack }
-func daemonNoSilentDrop(w DaemonWorld) bool         { !w.SilentDrop }
-func daemonNoDuplicateWake(w DaemonWorld) bool      { w.ChildWakeDelivered <= 1 && w.RootWakeDelivered <= 1 && !w.DuplicateWake }
+func daemonZeroSpin(w DaemonWorld) bool        { !w.BlockingSpin }
+func daemonChildWaits(w DaemonWorld) bool      { !w.PrematureHandBack }
+func daemonNoSilentDrop(w DaemonWorld) bool    { !w.SilentDrop }
+func daemonNoDuplicateWake(w DaemonWorld) bool { w.ChildWakeDelivered <= 1 && w.RootWakeDelivered <= 1 && !w.DuplicateWake }
+// daemonOpenCallParksLeaf: a volatile call is open only while the leaf that made it is parked on it. A boot that kept a lost call open would leave the store claiming a call no process runs, under a leaf already resumed: it could start no other call and its parent could never hand back.
+func daemonOpenCallParksLeaf(w DaemonWorld) bool { !w.VolatileCallOpen || w.Grand == TreeParked }
+
 func daemonVolatileLostOnce(w DaemonWorld) bool     { w.VolatileLostReported <= 1 && !w.UnreportedVolatileLoss && !w.ReplayedVolatile }
 func daemonRestForOneNested(w DaemonWorld) bool     { generationsNested(w) }
 func daemonStoreOwnerKept(w DaemonWorld) bool       { w.Generations.Len() == SubsystemCount && w.Generations[0] == w.StoreOwnerCrashes }
@@ -444,6 +447,7 @@ type DaemonLifecycle machine[DaemonWorld, DaemonAct] {
 	law NoSilentDropAcrossRestart always daemonNoSilentDrop,
 	law NoDuplicateWakeAcrossRestart always daemonNoDuplicateWake,
 	law VolatileSettledOnceAsLost always daemonVolatileLostOnce,
+	law OpenCallParksItsLeaf always daemonOpenCallParksLeaf,
 	law RestForOneRestartsEveryLaterSubsystem always daemonRestForOneNested,
 	law StoreOwnerRestartsOnlyOnItsOwnCrash always daemonStoreOwnerKept,
 	law NoAdmissionBeforeBootReconcile always daemonNoAdmissionWhileDown,

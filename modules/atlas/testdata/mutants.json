@@ -1804,9 +1804,9 @@
       "decl": "reconcileVolatile",
       "from": "\tw.VolatileCallOpen = false\n\tmatch volatileFate(fault) {\n",
       "to": "\tmatch volatileFate(fault) {\n",
-      "rule": "BootReconcile closes every volatile call the crashed daemon left open.",
+      "rule": "BootReconcile closes every volatile call the crashed daemon left open: a serving daemon holds an open call only under the leaf parked on it.",
       "killers": [
-        "modules/atlas/serve:law:ReconcileBootResumesDurableAndSettlesVolatile"
+        "modules/atlas/serve:law:DaemonLifecycle.OpenCallParksItsLeaf"
       ]
     },
     {
