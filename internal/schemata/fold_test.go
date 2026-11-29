@@ -36,7 +36,7 @@ type Shape int
 // dispatcher must call (a method on a generic type with an unnamed and
 // with blank parameters, a variadic function, a generic function with
 // named results, a function with unnamed parameters and no results) and
-// type-checks the folded file in process; a mutant that changes a type is
+// checks the folded file's types in process; a mutant that changes a type is
 // left out with its reason. Mutants: schemata-variadic-spread-dropped,
 // schemata-blank-param-kept, schemata-type-change-folds
 // (scripts/mutants/testdata/mutants.json).

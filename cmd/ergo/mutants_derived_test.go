@@ -140,7 +140,7 @@ law WeakClampLaw(x int where x > 10 && x < 100) {
 	Clamp(x) == x
 }
 `)
-	// Without --strict: exit 0, reports surviving derived mutant in law-covered decl as FINDING.
+	// Without --strict: exit 0, and a derived mutant that survives in a declaration a law covers is reported as FINDING.
 	rep, code := runMutantsInProc(t, "--fresh", "--derived", dir)
 	if code != 0 {
 		t.Fatalf("expected exit 0 without --strict, got %d (%+v)", code, rep)
@@ -177,7 +177,7 @@ law WeakClampLaw(x int where x > 10 && x < 100) {
 		t.Fatalf("expected FINDING naming Clamp and cmp-swap in text output:\n%s", text)
 	}
 
-	// With --strict: exit 1 because a derived mutant survived in law-covered Clamp.
+	// With --strict: exit 1, because a derived mutant survived in Clamp, which a law covers.
 	repStrict, strictCode := runMutantsInProc(t, "--fresh", "--derived", "--strict", dir)
 	if strictCode != 1 {
 		t.Fatalf("expected exit 1 with --derived --strict on law-covered survivor, got %d (%+v)", strictCode, repStrict)
@@ -210,8 +210,8 @@ test TestClampZero {
 	assert Clamp(1) == 1
 }
 `)
-	// Note: for Clamp, `x < 0` vs `x <= 0` returns 0 for x == 0 either way (equivalent mutant at x==0!),
-	// so use a non-equivalent boundary function to test strict exit 0 when all law-covered mutants die.
+	// Note: for Clamp, `x < 0` and `x <= 0` both return 0 at x == 0 (an equivalent mutant there);
+	// so a boundary function with no equivalent mutant shows strict exit 0 once every mutant of a declaration a law covers dies.
 	smokeWrite(t, dir, "lib.ergo", `func IsStrictPos(x int) bool {
 	x > 0
 }
