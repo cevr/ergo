@@ -15,11 +15,11 @@ OBJS = $(SRCS:.c=.o)
 
 # The scheduler (NB-5A): hosted, with pthreads. Each test run has a
 # kernel-enforced memory bound: a cgroup scope where systemd-run exists.
-SCHED_SRCS = fiber.c sched.c
+SCHED_SRCS = fiber.c sched.c io_linux_uring.c io_darwin_kqueue.c io_fake.c
 SCHED_HDRS = sched.h fiber.h ergo_rt.h
 BOUND ?= $(shell command -v systemd-run >/dev/null 2>&1 && echo systemd-run --user --scope -q -p MemoryMax=2G -p MemorySwapMax=0 --)
 
-.PHONY: all test test-hosted test-freestanding test-asan test-sched test-sched-asan test-sched-tsan clean
+.PHONY: all test test-hosted test-freestanding test-asan test-sched test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan clean
 
 all: libergort.a
 
@@ -29,7 +29,7 @@ all: libergort.a
 libergort.a: $(OBJS)
 	$(AR) rcs $@ $(OBJS)
 
-test: test-hosted test-freestanding test-sched test-sched-asan test-sched-tsan
+test: test-hosted test-freestanding test-sched test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan
 
 test-hosted: $(SRCS) ergo_rt_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(SRCS) ergo_rt_test.c -o ergo_rt_test_bin
@@ -56,10 +56,25 @@ test-sched-asan: $(SCHED_SRCS) sched_test.c $(SCHED_HDRS)
 	$(BOUND) ./sched_test_asan_bin
 	rm -f sched_test_asan_bin
 
+test-io: $(SCHED_SRCS) io_test.c $(SCHED_HDRS)
+	$(CC) $(CFLAGS) -pthread $(SCHED_SRCS) io_test.c -o io_test_bin
+	$(BOUND) ./io_test_bin
+	rm -f io_test_bin
+
+test-io-asan: $(SCHED_SRCS) io_test.c $(SCHED_HDRS)
+	$(CC) $(CFLAGS) $(ASAN_FLAGS) -pthread $(SCHED_SRCS) io_test.c -o io_test_asan_bin
+	$(BOUND) ./io_test_asan_bin
+	rm -f io_test_asan_bin
+
+test-io-tsan: $(SCHED_SRCS) io_test.c $(SCHED_HDRS)
+	$(CC) $(CFLAGS) -fsanitize=thread -g -pthread $(SCHED_SRCS) io_test.c -o io_test_tsan_bin
+	$(BOUND) ./io_test_tsan_bin
+	rm -f io_test_tsan_bin
+
 test-sched-tsan: $(SCHED_SRCS) sched_test.c $(SCHED_HDRS)
 	$(CC) $(CFLAGS) -fsanitize=thread -g -pthread $(SCHED_SRCS) sched_test.c -o sched_test_tsan_bin
 	$(BOUND) ./sched_test_tsan_bin
 	rm -f sched_test_tsan_bin
 
 clean:
-	rm -f $(OBJS) libergort.a ergo_rt_test_bin ergo_rt_test_free_bin ergo_rt_test_asan_bin sched_test_bin sched_test_asan_bin sched_test_tsan_bin
+	rm -f $(OBJS) libergort.a ergo_rt_test_bin ergo_rt_test_free_bin ergo_rt_test_asan_bin sched_test_bin sched_test_asan_bin sched_test_tsan_bin io_test_bin io_test_asan_bin io_test_tsan_bin

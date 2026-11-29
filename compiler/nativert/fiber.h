@@ -51,6 +51,12 @@ struct ErgoFiber {
     ErgoFiberResult result;
     uint8_t *slot;
     void *tsan_fiber;
+    /* The reactor: the wait a stop cancels (models/sched, IoDesign). */
+    _Atomic uint32_t stop;
+    _Atomic uint32_t wait_state;
+    struct ErgoIoOp *wait_op;
+    ErgoWorker *wait_owner;
+    ErgoFiber *stop_next;
 };
 
 /* Stacks: slots of `reserve` bytes carved from regions mapped with
@@ -97,5 +103,99 @@ void ergo_ctx_switch(void **save, void *to);
    switch to it enters ergo_fiber_main(f). */
 void *ergo_ctx_init(ErgoFiber *f);
 _Noreturn void ergo_fiber_main(ErgoFiber *f);
+
+/* ---- The reactor (NB-5A r2) ---- */
+
+/* ErgoFiber.wait_state (models/sched, IoDesign): no wait; waiting (a stop
+   may claim it); claimed by a stop whose request is in the owner's inbox;
+   drained (the cancel is in the kernel). */
+enum {
+    ERGO_WAIT_NONE = 0,
+    ERGO_WAIT_ON = 1,
+    ERGO_WAIT_CLAIMED = 2,
+    ERGO_WAIT_DRAINED = 3
+};
+
+typedef enum ErgoOpKind {
+    ERGO_OP_READ = 1,
+    ERGO_OP_WRITE,
+    ERGO_OP_ACCEPT,
+    ERGO_OP_CONNECT,
+    ERGO_OP_CLOSE,
+    ERGO_OP_OPENAT,
+    ERGO_OP_STATX,
+    ERGO_OP_FSYNC,
+    ERGO_OP_SENDMSG,
+    ERGO_OP_RECVMSG,
+    ERGO_OP_TIMEOUT,
+    ERGO_OP_SLEEP
+} ErgoOpKind;
+
+/* One operation, on its fiber's stack while the fiber waits on it. */
+typedef struct ErgoIoOp {
+    uint32_t kind;
+    int32_t fd;
+    uint32_t len;
+    int32_t flags;
+    uint32_t mode;
+    void *buf;
+    const void *addr;
+    void *addr2;
+    uint64_t off;
+    int64_t ts[2];
+    ErgoFiber *fiber;
+    ErgoWorker *owner;
+    int64_t res;
+    bool completed;
+    bool cancel_sent;
+    _Atomic uint32_t woken;
+    uint32_t heap_index;
+    struct ErgoIoOp *next;
+} ErgoIoOp;
+
+/* A reactor: the kernel half of a worker's waits, behind one interface
+   (io_linux_uring.c, io_darwin_kqueue.c, io_fake.c for the deterministic
+   mode). Every call but kick runs on the owning worker's thread; a
+   completion calls ergo_op_complete there. */
+typedef struct ErgoReactorOps {
+    const char *name;
+    /* 0, or a negated errno: the reactor cannot run here. */
+    int (*init)(ErgoWorker *w, void **state);
+    void (*destroy)(void *state);
+    /* Queues op; its completion comes later, through poll or wait. */
+    void (*submit)(void *state, ErgoIoOp *op);
+    /* Asks the kernel to end op; its completion still comes. */
+    void (*cancel)(void *state, ErgoIoOp *op);
+    /* Submits what is queued when force or enough is, and reaps every
+       completion; true when one was reaped. */
+    bool (*poll)(void *state, bool force);
+    /* A completion waits to be reaped (no system call). */
+    bool (*ready)(void *state);
+    /* Submits and sleeps until a completion, a kick or timeout_ns
+       (negative: no timeout), then reaps. */
+    void (*wait)(void *state, int64_t timeout_ns);
+    /* Ends the owner's wait; from any thread. */
+    void (*kick)(void *state);
+    /* System calls this reactor made, for the receipt. */
+    uint64_t (*syscalls)(void *state);
+} ErgoReactorOps;
+
+extern const ErgoReactorOps ergo_reactor_uring;
+extern const ErgoReactorOps ergo_reactor_kqueue;
+extern const ErgoReactorOps ergo_reactor_fake;
+/* Linux without io_uring: every operation ERGO_IO_UNSUPPORTED. */
+extern const ErgoReactorOps ergo_reactor_none;
+
+/* The platform's reactor. */
+const ErgoReactorOps *ergo_reactor_native(void);
+
+/* Called by a reactor, on the owner's thread, with the kernel's result. */
+void ergo_op_complete(ErgoWorker *w, ErgoIoOp *op, int64_t res);
+
+/* The fake reactor's ops not yet completed, and the completion of the
+   i-th (deterministic mode): the hook's scripted result, or -ECANCELED
+   when its cancel was sent. */
+uint32_t ergo_fake_pending(void *state);
+ErgoIoOp *ergo_fake_take(void *state, uint32_t i);
 
 #endif /* ERGO_FIBER_H */

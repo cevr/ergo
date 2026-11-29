@@ -20,6 +20,9 @@ let schedH = embed.File[[]byte]("sched.h")
 let fiberH = embed.File[[]byte]("fiber.h")
 let fiberC = embed.File[[]byte]("fiber.c")
 let schedC = embed.File[[]byte]("sched.c")
+let uringC = embed.File[[]byte]("io_linux_uring.c")
+let kqueueC = embed.File[[]byte]("io_darwin_kqueue.c")
+let fakeC = embed.File[[]byte]("io_fake.c")
 
 // Source is one C file of the runtime: its file name and its bytes.
 type Source { Name string, Bytes []byte }
@@ -48,15 +51,20 @@ func Actors() []Source {
 	}
 }
 
-// Scheduler is the M:N fiber scheduler (NB-5A): its two headers and its
-// two C files. It is hosted, as Actors is: it links with libc and
-// pthreads.
+// Scheduler is the M:N fiber scheduler and its reactor (NB-5A): its two
+// headers and its C files: the scheduler, the io_uring reactor (Linux),
+// the kqueue reactor (macOS; each compiles to nothing elsewhere) and the
+// deterministic mode's fake. It is hosted, as Actors is: it links with
+// libc and pthreads.
 func Scheduler() []Source {
 	[]Source{
 		Source{Name: "sched.h", Bytes: schedH},
 		Source{Name: "fiber.h", Bytes: fiberH},
 		Source{Name: "fiber.c", Bytes: fiberC},
 		Source{Name: "sched.c", Bytes: schedC},
+		Source{Name: "io_linux_uring.c", Bytes: uringC},
+		Source{Name: "io_darwin_kqueue.c", Bytes: kqueueC},
+		Source{Name: "io_fake.c", Bytes: fakeC},
 	}
 }
 
