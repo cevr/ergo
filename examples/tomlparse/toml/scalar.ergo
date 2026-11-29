@@ -1,5 +1,7 @@
 // TOML's integers, floats, and dates and times.
 
+import hex
+import text
 import math
 import strconv
 import strings
@@ -20,7 +22,7 @@ func digitsAt(b mut builder, i int, n int) bool {
 }
 
 // scalar reads a number, or a date or a time, at the next byte.
-func scalar(b mut builder) Value fails Malformed {
+func scalar(b mut builder) Value fails text.Malformed {
 	if digitsAt(b, b.pos, 4) && b.pos+4 < b.src.Len() && b.src[b.pos+4] == '-' {
 		return try moment(b)
 	}
@@ -34,7 +36,7 @@ func scalar(b mut builder) Value fails Malformed {
 func ofBase(c byte, base int) bool {
 	match base {
 	case 16:
-		digit(c) >= 0
+		hex.Digit(c) >= 0
 	case 8:
 		c >= '0' && c <= '7'
 	case 2:
@@ -46,7 +48,7 @@ func ofBase(c byte, base int) bool {
 
 // run is the end of the digits of base at offset i, with one underscore
 // at most between two digits, written without the underscores into out.
-func run(b mut builder, i int, base int, out mut strings.Builder) int fails Malformed {
+func run(b mut builder, i int, base int, out mut strings.Builder) int fails text.Malformed {
 	if i >= b.src.Len() || !ofBase(b.src[i], base) {
 		return fail(b, i, "expected a digit, found "+found(b, i))
 	}
@@ -70,7 +72,7 @@ func run(b mut builder, i int, base int, out mut strings.Builder) int fails Malf
 }
 
 // numeral reads an integer or a float at the next byte.
-func numeral(b mut builder) Value fails Malformed {
+func numeral(b mut builder) Value fails text.Malformed {
 	let start = b.pos
 	let mut i = start
 	let mut out = strings.NewBuilder()
@@ -166,7 +168,7 @@ func days(year int, month int) int {
 
 // clock reads a time HH:MM:SS with an optional fraction at offset i into
 // out, and is the offset after it.
-func clock(b mut builder, i int, out mut strings.Builder) int fails Malformed {
+func clock(b mut builder, i int, out mut strings.Builder) int fails text.Malformed {
 	if !digitsAt(b, i, 2) || i+2 >= b.src.Len() || b.src[i+2] != ':' || !digitsAt(b, i+3, 2) || i+5 >= b.src.Len() || b.src[i+5] != ':' || !digitsAt(b, i+6, 2) {
 		return fail(b, i, "a time is HH:MM:SS")
 	}
@@ -188,7 +190,7 @@ func clock(b mut builder, i int, out mut strings.Builder) int fails Malformed {
 }
 
 // moment reads a date, a time or both at the next byte.
-func moment(b mut builder) Value fails Malformed {
+func moment(b mut builder) Value fails text.Malformed {
 	let start = b.pos
 	let mut out = strings.NewBuilder()
 	if b.src[start+2] == ':' {

@@ -1,3 +1,5 @@
+import slices
+
 // The package replica is the design model of the sync replica
 // (examples/lease-sync/replica): optimistic mutation, rebase by rerun of
 // decide, push and pull over a bad network, a client restart that loses the
@@ -404,21 +406,12 @@ func applied(w World, c Who, me Client, base int, to int, prune bool, tell bool)
 	})
 }
 
-func has(xs []int, x int) bool {
-	for y in xs {
-		if y == x {
-			return true
-		}
-	}
-	false
-}
-
 // told is have plus the ids of c's refused commands among the first upto
 // entries of log: what a frame that carries the caller's refusals tells.
 func told(log []Entry, upto int, c Who, have []int) []int {
 	let mut out = have
 	for i, e in log {
-		if i < upto && e.By == c && !e.Applied && !has(out, e.ID) {
+		if i < upto && e.By == c && !e.Applied && !slices.Contains(out, e.ID) {
 			out = out.Append(e.ID)
 		}
 	}
@@ -430,7 +423,7 @@ func told(log []Entry, upto int, c Who, have []int) []int {
 func refusalIsTold(w World, c Who) bool {
 	let me = get(w, c)
 	for i, e in w.Log {
-		if i < me.Cursor && e.By == c && !e.Applied && !has(me.Told, e.ID) {
+		if i < me.Cursor && e.By == c && !e.Applied && !slices.Contains(me.Told, e.ID) {
 			return false
 		}
 	}
