@@ -1,0 +1,159 @@
+import option
+
+// OwnerHold is atlas held down by the owner: who set it, why, and since when. While it is set no starter starts: no daemon, no take-over, no pool daemon, no wake and no unit step.
+type OwnerHold {
+	Who     string,
+	Why     string,
+	SinceMs int64,
+}
+
+// OwnerRole is the one caller that holds atlas down and releases it.
+func OwnerRole() string { "owner" }
+
+// CmdHoldDown holds atlas down for Who (only the owner) because of Why; a hold already set takes no event.
+type CmdHoldDown {
+	Who string,
+	Why string,
+}
+
+// CmdReleaseHold releases the owner's hold, as Who (only the owner); no hold takes no event.
+type CmdReleaseHold { Who string }
+
+// EvHoldSet records the owner's hold.
+type EvHoldSet { Hold OwnerHold }
+
+// EvHoldReleased records that Who released the hold at AtMs.
+type EvHoldReleased {
+	Who  string,
+	AtMs int64,
+}
+
+// UnitOutcome is how a unit run ended: ready with its head and the checks it passed, blocked with the refusal, or failed on a check with its exit and the spill path of its output.
+type UnitOutcome = UnitReady{Head string, Checks []string} | UnitBlocked{Refusal string} | UnitCheckFailed{Name string, Exit int, SpillPath string}
+
+// UnitStep is one step of a unit run, recorded once it is done: the run asked for its brief, its workspace made at its head, a thread's turn (implementor or verifier, by round) with the head it left, a check's exit in a round with its output's spill path when it failed, and the hand-back with its outcome.
+type UnitStep = UnitAsked{Unit string, BriefPath string} | UnitWorkspaceMade{Path string, Head string} | UnitTurnDone{Role string, Family string, Round int, Head string, Text string} | UnitCheckExited{Name string, Round int, Exit int, SpillPath string} | UnitHandedBack{Outcome UnitOutcome}
+
+// CmdRecordUnitStep records Step as step Index of Run: Index is the number of steps Run has, so a step is recorded once; a run that handed back takes no more, and a new run is refused while the owner holds atlas down.
+type CmdRecordUnitStep {
+	Run   string,
+	Index int,
+	Step  UnitStep,
+}
+
+// EvUnitStepped records one step of a unit run.
+type EvUnitStepped {
+	Run   string,
+	Index int,
+	Step  UnitStep,
+	AtMs  int64,
+}
+
+func unitHandedBack(steps []UnitStep) bool {
+	for _, s in steps {
+		match s {
+		case UnitHandedBack:
+			return true
+		case UnitAsked, UnitWorkspaceMade, UnitTurnDone, UnitCheckExited:
+		}
+	}
+	false
+}
+
+// UnitStepsOf is Run's recorded steps in s, in order.
+func UnitStepsOf(s State, run string) []UnitStep {
+	match s.UnitRuns.Get(run) {
+	case option.Some[[]UnitStep] as steps:
+		steps.Value
+	case option.None:
+		[]UnitStep{}
+	}
+}
+
+func decideHoldCmd(s State, env Envelope) []Event fails Refusal {
+	match env.Command {
+	case CmdHoldDown as c:
+		if c.Who != OwnerRole() {
+			return InvalidInput{Field: "who", Reason: "only the owner holds atlas down, not \(c.Who)"}
+		}
+		if c.Why == "" {
+			return InvalidInput{Field: "why", Reason: "a hold says why"}
+		}
+		match s.OwnerHold {
+		case option.Some[OwnerHold]:
+			[]Event{}
+		case option.None:
+			[]Event{EvHoldSet{Hold: OwnerHold{Who: c.Who, Why: c.Why, SinceMs: env.AtMs}}}
+		}
+	case CmdReleaseHold as c:
+		if c.Who != OwnerRole() {
+			return InvalidInput{Field: "who", Reason: "only the owner releases the hold, not \(c.Who)"}
+		}
+		match s.OwnerHold {
+		case option.Some[OwnerHold]:
+			[]Event{EvHoldReleased{Who: c.Who, AtMs: env.AtMs}}
+		case option.None:
+			[]Event{}
+		}
+	case CmdRecordUnitStep as c:
+		let steps = UnitStepsOf(s, c.Run)
+		if c.Run == "" {
+			return InvalidInput{Field: "run", Reason: "empty run"}
+		}
+		if c.Index != steps.Len() {
+			return InvalidTransition{From: "step \(steps.Len())", Action: "record step \(c.Index)"}
+		}
+		if unitHandedBack(steps) {
+			return InvalidTransition{From: "handed back", Action: "record step \(c.Index)"}
+		}
+		match c.Step {
+		case UnitAsked:
+			match s.OwnerHold {
+			case option.Some[OwnerHold] as h:
+				return InvalidTransition{From: "held down by \(h.Value.Who): \(h.Value.Why)", Action: "start unit run"}
+			case option.None:
+			}
+		case UnitWorkspaceMade, UnitTurnDone, UnitCheckExited, UnitHandedBack:
+		}
+		[]Event{EvUnitStepped{Run: c.Run, Index: c.Index, Step: c.Step, AtMs: env.AtMs}}
+	case _:
+		[]Event{}
+	}
+}
+
+func applyHoldSet(s State, e EvHoldSet) State { State{..s, OwnerHold: option.Some[OwnerHold]{Value: e.Hold}} }
+
+func applyHoldReleased(s State) State { State{..s, OwnerHold: option.None} }
+
+func applyUnitStepped(s State, e EvUnitStepped) State {
+	State{..s, UnitRuns: s.UnitRuns.Put(e.Run, UnitStepsOf(s, e.Run).Append(e.Step))}
+}
+
+// UnitCommandRun is the run a unit-step command names, or "" for any other command.
+func UnitCommandRun(cmd Command) string {
+	match cmd {
+	case CmdRecordUnitStep as c:
+		c.Run
+	case _:
+		""
+	}
+}
+
+func scopeWithUnit(dst State, src State, cmd Command) State {
+	let run = UnitCommandRun(cmd)
+	let d1 = State{..dst, OwnerHold: src.OwnerHold}
+	if run == "" {
+		return d1
+	}
+	State{..d1, UnitRuns: d1.UnitRuns.Put(run, UnitStepsOf(src, run))}
+}
+
+// GetOwnerHold is the owner's hold, if one is set.
+func GetOwnerHold(s MemStore) option.Option[OwnerHold] fails StoreFailed {
+	s.cell.Get().state.OwnerHold
+}
+
+// GetUnitSteps is run's recorded steps, in order.
+func GetUnitSteps(s MemStore, run string) []UnitStep fails StoreFailed {
+	UnitStepsOf(s.cell.Get().state, run)
+}
