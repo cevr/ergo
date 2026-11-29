@@ -2696,8 +2696,8 @@
       "name": "atlas-serve-core-spill-note-over-cap",
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/direct/spill.ergo",
-      "decl": "CapResult",
-      "from": "let left = capBytes - spillNote(text.Len(), text.Len(), path).Len()",
+      "decl": "capWith",
+      "from": "let left = capBytes - note(text.Len()).Len()",
       "to": "let left = capBytes",
       "rule": "A capped result, its note included, fits the cap.",
       "killers": [
@@ -2709,8 +2709,8 @@
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/providers/direct/meter.ergo",
       "decl": "anthropicWindow",
-      "from": "let ms = if t == \"1h\" { 3600000 }",
-      "to": "let ms = if t == \"1h\" { 300000 }",
+      "from": "ms = l.WindowMs",
+      "to": "ms = 300000",
       "rule": "An Anthropic request asking a 1h cache_control ttl has a one-hour window.",
       "killers": [
         "modules/atlas/providers/direct:law:AMissingCountIsUnreported"
@@ -2780,7 +2780,7 @@
       "name": "atlas-serve-core-admitted-run-unmetered",
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/providers/direct/client.ergo",
-      "decl": "RunAdmittedDirectAgentTurn",
+      "decl": "runAdmitted",
       "from": "Meter: recordMeter(store, MeterOfRun(c, spec, from, loopRes))}",
       "to": "Meter: MeterLinesRecorded{Lines: loopRes.TurnsCompleted}}",
       "rule": "Every admitted turn has its meter line: the run records itself.",
@@ -2792,7 +2792,7 @@
       "name": "atlas-serve-core-admitted-failure-unmetered",
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/providers/direct/client.ergo",
-      "decl": "RunAdmittedDirectAgentTurn",
+      "decl": "runAdmitted",
       "from": "let _ = recordMeter(store, MeterOfFailedRun(c, spec, from, failureName(err)))",
       "to": "let _ = failureName(err)",
       "rule": "A failed admitted run still records its turns.",
@@ -2870,6 +2870,114 @@
       "rule": "Only an Ergo file's declarations are read; another file's are unreported.",
       "killers": [
         "modules/atlas/providers/direct:law:AReadCountsTheBytesOutsideItsDeclaration"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-boot-finishes-the-wrong-runs",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/providers/direct/runs.ergo",
+      "decl": "FinishRunRemovals",
+      "from": "\t\tcase memory.RunRemoving:\n\t\t\tmatch try finishRemoval(store, l.Session, l.SpillDir, atMs) {\n\t\t\tcase RunSpillsRemoved:\n\t\t\t\tdone = done.Append(l.Session)\n\t\t\tcase RunKept, RunRemovalPending:\n\t\t\t}\n\t\tcase memory.RunRetained, memory.RunRemoved:",
+      "to": "\t\tcase memory.RunRetained:\n\t\t\tmatch try finishRemoval(store, l.Session, l.SpillDir, atMs) {\n\t\t\tcase RunSpillsRemoved:\n\t\t\t\tdone = done.Append(l.Session)\n\t\t\tcase RunKept, RunRemovalPending:\n\t\t\t}\n\t\tcase memory.RunRemoving, memory.RunRemoved:",
+      "rule": "A boot finishes exactly the runs whose removal was started and not recorded done; a retained run keeps its spills.",
+      "killers": [
+        "modules/atlas/providers/direct:law:ARunsSpillsGoOnceAcrossARestart"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-end-run-drops-retain",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/providers/direct/runs.ergo",
+      "decl": "EndRun",
+      "from": "\tif retain {\n\t\treturn RunKept\n\t}",
+      "to": "\tif !retain {\n\t\treturn RunKept\n\t}",
+      "rule": "Ending a run for removal removes its spills and records it; ending it retained removes nothing.",
+      "killers": [
+        "modules/atlas/providers/direct:law:ARunsSpillsGoOnceAcrossARestart"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-sqlite-forgets-run-phase",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/sqlite/sqlite_apply.ergo",
+      "decl": "applyRuntimeEventSQL",
+      "from": "encodeWire(memory.RunLife{..l, Phase: e.Phase})",
+      "to": "encodeWire(memory.RunLife{..l, Phase: l.Phase})",
+      "rule": "A run's phase in SQLite is the phase its last event moved it to, after a restart as before.",
+      "killers": [
+        "modules/atlas/sqlite:law:PersistenceChecks.RunLivesSurviveReopen"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-spill-budget-forgets-the-result",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/direct/spill.ergo",
+      "decl": "SpillResult",
+      "from": "\tif used+text.Len() > budget {",
+      "to": "\tif used > budget {",
+      "rule": "A result is spilled only when the run's spills with it stay within the run's budget.",
+      "killers": [
+        "modules/atlas/direct:law:TheSpillBudgetBoundsARun"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-loop-budget-per-result",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/direct/loop.ergo",
+      "decl": "spilledBytes",
+      "from": "\t\t\tn = n + r.FullBytes",
+      "to": "\t\t\tn = n + 0",
+      "rule": "The loop charges every result it spilled to one budget for the run, not each result to its own.",
+      "killers": [
+        "modules/atlas/direct:ARunsLoopSpendsOneBudget"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-ttl-window-exclusive",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/providers/direct/lifetime.ergo",
+      "decl": "lifetimeCost",
+      "from": "\t\tif sorted[mid] <= l.WindowMs {",
+      "to": "\t\tif sorted[mid] < l.WindowMs {",
+      "rule": "A turn whose gap is exactly the window still reads the cache: the cost counts it a read.",
+      "killers": [
+        "modules/atlas/providers/direct:law:ChoiceMinimisesInputEquivalents"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-ttl-tie-to-dearer",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/providers/direct/lifetime.ergo",
+      "decl": "ChooseTTL",
+      "from": "\t\tif c < bestCost ||",
+      "to": "\t\tif c <= bestCost ||",
+      "rule": "Of lifetimes that cost the same on a session's gaps, the one with the cheaper write is chosen.",
+      "killers": [
+        "modules/atlas/providers/direct:law:ChoiceMinimisesInputEquivalents"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-ttl-no-warmup",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/providers/direct/lifetime.ergo",
+      "decl": "ChooseTTL",
+      "from": "\tif gaps.Len() < p.MinGaps || p.Lifetimes.Len() == 0 {",
+      "to": "\tif p.Lifetimes.Len() == 0 {",
+      "rule": "A session's first turns, with fewer recorded gaps than the policy needs, use the declared default lifetime.",
+      "killers": [
+        "modules/atlas/providers/direct:law:ChoiceMinimisesInputEquivalents"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-admitted-ignores-gaps",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/providers/direct/client.ergo",
+      "decl": "RunAdmittedDirectAgentTurn",
+      "from": "\ttry runAdmitted(ClientCache(c, choice), store,",
+      "to": "\ttry runAdmitted(ClientCache(c, CacheChoice{..choice, TTL: c.cache.DefaultTTL}), store,",
+      "rule": "An admitted turn asks the provider for the lifetime its session's recorded gaps chose.",
+      "killers": [
+        "modules/atlas/providers/direct:AnAdmittedTurnAsksForTheLifetimeItsGapsChose"
       ]
     }
   ]
