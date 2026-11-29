@@ -182,7 +182,7 @@ func buildZlibDriver(t *testing.T) string {
 	}
 	zlibDriver.once.Do(func() {
 		root := moduleRootDir(t)
-		dir, err := os.MkdirTemp("", "ergo-zlib-oracle-")
+		dir, err := processTempDir("ergo-zlib-oracle-")
 		if err != nil {
 			zlibDriver.err = err
 			return

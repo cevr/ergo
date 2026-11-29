@@ -505,7 +505,7 @@ func buildHostOracle(t *testing.T) string {
 	}
 	hostOracle.once.Do(func() {
 		root := moduleRootDir(t)
-		dir, err := os.MkdirTemp("", "ergo-host-oracle-")
+		dir, err := processTempDir("ergo-host-oracle-")
 		if err != nil {
 			hostOracle.err = err
 			return

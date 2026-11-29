@@ -20,3 +20,7 @@ internal/sketch/lower/main_test.go	ergoCLI
 internal/sketch/lower/table_test.go	sharedBuild
 # Its caller calls w.close (os.RemoveAll).
 scripts/gate/replay/model_test.go	newWorld
+# TestMain removes processDirs.made.
+internal/sketch/stdlib/pkgs/main_test.go	processTempDir
+# TestMain removes processDirs.made.
+internal/selfhostcheck/main_test.go	processTempDir

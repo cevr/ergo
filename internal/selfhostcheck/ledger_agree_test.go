@@ -31,7 +31,7 @@ func ledgerDump(t *testing.T, ctx context.Context) string {
 	t.Helper()
 	ergo := ergoCLI(t, ctx)
 	ledgerDumpOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "selfhost-ledgerdump-*")
+		dir, err := processTempDir("selfhost-ledgerdump-*")
 		if err != nil {
 			ledgerDumpErr = err
 			return

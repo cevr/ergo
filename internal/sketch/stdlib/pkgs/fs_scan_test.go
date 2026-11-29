@@ -45,7 +45,7 @@ func fsScanRepoRoot(t *testing.T) string {
 func fsScanErgoBin(t *testing.T) string {
 	t.Helper()
 	fsScanErgoOnce.once.Do(func() {
-		dir, err := os.MkdirTemp("", "ergo-fs-scan-bin-*")
+		dir, err := processTempDir("ergo-fs-scan-bin-*")
 		if err != nil {
 			fsScanErgoOnce.err = err
 			return
