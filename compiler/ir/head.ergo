@@ -77,7 +77,7 @@ func ReadProgram(text string, extra string, extraSigs []HeadFunc) (File, Head) f
 	for f in h.Funcs.Concat(extraSigs) {
 		formals = formals.Put(f.Name, Formals(f))
 	}
-	let mut b = NewBuilder(intOf(field(top, "v")))
+	let mut b = NewBuilder(int64(intOf(field(top, "v"))))
 	NoFiles(&b)
 	for f in itemsOf(field(top, "files")) {
 		let _ = FileOf(&b, strOf(f))

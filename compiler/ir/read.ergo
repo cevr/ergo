@@ -10,7 +10,10 @@ type jnull {}
 
 type jbool { V bool }
 
-type jnum { V int64 }
+// jnum is a number of an IR file: every one is an id, an offset, a count,
+// a version or a signed 32-bit field, so V is its 32-bit pattern (a
+// negative one two's complement); Read refuses one outside that range.
+type jnum { V uint32 }
 
 type jstr { V string }
 
@@ -183,11 +186,16 @@ func scanValue(sc mut scan) jv fails Malformed {
 	if sc.at == start || sc.s[start] == '-' && sc.at == start+1 {
 		return bad(start, "not an integer")
 	}
+	let neg = sc.s[start] == '-'
+	let most = if neg { int64(2147483648) } else { int64(4294967295) }
 	let mut n = int64(0)
-	for i in (if sc.s[start] == '-' { start + 1 } else { start })..sc.at {
+	for i in (if neg { start + 1 } else { start })..sc.at {
 		n = n*10 + int64(sc.s[i]-'0')
+		if n > most {
+			return bad(start, "a number outside 32 bits")
+		}
 	}
-	jnum{V: if sc.s[start] == '-' { -n } else { n }}
+	jnum{V: uint32(if neg { -n } else { n })}
 }
 
 func field(o jobj, key string) jv {
@@ -217,12 +225,12 @@ func strOf(v jv) string {
 	}
 }
 
-func intOf(v jv) int64 {
+func intOf(v jv) uint32 {
 	match v {
 	case jnum as n:
 		n.V
 	case _:
-		0
+		uint32(0)
 	}
 }
 
@@ -258,7 +266,7 @@ func posOf(v jv) Pos {
 	if xs.Len() != 3 {
 		return Pos{File: 0, Line: 0, Col: 0}
 	}
-	Pos{File: uint32(intOf(xs[0])), Line: uint32(intOf(xs[1])), Col: uint32(intOf(xs[2]))}
+	Pos{File: intOf(xs[0]), Line: intOf(xs[1]), Col: intOf(xs[2])}
 }
 
 func zeroPos(p Pos) bool { p.File == 0 && p.Line == 0 && p.Col == 0 }
@@ -270,7 +278,7 @@ func zeroPos(p Pos) bool { p.File == 0 && p.Line == 0 && p.Col == 0 }
 func Read(text string, formals Map[string, []string]) File fails Malformed {
 	let mut sc = scan{s: text, at: 0}
 	let top = try objOf(try scanValue(&sc), "the IR file")
-	let mut b = NewBuilder(intOf(field(top, "v")))
+	let mut b = NewBuilder(int64(intOf(field(top, "v"))))
 	let files = field(top, "files")
 	if !isNull(files) {
 		NoFiles(&b)
@@ -342,13 +350,13 @@ func slotWord(b mut Builder, fd Field, v jv) uint32 fails Malformed {
 		return Text(b, strOf(v))
 	}
 	if fd.Kind == FInt {
-		return uint32(int32(intOf(v)))
+		return intOf(v)
 	}
 	if fd.Kind == FBool {
 		return if boolOf(v) { uint32(1) } else { uint32(0) }
 	}
 	if fd.Kind == FIntPtr {
-		return uint32(intOf(v)) + uint32(1)
+		return intOf(v) + uint32(1)
 	}
 	if fd.Kind == FPos {
 		let p = posOf(v)
@@ -365,7 +373,7 @@ func slotWord(b mut Builder, fd Field, v jv) uint32 fails Malformed {
 	}
 	let mut ws = []uint32{}
 	for it in itemsOf(v) {
-		ws = ws.Append(if fd.Kind == FStrs { Text(b, strOf(it)) } else { uint32(int32(intOf(it))) })
+		ws = ws.Append(if fd.Kind == FStrs { Text(b, strOf(it)) } else { intOf(it) })
 	}
 	List(b, ws)
 }
