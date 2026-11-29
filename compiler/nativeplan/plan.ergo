@@ -1,0 +1,231 @@
+import compiler/nativeobj
+import option
+
+// Refuse is the refusal of stage for kind, with why.
+func Refuse(stage string, kind string, why string) NotLowered {
+	NotLowered{Stage: stage, Kind: kind, Why: why}
+}
+
+// NotLowered is a typed refusal: the stage that refused, the kind it does not
+// lower (an IR op, a type, a construct) and why. Nothing refused falls back
+// to the Go backend.
+type NotLowered { Stage string, Kind string, Why string }
+
+// KindName is the name of the nativeobj type kind k, as refusals spell it.
+func KindName(k int) string {
+	let names = []string{"int", "ptr", "func", "bool", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "string", "slice", "struct", "iface", "union"}
+	if k >= 0 && k < names.Len() { names[k] } else { "kind \(k)" }
+}
+
+// OpName is the name of op's kind, as refusals and op listings spell it.
+func OpName(op nativeobj.Op) string {
+	match op {
+	case nativeobj.Const:
+		"Const"
+	case nativeobj.ConstStr:
+		"ConstStr"
+	case nativeobj.Zero:
+		"Zero"
+	case nativeobj.Arith:
+		"Arith"
+	case nativeobj.Convert:
+		"Convert"
+	case nativeobj.Len:
+		"Len"
+	case nativeobj.Load:
+		"Load"
+	case nativeobj.StorePtr:
+		"StorePtr"
+	case nativeobj.Store:
+		"Store"
+	case nativeobj.AddrOf:
+		"AddrOf"
+	case nativeobj.RecordLit:
+		"RecordLit"
+	case nativeobj.FieldGet:
+		"FieldGet"
+	case nativeobj.FieldSet:
+		"FieldSet"
+	case nativeobj.Index:
+		"Index"
+	case nativeobj.SliceLit:
+		"SliceLit"
+	case nativeobj.GetGlobal:
+		"GetGlobal"
+	case nativeobj.SetGlobal:
+		"SetGlobal"
+	case nativeobj.Call:
+		"Call"
+	case nativeobj.CallClosure:
+		"CallClosure"
+	case nativeobj.Label:
+		"Label"
+	case nativeobj.Jump:
+		"Jump"
+	case nativeobj.JumpIf:
+		"JumpIf"
+	case nativeobj.Return:
+		"Return"
+	case nativeobj.ClosureEnv:
+		"ClosureEnv"
+	case nativeobj.Alloc:
+		"Alloc"
+	case nativeobj.MakeClosure:
+		"MakeClosure"
+	case nativeobj.Append:
+		"Append"
+	case nativeobj.SliceOp:
+		"SliceOp"
+	case nativeobj.StringIndex:
+		"StringIndex"
+	case nativeobj.MakeIface:
+		"MakeIface"
+	case nativeobj.IfaceIs:
+		"IfaceIs"
+	case nativeobj.IfaceData:
+		"IfaceData"
+	case nativeobj.CallIface:
+		"CallIface"
+	case nativeobj.MakeUnion:
+		"MakeUnion"
+	case nativeobj.UnionTag:
+		"UnionTag"
+	case nativeobj.UnionData:
+		"UnionData"
+	case nativeobj.Trap:
+		"Trap"
+	}
+}
+
+// IntWidth is the byte width of integer or bool type kind k, 0 for a kind
+// that is not a scalar integer.
+func IntWidth(k int) int {
+	if k == nativeobj.KInt || k == nativeobj.KInt64 || k == nativeobj.KUint || k == nativeobj.KUint64 || k == nativeobj.KUintptr {
+		return 8
+	}
+	if k == nativeobj.KInt32 || k == nativeobj.KUint32 {
+		return 4
+	}
+	if k == nativeobj.KInt16 || k == nativeobj.KUint16 {
+		return 2
+	}
+	if k == nativeobj.KInt8 || k == nativeobj.KUint8 || k == nativeobj.KBool {
+		return 1
+	}
+	0
+}
+
+// IntSigned reports whether integer type kind k is signed.
+func IntSigned(k int) bool {
+	k == nativeobj.KInt || k == nativeobj.KInt8 || k == nativeobj.KInt16 || k == nativeobj.KInt32 || k == nativeobj.KInt64
+}
+
+// SlotWords are the 8-byte words a slot of type t takes: one for an
+// integer, bool or pointer, two for a string or an interface (its type
+// word and its box), three for a slice, a record's fields' in order, a
+// union's tag and its largest variant. Any other type is refused.
+func SlotWords(p nativeobj.Package, t int) int fails NotLowered {
+	let k = p.Types[t].Kind
+	if IntWidth(k) > 0 {
+		return 1
+	}
+	if k == nativeobj.KString {
+		return 2
+	}
+	if k == nativeobj.KPtr {
+		let ek = p.Types[p.Types[t].Elem].Kind
+		if ek != nativeobj.KStruct && ek != nativeobj.KUnion && IntWidth(ek) == 0 && ek != nativeobj.KString && ek != nativeobj.KSlice && ek != nativeobj.KPtr && ek != nativeobj.KIface {
+			return Refuse("lower", "type ptr to "+KindName(ek), "pointers to this type are not lowered yet")
+		}
+		return 1
+	}
+	if k == nativeobj.KStruct {
+		let mut n = 0
+		for fd in p.Types[t].Fields {
+			n = n + try SlotWords(p, fd.Type)
+		}
+		return n
+	}
+	if k == nativeobj.KIface {
+		return 2
+	}
+	if k == nativeobj.KSlice {
+		let ek = p.Types[p.Types[t].Elem].Kind
+		if IntWidth(ek) == 0 {
+			return Refuse("lower", "type slice of "+KindName(ek), "only slices of integers are lowered yet")
+		}
+		return 3
+	}
+	if k == nativeobj.KUnion {
+		let mut most = 0
+		for v in p.Types[t].Fields {
+			let n = try SlotWords(p, v.Type)
+			if n > most {
+				most = n
+			}
+		}
+		return 1 + most
+	}
+	Refuse("lower", "type "+KindName(k), "slots of this type are not lowered yet")
+}
+
+// FieldWord is the word at which field of the record type t starts.
+func FieldWord(p nativeobj.Package, t int, field int) int fails NotLowered {
+	let mut n = 0
+	for i in 0..field {
+		n = n + try SlotWords(p, p.Types[t].Fields[i].Type)
+	}
+	n
+}
+
+// ConstSlots are f's slots defined once, by a Const, and never by an
+// address taken of them, with that constant: a target may use the
+// constant instead of the slot.
+func ConstSlots(f nativeobj.Func) Map[int, int] {
+	let mut defs = Map[int, int]{}
+	let mut vals = Map[int, int]{}
+	for op in f.Ops {
+		for d in nativeobj.OpDefs(op) {
+			defs = defs.Put(d, match defs.Get(d) {
+			case option.Some as n:
+				n.Value + 1
+			case option.None:
+				1
+			})
+		}
+		match op {
+		case nativeobj.Const as x:
+			vals = vals.Put(x.Dst, x.V)
+		case nativeobj.AddrOf as x:
+			defs = defs.Put(x.Of, 2)
+		case _:
+		}
+	}
+	let mut out = Map[int, int]{}
+	for s in 0..f.Slots.Len() {
+		if defs.Get(s) == (option.Some[int]{Value: 1}) {
+			match vals.Get(s) {
+			case option.Some as v:
+				out = out.Put(s, v.Value)
+			case option.None:
+			}
+		}
+	}
+	out
+}
+
+// AddrDsts are the slots of f that hold the address of a slot that is not
+// pinned (AddrOf of an unpinned slot).
+func AddrDsts(f nativeobj.Func, pinned Map[int, bool]) Map[int, bool] {
+	let mut m = Map[int, bool]{}
+	for op in f.Ops {
+		match op {
+		case nativeobj.AddrOf as x:
+			if pinned.Get(x.Of) == option.None {
+				m = m.Put(x.Dst, true)
+			}
+		case _:
+		}
+	}
+	m
+}
