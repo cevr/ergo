@@ -1,0 +1,189 @@
+import compiler/objfmt
+
+let golden uint64 = 0x9E3779B97F4A7C15
+
+type gen { s uint64 }
+
+func newGen(seed uint32) gen {
+	gen{s: (uint64(seed) * golden) | uint64(1)}
+}
+
+func intn(g mut gen, n int) int {
+	g.s = g.s ^ (g.s << uint64(13))
+	g.s = g.s ^ (g.s >> uint64(7))
+	g.s = g.s ^ (g.s << uint64(17))
+	if n <= 0 {
+		return 0
+	}
+	int(g.s % uint64(n))
+}
+
+// sampleFn is what the seeded program builder knows of one function it
+// wrote, independently of the assembler's own records: its symbol and
+// definition id, its span, each position it set and the code offset (in
+// the function) it set it at, and where its prologue and epilogues are.
+type sampleFn {
+	sym      string,
+	id       string,
+	file     string,
+	line     uint32,
+	endLine  uint32,
+	posAt    []uint32,
+	posLine  []uint32,
+	posCol   []uint32,
+	posStmt  []bool,
+	epiAt    []uint32,
+	epiFrame []bool,
+	retAt    uint32,
+	size     uint32,
+}
+
+type sampleObj {
+	o   objfmt.Object,
+	obs Obs,
+	fns []sampleFn,
+}
+
+// sampleObject builds object j of k: one to three functions that set
+// positions, keep a frame or none, return early or not, and call the next
+// object's first function. Function f of object j is named by its
+// definition id or, when renamed, by a C-ABI style symbol.
+func sampleObject(r mut gen, j int, k int, renamed bool, report bool) sampleObj fails objfmt.UndefinedLabel {
+	let mut o = objfmt.NewObject(objfmt.ArchX86_64)
+	let mut defect = uint32(0)
+	if report && j+1 == k {
+		let mut d = objfmt.NewAmd64Asm()
+		objfmt.Prologue(&d, uint32(0))
+		objfmt.MovRR(&d, objfmt.X64Rdi, objfmt.X64Rbp)
+		objfmt.CallSym(&d, objfmt.EnsureUndefSym(&o, "ergo_frames_report"))
+		objfmt.Epilogue(&d, uint32(0))
+		defect = try objfmt.EmitAmd64Func(&o, "p\(j).defect", objfmt.BindLocal, &d)
+	}
+	let mut obs = NewObs()
+	let mut fns = []sampleFn{}
+	let nf = 1 + r.intn(3)
+	let file = "p\(j)/f\(j).ergo"
+	for f in 0..nf {
+		let id = "p\(j).F\(f)"
+		let mut sym = id
+		if renamed {
+			sym = "ergo_p\(j)_F\(f)"
+		}
+		if f == 0 {
+			sym = sampleEntry(j)
+		}
+		let line = uint32(1 + 10*f + r.intn(5))
+		let mut fn = sampleFn{sym: sym, id: id, file: file, line: line, endLine: line, posAt: []uint32{}, posLine: []uint32{}, posCol: []uint32{}, posStmt: []bool{}, epiAt: []uint32{}, epiFrame: []bool{}, retAt: uint32(0), size: uint32(0)}
+		let mut a = objfmt.NewAmd64Asm()
+		let frame = uint32(16 * r.intn(3))
+		if r.intn(3) != 0 {
+			samplePos(&a, &fn, line, uint32(1), true)
+		}
+		objfmt.Prologue(&a, frame)
+		let stmts = 1 + r.intn(4)
+		let early = r.intn(2) == 0
+		let done = objfmt.NewLabel(&a)
+		for s in 0..stmts {
+			let sl = line + uint32(1+s)
+			samplePos(&a, &fn, sl, uint32(2+r.intn(30)), true)
+			objfmt.MovImm64(&a, objfmt.X64Rax, uint64(r.intn(1000)))
+			if r.intn(2) == 0 {
+				samplePos(&a, &fn, sl, uint32(40+r.intn(20)), false)
+				objfmt.MovImm64(&a, objfmt.X64Rcx, uint64(s))
+				objfmt.AddRR(&a, objfmt.X64Rax, objfmt.X64Rcx)
+			}
+			if early && s == 0 {
+				objfmt.CmpImm32(&a, objfmt.X64Rax, 5000)
+				objfmt.Jl(&a, done)
+				fn.epiAt = fn.epiAt.Append(uint32(objfmt.Size(a.Code)))
+				fn.epiFrame = fn.epiFrame.Append(frame > uint32(0))
+				objfmt.Epilogue(&a, frame)
+				objfmt.BindLabel(&a, done)
+			}
+			fn.endLine = sl
+		}
+		if f == 0 && j+1 < k {
+			objfmt.CallSym(&a, objfmt.EnsureUndefSym(&o, sampleEntry(j+1)))
+			fn.retAt = uint32(objfmt.Size(a.Code))
+			samplePos(&a, &fn, fn.endLine, uint32(70), false)
+		} else if f == 0 && report {
+			objfmt.CallSym(&a, defect)
+			fn.retAt = uint32(objfmt.Size(a.Code))
+			samplePos(&a, &fn, fn.endLine, uint32(70), false)
+		}
+		objfmt.MovImm64(&a, objfmt.X64Rax, uint64(0))
+		fn.epiAt = fn.epiAt.Append(uint32(objfmt.Size(a.Code)))
+		fn.epiFrame = fn.epiFrame.Append(frame > uint32(0))
+		objfmt.Epilogue(&a, frame)
+		fn.size = uint32(objfmt.Size(a.Code))
+		let mut bind = objfmt.BindLocal
+		if f == 0 {
+			bind = objfmt.BindGlobal
+		}
+		let _ = try objfmt.EmitAmd64Func(&o, sym, bind, &a)
+		let d = obs.AddDef(Def{Sym: sym, Id: id, Hash: "sem\(j)\(f)", Rev: "rev1", File: file, Line: line, Col: uint32(1), EndLine: fn.endLine, EndCol: uint32(80)})
+		obs.AddSite(Site{Def: d, Pc: fn.posAt[fn.posAt.Len()-1], Op: SiteAlloc, Name: "alloc", Line: fn.endLine, Col: uint32(2)})
+		fns = fns.Append(fn)
+	}
+	obs.AddArm("p\(j).M", "Idle", "Go", "Busy")
+	obs.AddLayout(uint32(j), "p\(j).T", uint32(16), []Field{Field{Name: "a", Offset: uint32(0), Type: uint32(1)}, Field{Name: "b", Offset: uint32(8), Type: uint32(2)}})
+	obs.AddRoot("p\(j).heap", sampleEntry(j), uint32(j))
+	sampleObj{o: o, obs: obs, fns: fns}
+}
+
+func sampleEntry(j int) string {
+	"p\(j).main"
+}
+
+func samplePos(a mut objfmt.Amd64Asm, fn mut sampleFn, line uint32, col uint32, stmt bool) {
+	objfmt.Pos(a, fn.file, line, col, stmt)
+	let at = uint32(objfmt.Size(a.Code))
+	let n = fn.posAt.Len()
+	if n > 0 && fn.posAt[n-1] == at {
+		fn.posLine[n-1] = line
+		fn.posCol[n-1] = col
+		fn.posStmt[n-1] = stmt
+		return
+	}
+	fn.posAt = fn.posAt.Append(at)
+	fn.posLine = fn.posLine.Append(line)
+	fn.posCol = fn.posCol.Append(col)
+	fn.posStmt = fn.posStmt.Append(stmt)
+}
+
+// samplePosAt is the position the builder set last at or before code
+// offset off of fn.
+func samplePosAt(fn sampleFn, off uint32) int {
+	let mut at = 0
+	for i in 0..fn.posAt.Len() {
+		if fn.posAt[i] <= off {
+			at = i
+		}
+	}
+	at
+}
+
+type sampleProgram {
+	objs  []sampleObj,
+	start objfmt.Object,
+	raws  [][]byte,
+}
+
+// buildSample builds a seeded program of one to three objects written with
+// their tables, and the dev-tier start object without them. With report,
+// the last object's entry calls a defect routine that calls
+// ergo_frames_report with its own frame, as a native defect does.
+func buildSample(seed uint32, report bool) sampleProgram fails objfmt.UndefinedLabel | objfmt.ObjError {
+	let mut r = newGen(seed)
+	let k = 1 + r.intn(3)
+	let renamed = seed%uint32(2) == uint32(1)
+	let start = objfmt.DevStartX64(sampleEntry(0))
+	let mut raws = [][]byte{try objfmt.WriteELF64(start)}
+	let mut objs = []sampleObj{}
+	for j in 0..k {
+		let s = try sampleObject(&r, j, k, renamed, report)
+		raws = raws.Append(try WriteELF64(s.o, s.obs))
+		objs = objs.Append(s)
+	}
+	sampleProgram{objs: objs, start: start, raws: raws}
+}

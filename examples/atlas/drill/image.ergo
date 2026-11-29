@@ -179,37 +179,9 @@ func PendingRequest() turn.RequestState {
 	}
 }
 
-func ownerName(o cutover.LeaseOwner) string {
-	match o {
-	case cutover.OwnerNone:
-		"none"
-	case cutover.OwnerOld:
-		"old"
-	case cutover.OwnerNew:
-		"new"
-	case cutover.OwnerBoth:
-		"both"
-	}
-}
-
-func phaseName(p cutover.CutoverPhase) string {
-	match p {
-	case cutover.CutoverOld:
-		"old"
-	case cutover.CutoverQuiesce:
-		"quiesce"
-	case cutover.CutoverTransfer:
-		"transfer"
-	case cutover.CutoverCommitted:
-		"committed"
-	case cutover.CutoverDone:
-		"done"
-	}
-}
-
 // Describe is one line of a handover world.
 func Describe(w serve.HandoverWorld) string {
-	"phase=\(phaseName(w.Phase)) h1=\(ownerName(w.OwnerH1)) h2=\(ownerName(w.OwnerH2)) h3=\(ownerName(w.OwnerH3)) commit=\(w.CommitPersisted) old=\(w.OldLive) new=\(w.NewLive) wakes=\(w.WakeH1) cutovers=\(w.CutoversDone)"
+	"phase=\(cutover.PhaseName(w.Phase)) h1=\(cutover.OwnerName(w.OwnerH1)) h2=\(cutover.OwnerName(w.OwnerH2)) h3=\(cutover.OwnerName(w.OwnerH3)) commit=\(w.CommitPersisted) old=\(w.OldLive) new=\(w.NewLive) wakes=\(w.WakeH1) cutovers=\(w.CutoversDone)"
 }
 
 // DescribeRequest is one line of a request.

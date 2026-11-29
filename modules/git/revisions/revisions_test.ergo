@@ -2,10 +2,6 @@ import exec
 import filepath
 import fs
 import fstest
-import option
-import os
-import strconv
-import strings
 import github.com/cevr/ergo/modules/git/delta
 import github.com/cevr/ergo/modules/git/graph
 import github.com/cevr/ergo/modules/git/oid
@@ -13,6 +9,10 @@ import github.com/cevr/ergo/modules/git/oracle
 import github.com/cevr/ergo/modules/git/pack
 import github.com/cevr/ergo/modules/git/refs
 import github.com/cevr/ergo/modules/git/root
+import option
+import os
+import strconv
+import strings
 
 let onOracle = context needs fstest.TestAmbient {
 	exec.Runner: exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
@@ -113,30 +113,24 @@ func parseGitOIDLines(format oid.Format, raw string) []oid.OID fails oid.BadHex 
 	out
 }
 
-func check(cond bool, msg string) fails oracle.Mismatch {
-	if !cond {
-		return oracle.Mismatch{Reason: msg}
-	}
-}
-
 func verifyDagAgainstGit(repoDir string, format oid.Format, resolver Resolver, pathEnv Map[string, string], step int, blobId oid.OID) fails oracle.Mismatch | NotFound | Ambiguous | InvalidRev | NotACommit | WrongKind | MissingParent | DepthExceeded | StoreError | oid.BadHex | oid.WrongLength | exec.NotFound | exec.Denied | exec.Failed needs CommitDAG | exec.Runner | fs.Files {
 	let gitMergeBases = try parseGitOIDLines(format, try oracle.RunGitOk(repoDir, []string{"merge-base", "--all", "branchA", "branchB"}, pathEnv, step))
-	try check(gitMergeBases.Len() == 2, "expected 2 criss-cross git merge bases")
+	try oracle.Check(gitMergeBases.Len() == 2, "expected 2 criss-cross git merge bases")
 
 	let aId = try ResolveRev(resolver, "branchA")
 	let bId = try ResolveRev(resolver, "branchB")
 	let gotBases = try MergeBases(aId, bId)
-	try check(gotBases.Len() == 2, "MergeBases did not return 2 criss-cross bases")
-	try check(sameOIDSet(gotBases, gitMergeBases), "MergeBases disagreed with git merge-base --all")
+	try oracle.Check(gotBases.Len() == 2, "MergeBases did not return 2 criss-cross bases")
+	try oracle.Check(sameOIDSet(gotBases, gitMergeBases), "MergeBases disagreed with git merge-base --all")
 
 	let a1Id = try ResolveRev(resolver, "a1")
 	let b1Id = try ResolveRev(resolver, "b1")
 	let rootId = try ResolveRev(resolver, "root")
-	try check(try IsAncestor(rootId, aId), "root should be ancestor of branchA")
-	try check(try IsAncestor(a1Id, bId), "a1 should be ancestor of branchB")
-	try check(try IsAncestor(b1Id, aId), "b1 should be ancestor of branchA")
-	try check(!(try IsAncestor(aId, bId)), "branchA should not be ancestor of branchB")
-	try check(!(try IsAncestor(bId, aId)), "branchB should not be ancestor of branchA")
+	try oracle.Check(try IsAncestor(rootId, aId), "root should be ancestor of branchA")
+	try oracle.Check(try IsAncestor(a1Id, bId), "a1 should be ancestor of branchB")
+	try oracle.Check(try IsAncestor(b1Id, aId), "b1 should be ancestor of branchA")
+	try oracle.Check(!(try IsAncestor(aId, bId)), "branchA should not be ancestor of branchB")
+	try oracle.Check(!(try IsAncestor(bId, aId)), "branchB should not be ancestor of branchA")
 
 	let missingId = oid.Zero(format)
 	let mut sawMissingAnc = false
@@ -147,7 +141,7 @@ func verifyDagAgainstGit(repoDir string, format oid.Format, resolver Resolver, p
 	case NotACommit, StoreError:
 		false
 	}
-	try check(sawMissingAnc, "IsAncestor must fail NotFound on missing ancestor")
+	try oracle.Check(sawMissingAnc, "IsAncestor must fail NotFound on missing ancestor")
 
 	let mut sawBlobAnc = false
 	let _ = IsAncestor(blobId, aId) catch {
@@ -157,7 +151,7 @@ func verifyDagAgainstGit(repoDir string, format oid.Format, resolver Resolver, p
 	case NotFound, StoreError:
 		false
 	}
-	try check(sawBlobAnc, "IsAncestor must fail NotACommit on blob ancestor")
+	try oracle.Check(sawBlobAnc, "IsAncestor must fail NotACommit on blob ancestor")
 
 	let mut sawBlobDesc = false
 	let _ = IsAncestor(rootId, blobId) catch {
@@ -167,32 +161,32 @@ func verifyDagAgainstGit(repoDir string, format oid.Format, resolver Resolver, p
 	case NotFound, StoreError:
 		false
 	}
-	try check(sawBlobDesc, "IsAncestor must fail NotACommit on blob descendant")
+	try oracle.Check(sawBlobDesc, "IsAncestor must fail NotACommit on blob descendant")
 
 	let gitRange = try parseGitOIDLines(format, try oracle.RunGitOk(repoDir, []string{"rev-list", "branchA..branchB"}, pathEnv, step+1))
 	let gotRange = try ResolveRevList(resolver, "branchA..branchB", DefaultRevListOptions())
-	try check(sameOIDSet(gotRange, gitRange), "A..B rev-list mismatch")
+	try oracle.Check(sameOIDSet(gotRange, gitRange), "A..B rev-list mismatch")
 
 	let gitCaretRange = try parseGitOIDLines(format, try oracle.RunGitOk(repoDir, []string{"rev-list", "^branchA", "branchB"}, pathEnv, step+2))
 	let gotCaretRange = try ResolveRevList(resolver, "^branchA branchB", DefaultRevListOptions())
-	try check(sameOIDSet(gotCaretRange, gitCaretRange), "^A B rev-list mismatch")
+	try oracle.Check(sameOIDSet(gotCaretRange, gitCaretRange), "^A B rev-list mismatch")
 
 	let gitSym = try parseGitOIDLines(format, try oracle.RunGitOk(repoDir, []string{"rev-list", "branchA...branchB"}, pathEnv, step+3))
 	let gotSym = try ResolveRevList(resolver, "branchA...branchB", DefaultRevListOptions())
-	try check(sameOIDSet(gotSym, gitSym), "A...B symmetric rev-list mismatch")
+	try oracle.Check(sameOIDSet(gotSym, gitSym), "A...B symmetric rev-list mismatch")
 
 	let gitFirstParent = try parseGitOIDLines(format, try oracle.RunGitOk(repoDir, []string{"rev-list", "--first-parent", "octopus"}, pathEnv, step+4))
 	let gotFirstParent = try ResolveRevList(resolver, "octopus", RevListOptions{FirstParent: true, MaxCount: 0})
-	try check(sameOIDSet(gotFirstParent, gitFirstParent) && gotFirstParent.Len() == gitFirstParent.Len(), "--first-parent mismatch")
+	try oracle.Check(sameOIDSet(gotFirstParent, gitFirstParent) && gotFirstParent.Len() == gitFirstParent.Len(), "--first-parent mismatch")
 
 	let octoId = try ResolveRev(resolver, "octopus")
 	let linearId = try ResolveRev(resolver, "linear")
 	let contained = try Contains(b1Id, []oid.OID{rootId, a1Id, b1Id, aId, bId, octoId, linearId})
-	try check(sameOIDSet(contained, []oid.OID{b1Id, aId, bId, octoId}), "Contains mismatch")
+	try oracle.Check(sameOIDSet(contained, []oid.OID{b1Id, aId, bId, octoId}), "Contains mismatch")
 
 	let gitOctoBase = try parseGitOIDLines(format, try oracle.RunGitOk(repoDir, []string{"merge-base", "--octopus", "branchA", "branchB", "linear"}, pathEnv, step+5))
 	let gotOctoBase = try MergeBaseOctopus([]oid.OID{aId, bId, linearId})
-	try check(sameOIDSet(gotOctoBase, gitOctoBase), "MergeBaseOctopus mismatch")
+	try oracle.Check(sameOIDSet(gotOctoBase, gitOctoBase), "MergeBaseOctopus mismatch")
 
 	let exprs = []string{
 		"HEAD",
@@ -225,12 +219,12 @@ func verifyDagAgainstGit(repoDir string, format oid.Format, resolver Resolver, p
 		let gitHex = strings.TrimSpace(try oracle.RunGitOk(repoDir, []string{"rev-parse", expr}, pathEnv, step+6))
 		let wantId = try oid.ParseHex(format, gitHex)
 		let gotId = try ResolveRev(resolver, expr)
-		try check(oid.Equal(gotId, wantId), "ResolveRev mismatch for "+expr)
+		try oracle.Check(oid.Equal(gotId, wantId), "ResolveRev mismatch for "+expr)
 	}
 
 	let shortOcto = oid.ShortHex(octoId, 12)
 	let resolvedShort = try ResolveRev(resolver, shortOcto)
-	try check(oid.Equal(resolvedShort, octoId), "abbreviated OID resolution failed")
+	try oracle.Check(oid.Equal(resolvedShort, octoId), "abbreviated OID resolution failed")
 
 	let mut sawBadParent = false
 	let _ = ResolveRev(resolver, "octopus^4") catch {
@@ -240,7 +234,7 @@ func verifyDagAgainstGit(repoDir string, format oid.Format, resolver Resolver, p
 	case NotFound, Ambiguous, InvalidRev, NotACommit, WrongKind, DepthExceeded, StoreError:
 		oid.Zero(format)
 	}
-	try check(sawBadParent, "octopus^4 must fail MissingParent")
+	try oracle.Check(sawBadParent, "octopus^4 must fail MissingParent")
 
 	let mut sawWrongBlobPeel = false
 	let _ = ResolveRev(resolver, "v2^{blob}") catch {
@@ -250,7 +244,7 @@ func verifyDagAgainstGit(repoDir string, format oid.Format, resolver Resolver, p
 	case NotFound, Ambiguous, InvalidRev, NotACommit, MissingParent, DepthExceeded, StoreError:
 		oid.Zero(format)
 	}
-	try check(sawWrongBlobPeel, "v2^{blob} must fail WrongKind")
+	try oracle.Check(sawWrongBlobPeel, "v2^{blob} must fail WrongKind")
 }
 
 func runOracleRepoForFormat(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv Map[string, string]) fails oracle.Mismatch | NotFound | Ambiguous | InvalidRev | NotACommit | WrongKind | MissingParent | DepthExceeded | StoreError | oid.BadHex | oid.WrongLength | oracle.Missing | oracle.Corrupt | oracle.Ambiguous | oracle.InvalidRef | oracle.Conflict | oracle.CommandFailed | root.NotARepository | root.BadGitDirFile | root.BadCommonDir | root.UnsupportedVersion | root.UnsupportedExtension | root.UntrustedPath | root.PathEscape | root.AlternateCycle | root.AlternateDepthExceeded | root.ConfigSyntax | root.ConfigBadValue | root.IncludeCycle | root.IncludeDepthExceeded | root.IncludeRefused | pack.Corrupt | pack.MismatchedPair | pack.IOFailed | graph.Truncated | graph.BadMagic | graph.UnsupportedVersion | graph.WrongFormat | graph.CorruptChunk | graph.MissingChunk | graph.ChecksumMismatch | graph.BadBaseChain | graph.IOFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs CommitDAG | exec.Runner | fs.Files | fs.Writes {
@@ -312,10 +306,10 @@ func runOracleRepoForFormat(cwd string, oFmt oracle.OidFormat, fmt oid.Format, p
 
 	let _ = try oracle.RunGitOk(repoDir, []string{"commit-graph", "write", "--reachable"}, pathEnv, 50)
 	let ch = try graph.OpenDir(fmt, filepath.Join([]string{layout.ObjectsDir, "info"}))
-	try check(ch.CommitCount() >= 8, "commit-graph should index all reachable commits")
+	try oracle.Check(ch.CommitCount() >= 8, "commit-graph should index all reachable commits")
 	let linearId = try ResolveRev(resolver, "linear")
 	let linearNode = try CommitDAG.Commit(linearId)
-	try check(linearNode.Generation > uint32(0), "graph-accelerated StoreDAG must populate Generation")
+	try oracle.Check(linearNode.Generation > uint32(0), "graph-accelerated StoreDAG must populate Generation")
 
 	try verifyDagAgainstGit(repoDir, fmt, resolver, pathEnv, 55, blobId)
 }

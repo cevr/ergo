@@ -325,7 +325,7 @@
       "name": "atlas-core-reconcile-drops-live-foreign-calls",
       "origin": "ATLAS-CORE",
       "file": "modules/atlas/reconcile/reconcile.ergo",
-      "from": "\t\tlet isForeignLive = h.Owner != snap.BootingOwner && containsOwner(snap.LiveForeignOwners, h.Owner)\n",
+      "from": "\t\tlet isForeignLive = h.Owner != snap.BootingOwner && slices.Contains(snap.LiveForeignOwners, h.Owner)\n",
       "to": "\t\tlet isForeignLive = false\n",
       "rule": "BootReconcile must leave open KindCall handles owned by live peer owners untouched.",
       "anchor": {
@@ -341,7 +341,7 @@
       "name": "atlas-core-reconcile-replays-delivered-wake",
       "origin": "ATLAS-CORE",
       "file": "modules/atlas/reconcile/reconcile.ergo",
-      "from": "\t\tif w.Delivered || containsString(deliveredIDs, w.DeliveryID) {\n",
+      "from": "\t\tif w.Delivered || slices.Contains(deliveredIDs, w.DeliveryID) {\n",
       "to": "\t\tif false {\n",
       "rule": "BootReconcile must never re-deliver wakes whose immutable DeliveryID was already delivered.",
       "anchor": {
@@ -772,8 +772,8 @@
       "name": "atlas-api-wellness-skips-dead-owner-calls",
       "origin": "ATLAS-API",
       "file": "modules/atlas/api/wellness.ergo",
-      "from": "\t\t\t\tif policy.LiveOwnersConfigured && !containsString(policy.LiveOwners, handle.OwnerText(hv.Owner)) {\n\t\t\t\t\tdeadCalls = deadCalls + 1\n\t\t\t\t}\n",
-      "to": "\t\t\t\tif false && policy.LiveOwnersConfigured && !containsString(policy.LiveOwners, handle.OwnerText(hv.Owner)) {\n\t\t\t\t\tdeadCalls = deadCalls + 1\n\t\t\t\t}\n",
+      "from": "\t\t\t\tif policy.LiveOwnersConfigured && !slices.Contains(policy.LiveOwners, handle.OwnerText(hv.Owner)) {\n\t\t\t\t\tdeadCalls = deadCalls + 1\n\t\t\t\t}\n",
+      "to": "\t\t\t\tif false && policy.LiveOwnersConfigured && !slices.Contains(policy.LiveOwners, handle.OwnerText(hv.Owner)) {\n\t\t\t\t\tdeadCalls = deadCalls + 1\n\t\t\t\t}\n",
       "rule": "WellnessReport must flag open volatile KindCall handles belonging to non-live owners.",
       "anchor": {
         "tests": [
@@ -1313,7 +1313,7 @@
       "origin": "ATLAS-KERNEL-WAKE",
       "file": "modules/atlas/queue/queue.ergo",
       "decl": "Cancel",
-      "from": "\tlet nextCancelled = appendUniqueStr(q.CancelledIDs, promptID)",
+      "from": "\tlet nextCancelled = slices.AppendUnique(q.CancelledIDs, promptID)",
       "to": "\tlet nextCancelled = q.CancelledIDs",
       "rule": "Cancelling a queued prompt must record its ID as cancelled without disturbing remaining FIFO items.",
       "killers": [
@@ -2978,6 +2978,116 @@
       "rule": "An admitted turn asks the provider for the lifetime its session's recorded gaps chose.",
       "killers": [
         "modules/atlas/providers/direct:AnAdmittedTurnAsksForTheLifetimeItsGapsChose"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-hold-admits-while-held",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/hold/hold.ergo",
+      "decl": "Admits",
+      "from": "\tcase option.Some[memory.OwnerHold]:\n\t\tfalse",
+      "to": "\tcase option.Some[memory.OwnerHold]:\n\t\ttrue",
+      "rule": "No starter (serve, take-over, pool daemon, wake, unit step) starts while the owner's hold is set.",
+      "killers": [
+        "modules/atlas/hold:law:OwnerHoldDown.NoStarterStartsWhileHeld",
+        "modules/atlas/hold:law:TheHoldIsOnTheLedger"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-anyone-releases-the-hold",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/memory/unitrun.ergo",
+      "decl": "decideHoldCmd",
+      "from": "\tcase CmdReleaseHold as c:\n\t\tif c.Who != OwnerRole() {",
+      "to": "\tcase CmdReleaseHold as c:\n\t\tif c.Who == \"\" {",
+      "rule": "Only the owner's role releases the owner's hold.",
+      "killers": [
+        "modules/atlas/hold:law:TheHoldIsOnTheLedger"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-unit-reruns-a-finished-check",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/unitrun/steps.ergo",
+      "decl": "NextStep",
+      "from": "\t\tif exits.Len() == 0 {\n\t\t\treturn DoCheck{Index: i, Round: round}",
+      "to": "\t\tif exits.Len() >= 0 {\n\t\t\treturn DoCheck{Index: i, Round: round}",
+      "rule": "A check the ledger records as finished in a round is not run again.",
+      "killers": [
+        "modules/atlas/unitrun:law:AResumedRunIsTheUninterruptedOne"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-unit-takes-a-round-too-many",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/unitrun/steps.ergo",
+      "decl": "NextStep",
+      "from": "\t\t\tif round < RoundsOf(b) {",
+      "to": "\t\t\tif round <= RoundsOf(b) {",
+      "rule": "A failing check sends the implementor another round only while the brief's rounds last; then the run ends on the failed check.",
+      "killers": [
+        "modules/atlas/unitrun:law:AResumedRunIsTheUninterruptedOne"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-memory-workspace-copied-again",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/unitrun/workspace.ergo",
+      "decl": "MakeOnce",
+      "from": "\tif dirThere(path) {\n\t\treturn false",
+      "to": "\tif dirThere(path + \"-x\") {\n\t\treturn false",
+      "rule": "A unit's workspace is made once: a second Make finds the one there.",
+      "killers": [
+        "modules/atlas/unitrun:law:Workspace.MadeOnce",
+        "modules/atlas/unitrun:law:AResumedRunIsTheUninterruptedOne"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-verifier-on-the-same-family",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/unitrun/brief.ergo",
+      "decl": "BriefRefusal",
+      "from": "\t\tif family == implFamily {",
+      "to": "\t\tif family == \"\\(implFamily)-x\" {",
+      "rule": "A unit's verifier runs on another provider family than its implementor.",
+      "killers": [
+        "modules/atlas/unitrun:law:ABriefRunsScriptedOnTwoFamilies"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-live-implementor-admitted",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/unitrun/brief.ergo",
+      "decl": "BriefRefusal",
+      "from": "\tif b.Implementor.Script == \"\" {",
+      "to": "\tif b.Implementor.Script == \"-\" {",
+      "rule": "A unit runs on scripted providers only: an implementor with no script would need a live provider, and is refused.",
+      "killers": [
+        "modules/atlas/unitrun:law:ABriefRunsScriptedOnTwoFamilies"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-long-login-printed-whole",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/session/mask.ergo",
+      "decl": "MaskLogin",
+      "from": "\tif label.Len() <= 4 {",
+      "to": "\tif label.Len() <= 400 {",
+      "rule": "A login label longer than four characters prints masked, never whole.",
+      "killers": [
+        "modules/atlas/session:law:AMaskedLoginHidesTheLabel"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-hold-line-prints-login",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/scope.ergo",
+      "decl": "HoldLines",
+      "from": "\t\t\tlines = lines.Append(\"hold: login \\(session.MaskLogin(login)) until \\(u)\")",
+      "to": "\t\t\tlines = lines.Append(\"hold: login \\(login) until \\(u)\")",
+      "rule": "A login hold's line prints its login masked.",
+      "killers": [
+        "modules/atlas/refusal:law:AHeldLoginPrintsMasked"
       ]
     }
   ]

@@ -1,8 +1,9 @@
+import github.com/cevr/ergo/modules/git/oid
+import github.com/cevr/ergo/modules/git/tree
+import math
 import option
 import slices
 import strings
-import github.com/cevr/ergo/modules/git/oid
-import github.com/cevr/ergo/modules/git/tree
 
 // Source is the source control service contract: the log (blobs, then
 // changesets in normal form against the first parent; appending moves no
@@ -64,7 +65,7 @@ type Source {
 	// id again.
 	law AppendTwiceIsOnce(codes []int, pick int) {
 		let h = try drive(codes)
-		let i = index(pick, h.ids.Len())
+		let i = math.FloorMod(pick, h.ids.Len())
 		let input = h.inputs[i]
 		let again = try Source.Append(input.parents, input.changes, input.meta)
 		again == h.ids[i]
@@ -130,7 +131,7 @@ type Source {
 			ask = ask.Append(try Source.Root(id))
 		}
 		ask = slices.AppendAll(ask, h.blobs)
-		let got = Source.Want(ask, index(limit, 1200)) catch {
+		let got = Source.Want(ask, math.FloorMod(limit, 1200)) catch {
 		case LimitExceeded:
 			return true
 		case Missing, Corrupt, StoreFailed:
@@ -167,7 +168,7 @@ type Source {
 	law WantNeedsNoHistory(codes []int, pick int) {
 		let h = try drive(codes)
 		let mut ask = h.blobs
-		ask = ask.Append(try Source.Root(h.ids[index(pick, h.ids.Len())]))
+		ask = ask.Append(try Source.Root(h.ids[math.FloorMod(pick, h.ids.Len())]))
 		let first = try Source.Want(ask, 1<<30)
 		let mut c = newClient(h.format)
 		for id in h.ids {
@@ -181,7 +182,7 @@ type Source {
 	// asks for once and no object outside it, by the store's own count.
 	law WantIsOnlyWhatWasAsked(codes []int, pick int) {
 		let h = try drive(codes)
-		let root = try Source.Root(h.ids[index(pick, h.ids.Len())])
+		let root = try Source.Root(h.ids[math.FloorMod(pick, h.ids.Len())])
 		let mut c = newClient(h.format)
 		let top = try c.object(root)
 		let mut start = root
@@ -250,8 +251,8 @@ type Source {
 	law SetIsCompareAndSet(codes []int, pick int) {
 		let h = try drive(codes)
 		let name = "refs/heads/lane-cas"
-		let first = h.ids[index(pick, h.ids.Len())]
-		let second = h.ids[index(pick+1, h.ids.Len())]
+		let first = h.ids[math.FloorMod(pick, h.ids.Len())]
+		let second = h.ids[math.FloorMod(pick+1, h.ids.Len())]
 		try Source.Set(name, first, option.None)
 		let was = option.Some[ChangeID]{Value: first}
 		let now = option.Some[ChangeID]{Value: second}
@@ -281,7 +282,7 @@ type Source {
 	// whatever the caller expects, and the name reads as before.
 	law ProtectedMovesOnlyByLand(codes []int, pick int) {
 		let h = try drive(codes)
-		let to = h.ids[index(pick, h.ids.Len())]
+		let to = h.ids[math.FloorMod(pick, h.ids.Len())]
 		for name in Source.ProtectedNames() {
 			let before = try Source.Read(name)
 			for expected in []option.Option[ChangeID]{before, option.None, option.Some[ChangeID]{Value: to}} {
@@ -321,11 +322,6 @@ type history {
 	log    Map[ChangeID, Map[string, refFile]],
 	blobs  []oid.OID,
 	tips   []ChangeID,
-}
-
-func index(n int, size int) int {
-	let m = n % size
-	if m < 0 { m + size } else { m }
 }
 
 func lawPaths() []string {
@@ -524,18 +520,18 @@ func drive(codes []int) history fails Error | oid.Collision needs Source {
 		if i >= 12 {
 			break
 		}
-		let mut r = nextDraw(index(code, 2147483648))
+		let mut r = nextDraw(math.FloorMod(code, 2147483648))
 		let kind = r % 4
 		r = nextDraw(r)
 		let mut parents = []ChangeID{}
 		let mut lane = -1
 		if h.ids.Len() > 0 {
 			if kind == 2 {
-				parents = []ChangeID{h.ids[index(r, h.ids.Len())]}
+				parents = []ChangeID{h.ids[math.FloorMod(r, h.ids.Len())]}
 			} else {
-				lane = index(r, h.tips.Len())
+				lane = math.FloorMod(r, h.tips.Len())
 				parents = []ChangeID{h.tips[lane]}
-				let other = h.tips[index(r+1, h.tips.Len())]
+				let other = h.tips[math.FloorMod(r+1, h.tips.Len())]
 				if kind == 3 && other != parents[0] {
 					parents = parents.Append(other)
 				}

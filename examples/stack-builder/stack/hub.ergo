@@ -1,5 +1,6 @@
 import actor
 import machines
+import math
 import option
 import strings
 import time
@@ -22,15 +23,15 @@ type Screen =
 // with Back or with an added unit, returns the hub to that page or search.
 law HistoryRestores(page int, i int, query string, fromSearch bool, add bool) {
 	let m = fixture()
-	let from Screen = if fromSearch { Searching{Query: query, Page: small(page) % 2} } else { Browsing{Page: small(page) % 2} }
+	let from Screen = if fromSearch { Searching{Query: query, Page: math.FloorMod(page, 3) % 2} } else { Browsing{Page: math.FloorMod(page, 3) % 2} }
 	let h = Hub{Library: m, Units: []Unit{}, Screen: from}
 	let parts = match from {
 	case Searching as q:
 		Find(m, q.Query)
 	case _:
-		m.Pages[small(page)%2]
+		m.Pages[math.FloorMod(page, 3)%2]
 	}
-	match screenAfter(Step(h, Open{Index: small(i)})) {
+	match screenAfter(Step(h, Open{Index: math.FloorMod(i, 3)})) {
 	case option.Some[Screen] as s:
 		let ending HubSignal = if add { UnitAdded{L: lineOf(i)} } else { EditorBack }
 		match screenAfter(Step(Hub{..h, Screen: s.Value}, ending)) {
@@ -40,13 +41,8 @@ law HistoryRestores(page int, i int, query string, fromSearch bool, add bool) {
 			false
 		}
 	case option.None:
-		small(i) >= parts.Len()
+		math.FloorMod(i, 3) >= parts.Len()
 	}
-}
-
-func small(n int) int {
-	let c = n % 3
-	if c < 0 { -c } else { c }
 }
 
 // fixture is a library of two pages with a composite of two slots.
@@ -57,7 +53,7 @@ func fixture() Library {
 	Library{Pages: [][]Part{[]Part{a, b, composite}, []Part{composite, a}}}
 }
 
-func lineOf(n int) Unit { Unit{Part: "l\(small(n))", Size: small(n)*100 + 1, Count: small(n) + 1, Subs: []Unit{}} }
+func lineOf(n int) Unit { Unit{Part: "l\(math.FloorMod(n, 3))", Size: math.FloorMod(n, 3)*100 + 1, Count: math.FloorMod(n, 3) + 1, Subs: []Unit{}} }
 
 func screenAfter(d machines.Decision[Hub, Plan]) option.Option[Screen] {
 	match d {
@@ -124,7 +120,7 @@ func basketAfter(d machines.Decision[Hub, Plan]) []Unit {
 law EditorOpensOnlyFromAList(n int, m int, text string) {
 	let s = screenAt(n, text)
 	let h = Hub{Library: fixture(), Units: []Unit{}, Screen: s}
-	let e HubSignal = match small(m) + small(m/3)*3 {
+	let e HubSignal = match math.FloorMod(m, 3) + math.FloorMod(m/3, 3)*3 {
 	case 0:
 		Open{Index: 0}
 	case 1:
@@ -166,10 +162,10 @@ law EditorOpensOnlyFromAList(n int, m int, text string) {
 
 // screenAt is a hub screen picked by n.
 func screenAt(n int, text string) Screen {
-	let k = small(n)
+	let k = math.FloorMod(n, 3)
 	match k {
 	case 0:
-		Browsing{Page: small(n) % 2}
+		Browsing{Page: math.FloorMod(n, 3) % 2}
 	case 1:
 		Searching{Query: text, Page: 1}
 	case _:

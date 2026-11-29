@@ -261,6 +261,76 @@ law ContainsIffIndex(xs []int, x int) {
 	Contains(xs, x) == (i >= 0) && (i < 0 || xs[i] == x)
 }
 
+// IsStrictlySorted reports whether each element of xs is below the next:
+// ascending with no two equal, the order of a sorted set's keys.
+func IsStrictlySorted[T cmp.Ordered](xs []T) bool {
+	for i in 1..xs.Len() {
+		if xs[i-1] >= xs[i] {
+			return false
+		}
+	}
+	true
+}
+
+// IsStrictlySortedIsSortedDeduped: xs is strictly sorted exactly when it
+// is its own elements sorted with each kept once; so a sorted set is, and
+// a sorted slice with an element twice is not.
+law IsStrictlySortedIsSortedDeduped(xs []int) {
+	let set = Dedupe(Sort(xs))
+	IsStrictlySorted(xs) == Equal(xs, set) && IsStrictlySorted(set) && (xs.Len() == 0 || !IsStrictlySorted(Sort(xs.Append(xs[0]))))
+}
+
+// AppendUnique is xs with x added at the end, or xs itself when x is in
+// it already: an ordered set's insert (Gleam's list.unique of an append,
+// for one element).
+//
+// Scans: xs, element by element until it finds x.
+func AppendUnique[T comparable](xs []T, x T) []T {
+	if Contains(xs, x) {
+		return xs
+	}
+	xs.Append(x)
+}
+
+// AppendUniqueKeepsOnce: AppendUnique holds x once at the end when xs
+// lacks it, and is xs when xs has it.
+law AppendUniqueKeepsOnce(xs []int, x int) {
+	let out = AppendUnique(xs, x)
+	if Contains(xs, x) {
+		Equal(out, xs)
+	} else {
+		out.Len() == xs.Len()+1 && Equal(out[0:xs.Len()], xs) && out[xs.Len()] == x
+	}
+}
+
+// With is a copy of xs with x at index i (Effect's Array.replace, the
+// ES2023 Array.prototype.with); an i outside 0..len(xs)-1 gives an
+// unchanged copy. It never writes xs.
+func With[T](xs []T, i int, x T) []T {
+	let mut out = WithCapacity[T](xs.Len())
+	for j, y in xs {
+		out = out.Append(if j == i { x } else { y })
+	}
+	out
+}
+
+// WithReplacesOne: With changes the element at i alone, and keeps the
+// length, at an index inside xs and at the drawn one, mostly outside.
+law WithReplacesOne(xs []int, i int, x int) {
+	let n = xs.Len()
+	let inside = if n == 0 { 0 } else { ((i % n) + n) % n }
+	withReplaces(xs, inside, x) && withReplaces(xs, i, x)
+}
+
+func withReplaces(xs []int, i int, x int) bool {
+	let out = With(xs, i, x)
+	let mut ok = out.Len() == xs.Len()
+	for j, y in xs {
+		ok = ok && out[j] == (if j == i { x } else { y })
+	}
+	ok
+}
+
 // Index is the index of the first x in xs, or -1.
 //
 // Scans: xs, element by element until it finds x.

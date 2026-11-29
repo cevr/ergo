@@ -1,6 +1,6 @@
 // Package numbers holds the integer functions the WASM lowering's first
-// round runs: each one is a count or while loop over integers, the subset
-// compiler/wasmlower lowers.
+// round ran: each one is a count or while loop over integers, the subset
+// compiler/wasmlower's first round lowered.
 
 // Fib is the n-th Fibonacci number.
 func Fib(n int) int {

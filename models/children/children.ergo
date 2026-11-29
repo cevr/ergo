@@ -1,3 +1,5 @@
+import slices
+
 // The package children is the design model of a machine actor's children
 // (runtime.md, Machines and actors 14; std actor.Child, runtime/v1
 // actor.go), checked by `ergo test models/children`. It replaced the Quint
@@ -113,30 +115,6 @@ func ix(n Node) int {
 	}
 }
 
-func setInt(xs []int, i int, v int) []int {
-	let mut out = []int{}
-	for j, x in xs {
-		if j == i {
-			out = out.Append(v)
-		} else {
-			out = out.Append(x)
-		}
-	}
-	out
-}
-
-func setBool(xs []bool, i int, v bool) []bool {
-	let mut out = []bool{}
-	for j, x in xs {
-		if j == i {
-			out = out.Append(v)
-		} else {
-			out = out.Append(x)
-		}
-	}
-	out
-}
-
 func setKids(xs [][]int, i int, v []int) [][]int {
 	let mut out = [][]int{}
 	for j, x in xs {
@@ -155,16 +133,6 @@ func setInbox(xs [][]Out, i int, v []Out) [][]Out {
 		if j == i {
 			out = out.Append(v)
 		} else {
-			out = out.Append(x)
-		}
-	}
-	out
-}
-
-func without(xs []int, n int) []int {
-	let mut out = []int{}
-	for x in xs {
-		if x != n {
 			out = out.Append(x)
 		}
 	}
@@ -235,11 +203,11 @@ func next(m int, w World, a Act) Option[World] {
 		// child replaces the first in the list.
 		let kids = if m == ByKindMutant { []int{c} } else { w.Kids[p].Append(c) }
 		Some[World]{Value: World{..w,
-			Alive:      setBool(w.Alive, c, true),
-			Used:       setBool(w.Used, c, true),
-			Owner:      setInt(w.Owner, c, p),
-			OwnerEpoch: setInt(w.OwnerEpoch, c, w.Epoch[p]),
-			Depth:      setInt(w.Depth, c, w.Depth[p]+1),
+			Alive:      slices.With(w.Alive, c, true),
+			Used:       slices.With(w.Used, c, true),
+			Owner:      slices.With(w.Owner, c, p),
+			OwnerEpoch: slices.With(w.OwnerEpoch, c, w.Epoch[p]),
+			Depth:      slices.With(w.Depth, c, w.Depth[p]+1),
 			Kids:       setKids(w.Kids, p, kids),
 		}}
 	case Emit as e:
@@ -277,14 +245,14 @@ func next(m int, w World, a Act) Option[World] {
 		if !w.Alive[p] || w.Closing[p] != 0 {
 			return None
 		}
-		Some[World]{Value: World{..w, Closing: setInt(w.Closing, p, 1)}}
+		Some[World]{Value: World{..w, Closing: slices.With(w.Closing, p, 1)}}
 	case SelfEnd as r:
 		// The root is stopped, or a child ends by itself: its end begins.
 		let p = ix(r.P)
 		if !w.Alive[p] || w.Closing[p] == 2 {
 			return None
 		}
-		Some[World]{Value: World{..w, Closing: setInt(w.Closing, p, 2)}}
+		Some[World]{Value: World{..w, Closing: slices.With(w.Closing, p, 2)}}
 	case StopNext as r:
 		// p's exit stops its last started child that is not stopping yet.
 		let p = ix(r.P)
@@ -295,7 +263,7 @@ func next(m int, w World, a Act) Option[World] {
 		if w.StopReq[c] {
 			return None
 		}
-		Some[World]{Value: World{..w, StopReq: setBool(w.StopReq, c, true), Closing: setInt(w.Closing, c, 2)}}
+		Some[World]{Value: World{..w, StopReq: slices.With(w.StopReq, c, true), Closing: slices.With(w.Closing, c, 2)}}
 	case EndNode as r:
 		// n ends once its children have ended; it leaves its parent's list
 		// and its inbox closes. ParentFirst: it ends without waiting.
@@ -308,11 +276,11 @@ func next(m int, w World, a Act) Option[World] {
 		let mut bad = w.OrderBad
 		if p >= 0 {
 			let sibs = w.Kids[p]
-			kids = setKids(w.Kids, p, without(sibs, n))
+			kids = setKids(w.Kids, p, slices.Filter(sibs, func(kept int) bool { kept != n }))
 			bad = bad || (w.StopReq[n] && len(sibs) > 0 && sibs[len(sibs)-1] != n)
 		}
 		Some[World]{Value: World{..w,
-			Alive:    setBool(w.Alive, n, false),
+			Alive:    slices.With(w.Alive, n, false),
 			Kids:     kids,
 			OrderBad: bad,
 			Inbox:    setInbox(w.Inbox, n, []Out{}),
@@ -325,8 +293,8 @@ func next(m int, w World, a Act) Option[World] {
 			return None
 		}
 		Some[World]{Value: World{..w,
-			Epoch:   setInt(w.Epoch, p, w.Epoch[p]+1),
-			Closing: setInt(w.Closing, p, 0),
+			Epoch:   slices.With(w.Epoch, p, w.Epoch[p]+1),
+			Closing: slices.With(w.Closing, p, 0),
 			Kids:    setKids(w.Kids, p, []int{}),
 		}}
 	}

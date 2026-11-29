@@ -1,17 +1,17 @@
-import lease-sync/domain
+import github.com/cevr/ergo/modules/domain
 import lease-sync/lease
 import lease-sync/replica
+import lease-sync/replica/memory
 import lease-sync/replica/server
 import option
 import os
 import rpc
-import time
-import lease-sync/replica/memory
-import strings
-import sync
 import schedule
 import slices
+import strings
+import sync
 import testing
+import time
 
 type Frame = replica.Frame[lease.Pool, lease.Event, lease.Refusal]
 type Authority = server.Server[lease.Pool, lease.Cmd, lease.Event, lease.Refusal, lease.Refusal]

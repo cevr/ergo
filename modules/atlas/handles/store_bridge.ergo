@@ -314,7 +314,7 @@ func verifyHandleStoreWith[R](execFn func(env memory.Envelope) memory.ExecuteRes
 	if dup {
 		return false
 	}
-	let settledMs = mapPut(Map[handle.HandleID, int]{}, handle.HandleID("call-1"), 1500)
+	let settledMs = Map[handle.HandleID, int]{}.Put(handle.HandleID("call-1"), 1500)
 	let idle = TurnBusyState{TurnActive: false, Compacting: false, PoolHolding: false, QueuedPrompts: 0}
 	let early = StoreFlushBurstWith(execFn, snapFn, StoreFlushReq{SeqStart: 10, Session: "s1", NowMs: 3499, SettledMs: settledMs, Busy: idle}) catch {
 	case StoreBridgeError:

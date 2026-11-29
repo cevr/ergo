@@ -1,10 +1,11 @@
 // Package corpus writes the seeded inputs of the receipts and the cases:
 // n points around a number of true centres, one point a line. A seed
-// gives one input on every host: the stream is the cluster package's
+// gives one input on every host: the stream is std rand's
 // SplitMix64.
 
 import gen
 import kmeans/cluster
+import rand
 import strings
 
 // Centres is how many true centres the points gather around.
@@ -15,21 +16,21 @@ let Spread = 256
 
 // Generate is the text of n points from seed.
 func Generate(n int, seed uint64) string {
-	let mut m = cluster.Seeded(seed)
+	let mut m = rand.SplitMix(seed)
 	let mut centres = []cluster.Point{}
 	for _ in 0..Centres {
 		let mut c = cluster.Point{}
 		for d in 0..cluster.Dims {
-			c[d] = int32(512 + m.Below(cluster.MaxCoord-1023))
+			c[d] = int32(512 + m.IntN(cluster.MaxCoord-1023))
 		}
 		centres = centres.Append(c)
 	}
 	let mut b = strings.NewBuilder()
 	b.Grow(n * 40)
 	for _ in 0..n {
-		let c = centres[m.Below(Centres)]
+		let c = centres[m.IntN(Centres)]
 		for d in 0..cluster.Dims {
-			let noise = m.Below(Spread+1) + m.Below(Spread+1) - Spread
+			let noise = m.IntN(Spread+1) + m.IntN(Spread+1) - Spread
 			let v = clamp(int(c[d]) + noise)
 			if d > 0 {
 				b.WriteByte(' ')

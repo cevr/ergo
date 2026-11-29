@@ -552,22 +552,6 @@ func DiffTrees(format oid.Format, oldTree oid.OID, newTree oid.OID, opts DiffOpt
 	try DiffOptionalTrees(format, option.Some[oid.OID]{Value: oldTree}, option.Some[oid.OID]{Value: newTree}, opts)
 }
 
-func indexModeToTreeMode(m uint32) option.Option[tree.Mode] {
-	if m == index.ModeRegular {
-		return option.Some[tree.Mode]{Value: tree.ModeRegular}
-	}
-	if m == index.ModeExecutable {
-		return option.Some[tree.Mode]{Value: tree.ModeExecutable}
-	}
-	if m == index.ModeSymlink {
-		return option.Some[tree.Mode]{Value: tree.ModeSymlink}
-	}
-	if m == index.ModeGitlink {
-		return option.Some[tree.Mode]{Value: tree.ModeGitlink}
-	}
-	option.None
-}
-
 type leafRec {
 	path string,
 	mode tree.Mode,
@@ -609,7 +593,7 @@ func DiffTreeToIndex(format oid.Format, oldTree option.Option[oid.OID], idx inde
 		if e.Stage != 0 || e.IntentToAdd {
 			continue
 		}
-		match indexModeToTreeMode(e.Mode) {
+		match tree.ModeOfIndex(e.Mode) {
 		case option.Some[tree.Mode] as m:
 			newLeaves = newLeaves.Append(leafRec{path: e.Path, mode: m.Value, id: e.OID})
 		case option.None:

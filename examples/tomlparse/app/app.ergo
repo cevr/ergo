@@ -2,6 +2,7 @@
 // Documents, parses it, and gives what the user reads, with each failure
 // as the line tomlparse: FILE:LINE:COL: reason.
 
+import text
 import tomlparse/toml
 
 // Unreadable is a document that cannot be read.
@@ -42,7 +43,7 @@ func Load(path string) toml.Value fails Failed needs Documents {
 		return Failed{Line: u.Path + ": " + u.Reason}
 	}
 	toml.Parse(src) catch {
-	case toml.Malformed as m:
+	case text.Malformed as m:
 		return Failed{Line: path + ":\(m.Line):\(m.Col): " + m.Reason}
 	case toml.Duplicate as d:
 		return Failed{Line: path + ":\(d.Line):\(d.Col): key " + d.Key + " is defined twice"}

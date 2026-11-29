@@ -14,6 +14,7 @@
 // Mergiraf, which merges by syntax only after a line merge fails.
 
 import option
+import slices
 import strings
 
 // Class is how a file merges. Json's Sets are the key paths whose list
@@ -97,7 +98,7 @@ func ByUnits(c Class, base string, ours string, theirs string) Merged fails Unre
 		// again from the merged inputs.
 		match Choose(option.Some[string]{Value: base}, option.Some[string]{Value: ours}, option.Some[string]{Value: theirs}, func(a string, b string) bool { a == b }) {
 		case Take as k:
-			Merged{Text: textOf(k.Value), Conflicts: []string{}, Regenerate: false}
+			Merged{Text: option.GetOr(k.Value, ""), Conflicts: []string{}, Regenerate: false}
 		case Clash:
 			Merged{Text: ours, Conflicts: []string{}, Regenerate: true}
 		}
@@ -146,30 +147,21 @@ func MergeLines(base string, ours string, theirs string) Merged {
 	let t = strings.Split(theirs, "\n")
 	let mut out = []string{}
 	for line in o {
-		if line != "" && has(b, line) && !has(t, line) {
+		if line != "" && slices.Contains(b, line) && !slices.Contains(t, line) {
 			continue
 		}
 		out = out.Append(line)
 	}
 	let mut after option.Option[string] = option.None
 	for line in t {
-		if line != "" && !has(b, line) && !has(out, line) {
+		if line != "" && !slices.Contains(b, line) && !slices.Contains(out, line) {
 			out = inserted(out, after, line)
 		}
-		if has(out, line) {
+		if slices.Contains(out, line) {
 			after = option.Some[string]{Value: line}
 		}
 	}
 	Merged{Text: strings.Join(out, "\n"), Conflicts: []string{}, Regenerate: false}
-}
-
-func has(lines []string, line string) bool {
-	for l in lines {
-		if l == line {
-			return true
-		}
-	}
-	false
 }
 
 // inserted is lines with line after the first line equal to after (at
@@ -266,8 +258,8 @@ law MergeOfEqualIsOne(units Map[int, int], edits []Edit) {
 	let side = ledger(applied(applied(units, []Edit{}), edits))
 	let mut ok = true
 	for c in []Class{Rows, Measured, Lines, Derived, Json{Sets: []string{}}} {
-		let text = if c == Measured { durations(applied(units, []Edit{})) } else { base }
-		let other = if c == Measured { durations(applied(applied(units, []Edit{}), edits)) } else { side }
+		let text = if c == Measured { DurationsText(applied(units, []Edit{})) } else { base }
+		let other = if c == Measured { DurationsText(applied(applied(units, []Edit{}), edits)) } else { side }
 		let equal = Merge(c, text, other, other) catch {
 		case Unreadable:
 			return false

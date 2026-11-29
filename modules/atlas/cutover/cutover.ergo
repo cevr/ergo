@@ -600,3 +600,33 @@ test CutoverPreservesH1AcrossRollbackAndFencesOldAfterCommit {
 	let r6 = try ApplyCutover(r5, ActFinishOldDrain)
 	assert r6.Phase == CutoverDone && r6.WakesDelivered == 1 && !r6.OldActedAfterCommit
 }
+
+// PhaseName is the canonical lowercase name of p.
+func PhaseName(p CutoverPhase) string {
+	match p {
+	case CutoverOld:
+		"old"
+	case CutoverQuiesce:
+		"quiesce"
+	case CutoverTransfer:
+		"transfer"
+	case CutoverCommitted:
+		"committed"
+	case CutoverDone:
+		"done"
+	}
+}
+
+// OwnerName is the canonical lowercase name of o.
+func OwnerName(o LeaseOwner) string {
+	match o {
+	case OwnerNone:
+		"none"
+	case OwnerOld:
+		"old"
+	case OwnerNew:
+		"new"
+	case OwnerBoth:
+		"both"
+	}
+}

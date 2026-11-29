@@ -7,142 +7,19 @@ import github.com/cevr/ergo/modules/atlas/session
 import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/atlas/thread
 import github.com/cevr/ergo/modules/atlas/turn
-import machines
 import option
 import sync
 import testing
 
-// PmState models reachable persisted Atlas state dimensions for model-based path tests.
-type PmState {
-	HasThread   bool,
-	HasLease    bool,
-	CutPhase    int,
-	HasHold     bool,
-	HoldWoken   bool,
-	HasQuestion bool,
-	QAnswered   bool,
-	HasSnapshot bool,
-}
-
-// PmAcquireLease acquires the initial fenced ownership lease.
-type PmAcquireLease {}
-
-// PmBeginQuiesce transitions an active lease into quiesce.
-type PmBeginQuiesce {}
-
-// PmStageTransfer stages cutover transfer on the active lease.
-type PmStageTransfer {}
-
-// PmCommitCutover commits lease ownership transfer to the new server.
-type PmCommitCutover {}
-
-// PmCreateThread creates the durable thread record.
-type PmCreateThread {}
-
-// PmOpenHold parks a waiting quota pool hold.
-type PmOpenHold {}
-
-// PmWakeHold wakes a waiting quota pool hold.
-type PmWakeHold {}
-
-// PmAskQuestion opens a persistent ask_user_async question.
-type PmAskQuestion {}
-
-// PmAnswerQuestion answers an open ask_user_async question once.
-type PmAnswerQuestion {}
-
-// PmSaveSnapshot saves a kernel binding snapshot.
-type PmSaveSnapshot {}
-
-// PmCmd enumerates the path-test commands applied to both the model and MemStore.
-type PmCmd =
-	| PmAcquireLease
-	| PmBeginQuiesce
-	| PmStageTransfer
-	| PmCommitCutover
-	| PmCreateThread
-	| PmOpenHold
-	| PmWakeHold
-	| PmAskQuestion
-	| PmAnswerQuestion
-	| PmSaveSnapshot
-
-type pmReply {
-	note string,
-}
-
 type pmDriveErr {
 	detail string,
-}
-
-func pmStep(s PmState, e PmCmd) machines.Decision[PmState, pmReply] {
-	match e {
-	case PmAcquireLease:
-		if s.HasLease {
-			return machines.Reject
-		}
-		machines.Enter[PmState]{Next: PmState{..s, HasLease: true, CutPhase: 0}}
-	case PmBeginQuiesce:
-		if !s.HasLease || s.CutPhase != 0 {
-			return machines.Reject
-		}
-		machines.Enter[PmState]{Next: PmState{..s, CutPhase: 1}}
-	case PmStageTransfer:
-		if !s.HasLease || s.CutPhase != 1 {
-			return machines.Reject
-		}
-		machines.Enter[PmState]{Next: PmState{..s, CutPhase: 2}}
-	case PmCommitCutover:
-		if !s.HasLease || s.CutPhase != 2 {
-			return machines.Reject
-		}
-		machines.Enter[PmState]{Next: PmState{..s, CutPhase: 3}}
-	case PmCreateThread:
-		if s.HasThread {
-			return machines.Reject
-		}
-		machines.Enter[PmState]{Next: PmState{..s, HasThread: true}}
-	case PmOpenHold:
-		if s.HasHold {
-			return machines.Reject
-		}
-		machines.Enter[PmState]{Next: PmState{..s, HasHold: true}}
-	case PmWakeHold:
-		if !s.HasHold || s.HoldWoken {
-			return machines.Reject
-		}
-		machines.Enter[PmState]{Next: PmState{..s, HoldWoken: true}}
-	case PmAskQuestion:
-		if s.HasQuestion {
-			return machines.Reject
-		}
-		machines.Enter[PmState]{Next: PmState{..s, HasQuestion: true}}
-	case PmAnswerQuestion:
-		if !s.HasQuestion || s.QAnswered {
-			return machines.Reject
-		}
-		machines.Enter[PmState]{Next: PmState{..s, QAnswered: true}}
-	case PmSaveSnapshot:
-		if s.HasSnapshot {
-			return machines.Reject
-		}
-		machines.Enter[PmState]{Next: PmState{..s, HasSnapshot: true}}
-	}
-}
-
-func pmModel() explore.PathModel[PmState, PmCmd, PmState, pmReply, core.Never] {
-	explore.PathModelOfMachine(
-		[]PmState{PmState{HasThread: false, HasLease: false, CutPhase: 0, HasHold: false, HoldWoken: false, HasQuestion: false, QAnswered: false, HasSnapshot: false}},
-		[]PmCmd{PmAcquireLease, PmBeginQuiesce, PmStageTransfer, PmCommitCutover, PmCreateThread, PmOpenHold, PmWakeHold, PmAskQuestion, PmAnswerQuestion, PmSaveSnapshot},
-		pmStep,
-	)
 }
 
 type pmSession {
 	store  MemStore,
 	step   sync.Ref[int],
 	closed sync.Ref[bool],
-} implements explore.PathSession[PmCmd, explore.Observed[PmState, pmReply, core.Never], pmDriveErr]
+} implements explore.PathSession[PmCmd, explore.Observed[PmState, PmReply, core.Never], pmDriveErr]
 
 func pmProjectStore(s MemStore) PmState {
 	let snap = Snapshot(s) catch {
@@ -193,7 +70,7 @@ func Close(sess pmSession) {
 	sess.closed.Set(true)
 }
 
-func Read(sess pmSession) explore.Observed[PmState, pmReply, core.Never] fails pmDriveErr {
+func Read(sess pmSession) explore.Observed[PmState, PmReply, core.Never] fails pmDriveErr {
 	explore.InitialRead[PmState]{State: pmProjectStore(sess.store)}
 }
 
@@ -248,26 +125,20 @@ func pmEnvelope(seq int, cmd PmCmd) Envelope {
 	}
 }
 
-func pmReject(s PmState) explore.Observed[PmState, pmReply, core.Never] {
-	explore.StepResult[PmState, pmReply, core.Never]{
-		Step: explore.StepObs[PmState, pmReply, core.Never]{Kind: explore.DisReject, State: option.Some[PmState]{Value: s}, Outputs: []pmReply{}, Error: option.None, Terminal: false},
-	}
-}
-
-func Apply(sess pmSession, cmd PmCmd) explore.Observed[PmState, pmReply, core.Never] fails pmDriveErr {
+func Apply(sess pmSession, cmd PmCmd) explore.Observed[PmState, PmReply, core.Never] fails pmDriveErr {
 	let before = pmProjectStore(sess.store)
 	match cmd {
 	case PmWakeHold:
 		if !before.HasHold || before.HoldWoken {
-			return pmReject(before)
+			return PmReject(before)
 		}
 	case PmAnswerQuestion:
 		if !before.HasQuestion || before.QAnswered {
-			return pmReject(before)
+			return PmReject(before)
 		}
 	case PmSaveSnapshot:
 		if before.HasSnapshot {
-			return pmReject(before)
+			return PmReject(before)
 		}
 	case _:
 	}
@@ -276,18 +147,18 @@ func Apply(sess pmSession, cmd PmCmd) explore.Observed[PmState, pmReply, core.Ne
 	let env = pmEnvelope(n, cmd)
 	let _ = Execute(sess.store, env) catch {
 	case _:
-		return pmReject(pmProjectStore(sess.store))
+		return PmReject(pmProjectStore(sess.store))
 	}
 	let after = pmProjectStore(sess.store)
-	explore.StepResult[PmState, pmReply, core.Never]{
-		Step: explore.StepObs[PmState, pmReply, core.Never]{Kind: explore.DisEnter, State: option.Some[PmState]{Value: after}, Outputs: []pmReply{}, Error: option.None, Terminal: false},
+	explore.StepResult[PmState, PmReply, core.Never]{
+		Step: explore.StepObs[PmState, PmReply, core.Never]{Kind: explore.DisEnter, State: option.Some[PmState]{Value: after}, Outputs: []PmReply{}, Error: option.None, Terminal: false},
 	}
 }
 
 // MemStoreMatchesPathModel explores reachable sequences up to depth 3 across lease, thread, hold, question, and kernel state transitions.
 test MemStoreMatchesPathModel {
 	let res = explore.CheckPathsWithSink(
-		pmModel(),
+		PmModel(),
 		explore.ToDepth{Depth: 3},
 		explore.PathBounds{
 			MaxStates: 4096,
@@ -297,7 +168,7 @@ test MemStoreMatchesPathModel {
 			MaxWork:   1048576,
 			MaxBytes:  4194304,
 		},
-		func(start PmState) explore.PathSession[PmCmd, explore.Observed[PmState, pmReply, core.Never], pmDriveErr] fails pmDriveErr {
+		func(start PmState) explore.PathSession[PmCmd, explore.Observed[PmState, PmReply, core.Never], pmDriveErr] fails pmDriveErr {
 			let _ = start.HasThread
 			pmSession{store: New(), step: sync.NewRef(0), closed: sync.NewRef(false)}
 		},

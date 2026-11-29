@@ -122,16 +122,6 @@ func replaced(fields []Field, f Field) []Field {
 	out
 }
 
-// appended is xs and then x, in a new slice: Append may share the array
-// of xs (check-v1 Q2), and an earlier state keeps its own.
-func appended[T](xs []T, x own T) []T {
-	let mut out = []T{}
-	for y in xs {
-		out = out.Append(y)
-	}
-	out.Append(x)
-}
-
 // Cap is the text a character key types in mode m.
 func Cap(m Mode, cap string) string {
 	if Upper(m) {
@@ -179,7 +169,7 @@ func Step(p Pad, s Signal) machines.Decision[Pad, Output] fails NoSuchField | La
 		machines.Enter[Pad]{Next: Board{..b, Focus: f.ID}}
 	case Add as a:
 		try checkSpec(b, a.Spec)
-		machines.Stay[Pad]{Next: Board{..b, Fields: appended(b.Fields, Field{Spec: a.Spec, Chars: []string{}})}}
+		machines.Stay[Pad]{Next: Board{..b, Fields: b.Fields.Append(Field{Spec: a.Spec, Chars: []string{}})}}
 	case Remove as r:
 		let at = slices.IndexFunc(b.Fields, func(f Field) bool { f.Spec.ID == r.ID })
 		if at < 0 {
@@ -211,7 +201,7 @@ func press(b Board, k Key, at duration) machines.Decision[Pad, Output] fails Too
 		if !CanType(f, Cap(b.Mode, c.Cap)) {
 			return machines.Ignore
 		}
-		let typed = Field{..f, Chars: appended(f.Chars, Cap(b.Mode, c.Cap))}
+		let typed = Field{..f, Chars: f.Chars.Append(Cap(b.Mode, c.Cap))}
 		let mode = machines.Next(b.Mode, ShiftStep(b.Mode, Typed))
 		machines.Emit[Pad, Output]{Next: Board{..b, Fields: replaced(b.Fields, typed), Mode: mode}, Output: Published{ID: f.Spec.ID, Text: Text(typed)}}
 	case Backspace:

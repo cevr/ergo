@@ -869,15 +869,6 @@ func apiVerdict(key UnitStateInput, n string) UnitVerdictInput {
 	UnitVerdictInput{CommandID: CommandID("api-v-\(n)"), Actor: "root", Repo: key.Repo, Run: key.Run, ID: key.ID, Head: "h"}
 }
 
-func optionalToOption[T](f json.Optional[T]) option.Option[T] {
-	match f {
-	case json.Present[T] as p:
-		option.Some[T]{Value: p.Value}
-	case json.Absent:
-		option.None
-	}
-}
-
 func keyOf(repo string, run string, id string) UnitKey {
 	UnitKey{Repo: repo, Run: run, ID: id}
 }
@@ -893,7 +884,7 @@ func runCommitmentCommand(s Service, id CommandID, actor string, cid string, cmd
 }
 
 func parseCommitmentStatusFilter(status json.Optional[string]) option.Option[CommitmentStatus] fails InvalidInput {
-	let opt = optionalToOption[string](status)
+	let opt = json.OptionOf[string](status)
 	try requireOptionalText("status", opt)
 	match opt {
 	case option.Some[string] as st:
@@ -911,7 +902,7 @@ func parseCommitmentStatusFilter(status json.Optional[string]) option.Option[Com
 // UnitOpen executes OpenUnit and returns the opened Unit.
 func UnitOpen(s Service, req UnitOpenInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
 	let key = keyOf(req.Repo, req.Run, req.ID)
-	runUnitCommand(s, req.CommandID, req.Actor, key, OpenUnit{Key: key, Title: req.Title, Requires: req.Requires, Lane: optionalToOption[string](req.Lane), Branch: optionalToOption[string](req.Branch)})
+	runUnitCommand(s, req.CommandID, req.Actor, key, OpenUnit{Key: key, Title: req.Title, Requires: req.Requires, Lane: json.OptionOf[string](req.Lane), Branch: json.OptionOf[string](req.Branch)})
 }
 
 // ReceiptRecord executes RecordReceipt and returns the recorded Receipt, whose ID is the command ID.
@@ -986,7 +977,7 @@ func CommitmentDecide(s Service, req CommitmentDecideInput) Commitment fails Not
 // CommitmentList returns commitment projections optionally filtered by status and owner.
 func CommitmentList(s Service, req CommitmentListInput) []Commitment fails InvalidInput | StoreFailed {
 	let status = try parseCommitmentStatusFilter(req.Status)
-	let owner = optionalToOption[string](req.Owner)
+	let owner = json.OptionOf[string](req.Owner)
 	try requireOptionalText("owner", owner)
 	try s.store.ListCommitments(status, owner)
 }
@@ -1025,14 +1016,14 @@ func QueueRemove(s Service, req QueueRemoveInput) fails NotFound | AlreadyExists
 
 // QueueList returns queue projections optionally filtered by status.
 func QueueList(s Service, req QueueListInput) []QueueItem fails InvalidInput | StoreFailed {
-	let status = optionalToOption[string](req.Status)
+	let status = json.OptionOf[string](req.Status)
 	try requireOptionalText("status", status)
 	try s.store.ListQueue(status)
 }
 
 // QuestionAsk executes AskQuestion and returns the opened Question.
 func QuestionAsk(s Service, req QuestionAskInput) Question fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
-	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, AskQuestion{ID: optionalToOption[int](req.ID), Prompt: req.Prompt, Assumption: req.Assumption, ConcreteAction: req.ConcreteAction}))
+	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, AskQuestion{ID: json.OptionOf[int](req.ID), Prompt: req.Prompt, Assumption: req.Assumption, ConcreteAction: req.ConcreteAction}))
 	for ev in done.Events {
 		match ev {
 		case QuestionAsked as e:

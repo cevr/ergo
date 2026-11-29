@@ -23,6 +23,7 @@ type Counter {
 // state, so each call of the receipt costs the same.
 type Tally {} implements Counter
 
+// ergo-lint-disable-next-line duplicate-func -- the apifirst benchmark ports one counter to each surface (cli, mcp, session) to compare their lowering; each port must stand alone
 func Add(t Tally, entry Entry) int fails Negative {
 	if entry.N < 0 {
 		return Negative{N: entry.N}
@@ -30,6 +31,7 @@ func Add(t Tally, entry Entry) int fails Negative {
 	len(entry.Key) + entry.N
 }
 
+// ergo-lint-disable-next-line duplicate-func -- the apifirst benchmark ports one counter to each surface (cli, mcp, session) to compare their lowering; each port must stand alone
 func Get(t Tally, key string) int fails Unknown {
 	if key == "" || key[0] == 'z' {
 		return Unknown{Key: key}

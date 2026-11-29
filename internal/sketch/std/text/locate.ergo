@@ -1,0 +1,34 @@
+import strings
+
+// Malformed is a text a parser refuses, at the byte Offset: Line and Col
+// count from 1, Col in bytes from the line's start, and Reason says what
+// the parser expected. The JSON and TOML readers in examples/ fail with
+// it, so each prints "line:col: reason" the same way (Go's
+// json.SyntaxError holds the offset; Gleam's and Elm's parsers report the
+// row and column).
+type Malformed { Offset int, Line int, Col int, Reason string }
+
+// Locate is the failure at offset of src: its line and column, and reason.
+// An offset of src.Len() is the end of the text.
+func Locate(src string, offset int, reason string) Malformed {
+	let mut line = 1
+	let mut start = 0
+	for i in 0..offset {
+		if src[i] == '\n' {
+			line += 1
+			start = i + 1
+		}
+	}
+	Malformed{Offset: offset, Line: line, Col: offset - start + 1, Reason: reason}
+}
+
+// LocateCountsLines: the line is one more than the line feeds before the
+// offset, and the column one more than the bytes since the last of them.
+law LocateCountsLines(before string, after string) {
+	let src = before + after
+	let at = before.Len()
+	let head = strings.Slice(src, 0, at)
+	let m = Locate(src, at, "why")
+	let pin = Locate("ab\ncd", 4, "x")
+	pin == Malformed{Offset: 4, Line: 2, Col: 2, Reason: "x"} && m.Offset == at && m.Reason == "why" && m.Line == strings.Count(head, "\n")+1 && m.Col == at-(strings.LastIndex(head, "\n")+1)+1
+}

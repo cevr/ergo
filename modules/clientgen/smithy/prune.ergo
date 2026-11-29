@@ -5,6 +5,7 @@
 
 import json
 import option
+import slices
 
 // Prune is m with only the operations keep names and the shapes they
 // reach: input, output and errors, member targets, list and map members,
@@ -69,7 +70,7 @@ func strippedMember(m Member, drop []string) Member {
 func strippedTraits(ts []Trait, drop []string) []Trait {
 	let mut out = []Trait{}
 	for t in ts {
-		if !has(drop, traitId(t)) {
+		if !slices.Contains(drop, traitId(t)) {
 			out = out.Append(t)
 		}
 	}
@@ -147,7 +148,7 @@ func pruned(m Model, keep []string) Model fails Unknown {
 			let ops = opsUnder(m, index, v.Operations, v.Resources)
 			let mut kept = []string{}
 			for op in ops {
-				if has(keep, op) {
+				if slices.Contains(keep, op) {
 					kept = kept.Append(op)
 				}
 			}
@@ -384,13 +385,13 @@ law PruneKeepsClosure(kinds []int, refs []int, keepBits []int, dropDocs bool, dr
 	}
 	for s in p.Shapes {
 		for t in s.Traits {
-			if has(drop, traitId(t)) {
+			if slices.Contains(drop, traitId(t)) {
 				return false
 			}
 		}
 		for mem in membersOf(s.Kind) {
 			for t in mem.Traits {
-				if has(drop, traitId(t)) {
+				if slices.Contains(drop, traitId(t)) {
 					return false
 				}
 			}

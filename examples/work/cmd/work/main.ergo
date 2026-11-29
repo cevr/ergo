@@ -43,7 +43,6 @@ import github.com/cevr/ergo/modules/work/work/workcli
 import io
 import option
 import os
-import slices
 import strconv
 import strings
 import time
@@ -74,22 +73,6 @@ func baseOf(files fs.Files, cwd string, data string) string {
 		}
 		dir = home
 	}
-}
-
-// jsonFirst is args with a --json written after the command moved before
-// it, where the command line reads it (workcli.Run takes [--json] COMMAND
-// ARGS...), so `work list --json` is `work --json list`. An argument
-// after "--" is an operand and stays.
-func jsonFirst(args []string) []string {
-	for i, a in args {
-		if a == "--" {
-			return args
-		}
-		if i > 0 && (a == "--json" || a == "-json") {
-			return slices.Concat([]string{a}, slices.Concat(args[0:i], args[i+1:]))
-		}
-	}
-	args
 }
 
 // clockOf is the clock: the host's, or a clock fixed at the Unix second
@@ -160,5 +143,5 @@ func main() fails os.Exit needs os.Ambient | io.Console {
 		Clock:    try clockOf(process.Getenv("WORK_NOW")),
 	}
 	let tool = work.NewTool(base, home, data, p, cwd).WithVersion(stamp)
-	try api.ExitAs("work", with context { work.Api: tool } { workcli.Run(jsonFirst(process.Args()), workcli.Defaults()) })
+	try api.ExitAs("work", with context { work.Api: tool } { workcli.Run(api.JSONFirst(process.Args()), workcli.Defaults()) })
 }

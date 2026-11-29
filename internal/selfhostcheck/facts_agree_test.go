@@ -139,6 +139,37 @@ func entryRef(c *check.Context, e *check.ContextEntry, depth int) string {
 	return "?"
 }
 
+// factChunks splits targets, in order, into chunks of at most max that
+// end where an example (its first two path elements) ends; an example
+// with more folders than max is a chunk of its own.
+func factChunks(targets []string, max int) [][]string {
+	example := func(d string) string {
+		parts := strings.SplitN(d, "/", 3)
+		if len(parts) < 2 {
+			return d
+		}
+		return parts[0] + "/" + parts[1]
+	}
+	var out [][]string
+	var cur []string
+	for i := 0; i < len(targets); {
+		j := i
+		for j < len(targets) && example(targets[j]) == example(targets[i]) {
+			j++
+		}
+		if len(cur) > 0 && len(cur)+j-i > max {
+			out = append(out, cur)
+			cur = nil
+		}
+		cur = append(cur, targets[i:j]...)
+		i = j
+	}
+	if len(cur) > 0 {
+		out = append(out, cur)
+	}
+	return out
+}
+
 func compactStrings(xs []string) []string {
 	var out []string
 	for i, x := range xs {
@@ -383,7 +414,12 @@ func TestCompilerFactsAgree(t *testing.T) {
 	for _, c := range cases[folders:] {
 		seedTargets = append(seedTargets, c.target)
 	}
-	read(runDump(t, ctx, bin, args(repoRoot(), repoTargets)...))
+	// The folders go in chunks of whole examples, so one checkdump holds
+	// one chunk's program, not the corpus's (its peak stays under the
+	// scope's memory as the corpus grows).
+	for _, chunk := range factChunks(repoTargets, 48) {
+		read(runDump(t, ctx, bin, args(repoRoot(), chunk)...))
+	}
 	if len(seedTargets) > 0 {
 		read(runDump(t, ctx, bin, args(tmp, seedTargets)...))
 	}

@@ -48,6 +48,7 @@ let ignoreDigestMutant = 2
 let nonAtomicLabelMutant = 3
 let freshIdOnReplayMutant = 4
 
+// ergo-lint-disable-next-line duplicate-func -- the ordinal of an enum this model declares for itself; each model is a closed spec with its own type, and the copies only share the type's variant names
 func pi(p Payload) int {
 	match p {
 	case P0:

@@ -93,7 +93,7 @@ func typed(o stdjson.Object, kind string, path string) Schema fails BadSchema {
 // only fails for a member of o not in allowed.
 func only(o stdjson.Object, path string, allowed []string) fails BadSchema {
 	for m in o.Members {
-		if !has(allowed, m.Key) {
+		if !slices.Contains(allowed, m.Key) {
 			return BadSchema{Path: Member(path, m.Key), Reason: "not a keyword of this type"}
 		}
 	}

@@ -166,8 +166,8 @@ func list(f Fake, r http.Request) http.Response {
 	case url.Malformed:
 		return failure(r.Method, 400, "InvalidURI")
 	}
-	let prefix = orElse(http.Query(r.Query, "prefix"), "")
-	let from = strconv.Atoi(orElse(http.Query(r.Query, "pageToken"), "0")) catch {
+	let prefix = option.GetOr(http.Query(r.Query, "prefix"), "")
+	let from = strconv.Atoi(option.GetOr(http.Query(r.Query, "pageToken"), "0")) catch {
 	case _:
 		return failure(r.Method, 400, "InvalidArgument")
 	}
@@ -185,15 +185,6 @@ func list(f Fake, r http.Request) http.Response {
 	let next = if end < sorted.Len() { json.Present{Value: "\(end)"} } else { json.Absent }
 	let body = json.Encode(json.Codec[page]{MaxBytes: 0, MaxDepth: 0}, page{Kind: "storage#objects", Items: items, NextPageToken: next})
 	http.Response{Status: 200, Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}}, Body: body}
-}
-
-func orElse(o option.Option[string], d string) string {
-	match o {
-	case option.Some{v}:
-		v
-	case option.None:
-		d
-	}
 }
 
 func failure(method string, status int, code string) http.Response {

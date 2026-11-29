@@ -19,15 +19,6 @@ import strings
 import time
 import url
 
-func textOr(o option.Option[string], fallback string) string {
-	match o {
-	case option.Some{x}:
-		x
-	case option.None:
-		fallback
-	}
-}
-
 func ListObjectsV2(m Memory, r s3.ListObjectsV2Request) s3.ListObjectsV2Output fails s3.NoSuchBucket | aws.Failed | aws.Malformed | http.RequestFailed {
 	let encode = match r.EncodingType {
 	case option.Some{s3.EncodingTypeUrl}:
@@ -47,8 +38,8 @@ func ListObjectsV2(m Memory, r s3.ListObjectsV2Request) s3.ListObjectsV2Output f
 	if max < 0 {
 		return aws.Failed{Status: 400, Code: "InvalidArgument", Message: "max-keys is negative"}
 	}
-	let prefix = textOr(r.Prefix, "")
-	let delimiter = textOr(r.Delimiter, "")
+	let prefix = option.GetOr(r.Prefix, "")
+	let delimiter = option.GetOr(r.Delimiter, "")
 	let after = match r.ContinuationToken {
 	case option.Some{t}:
 		url.QueryUnescape(t) catch {
@@ -56,7 +47,7 @@ func ListObjectsV2(m Memory, r s3.ListObjectsV2Request) s3.ListObjectsV2Output f
 			return aws.Failed{Status: 400, Code: "InvalidArgument", Message: "The continuation token provided is incorrect"}
 		}
 	case option.None:
-		textOr(r.StartAfter, "")
+		option.GetOr(r.StartAfter, "")
 	}
 	let head = at(r.Bucket, "")
 	let objects = m.objects.Get()
@@ -206,7 +197,7 @@ law UrlEncodedKeysListBack(names []string) {
 			return false
 		}
 		for o in out.Contents {
-			let key = url.QueryUnescape(textOr(o.Key, "")) catch {
+			let key = url.QueryUnescape(option.GetOr(o.Key, "")) catch {
 			case url.Malformed:
 				return false
 			}
@@ -254,7 +245,7 @@ law PagesListEveryKeyOnce(keys []int, size int) {
 			return false
 		}
 		for o in out.Contents {
-			got = got.Append(textOr(o.Key, ""))
+			got = got.Append(option.GetOr(o.Key, ""))
 		}
 		if out.IsTruncated != (option.Some[bool]{true}) {
 			return got == slices.Sorted(slices.Values(want))

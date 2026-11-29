@@ -519,11 +519,11 @@ func CheckVersionFence(_ livePersistence, futureBump int) bool needs go.Foreign 
 		}
 	} catch {
 	case _:
-		closeIgnoring(raw)
+		sqlite.CloseQuietly(raw)
 		cleanupVerifyDB(dir, name)
 		return false
 	}
-	closeIgnoring(raw)
+	sqlite.CloseQuietly(raw)
 	cleanupVerifyDB(dir, name)
 	refused && keptVer == futureVer
 }

@@ -21,6 +21,37 @@ extern go ergo.local/prototype/runtime/v1.OutOfRange type OutOfRange { Text stri
 // Itoa is n in decimal.
 func Itoa(n int) string { strconv.Itoa(n) }
 
+// FormatScaled is n counted in units of 10^-places, in decimal with
+// exactly places digits after the point: FormatScaled(105, 2) is "1.05",
+// FormatScaled(-5, 2) is "-0.05", the exact form of a fixed-point amount
+// such as cents. A places of zero or less is Itoa(n).
+func FormatScaled(n int, places int) string {
+	if places <= 0 {
+		return Itoa(n)
+	}
+	let text = Itoa(n)
+	let neg = n < 0
+	let mut digits = if neg { text[1:] } else { text }
+	for digits.Len() <= places {
+		digits = "0" + digits
+	}
+	let cut = digits.Len() - places
+	(if neg { "-" } else { "" }) + digits[0:cut] + "." + digits[cut:]
+}
+
+// FormatScaledReadsBack: the text has places digits after its one point,
+// at least one before it, and without the point is n's digits.
+law FormatScaledReadsBack(n int, p int) {
+	let places = 1 + ((p%6)+6)%6
+	let s = FormatScaled(n, places)
+	let i = strings.Index(s, ".")
+	let whole = Atoi(s[0:i] + s[i+1:]) catch {
+	case Malformed, OutOfRange:
+		return false
+	}
+	i >= 1 && s.Len()-i-1 == places && whole == n && FormatScaled(n, 0) == Itoa(n)
+}
+
 // FormatInt is n in base, 2 to 36, with the digits 0-9 and then a-z, and
 // a "-" for a negative n: Go's strconv.FormatInt. A base outside 2..36 is
 // a defect, as Go's panics.

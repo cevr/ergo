@@ -1,5 +1,6 @@
 // The output: the blocks and their inlines as a tree of HTML nodes.
 
+import math
 import mdhtml/html
 import strings
 
@@ -24,7 +25,7 @@ type Keywords { Lang string, Words []string } implements Highlighter
 // and the spans of a go block of words and keywords keep its text (the
 // drawn Keywords of Highlighter.KeepsTheText is rarely of go).
 law KeywordsMarkEachKeyword(pick int, words []string) {
-	let k = GoKeywords[index(pick, GoKeywords.Len())]
+	let k = GoKeywords[math.FloorMod(pick, GoKeywords.Len())]
 	let h = Keywords{Lang: "go", Words: GoKeywords}
 	let code = strings.Join(words, " "+k+" ")
 	html.RenderAll(h.Highlight("go", k)) == "<span class=\"kw\">"+k+"</span>" && html.RenderAll(h.Highlight("sh", k)) == k && TextOfAll(h.Highlight("go", code)) == code
@@ -109,7 +110,7 @@ law BlankLineSeparates(picks []int) {
 	let mut parts = []string{}
 	let mut want = strings.NewBuilder()
 	for p in picks {
-		let b = pool[index(p, pool.Len())]
+		let b = pool[math.FloorMod(p, pool.Len())]
 		parts = parts.Append(b)
 		want.WriteString(md(b))
 	}

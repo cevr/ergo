@@ -21,6 +21,7 @@
 //     function, a type, a test or the module's own; each catch block.
 
 import ergo.dev/tn1
+import math
 import option
 import slices
 import strings
@@ -76,7 +77,7 @@ func directive(text string) bool {
 	if strings.HasPrefix(text, "#!") {
 		return true
 	}
-	let body = strings.TrimLeft(strings.Slice(text, lo(2, text.Len()), text.Len()), "*\n\r\t ")
+	let body = strings.TrimLeft(strings.Slice(text, math.Min(2, text.Len()), text.Len()), "*\n\r\t ")
 	for d in directives {
 		if strings.HasPrefix(body, d) {
 			return true
@@ -252,7 +253,7 @@ func linesOf(src string, s Scanned) []tn1.Line {
 		let t = toks[ti]
 		let first = lineFrom(starts, at, t.From)
 		at = first
-		let last = lineFrom(starts, first, lo(t.To, src.Len())-if t.To > t.From { 1 } else { 0 })
+		let last = lineFrom(starts, first, math.Min(t.To, src.Len())-if t.To > t.From { 1 } else { 0 })
 		for l in first..last+1 {
 			if !deep[l] {
 				deep[l] = true
@@ -380,7 +381,7 @@ func spansOf(src string, starts []int, toks []Token) []Span {
 		}
 		let first = lineFrom(starts, at, t.From)
 		at = first
-		let last = lineFrom(starts, first, lo(t.To, src.Len())-if t.To > t.From { 1 } else { 0 })
+		let last = lineFrom(starts, first, math.Min(t.To, src.Len())-if t.To > t.From { 1 } else { 0 })
 		for l in first..last+1 {
 			let from = starts[l]
 			let to = if l+1 < starts.Len() { starts[l+1] - 1 } else { src.Len() }

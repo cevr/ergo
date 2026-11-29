@@ -81,7 +81,7 @@ func FindPrefix(m MemoryIndex, hexPrefix string) []Entry {
 		return []Entry{}
 	}
 	for c in pb {
-		if lowerHexNibble(c) < 0 {
+		if oid.HexDigit(c) < 0 {
 			return []Entry{}
 		}
 	}

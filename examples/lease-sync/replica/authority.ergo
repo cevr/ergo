@@ -1,4 +1,4 @@
-import lease-sync/domain
+import github.com/cevr/ergo/modules/domain
 import time
 
 // Authority is the replica's one seam with the authority of a source: the

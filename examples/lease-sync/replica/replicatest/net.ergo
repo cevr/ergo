@@ -11,11 +11,10 @@
 // (models/replica): the invariants are checked on the implementation after
 // every op, and the progress law drains the network after any faults.
 
-import lease-sync/domain
+import github.com/cevr/ergo/modules/domain
 import lease-sync/lease
 import lease-sync/replica
 import lease-sync/replica/server
-import machines
 import slices
 import time
 
@@ -42,17 +41,8 @@ type Net { Auth Authority, A Peer, B Peer }
 
 let at = time.Unix(0, 0)
 
-func step(st Client, sig Sig) Client {
-	match replica.Step(source, st, sig) {
-	case machines.Stay[Client] as s:
-		s.Next
-	case _:
-		st
-	}
-}
-
 func peer(id string) Peer {
-	let st = step(replica.Fresh[lease.Pool, lease.Cmd, lease.Refusal](lease.Empty(2)), replica.Hello{ID: replica.ClientID(id), By: "user-\(id)", At: at})
+	let st = replica.Advance(source, replica.Fresh[lease.Pool, lease.Cmd, lease.Refusal](lease.Empty(2)), replica.Hello{ID: replica.ClientID(id), By: "user-\(id)", At: at})
 	Peer{State: st, Sent: []domain.Envelope[lease.Cmd]{}, Frames: []Frame{}, Up: true, Issued: []domain.Envelope[lease.Cmd]{}}
 }
 
@@ -85,7 +75,7 @@ func Apply(n Net, op int) Net {
 	let name = "n\(x % 3)"
 	if k <= 1 {
 		let cmd = if k == 0 { lease.Take{Name: name} } else { lease.Give{Name: name} }
-		let st = step(p.State, replica.Submit[lease.Cmd]{Cmd: cmd})
+		let st = replica.Advance(source, p.State, replica.Submit[lease.Cmd]{Cmd: cmd})
 		if st.Pending.Len() == p.State.Pending.Len() {
 			return n
 		}
@@ -134,19 +124,19 @@ func Apply(n Net, op int) Net {
 			return n
 		}
 		let i = if k == 10 { 0 } else { x % p.Frames.Len() }
-		let st = step(p.State, replica.Pulled[lease.Pool, lease.Event, lease.Refusal]{Frame: p.Frames[i], At: at})
+		let st = replica.Advance(source, p.State, replica.Pulled[lease.Pool, lease.Event, lease.Refusal]{Frame: p.Frames[i], At: at})
 		let frames = if x%5 == 0 { p.Frames } else { slices.Delete(p.Frames, i, i+1) }
 		return set(n, who, Peer{..p, State: st, Frames: frames})
 	}
 	if k == 12 {
-		return set(n, who, Peer{..p, State: step(p.State, replica.DropCache)})
+		return set(n, who, Peer{..p, State: replica.Advance(source, p.State, replica.DropCache)})
 	}
 	if k == 13 {
 		let conn = if p.Up { replica.Offline{Attempt: 1} } else { replica.Live }
-		return set(n, who, Peer{..p, Up: !p.Up, State: step(p.State, replica.Link{Conn: conn, At: at})})
+		return set(n, who, Peer{..p, Up: !p.Up, State: replica.Advance(source, p.State, replica.Link{Conn: conn, At: at})})
 	}
 	if k == 14 && p.State.Refused.Len() > 0 {
-		return set(n, who, Peer{..p, State: step(p.State, replica.Dismiss{ID: p.State.Refused[0].Envelope.ID})})
+		return set(n, who, Peer{..p, State: replica.Advance(source, p.State, replica.Dismiss{ID: p.State.Refused[0].Envelope.ID})})
 	}
 	n
 }
@@ -163,12 +153,12 @@ func Drain(n Net, rounds int) Net {
 		}
 		for who in []bool{false, true} {
 			let p = get(out, who)
-			let mut st = if p.Up { p.State } else { step(p.State, replica.Link{Conn: replica.Live, At: at}) }
+			let mut st = if p.Up { p.State } else { replica.Advance(source, p.State, replica.Link{Conn: replica.Live, At: at}) }
 			for m in st.Pending {
 				deliver(out.Auth, m)
 			}
 			let id = replica.Peek(st).ID
-			st = step(st, replica.Pulled[lease.Pool, lease.Event, lease.Refusal]{Frame: server.Pull(out.Auth, id, replica.Peek(st).Cursor), At: at})
+			st = replica.Advance(source, st, replica.Pulled[lease.Pool, lease.Event, lease.Refusal]{Frame: server.Pull(out.Auth, id, replica.Peek(st).Cursor), At: at})
 			out = set(out, who, Peer{..p, State: st, Up: true, Sent: []domain.Envelope[lease.Cmd]{}, Frames: []Frame{}})
 		}
 	}
@@ -374,6 +364,6 @@ law OldFrameIsIgnored(ops []int, from int, tail bool) {
 	let old = server.Pull(n.Auth, replica.ClientID("a"), (from%(cursor+1)+cursor+1)%(cursor+1))
 	n = Drain(n, 4)
 	let st = n.A.State
-	let late = step(st, replica.Pulled[lease.Pool, lease.Event, lease.Refusal]{Frame: old, At: at})
+	let late = replica.Advance(source, st, replica.Pulled[lease.Pool, lease.Event, lease.Refusal]{Frame: old, At: at})
 	Quiet(n) && late == st
 }
