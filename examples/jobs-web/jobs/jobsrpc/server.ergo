@@ -55,7 +55,7 @@ func handle[R](tag string, payload string, answer func(r Request) jobsapi.Outcom
 			"null"
 		case jobsapi.StatusReply as reply:
 			let v = reply.Value
-			exactOptionJobsJob(v) catch {
+			exactOptionOptionJobsJob(v) catch {
 			case rpc.Unrepresentable as u:
 				return rpc.Refuse[string](u)
 			}
@@ -142,7 +142,7 @@ func Fits(r Request, o jobsapi.Outcome) bool {
 			}
 		case jobsapi.CancelReply:
 		case jobsapi.StatusReply as reply:
-			exactOptionJobsJob(reply.Value) catch {
+			exactOptionOptionJobsJob(reply.Value) catch {
 			case rpc.Unrepresentable:
 				return false
 			}

@@ -266,7 +266,7 @@ func (g *emitter) schema(t check.Type) string {
 			// follow-up; the table's record is not its wire form.
 			return g.fail(t, "a Map with a provider has no projection yet (S109; types.md, Maps 7)")
 		}
-		if u.Obj.Pkg != nil && u.Obj.Pkg.Path == stdlib.PreludePath && u.Obj.Name == "Option" && len(u.TArgs) == 1 {
+		if u.Obj.Pkg != nil && (u.Obj.Pkg.Path == "option" || u.Obj.Pkg.Path == stdlib.PreludePath) && u.Obj.Name == "Option" && len(u.TArgs) == 1 {
 			return "$Schema.Option(" + g.schema(u.TArgs[0]) + ")"
 		}
 		g.declare(u)
