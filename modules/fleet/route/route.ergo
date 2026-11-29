@@ -1,0 +1,306 @@
+// Package route is the fleet's ingress (models/fleet, RouteDesign; wf10
+// FLEET-ROUTE): any node serves any cell. A node's ingress takes a
+// client's request for a cell and routes it:
+//   - Local: the node serves the cell (Serves), so it applies the request
+//     itself;
+//   - Claimed: no live node owns the cell and this node's lease is live,
+//     so it claims and restores the cell (owner.Serve) and applies it;
+//   - Via: the record names a live owner, so the ingress forwards the
+//     request there (Forward) and caches the route until the owner's lease
+//     deadline, where it rechecks the lease: a renewal extends the route,
+//     a lapse drops it;
+//   - NoOwner: none of these, so the client is refused.
+//
+// The rules the model proves, as the code keeps them:
+//   - A request already sent is never sent again (celld's rule). Request
+//     is a resource and Forward consumes it, so a second send of the same
+//     request does not check (R20, testdata/replay). Only an answer that
+//     proves the request was not applied gives it back: NotOwner (the
+//     node did not hold the cell, so it put nothing) or NotSent (nothing
+//     accepted the connection). A forward with no answer by the owner's
+//     lease deadline, rechecked, ends Unknown: the client decides. The
+//     steps on an answer and at a deadline are OnAnswer and OnDeadline,
+//     which Forward and the seeded walk (explore.ergo) both take, so the
+//     laws judge the steps the wire runs.
+//   - The owner deduplicates an idempotent request by its id against the
+//     cell's applied-ids set. The set is the ids of the writes in the
+//     cell's chain: each segment carries its write's id, put in the same
+//     object as the write's pages, so an id is in the set exactly when its
+//     write is durable, and it moves with the cell, in the base its next
+//     owner restores. The Router holds the set of each cell it serves: the
+//     restored base's ids, then each id it acknowledges. It is bounded:
+//     a base keeps the newest owner.KeptIds ids (owner.Restore), and an
+//     epoch adds one id a segment, as its segments grow. A client that
+//     tries an idempotent request again must do it within KeptIds writes
+//     of the cell.
+//   - A node that holds a cell past its own lease deadline rereads the
+//     record before it applies (Admit): another node may have claimed it.
+//     A write fenced by the reread after its put may still be in the next
+//     owner's base (models/fleet, Restore), so its client gets Unknown,
+//     never a second route.
+
+import github.com/cevr/ergo/modules/fleet/bucket
+import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/objstore/memory
+import github.com/cevr/ergo/modules/objstore/objstore
+import option
+import time
+
+// Request is a client's request: its id, its cell, its body, and whether
+// it is idempotent. It is a resource: Forward consumes it, so an ingress
+// that sent it cannot send it again. Only Receive makes one.
+type Request { id string, cell owner.Cell, body string, idem bool } implements Closer
+
+func Close(_ Request) {}
+
+// Receive is the request a client sent: the one place a Request is made.
+func Receive(id string, cell owner.Cell, body string, idem bool) Request {
+	Request{id: id, cell: cell, body: body, idem: idem}
+}
+
+// Id is r's id.
+func Id(r Request) string { r.id }
+
+// CellOf is r's cell.
+func CellOf(r Request) owner.Cell { r.cell }
+
+// Body is r's body.
+func Body(r Request) string { r.body }
+
+// Idempotent is whether r may be tried again with its id.
+func Idempotent(r Request) bool { r.idem }
+
+// Outcome is what a client gets: its request applied (by the node named,
+// at the epoch, or found already applied by its id), refused (no owner
+// within MaxForwards forwards), a cell the fleet does not have, or
+// unknown (its owner died, or was deposed, after the send).
+type Outcome = Applied{By owner.Name, Epoch int, Deduped bool} | Refused{Forwards int} | UnknownCell{Cell string} | Unknown{Owner owner.Name}
+
+// MaxForwards is the forwards one request may take before it is
+// refused: a bound in events, never in time.
+let MaxForwards = 2
+
+// Cached is a route: the owner, its incarnation, and the moment its lease
+// stops being live to other nodes (its deadline plus the skew), in Unix
+// milliseconds.
+type Cached { Owner owner.Name, Inc int, Until int64 }
+
+// Router is a node's ingress state: the fleet's cells, the routes it
+// cached, and the applied-ids set of each cell it serves.
+type Router { Cells []owner.Cell, Routes Map[owner.Cell, Cached], Ids Map[owner.Cell, Map[string, bool]] }
+
+// NewRouter is the ingress of a fleet of cells.
+func NewRouter(cells []owner.Cell) Router {
+	Router{Cells: cells, Routes: Map[owner.Cell, Cached]{}, Ids: Map[owner.Cell, Map[string, bool]]{}}
+}
+
+// Known is the cell of the fleet named name, or UnknownCell.
+func Known(rt Router, name string) owner.Cell fails UnknownCell {
+	for c in rt.Cells {
+		if string(c) == name {
+			return c
+		}
+	}
+	UnknownCell{Cell: name}
+}
+
+// Way is where a request for a cell goes: Local, Claimed (with the base
+// the claim restored, for the node to install first), Via the owner, or
+// NoOwner.
+type Way = Local{} | Claimed{Base owner.State} | Via{To owner.Name, Inc int, Until int64} | NoOwner{}
+
+func nowMs() int64 needs time.Clock { time.Clock.Now().Milliseconds() }
+
+func skewMs(c owner.Config) int64 { int64(c.Skew) / 1000000 }
+
+// liveUntil is the moment node's lease of incarnation inc stops being
+// live, when it is live now.
+func liveUntil(node owner.Name, inc int, c owner.Config, now int64) option.Option[int64] fails objstore.Unavailable needs owner.Ownership {
+	match try owner.Ownership.Lease(node) {
+	case owner.NoLease:
+		option.None
+	case owner.Leased as l:
+		let until = l.Lease.Until + skewMs(c)
+		if l.Lease.Inc == inc && now < until { option.Some[int64]{until} } else { option.None }
+	}
+}
+
+// Lapsed rechecks the route v at its owner's lease deadline: before the
+// deadline it is not lapsed; after it, the lease is reread, and a renewal
+// gives v with the new deadline, a lapse true.
+func Lapsed(v Via, c owner.Config) (Via, bool) fails objstore.Unavailable needs owner.Ownership | time.Clock {
+	let now = nowMs()
+	if now < v.Until {
+		return (v, false)
+	}
+	match try liveUntil(v.To, v.Inc, c, now) {
+	case option.Some{u}:
+		(Via{..v, Until: u}, false)
+	case option.None:
+		(v, true)
+	}
+}
+
+func viaOf(c Cached) Via { Via{To: c.Owner, Inc: c.Inc, Until: c.Until} }
+
+// Forget is rt without its route of cell.
+func Forget(rt Router, cell owner.Cell) Router { Router{..rt, Routes: rt.Routes.Delete(cell)} }
+
+// Sweep drops rt's route of cell when its owner's lease has lapsed, and
+// keeps a renewed route with its new deadline.
+func Sweep(rt Router, cell owner.Cell, c owner.Config) Router fails objstore.Unavailable needs owner.Ownership | time.Clock {
+	match rt.Routes.Get(cell) {
+	case option.None:
+		rt
+	case option.Some{r}:
+		let (v, lapsed) = try Lapsed(viaOf(r), c)
+		if lapsed {
+			return Forget(rt, cell)
+		}
+		Router{..rt, Routes: rt.Routes.Put(cell, Cached{Owner: v.To, Inc: v.Inc, Until: v.Until})}
+	}
+}
+
+// Route is the way of a request for cell at the ingress of h: Local when h
+// serves it; Via a cached route while its owner's lease is live; Via the
+// record's owner when its lease is live (cached); Claimed when h claims
+// and restores it; NoOwner otherwise.
+func Route(rt Router, h owner.Holder, cell owner.Cell) (Router, owner.Holder, Way) fails objstore.Unavailable needs owner.Ownership | time.Clock {
+	if owner.Serves(h, cell) {
+		return (rt, h, Local)
+	}
+	let swept = try Sweep(rt, cell, h.Config)
+	match swept.Routes.Get(cell) {
+	case option.Some{r}:
+		return (swept, h, viaOf(r))
+	case option.None:
+	}
+	match try owner.Ownership.Record(cell) {
+	case owner.Present as p:
+		if p.Record.Owner != h.Name {
+			match try liveUntil(p.Record.Owner, p.Record.Inc, h.Config, nowMs()) {
+			case option.Some{u}:
+				let r = Cached{Owner: p.Record.Owner, Inc: p.Record.Inc, Until: u}
+				return (Router{..swept, Routes: swept.Routes.Put(cell, r)}, h, viaOf(r))
+			case option.None:
+			}
+		}
+	case owner.Absent:
+	}
+	let (h2, ok) = try owner.Serve(h, cell)
+	if !ok {
+		return (swept, h2, NoOwner)
+	}
+	match h2.Cells.Get(cell) {
+	case option.Some{x}:
+		(Restored(swept, cell, x.Base), h2, Claimed{Base: x.Base})
+	case option.None:
+		(swept, h2, NoOwner)
+	}
+}
+
+// Restored is rt serving cell from base: its applied-ids set is the
+// base's ids, the ids of every write of the cell's chain.
+func Restored(rt Router, cell owner.Cell, base owner.State) Router {
+	let mut ids = Map[string, bool]{}
+	for id in base.Ids {
+		ids = ids.Put(id, true)
+	}
+	Router{..rt, Ids: rt.Ids.Put(cell, ids)}
+}
+
+func seen(rt Router, cell owner.Cell, id string) bool {
+	match rt.Ids.Get(cell) {
+	case option.None:
+		false
+	case option.Some{ids}:
+		ids.Get(id) != option.None
+	}
+}
+
+func remember(rt Router, cell owner.Cell, id string) Router {
+	let ids = match rt.Ids.Get(cell) {
+	case option.None:
+		Map[string, bool]{}
+	case option.Some{s}:
+		s
+	}
+	Router{..rt, Ids: rt.Ids.Put(cell, ids.Put(id, true))}
+}
+
+// Admission is what Admit decides at a cell's owner: Fresh, apply it;
+// Dup, already applied by its id at the epoch; NotOwner, the node does
+// not hold the cell, so nothing was applied.
+type Admission = Fresh{} | Dup{Epoch int} | NotOwner{}
+
+func epochOf(h owner.Holder, cell owner.Cell) int {
+	match h.Cells.Get(cell) {
+	case option.Some{x}:
+		x.Epoch
+	case option.None:
+		0
+	}
+}
+
+// Admit is the owner's first step on a request with id for cell. A node
+// past its own lease deadline rereads the record first (owner.Read),
+// since another node may have claimed the cell; one that does not serve
+// cell after that answers NotOwner. An idempotent request whose id is in
+// the cell's applied-ids set is Dup.
+func Admit(rt Router, h owner.Holder, cell owner.Cell, id string, idem bool) (owner.Holder, Admission) fails objstore.Unavailable needs owner.Ownership | time.Clock {
+	let h2 = if owner.Serves(h, cell) && nowMs() >= h.Lease.Lease.Until { try owner.Read(h, cell) } else { h }
+	if !owner.Serves(h2, cell) {
+		return (h2, NotOwner)
+	}
+	if idem && seen(rt, cell, id) {
+		return (h2, Dup{Epoch: epochOf(h2, cell)})
+	}
+	(h2, Fresh)
+}
+
+// Served is how a write Settle made ended: Done under its proof, at its
+// epoch; or Fenced by the reread, which may still leave it in the next
+// owner's base, so its client gets Unknown.
+type Served = Done{Epoch int} | Fenced{}
+
+// Settle commits the admitted request's write w on cell by the
+// protocol (owner.Commit): put, reread, and the answer under the proof.
+// An acknowledged id joins the cell's applied-ids set.
+func Settle(rt Router, h owner.Holder, cell owner.Cell, w owner.Write) (Router, owner.Holder, Served) fails owner.NotServing | objstore.Unavailable needs owner.Ownership {
+	let (h2, o) = try owner.Commit(h, cell, w, func() int { owner.Durable.Covered().Epoch })
+	match o {
+	case owner.Answered[int] as a:
+		(remember(rt, cell, w.Id), h2, Done{Epoch: a.Reply})
+	case owner.Fenced:
+		(Router{..rt, Ids: rt.Ids.Delete(cell)}, h2, Fenced)
+	}
+}
+
+// The laws are models/fleet's RouteDesign's, run on Route, Lapsed,
+// Sweep, Admit and Settle over the memory store, each on the schedule its
+// seed draws (Explore).
+
+// AppliedAtMostOnce: the request's id is in the chain of the record's
+// epoch at most once, after every step of the schedule, an owner's death
+// between the forward and the reply, a pause past the lease and an
+// idempotent retry included.
+law AppliedAtMostOnce(seed int) { try onMemory(seed, appliedAtMostOnce, sent) == objstore.Held }
+
+// AnsweredOrRefused: after the schedule, the fair steps answer the
+// request: applied, refused or unknown (the bounded form of the model's
+// leadsto).
+law AnsweredOrRefused(seed int) { try onMemory(seed, anyView, hasOutcome) == objstore.Held }
+
+func onMemory(seed int, p func(v view) bool, end func(w rwalk) bool) objstore.Verdict fails objstore.Unavailable {
+	with context { owner.Ownership: bucket.New(memory.New()) } {
+		try Explore(seed, p, end)
+	}
+}
+
+func appliedAtMostOnce(v view) bool { v.Count <= 1 }
+
+func anyView(_ view) bool { true }
+
+func sent(_ rwalk) bool { true }
+
+func hasOutcome(w rwalk) bool { w.At < 0 }
