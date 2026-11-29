@@ -1,0 +1,165 @@
+// duptests reports the tests and laws that repeat each other
+// (compiler/duptests) in every package under the named folders, a
+// package being a folder's .ergo files (testdata and hidden folders
+// skipped), and the kill sets of each package's ledger
+// (testdata/killsets.json beside testdata/mutants.json, when there):
+//
+//	duptests DIR...                       the findings, then per folder
+//	                                      "# DIR structural S subsumed U behavioural B"
+//	duptests -ratchet FILE DIR...         the same; exit 1 when a count is
+//	                                      above FILE's
+//	duptests -ratchet FILE -write DIR...  the same, then FILE holds the
+//	                                      counts; refused when one rose (a
+//	                                      missing FILE is started)
+//
+// A structural group counts under the folder of its first member. The
+// findings are warnings: nothing is deleted.
+
+import compiler/check/bind
+import compiler/driver
+import compiler/duptests
+import compiler/semhash
+import compiler/syntax
+import filepath
+import fs
+import io
+import option
+import os
+import strings
+
+func run(args []string) fails os.Exit needs fs.Files | fs.Writes | io.Stdout {
+	let mut ratchet = ""
+	let mut write = false
+	let mut roots = []string{}
+	let mut i = 0
+	for i < args.Len() {
+		let a = args[i]
+		if a == "-ratchet" && i+1 < args.Len() {
+			ratchet = args[i+1]
+			i = i + 1
+		} else if a == "-write" {
+			write = true
+		} else {
+			roots = roots.Append(a)
+		}
+		i = i + 1
+	}
+	if roots.Len() == 0 || write && ratchet == "" {
+		return os.Exit{Code: 2, Message: "usage: duptests [-ratchet FILE [-write]] DIR..."}
+	}
+	let mut pkgs = []duptests.Pkg{}
+	let mut rootOf = Map[string, string]{}
+	let mut found = []duptests.Finding{}
+	let mut foundRoot = []string{}
+	for r in roots {
+		for d in driver.Folders(r) {
+			let paths = driver.SourcesOf(d)
+			if paths.Len() > 0 {
+				let mut files = []bind.File{}
+				for path in paths {
+					let src = fs.Files.ReadFile(path) catch {
+					case fs.NotFound, fs.Denied, fs.Failed:
+						""
+					}
+					files = files.Append(bind.File{Name: path, Parsed: syntax.Parse(src)})
+				}
+				let p = duptests.Pkg{Paths: paths, Laws: semhash.Laws(files)}
+				pkgs = pkgs.Append(p)
+				for path in paths {
+					rootOf[path] = r
+				}
+				for f in duptests.Subsumed(p) {
+					found = found.Append(f)
+					foundRoot = foundRoot.Append(r)
+				}
+			}
+			let ks = filepath.Join([]string{d, "testdata", "killsets.json"})
+			let text = fs.Files.ReadFile(ks) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				continue
+			}
+			let fs2 = duptests.Behavioural(filepath.Join([]string{d, "testdata", "mutants.json"}), text) catch {
+			case duptests.BadKillSets as e:
+				return os.Exit{Code: 2, Message: ks + ": " + e.Reason}
+			}
+			for f in fs2 {
+				found = found.Append(f)
+				foundRoot = foundRoot.Append(r)
+			}
+		}
+	}
+	for g in duptests.Structural(pkgs) {
+		found = found.Append(g)
+		foundRoot = foundRoot.Append(rootOfSite(g, rootOf))
+	}
+	let mut now = []duptests.Count{}
+	for r in roots {
+		let mut mine = []duptests.Finding{}
+		for k, f in found {
+			if foundRoot[k] == r {
+				mine = mine.Append(f)
+				for line in duptests.Lines(f) {
+					io.Stdout.Println(line)
+				}
+			}
+		}
+		let cs = duptests.CountsOf(r, mine)
+		now = now.Concat(cs)
+		let mut parts = []string{}
+		for c in cs {
+			parts = parts.Append("\(c.Tier) \(c.N)")
+		}
+		io.Stdout.Println("# \(r) " + strings.Join(parts, " "))
+	}
+	if ratchet == "" {
+		return
+	}
+	let text = fs.Files.ReadFile(ratchet) catch {
+	case fs.NotFound:
+		if !write {
+			return os.Exit{Code: 2, Message: "no ratchet at " + ratchet + ": start one with -write"}
+		}
+		fs.Writes.WriteFile(ratchet, duptests.RatchetText([]duptests.Count{}, now)) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return os.Exit{Code: 2, Message: "cannot write " + ratchet}
+		}
+		return
+	case fs.Denied, fs.Failed:
+		return os.Exit{Code: 2, Message: "cannot read " + ratchet}
+	}
+	let old = duptests.ParseRatchet(text) catch {
+	case duptests.BadRatchet as e:
+		return os.Exit{Code: 2, Message: "\(ratchet):\(e.Line): \(e.Reason)"}
+	}
+	let rises = duptests.Rises(old, now)
+	if rises.Len() > 0 {
+		return os.Exit{Code: 1, Message: "duplicate tests and laws rose above " + ratchet + " (a count may only fall): " + strings.Join(rises, "; ")}
+	}
+	if write {
+		fs.Writes.WriteFile(ratchet, duptests.RatchetText(old, now)) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return os.Exit{Code: 2, Message: "cannot write " + ratchet}
+		}
+	}
+}
+
+// rootOfSite is the root folder of a structural group's first member.
+func rootOfSite(g duptests.Finding, rootOf Map[string, string]) string {
+	match g {
+	case duptests.Rows as r:
+		match rootOf.Get(r.Members[0].Path) {
+		case option.Some{Value: root}:
+			root
+		case option.None:
+			""
+		}
+	case _:
+		""
+	}
+}
+
+func main() fails os.Exit needs os.Ambient {
+	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost(), io.Stdout: io.NewHost() } {
+		try run(os.Process.Args())
+	}
+}

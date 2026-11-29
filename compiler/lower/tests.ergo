@@ -65,6 +65,7 @@ func testFunction(st0 fnb, b mut ir.Builder, f expr.Fn, td syntax.TestDecl, plan
 	let fp = pos(st2, syntax.TokPos(p, td.Test))
 	let end = pos(st2, syntax.TokPos(p, rbrace))
 	try ir.Begin(b, planned.Symbol, fp, end)
+	try addFormals(st2, b, f, ops[0:n], fp)
 	let roots = try controlEmit(st2, b, prepared, end)
 	let rows = if roots.Len() == 0 { uint32(0) } else { ir.List(b, roots) }
 	try ir.End(b, rows)

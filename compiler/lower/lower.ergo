@@ -773,6 +773,7 @@ func function(st0 fnb, b mut ir.Builder, f expr.Fn, path string) bool fails Unpo
 		let stOp = fnb{..stF, fileIx: ir.FileOf(b, path)}
 		let fp = pos(stOp, syntax.TokPos(p, d.Func))
 		try ir.Begin(b, gname, fp, pos(stOp, syntax.TokPos(p, rbrace)))
+		try addFormals(stOp, b, f, ops[0:n], fp)
 		try frameBody(stOp, binds, b, fp, op.Value)
 		return true
 	case option.None:
@@ -792,6 +793,7 @@ func function(st0 fnb, b mut ir.Builder, f expr.Fn, path string) bool fails Unpo
 	let fp = pos(st2, syntax.TokPos(p, d.Func))
 	let end = pos(st2, syntax.TokPos(p, rbrace))
 	try ir.Begin(b, gname, fp, end)
+	try addFormals(st2, b, f, ops[0:n], fp)
 	let roots = try controlEmit(st2, b, prepared, end)
 	let rows = if roots.Len() == 0 { uint32(0) } else { ir.List(b, roots) }
 	try ir.End(b, rows)

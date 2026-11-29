@@ -1,0 +1,404 @@
+// Package resize scales a raster.Image by a separable filter, as
+// golang.org/x/image/draw's scalers do: Nearest picks one source pixel,
+// Bilinear weights by the tent kernel and CatmullRom by the cubic of B=0,
+// C=0.5, each kernel widened by the scale when it shrinks, so every source
+// pixel counts. Colour is weighted premultiplied by alpha, so a
+// transparent pixel's colour never bleeds into its neighbours.
+
+import github.com/cevr/ergo/modules/image/raster
+import math
+
+// Nearest picks, for each output pixel, the source pixel its centre falls
+// in.
+type Nearest {}
+
+// Bilinear is the tent kernel of support 1.
+type Bilinear {}
+
+// CatmullRom is the Catmull-Rom cubic of support 2: sharper than Bilinear,
+// at the price of a slight ring at hard edges, clamped to the sample range.
+type CatmullRom {}
+
+// Filter is how Scale weighs source pixels.
+type Filter = Nearest | Bilinear | CatmullRom
+
+// Options are Scale's choices: the filter, and the bounds the output's
+// size is checked against before it is allocated.
+type Options { Filter Filter, Limits raster.Limits }
+
+// DefaultOptions are CatmullRom under raster.DefaultLimits.
+func DefaultOptions() Options { Options{Filter: CatmullRom, Limits: raster.DefaultLimits()} }
+
+// BadSize is the failure of an output side that is negative, or of an
+// output with pixels from a source rectangle with none.
+type BadSize { Width int, Height int }
+
+// Resizer scales the rectangle of an image to a size.
+type Resizer {
+	Scale(img raster.Image, from raster.Rect, width int, height int, opt Options) raster.Image fails raster.BadBuffer | raster.OutOfBounds | BadSize | raster.TooLarge,
+
+	// SameSizeIsIdentity: scaling an image to its own size, by any
+	// filter, gives it back byte for byte.
+	law SameSizeIsIdentity(w int, h int, k int, fill []byte, f int) {
+		let img = drawn(w, h, k, fill)
+		let out = Scale(img, whole(img), img.Width, img.Height, optionsOf(f)) catch {
+		case raster.BadBuffer, raster.OutOfBounds, BadSize, raster.TooLarge:
+			return false
+		}
+		raster.Same(out, img)
+	},
+
+	// ReadsOnlyTheRectangle: scaling a rectangle of an image is scaling
+	// the crop of that rectangle, so no filter reads a pixel outside it.
+	law ReadsOnlyTheRectangle(w int, h int, k int, fill []byte, rx int, ry int, rw int, rh int, dw int, dh int, f int) {
+		let img = drawn(w, h, k, fill)
+		let r = raster.Rect{X: small(rx, img.Width), Y: small(ry, img.Height), Width: 0, Height: 0}
+		let rect = raster.Rect{..r, Width: small(rw, img.Width-r.X) + 1, Height: small(rh, img.Height-r.Y) + 1}
+		let width = small(dw, 13) + 1
+		let height = small(dh, 11) + 1
+		sometimes rect.Width < img.Width
+		let part = Scale(img, rect, width, height, optionsOf(f)) catch {
+		case raster.BadBuffer, raster.OutOfBounds, BadSize, raster.TooLarge:
+			return false
+		}
+		let crop = raster.CropRect(img, rect) catch {
+		case raster.OutOfBounds:
+			return false
+		}
+		let whole = Scale(crop, whole(crop), width, height, optionsOf(f)) catch {
+		case raster.BadBuffer, raster.OutOfBounds, BadSize, raster.TooLarge:
+			return false
+		}
+		part.Width == width && part.Height == height && raster.Same(part, whole)
+	},
+
+	// ConstantStaysConstant: an image of one colour, with an alpha that is
+	// not zero, scales to that colour at every size and by every filter:
+	// the weights sum to one.
+	law ConstantStaysConstant(w int, h int, k int, px []byte, dw int, dh int, f int) {
+		let img = flat(w, h, k, px)
+		let width = small(dw, 17)
+		let height = small(dh, 15)
+		let out = Scale(img, whole(img), width, height, optionsOf(f)) catch {
+		case raster.BadBuffer, raster.OutOfBounds, BadSize, raster.TooLarge:
+			return false
+		}
+		let want = raster.Image{..out, Pix: img.Pix[0:raster.PixelBytes(img.Layout, img.Depth)].Repeat(width * height)}
+		out.Width == width && out.Height == height && (width == 0 || height == 0 || raster.Same(out, want))
+	},
+
+	// RefusesBadRequests: a rectangle outside the image fails
+	// OutOfBounds, a negative side BadSize, an output over the limits
+	// TooLarge, and a buffer of the wrong length BadBuffer.
+	law RefusesBadRequests(w int, h int, k int, fill []byte, side int) {
+		let img = drawn(w, h, k, fill)
+		let outside = raster.Rect{X: 1, Y: 0, Width: img.Width, Height: img.Height}
+		let tight = raster.Limits{..raster.DefaultLimits(), MaxPixels: 4}
+		let broken = raster.Image{..img, Pix: img.Pix[0 : img.Pix.Len()-1]}
+		let neg = -1 - small(side, 5)
+		let o = optionsOf(side)
+		let mut hits = 0
+		let _ = Scale(img, outside, 2, 2, o) catch {
+		case raster.OutOfBounds:
+			hits = hits + 1
+			img
+		case raster.BadBuffer, BadSize, raster.TooLarge:
+			img
+		}
+		let _ = Scale(img, whole(img), neg, 2, o) catch {
+		case BadSize:
+			hits = hits + 1
+			img
+		case raster.BadBuffer, raster.OutOfBounds, raster.TooLarge:
+			img
+		}
+		let _ = Scale(img, whole(img), 3, 2, Options{..o, Limits: tight}) catch {
+		case raster.TooLarge:
+			hits = hits + 1
+			img
+		case raster.BadBuffer, raster.OutOfBounds, BadSize:
+			img
+		}
+		let _ = Scale(broken, whole(img), 2, 2, o) catch {
+		case raster.BadBuffer:
+			hits = hits + 1
+			img
+		case raster.OutOfBounds, BadSize, raster.TooLarge:
+			img
+		}
+		hits == 4
+	},
+}
+
+// Kernels is the provider of Resizer over flat buffers.
+type Kernels {} implements Resizer
+
+// NewKernels is the Kernels provider.
+func NewKernels() Kernels { Kernels }
+
+// Scale implements Resizer.Scale on Kernels.
+func Scale(_ Kernels, img raster.Image, from raster.Rect, width int, height int, opt Options) raster.Image fails raster.BadBuffer | raster.OutOfBounds | BadSize | raster.TooLarge {
+	try Region(img, from, width, height, opt)
+}
+
+// Resize is img scaled to width by height by f, under
+// raster.DefaultLimits.
+func Resize(img raster.Image, width int, height int, f Filter) raster.Image fails raster.BadBuffer | BadSize | raster.TooLarge {
+	let out = Region(img, whole(img), width, height, Options{Filter: f, Limits: raster.DefaultLimits()}) catch {
+	case raster.BadBuffer as e:
+		return e
+	case raster.OutOfBounds:
+		return raster.BadBuffer{Width: img.Width, Height: img.Height, Want: 0, Got: img.Pix.Len()}
+	case BadSize as e:
+		return e
+	case raster.TooLarge as e:
+		return e
+	}
+	out
+}
+
+// Region is the rectangle from of img scaled to width by height, as
+// opt says. The output's size is checked against opt.Limits before it is
+// allocated; a rectangle scaled to its own size is copied.
+func Region(img raster.Image, from raster.Rect, width int, height int, opt Options) raster.Image fails raster.BadBuffer | raster.OutOfBounds | BadSize | raster.TooLarge {
+	let src = try raster.Make(img.Width, img.Height, img.Layout, img.Depth, img.Pix)
+	if from.X < 0 || from.Y < 0 || from.Width < 0 || from.Height < 0 || from.X+from.Width > src.Width || from.Y+from.Height > src.Height {
+		return raster.OutOfBounds{Rect: from, Width: src.Width, Height: src.Height}
+	}
+	if width < 0 || height < 0 || (width > 0 && height > 0 && (from.Width == 0 || from.Height == 0)) {
+		return BadSize{Width: width, Height: height}
+	}
+	try raster.Admit(opt.Limits, width, height, src.Layout, src.Depth)
+	if width == from.Width && height == from.Height {
+		return raster.CropRect(src, from) catch {
+		case raster.OutOfBounds as e:
+			return e
+		}
+	}
+	if width == 0 || height == 0 {
+		return raster.Image{Width: width, Height: height, Layout: src.Layout, Depth: src.Depth, Pix: []byte{}}
+	}
+	match opt.Filter {
+	case Nearest:
+		nearest(src, from, width, height)
+	case Bilinear:
+		convolved(src, from, width, height, 1)
+	case CatmullRom:
+		convolved(src, from, width, height, 2)
+	}
+}
+
+func whole(img raster.Image) raster.Rect { raster.Rect{X: 0, Y: 0, Width: img.Width, Height: img.Height} }
+
+func nearest(src raster.Image, from raster.Rect, width int, height int) raster.Image {
+	let bpp = raster.PixelBytes(src.Layout, src.Depth)
+	let stride = src.Width * bpp
+	let mut cols = MakeSlice[int](width)
+	for x in 0..width {
+		cols = cols.Append(((2*x+1)*from.Width/(2*width) + from.X) * bpp)
+	}
+	let mut out = MakeSlice[byte](width * height * bpp)
+	for y in 0..height {
+		let row = ((2*y+1)*from.Height/(2*height) + from.Y) * stride
+		for x in 0..width {
+			let at = row + cols[x]
+			out = out.AppendBytes(src.Pix[at : at+bpp])
+		}
+	}
+	raster.Image{Width: width, Height: height, Layout: src.Layout, Depth: src.Depth, Pix: out}
+}
+
+type axis {
+	first  []int,
+	last   []int,
+	coord  []int,
+	weight []float64,
+	inv    []float64,
+}
+
+func kernelAt(support int, t float64) float64 {
+	if support == 1 {
+		return 1.0 - t
+	}
+	if t < 1.0 {
+		return ((1.5*t)-2.5)*t*t + 1.0
+	}
+	((((-0.5*t)+2.5)*t)-4.0)*t + 2.0
+}
+
+func distrib(support int, dw int, sw int) axis {
+	let scale = float64(sw) / float64(dw)
+	let reach = float64(support)
+	let half = if scale > 1.0 { reach * scale } else { reach }
+	let argScale = if scale > 1.0 { 1.0 / scale } else { 1.0 }
+	let mut first = MakeSlice[int](dw)
+	let mut last = MakeSlice[int](dw)
+	let mut inv = MakeSlice[float64](dw)
+	let mut coord = []int{}
+	let mut weight = []float64{}
+	for x in 0..dw {
+		let center = (float64(x)+0.5)*scale - 0.5
+		let lo = int(math.Floor(center - half))
+		let i = if lo < 0 { 0 } else { lo }
+		let hi = int(math.Ceil(center + half))
+		let j = if hi > sw { sw } else { hi }
+		first = first.Append(coord.Len())
+		let mut total = 0.0
+		for c in i..j {
+			let d = (center - float64(c)) * argScale
+			let t = if d < 0.0 { -d } else { d }
+			if t < reach {
+				let wt = kernelAt(support, t)
+				if wt != 0.0 {
+					total = total + wt
+					coord = coord.Append(c)
+					weight = weight.Append(wt)
+				}
+			}
+		}
+		last = last.Append(coord.Len())
+		inv = inv.Append(1.0 / total)
+	}
+	axis{first: first, last: last, coord: coord, weight: weight, inv: inv}
+}
+
+func sampleOf(pix []byte, at int, wide bool) float64 {
+	if wide {
+		return float64((int(pix[at]) << 8) | int(pix[at+1]))
+	}
+	float64(pix[at])
+}
+
+func rounded(v float64, top float64) int {
+	if v <= 0.0 {
+		return 0
+	}
+	if v >= top {
+		return int(top)
+	}
+	int(v + 0.5)
+}
+
+func convolved(src raster.Image, from raster.Rect, width int, height int, support int) raster.Image {
+	let ch = raster.Channels(src.Layout)
+	let alpha = raster.HasAlpha(src.Layout)
+	let wide = raster.SampleBytes(src.Depth) == 2
+	let sb = raster.SampleBytes(src.Depth)
+	let top = if wide { 65535.0 } else { 255.0 }
+	let bpp = ch * sb
+	let stride = src.Width * bpp
+	let hx = distrib(support, width, from.Width)
+	let vy = distrib(support, height, from.Height)
+	let mut tmp = MakeSlice[float64](width * from.Height * ch)
+	let mut px = []float64{0.0}.Repeat(ch)
+	for y in 0..from.Height {
+		let row = (from.Y+y)*stride + from.X*bpp
+		for x in 0..width {
+			for c in 0..ch {
+				px[c] = 0.0
+			}
+			for k in hx.first[x]..hx.last[x] {
+				let at = row + hx.coord[k]*bpp
+				let wt = hx.weight[k]
+				let a = if alpha { sampleOf(src.Pix, at+(ch-1)*sb, wide) } else { top }
+				for c in 0..ch {
+					let s = sampleOf(src.Pix, at+c*sb, wide)
+					let p = if alpha && c < ch-1 { s * a / top } else { s }
+					px[c] = px[c] + p*wt
+				}
+			}
+			for c in 0..ch {
+				tmp = tmp.Append(px[c] * hx.inv[x])
+			}
+		}
+	}
+	let mut out = MakeSlice[byte](width * height * bpp)
+	for y in 0..height {
+		for x in 0..width {
+			for c in 0..ch {
+				px[c] = 0.0
+			}
+			for k in vy.first[y]..vy.last[y] {
+				let at = (vy.coord[k]*width + x) * ch
+				let wt = vy.weight[k]
+				for c in 0..ch {
+					px[c] = px[c] + tmp[at+c]*wt
+				}
+			}
+			let a = if alpha { px[ch-1] * vy.inv[y] } else { top }
+			let ac = if a < 0.0 { 0.0 } else if a > top { top } else { a }
+			for c in 0..ch {
+				let v = if alpha && c == ch-1 {
+					rounded(ac, top)
+				} else if alpha {
+					let p = px[c] * vy.inv[y]
+					let clamped = if p > a { a } else { p }
+					if ac <= 0.0 { 0 } else { rounded(clamped*top/ac, top) }
+				} else {
+					rounded(px[c]*vy.inv[y], top)
+				}
+				if wide {
+					out = out.Append(byte(v >> 8))
+				}
+				out = out.Append(byte(v))
+			}
+		}
+	}
+	raster.Image{Width: width, Height: height, Layout: src.Layout, Depth: src.Depth, Pix: out}
+}
+
+func small(v int, n int) int { if n <= 0 { 0 } else { ((v % n) + n) % n } }
+
+func optionsOf(k int) Options {
+	let f = match small(k, 3) {
+	case 0:
+		Nearest
+	case 1:
+		Bilinear
+	case _:
+		CatmullRom
+	}
+	Options{Filter: f, Limits: raster.DefaultLimits()}
+}
+
+func layoutOf(k int) raster.Layout {
+	match small(k, 4) {
+	case 0:
+		raster.Gray
+	case 1:
+		raster.GrayAlpha
+	case 2:
+		raster.RGB
+	case _:
+		raster.RGBA
+	}
+}
+
+func drawn(w int, h int, k int, fill []byte) raster.Image {
+	let l = layoutOf(k)
+	let d = if small(k/4, 2) == 0 { raster.Bits8 } else { raster.Bits16 }
+	let width = small(w, 9) + 1
+	let height = small(h, 7) + 1
+	let n = raster.Size(width, height, l, d)
+	let mut pix = MakeSlice[byte](n)
+	for i in 0..n {
+		pix = pix.Append(if fill.Len() == 0 { byte(i * 37) } else { fill[i%fill.Len()] ^ byte(i*7) })
+	}
+	raster.Image{Width: width, Height: height, Layout: l, Depth: d, Pix: pix}
+}
+
+func flat(w int, h int, k int, px []byte) raster.Image {
+	let l = layoutOf(k)
+	let d = if small(k/4, 2) == 0 { raster.Bits8 } else { raster.Bits16 }
+	let width = small(w, 9) + 1
+	let height = small(h, 7) + 1
+	let bpp = raster.PixelBytes(l, d)
+	let mut one = MakeSlice[byte](bpp)
+	for i in 0..bpp {
+		one = one.Append(if px.Len() == 0 { byte(i*53 + 9) } else { px[i%px.Len()] })
+	}
+	if raster.HasAlpha(l) {
+		one[bpp-1] = one[bpp-1] | 1
+	}
+	raster.Image{Width: width, Height: height, Layout: l, Depth: d, Pix: one.Repeat(width * height)}
+}

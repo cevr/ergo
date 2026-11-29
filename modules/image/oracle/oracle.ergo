@@ -1,0 +1,264 @@
+// Package oracle holds modules/image to a second implementation, Go's
+// image/png and golang.org/x/image/draw, while Go is the backend: the
+// laws of Reference run natively against GoImage, its Go-backed provider,
+// on seeded images of every layout and depth.
+
+import go github.com/cevr/ergo/modules/image/goimage
+import github.com/cevr/ergo/modules/image/png
+import github.com/cevr/ergo/modules/image/raster
+import github.com/cevr/ergo/modules/image/resize
+import crc32
+
+// Refused is the failure of input the reference does not read.
+type Refused { Reason string }
+
+// Reference is a second decoder, encoder and scaler. Decode gives straight
+// RGBA with 16-bit samples, 8 bytes a pixel; Scale gives them
+// premultiplied; filter 0 is Nearest, 1 Bilinear and 2 CatmullRom.
+type Reference {
+	Decode(data []byte) []byte fails Refused,
+	Encode(img raster.Image) []byte fails Refused,
+	Scale(img raster.Image, from raster.Rect, width int, height int, filter int) []byte fails Refused,
+
+	// DecodeAgrees: the reference reads a file png.Write made, of every
+	// layout, depth, filter and level, to the image it was made from.
+	law DecodeAgrees(w int, h int, k int, fill []byte, fk int) {
+		let img = drawn(w, h, k, fill)
+		let data = png.Write(img, encodeOptions(fk)) catch {
+		case raster.BadBuffer:
+			return false
+		}
+		let theirs = Decode(data) catch {
+		case Refused:
+			return false
+		}
+		same16(theirs, straight(img))
+	},
+
+	// ReadsWhatTheReferenceWrites: png.Read reads a file the reference
+	// wrote to the image it was made from.
+	law ReadsWhatTheReferenceWrites(w int, h int, k int, fill []byte) {
+		let img = drawn(w, h, k, fill)
+		let data = Encode(img) catch {
+		case Refused:
+			return false
+		}
+		let ours = png.Read(data, raster.DefaultLimits()) catch {
+		case png.NotPNG, png.BadHeader, png.BadChunk, png.BadCRC, png.MissingChunk, png.BadPalette, png.BadFilter, png.BadData, png.Short, raster.TooLarge:
+			return false
+		}
+		straight(ours) == straight(img)
+	},
+
+	// AcceptsOnlyWhatTheReferenceAccepts: a file with one byte of a
+	// chunk changed and the chunk's CRC made right again, so the change
+	// reaches the header, the zlib stream or the rows, decodes by
+	// png.Read only when the reference decodes it, to the same pixels.
+	law AcceptsOnlyWhatTheReferenceAccepts(w int, h int, k int, fill []byte, at int, by int) {
+		let img = drawn(w, h, k, fill)
+		let data = png.Write(img, png.DefaultOptions()) catch {
+		case raster.BadBuffer:
+			return false
+		}
+		let changed = rechecked(data, small(at, data.Len()-20)+8, byte(small(by, 255)+1))
+		let ours = png.Read(changed, raster.DefaultLimits()) catch {
+		case png.NotPNG, png.BadHeader, png.BadChunk, png.BadCRC, png.MissingChunk, png.BadPalette, png.BadFilter, png.BadData, png.Short, raster.TooLarge:
+			return true
+		}
+		let theirs = Decode(changed) catch {
+		case Refused:
+			return false
+		}
+		same16(theirs, straight(ours))
+	},
+
+	// ScaleAgrees: resize.Region gives the reference's pixels, compared
+	// premultiplied: Nearest exactly, Bilinear and CatmullRom within two
+	// levels of an 8-bit sample or six units of a 16-bit one.
+	law ScaleAgrees(w int, h int, k int, fill []byte, rx int, ry int, rw int, rh int, dw int, dh int, f int) {
+		let img = drawn(w, h, k, fill)
+		let x = small(rx, img.Width)
+		let y = small(ry, img.Height)
+		let rect = raster.Rect{X: x, Y: y, Width: small(rw, img.Width-x) + 1, Height: small(rh, img.Height-y) + 1}
+		let width = small(dw, 23) + 1
+		let height = small(dh, 19) + 1
+		let fi = small(f, 3)
+		let ours = resize.Region(img, rect, width, height, resize.Options{Filter: filterOf(fi), Limits: raster.DefaultLimits()}) catch {
+		case raster.BadBuffer, raster.OutOfBounds, resize.BadSize, raster.TooLarge:
+			return false
+		}
+		let theirs = Scale(img, rect, width, height, fi) catch {
+		case Refused:
+			return false
+		}
+		let tol = if fi == 0 { 0 } else if raster.SampleBytes(img.Depth) == 1 { 514 } else { 6 }
+		sometimes width < rect.Width
+		sometimes width > rect.Width
+		near16(theirs, premultiplied(ours), tol)
+	},
+}
+
+// GoImage is the provider of Reference by Go's image/png and
+// golang.org/x/image/draw.
+type GoImage {} implements Reference
+
+// NewGoImage is the GoImage provider.
+func NewGoImage() GoImage needs go.Foreign { GoImage }
+
+// Decode implements Reference.Decode on GoImage.
+func Decode(_ GoImage, data []byte) []byte fails Refused needs go.Foreign {
+	let r = goimage.DecodePNG(data) catch {
+	case go.Error:
+		return Refused{Reason: "image/png refused the file"}
+	}
+	r.Pix
+}
+
+// Encode implements Reference.Encode on GoImage.
+func Encode(_ GoImage, img raster.Image) []byte fails Refused needs go.Foreign {
+	goimage.EncodePNG(img.Width, img.Height, raster.Channels(img.Layout), raster.SampleBytes(img.Depth), img.Pix) catch {
+	case go.Error:
+		return Refused{Reason: "image/png refused the buffer"}
+	}
+}
+
+// Scale implements Reference.Scale on GoImage.
+func Scale(_ GoImage, img raster.Image, from raster.Rect, width int, height int, filter int) []byte fails Refused needs go.Foreign {
+	let r = goimage.Scale(img.Width, img.Height, raster.Channels(img.Layout), raster.SampleBytes(img.Depth), img.Pix, from.X, from.Y, from.X+from.Width, from.Y+from.Height, width, height, filter) catch {
+	case go.Error:
+		return Refused{Reason: "x/image/draw refused the request"}
+	}
+	r.Pix
+}
+
+func small(v int, n int) int { if n <= 0 { 0 } else { ((v % n) + n) % n } }
+
+func filterOf(k int) resize.Filter {
+	match k {
+	case 0:
+		resize.Nearest
+	case 1:
+		resize.Bilinear
+	case _:
+		resize.CatmullRom
+	}
+}
+
+func encodeOptions(k int) png.Options {
+	let filters = []png.Filter{png.NoFilter, png.Sub, png.Up, png.Average, png.Paeth, png.Adaptive}
+	png.Options{Filter: filters[small(k, 6)], Level: small(k/6, 10)}
+}
+
+func layoutOf(k int) raster.Layout {
+	match small(k, 4) {
+	case 0:
+		raster.Gray
+	case 1:
+		raster.GrayAlpha
+	case 2:
+		raster.RGB
+	case _:
+		raster.RGBA
+	}
+}
+
+func drawn(w int, h int, k int, fill []byte) raster.Image {
+	let l = layoutOf(k)
+	let d = if small(k/4, 2) == 0 { raster.Bits8 } else { raster.Bits16 }
+	let width = small(w, 13) + 1
+	let height = small(h, 11) + 1
+	let n = raster.Size(width, height, l, d)
+	let mut pix = MakeSlice[byte](n)
+	for i in 0..n {
+		pix = pix.Append(if fill.Len() == 0 { byte(i * 37) } else { fill[i%fill.Len()] ^ byte(i*7) })
+	}
+	raster.Image{Width: width, Height: height, Layout: l, Depth: d, Pix: pix}
+}
+
+func sample16(pix []byte, at int, wide bool) int {
+	if wide {
+		return (int(pix[at]) << 8) | int(pix[at+1])
+	}
+	int(pix[at]) * 257
+}
+
+func rgba16(img raster.Image, p int) (int, int, int, int) {
+	let ch = raster.Channels(img.Layout)
+	let sb = raster.SampleBytes(img.Depth)
+	let wide = sb == 2
+	let at = p * ch * sb
+	match img.Layout {
+	case raster.Gray:
+		let v = sample16(img.Pix, at, wide)
+		(v, v, v, 65535)
+	case raster.GrayAlpha:
+		let v = sample16(img.Pix, at, wide)
+		(v, v, v, sample16(img.Pix, at+sb, wide))
+	case raster.RGB:
+		(sample16(img.Pix, at, wide), sample16(img.Pix, at+sb, wide), sample16(img.Pix, at+2*sb, wide), 65535)
+	case raster.RGBA:
+		(sample16(img.Pix, at, wide), sample16(img.Pix, at+sb, wide), sample16(img.Pix, at+2*sb, wide), sample16(img.Pix, at+3*sb, wide))
+	}
+}
+
+func straight(img raster.Image) []int {
+	let mut out = MakeSlice[int](img.Width * img.Height * 4)
+	for p in 0..img.Width*img.Height {
+		let (r, g, b, a) = rgba16(img, p)
+		out = out.Append(r)
+		out = out.Append(g)
+		out = out.Append(b)
+		out = out.Append(a)
+	}
+	out
+}
+
+func premultiplied(img raster.Image) []int {
+	let mut out = MakeSlice[int](img.Width * img.Height * 4)
+	for p in 0..img.Width*img.Height {
+		let (r, g, b, a) = rgba16(img, p)
+		out = out.Append(r * a / 65535)
+		out = out.Append(g * a / 65535)
+		out = out.Append(b * a / 65535)
+		out = out.Append(a)
+	}
+	out
+}
+
+func same16(theirs []byte, ours []int) bool { near16(theirs, ours, 0) }
+
+func near16(theirs []byte, ours []int, tol int) bool {
+	if theirs.Len() != 2*ours.Len() {
+		return false
+	}
+	for i in 0..ours.Len() {
+		let t = (int(theirs[2*i]) << 8) | int(theirs[2*i+1])
+		let d = t - ours[i]
+		if d > tol || d < -tol {
+			return false
+		}
+	}
+	true
+}
+
+func be32(d []byte, i int) int { (int(d[i]) << 24) | (int(d[i+1]) << 16) | (int(d[i+2]) << 8) | int(d[i+3]) }
+
+func rechecked(data []byte, at int, by byte) []byte {
+	let mut out = data.Clone()
+	out[at] = out[at] ^ by
+	let mut c = 8
+	let mut done = false
+	for !done && c+12 <= data.Len() {
+		let n = be32(data, c)
+		let end = c + 12 + n
+		if at >= c+8 && at < c+8+n && end <= data.Len() {
+			let sum = int(crc32.UpdateBytes(0, out[c+4:c+8+n]))
+			for j in 0..4 {
+				out[c+8+n+j] = byte(sum >> (24 - 8*j))
+			}
+			done = true
+		}
+		c = end
+	}
+	out
+}
