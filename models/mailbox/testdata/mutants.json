@@ -70,6 +70,36 @@
       "to": "\tif true {\n\t\tif w.WPc == 0 {\n",
       "rule": "A monitor registers and looks for the death in one step under the actor's lock; in two steps the end and the monitor both report it.",
       "killers": ["models/mailbox:law:Design.MonitorOnce"]
+    },
+    {
+      "name": "admission-fast-path-ignores-queue",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "models/mailbox/admission.ergo",
+      "decl": "admSend",
+      "from": "\t\tif barging || len(w.Queue) == 0 {\n",
+      "to": "\t\tif true {\n",
+      "rule": "A sender takes a free slot by itself only while nobody waits; one that swaps the count past a queued sender is served before it.",
+      "killers": ["models/mailbox:law:Admission.FirstComeFirstServed"]
+    },
+    {
+      "name": "admission-lock-path-ignores-queue",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "models/mailbox/admission.ergo",
+      "decl": "admSend",
+      "from": "\t\tif len(w.Queue) == 0 && w.Count < AdmCap {\n",
+      "to": "\t\tif w.Count < AdmCap {\n",
+      "rule": "Under the lock a sender takes a free slot only when the queue is empty; else it joins the queue's tail.",
+      "killers": ["models/mailbox:law:Admission.FirstComeFirstServed"]
+    },
+    {
+      "name": "admission-recheck-without-grant",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "models/mailbox/admission.ergo",
+      "decl": "admRun",
+      "from": "\t\tif len(w.Queue) > 0 && w.Count < AdmCap {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A runner that lowered the count looks again for a sender that queued in between and hands it the slot; without the look that sender is never woken.",
+      "killers": ["models/mailbox:law:Admission.AllAdmitted"]
     }
   ]
 }

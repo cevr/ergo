@@ -291,10 +291,40 @@
       "origin": "wf10 NB-5A (not-run-crunch)",
       "file": "compiler/nativeabi/actor.ergo",
       "decl": "ActorCalls",
-      "from": "Signature: \"uint32_t(ErgoActor *a, void **value)\", Parks: true}",
-      "to": "Signature: \"uint32_t(ErgoActor *a, void **value)\", Parks: false}",
+      "from": "\"ergo_actor_wait\", Signature: \"uint32_t(ErgoActor *a, void **value)\", Parks: true}",
+      "to": "\"ergo_actor_wait\", Signature: \"uint32_t(ErgoActor *a, void **value)\", Parks: false}",
       "rule": "ExitOf waits for the actor's end: the lowering must treat ergo_actor_wait as a call that parks (it keeps no TLS address across it).",
       "killers": ["compiler/nativeabi:law:ActorCallsAreNamedOnce"]
+    },
+    {
+      "name": "nativeabi-actor-ask-does-not-park",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/actor.ergo",
+      "decl": "ActorCalls",
+      "from": "Signature: \"uint32_t(ErgoActor *a, void *msg, void **answer)\", Parks: true}",
+      "to": "Signature: \"uint32_t(ErgoActor *a, void *msg, void **answer)\", Parks: false}",
+      "rule": "An Ask waits for its step's answer: the lowering must treat ergo_actor_ask as a call that parks.",
+      "killers": ["compiler/nativeabi:law:ActorCallsAreNamedOnce"]
+    },
+    {
+      "name": "nativeabi-actor-timer-over-budget",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/actor.ergo",
+      "decl": "ActorTimerBytes",
+      "from": "uint32(160)",
+      "to": "uint32(400)",
+      "rule": "An idle actor with an armed After, a Work and supervision stays inside the 512-byte budget: record, extension and timer record.",
+      "killers": ["compiler/nativeabi:law:ActorLayoutHolds"]
+    },
+    {
+      "name": "nativeabi-actor-ask-failed-is-stopped",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/actor.ergo",
+      "decl": "ActorSendFailed",
+      "from": "uint32(3)",
+      "to": "uint32(1)",
+      "rule": "An Ask's failed step and an end before its step are two outcomes; one word for both loses the asker's failure.",
+      "killers": ["compiler/nativeabi:law:ActorWordsAreDistinct"]
     }
   ]
 }
