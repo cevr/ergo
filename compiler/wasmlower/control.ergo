@@ -1,5 +1,5 @@
 import compiler/nativeobj
-import compiler/nativelower
+import compiler/nativeplan
 import compiler/objfmt/wasm
 import option
 
@@ -47,7 +47,7 @@ func crosses(o1 int, c1 int, o2 int, c2 int) bool {
 	(o1 < o2 && o2 < c1 && c1 < c2) || (o2 < o1 && o1 < c2 && c2 < c1)
 }
 
-func shapeOf(f nativeobj.Func) shape fails nativelower.NotLowered {
+func shapeOf(f nativeobj.Func) shape fails nativeplan.NotLowered {
 	let pos = labelPos(f)
 	let mut ends = Map[int, int]{}
 	let mut starts = Map[int, int]{}

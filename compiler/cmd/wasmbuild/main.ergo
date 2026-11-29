@@ -12,8 +12,8 @@
 // Exit status: 0 written, 1 a read or write failed or the route refused
 // the program (the refusal names the construct), 2 usage.
 
-import compiler/nativelower
 import compiler/objfmt/wasm
+import compiler/nativeplan
 import compiler/wasmlower
 import fs
 import os
@@ -52,7 +52,7 @@ func main() fails os.Exit needs os.Ambient {
 			return os.Exit{Code: 1, Message: "wasmbuild: cannot read \(file)"}
 		}
 		let bin = wasmlower.BuildWith("main", file, src, wasmlower.Options{Count: false, Steps: 0, Dispatch: dispatch}) catch {
-		case nativelower.NotLowered as n:
+		case nativeplan.NotLowered as n:
 			return os.Exit{Code: 1, Message: "wasmbuild: " + n.Stage + " " + n.Kind + ": " + n.Why}
 		}
 		fs.Writes.WriteFile(out, bin.Text()) catch {

@@ -92,15 +92,6 @@
       "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
     },
     {
-      "name": "wasmlower-field-word-off",
-      "origin": "NB-6B-WASM-LOWER",
-      "file": "compiler/wasmlower/lower.ergo", "decl": "fieldWord",
-      "from": "\tfor i in 0..field {\n",
-      "to": "\tfor i in 0..field/2 {\n",
-      "rule": "A field's first word follows the words of every field before it.",
-      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
-    },
-    {
       "name": "wasmlower-frame-not-popped",
       "origin": "NB-6B-WASM-LOWER",
       "file": "compiler/wasmlower/lower.ergo", "decl": "popFrame",

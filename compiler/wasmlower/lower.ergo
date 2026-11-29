@@ -25,12 +25,13 @@
 // br_table on a program-counter local, so any jump of the op list is
 // structured; a function without labels is emitted straight.
 //
-// A form the subset lacks is nativelower.NotLowered with Stage "wasm",
+// A form the subset lacks is nativeplan.NotLowered with Stage "wasm",
 // naming it: a slot that holds references (slices, pointers, interfaces,
 // closures) waits on nativelower's exported reference-counting plan.
 import compiler/nativeabi
 import compiler/nativelower
 import compiler/nativeobj
+import compiler/nativeplan
 import compiler/objfmt/wasm
 import slices
 
@@ -49,8 +50,8 @@ let pageShift = 16
 
 let kindNames = []string{"int", "ptr", "func", "bool", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "string", "slice", "struct", "iface", "union"}
 
-func refuse(kind string, why string) nativelower.NotLowered {
-	nativelower.NotLowered{Stage: "wasm", Kind: kind, Why: why}
+func refuse(kind string, why string) nativeplan.NotLowered {
+	nativeplan.Refuse("wasm", kind, why)
 }
 
 func kindText(p nativeobj.Package, t int) string {
@@ -58,43 +59,11 @@ func kindText(p nativeobj.Package, t int) string {
 	if k >= 0 && k < kindNames.Len() { kindNames[k] } else { "kind \(k)" }
 }
 
-func words(p nativeobj.Package, t int) int fails nativelower.NotLowered {
-	let k = p.Types[t].Kind
-	if nativelower.IntWidth(k) > 0 {
-		return 1
+func words(p nativeobj.Package, t int) int fails nativeplan.NotLowered {
+	if nativeplan.HoldsRC(p, t) {
+		return refuse("type "+kindText(p, t), "a slot that holds references is lowered with reference counting, in round 4")
 	}
-	if k == nativeobj.KString {
-		return int(nativeabi.StrSize / nativeabi.PtrSize)
-	}
-	if k == nativeobj.KPtr {
-		return 1
-	}
-	if k == nativeobj.KStruct {
-		let mut n = 0
-		for fd in p.Types[t].Fields {
-			n = n + try words(p, fd.Type)
-		}
-		return n
-	}
-	if k == nativeobj.KUnion {
-		let mut most = 0
-		for v in p.Types[t].Fields {
-			let n = try words(p, v.Type)
-			if n > most {
-				most = n
-			}
-		}
-		return 1 + most
-	}
-	refuse("type "+kindText(p, t), "a slot that holds references waits on nativelower's exported reference-counting plan")
-}
-
-func fieldWord(p nativeobj.Package, t int, field int) int fails nativelower.NotLowered {
-	let mut n = 0
-	for i in 0..field {
-		n = n + try words(p, p.Types[t].Fields[i].Type)
-	}
-	n
+	try nativeplan.SlotWords(p, t)
 }
 
 func i64s(n int) []byte {
@@ -105,7 +74,7 @@ func i64s(n int) []byte {
 	out
 }
 
-func typeWords(p nativeobj.Package, ts []int) int fails nativelower.NotLowered {
+func typeWords(p nativeobj.Package, ts []int) int fails nativeplan.NotLowered {
 	let mut n = 0
 	for t in ts {
 		n = n + try words(p, t)
@@ -235,7 +204,7 @@ func storeThrough(c mut fnCtx, ptr int, off int, val int) {
 	}
 }
 
-func recordPtr(c fnCtx, s int, what string) int fails nativelower.NotLowered {
+func recordPtr(c fnCtx, s int, what string) int fails nativeplan.NotLowered {
 	let t = c.f.Slots[s]
 	let e = c.p.Types[t].Elem
 	if c.p.Types[t].Kind != nativeobj.KPtr || c.p.Types[e].Kind != nativeobj.KStruct {
@@ -256,7 +225,7 @@ func op(c mut fnCtx, b byte) { wasm.U8(&c.code.Buf, b) }
 func kindOf(c fnCtx, s int) int { c.p.Types[c.f.Slots[s]].Kind }
 
 func normalize(c mut fnCtx, k int) {
-	let w = nativelower.IntWidth(k)
+	let w = nativeplan.IntWidth(k)
 	if w == 0 || w == 8 {
 		return
 	}
@@ -264,7 +233,7 @@ func normalize(c mut fnCtx, k int) {
 	wasm.I64Const(&c.code, n)
 	op(c, wasm.OpI64Shl)
 	wasm.I64Const(&c.code, n)
-	op(c, if nativelower.IntSigned(k) { wasm.OpI64ShrS } else { wasm.OpI64ShrU })
+	op(c, if nativeplan.IntSigned(k) { wasm.OpI64ShrS } else { wasm.OpI64ShrU })
 }
 
 func die(c mut fnCtx, g mut prog, text string) {
@@ -324,12 +293,12 @@ func emitShift(c mut fnCtx, x nativeobj.Arith, signed bool) {
 
 let aluOps = []byte{wasm.OpI64Add, wasm.OpI64Sub, wasm.OpI64Mul, wasm.OpI64Xor, wasm.OpNop, wasm.OpNop, wasm.OpI64And, wasm.OpI64Or}
 
-func emitArith(c mut fnCtx, g mut prog, x nativeobj.Arith) fails nativelower.NotLowered {
+func emitArith(c mut fnCtx, g mut prog, x nativeobj.Arith) fails nativeplan.NotLowered {
 	let k = kindOf(*c, x.Dst)
-	if nativelower.IntWidth(k) == 0 {
+	if nativeplan.IntWidth(k) == 0 {
 		return refuse("Arith on "+kindText(c.p, c.f.Slots[x.Dst]), "only integer arithmetic is lowered")
 	}
-	let signed = nativelower.IntSigned(k)
+	let signed = nativeplan.IntSigned(k)
 	if x.Kind == nativeobj.ADiv || x.Kind == nativeobj.ARem {
 		emitDivRem(c, g, x, signed)
 	} else if x.Kind == nativeobj.AShl || x.Kind == nativeobj.AShr {
@@ -373,7 +342,7 @@ func callIndex(g prog, target string) int {
 	-1
 }
 
-func emitCall(c mut fnCtx, g prog, x nativeobj.Call) fails nativelower.NotLowered {
+func emitCall(c mut fnCtx, g prog, x nativeobj.Call) fails nativeplan.NotLowered {
 	let fi = callIndex(g, x.Target)
 	if fi < 0 {
 		return refuse("Call foreign", "call of \(x.Target) outside the program's packages")
@@ -433,7 +402,7 @@ func opName(op nativeobj.Op) string {
 	}
 }
 
-func emitOp(c mut fnCtx, g mut prog, o nativeobj.Op) fails nativelower.NotLowered {
+func emitOp(c mut fnCtx, g mut prog, o nativeobj.Op) fails nativeplan.NotLowered {
 	match o {
 	case nativeobj.Const as x:
 		wasm.I64Const(&c.code, int64(x.V))
@@ -453,7 +422,7 @@ func emitOp(c mut fnCtx, g mut prog, o nativeobj.Op) fails nativelower.NotLowere
 	case nativeobj.Convert as x:
 		let dk = kindOf(*c, x.Dst)
 		let sk = kindOf(*c, x.Src)
-		if nativelower.IntWidth(dk) > 0 && nativelower.IntWidth(sk) > 0 {
+		if nativeplan.IntWidth(dk) > 0 && nativeplan.IntWidth(sk) > 0 {
 			get(c, x.Src, 0)
 			normalize(c, dk)
 			set(c, x.Dst, 0)
@@ -479,14 +448,14 @@ func emitOp(c mut fnCtx, g mut prog, o nativeobj.Op) fails nativelower.NotLowere
 	case nativeobj.FieldGet as x:
 		let bt = c.f.Slots[x.Base]
 		if c.p.Types[bt].Kind == nativeobj.KStruct {
-			copyWords(c, x.Dst, 0, x.Base, try fieldWord(c.p, bt, x.Field), c.nw[x.Dst])
+			copyWords(c, x.Dst, 0, x.Base, try nativeplan.FieldWord(c.p, bt, x.Field), c.nw[x.Dst])
 			return
 		}
 		let et = try recordPtr(*c, x.Base, "FieldGet")
-		loadThrough(c, x.Dst, x.Base, try fieldWord(c.p, et, x.Field))
+		loadThrough(c, x.Dst, x.Base, try nativeplan.FieldWord(c.p, et, x.Field))
 	case nativeobj.FieldSet as x:
 		let et = try recordPtr(*c, x.Ptr, "FieldSet")
-		storeThrough(c, x.Ptr, try fieldWord(c.p, et, x.Field), x.Val)
+		storeThrough(c, x.Ptr, try nativeplan.FieldWord(c.p, et, x.Field), x.Val)
 	case nativeobj.AddrOf as x:
 		if c.addr[x.Of] < 0 {
 			return refuse("AddrOf", "slot \(x.Of) is not in the frame")
@@ -524,12 +493,12 @@ func emitOp(c mut fnCtx, g mut prog, o nativeobj.Op) fails nativelower.NotLowere
 		branch(c, x.To)
 	case nativeobj.JumpIf as x:
 		let k = kindOf(*c, x.A)
-		if nativelower.IntWidth(k) == 0 {
+		if nativeplan.IntWidth(k) == 0 {
 			return refuse("JumpIf on "+kindText(c.p, c.f.Slots[x.A]), "only integer and bool comparisons are lowered")
 		}
 		get(c, x.A, 0)
 		get(c, x.B, 0)
-		op(c, condOp(x.Cond, nativelower.IntSigned(k)))
+		op(c, condOp(x.Cond, nativeplan.IntSigned(k)))
 		if c.structured && !(c.count && backEdge(*c, x.To)) {
 			wasm.BrIf(&c.code, depthOf(*c, x.To, backEdge(*c, x.To)))
 			return
@@ -556,7 +525,7 @@ func emitOp(c mut fnCtx, g mut prog, o nativeobj.Op) fails nativelower.NotLowere
 	}
 }
 
-func lowerFunc(m mut wasm.Module, g mut prog, p nativeobj.Package, f nativeobj.Func) fails nativelower.NotLowered {
+func lowerFunc(m mut wasm.Module, g mut prog, p nativeobj.Package, f nativeobj.Func) fails nativeplan.NotLowered {
 	let np = f.Params.Len()
 	let mut base = slices.WithCapacity[uint32](f.Slots.Len())
 	let mut nw = slices.WithCapacity[int](f.Slots.Len())
@@ -696,11 +665,11 @@ func usesDie(pkgs []nativeobj.Package) bool {
 	false
 }
 
-func encoderRefused(what string, e wasm.WasmError) nativelower.NotLowered {
+func encoderRefused(what string, e wasm.WasmError) nativeplan.NotLowered {
 	refuse(what, "the encoder refused it: \(e.Kind) \(e.Detail)")
 }
 
-func startCode(c mut wasm.CodeBuf, g prog, entry uint8, main uint32) fails nativelower.NotLowered {
+func startCode(c mut wasm.CodeBuf, g prog, entry uint8, main uint32) fails nativeplan.NotLowered {
 	if entry == nativelower.EntryMain {
 		wasm.Call(c, main)
 		wasm.I32Const(c, int32(0))
@@ -765,7 +734,7 @@ func dieCode(g prog) wasm.CodeBuf {
 	c
 }
 
-func prepared(p0 nativeobj.Package) nativeobj.Package fails nativelower.NotLowered {
+func prepared(p0 nativeobj.Package) nativeobj.Package fails nativeplan.NotLowered {
 	let p = nativelower.Coalesced(nativelower.Inlined(try nativelower.Dispatched(p0)))
 	try nativelower.Escaped(p)
 	p
@@ -780,7 +749,7 @@ func prepared(p0 nativeobj.Package) nativeobj.Package fails nativelower.NotLower
 // written to fd 1 and the status is 0, a func main's status is 0. A
 // defect writes its compiler/nativeabi report to fd 2 and exits with
 // nativelower.DefectStatus.
-func ProgramWith(pkgs0 []nativeobj.Package, opts Options) Lowered fails nativelower.NotLowered {
+func ProgramWith(pkgs0 []nativeobj.Package, opts Options) Lowered fails nativeplan.NotLowered {
 	if pkgs0.Len() == 0 {
 		return refuse("program", "no package")
 	}
@@ -868,13 +837,13 @@ func ProgramWith(pkgs0 []nativeobj.Package, opts Options) Lowered fails nativelo
 
 // Program lowers pkgs as ProgramWith does with no step count, each
 // function structured where its jumps allow.
-func Program(pkgs []nativeobj.Package) wasm.Module fails nativelower.NotLowered {
+func Program(pkgs []nativeobj.Package) wasm.Module fails nativeplan.NotLowered {
 	(try ProgramWith(pkgs, Options{Count: false, Steps: 0, Dispatch: false})).Module
 }
 
 // EmitWith lowers pkgs as ProgramWith does and encodes the module, the
 // encoder's own validation included.
-func EmitWith(pkgs []nativeobj.Package, opts Options) []byte fails nativelower.NotLowered {
+func EmitWith(pkgs []nativeobj.Package, opts Options) []byte fails nativeplan.NotLowered {
 	let l = try ProgramWith(pkgs, opts)
 	wasm.Emit(l.Module) catch {
 	case wasm.WasmError as e:
@@ -883,23 +852,23 @@ func EmitWith(pkgs []nativeobj.Package, opts Options) []byte fails nativelower.N
 }
 
 // Emit is EmitWith with no step count.
-func Emit(pkgs []nativeobj.Package) []byte fails nativelower.NotLowered {
+func Emit(pkgs []nativeobj.Package) []byte fails nativeplan.NotLowered {
 	try EmitWith(pkgs, Options{Count: false, Steps: 0, Dispatch: false})
 }
 
 // BuildWith checks one import-free Ergo source file as nativelower.Checked
 // does and lowers it as EmitWith does under opts.
-func BuildWith(path string, file string, src string, opts Options) []byte fails nativelower.NotLowered {
+func BuildWith(path string, file string, src string, opts Options) []byte fails nativeplan.NotLowered {
 	try EmitWith([]nativeobj.Package{try nativelower.Checked(path, file, src)}, opts)
 }
 
 // Build is BuildWith with no step count.
-func Build(path string, file string, src string) []byte fails nativelower.NotLowered {
+func Build(path string, file string, src string) []byte fails nativeplan.NotLowered {
 	try BuildWith(path, file, src, Options{Count: false, Steps: 0, Dispatch: false})
 }
 
 // BuildProgram checks a program's packages as nativelower.CheckedPackages
 // does and lowers them as Emit does.
-func BuildProgram(pkgs []nativelower.Source) []byte fails nativelower.NotLowered {
+func BuildProgram(pkgs []nativelower.Source) []byte fails nativeplan.NotLowered {
 	try Emit(try nativelower.CheckedPackages(pkgs))
 }

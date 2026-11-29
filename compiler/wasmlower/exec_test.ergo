@@ -1,6 +1,7 @@
 import compiler/nativelower
 import compiler/nativelower/agree
 import compiler/nativeobj
+import compiler/nativeplan
 import compiler/objfmt/wasm
 import exec
 import fs
@@ -47,7 +48,7 @@ type WasmRun {
 			for i in 0..agree.Cases {
 				let src = agree.Source(kind, agree.Seed(i))
 				let p = nativelower.Checked("prog", "prog.ergo", src) catch {
-				case nativelower.NotLowered:
+				case nativeplan.NotLowered:
 					return false
 				}
 				let res = agree.ResultOf(src)
@@ -61,7 +62,7 @@ type WasmRun {
 					srcs = srcs.Append(nativelower.Source{Path: pkg.Path, Files: []string{"prog.ergo"}, Texts: []string{pkg.Text}})
 				}
 				let ps = nativelower.CheckedPackages(srcs) catch {
-				case nativelower.NotLowered:
+				case nativeplan.NotLowered:
 					return false
 				}
 				addCase(&r, ps, "", true)
@@ -70,13 +71,13 @@ type WasmRun {
 		for i in 0..4 {
 			let src = unsignedSource(agree.Seed(i))
 			let p = nativelower.Checked("prog", "prog.ergo", src) catch {
-			case nativelower.NotLowered:
+			case nativeplan.NotLowered:
 				return false
 			}
 			addCase(&r, []nativeobj.Package{unsignedPackage(p)}, "", false)
 		}
 		let lp = nativelower.Checked("prog", "prog.ergo", longLoopSource(agree.Seed(0))) catch {
-		case nativelower.NotLowered:
+		case nativeplan.NotLowered:
 			return false
 		}
 		if !framed(lp, "dot") {
@@ -161,7 +162,7 @@ func addRun(r mut runSet, mod int, limit int, want string) {
 	r.texts = r.texts.Append(want)
 }
 
-func addModule(r mut runSet, pkgs []nativeobj.Package, dispatch bool) int fails nativelower.NotLowered {
+func addModule(r mut runSet, pkgs []nativeobj.Package, dispatch bool) int fails nativeplan.NotLowered {
 	let l = try ProgramWith(pkgs, Options{Count: true, Steps: oracleSteps, Dispatch: dispatch})
 	if !dispatch && l.Dispatched != 0 {
 		r.ok = false
@@ -178,7 +179,7 @@ func addModule(r mut runSet, pkgs []nativeobj.Package, dispatch bool) int fails 
 
 func addCase(r mut runSet, pkgs []nativeobj.Package, want string, refused bool) {
 	let s = addModule(r, pkgs, false) catch {
-	case nativelower.NotLowered as n:
+	case nativeplan.NotLowered as n:
 		if !refused || !strings.Contains(n.Kind, "slice") {
 			r.ok = false
 		}
@@ -189,12 +190,12 @@ func addCase(r mut runSet, pkgs []nativeobj.Package, want string, refused bool) 
 		return
 	}
 	let d = addModule(r, pkgs, true) catch {
-	case nativelower.NotLowered:
+	case nativeplan.NotLowered:
 		r.ok = false
 		return
 	}
 	let (m0, steps) = modelOutcome(pkgs, 0) catch {
-	case nativelower.NotLowered:
+	case nativeplan.NotLowered:
 		r.ok = false
 		return
 	}
@@ -208,7 +209,7 @@ func addCase(r mut runSet, pkgs []nativeobj.Package, want string, refused bool) 
 			continue
 		}
 		let (ml, _) = modelOutcome(pkgs, limit) catch {
-		case nativelower.NotLowered:
+		case nativeplan.NotLowered:
 			r.ok = false
 			return
 		}
@@ -248,7 +249,7 @@ func longLoopSource(k int) string {
 
 func framed(p nativeobj.Package, name string) bool {
 	let q = prepared(p) catch {
-	case nativelower.NotLowered:
+	case nativeplan.NotLowered:
 		return false
 	}
 	for f in q.Funcs {
