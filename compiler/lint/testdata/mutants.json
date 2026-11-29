@@ -286,7 +286,7 @@
       "origin": "wf10 LINT-DUPLICATE-FUNCS",
       "file": "compiler/lint/run.ergo",
       "decl": "applySuppressions",
-      "from": "if wsName != \"\" && slices.Contains(workspaceReachRules, d.Rule) {",
+      "from": "if wsName != \"\" && slices.Contains(WorkspaceReachRules, d.Rule) {",
       "to": "if false {",
       "rule": "A workspace-reach rule's directive names its file as the workspace does, as its findings do.",
       "killers": ["compiler/lint:DuplicateFuncsReportTiersAndDestinations"]
@@ -310,6 +310,106 @@
       "to": "",
       "rule": "An import only the deleted copy used is dropped.",
       "killers": ["compiler/lint:HoistMovesTheExactGroup"]
+    },
+    {
+      "name": "table-rows-singletons-reported",
+      "origin": "wf10 LINT-DUPLICATE-TESTS-AND-LAWS",
+      "file": "compiler/lint/testdups.ergo",
+      "decl": "TableRowGroups",
+      "from": "\t\tif is.Len() < 2 {\n",
+      "to": "\t\tif is.Len() < 1 {\n",
+      "rule": "A table-rows group holds two tests or laws or more.",
+      "killers": ["compiler/lint:law:RowsOfOneTableGroup"]
+    },
+    {
+      "name": "table-rows-grouped-by-exact",
+      "origin": "wf10 LINT-DUPLICATE-TESTS-AND-LAWS",
+      "file": "compiler/lint/testdups.ergo",
+      "decl": "TableRowGroups",
+      "from": "\t\tmatch by.Get(c.L.Shape) {\n\t\tcase option.Some{Value: is}:\n\t\t\tby[c.L.Shape] = is.Append(i)\n\t\tcase option.None:\n\t\t\tby[c.L.Shape] = []int{i}\n\t\t\tkeys = keys.Append(c.L.Shape)\n",
+      "to": "\t\tmatch by.Get(c.L.Exact) {\n\t\tcase option.Some{Value: is}:\n\t\t\tby[c.L.Exact] = is.Append(i)\n\t\tcase option.None:\n\t\t\tby[c.L.Exact] = []int{i}\n\t\t\tkeys = keys.Append(c.L.Exact)\n",
+      "rule": "Tests that differ only in their constants are one group: the SHAPE hash, not EXACT.",
+      "killers": ["compiler/lint:law:RowsOfOneTableGroup"]
+    },
+    {
+      "name": "table-rows-exact-always",
+      "origin": "wf10 LINT-DUPLICATE-TESTS-AND-LAWS",
+      "file": "compiler/lint/testdups.ergo",
+      "decl": "TableRowGroups",
+      "from": "out.Append(TableRows{Members: ms, Exact: exact})",
+      "to": "out.Append(TableRows{Members: ms, Exact: true})",
+      "rule": "A group is exact only when its members hold one EXACT hash.",
+      "killers": ["compiler/lint:law:RowsOfOneTableGroup"]
+    },
+    {
+      "name": "subsumed-guard-any-statement",
+      "origin": "wf10 LINT-DUPLICATE-TESTS-AND-LAWS",
+      "file": "compiler/lint/testdups.ergo",
+      "decl": "narrowing",
+      "from": "\t\tif !n.Guards[k] {\n",
+      "to": "\t\tif false {\n",
+      "rule": "Only a front statement `if c { return true }` or `if c { skip }` narrows a law.",
+      "killers": ["compiler/lint:law:NarrowLawsNameTheWide"]
+    },
+    {
+      "name": "subsumed-owner-ignored",
+      "origin": "wf10 LINT-DUPLICATE-TESTS-AND-LAWS",
+      "file": "compiler/lint/testdups.ergo",
+      "decl": "CheckSubsumedLaws",
+      "from": "w.L.Stmts.Len() == 0 || w.L.Owner != n.L.Owner || ",
+      "to": "w.L.Stmts.Len() == 0 || ",
+      "rule": "A law subsumes only a law of its own type (or both at top level).",
+      "killers": ["compiler/lint:law:NarrowLawsNameTheWide"]
+    },
+    {
+      "name": "kill-set-same-not-read",
+      "origin": "wf10 LINT-DUPLICATE-TESTS-AND-LAWS",
+      "file": "compiler/lint/testdups.ergo",
+      "decl": "ReadKillSets",
+      "from": "if m.Key == \"same\" {",
+      "to": "if m.Key == \"same-\" {",
+      "rule": "Each group of one kill set in killsets.json is a finding.",
+      "killers": ["compiler/lint:KillSetsAreReadAsWritten"]
+    },
+    {
+      "name": "kill-set-version-unchecked",
+      "origin": "wf10 LINT-DUPLICATE-TESTS-AND-LAWS",
+      "file": "compiler/lint/testdups.ergo",
+      "decl": "ReadKillSets",
+      "from": "jstr(m.Value) != \"killsets-v1\"",
+      "to": "jstr(m.Value) == \"-\"",
+      "rule": "A kill-set file of another version is refused.",
+      "killers": ["compiler/lint:KillSetsAreReadAsWritten"]
+    },
+    {
+      "name": "kill-set-subset-as-warning",
+      "origin": "wf10 LINT-DUPLICATE-TESTS-AND-LAWS",
+      "file": "compiler/lint/testdups.ergo",
+      "decl": "CheckKillSets",
+      "from": "killFinding(inp, ws, mine, file, SeverityHint, t,",
+      "to": "killFinding(inp, ws, mine, file, sev, t,",
+      "rule": "A subset is a hint; a group of one kill set is the rule's severity, so the ratchet counts them apart.",
+      "killers": ["compiler/lint:KillSetsAreReadAsWritten"]
+    },
+    {
+      "name": "table-rows-fix-keeps-first-not-beside",
+      "origin": "wf10 LINT-DUPLICATE-TESTS-AND-LAWS",
+      "file": "compiler/lint/testdups.ergo",
+      "decl": "keptOf",
+      "from": "\tif beside.Len() == 1 { option.Some[int]{Value: beside[0]} } else { option.None }\n",
+      "to": "\toption.Some[int]{Value: 0}\n",
+      "rule": "Over several files the copy beside the declaration it is about stays; when that is not one copy, all stay.",
+      "killers": ["compiler/lint:TableRowsFixDeletesTheExactCopy"]
+    },
+    {
+      "name": "table-rows-fix-keeps-unused-import",
+      "origin": "wf10 LINT-DUPLICATE-TESTS-AND-LAWS",
+      "file": "compiler/lint/testdups.ergo",
+      "decl": "PlanTableRowDeletes",
+      "from": "\t\t\tif !usedOutside(f, im, cuts) {\n",
+      "to": "\t\t\tif false {\n",
+      "rule": "An import only the deleted copies used is dropped.",
+      "killers": ["compiler/lint:TableRowsFixDeletesTheExactCopy"]
     }
   ]
 }

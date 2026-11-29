@@ -33,6 +33,8 @@ func machineEntries(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) []dia
 					quiet:    0,
 					sites:    []site{},
 					lit:      false,
+					block:    false,
+					depth:    0,
 					result:   option.None,
 					meter:    store.NewMeter(bodyCap),
 					declSigs: true,

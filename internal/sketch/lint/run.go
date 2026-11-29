@@ -30,7 +30,7 @@ func (c *Configuration) Run(in Input) Result {
 			options, err := c.optionsOf(rule)
 			var found []Finding
 			if err == nil {
-				found, err = runRule(rule, options, in, shared)
+				found, err = c.runProved(rule, options, in, shared)
 			}
 			if err != nil {
 				st.Status = StatusFailed
@@ -256,29 +256,34 @@ func (r Result) InDiff(in Input, added Added) Result {
 
 // runRule runs one rule over every file of every checked package, with
 // the facts the run's rules share.
-func runRule(rule *Rule, options any, in Input, shared *runShared) (found []Finding, err error) {
+func runRule(rule *Rule, options any, in Input, shared *runShared) ([]Finding, error) {
+	var all [][2]int
+	for u, unit := range in.Units {
+		if linted(unit) {
+			all = append(all, passesOf(in, u)...)
+		}
+	}
+	return runPasses(rule, options, &ruleRun{in: in, shared: shared}, all)
+}
+
+// runPasses runs one rule over the files passes name (unit, file), in
+// order, in run: the passes of one rule share its memo.
+func runPasses(rule *Rule, options any, run *ruleRun, passes [][2]int) (found []Finding, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			found, err = nil, fmt.Errorf("panic: %v", r)
 		}
 	}()
-	run := &ruleRun{in: in, shared: shared}
 	var pass Pass
-	for u, unit := range in.Units {
-		if unit.Package == nil || unit.Package.Info == nil || unit.Dependency {
-			continue
+	for _, at := range passes {
+		unit := run.in.Units[at[0]]
+		file := unit.Files[at[1]]
+		pass = Pass{Package: unit.Package, Info: unit.Package.Info, File: file.Syntax, Options: options, rel: file.Rel, unit: at[0], index: at[1], run: run}
+		rule.Check(&pass)
+		if pass.bad != nil {
+			return nil, pass.bad
 		}
-		for i, file := range unit.Files {
-			if file.Syntax == nil {
-				continue
-			}
-			pass = Pass{Package: unit.Package, Info: unit.Package.Info, File: file.Syntax, Options: options, rel: file.Rel, unit: u, index: i, run: run}
-			rule.Check(&pass)
-			if pass.bad != nil {
-				return nil, pass.bad
-			}
-			found = append(found, pass.found...)
-		}
+		found = append(found, pass.found...)
 	}
 	return found, nil
 }

@@ -21,7 +21,9 @@
 // the typer gave the call (compiler/check/expr), the capability a call
 // charges is the operation type the typer read its receiver as. Where it
 // cannot tell, it says nothing: a body or call it does not walk yet (a
-// call with a trailing block, so every with and go block; a context
+// trailing block of a callee the typer did not type, so every go block; a
+// trailing block whose parameter's row is neither closed nor one row
+// parameter; a context
 // literal's providers, charged at the with that names it; a catch's
 // operand; a law's and a test's body), a function literal whose row is
 // inferred, a row
@@ -50,7 +52,7 @@ let kUsesAt = 4
 
 // site is one place where a site exceeds a clause of kind: its node and
 // the elements outside the written clause.
-type site { at dense.ID[syntax.Node], kind int, extra []dense.ID[store.TKey], lit bool, decl []dense.ID[store.TKey] }
+type site { at dense.ID[syntax.Node], kind int, extra []dense.ID[store.TKey], lit bool, block bool, depth int, decl []dense.ID[store.TKey] }
 
 type rowEnv {
 	types   dense.Col[store.PNode, dense.Opt[store.TKey]],
@@ -85,6 +87,10 @@ type walker {
 	sites  []site,
 	// lit is whether the body walked is a function literal's.
 	lit bool,
+	// block is whether it is a trailing block's, a literal too.
+	block bool,
+	// depth is how many literals and blocks the walk is in.
+	depth int,
 	// result is the declaration's one result, none for none or several.
 	result option.Option[dense.ID[store.TKey]],
 	meter  store.Meter,
@@ -358,6 +364,8 @@ func checkRange(env rowEnv, s store.Store, k expr.Pkg, items []declItem, from in
 		quiet:    0,
 		sites:    []site{},
 		lit:      false,
+		block:    false,
+		depth:    0,
 		result:   option.None,
 		meter:    store.NewMeter(bodyCap),
 		declSigs: false,
@@ -689,7 +697,7 @@ func walk(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 			return
 		}
 		if syntax.KindOf(tr, y) == syntax.KCallExpr && plainTry(k, w.file, x, y) && infallibleCall(env, w, s, k, y) {
-			w.sites = w.sites.Append(site{at: x, kind: kInfallible, extra: []dense.ID[store.TKey]{}, lit: w.lit, decl: []dense.ID[store.TKey]{}})
+			w.sites = w.sites.Append(site{at: x, kind: kInfallible, extra: []dense.ID[store.TKey]{}, lit: w.lit, block: w.block, depth: w.depth, decl: []dense.ID[store.TKey]{}})
 		}
 		w.tries = w.tries + 1
 		if syntax.KindOf(tr, y) == syntax.KCallExpr {
@@ -749,7 +757,7 @@ func funcLit(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syn
 		return
 	}
 	let lr = env.litRows[dense.Of(env.lits, n)]
-	let (errs, uses, errIDs, useIDs, known, tries, lit) = (w.errs, w.uses, w.errIDs, w.useIDs, w.known, w.tries, w.lit)
+	let (errs, uses, errIDs, useIDs, known, tries, lit, blk) = (w.errs, w.uses, w.errIDs, w.useIDs, w.known, w.tries, w.lit, w.block)
 	let (e, ek, eids) = rowOf(w, s, lr.Errs)
 	let (u, uk, uids) = rowOf(w, s, lr.Uses)
 	w.errs = e
@@ -758,6 +766,8 @@ func funcLit(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syn
 	w.useIDs = uids
 	w.known = []bool{ek, uk}
 	w.tries = 0
+	w.block = false
+	w.depth = w.depth + 1
 	w.lit = true
 	body(env, w, s, k, syntax.FuncLitOf(k.Parsed[w.file].Tree, x).Body)
 	w.errs = errs
@@ -767,6 +777,8 @@ func funcLit(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syn
 	w.known = known
 	w.tries = tries
 	w.lit = lit
+	w.block = blk
+	w.depth = w.depth - 1
 }
 
 // rowOf is the elements of a literal's row and whether it is known: a row
@@ -909,9 +921,11 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 				chargeContext(env, w, s, k, syntax.Item(tr, c.Args, i))
 			}
 			withBlock(env, w, s, k, b.Value)
+			return
 		}
-		// A go block or a block argument: not walked yet.
-		return
+		if syntax.KindOf(tr, b.Value) != syntax.KBlockStmt || !blockParam(env, w, s, k, x, c) {
+			return
+		}
 	case option.None:
 	}
 	walk(env, w, s, k, c.Fun)
@@ -967,7 +981,13 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 			}
 		}
 		let instanced = dense.In(env.wired, n) && dense.Of(env.wired, n) >= 0
-		let row = if instanced { env.wiredRows[dense.Of(env.wired, n)].Errs } else { store.OperandsOf(s, ops[ops.Len()-2]) }
+		let row0 = if instanced { env.wiredRows[dense.Of(env.wired, n)].Errs } else { store.OperandsOf(s, ops[ops.Len()-2]) }
+		let row = match dense.Unpack(c.Trailing) {
+		case option.Some{Value: b}:
+			blockArg(env, w, s, k, b, ops[syntax.Len(c.Args)], row0)
+		case option.None:
+			row0
+		}
 		if !instanced && writesWired(s, row) {
 			return
 		}
@@ -980,7 +1000,7 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 		case option.None:
 			let errs = boundRow(env, w, s, k, x, ops, row)
 			if w.quiet == 0 && errs.Len() > 0 && checkSimple(w, s, errs) {
-				w.sites = w.sites.Append(site{at: x, kind: kUnhandled, extra: errs, lit: w.lit, decl: []dense.ID[store.TKey]{}})
+				w.sites = w.sites.Append(site{at: x, kind: kUnhandled, extra: errs, lit: w.lit, block: w.block, depth: w.depth, decl: []dense.ID[store.TKey]{}})
 			}
 		}
 	case option.None:
@@ -1068,7 +1088,7 @@ func charge(w mut walker, s store.Store, x dense.ID[syntax.Node], cap dense.ID[s
 	if !w.known[kUses] || hasRowID(w.useIDs, cap) {
 		return
 	}
-	w.sites = w.sites.Append(site{at: x, kind: kUses, extra: []dense.ID[store.TKey]{cap}, lit: w.lit, decl: w.uses})
+	w.sites = w.sites.Append(site{at: x, kind: kUses, extra: []dense.ID[store.TKey]{cap}, lit: w.lit, block: w.block, depth: w.depth, decl: w.uses})
 }
 
 // escape records that the failures errs escape at x: a site with the ones
@@ -1087,7 +1107,7 @@ func escape(w mut walker, x dense.ID[syntax.Node], errs []dense.ID[store.TKey]) 
 		}
 	}
 	if extra.Len() > 0 {
-		w.sites = w.sites.Append(site{at: x, kind: kErrors, extra: extra, lit: w.lit, decl: w.errs})
+		w.sites = w.sites.Append(site{at: x, kind: kErrors, extra: extra, lit: w.lit, block: w.block, depth: w.depth, decl: w.errs})
 	}
 }
 

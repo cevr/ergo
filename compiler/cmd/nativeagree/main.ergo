@@ -71,13 +71,25 @@ func link(args []string) fails os.Exit needs fs.Files | fs.Writes {
 			continue
 		}
 		let name = f[0]
-		let obj = fs.Files.ReadFile(dir + "/" + name + ".o") catch {
-		case fs.NotFound:
-			continue
-		case fs.Denied, fs.Failed:
-			return os.Exit{Code: 1, Message: "nativeagree: cannot read \(dir)/\(name).o"}
+		let mut objs = [][]byte{}
+		let parts = fs.Files.ReadFile(dir + "/" + name + ".objs") catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			""
 		}
-		let exe = nativelower.LinkDev(obj.Bytes(), rt) catch {
+		if parts.Len() > 0 {
+			for p in strings.Fields(parts) {
+				objs = objs.Append(try readBytes(dir + "/" + name + "." + p))
+			}
+		} else {
+			let obj = fs.Files.ReadFile(dir + "/" + name + ".o") catch {
+			case fs.NotFound:
+				continue
+			case fs.Denied, fs.Failed:
+				return os.Exit{Code: 1, Message: "nativeagree: cannot read \(dir)/\(name).o"}
+			}
+			objs = objs.Append(obj.Bytes())
+		}
+		let exe = nativelower.LinkProgram(objs, rt) catch {
 		case nativelower.NotLowered as n:
 			try write(dir+"/"+name+".refused", n.Stage+" "+n.Kind+": "+n.Why)
 			continue
@@ -138,6 +150,49 @@ func emit(dir string, name string, kind string, seed int, src string) string fai
 	"\(name) \(kind) \(seed) \(result)\n"
 }
 
+func emitMain(dir string, name string, kind string, seed int, src string) string fails os.Exit needs fs.Writes {
+	try write(dir+"/"+name+".ergo", src)
+	try write(dir+"/"+name+".eval", "error\ncompiler/eval does not run a func main")
+	let objs = nativelower.BuildProgram([]nativelower.Source{nativelower.Source{Path: "prog", Files: []string{"prog.ergo"}, Texts: []string{src}}}) catch {
+	case nativelower.NotLowered as n:
+		try write(dir+"/"+name+".refused", n.Stage+" "+n.Kind+": "+n.Why)
+		[][]byte{}
+	}
+	for o in objs {
+		try write(dir+"/"+name+".o", o.Text())
+	}
+	"\(name) \(kind) \(seed) main\n"
+}
+
+func emitProgram(dir string, name string, kind string, seed int, pkgs []agree.Package) string fails os.Exit needs fs.Writes {
+	let mut listing = strings.NewBuilder()
+	let mut srcs = []nativelower.Source{}
+	let mut all = strings.NewBuilder()
+	for i, p in pkgs {
+		try write(dir+"/"+name+".p\(i).ergo", p.Text)
+		listing.WriteString(p.Path + "\n")
+		all.WriteString("// package " + p.Path + "\n" + p.Text + "\n")
+		srcs = srcs.Append(nativelower.Source{Path: p.Path, Files: []string{"prog.ergo"}, Texts: []string{p.Text}})
+	}
+	try write(dir+"/"+name+".pkgs", listing.String())
+	try write(dir+"/"+name+".ergo", all.String())
+	try write(dir+"/"+name+".eval", evalText(agree.EvalProgram(pkgs, "int")))
+	let objs = nativelower.BuildProgram(srcs) catch {
+	case nativelower.NotLowered as n:
+		try write(dir+"/"+name+".refused", n.Stage+" "+n.Kind+": "+n.Why)
+		[][]byte{}
+	}
+	let mut parts = []string{}
+	for i, o in objs {
+		try write(dir+"/"+name+".o\(i)", o.Text())
+		parts = parts.Append("o\(i)")
+	}
+	if objs.Len() > 0 {
+		try write(dir+"/"+name+".objs", strings.Join(parts, " "))
+	}
+	"\(name) \(kind) \(seed) int\n"
+}
+
 func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes {
 	let mut dir = ""
 	let mut pkgs = []string{}
@@ -165,6 +220,18 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes {
 		for c in 0..agree.Cases {
 			let k = agree.Seed(c)
 			manifest.WriteString(try emit(dir, kind+"\(c)", kind, k, agree.Source(kind, k)))
+		}
+	}
+	for kind in agree.Programs() {
+		for c in 0..agree.Cases {
+			let k = agree.Seed(c)
+			manifest.WriteString(try emitProgram(dir, kind+"\(c)", kind, k, agree.Program(kind, k)))
+		}
+	}
+	for kind in agree.Mains() {
+		for c in 0..agree.Cases {
+			let k = agree.Seed(c)
+			manifest.WriteString(try emitMain(dir, kind+"\(c)", kind, k, agree.MainKindSource(kind, k)))
 		}
 	}
 	for p in pkgs {

@@ -35,6 +35,19 @@ func LintConfigValidate(configJSON string, presets []string, glossaryPairs []str
 	"ok\n"
 }
 
+// LintRuleReach is the declared reach of the built-in rule name
+// (RuleMeta.Reach): "file", "program" or "workspace"; "" for a name no
+// built-in rule has. The Go linter's proofs read it as the claim their
+// laws test (internal/sketch/lint, reach.go).
+func LintRuleReach(name string) string {
+	match lint.RuleByName(name) {
+	case (m, true):
+		lint.ReachName(m.Reach)
+	case (_, false):
+		""
+	}
+}
+
 // LintFileCasePath normalizes a module-relative path under a configured file-name-case style.
 func LintFileCasePath(rel string, style string, dirs bool) string {
 	let n = lint.NormalizeRelPath(rel, lint.FileNameCaseOptions{Case: style, Dirs: dirs})

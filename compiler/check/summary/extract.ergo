@@ -1782,19 +1782,19 @@ law PositionShiftKeepsDigest(seed int) {
 
 func editedDepForChoice(choice int) string {
 	let cases = []string{
-		"type ErrOne {}\ntype Kind = KindA{} | KindB{}\ntype CapOne { Ping() int, }\ntype Box[T any] { Val T, }\nfunc Calc(xs []int64) int takes xs {\n\txs.Len() + 1\n}\nfunc Poly[T any](v T) T {\n\tv\n}\n",
+		"type ErrOne {}\ntype Kind = KindA{} | KindB{}\ntype CapOne { Ping() int, }\ntype Box[T any] { Val T, }\nfunc Calc(xs own []int64) int {\n\txs.Len() + 1\n}\nfunc Poly[T any](v T) T {\n\tv\n}\n",
 		"type ErrOne {}\ntype Kind = KindA{} | KindB{}\ntype CapOne { Ping() int, }\ntype Box[T any] { Val T, }\nfunc Calc(xs []int) int {\n\txs.Len() + 1\n}\nfunc Poly[T any](v T) T {\n\tv\n}\n",
-		"type ErrOne {}\ntype Kind = KindA{} | KindB{}\ntype CapOne { Ping() int, }\ntype Box[T any] { Val T, }\nfunc Calc(xs []int) int fails ErrOne takes xs {\n\tif xs.Len() == 0 {\n\t\treturn ErrOne\n\t}\n\txs.Len() + 1\n}\nfunc Poly[T any](v T) T {\n\tv\n}\n",
-		"type ErrOne {}\ntype Kind = KindA{} | KindB{}\ntype CapOne { Ping() int, }\ntype Box[T any] { Val T, }\nfunc Calc(xs []int) int takes xs {\n\txs.Len() + 1\n}\nfunc Poly[T any](v T) T {\n\tlet u = v\n\tu\n}\n",
-		"type ErrOne {}\ntype Kind = KindA{} | KindB{}\ntype CapOne { Ping() int, }\ntype Box[T any] { Val string, }\nfunc Calc(xs []int) int takes xs {\n\txs.Len() + 1\n}\nfunc Poly[T any](v T) T {\n\tv\n}\n",
-		"type ErrOne {}\ntype Kind = KindA{} | KindB{} | KindC{}\ntype CapOne { Ping() int, }\ntype Box[T any] { Val T, }\nfunc Calc(xs []int) int takes xs {\n\txs.Len() + 1\n}\nfunc Poly[T any](v T) T {\n\tv\n}\n",
-		"type ErrOne {}\ntype Kind = KindA{} | KindB{}\ntype CapOne { Ping() int, }\ntype Box[T any] { Val T, } implements CapOne\nfunc Calc(xs []int) int takes xs {\n\txs.Len() + 1\n}\nfunc Poly[T any](v T) T {\n\tv\n}\n",
+		"type ErrOne {}\ntype Kind = KindA{} | KindB{}\ntype CapOne { Ping() int, }\ntype Box[T any] { Val T, }\nfunc Calc(xs own []int) int fails ErrOne {\n\tif xs.Len() == 0 {\n\t\treturn ErrOne\n\t}\n\txs.Len() + 1\n}\nfunc Poly[T any](v T) T {\n\tv\n}\n",
+		"type ErrOne {}\ntype Kind = KindA{} | KindB{}\ntype CapOne { Ping() int, }\ntype Box[T any] { Val T, }\nfunc Calc(xs own []int) int {\n\txs.Len() + 1\n}\nfunc Poly[T any](v T) T {\n\tlet u = v\n\tu\n}\n",
+		"type ErrOne {}\ntype Kind = KindA{} | KindB{}\ntype CapOne { Ping() int, }\ntype Box[T any] { Val string, }\nfunc Calc(xs own []int) int {\n\txs.Len() + 1\n}\nfunc Poly[T any](v T) T {\n\tv\n}\n",
+		"type ErrOne {}\ntype Kind = KindA{} | KindB{} | KindC{}\ntype CapOne { Ping() int, }\ntype Box[T any] { Val T, }\nfunc Calc(xs own []int) int {\n\txs.Len() + 1\n}\nfunc Poly[T any](v T) T {\n\tv\n}\n",
+		"type ErrOne {}\ntype Kind = KindA{} | KindB{}\ntype CapOne { Ping() int, }\ntype Box[T any] { Val T, } implements CapOne\nfunc Calc(xs own []int) int {\n\txs.Len() + 1\n}\nfunc Poly[T any](v T) T {\n\tv\n}\n",
 	}
 	cases[choice%cases.Len()]
 }
 
 law ExportedSigEditMovesCheckDigest(seed int) {
-	let depBase = "type ErrOne {}\ntype Kind = KindA{} | KindB{}\ntype CapOne { Ping() int, }\ntype Box[T any] { Val T, }\nfunc Calc(xs []int) int takes xs {\n\txs.Len() + 1\n}\nfunc Poly[T any](v T) T {\n\tv\n}\n"
+	let depBase = "type ErrOne {}\ntype Kind = KindA{} | KindB{}\ntype CapOne { Ping() int, }\ntype Box[T any] { Val T, }\nfunc Calc(xs own []int) int {\n\txs.Len() + 1\n}\nfunc Poly[T any](v T) T {\n\tv\n}\n"
 	let appSrc = "import pkg/dep\nfunc Wrap(xs []int) int {\n\tdep.Calc(xs)\n}\n"
 	let baseSums = makePairProgram(depBase, appSrc)
 	assert baseSums[0].Header.Flags&FlagParseFailed == uint32(0)

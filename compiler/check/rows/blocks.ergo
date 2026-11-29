@@ -1,0 +1,96 @@
+import compiler/check/expr
+import compiler/check/infer
+import compiler/check/store
+import compiler/syntax
+import dense
+import option
+import slices
+
+// blockParam is whether the call x, c its view, with a trailing block, has
+// a signature whose parameter after the written arguments is a function
+// (own or not):
+// the block is that argument (call.go blockLit).
+func blockParam(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], c syntax.CallExpr) bool {
+	match sigOf(env, w, s, k, x, c.Fun) {
+	case option.Some{Value: sig}:
+		let ops = store.OperandsOf(s, sig)
+		let i = syntax.Len(c.Args)
+		i < ops.Len()-3 && store.KindOfType(s, infer.Unmarked(s, ops[i])) == store.KSig
+	case option.None:
+		false
+	}
+}
+
+// blockArg walks the trailing block b, the argument of the parameter
+// type pt, as a function literal of no parameters (call.go blockLit), and
+// is the call's error row row with the block's row in place of the row
+// parameter pt's row names. A closed row of pt is the block's declared
+// row; a row that is one row parameter E is inferred: the failures that
+// escape the block's body bind E, as rows.md, Error rows 2, infers a
+// literal's row. A row of any other form leaves the block unwalked.
+func blockArg(env rowEnv, w mut walker, s store.Store, k expr.Pkg, b dense.ID[syntax.Node], pt dense.ID[store.TKey], row []dense.ID[store.TKey]) []dense.ID[store.TKey] {
+	let pops = store.OperandsOf(s, infer.Unmarked(s, pt))
+	let prow = store.OperandsOf(s, pops[pops.Len()-2])
+	let puses = store.OperandsOf(s, pops[pops.Len()-1])
+	if prow.Len() == 1 && store.KindOfType(s, prow[0]) == store.KParam {
+		let from = w.sites.Len()
+		let at = w.depth + 1
+		walkBlock(env, w, s, k, b, []dense.ID[store.TKey]{}, puses)
+		let mut bound = []dense.ID[store.TKey]{}
+		let mut kept = w.sites[0:from]
+		for i in from..w.sites.Len() {
+			let st = w.sites[i]
+			if st.block && st.kind == kErrors && st.depth == at {
+				for e in st.extra {
+					if !slices.Contains(bound, e) {
+						bound = bound.Append(e)
+					}
+				}
+			} else {
+				kept = kept.Append(st)
+			}
+		}
+		w.sites = kept
+		let mut out = []dense.ID[store.TKey]{}
+		for e in row {
+			for x in if e == prow[0] { bound } else { []dense.ID[store.TKey]{e} } {
+				if !slices.Contains(out, x) {
+					out = out.Append(x)
+				}
+			}
+		}
+		return out
+	}
+	if simple(s, prow) {
+		walkBlock(env, w, s, k, b, prow, puses)
+	}
+	row
+}
+
+// walkBlock walks the block b's body with errs its error row and uses its
+// capability row, unknown when uses holds an element this pass does not
+// read.
+func walkBlock(env rowEnv, w mut walker, s store.Store, k expr.Pkg, b dense.ID[syntax.Node], errs []dense.ID[store.TKey], uses []dense.ID[store.TKey]) {
+	let (oerrs, ouses, oerrIDs, ouseIDs, known, tries, lit, blk) = (w.errs, w.uses, w.errIDs, w.useIDs, w.known, w.tries, w.lit, w.block)
+	let (ek, eids) = prepareRow(w, s, errs)
+	let (uk, uids) = prepareRow(w, s, uses)
+	w.errs = errs
+	w.uses = uses
+	w.errIDs = eids
+	w.useIDs = uids
+	w.known = []bool{ek, uk}
+	w.tries = 0
+	w.lit = true
+	w.block = true
+	w.depth = w.depth + 1
+	body(env, w, s, k, b)
+	w.depth = w.depth - 1
+	w.errs = oerrs
+	w.uses = ouses
+	w.errIDs = oerrIDs
+	w.useIDs = ouseIDs
+	w.known = known
+	w.tries = tries
+	w.lit = lit
+	w.block = blk
+}
