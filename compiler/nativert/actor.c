@@ -280,10 +280,18 @@ ErgoActorStats ergo_actor_stats(void) {
 
 /* ---- locks and waiters ---- */
 
+static inline void cpu_relax(void) {
+#if defined(__x86_64__)
+    __builtin_ia32_pause();
+#elif defined(__aarch64__)
+    __asm__ __volatile__("yield");
+#endif
+}
+
 static void spin_lock(_Atomic uint32_t *l) {
     while (atomic_exchange_explicit(l, 1u, memory_order_acquire) != 0u) {
         while (atomic_load_explicit(l, memory_order_relaxed) != 0u) {
-            __builtin_ia32_pause();
+            cpu_relax();
         }
     }
 }
