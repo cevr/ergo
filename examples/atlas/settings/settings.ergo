@@ -36,8 +36,17 @@ type CmdServeDrill {}
 // CmdRefusalStory plays a provider refusal: a start asked for one model, given another, held on every account, told to its session and orchestrator, and steered from outside.
 type CmdRefusalStory {}
 
+// CmdPoolDaemon runs two fake providers through the pool and the refusal desk, serving the Api over RPC so a second process can steer a held start.
+type CmdPoolDaemon {}
+
+// CmdRefusalDrill runs a pool daemon and steers its held start from a second process.
+type CmdRefusalDrill {}
+
+// CmdRemote runs the generated CLI against an Api served over RPC at a URL.
+type CmdRemote {}
+
 // TopCommand classifies top-level CLI dispatch modes cleanly without string comparisons.
-type TopCommand = CmdMCP | CmdServe | CmdWellness | CmdWork | CmdRestartDrill | CmdCutoverDaemon | CmdCutoverDrill | CmdServeDrill | CmdRefusalStory | CmdCLI
+type TopCommand = CmdMCP | CmdServe | CmdWellness | CmdWork | CmdRestartDrill | CmdCutoverDaemon | CmdCutoverDrill | CmdServeDrill | CmdRefusalStory | CmdPoolDaemon | CmdRefusalDrill | CmdRemote | CmdCLI
 
 // ServePlain serves HTTP with no control socket, so no live cutover.
 type ServePlain {}
@@ -207,6 +216,12 @@ func modeOfHead(head string) option.Option[TopCommand] {
 		option.Some[TopCommand]{Value: CmdCutoverDaemon}
 	case "cutover-drill":
 		option.Some[TopCommand]{Value: CmdCutoverDrill}
+	case "pool-daemon":
+		option.Some[TopCommand]{Value: CmdPoolDaemon}
+	case "refusal-drill":
+		option.Some[TopCommand]{Value: CmdRefusalDrill}
+	case "remote":
+		option.Some[TopCommand]{Value: CmdRemote}
 	case "refusal-story":
 		option.Some[TopCommand]{Value: CmdRefusalStory}
 	case "serve-drill":

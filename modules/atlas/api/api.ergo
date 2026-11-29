@@ -81,6 +81,9 @@ type Api {
 	// PoolHoldTransition wakes or cancels an existing waiting quota pool hold.
 	PoolHoldTransition(input PoolHoldTransitionInput) PoolViewOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed,
 
+	// StartSteer steers a held start from outside, without its session taking a turn: Action "cancel", "model" (to Model) or "not-that" (a cancel with Note). A start not held is NotFound.
+	StartSteer(input StartSteerInput) StartSteerOutput fails memory.NotFound | memory.InvalidInput,
+
 	// PoolView queries durable quota pool accounts and active/due holds at NowMs.
 	PoolView(input PoolViewInput) PoolViewOutput fails memory.InvalidInput | memory.StoreFailed,
 

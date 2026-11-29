@@ -2,6 +2,7 @@ import github.com/cevr/ergo/modules/atlas/adapter
 import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/reconcile
+import github.com/cevr/ergo/modules/atlas/refusal
 import github.com/cevr/ergo/modules/atlas/session
 import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/atlas/thread
@@ -24,6 +25,7 @@ type Service {
 	cap    HostCapacity,
 	auth   McpAuthStore,
 	policy WellnessPolicy,
+	desk   refusal.Desk,
 } implements Api
 
 // NewService constructs an Api Service backed by store, cap, and auth with DefaultWellnessPolicy.
@@ -33,6 +35,7 @@ func NewService(store memory.Store, cap HostCapacity, auth McpAuthStore) Service
 		cap:    cap,
 		auth:   auth,
 		policy: DefaultWellnessPolicy(),
+		desk:   refusal.NewDesk(),
 	}
 }
 
@@ -43,7 +46,13 @@ func NewServiceWithPolicy(store memory.Store, cap HostCapacity, auth McpAuthStor
 		cap:    cap,
 		auth:   auth,
 		policy: policy,
+		desk:   refusal.NewDesk(),
 	}
+}
+
+// DeskOf returns the refusal desk of s: the providers' starts are answered there, and StartSteer steers them.
+func DeskOf(s Service) refusal.Desk {
+	s.desk
 }
 
 // StoreOf returns the backing memory.Store used by s.
@@ -1135,6 +1144,31 @@ func PoolHoldTransition(s Service, input PoolHoldTransitionInput) PoolViewOutput
 	let meta = cmdMeta{id: input.CommandID, actor: input.Actor, atMs: input.AtMs}
 	let _ = try execStore(s, meta, memory.CmdTransitionHold{HoldKey: hk, Action: act})
 	projectPoolView(try s.store.GetPoolView(input.AtMs))
+}
+
+func steerOf(input StartSteerInput) refusal.Steer fails memory.InvalidInput {
+	let by = try requireText("by", input.By)
+	match input.Action {
+	case "cancel":
+		refusal.SteerCancel{By: by}
+	case "model":
+		refusal.SteerModel{By: by, Model: try requireText("model", input.Model)}
+	case "not-that":
+		refusal.SteerNotThat{By: by, Note: input.Note}
+	case _:
+		memory.InvalidInput{Field: "action", Reason: "must be cancel, model or not-that"}
+	}
+}
+
+// StartSteer steers a held start on s's desk from outside, once.
+func StartSteer(s Service, input StartSteerInput) StartSteerOutput fails memory.NotFound | memory.InvalidInput {
+	let id = try requireText("startId", input.StartID)
+	let steer = try steerOf(input)
+	refusal.SteerStart(s.desk, id, steer) catch {
+	case refusal.NotHeld as n:
+		return memory.NotFound{Entity: "held start", Target: "\(id) (\(n.Reason))"}
+	}
+	StartSteerOutput{StartID: id, Steer: input.Action}
 }
 
 // PoolView queries durable quota pool accounts and active/due holds at NowMs.
