@@ -1,0 +1,51 @@
+import exec
+import fs
+import github.com/cevr/ergo/modules/atlas/kernel
+import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/tools
+import github.com/cevr/ergo/modules/atlas/unitrun
+import github.com/cevr/ergo/modules/atlas/unitrun/lanework
+
+// Host is where a service runs units: nowhere, or on this machine's files and programs with its clock.
+type Host = NoUnits{} | OnHost{Files fs.Host, Run exec.Host, NowMs int64, Lanework string}
+
+// NowOf is h's clock, 0 for no host.
+func NowOf(h Host) int64 {
+	match h {
+	case OnHost as o:
+		o.NowMs
+	case NoUnits:
+		int64(0)
+	}
+}
+
+// WorkspacesFor is the Workspace a brief asks for: lanes of its repository made by lanework (from its base), or copies in a work folder beside the brief.
+func WorkspacesFor(o OnHost, b unitrun.Brief, briefPath string) unitrun.Workspace {
+	let origin = unitrun.Beside(briefPath, b.Repo)
+	if b.Workspace == "lanework" {
+		return lanework.Over(o.Run, o.Files, o.Lanework, origin, b.Base)
+	}
+	unitrun.TempWorkspacesIn(o.Files, origin, unitrun.Beside(briefPath, "work"))
+}
+
+// RunBrief drives the unit of the brief at briefPath on h, from the step its ledger records, until it hands back or the owner's hold stops it; its threads run on scripted providers only.
+func RunBrief(store memory.Store, h Host, briefPath string) unitrun.RunState fails unitrun.UnitFailed {
+	match h {
+	case NoUnits:
+		return unitrun.UnitFailed{Reason: "this service runs no units"}
+	case OnHost as o:
+		with context {
+			fs.Files:         o.Files,
+			fs.Writes:        o.Files,
+			exec.Runner:      o.Run,
+			tools.Approver:   tools.AlwaysApprove,
+			tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
+		} {
+			let b = unitrun.ReadBrief(briefPath) catch {
+			case unitrun.BadBrief as e:
+				return unitrun.UnitFailed{Reason: e.Reason}
+			}
+			try unitrun.Drive(store, WorkspacesFor(o, b, briefPath), unitrun.ProcessHands(), briefPath, o.NowMs, 1000000)
+		}
+	}
+}

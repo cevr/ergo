@@ -1,3 +1,5 @@
+import units github.com/cevr/ergo/modules/atlas/unitrun/host
+import github.com/cevr/ergo/modules/atlas/hold
 import atlas/drill
 import atlas/settings
 import core
@@ -193,6 +195,7 @@ func finishRequested(stdin io.Stdin) bool {
 
 func runWork(store sqlite.Store, rest []string, nowFn own func() int64) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	let job = try jobOf(rest, "usage: atlas [--store PATH] work JOB")
+	try refuseWhileHeld(store, hold.StartWake, "work")
 	let out = io.NewHost()
 	let stdin = io.NewStdin()
 	let epoch = daemon.NextBootEpoch(store, daemon.DefaultDaemonConfig("atlas-local", 1).LeaseID) catch {
@@ -257,7 +260,14 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 		Policy: api.DefaultWellnessPolicy(),
 		Rng:    rng,
 	}
-	let srv = serve.NewAtlasServer(store, srvCfg, nowFn)
+	let plain = serve.NewAtlasServer(store, srvCfg, nowFn)
+	let lanework = match process.Getenv("ATLAS_LANEWORK") {
+	case option.Some[string] as v:
+		v.Value
+	case option.None:
+		"scripts/lanework/lanework.sh"
+	}
+	let srv = serve.AtlasServer{..plain, Service: api.WithUnits(plain.Service, units.OnHost{Files: fs.NewHost(), Run: exec.NewHost(), NowMs: nowFn(), Lanework: lanework})}
 
 	let env = Env{Process: process, Parsed: parsed, Store: store, Srv: srv, Now: nowFn}
 	for _, c in cmds {

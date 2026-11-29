@@ -96,6 +96,15 @@ type Api {
 	// NoticeAck acknowledges notice NoticeID as the caller (its orchestrator, or the owner), so it is not the owner's after the bound.
 	NoticeAck(input NoticeAckInput) NoticeAckOutput fails memory.NotFound | memory.InvalidInput | memory.StoreFailed,
 
+	// UnitRun runs the unit its brief names (a path): from the step its ledger records, through its workspace, its implementor's rounds, its checks and its verifier on another provider family, to its hand-back, stopping before a step while the owner holds atlas down. Its threads run on scripted providers only.
+	UnitRun(input UnitRunInput) UnitRunOutput fails memory.InvalidInput | memory.StoreFailed,
+
+	// HoldDown holds atlas down, as the caller (only the owner) and for Why: no daemon, take-over, pool daemon, wake or unit step starts until the owner releases it.
+	HoldDown(input HoldDownInput) HoldOutput fails memory.InvalidInput | memory.StoreFailed,
+
+	// HoldRelease releases the owner's hold, as the caller (only the owner).
+	HoldRelease(input HoldReleaseInput) HoldOutput fails memory.InvalidInput | memory.StoreFailed,
+
 	// ContextMeter reports what went into and out of the models for Scope (`run`, `unit:<id>` or `session:<id>`), from the ledger: per session and summed, cache breaks and uncached input per hour, the reuse ratio, the input-equivalents re-read per unit, compactions, the bytes tool results brought in by kind with the five largest and those spilled, and the share of result bytes whose lines the session had already been delivered. A count a provider did not report is counted apart, never as zero.
 	ContextMeter(input ContextMeterInput) ContextMeterOutput fails memory.InvalidInput | memory.StoreFailed,
 
@@ -268,6 +277,31 @@ type Api {
 			return false
 		}
 		t1.Path == "direct" && t2.QueuedPrompts.Len() == 1 && t3.QueuedPrompts.Len() == 0 && t5.TurnsCompleted == 1 && t6.Archived && tok.BearerToken != "" && toks.Tokens.Len() == 1 && toks.Tokens[0].Revoked
+	},
+
+	// ApiHoldIsTheOwners: the owner's hold-down holds atlas down with its reason until the owner releases it, a second hold-down keeps the first, and a service that runs no units refuses a unit run.
+	law ApiHoldIsTheOwners(why string) {
+		let reason = if why == "" { "a reason" } else { why }
+		let down = HoldDown(HoldDownInput{Why: reason}) catch {
+		case _:
+			return false
+		}
+		let again = HoldDown(HoldDownInput{Why: reason + " again"}) catch {
+		case _:
+			return false
+		}
+		let ran = UnitRun(UnitRunInput{Brief: "/nonexistent/brief.json"}) catch {
+		case memory.InvalidInput:
+			UnitRunOutput{Run: "refused", Status: UnitRunEnded{Outcome: memory.UnitBlocked{Refusal: ""}}, Steps: []string{}}
+		case memory.StoreFailed:
+			return false
+		}
+		let refused = ran.Run == "refused"
+		let up = HoldRelease(HoldReleaseInput{Note: ""}) catch {
+		case _:
+			return false
+		}
+		down.Held && down.Why == reason && again.Why == reason && refused && !up.Held
 	},
 
 	// ApiUnitSteerOutcomes: a steer to a live unit is delivered and its worker takes it at its next event once, with its sender; a steer to an archived unit is SteerUnitEnded and one to a unit atlas does not know SteerUnknownUnit, and neither reaches any worker.
