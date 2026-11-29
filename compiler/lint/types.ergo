@@ -83,6 +83,9 @@ let ReasonRuleOff = "rule-off"
 // ReasonFactsUnavailable explains a rule or suppression lacking checker facts.
 let ReasonFactsUnavailable = "facts-unavailable"
 
+// ReasonOutsideReach explains a rule whose reach the run does not load, such as a workspace-reach rule in a program run.
+let ReasonOutsideReach = "outside-reach"
+
 // ReasonPackNotSelected explains a suppression naming an unselected pack.
 let ReasonPackNotSelected = "pack-not-selected"
 

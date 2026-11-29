@@ -1,0 +1,155 @@
+import compiler/check/bind
+import compiler/syntax
+import option
+import slices
+
+// Reach is what a rule reads, the one declaration a cache of lint
+// verdicts may key on: FileReach is the file a finding stands in alone;
+// ProgramReach is the program the run loads (the linted packages, their
+// imports and, among the linted packages, their importers); WorkspaceReach
+// is every package under the linted paths, across modules, parsed and
+// bound but not checked. A rule declared narrower than ProgramReach is a
+// row of fileReachRules, the table law FileReachReadsItsFile proves.
+type Reach = FileReach{} | ProgramReach{} | WorkspaceReach{}
+
+let fileReachRules = []string{
+	"cognitive-complexity", "commented-code", "cyclomatic-complexity",
+	"halstead-difficulty", "narration-comment", "no-comments",
+}
+
+let workspaceReachRules = []string{"duplicate-func"}
+
+// ReachOf is the reach of a built-in rule by its name.
+func ReachOf(name string) Reach {
+	if slices.Contains(workspaceReachRules, name) {
+		return WorkspaceReach
+	}
+	if slices.Contains(fileReachRules, name) {
+		return FileReach
+	}
+	ProgramReach
+}
+
+// ReachName is the word a reach prints as.
+func ReachName(r Reach) string {
+	match r {
+	case FileReach:
+		"file"
+	case ProgramReach:
+		"program"
+	case WorkspaceReach:
+		"workspace"
+	}
+}
+
+// NeedsProgram reports whether a rule the configuration enables reads the
+// checked program, so a run whose rules read no further than parsed and
+// bound source loads no more.
+func NeedsProgram(conf Configuration) bool {
+	for i, meta in allRulesList {
+		if conf.Severities[i] == SeverityOff {
+			continue
+		}
+		match meta.Reach {
+		case WorkspaceReach:
+		case FileReach, ProgramReach:
+			return true
+		}
+	}
+	false
+}
+
+// FileReachReadsItsFile: the findings of the file-reach rules on a file
+// are the same when the file is linted alone and when another file of its
+// package and another package are linted with it.
+law FileReachReadsItsFile(a int, b int, c int) {
+	let conf = Configure(fileReachDoc(), []string{}, Map[string, string]{}) catch {
+	case BadConfig:
+		return false
+	}
+	let one = reachFile("p/a.ergo", pickSrc(a))
+	let alone = reachInput([]UnitInput{reachUnit("m/p", []FileInput{one})})
+	let crowded = reachInput([]UnitInput{
+		reachUnit("m/p", []FileInput{one, reachFile("p/b.ergo", pickSrc(b))}),
+		reachUnit("m/q", []FileInput{reachFile("q/c.ergo", pickSrc(c))}),
+	})
+	let x = findingsIn(Run(conf, alone), "p/a.ergo")
+	let y = findingsIn(Run(conf, crowded), "p/a.ergo")
+	slices.Equal(slices.Transform(x, findingKey), slices.Transform(y, findingKey))
+}
+
+// Every rule declared narrower than ProgramReach is in the table the law
+// above proves, so a rule cannot be narrowed without its proof.
+test NarrowReachIsProven {
+	let mut seen = 0
+	for meta in allRulesList {
+		match meta.Reach {
+		case FileReach:
+			assert slices.Contains(fileReachRules, meta.Name)
+			seen += 1
+		case ProgramReach:
+		case WorkspaceReach:
+			assert slices.Contains(workspaceReachRules, meta.Name)
+		}
+	}
+	assert seen == fileReachRules.Len()
+}
+
+let reachSources = []string{
+	"// a note\nfunc F(n int) int {\n\tif n > 0 {\n\t\tif n > 1 {\n\t\t\treturn n\n\t\t}\n\t}\n\t0\n}\n",
+	"func G(s string) string {\n\t// increment the value\n\tlet t = s + s\n\tt\n}\n",
+	"// func H() int { 1 }\nfunc K(xs []int) int {\n\tlet mut s = 0\n\tfor x in xs {\n\t\tif x > 2 && x < 9 || x == 4 {\n\t\t\ts = s + x\n\t\t}\n\t}\n\ts\n}\n",
+	"func L() int { 3 }\n",
+}
+
+func pickSrc(i int) string { reachSources[((i%reachSources.Len())+reachSources.Len())%reachSources.Len()] }
+
+func fileReachDoc() Config {
+	let mut rules = Map[string, Setting]{}
+	for name in fileReachRules {
+		rules[name] = Setting{Severity: SeverityWarning, HasSeverity: true, HasOptions: false, Options: JNull}
+	}
+	Config{..DefaultConfig(), Rules: rules}
+}
+
+func reachFile(rel string, src string) FileInput { FileInput{Rel: rel, Src: src, Parsed: syntax.Parse(src)} }
+
+func reachUnit(path string, files []FileInput) UnitInput {
+	let mut binds = []bind.File{}
+	for f in files {
+		binds = binds.Append(bind.File{Name: f.Rel, Parsed: f.Parsed})
+	}
+	UnitInput{
+		Module:     "m",
+		Path:       path,
+		Dir:        path[2:path.Len()],
+		Name:       path[2:path.Len()],
+		Dependency: false,
+		HasEntry:   false,
+		Files:      files,
+		BindFiles:  binds,
+		Typed:      option.None,
+	}
+}
+
+func reachInput(units []UnitInput) Input {
+	Input{
+		Checked:    true,
+		Closed:     false,
+		ModuleDirs: Map[string, string]{},
+		Glossaries: Map[string, string]{},
+		Units:      units,
+	}
+}
+
+func findingKey(f Finding) string { "\(f.Code) \(f.Offset) \(f.Length) \(f.Message)" }
+
+func findingsIn(r Result, rel string) []Finding {
+	let mut out = []Finding{}
+	for f in r.Findings {
+		if f.File == rel {
+			out = out.Append(f)
+		}
+	}
+	out
+}

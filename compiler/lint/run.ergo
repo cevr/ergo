@@ -182,11 +182,21 @@ func ruleHasRunner(name string) bool {
 		name == "with-at-entry"
 }
 
-func computeRuleStatuses(conf Configuration, inp Input) []RuleStatus {
+func computeRuleStatuses(conf Configuration, inp Input, workspace bool) []RuleStatus {
 	let mut statuses = ConfigStatuses(conf)
 	for i, st in statuses {
 		if st.Severity == "off" {
 			continue
+		}
+		match allRulesList[i].Reach {
+		case WorkspaceReach:
+			statuses[i] = if workspace {
+				RuleStatus{..st, Status: StatusCompleted, Reason: ""}
+			} else {
+				RuleStatus{..st, Status: StatusNotEvaluated, Reason: ReasonOutsideReach}
+			}
+			continue
+		case FileReach, ProgramReach:
 		}
 		if !inp.Checked {
 			statuses[i] = RuleStatus{..st, Status: StatusNotEvaluated, Reason: ReasonUnchecked}
@@ -375,9 +385,35 @@ func Run(conf Configuration, inp Input) Result {
 }
 
 // RunWithGraph executes all configured lint rules reusing a prebuilt ProgramGraph.
+// A workspace-reach rule is not evaluated: the run has no Workspace.
 func RunWithGraph(conf Configuration, inp Input, g ProgramGraph) Result {
-	let statuses = computeRuleStatuses(conf, inp)
+	runWith(conf, inp, g, option.None)
+}
+
+// RunWithWorkspace executes all configured lint rules, the workspace-reach
+// rules over ws, whose packages are units of inp.
+func RunWithWorkspace(conf Configuration, inp Input, ws Workspace) Result {
+	runWith(conf, inp, BuildProgramGraph(inp), option.Some[Workspace]{Value: ws})
+}
+
+func runWith(conf Configuration, inp Input, g ProgramGraph, ws option.Option[Workspace]) Result {
+	let hasWs = match ws {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+	let statuses = computeRuleStatuses(conf, inp, hasWs)
 	let mut raw = []Finding{}
+	match ws {
+	case option.Some{Value: w}:
+		match RuleIndex("duplicate-func") {
+		case option.Some{Value: idx}:
+			CheckDuplicateFuncs(inp, w, conf.Severities[idx], &raw)
+		case option.None:
+		}
+	case option.None:
+	}
 	if !inp.Checked {
 		let (kept, supps) = applySuppressions(statuses, inp, g, raw)
 		return Result{

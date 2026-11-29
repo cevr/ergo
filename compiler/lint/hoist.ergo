@@ -1,0 +1,391 @@
+import compiler/check/bind
+import compiler/semhash
+import compiler/syntax
+import dense
+import maps
+import option
+import slices
+import strings
+
+// Edit is one replacement in a file of the workspace, the file named by
+// the path its WorkspacePackage gives.
+type Edit { File string, Fix Fix }
+
+// Hoist is the move of one group of copies of one Exact hash into its
+// destination package: the name the function takes there, the package and
+// the edits, applied together.
+type Hoist { Name string, Dest string, Edits []Edit }
+
+// Unmoved is a group ergo fix leaves where it is, and why.
+type Unmoved { Name string, Why string }
+
+// PlanHoists plans the move of each duplicate-func group of one Exact
+// hash whose destination is one package of the workspace and whose move
+// is unambiguous: the copies share one unexported name, none is a
+// method, none uses a declaration of its package or names the
+// destination's package alone, none sits in the destination, and the
+// destination and every file the move touches bind the names it needs to
+// the paths it needs. The function moves under its name capitalised into
+// the destination's first file, the copies are deleted with the comment
+// lines above them, each use calls the destination, and an import the
+// deletion leaves unused is dropped. Similar groups never move.
+func PlanHoists(inp Input, ws Workspace) ([]Hoist, []Unmoved) {
+	let mut moves = []Hoist{}
+	let mut left = []Unmoved{}
+	for g in DuplicateGroups(inp, ws) {
+		match g.Kind {
+		case Same:
+			match planHoist(inp, ws, g) {
+			case HoistPlanned as h:
+				moves = moves.Append(h.H)
+			case HoistRefused as r:
+				left = left.Append(Unmoved{Name: g.Members[0].d.Name, Why: r.Why})
+			}
+		case Literals, Callees:
+			left = left.Append(Unmoved{Name: g.Members[0].d.Name, Why: "similar, not the same: never moved by ergo fix"})
+		}
+	}
+	(moves, left)
+}
+
+type hoistPlan = HoistPlanned{H Hoist} | HoistRefused{Why string}
+
+// fileEdits gathers the edits of one file before they become Fixes:
+// spans deleted, spans replaced and imports added or dropped.
+type fileEdits { file string, src string, imports []semhash.Import, cuts [](int, int), swaps [](int, int, string), adds []string, drops []string }
+
+func planHoist(inp Input, ws Workspace, g Duplicate) hoistPlan {
+	let d = match g.Dest {
+	case IntoPackage as p:
+		p.Pkg
+	case _:
+		return HoistRefused{Why: DestinationText(ws, g.Dest)}
+	}
+	let dest = ws.Packages[d]
+	let name = g.Members[0].d.Name
+	let exported = exportedName(name)
+	if exported == name {
+		return HoistRefused{Why: "\(name) is exported or does not start with a lower case letter: callers may be in other packages"}
+	}
+	for m in g.Members {
+		if m.d.Name != name {
+			return HoistRefused{Why: "the copies have more than one name (\(name), \(m.d.Name))"}
+		}
+		if m.pkg == d {
+			return HoistRefused{Why: "a copy sits in the destination \(dest.Path)"}
+		}
+		let f = memberFile(inp, ws, m)
+		match dense.Unpack(syntax.FuncDeclOf(f.Parsed.Tree, m.d.Row).Recv) {
+		case option.Some:
+			return HoistRefused{Why: "\(name) is a method"}
+		case option.None:
+		}
+		for s in m.d.Spots {
+			match s.Kind {
+			case semhash.Sibling:
+				return HoistRefused{Why: "\(name) uses \(s.Text) of its package"}
+			case semhash.Imported:
+				if s.Text == dest.Path {
+					return HoistRefused{Why: "\(name) names the package \(dest.Path) alone"}
+				}
+			case semhash.Literal:
+			}
+		}
+	}
+	let destFiles = inp.Units[dest.Unit].Files
+	if destFiles.Len() == 0 || slices.Any(destFiles, func(f FileInput) bool { f.Parsed.Failed }) {
+		return HoistRefused{Why: "the destination \(dest.Path) has no file that parses"}
+	}
+	let destDecls = semhash.Of(slices.Transform(destFiles, func(f FileInput) bind.File { bind.File{Name: f.Rel, Parsed: f.Parsed} })).Decls
+	if slices.Any(destDecls, func(x semhash.Decl) bool { x.Name == exported }) {
+		return HoistRefused{Why: "the destination \(dest.Path) already declares \(exported)"}
+	}
+	let alias = lastPathElem(dest.Path)
+	let first = g.Members[0]
+	let firstFile = memberFile(inp, ws, first)
+	let firstImports = semhash.FileImports(firstFile.Parsed)
+	let mut target = newFileEdits(ws.Packages[d].Files[0], destFiles[0])
+	let row = first.d.Row
+	let start = syntax.NodePos(firstFile.Parsed, row)
+	let end = syntax.NodeEnd(firstFile.Parsed, row)
+	let mut inner = [](int, int, string){}
+	let nameAt = syntax.NodePos(firstFile.Parsed, syntax.FuncDeclOf(firstFile.Parsed.Tree, row).Name)
+	inner = inner.Append((nameAt - start, name.Len(), exported))
+	for s in first.d.Spots {
+		match s.Kind {
+		case semhash.Imported:
+			let path = s.Text[0:strings.LastIndex(s.Text, ".")]
+			let local = boundName(firstImports, path)
+			if local != lastPathElem(path) {
+				return HoistRefused{Why: "\(name) imports \(path) as \(local)"}
+			}
+			if path == dest.Path {
+				inner = inner.Append((s.At - start, local.Len() + 1, ""))
+				continue
+			}
+			let bound = pathBound(target.imports, local)
+			if bound != "" && bound != path {
+				return HoistRefused{Why: "\(dest.Path) binds \(local) to \(bound)"}
+			}
+			if bound == "" && !slices.Contains(target.adds, path) {
+				target.adds = target.adds.Append(path)
+			}
+		case semhash.Sibling, semhash.Literal:
+		}
+	}
+	// The copy's own recursive uses take the new name.
+	for at in usesIn(inp.Units[ws.Packages[first.pkg].Unit], first.d.File, first) {
+		if at > start && at < end && at != nameAt {
+			inner = inner.Append((at - start, name.Len(), exported))
+		}
+	}
+	let moved = replaceSpans(firstFile.Src[start:end], inner)
+	target.swaps = target.swaps.Append((destFiles[0].Src.Len(), 0, "\n" + moved + "\n"))
+	let mut byFile = Map[string, fileEdits]{}
+	byFile[target.file] = target
+	for m in g.Members {
+		let f = memberFile(inp, ws, m)
+		let path = ws.Packages[m.pkg].Files[m.d.File]
+		let mut fe = maps.GetOr(byFile, path, newFileEdits(path, f))
+		let s0 = syntax.NodePos(f.Parsed, m.d.Row)
+		let e0 = syntax.NodeEnd(f.Parsed, m.d.Row)
+		fe.cuts = fe.cuts.Append(lineSpan(f.Src, s0, e0))
+		byFile[path] = fe
+		let unit = inp.Units[ws.Packages[m.pkg].Unit]
+		for fi, uf in unit.Files {
+			let upath = ws.Packages[m.pkg].Files[fi]
+			for at in usesIn(unit, fi, m) {
+				if fi == m.d.File && at >= s0 && at < e0 {
+					continue
+				}
+				let mut ue = maps.GetOr(byFile, upath, newFileEdits(upath, uf))
+				let bound = pathBound(ue.imports, alias)
+				if bound != "" && bound != dest.Path {
+					return HoistRefused{Why: "\(upath) binds \(alias) to \(bound)"}
+				}
+				if bound == "" && !slices.Contains(ue.adds, dest.Path) {
+					ue.adds = ue.adds.Append(dest.Path)
+				}
+				ue.swaps = ue.swaps.Append((at, name.Len(), alias + "." + exported))
+				byFile[upath] = ue
+			}
+		}
+	}
+	// An import only the deleted copies used is dropped.
+	for m in g.Members {
+		let f = memberFile(inp, ws, m)
+		let path = ws.Packages[m.pkg].Files[m.d.File]
+		let mut fe = maps.GetOr(byFile, path, newFileEdits(path, f))
+		for im in fe.imports {
+			if !usedOutside(f, im, fe.cuts) && slices.Any(m.d.Spots, func(s semhash.Spot) bool { strings.HasPrefix(s.Text, im.Path+".") }) && !slices.Contains(fe.drops, im.Path) {
+				fe.drops = fe.drops.Append(im.Path)
+			}
+		}
+		byFile[path] = fe
+	}
+	let mut edits = []Edit{}
+	let mut files = []string{}
+	for k, _ in byFile {
+		files = files.Append(k)
+	}
+	for k in slices.Sort(files) {
+		for fx in fixesOf(maps.GetOr(byFile, k, target)) {
+			edits = edits.Append(Edit{File: k, Fix: fx})
+		}
+	}
+	HoistPlanned{H: Hoist{Name: exported, Dest: dest.Path, Edits: edits}}
+}
+
+func newFileEdits(path string, f FileInput) fileEdits {
+	fileEdits{file: path, src: f.Src, imports: semhash.FileImports(f.Parsed), cuts: [](int, int){}, swaps: [](int, int, string){}, adds: []string{}, drops: []string{}}
+}
+
+func memberFile(inp Input, ws Workspace, m copyOf) FileInput { inp.Units[ws.Packages[m.pkg].Unit].Files[m.d.File] }
+
+// exportedName is name with its first letter, an ASCII lower case
+// letter, upper case; any other name is itself.
+func exportedName(name string) string {
+	if name.Len() == 0 || name[0] < byte('a') || name[0] > byte('z') {
+		return name
+	}
+	strings.ToUpper(name[0:1]) + name[1:name.Len()]
+}
+
+func lastPathElem(path string) string { path[strings.LastIndex(path, "/")+1 : path.Len()] }
+
+// boundName is the name a file's import of path binds, or "".
+func boundName(ims []semhash.Import, path string) string {
+	for im in ims {
+		if im.Path == path {
+			return im.Name
+		}
+	}
+	""
+}
+
+// pathBound is the path a file binds name to, or "".
+func pathBound(ims []semhash.Import, name string) string {
+	for im in ims {
+		if im.Name == name {
+			return im.Path
+		}
+	}
+	""
+}
+
+// lineSpan widens [s, e) to whole lines: the comment lines right above
+// it, and its last line's newline.
+func lineSpan(src string, s int, e int) (int, int) {
+	let mut start = strings.LastIndex(src[0:s], "\n") + 1
+	for start > 0 {
+		let prev = strings.LastIndex(src[0:start-1], "\n") + 1
+		if !strings.HasPrefix(strings.TrimSpace(src[prev:start-1]), "//") {
+			break
+		}
+		start = prev
+	}
+	let nl = strings.Index(src[e:src.Len()], "\n")
+	let mut end = if nl < 0 { src.Len() } else { e + nl + 1 }
+	// A blank line on both sides leaves one.
+	if start >= 2 && src[start-2:start] == "\n\n" && end < src.Len() && src[end] == byte('\n') {
+		end = end + 1
+	}
+	(start, end)
+}
+
+// replaceSpans applies (at, length, text) replacements to s.
+func replaceSpans(s string, spans [](int, int, string)) string {
+	let fixes = slices.Transform(spans, func(x (int, int, string)) Fix {
+		let (at, n, text) = x
+		Fix{Rule: "duplicate-func", InsertAt: at, Replace: n, Text: text}
+	})
+	ApplyFixes(s, fixes)
+}
+
+// usesIn is the offsets, in file fi of unit u, of the names that resolve
+// to m's declaration (bind's resolution over m's package).
+func usesIn(u UnitInput, fi int, m copyOf) []int {
+	let files = slices.Transform(u.Files, func(f FileInput) bind.File { bind.File{Name: f.Rel, Parsed: f.Parsed} })
+	let s = bind.Collect("hoist", files)
+	let ps = bind.BuildParents(files)
+	let uses = bind.BindUses(s, ps, files)
+	let df = files[m.d.File].Parsed
+	let target = dense.Index(bind.PNodeOf(ps, m.d.File, syntax.FuncDeclOf(df.Tree, m.d.Row).Name))
+	let p = files[fi].Parsed
+	if p.Failed {
+		return []int{}
+	}
+	let mut out = []int{}
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let n = syntax.NodeAt(p.Tree, i)
+		if syntax.KindOf(p.Tree, n) != syntax.KIdent {
+			continue
+		}
+		match bind.ResolutionOf(uses, ps, bind.PNodeOf(ps, fi, n)) {
+		case bind.Declared as d:
+			if dense.Index(d.At) == target {
+				out = out.Append(syntax.NodePos(p, n))
+			}
+		case _:
+		}
+	}
+	out
+}
+
+// usedOutside reports a token naming im's binding outside the import
+// declarations and the cut spans.
+func usedOutside(f FileInput, im semhash.Import, cuts [](int, int)) bool {
+	let p = f.Parsed
+	let ims = semhash.FileImports(p)
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let n = syntax.NodeAt(p.Tree, i)
+		if syntax.KindOf(p.Tree, n) != syntax.KIdent || syntax.TokText(p, syntax.NameOf(p.Tree, n).Tok) != im.Name {
+			continue
+		}
+		let at = syntax.NodePos(p, n)
+		let inCut = slices.Any(cuts, func(c (int, int)) bool {
+			let (s, e) = c
+			at >= s && at < e
+		})
+		let inImport = slices.Any(ims, func(x semhash.Import) bool { at >= x.At && at < x.End })
+		if !inCut && !inImport {
+			return true
+		}
+	}
+	false
+}
+
+// fixesOf turns a file's edits into Fixes: imports added before its first
+// import (or at its top), imports dropped with their line, spans cut and
+// spans replaced.
+func fixesOf(fe fileEdits) []Fix {
+	let mut out = []Fix{}
+	if fe.adds.Len() > 0 {
+		let at = if fe.imports.Len() > 0 { strings.LastIndex(fe.src[0:fe.imports[0].At], "\n") + 1 } else { 0 }
+		let tail = if fe.imports.Len() > 0 { "" } else { "\n" }
+		out = out.Append(Fix{Rule: "duplicate-func", InsertAt: at, Replace: 0, Text: strings.Join(slices.Transform(slices.Sort(fe.adds), func(p string) string { "import " + p + "\n" }), "") + tail})
+	}
+	for im in fe.imports {
+		if slices.Contains(fe.drops, im.Path) {
+			let (s, e) = lineSpan(fe.src, im.At, im.End)
+			out = out.Append(Fix{Rule: "duplicate-func", InsertAt: s, Replace: e - s, Text: ""})
+		}
+	}
+	for c in fe.cuts {
+		let (s, e) = c
+		out = out.Append(Fix{Rule: "duplicate-func", InsertAt: s, Replace: e - s, Text: ""})
+	}
+	for sw in fe.swaps {
+		let (at, n, text) = sw
+		out = out.Append(Fix{Rule: "duplicate-func", InsertAt: at, Replace: n, Text: text})
+	}
+	out
+}
+
+let hoistA = "import m/app\nimport m/util\n\n// total sums the items.\nfunc total(xs []app.Item) int {\n\tlet mut s = 0\n\tfor x in xs {\n\t\ts = util.Add(s, x.N)\n\t}\n\ts\n}\n\nfunc Sum(xs []app.Item) int { total(xs) }\n"
+
+let hoistB = "import m/app\nimport m/util\n\nfunc total(items []app.Item) int {\n\tlet mut acc = 0\n\tfor it in items {\n\t\tacc = util.Add(acc, it.N)\n\t}\n\tacc\n}\n\nfunc Count(xs []app.Item) int { total(xs) + util.Add(1, 0) }\n"
+
+// applied is each file's text after a hoist's edits.
+func applied(inp Input, ws Workspace, h Hoist) Map[string, string] {
+	let mut out = Map[string, string]{}
+	for p in ws.Packages {
+		for i, f in inp.Units[p.Unit].Files {
+			let path = p.Files[i]
+			let fixes = slices.Transform(slices.Filter(h.Edits, func(e Edit) bool { e.File == path }), func(e Edit) Fix { e.Fix })
+			out[path] = ApplyFixes(f.Src, fixes)
+		}
+	}
+	out
+}
+
+// A group of one Exact hash moves into the package of the type it uses:
+// under its capitalised name, the destination's own qualifier dropped, the
+// import it needs added there; each copy and its comment go, each use
+// calls the destination, and an import only the copy used is dropped.
+// A similar group never moves, and a group whose destination is std
+// stays, saying so.
+test HoistMovesTheExactGroup {
+	let (inp, ws) = workspaceOf([]wsPkg{
+		wsPkg{path: "m/util", imports: []int{}, entry: false, files: [](string, string){("util/util.ergo", "func Add(a int, b int) int { a + b }\n")}},
+		wsPkg{path: "m/app", imports: []int{0}, entry: false, files: [](string, string){("app/app.ergo", "type Item { N int }\n")}},
+		wsPkg{path: "m/a", imports: []int{0, 1}, entry: false, files: [](string, string){("a/a.ergo", hoistA)}},
+		wsPkg{path: "m/b", imports: []int{0, 1}, entry: false, files: [](string, string){("b/b.ergo", hoistB)}},
+	}, []string{})
+	let (moves, left) = PlanHoists(inp, ws)
+	assert moves.Len() == 1 && left.Len() == 0
+	assert moves[0].Name == "Total" && moves[0].Dest == "m/app"
+	let files = applied(inp, ws, moves[0])
+	let app = maps.GetOr(files, "app/app.ergo", "")
+	assert strings.HasPrefix(app, "import m/util\n\ntype Item { N int }\n")
+	assert strings.Contains(app, "func Total(xs []Item) int {") && strings.Contains(app, "s = util.Add(s, x.N)")
+	let a = maps.GetOr(files, "a/a.ergo", "")
+	assert a == "import m/app\n\nfunc Sum(xs []app.Item) int { app.Total(xs) }\n"
+	let b = maps.GetOr(files, "b/b.ergo", "")
+	assert b == "import m/app\nimport m/util\n\nfunc Count(xs []app.Item) int { app.Total(xs) + util.Add(1, 0) }\n"
+	let (inp2, ws2) = workspaceOf(dupPkgs, []string{"strings"})
+	let (moves2, left2) = PlanHoists(inp2, ws2)
+	assert moves2.Len() == 1 && moves2[0].Name == "Total"
+	assert slices.Any(left2, func(u Unmoved) bool { u.Name == "twice" && u.Why == "hoist it into std (it uses strings)" })
+	assert slices.Any(left2, func(u Unmoved) bool { u.Name == "label" && strings.HasPrefix(u.Why, "similar") })
+}

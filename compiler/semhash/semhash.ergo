@@ -398,26 +398,39 @@ func hashOf(srcs []string, name string) Decl { named(Of(filesOf(srcs)), name) }
 func importsOf(files []bind.File) Map[string, string] {
 	let mut out = Map[string, string]{}
 	for file in files {
-		let p = file.Parsed
-		if p.Failed {
+		for im in FileImports(file.Parsed) {
+			if out.Get(im.Name) == option.None {
+				out[im.Name] = im.Path
+			}
+		}
+	}
+	out
+}
+
+// Import is one import of a file: the name it binds (an alias, else the
+// path's last element), its path (go:PATH for a Go import) and the byte
+// span of its declaration.
+type Import { Name string, Path string, At int, End int }
+
+// FileImports is a parsed file's imports in source order.
+func FileImports(p syntax.Parsed) []Import {
+	let mut out = []Import{}
+	if p.Failed {
+		return out
+	}
+	let t = p.Tree
+	let fl = syntax.FileOf(t, syntax.Root(t))
+	for i in 0..syntax.Len(fl.Decls) {
+		let d = syntax.Item(t, fl.Decls, i)
+		if syntax.KindOf(t, d) != syntax.KImportDecl {
 			continue
 		}
-		let t = p.Tree
-		let fl = syntax.FileOf(t, syntax.Root(t))
-		for i in 0..syntax.Len(fl.Decls) {
-			let d = syntax.Item(t, fl.Decls, i)
-			if syntax.KindOf(t, d) != syntax.KImportDecl {
-				continue
-			}
-			let spec = syntax.ImportDeclOf(t, d).Spec
-			if syntax.KindOf(t, spec) != syntax.KImportSpec {
-				continue
-			}
-			let (name, path) = importOf(p, syntax.ImportSpecOf(t, spec))
-			if out.Get(name) == option.None {
-				out[name] = path
-			}
+		let spec = syntax.ImportDeclOf(t, d).Spec
+		if syntax.KindOf(t, spec) != syntax.KImportSpec {
+			continue
 		}
+		let (name, path) = importOf(p, syntax.ImportSpecOf(t, spec))
+		out = out.Append(Import{Name: name, Path: path, At: syntax.NodePos(p, d), End: syntax.NodeEnd(p, d)})
 	}
 	out
 }
