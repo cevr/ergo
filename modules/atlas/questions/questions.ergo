@@ -688,7 +688,7 @@ law BlockingQuestionForbiddenAcrossAllRoles() {
 			}
 		}
 	}
-	roles.Len() == 6
+	roles.Len() == 4
 }
 
 // AskAnswerWithdrawNonBlocking verifies non-blocking ask, single-wake answer, silent withdraw, and no double close.

@@ -12,8 +12,9 @@ import strings
 
 // readableRoles keeps a store written before ATLAS-ONE-MACHINE readable: a stored planner or reviewer node reads as a worker, a helper inside a role, since those roles are no longer representable. New writes never carry them.
 func readableRoles(text string) string {
-	let planner = strings.ReplaceAll(text, roleTag("Planner"), roleTag("Worker"))
-	strings.ReplaceAll(planner, roleTag("Reviewer"), roleTag("Worker"))
+	let worker = roleTag("Worker")
+	let planner = strings.ReplaceAll(text, roleTag("Planner"), worker)
+	strings.ReplaceAll(planner, roleTag("Reviewer"), worker)
 }
 
 func roleTag(name string) string { "{\"_tag\":\"Role\(name)\"}" }
@@ -22,7 +23,8 @@ func roleTag(name string) string { "{\"_tag\":\"Role\(name)\"}" }
 law RetiredRolesStayReadable(plain string) {
 	let old = "{\"_tag\":\"CmdSpawnSubagent\",\"role\":\(roleTag("Planner"))}"
 	let reviewer = "{\"role\":\(roleTag("Reviewer"))}"
-	readableRoles(old) == "{\"_tag\":\"CmdSpawnSubagent\",\"role\":\(roleTag("Worker"))}" && readableRoles(reviewer) == "{\"role\":\(roleTag("Worker"))}" && (strings.Contains(plain, "_tag") || readableRoles(plain) == plain)
+	let worker = roleTag("Worker")
+	readableRoles(old) == "{\"_tag\":\"CmdSpawnSubagent\",\"role\":\(worker)}" && readableRoles(reviewer) == "{\"role\":\(worker)}" && (strings.Contains(plain, "_tag") || readableRoles(plain) == plain)
 }
 
 // CurrentSchemaVersion returns the supported Atlas SQLite schema version.

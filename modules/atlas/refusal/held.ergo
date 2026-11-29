@@ -51,6 +51,8 @@ func FirstStartWorld() StartWorld {
 
 func modelName(m int) string { "m\(m)" }
 
+func modelOf(i int) int { ((i % 3) + 3) % 3 }
+
 func answer(s StartWorld, refused bool, given int, fault StartFault) StartWorld {
 	let mut w = s
 	w.Given = given
@@ -80,10 +82,10 @@ func StepStart(s StartWorld, act StartAct, fault StartFault) machines.Decision[S
 	let mut w = s
 	match act {
 	case ProviderAnswers as a:
-		if w.Phase != StartAsked || a.Given < 0 || a.Given > 2 {
+		if w.Phase != StartAsked {
 			return machines.Ignore
 		}
-		machines.Enter[StartWorld]{Next: answer(w, a.Refused, a.Given, fault)}
+		machines.Enter[StartWorld]{Next: answer(w, a.Refused, modelOf(a.Given), fault)}
 	case OutsideCancels, OutsideSaysNotThat:
 		if !AcceptsSteer(w.Phase) {
 			return machines.Ignore
@@ -93,12 +95,13 @@ func StepStart(s StartWorld, act StartAct, fault StartFault) machines.Decision[S
 		w.CancelledOnce = true
 		machines.Enter[StartWorld]{Next: w}
 	case OutsideChangesModel as c:
-		if !AcceptsSteer(w.Phase) || c.Model < 0 || c.Model > 2 || c.Model == w.Asked {
+		let to = modelOf(c.Model)
+		if !AcceptsSteer(w.Phase) || to == w.Asked {
 			return machines.Ignore
 		}
 		w = steer(w, fault)
 		w.Phase = StartSteered
-		w.Asked = c.Model
+		w.Asked = to
 		machines.Enter[StartWorld]{Next: w}
 	case HoldEnds:
 		let resumable = MayResume(w.Phase) || (fault == FaultResumeAfterCancel && w.Phase == StartCancelled)
@@ -153,7 +156,6 @@ type HeldStartLifecycle machine[StartWorld, StartAct] {
 	law ModelUsedIsModelReported always startUsedIsReported,
 
 	law OutsideCancelOfARefusedStart sometimes startCancelledFromOutside,
-	law SteeredModelRuns sometimes startSteeredThenRan,
 	law SubstitutionIsTold sometimes startSubstitutionTold,
 }
 
@@ -260,6 +262,12 @@ law OutsideModelChangeSteers(seed int) {
 		return n.Phase == StartSteered && n.Asked == 2 && n.SteersApplied == w.SteersApplied+1
 	}
 	n == w
+}
+
+// SteeredModelRuns: a refused start moved to another model from outside runs on that model, with one steer.
+law SteeredModelRuns() {
+	let held = nextStart(FirstStartWorld(), ProviderAnswers{Refused: true, Given: 1})
+	startSteeredThenRan(nextStart(nextStart(held, OutsideChangesModel{Model: 2}), StartRuns))
 }
 
 // NotThatCancels: "not that" from outside ends a held start as a cancel does.
