@@ -26,7 +26,6 @@ func KindOf(name string) option.Option[Kind] {
 	}
 }
 
-
 // Words are the vocabulary of Prose, short ones first, so a skewed draw
 // makes the frequent words short, as in a natural text.
 let Words = []string{"the", "of", "and", "a", "to", "in", "is", "it", "that", "was", "for", "on", "are", "with", "as", "at", "be", "this", "have", "from", "or", "one", "had", "by", "word", "but", "not", "what", "all", "were", "when", "we", "there", "can", "an", "your", "which", "their", "said", "each", "she", "do", "how", "will", "up", "other", "about", "out", "many", "then", "them", "these", "some", "would", "make", "like", "into", "time", "has", "look", "two", "more", "write", "see", "number", "way", "could", "people", "than", "first", "water", "been", "call", "who", "oil", "its", "now", "find", "long", "down", "day", "did", "get", "come", "made", "may", "part", "window", "compressor", "literal", "sequence", "offset", "block", "stream", "header", "boundary", "repetition"}

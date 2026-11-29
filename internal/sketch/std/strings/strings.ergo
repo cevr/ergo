@@ -163,7 +163,7 @@ law CutOrAllRejoins(s string, sep string) {
 		return false
 	}
 	let before, after = CutOrAll(s, sep)
-	if Contains(s, sep) { before + sep + after == s && (sep == "" || !Contains(before, sep)) } else { before == s && after == "" }
+	if Contains(s, sep) { before+sep+after == s && (sep == "" || !Contains(before, sep)) } else { before == s && after == "" }
 }
 
 // Lines is the lines of s, each with its line feed; a last line with no

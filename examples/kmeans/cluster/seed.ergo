@@ -7,7 +7,6 @@
 import rand
 import slices
 
-
 // SeedCentroids is k centroids of points (not empty) by k-means++ from
 // seed. When every point is a centroid already, the next is drawn
 // uniformly.

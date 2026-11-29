@@ -63,7 +63,7 @@ func ctree(l mut labeler, depth int) Node {
 	case 5:
 		Quest{Of: l.solid(depth - 1)}
 	case 6:
-		counted(&l.g, l.solid(depth - 1))
+		counted(&l.g, l.solid(depth-1))
 	case 7, 8:
 		let name = "g\(l.next)"
 		l.next += 1

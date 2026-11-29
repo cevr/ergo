@@ -130,7 +130,6 @@ law DecodeInvertsEncode(seed int, size int) {
 	back == p
 }
 
-
 // Program is size instructions drawn from seed: every kind, with small
 // values and targets that are mostly inside the program, sometimes its
 // end and sometimes outside it.

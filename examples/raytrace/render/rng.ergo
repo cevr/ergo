@@ -5,7 +5,6 @@
 import rand
 import raytrace/geom
 
-
 // PixelStream is the stream of pixel i of an image seeded with seed.
 func PixelStream(seed uint64, i int) rand.SplitMix64 {
 	rand.SplitMix(seed ^ (uint64(i) * 0xD1B54A32D192ED03))

@@ -16,10 +16,10 @@ type Gone { At int }
 type Bad { Why int }
 
 func c0(x int) int fails Gone | Bad {
-	if x % 7 == 0 {
+	if x%7 == 0 {
 		return Gone{At: x}
 	}
-	if x % 11 == 1 {
+	if x%11 == 1 {
 		return Bad{Why: x}
 	}
 	x * 3
@@ -33,7 +33,7 @@ func c1(x int) int fails Gone | Bad {
 }
 
 func c2(x int) int fails Gone | Bad {
-	if x % 5 == 2 {
+	if x%5 == 2 {
 		return c1(x + 2)
 	}
 	c1(x - 1)
@@ -95,7 +95,7 @@ func look(m Map[int, int], k int) int fails Gone {
 func table() Map[int, int] {
 	let mut m = Map[int, int]{}
 	for i in 0..1024 {
-		m = m.Put(i * 2, i)
+		m = m.Put(i*2, i)
 	}
 	m
 }
@@ -104,7 +104,7 @@ func orFails(n int) int {
 	let m = table()
 	let mut t = 0
 	for i in 0..n {
-		t = t + (look(m, i & 2047) catch {
+		t = t + (look(m, i&2047) catch {
 		case Gone as g:
 			g.At & 1
 		})
@@ -128,10 +128,10 @@ func get[T, F](b Box[T, F]) T fails F | Bad {
 }
 
 func boxOf(i int) Box[int, Gone] {
-	if i % 3 == 0 {
+	if i%3 == 0 {
 		return Bad2[Gone]{Error: Gone{At: i}}
 	}
-	if i % 7 == 1 {
+	if i%7 == 1 {
 		return Idle
 	}
 	Got[int]{Value: i}

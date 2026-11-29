@@ -121,13 +121,13 @@ func AppendUint64BE(b []byte, v uint64) []byte {
 law BigEndianPutsHighByteFirst(prefix []byte, v uint32) {
 	let b = AppendUint32BE(prefix, v)
 	let n = prefix.Len()
-	b.Len() == n+4 && b[n] == byte((v >> uint32(24)) & uint32(0xff)) && b[n+3] == byte(v & uint32(0xff)) && Uint32BE(b, n) == v
+	b.Len() == n+4 && b[n] == byte((v>>uint32(24))&uint32(0xff)) && b[n+3] == byte(v&uint32(0xff)) && Uint32BE(b, n) == v
 }
 
 // BigEndianWidthsAgree: the 16- and 64-bit appends are the low bytes and
 // the two 32-bit halves, in the same order.
 law BigEndianWidthsAgree(v uint64) {
 	let w = AppendUint64BE([]byte{}, v)
-	let h = AppendUint16BE([]byte{}, uint16(v & uint64(0xffff)))
-	Uint32BE(w, 0) == uint32((v>>uint64(32))&uint64(0xffffffff)) && Uint32BE(w, 4) == uint32(v & uint64(0xffffffff)) && h[0] == w[6] && h[1] == w[7]
+	let h = AppendUint16BE([]byte{}, uint16(v&uint64(0xffff)))
+	Uint32BE(w, 0) == uint32((v>>uint64(32))&uint64(0xffffffff)) && Uint32BE(w, 4) == uint32(v&uint64(0xffffffff)) && h[0] == w[6] && h[1] == w[7]
 }

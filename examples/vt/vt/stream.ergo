@@ -398,4 +398,3 @@ func enter(p mut Stream, s State, b byte, k Counts) {
 	case Ground, EscapeIntermediate, CsiIntermediate, CsiParam, CsiIgnore, DcsParam, DcsIntermediate, DcsIgnore:
 	}
 }
-

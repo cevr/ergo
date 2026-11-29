@@ -75,7 +75,6 @@ func isReady(m engine.Mode) bool {
 // Script is the presses, and the time the run ends.
 type Script { Lines []Line, End duration }
 
-
 // Read reads the lines of a script. Each line is `@MS WORD`: MS is the
 // time in milliseconds, never earlier than the line before, and WORD is
 // start, stop, compute, fault or end, which must be last. A blank line or

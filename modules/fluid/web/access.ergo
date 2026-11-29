@@ -18,7 +18,6 @@ law AccessOfWebIsAccessOfPart(seed []int, links bool) {
 	a11y.Print(a11y.OfHTML(markup)) == a11y.Print(a11y.Of(tree))
 }
 
-
 let words = []string{"a", "b c", "<x>", "&amp", "\"q\"", "it's", "é", ""}
 
 let pressRoles = []part.Role{part.Button, part.Tab, part.MenuItem, part.Choice, part.Switch, part.Checkbox, part.Link, part.Generic}

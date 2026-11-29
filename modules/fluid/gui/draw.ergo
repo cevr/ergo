@@ -182,7 +182,6 @@ func Case(seed []int) (string, string) {
 	(a11y.Print(a11y.OfUI(&f)), a11y.Print(a11y.Narrow(a11y.Of(tree))))
 }
 
-
 let words = []string{"a", "b c", "<x>", "&amp", "it's", "é", ""}
 
 // carriedRoles is every part role ui carries.

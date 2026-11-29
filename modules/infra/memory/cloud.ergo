@@ -9,7 +9,6 @@ import option
 import sync
 import testing
 
-
 // through runs effect as one call through f: it fails before the effect,
 // or after it, when the call is the one Arm chose.
 func through(f testing.Fuse, id string, effect func()) fails infra.Failed {

@@ -14,7 +14,6 @@ import ui
 // Piece is one node of a generated view.
 type Piece = Group{Row bool, Gap int, Pad int, Kids []Piece} | Words{Text string} | Button{Label string, Holds int} | Box{Label string} | Switch{Label string} | Field{Label string} | Picture{Label string} | Kit{Name string, Code int} | Said{Text string} | Pad{Label string} | Fade{Label string}
 
-
 // pieces is a group of depth d of seed's generator: a column at even
 // depth, a row at odd depth, of one to four pieces; at depth 2 its pieces
 // are leaves. Labels are numbered from k, so every label is its own; the

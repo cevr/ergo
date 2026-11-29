@@ -54,7 +54,6 @@ law IdsNeverReused(gaps []int, kinds []int, ids []int) {
 // Script is the presses, and the time the run ends.
 type Script { Lines []Line, End duration }
 
-
 // Read reads the lines of a script. Each line is `@MS WORD [ID]`: MS is
 // the time in milliseconds, never earlier than the line before, and WORD
 // is start, cancel ID, cancelall, restart ID or end, which must be last.

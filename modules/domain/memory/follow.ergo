@@ -34,7 +34,6 @@ func Save(c Cursor, follower string, stream string, at int) fails domain.Unkept 
 	c.at.Update(func(m Map[Place, int]) Map[Place, int] { m.Put(placeOf(follower, stream), at) })
 }
 
-
 // Saves is a cursor whose saves go through a fuse.
 type Saves { inner Cursor, fuse testing.Fuse } implements domain.Cursor
 

@@ -1,3 +1,4 @@
+# std law ledger (runtime.md, Tests 10). Written by go run ./scripts/stdlaws; do not edit.
 fact go bytes.Contains reads b validated by guard with go1.27.4 h1:cjBd+Wj68ykmOG/0VfhzAw9Y/6+aNOuA5w1pzzNWNwI=
 fact go bytes.Contains reads subslice validated by guard with go1.27.4 h1:NGZ/40nmolN/5kdueJEj+fUVaOqk8FUjpGTpL+sP0Kw=
 fact go bytes.ContainsFunc sync callbacks validated by guard with go1.27.4 h1:YyoKNgseXLR57iBUEfwJ2kErj3mb0B0FYGK81ko2V/A=
@@ -172,25 +173,12 @@ fact go unicode pure members validated by guard with go1.27.4 h1:xrgHefhY5L5swJn
 fact go unicode/utf16 pure members validated by guard with go1.27.4 h1:K4aT3aUE7yWhZc1b6BS8ydNOtgVDCAJ1L9aTgSqJp8Q=
 fact go unicode/utf8 pure members validated by guard with go1.27.4 h1:5gjyDHvaVojxyercf1zdUm+G09IguET6X0RIacP+gjo=
 law bits.RotateKeepsOnes validated by eval with go1.27.4 h1:jkq3gVnp5Rq0awjyucsBiOSHOpCngoSLaiUJihHHHU0=
-law collections.MapFold.FoldOfMap for ergo.local/prototype/internal/sketch/std/option.Option validated by eval h1:fjxWomjjxx4j2HVyTz8vtNq5Q7HEMqkKt3Cb27p9xy8=
+law collections.MapFold.FoldOfMap for collections.[]T validated by eval with go1.27.4 h1:Pml61yF0uJCMI+gPTEnLtac/TYV4lvw01lOr23ELmV0=
 law collections.MapFold.FoldOfMap for option.Option validated by eval h1:pWVDvge3rpPmh2J/exA933/9HIpvYe+KyHbrtv4dMgc=
-law collections.Mappable.MapFuses for ergo.local/prototype/internal/sketch/std/option.Option validated by eval h1:bSAcS0//lEDI2YA/4nN5sPNHz3cPBj3jiccqPQM6uEk=
+law collections.Mappable.MapFuses for collections.[]T validated by eval with go1.27.4 h1:wrzJYrWqd1GVJnwsynpvEYMTcQlr40w66QXQZK94Smw=
 law collections.Mappable.MapFuses for option.Option validated by eval h1:h+ckVE7N8w6Tz9Aoa498KdXSHTPhU7k5gkUm9Pe+ehM=
 law collections.SliceFoldOfMap validated by eval with go1.27.4 h1:O+i79wSxxNhN7WQbexPd+POMnC1YX0lwVmD5ItQ7YiM=
 law collections.SliceMapFuses validated by eval with go1.27.4 h1:Yg2oS3QU9cE08C81Wt1sV3eYnSitw7tezGhaH6A9mHU=
-law ergo.local/prototype/internal/sketch/std/bits.RotateKeepsOnes validated by eval with go1.27.4 h1:yp8RJrcmvbvT9M+eeYpgbrMlfSPO9mZiSxkLa/wsyJA=
-law ergo.local/prototype/internal/sketch/std/hex.DecodeInvertsEncode skipped with runtime/v1/digest@e958cc1575e5 h1:d5qACJHrv7recsDIgCttvicECq4AzRH7coM1zXJzpZU=
-law ergo.local/prototype/internal/sketch/std/hex.EncodeDoublesLength skipped with go1.27.4,runtime/v1/digest@0f15dcb98673 h1:Uu34YLyfXwbf0SfuBkT8pQM75GRyXBN3NBSRSbqcna4=
-law ergo.local/prototype/internal/sketch/std/slices.FilterFuses under linux/amd64 validated by eval with runtime/v1@d6c306101549 h1:LwtHLRcm53+O/LG+eJjpPAk6INe1mVmrsdCTf1g38CI=
-law ergo.local/prototype/internal/sketch/std/slices.FilterThenTransform under linux/amd64 validated by eval with go1.27.4,runtime/v1@d6c306101549 h1:yyzr7Urhe5qzbFAFk+QAz7qvwXzmWOFOG5oEAIW/xLU=
-law ergo.local/prototype/internal/sketch/std/slices.TransformFuses validated by eval with go1.27.4 h1://Ld8Ve2wpidFtlk4z86CYrm81pdul7Z1Vg6sYAWScE=
-law ergo.local/prototype/internal/sketch/std/slices.TransformThenFilter under linux/amd64 validated by eval with go1.27.4,runtime/v1@d6c306101549 h1:nlZGLDhYdLHYubFwitHAlHa4Y+oNvOhgO4TTAMXUXR4=
-law ergo.local/prototype/internal/sketch/std/strconv.AtoiInvertsItoa under linux/amd64 skipped with go1.27.4,runtime/v1@8695e4de2dfe h1:eQ3+H+VhpI6FlTjezamk9YKAjXu+qNvFbZpCJi9jCQM=
-law ergo.local/prototype/internal/sketch/std/strconv.ParseBoolInvertsFormat validated by eval with go1.27.4 h1:ezBLrH1Um4MFZMNB6jWJZfqF0uwmCQyvg+rxamPlHDM=
-law ergo.local/prototype/internal/sketch/std/strconv.ParseIntInvertsFormat under linux/amd64 skipped with go1.27.4,runtime/v1@a98bd0b151ab h1:kZGcV3tOVjmTmQADVVB82ZLCQK9LWuYjYS4sBcz2sBw=
-law ergo.local/prototype/internal/sketch/std/strconv.UnquoteInvertsQuote under linux/amd64 skipped with go1.27.4,runtime/v1@c1ad39f77b02 h1:VaGiFneR2HsUnfsbETbyqW7HJM1LoPFgyeguuVfX3uE=
-law ergo.local/prototype/internal/sketch/std/strings.ToLowerIsIdempotent validated by eval with go1.27.4 h1:ekLB/Hovbjd+WwHV7U9ZWjVcLUP/tMxhPeOOAT2eQWg=
-law ergo.local/prototype/internal/sketch/std/strings.TrimSpaceIsIdempotent validated by eval with go1.27.4 h1:6KmFQBbiVXq4gRg5x+GDdfgPW/SwZuvsXRkS03/b/us=
 law hex.DecodeInvertsEncode validated by eval with runtime/v1/digest@e958cc1575e5 h1:UJzfQ3vrqrlxZ4R3DGQ6F/kStZDUN6SxjC0+9FLvGHs=
 law hex.EncodeDoublesLength validated by eval with go1.27.4,runtime/v1/digest@0f15dcb98673 h1:WeE3UvUIUvLjuXrTE5f/aVCVi2HLuZ2utZsUv4c/hNw=
 law json.Text.PlainIsRaw for json.text at ("None") under linux/amd64 proved by native with go1.27.4,runtime/v1@ab58a6c011c9 h1:vBdrQFBut1NHKn3fZXMfR3EoxDO4lJkFPQg672uxq7s=

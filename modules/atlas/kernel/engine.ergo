@@ -395,15 +395,15 @@ law RunCellHandedAndFilterLaw() {
 		LostBindings: []string{},
 	})
 	let outcomes = Map[string, ScriptedOutcome]{}.Put("start_bg()", ScriptedOutcome{
-			Status:        EvalHanded,
-			ValueJSON:     "null",
-			Logs:          "",
-			ErrorKind:     "unfinished",
-			ErrorMessage:  "handed to background",
-			BindingsJSON:  "{\"h\":\"c-live\"}",
-			Cut:           option.Some[CutReport]{Value: cutRep},
-			LostOnRestore: []string{},
-		})
+		Status:        EvalHanded,
+		ValueJSON:     "null",
+		Logs:          "",
+		ErrorKind:     "unfinished",
+		ErrorMessage:  "handed to background",
+		BindingsJSON:  "{\"h\":\"c-live\"}",
+		Cut:           option.Some[CutReport]{Value: cutRep},
+		LostOnRestore: []string{},
+	})
 	let eng = NewScriptedEngine(outcomes)
 	let req = makeTestEvalReq(subagent.RoleRoot, "start_bg()", []string{"question", "subagents", "shell"}, []handle.HandleID{"c-live"})
 	let (nextReg, res) = RunCellWithEngine(eng, reg, req) catch {

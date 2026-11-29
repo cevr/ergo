@@ -120,7 +120,10 @@ func orFailsLet(m Map[int, int], n int) int {
 	let mut t = 0
 	for i in 0..n {
 		let k = i & 2047
-		t = t + (viaOrFailLet(m, k) catch { case miss as e: e.Key & 1 })
+		t = t + (viaOrFailLet(m, k) catch {
+		case miss as e:
+			e.Key & 1
+		})
 	}
 	t
 }
@@ -129,7 +132,10 @@ func myOrFailsLet(m Map[int, int], n int) int {
 	let mut t = 0
 	for i in 0..n {
 		let k = i & 2047
-		t = t + (viaMyOrFailLet(m, k) catch { case miss as e: e.Key & 1 })
+		t = t + (viaMyOrFailLet(m, k) catch {
+		case miss as e:
+			e.Key & 1
+		})
 	}
 	t
 }
@@ -138,7 +144,10 @@ func myOrFails(m Map[int, int], n int) int {
 	let mut t = 0
 	for i in 0..n {
 		let k = i & 2047
-		t = t + (viaMyOrFail(m, k) catch { case miss as e: e.Key & 1 })
+		t = t + (viaMyOrFail(m, k) catch {
+		case miss as e:
+			e.Key & 1
+		})
 	}
 	t
 }
@@ -147,7 +156,7 @@ func myOrFails(m Map[int, int], n int) int {
 func table() Map[int, int] {
 	let mut m = Map[int, int]{}
 	for i in 0..1024 {
-		m = m.Put(i * 2, i)
+		m = m.Put(i*2, i)
 	}
 	m
 }
@@ -167,7 +176,10 @@ func orFails(m Map[int, int], n int) int {
 	let mut t = 0
 	for i in 0..n {
 		let k = i & 2047
-		t = t + (viaOrFail(m, k) catch { case miss as e: e.Key & 1 })
+		t = t + (viaOrFail(m, k) catch {
+		case miss as e:
+			e.Key & 1
+		})
 	}
 	t
 }
@@ -176,7 +188,10 @@ func orFailsHand(m Map[int, int], n int) int {
 	let mut t = 0
 	for i in 0..n {
 		let k = i & 2047
-		t = t + (viaMatch(m, k) catch { case miss as e: e.Key & 1 })
+		t = t + (viaMatch(m, k) catch {
+		case miss as e:
+			e.Key & 1
+		})
 	}
 	t
 }
@@ -184,7 +199,7 @@ func orFailsHand(m Map[int, int], n int) int {
 func maps(m Map[int, int], n int) int {
 	let mut t = 0
 	for i in 0..n {
-		t = t + optOr(optMap(m.Get(i & 2047), func(v int) int { v * 2 + 1 }), 0)
+		t = t + optOr(optMap(m.Get(i&2047), func(v int) int { v*2 + 1 }), 0)
 	}
 	t
 }
@@ -194,7 +209,7 @@ func mapsHand(m Map[int, int], n int) int {
 	for i in 0..n {
 		t = t + match m.Get(i & 2047) {
 		case Some[int] as v:
-			v.Value * 2 + 1
+			v.Value*2 + 1
 		case None:
 			0
 		}
@@ -207,7 +222,7 @@ func mapsHand(m Map[int, int], n int) int {
 func thens(m Map[int, int], n int) int {
 	let mut t = 0
 	for i in 0..n {
-		t = t + optOr(optThen(m.Get(i & 2047), func(v int) Option[int] { m.Get(v) }), 0)
+		t = t + optOr(optThen(m.Get(i&2047), func(v int) Option[int] { m.Get(v) }), 0)
 	}
 	t
 }
@@ -233,7 +248,7 @@ func thensHand(m Map[int, int], n int) int {
 func mapOrs(m Map[int, int], n int) int {
 	let mut t = 0
 	for i in 0..n {
-		t = t + optMapOr(m.Get(i & 2047), 0, func(v int) int { v * 2 + 1 })
+		t = t + optMapOr(m.Get(i&2047), 0, func(v int) int { v*2 + 1 })
 	}
 	t
 }
@@ -266,7 +281,7 @@ func orElsesHand(m Map[int, int], n int) int {
 func filters(m Map[int, int], n int) int {
 	let mut t = 0
 	for i in 0..n {
-		t = t + optOr(optFilter(m.Get(i & 2047), func(v int) bool { v & 1 == 0 }), 0)
+		t = t + optOr(optFilter(m.Get(i&2047), func(v int) bool { v&1 == 0 }), 0)
 	}
 	t
 }
@@ -276,7 +291,7 @@ func filtersHand(m Map[int, int], n int) int {
 	for i in 0..n {
 		t = t + match m.Get(i & 2047) {
 		case Some[int] as v:
-			if v.Value & 1 == 0 {
+			if v.Value&1 == 0 {
 				v.Value
 			} else {
 				0

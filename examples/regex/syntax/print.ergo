@@ -142,4 +142,3 @@ func contains(s string, c byte) bool {
 	}
 	false
 }
-

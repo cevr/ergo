@@ -314,7 +314,7 @@ func paeth(a int, b int, c int) int {
 func direct(raw []byte, h header) []byte fails BadFilter {
 	let rb = rowBytes(h, h.width)
 	let bpp = filterBpp(h)
-	let mut pix = slices.Repeat([]byte{0}, h.height * rb)
+	let mut pix = slices.Repeat([]byte{0}, h.height*rb)
 	for y in 0..h.height {
 		let src = y*(rb+1) + 1
 		let f = int(raw[src-1])
@@ -405,7 +405,7 @@ func unfilterInto(dst mut []byte, o int, up int, hasUp bool, raw []byte, src int
 func expanded(raw []byte, p parsed, layout raster.Layout, depth raster.Depth) []byte fails BadFilter | BadPalette {
 	let h = p.hdr
 	let obpp = raster.PixelBytes(layout, depth)
-	let mut pix = slices.Repeat([]byte{0}, h.width * h.height * obpp)
+	let mut pix = slices.Repeat([]byte{0}, h.width*h.height*obpp)
 	let passes = if h.interlace == 0 { []pass{pass{x0: 0, y0: 0, dx: 1, dy: 1}} } else { adam7 }
 	let bpp = filterBpp(h)
 	let mut at = 0
@@ -415,7 +415,7 @@ func expanded(raw []byte, p parsed, layout raster.Layout, depth raster.Depth) []
 		let (pw, ph) = passSize(h, ps)
 		if pw > 0 && ph > 0 {
 			let rb = rowBytes(h, pw)
-			cur = slices.Repeat([]byte{0}, 2 * rb)
+			cur = slices.Repeat([]byte{0}, 2*rb)
 			for y in 0..ph {
 				let o = (y % 2) * rb
 				let up = ((y + 1) % 2) * rb

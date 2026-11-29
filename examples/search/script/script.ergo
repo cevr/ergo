@@ -13,7 +13,6 @@ import task
 import testing
 import time
 
-
 // Script is a read script: the signals at their times, and the time the
 // run ends.
 type Script { Trace []machines.Timed[search.Signal], End duration }

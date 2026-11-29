@@ -31,7 +31,6 @@ type Line { At int, Act Act }
 // Script is the acts, and the time the run ends.
 type Script { Lines []Line, End int }
 
-
 // Read reads the lines of a script: `@MS open URL`, `@MS link LABEL`,
 // `@MS away HREF`, `@MS type TEXT` (the rest of the line, maybe empty),
 // `@MS back` and `@MS end`, which must be last. The times never go back.

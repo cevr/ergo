@@ -121,7 +121,7 @@ law CbrtIsOdd(x float64) { IsNaN(x) || Cbrt(-x) == -Cbrt(x) }
 
 law CbrtOfCube(k int) {
 	let x = float64(k % 100000)
-	Cbrt(x * x * x) == x
+	Cbrt(x*x*x) == x
 }
 
 // Log2 is the binary logarithm of x, as Go's math.Log2, with Log's

@@ -15,7 +15,6 @@ import testing
 import time
 import ui
 
-
 // Line is one line of a script: a list to start from, a click, or a count
 // of the click before it.
 type Line = Given{Counts []int} | Click{Act ui.Act, Says string} | Stats

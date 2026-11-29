@@ -140,7 +140,6 @@ law StepFollowsTheModel(seed int, steps int) {
 	true
 }
 
-
 func seeded(seed int) rand.SplitMix64 { rand.SplitMix(uint64(seed)) }
 
 func phaseOf(k int) Phase {

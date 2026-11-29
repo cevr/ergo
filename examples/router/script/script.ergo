@@ -16,7 +16,6 @@ import tasks
 import testing
 import time
 
-
 // Command is a line of the script: a signal to the router; a message to
 // carry; Drop, which makes the registry drop its next check (a defect
 // that restarts the router); or Restart, which stops the router and opens

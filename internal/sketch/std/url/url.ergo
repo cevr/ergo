@@ -229,7 +229,7 @@ law UnescapeInvertsEscape(s string) {
 
 // UnescapeKeepsBadEscapes: a '%' with no two hex digits after it stays.
 law UnescapeKeepsBadEscapes(s string) {
-	Unescape(s + "%") == Unescape(s) + "%" && Unescape("%zz" + s) == "%zz" + Unescape(s) && Unescape("%4a+") == "J+"
+	Unescape(s+"%") == Unescape(s)+"%" && Unescape("%zz"+s) == "%zz"+Unescape(s) && Unescape("%4a+") == "J+"
 }
 
 // QueryUnescape is Go's url.QueryUnescape: '+' is a space.

@@ -7,7 +7,6 @@ import rand
 // base is a solved grid.
 let base = "534678912672195348198342567859761423426853791713924856961537284287419635345286179"
 
-
 // Solution is a solved grid of seed: base with its digits relabelled,
 // its bands and stacks swapped, and rows and columns swapped within
 // them. Each step keeps a grid solved.

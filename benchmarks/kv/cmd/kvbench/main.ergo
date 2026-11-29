@@ -31,7 +31,7 @@ func gets(n int) int fails kv.Failed {
 	let s = memory.New()
 	let ks = keys()
 	for k in ks {
-		try s.Put(k, "value of " + k)
+		try s.Put(k, "value of "+k)
 	}
 	let mut found = 0
 	for i in 0..n {

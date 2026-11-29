@@ -36,7 +36,7 @@ func Build(rows int) Tree {
 	let mut b = []int{}
 	let mut extra = []int{}
 	for i in 0..rows {
-		kind = kind.Append((i * 7 + i / 5) % 5)
+		kind = kind.Append((i*7 + i/5) % 5)
 		a = a.Append(i % 97)
 		b = b.Append(i % 31)
 		extra = extra.Append(i % 3)
