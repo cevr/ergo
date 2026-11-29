@@ -460,6 +460,9 @@ case examples/pipeline/surfaces
 case examples/pipeline/view
 case examples/pure-eval/cmd/pure-eval
 case examples/pure-eval/limit
+case examples/qualify/cmd/qualify
+case examples/qualify/providers
+case examples/qualify/s3fake
 case examples/query-table/cmd/query-table
 case examples/query-table/dino
 case examples/query-table/explorer
@@ -1395,6 +1398,7 @@ case program examples/particles/...
 case program examples/permit-wizard/...
 case program examples/pipeline/...
 case program examples/pure-eval/...
+case program examples/qualify/...
 case program examples/query-table/...
 case program examples/quiz/...
 case program examples/quota/...
@@ -1464,6 +1468,7 @@ case program models/region
 case program models/registry
 case program models/replica
 case program models/runner
+case program models/sched
 case program models/supervise
 case program models/uiboundary
 case program models/uiloop
@@ -1483,6 +1488,7 @@ case program modules/infra-local/...
 case program modules/infra/...
 case program modules/objstore/...
 case program modules/orchestrate/...
+case program modules/qualify/...
 case program modules/simd/...
 case program modules/sqlite/...
 case program modules/tn1/...
@@ -1743,10 +1749,18 @@ case unused internal/sketch/std/workflow/memory/memory.ergo
 case unused internal/sketch/std/workflow/store.ergo
 case unused internal/sketch/std/yaml/scalar.ergo
 case unused internal/sketch/std/zlib/adler32.ergo
-site S104 stage0-only in internal/sketch/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 11:1: S104 extern go strings/x.F: no binding for Go package "strings/x"; run ergo bind go strings/x (docs/spec/interop.md) [go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7]
-site S106 extra in examples/gointerop/cmd/uptime: main.ergo 11:30: S106 hostClock does not implement clock: hostClock.Now requires {}, which the interface's method does not (README Gap 17: a provider's build holds go.Foreign or Ambient for it; any other capability stays with context construction) (types.md, Interface assignability 1)
-site S108 extra in examples/atlas/cmd/atlas: main.ergo 270:19: S108 cannot use invalid type as api.Output in argument
-site S108 stage0-only in internal/sketch/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 10:1: S108 extern go html.EscapeString runs Go that is not on the reviewed pure list; declare needs go.Foreign (only main provides it) (docs/spec/interop.md) [go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7]
-site S108 stage0-only in internal/sketch/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 7:1: S108 extern go os.Getenv reads the host process through a host row of internal/gofacts; declare needs Ambient (only main provides it) (docs/spec/interop.md) [go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7]
-site S108 stage0-only in internal/sketch/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 8:1: S108 extern go time.Sleep runs Go that is not on the reviewed pure list; declare needs go.Foreign (only main provides it) (docs/spec/interop.md) [go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7]
-site S109 stage0-only in internal/sketch/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 9:1: S109 extern go os/signal.Stop is not imported from Go: parameter 1: Ergo has no channels (196c); wrap the Go channel in a Go function of your module, or use std queue (the binding of os/signal refuses it) [go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7]
+site S104 stage0-only in internal/sketch/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 11:1+45: S104 extern go strings/x.F: no binding for Go package "strings/x"; run ergo bind go strings/x (docs/spec/interop.md) [go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7]
+site S108 extra in examples/atlas/cmd/atlas: main.ergo 270:19+3: S108 cannot use invalid type as api.Output in argument
+site S108 extra in internal/sketch/std/process: child.ergo 823:54+17: S108 cannot use time.Manual as Scheduler in argument
+site S108 extra in internal/sketch/std/process: process.ergo 107:80+17: S108 cannot use time.Manual as Scheduler in argument
+site S108 extra in internal/sketch/std/process: process.ergo 124:95+17: S108 cannot use time.Manual as Scheduler in argument
+site S108 extra in internal/sketch/std/process: process.ergo 165:87+17: S108 cannot use time.Manual as Scheduler in argument
+site S108 extra in internal/sketch/std/process: process.ergo 300:17+1: S108 cannot use time.Manual as Scheduler in argument
+site S108 extra in unused internal/sketch/std/process/process.ergo: p.ergo 107:80+17: S108 cannot use time.Manual as Scheduler in argument
+site S108 extra in unused internal/sketch/std/process/process.ergo: p.ergo 124:95+17: S108 cannot use time.Manual as Scheduler in argument
+site S108 extra in unused internal/sketch/std/process/process.ergo: p.ergo 165:87+17: S108 cannot use time.Manual as Scheduler in argument
+site S108 extra in unused internal/sketch/std/process/process.ergo: p.ergo 300:17+1: S108 cannot use time.Manual as Scheduler in argument
+site S108 stage0-only in internal/sketch/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 10:1+56: S108 extern go html.EscapeString runs Go that is not on the reviewed pure list; declare needs go.Foreign (only main provides it) (docs/spec/interop.md) [go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7]
+site S108 stage0-only in internal/sketch/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 7:1+48: S108 extern go os.Getenv reads the host process through a host row of internal/gofacts; declare needs Ambient (only main provides it) (docs/spec/interop.md) [go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7]
+site S108 stage0-only in internal/sketch/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 8:1+43: S108 extern go time.Sleep runs Go that is not on the reviewed pure list; declare needs go.Foreign (only main provides it) (docs/spec/interop.md) [go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7]
+site S109 stage0-only in internal/sketch/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 9:1+41: S109 extern go os/signal.Stop is not imported from Go: parameter 1: Ergo has no channels (196c); wrap the Go channel in a Go function of your module, or use std queue (the binding of os/signal refuses it) [go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7]
