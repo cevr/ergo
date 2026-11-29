@@ -7,13 +7,13 @@ import github.com/cevr/ergo/modules/atlas/unitrun
 import github.com/cevr/ergo/modules/atlas/unitrun/lanework
 
 // Host is where a service runs units: nowhere, or on this machine's files and programs with its clock.
-type Host = NoUnits{} | OnHost{Files fs.Host, Run exec.Host, NowMs int64, Lanework string}
+type Host = NoUnits{} | OnHost{Files fs.Host, Run exec.Host, Now func() int64, Lanework string}
 
-// NowOf is h's clock, 0 for no host.
+// NowOf is h's clock read now, 0 for no host.
 func NowOf(h Host) int64 {
 	match h {
 	case OnHost as o:
-		o.NowMs
+		o.Now()
 	case NoUnits:
 		int64(0)
 	}
@@ -45,7 +45,7 @@ func RunBrief(store memory.Store, h Host, briefPath string) unitrun.RunState fai
 			case unitrun.BadBrief as e:
 				return unitrun.UnitFailed{Reason: e.Reason}
 			}
-			try unitrun.Drive(store, WorkspacesFor(o, b, briefPath), unitrun.ProcessHands(), briefPath, o.NowMs, 1000000)
+			try unitrun.Drive(store, WorkspacesFor(o, b, briefPath), unitrun.ProcessHands(), briefPath, o.Now(), 1000000)
 		}
 	}
 }

@@ -267,7 +267,7 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	case option.None:
 		"scripts/lanework/lanework.sh"
 	}
-	let srv = serve.AtlasServer{..plain, Service: api.WithUnits(plain.Service, units.OnHost{Files: fs.NewHost(), Run: exec.NewHost().InheritEnv(exec.PathOf(process.Environ())), NowMs: nowFn(), Lanework: lanework})}
+	let srv = serve.AtlasServer{..plain, Service: api.WithUnits(plain.Service, units.OnHost{Files: fs.NewHost(), Run: exec.NewHost().InheritEnv(exec.PathOf(process.Environ())), Now: nowFn, Lanework: lanework})}
 
 	let env = Env{Process: process, Parsed: parsed, Store: store, Srv: srv, Now: nowFn}
 	for _, c in cmds {
