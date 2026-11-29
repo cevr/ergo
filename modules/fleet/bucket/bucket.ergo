@@ -4,10 +4,14 @@
 // name's prefix:
 //   - cells/<cell>/record: the ownership record, "<owner> <inc> <epoch>";
 //   - nodes/<node>/lease: the node's lease, "<inc> <until>";
-//   - cells/<cell>/e<epoch>/base: the base the epoch's owner restored, a
-//     line "<id> <bytes>" (both in hex) per write;
-//   - cells/<cell>/e<epoch>/s<seq>: a segment, one such line, its slot
-//     zero-padded to 12 digits so the store's listing is the order.
+//   - cells/<cell>/e<epoch>/base: the base the epoch's owner restored: a
+//     line of the ids of its writes (each in hex, a space between), then
+//     its pages, as owner.EncodePages writes them;
+//   - cells/<cell>/e<epoch>/s<seq>: a segment: a line of its write's id
+//     in hex, then the pages its commit wrote, its slot zero-padded to 12
+//     digits so the store's listing is the order. The pages are the bytes
+//     as they are, not in hex: a page is most of a segment, and hex would
+//     double what each put sends.
 // Claim and PutLease are CreateIfAbsent and PutIfMatch on the tag read;
 // PutSegment is CreateIfAbsent.
 
@@ -127,19 +131,36 @@ func PutLease(b Bucket, node owner.Name, l owner.Lease, read owner.LeaseRead) ow
 	owner.Leased{Lease: l, Tag: tag}
 }
 
-func line(w owner.Write) string { hex.Encode(w.Id) + " " + hex.Encode(w.Bytes) }
+// split is text's line before the first newline, and the bytes after it.
+func split(text string, what string, k objstore.Key) (string, string) fails objstore.Unavailable {
+	let at = strings.IndexByte(text, '\n')
+	if at < 0 {
+		return malformed(what, k)
+	}
+	(text[0:at], text[at+1:])
+}
 
 func writeOf(text string, k objstore.Key) owner.Write fails objstore.Unavailable {
-	let parts = strings.Split(text, " ")
-	if parts.Len() != 2 {
-		return malformed("write", k)
+	let (id, pages) = try split(text, "segment", k)
+	owner.Write{Id: try unhex(id, "segment", k), Bytes: pages}
+}
+
+func baseOf(text string, k objstore.Key) owner.State fails objstore.Unavailable {
+	let (line, bytes) = try split(text, "base", k)
+	let mut ids = []string{}
+	for x in strings.Fields(line) {
+		ids = ids.Append(try unhex(x, "base", k))
 	}
-	owner.Write{Id: try unhex(parts[0], "write", k), Bytes: try unhex(parts[1], "write", k)}
+	let pages = owner.DecodePages(bytes) catch {
+	case owner.BadPages:
+		return malformed("base", k)
+	}
+	owner.State{Ids: ids, Pages: pages}
 }
 
 func Prefix(b Bucket, cell owner.Cell, epoch int) owner.Prefix fails objstore.Unavailable {
 	let dir = epochDir(cell, epoch)
-	let mut p = owner.Prefix{HasBase: false, Base: []owner.Write{}, Segs: []owner.Write{}}
+	let mut p = owner.Prefix{HasBase: false, Base: owner.State{Ids: []string{}, Pages: owner.NoPages()}, Segs: []owner.Write{}}
 	for k in try b.store.List(dir) {
 		let got = try b.store.Get(k, objstore.Whole) catch {
 		case objstore.NotFound:
@@ -147,13 +168,7 @@ func Prefix(b Bucket, cell owner.Cell, epoch int) owner.Prefix fails objstore.Un
 		}
 		let rest = strings.TrimPrefix(string(k), dir)
 		if rest == "base" {
-			let mut base = []owner.Write{}
-			for l in strings.Split(got.Bytes, "\n") {
-				if l != "" {
-					base = base.Append(try writeOf(l, k))
-				}
-			}
-			p = owner.Prefix{..p, HasBase: true, Base: base}
+			p = owner.Prefix{..p, HasBase: true, Base: try baseOf(got.Bytes, k)}
 		} else if strings.HasPrefix(rest, "s") {
 			p = owner.Prefix{..p, Segs: p.Segs.Append(try writeOf(got.Bytes, k))}
 		}
@@ -161,20 +176,20 @@ func Prefix(b Bucket, cell owner.Cell, epoch int) owner.Prefix fails objstore.Un
 	p
 }
 
-func PutBase(b Bucket, cell owner.Cell, epoch int, writes []owner.Write) fails objstore.Unavailable {
-	let mut lines = []string{}
-	for w in writes {
-		lines = lines.Append(line(w))
+func PutBase(b Bucket, cell owner.Cell, epoch int, base owner.State) fails objstore.Unavailable {
+	let mut ids = []string{}
+	for id in base.Ids {
+		ids = ids.Append(hex.Encode(id))
 	}
 	let k = try key(epochDir(cell, epoch) + "base")
-	try b.store.CreateIfAbsent(k, strings.Join(lines, "\n")) catch {
+	try b.store.CreateIfAbsent(k, strings.Join(ids, " ")+"\n"+owner.EncodePages(base.Pages)) catch {
 	case objstore.Exists:
 		return malformed("second base", k)
 	}
 }
 
 func PutSegment(b Bucket, cell owner.Cell, epoch int, seq int, w owner.Write) bool fails objstore.Unavailable {
-	try b.store.CreateIfAbsent(try key(epochDir(cell, epoch)+"s"+slot(seq)), line(w)) catch {
+	try b.store.CreateIfAbsent(try key(epochDir(cell, epoch)+"s"+slot(seq)), hex.Encode(w.Id)+"\n"+w.Bytes) catch {
 	case objstore.Exists:
 		return false
 	}

@@ -1,19 +1,19 @@
 {
-  "about": "module fleet's mutants (wf10 FLEET-OWNERSHIP): the four fault machines of models/fleet as code mutants, and one per law the faults do not reach. Each is judged by owner.Ownership's laws over the memory store (modules/fleet/bucket) and by the trace conformance of examples/fleet/testdata/conform.sh. Written in round 1 under the backend crunch: judging is owed to the land.",
+  "about": "module fleet's mutants (wf10 FLEET-OWNERSHIP): the four fault machines of models/fleet as code mutants, and one per law the faults do not reach. Each is judged by owner.Ownership's laws over the memory store (modules/fleet/bucket) and by the trace conformance of examples/fleet/testdata/conform.sh. FLEET-REPLICATE r1 added the replication rows: ack before the segment put, restore skipping an epoch, segments by unpadded slot, a fold keeping the first page; their killers include the law SegmentsInSlotOrder, FoldKeepsTheLastWrite and examples/fleet kill-restore. Written under the backend crunch: judging is owed to the land.",
   "mutants": [
     {
       "name": "fleet-code-ack-before-put", "origin": "wf10 FLEET-OWNERSHIP",
       "file": "modules/fleet/owner/write.ergo", "decl": "Accept",
-      "from": "Held{..x, Phase: Applied{W: w}, State: x.State.Append(w)}",
-      "to": "Held{..x, Phase: Confirmed{W: w}, State: x.State.Append(w)}",
-      "rule": "The model's AckBeforeProof: a write is acknowledged when it is applied, before its put, so a takeover's chain lacks it (law AckedWriteSurvives).",
+      "from": "Held{..x, Phase: Applied{W: w}}",
+      "to": "Held{..x, Phase: Confirmed{W: w, by: proof{acked: Acked{W: w, Epoch: x.Epoch}}}}",
+      "rule": "The model's AckBeforeProof, and FLEET-REPLICATE's ack before the segment put: a write's proof is made when it is applied, before its put, so Ack binds Durable for a write the bucket does not hold and a takeover's chain lacks it (law AckedWriteSurvives). Rewritten in FLEET-REPLICATE r1 for the proof that Confirmed carries.",
       "anchor": {"tests": ["modules/fleet/bucket:law:owner.Ownership.AckedWriteSurvives"]}, "killers": ["modules/fleet/bucket:law:owner.Ownership.AckedWriteSurvives"]
     },
     {
       "name": "fleet-code-ack-without-reread", "origin": "wf10 FLEET-OWNERSHIP",
       "file": "modules/fleet/owner/write.ergo", "decl": "Put",
       "from": "Held{..x, Seq: seq, Phase: Proved{W: a.W}}",
-      "to": "Held{..x, Seq: seq, Phase: Confirmed{W: a.W}}",
+      "to": "Held{..x, Seq: seq, Phase: Confirmed{W: a.W, by: proof{acked: Acked{W: a.W, Epoch: x.Epoch}}}}",
       "rule": "The model's AckWithoutReread: the put's answer is taken as the right to acknowledge, so a stale owner acknowledges a write in a superseded prefix (law StaleOwnerNeverAcks).",
       "anchor": {"tests": ["modules/fleet/bucket:law:owner.Ownership.StaleOwnerNeverAcks"]}, "killers": ["modules/fleet/bucket:law:owner.Ownership.StaleOwnerNeverAcks"]
     },
@@ -56,6 +56,46 @@
       "to": "let e = 1",
       "rule": "A claim advances the epoch it read; a claim back to epoch 1 makes the record's epoch fall (law EpochOnlyRises).",
       "anchor": {"tests": ["modules/fleet/bucket:law:owner.Ownership.EpochOnlyRises"]}, "killers": ["modules/fleet/bucket:law:owner.Ownership.EpochOnlyRises"]
+    },
+    {
+      "name": "fleet-replicate-ack-before-segment-put", "origin": "wf10 FLEET-REPLICATE",
+      "file": "modules/fleet/owner/write.ergo", "decl": "Put",
+      "from": "for !try Ownership.PutSegment(cell, x.Epoch, seq, a.W) {",
+      "to": "for false {",
+      "rule": "A write moves to Proved, and so to its reread and Ack's Durable, with no segment put: the reply runs under a proof the bucket does not back, and a takeover's chain lacks the write (law AckedWriteSurvives; examples/fleet kill-restore, where B restores no row).",
+      "anchor": {"tests": ["modules/fleet/bucket:law:owner.Ownership.AckedWriteSurvives"]}, "killers": ["modules/fleet/bucket:law:owner.Ownership.AckedWriteSurvives", "examples/fleet:case:kill-restore"]
+    },
+    {
+      "name": "fleet-replicate-restore-skips-an-epoch", "origin": "wf10 FLEET-REPLICATE",
+      "file": "modules/fleet/owner/claim.ergo", "decl": "Restore",
+      "from": "let state = try Chain(cell, held.Epoch-1)",
+      "to": "let state = try Chain(cell, held.Epoch-2)",
+      "rule": "A new owner restores the chain of the epoch two below its own, skipping the one whose segments hold the writes acknowledged last (law AckedWriteSurvives; examples/fleet kill-restore and takeover).",
+      "anchor": {"tests": ["modules/fleet/bucket:law:owner.Ownership.AckedWriteSurvives"]}, "killers": ["modules/fleet/bucket:law:owner.Ownership.AckedWriteSurvives", "examples/fleet:case:kill-restore"]
+    },
+    {
+      "name": "fleet-replicate-segments-unpadded", "origin": "wf10 FLEET-REPLICATE",
+      "file": "modules/fleet/bucket/bucket.ergo", "decl": "slot",
+      "from": "strings.Repeat(\"0\", 12-digits.Len()) + digits",
+      "to": "digits",
+      "rule": "Segment keys by their unpadded slot: the store lists s10 before s2, so past nine writes a restore lays older pages over newer ones (law SegmentsInSlotOrder; examples/fleet kill-restore, 12 writes, where the restored order and the database break). The walk's laws never put more than two segments, so they cannot see it.",
+      "anchor": {"tests": ["modules/fleet/bucket:law:owner.Ownership.SegmentsInSlotOrder"]}, "killers": ["modules/fleet/bucket:law:owner.Ownership.SegmentsInSlotOrder", "examples/fleet:case:kill-restore"]
+    },
+    {
+      "name": "fleet-replicate-ack-keeps-the-proof", "origin": "wf10 FLEET-REPLICATE",
+      "file": "modules/fleet/owner/write.ergo", "decl": "Ack",
+      "from": "(withHeld(h, cell, Held{..x, Phase: Idle}), out)",
+      "to": "(withHeld(h, cell, x), out)",
+      "rule": "Ack leaves the cell Confirmed, so a second Ack replies again under the old proof, and the cell takes no further write. The walk's laws only stall on it (no next Accept); law Durable.AckRepliesOnceUnderItsProof sees the second reply.",
+      "anchor": {"tests": ["modules/fleet/owner:law:Durable.AckRepliesOnceUnderItsProof"]}, "killers": ["modules/fleet/owner:law:Durable.AckRepliesOnceUnderItsProof"]
+    },
+    {
+      "name": "fleet-replicate-fold-first-wins", "origin": "wf10 FLEET-REPLICATE",
+      "file": "modules/fleet/owner/pages.ergo", "decl": "Fold",
+      "from": "\t\t\tat = at.Put(pg.No, pg.Bytes)",
+      "to": "\t\t\tif at.Get(pg.No) == option.None {\n\t\t\t\tat = at.Put(pg.No, pg.Bytes)\n\t\t\t}",
+      "rule": "A fold keeps a page's first bytes, not its last: the restored database is the one before the later commits rewrote its pages (law FoldKeepsTheLastWrite; examples/fleet kill-restore, where every write rewrites page 1). The walk's laws check each write's own page, which no later write rewrites.",
+      "anchor": {"tests": ["modules/fleet/owner:law:FoldKeepsTheLastWrite"]}, "killers": ["modules/fleet/owner:law:FoldKeepsTheLastWrite", "examples/fleet:case:kill-restore"]
     }
   ]
 }
