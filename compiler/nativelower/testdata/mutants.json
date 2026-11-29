@@ -140,6 +140,16 @@
       "to": "\tcase gk == ek:\n\t\treturn \"\"\n",
       "rule": "When the Go route and eval agree against the native route, the compliance check fails and names the native route.",
       "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "nativelower-link-drops-runtime",
+      "origin": "nativelower link",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "LinkDev",
+      "from": "\tfor r in rt {\n\t\tobjs = objs.Append(r)\n\t}\n",
+      "to": "",
+      "rule": "The dev-tier link takes runtime/native's objects: ergo_write resolves to runtime/native's, never to nothing. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/nativelower:NativeHelloMatchesTheExampleCase"]
     }
   ]
 }

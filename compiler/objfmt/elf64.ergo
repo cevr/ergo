@@ -58,6 +58,15 @@ let RX86_64_PLT32 uint32 = uint32(4)
 // RX86_64_GOTPCREL is the 32-bit PC-relative GOT offset relocation type.
 let RX86_64_GOTPCREL uint32 = uint32(9)
 
+// RX86_64_32 is the direct zero-extended 32-bit x86_64 relocation type.
+let RX86_64_32 uint32 = uint32(10)
+
+// RX86_64_32S is the direct sign-extended 32-bit x86_64 relocation type.
+let RX86_64_32S uint32 = uint32(11)
+
+// RX86_64_GOTPCRELX is the relaxable GOT load relocation type without a REX prefix.
+let RX86_64_GOTPCRELX uint32 = uint32(41)
+
 // RX86_64_REX_GOTPCRELX is the relaxable REX-prefixed GOT load relocation type.
 let RX86_64_REX_GOTPCRELX uint32 = uint32(42)
 
