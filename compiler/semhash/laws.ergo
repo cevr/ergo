@@ -7,7 +7,7 @@ import strings
 
 // Law is one test or law of a package, top-level or a member law of an
 // operation type or a machine (Owner names that type, "" at top level):
-// the file (an index of the files given), its first line and line count,
+// the file (an index of the files given) and its row, its first line and line count,
 // its kind (test or law), its name, and its hashes past its name, Exact
 // and Shape, as Decl's are. In a member law a reference to its own type
 // (a type parameter, the type) counts as a mark and an operation by its
@@ -23,6 +23,7 @@ import strings
 // block body (an invariant law), has no Stmts.
 type Law {
 	File   int,
+	Row    dense.ID[syntax.Node],
 	Line   int,
 	Lines  int,
 	Kind   string,
@@ -77,7 +78,7 @@ func Laws(files []bind.File) []Law {
 			lawRest(&w, lv)
 			let exact = digest(w.x)
 			let shape = digest(w.sh)
-			let mut l = pieces(&w, m, first, last-first+1, "law", nameOf(pf, m), d.Name)
+			let mut l = pieces(&w, m, first, last-first+1, "law", DeclName(pf, m), d.Name)
 			w.inPart[i] = false
 			l.Exact = exact
 			l.Shape = shape
@@ -137,7 +138,7 @@ func pieces(w mut walker, n dense.ID[syntax.Node], line int, lines int, kind str
 	case _:
 		(dense.NoID[syntax.Node](), dense.NoID[syntax.Node](), true)
 	}
-	let mut l = Law{File: w.f, Line: line, Lines: lines, Kind: kind, Name: name, Owner: owner, Exact: "", Shape: "", Params: []string{}, Admits: []string{}, Stmts: []string{}, Guards: []bool{}, Lets: []bool{}}
+	let mut l = Law{File: w.f, Row: n, Line: line, Lines: lines, Kind: kind, Name: name, Owner: owner, Exact: "", Shape: "", Params: []string{}, Admits: []string{}, Stmts: []string{}, Guards: []bool{}, Lets: []bool{}}
 	fresh(w)
 	match dense.Unpack(params) {
 	case option.Some{Value: pl}:
@@ -311,5 +312,5 @@ func lawNamed(ls []Law, owner string, name string) Law {
 			return l
 		}
 	}
-	Law{File: -1, Line: 0, Lines: 0, Kind: "", Name: "missing " + name, Owner: owner, Exact: "missing", Shape: "missing " + owner + "." + name, Params: []string{}, Admits: []string{}, Stmts: []string{}, Guards: []bool{}, Lets: []bool{}}
+	Law{File: -1, Row: syntax.Root(syntax.Parse("").Tree), Line: 0, Lines: 0, Kind: "", Name: "missing " + name, Owner: owner, Exact: "missing", Shape: "missing " + owner + "." + name, Params: []string{}, Admits: []string{}, Stmts: []string{}, Guards: []bool{}, Lets: []bool{}}
 }
