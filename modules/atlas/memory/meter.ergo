@@ -288,6 +288,32 @@ func delivered(seen Map[string, bool], fresh Map[string, bool], h int) (bool, in
 	}
 }
 
+// scanned is delivered over the hashes as a list, the reference the set is checked against: whether h is in hashes or fresh, and the lookups a scan takes.
+func scanned(hashes []int, fresh []int, h int) (bool, int) {
+	let mut n = 0
+	for _, x in hashes.Concat(fresh) {
+		n = n + 1
+		if x == h {
+			return (true, n)
+		}
+	}
+	(false, n)
+}
+
+func scannedRepeat(idx MeterSessionIndex, r MeterToolInput) int {
+	let mut fresh = []int{}
+	let mut repeat = 0
+	for _, l in r.Lines {
+		let (hit, _) = scanned(idx.Hashes, fresh, l.Hash)
+		if hit {
+			repeat = repeat + l.Bytes
+		} else {
+			fresh = fresh.Append(l.Hash)
+		}
+	}
+	repeat
+}
+
 func toolRecordOf(idx MeterSessionIndex, r MeterToolInput) (ToolMeterRecord, []int) {
 	let (rec, fresh, _) = countedToolRecordOf(idx, r)
 	(rec, fresh)
@@ -335,6 +361,21 @@ law TheRepeatCheckIsASet(seed int) {
 	let (_, _, small) = countedToolRecordOf(indexHolding(8), r)
 	let (_, _, full) = countedToolRecordOf(indexHolding(MeterHashBound()), r)
 	small <= 2*k && full <= 2*k
+}
+
+// TheSetAgreesWithTheList: over seeded indexes and results, the repeat bytes the set finds are those a scan of the hashes as a list finds.
+law TheSetAgreesWithTheList(seed int) {
+	let x = ((seed % 100000) + 100000) % 100000
+	let idx = indexHolding(x % 300)
+	let mut lines = []MeterLine{}
+	let mut i = 0
+	for i < 1+x%40 {
+		lines = lines.Append(MeterLine{Hash: 1000000 + (x*(i+3))%400, Bytes: 1 + i%7})
+		i = i + 1
+	}
+	let r = MeterToolInput{Unit: "u", Session: "s", CallID: "c", Tool: "read", Kind: "read", Bytes: 0, FullBytes: 0, Lines: lines, AtMs: int64(1), Asked: MeterNoSpan{Why: "not a read"}, Decl: MeterNoSpan{Why: "not a read"}, OutsideDecl: MeterUnreported{Why: "not a read"}}
+	let (rec, _) = toolRecordOf(idx, r)
+	rec.RepeatBytes == scannedRepeat(idx, r)
 }
 
 // ACompactionForgetsTheDeliveredLines: after a compaction a line delivered before it counts as fresh again, and before it as a repeat.
