@@ -1,0 +1,219 @@
+import atlas/drill
+import config
+import ergoapi api
+import exec
+import github.com/cevr/ergo/modules/atlas/adapter
+import github.com/cevr/ergo/modules/atlas/api
+import github.com/cevr/ergo/modules/atlas/api/apicli
+import github.com/cevr/ergo/modules/atlas/api/apirpc
+import github.com/cevr/ergo/modules/atlas/api/serve
+import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/pool
+import github.com/cevr/ergo/modules/atlas/providers/direct
+import github.com/cevr/ergo/modules/atlas/refusal
+import github.com/cevr/ergo/modules/atlas/session
+import github.com/cevr/ergo/modules/atlas/sqlite
+import http
+import io
+import option
+import os
+import rpc
+import strings
+import task
+import time
+
+func requestBody(req http.Request) string {
+	match req.Body {
+	case http.Buffered as b:
+		b.Text
+	case http.BodyTooLarge, http.BodyReadFailed:
+		"{}"
+	}
+}
+
+func fakeAnthropic(req http.Request) http.Response needs http.Streaming {
+	if strings.Contains(requestBody(req), "\"claude-opus-4-1\"") {
+		return http.Response{
+			Status: 429,
+			Header: []http.Field{http.Field{Name: "retry-after", Value: "60"}, http.Field{Name: "anthropic-ratelimit-unified-status", Value: "allowed"}},
+			Body:   `{"type":"error","error":{"type":"rate_limit_error","message":"model rate limit"}}`,
+		}
+	}
+	http.Response{
+		Status: 200,
+		Header: []http.Field{http.Field{Name: "anthropic-ratelimit-unified-5h-utilization", Value: "0.10"}},
+		Body:   `{"id":"msg_fake","type":"message","role":"assistant","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":8,"output_tokens":1}}`,
+	}
+}
+
+func fakeCodex(req http.Request) http.Response needs http.Streaming {
+	let _ = req
+	let events = []http.ServerEvent{
+		http.ServerEvent{Event: "response.output_text.delta", Data: `{"type":"response.output_text.delta","delta":"ok"}`, ID: ""},
+		http.ServerEvent{Event: "response.completed", Data: `{"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":8,"output_tokens":1}}}`, ID: ""},
+	}
+	let text = http.WriteEvents(events) catch {
+	case http.Unwritable:
+		return http.Response{Status: 500, Header: []http.Field{}, Body: "unwritable"}
+	}
+	http.Response{Status: 200, Header: []http.Field{http.Field{Name: "Content-Type", Value: "text/event-stream"}}, Body: text}
+}
+
+func fakeClient(driver adapter.DriverKind, model string, login string, nowMs int64) direct.DirectClient fails os.Exit {
+	let spec = direct.DirectClientSpec{
+		Driver:           driver,
+		Model:            adapter.ModelID(model),
+		AccountID:        session.AccountID(login),
+		Auth:             direct.BearerAuth{Token: config.NewRedacted("fake-\(login)")},
+		Gate:             direct.DefaultOfficialSupportGate(),
+		OriginOverride:   option.None,
+		PathOverride:     option.None,
+		ExtraHeaders:     []http.Field{},
+		EnvVars:          []direct.EnvEntry{},
+		ChatGPTAccountID: if driver == adapter.CodexDirect { option.Some[string]{Value: "org_fake"} } else { option.None },
+		NowMs:            nowMs,
+	}
+	let handler = if driver == adapter.CodexDirect { fakeCodex } else { fakeAnthropic }
+	direct.NewInMemoryDirectClient(spec, handler) catch {
+	case direct.DirectProviderError, http.InvalidClient:
+		return failExit(1, "atlas pool-daemon: fake provider \(login) did not build")
+	}
+}
+
+func fakeAccount(driver adapter.DriverKind, login string, models []string, nowMs int64) pool.AccountEntry {
+	let name = direct.DriverPoolProviderName(driver)
+	let mut wins = []pool.ModelQuota{}
+	for _, m in models {
+		for sc in pool.RequiredScopes(name, m) {
+			wins = wins.Append(pool.ModelQuota{Scope: sc, Status: pool.WinReported{UsedPpm: int64(50000), ResetAtMs: nowMs + int64(86400000)}})
+		}
+	}
+	pool.AccountEntry{
+		Config: pool.AccountConfig{ID: session.AccountID(login), Provider: name, Model: models[0], Label: login, Priority: 1, Healthy: true, PaceWithheld: false, SupportedScopes: []string{}},
+		Limits: option.Some[pool.LimitsModel]{Value: pool.LimitsModel{
+			Primary5h:    pool.WinReported{UsedPpm: int64(100000), ResetAtMs: nowMs + int64(3600000)},
+			Weekly7d:     pool.WinReported{UsedPpm: int64(50000), ResetAtMs: nowMs + int64(86400000)},
+			ModelWindows: wins,
+			ReadAtMs:     nowMs,
+			RateLimited:  false,
+		}},
+		Pace: option.None,
+	}
+}
+
+func poolStart(id string, model string) direct.PoolStart {
+	direct.PoolStart{StartID: id, Session: "impl-1", Orchestrator: "root-1", Model: adapter.ModelID(model), Prompt: "hi"}
+}
+
+type poolRun {
+	out   func(line string),
+	desk  refusal.Desk,
+	nowMs int64,
+}
+
+func runPoolStart(run poolRun, c direct.DirectClient, login string, start direct.PoolStart, state direct.PoolStateSnapshot) direct.PoolStateSnapshot {
+	let out = run.out
+	let desk = run.desk
+	let nowMs = run.nowMs
+	out("\(start.StartID): \(start.Model) on login \(login)")
+	let (next, res) = direct.StartOnPool(c, start, state, nowMs)
+	match res {
+	case direct.PoolStartRan as r:
+		out("\(start.StartID): ran on \(r.Model): \(r.Text)")
+	case direct.PoolStartNotRun as n:
+		out("\(start.StartID): not run (\(n.Reason)); held: \(refusal.IsHeld(desk, start.StartID))")
+	}
+	tellNotices(desk, out)
+	next
+}
+
+func holdLines(out func(line string), state direct.PoolStateSnapshot, nowMs int64) {
+	let lines = refusal.HoldLines(refusal.HoldsOf(state.Desk), nowMs)
+	out("holds: \(lines.Len())")
+	for _, l in lines {
+		out(l)
+	}
+}
+
+func runPoolDaemon(srv serve.AtlasServer, store sqlite.Store, nowFn func() int64) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	let host = io.NewHost()
+	let out = host.Println
+	let now = nowFn()
+	let desk = refusal.OpenDesk(store, now) catch {
+	case memory.StoreFailed as e:
+		return failExit(1, "atlas pool-daemon: \(e.Reason)")
+	}
+	let svc = api.WithDesk(srv.Service, desk)
+	let opusL1 = try fakeClient(adapter.AnthropicDirect, "claude-opus-4-1", "L1", now)
+	let sonnetL1 = try fakeClient(adapter.AnthropicDirect, "claude-sonnet-4-5", "L1", now)
+	let codexL2 = try fakeClient(adapter.CodexDirect, "gpt-5.4", "L2", now)
+	let reg0 = pool.UpsertAccount(pool.NewRegistry(), fakeAccount(adapter.AnthropicDirect, "L1", []string{"claude-opus-4-1", "claude-sonnet-4-5"}, now))
+	let reg = pool.UpsertAccount(reg0, fakeAccount(adapter.CodexDirect, "L2", []string{"gpt-5.4"}, now))
+	let run = poolRun{out: out, desk: desk, nowMs: now}
+	let mut state = direct.PoolStateSnapshot{Registry: reg, Ledger: pool.NewInflightLedger(), Desk: desk}
+	let listener = http.Listen("127.0.0.1:0") catch {
+	case http.ListenFailed as e:
+		return failExit(1, "atlas pool-daemon: listen: \(e.Reason)")
+	}
+	let limits = http.Limits{MaxBodyBytes: 1048576, MaxHeaderBytes: 65536, IdleTimeout: 30s, ReadHeaderTimeout: 5s, ReadBodyTimeout: 15s}
+	let server = task.Go() {
+		with context { time.Scheduler: time.NewLiveScheduler(), api.Api: svc } {
+			rpc.Serve(listener, limits, "/rpc", func(tag string, payload string) string fails rpc.Failed needs api.Api {
+				try apirpc.Handle(tag, payload)
+			}) catch {
+			case http.InvalidLimits:
+			}
+		}
+	}
+	out("addr \(listener.Addr())")
+	state = runPoolStart(run, opusL1, "L1", poolStart("s1", "claude-opus-4-1"), state)
+	state = runPoolStart(run, sonnetL1, "L1", poolStart("s2", "claude-sonnet-4-5"), state)
+	state = runPoolStart(run, codexL2, "L2", poolStart("s3", "gpt-5.4"), state)
+	state = runPoolStart(run, sonnetL1, "L1", poolStart("s4", "claude-opus-4-1"), state)
+	holdLines(out, state, now)
+	out("waiting for a steer of s1")
+	let end = refusal.AwaitHeld(desk, "s1") catch {
+	case refusal.NotHeld as n:
+		return failExit(1, "atlas pool-daemon: \(n.Reason)")
+	}
+	out("impl-1: s1 \(describeEnd(end)); turns impl-1 took while held: 0")
+	holdLines(out, state, now)
+	state = runPoolStart(run, sonnetL1, "L1", poolStart("s5", "claude-sonnet-4-5"), state)
+	out("serving until end of input")
+	waitForEnd(io.NewStdin())
+	server.Stop()
+	out("done")
+}
+
+func runRemote(rest []string) fails os.Exit needs os.Ambient | io.Console {
+	if rest.Len() < 2 {
+		return failExit(2, "usage: atlas remote URL COMMAND ...")
+	}
+	let client = apirpc.NewClient(rpc.Dial(rest[0]))
+	let res = with context { api.Api: client } {
+		apicli.Run(rest.Slice(1, rest.Len()), apicli.Defaults())
+	}
+	try ergoapi.Exit(res)
+}
+
+func nowText(process os.Host) string needs os.Ambient {
+	match process.Getenv("ATLAS_NOW") {
+	case option.Some[string] as v:
+		v.Value
+	case option.None:
+		""
+	}
+}
+
+func runRefusalDrill(process os.Host) fails os.Exit needs os.Ambient | io.Console {
+	let exe = process.Executable() catch {
+	case os.NoDir:
+		return failExit(1, "atlas refusal-drill: cannot find its own executable")
+	}
+	let out = io.NewHost()
+	let host = exec.NewHost()
+	drill.RefusalDrill(host, host, drill.RefusalRig{Exe: exe, Now: nowText(process), Action: "cancel", Model: "", Note: ""}, out.Println) catch {
+	case drill.DrillFailed as e:
+		return failExit(1, "atlas refusal-drill: \(e.Stage): \(e.Reason)")
+	}
+}

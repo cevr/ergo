@@ -56,8 +56,8 @@
       "origin": "wf10 SELFHOST-DRIVER-CLI",
       "file": "compiler/driver/discover.ergo",
       "decl": "walkRecursive",
-      "from": "\t\tif existsRegularFile(filepath.Join([]string{sub, \"ergo.mod\"})) || existsRegularFile(filepath.Join([]string{sub, \"go.mod\"})) {\n\t\t\tcontinue\n\t\t}\n",
-      "to": "\t\tif false && existsRegularFile(filepath.Join([]string{sub, \"ergo.mod\"})) {\n\t\t\tcontinue\n\t\t}\n",
+      "from": "\t\tif existsRegularFile(filepath.Join([]string{sub, \"ergo.mod\"})) || existsRegularFile(filepath.Join([]string{sub, \"go.mod\"})) {\n",
+      "to": "\t\tif false && existsRegularFile(filepath.Join([]string{sub, \"ergo.mod\"})) {\n",
       "rule": "Recursive module target traversal stops at nested module boundaries.",
       "killers": ["compiler/driver:DiscoverRecursiveAndSkips"]
     },
@@ -120,6 +120,16 @@
       "to": "\t\tcachekey.Field{Name: \"platform\", Value: \"\"},\n",
       "rule": "BuildActionKey incorporates the target platform so cross-platform builds remain distinct.",
       "killers": ["compiler/driver:law:BuildActionKeySensitiveToModeAndPlatform"]
+    },
+    {
+      "name": "discover-across-stops",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS",
+      "file": "compiler/driver/discover.ergo",
+      "decl": "walkRecursive",
+      "from": "\t\t\tif across {\n",
+      "to": "\t\t\tif false {\n",
+      "rule": "DiscoverAcross enters a folder holding its own module.",
+      "killers": ["compiler/driver:DiscoverRecursiveAndSkips"]
     }
   ]
 }

@@ -101,6 +101,51 @@ func AdmitSourceFile(name string) bool {
 	true
 }
 
+// Folders is dir and every folder under it that discovery enters
+// (AdmitFolder), each before the folders under it, by name.
+func Folders(dir string) []string needs fs.Files {
+	let mut out = []string{}
+	foldersInto(dir, &out)
+	out
+}
+
+func foldersInto(dir string, out mut []string) needs fs.Files {
+	*out = (*out).Append(dir)
+	let entries = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return
+	}
+	for name in slices.Sort(entries) {
+		if !AdmitFolder(name) {
+			continue
+		}
+		let child = filepath.Join([]string{dir, name})
+		let st = fs.Files.Stat(child) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			continue
+		}
+		if st.Dir {
+			foldersInto(child, out)
+		}
+	}
+}
+
+// SourcesOf is the admitted .ergo files directly in dir (AdmitSourceFile),
+// by name, as paths.
+func SourcesOf(dir string) []string needs fs.Files {
+	let entries = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return []string{}
+	}
+	let mut out = []string{}
+	for name in slices.Sort(entries) {
+		if AdmitSourceFile(name) {
+			out = out.Append(filepath.Join([]string{dir, name}))
+		}
+	}
+	out
+}
+
 // HasErgoFiles reports whether dir directly contains at least one admitted .ergo file.
 func HasErgoFiles(dir string) bool needs fs.Files {
 	let entries = fs.Files.ReadDir(dir) catch {
@@ -211,7 +256,19 @@ func FindPackageByPath(s PkgStore, pkgPath string) option.Option[uint32] {
 }
 
 // Discover resolves targets relative to workDir into a flat uint32-indexed PkgStore.
+// A DIR/... target stops at a folder holding its own module.
 func Discover(workDir string, targets []string) PkgStore fails DiscoverError | ParseError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	discover(workDir, targets, false)
+}
+
+// DiscoverAcross is Discover, but a DIR/... target enters the folders
+// holding their own modules, each package in its own module: the reach of
+// a workspace-reach lint rule.
+func DiscoverAcross(workDir string, targets []string) PkgStore fails DiscoverError | ParseError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	discover(workDir, targets, true)
+}
+
+func discover(workDir string, targets []string, across bool) PkgStore fails DiscoverError | ParseError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
 	let cleanWD = filepath.Clean(workDir)
 	let workRoot = match FindWorkRoot(cleanWD) {
 	case option.Some[string] as wr:
@@ -246,7 +303,7 @@ func Discover(workDir string, targets []string) PkgStore fails DiscoverError | P
 				return DiscoverError{Path: raw, Reason: "target directory does not exist"}
 			}
 			let modID = try ensureEnclosingModule(&store, startDir)
-			try walkRecursive(&store, startDir, modID)
+			try walkRecursive(&store, startDir, modID, across)
 		} else {
 			let abs = filepath.Clean(filepath.AbsFrom(cleanWD, raw))
 			let st = fs.Files.Stat(abs) catch {
@@ -355,7 +412,7 @@ func isSkippedDir(store PkgStore, dir string) bool {
 	WorkSkipsPath(store.Work, rel)
 }
 
-func walkRecursive(store mut PkgStore, dir string, modID uint32) fails DiscoverError | ParseError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+func walkRecursive(store mut PkgStore, dir string, modID uint32, across bool) fails DiscoverError | ParseError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
 	if isSkippedDir(*store, dir) {
 		return
 	}
@@ -381,9 +438,13 @@ func walkRecursive(store mut PkgStore, dir string, modID uint32) fails DiscoverE
 	}
 	for sub in subdirs {
 		if existsRegularFile(filepath.Join([]string{sub, "ergo.mod"})) || existsRegularFile(filepath.Join([]string{sub, "go.mod"})) {
+			if across {
+				let subMod = try loadModuleAt(store, sub)
+				try walkRecursive(store, sub, subMod, across)
+			}
 			continue
 		}
-		try walkRecursive(store, sub, modID)
+		try walkRecursive(store, sub, modID, across)
 	}
 }
 
@@ -603,6 +664,15 @@ test DiscoverRecursiveAndSkips {
 	assert FindPackageByPath(store, "example.com/ws/lib") != option.None
 	assert FindPackageByPath(store, "example.com/ws/testdata/decoy") == option.None
 	assert FindPackageByPath(store, "example.com/ws/skipped/sub") == option.None
+	let across = with context { fs.Files: mem } {
+		DiscoverAcross("/ws", []string{"./..."}) catch {
+		case DiscoverError, ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			NewPkgStore("/ws", "/ws")
+		}
+	}
+	assert PackageCount(across) == uint32(3)
+	assert FindPackageByPath(across, "nested/pkg") != option.None
+	assert FindPackageByPath(across, "example.com/ws/skipped/sub") == option.None
 }
 
 test DiscoverWorkspaceMembersAndReplace {

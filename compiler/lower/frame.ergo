@@ -12,6 +12,24 @@ import strings
 // those formals is declared in ir.Func.Locals, which holds body locals only.
 type framePlan { env int, slots int, pure bool, fallible option.Option[falliblePlan], pollEntry bool, op option.Option[directOp] }
 
+// addFormals declares the frame's formal slots on the function begun, in
+// slot order: the environment, when the frame has one, as "env" of no Go
+// type; each parameter of ops (the signature's) by its name and Go type
+// ("" for a type shapeGo does not spell, a borrow).
+func addFormals(st fnb, b mut ir.Builder, f expr.Fn, ops []dense.ID[store.TKey], at ir.Pos) fails ir.Malformed {
+	let mut pi = 0
+	for slot in 0..st.frame.slots {
+		if slot == st.frame.env {
+			try ir.AddFormal(b, "env", "", at)
+			continue
+		}
+		let name = if pi < f.Pnames.Len() { f.Pnames[pi] } else { "" }
+		let typ = if pi < ops.Len() { shapeGo(st, ops[pi]) } else { "" }
+		try ir.AddFormal(b, name, typ, at)
+		pi = pi + 1
+	}
+}
+
 func rowlessFrame(n int) framePlan { framePlan{env: -1, slots: n, pure: true, fallible: option.None, pollEntry: false, op: option.None} }
 
 func needsFrame(st fnb, f expr.Fn, body dense.ID[syntax.Node], name string, ops []dense.ID[store.TKey], n int) framePlan fails Unported {
@@ -73,7 +91,7 @@ func parameterSlots(st fnb, f expr.Fn) localBinds {
 		case option.None:
 		}
 	}
-	localBinds{params: params, locals: locals, types: types}
+	localBinds{params: params, locals: locals, types: types, merged: []mergedCall{}}
 }
 
 // frameBody writes the effect profile's single tail after its frame and

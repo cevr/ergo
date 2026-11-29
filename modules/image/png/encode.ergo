@@ -1,0 +1,137 @@
+import crc32
+import github.com/cevr/ergo/modules/image/raster
+import zlib
+
+let maxIDAT = 1 << 30
+
+func colorTypeOf(l raster.Layout) int {
+	match l {
+	case raster.Gray:
+		0
+	case raster.GrayAlpha:
+		4
+	case raster.RGB:
+		2
+	case raster.RGBA:
+		6
+	}
+}
+
+func filterCode(f Filter) int {
+	match f {
+	case NoFilter:
+		0
+	case Sub:
+		1
+	case Up:
+		2
+	case Average:
+		3
+	case Paeth:
+		4
+	case Adaptive:
+		-1
+	}
+}
+
+// Write is img as a PNG of its own layout and depth: one IHDR, the
+// image data in IDAT chunks of at most 2^30 bytes, and IEND, filtered
+// and compressed as opt says. A buffer whose Pix is not its shape's size
+// fails BadBuffer.
+func Write(img raster.Image, opt Options) []byte fails raster.BadBuffer {
+	let shaped = try raster.Make(img.Width, img.Height, img.Layout, img.Depth, img.Pix)
+	let raw = filtered(shaped, filterCode(opt.Filter))
+	let z = zlib.DeflateLevel(raw, opt.Level)
+	let mut out = MakeSlice[byte](z.Len() + 64 + 12*(z.Len()/maxIDAT))
+	out = out.AppendBytes(signature)
+	let mut hdr = MakeSlice[byte](13)
+	be32put(&hdr, img.Width)
+	be32put(&hdr, img.Height)
+	hdr = hdr.Append(byte(8 * raster.SampleBytes(img.Depth)))
+	hdr = hdr.Append(byte(colorTypeOf(img.Layout)))
+	hdr = hdr.Append(0)
+	hdr = hdr.Append(0)
+	hdr = hdr.Append(0)
+	chunk(&out, kindIHDR, hdr)
+	let mut at = 0
+	for at < z.Len() {
+		let end = if z.Len()-at > maxIDAT { at + maxIDAT } else { z.Len() }
+		chunk(&out, kindIDAT, z[at:end])
+		at = end
+	}
+	chunk(&out, kindIEND, []byte{})
+	out
+}
+
+func be32put(b mut []byte, v int) {
+	*b = (*b).Append(byte(v >> 24))
+	*b = (*b).Append(byte(v >> 16))
+	*b = (*b).Append(byte(v >> 8))
+	*b = (*b).Append(byte(v))
+}
+
+func chunk(b mut []byte, kind int, body []byte) {
+	be32put(b, body.Len())
+	let start = (*b).Len()
+	be32put(b, kind)
+	*b = (*b).AppendBytes(body)
+	let c = crc32.UpdateBytes(0, (*b)[start:(*b).Len()])
+	be32put(b, int(c))
+}
+
+func filtered(img raster.Image, code int) []byte {
+	let bpp = raster.PixelBytes(img.Layout, img.Depth)
+	let rb = img.Width * bpp
+	let mut raw = MakeSlice[byte](img.Height * (rb + 1))
+	for y in 0..img.Height {
+		let o = y * rb
+		let f = if code >= 0 { code } else { choose(img.Pix, o, y > 0, rb, bpp) }
+		raw = raw.Append(byte(f))
+		filterRow(&raw, img.Pix, o, y > 0, rb, bpp, f)
+	}
+	raw
+}
+
+func abs8(v byte) int { if v < 128 { int(v) } else { 256 - int(v) } }
+
+func predict(pix []byte, i int, o int, hasUp bool, rb int, bpp int, f int) byte {
+	let a = if i >= bpp { int(pix[o+i-bpp]) } else { 0 }
+	let b = if hasUp { int(pix[o-rb+i]) } else { 0 }
+	let c = if hasUp && i >= bpp { int(pix[o-rb+i-bpp]) } else { 0 }
+	match f {
+	case 1:
+		byte(a)
+	case 2:
+		byte(b)
+	case 3:
+		byte((a + b) / 2)
+	case 4:
+		byte(paeth(a, b, c))
+	case _:
+		0
+	}
+}
+
+func choose(pix []byte, o int, hasUp bool, rb int, bpp int) int {
+	let mut best = 0
+	let mut bestSum = -1
+	for f in 0..5 {
+		let mut sum = 0
+		let mut i = 0
+		for i < rb && (bestSum < 0 || sum < bestSum) {
+			sum = sum + abs8(pix[o+i]-predict(pix, i, o, hasUp, rb, bpp, f))
+			i = i + 1
+		}
+		if bestSum < 0 || sum < bestSum {
+			best = f
+			bestSum = sum
+		}
+	}
+	best
+}
+
+func filterRow(raw mut []byte, pix []byte, o int, hasUp bool, rb int, bpp int, f int) {
+	for i in 0..rb {
+		*raw = (*raw).Append(pix[o+i] - predict(pix, i, o, hasUp, rb, bpp, f))
+	}
+}

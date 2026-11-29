@@ -1,0 +1,200 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/load
+import compiler/check/store
+import compiler/eval
+import compiler/foldfacts
+import compiler/syntax
+import dense
+import option
+import strconv
+
+// Budget bounds one fold, as Go's constFoldBudget does (ir_constfold.go):
+// a call that needs more stays as written.
+let Budget = eval.Budget{Steps: uint64(2000000), Depth: uint32(64), Bytes: uint64(8388608), CaseLimit: uint32(100)}
+
+type span { lo int, hi int }
+
+// Table is the build-time fold of p's closed calls (Go's ir_constfold.go,
+// CF1), the one producer of the table compiler/lower reads: a call in a
+// function's body of a package function with an empty row, no type
+// parameters and an Ergo body, whose operands are literals, run by
+// compiler/eval. A basic value is Folded; a call the evaluator refuses is
+// Kept, as Go keeps it. A site whose value is no basic constant, or whose
+// operands this producer does not read, is left out, so the lowering stops
+// there. The driver of a build calls it in process; compiler/cmd/folddump
+// is the same function behind a command.
+func Table(p load.Program) foldfacts.Table {
+	let mut t = foldfacts.Empty()
+	let (compiled, errs) = eval.CompileProgram(p)
+	if errs.Len() > 0 {
+		return t
+	}
+	let mut prog = compiled
+	for i in 0..p.Loaded.Len() {
+		let d = load.TypeAt(p, i)
+		let path = p.Loaded[i].Path
+		for f, parsed in d.K.Parsed {
+			let bodies = bodySpans(parsed)
+			if bodies.Len() == 0 {
+				continue
+			}
+			for n in 0..syntax.NumNodes(parsed.Tree) {
+				let x = syntax.NodeAt(parsed.Tree, n)
+				match syntax.ViewOf(parsed.Tree, x) {
+				case syntax.CallExpr as ce:
+					let at = syntax.NodePos(parsed, x)
+					if !within(bodies, at) {
+						continue
+					}
+					match siteEntry(&prog, d.S, d.K, i, f, parsed, ce) {
+					case option.Some{Value: e}:
+						foldfacts.Add(&t, foldfacts.Key(path, f, at), e)
+					case option.None:
+					}
+				case _:
+				}
+			}
+		}
+	}
+	t
+}
+
+func bodySpans(parsed syntax.Parsed) []span {
+	let mut out = []span{}
+	match syntax.ViewOf(parsed.Tree, syntax.Root(parsed.Tree)) {
+	case syntax.File as file:
+		for i in 0..syntax.Len(file.Decls) {
+			match syntax.ViewOf(parsed.Tree, syntax.Item(parsed.Tree, file.Decls, i)) {
+			case syntax.FuncDecl as fd:
+				match dense.Unpack(fd.Body) {
+				case option.Some{Value: body}:
+					if dense.Unpack(fd.Extern) == option.None {
+						out = out.Append(span{lo: syntax.NodePos(parsed, body), hi: syntax.NodeEnd(parsed, body)})
+					}
+				case option.None:
+				}
+			case _:
+			}
+		}
+	case _:
+	}
+	out
+}
+
+func within(spans []span, at int) bool {
+	for s in spans {
+		if at >= s.lo && at < s.hi {
+			return true
+		}
+	}
+	false
+}
+
+func siteEntry(prog mut eval.Program, s store.Store, k expr.Pkg, pkg int, file int, parsed syntax.Parsed, ce syntax.CallExpr) option.Option[foldfacts.Entry] {
+	if dense.Unpack(ce.Trailing) != option.None {
+		return option.None
+	}
+	let def = match syntax.ViewOf(parsed.Tree, ce.Fun) {
+	case syntax.Name:
+		match bind.ResolutionOf(k.U, k.Ps, bind.PNodeOf(k.Ps, file, ce.Fun)) {
+		case bind.Declared as dd:
+			dd.At
+		case _:
+			return option.None
+		}
+	case _:
+		return option.None
+	}
+	let fi = expr.FnAt(k, def)
+	if fi < 0 || !rowless(s, k.Fns[fi]) {
+		return option.None
+	}
+	let fnIdx = match prog.FnByDefNode.Get(eval.DefNodeKey(uint32(pkg), def)) {
+	case option.Some{Value: idx}:
+		idx
+	case option.None:
+		return option.None
+	}
+	let meta = prog.Fns[int(fnIdx)]
+	if meta.IsNative || meta.IsMethod || int(meta.ParamCount) != syntax.Len(ce.Args) {
+		return option.None
+	}
+	let mut args = []eval.Val{}
+	for j in 0..syntax.Len(ce.Args) {
+		let pt = prog.ParamTypes[int(meta.ParamStart)+j]
+		match argVal(prog, parsed, syntax.Item(parsed.Tree, ce.Args, j), pt) {
+		case option.Some{Value: v}:
+			args = args.Append(v)
+		case option.None:
+			return option.None
+		}
+	}
+	let out = eval.FoldValueFn(prog, fnIdx, args, Budget)
+	if !out.Ok {
+		return option.Some[foldfacts.Entry]{Value: foldfacts.Kept}
+	}
+	if out.Pool.Kind[int(out.ConstId)] != eval.ConstBasic {
+		return option.None
+	}
+	match constOf(*prog, out.Pool.BasicVal[int(out.ConstId)]) {
+	case option.Some{Value: c}:
+		option.Some[foldfacts.Entry]{Value: foldfacts.Folded{V: c}}
+	case option.None:
+		option.None
+	}
+}
+
+func rowless(s store.Store, f expr.Fn) bool {
+	if f.Params.Len() > 0 {
+		return false
+	}
+	let ops = store.OperandsOf(s, f.Sig)
+	if store.KindOfType(s, f.Sig) != store.KSig || ops.Len() < 3 {
+		return false
+	}
+	let n = ops.Len() - 3
+	emptyRow(s, ops[n+1]) && emptyRow(s, ops[n+2])
+}
+
+func emptyRow(s store.Store, t dense.ID[store.TKey]) bool {
+	store.KindOfType(s, t) == store.KRow && store.OperandsOf(s, t).Len() == 0
+}
+
+func argVal(prog mut eval.Program, parsed syntax.Parsed, a dense.ID[syntax.Node], pt uint32) option.Option[eval.Val] {
+	match syntax.ViewOf(parsed.Tree, a) {
+	case syntax.BasicLit as bl:
+		let raw = syntax.TokText(parsed, bl.Tok)
+		let tk = syntax.TokKind(parsed, bl.Tok)
+		if tk == syntax.Int && !eval.IsFloatType(prog.Types, pt) {
+			let (bits, ok) = eval.ParseIntLiteral(raw)
+			return if ok { option.Some[eval.Val]{Value: eval.MakeIntVal(prog.Types, pt, bits)} } else { option.None }
+		}
+		if tk == syntax.String {
+			let s = strconv.Unquote(raw) catch {
+			case _:
+				return option.None
+			}
+			return option.Some[eval.Val]{Value: eval.AllocStrVal(&prog.Arena, pt, s)}
+		}
+		option.None
+	case _:
+		option.None
+	}
+}
+
+func constOf(prog eval.Program, v eval.Val) option.Option[foldfacts.Const] {
+	if v.Tag == eval.TagBool {
+		return option.Some[foldfacts.Const]{Value: foldfacts.Bool{B: v.Data != uint64(0)}}
+	}
+	if v.Tag == eval.TagInt {
+		return option.Some[foldfacts.Const]{Value: foldfacts.Int{I: int64(v.Data)}}
+	}
+	if v.Tag == eval.TagUint && v.Data <= uint64(9223372036854775807) {
+		return option.Some[foldfacts.Const]{Value: foldfacts.Int{I: int64(v.Data)}}
+	}
+	if v.Tag == eval.TagStr {
+		return option.Some[foldfacts.Const]{Value: foldfacts.Str{S: eval.ReadStr(prog.Arena, v)}}
+	}
+	option.None
+}

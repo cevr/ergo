@@ -561,10 +561,16 @@ func prepareSharedModuleRunners(opts fileOptions, selected []testTarget, multiMo
 						}
 						return err
 					}
-					if answered, err := evaluatedTestRun(one, l, outW, errW, func([]byte) {}); answered {
+					runOne := func(o fileOptions, w io.Writer) error {
+						if answered, err := evaluatedTestRun(o, l, w, errW, func([]byte) {}); answered {
+							return err
+						}
+						return runTestBinaryIO(o, l, tc, bin, []string{lower.TestPackageFlag, strconv.Itoa(bi)}, w, errW, nil)
+					}
+					if planned, err := provenTestRun(one, l, outW, errW, runOne, nil); planned {
 						return err
 					}
-					return runTestBinaryIO(one, l, tc, bin, []string{lower.TestPackageFlag, strconv.Itoa(bi)}, outW, errW, nil)
+					return runOne(one, outW)
 				},
 			}
 		}

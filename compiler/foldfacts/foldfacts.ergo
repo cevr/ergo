@@ -1,0 +1,128 @@
+import hex
+import option
+import strconv
+import strings
+
+// Const is a call's value folded at build time (Go's ir_constfold.go,
+// ConstBasic): an integer, a bool or a string.
+type Const = Int{I int64} | Bool{B bool} | Str{S string}
+
+// Entry is what the fold made of one closed call: Folded, its constant,
+// or Kept, a candidate the evaluator refused (over budget, no native, a
+// value no constant holds), which Go keeps as written.
+type Entry = Folded{V Const} | Kept{}
+
+// Table is the fold's answer for the sites of a build: Keys in the order
+// added, each site's Entry. A site the table does not hold was never
+// folded, so the lowering cannot tell what Go builds there.
+type Table { Keys []string, Entries []Entry, at Map[string, int] }
+
+// Malformed is a table text line that is no entry.
+type Malformed { Line int }
+
+// Empty is the table of no sites.
+func Empty() Table { Table{Keys: []string{}, Entries: []Entry{}, at: Map[string, int]{}} }
+
+// Key names the call at offset in file (the index in its package's files)
+// of the package whose import path is pkg.
+func Key(pkg string, file int, offset int) string { pkg + "|" + strconv.Itoa(file) + "|" + strconv.Itoa(offset) }
+
+// Add records e for the site key; a later entry for the same site wins.
+func Add(t mut Table, key string, e Entry) {
+	match t.at.Get(key) {
+	case option.Some{Value: i}:
+		t.Entries[i] = e
+	case option.None:
+		t.at[key] = t.Keys.Len()
+		t.Keys = t.Keys.Append(key)
+		t.Entries = t.Entries.Append(e)
+	}
+}
+
+// Lookup is the site key's entry, if the table holds one.
+func Lookup(t Table, key string) option.Option[Entry] {
+	match t.at.Get(key) {
+	case option.Some{Value: i}:
+		option.Some[Entry]{Value: t.Entries[i]}
+	case option.None:
+		option.None
+	}
+}
+
+// Encode is the table as text, one site per line: its key, then K for
+// Kept, or I and the integer, B and the bool, or S and the string's hex.
+func Encode(t Table) string {
+	let mut b = strings.NewBuilder()
+	for i, k in t.Keys {
+		b.WriteString(k)
+		match t.Entries[i] {
+		case Kept:
+			b.WriteString("\tK")
+		case Folded as f:
+			match f.V {
+			case Int as n:
+				b.WriteString("\tI\t" + strconv.FormatInt(n.I, 10))
+			case Bool as v:
+				b.WriteString(if v.B { "\tB\ttrue" } else { "\tB\tfalse" })
+			case Str as s:
+				b.WriteString("\tS\t" + hex.Encode(s.S))
+			}
+		}
+		b.WriteString("\n")
+	}
+	b.String()
+}
+
+// Decode reads Encode's text.
+func Decode(text string) Table fails Malformed {
+	let mut t = Empty()
+	for n, line in strings.Split(text, "\n") {
+		if line == "" {
+			continue
+		}
+		let g = strings.Split(line, "\t")
+		if g.Len() == 2 && g[1] == "K" {
+			Add(&t, g[0], Kept)
+			continue
+		}
+		if g.Len() != 3 {
+			return Malformed{Line: n + 1}
+		}
+		let v = if g[1] == "I" {
+			let i = strconv.ParseInt(g[2], 10, 64) catch {
+			case _:
+				return Malformed{Line: n + 1}
+			}
+			Int{I: i}
+		} else if g[1] == "B" {
+			Bool{B: g[2] == "true"}
+		} else if g[1] == "S" {
+			let s = hex.Decode(g[2]) catch {
+			case _:
+				return Malformed{Line: n + 1}
+			}
+			Str{S: s}
+		} else {
+			return Malformed{Line: n + 1}
+		}
+		Add(&t, g[0], Folded{V: v})
+	}
+	t
+}
+
+law DecodeInvertsEncode(n int, i int64, b bool, s string) {
+	let mut t = Empty()
+	Add(&t, Key("p/q", n, 1), Folded{V: Int{I: i}})
+	Add(&t, Key("p/q", n, 2), Folded{V: Bool{B: b}})
+	Add(&t, Key("p/q", n, 3), Folded{V: Str{S: s}})
+	Add(&t, Key("p/q", n, 4), Kept)
+	let back = Decode(Encode(t)) catch {
+	case Malformed:
+		return false
+	}
+	let mut same = back.Keys == t.Keys
+	for k in t.Keys {
+		same = same && Lookup(back, k) == Lookup(t, k)
+	}
+	same
+}

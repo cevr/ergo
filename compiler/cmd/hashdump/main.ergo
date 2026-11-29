@@ -17,7 +17,6 @@ import compiler/check/bind
 import compiler/driver
 import compiler/semhash
 import compiler/syntax
-import filepath
 import fs
 import hex
 import io
@@ -28,41 +27,6 @@ import strconv
 import strings
 
 type member { key string, file string, line int, lines int, kind string, name string, dir string }
-
-func folders(dir string, out mut []string) needs fs.Files {
-	*out = (*out).Append(dir)
-	let entries = fs.Files.ReadDir(dir) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-		return
-	}
-	for name in slices.Sort(entries) {
-		if !driver.AdmitFolder(name) {
-			continue
-		}
-		let child = filepath.Join([]string{dir, name})
-		let st = fs.Files.Stat(child) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
-			continue
-		}
-		if st.Dir {
-			folders(child, out)
-		}
-	}
-}
-
-func sourcesOf(dir string) []string needs fs.Files {
-	let entries = fs.Files.ReadDir(dir) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-		return []string{}
-	}
-	let mut out = []string{}
-	for name in slices.Sort(entries) {
-		if driver.AdmitSourceFile(name) {
-			out = out.Append(filepath.Join([]string{dir, name}))
-		}
-	}
-	out
-}
 
 func run(args []string) fails os.Exit needs fs.Files | io.Stdout {
 	let mut imports = false
@@ -86,7 +50,7 @@ func run(args []string) fails os.Exit needs fs.Files | io.Stdout {
 	}
 	let mut dirs = []string{}
 	for r in roots {
-		folders(r, &dirs)
+		dirs = dirs.Concat(driver.Folders(r))
 	}
 	let mut pkgs = 0
 	let mut nfiles = 0
@@ -95,7 +59,7 @@ func run(args []string) fails os.Exit needs fs.Files | io.Stdout {
 	let mut visits = 0
 	let mut members = []member{}
 	for d in dirs {
-		let paths = sourcesOf(d)
+		let paths = driver.SourcesOf(d)
 		if paths.Len() == 0 {
 			continue
 		}

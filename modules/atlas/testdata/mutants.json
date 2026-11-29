@@ -581,9 +581,9 @@
       "name": "atlas-store-sqlite-schema-fence-bypass",
       "origin": "ATLAS-STORE",
       "file": "modules/atlas/sqlite/tables.ergo",
-      "from": "\t\tif metaVer != CurrentSchemaVersion() || userVer != metaVer {\n\t\t\treturn memory.StoreFailed{Reason: \"unsupported schema version: user_version=\\(userVer) meta=\\(metaVer)\"}\n\t\t}\n",
+      "from": "\t\tif metaVer < 1 || metaVer > CurrentSchemaVersion() || userVer != metaVer {\n\t\t\treturn memory.StoreFailed{Reason: \"unsupported schema version: user_version=\\(userVer) meta=\\(metaVer)\"}\n\t\t}\n",
       "to": "\t\tif false {\n\t\t\treturn memory.StoreFailed{Reason: \"unsupported schema version: user_version=\\(userVer) meta=\\(metaVer)\"}\n\t\t}\n",
-      "rule": "SQLite store must refuse opening databases whose schema_meta or user_version does not match CurrentSchemaVersion.",
+      "rule": "SQLite store must refuse opening databases whose schema_meta or user_version is not a version it knows (1..CurrentSchemaVersion) or disagree.",
       "anchor": {
         "tests": [
           "modules/atlas/sqlite:law:PersistenceChecks.SchemaVersionFenceRefusesFutureVersion"
@@ -1679,8 +1679,8 @@
       "origin": "ATLAS-PROVIDER-DIRECT",
       "file": "modules/atlas/providers/direct/pool_bridge.ergo",
       "decl": "AdmitPinnedSessionTurn",
-      "from": "\tlet pinnedReg = pool.UpsertAccount(pool.NewRegistry(), entry)\n\tlet costPpm = if spec.EstimatedCostPpm > 0 { spec.EstimatedCostPpm } else { pool.DefaultCostPpm() }\n\tlet req = pool.PlacementRequest{\n\t\tProvider:         DriverPoolProviderName(spec.Driver),\n\t\tModel:            string(spec.Model),\n\t\tNowMs:            spec.NowMs,\n\t\tEstimatedCostPpm: costPpm,\n\t\tPreferredAccount: option.Some[session.AccountID]{Value: spec.PinnedAccount},",
-      "to": "\tlet _ = entry\n\tlet pinnedReg = spec.Registry\n\tlet costPpm = if spec.EstimatedCostPpm > 0 { spec.EstimatedCostPpm } else { pool.DefaultCostPpm() }\n\tlet req = pool.PlacementRequest{\n\t\tProvider:         DriverPoolProviderName(spec.Driver),\n\t\tModel:            string(spec.Model),\n\t\tNowMs:            spec.NowMs,\n\t\tEstimatedCostPpm: costPpm,\n\t\tPreferredAccount: option.None,",
+      "from": "\tlet pinnedReg = pool.Registry{..pool.UpsertAccount(pool.NewRegistry(), entry), Holds: refusal.HoldsOf(spec.Desk)}\n\tlet costPpm = if spec.EstimatedCostPpm > 0 { spec.EstimatedCostPpm } else { pool.DefaultCostPpm() }\n\tlet req = pool.PlacementRequest{\n\t\tProvider:         DriverPoolProviderName(spec.Driver),\n\t\tModel:            string(spec.Model),\n\t\tNowMs:            spec.NowMs,\n\t\tEstimatedCostPpm: costPpm,\n\t\tPreferredAccount: option.Some[session.AccountID]{Value: spec.PinnedAccount},",
+      "to": "\tlet _ = entry\n\tlet pinnedReg = pool.Registry{..spec.Registry, Holds: refusal.HoldsOf(spec.Desk)}\n\tlet costPpm = if spec.EstimatedCostPpm > 0 { spec.EstimatedCostPpm } else { pool.DefaultCostPpm() }\n\tlet req = pool.PlacementRequest{\n\t\tProvider:         DriverPoolProviderName(spec.Driver),\n\t\tModel:            string(spec.Model),\n\t\tNowMs:            spec.NowMs,\n\t\tEstimatedCostPpm: costPpm,\n\t\tPreferredAccount: option.None,",
       "rule": "Pinned direct session admission must never leak standby accounts into pool placement.",
       "killers": [
         "modules/atlas/providers/direct:law:PinnedDirectAdmissionNeverRotatesToStandbyAccount"
@@ -1691,9 +1691,9 @@
       "origin": "ATLAS-PROVIDER-DIRECT",
       "file": "modules/atlas/providers/direct/pool_bridge.ergo",
       "decl": "SettlePoolOnFailure",
-      "from": "\t\tnextReg = pool.SetAccountHold(nextReg, info.AccountID, untilMs)",
-      "to": "\t\tlet _ = untilMs",
-      "rule": "Usage-limit failure settlement must arm a concrete future pool hold on the pinned account.",
+      "from": "\t\tnextReg = pool.Registry{..nextReg, Holds: answered.Holds}\n",
+      "to": "\t\tlet _ = answered\n",
+      "rule": "Usage-limit failure settlement arms a concrete future hold, through refusal.Answer, on the model it refused.",
       "killers": [
         "modules/atlas/providers/direct:law:PoolRateLimitMappingPreservesFutureHoldAndD8Reset",
         "modules/atlas/providers/direct:PoolSpendSettleAndHoldRecoveryLifecycle"
@@ -1954,9 +1954,9 @@
       "decl": "MustTell",
       "from": "\trefused || asked != given\n",
       "to": "\trefused\n",
-      "rule": "A start run on another model than asked is told to its session and orchestrator.",
+      "rule": "A start the provider would run on another model than asked is refused and told to its session and orchestrator.",
       "killers": [
-        "modules/atlas/refusal:law:SubstitutionRunsAndIsTold"
+        "modules/atlas/refusal:law:SwapIsRefused"
       ]
     },
     {
@@ -1968,8 +1968,7 @@
       "to": "func ReportedModel[T](asked T, given T) T {\n\tasked\n",
       "rule": "The model reported is the model the provider gave, never the one asked.",
       "killers": [
-        "modules/atlas/refusal:law:HeldStartLifecycle.ModelUsedIsModelReported",
-        "modules/atlas/refusal:law:RefusalHoldsAndTellsBoth"
+        "modules/atlas/refusal:law:SwapIsRefused"
       ]
     },
     {
@@ -2138,6 +2137,153 @@
           "modules/atlas/stateimage:law:CrcTablesAgreeWithBitwise"
         ]
       }
+    },
+    {
+      "name": "atlas-serve-core-window-holds-pool",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/scope.ergo",
+      "decl": "NarrowestScope",
+      "from": "\tif ev.WindowRejected {\n\t\treturn ScopeLogin\n\t}\n\tScopeModel\n",
+      "to": "\tScopeLogin\n",
+      "rule": "A refusal holds the narrowest scope its evidence supports: its model on its login unless the account's own window is rejected.",
+      "killers": [
+        "modules/atlas/refusal:law:ScopeIsNarrowest",
+        "modules/atlas/refusal:law:AnswerHoldsTheNarrowestScope"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-holds-end-together",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/scope.ergo",
+      "decl": "place",
+      "from": "\tlet end = spreadEnd(liveEnds(h, nowMs), until)\n",
+      "to": "\tlet end = until\n",
+      "rule": "No two holds end within SpreadMs of each other.",
+      "killers": [
+        "modules/atlas/refusal:law:HoldsNeverEndTogether"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-swap-held",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/desk.ergo",
+      "decl": "decide",
+      "from": "\tif swapped(r) {\n",
+      "to": "\tif false {\n",
+      "rule": "A start on another model than asked is refused, never held or run.",
+      "killers": [
+        "modules/atlas/refusal:law:SwapIsRefusedNeverRun"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-rate-limited-holds-login",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/providers/direct/pool_bridge.ergo",
+      "decl": "SettlePoolOnFailure",
+      "from": "\tmatch info.RateLimit {\n\tcase option.Some[RateLimitInfo] as rl:\n\t\tlet limits = RateInfoToPoolLimits(rl.Value, string(info.Model), info.NowMs, false)\n",
+      "to": "\tmatch info.RateLimit {\n\tcase option.Some[RateLimitInfo] as rl:\n\t\tlet limits = RateInfoToPoolLimits(rl.Value, string(info.Model), info.NowMs, true)\n",
+      "rule": "refusal.Answer is the only writer of a hold: a usage limit on one model never holds its login through a rate-limited reading.",
+      "killers": [
+        "modules/atlas/providers/direct:law:UsageLimitHoldsOnlyItsModel"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-client-model-runs",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/providers/direct/start.ergo",
+      "decl": "StartOnPool",
+      "from": "\tif c.model != start.Model {\n",
+      "to": "\tif false {\n",
+      "rule": "A start runs on the model it names or is refused with the reason.",
+      "killers": [
+        "modules/atlas/providers/direct:law:StartRunsOnTheModelItNames"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-restart-forgets-holds",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/desk.ergo",
+      "decl": "OpenDesk",
+      "from": "\t\t\t\tholds = restoreHold(holds, h)\n",
+      "to": "\t\t\t\tholds = holds\n",
+      "rule": "Holds survive a daemon restart: the desk reopened from its ledger reads what it held before.",
+      "killers": [
+        "modules/atlas/refusal:law:RestartThenReadEqualsBefore"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-expired-hold-resurrected",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/desk.ergo",
+      "decl": "OpenDesk",
+      "from": "\t\t\tif h.UntilMs > nowMs {\n",
+      "to": "\t\t\tif true {\n",
+      "rule": "A hold that ended before the restart is not brought back.",
+      "killers": [
+        "modules/atlas/refusal:law:ExpiredHoldNotResurrected"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-ledger-unwritten",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/desk.ergo",
+      "decl": "record",
+      "from": "\tcase option.Some[memory.Store] as st:\n\t\tfor _, e in entries {\n",
+      "to": "\tcase option.Some[memory.Store] as st:\n\t\tfor _, e in []memory.RefusalEntry{} {\n",
+      "rule": "The store holds the holds and held starts refusal.Answer placed, written only by the desk.",
+      "killers": [
+        "modules/atlas/refusal:law:TheLedgerHoldsWhatAnswerPlaced",
+        "modules/atlas/refusal:law:RestartThenReadEqualsBefore"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-hold-end-herd",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/desk.ergo",
+      "decl": "AdmitEnded",
+      "from": "AdmitBatch(seqs, rate.PerEvent, AdmitSound)",
+      "to": "AdmitBatch(seqs, rate.PerEvent, AdmitAllAtOnce)",
+      "rule": "When a hold ends its waiters start a few at a time, never a herd at one instant.",
+      "killers": [
+        "modules/atlas/refusal:law:AdmitsFewAtATime"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-admit-batch-unbounded",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/admit.ergo",
+      "decl": "AdmitBatch",
+      "from": "\t\tif n < sorted.Len() { n } else { sorted.Len() }\n",
+      "to": "\t\tsorted.Len()\n",
+      "rule": "At most K starts leave per admit event.",
+      "killers": [
+        "modules/atlas/refusal:law:EndedHoldAdmission.AtMostKPerEvent",
+        "modules/atlas/refusal:law:AdmitsFewAtATime"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-old-store-unmigrated",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/sqlite/tables.ergo",
+      "decl": "initSchema",
+      "from": "\t\tif metaVer < CurrentSchemaVersion() {\n\t\t\ttry migrateSchema(metaVer)\n",
+      "to": "\t\tif false {\n\t\t\ttry migrateSchema(metaVer)\n",
+      "rule": "A store of an older schema opens and gains the refusal ledger (an additive change).",
+      "killers": [
+        "modules/atlas/sqlite:law:PersistenceChecks.VersionOneStoreOpensAndKeepsRefusals"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-refused-image-resumes",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/serve/handover.ergo",
+      "decl": "SuccessorOnImage",
+      "from": "\tcase ImageRefused:\n\t\tAbortNewBeforeCommit\n",
+      "to": "\tcase ImageRefused:\n\t\tTransferH2\n",
+      "rule": "A refused state image makes the successor decline before the commit, and the old daemon keeps serving.",
+      "killers": [
+        "modules/atlas/serve:law:ARefusedImageKeepsTheOldServing"
+      ]
     }
   ]
 }

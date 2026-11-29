@@ -1,0 +1,55 @@
+{
+  "about": "Fleet ownership protocol model mutants (wf10 FLEET-MODEL): each removes one guard of the design and a Design law refutes it.",
+  "mutants": [
+    {
+      "name": "fleet-claim-ignores-etag",
+      "origin": "wf10 FLEET-MODEL",
+      "file": "models/fleet/fleet.ergo",
+      "decl": "next",
+      "from": "if !matches && f != UnconditionalClaimFault {",
+      "to": "if false {",
+      "rule": "A claim is a conditional create or a compare-and-swap on the epoch read; two claims of one read give two writers of one epoch (law Design.OneWriterPerEpoch).",
+      "killers": ["models/fleet:law:Design.OneWriterPerEpoch"]
+    },
+    {
+      "name": "fleet-reread-always-confirms",
+      "origin": "wf10 FLEET-MODEL",
+      "file": "models/fleet/fleet.ergo",
+      "decl": "next",
+      "from": "\t\tif mine(w, x.N, n) {\n\t\t\treturn Some[World]{Value: setNode(w, x.N, Node{..n, Phase: Confirmed})}",
+      "to": "\t\tif true {\n\t\t\treturn Some[World]{Value: setNode(w, x.N, Node{..n, Phase: Confirmed})}",
+      "rule": "The reread after the proof must find the record still the node's at its epoch before the acknowledgement (law Design.StaleOwnerNeverAcks).",
+      "killers": ["models/fleet:law:Design.StaleOwnerNeverAcks"]
+    },
+    {
+      "name": "fleet-restore-from-nothing",
+      "origin": "wf10 FLEET-MODEL",
+      "file": "models/fleet/fleet.ergo",
+      "decl": "next",
+      "from": "{ n.LastHeld } else { n.Epoch - 1 }",
+      "to": "{ n.LastHeld } else { 0 }",
+      "rule": "A new owner restores the chain of the epoch before its own, so every acknowledged write of an earlier epoch is in its base (law Design.AckedWriteSurvives).",
+      "killers": ["models/fleet:law:Design.AckedWriteSurvives"]
+    },
+    {
+      "name": "fleet-ack-when-applied",
+      "origin": "wf10 FLEET-MODEL",
+      "file": "models/fleet/fleet.ergo",
+      "decl": "next",
+      "from": "let ready = n.Phase == Confirmed ||",
+      "to": "let ready = n.Phase >= Applied ||",
+      "rule": "No reply leaves before the durability proof and the reread (law Design.AckedWriteSurvives).",
+      "killers": ["models/fleet:law:Design.AckedWriteSurvives"]
+    },
+    {
+      "name": "fleet-renewal-never-deposes",
+      "origin": "wf10 FLEET-MODEL",
+      "file": "models/fleet/fleet.ergo",
+      "decl": "next",
+      "from": "let n2 = if n.Holds { Node{..deposed(n), Seen: seen} }",
+      "to": "let n2 = if false { Node{..deposed(n), Seen: seen} }",
+      "rule": "A holder whose record moved on learns it on its renewal read, so a live node with a valid lease can take the cell over (law Design.TakenOverWithin).",
+      "killers": ["models/fleet:law:Design.TakenOverWithin"]
+    }
+  ]
+}

@@ -1,0 +1,83 @@
+// Package thumb is the domain of the thumbnail tool: a request names a
+// box and how the image fits it, and Target is the size the image takes,
+// as sharp's fit "fill" and "inside" choose it.
+
+import github.com/cevr/ergo/modules/image/resize
+
+// Fill stretches the image to the box exactly.
+type Fill {}
+
+// Inside keeps the image's aspect ratio and makes it as large as fits in
+// the box.
+type Inside {}
+
+// Fit is how an image takes a box.
+type Fit = Fill | Inside
+
+// Size is a width and a height in pixels.
+type Size { Width int, Height int }
+
+// Target is the size an image of size from takes in box by fit. Inside
+// keeps every side at least one pixel.
+func Target(from Size, box Size, fit Fit) Size {
+	match fit {
+	case Fill:
+		box
+	case Inside:
+		if from.Width*box.Height <= box.Width*from.Height {
+			Size{Width: atLeastOne((from.Width*box.Height + from.Height/2) / from.Height), Height: box.Height}
+		} else {
+			Size{Width: box.Width, Height: atLeastOne((from.Height*box.Width + from.Width/2) / from.Width)}
+		}
+	}
+}
+
+func atLeastOne(n int) int { if n < 1 { 1 } else { n } }
+
+// InsideFitsAndKeepsTheAspect: Inside's size is within the box, touches
+// it on one side, and keeps the aspect ratio to within half a pixel on
+// the other side.
+law InsideFitsAndKeepsTheAspect(fw int, fh int, bw int, bh int) {
+	let from = Size{Width: small(fw, 4000) + 1, Height: small(fh, 4000) + 1}
+	let box = Size{Width: small(bw, 600) + 1, Height: small(bh, 600) + 1}
+	let t = Target(from, box, Inside)
+	let fits = t.Width <= box.Width && t.Height <= box.Height
+	let touches = t.Width == box.Width || t.Height == box.Height
+	let err = 2 * (t.Width*from.Height - t.Height*from.Width)
+	let slack = if from.Width > from.Height { from.Width } else { from.Height }
+	fits && touches && (err <= slack && -err <= slack || t.Width == 1 || t.Height == 1)
+}
+
+func small(v int, n int) int { ((v % n) + n) % n }
+
+// FilterNamed is the filter of a name on the command line.
+func FilterNamed(name string) resize.Filter fails UnknownFilter {
+	match name {
+	case "nearest":
+		resize.Nearest
+	case "bilinear":
+		resize.Bilinear
+	case "catmullrom":
+		resize.CatmullRom
+	case _:
+		UnknownFilter{Name: name}
+	}
+}
+
+// UnknownFilter is the failure of a filter name the tool does not know.
+type UnknownFilter { Name string }
+
+// FitNamed is the fit of a name on the command line.
+func FitNamed(name string) Fit fails UnknownFit {
+	match name {
+	case "fill":
+		Fill
+	case "inside":
+		Inside
+	case _:
+		UnknownFit{Name: name}
+	}
+}
+
+// UnknownFit is the failure of a fit name the tool does not know.
+type UnknownFit { Name string }

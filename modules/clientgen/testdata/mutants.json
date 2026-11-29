@@ -88,6 +88,30 @@
       "to": "\tif wire && false {\n",
       "rule": "Enums used on input must emit <enum>Wire: CleanEmissionShapes verifies func tierInWire is emitted.",
       "anchor": {"tests": ["examples:modules/clientgen"]}, "killers": ["examples:modules/clientgen"]
+    },
+    {
+      "name": "emit-wrapped-list-planned-flat", "origin": "wf10 CLIENTGEN-XML-LIST",
+      "file": "modules/clientgen/emit/plan.ergo",
+      "from": "TList{Of: of, Flat: has(m.Traits, \"smithy.api#xmlFlattened\"), Member:",
+      "to": "TList{Of: of, Flat: true, Member:",
+      "rule": "A body list is flattened only when its member carries xmlFlattened; a wrapped list is read inside its element: BodyListsAreWritten (drawn lists with and without the trait).",
+      "anchor": {"tests": ["examples:modules/clientgen"]}, "killers": ["examples:modules/clientgen"]
+    },
+    {
+      "name": "emit-wrapped-list-read-flat", "origin": "wf10 CLIENTGEN-XML-LIST",
+      "file": "modules/clientgen/emit/write.ergo",
+      "from": "\"try \\(rt).ReadList(n, \\(quote(name)), \\(quote(l.Member)), \\(l.Flat), \\(reader(l.Of, rt)))\"",
+      "to": "\"try \\(rt).ReadList(n, \\(quote(name)), \\(quote(l.Member)), true, \\(reader(l.Of, rt)))\"",
+      "rule": "The client reads a list as the plan says, flattened or wrapped: BodyListsAreWritten checks the written ReadList call of each drawn list.",
+      "anchor": {"tests": ["examples:modules/clientgen"]}, "killers": ["examples:modules/clientgen"]
+    },
+    {
+      "name": "emit-union-in-body-written", "origin": "wf10 CLIENTGEN-XML-LIST",
+      "file": "modules/clientgen/emit/plan.ergo",
+      "from": "\tcase smithy.IntEnum, smithy.Union, smithy.Operation, smithy.Service, smithy.Resource, smithy.Unsupported:\n\t\tRefused{",
+      "to": "\tcase smithy.Union:\n\t\tTString\n\tcase smithy.IntEnum, smithy.Operation, smithy.Service, smithy.Resource, smithy.Unsupported:\n\t\tRefused{",
+      "rule": "A shape the emitter cannot write stays a typed refusal naming it: UnionInBodyIsRefused, and case s3-union of examples/clientgen.",
+      "anchor": {"tests": ["examples:modules/clientgen"]}, "killers": ["examples:modules/clientgen"]
     }
   ]
 }

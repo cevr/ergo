@@ -1,5 +1,6 @@
 import compiler/check/expr
 import compiler/check/store
+import compiler/check/types
 import compiler/syntax
 import dense
 import option
@@ -11,22 +12,26 @@ type GenericBinder {
 }
 
 // GenericBodyPlan holds the checked type-parameter binders and exact normal
-// declaration identity of a native generic function body.
+// declaration identity of a native generic function body. Rows counts its
+// row parameters, which have no binder: Go erases them (types.md, Generics 1).
 type GenericBodyPlan {
 	File    int,
 	At      int,
 	Decl    dense.Opt[syntax.Node],
 	Binders []GenericBinder,
+	Rows    int,
 }
 
 // EmptyGenericPlan returns an empty plan for non-generic functions.
 func EmptyGenericPlan() GenericBodyPlan {
-	GenericBodyPlan{File: -1, At: -1, Decl: dense.NoID[syntax.Node](), Binders: []GenericBinder{}}
+	GenericBodyPlan{File: -1, At: -1, Decl: dense.NoID[syntax.Node](), Binders: []GenericBinder{}, Rows: 0}
 }
 
 func hasGenericBinders(plan GenericBodyPlan) bool {
 	plan.Binders.Len() > 0
 }
+
+func genericDecl(plan GenericBodyPlan) bool { plan.Binders.Len() > 0 || plan.Rows > 0 }
 
 func admittedGenericConstraint(st fnb, ct dense.ID[syntax.Node]) bool {
 	let name = nameText(st.p, ct)
@@ -37,8 +42,9 @@ func admittedGenericConstraint(st fnb, ct dense.ID[syntax.Node]) bool {
 }
 
 func planGenericBody(st fnb, f expr.Fn, tpNode dense.ID[syntax.Node]) GenericBodyPlan fails Unported {
-	for isRow in f.Rows {
-		if isRow {
+	let sigOps = store.OperandsOf(st.s, f.Sig)
+	for i, isRow in f.Rows {
+		if isRow && !erasedRow(st, sigOps, i) {
 			return stop("generic: row parameter")
 		}
 	}
@@ -61,6 +67,7 @@ func planGenericBody(st fnb, f expr.Fn, tpNode dense.ID[syntax.Node]) GenericBod
 	}
 	let mut binders = []GenericBinder{}
 	let mut seen = []string{}
+	let mut idx = 0
 	for i in 0..syntax.Len(fl.List) {
 		let fld = match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
 		case syntax.Field as field:
@@ -90,18 +97,77 @@ func planGenericBody(st fnb, f expr.Fn, tpNode dense.ID[syntax.Node]) GenericBod
 			if goReserved(tpName) || has(fixedNames, tpName) || has(st.prelude, tpName) || pkgDecl(st, tpName) || has(seen, tpName) {
 				return stop("generic: type parameter name taken (name_N)")
 			}
-			let idx = binders.Len()
 			if idx >= f.Params.Len() || f.Params[idx] != tpName {
 				return stop("generic: type parameters")
 			}
 			seen = seen.Append(tpName)
-			binders = binders.Append(GenericBinder{Index: idx, Name: tpName})
+			if idx >= f.Rows.Len() || !f.Rows[idx] {
+				binders = binders.Append(GenericBinder{Index: idx, Name: tpName})
+			}
+			idx = idx + 1
 		}
 	}
-	if binders.Len() == 0 || binders.Len() != f.Params.Len() {
+	if idx == 0 || idx != f.Params.Len() {
 		return stop("generic: type parameters")
 	}
-	GenericBodyPlan{File: st.file, At: syntax.NodePos(p, f.Decl), Decl: dense.OptOf(f.Decl), Binders: binders}
+	GenericBodyPlan{File: st.file, At: syntax.NodePos(p, f.Decl), Decl: dense.OptOf(f.Decl), Binders: binders, Rows: idx - binders.Len()}
+}
+
+// erasedRow reports a row parameter idx that Go erases (types.md,
+// Generics 1): every use of it in the signature ops (the parameters and
+// the result) is a type argument of a declared error-row parameter. A row
+// standing alone where a type goes is a Slot, and a capability row may be
+// held: both are Go type parameters (rowslot.go), which stop.
+func erasedRow(st fnb, ops []dense.ID[store.TKey], idx int) bool {
+	if ops.Len() < 3 {
+		return false
+	}
+	for i in 0..ops.Len()-2 {
+		if !rowErasedIn(st, ops[i], idx, 0) {
+			return false
+		}
+	}
+	true
+}
+
+func rowErasedIn(st fnb, t dense.ID[store.TKey], idx int, depth int) bool {
+	if depth > 16 {
+		return false
+	}
+	let k = store.KindOfType(st.s, t)
+	if k == store.KParam {
+		return store.ArgOf(st.s, t) != idx
+	}
+	if k == store.KNamed || k == store.KBasic || k == store.KForeign {
+		return true
+	}
+	let args = store.OperandsOf(st.s, t)
+	let kinds = if k == store.KInstance { instanceParamKinds(st, t) } else { []int{} }
+	for j, a in args {
+		if j < kinds.Len() && kinds[j] == types.KindErrors {
+			continue
+		}
+		if !rowErasedIn(st, a, idx, depth+1) {
+			return false
+		}
+	}
+	true
+}
+
+// instanceParamKinds is the declared kind of each parameter of the generic
+// type an instance t is of, or none when the declaration is not read here.
+func instanceParamKinds(st fnb, t dense.ID[store.TKey]) []int {
+	let o = store.OriginOfType(st.s, t)
+	if int(o.Import) == 0 {
+		return localParamKinds(st, store.DeclText(st.s, int(o.Decl)))
+	}
+	if int(o.Import) > 0 && int(o.Import) <= st.k.Ifaces.Len() {
+		let imp = st.k.Ifaces[int(o.Import)-1]
+		if int(o.Decl) >= 0 && int(o.Decl) < imp.Decls.Len() {
+			return imp.Decls[int(o.Decl)].Kinds
+		}
+	}
+	[]int{}
 }
 
 func typeParamGo(st fnb, t dense.ID[store.TKey]) string {

@@ -7,7 +7,11 @@
 //	                    the P lines)
 //	S PATH OFFSET CAUSE a function lower stopped at, and why
 //
-//	irdump [-std DIR] [-roots FILE] [-type-counts] -corpus MANIFEST
+//	irdump [-std DIR] [-roots FILE] [-tests FILE] [-folds FILE] [-type-counts] -corpus MANIFEST
+//
+// The folds file is folddump's table (compiler/foldfacts text): the
+// build-time fold of the corpus's closed calls. Without it no call folds
+// and lower stops at each closed call.
 //
 // The roots file names, one per line, the import paths of the packages
 // that are a build's root (a program's main package, a package a test
@@ -23,6 +27,7 @@
 
 import compiler/check/bind
 import compiler/check/load
+import compiler/foldfacts
 import compiler/ir
 import compiler/lower
 import compiler/syntax
@@ -103,12 +108,20 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 		tests = strings.Fields(try read(argv[1]))
 		argv = argv[2:argv.Len()]
 	}
+	let mut folds = foldfacts.Empty()
+	if argv.Len() > 1 && argv[0] == "-folds" {
+		folds = foldfacts.Decode(try read(argv[1])) catch {
+		case foldfacts.Malformed as m:
+			return os.Exit{Code: 1, Message: "irdump: folds line \(m.Line) is no entry"}
+		}
+		argv = argv[2:argv.Len()]
+	}
 	let counts = argv.Len() > 0 && argv[0] == "-type-counts"
 	if counts {
 		argv = argv[1:argv.Len()]
 	}
 	if argv.Len() != 2 || argv[0] != "-corpus" {
-		return os.Exit{Code: 2, Message: "usage: irdump [-std DIR] [-roots FILE] [-tests FILE] [-type-counts] -corpus MANIFEST"}
+		return os.Exit{Code: 2, Message: "usage: irdump [-std DIR] [-roots FILE] [-tests FILE] [-folds FILE] [-type-counts] -corpus MANIFEST"}
 	}
 	let mut units = []load.Unit{}
 	let mut inputs = []InputTables{}
@@ -155,7 +168,7 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 		let depFacts = if j < order.Ready { directCallFacts(d.K.Deps, exact, summaries) } else { []lower.ImportCallFacts{} }
 		let mode = if testMode { lower.Test } else { lower.Production }
 		let plan = lower.PlanGeneratedBodies(d.K, mode, root)
-		let out = lower.PackageInProgram(d.S, d.K, d.T, units[ui].Paths, units[ui].Path, root, program.Imports, program.Root, depFacts, shapeImports(p, i, shapeUnits), plan)
+		let out = lower.PackageInProgram(d.S, d.K, d.T, units[ui].Paths, units[ui].Path, root, program.Imports, program.Root, depFacts, shapeImports(p, i, shapeUnits), plan, folds)
 		if j < order.Ready && exactLoadedUnit(exact, p.Loaded[i].Path) == i && hasSources(p.Loaded[i]) && lower.HasCallFacts(out.CallFacts) {
 			summaries[i] = option.Some[lower.CallFacts]{Value: out.CallFacts}
 		}

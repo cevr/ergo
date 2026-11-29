@@ -1,4 +1,5 @@
 import compiler/nativelower/agree
+import compiler/nativert
 import embed
 
 import exec
@@ -6,10 +7,9 @@ import fs
 import fstest
 import os
 import strconv
+import strings
 
 let helloSource = embed.File[string]("testdata/hello.ergo")
-let ioSource = embed.File[string]("testdata/ergo_io.c")
-let rtHeader = embed.File[string]("testdata/ergo_rt.h")
 let helloExpected = embed.File[string]("testdata/hello.out")
 
 let onExecHost = context needs fstest.TestAmbient {
@@ -27,31 +27,44 @@ func runTool(path string, args []string) exec.Result fails exec.NotFound | exec.
 	try exec.Runner.Run(exec.New(path, args).WithEnv("PATH", "/usr/bin:/bin"))
 }
 
-type rtObj { Obj []byte, Err string }
+type rtObj { Objs [][]byte, Err string }
 
 let devMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess}
 
-func compileRuntime() rtObj needs fs.Files | fs.Writes | exec.Runner {
-	fs.Writes.WriteFile("ergo_rt.h", rtHeader) catch {
+func compileC(name string, src string) rtObj needs fs.Files | fs.Writes | exec.Runner {
+	fs.Writes.WriteFile(name, src) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		return rtObj{Obj: []byte{}, Err: "cannot write the runtime header"}
+		return rtObj{Objs: [][]byte{}, Err: "cannot write \(name)"}
 	}
-	fs.Writes.WriteFile("ergo_io.c", ioSource) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-		return rtObj{Obj: []byte{}, Err: "cannot write the runtime source"}
-	}
-	let cc = runTool("/usr/bin/cc", []string{"-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-fno-pie", "-fno-common", "-c", "-o", "ergo_io.o", "ergo_io.c"}) catch {
+	let out = name + ".o"
+	let cc = runTool("/usr/bin/cc", nativert.FreestandingFlags().Append("-c").Append("-o").Append(out).Append(name)) catch {
 	case exec.NotFound, exec.Denied, exec.Failed:
-		return rtObj{Obj: []byte{}, Err: "cc did not run"}
+		return rtObj{Objs: [][]byte{}, Err: "cc did not run"}
 	}
 	if cc.Status != 0 {
-		return rtObj{Obj: []byte{}, Err: "cc: " + cc.Stderr}
+		return rtObj{Objs: [][]byte{}, Err: "cc \(name): " + cc.Stderr}
 	}
-	let obj = fs.Files.ReadFile("ergo_io.o") catch {
+	let obj = fs.Files.ReadFile(out) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		return rtObj{Obj: []byte{}, Err: "cannot read the runtime object"}
+		return rtObj{Objs: [][]byte{}, Err: "cannot read \(out)"}
 	}
-	rtObj{Obj: obj.Bytes(), Err: ""}
+	rtObj{Objs: [][]byte{obj.Bytes()}, Err: ""}
+}
+
+func compileRuntime() rtObj needs fs.Files | fs.Writes | exec.Runner {
+	fs.Writes.WriteFile("ergo_rt.h", nativert.Header.Text()) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return rtObj{Objs: [][]byte{}, Err: "cannot write the runtime header"}
+	}
+	let mut objs = [][]byte{}
+	for s in nativert.Freestanding() {
+		let o = compileC(s.Name, s.Bytes.Text())
+		if o.Err != "" {
+			return o
+		}
+		objs = objs.Append(o.Objs[0])
+	}
+	rtObj{Objs: objs, Err: ""}
 }
 
 func nativeRun(name string, src string, rt rtObj) ran needs fs.Writes | exec.Runner | os.Self {
@@ -62,7 +75,11 @@ func nativeRun(name string, src string, rt rtObj) ran needs fs.Writes | exec.Run
 	case NotLowered as n:
 		return ran{Status: -1, Stdout: "", Err: "NotLowered " + n.Stage + " " + n.Kind + ": " + n.Why}
 	}
-	let exe = LinkDev(obj, [][]byte{rt.Obj}) catch {
+	runLinked(name, obj, rt)
+}
+
+func runLinked(name string, obj []byte, rt rtObj) ran needs fs.Writes | exec.Runner | os.Self {
+	let exe = LinkDev(obj, rt.Objs) catch {
 	case NotLowered as n:
 		return ran{Status: -1, Stdout: "", Err: "NotLowered " + n.Stage + " " + n.Kind + ": " + n.Why}
 	}
@@ -163,7 +180,7 @@ test NativeWideRecordsAgreeWithEval {
 }
 
 // NativeHelloMatchesTheExampleCase runs examples/native-hello's pure package
-// as a native executable: its stdout, written through runtime/native's
+// as a native executable: its stdout, written through compiler/nativert's
 // ergo_write, is the case's expected.out, is eval's Main(), and the status
 // is 0. It builds and runs the executable: the claim is about the machine code.
 test NativeHelloMatchesTheExampleCase {
@@ -175,6 +192,150 @@ test NativeHelloMatchesTheExampleCase {
 	assert got.Err == ""
 	assert got.Stdout == helloExpected
 	assert got.Status == 0
+}
+
+let rcSlots = 8
+
+let rcSizes = []int{16, 40, 100, 1000, 5000, 20000, 70000}
+
+let rcPrelude = "#include \"ergo_rt.h\"\n\ntypedef struct Node {\n    int64_t id;\n    void *kid;\n} Node;\n\nstatic uint64_t g_drops;\nstatic void *slot[8];\n\nstatic void drop_node(void *p) {\n    Node *n = (Node *)p;\n    g_drops++;\n    ergo_rc_drop(n->kid, drop_node);\n}\n\nstatic void *mk(int64_t id, void *kid, uint32_t size, uint32_t flags) {\n    Node *n = (Node *)ergo_rc_alloc(size, 1u, flags);\n    if (n == NULL) {\n        ergo_sys_exit(3);\n    }\n    n->id = id;\n    n->kid = kid;\n    return n;\n}\n\nstatic void put(void *p, int j) {\n    ergo_rc_drop(slot[j], drop_node);\n    slot[j] = p;\n}\n\nstatic void say(const char *s, int64_t n) {\n    (void)ergo_write(1, (const uint8_t *)s, n);\n}\n\nstatic void out_u64(uint64_t v) {\n    uint8_t buf[20];\n    int i = 20;\n    do {\n        buf[--i] = (uint8_t)('0' + v % 10u);\n        v /= 10u;\n    } while (v != 0u);\n    (void)ergo_write(1, buf + i, 20 - i);\n}\n\nstatic void expect(const void *p, uint32_t rc, uint64_t live, int op) {\n    if (ergo_rc_count(p) != rc || ergo_alloc_stats().live_blocks != live) {\n        say(\"op \", 3);\n        out_u64((uint64_t)op);\n        say(\": rc \", 5);\n        out_u64(ergo_rc_count(p));\n        say(\" live \", 6);\n        out_u64(ergo_alloc_stats().live_blocks);\n        say(\"\\n\", 1);\n        ergo_sys_exit(10);\n    }\n}\n\nstatic int report(void) {\n    ErgoAllocStats st = ergo_alloc_stats();\n    say(\"allocs=\", 7);\n    out_u64(st.allocs);\n    say(\" frees=\", 7);\n    out_u64(st.frees);\n    say(\" live=\", 6);\n    out_u64(st.live_blocks);\n    say(\" drops=\", 7);\n    out_u64(g_drops);\n    say(\"\\n\", 1);\n    return st.live_blocks == 0u ? 0 : 1;\n}\n\nint main(void) {\n"
+
+type rcModel { rc []int, kid []int, slot []int, live int, allocs int }
+
+func rcNext(x int) int { (x*1103515245 + 12345) % 2147483648 }
+
+func rcPick(x int, n int) int { (x / 65536) % n }
+
+func rcDrop(m mut rcModel, v int) {
+	if v < 0 {
+		return
+	}
+	m.rc[v] = m.rc[v] - 1
+	if m.rc[v] == 0 {
+		m.live = m.live - 1
+		rcDrop(m, m.kid[v])
+	}
+}
+
+func rcPut(m mut rcModel, j int, v int) {
+	let old = m.slot[j]
+	m.slot[j] = v
+	rcDrop(m, old)
+}
+
+func rcProgram(seed int) (string, int) {
+	let mut m = rcModel{rc: []int{}, kid: []int{}, slot: []int{-1, -1, -1, -1, -1, -1, -1, -1}, live: 0, allocs: 0}
+	let mut b = strings.NewBuilder()
+	b.WriteString(rcPrelude)
+	let mut x = seed
+	let ops = 30 + seed%31
+	for op in 0..ops {
+		x = rcNext(x)
+		let j = rcPick(x, rcSlots)
+		x = rcNext(x)
+		let k = rcPick(x, rcSlots)
+		x = rcNext(x)
+		let kind = rcPick(x, 4)
+		x = rcNext(x)
+		let r = rcPick(x, 256)
+		if kind <= 1 {
+			let withKid = r%2 == 0 && m.slot[k] >= 0
+			let mut kidExpr = "NULL"
+			let mut kid = -1
+			if withKid {
+				kid = m.slot[k]
+				m.rc[kid] = m.rc[kid] + 1
+				kidExpr = "ergo_rc_dup(slot[\(k)])"
+			}
+			let v = m.rc.Len()
+			m.rc = m.rc.Append(1)
+			m.kid = m.kid.Append(kid)
+			m.live = m.live + 1
+			m.allocs = m.allocs + 1
+			let flags = (r / 2) % 2
+			b.WriteString("\tput(mk(\(v), \(kidExpr), \(rcSizes[(r/4)%rcSizes.Len()])u, \(flags)u), \(j));\n")
+			rcPut(&m, j, v)
+		} else if kind == 2 {
+			if m.slot[k] >= 0 {
+				m.rc[m.slot[k]] = m.rc[m.slot[k]] + 1
+				b.WriteString("\tput(ergo_rc_dup(slot[\(k)]), \(j));\n")
+				rcPut(&m, j, m.slot[k])
+			}
+		} else {
+			b.WriteString("\tput(NULL, \(j));\n")
+			rcPut(&m, j, -1)
+		}
+		let mut rc = 0
+		if m.slot[j] >= 0 {
+			rc = m.rc[m.slot[j]]
+		}
+		b.WriteString("\texpect(slot[\(j)], \(rc)u, \(m.live)u, \(op));\n")
+	}
+	b.WriteString("\tfor (int j = 0; j < 8; j++) {\n\t\tput(NULL, j);\n\t}\n\treturn report();\n}\n")
+	(b.String(), m.allocs)
+}
+
+func rcAgreeAll() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
+	let rt = compileRuntime()
+	if rt.Err != "" {
+		return rt.Err
+	}
+	for i in 0..agree.Cases {
+		let seed = agree.Seed(i)
+		let (src, allocs) = rcProgram(seed)
+		let drv = compileC("rc_driver.c", src)
+		if drv.Err != "" {
+			return drv.Err + "\nsource:\n" + src
+		}
+		let got = runLinked("rc_driver", drv.Objs[0], rt)
+		let want = "allocs=\(allocs) frees=\(allocs) live=0 drops=\(allocs)\n"
+		if got.Err != "" || got.Status != 0 || got.Stdout != want {
+			return "source:\n\(src)\nwant: \(want)native: status \(got.Status) \(got.Err)\n\(got.Stdout)\nreplay (from the repository root): bin/ergo test compiler/nativelower --run NativeRuntimeFreesWhatItCounts (case seed=\(seed))"
+		}
+	}
+	""
+}
+
+func actorRefusal() string needs fs.Files | fs.Writes | exec.Runner {
+	let rt = compileRuntime()
+	if rt.Err != "" {
+		return rt.Err
+	}
+	let mut objs = rt.Objs
+	for s in nativert.Actors() {
+		let o = compileC(s.Name, s.Bytes.Text())
+		if o.Err != "" {
+			return o.Err
+		}
+		objs = objs.Append(o.Objs[0])
+	}
+	let prog = compileC("rc_main.c", "int main(void) {\n    return 0;\n}\n")
+	if prog.Err != "" {
+		return prog.Err
+	}
+	let _ = LinkDev(prog.Objs[0], objs) catch {
+	case NotLowered as n:
+		return n.Stage + " " + n.Kind + ": " + n.Why
+	}
+	"linked"
+}
+
+// NativeRuntimeFreesWhatItCounts: on seeded C programs over compiler/nativert
+// (nativelower emits no reference-counting calls yet, so a C driver stands
+// for the lowered program), allocating counted nodes (shared or not, with
+// or without a counted child, some above the largest size class), sharing
+// them between slots and dropping them keeps every count and the allocator's live blocks equal to a reference
+// model's, and at the end every block is freed: the runtime's stats read 0
+// live and as many frees as allocations. The whole freestanding runtime
+// (system layer, allocator, reference counting, arenas, output) links in
+// process with LinkDev, no libc; actors stay a typed refusal (thread-local
+// storage, NB-5). It builds and runs the executable under a kernel memory
+// bound: the claim is about what the linked machine code does.
+test NativeRuntimeFreesWhatItCounts {
+	let rep = with onExecHost { rcAgreeAll() }
+	assert rep == ""
+	let refused = with onExecHost { actorRefusal() }
+	assert strings.HasPrefix(refused, "link section: ") && strings.Contains(refused, "thread-local section")
 }
 
 test NativeRefusesWhatItDoesNotLower {

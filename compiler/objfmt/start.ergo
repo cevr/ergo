@@ -12,10 +12,11 @@ func codeOf(xs []int) []byte {
 // DevStartX64 is the start object of a static dev-tier x86-64 Linux
 // executable, so the executable needs no libc. _start calls the C-ABI
 // mainName(argc, argv, envp) on a 16-byte aligned stack and ends the process
-// with its result through exit_group. write and __errno_location, the only
-// libc calls runtime/native's ergo_io.c makes, are system-call stubs: write
-// returns -1 and sets the errno word on a failed call (one word: the dev
-// tier runs one thread).
+// with its result through exit_group. write and __errno_location are
+// system-call stubs for an object that calls libc's write (objfmt's own
+// cross-check with ld); compiler/nativert makes its system calls itself.
+// write returns -1 and sets the errno word on a failed call (one word: the
+// dev tier runs one thread).
 func DevStartX64(mainName string) Object {
 	let mut o = NewObject(ArchX86_64)
 	let errnoOff = o.AllocBss(uint64(4), uint32(4))

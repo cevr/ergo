@@ -587,6 +587,8 @@ case examples/tasks-cli/cmd/tasks-cli
 case examples/tasks-cli/file
 case examples/tasks-cli/memory
 case examples/tasks-cli/tasks
+case examples/thumbnail/cmd/thumbnail
+case examples/thumbnail/thumb
 case examples/tidewalk-replay/cmd/tidewalk-replay
 case examples/tidewalk-replay/frame
 case examples/tidewalk-replay/memory

@@ -1,0 +1,208 @@
+// ListObjectsV2 over the fake: a bucket's keys in byte order, from after
+// the continuation token (else StartAfter), under Prefix, each key with a
+// Delimiter past the prefix rolled into its common prefix, at most
+// MaxKeys (1000 when unset) keys and prefixes a page. The fake's
+// continuation token is the page's last key or prefix.
+
+import github.com/cevr/ergo/modules/aws/aws
+import github.com/cevr/ergo/modules/aws/s3
+import http
+import maps
+import option
+import slices
+import strings
+import time
+
+func textOr(o option.Option[string], fallback string) string {
+	match o {
+	case option.Some{x}:
+		x
+	case option.None:
+		fallback
+	}
+}
+
+func ListObjectsV2(m Memory, r s3.ListObjectsV2Request) s3.ListObjectsV2Output fails s3.NoSuchBucket | aws.Failed | aws.Malformed | http.RequestFailed {
+	match r.EncodingType {
+	case option.Some:
+		return aws.Failed{Status: 501, Code: "NotImplemented", Message: "the fake does not url-encode keys"}
+	case option.None:
+	}
+	let max = match r.MaxKeys {
+	case option.Some{n}:
+		n
+	case option.None:
+		1000
+	}
+	if max < 0 {
+		return aws.Failed{Status: 400, Code: "InvalidArgument", Message: "max-keys is negative"}
+	}
+	let prefix = textOr(r.Prefix, "")
+	let delimiter = textOr(r.Delimiter, "")
+	let after = textOr(r.ContinuationToken, textOr(r.StartAfter, ""))
+	let head = at(r.Bucket, "")
+	let objects = m.objects.Get()
+	let mut contents = []s3.Object{}
+	let mut prefixes = []s3.CommonPrefix{}
+	let mut last = ""
+	let mut taken = 0
+	let mut truncated = false
+	for k in slices.Sorted(maps.Keys(objects)) {
+		if !strings.HasPrefix(k, head) {
+			continue
+		}
+		let key = strings.TrimPrefix(k, head)
+		if !strings.HasPrefix(key, prefix) {
+			continue
+		}
+		let rest = strings.TrimPrefix(key, prefix)
+		let cut = if delimiter == "" { -1 } else { strings.Index(rest, delimiter) }
+		let entry = if cut < 0 { key } else { prefix + strings.Slice(rest, 0, cut+delimiter.Len()) }
+		if entry <= after || entry == last && cut >= 0 {
+			continue
+		}
+		if taken == max {
+			truncated = true
+			break
+		}
+		if cut < 0 {
+			match objects.Get(k) {
+			case option.Some{o}:
+				contents = contents.Append(entryOf(key, o))
+			case option.None:
+			}
+		} else {
+			prefixes = prefixes.Append(s3.CommonPrefix{Prefix: option.Some[string]{entry}})
+		}
+		last = entry
+		taken = taken + 1
+	}
+	s3.ListObjectsV2Output{
+		..s3.NewListObjectsV2Output(),
+		IsTruncated:           option.Some[bool]{truncated},
+		Contents:              contents,
+		Name:                  option.Some[string]{r.Bucket},
+		Prefix:                option.Some[string]{prefix},
+		Delimiter:             r.Delimiter,
+		MaxKeys:               option.Some[int]{max},
+		CommonPrefixes:        prefixes,
+		KeyCount:              option.Some[int]{taken},
+		ContinuationToken:     r.ContinuationToken,
+		NextContinuationToken: if truncated && taken > 0 { option.Some[string]{last} } else { option.None },
+		StartAfter:            r.StartAfter,
+	}
+}
+
+func entryOf(key string, o Object) s3.Object {
+	s3.Object{
+		Key:               option.Some[string]{key},
+		LastModified:      option.Some[time.Time]{time.Unix(epoch+o.Modified, 0)},
+		ETag:              option.Some[string]{o.ETag},
+		ChecksumAlgorithm: []s3.ChecksumAlgorithm{},
+		ChecksumType:      option.None,
+		Size:              option.Some[int]{o.Body.Len()},
+		StorageClass:      option.Some[s3.ObjectStorageClass]{if o.Archived { s3.ObjectStorageClassGlacier } else { s3.ObjectStorageClassStandard }},
+		Owner:             option.None,
+		RestoreStatus:     option.None,
+	}
+}
+
+// ListingRoundTrips: a drawn listing (keys with "&", "<" and quotes,
+// sizes, ETags, times, storage classes, owners, checksums, common
+// prefixes, the truncation flag and both tokens) is what the generated
+// client decodes from the body the generated encoder writes of it.
+law ListingRoundTrips(keys []int, sizes []int, seconds []int, truncated bool, token int, next option.Option[int]) {
+	let mut objects = []s3.Object{}
+	for i, n in keys {
+		let size = if i < sizes.Len() { sizes[i] } else { 0 }
+		let sec = if i < seconds.Len() { (seconds[i]%2000000000 + 2000000000) % 2000000000 } else { 0 }
+		let class = match (n%4 + 4) % 4 {
+		case 0:
+			s3.ObjectStorageClassStandard
+		case 1:
+			s3.ObjectStorageClassGlacier
+		case 2:
+			s3.ObjectStorageClassOther{Value: "FUTURE&<\(n)>"}
+		case _:
+			s3.ObjectStorageClassDeepArchive
+		}
+		let owner = if n%3 == 0 { option.Some[s3.Owner]{s3.Owner{DisplayName: option.Some[string]{"o<\(n)>"}, ID: option.None}} } else { option.None }
+		let sums = if n%2 == 0 { []s3.ChecksumAlgorithm{s3.ChecksumAlgorithmCrc32, s3.ChecksumAlgorithmSha256} } else { []s3.ChecksumAlgorithm{} }
+		objects = objects.Append(s3.Object{
+			Key:               option.Some[string]{"dir/\(n)&<'\">x"},
+			LastModified:      option.Some[time.Time]{time.Unix(int64(sec), 0)},
+			ETag:              option.Some[string]{"\"\(n)\""},
+			ChecksumAlgorithm: sums,
+			ChecksumType:      option.None,
+			Size:              option.Some[int]{size},
+			StorageClass:      option.Some[s3.ObjectStorageClass]{class},
+			Owner:             owner,
+			RestoreStatus:     if n%5 == 0 { option.Some[s3.RestoreStatus]{s3.RestoreStatus{IsRestoreInProgress: option.Some[bool]{n%2 == 0}, RestoreExpiryDate: option.None}} } else { option.None },
+		})
+	}
+	let mut prefixes = []s3.CommonPrefix{}
+	for s in sizes {
+		prefixes = prefixes.Append(s3.CommonPrefix{Prefix: option.Some[string]{"p\(s)/"}})
+	}
+	let listing = s3.ListObjectsV2Output{
+		..s3.NewListObjectsV2Output(),
+		IsTruncated:           option.Some[bool]{truncated},
+		Contents:              objects,
+		Name:                  option.Some[string]{"bk"},
+		Prefix:                option.Some[string]{""},
+		MaxKeys:               option.Some[int]{keys.Len()},
+		CommonPrefixes:        prefixes,
+		KeyCount:              option.Some[int]{keys.Len() + sizes.Len()},
+		ContinuationToken:     option.Some[string]{"t&\(token)"},
+		NextContinuationToken: next.Map(func(n int) string { "n<\(n)" }),
+	}
+	let back = s3.DecodeListObjectsV2Output([]http.Field{}, s3.EncodeListObjectsV2Output(listing)) catch {
+	case _:
+		return false
+	}
+	back == listing
+}
+
+// PagesListEveryKeyOnce: paging a bucket of drawn keys through the
+// generated Api over the fake's handler, page size drawn and each next
+// page asked from the last page's continuation token, lists every key of
+// the bucket exactly once, in byte order, the last page untruncated;
+// keys of another bucket are not listed.
+law PagesListEveryKeyOnce(keys []int, size int) {
+	let api = s3.New(http.InMemory(Handler(NewMemory())), aws.Unsigned)
+	let mut want = []string{}
+	for n in keys {
+		let key = "k/\((n%40 + 40) % 40)&x"
+		let _ = api.PutObject(s3.NewPutObjectRequest("bk", key)) catch {
+		case _:
+			return false
+		}
+		if !slices.Contains(want, key) {
+			want = want.Append(key)
+		}
+		let _ = api.PutObject(s3.NewPutObjectRequest("other", key+"-o")) catch {
+		case _:
+			return false
+		}
+	}
+	let page = (size%5+5)%5 + 1
+	let mut got = []string{}
+	let mut token option.Option[string] = option.None
+	for _ in 0..want.Len()+2 {
+		let out = api.ListObjectsV2(s3.ListObjectsV2Request{..s3.NewListObjectsV2Request("bk"), MaxKeys: option.Some[int]{page}, ContinuationToken: token}) catch {
+		case _:
+			return false
+		}
+		if out.Contents.Len() > page {
+			return false
+		}
+		for o in out.Contents {
+			got = got.Append(textOr(o.Key, ""))
+		}
+		if out.IsTruncated != (option.Some[bool]{true}) {
+			return got == slices.Sorted(slices.Values(want))
+		}
+		token = out.NextContinuationToken
+	}
+	false
+}

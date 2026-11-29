@@ -78,14 +78,26 @@ func Begin(b mut Builder, name string, pos Pos, end Pos) fails Malformed {
 	}
 	let nameID = Text(b, name)
 	b.file.Funcs = b.file.Funcs.Append(Func{
-		Name:   nameID,
-		Pos:    pos,
-		End:    end,
-		Locals: []Local{},
-		Body:   newBody(),
+		Name:    nameID,
+		Pos:     pos,
+		End:     end,
+		Formals: []Local{},
+		Locals:  []Local{},
+		Body:    newBody(),
 	})
 	b.open = true
 	b.file.FuncsNil = false
+}
+
+// AddFormal adds the next formal slot to the function begun, before its
+// locals: typ is its Go type, "" when the slot has none (a borrow).
+func AddFormal(b mut Builder, name string, typ string, pos Pos) fails Malformed {
+	if !b.open {
+		return Malformed{At: b.file.Funcs.Len(), Why: "a formal outside a function"}
+	}
+	let l = Local{Name: Text(b, name), Type: Text(b, typ), Pos: pos}
+	let fi = b.file.Funcs.Len() - 1
+	b.file.Funcs[fi].Formals = b.file.Funcs[fi].Formals.Append(l)
 }
 
 // AddLocal adds a local to the function begun.
@@ -172,6 +184,16 @@ func End(b mut Builder, roots uint32) fails Malformed {
 	let fi = b.file.Funcs.Len() - 1
 	b.file.Funcs[fi].Body.Roots = roots
 	b.open = false
+}
+
+// FuncCount is the number of functions begun.
+func FuncCount(b mut Builder) int { b.file.Funcs.Len() }
+
+// DropLast removes the function last ended, and its rows.
+func DropLast(b mut Builder) {
+	if !b.open && b.file.Funcs.Len() > 0 {
+		b.file.Funcs = b.file.Funcs[0 : b.file.Funcs.Len()-1]
+	}
 }
 
 // Finish is the file built, or Malformed while a function is open.

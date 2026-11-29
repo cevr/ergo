@@ -36,6 +36,10 @@ func osAdoptFD(int) (*FD, error) {
 	return nil, errUnixUnsupported
 }
 
+func osOpenFileFD(string) (*FD, error) {
+	return nil, errUnixUnsupported
+}
+
 func osDupListenerFD(gonet.Listener) (*FD, error) {
 	return nil, errUnixUnsupported
 }

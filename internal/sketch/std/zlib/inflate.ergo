@@ -50,21 +50,18 @@ let lutBits = 8
 let lutSize = 256
 let lutMask = uint32(255)
 
-func refillBits(r bitReader) bitReader {
-	let mut br = r
+func refillBits(br mut bitReader) {
 	let n = br.src.Len()
 	for br.nbits <= 24 && br.pos < n {
 		br.bits = br.bits | (uint32(br.src[br.pos]) << uint32(br.nbits))
 		br.pos = br.pos + 1
 		br.nbits = br.nbits + 8
 	}
-	br
 }
 
-func readBits(r bitReader, count int) (int, bitReader) fails Truncated {
-	let mut br = r
+func readBits(br mut bitReader, count int) int fails Truncated {
 	if br.nbits < count {
-		br = refillBits(br)
+		refillBits(br)
 		if br.nbits < count {
 			return Truncated{Offset: br.src.Len()}
 		}
@@ -73,11 +70,10 @@ func readBits(r bitReader, count int) (int, bitReader) fails Truncated {
 	let val = int(br.bits & mask)
 	br.bits = br.bits >> uint32(count)
 	br.nbits = br.nbits - count
-	(val, br)
+	val
 }
 
-func alignToByte(r bitReader) bitReader {
-	let mut br = r
+func alignToByte(br mut bitReader) {
 	let drop = br.nbits % 8
 	if drop > 0 {
 		br.bits = br.bits >> uint32(drop)
@@ -89,7 +85,6 @@ func alignToByte(r bitReader) bitReader {
 		br.bits = uint32(0)
 		br.nbits = 0
 	}
-	br
 }
 
 func reverseBits(code int, width int) int {
@@ -182,13 +177,12 @@ func buildHuffman(lengths []int, allowIncomplete bool) huffTable fails BadHuffma
 	huffTable{counts: counts, symbols: symbols, lut: lut, maxBits: maxBits}
 }
 
-func decodeSymbol(r bitReader, t huffTable) (int, bitReader) fails BadHuffman | Truncated {
+func decodeSymbol(br mut bitReader, t mut huffTable) int fails BadHuffman | Truncated {
 	if t.maxBits == 0 {
 		return BadHuffman{Reason: "empty huffman table"}
 	}
-	let mut br = r
 	if br.nbits < lutBits {
-		br = refillBits(br)
+		refillBits(br)
 	}
 	if br.nbits >= 1 && t.lut.Len() == lutSize {
 		let entry = t.lut[int(br.bits&lutMask)]
@@ -197,7 +191,7 @@ func decodeSymbol(r bitReader, t huffTable) (int, bitReader) fails BadHuffman | 
 			if bl <= br.nbits {
 				br.bits = br.bits >> uint32(bl)
 				br.nbits = br.nbits - bl
-				return (entry >> 4, br)
+				return entry >> 4
 			}
 		}
 	}
@@ -205,12 +199,11 @@ func decodeSymbol(r bitReader, t huffTable) (int, bitReader) fails BadHuffman | 
 	let mut first = 0
 	let mut index = 0
 	for b in 1..(t.maxBits + 1) {
-		let (bit, nextR) = try readBits(br, 1)
-		br = nextR
+		let bit = try readBits(br, 1)
 		code = (code << 1) | bit
 		let cnt = t.counts[b]
 		if code-first < cnt {
-			return (t.symbols[index+(code-first)], br)
+			return t.symbols[index+(code-first)]
 		}
 		index = index + cnt
 		first = (first + cnt) << 1
@@ -242,13 +235,10 @@ func fixedDistTable() huffTable fails BadHuffman {
 	try buildHuffman(lens, false)
 }
 
-func readDynamicTables(r bitReader) (huffTable, huffTable, bitReader) fails BadHuffman | Truncated {
-	let (hlitRaw, r1) = try readBits(r, 5)
-	let (hdistRaw, r2) = try readBits(r1, 5)
-	let (hclenRaw, r3) = try readBits(r2, 4)
-	let hlit = hlitRaw + 257
-	let hdist = hdistRaw + 1
-	let hclen = hclenRaw + 4
+func readDynamicTables(br mut bitReader) (huffTable, huffTable) fails BadHuffman | Truncated {
+	let hlit = try readBits(br, 5) + 257
+	let hdist = try readBits(br, 5) + 1
+	let hclen = try readBits(br, 4) + 4
 	if hlit > 286 || hdist > 32 {
 		return BadHuffman{Reason: "dynamic header counts out of range"}
 	}
@@ -256,27 +246,21 @@ func readDynamicTables(r bitReader) (huffTable, huffTable, bitReader) fails BadH
 	for _ in 0..19 {
 		clLens = clLens.Append(0)
 	}
-	let mut br = r3
 	for i in 0..hclen {
-		let (v, nr) = try readBits(br, 3)
-		br = nr
-		clLens[codeLenOrder[i]] = v
+		clLens[codeLenOrder[i]] = try readBits(br, 3)
 	}
-	let clTable = try buildHuffman(clLens, true)
+	let mut clTable = try buildHuffman(clLens, true)
 	let total = hlit + hdist
 	let mut allLens = slices.WithCapacity[int](total)
 	for allLens.Len() < total {
-		let (sym, nr) = try decodeSymbol(br, clTable)
-		br = nr
+		let sym = try decodeSymbol(br, &clTable)
 		if sym < 16 {
 			allLens = allLens.Append(sym)
 		} else if sym == 16 {
 			if allLens.Len() == 0 {
 				return BadHuffman{Reason: "repeat previous length with none prior"}
 			}
-			let (extra, nr2) = try readBits(br, 2)
-			br = nr2
-			let rep = 3 + extra
+			let rep = 3 + try readBits(br, 2)
 			if allLens.Len()+rep > total {
 				return BadHuffman{Reason: "repeat exceeds dynamic length table"}
 			}
@@ -285,9 +269,7 @@ func readDynamicTables(r bitReader) (huffTable, huffTable, bitReader) fails BadH
 				allLens = allLens.Append(prev)
 			}
 		} else if sym == 17 {
-			let (extra, nr2) = try readBits(br, 3)
-			br = nr2
-			let rep = 3 + extra
+			let rep = 3 + try readBits(br, 3)
 			if allLens.Len()+rep > total {
 				return BadHuffman{Reason: "zero repeat exceeds dynamic length table"}
 			}
@@ -295,9 +277,7 @@ func readDynamicTables(r bitReader) (huffTable, huffTable, bitReader) fails BadH
 				allLens = allLens.Append(0)
 			}
 		} else if sym == 18 {
-			let (extra, nr2) = try readBits(br, 7)
-			br = nr2
-			let rep = 11 + extra
+			let rep = 11 + try readBits(br, 7)
 			if allLens.Len()+rep > total {
 				return BadHuffman{Reason: "long zero repeat exceeds dynamic length table"}
 			}
@@ -313,12 +293,10 @@ func readDynamicTables(r bitReader) (huffTable, huffTable, bitReader) fails BadH
 	}
 	let litTable = try buildHuffman(allLens[:hlit], true)
 	let distTable = try buildHuffman(allLens[hlit:], true)
-	(litTable, distTable, br)
+	(litTable, distTable)
 }
 
-func decodeHuffmanBlock(r bitReader, litTable huffTable, distTable huffTable, out []byte, maxBytes int) ([]byte, bitReader) fails BadDistance | BadHuffman | Truncated | LimitExceeded {
-	let mut br = r
-	let mut dst = out
+func decodeHuffmanBlock(br mut bitReader, litTable mut huffTable, distTable mut huffTable, dst mut []byte, maxBytes int) fails BadDistance | BadHuffman | Truncated | LimitExceeded {
 	let srcLen = br.src.Len()
 	let hasLitLut = litTable.lut.Len() == lutSize
 	let hasDistLut = distTable.lut.Len() == lutSize
@@ -345,17 +323,15 @@ func decodeHuffmanBlock(r bitReader, litTable huffTable, distTable huffTable, ou
 			}
 		}
 		if !fastLit {
-			let (s, r1) = try decodeSymbol(br, litTable)
-			sym = s
-			br = r1
+			sym = try decodeSymbol(br, litTable)
 		}
 		if sym < 256 {
-			if dst.Len()+1 > maxBytes {
+			if (*dst).Len()+1 > maxBytes {
 				return LimitExceeded{Limit: maxBytes}
 			}
-			dst = dst.Append(byte(sym))
+			*dst = (*dst).Append(byte(sym))
 		} else if sym == 256 {
-			return (dst, br)
+			return
 		} else if sym <= 285 {
 			let idx = sym - 257
 			let mut length = lenBases[idx]
@@ -398,9 +374,7 @@ func decodeHuffmanBlock(r bitReader, litTable huffTable, distTable huffTable, ou
 				}
 			}
 			if !fastDist {
-				let (ds, r3) = try decodeSymbol(br, distTable)
-				dsym = ds
-				br = r3
+				dsym = try decodeSymbol(br, distTable)
 			}
 			if dsym < 0 || dsym >= 30 {
 				return BadHuffman{Reason: "invalid distance symbol"}
@@ -423,22 +397,18 @@ func decodeHuffmanBlock(r bitReader, litTable huffTable, distTable huffTable, ou
 				br.bits = br.bits >> uint32(de)
 				br.nbits = br.nbits - de
 			}
-			if dist <= 0 || dist > dst.Len() {
-				return BadDistance{Distance: dist, OutputLen: dst.Len()}
+			let have = (*dst).Len()
+			if dist <= 0 || dist > have {
+				return BadDistance{Distance: dist, OutputLen: have}
 			}
-			if dst.Len()+length > maxBytes {
+			if have+length > maxBytes {
 				return LimitExceeded{Limit: maxBytes}
 			}
-			let mut copyPos = dst.Len() - dist
-			for _ in 0..length {
-				dst = dst.Append(dst[copyPos])
-				copyPos = copyPos + 1
-			}
+			*dst = (*dst).AppendFrom(have-dist, length)
 		} else {
 			return BadHuffman{Reason: "invalid literal/length symbol"}
 		}
 	}
-	(dst, br)
 }
 
 // InflatePrefix decodes one complete RFC 1950 zlib member at the start of src,
@@ -488,12 +458,9 @@ func InflateRawPrefix(src []byte, maxBytes int) Inflated fails BadBlock | BadDis
 
 func inflateBlocks(src []byte, start int, maxBytes int) Inflated fails BadBlock | BadDistance | BadHuffman | Truncated | LimitExceeded {
 	let mut br = bitReader{src: src, pos: start, bits: uint32(0), nbits: 0}
-	let mut initCap = src.Len() * 2
+	let mut initCap = src.Len() * 4
 	if initCap > maxBytes {
 		initCap = maxBytes
-	}
-	if initCap > 65536 {
-		initCap = 65536
 	}
 	let mut out = slices.WithCapacity[byte](initCap)
 	let mut fixedReady = false
@@ -501,11 +468,10 @@ func inflateBlocks(src []byte, start int, maxBytes int) Inflated fails BadBlock 
 	let mut fixedDist = huffTable{counts: []int{}, symbols: []int{}, lut: []int{}, maxBits: 0}
 	let mut done = false
 	for !done {
-		let (bfinal, r1) = try readBits(br, 1)
-		let (btype, r2) = try readBits(r1, 2)
-		br = r2
+		let bfinal = try readBits(&br, 1)
+		let btype = try readBits(&br, 2)
 		if btype == 0 {
-			br = alignToByte(br)
+			alignToByte(&br)
 			if br.pos+4 > src.Len() {
 				return Truncated{Offset: src.Len()}
 			}
@@ -525,9 +491,7 @@ func inflateBlocks(src []byte, start int, maxBytes int) Inflated fails BadBlock 
 			if br.pos+blockLen > src.Len() {
 				return Truncated{Offset: src.Len()}
 			}
-			for i in 0..blockLen {
-				out = out.Append(src[br.pos+i])
-			}
+			out = out.AppendBytes(src[br.pos : br.pos+blockLen])
 			br.pos = br.pos + blockLen
 		} else if btype == 1 {
 			if !fixedReady {
@@ -535,14 +499,12 @@ func inflateBlocks(src []byte, start int, maxBytes int) Inflated fails BadBlock 
 				fixedDist = try fixedDistTable()
 				fixedReady = true
 			}
-			let (nextOut, nr) = try decodeHuffmanBlock(br, fixedLit, fixedDist, out, maxBytes)
-			out = nextOut
-			br = nr
+			try decodeHuffmanBlock(&br, &fixedLit, &fixedDist, &out, maxBytes)
 		} else if btype == 2 {
-			let (litT, distT, r3) = try readDynamicTables(br)
-			let (nextOut, nr) = try decodeHuffmanBlock(r3, litT, distT, out, maxBytes)
-			out = nextOut
-			br = nr
+			let (dynLit, dynDist) = try readDynamicTables(&br)
+			let mut litT = dynLit
+			let mut distT = dynDist
+			try decodeHuffmanBlock(&br, &litT, &distT, &out, maxBytes)
 		} else {
 			return BadBlock{Kind: btype}
 		}
@@ -550,7 +512,7 @@ func inflateBlocks(src []byte, start int, maxBytes int) Inflated fails BadBlock 
 			done = true
 		}
 	}
-	br = alignToByte(br)
+	alignToByte(&br)
 	Inflated{Data: out, Consumed: br.pos}
 }
 

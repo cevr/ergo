@@ -501,6 +501,12 @@ func applyRuntimeEventSQL(ev memory.Event, seq int) fails memory.StoreFailed nee
 		)
 	case memory.EvBootReconciled as e:
 		try applyBootSQL(e, seq)
+	case memory.EvRefusalRecorded as e:
+		let key = memory.RefusalEntryKey(e.Entry)
+		let _ = try execTx(
+			"INSERT OR REPLACE INTO refusal_ledger (entry_key, seq_order, entry_json) VALUES (?, COALESCE((SELECT seq_order FROM refusal_ledger WHERE entry_key = ?), ?), ?)",
+			[]sql.Value{sql.Text{S: key}, sql.Text{S: key}, sql.Int{N: int64(seq)}, sql.Text{S: encodeWire(e.Entry)}},
+		)
 	case _:
 	}
 }

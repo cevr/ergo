@@ -167,8 +167,8 @@ func runCutoverDaemon(store sqlite.Store, rest []string, nowFn func() int64) fai
 }
 
 func runServeDrill(process os.Host, parsed settings.ParsedArgs) fails os.Exit needs os.Ambient | io.Console {
-	if !parsed.HasStoreFlag || parsed.StorePath == ":memory:" || (parsed.Rest.Len() != 1 && !(parsed.Rest.Len() == 2 && parsed.Rest[1] == "abort")) {
-		return failExit(2, "usage: atlas --store PATH serve-drill CONTROL [abort]")
+	if !parsed.HasStoreFlag || parsed.StorePath == ":memory:" || (parsed.Rest.Len() != 1 && !(parsed.Rest.Len() == 2 && (parsed.Rest[1] == "abort" || parsed.Rest[1] == "spoil-image"))) {
+		return failExit(2, "usage: atlas --store PATH serve-drill CONTROL [abort|spoil-image]")
 	}
 	let exe = process.Executable() catch {
 	case os.NoDir:
@@ -176,7 +176,7 @@ func runServeDrill(process os.Host, parsed settings.ParsedArgs) fails os.Exit ne
 	}
 	let out = io.NewHost()
 	let host = exec.NewHost().InheritEnv(process.Environ())
-	let rig = drill.ServeRig{Exe: exe, StorePath: parsed.StorePath, Control: parsed.Rest[0], Terminal: "/bin/sh", Abort: parsed.Rest.Len() == 2}
+	let rig = drill.ServeRig{Exe: exe, StorePath: parsed.StorePath, Control: parsed.Rest[0], Terminal: "/bin/sh", Abort: parsed.Rest.Len() == 2 && parsed.Rest[1] == "abort", Spoil: parsed.Rest.Len() == 2 && parsed.Rest[1] == "spoil-image"}
 	drill.ServeDrill(host, host, net.NewHost(), rig, out.Println) catch {
 	case drill.DrillFailed as e:
 		return failExit(1, "atlas serve-drill: \(e.Stage): \(e.Reason)")

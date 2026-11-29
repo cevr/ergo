@@ -1,0 +1,1 @@
+clientgen: refused com.amazonaws.s3#Object: member Owner: com.amazonaws.s3#Owner is a shape the emitter does not write yet

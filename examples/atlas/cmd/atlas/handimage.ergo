@@ -1,0 +1,114 @@
+import atlas/drill
+import github.com/cevr/ergo/modules/atlas/serve
+import fs
+import github.com/cevr/ergo/modules/atlas/stateimage
+import net
+import io
+import os
+import slices
+
+type imageNotWritten { Reason string }
+
+func stepWorld(w serve.HandoverWorld, acts []serve.HandoverAct) serve.HandoverWorld {
+	drill.Continue(w, acts) catch {
+	case drill.DrillFailed:
+		w
+	}
+}
+
+func imagePathOf(control string) string { "\(control).image" }
+
+func spoilImage(path string) fails imageNotWritten needs os.Ambient {
+	let h = fs.NewHost()
+	let text = fs.ReadFile(h, path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return imageNotWritten{Reason: "cannot read \(path) to spoil it"}
+	}
+	let n = text.Len()
+	let flipped = if text.Slice(n-1, n) == "Z" { "Y" } else { "Z" }
+	fs.WriteFile(h, path, "\(text.Slice(0, n-1))\(flipped)") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return imageNotWritten{Reason: "cannot spoil \(path)"}
+	}
+}
+
+func writeCutoverImage(w serve.HandoverWorld, path string, spoil bool) net.FD fails imageNotWritten needs os.Ambient {
+	let mut img = stateimage.NewImage()
+	stateimage.Add(&img, drill.HandoverLayout, []serve.HandoverWorld{w}) catch {
+	case stateimage.BadLayout as e:
+		return imageNotWritten{Reason: "\(e.Kind) wrote \(e.Wrote) of \(e.Words) words"}
+	case stateimage.DuplicateKind as e:
+		return imageNotWritten{Reason: "\(e.Kind) twice"}
+	}
+	with context { stateimage.Images: stateimage.NewHost(fs.NewHost()) } {
+		stateimage.Write(img, path)
+	} catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return imageNotWritten{Reason: "cannot write \(path)"}
+	}
+	if spoil {
+		try spoilImage(path)
+	}
+	net.OpenFileFD(net.NewHost(), path) catch {
+	case net.Failed as e:
+		return imageNotWritten{Reason: e.Reason}
+	case net.Denied, net.Unsupported:
+		return imageNotWritten{Reason: "cannot open \(path) to send"}
+	}
+}
+
+func offerWithImage(offer own serve.Handover, w serve.HandoverWorld, control string, spoil bool) serve.Handover needs os.Ambient | io.Console {
+	let out = io.NewHost().Println
+	let fd = writeCutoverImage(w, imagePathOf(control), spoil) catch {
+	case imageNotWritten as e:
+		out("image not written: \(e.Reason)")
+		return offer
+	}
+	out("wrote the state image: \(drill.Describe(w))")
+	serve.WithImage(offer, fd)
+}
+
+func readSentImage(image own []net.FD) (serve.ImageRead, serve.HandoverWorld) needs os.Ambient {
+	if image.Len() == 0 {
+		return (serve.ImageRefused{Reason: "no image came with the sockets"}, serve.FirstHandoverWorld())
+	}
+	let read = with context { stateimage.Images: stateimage.NewHost(fs.NewHost()) } {
+		mapSentImage("/dev/fd/\(image[0].Fd())")
+	}
+	closeFDs(image)
+	read
+}
+
+func closeFDs(fds own []net.FD) {
+	let mut cur = fds
+	for cur.Len() > 0 {
+		let (fd, rest) = slices.Take(cur, 0)
+		cur = rest
+		fd.Close()
+	}
+}
+
+func mapSentImage(path string) (serve.ImageRead, serve.HandoverWorld) needs stateimage.Images {
+	let none = serve.FirstHandoverWorld()
+	let v = stateimage.Images.Open(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.NotRegular, fs.TooLarge:
+		return (serve.ImageRefused{Reason: "cannot map the image"}, none)
+	case stateimage.NotAnImage:
+		return (serve.ImageRefused{Reason: "not an image"}, none)
+	case stateimage.UnknownVersion:
+		return (serve.ImageRefused{Reason: "unknown version"}, none)
+	case stateimage.Truncated:
+		return (serve.ImageRefused{Reason: "truncated"}, none)
+	case stateimage.ChecksumMismatch:
+		return (serve.ImageRefused{Reason: "checksum mismatch"}, none)
+	case stateimage.Malformed:
+		return (serve.ImageRefused{Reason: "malformed"}, none)
+	}
+	let w = stateimage.State(v, drill.HandoverLayout, 0) catch {
+	case stateimage.Missing, stateimage.SchemaMismatch, stateimage.OutOfRange, stateimage.BadField:
+		v.Close()
+		return (serve.ImageRefused{Reason: "no \(drill.HandoverLayout.Kind) state"}, none)
+	}
+	v.Close()
+	(serve.ImageMapped, w)
+}

@@ -118,6 +118,17 @@ func PrepareHandover(host net.Host, ln net.Listener, ctl net.UnixListener, heade
 	Handover{Manifest: HandoverManifest(header, children), Descriptors: appendAll([]net.FD{lnFD, ctlFD}, ttyFDs)}
 }
 
+// ImageLine is the manifest's last line when the offer carries a state image: its descriptor is the offer's last.
+func ImageLine() string { "image" }
+
+// WithImage adds image, an open state image file, to offer as its last descriptor, so the successor maps the image the old daemon wrote at the cutover (stateimage) instead of re-deriving its machines' state.
+func WithImage(offer own Handover, image own net.FD) Handover {
+	match offer {
+	case Handover{Manifest: manifest, Descriptors: fds}:
+		Handover{Manifest: "\(manifest)\n\(ImageLine())", Descriptors: fds.Append(image)}
+	}
+}
+
 // DropHandover closes the duplicates of an offer that was never sent, so the old daemon's own copies are again the only ones (a terminal then gets its hangup when the old daemon closes its master).
 func DropHandover(offer own Handover) {
 	match offer {
@@ -182,13 +193,14 @@ func sendHandover(conn own net.UnixConn, manifest string, fds own []net.FD) stri
 	ack
 }
 
-// TakenSockets is what a successor adopted from its predecessor: the listening socket, the control socket, the terminal children, the connection to answer on, and the manifest's header.
+// TakenSockets is what a successor adopted from its predecessor: the listening socket, the control socket, the terminal children, the connection to answer on, the manifest's header, and the state image's descriptor when the offer carried one (WithImage): Image holds it, or nothing.
 type TakenSockets {
 	Listener net.Listener,
 	Control  net.UnixListener,
 	Children []TerminalChild,
 	Conn     net.UnixConn,
 	Manifest string,
+	Image    []net.FD,
 }
 
 // MaxTerminals is how many terminal children one cutover hands over.
@@ -204,7 +216,7 @@ func TakeSockets(ctlPath string, sessions exec.Sessions) TakenSockets fails Serv
 	case net.Unsupported as e:
 		return ioFailed("dial_predecessor", e.Reason)
 	}
-	let rec = conn.RecvFDs(2 + MaxTerminals()) catch {
+	let rec = conn.RecvFDs(3 + MaxTerminals()) catch {
 	case net.Failed as e:
 		conn.Close()
 		return ioFailed("recv_fds", e.Reason)
@@ -287,17 +299,25 @@ func reattachTerminals(lines []string, fds own []net.FD, sessions exec.Sessions)
 	children
 }
 
-func adoptSockets(conn own net.UnixConn, manifest string, fds own []net.FD, sessions exec.Sessions) TakenSockets fails ServeError {
-	let lines = strings.Split(manifest, "\n")
-	if fds.Len() < 2 || fds.Len() != lines.Len()+1 {
-		closeAll(fds)
+func adoptSockets(conn own net.UnixConn, manifest string, sent own []net.FD, sessions exec.Sessions) TakenSockets fails ServeError {
+	let all = strings.Split(manifest, "\n")
+	if sent.Len() < 2 || sent.Len() != all.Len()+1 {
+		closeAll(sent)
 		conn.Close()
-		return ioFailed("recv_fds", "want the listening and control sockets and one terminal per manifest line")
+		return ioFailed("recv_fds", "want the listening and control sockets, one terminal per manifest line and the image its line names")
+	}
+	let carried = all.Len() > 1 && all[all.Len()-1] == ImageLine()
+	let lines = if carried { slices.Clone(all[:all.Len()-1]) } else { all }
+	let split = splitImage(sent, carried)
+	let (fds, image) = match split {
+	case sentImage{FDs: f, Image: i}:
+		(f, i)
 	}
 	let (lnFD, rest) = slices.Take(fds, 0)
 	let (ctlFD, ttyFDs) = slices.Take(rest, 0)
 	let children = reattachTerminals(slices.Clone(lines[1:]), ttyFDs, sessions) catch {
 	case ServeError as e:
+		closeAll(image)
 		lnFD.Close()
 		ctlFD.Close()
 		conn.Close()
@@ -305,11 +325,13 @@ func adoptSockets(conn own net.UnixConn, manifest string, fds own []net.FD, sess
 	}
 	let ln = net.ListenFromFD(lnFD) catch {
 	case net.Failed as e:
+		closeAll(image)
 		ctlFD.Close()
 		closeChildren(children)
 		conn.Close()
 		return ioFailed("adopt_listener", e.Reason)
 	case net.Unsupported as e:
+		closeAll(image)
 		ctlFD.Close()
 		closeChildren(children)
 		conn.Close()
@@ -317,17 +339,33 @@ func adoptSockets(conn own net.UnixConn, manifest string, fds own []net.FD, sess
 	}
 	let ctl = net.UnixListenFromFD(ctlFD) catch {
 	case net.Failed as e:
+		closeAll(image)
 		ln.Close()
 		closeChildren(children)
 		conn.Close()
 		return ioFailed("adopt_control", e.Reason)
 	case net.Unsupported as e:
+		closeAll(image)
 		ln.Close()
 		closeChildren(children)
 		conn.Close()
 		return ioFailed("adopt_control", e.Reason)
 	}
-	TakenSockets{Listener: ln, Control: ctl, Children: children, Conn: conn, Manifest: lines[0]}
+	TakenSockets{Listener: ln, Control: ctl, Children: children, Conn: conn, Manifest: lines[0], Image: image}
+}
+
+type sentImage {
+	FDs   []net.FD,
+	Image []net.FD,
+}
+
+func splitImage(sent own []net.FD, carried bool) sentImage {
+	if !carried {
+		return sentImage{FDs: sent, Image: []net.FD{}}
+	}
+	let last = sent.Len() - 1
+	let (img, kept) = slices.Take(sent, last)
+	sentImage{FDs: kept, Image: []net.FD{img}}
 }
 
 // RollBackListener is the old daemon's abort before the commit: the listening socket goes back to it (OwnerAfterRollback), from the copy keep it held through the handover, so no queued connection is lost. Its terminal children never left it: it sent duplicates of their terminals.
