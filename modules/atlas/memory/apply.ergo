@@ -127,7 +127,7 @@ type EvBootReconciled {
 }
 
 // Event is the closed union of committed domain events persisted in Atlas stores.
-type Event = EvCommandAccepted | EvThreadUpserted | EvBranchEdgeAdded | EvSubagentTreeSaved | EvHandleOpened | EvHandleHanded | EvHandleSettled | EvHandlesRetired | EvSessionHandlesCancelled | EvWakeUpserted | EvWakeDelivered | EvHoldUpserted | EvQuestionSaved | EvPoolAccountSaved | EvResetClaimed | EvOwnerPushSaved | EvLimitSaved | EvKernelSnapshotSaved | EvKernelCutRecorded | EvLeaseSaved | EvBootReconciled | EvRefusalRecorded | EvMeterRecorded | EvRunEnded | EvRunPhase
+type Event = EvCommandAccepted | EvThreadUpserted | EvBranchEdgeAdded | EvSubagentTreeSaved | EvHandleOpened | EvHandleHanded | EvHandleSettled | EvHandlesRetired | EvSessionHandlesCancelled | EvWakeUpserted | EvWakeDelivered | EvHoldUpserted | EvQuestionSaved | EvPoolAccountSaved | EvResetClaimed | EvOwnerPushSaved | EvLimitSaved | EvKernelSnapshotSaved | EvKernelCutRecorded | EvLeaseSaved | EvBootReconciled | EvRefusalRecorded | EvMeterRecorded | EvRunEnded | EvRunPhase | EvHoldSet | EvHoldReleased | EvUnitStepped
 
 // StoredEvent pairs a committed monotonic sequence number and CommandID with its Event.
 type StoredEvent {
@@ -521,6 +521,15 @@ func applySingleEvent(s State, ev Event) State {
 
 	case EvRunPhase as e:
 		applyRunPhase(s, e)
+
+	case EvHoldSet as e:
+		applyHoldSet(s, e)
+
+	case EvHoldReleased:
+		applyHoldReleased(s)
+
+	case EvUnitStepped as e:
+		applyUnitStepped(s, e)
 	}
 }
 

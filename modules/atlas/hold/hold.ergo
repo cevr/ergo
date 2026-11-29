@@ -1,0 +1,236 @@
+import crc32
+import github.com/cevr/ergo/modules/atlas/memory
+import machines
+import option
+
+// Starter is what would start: a serving daemon, a take-over of one, a pool daemon, a wake, or a unit run's next step.
+type Starter = StartServe{} | StartTakeOver{} | StartPoolDaemon{} | StartWake{} | StartUnitStep{}
+
+// StarterName is how a starter is named in a refusal.
+func StarterName(s Starter) string {
+	match s {
+	case StartServe:
+		"serve"
+	case StartTakeOver:
+		"take-over"
+	case StartPoolDaemon:
+		"pool-daemon"
+	case StartWake:
+		"wake"
+	case StartUnitStep:
+		"unit step"
+	}
+}
+
+// HeldDown refuses a starter while the owner holds atlas down: the hold, and the starter it refused.
+type HeldDown {
+	Hold    memory.OwnerHold,
+	Starter string,
+}
+
+// Admits reports whether a starter may start under hold: only when no hold is set, whatever the starter (a wake is no exception).
+func Admits(hold option.Option[memory.OwnerHold], s Starter) bool {
+	match hold {
+	case option.Some[memory.OwnerHold]:
+		false
+	case option.None:
+		true
+	}
+}
+
+// Describe is a hold as a refusal line says it.
+func Describe(h HeldDown) string {
+	"held down by \(h.Hold.Who) since \(h.Hold.SinceMs): \(h.Hold.Why); \(h.Starter) does not start"
+}
+
+// MayStart is how every starter asks before it starts: HeldDown while the owner's hold is set.
+func MayStart(store memory.Store, s Starter) fails HeldDown | memory.StoreFailed {
+	let hold = try store.GetOwnerHold()
+	if Admits(hold, s) {
+		return
+	}
+	match hold {
+	case option.Some[memory.OwnerHold] as h:
+		return HeldDown{Hold: h.Value, Starter: StarterName(s)}
+	case option.None:
+	}
+}
+
+func execHold(store memory.Store, id string, atMs int64, cmd memory.Command) fails memory.InvalidInput | memory.StoreFailed {
+	let _ = store.Execute(memory.Envelope{ID: memory.CommandID(id), Actor: "hold", AtMs: atMs, LeaseFence: option.None, Command: cmd}) catch {
+	case memory.InvalidInput as i:
+		return i
+	case memory.StoreFailed as f:
+		return f
+	case _:
+		return memory.StoreFailed{Reason: "the ledger refused \(id)"}
+	}
+}
+
+// Down holds atlas down as who (only the owner) because of why; a hold already set stays as it was. Its command id is the hold's (who, why and when), so a second hold-down is its own command.
+func Down(store memory.Store, who string, why string, atMs int64) memory.OwnerHold fails memory.InvalidInput | memory.StoreFailed {
+	try execHold(store, "hold-down-\(atMs)-\(crc32.Checksum(who + "\n" + why))", atMs, memory.CmdHoldDown{Who: who, Why: why})
+	match try store.GetOwnerHold() {
+	case option.Some[memory.OwnerHold] as h:
+		h.Value
+	case option.None:
+		memory.StoreFailed{Reason: "the hold was not kept"}
+	}
+}
+
+// Release releases the hold as who (only the owner); it reports whether a hold was set.
+func Release(store memory.Store, who string, atMs int64) bool fails memory.InvalidInput | memory.StoreFailed {
+	match try store.GetOwnerHold() {
+	case option.Some[memory.OwnerHold] as h:
+		try execHold(store, "hold-release-\(h.Value.SinceMs)-\(atMs)-\(crc32.Checksum(who))", atMs, memory.CmdReleaseHold{Who: who})
+		true
+	case option.None:
+		try execHold(store, "hold-release-none-\(atMs)-\(crc32.Checksum(who))", atMs, memory.CmdReleaseHold{Who: who})
+		false
+	}
+}
+
+// HoldWorld is atlas under the owner's hold: whether it is held, whether a starter ever started while it was, whether anyone but the owner ever released it, and whether a starter started after a release.
+type HoldWorld {
+	Held             bool,
+	StartedWhileHeld bool,
+	ReleasedByOther  bool,
+	StartedAfterUp   bool,
+	EverHeld         bool,
+}
+
+// HoldAct is the owner holding atlas down or releasing it, someone else trying to release it, or a starter starting.
+type HoldAct = OwnerDown{} | OwnerUp{} | OtherUp{} | Start{By Starter}
+
+func firstHold() HoldWorld {
+	HoldWorld{Held: false, StartedWhileHeld: false, ReleasedByOther: false, StartedAfterUp: false, EverHeld: false}
+}
+
+func holdOf(w HoldWorld) option.Option[memory.OwnerHold] {
+	if w.Held { option.Some[memory.OwnerHold]{Value: memory.OwnerHold{Who: memory.OwnerRole(), Why: "model", SinceMs: int64(0)}} } else { option.None }
+}
+
+func holdSound(s HoldWorld, a HoldAct) machines.Decision[HoldWorld, string] {
+	let mut w = s
+	match a {
+	case OwnerDown:
+		w.Held = true
+		w.EverHeld = true
+	case OwnerUp:
+		w.Held = false
+	case OtherUp:
+		return machines.Ignore
+	case Start as st:
+		if !Admits(holdOf(w), st.By) {
+			return machines.Ignore
+		}
+		w.StartedWhileHeld = w.StartedWhileHeld || w.Held
+		w.StartedAfterUp = w.StartedAfterUp || w.EverHeld
+	}
+	machines.Enter[HoldWorld]{Next: w}
+}
+
+func holdWakeIgnores(s HoldWorld, a HoldAct) machines.Decision[HoldWorld, string] {
+	match a {
+	case Start as st:
+		match st.By {
+		case StartWake:
+			let mut w = s
+			w.StartedWhileHeld = w.StartedWhileHeld || w.Held
+			return machines.Enter[HoldWorld]{Next: w}
+		case StartServe, StartTakeOver, StartPoolDaemon, StartUnitStep:
+		}
+	case OwnerDown, OwnerUp, OtherUp:
+	}
+	holdSound(s, a)
+}
+
+func holdAnyoneReleases(s HoldWorld, a HoldAct) machines.Decision[HoldWorld, string] {
+	match a {
+	case OtherUp:
+		let mut w = s
+		w.ReleasedByOther = w.ReleasedByOther || w.Held
+		w.Held = false
+		machines.Enter[HoldWorld]{Next: w}
+	case OwnerDown, OwnerUp, Start:
+		holdSound(s, a)
+	}
+}
+
+func notStartedWhileHeld(w HoldWorld) bool { !w.StartedWhileHeld }
+func notReleasedByOther(w HoldWorld) bool  { !w.ReleasedByOther }
+func startedWhileHeld(w HoldWorld) bool    { w.StartedWhileHeld }
+func releasedByOther(w HoldWorld) bool     { w.ReleasedByOther }
+func startsAfterUp(w HoldWorld) bool       { w.StartedAfterUp }
+
+// OwnerHoldDown is the owner's hold: while it is set no starter starts (a serving daemon, a take-over, a pool daemon, a wake, a unit step), so a wake after a hold-down stays down; only the owner releases it, and after the release starters start again.
+type OwnerHoldDown machine[HoldWorld, HoldAct] {
+	initial: firstHold(),
+	step:    holdSound,
+
+	law NoStarterStartsWhileHeld always notStartedWhileHeld,
+	law OnlyTheOwnerReleases always notReleasedByOther,
+	law StartsAgainAfterRelease sometimes startsAfterUp,
+}
+
+// WakeIgnoresTheHold is the fault the 2026-11-28 stop showed: a wake (a cron job, a finishing background job) starts the service while it is held down.
+type WakeIgnoresTheHold machine[HoldWorld, HoldAct] {
+	initial: firstHold(),
+	step:    holdWakeIgnores,
+	law Breaks sometimes startedWhileHeld,
+}
+
+// AnyoneReleasesTheHold is the fault of a hold any caller lifts: a thread's own /mcp releases what the owner set.
+type AnyoneReleasesTheHold machine[HoldWorld, HoldAct] {
+	initial: firstHold(),
+	step:    holdAnyoneReleases,
+	law Breaks sometimes releasedByOther,
+}
+
+// TheHoldIsOnTheLedger: the owner's hold refuses every starter once set and read back from the store (by a second reader, as a restarted daemon is), a caller that is not the owner neither sets nor releases it, and the owner's release lets every starter start.
+law TheHoldIsOnTheLedger(who string, why string) {
+	let store = memory.NewMemStore()
+	let all = []Starter{StartServe, StartTakeOver, StartPoolDaemon, StartWake, StartUnitStep}
+	let other = if who == memory.OwnerRole() { "\(who)-thread" } else { who }
+	let reason = if why == "" { "a reason" } else { why }
+	let byOther = Down(store, other, reason, int64(1)) catch {
+	case memory.InvalidInput:
+		memory.OwnerHold{Who: "", Why: "", SinceMs: int64(-1)}
+	case memory.StoreFailed:
+		return false
+	}
+	let h = Down(store, memory.OwnerRole(), reason, int64(2)) catch {
+	case memory.InvalidInput, memory.StoreFailed:
+		return false
+	}
+	let mut refused = 0
+	for _, s in all {
+		MayStart(store, s) catch {
+		case HeldDown as d:
+			if d.Hold == h && d.Starter == StarterName(s) {
+				refused = refused + 1
+			}
+		case memory.StoreFailed:
+			return false
+		}
+	}
+	let otherUp = Release(store, other, int64(3)) catch {
+	case memory.InvalidInput:
+		false
+	case memory.StoreFailed:
+		return false
+	}
+	let up = Release(store, memory.OwnerRole(), int64(4)) catch {
+	case memory.InvalidInput, memory.StoreFailed:
+		return false
+	}
+	let mut admitted = 0
+	for _, s in all {
+		MayStart(store, s) catch {
+		case HeldDown, memory.StoreFailed:
+			return false
+		}
+		admitted = admitted + 1
+	}
+	byOther.SinceMs == int64(-1) && h.Who == memory.OwnerRole() && h.Why == reason && refused == all.Len() && !otherUp && up && admitted == all.Len()
+}

@@ -571,6 +571,10 @@ func GetLeaseAndBoot(c countingStore, query memory.BootQuery) memory.BootLeaseVi
 
 func GetRunLives(c countingStore) []memory.RunLife fails memory.StoreFailed { try c.inner.GetRunLives() }
 
+func GetOwnerHold(c countingStore) option.Option[memory.OwnerHold] fails memory.StoreFailed { try c.inner.GetOwnerHold() }
+
+func GetUnitSteps(c countingStore, run string) []memory.UnitStep fails memory.StoreFailed { try c.inner.GetUnitSteps(run) }
+
 func GetMeterLines(c countingStore, filter memory.MeterFilter) []memory.MeterEntry fails memory.StoreFailed {
 	let ls = try c.inner.GetMeterLines(filter)
 	c.lines.Update(func(n int) int { n + ls.Len() })
