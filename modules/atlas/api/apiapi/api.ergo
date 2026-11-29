@@ -7,13 +7,13 @@ import github.com/cevr/ergo/modules/atlas/memory
 
 // Request is one call of api.Api: a variant per operation, whose fields
 // are the operation's parameters. It is the request every transport carries.
-type Request = ThreadCreateRequest{Input api.ThreadCreateInput} | ThreadGetRequest{Input api.ThreadTargetInput} | ThreadListRequest{Input api.ThreadListInput} | ThreadArchiveRequest{Input api.ThreadArchiveInput} | DriverSwitchRequest{Input api.DriverSwitchInput} | PromptEnqueueRequest{Input api.PromptEnqueueInput} | PromptDequeueRequest{Input api.PromptDequeueInput} | TurnStartRequest{Input api.TurnStartInput} | TurnStepRequest{Input api.TurnStepInput} | SubagentTreeInitRequest{Input api.SubagentTreeInitInput} | SubagentSpawnRequest{Input api.SubagentSpawnInput} | SubagentControlHandleRequest{Input api.SubagentControlHandleInput} | SubagentSettleHandleRequest{Input api.SubagentSettleHandleInput} | SubagentHandBackRequest{Input api.SubagentHandBackInput} | SubagentTreeGetRequest{Input api.SubagentTreeGetInput} | HandleOpenRequest{Input api.HandleOpenInput} | HandleSettleRequest{Input api.HandleSettleInput} | HandleListRequest{Input api.HandleListInput} | OwnerCallsRetireRequest{Input api.OwnerCallsRetireInput} | QuestionAskRequest{Input api.QuestionAskInput} | QuestionAnswerRequest{Input api.QuestionAnswerInput} | QuestionWithdrawRequest{Input api.QuestionWithdrawInput} | QuestionListRequest{Input api.QuestionListInput} | PoolAccountUpsertRequest{Input api.PoolAccountUpsertInput} | PoolHoldOpenRequest{Input api.PoolHoldOpenInput} | PoolHoldTransitionRequest{Input api.PoolHoldTransitionInput} | StartSteerRequest{Input api.StartSteerInput} | PoolViewRequest{Input api.PoolViewInput} | KernelSnapshotSaveRequest{Input api.KernelSnapshotSaveInput} | KernelCutRecordRequest{Input api.KernelCutRecordInput} | KernelViewRequest{Input api.KernelViewInput} | LeaseAcquireRequest{Input api.LeaseAcquireInput} | BootReconcileRequest{Input api.BootReconcileInput} | BootStatusRequest{Input api.BootStatusInput} | HostCapacityGetRequest{Input api.HostCapacityInput} | WellnessReportGetRequest{Input api.WellnessReportInput} | McpTokenMintRequest{Input api.McpTokenMintInput} | McpTokenRevokeRequest{Input api.McpTokenRevokeInput} | McpTokenListRequest{Input api.McpTokenListInput}
+type Request = ThreadCreateRequest{Input api.ThreadCreateInput} | ThreadGetRequest{Input api.ThreadTargetInput} | ThreadListRequest{Input api.ThreadListInput} | ThreadArchiveRequest{Input api.ThreadArchiveInput} | DriverSwitchRequest{Input api.DriverSwitchInput} | PromptEnqueueRequest{Input api.PromptEnqueueInput} | PromptDequeueRequest{Input api.PromptDequeueInput} | TurnStartRequest{Input api.TurnStartInput} | TurnStepRequest{Input api.TurnStepInput} | SubagentTreeInitRequest{Input api.SubagentTreeInitInput} | SubagentSpawnRequest{Input api.SubagentSpawnInput} | SubagentControlHandleRequest{Input api.SubagentControlHandleInput} | SubagentSettleHandleRequest{Input api.SubagentSettleHandleInput} | SubagentHandBackRequest{Input api.SubagentHandBackInput} | SubagentTreeGetRequest{Input api.SubagentTreeGetInput} | HandleOpenRequest{Input api.HandleOpenInput} | HandleSettleRequest{Input api.HandleSettleInput} | HandleListRequest{Input api.HandleListInput} | OwnerCallsRetireRequest{Input api.OwnerCallsRetireInput} | QuestionAskRequest{Input api.QuestionAskInput} | QuestionAnswerRequest{Input api.QuestionAnswerInput} | QuestionWithdrawRequest{Input api.QuestionWithdrawInput} | QuestionListRequest{Input api.QuestionListInput} | PoolAccountUpsertRequest{Input api.PoolAccountUpsertInput} | PoolHoldOpenRequest{Input api.PoolHoldOpenInput} | PoolHoldTransitionRequest{Input api.PoolHoldTransitionInput} | StartSteerRequest{Input api.StartSteerInput} | UnitSteerRequest{Input api.UnitSteerInput} | UnitNextRequest{Input api.UnitNextInput} | NoticeTakeRequest{Input api.NoticeTakeInput} | NoticeAckRequest{Input api.NoticeAckInput} | PoolViewRequest{Input api.PoolViewInput} | KernelSnapshotSaveRequest{Input api.KernelSnapshotSaveInput} | KernelCutRecordRequest{Input api.KernelCutRecordInput} | KernelViewRequest{Input api.KernelViewInput} | LeaseAcquireRequest{Input api.LeaseAcquireInput} | BootReconcileRequest{Input api.BootReconcileInput} | BootStatusRequest{Input api.BootStatusInput} | HostCapacityGetRequest{Input api.HostCapacityInput} | WellnessReportGetRequest{Input api.WellnessReportInput} | McpTokenMintRequest{Input api.McpTokenMintInput} | McpTokenRevokeRequest{Input api.McpTokenRevokeInput} | McpTokenListRequest{Input api.McpTokenListInput}
 
 // Op is an operation of api.Api: what a policy matches on.
-type Op = ThreadCreateOp{} | ThreadGetOp{} | ThreadListOp{} | ThreadArchiveOp{} | DriverSwitchOp{} | PromptEnqueueOp{} | PromptDequeueOp{} | TurnStartOp{} | TurnStepOp{} | SubagentTreeInitOp{} | SubagentSpawnOp{} | SubagentControlHandleOp{} | SubagentSettleHandleOp{} | SubagentHandBackOp{} | SubagentTreeGetOp{} | HandleOpenOp{} | HandleSettleOp{} | HandleListOp{} | OwnerCallsRetireOp{} | QuestionAskOp{} | QuestionAnswerOp{} | QuestionWithdrawOp{} | QuestionListOp{} | PoolAccountUpsertOp{} | PoolHoldOpenOp{} | PoolHoldTransitionOp{} | StartSteerOp{} | PoolViewOp{} | KernelSnapshotSaveOp{} | KernelCutRecordOp{} | KernelViewOp{} | LeaseAcquireOp{} | BootReconcileOp{} | BootStatusOp{} | HostCapacityGetOp{} | WellnessReportGetOp{} | McpTokenMintOp{} | McpTokenRevokeOp{} | McpTokenListOp{}
+type Op = ThreadCreateOp{} | ThreadGetOp{} | ThreadListOp{} | ThreadArchiveOp{} | DriverSwitchOp{} | PromptEnqueueOp{} | PromptDequeueOp{} | TurnStartOp{} | TurnStepOp{} | SubagentTreeInitOp{} | SubagentSpawnOp{} | SubagentControlHandleOp{} | SubagentSettleHandleOp{} | SubagentHandBackOp{} | SubagentTreeGetOp{} | HandleOpenOp{} | HandleSettleOp{} | HandleListOp{} | OwnerCallsRetireOp{} | QuestionAskOp{} | QuestionAnswerOp{} | QuestionWithdrawOp{} | QuestionListOp{} | PoolAccountUpsertOp{} | PoolHoldOpenOp{} | PoolHoldTransitionOp{} | StartSteerOp{} | UnitSteerOp{} | UnitNextOp{} | NoticeTakeOp{} | NoticeAckOp{} | PoolViewOp{} | KernelSnapshotSaveOp{} | KernelCutRecordOp{} | KernelViewOp{} | LeaseAcquireOp{} | BootReconcileOp{} | BootStatusOp{} | HostCapacityGetOp{} | WellnessReportGetOp{} | McpTokenMintOp{} | McpTokenRevokeOp{} | McpTokenListOp{}
 
 // Reply is the value of an operation: a variant per operation.
-type Reply = ThreadCreateReply{Value api.ThreadSnapshot} | ThreadGetReply{Value api.ThreadSnapshot} | ThreadListReply{Value api.ThreadListOutput} | ThreadArchiveReply{Value api.ThreadSnapshot} | DriverSwitchReply{Value api.ThreadSnapshot} | PromptEnqueueReply{Value api.ThreadSnapshot} | PromptDequeueReply{Value api.ThreadSnapshot} | TurnStartReply{Value api.ThreadSnapshot} | TurnStepReply{Value api.ThreadSnapshot} | SubagentTreeInitReply{Value api.SubagentTreeOutput} | SubagentSpawnReply{Value api.SubagentTreeOutput} | SubagentControlHandleReply{Value api.SubagentTreeOutput} | SubagentSettleHandleReply{Value api.SubagentTreeOutput} | SubagentHandBackReply{Value api.SubagentTreeOutput} | SubagentTreeGetReply{Value api.SubagentTreeOutput} | HandleOpenReply{Value api.HandleEntryView} | HandleSettleReply{Value api.HandleEntryView} | HandleListReply{Value api.HandleViewOutput} | OwnerCallsRetireReply{Value api.RetiredCallsOutput} | QuestionAskReply{Value api.AsyncQuestionView} | QuestionAnswerReply{Value api.AsyncQuestionView} | QuestionWithdrawReply{Value api.AsyncQuestionView} | QuestionListReply{Value api.AsyncQuestionListOutput} | PoolAccountUpsertReply{Value api.PoolViewOutput} | PoolHoldOpenReply{Value api.PoolViewOutput} | PoolHoldTransitionReply{Value api.PoolViewOutput} | StartSteerReply{Value api.StartSteerOutput} | PoolViewReply{Value api.PoolViewOutput} | KernelSnapshotSaveReply{Value api.KernelViewOutput} | KernelCutRecordReply{Value api.KernelViewOutput} | KernelViewReply{Value api.KernelViewOutput} | LeaseAcquireReply{Value api.BootLeaseOutput} | BootReconcileReply{Value api.BootLeaseOutput} | BootStatusReply{Value api.BootLeaseOutput} | HostCapacityGetReply{Value api.HostCapacityReport} | WellnessReportGetReply{Value api.WellnessReport} | McpTokenMintReply{Value api.MintedToken} | McpTokenRevokeReply{Value api.McpTokenRevokeOutput} | McpTokenListReply{Value api.McpTokenListOutput}
+type Reply = ThreadCreateReply{Value api.ThreadSnapshot} | ThreadGetReply{Value api.ThreadSnapshot} | ThreadListReply{Value api.ThreadListOutput} | ThreadArchiveReply{Value api.ThreadSnapshot} | DriverSwitchReply{Value api.ThreadSnapshot} | PromptEnqueueReply{Value api.ThreadSnapshot} | PromptDequeueReply{Value api.ThreadSnapshot} | TurnStartReply{Value api.ThreadSnapshot} | TurnStepReply{Value api.ThreadSnapshot} | SubagentTreeInitReply{Value api.SubagentTreeOutput} | SubagentSpawnReply{Value api.SubagentTreeOutput} | SubagentControlHandleReply{Value api.SubagentTreeOutput} | SubagentSettleHandleReply{Value api.SubagentTreeOutput} | SubagentHandBackReply{Value api.SubagentTreeOutput} | SubagentTreeGetReply{Value api.SubagentTreeOutput} | HandleOpenReply{Value api.HandleEntryView} | HandleSettleReply{Value api.HandleEntryView} | HandleListReply{Value api.HandleViewOutput} | OwnerCallsRetireReply{Value api.RetiredCallsOutput} | QuestionAskReply{Value api.AsyncQuestionView} | QuestionAnswerReply{Value api.AsyncQuestionView} | QuestionWithdrawReply{Value api.AsyncQuestionView} | QuestionListReply{Value api.AsyncQuestionListOutput} | PoolAccountUpsertReply{Value api.PoolViewOutput} | PoolHoldOpenReply{Value api.PoolViewOutput} | PoolHoldTransitionReply{Value api.PoolViewOutput} | StartSteerReply{Value api.StartSteerOutput} | UnitSteerReply{Value api.UnitSteerOutput} | UnitNextReply{Value api.UnitNextOutput} | NoticeTakeReply{Value api.NoticeTakeOutput} | NoticeAckReply{Value api.NoticeAckOutput} | PoolViewReply{Value api.PoolViewOutput} | KernelSnapshotSaveReply{Value api.KernelViewOutput} | KernelCutRecordReply{Value api.KernelViewOutput} | KernelViewReply{Value api.KernelViewOutput} | LeaseAcquireReply{Value api.BootLeaseOutput} | BootReconcileReply{Value api.BootLeaseOutput} | BootStatusReply{Value api.BootLeaseOutput} | HostCapacityGetReply{Value api.HostCapacityReport} | WellnessReportGetReply{Value api.WellnessReport} | McpTokenMintReply{Value api.MintedToken} | McpTokenRevokeReply{Value api.McpTokenRevokeOutput} | McpTokenListReply{Value api.McpTokenListOutput}
 
 // Failure is a failure of an operation: a variant per failure type of
 // any row, named like the type (its JSON tag).
@@ -80,6 +80,14 @@ func OpOf(r Request) Op {
 		PoolHoldTransitionOp
 	case StartSteerRequest:
 		StartSteerOp
+	case UnitSteerRequest:
+		UnitSteerOp
+	case UnitNextRequest:
+		UnitNextOp
+	case NoticeTakeRequest:
+		NoticeTakeOp
+	case NoticeAckRequest:
+		NoticeAckOp
 	case PoolViewRequest:
 		PoolViewOp
 	case KernelSnapshotSaveRequest:
@@ -164,6 +172,14 @@ func Name(op Op) string {
 		"pool-hold-transition"
 	case StartSteerOp:
 		"start-steer"
+	case UnitSteerOp:
+		"unit-steer"
+	case UnitNextOp:
+		"unit-next"
+	case NoticeTakeOp:
+		"notice-take"
+	case NoticeAckOp:
+		"notice-ack"
 	case PoolViewOp:
 		"pool-view"
 	case KernelSnapshotSaveOp:
@@ -248,6 +264,14 @@ func Doc(op Op) string {
 		"PoolHoldTransition wakes or cancels an existing waiting quota pool hold."
 	case StartSteerOp:
 		"StartSteer steers a held start from outside, without its session taking a turn: Action \"cancel\", \"model\" (to Model) or \"not-that\" (a cancel with Note). A start not held is NotFound."
+	case UnitSteerOp:
+		"UnitSteer sends a steering message to Unit's worker, from the caller (an orchestrator, or the owner): stored in the desk's ledger and given to the worker at its next event, once. A unit atlas does not know is SteerUnknownUnit, an archived one SteerUnitEnded. It touches no hold."
+	case UnitNextOp:
+		"UnitNext is one event of Unit's worker: the steers sent to it that it has not taken, each given once, and its told history (notices and steers, with who sent each)."
+	case NoticeTakeOp:
+		"NoticeTake gives the refusal notices addressed to To (an orchestrator, or the owner once an orchestrator leaves one unacknowledged for the desk's bound) that To has not taken, each once."
+	case NoticeAckOp:
+		"NoticeAck acknowledges notice NoticeID as the caller (its orchestrator, or the owner), so it is not the owner's after the bound."
 	case PoolViewOp:
 		"PoolView queries durable quota pool accounts and active/due holds at NowMs."
 	case KernelSnapshotSaveOp:
@@ -333,6 +357,14 @@ func Schema(op Op) json.Value {
 		json.Literal("{\"type\":\"object\",\"properties\":{\"commandID\":{\"type\":\"string\"},\"actor\":{\"type\":\"string\"},\"atMs\":{\"type\":\"integer\"},\"holdKey\":{\"type\":\"string\"},\"action\":{\"type\":\"string\"}},\"required\":[\"commandID\",\"actor\",\"atMs\",\"holdKey\",\"action\"]}")
 	case StartSteerOp:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"startID\":{\"type\":\"string\"},\"action\":{\"type\":\"string\"},\"by\":{\"type\":\"string\"},\"model\":{\"type\":\"string\"},\"note\":{\"type\":\"string\"}},\"required\":[\"startID\",\"action\",\"by\",\"model\",\"note\"]}")
+	case UnitSteerOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"unit\":{\"type\":\"string\"},\"text\":{\"type\":\"string\"}},\"required\":[\"unit\",\"text\"]}")
+	case UnitNextOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"unit\":{\"type\":\"string\"}},\"required\":[\"unit\"]}")
+	case NoticeTakeOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\"}},\"required\":[\"to\"]}")
+	case NoticeAckOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"noticeID\":{\"type\":\"string\"}},\"required\":[\"noticeID\"]}")
 	case PoolViewOp:
 		json.Literal("{\"type\":\"object\",\"properties\":{\"nowMs\":{\"type\":\"integer\"}},\"required\":[\"nowMs\"]}")
 	case KernelSnapshotSaveOp:
@@ -1046,6 +1078,40 @@ func Call(r Request) Outcome needs api.Api {
 			return Rejected{Failure: InvalidInput{E: e}}
 		}
 		Done{Reply: StartSteerReply{Value: v}}
+	case UnitSteerRequest as x:
+		let v = api.Api.UnitSteer(x.Input) catch {
+		case memory.InvalidInput as e:
+			return Rejected{Failure: InvalidInput{E: e}}
+		case memory.StoreFailed as e:
+			return Rejected{Failure: StoreFailed{E: e}}
+		}
+		Done{Reply: UnitSteerReply{Value: v}}
+	case UnitNextRequest as x:
+		let v = api.Api.UnitNext(x.Input) catch {
+		case memory.InvalidInput as e:
+			return Rejected{Failure: InvalidInput{E: e}}
+		case memory.StoreFailed as e:
+			return Rejected{Failure: StoreFailed{E: e}}
+		}
+		Done{Reply: UnitNextReply{Value: v}}
+	case NoticeTakeRequest as x:
+		let v = api.Api.NoticeTake(x.Input) catch {
+		case memory.InvalidInput as e:
+			return Rejected{Failure: InvalidInput{E: e}}
+		case memory.StoreFailed as e:
+			return Rejected{Failure: StoreFailed{E: e}}
+		}
+		Done{Reply: NoticeTakeReply{Value: v}}
+	case NoticeAckRequest as x:
+		let v = api.Api.NoticeAck(x.Input) catch {
+		case memory.NotFound as e:
+			return Rejected{Failure: NotFound{E: e}}
+		case memory.InvalidInput as e:
+			return Rejected{Failure: InvalidInput{E: e}}
+		case memory.StoreFailed as e:
+			return Rejected{Failure: StoreFailed{E: e}}
+		}
+		Done{Reply: NoticeAckReply{Value: v}}
 	case PoolViewRequest as x:
 		let v = api.Api.PoolView(x.Input) catch {
 		case memory.InvalidInput as e:
@@ -1233,7 +1299,7 @@ func Call(r Request) Outcome needs api.Api {
 
 // Client provides api.Api by invoking typed per-operation handlers directly:
 // a direct call returns its exact value or declared failure row with no Outcome boxing.
-type Client { opThreadCreate func(api.ThreadCreateInput) api.ThreadSnapshot fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opThreadGet func(api.ThreadTargetInput) api.ThreadSnapshot fails memory.NotFound | memory.InvalidInput | memory.StoreFailed, opThreadList func(api.ThreadListInput) api.ThreadListOutput fails memory.InvalidInput | memory.StoreFailed, opThreadArchive func(api.ThreadArchiveInput) api.ThreadSnapshot fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opDriverSwitch func(api.DriverSwitchInput) api.ThreadSnapshot fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opPromptEnqueue func(api.PromptEnqueueInput) api.ThreadSnapshot fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opPromptDequeue func(api.PromptDequeueInput) api.ThreadSnapshot fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opTurnStart func(api.TurnStartInput) api.ThreadSnapshot fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opTurnStep func(api.TurnStepInput) api.ThreadSnapshot fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opSubagentTreeInit func(api.SubagentTreeInitInput) api.SubagentTreeOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opSubagentSpawn func(api.SubagentSpawnInput) api.SubagentTreeOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opSubagentControlHandle func(api.SubagentControlHandleInput) api.SubagentTreeOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opSubagentSettleHandle func(api.SubagentSettleHandleInput) api.SubagentTreeOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opSubagentHandBack func(api.SubagentHandBackInput) api.SubagentTreeOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opSubagentTreeGet func(api.SubagentTreeGetInput) api.SubagentTreeOutput fails memory.NotFound | memory.InvalidInput | memory.StoreFailed, opHandleOpen func(api.HandleOpenInput) api.HandleEntryView fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opHandleSettle func(api.HandleSettleInput) api.HandleEntryView fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opHandleList func(api.HandleListInput) api.HandleViewOutput fails memory.InvalidInput | memory.StoreFailed, opOwnerCallsRetire func(api.OwnerCallsRetireInput) api.RetiredCallsOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opQuestionAsk func(api.QuestionAskInput) api.AsyncQuestionView fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opQuestionAnswer func(api.QuestionAnswerInput) api.AsyncQuestionView fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opQuestionWithdraw func(api.QuestionWithdrawInput) api.AsyncQuestionView fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opQuestionList func(api.QuestionListInput) api.AsyncQuestionListOutput fails memory.InvalidInput | memory.StoreFailed, opPoolAccountUpsert func(api.PoolAccountUpsertInput) api.PoolViewOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opPoolHoldOpen func(api.PoolHoldOpenInput) api.PoolViewOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opPoolHoldTransition func(api.PoolHoldTransitionInput) api.PoolViewOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opStartSteer func(api.StartSteerInput) api.StartSteerOutput fails memory.NotFound | memory.InvalidInput, opPoolView func(api.PoolViewInput) api.PoolViewOutput fails memory.InvalidInput | memory.StoreFailed, opKernelSnapshotSave func(api.KernelSnapshotSaveInput) api.KernelViewOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opKernelCutRecord func(api.KernelCutRecordInput) api.KernelViewOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opKernelView func(api.KernelViewInput) api.KernelViewOutput fails memory.InvalidInput | memory.StoreFailed, opLeaseAcquire func(api.LeaseAcquireInput) api.BootLeaseOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opBootReconcile func(api.BootReconcileInput) api.BootLeaseOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opBootStatus func(api.BootStatusInput) api.BootLeaseOutput fails memory.InvalidInput | memory.StoreFailed, opHostCapacityGet func(api.HostCapacityInput) api.HostCapacityReport fails memory.InvalidInput | api.HostCapacityFailed, opWellnessReportGet func(api.WellnessReportInput) api.WellnessReport fails memory.InvalidInput, opMcpTokenMint func(api.McpTokenMintInput) api.MintedToken fails memory.NotFound | memory.InvalidInput | memory.StoreFailed | api.McpAuthDenied, opMcpTokenRevoke func(api.McpTokenRevokeInput) api.McpTokenRevokeOutput fails memory.InvalidInput, opMcpTokenList func(api.McpTokenListInput) api.McpTokenListOutput fails memory.InvalidInput } implements api.Api
+type Client { opThreadCreate func(api.ThreadCreateInput) api.ThreadSnapshot fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opThreadGet func(api.ThreadTargetInput) api.ThreadSnapshot fails memory.NotFound | memory.InvalidInput | memory.StoreFailed, opThreadList func(api.ThreadListInput) api.ThreadListOutput fails memory.InvalidInput | memory.StoreFailed, opThreadArchive func(api.ThreadArchiveInput) api.ThreadSnapshot fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opDriverSwitch func(api.DriverSwitchInput) api.ThreadSnapshot fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opPromptEnqueue func(api.PromptEnqueueInput) api.ThreadSnapshot fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opPromptDequeue func(api.PromptDequeueInput) api.ThreadSnapshot fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opTurnStart func(api.TurnStartInput) api.ThreadSnapshot fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opTurnStep func(api.TurnStepInput) api.ThreadSnapshot fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opSubagentTreeInit func(api.SubagentTreeInitInput) api.SubagentTreeOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opSubagentSpawn func(api.SubagentSpawnInput) api.SubagentTreeOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opSubagentControlHandle func(api.SubagentControlHandleInput) api.SubagentTreeOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opSubagentSettleHandle func(api.SubagentSettleHandleInput) api.SubagentTreeOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opSubagentHandBack func(api.SubagentHandBackInput) api.SubagentTreeOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opSubagentTreeGet func(api.SubagentTreeGetInput) api.SubagentTreeOutput fails memory.NotFound | memory.InvalidInput | memory.StoreFailed, opHandleOpen func(api.HandleOpenInput) api.HandleEntryView fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opHandleSettle func(api.HandleSettleInput) api.HandleEntryView fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opHandleList func(api.HandleListInput) api.HandleViewOutput fails memory.InvalidInput | memory.StoreFailed, opOwnerCallsRetire func(api.OwnerCallsRetireInput) api.RetiredCallsOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opQuestionAsk func(api.QuestionAskInput) api.AsyncQuestionView fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opQuestionAnswer func(api.QuestionAnswerInput) api.AsyncQuestionView fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opQuestionWithdraw func(api.QuestionWithdrawInput) api.AsyncQuestionView fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opQuestionList func(api.QuestionListInput) api.AsyncQuestionListOutput fails memory.InvalidInput | memory.StoreFailed, opPoolAccountUpsert func(api.PoolAccountUpsertInput) api.PoolViewOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opPoolHoldOpen func(api.PoolHoldOpenInput) api.PoolViewOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opPoolHoldTransition func(api.PoolHoldTransitionInput) api.PoolViewOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opStartSteer func(api.StartSteerInput) api.StartSteerOutput fails memory.NotFound | memory.InvalidInput, opUnitSteer func(api.UnitSteerInput) api.UnitSteerOutput fails memory.InvalidInput | memory.StoreFailed, opUnitNext func(api.UnitNextInput) api.UnitNextOutput fails memory.InvalidInput | memory.StoreFailed, opNoticeTake func(api.NoticeTakeInput) api.NoticeTakeOutput fails memory.InvalidInput | memory.StoreFailed, opNoticeAck func(api.NoticeAckInput) api.NoticeAckOutput fails memory.NotFound | memory.InvalidInput | memory.StoreFailed, opPoolView func(api.PoolViewInput) api.PoolViewOutput fails memory.InvalidInput | memory.StoreFailed, opKernelSnapshotSave func(api.KernelSnapshotSaveInput) api.KernelViewOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opKernelCutRecord func(api.KernelCutRecordInput) api.KernelViewOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opKernelView func(api.KernelViewInput) api.KernelViewOutput fails memory.InvalidInput | memory.StoreFailed, opLeaseAcquire func(api.LeaseAcquireInput) api.BootLeaseOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opBootReconcile func(api.BootReconcileInput) api.BootLeaseOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed, opBootStatus func(api.BootStatusInput) api.BootLeaseOutput fails memory.InvalidInput | memory.StoreFailed, opHostCapacityGet func(api.HostCapacityInput) api.HostCapacityReport fails memory.InvalidInput | api.HostCapacityFailed, opWellnessReportGet func(api.WellnessReportInput) api.WellnessReport fails memory.InvalidInput, opMcpTokenMint func(api.McpTokenMintInput) api.MintedToken fails memory.NotFound | memory.InvalidInput | memory.StoreFailed | api.McpAuthDenied, opMcpTokenRevoke func(api.McpTokenRevokeInput) api.McpTokenRevokeOutput fails memory.InvalidInput, opMcpTokenList func(api.McpTokenListInput) api.McpTokenListOutput fails memory.InvalidInput } implements api.Api
 
 // NewClient is the api.Api that invokes inner directly per operation.
 func NewClient(inner api.Api) Client {
@@ -1265,6 +1331,10 @@ func NewClient(inner api.Api) Client {
 		opPoolHoldOpen:          func(input api.PoolHoldOpenInput) api.PoolViewOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed { try inner.PoolHoldOpen(input) },
 		opPoolHoldTransition:    func(input api.PoolHoldTransitionInput) api.PoolViewOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed { try inner.PoolHoldTransition(input) },
 		opStartSteer:            func(input api.StartSteerInput) api.StartSteerOutput fails memory.NotFound | memory.InvalidInput { try inner.StartSteer(input) },
+		opUnitSteer:             func(input api.UnitSteerInput) api.UnitSteerOutput fails memory.InvalidInput | memory.StoreFailed { try inner.UnitSteer(input) },
+		opUnitNext:              func(input api.UnitNextInput) api.UnitNextOutput fails memory.InvalidInput | memory.StoreFailed { try inner.UnitNext(input) },
+		opNoticeTake:            func(input api.NoticeTakeInput) api.NoticeTakeOutput fails memory.InvalidInput | memory.StoreFailed { try inner.NoticeTake(input) },
+		opNoticeAck:             func(input api.NoticeAckInput) api.NoticeAckOutput fails memory.NotFound | memory.InvalidInput | memory.StoreFailed { try inner.NoticeAck(input) },
 		opPoolView:              func(input api.PoolViewInput) api.PoolViewOutput fails memory.InvalidInput | memory.StoreFailed { try inner.PoolView(input) },
 		opKernelSnapshotSave:    func(input api.KernelSnapshotSaveInput) api.KernelViewOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed { try inner.KernelSnapshotSave(input) },
 		opKernelCutRecord:       func(input api.KernelCutRecordInput) api.KernelViewOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed { try inner.KernelCutRecord(input) },
@@ -1311,6 +1381,10 @@ func ClientInForce() Client needs api.Api {
 		opPoolHoldOpen:          func(input api.PoolHoldOpenInput) api.PoolViewOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed { with held { try api.Api.PoolHoldOpen(input) } },
 		opPoolHoldTransition:    func(input api.PoolHoldTransitionInput) api.PoolViewOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed { with held { try api.Api.PoolHoldTransition(input) } },
 		opStartSteer:            func(input api.StartSteerInput) api.StartSteerOutput fails memory.NotFound | memory.InvalidInput { with held { try api.Api.StartSteer(input) } },
+		opUnitSteer:             func(input api.UnitSteerInput) api.UnitSteerOutput fails memory.InvalidInput | memory.StoreFailed { with held { try api.Api.UnitSteer(input) } },
+		opUnitNext:              func(input api.UnitNextInput) api.UnitNextOutput fails memory.InvalidInput | memory.StoreFailed { with held { try api.Api.UnitNext(input) } },
+		opNoticeTake:            func(input api.NoticeTakeInput) api.NoticeTakeOutput fails memory.InvalidInput | memory.StoreFailed { with held { try api.Api.NoticeTake(input) } },
+		opNoticeAck:             func(input api.NoticeAckInput) api.NoticeAckOutput fails memory.NotFound | memory.InvalidInput | memory.StoreFailed { with held { try api.Api.NoticeAck(input) } },
 		opPoolView:              func(input api.PoolViewInput) api.PoolViewOutput fails memory.InvalidInput | memory.StoreFailed { with held { try api.Api.PoolView(input) } },
 		opKernelSnapshotSave:    func(input api.KernelSnapshotSaveInput) api.KernelViewOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed { with held { try api.Api.KernelSnapshotSave(input) } },
 		opKernelCutRecord:       func(input api.KernelCutRecordInput) api.KernelViewOutput fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed { with held { try api.Api.KernelCutRecord(input) } },
@@ -1459,6 +1533,26 @@ func PoolHoldTransition(client Client, input api.PoolHoldTransitionInput) api.Po
 // StartSteer invokes api.Api's StartSteer directly.
 func StartSteer(client Client, input api.StartSteerInput) api.StartSteerOutput fails memory.NotFound | memory.InvalidInput {
 	try client.opStartSteer(input)
+}
+
+// UnitSteer invokes api.Api's UnitSteer directly.
+func UnitSteer(client Client, input api.UnitSteerInput) api.UnitSteerOutput fails memory.InvalidInput | memory.StoreFailed {
+	try client.opUnitSteer(input)
+}
+
+// UnitNext invokes api.Api's UnitNext directly.
+func UnitNext(client Client, input api.UnitNextInput) api.UnitNextOutput fails memory.InvalidInput | memory.StoreFailed {
+	try client.opUnitNext(input)
+}
+
+// NoticeTake invokes api.Api's NoticeTake directly.
+func NoticeTake(client Client, input api.NoticeTakeInput) api.NoticeTakeOutput fails memory.InvalidInput | memory.StoreFailed {
+	try client.opNoticeTake(input)
+}
+
+// NoticeAck invokes api.Api's NoticeAck directly.
+func NoticeAck(client Client, input api.NoticeAckInput) api.NoticeAckOutput fails memory.NotFound | memory.InvalidInput | memory.StoreFailed {
+	try client.opNoticeAck(input)
 }
 
 // PoolView invokes api.Api's PoolView directly.
@@ -2589,6 +2683,96 @@ func StartSteerChecked(client CheckedClient, input api.StartSteerInput) api.Star
 	}
 }
 
+// UnitSteerChecked sends api.Api's UnitSteer over send and validates its Outcome.
+func UnitSteerChecked(client CheckedClient, input api.UnitSteerInput) api.UnitSteerOutput fails memory.InvalidInput | memory.StoreFailed | rpc.Transport {
+	match try client.send(UnitSteerRequest{Input: input}) {
+	case Done as done:
+		match done.Reply {
+		case UnitSteerReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "apiapi: UnitSteer was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case InvalidInput as failure:
+			return failure.E
+		case StoreFailed as failure:
+			return failure.E
+		case _:
+			return rpc.Transport{Reason: "apiapi: UnitSteer was answered with a failure outside its row"}
+		}
+	}
+}
+
+// UnitNextChecked sends api.Api's UnitNext over send and validates its Outcome.
+func UnitNextChecked(client CheckedClient, input api.UnitNextInput) api.UnitNextOutput fails memory.InvalidInput | memory.StoreFailed | rpc.Transport {
+	match try client.send(UnitNextRequest{Input: input}) {
+	case Done as done:
+		match done.Reply {
+		case UnitNextReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "apiapi: UnitNext was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case InvalidInput as failure:
+			return failure.E
+		case StoreFailed as failure:
+			return failure.E
+		case _:
+			return rpc.Transport{Reason: "apiapi: UnitNext was answered with a failure outside its row"}
+		}
+	}
+}
+
+// NoticeTakeChecked sends api.Api's NoticeTake over send and validates its Outcome.
+func NoticeTakeChecked(client CheckedClient, input api.NoticeTakeInput) api.NoticeTakeOutput fails memory.InvalidInput | memory.StoreFailed | rpc.Transport {
+	match try client.send(NoticeTakeRequest{Input: input}) {
+	case Done as done:
+		match done.Reply {
+		case NoticeTakeReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "apiapi: NoticeTake was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case InvalidInput as failure:
+			return failure.E
+		case StoreFailed as failure:
+			return failure.E
+		case _:
+			return rpc.Transport{Reason: "apiapi: NoticeTake was answered with a failure outside its row"}
+		}
+	}
+}
+
+// NoticeAckChecked sends api.Api's NoticeAck over send and validates its Outcome.
+func NoticeAckChecked(client CheckedClient, input api.NoticeAckInput) api.NoticeAckOutput fails memory.NotFound | memory.InvalidInput | memory.StoreFailed | rpc.Transport {
+	match try client.send(NoticeAckRequest{Input: input}) {
+	case Done as done:
+		match done.Reply {
+		case NoticeAckReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "apiapi: NoticeAck was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case NotFound as failure:
+			return failure.E
+		case InvalidInput as failure:
+			return failure.E
+		case StoreFailed as failure:
+			return failure.E
+		case _:
+			return rpc.Transport{Reason: "apiapi: NoticeAck was answered with a failure outside its row"}
+		}
+	}
+}
+
 // PoolViewChecked sends api.Api's PoolView over send and validates its Outcome.
 func PoolViewChecked(client CheckedClient, input api.PoolViewInput) api.PoolViewOutput fails memory.InvalidInput | memory.StoreFailed | rpc.Transport {
 	match try client.send(PoolViewRequest{Input: input}) {
@@ -2941,7 +3125,7 @@ func McpTokenListChecked(client CheckedClient, input api.McpTokenListInput) api.
 
 // Values holds a value of each operation's value type, so a law can
 // answer any operation.
-type Values { ThreadCreate api.ThreadSnapshot, ThreadGet api.ThreadSnapshot, ThreadList api.ThreadListOutput, ThreadArchive api.ThreadSnapshot, DriverSwitch api.ThreadSnapshot, PromptEnqueue api.ThreadSnapshot, PromptDequeue api.ThreadSnapshot, TurnStart api.ThreadSnapshot, TurnStep api.ThreadSnapshot, SubagentTreeInit api.SubagentTreeOutput, SubagentSpawn api.SubagentTreeOutput, SubagentControlHandle api.SubagentTreeOutput, SubagentSettleHandle api.SubagentTreeOutput, SubagentHandBack api.SubagentTreeOutput, SubagentTreeGet api.SubagentTreeOutput, HandleOpen api.HandleEntryView, HandleSettle api.HandleEntryView, HandleList api.HandleViewOutput, OwnerCallsRetire api.RetiredCallsOutput, QuestionAsk api.AsyncQuestionView, QuestionAnswer api.AsyncQuestionView, QuestionWithdraw api.AsyncQuestionView, QuestionList api.AsyncQuestionListOutput, PoolAccountUpsert api.PoolViewOutput, PoolHoldOpen api.PoolViewOutput, PoolHoldTransition api.PoolViewOutput, StartSteer api.StartSteerOutput, PoolView api.PoolViewOutput, KernelSnapshotSave api.KernelViewOutput, KernelCutRecord api.KernelViewOutput, KernelView api.KernelViewOutput, LeaseAcquire api.BootLeaseOutput, BootReconcile api.BootLeaseOutput, BootStatus api.BootLeaseOutput, HostCapacityGet api.HostCapacityReport, WellnessReportGet api.WellnessReport, McpTokenMint api.MintedToken, McpTokenRevoke api.McpTokenRevokeOutput, McpTokenList api.McpTokenListOutput }
+type Values { ThreadCreate api.ThreadSnapshot, ThreadGet api.ThreadSnapshot, ThreadList api.ThreadListOutput, ThreadArchive api.ThreadSnapshot, DriverSwitch api.ThreadSnapshot, PromptEnqueue api.ThreadSnapshot, PromptDequeue api.ThreadSnapshot, TurnStart api.ThreadSnapshot, TurnStep api.ThreadSnapshot, SubagentTreeInit api.SubagentTreeOutput, SubagentSpawn api.SubagentTreeOutput, SubagentControlHandle api.SubagentTreeOutput, SubagentSettleHandle api.SubagentTreeOutput, SubagentHandBack api.SubagentTreeOutput, SubagentTreeGet api.SubagentTreeOutput, HandleOpen api.HandleEntryView, HandleSettle api.HandleEntryView, HandleList api.HandleViewOutput, OwnerCallsRetire api.RetiredCallsOutput, QuestionAsk api.AsyncQuestionView, QuestionAnswer api.AsyncQuestionView, QuestionWithdraw api.AsyncQuestionView, QuestionList api.AsyncQuestionListOutput, PoolAccountUpsert api.PoolViewOutput, PoolHoldOpen api.PoolViewOutput, PoolHoldTransition api.PoolViewOutput, StartSteer api.StartSteerOutput, UnitSteer api.UnitSteerOutput, UnitNext api.UnitNextOutput, NoticeTake api.NoticeTakeOutput, NoticeAck api.NoticeAckOutput, PoolView api.PoolViewOutput, KernelSnapshotSave api.KernelViewOutput, KernelCutRecord api.KernelViewOutput, KernelView api.KernelViewOutput, LeaseAcquire api.BootLeaseOutput, BootReconcile api.BootLeaseOutput, BootStatus api.BootLeaseOutput, HostCapacityGet api.HostCapacityReport, WellnessReportGet api.WellnessReport, McpTokenMint api.MintedToken, McpTokenRevoke api.McpTokenRevokeOutput, McpTokenList api.McpTokenListOutput }
 
 func inRow(op Op, f Failure) bool {
 	match op {
@@ -3134,6 +3318,34 @@ func inRow(op Op, f Failure) bool {
 		case _:
 			false
 		}
+	case UnitSteerOp:
+		match f {
+		case InvalidInput, StoreFailed:
+			true
+		case _:
+			false
+		}
+	case UnitNextOp:
+		match f {
+		case InvalidInput, StoreFailed:
+			true
+		case _:
+			false
+		}
+	case NoticeTakeOp:
+		match f {
+		case InvalidInput, StoreFailed:
+			true
+		case _:
+			false
+		}
+	case NoticeAckOp:
+		match f {
+		case NotFound, InvalidInput, StoreFailed:
+			true
+		case _:
+			false
+		}
 	case PoolViewOp:
 		match f {
 		case InvalidInput, StoreFailed:
@@ -3287,6 +3499,14 @@ func OutcomeOf(r Request, g Given) Outcome {
 		Done{Reply: PoolHoldTransitionReply{Value: g.Values.PoolHoldTransition}}
 	case StartSteerRequest:
 		Done{Reply: StartSteerReply{Value: g.Values.StartSteer}}
+	case UnitSteerRequest:
+		Done{Reply: UnitSteerReply{Value: g.Values.UnitSteer}}
+	case UnitNextRequest:
+		Done{Reply: UnitNextReply{Value: g.Values.UnitNext}}
+	case NoticeTakeRequest:
+		Done{Reply: NoticeTakeReply{Value: g.Values.NoticeTake}}
+	case NoticeAckRequest:
+		Done{Reply: NoticeAckReply{Value: g.Values.NoticeAck}}
 	case PoolViewRequest:
 		Done{Reply: PoolViewReply{Value: g.Values.PoolView}}
 	case KernelSnapshotSaveRequest:
@@ -4132,6 +4352,60 @@ func scripted(g Given, sent sync.Ref[[]Request]) Client {
 				}
 			}
 			g.Values.StartSteer
+		},
+		opUnitSteer: func(input api.UnitSteerInput) api.UnitSteerOutput fails memory.InvalidInput | memory.StoreFailed {
+			sent.Update(func(rs []Request) []Request { rs.Append(UnitSteerRequest{Input: input}) })
+			if g.Failing {
+				match g.Failure {
+				case InvalidInput as err:
+					return err.E
+				case StoreFailed as err:
+					return err.E
+				case _:
+				}
+			}
+			g.Values.UnitSteer
+		},
+		opUnitNext: func(input api.UnitNextInput) api.UnitNextOutput fails memory.InvalidInput | memory.StoreFailed {
+			sent.Update(func(rs []Request) []Request { rs.Append(UnitNextRequest{Input: input}) })
+			if g.Failing {
+				match g.Failure {
+				case InvalidInput as err:
+					return err.E
+				case StoreFailed as err:
+					return err.E
+				case _:
+				}
+			}
+			g.Values.UnitNext
+		},
+		opNoticeTake: func(input api.NoticeTakeInput) api.NoticeTakeOutput fails memory.InvalidInput | memory.StoreFailed {
+			sent.Update(func(rs []Request) []Request { rs.Append(NoticeTakeRequest{Input: input}) })
+			if g.Failing {
+				match g.Failure {
+				case InvalidInput as err:
+					return err.E
+				case StoreFailed as err:
+					return err.E
+				case _:
+				}
+			}
+			g.Values.NoticeTake
+		},
+		opNoticeAck: func(input api.NoticeAckInput) api.NoticeAckOutput fails memory.NotFound | memory.InvalidInput | memory.StoreFailed {
+			sent.Update(func(rs []Request) []Request { rs.Append(NoticeAckRequest{Input: input}) })
+			if g.Failing {
+				match g.Failure {
+				case NotFound as err:
+					return err.E
+				case InvalidInput as err:
+					return err.E
+				case StoreFailed as err:
+					return err.E
+				case _:
+				}
+			}
+			g.Values.NoticeAck
 		},
 		opPoolView: func(input api.PoolViewInput) api.PoolViewOutput fails memory.InvalidInput | memory.StoreFailed {
 			sent.Update(func(rs []Request) []Request { rs.Append(PoolViewRequest{Input: input}) })
@@ -5116,6 +5390,48 @@ func callChecked(client CheckedClient, r Request) Outcome fails rpc.Transport {
 			return t
 		}
 		Done{Reply: StartSteerReply{Value: v}}
+	case UnitSteerRequest as x:
+		let v = UnitSteerChecked(client, x.Input) catch {
+		case memory.InvalidInput as e:
+			return Rejected{Failure: InvalidInput{E: e}}
+		case memory.StoreFailed as e:
+			return Rejected{Failure: StoreFailed{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: UnitSteerReply{Value: v}}
+	case UnitNextRequest as x:
+		let v = UnitNextChecked(client, x.Input) catch {
+		case memory.InvalidInput as e:
+			return Rejected{Failure: InvalidInput{E: e}}
+		case memory.StoreFailed as e:
+			return Rejected{Failure: StoreFailed{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: UnitNextReply{Value: v}}
+	case NoticeTakeRequest as x:
+		let v = NoticeTakeChecked(client, x.Input) catch {
+		case memory.InvalidInput as e:
+			return Rejected{Failure: InvalidInput{E: e}}
+		case memory.StoreFailed as e:
+			return Rejected{Failure: StoreFailed{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: NoticeTakeReply{Value: v}}
+	case NoticeAckRequest as x:
+		let v = NoticeAckChecked(client, x.Input) catch {
+		case memory.NotFound as e:
+			return Rejected{Failure: NotFound{E: e}}
+		case memory.InvalidInput as e:
+			return Rejected{Failure: InvalidInput{E: e}}
+		case memory.StoreFailed as e:
+			return Rejected{Failure: StoreFailed{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: NoticeAckReply{Value: v}}
 	case PoolViewRequest as x:
 		let v = PoolViewChecked(client, x.Input) catch {
 		case memory.InvalidInput as e:

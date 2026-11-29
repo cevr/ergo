@@ -21,8 +21,37 @@ type HeldStartRecord {
 	EndNote      string,
 }
 
+// NoticeRecord is one refusal told: the unit it is about, the unit's orchestrator, what kind of refusal (hold, refused start, declined cutover, refused image) and its plain text, the desk event it was raised at, and whether the orchestrator acknowledged it and whether it was taken by the orchestrator and by the owner (each at most once).
+type NoticeRecord {
+	ID             string,
+	Unit           string,
+	Orchestrator   string,
+	Kind           string,
+	Text           string,
+	Raised         int,
+	Acked          bool,
+	ToOrchestrator bool,
+	ToOwner        bool,
+}
+
+// SteerRecord is one steering message for a unit's worker: who sent it, its text, the desk event it was sent at, and whether the worker took it, at which event.
+type SteerRecord {
+	ID          string,
+	Unit        string,
+	From        string,
+	Text        string,
+	Sent        int,
+	Delivered   bool,
+	DeliveredAt int,
+}
+
+// DeskClockRecord is how many events the refusal desk has recorded: the clock a notice's acknowledgement bound counts in.
+type DeskClockRecord {
+	Events int,
+}
+
 // RefusalEntry is one durable line of the refusal desk's ledger.
-type RefusalEntry = RefusalHoldRecord | HeldStartRecord
+type RefusalEntry = RefusalHoldRecord | HeldStartRecord | NoticeRecord | SteerRecord | DeskClockRecord
 
 // CmdRecordRefusal stores one RefusalEntry, replacing the entry with the same key (RefusalEntryKey). The refusal desk is its only sender.
 type CmdRecordRefusal {
@@ -41,6 +70,12 @@ func RefusalEntryKey(e RefusalEntry) string {
 		"hold\n\(h.Scope)\n\(h.Login)\n\(h.Model)"
 	case HeldStartRecord as s:
 		"start\n\(s.StartID)"
+	case NoticeRecord as n:
+		"notice\n\(n.ID)"
+	case SteerRecord as s:
+		"steer\n\(s.ID)"
+	case DeskClockRecord:
+		"clock"
 	}
 }
 
@@ -57,6 +92,18 @@ func decideRefusalCmd(cmd CmdRecordRefusal) []Event fails Refusal {
 	case HeldStartRecord as s:
 		if s.StartID == "" || s.Login == "" || s.Asked == "" {
 			return InvalidInput{Field: "held_start", Reason: "empty start_id, login or asked model"}
+		}
+	case NoticeRecord as n:
+		if n.ID == "" || n.Unit == "" || n.Orchestrator == "" || n.Kind == "" {
+			return InvalidInput{Field: "notice", Reason: "empty id, unit, orchestrator or kind"}
+		}
+	case SteerRecord as s:
+		if s.ID == "" || s.Unit == "" || s.From == "" {
+			return InvalidInput{Field: "steer", Reason: "empty id, unit or sender"}
+		}
+	case DeskClockRecord as c:
+		if c.Events < 0 {
+			return InvalidInput{Field: "desk_clock", Reason: "negative events"}
 		}
 	}
 	[]Event{EvRefusalRecorded{Entry: cmd.Entry}}

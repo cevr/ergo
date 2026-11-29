@@ -84,6 +84,18 @@ type Api {
 	// StartSteer steers a held start from outside, without its session taking a turn: Action "cancel", "model" (to Model) or "not-that" (a cancel with Note). A start not held is NotFound.
 	StartSteer(input StartSteerInput) StartSteerOutput fails memory.NotFound | memory.InvalidInput,
 
+	// UnitSteer sends a steering message to Unit's worker, from the caller (an orchestrator, or the owner): stored in the desk's ledger and given to the worker at its next event, once. A unit atlas does not know is SteerUnknownUnit, an archived one SteerUnitEnded. It touches no hold.
+	UnitSteer(input UnitSteerInput) UnitSteerOutput fails memory.InvalidInput | memory.StoreFailed,
+
+	// UnitNext is one event of Unit's worker: the steers sent to it that it has not taken, each given once, and its told history (notices and steers, with who sent each).
+	UnitNext(input UnitNextInput) UnitNextOutput fails memory.InvalidInput | memory.StoreFailed,
+
+	// NoticeTake gives the refusal notices addressed to To (an orchestrator, or the owner once an orchestrator leaves one unacknowledged for the desk's bound) that To has not taken, each once.
+	NoticeTake(input NoticeTakeInput) NoticeTakeOutput fails memory.InvalidInput | memory.StoreFailed,
+
+	// NoticeAck acknowledges notice NoticeID as the caller (its orchestrator, or the owner), so it is not the owner's after the bound.
+	NoticeAck(input NoticeAckInput) NoticeAckOutput fails memory.NotFound | memory.InvalidInput | memory.StoreFailed,
+
 	// PoolView queries durable quota pool accounts and active/due holds at NowMs.
 	PoolView(input PoolViewInput) PoolViewOutput fails memory.InvalidInput | memory.StoreFailed,
 
@@ -253,6 +265,78 @@ type Api {
 			return false
 		}
 		t1.Path == "direct" && t2.QueuedPrompts.Len() == 1 && t3.QueuedPrompts.Len() == 0 && t5.TurnsCompleted == 1 && t6.Archived && tok.BearerToken != "" && toks.Tokens.Len() == 1 && toks.Tokens[0].Revoked
+	},
+
+	// ApiUnitSteerOutcomes: a steer to a live unit is delivered and its worker takes it at its next event once, with its sender; a steer to an archived unit is SteerUnitEnded and one to a unit atlas does not know SteerUnknownUnit, and neither reaches any worker.
+	law ApiUnitSteerOutcomes(tag int) {
+		let tid = "api-steer-\(tag)"
+		let _ = ThreadCreate(ThreadCreateInput{
+			CommandID:          "stc-\(tag)",
+			Actor:              "root",
+			AtMs:               int64(1000),
+			ThreadID:           tid,
+			Driver:             "claude-meta",
+			PermissionMode:     "auto_edit",
+			Instance:           "inst-1",
+			ConfigDir:          "/tmp/c",
+			Model:              "sonnet",
+			AgyDirectSupported: false,
+			ParentThreadID:     json.Absent,
+			EdgeLabel:          json.Absent,
+			SharedHome:         json.Absent,
+			LinkOriginKind:     json.Absent,
+			LinkOriginTarget:   json.Absent,
+		}) catch {
+		case _:
+			return false
+		}
+		let live = UnitSteer(UnitSteerInput{Unit: tid, Text: "use sonnet"}) catch {
+		case _:
+			return false
+		}
+		let delivered = match live.Outcome {
+		case SteerDelivered as d:
+			d.From == "owner"
+		case SteerUnitEnded, SteerUnknownUnit:
+			false
+		}
+		let first = UnitNext(UnitNextInput{Unit: tid}) catch {
+		case _:
+			return false
+		}
+		let second = UnitNext(UnitNextInput{Unit: tid}) catch {
+		case _:
+			return false
+		}
+		let _ = ThreadArchive(ThreadArchiveInput{CommandID: "sta-\(tag)", Actor: "root", AtMs: int64(1010), ThreadID: tid, ArchiveReason: json.Absent}) catch {
+		case _:
+			return false
+		}
+		let late = UnitSteer(UnitSteerInput{Unit: tid, Text: "too late"}) catch {
+		case _:
+			return false
+		}
+		let ended = match late.Outcome {
+		case SteerUnitEnded as e:
+			e.Unit == tid
+		case SteerDelivered, SteerUnknownUnit:
+			false
+		}
+		let stray = UnitSteer(UnitSteerInput{Unit: "\(tid)-nobody", Text: "hello"}) catch {
+		case _:
+			return false
+		}
+		let unknown = match stray.Outcome {
+		case SteerUnknownUnit:
+			true
+		case SteerDelivered, SteerUnitEnded:
+			false
+		}
+		let after = UnitNext(UnitNextInput{Unit: tid}) catch {
+		case _:
+			return false
+		}
+		delivered && ended && unknown && first.Steers.Len() == 1 && first.Steers[0].From == "owner" && first.Steers[0].Text == "use sonnet" && second.Steers.Len() == 0 && after.Steers.Len() == 0
 	},
 
 	// ApiSubagentTreeHandlesAndQuestions verifies subagent bounds, handle settlement, and async questions through Api.
