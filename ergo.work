@@ -33,6 +33,11 @@ gen snapshot go test -count=1 -run=^TestStdSnapshotIsCurrent$ ./internal/sketchf
 // The std law ledger, from a fresh run of std's rewrite laws.
 gen stdlaws go run ./scripts/stdlaws
 
+// examples/atlas's command list, from the command declarations of its
+// cmd/atlas files (one file per command, so no shared list to edit).
+gen atlascmds go run ./scripts/atlascmds
+reads atlascmds examples/atlas/cmd/atlas
+
 // The Go of the Ergo packages the ergo binary links, from their modules.
 gen linked go run ./scripts/linked
 reads linked compiler internal/linked/code/ergo internal/linked/graph/ergo

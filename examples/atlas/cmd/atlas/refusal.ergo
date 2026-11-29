@@ -77,3 +77,14 @@ func runRefusalStory() fails os.Exit needs os.Ambient | io.Console {
 	out.Println("s4 held: \(isHeld(swapped))")
 	tellNotices(desk, out.Println)
 }
+
+func refusalStoryCommand() Command {
+	Command{
+		Name:  "refusal-story",
+		Usage: "atlas refusal-story",
+		Help:  "plays a refusal: a start asks for one model, the provider gives another and holds it; its session and orchestrator each get one plain notice; the orchestrator cancels it from outside; the owner moves a second start to another model and says \"not that\" to a third; a fourth runs on a substituted model and both are told.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runRefusalStory()
+		},
+	}
+}

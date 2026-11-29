@@ -14,10 +14,11 @@ import (
 // mappedLawStatements are std fs/mapped's laws as the ledger states them,
 // by ledger key.
 var mappedLawStatements = map[string]string{
-	"fs/mapped Maps.BoundedIsTheText":    `BoundedIsTheText(text string) { boundedIsTheText(text) }`,
-	"fs/mapped Maps.OverLimitIsTooLarge": `OverLimitIsTooLarge(text string) { overLimitIsTooLarge(text) }`,
-	"fs/mapped Maps.DirIsNotRegular":     `DirIsNotRegular(limit int) { dirIsNotRegular(limit) }`,
-	"fs/mapped Maps.ReplacedIsNotSame":   `ReplacedIsNotSame(a string, b string) { replacedIsNotSame(a, b) }`,
+	"fs/mapped Maps.BoundedIsTheText":      `BoundedIsTheText(text string) { boundedIsTheText(text) }`,
+	"fs/mapped Maps.DescriptorMapsTheFile": `DescriptorMapsTheFile(text string) { descriptorMapsTheFile(text) }`,
+	"fs/mapped Maps.OverLimitIsTooLarge":   `OverLimitIsTooLarge(text string) { overLimitIsTooLarge(text) }`,
+	"fs/mapped Maps.DirIsNotRegular":       `DirIsNotRegular(limit int) { dirIsNotRegular(limit) }`,
+	"fs/mapped Maps.ReplacedIsNotSame":     `ReplacedIsNotSame(a string, b string) { replacedIsNotSame(a, b) }`,
 }
 
 // TestStdMappedLawsRun runs std fs/mapped's laws as ergo test runs them:
@@ -26,7 +27,8 @@ var mappedLawStatements = map[string]string{
 // the case's folder (CAP-FILE); lawledger.Run holds that this test runs
 // exactly the ledger's rows of std fs/mapped. It builds Go because a law
 // runs only in the built test binary. Mutants file-limit-unchecked,
-// file-regular-unchecked, file-identity-ignored (runtime/v1 ledger).
+// file-regular-unchecked, file-identity-ignored (runtime/v1 ledger),
+// map-fd-limit-unchecked (lower ledger).
 func TestStdMappedLawsRun(t *testing.T) {
 	needsBuild(t)
 	sources, ok := stdlib.Package("fs/mapped")

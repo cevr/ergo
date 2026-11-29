@@ -440,6 +440,7 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 	}
 	let mut imports = [][]string{}
 	let mut outside = []types.Iface{}
+	let mut outsideArts = Map[string, option.Option[load.Art]]{}
 	for sp in specs {
 		let mut files = []bind.File{}
 		for path in sp.files {
@@ -451,9 +452,10 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 			let tab = load.TablesOf(try read(sp.ext), try read(sp.foreign))
 			let dir = if sp.files.Len() > 0 { load.Dir(sp.files[0]) } else { "." }
 			let prev = held.Len()
-			let (h, o) = load.OutsideOne(ims, dir, tab, held, outside, std)
+			let (h, o, a) = load.OutsideArts(ims, dir, tab, held, outside, outsideArts, std, threads)
 			held = h
 			outside = o
+			outsideArts = a
 			for k in prev..held.Len() {
 				heldSet[held[k]] = true
 			}
@@ -517,7 +519,7 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 			let u = x.Unit
 			let keep = plan.Last[i] >= 0
 			let path = u.Path
-			let st = load.Step(u, arts, outside, threads, keep)
+			let st = load.Step(u, load.WithOutside(u.Files, arts, outsideArts), outside, threads, keep)
 			blocks[i] = dumpOne(i, x, missingOf(imports[i], known), st.T, resDeps)
 			match st.A {
 			case option.Some{Value: a}:

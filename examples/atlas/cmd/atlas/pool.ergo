@@ -217,3 +217,36 @@ func runRefusalDrill(process os.Host) fails os.Exit needs os.Ambient | io.Consol
 		return failExit(1, "atlas refusal-drill: \(e.Stage): \(e.Reason)")
 	}
 }
+
+func poolDaemonCommand() Command {
+	Command{
+		Name:  "pool-daemon",
+		Usage: "atlas [--store PATH|:memory:] pool-daemon",
+		Help:  "two fake providers on two logins run starts through the pool: login L1 refuses one model with a 429 that names an end, which holds only that model on L1, while L1's other model and login L2 keep serving; a start on a client of another model is refused, never run. It serves the Api over RPC on a loopback port and waits, on an event, for the held start to be steered.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runPoolDaemon(e.Srv, e.Store, e.Now)
+		},
+	}
+}
+
+func remoteCommand() Command {
+	Command{
+		Name:  "remote",
+		Usage: "atlas remote URL COMMAND ...",
+		Help:  "runs the generated CLI against an Api served over RPC at URL.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runRemote(e.Parsed.Rest)
+		},
+	}
+}
+
+func refusalDrillCommand() Command {
+	Command{
+		Name:  "refusal-drill",
+		Usage: "atlas refusal-drill",
+		Help:  "starts pool-daemon and cancels its held start from a second process (`remote ... start-steer`); a second steer is refused.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runRefusalDrill(e.Process)
+		},
+	}
+}

@@ -233,7 +233,12 @@ func runRestartDrill(process os.Host, store sqlite.Store, parsed settings.Parsed
 
 func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	let process = os.NewHost()
-	let parsed = settings.ParseTopArgs(process.Args()) catch {
+	let cmds = Commands()
+	let mut names = []string{}
+	for _, c in cmds {
+		names = names.Append(c.Name)
+	}
+	let parsed = settings.ParseTopArgs(process.Args(), names) catch {
 	case settings.ConfigError as e:
 		return failExit(2, "atlas: \(e.Field): \(e.Reason)")
 	}
@@ -254,49 +259,63 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	}
 	let srv = serve.NewAtlasServer(store, srvCfg, nowFn)
 
-	match parsed.Command {
-	case settings.CmdMCP:
-		let full = with context { api.Api: srv.Service } {
-			mcp.WithResources(mcp.Server{Name: "atlas", Version: "1.0", Tools: apimcp.Tools()}, serve.ResourcesOf(srv))
+	let env = Env{Process: process, Parsed: parsed, Store: store, Srv: srv, Now: nowFn}
+	for _, c in cmds {
+		if c.Name == parsed.Head {
+			try c.Run(env)
+			return
 		}
-		let _ = mcp.ServeFull(full, mcp.NewNotifier(256), stdio.New())
-	case settings.CmdWellness:
-		let code = runWellnessCLI(srv, parsed.JSONOutput)
-		if code != 0 {
-			return failExit(code, "")
-		}
-	case settings.CmdServe:
-		try runServe(srv, store, parsed, nowFn)
-	case settings.CmdWork:
-		try runWork(store, parsed.Rest, nowFn)
-	case settings.CmdRestartDrill:
-		try runRestartDrill(process, store, parsed)
-	case settings.CmdCutoverDaemon:
-		try runCutoverDaemon(store, parsed.Rest, nowFn)
-	case settings.CmdImageDaemon:
-		try runImageDaemon(parsed.Rest)
-	case settings.CmdImageDrill:
-		try runImageDrill(process, parsed)
-	case settings.CmdCutoverDrill:
-		try runCutoverDrill(process, parsed)
-	case settings.CmdPoolDaemon:
-		try runPoolDaemon(srv, store, nowFn)
-	case settings.CmdPoolHeld:
-		try runPoolHeld(store, parsed.Rest, nowFn)
-	case settings.CmdNoHerd:
-		try runNoHerd()
-	case settings.CmdRefusalRestartDrill:
-		try runRefusalRestartDrill(process, parsed)
-	case settings.CmdRefusalDrill:
-		try runRefusalDrill(process)
-	case settings.CmdRemote:
-		try runRemote(parsed.Rest)
-	case settings.CmdRefusalStory:
-		try runRefusalStory()
-	case settings.CmdServeDrill:
-		try runServeDrill(process, parsed)
-	case settings.CmdCLI:
-		let out = serve.RunCLI(srv, parsed.Rest)
-		try ergoapi.Exit(out)
+	}
+	let out = serve.RunCLI(srv, parsed.Rest)
+	try ergoapi.Exit(out)
+}
+
+func mcpCommand() Command {
+	Command{
+		Name:  "mcp",
+		Usage: "atlas [--store PATH|:memory:] mcp",
+		Help:  "serves the Api's tools and resources as MCP over stdio.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			let full = with context { api.Api: e.Srv.Service } {
+				mcp.WithResources(mcp.Server{Name: "atlas", Version: "1.0", Tools: apimcp.Tools()}, serve.ResourcesOf(e.Srv))
+			}
+			let _ = mcp.ServeFull(full, mcp.NewNotifier(256), stdio.New())
+		},
+	}
+}
+
+func wellnessCommand() Command {
+	Command{
+		Name:  "wellness",
+		Usage: "atlas [--store PATH|:memory:] [--json] wellness",
+		Help:  "runs one non-spawning WellnessReport check and exits 1 when it is unhealthy.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			let code = runWellnessCLI(e.Srv, e.Parsed.JSONOutput)
+			if code != 0 {
+				return failExit(code, "")
+			}
+		},
+	}
+}
+
+func workCommand() Command {
+	Command{
+		Name:  "work",
+		Usage: "atlas [--store PATH] work JOB",
+		Help:  "one daemon incarnation: BootReconcile, the RestForOne supervision tree (store-owner, pool-hold-scheduler, handle and turn supervisors), then it starts or resumes JOB, prints `working JOB`, and finishes it when a `finish` line arrives on stdin; on end of input it shuts the tree down and leaves JOB open for the next boot.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runWork(e.Store, e.Parsed.Rest, e.Now)
+		},
+	}
+}
+
+func restartDrillCommand() Command {
+	Command{
+		Name:  "restart-drill",
+		Usage: "atlas --store PATH restart-drill JOB",
+		Help:  "starts `work JOB`, kills it with SIGKILL once it is mid-work, starts it again (the boot resumes JOB and it finishes), starts it a third time (nothing runs twice), and prints how many times JOB was settled.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runRestartDrill(e.Process, e.Store, e.Parsed)
+		},
 	}
 }

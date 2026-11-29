@@ -17,17 +17,35 @@ let fileReachRules = []string{
 	"halstead-difficulty", "narration-comment", "no-comments",
 }
 
-let workspaceReachRules = []string{"duplicate-func"}
+// WorkspaceReachRules is the built-in rules of WorkspaceReach, by name.
+let WorkspaceReachRules = []string{"duplicate-func", "duplicate-kill-set", "subsumed-law", "table-rows"}
 
 // ReachOf is the reach of a built-in rule by its name.
 func ReachOf(name string) Reach {
-	if slices.Contains(workspaceReachRules, name) {
+	if slices.Contains(WorkspaceReachRules, name) {
 		return WorkspaceReach
 	}
 	if slices.Contains(fileReachRules, name) {
 		return FileReach
 	}
 	ProgramReach
+}
+
+// RuleSeverity is the severity conf gives the built-in rule name, off for
+// a name no rule has.
+func RuleSeverity(conf Configuration, name string) uint8 {
+	match RuleIndex(name) {
+	case option.Some{Value: i}:
+		conf.Severities[i]
+	case option.None:
+		SeverityOff
+	}
+}
+
+// WorkspaceRulesOn reports whether conf enables a workspace-reach rule, so
+// the run loads the Workspace.
+func WorkspaceRulesOn(conf Configuration) bool {
+	slices.Any(WorkspaceReachRules, func(name string) bool { RuleSeverity(conf, name) != SeverityOff })
 }
 
 // ReachName is the word a reach prints as.
@@ -89,7 +107,7 @@ test NarrowReachIsProven {
 			seen += 1
 		case ProgramReach:
 		case WorkspaceReach:
-			assert slices.Contains(workspaceReachRules, meta.Name)
+			assert slices.Contains(WorkspaceReachRules, meta.Name)
 		}
 	}
 	assert seen == fileReachRules.Len()

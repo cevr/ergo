@@ -19,7 +19,7 @@ import (
 	sourcefile "ergo.local/prototype/internal/source"
 )
 
-const lintHelp = "usage: ergo lint [PATH...] [--preset P]... [--lint-config FILE] [--rules MANIFEST]... [--gate P] [--diff[=REV] [--purpose TEXT]] [--strict] [--json]\n" +
+const lintHelp = "usage: ergo lint [PATH...] [--preset P]... [--lint-config FILE] [--rules MANIFEST]... [--gate P] [--diff[=REV] [--purpose TEXT]] [--strict] [--json] [--fresh]\n" +
 	"Runs the lint rules over checked source: the recommended preset, then the module's ergo.lint.json\n" +
 	"(beside ergo.mod: version, extends, rules), then each --preset in order. Presets: recommended (the rules\n" +
 	"with a published precision of at least 0.80), justifiers, strict, layout.\n" +
@@ -35,6 +35,9 @@ const lintHelp = "usage: ergo lint [PATH...] [--preset P]... [--lint-config FILE
 	"--rules MANIFEST selects one more rule pack. A pack is a separate program; nothing else starts one.\n" +
 	"Suppress one finding with // " + lint.DirectiveWord + " RULE -- REASON on the line above; the reason is required.\n" +
 	"Codes: L000 lint-runner failure; L001 invalid or unused suppression; L1xx rules; namespace/rule a pack's rule.\n" +
+	"A rule is not run again over what a stored proof answers: its findings over the piece its reach reads\n" +
+	"(a file, a package and its imports, or the program) under the same options and tool; --fresh runs every\n" +
+	"rule and still keeps the proofs. A run with --diff and a rule pack take none.\n" +
 	"Exit codes: 0 policy passed; 1 failed policy (an error finding, a warning with --strict, an incomplete run or unchecked source) or operational failure; 2 invalid invocation or configuration.\n"
 
 const lintRulesHelp = "usage: ergo lint rules [--preset P]... [--lint-config FILE] [--rules MANIFEST]...\n" +
@@ -195,18 +198,23 @@ func lintCommand(args []string) error {
 	if err != nil {
 		return invalidInvocation(err)
 	}
+	proofs := startLintProofs(opts)
+	if proofs != nil {
+		defer boundLaws(proofs.store)
+		defer proofs.report(os.Stderr, "lint")
+	}
 	if recursivePattern(opts.file) {
 		failed, err := lintWorkspace(opts)
 		if err != nil {
 			return err
 		}
-		err = recursiveCommand(opts, nil, func(one fileOptions) error { return lintPackage(one, scope, presets, sel) })
+		err = recursiveCommand(opts, nil, func(one fileOptions) error { return lintPackage(one, scope, presets, sel, proofs) })
 		if err == nil && failed {
 			err = exitStatusError{code: 1, handled: true}
 		}
 		return err
 	}
-	return lintPackage(opts, scope, presets, sel)
+	return lintPackage(opts, scope, presets, sel, proofs)
 }
 
 // workspaceDivergentRequire is the rule of a member that requires another
@@ -267,7 +275,7 @@ func lintWorkspace(opts fileOptions) (failed bool, err error) {
 }
 
 // lintPackage lints the one source or package folder opts names.
-func lintPackage(opts fileOptions, scope lintScope, presets []string, sel packSelection) error {
+func lintPackage(opts fileOptions, scope lintScope, presets []string, sel packSelection, proofs *lintProofs) error {
 	l, err := loadForPlatform(opts.file, opts.target, opts.platform)
 	if err != nil {
 		return err
@@ -276,6 +284,7 @@ func lintPackage(opts fileOptions, scope lintScope, presets []string, sel packSe
 	if err != nil {
 		return invalidInvocation(err)
 	}
+	proofs.attach(conf)
 	in := lintInput(l)
 	if scope.diffSet {
 		if in.Change, err = changeSetOf(l.source.Admitted(), scope.diff, scope.purpose); err != nil {
