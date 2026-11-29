@@ -1,3 +1,4 @@
+import math
 // A drawing: its shapes by id, the next id, and the grid over them. The
 // grid is kept with every change, so a hit test never scans the drawing.
 
@@ -16,7 +17,7 @@ func Empty() Picture { Picture{Shapes: Map[int, Placed]{}, Next: 1, Grid: Grid{C
 // Add is d with s on layer, and the id it took.
 func Add(d Picture, layer int, s Shape) (Picture, int) {
 	let id = d.Next
-	let p = Placed{Id: id, Layer: Clamp(layer, 0, Layers-1), Shape: s}
+	let p = Placed{Id: id, Layer: math.Clamp(layer, 0, Layers-1), Shape: s}
 	(Picture{Shapes: d.Shapes.Put(id, p), Next: id + 1, Grid: Index(d.Grid, id, s)}, id)
 }
 
@@ -25,7 +26,7 @@ func Add(d Picture, layer int, s Shape) (Picture, int) {
 func Place(d Picture, p Placed) Picture {
 	let without = Remove(d, p.Id)
 	Picture{
-		Shapes: without.Shapes.Put(p.Id, Placed{..p, Layer: Clamp(p.Layer, 0, Layers-1)}),
+		Shapes: without.Shapes.Put(p.Id, Placed{..p, Layer: math.Clamp(p.Layer, 0, Layers-1)}),
 		Next:   most(without.Next, p.Id+1),
 		Grid:   Index(without.Grid, p.Id, p.Shape),
 	}
@@ -55,7 +56,7 @@ func Room(d Picture, ids []int, want Point) Point {
 		case option.None:
 		}
 	}
-	Point{X: Clamp(want.X, lo.X, hi.X), Y: Clamp(want.Y, lo.Y, hi.Y)}
+	Point{X: math.Clamp(want.X, lo.X, hi.X), Y: math.Clamp(want.Y, lo.Y, hi.Y)}
 }
 
 // Move is d with the shapes of ids moved by delta. The caller keeps them

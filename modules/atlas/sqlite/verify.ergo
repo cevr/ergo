@@ -29,16 +29,12 @@ func nextVerifyDBPath(prefix string) (string, string) fails memory.StoreFailed n
 	let dir = try freshWALDir()
 	let n = sync.Modify(verifyCounter, func(cur int) (int, int) { (cur + 1, cur + 1) })
 	let name = prefix + "-" + strconv.Itoa(n) + ".db"
-	cleanFile(dir, name)
-	cleanFile(dir, name+"-wal")
-	cleanFile(dir, name+"-shm")
+	sqlite.RemoveDatabase(dir, name)
 	(dir, name)
 }
 
 func cleanupVerifyDB(dir string, name string) needs go.Foreign {
-	cleanFile(dir, name)
-	cleanFile(dir, name+"-wal")
-	cleanFile(dir, name+"-shm")
+	sqlite.RemoveDatabase(dir, name)
 }
 
 func closeSafe(s Store) needs go.Foreign {

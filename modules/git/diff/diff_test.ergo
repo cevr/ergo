@@ -74,20 +74,6 @@ law NumstatMatchesLineCounts(seed string) {
 	bstat.Binary && bstat.AddedLines == 0 && bstat.DeletedLines == 0
 }
 
-type testFail {
-	reason string,
-}
-
-func runGitOk(dir string, args []string, stdin string, pathEnv Map[string, string], step int) string fails testFail | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
-	let base = oracle.GitCommand(dir, args, pathEnv, oracle.StepEpoch(step))
-	let cmd = if stdin == "" { base } else { exec.WithStdin(base, stdin) }
-	let res = try exec.Runner.Run(cmd)
-	if res.Status != 0 {
-		return testFail{reason: "git failed: " + res.Stderr}
-	}
-	res.Stdout
-}
-
 type rawDiffRow {
 	oldMode string,
 	newMode string,
@@ -98,7 +84,7 @@ type rawDiffRow {
 	path2   string,
 }
 
-func parseRawDiffZ(raw string) []rawDiffRow fails testFail {
+func parseRawDiffZ(raw string) []rawDiffRow fails oracle.Mismatch {
 	let parts = strings.Split(raw, "\x00")
 	let mut rows = []rawDiffRow{}
 	let mut i = 0
@@ -109,16 +95,16 @@ func parseRawDiffZ(raw string) []rawDiffRow fails testFail {
 			continue
 		}
 		if !strings.HasPrefix(tok, ":") {
-			return testFail{reason: "unexpected raw diff token: " + tok}
+			return oracle.Mismatch{Reason: "unexpected raw diff token: " + tok}
 		}
 		let fields = strings.Fields(tok[1:])
 		if fields.Len() != 5 {
-			return testFail{reason: "expected 5 fields in raw diff header: " + tok}
+			return oracle.Mismatch{Reason: "expected 5 fields in raw diff header: " + tok}
 		}
 		let st = fields[4]
 		if strings.HasPrefix(st, "R") || strings.HasPrefix(st, "C") {
 			if i+2 >= parts.Len() {
-				return testFail{reason: "truncated rename paths in raw diff"}
+				return oracle.Mismatch{Reason: "truncated rename paths in raw diff"}
 			}
 			rows = rows.Append(rawDiffRow{
 				oldMode: fields[0],
@@ -132,7 +118,7 @@ func parseRawDiffZ(raw string) []rawDiffRow fails testFail {
 			i = i + 3
 		} else {
 			if i+1 >= parts.Len() {
-				return testFail{reason: "truncated path in raw diff"}
+				return oracle.Mismatch{Reason: "truncated path in raw diff"}
 			}
 			rows = rows.Append(rawDiffRow{
 				oldMode: fields[0],
@@ -155,7 +141,7 @@ type numstatRow {
 	path    string,
 }
 
-func parseNumstatZ(raw string) []numstatRow fails testFail {
+func parseNumstatZ(raw string) []numstatRow fails oracle.Mismatch {
 	let parts = strings.Split(raw, "\x00")
 	let mut rows = []numstatRow{}
 	let mut i = 0
@@ -167,11 +153,11 @@ func parseNumstatZ(raw string) []numstatRow fails testFail {
 		}
 		let fields = strings.Split(tok, "\t")
 		if fields.Len() != 3 {
-			return testFail{reason: "unexpected numstat token: " + tok}
+			return oracle.Mismatch{Reason: "unexpected numstat token: " + tok}
 		}
 		if fields[2] == "" {
 			if i+2 >= parts.Len() {
-				return testFail{reason: "truncated rename numstat paths"}
+				return oracle.Mismatch{Reason: "truncated rename numstat paths"}
 			}
 			rows = rows.Append(numstatRow{
 				added:   fields[0],
@@ -209,14 +195,14 @@ func optOidStr(id option.Option[oid.OID], fmt oid.Format) string {
 	}
 }
 
-func compareChangesToRaw(fmt oid.Format, got []Change, want []rawDiffRow) fails testFail {
+func compareChangesToRaw(fmt oid.Format, got []Change, want []rawDiffRow) fails oracle.Mismatch {
 	let wantSorted = slices.SortFunc(want, func(a rawDiffRow, b rawDiffRow) int {
 		let pa = if a.path2 != "" { a.path2 } else { a.path1 }
 		let pb = if b.path2 != "" { b.path2 } else { b.path1 }
 		if pa < pb { -1 } else if pa > pb { 1 } else { 0 }
 	})
 	if got.Len() != wantSorted.Len() {
-		return testFail{reason: "diff count mismatch: got \(got.Len()), want \(wantSorted.Len())"}
+		return oracle.Mismatch{Reason: "diff count mismatch: got \(got.Len()), want \(wantSorted.Len())"}
 	}
 	for i in 0..got.Len() {
 		let g = got[i]
@@ -224,13 +210,13 @@ func compareChangesToRaw(fmt oid.Format, got []Change, want []rawDiffRow) fails 
 		let gLetter = StatusLetter(g.Status)
 		let wLetter = w.status[:1]
 		if gLetter != wLetter {
-			return testFail{reason: "status mismatch at \(ChangePath(g)): got \(StatusCode(g.Status)), want \(w.status)"}
+			return oracle.Mismatch{Reason: "status mismatch at \(ChangePath(g)): got \(StatusCode(g.Status)), want \(w.status)"}
 		}
 		if optModeStr(g.OldMode) != w.oldMode || optModeStr(g.NewMode) != w.newMode {
-			return testFail{reason: "mode mismatch at \(ChangePath(g))"}
+			return oracle.Mismatch{Reason: "mode mismatch at \(ChangePath(g))"}
 		}
 		if optOidStr(g.OldOID, fmt) != w.oldHex || optOidStr(g.NewOID, fmt) != w.newHex {
-			return testFail{reason: "OID mismatch at \(ChangePath(g))"}
+			return oracle.Mismatch{Reason: "OID mismatch at \(ChangePath(g))"}
 		}
 		if gLetter == "R" {
 			let gOld = match g.OldPath {
@@ -246,10 +232,10 @@ func compareChangesToRaw(fmt oid.Format, got []Change, want []rawDiffRow) fails 
 				""
 			}
 			if gOld != w.path1 || gNew != w.path2 {
-				return testFail{reason: "rename path mismatch: got \(gOld)->\(gNew), want \(w.path1)->\(w.path2)"}
+				return oracle.Mismatch{Reason: "rename path mismatch: got \(gOld)->\(gNew), want \(w.path1)->\(w.path2)"}
 			}
 		} else if ChangePath(g) != w.path1 {
-			return testFail{reason: "path mismatch: got \(ChangePath(g)), want \(w.path1)"}
+			return oracle.Mismatch{Reason: "path mismatch: got \(ChangePath(g)), want \(w.path1)"}
 		}
 	}
 }
@@ -274,7 +260,7 @@ func makeSimilarEditedText() string {
 	strings.Join(lines, "\n") + "\n"
 }
 
-func verifyFormatDiffs(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv Map[string, string]) fails testFail | TreeError | MissingObject | StoreError | DepthExceeded | index.BadMagic | index.UnsupportedVersion | index.Truncated | index.ChecksumMismatch | index.CorruptEntry | index.BadPathCompression | index.UnsupportedMandatoryExtension | index.DuplicateStage | index.UnsortedEntries | index.IOFailed | oid.BadHex | oid.WrongLength | oracle.Missing | oracle.Corrupt | oracle.Ambiguous | oracle.InvalidRef | oracle.Conflict | oracle.CommandFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs exec.Runner | fs.Files | fs.Writes | oracle.Symlinks | pack.ObjectStore {
+func verifyFormatDiffs(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv Map[string, string]) fails oracle.Mismatch | TreeError | MissingObject | StoreError | DepthExceeded | index.BadMagic | index.UnsupportedVersion | index.Truncated | index.ChecksumMismatch | index.CorruptEntry | index.BadPathCompression | index.UnsupportedMandatoryExtension | index.DuplicateStage | index.UnsortedEntries | index.IOFailed | oid.BadHex | oid.WrongLength | oracle.Missing | oracle.Corrupt | oracle.Ambiguous | oracle.InvalidRef | oracle.Conflict | oracle.CommandFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs exec.Runner | fs.Files | fs.Writes | oracle.Symlinks | pack.ObjectStore {
 	let repoDir = try oracle.InitRepo(filepath.Join([]string{cwd, "repo"}), oracle.RepoSpec{Format: oFmt, Layout: oracle.Normal, DefaultBranch: "main"}, pathEnv, oracle.BaseEpoch)
 
 	try fs.Writes.MkdirAll(filepath.Join([]string{repoDir, "unchanged", "deep"}))
@@ -288,12 +274,12 @@ func verifyFormatDiffs(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEn
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "reg-not-sym.txt"}), "identical-bytes-different-subtype")
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "bin.dat"}), "hdr\x00\x01\x02\x03binary-v1")
 
-	let _ = try runGitOk(repoDir, []string{"add", "."}, "", pathEnv, 1)
-	let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "commit 1"}, "", pathEnv, 2)
-	let c1TreeHex = strings.TrimSpace(try runGitOk(repoDir, []string{"rev-parse", "HEAD^{tree}"}, "", pathEnv, 3))
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"add", "."}, "", pathEnv, 1)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"commit", "-q", "-m", "commit 1"}, "", pathEnv, 2)
+	let c1TreeHex = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"rev-parse", "HEAD^{tree}"}, "", pathEnv, 3))
 
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "modify.txt"}), "alpha\nbeta-edited\ngamma\ndelta\nepsilon\nzeta\n")
-	let _ = try runGitOk(repoDir, []string{"update-index", "--chmod=+x", "chmod.sh"}, "", pathEnv, 4)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"update-index", "--chmod=+x", "chmod.sh"}, "", pathEnv, 4)
 	try fs.Writes.Remove(filepath.Join([]string{repoDir, "totype.txt"}))
 	try oracle.Symlinks.CreateSymlink("target-file", filepath.Join([]string{repoDir, "totype.txt"}))
 	try fs.Writes.Remove(filepath.Join([]string{repoDir, "delete-me.txt"}))
@@ -306,19 +292,19 @@ func verifyFormatDiffs(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEn
 	try oracle.Symlinks.CreateSymlink("identical-bytes-different-subtype", filepath.Join([]string{repoDir, "sym-not-reg"}))
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "bin.dat"}), "hdr\x00\x09\x08\x07binary-v2-longer")
 
-	let _ = try runGitOk(repoDir, []string{"add", "-A"}, "", pathEnv, 5)
-	let _ = try runGitOk(repoDir, []string{"update-index", "--chmod=+x", "chmod.sh"}, "", pathEnv, 6)
-	let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "commit 2"}, "", pathEnv, 7)
-	let c2TreeHex = strings.TrimSpace(try runGitOk(repoDir, []string{"rev-parse", "HEAD^{tree}"}, "", pathEnv, 8))
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"add", "-A"}, "", pathEnv, 5)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"update-index", "--chmod=+x", "chmod.sh"}, "", pathEnv, 6)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"commit", "-q", "-m", "commit 2"}, "", pathEnv, 7)
+	let c2TreeHex = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"rev-parse", "HEAD^{tree}"}, "", pathEnv, 8))
 
 	let t1 = try oid.ParseHex(fmt, c1TreeHex)
 	let t2 = try oid.ParseHex(fmt, c2TreeHex)
 
-	let wantNoRen = try parseRawDiffZ(try runGitOk(repoDir, []string{"diff-tree", "-r", "-z", "--no-renames", c1TreeHex, c2TreeHex}, "", pathEnv, 9))
+	let wantNoRen = try parseRawDiffZ(try oracle.RunGitOkWith(repoDir, []string{"diff-tree", "-r", "-z", "--no-renames", c1TreeHex, c2TreeHex}, "", pathEnv, 9))
 	let gotNoRen = try DiffTrees(fmt, t1, t2, NoRenameOptions())
 	try compareChangesToRaw(fmt, gotNoRen, wantNoRen)
 
-	let wantRen = try parseRawDiffZ(try runGitOk(repoDir, []string{"diff-tree", "-r", "-z", "-M", c1TreeHex, c2TreeHex}, "", pathEnv, 10))
+	let wantRen = try parseRawDiffZ(try oracle.RunGitOkWith(repoDir, []string{"diff-tree", "-r", "-z", "-M", c1TreeHex, c2TreeHex}, "", pathEnv, 10))
 	let gotRen = try DiffTrees(fmt, t1, t2, DefaultOptions())
 	try compareChangesToRaw(fmt, gotRen, wantRen)
 
@@ -347,49 +333,49 @@ func verifyFormatDiffs(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEn
 		}
 	}
 	if !sawExactRen || !sawSimRen || !sawRegDel || !sawSymAdd {
-		return testFail{reason: "rename invariants failed (exact/similar/mismatched-subtype)"}
+		return oracle.Mismatch{Reason: "rename invariants failed (exact/similar/mismatched-subtype)"}
 	}
 
-	let wantStats = try parseNumstatZ(try runGitOk(repoDir, []string{"diff-tree", "-r", "-z", "-M", "--numstat", c1TreeHex, c2TreeHex}, "", pathEnv, 11))
+	let wantStats = try parseNumstatZ(try oracle.RunGitOkWith(repoDir, []string{"diff-tree", "-r", "-z", "-M", "--numstat", c1TreeHex, c2TreeHex}, "", pathEnv, 11))
 	let wantStatsSorted = slices.SortFunc(wantStats, func(a numstatRow, b numstatRow) int {
 		if a.path < b.path { -1 } else if a.path > b.path { 1 } else { 0 }
 	})
 	let gotStats = try DiffNumstat(gotRen, 16777216)
 	if gotStats.Len() != wantStatsSorted.Len() {
-		return testFail{reason: "numstat count mismatch"}
+		return oracle.Mismatch{Reason: "numstat count mismatch"}
 	}
 	for i in 0..gotStats.Len() {
 		let gs = gotStats[i]
 		let ws = wantStatsSorted[i]
 		if ChangePath(gs.Change) != ws.path {
-			return testFail{reason: "numstat path mismatch: got \(ChangePath(gs.Change)), want \(ws.path)"}
+			return oracle.Mismatch{Reason: "numstat path mismatch: got \(ChangePath(gs.Change)), want \(ws.path)"}
 		}
 		if ws.added == "-" && ws.deleted == "-" {
 			if !gs.Stat.Binary {
-				return testFail{reason: "expected binary numstat for \(ws.path)"}
+				return oracle.Mismatch{Reason: "expected binary numstat for \(ws.path)"}
 			}
 		} else {
 			if gs.Stat.Binary {
-				return testFail{reason: "unexpected binary numstat for \(ws.path)"}
+				return oracle.Mismatch{Reason: "unexpected binary numstat for \(ws.path)"}
 			}
 			if strconv.Itoa(gs.Stat.AddedLines) != ws.added || strconv.Itoa(gs.Stat.DeletedLines) != ws.deleted {
-				return testFail{reason: "numstat mismatch for \(ws.path): got +\(gs.Stat.AddedLines)/-\(gs.Stat.DeletedLines), want +\(ws.added)/-\(ws.deleted)"}
+				return oracle.Mismatch{Reason: "numstat mismatch for \(ws.path): got +\(gs.Stat.AddedLines)/-\(gs.Stat.DeletedLines), want +\(ws.added)/-\(ws.deleted)"}
 			}
 		}
 	}
 
-	let _ = try runGitOk(repoDir, []string{"repack", "-ad", "-q"}, "", pathEnv, 12)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"repack", "-ad", "-q"}, "", pathEnv, 12)
 	let gotPackedRen = try DiffTrees(fmt, t1, t2, DefaultOptions())
 	try compareChangesToRaw(fmt, gotPackedRen, wantRen)
 
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "staged-new.txt"}), "newly staged\n")
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "modify.txt"}), "alpha\nmodified-in-index\n")
 	try fs.Writes.Remove(filepath.Join([]string{repoDir, "added.txt"}))
-	let _ = try runGitOk(repoDir, []string{"add", "-A"}, "", pathEnv, 13)
-	let _ = try runGitOk(repoDir, []string{"update-index", "--chmod=-x", "chmod.sh"}, "", pathEnv, 14)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"add", "-A"}, "", pathEnv, 13)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"update-index", "--chmod=-x", "chmod.sh"}, "", pathEnv, 14)
 
 	let idx = try index.Open(fmt, filepath.Join([]string{repoDir, ".git", "index"}))
-	let wantCached = try parseRawDiffZ(try runGitOk(repoDir, []string{"diff", "--cached", "--raw", "--no-abbrev", "-z", "--no-renames"}, "", pathEnv, 15))
+	let wantCached = try parseRawDiffZ(try oracle.RunGitOkWith(repoDir, []string{"diff", "--cached", "--raw", "--no-abbrev", "-z", "--no-renames"}, "", pathEnv, 15))
 	let gotCached = try DiffTreeToIndex(fmt, option.Some[oid.OID]{Value: t2}, idx, NoRenameOptions())
 	try compareChangesToRaw(fmt, gotCached, wantCached)
 }

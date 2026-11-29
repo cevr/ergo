@@ -21,10 +21,6 @@ let onOracle = context needs fstest.TestAmbient {
 	os.Process:  os.NewTestHost(),
 }
 
-type testFail {
-	reason string,
-}
-
 type synthChunk {
 	id   string,
 	data []byte,
@@ -201,18 +197,8 @@ let onMemorySha256 = context {
 	MIDXReader: NewMemoryMIDX(oid.Sha256, makeSeededPackNames(), makeSeededLocations(oid.Sha256)),
 }
 
-func runGitOk(dir string, args []string, stdin string, pathEnv Map[string, string], step int) string fails testFail | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
-	let base = oracle.GitCommand(dir, args, pathEnv, oracle.StepEpoch(step))
-	let cmd = if stdin == "" { base } else { exec.WithStdin(base, stdin) }
-	let res = try exec.Runner.Run(cmd)
-	if res.Status != 0 {
-		return testFail{reason: "git failed: " + res.Stderr}
-	}
-	res.Stdout
-}
-
-func collectAllObjectHexes(repoDir string, pathEnv Map[string, string], step int) []string fails testFail | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
-	let raw = try runGitOk(repoDir, []string{"rev-list", "--objects", "--all"}, "", pathEnv, step)
+func collectAllObjectHexes(repoDir string, pathEnv Map[string, string], step int) []string fails oracle.Mismatch | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
+	let raw = try oracle.RunGitOkWith(repoDir, []string{"rev-list", "--objects", "--all"}, "", pathEnv, step)
 	let mut seen = Map[string, bool]{}
 	let mut out = []string{}
 	for line in strings.Split(strings.TrimSpace(raw), "\n") {
@@ -240,9 +226,9 @@ func makeRevisionText(rev int, lines int) string {
 	strings.Join(out, "\n") + "\n"
 }
 
-func verifyMIDXMatchesGitAndODB(repoDir string, odb pack.ODB, c Chain, hexIds []string, pathEnv Map[string, string], step int) fails testFail | pack.Missing | pack.Corrupt | pack.MismatchedPair | pack.Collision | pack.LimitExceeded | pack.DepthExceeded | pack.IOFailed | oid.BadHex | oid.WrongLength | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner | fs.Files {
+func verifyMIDXMatchesGitAndODB(repoDir string, odb pack.ODB, c Chain, hexIds []string, pathEnv Map[string, string], step int) fails oracle.Mismatch | pack.Missing | pack.Corrupt | pack.MismatchedPair | pack.Collision | pack.LimitExceeded | pack.DepthExceeded | pack.IOFailed | oid.BadHex | oid.WrongLength | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner | fs.Files {
 	let stdin = strings.Join(hexIds, "\n") + "\n"
-	let batchRaw = (try runGitOk(repoDir, []string{"cat-file", "--batch"}, stdin, pathEnv, step)).Bytes()
+	let batchRaw = (try oracle.RunGitOkWith(repoDir, []string{"cat-file", "--batch"}, stdin, pathEnv, step)).Bytes()
 	let mut pos = 0
 	let totalLen = batchRaw.Len()
 	let mut count = 0
@@ -254,54 +240,54 @@ func verifyMIDXMatchesGitAndODB(repoDir string, odb pack.ODB, c Chain, hexIds []
 			nl = nl + 1
 		}
 		if nl >= totalLen {
-			return testFail{reason: "unterminated cat-file --batch header"}
+			return oracle.Mismatch{Reason: "unterminated cat-file --batch header"}
 		}
 		let hdrLine = batchRaw[pos:nl].Text()
 		let parts = strings.Fields(hdrLine)
 		if parts.Len() != 3 {
-			return testFail{reason: "unexpected cat-file header: " + hdrLine}
+			return oracle.Mismatch{Reason: "unexpected cat-file header: " + hdrLine}
 		}
 		let id = try oid.ParseHex(odb.Format, parts[0])
 		let wantKind = parts[1]
 		let wantSize = strconv.Atoi(parts[2]) catch {
 		case strconv.Malformed, strconv.OutOfRange:
-			return testFail{reason: "bad size in cat-file header"}
+			return oracle.Mismatch{Reason: "bad size in cat-file header"}
 		}
 		let bodyStart = nl + 1
 		let bodyEnd = bodyStart + wantSize
 		if bodyEnd >= totalLen {
-			return testFail{reason: "truncated cat-file body"}
+			return oracle.Mismatch{Reason: "truncated cat-file body"}
 		}
 		let wantBody = batchRaw[bodyStart:bodyEnd]
 
 		let loc = match LookupChain(c, id) {
 		case option.None:
-			return testFail{reason: "LookupChain missed " + parts[0]}
+			return oracle.Mismatch{Reason: "LookupChain missed " + parts[0]}
 		case option.Some[Location] as l:
 			l.Value
 		}
 		if !oid.Equal(loc.OID, id) {
-			return testFail{reason: "Location OID mismatch for " + parts[0]}
+			return oracle.Mismatch{Reason: "Location OID mismatch for " + parts[0]}
 		}
 		if int(loc.PackID) >= chainPacks.Len() || chainPacks[int(loc.PackID)] != loc.PackName {
-			return testFail{reason: "Location PackID/PackName mismatch for " + parts[0]}
+			return oracle.Mismatch{Reason: "Location PackID/PackName mismatch for " + parts[0]}
 		}
 
 		let viaMidx = try ReadViaMIDX(odb, c, id, 16777216)
 		let viaPack = try pack.ReadObject(odb, id, 16777216)
 
 		if oid.KindName(viaMidx.Kind) != wantKind || viaMidx.Size != wantSize || !slices.Equal(viaMidx.Data, wantBody) || !oid.Equal(viaMidx.OID, id) {
-			return testFail{reason: "ReadViaMIDX disagreed with git cat-file for " + parts[0]}
+			return oracle.Mismatch{Reason: "ReadViaMIDX disagreed with git cat-file for " + parts[0]}
 		}
 		if oid.KindName(viaMidx.Kind) != oid.KindName(viaPack.Kind) || viaMidx.Size != viaPack.Size || !slices.Equal(viaMidx.Data, viaPack.Data) || !oid.Equal(viaMidx.OID, viaPack.OID) {
-			return testFail{reason: "ReadViaMIDX disagreed with pack.ReadObject for " + parts[0]}
+			return oracle.Mismatch{Reason: "ReadViaMIDX disagreed with pack.ReadObject for " + parts[0]}
 		}
 
 		pos = bodyEnd + 1
 		count = count + 1
 	}
 	if count != hexIds.Len() {
-		return testFail{reason: "verified object count mismatch"}
+		return oracle.Mismatch{Reason: "verified object count mismatch"}
 	}
 }
 
@@ -368,18 +354,18 @@ test SingleMIDXMatchesGitAndODB {
 			for p in 0..3 {
 				try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "doc.txt"}), makeRevisionText(p, 80))
 				try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "extra-\(p).txt"}), "pack-\(p)-unique-payload\n")
-				let _ = try runGitOk(repoDir, []string{"add", "."}, "", pathEnv, p*4+1)
-				let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "pack commit \(p)"}, "", pathEnv, p*4+2)
+				let _ = try oracle.RunGitOkWith(repoDir, []string{"add", "."}, "", pathEnv, p*4+1)
+				let _ = try oracle.RunGitOkWith(repoDir, []string{"commit", "-q", "-m", "pack commit \(p)"}, "", pathEnv, p*4+2)
 				if p == 2 {
-					let _ = try runGitOk(repoDir, []string{"tag", "-a", "v1", "-m", "midx tag"}, "", pathEnv, p*4+3)
+					let _ = try oracle.RunGitOkWith(repoDir, []string{"tag", "-a", "v1", "-m", "midx tag"}, "", pathEnv, p*4+3)
 				}
 				let allSoFar = try collectAllObjectHexes(repoDir, pathEnv, p*4+4)
-				let _ = try runGitOk(repoDir, []string{"pack-objects", "-q", packPrefix}, strings.Join(allSoFar, "\n")+"\n", pathEnv, p*4+4)
-				let _ = try runGitOk(repoDir, []string{"prune-packed", "-q"}, "", pathEnv, p*4+4)
+				let _ = try oracle.RunGitOkWith(repoDir, []string{"pack-objects", "-q", packPrefix}, strings.Join(allSoFar, "\n")+"\n", pathEnv, p*4+4)
+				let _ = try oracle.RunGitOkWith(repoDir, []string{"prune-packed", "-q"}, "", pathEnv, p*4+4)
 			}
 
-			let _ = try runGitOk(repoDir, []string{"multi-pack-index", "write", "--bitmap"}, "", pathEnv, 20)
-			let _ = try runGitOk(repoDir, []string{"multi-pack-index", "verify"}, "", pathEnv, 21)
+			let _ = try oracle.RunGitOkWith(repoDir, []string{"multi-pack-index", "write", "--bitmap"}, "", pathEnv, 20)
+			let _ = try oracle.RunGitOkWith(repoDir, []string{"multi-pack-index", "verify"}, "", pathEnv, 21)
 
 			let layout = try root.Discover(repoDir, root.DiscoverOptions{CeilingDirs: []string{cwd}, Trust: root.ConfinedTrust(cwd)})
 			let odb = try pack.FromLayout(layout)
@@ -436,15 +422,15 @@ test IncrementalChainedMIDXMatchesGitAndSyntheticChain {
 
 			for p in 0..3 {
 				try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "layer-\(p).txt"}), makeRevisionText(p, 40))
-				let _ = try runGitOk(repoDir, []string{"add", "."}, "", pathEnv, p*5+1)
-				let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "incremental layer \(p)"}, "", pathEnv, p*5+2)
+				let _ = try oracle.RunGitOkWith(repoDir, []string{"add", "."}, "", pathEnv, p*5+1)
+				let _ = try oracle.RunGitOkWith(repoDir, []string{"commit", "-q", "-m", "incremental layer \(p)"}, "", pathEnv, p*5+2)
 				let allSoFar = try collectAllObjectHexes(repoDir, pathEnv, p*5+3)
-				let _ = try runGitOk(repoDir, []string{"pack-objects", "-q", packPrefix}, strings.Join(allSoFar, "\n")+"\n", pathEnv, p*5+3)
-				let _ = try runGitOk(repoDir, []string{"prune-packed", "-q"}, "", pathEnv, p*5+4)
-				let _ = try runGitOk(repoDir, []string{"multi-pack-index", "write", "--incremental"}, "", pathEnv, p*5+5)
+				let _ = try oracle.RunGitOkWith(repoDir, []string{"pack-objects", "-q", packPrefix}, strings.Join(allSoFar, "\n")+"\n", pathEnv, p*5+3)
+				let _ = try oracle.RunGitOkWith(repoDir, []string{"prune-packed", "-q"}, "", pathEnv, p*5+4)
+				let _ = try oracle.RunGitOkWith(repoDir, []string{"multi-pack-index", "write", "--incremental"}, "", pathEnv, p*5+5)
 			}
 
-			let _ = try runGitOk(repoDir, []string{"multi-pack-index", "verify"}, "", pathEnv, 30)
+			let _ = try oracle.RunGitOkWith(repoDir, []string{"multi-pack-index", "verify"}, "", pathEnv, 30)
 
 			let layout = try root.Discover(repoDir, root.DiscoverOptions{CeilingDirs: []string{cwd}, Trust: root.ConfinedTrust(cwd)})
 			let odb = try pack.FromLayout(layout)
@@ -462,18 +448,18 @@ test IncrementalChainedMIDXMatchesGitAndSyntheticChain {
 		let synthPrefix = filepath.Join([]string{synthPackDir, "pack"})
 
 		try fs.Writes.WriteFile(filepath.Join([]string{synthRepo, "a.txt"}), "synth-layer-0\n")
-		let _ = try runGitOk(synthRepo, []string{"add", "."}, "", pathEnv, 1)
-		let _ = try runGitOk(synthRepo, []string{"commit", "-q", "-m", "s0"}, "", pathEnv, 2)
+		let _ = try oracle.RunGitOkWith(synthRepo, []string{"add", "."}, "", pathEnv, 1)
+		let _ = try oracle.RunGitOkWith(synthRepo, []string{"commit", "-q", "-m", "s0"}, "", pathEnv, 2)
 		let oids0 = try collectAllObjectHexes(synthRepo, pathEnv, 3)
-		let pack0Hash = strings.TrimSpace(try runGitOk(synthRepo, []string{"pack-objects", "-q", synthPrefix}, strings.Join(oids0, "\n")+"\n", pathEnv, 3))
-		let _ = try runGitOk(synthRepo, []string{"prune-packed", "-q"}, "", pathEnv, 4)
+		let pack0Hash = strings.TrimSpace(try oracle.RunGitOkWith(synthRepo, []string{"pack-objects", "-q", synthPrefix}, strings.Join(oids0, "\n")+"\n", pathEnv, 3))
+		let _ = try oracle.RunGitOkWith(synthRepo, []string{"prune-packed", "-q"}, "", pathEnv, 4)
 
 		try fs.Writes.WriteFile(filepath.Join([]string{synthRepo, "b.txt"}), "synth-layer-1\n")
-		let _ = try runGitOk(synthRepo, []string{"add", "."}, "", pathEnv, 5)
-		let _ = try runGitOk(synthRepo, []string{"commit", "-q", "-m", "s1"}, "", pathEnv, 6)
+		let _ = try oracle.RunGitOkWith(synthRepo, []string{"add", "."}, "", pathEnv, 5)
+		let _ = try oracle.RunGitOkWith(synthRepo, []string{"commit", "-q", "-m", "s1"}, "", pathEnv, 6)
 		let oids1 = try collectAllObjectHexes(synthRepo, pathEnv, 7)
-		let pack1Hash = strings.TrimSpace(try runGitOk(synthRepo, []string{"pack-objects", "-q", synthPrefix}, strings.Join(oids1, "\n")+"\n", pathEnv, 7))
-		let _ = try runGitOk(synthRepo, []string{"prune-packed", "-q"}, "", pathEnv, 8)
+		let pack1Hash = strings.TrimSpace(try oracle.RunGitOkWith(synthRepo, []string{"pack-objects", "-q", synthPrefix}, strings.Join(oids1, "\n")+"\n", pathEnv, 7))
+		let _ = try oracle.RunGitOkWith(synthRepo, []string{"prune-packed", "-q"}, "", pathEnv, 8)
 
 		let idx0Name = "pack-" + pack0Hash + ".idx"
 		let idx1Name = "pack-" + pack1Hash + ".idx"
@@ -635,20 +621,20 @@ test LargeOffsetAndStaleManifestDetection {
 		let packPrefix = filepath.Join([]string{packDir, "pack"})
 
 		try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "p1.txt"}), "stale-pack-one\n")
-		let _ = try runGitOk(repoDir, []string{"add", "."}, "", pathEnv, 1)
-		let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "p1"}, "", pathEnv, 2)
+		let _ = try oracle.RunGitOkWith(repoDir, []string{"add", "."}, "", pathEnv, 1)
+		let _ = try oracle.RunGitOkWith(repoDir, []string{"commit", "-q", "-m", "p1"}, "", pathEnv, 2)
 		let h1 = try collectAllObjectHexes(repoDir, pathEnv, 3)
-		let _ = try runGitOk(repoDir, []string{"pack-objects", "-q", packPrefix}, strings.Join(h1, "\n")+"\n", pathEnv, 3)
-		let _ = try runGitOk(repoDir, []string{"prune-packed", "-q"}, "", pathEnv, 4)
+		let _ = try oracle.RunGitOkWith(repoDir, []string{"pack-objects", "-q", packPrefix}, strings.Join(h1, "\n")+"\n", pathEnv, 3)
+		let _ = try oracle.RunGitOkWith(repoDir, []string{"prune-packed", "-q"}, "", pathEnv, 4)
 
 		try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "p2.txt"}), "stale-pack-two\n")
-		let _ = try runGitOk(repoDir, []string{"add", "."}, "", pathEnv, 5)
-		let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "p2"}, "", pathEnv, 6)
+		let _ = try oracle.RunGitOkWith(repoDir, []string{"add", "."}, "", pathEnv, 5)
+		let _ = try oracle.RunGitOkWith(repoDir, []string{"commit", "-q", "-m", "p2"}, "", pathEnv, 6)
 		let h2 = try collectAllObjectHexes(repoDir, pathEnv, 7)
-		let _ = try runGitOk(repoDir, []string{"pack-objects", "-q", packPrefix}, strings.Join(h2, "\n")+"\n", pathEnv, 7)
-		let _ = try runGitOk(repoDir, []string{"prune-packed", "-q"}, "", pathEnv, 8)
+		let _ = try oracle.RunGitOkWith(repoDir, []string{"pack-objects", "-q", packPrefix}, strings.Join(h2, "\n")+"\n", pathEnv, 7)
+		let _ = try oracle.RunGitOkWith(repoDir, []string{"prune-packed", "-q"}, "", pathEnv, 8)
 
-		let _ = try runGitOk(repoDir, []string{"multi-pack-index", "write"}, "", pathEnv, 9)
+		let _ = try oracle.RunGitOkWith(repoDir, []string{"multi-pack-index", "write"}, "", pathEnv, 9)
 
 		let okChain = try OpenDir(oid.Sha1, packDir)
 		let packs = ChainPackNames(okChain)

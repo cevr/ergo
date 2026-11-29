@@ -1,6 +1,7 @@
 import api
 import flag
 import io
+import option
 import prompt
 import rpc
 import slices
@@ -34,33 +35,24 @@ func commandGet() flag.Command[Request] {
 	let a0 = flag.Arg("key", "key (string)")
 	let usage = counterapi.Doc(counterapi.GetOp)
 	flag.Command[Request]{Name: "get", Usage: usage, Set: flag.Set{Name: "get", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
-		let t1 = argText(a0, v)
+		let t1 = a0.Text(v)
 		counterapi.GetRequest{Key: t1}
 	}, Commands: []flag.Command[Request]{}}
-}
-
-func argText(a flag.ArgSpec, v flag.Values) string {
-	match a.Get(v) {
-	case Some[string] as s:
-		s.Value
-	case None:
-		""
-	}
 }
 
 // Parse reads args as a command line of counter.Counter: a command and its
 // flags and arguments. It builds only the command args[0] names; the
 // list of every command is built only for help or an unknown command.
 func Parse(args []string) Request fails flag.Failure {
-	let first = if len(args) > 0 { args[0] } else { "" }
+	let first = if args.Len() > 0 { args[0] } else { "" }
 	match first {
 	case "add":
 		let c = commandAdd()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "counter add"}, slices.Slice(args, 1, len(args)))
+		let v = try flag.Parse(flag.Set{..c.Set, Name: "counter add"}, slices.Slice(args, 1, args.Len()))
 		try c.Build(v)
 	case "get":
 		let c = commandGet()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "counter get"}, slices.Slice(args, 1, len(args)))
+		let v = try flag.Parse(flag.Set{..c.Set, Name: "counter get"}, slices.Slice(args, 1, args.Len()))
 		try c.Build(v)
 	case _:
 		try flag.ParseCommand("counter", "counter.Counter on a command line", Commands(), args)
@@ -101,34 +93,11 @@ law ArgsRoundTrip(r Request) { RoundTrips(r) }
 // without --json (default None: a basic value as its text, else its
 // JSON; --json never calls it); Confirm, the question a call asks before
 // it runs (default None: none; --yes answers it).
-type Policy { Code func(f counterapi.Failure) int, Text func(r counterapi.Reply) Option[string], Confirm func(r Request) Option[string] }
+type Policy { Code func(f counterapi.Failure) int, Text func(r counterapi.Reply) option.Option[string], Confirm func(r Request) option.Option[string] }
 
 // Defaults is the Policy of a binary that decides nothing.
 func Defaults() Policy {
-	Policy{Code: func(f counterapi.Failure) int { 1 }, Text: func(r counterapi.Reply) Option[string] { None }, Confirm: func(r Request) Option[string] { None }}
-}
-
-func answer(asJSON bool, plain string, encoded string) Output {
-	if asJSON {
-		Output{Out: encoded + "\n", Err: "", Code: 0}
-	} else {
-		Output{Out: line(plain), Err: "", Code: 0}
-	}
-}
-
-func line(s string) string {
-	if s == "" {
-		return ""
-	}
-	s + "\n"
-}
-
-func failed(asJSON bool, tagged string, status int) Output {
-	if asJSON {
-		Output{Out: tagged + "\n", Err: "", Code: status}
-	} else {
-		Output{Out: "", Err: rpc.TagOf(tagged) + ": " + tagged + "\n", Code: status}
-	}
+	Policy{Code: func(f counterapi.Failure) int { 1 }, Text: func(r counterapi.Reply) option.Option[string] { option.None }, Confirm: func(r Request) option.Option[string] { option.None }}
 }
 
 // Show is what Run prints of the outcome o under the policy p: the value
@@ -140,26 +109,26 @@ func Show(o counterapi.Outcome, asJSON bool, p Policy) Output {
 	case counterapi.Done as done:
 		if !asJSON {
 			match p.Text(done.Reply) {
-			case Some[string] as s:
-				return Output{Out: line(s.Value), Err: "", Code: 0}
-			case None:
+			case option.Some[string] as s:
+				return Output{Out: api.OutLine(s.Value), Err: "", Code: 0}
+			case option.None:
 			}
 		}
 		match done.Reply {
 		case counterapi.AddReply as reply:
 			let v = reply.Value
-			answer(asJSON, "\(v)", rpc.Encode(v))
+			api.Answer(asJSON, "\(v)", rpc.Encode(v))
 		case counterapi.GetReply as reply:
 			let v = reply.Value
-			answer(asJSON, "\(v)", rpc.Encode(v))
+			api.Answer(asJSON, "\(v)", rpc.Encode(v))
 		}
 	case counterapi.Rejected as rejected:
 		let status = p.Code(rejected.Failure)
 		match rejected.Failure {
 		case counterapi.Negative as failure:
-			failed(asJSON, rpc.Tagged("Negative", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("Negative", rpc.Encode(failure.E)), status)
 		case counterapi.Unknown as failure:
-			failed(asJSON, rpc.Tagged("Unknown", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("Unknown", rpc.Encode(failure.E)), status)
 		}
 	}
 }
@@ -206,35 +175,12 @@ func Read(r Request, out Output) counterapi.Outcome fails rpc.Transport {
 type front = asked{R Request, JSON bool, Yes bool} | ended{O Output}
 
 func frontOf(args []string) front {
-	let mut asJSON = false
-	let mut yes = false
-	let mut globals = true
-	let mut rest = []string{}
-	for a in args {
-		if globals && (a == "--json" || a == "-json") {
-			asJSON = true
-		} else if globals && (a == "--yes" || a == "-yes") {
-			yes = true
-		} else {
-			globals = false
-			rest = rest.Append(a)
-		}
-	}
-	let r = Parse(rest) catch {
-	case flag.Help as h:
-		return ended{O: Output{Out: h.Text, Err: "", Code: 0}}
+	let g = api.GlobalsOf(args)
+	let r = Parse(g.Rest) catch {
 	case err:
-		return ended{O: Output{Out: "", Err: flag.Describe(err) + "\n", Code: 2}}
+		return ended{O: api.Refused(err)}
 	}
-	asked{R: r, JSON: asJSON, Yes: yes}
-}
-
-func needsYes(question string) Output {
-	Output{Out: "", Err: question + " (no terminal to ask on: pass --yes to answer yes)\n", Code: 2}
-}
-
-func declined(question string) Output {
-	Output{Out: "", Err: question + ": not confirmed\n", Code: 1}
+	asked{R: r, JSON: g.JSON, Yes: g.Yes}
 }
 
 func runOver[R](args []string, p Policy, answer func(r Request) counterapi.Outcome needs R) Output needs R {
@@ -244,9 +190,9 @@ func runOver[R](args []string, p Policy, answer func(r Request) counterapi.Outco
 	case asked as a:
 		if !a.Yes {
 			match p.Confirm(a.R) {
-			case Some[string] as q:
-				return needsYes(q.Value)
-			case None:
+			case option.Some[string] as q:
+				return api.NeedsYes(q.Value)
+			case option.None:
 			}
 		}
 		Show(answer(a.R), a.JSON, p)
@@ -273,19 +219,19 @@ func RunOnTerminal(args []string, p Policy) Output needs counter.Counter | term.
 	case asked as a:
 		if !a.Yes {
 			match p.Confirm(a.R) {
-			case Some[string] as q:
+			case option.Some[string] as q:
 				let yes = prompt.Confirm(q.Value, false) catch {
 				case prompt.NotInteractive:
-					return needsYes(q.Value)
+					return api.NeedsYes(q.Value)
 				case prompt.Cancelled:
-					return declined(q.Value)
+					return api.Declined(q.Value)
 				case io.ReadFailed:
 					return Output{Out: "", Err: q.Value + ": the answer could not be read\n", Code: 2}
 				}
 				if !yes {
-					return declined(q.Value)
+					return api.Declined(q.Value)
 				}
-			case None:
+			case option.None:
 			}
 		}
 		Show(counterapi.Call(a.R), a.JSON, p)
@@ -304,11 +250,7 @@ type Wire {} implements api.Transport[Request, counterapi.Outcome, rpc.Transport
 // status policy, and reads back the reply. Delivery can fail separately
 // from answer's outcome.
 func Carry(w Wire, c Request, answer own func(c Request) counterapi.Outcome) counterapi.Outcome fails rpc.Transport {
-	let mut args = []string{"--json"}
-	for a in Print(c) {
-		args = args.Append(a)
-	}
-	try Read(c, runOver(args, Defaults(), answer))
+	try Read(c, runOver(slices.Concat([]string{"--json"}, Print(c)), Defaults(), answer))
 }
 
 // Agrees: the command line carries every call and every outcome the
@@ -335,12 +277,12 @@ law CodeIsThePolicy(r Request, g counterapi.Given, k int) {
 // with --json every outcome prints as the wire's JSON, whatever Text says.
 law TextIsThePolicy(r Request, g counterapi.Given, t string) {
 	let d = Defaults()
-	let p = Policy{..d, Text: func(reply counterapi.Reply) Option[string] { Some[string]{Value: t} }}
+	let p = Policy{..d, Text: func(reply counterapi.Reply) option.Option[string] { option.Some[string]{Value: t} }}
 	let o = counterapi.OutcomeOf(r, g)
 	let same = Show(o, true, p) == Show(o, true, d)
 	match o {
 	case counterapi.Done:
-		same && Show(o, false, p).Out == line(t)
+		same && Show(o, false, p).Out == api.OutLine(t)
 	case counterapi.Rejected:
 		same && Show(o, false, p) == Show(o, false, d)
 	}

@@ -1,3 +1,4 @@
+import math
 // The Tool machine: pointer events become shapes, moves and selections.
 // Idle waits for a press; Drawing follows the pointer until it is let go
 // and then adds the shape; Dragging moves the selected shapes with the
@@ -123,7 +124,7 @@ func idle(c Canvas, sig Signal) machines.Decision[State, Output] {
 		}
 		machines.Stay[State]{Next: Idle{C: Canvas{..c, Layer: l.N}}}
 	case Pan as p:
-		let at = Point{X: Clamp(c.View.Pan.X+p.By.X, -Limit, Limit), Y: Clamp(c.View.Pan.Y+p.By.Y, -Limit, Limit)}
+		let at = Point{X: math.Clamp(c.View.Pan.X+p.By.X, -Limit, Limit), Y: math.Clamp(c.View.Pan.Y+p.By.Y, -Limit, Limit)}
 		machines.Stay[State]{Next: Idle{C: Canvas{..c, View: View{..c.View, Pan: at}}}}
 	case Zoom as z:
 		if z.Percent < 25 || z.Percent > 400 {

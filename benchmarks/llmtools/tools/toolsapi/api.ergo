@@ -1,5 +1,6 @@
 import json
 import rpc
+import scope
 import sync
 import llmtools/tools
 
@@ -51,21 +52,14 @@ func Doc(op Op) string {
 	}
 }
 
-func valueOf(text string) json.Value {
-	json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, text) catch {
-	case _:
-		json.Null
-	}
-}
-
 // Schema is the JSON schema of op's arguments: an object whose keys are
 // its parameters' JSON keys, or the fields of its one record parameter.
 func Schema(op Op) json.Value {
 	match op {
 	case FindOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"},\"limit\":{\"type\":\"integer\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"text\",\"limit\",\"tags\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"},\"limit\":{\"type\":\"integer\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"text\",\"limit\",\"tags\"]}")
 	case CountOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"word\":{\"type\":\"string\"}},\"required\":[\"word\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"word\":{\"type\":\"string\"}},\"required\":[\"word\"]}")
 	}
 }
 
@@ -96,7 +90,7 @@ func NewClient(inner tools.Search) Client {
 
 // ClientInForce is the tools.Search that invokes the provider currently in force.
 func ClientInForce() Client needs tools.Search {
-	let held = InForce[tools.Search]()
+	let held = scope.InForce[tools.Search]()
 	Client{
 		opFind:  func(q tools.Query) []tools.Hit { with held { tools.Search.Find(q) } },
 		opCount: func(word string) int { with held { tools.Search.Count(word) } },

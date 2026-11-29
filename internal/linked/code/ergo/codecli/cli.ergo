@@ -46,7 +46,7 @@ func commandSymbol() flag.Command[Request] {
 	let a0 = flag.Arg("a", "a (string)")
 	let usage = codeapi.Doc(codeapi.SymbolOp)
 	flag.Command[Request]{Name: "symbol", Usage: usage, Set: flag.Set{Name: "symbol", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
-		let t1 = argText(a0, v)
+		let t1 = a0.Text(v)
 		codeapi.SymbolRequest{A: t1}
 	}, Commands: []flag.Command[Request]{}}
 }
@@ -96,18 +96,9 @@ func commandMachineOf() flag.Command[Request] {
 	let a0 = flag.Arg("a", "a (string)")
 	let usage = codeapi.Doc(codeapi.MachineOfOp)
 	flag.Command[Request]{Name: "machine-of", Usage: usage, Set: flag.Set{Name: "machine-of", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
-		let t1 = argText(a0, v)
+		let t1 = a0.Text(v)
 		codeapi.MachineOfRequest{A: t1}
 	}, Commands: []flag.Command[Request]{}}
-}
-
-func argText(a flag.ArgSpec, v flag.Values) string {
-	match a.Get(v) {
-	case option.Some[string] as s:
-		s.Value
-	case option.None:
-		""
-	}
 }
 
 // Parse reads args as a command line of code.Reader: a command and its
@@ -292,29 +283,6 @@ func Defaults() Policy {
 	Policy{Code: func(f codeapi.Failure) int { 1 }, Text: func(r codeapi.Reply) option.Option[string] { option.None }, Confirm: func(r Request) option.Option[string] { option.None }}
 }
 
-func answer(asJSON bool, plain string, encoded string) Output {
-	if asJSON {
-		Output{Out: encoded + "\n", Err: "", Code: 0}
-	} else {
-		Output{Out: line(plain), Err: "", Code: 0}
-	}
-}
-
-func line(s string) string {
-	if s == "" {
-		return ""
-	}
-	s + "\n"
-}
-
-func failed(asJSON bool, tagged string, status int) Output {
-	if asJSON {
-		Output{Out: tagged + "\n", Err: "", Code: status}
-	} else {
-		Output{Out: "", Err: rpc.TagOf(tagged) + ": " + tagged + "\n", Code: status}
-	}
-}
-
 // Show is what Run prints of the outcome o under the policy p: the value
 // (p's Text when it has one and there is no --json; else its text when it
 // is a basic value, else its JSON; its JSON with --json), or a typed
@@ -325,7 +293,7 @@ func Show(o codeapi.Outcome, asJSON bool, p Policy) Output {
 		if !asJSON {
 			match p.Text(done.Reply) {
 			case option.Some[string] as s:
-				return Output{Out: line(s.Value), Err: "", Code: 0}
+				return Output{Out: api.OutLine(s.Value), Err: "", Code: 0}
 			case option.None:
 			}
 		}
@@ -333,49 +301,49 @@ func Show(o codeapi.Outcome, asJSON bool, p Policy) Output {
 		case codeapi.DescribeReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case codeapi.SymbolsReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case codeapi.SymbolReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case codeapi.ReferencesReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case codeapi.CallsReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case codeapi.ApiReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case codeapi.ReachReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case codeapi.MachineOfReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		}
 	case codeapi.Rejected as rejected:
 		let status = p.Code(rejected.Failure)
 		match rejected.Failure {
 		case codeapi.NoSymbol as failure:
-			failed(asJSON, rpc.Tagged("NoSymbol", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("NoSymbol", rpc.Encode(failure.E)), status)
 		case codeapi.Ambiguous as failure:
-			failed(asJSON, rpc.Tagged("Ambiguous", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("Ambiguous", rpc.Encode(failure.E)), status)
 		case codeapi.NotCallable as failure:
-			failed(asJSON, rpc.Tagged("NotCallable", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("NotCallable", rpc.Encode(failure.E)), status)
 		case codeapi.NoPackage as failure:
-			failed(asJSON, rpc.Tagged("NoPackage", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("NoPackage", rpc.Encode(failure.E)), status)
 		case codeapi.NotMachine as failure:
-			failed(asJSON, rpc.Tagged("NotMachine", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("NotMachine", rpc.Encode(failure.E)), status)
 		}
 	}
 }
@@ -497,35 +465,12 @@ func Read(r Request, out Output) codeapi.Outcome fails rpc.Transport {
 type front = asked{R Request, JSON bool, Yes bool} | ended{O Output}
 
 func frontOf(args []string) front {
-	let mut asJSON = false
-	let mut yes = false
-	let mut globals = true
-	let mut rest = []string{}
-	for a in args {
-		if globals && (a == "--json" || a == "-json") {
-			asJSON = true
-		} else if globals && (a == "--yes" || a == "-yes") {
-			yes = true
-		} else {
-			globals = false
-			rest = rest.Append(a)
-		}
-	}
-	let r = Parse(rest) catch {
-	case flag.Help as h:
-		return ended{O: Output{Out: h.Text, Err: "", Code: 0}}
+	let g = api.GlobalsOf(args)
+	let r = Parse(g.Rest) catch {
 	case err:
-		return ended{O: Output{Out: "", Err: flag.Describe(err) + "\n", Code: 2}}
+		return ended{O: api.Refused(err)}
 	}
-	asked{R: r, JSON: asJSON, Yes: yes}
-}
-
-func needsYes(question string) Output {
-	Output{Out: "", Err: question + " (no terminal to ask on: pass --yes to answer yes)\n", Code: 2}
-}
-
-func declined(question string) Output {
-	Output{Out: "", Err: question + ": not confirmed\n", Code: 1}
+	asked{R: r, JSON: g.JSON, Yes: g.Yes}
 }
 
 func runOver[R](args []string, p Policy, answer func(r Request) codeapi.Outcome needs R) Output needs R {
@@ -536,7 +481,7 @@ func runOver[R](args []string, p Policy, answer func(r Request) codeapi.Outcome 
 		if !a.Yes {
 			match p.Confirm(a.R) {
 			case option.Some[string] as q:
-				return needsYes(q.Value)
+				return api.NeedsYes(q.Value)
 			case option.None:
 			}
 		}
@@ -567,14 +512,14 @@ func RunOnTerminal(args []string, p Policy) Output needs code.Reader | term.Term
 			case option.Some[string] as q:
 				let yes = prompt.Confirm(q.Value, false) catch {
 				case prompt.NotInteractive:
-					return needsYes(q.Value)
+					return api.NeedsYes(q.Value)
 				case prompt.Cancelled:
-					return declined(q.Value)
+					return api.Declined(q.Value)
 				case io.ReadFailed:
 					return Output{Out: "", Err: q.Value + ": the answer could not be read\n", Code: 2}
 				}
 				if !yes {
-					return declined(q.Value)
+					return api.Declined(q.Value)
 				}
 			case option.None:
 			}
@@ -595,11 +540,7 @@ type Wire {} implements api.Transport[Request, codeapi.Outcome, rpc.Transport]
 // status policy, and reads back the reply. Delivery can fail separately
 // from answer's outcome.
 func Carry(w Wire, c Request, answer own func(c Request) codeapi.Outcome) codeapi.Outcome fails rpc.Transport {
-	let mut args = []string{"--json"}
-	for a in Print(c) {
-		args = args.Append(a)
-	}
-	try Read(c, runOver(args, Defaults(), answer))
+	try Read(c, runOver(slices.Concat([]string{"--json"}, Print(c)), Defaults(), answer))
 }
 
 // Agrees: the command line carries every call and every outcome the
@@ -631,7 +572,7 @@ law TextIsThePolicy(r Request, g codeapi.Given, t string) {
 	let same = Show(o, true, p) == Show(o, true, d)
 	match o {
 	case codeapi.Done:
-		same && Show(o, false, p).Out == line(t)
+		same && Show(o, false, p).Out == api.OutLine(t)
 	case codeapi.Rejected:
 		same && Show(o, false, p) == Show(o, false, d)
 	}

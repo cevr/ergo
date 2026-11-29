@@ -1,7 +1,7 @@
 import strconv
 import strings
 import taskscli/tasks
-import cells text
+import text
 import utf8
 
 // Line is the text line of t: its number, priority, state and title in
@@ -80,4 +80,4 @@ func oneJSONString(q string) bool {
 
 // pad is s with spaces after it to width terminal cells, and one space at
 // least: a wide title or state keeps the columns aligned (std text.Cells).
-func pad(s string, width int) string { cells.Pad(s, width-1) + " " }
+func pad(s string, width int) string { text.Pad(s, width-1) + " " }

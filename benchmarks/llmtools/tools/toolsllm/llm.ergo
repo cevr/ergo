@@ -1,6 +1,7 @@
 import json
 import jsonschema
 import llm
+import option
 import rpc
 import llmtools/tools
 import llmtools/tools/toolsapi
@@ -50,37 +51,16 @@ func Parse(c llm.Call) Request fails llm.UnknownTool | llm.BadArguments {
 	}
 }
 
-func valueOf(text string) json.Value {
-	json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, text) catch {
-	case _:
-		json.Null
-	}
-}
-
-func untagged(v json.Value) string {
-	let bare = match v {
-	case json.Object as o:
-		let mut members = []json.Member{}
-		for m in o.Members {
-			if m.Key != "_tag" {
-				members = members.Append(m)
-			}
-		}
-		json.Object{Members: members}
-	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
-		v
-	}
-	json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, bare)
-}
+func untagged(v json.Value) string { json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, json.Omit(v, "_tag")) }
 
 // CallOf is the call id that asks for r, as a model writes it by the
 // specs: Parse reads it as r again.
 func CallOf(id string, r Request) llm.Call {
 	match r {
 	case toolsapi.FindRequest as x:
-		llm.Call{Id: id, Name: "find", Arguments: untagged(valueOf(rpc.Encode(x.Q)))}
+		llm.Call{Id: id, Name: "find", Arguments: untagged(json.Literal(rpc.Encode(x.Q)))}
 	case toolsapi.CountRequest as x:
-		llm.Call{Id: id, Name: "count", Arguments: untagged(valueOf(rpc.Encode(x)))}
+		llm.Call{Id: id, Name: "count", Arguments: untagged(json.Literal(rpc.Encode(x)))}
 	}
 }
 
@@ -118,13 +98,13 @@ func Answer(c llm.Call) llm.Message needs tools.Search {
 	Result(c, toolsapi.Call(r))
 }
 
-func specOf(name string) Option[llm.ToolSpec] {
+func specOf(name string) option.Option[llm.ToolSpec] {
 	for s in specs {
 		if s.Name == name {
-			return Some[llm.ToolSpec]{Value: s}
+			return option.Some[llm.ToolSpec]{Value: s}
 		}
 	}
-	None
+	option.None
 }
 
 // RoundTrips reports whether Parse reads the call CallOf writes of r
@@ -142,9 +122,9 @@ func RoundTrips(r Request) bool {
 func FitsSpec(r Request) bool {
 	let c = CallOf("call-1", r)
 	match specOf(c.Name) {
-	case Some[llm.ToolSpec] as s:
-		jsonschema.Conforms(jsonschema.SchemaOf(s.Value.Input), valueOf(c.Arguments))
-	case None:
+	case option.Some[llm.ToolSpec] as s:
+		jsonschema.Conforms(jsonschema.SchemaOf(s.Value.Input), json.Literal(c.Arguments))
+	case option.None:
 		false
 	}
 }
@@ -154,9 +134,9 @@ func FitsSpec(r Request) bool {
 func NamesOperation(r Request) bool {
 	let op = toolsapi.OpOf(r)
 	match specOf(toolsapi.Name(op)) {
-	case Some[llm.ToolSpec] as s:
-		s.Value.Description == toolsapi.Doc(op) && jsonschema.Value(jsonschema.SchemaOf(s.Value.Input)) == toolsapi.Schema(op) && len(specs) == 2
-	case None:
+	case option.Some[llm.ToolSpec] as s:
+		s.Value.Description == toolsapi.Doc(op) && jsonschema.Value(jsonschema.SchemaOf(s.Value.Input)) == toolsapi.Schema(op) && specs.Len() == 2
+	case option.None:
 		false
 	}
 }
@@ -164,7 +144,7 @@ func NamesOperation(r Request) bool {
 // UnknownIsTyped reports whether a call of name, when no tool has it,
 // fails UnknownTool with that name.
 func UnknownIsTyped(name string) bool {
-	if specOf(name) != None {
+	if specOf(name) != option.None {
 		return true
 	}
 	let _ = Parse(llm.Call{Id: "call-1", Name: name, Arguments: "{}"}) catch {

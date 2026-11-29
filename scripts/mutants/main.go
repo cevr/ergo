@@ -83,6 +83,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	flags.StringVar(&cfg.Work, "work", "", "scratch `DIR`: the copies, the binaries and the kept coverage (default: a private directory, removed at the end)")
 	flags.StringVar(&selectRE, "run", "", "judge only the mutants whose name matches `REGEXP`")
 	flags.BoolVar(&cfg.All, "all", false, "run every covering test of each mutant, to name every killer")
+	flags.BoolVar(&cfg.KillSets, "killsets", false, "with -schemata: run every named test of the folded rows on each row whose site it reaches, not only until the first kill, and write each test's set of killed rows beside the ledger (testdata/killsets.json), with the tests whose sets are equal or a strict subset of another's")
 	flags.BoolVar(&cfg.Schemata, "schemata", true, "fold the Go rows whose edit keeps every type and signature into one tree whose suites build once, each row run in its own process behind ERGO_MUTANT; a row it cannot fold or judge beyond doubt is judged on its own copy (false: every row on its own copy)")
 	flags.BoolVar(&write, "write", false, "record the killers found (and the gaps of mutants judged for the first time) in the ledgers")
 	flags.IntVar(&cfg.Workers, "workers", 2, "mutants judged at once, each in its own copy")
@@ -119,6 +120,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 0
 		}
 		return 2
+	}
+	if cfg.KillSets {
+		if !cfg.Schemata || cfg.All {
+			fmt.Fprintln(stderr, "mutants: -killsets runs on the schemata tree: it needs -schemata and not -all")
+			return 2
+		}
+		// A row's set needs its runs: a killed verdict taken from the
+		// store (reuse.go) has none.
+		fresh = true
 	}
 	if checkEditedKillers {
 		var err error
