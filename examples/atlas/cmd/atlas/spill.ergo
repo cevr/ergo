@@ -117,19 +117,50 @@ func runSpillDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Forei
 	case drill.DrillFailed as f:
 		return failExit(1, "atlas spill-drill: \(f.Stage): \(f.Reason)")
 	}
-	with context { fs.Files: host, fs.Writes: host } {
-		direct.RemoveRunSpills(spec) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
-			return failExit(1, "atlas spill-drill: the run's spills were not removed")
+	let dir = direct.SpillDirOf(spec)
+	direct.StartRunRemoval(e.Store, spec, now) catch {
+	case memory.StoreFailed as f:
+		return failExit(1, "atlas spill-drill: \(f.Reason)")
+	case memory.InvalidInput as f:
+		return failExit(1, "atlas spill-drill: \(f.Reason)")
+	}
+	out.Println("the run ended for removal; this process stops before removing its spills; the spill directory is there: \(spillDirThere(host, dir))")
+	drill.ShowRunRemovals(exec.NewHost(), exe, e.Parsed.StorePath, "boot 1", out.Println) catch {
+	case drill.DrillFailed as f:
+		return failExit(1, "atlas spill-drill: \(f.Stage): \(f.Reason)")
+	}
+	drill.ShowRunRemovals(exec.NewHost(), exe, e.Parsed.StorePath, "boot 2", out.Println) catch {
+	case drill.DrillFailed as f:
+		return failExit(1, "atlas spill-drill: \(f.Stage): \(f.Reason)")
+	}
+	let evs = e.Store.Events(0) catch {
+	case memory.StoreFailed as f:
+		return failExit(1, "atlas spill-drill: \(f.Reason)")
+	}
+	let mut removed = 0
+	for _, ev in evs {
+		match ev.Event {
+		case memory.EvRunPhase as p:
+			match p.Phase {
+			case memory.RunRemoved:
+				removed = removed + 1
+			case memory.RunRetained, memory.RunRemoving:
+			}
+		case _:
 		}
-		let _ = fs.Files.Stat(direct.SpillDirOf(spec)) catch {
+	}
+	out.Println("after both boots: the spill directory is there: \(spillDirThere(host, dir)); removals recorded: \(removed)")
+}
+
+func spillDirThere(host fs.Host, dir string) bool {
+	with context { fs.Files: host } {
+		let _ = fs.Files.Stat(dir) catch {
 		case fs.NotFound:
-			out.Println("removed with the run: the spill directory is gone")
-			return
+			return false
 		case fs.Denied, fs.Failed:
-			return failExit(1, "atlas spill-drill: cannot stat the spill directory")
+			return true
 		}
-		out.Println("removed with the run: the spill directory is still there")
+		true
 	}
 }
 
@@ -137,7 +168,7 @@ func spillDrillCommand() Command {
 	Command{
 		Name:  "spill-drill",
 		Usage: "atlas --store PATH spill-drill",
-		Help:  "runs a direct loop on a fake provider whose worker reads a file larger than the adapter's result cap, shows the delivered head and tail, the spill file holding the whole result on disk, the context meter's account of both sizes from a second process, and the spill removed with the run.",
+		Help:  "runs a direct loop on a fake provider whose worker reads a file larger than the adapter's result cap, shows the delivered head and tail, the spill file holding the whole result on disk, the context meter's account of both sizes from a second process, then ends the run for removal and stops before removing: a second process, as a boot, removes the spills and records it, and a third finds nothing left to do.",
 		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 			try runSpillDrill(e)
 		},

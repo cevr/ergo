@@ -113,45 +113,45 @@ type Stepped { T Typed, A option.Option[Art] }
 // each Art (when keep is true) to its Last wave holds what is still read,
 // not the run.
 func Step(u Unit, arts Map[string, option.Option[Art]], have0 []types.Iface, threads int, keep bool) Stepped {
-	let c = task.CheckOne(task.Package{Path: u.Path, Files: u.Files}, frozenOf(bind.Imports(u.Files), arts), threads)
-	let mut bound = store.Of(c.Store)
-	store.SetPath(&bound, u.Tab.PkgPath)
-	let ifs = ifacesOf(store.ImportPaths(bound), arts, have0)
-	if !keep {
-		let mut s = bound
-		let k = expr.Load(&s, u.Files, c.Uses, c.Parents, u.Tab.Ext, u.Tab.Foreign, ifs, u.Tab.PkgName == "")
-		let deps = depsOf(typingPaths(u.Path, store.ImportPaths(s)), arts)
-		let tk = expr.WithDeps(k, deps)
-		let t = expr.Check(&s, tk)
-		return Stepped{T: Typed{S: s, K: tk, T: t}, A: option.None}
-	}
-	let mut at = bound
-	store.SetPath(&at, u.Path)
-	let mut s = bound
-	let k = expr.Load(&s, u.Files, c.Uses, c.Parents, u.Tab.Ext, u.Tab.Foreign, ifs, u.Tab.PkgName == "")
-	let iface = types.Interface(at, k.Parsed, k.Kinds, k.Ext, u.Tab.Foreign, ifs)
-	let dep = expr.Dep{Path: c.Path, S: s, K: expr.Exported(k)}
-	let deps = depsOf(typingPaths(u.Path, store.ImportPaths(s)), arts)
-	let mut ts = s
-	let tk = expr.WithDeps(k, deps)
+	let l = loadOne(u, arts, have0, threads)
+	let deps = depsOf(typingPaths(u.Path, store.ImportPaths(l.s)), arts)
+	let a = if keep { option.Some[Art]{Value: artOf(u, l)} } else { option.None }
+	let mut ts = l.s
+	let tk = expr.WithDeps(l.k, deps)
 	let t = expr.Check(&ts, tk)
-	Stepped{T: Typed{S: ts, K: tk, T: t}, A: option.Some[Art]{Value: Art{Frozen: c.Store, Iface: iface, Dep: dep}}}
+	Stepped{T: Typed{S: ts, K: tk, T: t}, A: a}
 }
 
-// Prepare is u's Art as Step with keep makes it, binding against arts and
-// reading have0 for its imports' interfaces, without typing u: what an
-// importer reads of a package outside the run (OutsideArts).
-func Prepare(u Unit, arts Map[string, option.Option[Art]], have0 []types.Iface, threads int) Art {
+// loaded is a unit bound (c, bound: its store with its tables' path) and
+// loaded (s, k) against ifs, its imports' interfaces.
+type loaded { c task.Checked, bound store.Store, s store.Store, k expr.Pkg, ifs []types.Iface }
+
+// loadOne binds u against the frozen stores of arts and loads it, reading
+// have0 and arts for its imports' interfaces.
+func loadOne(u Unit, arts Map[string, option.Option[Art]], have0 []types.Iface, threads int) loaded {
 	let c = task.CheckOne(task.Package{Path: u.Path, Files: u.Files}, frozenOf(bind.Imports(u.Files), arts), threads)
 	let mut bound = store.Of(c.Store)
 	store.SetPath(&bound, u.Tab.PkgPath)
 	let ifs = ifacesOf(store.ImportPaths(bound), arts, have0)
-	let mut at = bound
-	store.SetPath(&at, u.Path)
 	let mut s = bound
 	let k = expr.Load(&s, u.Files, c.Uses, c.Parents, u.Tab.Ext, u.Tab.Foreign, ifs, u.Tab.PkgName == "")
-	let iface = types.Interface(at, k.Parsed, k.Kinds, k.Ext, u.Tab.Foreign, ifs)
-	Art{Frozen: c.Store, Iface: iface, Dep: expr.Dep{Path: c.Path, S: s, K: expr.Exported(k)}}
+	loaded{c: c, bound: bound, s: s, k: k, ifs: ifs}
+}
+
+// artOf is what an importer reads of u, loaded as l: its frozen store, its
+// interface (its types named by its import path) and its exported members.
+func artOf(u Unit, l loaded) Art {
+	let mut at = l.bound
+	store.SetPath(&at, u.Path)
+	let iface = types.Interface(at, l.k.Parsed, l.k.Kinds, l.k.Ext, u.Tab.Foreign, l.ifs)
+	Art{Frozen: l.c.Store, Iface: iface, Dep: expr.Dep{Path: l.c.Path, S: l.s, K: expr.Exported(l.k)}}
+}
+
+// prepare is u's Art as Step with keep makes it, binding against arts and
+// reading have0 for its imports' interfaces, without typing u: what an
+// importer reads of a package outside the run (OutsideArts).
+func prepare(u Unit, arts Map[string, option.Option[Art]], have0 []types.Iface, threads int) Art {
+	artOf(u, loadOne(u, arts, have0, threads))
 }
 
 func typingPaths(path string, imports []string) []string {

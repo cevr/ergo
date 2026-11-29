@@ -135,8 +135,8 @@ func hasNoStringOption(opt option.Option[string]) bool {
 	}
 }
 
-// BuildAnthropicRequest encodes r into the Anthropic Messages API JSON payload for wireMode.
-func BuildAnthropicRequest(policy EndpointPolicy, model adapter.ModelID, r llm.Request, wireMode WireMode) string fails llm.UnsupportedSchema | llm.InvalidRequest {
+// BuildAnthropicRequest encodes r into the Anthropic Messages API JSON payload for wireMode, its cache breakpoints placed by cache.
+func BuildAnthropicRequest(policy EndpointPolicy, cache CachePolicy, model adapter.ModelID, r llm.Request, wireMode WireMode) string fails llm.UnsupportedSchema | llm.InvalidRequest {
 	match policy.Driver {
 	case adapter.AnthropicDirect:
 	case _:
@@ -147,7 +147,7 @@ func BuildAnthropicRequest(policy EndpointPolicy, model adapter.ModelID, r llm.R
 		return llm.InvalidRequest{Reason: "model id cannot be empty"}
 	}
 	let maxTok = if r.MaxTokens > 0 { r.MaxTokens } else { 8192 }
-	let parts = PlaceBreakpoints(AnthropicCachePolicy(), anthropicToolSpecsJSON(CanonicalTools(r.Tools)), r.System, anthropicMessagesJSON(r.Messages))
+	let parts = PlaceBreakpoints(cache, anthropicToolSpecsJSON(CanonicalTools(r.Tools)), r.System, anthropicMessagesJSON(r.Messages))
 	let mut members = []json.Member{
 		json.Member{Key: "model", Value: JSONString(modelText)},
 		json.Member{Key: "max_tokens", Value: json.IntNumber(int64(maxTok))},
@@ -858,7 +858,7 @@ test AnthropicFramingToolResultsAndCacheUsage {
 	let keyHdrs = AnthropicHTTPHeaders(pol, AnthropicKeyAuth{Key: config.NewRedacted("sk-ant-api-secret")}, WireBuffered)
 	assert hasNoStringOption(HeaderFolded(keyHdrs, "anthropic-beta"))
 
-	let reqBody = try BuildAnthropicRequest(pol, adapter.ModelID("claude-sonnet-4-5"), llm.Request{
+	let reqBody = try BuildAnthropicRequest(pol, AnthropicCachePolicy(), adapter.ModelID("claude-sonnet-4-5"), llm.Request{
 		System:   "system guide",
 		Messages: []llm.Message{
 			llm.User{Text: "check"},

@@ -2,6 +2,17 @@
   "about": "Mutants of compiler/gen: dense unsigned SoA tables, marker parsing/digests, naming/comment stripping, schema encoding, contract analysis, and api/rpc/cli/mcp/llm/driver generation.",
   "mutants": [
     {
+      "name": "obs-api-gen-cli-words-as-json",
+      "origin": "wf10 OBS-API",
+      "file": "compiler/gen/cli.ergo",
+      "from": "\tlet words = pEn > pSt && cliIsWords(tp, ft.TypeID[pEn-1])\n",
+      "to": "\tlet words = false\n",
+      "rule": "The Ergo generator reads a last []string parameter as the remaining positional words, as the Go generator does (the edge-case Svc's Query of the gen agreement).",
+      "killers": [
+        "internal/selfhostcheck:TestCompilerGenFast"
+      ]
+    },
+    {
       "name": "selfhost-gen-tables-dense-id-offset",
       "origin": "wf10 SELFHOST-PROJECTIONS",
       "file": "compiler/gen/tables.ergo",

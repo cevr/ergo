@@ -344,7 +344,8 @@ law ScanPruneAndSkipControlSubtrees() {
 // reflink clone) gives, at a page limit of 1 to 8 as at 1024, the
 // allocated bytes, files and folders a walk sums from ReadEntry, the
 // exclusive bytes the walk's allocated bytes less each file's shared
-// bytes, Measured, and no stop; a tree holding a stop name stops at it.
+// bytes, Measured, and no stop; a tree holding a stop name stops at it,
+// and a StopFiles name stops it as a file but not as a folder.
 law TallyAgreesWithWalk(paths []string, limit int) {
 	let l = (if limit < 0 { -(limit % 8) } else { limit % 8 }) + 1
 	let m = grown(paths)
@@ -354,6 +355,14 @@ law TallyAgreesWithWalk(paths []string, limit int) {
 	}
 	m.Reflink("clone-src", "clone-dst") catch {
 	case fs.NotFound, fs.Denied, fs.Failed, fs.CrossDevice:
+		return false
+	}
+	m.MkdirAll("lib/credentials") catch {
+	case fs.Denied, fs.Failed:
+		return false
+	}
+	m.WriteFile("lib/credentials/index.js", "code") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
 		return false
 	}
 	with context { fs.Files: m, fs.Pages: m, fs.Owns: m } {
@@ -400,9 +409,18 @@ law TallyAgreesWithWalk(paths []string, limit int) {
 		case fs.NotFound, fs.Denied, fs.Failed:
 			return false
 		}
+		let folder = fs.TallyTree(".", fs.TallyOptions{..o, StopFiles: []string{"credentials"}}) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		let file = fs.TallyTree(".", fs.TallyOptions{..o, StopFiles: []string{"clone-dst"}}) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
 		let same = fs.Tallied{..small, PeakPending: 0} == fs.Tallied{..large, PeakPending: 0}
 			same && small.Allocated == alloc && small.Files == files && small.Dirs == dirs && small.Exclusive == alloc-shared && shared > 0 &&
-			small.Measured && small.Unreadable == 0 && small.Stopped == option.None && stopped.Stopped != option.None
+			small.Measured && small.Unreadable == 0 && small.Stopped == option.None && stopped.Stopped != option.None &&
+			fs.Tallied{..folder, PeakPending: 0} == fs.Tallied{..small, PeakPending: 0} && file.Stopped != option.None
 	}
 }
 

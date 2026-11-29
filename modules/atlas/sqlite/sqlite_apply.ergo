@@ -507,6 +507,13 @@ func applyRuntimeEventSQL(ev memory.Event, seq int) fails memory.StoreFailed nee
 		let idx = try queryMeterIndexTx(session)
 		let next = memory.NextMeterIndex(idx, e.Entry, e.Hashes)
 		let _ = try execTx("INSERT OR REPLACE INTO meter_sessions (session, index_json) VALUES (?, ?)", []sql.Value{sql.Text{S: session}, sql.Text{S: encodeWire(next)}})
+	case memory.EvRunEnded as e:
+		let _ = try execTx("INSERT OR REPLACE INTO run_lives (session, life_json) VALUES (?, ?)", []sql.Value{sql.Text{S: e.Life.Session}, sql.Text{S: encodeWire(e.Life)}})
+	case memory.EvRunPhase as e:
+		let s = try loadOneRunTx(memory.InitialState(), e.Session)
+		for _, l in memory.RunLivesOf(s) {
+			let _ = try execTx("INSERT OR REPLACE INTO run_lives (session, life_json) VALUES (?, ?)", []sql.Value{sql.Text{S: l.Session}, sql.Text{S: encodeWire(memory.RunLife{..l, Phase: e.Phase})}})
+		}
 	case memory.EvRefusalRecorded as e:
 		let key = memory.RefusalEntryKey(e.Entry)
 		let _ = try execTx(

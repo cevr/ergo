@@ -75,6 +75,9 @@ var Packages = []Package{
 	// S2d: the columns, the tokens, the failure and the canonical dumps the
 	// decoder property compares.
 	{Name: "compiler", Source: "compiler", Exports: "api", IR: true},
+	// ergo record, query, replay, bench and ps (OBS-API): the obs command
+	// line over this host (compiler/obs/host), while the Go ergo lives.
+	{Name: "obs", Source: "compiler", Exports: "obs/host"},
 }
 
 // Module is the Go module path of the repository.

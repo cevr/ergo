@@ -361,6 +361,11 @@ func (l *lowerer) textFunc(t check.Type, site syntax.Node) {
 		head = "(" + v + " " + tc.goType(u) + ")"
 		switch td.kind {
 		case kindRecord:
+			var text []irHeadText
+			for _, f := range textFields(u, site) {
+				text = append(text, irHeadText{Label: f.Name, Field: td.fieldName[f.Name]})
+			}
+			l.headText(tc.goType(u), text)
 			body = func() string {
 				var parts []string
 				for i, f := range textFields(u, site) {

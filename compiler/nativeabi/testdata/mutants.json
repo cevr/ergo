@@ -207,6 +207,36 @@
       "killers": ["compiler/nativeabi:law:RuntimeSymbolsMatchContract"]
     },
     {
+      "name": "nativeabi-steps-pair-jns",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/sched.ergo",
+      "decl": "StepsPairAMD64",
+      "from": "\t\t[]uint8{uint8(1), uint8(15), uint8(136)},\n",
+      "to": "\t\t[]uint8{uint8(1), uint8(15), uint8(137)},\n",
+      "rule": "The counted check branches to the slow path on the sign (js, 0F 88): the reduction that takes steps_remaining below zero traps.",
+      "killers": ["compiler/nativeabi:law:CountedChecksEncode"]
+    },
+    {
+      "name": "nativeabi-stack-check-reads-steps",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/sched.ergo",
+      "decl": "StackCheckAMD64",
+      "from": "\t\tle32(tpoff + SchedTLSStackLimitOff),\n",
+      "to": "\t\tle32(tpoff),\n",
+      "rule": "The prologue's stack check compares rsp with ErgoSchedTLS.stack_limit (offset 8), not with steps_remaining.",
+      "killers": ["compiler/nativeabi:law:CountedChecksEncode"]
+    },
+    {
+      "name": "nativeabi-sched-tls-worker-off",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/sched.ergo",
+      "decl": "SchedTLSWorkerOff",
+      "from": "let SchedTLSWorkerOff = uint32(24)\n",
+      "to": "let SchedTLSWorkerOff = uint32(32)\n",
+      "rule": "The ABI constants of ErgoSchedTLS are its C11 layout: worker at 24, the block 32 bytes.",
+      "killers": ["compiler/nativeabi:law:SchedLayoutHolds"]
+    },
+    {
       "name": "nativeabi-defect-div-text-drifts",
       "origin": "nativeabi",
       "file": "compiler/nativeabi/defects.ergo",

@@ -170,6 +170,13 @@ var Kinds = []Kind{
 		Live: func(Entry, Heads) bool { return true },
 	},
 	{
+		Name: "obs object",
+		Size: "the object's folder (obs/ID: its header and its segments file)",
+		Rule: "never live: recordings, experiments and stops go least recently used first under the cap; an object an experiment cites is to be held while the experiment is (BENCH-NATIVE, with the first exp_ object)",
+		List: listTop("obs"),
+		Live: func(Entry, Heads) bool { return false },
+	},
+	{
 		Name: headKind,
 		Size: "each record of heads",
 		Rule: "live while its head is (LoadHeads): a process holds it, or its executable is the file it recorded",
