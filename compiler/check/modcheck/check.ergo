@@ -1,0 +1,245 @@
+import compiler/check/bind
+import compiler/check/diag
+import compiler/check/load
+import compiler/check/types
+import compiler/contentmap
+import compiler/driver
+import compiler/report
+import compiler/syntax
+import filepath
+import fs
+import option
+import slices
+import strings
+
+// Finding is one diagnostic of a check: its code, its file as the check
+// displays it (relative to the working folder), its line and column, and
+// its text.
+type Finding { Code string, File string, Line int, Column int, Message string }
+
+// Report is a check's result: whether it checked with no diagnostic, the
+// checked packages, the scheduler's wave count, the revision of the
+// sources it read and its diagnostics in file and position order.
+type Report { Checked bool, Packages []string, WaveCount uint32, Revision string, Diagnostics []Finding }
+
+// Check is `ergo check` in workDir of store, the packages driver.Discover
+// found, reading std from stdDir ("" reads none): those packages, in the
+// scheduler's order, each parsed (a file that does not parse is its only
+// finding), its inline derives expanded, then bound and loaded with the
+// bootstrap std packages and every std package their imports reach
+// (load.OutsideUnits), each typed with the packages it reads (load.TypeAt)
+// and diagnosed by every pass (Diags). strict and environ key the
+// revision's actions; threads binds on up to that many tasks.
+func Check(store driver.PkgStore, workDir string, stdDir string, strict bool, environ []string, threads int) Report fails driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	let graph = try driver.CollectImportGraph(store)
+	let sched = try driver.ScheduleWaves(graph)
+	let mut pkgNames = []string{}
+	let mut units = []load.Unit{}
+	let mut findings = []Finding{}
+	let mut revBuilder = ""
+	let mut userSet = Map[string, bool]{}
+	for uid in sched.Order {
+		userSet[driver.PackagePath(store, uid)] = true
+	}
+	if stdDir != "" {
+		for bPath in []string{"collections", "option", "core", "prelude"} {
+			if isSome(userSet.Get(bPath)) {
+				continue
+			}
+			match BootstrapUnit(stdDir, bPath) {
+			case option.Some{Value: bu}:
+				units = units.Append(bu)
+			case option.None:
+			}
+		}
+	}
+	let bootstrapCount = units.Len()
+	let mut expanded = []contentmap.Expanded{}
+	for uid in sched.Order {
+		let pkgPath = driver.PackagePath(store, uid)
+		pkgNames = pkgNames.Append(pkgPath)
+		let filePaths = driver.PackageFiles(store, uid)
+		let mut bFiles = []bind.File{}
+		let mut srcs = []string{}
+		let mut actionFiles = []driver.FileDigest{}
+		for fp in filePaths {
+			let src = try fs.Files.ReadFile(fp)
+			let disp = DisplayPath(workDir, fp)
+			let fDigest = report.Revision(src)
+			revBuilder = revBuilder + fp + ":" + fDigest + "\n"
+			srcs = srcs.Append(src)
+			actionFiles = actionFiles.Append(driver.FileDigest{Path: filepath.Base(fp), ContentDigest: fDigest})
+			let parsed = syntax.Parse(src)
+			if parsed.Failed {
+				findings = findings.Append(Finding{Code: parsed.Code, File: disp, Line: parsed.Line, Column: parsed.Column, Message: parsed.Message})
+			}
+			bFiles = bFiles.Append(bind.File{Name: disp, Parsed: parsed})
+		}
+		let aKey = driver.PackageActionKey(driver.ActionInput{
+			Compiler:    "ergo-selfhost",
+			Target:      "check",
+			PkgPath:     pkgPath,
+			Files:       actionFiles,
+			DepKeys:     []string{},
+			Flags:       if strict { []string{"--strict"} } else { []string{} },
+			Environ:     environ,
+			Experiments: []string{},
+		})
+		revBuilder = revBuilder + pkgPath + "=" + aKey + "\n"
+		let x = contentmap.ExpandUnit(load.Unit{
+			Tab:   load.TablesOf("", "@pkg "+PkgName(pkgPath)+" "+pkgPath+" 1\n"),
+			Files: bFiles,
+			Paths: filePaths,
+			Path:  pkgPath,
+			Dir:   driver.PackageDir(store, uid),
+		}, srcs, stdDir)
+		expanded = expanded.Append(x)
+		units = units.Append(x.Unit)
+	}
+	let rev = report.Revision(revBuilder)
+	if findings.Len() > 0 {
+		return Report{Checked: false, Packages: pkgNames, WaveCount: sched.WaveCount, Revision: rev, Diagnostics: sortFindings(findings)}
+	}
+	let checkedEnd = units.Len()
+	let mut known = Map[string, bool]{}
+	for u in units {
+		known[u.Path] = true
+	}
+	for u in load.OutsideUnits(units, stdDir) {
+		units = units.Append(u)
+		known[u.Path] = true
+	}
+	let prog = load.LoadAll(units, []types.Iface{}, threads)
+	let mut deps = Map[string, Map[string, bool]]{}
+	let mut sizes = slices.Repeat([]int{0}, prog.Loaded.Len())
+	let mut grew = true
+	for grew {
+		grew = false
+		for i, e in prog.Loaded {
+			let r = diag.Resources(e.S, e.K, deps)
+			grew = grew || r.Len() != sizes[i]
+			sizes[i] = r.Len()
+			if e.Path != "main" {
+				deps[e.Path] = r
+			}
+		}
+	}
+	for i in 0..prog.Loaded.Len() {
+		let ui = prog.Units[i]
+		if ui < bootstrapCount || ui >= checkedEnd {
+			continue
+		}
+		let typed = load.TypeAt(prog, i)
+		let mut miss = []string{}
+		for imp in bind.Imports(typed.K.Files) {
+			if !isSome(known.Get(imp)) {
+				miss = miss.Append(imp)
+			}
+		}
+		let x = expanded[ui-bootstrapCount]
+		let mut lines = []syntax.Lines{}
+		for s in x.Srcs {
+			lines = lines.Append(syntax.LinesOf(s))
+		}
+		for g in Diags(typed, x, miss, deps) {
+			let disp = if g.File < typed.K.Files.Len() { typed.K.Files[g.File].Name } else { units[ui].Path }
+			let pos = if g.File < lines.Len() { syntax.PositionOf(lines[g.File], g.Offset) } else { syntax.Position{Line: 1, Column: 1} }
+			findings = findings.Append(Finding{Code: g.Code, File: disp, Line: pos.Line, Column: pos.Column, Message: g.Message})
+		}
+	}
+	let sorted = sortFindings(findings)
+	Report{Checked: sorted.Len() == 0, Packages: pkgNames, WaveCount: sched.WaveCount, Revision: rev, Diagnostics: sorted}
+}
+
+func isSome[T](o option.Option[T]) bool {
+	match o {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+}
+
+// PkgName is the name of the package at pkgPath: its last element, main
+// for a root.
+func PkgName(pkgPath string) string {
+	let b = filepath.Base(pkgPath)
+	if b == "." || b == "/" || b == "" {
+		return "main"
+	}
+	b
+}
+
+// BootstrapUnit is the std package pkgPath of stdDir as a unit (prelude
+// is std's builtin.ergo and prelude.ergo; another its folder's admitted
+// files); none when it has no file or one cannot be read.
+func BootstrapUnit(stdDir string, pkgPath string) option.Option[load.Unit] needs fs.Files {
+	let dir = if pkgPath == "prelude" { stdDir } else { filepath.Join([]string{stdDir, pkgPath}) }
+	let mut rawNames = []string{}
+	if pkgPath == "prelude" {
+		rawNames = []string{"builtin.ergo", "prelude.ergo"}
+	} else {
+		let entries = fs.Files.ReadDir(dir) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return option.None
+		}
+		for name in entries {
+			if driver.AdmitSourceFile(name) {
+				rawNames = rawNames.Append(name)
+			}
+		}
+		rawNames = slices.Sort(rawNames)
+	}
+	if rawNames.Len() == 0 {
+		return option.None
+	}
+	let mut bFiles = []bind.File{}
+	let mut paths = []string{}
+	for name in rawNames {
+		let full = filepath.Join([]string{dir, name})
+		let src = fs.Files.ReadFile(full) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return option.None
+		}
+		bFiles = bFiles.Append(bind.File{Name: name, Parsed: syntax.Parse(src)})
+		paths = paths.Append(full)
+	}
+	option.Some[load.Unit]{Value: load.Unit{Tab: load.TablesOf("", "@pkg "+pkgPath+" "+pkgPath+" 1\n"), Files: bFiles, Paths: paths, Path: pkgPath, Dir: dir}}
+}
+
+// DisplayPath is fullPath relative to workDir, or fullPath when it is not
+// below it.
+func DisplayPath(workDir string, fullPath string) string {
+	let rel = filepath.Rel(workDir, fullPath) catch {
+	case filepath.NotRelative:
+		return fullPath
+	}
+	if rel == "." || strings.HasPrefix(rel, "..") {
+		return fullPath
+	}
+	rel
+}
+
+func sortFindings(xs []Finding) []Finding {
+	slices.SortFunc(xs, func(a Finding, b Finding) int {
+		if a.File < b.File {
+			return -1
+		}
+		if a.File > b.File {
+			return 1
+		}
+		if a.Line != b.Line {
+			return a.Line - b.Line
+		}
+		if a.Column != b.Column {
+			return a.Column - b.Column
+		}
+		if a.Code < b.Code {
+			return -1
+		}
+		if a.Code > b.Code {
+			return 1
+		}
+		0
+	})
+}

@@ -1,13 +1,14 @@
 import compiler/check/bind
+import compiler/check/modcheck
 import compiler/driver
 import compiler/fix
 import compiler/format
 import compiler/lint
 import compiler/syntax
+import filepath
 import fs
 import fstest
 import io
-import filepath
 import json
 import maps
 import option
@@ -271,7 +272,7 @@ func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryDat
 		let mut fileContents = Map[string, string]{}
 		for fp in filePaths {
 			let orig = try readFixFile(fp)
-			let disp = displayCheckPath(workDir, fp)
+			let disp = modcheck.DisplayPath(workDir, fp)
 			let afterMut = applySyntacticAndFormatFixes(disp, orig) catch {
 			case fixExecError as fe:
 				return fe
@@ -302,7 +303,7 @@ func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryDat
 					""
 				}
 				if lf.Src != prev {
-					let disp = displayCheckPath(workDir, lf.Path)
+					let disp = modcheck.DisplayPath(workDir, lf.Path)
 					changed = changed.Append(fixChangeItem{File: disp, Note: "law-colocate"})
 					if write {
 						try writeFixFile(lf.Path, lf.Src)
@@ -310,7 +311,7 @@ func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryDat
 				}
 			}
 			for delPath in lawRep.Deleted {
-				let disp = displayCheckPath(workDir, delPath)
+				let disp = modcheck.DisplayPath(workDir, delPath)
 				changed = changed.Append(fixChangeItem{File: disp, Note: "delete-empty-law-file"})
 				if write {
 					try removeFixFile(delPath)
@@ -391,9 +392,9 @@ func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryDat
 				if fixes.Len() > 0 {
 					let cur = try readFixFile(fp)
 					let patched = lint.ApplyFixes(cur, fixes)
-					let formatted = fix.FormatIfOrigValid(displayCheckPath(workDir, fp), cur, patched)
+					let formatted = fix.FormatIfOrigValid(modcheck.DisplayPath(workDir, fp), cur, patched)
 					if formatted != cur {
-						let disp = displayCheckPath(workDir, fp)
+						let disp = modcheck.DisplayPath(workDir, fp)
 						linted = linted.Append(fixChangeItem{File: disp, Note: fixes[0].Rule})
 						if write {
 							try writeFixFile(fp, formatted)
@@ -520,14 +521,14 @@ func executeCommentFix(store driver.PkgStore, workDir string, write bool) fixSum
 			if parsed.Failed {
 				remaining = remaining.Append(CheckFinding{
 					Code:    parsed.Code,
-					File:    displayCheckPath(workDir, fp),
+					File:    modcheck.DisplayPath(workDir, fp),
 					Line:    parsed.Line,
 					Column:  parsed.Column,
 					Message: parsed.Message,
 				})
 				continue
 			}
-			let disp = displayCheckPath(workDir, fp)
+			let disp = modcheck.DisplayPath(workDir, fp)
 			lFiles = lFiles.Append(lint.FileInput{Rel: disp, Src: src, Parsed: parsed})
 			bFiles = bFiles.Append(bindFilePair{FullPath: fp, DispPath: disp, Src: src})
 		}
@@ -544,7 +545,7 @@ func executeCommentFix(store driver.PkgStore, workDir string, write bool) fixSum
 					Module:     "",
 					Path:       pkgPath,
 					Dir:        pkgDir,
-					Name:       pkgBaseName(pkgPath),
+					Name:       modcheck.PkgName(pkgPath),
 					Dependency: false,
 					HasEntry:   false,
 					Files:      lFiles,
@@ -615,7 +616,7 @@ func executeLenFix(store driver.PkgStore, workDir string, write bool) fixSummary
 				""
 			}
 			if f.Src != prev {
-				changed = changed.Append(fixChangeItem{File: displayCheckPath(workDir, f.Path), Note: "len"})
+				changed = changed.Append(fixChangeItem{File: modcheck.DisplayPath(workDir, f.Path), Note: "len"})
 				if write {
 					try writeFixFile(f.Path, f.Src)
 				}
@@ -658,7 +659,7 @@ func executeQualifiedFix(store driver.PkgStore, workDir string, opts FixOptions,
 				""
 			}
 			if f.Src != prev {
-				changed = changed.Append(fixChangeItem{File: displayCheckPath(workDir, f.Path), Note: "qualified-std"})
+				changed = changed.Append(fixChangeItem{File: modcheck.DisplayPath(workDir, f.Path), Note: "qualified-std"})
 				if write {
 					try writeFixFile(f.Path, f.Src)
 				}
