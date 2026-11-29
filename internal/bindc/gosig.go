@@ -38,7 +38,7 @@ type GoResult struct {
 func (b *Binding) GoType(t Type) string {
 	switch t.Kind {
 	case TypeScalar:
-		return goScalar[t.Scalar]
+		return goScalar.get()[t.Scalar]
 	case TypeNamed:
 		return b.GoTypes[t.Name]
 	case TypeArray:
@@ -53,11 +53,13 @@ func (b *Binding) GoType(t Type) string {
 }
 
 // goScalar maps a C scalar to its Go type.
-var goScalar = map[Scalar]string{
-	Int8: "int8", Int16: "int16", Int32: "int32", Int64: "int64",
-	Uint8: "uint8", Uint16: "uint16", Uint32: "uint32", Uint64: "uint64",
-	Bool: "bool", Float32: "float32", Float64: "float64",
-}
+var goScalar = lazy[map[Scalar]string]{make: func() map[Scalar]string {
+	return map[Scalar]string{
+		Int8: "int8", Int16: "int16", Int32: "int32", Int64: "int64",
+		Uint8: "uint8", Uint16: "uint16", Uint32: "uint32", Uint64: "uint64",
+		Bool: "bool", Float32: "float32", Float64: "float64",
+	}
+}}
 
 // goSig builds the Go signature of a typed function: handles, values,
 // slices, callbacks (the Go func type of the typedef) and plain values are

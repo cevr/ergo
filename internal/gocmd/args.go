@@ -19,23 +19,30 @@ import (
 	"strings"
 )
 
-// BuildVerbs are the go commands that take the build flags: `ergo go`
+// BuildVerb reports a go command that takes the build flags: `ergo go`
 // adds its flags to these and runs every other verb as it is.
-var BuildVerbs = map[string]bool{"build": true, "install": true, "list": true, "run": true, "test": true, "vet": true}
+func BuildVerb(verb string) bool {
+	switch verb {
+	case "build", "install", "list", "run", "test", "vet":
+		return true
+	}
+	return false
+}
 
-// valueFlags are the go command's flags of these verbs that take a value
-// as the next argument when not written -flag=value (cmd/go's build,
-// list, run, test and vet flags; a test binary flag go test knows).
-var valueFlags = map[string]bool{
-	"C": true, "p": true, "o": true, "asmflags": true, "buildmode": true, "compiler": true, "gccgoflags": true,
-	"gcflags": true, "installsuffix": true, "ldflags": true, "mod": true, "modfile": true, "overlay": true,
-	"pgo": true, "pkgdir": true, "tags": true, "toolexec": true, "covermode": true, "coverpkg": true, "exec": true,
-	"f": true, "vettool": true, "reuse": true,
-	"run": true, "skip": true, "bench": true, "benchtime": true, "count": true, "cpu": true, "parallel": true,
-	"timeout": true, "list": true, "shuffle": true, "fuzz": true, "fuzztime": true, "fuzzminimizetime": true,
-	"coverprofile": true, "cpuprofile": true, "memprofile": true, "memprofilerate": true, "blockprofile": true,
-	"blockprofilerate": true, "mutexprofile": true, "mutexprofilefraction": true, "outputdir": true, "trace": true,
-	"vet": true,
+func valueFlag(name string) bool {
+	// The go command's flags of these verbs that take a value as the next
+	// argument when not written -flag=value (cmd/go's build, list, run,
+	// test and vet flags; a test binary flag go test knows).
+	switch name {
+	case "C", "p", "o", "asmflags", "buildmode", "compiler", "gccgoflags", "gcflags", "installsuffix",
+		"ldflags", "mod", "modfile", "overlay", "pgo", "pkgdir", "tags", "toolexec", "covermode",
+		"coverpkg", "exec", "f", "vettool", "reuse", "run", "skip", "bench", "benchtime", "count", "cpu",
+		"parallel", "timeout", "list", "shuffle", "fuzz", "fuzztime", "fuzzminimizetime", "coverprofile",
+		"cpuprofile", "memprofile", "memprofilerate", "blockprofile", "blockprofilerate", "mutexprofile",
+		"mutexprofilefraction", "outputdir", "trace", "vet":
+		return true
+	}
+	return false
 }
 
 // Line is one go command line of a build verb, read as cmd/go reads it.
@@ -58,7 +65,7 @@ type Line struct {
 // Parse reads args, the arguments after `go`, and goflags, the GOFLAGS
 // environment value. The verb is args[0] and is a build verb.
 func Parse(args []string, goflags string) (Line, error) {
-	if len(args) == 0 || !BuildVerbs[args[0]] {
+	if len(args) == 0 || !BuildVerb(args[0]) {
 		return Line{}, fmt.Errorf("gocmd: %q is not a build verb", strings.Join(args, " "))
 	}
 	l := Line{Verb: args[0]}
@@ -102,7 +109,7 @@ func Parse(args []string, goflags string) (Line, error) {
 			continue
 		}
 		name, value, has := cutFlag(a)
-		if !has && valueFlags[name] && i+1 < len(rest) {
+		if !has && valueFlag(name) && i+1 < len(rest) {
 			value, has = rest[i+1], true
 			i++
 			if name != "gcflags" && name != "overlay" && name != "modfile" {

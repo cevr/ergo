@@ -198,7 +198,9 @@ func skipConditional(toks []token, i int) int {
 	return i
 }
 
-var standardHeaders = map[string]bool{"stdint.h": true, "stdbool.h": true, "stddef.h": true}
+var standardHeaders = lazy[map[string]bool]{make: func() map[string]bool {
+	return map[string]bool{"stdint.h": true, "stdbool.h": true, "stddef.h": true}
+}}
 
 func (p *pre) include(hash token, dir []token) {
 	name := ""
@@ -216,7 +218,7 @@ func (p *pre) include(hash token, dir []token) {
 			ok = false
 		}
 	}
-	if !ok || !standardHeaders[name] {
+	if !ok || !standardHeaders.get()[name] {
 		p.d.add(hash.pos, CodeDirective, "`#%s` is outside the subset (only <stdint.h>, <stdbool.h> and <stddef.h>)", words(dir))
 		return
 	}
@@ -252,7 +254,7 @@ var reservedMacro = lazy[*regexp.Regexp]{make: func() *regexp.Regexp {
 
 // reservedName reports whether a macro of the header may not have name.
 func reservedName(name string) bool {
-	return keywords[name] || scalarNames[name] || reservedMacro.get().MatchString(name)
+	return keywords.get()[name] || scalarNames.get()[name] || reservedMacro.get().MatchString(name)
 }
 
 func (p *pre) define(hash token, dir []token, end Pos) {

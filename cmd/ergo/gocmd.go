@@ -47,7 +47,7 @@ func ergoGoCommand(args []string) error {
 	if err != nil {
 		return err
 	}
-	if found && gocmd.BuildVerbs[args[0]] {
+	if found && gocmd.BuildVerb(args[0]) {
 		if pkgs, err = gocmd.ErgoPackages(m); err != nil {
 			return err
 		}

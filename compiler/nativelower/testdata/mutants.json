@@ -190,6 +190,36 @@
       "to": "\t\t\twriteConst(a, o, 2, \"}\\n\")\n\t\t\texitWith(a, 0)\n",
       "rule": "A typed failure leaving main exits 1 after its text, as the Go route's report. Written unjudged in the backend crunch (2026-11-29).",
       "killers": ["compiler/nativelower:NativeFailingMainExits"]
+    },
+    {
+      "name": "nativelower-dispatch-first-method",
+      "origin": "nativelower dispatch",
+      "file": "compiler/nativelower/dispatch.ergo",
+      "decl": "dispatchFunc",
+      "from": "To: first + k})",
+      "to": "To: first})",
+      "rule": "An interface method call reaches the method of the type the interface holds, not the first type with a method of that name. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "nativelower-pointer-typewords-collide",
+      "origin": "nativelower entry",
+      "file": "compiler/nativelower/entry.ergo",
+      "decl": "typeKey",
+      "from": "\t\treturn \"*\" + typeKey(p, td.Elem)\n",
+      "to": "\t\treturn p.Path + \".ptr\"\n",
+      "rule": "Pointer types have distinct type words, so an interface holding *A is not taken for *B. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "nativelower-entry-env-not-passed",
+      "origin": "nativelower entry",
+      "file": "compiler/nativelower/entry.ergo",
+      "decl": "callEntry",
+      "from": "\t\tleaRbp(a, objfmt.X64Rdi, -16-8*envWords)\n",
+      "to": "",
+      "rule": "The entry the IR head states is passed the address of a zeroed environment, as Go's main passes &Env{}. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
     }
   ]
 }

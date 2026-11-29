@@ -97,6 +97,12 @@ type awsModelStage {
 	api s3.Api,
 } implements testing.Stage[awsPathAct, awsPathObs]
 
+// onMemoryStage binds the stage over a fresh in-memory S3 client, as the
+// temporal laws drive it, so testing.Stage's laws run against it.
+let onMemoryStage = context {
+	testing.Stage[awsPathAct, awsPathObs]: awsModelStage{api: s3.New(http.InMemory(Handler(NewMemory())), aws.Unsigned)},
+}
+
 func Do(st awsModelStage, act awsPathAct) fails testing.Refused {
 	let _ = applyS3StoreAct(st.api, act) catch {
 	case awsPathDriveErr as e:

@@ -29,6 +29,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // SwitchEnv is the environment variable naming the mutant a run enables.
@@ -197,9 +198,9 @@ func funcKey(d *ast.FuncDecl) string {
 	return "?." + d.Name.Name
 }
 
-var lineDirective = regexp.MustCompile(`//line [^\n]*|/\*line [^*]*\*/`)
+var lineDirective = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`//line [^\n]*|/\*line [^*]*\*/`) })
 
-func stripLines(s string) string { return lineDirective.ReplaceAllString(s, "") }
+func stripLines(s string) string { return lineDirective().ReplaceAllString(s, "") }
 
 // diffVariant is the functions whose text the mutated file f changes, by
 // key, with the mutated text; or why the mutant cannot fold.

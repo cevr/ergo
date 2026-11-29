@@ -1,0 +1,16 @@
+// A handler that answers before the proof: it applies the write and
+// replies, then ships it. The reply reveals the write, so it needs
+// owner.Durable, which only owner.Ack binds after the put and the reread.
+// This package must not check: testdata/gate.sh holds the diagnostic.
+
+import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/objstore/objstore
+
+func reply() string needs owner.Durable { owner.Durable.Covered().W.Id }
+
+func handle(h owner.Holder, cell owner.Cell, w owner.Write) owner.Holder fails owner.NotServing | objstore.Unavailable needs owner.Ownership {
+	let applied = try owner.Accept(h, cell, w)
+	let _ = reply() // want S102 "requires owner.Durable, which is not in the capability row of function handle and no with provides it"
+	let (h2, _) = try owner.Reread(try owner.Put(applied, cell), cell)
+	h2
+}

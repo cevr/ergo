@@ -20,11 +20,12 @@ import (
 // regexp, the same on every host, finds the matches in those lines. Each
 // line word matches must contain a literal (TestResidueCandidatesCover).
 type residue struct {
-	allowlist string         // the allowlist file, relative to this package
-	literals  []string       // the fixed strings that select candidate lines; ASCII letters only
-	fold      bool           // the literals match in any case (-i)
-	word      *regexp.Regexp // the matches within a candidate line
-	fix       string         // what an uncovered match should become
+	allowlist string                             // the allowlist file, relative to this package
+	literals  []string                           // the fixed strings that select candidate lines; ASCII letters only
+	fold      bool                               // the literals match in any case (-i)
+	word      *regexp.Regexp                     // the matches within a candidate line
+	fix       string                             // what an uncovered match should become
+	skip      func(text string, span []int) bool // a match that is no residue; nil skips none
 }
 
 // grepArgs are the git grep flags that select the candidate lines.
@@ -78,6 +79,9 @@ func (r residue) run(t *testing.T) {
 			continue
 		}
 		for _, span := range r.word.FindAllStringIndex(text, -1) {
+			if r.skip != nil && r.skip(text, span) {
+				continue
+			}
 			covered := false
 			for excerpt := range allow[path] {
 				if residueCovers(text, excerpt, span) {

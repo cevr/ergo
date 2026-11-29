@@ -4,7 +4,7 @@ import dense
 import option
 
 // Overloaded is S108 at a plain reference to a name several functions of
-// the package share (the Go checker's overloadedText, 196m rule 3): each
+// the package share (the Go checker's overloadedText, the shared-name rule): each
 // one's first parameter is a distinct named type of the package, so the
 // name is reached only by the dot form x.f(…). When one of them is a
 // plain function (its first parameter no type of the package), the name

@@ -498,6 +498,8 @@ var hostOracle struct {
 	err  error
 }
 
+// It builds Go because its callers run the program it builds: their question is what it does
+// when it runs.
 func buildHostOracle(t *testing.T) string {
 	t.Helper()
 	if testing.Short() {
@@ -505,7 +507,7 @@ func buildHostOracle(t *testing.T) string {
 	}
 	hostOracle.once.Do(func() {
 		root := moduleRootDir(t)
-		dir, err := os.MkdirTemp("", "ergo-host-oracle-")
+		dir, err := processTempDir("ergo-host-oracle-")
 		if err != nil {
 			hostOracle.err = err
 			return

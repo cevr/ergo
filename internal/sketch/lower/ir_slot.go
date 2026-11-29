@@ -60,10 +60,9 @@ func (b *irBuilder) slotTarget(call *syntax.CallExpr, u check.Type) (name string
 	if b.copyName(c.Func) != "" || b.monoName(c.Func) != "" {
 		return "", nil, false
 	}
-	if !b.l.takes("uni-slot") {
+	if !b.l.slotShortcut() {
 		return "", nil, false
 	}
-	b.l.took("uni-slot")
 	return b.l.slotName(c.Func, fd), fd, true
 }
 

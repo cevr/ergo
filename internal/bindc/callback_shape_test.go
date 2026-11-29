@@ -49,7 +49,7 @@ var spInts = []Scalar{Int8, Int16, Int32, Int64, Uint8, Uint16, Uint32, Uint64}
 // spScalar is a value of s, as C and Go literals: a boundary or a random
 // value; floats are multiples of 1/4 (or 1/16), exact in both.
 func spScalar(r *rand.Rand, s Scalar) (c, g string) {
-	gt, ct := goScalar[s], cScalar(s)
+	gt, ct := goScalar.get()[s], cScalar(s)
 	switch s {
 	case Bool:
 		if r.IntN(2) == 0 {
@@ -63,7 +63,7 @@ func spScalar(r *rand.Rand, s Scalar) (c, g string) {
 		v := strconv.FormatFloat(float64(r.IntN(2000001)-1000000)/16, 'f', -1, 64)
 		return "(double)" + v, "float64(" + v + ")"
 	}
-	bits := 8 * scalarSize[s]
+	bits := 8 * scalarSize.get()[s]
 	if isUnsignedScalar(s) {
 		var v uint64
 		switch r.IntN(4) {
@@ -374,7 +374,7 @@ func (sh spShape) cFunc(fn, src, name string) string {
 			}
 			var cs []string
 			for _, e := range p.elems {
-				cs = append(cs, strings.TrimSuffix(strings.TrimPrefix(e, goScalar[p.s]+"("), ")"))
+				cs = append(cs, strings.TrimSuffix(strings.TrimPrefix(e, goScalar.get()[p.s]+"("), ")"))
 			}
 			fmt.Fprintf(&w, "    static const %s %s[] = {%s};\n", cScalar(p.s), p.name, strings.Join(cs, ", "))
 			length := strconv.Itoa(n)
@@ -429,24 +429,24 @@ func (sh spShape) goSig(pkg string) (params []string, results []string) {
 	if sh.ptr {
 		results = append(results, "uintptr")
 	} else if sh.result != "" {
-		results = append(results, goScalar[sh.result])
+		results = append(results, goScalar.get()[sh.result])
 	}
 	for _, p := range sh.params {
 		switch p.kind {
 		case "scalar":
-			params = append(params, p.name+" "+goScalar[p.s])
+			params = append(params, p.name+" "+goScalar.get()[p.s])
 		case "value":
 			params = append(params, p.name+" "+pkg+".GVal")
 		case "inbuf":
-			et := goScalar[p.s]
+			et := goScalar.get()[p.s]
 			if et == "uint8" {
 				et = "byte"
 			}
 			params = append(params, p.name+" []"+et)
 		case "out":
-			results = append(results, goScalar[p.s])
+			results = append(results, goScalar.get()[p.s])
 		case "outarr":
-			results = append(results, fmt.Sprintf("[%d]%s", len(p.elems), goScalar[p.s]))
+			results = append(results, fmt.Sprintf("[%d]%s", len(p.elems), goScalar.get()[p.s]))
 		}
 	}
 	return params, results
@@ -475,7 +475,7 @@ func (sh spShape) goDriver(pkg string) string {
 		case "value":
 			checks = append(checks, fmt.Sprintf("%s != (%s.GVal{A: %s, B: %s, C: %s})", p.name, pkg, p.gval[0], p.gval[1], p.gval[2]))
 		case "inbuf":
-			et := goScalar[p.s]
+			et := goScalar.get()[p.s]
 			if et == "uint8" {
 				et = "byte"
 			}
@@ -485,18 +485,18 @@ func (sh spShape) goDriver(pkg string) string {
 	if sh.ptr {
 		rets, zeros = append(rets, sh.rv[1]), append(zeros, "0")
 	} else if sh.result != "" {
-		rets, zeros = append(rets, sh.rv[1]), append(zeros, "*new("+goScalar[sh.result]+")")
+		rets, zeros = append(rets, sh.rv[1]), append(zeros, "*new("+goScalar.get()[sh.result]+")")
 	}
 	for _, p := range sh.params {
 		switch p.kind {
 		case "out":
-			rets, zeros = append(rets, p.gv), append(zeros, "*new("+goScalar[p.s]+")")
+			rets, zeros = append(rets, p.gv), append(zeros, "*new("+goScalar.get()[p.s]+")")
 		case "outarr":
 			var gs []string
 			for _, e := range p.elems {
 				gs = append(gs, strings.SplitN(e, "|", 2)[1])
 			}
-			t := fmt.Sprintf("[%d]%s", len(p.elems), goScalar[p.s])
+			t := fmt.Sprintf("[%d]%s", len(p.elems), goScalar.get()[p.s])
 			rets, zeros = append(rets, t+"{"+strings.Join(gs, ", ")+"}"), append(zeros, t+"{}")
 		}
 	}

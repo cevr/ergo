@@ -141,6 +141,8 @@ test SemanticsPriorityLazyAnchorsUTF8Native {
 }
 `
 
+// It builds Go because its callers run the program it builds: their question is what it does
+// when it runs.
 func buildTestErgoBinary(t *testing.T) string {
 	t.Helper()
 	root := moduleRootDir(t)

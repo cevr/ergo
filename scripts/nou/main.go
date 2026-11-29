@@ -169,7 +169,7 @@ func checkParent(root, ref string, rows map[siteID]allowance, diagnostics io.Wri
 }
 
 func gitOutput(root string, args ...string) ([]byte, error) {
-	git := exec.Command("git", args...)
+	git := exec.Command("git", append([]string{"--no-optional-locks"}, args...)...)
 	git.Dir = root
 	return git.Output()
 }

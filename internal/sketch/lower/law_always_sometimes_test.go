@@ -12,6 +12,8 @@ import (
 	"ergo.local/prototype/internal/sketch/syntax"
 )
 
+// It builds Go because its callers run the program it builds: their question is what it does
+// when it runs.
 func runAlwaysSometimesProgram(t *testing.T, src string, seed uint64) (*eval.Report, string, int) {
 	t.Helper()
 	f, err := syntax.Parse(src)
