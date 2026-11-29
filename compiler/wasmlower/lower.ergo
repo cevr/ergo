@@ -5,34 +5,37 @@
 // through the same passes in the same order (Dispatched, Inlined,
 // Coalesced, then the Escaped check), so both targets lower the same ops.
 //
-// A slot is held as nativelower holds it: words of 64 bits, one per
-// integer or bool (normalized to its width), two per string (pointer and
-// length, compiler/nativeabi's StrSize), the fields' words in order for a
-// record, and a tag word then the largest variant's words for a closed
-// union. On WASM32 each word is an i64 local; a pointer word holds a
-// 32-bit linear-memory address zero-extended, so every offset nativeabi
-// declares (StrLenOff 8, SlicePtrOff 0, RCHeaderSize 16, payload
-// alignment 16) holds unchanged: wasm32 forces no other width.
+// A slot takes compiler/nativeplan's SlotWords, 64-bit words, and a
+// field starts at its FieldWord. On WASM32 each word is an i64 local; a
+// pointer word holds a 32-bit linear-memory address zero-extended, so
+// every offset nativeabi declares (StrLenOff 8, SlicePtrOff 0,
+// RCHeaderSize 16, payload alignment 16) holds unchanged: wasm32 forces
+// no other width.
 //
 // A slot whose address AddrOf takes lives in the function's frame on a
 // shadow stack in linear memory (1 MiB below the data, its pointer a
 // global; a frame past it traps), as nativelower keeps such records on
-// its stack; Escaped has proven no such address outlives its frame. The
-// heap ops (Alloc, SliceLit, Append, MakeIface) are refused, so a pointer
-// is always a frame address and holds no reference.
+// its stack; Escaped has proven no such address outlives its frame.
 //
-// Labels and jumps become one loop around nested blocks dispatched by a
-// br_table on a program-counter local, so any jump of the op list is
-// structured; a function without labels is emitted straight.
+// Slices, interface boxes, concatenated strings and allocated records
+// live on the module's own heap (runtime.ergo, compiler/nativeabi's
+// header), and the references slices and interfaces hold are counted
+// where nativeplan's PlanRC places its dups and drops, the plan
+// nativelower's amd64 lowering follows. nativeplan counts no string, so
+// a concatenation's block is kept static, outside the live count.
+//
+// Jumps lower to structured block, loop and br (control.ergo), or to one
+// loop around nested blocks dispatched by a br_table where a function's
+// jumps are irreducible or Options.Dispatch asks for the reference.
 //
 // A form the subset lacks is nativeplan.NotLowered with Stage "wasm",
-// naming it: a slot that holds references (slices, pointers, interfaces,
-// closures) waits on nativelower's exported reference-counting plan.
+// naming it.
 import compiler/nativeabi
 import compiler/nativelower
 import compiler/nativeobj
 import compiler/nativeplan
 import compiler/objfmt/wasm
+import option
 import slices
 
 // WASIModule is the module name of the WASI host functions a program
@@ -40,10 +43,10 @@ import slices
 let WASIModule = "wasi_snapshot_preview1"
 
 let iovecAt = 0
-let writtenAt = 24
-let argcAt = 28
-let argvSizeAt = 32
-let stackLimit = 64
+let writtenAt = 48
+let argcAt = 52
+let argvSizeAt = 56
+let stackLimit = 128
 let stackBytes = 1048576
 let dataBase = stackLimit + stackBytes
 let pageShift = 16
@@ -59,13 +62,6 @@ func kindText(p nativeobj.Package, t int) string {
 	if k >= 0 && k < kindNames.Len() { kindNames[k] } else { "kind \(k)" }
 }
 
-func words(p nativeobj.Package, t int) int fails nativeplan.NotLowered {
-	if nativeplan.HoldsRC(p, t) {
-		return refuse("type "+kindText(p, t), "a slot that holds references is lowered with reference counting, in round 4")
-	}
-	try nativeplan.SlotWords(p, t)
-}
-
 func i64s(n int) []byte {
 	let mut out = slices.WithCapacity[byte](n)
 	for _ in 0..n {
@@ -77,7 +73,7 @@ func i64s(n int) []byte {
 func typeWords(p nativeobj.Package, ts []int) int fails nativeplan.NotLowered {
 	let mut n = 0
 	for t in ts {
-		n = n + try words(p, t)
+		n = n + try nativeplan.SlotWords(p, t)
 	}
 	n
 }
@@ -102,6 +98,8 @@ type prog {
 	limit      uint32,
 	over       uint32,
 	dispatched int,
+	heap       bool,
+	rt         rtFuncs,
 }
 
 // Options are a build's choices: Count compiles the reduction count, and
@@ -137,6 +135,10 @@ type fnCtx {
 	count      bool,
 	rem        uint32,
 	over       uint32,
+	addrDst    Map[int, bool],
+	ptr        uint32,
+	taken      []nativeplan.RCOp,
+	pinned     []int,
 	code       wasm.CodeBuf,
 }
 
@@ -188,9 +190,10 @@ func at32(c mut fnCtx, s int) {
 	op(c, wasm.OpI32WrapI64)
 }
 
-func loadThrough(c mut fnCtx, dst int, ptr int, off int) {
+func loadThrough(c mut fnCtx, dst int, ptr int, off int, pw int) {
 	for w in 0..c.nw[dst] {
-		at32(c, ptr)
+		get(c, ptr, pw)
+		op(c, wasm.OpI32WrapI64)
 		wasm.I64Load(&c.code, uint32(3), uint32(8*(off+w)))
 		set(c, dst, w)
 	}
@@ -418,7 +421,23 @@ func emitOp(c mut fnCtx, g mut prog, o nativeobj.Op) fails nativeplan.NotLowered
 			set(c, x.Dst, w)
 		}
 	case nativeobj.Arith as x:
+		if kindOf(*c, x.Dst) == nativeobj.KString {
+			try emitConcat(c, g, x)
+			return
+		}
 		try emitArith(c, g, x)
+	case nativeobj.SliceLit as x:
+		emitSliceLit(c, g, x)
+	case nativeobj.Index as x:
+		try emitIndex(c, *g, x)
+	case nativeobj.MakeIface as x:
+		try emitMakeIface(c, g, x)
+	case nativeobj.IfaceIs as x:
+		emitIfaceIs(c, x)
+	case nativeobj.IfaceData as x:
+		loadThrough(c, x.Dst, x.Iface, 0, 1)
+	case nativeobj.Alloc as x:
+		try emitAlloc(c, g, x)
 	case nativeobj.Convert as x:
 		let dk = kindOf(*c, x.Dst)
 		let sk = kindOf(*c, x.Src)
@@ -432,8 +451,8 @@ func emitOp(c mut fnCtx, g mut prog, o nativeobj.Op) fails nativeplan.NotLowered
 			return refuse("Convert "+kindText(c.p, c.f.Slots[x.Src])+" to "+kindText(c.p, c.f.Slots[x.Dst]), "conversion not lowered")
 		}
 	case nativeobj.Len as x:
-		if kindOf(*c, x.Src) != nativeobj.KString {
-			return refuse("Len of "+kindText(c.p, c.f.Slots[x.Src]), "only string length is lowered")
+		if kindOf(*c, x.Src) != nativeobj.KString && kindOf(*c, x.Src) != nativeobj.KSlice {
+			return refuse("Len of "+kindText(c.p, c.f.Slots[x.Src]), "only string and slice length is lowered")
 		}
 		copyWords(c, x.Dst, 0, x.Src, 1, 1)
 	case nativeobj.RecordLit as x:
@@ -452,10 +471,13 @@ func emitOp(c mut fnCtx, g mut prog, o nativeobj.Op) fails nativeplan.NotLowered
 			return
 		}
 		let et = try recordPtr(*c, x.Base, "FieldGet")
-		loadThrough(c, x.Dst, x.Base, try nativeplan.FieldWord(c.p, et, x.Field))
+		loadThrough(c, x.Dst, x.Base, try nativeplan.FieldWord(c.p, et, x.Field), 0)
+		try dupLoaded(c, *g, x.Base, x.Dst, true)
 	case nativeobj.FieldSet as x:
 		let et = try recordPtr(*c, x.Ptr, "FieldSet")
-		storeThrough(c, x.Ptr, try nativeplan.FieldWord(c.p, et, x.Field), x.Val)
+		let fw = try nativeplan.FieldWord(c.p, et, x.Field)
+		try dropReplaced(c, *g, x.Ptr, fw, x.Val, true)
+		storeThrough(c, x.Ptr, fw, x.Val)
 	case nativeobj.AddrOf as x:
 		if c.addr[x.Of] < 0 {
 			return refuse("AddrOf", "slot \(x.Of) is not in the frame")
@@ -466,10 +488,13 @@ func emitOp(c mut fnCtx, g mut prog, o nativeobj.Op) fails nativeplan.NotLowered
 		op(c, wasm.OpI64ExtendI32U)
 		set(c, x.Dst, 0)
 	case nativeobj.Load as x:
-		loadThrough(c, x.Dst, x.Ptr, 0)
+		loadThrough(c, x.Dst, x.Ptr, 0, 0)
+		try dupLoaded(c, *g, x.Ptr, x.Dst, false)
 	case nativeobj.Store as x:
+		try dropReplaced(c, *g, x.Ptr, 0, x.Val, false)
 		storeThrough(c, x.Ptr, 0, x.Val)
 	case nativeobj.StorePtr as x:
+		try dropReplaced(c, *g, x.Ptr, 0, x.Val, false)
 		storeThrough(c, x.Ptr, 0, x.Val)
 	case nativeobj.MakeUnion as x:
 		let n = c.nw[x.Src]
@@ -499,18 +524,24 @@ func emitOp(c mut fnCtx, g mut prog, o nativeobj.Op) fails nativeplan.NotLowered
 		get(c, x.A, 0)
 		get(c, x.B, 0)
 		op(c, condOp(x.Cond, nativeplan.IntSigned(k)))
-		if c.structured && !(c.count && backEdge(*c, x.To)) {
+		if c.structured && c.taken.Len() == 0 && !(c.count && backEdge(*c, x.To)) {
 			wasm.BrIf(&c.code, depthOf(*c, x.To, backEdge(*c, x.To)))
 			return
 		}
 		wasm.If(&c.code, wasm.BlockEmpty)
 		c.depth = c.depth + uint32(1)
+		try emitRC(c, *g, c.taken)
 		branch(c, x.To)
 		c.depth = c.depth - uint32(1)
 		wasm.End(&c.code)
 	case nativeobj.Call as x:
 		try emitCall(c, *g, x)
 	case nativeobj.Return as x:
+		for s in c.pinned {
+			for w in try nativeplan.RCWords(c.p, c.f.Slots[s]) {
+				rcCall(c, s, w, g.rt.drop)
+			}
+		}
 		for s in x.Vals {
 			for w in 0..c.nw[s] {
 				get(c, s, w)
@@ -531,7 +562,7 @@ func lowerFunc(m mut wasm.Module, g mut prog, p nativeobj.Package, f nativeobj.F
 	let mut nw = slices.WithCapacity[int](f.Slots.Len())
 	let mut at = uint32(0)
 	for t in f.Slots {
-		let n = try words(p, t)
+		let n = try nativeplan.SlotWords(p, t)
 		base = base.Append(at)
 		nw = nw.Append(n)
 		at = at + uint32(n)
@@ -572,9 +603,18 @@ func lowerFunc(m mut wasm.Module, g mut prog, p nativeobj.Package, f nativeobj.F
 	if dispatch {
 		g.dispatched = g.dispatched + 1
 	}
+	let plan = try nativeplan.PlanRC(p, f)
+	let pinned = nativeplan.PinnedSlots(p, f)
+	let mut pinList = []int{}
+	for s in 0..f.Slots.Len() {
+		if pinned.Get(s) != option.None {
+			pinList = pinList.Append(s)
+		}
+	}
 	let pc = at
 	let fb = if dispatch { at + uint32(1) } else { at }
-	let mut c = fnCtx{p: p, f: f, base: base, nw: nw, blocks: blocks, n: n, cur: 0, depth: uint32(0), pc: pc, addr: addr, frame: frame, fb: fb, tmp: fb + uint32(1), sp: g.sp, pos: labelPos(f), at: 0, structured: structured, sh: sh, stack: []int{}, count: g.opts.Count, rem: g.rem, over: g.over, code: wasm.NewCodeBuf()}
+	let ptr = fb + if frame > 0 { uint32(2) } else { uint32(0) }
+	let mut c = fnCtx{addrDst: nativeplan.AddrDsts(f, pinned), ptr: ptr, taken: []nativeplan.RCOp{}, pinned: pinList, p: p, f: f, base: base, nw: nw, blocks: blocks, n: n, cur: 0, depth: uint32(0), pc: pc, addr: addr, frame: frame, fb: fb, tmp: fb + uint32(1), sp: g.sp, pos: labelPos(f), at: 0, structured: structured, sh: sh, stack: []int{}, count: g.opts.Count, rem: g.rem, over: g.over, code: wasm.NewCodeBuf()}
 	if frame > 0 {
 		wasm.GlobalGet(&c.code, g.sp)
 		wasm.I32Const(&c.code, int32(frame))
@@ -597,9 +637,18 @@ func lowerFunc(m mut wasm.Module, g mut prog, p nativeobj.Package, f nativeobj.F
 			}
 		}
 	}
+	for s in pinList.Concat(plan.Slots) {
+		if s >= np && addr[s] >= 0 {
+			for w in 0..nw[s] {
+				wasm.I64Const(&c.code, int64(0))
+				set(&c, s, w)
+			}
+		}
+	}
 	if c.count && nonLeaf(f) {
 		tick(&c)
 	}
+	try emitRC(&c, *g, plan.Start)
 	if dispatch {
 		wasm.Loop(&c.code, wasm.BlockEmpty)
 		for _ in 0..n {
@@ -615,11 +664,15 @@ func lowerFunc(m mut wasm.Module, g mut prog, p nativeobj.Package, f nativeobj.F
 	}
 	for i, o in f.Ops {
 		c.at = i
+		try emitRC(&c, *g, rcAt(plan.Before, i))
 		if structured {
 			openAt(&c, i)
 		}
+		c.taken = rcAt(plan.Taken, i)
 		try emitOp(&c, g, o)
+		try emitRC(&c, *g, rcAt(plan.After, i))
 	}
+	try emitRC(&c, *g, rcAt(plan.Before, f.Ops.Len()))
 	if structured {
 		openAt(&c, f.Ops.Len())
 	}
@@ -639,6 +692,7 @@ func lowerFunc(m mut wasm.Module, g mut prog, p nativeobj.Package, f nativeobj.F
 	if frame > 0 {
 		locals = locals.Append(wasm.ValI32).Append(wasm.ValI64)
 	}
+	locals = locals.Append(wasm.ValI32)
 	let sig = m.InternType(i64s(pw), i64s(rw))
 	let _ = m.AddFunc(sig, locals, c.code) catch {
 	case wasm.WasmError as e:
@@ -776,7 +830,7 @@ func ProgramWith(pkgs0 []nativeobj.Package, opts Options) Lowered fails nativepl
 		return encoderRefused("import", e)
 	}
 	let sp = m.AddGlobal(wasm.ValI32, true, wasm.InitConstI32(int32(dataBase)))
-	let mut g = prog{pkgs: pkgs, syms: []string{}, pkgOf: []int{}, funcOf: []int{}, first: wasm.ImportedFuncCount(m), write: write, exit: exit, args: args, die: uint32(0), sp: sp, stackLimit: stackLimit, data: []byte{}, strs: []string{}, strAt: []int{}, opts: opts, rem: uint32(0), limit: uint32(0), over: uint32(0), dispatched: 0}
+	let mut g = prog{pkgs: pkgs, syms: []string{}, pkgOf: []int{}, funcOf: []int{}, first: wasm.ImportedFuncCount(m), write: write, exit: exit, args: args, die: uint32(0), sp: sp, stackLimit: stackLimit, data: []byte{}, strs: []string{}, strAt: []int{}, opts: opts, rem: uint32(0), limit: uint32(0), over: uint32(0), dispatched: 0, heap: false, rt: rtFuncs{alloc: uint32(0), dup: uint32(0), drop: uint32(0), live: uint32(0), keep: uint32(0), index: uint32(0)}}
 	if opts.Count {
 		g.rem = m.AddGlobal(wasm.ValI64, true, wasm.InitConstI64(int64(0)))
 		g.limit = m.AddGlobal(wasm.ValI64, true, wasm.InitConstI64(int64(opts.Steps)))
@@ -789,9 +843,12 @@ func ProgramWith(pkgs0 []nativeobj.Package, opts Options) Lowered fails nativepl
 			g.funcOf = g.funcOf.Append(fi)
 		}
 	}
-	let die = usesDie(pkgs)
+	g.heap = usesHeap(pkgs)
+	let die = g.heap || usesDie(pkgs)
 	g.die = g.first + uint32(g.syms.Len())
 	g.over = g.die + if die { uint32(1) } else { uint32(0) }
+	let rt0 = g.over + if opts.Count { uint32(1) } else { uint32(0) }
+	g.rt = rtFuncs{alloc: rt0, dup: rt0 + uint32(1), drop: rt0 + uint32(2), live: rt0 + uint32(3), keep: rt0 + uint32(4), index: rt0 + uint32(5)}
 	for i in 0..g.syms.Len() {
 		let p = pkgs[g.pkgOf[i]]
 		try lowerFunc(&m, &g, p, p.Funcs[g.funcOf[i]])
@@ -810,6 +867,24 @@ func ProgramWith(pkgs0 []nativeobj.Package, opts Options) Lowered fails nativepl
 			return encoderRefused("over steps", e)
 		}
 	}
+	let mut heapBase = dataBase
+	if g.heap {
+		let ic = indexCode(g, dataOf(&g, nativeabi.IndexDefectHead), dataOf(&g, nativeabi.IndexDefectLength), dataOf(&g, nativeabi.IndexDefectTail), dataOf(&g, nativeabi.IndexDefectNegTail))
+		heapBase = (dataBase + g.data.Len() + 15) / 16 * 16
+		let rt = addRuntime(&m, heapBase) catch {
+		case wasm.WasmError as e:
+			return encoderRefused("runtime", e)
+		}
+		let ix = m.AddFunc(m.InternType([]byte{wasm.ValI64, wasm.ValI64}, []byte{}), []byte{wasm.ValI32, wasm.ValI32}, ic) catch {
+		case wasm.WasmError as e:
+			return encoderRefused("index defect", e)
+		}
+		if rt.alloc != g.rt.alloc || ix != g.rt.index {
+			return refuse("runtime", "its functions are not where the program calls them")
+		}
+		m.AddExportFunc("live", rt.live)
+		heapBase = heapBase + tableBytes
+	}
 	let mainName = nativeobj.SymName(root, if entry == nativelower.EntryMain || entry == nativelower.EntryFail { "main" } else { "Main" })
 	let mi = callIndex(g, mainName)
 	if mi < 0 {
@@ -826,7 +901,8 @@ func ProgramWith(pkgs0 []nativeobj.Package, opts Options) Lowered fails nativepl
 		return encoderRefused("_start", e)
 	}
 	m.AddExportFunc("_start", start)
-	let pages = (dataBase + g.data.Len() + (1 << pageShift) - 1) >> pageShift
+	let top = if g.heap { heapBase } else { dataBase + g.data.Len() }
+	let pages = (top + (1 << pageShift) - 1) >> pageShift
 	let mem = m.AddMemoryBounded(uint32(pages), uint32(32768))
 	m.AddExportMem("memory", mem)
 	if g.data.Len() > 0 {

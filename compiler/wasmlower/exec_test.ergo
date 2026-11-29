@@ -18,17 +18,22 @@ type WasmRun {
 	// stackifier's structured control, which keeps no dispatch loop for
 	// them, and the dispatch loop, its reference), and run on Bun and on
 	// Node under a step limit of oracleSteps reductions. The programs are
-	// compiler/nativelower/agree's (every kind of agree.Kinds, agree.Cases
-	// seeds each, and the several-package kinds of agree.Programs) and this
-	// package's own (an unsigned comparison kind, and a long loop of
-	// framed calls). Each run's status, stdout and first line of stderr
-	// equal compiler/eval's run of Main(1), the reference
+	// compiler/nativelower/agree's (every kind of agree.Kinds, slices
+	// included, agree.Cases seeds each, and the several-package kinds of
+	// agree.Programs) and this package's own: an unsigned comparison kind,
+	// a long loop of framed calls, string concatenation, and two
+	// hand-built packages that box a record in an interface and allocate a
+	// record. Slices, boxes and concatenations live on the module's own
+	// heap, their references counted by compiler/nativeplan's PlanRC.
+	//
+	// Each run's status, stdout and first line of stderr equal
+	// compiler/eval's run of Main(1), the reference
 	// TestNativeAgreesWithGoRoute holds equal to the Go route: an int
 	// value is the status modulo 256, a string value is stdout with
 	// status 0, a defect is status 2 and "panic: " and eval's report. A
-	// program with no eval reference (this package's own) is held to the
-	// model alone. No
-	// heap block is live in the module's own allocator after main.
+	// program with no eval reference (this package's unsigned, framed and
+	// hand-built seeds) is held to the model alone. After a main that
+	// returns, no heap block is live in the module's own allocator.
 	//
 	// The same module also runs under the limits R, R-1 and R/2, where R
 	// is the reductions the model counts by compiler/nativeabi/sched.ergo's
@@ -37,13 +42,12 @@ type WasmRun {
 	// "error: OverSteps{Limit:L}" with status 1. The model's unlimited
 	// outcome equals eval's.
 	//
-	// A program the route does not lower is NotLowered naming a slice, the
-	// one construct of the corpus it lacks. A module that would not end is
-	// a named OverSteps, and an engine that hangs anyway is stopped at a
-	// deadline, its stderr naming the run. In process the repository has
-	// no WebAssembly interpreter, so only an engine executes a module.
+	// A module that would not end is a named OverSteps, and an engine that
+	// hangs anyway is stopped at a deadline, its stderr naming the run. In
+	// process the repository has no WebAssembly interpreter, so only an
+	// engine executes a module.
 	law SeededProgramsAgreeOnBunAndNode() {
-		let mut r = runSet{names: []string{}, texts: []string{}, plan: []string{}, mods: 0, ok: true}
+		let mut r = runSet{names: []string{}, texts: []string{}, plan: []string{}, mods: 0, ok: true, bad: []string{}}
 		for kind in agree.Kinds() {
 			for i in 0..agree.Cases {
 				let src = agree.Source(kind, agree.Seed(i))
@@ -52,7 +56,7 @@ type WasmRun {
 					return false
 				}
 				let res = agree.ResultOf(src)
-				addCase(&r, []nativeobj.Package{p}, wantOf(agree.Eval(src, res), res), kind == "slice")
+				addCase(&r, []nativeobj.Package{p}, wantOf(agree.Eval(src, res), res))
 			}
 		}
 		for kind in agree.Programs() {
@@ -65,7 +69,7 @@ type WasmRun {
 				case nativeplan.NotLowered:
 					return false
 				}
-				addCase(&r, ps, "", true)
+				addCase(&r, ps, wantOf(agree.EvalProgram(agree.Program(kind, agree.Seed(i)), "int"), "int"))
 			}
 		}
 		for i in 0..4 {
@@ -74,7 +78,7 @@ type WasmRun {
 			case nativeplan.NotLowered:
 				return false
 			}
-			addCase(&r, []nativeobj.Package{unsignedPackage(p)}, "", false)
+			addCase(&r, []nativeobj.Package{unsignedPackage(p)}, "")
 		}
 		let lp = nativelower.Checked("prog", "prog.ergo", longLoopSource(agree.Seed(0))) catch {
 		case nativeplan.NotLowered:
@@ -83,8 +87,18 @@ type WasmRun {
 		if !framed(lp, "dot") {
 			return false
 		}
-		addCase(&r, []nativeobj.Package{lp}, "", false)
-		if !r.ok || r.mods != 2*(5*agree.Cases+5) {
+		addCase(&r, []nativeobj.Package{lp}, "")
+		for i in 0..4 {
+			let src = concatSource(agree.Seed(i))
+			let p = nativelower.Checked("prog", "prog.ergo", src) catch {
+			case nativeplan.NotLowered:
+				return false
+			}
+			addCase(&r, []nativeobj.Package{p}, wantOf(agree.Eval(src, "string"), "string"))
+		}
+		addCase(&r, []nativeobj.Package{ifacePackage(agree.Seed(0))}, "")
+		addCase(&r, []nativeobj.Package{allocPackage(agree.Seed(0))}, "")
+		if !r.ok || r.bad.Len() > 0 || r.mods != 2*(7*agree.Cases+11) {
 			return false
 		}
 		let n = r.plan.Len()
@@ -154,7 +168,7 @@ let sep = "\x01"
 
 let oracleSteps = 50000000
 
-type runSet { names []string, texts []string, plan []string, mods int, ok bool }
+type runSet { names []string, texts []string, plan []string, mods int, ok bool, bad []string }
 
 func addRun(r mut runSet, mod int, limit int, want string) {
 	r.plan = r.plan.Append("\(mod) \(limit)")
@@ -177,30 +191,24 @@ func addModule(r mut runSet, pkgs []nativeobj.Package, dispatch bool) int fails 
 	r.mods - 1
 }
 
-func addCase(r mut runSet, pkgs []nativeobj.Package, want string, refused bool) {
+func addCase(r mut runSet, pkgs []nativeobj.Package, want string) {
 	let s = addModule(r, pkgs, false) catch {
 	case nativeplan.NotLowered as n:
-		if !refused || !strings.Contains(n.Kind, "slice") {
-			r.ok = false
-		}
-		return
-	}
-	if refused {
-		r.ok = false
+		r.bad = r.bad.Append(n.Kind + ": " + n.Why)
 		return
 	}
 	let d = addModule(r, pkgs, true) catch {
-	case nativeplan.NotLowered:
-		r.ok = false
+	case nativeplan.NotLowered as n:
+		r.bad = r.bad.Append(n.Kind + ": " + n.Why)
 		return
 	}
 	let (m0, steps) = modelOutcome(pkgs, 0) catch {
-	case nativeplan.NotLowered:
-		r.ok = false
+	case nativeplan.NotLowered as n:
+		r.bad = r.bad.Append("model " + n.Kind + ": " + n.Why)
 		return
 	}
 	if want != "" && m0 != want {
-		r.ok = false
+		r.bad = r.bad.Append("model " + m0 + " want " + want)
 	}
 	addRun(r, s, -1, m0)
 	addRun(r, d, -1, m0)
@@ -209,8 +217,8 @@ func addCase(r mut runSet, pkgs []nativeobj.Package, want string, refused bool) 
 			continue
 		}
 		let (ml, _) = modelOutcome(pkgs, limit) catch {
-		case nativeplan.NotLowered:
-			r.ok = false
+		case nativeplan.NotLowered as n:
+			r.bad = r.bad.Append("model " + n.Kind + ": " + n.Why)
 			return
 		}
 		addRun(r, s, limit, ml)
@@ -245,6 +253,61 @@ func unsignedPackage(p nativeobj.Package) nativeobj.Package {
 
 func longLoopSource(k int) string {
 	"type P { X int, Y int }\n\nfunc dot(a int, b int) int {\n\tlet p = P{X: a, Y: b}\n\tlet q = P{X: p.Y + a, Y: p.X}\n\tp.X * q.X + q.Y\n}\n\nfunc Main(argc int) int {\n\tlet mut acc = \(k % 7)\n\tfor i in 0..100000 {\n\t\tlet d = dot(i, argc)\n\t\tacc = acc ^ d\n\t}\n\tacc\n}\n"
+}
+
+func concatSource(k int) string {
+	let words = []string{"ab", "", "xyz", "q"}
+	let a = words[k%4]
+	let b = words[(k/4)%4]
+	"func pick(n int) string {\n\tif n > \(k % 3) {\n\t\treturn \"\(a)\"\n\t}\n\t\"\(b)\"\n}\n\nfunc Main(argc int) string {\n\tlet x = pick(argc)\n\tlet y = pick(argc + 1)\n\tlet z = x + y\n\tz + x\n}\n"
+}
+
+func handFunc(name string, params []int, results []int, slots []int, ops []nativeobj.Op) nativeobj.Func {
+	let mut lines = []int{}
+	for i in 0..ops.Len() {
+		lines = lines.Append(2 + i)
+	}
+	nativeobj.Func{Name: name, Params: params, Results: results, Slots: slots, Ops: ops, Lines: lines, Line: 1, Col: 1, File: 0}
+}
+
+func handPackage(types []nativeobj.TypeDef, f nativeobj.Func) nativeobj.Package {
+	nativeobj.Package{Path: "prog", Name: "prog", File: "prog.ergo", Files: []string{"prog.ergo"}, Types: types, Imports: []nativeobj.Import{}, Globals: []nativeobj.Global{}, Funcs: []nativeobj.Func{f}, Inits: []int{}}
+}
+
+func ifacePackage(k int) nativeobj.Package {
+	let types = []nativeobj.TypeDef{nativeobj.IntType(), nativeobj.StructType("Sq", "prog", true, []nativeobj.FieldDef{nativeobj.FieldDef{Name: "S", Type: 0, Exported: true}}), nativeobj.AnyType(), nativeobj.BasicType(nativeobj.KBool), nativeobj.StructType("Other", "prog", true, []nativeobj.FieldDef{})}
+	let ops = []nativeobj.Op{
+		nativeobj.Const{Dst: 1, V: k%9 + 2},
+		nativeobj.Arith{Dst: 1, Kind: nativeobj.AAdd, A: 0, B: 1},
+		nativeobj.RecordLit{Dst: 2, Vals: []int{1}},
+		nativeobj.MakeIface{Dst: 3, Src: 2},
+		nativeobj.IfaceIs{Dst: 4, Iface: 3, ConcreteType: 1},
+		nativeobj.IfaceIs{Dst: 8, Iface: 3, ConcreteType: 4},
+		nativeobj.IfaceData{Dst: 5, Iface: 3},
+		nativeobj.FieldGet{Dst: 6, Base: 5, Field: 0},
+		nativeobj.Convert{Dst: 7, Src: 4},
+		nativeobj.Convert{Dst: 9, Src: 8},
+		nativeobj.Arith{Dst: 7, Kind: nativeobj.AMul, A: 7, B: 6},
+		nativeobj.Arith{Dst: 7, Kind: nativeobj.AAdd, A: 7, B: 9},
+		nativeobj.Return{Vals: []int{7}},
+	}
+	handPackage(types, handFunc("Main", []int{0}, []int{0}, []int{0, 0, 1, 2, 3, 1, 0, 0, 3, 0}, ops))
+}
+
+func allocPackage(k int) nativeobj.Package {
+	let types = []nativeobj.TypeDef{nativeobj.IntType(), nativeobj.StructType("P", "prog", true, []nativeobj.FieldDef{nativeobj.FieldDef{Name: "X", Type: 0, Exported: true}, nativeobj.FieldDef{Name: "Y", Type: 0, Exported: true}}), nativeobj.PtrType(1)}
+	let ops = []nativeobj.Op{
+		nativeobj.Const{Dst: 1, V: k%13 + 3},
+		nativeobj.Alloc{Dst: 2},
+		nativeobj.FieldSet{Ptr: 2, Field: 0, Val: 0},
+		nativeobj.FieldSet{Ptr: 2, Field: 1, Val: 1},
+		nativeobj.FieldGet{Dst: 3, Base: 2, Field: 0},
+		nativeobj.FieldGet{Dst: 4, Base: 2, Field: 1},
+		nativeobj.Arith{Dst: 3, Kind: nativeobj.AMul, A: 3, B: 4},
+		nativeobj.Arith{Dst: 3, Kind: nativeobj.AAdd, A: 3, B: 4},
+		nativeobj.Return{Vals: []int{3}},
+	}
+	handPackage(types, handFunc("Main", []int{0}, []int{0}, []int{0, 0, 2, 0, 0}, ops))
 }
 
 func framed(p nativeobj.Package, name string) bool {
@@ -301,8 +364,9 @@ let programScript = "const fs = require('fs');\n" +
 	"    const e = instance.exports; mem = e.memory;\n" +
 	"    if (limit >= 0) e.ergo_steps_limit.value = BigInt(limit);\n" +
 	"    try { e._start(); if (code === null) code = 0; } catch (x) { if (x !== 'exit') { err += 'trap: ' + x + '\\n'; code = 134; } }\n" +
-	"    const got = code + '\\u0001' + out + '\\u0001' + err.split('\\n')[0] + '\\u0001' + (e.live ? e.live() : 0);\n" +
-	"    const want = fs.readFileSync('want' + r + '.txt', 'utf8');\n" +
+	"    const want = fs.readFileSync('want' + r + '.txt', 'utf8'); const wl = want.split('\\u0001');\n" +
+	"    const live = wl[2] === '' ? (e.live ? e.live() : 0) : wl[3];\n" +
+	"    const got = code + '\\u0001' + out + '\\u0001' + err.split('\\n')[0] + '\\u0001' + live;\n" +
 	"    if (got !== want) bad.push('run ' + r + ' (mod' + m + ' limit ' + limit + '): got ' + JSON.stringify(got) + ' want ' + JSON.stringify(want));\n" +
 	"  }\n" +
 	"  process.stdout.write(bad.length ? bad.join('\\n') : 'ok ' + plan.length);\n" +

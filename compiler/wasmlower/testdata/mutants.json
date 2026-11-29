@@ -153,6 +153,51 @@
       "to": "\tk(&a, -2)\n\tb(&a, wasm.OpI32Eq)\n",
       "rule": "An alloc memory cannot grow for is 0, which the caller reports as the out-of-memory defect.",
       "killers": ["compiler/wasmlower:law:WasmRun.RuntimeKeepsTheHeapLaws"]
+    },
+    {
+      "name": "wasmlower-rc-drop-as-dup",
+      "origin": "NB-6B-WASM-LOWER",
+      "file": "compiler/wasmlower/heap.ergo", "decl": "emitRC",
+      "from": "rcCall(c, o.Slot, w, if o.Dup { g.rt.dup } else { g.rt.drop })",
+      "to": "rcCall(c, o.Slot, w, g.rt.dup)",
+      "rule": "Each drop of PlanRC's plan drops the references of its slot, so a main that returns leaves no heap block live.",
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
+    },
+    {
+      "name": "wasmlower-index-unchecked",
+      "origin": "NB-6B-WASM-LOWER",
+      "file": "compiler/wasmlower/heap.ergo", "decl": "emitIndex",
+      "from": "\top(c, wasm.OpI64GeU)\n",
+      "to": "\top(c, wasm.OpI64GtU)\n",
+      "rule": "An index at or past the slice's length is the index defect, with Go's report.",
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
+    },
+    {
+      "name": "wasmlower-slicelit-length-off",
+      "origin": "NB-6B-WASM-LOWER",
+      "file": "compiler/wasmlower/heap.ergo", "decl": "emitSliceLit",
+      "from": "\twasm.I64Const(&c.code, int64(n))\n\tset(c, x.Dst, 1)\n",
+      "to": "\twasm.I64Const(&c.code, int64(n+1))\n\tset(c, x.Dst, 1)\n",
+      "rule": "A slice literal's length is its element count.",
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
+    },
+    {
+      "name": "wasmlower-concat-not-kept",
+      "origin": "NB-6B-WASM-LOWER",
+      "file": "compiler/wasmlower/heap.ergo", "decl": "emitConcat",
+      "from": "\twasm.LocalGet(&c.code, c.ptr)\n\twasm.Call(&c.code, g.rt.keep)\n\tget(c, x.A, 1)\n",
+      "to": "\tget(c, x.A, 1)\n",
+      "rule": "A concatenated string's block is kept static, outside the count of live blocks, since the plan counts no string.",
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
+    },
+    {
+      "name": "wasmlower-iface-type-word-off",
+      "origin": "NB-6B-WASM-LOWER",
+      "file": "compiler/wasmlower/heap.ergo", "decl": "emitIfaceIs",
+      "from": "int64(nativelower.TypeWord(c.p, x.ConcreteType))",
+      "to": "int64(nativelower.TypeWord(c.p, x.ConcreteType)+1)",
+      "rule": "An interface holds its concrete type's type word, the one nativelower writes.",
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
     }
   ]
 }

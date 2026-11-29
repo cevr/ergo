@@ -8,7 +8,9 @@ let OverStepsStatus = 1
 
 let overHead = "error: OverSteps{Limit:"
 let overTail = "}\n"
-let digitsEnd = 64
+let digitsEnd = 88
+
+let digits2End = 120
 
 // StepsLimitExport is the module's exported mutable i64 global the entry
 // reads its step limit from when it starts: Options.Steps unless the host
@@ -50,40 +52,48 @@ func iovec(c mut wasm.CodeBuf, i int, ptr int, length int) {
 	wasm.I32Store(c, uint32(2), uint32(4))
 }
 
-func overCode(g prog, head int, tail int) wasm.CodeBuf {
-	let mut c = wasm.NewCodeBuf()
-	wasm.I32Const(&c, int32(digitsEnd))
-	wasm.LocalSet(&c, uint32(0))
-	wasm.GlobalGet(&c, g.limit)
-	wasm.LocalSet(&c, uint32(1))
-	wasm.Loop(&c, wasm.BlockEmpty)
-	wasm.LocalGet(&c, uint32(0))
-	wasm.I32Const(&c, int32(1))
+func digits(c mut wasm.CodeBuf, addr uint32, val uint32, end int) {
+	wasm.I32Const(c, int32(end))
+	wasm.LocalSet(c, addr)
+	wasm.Loop(c, wasm.BlockEmpty)
+	wasm.LocalGet(c, addr)
+	wasm.I32Const(c, int32(1))
 	wasm.U8(&c.Buf, wasm.OpI32Sub)
-	wasm.LocalTee(&c, uint32(0))
-	wasm.LocalGet(&c, uint32(1))
-	wasm.I64Const(&c, int64(10))
+	wasm.LocalTee(c, addr)
+	wasm.LocalGet(c, val)
+	wasm.I64Const(c, int64(10))
 	wasm.U8(&c.Buf, wasm.OpI64RemU)
-	wasm.I64Const(&c, int64(48))
+	wasm.I64Const(c, int64(48))
 	wasm.U8(&c.Buf, wasm.OpI64Add)
-	wasm.I64Store8(&c, uint32(0), uint32(0))
-	wasm.LocalGet(&c, uint32(1))
-	wasm.I64Const(&c, int64(10))
+	wasm.I64Store8(c, uint32(0), uint32(0))
+	wasm.LocalGet(c, val)
+	wasm.I64Const(c, int64(10))
 	wasm.U8(&c.Buf, wasm.OpI64DivU)
-	wasm.LocalTee(&c, uint32(1))
+	wasm.LocalTee(c, val)
 	wasm.U8(&c.Buf, wasm.OpI64Eqz)
 	wasm.U8(&c.Buf, wasm.OpI32Eqz)
-	wasm.BrIf(&c, uint32(0))
-	wasm.End(&c)
-	iovec(&c, 0, head, overHead.Len())
-	wasm.I32Const(&c, int32(iovecAt+8))
-	wasm.LocalGet(&c, uint32(0))
-	wasm.I32Store(&c, uint32(2), uint32(0))
-	wasm.I32Const(&c, int32(iovecAt+12))
-	wasm.I32Const(&c, int32(digitsEnd))
-	wasm.LocalGet(&c, uint32(0))
+	wasm.BrIf(c, uint32(0))
+	wasm.End(c)
+}
+
+func iovecAtLocal(c mut wasm.CodeBuf, i int, addr uint32, end int) {
+	wasm.I32Const(c, int32(iovecAt+8*i))
+	wasm.LocalGet(c, addr)
+	wasm.I32Store(c, uint32(2), uint32(0))
+	wasm.I32Const(c, int32(iovecAt+8*i+4))
+	wasm.I32Const(c, int32(end))
+	wasm.LocalGet(c, addr)
 	wasm.U8(&c.Buf, wasm.OpI32Sub)
-	wasm.I32Store(&c, uint32(2), uint32(0))
+	wasm.I32Store(c, uint32(2), uint32(0))
+}
+
+func overCode(g prog, head int, tail int) wasm.CodeBuf {
+	let mut c = wasm.NewCodeBuf()
+	wasm.GlobalGet(&c, g.limit)
+	wasm.LocalSet(&c, uint32(1))
+	digits(&c, uint32(0), uint32(1), digitsEnd)
+	iovec(&c, 0, head, overHead.Len())
+	iovecAtLocal(&c, 1, uint32(0), digitsEnd)
 	iovec(&c, 2, tail, overTail.Len())
 	wasm.I32Const(&c, int32(2))
 	wasm.I32Const(&c, int32(iovecAt))
