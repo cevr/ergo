@@ -23,17 +23,20 @@ type TurnSample {
 	Usage   ProviderUsage,
 }
 
-// ToolSample is one tool result delivered to a worker, to record: the call it answers, the tool and the kind its adapter declares, the bytes delivered and whole, and the delivered text's lines.
+// ToolSample is one tool result delivered to a worker, to record: the call it answers, the tool and the kind its adapter declares, the bytes delivered and whole, the delivered text's lines, and for a read the lines asked for, the declaration around them and the bytes asked for outside it.
 type ToolSample {
-	Unit      string,
-	Session   string,
-	CallID    string,
-	Tool      string,
-	Kind      string,
-	Bytes     int,
-	FullBytes int,
-	Lines     []memory.MeterLine,
-	AtMs      int64,
+	Unit        string,
+	Session     string,
+	CallID      string,
+	Tool        string,
+	Kind        string,
+	Bytes       int,
+	FullBytes   int,
+	Lines       []memory.MeterLine,
+	AtMs        int64,
+	Asked       memory.MeterSpan,
+	Decl        memory.MeterSpan,
+	OutsideDecl memory.MeterReading,
 }
 
 // CompactionSample is one compaction of a session's transcript, to record.
@@ -100,7 +103,7 @@ func RecordTurn(s memory.Store, id string, t TurnSample) memory.TurnMeterRecord 
 
 // RecordTool appends r to the ledger after its session's latest turn, with the bytes of its lines the session was already delivered.
 func RecordTool(s memory.Store, id string, r ToolSample) fails memory.StoreFailed | memory.InvalidInput {
-	let input memory.MeterInput = memory.MeterToolInput{Unit: r.Unit, Session: r.Session, CallID: r.CallID, Tool: r.Tool, Kind: r.Kind, Bytes: r.Bytes, FullBytes: r.FullBytes, Lines: r.Lines, AtMs: r.AtMs}
+	let input memory.MeterInput = memory.MeterToolInput{Unit: r.Unit, Session: r.Session, CallID: r.CallID, Tool: r.Tool, Kind: r.Kind, Bytes: r.Bytes, FullBytes: r.FullBytes, Lines: r.Lines, AtMs: r.AtMs, Asked: r.Asked, Decl: r.Decl, OutsideDecl: r.OutsideDecl}
 	let _ = try put(s, id, r.AtMs, input)
 }
 
@@ -151,7 +154,7 @@ func play(s memory.Store, seed int) bool {
 			for _, l in lines {
 				bytes = bytes + l.Bytes
 			}
-			RecordTool(s, "p-tool-\(i)", ToolSample{Unit: unit, Session: session, CallID: "c\(i)", Tool: "shell", Kind: kinds[x%4], Bytes: bytes, FullBytes: bytes + x%3*100, Lines: lines, AtMs: at}) catch {
+			RecordTool(s, "p-tool-\(i)", ToolSample{Unit: unit, Session: session, CallID: "c\(i)", Tool: "shell", Kind: kinds[x%4], Bytes: bytes, FullBytes: bytes + x%3*100, Lines: lines, AtMs: at, Asked: memory.MeterNoSpan{Why: "not a read"}, Decl: memory.MeterNoSpan{Why: "not a read"}, OutsideDecl: memory.MeterUnreported{Why: "not a read"}}) catch {
 			case memory.StoreFailed, memory.InvalidInput:
 				return false
 			}
@@ -259,7 +262,7 @@ func boundHolds(seed int) bool {
 		text = text + "distinct \(seed) \(i)\n"
 		i = i + 1
 	}
-	RecordTool(s, "big", ToolSample{Unit: "u", Session: "big", CallID: "c", Tool: "read", Kind: "read", Bytes: text.Len(), FullBytes: text.Len(), Lines: LinesOf(text), AtMs: int64(1)}) catch {
+	RecordTool(s, "big", ToolSample{Unit: "u", Session: "big", CallID: "c", Tool: "read", Kind: "read", Bytes: text.Len(), FullBytes: text.Len(), Lines: LinesOf(text), AtMs: int64(1), Asked: memory.MeterNoSpan{Why: "not a read"}, Decl: memory.MeterNoSpan{Why: "not a read"}, OutsideDecl: memory.MeterUnreported{Why: "not a read"}}) catch {
 	case memory.StoreFailed, memory.InvalidInput:
 		return false
 	}

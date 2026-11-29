@@ -1,5 +1,9 @@
+import exec
 import fs
 import fstest
+import github.com/cevr/ergo/modules/atlas/adapter
+import github.com/cevr/ergo/modules/atlas/subagent
+import github.com/cevr/ergo/modules/atlas/tools
 import strings
 
 // ResultCap is the most bytes of one tool result the loop delivers inline, as the provider's adapter declares it, or why there is no cap.
@@ -131,4 +135,55 @@ law TheSpillHoldsTheWholeResult(seed int) {
 		return text.Len() <= capBytes && c.Delivered == text && spilledOnDisk(text, capBytes)
 	}
 	spilledOnDisk(text, capBytes) && text.Len() > capBytes && strings.HasPrefix(text, c.Head) && strings.HasSuffix(text, c.Tail) && c.Delivered.Len() <= capBytes && c.Head.Len()+c.Tail.Len() < text.Len() && strings.HasPrefix(c.Delivered, c.Head) && strings.HasSuffix(c.Delivered, c.Tail) && strings.Contains(c.Delivered, "spill/c1.txt")
+}
+
+func toolBytes(n int) string {
+	let line = "0123456789abcde\n"
+	strings.Repeat(line, n/line.Len()) + strings.Repeat("x", n%line.Len())
+}
+
+func shellOf(out string) (tools.ToolResult, int) {
+	let cmd = exec.WithDir(exec.New("sh", []string{"-c", "produce"}), "/run")
+	let ctx = tools.DefaultToolContext("/run", adapter.ModeYolo, adapter.CapabilitiesFor(adapter.AnthropicDirect, false))
+	with context { exec.Runner: exec.Script{Results: Map[string, exec.Result]{exec.Key(cmd): exec.Result{Status: 0, Stdout: out, Stderr: ""}}} } {
+		let (_, res) = tools.RunShell(tools.ShellArgs{Command: "produce", Cwd: "", Background: false}, tools.NewToolState("t", subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, 0), ctx) catch {
+		case tools.ResultOverCeiling as o:
+			return (tools.ToolResult{Text: "", Failed: true}, o.Bytes)
+		case _:
+			return (tools.ToolResult{Text: "", Failed: true}, -1)
+		}
+		(res, 0)
+	}
+}
+
+// TheSpillHoldsEveryByteTheToolProduced: a shell result of any size up to the tools' ceiling, on both sides of 32 KB and of the ceiling, reaches the loop whole; under the adapter's cap its head begins it and its spill file holds every byte of it; one over the ceiling is ResultOverCeiling with its size, never a cut result.
+law TheSpillHoldsEveryByteTheToolProduced(seed int) {
+	let c = tools.MaxToolResultBytes()
+	let sizes = []int{32767, 32768, 32769, c - 1, c, c + 1, 1 + ((seed%70000)+70000)%70000}
+	let n = sizes[((seed%7)+7)%7]
+	let out = toolBytes(n)
+	let (res, over) = shellOf(out)
+	if n > c {
+		return over == n && res.Failed
+	}
+	if over != 0 || res.Text != out {
+		return false
+	}
+	let fix = fstest.NewFixture([]string{"/run"}, Map[string, string]{}) catch {
+	case fstest.BadFixture:
+		return false
+	}
+	let mem = fstest.MemoryOf(fix)
+	with context { fs.Files: mem, fs.Writes: mem } {
+		let d = SpillResult(res.Text, CapBytes{N: 8192}, "/run/spill", "/run", "c1")
+		if d.SpillPath == "" {
+			return n <= 8192 && d.Text == out
+		}
+		let back = fs.Files.ReadFile(d.SpillPath) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		let capped = CapResult(out, 8192, "spill/c1.txt")
+		back == out && d.FullBytes == n && d.Text.Len() <= 8192 && strings.HasPrefix(out, capped.Head) && strings.HasPrefix(d.Text, capped.Head)
+	}
 }

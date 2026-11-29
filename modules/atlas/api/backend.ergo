@@ -1303,7 +1303,7 @@ func ContextMeter(s Service, input ContextMeterInput) ContextMeterOutput fails m
 	}
 	let mut units = []UnitReReadView{}
 	for _, u in r.Units {
-		units = units.Append(UnitReReadView{Unit: u.Unit, Turns: u.Turns, ReRead: tallyView(u.ReRead)})
+		units = units.Append(UnitReReadView{Unit: u.Unit, Turns: u.Turns, ReRead: tallyView(u.ReRead), OutsideDecl: tallyView(u.OutsideDecl)})
 	}
 	ContextMeterOutput{Scope: r.Scope, Units: units, Sessions: sessions, Total: usageView(r.Total)}
 }
