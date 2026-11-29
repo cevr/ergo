@@ -228,7 +228,11 @@ static uint32_t settle(ErgoCause *c, uint64_t *failure) {
 static void lock(ErgoTask *t) {
     while (atomic_exchange_explicit(&t->lock, 1u, memory_order_acquire) != 0u) {
         while (atomic_load_explicit(&t->lock, memory_order_relaxed) != 0u) {
+#if defined(__x86_64__)
             __builtin_ia32_pause();
+#elif defined(__aarch64__)
+            __asm__ __volatile__("yield");
+#endif
         }
     }
 }

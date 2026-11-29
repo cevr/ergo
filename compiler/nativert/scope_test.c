@@ -250,7 +250,7 @@ static void scn_real(uint32_t workers, bool join, bool c2_fail) {
     c.c2_fail = c2_fail;
     c.stop_at = -1;
     for (int i = 0; i < 3; i++) {
-        CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, c.fds[i]) == 0);
+        CHECK(socketpair(AF_UNIX, SOCK_STREAM, 0, c.fds[i]) == 0);
     }
     /* Close mode: R's end stops every task in the ring (the I1 path);
        join mode with a failing C2: the join stops C1, whose end stops G. */
