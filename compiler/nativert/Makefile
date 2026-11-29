@@ -22,7 +22,7 @@ SCHED_SRCS = fiber.c sched.c
 SCHED_HDRS = sched.h fiber.h ergo_rt.h
 BOUND ?= $(shell command -v systemd-run >/dev/null 2>&1 && echo systemd-run --user --scope -q -p MemoryMax=2G -p MemorySwapMax=0 --)
 
-.PHONY: all test test-hosted test-freestanding test-asan test-std test-std-asan test-std-freestanding test-sched test-sched-asan test-sched-tsan clean
+.PHONY: all test test-hosted test-freestanding test-asan test-std test-std-asan test-std-freestanding test-std-compile test-sched test-sched-asan test-sched-tsan clean
 
 all: libergort.a
 
@@ -65,6 +65,13 @@ test-sched-tsan: $(SCHED_SRCS) sched_test.c $(SCHED_HDRS)
 	rm -f sched_test_tsan_bin
 
 test-std: test-std-asan test-std-freestanding
+
+# Compiles std's primitives and their laws alone, on a target the system
+# layer (ergo_sys.c) does not support yet, such as macOS.
+test-std-compile: $(STD_SRCS) ergo_std_test.c ergo_rt.h
+	$(CC) $(CFLAGS) -c $(STD_SRCS) -o ergo_std_compile.o
+	$(CC) $(CFLAGS) -c ergo_std_test.c -o ergo_std_test_compile.o
+	rm -f ergo_std_compile.o ergo_std_test_compile.o
 
 test-std-asan: $(SRCS) $(STD_SRCS) ergo_std_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(SRCS) $(STD_SRCS) ergo_std_test.c -o ergo_std_test_asan_bin
