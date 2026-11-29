@@ -1,3 +1,4 @@
+import bits
 import exec
 import filepath
 import fs
@@ -138,15 +139,6 @@ func verifyAllAgainstBatch(repoDir string, odb ODB, hexIds []string, pathEnv Map
 	}
 }
 
-func appendU32BE(out []byte, v uint32) []byte {
-	let mut res = out
-	res = res.Append(byte((v >> uint32(24)) & uint32(0xff)))
-	res = res.Append(byte((v >> uint32(16)) & uint32(0xff)))
-	res = res.Append(byte((v >> uint32(8)) & uint32(0xff)))
-	res = res.Append(byte(v & uint32(0xff)))
-	res
-}
-
 func sha1Bytes(data []byte) []byte fails oracle.Mismatch {
 	let d = sha1dc.Sum(data) catch {
 	case sha1dc.CollisionDetected:
@@ -161,8 +153,8 @@ func sha1Bytes(data []byte) []byte fails oracle.Mismatch {
 
 func buildSyntheticSingleBlobPackAndIdx(indexedOid oid.OID, actualPayload []byte) ([]byte, []byte) fails oracle.Mismatch {
 	let mut packBody = "PACK".Bytes()
-	packBody = appendU32BE(packBody, uint32(2))
-	packBody = appendU32BE(packBody, uint32(1))
+	packBody = bits.AppendUint32BE(packBody, uint32(2))
+	packBody = bits.AppendUint32BE(packBody, uint32(1))
 	let n = actualPayload.Len()
 	packBody = packBody.Append(byte(0x30 | (n & 0x0f)))
 	packBody = slices.AppendAll(packBody, zlib.Deflate(actualPayload))
@@ -170,15 +162,15 @@ func buildSyntheticSingleBlobPackAndIdx(indexedOid oid.OID, actualPayload []byte
 	let packRaw = slices.AppendAll(packBody, packSum)
 
 	let mut idxBody = []byte{byte(0xff), byte(0x74), byte(0x4f), byte(0x63)}
-	idxBody = appendU32BE(idxBody, uint32(2))
+	idxBody = bits.AppendUint32BE(idxBody, uint32(2))
 	let firstByte = int(indexedOid.Raw[0])
 	for b in 0..256 {
 		let count = if b < firstByte { uint32(0) } else { uint32(1) }
-		idxBody = appendU32BE(idxBody, count)
+		idxBody = bits.AppendUint32BE(idxBody, count)
 	}
 	idxBody = slices.AppendAll(idxBody, indexedOid.Raw)
-	idxBody = appendU32BE(idxBody, uint32(0))
-	idxBody = appendU32BE(idxBody, uint32(12))
+	idxBody = bits.AppendUint32BE(idxBody, uint32(0))
+	idxBody = bits.AppendUint32BE(idxBody, uint32(12))
 	idxBody = slices.AppendAll(idxBody, packSum)
 	let idxSum = try sha1Bytes(idxBody)
 	let idxRaw = slices.AppendAll(idxBody, idxSum)

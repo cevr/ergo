@@ -1,3 +1,4 @@
+import bits
 import exec
 import filepath
 import fs
@@ -18,50 +19,26 @@ let onOracle = context needs fstest.TestAmbient {
 	os.Process:  os.NewTestHost(),
 }
 
-func appendU16BE(buf []byte, v uint16) []byte {
-	let mut out = buf
-	out = out.Append(byte((v >> uint16(8)) & uint16(0xff)))
-	out = out.Append(byte(v & uint16(0xff)))
-	out
-}
-
-func appendU32BE(buf []byte, v uint32) []byte {
-	let mut out = buf
-	out = out.Append(byte((v >> uint32(24)) & uint32(0xff)))
-	out = out.Append(byte((v >> uint32(16)) & uint32(0xff)))
-	out = out.Append(byte((v >> uint32(8)) & uint32(0xff)))
-	out = out.Append(byte(v & uint32(0xff)))
-	out
-}
-
-func appendBytes(buf []byte, src []byte) []byte {
-	let mut out = buf
-	for b in src {
-		out = out.Append(b)
-	}
-	out
-}
-
 func encodeV2IndexWithExtension(format oid.Format, entries []Entry, extSig string, extPayload []byte) []byte {
 	let sorted = slices.SortFunc(entries, compareEntries)
 	let mut buf = "DIRC".Bytes()
-	buf = appendU32BE(buf, uint32(2))
-	buf = appendU32BE(buf, uint32(sorted.Len()))
+	buf = bits.AppendUint32BE(buf, uint32(2))
+	buf = bits.AppendUint32BE(buf, uint32(sorted.Len()))
 	for e in sorted {
 		let startLen = buf.Len()
 		for _ in 0..6 {
-			buf = appendU32BE(buf, uint32(0))
+			buf = bits.AppendUint32BE(buf, uint32(0))
 		}
-		buf = appendU32BE(buf, e.Mode)
-		buf = appendU32BE(buf, uint32(0))
-		buf = appendU32BE(buf, uint32(0))
-		buf = appendU32BE(buf, e.FileSize)
-		buf = appendBytes(buf, e.OID.Raw)
+		buf = bits.AppendUint32BE(buf, e.Mode)
+		buf = bits.AppendUint32BE(buf, uint32(0))
+		buf = bits.AppendUint32BE(buf, uint32(0))
+		buf = bits.AppendUint32BE(buf, e.FileSize)
+		buf = slices.AppendAll(buf, e.OID.Raw)
 		let nameBytes = e.Path.Bytes()
 		let nameLen = if nameBytes.Len() < 0x0fff { uint16(nameBytes.Len()) } else { uint16(0x0fff) }
 		let flags = (uint16(e.Stage&3) << uint16(12)) | nameLen
-		buf = appendU16BE(buf, flags)
-		buf = appendBytes(buf, nameBytes)
+		buf = bits.AppendUint16BE(buf, flags)
+		buf = slices.AppendAll(buf, nameBytes)
 		let unpadded = buf.Len() - startLen
 		let pad = 8 - (unpadded % 8)
 		for _ in 0..pad {
@@ -69,9 +46,9 @@ func encodeV2IndexWithExtension(format oid.Format, entries []Entry, extSig strin
 		}
 	}
 	if extSig != "" {
-		buf = appendBytes(buf, extSig.Bytes())
-		buf = appendU32BE(buf, uint32(extPayload.Len()))
-		buf = appendBytes(buf, extPayload)
+		buf = slices.AppendAll(buf, extSig.Bytes())
+		buf = bits.AppendUint32BE(buf, uint32(extPayload.Len()))
+		buf = slices.AppendAll(buf, extPayload)
 	}
 	oid.Signed(format, buf) catch {
 	case oid.Collision:
@@ -416,7 +393,7 @@ test ExtensionsAndCorruptionMatrix {
 	}
 	assert sawMand
 
-	let mut badMagic = appendBytes([]byte{}, optRaw)
+	let mut badMagic = slices.AppendAll([]byte{}, optRaw)
 	badMagic[0] = byte('X')
 	let mut sawBadMagic = false
 	let _ = Parse(oid.Sha1, badMagic) catch {
@@ -429,7 +406,7 @@ test ExtensionsAndCorruptionMatrix {
 	}
 	assert sawBadMagic
 
-	let mut badVerBody = appendBytes([]byte{}, optRaw[:optRaw.Len()-20])
+	let mut badVerBody = slices.AppendAll([]byte{}, optRaw[:optRaw.Len()-20])
 	badVerBody[7] = byte(5)
 	let badVerRaw = oid.Signed(oid.Sha1, badVerBody) catch {
 	case oid.Collision:
@@ -457,7 +434,7 @@ test ExtensionsAndCorruptionMatrix {
 	}
 	assert sawTrunc
 
-	let mut flipped = appendBytes([]byte{}, optRaw)
+	let mut flipped = slices.AppendAll([]byte{}, optRaw)
 	flipped[flipped.Len()-1] = flipped[flipped.Len()-1] ^ byte(1)
 	let mut sawSum = false
 	let _ = Parse(oid.Sha1, flipped) catch {
@@ -472,19 +449,19 @@ test ExtensionsAndCorruptionMatrix {
 
 	let id0 = try oid.HashObject(oid.Sha1, oid.Blob, "v4-bad-strip".Bytes())
 	let mut badV4Body = "DIRC".Bytes()
-	badV4Body = appendU32BE(badV4Body, uint32(4))
-	badV4Body = appendU32BE(badV4Body, uint32(1))
+	badV4Body = bits.AppendUint32BE(badV4Body, uint32(4))
+	badV4Body = bits.AppendUint32BE(badV4Body, uint32(1))
 	for _ in 0..6 {
-		badV4Body = appendU32BE(badV4Body, uint32(0))
+		badV4Body = bits.AppendUint32BE(badV4Body, uint32(0))
 	}
-	badV4Body = appendU32BE(badV4Body, ModeRegular)
-	badV4Body = appendU32BE(badV4Body, uint32(0))
-	badV4Body = appendU32BE(badV4Body, uint32(0))
-	badV4Body = appendU32BE(badV4Body, uint32(12))
-	badV4Body = appendBytes(badV4Body, id0.Raw)
-	badV4Body = appendU16BE(badV4Body, uint16(5))
+	badV4Body = bits.AppendUint32BE(badV4Body, ModeRegular)
+	badV4Body = bits.AppendUint32BE(badV4Body, uint32(0))
+	badV4Body = bits.AppendUint32BE(badV4Body, uint32(0))
+	badV4Body = bits.AppendUint32BE(badV4Body, uint32(12))
+	badV4Body = slices.AppendAll(badV4Body, id0.Raw)
+	badV4Body = bits.AppendUint16BE(badV4Body, uint16(5))
 	badV4Body = badV4Body.Append(byte(5))
-	badV4Body = appendBytes(badV4Body, "a.txt".Bytes())
+	badV4Body = slices.AppendAll(badV4Body, "a.txt".Bytes())
 	badV4Body = badV4Body.Append(byte(0))
 	let badV4Raw = oid.Signed(oid.Sha1, badV4Body) catch {
 	case oid.Collision:

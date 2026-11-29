@@ -1,19 +1,13 @@
+import bits
 import fs
+import github.com/cevr/ergo/modules/git/oid
 import hex
 import option
 import slices
 import strings
-import github.com/cevr/ergo/modules/git/oid
-
-func readU32BE(b []byte, off int) uint32 {
-		(uint32(b[off]) << uint32(24)) |
-		(uint32(b[off+1]) << uint32(16)) |
-		(uint32(b[off+2]) << uint32(8)) |
-		uint32(b[off+3])
-}
 
 func readU64BE(b []byte, off int) uint64 {
-	(uint64(readU32BE(b, off)) << uint64(32)) | uint64(readU32BE(b, off+4))
+	(uint64(bits.Uint32BE(b, off)) << uint64(32)) | uint64(bits.Uint32BE(b, off+4))
 }
 
 func verifyTrailers(format oid.Format, raw []byte) (oid.OID, oid.OID) fails Truncated | ChecksumMismatch {
@@ -50,7 +44,7 @@ func parseFanout(raw []byte, base int) []uint32 fails CorruptFanout {
 	let mut fanout = slices.WithCapacity[uint32](256)
 	let mut prev = uint32(0)
 	for i in 0..256 {
-		let cur = readU32BE(raw, base+i*4)
+		let cur = bits.Uint32BE(raw, base+i*4)
 		if i > 0 && cur < prev {
 			return CorruptFanout{Bucket: i, Prev: prev, Cur: cur}
 		}
@@ -99,8 +93,8 @@ func parseV2(format oid.Format, raw []byte) Index fails Truncated | CorruptFanou
 		if i < bucketLo || i >= bucketHi {
 			return CorruptFanout{Bucket: b, Prev: uint32(bucketLo), Cur: uint32(bucketHi)}
 		}
-		let crc = readU32BE(raw, crcBase+i*4)
-		let rawOff = readU32BE(raw, off32Base+i*4)
+		let crc = bits.Uint32BE(raw, crcBase+i*4)
+		let rawOff = bits.Uint32BE(raw, off32Base+i*4)
 		let mut packOff = uint64(rawOff)
 		if (rawOff & uint32(0x80000000)) != uint32(0) {
 			let largeIdx = rawOff & uint32(0x7fffffff)
@@ -146,7 +140,7 @@ func parseV1(raw []byte) Index fails Truncated | BadMagic | CorruptFanout | Unso
 	let mut entries = slices.WithCapacity[Entry](n)
 	for i in 0..n {
 		let off = 1024 + i*24
-		let packOff = uint64(readU32BE(raw, off))
+		let packOff = uint64(bits.Uint32BE(raw, off))
 		let id = oid.FromBytes(oid.Sha1, raw[off+4:off+24]) catch {
 		case oid.WrongLength:
 			oid.Zero(oid.Sha1)
@@ -184,7 +178,7 @@ func Parse(format oid.Format, raw []byte) Index fails Truncated | BadMagic | Uns
 	}
 	let hasV2Magic = raw[0] == byte(0xff) && raw[1] == byte(0x74) && raw[2] == byte(0x4f) && raw[3] == byte(0x63)
 	if hasV2Magic {
-		let ver = readU32BE(raw, 4)
+		let ver = bits.Uint32BE(raw, 4)
 		if ver != uint32(2) {
 			return UnsupportedVersion{Version: ver}
 		}
@@ -266,16 +260,6 @@ func Lookup(idx Index, id oid.OID) option.Option[Entry] {
 	option.None
 }
 
-func lowerHexNibble(b byte) int {
-	if b >= byte('0') && b <= byte('9') {
-		return int(b - byte('0'))
-	}
-	if b >= byte('a') && b <= byte('f') {
-		return 10 + int(b-byte('a'))
-	}
-	-1
-}
-
 // FindPrefix implements IndexReader.FindPrefix on Index using the fan-out
 // table and binary search for short lowercase hexadecimal OID prefixes.
 func FindPrefix(idx Index, hexPrefix string) []Entry {
@@ -284,7 +268,7 @@ func FindPrefix(idx Index, hexPrefix string) []Entry {
 		return []Entry{}
 	}
 	for c in pb {
-		if lowerHexNibble(c) < 0 {
+		if oid.HexDigit(c) < 0 {
 			return []Entry{}
 		}
 	}
@@ -298,11 +282,11 @@ func FindPrefix(idx Index, hexPrefix string) []Entry {
 	let mut lo = 0
 	let mut hi = idx.entries.Len()
 	if pb.Len() >= 2 {
-		let b = (lowerHexNibble(pb[0]) << 4) | lowerHexNibble(pb[1])
+		let b = (oid.HexDigit(pb[0]) << 4) | oid.HexDigit(pb[1])
 		lo = if b == 0 { 0 } else { int(idx.fanout[b-1]) }
 		hi = int(idx.fanout[b])
 	} else {
-		let firstB = lowerHexNibble(pb[0]) << 4
+		let firstB = oid.HexDigit(pb[0]) << 4
 		let lastB = firstB | 15
 		lo = if firstB == 0 { 0 } else { int(idx.fanout[firstB-1]) }
 		hi = int(idx.fanout[lastB])

@@ -1,3 +1,4 @@
+import bits
 import exec
 import filepath
 import fs
@@ -24,20 +25,6 @@ let onOracle = context needs fstest.TestAmbient {
 type synthChunk {
 	id   string,
 	data []byte,
-}
-
-func appendU32BE(buf []byte, v uint32) []byte {
-	let mut out = buf
-	out = out.Append(byte((v >> uint32(24)) & uint32(0xff)))
-	out = out.Append(byte((v >> uint32(16)) & uint32(0xff)))
-	out = out.Append(byte((v >> uint32(8)) & uint32(0xff)))
-	out = out.Append(byte(v & uint32(0xff)))
-	out
-}
-
-func appendU64BE(buf []byte, v uint64) []byte {
-	let out = appendU32BE(buf, uint32((v>>uint64(32))&uint64(0xffffffff)))
-	appendU32BE(out, uint32(v&uint64(0xffffffff)))
 }
 
 func signMIDXTrailer(format oid.Format, body []byte) []byte {
@@ -85,7 +72,7 @@ func buildSyntheticMIDX(format oid.Format, baseCount int, packNames []string, en
 	let mut acc = uint32(0)
 	for i in 0..256 {
 		acc = acc + counts[i]
-		oidf = appendU32BE(oidf, acc)
+		oidf = bits.AppendUint32BE(oidf, acc)
 	}
 	let mut oidl = slices.WithCapacity[byte](sorted.Len() * oid.ByteLen(format))
 	let mut ooff = slices.WithCapacity[byte](sorted.Len() * 8)
@@ -93,13 +80,13 @@ func buildSyntheticMIDX(format oid.Format, baseCount int, packNames []string, en
 	let mut loffCount = uint32(0)
 	for e in sorted {
 		oidl = slices.AppendAll(oidl, e.OID.Raw)
-		ooff = appendU32BE(ooff, e.PackID)
+		ooff = bits.AppendUint32BE(ooff, e.PackID)
 		if e.Offset >= uint64(0x80000000) {
-			ooff = appendU32BE(ooff, uint32(0x80000000)|loffCount)
-			loff = appendU64BE(loff, e.Offset)
+			ooff = bits.AppendUint32BE(ooff, uint32(0x80000000)|loffCount)
+			loff = bits.AppendUint64BE(loff, e.Offset)
 			loffCount = loffCount + uint32(1)
 		} else {
-			ooff = appendU32BE(ooff, uint32(e.Offset))
+			ooff = bits.AppendUint32BE(ooff, uint32(e.Offset))
 		}
 	}
 
@@ -121,16 +108,16 @@ func buildSyntheticMIDX(format oid.Format, baseCount int, packNames []string, en
 	body = body.Append(byte(expectedHashVersion(format)))
 	body = body.Append(byte(chunks.Len()))
 	body = body.Append(byte(baseCount))
-	body = appendU32BE(body, uint32(packNames.Len()))
+	body = bits.AppendUint32BE(body, uint32(packNames.Len()))
 
 	let mut off = uint64(12 + (chunks.Len()+1)*12)
 	for ch in chunks {
 		body = slices.AppendAll(body, ch.id.Bytes())
-		body = appendU64BE(body, off)
+		body = bits.AppendUint64BE(body, off)
 		off = off + uint64(ch.data.Len())
 	}
-	body = appendU32BE(body, uint32(0))
-	body = appendU64BE(body, off)
+	body = bits.AppendUint32BE(body, uint32(0))
+	body = bits.AppendUint64BE(body, off)
 
 	for ch in chunks {
 		body = slices.AppendAll(body, ch.data)
@@ -699,25 +686,25 @@ func makeMissingOoffRaw(packs []string) []byte {
 	let pnam = encodePNAM(packs)
 	let mut oidf = slices.WithCapacity[byte](1024)
 	for _ in 0..256 {
-		oidf = appendU32BE(oidf, uint32(0))
+		oidf = bits.AppendUint32BE(oidf, uint32(0))
 	}
 	let mut body = "MIDX".Bytes()
 	body = body.Append(byte(1))
 	body = body.Append(byte(1))
 	body = body.Append(byte(3))
 	body = body.Append(byte(0))
-	body = appendU32BE(body, uint32(1))
+	body = bits.AppendUint32BE(body, uint32(1))
 	let mut off = uint64(12 + 4*12)
 	body = slices.AppendAll(body, "PNAM".Bytes())
-	body = appendU64BE(body, off)
+	body = bits.AppendUint64BE(body, off)
 	off = off + uint64(pnam.Len())
 	body = slices.AppendAll(body, "OIDF".Bytes())
-	body = appendU64BE(body, off)
+	body = bits.AppendUint64BE(body, off)
 	off = off + uint64(oidf.Len())
 	body = slices.AppendAll(body, "OIDL".Bytes())
-	body = appendU64BE(body, off)
-	body = appendU32BE(body, uint32(0))
-	body = appendU64BE(body, off)
+	body = bits.AppendUint64BE(body, off)
+	body = bits.AppendUint32BE(body, uint32(0))
+	body = bits.AppendUint64BE(body, off)
 	body = slices.AppendAll(body, pnam)
 	body = slices.AppendAll(body, oidf)
 	signMIDXTrailer(oid.Sha1, body)

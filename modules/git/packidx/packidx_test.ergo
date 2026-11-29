@@ -1,3 +1,4 @@
+import bits
 import exec
 import filepath
 import fs
@@ -18,28 +19,6 @@ let onOracle = context needs fstest.TestAmbient {
 	os.Process:  os.NewTestHost(),
 }
 
-func appendU32BE(buf []byte, v uint32) []byte {
-	let mut out = buf
-	out = out.Append(byte((v >> uint32(24)) & uint32(0xff)))
-	out = out.Append(byte((v >> uint32(16)) & uint32(0xff)))
-	out = out.Append(byte((v >> uint32(8)) & uint32(0xff)))
-	out = out.Append(byte(v & uint32(0xff)))
-	out
-}
-
-func appendU64BE(buf []byte, v uint64) []byte {
-	let out = appendU32BE(buf, uint32((v>>uint64(32))&uint64(0xffffffff)))
-	appendU32BE(out, uint32(v&uint64(0xffffffff)))
-}
-
-func appendBytes(buf []byte, src []byte) []byte {
-	let mut out = buf
-	for b in src {
-		out = out.Append(b)
-	}
-	out
-}
-
 func buildSyntheticV2(format oid.Format, entries []Entry, packSum oid.OID) []byte {
 	let sorted = slices.SortFunc(entries, compareEntries)
 	let mut counts = slices.WithCapacity[uint32](256)
@@ -57,30 +36,30 @@ func buildSyntheticV2(format oid.Format, entries []Entry, packSum oid.OID) []byt
 		fanout = fanout.Append(acc)
 	}
 	let mut buf = []byte{byte(0xff), byte(0x74), byte(0x4f), byte(0x63)}
-	buf = appendU32BE(buf, uint32(2))
+	buf = bits.AppendUint32BE(buf, uint32(2))
 	for i in 0..256 {
-		buf = appendU32BE(buf, fanout[i])
+		buf = bits.AppendUint32BE(buf, fanout[i])
 	}
 	for e in sorted {
-		buf = appendBytes(buf, e.OID.Raw)
+		buf = slices.AppendAll(buf, e.OID.Raw)
 	}
 	for e in sorted {
-		buf = appendU32BE(buf, e.CRC32)
+		buf = bits.AppendUint32BE(buf, e.CRC32)
 	}
 	let mut large = []uint64{}
 	for e in sorted {
 		if e.Offset >= uint64(0x80000000) {
 			let lIdx = uint32(large.Len())
 			large = large.Append(e.Offset)
-			buf = appendU32BE(buf, uint32(0x80000000)|lIdx)
+			buf = bits.AppendUint32BE(buf, uint32(0x80000000)|lIdx)
 		} else {
-			buf = appendU32BE(buf, uint32(e.Offset))
+			buf = bits.AppendUint32BE(buf, uint32(e.Offset))
 		}
 	}
 	for lo in large {
-		buf = appendU64BE(buf, lo)
+		buf = bits.AppendUint64BE(buf, lo)
 	}
-	buf = appendBytes(buf, packSum.Raw)
+	buf = slices.AppendAll(buf, packSum.Raw)
 	oid.Signed(format, buf) catch {
 	case oid.Collision:
 		buf
@@ -138,7 +117,7 @@ func parseHexU32(s string) uint32 {
 	let bs = s.Bytes()
 	let mut val = uint32(0)
 	for b in bs {
-		let d = lowerHexNibble(b)
+		let d = oid.HexDigit(b)
 		if d < 0 {
 			return uint32(0)
 		}
@@ -174,16 +153,6 @@ func findPackIdxPath(packDir string) string fails fs.NotFound | fs.Denied | fs.F
 	let entries = try fs.Files.ReadDir(packDir)
 	for e in entries {
 		if strings.HasSuffix(e, ".idx") {
-			return filepath.Join([]string{packDir, e})
-		}
-	}
-	""
-}
-
-func findPackFilePath(packDir string) string fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
-	let entries = try fs.Files.ReadDir(packDir)
-	for e in entries {
-		if strings.HasSuffix(e, ".pack") {
 			return filepath.Join([]string{packDir, e})
 		}
 	}
@@ -293,7 +262,7 @@ test V1CompatMatchesGitShowIndex {
 
 		let layout = try root.Discover(repoDir, root.DiscoverOptions{CeilingDirs: []string{cwd}, Trust: root.ConfinedTrust(cwd)})
 		let packDir = filepath.Join([]string{layout.ObjectsDir, "pack"})
-		let packPath = try findPackFilePath(packDir)
+		let packPath = try oracle.FindPack(packDir)
 		assert packPath != ""
 
 		let v1IdxPath = filepath.Join([]string{cwd, "packidx-v1", "v1.idx"})
@@ -373,7 +342,7 @@ test LargeOffsetsAndCorruptionMatrix {
 	}
 	assert sawTrunc
 
-	let mut flipped = appendBytes([]byte{}, validRaw)
+	let mut flipped = slices.AppendAll([]byte{}, validRaw)
 	flipped[flipped.Len()-1] = flipped[flipped.Len()-1] ^ byte(1)
 	let mut sawChecksum = false
 	let _ = Parse(oid.Sha1, flipped) catch {
@@ -386,7 +355,7 @@ test LargeOffsetsAndCorruptionMatrix {
 	}
 	assert sawChecksum
 
-	let mut badVerBody = appendBytes([]byte{}, validRaw[:validRaw.Len()-20])
+	let mut badVerBody = slices.AppendAll([]byte{}, validRaw[:validRaw.Len()-20])
 	badVerBody[7] = byte(3)
 	let badVerRaw = oid.Signed(oid.Sha1, badVerBody) catch {
 	case oid.Collision:
@@ -403,7 +372,7 @@ test LargeOffsetsAndCorruptionMatrix {
 	}
 	assert sawUnsupported
 
-	let mut badFanoutBody = appendBytes([]byte{}, validRaw[:validRaw.Len()-20])
+	let mut badFanoutBody = slices.AppendAll([]byte{}, validRaw[:validRaw.Len()-20])
 	badFanoutBody[8+3] = byte(9)
 	let badFanoutRaw = oid.Signed(oid.Sha1, badFanoutBody) catch {
 	case oid.Collision:
@@ -423,20 +392,20 @@ test LargeOffsetsAndCorruptionMatrix {
 	let hiSameBucket = try oid.ParseHex(oid.Sha1, "4202000000000000000000000000000000000000")
 	let loSameBucket = try oid.ParseHex(oid.Sha1, "4201000000000000000000000000000000000000")
 	let mut unsortedBody = []byte{byte(0xff), byte(0x74), byte(0x4f), byte(0x63)}
-	unsortedBody = appendU32BE(unsortedBody, uint32(2))
+	unsortedBody = bits.AppendUint32BE(unsortedBody, uint32(2))
 	for i in 0..256 {
 		let cnt = if i >= 0x42 { uint32(2) } else { uint32(0) }
-		unsortedBody = appendU32BE(unsortedBody, cnt)
+		unsortedBody = bits.AppendUint32BE(unsortedBody, cnt)
 	}
-	unsortedBody = appendBytes(unsortedBody, hiSameBucket.Raw)
-	unsortedBody = appendBytes(unsortedBody, loSameBucket.Raw)
+	unsortedBody = slices.AppendAll(unsortedBody, hiSameBucket.Raw)
+	unsortedBody = slices.AppendAll(unsortedBody, loSameBucket.Raw)
 	for _ in 0..2 {
-		unsortedBody = appendU32BE(unsortedBody, uint32(0))
+		unsortedBody = bits.AppendUint32BE(unsortedBody, uint32(0))
 	}
 	for _ in 0..2 {
-		unsortedBody = appendU32BE(unsortedBody, uint32(100))
+		unsortedBody = bits.AppendUint32BE(unsortedBody, uint32(100))
 	}
-	unsortedBody = appendBytes(unsortedBody, packSum.Raw)
+	unsortedBody = slices.AppendAll(unsortedBody, packSum.Raw)
 	let unsortedRaw = oid.Signed(oid.Sha1, unsortedBody) catch {
 	case oid.Collision:
 		unsortedBody
@@ -453,7 +422,7 @@ test LargeOffsetsAndCorruptionMatrix {
 	assert sawUnsorted
 
 	let off32Base = 8 + 1024 + 3*20 + 3*4
-	let mut badLargeBody = appendBytes([]byte{}, validRaw[:validRaw.Len()-20])
+	let mut badLargeBody = slices.AppendAll([]byte{}, validRaw[:validRaw.Len()-20])
 	badLargeBody[off32Base] = byte(0x80)
 	badLargeBody[off32Base+1] = byte(0)
 	badLargeBody[off32Base+2] = byte(0)

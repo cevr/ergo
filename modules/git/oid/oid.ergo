@@ -67,7 +67,9 @@ func FromBytes(format Format, raw []byte) OID fails WrongLength {
 	OID{Format: format, Raw: copy}
 }
 
-func hexNibble(b byte) int {
+// HexDigit is the value of b as a lower-case hex digit, Git's object-name
+// form: 0 to 15, or -1 for any other byte, an upper-case one included.
+func HexDigit(b byte) int {
 	if b >= byte('0') && b <= byte('9') {
 		return int(b - byte('0'))
 	}
@@ -91,11 +93,11 @@ func ParseHex(format Format, s string) OID fails BadHex | WrongLength {
 	for i in 0..wantBytes {
 		let hiPos = i * 2
 		let loPos = hiPos + 1
-		let hi = hexNibble(bs[hiPos])
+		let hi = HexDigit(bs[hiPos])
 		if hi < 0 {
 			return BadHex{Input: s, Offset: hiPos}
 		}
-		let lo = hexNibble(bs[loPos])
+		let lo = HexDigit(bs[loPos])
 		if lo < 0 {
 			return BadHex{Input: s, Offset: loPos}
 		}

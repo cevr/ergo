@@ -389,8 +389,8 @@
       "name": "git-refs-ignores-symref-cycle",
       "origin": "STD-GIT G-REFS",
       "file": "modules/git/refs/store.ergo",
-      "from": "\t\tif chainContains(chain, cur) {\n\t\t\tchain = chain.Append(cur)\n\t\t\treturn CyclicSymref{Chain: chain}\n\t\t}",
-      "to": "\t\tif false && chainContains(chain, cur) {\n\t\t\tchain = chain.Append(cur)\n\t\t\treturn CyclicSymref{Chain: chain}\n\t\t}",
+      "from": "\t\tif slices.Contains(chain, cur) {\n\t\t\tchain = chain.Append(cur)\n\t\t\treturn CyclicSymref{Chain: chain}\n\t\t}",
+      "to": "\t\tif false && slices.Contains(chain, cur) {\n\t\t\tchain = chain.Append(cur)\n\t\t\treturn CyclicSymref{Chain: chain}\n\t\t}",
       "rule": "Resolve detects symbolic reference cycles immediately and returns CyclicSymref with the exact cycle chain.",
       "anchor": {
         "tests": [

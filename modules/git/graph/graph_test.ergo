@@ -1,16 +1,17 @@
+import bits
 import exec
 import filepath
 import fs
 import fstest
+import github.com/cevr/ergo/modules/git/oid
+import github.com/cevr/ergo/modules/git/oracle
+import github.com/cevr/ergo/modules/git/pack
+import github.com/cevr/ergo/modules/git/tree
 import option
 import os
 import sha1dc
 import slices
 import strings
-import github.com/cevr/ergo/modules/git/oid
-import github.com/cevr/ergo/modules/git/oracle
-import github.com/cevr/ergo/modules/git/pack
-import github.com/cevr/ergo/modules/git/tree
 
 let onOracleSha1 = context fails pack.Corrupt | pack.MismatchedPair | pack.IOFailed needs fstest.TestAmbient {
 	exec.Runner:      exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
@@ -249,20 +250,6 @@ test MonolithicAndSplitCommitGraphMatchGit {
 	}
 }
 
-func appendU32BE(out []byte, v uint32) []byte {
-	let mut res = out
-	res = res.Append(byte((v >> uint32(24)) & uint32(0xff)))
-	res = res.Append(byte((v >> uint32(16)) & uint32(0xff)))
-	res = res.Append(byte((v >> uint32(8)) & uint32(0xff)))
-	res = res.Append(byte(v & uint32(0xff)))
-	res
-}
-
-func appendU64BE(out []byte, v uint64) []byte {
-	let res = appendU32BE(out, uint32((v>>uint64(32))&uint64(0xffffffff)))
-	appendU32BE(res, uint32(v&uint64(0xffffffff)))
-}
-
 func buildSyntheticGraphWithGDOV(commitId oid.OID, treeId oid.OID, ctime uint64, ovOffset uint64) []byte fails oracle.Mismatch {
 	let chunkCount = 5
 	let tableEnd = uint64(8 + (chunkCount+1)*12)
@@ -275,29 +262,29 @@ func buildSyntheticGraphWithGDOV(commitId oid.OID, treeId oid.OID, ctime uint64,
 
 	let mut raw = []byte{byte('C'), byte('G'), byte('P'), byte('H'), byte(1), byte(1), byte(chunkCount), byte(0)}
 	raw = slices.AppendAll(raw, "OIDF".Bytes())
-	raw = appendU64BE(raw, oidfOff)
+	raw = bits.AppendUint64BE(raw, oidfOff)
 	raw = slices.AppendAll(raw, "OIDL".Bytes())
-	raw = appendU64BE(raw, oidlOff)
+	raw = bits.AppendUint64BE(raw, oidlOff)
 	raw = slices.AppendAll(raw, "CDAT".Bytes())
-	raw = appendU64BE(raw, cdatOff)
+	raw = bits.AppendUint64BE(raw, cdatOff)
 	raw = slices.AppendAll(raw, "GDAT".Bytes())
-	raw = appendU64BE(raw, gdatOff)
+	raw = bits.AppendUint64BE(raw, gdatOff)
 	raw = slices.AppendAll(raw, "GDOV".Bytes())
-	raw = appendU64BE(raw, gdovOff)
+	raw = bits.AppendUint64BE(raw, gdovOff)
 	raw = slices.AppendAll(raw, []byte{byte(0), byte(0), byte(0), byte(0)})
-	raw = appendU64BE(raw, endOff)
+	raw = bits.AppendUint64BE(raw, endOff)
 
 	let fb = int(commitId.Raw[0])
 	for b in 0..256 {
-		raw = appendU32BE(raw, if b < fb { uint32(0) } else { uint32(1) })
+		raw = bits.AppendUint32BE(raw, if b < fb { uint32(0) } else { uint32(1) })
 	}
 	raw = slices.AppendAll(raw, commitId.Raw)
 	raw = slices.AppendAll(raw, treeId.Raw)
-	raw = appendU32BE(raw, uint32(0x70000000))
-	raw = appendU32BE(raw, uint32(0x70000000))
-	raw = appendU64BE(raw, (uint64(1)<<uint64(34))|ctime)
-	raw = appendU32BE(raw, uint32(0x80000000))
-	raw = appendU64BE(raw, ovOffset)
+	raw = bits.AppendUint32BE(raw, uint32(0x70000000))
+	raw = bits.AppendUint32BE(raw, uint32(0x70000000))
+	raw = bits.AppendUint64BE(raw, (uint64(1)<<uint64(34))|ctime)
+	raw = bits.AppendUint32BE(raw, uint32(0x80000000))
+	raw = bits.AppendUint64BE(raw, ovOffset)
 
 	let sum = sha1dc.Sum(raw) catch {
 	case sha1dc.CollisionDetected:

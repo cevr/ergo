@@ -35,6 +35,18 @@ func RunGitStatusWith(dir string, args []string, stdin string, pathEnv Map[strin
 	(res.Status, res.Stdout)
 }
 
+// FindPack is the path of the first .pack file in dir, as ReadDir lists
+// it, or "" when dir holds none.
+func FindPack(dir string) string fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	let entries = try fs.Files.ReadDir(dir)
+	for name in entries {
+		if strings.HasSuffix(name, ".pack") {
+			return filepath.Join([]string{dir, name})
+		}
+	}
+	""
+}
+
 // ObjectHexes is the hex id of every object reachable from any ref of
 // repoDir, each once, in the order git rev-list --objects --all lists
 // them (at the epoch of step).
