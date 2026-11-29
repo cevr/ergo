@@ -621,3 +621,16 @@ law CaseAgreesWithGo(s string, ks []int, js []int) {
 	assert caseBody(caseText(s, ks), caseText(s, js)) == caseGo(caseText(s, ks), caseText(s, js))
 	true
 }
+
+// BorrowLendsAnEmptyBuffer: the buffer pool's primitives lend an empty
+// buffer for any hint, and Give hands back the buffer it was given, so a
+// writer's text never depends on the pool (the native runtime's pool is
+// its allocator's free list).
+law BorrowLendsAnEmptyBuffer(s string, t string) {
+	let h = Hint[string, int]()
+	let b = Borrow(h).AppendString(s)
+	let g = Give(b, h)
+	assert "\(h >= 0) \(Borrow(h).Len()) \(g.Text())" == "true 0 \(s)"
+	let b2 = Borrow(h).AppendString(t)
+	b2.Text() == t
+}
