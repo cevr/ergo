@@ -1,0 +1,197 @@
+import fs
+import fstest
+import github.com/cevr/ergo/modules/atlas/adapter
+import github.com/cevr/ergo/modules/atlas/direct
+import github.com/cevr/ergo/modules/atlas/handle
+import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/tools
+import option
+
+// RunEnd is what ending a run did to its spills: kept them, removed them, or left their removal pending, and why (FinishRunRemovals, at the next boot, finishes it).
+type RunEnd = RunKept{} | RunSpillsRemoved{} | RunRemovalPending{Reason string}
+
+func runCommand(store memory.Store, id string, atMs int64, cmd memory.Command) fails memory.StoreFailed | memory.InvalidInput {
+	let _ = store.Execute(memory.Envelope{ID: memory.CommandID(id), Actor: "runs", AtMs: atMs, LeaseFence: option.None, Command: cmd}) catch {
+	case memory.StoreFailed as f:
+		return f
+	case memory.InvalidInput as i:
+		return i
+	case memory.InvalidTransition as t:
+		return memory.InvalidInput{Field: "run", Reason: "the run is \(t.From); it cannot \(t.Action)"}
+	case memory.NotFound as n:
+		return memory.InvalidInput{Field: "run", Reason: "no ended run \(n.Target)"}
+	case _:
+		return memory.StoreFailed{Reason: "the ledger refused \(id)"}
+	}
+}
+
+// StartRunRemoval records that spec's run ended and that its spills are to be removed, and removes nothing: a process that stops here leaves the removal to FinishRunRemovals.
+func StartRunRemoval(store memory.Store, spec DirectLoopRunSpec, atMs int64) fails memory.StoreFailed | memory.InvalidInput {
+	let session = string(spec.SessionID)
+	try runCommand(store, "run-end-\(session)", atMs, memory.CmdEndRun{Session: session, SpillDir: SpillDirOf(spec), Retain: false})
+}
+
+// EndRun ends spec's run on the one event path: retain keeps its spills (a later RemoveRun removes them); otherwise the removal is recorded, the spills are removed and their removal recorded, once.
+func EndRun(store memory.Store, spec DirectLoopRunSpec, retain bool, atMs int64) RunEnd fails memory.StoreFailed | memory.InvalidInput needs fs.Files | fs.Writes {
+	let session = string(spec.SessionID)
+	try runCommand(store, "run-end-\(session)", atMs, memory.CmdEndRun{Session: session, SpillDir: SpillDirOf(spec), Retain: retain})
+	if retain {
+		return RunKept
+	}
+	try finishRemoval(store, session, SpillDirOf(spec), atMs)
+}
+
+// RemoveRun removes a retained run's spills, once: the removal is recorded before the files go and after.
+func RemoveRun(store memory.Store, session handle.SessionID, atMs int64) RunEnd fails memory.StoreFailed | memory.InvalidInput needs fs.Files | fs.Writes {
+	let s = string(session)
+	try runCommand(store, "run-remove-\(s)", atMs, memory.CmdRemoveRun{Session: s})
+	for _, l in try store.GetRunLives() {
+		if l.Session == s {
+			return try finishRemoval(store, s, l.SpillDir, atMs)
+		}
+	}
+	RunRemovalPending{Reason: "the ledger holds no ended run \(s)"}
+}
+
+func removeSpillFiles(dir string) option.Option[string] needs fs.Files | fs.Writes {
+	direct.RemoveSpills(dir) catch {
+	case fs.NotFound:
+		return option.None
+	case fs.Denied:
+		return option.Some[string]{Value: "the spill directory \(dir) cannot be removed: denied"}
+	case fs.Failed as f:
+		return option.Some[string]{Value: "the spill directory \(dir) cannot be removed: \(f.Reason)"}
+	}
+	option.None
+}
+
+func finishRemoval(store memory.Store, session string, dir string, atMs int64) RunEnd fails memory.StoreFailed | memory.InvalidInput needs fs.Files | fs.Writes {
+	match removeSpillFiles(dir) {
+	case option.Some[string] as why:
+		return RunRemovalPending{Reason: why.Value}
+	case option.None:
+	}
+	try runCommand(store, "run-removed-\(session)", atMs, memory.CmdRunRemoved{Session: session})
+	RunSpillsRemoved
+}
+
+// FinishRunRemovals finishes every run whose removal the ledger records as started and not done, as a boot does after a process stopped mid-removal: removing spills already gone is no error, and each removal is recorded once. It gives the sessions it finished.
+func FinishRunRemovals(store memory.Store, atMs int64) []string fails memory.StoreFailed | memory.InvalidInput needs fs.Files | fs.Writes {
+	let mut done = []string{}
+	for _, l in try store.GetRunLives() {
+		match l.Phase {
+		case memory.RunRemoving:
+			match try finishRemoval(store, l.Session, l.SpillDir, atMs) {
+			case RunSpillsRemoved:
+				done = done.Append(l.Session)
+			case RunKept, RunRemovalPending:
+			}
+		case memory.RunRetained, memory.RunRemoved:
+		}
+	}
+	done
+}
+
+func dirGone(dir string) bool needs fs.Files {
+	let _ = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound:
+		return true
+	case fs.Denied, fs.Failed:
+		return false
+	}
+	false
+}
+
+func removalsRecorded(store memory.Store, session string) int {
+	let evs = store.Events(0) catch {
+	case memory.StoreFailed:
+		return -1
+	}
+	let mut n = 0
+	for _, e in evs {
+		match e.Event {
+		case memory.EvRunPhase as p:
+			match p.Phase {
+			case memory.RunRemoved:
+				if p.Session == session {
+					n = n + 1
+				}
+			case memory.RunRetained, memory.RunRemoving:
+			}
+		case _:
+		}
+	}
+	n
+}
+
+// ARunsSpillsGoOnceAcrossARestart: a run ended for removal loses its spills and records the removal exactly once, whether the process stopped before removing, after removing but before recording, or not at all; the boot after (and a second one) finishes what is left and finds nothing more to do; a retained run keeps its spills until it is removed.
+law ARunsSpillsGoOnceAcrossARestart(seed int) {
+	let stop = ((seed % 4) + 4) % 4
+	let spec = DirectLoopRunSpec{
+		ThreadID:           handle.ThreadID("t"),
+		SessionID:          handle.SessionID("s\(seed % 5)"),
+		WorkspaceRoot:      "/ws",
+		SystemPrompt:       "",
+		Prompt:             "",
+		PermissionMode:     adapter.ModeAutoEdit,
+		MaxTurns:           1,
+		MaxPreDeltaRetries: 0,
+		ToolContext:        tools.DefaultToolContext("/ws", adapter.ModeAutoEdit, adapter.CapabilitiesFor(adapter.AnthropicDirect, false)),
+	}
+	let dir = SpillDirOf(spec)
+	let fix = fstest.NewFixture([]string{"/ws", "/ws/.atlas", "/ws/.atlas/spill", dir}, Map[string, string]{dir + "/c1.txt": "one", dir + "/c2.txt": "two"}) catch {
+	case fstest.BadFixture:
+		return false
+	}
+	let mem = fstest.MemoryOf(fix)
+	let store = memory.NewMemStore()
+	let session = string(spec.SessionID)
+	with context { fs.Files: mem, fs.Writes: mem } {
+		let before = endRunOrStop(store, spec, stop) catch {
+		case memory.StoreFailed, memory.InvalidInput:
+			return false
+		}
+		let first = FinishRunRemovals(store, int64(2)) catch {
+		case memory.StoreFailed, memory.InvalidInput:
+			return false
+		}
+		let second = FinishRunRemovals(store, int64(3)) catch {
+		case memory.StoreFailed, memory.InvalidInput:
+			return false
+		}
+		let gone = dirGone(dir)
+		if stop == 3 {
+			let kept = !gone && first.Len() == 0 && removalsRecorded(store, session) == 0
+			let removed = RemoveRun(store, spec.SessionID, int64(4)) catch {
+			case memory.StoreFailed, memory.InvalidInput:
+				return false
+			}
+			let again = RemoveRun(store, spec.SessionID, int64(5)) catch {
+			case memory.StoreFailed, memory.InvalidInput:
+				return false
+			}
+			return kept && removed == RunSpillsRemoved && again == RunSpillsRemoved && removalsRecorded(store, session) == 1
+		}
+		let finished = if before { first.Len() == 0 } else { first == []string{session} }
+		gone && finished && second.Len() == 0 && removalsRecorded(store, session) == 1
+	}
+}
+
+// endRunOrStop ends spec's run as a process that stops at stop would: 0 not at all, 1 after recording the removal's start, 2 after removing the files but before recording it, 3 retaining the run. It is whether the removal was finished before the stop.
+func endRunOrStop(store memory.Store, spec DirectLoopRunSpec, stop int) bool fails memory.StoreFailed | memory.InvalidInput needs fs.Files | fs.Writes {
+	match stop {
+	case 0:
+		let _ = try EndRun(store, spec, false, int64(1))
+		true
+	case 1:
+		try StartRunRemoval(store, spec, int64(1))
+		false
+	case 2:
+		try StartRunRemoval(store, spec, int64(1))
+		let _ = removeSpillFiles(SpillDirOf(spec))
+		false
+	case _:
+		let _ = try EndRun(store, spec, true, int64(1))
+		false
+	}
+}

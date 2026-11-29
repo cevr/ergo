@@ -1,0 +1,4 @@
+// Qualifier's laws over the toy contract: any contract name, an address
+// that holds, one that breaks, one that cannot run, and none.
+
+let overToy = context { Qualifier: New(Toy, 20) }

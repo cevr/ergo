@@ -1,0 +1,169 @@
+// Package providers opens the providers qualify needs no host for, by
+// contract and address, and states what qualify must answer about them:
+// every in-process provider of a contract holds its laws, and each fault
+// of the fake S3 fails qualification naming the law it breaks. The
+// binary (cmd/qualify) adds the providers on the host: file:DIR,
+// local:DIR and an S3-compatible endpoint.
+//
+// Addresses, for contract objstore: memory, gcs-fake, s3-fake (S3's
+// answers in memory, three keys a listing page) and s3-fake:FAULT, the
+// same with a fault of package s3fake. For contract infra: memory, and
+// local (infra-local's drivers over a file system in memory).
+
+import fs
+import fstest
+import gen
+import github.com/cevr/ergo/modules/aws/aws
+import github.com/cevr/ergo/modules/aws/s3
+import github.com/cevr/ergo/modules/infra-local/local
+import github.com/cevr/ergo/modules/infra/memory
+import github.com/cevr/ergo/modules/objstore/fakegcs
+import github.com/cevr/ergo/modules/objstore/gcs
+import memstore github.com/cevr/ergo/modules/objstore/memory
+import storeS3 github.com/cevr/ergo/modules/objstore/s3
+import github.com/cevr/ergo/modules/qualify/drivers
+import github.com/cevr/ergo/modules/qualify/qualify
+import github.com/cevr/ergo/modules/qualify/stores
+import http
+import qualify/s3fake
+import strings
+
+// Page is how many keys a listing page of the fake services holds.
+let Page = 3
+
+// Open is the suite of contract over the in-process provider address
+// names.
+func Open(contract string, address string) qualify.Suite fails qualify.Unknown {
+	if contract == stores.Contract {
+		return try openStore(address)
+	}
+	if contract == drivers.Contract {
+		return try openDrivers(address)
+	}
+	qualify.Unknown{Contract: contract, Address: address, Reason: "no contract \(contract): objstore or infra"}
+}
+
+func openStore(address string) qualify.Suite fails qualify.Unknown {
+	if address == "memory" {
+		return stores.Suite(memstore.New(), address, 0)
+	}
+	if address == "gcs-fake" {
+		return stores.Suite(gcs.New(http.InMemory(fakegcs.Handler(fakegcs.New())), "bk"), address, Page)
+	}
+	if address == "s3-fake" || strings.HasPrefix(address, "s3-fake:") {
+		let name = if address == "s3-fake" { "faithful" } else { strings.TrimPrefix(address, "s3-fake:") }
+		let fault = s3fake.ParseFault(name) catch {
+		case s3fake.UnknownFault:
+			return qualify.Unknown{Contract: stores.Contract, Address: address, Reason: "no fault \(name)"}
+		}
+		return stores.Suite(FakeS3(fault), address, Page)
+	}
+	qualify.Unknown{Contract: stores.Contract, Address: address, Reason: "not memory, gcs-fake, s3-fake, s3-fake:FAULT, file:DIR or s3+http://HOST/BUCKET"}
+}
+
+// FakeS3 is objstore/s3's bucket over a fake service with fault, in
+// memory.
+func FakeS3(fault s3fake.Fault) storeS3.Bucket {
+	storeS3.New(s3.New(http.InMemory(s3fake.Handler(s3fake.New(fault, Page))), aws.Unsigned), "bk")
+}
+
+func openDrivers(address string) qualify.Suite fails qualify.Unknown {
+	if address == "memory" {
+		return qualify.Join(drivers.Contract, address, []qualify.Suite{
+			drivers.Suite(memory.NewDirs(), address, "dir", func() memory.DirProps needs gen.Draws { memory.DirProps{Path: qualify.Word("path", 0, 6)} }),
+			drivers.Suite(memory.NewFiles(), address, "file", func() memory.FileProps needs gen.Draws { memory.FileProps{Dir: qualify.Word("dir", 0, 4), Name: qualify.Word("name", 0, 4), Text: qualify.Word("text", 0, 8)} }),
+		})
+	}
+	if address == "local" {
+		let m = fstest.NewMemory()
+		return Local(address, local.DirsOn(m, m, "/work", "/state"), local.FilesOn(m, m, "/work", "/state"))
+	}
+	qualify.Unknown{Contract: drivers.Contract, Address: address, Reason: "not memory, local or local:DIR"}
+}
+
+// Local is infra.Driver's laws over infra-local's drivers of directories
+// and files, at address.
+func Local(address string, dirs local.Dirs, files local.Files) qualify.Suite {
+	qualify.Join(drivers.Contract, address, []qualify.Suite{
+		drivers.Suite(dirs, address, "dir", func() local.DirProps needs gen.Draws { local.DirProps{Path: element("path")} }),
+		drivers.Suite(files, address, "file", func() local.FileProps needs gen.Draws { local.FileProps{Dir: element("dir"), Name: element("name"), Text: qualify.Word("text", 0, 8), Mode: fs.Shared()} }),
+	})
+}
+
+// element is a drawn path element, now and then "..", which infra-local
+// refuses: its Apply fails, and the case proves nothing.
+func element(label string) string needs gen.Draws {
+	gen.Named(label, func(v string) string { v }, func() string needs gen.Draws { gen.OneOf([]string{"a", "b", "srv", "etc", "app", ".."}) })
+}
+
+// outcomeOf is the outcome qualify answered for the law name in r.
+func outcomeOf(r qualify.Report, name string) qualify.Outcome {
+	for v in r.Laws {
+		if v.Law == name {
+			return v.Outcome
+		}
+	}
+	qualify.NotRunnable{Reason: "no law \(name)"}
+}
+
+func failed(o qualify.Outcome) bool {
+	match o {
+	case qualify.Failed:
+		true
+	case qualify.Held, qualify.NotRunnable:
+		false
+	}
+}
+
+// broken is the law each fault breaks.
+func broken(f s3fake.Fault) string {
+	match f {
+	case s3fake.Faithful:
+		""
+	case s3fake.IgnoresIfMatch:
+		"PutIfMatchRefusesStale"
+	case s3fake.ListsStale:
+		"ListAfterWrite"
+	case s3fake.DropsAckedWrite:
+		"ReadAfterWrite"
+	case s3fake.FirstPageOnly:
+		"ListIsCompletePastAPage"
+	}
+}
+
+// InProcessQualifies: every in-process provider of each contract holds
+// every law, the faithful fake S3 among them.
+law InProcessQualifies() {
+	let tool = qualify.New(Open, 20)
+	for ask in [][]string{[]string{"objstore", "memory"}, []string{"objstore", "gcs-fake"}, []string{"objstore", "s3-fake"}, []string{"infra", "memory"}, []string{"infra", "local"}} {
+		let r = tool.Qualify(ask[0], ask[1]) catch {
+		case qualify.Unknown, qualify.Unqualified:
+			return false
+		}
+		if !qualify.Supported(r) || r.Laws.Len() == 0 {
+			return false
+		}
+	}
+	true
+}
+
+// EachFaultIsNamed: over each fault of the fake S3, qualification fails,
+// and the law the fault breaks is among the failed, with a case.
+law EachFaultIsNamed() {
+	let tool = qualify.New(Open, 20)
+	for f in s3fake.Faults {
+		if f != s3fake.Faithful {
+			let _ = tool.Qualify("objstore", "s3-fake:"+s3fake.Name(f)) catch {
+			case qualify.Unqualified as u:
+				if !failed(outcomeOf(u.Report, broken(f))) {
+					return false
+				}
+				continue
+			case qualify.Unknown:
+				return false
+			}
+			return false
+		}
+	}
+	true
+}

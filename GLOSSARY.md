@@ -410,6 +410,12 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 
 **Source revision**: The SHA-256 digest of a source file, the revision that qualifies its definition IDs. A trace header carries it once, and a trace query refuses a trace whose revision differs from the file.
 
+**Supported backend**: A provider of a backend contract (an object store, an infra driver) against which the contract's laws, the same law text that holds for its in-memory provider, held when `qualify CONTRACT ADDRESS` ran them; its row in a contract's list of providers is added only with that qualification receipt. See [supported backends](docs/specs/supported-backends.md).
+
+**Qualification**: One run of a contract's laws against a provider given at run time (`modules/qualify`, its Api `Qualifier`): each law held, failed with its smallest failing case, or not runnable with its reason, and the measured facts the laws rely on. A qualification that does not hold every law fails `Unqualified` with the whole report. Its receipt is the report.
+
+**Suite** (qualify): A contract's laws as properties over one provider value, each the check its member law calls, with its parameters drawn by std `gen`; a contract has one suite package in `modules/qualify` (`stores`, `drivers`), never a copy of a law per provider.
+
 **Trace event**: One record of a run. It has an occurrence ID, a kind from the runtime-law vocabulary or the three additions `call`, `call-exit` and `interrupt`, a task and its parent, a definition ID and a source site, and it may carry an occurrence link. Its serialized form names failures and defects by type and never carries argument or result values.
 
 **Occurrence ID**: The number the runtime gives a trace event when it raises it, unique within one traced task tree and taken from one counter, so an event that happens before another has the smaller ID. A capability call's occurrence ID joins its `call` and `call-exit` events.

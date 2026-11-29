@@ -134,6 +134,7 @@ docs/specs/formatting.md	-	delete: SPECS-CITED (merged into docs/spec)
 docs/specs/native-backend/architecture.md	-	native ELF64/Mach-O64/.wasm backend architecture, 16B Perceus RC ABI, arenas, actor heaps, fiber scheduler, C & TS FFI, and Stage-0 Go deletion criteria
 docs/specs/native-backend/observability.md	-	native observability for agents: tracing, allocations, replay debugging, measurement and debug tables, with their cost when off
 docs/specs/native-backend/units.md	-	ordered native backend build units NB-1 through NB-7 with owned paths, dependencies, and verification gates
+docs/specs/supported-backends.md	-	what a supported backend is: the contracts, their laws, and the qualification receipt a provider row needs
 docs/specs/workspace.md	-	workspace defaults: discovery with no configuration, affected across modules, the repository as its own monorepo, workspace observability, one store; units WS-1 to WS-8
 docs/testing.md	-	delete: TOOLING (merged into its home)
 docs/tooling.md	-	the repository's own tooling rules: gate tiers, mutant ledger, closure rule, toolchain pin, regeneration order

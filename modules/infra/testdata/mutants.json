@@ -300,6 +300,19 @@
       "killers": [
         "examples:modules/infra"
       ]
+    },
+    {
+      "name": "attrs-is-apply-check-inverted",
+      "origin": "wf10 PROVIDER-QUALIFY",
+      "file": "modules/infra/driver.ergo",
+      "from": "\ttry c.apply(id, p) == c.attrs(id, p)\n",
+      "to": "\ttry c.apply(id, p) != c.attrs(id, p)\n",
+      "rule": "The law AttrsIsApply and qualify run one check: inverted, Driver.AttrsIsApply fails for memory.Dirs and Files, and qualify's infra cases report it failed.",
+      "killers": [
+        "modules/infra/memory:law:infra.Driver.AttrsIsApply",
+        "examples/qualify:case:infra-memory"
+      ],
+      "gap": "not-run-crunch"
     }
   ]
 }
