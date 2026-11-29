@@ -1,0 +1,241 @@
+import github.com/cevr/ergo/modules/atlas/memory
+import option
+
+// ProviderUsage is one turn as its provider's adapter reports it: the provider, its input split cached and uncached, its output, and how long the provider keeps a prompt cache (a window the adapter states, or why it cannot).
+type ProviderUsage {
+	Provider      string,
+	Cached        memory.MeterReading,
+	Uncached      memory.MeterReading,
+	Output        memory.MeterReading,
+	CacheWindowMs memory.MeterReading,
+}
+
+// TurnSample is one model turn to record: the unit and session it ran in, when, on which model, and what its provider reported.
+type TurnSample {
+	Unit    string,
+	Session string,
+	AtMs    int64,
+	Model   string,
+	Usage   ProviderUsage,
+}
+
+// ToolSample is one tool result delivered to a worker, to record: its unit and session, the call it answers, the tool's kind and the result's bytes.
+type ToolSample {
+	Unit    string,
+	Session string,
+	CallID  string,
+	Kind    string,
+	Bytes   int,
+	AtMs    int64,
+}
+
+// Entries is every meter line in s's ledger, in the order it was recorded, read from its events: the meter keeps no copy of its own.
+func Entries(s memory.Store) []memory.MeterEntry fails memory.StoreFailed {
+	let mut out = []memory.MeterEntry{}
+	for _, e in try s.Events(0) {
+		match e.Event {
+		case memory.EvMeterRecorded as m:
+			out = out.Append(m.Entry)
+		case _:
+		}
+	}
+	out
+}
+
+func lastTurnOf(entries []memory.MeterEntry, session string) option.Option[memory.TurnMeterRecord] {
+	let mut last option.Option[memory.TurnMeterRecord] = option.None
+	for _, e in entries {
+		match e {
+		case memory.TurnMeterRecord as t:
+			if t.Session == session {
+				last = option.Some[memory.TurnMeterRecord]{Value: t}
+			}
+		case memory.ToolMeterRecord:
+		}
+	}
+	last
+}
+
+func toolsOf(entries []memory.MeterEntry, session string) int {
+	let mut n = 0
+	for _, e in entries {
+		match e {
+		case memory.ToolMeterRecord as t:
+			if t.Session == session {
+				n = n + 1
+			}
+		case memory.TurnMeterRecord:
+		}
+	}
+	n
+}
+
+// BreakOf is what became of the session's prompt cache from its previous turn prev to a turn whose cached input is cached: broken when the cached input shrank, kept when it did not, unknown when either turn did not report it.
+func BreakOf(prev option.Option[memory.TurnMeterRecord], cached memory.MeterReading) memory.CacheBreak {
+	match prev {
+	case option.None:
+		memory.CacheFirstTurn
+	case option.Some[memory.TurnMeterRecord] as p:
+		match p.Value.CachedInput {
+		case memory.MeterUnreported as u:
+			memory.CacheUnknown{Why: "the previous turn: \(u.Why)"}
+		case memory.MeterReported as before:
+			match cached {
+			case memory.MeterUnreported as u:
+				memory.CacheUnknown{Why: u.Why}
+			case memory.MeterReported as now:
+				if now.N < before.N { memory.CacheBroken } else { memory.CacheKept }
+			}
+		}
+	}
+}
+
+func gapOf(prev option.Option[memory.TurnMeterRecord], atMs int64) memory.MeterReading {
+	match prev {
+	case option.None:
+		memory.MeterUnreported{Why: "the session's first turn"}
+	case option.Some[memory.TurnMeterRecord] as p:
+		memory.MeterReported{N: int(atMs - p.Value.AtMs)}
+	}
+}
+
+func put(s memory.Store, id string, atMs int64, e memory.MeterEntry) fails memory.StoreFailed | memory.InvalidInput {
+	let _ = s.Execute(memory.Envelope{ID: memory.CommandID(id), Actor: "meter", AtMs: atMs, LeaseFence: option.None, Command: memory.CmdRecordMeter{Entry: e}}) catch {
+	case memory.StoreFailed as f:
+		return f
+	case memory.InvalidInput as i:
+		return i
+	case _:
+		return memory.StoreFailed{Reason: "the ledger refused meter line \(id)"}
+	}
+}
+
+// RecordTurn appends t to s's ledger as the next turn of its session, with what became of the cache since the session's previous turn and the gap since it, and gives the line it stored.
+func RecordTurn(s memory.Store, t TurnSample) memory.TurnMeterRecord fails memory.StoreFailed | memory.InvalidInput {
+	let entries = try Entries(s)
+	let prev = lastTurnOf(entries, t.Session)
+	let n = match prev {
+	case option.None:
+		1
+	case option.Some[memory.TurnMeterRecord] as p:
+		p.Value.Turn + 1
+	}
+	let rec = memory.TurnMeterRecord{
+		Unit:          t.Unit,
+		Session:       t.Session,
+		Turn:          n,
+		AtMs:          t.AtMs,
+		Provider:      t.Usage.Provider,
+		Model:         t.Model,
+		CachedInput:   t.Usage.Cached,
+		UncachedInput: t.Usage.Uncached,
+		Output:        t.Usage.Output,
+		Break:         BreakOf(prev, t.Usage.Cached),
+		GapMs:         gapOf(prev, t.AtMs),
+		CacheWindowMs: t.Usage.CacheWindowMs,
+	}
+	let e memory.MeterEntry = rec
+	try put(s, "meter-\(t.Session)-turn-\(n)", t.AtMs, e)
+	rec
+}
+
+// RecordTool appends r to s's ledger, as a result delivered after its session's latest turn.
+func RecordTool(s memory.Store, r ToolSample) fails memory.StoreFailed | memory.InvalidInput {
+	let entries = try Entries(s)
+	let turn = match lastTurnOf(entries, r.Session) {
+	case option.None:
+		0
+	case option.Some[memory.TurnMeterRecord] as p:
+		p.Value.Turn
+	}
+	let k = toolsOf(entries, r.Session) + 1
+	let e memory.MeterEntry = memory.ToolMeterRecord{Unit: r.Unit, Session: r.Session, Turn: turn, CallID: r.CallID, Kind: r.Kind, Bytes: r.Bytes, AtMs: r.AtMs}
+	try put(s, "meter-\(r.Session)-tool-\(k)", r.AtMs, e)
+}
+
+func lcg(x int) int { (x*1103515245 + 12345) % 2147483648 }
+
+func readingOf(x int, base int) memory.MeterReading {
+	if x%7 == 0 {
+		return memory.MeterUnreported{Why: "not in the reply"}
+	}
+	memory.MeterReported{N: base + x%500}
+}
+
+// play records a seeded run: three sessions over two units, turns whose readings are sometimes unreported, and tool results between them.
+func play(s memory.Store, seed int) bool {
+	let mut x = ((seed%1000003)+1000003)%1000003 + 1
+	let mut i = 0
+	let mut at = int64(1000)
+	for i < 12 {
+		x = lcg(x)
+		at = at + int64(x%400000)
+		let session = "s\(x % 3)"
+		let unit = if x%3 == 2 { "u2" } else { "u1" }
+		let usage = ProviderUsage{Provider: "anthropic", Cached: readingOf(x/3, 0), Uncached: readingOf(x/5, 10), Output: readingOf(x/11, 1), CacheWindowMs: if x%2 == 0 { memory.MeterReported{N: 300000} } else { memory.MeterUnreported{Why: "no window"} }}
+		let _ = RecordTurn(s, TurnSample{Unit: unit, Session: session, AtMs: at, Model: "m", Usage: usage}) catch {
+		case memory.StoreFailed, memory.InvalidInput:
+			return false
+		}
+		if x%4 != 0 {
+			let kinds = []string{"read", "grep", "shell"}
+			RecordTool(s, ToolSample{Unit: unit, Session: session, CallID: "c\(i)", Kind: kinds[x%3], Bytes: x % 9000, AtMs: at}) catch {
+			case memory.StoreFailed, memory.InvalidInput:
+				return false
+			}
+		}
+		i = i + 1
+	}
+	true
+}
+
+func reportedOf(r memory.MeterReading) option.Option[int] {
+	match r {
+	case memory.MeterReported as n:
+		option.Some[int]{Value: n.N}
+	case memory.MeterUnreported:
+		option.None
+	}
+}
+
+// RecordedBreaksFollowTheCache: a turn is a cache break exactly when its cached input is below its session's previous turn's, and unknown when either was not reported.
+law RecordedBreaksFollowTheCache(seed int) {
+	let s = memory.NewMemStore()
+	if !play(s, seed) {
+		return false
+	}
+	let entries = Entries(s) catch {
+	case memory.StoreFailed:
+		return false
+	}
+	let r = ReportOf(ScopeRun, entries)
+	let mut ok = r.Sessions.Len() > 0
+	for _, u in r.Sessions {
+		let mut breaks = 0
+		let mut unknown = 0
+		let mut prev option.Option[memory.MeterReading] = option.None
+		for _, e in entries {
+			match e {
+			case memory.TurnMeterRecord as t:
+				if t.Session == u.Session {
+					match prev {
+					case option.Some[memory.MeterReading] as p:
+						match (reportedOf(p.Value), reportedOf(t.CachedInput)) {
+						case (option.Some[int] as a, option.Some[int] as b):
+							if b.Value < a.Value {
+								breaks = breaks + 1
+							}
+						case _:
+							unknown = unknown + 1
+						}
+					case option.None:
+					}
+					prev = option.Some[memory.MeterReading]{Value: t.CachedInput}
+				}
+			case memory.ToolMeterRecord:
+			}
+		}
+		ok = ok && u.CacheBreaks == breaks && u.CacheUnknown == unknown
+	}
+	ok
+}

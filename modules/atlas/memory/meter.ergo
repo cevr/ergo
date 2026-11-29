@@ -1,0 +1,68 @@
+// MeterReading is one count a provider reported, or why it did not: a field a provider leaves out is never a zero.
+type MeterReading = MeterReported{N int} | MeterUnreported{Why string}
+
+// CacheBreak is what became of a session's prompt cache between its previous turn and this one: no previous turn, kept (its cached input did not shrink), broken (it shrank), or unknown (a cached input was not reported).
+type CacheBreak = CacheFirstTurn{} | CacheKept{} | CacheBroken{} | CacheUnknown{Why string}
+
+// TurnMeterRecord is one model turn a provider reported: the unit and session it belongs to, its number within the session, when it ran (Unix ms), the provider and model, its input split cached and uncached, its output, what became of the cache since the session's previous turn, the gap since that turn, and the provider's cache window, as the provider's adapter states it.
+type TurnMeterRecord {
+	Unit          string,
+	Session       string,
+	Turn          int,
+	AtMs          int64,
+	Provider      string,
+	Model         string,
+	CachedInput   MeterReading,
+	UncachedInput MeterReading,
+	Output        MeterReading,
+	Break         CacheBreak,
+	GapMs         MeterReading,
+	CacheWindowMs MeterReading,
+}
+
+// ToolMeterRecord is one tool result delivered to a unit's worker: its session, the turn whose call it answers, the call's id, the tool's kind and the result's size in bytes.
+type ToolMeterRecord {
+	Unit    string,
+	Session string,
+	Turn    int,
+	CallID  string,
+	Kind    string,
+	Bytes   int,
+	AtMs    int64,
+}
+
+// MeterEntry is one line of the context meter: a model turn or a tool result.
+type MeterEntry = TurnMeterRecord | ToolMeterRecord
+
+// CmdRecordMeter appends one MeterEntry to the ledger. The context meter is its only sender.
+type CmdRecordMeter {
+	Entry MeterEntry,
+}
+
+// EvMeterRecorded records one MeterEntry; the meter reads them back from the store's events.
+type EvMeterRecorded {
+	Entry MeterEntry,
+}
+
+func readingValid(r MeterReading) bool {
+	match r {
+	case MeterReported as n:
+		n.N >= 0
+	case MeterUnreported as u:
+		u.Why != ""
+	}
+}
+
+func decideMeterCmd(cmd CmdRecordMeter) []Event fails Refusal {
+	match cmd.Entry {
+	case TurnMeterRecord as t:
+		if t.Session == "" || t.Turn < 1 || !readingValid(t.CachedInput) || !readingValid(t.UncachedInput) || !readingValid(t.Output) || !readingValid(t.GapMs) || !readingValid(t.CacheWindowMs) {
+			return InvalidInput{Field: "turn_meter", Reason: "empty session, a turn below 1, a negative count or an unreported count without its reason"}
+		}
+	case ToolMeterRecord as r:
+		if r.Session == "" || r.Kind == "" || r.Bytes < 0 {
+			return InvalidInput{Field: "tool_meter", Reason: "empty session or kind, or negative bytes"}
+		}
+	}
+	[]Event{EvMeterRecorded{Entry: cmd.Entry}}
+}

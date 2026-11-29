@@ -103,6 +103,17 @@ type DirectLoopResult {
 	ToolCallsExecuted int,
 	SteersConsumed    int,
 	SubagentsHanded   int,
+	TurnAtMs          []int64,
+	ToolResults       []ToolResultSize,
+}
+
+// ToolResultSize is one tool result the loop delivered to the model: the turn whose call it answers, when that turn ran, the call's id, the tool's name and the result's size in bytes.
+type ToolResultSize {
+	Turn   int,
+	AtMs   int64,
+	CallID string,
+	Tool   string,
+	Bytes  int,
 }
 
 // DefaultDirectConfig builds a baseline DirectConfig for a driver and workspace root.
@@ -304,6 +315,8 @@ type loopExecState {
 	Compactions int,
 	ToolCalls   int,
 	SteersUsed  int,
+	TurnAt      []int64,
+	Results     []ToolResultSize,
 }
 
 func maybeCompactBetweenTurns(st loopExecState, cfg DirectConfig) loopExecState {
@@ -370,6 +383,8 @@ func RunDirectLoop(cfg DirectConfig, prompt string, initTools tools.ToolState, s
 		Compactions: 0,
 		ToolCalls:   0,
 		SteersUsed:  0,
+		TurnAt:      []int64{},
+		Results:     []ToolResultSize{},
 	}
 	let mut handedCount = 0
 
@@ -393,7 +408,7 @@ func RunDirectLoop(cfg DirectConfig, prompt string, initTools tools.ToolState, s
 		let asstMsg = llm.Assistant{Text: so.Turn.Text, Calls: so.Turn.Calls}
 		let nextMsgs = st.Messages.Append(asstMsg)
 		let thDone = try finishLoopTurn(thActive)
-		st = loopExecState{..st, Messages: nextMsgs, Thread: thDone, Turns: st.Turns + 1}
+		st = loopExecState{..st, Messages: nextMsgs, Thread: thDone, Turns: st.Turns + 1, TurnAt: st.TurnAt.Append(turnNow)}
 
 		if so.Turn.Calls.Len() == 0 {
 			let (nextQ, steerOpt) = try maybeConsumeSteer(st.Thread, st.SteerQueue, cfg)
@@ -418,6 +433,8 @@ func RunDirectLoop(cfg DirectConfig, prompt string, initTools tools.ToolState, s
 					ToolCallsExecuted: st.ToolCalls,
 					SteersConsumed:    st.SteersUsed,
 					SubagentsHanded:   handedCount,
+					TurnAtMs:          st.TurnAt,
+					ToolResults:       st.Results,
 				}
 			}
 		}
@@ -429,9 +446,14 @@ func RunDirectLoop(cfg DirectConfig, prompt string, initTools tools.ToolState, s
 		}, st.Tools, cfg.ToolContext)
 		handedCount = handedCount + countHandedSubagents(prevTools, nextTools)
 		let msgsWithResults = appendToolOutcomes(st.Messages, outcomes)
+		let mut sized = st.Results
+		for o in outcomes {
+			sized = sized.Append(ToolResultSize{Turn: st.Turns, AtMs: turnNow, CallID: o.CallID, Tool: o.Name, Bytes: o.Text.Len()})
+		}
 		st = loopExecState{
 			..st,
 			Messages:  msgsWithResults,
+			Results:   sized,
 			Tools:     nextTools,
 			ToolCalls: st.ToolCalls + outcomes.Len(),
 		}
@@ -581,7 +603,7 @@ func checkRetryAndNoRetryAfterDelta() bool {
 			case UnsupportedDriverError, SteerCapabilityError, ModelFailureBeforeDeltaError, LoopThreadError, LoopSubagentError, LoopHandleError, MaxTurnsExceededError, InvalidDirectConfigError:
 				abortedAfterDelta = false
 			}
-			DirectLoopResult{FinalText: "", Messages: []llm.Message{}, Thread: fallbackThread, ToolState: initState, TurnsCompleted: 0, PreDeltaRetries: 0, Compactions: 0, ToolCallsExecuted: 0, SteersConsumed: 0, SubagentsHanded: 0}
+			DirectLoopResult{FinalText: "", Messages: []llm.Message{}, Thread: fallbackThread, ToolState: initState, TurnsCompleted: 0, PreDeltaRetries: 0, Compactions: 0, ToolCallsExecuted: 0, SteersConsumed: 0, SubagentsHanded: 0, TurnAtMs: []int64{}, ToolResults: []ToolResultSize{}}
 		}
 	}
 	abortedAfterDelta && memory.CallCount(postDeltaModel) == 1
@@ -690,7 +712,7 @@ func checkSubagentAndDriverGate() bool {
 			case SteerCapabilityError, AbortedAfterFirstDeltaError, ModelFailureBeforeDeltaError, LoopThreadError, LoopSubagentError, LoopHandleError, MaxTurnsExceededError, InvalidDirectConfigError:
 				agyRefused = false
 			}
-			DirectLoopResult{FinalText: "", Messages: []llm.Message{}, Thread: fallbackThread, ToolState: initState, TurnsCompleted: 0, PreDeltaRetries: 0, Compactions: 0, ToolCallsExecuted: 0, SteersConsumed: 0, SubagentsHanded: 0}
+			DirectLoopResult{FinalText: "", Messages: []llm.Message{}, Thread: fallbackThread, ToolState: initState, TurnsCompleted: 0, PreDeltaRetries: 0, Compactions: 0, ToolCallsExecuted: 0, SteersConsumed: 0, SubagentsHanded: 0, TurnAtMs: []int64{}, ToolResults: []ToolResultSize{}}
 		}
 		if !agyRefused {
 			return false
@@ -720,7 +742,7 @@ func checkSubagentAndDriverGate() bool {
 			case UnsupportedDriverError, SteerCapabilityError, AbortedAfterFirstDeltaError, ModelFailureBeforeDeltaError, LoopThreadError, LoopHandleError, MaxTurnsExceededError, InvalidDirectConfigError:
 				blockedOpenHandle = false
 			}
-			(initState, DirectLoopResult{FinalText: "", Messages: []llm.Message{}, Thread: fallbackThread, ToolState: initState, TurnsCompleted: 0, PreDeltaRetries: 0, Compactions: 0, ToolCallsExecuted: 0, SteersConsumed: 0, SubagentsHanded: 0})
+			(initState, DirectLoopResult{FinalText: "", Messages: []llm.Message{}, Thread: fallbackThread, ToolState: initState, TurnsCompleted: 0, PreDeltaRetries: 0, Compactions: 0, ToolCallsExecuted: 0, SteersConsumed: 0, SubagentsHanded: 0, TurnAtMs: []int64{}, ToolResults: []ToolResultSize{}})
 		}
 	}
 	blockedOpenHandle

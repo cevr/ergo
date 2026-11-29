@@ -2,6 +2,7 @@ import github.com/cevr/ergo/modules/atlas/adapter
 import github.com/cevr/ergo/modules/atlas/cutover
 import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/meter
 import github.com/cevr/ergo/modules/atlas/session
 import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/atlas/thread
@@ -615,6 +616,12 @@ type PersistenceChecks {
 	CheckRollbackAtomicity(tag int) bool,
 	CheckConcurrentMultiWriter() bool,
 	CheckOldStoreOpens(tag int) bool,
+	CheckMeterSurvivesReopen(tag int) bool,
+
+	// MeterReportSurvivesReopen: the context meter's report over a run recorded in SQLite is the in-memory store's over the same run, and a restart (closing and reopening the file) replays the ledger to the same report.
+	law MeterReportSurvivesReopen(tag int) {
+		CheckMeterSurvivesReopen(tag)
+	},
 
 	// VersionOneStoreOpensAndKeepsRefusals: a store written at schema version 1, before the refusal ledger, opens, gains the ledger and its refusal entries read back the same after a restart.
 	law VersionOneStoreOpensAndKeepsRefusals() {
@@ -689,6 +696,52 @@ func CheckOldStoreOpens(_ localChecks, tag int) bool needs go.Foreign {
 	case memory.StoreFailed:
 		false
 	}
+}
+
+func CheckMeterSurvivesReopen(_ localChecks, tag int) bool needs go.Foreign {
+	runMeterSurvivesReopen(tag) catch {
+	case memory.StoreFailed, memory.InvalidInput:
+		false
+	}
+}
+
+func meterRun(s memory.Store, tag int) fails memory.StoreFailed | memory.InvalidInput {
+	let x = ((tag % 1000) + 1000) % 1000
+	let mut i = 0
+	for i < 6 {
+		let session = "s\(i % 2)"
+		let cached memory.MeterReading = if (x+i)%5 == 0 { memory.MeterUnreported{Why: "no cache_read_input_tokens"} } else { memory.MeterReported{N: (x * (i + 1)) % 700} }
+		let usage = meter.ProviderUsage{Provider: "anthropic", Cached: cached, Uncached: memory.MeterReported{N: 10 + i}, Output: memory.MeterReported{N: i}, CacheWindowMs: memory.MeterReported{N: 300000}}
+		let at = int64(1000 + i*(100+x))
+		let _ = try meter.RecordTurn(s, meter.TurnSample{Unit: "u", Session: session, AtMs: at, Model: "m", Usage: usage})
+		try meter.RecordTool(s, meter.ToolSample{Unit: "u", Session: session, CallID: "c\(i)", Kind: if i%2 == 0 { "read" } else { "shell" }, Bytes: x + i*37, AtMs: at})
+		i = i + 1
+	}
+}
+
+func runMeterSurvivesReopen(tag int) bool fails memory.StoreFailed | memory.InvalidInput needs go.Foreign {
+	let (dir, name) = try nextVerifyDBPath("meter-\(tag)")
+	let path = dir + "/" + name
+	let mem = memory.NewMemStore()
+	try meterRun(mem, tag)
+	let s = Open(path) catch {
+	case e:
+		cleanupVerifyDB(dir, name)
+		return e
+	}
+	try meterRun(s, tag)
+	let before = try meter.ReportFor(s, meter.ScopeRun)
+	closeSafe(s)
+	let reopened = Open(path) catch {
+	case e:
+		cleanupVerifyDB(dir, name)
+		return e
+	}
+	let after = try meter.ReportFor(reopened, meter.ScopeRun)
+	closeSafe(reopened)
+	cleanupVerifyDB(dir, name)
+	let want = try meter.ReportFor(mem, meter.ScopeRun)
+	before == want && after == want && want.Total.Turns == 6
 }
 
 func refusalEnv(id string, e memory.RefusalEntry) memory.Envelope {
