@@ -277,6 +277,41 @@ func MeterOfRun(c DirectClient, spec DirectLoopRunSpec, from int, res direct.Dir
 	RunMeter{RunID: "\(session)-\(from)-\(first)", Turns: turns, Tools: results, ToolTurns: toolTurns, Cuts: cuts, CutTurns: cutTurns}
 }
 
+// MeterOfFailedRun is the meter lines of a run of spec on c that failed with reason, whose first turn is c's usage report number from: each turn the provider completed, as it reported it, then the failed turn, unreported.
+func MeterOfFailedRun(c DirectClient, spec DirectLoopRunSpec, from int, reason string) RunMeter {
+	let reports = UsageReports(c)
+	let unit = string(spec.ThreadID)
+	let session = string(spec.SessionID)
+	let mut turns = []meter.TurnSample{}
+	let mut i = from
+	for i < reports.Len() {
+		turns = turns.Append(meter.TurnSample{Unit: unit, Session: session, AtMs: c.nowMs, Model: string(c.model), Usage: reports[i]})
+		i = i + 1
+	}
+	let none = memory.MeterUnreported{Why: "the turn failed: " + reason}
+	turns = turns.Append(meter.TurnSample{Unit: unit, Session: session, AtMs: c.nowMs, Model: string(c.model), Usage: meter.ProviderUsage{Provider: DriverPoolProviderName(c.policy.Driver), Cached: none, Uncached: none, Output: none, CacheWindowMs: none, CacheReadPermille: CacheReadPermilleOf(c.policy.Driver)}})
+	RunMeter{RunID: "\(session)-\(from)-failed-\(c.nowMs)", Turns: turns, Tools: []meter.ToolSample{}, ToolTurns: []int{}, Cuts: []meter.CompactionSample{}, CutTurns: []int{}}
+}
+
+// MeterOutcome is what became of a run's meter lines: how many the ledger took, or why it took none.
+type MeterOutcome = MeterLinesRecorded | MeterNotRecorded
+
+// MeterLinesRecorded is a run's meter lines, all in the ledger.
+type MeterLinesRecorded { Lines int }
+
+// MeterNotRecorded is a run whose meter lines the ledger refused, and why.
+type MeterNotRecorded { Reason string }
+
+func recordMeter(s memory.Store, m RunMeter) MeterOutcome {
+	RecordRun(s, m) catch {
+	case memory.StoreFailed as f:
+		return MeterNotRecorded{Reason: f.Reason}
+	case memory.InvalidInput as f:
+		return MeterNotRecorded{Reason: f.Reason}
+	}
+	MeterLinesRecorded{Lines: m.Turns.Len() + m.Tools.Len() + m.Cuts.Len()}
+}
+
 // RecordRun stores m in s's ledger in the order the run made it: each turn, then the tool results its calls brought back and the compactions after it.
 func RecordRun(s memory.Store, m RunMeter) fails memory.StoreFailed | memory.InvalidInput {
 	for i, t in m.Turns {
