@@ -74,7 +74,7 @@ func TestStdCacheWork(t *testing.T) {
 		}
 	}
 	run(false)
-	path := filepath.Join(root, "std", key+".snap")
+	path := snapshotPath(root, compiler, key)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -97,7 +97,7 @@ func TestStdCacheWork(t *testing.T) {
 	run(true) // fallback repairs the cache
 	compiler = "process:" + strings.Repeat("b", 64)
 	run(false)
-	privatePath := filepath.Join(root, "std", stdSnapshotKey(compiler)+".snap")
+	privatePath := snapshotPath(root, compiler, stdSnapshotKey(compiler))
 	if _, err := os.Stat(privatePath); !os.IsNotExist(err) {
 		t.Fatalf("process-only compiler published a snapshot: %v", err)
 	}

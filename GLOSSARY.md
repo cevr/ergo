@@ -704,7 +704,7 @@ These terms describe the retired `.ef` language, with its `effect fn`, `run`, `r
 
 **Module interface**: What one member shows an importing member: the export fingerprints of the packages the importer imports from it. It is the edge of the affected rules across modules: a change that leaves it unchanged reaches no importer's check.
 
-**Live head**: A tree a checkout can still ask about: a branch tip of a repository that used the store, a lane workspace `work list` names, or a running build. Store entries no live head's run reached are evicted first.
+**Live head**: A tool that can still ask the store a question: a running `ergo` process (it holds its head record), or a tool whose recorded executable is still there unchanged (a lane's or branch's `bin/ergo`, the installed `ergo`). Removing a lane or rebuilding a branch's tool ends its head. Each store kind declares what makes its entries reachable from a live head (`internal/store`, `Kinds`); past the cap only entries no live head reaches are evicted, and never one a live head reaches.
 
 ### Bench
 
