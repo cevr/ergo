@@ -28,6 +28,20 @@ Four hard boundaries govern every subsystem in `atlas`:
 4. **Honest capabilities & tailnet identity:**
    Missing adapter capabilities stay disabled rather than emulated (D4). Owner hosts on the tailnet authenticate each other via tailnet transport identity (never trusting arbitrary LAN listeners).
 
+### 0.1 Requirements from the 2026-11-29 orchestrator and pool fixes
+
+From `research/ATLAS-LEARNINGS-1129/learnings-1129.md` (owner: "take over our learnings from the orchestrator fixing ... and also give it to atlas"). The refusal rules (learnings 1-6) are requirements R16.1-R16.6 of `ATLAS-REFUSAL-STEERING` in `units.md`; the rest:
+
+- **R0.1 Held down stays down.** One explicit "held down by the owner" state, with who set it and why, that every starter (wake jobs, finishing jobs, cron) honours. Evidence: the server came back twice within minutes of a stop, started by wake jobs and finishing background jobs (learning 7).
+- **R0.2 One source per fact.** Views re-derive from the record at each read, so a missed event corrects itself; no lingering rows. Evidence: the dock's rows and its count came from two sources; a finished child stayed "waiting" for 64 h after a restart lost its shell's end; old-server observations showed as "running" (learning 8).
+- **R0.3 Affected by default, and sound.** Atlas verifies a unit by running only what its change can reach, by default; a full or forced-fresh run is an explicit request (a flag, named in the verdict). The affected set is sound: it includes the end-to-end checks that read a changed surface, and where reach is undecidable the check runs and the verdict says why. Every skip names its evidence: which proof, at which input hash. Law: over a seeded corpus of changes, the affected-run verdict equals the full-run verdict. The same holds for format, lint and check, each kind stating its reach (what inputs a verdict of that kind reads). Verdicts live in the shared cache, keyed by the full input: content, the semantic facts depended on, tool version and configuration. Law: the cached and affected verdict equals the fresh verdict, with zero misses. A run prints its hits, misses and skips, each with its evidence; a cache entry that fails verification is dropped and reported. A red main is a unit of its own, started the moment it is seen; lands fast-forward. Owner (2026-11-29, verbatim): "we do affect it by default. so it only runs that which was changed by default ... and then you can do kind of, you can add flags to do forced freshness and whatnot. just because i feel in terms of verification, we waste so much time doing things that need not be done" (`units/AFFECTED-BY-DEFAULT/owner.md`). Evidence: a green per-unit receipt over a dock change's plugin folders turned five end-to-end tests red, so the set was not sound; three lands stalled 10 min each on a merge check already red on main (learning 9).
+- **R0.4 Measured margins.** A test's timeout carries a margin measured on the slowest host that runs it. Evidence: 3.9-5.0 s against a 5 s timeout on the slower host, 1.1 s on the fast one (learning 10).
+- **R0.5 Run-based verification, fed by incidents.** Verification runs the built pair; each real incident's exact shape (headers present and absent, concurrency) goes back into the scripted provider. Evidence: a verifier running the built pair found the slow Linux test and replayed the incident, but its scripted provider modelled only the refusal already known (learning 11).
+- **R0.6 No planner role.** One unit machine (implement -> verify -> land); the orchestrator writes each unit's goal and Done line (`ATLAS-ONE-MACHINE`). Evidence: removing the planner cost nothing in outcomes: 86 files, +592 -2299, and every unit since ran without it (learning 12).
+- **R0.7 Every wait is a wake.** A call that can outlast ~10 s returns a handle at once (invariant 2). Evidence: cells awaiting a land or an ssh read held the orchestrator's turn 10+ minutes, 64% of an hour at worst (learning 13).
+- **R0.8 Mask at the source.** A tool that prints account state masks it itself, never leaving that to the caller. Evidence: diagnostic reads leaked account labels into a transcript (learning 14).
+- **Prior art:** context economy (a code reader, cache-window discipline) is `ATLAS-CONTEXT-ECONOMY`; Autolith is `ATLAS-AUTOLITH-STUDY` (`units.md` §17, §18).
+
 ---
 
 ## 1. Architecture & System Map
@@ -72,7 +86,8 @@ Every conversation—whether executed by Claude Code, Codex app-server, Antigrav
 - **Session:** Ephemeral live attachment between a thread and an adapter runtime (`Meta` child process group or `Direct` runner). One owner instance tag `<serverID>/<epoch>` identifies volatile in-memory calls owned by that server process.
 - **Turn:** One step from prompt dispatch to completion, interrupted cancellation, or failure classification (`usage_limit` with `resetAt` | `provider_error` | `transport_error` | `permission_error` | `validation_error` | `unknown`). Bookkeeping settles out of band so late post-turn bookkeeping never keeps the active indicator lit (D6).
 - **Recursive Subagent Tree:**
-  - Any session (`root`, `planner`, `implementor`, `verifier`, `reviewer`, nested worker) may spawn child subagents subject to role policy (`agents` policy matrix).
+  - Any session (`root`, `implementor`, `verifier`, nested worker) may spawn child subagents subject to role policy (`agents` policy matrix).
+  - **One unit machine (`ATLAS-ONE-MACHINE`, [units.md](units.md)):** a unit runs implement -> verify (by running) -> land. There is no planner role and no planning state; the `root` orchestrator writes each unit's goal and Done line itself.
   - Neither a parent nor a child blocks synchronously awaiting descendants past short budgets: long subagent work returns a `subagent` handle immediately (`cut` / `tools.start.subagent` / async spawn).
   - **Hand-back law:** A child session with any open handle cannot finalize its hand-back to its parent; settles wake the **child** first, which then produces one final hand-back waking the **parent** (`kernel/spec.md` W8).
 

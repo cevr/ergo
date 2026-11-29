@@ -40,7 +40,7 @@ let commands = []flag.Command[Cmd]{
 		Usage:    "list the trains that call at a stop on a day",
 		Set:      flag.Set{Name: "timetable departures", Usage: "", Flags: []flag.Flag{nowFlag}, Args: []flag.ArgSpec{stopArg, dayArg}},
 		Build:    func(v flag.Values) Cmd fails flag.Help | flag.Unknown | flag.NeedsValue | flag.Invalid | flag.Missing | flag.Extra | flag.UnknownCommand {
-			DeparturesCmd{Stop: argOf(stopArg, v), Day: argOf(dayArg, v), Now: nowFlag.Get(v)}
+			DeparturesCmd{Stop: stopArg.Text(v), Day: dayArg.Text(v), Now: nowFlag.Get(v)}
 		},
 	},
 	flag.Command[Cmd]{
@@ -49,7 +49,7 @@ let commands = []flag.Command[Cmd]{
 		Usage:    "show the trains of each day of the ISO weeks from a day",
 		Set:      flag.Set{Name: "timetable week", Usage: "", Flags: []flag.Flag{countFlag}, Args: []flag.ArgSpec{dayArg}},
 		Build:    func(v flag.Values) Cmd fails flag.Help | flag.Unknown | flag.NeedsValue | flag.Invalid | flag.Missing | flag.Extra | flag.UnknownCommand {
-			WeekCmd{Day: argOf(dayArg, v), Count: countFlag.Get(v)}
+			WeekCmd{Day: dayArg.Text(v), Count: countFlag.Get(v)}
 		},
 	},
 	flag.Command[Cmd]{
@@ -58,19 +58,9 @@ let commands = []flag.Command[Cmd]{
 		Usage:    "follow one train from boarding to arrival",
 		Set:      flag.Set{Name: "timetable trip", Usage: "", Flags: []flag.Flag{nowFlag, delayFlag, cancelFlag}, Args: []flag.ArgSpec{serviceArg, dayArg}},
 		Build:    func(v flag.Values) Cmd fails flag.Help | flag.Unknown | flag.NeedsValue | flag.Invalid | flag.Missing | flag.Extra | flag.UnknownCommand {
-			TripCmd{Number: argOf(serviceArg, v), Day: argOf(dayArg, v), Now: nowFlag.Get(v), Delay: delayFlag.Get(v), Cancel: cancelFlag.Get(v)}
+			TripCmd{Number: serviceArg.Text(v), Day: dayArg.Text(v), Now: nowFlag.Get(v), Delay: delayFlag.Get(v), Cancel: cancelFlag.Get(v)}
 		},
 	},
-}
-
-// argOf is the value of a required argument, which Parse has checked.
-func argOf(a flag.ArgSpec, v flag.Values) string {
-	match a.Get(v) {
-	case option.Some[string] as s:
-		s.Value
-	case option.None:
-		""
-	}
 }
 
 let usage = "usage: timetable departures STOP DATE [-now INSTANT] | timetable week DATE [-n N] | timetable trip SERVICE DATE [-now INSTANT] [-delay D] [-cancel REASON]"

@@ -135,16 +135,6 @@ func New(s seed.Seed) Field {
 	f
 }
 
-func clamp(v float64, lo float64, hi float64) float64 {
-	if v < lo {
-		return lo
-	}
-	if v > hi {
-		return hi
-	}
-	v
-}
-
 func add(f Field, p Particle) Field {
 	Field{..f, Particles: f.Particles.Append(Particle{..p, ID: f.NextID, BornAt: f.Elapsed}), NextID: f.NextID + 1}
 }
@@ -227,7 +217,7 @@ func Reset(f Field) Field { Field{..f, Particles: []Particle{}, Pointer: option.
 func Toggle(f Field) Field { Field{..f, Running: !f.Running} }
 
 func snap(v float64, lo float64, hi float64, step float64) float64 {
-	clamp(lo+math.Floor((clamp(v, lo, hi)-lo)/step+0.5)*step, lo, hi)
+	math.Clamp(lo+math.Floor((math.Clamp(v, lo, hi)-lo)/step+0.5)*step, lo, hi)
 }
 
 // SetStrength is f with the flow strength at v, kept in the slider's
@@ -245,7 +235,7 @@ law SlidersKeepTheirSteps(n uint64, hundredths int) {
 	let f = SetScale(SetStrength(New(seed.Of(n)), v), v)
 	let onStep = func(got float64, lo float64, hi float64, step float64) bool {
 		let k = (got - lo) / step
-		got >= lo && got <= hi && near(k, math.Floor(k+0.5)) && (got-clamp(v, lo, hi) <= step/2.0+0.000001) && (clamp(v, lo, hi)-got <= step/2.0+0.000001)
+		got >= lo && got <= hi && near(k, math.Floor(k+0.5)) && (got-math.Clamp(v, lo, hi) <= step/2.0+0.000001) && (math.Clamp(v, lo, hi)-got <= step/2.0+0.000001)
 	}
 	onStep(f.Strength, StrengthMin, StrengthMax, StrengthStep) && onStep(f.Scale, ScaleMin, ScaleMax, ScaleStep)
 }
@@ -279,7 +269,7 @@ func swirl(angle float64, at Point, pointer option.Option[Point]) float64 {
 	}
 }
 
-func boost(ageMs float64) float64 { clamp(1.0-ageMs/boostMs, 0.0, 1.0) }
+func boost(ageMs float64) float64 { math.Clamp(1.0-ageMs/boostMs, 0.0, 1.0) }
 
 // Outside is whether at is past the settling band round the canvas.
 func Outside(at Point) bool {
@@ -313,7 +303,7 @@ func step(p Particle, seconds float64, f Field, elapsed float64) option.Option[P
 // particles move and age, the dead go, and up to 3 are born while fewer
 // than 55 live.
 func Advance(f Field, ms float64) Field {
-	let seconds = clamp(ms/1000.0, 0.0, deltaCap)
+	let seconds = math.Clamp(ms/1000.0, 0.0, deltaCap)
 	let elapsed = f.Elapsed + seconds
 	let mut alive = []Particle{}
 	for p in f.Particles {
@@ -324,7 +314,7 @@ func Advance(f Field, ms float64) Field {
 		}
 	}
 	let mut g = Field{..f, Particles: alive, Elapsed: elapsed}
-	let missing = clamp(float64(targetCount-alive.Len()), 0.0, float64(spawnPerFrame))
+	let missing = math.Clamp(float64(targetCount-alive.Len()), 0.0, float64(spawnPerFrame))
 	for _ in 0..int(missing) {
 		g = ambient(g)
 	}

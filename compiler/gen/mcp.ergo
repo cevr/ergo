@@ -60,9 +60,9 @@ func GenerateMCP(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 	let capName = pkgName + "." + opName
 	let b = &sc.Buf
 	(*b).WriteString("// Request is one call of " + capName + ": the hub's Request.\ntype Request = " + rq + "Request\n\n")
-	(*b).WriteString("// valueOf is the JSON value text spells: the wire's text, so JSON.\nfunc valueOf(text string) json.Value {\njson.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, text) catch {\ncase _:\njson.Null\n}\n}\n\n")
+	(*b).WriteString("")
 	(*b).WriteString("// textOf is v's JSON text.\nfunc textOf(v json.Value) string { json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v) }\n\n")
-	(*b).WriteString("// untagged is v without its \"_tag\" member: a variant's record as a\n// tool's arguments.\nfunc untagged(v json.Value) json.Value {\nmatch v {\ncase json.Object as o:\nlet mut members = []json.Member{}\nfor m in o.Members {\nif m.Key != \"_tag\" {\nmembers = members.Append(m)\n}\n}\njson.Object{Members: members}\ncase json.Null, json.Boolean, json.Num, json.Str, json.Array:\nv\n}\n}\n\n")
+	(*b).WriteString("")
 
 	let mut nameLits = []string{}
 	for tn in tNames {
@@ -80,7 +80,7 @@ func GenerateMCP(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 	for ti in 0..tOps.Len() {
 		(*b).WriteString("case " + Lit(tNames[ti]) + ":\n" + rq + "Schema(" + rq + ot.Name[tOps[ti]] + "Op)\n")
 	}
-	(*b).WriteString("case _:\nvalueOf(\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{}}\")\n}\n}\n\n")
+	(*b).WriteString("case _:\njson.Literal(\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{}}\")\n}\n}\n\n")
 
 	(*b).WriteString("// Call is the Request that a call of the tool name with arguments asks\n// for: arguments that are not the tool's fail ToolError, a name that is\n// no tool's UnknownTool.\nfunc Call(name string, arguments json.Value) Request fails mcp.ToolError | mcp.UnknownTool {\nlet text = match name {\n")
 	for ti in 0..tOps.Len() {
@@ -104,9 +104,9 @@ func GenerateMCP(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 			(*b).WriteString("case " + v + ":\n(" + Lit(tNames[ti]) + ", json.Object{Members: []json.Member{}})\n")
 		} else if tFlats[ti] != "" {
 			let p0 = int(ot.ParamStart[oi])
-			(*b).WriteString("case " + v + " as x:\n(" + Lit(tNames[ti]) + ", untagged(valueOf(rpc.Encode(x." + ft.FieldName[p0] + "))))\n")
+			(*b).WriteString("case " + v + " as x:\n(" + Lit(tNames[ti]) + ", json.Omit(json.Literal(rpc.Encode(x." + ft.FieldName[p0] + ")), \"_tag\"))\n")
 		} else {
-			(*b).WriteString("case " + v + " as x:\n(" + Lit(tNames[ti]) + ", untagged(valueOf(rpc.Encode(x))))\n")
+			(*b).WriteString("case " + v + " as x:\n(" + Lit(tNames[ti]) + ", json.Omit(json.Literal(rpc.Encode(x)), \"_tag\"))\n")
 		}
 	}
 	(*b).WriteString("}\n}\n\n")
@@ -119,7 +119,7 @@ func GenerateMCP(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 		if ot.ResultType[oi] == NoIndex() {
 			(*b).WriteString("case " + reply + ":\njson.Null\n")
 		} else {
-			(*b).WriteString("case " + reply + " as reply:\nvalueOf(rpc.Encode(reply.Value))\n")
+			(*b).WriteString("case " + reply + " as reply:\njson.Literal(rpc.Encode(reply.Value))\n")
 		}
 	}
 	(*b).WriteString("}\ncase " + rq + "Rejected as rejected:\nmatch rejected.Failure {\n")
@@ -184,8 +184,8 @@ func GenerateMCP(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 	(*b).WriteString("// Tools are the tools of the " + capName + " in force, one per operation, in its order.\nfunc Tools() []mcp.Tool needs " + capName + " {\nlet held = scope.InForce[" + capName + "]()\ntoolsOver(func(r Request) " + rq + "Outcome {\nwith held { " + rq + "Call(r) }\n})\n}\n\n")
 
 	(*b).WriteString("// carry is c through the protocol: the tools/call message of its tool,\n// answered by module mcp's Handle over tools whose answer is answer, and\n// the result read back (ReadAnswer). Delivery can fail separately from\n// answer's outcome.\nfunc carry(c Request, answer own func(c Request) " + rq + "Outcome) " + rq + "Outcome fails rpc.Transport {\n")
-	(*b).WriteString("let server = mcp.Server{Name: \"carry\", Version: \"1\", Tools: toolsOver(answer)}\nlet (name, arguments) = Arguments(c)\nlet message = \"{\\\"jsonrpc\\\":\\\"2.0\\\",\\\"id\\\":1,\\\"method\\\":\\\"tools/call\\\",\\\"params\\\":{\\\"name\\\":\" + rpc.Encode(name) + \",\\\"arguments\\\":\" + textOf(arguments) + \"}}\"\n")
-	(*b).WriteString("match mcp.Handle(server, message) {\ncase mcp.Answered as a:\nlet result = json.Decode(json.Codec[mcp.Called]{MaxBytes: 0, MaxDepth: 0}, a.Result) catch {\ncase _:\nreturn rpc.Transport{Reason: \"a tool's result is not one: \" + a.Result}\n}\ntry ReadAnswer(c, result)\ncase mcp.Refused as e:\nreturn rpc.Transport{Reason: \"the server refused the call: \" + e.Message}\ncase mcp.Silent:\nreturn rpc.Transport{Reason: \"the server did not answer the call\"}\n}\n}\n\n")
+	(*b).WriteString("let (name, arguments) = Arguments(c)\nlet result = try mcp.CallThrough(mcp.Server{Name: \"carry\", Version: \"1\", Tools: toolsOver(answer)}, name, arguments)\ntry ReadAnswer(c, result)\n}\n\n")
+	(*b).WriteString("")
 	(*b).WriteString("// Wire is the protocol as a transport of the hub's calls.\ntype Wire {} implements " + stdAPI + ".Transport[Request, " + rq + "Outcome, rpc.Transport]\n\n")
 	(*b).WriteString("// Carry is carry.\nfunc Carry(w Wire, c Request, answer own func(c Request) " + rq + "Outcome) " + rq + "Outcome fails rpc.Transport { try carry(c, answer) }\n\n")
 	(*b).WriteString("// Agrees: the protocol carries every call and every outcome the call\n// can have unchanged.\nlaw Agrees(r Request, g " + rq + "Given) { " + stdAPI + ".Agrees[Request, " + rq + "Outcome, rpc.Transport](Wire, r, " + rq + "OutcomeOf(r, g)) }\n\n")
@@ -258,5 +258,5 @@ test McpGeneratesToolsAndLaws {
 		GeneratedPkg{Dir: "", FileNames: []string{}, FileTexts: []string{}, Marker: GenMarker{Kind: "", Generator: "", Subjects: []string{}, Contract: "", Digest: ""}}
 	}
 	assert g.Dir == "svcmcp" && strings.Contains(g.FileTexts[0], "law ArgumentsRoundTrip")
-	assert strings.Contains(g.FileTexts[0], "untagged(valueOf(rpc.Encode(x.Box)))")
+	assert strings.Contains(g.FileTexts[0], "json.Omit(json.Literal(rpc.Encode(x.Box)), \"_tag\")")
 }

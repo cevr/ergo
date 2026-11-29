@@ -453,19 +453,6 @@ let prevLawDB = sync.NewRef[option.Option[Store]](option.None)
 
 let lawWALDir = sync.NewRef("")
 
-func cleanFile(dir string, name string) needs go.Foreign {
-	let root = os.OpenRoot(dir) catch {
-	case go.Error:
-		return
-	}
-	root.Remove(name) catch {
-	case go.Error:
-	}
-	root.Close() catch {
-	case go.Error:
-	}
-}
-
 func freshWALDir() string fails orchestrate.StoreFailed needs go.Foreign {
 	let existing = lawWALDir.Get()
 	if existing != "" {
@@ -528,9 +515,7 @@ func openLawFileWAL() Store fails orchestrate.StoreFailed needs go.Foreign {
 	case option.None:
 	}
 	let dir = try freshWALDir()
-	cleanFile(dir, "law.db")
-	cleanFile(dir, "law.db-wal")
-	cleanFile(dir, "law.db-shm")
+	sqlite.RemoveDatabase(dir, "law.db")
 	let st = try Open(dir + "/law.db")
 	prevLawDB.Set(option.Some[Store]{Value: st})
 	st

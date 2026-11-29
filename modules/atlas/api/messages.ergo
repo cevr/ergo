@@ -627,14 +627,10 @@ func FormatAgentRole(r subagent.AgentRole) string {
 	match r {
 	case subagent.RoleRoot:
 		"root"
-	case subagent.RolePlanner:
-		"planner"
 	case subagent.RoleImplementor:
 		"implementor"
 	case subagent.RoleVerifier:
 		"verifier"
-	case subagent.RoleReviewer:
-		"reviewer"
 	case subagent.RoleWorker:
 		"worker"
 	}
@@ -645,14 +641,10 @@ func ParseAgentRole(raw string) option.Option[subagent.AgentRole] {
 	match raw {
 	case "root":
 		option.Some[subagent.AgentRole]{Value: subagent.RoleRoot}
-	case "planner":
-		option.Some[subagent.AgentRole]{Value: subagent.RolePlanner}
 	case "implementor":
 		option.Some[subagent.AgentRole]{Value: subagent.RoleImplementor}
 	case "verifier":
 		option.Some[subagent.AgentRole]{Value: subagent.RoleVerifier}
-	case "reviewer":
-		option.Some[subagent.AgentRole]{Value: subagent.RoleReviewer}
 	case "worker":
 		option.Some[subagent.AgentRole]{Value: subagent.RoleWorker}
 	case _:

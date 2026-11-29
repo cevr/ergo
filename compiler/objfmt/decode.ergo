@@ -127,7 +127,7 @@ func elfRelocWidthForType(mach uint32, rType uint32) uint64 fails DecodeError {
 		if rType == RX86_64_64 {
 			return uint64(8)
 		}
-		if rType == RX86_64_PC32 || rType == RX86_64_PLT32 || rType == RX86_64_GOTPCREL || rType == RX86_64_REX_GOTPCRELX {
+		if rType == RX86_64_PC32 || rType == RX86_64_PLT32 || rType == RX86_64_GOTPCREL || rType == RX86_64_REX_GOTPCRELX || rType == RX86_64_32 || rType == RX86_64_32S || rType == RX86_64_GOTPCRELX {
 			return uint64(4)
 		}
 		return elfFail("unsupported x86_64 ELF relocation type", rType)

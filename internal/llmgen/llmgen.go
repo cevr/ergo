@@ -211,8 +211,8 @@ func (g *gen) file() string {
 	}
 	b.WriteString("case _:\nreturn llm.UnknownTool{Name: c.Name}\n}\n}\n\n")
 
-	b.WriteString("// valueOf is the JSON value text spells: the wire's text, so JSON.\nfunc valueOf(text string) json.Value {\njson.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, text) catch {\ncase _:\njson.Null\n}\n}\n\n")
-	b.WriteString("// untagged is the JSON text of v without its \"_tag\" member: a\n// Request's record as a tool's arguments.\nfunc untagged(v json.Value) string {\nlet bare = match v {\ncase json.Object as o:\nlet mut members = []json.Member{}\nfor m in o.Members {\nif m.Key != \"_tag\" {\nmembers = members.Append(m)\n}\n}\njson.Object{Members: members}\ncase json.Null, json.Boolean, json.Num, json.Str, json.Array:\nv\n}\njson.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, bare)\n}\n\n")
+	b.WriteString("")
+	b.WriteString("// untagged is the JSON text of v without its \"_tag\" member: a\n// Request's record as a tool's arguments.\nfunc untagged(v json.Value) string { json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, json.Omit(v, \"_tag\")) }\n\n")
 
 	b.WriteString("// CallOf is the call id that asks for r, as a model writes it by the\n// specs: Parse reads it as r again.\nfunc CallOf(id string, r Request) llm.Call {\nmatch r {\n")
 	for _, t := range g.tools {
@@ -221,9 +221,9 @@ func (g *gen) file() string {
 		case len(t.op.Params) == 0:
 			fmt.Fprintf(&b, "case %s:\nllm.Call{Id: id, Name: %s, Arguments: \"{}\"}\n", v, lit(t.name))
 		case t.flat != "":
-			fmt.Fprintf(&b, "case %s as x:\nllm.Call{Id: id, Name: %s, Arguments: untagged(valueOf(rpc.Encode(x.%s)))}\n", v, lit(t.name), rpcgen.FieldName(t.op.Params[0].Name))
+			fmt.Fprintf(&b, "case %s as x:\nllm.Call{Id: id, Name: %s, Arguments: untagged(json.Literal(rpc.Encode(x.%s)))}\n", v, lit(t.name), rpcgen.FieldName(t.op.Params[0].Name))
 		default:
-			fmt.Fprintf(&b, "case %s as x:\nllm.Call{Id: id, Name: %s, Arguments: untagged(valueOf(rpc.Encode(x)))}\n", v, lit(t.name))
+			fmt.Fprintf(&b, "case %s as x:\nllm.Call{Id: id, Name: %s, Arguments: untagged(json.Literal(rpc.Encode(x)))}\n", v, lit(t.name))
 		}
 	}
 	b.WriteString("}\n}\n\n")
@@ -256,7 +256,7 @@ func (g *gen) file() string {
 	b.WriteString("// specOf is the spec of the tool name, None when no tool has it.\nfunc specOf(name string) option.Option[llm.ToolSpec] {\nfor s in specs {\nif s.Name == name {\nreturn option.Some[llm.ToolSpec]{Value: s}\n}\n}\noption.None\n}\n\n")
 
 	b.WriteString("// RoundTrips reports whether Parse reads the call CallOf writes of r\n// as r.\nfunc RoundTrips(r Request) bool {\nlet back = Parse(CallOf(\"call-1\", r)) catch {\ncase llm.UnknownTool, llm.BadArguments:\nreturn false\n}\nback == r\n}\n\n")
-	b.WriteString("// FitsSpec reports whether the arguments of the call that asks for r\n// fit the input schema of the spec its name names.\nfunc FitsSpec(r Request) bool {\nlet c = CallOf(\"call-1\", r)\nmatch specOf(c.Name) {\ncase option.Some[llm.ToolSpec] as s:\njsonschema.Conforms(jsonschema.SchemaOf(s.Value.Input), valueOf(c.Arguments))\ncase option.None:\nfalse\n}\n}\n\n")
+	b.WriteString("// FitsSpec reports whether the arguments of the call that asks for r\n// fit the input schema of the spec its name names.\nfunc FitsSpec(r Request) bool {\nlet c = CallOf(\"call-1\", r)\nmatch specOf(c.Name) {\ncase option.Some[llm.ToolSpec] as s:\njsonschema.Conforms(jsonschema.SchemaOf(s.Value.Input), json.Literal(c.Arguments))\ncase option.None:\nfalse\n}\n}\n\n")
 	fmt.Fprintf(&b, "// NamesOperation reports whether a spec names r's operation by the\n// hub's Name, with the hub's Doc and Schema.\nfunc NamesOperation(r Request) bool {\nlet op = %sOpOf(r)\nmatch specOf(%sName(op)) {\ncase option.Some[llm.ToolSpec] as s:\ns.Value.Description == %sDoc(op) && jsonschema.Value(jsonschema.SchemaOf(s.Value.Input)) == %sSchema(op) && specs.Len() == %d\ncase option.None:\nfalse\n}\n}\n\n", g.rq, g.rq, g.rq, g.rq, len(g.tools))
 	b.WriteString("// UnknownIsTyped reports whether a call of name, when no tool has it,\n// fails UnknownTool with that name.\nfunc UnknownIsTyped(name string) bool {\nif specOf(name) != option.None {\nreturn true\n}\nlet _ = Parse(llm.Call{Id: \"call-1\", Name: name, Arguments: \"{}\"}) catch {\ncase llm.UnknownTool as e:\nreturn e.Name == name\ncase llm.BadArguments:\nreturn false\n}\nfalse\n}\n\n")
 	fmt.Fprintf(&b, "// ResultNames reports whether the message that answers c with o is a\n// Result of c's id that failed exactly when o is Rejected.\nfunc ResultNames(c llm.Call, o %sOutcome) bool {\nlet failed = match o {\ncase %sDone:\nfalse\ncase %sRejected:\ntrue\n}\nmatch Result(c, o) {\ncase llm.Result as m:\nm.CallId == c.Id && m.Failed == failed\ncase llm.User, llm.Assistant:\nfalse\n}\n}\n\n", g.rq, g.rq, g.rq)

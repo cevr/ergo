@@ -1,8 +1,6 @@
 import fs
 import hex
 import option
-import sha1dc
-import sha256
 import slices
 import strings
 import github.com/cevr/ergo/modules/git/oid
@@ -18,25 +16,6 @@ func readU64BE(b []byte, off int) uint64 {
 	(uint64(readU32BE(b, off)) << uint64(32)) | uint64(readU32BE(b, off+4))
 }
 
-func computeDigest(format oid.Format, data []byte) []byte fails ChecksumMismatch {
-	match format {
-	case oid.Sha1:
-		let d = sha1dc.Sum(data) catch {
-		case sha1dc.CollisionDetected as c:
-			return ChecksumMismatch{Expected: "collision-free", Got: hex.Encode(c.Digest)}
-		}
-		let mut out = slices.WithCapacity[byte](20)
-		for i in 0..20 {
-			out = out.Append(d[i])
-		}
-		out
-	case oid.Sha256:
-		let h = sha256.New()
-		h.Write(data.Text())
-		h.Digest().Bytes()
-	}
-}
-
 func verifyTrailers(format oid.Format, raw []byte) (oid.OID, oid.OID) fails Truncated | ChecksumMismatch {
 	let hashLen = oid.ByteLen(format)
 	let trailerLen = 2 * hashLen
@@ -46,7 +25,10 @@ func verifyTrailers(format oid.Format, raw []byte) (oid.OID, oid.OID) fails Trun
 	let bodyEnd = raw.Len() - hashLen
 	let packStart = bodyEnd - hashLen
 	let wantIdx = raw[bodyEnd:]
-	let gotIdx = try computeDigest(format, raw[:bodyEnd])
+	let gotIdx = oid.Digest(format, raw[:bodyEnd]) catch {
+	case oid.Collision as c:
+		return ChecksumMismatch{Expected: "collision-free", Got: c.Digest}
+	}
 	if !slices.Equal(gotIdx, wantIdx) {
 		return ChecksumMismatch{
 			Expected: hex.Encode(wantIdx.Text()),
@@ -257,29 +239,10 @@ func At(idx Index, i int) option.Option[Entry] {
 	option.Some[Entry]{Value: idx.entries[i]}
 }
 
-func sameFormat(a oid.Format, b oid.Format) bool {
-	match a {
-	case oid.Sha1:
-		match b {
-		case oid.Sha1:
-			true
-		case oid.Sha256:
-			false
-		}
-	case oid.Sha256:
-		match b {
-		case oid.Sha1:
-			false
-		case oid.Sha256:
-			true
-		}
-	}
-}
-
 // Lookup implements IndexReader.Lookup on Index using O(log N) fan-out bounded
 // binary search.
 func Lookup(idx Index, id oid.OID) option.Option[Entry] {
-	if !sameFormat(idx.format, id.Format) || id.Raw.Len() != oid.ByteLen(idx.format) {
+	if !oid.SameFormat(idx.format, id.Format) || id.Raw.Len() != oid.ByteLen(idx.format) {
 		return option.None
 	}
 	let b = int(id.Raw[0])

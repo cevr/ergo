@@ -131,14 +131,10 @@ func roleWireName(r subagent.AgentRole) string {
 	match r {
 	case subagent.RoleRoot:
 		"root"
-	case subagent.RolePlanner:
-		"planner"
 	case subagent.RoleImplementor:
 		"implementor"
 	case subagent.RoleVerifier:
 		"verifier"
-	case subagent.RoleReviewer:
-		"reviewer"
 	case subagent.RoleWorker:
 		"worker"
 	}

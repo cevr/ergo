@@ -151,6 +151,9 @@ func (e *engine) judgeAll(ctx context.Context, jobs []Job) ([]Result, error) {
 		return e.each(ctx, rest, func(w *worker, i int) { finish(i, w.judgeCovered(ctx, items[i].m, *open[i])) })
 	}
 	err = run()
+	if err == nil && ctx.Err() == nil {
+		err = e.writeKillSets(items, results)
+	}
 	// Anything a child left that its own end did not stop (one whose
 	// environment lost the token) ends with the run.
 	reapAfter("")

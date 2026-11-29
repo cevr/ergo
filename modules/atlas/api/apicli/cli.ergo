@@ -705,15 +705,6 @@ func commandMcpTokenList() flag.Command[Request] {
 	}, Commands: []flag.Command[Request]{}}
 }
 
-func argText(a flag.ArgSpec, v flag.Values) string {
-	match a.Get(v) {
-	case option.Some[string] as s:
-		s.Value
-	case option.None:
-		""
-	}
-}
-
 // Parse reads args as a command line of api.Api: a command and its
 // flags and arguments. It builds only the command args[0] names; the
 // list of every command is built only for help or an unknown command.
@@ -1389,29 +1380,6 @@ func Defaults() Policy {
 	Policy{Code: func(f apiapi.Failure) int { 1 }, Text: func(r apiapi.Reply) option.Option[string] { option.None }, Confirm: func(r Request) option.Option[string] { option.None }}
 }
 
-func answer(asJSON bool, plain string, encoded string) Output {
-	if asJSON {
-		Output{Out: encoded + "\n", Err: "", Code: 0}
-	} else {
-		Output{Out: line(plain), Err: "", Code: 0}
-	}
-}
-
-func line(s string) string {
-	if s == "" {
-		return ""
-	}
-	s + "\n"
-}
-
-func failed(asJSON bool, tagged string, status int) Output {
-	if asJSON {
-		Output{Out: tagged + "\n", Err: "", Code: status}
-	} else {
-		Output{Out: "", Err: rpc.TagOf(tagged) + ": " + tagged + "\n", Code: status}
-	}
-}
-
 // Show is what Run prints of the outcome o under the policy p: the value
 // (p's Text when it has one and there is no --json; else its text when it
 // is a basic value, else its JSON; its JSON with --json), or a typed
@@ -1422,7 +1390,7 @@ func Show(o apiapi.Outcome, asJSON bool, p Policy) Output {
 		if !asJSON {
 			match p.Text(done.Reply) {
 			case option.Some[string] as s:
-				return Output{Out: line(s.Value), Err: "", Code: 0}
+				return Output{Out: ergoapi.OutLine(s.Value), Err: "", Code: 0}
 			case option.None:
 			}
 		}
@@ -1430,189 +1398,189 @@ func Show(o apiapi.Outcome, asJSON bool, p Policy) Output {
 		case apiapi.ThreadCreateReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.ThreadGetReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.ThreadListReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.ThreadArchiveReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.DriverSwitchReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.PromptEnqueueReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.PromptDequeueReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.TurnStartReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.TurnStepReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.SubagentTreeInitReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.SubagentSpawnReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.SubagentControlHandleReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.SubagentSettleHandleReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.SubagentHandBackReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.SubagentTreeGetReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.HandleOpenReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.HandleSettleReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.HandleListReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.OwnerCallsRetireReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.QuestionAskReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.QuestionAnswerReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.QuestionWithdrawReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.QuestionListReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.PoolAccountUpsertReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.PoolHoldOpenReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.PoolHoldTransitionReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.PoolViewReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.KernelSnapshotSaveReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.KernelCutRecordReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.KernelViewReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.LeaseAcquireReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.BootReconcileReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.BootStatusReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.HostCapacityGetReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.WellnessReportGetReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.McpTokenMintReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.McpTokenRevokeReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.McpTokenListReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		}
 	case apiapi.Rejected as rejected:
 		let status = p.Code(rejected.Failure)
 		match rejected.Failure {
 		case apiapi.NotFound as failure:
-			failed(asJSON, rpc.Tagged("NotFound", rpc.Encode(failure.E)), status)
+			ergoapi.Failed(asJSON, rpc.Tagged("NotFound", rpc.Encode(failure.E)), status)
 		case apiapi.AlreadyExists as failure:
-			failed(asJSON, rpc.Tagged("AlreadyExists", rpc.Encode(failure.E)), status)
+			ergoapi.Failed(asJSON, rpc.Tagged("AlreadyExists", rpc.Encode(failure.E)), status)
 		case apiapi.InvalidTransition as failure:
-			failed(asJSON, rpc.Tagged("InvalidTransition", rpc.Encode(failure.E)), status)
+			ergoapi.Failed(asJSON, rpc.Tagged("InvalidTransition", rpc.Encode(failure.E)), status)
 		case apiapi.CommandReused as failure:
-			failed(asJSON, rpc.Tagged("CommandReused", rpc.Encode(failure.E)), status)
+			ergoapi.Failed(asJSON, rpc.Tagged("CommandReused", rpc.Encode(failure.E)), status)
 		case apiapi.InvalidInput as failure:
-			failed(asJSON, rpc.Tagged("InvalidInput", rpc.Encode(failure.E)), status)
+			ergoapi.Failed(asJSON, rpc.Tagged("InvalidInput", rpc.Encode(failure.E)), status)
 		case apiapi.LeaseFenced as failure:
-			failed(asJSON, rpc.Tagged("LeaseFenced", rpc.Encode(failure.E)), status)
+			ergoapi.Failed(asJSON, rpc.Tagged("LeaseFenced", rpc.Encode(failure.E)), status)
 		case apiapi.ThreadDomainErr as failure:
-			failed(asJSON, rpc.Tagged("ThreadDomainErr", rpc.Encode(failure.E)), status)
+			ergoapi.Failed(asJSON, rpc.Tagged("ThreadDomainErr", rpc.Encode(failure.E)), status)
 		case apiapi.SubagentDomainErr as failure:
-			failed(asJSON, rpc.Tagged("SubagentDomainErr", rpc.Encode(failure.E)), status)
+			ergoapi.Failed(asJSON, rpc.Tagged("SubagentDomainErr", rpc.Encode(failure.E)), status)
 		case apiapi.HandleDomainErr as failure:
-			failed(asJSON, rpc.Tagged("HandleDomainErr", rpc.Encode(failure.E)), status)
+			ergoapi.Failed(asJSON, rpc.Tagged("HandleDomainErr", rpc.Encode(failure.E)), status)
 		case apiapi.LimitDomainErr as failure:
-			failed(asJSON, rpc.Tagged("LimitDomainErr", rpc.Encode(failure.E)), status)
+			ergoapi.Failed(asJSON, rpc.Tagged("LimitDomainErr", rpc.Encode(failure.E)), status)
 		case apiapi.RequestDomainErr as failure:
-			failed(asJSON, rpc.Tagged("RequestDomainErr", rpc.Encode(failure.E)), status)
+			ergoapi.Failed(asJSON, rpc.Tagged("RequestDomainErr", rpc.Encode(failure.E)), status)
 		case apiapi.CutoverDomainErr as failure:
-			failed(asJSON, rpc.Tagged("CutoverDomainErr", rpc.Encode(failure.E)), status)
+			ergoapi.Failed(asJSON, rpc.Tagged("CutoverDomainErr", rpc.Encode(failure.E)), status)
 		case apiapi.StoreFailed as failure:
-			failed(asJSON, rpc.Tagged("StoreFailed", rpc.Encode(failure.E)), status)
+			ergoapi.Failed(asJSON, rpc.Tagged("StoreFailed", rpc.Encode(failure.E)), status)
 		case apiapi.HostCapacityFailed as failure:
-			failed(asJSON, rpc.Tagged("HostCapacityFailed", rpc.Encode(failure.E)), status)
+			ergoapi.Failed(asJSON, rpc.Tagged("HostCapacityFailed", rpc.Encode(failure.E)), status)
 		case apiapi.McpAuthDenied as failure:
-			failed(asJSON, rpc.Tagged("McpAuthDenied", rpc.Encode(failure.E)), status)
+			ergoapi.Failed(asJSON, rpc.Tagged("McpAuthDenied", rpc.Encode(failure.E)), status)
 		}
 	}
 }
@@ -2997,35 +2965,12 @@ func Read(r Request, out Output) apiapi.Outcome fails rpc.Transport {
 type front = asked{R Request, JSON bool, Yes bool} | ended{O Output}
 
 func frontOf(args []string) front {
-	let mut asJSON = false
-	let mut yes = false
-	let mut globals = true
-	let mut rest = []string{}
-	for a in args {
-		if globals && (a == "--json" || a == "-json") {
-			asJSON = true
-		} else if globals && (a == "--yes" || a == "-yes") {
-			yes = true
-		} else {
-			globals = false
-			rest = rest.Append(a)
-		}
-	}
-	let r = Parse(rest) catch {
-	case flag.Help as h:
-		return ended{O: Output{Out: h.Text, Err: "", Code: 0}}
+	let g = ergoapi.GlobalsOf(args)
+	let r = Parse(g.Rest) catch {
 	case err:
-		return ended{O: Output{Out: "", Err: flag.Describe(err) + "\n", Code: 2}}
+		return ended{O: ergoapi.Refused(err)}
 	}
-	asked{R: r, JSON: asJSON, Yes: yes}
-}
-
-func needsYes(question string) Output {
-	Output{Out: "", Err: question + " (no terminal to ask on: pass --yes to answer yes)\n", Code: 2}
-}
-
-func declined(question string) Output {
-	Output{Out: "", Err: question + ": not confirmed\n", Code: 1}
+	asked{R: r, JSON: g.JSON, Yes: g.Yes}
 }
 
 func runOver[R](args []string, p Policy, answer func(r Request) apiapi.Outcome needs R) Output needs R {
@@ -3036,7 +2981,7 @@ func runOver[R](args []string, p Policy, answer func(r Request) apiapi.Outcome n
 		if !a.Yes {
 			match p.Confirm(a.R) {
 			case option.Some[string] as q:
-				return needsYes(q.Value)
+				return ergoapi.NeedsYes(q.Value)
 			case option.None:
 			}
 		}
@@ -3067,14 +3012,14 @@ func RunOnTerminal(args []string, p Policy) Output needs api.Api | term.Terminal
 			case option.Some[string] as q:
 				let yes = prompt.Confirm(q.Value, false) catch {
 				case prompt.NotInteractive:
-					return needsYes(q.Value)
+					return ergoapi.NeedsYes(q.Value)
 				case prompt.Cancelled:
-					return declined(q.Value)
+					return ergoapi.Declined(q.Value)
 				case io.ReadFailed:
 					return Output{Out: "", Err: q.Value + ": the answer could not be read\n", Code: 2}
 				}
 				if !yes {
-					return declined(q.Value)
+					return ergoapi.Declined(q.Value)
 				}
 			case option.None:
 			}
@@ -3095,11 +3040,7 @@ type Wire {} implements ergoapi.Transport[Request, apiapi.Outcome, rpc.Transport
 // status policy, and reads back the reply. Delivery can fail separately
 // from answer's outcome.
 func Carry(w Wire, c Request, answer own func(c Request) apiapi.Outcome) apiapi.Outcome fails rpc.Transport {
-	let mut args = []string{"--json"}
-	for a in Print(c) {
-		args = args.Append(a)
-	}
-	try Read(c, runOver(args, Defaults(), answer))
+	try Read(c, runOver(slices.Concat([]string{"--json"}, Print(c)), Defaults(), answer))
 }
 
 // Agrees: the command line carries every call and every outcome the
@@ -3131,7 +3072,7 @@ law TextIsThePolicy(r Request, g apiapi.Given, t string) {
 	let same = Show(o, true, p) == Show(o, true, d)
 	match o {
 	case apiapi.Done:
-		same && Show(o, false, p).Out == line(t)
+		same && Show(o, false, p).Out == ergoapi.OutLine(t)
 	case apiapi.Rejected:
 		same && Show(o, false, p) == Show(o, false, d)
 	}

@@ -333,17 +333,14 @@ func RunKernel(args KernelArgs, state ToolState, ctx ToolContext) (ToolState, To
 
 func parseChildRole(raw string) subagent.AgentRole fails ToolError {
 	let r = strings.ToLower(strings.TrimSpace(raw))
-	if r == "planner" {
-		return subagent.RolePlanner
-	}
 	if r == "implementor" {
 		return subagent.RoleImplementor
 	}
 	if r == "verifier" {
 		return subagent.RoleVerifier
 	}
-	if r == "reviewer" {
-		return subagent.RoleReviewer
+	if subagent.RetiredRole(r) {
+		return BadToolArgs{Tool: "subagent", Field: "role", Reason: subagent.RetiredRoleReason(r)}
 	}
 	if r == "worker" || r == "" {
 		return subagent.RoleWorker

@@ -36,8 +36,84 @@ type CmdImageDaemon {}
 // CmdImageDrill runs a daemon that writes the state image and a successor that resumes from it, and compares the result with an uninterrupted run.
 type CmdImageDrill {}
 
+// CmdServeDrill runs `atlas serve` with a terminal child, starts a successor, sends the daemon SIGUSR1 and shows the successor serving the same address and talking to the same terminal.
+type CmdServeDrill {}
+
+// CmdRefusalStory plays a provider refusal: a start asked for one model, given another, held on every account, told to its session and orchestrator, and steered from outside.
+type CmdRefusalStory {}
+
 // TopCommand classifies top-level CLI dispatch modes cleanly without string comparisons.
-type TopCommand = CmdMCP | CmdServe | CmdWellness | CmdWork | CmdRestartDrill | CmdCutoverDaemon | CmdCutoverDrill | CmdImageDaemon | CmdImageDrill | CmdCLI
+type TopCommand = CmdMCP | CmdServe | CmdWellness | CmdWork | CmdRestartDrill | CmdCutoverDaemon | CmdCutoverDrill | CmdServeDrill | CmdRefusalStory | CmdImageDaemon | CmdImageDrill | CmdCLI
+
+// ServePlain serves HTTP with no control socket, so no live cutover.
+type ServePlain {}
+
+// ServeControl serves HTTP with a control socket at Control: on SIGUSR1 the daemon hands its sockets to the successor waiting there. Terminal, when not empty, is a program it runs on a pseudo-terminal and hands over too.
+type ServeControl {
+	Control  string,
+	Terminal string,
+}
+
+// ServeTakeOver takes over the sockets and terminals of the daemon whose control socket is Control; Abort makes it end before the commit, so the daemon rolls back.
+type ServeTakeOver {
+	Control string,
+	Abort   bool,
+}
+
+// ServeMode is how `atlas serve` runs, from its flags.
+type ServeMode = ServePlain | ServeControl | ServeTakeOver
+
+func flagValue(rest []string, at int, name string) string fails ConfigError {
+	if at+1 >= rest.Len() || rest[at+1] == "" {
+		return ConfigError{Field: name, Reason: "missing value after \(name)"}
+	}
+	rest[at+1]
+}
+
+// ParseServeMode reads `atlas serve`'s cutover flags from rest: --control PATH [--pty PROGRAM], or --take-over PATH [--abort].
+func ParseServeMode(rest []string) ServeMode fails ConfigError {
+	let mut control = ""
+	let mut terminal = ""
+	let mut takeOver = ""
+	let mut abort = false
+	let mut i = 0
+	for i < rest.Len() {
+		match rest[i] {
+		case "--control":
+			control = try flagValue(rest, i, "--control")
+			i = i + 2
+		case "--pty":
+			terminal = try flagValue(rest, i, "--pty")
+			i = i + 2
+		case "--take-over":
+			takeOver = try flagValue(rest, i, "--take-over")
+			i = i + 2
+		case "--abort":
+			abort = true
+			i = i + 1
+		case "--json":
+			i = i + 1
+		case _:
+			return ConfigError{Field: rest[i], Reason: "unknown serve flag"}
+		}
+	}
+	if takeOver != "" {
+		if control != "" || terminal != "" {
+			return ConfigError{Field: "--take-over", Reason: "a successor takes its control socket and terminals from its predecessor"}
+		}
+		return ServeTakeOver{Control: takeOver, Abort: abort}
+	}
+	if abort {
+		return ConfigError{Field: "--abort", Reason: "only a successor (--take-over) aborts"}
+	}
+	if control != "" {
+		return ServeControl{Control: control, Terminal: terminal}
+	}
+	if terminal != "" {
+		return ConfigError{Field: "--pty", Reason: "a terminal child needs --control, to be handed over"}
+	}
+	ServePlain
+}
 
 // ParsedArgs holds top-level store path selection, command mode, and remaining flags.
 type ParsedArgs {
@@ -141,6 +217,10 @@ func modeOfHead(head string) option.Option[TopCommand] {
 		option.Some[TopCommand]{Value: CmdImageDaemon}
 	case "image-drill":
 		option.Some[TopCommand]{Value: CmdImageDrill}
+	case "refusal-story":
+		option.Some[TopCommand]{Value: CmdRefusalStory}
+	case "serve-drill":
+		option.Some[TopCommand]{Value: CmdServeDrill}
 	case _:
 		option.None
 	}

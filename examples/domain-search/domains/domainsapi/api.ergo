@@ -46,19 +46,12 @@ func Doc(op Op) string {
 	}
 }
 
-func valueOf(text string) json.Value {
-	json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, text) catch {
-	case _:
-		json.Null
-	}
-}
-
 // Schema is the JSON schema of op's arguments: an object whose keys are
 // its parameters' JSON keys, or the fields of its one record parameter.
 func Schema(op Op) json.Value {
 	match op {
 	case SearchDomainsOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"offset\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Absent\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Present\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"]}]},\"limit\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Absent\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Present\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"]}]}},\"required\":[\"label\",\"offset\",\"limit\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"offset\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Absent\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Present\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"]}]},\"limit\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Absent\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Present\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"]}]}},\"required\":[\"label\",\"offset\",\"limit\"]}")
 	}
 }
 
