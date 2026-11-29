@@ -1,0 +1,670 @@
+// Package semhash hashes each top-level declaration of a package over its
+// checked meaning (SEMANTIC-FUNC-HASH-V1): its rows' structure, with each
+// name read through compiler/check/bind's resolution. A local or
+// parameter counts by the order it is bound, never by its name; a
+// declaration of the same package counts by its own hash (a Merkle hash:
+// the parts of the reference graph that recurse are hashed together, and
+// in sorted order, so declaration order does not count); an import's name
+// counts as path.Name; a type expression counts as written, resolved the
+// same way; a needs list and an error row count as sets. Positions,
+// comments, layout and parentheses never count. One walk writes two
+// hashes: Exact, literals included, and Shape, literals erased (their
+// kind kept).
+//
+// The hashes are of the declaration alone, given its imports: they are
+// what the duplicate lints compare. A cache that reuses work by them must
+// key on ReuseKey, which adds the interface of each import the
+// declaration reaches.
+
+import compiler/check/bind
+import compiler/check/store
+import compiler/syntax
+import dense
+import option
+import sha256
+import slices
+import strings
+
+// Decl is one top-level declaration's hashes: the file (an index of the
+// files given) and row it is, its kind (func, test, law, type, let,
+// context), its name, its first line and line count, Exact and Shape (16
+// raw bytes each), and Imports, the imported names it refers to, itself
+// or through the package's declarations it refers to (path.Name, sorted,
+// once each).
+//
+// Exact and Shape are no cache key: equal hashes mean equal meaning only
+// under equal imports. A cache keys on ReuseKey.
+type Decl {
+	File    int,
+	Row     dense.ID[syntax.Node],
+	Kind    string,
+	Name    string,
+	Line    int,
+	Lines   int,
+	Exact   string,
+	Shape   string,
+	Imports []string,
+}
+
+// Package is a package's declarations, in file then source order, with
+// the count of its rows (Nodes) and of the steps the hashing took
+// (Visits): rows walked, references followed and graph steps, at most
+// five per row (law VisitsAreLinear).
+type Package { Decls []Decl, Nodes int, Visits int }
+
+let noTop = uint32(4294967295)
+
+// slot is a column word as an index, -1 for noTop.
+func slot(v uint32) int { if v == noTop { -1 } else { int(v) } }
+
+func digest(b []byte) string { sha256.Sum(b.Text())[0:16] }
+
+// Of is the hashes of the package of files: they are collected and bound
+// as one package (compiler/check/bind); an import outside them is named,
+// not read.
+func Of(files []bind.File) Package {
+	let s = bind.Collect("semhash", files)
+	let ps = bind.BuildParents(files)
+	let u = bind.BindUses(s, ps, files)
+	let mut nodes = 0
+	let mut base = []int{}
+	for file in files {
+		base = base.Append(nodes)
+		if !file.Parsed.Failed {
+			nodes = nodes + syntax.NumNodes(file.Parsed.Tree)
+		}
+	}
+	// The top-level rows, imports aside, and the row each PNode tops.
+	let mut topFile = []int{}
+	let mut topRow = []dense.ID[syntax.Node]{}
+	let mut topAt = slices.Repeat([]uint32{noTop}, nodes)
+	for f, file in files {
+		if file.Parsed.Failed {
+			continue
+		}
+		let t = file.Parsed.Tree
+		let fl = syntax.FileOf(t, syntax.Root(t))
+		for i in 0..syntax.Len(fl.Decls) {
+			let d = syntax.Item(t, fl.Decls, i)
+			if syntax.KindOf(t, d) == syntax.KImportDecl {
+				continue
+			}
+			topAt[dense.Index(bind.PNodeOf(ps, f, d))] = uint32(topFile.Len())
+			topFile = topFile.Append(f)
+			topRow = topRow.Append(d)
+		}
+	}
+	let ntops = topFile.Len()
+	// Each declaration's Name row: its store row and its top-level row.
+	let mut declOf = slices.Repeat([]uint32{noTop}, nodes)
+	let mut topOf = slices.Repeat([]uint32{noTop}, nodes)
+	for i in 0..store.NumDecls(s) {
+		let d = store.DeclOf(s, store.DeclAt(s, i))
+		let f = int(d.File)
+		if f >= files.Len() || files[f].Parsed.Failed {
+			continue
+		}
+		let pn = bind.PNodeOf(ps, f, syntax.NodeAt(files[f].Parsed.Tree, int(d.Node)))
+		declOf[dense.Index(pn)] = uint32(i)
+		topOf[dense.Index(pn)] = topAbove(ps, topAt, pn)
+	}
+	let mut w = walker{
+		s:       s,
+		u:       u,
+		ps:      ps,
+		p:       syntax.Parse(""),
+		f:       0,
+		x:       []byte{},
+		sh:      []byte{},
+		ordGen:  slices.Repeat([]uint32{uint32(0)}, nodes),
+		ordVal:  slices.Repeat([]uint32{uint32(0)}, nodes),
+		gen:     uint32(0),
+		next:    0,
+		topOf:   topOf,
+		declOf:  declOf,
+		exact:   slices.Repeat([]string{""}, ntops),
+		shape:   slices.Repeat([]string{""}, ntops),
+		inPart:  slices.Repeat([]bool{false}, ntops),
+		self:    0,
+		own:     []string{},
+		imports: importsOf(files),
+		visits:  0,
+	}
+	let r = topRows{files: files, file: topFile, row: topRow}
+	let g = edgesOf(&w, r)
+	let parts = partsOf(&w, g, ntops)
+	let mut imports = slices.Repeat([][]string{[]string{}}, ntops)
+	for part in parts {
+		hashPart(&w, r, g, part, &imports)
+	}
+	let mut lines = []syntax.Lines{}
+	for file in files {
+		lines = lines.Append(syntax.LinesOf(syntax.SourceOf(file.Parsed)))
+	}
+	let mut out = []Decl{}
+	for i in 0..ntops {
+		let p = files[topFile[i]].Parsed
+		let first = syntax.PositionOf(lines[topFile[i]], syntax.NodePos(p, topRow[i])).Line
+		let last = syntax.PositionOf(lines[topFile[i]], syntax.NodeEnd(p, topRow[i])).Line
+		out = out.Append(Decl{
+			File:    topFile[i],
+			Row:     topRow[i],
+			Kind:    kindName(syntax.KindOf(p.Tree, topRow[i])),
+			Name:    nameOf(p, topRow[i]),
+			Line:    first,
+			Lines:   last - first + 1,
+			Exact:   w.exact[i],
+			Shape:   w.shape[i],
+			Imports: imports[i],
+		})
+	}
+	Package{Decls: out, Nodes: nodes, Visits: w.visits}
+}
+
+// LocalNamesDoNotCount: renaming a function's parameters and locals, and
+// adding a comment and blank lines, keeps both hashes.
+law LocalNamesDoNotCount(t int, i int, j int) {
+	let src = pick(renamed, t)
+	let (a1, b1) = pick(localNames, i)
+	let (a2, b2) = pick(localNames, j)
+	let one = only(Of(filesOf([]string{strings.ReplaceAll(strings.ReplaceAll(src, "$a", a1), "$b", b1)})))
+	let relaid = strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(src, "$a", a2), "$b", b2), "{\n", "{\n\t// a note\n\n")
+	let two = only(Of(filesOf([]string{"// lead\n\n" + relaid})))
+	one.Exact == two.Exact && one.Shape == two.Shape
+}
+
+let renamed = []string{
+	"func f($a int, $b []int) int {\n\tlet mut s = $a\n\tfor _, v in $b {\n\t\ts = s + v\n\t}\n\ts\n}\n",
+	"func g($a string) int {\n\tlet $b = $a.Len()\n\tmatch $b {\n\tcase 0:\n\t\t1\n\tcase _:\n\t\t$b * 2\n\t}\n}\n",
+	"func h($a int) func(int) int {\n\tfunc($b int) int { $a + $b }\n}\n",
+	"func k[T]($a []T, $b func(T) bool) int {\n\tlet mut cnt = 0\n\tfor e in $a {\n\t\tif $b(e) {\n\t\t\tcnt = cnt + 1\n\t\t}\n\t}\n\tcnt\n}\n",
+}
+
+let localNames = [](string, string){("x", "y"), ("n", "m"), ("first", "second"), ("y", "x")}
+
+// LiteralsCountInExactAlone: two bodies that differ in one literal have
+// two Exact hashes and one Shape hash; one literal gives one of each.
+law LiteralsCountInExactAlone(t int, i int, j int) {
+	let src = pick(literal, t)
+	let a = pick(literals, i)
+	let b = pick(literals, j)
+	let x = only(Of(filesOf([]string{strings.ReplaceAll(src, "$k", a)})))
+	let y = only(Of(filesOf([]string{strings.ReplaceAll(src, "$k", b)})))
+	x.Shape == y.Shape && (x.Exact == y.Exact) == (a == b)
+}
+
+let literal = []string{
+	"func f(n int) int {\n\tn * $k\n}\n",
+	"func g() string {\n\t\"v$k\"\n}\n",
+	"func h(xs []int) int {\n\tif xs.Len() > $k {\n\t\treturn xs[$k]\n\t}\n\t0\n}\n",
+}
+
+let literals = []string{"1", "2", "7", "40"}
+
+// CalleesAndTypesCount: f's hashes follow what it refers to in its
+// package. A callee's changed operator or a changed type changes both of
+// f's hashes; a callee's changed literal changes Exact alone; a callee's
+// name does not count.
+law CalleesAndTypesCount(i int) {
+	let base = hashOf([]string{callers, "func g(n int) int { n + 1 }\n", "type P { X int }\n"}, "f")
+	let c = ((i % 4) + 4) % 4
+	if c == 0 {
+		let o = hashOf([]string{callers, "func g(n int) int { n - 1 }\n", "type P { X int }\n"}, "f")
+		return o.Exact != base.Exact && o.Shape != base.Shape
+	}
+	if c == 1 {
+		let o = hashOf([]string{callers, "func g(n int) int { n + 5 }\n", "type P { X int }\n"}, "f")
+		return o.Exact != base.Exact && o.Shape == base.Shape
+	}
+	if c == 2 {
+		let o = hashOf([]string{callers, "func g(n int) int { n + 1 }\n", "type P { X string }\n"}, "f")
+		return o.Exact != base.Exact && o.Shape != base.Shape
+	}
+	let o = hashOf([]string{strings.ReplaceAll(callers, "g(", "q("), "func q(n int) int { n + 1 }\n", "type P { X int }\n"}, "f")
+	o.Exact == base.Exact && o.Shape == base.Shape
+}
+
+let callers = "func f(p P) int {\n\tg(p.X) * 2\n}\n"
+
+// DeclarationOrderDoesNotCount: the declarations a pick list chooses,
+// laid out in its order in one file or in the reverse order over two
+// files, hash alike, mutual recursion included.
+law DeclarationOrderDoesNotCount(picks []int) {
+	let mut chosen = []string{}
+	for k in picks {
+		let s = pick(ordered, k)
+		if !slices.Contains(chosen, s) {
+			chosen = chosen.Append(s)
+		}
+	}
+	if chosen.Len() == 0 {
+		chosen = chosen.Append(ordered[0])
+	}
+	let one = Of(filesOf([]string{"import strings\n" + strings.Join(chosen, "")}))
+	let mut back = []string{}
+	for i in 0..chosen.Len() {
+		back = back.Append(chosen[chosen.Len()-1-i])
+	}
+	let half = back.Len() / 2
+	let two = Of(filesOf([]string{"import strings\n" + strings.Join(back[0:half], ""), "import strings\n" + strings.Join(back[half:back.Len()], "")}))
+	let mut ok = one.Decls.Len() == chosen.Len() && two.Decls.Len() == chosen.Len()
+	for d in one.Decls {
+		let e = named(two, d.Name)
+		ok = ok && d.Exact == e.Exact && d.Shape == e.Shape && slices.Equal(d.Imports, e.Imports)
+	}
+	ok
+}
+
+let ordered = []string{
+	"func a(n int) int { b(n) + 1 }\n",
+	"func b(n int) int {\n\tif n > 0 {\n\t\treturn a(n - 1)\n\t}\n\tc(n)\n}\n",
+	"func c(n int) int { n * 3 }\n",
+	"type T { X int, Y string }\n",
+	"func d(t T) int { t.X + c(1) }\n",
+	"func e() int { 7 }\n",
+	"let z = c(2)\n",
+	"func s(t string) string { strings.TrimSpace(t) }\n",
+}
+
+// EffectRowsAreSets: a needs list and an error row in another order hash
+// alike; a missing member changes both hashes.
+law EffectRowsAreSets(i int) {
+	let x = hashOf([]string{rows("A | B", "fs.Files | io.Stdout")}, "f")
+	let c = ((i % 3) + 3) % 3
+	if c == 0 {
+		let y = hashOf([]string{rows("B | A", "io.Stdout | fs.Files")}, "f")
+		return x.Exact == y.Exact && x.Shape == y.Shape
+	}
+	if c == 1 {
+		let y = hashOf([]string{rows("A", "fs.Files | io.Stdout")}, "f")
+		return x.Exact != y.Exact && x.Shape != y.Shape
+	}
+	let y = hashOf([]string{rows("A | B", "io.Stdout")}, "f")
+	x.Exact != y.Exact && x.Shape != y.Shape
+}
+
+func rows(errs string, caps string) string {
+	"import fs\nimport io\ntype A {}\ntype B {}\nfunc f() int fails " + errs + " needs " + caps + " {\n\t1\n}\n"
+}
+
+// VisitsAreLinear: hashing a package takes at most five steps per row:
+// the edge walk and the encoding walk meet each row at most once, and
+// the graph steps (Tarjan's and the part fold) are two per reference, a
+// reference being a row, plus one per declaration.
+law VisitsAreLinear(picks []int) {
+	let mut srcs = []string{}
+	for k in picks {
+		srcs = srcs.Append("import strings\n" + pick(ordered, k) + strings.ReplaceAll(strings.ReplaceAll(pick(renamed, k), "$a", "p"), "$b", "q"))
+	}
+	let p = Of(filesOf(srcs))
+	(p.Visits > 0) == (srcs.Len() > 0) && p.Visits <= 5*p.Nodes
+}
+
+func pick[T](xs []T, i int) T { xs[((i%xs.Len())+xs.Len())%xs.Len()] }
+
+func filesOf(srcs []string) []bind.File {
+	let mut out = []bind.File{}
+	for i, s in srcs {
+		out = out.Append(bind.File{Name: "f\(i).ergo", Parsed: syntax.Parse(s)})
+	}
+	out
+}
+
+func only(p Package) Decl { p.Decls[0] }
+
+func named(p Package, name string) Decl {
+	for d in p.Decls {
+		if d.Name == name {
+			return d
+		}
+	}
+	// No such declaration: a hash no declaration has.
+	let mut d = p.Decls[0]
+	d.Exact = "missing " + name
+	d.Shape = d.Exact
+	d
+}
+
+func hashOf(srcs []string, name string) Decl { named(Of(filesOf(srcs)), name) }
+
+// importsOf is the package's imports by the name each binds (an alias,
+// else the path's last element; a Go import's path is go:PATH), the first
+// of a name kept: bind leaves an import's name outside the package's
+// declarations.
+func importsOf(files []bind.File) Map[string, string] {
+	let mut out = Map[string, string]{}
+	for file in files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		let t = p.Tree
+		let fl = syntax.FileOf(t, syntax.Root(t))
+		for i in 0..syntax.Len(fl.Decls) {
+			let d = syntax.Item(t, fl.Decls, i)
+			if syntax.KindOf(t, d) != syntax.KImportDecl {
+				continue
+			}
+			let spec = syntax.ImportDeclOf(t, d).Spec
+			if syntax.KindOf(t, spec) != syntax.KImportSpec {
+				continue
+			}
+			let (name, path) = importOf(p, syntax.ImportSpecOf(t, spec))
+			if out.Get(name) == option.None {
+				out[name] = path
+			}
+		}
+	}
+	out
+}
+
+// importOf is the name an import binds and its path, as bind reads them.
+func importOf(p syntax.Parsed, is syntax.ImportSpec) (string, string) {
+	let raw = syntax.TokText(p, syntax.TokStartingAt(p, syntax.NodePos(p, is.Path)))
+	let path = strings.TrimRight(strings.TrimLeft(raw, "\""), "\"")
+	let mut name = path[strings.LastIndex(path, "/")+1 : path.Len()]
+	let dot = strings.LastIndex(name, ".")
+	if (strings.HasPrefix(path, "./") || strings.HasPrefix(path, "../")) && dot > 0 {
+		name = name[0:dot]
+	}
+	let alias = match dense.Unpack(is.Name) {
+	case option.Some{Value: n}:
+		syntax.TokText(p, syntax.TokStartingAt(p, syntax.NodePos(p, n)))
+	case option.None:
+		""
+	}
+	let isGo = alias == "go" || is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go
+	if alias != "" && alias != "go" {
+		name = alias
+	}
+	(name, if isGo { "go:" + path } else { path })
+}
+
+// topAbove is the top-level row at or above pn, or noTop.
+func topAbove(ps bind.Parents, topAt []uint32, pn dense.ID[store.PNode]) uint32 {
+	let mut at = dense.OptOf(pn)
+	for {
+		match dense.Unpack(at) {
+		case option.Some{Value: n}:
+			let tt = topAt[dense.Index(n)]
+			if tt != noTop {
+				return tt
+			}
+			at = bind.ParentOf(ps, n)
+		case option.None:
+			return noTop
+		}
+	}
+}
+
+// nameOf is the name a top-level row declares: a let's first.
+func nameOf(p syntax.Parsed, n dense.ID[syntax.Node]) string {
+	let t = p.Tree
+	let id = match syntax.ViewOf(t, n) {
+	case syntax.FuncDecl as v:
+		dense.OptOf(v.Name)
+	case syntax.TypeDecl as v:
+		dense.OptOf(v.Name)
+	case syntax.TestDecl as v:
+		dense.OptOf(v.Name)
+	case syntax.LawDecl as v:
+		dense.OptOf(v.Name)
+	case syntax.ContextDecl as v:
+		dense.OptOf(v.Name)
+	case syntax.VarDecl as v:
+		let vs = syntax.VarSpecOf(t, v.Spec)
+		if syntax.Len(vs.Names) > 0 { dense.OptOf(syntax.Item(t, vs.Names, 0)) } else { dense.NoID[syntax.Node]() }
+	case _:
+		dense.NoID[syntax.Node]()
+	}
+	match dense.Unpack(id) {
+	case option.Some{Value: x}:
+		let j = syntax.TokStartingAt(p, syntax.NodePos(p, x))
+		if j < 0 { "_" } else { syntax.TokText(p, j) }
+	case option.None:
+		"_"
+	}
+}
+
+// topRows is the package's top-level rows, imports aside: the files and,
+// for each, its file and row.
+type topRows { files []bind.File, file []int, row []dense.ID[syntax.Node] }
+
+// graph is the reference graph of the top-level rows: row i refers to
+// to[start[i]:start[i+1]], in the order its rows meet them.
+type graph { start []int, to []int }
+
+// edgesOf walks each top-level row's rows once and lists the package's
+// top-level rows it names.
+func edgesOf(w mut walker, r topRows) graph {
+	let files = r.files
+	let topFile = r.file
+	let topRow = r.row
+	let mut start = []int{}
+	let mut to = []int{}
+	let mut stack = []uint32{}
+	let mut kids = []uint32{}
+	for i in 0..topFile.Len() {
+		start = start.Append(to.Len())
+		let f = topFile[i]
+		let t = files[f].Parsed.Tree
+		stack = stack[0:0].Append(uint32(dense.Index(topRow[i])))
+		for stack.Len() > 0 {
+			let at0 = stack[stack.Len()-1]
+			stack = stack[0 : stack.Len()-1]
+			w.visits = w.visits + 1
+			let n = syntax.NodeAt(t, int(at0))
+			if syntax.KindOf(t, n) == syntax.KIdent {
+				match bind.ResolutionOf(w.u, w.ps, bind.PNodeOf(w.ps, f, n)) {
+				case bind.Declared as d:
+					let at = dense.Index(d.At)
+					let tt = slot(w.topOf[at])
+					let di = slot(w.declOf[at])
+					if tt >= 0 && !(di >= 0 && isImport(*w, di)) {
+						to = to.Append(tt)
+					}
+				case _:
+				}
+				continue
+			}
+			kids = syntax.Children(t, n, kids[0:0])
+			for c in kids {
+				stack = stack.Append(c)
+			}
+		}
+	}
+	graph{start: start.Append(to.Len()), to: to}
+}
+
+// partsOf is the strongly connected parts of g (Tarjan's, iterative), a
+// part after every part it refers to.
+func partsOf(w mut walker, g graph, n int) [][]int {
+	let mut t = tarjan{
+		index: slices.Repeat([]int{-1}, n),
+		low:   slices.Repeat([]int{0}, n),
+		on:    slices.Repeat([]bool{false}, n),
+		pos:   slices.Repeat([]int{0}, n),
+		stack: []int{},
+		calls: []int{},
+		next:  0,
+		parts: [][]int{},
+	}
+	for root in 0..n {
+		if t.index[root] >= 0 {
+			continue
+		}
+		open(&t, g, root)
+		for t.calls.Len() > 0 {
+			w.visits = w.visits + 1
+			step(&t, g)
+		}
+	}
+	t.parts
+}
+
+// tarjan is partsOf's state: each row's index, low link, place on the
+// stack and next edge, the stack, the rows being visited (calls), and the
+// parts found.
+type tarjan {
+	index []int,
+	low   []int,
+	on    []bool,
+	pos   []int,
+	stack []int,
+	calls []int,
+	next  int,
+	parts [][]int,
+}
+
+// open starts the visit of row v.
+func open(t mut tarjan, g graph, v int) {
+	t.index[v] = t.next
+	t.low[v] = t.next
+	t.next = t.next + 1
+	t.stack = t.stack.Append(v)
+	t.on[v] = true
+	t.pos[v] = g.start[v]
+	t.calls = t.calls.Append(v)
+}
+
+// step follows the innermost visit's next edge, or ends that visit.
+func step(t mut tarjan, g graph) {
+	let v = t.calls[t.calls.Len()-1]
+	if t.pos[v] < g.start[v+1] {
+		let x = g.to[t.pos[v]]
+		t.pos[v] = t.pos[v] + 1
+		if t.index[x] < 0 {
+			open(t, g, x)
+		} else if t.on[x] && t.index[x] < t.low[v] {
+			t.low[v] = t.index[x]
+		}
+		return
+	}
+	t.calls = t.calls[0 : t.calls.Len()-1]
+	if t.calls.Len() > 0 {
+		let up = t.calls[t.calls.Len()-1]
+		if t.low[v] < t.low[up] {
+			t.low[up] = t.low[v]
+		}
+	}
+	if t.low[v] == t.index[v] {
+		closePart(t, v)
+	}
+}
+
+// closePart pops the part whose root is v.
+func closePart(t mut tarjan, v int) {
+	let mut part = []int{}
+	for {
+		let x = t.stack[t.stack.Len()-1]
+		t.stack = t.stack[0 : t.stack.Len()-1]
+		t.on[x] = false
+		part = part.Append(x)
+		if x == v {
+			break
+		}
+	}
+	t.parts = t.parts.Append(part)
+}
+
+// hashPart hashes one strongly connected part: each member's own runs,
+// with a use of a member as a mark; a part of more than one member then
+// folds in the members' sorted digests, so neither the members' order nor
+// their names count.
+func hashPart(w mut walker, r topRows, g graph, part []int, imports mut [][]string) {
+	let files = r.files
+	let topFile = r.file
+	let topRow = r.row
+	for m in part {
+		w.inPart[m] = true
+	}
+	let mut lx = []string{}
+	let mut ls = []string{}
+	let mut names = []string{}
+	for m in part {
+		w.x = w.x[0:0]
+		w.sh = w.sh[0:0]
+		w.gen = w.gen + uint32(1)
+		w.next = 0
+		w.self = m
+		w.own = w.own[0:0]
+		w.f = topFile[m]
+		w.p = files[topFile[m]].Parsed
+		top(w, topRow[m])
+		lx = lx.Append(digest(w.x))
+		ls = ls.Append(digest(w.sh))
+		for name in w.own {
+			names = names.Append(name)
+		}
+		for e in g.start[m]..g.start[m+1] {
+			let x = g.to[e]
+			w.visits = w.visits + 1
+			if !w.inPart[x] {
+				for name in (*imports)[x] {
+					names = names.Append(name)
+				}
+			}
+		}
+	}
+	let reach = slices.Dedupe(slices.Sort(names))
+	if part.Len() == 1 {
+		w.exact[part[0]] = lx[0]
+		w.shape[part[0]] = ls[0]
+	} else {
+		let px = strings.Join(slices.Sort(slices.Clone(lx)), "")
+		let pz = strings.Join(slices.Sort(slices.Clone(ls)), "")
+		for i, m in part {
+			w.exact[m] = digest(([]byte{}).AppendString(lx[i] + px))
+			w.shape[m] = digest(([]byte{}).AppendString(ls[i] + pz))
+		}
+	}
+	for m in part {
+		w.inPart[m] = false
+		(*imports)[m] = reach
+	}
+}
+
+// ReuseKey is the key under which work done on d may be reused: d's Exact
+// hash and, for each import d reaches (Decl.Imports), its path and the
+// interface print iface gives for it. An import d does not reach does not
+// count. (Per import in this version: compiler/check gives no per-name
+// interface print yet.)
+func ReuseKey(d Decl, iface func(path string) string) string {
+	let mut b = ([]byte{}).AppendString("semhash-reuse-1")
+	b = b.AppendString(d.Exact)
+	let mut last = ""
+	for name in d.Imports {
+		let path = name[0:strings.LastIndex(name, ".")]
+		if path == last {
+			continue
+		}
+		last = path
+		let pi = iface(path)
+		b = lenText(b, path)
+		b = lenText(b, pi)
+	}
+	digest(b)
+}
+
+// ReuseKeyCountsReachedImports: changing the interface print of an import
+// f reaches (directly, or through g) changes f's key and keeps its Exact
+// hash; changing an import's f does not reach changes neither.
+law ReuseKeyCountsReachedImports(i int, a string, b string) {
+	let p = Of(filesOf([]string{reuse}))
+	let f = named(p, "f")
+	let g = named(p, "g")
+	let used = if ((i%2)+2)%2 == 0 { "strings" } else { "slices" }
+	let printOf = func(path string) string { if path == used { a } else { "fixed" } }
+	let before = func(path string) string { if path == used { b } else { "fixed" } }
+	let reached = slices.Equal(f.Imports, []string{"slices.Sort", "strings.TrimSpace"}) && slices.Equal(g.Imports, []string{"strings.TrimSpace"})
+	let unused = func(path string) string { if path == "unicode" { a } else { "fixed" } }
+	let unused2 = func(path string) string { if path == "unicode" { b } else { "fixed" } }
+	reached && (ReuseKey(f, printOf) == ReuseKey(f, before)) == (a == b) && ReuseKey(f, unused) == ReuseKey(f, unused2) && ReuseKey(g, unused) == ReuseKey(g, unused2)
+}
+
+let reuse = "import slices\nimport strings\nimport unicode\nfunc g(s string) string { strings.TrimSpace(s) }\nfunc f(xs []string) []string {\n\tlet mut out = slices.Sort(xs)\n\tout[0] = g(out[0])\n\tout\n}\n"
+
+func lenText(b []byte, s string) []byte {
+	let n = s.Len()
+	b.Append(byte(n & 255)).Append(byte((n >> 8) & 255)).Append(byte((n >> 16) & 255)).Append(byte((n >> 24) & 255)).AppendString(s)
+}

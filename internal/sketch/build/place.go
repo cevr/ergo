@@ -49,6 +49,7 @@ func (c Cache) HasExecutable(digest string) bool {
 // or a copy when the link is refused (another file system). An output that
 // already is the blob is left as it is.
 func (c Cache) PlaceExecutable(digest, output string) error {
+	stage.Cell(stage.CellWrite)
 	absolute, err := filepath.Abs(output)
 	if err != nil {
 		return err

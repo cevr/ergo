@@ -7,7 +7,7 @@ import sql
 import strconv
 
 // CurrentSchemaVersion is the SQLite schema version written and accepted by this package.
-let CurrentSchemaVersion = 4
+let CurrentSchemaVersion = 5
 
 func initSchema() fails orchestrate.StoreFailed needs sql.Tx {
 	let uvRows = try queryTx("PRAGMA user_version", []sql.Value{})
@@ -80,6 +80,13 @@ func migrateSchemaTx(fromVer int) fails orchestrate.StoreFailed needs sql.Tx {
 		if !(try hasColumnTx("run_meta", col)) {
 			let _ = try execTx("ALTER TABLE run_meta ADD COLUMN "+col+" TEXT", []sql.Value{})
 		}
+	}
+	if try hasTableTx("landing_leases") {
+		let _ = try execTx(
+			"UPDATE run_meta SET lease_actor = l.actor, lease_base_head = l.base_head, lease_since = l.since, lease_until = l.until FROM landing_leases AS l WHERE l.repo = run_meta.repo AND l.run = run_meta.run",
+			[]sql.Value{},
+		)
+		let _ = try execTx("DROP TABLE landing_leases", []sql.Value{})
 	}
 	if !(try hasColumnTx("units", "owner")) {
 		let _ = try execTx("ALTER TABLE units ADD COLUMN owner TEXT NOT NULL DEFAULT 'unknown'", []sql.Value{})
