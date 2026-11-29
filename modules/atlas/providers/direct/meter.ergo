@@ -139,7 +139,12 @@ func anthropicWindow(body string) memory.MeterReading {
 	}
 	let mut most = 0
 	for _, t in ttls {
-		let ms = if t == "1h" { 3600000 } else if t == "5m" { 300000 } else { 0 }
+		let mut ms = 0
+		for _, l in AnthropicCachePolicy().Lifetimes {
+			if l.TTL == t {
+				ms = l.WindowMs
+			}
+		}
 		if ms == 0 {
 			return memory.MeterUnreported{Why: "a cache_control ttl the adapter does not know: \(t)"}
 		}

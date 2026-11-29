@@ -1,0 +1,241 @@
+// Package stores is objstore's laws as qualify runs them against a store
+// given at run time: each law is the check its member law in
+// objstore.Objects or objstore.Store calls, over parameters drawn by std
+// gen, so the law text is the contract's and no provider has a copy.
+//
+// A store qualify reaches holds other data and the runs before this one,
+// while each check starts from an empty store. So every case runs in a
+// folder of its own, objstore-qualify/N/, through Under, which names a
+// key K as that folder's K and lists only the folder; the folder is
+// emptied after the case, and objstore-qualify/ before the first. A
+// qualification therefore needs objstore-qualify/ to itself.
+
+import gen
+import github.com/cevr/ergo/modules/objstore/objstore
+import github.com/cevr/ergo/modules/qualify/qualify
+import slices
+import strings
+import sync
+
+// Contract is the name qualify knows objstore.Store by.
+let Contract = "objstore"
+
+// root is the folder of the store a qualification writes in.
+let root = "objstore-qualify/"
+
+// Under is a store as a folder of another: key K is s's ns+K, and List
+// lists only the folder. Its keys must stay within objstore.Key's 1024
+// bytes with ns before them; a longer one is Unavailable.
+type Under { ns string, s objstore.Store } implements objstore.Store
+
+func inner(u Under, key objstore.Key) objstore.Key fails objstore.Unavailable {
+	objstore.ParseKey(u.ns + string(key)) catch {
+	case Unsatisfied:
+		return objstore.Unavailable{Store: "qualify", Reason: "the key \(key) is too long under \(u.ns)"}
+	}
+}
+
+func Get(u Under, key objstore.Key, r objstore.Range) objstore.Object fails objstore.NotFound | objstore.Unavailable {
+	try u.s.Get(try inner(u, key), r) catch {
+	case objstore.NotFound:
+		return objstore.NotFound{Key: key}
+	}
+}
+
+func CreateIfAbsent(u Under, key objstore.Key, bytes string) objstore.Tag fails objstore.Exists | objstore.Unavailable {
+	try u.s.CreateIfAbsent(try inner(u, key), bytes) catch {
+	case objstore.Exists:
+		return objstore.Exists{Key: key}
+	}
+}
+
+func PutIfMatch(u Under, key objstore.Key, bytes string, tag objstore.Tag) objstore.Tag fails objstore.Stale | objstore.Unavailable {
+	try u.s.PutIfMatch(try inner(u, key), bytes, tag) catch {
+	case objstore.Stale:
+		return objstore.Stale{Key: key}
+	}
+}
+
+func Delete(u Under, key objstore.Key) fails objstore.Unavailable { try u.s.Delete(try inner(u, key)) }
+
+func List(u Under, prefix string) []objstore.Key fails objstore.Unavailable {
+	let mut keys = []objstore.Key{}
+	for k in try u.s.List(u.ns + prefix) {
+		let key = objstore.ParseKey(strings.TrimPrefix(string(k), u.ns)) catch {
+		case Unsatisfied:
+			return objstore.Unavailable{Store: "qualify", Reason: "the store listed \(k), which is no key under \(u.ns)"}
+		}
+		keys = keys.Append(key)
+	}
+	keys
+}
+
+// empty deletes every key the folder lists; a store that does not answer
+// keeps them, and the next case has a folder of its own.
+func empty(u Under) {
+	let keys = u.s.List(u.ns) catch {
+	case objstore.Unavailable:
+		return
+	}
+	for k in keys {
+		u.s.Delete(k) catch {
+		case objstore.Unavailable:
+		}
+	}
+}
+
+// Suite is objstore.Store's laws and facts over s, the store at address.
+// page is how many keys one page of s's listing holds (S3's 1000; 0 for
+// a store whose List reads no pages), so ListIsCompletePastAPage writes
+// page+1 keys, once.
+func Suite(s objstore.Store, address string, page int) qualify.Suite {
+	let next = sync.NewRef(0)
+	let laws = []qualify.Law{
+		qualify.NewLaw("CreateIfAbsentRefusesSecond", 100, func(n qualify.Notes) bool fails gen.Rejected needs gen.Draws {
+			let key = drawKey()
+			let a = qualify.Word("a", 0, 8)
+			let b = qualify.Word("b", 0, 8)
+			try inCase(s, next, n, func() objstore.Verdict fails objstore.Unavailable needs objstore.Store | objstore.Objects { try objstore.CreateIfAbsentRefusesSecondHolds(key, a, b) })
+		}),
+		qualify.NewLaw("PutIfMatchRefusesStale", 100, func(n qualify.Notes) bool fails gen.Rejected needs gen.Draws {
+			let key = drawKey()
+			let a = qualify.Word("a", 0, 8)
+			let b = qualify.Word("b", 0, 8)
+			let c = qualify.Word("c", 0, 8)
+			try inCase(s, next, n, func() objstore.Verdict fails objstore.Unavailable needs objstore.Store | objstore.Objects { try objstore.PutIfMatchRefusesStaleHolds(key, a, b, c) })
+		}),
+		qualify.NewLaw("ReadAfterWrite", 100, func(n qualify.Notes) bool fails gen.Rejected needs gen.Draws {
+			let key = drawKey()
+			let a = qualify.Word("a", 0, 8)
+			let b = qualify.Word("b", 0, 8)
+			try inCase(s, next, n, func() objstore.Verdict fails objstore.Unavailable needs objstore.Store | objstore.Objects { try objstore.ReadAfterWriteHolds(key, a, b) })
+		}),
+		qualify.NewLaw("RangeIsTheBytes", 100, func(n qualify.Notes) bool fails gen.Rejected needs gen.Draws {
+			let key = drawKey()
+			let bytes = qualify.Word("bytes", 0, 12)
+			let from = gen.Named("from", showInt, func() int needs gen.Draws { gen.IntIn(-2, 14) })
+			let count = gen.Named("count", showInt, func() int needs gen.Draws { gen.IntIn(-1, 14) })
+			try inCase(s, next, n, func() objstore.Verdict fails objstore.Unavailable needs objstore.Store | objstore.Objects { try objstore.RangeIsTheBytesHolds(key, bytes, objstore.Span{From: from, Count: count}) })
+		}),
+		qualify.NewLaw("CreateHasOneWinner", 100, func(n qualify.Notes) bool fails gen.Rejected needs gen.Draws {
+			let key = drawKey()
+			let racers = gen.Named("n", showInt, func() int needs gen.Draws { gen.IntIn(2, 6) })
+			try inCase(s, next, n, func() objstore.Verdict fails objstore.Unavailable needs objstore.Store | objstore.Objects { try objstore.CreateHasOneWinnerHolds(key, racers) })
+		}),
+		qualify.NewLaw("PutIfMatchHasOneWinner", 100, func(n qualify.Notes) bool fails gen.Rejected needs gen.Draws {
+			let key = drawKey()
+			let racers = gen.Named("n", showInt, func() int needs gen.Draws { gen.IntIn(2, 6) })
+			try inCase(s, next, n, func() objstore.Verdict fails objstore.Unavailable needs objstore.Store | objstore.Objects { try objstore.PutIfMatchHasOneWinnerHolds(key, racers) })
+		}),
+		qualify.NewLaw("ListAfterWrite", 100, func(n qualify.Notes) bool fails gen.Rejected needs gen.Draws {
+			let prefix = qualify.Word("prefix", 0, 2)
+			let names = gen.Named("names", showWords, func() []string needs gen.Draws { gen.ListOf(0, 6, func() string needs gen.Draws { qualify.Text(1, 4) }) })
+			let gone = gen.Named("gone", showInt, func() int needs gen.Draws { gen.IntIn(0, 6) })
+			try inCase(s, next, n, func() objstore.Verdict fails objstore.Unavailable needs objstore.Store | objstore.Objects { try objstore.ListAfterWriteHolds(prefix, names, gone) })
+		}),
+		qualify.NewLaw("ListIsCompletePastAPage", 1, func(n qualify.Notes) bool fails gen.Rejected needs gen.Draws {
+			gen.Draws.Show("n", "\(page + 1)")
+			try inCase(s, next, n, func() objstore.Verdict fails objstore.Unavailable needs objstore.Store | objstore.Objects { try objstore.ListIsCompleteHolds(page + 1) })
+		}),
+	}
+	qualify.NewSuite(Contract, address, laws, func() []qualify.Fact { facts(s, page) })
+}
+
+// inCase runs check in the next case's folder, then empties it: true
+// when the check held, Broke when it did not, rejected when the store did
+// not answer.
+func inCase(s objstore.Store, next sync.Ref[int], n qualify.Notes, check func() objstore.Verdict fails objstore.Unavailable needs objstore.Store | objstore.Objects) bool fails gen.Rejected needs gen.Draws {
+	let i = sync.Modify(next, func(c int) (int, int) { (c, c + 1) })
+	if i == 0 {
+		empty(Under{ns: root, s: s})
+	}
+	let u = Under{ns: root + "\(i)/", s: s}
+	let v = with context { objstore.Store: u, objstore.Objects: u } { check() } catch {
+	case objstore.Unavailable as e:
+		empty(u)
+		return try qualify.Skip(n, "\(e.Store) did not answer: \(e.Reason)")
+	}
+	empty(u)
+	match v {
+	case objstore.Held:
+		true
+	case objstore.Broke as b:
+		qualify.Broke(b.Reason)
+	}
+}
+
+func drawKey() objstore.Key needs gen.Draws {
+	let name = qualify.Word("key", 1, 12)
+	objstore.ParseKey(name) catch {
+	case Unsatisfied:
+		objstore.Key("k")
+	}
+}
+
+func showInt(v int) string { "\(v)" }
+
+func showWords(v []string) string { "[" + strings.Join(slices.Transform(v, func(w string) string { "\"" + w + "\"" }), ", ") + "]" }
+
+// facts measures, in objstore-qualify/facts/, what the laws rely on: that
+// a conditional create and a conditional put are honoured, that a read
+// after a write on one key reads it, the order List gives, and the keys
+// a page holds.
+func facts(s objstore.Store, page int) []qualify.Fact {
+	let u = Under{ns: root + "facts/", s: s}
+	empty(u)
+	let fs = with context { objstore.Store: u, objstore.Objects: u } {
+		[]qualify.Fact{
+			qualify.Fact{Name: "conditional create honoured", Value: measured(func() objstore.Verdict fails objstore.Unavailable needs objstore.Store | objstore.Objects { try objstore.CreateIfAbsentRefusesSecondHolds(try factKey("create"), "first", "second") })},
+			qualify.Fact{Name: "conditional put honoured", Value: measured(func() objstore.Verdict fails objstore.Unavailable needs objstore.Store | objstore.Objects { try objstore.PutIfMatchRefusesStaleHolds(try factKey("put"), "one", "two", "three") })},
+			qualify.Fact{Name: "read-your-write on one key", Value: measured(func() objstore.Verdict fails objstore.Unavailable needs objstore.Store | objstore.Objects { try objstore.ReadAfterWriteHolds(try factKey("read"), "one", "two") })},
+			qualify.Fact{Name: "list order", Value: order()},
+			qualify.Fact{Name: "list page", Value: "\(page) keys a page; ListIsCompletePastAPage wrote \(page + 1)"},
+		}
+	}
+	empty(u)
+	fs
+}
+
+func measured(check func() objstore.Verdict fails objstore.Unavailable needs objstore.Store | objstore.Objects) string needs objstore.Store | objstore.Objects {
+	let v = check() catch {
+	case objstore.Unavailable as e:
+		return "not measured: \(e.Store) did not answer: \(e.Reason)"
+	}
+	match v {
+	case objstore.Held:
+		"yes"
+	case objstore.Broke as b:
+		"no: " + b.Reason
+	}
+}
+
+// order is the order List gives three keys written out of it.
+func order() string needs objstore.Store | objstore.Objects {
+	let got = listed() catch {
+	case objstore.Unavailable as e:
+		return "not measured: \(e.Store) did not answer: \(e.Reason)"
+	}
+	if got == []objstore.Key{objstore.Key("order/a"), objstore.Key("order/b"), objstore.Key("order/c")} {
+		"by bytes"
+	} else if got.Len() == 0 {
+		"not measured: List gave none of the 3 keys written"
+	} else {
+		"not by bytes: " + strings.Join(slices.Transform(got, func(k objstore.Key) string { string(k) }), " ")
+	}
+}
+
+func listed() []objstore.Key fails objstore.Unavailable needs objstore.Store | objstore.Objects {
+	for name in []string{"order/c", "order/a", "order/b"} {
+		try objstore.Store.CreateIfAbsent(try factKey(name), name) catch {
+		case objstore.Exists:
+		}
+	}
+	try objstore.Store.List("order/")
+}
+
+func factKey(name string) objstore.Key fails objstore.Unavailable {
+	objstore.ParseKey(name) catch {
+	case Unsatisfied:
+		return objstore.Unavailable{Store: "qualify", Reason: "no key \(name)"}
+	}
+}

@@ -4,6 +4,8 @@ import fs
 import io
 import os
 import slices
+import strconv
+import compiler/obs/host
 
 // RunHost runs the self-hosted ergo CLI against ambient host capabilities.
 func RunHost() fails os.Exit needs os.Process | exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
@@ -31,6 +33,26 @@ func RunHost() fails os.Exit needs os.Process | exec.Runner | fs.Files | fs.Writ
 
 func main() fails os.Exit needs os.Ambient {
 	let proc = os.NewHost()
+	let args = with context { os.Process: proc } { os.Process.Args() }
+	if args.Len() > 0 && slices.Contains([]string{"record", "query", "replay", "bench", "ps"}, args[0]) {
+		let out = host.Run(args)
+		with context { io.Stdout: io.NewHost(), io.Stderr: io.NewErrors() } {
+			io.Stdout.Print(out[1])
+			io.Stderr.Eprint(out[2])
+		}
+		let code = strconv.Atoi(out[0]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			1
+		}
+		if code == 0 {
+			return
+		}
+		let parsed = os.ParseCode(code) catch {
+		case core.Unsatisfied:
+			return os.Exit{Code: 1, Message: ""}
+		}
+		return os.Exit{Code: parsed, Message: ""}
+	}
 	let envMap = with context { os.Process: proc } { os.Process.Environ() }
 	with context {
 		os.Process:  proc,

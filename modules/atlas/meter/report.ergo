@@ -569,6 +569,8 @@ func GetKernelView(c countingStore, sessionID handle.SessionID) memory.KernelVie
 
 func GetLeaseAndBoot(c countingStore, query memory.BootQuery) memory.BootLeaseView fails memory.StoreFailed { try c.inner.GetLeaseAndBoot(query) }
 
+func GetRunLives(c countingStore) []memory.RunLife fails memory.StoreFailed { try c.inner.GetRunLives() }
+
 func GetMeterLines(c countingStore, filter memory.MeterFilter) []memory.MeterEntry fails memory.StoreFailed {
 	let ls = try c.inner.GetMeterLines(filter)
 	c.lines.Update(func(n int) int { n + ls.Len() })

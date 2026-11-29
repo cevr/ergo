@@ -1,0 +1,265 @@
+// Package qualify says whether a backend is supported: Qualify runs a
+// contract's laws against a provider given at run time and answers, law
+// by law, held, failed with its smallest failing case, or not runnable
+// with its reason, with the facts about the provider the laws rely on
+// (docs/specs/supported-backends.md). It is celld's diagnose, stated as
+// laws: a backend counts as supported only when the laws that hold for
+// the in-memory provider hold against it.
+//
+// A contract's package states its laws once, each through a check its
+// member law calls; a suite (Suite) is those same checks over a provider
+// value, as std gen properties, so no law is copied per provider. The
+// suites live beside their contracts' users, in this module's packages
+// named after the contract (qualify/objstore, qualify/infra); a binary's
+// main chooses which provider an address names, and gives Tool the
+// function that opens it. Qualifier is an Api: its command line
+// (qualifycli) and its MCP tools (qualifymcp) are generated from it, and
+// take nothing but the contract and the address.
+
+import gen
+import slices
+import strconv
+import strings
+import sync
+
+// Value is one drawn value of a case: the law parameter's name and its
+// text.
+type Value { Name string, Text string }
+
+// Outcome is what one law came to against the provider: Held over Cases
+// cases; Failed, with the smallest failing case the shrink found, why
+// the provider broke the law there, and the seed that replays it; or
+// NotRunnable, no case could run (the provider did not answer), and why.
+type Outcome = Held{Cases int} | Failed{Case []Value, Reason string, Seed uint64} | NotRunnable{Reason string}
+
+// Verdict is one law and its outcome.
+type Verdict { Law string, Outcome Outcome }
+
+// Fact is a measured fact about the provider a contract's laws rely on,
+// such as whether a conditional put is honoured: its name and what was
+// measured.
+type Fact { Name string, Value string }
+
+// Report is a qualification: the contract, the provider's address, a
+// verdict per law in the contract's order, and the facts.
+type Report { Contract string, Provider string, Laws []Verdict, Facts []Fact }
+
+// Unknown is a contract or an address the binary opens no provider for.
+type Unknown { Contract string, Address string, Reason string }
+
+// Unqualified is a provider that did not hold every law: the whole
+// report, so a failed qualification still answers every law.
+type Unqualified { Report Report }
+
+// Notes is what a law's case says about itself: why it could not run.
+// Its values are copies of one note.
+type Notes { why sync.Ref[string] }
+
+// Law is one law of a contract as a property over a provider: its name,
+// the cases it takes (one for a law that draws nothing), and its body,
+// which draws the law's parameters, runs the law's check and is false
+// when the check is (Broke), rejected when the provider did not answer
+// (Skip).
+type Law { Name string, Cases int, notes Notes, body func(n Notes) bool fails gen.Rejected needs gen.Draws }
+
+// NewLaw is the law name over cases cases of body.
+func NewLaw(name string, cases int, body own func(n Notes) bool fails gen.Rejected needs gen.Draws) Law {
+	Law{Name: name, Cases: cases, notes: Notes{why: sync.NewRef("")}, body: body}
+}
+
+// Suite is a contract's laws and facts over one provider.
+type Suite { Contract string, Provider string, Laws []Law, facts func() []Fact }
+
+// NewSuite is the suite of contract's laws over the provider at
+// provider, with the facts facts measures.
+func NewSuite(contract string, provider string, laws []Law, facts own func() []Fact) Suite {
+	Suite{Contract: contract, Provider: provider, Laws: laws, facts: facts}
+}
+
+// Join is the suites of one contract over the parts of one provider (the
+// kinds of an infra driver), the laws of each named by its part.
+func Join(contract string, provider string, parts []Suite) Suite {
+	let mut laws = []Law{}
+	for s in parts {
+		laws = laws.Concat(s.Laws)
+	}
+	NewSuite(contract, provider, laws, func() []Fact {
+		let mut facts = []Fact{}
+		for s in parts {
+			facts = facts.Concat(s.facts())
+		}
+		facts
+	})
+}
+
+// Broke is a check that does not hold: false, with why it broke for the
+// report of the failing case.
+func Broke(reason string) bool needs gen.Draws {
+	gen.Draws.Show(why, reason)
+	false
+}
+
+// Skip rejects the case: the provider did not answer, so the case proves
+// nothing; reason says why, for a law no case of which could run.
+func Skip(n Notes, reason string) bool fails gen.Rejected {
+	n.why.Set(reason)
+	gen.Rejected
+}
+
+// Word is Text shown as label.
+func Word(label string, least int, most int) string needs gen.Draws {
+	gen.Named(label, strconv.Quote, func() string needs gen.Draws { Text(least, most) })
+}
+
+// Text is a drawn string of least to most bytes of a small alphabet that
+// holds a slash: the keys and texts a suite draws, short enough to
+// prefix.
+func Text(least int, most int) string needs gen.Draws {
+	strings.Join(gen.ListOf(least, most, func() string needs gen.Draws { gen.OneOf([]string{"a", "b", "/", "c", "0", "-"}) }), "")
+}
+
+// why is the label of a failing case's reason among its shown values.
+let why = "why"
+
+// Run is s run: each law over at most cases cases (a law that draws
+// nothing takes its one), its first failing case shrunk, and the facts
+// measured after the laws.
+func Run(s Suite, cases int) Report {
+	let mut verdicts = []Verdict{}
+	for each in s.Laws {
+		verdicts = verdicts.Append(Verdict{Law: each.Name, Outcome: runLaw(each, cases)})
+	}
+	Report{Contract: s.Contract, Provider: s.Provider, Laws: verdicts, Facts: s.facts()}
+}
+
+func runLaw(l Law, cases int) Outcome {
+	let n = if l.Cases < cases { l.Cases } else { cases }
+	let cfg = gen.Config{..gen.Defaults(), Cases: n, MaxRejected: n}
+	let body = l.body
+	let notes = l.notes
+	let o = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws { try body(notes) })
+	match o {
+	case gen.Held as h:
+		Held{Cases: h.Cases}
+	case gen.GaveUp as g:
+		NotRunnable{Reason: "\(g.Rejected) cases could not run: \(notes.why.Get())"}
+	case gen.Refuted as r:
+		let mut values = []Value{}
+		let mut reason = "the smallest case held when it was run again: the provider answers it differently each time"
+		for v in r.Shrunk.Shown {
+			if v.Label == why {
+				reason = v.Text
+			} else {
+				values = values.Append(Value{Name: v.Label, Text: v.Text})
+			}
+		}
+		Failed{Case: values, Reason: reason, Seed: r.Seed}
+	}
+}
+
+// Supported is whether every law of r held: the one meaning of a
+// supported backend.
+func Supported(r Report) bool {
+	slices.All(r.Laws, func(v Verdict) bool {
+		match v.Outcome {
+		case Held:
+			true
+		case Failed, NotRunnable:
+			false
+		}
+	})
+}
+
+// Qualifier qualifies the provider an address names for a contract.
+type Qualifier {
+	// Qualify runs the laws of contract against the provider at address,
+	// and answers each law held, failed with its smallest failing case,
+	// or not runnable with its reason, with the facts the laws rely on. A
+	// provider that does not hold every law fails Unqualified with the
+	// whole report.
+	Qualify(contract string, address string) Report fails Unknown | Unqualified,
+
+	// AnswerIsTheAsk: a qualification names the contract and the address
+	// it was asked for, and it is a success exactly when the provider
+	// held every law.
+	law AnswerIsTheAsk(contract string, address string) {
+		let r = Qualify(contract, address) catch {
+		case Unknown as u:
+			return u.Contract == contract && u.Address == address
+		case Unqualified as u:
+			return u.Report.Contract == contract && u.Report.Provider == address && !Supported(u.Report)
+		}
+		r.Contract == contract && r.Provider == address && Supported(r)
+	},
+}
+
+// Tool is the Qualifier that opens a provider with open and runs each
+// law over at most cases cases.
+type Tool { open func(contract string, address string) Suite fails Unknown, cases int } implements Qualifier
+
+// New is the Qualifier that opens a provider with open and runs each law
+// over at most cases cases (std gen's 100 for a command).
+func New(open own func(contract string, address string) Suite fails Unknown, cases int) Tool {
+	Tool{open: open, cases: cases}
+}
+
+func Qualify(t Tool, contract string, address string) Report fails Unknown | Unqualified {
+	let r = Run(try t.open(contract, address), t.cases)
+	if !Supported(r) {
+		return Unqualified{Report: r}
+	}
+	r
+}
+
+// Toy opens a contract of one law over ints, under any name: the
+// law holds at an address of even length, is false from
+// 10 up at one of odd length, and cannot run at "skip"; the empty address
+// names no provider. Qualifier's laws run over it (tests.ergo).
+func Toy(contract string, address string) Suite fails Unknown {
+	if address == "" {
+		return Unknown{Contract: contract, Address: address, Reason: "no address"}
+	}
+	toy(contract, address)
+}
+
+func toy(contract string, address string) Suite {
+	let breaks = address.Len()%2 == 1
+	let skips = address == "skip"
+	NewSuite(contract, address, []Law{NewLaw("Below", 100, func(n Notes) bool fails gen.Rejected needs gen.Draws {
+		let x = gen.Named("x", func(v int) string { "\(v)" }, func() int needs gen.Draws { gen.IntIn(0, 1000) })
+		if skips {
+			return try Skip(n, "the toy does not answer")
+		}
+		if breaks && x >= 10 {
+			return Broke("\(x) is not below 10")
+		}
+		true
+	})}, func() []Fact { []Fact{Fact{Name: "toy", Value: address}} })
+}
+
+// FailedIsTheSmallestCase: a law false from 10 up fails at x = 10, with
+// its reason and its seed, and the facts are still measured.
+law FailedIsTheSmallestCase() {
+	let r = Run(toy("toy", "a"), 100)
+	match r.Laws[0].Outcome {
+	case Failed as f:
+		f.Case == []Value{Value{Name: "x", Text: "10"}} && f.Reason == "10 is not below 10" && f.Seed == uint64(1) && r.Facts.Len() == 1
+	case Held, NotRunnable:
+		false
+	}
+}
+
+// HeldCountsItsCases: a law that holds held over the cases asked, and a
+// law no case of which can run is not runnable, with the provider's
+// reason, never held.
+law HeldCountsItsCases(cases int) {
+	let n = if cases < 1 { 1 } else if cases > 50 { 50 } else { cases }
+	let held = Run(toy("toy", "bb"), n).Laws[0].Outcome == Held{Cases: n}
+	let skipped = match Run(toy("toy", "skip"), n).Laws[0].Outcome {
+	case NotRunnable as u:
+		strings.HasSuffix(u.Reason, "the toy does not answer")
+	case Held, Failed:
+		false
+	}
+	held && skipped
+}

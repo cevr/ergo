@@ -1,0 +1,1 @@
+qualify: Unknown: {"_tag":"Unknown","contract":"objstore","address":"s3://bucket","reason":"a bucket of a cloud needs signed requests, which wait on AWS-CORE's SigV4"}

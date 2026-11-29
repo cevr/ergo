@@ -59,6 +59,33 @@
       "to": "if !n.Up || n.Tail.Len() == 0 {",
       "rule": "The design checkpoints a log with a commit not yet put: the put ships the tail without it and the write is acknowledged with no segment (law Design.AckedWriteSurvives; the machine CheckpointBeforePut is this fault).",
       "killers": ["models/fleet:law:Design.AckedWriteSurvives"]
+    },
+    {
+      "name": "fleet-route-replays-after-timeout", "origin": "wf10 FLEET-ROUTE",
+      "file": "models/fleet/route.ergo",
+      "decl": "routeNext",
+      "from": "\t\t\tif f == ReplayFault {",
+      "to": "\t\t\tif true {",
+      "rule": "At the owner's lease deadline the ingress routes the forward it waits on again instead of answering unknown: the owner may have applied it before it died, and the next owner applies it again (law RouteDesign.AppliedAtMostOnce; the machine ReplayAfterTimeout is this fault). Judging is owed (backend crunch).",
+      "killers": ["models/fleet:law:RouteDesign.AppliedAtMostOnce"]
+    },
+    {
+      "name": "fleet-route-stale-route-kept", "origin": "wf10 FLEET-ROUTE",
+      "file": "models/fleet/route.ergo",
+      "decl": "routeNext",
+      "from": "\t\tif f == StaleFault || !w.Up[i] {",
+      "to": "\t\tif true {",
+      "rule": "The ingress never rechecks at the owner's lease deadline: a route to a dead owner is kept, the forward waiting on it is never answered, and the client never gets an outcome (law RouteDesign.AnsweredOrRefused; the machine StaleRouteKept is this fault with the stale route used too). Judging is owed (backend crunch).",
+      "killers": ["models/fleet:law:RouteDesign.AnsweredOrRefused"]
+    },
+    {
+      "name": "fleet-route-dedupe-in-memory", "origin": "wf10 FLEET-ROUTE",
+      "file": "models/fleet/route.ergo",
+      "decl": "applyAt",
+      "from": "{ w.Mem[i] } else { w.Count > 0 }",
+      "to": "{ w.Mem[i] } else { false }",
+      "rule": "The applied-ids set is not the cell's durable state: an idempotent request tried again after unknown is applied a second time (law RouteDesign.AppliedAtMostOnce; the machine DedupeInMemory is the set held in the owner's memory). Judging is owed (backend crunch).",
+      "killers": ["models/fleet:law:RouteDesign.AppliedAtMostOnce"]
     }
   ]
 }

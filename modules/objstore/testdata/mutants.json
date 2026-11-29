@@ -50,12 +50,13 @@
       "anchor": {"tests": ["examples:modules/objstore"]}, "killers": ["examples:modules/objstore"]
     },
     {
-      "name": "qualify-skips-steps", "origin": "wf10 OBJSTORE-CAS",
-      "file": "modules/objstore/qualify/qualify.ergo",
-      "from": "\t\t\ttry check(target.Name, step, i)\n",
-      "to": "\t\t\ttry check(target.Name, step, 2)\n",
-      "rule": "Qualify runs each step's own check: run only the ranged read, the store that ignores If-None-Match qualifies, and IgnoredConditionIsNamed sees it.",
-      "anchor": {"tests": ["examples:modules/objstore"]}, "killers": ["examples:modules/objstore"]
+      "name": "s3-list-stops-at-first-page", "origin": "wf10 PROVIDER-QUALIFY",
+      "file": "modules/objstore/s3/s3.ergo",
+      "from": "\t\tif page.IsTruncated != (option.Some[bool]{true}) {\n",
+      "to": "\t\tif true {\n",
+      "rule": "List follows every page: ListIsCompletePastAPage, which qualify runs past the fake's page of 3 keys (examples/qualify case objstore-s3-fake); no law of this module lists past the aws fake's page of 1000.",
+      "anchor": {"tests": ["examples/qualify:case:objstore-s3-fake"]}, "killers": ["examples/qualify:case:objstore-s3-fake"],
+      "gap": "not-run-crunch"
     }
   ]
 }
