@@ -2,13 +2,17 @@ import compiler/check/bind
 import compiler/check/store
 import compiler/syntax
 import dense
+import cmp
 import option
 import slices
 import strconv
+import strings
 
 // walker is one package's encoding state: the rows of the declaration
 // being encoded write two byte runs, x (exact) and sh (shape, literals
-// erased), from one walk. ordGen and ordVal number the locals by the
+// erased), and o (open: a package declaration by its name and an import by
+// its last path element), from one walk, and spots lists, in o's order,
+// the literals and names that Shape and Open leave out. ordGen and ordVal number the locals by the
 // order they are bound (a local's name never counts), by PNode, for the
 // current generation gen; top and declOf name each package-level
 // declaration's Name row's top-level row and store row; done holds each
@@ -23,6 +27,9 @@ type walker {
 	f       int,
 	x       []byte,
 	sh      []byte,
+	o       []byte,
+	spots   []Spot,
+	names   []string,
 	ordGen  []uint32,
 	ordVal  []uint32,
 	gen     uint32,
@@ -31,6 +38,8 @@ type walker {
 	declOf  []uint32,
 	exact   []string,
 	shape   []string,
+	openOf  []string,
+	spotsOf [][]Spot,
 	inPart  []bool,
 	self    int,
 	own     []string,
@@ -41,6 +50,7 @@ type walker {
 func tag(w mut walker, c byte) {
 	w.x = w.x.Append(c)
 	w.sh = w.sh.Append(c)
+	w.o = w.o.Append(c)
 }
 
 func num(w mut walker, n int) {
@@ -56,22 +66,63 @@ func numX(w mut walker, n int) {
 	let mut v = uint64(n)
 	for v >= uint64(128) {
 		w.x = w.x.Append(byte(v&uint64(127)) | byte(128))
+		w.o = w.o.Append(byte(v&uint64(127)) | byte(128))
 		v = v >> 7
 	}
 	w.x = w.x.Append(byte(v))
+	w.o = w.o.Append(byte(v))
 }
 
-// str writes s, length first, to both runs; strX to the exact run alone.
+// str writes s, length first, to every run; strX to the exact and open
+// runs; strO to the open run alone.
 func str(w mut walker, s string) {
 	num(w, s.Len())
 	w.x = w.x.AppendString(s)
 	w.sh = w.sh.AppendString(s)
+	w.o = w.o.AppendString(s)
 }
 
 func strX(w mut walker, s string) {
 	numX(w, s.Len())
 	w.x = w.x.AppendString(s)
+	w.o = w.o.AppendString(s)
 }
+
+func strO(w mut walker, s string) {
+	let mut v = uint64(s.Len())
+	for v >= uint64(128) {
+		w.o = w.o.Append(byte(v&uint64(127)) | byte(128))
+		v = v >> 7
+	}
+	w.o = w.o.Append(byte(v))
+	w.o = w.o.AppendString(s)
+}
+
+// tagXS writes c to the exact and shape runs alone.
+func tagXS(w mut walker, c byte) {
+	w.x = w.x.Append(c)
+	w.sh = w.sh.Append(c)
+}
+
+// strXS writes s, length first, to the exact and shape runs alone.
+func strXS(w mut walker, s string) {
+	let mut v = uint64(s.Len())
+	for v >= uint64(128) {
+		tagXS(w, byte(v&uint64(127))|byte(128))
+		v = v >> 7
+	}
+	tagXS(w, byte(v))
+	w.x = w.x.AppendString(s)
+	w.sh = w.sh.AppendString(s)
+}
+
+// spot records a literal or name the open or shape run leaves out.
+func spot(w mut walker, kind SpotKind, at int, text string, key string) {
+	w.spots = w.spots.Append(Spot{Kind: kind, At: at, Text: text, Key: key})
+}
+
+// lastElem is an import path's last element, the name it binds by default.
+func lastElem(path string) string { path[strings.LastIndex(path, "/")+1 : path.Len()] }
 
 func has(w mut walker, j int) { tag(w, if j >= 0 { byte('1') } else { byte('0') }) }
 
@@ -103,25 +154,48 @@ func setList(w mut walker, l syntax.List) {
 	num(w, n)
 	let x0 = w.x.Len()
 	let s0 = w.sh.Len()
+	let o0 = w.o.Len()
+	let p0 = w.spots.Len()
 	let mut xs = []string{}
 	let mut ss = []string{}
+	let mut os = []string{}
+	let mut ps = [][]Spot{}
 	for i in 0..n {
 		let a = w.x.Len()
 		let b = w.sh.Len()
+		let c = w.o.Len()
+		let d = w.spots.Len()
 		enc(w, syntax.Item(w.p.Tree, l, i))
 		xs = xs.Append(w.x[a:w.x.Len()].Text())
 		ss = ss.Append(w.sh[b:w.sh.Len()].Text())
+		os = os.Append(w.o[c:w.o.Len()].Text())
+		ps = ps.Append(slices.Clone(w.spots[d:w.spots.Len()]))
 	}
 	if n < 2 {
 		return
 	}
 	w.x = w.x[0:x0]
 	w.sh = w.sh[0:s0]
+	w.o = w.o[0:o0]
+	w.spots = w.spots[0:p0]
 	for t in slices.Sort(xs) {
 		w.x = w.x.AppendString(t)
 	}
 	for t in slices.Sort(ss) {
 		w.sh = w.sh.AppendString(t)
+	}
+	// The open run's items, and their spots with them, in the order of
+	// their open runs.
+	let mut order = []int{}
+	for i in 0..n {
+		order = order.Append(i)
+	}
+	slices.SortStableFunc(order, func(a int, b int) int { cmp.Compare(os[a], os[b]) })
+	for i in order {
+		w.o = w.o.AppendString(os[i])
+		for s in ps[i] {
+			w.spots = w.spots.Append(s)
+		}
 	}
 }
 
@@ -144,25 +218,43 @@ func importPath(w walker, d int) string {
 // isImport reports a store row that is an import.
 func isImport(w walker, d int) bool { int(store.DeclOf(w.s, store.DeclAt(w.s, d)).Kind) == store.KindPkgName }
 
-// imported writes the imported name path.name and records it.
-func imported(w mut walker, path string, name string) {
+// imported writes the imported name path.name and records it; the open
+// run writes the path's last element for the path.
+func imported(w mut walker, at int, path string, name string) {
 	let full = path + "." + name
 	tag(w, byte('I'))
-	str(w, full)
+	strXS(w, full)
+	strO(w, lastElem(path)+"."+name)
 	w.own = w.own.Append(full)
+	spot(w, Imported, at, full, full)
+}
+
+// importName writes a use of an import's name alone: its path, or its
+// last element in the open run.
+func importName(w mut walker, at int, path string) {
+	tag(w, byte('M'))
+	strXS(w, path)
+	strO(w, lastElem(path))
+	spot(w, Imported, at, path, path)
 }
 
 // ref writes a use of the top-level row t: its hashes once they are
 // known, or a mark for a row of the part being hashed (itself among
-// them).
-func ref(w mut walker, t int) {
+// them); the open run writes its name.
+func ref(w mut walker, at int, t int) {
 	if w.inPart[t] {
 		tag(w, if t == w.self { byte('S') } else { byte('P') })
+		if t != w.self {
+			strO(w, w.names[t])
+			spot(w, Sibling, at, w.names[t], w.names[t])
+		}
 		return
 	}
 	tag(w, byte('R'))
 	w.x = w.x.AppendString(w.exact[t])
 	w.sh = w.sh.AppendString(w.shape[t])
+	strO(w, w.names[t])
+	spot(w, Sibling, at, w.names[t], w.exact[t])
 }
 
 // ident writes a Name row: a binding site, a local by its number, a
@@ -171,6 +263,7 @@ func ref(w mut walker, t int) {
 func ident(w mut walker, n dense.ID[syntax.Node]) {
 	let pn = pnode(*w, n)
 	let text = tokText(w.p, syntax.NameOf(w.p.Tree, n).Tok)
+	let at = syntax.NodePos(w.p, n)
 	match bind.DefOf(w.u, pn) {
 	case bind.Local:
 		bindLocal(w, pn)
@@ -190,25 +283,23 @@ func ident(w mut walker, n dense.ID[syntax.Node]) {
 		}
 		let di = slot(w.declOf[i])
 		if di >= 0 && isImport(*w, di) {
-			tag(w, byte('M'))
-			str(w, importPath(*w, di))
+			importName(w, at, importPath(*w, di))
 			return
 		}
 		let t = slot(w.topOf[i])
 		if t >= 0 {
-			ref(w, t)
+			ref(w, at, t)
 			return
 		}
 		tag(w, byte('N'))
 		str(w, text)
 	case bind.Imported as im:
 		let path = store.ImportPaths(w.s)[int(im.Ref.Import)-1]
-		imported(w, path, text)
+		imported(w, at, path, text)
 	case bind.Outside:
 		match importNamed(*w, text) {
 		case option.Some{Value: path}:
-			tag(w, byte('M'))
-			str(w, path)
+			importName(w, at, path)
 		case option.None:
 			tag(w, byte('O'))
 			str(w, text)
@@ -257,7 +348,9 @@ func lit(w mut walker, j int) {
 	}
 	tag(w, byte('B'))
 	tag(w, syntax.TokKind(w.p, j))
-	strX(w, syntax.TokText(w.p, j))
+	let text = syntax.TokText(w.p, j)
+	strX(w, text)
+	spot(w, Literal, syntax.TokPos(w.p, j), text, text)
 }
 
 // op writes an operator or keyword token's text to both runs.
@@ -398,7 +491,7 @@ func enc(w mut walker, n dense.ID[syntax.Node]) {
 	case syntax.SelectorExpr as v:
 		match qualifier(*w, v.X) {
 		case option.Some{Value: path}:
-			imported(w, path, tokText(w.p, syntax.NameOf(t, v.Sel).Tok))
+			imported(w, syntax.NodePos(w.p, n), path, tokText(w.p, syntax.NameOf(t, v.Sel).Tok))
 		case option.None:
 			enc(w, v.X)
 			enc(w, v.Sel)
