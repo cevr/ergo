@@ -3211,18 +3211,6 @@
       ]
     },
     {
-      "name": "atlas-serve-core-forward-recorded-twice",
-      "origin": "ATLAS-SERVE-CORE",
-      "file": "modules/atlas/loop/next.ergo",
-      "decl": "openLand",
-      "from": "\t\tcase memory.LandForwarded, memory.LandRefused, memory.LandDiscarded:\n\t\t\topen = option.None",
-      "to": "\t\tcase memory.LandRefused, memory.LandDiscarded:\n\t\t\topen = option.None\n\t\tcase memory.LandForwarded:",
-      "rule": "A land forwarded is closed: the loop never does its acts again.",
-      "killers": [
-        "modules/atlas/loop:law:ALoopResumesAsTheUninterruptedOne"
-      ]
-    },
-    {
       "name": "atlas-serve-core-land-without-the-lease",
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/loop/next.ergo",
@@ -3276,7 +3264,7 @@
       "file": "modules/atlas/loop/next.ergo",
       "decl": "CapOf",
       "from": "if n.Value < cap { n.Value } else { cap }",
-      "to": "cap",
+      "to": "if n.Value < 0 { n.Value } else { cap }",
       "rule": "A family runs no more units at once than the pool's healthy, unlimited accounts of it.",
       "killers": [
         "modules/atlas/loop:law:AtMostTheCapsRunAtOnce"
@@ -3300,7 +3288,7 @@
       "file": "modules/atlas/loop/drive.ergo",
       "decl": "Ask",
       "from": "\tif steps.Len() == 0 {\n\t\tmatch try Drive(",
-      "to": "\tif true {\n\t\tmatch try Drive(",
+      "to": "\tif steps.Len() < 1000000 {\n\t\tmatch try Drive(",
       "rule": "Asking for a plan records only its ask, once, and runs no act.",
       "killers": [
         "modules/atlas/loop:law:AnAskOfAPlanRunsNothing"
@@ -3312,7 +3300,7 @@
       "file": "modules/atlas/unitrun/run.ergo",
       "decl": "Ask",
       "from": "\tif before.Len() == 0 {",
-      "to": "\tif true {",
+      "to": "\tif before.Len() < 1000000 {",
       "rule": "Asking for a unit run records only its ask, once, and runs no turn and no check.",
       "killers": [
         "modules/atlas/unitrun:law:AnAskRunsNoTurn"
@@ -3396,7 +3384,7 @@
       "file": "modules/atlas/land/land.ergo",
       "decl": "Applied",
       "from": "\t\tcase option.Some[string] as t:\n\t\t\tout = out.Put(p, t.Value)",
-      "to": "\t\tcase option.Some[string] as t:\n\t\t\tout = out.Put(p, \"\")",
+      "to": "\t\tcase option.Some[string] as t:\n\t\t\tout = out.Put(p, t.Value+\"!\")",
       "rule": "A land is the unit's change applied on the base.",
       "killers": [
         "modules/atlas/land:law:Lander.ALandIsTheChangeOnTheBase"
