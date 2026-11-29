@@ -1,0 +1,439 @@
+// The package mailbox is the design model of the native runtime's actor
+// mailbox and activation protocol (compiler/nativert/actor.c, NB-5A r4)
+// over its scheduler's wake rule (models/sched), checked by `ergo test
+// models/mailbox`. The rules it keeps are the Go route's (runtime/v1
+// mailbox.go and actor.go; runtime.md, Machines and actors 11): one FIFO
+// inbox per actor, one runner that takes one signal at a time, and at the
+// end a closed inbox: a later Send fails Stopped, a queued Send is
+// dropped, and each watcher gets the exit once (actor.Watch).
+//
+// The native protocol, one atomic step per signal:
+//   - A send enters the inbox's gate (one fetch-and-add that also reads
+//     the closed bit: a closed gate fails the send with Stopped), links
+//     its message at the tail (multi-producer, single-consumer), leaves
+//     the gate, then activates the actor if it was idle: a
+//     compare-and-swap of the status from Idle to Scheduled, whose winner
+//     starts a runner on a pooled stack.
+//   - A runner takes the head (two steps: read it, then deliver and
+//     unlink it) until the inbox looks empty; then it stores Idle (a step
+//     of its own: a send may come between) and looks
+//     again: a message that came meanwhile makes it take the status back
+//     by the same compare-and-swap, or leave when a sender won it. (The C
+//     looks at the tail, which a sender exchanges before it links: a send
+//     seen early only makes the runner wait for its link.)
+//   - The actor ends after K deliveries (a Done) or after a stop request
+//     (StopReq: from outside, at any time or never; it closes the gate at
+//     once, as Actor.Stop closes admission, and activates an idle actor as
+//     a send does). The runner closes the gate, waits for the
+//     senders inside it, drops what is queued and, in one step under the
+//     actor's lock, marks it dead and takes its watchers; a Watch takes
+//     the same lock: an actor dead already reports at once.
+//
+// Scope: two senders of two messages each (message s*2+i), one actor that
+// ends after K = 3 deliveries or a stop, one watcher, three runner slots
+// (old runners that stored Idle may look again while a new one runs).
+//
+// Laws of the design (machine Design):
+//   - OneConsumer (always): at most one runner owns the inbox.
+//   - NoDuplicate (always): no message is delivered or dropped twice.
+//   - PerSenderOrder (always): each sender's messages are delivered in
+//     the order it sent them.
+//   - NoDeadDelivery (always): nothing is delivered after the actor died,
+//     and a send that failed Stopped queued nothing.
+//   - Settles (leadsto): once the senders are done, every accepted
+//     message is delivered or dropped: no wake is lost between "inbox
+//     empty" and Idle.
+//   - MonitorOnce (always) and MonitorReported (leadsto): a watcher of a
+//     dead actor is told exactly once.
+// The faults:
+//   - LostWake: the runner stores Idle and leaves without looking again
+//     (Starves).
+//   - DoubleDelivery: a sender starts a runner whenever the actor is not
+//     dead, without the compare-and-swap; two runners take one head
+//     (Breaks).
+//   - MonitorTwice: the end marks the actor dead and takes its watchers in
+//     two steps, and a Watch registers and then looks for the death
+//     without the lock (Breaks).
+
+let K = 3
+let Msgs = 2
+
+// Status.
+let Idle = 0
+let Scheduled = 1
+let Dead = 2
+
+// Runner steps; Off is a free slot.
+let Off = -1
+let Loop = 0
+let Got = 1
+let SetIdle = 2
+let Recheck = 3
+let Close = 10
+let WaitGate = 11
+let Drop = 12
+let Notify = 13
+
+// Outcomes of a send.
+let None0 = 0
+let Accepted = 1
+let StoppedOut = 2
+
+// Faults.
+let NoFault = 0
+let LostWakeFault = 1
+let DoubleDeliveryFault = 2
+let MonitorTwiceFault = 3
+
+type Snd = S1{} | S2{}
+type Rn = R1{} | R2{} | R3{}
+type Sig = Send{S Snd} | Run{R Rn} | StopReq{} | Watch{}
+
+type World {
+	SPc       []int,
+	SNext     []int,
+	Out       []int,
+	Mail      []int,
+	Gate      int,
+	Closed    bool,
+	Status    int,
+	RPc       []int,
+	Cur       []int,
+	Delivered []int,
+	Dropped   []int,
+	Recv      int,
+	Stop      bool,
+	Watched   bool,
+	WPc       int,
+	WatchDone bool,
+	Notified  int,
+	Bad       bool,
+}
+
+func first() World {
+	World{
+		SPc:       []int{0, 0}, SNext: []int{0, 0}, Out: []int{None0, None0, None0, None0},
+		Mail:      []int{}, Gate: 0, Closed: false, Status: Idle,
+		RPc:       []int{Off, Off, Off}, Cur: []int{-1, -1, -1},
+		Delivered: []int{}, Dropped: []int{}, Recv: 0, Stop: false,
+		Watched:   false, WPc: 0, WatchDone: false, Notified: 0, Bad: false,
+	}
+}
+
+func sx(s Snd) int {
+	match s {
+	case S1:
+		0
+	case S2:
+		1
+	}
+}
+
+func rx(r Rn) int {
+	match r {
+	case R1:
+		0
+	case R2:
+		1
+	case R3:
+		2
+	}
+}
+
+func setI(xs []int, i int, v int) []int {
+	let mut out = []int{}
+	for j, x in xs {
+		out = out.Append(if j == i { v } else { x })
+	}
+	out
+}
+
+func rest(xs []int) []int {
+	let mut out = []int{}
+	for j, x in xs {
+		if j > 0 {
+			out = out.Append(x)
+		}
+	}
+	out
+}
+
+func concat(a []int, b []int) []int {
+	let mut out = a
+	for x in b {
+		out = out.Append(x)
+	}
+	out
+}
+
+func has(xs []int, v int) bool {
+	for x in xs {
+		if x == v {
+			return true
+		}
+	}
+	false
+}
+
+// activate starts a runner in a free slot (the winner of Idle to
+// Scheduled starts it on a pooled stack).
+func activate(w World) World {
+	if w.RPc[0] == Off {
+		return World{..w, Status: Scheduled, RPc: setI(w.RPc, 0, Loop)}
+	}
+	if w.RPc[1] == Off {
+		return World{..w, Status: Scheduled, RPc: setI(w.RPc, 1, Loop)}
+	}
+	if w.RPc[2] == Off {
+		return World{..w, Status: Scheduled, RPc: setI(w.RPc, 2, Loop)}
+	}
+	World{..w, Status: Scheduled}
+}
+
+func send(fault int, w World, s int) Option[World] {
+	let pc = w.SPc[s]
+	if pc == 0 {
+		if w.SNext[s] >= Msgs {
+			return None
+		}
+		let id = s*Msgs + w.SNext[s]
+		if w.Closed {
+			return Some[World]{Value: World{..w, Out: setI(w.Out, id, StoppedOut), SNext: setI(w.SNext, s, w.SNext[s]+1)}}
+		}
+		return Some[World]{Value: World{..w, Gate: w.Gate + 1, SPc: setI(w.SPc, s, 1)}}
+	}
+	if pc == 1 {
+		let id = s*Msgs + w.SNext[s]
+		return Some[World]{Value: World{..w, Mail: w.Mail.Append(id), Out: setI(w.Out, id, Accepted), Gate: w.Gate - 1, SPc: setI(w.SPc, s, 2)}}
+	}
+	let w1 = World{..w, SPc: setI(w.SPc, s, 0), SNext: setI(w.SNext, s, w.SNext[s]+1)}
+	if fault == DoubleDeliveryFault {
+		if w.Status != Dead {
+			return Some[World]{Value: activate(w1)}
+		}
+		return Some[World]{Value: w1}
+	}
+	if w.Status == Idle {
+		return Some[World]{Value: activate(w1)}
+	}
+	Some[World]{Value: w1}
+}
+
+func owns(pc int) bool { pc == Loop || pc == Got || pc == SetIdle || pc >= Close }
+
+func run(fault int, w World, r int) Option[World] {
+	let pc = w.RPc[r]
+	if pc == Off {
+		return None
+	}
+	if pc == Loop {
+		if w.Stop || w.Recv >= K {
+			return Some[World]{Value: World{..w, RPc: setI(w.RPc, r, Close)}}
+		}
+		if len(w.Mail) > 0 {
+			return Some[World]{Value: World{..w, Cur: setI(w.Cur, r, w.Mail[0]), RPc: setI(w.RPc, r, Got)}}
+		}
+		return Some[World]{Value: World{..w, RPc: setI(w.RPc, r, SetIdle)}}
+	}
+	if pc == SetIdle {
+		// The inbox looked empty; a send may come before this store.
+		if fault == LostWakeFault {
+			return Some[World]{Value: World{..w, Status: Idle, RPc: setI(w.RPc, r, Off)}}
+		}
+		return Some[World]{Value: World{..w, Status: Idle, RPc: setI(w.RPc, r, Recheck)}}
+	}
+	if pc == Got {
+		let c = w.Cur[r]
+		let m = if len(w.Mail) > 0 && w.Mail[0] == c { rest(w.Mail) } else { w.Mail }
+		return Some[World]{Value: World{..w, Delivered: w.Delivered.Append(c), Mail: m, Recv: w.Recv + 1, Bad: w.Bad || w.Status == Dead, RPc: setI(w.RPc, r, Loop)}}
+	}
+	if pc == Recheck {
+		if (len(w.Mail) > 0 || w.Stop) && w.Status == Idle {
+			return Some[World]{Value: World{..w, Status: Scheduled, RPc: setI(w.RPc, r, Loop)}}
+		}
+		return Some[World]{Value: World{..w, RPc: setI(w.RPc, r, Off)}}
+	}
+	if pc == Close {
+		return Some[World]{Value: World{..w, Closed: true, RPc: setI(w.RPc, r, WaitGate)}}
+	}
+	if pc == WaitGate {
+		if w.Gate != 0 {
+			return None
+		}
+		return Some[World]{Value: World{..w, RPc: setI(w.RPc, r, Drop)}}
+	}
+	if pc == Drop {
+		let w1 = World{..w, Dropped: concat(w.Dropped, w.Mail), Mail: []int{}, Status: Dead}
+		if fault == MonitorTwiceFault {
+			return Some[World]{Value: World{..w1, RPc: setI(w.RPc, r, Notify)}}
+		}
+		let n = if w.Watched { w.Notified + 1 } else { w.Notified }
+		return Some[World]{Value: World{..w1, Notified: n, Watched: false, RPc: setI(w.RPc, r, Off)}}
+	}
+	// Notify (MonitorTwice only): the watchers are taken after the death.
+	let n = if w.Watched { w.Notified + 1 } else { w.Notified }
+	Some[World]{Value: World{..w, Notified: n, RPc: setI(w.RPc, r, Off)}}
+}
+
+func watch(fault int, w World) Option[World] {
+	if fault == MonitorTwiceFault {
+		if w.WPc == 0 {
+			return Some[World]{Value: World{..w, Watched: true, WPc: 1}}
+		}
+		if w.WPc == 1 {
+			let n = if w.Status == Dead { w.Notified + 1 } else { w.Notified }
+			return Some[World]{Value: World{..w, Notified: n, WPc: 2, WatchDone: true}}
+		}
+		return None
+	}
+	if w.WPc != 0 {
+		return None
+	}
+	if w.Status == Dead {
+		return Some[World]{Value: World{..w, Notified: w.Notified + 1, WPc: 2, WatchDone: true}}
+	}
+	Some[World]{Value: World{..w, Watched: true, WPc: 2, WatchDone: true}}
+}
+
+func next(fault int, w World, e Sig) Option[World] {
+	match e {
+	case Send as x:
+		send(fault, w, sx(x.S))
+	case Run as x:
+		run(fault, w, rx(x.R))
+	case StopReq:
+		if w.Stop || w.Status == Dead {
+			return None
+		}
+		let w1 = World{..w, Stop: true, Closed: true}
+		if w.Status == Idle {
+			return Some[World]{Value: activate(w1)}
+		}
+		Some[World]{Value: w1}
+	case Watch:
+		watch(fault, w)
+	}
+}
+
+func stepWith(fault int, w World, e Sig) Decision[World, string] {
+	match next(fault, w, e) {
+	case Some as s:
+		Enter{s.Value}
+	case None:
+		Ignore
+	}
+}
+
+func design(w World, e Sig) Decision[World, string]         { stepWith(NoFault, w, e) }
+func lostWake(w World, e Sig) Decision[World, string]       { stepWith(LostWakeFault, w, e) }
+func doubleDelivery(w World, e Sig) Decision[World, string] { stepWith(DoubleDeliveryFault, w, e) }
+func monitorTwice(w World, e Sig) Decision[World, string]   { stepWith(MonitorTwiceFault, w, e) }
+
+func oneConsumer(w World) bool {
+	let mut n = 0
+	for pc in w.RPc {
+		if owns(pc) {
+			n = n + 1
+		}
+	}
+	n <= 1
+}
+
+func dup(w World) bool {
+	let all = concat(w.Delivered, w.Dropped)
+	for i, x in all {
+		for j, y in all {
+			if i < j && x == y {
+				return true
+			}
+		}
+	}
+	false
+}
+
+func noDuplicate(w World) bool { !dup(w) }
+
+func perSenderOrder(w World) bool {
+	let mut last = []int{-1, -1}
+	for x in w.Delivered {
+		let s = x / Msgs
+		if x <= last[s] {
+			return false
+		}
+		last = setI(last, s, x)
+	}
+	true
+}
+
+func noDeadDelivery(w World) bool {
+	if w.Bad {
+		return false
+	}
+	for id, o in w.Out {
+		if o == StoppedOut && (has(w.Mail, id) || has(w.Delivered, id) || has(w.Dropped, id)) {
+			return false
+		}
+	}
+	true
+}
+
+func sendersDone(w World) bool { w.SNext[0] >= Msgs && w.SNext[1] >= Msgs && w.SPc[0] == 0 && w.SPc[1] == 0 }
+
+func settled(w World) bool {
+	for id, o in w.Out {
+		if o == Accepted && !has(w.Delivered, id) && !has(w.Dropped, id) {
+			return false
+		}
+	}
+	true
+}
+
+func monitorOnce(w World) bool { w.Notified <= 1 }
+
+func twice(w World) bool { w.Notified >= 2 }
+
+func deadWatched(w World) bool { w.Status == Dead && w.WatchDone }
+
+func notifiedOne(w World) bool { w.Notified == 1 }
+
+type Design machine[World, Sig] {
+	initial: first(),
+	step:    design,
+	fair weak Send,
+	fair weak Run,
+
+	law OneConsumer always oneConsumer,
+	law NoDuplicate always noDuplicate,
+	law PerSenderOrder always perSenderOrder,
+	law NoDeadDelivery always noDeadDelivery,
+	law Settles leadsto sendersDone settled,
+	law MonitorOnce always monitorOnce,
+	law MonitorReported leadsto deadWatched notifiedOne,
+}
+
+type LostWake machine[World, Sig] {
+	initial: first(),
+	step:    lostWake,
+	fair weak Send,
+	fair weak Run,
+
+	law Starves never leadsto sendersDone settled,
+}
+
+type DoubleDelivery machine[World, Sig] {
+	initial: first(),
+	step:    doubleDelivery,
+	fair weak Send,
+	fair weak Run,
+
+	law Breaks sometimes dup,
+}
+
+type MonitorTwice machine[World, Sig] {
+	initial: first(),
+	step:    monitorTwice,
+	fair weak Send,
+	fair weak Run,
+
+	law Breaks sometimes twice,
+}
