@@ -51,6 +51,9 @@ Rerun: the sources and `bench.sh` were in /tmp/opencode/wasm-lower/measure;
   AddrOf, then a Store), so Main's `p` and `s` sit in a shadow-stack frame
   and every iteration stores and reloads them, where Go keeps them in
   registers. The module does set the stack pointer (`global.set` of `sp`)
-  in its framed functions. The unit that removes it: round 4 of
-  NB-6B-WASM-LOWER, on compiler/nativeplan's PinnedSlots and SlotWords,
-  keeps a slot whose address never leaves the function in locals.
+  in its framed functions. The unit that removes it: NB-6B-WASM-LOWER,
+  keeping in locals every slot whose address goes no further than the
+  loads and stores through it. That rule gets one home in
+  compiler/nativeplan for every slot type (the native-lower lane's
+  export, asked for on 2026-11-29), and both targets read it. The cell
+  stays an open defect until it is measured again on that export.
