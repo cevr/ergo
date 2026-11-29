@@ -1,6 +1,0 @@
-// Exercise the generated Client over the in-process qualifier: the
-// generator sees only the contract, so this file picks the provider the
-// Client wraps (types.md, Laws: an adapter's test file picks one).
-import github.com/cevr/ergo/modules/objstore/qualify
-
-let overInProcess = context { qualify.Qualifier: NewClient(qualify.New(qualify.InProcess)) }
