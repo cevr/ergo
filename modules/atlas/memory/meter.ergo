@@ -24,17 +24,23 @@ type MeterTurnInput {
 // MeterLine is one line of a delivered tool result: its hash and its bytes (with its newline).
 type MeterLine { Hash int, Bytes int }
 
-// MeterToolInput is one tool result delivered to a worker: the call it answers, the tool, the kind its tool adapter declares (read, search, build, other), the bytes delivered and the bytes of the whole result (more when the result was spilled), and the delivered lines.
+// MeterSpan is lines First to Last (1-based, inclusive) of the file at Path, or why there is none.
+type MeterSpan = MeterLineSpan{Path string, First int, Last int} | MeterNoSpan{Why string}
+
+// MeterToolInput is one tool result delivered to a worker: the call it answers, the tool, the kind its tool adapter declares (read, search, build, other), the bytes delivered and the bytes of the whole result (more when the result was spilled), the delivered lines, and for a read the lines it asked for, the declaration around them and the bytes it asked for outside that declaration.
 type MeterToolInput {
-	Unit      string,
-	Session   string,
-	CallID    string,
-	Tool      string,
-	Kind      string,
-	Bytes     int,
-	FullBytes int,
-	Lines     []MeterLine,
-	AtMs      int64,
+	Unit        string,
+	Session     string,
+	CallID      string,
+	Tool        string,
+	Kind        string,
+	Bytes       int,
+	FullBytes   int,
+	Lines       []MeterLine,
+	AtMs        int64,
+	Asked       MeterSpan,
+	Decl        MeterSpan,
+	OutsideDecl MeterReading,
 }
 
 // MeterCompactionInput is one compaction of a session's transcript: its characters before and after.
@@ -67,7 +73,7 @@ type TurnMeterRecord {
 	ReRead        MeterReading,
 }
 
-// ToolMeterRecord is one tool result in the ledger: the session's turn whose call it answers, its call, tool and kind, the bytes delivered and whole, and the delivered bytes whose lines the session had already been delivered.
+// ToolMeterRecord is one tool result in the ledger: the session's turn whose call it answers, its call, tool and kind, the bytes delivered and whole, the delivered bytes whose lines the session had already been delivered, and for a read the lines asked for, the declaration around them and the bytes asked for outside it.
 type ToolMeterRecord {
 	Unit        string,
 	Session     string,
@@ -79,6 +85,9 @@ type ToolMeterRecord {
 	FullBytes   int,
 	RepeatBytes int,
 	AtMs        int64,
+	Asked       MeterSpan,
+	Decl        MeterSpan,
+	OutsideDecl MeterReading,
 }
 
 // CompactionMeterRecord is one compaction in the ledger, linked to the session's turn it cut after.
@@ -299,7 +308,7 @@ func countedToolRecordOf(idx MeterSessionIndex, r MeterToolInput) (ToolMeterReco
 			freshSet = freshSet.Put(strconv.Itoa(l.Hash), true)
 		}
 	}
-	(ToolMeterRecord{Unit: r.Unit, Session: r.Session, Turn: lastTurnNumber(idx), CallID: r.CallID, Tool: r.Tool, Kind: r.Kind, Bytes: r.Bytes, FullBytes: r.FullBytes, RepeatBytes: repeat, AtMs: r.AtMs}, fresh, lookups)
+	(ToolMeterRecord{Unit: r.Unit, Session: r.Session, Turn: lastTurnNumber(idx), CallID: r.CallID, Tool: r.Tool, Kind: r.Kind, Bytes: r.Bytes, FullBytes: r.FullBytes, RepeatBytes: repeat, AtMs: r.AtMs, Asked: r.Asked, Decl: r.Decl, OutsideDecl: r.OutsideDecl}, fresh, lookups)
 }
 
 func indexHolding(n int) MeterSessionIndex {
@@ -310,7 +319,7 @@ func indexHolding(n int) MeterSessionIndex {
 		hs = hs.Append(1000000 + i)
 		i = i + 1
 	}
-	NextMeterIndex(idx, ToolMeterRecord{Unit: "u", Session: "s", Turn: 0, CallID: "c", Tool: "read", Kind: "read", Bytes: 0, FullBytes: 0, RepeatBytes: 0, AtMs: int64(0)}, hs)
+	NextMeterIndex(idx, ToolMeterRecord{Unit: "u", Session: "s", Turn: 0, CallID: "c", Tool: "read", Kind: "read", Bytes: 0, FullBytes: 0, RepeatBytes: 0, AtMs: int64(0), Asked: MeterNoSpan{Why: "not a read"}, Decl: MeterNoSpan{Why: "not a read"}, OutsideDecl: MeterUnreported{Why: "not a read"}}, hs)
 }
 
 // TheRepeatCheckIsASet: the lookups to tell whether a delivered line is a repeat do not grow with the hashes the session holds: a tool result's lines take the same lookups against an index of 8 hashes as against a full one.
@@ -322,7 +331,7 @@ law TheRepeatCheckIsASet(seed int) {
 		lines = lines.Append(MeterLine{Hash: if i%3 == 0 { 1000000 + i } else { 7*i + seed }, Bytes: 10})
 		i = i + 1
 	}
-	let r = MeterToolInput{Unit: "u", Session: "s", CallID: "c", Tool: "read", Kind: "read", Bytes: 10 * k, FullBytes: 10 * k, Lines: lines, AtMs: int64(1)}
+	let r = MeterToolInput{Unit: "u", Session: "s", CallID: "c", Tool: "read", Kind: "read", Bytes: 10 * k, FullBytes: 10 * k, Lines: lines, AtMs: int64(1), Asked: MeterNoSpan{Why: "not a read"}, Decl: MeterNoSpan{Why: "not a read"}, OutsideDecl: MeterUnreported{Why: "not a read"}}
 	let (_, _, small) = countedToolRecordOf(indexHolding(8), r)
 	let (_, _, full) = countedToolRecordOf(indexHolding(MeterHashBound()), r)
 	small <= 2*k && full <= 2*k
@@ -331,7 +340,7 @@ law TheRepeatCheckIsASet(seed int) {
 // ACompactionForgetsTheDeliveredLines: after a compaction a line delivered before it counts as fresh again, and before it as a repeat.
 law ACompactionForgetsTheDeliveredLines(seed int) {
 	let held = indexHolding(1 + ((seed%64)+64)%64)
-	let r = MeterToolInput{Unit: "u", Session: "s", CallID: "c", Tool: "read", Kind: "read", Bytes: 10, FullBytes: 10, Lines: []MeterLine{MeterLine{Hash: 1000000, Bytes: 10}}, AtMs: int64(1)}
+	let r = MeterToolInput{Unit: "u", Session: "s", CallID: "c", Tool: "read", Kind: "read", Bytes: 10, FullBytes: 10, Lines: []MeterLine{MeterLine{Hash: 1000000, Bytes: 10}}, AtMs: int64(1), Asked: MeterNoSpan{Why: "not a read"}, Decl: MeterNoSpan{Why: "not a read"}, OutsideDecl: MeterUnreported{Why: "not a read"}}
 	let (before, _) = toolRecordOf(held, r)
 	let cut = NextMeterIndex(held, CompactionMeterRecord{Unit: "u", Session: "s", Turn: 0, CharsBefore: 10, CharsAfter: 1, AtMs: int64(1)}, []int{})
 	let (after, fresh) = toolRecordOf(cut, r)
@@ -355,7 +364,7 @@ func decideMeterCmd(s State, cmd CmdRecordMeter) []Event fails Refusal {
 		let e MeterEntry = turnRecordOf(idx, t)
 		[]Event{EvMeterRecorded{Entry: e, Hashes: []int{}}}
 	case MeterToolInput as r:
-		if r.Session == "" || r.Kind == "" || r.Bytes < 0 || r.FullBytes < r.Bytes {
+		if r.Session == "" || r.Kind == "" || r.Bytes < 0 || r.FullBytes < r.Bytes || !readingValid(r.OutsideDecl) {
 			return InvalidInput{Field: "tool_meter", Reason: "empty session or kind, negative bytes, or fewer bytes whole than delivered"}
 		}
 		let (rec, fresh) = toolRecordOf(MeterIndexOf(s, r.Session), r)

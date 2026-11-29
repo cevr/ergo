@@ -1000,6 +1000,10 @@ func exactApiUnitReReadView(v api.UnitReReadView) fails rpc.Unrepresentable {
 	case rpc.Unrepresentable as u:
 		return rpc.Under("reRead", u)
 	}
+	exactApiContextTally(v.OutsideDecl) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("outsideDecl", u)
+	}
 }
 
 func exactApiContextTally(v api.ContextTally) fails rpc.Unrepresentable {

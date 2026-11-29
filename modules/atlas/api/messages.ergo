@@ -555,11 +555,12 @@ type ToolResultBytes {
 	FullBytes int,
 }
 
-// UnitReReadView is one unit's input-equivalents re-read: the cached input its turns read again, at the provider's cache-read price.
+// UnitReReadView is one unit's input-equivalents re-read (the cached input its turns read again, at the provider's cache-read price) and the bytes its reads asked for outside the declaration around them.
 type UnitReReadView {
-	Unit   string,
-	Turns  int,
-	ReRead ContextTally,
+	Unit        string,
+	Turns       int,
+	ReRead      ContextTally,
+	OutsideDecl ContextTally,
 }
 
 // ContextUsage is one session's context usage (Session empty for the sum): turns and their span, input cached and uncached, output, the resident context and the input-equivalents re-read, cache breaks (past the provider's window, and turns it is unknown at), breaks and uncached input per hour, cached input per 100 uncached, compactions and the characters they cut, tool-result bytes by kind with the five largest, the bytes spilled, and the share per 1000 of delivered bytes whose lines the session had been delivered before.
