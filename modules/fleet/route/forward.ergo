@@ -1,0 +1,262 @@
+import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/objstore/objstore
+import hex
+import http
+import os
+import queue
+import strconv
+import strings
+import task
+import time
+import timeout
+
+// message is a request on the wire. Only send makes one, from a Request
+// it consumes, and only Peers carries it.
+type message { id string, cell owner.Cell, body string, idem bool }
+
+func send(r own Request) message {
+	let m = message{id: r.id, cell: r.cell, body: r.body, idem: r.idem}
+	r.Close()
+	m
+}
+
+// back is the request m was, given back by an answer that proves it was
+// not applied.
+func back(m message) Request { Request{id: m.id, cell: m.cell, body: m.body, idem: m.idem} }
+
+// Answer is an owner's answer to a forward: Took it (applied, by the node
+// named, at the epoch, or found applied by its id); Declined, as it does
+// not hold the cell, so it put nothing; Unsure, as its write was fenced
+// after its put, so it may survive; NotSent, as nothing accepted the
+// connection.
+type Answer = Took{By owner.Name, Epoch int, Deduped bool} | Declined{} | Unsure{} | NotSent{}
+
+// Peers is the wire between the ingresses and the owners. It has an
+// unexported operation, so only this package provides it (HTTP), and no
+// other package can post a message: a request reaches the wire only
+// through Forward, which consumes it.
+type Peers {
+	post(to owner.Name, m message) Answer,
+	sealed(),
+}
+
+// Next is what an ingress does about the forward it waits on: Ends, the
+// client's outcome; Again, route the request again, which its owner
+// proved it did not apply; Waiting, until the route's new deadline.
+type Next = Ends{Outcome Outcome} | Again{} | Waiting{V Via}
+
+// OnAnswer is the ingress's step on the answer a of the owner v names:
+// applied ends the request; Declined and NotSent prove it unapplied, so
+// it goes again; Unsure ends it Unknown, since the write may survive.
+func OnAnswer(a Answer, v Via) Next {
+	match a {
+	case Took as t:
+		Ends{Outcome: Applied{By: t.By, Epoch: t.Epoch, Deduped: t.Deduped}}
+	case Declined, NotSent:
+		Again
+	case Unsure:
+		Ends{Outcome: Unknown{Owner: v.To}}
+	}
+}
+
+// OnDeadline is the ingress's step at the deadline of the route v it
+// waits on, rechecked (Lapsed): a renewal keeps it Waiting; a lapse ends
+// the request Unknown. It never sends the request again: the client
+// decides.
+func OnDeadline(v Via, c owner.Config) Next fails objstore.Unavailable needs owner.Ownership | time.Clock {
+	let (v2, lapsed) = try Lapsed(v, c)
+	if lapsed {
+		return Ends{Outcome: Unknown{Owner: v.To}}
+	}
+	Waiting{V: v2}
+}
+
+// Forwarded is how a forward ended: Ended, with the client's outcome; or
+// Back, the request itself, which its owner proved it did not apply, for
+// the ingress to route again.
+type Forwarded = Ended{Outcome Outcome} | Back{R Request}
+
+// Forward sends r to the owner v names and waits for its answer until
+// the owner's lease deadline, where it rechecks the lease (OnDeadline):
+// a renewal extends the wait, a lapse ends it Unknown. It consumes r: the
+// ingress never sends it again, and only a Back gives it back.
+func Forward(r own Request, v Via, c owner.Config) Forwarded fails objstore.Unavailable needs Peers | owner.Ownership | time.Clock | time.Scheduler {
+	let m = send(r)
+	let answers = queue.New[Answer](1)
+	let poster = task.Go() {
+		try answers.Push(Peers.post(v.To, m))
+		true
+	}
+	let mut via = v
+	for {
+		let gap = via.Until - nowMs()
+		let left = if gap < int64(1) { int64(1) } else { gap }
+		let a = timeout.After(duration(left*int64(1000000)), func() Answer fails queue.Closed { answers.Pop() }) catch {
+		case timeout.Expired:
+			match try OnDeadline(via, c) {
+			case Waiting as w:
+				via = w.V
+				continue
+			case Ends as e:
+				poster.Stop()
+				return Ended{Outcome: e.Outcome}
+			case Again:
+				poster.Stop()
+				return Back{R: back(m)}
+			}
+		case queue.Closed:
+			return Ended{Outcome: Unknown{Owner: via.To}}
+		}
+		let _ = poster.Wait() catch {
+		case queue.Closed:
+			false
+		}
+		if a == NotSent {
+			// Nothing accepted the connection: the owner is gone, or not
+			// yet listening. The route is rechecked at its owner's lease
+			// deadline, so the ingress waits for it before it routes the
+			// request again.
+			let wait = via.Until - nowMs()
+			if wait > 0 {
+				time.Scheduler.Sleep(duration(wait * 1000000))
+			}
+		}
+		return match OnAnswer(a, via) {
+		case Ends as e:
+			Ended{Outcome: e.Outcome}
+		case Again, Waiting:
+			Back{R: back(m)}
+		}
+	}
+}
+
+// Incoming is a forward as its owner reads it.
+type Incoming { Id string, Cell string, Body string, Idem bool }
+
+// Malformed is a body that is no forward or no answer.
+type Malformed { Text string }
+
+func encode(m message) string {
+	strings.Join([]string{hex.Encode(m.id), hex.Encode(string(m.cell)), hex.Encode(m.body), if m.idem { "1" } else { "0" }}, " ")
+}
+
+// ReadForward is the forward the body of a POST /forward holds.
+func ReadForward(body string) Incoming fails Malformed {
+	let parts = strings.Split(body, " ")
+	if parts.Len() != 4 {
+		return Malformed{Text: body}
+	}
+	let mut out = []string{}
+	for p in parts[0:3] {
+		out = out.Append(hex.Decode(p) catch {
+		case hex.Malformed:
+			return Malformed{Text: body}
+		})
+	}
+	Incoming{Id: out[0], Cell: out[1], Body: out[2], Idem: parts[3] == "1"}
+}
+
+// AnswerText is a as the body of the owner's response.
+func AnswerText(a Answer) string {
+	match a {
+	case Took as t:
+		"took \(hex.Encode(string(t.By))) \(t.Epoch) \(if t.Deduped { 1 } else { 0 })"
+	case Declined:
+		"declined"
+	case Unsure:
+		"unsure"
+	case NotSent:
+		"notsent"
+	}
+}
+
+func readAnswer(text string) Answer {
+	let parts = strings.Fields(text)
+	if parts.Len() == 4 && parts[0] == "took" {
+		let by = hex.Decode(parts[1]) catch {
+		case hex.Malformed:
+			return Unsure
+		}
+		let name = owner.ParseName(by) catch {
+		case Unsatisfied:
+			return Unsure
+		}
+		let epoch = strconv.Atoi(parts[2]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return Unsure
+		}
+		return Took{By: name, Epoch: epoch, Deduped: parts[3] == "1"}
+	}
+	if text == "declined" {
+		return Declined
+	}
+	Unsure
+}
+
+// HTTP is Peers over HTTP: a node's address is in the bucket (Publish),
+// and a forward is a POST /forward to it.
+type HTTP { net http.Remote, store objstore.Store } implements Peers
+
+let limits = http.Limits{MaxBodyBytes: 1048576, MaxHeaderBytes: 16384, IdleTimeout: 5s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 30s}
+
+// NewHTTP is Peers over HTTP, the nodes' addresses in store.
+func NewHTTP(store objstore.Store) HTTP fails http.InvalidClient | http.InvalidLimits needs os.Ambient {
+	HTTP{net: try http.NewNet(http.AnyOrigin, limits, http.NoRedirects), store: store}
+}
+
+func sealed(_ HTTP) {}
+
+// post sends m to the node to. A connection nothing accepted is NotSent;
+// a break after the request started, or an answer it cannot read, is
+// Unsure, since the owner may have applied it.
+func post(p HTTP, to owner.Name, m message) Answer {
+	let addr = Address(p.store, to) catch {
+	case objstore.NotFound, objstore.Unavailable:
+		return NotSent
+	}
+	let r = http.URLRequest{URL: "http://" + addr + "/forward", Method: "POST", Header: []http.Field{}, Credentials: []http.Credential{}, Body: encode(m)}
+	let resp = p.net.SendURL(r) catch {
+	case http.RequestFailed as f:
+		match f.Cause {
+		case http.Refused:
+			return NotSent
+		case http.Transport, http.TooLarge, http.Malformed:
+			return Unsure
+		}
+	case http.OriginRefused, http.Denied, http.RedirectLimit:
+		return NotSent
+	}
+	if resp.Status != 200 {
+		return Unsure
+	}
+	readAnswer(resp.Body)
+}
+
+func addressKey(node owner.Name) objstore.Key fails objstore.Unavailable {
+	objstore.ParseKey("routes/" + hex.Encode(string(node))) catch {
+	case Unsatisfied:
+		return objstore.Unavailable{Store: "fleet", Reason: "no key for " + string(node)}
+	}
+}
+
+// Publish writes addr as node's address, for the other nodes' forwards.
+func Publish(store objstore.Store, node owner.Name, addr string) fails objstore.Unavailable {
+	let k = try addressKey(node)
+	let _ = try store.CreateIfAbsent(k, addr) catch {
+	case objstore.Exists:
+		let got = try store.Get(k, objstore.Whole) catch {
+		case objstore.NotFound:
+			return objstore.Unavailable{Store: "fleet", Reason: "the address of " + string(node) + " went away"}
+		}
+		let _ = try store.PutIfMatch(k, addr, got.Tag) catch {
+		case objstore.Stale:
+			return objstore.Unavailable{Store: "fleet", Reason: "two processes publish " + string(node)}
+		}
+		return
+	}
+}
+
+// Address is node's published address.
+func Address(store objstore.Store, node owner.Name) string fails objstore.NotFound | objstore.Unavailable {
+	(try store.Get(try addressKey(node), objstore.Whole)).Bytes
+}
