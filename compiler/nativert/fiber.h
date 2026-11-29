@@ -31,6 +31,9 @@ enum {
     ERGO_JOIN_ENDED = 2
 };
 
+/* The words of the record that the scope layer owns (scope.c's task). */
+enum { ERGO_FIBER_EXT_WORDS = 48 };
+
 /* The record sits at the top of its stack slot, so a fiber parked at depth
    1 commits one page. */
 struct ErgoFiber {
@@ -57,6 +60,12 @@ struct ErgoFiber {
     struct ErgoIoOp *wait_op;
     ErgoWorker *wait_owner;
     ErgoFiber *stop_next;
+    /* Masked regions the fiber is in (I2): a stop is recorded and not
+       observed, and its wait is not cancelled. Written by the fiber. */
+    _Atomic uint32_t mask;
+    uint32_t _mask_pad;
+    /* The task record of the scope layer (scope.c), in the first page. */
+    uint64_t ext[ERGO_FIBER_EXT_WORDS];
 };
 
 /* Stacks: slots of `reserve` bytes carved from regions mapped with
@@ -185,6 +194,11 @@ extern const ErgoReactorOps ergo_reactor_kqueue;
 extern const ErgoReactorOps ergo_reactor_fake;
 /* Linux without io_uring: every operation ERGO_IO_UNSUPPORTED. */
 extern const ErgoReactorOps ergo_reactor_none;
+
+/* A fiber made and not yet started: the caller fills its ext area, then
+   starts it (scope.c). */
+ErgoFiber *ergo_fiber_create(ErgoFiberFn fn, void *arg);
+void ergo_fiber_start(ErgoFiber *f);
 
 /* The platform's reactor. */
 const ErgoReactorOps *ergo_reactor_native(void);

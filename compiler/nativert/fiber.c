@@ -8,7 +8,7 @@
 #include <sanitizer/asan_interface.h>
 #endif
 
-enum { SLOT_PAGE = 4096u, RECORD_SPAN = 320u };
+enum { SLOT_PAGE = 4096u, RECORD_SPAN = 704u };
 
 _Static_assert(sizeof(ErgoFiber) <= RECORD_SPAN - 96u, "the record and the first frame fit in RECORD_SPAN");
 

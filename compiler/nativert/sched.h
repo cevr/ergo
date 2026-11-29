@@ -216,7 +216,14 @@ ErgoIoResult ergo_sleep(uint64_t ns);
 /* I1: marks f stopped and cancels the wait it is in, if any (its wait
    returns ERGO_IO_CANCELED); f unwinds and ends with ERGO_FIBER_STOPPED. */
 void ergo_fiber_stop(ErgoFiber *f);
+/* The running fiber, read afresh (a fiber migrates between threads). */
+ErgoFiber *ergo_fiber_current(void);
+/* An unmasked stop of the running fiber. */
 bool ergo_fiber_stopping(void);
+/* I2: a masked fiber records a stop and does not observe it; its waits
+   are not cancelled. Masks nest. */
+void ergo_mask(void);
+void ergo_unmask(void);
 
 /* The slow path of the reduction counter (C ABI; clobbers the caller-saved
    registers), and ergo_steps_trap, its entry for lowered code, which keeps

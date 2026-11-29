@@ -415,6 +415,8 @@ static ErgoFiber *new_fiber(ErgoSched *s, ErgoWorker *w, ErgoFiberFn fn, void *a
     f->wait_op = NULL;
     f->wait_owner = NULL;
     f->stop_next = NULL;
+    atomic_init(&f->mask, 0u);
+    f->ext[0] = 0u;
 #if defined(ERGO_TSAN)
     f->tsan_fiber = __tsan_create_fiber(0);
 #endif
@@ -423,25 +425,38 @@ static ErgoFiber *new_fiber(ErgoSched *s, ErgoWorker *w, ErgoFiberFn fn, void *a
     return f;
 }
 
-ErgoFiber *ergo_spawn_limited(ErgoFiberFn fn, void *arg, uint64_t limit_steps) {
+static ErgoFiber *create_limited(ErgoFiberFn fn, void *arg, uint64_t limit_steps) {
     ErgoSchedTLS *t = tls_now();
     ErgoWorker *w = t->worker;
     if (w == NULL || t->fiber == NULL) {
         return NULL;
     }
+    return new_fiber(w->s, w, fn, arg, limit_steps);
+}
+
+ErgoFiber *ergo_fiber_create(ErgoFiberFn fn, void *arg) {
+    return create_limited(fn, arg, 0u);
+}
+
+void ergo_fiber_start(ErgoFiber *f) {
+    ErgoSchedTLS *t = tls_now();
+    ErgoWorker *w = t->worker;
     ErgoSched *s = w->s;
-    ErgoFiber *f = new_fiber(s, w, fn, arg, limit_steps);
-    if (f == NULL) {
-        return NULL;
-    }
     w->spawns++;
     emit(s, ERGO_EV_SPAWN, f, t->fiber->id, 0u);
     if (s->det) {
         ready_push(s, f);
-        return f;
+        return;
     }
     deque_push(&w->dq, f);
     notify(s, &w->rng);
+}
+
+ErgoFiber *ergo_spawn_limited(ErgoFiberFn fn, void *arg, uint64_t limit_steps) {
+    ErgoFiber *f = create_limited(fn, arg, limit_steps);
+    if (f != NULL) {
+        ergo_fiber_start(f);
+    }
     return f;
 }
 
@@ -752,6 +767,11 @@ void ergo_fiber_stop(ErgoFiber *f) {
         return;
     }
     emit(f->sched, ERGO_EV_STOP, f, 0u, 0u);
+    if (atomic_load_explicit(&f->mask, memory_order_seq_cst) != 0u) {
+        /* Masked (I2): its waits are uninterruptible; it observes the
+           stop when it unmasks. */
+        return;
+    }
     uint32_t on = ERGO_WAIT_ON;
     if (atomic_compare_exchange_strong_explicit(&f->wait_state, &on, ERGO_WAIT_CLAIMED, memory_order_seq_cst, memory_order_seq_cst)) {
         ErgoWorker *o = f->wait_owner;
@@ -767,9 +787,23 @@ void ergo_fiber_stop(ErgoFiber *f) {
     ergo_wake(f);
 }
 
+__attribute__((noipa)) ErgoFiber *ergo_fiber_current(void) {
+    return tls_now()->fiber;
+}
+
 bool ergo_fiber_stopping(void) {
     ErgoFiber *f = tls_now()->fiber;
-    return f != NULL && atomic_load_explicit(&f->stop, memory_order_seq_cst) != 0u;
+    return f != NULL && atomic_load_explicit(&f->stop, memory_order_seq_cst) != 0u && atomic_load_explicit(&f->mask, memory_order_relaxed) == 0u;
+}
+
+void ergo_mask(void) {
+    ErgoFiber *f = tls_now()->fiber;
+    atomic_store_explicit(&f->mask, atomic_load_explicit(&f->mask, memory_order_relaxed) + 1u, memory_order_seq_cst);
+}
+
+void ergo_unmask(void) {
+    ErgoFiber *f = tls_now()->fiber;
+    atomic_store_explicit(&f->mask, atomic_load_explicit(&f->mask, memory_order_relaxed) - 1u, memory_order_seq_cst);
 }
 
 static ErgoIoResult wait_op(ErgoIoOp *op) {
@@ -789,7 +823,7 @@ static ErgoIoResult wait_op(ErgoIoOp *op) {
     f->wait_op = op;
     f->wait_owner = w;
     atomic_store_explicit(&f->wait_state, ERGO_WAIT_ON, memory_order_seq_cst);
-    if (atomic_load_explicit(&f->stop, memory_order_seq_cst) != 0u) {
+    if (atomic_load_explicit(&f->stop, memory_order_seq_cst) != 0u && atomic_load_explicit(&f->mask, memory_order_relaxed) == 0u) {
         uint32_t on = ERGO_WAIT_ON;
         if (atomic_compare_exchange_strong_explicit(&f->wait_state, &on, ERGO_WAIT_NONE, memory_order_seq_cst, memory_order_seq_cst)) {
             r.res = -ECANCELED;
