@@ -263,6 +263,11 @@ func TestCompilerCheckAgrees(t *testing.T) {
 			seeds++
 		}
 	}
+	for seed := uint32(1); seed <= 60; seed++ {
+		if single(fmt.Sprintf("borrow seed %d", seed), "p.ergo", borrowProgram(seed), check.CheckSource) {
+			seeds++
+		}
+	}
 	var manifest []string
 	goLines := 0
 	for i, c := range cases {
