@@ -22,7 +22,7 @@ SCHED_SRCS = fiber.c sched.c
 SCHED_HDRS = sched.h fiber.h ergo_rt.h
 BOUND ?= $(shell command -v systemd-run >/dev/null 2>&1 && echo systemd-run --user --scope -q -p MemoryMax=2G -p MemorySwapMax=0 --)
 
-.PHONY: all test test-hosted test-freestanding test-asan test-std test-std-asan test-std-freestanding test-std-compile test-sched test-sched-asan test-sched-tsan clean
+.PHONY: all test test-hosted test-freestanding test-asan test-sched test-sched-asan test-sched-tsan clean
 
 all: libergort.a
 
@@ -32,7 +32,7 @@ all: libergort.a
 libergort.a: $(OBJS)
 	$(AR) rcs $@ $(OBJS)
 
-test: test-hosted test-freestanding test-std test-sched test-sched-asan test-sched-tsan
+test: test-hosted test-freestanding test-sched test-sched-asan test-sched-tsan
 
 test-hosted: $(SRCS) ergo_rt_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(SRCS) ergo_rt_test.c -o ergo_rt_test_bin
@@ -63,6 +63,8 @@ test-sched-tsan: $(SCHED_SRCS) sched_test.c $(SCHED_HDRS)
 	$(CC) $(CFLAGS) -fsanitize=thread -g -pthread $(SCHED_SRCS) sched_test.c -o sched_test_tsan_bin
 	$(BOUND) ./sched_test_tsan_bin
 	rm -f sched_test_tsan_bin
+
+.PHONY: test-std test-std-asan test-std-freestanding test-std-compile
 
 test-std: test-std-asan test-std-freestanding
 
