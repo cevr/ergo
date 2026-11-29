@@ -69,7 +69,7 @@ func codeRunOn(t *testing.T, tables string, args ...string) (int, string, string
 //     declaration that calls a parameter or a local (a function value) is
 //     asked.
 //
-// Every example program, in an order the seed draws; full tier only. ERGO_CODE_SEED=N replays a seed. Mutants code-root-main,
+// Every example program, in an order the seed draws; full tier only. ERGO_CODE_SEED=N replays a seed, and ERGO_CODE_PROGRAM=DIR runs only the programs whose folder holds DIR (a run over the largest examples is hours long: each question decodes and indexes the whole tables again). Mutants code-root-main,
 // code-short-first, code-call-value-dropped
 // (cmd/ergo/testdata/mutants.json).
 func TestCodeAnswersAgreeWithTheTables(t *testing.T) {
@@ -97,7 +97,11 @@ func TestCodeAnswersAgreeWithTheTables(t *testing.T) {
 	slices.Sort(programs)
 	r.Shuffle(len(programs), func(i, j int) { programs[i], programs[j] = programs[j], programs[i] })
 	perPackage := 2
+	only := os.Getenv("ERGO_CODE_PROGRAM")
 	for _, dir := range programs {
+		if !strings.Contains(dir, only) {
+			continue
+		}
 		// A Go binary of an example (lintpack's policy-lint) has no Ergo.
 		if src, _ := filepath.Glob(filepath.Join(dir, "*.ergo")); len(src) == 0 {
 			continue
@@ -112,7 +116,7 @@ func TestCodeAnswersAgreeWithTheTables(t *testing.T) {
 		}
 		fail := func(format string, args ...any) {
 			t.Helper()
-			t.Fatalf("seed %d, %s: %s (replay: ERGO_CODE_SEED=%d go test -run TestCodeAnswersAgreeWithTheTables ./cmd/ergo)", seed, dir, fmt.Sprintf(format, args...), seed)
+			t.Fatalf("seed %d, %s: %s (replay: ERGO_CODE_SEED=%d ERGO_CODE_PROGRAM=%s go test -run TestCodeAnswersAgreeWithTheTables ./cmd/ergo)", seed, dir, fmt.Sprintf(format, args...), seed, dir)
 		}
 		agreeOnProgram(t, a, r, perPackage, fail)
 	}
