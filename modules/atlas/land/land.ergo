@@ -1,0 +1,414 @@
+import fs
+import fstest
+import maps
+import option
+import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/unitrun
+import slices
+import strings
+import sync
+
+// LandFailed is a land the lander could not do (a base it cannot read or write), and why: no refusal of the change, a fault of the lander.
+type LandFailed { Reason string }
+
+// Refused is a change the lander will not merge: it conflicts with what landed since it started, or it writes outside its paths.
+type Refused { Why memory.LandRefusal }
+
+// NotForward is a batch the base cannot fast-forward to: the base moved past the batch's base to Head.
+type NotForward { Head string }
+
+// Batch is one unit's change merged onto the base in a workspace of its own: the unit, the base head it merged onto, its head, its folder (where the land's checks run) and the paths it changed, sorted.
+type Batch {
+	Unit    string,
+	Base    string,
+	Head    string,
+	Dir     string,
+	Touched []string,
+}
+
+// Lander lands units' changes on one base: it merges a unit's tree onto the base in a batch of its own, against the base head the unit started from, and fast-forwards the base to a batch, never anything else. A batch is never seen on the base until it is forwarded.
+type Lander {
+	// Origin is the base's folder, which the units' workspaces copy.
+	Origin() string,
+
+	// Head is the base's head.
+	Head() string fails LandFailed,
+
+	// Tree is what head holds: each path's text.
+	Tree(head string) Map[string, string] fails LandFailed,
+
+	// Merge is unit's change merged onto the base's head in a batch: the paths where tree (the unit's whole workspace) differs from from (the head the unit started at) and from the head; refused when such a path also changed on the base since from, or lies outside writes.
+	Merge(unit string, from string, tree Map[string, string], writes []string) Batch fails LandFailed | Refused,
+
+	// Forward moves the base to b's head when the base is still at b's base: fast-forward only.
+	Forward(b Batch) fails LandFailed | NotForward,
+
+	// Discard removes b's batch; the base never holds it.
+	Discard(b Batch) fails LandFailed,
+
+	// ALandIsTheChangeOnTheBase: a merged change is not on the base until it is forwarded, and then the base holds exactly the unit's tree; a change equal to the base is no change.
+	law ALandIsTheChangeOnTheBase(k int, text string) {
+		let h0 = Head() catch {
+		case LandFailed:
+			return false
+		}
+		let t0 = Tree(h0) catch {
+		case LandFailed:
+			return false
+		}
+		let path = "land/f\(posMod(k, 5)).txt"
+		let mine = t0.Put(path, "\(text)!")
+		let b = Merge("u-a", h0, mine, []string{"land"}) catch {
+		case LandFailed, Refused:
+			return false
+		}
+		let before = Head() catch {
+		case LandFailed:
+			return false
+		}
+		Forward(b) catch {
+		case LandFailed, NotForward:
+			return false
+		}
+		let after = Head() catch {
+		case LandFailed:
+			return false
+		}
+		let landed = Tree(after) catch {
+		case LandFailed:
+			return false
+		}
+		let same = Merge("u-b", after, landed, []string{"land"}) catch {
+		case LandFailed, Refused:
+			return false
+		}
+		before == h0 && after == b.Head && b.Base == h0 && b.Touched == []string{path} && sameTree(landed, mine) && same.Touched.Len() == 0
+	},
+
+	// AForwardIsFastForwardOnly: two batches merged on one head land one at a time; the second does not forward over the first, which stays.
+	law AForwardIsFastForwardOnly(k int) {
+		let h0 = Head() catch {
+		case LandFailed:
+			return false
+		}
+		let t0 = Tree(h0) catch {
+		case LandFailed:
+			return false
+		}
+		let a = Merge("u-a", h0, t0.Put("a/x\(posMod(k, 3)).txt", "a"), []string{"a"}) catch {
+		case LandFailed, Refused:
+			return false
+		}
+		let b = Merge("u-b", h0, t0.Put("b/y.txt", "b"), []string{"b"}) catch {
+		case LandFailed, Refused:
+			return false
+		}
+		Forward(a) catch {
+		case LandFailed, NotForward:
+			return false
+		}
+		let mut refused = false
+		Forward(b) catch {
+		case NotForward:
+			refused = true
+		case LandFailed:
+			return false
+		}
+		let head = Head() catch {
+		case LandFailed:
+			return false
+		}
+		Discard(b) catch {
+		case LandFailed:
+			return false
+		}
+		refused && head == a.Head
+	},
+
+	// AConflictOrAWriteOutsideIsRefused: a change to a path that changed on the base since the unit started is a conflict, and a change outside the unit's paths is refused; neither moves the base.
+	law AConflictOrAWriteOutsideIsRefused(text string) {
+		let h0 = Head() catch {
+		case LandFailed:
+			return false
+		}
+		let t0 = Tree(h0) catch {
+		case LandFailed:
+			return false
+		}
+		let first = Merge("u-a", h0, t0.Put("c/same.txt", "first \(text)"), []string{"c"}) catch {
+		case LandFailed, Refused:
+			return false
+		}
+		Forward(first) catch {
+		case LandFailed, NotForward:
+			return false
+		}
+		let mut conflict = "merged"
+		let _ = Merge("u-b", h0, t0.Put("c/same.txt", "second \(text)"), []string{"c"}) catch {
+		case Refused as e:
+			conflict = refusalName(e.Why)
+			first
+		case LandFailed:
+			return false
+		}
+		let mut outside = "merged"
+		let _ = Merge("u-c", first.Head, t0.Put("d/out.txt", "x"), []string{"c"}) catch {
+		case Refused as e:
+			outside = refusalName(e.Why)
+			first
+		case LandFailed:
+			return false
+		}
+		let head = Head() catch {
+		case LandFailed:
+			return false
+		}
+		conflict == "conflict" && outside == "outside" && head == first.Head
+	},
+}
+
+func refusalName(why memory.LandRefusal) string {
+	match why {
+	case memory.LandConflict:
+		"conflict"
+	case memory.LandWroteOutside:
+		"outside"
+	case memory.LandCheckRed, memory.LandBaseRed:
+		"check"
+	}
+}
+
+func posMod(n int, m int) int { ((n % m) + m) % m }
+
+func has(m Map[string, string], k string) bool {
+	match m.Get(k) {
+	case option.Some[string]:
+		true
+	case option.None:
+		false
+	}
+}
+
+func sameTree(a Map[string, string], b Map[string, string]) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for k, v in a {
+		if b.Get(k) != (option.Some[string]{Value: v}) {
+			return false
+		}
+	}
+	true
+}
+
+// Allowed reports whether path lies under one of writes (a file, or a folder and everything below it).
+func Allowed(path string, writes []string) bool {
+	for _, w in writes {
+		let dir = strings.TrimSuffix(w, "/")
+		if path == dir || strings.HasPrefix(path, dir+"/") {
+			return true
+		}
+	}
+	false
+}
+
+// Change is what a unit's tree changes on the base: the paths it differs from from and from the head (a missing path is a removal), the conflict among them (a path the base changed since from), and a path outside writes.
+type Change {
+	Touched  []string,
+	Conflict string,
+	Outside  string,
+}
+
+// ChangeOf is the three-way change of tree against from and head.
+func ChangeOf(from Map[string, string], head Map[string, string], tree Map[string, string], writes []string) Change {
+	let mut paths = []string{}
+	for p, _ in tree {
+		paths = paths.Append(p)
+	}
+	for p, _ in from {
+		if !has(tree, p) {
+			paths = paths.Append(p)
+		}
+	}
+	for p, _ in head {
+		if !has(tree, p) && !has(from, p) {
+			paths = paths.Append(p)
+		}
+	}
+	let mut touched = []string{}
+	let mut conflict = ""
+	let mut outside = ""
+	for _, p in slices.Sort(paths) {
+		let mine = tree.Get(p)
+		if mine != from.Get(p) && mine != head.Get(p) {
+			touched = touched.Append(p)
+			if conflict == "" && head.Get(p) != from.Get(p) {
+				conflict = p
+			}
+			if outside == "" && !Allowed(p, writes) {
+				outside = p
+			}
+		}
+	}
+	Change{Touched: touched, Conflict: conflict, Outside: outside}
+}
+
+// Applied is head with tree's touched paths applied.
+func Applied(head Map[string, string], tree Map[string, string], touched []string) Map[string, string] {
+	let mut out = head
+	for _, p in touched {
+		match tree.Get(p) {
+		case option.Some[string] as t:
+			out = out.Put(p, t.Value)
+		case option.None:
+			out = out.Delete(p)
+		}
+	}
+	out
+}
+
+// Refusal is c's refusal, if it has one.
+func Refusal(c Change) option.Option[memory.LandRefusal] {
+	if c.Conflict != "" {
+		return option.Some[memory.LandRefusal]{Value: memory.LandConflict{Reason: "\(c.Conflict) changed on the base since the unit started"}}
+	}
+	if c.Outside != "" {
+		return option.Some[memory.LandRefusal]{Value: memory.LandWroteOutside{Path: c.Outside}}
+	}
+	option.None
+}
+
+// ReadTree is the files under dir, each path (from dir, with a leading slash dropped) to its text; .atlas and .git are left out.
+func ReadTree(dir string) Map[string, string] fails LandFailed needs fs.Files {
+	let files = unitrun.TreeFiles(dir, "") catch {
+	case unitrun.WorkspaceFailed as f:
+		return LandFailed{Reason: f.Reason}
+	}
+	let mut out = Map[string, string]{}
+	for _, p in files {
+		let text = fs.Files.ReadFile(dir + p) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return LandFailed{Reason: "cannot read \(dir + p)"}
+		}
+		out = out.Put(p.Slice(1, p.Len()), text)
+	}
+	out
+}
+
+// WriteTree makes dir hold exactly tree's files (a file tree no longer holds is removed).
+func WriteTree(dir string, tree Map[string, string]) fails LandFailed needs fs.Files | fs.Writes {
+	fs.Writes.MkdirAll(dir) catch {
+	case fs.Denied, fs.Failed:
+		return LandFailed{Reason: "cannot make \(dir)"}
+	}
+	let old = try ReadTree(dir)
+	for p, _ in old {
+		if !has(tree, p) {
+			fs.Writes.Remove(dir + "/" + p) catch {
+			case fs.NotFound:
+			case fs.Denied, fs.Failed:
+				return LandFailed{Reason: "cannot remove \(dir)/\(p)"}
+			}
+		}
+	}
+	for p, text in tree {
+		let path = dir + "/" + p
+		fs.Writes.MkdirAll(path.Slice(0, strings.LastIndex(path, "/"))) catch {
+		case fs.Denied, fs.Failed:
+			return LandFailed{Reason: "cannot make the folder of \(path)"}
+		}
+		fs.Writes.WriteFile(path, text) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return LandFailed{Reason: "cannot write \(path)"}
+		}
+	}
+}
+
+// MemoryLander keeps the base's history in memory and its checkout at origin in a memory file system, where units' workspaces copy it and batches are written beside it.
+type MemoryLander {
+	mem     fstest.Memory,
+	origin  string,
+	commits sync.Ref[Map[string, Map[string, string]]],
+	head    sync.Ref[string],
+	count   sync.Ref[int],
+} implements Lander
+
+// NewMemoryLander is a lander of a base holding one file, in a memory file system of its own.
+func NewMemoryLander() MemoryLander {
+	let mem = fstest.NewMemory()
+	MemoryLanderOn(mem, "/base", Map[string, string]{"README.md": "base\n"})
+}
+
+// MemoryLanderOn is a lander of a base at origin in mem, first holding tree.
+func MemoryLanderOn(mem fstest.Memory, origin string, tree Map[string, string]) MemoryLander {
+	let first = "m-" + digest(tree)
+	with context { fs.Files: mem, fs.Writes: mem } {
+		WriteTree(origin, tree) catch {
+		case LandFailed:
+		}
+	}
+	MemoryLander{mem: mem, origin: origin, commits: sync.NewRef(Map[string, Map[string, string]]{first: tree}), head: sync.NewRef(first), count: sync.NewRef(0)}
+}
+
+func digest(tree Map[string, string]) string {
+	let mut acc = ""
+	for _, p in slices.Sorted(maps.Keys(tree)) {
+		acc = acc + p + "\n" + maps.GetOr(tree, p, "") + "\n"
+	}
+	unitrun.Digest(acc)
+}
+
+func Origin(l MemoryLander) string { l.origin }
+
+func Head(l MemoryLander) string fails LandFailed { l.head.Get() }
+
+func Tree(l MemoryLander, head string) Map[string, string] fails LandFailed {
+	match l.commits.Get().Get(head) {
+	case option.Some[Map[string, string]] as t:
+		t.Value
+	case option.None:
+		LandFailed{Reason: "no commit \(head)"}
+	}
+}
+
+func Merge(l MemoryLander, unit string, from string, tree Map[string, string], writes []string) Batch fails LandFailed | Refused {
+	let base = l.head.Get()
+	let c = ChangeOf(try l.Tree(from), try l.Tree(base), tree, writes)
+	match Refusal(c) {
+	case option.Some[memory.LandRefusal] as r:
+		return Refused{Why: r.Value}
+	case option.None:
+	}
+	let merged = Applied(try l.Tree(base), tree, c.Touched)
+	let head = "m-" + unitrun.Digest(base+"\n"+digest(merged))
+	l.commits.Update(func(m Map[string, Map[string, string]]) Map[string, Map[string, string]] { m.Put(head, merged) })
+	let dir = l.origin + ".batch/" + unit
+	with context { fs.Files: l.mem, fs.Writes: l.mem } {
+		try WriteTree(dir, merged)
+	}
+	Batch{Unit: unit, Base: base, Head: head, Dir: dir, Touched: c.Touched}
+}
+
+func Forward(l MemoryLander, b Batch) fails LandFailed | NotForward {
+	let now = l.head.Get()
+	if now != b.Base {
+		return NotForward{Head: now}
+	}
+	l.head.Set(b.Head)
+	l.count.Update(func(n int) int { n + 1 })
+	with context { fs.Files: l.mem, fs.Writes: l.mem } {
+		try WriteTree(l.origin, try l.Tree(b.Head))
+	}
+}
+
+func Discard(l MemoryLander, b Batch) fails LandFailed {
+	with context { fs.Files: l.mem, fs.Writes: l.mem } {
+		fs.RemoveAll(b.Dir) catch {
+		case fs.Denied, fs.Failed:
+			return LandFailed{Reason: "cannot remove \(b.Dir)"}
+		}
+	}
+}
+
+// Forwards is how many times l moved its base.
+func Forwards(l MemoryLander) int { l.count.Get() }
