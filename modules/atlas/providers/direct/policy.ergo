@@ -181,9 +181,9 @@ func OfficialPath(d adapter.DriverKind, gate OfficialSupportGate) string fails D
 	case adapter.CodexDirect:
 		"/backend-api/codex/responses"
 	case adapter.OpenCodeConsoleDirect:
-		"/zen/v1/chat/completions"
+		"/inference/openai/v1/chat/completions"
 	case adapter.OpenCodeGoDirect:
-		"/zen/go/v1/chat/completions"
+		"/inference/go/openai/v1/chat/completions"
 	case adapter.AnthropicDirect:
 		"/v1/messages"
 	case adapter.AntigravityDirect:
@@ -200,9 +200,9 @@ func OfficialPathPrefix(d adapter.DriverKind, gate OfficialSupportGate) string f
 	case adapter.CodexDirect:
 		"/backend-api/codex/"
 	case adapter.OpenCodeConsoleDirect:
-		"/zen/v1/"
+		"/inference/openai/v1/"
 	case adapter.OpenCodeGoDirect:
-		"/zen/go/v1/"
+		"/inference/go/openai/v1/"
 	case adapter.AnthropicDirect:
 		"/v1/"
 	case adapter.AntigravityDirect:
