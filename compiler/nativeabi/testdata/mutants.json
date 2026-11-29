@@ -6,8 +6,8 @@
       "origin": "wf10 NB-5A (not-run-crunch)",
       "file": "compiler/nativeabi/scope.ergo",
       "decl": "ScopeEndedOff",
-      "from": "let ScopeEndedOff = uint32(60)\n",
-      "to": "let ScopeEndedOff = uint32(56)\n",
+      "from": "uint32(60)",
+      "to": "uint32(56)",
       "rule": "ScopeEndedOff is the C11 offset of ErgoScope.ended after the 32-byte exits cause and the n count; a lowering that reads another byte forks onto ended scopes.",
       "killers": ["compiler/nativeabi:law:ScopeLayoutHolds"]
     },
@@ -16,8 +16,8 @@
       "origin": "wf10 NB-5A (not-run-crunch)",
       "file": "compiler/nativeabi/scope.ergo",
       "decl": "ScopeRaised",
-      "from": "let ScopeRaised = uint32(2)\n",
-      "to": "let ScopeRaised = uint32(1)\n",
+      "from": "uint32(2)",
+      "to": "uint32(1)",
       "rule": "A raised cause and a lone typed failure are different status words: a catch matches only ScopeFailed.",
       "killers": ["compiler/nativeabi:law:ScopeStatusesAreDistinct"]
     },
@@ -261,8 +261,8 @@
       "origin": "wf10 NB-5A (not-run-crunch)",
       "file": "compiler/nativeabi/sched.ergo",
       "decl": "SchedTLSWorkerOff",
-      "from": "let SchedTLSWorkerOff = uint32(24)\n",
-      "to": "let SchedTLSWorkerOff = uint32(32)\n",
+      "from": "uint32(24)",
+      "to": "uint32(32)",
       "rule": "The ABI constants of ErgoSchedTLS are its C11 layout: worker at 24, the block 32 bytes.",
       "killers": ["compiler/nativeabi:law:SchedLayoutHolds"]
     }
