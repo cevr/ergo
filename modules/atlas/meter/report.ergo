@@ -575,6 +575,10 @@ func GetOwnerHold(c countingStore) option.Option[memory.OwnerHold] fails memory.
 
 func GetUnitSteps(c countingStore, run string) []memory.UnitStep fails memory.StoreFailed { try c.inner.GetUnitSteps(run) }
 
+func GetPlanSteps(c countingStore, plan string) []memory.PlanStep fails memory.StoreFailed { try c.inner.GetPlanSteps(plan) }
+
+func GetLandLease(c countingStore) option.Option[memory.LandLease] fails memory.StoreFailed { try c.inner.GetLandLease() }
+
 func GetMeterLines(c countingStore, filter memory.MeterFilter) []memory.MeterEntry fails memory.StoreFailed {
 	let ls = try c.inner.GetMeterLines(filter)
 	c.lines.Update(func(n int) int { n + ls.Len() })

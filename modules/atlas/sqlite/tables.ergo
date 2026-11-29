@@ -29,7 +29,7 @@ law RetiredRolesStayReadable(plain string) {
 
 // CurrentSchemaVersion returns the supported Atlas SQLite schema version.
 func CurrentSchemaVersion() int {
-	5
+	6
 }
 
 func commandDigest(payloadJSON string) string {
@@ -435,6 +435,8 @@ func schemaStatements() []string {
 		runLivesDDL(),
 		ownerHoldDDL(),
 		unitStepsDDL(),
+		planStepsDDL(),
+		landLeaseDDL(),
 		"CREATE TABLE leases (lease_id TEXT PRIMARY KEY, seq_order INTEGER NOT NULL, owner_server TEXT NOT NULL, owner_location TEXT NOT NULL, owner_epoch INTEGER NOT NULL, fencing_token INTEGER NOT NULL, cutover_phase TEXT NOT NULL, active_owner TEXT NOT NULL, commit_persisted INTEGER NOT NULL, lease_json TEXT NOT NULL)",
 	}
 }
@@ -481,6 +483,52 @@ func unitStepsDDL() string {
 	"CREATE TABLE IF NOT EXISTS unit_steps (run TEXT NOT NULL, idx INTEGER NOT NULL, step_json TEXT NOT NULL, PRIMARY KEY (run, idx))"
 }
 
+// planStepsDDL is each plan run's steps, by plan and index.
+func planStepsDDL() string {
+	"CREATE TABLE IF NOT EXISTS plan_steps (plan TEXT NOT NULL, idx INTEGER NOT NULL, step_json TEXT NOT NULL, PRIMARY KEY (plan, idx))"
+}
+
+// landLeaseDDL is the land lease, one row: its lease (empty when released) and the last fencing token.
+func landLeaseDDL() string {
+	"CREATE TABLE IF NOT EXISTS land_lease (id INTEGER PRIMARY KEY CHECK (id = 1), lease_json TEXT NOT NULL, token INTEGER NOT NULL)"
+}
+
+func decodeLandLease(text string) memory.LandLease fails memory.StoreFailed {
+	json.Decode(json.Codec[memory.LandLease]{MaxBytes: 0, MaxDepth: 0}, text) catch {
+	case json.Malformed as e:
+		return memory.StoreFailed{Reason: "decode land_lease: \(e.Reason)"}
+	case WireMissingField as e:
+		return memory.StoreFailed{Reason: "decode land_lease: missing \(e.Field)"}
+	case WireWrongKind as e:
+		return memory.StoreFailed{Reason: "decode land_lease: want \(e.Want)"}
+	}
+}
+
+func decodePlanStep(text string) memory.PlanStep fails memory.StoreFailed {
+	json.Decode(json.Codec[memory.PlanStep]{MaxBytes: 0, MaxDepth: 0}, text) catch {
+	case json.Malformed as e:
+		return memory.StoreFailed{Reason: "decode plan_steps: \(e.Reason)"}
+	case WireMissingField as e:
+		return memory.StoreFailed{Reason: "decode plan_steps: missing \(e.Field)"}
+	case WireUnknownTag as e:
+		return memory.StoreFailed{Reason: "decode plan_steps: tag \(e.Tag)"}
+	case WireWrongKind as e:
+		return memory.StoreFailed{Reason: "decode plan_steps: want \(e.Want)"}
+	}
+}
+
+// rekeyRefusalsTx gives every refusal-ledger row the key of its entry's key record (schema 6; schema 5 joined the parts with newlines).
+func rekeyRefusalsTx() fails memory.StoreFailed needs sql.Tx {
+	let rows = try queryTx("SELECT entry_key, entry_json FROM refusal_ledger", []sql.Value{})
+	for _, row in rows {
+		let old = try textAt(row, 0)
+		let key = memory.RefusalEntryKey(try decodeRefusalEntry(try textAt(row, 1)))
+		if key != old {
+			let _ = try execTx("UPDATE refusal_ledger SET entry_key = ? WHERE entry_key = ?", []sql.Value{sql.Text{S: key}, sql.Text{S: old}})
+		}
+	}
+}
+
 func decodeOwnerHold(text string) memory.OwnerHold fails memory.StoreFailed {
 	json.Decode(json.Codec[memory.OwnerHold]{MaxBytes: 0, MaxDepth: 0}, text) catch {
 	case json.Malformed as e:
@@ -519,6 +567,11 @@ func migrateSchema(from int) fails memory.StoreFailed needs sql.Tx {
 	if from < 5 {
 		let _ = try execTx(ownerHoldDDL(), []sql.Value{})
 		let _ = try execTx(unitStepsDDL(), []sql.Value{})
+	}
+	if from < 6 {
+		try rekeyRefusalsTx()
+		let _ = try execTx(planStepsDDL(), []sql.Value{})
+		let _ = try execTx(landLeaseDDL(), []sql.Value{})
 	}
 	let _ = try execTx("UPDATE schema_meta SET schema_version = ? WHERE id = 1", []sql.Value{sql.Int{N: int64(CurrentSchemaVersion())}})
 	let _ = try execTx("PRAGMA user_version = "+strconv.Itoa(CurrentSchemaVersion()), []sql.Value{})

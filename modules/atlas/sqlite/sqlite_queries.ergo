@@ -265,7 +265,49 @@ func loadStateTx() memory.State fails memory.StoreFailed needs sql.Tx {
 	let s2 = try loadThreadsAndTreesTx(s1)
 	let s3 = try loadRegistryAndWakesTx(s2)
 	let s4 = try loadQuestionsAndPoolTx(s3)
-	try loadUnitStateTx(try loadRunLivesTx(try loadMeterStateTx(try loadKernelAndLeasesTx(s4))))
+	try loadPlanStateTx(try loadUnitStateTx(try loadRunLivesTx(try loadMeterStateTx(try loadKernelAndLeasesTx(s4)))))
+}
+
+func queryLandLeaseTx() (option.Option[memory.LandLease], int) fails memory.StoreFailed needs sql.Tx {
+	let rows = try queryTx("SELECT lease_json, token FROM land_lease WHERE id = 1", []sql.Value{})
+	if rows.Len() == 0 {
+		return (option.None, 0)
+	}
+	let token = int(try intAt(rows[0], 1))
+	let text = try textAt(rows[0], 0)
+	if text == "" {
+		return (option.None, token)
+	}
+	(option.Some[memory.LandLease]{Value: try decodeLandLease(text)}, token)
+}
+
+func queryPlanStepsTx(plan string) []memory.PlanStep fails memory.StoreFailed needs sql.Tx {
+	let rows = try queryTx("SELECT step_json FROM plan_steps WHERE plan = ? ORDER BY idx ASC", []sql.Value{sql.Text{S: plan}})
+	let mut out = []memory.PlanStep{}
+	for _, row in rows {
+		out = out.Append(try decodePlanStep(try textAt(row, 0)))
+	}
+	out
+}
+
+func loadPlanStateTx(s memory.State) memory.State fails memory.StoreFailed needs sql.Tx {
+	let rows = try queryTx("SELECT DISTINCT plan FROM plan_steps ORDER BY plan ASC", []sql.Value{})
+	let mut plans = s.Plans
+	for _, row in rows {
+		let plan = try textAt(row, 0)
+		plans = plans.Put(plan, try queryPlanStepsTx(plan))
+	}
+	let (lease, token) = try queryLandLeaseTx()
+	memory.State{..s, Plans: plans, LandLease: lease, LandToken: token}
+}
+
+func loadPlanScopeTx(s memory.State, plan string) memory.State fails memory.StoreFailed needs sql.Tx {
+	let (lease, token) = try queryLandLeaseTx()
+	let s1 = memory.State{..s, OwnerHold: try queryOwnerHoldTx(), LandLease: lease, LandToken: token}
+	if plan == "" {
+		return s1
+	}
+	memory.State{..s1, Plans: s1.Plans.Put(plan, try queryPlanStepsTx(plan))}
 }
 
 func queryOwnerHoldTx() option.Option[memory.OwnerHold] fails memory.StoreFailed needs sql.Tx {
