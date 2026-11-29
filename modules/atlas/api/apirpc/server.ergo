@@ -364,6 +364,13 @@ func handle[R](tag string, payload string, answer func(r Request) apiapi.Outcome
 		case apiapi.NoticeAckReply as reply:
 			let v = reply.Value
 			rpc.Encode(v)
+		case apiapi.ContextMeterReply as reply:
+			let v = reply.Value
+			exactApiContextMeterOutput(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
 		case apiapi.PoolViewReply as reply:
 			let v = reply.Value
 			exactApiPoolViewOutput(v) catch {
@@ -812,6 +819,11 @@ func Fits(r Request, o apiapi.Outcome) bool {
 		case apiapi.UnitNextReply:
 		case apiapi.NoticeTakeReply:
 		case apiapi.NoticeAckReply:
+		case apiapi.ContextMeterReply as reply:
+			exactApiContextMeterOutput(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
 		case apiapi.PoolViewReply as reply:
 			exactApiPoolViewOutput(reply.Value) catch {
 			case rpc.Unrepresentable:

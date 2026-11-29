@@ -515,6 +515,68 @@ type NoticeAckOutput {
 	By       string,
 }
 
+// ContextMeterInput names what a context report covers: `run`, `unit:<id>` or `session:<id>`.
+type ContextMeterInput {
+	Scope string,
+}
+
+// ContextTally is one count over a report's turns: the sum reported, how many turns reported it, and how many did not.
+type ContextTally {
+	Sum        int,
+	Turns      int,
+	Unreported int,
+}
+
+// RateMeasured is a measured rate or ratio.
+type RateMeasured { Value int }
+
+// RateUnmeasured is a rate there is none of, and why.
+type RateUnmeasured { Why string }
+
+// ContextRate is a measured value or why there is none.
+type ContextRate = RateMeasured | RateUnmeasured
+
+// ToolKindBytes is the tool results of one kind: how many, and their bytes.
+type ToolKindBytes {
+	Kind    string,
+	Results int,
+	Bytes   int,
+}
+
+// ToolResultBytes is one tool result: its session, the turn it answers, its call, kind and bytes.
+type ToolResultBytes {
+	Session string,
+	Turn    int,
+	CallID  string,
+	Kind    string,
+	Bytes   int,
+}
+
+// ContextUsage is one session's context usage (Session empty for the sum): turns and their span, input cached and uncached, output, cache breaks (past the provider's window, and turns it is unknown at), breaks and uncached input per hour, cached input per 100 uncached, and tool-result bytes by kind with the five largest.
+type ContextUsage {
+	Session          string,
+	Turns            int,
+	SpanMs           int64,
+	Cached           ContextTally,
+	Uncached         ContextTally,
+	Output           ContextTally,
+	CacheBreaks      int,
+	BreaksPastWindow int,
+	CacheUnknown     int,
+	BreaksPerHour    ContextRate,
+	UncachedPerHour  ContextRate,
+	ReusePer100      ContextRate,
+	ToolBytes        []ToolKindBytes,
+	TopResults       []ToolResultBytes,
+}
+
+// ContextMeterOutput is a scope's context usage, per session and summed.
+type ContextMeterOutput {
+	Scope    string,
+	Sessions []ContextUsage,
+	Total    ContextUsage,
+}
+
 // PoolViewInput queries quota pool accounts, reset claims, and holds at NowMs.
 type PoolViewInput {
 	NowMs int64,
