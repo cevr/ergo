@@ -147,11 +147,29 @@ void ergo_steps_trap(void);
 /* The stack check's target: the fiber ends with StackOverflow. */
 _Noreturn void ergo_stack_trap(void);
 
-/* One counted reduction from C, as the lowered pair does it. */
+/* One counted reduction from C, as the lowered pair does it. On x86_64 it
+   is the pair itself (initial-exec, so it also links into a shared
+   library), so no address of the thread-local block outlives a yield that
+   moves the fiber to another thread; the call skips the red zone. */
 static inline void ergo_step(void) {
+#if defined(__x86_64__)
+    uint64_t off;
+    __asm__ volatile(
+        "movq ergo_sched_tls@gottpoff(%%rip), %0\n\t"
+        "subq $1, %%fs:(%0)\n\t"
+        "jns 1f\n\t"
+        "leaq -128(%%rsp), %%rsp\n\t"
+        "call ergo_steps_trap\n\t"
+        "leaq 128(%%rsp), %%rsp\n"
+        "1:"
+        : "=&r"(off)
+        :
+        : "memory", "cc");
+#else
     if (--ergo_sched_tls.steps_remaining < 0) {
         ergo_steps_slow();
     }
+#endif
 }
 
 #ifdef __cplusplus
