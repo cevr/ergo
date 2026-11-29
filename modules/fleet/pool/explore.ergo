@@ -53,6 +53,8 @@ type pwalk {
 	Thrash        bool,
 	BadAck        bool,
 	BadEpoch      bool,
+	Sealing       bool,
+	Flapped       bool,
 }
 
 // sig is a model step a code step made: the signal, its arguments as
@@ -98,6 +100,8 @@ func newWalk(store objstore.Store, rs runners.Runners, clock time.Manual) pwalk 
 		Thrash:        false,
 		BadAck:        false,
 		BadEpoch:      false,
+		Sealing:       false,
+		Flapped:       false,
 	}
 }
 
@@ -218,7 +222,7 @@ func look(w pwalk) (pwalk, []sig) fails objstore.Unavailable needs owner.Ownersh
 			}
 		}
 		let w2 = setSlot(pwalk{..w1, P: p2, Nodes: w1.Nodes.Append(wnode{Name: m.Node, Up: true, H: h, L: l, Last: last})}, slot, string(m.Node))
-		(pwalk{..w2, OverMax: w2.OverMax || w2.P.Members.Len() > walkPolicy.Max}, []sig{sig{Name: "PStart", Args: "{}", Starting: slot}, sig{Name: "PAnswer", Args: "{\"r\":\(tag("R", slot))}", Starting: -1}})
+		(pwalk{..w2, OverMax: w2.OverMax || w2.P.Members.Len() > walkPolicy.Max, Flapped: w2.Flapped || w2.Sealing}, []sig{sig{Name: "PStart", Args: "{}", Starting: slot}, sig{Name: "PAnswer", Args: "{\"r\":\(tag("R", slot))}", Starting: -1}})
 	case SealOne as s:
 		let i = nodeIndex(w1, string(s.Node))
 		let n = w1.Nodes[i]
@@ -227,7 +231,7 @@ func look(w pwalk) (pwalk, []sig) fails objstore.Unavailable needs owner.Ownersh
 			return (w1, []sig{})
 		}
 		let w2 = setWNode(pwalk{..w1, P: MarkSealed(w1.P, s.Node)}, i, wnode{..n, H: h})
-		(pwalk{..w2, UnderMin: w2.UnderMin || activeMembers(w2) < walkPolicy.Min}, one("PSeal", "{\"r\":\(tag("R", slotIndex(w2, string(s.Node))))}"))
+		(pwalk{..w2, UnderMin: w2.UnderMin || activeMembers(w2) < walkPolicy.Min, Sealing: true}, one("PSeal", "{\"r\":\(tag("R", slotIndex(w2, string(s.Node))))}"))
 	case StopOne as s:
 		let i = nodeIndex(w1, string(s.Node))
 		let n = w1.Nodes[i]
@@ -290,7 +294,7 @@ func request(w pwalk, c int, r rand.PCG) (pwalk, []sig) fails objstore.Unavailab
 	}
 	let bad = sealedAt >= 0 && epoch != sealedAt+1
 	let claimed = one("PClaim", "{\"c\":\(cellTag(c)),\"r\":\(tag("R", slotIndex(w, string(n.Name))))}")
-	let w1 = setWNode(pwalk{..w, BadEpoch: w.BadEpoch || bad}, i, wnode{..n, H: h})
+	let w1 = setWNode(pwalk{..w, BadEpoch: w.BadEpoch || bad, Sealing: false}, i, wnode{..n, H: h})
 	let h2 = owner.Accept(h, cell, walkWrite(w1.Issued+1)) catch {
 	case owner.NotServing:
 		return (w1, claimed)
@@ -323,7 +327,7 @@ func ack(w pwalk, c int) (pwalk, []sig) fails objstore.Unavailable needs owner.O
 				}
 				let l = Served(n.L, h.Cells.Len(), nowMs())
 				let last = try Report(w.Store, n.Name, l, n.Last)
-				return (setWNode(pwalk{..w, BadAck: w.BadAck || !mine}, i, wnode{..n, H: h, L: l, Last: last}), one("PAck", "{\"c\":\(cellTag(c))}"))
+				return (setWNode(pwalk{..w, BadAck: w.BadAck || !mine, Sealing: false}, i, wnode{..n, H: h, L: l, Last: last}), one("PAck", "{\"c\":\(cellTag(c))}"))
 			}
 		}
 	}
@@ -383,7 +387,7 @@ func crash(w pwalk, r rand.PCG) (pwalk, []sig) {
 	case option.None:
 	}
 	let slot = slotIndex(w, string(n.Name))
-	(setSlot(setWNode(pwalk{..w, Crashes: w.Crashes + 1}, i, wnode{..n, Up: false}), slot, ""), one("PCrash", "{\"r\":\(tag("R", slot))}"))
+	(setSlot(setWNode(pwalk{..w, Crashes: w.Crashes + 1, Sealing: false}, i, wnode{..n, Up: false}), slot, ""), one("PCrash", "{\"r\":\(tag("R", slot))}"))
 }
 
 func drawKind(r rand.PCG) int {
@@ -453,7 +457,7 @@ func walkOn(seed int, visit func(w pwalk, sigs []sig) bool fails objstore.Unavai
 	}
 }
 
-func ghostsClear(w pwalk) bool { !w.OverMax && !w.UnderMin && !w.StoppedOwning && !w.Thrash && !w.BadAck && !w.BadEpoch }
+func ghostsClear(w pwalk) bool { !w.OverMax && !w.UnderMin && !w.StoppedOwning && !w.Thrash && !w.BadAck && !w.BadEpoch && !w.Flapped }
 
 // The laws are models/fleet's PoolDesign's, run on Look, Decide, Start,
 // MarkSealed, Stop, owner.SealAll and the load records over the memory
@@ -475,3 +479,7 @@ law StoppedOwnsNothing(seed int) { try walkOn(seed, func(w pwalk, _ []sig) bool 
 // SealedNeverWritten: every acknowledgement is by its cell's record
 // owner, and a sealed cell is claimed at the epoch after its seal.
 law SealedNeverWritten(seed int) { try walkOn(seed, func(w pwalk, _ []sig) bool { !w.BadAck && !w.BadEpoch }) }
+
+// NoFlap: no start follows a seal while no write was acknowledged, no
+// cell claimed and no runner crashed since.
+law NoFlap(seed int) { try walkOn(seed, func(w pwalk, _ []sig) bool { !w.Flapped }) }

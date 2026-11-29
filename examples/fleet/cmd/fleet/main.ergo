@@ -70,12 +70,22 @@ let renewEvery = 500ms
 // poolPolicy is the policy of the case pool (pool.ergo), declared here,
 // where the binary chooses its providers: one to three runners, two busy
 // cells a runner, and a runner idle once it answered no request for 8 s
-// (its load record is written at its renewal, every 500 ms, so the bound
-// leaves the case's rounds, under a loaded host, a margin of seconds).
-// The pool looks every poolTick.
+// (its load record is written every loadEvery, so the bound leaves the
+// case's rounds, under a loaded host, a margin of seconds). The pool
+// looks every poolTick.
 let poolPolicy = pool.Policy{Min: 1, Max: 3, PerRunner: 2, IdleAfter: 8s}
 
 let poolTick = 250ms
+
+let loadEvery = 1s
+
+// poolNodeConfig is the lease of a pool's runner. Its nodes all write
+// through one store lock (the file store's kernel lock, each write two
+// syncs), and the case lives 15 s and more: at load 38 on 16 cores, 6 of
+// 30 runs at fleetConfig's 1.5 s lapsed a runner's lease behind that lock
+// (FLEET-POOL r3), so a runner keeps the case route's first lease, 6 s,
+// renewed every 2 s.
+let poolNodeConfig = owner.Config{TTL: 6s, Skew: 1s}
 
 func fail(message string) os.Exit { os.Exit{Code: 1, Message: "fleet: " + message} }
 

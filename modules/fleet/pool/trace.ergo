@@ -26,6 +26,8 @@ type pview {
 	StoppedOwning bool,
 	Thrash        bool,
 	BadAck        bool,
+	Sealing       bool,
+	Flapped       bool,
 }
 
 func pabstract(w pwalk, wasMax bool) pview fails objstore.Unavailable needs owner.Ownership | time.Clock {
@@ -78,6 +80,8 @@ func pabstract(w pwalk, wasMax bool) pview fails objstore.Unavailable needs owne
 		StoppedOwning: w.StoppedOwning,
 		Thrash:        w.Thrash,
 		BadAck:        w.BadAck,
+		Sealing:       w.Sealing,
+		Flapped:       w.Flapped,
 	}
 }
 
@@ -104,7 +108,7 @@ func viewJSON(v pview) string {
 	for r in v.Rs {
 		rs = rs.Append("{\"st\":\(r.St),\"served\":\(flag(r.Served)),\"idle\":\(flag(r.Idle)),\"holds\":\(bools(r.Holds))}")
 	}
-	"{\"rs\":[\(strings.Join(rs, ","))],\"owner\":\(ints(v.Owner)),\"wr\":\(ints(v.Wr)),\"crashes\":\(v.Crashes),\"wasMax\":\(flag(v.WasMax)),\"overMax\":\(flag(v.OverMax)),\"underMinStop\":\(flag(v.UnderMinStop)),\"stoppedOwning\":\(flag(v.StoppedOwning)),\"thrash\":\(flag(v.Thrash)),\"badAck\":\(flag(v.BadAck))}"
+	"{\"rs\":[\(strings.Join(rs, ","))],\"owner\":\(ints(v.Owner)),\"wr\":\(ints(v.Wr)),\"crashes\":\(v.Crashes),\"wasMax\":\(flag(v.WasMax)),\"overMax\":\(flag(v.OverMax)),\"underMinStop\":\(flag(v.UnderMinStop)),\"stoppedOwning\":\(flag(v.StoppedOwning)),\"thrash\":\(flag(v.Thrash)),\"badAck\":\(flag(v.BadAck)),\"sealing\":\(flag(v.Sealing)),\"flapped\":\(flag(v.Flapped))}"
 }
 
 func setSlotView(rs []slotView, i int, v slotView) []slotView {

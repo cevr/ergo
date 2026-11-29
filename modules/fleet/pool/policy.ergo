@@ -56,7 +56,8 @@ func Want(p Policy, rs []Seen, now int64) int {
 // the runners, none sealed now, are fewer than Want and than Max (Want
 // is at most Max, but a policy may name a Min past its Max); else
 // seal the newest runner, when it is answered and idle, while the
-// active ones are more than Min; else hold.
+// active ones are more than Min and than Want (so its stop leaves no gap
+// a start fills); else hold.
 func Decide(p Policy, rs []Seen, now int64) Decision {
 	for r in rs {
 		if r.Sealed {
@@ -67,7 +68,7 @@ func Decide(p Policy, rs []Seen, now int64) Decision {
 	if active < Want(p, rs, now) && rs.Len() < p.Max {
 		return StartOne
 	}
-	if active > p.Min && rs.Len() > 0 {
+	if active > p.Min && active > Want(p, rs, now) && rs.Len() > 0 {
 		// Last in, first out: only the newest runner is sealed, so the
 		// oldest ones, which hold the most cells, stay.
 		let r = rs[rs.Len()-1]

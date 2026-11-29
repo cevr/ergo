@@ -253,8 +253,8 @@
     {
       "name": "fleet-pool-seal-under-min", "origin": "wf10 FLEET-POOL",
       "file": "modules/fleet/pool/policy.ergo", "decl": "Decide",
-      "from": "\tif active > p.Min && rs.Len() > 0 {",
-      "to": "\tif active >= p.Min && rs.Len() > 0 {",
+      "from": "\tif active > p.Min && active > Want(p, rs, now) && rs.Len() > 0 {",
+      "to": "\tif active >= p.Min && active > Want(p, rs, now) && rs.Len() > 0 {",
       "rule": "A seal leaves Min active runners: sealing the last one takes the pool under Min by its own decision (laws DecideKeepsMin, PoolKeepsMin; examples/fleet case pool stops n1). Judging is owed (backend crunch).",
       "anchor": {"tests": ["modules/fleet/pool:law:DecideKeepsMin"]}, "killers": ["modules/fleet/pool:law:DecideKeepsMin", "modules/fleet/pool:law:PoolKeepsMin", "examples/fleet:case:pool"],
       "gap": "not-run-crunch"
@@ -293,6 +293,24 @@
       "to": "Inc: SealedInc, Epoch: held.Epoch + 1}",
       "rule": "A sealed cell is claimed at the epoch after its seal: a seal that writes a later epoch makes the next owner skip one (law modules/fleet/pool SealedNeverWritten, its epoch check; examples/fleet case pool: n1 claims c4 at epoch 2). Judging is owed (backend crunch).",
       "anchor": {"tests": ["modules/fleet/pool:law:SealedNeverWritten"]}, "killers": ["modules/fleet/pool:law:SealedNeverWritten", "examples/fleet:case:pool"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-pool-load-before-renewal", "origin": "wf10 FLEET-POOL r3",
+      "file": "modules/fleet/pool/keep.ergo", "decl": "Keep",
+      "from": "\tlet reporter = task.Go() {\n\t\ttry Reporter(load, h.Name, h.Inc, first, every, served)\n\t\ttrue\n\t}",
+      "to": "\ttry Reporter(load, h.Name, h.Inc, first, every, served)\n\tlet reporter = task.Go() { true }",
+      "rule": "The load record on the renewal's path: a load write in front of the renewal (round 2 wrote it after each renewal, in one loop) delays the renewal past the lease, and the runner fences itself (law LoadNeverDelaysTheLease; the round-2 loop was refuted at seed 1). Judging is owed (backend crunch).",
+      "anchor": {"tests": ["modules/fleet/pool:law:LoadNeverDelaysTheLease"]}, "killers": ["modules/fleet/pool:law:LoadNeverDelaysTheLease"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-pool-seal-under-want", "origin": "wf10 FLEET-POOL r3",
+      "file": "modules/fleet/pool/policy.ergo", "decl": "Decide",
+      "from": "\tif active > p.Min && active > Want(p, rs, now) && rs.Len() > 0 {",
+      "to": "\tif active > p.Min && rs.Len() > 0 {",
+      "rule": "PoolDesign's NoFlap in code: sealing an idle runner while the busy cells still want it starts another after its stop (law NoFlap; examples/fleet case pool started n4 after n3 in 2 of 30 runs at load 38). Judging is owed (backend crunch).",
+      "anchor": {"tests": ["modules/fleet/pool:law:NoFlap"]}, "killers": ["modules/fleet/pool:law:NoFlap", "examples/fleet:case:pool"],
       "gap": "not-run-crunch"
     }
   ]

@@ -17,7 +17,8 @@
 //     all its runners, sealed ones included, fewer than Max. The
 //     provider answers later (PAnswer);
 //   - PSeal of an up runner that is idle, while the active runners are
-//     more than Min: the node seals each cell it holds (owner.Seal): its record
+//     more than Min and than the desire (so the stop leaves no gap a
+//     start fills): the node seals each cell it holds (owner.Seal): its record
 //     becomes claimable at the next epoch and the node drops the cell, so
 //     it never writes it again. A node seals only with no write in flight
 //     (its lock);
@@ -43,7 +44,10 @@
 //     idle bound passed;
 //   - SealedNeverWritten (always): every acknowledgement is by the
 //     record's owner of its cell, so a sealer never acknowledges a write
-//     of a cell it sealed.
+//     of a cell it sealed;
+//   - NoFlap (always): no start follows a seal while no write was
+//     acknowledged, no cell claimed and no runner crashed since (the
+//     ghost Sealing): the pool never stops a runner only to start one.
 //
 // Faults, each a machine whose law Breaks finds the break:
 //   - StopWhileOwning: the pool stops an idle runner with no seal
@@ -56,7 +60,7 @@
 //
 // The scope: three runner slots (the third only a fault reaches), three
 // cells, Min 1, Max 2, PerRunner 1, one crash; a new runner takes the
-// lowest free slot (5,395 states, 167,245 edges in PoolDesign). Merged states: a cell's record is its live owner or
+// lowest free slot (6,138 states, 190,278 edges in PoolDesign). Merged states: a cell's record is its live owner or
 // none (absent, sealed, or a dead owner's: each is claimable; the epoch
 // and the lease are Design's).
 
@@ -86,6 +90,8 @@ type PoolWorld {
 	StoppedOwning bool,
 	Thrash        bool,
 	BadAck        bool,
+	Sealing       bool,
+	Flapped       bool,
 }
 
 type PoolAct = PStart{} | PAnswer{R PSlot} | PSeal{R PSlot} | PStop{R PSlot} | PRequest{C PCell} | PClaim{C PCell, R PSlot} | PAck{C PCell} | PQuiet{R PSlot} | PCrash{R PSlot}
@@ -121,6 +127,8 @@ func poolStart() PoolWorld {
 		StoppedOwning: false,
 		Thrash:        false,
 		BadAck:        false,
+		Sealing:       false,
+		Flapped:       false,
 	}
 }
 
@@ -266,7 +274,7 @@ func poolNext(f int, w PoolWorld, a PoolAct) Option[PoolWorld] {
 		for i in 0..Slots {
 			if w.Rs[i].St == None0 {
 				let w2 = PoolWorld{..w, Rs: setRunner(w.Rs, i, PRunner{..idleRunner(), St: Starting})}
-				return Some[PoolWorld]{Value: PoolWorld{..w2, OverMax: w2.OverMax || counted(w2) > PoolMax}}
+				return Some[PoolWorld]{Value: PoolWorld{..w2, OverMax: w2.OverMax || counted(w2) > PoolMax, Flapped: w2.Flapped || w2.Sealing}}
 			}
 		}
 		None
@@ -283,7 +291,7 @@ func poolNext(f int, w PoolWorld, a PoolAct) Option[PoolWorld] {
 		// keeps its holds.
 		let i = slotOf(x.R)
 		let r = w.Rs[i]
-		if r.St != Up || !r.Idle || active(w) <= PoolMin {
+		if r.St != Up || !r.Idle || active(w) <= PoolMin || active(w) <= desired(w) {
 			return None
 		}
 		if f != LateWriteFault && writing(w, i) {
@@ -297,7 +305,7 @@ func poolNext(f int, w PoolWorld, a PoolAct) Option[PoolWorld] {
 		}
 		let holds = if f == LateWriteFault { r.Holds } else { []bool{false, false, false} }
 		let w2 = PoolWorld{..w, Rs: setRunner(w.Rs, i, PRunner{..r, St: Sealed, Holds: holds}), Owner: owner}
-		Some[PoolWorld]{Value: PoolWorld{..w2, UnderMinStop: w2.UnderMinStop || active(w2) < PoolMin}}
+		Some[PoolWorld]{Value: PoolWorld{..w2, UnderMinStop: w2.UnderMinStop || active(w2) < PoolMin, Sealing: true}}
 	case PStop as x:
 		let i = slotOf(x.R)
 		let r = w.Rs[i]
@@ -335,7 +343,7 @@ func poolNext(f int, w PoolWorld, a PoolAct) Option[PoolWorld] {
 			}
 		}
 		rs = setRunner(rs, i, PRunner{..rs[i], Holds: setHold(rs[i].Holds, c, true)})
-		Some[PoolWorld]{Value: PoolWorld{..w, Rs: rs, Owner: setAt(w.Owner, c, i)}}
+		Some[PoolWorld]{Value: PoolWorld{..w, Rs: rs, Owner: setAt(w.Owner, c, i), Sealing: false}}
 	case PAck as x:
 		// Put, reread and acknowledgement: the reread finds the record the
 		// writer's, or the write fails unacknowledged. LateWriteFault
@@ -350,7 +358,7 @@ func poolNext(f int, w PoolWorld, a PoolAct) Option[PoolWorld] {
 		if !mine && f != LateWriteFault {
 			return Some[PoolWorld]{Value: w2}
 		}
-		Some[PoolWorld]{Value: PoolWorld{..w2, Rs: setRunner(w.Rs, i, PRunner{..w.Rs[i], Served: true, Idle: false}), BadAck: w2.BadAck || !mine}}
+		Some[PoolWorld]{Value: PoolWorld{..w2, Rs: setRunner(w.Rs, i, PRunner{..w.Rs[i], Served: true, Idle: false}), BadAck: w2.BadAck || !mine, Sealing: false}}
 	case PQuiet as x:
 		// The idle bound passes with no write served.
 		let i = slotOf(x.R)
@@ -365,7 +373,7 @@ func poolNext(f int, w PoolWorld, a PoolAct) Option[PoolWorld] {
 		if (r.St != Up && r.St != Sealed) || w.Crashes >= MaxCrashes {
 			return None
 		}
-		Some[PoolWorld]{Value: PoolWorld{..gone(w, i), Crashes: w.Crashes + 1}}
+		Some[PoolWorld]{Value: PoolWorld{..gone(w, i), Crashes: w.Crashes + 1, Sealing: false}}
 	}
 }
 
@@ -403,6 +411,7 @@ func stoppedOwnsNothing(w PoolWorld) bool { !w.StoppedOwning }
 func stoppedOwning(w PoolWorld) bool      { w.StoppedOwning }
 func noThrash(w PoolWorld) bool           { !w.Thrash }
 func sealedNeverWritten(w PoolWorld) bool { !w.BadAck }
+func noFlap(w PoolWorld) bool             { !w.Flapped }
 func lateWriteAcked(w PoolWorld) bool     { w.BadAck }
 
 // The witnesses: the pool at Max; the two cells held by two runners
@@ -427,6 +436,7 @@ type PoolDesign machine[PoolWorld, PoolAct] {
 	law StoppedOwnsNothing always stoppedOwnsNothing,
 	law NoThrash always noThrash,
 	law SealedNeverWritten always sealedNeverWritten,
+	law NoFlap always noFlap,
 	law ScalesToMax sometimes atMax,
 	law CellsSpread sometimes spread,
 	law IdlesToMin sometimes idledToMin,

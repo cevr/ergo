@@ -51,7 +51,7 @@ Every request of the case is idempotent, so the applied-ids set is what step 4 c
 
 ## The case `pool`
 
-Elastic capacity (`modules/fleet/pool`) on the local Runner (`modules/infra/local`). `fleet pool STORE LOGS` runs the pool as a task of the case's process. Its runners are processes of this binary, `fleet poolnode STORE NAME DIR POOL`: a node of the case route's six cells with no cell at its start, which writes its load record, serves `POST /seal`, and calls the pool's `POST /ready` once it serves. Their output is in LOGS. The policy is data in `main.ergo` (`poolPolicy`): Min 1, Max 3, PerRunner 2, IdleAfter 8 s; the pool looks every 250 ms.
+Elastic capacity (`modules/fleet/pool`) on the local Runner (`modules/infra/local`). `fleet pool STORE LOGS` runs the pool as a task of the case's process. Its runners are processes of this binary, `fleet poolnode STORE NAME DIR POOL`: a node of the case route's six cells with no cell at its start, which writes its load record, serves `POST /seal`, and calls the pool's `POST /ready` once it serves. It keeps a 6 s lease (`poolNodeConfig`), and its load record on a path of its own (`pool.Keep`). Their output is in LOGS. The policy is data in `main.ergo` (`poolPolicy`): Min 1, Max 3, PerRunner 2, IdleAfter 8 s; the pool looks every 250 ms.
 
 1. The pool starts its Min runner, n1.
 2. Load rises: n1 is sent requests for three new cells, claims them, and its next load record holds three busy cells, more than PerRunner, so the pool starts n2. n2 is sent requests for two more cells, so the pool starts n3, at Max. n3 is sent the sixth cell's. The cells are spread over the three.
@@ -59,6 +59,8 @@ Elastic capacity (`modules/fleet/pool`) on the local Runner (`modules/infra/loca
 4. Load stops. Each runner idles past IdleAfter. The pool seals the newest runner's cells (n3: c6), stops it, then n2 (c4 c5), and holds at Min.
 5. The case ends the pool's loop. n1 is sent every request again, each answered "already applied by its id", and a new request for every cell: it claims the handed-off cells at epoch 2.
 6. Each cell's chain is read back, and every request id is counted in the chains, as in the case route: 30 of 30 are applied exactly once. No request was refused.
+
+A runner that ends by itself (its lease ran out) fails the case at once, and however the case ends it stops its runners: it never waits for an event that cannot come.
 
 All five cases wait on events only: a line on a node's output, an HTTP response, a node's ready call, the pool's starts, seals and stops, or a process's exit. They run under the harness's memory limit, which the node processes inherit.
 

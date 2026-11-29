@@ -154,6 +154,16 @@
       "rule": "The desire never falls under Min: else the pool never starts its first runner, nor a replacement after a crash (law PoolDesign.MinRestored). Judging is owed (backend crunch).",
       "killers": ["models/fleet:law:PoolDesign.MinRestored"],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-pool-seal-under-desire", "origin": "wf10 FLEET-POOL r3",
+      "file": "models/fleet/pool.ergo",
+      "decl": "poolNext",
+      "from": "\t\tif r.St != Up || !r.Idle || active(w) <= PoolMin || active(w) <= desired(w) {",
+      "to": "\t\tif r.St != Up || !r.Idle || active(w) <= PoolMin {",
+      "rule": "A seal leaves the desire's runners: sealing an idle runner while the busy cells still want it stops it only to start another (law PoolDesign.NoFlap; the round-2 guard, refuted in 635 states). Judging is owed (backend crunch).",
+      "killers": ["models/fleet:law:PoolDesign.NoFlap"],
+      "gap": "not-run-crunch"
     }
   ]
 }
