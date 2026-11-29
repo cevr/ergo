@@ -25,6 +25,18 @@
       ]
     },
     {
+      "name": "png-row-paeth-ties-to-c",
+      "origin": "IMAGE-MODULE r2",
+      "file": "modules/image/png/decode.ergo",
+      "from": "\t\t\t\t\t\ta = if pb <= pc { b } else { c }",
+      "to": "\t\t\t\t\t\ta = if pb < pc { b } else { c }",
+      "rule": "The row-wise Paeth unfilter breaks ties a, then b, then c, as the scalar predictor does.",
+      "killers": [
+        "modules/image/png:law:Codec.DecodesEveryFormOfTheFile",
+        "modules/image/oracle:law:Reference.DecodeAgrees"
+      ]
+    },
+    {
       "name": "png-low-bits-unscaled",
       "origin": "IMAGE-MODULE",
       "file": "modules/image/png/decode.ergo",
