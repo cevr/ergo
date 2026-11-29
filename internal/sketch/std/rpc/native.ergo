@@ -1,0 +1,75 @@
+// The native bodies of rpc's Go-bound wire helpers
+// (docs/specs/native-backend/std-externs.md). Each law holds a body
+// equal to its runtime/v1 binding on the Go route.
+
+import strconv
+import strings
+
+// appendJSONQuoted is s as a JSON string appended to b, HTML escaped when
+// html: runtime/v1's JSONAppendQuoted, whose native body is json's
+// appendQuotedBody.
+extern go ergo.local/prototype/runtime/v1.JSONAppendQuoted func appendJSONQuoted(b []byte, s string, html bool) []byte
+
+// taggedBody is Tagged: "_tag" first, then the members of object; an
+// object text that is not an object is the RpcError defect.
+func taggedBody(tag string, object string) string {
+	let mut b = MakeSlice[byte](object.Len() + tag.Len() + 12).AppendString("{\"_tag\":")
+	b = appendJSONQuoted(b, tag, false)
+	let rest = strings.TrimSpace(object)
+	if rest.Len() < 2 || rest[0] != '{' {
+		return Die[string]("RpcError", "rpc.Tagged: not an object: " + object)
+	}
+	let inner = strings.TrimSpace(rest.Slice(1, rest.Len()))
+	if inner != "}" {
+		b = b.Append(',').AppendString(inner)
+	} else {
+		b = b.Append('}')
+	}
+	b.Text()
+}
+
+let maxSafe int64 = 9007199254740991
+
+func exactBody(path string, n int64) fails Unrepresentable {
+	if n > maxSafe || n < -maxSafe {
+		return Unrepresentable{Path: path, Value: strconv.FormatInt(n, 10)}
+	}
+}
+
+func exactUintBody(path string, n uint64) fails Unrepresentable {
+	if n > uint64(maxSafe) {
+		return Unrepresentable{Path: path, Value: strconv.AppendUint(MakeSlice[byte](20), n, 10).Text()}
+	}
+}
+
+func exactOutcome(f func() fails Unrepresentable) string {
+	f() catch {
+	case Unrepresentable as u:
+		return "Unrepresentable " + u.Path + " " + u.Value
+	}
+	"ok"
+}
+
+// objects are object texts at each Tagged branch: empty, with members,
+// with space around and inside, and the shortest.
+let objects = []string{"{}", " { } ", "{\"a\":1}", "\t{\"a\":1,\"b\":[2]}\n", "{ \"x\" : null }"}
+
+func wireBody(tag string, k int, n int64, u uint64) string {
+	let o = objects[((k % objects.Len()) + objects.Len()) % objects.Len()]
+	let big = if k % 2 == 0 { n } else { maxSafe + int64(k % 3) - int64(1) }
+	taggedBody(tag, o) + " " + exactOutcome(func() fails Unrepresentable { try exactBody("p", big) }) + " " + exactOutcome(func() fails Unrepresentable { try exactUintBody("q", u >> uint64(k & 15)) })
+}
+
+func wireGo(tag string, k int, n int64, u uint64) string {
+	let o = objects[((k % objects.Len()) + objects.Len()) % objects.Len()]
+	let big = if k % 2 == 0 { n } else { maxSafe + int64(k % 3) - int64(1) }
+	Tagged(tag, o) + " " + exactOutcome(func() fails Unrepresentable { try Exact("p", big) }) + " " + exactOutcome(func() fails Unrepresentable { try ExactUint("q", u >> uint64(k & 15)) })
+}
+
+// WireAgreesWithGo: taggedBody, exactBody and exactUintBody equal
+// runtime/v1's on drawn tags (escapes and invalid UTF-8 included), each
+// object shape and the integers at +-(2^53-1).
+law WireAgreesWithGo(tag string, k int, n int64, u uint64) {
+	assert wireBody(tag, k, n, u) == wireGo(tag, k, n, u)
+	true
+}
