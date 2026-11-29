@@ -1,7 +1,10 @@
 import compiler/check/expr
 import compiler/check/store
+import compiler/ir
+import compiler/syntax
 import dense
 import option
+import strconv
 
 // The original scalar S4c10 leaf has no calls and a nonboxed result.
 // A proved scalar body calling only builtins is the same Go leaf.
@@ -73,4 +76,176 @@ func tabParamSize(st fnb, t dense.ID[store.TKey]) int {
 		}
 	}
 	0
+}
+
+// A merge entry is a let's pure call whose later equal calls read the
+// let instead (Go's ir_merge.go): the callee's Go name and each operand,
+// a constant's type and value or a fixed local's slot.
+type mergeEntry { name string, args []string, slot int }
+
+func mergeBasic(t string) bool { t != "" && (has(basicNames, t) || t == "byte" || t == "rune") }
+
+func mergeEntryOf(st fnb, binds localBinds, p mut controlPlan, value dense.ID[syntax.Node], slot int) fails Unported {
+	let x = unparen(st, value)
+	for m in p.merged {
+		if m.at == x {
+			return
+		}
+	}
+	match syntax.ViewOf(st.p.Tree, x) {
+	case syntax.CallExpr as ce:
+		if (try builtinOf(st, x, ce)) != option.None || pcallOf(st, binds, x, ce) != option.None {
+			return
+		}
+		match try mergeKey(st, binds, *p, try callee(st, binds, x, ce)) {
+		case option.Some{Value: key}:
+			p.avail = p.avail.Append(mergeEntry{name: key.name, args: key.args, slot: slot})
+		case option.None:
+		}
+	case _:
+	}
+}
+
+func mergeKey(st fnb, binds localBinds, p controlPlan, call aCall) option.Option[mergeEntry] fails Unported {
+	if call.method || call.folded != option.None {
+		return option.None
+	}
+	let mut args = []string{}
+	for a in call.args {
+		let y = unparen(st, a)
+		if isConst(st, y) {
+			let t = try typeOf(st, y, "merge operand")
+			args = args.Append("c" + shapeGo(st, t) + "=" + try constText(st, t, try fold(st, y)))
+			continue
+		}
+		if syntax.KindOf(st.p.Tree, y) != syntax.KIdent {
+			return option.None
+		}
+		let slot = paramLocal(st, binds, y) catch {
+		case Unported:
+			return option.None
+		}
+		let fixed = if slot < p.formals {
+			basicGo(st, try typeOf(st, y, "merge operand")) != ""
+		} else {
+			!p.locals[slot-p.formals].mutable && mergeBasic(p.locals[slot-p.formals].typ)
+		}
+		if !fixed {
+			return option.None
+		}
+		args = args.Append("l" + strconv.Itoa(slot))
+	}
+	option.Some[mergeEntry]{Value: mergeEntry{name: call.name, args: args, slot: -1}}
+}
+
+func sameTexts(a []string, b []string) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	true
+}
+
+// A memo site is a loop-invariant pure call that is a whole value in a
+// loop's body (Go's ir_memo.go): the loop's pre-header declares its value
+// and a flag, and the call runs at its site only the first time.
+type memoSite { at dense.ID[syntax.Node], value int, done int, loop int }
+
+type memoLoop { id int, first int }
+
+func memoEnter(p mut controlPlan, first int) int {
+	let id = p.loopCount
+	p.loopCount = p.loopCount + 1
+	p.loopStack = p.loopStack.Append(memoLoop{id: id, first: first})
+	id
+}
+
+func memoLeave(p mut controlPlan) { p.loopStack = p.loopStack[0 : p.loopStack.Len()-1] }
+
+func memoMerges(p controlPlan, key option.Option[mergeEntry]) bool {
+	match key {
+	case option.Some{Value: k}:
+		for e in p.avail {
+			if e.name == k.name && sameTexts(e.args, k.args) {
+				return true
+			}
+		}
+		false
+	case option.None:
+		false
+	}
+}
+
+func memoInvariant(st fnb, binds localBinds, p controlPlan, x dense.ID[syntax.Node], call aCall) bool fails Unported {
+	if call.method || basicGo(st, try typeOf(st, x, "memo result")) == "" {
+		return false
+	}
+	let first = p.loopStack[p.loopStack.Len()-1].first
+	for a in call.args {
+		if basicGo(st, try typeOf(st, a, "memo operand")) == "" {
+			return false
+		}
+	}
+	for a in call.args {
+		let y = unparen(st, a)
+		let k = syntax.KindOf(st.p.Tree, y)
+		if k == syntax.KBasicLit {
+			continue
+		}
+		if k != syntax.KIdent {
+			return false
+		}
+		if isConst(st, y) {
+			continue
+		}
+		let slot = paramLocal(st, binds, y) catch {
+		case Unported:
+			return false
+		}
+		if slot >= first || slot >= p.formals && p.locals[slot-p.formals].mutable {
+			return false
+		}
+	}
+	true
+}
+
+func memoDecls(st fnb, b mut ir.Builder, p controlPlan, loop int) []uint32 fails Unported | ir.Malformed {
+	let mut rows = []uint32{}
+	if loop < 0 {
+		return rows
+	}
+	for site in p.memos {
+		if site.loop == loop {
+			let at = pos(st, syntax.NodePos(st.p, site.at))
+			rows = rows.Append(try ir.Row(b, ir.KindCode(ir.TStmt, "var"), at, []uint32{uint32(site.value)}))
+			rows = rows.Append(try ir.Row(b, ir.KindCode(ir.TStmt, "var"), at, []uint32{uint32(site.done)}))
+		}
+	}
+	rows
+}
+
+func memoFirst(st fnb, binds localBinds, b mut ir.Builder, site memoSite) uint32 fails Unported | ir.Malformed {
+	let at = pos(st, syntax.NodePos(st.p, site.at))
+	let ce = match syntax.ViewOf(st.p.Tree, site.at) {
+	case syntax.CallExpr as c:
+		c
+	case _:
+		return ir.Malformed{At: 0, Why: "memo site is no call"}
+	}
+	let c = try callee(st, binds, site.at, ce)
+	let mut ids = []uint32{}
+	for a in c.args {
+		ids = ids.Append(try value(st, binds, b, a))
+	}
+	let call = try ir.Row(b, ir.KindCode(ir.TExpr, "call"), at, []uint32{ir.Text(b, ""), ir.Text(b, c.name), ir.List(b, ids)})
+	let flag = try ir.Row(b, ir.KindCode(ir.TExpr, "local"), at, []uint32{uint32(site.done)})
+	let notDone = try ir.Row(b, ir.KindCode(ir.TExpr, "un"), at, []uint32{ir.Text(b, "!"), flag})
+	let setValue = try ir.Row(b, ir.KindCode(ir.TStmt, "set"), at, []uint32{uint32(site.value), call, 0})
+	let yes = try constRow(b, at, "bool", "true")
+	let setDone = try ir.Row(b, ir.KindCode(ir.TStmt, "set"), at, []uint32{uint32(site.done), yes, 0})
+	try ir.Row(b, ir.KindCode(ir.TStmt, "if"), at, []uint32{notDone, ir.List(b, []uint32{setValue, setDone}), 0, ir.PosAt(b, at), 0, 0})
 }

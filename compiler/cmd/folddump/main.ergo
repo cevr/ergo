@@ -1,0 +1,78 @@
+// folddump prints the build-time fold of a corpus's closed calls
+// (compiler/fold.Table) as compiler/foldfacts text, for irdump's -folds:
+//
+//	folddump [-std DIR] -corpus MANIFEST
+//
+// The manifest is irdump's. A build's driver calls fold.Table in process;
+// this command exists only so the tests can keep compiler/eval out of
+// irdump's build, which already runs near the 2 GiB program memory limit
+// (BUILD-MEMORY). It computes nothing of its own: the table is
+// fold.Table's.
+
+import compiler/check/bind
+import compiler/check/load
+import compiler/fold
+import compiler/foldfacts
+import compiler/syntax
+import fs
+import io
+import os
+import strings
+
+func base(path string) string {
+	let i = strings.LastIndex(path, "/")
+	if i < 0 { path } else { path[i+1 : path.Len()] }
+}
+
+func read(path string) string fails os.Exit needs fs.Files {
+	fs.Files.ReadFile(path) catch {
+	case fs.NotFound:
+		return os.Exit{Code: 1, Message: "folddump: no file \(path)"}
+	case fs.Denied:
+		return os.Exit{Code: 1, Message: "folddump: cannot read \(path)"}
+	case fs.Failed as e:
+		return os.Exit{Code: 1, Message: "folddump: cannot read \(path): \(e.Reason)"}
+	}
+}
+
+func unitOf(g []string) load.Unit fails os.Exit needs fs.Files {
+	if g.Len() < 3 {
+		return os.Exit{Code: 2, Message: "folddump: a package needs PATH EXT FOREIGN FILE..."}
+	}
+	let tab = load.TablesOf(try read(g[1]), try read(g[2]))
+	let paths = g[3:g.Len()]
+	let mut files = []bind.File{}
+	for path in paths {
+		files = files.Append(bind.File{Name: base(path), Parsed: syntax.Parse(try read(path))})
+	}
+	let mut u = load.UnitOf(tab, files, paths)
+	u.Path = g[0]
+	u
+}
+
+func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
+	let mut std = ""
+	let mut argv = argv0
+	if argv.Len() > 1 && argv[0] == "-std" {
+		std = argv[1]
+		argv = argv[2:argv.Len()]
+	}
+	if argv.Len() != 2 || argv[0] != "-corpus" {
+		return os.Exit{Code: 2, Message: "usage: folddump [-std DIR] -corpus MANIFEST"}
+	}
+	let mut units = []load.Unit{}
+	for line in strings.Split(try read(argv[1]), "\n") {
+		let g = strings.Fields(line)
+		if g.Len() > 0 {
+			units = units.Append(try unitOf(g))
+		}
+	}
+	let p = load.LoadAll(units, load.Outside(units, std), 4)
+	io.Stdout.Print(foldfacts.Encode(fold.Table(p)))
+}
+
+func main() fails os.Exit needs os.Ambient {
+	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), io.Stdout: io.NewHost() } {
+		try run(os.Process.Args())
+	}
+}

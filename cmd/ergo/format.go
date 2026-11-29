@@ -23,12 +23,13 @@ const (
 	maxFormatTotalOutput = 16 * 1024 * 1024
 )
 
-const fmtHelp = "usage: ergo fmt [PATH...] [--check] [--json]\n" +
+const fmtHelp = "usage: ergo fmt [PATH...] [--check] [--json] [--fresh]\n" +
 	"       ergo fmt --stdin\n\n" +
 	"Format .ergo source with the canonical syntax-only formatter.\n" +
 	"Omitting PATH formats . (and subfolders below it).\n\n" +
 	"Options:\n" +
 	"  --check  report files that would change without writing them\n" +
+	"  --fresh  format every file: read no proof that a file is formatted\n" +
 	"  --stdin  format source from stdin and write only formatted source to stdout\n" +
 	"  --json   emit a structured file report (file mode only)\n" +
 	"  -h, --help\n\n" +
@@ -45,7 +46,10 @@ const fmtHelp = "usage: ergo fmt [PATH...] [--check] [--json]\n" +
 	"4 MiB per-file and 16 MiB aggregate formatted output.\n" +
 	"File errors use EFMT_* codes in stderr, or in the JSON failures array.\n\n" +
 	"Formatting is syntax-only: it does not typecheck, load packages, run lint, or\n" +
-	"build a backend. File mode writes changed files with an atomic replacement.\n"
+	"build a backend. File mode writes changed files with an atomic replacement.\n\n" +
+	"A file whose bytes a kept proof shows formatted (the shared cache, keyed by\n" +
+	"the bytes and the formatter's identity) is not formatted again; stderr says\n" +
+	"how many were skipped, and --json names each file's proof.\n"
 
 type fmtOptions struct {
 	check bool
@@ -53,6 +57,10 @@ type fmtOptions struct {
 	json  bool
 	help  bool
 	files []string
+	// fresh is --fresh: read no proof (fmtproof.go).
+	fresh bool
+	// proofs are the request's proofs; nil formats every file.
+	proofs *fmtProofs
 }
 
 type formatFileReport struct {
@@ -63,9 +71,12 @@ type formatFileReport struct {
 	FormatterVersion string `json:"formatterVersion"`
 	InputDigest      string `json:"inputDigest,omitempty"`
 	OutputDigest     string `json:"outputDigest,omitempty"`
-	Changed          bool   `json:"changed"`
-	Written          bool   `json:"written"`
-	Completed        bool   `json:"completed"`
+	// Proof is the key of the proof that answered for the file, when one
+	// did: it was not formatted again (fmtproof.go).
+	Proof     string `json:"proof,omitempty"`
+	Changed   bool   `json:"changed"`
+	Written   bool   `json:"written"`
+	Completed bool   `json:"completed"`
 }
 
 type formatFailureReport struct {
@@ -123,6 +134,9 @@ func parseFmtOptions(args []string) (fmtOptions, error) {
 			case "--check":
 				opts.check = true
 				continue
+			case "--fresh":
+				opts.fresh = true
+				continue
 			case "--stdin":
 				opts.stdin = true
 				continue
@@ -141,7 +155,7 @@ func parseFmtOptions(args []string) (fmtOptions, error) {
 		opts.files = append(opts.files, arg)
 	}
 	if opts.help {
-		if opts.stdin || opts.check || opts.json || len(opts.files) > 0 {
+		if opts.stdin || opts.check || opts.json || opts.fresh || len(opts.files) > 0 {
 			return opts, fmt.Errorf("--help cannot be combined with formatting options or files")
 		}
 		return opts, nil
@@ -149,6 +163,9 @@ func parseFmtOptions(args []string) (fmtOptions, error) {
 	if opts.stdin {
 		if opts.check {
 			return opts, fmt.Errorf("--stdin cannot be combined with --check")
+		}
+		if opts.fresh {
+			return opts, fmt.Errorf("--stdin cannot be combined with --fresh")
 		}
 		if opts.json {
 			return opts, fmt.Errorf("--stdin cannot be combined with --json")
@@ -212,7 +229,11 @@ func formatCommand(args []string) error {
 		return exitStatusError{code: 2, message: err.Error()}
 	}
 
+	opts.proofs = startFmtProofs(opts.fresh)
 	report, err := formatFiles(opts)
+	if !opts.json {
+		opts.proofs.report(os.Stderr)
+	}
 	if opts.json {
 		if printErr := printJSON(report); printErr != nil {
 			return exitStatusError{code: 2, message: printErr.Error()}
@@ -433,7 +454,17 @@ func formatFiles(opts fmtOptions) (formatReport, error) {
 		if formatOutputBound > maxFormatOutputBytes {
 			formatOutputBound = maxFormatOutputBytes
 		}
-		result, err := sketchfront.Format(string(source), formatOutputBound)
+		result, proof, proved := opts.proofs.formatted(displayPath, string(source))
+		if proved && len(source) > formatOutputBound {
+			proved, proof = false, ""
+		}
+		if !proved {
+			result, err = sketchfront.Format(string(source), formatOutputBound)
+			if err == nil {
+				opts.proofs.keep(string(source), result)
+			}
+		}
+		fileReport.Proof = proof
 		fileReport.InputDigest = result.InputDigest
 		fileReport.OutputDigest = result.OutputDigest
 		fileReport.Changed = result.Changed

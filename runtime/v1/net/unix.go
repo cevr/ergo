@@ -667,6 +667,14 @@ func NetAdoptFD(fd int) (*FD, error) {
 	return osAdoptFD(fd)
 }
 
+// NetOpenFileFD opens the regular file at path read-only as an owned FD.
+//
+//ergo:host
+//ergo:wait none
+func NetOpenFileFD(path string) (*FD, error) {
+	return osOpenFileFD(path)
+}
+
 // NetConfineUnix resolves a Unix domain socket path inside root for
 // NewTestUnixHost, rejecting paths escaping root, abstract names, or NUL bytes.
 //

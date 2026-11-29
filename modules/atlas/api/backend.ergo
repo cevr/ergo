@@ -50,6 +50,9 @@ func NewServiceWithPolicy(store memory.Store, cap HostCapacity, auth McpAuthStor
 	}
 }
 
+// WithDesk is s answering its providers' starts on d, and steering them there.
+func WithDesk(s Service, d refusal.Desk) Service { Service{..s, desk: d} }
+
 // DeskOf returns the refusal desk of s: the providers' starts are answered there, and StartSteer steers them.
 func DeskOf(s Service) refusal.Desk {
 	s.desk

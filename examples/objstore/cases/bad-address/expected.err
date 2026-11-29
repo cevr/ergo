@@ -1,0 +1,1 @@
+objstore: BadAddress: {"_tag":"BadAddress","address":"s3://bucket","reason":"not memory, s3-fake, gcs-fake, s3-ignores-conditions or file:DIR (a live s3:// or gcs:// bucket waits on AWS-CORE's signing)"}

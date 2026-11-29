@@ -232,6 +232,14 @@ func loadKernelAndLeasesTx(s memory.State) memory.State fails memory.StoreFailed
 		leases = leases.Put(lr.LeaseID, lr)
 		lrOrd = lrOrd.Append(lr.LeaseID)
 	}
+	let rfRows = try queryTx("SELECT entry_key, entry_json FROM refusal_ledger ORDER BY seq_order ASC", []sql.Value{})
+	let mut refusals = s.Refusals
+	let mut rfOrd = s.RefusalOrder
+	for _, row in rfRows {
+		let k = try textAt(row, 0)
+		refusals = refusals.Put(k, try decodeRefusalEntry(try textAt(row, 1)))
+		rfOrd = rfOrd.Append(k)
+	}
 	memory.State{
 		..s,
 		Limits:        limits,
@@ -244,6 +252,8 @@ func loadKernelAndLeasesTx(s memory.State) memory.State fails memory.StoreFailed
 		RootUsageOrd:  uOrd,
 		Leases:        leases,
 		LeaseOrder:    lrOrd,
+		Refusals:      refusals,
+		RefusalOrder:  rfOrd,
 	}
 }
 
@@ -466,7 +476,17 @@ func queryPoolViewTx(nowMs int64) memory.PoolView fails memory.StoreFailed needs
 		ActivePushes: activePushes,
 		DueHolds:     dueHolds,
 		AllHolds:     allHolds,
+		Refusals:     try queryRefusalsTx(),
 	}
+}
+
+func queryRefusalsTx() []memory.RefusalEntry fails memory.StoreFailed needs sql.Tx {
+	let rows = try queryTx("SELECT entry_json FROM refusal_ledger ORDER BY seq_order ASC", []sql.Value{})
+	let mut out = []memory.RefusalEntry{}
+	for _, row in rows {
+		out = out.Append(try decodeRefusalEntry(try textAt(row, 0)))
+	}
+	out
 }
 
 func queryKernelViewTx(sessionID handle.SessionID) memory.KernelView fails memory.StoreFailed needs sql.Tx {

@@ -6,6 +6,12 @@ const checkHelp = `usage: ergo check [PATH...] [--strict] [--json] [-j N] [--fre
 Check Ergo source files, packages, or modules and evaluate pure laws.
 Omitting PATH checks the current package or module.
 
+A DIR/... check checks every package and takes the rest of its answer (the
+evaluation of its laws and tests) from its proof, kept in the shared cache
+under the key of its source, the options and the tool (and of its imports'
+bodies when it holds an obligation); a package with a diagnostic takes no
+proof. Stderr says how many were skipped and why each other one ran.
+
 Examples:
   ergo check                 Check the current package or module
   ergo check ./cmd/app       Check one package folder
@@ -16,7 +22,7 @@ Options:
   --strict           fail policy on warnings or undecided laws
   --json             emit full DiagnosticReport JSON (with lint advice)
   -j, --jobs N       parallel workers for multi-package checks
-  --fresh            ignore cached answers and verdicts
+  --fresh            check everything: read no cached answer, verdict or proof
   --seed N           property seed for check-time law evaluation
   --lint-config FILE lint configuration override (with --json)
   --rules MANIFEST   extra lint rule pack manifest (with --json)

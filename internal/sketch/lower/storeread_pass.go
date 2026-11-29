@@ -2,6 +2,7 @@ package lower
 
 import (
 	"maps"
+	"sync/atomic"
 
 	"ergo.local/prototype/internal/sketch/check"
 	"ergo.local/prototype/internal/sketch/syntax"
@@ -49,22 +50,69 @@ type borrowKey struct {
 }
 
 // borrowWrites holds the summaries of one kind (S: borrowSum, fieldSum):
-// final ones, and the ones a recursion is still deciding (active), with
-// open set when a summary read an active one, so it is not final until
-// that one is.
+// final ones, the ones a recursion is still deciding (active), and the
+// tentative ones: settled, but read from an active one, so not final
+// until the outermost active one is.
+//
+// Each active summary's value has a stamp, new at each change. A
+// tentative summary keeps the active summaries it read (its own reads and
+// those of the tentative ones it read) with their stamps; while every one
+// still has that stamp, computing it again would give it again, so it is
+// reused, not recomputed. Without that reuse a summary of a cycle of n
+// functions was computed again at every round of every enclosing
+// summary's fixpoint, a number of rounds exponential in n (BUILD-MEMORY:
+// 32 GB allocated building cmd/nativeagree). As the outermost summary
+// settles, every tentative one that is still current is final: it was
+// computed from the summaries as they settled. This is chaotic iteration
+// from bottom, as an abstract interpreter's worklist over a call graph's
+// strongly connected components computes one least fixpoint, with each
+// summary's dependencies recorded as Datalog engines' semi-naive rounds
+// record what a fact read: the summaries are those the recomputation gave.
 type borrowWrites[S any] struct {
-	final  map[borrowKey]S
-	active map[borrowKey]S
-	open   bool
+	final     map[borrowKey]S
+	active    map[borrowKey]S
+	tentative map[borrowKey]tentativeSum[S]
+	stamp     map[borrowKey]int // each active summary's value's stamp
+	stamps    int
+	reads     map[borrowKey]int // what the body being computed read; nil outside one
 }
 
+// tentativeSum is a settled summary and the active summaries it read, at
+// their stamps.
+type tentativeSum[S any] struct {
+	sum   S
+	reads map[borrowKey]int
+}
+
+// summaryRounds counts the calls of a summary's body, of every kind: the
+// work of the passes, which TestBorrowSummariesGrowLinearly bounds.
+var summaryRounds atomic.Int64
+
 func newBorrowWrites[S any]() *borrowWrites[S] {
-	return &borrowWrites[S]{final: map[borrowKey]S{}, active: map[borrowKey]S{}}
+	return &borrowWrites[S]{final: map[borrowKey]S{}, active: map[borrowKey]S{}, tentative: map[borrowKey]tentativeSum[S]{}, stamp: map[borrowKey]int{}}
 }
 
 // borrowRounds bounds the fixpoint of one summary; past it the summary
 // writes everything.
 const borrowRounds = 64
+
+// current reports whether every summary reads names still has the stamp
+// it read.
+func (b *borrowWrites[S]) current(reads map[borrowKey]int) bool {
+	for k, s := range reads {
+		if b.stamp[k] != s {
+			return false
+		}
+	}
+	return true
+}
+
+// read records that the body being computed read reads.
+func (b *borrowWrites[S]) read(reads map[borrowKey]int) {
+	if b.reads != nil {
+		maps.Copy(b.reads, reads)
+	}
+}
 
 // fix is the least fixpoint of body for the key k, starting from bottom
 // for a summary its own recursion reads; past borrowRounds it is top.
@@ -73,27 +121,54 @@ func (b *borrowWrites[S]) fix(k borrowKey, bottom, top S, same func(S, S) bool, 
 		return s
 	}
 	if s, ok := b.active[k]; ok {
-		b.open = true
+		if b.reads != nil {
+			b.reads[k] = b.stamp[k]
+		}
 		return s
 	}
-	outer := b.open
+	if t, ok := b.tentative[k]; ok && b.current(t.reads) {
+		b.read(t.reads)
+		return t.sum
+	}
+	outer := b.reads
 	b.active[k] = bottom
+	b.stamps++
+	b.stamp[k] = b.stamps
 	for range borrowRounds {
-		b.open = false
+		b.reads = map[borrowKey]int{}
+		summaryRounds.Add(1)
 		s := body()
-		open := b.open
+		reads := b.reads
+		delete(reads, k)
 		if same(s, b.active[k]) {
 			delete(b.active, k)
-			if !open || len(b.active) == 0 {
+			b.reads = outer
+			switch {
+			case len(reads) == 0:
 				b.final[k] = s
+			case len(b.active) == 0:
+				b.final[k] = s
+				for tk, t := range b.tentative {
+					if b.current(t.reads) {
+						b.final[tk] = t.sum
+					}
+				}
+				clear(b.tentative)
+			default:
+				b.tentative[k] = tentativeSum[S]{s, reads}
+				b.read(reads)
 			}
-			b.open = outer || open && len(b.active) > 0
 			return s
 		}
 		b.active[k] = s
+		b.stamps++
+		b.stamp[k] = b.stamps
 	}
 	delete(b.active, k)
-	b.open = outer
+	if len(b.active) == 0 {
+		clear(b.tentative)
+	}
+	b.reads = outer
 	return top
 }
 

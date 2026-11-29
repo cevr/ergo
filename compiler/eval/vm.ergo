@@ -1232,13 +1232,30 @@ func readPlaceRootCell(prog Program, vm VM, fIdx int, rootKind uint8, rootIdx ui
 	c
 }
 
+// placeFirstStep is the place plan's first step to walk: 1 when the
+// root's slot holds a borrow (a mut parameter, a pointer local), which
+// readPlaceRootCell has already followed, and the plan starts with the
+// explicit deref of it, (*p)[i] = v; else 0.
+func placeFirstStep(prog Program, vm VM, fIdx int, insn Insn) int {
+	if insn.B == uint32(0) || prog.Places[int(insn.A)].Kind != PlaceDeref {
+		return 0
+	}
+	let fr = vm.Frames[fIdx]
+	let c = if insn.Aux == uint8(0) {
+		vm.SlotCells[int(fr.SlotBase+insn.C)]
+	} else {
+		prog.Arena.ClosureCaps[int(prog.Arena.Closures[int(fr.ClosureIdx)].CapStart+insn.C)]
+	}
+	if vm.Cells[int(c)].Tag == TagRef { 1 } else { 0 }
+}
+
 func execPlaceLoad(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 	let cell = readPlaceRootCell(*prog, *vm, fIdx, insn.Aux, insn.C)
 	let nKeys = countPlaceIndexKeys(*prog, insn.A, insn.B)
 	let keyStart = vm.Stack.Len() - nKeys
 	let mut cur = vm.Cells[int(cell)]
 	let mut kOff = 0
-	for i in 0..int(insn.B) {
+	for i in placeFirstStep(*prog, *vm, fIdx, insn)..int(insn.B) {
 		let st = prog.Places[int(insn.A)+i]
 		if st.Kind == PlaceDeref {
 			if cur.Tag != TagRef {
@@ -1285,7 +1302,7 @@ func execPlaceStore(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 	vm.Stack = vm.Stack[0:keyBase]
 	let rootCell = readPlaceRootCell(*prog, *vm, fIdx, insn.Aux, insn.C)
 	let rootVal = vm.Cells[int(rootCell)]
-	let (updated, err) = writePlaceRecursive(prog, vm, rootVal, insn.A, 0, int(insn.B), keys, 0, newVal)
+	let (updated, err) = writePlaceRecursive(prog, vm, rootVal, insn.A, placeFirstStep(*prog, *vm, fIdx, insn), int(insn.B), keys, 0, newVal)
 	for kv in keys { ReleaseVal(&prog.Arena, kv) }
 	ReleaseVal(&prog.Arena, newVal)
 	if err != "" {

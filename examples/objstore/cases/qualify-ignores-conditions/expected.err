@@ -1,0 +1,1 @@
+objstore: Unqualified: {"_tag":"Unqualified","store":"s3-ignores-conditions","step":"create, reject-create","law":"CreateIfAbsentRefusesSecond","reason":"a second CreateIfAbsent of objstore-qualify/0 wrote over the first: the store ignores If-None-Match"}

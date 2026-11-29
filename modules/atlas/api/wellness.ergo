@@ -623,7 +623,7 @@ func GetQuestions(f failingStoreStub, filter memory.QuestionFilter) []memory.Asy
 }
 
 func GetPoolView(f failingStoreStub, nowMs int64) memory.PoolView fails memory.StoreFailed {
-	memory.PoolView{Accounts: []memory.PoolAccount{}, ResetClaims: []memory.ResetClaim{}, ActivePushes: []memory.OwnerPush{}, DueHolds: []memory.PoolHold{}, AllHolds: []memory.PoolHold{}}
+	memory.PoolView{Accounts: []memory.PoolAccount{}, ResetClaims: []memory.ResetClaim{}, ActivePushes: []memory.OwnerPush{}, DueHolds: []memory.PoolHold{}, AllHolds: []memory.PoolHold{}, Refusals: []memory.RefusalEntry{}}
 }
 
 func GetKernelView(f failingStoreStub, sessionID handle.SessionID) memory.KernelView fails memory.StoreFailed {

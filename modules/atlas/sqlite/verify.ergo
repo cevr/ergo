@@ -445,8 +445,8 @@ func runSchemaVersionFence(tag int) bool fails memory.StoreFailed needs go.Forei
 	}
 	let _ = with context { sql.DB: raw2 } {
 		sqlite.WriteTransaction() {
-			let _ = try execTx("UPDATE schema_meta SET schema_version = 1 WHERE id = 1", []sql.Value{})
-			let _ = try execTx("PRAGMA user_version = 1", []sql.Value{})
+			let _ = try execTx("UPDATE schema_meta SET schema_version = ? WHERE id = 1", []sql.Value{sql.Int{N: int64(CurrentSchemaVersion())}})
+			let _ = try execTx("PRAGMA user_version = "+strconv.Itoa(CurrentSchemaVersion()), []sql.Value{})
 			true
 		}
 	} catch {
@@ -614,6 +614,12 @@ type PersistenceChecks {
 	CheckVersionFence(tag int) bool,
 	CheckRollbackAtomicity(tag int) bool,
 	CheckConcurrentMultiWriter() bool,
+	CheckOldStoreOpens(tag int) bool,
+
+	// VersionOneStoreOpensAndKeepsRefusals: a store written at schema version 1, before the refusal ledger, opens, gains the ledger and its refusal entries read back the same after a restart.
+	law VersionOneStoreOpensAndKeepsRefusals() {
+		CheckOldStoreOpens(1)
+	},
 
 	// SqliteAgreesWithMemory verifies MemStore and WAL SQLite agree across scripted commands and mid-stream crash-reopens.
 	law SqliteAgreesWithMemory(steps []int) {
@@ -676,4 +682,65 @@ func CheckConcurrentMultiWriter(_ localChecks) bool needs go.Foreign {
 	case memory.StoreFailed:
 		false
 	}
+}
+
+func CheckOldStoreOpens(_ localChecks, tag int) bool needs go.Foreign {
+	runOldStoreOpens(tag) catch {
+	case memory.StoreFailed:
+		false
+	}
+}
+
+func refusalEnv(id string, e memory.RefusalEntry) memory.Envelope {
+	memory.Envelope{ID: memory.CommandID(id), Actor: "refusal", AtMs: int64(100), LeaseFence: option.None, Command: memory.CmdRecordRefusal{Entry: e}}
+}
+
+func runOldStoreOpens(tag int) bool fails memory.StoreFailed needs go.Foreign {
+	let (dir, name) = try nextVerifyDBPath("v1-\(tag)")
+	let path = dir + "/" + name
+	let s0 = try Open(path)
+	closeSafe(s0)
+	let raw = sqlite.Open(path) catch {
+	case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+		cleanupVerifyDB(dir, name)
+		return false
+	}
+	let _ = with context { sql.DB: raw } {
+		sqlite.WriteTransaction() {
+			let _ = try execTx("DROP TABLE refusal_ledger", []sql.Value{})
+			let _ = try execTx("UPDATE schema_meta SET schema_version = 1 WHERE id = 1", []sql.Value{})
+			let _ = try execTx("PRAGMA user_version = 1", []sql.Value{})
+			true
+		}
+	} catch {
+	case memory.StoreFailed, sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+		closeIgnoring(raw)
+		cleanupVerifyDB(dir, name)
+		return false
+	}
+	closeIgnoring(raw)
+	let hold memory.RefusalEntry = memory.RefusalHoldRecord{Scope: "model", Login: "L1", Model: "opus", UntilMs: int64(5000)}
+	let held memory.RefusalEntry = memory.HeldStartRecord{StartID: "s1", Session: "th", Orchestrator: "root", Login: "L1", Asked: "opus", UntilMs: int64(5000), Ended: false, EndedBy: "", EndNote: ""}
+	let s1 = try Open(path)
+	let wrote = s1.Execute(refusalEnv("rf-hold-\(tag)", hold)) catch {
+	case _:
+		closeSafe(s1)
+		cleanupVerifyDB(dir, name)
+		return false
+	}
+	let _ = s1.Execute(refusalEnv("rf-start-\(tag)", held)) catch {
+	case _:
+		closeSafe(s1)
+		cleanupVerifyDB(dir, name)
+		return false
+	}
+	let before = try s1.GetPoolView(int64(100))
+	closeSafe(s1)
+	let s2 = try Open(path)
+	let after = try s2.GetPoolView(int64(100))
+	let evs = try s2.Events(0)
+	let snap = try s2.Snapshot()
+	closeSafe(s2)
+	cleanupVerifyDB(dir, name)
+	!wrote.Duplicate && before.Refusals == []memory.RefusalEntry{hold, held} && after.Refusals == before.Refusals && memory.Fold(evs) == snap
 }

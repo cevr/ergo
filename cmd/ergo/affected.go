@@ -369,7 +369,7 @@ func provenTestRun(opts fileOptions, l loaded, outW, errW io.Writer, run func(fi
 			// --fresh run keeps its own, testRunIO).
 			var result testResult
 			result.stdout.Write(printed.Bytes())
-			result.obligations = len(runs)
+			result.obligations = len(plan.items)
 			keep(result.encode())
 		}
 	}

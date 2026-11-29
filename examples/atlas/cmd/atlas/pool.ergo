@@ -7,10 +7,12 @@ import github.com/cevr/ergo/modules/atlas/api
 import github.com/cevr/ergo/modules/atlas/api/apicli
 import github.com/cevr/ergo/modules/atlas/api/apirpc
 import github.com/cevr/ergo/modules/atlas/api/serve
+import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/pool
 import github.com/cevr/ergo/modules/atlas/providers/direct
 import github.com/cevr/ergo/modules/atlas/refusal
 import github.com/cevr/ergo/modules/atlas/session
+import github.com/cevr/ergo/modules/atlas/sqlite
 import http
 import io
 import option
@@ -133,11 +135,15 @@ func holdLines(out func(line string), state direct.PoolStateSnapshot, nowMs int6
 	}
 }
 
-func runPoolDaemon(srv serve.AtlasServer, nowFn func() int64) fails os.Exit needs os.Ambient | io.Console {
+func runPoolDaemon(srv serve.AtlasServer, store sqlite.Store, nowFn func() int64) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	let host = io.NewHost()
 	let out = host.Println
 	let now = nowFn()
-	let desk = api.DeskOf(srv.Service)
+	let desk = refusal.OpenDesk(store, now) catch {
+	case memory.StoreFailed as e:
+		return failExit(1, "atlas pool-daemon: \(e.Reason)")
+	}
+	let svc = api.WithDesk(srv.Service, desk)
 	let opusL1 = try fakeClient(adapter.AnthropicDirect, "claude-opus-4-1", "L1", now)
 	let sonnetL1 = try fakeClient(adapter.AnthropicDirect, "claude-sonnet-4-5", "L1", now)
 	let codexL2 = try fakeClient(adapter.CodexDirect, "gpt-5.4", "L2", now)
@@ -151,7 +157,7 @@ func runPoolDaemon(srv serve.AtlasServer, nowFn func() int64) fails os.Exit need
 	}
 	let limits = http.Limits{MaxBodyBytes: 1048576, MaxHeaderBytes: 65536, IdleTimeout: 30s, ReadHeaderTimeout: 5s, ReadBodyTimeout: 15s}
 	let server = task.Go() {
-		with context { time.Scheduler: time.NewLiveScheduler(), api.Api: srv.Service } {
+		with context { time.Scheduler: time.NewLiveScheduler(), api.Api: svc } {
 			rpc.Serve(listener, limits, "/rpc", func(tag string, payload string) string fails rpc.Failed needs api.Api {
 				try apirpc.Handle(tag, payload)
 			}) catch {
@@ -166,7 +172,7 @@ func runPoolDaemon(srv serve.AtlasServer, nowFn func() int64) fails os.Exit need
 	state = runPoolStart(run, sonnetL1, "L1", poolStart("s4", "claude-opus-4-1"), state)
 	holdLines(out, state, now)
 	out("waiting for a steer of s1")
-	let end = refusal.AwaitHeld(desk, "s1", "claude-opus-4-1") catch {
+	let end = refusal.AwaitHeld(desk, "s1") catch {
 	case refusal.NotHeld as n:
 		return failExit(1, "atlas pool-daemon: \(n.Reason)")
 	}

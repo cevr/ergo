@@ -9,6 +9,7 @@ type ServeRig {
 	Control   string,
 	Terminal  string,
 	Abort     bool,
+	Spoil     bool,
 }
 
 func startServe(sessions exec.Sessions, r ServeRig, role string, args []string) exec.Running fails DrillFailed {
@@ -60,9 +61,10 @@ func Status(network net.Network, addr string) string fails DrillFailed {
 	head[1]
 }
 
-// ServeDrill starts `atlas serve` with a control socket and a terminal child, starts a successor waiting on that socket, and sends the daemon SIGUSR1. Without r.Abort, it shows the successor serving the same address and answering through the same live terminal, and the terminal's exit observed once, by its new owner. With r.Abort, the successor dies before the commit and the daemon rolls back, still serving and still owning its terminal.
+// ServeDrill starts `atlas serve` with a control socket and a terminal child, starts a successor waiting on that socket, and sends the daemon SIGUSR1. Without r.Abort, it shows the successor serving the same address and answering through the same live terminal, and the terminal's exit observed once, by its new owner. With r.Abort, the successor dies before the commit and the daemon rolls back, still serving and still owning its terminal; with r.Spoil, the daemon spoils the state image it sends, the successor refuses it and declines, and the daemon rolls back the same way.
 func ServeDrill(sessions exec.Sessions, runner exec.Runner, network net.Network, r ServeRig, out func(line string)) fails DrillFailed {
-	let old = try startServe(sessions, r, "old", []string{"--http", "127.0.0.1:0", "--control", r.Control, "--pty", r.Terminal})
+	let first = []string{"--http", "127.0.0.1:0", "--control", r.Control, "--pty", r.Terminal}
+	let old = try startServe(sessions, r, "old", if r.Spoil { first.Append("--spoil-image") } else { first })
 	let addr = echoUntil(old, "old", "serving epoch=1", out)
 	if addr == "" {
 		return startFailed("old", "no address")
@@ -72,7 +74,7 @@ func ServeDrill(sessions exec.Sessions, runner exec.Runner, network net.Network,
 	let next = try startServe(sessions, r, "new", takeOver)
 	let _ = echoUntil(next, "new", "waiting for the handover", out)
 	try signalDaemon(runner, "old", old, "USR1")
-	if r.Abort {
+	if r.Abort || r.Spoil {
 		let _ = echoUntil(next, "new", "", out)
 		out("new: exit \(next.Wait())")
 		let _ = echoUntil(old, "old", "terminal answered: atlas-probe-42", out)

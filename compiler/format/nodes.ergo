@@ -785,6 +785,14 @@ func machineMember(p mut Printer, node dense.ID[syntax.Node], isEntry bool, alig
 	}
 	let e = syntax.MachineEntryOf(p.P.Tree, node)
 	p.token(p.tp(e.Name), p.text(e.Name))
+	if p.text(e.Name) == "fair" {
+		// fair weak V (X-LIVE): the strength is the token after the name.
+		p.space()
+		p.token(p.tp(e.Name+1), p.text(e.Name+1))
+		p.space()
+		p.expr(e.Value)
+		return
+	}
 	p.tok(p.tp(e.Name+1), ":")
 	if aligned {
 		p.L.sep()
@@ -812,6 +820,11 @@ func memberLaw(p mut Printer, l dense.ID[syntax.Node]) {
 			p.token(p.tp(r.Word), if r.Invariant { p.text(r.Word) } else { "" })
 			p.space()
 			p.ident(the(r.Pred))
+			if syntax.Len(r.Targets) > 0 {
+				// leadsto p q (X-LIVE)
+				p.space()
+				p.ident(p.nth(r.Targets, 0))
+			}
 			return
 		}
 		let nTargets = syntax.Len(r.Targets)

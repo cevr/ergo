@@ -12,6 +12,11 @@
 // is the quoted hex of its body's 64-bit FNV-1a hash, so putting the same
 // body twice gives one ETag (S3's is the MD5 of a single-part body),
 // and Last-Modified counts the store's writes from a fixed second.
+//
+// PutObject keeps S3's conditional writes (If-None-Match "*" and
+// If-Match; refusal below), checked and written in one step of the store,
+// and GetObject reads S3's one-span Range (ranged), so a compare-and-swap
+// store (modules/objstore/s3) runs its laws over this fake.
 
 import github.com/cevr/ergo/modules/aws/aws
 import github.com/cevr/ergo/modules/aws/s3
@@ -77,13 +82,15 @@ func GetObject(m Memory, r s3.GetObjectRequest, put func(part string) fails http
 		if o.Archived {
 			return s3.InvalidObjectState{Status: 403, Message: archived, StorageClass: storageOf(o), AccessTier: option.None}
 		}
-		if o.Body != "" {
-			try put(o.Body)
+		let (body, span) = try ranged(o.Body, r.Range)
+		if body != "" {
+			try put(body)
 		}
 		s3.GetObjectOutput{
 			..s3.NewGetObjectOutput(),
 			LastModified:  option.Some[time.Time]{time.Unix(epoch+o.Modified, 0)},
-			ContentLength: option.Some[int]{o.Body.Len()},
+			ContentLength: option.Some[int]{body.Len()},
+			ContentRange:  span,
 			ETag:          option.Some[string]{o.ETag},
 			ContentType:   o.ContentType,
 			Metadata:      o.Meta,
@@ -92,6 +99,47 @@ func GetObject(m Memory, r s3.GetObjectRequest, put func(part string) fails http
 	case option.None:
 		s3.NoSuchKey{Status: 404, Message: noSuchKey}
 	}
+}
+
+// ranged is the part of body a Range header names, and its Content-Range,
+// as S3 reads the one form bytes=FIRST-LAST (LAST cut at the end, or left
+// out for the rest): a first byte at or past the end is 416 InvalidRange,
+// and a header of another form is ignored (the whole body), as RFC 9110
+// lets a server do.
+func ranged(body string, header option.Option[string]) (string, option.Option[string]) fails aws.Failed {
+	let spec = match header {
+	case option.Some{h}:
+		h
+	case option.None:
+		return (body, option.None)
+	}
+	if !strings.HasPrefix(spec, "bytes=") || strings.Contains(spec, ",") {
+		return (body, option.None)
+	}
+	let parts = strings.SplitN(spec[6:], "-", 2)
+	if parts.Len() != 2 {
+		return (body, option.None)
+	}
+	let first = strconv.Atoi(parts[0]) catch {
+	case _:
+		return (body, option.None)
+	}
+	let last = if parts[1] == "" {
+		body.Len() - 1
+	} else {
+		strconv.Atoi(parts[1]) catch {
+		case _:
+			return (body, option.None)
+		}
+	}
+	if first < 0 || last < first {
+		return (body, option.None)
+	}
+	if first >= body.Len() {
+		return aws.Failed{Status: 416, Code: "InvalidRange", Message: "The requested range is not satisfiable"}
+	}
+	let end = if last >= body.Len() { body.Len() - 1 } else { last }
+	(body[first : end+1], option.Some[string]{"bytes \(first)-\(end)/\(body.Len())"})
 }
 
 func PutObject(m Memory, r s3.PutObjectRequest) s3.PutObjectOutput fails s3.EncryptionTypeMismatch | s3.InvalidRequest | s3.InvalidWriteOffset | s3.TooManyParts | aws.Failed | aws.Malformed | http.RequestFailed {
@@ -105,16 +153,54 @@ func PutObject(m Memory, r s3.PutObjectRequest) s3.PutObjectOutput fails s3.Encr
 	case option.None:
 		false
 	}
-	m.writes.Update(func(n int64) int64 { n + 1 })
+	let modified = m.writes.Modify(func(n int64) (int64, int64) { (n + 1, n + 1) })
 	let tag = etag(r.Body)
-	let o = Object{Body: r.Body, ETag: tag, Meta: meta, ContentType: r.ContentType, Archived: glacier, Modified: m.writes.Get()}
+	let o = Object{Body: r.Body, ETag: tag, Meta: meta, ContentType: r.ContentType, Archived: glacier, Modified: modified}
 	let k = at(r.Bucket, r.Key)
-	m.objects.Update(func(objects Map[string, Object]) Map[string, Object] {
-		let mut out = objects
-		out[k] = o
-		out
+	let refused = m.objects.Modify(func(objects Map[string, Object]) (option.Option[aws.Failed], Map[string, Object]) {
+		match refusal(objects.Get(k), r.IfNoneMatch, r.IfMatch) {
+		case option.Some{f}:
+			(option.Some[aws.Failed]{f}, objects)
+		case option.None:
+			let mut out = objects
+			out[k] = o
+			(option.None, out)
+		}
 	})
-	s3.PutObjectOutput{..s3.NewPutObjectOutput(), ETag: option.Some[string]{tag}}
+	match refused {
+	case option.Some{f}:
+		f
+	case option.None:
+		s3.PutObjectOutput{..s3.NewPutObjectOutput(), ETag: option.Some[string]{tag}}
+	}
+}
+
+// refusal is S3's answer to a conditional PutObject on an object that is
+// (or is not) there, when its condition does not hold: If-None-Match "*"
+// on an object, or If-Match on another ETag, is 412 PreconditionFailed;
+// If-Match on no object is 404 NoSuchKey. The check and the write are one
+// step of the store, as S3's conditional writes are.
+func refusal(now option.Option[Object], ifNoneMatch option.Option[string], ifMatch option.Option[string]) option.Option[aws.Failed] {
+	let failed = aws.Failed{Status: 412, Code: "PreconditionFailed", Message: "At least one of the pre-conditions you specified did not hold"}
+	match now {
+	case option.Some{o}:
+		if ifNoneMatch == (option.Some[string]{"*"}) {
+			return option.Some[aws.Failed]{failed}
+		}
+		match ifMatch {
+		case option.Some{t}:
+			if t != o.ETag {
+				return option.Some[aws.Failed]{failed}
+			}
+		case option.None:
+		}
+		option.None
+	case option.None:
+		if ifMatch != option.None {
+			return option.Some[aws.Failed]{aws.Failed{Status: 404, Code: "NoSuchKey", Message: noSuchKey}}
+		}
+		option.None
+	}
 }
 
 func DeleteObject(m Memory, r s3.DeleteObjectRequest) s3.DeleteObjectOutput fails aws.Failed | aws.Malformed | http.RequestFailed {
@@ -147,6 +233,77 @@ func roundTrips[S s3.S3](on S, key string, body string, name string, note string
 		return false
 	}
 	got.Get() == body && out.Metadata == Map[string, string]{strings.ToLower(meta): note} && out.ContentLength == option.Some[int]{body.Len()}
+}
+
+// ConditionalPutRefuses: a PutObject with If-None-Match "*" writes a new
+// key and is refused 412 once the key is there; one with If-Match writes
+// on the object's ETag and is refused 412 on another, and 404 on no
+// object; over the fake, and over the Api in front of one.
+law ConditionalPutRefuses(key string, a string, b string) {
+	let k = "c" + key
+	conditional(NewMemory(), k, a, b) && conditional(s3.New(http.InMemory(Handler(NewMemory())), aws.Unsigned), k, a, b)
+}
+
+func conditional[S s3.S3](on S, key string, a string, b string) bool {
+	let create = s3.PutObjectRequest{..s3.NewPutObjectRequest("bk", key), Body: a, IfNoneMatch: option.Some[string]{"*"}}
+	let first = on.PutObject(create) catch {
+	case _:
+		return false
+	}
+	if !refusedWith(on, s3.PutObjectRequest{..create, Body: b}, 412) {
+		return false
+	}
+	let tag = match first.ETag {
+	case option.Some{t}:
+		t
+	case option.None:
+		return false
+	}
+	let wrong = s3.PutObjectRequest{..s3.NewPutObjectRequest("bk", key), Body: b, IfMatch: option.Some[string]{tag + "x"}}
+	let missing = s3.PutObjectRequest{..s3.NewPutObjectRequest("bk", key+"/none"), Body: b, IfMatch: option.Some[string]{tag}}
+	let _ = on.PutObject(s3.PutObjectRequest{..wrong, IfMatch: option.Some[string]{tag}}) catch {
+	case _:
+		return false
+	}
+	refusedWith(on, wrong, 412) && refusedWith(on, missing, 404)
+}
+
+func refusedWith[S s3.S3](on S, r s3.PutObjectRequest, status int) bool {
+	let _ = on.PutObject(r) catch {
+	case aws.Failed as f:
+		return f.Status == status
+	case _:
+		return false
+	}
+	false
+}
+
+// RangeIsTheSlice: a GetObject with Range bytes=FIRST-LAST gives the
+// bytes FIRST to LAST of the body, cut at its end, and their
+// Content-Range; a first byte past the end is 416 InvalidRange; over the
+// fake, and over the Api in front of one.
+law RangeIsTheSlice(key string, body string, first int, count int) {
+	let k = "r" + key
+	let f = if first < 0 { -first } else { first } % (body.Len() + 2)
+	let n = (if count < 0 { -count } else { count })%(body.Len()+2) + 1
+	sliced(NewMemory(), k, body, f, n) && sliced(s3.New(http.InMemory(Handler(NewMemory())), aws.Unsigned), k, body, f, n)
+}
+
+func sliced[S s3.S3](on S, key string, body string, first int, n int) bool {
+	let _ = on.PutObject(s3.PutObjectRequest{..s3.NewPutObjectRequest("bk", key), Body: body}) catch {
+	case _:
+		return false
+	}
+	let got = sync.NewRef[string]("")
+	let r = s3.GetObjectRequest{..s3.NewGetObjectRequest("bk", key), Range: option.Some[string]{"bytes=\(first)-\(first + n - 1)"}}
+	let out = on.GetObject(r, func(part string) fails http.SinkFailed { got.Update(func(s string) string { s + part }) }) catch {
+	case aws.Failed as e:
+		return first >= body.Len() && e.Status == 416 && e.Code == "InvalidRange"
+	case _:
+		return false
+	}
+	let end = if first+n > body.Len() { body.Len() } else { first + n }
+	first < body.Len() && got.Get() == body[first:end] && out.ContentRange == option.Some[string]{"bytes \(first)-\(end - 1)/\(body.Len())"}
 }
 
 // The contexts s3's laws run under: the fake, and the Api in front of one.

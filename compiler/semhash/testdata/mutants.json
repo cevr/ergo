@@ -14,8 +14,8 @@
       "name": "semhash-literal-in-shape",
       "file": "compiler/semhash/walk.ergo",
       "decl": "lit",
-      "from": "\ttag(w, syntax.TokKind(w.p, j))\n\tstrX(w, syntax.TokText(w.p, j))\n",
-      "to": "\ttag(w, syntax.TokKind(w.p, j))\n\tstr(w, syntax.TokText(w.p, j))\n",
+      "from": "\tstrX(w, text)\n\tspot(",
+      "to": "\tstr(w, text)\n\tspot(",
       "rule": "SHAPE erases a literal's text and keeps its kind.",
       "killers": ["compiler/semhash:law:LiteralsCountInExactAlone"]
     },
@@ -23,8 +23,8 @@
       "name": "semhash-literal-dropped",
       "file": "compiler/semhash/walk.ergo",
       "decl": "lit",
-      "from": "\ttag(w, syntax.TokKind(w.p, j))\n\tstrX(w, syntax.TokText(w.p, j))\n",
-      "to": "\ttag(w, syntax.TokKind(w.p, j))\n",
+      "from": "\tstrX(w, text)\n\tspot(",
+      "to": "\tspot(",
       "rule": "EXACT holds a literal's text.",
       "killers": ["compiler/semhash:law:LiteralsCountInExactAlone"]
     },
@@ -144,6 +144,33 @@
       "to": "",
       "rule": "A top-level test or law keeps the SHAPE hash Of gives it.",
       "killers": ["compiler/semhash:law:TopLevelLawsKeepTheirDeclHashes"]
+    },
+    {
+      "name": "semhash-open-callee-by-hash",
+      "file": "compiler/semhash/walk.ergo",
+      "decl": "ref",
+      "from": "\tw.sh = w.sh.AppendString(w.shape[t])\n\tstrO(w, w.names[t])\n",
+      "to": "\tw.sh = w.sh.AppendString(w.shape[t])\n\tstrO(w, w.exact[t])\n",
+      "rule": "OPEN counts a same-package callee by its name, not by its hash.",
+      "killers": ["compiler/semhash:law:OpenNamesTheDifference"]
+    },
+    {
+      "name": "semhash-open-import-full-path",
+      "file": "compiler/semhash/walk.ergo",
+      "decl": "imported",
+      "from": "\tstrO(w, lastElem(path)+\".\"+name)\n",
+      "to": "\tstrO(w, full)\n",
+      "rule": "OPEN counts an imported name by its path's last element.",
+      "killers": ["compiler/semhash:law:OpenNamesTheDifference"]
+    },
+    {
+      "name": "semhash-literal-no-spot",
+      "file": "compiler/semhash/walk.ergo",
+      "decl": "lit",
+      "from": "\tstrX(w, text)\n\tspot(w, Literal, syntax.TokPos(w.p, j), text, text)\n",
+      "to": "\tstrX(w, text)\n",
+      "rule": "Every literal is a spot, so two declarations of one SHAPE pair their literals by index.",
+      "killers": ["compiler/semhash:law:OpenNamesTheDifference"]
     }
   ]
 }

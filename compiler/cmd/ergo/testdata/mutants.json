@@ -146,8 +146,8 @@
       "origin": "wf10 SELFHOST-CLI-WIRE",
       "file": "compiler/cmd/ergo/lint_cmd.ergo",
       "decl": "RunLint",
-      "from": "\tlet policyOk = lint.PolicyPassed(res, opts.Strict) && loaded.CheckDiags.Len() == 0 && !loaded.AnyParseErr\n",
-      "to": "\tlet policyOk = lint.PolicyPassed(res, false) && loaded.CheckDiags.Len() == 0 && !loaded.AnyParseErr\n",
+      "from": "\tlet policyOk = lint.PolicyPassed(res, opts.Strict) && loaded.CheckDiags.Len() == 0 && !loaded.AnyParseErr && ratchetOk\n",
+      "to": "\tlet policyOk = lint.PolicyPassed(res, false) && loaded.CheckDiags.Len() == 0 && !loaded.AnyParseErr && ratchetOk\n",
       "rule": "ergo lint --strict treats warning findings as policy failures.",
       "killers": ["compiler/cmd/ergo:LintCmdStrictAndGateAndRulesAndInvalidConfig"]
     },
@@ -220,6 +220,26 @@
       "to": "\t\tif code != 0 {\n\t\t\tfinalCode = code\n\t\t}\n",
       "rule": "ergo verify short-circuits remaining stages after a failed stage.",
       "killers": ["compiler/cmd/ergo:VerifyCmdPipelineJsonAndShortCircuitAndMutantsSubcommand"]
+    },
+    {
+      "name": "lint-cmd-ratchet-ignored",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "RunLint",
+      "from": "let ratchetOk = if wantWorkspace { checkDuplicateRatchet(workDir, opts.Paths, res) } else { true }",
+      "to": "let ratchetOk = true",
+      "rule": "ergo lint with duplicate-func on records the counts and fails when one rises.",
+      "killers": ["compiler/cmd/ergo:LintCmdRunsWorkspaceRuleAndHoldsTheRatchet"]
+    },
+    {
+      "name": "fix-cmd-hoist-dropped",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS",
+      "file": "compiler/cmd/ergo/fix_cmd.ergo",
+      "decl": "executeFix",
+      "from": "maps.GetOr(fixesByRel, rel, []lint.Fix{}).Concat(moved)",
+      "to": "maps.GetOr(fixesByRel, rel, []lint.Fix{})",
+      "rule": "ergo fix applies the duplicate-func moves with the other lint fixes.",
+      "killers": ["compiler/cmd/ergo:FixCmdHoistsTheExactDuplicate"]
     }
   ]
 }

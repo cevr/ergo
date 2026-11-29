@@ -14,6 +14,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -165,7 +166,11 @@ func (d *dumper) node(depth int, n Node) {
 			inv = "-"
 		}
 		d.line(depth, "LawReach %s Never=%d Word=%d Path=%d Lbrack=%d Rbrack=%d Invariant=%s", at, x.Never, x.Word, b01(x.Path), x.Lbrack, x.Rbrack, inv)
-		d.list(c, idents(x.Targets))
+		targets := x.Targets
+		if x.To != nil {
+			targets = append(targets[:len(targets):len(targets)], x.To)
+		}
+		d.list(c, idents(targets))
 		d.node(c, x.Pred)
 	case *ExternSpec:
 		d.line(depth, "ExternSpec %s Extern=%d Go=%d", at, x.Extern, x.Go)
@@ -366,7 +371,10 @@ func (d *dumper) node(depth int, n Node) {
 		d.line(depth, "MachineType %s Machine=%d Lbrack=%d Rbrack=%d Lbrace=%d Rbrace=%d", at, x.Machine, x.Lbrack, x.Rbrack, x.Lbrace, x.Rbrace)
 		d.node(c, x.State)
 		d.node(c, x.Signal)
-		d.list(c, exprs(x.Entries))
+		// The view holds the fair entries among the others, in source order.
+		entries := append(x.Entries[:len(x.Entries):len(x.Entries)], x.Fair...)
+		slices.SortFunc(entries, func(a, b *MachineEntry) int { return int(a.NamePos) - int(b.NamePos) })
+		d.list(c, exprs(entries))
 		d.list(c, exprs(x.Laws))
 	case *TupleExpr:
 		d.line(depth, "TupleExpr %s Lparen=%d Rparen=%d", at, x.Lparen, x.Rparen)

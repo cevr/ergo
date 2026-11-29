@@ -212,7 +212,35 @@ func (l *lowerer) reachRuns(b *strings.Builder, law *check.Law, scope *namer, en
 	// target is a predicate: always p never reaches a state where p is
 	// false, and sometimes p reaches one where p is true.
 	kind, target, pred := law.Decl.Reach.Kind(), "", ""
-	if law.Pred != nil {
+	fair := "nil"
+	if law.To != nil {
+		// A liveness law (X-LIVE): its predicates p and q, and the
+		// fairness of each listed signal, by its variant.
+		for _, f := range []*check.Func{law.Pred, law.To} {
+			pf := l.useFunc(f, site)
+			targets = append(targets, "func("+s+" "+state+") bool { return "+pf.callText(pf.envLead(env), []string{s})+" }")
+			names = append(names, f.Name)
+		}
+		pred = law.Pred.Name
+		fp := l.helper("explore")
+		var fs []string
+		vs, _ := testplan.Domain(md.signal)
+		for _, v := range vs {
+			f := fp + ".Unfair"
+			if len(v.Children) == 1 {
+				if vn, ok := v.Children[0].Type.(*check.Named); ok {
+					switch law.Fair[vn.Obj] {
+					case "weak":
+						f = fp + ".Weak"
+					case "strong":
+						f = fp + ".Strong"
+					}
+				}
+			}
+			fs = append(fs, f)
+		}
+		fair = "[]" + fp + ".Fair{" + strings.Join(fs, ", ") + "}"
+	} else if law.Pred != nil {
 		pf := l.useFunc(law.Pred, site)
 		test := pf.callText(pf.envLead(env), []string{s})
 		if kind == "always" {
@@ -263,6 +291,7 @@ func (l *lowerer) reachRuns(b *strings.Builder, law *check.Law, scope *namer, en
 	b.WriteString("\t\t\tsignalType: " + strconv.Quote(l.ergoType(md.signal)) + ",\n")
 	b.WriteString("\t\t\ttargets: []func(" + state + ") bool{" + strings.Join(targets, ", ") + "},\n")
 	b.WriteString("\t\t\tnames: []string{" + quoteAll(names) + "},\n")
+	b.WriteString("\t\t\tfair: " + fair + ",\n")
 	b.WriteString("\t\t\tkey: " + key + ",\n")
 	b.WriteString("\t\t\tkeyless: " + strconv.Quote(keyless) + ",\n")
 	b.WriteString("\t\t\tmachines: " + machines + ",\n")
@@ -550,6 +579,7 @@ type $Graph[S, E any] struct {
 	signalType string
 	targets    []func(S) bool
 	names      []string
+	fair       []$explore.Fair
 	key        func(*$explore.Key, S)
 	keyless    string
 	machines   []string
@@ -605,6 +635,9 @@ type $Node[S, E any] struct {
 // with a budget of states. It returns how the law holds; a law that does
 // not hold sets where and panics as a refuted law ($Refuted).
 func $Explore[S, E any](g $Graph[S, E], kind string, seed uint64, budget int, name, at string, where *string) string {
+	if kind == "leadsto" || kind == "never leadsto" {
+		return $ExploreLive(g, kind, budget, name, at, where)
+	}
 	note, bounded := "", false
 	if g.starts != nil && g.signals != nil {
 		if g.key == nil {
@@ -675,6 +708,65 @@ func $Program[S, E any](g $Graph[S, E], name, suffix string, m int, start S, sig
 		text += "\t\t\t" + line + "\n"
 	}
 	return text + "\t\t}\n\t}"
+}
+
+// $ExploreLive decides a liveness law (X-LIVE) on the whole graph by
+// runtime/explore's Leadsto: leadsto p q holds when no fair run meets p
+// and never q after it, and never leadsto p q when one does, shown by its
+// lasso. A search the budget stops proves neither: leadsto passes, not
+// proved, and never leadsto fails, not found (an existential law, as
+// sometimes is).
+func $ExploreLive[S, E any](g $Graph[S, E], kind string, budget int, name, at string, where *string) string {
+	itoa := $strconv.Itoa
+	law := $strings.TrimPrefix(name, "law ")
+	if g.starts == nil || g.signals == nil || g.key == nil {
+		*where = "not decided"
+		$Refute(at, "a liveness law is decided only on the machine's whole graph, which cannot be listed or keyed here: "+g.keyless)
+	}
+	x := $explore.Graph[S, E]{Starts: g.starts, Signals: g.signals, Step: g.step, Key: g.key}
+	r := $explore.Leadsto(x, g.targets[0], g.targets[1], g.fair, budget)
+	leads := g.names[0] + " leads to " + g.names[1]
+	if !r.Complete {
+		if kind == "leadsto" {
+			return "not proved: explored " + itoa(r.States) + " states"
+		}
+		*where = itoa(r.States) + " states"
+		$Refute(at, "not found: the search stopped at "+itoa(r.States)+" states, and only a fair run it saw whole shows that "+leads+" does not hold\n"+$Replay(g.file, law, "--states "+itoa(budget)))
+	}
+	if !r.Found {
+		if kind == "never leadsto" {
+			*where = itoa(r.States) + " states, every fair run"
+			$Refute(at, "every fair run "+leads+" ("+itoa(r.States)+" states)\n"+$Replay(g.file, law, "--states "+itoa(budget)))
+		}
+		return "proved: " + itoa(r.States) + " states, " + itoa(r.Edges) + " edges"
+	}
+	l := r.Lasso
+	stem := make([]E, len(l.Stem))
+	for i, e := range l.Stem {
+		stem[i] = g.signals[e]
+	}
+	cycle := make([]E, len(l.Cycle))
+	for i, e := range l.Cycle {
+		cycle[i] = g.signals[e]
+	}
+	met := g.starts[l.Start]
+	for _, e := range stem[:l.At] {
+		met, _ = g.step(met, e)
+	}
+	text := "from " + g.show(g.starts[l.Start]) + " with " + $Signals(g, stem) + ", which meets " + g.show(met) + ", where " + g.names[0] + " holds, after " + itoa(l.At) + " signals"
+	if len(cycle) == 0 {
+		text += ", then stays forever"
+	} else {
+		text += ", then repeats " + $Signals(g, cycle) + " forever"
+	}
+	text += ", and " + g.names[1] + " holds at none of its states after that"
+	replay := $Replay(g.file, law, "--states "+itoa(r.States))
+	if kind == "never leadsto" {
+		return "proved by the fair run " + text + "\n" + replay
+	}
+	*where = itoa(r.States) + " states, " + itoa(len(stem)) + " + " + itoa(len(cycle)) + " signals"
+	$Refute(at, "the fair run "+text+"\n"+replay)
+	return ""
 }
 
 func $Refute(at, text string) { panic($Assertion{at: at, text: text, what: "law refuted", declaration: at}) }

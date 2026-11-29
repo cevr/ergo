@@ -1,0 +1,163 @@
+import machines
+import slices
+
+// AdmitSound admits the k oldest waiters; it is what the desk runs.
+type AdmitSound {}
+
+// AdmitAllAtOnce admits every waiter at one event: the herd.
+type AdmitAllAtOnce {}
+
+// AdmitNewestFirst admits the k newest waiters, so an old one can wait forever.
+type AdmitNewestFirst {}
+
+// AdmitFault is the admission rule, the sound one or a broken one.
+type AdmitFault = AdmitSound | AdmitAllAtOnce | AdmitNewestFirst
+
+// AdmitBatch splits the waiters seqs (each a start's arrival order) into those one admit event lets go and the rest: under AdmitSound the k oldest (at least one), in order.
+func AdmitBatch(seqs []int, k int, fault AdmitFault) ([]int, []int) {
+	let sorted = slices.Sort(seqs)
+	let n = if k < 1 { 1 } else { k }
+	let take = match fault {
+	case AdmitAllAtOnce:
+		sorted.Len()
+	case AdmitSound, AdmitNewestFirst:
+		if n < sorted.Len() { n } else { sorted.Len() }
+	}
+	match fault {
+	case AdmitNewestFirst:
+		(sorted[sorted.Len()-take:], sorted[:sorted.Len()-take])
+	case AdmitSound, AdmitAllAtOnce:
+		(sorted[:take], sorted[take:])
+	}
+}
+
+// AdmitWaiter is one start waiting on an ended hold: its arrival order and the admit event by which it must be gone.
+type AdmitWaiter { Seq int, Deadline int }
+
+// AdmitWorld is the waiters of one ended hold, the admit events so far, how many left at the last one, and the next arrival's order.
+type AdmitWorld {
+	Queue  []AdmitWaiter,
+	Events int,
+	Last   int,
+	Next   int,
+}
+
+// AdmitSignal is a start arriving at the ended hold, or one admit event.
+type AdmitSignal = WaiterArrives{} | AdmitEvent{}
+
+func admitK() int { 2 }
+
+// FirstAdmitWorld has no waiters and no events.
+func FirstAdmitWorld() AdmitWorld { AdmitWorld{Queue: []AdmitWaiter{}, Events: 0, Last: 0, Next: 0} }
+
+// StepAdmit is one signal under fault. A waiter at position p on arrival is due by p/K + 1 events after it, which FIFO admission of K per event meets.
+func StepAdmit(s AdmitWorld, sig AdmitSignal, fault AdmitFault) machines.Decision[AdmitWorld, string] {
+	let mut w = s
+	match sig {
+	case WaiterArrives:
+		if w.Queue.Len() >= 5 || w.Next >= 7 {
+			return machines.Ignore
+		}
+		w.Queue = w.Queue.Append(AdmitWaiter{Seq: w.Next, Deadline: w.Events + w.Queue.Len()/admitK() + 1})
+		w.Next = w.Next + 1
+		machines.Enter[AdmitWorld]{Next: w}
+	case AdmitEvent:
+		if w.Events >= 8 {
+			return machines.Ignore
+		}
+		let mut seqs = []int{}
+		for _, q in w.Queue {
+			seqs = seqs.Append(q.Seq)
+		}
+		let (batch, _) = AdmitBatch(seqs, admitK(), fault)
+		let mut rest = []AdmitWaiter{}
+		for _, q in w.Queue {
+			if !slices.Contains(batch, q.Seq) {
+				rest = rest.Append(q)
+			}
+		}
+		w.Queue = rest
+		w.Last = batch.Len()
+		w.Events = w.Events + 1
+		machines.Enter[AdmitWorld]{Next: w}
+	}
+}
+
+func admitFew(w AdmitWorld) bool { w.Last <= admitK() }
+func admitNoneStarve(w AdmitWorld) bool {
+	for _, q in w.Queue {
+		if w.Events >= q.Deadline {
+			return false
+		}
+	}
+	true
+}
+func admitFullBatch(w AdmitWorld) bool { w.Last == admitK() && w.Queue.Len() > 0 }
+
+func admitDesign(s AdmitWorld, sig AdmitSignal) machines.Decision[AdmitWorld, string] {
+	StepAdmit(s, sig, AdmitSound)
+}
+
+// EndedHoldAdmission is the waiters of a hold that has ended, let go at admit events: at most K at each, oldest first, so a hold's end never starts a herd and every waiter goes within a bounded number of events.
+type EndedHoldAdmission machine[AdmitWorld, AdmitSignal] {
+	initial: FirstAdmitWorld(),
+	step:    admitDesign,
+
+	law AtMostKPerEvent always admitFew,
+	law NoWaiterStarves always admitNoneStarve,
+	law SomeWaitForTheNextEvent sometimes admitFullBatch,
+}
+
+func brokeFew(w AdmitWorld) bool    { !admitFew(w) }
+func brokeStarve(w AdmitWorld) bool { !admitNoneStarve(w) }
+func admitHerd(s AdmitWorld, sig AdmitSignal) machines.Decision[AdmitWorld, string] {
+	StepAdmit(s, sig, AdmitAllAtOnce)
+}
+func admitNewest(s AdmitWorld, sig AdmitSignal) machines.Decision[AdmitWorld, string] {
+	StepAdmit(s, sig, AdmitNewestFirst)
+}
+
+// EndedHoldAdmitsAllAtOnce shows AtMostKPerEvent catches a hold's end that lets every waiter go at one instant.
+type EndedHoldAdmitsAllAtOnce machine[AdmitWorld, AdmitSignal] {
+	initial: FirstAdmitWorld(),
+	step:    admitHerd,
+	law Breaks sometimes brokeFew,
+}
+
+// EndedHoldAdmitsNewestFirst shows NoWaiterStarves catches an admission that serves the newest waiters first.
+type EndedHoldAdmitsNewestFirst machine[AdmitWorld, AdmitSignal] {
+	initial: FirstAdmitWorld(),
+	step:    admitNewest,
+	law Breaks sometimes brokeStarve,
+}
+
+// AdmitsFewAtATime: n starts held on one hold that has ended leave it k at each admit event (AdmitEnded), oldest first, and all are gone after ceil(n/k) events.
+law AdmitsFewAtATime(seed int) {
+	let now = int64(1000)
+	let x = ((seed % 1000003) + 1000003) % 1000003
+	let n = 1 + x%7
+	let k = 1 + (x/7)%3
+	let d = NewDesk()
+	let ev = Evidence{AtlasHold: false, Kind: "turn", Status: 429, ErrorType: "rate_limit_error", WindowRejected: false, PoolRejected: false, UntilMs: now + int64(500), HeaderNames: []string{"retry-after"}}
+	let mut i = 0
+	for i < n {
+		let _ = Answer(d, lawRefusal("s\(i)", "L1", "opus", ev), now)
+		i = i + 1
+	}
+	let order = HeldIDs(d)
+	let early = AdmitEnded(d, AdmitRate{PerEvent: k}, now).Len() == 0
+	let later = now + int64(100000)
+	let mut gone = []string{}
+	let mut events = 0
+	let mut few = true
+	for HeldIDs(d).Len() > 0 && events <= n {
+		let batch = AdmitEnded(d, AdmitRate{PerEvent: k}, later)
+		few = few && batch.Len() <= k && batch.Len() > 0
+		for _, id in batch {
+			gone = gone.Append(id)
+		}
+		events = events + 1
+	}
+	let none = AdmitEnded(NewDesk(), AdmitRate{PerEvent: k}, later).Len() == 0
+	few && none && gone == order && events == (n+k-1)/k && early
+}

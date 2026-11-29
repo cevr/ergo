@@ -1,0 +1,61 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/syntax
+import fs
+import fstest
+import strings
+
+func patternUnit(src string) load.Unit {
+	load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+}
+
+// contentText is std content's declarations a mapper and the evaluator
+// read (internal/sketch/std/content), as a test's std holds them.
+let contentText = "type AssetOrigin =\n\t| FileAsset{Path string, Package string}\n\t| InlineDerive{Package string, File string, Target string, Line uint32, Col uint32}\n\ntype CompanionAsset { Path string, Bytes []byte }\n\ntype ContentInput { Target string, Origin AssetOrigin, MediaKind string, Bytes []byte, Companions []CompanionAsset }\n\ntype SourceSpan { Start uint32, End uint32 }\n\ntype SpanMapping { Generated SourceSpan, Companion Option[uint32], Source SourceSpan, Label string }\n\ntype SourceSpanMap { Entries []SpanMapping }\n\ntype DiagSeverity = Error{} | Warning{}\n\ntype MapperDiag { Severity DiagSeverity, Companion Option[uint32], Span SourceSpan, Code string, Message string, Hint string }\n\ntype MappedErgo { Source string, Spans SourceSpanMap, Diags []MapperDiag, Digest []byte }\n\ntype Plan { Mapper func(ContentInput) MappedErgo, MediaKind string, Bytes []byte, Companions []CompanionAsset }\n"
+
+// recText is a std mapper: type T is a record of one field named by the
+// payload, and ParseT, its span the payload's bytes.
+let recText = "import content\n\nfunc Rec(field string) content.Plan {\n\tcontent.Plan{Mapper: mapRec, MediaKind: \"rec\", Bytes: field.Bytes(), Companions: []content.CompanionAsset{}}\n}\n\nfunc mapRec(input content.ContentInput) content.MappedErgo {\n\tlet src = \"type \" + input.Target + \" { \" + input.Bytes.Text() + \" string }\\n\\nfunc Parse\" + input.Target + \"(s string) \" + input.Target + \" {\\n\\t\" + input.Target + \"{\" + input.Bytes.Text() + \": s}\\n}\\n\"\n\tlet at = uint32(5 + input.Target.Len() + 3)\n\tlet sp = content.SpanMapping{Generated: content.SourceSpan{Start: at, End: at + uint32(input.Bytes.Len())}, Companion: None, Source: content.SourceSpan{Start: uint32(0), End: uint32(input.Bytes.Len())}, Label: \"field\"}\n\tcontent.MappedErgo{Source: src, Spans: content.SourceSpanMap{Entries: []content.SpanMapping{sp}}, Diags: []content.MapperDiag{}, Digest: []byte{}}\n}\n"
+
+func testStd() fstest.Memory {
+	let m = fstest.NewMemory()
+	m.MkdirAll("/std/content") catch {
+	case fs.Denied, fs.Failed:
+	}
+	m.MkdirAll("/std/rec") catch {
+	case fs.Denied, fs.Failed:
+	}
+	m.WriteFile("/std/content/content.ergo", contentText) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+	}
+	m.WriteFile("/std/rec/rec.ergo", recText) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+	}
+	m
+}
+
+// ExpandUnitIsDeterministicAndPointsAtTheDerive: a derive expands on
+// compiler/eval to the file its mapper writes, twice the same; the shell
+// keeps every offset of the file as written; a diagnostic in the
+// generated file stands inside the derive's string, at the bytes its
+// span maps; one in the package's own file stays where it is.
+test ExpandUnitIsDeterministicAndPointsAtTheDerive {
+	let src = "import rec\n\ntype User derive rec.Rec(\"Name\")\n\nfunc main() {}\n"
+	let m = testStd()
+	let (a, b) = with context { fs.Files: m } { (ExpandUnit(patternUnit(src), []string{src}, "/std"), ExpandUnit(patternUnit(src), []string{src}, "/std")) }
+	assert a.Diags.Len() == 0 && a.Gen.Len() == 1 && a.Orig == 1
+	assert a.Gen[0].File.Src == b.Gen[0].File.Src
+	assert strings.HasPrefix(a.Gen[0].File.Src, "type User { Name string }") && strings.Contains(a.Gen[0].File.Src, "func ParseUser(")
+	assert a.Srcs[0].Len() == src.Len() && a.Unit.Files.Len() == 2 && strings.Contains(a.Srcs[0], "let _ = ")
+	let at = strings.Index(src, "\"Name\"") + 1
+	let (f, off, n, _) = RemapOf(a, 1, 12, 4, "S104", "gen")
+	assert f == 0 && off == at && n == 4
+	let (f0, off0, n0, m0) = RemapOf(a, 0, 7, 2, "S104", "own")
+	assert f0 == 0 && off0 == 7 && n0 == 2 && m0 == "own"
+}

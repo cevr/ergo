@@ -200,6 +200,116 @@
       "to": "\t\tif name == \"\" {\n\t\t\tcontinue\n\t\t}\n\t\tout = out.Append",
       "rule": "A row with a member that is no named type (a row parameter E) is open, and its rest arm no finding.",
       "killers": ["compiler/lint:WildcardCatchSparesAnOpenRow"]
+    },
+    {
+      "name": "dup-min-lines-ignored",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS",
+      "file": "compiler/lint/duplicates.ergo",
+      "decl": "copiesOf",
+      "from": "d.Lines < DuplicateMinLines ||",
+      "to": "d.Lines < 1 ||",
+      "rule": "duplicate-func weighs functions of at least DuplicateMinLines lines.",
+      "killers": ["compiler/lint:DuplicateFuncsReportTiersAndDestinations"]
+    },
+    {
+      "name": "dup-generated-read",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS",
+      "file": "compiler/lint/duplicates.ergo",
+      "decl": "copiesOf",
+      "from": " || IsGeneratedSource(u.Files[d.File].Src) {",
+      "to": " {",
+      "rule": "A file a generator wrote (its Code generated header) is not read.",
+      "killers": ["compiler/lint:DuplicateFuncsReportTiersAndDestinations"]
+    },
+    {
+      "name": "dup-similar-of-one-exact",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS",
+      "file": "compiler/lint/duplicates.ergo",
+      "decl": "groupBy",
+      "from": "\t\t\tif exacts.Len() < 2 {\n\t\t\t\tcontinue\n\t\t\t}\n",
+      "to": "",
+      "rule": "A similar group holds two Exact hashes or more; one Exact hash is the exact tier alone.",
+      "killers": ["compiler/lint:DuplicateFuncsReportTiersAndDestinations"]
+    },
+    {
+      "name": "dup-destination-ignores-cycles",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS",
+      "file": "compiler/lint/duplicates.ergo",
+      "decl": "destinationOf",
+      "from": "if q != d && reachOf(ws, q)[d] {",
+      "to": "if false {",
+      "rule": "The destination may import every linted package the copies use: none of them reaches it.",
+      "killers": ["compiler/lint:DuplicateDestinationIsTheLowestCommonPackage"]
+    },
+    {
+      "name": "dup-similar-not-hint",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS",
+      "file": "compiler/lint/duplicates.ergo",
+      "decl": "duplicateFinding",
+      "from": "(SeverityHint, \"\\(m.d.Name) is ",
+      "to": "(sev, \"\\(m.d.Name) is ",
+      "rule": "A similar group is a hint.",
+      "killers": ["compiler/lint:DuplicateFuncsReportTiersAndDestinations"]
+    },
+    {
+      "name": "dup-ratchet-rise-recorded",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS",
+      "file": "compiler/lint/duplicates.ergo",
+      "decl": "Ratcheted",
+      "from": "\t\t\treturn (r, true)\n",
+      "to": "\t\t\treturn (Ratchet{Lines: r.Lines.Put(paths, now)}, true)\n",
+      "rule": "A ratchet count may only fall: a rise keeps the recorded line.",
+      "killers": ["compiler/lint:law:RatchetOnlyFalls"]
+    },
+    {
+      "name": "reach-file-unproven",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS",
+      "file": "compiler/lint/reach.ergo",
+      "decl": "ReachOf",
+      "from": "\t\treturn FileReach\n",
+      "to": "\t\treturn ProgramReach\n",
+      "rule": "Every row of the file-reach table is declared FileReach.",
+      "killers": ["compiler/lint:NarrowReachIsProven"]
+    },
+    {
+      "name": "reach-file-reads-sibling",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS",
+      "file": "compiler/lint/run.ergo",
+      "decl": "runWith",
+      "from": "runCommentRules(conf, f.Parsed, fi, f.Rel, &raw)",
+      "to": "runCommentRules(conf, u.Files[u.Files.Len()-1].Parsed, fi, f.Rel, &raw)",
+      "rule": "A file-reach rule reads the file its findings stand in alone.",
+      "killers": ["compiler/lint:law:FileReachReadsItsFile"]
+    },
+    {
+      "name": "suppress-workspace-by-rel",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS",
+      "file": "compiler/lint/run.ergo",
+      "decl": "applySuppressions",
+      "from": "if wsName != \"\" && slices.Contains(workspaceReachRules, d.Rule) {",
+      "to": "if false {",
+      "rule": "A workspace-reach rule's directive names its file as the workspace does, as its findings do.",
+      "killers": ["compiler/lint:DuplicateFuncsReportTiersAndDestinations"]
+    },
+    {
+      "name": "hoist-keeps-dest-qualifier",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS",
+      "file": "compiler/lint/hoist.ergo",
+      "decl": "planHoist",
+      "from": "\t\t\t\tinner = inner.Append((s.At - start, local.Len() + 1, \"\"))\n",
+      "to": "",
+      "rule": "The moved function names its new package's declarations without a qualifier.",
+      "killers": ["compiler/lint:HoistMovesTheExactGroup"]
+    },
+    {
+      "name": "hoist-keeps-unused-import",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS",
+      "file": "compiler/lint/hoist.ergo",
+      "decl": "planHoist",
+      "from": "\t\t\t\tfe.drops = fe.drops.Append(im.Path)\n",
+      "to": "",
+      "rule": "An import only the deleted copy used is dropped.",
+      "killers": ["compiler/lint:HoistMovesTheExactGroup"]
     }
   ]
 }

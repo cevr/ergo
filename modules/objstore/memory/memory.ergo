@@ -1,0 +1,87 @@
+// Package memory is an objstore.Store in the process's memory. Every copy
+// of a Store is the same store: its objects and its count of writes are
+// one sync.Ref, so each operation is one atomic step of it, and of writes
+// at once on one key each sees the others whole. A tag is the count of
+// the store's writes at the write, so no two versions share a tag, even
+// of a key deleted and created again. Its objects end with the process;
+// package file keeps them on a disk.
+
+import github.com/cevr/ergo/modules/objstore/objstore
+import option
+import slices
+import strings
+import sync
+
+type entry { Bytes string, Tag objstore.Tag }
+
+type state { objects Map[objstore.Key, entry], writes int }
+
+// Store is the memory store. New makes an empty one.
+type Store { state sync.Ref[state] } implements objstore.Store
+
+// New is an empty store.
+func New() Store { Store{state: sync.NewRef(state{objects: Map[objstore.Key, entry]{}, writes: 0})} }
+
+func Get(s Store, key objstore.Key, r objstore.Range) objstore.Object fails objstore.NotFound | objstore.Unavailable {
+	match s.state.Get().objects.Get(key) {
+	case option.Some{e}:
+		objstore.Object{Bytes: objstore.Cut(e.Bytes, r), Tag: e.Tag}
+	case option.None:
+		objstore.NotFound{Key: key}
+	}
+}
+
+func CreateIfAbsent(s Store, key objstore.Key, bytes string) objstore.Tag fails objstore.Exists | objstore.Unavailable {
+	let tag = sync.Modify(s.state, func(st state) (option.Option[objstore.Tag], state) {
+		if st.objects.Get(key) != option.None {
+			return (option.None, st)
+		}
+		let t = objstore.Tag("\(st.writes + 1)")
+		(option.Some[objstore.Tag]{t}, state{objects: st.objects.Put(key, entry{Bytes: bytes, Tag: t}), writes: st.writes + 1})
+	})
+	match tag {
+	case option.Some{t}:
+		t
+	case option.None:
+		objstore.Exists{Key: key}
+	}
+}
+
+func PutIfMatch(s Store, key objstore.Key, bytes string, tag objstore.Tag) objstore.Tag fails objstore.Stale | objstore.Unavailable {
+	let won = sync.Modify(s.state, func(st state) (option.Option[objstore.Tag], state) {
+		match st.objects.Get(key) {
+		case option.Some{e}:
+			if e.Tag != tag {
+				return (option.None, st)
+			}
+		case option.None:
+			return (option.None, st)
+		}
+		let t = objstore.Tag("\(st.writes + 1)")
+		(option.Some[objstore.Tag]{t}, state{objects: st.objects.Put(key, entry{Bytes: bytes, Tag: t}), writes: st.writes + 1})
+	})
+	match won {
+	case option.Some{t}:
+		t
+	case option.None:
+		objstore.Stale{Key: key}
+	}
+}
+
+func Delete(s Store, key objstore.Key) fails objstore.Unavailable {
+	s.state.Update(func(st state) state { state{objects: st.objects.Delete(key), writes: st.writes} })
+}
+
+func List(s Store, prefix string) []objstore.Key fails objstore.Unavailable {
+	let mut keys = []objstore.Key{}
+	for k, _ in s.state.Get().objects {
+		if strings.HasPrefix(string(k), prefix) {
+			keys = keys.Append(k)
+		}
+	}
+	slices.SortFunc(keys, func(a objstore.Key, b objstore.Key) int { strings.Compare(string(a), string(b)) })
+}
+
+// fresh is the context objstore's laws run Store under: an empty store
+// each case.
+let fresh = context { objstore.Store: New(), objstore.Objects: New() }
