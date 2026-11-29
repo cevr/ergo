@@ -1,3 +1,4 @@
+import cmp
 import github.com/cevr/ergo/modules/atlas/adapter
 import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/atlas/tools
@@ -13,6 +14,11 @@ type CachePolicy { Breakpoints int, TTL string }
 
 // AnthropicCachePolicy is the Anthropic adapter's prompt-cache policy: four breakpoints (the most the Messages API allows), each a 5-minute ephemeral cache. They go, in this order of priority, at the end of the conversation, at the end of the conversation the previous turn sent, after the system prompt, and after the last tool, so each turn writes the prefix the next one reads.
 func AnthropicCachePolicy() CachePolicy { CachePolicy{Breakpoints: 4, TTL: "5m"} }
+
+// CanonicalTools is ts in the order a cached prefix needs, by name: the order its caller registered them in (a map's, a registry's) may differ from turn to turn, and the bytes before a breakpoint may not.
+func CanonicalTools(ts []llm.ToolSpec) []llm.ToolSpec {
+	slices.SortFunc(ts, func(a llm.ToolSpec, b llm.ToolSpec) int { cmp.Compare(a.Name, b.Name) })
+}
 
 func cacheControl(ttl string) json.Value {
 	let mut members = []json.Member{json.Member{Key: "type", Value: JSONString("ephemeral")}}
@@ -198,11 +204,31 @@ func seededTurn(x int, i int) []llm.Message {
 	}
 }
 
-func seededRequest(x int, msgs []llm.Message) llm.Request {
-	llm.Request{System: "you are worker \(x % 5)", Messages: msgs, Tools: if x%4 == 0 { []llm.ToolSpec{} } else { tools.ToolSpecsForRole(subagent.RoleRoot) }, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 1024}
+// registered is the root role's tools in the order a registry handed them over on turn i: rotated and, on odd turns, reversed, so the order differs between turns.
+func registered(x int, i int) []llm.ToolSpec {
+	let ts = tools.ToolSpecsForRole(subagent.RoleRoot)
+	if ts.Len() == 0 {
+		return ts
+	}
+	let k = (x + i) % ts.Len()
+	let rotated = slices.Concat(ts.Slice(k, ts.Len()), ts.Slice(0, k))
+	if i%2 == 0 {
+		return rotated
+	}
+	let mut out = []llm.ToolSpec{}
+	let mut j = rotated.Len() - 1
+	for j >= 0 {
+		out = out.Append(rotated[j])
+		j = j - 1
+	}
+	out
 }
 
-// AppendedTurnsKeepThePrefix: over a seeded conversation, turn n+1's request caches, before its last breakpoint, bytes that extend every prefix turn n cached, so a turn appended never moves an earlier breakpoint's prefix; no request places more breakpoints than the policy allows, and every request after the first has one.
+func seededRequest(x int, i int, msgs []llm.Message) llm.Request {
+	llm.Request{System: "you are worker \(x % 5)", Messages: msgs, Tools: if x%4 == 0 { []llm.ToolSpec{} } else { registered(x, i) }, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 1024}
+}
+
+// AppendedTurnsKeepThePrefix: over a seeded conversation whose tools are registered in a different order each turn, turn n+1's request caches, before its last breakpoint, bytes that extend every prefix turn n cached, so a turn appended never moves an earlier breakpoint's prefix; no request places more breakpoints than the policy allows, and every request after the first has one.
 law AppendedTurnsKeepThePrefix(seed int) {
 	let x = ((seed % 100000) + 100000) % 100000
 	let pol = ValidateEndpointPolicy(EndpointSpec{Driver: adapter.AnthropicDirect, OriginOverride: option.None, PathOverride: option.None, ExtraHeaders: []http.Field{}, EnvVars: []EnvEntry{}, ChatGPTAccountID: option.None, Gate: DefaultOfficialSupportGate()}) catch {
@@ -214,7 +240,7 @@ law AppendedTurnsKeepThePrefix(seed int) {
 	let mut ok = true
 	let mut i = 0
 	for i < 2+x%6 {
-		let body = BuildAnthropicRequest(pol, adapter.ModelID("claude-sonnet-4-5"), seededRequest(x, msgs), WireStream) catch {
+		let body = BuildAnthropicRequest(pol, adapter.ModelID("claude-sonnet-4-5"), seededRequest(x, i, msgs), WireStream) catch {
 		case llm.UnsupportedSchema, llm.InvalidRequest:
 			return false
 		}
