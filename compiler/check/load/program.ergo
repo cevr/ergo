@@ -115,25 +115,29 @@ func OutsideArts(imports []string, dir string, tab Tables, held []string, have [
 		h = h.Append(p.Path)
 	}
 	let ifs = Interfaces(pkgs, tab.Ext, tab.Foreign, have)
+	let mut us = []Unit{}
+	for p in pkgs {
+		us = us.Append(outsideUnit(p, tab))
+	}
 	let mut out = arts
 	let mut done = []bool{}
-	for _ in pkgs {
+	for _ in us {
 		done = done.Append(false)
 	}
-	let mut left = pkgs.Len()
+	let mut left = us.Len()
 	for left > 0 {
 		let mut progress = false
 		for pass in 0..2 {
 			if progress {
 				break
 			}
-			for i, p in pkgs {
+			for i, u in us {
 				if done[i] || (pass == 1 && progress) {
 					continue
 				}
 				let mut ready = true
-				for q in bind.Imports(p.Files) {
-					for j, r in pkgs {
+				for q in bind.Imports(u.Files) {
+					for j, r in us {
 						if r.Path == q && j != i && !done[j] {
 							ready = false
 						}
@@ -142,9 +146,7 @@ func OutsideArts(imports []string, dir string, tab Tables, held []string, have [
 				if pass == 0 && !ready {
 					continue
 				}
-				let t = Tables{Ext: tab.Ext, Foreign: tab.Foreign, PkgName: p.Path[strings.LastIndex(p.Path, "/")+1 : p.Path.Len()], PkgPath: p.Path}
-				let u = Unit{Tab: t, Files: p.Files, Paths: []string{}, Path: p.Path, Dir: "."}
-				out[p.Path] = option.Some[Art]{Value: Prepare(u, out, ifs, threads)}
+				out[u.Path] = option.Some[Art]{Value: prepare(u, out, ifs, threads)}
 				done[i] = true
 				left = left - 1
 				progress = true
@@ -152,6 +154,33 @@ func OutsideArts(imports []string, dir string, tab Tables, held []string, have [
 		}
 	}
 	(h, ifs, out)
+}
+
+// OutsideUnits is the packages the units' imports reach that no unit is,
+// loaded from std (Imported), as units of the run: each with the tables of
+// the unit that first reaches it and its own path. A run holding them
+// binds and loads them with its own (LoadAll), so an importer types its
+// members against them (TypeAt); they are not typed or checked themselves.
+func OutsideUnits(units []Unit, std string) []Unit needs fs.Files {
+	let mut held = []string{}
+	for u in units {
+		held = held.Append(u.Path)
+	}
+	let mut out = []Unit{}
+	for u in units {
+		for p in outsidePkgs(bind.Imports(u.Files), u.Dir, held, std) {
+			held = held.Append(p.Path)
+			out = out.Append(outsideUnit(p, u.Tab))
+		}
+	}
+	out
+}
+
+// outsideUnit is the package p, loaded from std, as a unit read with the
+// importer's tables tab.
+func outsideUnit(p task.Package, tab Tables) Unit {
+	let t = Tables{Ext: tab.Ext, Foreign: tab.Foreign, PkgName: p.Path[strings.LastIndex(p.Path, "/")+1 : p.Path.Len()], PkgPath: p.Path}
+	Unit{Tab: t, Files: p.Files, Paths: []string{}, Path: p.Path, Dir: "."}
 }
 
 func outsidePkgs(imports []string, dir string, held []string, std string) []task.Package needs fs.Files {

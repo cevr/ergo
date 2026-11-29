@@ -21,6 +21,27 @@ func blockParam(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[
 	}
 }
 
+// blockBound is whether the call y's trailing block binds its whole error
+// row: the callee's row is the row parameter E alone, and the block's
+// parameter is a func() T fails E (keep[T, E]). Such a call cannot fail
+// when its block cannot, which only the walk of the block shows.
+func blockBound(env rowEnv, w mut walker, s store.Store, k expr.Pkg, y dense.ID[syntax.Node]) bool {
+	let c = syntax.CallExprOf(k.Parsed[w.file].Tree, y)
+	if !isSome(dense.Unpack(c.Trailing)) || !blockParam(env, w, s, k, y, c) {
+		return false
+	}
+	match sigOf(env, w, s, k, y, c.Fun) {
+	case option.Some{Value: sig}:
+		let ops = store.OperandsOf(s, sig)
+		let row = store.OperandsOf(s, ops[ops.Len()-2])
+		let pops = store.OperandsOf(s, infer.Unmarked(s, ops[syntax.Len(c.Args)]))
+		let prow = store.OperandsOf(s, pops[pops.Len()-2])
+		row.Len() == 1 && store.KindOfType(s, row[0]) == store.KParam && prow.Len() == 1 && prow[0] == row[0]
+	case option.None:
+		false
+	}
+}
+
 // blockArg walks the trailing block b, the argument of the parameter
 // type pt, as a function literal of no parameters (call.go blockLit), and
 // is the call's error row row with the block's row in place of the row
