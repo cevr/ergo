@@ -55,10 +55,11 @@ func returned(k Pkg, file int, x dense.ID[syntax.Node]) bool {
 
 // depRole is the operation type of a foreign type the program loads, a
 // prelude one (Scheduler, Console), read from its package's own roles: the
-// foreign table holds no roles.
+// foreign table holds no roles. A generic one (Hashing[K]) is not read
+// here: its foreign form does not take its arguments yet.
 func depRole(s store.Store, k Pkg, t dense.ID[store.TKey]) option.Option[types.Role] {
 	let f = foreignIdxOf(s, t)
-	if f < 0 || f >= k.Foreign.Len() {
+	if f < 0 || f >= k.Foreign.Len() || k.Foreign[f].Arity > 0 {
 		return option.None
 	}
 	let entry = k.Foreign[f]
