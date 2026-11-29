@@ -356,6 +356,8 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 
 **Runnext**: The one slot of a native worker for the fiber its running fiber last woke, taken before the worker's deque and by no thief, so a hand-off between two fibers stays on one worker; a yield moves it to the deque.
 
+**Reactor** (native): The kernel half of a native worker's waits (`ErgoReactorOps`, `compiler/nativert/fiber.h`). Each worker has its own: an io_uring on Linux, a kqueue on macOS, and a fake in the deterministic mode. A fiber that starts an operation or a timer parks until its worker reaps the completion; a stop cancels the operation through the owner's inbox (models/sched, IoDesign).
+
 **Host-driven program** (direction; owner direction 2026-11-02): A program whose control loop a host owns, such as a game engine, a GUI window or a TUI screen that calls it each frame or event on the host's thread through a declared entry signature, while its capabilities stay separate services provided by a context rather than one platform owning them all.
 
 **Frame (ui)**: std `ui.Frame[E]`, the composer a view writes into: a view is `func(f *ui.Frame[E], s S)`, an explicit borrow and not a capability. The frame holds the retained tree, its view-local cells and its loads; `ui.Render` runs one pass and reconciles what it wrote into a patch (`[]ui.Op[E]`). `E` is the program's signal type.
