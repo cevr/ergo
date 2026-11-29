@@ -5,6 +5,7 @@
 
 import json
 import option
+import slices
 
 let valueCodec = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}
 
@@ -69,15 +70,6 @@ func shapeKeys(t string) []string {
 	[]string{"type", "traits"}
 }
 
-func has(xs []string, x string) bool {
-	for y in xs {
-		if y == x {
-			return true
-		}
-	}
-	false
-}
-
 func shapeOf(id string, v json.Value) Shape fails NotSmithy {
 	let path = "shapes/" + id
 	let o = try object(v, path)
@@ -94,7 +86,7 @@ func shapeOf(id string, v json.Value) Shape fails NotSmithy {
 	for m in o.Members {
 		if m.Key == "traits" {
 			traits = try traitsOf(m.Value, path+"/traits")
-		} else if !has(read, m.Key) {
+		} else if !slices.Contains(read, m.Key) {
 			keys = keys.Append(Unread{Key: m.Key, Value: m.Value})
 		}
 	}
@@ -265,7 +257,7 @@ func memberOf(name string, v json.Value, path string) Member fails NotSmithy {
 func traitsOf(v json.Value, path string) []Trait fails NotSmithy {
 	let mut out = []Trait{}
 	for m in (try object(v, path)).Members {
-		if has(knownTraits, m.Key) {
+		if slices.Contains(knownTraits, m.Key) {
 			out = out.Append(Known{Id: m.Key, Value: m.Value})
 		} else {
 			out = out.Append(Refused{Id: m.Key, Value: m.Value, Why: "a trait the reader does not read yet"})
@@ -357,7 +349,7 @@ law EveryTraitReadOrRefused(picks []int, shapes int) {
 			let p = if picks.Len() == 0 { i } else { picks[at%picks.Len()] }
 			at = at + 1
 			let id = pool[((p%pool.Len())+pool.Len())%pool.Len()]
-			if !has(ids, id) {
+			if !slices.Contains(ids, id) {
 				ids = ids.Append(id)
 			}
 		}
@@ -397,9 +389,9 @@ func sortedIds(ts []Trait) []string {
 	for t in ts {
 		match t {
 		case Known as k:
-			out = out.Append(if has(knownTraits, k.Id) { k.Id } else { "!" })
+			out = out.Append(if slices.Contains(knownTraits, k.Id) { k.Id } else { "!" })
 		case Refused as r:
-			out = out.Append(if has(knownTraits, r.Id) { "!" } else { r.Id })
+			out = out.Append(if slices.Contains(knownTraits, r.Id) { "!" } else { r.Id })
 		}
 	}
 	out

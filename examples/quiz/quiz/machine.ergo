@@ -132,7 +132,7 @@ func Step(q Quiz, s Signal) machines.Decision[Quiz, Picked] fails NoSuchChoice |
 			if Kept(choice, LeftOf(a)) == 0 {
 				return NoMatch{Label: choice.Label}
 			}
-			enter(Calculating{Set: set, Next: a.Question + 1, Answers: appended(answers, Answer{Question: a.Question, Choice: c.Choice - 1})})
+			enter(Calculating{Set: set, Next: a.Question + 1, Answers: answers.Append(Answer{Question: a.Question, Choice: c.Choice - 1})})
 		case Showing:
 			NoQuestion
 		}
@@ -161,14 +161,4 @@ func Labels(set Set, answers []Answer) []string {
 		}
 	}
 	out
-}
-
-// appended is xs and then x, in a new slice: Append may share the array
-// of xs (check-v1 Q2), and an earlier state keeps its own.
-func appended[T](xs []T, x own T) []T {
-	let mut out = []T{}
-	for y in xs {
-		out = out.Append(y)
-	}
-	out.Append(x)
 }

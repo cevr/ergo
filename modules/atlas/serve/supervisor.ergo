@@ -1,4 +1,5 @@
 import actor
+import github.com/cevr/ergo/modules/atlas/cutover
 import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/pool
@@ -188,7 +189,7 @@ func ExecuteThroughStoreOwner(ag actor.Agent[StoreOwnerState], req FencedWriteRe
 	try actor.Call(ag, func(s mut StoreOwnerState) memory.ExecuteResult fails ServeError {
 		if !s.Admitting || s.Quiescing {
 			return CutoverProtocolFailed{
-				Phase:  CutoverPhaseLabel(s.Lease.Phase),
+				Phase:  cutover.PhaseName(s.Lease.Phase),
 				Reason: "admission paused during cutover or drain",
 			}
 		}

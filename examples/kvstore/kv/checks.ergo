@@ -65,7 +65,7 @@ func KeysAreSortedAndDistinctHolds(keys []string) bool fails Broken needs Store 
 			return false
 		}
 	}
-	Sorted(got)
+	slices.IsStrictlySorted(got)
 }
 
 // CompactKeepsContentsHolds checks the law CompactKeepsContents.

@@ -78,15 +78,6 @@ func HandoverManifest(header string, children []TerminalChild) string {
 	text
 }
 
-func closeAll(fds own []net.FD) {
-	let mut cur = fds
-	for cur.Len() > 0 {
-		let (fd, rest) = slices.Take(cur, 0)
-		cur = rest
-		fd.Close()
-	}
-}
-
 // Handover is what an old daemon sends its successor: the manifest and a duplicate of the listening socket (H1), the control socket (H2) and each terminal child's master (H3), in that order.
 type Handover {
 	Manifest    string,
@@ -133,7 +124,7 @@ func WithImage(offer own Handover, image own net.FD) Handover {
 func DropHandover(offer own Handover) {
 	match offer {
 	case Handover{Manifest: _, Descriptors: fds}:
-		closeAll(fds)
+		net.CloseAll(fds)
 	}
 }
 
@@ -152,13 +143,13 @@ func terminalFDs(host net.Host, children []TerminalChild) []net.FD fails ServeEr
 	for c in children {
 		let fd = host.AdoptFD(c.Terminal.Fd()) catch {
 		case net.Failed as e:
-			closeAll(fds)
+			net.CloseAll(fds)
 			return ioFailed("dup_terminal", e.Reason)
 		case net.Denied as e:
-			closeAll(fds)
+			net.CloseAll(fds)
 			return ioFailed("dup_terminal", "denied: \(e.Addr)")
 		case net.Unsupported as e:
-			closeAll(fds)
+			net.CloseAll(fds)
 			return ioFailed("dup_terminal", e.Reason)
 		}
 		fds = fds.Append(fd)
@@ -271,24 +262,24 @@ func reattachTerminals(lines []string, fds own []net.FD, sessions exec.Sessions)
 		let proc = terminalOf(lines[i]) catch {
 		case ServeError as e:
 			fd.Close()
-			closeAll(cur)
+			net.CloseAll(cur)
 			closeChildren(children)
 			return try raiseServeError[[]TerminalChild](e)
 		}
 		let tty = sessions.ReattachPTY(fd.Fd()) catch {
 		case exec.Failed as e:
 			fd.Close()
-			closeAll(cur)
+			net.CloseAll(cur)
 			closeChildren(children)
 			return ioFailed("reattach_terminal", e.Reason)
 		case exec.Denied as e:
 			fd.Close()
-			closeAll(cur)
+			net.CloseAll(cur)
 			closeChildren(children)
 			return ioFailed("reattach_terminal", "denied: \(e.Name)")
 		case exec.Unsupported as e:
 			fd.Close()
-			closeAll(cur)
+			net.CloseAll(cur)
 			closeChildren(children)
 			return ioFailed("reattach_terminal", e.Reason)
 		}
@@ -302,7 +293,7 @@ func reattachTerminals(lines []string, fds own []net.FD, sessions exec.Sessions)
 func adoptSockets(conn own net.UnixConn, manifest string, sent own []net.FD, sessions exec.Sessions) TakenSockets fails ServeError {
 	let all = strings.Split(manifest, "\n")
 	if sent.Len() < 2 || sent.Len() != all.Len()+1 {
-		closeAll(sent)
+		net.CloseAll(sent)
 		conn.Close()
 		return ioFailed("recv_fds", "want the listening and control sockets, one terminal per manifest line and the image its line names")
 	}
@@ -317,7 +308,7 @@ func adoptSockets(conn own net.UnixConn, manifest string, sent own []net.FD, ses
 	let (ctlFD, ttyFDs) = slices.Take(rest, 0)
 	let children = reattachTerminals(slices.Clone(lines[1:]), ttyFDs, sessions) catch {
 	case ServeError as e:
-		closeAll(image)
+		net.CloseAll(image)
 		lnFD.Close()
 		ctlFD.Close()
 		conn.Close()
@@ -325,13 +316,13 @@ func adoptSockets(conn own net.UnixConn, manifest string, sent own []net.FD, ses
 	}
 	let ln = net.ListenFromFD(lnFD) catch {
 	case net.Failed as e:
-		closeAll(image)
+		net.CloseAll(image)
 		ctlFD.Close()
 		closeChildren(children)
 		conn.Close()
 		return ioFailed("adopt_listener", e.Reason)
 	case net.Unsupported as e:
-		closeAll(image)
+		net.CloseAll(image)
 		ctlFD.Close()
 		closeChildren(children)
 		conn.Close()
@@ -339,13 +330,13 @@ func adoptSockets(conn own net.UnixConn, manifest string, sent own []net.FD, ses
 	}
 	let ctl = net.UnixListenFromFD(ctlFD) catch {
 	case net.Failed as e:
-		closeAll(image)
+		net.CloseAll(image)
 		ln.Close()
 		closeChildren(children)
 		conn.Close()
 		return ioFailed("adopt_control", e.Reason)
 	case net.Unsupported as e:
-		closeAll(image)
+		net.CloseAll(image)
 		ln.Close()
 		closeChildren(children)
 		conn.Close()

@@ -1,3 +1,5 @@
+import slices
+
 // The package workflow is the design model of one durable workflow run
 // (the std package workflow of the DURABLE plan, unit W0), checked by
 // `ergo test models/workflow`: a breadth-first search of every state in a
@@ -408,18 +410,6 @@ func bump(xs []int, i int) []int {
 	out
 }
 
-func set(xs []int, i int, v int) []int {
-	let mut out = []int{}
-	for j, x in xs {
-		if j == i {
-			out = out.Append(v)
-		} else {
-			out = out.Append(x)
-		}
-	}
-	out
-}
-
 // slot is the receiver's index of a call: A#1 0, A#2 1, the undo of A#1
 // 2, the undo of A#2 3.
 func slot(s Step) int {
@@ -547,7 +537,7 @@ func next(m int, w World, a Act) Option[World] {
 			return None
 		}
 		let out = if first { outcome(v.Ok) } else { w.Res[key] }
-		let res = if first { set(w.Res, key, out) } else { w.Res }
+		let res = if first { slices.With(w.Res, key, out) } else { w.Res }
 		let eff = if first && out == 1 { bump(w.Eff, i) } else { w.Eff }
 		Some[World]{Value: put(World{..w, Res: res, Eff: eff, Inv: bump(w.Inv, i)}, v.B, Worker{..k, Out: out})}
 	case Commit as c:

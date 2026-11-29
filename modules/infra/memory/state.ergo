@@ -3,13 +3,14 @@
 import github.com/cevr/ergo/modules/infra
 import option
 import sync
+import testing
 
 // State is the memory state store of one kind with props P. Its writes go
 // through a fuse. Its values are copies of one store.
-type State[P comparable] { rows sync.Ref[Map[string, infra.Row[P]]], fuse Fuse } implements infra.State[P]
+type State[P comparable] { rows sync.Ref[Map[string, infra.Row[P]]], fuse testing.Fuse } implements infra.State[P]
 
 // NewState is an empty store whose writes go through fuse.
-func NewState[P comparable](fuse Fuse) State[P] {
+func NewState[P comparable](fuse testing.Fuse) State[P] {
 	State[P]{rows: sync.NewRef(Map[string, infra.Row[P]]{}), fuse: fuse}
 }
 
@@ -87,7 +88,7 @@ func Holder(l Lock) option.Option[string] { l.holder.Get() }
 type IntRows { s State[int] } implements infra.State[int]
 
 // NewIntRows is an empty store of int props with an unarmed fuse.
-func NewIntRows() IntRows { IntRows{s: NewState[int](NewFuse())} }
+func NewIntRows() IntRows { IntRows{s: NewState[int](testing.NewFuse())} }
 
 func Get(r IntRows, id string) option.Option[infra.Row[int]] { r.s.Get(id) }
 

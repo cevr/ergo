@@ -38,8 +38,8 @@ func Pixel(sc Scene, x int, y int, w int, h int, spp int, seed uint64) geom.Vec 
 	let mut s = PixelStream(seed, y*w+x)
 	let mut sum = geom.V(0.0, 0.0, 0.0)
 	for _ in 0..spp {
-		let du = s.Float()
-		let dv = s.Float()
+		let du = s.Float64()
+		let dv = s.Float64()
 		let u = (float64(x) + du) / float64(w)
 		let v = (float64(h-1-y) + dv) / float64(h)
 		sum = geom.Add(sum, Trace(sc, Through(sc.Camera, u, v), &s))

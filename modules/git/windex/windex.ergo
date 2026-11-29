@@ -1,29 +1,14 @@
-import option
-import sha1dc
-import sha256
-import slices
-import strings
+import bits
 import github.com/cevr/ergo/modules/git/index
 import github.com/cevr/ergo/modules/git/locks
 import github.com/cevr/ergo/modules/git/loose
 import github.com/cevr/ergo/modules/git/oid
 import github.com/cevr/ergo/modules/git/tree
-
-func appendU16BE(out []byte, v uint16) []byte {
-	let mut res = out
-	res = res.Append(byte((v >> uint16(8)) & uint16(0xff)))
-	res = res.Append(byte(v & uint16(0xff)))
-	res
-}
-
-func appendU32BE(out []byte, v uint32) []byte {
-	let mut res = out
-	res = res.Append(byte((v >> uint32(24)) & uint32(0xff)))
-	res = res.Append(byte((v >> uint32(16)) & uint32(0xff)))
-	res = res.Append(byte((v >> uint32(8)) & uint32(0xff)))
-	res = res.Append(byte(v & uint32(0xff)))
-	res
-}
+import option
+import sha1dc
+import sha256
+import slices
+import strings
 
 // ValidatePath validates a Git index entry path, rejecting empty strings,
 // leading or trailing slashes, empty segments, NUL bytes, `.`, `..`, and `.git`.
@@ -130,21 +115,21 @@ func Encode(format oid.Format, entries []index.Entry) []byte fails InvalidPath |
 	}
 
 	let mut raw = "DIRC".Bytes()
-	raw = appendU32BE(raw, version)
-	raw = appendU32BE(raw, uint32(sorted.Len()))
+	raw = bits.AppendUint32BE(raw, version)
+	raw = bits.AppendUint32BE(raw, uint32(sorted.Len()))
 
 	for e in sorted {
 		let entryStart = raw.Len()
-		raw = appendU32BE(raw, e.CTimeSec)
-		raw = appendU32BE(raw, e.CTimeNsec)
-		raw = appendU32BE(raw, e.MTimeSec)
-		raw = appendU32BE(raw, e.MTimeNsec)
-		raw = appendU32BE(raw, e.Dev)
-		raw = appendU32BE(raw, e.Ino)
-		raw = appendU32BE(raw, e.Mode)
-		raw = appendU32BE(raw, e.UID)
-		raw = appendU32BE(raw, e.GID)
-		raw = appendU32BE(raw, e.FileSize)
+		raw = bits.AppendUint32BE(raw, e.CTimeSec)
+		raw = bits.AppendUint32BE(raw, e.CTimeNsec)
+		raw = bits.AppendUint32BE(raw, e.MTimeSec)
+		raw = bits.AppendUint32BE(raw, e.MTimeNsec)
+		raw = bits.AppendUint32BE(raw, e.Dev)
+		raw = bits.AppendUint32BE(raw, e.Ino)
+		raw = bits.AppendUint32BE(raw, e.Mode)
+		raw = bits.AppendUint32BE(raw, e.UID)
+		raw = bits.AppendUint32BE(raw, e.GID)
+		raw = bits.AppendUint32BE(raw, e.FileSize)
 		if e.OID.Raw.Len() == hashLen {
 			raw = slices.AppendAll(raw, e.OID.Raw)
 		} else {
@@ -161,7 +146,7 @@ func Encode(format oid.Format, entries []index.Entry) []byte fails InvalidPath |
 		if useExt {
 			flags = flags | uint16(0x4000)
 		}
-		raw = appendU16BE(raw, flags)
+		raw = bits.AppendUint16BE(raw, flags)
 		if useExt {
 			let mut extFlags = uint16(0)
 			if e.SkipWorktree {
@@ -170,7 +155,7 @@ func Encode(format oid.Format, entries []index.Entry) []byte fails InvalidPath |
 			if e.IntentToAdd {
 				extFlags = extFlags | uint16(0x2000)
 			}
-			raw = appendU16BE(raw, extFlags)
+			raw = bits.AppendUint16BE(raw, extFlags)
 		}
 
 		raw = slices.AppendAll(raw, pathBytes)

@@ -436,11 +436,11 @@ func ChangeSet(t Tool, c Config, base Map[string, string], tip Map[string, strin
 		let b = base.Get(p)
 		let a = tip.Get(p)
 		if kindOf(ClassOf(c.Classes, p)) == "rows" && b != option.None && a != option.None {
-			out = slices.Concat(out, RowsChanges(p, textOf(b), textOf(a)))
+			out = slices.Concat(out, RowsChanges(p, option.GetOr(b, ""), option.GetOr(a, "")))
 		} else if byLanguage.Get(p) != option.None {
 			out = slices.Concat(out, maps.GetOr(byLanguage, p, []RecordChange{}))
 		} else if strings.HasSuffix(p, ".md") {
-			out = slices.Concat(out, keyedChanges(p, p+"#", Sections(textOf(b)), Sections(textOf(a))))
+			out = slices.Concat(out, keyedChanges(p, p+"#", Sections(option.GetOr(b, "")), Sections(option.GetOr(a, ""))))
 		} else {
 			out = slices.Concat(out, fileChange(p, b, a))
 		}

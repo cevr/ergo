@@ -177,100 +177,13 @@ type hostWrap { host fs.Host } implements hostBox
 
 func Get(w hostWrap) fs.Host { w.host }
 
-type hostFSLockOps {
-	host fs.Host,
-} implements locks.LockOps
-
-func CreateExclusive(l hostFSLockOps, lockPath string) fails locks.LockHeld | locks.PathInvalid {
-	let exists = fs.Lstat(l.host, lockPath) catch {
-	case fs.NotFound:
-		fs.Info{Name: "", Size: 0, Dir: false, Perm: 0}
-	case fs.Denied as e:
-		return locks.PathInvalid{Path: lockPath, Reason: e.Path}
-	case fs.Failed as e:
-		return locks.PathInvalid{Path: lockPath, Reason: e.Reason}
-	}
-	if exists.Name != "" {
-		return locks.LockHeld{Path: lockPath}
-	}
-	fs.WriteFile(l.host, lockPath, "") catch {
-	case fs.NotFound as e:
-		return locks.PathInvalid{Path: lockPath, Reason: e.Path}
-	case fs.Denied as e:
-		return locks.PathInvalid{Path: lockPath, Reason: e.Path}
-	case fs.Failed as e:
-		return locks.PathInvalid{Path: lockPath, Reason: e.Reason}
-	}
-}
-
-func WriteLock(l hostFSLockOps, lockPath string, data string) fails locks.NotHeld | locks.PathInvalid {
-	let _ = fs.Lstat(l.host, lockPath) catch {
-	case fs.NotFound:
-		return locks.NotHeld{Path: lockPath}
-	case fs.Denied as e:
-		return locks.PathInvalid{Path: lockPath, Reason: e.Path}
-	case fs.Failed as e:
-		return locks.PathInvalid{Path: lockPath, Reason: e.Reason}
-	}
-	fs.WriteFile(l.host, lockPath, data) catch {
-	case fs.NotFound:
-		return locks.NotHeld{Path: lockPath}
-	case fs.Denied as e:
-		return locks.PathInvalid{Path: lockPath, Reason: e.Path}
-	case fs.Failed as e:
-		return locks.PathInvalid{Path: lockPath, Reason: e.Reason}
-	}
-}
-
-func SyncFile(_ hostFSLockOps, _ string) fails locks.SyncFailed {
-}
-
-func RenamePublish(l hostFSLockOps, lockPath string, targetPath string) fails locks.PublishFailed {
-	fs.Rename(l.host, lockPath, targetPath) catch {
-	case fs.NotFound as e:
-		return locks.PublishFailed{Path: targetPath, Reason: e.Path}
-	case fs.Denied as e:
-		return locks.PublishFailed{Path: targetPath, Reason: e.Path}
-	case fs.Failed as e:
-		return locks.PublishFailed{Path: targetPath, Reason: e.Reason}
-	case fs.CrossDevice as e:
-		return locks.PublishFailed{Path: targetPath, Reason: e.To}
-	}
-}
-
-func RemoveLock(l hostFSLockOps, lockPath string) fails locks.NotHeld {
-	fs.Remove(l.host, lockPath) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-		return locks.NotHeld{Path: lockPath}
-	}
-}
-
-func SyncDir(_ hostFSLockOps, _ string) fails locks.DirSyncUncertain {
-}
-
-func ReadTarget(l hostFSLockOps, targetPath string) option.Option[string] {
-	let data = fs.ReadFile(l.host, targetPath) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-		return option.None
-	}
-	option.Some[string]{Value: data}
-}
-
-func LockExists(l hostFSLockOps, lockPath string) bool {
-	let _ = fs.Lstat(l.host, lockPath) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-		return false
-	}
-	true
-}
-
 let onOracleWithHost = context needs fstest.TestAmbient {
 	exec.Runner:     exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
 	fs.Files:        fs.NewTestHost(),
 	fs.Writes:       fs.NewTestHost(),
 	os.Process:      os.NewTestHost(),
 	oracle.Symlinks: oracle.NewHostSymlinks(fs.NewTestHost()),
-	locks.LockOps:   hostFSLockOps{host: fs.NewTestHost()},
+	locks.LockOps:   locks.NewFSLockOps(fs.NewTestHost()),
 	hostBox:         hostWrap{host: fs.NewTestHost()},
 }
 

@@ -1,4 +1,3 @@
-import github.com/cevr/ergo/modules/atlas/cutover
 import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/subagent
@@ -822,20 +821,6 @@ type McpTokenListOutput {
 	Tokens []McpTokenInfo,
 }
 
-// FormatAgentRole returns the canonical lowercase name of r.
-func FormatAgentRole(r subagent.AgentRole) string {
-	match r {
-	case subagent.RoleRoot:
-		"root"
-	case subagent.RoleImplementor:
-		"implementor"
-	case subagent.RoleVerifier:
-		"verifier"
-	case subagent.RoleWorker:
-		"worker"
-	}
-}
-
 // ParseAgentRole parses a canonical external subagent role name.
 func ParseAgentRole(raw string) option.Option[subagent.AgentRole] {
 	match raw {
@@ -854,7 +839,7 @@ func ParseAgentRole(raw string) option.Option[subagent.AgentRole] {
 
 // AgentRoleNameRoundTrips verifies every AgentRole round-trips via its string name.
 law AgentRoleNameRoundTrips(r subagent.AgentRole) {
-	ParseAgentRole(FormatAgentRole(r)) == option.Some[subagent.AgentRole]{Value: r}
+	ParseAgentRole(subagent.RoleName(r)) == option.Some[subagent.AgentRole]{Value: r}
 }
 
 // FormatLinkOrigin formats a thread.LinkOrigin into a canonical label.
@@ -898,50 +883,6 @@ func FormatTurnOutcome(o turn.TurnOutcome) string {
 		"lost"
 	case turn.OutcomeFailed as f:
 		"failed:" + f.Detail
-	}
-}
-
-// FormatNodeState returns the canonical lowercase name of s.
-func FormatNodeState(s subagent.NodeState) string {
-	match s {
-	case subagent.NodeIdle:
-		"idle"
-	case subagent.NodeRunning:
-		"running"
-	case subagent.NodeParked:
-		"parked"
-	case subagent.NodeDone:
-		"done"
-	}
-}
-
-// FormatCutoverPhase returns the canonical lowercase name of p.
-func FormatCutoverPhase(p cutover.CutoverPhase) string {
-	match p {
-	case cutover.CutoverOld:
-		"old"
-	case cutover.CutoverQuiesce:
-		"quiesce"
-	case cutover.CutoverTransfer:
-		"transfer"
-	case cutover.CutoverCommitted:
-		"committed"
-	case cutover.CutoverDone:
-		"done"
-	}
-}
-
-// FormatLeaseOwner returns the canonical lowercase name of o.
-func FormatLeaseOwner(o cutover.LeaseOwner) string {
-	match o {
-	case cutover.OwnerNone:
-		"none"
-	case cutover.OwnerOld:
-		"old"
-	case cutover.OwnerNew:
-		"new"
-	case cutover.OwnerBoth:
-		"both"
 	}
 }
 

@@ -11,6 +11,7 @@
 // Checked's result or Checked's trap, for any fuel.
 
 import option
+import rand
 import slices
 
 // Verified is a program that Verify accepted, with the room Exec
@@ -607,8 +608,8 @@ law ExecAgreesWithChecked(seed int, fuel int) {
 	let n = if seed < 0 { -(seed + 1) } else { seed }
 	let calls = Called(seed)
 	let mut bent = Called(seed)
-	let mut d = Seed(seed + 5)
-	bent[d.Next(bent.Len())] = Program(seed+11, bent.Len())[d.Next(bent.Len())]
+	let mut d = rand.SplitMix(uint64(seed + 5))
+	bent[d.IntN(bent.Len())] = Program(seed+11, bent.Len())[d.IntN(bent.Len())]
 	for p in [][]Instr{Stacked(seed, 16), Bent(seed, 16), Program(seed, 16), countdown(seed % 8), Joined(n % 2), calls, bent, Down(n % 4), Uneven(n % 2), Short(n)} {
 		if !agrees(p, f) {
 			return false
@@ -705,31 +706,31 @@ law VerifyAcceptsStacked(seed int) {
 // depth the jump leaves, or forward to the end. Its loops need not end;
 // fuel ends them.
 func Stacked(seed int, size int) []Instr {
-	let mut d = Seed(seed)
+	let mut d = rand.SplitMix(uint64(seed))
 	let mut out = []Instr{}
 	let mut depths = []int{}
 	let mut depth = 0
 	for _ in 0..size {
 		depths = depths.Append(depth)
-		let k = d.Next(8)
+		let k = d.IntN(8)
 		let one = []Instr{Pop, Dup, Not, Print}
 		let two = []Instr{Swap, Over, Add, Sub, Mul, Div, Mod, Less, Same}
-		let back = earlier(depths, if k == 5 { depth - 1 } else { depth }, d.Next(depths.Len()))
+		let back = earlier(depths, if k == 5 { depth - 1 } else { depth }, d.IntN(depths.Len()))
 		let i Instr = match k {
 		case 0, 1:
-			if depth < 8 { Push{N: d.Next(21) - 10} } else { Pop }
+			if depth < 8 { Push{N: d.IntN(21) - 10} } else { Pop }
 		case 2:
-			if depth >= 2 { two[d.Next(two.Len())] } else { Push{N: d.Next(5)} }
+			if depth >= 2 { two[d.IntN(two.Len())] } else { Push{N: d.IntN(5)} }
 		case 3:
-			if depth >= 1 { one[d.Next(one.Len())] } else { Push{N: d.Next(5)} }
+			if depth >= 1 { one[d.IntN(one.Len())] } else { Push{N: d.IntN(5)} }
 		case 4:
 			if back >= 0 { Jump{To: back} } else { Push{N: 1} }
 		case 5:
-			if depth >= 1 && back >= 0 { if d.Next(2) == 0 { JumpIf{To: back} } else { JumpIfNot{To: back} } } else { Push{N: 0} }
+			if depth >= 1 && back >= 0 { if d.IntN(2) == 0 { JumpIf{To: back} } else { JumpIfNot{To: back} } } else { Push{N: 0} }
 		case 6:
 			if depth >= 1 { JumpIfNot{To: size} } else { Push{N: 2} }
 		case _:
-			if d.Next(4) == 0 { Halt } else { Push{N: 3} }
+			if d.IntN(4) == 0 { Halt } else { Push{N: 3} }
 		}
 		out = out.Append(i)
 		depth = depth + match i {
@@ -762,8 +763,8 @@ func earlier(depths []int, depth int, from int) int {
 // below the bottom, meets another depth or jumps outside.
 func Bent(seed int, size int) []Instr {
 	let mut p = Stacked(seed, size)
-	let mut d = Seed(seed + 7)
-	p[d.Next(size)] = Program(seed+13, size)[d.Next(size)]
+	let mut d = rand.SplitMix(uint64(seed + 7))
+	p[d.IntN(size)] = Program(seed+13, size)[d.IntN(size)]
 	p
 }
 

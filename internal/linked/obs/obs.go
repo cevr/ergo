@@ -9363,7 +9363,7 @@ func api__Refused(f flag__Failure) api__Output {
 		return api__Output{Out: "", Err: (v_1 + "\n"), Code: int(2)}
 	default:
 		_ = v
-		panic("ergo: defect: no case of the match at std/api/cli.ergo:100:2 matched")
+		panic("ergo: defect: no case of the match at std/api/cli.ergo:129:2 matched")
 	}
 }
 

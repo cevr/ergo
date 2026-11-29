@@ -50,13 +50,13 @@ func Line(e Event) string {
 	case Control as c:
 		"exec " + Hex(c.C)
 	case Esc as s:
-		"esc " + strconv.Quote(s.Inter) + " " + strconv.Quote(ByteText(s.Final))
+		"esc " + strconv.Quote(s.Inter) + " " + strconv.Quote(strings.FromByte(s.Final))
 	case Csi as s:
-		"csi " + strconv.Quote(s.Inter) + " [" + ParamText(s.Params, s.Colons) + "] " + strconv.Quote(ByteText(s.Final))
+		"csi " + strconv.Quote(s.Inter) + " [" + ParamText(s.Params, s.Colons) + "] " + strconv.Quote(strings.FromByte(s.Final))
 	case Osc as o:
 		"osc " + strconv.Quote(o.Data)
 	case Hook as h:
-		"dcs " + strconv.Quote(h.Inter) + " [" + ParamText(h.Params, 0) + "] " + strconv.Quote(ByteText(h.Final))
+		"dcs " + strconv.Quote(h.Inter) + " [" + ParamText(h.Params, 0) + "] " + strconv.Quote(strings.FromByte(h.Final))
 	case Unhook as u:
 		"dcs-end \(u.Len)"
 	case Apc as a:

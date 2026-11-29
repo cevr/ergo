@@ -1,20 +1,12 @@
 import actor
 import core
 import gen
+import slices
 import stopwatch/screen
 import stopwatch/watch
 import temporal
 import time
 import ui
-
-func hasOfferLabel(offers []ui.Offer, label string) bool {
-	for o in offers {
-		if o.Label == label {
-			return true
-		}
-	}
-	false
-}
 
 func exploreStopwatch(steps int) ui.Finding needs gen.Draws {
 	let clock = time.NewManual(0)
@@ -34,8 +26,8 @@ func exploreStopwatch(steps int) ui.Finding needs gen.Draws {
 		props = props.Append(temporal.Always[ui.ExploreSnapshot[watch.Watch, watch.Signal]](
 			temporal.Named[ui.ExploreSnapshot[watch.Watch, watch.Signal]]("toggle-button-matches-running", func(s ui.ExploreSnapshot[watch.Watch, watch.Signal]) bool {
 				let running = watch.IsRunning(s.State)
-				let hasStart = hasOfferLabel(s.Offers, "Start")
-				let hasStop = hasOfferLabel(s.Offers, "Stop")
+				let hasStart = slices.Any(s.Offers, func(o ui.Offer) bool { o.Label == "Start" })
+				let hasStop = slices.Any(s.Offers, func(o ui.Offer) bool { o.Label == "Stop" })
 				if running { hasStop && !hasStart } else { hasStart && !hasStop }
 			}),
 		))

@@ -174,7 +174,7 @@ func Status(layout root.Layout, opts StatusOptions, host fs.Host) []Entry fails 
 				}
 				conflictMap[e.Path] = prev.Append(e.Stage)
 			} else {
-				match indexModeToTreeMode(e.Mode) {
+				match tree.ModeOfIndex(e.Mode) {
 				case option.Some[tree.Mode] as tm:
 					indexModes[e.Path] = tm.Value
 				case option.None:
@@ -359,24 +359,6 @@ func FormatPorcelainV1Z(entries []Entry) string {
 	strings.Join(out, "")
 }
 
-func formatOptMode(m option.Option[tree.Mode]) string {
-	match m {
-	case option.None:
-		"000000"
-	case option.Some[tree.Mode] as v:
-		tree.ModeOctal(v.Value)
-	}
-}
-
-func formatOptOID(id option.Option[oid.OID], format oid.Format) string {
-	match id {
-	case option.None:
-		oid.Hex(oid.Zero(format))
-	case option.Some[oid.OID] as v:
-		oid.Hex(v.Value)
-	}
-}
-
 // FormatPorcelainV2Z formats entries as `git status --porcelain=v2 -z` records.
 func FormatPorcelainV2Z(format oid.Format, entries []Entry) string {
 	let mut out = []string{}
@@ -389,11 +371,11 @@ func FormatPorcelainV2Z(format oid.Format, entries []Entry) string {
 			out = out.Append("u " + e.IndexCode + e.WorkCode + " N... 000000 000000 000000 000000 " + e.Path + "\x00")
 		} else {
 			let xy = (if e.IndexCode == " " { "." } else { e.IndexCode }) + (if e.WorkCode == " " { "." } else { e.WorkCode })
-			let mH = formatOptMode(e.ModeHead)
-			let mI = formatOptMode(e.ModeIndex)
-			let mW = formatOptMode(e.ModeWork)
-			let hH = formatOptOID(e.OIDHead, format)
-			let hI = formatOptOID(e.OIDIndex, format)
+			let mH = tree.OptionalModeOctal(e.ModeHead)
+			let mI = tree.OptionalModeOctal(e.ModeIndex)
+			let mW = tree.OptionalModeOctal(e.ModeWork)
+			let hH = oid.OptionalHex(e.OIDHead, format)
+			let hI = oid.OptionalHex(e.OIDIndex, format)
 			match e.OrigPath {
 			case option.Some[string] as orig:
 				out = out.Append("2 " + xy + " N... " + mH + " " + mI + " " + mW + " " + hH + " " + hI + " R" + strconv.Itoa(e.RenameScore) + " " + e.Path + "\x00" + orig.Value + "\x00")

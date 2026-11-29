@@ -1,7 +1,12 @@
+import bits
 import exec
 import filepath
 import fs
 import fstest
+import github.com/cevr/ergo/modules/git/oid
+import github.com/cevr/ergo/modules/git/oracle
+import github.com/cevr/ergo/modules/git/pack
+import github.com/cevr/ergo/modules/git/root
 import option
 import os
 import sha1dc
@@ -9,10 +14,6 @@ import sha256
 import slices
 import strconv
 import strings
-import github.com/cevr/ergo/modules/git/oid
-import github.com/cevr/ergo/modules/git/oracle
-import github.com/cevr/ergo/modules/git/pack
-import github.com/cevr/ergo/modules/git/root
 
 let onOracle = context needs fstest.TestAmbient {
 	exec.Runner: exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
@@ -24,20 +25,6 @@ let onOracle = context needs fstest.TestAmbient {
 type synthChunk {
 	id   string,
 	data []byte,
-}
-
-func appendU32BE(buf []byte, v uint32) []byte {
-	let mut out = buf
-	out = out.Append(byte((v >> uint32(24)) & uint32(0xff)))
-	out = out.Append(byte((v >> uint32(16)) & uint32(0xff)))
-	out = out.Append(byte((v >> uint32(8)) & uint32(0xff)))
-	out = out.Append(byte(v & uint32(0xff)))
-	out
-}
-
-func appendU64BE(buf []byte, v uint64) []byte {
-	let out = appendU32BE(buf, uint32((v>>uint64(32))&uint64(0xffffffff)))
-	appendU32BE(out, uint32(v&uint64(0xffffffff)))
 }
 
 func signMIDXTrailer(format oid.Format, body []byte) []byte {
@@ -85,7 +72,7 @@ func buildSyntheticMIDX(format oid.Format, baseCount int, packNames []string, en
 	let mut acc = uint32(0)
 	for i in 0..256 {
 		acc = acc + counts[i]
-		oidf = appendU32BE(oidf, acc)
+		oidf = bits.AppendUint32BE(oidf, acc)
 	}
 	let mut oidl = slices.WithCapacity[byte](sorted.Len() * oid.ByteLen(format))
 	let mut ooff = slices.WithCapacity[byte](sorted.Len() * 8)
@@ -93,13 +80,13 @@ func buildSyntheticMIDX(format oid.Format, baseCount int, packNames []string, en
 	let mut loffCount = uint32(0)
 	for e in sorted {
 		oidl = slices.AppendAll(oidl, e.OID.Raw)
-		ooff = appendU32BE(ooff, e.PackID)
+		ooff = bits.AppendUint32BE(ooff, e.PackID)
 		if e.Offset >= uint64(0x80000000) {
-			ooff = appendU32BE(ooff, uint32(0x80000000)|loffCount)
-			loff = appendU64BE(loff, e.Offset)
+			ooff = bits.AppendUint32BE(ooff, uint32(0x80000000)|loffCount)
+			loff = bits.AppendUint64BE(loff, e.Offset)
 			loffCount = loffCount + uint32(1)
 		} else {
-			ooff = appendU32BE(ooff, uint32(e.Offset))
+			ooff = bits.AppendUint32BE(ooff, uint32(e.Offset))
 		}
 	}
 
@@ -121,16 +108,16 @@ func buildSyntheticMIDX(format oid.Format, baseCount int, packNames []string, en
 	body = body.Append(byte(expectedHashVersion(format)))
 	body = body.Append(byte(chunks.Len()))
 	body = body.Append(byte(baseCount))
-	body = appendU32BE(body, uint32(packNames.Len()))
+	body = bits.AppendUint32BE(body, uint32(packNames.Len()))
 
 	let mut off = uint64(12 + (chunks.Len()+1)*12)
 	for ch in chunks {
 		body = slices.AppendAll(body, ch.id.Bytes())
-		body = appendU64BE(body, off)
+		body = bits.AppendUint64BE(body, off)
 		off = off + uint64(ch.data.Len())
 	}
-	body = appendU32BE(body, uint32(0))
-	body = appendU64BE(body, off)
+	body = bits.AppendUint32BE(body, uint32(0))
+	body = bits.AppendUint64BE(body, off)
 
 	for ch in chunks {
 		body = slices.AppendAll(body, ch.data)
@@ -195,23 +182,6 @@ let onMemorySha1 = context {
 
 let onMemorySha256 = context {
 	MIDXReader: NewMemoryMIDX(oid.Sha256, makeSeededPackNames(), makeSeededLocations(oid.Sha256)),
-}
-
-func collectAllObjectHexes(repoDir string, pathEnv Map[string, string], step int) []string fails oracle.Mismatch | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
-	let raw = try oracle.RunGitOkWith(repoDir, []string{"rev-list", "--objects", "--all"}, "", pathEnv, step)
-	let mut seen = Map[string, bool]{}
-	let mut out = []string{}
-	for line in strings.Split(strings.TrimSpace(raw), "\n") {
-		let fields = strings.Fields(line)
-		if fields.Len() > 0 {
-			let h = fields[0]
-			if seen.Get(h) == option.None {
-				seen[h] = true
-				out = out.Append(h)
-			}
-		}
-	}
-	out
 }
 
 func makeRevisionText(rev int, lines int) string {
@@ -359,7 +329,7 @@ test SingleMIDXMatchesGitAndODB {
 				if p == 2 {
 					let _ = try oracle.RunGitOkWith(repoDir, []string{"tag", "-a", "v1", "-m", "midx tag"}, "", pathEnv, p*4+3)
 				}
-				let allSoFar = try collectAllObjectHexes(repoDir, pathEnv, p*4+4)
+				let allSoFar = try oracle.ObjectHexes(repoDir, pathEnv, p*4+4)
 				let _ = try oracle.RunGitOkWith(repoDir, []string{"pack-objects", "-q", packPrefix}, strings.Join(allSoFar, "\n")+"\n", pathEnv, p*4+4)
 				let _ = try oracle.RunGitOkWith(repoDir, []string{"prune-packed", "-q"}, "", pathEnv, p*4+4)
 			}
@@ -376,7 +346,7 @@ test SingleMIDXMatchesGitAndODB {
 			assert BaseCount(layers[0]) == 0
 			assert ChainPackNames(c).Len() == 3
 
-			let allHex = try collectAllObjectHexes(repoDir, pathEnv, 22)
+			let allHex = try oracle.ObjectHexes(repoDir, pathEnv, 22)
 			assert allHex.Len() > 0
 			assert ChainCount(c) == allHex.Len()
 			assert layers[0].Count() == allHex.Len()
@@ -424,7 +394,7 @@ test IncrementalChainedMIDXMatchesGitAndSyntheticChain {
 				try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "layer-\(p).txt"}), makeRevisionText(p, 40))
 				let _ = try oracle.RunGitOkWith(repoDir, []string{"add", "."}, "", pathEnv, p*5+1)
 				let _ = try oracle.RunGitOkWith(repoDir, []string{"commit", "-q", "-m", "incremental layer \(p)"}, "", pathEnv, p*5+2)
-				let allSoFar = try collectAllObjectHexes(repoDir, pathEnv, p*5+3)
+				let allSoFar = try oracle.ObjectHexes(repoDir, pathEnv, p*5+3)
 				let _ = try oracle.RunGitOkWith(repoDir, []string{"pack-objects", "-q", packPrefix}, strings.Join(allSoFar, "\n")+"\n", pathEnv, p*5+3)
 				let _ = try oracle.RunGitOkWith(repoDir, []string{"prune-packed", "-q"}, "", pathEnv, p*5+4)
 				let _ = try oracle.RunGitOkWith(repoDir, []string{"multi-pack-index", "write", "--incremental"}, "", pathEnv, p*5+5)
@@ -438,7 +408,7 @@ test IncrementalChainedMIDXMatchesGitAndSyntheticChain {
 			assert ChainLayers(c).Len() == 3
 			assert ChainPackNames(c).Len() == 3
 
-			let allHex = try collectAllObjectHexes(repoDir, pathEnv, 31)
+			let allHex = try oracle.ObjectHexes(repoDir, pathEnv, 31)
 			assert ChainCount(c) == allHex.Len()
 			try verifyMIDXMatchesGitAndODB(repoDir, odb, c, allHex, pathEnv, 32)
 		}
@@ -450,14 +420,14 @@ test IncrementalChainedMIDXMatchesGitAndSyntheticChain {
 		try fs.Writes.WriteFile(filepath.Join([]string{synthRepo, "a.txt"}), "synth-layer-0\n")
 		let _ = try oracle.RunGitOkWith(synthRepo, []string{"add", "."}, "", pathEnv, 1)
 		let _ = try oracle.RunGitOkWith(synthRepo, []string{"commit", "-q", "-m", "s0"}, "", pathEnv, 2)
-		let oids0 = try collectAllObjectHexes(synthRepo, pathEnv, 3)
+		let oids0 = try oracle.ObjectHexes(synthRepo, pathEnv, 3)
 		let pack0Hash = strings.TrimSpace(try oracle.RunGitOkWith(synthRepo, []string{"pack-objects", "-q", synthPrefix}, strings.Join(oids0, "\n")+"\n", pathEnv, 3))
 		let _ = try oracle.RunGitOkWith(synthRepo, []string{"prune-packed", "-q"}, "", pathEnv, 4)
 
 		try fs.Writes.WriteFile(filepath.Join([]string{synthRepo, "b.txt"}), "synth-layer-1\n")
 		let _ = try oracle.RunGitOkWith(synthRepo, []string{"add", "."}, "", pathEnv, 5)
 		let _ = try oracle.RunGitOkWith(synthRepo, []string{"commit", "-q", "-m", "s1"}, "", pathEnv, 6)
-		let oids1 = try collectAllObjectHexes(synthRepo, pathEnv, 7)
+		let oids1 = try oracle.ObjectHexes(synthRepo, pathEnv, 7)
 		let pack1Hash = strings.TrimSpace(try oracle.RunGitOkWith(synthRepo, []string{"pack-objects", "-q", synthPrefix}, strings.Join(oids1, "\n")+"\n", pathEnv, 7))
 		let _ = try oracle.RunGitOkWith(synthRepo, []string{"prune-packed", "-q"}, "", pathEnv, 8)
 
@@ -623,14 +593,14 @@ test LargeOffsetAndStaleManifestDetection {
 		try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "p1.txt"}), "stale-pack-one\n")
 		let _ = try oracle.RunGitOkWith(repoDir, []string{"add", "."}, "", pathEnv, 1)
 		let _ = try oracle.RunGitOkWith(repoDir, []string{"commit", "-q", "-m", "p1"}, "", pathEnv, 2)
-		let h1 = try collectAllObjectHexes(repoDir, pathEnv, 3)
+		let h1 = try oracle.ObjectHexes(repoDir, pathEnv, 3)
 		let _ = try oracle.RunGitOkWith(repoDir, []string{"pack-objects", "-q", packPrefix}, strings.Join(h1, "\n")+"\n", pathEnv, 3)
 		let _ = try oracle.RunGitOkWith(repoDir, []string{"prune-packed", "-q"}, "", pathEnv, 4)
 
 		try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "p2.txt"}), "stale-pack-two\n")
 		let _ = try oracle.RunGitOkWith(repoDir, []string{"add", "."}, "", pathEnv, 5)
 		let _ = try oracle.RunGitOkWith(repoDir, []string{"commit", "-q", "-m", "p2"}, "", pathEnv, 6)
-		let h2 = try collectAllObjectHexes(repoDir, pathEnv, 7)
+		let h2 = try oracle.ObjectHexes(repoDir, pathEnv, 7)
 		let _ = try oracle.RunGitOkWith(repoDir, []string{"pack-objects", "-q", packPrefix}, strings.Join(h2, "\n")+"\n", pathEnv, 7)
 		let _ = try oracle.RunGitOkWith(repoDir, []string{"prune-packed", "-q"}, "", pathEnv, 8)
 
@@ -716,25 +686,25 @@ func makeMissingOoffRaw(packs []string) []byte {
 	let pnam = encodePNAM(packs)
 	let mut oidf = slices.WithCapacity[byte](1024)
 	for _ in 0..256 {
-		oidf = appendU32BE(oidf, uint32(0))
+		oidf = bits.AppendUint32BE(oidf, uint32(0))
 	}
 	let mut body = "MIDX".Bytes()
 	body = body.Append(byte(1))
 	body = body.Append(byte(1))
 	body = body.Append(byte(3))
 	body = body.Append(byte(0))
-	body = appendU32BE(body, uint32(1))
+	body = bits.AppendUint32BE(body, uint32(1))
 	let mut off = uint64(12 + 4*12)
 	body = slices.AppendAll(body, "PNAM".Bytes())
-	body = appendU64BE(body, off)
+	body = bits.AppendUint64BE(body, off)
 	off = off + uint64(pnam.Len())
 	body = slices.AppendAll(body, "OIDF".Bytes())
-	body = appendU64BE(body, off)
+	body = bits.AppendUint64BE(body, off)
 	off = off + uint64(oidf.Len())
 	body = slices.AppendAll(body, "OIDL".Bytes())
-	body = appendU64BE(body, off)
-	body = appendU32BE(body, uint32(0))
-	body = appendU64BE(body, off)
+	body = bits.AppendUint64BE(body, off)
+	body = bits.AppendUint32BE(body, uint32(0))
+	body = bits.AppendUint64BE(body, off)
 	body = slices.AppendAll(body, pnam)
 	body = slices.AppendAll(body, oidf)
 	signMIDXTrailer(oid.Sha1, body)

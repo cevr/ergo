@@ -291,7 +291,7 @@
       "name": "draw-paint-ignores-the-selection",
       "origin": "wf10 GP3b",
       "file": "examples/draw-gui/window/draw.ergo",
-      "from": "if chosen(c.Selected, placed.Id) { selection } else",
+      "from": "if slices.Contains(c.Selected, placed.Id) { selection } else",
       "to": "if false { selection } else",
       "rule": "A selected shape is painted in the selection's colour.",
       "killers": [

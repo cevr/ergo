@@ -5,6 +5,7 @@ import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/atlas/thread
 import github.com/cevr/ergo/modules/atlas/turn
 import option
+import slices
 import sql
 
 func queryEventsTx(fromSeq int) []memory.StoredEvent fails memory.StoreFailed needs sql.Tx {
@@ -627,15 +628,6 @@ func queryKernelViewTx(sessionID handle.SessionID) memory.KernelView fails memor
 	}
 }
 
-func containsOwnerID(owners []handle.OwnerID, target handle.OwnerID) bool {
-	for _, o in owners {
-		if o == target {
-			return true
-		}
-	}
-	false
-}
-
 func queryOpenOwnersTx() []handle.OwnerID fails memory.StoreFailed needs sql.Tx {
 	let rows = try queryTx(
 		"SELECT server_id, location, epoch FROM handles WHERE kind = 'call' AND disposition = 'open' ORDER BY seq_order ASC",
@@ -648,7 +640,7 @@ func queryOpenOwnersTx() []handle.OwnerID fails memory.StoreFailed needs sql.Tx 
 			Location: try textAt(row, 1),
 			Epoch:    try intAt(row, 2),
 		}
-		if !containsOwnerID(out, own) {
+		if !slices.Contains(out, own) {
 			out = out.Append(own)
 		}
 	}

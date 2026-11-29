@@ -1,0 +1,44 @@
+{
+  "about": "Mutants of std math, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "sh2-floordiv-positive-divisor-only",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2",
+      "file": "internal/sketch/std/math/math.ergo",
+      "decl": "FloorDiv",
+      "from": "\tif a%b != 0 && (a < 0) != (b < 0) {\n\t\treturn q - 1",
+      "to": "\tif a%b != 0 && a < 0 {\n\t\treturn q - 1",
+      "rule": "FloorDiv rounds down for a negative divisor too (the examples' copies assumed b > 0).",
+      "killers": [
+        "internal/sketch/std/math:law:FloorDivModSplitA"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "sh2-min-takes-larger",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2",
+      "file": "internal/sketch/std/math/math.ergo",
+      "decl": "Min",
+      "from": "func Min[T ordered](a T, b T) T { if a < b { a } else { b } }",
+      "to": "func Min[T ordered](a T, b T) T { if a > b { a } else { b } }",
+      "rule": "Min is the smaller argument.",
+      "killers": [
+        "internal/sketch/std/math:law:MinMaxPickAnArgument"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "sh2-floormod-truncates",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2",
+      "file": "internal/sketch/std/math/math.ergo",
+      "decl": "FloorMod",
+      "from": "\t\treturn r + b\n",
+      "to": "\t\treturn r\n",
+      "rule": "FloorMod takes the sign of b, not a's.",
+      "killers": [
+        "internal/sketch/std/math:law:FloorDivModSplitA"
+      ],
+      "gap": "not-run-crunch"
+    }
+  ]
+}

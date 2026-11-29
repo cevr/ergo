@@ -155,7 +155,7 @@ test BuildRendersEveryPageThroughItsLayout {
 }
 
 test FilesKeepTheSourceLaws(path string) {
-	assert Sorted(blog.Pages()) && Sorted(blog.TemplateNames())
+	assert slices.IsStrictlySorted(blog.Pages()) && slices.IsStrictlySorted(blog.TemplateNames())
 	for p in blog.Pages() {
 		let _ = try blog.ReadPage(p)
 	}

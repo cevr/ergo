@@ -61,6 +61,40 @@ func OrFail[T, F](o Option[T], f F) T fails F {
 	}
 }
 
+// GetOr is o's value, or fallback when o is None (Effect's
+// Option.getOrElse, Gleam's option.unwrap).
+func GetOr[T](o Option[T], fallback T) T {
+	match o {
+	case Some[T] as s:
+		s.Value
+	case None:
+		fallback
+	}
+}
+
+// GetOrIsMatch: GetOr is Some's value, and fallback only on None.
+law GetOrIsMatch(o Option[int], fallback int) {
+	match o {
+	case Some[int] as s:
+		o.GetOr(fallback) == s.Value
+	case None:
+		o.GetOr(fallback) == fallback
+	}
+}
+
+// IsSome reports whether o holds a value (Effect's Option.isSome).
+func IsSome[T own](o Option[T]) bool {
+	match o {
+	case Some[T]:
+		true
+	case None:
+		false
+	}
+}
+
+// IsSomeIsNotNone: IsSome is exactly o != None.
+law IsSomeIsNotNone(o Option[int]) { o.IsSome() == (o != None) }
+
 // SomeThenUnit: wrapping v in Some and chaining f equals f(v), and chaining Some is the identity.
 law SomeThenUnit(v int, o Option[int]) {
 	let f = func(x int) Option[int] {

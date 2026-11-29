@@ -5,6 +5,8 @@
 // decodeHex. Each extern binds a pure runtime/v1 body (runtime/v1/
 // digest.go).
 
+import strings
+
 // Malformed is the failure of a text that is not hexadecimal: Offset is
 // the index of the first byte that is not a hex digit, or the length of
 // the text when every byte is one and the length is odd (Go's
@@ -25,3 +27,27 @@ law DecodeInvertsEncode(s string) { try Decode(Encode(s)) } == { s }
 
 // EncodeDoublesLength: each byte is two digits.
 law EncodeDoublesLength(s string) { Encode(s).Len() } == { 2 * s.Len() }
+
+// Digit is the value of the hex digit c, upper- or lower-case, or -1 when
+// c is not one: what a reader of \u or \x escapes needs one byte at a time.
+func Digit(c byte) int {
+	if c >= '0' && c <= '9' {
+		int(c - '0')
+	} else if c >= 'a' && c <= 'f' {
+		int(c-'a') + 10
+	} else if c >= 'A' && c <= 'F' {
+		int(c-'A') + 10
+	} else {
+		-1
+	}
+}
+
+// DigitReadsEncode: the two digits Encode writes for a byte, in either
+// case, read back as that byte, and a byte outside 0-9, a-f and A-F is
+// not a digit.
+law DigitReadsEncode(b byte) {
+	let lower = Encode(strings.FromByte(b))
+	let upper = strings.ToUpper(lower)
+	let isDigit = strings.Contains("0123456789abcdefABCDEF", strings.FromByte(b))
+	Digit(lower[0])*16+Digit(lower[1]) == int(b) && Digit(upper[0])*16+Digit(upper[1]) == int(b) && (Digit(b) >= 0) == isDigit
+}

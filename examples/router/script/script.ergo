@@ -10,14 +10,11 @@ import machines
 import option
 import queue
 import router/route
-import strconv
 import strings
 import sync
 import tasks
+import testing
 import time
-
-// BadLine is a line the script cannot read.
-type BadLine { Line int, Why string }
 
 // Command is a line of the script: a signal to the router; a message to
 // carry; Drop, which makes the registry drop its next check (a defect
@@ -41,7 +38,7 @@ let Budget = 3
 //	restart               the router stops and opens again
 //
 // A blank line or a line that starts with # is skipped.
-func Read(lines []string) []Command fails BadLine {
+func Read(lines []string) []Command fails testing.BadLine {
 	let mut out = []Command{}
 	for i, line in lines {
 		let n = i + 1
@@ -55,30 +52,30 @@ func Read(lines []string) []Command fails BadLine {
 	out
 }
 
-func commandOf(n int, w []string) Command fails BadLine {
+func commandOf(n int, w []string) Command fails testing.BadLine {
 	match w[0] {
 	case "route":
 		if w.Len() != 4 {
-			return BadLine{Line: n, Why: "route is route ID TOPIC DEST"}
+			return testing.BadLine{Line: n, Why: "route is route ID TOPIC DEST"}
 		}
-		Send{Signal: route.Submit{Request: route.Request{ID: try count(n, w[1]), Change: route.Add{Topic: w[2], Dest: w[3]}}}}
+		Send{Signal: route.Submit{Request: route.Request{ID: try testing.LineInt(n, w[1]), Change: route.Add{Topic: w[2], Dest: w[3]}}}}
 	case "remove":
 		if w.Len() != 3 {
-			return BadLine{Line: n, Why: "remove is remove ID TOPIC"}
+			return testing.BadLine{Line: n, Why: "remove is remove ID TOPIC"}
 		}
-		Send{Signal: route.Submit{Request: route.Request{ID: try count(n, w[1]), Change: route.Remove{Topic: w[2]}}}}
+		Send{Signal: route.Submit{Request: route.Request{ID: try testing.LineInt(n, w[1]), Change: route.Remove{Topic: w[2]}}}}
 	case "abort":
 		if w.Len() != 2 {
-			return BadLine{Line: n, Why: "abort takes the ID"}
+			return testing.BadLine{Line: n, Why: "abort takes the ID"}
 		}
-		Send{Signal: route.Abort{ID: try count(n, w[1])}}
+		Send{Signal: route.Abort{ID: try testing.LineInt(n, w[1])}}
 	case "yes":
 		Send{Signal: route.Reply{Yes: true}}
 	case "no":
 		Send{Signal: route.Reply{Yes: false}}
 	case "send":
 		if w.Len() != 3 {
-			return BadLine{Line: n, Why: "send is send TOPIC BODY"}
+			return testing.BadLine{Line: n, Why: "send is send TOPIC BODY"}
 		}
 		Post{Topic: w[1], Body: w[2]}
 	case "drop":
@@ -86,16 +83,7 @@ func commandOf(n int, w []string) Command fails BadLine {
 	case "restart":
 		Restart
 	case _:
-		BadLine{Line: n, Why: "unknown word \(w[0])"}
-	}
-}
-
-func count(n int, word string) int fails BadLine {
-	strconv.Atoi(word) catch {
-	case strconv.Malformed:
-		return BadLine{Line: n, Why: "\(word) is not a number"}
-	case strconv.OutOfRange:
-		return BadLine{Line: n, Why: "\(word) is out of range"}
+		testing.BadLine{Line: n, Why: "unknown word \(w[0])"}
 	}
 }
 

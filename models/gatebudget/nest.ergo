@@ -45,6 +45,7 @@ type Nested {
 
 func nestWorld() Nested { Nested{Pc: []int{0, 0}, Kid: []int{0, 0}, Lent: false, BothDone: false} }
 
+// ergo-lint-disable-next-line duplicate-func -- the ordinal of an enum this model declares for itself; each model is a closed spec with its own type, and the copies only share the type's variant names
 func parent(p Parent) int {
 	match p {
 	case P0:
