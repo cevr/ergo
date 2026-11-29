@@ -1,3 +1,4 @@
+import option
 import rpc
 import limiter/limits
 import limiter/limits/limitsapi
@@ -89,25 +90,25 @@ func Hold(client Client, key string, cost int) limits.Grant fails limits.Unknown
 
 // PeekChecked calls limits.Limiter's Peek on the server; the wire's failures are
 // typed failures.
-func PeekChecked(client Client, key string) Option[limits.Level] fails rpc.Unrepresentable | rpc.Transport {
+func PeekChecked(client Client, key string) option.Option[limits.Level] fails rpc.Unrepresentable | rpc.Transport {
 	let p = limitsapi.PeekRequest{Key: key}
 	let text = try rpc.Call(client.conn, "Peek", rpc.Encode(p)) catch {
 	case rpc.Failed as f:
 		return rpc.Transport{Reason: "Peek failed with a failure the contract does not name: \(f.Text)"}
 	}
-	let v = try rpc.Decode[Option[limits.Level]]("value", text)
-	try exactOptionLimitsLevel(v)
+	let v = try rpc.Decode[option.Option[limits.Level]]("value", text)
+	try exactOptionOptionLimitsLevel(v)
 	v
 }
 
 // Peek calls limits.Limiter's Peek on the server, as PeekChecked does; an int the
 // wire cannot carry and a failure of the wire are defects.
-func Peek(client Client, key string) Option[limits.Level] {
+func Peek(client Client, key string) option.Option[limits.Level] {
 	PeekChecked(client, key) catch {
 	case rpc.Unrepresentable as u:
-		return rpc.Refuse[Option[limits.Level]](u)
+		return rpc.Refuse[option.Option[limits.Level]](u)
 	case rpc.Transport as t:
-		return rpc.Lost[Option[limits.Level]](t)
+		return rpc.Lost[option.Option[limits.Level]](t)
 	}
 }
 

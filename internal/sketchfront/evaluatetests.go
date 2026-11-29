@@ -11,9 +11,11 @@ import (
 	"ergo.local/prototype/internal/stage"
 )
 
-// EvaluatedMark ends each verdict line that the evaluator wrote (TESTSPEED
-// FT1, "the evidence is in the output"), where the law cache's mark
-// " (cached)" ends a stored one.
+// EvaluatedMark ends each verdict line this run computed (TESTSPEED FT1,
+// "the evidence is in the output"): the evaluator's, and a law verdict an
+// earlier evaluation of the same process computed and the test build
+// reuses (lawcache.Store.RanHere), where the law cache's mark " (cached)"
+// ends one another run kept.
 const EvaluatedMark = " (evaluated)"
 
 // StoredMark ends each verdict line read from the verdict store (lawcache,
@@ -170,7 +172,10 @@ func (a Analysis) evaluateTests(seed uint64, states int, admitted, source string
 		}
 		mark := EvaluatedMark
 		if r.Cached {
-			mark, stored = StoredMark, stored+1
+			stored++
+			if !r.Here {
+				mark = StoredMark
+			}
 		}
 		first, rest, more := strings.Cut(line, "\n")
 		out.WriteString(first + mark + "\n")

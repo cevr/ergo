@@ -104,3 +104,25 @@ func runImageDrill(process os.Host, parsed settings.ParsedArgs) fails os.Exit ne
 		return failExit(1, "atlas image-drill: \(e.Stage): \(e.Reason)")
 	}
 }
+
+func imageDaemonCommand() Command {
+	Command{
+		Name:  "image-daemon",
+		Usage: "atlas image-daemon write|resume IMAGE",
+		Help:  "write: steps the handover machine until the successor holds the listening socket and writes its state with an open approval request into the checked image IMAGE. resume: maps IMAGE (checked before it is read), reads both states in place and continues the handover to its end.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runImageDaemon(e.Parsed.Rest)
+		},
+	}
+}
+
+func imageDrillCommand() Command {
+	Command{
+		Name:  "image-drill",
+		Usage: "atlas image-drill IMAGE",
+		Help:  "runs image-daemon write and resume as separate processes and prints the state an uninterrupted run reaches, which the successor must reach too.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runImageDrill(e.Process, e.Parsed)
+		},
+	}
+}

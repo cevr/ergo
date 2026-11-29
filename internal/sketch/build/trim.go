@@ -3,6 +3,7 @@ package build
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"ergo.local/prototype/internal/store"
 	"io"
 	"io/fs"
 	"os"
@@ -165,6 +166,7 @@ func (c Cache) trimPass(now time.Time, published, laws bool) {
 	p := c.trim(now, s.cursor)
 	c.capEntries()
 	c.trimLaws(now, true)
+	store.Measured(c.Root)
 	if p.complete {
 		s = stamp{completed: now.Add(time.Since(began)).Unix()}
 	} else {

@@ -72,9 +72,7 @@ func readSentImage(image own []net.FD) (serve.ImageRead, serve.HandoverWorld) ne
 	if image.Len() == 0 {
 		return (serve.ImageRefused{Reason: "no image came with the sockets"}, serve.FirstHandoverWorld())
 	}
-	let read = with context { stateimage.Images: stateimage.NewHost(fs.NewHost()) } {
-		mapSentImage("/dev/fd/\(image[0].Fd())")
-	}
+	let read = mapSentImage(image[0].Fd())
 	closeFDs(image)
 	read
 }
@@ -88,10 +86,10 @@ func closeFDs(fds own []net.FD) {
 	}
 }
 
-func mapSentImage(path string) (serve.ImageRead, serve.HandoverWorld) needs stateimage.Images {
+func mapSentImage(fd int) (serve.ImageRead, serve.HandoverWorld) needs os.Ambient {
 	let none = serve.FirstHandoverWorld()
-	let v = stateimage.Images.Open(path) catch {
-	case fs.NotFound, fs.Denied, fs.Failed, fs.NotRegular, fs.TooLarge:
+	let v = stateimage.OpenFD(fs.NewHost(), fd) catch {
+	case fs.Failed, fs.NotRegular, fs.TooLarge:
 		return (serve.ImageRefused{Reason: "cannot map the image"}, none)
 	case stateimage.NotAnImage:
 		return (serve.ImageRefused{Reason: "not an image"}, none)

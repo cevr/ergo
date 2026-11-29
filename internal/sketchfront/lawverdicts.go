@@ -122,32 +122,42 @@ func (v *evalVerdicts) Cached(law *check.Law, binding []check.LawProvider) (eval
 	if !ok {
 		return eval.Verdict{}, false
 	}
+	out, used, ok := v.cached(t, k)
+	out.Here = ok && v.store.RanHere(used)
+	return out, ok
+}
+
+// cached is Cached's verdict of the run t under key k, and the key whose
+// entry answered.
+func (v *evalVerdicts) cached(t lower.RunTarget, k string) (_ eval.Verdict, used string, _ bool) {
+	used = k
 	text, ok := v.store.Get(k)
 	if !ok {
+		used = lawcache.Key(k, "toolchain", v.native)
 		// A search's verdict the binary wrote is not check time's form.
 		if t.Machine || v.native == "" {
-			return eval.Verdict{}, false
+			return eval.Verdict{}, used, false
 		}
 		if text, ok = v.store.Get(lawcache.Key(k, "toolchain", v.native)); !ok {
-			return eval.Verdict{}, false
+			return eval.Verdict{}, used, false
 		}
 	}
 	stored, ok := lawcache.Decode(text)
 	if !ok {
-		return eval.Verdict{}, false
+		return eval.Verdict{}, used, false
 	}
 	if t.Machine {
 		// A search's verdict is check time's own: its reason and search.
 		var out eval.Verdict
 		if json.Unmarshal([]byte(stored.Text), &out) != nil || out.Evidence != stored.Evidence {
-			return eval.Verdict{}, false
+			return eval.Verdict{}, used, false
 		}
-		return out, true
+		return out, used, true
 	}
 	if stored.Evidence == "tested" && strings.HasPrefix(stored.Text, "tested: ") {
-		return eval.Verdict{Evidence: stored.Evidence, Cases: stored.Cases, TotalCases: stored.Cases, Reason: strings.TrimPrefix(stored.Text, "tested: ")}, true
+		return eval.Verdict{Evidence: stored.Evidence, Cases: stored.Cases, TotalCases: stored.Cases, Reason: strings.TrimPrefix(stored.Text, "tested: ")}, used, true
 	}
-	return eval.Verdict{Evidence: stored.Evidence, Cases: stored.Cases, TotalCases: stored.Cases}, true
+	return eval.Verdict{Evidence: stored.Evidence, Cases: stored.Cases, TotalCases: stored.Cases}, used, true
 }
 
 func (v *evalVerdicts) Held(law *check.Law, binding []check.LawProvider, held eval.Verdict) {
@@ -209,21 +219,30 @@ func (a Analysis) TestVerdicts(store *lawcache.Store, seed uint64, states int, t
 }
 
 // CachedFile is the text of the --cached file: a "LABEL\tTEXT" line for
-// each run the store holds a verdict of, TEXT a Go quoted string.
+// each run the store holds a verdict of, TEXT a Go quoted string, and
+// "\tevaluated" after it when this process computed the verdict
+// (lawcache.Store.RanHere): the build prints that one evaluated, since
+// this run computed it, and only one another run kept as cached.
 func (tv *TestVerdicts) CachedFile() string {
 	if tv == nil {
 		return ""
 	}
 	var b strings.Builder
 	for i, t := range tv.targets {
-		text, ok := tv.store.Get(tv.own[i])
+		used := tv.own[i]
+		text, ok := tv.store.Get(used)
 		if !ok {
-			if text, ok = tv.store.Get(tv.keys[i]); !ok {
+			used = tv.keys[i]
+			if text, ok = tv.store.Get(used); !ok {
 				continue
 			}
 		}
 		if v, ok := lawcache.Decode(text); ok {
-			b.WriteString(t.Label + "\t" + strconv.Quote(v.Text) + "\n")
+			mark := ""
+			if tv.store.RanHere(used) {
+				mark = "\tevaluated"
+			}
+			b.WriteString(t.Label + "\t" + strconv.Quote(v.Text) + mark + "\n")
 		}
 	}
 	return b.String()

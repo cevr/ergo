@@ -30,6 +30,7 @@ import (
 	"ergo.local/prototype/internal/sketchfront"
 	sourcefile "ergo.local/prototype/internal/source"
 	"ergo.local/prototype/internal/stage"
+	"ergo.local/prototype/internal/store"
 )
 
 func main() {
@@ -42,6 +43,11 @@ func main() {
 		producer.Remember(root)
 		// The checked std snapshot lives beside the emission cache (CHK1b).
 		sketchfront.UseStdCache(root)
+	}
+	// The store's one over-cap report (internal/store) is a JSON object
+	// when the command's own report is JSON.
+	if slices.Contains(os.Args[1:], "--json") {
+		store.ReportJSON()
 	}
 	args, profCfg, err := extractProfileConfig(os.Args[1:], os.Getenv)
 	if err != nil {
@@ -708,8 +714,8 @@ func fileOptionsOf(command string, args []string) (fileOptions, error) {
 		return opts, fmt.Errorf("--law and --skip-law are only supported by test")
 	case opts.mutants && command != "test":
 		return opts, fmt.Errorf("--mutants is only supported by test")
-	case opts.fresh && command != "test" && command != "check":
-		return opts, fmt.Errorf("--fresh is only supported by check and test")
+	case opts.fresh && command != "test" && command != "check" && command != "lint":
+		return opts, fmt.Errorf("--fresh is only supported by check, test and lint")
 	case opts.derived && !opts.mutants:
 		return opts, fmt.Errorf("--derived needs --mutants")
 	case opts.mutants && (selected || opts.receipt != "" || opts.emitted || opts.explore || searched || opts.work || opts.pruneCases):

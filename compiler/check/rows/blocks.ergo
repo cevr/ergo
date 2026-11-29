@@ -1,4 +1,5 @@
 import compiler/check/expr
+import compiler/check/infer
 import compiler/check/store
 import compiler/syntax
 import dense
@@ -6,14 +7,15 @@ import option
 import slices
 
 // blockParam is whether the call x, c its view, with a trailing block, has
-// a signature whose parameter after the written arguments is a function:
+// a signature whose parameter after the written arguments is a function
+// (own or not):
 // the block is that argument (call.go blockLit).
 func blockParam(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], c syntax.CallExpr) bool {
 	match sigOf(env, w, s, k, x, c.Fun) {
 	case option.Some{Value: sig}:
 		let ops = store.OperandsOf(s, sig)
 		let i = syntax.Len(c.Args)
-		i < ops.Len()-3 && store.KindOfType(s, ops[i]) == store.KSig
+		i < ops.Len()-3 && store.KindOfType(s, infer.Unmarked(s, ops[i])) == store.KSig
 	case option.None:
 		false
 	}
@@ -27,7 +29,7 @@ func blockParam(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[
 // escape the block's body bind E, as rows.md, Error rows 2, infers a
 // literal's row. A row of any other form leaves the block unwalked.
 func blockArg(env rowEnv, w mut walker, s store.Store, k expr.Pkg, b dense.ID[syntax.Node], pt dense.ID[store.TKey], row []dense.ID[store.TKey]) []dense.ID[store.TKey] {
-	let pops = store.OperandsOf(s, pt)
+	let pops = store.OperandsOf(s, infer.Unmarked(s, pt))
 	let prow = store.OperandsOf(s, pops[pops.Len()-2])
 	let puses = store.OperandsOf(s, pops[pops.Len()-1])
 	if prow.Len() == 1 && store.KindOfType(s, prow[0]) == store.KParam {

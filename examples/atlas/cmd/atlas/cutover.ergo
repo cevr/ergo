@@ -199,3 +199,36 @@ func runCutoverDrill(process os.Host, parsed settings.ParsedArgs) fails os.Exit 
 		return failExit(1, "atlas cutover-drill: \(e.Stage): \(e.Reason)")
 	}
 }
+
+func cutoverDaemonCommand() Command {
+	Command{
+		Name:  "cutover-daemon",
+		Usage: "atlas --store PATH cutover-daemon first|next|abort CONTROL",
+		Help:  "first: boots, serves `epoch=N` over HTTP on a loopback port and waits on CONTROL for a successor, hands over duplicates of the listening socket and of CONTROL by SCM_RIGHTS, exits once the successor commits and shows its old lease is fenced. next: adopts both sockets, commits the lease at the next epoch and serves on the same port until end of input. abort: adopts both and exits before the commit, so the old daemon rolls back to its kept listener.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runCutoverDaemon(e.Store, e.Parsed.Rest, e.Now)
+		},
+	}
+}
+
+func cutoverDrillCommand() Command {
+	Command{
+		Name:  "cutover-drill",
+		Usage: "atlas --store PATH cutover-drill CONTROL [abort]",
+		Help:  "runs cutover-daemon first and next (or abort) and asks the same address before and after the cutover.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runCutoverDrill(e.Process, e.Parsed)
+		},
+	}
+}
+
+func serveDrillCommand() Command {
+	Command{
+		Name:  "serve-drill",
+		Usage: "atlas --store PATH serve-drill CONTROL [abort|spoil-image]",
+		Help:  "runs `serve --control` with a shell on a terminal and `serve --take-over`, sends the first SIGUSR1, and shows the same address serving and the same shell answering on its terminal; abort and spoil-image show the rollback.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runServeDrill(e.Process, e.Parsed)
+		},
+	}
+}

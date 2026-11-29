@@ -137,7 +137,7 @@ func hashed(files []bind.File) (walker, topRows, Package) {
 	}
 	let mut names = []string{}
 	for i in 0..ntops {
-		names = names.Append(nameOf(files[topFile[i]].Parsed, topRow[i]))
+		names = names.Append(DeclName(files[topFile[i]].Parsed, topRow[i]))
 	}
 	let mut w = walker{
 		s:       s,
@@ -481,8 +481,8 @@ func topAbove(ps bind.Parents, topAt []uint32, pn dense.ID[store.PNode]) uint32 
 	}
 }
 
-// nameOf is the name a top-level row declares: a let's first.
-func nameOf(p syntax.Parsed, n dense.ID[syntax.Node]) string {
+// DeclName is the name a top-level row declares: a let's first.
+func DeclName(p syntax.Parsed, n dense.ID[syntax.Node]) string {
 	let t = p.Tree
 	let id = match syntax.ViewOf(t, n) {
 	case syntax.FuncDecl as v:

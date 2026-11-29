@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"ergo.local/prototype/internal/store"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -404,6 +405,13 @@ func (c Cache) publish(dir, key string, summary Summary, runtime, emitted []File
 		return Manifest{}, nil, err
 	}
 	published = true
+	// The store's byte cap: this entry's bytes go to its ledger, which
+	// evicts past the cap (internal/store).
+	written := int64(len(encoded))
+	for _, f := range all {
+		written += int64(len(f.Data))
+	}
+	store.Wrote(c.Root, written)
 	return manifest, lock, nil
 }
 

@@ -1,3 +1,4 @@
+import option
 import rpc
 import limiter/limits
 import limiter/limits/limitsapi
@@ -67,14 +68,14 @@ func exactLimitsBadCost(v limits.BadCost) fails rpc.Unrepresentable {
 	}
 }
 
-func exactOptionLimitsLevel(v Option[limits.Level]) fails rpc.Unrepresentable {
+func exactOptionOptionLimitsLevel(v option.Option[limits.Level]) fails rpc.Unrepresentable {
 	match v {
-	case Some[limits.Level] as x:
+	case option.Some[limits.Level] as x:
 		exactLimitsLevel(x.Value) catch {
 		case rpc.Unrepresentable as u:
 			return rpc.Under("value", u)
 		}
-	case None:
+	case option.None:
 	}
 }
 

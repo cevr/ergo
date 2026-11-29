@@ -13,7 +13,7 @@ type Request = apiapi.Request
 func textOf(v json.Value) string { json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v) }
 
 // Names are the tools' names, one per operation of api.Api, in its order.
-let Names = []string{"thread-create", "thread-get", "thread-list", "thread-archive", "driver-switch", "prompt-enqueue", "prompt-dequeue", "turn-start", "turn-step", "subagent-tree-init", "subagent-spawn", "subagent-control-handle", "subagent-settle-handle", "subagent-hand-back", "subagent-tree-get", "handle-open", "handle-settle", "handle-list", "owner-calls-retire", "question-ask", "question-answer", "question-withdraw", "question-list", "pool-account-upsert", "pool-hold-open", "pool-hold-transition", "start-steer", "pool-view", "kernel-snapshot-save", "kernel-cut-record", "kernel-view", "lease-acquire", "boot-reconcile", "boot-status", "host-capacity-get", "wellness-report-get", "mcp-token-mint", "mcp-token-revoke", "mcp-token-list"}
+let Names = []string{"thread-create", "thread-get", "thread-list", "thread-archive", "driver-switch", "prompt-enqueue", "prompt-dequeue", "turn-start", "turn-step", "subagent-tree-init", "subagent-spawn", "subagent-control-handle", "subagent-settle-handle", "subagent-hand-back", "subagent-tree-get", "handle-open", "handle-settle", "handle-list", "owner-calls-retire", "question-ask", "question-answer", "question-withdraw", "question-list", "pool-account-upsert", "pool-hold-open", "pool-hold-transition", "start-steer", "unit-steer", "unit-next", "notice-take", "notice-ack", "pool-view", "kernel-snapshot-save", "kernel-cut-record", "kernel-view", "lease-acquire", "boot-reconcile", "boot-status", "host-capacity-get", "wellness-report-get", "mcp-token-mint", "mcp-token-revoke", "mcp-token-list"}
 
 // Description is what the tool name does: its operation's doc comment,
 // or its signature (the hub's Doc).
@@ -73,6 +73,14 @@ func Description(name string) string {
 		apiapi.Doc(apiapi.PoolHoldTransitionOp)
 	case "start-steer":
 		apiapi.Doc(apiapi.StartSteerOp)
+	case "unit-steer":
+		apiapi.Doc(apiapi.UnitSteerOp)
+	case "unit-next":
+		apiapi.Doc(apiapi.UnitNextOp)
+	case "notice-take":
+		apiapi.Doc(apiapi.NoticeTakeOp)
+	case "notice-ack":
+		apiapi.Doc(apiapi.NoticeAckOp)
 	case "pool-view":
 		apiapi.Doc(apiapi.PoolViewOp)
 	case "kernel-snapshot-save":
@@ -161,6 +169,14 @@ func Input(name string) json.Value {
 		apiapi.Schema(apiapi.PoolHoldTransitionOp)
 	case "start-steer":
 		apiapi.Schema(apiapi.StartSteerOp)
+	case "unit-steer":
+		apiapi.Schema(apiapi.UnitSteerOp)
+	case "unit-next":
+		apiapi.Schema(apiapi.UnitNextOp)
+	case "notice-take":
+		apiapi.Schema(apiapi.NoticeTakeOp)
+	case "notice-ack":
+		apiapi.Schema(apiapi.NoticeAckOp)
 	case "pool-view":
 		apiapi.Schema(apiapi.PoolViewOp)
 	case "kernel-snapshot-save":
@@ -249,6 +265,14 @@ func Call(name string, arguments json.Value) Request fails mcp.ToolError | mcp.U
 		rpc.Tagged("PoolHoldTransitionRequest", "{\"input\":"+textOf(arguments)+"}")
 	case "start-steer":
 		rpc.Tagged("StartSteerRequest", "{\"input\":"+textOf(arguments)+"}")
+	case "unit-steer":
+		rpc.Tagged("UnitSteerRequest", "{\"input\":"+textOf(arguments)+"}")
+	case "unit-next":
+		rpc.Tagged("UnitNextRequest", "{\"input\":"+textOf(arguments)+"}")
+	case "notice-take":
+		rpc.Tagged("NoticeTakeRequest", "{\"input\":"+textOf(arguments)+"}")
+	case "notice-ack":
+		rpc.Tagged("NoticeAckRequest", "{\"input\":"+textOf(arguments)+"}")
 	case "pool-view":
 		rpc.Tagged("PoolViewRequest", "{\"input\":"+textOf(arguments)+"}")
 	case "kernel-snapshot-save":
@@ -340,6 +364,14 @@ func Arguments(r Request) (string, json.Value) {
 		("pool-hold-transition", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.StartSteerRequest as x:
 		("start-steer", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+	case apiapi.UnitSteerRequest as x:
+		("unit-steer", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+	case apiapi.UnitNextRequest as x:
+		("unit-next", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+	case apiapi.NoticeTakeRequest as x:
+		("notice-take", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+	case apiapi.NoticeAckRequest as x:
+		("notice-ack", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.PoolViewRequest as x:
 		("pool-view", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.KernelSnapshotSaveRequest as x:
@@ -427,6 +459,14 @@ func Show(o apiapi.Outcome) json.Value fails mcp.ToolError {
 		case apiapi.PoolHoldTransitionReply as reply:
 			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.StartSteerReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case apiapi.UnitSteerReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case apiapi.UnitNextReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case apiapi.NoticeTakeReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case apiapi.NoticeAckReply as reply:
 			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.PoolViewReply as reply:
 			json.Literal(rpc.Encode(reply.Value))
@@ -585,6 +625,18 @@ func ReadAnswer(r Request, result mcp.Called) apiapi.Outcome fails rpc.Transport
 		case apiapi.StartSteerRequest:
 			let v = try rpc.Decode[api.StartSteerOutput]("value", text)
 			apiapi.Done{Reply: apiapi.StartSteerReply{Value: v}}
+		case apiapi.UnitSteerRequest:
+			let v = try rpc.Decode[api.UnitSteerOutput]("value", text)
+			apiapi.Done{Reply: apiapi.UnitSteerReply{Value: v}}
+		case apiapi.UnitNextRequest:
+			let v = try rpc.Decode[api.UnitNextOutput]("value", text)
+			apiapi.Done{Reply: apiapi.UnitNextReply{Value: v}}
+		case apiapi.NoticeTakeRequest:
+			let v = try rpc.Decode[api.NoticeTakeOutput]("value", text)
+			apiapi.Done{Reply: apiapi.NoticeTakeReply{Value: v}}
+		case apiapi.NoticeAckRequest:
+			let v = try rpc.Decode[api.NoticeAckOutput]("value", text)
+			apiapi.Done{Reply: apiapi.NoticeAckReply{Value: v}}
 		case apiapi.PoolViewRequest:
 			let v = try rpc.Decode[api.PoolViewOutput]("value", text)
 			apiapi.Done{Reply: apiapi.PoolViewReply{Value: v}}
@@ -1619,6 +1671,53 @@ func ReadAnswer(r Request, result mcp.Called) apiapi.Outcome fails rpc.Transport
 				apiapi.Rejected{Failure: apiapi.InvalidInput{E: e}}
 			case _:
 				return rpc.Transport{Reason: "the tool start-steer answered an undeclared failure: " + text}
+			}
+		case apiapi.UnitSteerRequest:
+			match rpc.TagOf(text) {
+			case "InvalidInput":
+				let e = try rpc.Decode[memory.InvalidInput]("failure", text)
+				apiapi.Rejected{Failure: apiapi.InvalidInput{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[memory.StoreFailed]("failure", text)
+				apiapi.Rejected{Failure: apiapi.StoreFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool unit-steer answered an undeclared failure: " + text}
+			}
+		case apiapi.UnitNextRequest:
+			match rpc.TagOf(text) {
+			case "InvalidInput":
+				let e = try rpc.Decode[memory.InvalidInput]("failure", text)
+				apiapi.Rejected{Failure: apiapi.InvalidInput{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[memory.StoreFailed]("failure", text)
+				apiapi.Rejected{Failure: apiapi.StoreFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool unit-next answered an undeclared failure: " + text}
+			}
+		case apiapi.NoticeTakeRequest:
+			match rpc.TagOf(text) {
+			case "InvalidInput":
+				let e = try rpc.Decode[memory.InvalidInput]("failure", text)
+				apiapi.Rejected{Failure: apiapi.InvalidInput{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[memory.StoreFailed]("failure", text)
+				apiapi.Rejected{Failure: apiapi.StoreFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool notice-take answered an undeclared failure: " + text}
+			}
+		case apiapi.NoticeAckRequest:
+			match rpc.TagOf(text) {
+			case "NotFound":
+				let e = try rpc.Decode[memory.NotFound]("failure", text)
+				apiapi.Rejected{Failure: apiapi.NotFound{E: e}}
+			case "InvalidInput":
+				let e = try rpc.Decode[memory.InvalidInput]("failure", text)
+				apiapi.Rejected{Failure: apiapi.InvalidInput{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[memory.StoreFailed]("failure", text)
+				apiapi.Rejected{Failure: apiapi.StoreFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool notice-ack answered an undeclared failure: " + text}
 			}
 		case apiapi.PoolViewRequest:
 			match rpc.TagOf(text) {

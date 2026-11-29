@@ -1,0 +1,136 @@
+import github.com/cevr/ergo/modules/objstore/objstore
+import option
+import time
+
+func epochOf(s Stamped) int {
+	match s {
+	case Absent:
+		0
+	case Present as p:
+		p.Record.Epoch
+	}
+}
+
+// Holds reports whether h holds cell.
+func Holds(h Holder, cell Cell) bool { h.Cells.Get(cell) != option.None }
+
+func mine(h Holder, cell Cell, s Stamped) bool {
+	match h.Cells.Get(cell) {
+	case option.None:
+		false
+	case option.Some{held}:
+		match s {
+		case Absent:
+			false
+		case Present as p:
+			p.Record.Owner == h.Name && p.Record.Inc == h.Inc && p.Record.Epoch == held.Epoch
+		}
+	}
+}
+
+func claimable(s Stamped, now int64, c Config) bool fails objstore.Unavailable needs Ownership {
+	match s {
+	case Absent:
+		true
+	case Present as p:
+		match try Ownership.Lease(p.Record.Owner) {
+		case NoLease:
+			true
+		case Leased as l:
+			l.Lease.Inc != p.Record.Inc || !live(l.Lease, now, c)
+		}
+	}
+}
+
+// Read reads cell's record. A holder whose record it still is changes
+// nothing. Any other node keeps the read for a claim when it is
+// claimable and h's own lease is live, and forgets its last read
+// otherwise. A holder that finds another record stops serving cell: its
+// write in flight fails.
+func Read(h Holder, cell Cell) Holder fails objstore.Unavailable needs Ownership | time.Clock {
+	let s = try Ownership.Record(cell)
+	if mine(h, cell, s) {
+		return h
+	}
+	let now = nowMs()
+	let cells = h.Cells.Delete(cell)
+	if live(h.Lease.Lease, now, h.Config) && try claimable(s, now, h.Config) {
+		return Holder{..h, Seen: h.Seen.Put(cell, s), Cells: cells}
+	}
+	Holder{..h, Seen: h.Seen.Delete(cell), Cells: cells}
+}
+
+// Claim claims cell on h's last claimable read of it: a conditional
+// create at epoch 1 when the record was absent, else a compare-and-swap
+// on the tag read, to the epoch read plus one. A refused claim forgets
+// the read. With no read, or while h holds cell, it changes nothing.
+func Claim(h Holder, cell Cell) Holder fails objstore.Unavailable needs Ownership {
+	if Holds(h, cell) {
+		return h
+	}
+	match h.Seen.Get(cell) {
+	case option.None:
+		h
+	case option.Some{s}:
+		let e = epochOf(s) + 1
+		let won = try Ownership.Claim(cell, Record{Owner: h.Name, Inc: h.Inc, Epoch: e}, s)
+		let seen = h.Seen.Delete(cell)
+		if !won {
+			return Holder{..h, Seen: seen}
+		}
+		Holder{..h, Seen: seen, Cells: h.Cells.Put(cell, Held{Epoch: e, Restored: false, Seq: 0, Phase: Idle, State: []Write{}})}
+	}
+}
+
+// Chain is what a restorer of cell reads for the epoch e: the base of the
+// newest epoch up to e that has one, then that epoch's segments.
+func Chain(cell Cell, e int) []Write fails objstore.Unavailable needs Ownership {
+	let mut i = e
+	for i > 0 {
+		let p = try Ownership.Prefix(cell, i)
+		if p.HasBase {
+			let mut out = p.Base
+			for w in p.Segs {
+				out = out.Append(w)
+			}
+			return out
+		}
+		i = i - 1
+	}
+	[]Write{}
+}
+
+// Restore restores cell for its new owner h: the chain of the epoch
+// before h's, written as h's base, then every older prefix deleted. Only
+// then does h accept a write.
+func Restore(h Holder, cell Cell) Holder fails objstore.Unavailable needs Ownership {
+	match h.Cells.Get(cell) {
+	case option.None:
+		h
+	case option.Some{held}:
+		if held.Restored {
+			return h
+		}
+		let state = try Chain(cell, held.Epoch-1)
+		try Ownership.PutBase(cell, held.Epoch, state)
+		try Ownership.Supersede(cell, held.Epoch)
+		Holder{..h, Cells: h.Cells.Put(cell, Held{..held, Restored: true, State: state})}
+	}
+}
+
+// Serve is a node's way to a cell: read, claim, restore. It is true when
+// h serves cell after it.
+func Serve(h Holder, cell Cell) (Holder, bool) fails objstore.Unavailable needs Ownership | time.Clock {
+	let r = try Restore(try Claim(try Read(h, cell), cell), cell)
+	(r, Serves(r, cell))
+}
+
+// Serves reports whether h holds cell with its base restored.
+func Serves(h Holder, cell Cell) bool {
+	match h.Cells.Get(cell) {
+	case option.None:
+		false
+	case option.Some{held}:
+		held.Restored
+	}
+}

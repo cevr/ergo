@@ -757,9 +757,13 @@ func lawStoreOf(compiler string) *lawcache.Store {
 	store := lawcache.Open(root, compiler)
 	if freshRun {
 		store.Fresh()
+		freshStores = append(freshStores, store)
 	}
 	return store
 }
+
+// freshStores are the stores --fresh made read nothing kept (endFresh).
+var freshStores []*lawcache.Store
 
 // freshRun is --fresh (useFresh): every store this process opens reads
 // nothing another run kept.

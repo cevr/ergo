@@ -251,7 +251,7 @@ func applySuppressions(
 			let fi = g.FileIndexes[uIdx][fIdx]
 			let wsName = if uIdx < wsNames.Len() && fIdx < wsNames[uIdx].Len() { wsNames[uIdx][fIdx] } else { "" }
 			for d in DirectivesOf(f.Parsed, fi, f.Rel) {
-				dirs = dirs.Append(if wsName != "" && slices.Contains(workspaceReachRules, d.Rule) { ParsedDirective{..d, File: wsName} } else { d })
+				dirs = dirs.Append(if wsName != "" && slices.Contains(WorkspaceReachRules, d.Rule) { ParsedDirective{..d, File: wsName} } else { d })
 			}
 		}
 	}
@@ -424,6 +424,15 @@ func runWith(conf Configuration, inp Input, g ProgramGraph, ws option.Option[Wor
 		case option.Some{Value: idx}:
 			CheckDuplicateFuncs(inp, w, conf.Severities[idx], &raw)
 		case option.None:
+		}
+		let rows = RuleSeverity(conf, "table-rows")
+		let subsumed = RuleSeverity(conf, "subsumed-law")
+		let kills = RuleSeverity(conf, "duplicate-kill-set")
+		if rows != SeverityOff || subsumed != SeverityOff || kills != SeverityOff {
+			let copies = TestsOf(inp, w)
+			CheckTableRows(inp, w, TableRowGroups(copies), rows, &raw)
+			CheckSubsumedLaws(inp, w, copies, subsumed, &raw)
+			CheckKillSets(inp, w, copies, kills, &raw)
 		}
 	case option.None:
 	}

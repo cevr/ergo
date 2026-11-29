@@ -165,7 +165,7 @@ var testHelpers = []struct{ key, base string }{
 	{"States", "ergoStates"}, {"explore", "explore"}, {"Verdict", "ergoVerdict"}, {"Program", "ergoProgram"},
 	{"Goal", "ergoGoal"}, {"Witness", "ergoWitness"}, {"Broken", "ergoBroken"}, {"testgen", "testgen"},
 	{"Flag", "ergoFlag"}, {"Source", "ergoSource"}, {"Replay", "ergoReplay"},
-	{"Cached", "ergoCached"}, {"CachedRun", "ergoCachedRun"},
+	{"Cached", "ergoCached"}, {"CachedRun", "ergoCachedRun"}, {"CachedHere", "ergoCachedHere"},
 	{"StoredTape", "ergoStoredTape"}, {"StoredTapes", "ergoStoredTapes"}, {"PruneTapes", "ergoPruneTapes"}, {"ReplayStored", "ergoReplayStored"}, {"EncodeTape", "ergoEncodeTape"}, {"ExtraNote", "ergoExtraNote"},
 	{"TestAmbient", "ergoTestAmbient"}, {"TestLoopback", "ergoTestLoopback"},
 	{"SkipOf", "ergoSkipOf"}, {"Skipping", "ergoSkipping"}, {"Skipped", "ergoSkipped"}, {"Skippable", "ergoSkippable"}, {"SkipRun", "ergoSkipRun"}, {"SkipNow", "ergoSkipNow"}, {"SkipNote", "ergoSkipNote"},
@@ -2657,11 +2657,13 @@ func $Seed() uint64 {
 			$fmt.Fprintln($os.Stderr, "usage: --cached FILE: "+err.Error())
 			$os.Exit(2)
 		}
-		$Cached = map[string]string{}
+		$Cached, $CachedHere = map[string]string{}, map[string]bool{}
 		for _, line := range $strings.Split(string(data), "\n") {
-			label, quoted, ok := $strings.Cut(line, "\t")
+			label, rest, ok := $strings.Cut(line, "\t")
+			quoted, mark, _ := $strings.Cut(rest, "\t")
 			if text, err := $strconv.Unquote(quoted); ok && err == nil {
 				$Cached[label] = text
+				$CachedHere[label] = mark == "evaluated"
 			}
 		}
 	}
@@ -2718,6 +2720,11 @@ func $Seed() uint64 {
 // run).
 var $Cached map[string]string
 
+// $CachedHere marks the cached verdicts this ergo test computed (the
+// "evaluated" field of a --cached line: an evaluation earlier in the same
+// process ran the law), which print evaluated, not cached.
+var $CachedHere map[string]bool
+
 // $CachedRun prints the cached verdict of the run label, marked, and
 // reports whether there is one: then the run does not run.
 func $CachedRun(label string) bool {
@@ -2727,7 +2734,11 @@ func $CachedRun(label string) bool {
 		if rest != "" {
 			rest = "\n" + rest
 		}
-		$fmt.Println("ok " + label + " (" + head + ") (cached)" + rest)
+		mark := " (cached)"
+		if $CachedHere[label] {
+			mark = " (evaluated)"
+		}
+		$fmt.Println("ok " + label + " (" + head + ")" + mark + rest)
 	}
 	return ok
 }
