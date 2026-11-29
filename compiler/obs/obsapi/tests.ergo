@@ -1,0 +1,6 @@
+// The Observe laws at Client: a Client over the memory providers, a
+// store with no object and a machine with no counters.
+import compiler/obs
+import compiler/obs/memory
+
+let overMemory = context { obs.Observe: NewClient(obs.New(memory.New(), memory.NewMachine("linux", Map[string, string]{}, Map[string, string]{}))) }

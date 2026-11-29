@@ -1,0 +1,138 @@
+// Package host is ergo's record, query, replay, bench and ps on this host:
+// the command line obscli over the Observe of the store under Ergo's
+// store root (package file) and of this machine, with the exit codes of
+// observability.md. Both routes call Run: compiler/cmd/ergo, and the Go
+// ergo through its linked package (internal/linked/obs).
+
+import compiler/obs
+import compiler/obs/file
+import compiler/obs/obsapi
+import compiler/obs/obscli
+import fs
+import os
+import slices
+import strconv
+import strings
+
+// Run is the output of `ergo COMMAND WORDS...` for args (the command
+// word first): its exit status, its standard output and its standard
+// error, in that order.
+func Run(args []string) []string needs Ambient {
+	let files = fs.NewHost()
+	let process = os.NewHost()
+	let root = Root(os.Getenv(process, "ERGO_CACHE"), os.Getenv(process, "XDG_CACHE_HOME"), os.Getenv(process, "HOME"), os.Current().OS)
+	if root == "" {
+		return []string{"1", "", "ergo: no store root: set ERGO_CACHE or HOME\n"}
+	}
+	with context { obs.Observe: obs.New(file.New(root, files), file.NewMachine(files, process)) } {
+		let out = obscli.Run(Globals(args), Policy())
+		[]string{strconv.Itoa(out.Code), out.Out, out.Err}
+	}
+}
+
+// Globals is args with std api's global flags (--json, --yes) first,
+// wherever they stand before "--": `ergo query host --json` is `ergo
+// --json query host`.
+func Globals(args []string) []string {
+	let mut globals = []string{}
+	let mut rest = []string{}
+	let mut words = false
+	for a in args {
+		if !words && (a == "--json" || a == "--yes") {
+			globals = globals.Append(a)
+			continue
+		}
+		if a == "--" {
+			words = true
+		}
+		rest = rest.Append(a)
+	}
+	slices.Concat(globals, rest)
+}
+
+// Root is Ergo's store root, as the store resolves it: ERGO_CACHE when it
+// is absolute, else XDG_CACHE_HOME/ergo when that is absolute, else the
+// user's cache folder (HOME/Library/Caches on darwin, HOME/.cache
+// elsewhere) and ergo; "" when none is known.
+func Root(cache Option[string], xdg Option[string], home Option[string], goos string) string {
+	match cache {
+	case Some[string] as c:
+		if strings.HasPrefix(c.Value, "/") {
+			return c.Value
+		}
+		return ""
+	case None:
+	}
+	match xdg {
+	case Some[string] as x:
+		if strings.HasPrefix(x.Value, "/") {
+			return x.Value + "/ergo"
+		}
+	case None:
+	}
+	match home {
+	case Some[string] as h:
+		if !strings.HasPrefix(h.Value, "/") {
+			return ""
+		}
+		if goos == "darwin" || goos == "ios" {
+			return h.Value + "/Library/Caches/ergo"
+		}
+		h.Value + "/.cache/ergo"
+	case None:
+		""
+	}
+}
+
+// Policy is the command line's policy: a refusal exits 4, a usage error
+// 2, a failed program 1, a hang 124 and a stop 130; an answer prints as
+// obs.Text without --json.
+func Policy() obscli.Policy { obscli.Policy{..obscli.Defaults(), Code: Code, Text: text} }
+
+// Code is the exit status of a typed failure (strobe's codes: whether it
+// measured, never who won).
+func Code(f obsapi.Failure) int {
+	match f {
+	case obsapi.Usage:
+		2
+	case obsapi.Refused:
+		4
+	case obsapi.ProgramFailed:
+		1
+	case obsapi.Hung:
+		124
+	case obsapi.Stopped:
+		130
+	}
+}
+
+// ExitCodesAreTheSpec: a usage error exits 2, a refusal 4, a failed
+// program 1, a hang 124 and a stop 130, so the code says whether it
+// measured (observability.md, Exit codes).
+law ExitCodesAreTheSpec() {
+	Code(obsapi.Usage{E: obs.Usage{Reason: "", Usage: ""}}) == 2 && Code(obsapi.Refused{E: obs.Refused{Id: "", Kind: "", Refusal: obs.NoObject{Id: "", Reason: "", Fix: ""}, Warnings: []string{}, Next: []string{}}}) == 4 && Code(obsapi.ProgramFailed{E: obs.ProgramFailed{Id: "", Code: 3, Reason: ""}}) == 1 && Code(obsapi.Hung{E: obs.Hung{Id: "", Reason: ""}}) == 124 && Code(obsapi.Stopped{E: obs.Stopped{Id: ""}}) == 130
+}
+
+// GlobalsKeepTheWords: --json before "--" moves first; the words after
+// "--", a "--json" among them, stay in order.
+law GlobalsKeepTheWords(words []string) {
+	let got = Globals(slices.Concat([]string{"query", "host", "--json", "--", "--json"}, words))
+	let want = slices.Concat([]string{"--json", "query", "host", "--", "--json"}, words)
+	slices.Equal(got, want)
+}
+
+func text(r obsapi.Reply) Option[string] {
+	let a = match r {
+	case obsapi.RecordReply as x:
+		x.Value
+	case obsapi.QueryReply as x:
+		x.Value
+	case obsapi.ReplayReply as x:
+		x.Value
+	case obsapi.BenchReply as x:
+		x.Value
+	case obsapi.PsReply as x:
+		x.Value
+	}
+	Some[string]{Value: obs.Text(a)}
+}

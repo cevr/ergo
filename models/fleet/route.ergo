@@ -1,0 +1,402 @@
+// Routing (wf10 FLEET-ROUTE): any node serves any cell. An ingress on
+// every node takes a client's request for the cell c. It serves c itself
+// when the record names it, or when it can claim c (the record is absent
+// or its owner's lease has run out, and its own lease is valid); else it
+// forwards the request to the owner the record names, and caches that
+// route. The model of ownership above (Design) proves the claim and the
+// write; here each is one atomic step, so this machine is about routing
+// alone.
+//
+// The request has one id. Its client sends it to an ingress (Send, or
+// SendIdem for an idempotent request), and gets one outcome: applied,
+// refused (no owner within MaxHops forwards, counted in events, never
+// in time), or unknown. A forward is a message on the wire, tagged with
+// the try it belongs to: Deliver hands it to the node it was sent to,
+// which applies it when the record names it and answers NotOwner
+// otherwise (the request was not applied, so the ingress may route it
+// again); Reply puts the owner's answer on the wire, and Answer brings it
+// to the ingress. An owner that dies between the apply and the reply
+// loses the reply; a forward to a dead node is lost.
+//
+// The rules the laws rest on:
+//   - A request already sent is never sent again (celld's rule). The
+//     ingress waits for its answer, and at the owner's lease deadline
+//     (Recheck, enabled once the lease it waits on has run out) answers
+//     the client "outcome unknown". Only the client decides to try again.
+//   - A cached route is rechecked at the owner's lease deadline: Route
+//     uses a cached owner only while its lease is valid, and Recheck drops
+//     a route whose lease has run out.
+//   - The client tries again only an idempotent request, with the same
+//     id; the owner deduplicates by id against the cell's durable
+//     applied-ids set, which moves with the cell to its next owner.
+//
+// Laws of RouteDesign:
+//   - AppliedAtMostOnce (always): the request's id is applied at most
+//     once, on every schedule, an owner's death between the forward and
+//     the reply included;
+//   - AnsweredOrRefused (leadsto, weak fairness on the wire, the routing
+//     steps, the rechecks and a dead node's lease running out): a request
+//     sent to the fleet is answered, applied, refused or unknown, typed.
+//
+// Faults, each a machine whose law Breaks shows the break:
+//   - ReplayAfterTimeout: at the deadline the ingress routes the request
+//     again rather than answer "unknown" (AppliedAtMostOnce);
+//   - StaleRouteKept: the ingress keeps a cached route past the owner's
+//     lease deadline and never rechecks (AnsweredOrRefused: its client
+//     waits forever on a dead owner);
+//   - DedupeInMemory: the owner deduplicates by the ids in its own memory,
+//     which its successor does not have (AppliedAtMostOnce).
+//
+// The scope: three nodes, one cell, one request id, two tries, two
+// forwards a try, no restart, from A owning c with every lease valid
+// (4,295 states, 115,965 edges, in RouteDesign). Merged states: the record
+// is its owner only (the epoch is Design's); a node's cache is the owner
+// it names or none; the in-memory ids exist only in DedupeInMemory.
+
+// Peer names a node of the routing scope.
+type Peer = PA{} | PB{} | PC{}
+
+// Try names the client's first or second try, each with its message.
+type Try = T1{} | T2{}
+
+// Msg is one try's forward: the node it was sent to, and how far it got:
+// 0 none, 1 on the wire, 2 applied by its owner (no reply yet), 3 the
+// owner's applied answer on the wire, 4 a NotOwner answer on the wire.
+type Msg { To int, St int }
+
+// RouteWorld is the record's owner (-1 when absent), each node's process
+// and lease, each node's cached route (-1 none), the in-memory ids of
+// DedupeInMemory, the client's tries and whether the request is
+// idempotent, the ingress that holds the request (-1 when the client has
+// its outcome), the node it waits on (-1 none), its forwards this try, the
+// latest outcome (0 none, 1 applied, 2 refused, 3 unknown), the messages,
+// and the ghosts: the applies of the id and whether a dedupe answered.
+type RouteWorld {
+	Owner   int,
+	Up      []bool,
+	Lease   []bool,
+	Cache   []int,
+	Mem     []bool,
+	Tries   int,
+	Idem    bool,
+	At      int,
+	Wait    int,
+	Hops    int,
+	Out     int,
+	Msgs    []Msg,
+	Count   int,
+	Deduped bool,
+}
+
+type RouteAct = Send{N Peer} | SendIdem{N Peer} | Route{N Peer} | Deliver{T Try} | Reply{T Try} | Answer{T Try} | Recheck{N Peer} | Down{N Peer} | Pause{N Peer} | Lapse{N Peer}
+
+let MaxHops = 2
+let MaxTries = 2
+
+let AppliedOut = 1
+let RefusedOut = 2
+let UnknownOut = 3
+
+let OnWire = 1
+let AtOwner = 2
+let DoneOnWire = 3
+let NotOwnerOnWire = 4
+
+let RouteSound = 0
+let ReplayFault = 1
+let StaleFault = 2
+let MemFault = 3
+
+func routeStart() RouteWorld {
+	RouteWorld{
+		Owner:   0,
+		Up:      []bool{true, true, true},
+		Lease:   []bool{true, true, true},
+		Cache:   []int{-1, -1, -1},
+		Mem:     []bool{false, false, false},
+		Tries:   0,
+		Idem:    false,
+		At:      -1,
+		Wait:    -1,
+		Hops:    0,
+		Out:     0,
+		Msgs:    []Msg{Msg{To: -1, St: 0}, Msg{To: -1, St: 0}},
+		Count:   0,
+		Deduped: false,
+	}
+}
+
+func peer(p Peer) int {
+	match p {
+	case PA:
+		0
+	case PB:
+		1
+	case PC:
+		2
+	}
+}
+
+func slot(t Try) int {
+	match t {
+	case T1:
+		0
+	case T2:
+		1
+	}
+}
+
+func setBool(xs []bool, i int, v bool) []bool {
+	let mut out = []bool{}
+	for j, x in xs {
+		out = out.Append(if j == i { v } else { x })
+	}
+	out
+}
+
+func setInt(xs []int, i int, v int) []int {
+	let mut out = []int{}
+	for j, x in xs {
+		out = out.Append(if j == i { v } else { x })
+	}
+	out
+}
+
+func setMsg(xs []Msg, i int, v Msg) []Msg {
+	let mut out = []Msg{}
+	for j, x in xs {
+		out = out.Append(if j == i { v } else { x })
+	}
+	out
+}
+
+// applyAt is the request applied by node i, the record's owner: an
+// idempotent request whose id is in the applied-ids set is answered with
+// no second apply. The set is durable (the cell's own state), except
+// under DedupeInMemory, where it is i's memory.
+func applyAt(f int, w RouteWorld, i int) RouteWorld {
+	let seen = if f == MemFault { w.Mem[i] } else { w.Count > 0 }
+	let mem = if f == MemFault { setBool(w.Mem, i, true) } else { w.Mem }
+	if w.Idem && seen {
+		return RouteWorld{..w, Mem: mem, Deduped: true}
+	}
+	RouteWorld{..w, Mem: mem, Count: w.Count + 1}
+}
+
+// answered is w with the client given out.
+func answered(w RouteWorld, out int) RouteWorld { RouteWorld{..w, At: -1, Wait: -1, Out: out} }
+
+// forward sends the request held at i to o, unless the try has had its
+// MaxHops forwards: then the client is refused.
+func forward(w RouteWorld, i int, o int) RouteWorld {
+	if w.Hops >= MaxHops {
+		return answered(RouteWorld{..w, Cache: setInt(w.Cache, i, -1)}, RefusedOut)
+	}
+	RouteWorld{..w, Hops: w.Hops + 1, Wait: o, Cache: setInt(w.Cache, i, o), Msgs: setMsg(w.Msgs, w.Tries-1, Msg{To: o, St: OnWire})}
+}
+
+// routeNext is w after a under the fault f, or None when a is not
+// enabled.
+func routeNext(f int, w RouteWorld, a RouteAct) Option[RouteWorld] {
+	match a {
+	case Send as x:
+		let i = peer(x.N)
+		if w.At >= 0 || w.Tries > 0 || !w.Up[i] {
+			return None
+		}
+		Some[RouteWorld]{Value: RouteWorld{..w, Tries: 1, Idem: false, At: i, Wait: -1, Hops: 0, Out: 0}}
+	case SendIdem as x:
+		// The first try of an idempotent request, or the client's own
+		// second try of it after "unknown", with the same id.
+		let i = peer(x.N)
+		if w.At >= 0 || !w.Up[i] {
+			return None
+		}
+		if w.Tries > 0 && !(w.Tries < MaxTries && w.Idem && w.Out == UnknownOut) {
+			return None
+		}
+		Some[RouteWorld]{Value: RouteWorld{..w, Tries: w.Tries + 1, Idem: true, At: i, Wait: -1, Hops: 0, Out: 0}}
+	case Route as x:
+		// The ingress routes the request it holds.
+		let i = peer(x.N)
+		if w.At != i || w.Wait >= 0 || !w.Up[i] {
+			return None
+		}
+		if w.Owner == i {
+			return Some[RouteWorld]{Value: answered(applyAt(f, w, i), AppliedOut)}
+		}
+		let c = w.Cache[i]
+		if c >= 0 && (w.Lease[c] || f == StaleFault) {
+			return Some[RouteWorld]{Value: forward(w, i, c)}
+		}
+		if w.Owner >= 0 && w.Lease[w.Owner] {
+			return Some[RouteWorld]{Value: forward(w, i, w.Owner)}
+		}
+		let cleared = RouteWorld{..w, Cache: setInt(w.Cache, i, -1)}
+		if w.Lease[i] {
+			// It claims c (Design's read, claim and restore) and serves it.
+			return Some[RouteWorld]{Value: answered(applyAt(f, RouteWorld{..cleared, Owner: i}, i), AppliedOut)}
+		}
+		Some[RouteWorld]{Value: answered(cleared, RefusedOut)}
+	case Deliver as x:
+		let k = slot(x.T)
+		let m = w.Msgs[k]
+		if m.St != OnWire {
+			return None
+		}
+		if !w.Up[m.To] {
+			return Some[RouteWorld]{Value: RouteWorld{..w, Msgs: setMsg(w.Msgs, k, Msg{To: -1, St: 0})}}
+		}
+		if w.Owner == m.To {
+			let ap = applyAt(f, w, m.To)
+			return Some[RouteWorld]{Value: RouteWorld{..ap, Msgs: setMsg(ap.Msgs, k, Msg{..m, St: AtOwner})}}
+		}
+		Some[RouteWorld]{Value: RouteWorld{..w, Msgs: setMsg(w.Msgs, k, Msg{..m, St: NotOwnerOnWire})}}
+	case Reply as x:
+		let k = slot(x.T)
+		let m = w.Msgs[k]
+		if m.St != AtOwner || !w.Up[m.To] {
+			return None
+		}
+		Some[RouteWorld]{Value: RouteWorld{..w, Msgs: setMsg(w.Msgs, k, Msg{..m, St: DoneOnWire})}}
+	case Answer as x:
+		// The answer reaches the ingress, which takes it only for the try
+		// it waits on; any other is dropped.
+		let k = slot(x.T)
+		let m = w.Msgs[k]
+		if m.St != DoneOnWire && m.St != NotOwnerOnWire {
+			return None
+		}
+		let w2 = RouteWorld{..w, Msgs: setMsg(w.Msgs, k, Msg{To: -1, St: 0})}
+		if k != w.Tries-1 || w.At < 0 || w.Wait != m.To {
+			return Some[RouteWorld]{Value: w2}
+		}
+		if m.St == DoneOnWire {
+			return Some[RouteWorld]{Value: answered(w2, AppliedOut)}
+		}
+		// NotOwner: the request was not applied; the ingress routes it
+		// again, by a fresh read of the record.
+		Some[RouteWorld]{Value: RouteWorld{..w2, Wait: -1, Cache: setInt(w2.Cache, w.At, -1)}}
+	case Recheck as x:
+		// At the owner's lease deadline the ingress rechecks: the forward
+		// it waits on is answered "unknown", and a cached route whose
+		// owner's lease ran out is dropped.
+		let i = peer(x.N)
+		if f == StaleFault || !w.Up[i] {
+			return None
+		}
+		if w.At == i && w.Wait >= 0 && !w.Lease[w.Wait] {
+			let w2 = RouteWorld{..w, Cache: setInt(w.Cache, i, -1)}
+			if f == ReplayFault {
+				return Some[RouteWorld]{Value: RouteWorld{..w2, Wait: -1}}
+			}
+			return Some[RouteWorld]{Value: answered(w2, UnknownOut)}
+		}
+		let c = w.Cache[i]
+		if c >= 0 && !w.Lease[c] && !(w.At == i && w.Wait == c) {
+			return Some[RouteWorld]{Value: RouteWorld{..w, Cache: setInt(w.Cache, i, -1)}}
+		}
+		None
+	case Down as x:
+		// The node dies: its cache, its memory and a reply it has not
+		// sent are lost, and so is a forward on its way to it. A client
+		// whose ingress it was sees the connection break: unknown.
+		let i = peer(x.N)
+		if !w.Up[i] {
+			return None
+		}
+		let mut msgs = []Msg{}
+		for m in w.Msgs {
+			msgs = msgs.Append(if m.To == i && (m.St == OnWire || m.St == AtOwner) { Msg{To: -1, St: 0} } else { m })
+		}
+		let w2 = RouteWorld{..w, Up: setBool(w.Up, i, false), Cache: setInt(w.Cache, i, -1), Mem: setBool(w.Mem, i, false), Msgs: msgs}
+		if w.At == i {
+			return Some[RouteWorld]{Value: answered(w2, UnknownOut)}
+		}
+		Some[RouteWorld]{Value: w2}
+	case Pause as x:
+		// A live node's lease runs out with no renewal (a pause).
+		let i = peer(x.N)
+		if !w.Up[i] || !w.Lease[i] {
+			return None
+		}
+		Some[RouteWorld]{Value: RouteWorld{..w, Lease: setBool(w.Lease, i, false)}}
+	case Lapse as x:
+		// A dead node's lease runs out: no one renews it.
+		let i = peer(x.N)
+		if w.Up[i] || !w.Lease[i] {
+			return None
+		}
+		Some[RouteWorld]{Value: RouteWorld{..w, Lease: setBool(w.Lease, i, false)}}
+	}
+}
+
+func routeStep(f int, w RouteWorld, a RouteAct) Decision[RouteWorld, string] {
+	match routeNext(f, w, a) {
+	case None:
+		Ignore
+	case Some[RouteWorld] as n:
+		Enter[RouteWorld]{Next: n.Value}
+	}
+}
+
+func stepRoute(s RouteWorld, a RouteAct) Decision[RouteWorld, string]          { routeStep(RouteSound, s, a) }
+func stepReplay(s RouteWorld, a RouteAct) Decision[RouteWorld, string]         { routeStep(ReplayFault, s, a) }
+func stepStale(s RouteWorld, a RouteAct) Decision[RouteWorld, string]          { routeStep(StaleFault, s, a) }
+func stepDedupeInMemory(s RouteWorld, a RouteAct) Decision[RouteWorld, string] { routeStep(MemFault, s, a) }
+
+func appliedAtMostOnce(w RouteWorld) bool { w.Count <= 1 }
+func appliedTwice(w RouteWorld) bool      { w.Count > 1 }
+func pending(w RouteWorld) bool           { w.At >= 0 }
+func hasOutcome(w RouteWorld) bool        { w.At < 0 }
+
+// The witnesses: applied by the owner through a forward; refused; an
+// idempotent retry after "unknown" answered by the dedupe.
+func forwardedApplied(w RouteWorld) bool { w.Out == AppliedOut && w.Hops > 0 }
+func refused(w RouteWorld) bool          { w.Out == RefusedOut }
+func retryDeduped(w RouteWorld) bool     { w.Tries == MaxTries && w.Out == AppliedOut && w.Deduped && w.Count == 1 }
+
+// RouteDesign keeps both laws in the scope.
+type RouteDesign machine[RouteWorld, RouteAct] {
+	initial: routeStart(),
+	step:    stepRoute,
+	fair weak Route,
+	fair weak Deliver,
+	fair weak Reply,
+	fair weak Answer,
+	fair weak Recheck,
+	fair weak Lapse,
+
+	law AppliedAtMostOnce always appliedAtMostOnce,
+	law AnsweredOrRefused leadsto pending hasOutcome,
+	law ForwardedApplied sometimes forwardedApplied,
+	law Refused sometimes refused,
+	law RetryDeduped sometimes retryDeduped,
+}
+
+type ReplayAfterTimeout machine[RouteWorld, RouteAct] {
+	initial: routeStart(),
+	step:    stepReplay,
+
+	law Breaks sometimes appliedTwice,
+}
+
+type StaleRouteKept machine[RouteWorld, RouteAct] {
+	initial: routeStart(),
+	step:    stepStale,
+	fair weak Route,
+	fair weak Deliver,
+	fair weak Reply,
+	fair weak Answer,
+	fair weak Recheck,
+	fair weak Lapse,
+
+	law Breaks never leadsto pending hasOutcome,
+}
+
+type DedupeInMemory machine[RouteWorld, RouteAct] {
+	initial: routeStart(),
+	step:    stepDedupeInMemory,
+
+	law Breaks sometimes appliedTwice,
+}

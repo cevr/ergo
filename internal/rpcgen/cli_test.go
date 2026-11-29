@@ -396,6 +396,10 @@ func (p *program) contract(i int) *contract {
 		// The forms AF2 adds, every seed: a choice flag (-mode), and JSON
 		// arguments for a nested union, a float and a Map.
 		c.ops = append(c.ops, &op{name: "Pick", params: []field{{"mode", modeType}, {"shape", shapeType}, {"weight", floatType}, {"tags", mapType}}, result: &ty{kind: "int"}})
+		// A last []string parameter: the remaining positional words, after
+		// "--", so a word that starts with "-" and the empty list both
+		// round-trip and Agrees carries them.
+		c.ops = append(c.ops, &op{name: "Words", params: []field{{"key", &ty{kind: "string"}}, {"items", &ty{kind: "slice", elem: &ty{kind: "string"}}}}, result: &ty{kind: "int"}})
 		if p.optional {
 			// An operation whose only parameter is a record: its fields are
 			// the tool's arguments.
