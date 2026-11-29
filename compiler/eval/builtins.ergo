@@ -525,6 +525,14 @@ func ResolveBuiltinName(name string) uint32 {
 	NatNone
 }
 
+// NativePackage is whether the VM serves the std package at path itself
+// (ResolveStdNativeID and the method natives): a program reads its
+// interface, never its bodies.
+func NativePackage(path string) bool {
+	let p = if strings.HasPrefix(path, "std/") { path[4:path.Len()] } else { path }
+	p == "" || p == "prelude" || p == "core" || p == "collections" || p == "option" || p == "cmp" || p == "slices" || p == "strings" || p == "utf8" || p == "unicode/utf8" || p == "strconv" || p == "math" || p == "bits" || p == "math/bits" || p == "hex"
+}
+
 // ResolveStdNativeID maps a standard library package path and symbol name to its NativeID.
 func ResolveStdNativeID(pkgPath string, name string) uint32 {
 	let basePkg = if strings.HasPrefix(pkgPath, "std/") { pkgPath[4:pkgPath.Len()] } else { pkgPath }
@@ -607,6 +615,8 @@ func ResolveStdNativeID(pkgPath string, name string) uint32 {
 		if name == "ToValidUTF8" { return NatStrToValidUTF8 }
 		if name == "Slice" { return NatSlice }
 		if name == "Cut" { return NatStrCut }
+		if name == "Bytes" { return NatBytes }
+		if name == "FromBytes" { return NatText }
 		if name == "NewBuilder" { return NatBuilderNew }
 		if name == "WriteString" { return NatBuilderWriteString }
 		if name == "WriteByte" { return NatBuilderWriteByte }
