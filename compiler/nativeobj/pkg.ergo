@@ -52,6 +52,13 @@ let KStruct = 16
 // KIface is the interface (or any when Methods is empty) type kind.
 let KIface = 17
 
+// KUnion is a closed union in the flat tagged form: a tag word (the
+// variant's index in Fields, its declaration order) and the payload words
+// of the variant it holds, the variants sharing them. Fields are the
+// variants, each a record type. Only the native code generator reads it;
+// the Go archive route refuses it.
+let KUnion = 18
+
 // FieldDef describes one field of a struct TypeDef.
 type FieldDef { Name string, Type int, Exported bool }
 
@@ -104,6 +111,12 @@ func StructType(name string, pkgPath string, exported bool, fields []FieldDef) T
 // IfaceType builds a named or anonymous interface TypeDef with sorted method definitions.
 func IfaceType(name string, pkgPath string, exported bool, methods []MethodDef) TypeDef {
 	TypeDef{Kind: KIface, Elem: 0, Params: []int{}, Results: []int{}, Name: name, PkgPath: pkgPath, Exported: exported, Fields: []FieldDef{}, Methods: methods}
+}
+
+// UnionType builds a closed union TypeDef in the flat tagged form; variants
+// are its variant record types in tag order.
+func UnionType(name string, pkgPath string, exported bool, variants []FieldDef) TypeDef {
+	TypeDef{Kind: KUnion, Elem: 0, Params: []int{}, Results: []int{}, Name: name, PkgPath: pkgPath, Exported: exported, Fields: variants, Methods: []MethodDef{}}
 }
 
 // AnyType builds the empty interface (any) TypeDef.
@@ -271,8 +284,22 @@ type IfaceData { Dst int, Iface int }
 // CallIface dispatches method index Method on interface slot Iface with Args and stores results in Dsts.
 type CallIface { Dsts []int, Iface int, Method int, Args []int }
 
+// MakeUnion injects variant record slot Src as variant Tag of flat union
+// slot Dst.
+type MakeUnion { Dst int, Src int, Tag int }
+
+// UnionTag reads the tag of flat union slot Src into uint8 slot Dst.
+type UnionTag { Dst int, Src int }
+
+// UnionData reads the payload of flat union slot Src, which holds variant
+// Tag, into variant record slot Dst.
+type UnionData { Dst int, Src int, Tag int }
+
+// Trap is a defect: the program stops with Why, its report.
+type Trap { Why string }
+
 // Op is one instruction in a checked Func body.
-type Op = Const | ConstStr | Zero | Arith | Convert | Len | Load | StorePtr | Store | AddrOf | RecordLit | FieldGet | FieldSet | Index | SliceLit | GetGlobal | SetGlobal | Call | CallClosure | Label | Jump | JumpIf | Return | ClosureEnv | Alloc | MakeClosure | Append | SliceOp | StringIndex | MakeIface | IfaceIs | IfaceData | CallIface
+type Op = Const | ConstStr | Zero | Arith | Convert | Len | Load | StorePtr | Store | AddrOf | RecordLit | FieldGet | FieldSet | Index | SliceLit | GetGlobal | SetGlobal | Call | CallClosure | Label | Jump | JumpIf | Return | ClosureEnv | Alloc | MakeClosure | Append | SliceOp | StringIndex | MakeIface | IfaceIs | IfaceData | CallIface | MakeUnion | UnionTag | UnionData | Trap
 
 // Func is one function in a checked Package.
 type Func {
@@ -323,7 +350,7 @@ func HasPointers(p Package, t int) bool {
 	if td.Kind == KPtr || td.Kind == KFunc || td.Kind == KString || td.Kind == KSlice || td.Kind == KIface {
 		return true
 	}
-	if td.Kind == KStruct {
+	if td.Kind == KStruct || td.Kind == KUnion {
 		for f in td.Fields {
 			if HasPointers(p, f.Type) {
 				return true
@@ -424,6 +451,14 @@ func OpUses(op Op) []int {
 		return []int{id.Iface}
 	case CallIface as ci:
 		return []int{ci.Iface}.Concat(ci.Args)
+	case MakeUnion as mu:
+		return []int{mu.Src}
+	case UnionTag as ut:
+		return []int{ut.Src}
+	case UnionData as ud:
+		return []int{ud.Src}
+	case Trap:
+		return []int{}
 	}
 }
 
@@ -480,6 +515,12 @@ func OpDefs(op Op) []int {
 		return []int{id.Dst}
 	case CallIface as ci:
 		return ci.Dsts
+	case MakeUnion as mu:
+		return []int{mu.Dst}
+	case UnionTag as ut:
+		return []int{ut.Dst}
+	case UnionData as ud:
+		return []int{ud.Dst}
 	case _:
 		return []int{}
 	}

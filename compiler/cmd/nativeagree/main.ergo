@@ -1,0 +1,131 @@
+// nativeagree writes the native route's side of the Go-route compliance
+// check (docs/specs/native-backend/architecture.md, the Go route as the
+// compliance oracle): for each program of compiler/nativelower/agree's
+// seeded corpus, and each pure package named by -pkg, the source, the
+// ELF64 object compiler/nativelower builds (or the NotLowered refusal),
+// and compiler/eval's result of Main(1).
+//
+//	nativeagree corpus -o DIR [-pkg NAME=FILE.ergo]...
+//
+// DIR/manifest.txt has one line per program, "NAME KIND SEED RESULT";
+// beside it NAME.ergo, NAME.ir (compiler/lower's IR, one function a line),
+// NAME.o or NAME.refused, and NAME.eval, whose first
+// line is value, defect or error and whose rest is the text.
+// internal/selfhostcheck's TestNativeAgreesWithGoRoute links the objects,
+// builds the same sources on the Go route and compares the three. Exit
+// status: 0 written, 1 a write failed, 2 usage.
+
+import compiler/ir
+import compiler/nativelower
+import compiler/nativelower/agree
+import fs
+import io
+import os
+import strings
+
+func usage() os.Exit {
+	os.Exit{Code: 2, Message: "usage: nativeagree corpus -o DIR [-pkg NAME=FILE.ergo]..."}
+}
+
+func write(path string, text string) fails os.Exit needs fs.Writes {
+	fs.Writes.WriteFile(path, text) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return os.Exit{Code: 1, Message: "nativeagree: cannot write \(path)"}
+	}
+}
+
+func evalText(r agree.Reference) string {
+	if r.Ok {
+		return "value\n" + r.Text
+	}
+	if r.Defect {
+		return "defect\n" + r.Text
+	}
+	"error\n" + r.Text
+}
+
+func irOf(src string) string {
+	let unit = nativelower.CheckedUnit("prog", "prog.ergo", src) catch {
+	case nativelower.NotLowered as n:
+		return n.Stage + " " + n.Kind + ": " + n.Why + "\n"
+	}
+	let mut b = strings.NewBuilder()
+	for fi in 0..unit.IR.Funcs.Len() {
+		let text = ir.WriteFunc(unit.IR, fi) catch {
+		case ir.Malformed as m:
+			"malformed: " + m.Why
+		}
+		b.WriteString(text + "\n")
+	}
+	b.String()
+}
+
+func emit(dir string, name string, kind string, seed int, src string) string fails os.Exit needs fs.Writes {
+	let result = agree.ResultOf(src)
+	try write(dir+"/"+name+".ergo", src)
+	try write(dir+"/"+name+".ir", irOf(src))
+	let obj = nativelower.Build("prog", "prog.ergo", src) catch {
+	case nativelower.NotLowered as n:
+		try write(dir+"/"+name+".refused", n.Stage+" "+n.Kind+": "+n.Why)
+		[]byte{}
+	}
+	if obj.Len() > 0 {
+		try write(dir+"/"+name+".o", obj.Text())
+	}
+	try write(dir+"/"+name+".eval", evalText(agree.Eval(src, result)))
+	"\(name) \(kind) \(seed) \(result)\n"
+}
+
+func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes {
+	let mut dir = ""
+	let mut pkgs = []string{}
+	let mut i = 0
+	for i < args.Len() {
+		if args[i] == "-o" && i+1 < args.Len() {
+			dir = args[i+1]
+			i = i + 2
+		} else if args[i] == "-pkg" && i+1 < args.Len() {
+			pkgs = pkgs.Append(args[i+1])
+			i = i + 2
+		} else {
+			return usage()
+		}
+	}
+	if dir == "" {
+		return usage()
+	}
+	fs.Writes.MkdirAll(dir) catch {
+	case fs.Denied, fs.Failed:
+		return os.Exit{Code: 1, Message: "nativeagree: cannot make \(dir)"}
+	}
+	let mut manifest = strings.NewBuilder()
+	for kind in agree.Kinds() {
+		for c in 0..agree.Cases {
+			let k = agree.Seed(c)
+			manifest.WriteString(try emit(dir, kind+"\(c)", kind, k, agree.Source(kind, k)))
+		}
+	}
+	for p in pkgs {
+		let eq = strings.Index(p, "=")
+		if eq <= 0 {
+			return usage()
+		}
+		let path = p[eq+1 : p.Len()]
+		let src = fs.Files.ReadFile(path) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return os.Exit{Code: 1, Message: "nativeagree: cannot read \(path)"}
+		}
+		manifest.WriteString(try emit(dir, p[0:eq], "pkg", 0, src))
+	}
+	try write(dir+"/manifest.txt", manifest.String())
+}
+
+func main() fails os.Exit needs os.Ambient {
+	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost(), io.Stdout: io.NewHost() } {
+		let args = os.Process.Args()
+		if args.Len() == 0 || args[0] != "corpus" {
+			return usage()
+		}
+		try corpus(args[1:args.Len()])
+	}
+}

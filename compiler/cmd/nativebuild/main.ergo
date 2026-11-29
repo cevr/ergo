@@ -339,7 +339,7 @@ func checkAndLowerWith(p load.Program, at int, available Map[string, int], compi
 	}
 	let recs = recordsOf(path, true, d)
 	let facts = if lower.HasCallFacts(out.CallFacts) { option.Some[lower.CallFacts]{Value: out.CallFacts} } else { option.None }
-	(native.Unit{Path: path, Name: base(path), File: base(files[0]), IR: out.File, Sigs: sigs, Records: recs, Interfaces: []native.IfaceDecl{}, Globals: []native.GlobalDecl{}, Inits: []string{}, Imports: imps}, d, facts, impSigs)
+	(native.Unit{Path: path, Name: base(path), File: base(files[0]), IR: out.File, Sigs: sigs, Records: recs, Unions: []native.UnionDecl{}, Interfaces: []native.IfaceDecl{}, Globals: []native.GlobalDecl{}, Inits: []string{}, Imports: imps}, d, facts, impSigs)
 }
 
 func checkAndLower(units []load.Unit, files []string, path string, outside []types.Iface) native.Unit fails os.Exit {
