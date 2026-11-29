@@ -156,6 +156,19 @@ func dirThere(path string) bool needs fs.Files {
 	info.Dir
 }
 
+// MakeOnce makes path a copy of origin unless it is there, and reports whether it copied: the copy goes to path.partial and moves into place whole, so a process stopped mid-copy leaves no workspace.
+func MakeOnce(origin string, path string) bool fails WorkspaceFailed needs fs.Files | fs.Writes {
+	if dirThere(path) {
+		return false
+	}
+	try CopyTree(origin, path+".partial")
+	fs.Writes.Rename(path+".partial", path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.CrossDevice:
+		return WorkspaceFailed{Reason: "cannot move \(path).partial into place"}
+	}
+	true
+}
+
 // MemoryWorkspaces makes workspaces in a memory file system, under root, copying origin there: the file system the run's tools see in a law.
 type MemoryWorkspaces {
 	mem    fstest.Memory,
@@ -193,17 +206,12 @@ func Make(w MemoryWorkspaces, unit string) string fails WorkspaceFailed {
 	if !ValidUnit(unit) {
 		return WorkspaceFailed{Reason: "unit \(unit) is not a workspace name"}
 	}
-	with context { fs.Files: w.mem, fs.Writes: w.mem } {
-		if dirThere(path) {
-			return path
-		}
-		try CopyTree(w.origin, path+".partial")
-		fs.Writes.Rename(path+".partial", path) catch {
-		case fs.NotFound, fs.Denied, fs.Failed, fs.CrossDevice:
-			return WorkspaceFailed{Reason: "cannot move \(path).partial into place"}
-		}
+	let copied = with context { fs.Files: w.mem, fs.Writes: w.mem } {
+		try MakeOnce(w.origin, path)
 	}
-	w.made.Update(func(n int) int { n + 1 })
+	if copied {
+		w.made.Update(func(n int) int { n + 1 })
+	}
 	path
 }
 
@@ -242,15 +250,8 @@ func Make(w TempWorkspaces, unit string) string fails WorkspaceFailed {
 	if !ValidUnit(unit) {
 		return WorkspaceFailed{Reason: "unit \(unit) is not a workspace name"}
 	}
-	with context { fs.Files: w.host, fs.Writes: w.host } {
-		if dirThere(path) {
-			return path
-		}
-		try CopyTree(w.origin, path+".partial")
-		fs.Writes.Rename(path+".partial", path) catch {
-		case fs.NotFound, fs.Denied, fs.Failed, fs.CrossDevice:
-			return WorkspaceFailed{Reason: "cannot move \(path).partial into place"}
-		}
+	let _ = with context { fs.Files: w.host, fs.Writes: w.host } {
+		try MakeOnce(w.origin, path)
 	}
 	path
 }

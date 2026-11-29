@@ -113,3 +113,21 @@ func BriefRefusal(b Brief) string {
 	}
 	""
 }
+
+// ABriefRunsScriptedOnTwoFamilies: a brief runs only on scripted providers, with a check, and with at most one verifier on another provider family than its implementor; changing any of these makes it a refusal.
+law ABriefRunsScriptedOnTwoFamilies(unit string) {
+	let name = laneName(unit)
+	let ok = Brief{Unit: name, Repo: "repo", Workspace: "temp", Base: "", Prompt: "p", Implementor: ThreadBrief{Driver: "anthropic", Script: "i.json"}, Checks: []CheckBrief{CheckBrief{Name: "c", Argv: []string{"true"}}}, Verifier: []ThreadBrief{ThreadBrief{Driver: "codex", Script: "v.json"}}, MaxRounds: 0}
+	let sameFamily = Brief{..ok, Verifier: []ThreadBrief{ThreadBrief{Driver: "anthropic", Script: "v.json"}}}
+	let liveImpl = Brief{..ok, Implementor: ThreadBrief{Driver: "anthropic", Script: ""}}
+	let liveVerifier = Brief{..ok, Verifier: []ThreadBrief{ThreadBrief{Driver: "codex", Script: ""}}}
+	let twoVerifiers = Brief{..ok, Verifier: []ThreadBrief{ThreadBrief{Driver: "codex", Script: "v.json"}, ThreadBrief{Driver: "opencode-go", Script: "w.json"}}}
+	let noCheck = Brief{..ok, Checks: []CheckBrief{}}
+	let mut refused = 0
+	for _, b in []Brief{sameFamily, liveImpl, liveVerifier, twoVerifiers, noCheck} {
+		if BriefRefusal(b) != "" {
+			refused = refused + 1
+		}
+	}
+	BriefRefusal(ok) == "" && refused == 5 && RoundsOf(ok) == 3
+}
