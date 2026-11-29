@@ -1,0 +1,13 @@
+held CreateIfAbsentRefusesSecond (100 cases)
+held PutIfMatchRefusesStale (100 cases)
+held ReadAfterWrite (100 cases)
+held RangeIsTheBytes (100 cases)
+held CreateHasOneWinner (100 cases)
+held PutIfMatchHasOneWinner (100 cases)
+FAILED ListAfterWrite (seed 1: prefix = "", names = ["b", "a"], gone = 0): List("") gave 0 keys, not the 1 written under it
+FAILED ListIsCompletePastAPage (seed 1: n = 4): List("page/") gave 0 of the 4 keys written: it stops short, at a page
+fact conditional create honoured: yes
+fact conditional put honoured: yes
+fact read-your-write on one key: yes
+fact list order: not measured: List gave none of the 3 keys written
+fact list page: 3 keys a page; ListIsCompletePastAPage wrote 4

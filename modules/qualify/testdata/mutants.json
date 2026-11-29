@@ -1,0 +1,65 @@
+{
+  "about": "module qualify's mutants (wf10 PROVIDER-QUALIFY): each plants a wrong answer of qualification and names the law or case that kills it. Judging is owed (BACKEND CRUNCH).",
+  "mutants": [
+    {
+      "name": "supported-counts-failed",
+      "origin": "wf10 PROVIDER-QUALIFY",
+      "file": "modules/qualify/qualify/qualify.ergo",
+      "from": "\t\tcase Failed, NotRunnable:\n\t\t\tfalse\n",
+      "to": "\t\tcase Failed, NotRunnable:\n\t\t\ttrue\n",
+      "rule": "A provider with a failed law is no supported backend: Qualifier.AnswerIsTheAsk under overToy (an odd-length address fails), and every fault case of examples/qualify exits 0.",
+      "killers": ["modules/qualify/qualify:law:Qualifier.AnswerIsTheAsk", "examples/qualify:case:ignores-if-match"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "failed-reports-first-case",
+      "origin": "wf10 PROVIDER-QUALIFY",
+      "file": "modules/qualify/qualify/qualify.ergo",
+      "from": "\t\tfor v in r.Shrunk.Shown {\n",
+      "to": "\t\tfor v in r.Found.Shown {\n",
+      "rule": "A failed law answers its smallest case: FailedIsTheSmallestCase requires x = 10, which only the shrink finds.",
+      "killers": ["modules/qualify/qualify:law:FailedIsTheSmallestCase"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "gave-up-is-held",
+      "origin": "wf10 PROVIDER-QUALIFY",
+      "file": "modules/qualify/qualify/qualify.ergo",
+      "from": "\t\tNotRunnable{Reason: \"\\(g.Rejected) cases could not run: \\(notes.why.Get())\"}\n",
+      "to": "\t\tHeld{Cases: g.Cases}\n",
+      "rule": "A law no case of which ran is not runnable, never held: HeldCountsItsCases (the toy at skip).",
+      "killers": ["modules/qualify/qualify:law:HeldCountsItsCases"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "under-lists-the-whole-store",
+      "origin": "wf10 PROVIDER-QUALIFY",
+      "file": "modules/qualify/stores/stores.ergo",
+      "from": "\tfor k in try u.s.List(u.ns + prefix) {\n",
+      "to": "\tfor k in try u.s.List(prefix) {\n",
+      "rule": "A case's folder lists only itself: objstore.Store.ListAfterWrite under underMemory (an empty prefix lists the keys outside q/, and no name of them is a key under it), and every objstore case of examples/qualify.",
+      "killers": ["modules/qualify/stores:law:objstore.Store.ListAfterWrite", "examples/qualify:case:objstore-memory"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "case-shares-a-folder",
+      "origin": "wf10 PROVIDER-QUALIFY",
+      "file": "modules/qualify/stores/stores.ergo",
+      "from": "\tlet u = Under{ns: root + \"\\(i)/\", s: s}\n\tlet v = with context",
+      "to": "\tlet u = Under{ns: root, s: s}\n\tlet v = with context",
+      "rule": "Each case starts from an empty folder; with one folder, a case that the store does not empty (the stale-listing fake) leaves its keys to the next. Killed by examples/qualify case lists-stale, whose report names other laws failed.",
+      "killers": ["examples/qualify:case:lists-stale"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "drivers-count-a-failed-call",
+      "origin": "wf10 PROVIDER-QUALIFY",
+      "file": "modules/qualify/drivers/drivers.ergo",
+      "from": "\t\treturn try qualify.Skip(n, \"the driver failed \\(f.ID): \\(f.Reason)\")\n",
+      "to": "\t\treturn qualify.Broke(\"the driver failed \\(f.ID): \\(f.Reason)\")\n",
+      "rule": "infra's laws prove nothing in a case whose call fails: infra-local's drivers fail an Apply of a bad path, and the case infra-local would then report a failed law.",
+      "killers": ["examples/qualify:case:infra-local"],
+      "gap": "not-run-crunch"
+    }
+  ]
+}
