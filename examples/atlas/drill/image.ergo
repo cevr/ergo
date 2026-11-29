@@ -5,12 +5,13 @@ import github.com/cevr/ergo/modules/atlas/stateimage
 import github.com/cevr/ergo/modules/atlas/turn
 import machines
 
-// HandoverLayout lays out a serve.HandoverLifecycle world in fourteen words: its phase, which daemons live, the owner
-// of each transferred socket, its commit and recovery flags, the wakes of the listening socket, and the cutovers done.
+// HandoverLayout lays out a serve.HandoverLifecycle world in eighteen words: its phase, which daemons live, the owner
+// of each transferred socket and terminal, its commit and recovery flags, the wakes of the listening socket, the
+// cutovers done, and the terminal child's exit and who observed it.
 let HandoverLayout = stateimage.Layout[serve.HandoverWorld]{
 	Kind:   "serve.HandoverWorld",
-	Schema: "Phase:tag5,OldLive:bool,NewLive:bool,OwnerH1:tag4,OwnerH2:tag4,CommitPersisted:bool,RolledBack:bool,NewCrashedAfterCommit:bool,OldReclaimedAfterCommit:bool,SilentDrop:bool,H1Settled:bool,WakeH1:int,DoubleWake:bool,CutoversDone:int",
-	Words:  14,
+	Schema: "Phase:tag5,OldLive:bool,NewLive:bool,OwnerH1:tag4,OwnerH2:tag4,OwnerH3:tag4,CommitPersisted:bool,RolledBack:bool,NewCrashedAfterCommit:bool,OldReclaimedAfterCommit:bool,SilentDrop:bool,H1Settled:bool,WakeH1:int,DoubleWake:bool,CutoversDone:int,ChildExited:bool,ExitsObserved:int,ObservedByNonOwner:bool",
+	Words:  18,
 	Put:    putHandover,
 	Get:    getHandover,
 }
@@ -77,6 +78,7 @@ func putHandover(w serve.HandoverWorld, f mut stateimage.Fields) {
 	stateimage.PutBool(f, w.NewLive)
 	stateimage.PutWord(f, ownerTag(w.OwnerH1))
 	stateimage.PutWord(f, ownerTag(w.OwnerH2))
+	stateimage.PutWord(f, ownerTag(w.OwnerH3))
 	stateimage.PutBool(f, w.CommitPersisted)
 	stateimage.PutBool(f, w.RolledBack)
 	stateimage.PutBool(f, w.NewCrashedAfterCommit)
@@ -86,6 +88,9 @@ func putHandover(w serve.HandoverWorld, f mut stateimage.Fields) {
 	stateimage.PutInt(f, w.WakeH1)
 	stateimage.PutBool(f, w.DoubleWake)
 	stateimage.PutInt(f, w.CutoversDone)
+	stateimage.PutBool(f, w.ChildExited)
+	stateimage.PutInt(f, w.ExitsObserved)
+	stateimage.PutBool(f, w.ObservedByNonOwner)
 }
 
 func getHandover(v stateimage.View, c mut stateimage.Cursor) serve.HandoverWorld fails stateimage.BadField {
@@ -94,6 +99,7 @@ func getHandover(v stateimage.View, c mut stateimage.Cursor) serve.HandoverWorld
 	let newLive = try stateimage.Bool(v, c)
 	let h1 = ownerOf(try stateimage.Tag(v, c, 4))
 	let h2 = ownerOf(try stateimage.Tag(v, c, 4))
+	let h3 = ownerOf(try stateimage.Tag(v, c, 4))
 	let commit = try stateimage.Bool(v, c)
 	let rolledBack = try stateimage.Bool(v, c)
 	let crashed = try stateimage.Bool(v, c)
@@ -102,12 +108,16 @@ func getHandover(v stateimage.View, c mut stateimage.Cursor) serve.HandoverWorld
 	let settled = try stateimage.Bool(v, c)
 	let wakes = try stateimage.Int(v, c)
 	let doubled = try stateimage.Bool(v, c)
+	let cutovers = try stateimage.Int(v, c)
+	let exited = try stateimage.Bool(v, c)
+	let observed = try stateimage.Int(v, c)
 	serve.HandoverWorld{
 		Phase:                   phase,
 		OldLive:                 oldLive,
 		NewLive:                 newLive,
 		OwnerH1:                 h1,
 		OwnerH2:                 h2,
+		OwnerH3:                 h3,
 		CommitPersisted:         commit,
 		RolledBack:              rolledBack,
 		NewCrashedAfterCommit:   crashed,
@@ -116,7 +126,10 @@ func getHandover(v stateimage.View, c mut stateimage.Cursor) serve.HandoverWorld
 		H1Settled:               settled,
 		WakeH1:                  wakes,
 		DoubleWake:              doubled,
-		CutoversDone:            try stateimage.Int(v, c),
+		CutoversDone:            cutovers,
+		ChildExited:             exited,
+		ExitsObserved:           observed,
+		ObservedByNonOwner:      try stateimage.Bool(v, c),
 	}
 }
 
@@ -124,10 +137,10 @@ func getHandover(v stateimage.View, c mut stateimage.Cursor) serve.HandoverWorld
 // adopts the listening socket.
 func BeforeImage() []serve.HandoverAct { []serve.HandoverAct{serve.StartNewServer, serve.TransferH1} }
 
-// AfterImage is the part the successor runs once it has resumed from the image: it adopts the control socket,
-// commits, delivers the listening socket's wake and lets the old daemon drain.
+// AfterImage is the part the successor runs once it has resumed from the image: it adopts the control socket and the
+// terminal, commits, delivers the listening socket's wake and lets the old daemon drain.
 func AfterImage() []serve.HandoverAct {
-	[]serve.HandoverAct{serve.TransferH2, serve.CommitCutover, serve.TriggerH1Event, serve.DeliverH1Wake, serve.FinishOldDrain}
+	[]serve.HandoverAct{serve.TransferH2, serve.TransferH3, serve.CommitCutover, serve.TriggerH1Event, serve.DeliverH1Wake, serve.FinishOldDrain}
 }
 
 // Continue steps the handover machine over acts from w, as the daemon does; a rejected act names itself.
@@ -196,7 +209,7 @@ func phaseName(p cutover.CutoverPhase) string {
 
 // Describe is one line of a handover world.
 func Describe(w serve.HandoverWorld) string {
-	"phase=\(phaseName(w.Phase)) h1=\(ownerName(w.OwnerH1)) h2=\(ownerName(w.OwnerH2)) commit=\(w.CommitPersisted) old=\(w.OldLive) new=\(w.NewLive) wakes=\(w.WakeH1) cutovers=\(w.CutoversDone)"
+	"phase=\(phaseName(w.Phase)) h1=\(ownerName(w.OwnerH1)) h2=\(ownerName(w.OwnerH2)) h3=\(ownerName(w.OwnerH3)) commit=\(w.CommitPersisted) old=\(w.OldLive) new=\(w.NewLive) wakes=\(w.WakeH1) cutovers=\(w.CutoversDone)"
 }
 
 // DescribeRequest is one line of a request.
