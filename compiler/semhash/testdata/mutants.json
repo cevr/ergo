@@ -99,6 +99,33 @@
       "to": "func enc(w mut walker, n dense.ID[syntax.Node]) {\n\tw.visits = w.visits + 1 + w.x.Len()\n",
       "rule": "The step count is linear in the package's rows: at most five per row.",
       "killers": ["compiler/semhash:law:VisitsAreLinear"]
+    },
+    {
+      "name": "semhash-open-callee-by-hash",
+      "file": "compiler/semhash/walk.ergo",
+      "decl": "ref",
+      "from": "\tw.sh = w.sh.AppendString(w.shape[t])\n\tstrO(w, w.names[t])\n",
+      "to": "\tw.sh = w.sh.AppendString(w.shape[t])\n\tstrO(w, w.exact[t])\n",
+      "rule": "OPEN counts a same-package callee by its name, not by its hash.",
+      "killers": ["compiler/semhash:law:OpenNamesTheDifference"]
+    },
+    {
+      "name": "semhash-open-import-full-path",
+      "file": "compiler/semhash/walk.ergo",
+      "decl": "imported",
+      "from": "\tstrO(w, lastElem(path) + \".\" + name)\n",
+      "to": "\tstrO(w, full)\n",
+      "rule": "OPEN counts an imported name by its path's last element.",
+      "killers": ["compiler/semhash:law:OpenNamesTheDifference"]
+    },
+    {
+      "name": "semhash-literal-no-spot",
+      "file": "compiler/semhash/walk.ergo",
+      "decl": "lit",
+      "from": "\tstrX(w, text)\n\tspot(w, Literal, syntax.TokPos(w.p, j), text, text)\n",
+      "to": "\tstrX(w, text)\n",
+      "rule": "Every literal is a spot, so two declarations of one SHAPE pair their literals by index.",
+      "killers": ["compiler/semhash:law:OpenNamesTheDifference"]
     }
   ]
 }
