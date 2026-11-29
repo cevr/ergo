@@ -225,14 +225,6 @@ func splitN(s string, sep string, n0 int) []string {
 
 func split(s string, sep string) []string { splitN(s, sep, -1) }
 
-// isSpace is Go's unicode.IsSpace.
-func isSpace(r rune) bool {
-	if r <= rune(0xFF) {
-		return r == ' ' || (r >= '\t' && r <= '\r') || r == rune(0x85) || r == rune(0xA0)
-	}
-	r == rune(0x1680) || (r >= rune(0x2000) && r <= rune(0x200A)) || r == rune(0x2028) || r == rune(0x2029) || r == rune(0x202F) || r == rune(0x205F) || r == rune(0x3000)
-}
-
 // fields is the runs of s between white space runes, an invalid byte
 // being U+FFFD, which is not space.
 func fields(s string) []string {
@@ -241,7 +233,7 @@ func fields(s string) []string {
 	let mut i = 0
 	for i < s.Len() {
 		let d = utf8.DecodeRuneInString(s.Slice(i, s.Len()))
-		if isSpace(d.Rune) {
+		if utf8.IsSpace(d.Rune) {
 			if start >= 0 {
 				out = out.Append(s.Slice(start, i))
 				start = -1
@@ -283,7 +275,7 @@ func trimRightWith(s string, cut func(r rune) bool) string {
 	""
 }
 
-func trimSpace(s string) string { trimRightWith(trimLeftWith(s, isSpace), isSpace) }
+func trimSpace(s string) string { trimRightWith(trimLeftWith(s, utf8.IsSpace), utf8.IsSpace) }
 
 // asciiOnly reports whether every byte of s is below 0x80.
 func asciiOnly(s string) bool {
@@ -457,11 +449,17 @@ func searchGo(t string, sub string, c byte, r rune) string {
 // SearchAgreesWithGo: the prefix, suffix, index and count bodies find
 // what Go's strings finds, on texts of the drawn pieces; a failing case
 // prints both rows of results.
-law SearchAgreesWithGo(s string, ks []int, j int, k int) { searchBody(mix(s, ks), subOf(s, j, k), byteOf(mix(s, ks), j), rune(j % 70000)) == searchGo(mix(s, ks), subOf(s, j, k), byteOf(mix(s, ks), j), rune(j % 70000)) }
+law SearchAgreesWithGo(s string, ks []int, j int, k int) {
+	assert searchBody(mix(s, ks), subOf(s, j, k), byteOf(mix(s, ks), j), rune(j % 70000)) == searchGo(mix(s, ks), subOf(s, j, k), byteOf(mix(s, ks), j), rune(j % 70000))
+	true
+}
 
 // SplitAgreesWithGo: split, splitN and fields cut where Go's strings
 // cuts, empty and invalid separators included.
-law SplitAgreesWithGo(s string, ks []int, j int, n int) { parts(split(mix(s, ks), pick(j))) + parts(splitN(mix(s, ks), pick(j), n % 6)) + parts(fields(mix(s, ks))) == parts(strings.Split(mix(s, ks), pick(j))) + parts(SplitN(mix(s, ks), pick(j), n % 6)) + parts(strings.Fields(mix(s, ks))) }
+law SplitAgreesWithGo(s string, ks []int, j int, n int) {
+	assert parts(split(mix(s, ks), pick(j))) + parts(splitN(mix(s, ks), pick(j), n % 6)) + parts(fields(mix(s, ks))) == parts(strings.Split(mix(s, ks), pick(j))) + parts(SplitN(mix(s, ks), pick(j), n % 6)) + parts(strings.Fields(mix(s, ks)))
+	true
+}
 
 func trimBody(t string, cut string, old string, repl string, c int) string {
 	q(trimSpace(t)) + q(trimLeft(t, cut)) + q(trimRight(t, cut)) + q(replaceAll(t, old, repl)) + q(repeat(t, c)) + q(toValidUTF8(t, repl))
@@ -473,5 +471,153 @@ func trimGo(t string, cut string, old string, repl string, c int) string {
 
 // TrimAgreesWithGo: trimSpace, trimLeft, trimRight, replaceAll, repeat
 // and toValidUTF8 build what Go's strings builds.
-law TrimAgreesWithGo(s string, ks []int, j int, k int, n int) { trimBody(mix(s, ks), mix("", []int{j, k}), pick(j), pick(k), ((n % 4) + 4) % 4) == trimGo(mix(s, ks), mix("", []int{j, k}), pick(j), pick(k), ((n % 4) + 4) % 4) }
+law TrimAgreesWithGo(s string, ks []int, j int, k int, n int) {
+	assert trimBody(mix(s, ks), mix("", []int{j, k}), pick(j), pick(k), ((n % 4) + 4) % 4) == trimGo(mix(s, ks), mix("", []int{j, k}), pick(j), pick(k), ((n % 4) + 4) % 4)
+	true
+}
 
+
+// mapRune is r through the case runs t (tables.ergo): r+delta when a run
+// lo, hi, stride, delta holds r, else r.
+func mapRune(t []rune, r rune) rune {
+	let mut lo = 0
+	let mut hi = t.Len() / 4
+	for lo < hi {
+		let m = (lo + hi) / 2
+		if r < t[4*m] {
+			hi = m
+		} else if r > t[4*m+1] {
+			lo = m + 1
+		} else {
+			if (r - t[4*m]) % t[4*m+2] == rune(0) {
+				return r + t[4*m+3]
+			}
+			return r
+		}
+	}
+	r
+}
+
+func lowerRune(r rune) rune {
+	if r < rune(0x80) {
+		if r >= 'A' && r <= 'Z' {
+			return r + rune(32)
+		}
+		return r
+	}
+	mapRune(lowerRuns, r)
+}
+
+func upperRune(r rune) rune {
+	if r < rune(0x80) {
+		if r >= 'a' && r <= 'z' {
+			return r - rune(32)
+		}
+		return r
+	}
+	mapRune(upperRuns, r)
+}
+
+// simpleFold is Go's unicode.SimpleFold: the next rune of r's case
+// orbit, r when it has none.
+func simpleFold(r rune) rune {
+	let mut lo = 0
+	let mut hi = foldPairs.Len() / 2
+	for lo < hi {
+		let m = (lo + hi) / 2
+		if r < foldPairs[2*m] {
+			hi = m
+		} else if r > foldPairs[2*m] {
+			lo = m + 1
+		} else {
+			return foldPairs[2*m+1]
+		}
+	}
+	r
+}
+
+// mapText is Go's strings.Map of f over s: each rune mapped and written,
+// an invalid byte as U+FFFD, and s itself when nothing changes.
+func mapText(s string, f func(r rune) rune) string {
+	let mut changed = false
+	let mut b = MakeSlice[byte](s.Len())
+	let mut i = 0
+	for i < s.Len() {
+		let d = utf8.DecodeRuneInString(s.Slice(i, s.Len()))
+		let r = f(d.Rune)
+		if r != d.Rune || (d.Rune == runeError && d.Size == 1) {
+			changed = true
+		}
+		b = utf8.AppendRune(b, r)
+		i = i + d.Size
+	}
+	if !changed {
+		return s
+	}
+	b.Text()
+}
+
+func toLower(s string) string { mapText(s, lowerRune) }
+
+func toUpper(s string) string { mapText(s, upperRune) }
+
+// equalFold is Go's strings.EqualFold: equal under simple case folding,
+// rune by rune, an invalid byte being U+FFFD.
+func equalFold(s0 string, t0 string) bool {
+	let mut s = s0
+	let mut t = t0
+	for s != "" && t != "" {
+		let ds = utf8.DecodeRuneInString(s)
+		let dt = utf8.DecodeRuneInString(t)
+		s = s.Slice(ds.Size, s.Len())
+		t = t.Slice(dt.Size, t.Len())
+		let mut sr = ds.Rune
+		let mut tr = dt.Rune
+		if tr != sr {
+			if tr < sr {
+				let x = tr
+				tr = sr
+				sr = x
+			}
+			if tr < rune(0x80) {
+				if !(sr >= 'A' && sr <= 'Z' && tr == sr + rune(32)) {
+					return false
+				}
+			} else {
+				let mut r = simpleFold(sr)
+				for r != sr && r < tr {
+					r = simpleFold(r)
+				}
+				if r != tr {
+					return false
+				}
+			}
+		}
+	}
+	s == t
+}
+
+func caseBody(t string, u string) string { "\(q(toLower(t))) \(q(toUpper(t))) \(equalFold(t, u)) \(equalFold(t, toUpper(t))) \(equalFold(toLower(t), toUpper(u)))" }
+
+func caseGo(t string, u string) string { "\(q(strings.ToLower(t))) \(q(strings.ToUpper(t))) \(strings.EqualFold(t, u)) \(strings.EqualFold(t, strings.ToUpper(t))) \(strings.EqualFold(strings.ToLower(t), strings.ToUpper(u)))" }
+
+// casePieces are texts of each case table branch: ASCII, Latin-1, the
+// stride-2 runs, the special folds (K, Kelvin, long s, sigma), title
+// case, a four-byte rune and invalid bytes.
+let casePieces = []string{"A", "z", "É", "ÿ", "Ā", "ā", "İ", "ı", "K", "k", "\u212A", "ſ", "S", "Σ", "σ", "ς", "ǅ", "ǆ", "Ǆ", "𐐀", "𐐨", "\xFF", "\xEF\xBF\xBD", "ß", "ẞ"}
+
+func caseText(s string, ks []int) string {
+	let mut b = MakeSlice[byte](0)
+	for k in ks {
+		b = b.AppendString(casePieces[((k % casePieces.Len()) + casePieces.Len()) % casePieces.Len()]).AppendString(s.Slice(0, s.Len() % 2))
+	}
+	b.Text()
+}
+
+// CaseAgreesWithGo: toLower, toUpper and equalFold equal Go's strings on
+// texts of every case branch (the tables are this toolchain's, held by
+// TestUnicodeTablesAreCurrent).
+law CaseAgreesWithGo(s string, ks []int, js []int) {
+	assert caseBody(caseText(s, ks), caseText(s, js)) == caseGo(caseText(s, ks), caseText(s, js))
+	true
+}

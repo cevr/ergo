@@ -5,6 +5,7 @@
 // law below holds a body equal to its Go binding on the Go route.
 
 import go strconv
+import utf8
 
 let maxUint64 uint64 = 18446744073709551615
 
@@ -69,7 +70,10 @@ func legalBase(base int) int { ((base % 35) + 35) % 35 + 2 }
 // FormatAgreesWithGo: formatInt, formatUint, itoa, formatBool and the
 // appenders write what Go's strconv writes, MinInt64, MaxUint64 and zero
 // among the drawn values.
-law FormatAgreesWithGo(n int64, u uint64, base int, b bool, prefix string) { formatBody(n, u, legalBase(base), b, prefix) == formatGo(n, u, legalBase(base), b, prefix) }
+law FormatAgreesWithGo(n int64, u uint64, base int, b bool, prefix string) {
+	assert formatBody(n, u, legalBase(base), b, prefix) == formatGo(n, u, legalBase(base), b, prefix)
+	true
+}
 
 func formatBody(n int64, u uint64, bs int, b bool, prefix string) string {
 	"\(formatInt(n, bs)) \(formatUint(u, bs)) \(itoa(int(n))) \(formatBool(b)) \(appendInt(prefix.Bytes(), n, bs).Text()) \(appendUint(prefix.Bytes(), u, bs).Text())"
@@ -85,7 +89,10 @@ let edgeUints = []uint64{uint64(0), maxUint64, uint64(35), uint64(36)}
 
 // FormatAgreesAtTheEdges: the same at the values a draw may miss:
 // MinInt64, MaxInt64, MaxUint64, zero and the base itself.
-law FormatAgreesAtTheEdges(base int, k int) { formatBody(edgeInts[((k % 5) + 5) % 5], edgeUints[((k % 4) + 4) % 4], legalBase(base), true, "") == formatGo(edgeInts[((k % 5) + 5) % 5], edgeUints[((k % 4) + 4) % 4], legalBase(base), true, "") }
+law FormatAgreesAtTheEdges(base int, k int) {
+	assert formatBody(edgeInts[((k % 5) + 5) % 5], edgeUints[((k % 4) + 4) % 4], legalBase(base), true, "") == formatGo(edgeInts[((k % 5) + 5) % 5], edgeUints[((k % 4) + 4) % 4], legalBase(base), true, "")
+	true
+}
 
 // parseDecimal is the base-10 read of Atoi and ParseInt at bits bits
 // (1 to 64), as runtime/v1's StrconvParseInt writes it: an optional sign,
@@ -329,7 +336,10 @@ func litOf(s string, kind int) string {
 // and ParseInt read and fail where they fail, on texts of digits, signs,
 // prefixes and underscores and on arbitrary bytes, every base and bit
 // size.
-law ParseAgreesWithGo(s string, kind int, base int, bits int) { parseBody(litOf(s, kind), parseBase(base), ((bits % 65) + 65) % 65) == parseGo(litOf(s, kind), parseBase(base), ((bits % 65) + 65) % 65) }
+law ParseAgreesWithGo(s string, kind int, base int, bits int) {
+	assert parseBody(litOf(s, kind), parseBase(base), ((bits % 65) + 65) % 65) == parseGo(litOf(s, kind), parseBase(base), ((bits % 65) + 65) % 65)
+	true
+}
 
 func parseBase(base int) int {
 	if base % 3 == 0 {
@@ -347,4 +357,325 @@ func parseBody(t string, bs int, bz int) string {
 
 func parseGo(t string, bs int, bz int) string {
 	outcome(func() int64 fails Malformed | OutOfRange { int64(try Atoi(t)) }) + " " + outcome(func() int64 fails Malformed | OutOfRange { try ParseInt(t, bs, bz) })
+}
+
+let lowerhex = "0123456789abcdef"
+
+// isPrint is Go's strconv.IsPrint.
+func isPrint(r rune) bool {
+	if r <= rune(0xFF) {
+		if r >= rune(0x20) && r <= rune(0x7E) {
+			return true
+		}
+		if r >= rune(0xA1) && r <= rune(0xFF) {
+			return r != rune(0xAD)
+		}
+		return false
+	}
+	let mut lo = 0
+	let mut hi = printRanges.Len() / 2
+	for lo < hi {
+		let m = (lo + hi) / 2
+		if r < printRanges[2*m] {
+			hi = m
+		} else if r > printRanges[2*m+1] {
+			lo = m + 1
+		} else {
+			return true
+		}
+	}
+	false
+}
+
+func appendHex(out []byte, v uint64, n int) []byte {
+	let mut o = out
+	let mut k = n - 1
+	for k >= 0 {
+		o = o.Append(lowerhex[int((v >> uint64(4 * k)) & uint64(15))])
+		k = k - 1
+	}
+	o
+}
+
+// appendEscapedRune is Go's appendEscapedRune with ASCIIonly and
+// graphicOnly false.
+func appendEscapedRune(out []byte, r rune, quote byte) []byte {
+	if r == rune(quote) || r == '\\' {
+		return out.Append('\\').Append(byte(r))
+	}
+	if isPrint(r) {
+		return utf8.AppendRune(out, r)
+	}
+	if r == rune(7) {
+		return out.AppendString("\\a")
+	}
+	if r == rune(8) {
+		return out.AppendString("\\b")
+	}
+	if r == rune(12) {
+		return out.AppendString("\\f")
+	}
+	if r == '\n' {
+		return out.AppendString("\\n")
+	}
+	if r == '\r' {
+		return out.AppendString("\\r")
+	}
+	if r == '\t' {
+		return out.AppendString("\\t")
+	}
+	if r == rune(11) {
+		return out.AppendString("\\v")
+	}
+	if r < ' ' || r == rune(0x7F) {
+		return appendHex(out.AppendString("\\x"), uint64(r), 2)
+	}
+	let v = if utf8.ValidRune(r) { r } else { rune(0xFFFD) }
+	if v < rune(0x10000) {
+		return appendHex(out.AppendString("\\u"), uint64(v), 4)
+	}
+	appendHex(out.AppendString("\\U"), uint64(v), 8)
+}
+
+// quote is Go's strconv.Quote: an invalid byte is \x and its hex.
+func quote(s string) string {
+	let mut b = MakeSlice[byte](s.Len() + 2).Append('"')
+	let mut i = 0
+	for i < s.Len() {
+		let d = utf8.DecodeRuneInString(s.Slice(i, s.Len()))
+		if d.Size == 1 && d.Rune == rune(0xFFFD) {
+			b = appendHex(b.AppendString("\\x"), uint64(s[i]), 2)
+		} else {
+			b = appendEscapedRune(b, d.Rune, '"')
+		}
+		i = i + d.Size
+	}
+	b.Append('"').Text()
+}
+
+func quoteRune(r0 rune) string {
+	let r = if utf8.ValidRune(r0) { r0 } else { rune(0xFFFD) }
+	appendEscapedRune(MakeSlice[byte](8).Append('\''), r, '\'').Append('\'').Text()
+}
+
+// unquoted is one character UnquoteChar read: its value, whether it is
+// written as UTF-8, and the bytes after it; ok is false for a syntax
+// error.
+type unquoted { value rune, multibyte bool, rest string, ok bool }
+
+func bad() unquoted { unquoted{value: rune(0), multibyte: false, rest: "", ok: false} }
+
+func unhex(c byte) rune {
+	if c >= '0' && c <= '9' {
+		return rune(c - '0')
+	}
+	let l = c | byte(32)
+	if l >= 'a' && l <= 'f' {
+		return rune(l - 'a') + rune(10)
+	}
+	rune(-1)
+}
+
+// unquoteChar is Go's strconv.UnquoteChar.
+func unquoteChar(s string, quote byte) unquoted {
+	if s == "" {
+		return bad()
+	}
+	let c0 = s[0]
+	if c0 == quote && (quote == '\'' || quote == '"') {
+		return bad()
+	}
+	if c0 >= byte(0x80) {
+		let d = utf8.DecodeRuneInString(s)
+		return unquoted{value: d.Rune, multibyte: true, rest: s.Slice(d.Size, s.Len()), ok: true}
+	}
+	if c0 != '\\' {
+		return unquoted{value: rune(c0), multibyte: false, rest: s.Slice(1, s.Len()), ok: true}
+	}
+	if s.Len() <= 1 {
+		return bad()
+	}
+	let c = s[1]
+	let rest = s.Slice(2, s.Len())
+	let simple = "a\u0007b\u0008f\u000Cn\nr\rt\tv\u000B\\\\"
+	for i in 0..simple.Len() / 2 {
+		if simple[2*i] == c {
+			return unquoted{value: rune(simple[2*i+1]), multibyte: false, rest: rest, ok: true}
+		}
+	}
+	if c == 'x' || c == 'u' || c == 'U' {
+		let n = if c == 'x' { 2 } else if c == 'u' { 4 } else { 8 }
+		if rest.Len() < n {
+			return bad()
+		}
+		let mut v = rune(0)
+		for j in 0..n {
+			let x = unhex(rest[j])
+			if x < rune(0) {
+				return bad()
+			}
+			v = (v << rune(4)) | x
+		}
+		if c == 'x' {
+			return unquoted{value: v, multibyte: false, rest: rest.Slice(n, rest.Len()), ok: true}
+		}
+		if !utf8.ValidRune(v) {
+			return bad()
+		}
+		return unquoted{value: v, multibyte: true, rest: rest.Slice(n, rest.Len()), ok: true}
+	}
+	if c >= '0' && c <= '7' {
+		if rest.Len() < 2 {
+			return bad()
+		}
+		let mut v = rune(c - '0')
+		for j in 0..2 {
+			if rest[j] < '0' || rest[j] > '7' {
+				return bad()
+			}
+			v = (v << rune(3)) | rune(rest[j] - '0')
+		}
+		if v > rune(255) {
+			return bad()
+		}
+		return unquoted{value: v, multibyte: false, rest: rest.Slice(2, rest.Len()), ok: true}
+	}
+	if c == '\'' || c == '"' {
+		if c != quote {
+			return bad()
+		}
+		return unquoted{value: rune(c), multibyte: false, rest: rest, ok: true}
+	}
+	bad()
+}
+
+func indexOfByte(s string, c byte) int {
+	for i in 0..s.Len() {
+		if s[i] == c {
+			return i
+		}
+	}
+	-1
+}
+
+// unquote is Go's strconv.Unquote: Malformed for anything it refuses,
+// as runtime/v1's StrconvUnquote maps Go's ErrSyntax.
+func unquote(s string) string fails Malformed {
+	if s.Len() < 2 {
+		return Malformed{Text: s}
+	}
+	let q = s[0]
+	let e = indexOfByte(s.Slice(1, s.Len()), q)
+	if e < 0 {
+		return Malformed{Text: s}
+	}
+	let end = e + 2
+	if q == '`' {
+		if end != s.Len() {
+			return Malformed{Text: s}
+		}
+		let mut b = MakeSlice[byte](end)
+		for i in 1..end-1 {
+			if s[i] != '\r' {
+				b = b.Append(s[i])
+			}
+		}
+		return b.Text()
+	}
+	if q != '"' && q != '\'' {
+		return Malformed{Text: s}
+	}
+	let head = s.Slice(0, end)
+	if indexOfByte(head, '\\') < 0 && indexOfByte(head, '\n') < 0 {
+		let inner = s.Slice(1, end-1)
+		let mut valid = false
+		if q == '"' {
+			valid = utf8.ValidString(inner)
+		} else {
+			let d = utf8.DecodeRuneInString(inner)
+			valid = 2 + d.Size == end && (d.Rune != rune(0xFFFD) || d.Size != 1)
+		}
+		if valid {
+			if end != s.Len() {
+				return Malformed{Text: s}
+			}
+			return inner
+		}
+	}
+	let mut b = MakeSlice[byte](3 * end / 2)
+	let mut rest = s.Slice(1, s.Len())
+	let mut more = true
+	for more && rest.Len() > 0 && rest[0] != q {
+		let u = unquoteChar(rest, q)
+		if rest[0] == '\n' || !u.ok {
+			return Malformed{Text: s}
+		}
+		rest = u.rest
+		if u.value < rune(0x80) || !u.multibyte {
+			b = b.Append(byte(u.value))
+		} else {
+			b = utf8.AppendRune(b, u.value)
+		}
+		if q == '\'' {
+			more = false
+		}
+	}
+	if !(rest.Len() > 0 && rest[0] == q) || rest.Len() != 1 {
+		return Malformed{Text: s}
+	}
+	b.Text()
+}
+
+// quotePieces are texts at each quoting branch: the quote and backslash,
+// each named escape, a control byte, DEL, an invalid byte, a non-printing
+// rune (U+00AD), U+FFFD, a four-byte rune, octal, hex and \u escapes in
+// written literals.
+let quotePieces = []string{"\"", "\\", "'", "`", "\u0007", "\n", "\r", "\t", "\u000B", "\u0001", "\u007F", "\xFF", "\u00AD", "\uFFFD", "😀", "é", "\\x41", "\\101", "\\u00e9", "\\U0001F600", "\\q", "\\777", "\\uD800", "a", "\r"}
+
+func quoteText(s string, ks []int) string {
+	let mut b = MakeSlice[byte](0)
+	for k in ks {
+		b = b.AppendString(quotePieces[((k % quotePieces.Len()) + quotePieces.Len()) % quotePieces.Len()]).AppendString(s.Slice(0, s.Len() % 2))
+	}
+	b.Text()
+}
+
+// literalOf is t inside the drawn quotes: ", ', `, or none.
+func literalOf(t string, k int) string {
+	let i = ((k % 4) + 4) % 4
+	if i == 0 {
+		return "\"" + t + "\""
+	}
+	if i == 1 {
+		return "'" + t + "'"
+	}
+	if i == 2 {
+		return "`" + t + "`"
+	}
+	t
+}
+
+func unquoteOutcome(f func() string fails Malformed) string {
+	let u = f() catch {
+	case Malformed as m:
+		return "Malformed " + m.Text
+	}
+	"ok " + u
+}
+
+func quoteBody(t string, r rune, k int) string {
+	quote(t) + " " + quoteRune(r) + " " + unquoteOutcome(func() string fails Malformed { try unquote(literalOf(t, k)) }) + " " + unquoteOutcome(func() string fails Malformed { try unquote(quote(t)) })
+}
+
+func quoteGo(t string, r rune, k int) string {
+	strconv.Quote(t) + " " + strconv.QuoteRune(r) + " " + unquoteOutcome(func() string fails Malformed { try Unquote(literalOf(t, k)) }) + " " + unquoteOutcome(func() string fails Malformed { try Unquote(strconv.Quote(t)) })
+}
+
+// QuoteAgreesWithGo: quote, quoteRune and unquote equal Go's strconv on
+// texts of every escape branch and on literals in each quote, the
+// unprintable runes of this toolchain's tables (TestUnicodeTablesAreCurrent)
+// included.
+law QuoteAgreesWithGo(s string, ks []int, r rune, k int) {
+	assert quoteBody(quoteText(s, ks), r, k) == quoteGo(quoteText(s, ks), r, k)
+	true
 }

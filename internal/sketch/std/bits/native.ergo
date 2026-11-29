@@ -163,7 +163,10 @@ func countsGo(x uint64, k int) string {
 // CountsAgreeWithGo: the bit counts, lengths and rotations equal Go's,
 // at 0, all ones, each single bit and drawn words, negative rotations
 // included.
-law CountsAgreeWithGo(x uint64, k int) { countsBody(spread(x, k), k) == countsGo(spread(x, k), k) }
+law CountsAgreeWithGo(x uint64, k int) {
+	assert countsBody(spread(x, k), k) == countsGo(spread(x, k), k)
+	true
+}
 
 func wideBody(x uint64, y uint64, c uint64) string {
 	let (s, sc) = add64(x, y, c & uint64(1))
@@ -181,7 +184,10 @@ func wideGo(x uint64, y uint64, c uint64) string {
 
 // WideAgreesWithGo: add64, sub64 and mul64 equal Go's, carries and the
 // high word included.
-law WideAgreesWithGo(x uint64, y uint64, c uint64, k int, j int) { wideBody(spread(x, k), spread(y, j), c) == wideGo(spread(x, k), spread(y, j), c) }
+law WideAgreesWithGo(x uint64, y uint64, c uint64, k int, j int) {
+	assert wideBody(spread(x, k), spread(y, j), c) == wideGo(spread(x, k), spread(y, j), c)
+	true
+}
 
 // DivAgreesWithGo: div64 equals Go's Div64 wherever Go's does not panic.
 law DivAgreesWithGo(hi uint64, lo uint64, y uint64, k int, j int) {
@@ -189,5 +195,6 @@ law DivAgreesWithGo(hi uint64, lo uint64, y uint64, k int, j int) {
 	let hh = spread(hi, j) % yy
 	let (q, r) = div64(hh, lo, yy)
 	let (gq, gr) = Div64(hh, lo, yy)
-	"\(q) \(r)" == "\(gq) \(gr)"
+	assert "\(q) \(r)" == "\(gq) \(gr)"
+	true
 }

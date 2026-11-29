@@ -4,6 +4,7 @@
 // these through std's native.externs, and each law holds a body equal to
 // its Go binding on the Go route.
 
+import go unicode
 import go unicode/utf8
 
 let runeError rune = rune(65533)
@@ -176,7 +177,10 @@ let edgeTexts = []string{"", "a", "\xC0\x80", "\xC2", "\xC2\x80", "\xDF\xBF", "\
 // DecodeAgreesWithGo: decodeRune, runeCount and validString read s as
 // Go's unicode/utf8 reads it, on drawn bytes (invalid UTF-8 included) and
 // on each edge text after them.
-law DecodeAgreesWithGo(s string, k int) { decodeBody(s + edgeText(k)) == decodeGo(s + edgeText(k)) }
+law DecodeAgreesWithGo(s string, k int) {
+	assert decodeBody(s + edgeText(k)) == decodeGo(s + edgeText(k))
+	true
+}
 
 func edgeText(k int) string { edgeTexts[((k % edgeTexts.Len()) + edgeTexts.Len()) % edgeTexts.Len()] }
 
@@ -193,7 +197,10 @@ func decodeGo(t string) string {
 
 // EncodeAgreesWithGo: validRune, runeLen and appendRune agree with Go's
 // for drawn runes and every edge rune.
-law EncodeAgreesWithGo(r rune, p string, k int) { encodeBody(runeOf(r, k), p) == encodeGo(runeOf(r, k), p) }
+law EncodeAgreesWithGo(r rune, p string, k int) {
+	assert encodeBody(runeOf(r, k), p) == encodeGo(runeOf(r, k), p)
+	true
+}
 
 // runeOf is r, or an edge rune for most k.
 func runeOf(r rune, k int) rune {
@@ -207,3 +214,86 @@ func runeOf(r rune, k int) rune {
 func encodeBody(x rune, p string) string { "\(validRune(x)) \(runeLen(x)) \(appendRune(p.Bytes(), x).Text())" }
 
 func encodeGo(x rune, p string) string { "\(utf8.ValidRune(x)) \(utf8.RuneLen(x)) \(AppendRune(p.Bytes(), x).Text())" }
+
+// inRanges reports whether r is in one of t's closed ranges lo, hi
+// (tables.ergo), by binary search.
+func inRanges(t []rune, r rune) bool {
+	let mut lo = 0
+	let mut hi = t.Len() / 2
+	for lo < hi {
+		let m = (lo + hi) / 2
+		if r < t[2*m] {
+			hi = m
+		} else if r > t[2*m+1] {
+			lo = m + 1
+		} else {
+			return true
+		}
+	}
+	false
+}
+
+func isLetter(r rune) bool {
+	if r < rune(0x80) {
+		return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')
+	}
+	inRanges(letterRanges, r)
+}
+
+func isDigit(r rune) bool {
+	if r < rune(0x80) {
+		return r >= '0' && r <= '9'
+	}
+	inRanges(digitRanges, r)
+}
+
+func isUpper(r rune) bool {
+	if r < rune(0x80) {
+		return r >= 'A' && r <= 'Z'
+	}
+	inRanges(upperRanges, r)
+}
+
+func isPunct(r rune) bool { inRanges(punctRanges, r) }
+
+func isSymbol(r rune) bool { inRanges(symbolRanges, r) }
+
+// isSpace is Go's unicode.IsSpace.
+func isSpace(r rune) bool {
+	if r <= rune(0xFF) {
+		return r == ' ' || (r >= '\t' && r <= '\r') || r == rune(0x85) || r == rune(0xA0)
+	}
+	r == rune(0x1680) || (r >= rune(0x2000) && r <= rune(0x200A)) || r == rune(0x2028) || r == rune(0x2029) || r == rune(0x202F) || r == rune(0x205F) || r == rune(0x3000)
+}
+
+// classRune is a rune of the drawn kind: ASCII, Latin-1, the BMP, the
+// planes past it, or past U+10FFFF and negative.
+func classRune(r rune, k int) rune {
+	let i = ((k % 5) + 5) % 5
+	let m = if r < rune(0) { -(r + rune(1)) } else { r }
+	if i == 0 {
+		return m % rune(0x80)
+	}
+	if i == 1 {
+		return m % rune(0x100)
+	}
+	if i == 2 {
+		return m % rune(0x10000)
+	}
+	if i == 3 {
+		return m % rune(0x110000)
+	}
+	r
+}
+
+func classBody(r rune) string { "\(isLetter(r)) \(isDigit(r)) \(isUpper(r)) \(isPunct(r)) \(isSymbol(r)) \(isSpace(r))" }
+
+func classGo(r rune) string { "\(unicode.IsLetter(r)) \(unicode.IsDigit(r)) \(unicode.IsUpper(r)) \(unicode.IsPunct(r)) \(unicode.IsSymbol(r)) \(unicode.IsSpace(r))" }
+
+// ClassesAgreeWithGo: the class tests equal Go's unicode on runes of
+// every range, invalid ones included (the tables are this toolchain's,
+// held by TestUnicodeTablesAreCurrent).
+law ClassesAgreeWithGo(r rune, k int) {
+	assert classBody(classRune(r, k)) == classGo(classRune(r, k))
+	true
+}
