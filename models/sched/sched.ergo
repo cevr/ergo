@@ -1,0 +1,539 @@
+// The package sched is the design model of the native runtime's fiber
+// scheduler protocol (compiler/nativert/sched.c, NB-5A), checked by
+// `ergo test models/sched`: spawn, wake, park, yield, work stealing on
+// Chase-Lev deques and the workers' sleep on an eventfd.
+//
+// Scope: two workers, two fibers and one outside waker (a reactor or a
+// foreign thread, which wakes into the shared inject queue). Fiber 0
+// starts running on worker 0; fiber 1 is new. Each atomic memory step of
+// sched.c is one signal:
+//   - A running fiber spawns a new fiber (its worker's deque bottom, then
+//     a notify), wakes a parked one (into the worker's runnext slot; a
+//     displaced runnext goes to the deque bottom and notifies), or parks.
+//   - At the end of its quantum (Quantum, weakly fair: the counted
+//     reductions make every fiber reach it) the fiber yields: runnext and
+//     then the fiber go to the deque bottom, and the worker takes FIFO,
+//     the inject queue and its deque's top in turns.
+//   - A notify is two steps: read the searching count (a searching worker
+//     will find the work), else clear one sleeping worker's flag, count
+//     it searching and write its eventfd (the token).
+//   - A worker takes runnext, its deque bottom, then the inject queue
+//     (Take). With nothing it hunts, counted searching: the inject queue,
+//     then a steal, which reads the victim's top (StealLook) and takes it
+//     by a compare-and-swap of top (StealTake) that fails when any other
+//     take from that top, or the owner's pop of the last item, came
+//     between. A hunter that finds work leaves the count and, when it
+//     was the last, notifies.
+//   - A hunter that finds nothing sets its sleeping flag and leaves the
+//     count (Announce), looks at every queue again (Recheck) and only then
+//     blocks on its eventfd (Asleep), which a token ends (Wakeup).
+//
+// Laws of the design:
+//   - OneWorker (always): a fiber runs on at most one worker at a time,
+//     and a running fiber sits in no queue.
+//   - NoReadyWhileAllAsleep (always): no fiber is ready while every
+//     worker sleeps with no token and no notify under way.
+//   - RunsF0, RunsF1 (leadsto): a ready fiber runs, on every fair run.
+// The faults:
+//   - LostWake: the hunter checks the queues and then sleeps, with no
+//     recheck after the announce: a waker's notify sees it still
+//     searching and writes no token, so a fiber waits while every worker
+//     sleeps (Breaks), forever (Starves).
+//   - DoubleSteal: the steal takes the item it read without the
+//     compare-and-swap of top, so two workers run one fiber (Breaks).
+//   - RunnextLast: the yield leaves runnext in place and takes it last, so
+//     a fiber woken into runnext waits forever behind the deque (Starves).
+type Kind = Spawn{} | Wake{} | Park{}
+type SysKind = Quantum{} | Take{} | StealLook{} | StealTake{} | Announce{} | Recheck{} | Wakeup{} | NotifyCheck{} | NotifyWake{}
+type Wid = W0{} | W1{}
+type Fid = F0{} | F1{}
+type Sig = Fib{K Kind, W Wid, F Fid} | Sys{K SysKind, W Wid} | Ext{F Fid} | ExtNotify{Wake bool}
+
+// Worker states.
+let Busy = 0
+let Search = 1
+let SearchFifo = 2
+let Hunt = 3
+let Rechecking = 4
+let Asleep = 5
+let Checked = 6
+
+// Fiber states.
+let New = 0
+let Ready = 1
+let Running = 2
+let Parked = 3
+
+// Notify obligations: none, the searching count to read, a sleeper to wake.
+let NoNotify = 0
+let ReadSearching = 1
+let WakeSleeper = 2
+
+// Faults.
+let NoFault = 0
+let LostWakeFault = 1
+let DoubleStealFault = 2
+let RunnextLastFault = 3
+
+type World {
+	WS     []int,
+	Run    []int,
+	Pend   []int,
+	Flag   []bool,
+	Tok    []bool,
+	Alt    []bool,
+	Q      [][]int,
+	R      []int,
+	Inj    []int,
+	XPend  int,
+	Look   []int,
+	LookIt []int,
+	LookOk []bool,
+	FS     []int,
+}
+
+func first() World {
+	World{
+		WS:   []int{Busy, Search}, Run: []int{0, -1}, Pend: []int{NoNotify, NoNotify},
+		Flag: []bool{false, false}, Tok: []bool{false, false}, Alt: []bool{false, false},
+		Q:    [][]int{[]int{}, []int{}}, R: []int{-1, -1}, Inj: []int{}, XPend: NoNotify,
+		Look: []int{-1, -1}, LookIt: []int{-1, -1}, LookOk: []bool{false, false},
+		FS:   []int{Running, New},
+	}
+}
+
+func wix(w Wid) int {
+	match w {
+	case W0:
+		0
+	case W1:
+		1
+	}
+}
+
+func fix(f Fid) int {
+	match f {
+	case F0:
+		0
+	case F1:
+		1
+	}
+}
+
+func setI(xs []int, i int, v int) []int {
+	let mut out = []int{}
+	for j, x in xs {
+		out = out.Append(if j == i { v } else { x })
+	}
+	out
+}
+
+func setB(xs []bool, i int, v bool) []bool {
+	let mut out = []bool{}
+	for j, x in xs {
+		out = out.Append(if j == i { v } else { x })
+	}
+	out
+}
+
+func setQ(qs [][]int, i int, q []int) [][]int {
+	let mut out = [][]int{}
+	for j, x in qs {
+		out = out.Append(if j == i { q } else { x })
+	}
+	out
+}
+
+func tail(xs []int) []int {
+	let mut out = []int{}
+	for j, x in xs {
+		if j > 0 {
+			out = out.Append(x)
+		}
+	}
+	out
+}
+
+func front(xs []int) []int {
+	let mut out = []int{}
+	for j, x in xs {
+		if j < len(xs)-1 {
+			out = out.Append(x)
+		}
+	}
+	out
+}
+
+// searching is sched.c's searching count above zero: the hunters, a
+// worker that checked and has not yet announced (the fault), and each
+// worker a notify counted on its behalf (its token).
+func searching(w World) bool {
+	for i, s in w.WS {
+		if s == Hunt || s == Checked || w.Tok[i] {
+			return true
+		}
+	}
+	false
+}
+
+// anyWork is the recheck of worker i: the inject queue, every deque and
+// its own runnext.
+func anyWork(w World, i int) bool {
+	if len(w.Inj) > 0 || w.R[i] >= 0 {
+		return true
+	}
+	for q in w.Q {
+		if len(q) > 0 {
+			return true
+		}
+	}
+	false
+}
+
+// invalidate fails every thief's pending steal of the deque v: a take
+// from its top moved top on.
+func invalidate(w World, v int) World {
+	let mut ok = w.LookOk
+	for i, l in w.Look {
+		if l == v {
+			ok = setB(ok, i, false)
+		}
+	}
+	World{..w, LookOk: ok}
+}
+
+func run(w World, i int, f int) World {
+	World{..w, WS: setI(w.WS, i, Busy), Run: setI(w.Run, i, f), FS: setI(w.FS, f, Running)}
+}
+
+func push(w World, i int, f int) World {
+	World{..w, Q: setQ(w.Q, i, w.Q[i].Append(f)), FS: setI(w.FS, f, Ready)}
+}
+
+func takeR(w World, i int) Option[World] {
+	if w.R[i] < 0 {
+		return None
+	}
+	Some[World]{Value: run(World{..w, R: setI(w.R, i, -1)}, i, w.R[i])}
+}
+
+func takeBottom(w World, i int) Option[World] {
+	let q = w.Q[i]
+	if len(q) == 0 {
+		return None
+	}
+	let w2 = World{..w, Q: setQ(w.Q, i, front(q))}
+	let w3 = if len(q) == 1 { invalidate(w2, i) } else { w2 }
+	Some[World]{Value: run(w3, i, q[len(q)-1])}
+}
+
+func takeTop(w World, i int) Option[World] {
+	let q = w.Q[i]
+	if len(q) == 0 {
+		return None
+	}
+	Some[World]{Value: run(invalidate(World{..w, Q: setQ(w.Q, i, tail(q))}, i), i, q[0])}
+}
+
+func takeInj(w World, i int) Option[World] {
+	if len(w.Inj) == 0 {
+		return None
+	}
+	Some[World]{Value: run(World{..w, Inj: tail(w.Inj)}, i, w.Inj[0])}
+}
+
+func or(a Option[World], b Option[World]) Option[World] {
+	match a {
+	case Some:
+		a
+	case None:
+		b
+	}
+}
+
+// take is worker i's own sources, in sched.c's order; None when empty.
+func take(w World, i int) Option[World] {
+	let s = w.WS[i]
+	if s == Search {
+		return or(takeR(w, i), or(takeBottom(w, i), takeInj(w, i)))
+	}
+	if s == SearchFifo {
+		let fifo = if w.Alt[i] { or(takeInj(w, i), takeTop(w, i)) } else { or(takeTop(w, i), takeInj(w, i)) }
+		return or(fifo, takeR(w, i))
+	}
+	if s == Hunt {
+		return takeInj(w, i)
+	}
+	None
+}
+
+func notifyCheck(w World) int {
+	if searching(w) { NoNotify } else { WakeSleeper }
+}
+
+// notifyWake clears the first sleeping flag, counts that worker
+// searching and writes its eventfd: the token is both.
+func notifyWake(w World) World {
+	for i, f in w.Flag {
+		if f {
+			return World{..w, Flag: setB(w.Flag, i, false), Tok: setB(w.Tok, i, true)}
+		}
+	}
+	w
+}
+
+// found is worker i's take: a hunter leaves the count and, when it was
+// the last, notifies.
+func found(w World, i int, w2 World) World {
+	if w.WS[i] != Hunt || searching(w2) {
+		return w2
+	}
+	World{..w2, Pend: setI(w2.Pend, i, ReadSearching)}
+}
+
+func fiberStep(w World, k Kind, i int, g int) Option[World] {
+	let f = w.Run[i]
+	if w.WS[i] != Busy || w.Pend[i] != NoNotify {
+		return None
+	}
+	match k {
+	case Spawn:
+		if w.FS[g] != New {
+			return None
+		}
+		let w2 = push(w, i, g)
+		Some[World]{Value: World{..w2, Pend: setI(w2.Pend, i, ReadSearching)}}
+	case Wake:
+		if w.FS[g] != Parked {
+			return None
+		}
+		let old = w.R[i]
+		let w2 = if old >= 0 { World{..push(w, i, old), Pend: setI(w.Pend, i, ReadSearching)} } else { w }
+		Some[World]{Value: World{..w2, R: setI(w2.R, i, g), FS: setI(w2.FS, g, Ready)}}
+	case Park:
+		Some[World]{Value: World{..w, WS: setI(w.WS, i, Search), Run: setI(w.Run, i, -1), FS: setI(w.FS, f, Parked)}}
+	}
+}
+
+// yieldStep is the quantum's end: runnext and then the fiber go to the
+// deque bottom (runnext with a notify), and the worker takes FIFO.
+func yieldStep(fault int, w World, i int) Option[World] {
+	if w.WS[i] != Busy || w.Pend[i] != NoNotify {
+		return None
+	}
+	let old = w.R[i]
+	let w1 = if old >= 0 && fault != RunnextLastFault {
+		World{..push(w, i, old), R: setI(w.R, i, -1), Pend: setI(w.Pend, i, ReadSearching)}
+	} else {
+		w
+	}
+	let w2 = push(w1, i, w.Run[i])
+	Some[World]{Value: World{..w2, WS: setI(w2.WS, i, SearchFifo), Run: setI(w2.Run, i, -1), Alt: setB(w2.Alt, i, !w2.Alt[i])}}
+}
+
+func sysStep(fault int, w World, k SysKind, i int) Option[World] {
+	let v = 1 - i
+	let s = w.WS[i]
+	match k {
+	case Quantum:
+		yieldStep(fault, w, i)
+	case NotifyCheck:
+		if w.Pend[i] != ReadSearching {
+			return None
+		}
+		Some[World]{Value: World{..w, Pend: setI(w.Pend, i, notifyCheck(w))}}
+	case NotifyWake:
+		if w.Pend[i] != WakeSleeper {
+			return None
+		}
+		let w2 = notifyWake(w)
+		Some[World]{Value: World{..w2, Pend: setI(w2.Pend, i, NoNotify)}}
+	case Take:
+		if w.Pend[i] != NoNotify || w.Look[i] >= 0 {
+			return None
+		}
+		match take(w, i) {
+		case Some as t:
+			return Some[World]{Value: found(w, i, t.Value)}
+		case None:
+		}
+		if s == Search || s == SearchFifo {
+			return Some[World]{Value: World{..w, WS: setI(w.WS, i, Hunt)}}
+		}
+		None
+	case StealLook:
+		if s != Hunt || w.Look[i] >= 0 || len(w.Q[v]) == 0 {
+			return None
+		}
+		Some[World]{Value: World{..w, Look: setI(w.Look, i, v), LookIt: setI(w.LookIt, i, w.Q[v][0]), LookOk: setB(w.LookOk, i, true)}}
+	case StealTake:
+		if w.Look[i] < 0 {
+			return None
+		}
+		let it = w.LookIt[i]
+		let cleared = World{..w, Look: setI(w.Look, i, -1), LookIt: setI(w.LookIt, i, -1), LookOk: setB(w.LookOk, i, false)}
+		if fault == DoubleStealFault {
+			let q = w.Q[v]
+			let rest = if len(q) > 0 && q[0] == it { tail(q) } else { q }
+			let w2 = invalidate(World{..cleared, Q: setQ(cleared.Q, v, rest)}, v)
+			return Some[World]{Value: found(w, i, World{..w2, WS: setI(w2.WS, i, Busy), Run: setI(w2.Run, i, it)})}
+		}
+		if !w.LookOk[i] {
+			return Some[World]{Value: cleared}
+		}
+		let w2 = invalidate(World{..cleared, Q: setQ(cleared.Q, v, tail(w.Q[v]))}, v)
+		Some[World]{Value: found(w, i, run(w2, i, it))}
+	case Announce:
+		if s != Hunt || w.Look[i] >= 0 || len(w.Q[v]) > 0 || len(w.Inj) > 0 {
+			return None
+		}
+		if fault == LostWakeFault {
+			return Some[World]{Value: World{..w, WS: setI(w.WS, i, Checked)}}
+		}
+		Some[World]{Value: World{..w, WS: setI(w.WS, i, Rechecking), Flag: setB(w.Flag, i, true)}}
+	case Recheck:
+		if s == Checked {
+			return Some[World]{Value: World{..w, WS: setI(w.WS, i, Asleep), Flag: setB(w.Flag, i, true)}}
+		}
+		if s != Rechecking {
+			return None
+		}
+		if !anyWork(w, i) {
+			return Some[World]{Value: World{..w, WS: setI(w.WS, i, Asleep)}}
+		}
+		if w.Flag[i] {
+			return Some[World]{Value: World{..w, WS: setI(w.WS, i, Search), Flag: setB(w.Flag, i, false)}}
+		}
+		// A notify took the flag and counted this worker searching: it
+		// reads the token and hunts.
+		Some[World]{Value: World{..w, WS: setI(w.WS, i, Hunt), Tok: setB(w.Tok, i, false)}}
+	case Wakeup:
+		if s != Asleep || !w.Tok[i] {
+			return None
+		}
+		Some[World]{Value: World{..w, WS: setI(w.WS, i, Hunt), Tok: setB(w.Tok, i, false)}}
+	}
+}
+
+func next(fault int, w World, e Sig) Option[World] {
+	match e {
+	case Fib as x:
+		fiberStep(w, x.K, wix(x.W), fix(x.F))
+	case Sys as x:
+		sysStep(fault, w, x.K, wix(x.W))
+	case Ext as x:
+		let g = fix(x.F)
+		if w.XPend != NoNotify || w.FS[g] != Parked {
+			return None
+		}
+		Some[World]{Value: World{..w, Inj: w.Inj.Append(g), FS: setI(w.FS, g, Ready), XPend: ReadSearching}}
+	case ExtNotify as x:
+		if !x.Wake {
+			if w.XPend != ReadSearching {
+				return None
+			}
+			return Some[World]{Value: World{..w, XPend: notifyCheck(w)}}
+		}
+		if w.XPend != WakeSleeper {
+			return None
+		}
+		Some[World]{Value: World{..notifyWake(w), XPend: NoNotify}}
+	}
+}
+
+func stepWith(fault int, w World, e Sig) Decision[World, string] {
+	match next(fault, w, e) {
+	case Some as s:
+		Enter{s.Value}
+	case None:
+		Ignore
+	}
+}
+
+func design(w World, e Sig) Decision[World, string]      { stepWith(NoFault, w, e) }
+func lostWake(w World, e Sig) Decision[World, string]    { stepWith(LostWakeFault, w, e) }
+func doubleSteal(w World, e Sig) Decision[World, string] { stepWith(DoubleStealFault, w, e) }
+func runnextLast(w World, e Sig) Decision[World, string] { stepWith(RunnextLastFault, w, e) }
+
+func runsOnce(w World) bool {
+	for f, st in w.FS {
+		let mut n = 0
+		for r in w.Run {
+			if r == f {
+				n = n + 1
+			}
+		}
+		if n > 1 || (n == 1) != (st == Running) {
+			return false
+		}
+	}
+	true
+}
+
+func twoRun(w World) bool { !runsOnce(w) }
+
+// readyAllAsleep is the lost wake: a fiber is ready, every worker sleeps,
+// no eventfd holds a token and no notify is under way, so nothing runs it.
+func readyAllAsleep(w World) bool {
+	if w.XPend != NoNotify {
+		return false
+	}
+	for i, s in w.WS {
+		if s != Asleep || w.Tok[i] || w.Pend[i] != NoNotify {
+			return false
+		}
+	}
+	for st in w.FS {
+		if st == Ready {
+			return true
+		}
+	}
+	false
+}
+
+func noReadyAllAsleep(w World) bool { !readyAllAsleep(w) }
+
+func ready0(w World) bool   { w.FS[0] == Ready }
+func running0(w World) bool { w.FS[0] == Running }
+func ready1(w World) bool   { w.FS[1] == Ready }
+func running1(w World) bool { w.FS[1] == Running }
+
+type Design machine[World, Sig] {
+	initial: first(),
+	step:    design,
+	fair weak Sys,
+	fair weak ExtNotify,
+
+	law OneWorker always runsOnce,
+	law NoReadyWhileAllAsleep always noReadyAllAsleep,
+	law RunsF0 leadsto ready0 running0,
+	law RunsF1 leadsto ready1 running1,
+}
+
+type LostWake machine[World, Sig] {
+	initial: first(),
+	step:    lostWake,
+	fair weak Sys,
+	fair weak ExtNotify,
+
+	law Breaks sometimes readyAllAsleep,
+	law Starves never leadsto ready1 running1,
+}
+
+type DoubleSteal machine[World, Sig] {
+	initial: first(),
+	step:    doubleSteal,
+	fair weak Sys,
+	fair weak ExtNotify,
+
+	law Breaks sometimes twoRun,
+}
+
+type RunnextLast machine[World, Sig] {
+	initial: first(),
+	step:    runnextLast,
+	fair weak Sys,
+	fair weak ExtNotify,
+
+	law Starves never leadsto ready1 running1,
+}

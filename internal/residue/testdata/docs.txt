@@ -37,6 +37,7 @@ docs/receipts/lower-v1.md	-	delete: DEL-DEAD
 docs/receipts/native-ab.md	-	native A/B: route A (Go via gc) against route B, measured stage by stage
 docs/receipts/native-capability-call.md	-	the native route's capability call against the Go route's: before, after, method, guard (NB-4 r5)
 docs/receipts/native-budgets.md	-	the native budgets' measured cells, ratchet and unmeasured cells (NB-B0)
+docs/receipts/native-sched.md	-	the native fiber scheduler against Go's goroutines: instructions per spawn+join and per ping-pong hop, bytes per parked fiber (NB-5A)
 docs/receipts/rc-cost.md	-	the RC cost receipt of NB-4E: its static half
 docs/receipts/retire-ef.md	-	delete: DEL-DEAD
 docs/receipts/runtime-199.md	-	delete: DEL-DEAD

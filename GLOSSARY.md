@@ -350,6 +350,12 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 
 **Lawful runtime contract**: The host operations and laws an effect runtime provider must satisfy, with each obligation's evidence classified as nominally checked, trusted decision, tested law, refuted or unresolved/unavailable.
 
+**Fiber** (native): The native runtime's unit of scheduled execution (`ErgoFiber`, `compiler/nativert/sched.h`): a function on its own pooled stack slot, with its record at the slot's top, run by one worker thread at a time and moved between workers only while it is not running. A task or a turn that parks mid-function is a fiber; an idle actor is not one.
+
+**Reduction**: One count of the native scheduler's preemption: a non-leaf prologue or a loop back-edge, counted by the instruction pair of `compiler/nativeabi/sched.ergo` against the thread's `steps_remaining`. A fiber yields when its quantum of reductions runs out, and `Limits.Steps` is a number of reductions.
+
+**Runnext**: The one slot of a native worker for the fiber its running fiber last woke, taken before the worker's deque and by no thief, so a hand-off between two fibers stays on one worker; a yield moves it to the deque.
+
 **Host-driven program** (direction; owner direction 2026-11-02): A program whose control loop a host owns, such as a game engine, a GUI window or a TUI screen that calls it each frame or event on the host's thread through a declared entry signature, while its capabilities stay separate services provided by a context rather than one platform owning them all.
 
 **Frame (ui)**: std `ui.Frame[E]`, the composer a view writes into: a view is `func(f *ui.Frame[E], s S)`, an explicit borrow and not a capability. The frame holds the retained tree, its view-local cells and its loads; `ui.Render` runs one pass and reconciles what it wrote into a patch (`[]ui.Op[E]`). `E` is the program's signal type.
