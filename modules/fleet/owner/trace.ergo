@@ -1,0 +1,187 @@
+import github.com/cevr/ergo/modules/objstore/objstore
+import option
+import rand
+import slices
+import strconv
+import strings
+import time
+
+// The abstraction from the code's state to models/fleet's World, and the
+// traces `ergo conform` checks against its machine Design. The code
+// conforms to the model when, for every schedule, each code step that
+// changes the abstract world is one step of Design. The trace's lines
+// name the step's signal and its node, and give the whole world after it
+// (CodeConformsToModel, examples/fleet README; X-CONFORM generalizes it).
+//
+// The abstraction, field by field:
+//   - Rec is the record, or {A, 0, 0} when it is absent;
+//   - LeaseA and LeaseB are whether each node's lease is live by the
+//     clock, deadline plus skew;
+//   - Eps[e-1], for each epoch e up to the record's, is the prefix's base
+//     and segments as sets of write ids;
+//   - NA and NB are each node's process: up, incarnation, the cell held
+//     (epoch, restored, the phase and write of the write in flight), the
+//     epoch of its claimable read (or -1), and its put's ghost. A node
+//     that is down shows the model's crashed node;
+//   - Issued, Acked, StaleAck and Fell are the schedule's ghosts.
+// A clock step that ends both leases is two Expire lines, A's first.
+
+type epView { HasBase bool, Base []int, Segs []int }
+
+type nodeView { Up bool, Inc int, Holds bool, Epoch int, Restored bool, Seen int, Phase int, Wid int, StaleAtPut bool }
+
+type view { Owner int, Inc int, Epoch int, Leases []bool, Eps []epView, Nodes []nodeView, Issued int, Acked []int, StaleAck bool, Fell bool }
+
+func ids(ws []Write) []int {
+	let mut out = []int{}
+	for w in ws {
+		let n = strconv.Atoi(w.Id) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			continue
+		}
+		if !slices.Contains(out, n) {
+			out = out.Append(n)
+		}
+	}
+	slices.Sort(out)
+}
+
+func phaseOf(p Phase) (int, int) {
+	let id = match inFlight(p) {
+	case option.Some{w}:
+		strconv.Atoi(w.Id) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			0
+		}
+	case option.None:
+		0
+	}
+	match p {
+	case Idle:
+		(0, 0)
+	case Applied:
+		(1, id)
+	case Proved:
+		(2, id)
+	case Confirmed:
+		(3, id)
+	}
+}
+
+func nodeOf(w walk, n node) nodeView {
+	if !n.Up {
+		return nodeView{Up: false, Inc: n.H.Inc, Holds: false, Epoch: 0, Restored: false, Seen: -1, Phase: 0, Wid: 0, StaleAtPut: false}
+	}
+	let seen = match n.H.Seen.Get(w.Cell) {
+	case option.Some{s}:
+		epochOf(s)
+	case option.None:
+		-1
+	}
+	match n.H.Cells.Get(w.Cell) {
+	case option.None:
+		nodeView{Up: true, Inc: n.H.Inc, Holds: false, Epoch: 0, Restored: false, Seen: seen, Phase: 0, Wid: 0, StaleAtPut: false}
+	case option.Some{x}:
+		let (ph, wid) = phaseOf(x.Phase)
+		nodeView{Up: true, Inc: n.H.Inc, Holds: true, Epoch: x.Epoch, Restored: x.Restored, Seen: seen, Phase: ph, Wid: wid, StaleAtPut: n.StalePut}
+	}
+}
+
+func abstract(w walk) view fails objstore.Unavailable needs Ownership | time.Clock {
+	let (owner, inc, epoch) = match try Ownership.Record(w.Cell) {
+	case Absent:
+		(0, 0, 0)
+	case Present as p:
+		(if p.Record.Owner == w.Nodes[0].H.Name { 0 } else { 1 }, p.Record.Inc, p.Record.Epoch)
+	}
+	let mut leases = []bool{}
+	let mut nodes = []nodeView{}
+	for n in w.Nodes {
+		leases = leases.Append(match try Ownership.Lease(n.H.Name) {
+		case NoLease:
+			false
+		case Leased as l:
+			live(l.Lease, nowMs(), walkConfig)
+		})
+		nodes = nodes.Append(nodeOf(w, n))
+	}
+	let mut eps = []epView{}
+	for e in 1..epoch+1 {
+		let p = try Ownership.Prefix(w.Cell, e)
+		eps = eps.Append(epView{HasBase: p.HasBase, Base: ids(p.Base), Segs: ids(p.Segs)})
+	}
+	let mut acked = []int{}
+	for id in w.Acked {
+		let n = strconv.Atoi(id) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			continue
+		}
+		acked = acked.Append(n)
+	}
+	view{Owner: owner, Inc: inc, Epoch: epoch, Leases: leases, Eps: eps, Nodes: nodes, Issued: w.Issued, Acked: slices.Sort(acked), StaleAck: w.StaleAck, Fell: w.Fell}
+}
+
+func who(i int) string { if i == 0 { "{\"_tag\":\"A\"}" } else { "{\"_tag\":\"B\"}" } }
+
+func list(xs []int) string {
+	let mut parts = []string{}
+	for x in xs {
+		parts = parts.Append("\(x)")
+	}
+	"[" + strings.Join(parts, ",") + "]"
+}
+
+func flag(b bool) string { if b { "true" } else { "false" } }
+
+func nodeJSON(n nodeView) string {
+	"{\"up\":\(flag(n.Up)),\"inc\":\(n.Inc),\"holds\":\(flag(n.Holds)),\"epoch\":\(n.Epoch),\"restored\":\(flag(n.Restored)),\"seen\":\(n.Seen),\"phase\":\(n.Phase),\"wid\":\(n.Wid),\"staleAtPut\":\(flag(n.StaleAtPut)),\"lastHeld\":0}"
+}
+
+func worldJSON(v view) string {
+	let mut eps = []string{}
+	for e in v.Eps {
+		eps = eps.Append("{\"hasBase\":\(flag(e.HasBase)),\"base\":\(list(e.Base)),\"segs\":\(list(e.Segs))}")
+	}
+	"{\"rec\":{\"owner\":\(who(v.Owner)),\"inc\":\(v.Inc),\"epoch\":\(v.Epoch)},\"leaseA\":{\"valid\":\(flag(v.Leases[0]))},\"leaseB\":{\"valid\":\(flag(v.Leases[1]))},\"eps\":[\(strings.Join(eps, ","))],\"na\":\(nodeJSON(v.Nodes[0])),\"nb\":\(nodeJSON(v.Nodes[1])),\"issued\":\(v.Issued),\"acked\":\(list(v.Acked)),\"staleAck\":\(flag(v.StaleAck)),\"fell\":\(flag(v.Fell))}"
+}
+
+func traceLine(signal string, i int, v view) string {
+	"{\"signal\":\"\(signal)\",\"args\":{\"n\":\(who(i))},\"state\":\(worldJSON(v))}"
+}
+
+// Trace is the trace of seed's schedule, one JSON line per model step,
+// for `ergo conform models/fleet --machine Design`.
+func Trace(seed int) []string fails objstore.Unavailable needs Ownership {
+	let clock = time.NewManual(0)
+	with context { time.Clock: clock } {
+		let r = rand.Seeded(uint64(seed))
+		let mut w = try start("", clock)
+		let mut before = try abstract(w)
+		let mut out = []string{}
+		for _ in 0..steps {
+			let (k, i, drawn) = draw(w, r)
+			let (next, signals) = try advance(drawn, k, i)
+			w = next
+			let after = try abstract(w)
+			if worldJSON(after) != worldJSON(before) {
+				if k == kAdvance {
+					let mut mid = before
+					for j in 0..2 {
+						if after.Leases[j] != mid.Leases[j] {
+							let mut leases = mid.Leases
+							leases[j] = after.Leases[j]
+							mid = view{..mid, Leases: leases}
+							out = out.Append(traceLine("Expire", j, mid))
+						}
+					}
+				} else {
+					for s in signals {
+						out = out.Append(traceLine(s, i, after))
+					}
+				}
+			}
+			before = after
+		}
+		out
+	}
+}

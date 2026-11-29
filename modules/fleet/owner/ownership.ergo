@@ -1,0 +1,161 @@
+// Package owner is the fleet's ownership protocol (models/fleet, after
+// celld's): which fleet serves a cell, decided by the bucket alone, with
+// no leader and no membership list.
+//
+// For each cell the bucket holds an ownership record (the owner node, the
+// owner's incarnation and the epoch). The record's version is its tag,
+// and its epoch is in its bytes, since a store may give two writes of the
+// same bytes one tag. Each node holds a lease (its incarnation and the
+// time it runs until). Each epoch has a prefix holding the base its owner
+// restored and the segments of the writes it replicated.
+//
+//   - Start: a node takes a fresh lease with the next incarnation once its
+//     last lease is no longer live (the supervisor's wait of one lease
+//     lifetime), and fails StillLeased before then.
+//   - Read: a node reads a cell's record for a claim. The read counts only
+//     while the reader's own lease is live: the record is absent, or its
+//     owner's lease is no longer live for the incarnation it names.
+//   - Claim: a conditional create at epoch 1 when the record was absent,
+//     else a compare-and-swap on the tag read, to the epoch read plus one.
+//   - Restore: the new owner reads the record's epoch chain (the base of
+//     the newest epoch below its own that has one, then that epoch's
+//     segments) and writes it as its own base before it accepts a write.
+//     Then every older prefix is deleted.
+//   - Write: apply locally, put the segment into the owner's epoch prefix
+//     (the bucket's answer is the durability proof), reread the record,
+//     acknowledge. A reread that names another owner fails the request
+//     with nothing acknowledged (Fenced).
+//   - Renew, every third of the lease's time to live: the node extends
+//     its lease and rereads the record of every cell it holds, and stops
+//     serving a cell whose record is not its own. A node that renews past
+//     its own deadline fails LeaseExpired and self-fences (Fence): it
+//     stops its cells, fails its incomplete requests and exits 3.
+//
+// Time comes from a time.Clock capability, so the laws run on
+// time.Manual.
+//
+// The model left three points open. Each rule below is the smallest one
+// that keeps the model's laws, and none is new protocol, so the model
+// stays as it is:
+//   - Many cells per lease. A node has one lease. Each cell's record names
+//     the incarnation, and a cell's owner is live while that
+//     incarnation's lease is. Renew rereads every held record. No action
+//     reads two cells' records, so each cell is its own instance of the
+//     model and the laws hold for each.
+//   - Clock skew and fencing margins. Safety never rests on a clock: a
+//     claim is a compare-and-swap, and an acknowledgement follows a
+//     reread. A lease is live to other nodes until its deadline plus
+//     Config.Skew. Its holder self-fences at the deadline itself, so
+//     clocks that disagree by less than Skew never depose a live holder.
+//     A larger skew costs only a takeover, which the holder's next reread
+//     sees.
+//   - Segment order. One write per cell is in flight at a time, so an
+//     epoch's segments are ordered by their sequence number. The key
+//     s<seq> is zero-padded, so List gives them in order. A restore
+//     replays the base, then the segments by key. A slot that is already
+//     taken was put by an earlier life of the same holder, and the put
+//     moves to the next free slot.
+//
+// The laws are the model's, run on the code. Each runs schedules drawn
+// from a seed over two nodes and one cell, on the provider in the
+// context and a time.Manual. A schedule's signals are the nodes' steps,
+// crashes, renewals, restarts and the clock passing a third of the lease.
+// Trace writes a schedule's steps in the model's vocabulary, and
+// `ergo conform models/fleet --machine Design` decides whether each trace
+// is a behaviour of the design (examples/fleet README, Conformance).
+
+import github.com/cevr/ergo/modules/objstore/objstore
+
+// Name is a node's name: 1 to 64 bytes.
+type Name string where len(it) > 0 && len(it) <= 64
+
+// Cell names a cell: 1 to 200 bytes.
+type Cell string where len(it) > 0 && len(it) <= 200
+
+// Config is a fleet's lease: its time to live, and the margin other nodes
+// add to its deadline for clocks that disagree.
+type Config { TTL duration, Skew duration }
+
+// Record is the ownership record of a cell.
+type Record { Owner Name, Inc int, Epoch int }
+
+// Stamped is a read of a record: Absent, or the record and its tag.
+type Stamped = Absent{} | Present{Record Record, Tag objstore.Tag}
+
+// Lease is a node's lease: its incarnation, and its deadline in Unix
+// milliseconds by the holder's clock.
+type Lease { Inc int, Until int64 }
+
+// LeaseRead is a read of a node's lease: NoLease, or the lease and its
+// tag.
+type LeaseRead = NoLease{} | Leased{Lease Lease, Tag objstore.Tag}
+
+// Write is one request's write: its id and its bytes.
+type Write { Id string, Bytes string }
+
+// Prefix is what an epoch's prefix holds: whether its base was written,
+// the base, and the segments in their order.
+type Prefix { HasBase bool, Base []Write, Segs []Write }
+
+// StillLeased is a Start while the node's last lease is still live.
+type StillLeased { Name Name, Until int64 }
+
+// LeaseExpired is a Renew past the holder's own deadline, or after
+// another process took the node's name. The node self-fences.
+type LeaseExpired { Name Name }
+
+// NotServing is a write on a cell the node does not serve, before its
+// base is restored, or while another write is in flight.
+type NotServing { Cell Cell }
+
+// Ownership is the bucket as the protocol uses it: the records, the
+// leases and the epoch prefixes, each operation one or a few operations
+// of an objstore.Store. Claim and PutLease are the conditional writes the
+// protocol rests on. The laws are models/fleet's, run on the protocol
+// over the provider.
+type Ownership {
+	// Record reads cell's ownership record and its tag.
+	Record(cell Cell) Stamped fails objstore.Unavailable,
+	// Claim writes r as cell's record when the record is still what read
+	// saw: a conditional create when read is Absent, else a
+	// compare-and-swap on read's tag. It is false when another write came
+	// first.
+	Claim(cell Cell, r Record, read Stamped) bool fails objstore.Unavailable,
+	// Lease reads node's lease and its tag.
+	Lease(node Name) LeaseRead fails objstore.Unavailable,
+	// PutLease writes l as node's lease when the lease is still what read
+	// saw, and gives the new read; NoLease when another write came first.
+	PutLease(node Name, l Lease, read LeaseRead) LeaseRead fails objstore.Unavailable,
+	// Prefix reads the prefix of cell's epoch.
+	Prefix(cell Cell, epoch int) Prefix fails objstore.Unavailable,
+	// PutBase writes the base of cell's epoch.
+	PutBase(cell Cell, epoch int, writes []Write) fails objstore.Unavailable,
+	// PutSegment writes w as the segment seq of cell's epoch, when that
+	// slot is free; false when it is taken.
+	PutSegment(cell Cell, epoch int, seq int, w Write) bool fails objstore.Unavailable,
+	// Supersede deletes every object of cell's prefixes below epoch.
+	Supersede(cell Cell, epoch int) fails objstore.Unavailable,
+
+	// OneWriterPerEpoch: no two live nodes hold c at the same epoch.
+	law OneWriterPerEpoch(seed int) { try Explore(seed, oneWriterPerEpoch) == objstore.Held },
+
+	// AckedWriteSurvives: every acknowledged write is in the chain a
+	// restorer would read now.
+	law AckedWriteSurvives(seed int) { try Explore(seed, ackedWriteSurvives) == objstore.Held },
+
+	// StaleOwnerNeverAcks: no node acknowledges a write it put after its
+	// epoch was superseded.
+	law StaleOwnerNeverAcks(seed int) { try Explore(seed, staleOwnerNeverAcks) == objstore.Held },
+
+	// EpochOnlyRises: the record's epoch never falls.
+	law EpochOnlyRises(seed int) { try Explore(seed, epochOnlyRises) == objstore.Held },
+
+	// TakenOverWithin: when c is not served and its owner is not waiting
+	// out a live lease, a live node with a live lease serves c within
+	// its own read, claim and restore, checked at the schedule's step cut.
+	law TakenOverWithin(seed int, cut int) { try TakenOverWithinHolds(seed, cut) == objstore.Held },
+
+	// RenewalDeposes: after a renewal, the node holds no cell whose
+	// record is not its own (the model's Read while it holds).
+	law RenewalDeposes(seed int) { try Explore(seed, renewalDeposes) == objstore.Held },
+}

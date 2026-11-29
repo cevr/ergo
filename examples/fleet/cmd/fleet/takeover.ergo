@@ -1,0 +1,97 @@
+import exec
+import fs
+import github.com/cevr/ergo/modules/fleet/bucket
+import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/objstore/file
+import github.com/cevr/ergo/modules/objstore/objstore
+import io
+import os
+import strings
+
+// takeover is the case of two node processes on the file store in dir:
+//   - A serves c at epoch 1, acknowledges a1 and a2, and is killed with
+//     SIGKILL while it holds c. The signal goes to the group of the one
+//     process this started;
+//   - B waits out A's lease, takes c over at epoch 2 with a1 and a2 in its
+//     base, and acknowledges b1 and b2;
+//   - A restarts with its old session. Its write a3 lands in the epoch 1
+//     prefix, which B's base superseded, and is never acknowledged;
+//   - every acknowledged write reads back in the chain of the record's
+//     epoch.
+// It waits only on events: a line on a node's standard output, or its
+// exit.
+//
+// Why real processes and not tasks: the claim is that a node's death
+// loses nothing it acknowledged, and that a node's stale memory
+// acknowledges nothing. Only a process killed with SIGKILL loses its
+// memory and its lease renewals at a moment it does not choose. Only
+// another process sees the file store as a second node does: through the
+// kernel's lock and the files, not through a shared memory. The harness
+// runs the case under its memory limit, which the node processes inherit.
+func takeover(files fs.Host, dir string) fails os.Exit needs os.Ambient | io.Console {
+	let exe = os.NewHost().Executable() catch {
+	case os.NoDir:
+		return fail("cannot find its own executable")
+	}
+	let host = exec.NewHost()
+	let streams = exec.Streams{Stdout: exec.ToCaller, Stderr: exec.Discard}
+	let start = func(args []string) exec.Running fails os.Exit {
+		host.Start(exec.New(exe, args), streams) catch {
+		case exec.NotFound, exec.Denied, exec.Failed:
+			return fail("cannot start a node")
+		}
+	}
+
+	let a = try start([]string{"serve", dir, "a", "a.session", "hold", "a1", "a2"})
+	for l in a.Lines() {
+		io.Console.Println("a: " + l.Text)
+		if strings.HasPrefix(l.Text, "acked a2") {
+			break
+		}
+	}
+	let killed = a.Stop()
+	io.Console.Println("a: killed with SIGKILL (status \(killed))")
+
+	let b = try start([]string{"serve", dir, "b", "b.session", "exit", "b1", "b2"})
+	for l in b.Lines() {
+		io.Console.Println("b: " + l.Text)
+	}
+	io.Console.Println("b: exited \(b.Wait())")
+
+	let stale = try start([]string{"resume", dir, "a.session", "a3"})
+	for l in stale.Lines() {
+		io.Console.Println("a: " + l.Text)
+	}
+	io.Console.Println("a: exited \(stale.Wait())")
+
+	let store = file.New(files, dir, 10s)
+	let cell = try cellC()
+	with context { owner.Ownership: bucket.New(store) } {
+		let report = func() fails objstore.Unavailable needs owner.Ownership | io.Console {
+			let rec = try owner.Ownership.Record(cell)
+			let epoch = match rec {
+			case owner.Absent:
+				0
+			case owner.Present as p:
+				io.Console.Println("record: c is \(p.Record.Owner)'s at epoch \(p.Record.Epoch)")
+				p.Record.Epoch
+			}
+			let chain = try owner.Chain(cell, epoch)
+			io.Console.Println("chain of epoch \(epoch): \(ids(chain))")
+			io.Console.Println("superseded prefix e1 holds: \(ids((try owner.Ownership.Prefix(cell, 1)).Segs))")
+			let mut back = 0
+			for id in []string{"a1", "a2", "b1", "b2"} {
+				for w in chain {
+					if w.Id == id && w.Bytes == "bytes of "+id {
+						back = back + 1
+					}
+				}
+			}
+			io.Console.Println("acknowledged writes read back: \(back) of 4")
+		}
+		report() catch {
+		case objstore.Unavailable as u:
+			return unavailable(u)
+		}
+	}
+}

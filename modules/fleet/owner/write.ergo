@@ -1,0 +1,82 @@
+import github.com/cevr/ergo/modules/objstore/objstore
+import option
+
+// Outcome is how a write ended: acknowledged at the epoch it was put in,
+// or fenced, with the record the reread found.
+type Outcome = Acked{W Write, Epoch int} | Fenced{W Write, Record Stamped}
+
+func heldOf(h Holder, cell Cell) Held fails NotServing {
+	match h.Cells.Get(cell) {
+	case option.Some{x}:
+		x
+	case option.None:
+		NotServing{Cell: cell}
+	}
+}
+
+func withHeld(h Holder, cell Cell, x Held) Holder { Holder{..h, Cells: h.Cells.Put(cell, x)} }
+
+// Accept applies w to cell locally. It fails NotServing unless h holds
+// cell with its base restored and no write in flight.
+func Accept(h Holder, cell Cell, w Write) Holder fails NotServing {
+	let x = try heldOf(h, cell)
+	if !x.Restored || x.Phase != Idle {
+		return NotServing{Cell: cell}
+	}
+	withHeld(h, cell, Held{..x, Phase: Applied{W: w}, State: x.State.Append(w)})
+}
+
+// Put replicates the applied write into the next free segment slot of
+// h's epoch prefix. The bucket's answer is the durability proof.
+func Put(h Holder, cell Cell) Holder fails NotServing | objstore.Unavailable needs Ownership {
+	let x = try heldOf(h, cell)
+	match x.Phase {
+	case Applied as a:
+		let mut seq = x.Seq + 1
+		for !try Ownership.PutSegment(cell, x.Epoch, seq, a.W) {
+			seq = seq + 1
+		}
+		withHeld(h, cell, Held{..x, Seq: seq, Phase: Proved{W: a.W}})
+	case Idle, Proved, Confirmed:
+		NotServing{Cell: cell}
+	}
+}
+
+// Reread reads cell's record after the proof: still h's at its epoch,
+// and the write may be acknowledged; else h stops serving cell and the
+// write fails. It gives the record it read.
+func Reread(h Holder, cell Cell) (Holder, Stamped) fails NotServing | objstore.Unavailable needs Ownership {
+	let x = try heldOf(h, cell)
+	match x.Phase {
+	case Proved as p:
+		let s = try Ownership.Record(cell)
+		if mine(h, cell, s) {
+			return (withHeld(h, cell, Held{..x, Phase: Confirmed{W: p.W}}), s)
+		}
+		(Holder{..h, Cells: h.Cells.Delete(cell)}, s)
+	case Idle, Applied, Confirmed:
+		NotServing{Cell: cell}
+	}
+}
+
+// Ack acknowledges the write that the reread confirmed.
+func Ack(h Holder, cell Cell) (Holder, Outcome) fails NotServing {
+	let x = try heldOf(h, cell)
+	match x.Phase {
+	case Confirmed as c:
+		(withHeld(h, cell, Held{..x, Phase: Idle}), Acked{W: c.W, Epoch: x.Epoch})
+	case Idle, Applied, Proved:
+		NotServing{Cell: cell}
+	}
+}
+
+// Commit is a request's write on cell, in the protocol's order: apply,
+// put, reread, acknowledge. A reread that finds another owner fails the
+// request (Fenced), with nothing acknowledged.
+func Commit(h Holder, cell Cell, w Write) (Holder, Outcome) fails NotServing | objstore.Unavailable needs Ownership {
+	let (h2, s) = try Reread(try Put(try Accept(h, cell, w), cell), cell)
+	if !Holds(h2, cell) {
+		return (h2, Fenced{W: w, Record: s})
+	}
+	try Ack(h2, cell)
+}
