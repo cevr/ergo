@@ -1,0 +1,13 @@
+// objstore's laws on Bucket: over the fake of modules/aws/memory itself,
+// and over the generated Api in front of one (its REST answers in memory,
+// http.InMemory), so the conditions cross the wire as headers.
+
+import github.com/cevr/ergo/modules/aws/aws
+import github.com/cevr/ergo/modules/aws/memory
+import github.com/cevr/ergo/modules/aws/s3
+import github.com/cevr/ergo/modules/objstore/objstore
+import http
+
+let overFake = context { objstore.Objects: New(memory.NewMemory(), "bk") }
+
+let overApi = context { objstore.Objects: New(s3.New(http.InMemory(memory.Handler(memory.NewMemory())), aws.Unsigned), "bk") }

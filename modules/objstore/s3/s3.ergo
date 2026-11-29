@@ -1,0 +1,145 @@
+// Package s3 is objstore.Objects over any S3-compatible service (S3, R2,
+// MinIO), through the generated client of modules/aws/s3: CreateIfAbsent
+// is a PutObject with If-None-Match "*", PutIfMatch one with If-Match on
+// the ETag, and a refusal is the service's 412 PreconditionFailed (a 404
+// NoSuchKey for If-Match on no object). The tag is the ETag, which S3
+// computes from the bytes (objstore.Tag says what that means for a
+// protocol). A 409 ConditionalRequestConflict, S3's answer to two
+// conditional writes of one key at once, is Unavailable: the loser does
+// not know whether it lost, and rereads.
+//
+// It provides Objects, not Store: List needs ListObjectsV2, which the
+// generated client does not have until modules/clientgen reads XML bodies
+// (Pending names it). A service that ignores the conditions writes over
+// the object; package fault is one, and qualify names it.
+
+import github.com/cevr/ergo/modules/aws/aws
+import github.com/cevr/ergo/modules/aws/s3
+import github.com/cevr/ergo/modules/objstore/objstore
+import http
+import option
+import sync
+
+// Bucket is the bucket named bucket of the service client sends to.
+type Bucket { client s3.S3, bucket string } implements objstore.Objects
+
+// New is the bucket named bucket of client's service.
+func New(client s3.S3, bucket string) Bucket { Bucket{client: client, bucket: bucket} }
+
+// Pending is the law of objstore this provider does not run yet.
+let Pending = []objstore.Pending{objstore.Pending{Law: "Store.ListAfterWrite", WaitsOn: "CLIENTGEN-XML-LIST"}}
+
+func unavailable(b Bucket, reason string) objstore.Unavailable { objstore.Unavailable{Store: "s3:" + b.bucket, Reason: reason} }
+
+func failed(b Bucket, f aws.Failed) objstore.Unavailable { unavailable(b, "\(f.Status) \(f.Code): \(f.Message)") }
+
+func tagOf(b Bucket, etag option.Option[string]) objstore.Tag fails objstore.Unavailable {
+	match etag {
+	case option.Some{t}:
+		objstore.Tag(t)
+	case option.None:
+		unavailable(b, "the answer has no ETag")
+	}
+}
+
+func Get(b Bucket, key objstore.Key, r objstore.Range) objstore.Object fails objstore.NotFound | objstore.Unavailable {
+	if objstore.IsEmpty(r) {
+		return objstore.Object{Bytes: "", Tag: try head(b, key)}
+	}
+	let span = objstore.SpanHeader(r)
+	let req = s3.GetObjectRequest{..s3.NewGetObjectRequest(b.bucket, string(key)), Range: if span == "" { option.None } else { option.Some[string]{span} }}
+	let body = sync.NewRef[string]("")
+	let out = b.client.GetObject(req, func(part string) fails http.SinkFailed { body.Update(func(s string) string { s + part }) }) catch {
+	case s3.NoSuchKey:
+		return objstore.NotFound{Key: key}
+	case s3.InvalidObjectState as e:
+		return unavailable(b, "\(e.Status) InvalidObjectState: \(e.Message)")
+	case aws.Failed as f:
+		if f.Status == 416 {
+			// The span starts at or past the end: no byte, and the tag of
+			// the object the service holds.
+			return objstore.Object{Bytes: "", Tag: try head(b, key)}
+		}
+		return failed(b, f)
+	case aws.Malformed as m:
+		return unavailable(b, "an answer it cannot read: \(m.Reason)")
+	case http.RequestFailed:
+		return unavailable(b, "the request failed")
+	case http.SinkFailed:
+		return unavailable(b, "the body could not be kept")
+	}
+	objstore.Object{Bytes: body.Get(), Tag: try tagOf(b, out.ETag)}
+}
+
+// head is the ETag of the object at key.
+func head(b Bucket, key objstore.Key) objstore.Tag fails objstore.NotFound | objstore.Unavailable {
+	let out = b.client.HeadObject(s3.NewHeadObjectRequest(b.bucket, string(key))) catch {
+	case s3.NotFound:
+		return objstore.NotFound{Key: key}
+	case aws.Failed as f:
+		if f.Status == 404 {
+			return objstore.NotFound{Key: key}
+		}
+		return failed(b, f)
+	case aws.Malformed as m:
+		return unavailable(b, "an answer it cannot read: \(m.Reason)")
+	case http.RequestFailed:
+		return unavailable(b, "the request failed")
+	}
+	try tagOf(b, out.ETag)
+}
+
+// put is PutObject of bytes at key under the conditions, and its refusal
+// status (412, 404) as None.
+func put(b Bucket, key objstore.Key, bytes string, ifNoneMatch option.Option[string], ifMatch option.Option[string]) option.Option[objstore.Tag] fails objstore.Unavailable {
+	let req = s3.PutObjectRequest{..s3.NewPutObjectRequest(b.bucket, string(key)), Body: bytes, IfNoneMatch: ifNoneMatch, IfMatch: ifMatch}
+	let out = b.client.PutObject(req) catch {
+	case aws.Failed as f:
+		if f.Status == 412 || (f.Status == 404 && ifMatch != option.None) {
+			return option.None
+		}
+		return failed(b, f)
+	case s3.EncryptionTypeMismatch as e:
+		return unavailable(b, "\(e.Status) EncryptionTypeMismatch: \(e.Message)")
+	case s3.InvalidRequest as e:
+		return unavailable(b, "\(e.Status) InvalidRequest: \(e.Message)")
+	case s3.InvalidWriteOffset as e:
+		return unavailable(b, "\(e.Status) InvalidWriteOffset: \(e.Message)")
+	case s3.TooManyParts as e:
+		return unavailable(b, "\(e.Status) TooManyParts: \(e.Message)")
+	case aws.Malformed as m:
+		return unavailable(b, "an answer it cannot read: \(m.Reason)")
+	case http.RequestFailed:
+		return unavailable(b, "the request failed")
+	}
+	option.Some[objstore.Tag]{try tagOf(b, out.ETag)}
+}
+
+func CreateIfAbsent(b Bucket, key objstore.Key, bytes string) objstore.Tag fails objstore.Exists | objstore.Unavailable {
+	match try put(b, key, bytes, option.Some[string]{"*"}, option.None) {
+	case option.Some{t}:
+		t
+	case option.None:
+		objstore.Exists{Key: key}
+	}
+}
+
+func PutIfMatch(b Bucket, key objstore.Key, bytes string, tag objstore.Tag) objstore.Tag fails objstore.Stale | objstore.Unavailable {
+	match try put(b, key, bytes, option.None, option.Some[string]{string(tag)}) {
+	case option.Some{t}:
+		t
+	case option.None:
+		objstore.Stale{Key: key}
+	}
+}
+
+func Delete(b Bucket, key objstore.Key) fails objstore.Unavailable {
+	let _ = b.client.DeleteObject(s3.NewDeleteObjectRequest(b.bucket, string(key))) catch {
+	case aws.Failed as f:
+		return failed(b, f)
+	case aws.Malformed as m:
+		return unavailable(b, "an answer it cannot read: \(m.Reason)")
+	case http.RequestFailed:
+		return unavailable(b, "the request failed")
+	}
+}

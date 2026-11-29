@@ -1,9 +1,11 @@
 // Handler: S3's REST protocol in front of a Memory, as much of it as the
 // four operations use. It reads a request the way S3 does (the bucket and
 // key from the escaped path, a greedy key's "/" kept; x-amz-meta-*,
-// Content-Type and x-amz-storage-class from the headers) and writes the
-// answer S3 writes: the object's headers, a 204 for a delete, and an
-// <Error> body (none for a HEAD) for a failure.
+// Content-Type, x-amz-storage-class, If-None-Match, If-Match and Range
+// from the headers) and writes the answer S3 writes: the object's
+// headers, a 206 with Content-Range for a ranged read, a 204 for a
+// delete, and an <Error> body (none for a HEAD) for a failure, 412
+// PreconditionFailed for a condition that does not hold among them.
 
 import github.com/cevr/ergo/modules/aws/aws
 import github.com/cevr/ergo/modules/aws/s3
@@ -35,15 +37,19 @@ func answer(m Memory, r http.Request) http.Response {
 	}
 	if r.Method == "GET" {
 		let body = sync.NewRef[string]("")
-		let o = m.GetObject(s3.NewGetObjectRequest(bucket, key), func(part string) fails http.SinkFailed { body.Update(func(s string) string { s + part }) }) catch {
+		let req = s3.GetObjectRequest{..s3.NewGetObjectRequest(bucket, key), Range: http.Header(r.Header, "Range")}
+		let o = m.GetObject(req, func(part string) fails http.SinkFailed { body.Update(func(s string) string { s + part }) }) catch {
 		case s3.NoSuchKey as e:
 			return failure(r.Method, e.Status, "NoSuchKey", e.Message, "")
 		case s3.InvalidObjectState as e:
 			return failure(r.Method, e.Status, "InvalidObjectState", e.Message, "<StorageClass>GLACIER</StorageClass>")
-		case aws.Failed, aws.Malformed, http.RequestFailed, http.SinkFailed:
+		case aws.Failed as e:
+			return failure(r.Method, e.Status, e.Code, e.Message, "")
+		case aws.Malformed, http.RequestFailed, http.SinkFailed:
 			return failure(r.Method, 500, "InternalError", "", "")
 		}
-		return http.Response{Status: 200, Header: objectHeader(o.LastModified, o.ContentLength, o.ETag, o.ContentType, o.Metadata, o.StorageClass), Body: body.Get()}
+		let status = if o.ContentRange == option.None { 200 } else { 206 }
+		return http.Response{Status: status, Header: aws.PutText(objectHeader(o.LastModified, o.ContentLength, o.ETag, o.ContentType, o.Metadata, o.StorageClass), "Content-Range", o.ContentRange), Body: body.Get()}
 	}
 	if r.Method == "PUT" {
 		let text = match r.Body {
@@ -53,8 +59,10 @@ func answer(m Memory, r http.Request) http.Response {
 			return failure(r.Method, 400, "IncompleteBody", "", "")
 		}
 		let class = http.Header(r.Header, "x-amz-storage-class").Map(classOf)
-		let req = s3.PutObjectRequest{..s3.NewPutObjectRequest(bucket, key), Body: text, ContentType: http.Header(r.Header, "Content-Type"), Metadata: aws.Prefixed(r.Header, "x-amz-meta-"), StorageClass: class}
+		let req = s3.PutObjectRequest{..s3.NewPutObjectRequest(bucket, key), Body: text, ContentType: http.Header(r.Header, "Content-Type"), Metadata: aws.Prefixed(r.Header, "x-amz-meta-"), StorageClass: class, IfMatch: http.Header(r.Header, "If-Match"), IfNoneMatch: http.Header(r.Header, "If-None-Match")}
 		let o = m.PutObject(req) catch {
+		case aws.Failed as e:
+			return failure(r.Method, e.Status, e.Code, e.Message, "")
 		case _:
 			return failure(r.Method, 500, "InternalError", "", "")
 		}
