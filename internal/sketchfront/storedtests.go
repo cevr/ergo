@@ -80,7 +80,7 @@ func (v *testVerdicts) Cached(t *check.Test) (eval.Verdict, bool) {
 	default:
 		return eval.Verdict{}, false
 	}
-	return eval.Verdict{Evidence: parts[1], Cases: cases, TotalCases: total}, true
+	return eval.Verdict{Evidence: parts[1], Cases: cases, TotalCases: total, Here: v.store.RanHere(v.key(t))}, true
 }
 
 func (v *testVerdicts) Held(t *check.Test, held eval.Verdict) {

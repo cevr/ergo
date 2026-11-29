@@ -128,6 +128,9 @@ type Verdict struct {
 	Cases, TotalCases int
 	Reason            string
 	Machine           *MachineSearch
+	// Here marks a verdict this process computed (an earlier evaluation
+	// or test build of the same request), never one another run kept.
+	Here bool
 }
 
 // DefaultBudget is the editor budget the plan proposes (section 5): one
@@ -217,6 +220,9 @@ type Result struct {
 	// verdict, from an earlier evaluation or test build of the same
 	// inputs.
 	Cached bool
+	// Here marks a Cached verdict this process computed (Verdict.Here):
+	// the runner prints it evaluated, not cached.
+	Here bool
 	// Drawn is a refuted drawn case's arguments as drawn, when shrinking
 	// (shrink.go) found a smaller case that fails the same way: Arguments
 	// are then the smaller case's, as the native runner's FAIL line shows
@@ -389,7 +395,7 @@ func runOrdered(pkg *check.Package, b Budget, order mapOrder) (rep Report, range
 		}
 		if b.Tests != nil {
 			if v, ok := b.Tests.Cached(t); ok {
-				add(Result{Name: t.Name, Site: in.site(pkg, t.Decl, t.Decl.Pos()), Status: Passed, Evidence: v.Evidence, Seed: b.Seed, Cases: v.Cases, TotalCases: v.TotalCases, Cached: true, form: formOf(v.Evidence)})
+				add(Result{Name: t.Name, Site: in.site(pkg, t.Decl, t.Decl.Pos()), Status: Passed, Evidence: v.Evidence, Seed: b.Seed, Cases: v.Cases, TotalCases: v.TotalCases, Cached: true, Here: v.Here, form: formOf(v.Evidence)})
 				continue
 			}
 		}
@@ -420,7 +426,7 @@ func runOrdered(pkg *check.Package, b Budget, order mapOrder) (rep Report, range
 			keyed := b.Verdicts != nil && target.why == "" && (target.ctx == nil || target.ctx.Claim == nil)
 			if keyed {
 				if v, ok := b.Verdicts.Cached(run.Law, target.binding); ok {
-					res.Status, res.Evidence, res.Seed, res.Cached = Passed, v.Evidence, b.Seed, true
+					res.Status, res.Evidence, res.Seed, res.Cached, res.Here = Passed, v.Evidence, b.Seed, true, v.Here
 					res.Cases, res.TotalCases, res.Reason, res.Machine = v.Cases, v.TotalCases, v.Reason, v.Machine
 					if v.Machine == nil {
 						res.form = formOf(v.Evidence)

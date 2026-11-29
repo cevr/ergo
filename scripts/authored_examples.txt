@@ -17,3 +17,5 @@ models/supervise/supervise.ergo
 models/infra/infra.ergo
 examples/gent/cmd/gent/main.ergo
 examples/objstore/cmd/objstore/main.ergo
+models/fleet/fleet.ergo
+examples/fleet/cmd/fleet/main.ergo

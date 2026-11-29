@@ -324,6 +324,38 @@ The laws are as follows:
   must equal those of `--fresh` and of a run without the store, and so must
   `ergo fix --check`'s report.
 
+### Every store an answer can come from
+
+This table lists each store from which `ergo test`, `check`, `fmt`, `lint`
+or `fix` can print an answer it did not compute in this request. A `--fresh`
+request reads none of them. `TestAnswerStoresHaveARow` (internal/residue)
+fails when a Go file opens a store or reads a kept result and this table
+does not name that file.
+
+| store | where | key | under `--fresh` |
+|---|---|---|---|
+| law verdicts (lawcache, `law run`) | `internal/sketchfront/lawverdicts.go`, opened by `cmd/ergo/test.go` (`lawStoreOf`) | the run's label, its digest (`lower.RunTarget`), seed and states; a machine's runner; the toolchain for a test binary's verdict; under the compiler's identity | `Store.Fresh`: Get reads only what this process Put since the call |
+| test verdicts and route notes (lawcache, `test`, `route`) | `internal/sketchfront/storedtests.go` | the test's name, reach digest (`lower.TestDigest`) and seed | `Store.Fresh`, as above |
+| test and law proofs (`ProofKey`, test/law) | `cmd/ergo/affected.go` | `sketchfront.ProofKey` over `Analysis.ProofPlan` | every obligation runs (`opts.fresh`) |
+| check proofs (`ProofKey`, check) | `cmd/ergo/checkcut.go` | `sketchfront.CheckProof` and the check tree's entries | `checkTree.freshRun` reads none |
+| fmt proofs | `cmd/ergo/fmtproof.go` | `sketchfront.FormatProof` | `fmtProofs.fresh` reads none |
+| lint and fix proofs | `internal/sketch/lint/reach.go` | each rule's reach piece (`ProofKey`, lint) | `lint.Proofs.Fresh` reads none |
+| warm answers | `cmd/ergo/warm.go`, `internal/sketchfront/warm.go` | the request's warm key and the bytes it read | `startWarm` does no lookup; `ergo dev` serves no `--fresh` request |
+| test result cache | `cmd/ergo/test.go` (`req.Reuse`) | the test binary's result key | `req.Reuse` returns false |
+| mutant verdicts | `cmd/ergo/mutants.go`, `cmd/ergo/mutants_derived.go` | `mutantRowKey` | `!r.opts.fresh` |
+| task results (`ergo task`, `ergo gen`; not a test/check/fmt/lint/fix answer) | `cmd/ergo/task.go`, `internal/task/gen.go` | the task's key under `task.StoreIdentity` | `task.Mode.Fresh` |
+| derived facts, never an answer: the checked std snapshot, foreign keys, content-mapper outputs, `scripts/stdlaws` | `internal/sketchfront/stdcache.go`, `internal/sketchfront/assets.go`, `scripts/stdlaws/main.go` | the full inputs of the fact | read; each is a pure function of its key |
+
+**Cached and evaluated verdicts.** A verdict line that ends `(cached)` was
+kept by another run. A line that ends `(evaluated)` was computed by this
+request (`lawcache.Store.RanHere`). That covers the check-time evaluator's
+own runs, and also a law verdict that an earlier evaluation in the same
+process computed and that the test binary then reuses instead of running the
+law twice. `--fresh` therefore never prints `(cached)`.
+`TestDefaultRunIsFreshRun` holds this: each of its `--fresh` runs must run
+every law run of the package and print no `(cached)` line. Its mutant is
+fresh-reads-law-verdicts.
+
 ## Exit status
 
 | Status | Meaning |
