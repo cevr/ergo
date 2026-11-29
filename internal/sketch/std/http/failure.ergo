@@ -35,7 +35,7 @@ func Failure(table []FailureStatus, body string) Response fails Malformed {
 	case option.None:
 		return Malformed{Reason: "HTTP failure needs exactly one valid status: " + tag}
 	}
-	Response{Status: status, Header: []Field{Field{Name: "Content-Type", Value: "application/json"}}, Body: body}
+	JSON(status, body)
 }
 
 law FailureUsesTable(pick int, tag string) {

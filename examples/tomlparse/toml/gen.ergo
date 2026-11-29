@@ -5,6 +5,7 @@
 // Samples binds Random to rand.Seeded(seed), so a law that takes a seed
 // replays from it.
 
+import text
 import math
 import rand
 
@@ -114,7 +115,7 @@ law RedefinedKeysFail(seed int) {
 						return false
 					}
 					continue
-				case Malformed:
+				case text.Malformed:
 					return false
 				}
 				return false

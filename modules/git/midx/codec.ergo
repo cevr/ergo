@@ -1,8 +1,9 @@
+import bits
+import github.com/cevr/ergo/modules/git/oid
 import hex
 import option
 import slices
 import strings
-import github.com/cevr/ergo/modules/git/oid
 
 type chunkSpan {
 	id    string,
@@ -10,15 +11,8 @@ type chunkSpan {
 	end   int,
 }
 
-func readU32BE(b []byte, off int) uint32 {
-		(uint32(b[off]) << uint32(24)) |
-		(uint32(b[off+1]) << uint32(16)) |
-		(uint32(b[off+2]) << uint32(8)) |
-		uint32(b[off+3])
-}
-
 func readU64BE(b []byte, off int) uint64 {
-	(uint64(readU32BE(b, off)) << uint64(32)) | uint64(readU32BE(b, off+4))
+	(uint64(bits.Uint32BE(b, off)) << uint64(32)) | uint64(bits.Uint32BE(b, off+4))
 }
 
 func expectedHashVersion(format oid.Format) int {
@@ -106,15 +100,6 @@ func parseChunkTable(raw []byte, chunkCount int, bodyEnd int) []chunkSpan fails 
 	spans
 }
 
-func findChunk(spans []chunkSpan, id string) option.Option[chunkSpan] {
-	for s in spans {
-		if s.id == id {
-			return option.Some[chunkSpan]{Value: s}
-		}
-	}
-	option.None
-}
-
 func parsePNAM(data []byte, expectedCount int) []string fails CorruptPNAM {
 	let mut names = slices.WithCapacity[string](expectedCount)
 	let mut pos = 0
@@ -159,7 +144,7 @@ func parseOIDF(data []byte) []uint32 fails CorruptFanout {
 	let mut fanout = slices.WithCapacity[uint32](256)
 	let mut prev = uint32(0)
 	for i in 0..256 {
-		let cur = readU32BE(data, i*4)
+		let cur = bits.Uint32BE(data, i*4)
 		if i > 0 && cur < prev {
 			return CorruptFanout{Bucket: i, Prev: prev, Cur: cur}
 		}
@@ -215,31 +200,31 @@ func Parse(format oid.Format, raw []byte) MIDX fails Truncated | BadMagic | Unsu
 	}
 	let chunkCount = int(raw[6])
 	let baseCount = int(raw[7])
-	let numPacks = int(readU32BE(raw, 8))
+	let numPacks = int(bits.Uint32BE(raw, 8))
 
 	let checksum = try verifyChecksum(format, raw)
 	let bodyEnd = raw.Len() - hashLen
 	let spans = try parseChunkTable(raw, chunkCount, bodyEnd)
 
-	let pnamSpan = match findChunk(spans, "PNAM") {
+	let pnamSpan = match slices.Find(spans, func(c chunkSpan) bool { c.id == "PNAM" }) {
 	case option.None:
 		return MissingChunk{ChunkID: "PNAM"}
 	case option.Some[chunkSpan] as s:
 		s.Value
 	}
-	let oidfSpan = match findChunk(spans, "OIDF") {
+	let oidfSpan = match slices.Find(spans, func(c chunkSpan) bool { c.id == "OIDF" }) {
 	case option.None:
 		return MissingChunk{ChunkID: "OIDF"}
 	case option.Some[chunkSpan] as s:
 		s.Value
 	}
-	let oidlSpan = match findChunk(spans, "OIDL") {
+	let oidlSpan = match slices.Find(spans, func(c chunkSpan) bool { c.id == "OIDL" }) {
 	case option.None:
 		return MissingChunk{ChunkID: "OIDL"}
 	case option.Some[chunkSpan] as s:
 		s.Value
 	}
-	let ooffSpan = match findChunk(spans, "OOFF") {
+	let ooffSpan = match slices.Find(spans, func(c chunkSpan) bool { c.id == "OOFF" }) {
 	case option.None:
 		return MissingChunk{ChunkID: "OOFF"}
 	case option.Some[chunkSpan] as s:
@@ -261,7 +246,7 @@ func Parse(format oid.Format, raw []byte) MIDX fails Truncated | BadMagic | Unsu
 		return BadChunkTable{Reason: "OOFF chunk length does not match OIDF count"}
 	}
 
-	let loff = match findChunk(spans, "LOFF") {
+	let loff = match slices.Find(spans, func(c chunkSpan) bool { c.id == "LOFF" }) {
 	case option.None:
 		[]uint64{}
 	case option.Some[chunkSpan] as s:
@@ -285,8 +270,8 @@ func Parse(format oid.Format, raw []byte) MIDX fails Truncated | BadMagic | Unsu
 			return CorruptFanout{Bucket: b, Prev: uint32(bucketLo), Cur: uint32(bucketHi)}
 		}
 		let offPos = ooffSpan.start + i*8
-		let packID = readU32BE(raw, offPos)
-		let rawOff = readU32BE(raw, offPos+4)
+		let packID = bits.Uint32BE(raw, offPos)
+		let rawOff = bits.Uint32BE(raw, offPos+4)
 		let mut packName = ""
 		if baseCount == 0 {
 			if int(packID) >= packNames.Len() {

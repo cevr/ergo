@@ -2,12 +2,12 @@ import exec
 import filepath
 import fs
 import fstest
-import option
-import os
-import strings
 import github.com/cevr/ergo/modules/git/oid
 import github.com/cevr/ergo/modules/git/oracle
 import github.com/cevr/ergo/modules/git/root
+import option
+import os
+import strings
 
 let onOracle = context needs fstest.TestAmbient {
 	exec.Runner: exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
@@ -83,11 +83,6 @@ let onFilesSha1 = context needs fstest.TestAmbient {
 	RefReader: makeSeededFilesStore(filepath.Join([]string{fstest.TestFolder(), "law-files-sha1"}), fs.NewTestHost()),
 }
 
-func runGit(dir string, args []string, pathEnv Map[string, string]) (int, string) fails exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
-	let res = try exec.Runner.Run(oracle.GitCommand(dir, args, pathEnv, int64(1700000000)))
-	(res.Status, res.Stdout)
-}
-
 func runGitAt(dir string, args []string, pathEnv Map[string, string], epoch int64) (int, string) fails exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
 	let res = try exec.Runner.Run(oracle.GitCommand(dir, args, pathEnv, epoch))
 	(res.Status, res.Stdout)
@@ -111,7 +106,7 @@ func verifyForEachRef(repoDir string, store Store, prefix string, pathEnv Map[st
 	if prefix != "" {
 		args = args.Append(prefix)
 	}
-	let (st, raw) = try runGit(repoDir, args, pathEnv)
+	let (st, raw) = try oracle.RunGitStatus(repoDir, args, pathEnv)
 	if st != 0 {
 		return false
 	}
@@ -217,7 +212,7 @@ test RefsMatchGitPlumbing {
 			let layout = try root.Discover(repoDir, root.DiscoverOptions{CeilingDirs: []string{cwd}, Trust: root.ConfinedTrust(cwd)})
 			let store = FromLayout(layout)
 
-			let (sHeadSym, headSymOut) = try runGit(repoDir, []string{"symbolic-ref", "HEAD"}, pathEnv)
+			let (sHeadSym, headSymOut) = try oracle.RunGitStatus(repoDir, []string{"symbolic-ref", "HEAD"}, pathEnv)
 			assert sHeadSym == 0
 			let headRef = try store.ReadRef("HEAD")
 			match headRef.Target {
@@ -252,11 +247,11 @@ test RefsMatchGitPlumbing {
 		}
 
 		let wtDir = try oracle.InitRepo(filepath.Join([]string{base, "linked-wt"}), oracle.RepoSpec{Format: oracle.Sha1, Layout: oracle.LinkedWorktree, DefaultBranch: "main"}, pathEnv, int64(1700000020))
-		let (sWtRev, wtHeadHex) = try runGit(wtDir, []string{"rev-parse", "HEAD"}, pathEnv)
+		let (sWtRev, wtHeadHex) = try oracle.RunGitStatus(wtDir, []string{"rev-parse", "HEAD"}, pathEnv)
 		assert sWtRev == 0
-		let (sWtSym, wtHeadSym) = try runGit(wtDir, []string{"symbolic-ref", "HEAD"}, pathEnv)
+		let (sWtSym, wtHeadSym) = try oracle.RunGitStatus(wtDir, []string{"symbolic-ref", "HEAD"}, pathEnv)
 		assert sWtSym == 0
-		let (sWtPrivate, _) = try runGit(wtDir, []string{"update-ref", "refs/worktree/local-pin", strings.TrimSpace(wtHeadHex)}, pathEnv)
+		let (sWtPrivate, _) = try oracle.RunGitStatus(wtDir, []string{"update-ref", "refs/worktree/local-pin", strings.TrimSpace(wtHeadHex)}, pathEnv)
 		assert sWtPrivate == 0
 
 		let wtLayout = try root.Discover(wtDir, root.DiscoverOptions{CeilingDirs: []string{cwd}, Trust: root.ConfinedTrust(cwd)})
@@ -313,7 +308,7 @@ test ReflogMatchesGitReflog {
 			assert oid.Hex(entries[2].OldOID) == c2 && oid.Hex(entries[2].NewOID) == c3
 			assert oid.Hex(entries[3].OldOID) == c3 && oid.Hex(entries[3].NewOID) == c1
 
-			let (sLog, logOut) = try runGit(repoDir, []string{"reflog", "show", "--format=%H%x00%gn <%ge>%x00%gs", "HEAD"}, pathEnv)
+			let (sLog, logOut) = try oracle.RunGitStatus(repoDir, []string{"reflog", "show", "--format=%H%x00%gn <%ge>%x00%gs", "HEAD"}, pathEnv)
 			assert sLog == 0
 			let mut gitLines = []string{}
 			for line in strings.Split(logOut, "\n") {
@@ -449,7 +444,7 @@ test MemoryAndFilesParity {
 		for r in fAll {
 			let mr = try mem.ReadRef(r.Name)
 			assert mr.Name == r.Name
-			assert sameOptOID(mr.Peeled, r.Peeled)
+			assert oid.EqualOptional(mr.Peeled, r.Peeled)
 		}
 	}
 }

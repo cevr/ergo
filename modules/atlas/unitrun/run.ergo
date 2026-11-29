@@ -1,13 +1,17 @@
+import config
 import exec
 import fs
 import fstest
+import http
 import github.com/cevr/ergo/modules/atlas/adapter
 import github.com/cevr/ergo/modules/atlas/direct
 import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/hold
 import github.com/cevr/ergo/modules/atlas/kernel
 import github.com/cevr/ergo/modules/atlas/memory
+import providers github.com/cevr/ergo/modules/atlas/providers/direct
 import github.com/cevr/ergo/modules/atlas/queue
+import github.com/cevr/ergo/modules/atlas/session
 import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/atlas/tools
 import json
@@ -23,15 +27,26 @@ type UnitFailed { Reason string }
 // RunState is where a drive left a run: handed back with its outcome, held down by the owner before its next step, or still running when the drive's step budget ran out (as a process stopped between steps leaves it).
 type RunState = RunEnded{Run string, Outcome memory.UnitOutcome} | RunHeld{Run string, Hold memory.OwnerHold, Next string} | RunStopped{Run string, Next string}
 
-// TurnAsk is one thread turn a run asks for: its role, driver and script, its round, its prompt, and the workspace it works in.
+// TurnAsk is one thread turn a run asks for: its role, family, model and script, its round, its prompt, the workspace it works in, its session (one per thread, the same each turn) and what is left of the run's spend bound.
 type TurnAsk {
 	Role      string,
 	Unit      string,
-	Driver    string,
+	Family    string,
+	Model     string,
 	Script    string,
 	Round     int,
 	Prompt    string,
 	Workspace string,
+	Session   string,
+	Left      SpendBound,
+}
+
+// TurnDone is a thread turn's end: its final text, the input and output tokens its provider reported, and whether it stopped at the spend bound (its text then is whatever it had).
+type TurnDone {
+	Text    string,
+	Input   int,
+	Output  int,
+	Bounded bool,
 }
 
 // CheckExit is a check's exit status and its output.
@@ -42,7 +57,7 @@ type CheckExit {
 
 // Hands are how a run does its thread turns and its checks: a law counts them, a process runs scripted providers and execs the checks.
 type Hands {
-	Turn  func(TurnAsk) string fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort,
+	Turn  func(TurnAsk) TurnDone fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort,
 	Check func(CheckBrief, string) CheckExit needs exec.Runner,
 }
 
@@ -87,23 +102,100 @@ func stepsOf(replies []ScriptReply) []scripted.ScriptStep {
 	out
 }
 
-// ScriptedTurn runs one thread turn on a scripted provider: the round's replies of its script, through the direct loop with its tools in the workspace. It never calls a live provider.
-func ScriptedTurn(ask TurnAsk) string fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+// ScriptedTurn runs one thread turn on a scripted provider: the round's replies of its script, through the direct loop with its tools in the workspace, each reply spending 10 input and 5 output tokens. It never calls a live provider.
+func ScriptedTurn(ask TurnAsk) TurnDone fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
 	let script = try readScript(ask.Script)
 	if ask.Round < 1 || ask.Round > script.Rounds.Len() {
 		return UnitFailed{Reason: "the script \(ask.Script) has no round \(ask.Round)"}
 	}
-	let (driver, _) = DriverOf(ask.Driver)
+	let (driver, _) = DriverOf(ask.Family)
 	let cfg = direct.DefaultDirectConfig(ask.Workspace, driver, false, adapter.ModeAutoEdit)
 	let id = handle.ThreadID("\(ask.Unit)-\(ask.Role)")
-	let model = scripted.NewScriptedModel(stepsOf(script.Rounds[ask.Round-1]))
+	let replies = script.Rounds[ask.Round-1]
+	let model = scripted.NewScriptedModel(stepsOf(replies))
 	let res = with context { llm.Model: model } {
 		direct.RunDirectLoop(cfg, ask.Prompt, tools.NewToolState(id, subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, 0), queue.NewQueue(id)) catch {
 		case direct.DirectError:
 			return UnitFailed{Reason: "the \(ask.Role)'s round \(ask.Round) failed in the direct loop"}
 		}
 	}
-	res.FinalText
+	TurnDone{Text: res.FinalText, Input: 10 * replies.Len(), Output: 5 * replies.Len(), Bounded: false}
+}
+
+// LiveNet is one family's live gateway: a Net that already holds the family's key (made where the process may dial, from atlas's credential store) and the key's redacted form the client validates; a turn never reads the key.
+type LiveNet {
+	Net  http.Net,
+	Auth providers.ProviderAuth,
+}
+
+// LiveNets are the live gateways of a process, by family; none when it has no login.
+type LiveNets { Nets Map[string, LiveNet] }
+
+// NoLiveNets is a process with no live gateway: every live thread is refused.
+func NoLiveNets() LiveNets { LiveNets{Nets: Map[string, LiveNet]{}} }
+
+func liveFailure(c providers.DirectClient) string {
+	match providers.LastFailure(c) {
+	case option.Some[llm.Failure] as f:
+		match f.Value {
+		case llm.Refused as r:
+			r.Reason
+		case llm.Unauthorized:
+			"the key was refused (unauthorized); log in again"
+		case llm.RateLimited, llm.Overloaded, llm.Truncated, llm.Transport, llm.InvalidRequest, llm.InvalidResponse, llm.UnsupportedSchema:
+			"the provider failed"
+		}
+	case option.None:
+		"the direct loop failed"
+	}
+}
+
+// LiveTurn runs one thread turn on its family's live gateway in nets: a direct client of the ask's model over the gateway's Net, its turns on the thread's session, bounded by what is left of the run's spend bound, through the direct loop with its tools in the workspace. A turn stopped by the bound ends with what it had; a family with no gateway is refused.
+func LiveTurn(nets LiveNets, ask TurnAsk) TurnDone fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+	let live = match nets.Nets.Get(ask.Family) {
+	case option.Some[LiveNet] as n:
+		n.Value
+	case option.None:
+		return UnitFailed{Reason: "no login for \(ask.Family): run `atlas login \(ask.Family)` and start the daemon again"}
+	}
+	let (driver, _) = DriverOf(ask.Family)
+	let spec = providers.DirectClientSpec{
+		Driver:           driver,
+		Model:            adapter.ModelID(ask.Model),
+		AccountID:        session.AccountID(ask.Family),
+		Auth:             live.Auth,
+		Gate:             providers.DefaultOfficialSupportGate(),
+		OriginOverride:   option.None,
+		PathOverride:     option.None,
+		ExtraHeaders:     providers.SessionHeaders(ask.Session),
+		EnvVars:          []providers.EnvEntry{},
+		ChatGPTAccountID: option.None,
+		NowMs:            int64(0),
+	}
+	let made = providers.NewDirectClientWithNet(spec, live.Net) catch {
+	case providers.DirectProviderError:
+		return UnitFailed{Reason: "the \(ask.Family) client for \(ask.Model) is refused"}
+	}
+	let client = providers.WithSpendBound(made, providers.Spend{Input: if ask.Left.Input > 0 { ask.Left.Input } else { 0 }, Output: if ask.Left.Output > 0 { ask.Left.Output } else { 0 }})
+	let cfg = direct.DirectConfig{..direct.DefaultDirectConfig(ask.Workspace, driver, false, adapter.ModeAutoEdit), ModelID: adapter.ModelID(ask.Model)}
+	let id = handle.ThreadID("\(ask.Unit)-\(ask.Role)")
+	let res = with context { llm.Model: client } {
+		direct.RunDirectLoop(cfg, ask.Prompt, tools.NewToolState(id, subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, 0), queue.NewQueue(id)) catch {
+		case direct.DirectError:
+			let spent = providers.Spent(client)
+			if providers.BoundReached(client) {
+				return TurnDone{Text: "", Input: spent.Input, Output: spent.Output, Bounded: true}
+			}
+			return UnitFailed{Reason: "the \(ask.Role)'s round \(ask.Round) on \(ask.Model) failed: \(liveFailure(client))"}
+		}
+	}
+	let spent = providers.Spent(client)
+	TurnDone{Text: res.FinalText, Input: spent.Input, Output: spent.Output, Bounded: false}
+}
+
+// TurnOn is the turn of ask on its scripted provider when it names a script, else on its family's live gateway in nets.
+func TurnOn(nets LiveNets, ask TurnAsk) TurnDone fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+	if ask.Script != "" { try ScriptedTurn(ask) } else { try LiveTurn(nets, ask) }
 }
 
 // ExecCheck runs a check's program in the workspace and gives its exit status and output; a program that cannot start exits 127.
@@ -123,8 +215,10 @@ func ExecCheck(c CheckBrief, dir string) CheckExit needs exec.Runner {
 	CheckExit{Exit: r.Status, Output: r.Stdout + r.Stderr}
 }
 
-// ProcessHands are a process's hands: scripted providers and exec'd checks.
-func ProcessHands() Hands { Hands{Turn: ScriptedTurn, Check: ExecCheck} }
+// ProcessHands are a process's hands: scripted providers, the live gateways of nets, and exec'd checks.
+func ProcessHands(nets LiveNets) Hands {
+	Hands{Turn: func(ask TurnAsk) TurnDone fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort { try TurnOn(nets, ask) }, Check: ExecCheck}
+}
 
 // CheckSpillPath is where a failed check's output is kept in the workspace.
 func CheckSpillPath(ws string, unit string, name string, round int) string {
@@ -177,13 +271,13 @@ func perform(b Brief, briefPath string, ws Workspace, hands Hands, steps []memor
 		memory.UnitWorkspaceMade{Path: path, Head: head}
 	case DoTurn as t:
 		let dir = workspaceOf(steps)
-		let text = try hands.Turn(TurnAsk{Role: t.Role, Unit: b.Unit, Driver: t.Driver, Script: Beside(briefPath, t.Script), Round: t.Round, Prompt: t.Prompt, Workspace: dir})
+		let script = if t.Script == "" { "" } else { Beside(briefPath, t.Script) }
+		let done = try hands.Turn(TurnAsk{Role: t.Role, Unit: b.Unit, Family: t.Family, Model: t.Model, Script: script, Round: t.Round, Prompt: t.Prompt, Workspace: dir, Session: "\(RunOf(b))-\(t.Role)", Left: t.Left})
 		let head = ws.Head(dir) catch {
 		case WorkspaceFailed as f:
 			return UnitFailed{Reason: f.Reason}
 		}
-		let (_, family) = DriverOf(t.Driver)
-		memory.UnitTurnDone{Role: t.Role, Family: family, Round: t.Round, Head: head, Text: text}
+		memory.UnitTurnDone{Role: t.Role, Family: t.Family, Model: t.Model, Round: t.Round, Head: head, Text: done.Text, Input: done.Input, Output: done.Output, Bounded: done.Bounded}
 	case DoCheck as c:
 		let dir = workspaceOf(steps)
 		let check = b.Checks[c.Index]
@@ -261,7 +355,9 @@ func StepLine(s memory.UnitStep) string {
 	case memory.UnitWorkspaceMade:
 		"workspace made at its origin's head"
 	case memory.UnitTurnDone as t:
-		"\(t.Role) round \(t.Round) on \(t.Family): \(t.Text)"
+		let on = if t.Model == "" { t.Family } else { "\(t.Family) \(t.Model)" }
+		let stop = if t.Bounded { ", stopped at the spend bound" } else { "" }
+		"\(t.Role) round \(t.Round) on \(on) (\(t.Input) in, \(t.Output) out\(stop)): \(t.Text)"
 	case memory.UnitCheckExited as c:
 		if c.Exit == 0 { "check \(c.Name) round \(c.Round): exit 0" } else { "check \(c.Name) round \(c.Round): exit \(c.Exit), output kept" }
 	case memory.UnitHandedBack as h:
@@ -278,10 +374,12 @@ func OutcomeLine(o memory.UnitOutcome) string {
 		"blocked: \(b.Refusal)"
 	case memory.UnitCheckFailed as c:
 		"check \(c.Name) failed with exit \(c.Exit)"
+	case memory.SpendBoundReached as s:
+		"spend bound reached at \(s.Input) input and \(s.Output) output tokens"
 	}
 }
 
-func lawRepo(mem fstest.Memory, fixRound int, verdict int, rounds int) fails fs.NotFound | fs.Denied | fs.Failed {
+func lawRepo(mem fstest.Memory, fixRound int, verdict int, rounds int, bound int) fails fs.NotFound | fs.Denied | fs.Failed {
 	with context { fs.Files: mem, fs.Writes: mem } {
 		try fs.Writes.MkdirAll("/repo/src")
 		try fs.Writes.MkdirAll("/briefs")
@@ -297,8 +395,9 @@ func lawRepo(mem fstest.Memory, fixRound int, verdict int, rounds int) fails fs.
 		try fs.Writes.WriteFile("/briefs/impl.json", "{\"rounds\":[\(strings.Join(impl, ","))]}")
 		let say = if verdict == 1 { "ready" } else { "blocked: the greeting is wrong" }
 		try fs.Writes.WriteFile("/briefs/verify.json", "{\"rounds\":[[{\"text\":\"\(say)\",\"calls\":[]}]]}")
-		let verifier = if verdict == 0 { "[]" } else { "[{\"driver\":\"codex\",\"script\":\"verify.json\"}]" }
-		try fs.Writes.WriteFile("/briefs/b.json", "{\"unit\":\"greet\",\"repo\":\"/repo\",\"workspace\":\"temp\",\"base\":\"\",\"prompt\":\"make the greeting say hello, world\",\"implementor\":{\"driver\":\"anthropic\",\"script\":\"impl.json\"},\"checks\":[{\"name\":\"greeting\",\"argv\":[\"grep\",\"-q\",\"hello, world\",\"src/greet.txt\"]},{\"name\":\"readme\",\"argv\":[\"true\"]}],\"verifier\":\(verifier),\"maxRounds\":\(rounds)}")
+		let verifier = if verdict == 0 { "[]" } else { "[{\"family\":\"codex\",\"model\":\"\",\"script\":\"verify.json\"}]" }
+		let implementor = if bound > 0 { "{\"family\":\"opencode-go\",\"model\":\"kimi-k3.1-pro\",\"script\":\"\"}" } else { "{\"family\":\"anthropic\",\"model\":\"\",\"script\":\"impl.json\"}" }
+		try fs.Writes.WriteFile("/briefs/b.json", "{\"unit\":\"greet\",\"repo\":\"/repo\",\"workspace\":\"temp\",\"base\":\"\",\"prompt\":\"make the greeting say hello, world\",\"implementor\":\(implementor),\"checks\":[{\"name\":\"greeting\",\"argv\":[\"grep\",\"-q\",\"hello, world\",\"src/greet.txt\"]},{\"name\":\"readme\",\"argv\":[\"true\"]}],\"verifier\":\(verifier),\"maxRounds\":\(rounds),\"spend\":{\"input\":\(bound),\"output\":\(if bound > 0 { 1000000 } else { 0 })}}")
 	}
 }
 
@@ -310,11 +409,11 @@ type lawRun {
 	checks int,
 }
 
-func countedHands(mem fstest.Memory, turns sync.Ref[int], checks sync.Ref[int]) Hands {
+func countedHands(mem fstest.Memory, turns sync.Ref[int], checks sync.Ref[int], nets LiveNets) Hands {
 	Hands{
-		Turn: func(a TurnAsk) string fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+		Turn: func(a TurnAsk) TurnDone fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
 			turns.Update(func(n int) int { n + 1 })
-			try ScriptedTurn(a)
+			try TurnOn(nets, a)
 		},
 		Check: func(c CheckBrief, dir string) CheckExit needs exec.Runner {
 			checks.Update(func(n int) int { n + 1 })
@@ -333,9 +432,9 @@ func countedHands(mem fstest.Memory, turns sync.Ref[int], checks sync.Ref[int]) 
 }
 
 // lawDrive runs the law's unit on a fresh store and file system, stopping after each of stops steps in turn (a process stopped and resumed by the next), with the owner's hold set and released around the second resumption when holdAt says so.
-func lawDrive(fixRound int, verdict int, rounds int, stops []int, holdAt bool) lawRun fails UnitFailed {
+func lawDrive(fixRound int, verdict int, rounds int, stops []int, holdAt bool, bound int) lawRun fails UnitFailed {
 	let mem = fstest.NewMemory()
-	lawRepo(mem, fixRound, verdict, rounds) catch {
+	lawRepo(mem, fixRound, verdict, rounds, bound) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return UnitFailed{Reason: "the law's repository"}
 	}
@@ -343,7 +442,7 @@ func lawDrive(fixRound int, verdict int, rounds int, stops []int, holdAt bool) l
 	let ws = MemoryWorkspacesOn(mem, "/repo", "/work")
 	let turns = sync.NewRef(0)
 	let checks = sync.NewRef(0)
-	let hands = countedHands(mem, turns, checks)
+	let hands = countedHands(mem, turns, checks, try goLawNets())
 	let mut state RunState = RunStopped{Run: "", Next: ""}
 	with context {
 		fs.Files:         mem,
@@ -403,13 +502,13 @@ law AResumedRunIsTheUninterruptedOne(seed int) {
 	let fixRound = 1 + x%4
 	let verdict = (x / 4) % 3
 	let rounds = 3
-	let whole = lawDrive(fixRound, verdict, rounds, []int{1000}, false) catch {
+	let whole = lawDrive(fixRound, verdict, rounds, []int{1000}, false, 0) catch {
 	case UnitFailed:
 		return false
 	}
 	let first = (x / 12) % 12
 	let second = (x / 144) % 6
-	let resumed = lawDrive(fixRound, verdict, rounds, []int{first, second, 1000}, x%2 == 0) catch {
+	let resumed = lawDrive(fixRound, verdict, rounds, []int{first, second, 1000}, x%2 == 0, 0) catch {
 	case UnitFailed:
 		return false
 	}
@@ -420,4 +519,81 @@ law AResumedRunIsTheUninterruptedOne(seed int) {
 		false
 	}
 	ended && resumed.state == whole.state && resumed.steps == whole.steps && resumed.copies == 1 && whole.copies == 1 && resumed.turns == whole.turns && resumed.checks == whole.checks
+}
+
+// goLawNets is a live gateway that is the scripted OpenCode Go fake: each turn reads the greeting (a tool call), then answers; each answer spends 100 input and 10 output tokens.
+func goLawNets() LiveNets fails UnitFailed {
+	let read = providers.GoReply{Text: "", Calls: []llm.Call{llm.Call{Id: "r1", Name: "read", Arguments: "{\"path\":\"src/greet.txt\"}"}}, Input: 100, Output: 10, CacheRead: 0}
+	let answer = providers.GoReply{Text: "read it", Calls: []llm.Call{}, Input: 100, Output: 10, CacheRead: 0}
+	let pol = providers.ValidateEndpointPolicy(providers.EndpointSpec{Driver: adapter.OpenCodeGoDirect, OriginOverride: option.None, PathOverride: option.None, ExtraHeaders: []http.Field{}, EnvVars: []providers.EnvEntry{}, ChatGPTAccountID: option.None, Gate: providers.DefaultOfficialSupportGate()}) catch {
+	case providers.DirectProviderError:
+		return UnitFailed{Reason: "the fake's policy"}
+	}
+	let auth = providers.BearerAuth{Token: config.NewRedacted("sk-law")}
+	let net = providers.NewInMemoryProviderNet(pol, session.AccountID("opencode-go"), auth, func(req http.Request) http.Response needs http.Streaming {
+		let body = match req.Body {
+		case http.Buffered as b:
+			b.Text
+		case http.BodyTooLarge, http.BodyReadFailed:
+			""
+		}
+		providers.GoResponse(req, if strings.Contains(body, "\"role\":\"tool\"") { answer } else { read })
+	}) catch {
+	case providers.DirectProviderError, http.InvalidClient:
+		return UnitFailed{Reason: "the fake's net"}
+	}
+	LiveNets{Nets: Map[string, LiveNet]{"opencode-go": LiveNet{Net: net, Auth: auth}}}
+}
+
+// spendModel is the reference of a bounded run on goLawNets: each round's turn makes its two calls while what the turn spent is under what the bound left it, and the run stops once the recorded turns spent the bound (or a turn stopped at it); else the rounds run out on the failing check. It gives the input tokens spent and whether the bound stopped the run.
+func spendModel(bound int, rounds int) (int, bool) {
+	let mut total = 0
+	for r in 0..rounds {
+		let _ = r
+		if total >= bound {
+			return (total, true)
+		}
+		let left = bound - total
+		let mut turn = 0
+		for c in 0..2 {
+			let _ = c
+			if turn >= left {
+				return (total + turn, true)
+			}
+			turn = turn + 100
+		}
+		total = total + turn
+	}
+	(total, total >= bound)
+}
+
+// ASpendBoundHoldsAcrossRestarts: a live unit run on the scripted OpenCode Go gateway, stopped after any seeded steps and resumed by fresh drives (a restart, a cutover), spends exactly what the reference spends under its bound: a turn stops at the bound mid-way and hands back SpendBoundReached with what it has, and a resumed run counts on from the recorded total, never from zero; it ends as the uninterrupted run does, step for step.
+law ASpendBoundHoldsAcrossRestarts(seed int) {
+	let x = ((seed % 100000) + 100000) % 100000
+	let bound = 100 + (x%9)*75
+	let whole = lawDrive(9, 0, 3, []int{1000}, false, bound) catch {
+	case UnitFailed:
+		return false
+	}
+	let first = (x / 9) % 9
+	let second = (x / 81) % 5
+	let resumed = lawDrive(9, 0, 3, []int{first, second, 1000}, x%2 == 0, bound) catch {
+	case UnitFailed:
+		return false
+	}
+	let (input, stopped) = spendModel(bound, 3)
+	let outcomeOk = match whole.state {
+	case RunEnded as e:
+		match e.Outcome {
+		case memory.SpendBoundReached as s:
+			stopped && s.Input == input && s.Output == input/10
+		case memory.UnitCheckFailed:
+			!stopped && SpentOf(whole.steps).Input == input
+		case memory.UnitReady, memory.UnitBlocked:
+			false
+		}
+	case RunHeld, RunStopped:
+		false
+	}
+	outcomeOk && resumed.state == whole.state && resumed.steps == whole.steps && resumed.turns == whole.turns
 }

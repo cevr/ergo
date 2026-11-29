@@ -6,7 +6,7 @@
       "origin": "nativelower",
       "file": "compiler/nativelower/lower.ergo",
       "decl": "normalize",
-      "from": "\tshiftImm(a, if IntSigned(k) { uint32(7) } else { uint32(5) }, r, n)\n",
+      "from": "\tshiftImm(a, if nativeplan.IntSigned(k) { uint32(7) } else { uint32(5) }, r, n)\n",
       "to": "\tshiftImm(a, uint32(5), r, n)\n",
       "rule": "A narrow signed result is sign-extended (SAR), an unsigned one zero-extended (SHR).",
       "killers": ["compiler/nativelower:NativeArithAgreesWithEval"]
@@ -34,9 +34,9 @@
     {
       "name": "nativelower-record-field-order",
       "origin": "nativelower",
-      "file": "compiler/nativelower/lower.ergo",
+      "file": "compiler/nativeplan/plan.ergo",
       "decl": "fieldWord",
-      "from": "\t\tn = n + try slotWords(p, p.Types[t].Fields[i].Type)\n",
+      "from": "\t\tn = n + try SlotWords(p, p.Types[t].Fields[i].Type)\n",
       "to": "\t\tn = n + 0\n",
       "rule": "A field's word is the words of the fields before it.",
       "killers": ["compiler/nativelower:NativeRecordsAgreeWithEval"]
@@ -84,7 +84,7 @@
     {
       "name": "nativelower-union-words-not-max",
       "origin": "nativelower r2",
-      "file": "compiler/nativelower/lower.ergo",
+      "file": "compiler/nativeplan/plan.ergo",
       "decl": "slotWords",
       "from": "\t\treturn 1 + most\n",
       "to": "\t\treturn 2\n",
@@ -96,8 +96,8 @@
       "origin": "nativelower r2",
       "file": "compiler/nativelower/lower.ergo",
       "decl": "inMemory",
-      "from": "\t(k == nativeobj.KStruct || k == nativeobj.KUnion) && try slotWords(p, t) > 2\n",
-      "to": "\t(k == nativeobj.KStruct || k == nativeobj.KUnion) && try slotWords(p, t) > 3\n",
+      "from": "\t(k == nativeobj.KStruct || k == nativeobj.KUnion || k == nativeobj.KSlice) && try nativeplan.SlotWords(p, t) > 2\n",
+      "to": "\t(k == nativeobj.KStruct || k == nativeobj.KUnion || k == nativeobj.KSlice) && try nativeplan.SlotWords(p, t) > 3\n",
       "rule": "An aggregate over 16 bytes is in the SysV memory class: it passes on the stack and returns through the hidden pointer.",
       "killers": ["compiler/nativelower:NativeWideRecordsAgreeWithEval", "compiler/nativelower:NativeUnionsAgreeWithEval"]
     },
@@ -260,6 +260,90 @@
       "to": "\t\treturn false\n",
       "rule": "The task's poll, an empty function, lowers to no call. Written unjudged in the backend crunch (2026-11-29).",
       "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "nativelower-extern-absent-linked",
+      "origin": "nativelower extern",
+      "file": "compiler/nativelower/extern.ergo",
+      "decl": "externsUsed",
+      "from": "\t\t\t\treturn nativeplan.Refuse(\"extern\", path+\".\"+name, \"\\(file.Strs[int(f.Name)]) calls it, and compiler/nativert's extern table has no runtime symbol for it\")\n",
+      "to": "\t\t\t\tcontinue\n",
+      "rule": "An extern compiler/nativert's table does not hold is refused by its name before any link (extern-absent-refused). Written unjudged in the backend crunch (2026-11-29).",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativelower-exit-cause-ignored",
+      "origin": "nativelower entry",
+      "file": "compiler/nativelower/entry.ergo",
+      "decl": "emitFailEntry",
+      "from": "\tif exit.Type >= 0 {\n",
+      "to": "\tif false {\n",
+      "rule": "A failure of main's exit cause (the IR head's entry exit) ends the program with its Code as the status, after its Message (exit kind). Written unjudged in the backend crunch (2026-11-29).",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativelower-text-label-go-name",
+      "origin": "nativelower entry",
+      "file": "compiler/nativelower/irfront.ergo",
+      "decl": "textsOf",
+      "from": "\t\t\t\tfields = fields.Append(TextField{Label: x.Label, Field: at})\n",
+      "to": "\t\t\t\tfields = fields.Append(TextField{Label: x.Field, Field: at})\n",
+      "rule": "A failure's text prints each field by its Ergo name, in declaration order, as the Go route's error: Name{...} does (exit kind, a lowercase field). Written unjudged in the backend crunch (2026-11-29).",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativelower-stdout-unflushed",
+      "origin": "nativelower entry",
+      "file": "compiler/nativelower/entry.ergo",
+      "decl": "ExecutableWith",
+      "from": "\tobjfmt.CallSym(&m, objfmt.EnsureUndefSym(&o, FlushSym))\n",
+      "to": "",
+      "rule": "Main writes what standard output holds before it returns its status (extern kind, native-hello). Written unjudged in the backend crunch (2026-11-29).",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativert-stdout-unbuffered",
+      "origin": "nativert io",
+      "file": "compiler/nativert/ergo_io.c",
+      "decl": "ergo_io_print",
+      "from": "    if (out.direct) {\n",
+      "to": "    if (true) {\n",
+      "rule": "Standard output not on a terminal reaches the host in no more writes than runtime/v1's 4096-byte buffer makes: the leak check's executable exits 4 (WriteStatus). Killed by hand on extern0 (status 4). Written unjudged in the backend crunch (2026-11-29).",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativelower-extern-rows-ignored",
+      "origin": "nativelower extern",
+      "file": "compiler/nativelower/extern.ergo",
+      "decl": "externsUsed",
+      "from": "\t\ttable = table.Append(r.Extern)\n",
+      "to": "",
+      "rule": "A c row of a build's native.externs adds its extern to the one table (extern-row: IOIsTerminal lowers and agrees). Written unjudged in the backend crunch (2026-11-29).",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativelower-extern-ergo-row-linked",
+      "origin": "nativelower extern",
+      "file": "compiler/nativelower/extern.ergo",
+      "decl": "externsUsed",
+      "from": "\t\tif r.Function != \"\" {\n",
+      "to": "\t\tif false {\n",
+      "rule": "An extern a row implements by an Ergo function is refused by name, never linked as a symbol (extern-row). Written unjudged in the backend crunch (2026-11-29).",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
     },
     {
       "name": "nativelower-tables-name-no-symbol",

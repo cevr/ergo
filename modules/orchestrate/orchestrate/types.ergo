@@ -228,6 +228,7 @@ type QuestionWithdrawn {}
 type QuestionStatus = QuestionOpen | QuestionAnswered | QuestionWithdrawn
 
 // QuestionStatusName is the canonical external name of a QuestionStatus.
+// ergo-lint-disable-next-line duplicate-func -- atlas's ask_user_async question and orchestrate's unit question are separate domains in separate modules, each with its own QuestionStatus
 func QuestionStatusName(s QuestionStatus) string {
 	match s {
 	case QuestionOpen:
@@ -240,6 +241,7 @@ func QuestionStatusName(s QuestionStatus) string {
 }
 
 // ParseQuestionStatus parses a canonical external question status name.
+// ergo-lint-disable-next-line duplicate-func -- atlas's ask_user_async question and orchestrate's unit question are separate domains in separate modules, each with its own QuestionStatus
 func ParseQuestionStatus(text string) option.Option[QuestionStatus] {
 	match text {
 	case "open":

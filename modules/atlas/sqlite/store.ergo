@@ -95,12 +95,6 @@ func openDB(opt option.Option[sqlite.DB], err string) sqlite.DB fails memory.Sto
 	}
 }
 
-func closeIgnoring(db sqlite.DB) needs go.Foreign {
-	db.Close() catch {
-	case sql.Closed, sql.Other:
-	}
-}
-
 func initStore(db sqlite.DB) Store fails memory.StoreFailed needs go.Foreign {
 	let _ = with context { sql.DB: db } {
 		sqlite.WriteTransaction() {
@@ -109,25 +103,25 @@ func initStore(db sqlite.DB) Store fails memory.StoreFailed needs go.Foreign {
 		}
 	} catch {
 	case memory.StoreFailed as e:
-		closeIgnoring(db)
+		sqlite.CloseQuietly(db)
 		return e
 	case sql.Unique as e:
-		closeIgnoring(db)
+		sqlite.CloseQuietly(db)
 		return mapSQLOpenErr("init", e)
 	case sql.Serialization as e:
-		closeIgnoring(db)
+		sqlite.CloseQuietly(db)
 		return mapSQLOpenErr("init", e)
 	case sql.Deadlock as e:
-		closeIgnoring(db)
+		sqlite.CloseQuietly(db)
 		return mapSQLOpenErr("init", e)
 	case sql.Timeout as e:
-		closeIgnoring(db)
+		sqlite.CloseQuietly(db)
 		return mapSQLOpenErr("init", e)
 	case sql.Closed as e:
-		closeIgnoring(db)
+		sqlite.CloseQuietly(db)
 		return mapSQLOpenErr("init", e)
 	case sql.Other as e:
-		closeIgnoring(db)
+		sqlite.CloseQuietly(db)
 		return mapSQLOpenErr("init", e)
 	}
 	Store{db: option.Some[sqlite.DB]{Value: db}, err: ""}
@@ -390,6 +384,32 @@ func GetUnitSteps(s Store, run string) []memory.UnitStep fails memory.StoreFaile
 // GetUnitSteps queries run's steps from WALStore.
 func GetUnitSteps(w WALStore, run string) []memory.UnitStep fails memory.StoreFailed needs go.Foreign {
 	try readOn(w.db, w.err, func() []memory.UnitStep fails memory.StoreFailed needs sql.Tx { try queryUnitStepsTx(run) })
+}
+
+// GetPlanSteps queries plan's steps from Store.
+func GetPlanSteps(s Store, plan string) []memory.PlanStep fails memory.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() []memory.PlanStep fails memory.StoreFailed needs sql.Tx { try queryPlanStepsTx(plan) })
+}
+
+// GetPlanSteps queries plan's steps from WALStore.
+func GetPlanSteps(w WALStore, plan string) []memory.PlanStep fails memory.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() []memory.PlanStep fails memory.StoreFailed needs sql.Tx { try queryPlanStepsTx(plan) })
+}
+
+// GetLandLease queries the land lease from Store.
+func GetLandLease(s Store) option.Option[memory.LandLease] fails memory.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() option.Option[memory.LandLease] fails memory.StoreFailed needs sql.Tx {
+		let (lease, _) = try queryLandLeaseTx()
+		lease
+	})
+}
+
+// GetLandLease queries the land lease from WALStore.
+func GetLandLease(w WALStore) option.Option[memory.LandLease] fails memory.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() option.Option[memory.LandLease] fails memory.StoreFailed needs sql.Tx {
+		let (lease, _) = try queryLandLeaseTx()
+		lease
+	})
 }
 
 // GetRunLives queries every ended run from Store.

@@ -12,6 +12,8 @@ enum {
     SYS_WRITE = 1,
     SYS_MMAP = 9,
     SYS_MUNMAP = 11,
+    SYS_IOCTL = 16,
+    TCGETS = 0x5401,
     SYS_FUTEX = 202,
     SYS_EXIT_GROUP = 231,
     PROT_READ_WRITE = 0x3,
@@ -58,6 +60,11 @@ void *ergo_sys_mmap(size_t len) {
 
 int64_t ergo_sys_munmap(void *p, size_t len) {
     return sys6(SYS_MUNMAP, (int64_t)(uintptr_t)p, (int64_t)len, 0, 0, 0, 0);
+}
+
+bool ergo_sys_is_terminal(int32_t fd) {
+    uint8_t termios[64];
+    return sys6(SYS_IOCTL, fd, TCGETS, (int64_t)(uintptr_t)termios, 0, 0, 0) == 0;
 }
 
 _Noreturn void ergo_sys_exit(int32_t code) {

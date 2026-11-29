@@ -7,6 +7,7 @@
 // run under std profile's counter tree and sampler.
 
 import compiler/nativelower
+import compiler/nativeplan
 import compiler/nativert
 import compiler/obs
 import exec
@@ -89,12 +90,12 @@ func build(n Recorder, path string, abs string) (string, []byte, string, []strin
 		sources = sources.Append(nativelower.Source{Path: importPath(module, root, d), Files: files, Texts: texts})
 	}
 	let objs = nativelower.BuildProgram(sources) catch {
-	case nativelower.NotLowered as e:
+	case nativeplan.NotLowered as e:
 		return refuse(path, obs.NotLowered{Path: path, Reason: e.Stage + " " + e.Kind + ": " + e.Why, Fix: fixNative})
 	}
 	let rt = try runtimeObjects(n, path)
 	let image = nativelower.LinkProgram(objs, rt) catch {
-	case nativelower.NotLowered as e:
+	case nativeplan.NotLowered as e:
 		return refuse(path, obs.NotLowered{Path: path, Reason: e.Stage + " " + e.Kind + ": " + e.Why, Fix: fixNative})
 	}
 	let text = strings.FromBytes(image)

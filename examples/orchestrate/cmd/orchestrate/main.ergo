@@ -17,7 +17,6 @@ import os/host
 import queue
 import rand
 import signal
-import slices
 import strconv
 import strings
 import task
@@ -50,18 +49,6 @@ func storeFlag(args []string) (option.Option[string], []string) fails os.Exit {
 		i = i + 1
 	}
 	(path, rest)
-}
-
-func jsonFirst(args []string) []string {
-	for i, a in args {
-		if a == "--" {
-			return args
-		}
-		if i > 0 && (a == "--json" || a == "-json") {
-			return slices.Concat([]string{a}, slices.Concat(args[0:i], args[i+1:]))
-		}
-	}
-	args
 }
 
 func clockOf(now option.Option[string]) time.Clock fails os.Exit needs os.Ambient {
@@ -325,7 +312,7 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 		return
 	}
 	let out = with context { orchestrate.Api: service } {
-		orchestratecli.Run(jsonFirst(args), orchestratecli.Defaults())
+		orchestratecli.Run(api.JSONFirst(args), orchestratecli.Defaults())
 	}
 	closeStoreQuiet(store)
 	try api.ExitAs("orchestrate", out)

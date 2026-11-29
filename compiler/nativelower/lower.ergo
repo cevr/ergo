@@ -1,4 +1,5 @@
 import compiler/nativeobj
+import compiler/nativeplan
 import compiler/objfmt
 import compiler/objfmt/debug
 import option
@@ -47,169 +48,9 @@ type fnCtx {
 	addrDst Map[int, bool],
 	// consts are the slots one Const defines and nothing else writes.
 	consts Map[int, int],
-	// pinned are the slots compiler/perceus does not follow (pinnedSlots):
+	// pinned are the slots compiler/perceus does not follow (nativeplan.PinnedSlots):
 	// the function drops them when it returns.
 	pinned []int,
-}
-
-func kindName(k int) string {
-	let names = []string{"int", "ptr", "func", "bool", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "string", "slice", "struct", "iface", "union"}
-	if k >= 0 && k < names.Len() { names[k] } else { "kind \(k)" }
-}
-
-func opName(op nativeobj.Op) string {
-	match op {
-	case nativeobj.Const:
-		"Const"
-	case nativeobj.ConstStr:
-		"ConstStr"
-	case nativeobj.Zero:
-		"Zero"
-	case nativeobj.Arith:
-		"Arith"
-	case nativeobj.Convert:
-		"Convert"
-	case nativeobj.Len:
-		"Len"
-	case nativeobj.Load:
-		"Load"
-	case nativeobj.StorePtr:
-		"StorePtr"
-	case nativeobj.Store:
-		"Store"
-	case nativeobj.AddrOf:
-		"AddrOf"
-	case nativeobj.RecordLit:
-		"RecordLit"
-	case nativeobj.FieldGet:
-		"FieldGet"
-	case nativeobj.FieldSet:
-		"FieldSet"
-	case nativeobj.Index:
-		"Index"
-	case nativeobj.SliceLit:
-		"SliceLit"
-	case nativeobj.GetGlobal:
-		"GetGlobal"
-	case nativeobj.SetGlobal:
-		"SetGlobal"
-	case nativeobj.Call:
-		"Call"
-	case nativeobj.CallClosure:
-		"CallClosure"
-	case nativeobj.Label:
-		"Label"
-	case nativeobj.Jump:
-		"Jump"
-	case nativeobj.JumpIf:
-		"JumpIf"
-	case nativeobj.Return:
-		"Return"
-	case nativeobj.ClosureEnv:
-		"ClosureEnv"
-	case nativeobj.Alloc:
-		"Alloc"
-	case nativeobj.MakeClosure:
-		"MakeClosure"
-	case nativeobj.Append:
-		"Append"
-	case nativeobj.SliceOp:
-		"SliceOp"
-	case nativeobj.StringIndex:
-		"StringIndex"
-	case nativeobj.MakeIface:
-		"MakeIface"
-	case nativeobj.IfaceIs:
-		"IfaceIs"
-	case nativeobj.IfaceData:
-		"IfaceData"
-	case nativeobj.CallIface:
-		"CallIface"
-	case nativeobj.MakeUnion:
-		"MakeUnion"
-	case nativeobj.UnionTag:
-		"UnionTag"
-	case nativeobj.UnionData:
-		"UnionData"
-	case nativeobj.Trap:
-		"Trap"
-	}
-}
-
-// IntWidth is the byte width of integer or bool type kind k, 0 for a kind
-// that is not a scalar integer.
-func IntWidth(k int) int {
-	if k == nativeobj.KInt || k == nativeobj.KInt64 || k == nativeobj.KUint || k == nativeobj.KUint64 || k == nativeobj.KUintptr {
-		return 8
-	}
-	if k == nativeobj.KInt32 || k == nativeobj.KUint32 {
-		return 4
-	}
-	if k == nativeobj.KInt16 || k == nativeobj.KUint16 {
-		return 2
-	}
-	if k == nativeobj.KInt8 || k == nativeobj.KUint8 || k == nativeobj.KBool {
-		return 1
-	}
-	0
-}
-
-// IntSigned reports whether integer type kind k is signed.
-func IntSigned(k int) bool {
-	k == nativeobj.KInt || k == nativeobj.KInt8 || k == nativeobj.KInt16 || k == nativeobj.KInt32 || k == nativeobj.KInt64
-}
-
-func slotWords(p nativeobj.Package, t int) int fails NotLowered {
-	let k = p.Types[t].Kind
-	if IntWidth(k) > 0 {
-		return 1
-	}
-	if k == nativeobj.KString {
-		return 2
-	}
-	if k == nativeobj.KPtr {
-		let ek = p.Types[p.Types[t].Elem].Kind
-		if ek != nativeobj.KStruct && ek != nativeobj.KUnion && IntWidth(ek) == 0 && ek != nativeobj.KString && ek != nativeobj.KSlice && ek != nativeobj.KPtr && ek != nativeobj.KIface {
-			return refuse("lower", "type ptr to "+kindName(ek), "pointers to this type are not lowered yet")
-		}
-		return 1
-	}
-	if k == nativeobj.KStruct {
-		let mut n = 0
-		for fd in p.Types[t].Fields {
-			n = n + try slotWords(p, fd.Type)
-		}
-		return n
-	}
-	if k == nativeobj.KIface {
-		return 2
-	}
-	if k == nativeobj.KSlice {
-		let ek = p.Types[p.Types[t].Elem].Kind
-		if IntWidth(ek) == 0 {
-			return refuse("lower", "type slice of "+kindName(ek), "only slices of integers are lowered yet")
-		}
-		return 3
-	}
-	if k == nativeobj.KUnion {
-		let mut most = 0
-		for v in p.Types[t].Fields {
-			let n = try slotWords(p, v.Type)
-			if n > most {
-				most = n
-			}
-		}
-		return 1 + most
-	}
-	refuse("lower", "type "+kindName(k), "slots of this type are not lowered yet")
-}
-
-func fieldWord(p nativeobj.Package, t int, field int) int fails NotLowered {
-	let mut n = 0
-	for i in 0..field {
-		n = n + try slotWords(p, p.Types[t].Fields[i].Type)
-	}
-	n
 }
 
 func copyWords(a mut objfmt.Amd64Asm, fr frame, dst int, dw int, src int, sw int, n int) {
@@ -219,12 +60,12 @@ func copyWords(a mut objfmt.Amd64Asm, fr frame, dst int, dw int, src int, sw int
 	}
 }
 
-func frameOf(p nativeobj.Package, f nativeobj.Func) frame fails NotLowered {
+func frameOf(p nativeobj.Package, f nativeobj.Func) frame fails nativeplan.NotLowered {
 	let mut off = slices.WithCapacity[int](f.Slots.Len())
 	let mut words = slices.WithCapacity[int](f.Slots.Len())
 	let mut c = 0
 	for t in f.Slots {
-		let w = try slotWords(p, t)
+		let w = try nativeplan.SlotWords(p, t)
 		c = c + 8*w
 		off = off.Append(c)
 		words = words.Append(w)
@@ -237,28 +78,28 @@ func frameOf(p nativeobj.Package, f nativeobj.Func) frame fails NotLowered {
 	frame{off: off, words: words, size: (c + 15) / 16 * 16, sretOff: sretOff}
 }
 
-func inMemory(p nativeobj.Package, t int) bool fails NotLowered {
+func inMemory(p nativeobj.Package, t int) bool fails nativeplan.NotLowered {
 	let k = p.Types[t].Kind
-	(k == nativeobj.KStruct || k == nativeobj.KUnion || k == nativeobj.KSlice) && try slotWords(p, t) > 2
+	(k == nativeobj.KStruct || k == nativeobj.KUnion || k == nativeobj.KSlice) && try nativeplan.SlotWords(p, t) > 2
 }
 
-func returnsInMemory(p nativeobj.Package, results []int) bool fails NotLowered {
+func returnsInMemory(p nativeobj.Package, results []int) bool fails nativeplan.NotLowered {
 	if results.Len() == 1 {
 		return try inMemory(p, results[0])
 	}
 	let mut n = 0
 	for t in results {
-		n = n + try slotWords(p, t)
+		n = n + try nativeplan.SlotWords(p, t)
 	}
 	n > 2
 }
 
-func argPlaces(p nativeobj.Package, types []int, firstReg int) ([]int, int) fails NotLowered {
+func argPlaces(p nativeobj.Package, types []int, firstReg int) ([]int, int) fails nativeplan.NotLowered {
 	let mut places = slices.WithCapacity[int](types.Len())
 	let mut r = firstReg
 	let mut sw = 0
 	for t in types {
-		let n = try slotWords(p, t)
+		let n = try nativeplan.SlotWords(p, t)
 		if try inMemory(p, t) || r+n > argRegs.Len() {
 			places = places.Append(-(1 + sw))
 			sw = sw + n
@@ -306,13 +147,13 @@ func trap(a mut objfmt.Amd64Asm) {
 }
 
 func normalize(a mut objfmt.Amd64Asm, k int, r uint8) {
-	let w = IntWidth(k)
+	let w = nativeplan.IntWidth(k)
 	if w == 0 || w == 8 {
 		return
 	}
 	let n = 64 - 8*w
 	shiftImm(a, uint32(4), r, n)
-	shiftImm(a, if IntSigned(k) { uint32(7) } else { uint32(5) }, r, n)
+	shiftImm(a, if nativeplan.IntSigned(k) { uint32(7) } else { uint32(5) }, r, n)
 }
 
 func slotKind(c fnCtx, s int) int {
@@ -369,14 +210,14 @@ func emitShift(a mut objfmt.Amd64Asm, left bool, signed bool) {
 	objfmt.BindLabel(a, done)
 }
 
-func emitArith(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.Arith) fails NotLowered {
+func emitArith(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.Arith) fails nativeplan.NotLowered {
 	let k = slotKind(c, x.Dst)
-	if IntWidth(k) == 0 {
-		return refuse("lower", "Arith on "+kindName(k), "only integer arithmetic is lowered")
+	if nativeplan.IntWidth(k) == 0 {
+		return nativeplan.Refuse("lower", "Arith on "+nativeplan.KindName(k), "only integer arithmetic is lowered")
 	}
 	loadWord(a, c.fr, x.A, 0, rax)
 	loadWord(a, c.fr, x.B, 0, rcx)
-	let signed = IntSigned(k)
+	let signed = nativeplan.IntSigned(k)
 	if x.Kind == nativeobj.AAdd {
 		objfmt.AddRR(a, rax, rcx)
 	} else if x.Kind == nativeobj.ASub {
@@ -403,7 +244,7 @@ func emitArith(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.Arith) fails NotLower
 	} else if x.Kind == nativeobj.AShl || x.Kind == nativeobj.AShr {
 		emitShift(a, x.Kind == nativeobj.AShl, signed)
 	} else {
-		return refuse("lower", "Arith \(x.Kind)", "arithmetic operator not lowered")
+		return nativeplan.Refuse("lower", "Arith \(x.Kind)", "arithmetic operator not lowered")
 	}
 	normalize(a, k, rax)
 	storeWord(a, c.fr, x.Dst, 0, rax)
@@ -422,12 +263,12 @@ func condCode(cond int, signed bool) uint8 {
 	if signed { objfmt.X64CondGe } else { uint8(0x3) }
 }
 
-func labelOf(c fnCtx, id int) uint32 fails NotLowered {
+func labelOf(c fnCtx, id int) uint32 fails nativeplan.NotLowered {
 	match c.labels.Get(id) {
 	case option.Some as l:
 		l.Value
 	case option.None:
-		refuse("lower", "Label", "jump to label \(id) the function never binds")
+		nativeplan.Refuse("lower", "Label", "jump to label \(id) the function never binds")
 	}
 }
 
@@ -450,9 +291,9 @@ func importedTarget(p nativeobj.Package, name string) bool {
 	false
 }
 
-func emitCall(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj.Call) fails NotLowered {
-	if targetIndex(c.p, x.Target) < 0 && !importedTarget(c.p, x.Target) {
-		return refuse("lower", "Call foreign", "call of \(x.Target) outside the package and its imports")
+func emitCall(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj.Call) fails nativeplan.NotLowered {
+	if targetIndex(c.p, x.Target) < 0 && !importedTarget(c.p, x.Target) && !isExternSym(x.Target) {
+		return nativeplan.Refuse("lower", "Call foreign", "call of \(x.Target) outside the package and its imports")
 	}
 	let mut dstTypes = []int{}
 	for d in x.Dsts {
@@ -513,7 +354,7 @@ func emitCall(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj.C
 	for d in x.Dsts {
 		for w in 0..c.fr.words[d] {
 			if rw >= 2 {
-				return refuse("lower", "Call results", "more than two result words")
+				return nativeplan.Refuse("lower", "Call results", "more than two result words")
 			}
 			storeWord(a, c.fr, d, w, if rw == 0 { rax } else { rdx })
 			rw = rw + 1
@@ -521,7 +362,7 @@ func emitCall(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj.C
 	}
 }
 
-func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeobj.Op) fails NotLowered {
+func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeobj.Op) fails nativeplan.NotLowered {
 	match op {
 	case nativeobj.Const as x:
 		objfmt.MovImm64(a, rax, uint64(x.V))
@@ -567,15 +408,15 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 			at = at + n
 		}
 		if at != c.fr.words[x.Dst] || x.Vals.Len() != c.p.Types[t].Fields.Len() {
-			return refuse("lower", "RecordLit", "record literal does not fill its fields")
+			return nativeplan.Refuse("lower", "RecordLit", "record literal does not fill its fields")
 		}
 	case nativeobj.FieldGet as x:
 		let bt = c.f.Slots[x.Base]
 		let bk = c.p.Types[bt].Kind
 		if bk == nativeobj.KStruct {
-			copyWords(a, c.fr, x.Dst, 0, x.Base, try fieldWord(c.p, bt, x.Field), c.fr.words[x.Dst])
+			copyWords(a, c.fr, x.Dst, 0, x.Base, try nativeplan.FieldWord(c.p, bt, x.Field), c.fr.words[x.Dst])
 		} else if bk == nativeobj.KPtr && c.p.Types[c.p.Types[bt].Elem].Kind == nativeobj.KStruct {
-			let fw = try fieldWord(c.p, c.p.Types[bt].Elem, x.Field)
+			let fw = try nativeplan.FieldWord(c.p, c.p.Types[bt].Elem, x.Field)
 			loadWord(a, c.fr, x.Base, 0, rcx)
 			for w in 0..c.fr.words[x.Dst] {
 				objfmt.LoadMem(a, rax, rcx, 8*(fw+w))
@@ -583,15 +424,15 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 			}
 			try dupLoaded(a, o, *c, x.Dst)
 		} else {
-			return refuse("lower", "FieldGet through "+kindName(bk), "only a field of a record or record pointer is lowered")
+			return nativeplan.Refuse("lower", "FieldGet through "+nativeplan.KindName(bk), "only a field of a record or record pointer is lowered")
 		}
 	case nativeobj.FieldSet as x:
 		let pt = c.f.Slots[x.Ptr]
 		let et = c.p.Types[pt].Elem
 		if c.p.Types[pt].Kind != nativeobj.KPtr || c.p.Types[et].Kind != nativeobj.KStruct {
-			return refuse("lower", "FieldSet", "only a field store through a record pointer is lowered")
+			return nativeplan.Refuse("lower", "FieldSet", "only a field store through a record pointer is lowered")
 		}
-		let fw = try fieldWord(c.p, et, x.Field)
+		let fw = try nativeplan.FieldWord(c.p, et, x.Field)
 		try dropReplaced(a, o, *c, x.Ptr, fw, x.Val)
 		loadWord(a, c.fr, x.Ptr, 0, rcx)
 		for w in 0..c.fr.words[x.Val] {
@@ -623,7 +464,7 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 	case nativeobj.Convert as x:
 		let dk = slotKind(*c, x.Dst)
 		let sk = slotKind(*c, x.Src)
-		if IntWidth(dk) > 0 && IntWidth(sk) > 0 {
+		if nativeplan.IntWidth(dk) > 0 && nativeplan.IntWidth(sk) > 0 {
 			loadWord(a, c.fr, x.Src, 0, rax)
 			normalize(a, dk, rax)
 			storeWord(a, c.fr, x.Dst, 0, rax)
@@ -633,7 +474,7 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 				storeWord(a, c.fr, x.Dst, w, rax)
 			}
 		} else {
-			return refuse("lower", "Convert "+kindName(sk)+" to "+kindName(dk), "conversion not lowered")
+			return nativeplan.Refuse("lower", "Convert "+nativeplan.KindName(sk)+" to "+nativeplan.KindName(dk), "conversion not lowered")
 		}
 	case nativeobj.SliceLit as x:
 		let n = x.Elems.Len()
@@ -664,8 +505,8 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 			copyWords(a, c.fr, x.Dst, 0, x.Src, 0, 2)
 			return
 		}
-		if holdsRC(c.p, st) {
-			return refuse("lower", "MakeIface", "boxing a value that holds a reference-counted value is not lowered yet")
+		if nativeplan.HoldsRC(c.p, st) {
+			return nativeplan.Refuse("lower", "MakeIface", "boxing a value that holds a reference-counted value is not lowered yet")
 		}
 		let n = c.fr.words[x.Src]
 		if n == 0 {
@@ -706,7 +547,7 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 		}
 	case nativeobj.Index as x:
 		if slotKind(*c, x.Slice) != nativeobj.KSlice {
-			return refuse("lower", "Index of "+kindName(slotKind(*c, x.Slice)), "only slice indexing is lowered")
+			return nativeplan.Refuse("lower", "Index of "+nativeplan.KindName(slotKind(*c, x.Slice)), "only slice indexing is lowered")
 		}
 		let ok = objfmt.NewLabel(a)
 		loadWord(a, c.fr, x.Idx, 0, rax)
@@ -734,7 +575,7 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 			return
 		}
 		if slotKind(*c, x.Src) != nativeobj.KString {
-			return refuse("lower", "Len of "+kindName(slotKind(*c, x.Src)), "only string and slice length is lowered")
+			return nativeplan.Refuse("lower", "Len of "+nativeplan.KindName(slotKind(*c, x.Src)), "only string and slice length is lowered")
 		}
 		loadWord(a, c.fr, x.Src, 1, rax)
 		storeWord(a, c.fr, x.Dst, 0, rax)
@@ -760,7 +601,7 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 		try emitCall(a, o, *c, x)
 	case nativeobj.Return as x:
 		for s in c.pinned {
-			for w in try rcWords(c.p, c.f.Slots[s]) {
+			for w in try nativeplan.RCWords(c.p, c.f.Slots[s]) {
 				loadWord(a, c.fr, s, w, objfmt.X64Rdi)
 				objfmt.MovImm64(a, objfmt.X64Rsi, uint64(0))
 				objfmt.CallSym(a, objfmt.EnsureUndefSym(o, DropSym))
@@ -784,7 +625,7 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 		for s in x.Vals {
 			for w in 0..c.fr.words[s] {
 				if rw >= 2 {
-					return refuse("lower", "Return results", "more than two result words")
+					return nativeplan.Refuse("lower", "Return results", "more than two result words")
 				}
 				loadWord(a, c.fr, s, w, if rw == 0 { rax } else { rdx })
 				rw = rw + 1
@@ -810,11 +651,11 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 		objfmt.MovImm64(a, objfmt.X64Rdi, uint64(DefectStatus))
 		objfmt.CallSym(a, objfmt.EnsureUndefSym(o, ExitSym))
 	case _:
-		return refuse("lower", opName(op), "op not lowered yet")
+		return nativeplan.Refuse("lower", nativeplan.OpName(op), "op not lowered yet")
 	}
 }
 
-func emitJumpIf(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.JumpIf, to uint32) fails NotLowered {
+func emitJumpIf(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.JumpIf, to uint32) fails nativeplan.NotLowered {
 	let k = slotKind(c, x.A)
 	if k == nativeobj.KIface && (x.Cond == nativeobj.CEq || x.Cond == nativeobj.CNe) {
 		let skip = objfmt.NewLabel(a)
@@ -833,23 +674,24 @@ func emitJumpIf(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.JumpIf, to uint32) f
 		objfmt.BindLabel(a, skip)
 		return
 	}
-	if IntWidth(k) == 0 {
-		return refuse("lower", "JumpIf on "+kindName(k), "only integer and bool comparisons are lowered")
+	let ptrEq = k == nativeobj.KPtr && (x.Cond == nativeobj.CEq || x.Cond == nativeobj.CNe)
+	if nativeplan.IntWidth(k) == 0 && !ptrEq {
+		return nativeplan.Refuse("lower", "JumpIf on "+nativeplan.KindName(k), "only integer, bool and pointer-equality comparisons are lowered")
 	}
 	loadWord(a, c.fr, x.A, 0, rax)
 	loadWord(a, c.fr, x.B, 0, rcx)
 	objfmt.CmpRR(a, rax, rcx)
-	objfmt.Jcc(a, condCode(x.Cond, IntSigned(k)), to)
+	objfmt.Jcc(a, condCode(x.Cond, nativeplan.IntSigned(k)), to)
 }
 
-type rcStub { label uint32, to uint32, ops []rcOp }
+type rcStub { label uint32, to uint32, ops []nativeplan.RCOp }
 
-func rcAt(m Map[int, []rcOp], k int) []rcOp {
+func rcAt(m Map[int, []nativeplan.RCOp], k int) []nativeplan.RCOp {
 	match m.Get(k) {
 	case option.Some as v:
 		v.Value
 	case option.None:
-		[]rcOp{}
+		[]nativeplan.RCOp{}
 	}
 }
 
@@ -859,11 +701,11 @@ let DupSym = "ergo_rc_dup"
 
 let DropSym = "ergo_rc_drop"
 
-func emitRC(a mut objfmt.Amd64Asm, o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func, fr frame, ops []rcOp) fails NotLowered {
+func emitRC(a mut objfmt.Amd64Asm, o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func, fr frame, ops []nativeplan.RCOp) fails nativeplan.NotLowered {
 	for op in ops {
-		for w in try rcWords(p, f.Slots[op.slot]) {
-			loadWord(a, fr, op.slot, w, objfmt.X64Rdi)
-			if op.dup {
+		for w in try nativeplan.RCWords(p, f.Slots[op.Slot]) {
+			loadWord(a, fr, op.Slot, w, objfmt.X64Rdi)
+			if op.Dup {
 				objfmt.CallSym(a, objfmt.EnsureUndefSym(o, DupSym))
 			} else {
 				objfmt.MovImm64(a, objfmt.X64Rsi, uint64(0))
@@ -871,39 +713,6 @@ func emitRC(a mut objfmt.Amd64Asm, o mut objfmt.Object, p nativeobj.Package, f n
 			}
 		}
 	}
-}
-
-func constSlots(f nativeobj.Func) Map[int, int] {
-	let mut defs = Map[int, int]{}
-	let mut vals = Map[int, int]{}
-	for op in f.Ops {
-		for d in nativeobj.OpDefs(op) {
-			defs = defs.Put(d, match defs.Get(d) {
-			case option.Some as n:
-				n.Value + 1
-			case option.None:
-				1
-			})
-		}
-		match op {
-		case nativeobj.Const as x:
-			vals = vals.Put(x.Dst, x.V)
-		case nativeobj.AddrOf as x:
-			defs = defs.Put(x.Of, 2)
-		case _:
-		}
-	}
-	let mut out = Map[int, int]{}
-	for s in 0..f.Slots.Len() {
-		if defs.Get(s) == (option.Some[int]{Value: 1}) {
-			match vals.Get(s) {
-			case option.Some as v:
-				out = out.Put(s, v.Value)
-			case option.None:
-			}
-		}
-	}
-	out
 }
 
 func pinnedList(f nativeobj.Func, pinned Map[int, bool]) []int {
@@ -916,27 +725,13 @@ func pinnedList(f nativeobj.Func, pinned Map[int, bool]) []int {
 	out
 }
 
-func addrDsts(f nativeobj.Func, pinned Map[int, bool]) Map[int, bool] {
-	let mut m = Map[int, bool]{}
-	for op in f.Ops {
-		match op {
-		case nativeobj.AddrOf as x:
-			if pinned.Get(x.Of) == option.None {
-				m = m.Put(x.Dst, true)
-			}
-		case _:
-		}
-	}
-	m
-}
-
 // dupLoaded dups the references of slot d, a value read out of memory
 // that still holds them: d owns its own.
-func dupLoaded(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, d int) fails NotLowered {
-	if !isRC(c.p, c.f.Slots[d]) {
+func dupLoaded(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, d int) fails nativeplan.NotLowered {
+	if !nativeplan.IsRC(c.p, c.f.Slots[d]) {
 		return
 	}
-	for w in try rcWords(c.p, c.f.Slots[d]) {
+	for w in try nativeplan.RCWords(c.p, c.f.Slots[d]) {
 		loadWord(a, c.fr, d, w, objfmt.X64Rdi)
 		objfmt.CallSym(a, objfmt.EnsureUndefSym(o, DupSym))
 	}
@@ -945,11 +740,11 @@ func dupLoaded(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, d int) fails
 // dropReplaced drops the references a store of slot val through pointer
 // slot ptr, at word off, overwrites: memory owns what it holds, and the
 // stored value moves in.
-func dropReplaced(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, ptr int, off int, val int) fails NotLowered {
-	if !isRC(c.p, c.f.Slots[val]) {
+func dropReplaced(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, ptr int, off int, val int) fails nativeplan.NotLowered {
+	if !nativeplan.IsRC(c.p, c.f.Slots[val]) {
 		return
 	}
-	for w in try rcWords(c.p, c.f.Slots[val]) {
+	for w in try nativeplan.RCWords(c.p, c.f.Slots[val]) {
 		loadWord(a, c.fr, ptr, 0, rcx)
 		objfmt.LoadMem(a, objfmt.X64Rdi, rcx, 8*(off+w))
 		objfmt.MovImm64(a, objfmt.X64Rsi, uint64(0))
@@ -957,7 +752,7 @@ func dropReplaced(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, ptr int, 
 	}
 }
 
-func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func) fails NotLowered {
+func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func) fails nativeplan.NotLowered {
 	let fr = try frameOf(p, f)
 	let mut a = objfmt.NewAmd64Asm()
 	let mut labels = Map[int, uint32]{}
@@ -968,8 +763,8 @@ func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func) fails
 		case _:
 		}
 	}
-	let pinned = pinnedSlots(p, f)
-	let mut c = fnCtx{p: p, f: f, fr: fr, labels: labels, strSym: []uint32{}, strs: []string{}, div: objfmt.EnsureUndefSym(o, DivDefectSym), index: objfmt.EnsureUndefSym(o, IndexDefectSym), oom: objfmt.EnsureUndefSym(o, OOMDefectSym), addrDst: addrDsts(f, pinned), pinned: pinnedList(f, pinned), consts: constSlots(f)}
+	let pinned = nativeplan.PinnedSlots(p, f)
+	let mut c = fnCtx{p: p, f: f, fr: fr, labels: labels, strSym: []uint32{}, strs: []string{}, div: objfmt.EnsureUndefSym(o, DivDefectSym), index: objfmt.EnsureUndefSym(o, IndexDefectSym), oom: objfmt.EnsureUndefSym(o, OOMDefectSym), addrDst: nativeplan.AddrDsts(f, pinned), pinned: pinnedList(f, pinned), consts: nativeplan.ConstSlots(f)}
 	objfmt.Prologue(&a, uint32(fr.size))
 	let sret = fr.sretOff > 0
 	if sret {
@@ -990,31 +785,31 @@ func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func) fails
 			}
 		}
 	}
-	let plan = try planRC(p, f)
+	let plan = try nativeplan.PlanRC(p, f)
 	objfmt.MovImm64(&a, rax, uint64(0))
 	for s in c.pinned {
 		for w in 0..fr.words[s] {
 			storeWord(&a, fr, s, w, rax)
 		}
 	}
-	for s in plan.slots {
+	for s in plan.Slots {
 		if s >= f.Params.Len() {
 			for w in 0..fr.words[s] {
 				storeWord(&a, fr, s, w, rax)
 			}
 		}
 	}
-	try emitRC(&a, o, p, f, fr, plan.start)
+	try emitRC(&a, o, p, f, fr, plan.Start)
 	let mut stubs = []rcStub{}
 	let file = sourceOf(p, f)
 	let mut line = 0
 	for i, op in f.Ops {
 		if i < f.Lines.Len() && f.Lines[i] > 0 && f.Lines[i] != line {
 			line = f.Lines[i]
-			objfmt.Pos(&a, file, uint32(line), uint32(1), true)
+			a.Pos(file, uint32(line), uint32(1), true)
 		}
-		try emitRC(&a, o, p, f, fr, rcAt(plan.before, i))
-		let taken = rcAt(plan.taken, i)
+		try emitRC(&a, o, p, f, fr, rcAt(plan.Before, i))
+		let taken = rcAt(plan.Taken, i)
 		match op {
 		case nativeobj.JumpIf as x:
 			if taken.Len() > 0 {
@@ -1027,9 +822,9 @@ func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func) fails
 		case _:
 			try emitOp(&a, o, &c, op)
 		}
-		try emitRC(&a, o, p, f, fr, rcAt(plan.after, i))
+		try emitRC(&a, o, p, f, fr, rcAt(plan.After, i))
 	}
-	try emitRC(&a, o, p, f, fr, rcAt(plan.before, f.Ops.Len()))
+	try emitRC(&a, o, p, f, fr, rcAt(plan.Before, f.Ops.Len()))
 	objfmt.Epilogue(&a, uint32(fr.size))
 	for st in stubs {
 		objfmt.BindLabel(&a, st.label)
@@ -1038,13 +833,13 @@ func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func) fails
 	}
 	let _ = objfmt.EmitAmd64Func(o, nativeobj.SymName(p, f.Name), objfmt.BindGlobal, &a) catch {
 	case objfmt.UndefinedLabel as u:
-		return refuse("lower", "Label", "unbound label \(u.Label)")
+		return nativeplan.Refuse("lower", "Label", "unbound label \(u.Label)")
 	}
 }
 
 // LowerPackage lowers every function of p to SysV AMD64 machine code in one
-// relocatable object; a kind it does not lower is NotLowered naming the kind.
-func LowerPackage(p0 nativeobj.Package) objfmt.Object fails NotLowered {
+// relocatable object; a kind it does not lower is nativeplan.NotLowered naming the kind.
+func LowerPackage(p0 nativeobj.Package) objfmt.Object fails nativeplan.NotLowered {
 	let p = Coalesced(Inlined(try Dispatched(p0)))
 	try Escaped(p)
 	let mut o = objfmt.NewObject(objfmt.ArchX86_64)
@@ -1076,7 +871,7 @@ func bindLocalCalls(o mut objfmt.Object) {
 // EntryOf is the kind of p's entry: EntryMain for an ordinary func main(),
 // EntryFail for a main with a failure row, EntryInt for the test entry
 // func Main(argc int) int, EntryStr for func Main(argc int) string.
-func EntryOf(p nativeobj.Package) uint8 fails NotLowered {
+func EntryOf(p nativeobj.Package) uint8 fails nativeplan.NotLowered {
 	for f in p.Funcs {
 		if f.Name == "main" {
 			if f.Params.Len() == 0 && f.Results.Len() == 0 {
@@ -1085,7 +880,7 @@ func EntryOf(p nativeobj.Package) uint8 fails NotLowered {
 			if f.Params.Len() == 0 && f.Results.Len() == 1 && p.Types[f.Results[0]].Kind == nativeobj.KIface {
 				return EntryFail
 			}
-			return refuse("entry", "main", "a main with these results is not lowered yet")
+			return nativeplan.Refuse("entry", "main", "a main with these results is not lowered yet")
 		}
 	}
 	for f in p.Funcs {
@@ -1094,29 +889,29 @@ func EntryOf(p nativeobj.Package) uint8 fails NotLowered {
 			if k == nativeobj.KString {
 				return EntryStr
 			}
-			if IntWidth(k) > 0 {
+			if nativeplan.IntWidth(k) > 0 {
 				return EntryInt
 			}
 		}
 	}
-	refuse("entry", "Main", "no func Main(argc int) int or func Main(argc int) string")
+	nativeplan.Refuse("entry", "Main", "no func Main(argc int) int or func Main(argc int) string")
 }
 
 // Executable lowers p and adds the C-ABI main that runs its entry: an
 // ordinary main's status is 0; the test entry Main runs on C's argc (left
 // in RDI): its int result is the exit status, its string result is written
 // to fd 1 through compiler/nativert's ergo_write and the status is 0.
-func Executable(p nativeobj.Package) []byte fails NotLowered {
+func Executable(p nativeobj.Package) []byte fails nativeplan.NotLowered {
 	try executableOf(p, []nativeobj.Package{p})
 }
 
-func executableOf(p nativeobj.Package, all []nativeobj.Package) []byte fails NotLowered {
+func executableOf(p nativeobj.Package, all []nativeobj.Package) []byte fails nativeplan.NotLowered {
 	let entry = try EntryOf(p)
 	let mut o = try LowerPackage(p)
 	let mainSym = objfmt.EnsureUndefSym(&o, nativeobj.SymName(p, if entry == EntryMain || entry == EntryFail { "main" } else { "Main" }))
 	let mut a = objfmt.NewAmd64Asm()
 	if entry == EntryFail {
-		try emitFailEntry(&a, &o, all, mainSym, 0)
+		try emitFailEntry(&a, &o, all, mainSym, 0, NoExit(), p, option.None)
 	} else {
 		objfmt.Prologue(&a, uint32(0))
 		objfmt.CallSym(&a, mainSym)
@@ -1133,12 +928,12 @@ func executableOf(p nativeobj.Package, all []nativeobj.Package) []byte fails Not
 	}
 	let _ = objfmt.EmitAmd64Func(&o, "main", objfmt.BindGlobal, &a) catch {
 	case objfmt.UndefinedLabel as u:
-		return refuse("lower", "Label", "unbound label \(u.Label)")
+		return nativeplan.Refuse("lower", "Label", "unbound label \(u.Label)")
 	}
 	bindLocalCalls(&o)
 	debug.WriteELF64(o, TablesOf(p)) catch {
 	case objfmt.ObjError as e:
-		return refuse("object", e.Op, e.Reason)
+		return nativeplan.Refuse("object", e.Op, e.Reason)
 	}
 }
 
@@ -1148,16 +943,16 @@ func executableOf(p nativeobj.Package, all []nativeobj.Package) []byte fails Not
 // objfmt's start object into a dev-tier static executable, in process: no
 // cc or ld starts, and no libc is linked: the runtime makes its own system
 // calls and allocates over mmap.
-func LinkDev(prog []byte, rt [][]byte) []byte fails NotLowered {
+func LinkDev(prog []byte, rt [][]byte) []byte fails nativeplan.NotLowered {
 	try LinkProgram([][]byte{prog}, rt)
 }
 
 // LinkProgram links a program's package objects progs (BuildProgram's
 // output) with compiler/nativert's objects rt as LinkDev does.
-func LinkProgram(progs [][]byte, rt [][]byte) []byte fails NotLowered {
+func LinkProgram(progs [][]byte, rt [][]byte) []byte fails nativeplan.NotLowered {
 	let start = objfmt.WriteELF64(objfmt.DevStartX64("main")) catch {
 	case objfmt.ObjError as e:
-		return refuse("link", e.Op, e.Reason)
+		return nativeplan.Refuse("link", e.Op, e.Reason)
 	}
 	let mut objs = [][]byte{start}.Concat(progs)
 	for r in rt {
@@ -1165,7 +960,7 @@ func LinkProgram(progs [][]byte, rt [][]byte) []byte fails NotLowered {
 	}
 	let l = objfmt.LinkExecutable(objfmt.LinkELF64, objs, objfmt.DevStartSym) catch {
 	case objfmt.NotLinked as n:
-		return refuse("link", n.Op, n.Reason)
+		return nativeplan.Refuse("link", n.Op, n.Reason)
 	}
 	l.Image
 }
@@ -1173,7 +968,7 @@ func LinkProgram(progs [][]byte, rt [][]byte) []byte fails NotLowered {
 // BuildProgram checks and lowers every package of a program and writes
 // each as an ELF64 relocatable object, in CheckedProgram's order; the last
 // package, which imports the rest, carries the C-ABI main of its entry.
-func BuildProgram(pkgs []Source) [][]byte fails NotLowered {
+func BuildProgram(pkgs []Source) [][]byte fails nativeplan.NotLowered {
 	let ps = try CheckedPackages(pkgs)
 	let mut out = slices.WithCapacity[[]byte](ps.Len())
 	for i, p in ps {
@@ -1184,7 +979,7 @@ func BuildProgram(pkgs []Source) [][]byte fails NotLowered {
 			bindLocalCalls(&o)
 			out = out.Append(debug.WriteELF64(o, TablesOf(p)) catch {
 			case objfmt.ObjError as e:
-				return refuse("object", e.Op, e.Reason)
+				return nativeplan.Refuse("object", e.Op, e.Reason)
 			})
 		}
 	}
@@ -1193,6 +988,6 @@ func BuildProgram(pkgs []Source) [][]byte fails NotLowered {
 
 // Build checks, lowers and writes one import-free Ergo source file as an
 // ELF64 relocatable object with a C-ABI main.
-func Build(path string, file string, src string) []byte fails NotLowered {
+func Build(path string, file string, src string) []byte fails nativeplan.NotLowered {
 	try Executable(try Checked(path, file, src))
 }

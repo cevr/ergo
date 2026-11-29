@@ -1,3 +1,5 @@
+import strings
+
 // The syntax's tests: examples. `ergo test` runs the laws.
 
 test ParsesPrecedence {
@@ -112,7 +114,7 @@ test ScrambleReachesTheMetas {
 // Every one-byte text parses or fails inside it; all 256 bytes print back.
 test EveryByteRoundTrips {
 	for i in 0..256 {
-		let n = Literal(ByteText(byte(i)))
+		let n = Literal(strings.FromByte(byte(i)))
 		assert try Parse(Print(n)) == n
 	}
 }

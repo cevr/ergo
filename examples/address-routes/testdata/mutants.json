@@ -5,7 +5,7 @@
       "name": "fk8-print-search-unescaped",
       "origin": "wf10/fk8a",
       "file": "examples/address-routes/route/route.ergo",
-      "from": "\"/people?searchText=\" + Escape(s.Value)",
+      "from": "\"/people?searchText=\" + url.Escape(s.Value)",
       "to": "\"/people?searchText=\" + s.Value",
       "rule": "Print escapes the search, so Parse reads it back (case tour: a search with a space; law ParsePrintRoundTrips samples it).",
       "anchor": {
@@ -21,8 +21,8 @@
       "name": "fk8-empty-segments-kept",
       "origin": "wf10/fk8a",
       "file": "examples/address-routes/route/route.ergo",
-      "from": "\t\tif s != \"\" {\n\t\t\tsegs = segs.Append(Unescape(s))\n",
-      "to": "\t\tif true {\n\t\t\tsegs = segs.Append(Unescape(s))\n",
+      "from": "\t\tif s != \"\" {\n\t\t\tsegs = segs.Append(url.Unescape(s))\n",
+      "to": "\t\tif true {\n\t\t\tsegs = segs.Append(url.Unescape(s))\n",
       "rule": "A trailing slash and empty segments are skipped (law SearchGoesToItsAddress, whose /people? address has one; law PrintParseRoundTrips).",
       "anchor": {
         "tests": [
@@ -88,38 +88,6 @@
       "from": "Unescape(strings.ReplaceAll(h.Value.After, \"+\", \" \"))",
       "to": "Unescape(h.Value.After)",
       "rule": "A + in the query is a space (case tour: searchText=bob+smith).",
-      "anchor": {
-        "tests": [
-          "examples:address-routes"
-        ]
-      },
-      "killers": [
-        "examples:address-routes"
-      ]
-    },
-    {
-      "name": "fk8-escape-keeps-slash",
-      "origin": "wf10/fk8a",
-      "file": "examples/address-routes/route/escape.ergo",
-      "from": "|| b == '_' || b == '~' {",
-      "to": "|| b == '_' || b == '~' || b == '/' {",
-      "rule": "A slash inside a segment is escaped, so the segment stays one (law ParsePrintRoundTrips).",
-      "anchor": {
-        "tests": [
-          "examples:address-routes"
-        ]
-      },
-      "killers": [
-        "examples:address-routes"
-      ]
-    },
-    {
-      "name": "fk8-unescape-drops-byte",
-      "origin": "wf10/fk8a",
-      "file": "examples/address-routes/route/escape.ergo",
-      "from": "\t\t\tout = out + b\n",
-      "to": "\t\t\tout = out + b[0:0]\n",
-      "rule": "Unescape reads back what Escape writes (laws SearchGoesToItsAddress and EscapeRoundTrips).",
       "anchor": {
         "tests": [
           "examples:address-routes"

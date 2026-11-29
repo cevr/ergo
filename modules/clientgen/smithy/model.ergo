@@ -17,6 +17,7 @@
 
 import json
 import option
+import slices
 
 // Model is a model's version, its metadata as written, and its shapes in
 // the order the text gives them.
@@ -77,14 +78,14 @@ func Refusals(m Model) []string {
 	for s in m.Shapes {
 		out = refusedIn(s.Traits, out)
 		for u in s.Keys {
-			out = once(out, "shape key "+u.Key)
+			out = slices.AppendUnique(out, "shape key "+u.Key)
 		}
 		for mem in membersOf(s.Kind) {
 			out = refusedIn(mem.Traits, out)
 		}
 		match s.Kind {
 		case Unsupported as u:
-			out = once(out, "shape type "+u.Type)
+			out = slices.AppendUnique(out, "shape type "+u.Type)
 		case Simple, Enum, IntEnum, List, Mapping, Structure, Union, Operation, Service, Resource:
 		}
 	}
@@ -96,20 +97,11 @@ func refusedIn(ts []Trait, out []string) []string {
 	for t in ts {
 		match t {
 		case Refused as r:
-			acc = once(acc, r.Id)
+			acc = slices.AppendUnique(acc, r.Id)
 		case Known:
 		}
 	}
 	acc
-}
-
-func once(xs []string, x string) []string {
-	for y in xs {
-		if y == x {
-			return xs
-		}
-	}
-	xs.Append(x)
 }
 
 // membersOf is every member a kind holds, in order.

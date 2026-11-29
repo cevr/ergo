@@ -2,9 +2,10 @@
 // and the tags a line may hold, read by hand.
 
 import machines
+import math
+import mdhtml/html
 import option
 import strings
-import mdhtml/html
 
 // HtmlEnd is the kind of an open HTML block, which is what ends it
 // (CommonMark's kinds 1 to 7, in order).
@@ -88,7 +89,7 @@ type HtmlBlock machine[HtmlEnd, Seen] {
 	// TagsEndAtABlankLine: a blank line ends a TagBlock or a LoneTag
 	// before it, and no other kind.
 	law TagsEndAtABlankLine(pick int) {
-		let e = kinds[index(pick, kinds.Len())]
+		let e = kinds[math.FloorMod(pick, kinds.Len())]
 		let tags = e == TagBlock || e == LoneTag
 		match HtmlStep(e, Blank) {
 		case machines.Done[Ending] as d:
@@ -105,7 +106,7 @@ type HtmlBlock machine[HtmlEnd, Seen] {
 	law MarkersEndWithTheLine(pick int, before string, after string) {
 		let markers = []string{"</SCRIPT>", "</pre>", "</TextArea>", "</style>", "-->", "?>", ">", "]]>"}
 		let ofKind = []HtmlEnd{RawText, RawText, RawText, RawText, Comment, Instruction, Declaration, CData}
-		let i = index(pick, markers.Len())
+		let i = math.FloorMod(pick, markers.Len())
 		match HtmlStep(ofKind[i], Line{Text: before + markers[i] + after}) {
 		case machines.Done[Ending] as d:
 			d.Output == With
@@ -117,7 +118,7 @@ type HtmlBlock machine[HtmlEnd, Seen] {
 	// NoMarkerStays: every end marker holds a >, so a line with none
 	// ends no block.
 	law NoMarkerStays(pick int, s string) {
-		let e = kinds[index(pick, kinds.Len())]
+		let e = kinds[math.FloorMod(pick, kinds.Len())]
 		match HtmlStep(e, Line{Text: strings.ReplaceAll(s, ">", "")}) {
 		case machines.Stay[HtmlEnd] as st:
 			st.Next == e
@@ -128,12 +129,6 @@ type HtmlBlock machine[HtmlEnd, Seen] {
 }
 
 let kinds = []HtmlEnd{RawText, Comment, Instruction, Declaration, CData, TagBlock, LoneTag}
-
-// index is pick as an index below n.
-func index(pick int, n int) int {
-	let k = pick % n
-	if k < 0 { k + n } else { k }
-}
 
 // EndsBefore says whether a blank line ends a block of kind e.
 func EndsBefore(e HtmlEnd) bool {

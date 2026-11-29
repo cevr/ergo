@@ -36,9 +36,12 @@ import (
 	"go/token"
 	"go/types"
 	"path"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
+
+	v1 "ergo.local/prototype/runtime/v1"
 )
 
 // irHead is an IR file's head.
@@ -67,6 +70,16 @@ type irHeadType struct {
 	Fields  []irHeadVar  `json:"fields,omitempty"`
 	Methods []irHeadFunc `json:"methods,omitempty"`
 	Of      string       `json:"of,omitempty"`
+	Text    []irHeadText `json:"text,omitempty"`
+}
+
+// irHeadText is one field of a record's text (runtime.md, Text) in the
+// order the text writes them, the record's declaration order: Label is
+// the field's Ergo name the text prints, Field the struct field that
+// holds it.
+type irHeadText struct {
+	Label string `json:"label"`
+	Field string `json:"field"`
 }
 
 // irHeadFunc is a signature: a function's (Name F, or T.M for a method
@@ -99,10 +112,49 @@ type irHeadTask struct {
 // Func returns the program's failure (an error) for the exit report.
 // Host are the capabilities the host provides in that environment.
 type irHeadEntry struct {
-	Func  string   `json:"func"`
-	Env   string   `json:"env"`
-	Fails bool     `json:"fails"`
-	Host  []string `json:"host"`
+	Func  string      `json:"func"`
+	Env   string      `json:"env"`
+	Fails bool        `json:"fails"`
+	Host  []string    `json:"host"`
+	Exit  *irHeadExit `json:"exit,omitempty"`
+}
+
+// irHeadExit is main's exit cause (runtime.md, Exit causes): the Go type
+// of the failure runtime/v1's exit report ends the program with by its own
+// status (report: v1.Exit), and its fields that hold the status and the
+// message. The entry's head declares the type and its fields' types
+// (headExitTypes), as reflect reads them from the runtime.
+type irHeadExit struct {
+	Type    string `json:"type"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// headExitTypes are the exit cause of a failing entry and the head types
+// that declare it: v1.Exit as a struct, and each field type of a package
+// as the defined type of its basic kind, spelled as the IR spells a Go
+// package's type (path.Name).
+func headExitTypes() (*irHeadExit, []irHeadType) {
+	t := reflect.TypeFor[v1.Exit]()
+	spell := func(t reflect.Type) string {
+		if t.PkgPath() == "" {
+			return t.Name()
+		}
+		return t.PkgPath() + "." + t.Name()
+	}
+	var types []irHeadType
+	var fields []irHeadVar
+	for i := range t.NumField() {
+		f := t.Field(i)
+		if f.Type.PkgPath() != "" {
+			types = append(types, irHeadType{Name: spell(f.Type), Kind: "defined", Of: f.Type.Kind().String()})
+		}
+		fields = append(fields, irHeadVar{Name: f.Name, Type: spell(f.Type)})
+	}
+	types = append(types, irHeadType{Name: spell(t), Kind: "struct", Fields: fields})
+	code, _ := t.FieldByName("Code")
+	message, _ := t.FieldByName("Message")
+	return &irHeadExit{Type: spell(t), Code: code.Name, Message: message.Name}, types
 }
 
 // irHeadExtras are what the builder records for the head while it lowers:
@@ -111,13 +163,28 @@ type irHeadExtras struct {
 	bodies []irFunc
 	task   *irHeadTask
 	entry  *irHeadEntry
+	texts  map[string][]irHeadText
+}
+
+// headText records the text of the record type goType (as the Go text
+// spells it) the program writes: its fields in the text's order.
+func (l *lowerer) headText(goType string, text []irHeadText) {
+	if l.ir == nil {
+		return
+	}
+	if l.ir.head.texts == nil {
+		l.ir.head.texts = map[string][]irHeadText{}
+	}
+	l.ir.head.texts[goType] = text
 }
 
 // headAdapterMethod records the IR body of an operations adapter's method
-// (calls.go, operations) that forwards to a pure table function: receiver
-// a (local 0), the task (local 1), then the operation's parameters. call
-// is built over those locals; ret says the method returns its value.
-func (l *lowerer) headAdapterMethod(adapter, method string, call *irExpr, ret bool) {
+// (calls.go, operations) that forwards to its table function: receiver a
+// (local 0), the task (local 1), then the operation's n parameters. A
+// table function that takes the environment is given the one the Go text
+// computes (headEnvPrelude: locals e and c after the parameters); call is
+// built over those locals; ret says the method returns its value.
+func (l *lowerer) headAdapterMethod(adapter, method string, call *irExpr, ret bool, envFree bool, n int) {
 	if l.ir == nil {
 		return
 	}
@@ -125,12 +192,40 @@ func (l *lowerer) headAdapterMethod(adapter, method string, call *irExpr, ret bo
 	if ret {
 		k = "ret"
 	}
-	l.ir.head.bodies = append(l.ir.head.bodies, irFunc{Name: adapter + "." + method, Body: []*irStmt{{K: k, X: call}}})
+	f := irFunc{Name: adapter + "." + method}
+	if !envFree {
+		f.Locals = []irLocal{{Name: "e", Type: "*" + l.env()}, {Name: "c", Type: l.env()}}
+		f.Body = headEnvPrelude(l.env(), 2+n, 3+n)
+	}
+	f.Body = append(f.Body, &irStmt{K: k, X: call})
+	l.ir.head.bodies = append(l.ir.head.bodies, f)
 }
 
-// headForward is the call an adapter's method makes of the pure table
-// function fd over the method's locals: its receiver a.v (by address or
-// by value as fd takes it; ptrSource says v holds a pointer) and its n
+// headEnvPrelude is the IR of the Go text's choice of an adapter method's
+// environment (calls.go, operations): e := a.env; when e is nil or runs
+// another task, c := Env{task: t} (a copy of *e with the caller's task
+// when e is set) and e = &c. e and c are locals e and c of env's types.
+func headEnvPrelude(env string, e, c int) []*irStmt {
+	local := func(i int) *irExpr { return &irExpr{K: "local", I: i} }
+	null := func() *irExpr { return &irExpr{K: "nil", T: "*" + env} }
+	task := func(x *irExpr) *irExpr { return &irExpr{K: "field", Name: envTask, X: x} }
+	return []*irStmt{
+		{K: "def", Local: e, X: &irExpr{K: "field", Name: "env", X: local(0)}},
+		{K: "if", X: &irExpr{K: "bin", Op: "||", X: &irExpr{K: "bin", Op: "==", X: local(e), Y: null()}, Y: &irExpr{K: "bin", Op: "!=", X: task(local(e)), Y: local(1)}}, Then: []*irStmt{
+			{K: "def", Local: c, X: &irExpr{K: "lit", T: env, Elems: []*irExpr{local(1)}, Keys: []string{envTask}}},
+			{K: "if", X: &irExpr{K: "bin", Op: "!=", X: local(e), Y: null()}, Then: []*irStmt{
+				{K: "set", Local: c, X: &irExpr{K: "deref", X: local(e)}},
+				{K: "store", X: task(&irExpr{K: "addr", X: local(c)}), Y: local(1)},
+			}},
+			{K: "set", Local: e, X: &irExpr{K: "addr", X: local(c)}},
+		}},
+	}
+}
+
+// headForward is the call an adapter's method makes of the table
+// function fd over the method's locals: the environment (local 2+n, the
+// prelude's e) when fd takes one, its receiver a.v (by address or by
+// value as fd takes it; ptrSource says v holds a pointer) and its n
 // parameters, after the receiver (local 0) and the task (local 1).
 func headForward(fd *funcDecl, ptrSource bool, n int) *irExpr {
 	recv := &irExpr{K: "field", Name: "v", X: &irExpr{K: "local"}}
@@ -140,14 +235,17 @@ func headForward(fd *funcDecl, ptrSource bool, n int) *irExpr {
 	case !fd.ptr && ptrSource:
 		recv = &irExpr{K: "deref", X: recv}
 	}
-	var args []*irExpr
+	var lead, args []*irExpr
+	if !fd.envFree {
+		lead = []*irExpr{{K: "local", I: 2 + n}}
+	}
 	for i := range n {
 		args = append(args, &irExpr{K: "local", I: 2 + i})
 	}
 	if fd.method != nil {
-		return &irExpr{K: "mcall", Name: fd.name, X: recv, Args: args}
+		return &irExpr{K: "mcall", Name: fd.name, X: recv, Args: append(lead, args...)}
 	}
-	return &irExpr{K: "call", Name: fd.name, Args: append([]*irExpr{recv}, args...)}
+	return &irExpr{K: "call", Name: fd.name, Args: slices.Concat(lead, []*irExpr{recv}, args)}
 }
 
 // headedFiles is files with the head spliced into each IR file: the
@@ -161,28 +259,36 @@ func headedFiles(files []File, extras irHeadExtras) []File {
 		}
 		dir := path.Dir(f.Path)
 		h := irHead{Imports: []irHeadImport{}, Types: []irHeadType{}, Funcs: []irHeadFunc{}, Vars: []irHeadVar{}, Bodies: []irFunc{}}
-		main := false
 		for _, g := range files {
 			if path.Dir(g.Path) != dir || !strings.HasSuffix(g.Path, ".go") || strings.HasSuffix(g.Path, "_test.go") {
 				continue
 			}
-			if headGoFile(&h, g.Data) {
-				main = true
-			}
+			headGoFile(&h, g.Data)
 		}
 		signed := map[string]bool{}
 		for _, s := range h.Funcs {
 			signed[s.Name] = true
 		}
+		main := extras.entry != nil && signed[extras.entry.Func]
 		for _, b := range extras.bodies {
 			if signed[b.Name] {
 				h.Bodies = append(h.Bodies, b)
+			}
+		}
+		for j, t := range h.Types {
+			if text, ok := extras.texts[t.Name]; ok && t.Kind == "struct" {
+				h.Types[j].Text = text
 			}
 		}
 		if main {
 			h.Task, h.Entry = extras.task, extras.entry
 			if extras.entry != nil {
 				h.Entry = headEntryAsSigned(*extras.entry, h.Funcs)
+				if h.Entry.Fails {
+					exit, types := headExitTypes()
+					h.Entry.Exit = exit
+					h.Types = append(h.Types, types...)
+				}
 			}
 		}
 		sortHead(&h)
@@ -219,15 +325,17 @@ func irHeadless(data []byte) []byte {
 	return slices.Concat(data[:at], []byte("}"))
 }
 
-// headGoFile adds the declarations of the Go file src to h and reports
-// whether it declares Go's func main.
-func headGoFile(h *irHead, src []byte) bool {
+// headGoFile adds the declarations of the Go file src to h, each as
+// written: it gives no name a meaning (q7). The entry's package is the one
+// that signs the function the builder's entry fact names (headedFiles), so
+// Go's main, its init functions and blank declarations are listed like any
+// other and named by nothing a body reaches.
+func headGoFile(h *irHead, src []byte) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, "", src, parser.SkipObjectResolution)
 	if err != nil {
-		return false
+		return
 	}
-	main := false
 	for _, is := range file.Imports {
 		p := strings.Trim(is.Path.Value, `"`)
 		name := path.Base(p)
@@ -241,13 +349,6 @@ func headGoFile(h *irHead, src []byte) bool {
 	for _, d := range file.Decls {
 		switch d := d.(type) {
 		case *ast.FuncDecl:
-			if d.Recv == nil && d.Name.Name == "main" {
-				main = true
-				continue
-			}
-			if d.Name.Name == "init" || d.Name.Name == "_" {
-				continue
-			}
 			f := headSig(d.Name.Name, d.Type)
 			if d.Recv != nil && len(d.Recv.List) == 1 {
 				f.Recv = headExpr(d.Recv.List[0].Type)
@@ -258,24 +359,18 @@ func headGoFile(h *irHead, src []byte) bool {
 			for _, s := range d.Specs {
 				switch s := s.(type) {
 				case *ast.TypeSpec:
-					if s.Name.Name == "_" {
-						continue
-					}
 					h.Types = append(h.Types, headType(s))
 				case *ast.ValueSpec:
 					if d.Tok != token.VAR || s.Type == nil {
 						continue
 					}
 					for _, n := range s.Names {
-						if n.Name != "_" {
-							h.Vars = append(h.Vars, irHeadVar{Name: n.Name, Type: headExpr(s.Type)})
-						}
+						h.Vars = append(h.Vars, irHeadVar{Name: n.Name, Type: headExpr(s.Type)})
 					}
 				}
 			}
 		}
 	}
-	return main
 }
 
 func headType(s *ast.TypeSpec) irHeadType {

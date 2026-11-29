@@ -5,6 +5,7 @@
 // read.
 
 import option
+import strings
 
 // Spec is a job to run: Steps of work, and the step at which it fails,
 // FailAt, or 0 when no step fails.
@@ -68,6 +69,15 @@ func Rank(s State) int {
 	case Finished, Failed, Cancelled:
 		1000000
 	}
+}
+
+// Summary is each job as ID:Name:Rank of its state, joined by commas.
+func Summary(js []Job) string {
+	let mut parts = []string{}
+	for j in js {
+		parts = parts.Append("\(j.ID):\(j.Name):\(Rank(j.State))")
+	}
+	strings.Join(parts, ",")
 }
 
 // small is a spec the server accepts, from any two ints.

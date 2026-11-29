@@ -1,0 +1,450 @@
+import config
+import github.com/cevr/ergo/modules/atlas/adapter
+import github.com/cevr/ergo/modules/atlas/turn
+import http
+import json
+import llm
+import option
+import strconv
+import strings
+import sync
+
+// GoModel is one chat model OpenCode Go serves, as declared data: its id, its maker (the model list's canonical_id is maker/model, as models.dev names it), its list prices in micro-dollars per million tokens (input, output, cache read, cache write; 0 where the list gives none) and its context and output limits.
+type GoModel {
+	ID         string,
+	Maker      string,
+	Input      int64,
+	Output     int64,
+	CacheRead  int64,
+	CacheWrite int64,
+	Context    int,
+	MaxOutput  int,
+}
+
+// GoModels is the OpenCode Go chat models atlas runs, read from the gateway's model list (GET https://opencode.ai/inference/go/v1/models, 2026-11-29). Atlas sends every one over Chat Completions; the gateway translates for a model whose own API is another (docs: console/harnesses, Base URLs). A cache write priced per lifetime takes the 5-minute price.
+func GoModels() []GoModel {
+	[]GoModel{
+		GoModel{ID: "kimi-k3.1-pro", Maker: "moonshotai", Input: 2000000, Output: 10000000, CacheRead: 200000, CacheWrite: 2000000, Context: 1048576, MaxOutput: 1048576},
+		GoModel{ID: "kimi-k3", Maker: "moonshotai", Input: 3000000, Output: 15000000, CacheRead: 300000, CacheWrite: 3000000, Context: 1048576, MaxOutput: 1048576},
+		GoModel{ID: "qwen4-max", Maker: "alibaba", Input: 1500000, Output: 4500000, CacheRead: 75000, CacheWrite: 1875000, Context: 1000000, MaxOutput: 262144},
+		GoModel{ID: "deepseek-v4.1-flash", Maker: "deepseek", Input: 150000, Output: 600000, CacheRead: 3000, CacheWrite: 0, Context: 1000000, MaxOutput: 384000},
+		GoModel{ID: "minimax-m3.1-flash", Maker: "minimax", Input: 150000, Output: 600000, CacheRead: 15000, CacheWrite: 0, Context: 1000000, MaxOutput: 512000},
+		GoModel{ID: "glm-5.3", Maker: "zhipuai", Input: 1400000, Output: 4400000, CacheRead: 260000, CacheWrite: 0, Context: 1000000, MaxOutput: 131072},
+		GoModel{ID: "claude-haiku-5-5", Maker: "anthropic", Input: 100000, Output: 500000, CacheRead: 10000, CacheWrite: 125000, Context: 1000000, MaxOutput: 128000},
+	}
+}
+
+// GoModelOf is the declared model id names, if atlas declares it.
+func GoModelOf(id string) option.Option[GoModel] {
+	for _, m in GoModels() {
+		if m.ID == id {
+			return option.Some[GoModel]{Value: m}
+		}
+	}
+	option.None
+}
+
+// GoCachePolicy is how OpenCode Go caches, as declared data: the gateway caches a prompt's prefix itself (no breakpoints in the request) and routes a conversation by the session id it is sent in the x-opencode-session header, so a thread keeps one session id for all its turns (docs: console/go, Where can I use it).
+type GoCachePolicy {
+	SessionHeader string,
+	Breakpoints   bool,
+}
+
+// OpenCodeGoCache is OpenCode Go's cache policy.
+func OpenCodeGoCache() GoCachePolicy { GoCachePolicy{SessionHeader: "x-opencode-session", Breakpoints: false} }
+
+// SessionHeaders are the headers that keep one thread's turns on one OpenCode session.
+func SessionHeaders(session string) []http.Field {
+	[]http.Field{http.Field{Name: OpenCodeGoCache().SessionHeader, Value: session}}
+}
+
+// Spend is tokens spent: input (uncached, cache reads and cache writes) and output.
+type Spend {
+	Input  int,
+	Output int,
+}
+
+// SpendOf is what usage spends.
+func SpendOf(u llm.Usage) Spend { Spend{Input: u.Input + u.CacheRead + u.CacheWrite, Output: u.Output} }
+
+// CostMicros is usage's list cost on m, in micro-dollars.
+func CostMicros(m GoModel, u llm.Usage) int64 {
+	(int64(u.Input)*m.Input + int64(u.Output)*m.Output + int64(u.CacheRead)*m.CacheRead + int64(u.CacheWrite)*m.CacheWrite) / int64(1000000)
+}
+
+// SpendBoundReason is the refusal a client gives once its spend bound is reached.
+func SpendBoundReason() string { "spend bound reached" }
+
+func microsOfPrice(v json.Value) int64 {
+	match v {
+	case json.Num:
+		let f = strconv.ParseFloat(EncodeJSONValue(v)) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return int64(0)
+		}
+		int64(f*1000000.0 + 0.5)
+	case json.Object:
+		match JSONField(v, "5m") {
+		case option.Some[json.Value] as w:
+			microsOfPrice(w.Value)
+		case option.None:
+			int64(0)
+		}
+	case _:
+		int64(0)
+	}
+}
+
+func priceAt(v json.Value, path []string) int64 {
+	let mut cur = v
+	for _, k in path {
+		match JSONField(cur, k) {
+		case option.Some[json.Value] as f:
+			cur = f.Value
+		case option.None:
+			return int64(0)
+		}
+	}
+	microsOfPrice(cur)
+}
+
+func intAt(v json.Value, outer string, key string) int {
+	match JSONField(v, outer) {
+	case option.Some[json.Value] as o:
+		match JSONIntField(o.Value, key) {
+		case option.Some[int64] as n:
+			int(n.Value)
+		case option.None:
+			0
+		}
+	case option.None:
+		0
+	}
+}
+
+// ParseGoCatalog reads the chat models of a model-list response ({"object":"list","data":[...]}): each model's id, its maker from canonical_id, its text prices and its limits. A model with no canonical_id has no maker, so atlas cannot check a verifier's family against it.
+func ParseGoCatalog(body string) []GoModel fails llm.InvalidResponse {
+	let obj = try DecodeJSONObject(body)
+	let mut out = []GoModel{}
+	for _, item in JSONArrayField(obj, "data") {
+		if JSONStringField(item, "type") != (option.Some[string]{Value: "chat"}) {
+			continue
+		}
+		let id = match JSONStringField(item, "id") {
+		case option.Some[string] as s:
+			s.Value
+		case option.None:
+			continue
+		}
+		let maker = match JSONStringField(item, "canonical_id") {
+		case option.Some[string] as c:
+			let cut = strings.Index(c.Value, "/")
+			if cut > 0 { c.Value.Slice(0, cut) } else { "" }
+		case option.None:
+			""
+		}
+		let text = match JSONField(item, "cost") {
+		case option.Some[json.Value] as c:
+			match JSONField(c.Value, "text") {
+			case option.Some[json.Value] as t:
+				t.Value
+			case option.None:
+				JSONObject([]json.Member{})
+			}
+		case option.None:
+			JSONObject([]json.Member{})
+		}
+		out = out.Append(GoModel{
+			ID:         id,
+			Maker:      maker,
+			Input:      priceAt(text, []string{"input", "price"}),
+			Output:     priceAt(text, []string{"output", "price"}),
+			CacheRead:  priceAt(text, []string{"input", "cache", "read"}),
+			CacheWrite: priceAt(text, []string{"input", "cache", "write"}),
+			Context:    intAt(item, "limit", "context"),
+			MaxOutput:  intAt(item, "limit", "output"),
+		})
+	}
+	out
+}
+
+func resetsAtMs(body string) option.Option[int64] {
+	let at = strings.Index(body, `"resetsAt"`)
+	if at < 0 {
+		return option.None
+	}
+	let rest = body.Slice(at+10, body.Len())
+	let open = strings.Index(rest, `"`)
+	if open < 0 {
+		return option.None
+	}
+	let tail = rest.Slice(open+1, rest.Len())
+	let close = strings.Index(tail, `"`)
+	if close < 0 {
+		return option.None
+	}
+	ParseISOMillis(tail.Slice(0, close))
+}
+
+// ParseISOMillis reads an ISO 8601 UTC time (2026-11-21T15:00:00.000Z, the form the gateway's resetsAt takes) as Unix milliseconds.
+func ParseISOMillis(text string) option.Option[int64] {
+	if text.Len() < 20 || text.Slice(4, 5) != "-" || text.Slice(10, 11) != "T" || !strings.HasSuffix(text, "Z") {
+		return option.None
+	}
+	let y = strconv.Atoi(text.Slice(0, 4)) catch {
+	case _:
+		return option.None
+	}
+	let mo = strconv.Atoi(text.Slice(5, 7)) catch {
+	case _:
+		return option.None
+	}
+	let d = strconv.Atoi(text.Slice(8, 10)) catch {
+	case _:
+		return option.None
+	}
+	let h = strconv.Atoi(text.Slice(11, 13)) catch {
+	case _:
+		return option.None
+	}
+	let mi = strconv.Atoi(text.Slice(14, 16)) catch {
+	case _:
+		return option.None
+	}
+	let s = strconv.Atoi(text.Slice(17, 19)) catch {
+	case _:
+		return option.None
+	}
+	let yy = if mo <= 2 { y - 1 } else { y }
+	let era = (if yy >= 0 { yy } else { yy - 399 }) / 400
+	let yoe = yy - era*400
+	let mp = (mo + 9) % 12
+	let doy = (153*mp+2)/5 + d - 1
+	let doe = yoe*365 + yoe/4 - yoe/100 + doy
+	let days = int64(era*146097 + doe - 719468)
+	option.Some[int64]{Value: ((days*int64(24)+int64(h))*int64(60)+int64(mi))*int64(60000) + int64(s)*int64(1000)}
+}
+
+func goLimitName(body string) string {
+	let at = strings.Index(body, `"limitName"`)
+	if at < 0 {
+		return "usage"
+	}
+	let rest = body.Slice(at+11, body.Len())
+	let open = strings.Index(rest, `"`)
+	if open < 0 {
+		return "usage"
+	}
+	let tail = rest.Slice(open+1, rest.Len())
+	let close = strings.Index(tail, `"`)
+	if close < 0 { "usage" } else { tail.Slice(0, close) }
+}
+
+// GoWindowMs is OpenCode Go's shortest limit window, five hours (docs: console/go, Usage limits): a spent quota that names no reset is held this long.
+func GoWindowMs() int64 { int64(18000000) }
+
+// QuotaSpentReason is the refusal of a spent OpenCode quota, naming the limit.
+func QuotaSpentReason(limit string) string { "OpenCode Go \(limit) limit reached" }
+
+// ClassifyOpenCodeFailure maps an OpenCode gateway's error (status, headers, the {"type":"error","error":{"type","message"},"metadata"} body) as OpenCode's own client reads it: a spent quota (GoUsageLimitError, FreeUsageLimitError, CreditLimitExceeded, 402) is refused, never retried, and holds until its retry-after, else its body's resetsAt, else one Go window; any other status maps as ClassifyHTTPFailure does (401 and a 403 such as EntitlementError are Unauthorized, a 429 rate limit is retried after its retry-after).
+func ClassifyOpenCodeFailure(status int, headers []http.Field, body string, nowMs int64) HTTPFailureMapping {
+	let details = ExtractErrorDetails(body)
+	let code = match details.Code {
+	case option.Some[string] as c:
+		c.Value
+	case option.None:
+		""
+	}
+	if status == 402 || code == "GoUsageLimitError" || code == "FreeUsageLimitError" || code == "CreditLimitExceeded" {
+		let rate = ParseRateLimitHeaders(headers, nowMs)
+		let reset = match rate.RetryAfterMs {
+		case option.Some[int64] as ms:
+			nowMs + ms.Value
+		case option.None:
+			match resetsAtMs(body) {
+			case option.Some[int64] as at:
+				at.Value
+			case option.None:
+				nowMs + GoWindowMs()
+			}
+		}
+		return HTTPFailureMapping{LLM: llm.Refused{Reason: QuotaSpentReason(goLimitName(body))}, Turn: turn.FailureUsageLimit{ResetAtMs: reset}, RateLimit: rate}
+	}
+	ClassifyHTTPFailure(status, headers, body, nowMs)
+}
+
+// GoShape is one response of the scripted OpenCode Go fake, in the gateway's shapes: a reply (its text, its tool calls, the tokens it reports), a 401 for a bad key, a 403 for a key with no Go subscription, a 429 rate limit with or without retry-after, and a 429 spent quota (GoUsageLimitError) with or without retry-after.
+type GoShape = GoReply{Text string, Calls []llm.Call, Input int, Output int, CacheRead int} | GoBadKey{} | GoNoSubscription{} | GoRateLimited{RetryAfterSec int} | GoQuotaSpent{Limit string, RetryAfterSec int, ResetsAt string}
+
+func goUsageJSON(r GoReply) string {
+	"{\"prompt_tokens\":\(r.Input + r.CacheRead),\"completion_tokens\":\(r.Output),\"prompt_tokens_details\":{\"cached_tokens\":\(r.CacheRead)},\"cost\":0,\"opencode\":{\"billing_source\":\"go\",\"list_cost\":0,\"tokens\":{\"input\":\(r.Input),\"output\":\(r.Output),\"reasoning\":0,\"cache_read\":\(r.CacheRead),\"cache_write_5m\":0,\"cache_write_1h\":0}}}"
+}
+
+func goCallsJSON(calls []llm.Call, streaming bool) string {
+	let mut parts = []string{}
+	for i, c in calls {
+		let args = EncodeJSONValue(JSONString(c.Arguments))
+		let idx = if streaming { "\"index\":\(i)," } else { "" }
+		parts = parts.Append("{\(idx)\"id\":\"\(c.Id)\",\"type\":\"function\",\"function\":{\"name\":\"\(c.Name)\",\"arguments\":\(args)}}")
+	}
+	"[" + strings.Join(parts, ",") + "]"
+}
+
+func goRetryHeader(sec int) []http.Field {
+	if sec > 0 { []http.Field{http.Field{Name: "Retry-After", Value: strconv.Itoa(sec)}} } else { []http.Field{} }
+}
+
+// GoResponse is shape as the gateway sends it to req: a reply as Chat Completions JSON, or as server-sent events ending in [DONE] with the usage on the last chunk when req streams; an error as its status and body.
+func GoResponse(req http.Request, shape GoShape) http.Response needs http.Streaming {
+	match shape {
+	case GoReply as r:
+		let text = EncodeJSONValue(JSONString(r.Text))
+		let finish = if r.Calls.Len() > 0 { "tool_calls" } else { "stop" }
+		let calls = if r.Calls.Len() > 0 { `,"tool_calls":` + goCallsJSON(r.Calls, readStreamFlagFromBody(req)) } else { "" }
+		if !readStreamFlagFromBody(req) {
+			return http.Response{Status: 200, Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}}, Body: "{\"id\":\"gen_go\",\"object\":\"chat.completion\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\(text)\(calls)},\"finish_reason\":\"\(finish)\"}],\"usage\":\(goUsageJSON(r))}"}
+		}
+		let events = []http.ServerEvent{
+			http.ServerEvent{Event: "", Data: "{\"id\":\"gen_go\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\(text)\(calls)},\"finish_reason\":null}]}", ID: ""},
+			http.ServerEvent{Event: "", Data: "{\"id\":\"gen_go\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"\(finish)\"}]}", ID: ""},
+			http.ServerEvent{Event: "", Data: "{\"id\":\"gen_go\",\"choices\":[],\"usage\":\(goUsageJSON(r))}", ID: ""},
+			http.ServerEvent{Event: "", Data: "[DONE]", ID: ""},
+		}
+		let sse = http.WriteEvents(events) catch {
+		case http.Unwritable:
+			return http.Response{Status: 500, Header: []http.Field{}, Body: "unwritable"}
+		}
+		http.Response{Status: 200, Header: []http.Field{http.Field{Name: "Content-Type", Value: "text/event-stream"}}, Body: sse}
+	case GoBadKey:
+		http.Response{Status: 401, Header: []http.Field{}, Body: `{"type":"error","error":{"type":"AuthError","message":"Invalid API key."}}`}
+	case GoNoSubscription:
+		http.Response{Status: 403, Header: []http.Field{}, Body: `{"type":"error","error":{"type":"EntitlementError","message":"OpenCode Go subscription required."}}`}
+	case GoRateLimited as r:
+		http.Response{Status: 429, Header: goRetryHeader(r.RetryAfterSec), Body: `{"error":{"type":"server_error","message":"Upstream request failed: Rate limit exceeded."}}`}
+	case GoQuotaSpent as q:
+		let resets = if q.ResetsAt != "" { ",\"resetsAt\":\"\(q.ResetsAt)\"" } else { "" }
+		http.Response{Status: 429, Header: goRetryHeader(q.RetryAfterSec), Body: "{\"type\":\"error\",\"error\":{\"type\":\"GoUsageLimitError\",\"message\":\"Go usage limit exceeded\"},\"metadata\":{\"workspace\":\"wrk_fake\",\"limitName\":\"\(q.Limit)\"\(resets)}}"}
+	}
+}
+
+// GoFake is the scripted OpenCode Go gateway: it answers each request with the next of shapes, and the last one again once they run out. It never calls the network.
+func GoFake(shapes []GoShape) func(http.Request) http.Response needs http.Streaming {
+	let next = sync.NewRef[int](0)
+	func(req http.Request) http.Response needs http.Streaming {
+		let i = next.Get()
+		next.Set(i + 1)
+		if shapes.Len() == 0 {
+			return http.Response{Status: 500, Header: []http.Field{}, Body: "no shapes"}
+		}
+		GoResponse(req, shapes[if i < shapes.Len() { i } else { shapes.Len() - 1 }])
+	}
+}
+
+func posMod(x int, m int) int { ((x % m) + m) % m }
+
+func goLawReply() GoShape { GoReply{Text: "ok-go", Calls: []llm.Call{}, Input: 8, Output: 3, CacheRead: 0} }
+
+func goLawClient(shapes []GoShape) DirectClient fails DirectProviderError | http.InvalidClient {
+	try makeInMemLawClient(adapter.OpenCodeGoDirect, "kimi-k3.1-pro", "acc-go", BearerAuth{Token: config.NewRedacted("sk-oc-go")}, GoFake(shapes))
+}
+
+// GoShapesClassify: each error shape of the gateway reaches the turn as OpenCode's own client reads it: a bad key and a key with no subscription are unauthorized, a rate limit is retried after its retry-after (one minute without one), and a spent quota is refused, never retried, until its retry-after, else its resetsAt, else one Go window.
+law GoShapesClassify(sec int) {
+	let s = 1 + posMod(sec, 3600)
+	let now = int64(1795000000000)
+	let req = http.Request{Method: "POST", Path: "/", RawPath: "/", Query: []http.Field{}, Header: []http.Field{}, Body: http.Buffered{Text: `{"stream":false}`}}
+	let rec = http.NewRecorder()
+	let mapOf = func(shape GoShape) HTTPFailureMapping {
+		let resp = with context { http.Streaming: rec } { GoResponse(req, shape) }
+		ClassifyOpenCodeFailure(resp.Status, resp.Header, resp.Body, now)
+	}
+	let bad = mapOf(GoBadKey)
+	let noSub = mapOf(GoNoSubscription)
+	let rate = mapOf(GoRateLimited{RetryAfterSec: s})
+	let rateBare = mapOf(GoRateLimited{RetryAfterSec: 0})
+	let spent = mapOf(GoQuotaSpent{Limit: "5 hour", RetryAfterSec: s, ResetsAt: "2026-11-21T15:00:00.000Z"})
+	let spentAt = mapOf(GoQuotaSpent{Limit: "weekly", RetryAfterSec: 0, ResetsAt: "2026-11-23T00:00:00.000Z"})
+	let spentBare = mapOf(GoQuotaSpent{Limit: "monthly", RetryAfterSec: 0, ResetsAt: ""})
+		bad.LLM == llm.Unauthorized && noSub.LLM == llm.Unauthorized &&
+		rate.LLM == llm.RateLimited{After: option.Some[int]{Value: s * 1000}} && rate.Turn == turn.FailureUsageLimit{ResetAtMs: now + int64(s*1000)} &&
+		rateBare.Turn == turn.FailureUsageLimit{ResetAtMs: now + int64(60000)} &&
+		spent.LLM == llm.Refused{Reason: QuotaSpentReason("5 hour")} && spent.Turn == turn.FailureUsageLimit{ResetAtMs: now + int64(s*1000)} &&
+		spentAt.LLM == llm.Refused{Reason: QuotaSpentReason("weekly")} && spentAt.Turn == turn.FailureUsageLimit{ResetAtMs: int64(1795392000000)} &&
+		spentBare.Turn == turn.FailureUsageLimit{ResetAtMs: now + GoWindowMs()}
+}
+
+// GoUsageIsTheGatewaysTokens: a Go reply's usage is the tokens the gateway billed (opencode.tokens: input without cache reads, output, cache reads), buffered or streamed, and its spend and list cost follow from them.
+law GoUsageIsTheGatewaysTokens(a int, b int, c int) {
+	let input = 1 + posMod(a, 100000)
+	let output = 1 + posMod(b, 100000)
+	let cached = posMod(c, 100000)
+	let shape = GoReply{Text: "t", Calls: []llm.Call{}, Input: input, Output: output, CacheRead: cached}
+	let client = goLawClient([]GoShape{shape}) catch {
+	case _:
+		return false
+	}
+	let r = llm.Request{System: "s", Messages: []llm.Message{llm.User{Text: "hi"}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 16}
+	let t = client.Generate(r) catch {
+	case _:
+		return false
+	}
+	let other = goLawClient([]GoShape{shape}) catch {
+	case _:
+		return false
+	}
+	let streamed = other.StreamEach(r, func(_ llm.Delta) {}) catch {
+	case _:
+		return false
+	}
+	let want = llm.Usage{Input: input, Output: output, CacheRead: cached, CacheWrite: 0}
+	let kimi = match GoModelOf("kimi-k3.1-pro") {
+	case option.Some[GoModel] as m:
+		m.Value
+	case option.None:
+		return false
+	}
+		t.Usage == want && streamed.Usage == want && SpendOf(want) == Spend{Input: input + cached, Output: output} &&
+		CostMicros(kimi, want) == (int64(input)*int64(2000000)+int64(output)*int64(10000000)+int64(cached)*int64(200000))/int64(1000000)
+}
+
+// GoToolCallsRoundTrip: a Go reply with tool calls reaches the turn as those calls, whole, buffered and streamed.
+law GoToolCallsRoundTrip(n int) {
+	let k = 1 + posMod(n, 3)
+	let mut calls = []llm.Call{}
+	for i in 0..k {
+		calls = calls.Append(llm.Call{Id: "call_\(i)", Name: "read", Arguments: "{\"path\":\"f\(i).md\"}"})
+	}
+	let shape = GoReply{Text: "", Calls: calls, Input: 5, Output: 2, CacheRead: 0}
+	let r = llm.Request{System: "s", Messages: []llm.Message{llm.User{Text: "hi"}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 16}
+	let bc = goLawClient([]GoShape{shape}) catch {
+	case _:
+		return false
+	}
+	let sc = goLawClient([]GoShape{shape}) catch {
+	case _:
+		return false
+	}
+	let b = bc.Generate(r) catch {
+	case _:
+		return false
+	}
+	let s = sc.StreamEach(r, func(_ llm.Delta) {}) catch {
+	case _:
+		return false
+	}
+	b.Calls == calls && s.Calls == calls && b.Stop == llm.ToolUse && s.Stop == llm.ToolUse
+}
+
+// TheCatalogIsTheGatewaysList: the declared models are what the gateway's model list says of them (makers from canonical_id, prices, limits), read from the list's own shape.
+law TheCatalogIsTheGatewaysList() {
+	let list = `{"object":"list","data":[{"id":"kimi-k3.1-pro","object":"model","owned_by":"opencode","canonical_id":"moonshotai/kimi-k3.1-pro","type":"chat","limit":{"context":1048576,"output":1048576},"cost":{"text":{"input":{"price":2,"cache":{"read":0.2,"write":2}},"output":{"price":10}}}},{"id":"qwen4-max","object":"model","owned_by":"opencode","canonical_id":"alibaba/qwen4-max","type":"chat","limit":{"context":1000000,"output":262144},"cost":{"text":{"input":{"price":1.5,"cache":{"read":0.075,"write":{"5m":1.875,"1h":3}}},"output":{"price":4.5}}}},{"id":"deepseek-v4.1-flash","object":"model","owned_by":"opencode","canonical_id":"deepseek/deepseek-v4.1-flash-1017","type":"chat","limit":{"context":1000000,"output":384000},"cost":{"text":{"input":{"price":0.15,"cache":{"read":0.003}},"output":{"price":0.6}}}},{"id":"qwen3-embedding-8b","object":"model","owned_by":"opencode","canonical_id":"alibaba/qwen3-embedding-8b","type":"embedding"}]}`
+	let parsed = ParseGoCatalog(list) catch {
+	case llm.InvalidResponse:
+		return false
+	}
+	let mut ok = parsed.Len() == 3
+	for _, m in parsed {
+		ok = ok && GoModelOf(m.ID) == option.Some[GoModel]{Value: m}
+	}
+	ok
+}

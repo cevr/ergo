@@ -21,7 +21,6 @@ var unmaskedField = regexp.MustCompile(`\bAccountID:\s*string\(`)
 // atlasLoginKeys are the interpolations of a login that build a key or an id, never printed: a reset claim's key, a store key, a hold's command id, a fake provider's token and a turn's command id.
 var atlasLoginKeys = []string{
 	"modules/atlas/memory/state.ergo\t\"\\(string(accountID))|",
-	"modules/atlas/memory/refusal.ergo\t\"hold\\n\\(h.Scope)\\n\\(h.Login)",
 	"modules/atlas/refusal/desk.ergo\t\"refusal-hold-\\(h.Scope)-\\(h.Login)",
 	"modules/atlas/refusal/scope.ergo\tfunc modelKey(",
 	"examples/atlas/cmd/atlas/pool.ergo\tconfig.NewRedacted(\"fake-\\(login)\")",

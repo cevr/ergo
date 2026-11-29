@@ -1,6 +1,7 @@
 import confparse/toml
 import core
 import option
+import slices
 import strconv
 import strings
 
@@ -217,19 +218,10 @@ func level(src Source, key string) Level fails WrongType | BadChoice {
 // known fails when t has a key that is not one of keys.
 func known(t toml.Table, keys []string) fails UnknownKey {
 	for e in t.Entries {
-		if !has(keys, e.Key) {
+		if !slices.Contains(keys, e.Key) {
 			return UnknownKey{At: e.KeyAt, Table: t.Name, Key: e.Key}
 		}
 	}
-}
-
-func has(xs []string, x string) bool {
-	for s in xs {
-		if s == x {
-			return true
-		}
-	}
-	false
 }
 
 // single is the table [name] of d, if d has it.

@@ -82,7 +82,7 @@ func validate(w mut report, s Schema, v stdjson.Value, path string) {
 	case IsString as str:
 		match v {
 		case stdjson.Str as t:
-			if str.Enum.Len() > 0 && !has(str.Enum, t.Value) {
+			if str.Enum.Len() > 0 && !slices.Contains(str.Enum, t.Value) {
 				add(w, NotInEnum{Path: path, Text: t.Value})
 			}
 			let n = utf8.RuneCount(t.Value)
@@ -141,7 +141,7 @@ func validate(w mut report, s Schema, v stdjson.Value, path string) {
 			if obj.Closed {
 				let mut seen = []string{}
 				for m in o.Members {
-					if slices.IndexFunc(obj.Props, func(p Prop) bool { p.Name == m.Key }) < 0 && !has(seen, m.Key) {
+					if slices.IndexFunc(obj.Props, func(p Prop) bool { p.Name == m.Key }) < 0 && !slices.Contains(seen, m.Key) {
 						add(w, ExtraMember{Path: path, Name: m.Key})
 						seen = seen.Append(m.Key)
 					}

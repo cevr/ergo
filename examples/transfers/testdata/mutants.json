@@ -165,7 +165,7 @@
       "name": "fk4b-view-cancel-all-always",
       "origin": "wf10/fk4b",
       "file": "examples/transfers/screen/screen.ergo",
-      "from": "\t\tif anySending(d) {\n",
+      "from": "\t\tif desk.AnySending(d) {\n",
       "to": "\t\tif true {\n",
       "rule": "Cancel all is on the screen only while a transfer sends, as upstream's (case scenes).",
       "anchor": {

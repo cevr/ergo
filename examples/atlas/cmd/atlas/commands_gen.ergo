@@ -8,6 +8,8 @@ func Commands() []Command {
 		declDrillCommand(),
 		imageDaemonCommand(),
 		imageDrillCommand(),
+		loginCommand(),
+		loginDrillCommand(),
 		mcpCommand(),
 		meterDrillCommand(),
 		noHerdCommand(),

@@ -141,7 +141,7 @@ let defaultLandingsLimit = 5
 let maxLandingsLimit = 50
 
 func parsePageLimit(opt json.Optional[int]) int fails InvalidInput {
-	match optionalToOption[int](opt) {
+	match json.OptionOf[int](opt) {
 	case option.Some[int] as n:
 		if n.Value < 1 || n.Value > maxPageLimit {
 			return InvalidInput{Field: "limit", Why: "must be between 1 and \(maxPageLimit)"}
@@ -153,7 +153,7 @@ func parsePageLimit(opt json.Optional[int]) int fails InvalidInput {
 }
 
 func parsePageOffset(opt json.Optional[int]) int fails InvalidInput {
-	match optionalToOption[int](opt) {
+	match json.OptionOf[int](opt) {
 	case option.Some[int] as n:
 		if n.Value < 0 {
 			return InvalidInput{Field: "offset", Why: "must be >= 0"}
@@ -165,7 +165,7 @@ func parsePageOffset(opt json.Optional[int]) int fails InvalidInput {
 }
 
 func parseLandingsLimit(opt json.Optional[int]) int fails InvalidInput {
-	match optionalToOption[int](opt) {
+	match json.OptionOf[int](opt) {
 	case option.Some[int] as n:
 		if n.Value < 0 || n.Value > maxLandingsLimit {
 			return InvalidInput{Field: "landingsLimit", Why: "must be between 0 and \(maxLandingsLimit)"}
@@ -177,7 +177,7 @@ func parseLandingsLimit(opt json.Optional[int]) int fails InvalidInput {
 }
 
 func parseUnitStatusFilter(status json.Optional[string]) option.Option[UnitStatus] fails InvalidInput {
-	let opt = optionalToOption[string](status)
+	let opt = json.OptionOf[string](status)
 	try requireOptionalText("status", opt)
 	match opt {
 	case option.Some[string] as st:
@@ -193,7 +193,7 @@ func parseUnitStatusFilter(status json.Optional[string]) option.Option[UnitStatu
 }
 
 func parseDecisionStatusOpt(status json.Optional[string]) option.Option[DecisionStatus] fails InvalidInput {
-	let opt = optionalToOption[string](status)
+	let opt = json.OptionOf[string](status)
 	try requireOptionalText("status", opt)
 	match opt {
 	case option.Some[string] as st:
@@ -209,7 +209,7 @@ func parseDecisionStatusOpt(status json.Optional[string]) option.Option[Decision
 }
 
 func parseOrderAscending(order json.Optional[string]) bool fails InvalidInput {
-	let opt = optionalToOption[string](order)
+	let opt = json.OptionOf[string](order)
 	try requireOptionalText("order", opt)
 	match opt {
 	case option.Some[string] as o:
@@ -227,7 +227,7 @@ func parseOrderAscending(order json.Optional[string]) bool fails InvalidInput {
 }
 
 func optTextFilter(field string, v json.Optional[string]) option.Option[string] fails InvalidInput {
-	let opt = optionalToOption[string](v)
+	let opt = json.OptionOf[string](v)
 	try requireOptionalText(field, opt)
 	opt
 }
@@ -299,12 +299,12 @@ func DecisionRecord(s Service, req DecisionRecordInput) Decision fails NotFound 
 		ID:         req.ID,
 		Category:   req.Category,
 		Scope:      req.Scope,
-		UnitID:     optionalToOption[string](req.UnitID),
+		UnitID:     json.OptionOf[string](req.UnitID),
 		Title:      req.Title,
 		Body:       req.Body,
 		Status:     status,
-		Supersedes: optionalToOption[string](req.Supersedes),
-		CreatedAt:  optionalToOption[string](req.CreatedAt),
+		Supersedes: json.OptionOf[string](req.Supersedes),
+		CreatedAt:  json.OptionOf[string](req.CreatedAt),
 	}
 	let _ = try s.store.Execute(envelope(s, req.CommandID, req.Actor, cmd))
 	match try s.store.Decision(req.Repo, req.Run, req.ID) {
@@ -340,8 +340,8 @@ func LandingRecord(s Service, req LandingRecordInput) Landing fails NotFound | A
 		Head:          req.Head,
 		Tips:          req.Tips,
 		Summary:       req.Summary,
-		LogPath:       optionalToOption[string](req.LogPath),
-		LandedAt:      optionalToOption[string](req.LandedAt),
+		LogPath:       json.OptionOf[string](req.LogPath),
+		LandedAt:      json.OptionOf[string](req.LandedAt),
 	}
 	let _ = try s.store.Execute(envelope(s, req.CommandID, req.Actor, cmd))
 	match try s.store.Landing(req.Repo, req.Run, req.LandingNumber) {
@@ -369,10 +369,10 @@ func EventRecord(s Service, req EventRecordInput) LedgerEvent fails NotFound | A
 		Repo:      req.Repo,
 		Run:       req.Run,
 		Kind:      req.Kind,
-		UnitID:    optionalToOption[string](req.UnitID),
+		UnitID:    json.OptionOf[string](req.UnitID),
 		Summary:   req.Summary,
-		SourceKey: optionalToOption[string](req.SourceKey),
-		CreatedAt: optionalToOption[string](req.CreatedAt),
+		SourceKey: json.OptionOf[string](req.SourceKey),
+		CreatedAt: json.OptionOf[string](req.CreatedAt),
 	}
 	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, cmd))
 	for ev in done.Events {

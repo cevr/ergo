@@ -1,0 +1,122 @@
+import config
+import fs
+import github.com/cevr/ergo/modules/atlas/adapter
+import github.com/cevr/ergo/modules/atlas/api
+import github.com/cevr/ergo/modules/atlas/credential
+import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/providers/direct
+import github.com/cevr/ergo/modules/atlas/session
+import github.com/cevr/ergo/modules/atlas/unitrun
+import http
+import io
+import option
+import os
+import strings
+
+// keysPathOf is the credential store of a store at path: beside it, as <path>.keys; none for a memory store.
+func keysPathOf(path string) string {
+	if path == ":memory:" { "" } else { path + ".keys" }
+}
+
+// keysOf is the credential store of the store at path: its file, or memory for a memory store.
+func keysOf(path string) credential.Keys needs os.Ambient {
+	let p = keysPathOf(path)
+	if p == "" {
+		return credential.NewMemoryKeys()
+	}
+	credential.FileKeysAt(fs.NewHost(), p)
+}
+
+// gatewayLimits are a live gateway's bounds: a whole reply (a long stream) of up to 32 MiB, read within ten minutes.
+func gatewayLimits() http.Limits {
+	http.Limits{MaxBodyBytes: 33554432, MaxHeaderBytes: 65536, IdleTimeout: 90s, ReadHeaderTimeout: 120s, ReadBodyTimeout: 600s}
+}
+
+// liveNetsOf are the live gateways of the families keys has a key for, made now (a process may dial only from its start): each a Net that holds its key, which no turn reads.
+func liveNetsOf(keys credential.Keys) unitrun.LiveNets needs os.Ambient {
+	let mut nets = Map[string, unitrun.LiveNet]{}
+	let key = keys.Get("opencode-go") catch {
+	case credential.KeysFailed:
+		return unitrun.NoLiveNets()
+	}
+	match key {
+	case option.Some[config.Redacted[string]] as k:
+		let auth = direct.BearerAuth{Token: k.Value}
+		let pol = direct.ValidateEndpointPolicy(direct.EndpointSpec{Driver: adapter.OpenCodeGoDirect, OriginOverride: option.None, PathOverride: option.None, ExtraHeaders: []http.Field{}, EnvVars: []direct.EnvEntry{}, ChatGPTAccountID: option.None, Gate: direct.DefaultOfficialSupportGate()}) catch {
+		case direct.DirectProviderError:
+			return unitrun.NoLiveNets()
+		}
+		let net = direct.NewLiveHTTPClient(pol, session.AccountID("opencode-go"), auth, gatewayLimits()) catch {
+		case direct.DirectProviderError, http.InvalidClient, http.InvalidLimits:
+			return unitrun.NoLiveNets()
+		}
+		nets = nets.Put("opencode-go", unitrun.LiveNet{Net: net, Auth: auth})
+	case option.None:
+	}
+	unitrun.LiveNets{Nets: nets}
+}
+
+func runLogin(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	let args = e.Parsed.Rest
+	if args.Len() < 1 || args.Len() > 3 {
+		return failExit(2, "usage: atlas [--store PATH] login FAMILY [--key-file PATH | --from-opencode]  (no flag: the key on standard input)")
+	}
+	let family = args[0]
+	let mut keyFile = ""
+	let mut fromOpenCode = false
+	if args.Len() >= 2 && args[1] == "--from-opencode" && args.Len() == 2 {
+		fromOpenCode = true
+	} else if args.Len() == 3 && args[1] == "--key-file" {
+		keyFile = args[2]
+	} else if args.Len() != 1 {
+		return failExit(2, "usage: atlas [--store PATH] login FAMILY [--key-file PATH | --from-opencode]")
+	}
+	let path = if e.Parsed.HasStoreFlag { e.Parsed.StorePath } else { try defaultDBPath(e.Process) }
+	let mut spool = ""
+	if keyFile == "" && !fromOpenCode {
+		let text = io.NewStdin().ReadAll() catch {
+		case io.ReadFailed:
+			return failExit(1, "atlas login: cannot read the key from standard input")
+		}
+		let keys = keysPathOf(path)
+		if keys == "" {
+			return failExit(2, "atlas login: a memory store keeps no key; pass --store PATH")
+		}
+		spool = keys + ".stdin"
+		fs.NewHost().WriteFileMode(spool, text, fs.Private()) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return failExit(1, "atlas login: cannot spool the key privately beside the store")
+		}
+		keyFile = spool
+	}
+	let out = api.Login(e.Srv.Service, api.LoginInput{Family: family, KeyFile: keyFile, FromOpenCode: fromOpenCode}) catch {
+	case memory.InvalidInput as bad:
+		if spool != "" {
+			fs.NewHost().Remove(spool) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+			}
+		}
+		return failExit(1, "atlas login: \(bad.Reason)")
+	case memory.StoreFailed as f:
+		return failExit(1, "atlas login: \(f.Reason)")
+	}
+	if spool != "" {
+		fs.NewHost().Remove(spool) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return failExit(1, "atlas login: the key is stored, but its spool \(spool) could not be removed: remove it")
+		}
+	}
+	let from = if fromOpenCode { "OpenCode's credential" } else if spool != "" { "standard input" } else { "the key file" }
+	io.NewHost().Println("logged in to \(out.Family) with the key from \(from); families with a key: \(strings.Join(out.Families, ", ")); a daemon uses it from its next start")
+}
+
+func loginCommand() Command {
+	Command{
+		Name:  "login",
+		Usage: "atlas [--store PATH] login FAMILY [--key-file PATH | --from-opencode]",
+		Help:  "stores a provider family's key (opencode-go) in the credential store beside the store (PATH.keys, owner-only), as the owner: from standard input, a key file, or imported read-only from OpenCode's own credential for the family (a copy of OpenCode's database, opencode-go's entry alone). It never prints the key; a daemon uses it from its next start.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runLogin(e)
+		},
+	}
+}

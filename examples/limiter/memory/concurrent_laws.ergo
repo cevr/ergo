@@ -18,13 +18,6 @@ type limRes =
 	| LimLevel{Level option.Option[limits.Level]}
 	| LimAdvanced{}
 
-func initialBuckets() Map[string, bucket.Bucket] {
-	let mut bs = Map[string, bucket.Bucket]{}
-	bs["fast"] = bucket.Open(bucket.Spec{Capacity: 3, RefillMs: 7})
-	bs["slow"] = bucket.Open(bucket.Spec{Capacity: 4, RefillMs: 250})
-	bs
-}
-
 func limStoryStep(bs Map[string, bucket.Bucket], a limConcAct) (Map[string, bucket.Bucket], limRes) {
 	match a {
 	case LimTake as x:
@@ -120,7 +113,7 @@ test LimiterConcurrentLinearizable {
 		[]limConcAct{LimTake{Key: "fast", Cost: 2}, LimAdvance{Ms: 7}, LimTake{Key: "fast", Cost: 1}},
 		[]limConcAct{LimTake{Key: "slow", Cost: 3}, LimPeek{Key: "slow"}, LimPeek{Key: "fast"}},
 	}
-	testing.AgreesConcurrent(initialBuckets(), limStoryStep, plans, func(a limConcAct) limRes {
+	testing.AgreesConcurrent(SmallBuckets(), limStoryStep, plans, func(a limConcAct) limRes {
 		runLimAct(m, a)
 	}) catch {
 	case testing.NotLinearizable[limConcAct, limRes] as nl:

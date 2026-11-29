@@ -325,7 +325,7 @@
       "name": "atlas-core-reconcile-drops-live-foreign-calls",
       "origin": "ATLAS-CORE",
       "file": "modules/atlas/reconcile/reconcile.ergo",
-      "from": "\t\tlet isForeignLive = h.Owner != snap.BootingOwner && containsOwner(snap.LiveForeignOwners, h.Owner)\n",
+      "from": "\t\tlet isForeignLive = h.Owner != snap.BootingOwner && slices.Contains(snap.LiveForeignOwners, h.Owner)\n",
       "to": "\t\tlet isForeignLive = false\n",
       "rule": "BootReconcile must leave open KindCall handles owned by live peer owners untouched.",
       "anchor": {
@@ -341,7 +341,7 @@
       "name": "atlas-core-reconcile-replays-delivered-wake",
       "origin": "ATLAS-CORE",
       "file": "modules/atlas/reconcile/reconcile.ergo",
-      "from": "\t\tif w.Delivered || containsString(deliveredIDs, w.DeliveryID) {\n",
+      "from": "\t\tif w.Delivered || slices.Contains(deliveredIDs, w.DeliveryID) {\n",
       "to": "\t\tif false {\n",
       "rule": "BootReconcile must never re-deliver wakes whose immutable DeliveryID was already delivered.",
       "anchor": {
@@ -772,8 +772,8 @@
       "name": "atlas-api-wellness-skips-dead-owner-calls",
       "origin": "ATLAS-API",
       "file": "modules/atlas/api/wellness.ergo",
-      "from": "\t\t\t\tif policy.LiveOwnersConfigured && !containsString(policy.LiveOwners, handle.OwnerText(hv.Owner)) {\n\t\t\t\t\tdeadCalls = deadCalls + 1\n\t\t\t\t}\n",
-      "to": "\t\t\t\tif false && policy.LiveOwnersConfigured && !containsString(policy.LiveOwners, handle.OwnerText(hv.Owner)) {\n\t\t\t\t\tdeadCalls = deadCalls + 1\n\t\t\t\t}\n",
+      "from": "\t\t\t\tif policy.LiveOwnersConfigured && !slices.Contains(policy.LiveOwners, handle.OwnerText(hv.Owner)) {\n\t\t\t\t\tdeadCalls = deadCalls + 1\n\t\t\t\t}\n",
+      "to": "\t\t\t\tif false && policy.LiveOwnersConfigured && !slices.Contains(policy.LiveOwners, handle.OwnerText(hv.Owner)) {\n\t\t\t\t\tdeadCalls = deadCalls + 1\n\t\t\t\t}\n",
       "rule": "WellnessReport must flag open volatile KindCall handles belonging to non-live owners.",
       "anchor": {
         "tests": [
@@ -1313,7 +1313,7 @@
       "origin": "ATLAS-KERNEL-WAKE",
       "file": "modules/atlas/queue/queue.ergo",
       "decl": "Cancel",
-      "from": "\tlet nextCancelled = appendUniqueStr(q.CancelledIDs, promptID)",
+      "from": "\tlet nextCancelled = slices.AppendUnique(q.CancelledIDs, promptID)",
       "to": "\tlet nextCancelled = q.CancelledIDs",
       "rule": "Cancelling a queued prompt must record its ID as cancelled without disturbing remaining FIFO items.",
       "killers": [
@@ -1594,8 +1594,8 @@
       "origin": "ATLAS-PROVIDER-DIRECT",
       "file": "modules/atlas/providers/direct/policy.ergo",
       "decl": "OfficialPath",
-      "from": "\tcase adapter.OpenCodeGoDirect:\n\t\t\"/zen/go/v1/chat/completions\"",
-      "to": "\tcase adapter.OpenCodeGoDirect:\n\t\t\"/zen/v1/chat/completions\"",
+      "from": "\tcase adapter.OpenCodeGoDirect:\n\t\t\"/inference/go/openai/v1/chat/completions\"",
+      "to": "\tcase adapter.OpenCodeGoDirect:\n\t\t\"/inference/openai/v1/chat/completions\"",
       "rule": "OpenCode Go and OpenCode Console must retain distinct official subscription API paths.",
       "killers": [
         "modules/atlas/providers/direct:law:OpenCodeConsoleAndGoStayEndpointIsolated",
@@ -3043,27 +3043,27 @@
       ]
     },
     {
-      "name": "atlas-serve-core-verifier-on-the-same-family",
+      "name": "atlas-serve-core-verifier-by-the-same-maker",
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/unitrun/brief.ergo",
       "decl": "BriefRefusal",
-      "from": "\t\tif family == implFamily {",
-      "to": "\t\tif family == \"\\(implFamily)-x\" {",
-      "rule": "A unit's verifier runs on another provider family than its implementor.",
+      "from": "\t\tif MakerOf(v) == MakerOf(b.Implementor) {",
+      "to": "\t\tif MakerOf(v) == \"\\(MakerOf(b.Implementor))-x\" {",
+      "rule": "A unit's verifier runs on a model another maker makes than the implementor's, checked on the model's declared maker even when one gateway serves both.",
       "killers": [
-        "modules/atlas/unitrun:law:ABriefRunsScriptedOnTwoFamilies"
+        "modules/atlas/unitrun:law:ABriefRunsOnTwoMakers"
       ]
     },
     {
-      "name": "atlas-serve-core-live-implementor-admitted",
+      "name": "atlas-serve-core-live-thread-unbounded",
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/unitrun/brief.ergo",
-      "decl": "BriefRefusal",
-      "from": "\tif b.Implementor.Script == \"\" {",
-      "to": "\tif b.Implementor.Script == \"-\" {",
-      "rule": "A unit runs on scripted providers only: an implementor with no script would need a live provider, and is refused.",
+      "decl": "threadRefusal",
+      "from": "\tif t.Script == \"\" && (bound.Input <= 0 || bound.Output <= 0) {",
+      "to": "\tif t.Script == \"\" && (bound.Input <= 0 && bound.Output <= 0) {",
+      "rule": "A live thread (no script) runs only under a spend bound on both input and output tokens.",
       "killers": [
-        "modules/atlas/unitrun:law:ABriefRunsScriptedOnTwoFamilies"
+        "modules/atlas/unitrun:law:ABriefRunsOnTwoMakers"
       ]
     },
     {
@@ -3088,6 +3088,90 @@
       "rule": "A login hold's line prints its login masked.",
       "killers": [
         "modules/atlas/refusal:law:AHeldLoginPrintsMasked"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-go-quota-is-a-rate-limit",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/providers/direct/gateway.ergo",
+      "decl": "ClassifyOpenCodeFailure",
+      "from": "code == \"GoUsageLimitError\" ||",
+      "to": "code == \"GoUsageLimitErrorX\" ||",
+      "rule": "A spent OpenCode Go quota (429 GoUsageLimitError) is a refusal with a usage-limit reset, never a retryable rate limit.",
+      "killers": [
+        "modules/atlas/providers/direct:law:GoShapesClassify"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-go-usage-counts-cache-as-input",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/providers/direct/wire_openai.ergo",
+      "decl": "parseOpenCodeTokens",
+      "from": "llm.Usage{Input: n(\"input\"), Output: n(\"output\")",
+      "to": "llm.Usage{Input: n(\"input\") + n(\"cache_read\"), Output: n(\"output\")",
+      "rule": "An OpenCode gateway's usage is its billed tokens: input without the cache reads.",
+      "killers": [
+        "modules/atlas/providers/direct:law:GoUsageIsTheGatewaysTokens"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-client-ignores-its-spend-bound",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/providers/direct/client.ergo",
+      "decl": "checkSpend",
+      "from": "\tif BoundReached(c) {\n\t\treturn llm.Refused{Reason: SpendBoundReason()}",
+      "to": "\tif false {\n\t\treturn llm.Refused{Reason: SpendBoundReason()}",
+      "rule": "A direct client under a spend bound sends no request once what it spent reaches the bound, so a turn stops at the bound mid-way.",
+      "killers": [
+        "modules/atlas/unitrun:law:ASpendBoundHoldsAcrossRestarts"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-client-spend-not-counted",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/providers/direct/meter.ergo",
+      "decl": "noteUsage",
+      "from": "Spend{Input: s.Input + add.Input, Output: s.Output + add.Output}",
+      "to": "Spend{Input: s.Input, Output: s.Output + add.Output}",
+      "rule": "A direct client counts every reply's tokens toward its spend bound.",
+      "killers": [
+        "modules/atlas/unitrun:law:ASpendBoundHoldsAcrossRestarts"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-run-forgets-recorded-spend",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/unitrun/steps.ergo",
+      "decl": "NextStep",
+      "from": "\tif Exhausted(b.Spend, spent) || boundedTurn(steps) {",
+      "to": "\tif boundedTurn(steps) {",
+      "rule": "A unit run hands back SpendBoundReached once its recorded turns spent the bound, counted from the event path, so a resumed run counts on from the recorded total.",
+      "killers": [
+        "modules/atlas/unitrun:law:ASpendBoundHoldsAcrossRestarts"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-left-ignores-recorded-spend",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/unitrun/steps.ergo",
+      "decl": "LeftOf",
+      "from": "if bound.Input > spent.Input { bound.Input - spent.Input }",
+      "to": "if bound.Input > spent.Input { bound.Input }",
+      "rule": "A turn may spend only what the bound left after the recorded turns.",
+      "killers": [
+        "modules/atlas/unitrun:law:ASpendBoundHoldsAcrossRestarts"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-maker-guessed-from-the-gateway",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/unitrun/brief.ergo",
+      "decl": "MakerOf",
+      "from": "\t\tcase option.Some[direct.GoModel] as m:\n\t\t\tm.Value.Maker",
+      "to": "\t\tcase option.Some[direct.GoModel] as m:\n\t\t\tif m.Value.Maker != \"\" { t.Family } else { \"\" }",
+      "rule": "Through a gateway, a model's maker is the declared catalog's, not the gateway's name.",
+      "killers": [
+        "modules/atlas/unitrun:law:ABriefRunsOnTwoMakers"
       ]
     }
   ]

@@ -153,3 +153,13 @@ type due { At time.Time, ID int, Run int }
 
 // Desks is the desk as a machine.
 type Desks machine[Desk, Signal] { initial: Initial(), step: Step, work: timing }
+
+// AnySending reports whether a row of d is sending its transfer.
+func AnySending(d Desk) bool {
+	for r in d.Rows {
+		if transfer.IsSending(r.Transfer) {
+			return true
+		}
+	}
+	false
+}

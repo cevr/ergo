@@ -1,22 +1,16 @@
+import bits
 import filepath
 import fs
-import option
-import slices
-import strings
-import sync
-import zlib
 import github.com/cevr/ergo/modules/git/delta
 import github.com/cevr/ergo/modules/git/loose
 import github.com/cevr/ergo/modules/git/oid
 import github.com/cevr/ergo/modules/git/packidx
 import github.com/cevr/ergo/modules/git/root
-
-func readU32BE(b []byte, off int) uint32 {
-		(uint32(b[off]) << uint32(24)) |
-		(uint32(b[off+1]) << uint32(16)) |
-		(uint32(b[off+2]) << uint32(8)) |
-		uint32(b[off+3])
-}
+import option
+import slices
+import strings
+import sync
+import zlib
 
 func allObjectDirs(odb ODB) []string {
 	let mut dirs = []string{odb.ObjectsDir}
@@ -36,7 +30,7 @@ func ValidatePackPair(format oid.Format, idxPath string, idx packidx.Index, pack
 	if packRaw[0] != byte('P') || packRaw[1] != byte('A') || packRaw[2] != byte('C') || packRaw[3] != byte('K') {
 		return Corrupt{OID: oid.Zero(format), Why: "missing PACK header magic"}
 	}
-	if readU32BE(packRaw, 4) != uint32(2) {
+	if bits.Uint32BE(packRaw, 4) != uint32(2) {
 		return Corrupt{OID: oid.Zero(format), Why: "unsupported pack version"}
 	}
 	let packSum = oid.FromBytes(format, packRaw[packRaw.Len()-hashLen:]) catch {
@@ -630,6 +624,15 @@ type DiskODB {
 	odb  ODB,
 	host fs.Host,
 } implements ObjectStore
+
+// OpenDiskODB is the DiskODB of objectsDir on host: its packs opened with
+// no alternates and the default delta limits.
+func OpenDiskODB(format oid.Format, objectsDir string, host fs.Host) DiskODB fails Corrupt | MismatchedPair | IOFailed {
+	let odb = with context { fs.Files: host } {
+		try Open(format, objectsDir, []string{}, delta.DefaultLimits())
+	}
+	NewDiskODB(odb, host)
+}
 
 // NewDiskODB wraps odb and host as an ObjectStore provider.
 func NewDiskODB(odb ODB, host fs.Host) DiskODB {

@@ -7,6 +7,7 @@ import github.com/cevr/ergo/modules/atlas/turn
 import json
 import option
 import os/host
+import slices
 
 // WellnessHealthy indicates all store consistency, handle/pool, and host capacity checks passed.
 type WellnessHealthy {}
@@ -172,15 +173,6 @@ type storeCounts {
 	flaggedRoots    int,
 }
 
-func containsString(items []string, target string) bool {
-	for _, x in items {
-		if x == target {
-			return true
-		}
-	}
-	false
-}
-
 func emptyCapacityReport() HostCapacityReport {
 	HostCapacityReport{
 		Cores:             0,
@@ -223,7 +215,7 @@ func countCallHandleStats(snap memory.State, policy WellnessPolicy) (int, int) {
 			let hv = h.Value
 			if hv.Kind == handle.KindCall && handle.IsOpen(hv.Disposition) {
 				openCalls = openCalls + 1
-				if policy.LiveOwnersConfigured && !containsString(policy.LiveOwners, handle.OwnerText(hv.Owner)) {
+				if policy.LiveOwnersConfigured && !slices.Contains(policy.LiveOwners, handle.OwnerText(hv.Owner)) {
 					deadCalls = deadCalls + 1
 				}
 			}
@@ -639,6 +631,14 @@ func GetOwnerHold(f failingStoreStub) option.Option[memory.OwnerHold] fails memo
 }
 
 func GetUnitSteps(f failingStoreStub, run string) []memory.UnitStep fails memory.StoreFailed {
+	return memory.StoreFailed{Reason: "store unavailable"}
+}
+
+func GetPlanSteps(f failingStoreStub, plan string) []memory.PlanStep fails memory.StoreFailed {
+	return memory.StoreFailed{Reason: "store unavailable"}
+}
+
+func GetLandLease(f failingStoreStub) option.Option[memory.LandLease] fails memory.StoreFailed {
 	return memory.StoreFailed{Reason: "store unavailable"}
 }
 

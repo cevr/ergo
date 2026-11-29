@@ -1,3 +1,5 @@
+import slices
+
 // Rect is the rectangle of Width by Height pixels whose top-left pixel
 // is at column X, row Y.
 type Rect { X int, Y int, Width int, Height int }
@@ -143,7 +145,7 @@ func FlipRows(img Image) Image {
 func FlopColumns(img Image) Image {
 	let bpp = PixelBytes(img.Layout, img.Depth)
 	let stride = img.Width * bpp
-	let mut out = zeroed(img.Pix.Len())
+	let mut out = slices.Repeat([]byte{0}, img.Pix.Len())
 	for y in 0..img.Height {
 		let base = y * stride
 		for x in 0..img.Width {
@@ -172,7 +174,7 @@ func RotateTurn(img Image, t Turn) Image {
 func halfTurn(img Image) Image {
 	let bpp = PixelBytes(img.Layout, img.Depth)
 	let n = img.Width * img.Height
-	let mut out = zeroed(img.Pix.Len())
+	let mut out = slices.Repeat([]byte{0}, img.Pix.Len())
 	for i in 0..n {
 		let from = i * bpp
 		let to = (n - 1 - i) * bpp
@@ -187,7 +189,7 @@ func quarter(img Image, clockwise bool) Image {
 	let bpp = PixelBytes(img.Layout, img.Depth)
 	let w = img.Width
 	let h = img.Height
-	let mut out = zeroed(img.Pix.Len())
+	let mut out = slices.Repeat([]byte{0}, img.Pix.Len())
 	for y in 0..h {
 		for x in 0..w {
 			let from = (y*w + x) * bpp
@@ -213,23 +215,10 @@ func samePixel(a Image, ax int, ay int, b Image, bx int, by int) bool {
 
 func small(v int, n int) int { ((v % n) + n) % n }
 
-func layoutOf(k int) Layout {
-	match small(k, 4) {
-	case 0:
-		Gray
-	case 1:
-		GrayAlpha
-	case 2:
-		RGB
-	case _:
-		RGBA
-	}
-}
-
 func depthOf(k int) Depth { if small(k/4, 2) == 0 { Bits8 } else { Bits16 } }
 
 func drawn(w int, h int, k int, fill []byte) Image {
-	let l = layoutOf(k)
+	let l = LayoutOf(k)
 	let d = depthOf(k)
 	let width = small(w, 7) + 1
 	let height = small(h, 6) + 1

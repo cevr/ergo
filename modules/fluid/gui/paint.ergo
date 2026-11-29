@@ -1,9 +1,10 @@
 import ergo.dev/fluid/look
 import ergo.dev/fluid/token
+import ergo.dev/fluid/web
 import option
+import slices
 import strconv
 import strings
-import ergo.dev/fluid/web
 
 // Tint is a colour resolved for one scheme: a shade, a blend of two (color-mix), or clear.
 // Nothing in it names a token: each token was looked up in the theme for the scheme.
@@ -156,7 +157,7 @@ law HostsResolveAlike(i int, st look.State, dark bool) {
 	let l = looks[((i%looks.Len())+looks.Len())%looks.Len()]
 	let sheet = web.Sheet(token.Default, looks)
 	let vars = rootVars(sheet)
-	let got = cssResolve(rules(sheet), strings.Split(web.Classes(l), " "), statePseudo(st))
+	let got = cssResolve(rules(sheet), strings.Split(web.Classes(l), " "), look.Pseudo(st))
 	let mut ok = true
 	for d in Declarations(In(l, st, token.Default, dark)) {
 		let css = match got.Get(d.Prop) {
@@ -203,20 +204,11 @@ func rules(sheet string) []cssRule {
 func cssResolve(rs []cssRule, classes []string, state string) Map[string, string] {
 	let mut out = Map[string, string]{}
 	for r in rs {
-		if (r.State == "" || r.State == state) && slicesHas(classes, r.Class) {
+		if (r.State == "" || r.State == state) && slices.Contains(classes, r.Class) {
 			out[r.Prop] = r.Value
 		}
 	}
 	out
-}
-
-func slicesHas(xs []string, x string) bool {
-	for y in xs {
-		if y == x {
-			return true
-		}
-	}
-	false
 }
 
 // rootVars is the tokens' custom properties: name to value.
@@ -290,24 +282,6 @@ func reset(prop string, set Map[string, string]) string {
 		"100%"
 	case _:
 		"0px"
-	}
-}
-
-// statePseudo is a state's pseudo-class as the sheet prints it.
-func statePseudo(s look.State) string {
-	match s {
-	case look.Rest:
-		""
-	case look.Hover:
-		":hover"
-	case look.FocusWithin:
-		":focus-within"
-	case look.FocusVisible:
-		":focus-visible"
-	case look.Active:
-		":active"
-	case look.Disabled:
-		":disabled"
 	}
 }
 

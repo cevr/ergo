@@ -232,7 +232,7 @@ func textOfUnit(u option.Option[Unit]) option.Option[string] {
 func mergedUnit(base option.Option[Unit], ours option.Option[Unit], theirs option.Option[Unit], parent string) seq {
 	match classes.Choose(textOfUnit(base), textOfUnit(ours), textOfUnit(theirs), func(a string, b string) bool { a == b }) {
 	case classes.Take as k:
-		return seq{Text: textOf(k.Value), Conflicts: []string{}}
+		return seq{Text: option.GetOr(k.Value, ""), Conflicts: []string{}}
 	case classes.Clash:
 	}
 	let key = match (ours, theirs) {
@@ -246,7 +246,7 @@ func mergedUnit(base option.Option[Unit], ours option.Option[Unit], theirs optio
 	let name = if parent == "" { key } else { parent + "." + key }
 	match (ours, theirs) {
 	case (option.Some[Unit] as x, option.Some[Unit] as y):
-		let b = textOf(textOfUnit(base))
+		let b = option.GetOr(textOfUnit(base), "")
 		let lines = classes.MergeText(b, x.Value.Text, y.Value.Text)
 		if lines.Clashes == 0 && base != option.None {
 			return seq{Text: classes.Text(lines), Conflicts: []string{}}
@@ -265,7 +265,7 @@ func mergedUnit(base option.Option[Unit], ours option.Option[Unit], theirs optio
 	case _:
 	}
 	let overlap = if parent != "" { "SameMember" } else if base == option.None { "SameNewHandle" } else { "SameDeclaration" }
-	seq{Text: classes.Marked(textOf(textOfUnit(ours)), textOf(textOfUnit(theirs))) + "\n", Conflicts: []string{"\(overlap) \(name)"}}
+	seq{Text: classes.Marked(option.GetOr(textOfUnit(ours), ""), option.GetOr(textOfUnit(theirs), "")) + "\n", Conflicts: []string{"\(overlap) \(name)"}}
 }
 
 // shell is a unit's text around its members' run: the text before it
@@ -320,13 +320,13 @@ func mergedMembers(base Unit, ours Unit, theirs Unit, name string) option.Option
 	}
 	let before = match classes.Choose(option.Some[string]{Value: b.Before}, option.Some[string]{Value: o.Before}, option.Some[string]{Value: t.Before}, func(x string, y string) bool { x == y }) {
 	case classes.Take as k:
-		textOf(k.Value)
+		option.GetOr(k.Value, "")
 	case classes.Clash:
 		return option.None
 	}
 	let after = match classes.Choose(option.Some[string]{Value: b.After}, option.Some[string]{Value: o.After}, option.Some[string]{Value: t.After}, func(x string, y string) bool { x == y }) {
 	case classes.Take as k:
-		textOf(k.Value)
+		option.GetOr(k.Value, "")
 	case classes.Clash:
 		return option.None
 	}

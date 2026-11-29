@@ -55,6 +55,19 @@ func Header(fields []Field, name string) option.Option[string] {
 	option.None
 }
 
+// JSON is a response of status whose body is the JSON text body, with
+// the Content-Type application/json; it does not check the text.
+func JSON(status int, body string) Response {
+	Response{Status: status, Header: []Field{Field{Name: "Content-Type", Value: "application/json"}}, Body: body}
+}
+
+// JSONSaysItsType: JSON keeps the status and body and names one content
+// type, JSON's.
+law JSONSaysItsType(status int, body string) {
+	let r = JSON(status, body)
+	r.Status == status && r.Body == body && r.Header.Len() == 1 && Header(r.Header, "content-type") == option.Some{"application/json"}
+}
+
 // Query returns the first query value with the exact name. DecodeQuery
 // reads a typed record and refuses a scalar key given twice.
 func Query(fields []Field, name string) option.Option[string] {

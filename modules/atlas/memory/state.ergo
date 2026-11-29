@@ -132,6 +132,7 @@ type QuestionWithdrawn {}
 type QuestionStatus = QuestionOpen | QuestionAnswered | QuestionWithdrawn
 
 // QuestionStatusName returns the canonical persisted name of s.
+// ergo-lint-disable-next-line duplicate-func -- atlas's ask_user_async question and orchestrate's unit question are separate domains in separate modules, each with its own QuestionStatus
 func QuestionStatusName(s QuestionStatus) string {
 	match s {
 	case QuestionOpen:
@@ -144,6 +145,7 @@ func QuestionStatusName(s QuestionStatus) string {
 }
 
 // ParseQuestionStatus parses a canonical QuestionStatus name.
+// ergo-lint-disable-next-line duplicate-func -- atlas's ask_user_async question and orchestrate's unit question are separate domains in separate modules, each with its own QuestionStatus
 func ParseQuestionStatus(text string) option.Option[QuestionStatus] {
 	match text {
 	case "open":
@@ -514,6 +516,9 @@ type State {
 	RunLives      Map[string, RunLife],
 	OwnerHold     option.Option[OwnerHold],
 	UnitRuns      Map[string, []UnitStep],
+	Plans         Map[string, []PlanStep],
+	LandLease     option.Option[LandLease],
+	LandToken     int,
 }
 
 // InitialState constructs an empty State with Seq 0.
@@ -558,6 +563,9 @@ func InitialState() State {
 		RunLives:      Map[string, RunLife]{},
 		OwnerHold:     option.None,
 		UnitRuns:      Map[string, []UnitStep]{},
+		Plans:         Map[string, []PlanStep]{},
+		LandLease:     option.None,
+		LandToken:     0,
 	}
 }
 

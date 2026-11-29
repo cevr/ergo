@@ -1,4 +1,6 @@
+import json
 import option
+import slices
 
 // RefusalHoldRecord is one admission hold atlas's refusal desk placed: its scope ("model", "login" or "pool"), the login and model it is about, and when it ends (Unix ms).
 type RefusalHoldRecord {
@@ -63,20 +65,36 @@ type EvRefusalRecorded {
 	Entry RefusalEntry,
 }
 
-// RefusalEntryKey is the key an entry replaces under: a hold by its scope, login and model; a held start by its id.
-func RefusalEntryKey(e RefusalEntry) string {
+// RefusalKey is what an entry replaces under, as a record: a hold by its scope, login and model; a held start, a notice and a steer by their ids; the one desk clock.
+type RefusalKey = HoldEntryKey{Scope string, Login string, Model string} | StartEntryKey{ID string} | NoticeEntryKey{ID string} | SteerEntryKey{ID string} | ClockEntryKey{}
+
+// KeyOfRefusal is e's key record.
+func KeyOfRefusal(e RefusalEntry) RefusalKey {
 	match e {
 	case RefusalHoldRecord as h:
-		"hold\n\(h.Scope)\n\(h.Login)\n\(h.Model)"
+		HoldEntryKey{Scope: h.Scope, Login: h.Login, Model: h.Model}
 	case HeldStartRecord as s:
-		"start\n\(s.StartID)"
+		StartEntryKey{ID: s.StartID}
 	case NoticeRecord as n:
-		"notice\n\(n.ID)"
+		NoticeEntryKey{ID: n.ID}
 	case SteerRecord as s:
-		"steer\n\(s.ID)"
+		SteerEntryKey{ID: s.ID}
 	case DeskClockRecord:
-		"clock"
+		ClockEntryKey
 	}
+}
+
+// RefusalEntryKey is the text of e's key record, its JSON: two entries share it only when their key records are equal, whatever their logins hold (a newline, a separator).
+func RefusalEntryKey(e RefusalEntry) string {
+	json.Encode(json.Codec[RefusalKey]{MaxBytes: 0, MaxDepth: 0}, KeyOfRefusal(e))
+}
+
+// RefusalKeysAreRecords: two hold entries share a key exactly when their scope, login and model are equal, even when a login or a model holds the newline or quote a joined key would split on.
+law RefusalKeysAreRecords(a string, b string) {
+	let x = RefusalHoldRecord{Scope: "model", Login: a + "\n" + b, Model: "m", UntilMs: 1}
+	let y = RefusalHoldRecord{Scope: "model", Login: a, Model: b + "\nm", UntilMs: 1}
+	let z = RefusalHoldRecord{Scope: "model", Login: a + "\n" + b, Model: "m", UntilMs: 2}
+	RefusalEntryKey(x) != RefusalEntryKey(y) && RefusalEntryKey(x) == RefusalEntryKey(z)
 }
 
 func refusalScopeKnown(scope string) bool {
@@ -111,7 +129,7 @@ func decideRefusalCmd(cmd CmdRecordRefusal) []Event fails Refusal {
 
 func applyRefusalRecorded(s State, e EvRefusalRecorded) State {
 	let key = RefusalEntryKey(e.Entry)
-	State{..s, Refusals: s.Refusals.Put(key, e.Entry), RefusalOrder: appendUniqueString(s.RefusalOrder, key)}
+	State{..s, Refusals: s.Refusals.Put(key, e.Entry), RefusalOrder: slices.AppendUnique(s.RefusalOrder, key)}
 }
 
 func refusalEntries(s State) []RefusalEntry {
