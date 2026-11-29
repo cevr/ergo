@@ -2452,6 +2452,114 @@
       "killers": [
         "modules/atlas/api:law:Api.ApiUnitSteerOutcomes"
       ]
+    },
+    {
+      "name": "atlas-serve-core-meter-break-never",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/meter/record.ergo",
+      "decl": "BreakOf",
+      "from": "if now.N < before.N { memory.CacheBroken } else { memory.CacheKept }",
+      "to": "if now.N < 0 && before.N >= 0 { memory.CacheBroken } else { memory.CacheKept }",
+      "rule": "A turn whose cached input is below its session's previous turn's is a cache break.",
+      "killers": [
+        "modules/atlas/meter:law:RecordedBreaksFollowTheCache"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-meter-unreported-as-zero",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/meter/report.ergo",
+      "decl": "addReading",
+      "from": "\t\tTally{..t, Unreported: t.Unreported + 1}\n",
+      "to": "\t\tTally{..t, Turns: t.Turns + 1}\n",
+      "rule": "A count a provider did not report is counted unreported, never as a reported zero.",
+      "killers": [
+        "modules/atlas/meter:law:AnUnreportedCountIsNeverZero"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-meter-rate-over-unreported",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/meter/report.ergo",
+      "decl": "perHour",
+      "from": "\tif t.Unreported > 0 {\n",
+      "to": "\tif false {\n",
+      "rule": "An hourly rate over turns that did not all report is unmeasured, not computed over what was reported.",
+      "killers": [
+        "modules/atlas/meter:law:AnUnreportedCountIsNeverZero"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-meter-kind-bytes-dropped",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/meter/report.ergo",
+      "decl": "addKind",
+      "from": "Bytes: k.Bytes + bytes})",
+      "to": "Bytes: k.Bytes})",
+      "rule": "Every tool result's bytes count in its kind.",
+      "killers": [
+        "modules/atlas/meter:law:ReportIsTheSumOfItsParts"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-meter-top-unbounded",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/meter/report.ergo",
+      "decl": "topFive",
+      "from": "\tif next.Len() > 5 { next.Slice(0, 5) } else { next }\n",
+      "to": "\tif next.Len() > 50 { next.Slice(0, 50) } else { next }\n",
+      "rule": "The report names the five largest tool results, no more.",
+      "killers": [
+        "modules/atlas/meter:law:ReportIsTheSumOfItsParts"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-meter-sessions-mixed",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/meter/report.ergo",
+      "decl": "ReportOf",
+      "from": "\t\t\tif session == name {\n",
+      "to": "\t\t\tif session != \"\" {\n",
+      "rule": "Each session's usage counts only its own lines.",
+      "killers": [
+        "modules/atlas/meter:law:ReportIsTheSumOfItsParts"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-meter-line-not-stored",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/memory/meter.ergo",
+      "decl": "decideMeterCmd",
+      "from": "\t[]Event{EvMeterRecorded{Entry: cmd.Entry}}\n",
+      "to": "\t[]Event{}\n",
+      "rule": "A meter line is an event in the ledger, so a restart replays it.",
+      "killers": [
+        "modules/atlas/sqlite:law:PersistenceChecks.MeterReportSurvivesReopen"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-adapter-missing-as-zero",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/providers/direct/meter.ergo",
+      "decl": "reading",
+      "from": "\tif seen { memory.MeterReported{N: n} } else {",
+      "to": "\tif true { memory.MeterReported{N: n} } else {",
+      "rule": "A usage count the provider's reply did not carry is unreported, never zero.",
+      "killers": [
+        "modules/atlas/providers/direct:law:AMissingCountIsUnreported"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-adapter-uncached-without-writes",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/providers/direct/meter.ergo",
+      "decl": "UsageOf",
+      "from": "if seen.Input && seen.CacheWrite { memory.MeterReported{N: u.Input + u.CacheWrite} }",
+      "to": "if seen.Input { memory.MeterReported{N: u.Input + u.CacheWrite} }",
+      "rule": "Anthropic's uncached input is plain plus cache-written input; without the written count it is unreported.",
+      "killers": [
+        "modules/atlas/providers/direct:law:AMissingCountIsUnreported"
+      ]
     }
   ]
 }
