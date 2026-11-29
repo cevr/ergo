@@ -154,7 +154,8 @@ int ergo_sched_run(const ErgoSchedConfig *cfg, ErgoFiberFn main, void *arg, Ergo
 /* The worker count a config of workers 0 resolves to. */
 uint32_t ergo_sched_default_workers(void);
 
-/* Called on a fiber. A spawned fiber is joined once or detached. */
+/* Called on a fiber, or in a timer's fire (ergo_timer_arm). A spawned
+   fiber is joined once or detached. */
 ErgoFiber *ergo_spawn(ErgoFiberFn fn, void *arg);
 /* The same, under Limits.Steps: its limit_steps-th reduction is its last. */
 ErgoFiber *ergo_spawn_limited(ErgoFiberFn fn, void *arg, uint64_t limit_steps);
@@ -216,6 +217,14 @@ uint64_t ergo_now(void);
    ERGO_IO_CANCELED when the fiber is stopped first. */
 ErgoIoResult ergo_sleep_until(uint64_t t);
 ErgoIoResult ergo_sleep(uint64_t ns);
+/* A timer that holds no fiber (an actor's After, NB-5A r5): called on a
+   fiber or from another timer's fire, it runs fire(op, true) on this
+   worker's thread, outside any fiber, once ergo_now() >= t; fire must not
+   park, but may spawn. A timer still pending when the scheduler ends gets fire(op, false)
+   instead. It is never cancelled: its owner ignores a stale one. op is
+   the caller's memory, untouched by the scheduler after fire is called. */
+struct ErgoIoOp;
+void ergo_timer_arm(struct ErgoIoOp *op, uint64_t t, void (*fire)(struct ErgoIoOp *op, bool fired));
 
 /* I1: marks f stopped and cancels the wait it is in, if any (its wait
    returns ERGO_IO_CANCELED); f unwinds and ends with ERGO_FIBER_STOPPED. */

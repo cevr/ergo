@@ -439,7 +439,8 @@ static ErgoFiber *new_fiber(ErgoSched *s, ErgoWorker *w, ErgoFiberFn fn, void *a
 static ErgoFiber *create_limited(ErgoFiberFn fn, void *arg, uint64_t limit_steps) {
     ErgoSchedTLS *t = tls_now();
     ErgoWorker *w = t->worker;
-    if (w == NULL || t->fiber == NULL) {
+    /* A fiber or the worker itself (a timer's fire, ergo_timer_arm). */
+    if (w == NULL) {
         return NULL;
     }
     return new_fiber(w->s, w, fn, arg, limit_steps);
@@ -454,7 +455,7 @@ void ergo_fiber_start(ErgoFiber *f) {
     ErgoWorker *w = t->worker;
     ErgoSched *s = w->s;
     w->spawns++;
-    emit(s, ERGO_EV_SPAWN, f, t->fiber->id, 0u);
+    emit(s, ERGO_EV_SPAWN, f, t->fiber != NULL ? t->fiber->id : 0u, 0u);
     if (s->det) {
         ready_push(s, f);
         return;
@@ -679,7 +680,13 @@ static bool fire_timers(ErgoWorker *w, uint64_t now) {
     while (w->nheap > 0u && w->heap[0]->off <= now) {
         ErgoIoOp *op = w->heap[0];
         heap_remove(w, op);
-        ergo_op_complete(w, op, 0);
+        if (op->kind == ERGO_OP_TIMER_FN) {
+            w->inflight--;
+            emit(w->s, ERGO_EV_IO, NULL, 0u, op->kind);
+            op->fire(op, true);
+        } else {
+            ergo_op_complete(w, op, 0);
+        }
         any = true;
     }
     return any;
@@ -988,6 +995,18 @@ ErgoIoResult ergo_sleep_until(uint64_t t) {
 
 ErgoIoResult ergo_sleep(uint64_t ns) {
     return ergo_sleep_until(ergo_now() + ns);
+}
+
+void ergo_timer_arm(ErgoIoOp *op, uint64_t t, void (*fire)(ErgoIoOp *op, bool fired)) {
+    ErgoWorker *w = tls_now()->worker;
+    op->kind = ERGO_OP_TIMER_FN;
+    op->off = t;
+    op->fire = fire;
+    op->fiber = NULL;
+    op->owner = w;
+    w->inflight++;
+    w->timers++;
+    heap_push(w, op);
 }
 
 /* ---- The worker loop ---- */
@@ -1463,6 +1482,12 @@ int ergo_sched_run(const ErgoSchedConfig *cfg, ErgoFiberFn main_fn, void *arg, E
         ergo_slot_drain(&s->pool, &w->cache);
         deque_destroy(&w->dq);
         w->rx->destroy(w->rxs);
+        /* Timers that hold no fiber and never fired: their owners free them. */
+        for (uint32_t i = 0; i < w->nheap; i++) {
+            if (w->heap[i]->kind == ERGO_OP_TIMER_FN) {
+                w->heap[i]->fire(w->heap[i], false);
+            }
+        }
         free(w->heap);
         pthread_mutex_destroy(&w->inbox_mu);
     }

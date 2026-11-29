@@ -137,7 +137,10 @@ typedef enum ErgoOpKind {
     ERGO_OP_SENDMSG,
     ERGO_OP_RECVMSG,
     ERGO_OP_TIMEOUT,
-    ERGO_OP_SLEEP
+    ERGO_OP_SLEEP,
+    /* A timer that holds no fiber (ergo_timer_arm): fire runs on the
+       worker's thread. */
+    ERGO_OP_TIMER_FN
 } ErgoOpKind;
 
 /* One operation, on its fiber's stack while the fiber waits on it. */
@@ -160,6 +163,8 @@ typedef struct ErgoIoOp {
     _Atomic uint32_t woken;
     uint32_t heap_index;
     struct ErgoIoOp *next;
+    /* ERGO_OP_TIMER_FN only. */
+    void (*fire)(struct ErgoIoOp *op, bool fired);
 } ErgoIoOp;
 
 /* A reactor: the kernel half of a worker's waits, behind one interface
