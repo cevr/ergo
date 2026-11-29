@@ -88,6 +88,21 @@ math.Sqrt	math.SqrtIsCorrectlyRounded	sqrt
 math.FMA	math.SqrtIsCorrectlyRounded	fma
 ergo.local/prototype/runtime/v1.CmpMax	cmp.MaxMinAreGoBuiltins	max
 ergo.local/prototype/runtime/v1.CmpMin	cmp.MaxMinAreGoBuiltins	min
+math.Sin	math.PureElementaryAgreesWithGo
+math.Cos	math.PureElementaryAgreesWithGo
+math.Tan	math.PureElementaryAgreesWithGo
+math.Atan	math.PureElementaryAgreesWithGo
+math.Asin	math.PureElementaryAgreesWithGo
+math.Acos	math.PureElementaryAgreesWithGo
+math.Atan2	math.PureElementaryAgreesWithGo
+math.Cbrt	math.PureElementaryAgreesWithGo
+math.Mod	math.PureElementaryAgreesWithGo
+math.Exp	math.PortableElementaryIsWithinAnUlpOfGo
+math.Log	math.PortableElementaryIsWithinAnUlpOfGo
+math.Log2	math.PortableElementaryIsWithinAnUlpOfGo
+math.Log10	math.PortableElementaryIsWithinAnUlpOfGo
+math.Pow	math.PortableElementaryIsWithinAnUlpOfGo
+math.Hypot	math.PortableElementaryIsWithinAnUlpOfGo
 hash/crc32.ChecksumIEEE	crc32.ChecksumAgreesWithGo
 hash/crc32.Update	crc32.ChecksumAgreesWithGo
 sort.SearchInts	slices.SortsAgreeWithGo

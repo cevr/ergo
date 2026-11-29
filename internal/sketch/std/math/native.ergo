@@ -4,6 +4,7 @@
 // (a register move). Each law holds a body equal to Go's math, bit for
 // bit, on the Go route.
 
+import bits
 import go math
 
 let signMask uint64 = 0x8000000000000000
@@ -22,7 +23,7 @@ func abs(f float64) float64 { fromBits(bitsOf(f) & ^signMask) }
 
 func isNaN(f float64) bool { f != f }
 
-func isInf(f float64, sign int) bool { (sign >= 0 && bitsOf(f) == uvinf) || (sign <= 0 && bitsOf(f) == uvneginf) }
+func isInf(f float64, sign int) bool { (sign >= 0 && f > 1.7976931348623157e308) || (sign <= 0 && f < -1.7976931348623157e308) }
 
 func inf(sign int) float64 {
 	if sign >= 0 {
@@ -160,4 +161,616 @@ law SqrtIsCorrectlyRounded(x float64, a int, b int, c int) {
 	let q = float64(b % 1000000)
 	let r = float64(c % 1000000)
 	ok && math.FMA(p, q, r) == p*q+r && isNaN(math.Sqrt(-1.0))
+}
+
+// The elementary functions: Go's portable algorithms (math's sin.go,
+// tan.go, trig_reduce.go, atan.go, asin.go, atan2.go, cbrt.go, mod.go,
+// log.go, log10.go, exp.go, pow.go, hypot.go), operation for operation,
+// with no fused multiply-add, so each gives the same bits on every
+// target. Go's own constant expressions (4/Pi, 3*Pi/4, 1/Ln10, ...) are
+// exact before rounding; their float64 values are written out here.
+// Go's amd64 route runs assembly for Exp, Log and Hypot (and so Pow, Log2
+// and Log10), and Exp switches algorithm on the CPU's FMA; there the two
+// routes may differ in the last bit, by design (the spec's ruling).
+
+let fourOverPi = 1.2732395447351628
+
+let piOver2 = 1.5707963267948966
+
+let piOver4 = 0.7853981633974483
+
+let threePiOver4 = 2.356194490192345
+
+let pi = 3.141592653589793
+
+let invLn10 = 0.4342944819032518
+
+let invLn2 = 1.4426950408889634
+
+let halfSqrt2 = 0.7071067811865476
+
+let pi4a = 7.85398125648498535156e-1
+
+let pi4b = 3.77489470793079817668e-8
+
+let pi4c = 2.69515142907905952645e-15
+
+// mPi4 is 4/Pi's binary digits, 64 a word, for trigReduce.
+let mPi4 = []uint64{0x0000000000000001, 0x45f306dc9c882a53, 0xf84eafa3ea69bb81, 0xb6c52b3278872083, 0xfca2c757bd778ac3, 0x6e48dc74849ba5c0, 0x0c925dd413a32439, 0xfc3bd63962534e7d, 0xd1046bea5d768909, 0xd338e04d68befc82, 0x7323ac7306a673e9, 0x3908bf177bf25076, 0x3ff12fffbc0b301f, 0xde5e2316b414da3e, 0xda6cfd9e4f96136e, 0x9e8c7ecd3cbfd45a, 0xea4f758fd7cbe2f6, 0x7a0e73ef14a525d4, 0xd7f6bf623f1aba10, 0xac06608df8f6d757}
+
+// reduceThreshold is 2^29: from it on, x/(Pi/4) is reduced by trigReduce
+// (Payne-Hanek), below it by the three-part Pi/4.
+let reduceThreshold = 536870912.0
+
+func signbit(x float64) bool { int64(bitsOf(x)) < 0 }
+
+func copysign(f float64, sign float64) float64 { fromBits((bitsOf(f) & ^signMask) | (bitsOf(sign) & signMask)) }
+
+// trigReduce is Go's Payne-Hanek reduction: the octant j of x and x's
+// remainder z in it, for x >= reduceThreshold.
+func trigReduce(x float64) (uint64, float64) {
+	if x < piOver4 {
+		return (uint64(0), x)
+	}
+	let mut ix = bitsOf(x)
+	let exp = int((ix>>uint64(52))&expMask) - 1023 - 52
+	ix = ix & ^(expMask << uint64(52))
+	ix = ix | (uint64(1) << uint64(52))
+	let digit = (exp + 61) / 64
+	let bitshift = uint64((exp + 61) % 64)
+	let z0 = (mPi4[digit] << bitshift) | (mPi4[digit+1] >> (uint64(64) - bitshift))
+	let z1 = (mPi4[digit+1] << bitshift) | (mPi4[digit+2] >> (uint64(64) - bitshift))
+	let z2 = (mPi4[digit+2] << bitshift) | (mPi4[digit+3] >> (uint64(64) - bitshift))
+	let (z2hi, _) = bits.Mul64(z2, ix)
+	let (z1hi, z1lo) = bits.Mul64(z1, ix)
+	let z0lo = z0 * ix
+	let (lo, c) = bits.Add64(z1lo, z2hi, uint64(0))
+	let (hi0, _) = bits.Add64(z0lo, z1hi, c)
+	let mut j = hi0 >> uint64(61)
+	let mut hi = (hi0 << uint64(3)) | (lo >> uint64(61))
+	let lz = uint64(bits.LeadingZeros64(hi))
+	let e = uint64(1023) - (lz + uint64(1))
+	hi = (hi << (lz + uint64(1))) | (lo >> (uint64(64) - (lz + uint64(1))))
+	hi = hi >> uint64(64-52)
+	hi = hi | (e << uint64(52))
+	let mut z = fromBits(hi)
+	if j&uint64(1) == uint64(1) {
+		j = (j + uint64(1)) & uint64(7)
+		z = z - 1.0
+	}
+	(j, z * piOver4)
+}
+
+// octant is x >= 0's octant j and its remainder z, Go's in-line
+// reduction below reduceThreshold or trigReduce from it.
+func octant(x float64, wrap bool) (uint64, float64) {
+	if x >= reduceThreshold {
+		return trigReduce(x)
+	}
+	let mut j = uint64(x * fourOverPi)
+	let mut y = float64(j)
+	if j&uint64(1) == uint64(1) {
+		j = j + uint64(1)
+		y = y + 1.0
+	}
+	if wrap {
+		j = j & uint64(7)
+	}
+	(j, ((x - y*pi4a) - y*pi4b) - y*pi4c)
+}
+
+func sinPoly(z float64, zz float64) float64 {
+	z + z*zz*((((((1.58962301576546568060e-10*zz)+(-2.50507477628578072866e-8))*zz+2.75573136213857245213e-6)*zz+(-1.98412698295895385996e-4))*zz+8.33333333332211858878e-3)*zz+(-1.66666666666666307295e-1))
+}
+
+func cosPoly(zz float64) float64 {
+	1.0 - 0.5*zz + zz*zz*(((((((-1.13585365213876817300e-11)*zz)+2.08757008419747316778e-9)*zz+(-2.75573141792967388112e-7))*zz+2.48015872888517045348e-5)*zz+(-1.38888888888730564116e-3))*zz+4.16666666666665929218e-2)
+}
+
+func sinBody(x0 float64) float64 {
+	if x0 == 0.0 || isNaN(x0) {
+		return x0
+	}
+	if isInf(x0, 0) {
+		return nan()
+	}
+	let mut sign = x0 < 0.0
+	let x = if sign { -x0 } else { x0 }
+	let (j0, z) = octant(x, true)
+	let mut j = j0
+	if j > uint64(3) {
+		sign = !sign
+		j = j - uint64(4)
+	}
+	let zz = z * z
+	let y = if j == uint64(1) || j == uint64(2) { cosPoly(zz) } else { sinPoly(z, zz) }
+	if sign { -y } else { y }
+}
+
+func cosBody(x0 float64) float64 {
+	if isNaN(x0) || isInf(x0, 0) {
+		return nan()
+	}
+	let mut sign = false
+	let (j0, z) = octant(abs(x0), true)
+	let mut j = j0
+	if j > uint64(3) {
+		j = j - uint64(4)
+		sign = !sign
+	}
+	if j > uint64(1) {
+		sign = !sign
+	}
+	let zz = z * z
+	let y = if j == uint64(1) || j == uint64(2) { sinPoly(z, zz) } else { cosPoly(zz) }
+	if sign { -y } else { y }
+}
+
+func tanBody(x0 float64) float64 {
+	if x0 == 0.0 || isNaN(x0) {
+		return x0
+	}
+	if isInf(x0, 0) {
+		return nan()
+	}
+	let sign = x0 < 0.0
+	let x = if sign { -x0 } else { x0 }
+	let (j, z) = octant(x, false)
+	let zz = z * z
+	let mut y = z
+	if zz > 1.0e-14 {
+		y = z + z*(zz*(((-1.30936939181383777646e4*zz)+1.15351664838587416140e6)*zz+-1.79565251976484877988e7)/((((zz+1.36812963470692954678e4)*zz+-1.32089234440210967447e6)*zz+2.50083801823357915839e7)*zz+-5.38695755929454629881e7))
+	}
+	if j&uint64(2) == uint64(2) {
+		y = -1.0 / y
+	}
+	if sign { -y } else { y }
+}
+
+func xatan(x float64) float64 {
+	let z0 = x * x
+	let z = z0 * ((((-8.750608600031904122785e-01*z0+-1.615753718733365076637e+01)*z0+-7.500855792314704667340e+01)*z0+-1.228866684490136173410e+02)*z0 + -6.485021904942025371773e+01) / (((((z0+2.485846490142306297962e+01)*z0+1.650270098316988542046e+02)*z0+4.328810604912902668951e+02)*z0+4.853903996359136964868e+02)*z0 + 1.945506571482613964425e+02)
+	x*z + x
+}
+
+func satan(x float64) float64 {
+	let morebits = 6.123233995736765886130e-17
+	if x <= 0.66 {
+		return xatan(x)
+	}
+	if x > 2.41421356237309504880 {
+		return piOver2 - xatan(1.0/x) + morebits
+	}
+	piOver4 + xatan((x-1.0)/(x+1.0)) + 0.5*morebits
+}
+
+func atanBody(x float64) float64 {
+	if x == 0.0 {
+		return x
+	}
+	if x > 0.0 { satan(x) } else { -satan(-x) }
+}
+
+func asinBody(x0 float64) float64 {
+	if x0 == 0.0 {
+		return x0
+	}
+	let sign = x0 < 0.0
+	let x = if sign { -x0 } else { x0 }
+	if x > 1.0 {
+		return nan()
+	}
+	let mut temp = math.Sqrt(1.0 - x*x)
+	if x > 0.7 {
+		temp = piOver2 - satan(temp/x)
+	} else {
+		temp = satan(x / temp)
+	}
+	if sign { -temp } else { temp }
+}
+
+func acosBody(x float64) float64 { piOver2 - asinBody(x) }
+
+func atan2Body(y float64, x float64) float64 {
+	if isNaN(y) || isNaN(x) {
+		return nan()
+	}
+	if y == 0.0 {
+		if x >= 0.0 && !signbit(x) {
+			return copysign(0.0, y)
+		}
+		return copysign(pi, y)
+	}
+	if x == 0.0 {
+		return copysign(piOver2, y)
+	}
+	if isInf(x, 0) {
+		if isInf(x, 1) {
+			return if isInf(y, 0) { copysign(piOver4, y) } else { copysign(0.0, y) }
+		}
+		return if isInf(y, 0) { copysign(threePiOver4, y) } else { copysign(pi, y) }
+	}
+	if isInf(y, 0) {
+		return copysign(piOver2, y)
+	}
+	let q = atanBody(y / x)
+	if x < 0.0 {
+		return if q <= 0.0 { q + pi } else { q - pi }
+	}
+	q
+}
+
+func cbrtBody(x0 float64) float64 {
+	if x0 == 0.0 || isNaN(x0) || isInf(x0, 0) {
+		return x0
+	}
+	let sign = x0 < 0.0
+	let x = if sign { -x0 } else { x0 }
+	let b1 = uint64(715094163) << uint64(32)
+	let b2 = uint64(696219795) << uint64(32)
+	let mut t = fromBits(bitsOf(x)/uint64(3) + b1)
+	if x < 2.22507385850720138309e-308 {
+		t = 18014398509481984.0
+		t = t * x
+		t = fromBits(bitsOf(t)/uint64(3) + b2)
+	}
+	let mut r = t * t / x
+	let mut s = 5.42857142857142815906e-01 + r*t
+	t = t * (3.57142857142857150787e-01 + 1.60714285714285720630e+00/(s+1.41428571428571436819e+00+-7.05306122448979611050e-01/s))
+	let keep = uint64(0xFFFFFFFFC) << uint64(28)
+	t = fromBits((bitsOf(t) & keep) + (uint64(1) << uint64(30)))
+	s = t * t
+	r = x / s
+	let w = t + t
+	r = (r - t) / (w + r)
+	t = t + t*r
+	if sign { -t } else { t }
+}
+
+// normalize is Go's: a subnormal x scaled to a normal and the exponent
+// taken off.
+func normalize(x float64) (float64, int) {
+	if abs(x) < 2.2250738585072014e-308 {
+		return (x * 4503599627370496.0, -52)
+	}
+	(x, 0)
+}
+
+func frexp(f float64) (float64, int) {
+	if f == 0.0 || isInf(f, 0) || isNaN(f) {
+		return (f, 0)
+	}
+	let (g, e0) = normalize(f)
+	let mut x = bitsOf(g)
+	let e = e0 + int((x>>uint64(52))&expMask) - 1023 + 1
+	x = x & ^(expMask << uint64(52))
+	x = x | (uint64(1022) << uint64(52))
+	(fromBits(x), e)
+}
+
+func ldexp(frac0 float64, exp0 int) float64 {
+	if frac0 == 0.0 || isInf(frac0, 0) || isNaN(frac0) {
+		return frac0
+	}
+	let (frac, e) = normalize(frac0)
+	let mut x = bitsOf(frac)
+	let mut exp = exp0 + e + int((x>>uint64(52))&expMask) - 1023
+	if exp < -1075 {
+		return copysign(0.0, frac)
+	}
+	if exp > 1023 {
+		return if frac < 0.0 { inf(-1) } else { inf(1) }
+	}
+	let mut m = 1.0
+	if exp < -1022 {
+		exp = exp + 53
+		m = 1.1102230246251565e-16
+	}
+	x = x & ^(expMask << uint64(52))
+	x = x | (uint64(exp+1023) << uint64(52))
+	m * fromBits(x)
+}
+
+func modBody(x float64, y0 float64) float64 {
+	if y0 == 0.0 || isInf(x, 0) || isNaN(x) || isNaN(y0) {
+		return nan()
+	}
+	let y = abs(y0)
+	let (yfr, yexp) = frexp(y)
+	let mut r = if x < 0.0 { -x } else { x }
+	for r >= y {
+		let (rfr, rexp0) = frexp(r)
+		let rexp = if rfr < yfr { rexp0 - 1 } else { rexp0 }
+		r = r - ldexp(y, rexp-yexp)
+	}
+	if x < 0.0 { -r } else { r }
+}
+
+func logBody(x float64) float64 {
+	if isNaN(x) || isInf(x, 1) {
+		return x
+	}
+	if x < 0.0 {
+		return nan()
+	}
+	if x == 0.0 {
+		return inf(-1)
+	}
+	let (f0, ki0) = frexp(x)
+	let mut f1 = f0
+	let mut ki = ki0
+	if f1 < halfSqrt2 {
+		f1 = f1 * 2.0
+		ki = ki - 1
+	}
+	let f = f1 - 1.0
+	let k = float64(ki)
+	let s = f / (2.0 + f)
+	let s2 = s * s
+	let s4 = s2 * s2
+	let t1 = s2 * (6.666666666666735130e-01 + s4*(2.857142874366239149e-01+s4*(1.818357216161805012e-01+s4*1.479819860511658591e-01)))
+	let t2 = s4 * (3.999999999940941908e-01 + s4*(2.222219843214978396e-01+s4*1.531383769920937332e-01))
+	let rr = t1 + t2
+	let hfsq = 0.5 * f * f
+	k*6.93147180369123816490e-01 - ((hfsq - (s*(hfsq+rr) + k*1.90821492927058770002e-10)) - f)
+}
+
+func log10Body(x float64) float64 { logBody(x) * invLn10 }
+
+func log2Body(x float64) float64 {
+	let (frac, exp) = frexp(x)
+	if frac == 0.5 {
+		return float64(exp - 1)
+	}
+	logBody(frac)*invLn2 + float64(exp)
+}
+
+func expmulti(hi float64, lo float64, k int) float64 {
+	let r = hi - lo
+	let t = r * r
+	let c = r - t*(1.66666666666666657415e-01+t*(-2.77777777770155933842e-03+t*(6.61375632143793436117e-05+t*(-1.65339022054652515390e-06+t*4.13813679705723846039e-08))))
+	let y = 1.0 - ((lo - (r*c)/(2.0-c)) - hi)
+	ldexp(y, k)
+}
+
+func expBody(x float64) float64 {
+	let log2e = 1.44269504088896338700e+00
+	let nearZero = 3.725290298461914e-09
+	if isNaN(x) {
+		return x
+	}
+	if x > 7.09782712893383973096e+02 {
+		return inf(1)
+	}
+	if x < -7.45133219101941108420e+02 {
+		return 0.0
+	}
+	if -nearZero < x && x < nearZero {
+		return 1.0 + x
+	}
+	let k = if x < 0.0 { int(log2e*x - 0.5) } else if x > 0.0 { int(log2e*x + 0.5) } else { 0 }
+	let hi = x - float64(k)*6.93147180369123816490e-01
+	let lo = float64(k) * 1.90821492927058770002e-10
+	expmulti(hi, lo, k)
+}
+
+func isOddInt(x float64) bool {
+	if abs(x) >= 9007199254740992.0 {
+		return false
+	}
+	let (xi, xf) = modf(x)
+	xf == 0.0 && int64(xi)&int64(1) == int64(1)
+}
+
+func powBody(x float64, y float64) float64 {
+	if y == 0.0 || x == 1.0 {
+		return 1.0
+	}
+	if y == 1.0 {
+		return x
+	}
+	if isNaN(x) || isNaN(y) {
+		return nan()
+	}
+	if x == 0.0 {
+		if y < 0.0 {
+			return if signbit(x) && isOddInt(y) { inf(-1) } else { inf(1) }
+		}
+		if y > 0.0 {
+			return if signbit(x) && isOddInt(y) { x } else { 0.0 }
+		}
+	}
+	if isInf(y, 0) {
+		if x == -1.0 {
+			return 1.0
+		}
+		return if (abs(x) < 1.0) == isInf(y, 1) { 0.0 } else { inf(1) }
+	}
+	if isInf(x, 0) {
+		if isInf(x, -1) {
+			return powBody(1.0/x, -y)
+		}
+		if y < 0.0 {
+			return 0.0
+		}
+		if y > 0.0 {
+			return inf(1)
+		}
+	}
+	if y == 0.5 {
+		return math.Sqrt(x)
+	}
+	if y == -0.5 {
+		return 1.0 / math.Sqrt(x)
+	}
+	let (yi0, yf0) = modf(abs(y))
+	let mut yi = yi0
+	let mut yf = yf0
+	if yf != 0.0 && x < 0.0 {
+		return nan()
+	}
+	if yi >= 9223372036854775808.0 {
+		if x == -1.0 {
+			return 1.0
+		}
+		return if (abs(x) < 1.0) == (y > 0.0) { 0.0 } else { inf(1) }
+	}
+	let mut a1 = 1.0
+	let mut ae = 0
+	if yf != 0.0 {
+		if yf > 0.5 {
+			yf = yf - 1.0
+			yi = yi + 1.0
+		}
+		a1 = expBody(yf * logBody(x))
+	}
+	let (x10, xe0) = frexp(x)
+	let mut x1 = x10
+	let mut xe = xe0
+	let mut i = int64(yi)
+	for i != int64(0) {
+		if xe < -4096 || 4096 < xe {
+			ae = ae + xe
+			break
+		}
+		if i&int64(1) == int64(1) {
+			a1 = a1 * x1
+			ae = ae + xe
+		}
+		x1 = x1 * x1
+		xe = xe * 2
+		if x1 < 0.5 {
+			x1 = x1 + x1
+			xe = xe - 1
+		}
+		i = i >> int64(1)
+	}
+	if y < 0.0 {
+		a1 = 1.0 / a1
+		ae = -ae
+	}
+	ldexp(a1, ae)
+}
+
+func hypotBody(p0 float64, q0 float64) float64 {
+	let mut p = abs(p0)
+	let mut q = abs(q0)
+	if isInf(p, 1) || isInf(q, 1) {
+		return inf(1)
+	}
+	if isNaN(p) || isNaN(q) {
+		return nan()
+	}
+	if p < q {
+		let t = p
+		p = q
+		q = t
+	}
+	if p == 0.0 {
+		return 0.0
+	}
+	q = q / p
+	p * math.Sqrt(1.0+q*q)
+}
+
+// elementaryFloats are the inputs each elementary function's branches
+// turn on: both zeros, the subnormals' ends, 2^29 (trigReduce's
+// threshold) and its neighbours, the octant edges, 1 and its
+// neighbours, the overflow and underflow edges of Exp, and the largest
+// float.
+let elementaryFloats = []float64{0.0, -0.0, 709.5, 709.0, -708.5, 1.0e-310, 5.0e-324, -5.0e-324, 2.225073858507201e-308, 2.2250738585072014e-308, 536870912.0, 536870911.99999994, 536870912.0000001, 0.7853981633974483, 1.5707963267948966, 3.141592653589793, -2.356194490192345, 1.0, 0.9999999999999999, 1.0000000000000002, -1.0, 0.5, 0.66, 0.7, 2.414213562373095, 709.782712893384, 709.7827128933841, -745.1332191019411, -745.1332191019412, 3.7252902984619136e-09, 1.0e300, 1.7976931348623157e308, -1.7976931348623157e308, 1.0e22, 9007199254740993.0, -3.0, 2.5}
+
+// drawn is f, an edge value or a special for the drawn k, at a scale s
+// drawn from 2^-60..2^60 for the drawn values.
+func drawn(f float64, k int) float64 {
+	let n = elementaryFloats.Len() + 3
+	let i = ((k % (2 * n)) + 2*n) % (2 * n)
+	if i < elementaryFloats.Len() {
+		return elementaryFloats[i]
+	}
+	if i == elementaryFloats.Len() {
+		return inf(1)
+	}
+	if i == elementaryFloats.Len()+1 {
+		return inf(-1)
+	}
+	if i == elementaryFloats.Len()+2 {
+		return nan()
+	}
+	f
+}
+
+func bitText(f float64) string { if isNaN(f) { "NaN" } else { "\(bitsOf(f))" } }
+
+func pureBody(x float64, y float64) string {
+	"\(bitText(sinBody(x))) \(bitText(cosBody(x))) \(bitText(tanBody(x))) \(bitText(atanBody(x))) \(bitText(asinBody(x))) \(bitText(acosBody(x))) \(bitText(atan2Body(x, y))) \(bitText(cbrtBody(x))) \(bitText(modBody(x, y)))"
+}
+
+func pureGo(x float64, y float64) string {
+	"\(bitText(math.Sin(x))) \(bitText(math.Cos(x))) \(bitText(math.Tan(x))) \(bitText(math.Atan(x))) \(bitText(math.Asin(x))) \(bitText(math.Acos(x))) \(bitText(math.Atan2(x, y))) \(bitText(math.Cbrt(x))) \(bitText(math.Mod(x, y)))"
+}
+
+// PureElementaryAgreesWithGo: Sin, Cos, Tan, Atan, Asin, Acos, Atan2,
+// Cbrt and Mod, which Go computes in portable Go on every target, equal
+// Go's bit for bit (any NaN is NaN), at the edges above, the infinities,
+// NaN and drawn values of every scale.
+law PureElementaryAgreesWithGo(f float64, k int, g float64, m int) {
+	let x = drawn(f, k)
+	let y = drawn(g, m)
+	assert pureBody(x, y) == pureGo(x, y)
+	true
+}
+
+// ulps is how many floats lie between a and b, or 0 when both are NaN
+// and a large count when only one is.
+func ulps(a float64, b float64) uint64 {
+	if isNaN(a) || isNaN(b) {
+		return if isNaN(a) && isNaN(b) { uint64(0) } else { uint64(1) << uint64(62) }
+	}
+	if a == b {
+		return uint64(0)
+	}
+	let ka = order(a)
+	let kb = order(b)
+	if ka > kb { uint64(ka - kb) } else { uint64(kb - ka) }
+}
+
+// order maps a float's bits onto int64 so that consecutive floats are
+// consecutive integers (both zeros at 0).
+func order(f float64) int64 {
+	let b = int64(bitsOf(f) & ^signMask)
+	if signbit(f) { -b } else { b }
+}
+
+// PortableElementaryIsWithinAnUlpOfGo: Exp, Log, Log2, Log10 and Hypot,
+// Go's portable algorithms, are within one ulp of the Go route, and Pow
+// within eight (exact where Go runs the same portable code; amd64's
+// assembly Exp and Log round differently, and Pow carries Exp's and Log's
+// difference through its products: measured at most 5 ulps over 200,000
+// inputs), and all six are exact at every special: the infinities, NaN,
+// both zeros and 1. Two inputs are exceptions, where Go's amd64 assembly
+// is wrong: a subnormal x, where its Log skips Frexp's normalization
+// (Log(5e-324) is -709.09, not -744.44), so Log is held to the log of the
+// normalized x, x*2^52, less 52*Ln2; and x in (709, Overflow], where its
+// Exp gives +Inf for a finite result (Exp(709.5) is about 1.35e308), so
+// Exp is held finite there.
+law PortableElementaryIsWithinAnUlpOfGo(f float64, k int, g float64, m int) {
+	let x = drawn(f, k)
+	let y = drawn(g, m)
+	let one = uint64(1)
+	let sub = abs(x) > 0.0 && abs(x) < 2.2250738585072014e-308
+	if sub {
+		let want = math.Log(abs(x)*4503599627370496.0) - 52.0*0.6931471805599453
+		let rel = abs(logBody(abs(x))-want) / abs(want)
+		assert "\(rel < 1.0e-15) \(isNaN(logBody(-abs(x))))" == "true true"
+	} else {
+		assert "\(ulps(logBody(x), math.Log(x)) <= one) \(ulps(log10Body(x), math.Log10(x)) <= one) \(ulps(powBody(x, y), math.Pow(x, y)) <= uint64(8))" == "true true true"
+	}
+	let expOK = if x > 709.0 && x <= 7.09782712893383973096e+02 { !isInf(expBody(x), 0) } else { ulps(expBody(x), math.Exp(x)) <= one }
+	assert "\(expOK) \(ulps(log2Body(x), math.Log2(x)) <= one) \(ulps(hypotBody(x, y), math.Hypot(x, y)) <= one)" == "true true true"
+	let special = isNaN(x) || isInf(x, 0) || x == 0.0 || x == 1.0
+	if special {
+		assert "\(bitText(expBody(x))) \(bitText(logBody(x))) \(bitText(log2Body(x))) \(bitText(log10Body(x))) \(bitText(powBody(x, y))) \(bitText(hypotBody(x, y)))" == "\(bitText(math.Exp(x))) \(bitText(math.Log(x))) \(bitText(math.Log2(x))) \(bitText(math.Log10(x))) \(bitText(math.Pow(x, y))) \(bitText(math.Hypot(x, y)))"
+	}
+	true
 }

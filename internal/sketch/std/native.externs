@@ -79,6 +79,24 @@ math.Trunc	math	trunc
 math.Floor	math	floor
 math.Ceil	math	ceil
 math.Round	math	round
+math.Sin	math	sinBody
+math.Cos	math	cosBody
+math.Tan	math	tanBody
+math.Atan	math	atanBody
+math.Asin	math	asinBody
+math.Acos	math	acosBody
+math.Atan2	math	atan2Body
+math.Cbrt	math	cbrtBody
+math.Mod	math	modBody
+# Exp, Log, Log2, Log10, Pow and Hypot are Go's portable algorithms, the same bits on
+# every target (the spec's ruling): Go's amd64 route runs assembly for them and
+# may differ in the last bits, by design, until the Go route is retired.
+math.Exp	math	expBody
+math.Log	math	logBody
+math.Log2	math	log2Body
+math.Log10	math	log10Body
+math.Pow	math	powBody
+math.Hypot	math	hypotBody
 hash/crc32.ChecksumIEEE	crc32	checksumBody
 hash/crc32.Update	crc32	updateBody
 sort.SearchInts	slices	searchInts
