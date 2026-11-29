@@ -243,6 +243,46 @@
       "to": "\tValScalar\n",
       "rule": "A local of a non-basic Go type is reference counted.",
       "killers": ["compiler/perceus:law:FromIRLowersBalancedPrograms"]
+    },
+    {
+      "name": "perceus-fromir-formals-not-params",
+      "origin": "wf10 NB-4E-RC-COST r1",
+      "file": "compiler/perceus/fromir.ergo",
+      "decl": "FromIR",
+      "from": "\tlet params = f.Formals.Len()\n",
+      "to": "\tlet params = 0\n",
+      "rule": "The IR function's formals are the Program's parameters, not zero-initialized locals (not-run-crunch).",
+      "killers": ["compiler/perceus:law:FromIRParamsAreTheFormals"]
+    },
+    {
+      "name": "perceus-fromir-locals-before-formals",
+      "origin": "wf10 NB-4E-RC-COST r1",
+      "file": "compiler/perceus/fromir.ergo",
+      "decl": "FromIR",
+      "from": "\tlet slots = f.Formals.Concat(f.Locals)\n",
+      "to": "\tlet slots = f.Locals.Concat(f.Formals)\n",
+      "rule": "A local row's slot numbers the formals first, then the locals, as compiler/lower writes it (not-run-crunch).",
+      "killers": ["compiler/perceus:law:FromIRParamsAreTheFormals"]
+    },
+    {
+      "name": "perceus-fromir-used-untyped-call-void",
+      "origin": "wf10 NB-4E-RC-COST r1",
+      "file": "compiler/perceus/fromir.ergo",
+      "decl": "lowerExpr",
+      "from": "HasDst: t != \"\" || used})\n",
+      "to": "HasDst: t != \"\"})\n",
+      "rule": "A call of no result type whose value is read defines a value; compiler/lower writes every call so (not-run-crunch).",
+      "killers": ["compiler/perceus:law:FromIRUsedCallsDefineValues"]
+    },
+    {
+      "name": "perceus-fromir-untyped-call-ignores-context",
+      "origin": "wf10 NB-4E-RC-COST r1",
+      "file": "compiler/perceus/fromir.ergo",
+      "decl": "lowerExpr",
+      "from": "\t\tlet dst = if t != \"\" { ValueSpec{Kind: kd, TypeTag: tw, Size: size} } else { want }\n",
+      "to": "\t\tlet dst = if t != \"\" { ValueSpec{Kind: kd, TypeTag: tw, Size: size} } else { opaqueSpec }\n",
+      "rule": "An untyped call's value takes its context's class: the assigned local's, a scalar operand's (not-run-crunch).",
+      "killers": ["compiler/perceus:law:FromIRUsedCallsDefineValues"]
     }
   ]
 }
