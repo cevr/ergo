@@ -2602,7 +2602,7 @@
       "file": "modules/atlas/memory/meter.ergo",
       "decl": "residentOf",
       "from": "MeterReported{N: c.N + u.N}",
-      "to": "MeterReported{N: c.N + u.N * 0}",
+      "to": "MeterReported{N: c.N + u.N*0}",
       "rule": "A turn's resident context is its cached plus its uncached input.",
       "killers": [
         "modules/atlas/meter:law:ALineIsNumberedAgainstItsSession"
@@ -2614,7 +2614,7 @@
       "file": "modules/atlas/memory/meter.ergo",
       "decl": "reReadOf",
       "from": "MeterReported{N: c.N * p.N / 1000}",
-      "to": "MeterReported{N: c.N + p.N * 0}",
+      "to": "MeterReported{N: c.N + p.N*0}",
       "rule": "A turn's re-read is its cached input at the provider's cache-read price.",
       "killers": [
         "modules/atlas/meter:law:ALineIsNumberedAgainstItsSession"
