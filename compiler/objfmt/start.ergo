@@ -1,0 +1,42 @@
+// DevStartSym is the entry symbol of a dev-tier executable, defined by DevStartX64.
+let DevStartSym = "_start"
+
+func codeOf(xs []int) []byte {
+	let mut out = MakeSlice[byte](xs.Len())
+	for x in xs {
+		out = out.Append(byte(x))
+	}
+	out
+}
+
+// DevStartX64 is the start object of a static dev-tier x86-64 Linux
+// executable, so the executable needs no libc. _start calls the C-ABI
+// mainName(argc, argv, envp) on a 16-byte aligned stack and ends the process
+// with its result through exit_group. write and __errno_location, the only
+// libc calls runtime/native's ergo_io.c makes, are system-call stubs: write
+// returns -1 and sets the errno word on a failed call (one word: the dev
+// tier runs one thread).
+func DevStartX64(mainName string) Object {
+	let mut o = NewObject(ArchX86_64)
+	let errnoOff = o.AllocBss(uint64(4), uint32(4))
+	let errnoSym = o.AddSym(SymSpec{Name: "ergo_errno", Bind: BindLocal, Kind: SymObject, Sec: SecBss, Value: errnoOff, Size: uint64(4)})
+	let mainSym = o.EnsureUndefSym(mainName)
+	// xor ebp,ebp; mov rdi,[rsp]; lea rsi,[rsp+8]; lea rdx,[rsi+rdi*8+8];
+	// and rsp,-16; call main; mov edi,eax; mov eax,231; syscall; hlt
+	let start = codeOf([]int{0x31, 0xed, 0x48, 0x8b, 0x3c, 0x24, 0x48, 0x8d, 0x74, 0x24, 0x08, 0x48, 0x8d, 0x54, 0xfe, 0x08, 0x48, 0x83, 0xe4, 0xf0, 0xe8, 0, 0, 0, 0, 0x89, 0xc7, 0xb8, 0xe7, 0, 0, 0, 0x0f, 0x05, 0xf4})
+	let startOff = o.AppendText(start)
+	let _ = o.AddGlobalFunc(DevStartSym, uint64(startOff), uint64(start.Len()))
+	o.AddReloc(RelocSpec{Sec: SecText, Off: startOff + uint32(21), Kind: RelocCall, Sym: mainSym, Addend: uint64(0)})
+	// mov eax,1; syscall; cmp rax,-4095; jae err; ret;
+	// err: neg eax; mov [rip+errno],eax; mov rax,-1; ret
+	let write = codeOf([]int{0xb8, 1, 0, 0, 0, 0x0f, 0x05, 0x48, 0x3d, 0x01, 0xf0, 0xff, 0xff, 0x73, 0x01, 0xc3, 0xf7, 0xd8, 0x89, 0x05, 0, 0, 0, 0, 0x48, 0xc7, 0xc0, 0xff, 0xff, 0xff, 0xff, 0xc3})
+	let writeOff = o.AppendText(write)
+	let _ = o.AddGlobalFunc("write", uint64(writeOff), uint64(write.Len()))
+	o.AddReloc(RelocSpec{Sec: SecText, Off: writeOff + uint32(20), Kind: RelocPCRel32, Sym: errnoSym, Addend: uint64(0)})
+	// lea rax,[rip+errno]; ret
+	let loc = codeOf([]int{0x48, 0x8d, 0x05, 0, 0, 0, 0, 0xc3})
+	let locOff = o.AppendText(loc)
+	let _ = o.AddGlobalFunc("__errno_location", uint64(locOff), uint64(loc.Len()))
+	o.AddReloc(RelocSpec{Sec: SecText, Off: locOff + uint32(3), Kind: RelocPCRel32, Sym: errnoSym, Addend: uint64(0)})
+	o
+}

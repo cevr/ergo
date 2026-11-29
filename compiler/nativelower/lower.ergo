@@ -753,6 +753,27 @@ func Executable(p nativeobj.Package) []byte fails NotLowered {
 	}
 }
 
+// LinkDev links the program object prog (Build's output) with
+// runtime/native's objects rt, each compiled once to an ELF64 object, and
+// objfmt's start object into a dev-tier static executable, in process: no
+// cc or ld starts. The start object's system-call stubs stand in for the
+// libc calls runtime/native makes.
+func LinkDev(prog []byte, rt [][]byte) []byte fails NotLowered {
+	let start = objfmt.WriteELF64(objfmt.DevStartX64("main")) catch {
+	case objfmt.ObjError as e:
+		return refuse("link", e.Op, e.Reason)
+	}
+	let mut objs = [][]byte{start, prog}
+	for r in rt {
+		objs = objs.Append(r)
+	}
+	let l = objfmt.LinkExecutable(objfmt.LinkELF64, objs, objfmt.DevStartSym) catch {
+	case objfmt.NotLinked as n:
+		return refuse("link", n.Op, n.Reason)
+	}
+	l.Image
+}
+
 // Build checks, lowers and writes one import-free Ergo source file as an
 // ELF64 relocatable object with a C-ABI main.
 func Build(path string, file string, src string) []byte fails NotLowered {
