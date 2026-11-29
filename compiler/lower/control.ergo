@@ -63,6 +63,8 @@ type controlPlan {
 	matches       []matchArm,
 	injections    []unionInjection,
 	callees       []string,
+	avail         []mergeEntry,
+	merged        []mergedCall,
 	taken         []string,
 	sourceNames   []string,
 	scannedNames  bool,
@@ -113,7 +115,7 @@ func statementsLaw(st fnb, binds localBinds, body dense.ID[syntax.Node], list sy
 func statementsWithMode(st fnb, binds localBinds, body dense.ID[syntax.Node], list syntax.List, names []dense.Opt[syntax.Node], n int, result dense.ID[store.TKey], unit bool, borrowUnit bool, inTest bool, inLaw bool, lawDeclSite string) controlBody fails Unported {
 	let mut curBinds = binds
 	let mut p = controlPlan{
-		stmts:    []controlStmt{}, locals: []controlLocal{}, reads: []int{}, callees: []string{},
+		stmts:    []controlStmt{}, locals: []controlLocal{}, reads: []int{}, callees: []string{}, avail: []mergeEntry{}, merged: []mergedCall{},
 		matches:  []matchArm{}, injections: []unionInjection{},
 		taken:    []string{}, sourceNames: []string{}, scannedNames: false, body: body, formals: n, loops: 0,
 		result:   result, unit: unit, borrowUnit: borrowUnit,
@@ -146,11 +148,7 @@ func statementsWithMode(st fnb, binds localBinds, body dense.ID[syntax.Node], li
 	if p.counted && p.nested {
 		return stop("range: nested frame takes counted form")
 	}
-	for i, callee in p.callees {
-		if has(p.callees[i+1:p.callees.Len()], callee) {
-			return stop("call twice of one callee (merge)")
-		}
-	}
+	curBinds.merged = p.merged
 	controlBody{plan: p, binds: curBinds, body: span}
 }
 
@@ -165,6 +163,7 @@ func controlListYield(st fnb, binds mut localBinds, p mut controlPlan, list synt
 	}
 	let mut span = controlEmpty(p.stmts.Len())
 	let mut previous = -1
+	let avail = p.avail.Len()
 	for i in 0..count {
 		let node = syntax.Item(st.p.Tree, list, i)
 		let yields = tail && i == count-1
@@ -209,6 +208,7 @@ func controlListYield(st fnb, binds mut localBinds, p mut controlPlan, list synt
 		}
 		p.stmts[at] = row
 	}
+	p.avail = p.avail[0:avail]
 	span.hi = p.stmts.Len()
 	span
 }
@@ -452,6 +452,9 @@ func controlStatementYield(st fnb, binds mut localBinds, p mut controlPlan, node
 			row.x = dense.OptOf(l.value)
 			row.slot = try controlBind(st, binds, p, l.at, l.name, l.typ, mutable)
 			binds.types[binds.types.Len()-1] = dense.OptOf(l.vt)
+			if !mutable && mergeBasic(l.typ) {
+				try mergeEntryOf(st, *binds, p, l.value, row.slot)
+			}
 		}
 	case syntax.ExprStmt as es:
 		let x = if tail { es.X } else { unparen(st, es.X) }
@@ -1026,6 +1029,17 @@ func controlObserve(st fnb, binds localBinds, p mut controlPlan, x dense.ID[synt
 			case option.None:
 				let call = try callee(st, binds, x, ce)
 				p.loopCall = p.loopCall || p.loops > 0
+				match try mergeKey(st, binds, *p, call) {
+				case option.Some{Value: key}:
+					for e in p.avail {
+						if e.name == key.name && sameTexts(e.args, key.args) {
+							p.merged = p.merged.Append(mergedCall{at: x, slot: e.slot})
+							p.reads = p.reads.Append(e.slot)
+							return
+						}
+					}
+				case option.None:
+				}
 				match syntax.ViewOf(parsed.Tree, ce.Fun) {
 				case syntax.SelectorExpr as se:
 					p.callees = p.callees.Append(nameText(parsed, se.X) + "." + nameText(parsed, se.Sel))

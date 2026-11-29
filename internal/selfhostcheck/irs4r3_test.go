@@ -31,7 +31,10 @@ import (
 // stopped at "non-flat method required"; and a direct call of a proved
 // pure function may sit in a fallible frame (PortS4r3Doubled) and in or
 // after a branch (PortS4r3Branchy), where it stopped at "fallible frame
-// contains a call" and "direct call decision".
+// contains a call" and "direct call decision"; and a later pure call
+// equal to a let's reads the let, as Go's merge pass writes it
+// (PortS4r3Merged, PortS4r3Both; never through a let mut: PortS4r3Moving),
+// where it stopped at "call twice of one callee (merge)".
 //
 // It builds compiler/cmd/irdump and runs it because the Ergo side is a
 // whole compiled program, as TestCompilerIRAgreesWithBuilder's is.
@@ -171,6 +174,9 @@ func TestIRS4R3Cutover(t *testing.T) {
 		"PortS4r3ScaledFlat",
 		"PortS4r3GuardFlat",
 		"PortS4r3Branchy",
+		"PortS4r3Merged",
+		"PortS4r3Both",
+		"PortS4r3Moving",
 		"PortS4r3Doubled",
 		"PortS4r3DoubledFlat",
 		"ports4r3demo_sproducer__Area",

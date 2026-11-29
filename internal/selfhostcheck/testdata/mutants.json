@@ -2806,6 +2806,39 @@
       "killers": ["internal/selfhostcheck:TestIRS4R3Cutover"]
     },
     {
+      "name": "lower-s4r3-merge-read",
+      "origin": "wf10/selfhost/S4-LOWER-CUTOVER-R3",
+      "file": "compiler/lower/control.ergo",
+      "decl": "controlObserve",
+      "from": "\t\t\t\t\t\t\tp.merged = p.merged.Append(mergedCall{at: x, slot: e.slot})",
+      "to": "\t\t\t\t\t\t\tp.merged = p.merged",
+      "rule": "A later pure call equal to a let's reads the let (Go's merge pass, ir_merge.go) (PortS4r3Merged).",
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]},
+      "killers": ["internal/selfhostcheck:TestIRS4R3Cutover"]
+    },
+    {
+      "name": "lower-s4r3-merge-scope",
+      "origin": "wf10/selfhost/S4-LOWER-CUTOVER-R3",
+      "file": "compiler/lower/control.ergo",
+      "decl": "controlListYield",
+      "from": "\tp.avail = p.avail[0:avail]\n",
+      "to": "",
+      "rule": "A let's merge entry serves only its own list and the lists inside it: a branch's let does not serve the other branch (PortS4r3Both).",
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]},
+      "killers": ["internal/selfhostcheck:TestIRS4R3Cutover"]
+    },
+    {
+      "name": "lower-s4r3-merge-fixed",
+      "origin": "wf10/selfhost/S4-LOWER-CUTOVER-R3",
+      "file": "compiler/lower/inline.ergo",
+      "decl": "mergeKey",
+      "from": "\t\t\t!p.locals[slot-p.formals].mutable && mergeBasic(p.locals[slot-p.formals].typ)",
+      "to": "\t\t\tmergeBasic(p.locals[slot-p.formals].typ)",
+      "rule": "A call reading a let mut is never merged: its operand may change between the calls (Go's fixedLocals; PortS4r3Moving).",
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]},
+      "killers": ["internal/selfhostcheck:TestIRS4R3Cutover"]
+    },
+    {
       "name": "lower-s4r3-fallible-calls",
       "origin": "wf10/selfhost/S4-LOWER-CUTOVER-R3",
       "file": "compiler/lower/fail_frame.ergo",

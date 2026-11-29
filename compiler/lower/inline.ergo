@@ -1,7 +1,9 @@
 import compiler/check/expr
 import compiler/check/store
+import compiler/syntax
 import dense
 import option
+import strconv
 
 // The original scalar S4c10 leaf has no calls and a nonboxed result.
 // A proved scalar body calling only builtins is the same Go leaf.
@@ -73,4 +75,76 @@ func tabParamSize(st fnb, t dense.ID[store.TKey]) int {
 		}
 	}
 	0
+}
+
+// A merge entry is a let's pure call whose later equal calls read the
+// let instead (Go's ir_merge.go): the callee's Go name and each operand,
+// a constant's type and value or a fixed local's slot.
+type mergeEntry { name string, args []string, slot int }
+
+func mergeBasic(t string) bool { t != "" && (has(basicNames, t) || t == "byte" || t == "rune") }
+
+func mergeEntryOf(st fnb, binds localBinds, p mut controlPlan, value dense.ID[syntax.Node], slot int) fails Unported {
+	let x = unparen(st, value)
+	for m in p.merged {
+		if m.at == x {
+			return
+		}
+	}
+	match syntax.ViewOf(st.p.Tree, x) {
+	case syntax.CallExpr as ce:
+		if (try builtinOf(st, x, ce)) != option.None || pcallOf(st, binds, x, ce) != option.None {
+			return
+		}
+		match try mergeKey(st, binds, *p, try callee(st, binds, x, ce)) {
+		case option.Some{Value: key}:
+			p.avail = p.avail.Append(mergeEntry{name: key.name, args: key.args, slot: slot})
+		case option.None:
+		}
+	case _:
+	}
+}
+
+func mergeKey(st fnb, binds localBinds, p controlPlan, call aCall) option.Option[mergeEntry] fails Unported {
+	if call.method {
+		return option.None
+	}
+	let mut args = []string{}
+	for a in call.args {
+		let y = unparen(st, a)
+		if isConst(st, y) {
+			let t = try typeOf(st, y, "merge operand")
+			args = args.Append("c" + shapeGo(st, t) + "=" + try constText(st, t, try fold(st, y)))
+			continue
+		}
+		if syntax.KindOf(st.p.Tree, y) != syntax.KIdent {
+			return option.None
+		}
+		let slot = paramLocal(st, binds, y) catch {
+		case Unported:
+			return option.None
+		}
+		let fixed = if slot < p.formals {
+			basicGo(st, try typeOf(st, y, "merge operand")) != ""
+		} else {
+			!p.locals[slot-p.formals].mutable && mergeBasic(p.locals[slot-p.formals].typ)
+		}
+		if !fixed {
+			return option.None
+		}
+		args = args.Append("l" + strconv.Itoa(slot))
+	}
+	option.Some[mergeEntry]{Value: mergeEntry{name: call.name, args: args, slot: -1}}
+}
+
+func sameTexts(a []string, b []string) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	true
 }

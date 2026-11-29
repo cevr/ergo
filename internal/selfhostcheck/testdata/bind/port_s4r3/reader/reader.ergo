@@ -52,6 +52,28 @@ func PortS4r3Branchy(x int) int {
 	}
 }
 
+func PortS4r3Merged(x int) int {
+	let a = PortS4r3Twice(x)
+	a + PortS4r3Twice(x)
+}
+
+func PortS4r3Moving(x int) int {
+	let mut m = x
+	let a = PortS4r3Twice(m)
+	m = m + 1
+	a + PortS4r3Twice(m)
+}
+
+func PortS4r3Both(x int, y int) int {
+	let a = PortS4r3Twice(x)
+	if y > 0 {
+		let b = PortS4r3Twice(y)
+		a + b + PortS4r3Twice(y)
+	} else {
+		PortS4r3Twice(x) - PortS4r3Twice(y)
+	}
+}
+
 func PortS4r3Doubled(x int) int fails PortS4r3Bad {
 	if x < 0 {
 		return PortS4r3Bad{Code: x}

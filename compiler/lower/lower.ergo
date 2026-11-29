@@ -109,10 +109,13 @@ type localBinds {
 	params []dense.ID[store.PNode],
 	locals []int,
 	types  []dense.Opt[store.TKey],
+	merged []mergedCall,
 }
 
+type mergedCall { at dense.ID[syntax.Node], slot int }
+
 func emptyLocalBinds() localBinds {
-	localBinds{params: []dense.ID[store.PNode]{}, locals: []int{}, types: []dense.Opt[store.TKey]{}}
+	localBinds{params: []dense.ID[store.PNode]{}, locals: []int{}, types: []dense.Opt[store.TKey]{}, merged: []mergedCall{}}
 }
 
 // Package builds the IR of every function of the checked package k; paths
@@ -1825,6 +1828,11 @@ func value(st fnb, binds localBinds, b mut ir.Builder, x dense.ID[syntax.Node]) 
 			}
 			return try ir.Row(b, ir.KindCode(ir.TExpr, "pcall"), at, []uint32{ir.Text(b, pc.Value.path), 0, 0, ir.Text(b, pc.Value.name), ir.List(b, pids)})
 		case option.None:
+		}
+		for m in binds.merged {
+			if m.at == x {
+				return try ir.Row(b, ir.KindCode(ir.TExpr, "local"), at, []uint32{uint32(m.slot)})
+			}
 		}
 		let c = try callee(st, binds, x, ce)
 		let mut ids = []uint32{}
