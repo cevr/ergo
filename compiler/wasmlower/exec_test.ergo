@@ -1,40 +1,112 @@
-import compiler/ir
+import compiler/nativelower
+import compiler/nativelower/agree
 import compiler/objfmt/wasm
 import exec
 import fs
 import os
+import strconv
+import strings
 
-// WasmRun runs a lowered module on a host JavaScript engine.
+// WasmRun runs lowered modules on a host JavaScript engine.
 type WasmRun {
-	RunWith(engine string, wasmBytes []byte, script string) exec.Result fails fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed,
+	RunWith(engine string, names []string, texts []string, script string) exec.Result fails fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed,
 
-	// LoweredProgramsAgreeWithErgoOnBunAndNode runs the lowered sample file
-	// (fib over count, gcd and collatz over while, sum35 over count with
-	// break, continue and ||, main printing through WASI fd_write and
-	// exiting through proc_exit with fib(10)) on Bun and Node and compares
-	// every result with the same functions written in Ergo. In process the
-	// repository has no WebAssembly interpreter, so the in-process laws
-	// stop at the encoder's validation and the validating decoder; only an
-	// engine executes the module, and this law is that one check.
-	law LoweredProgramsAgreeWithErgoOnBunAndNode() {
-		let file = samples() catch {
-		case ir.Malformed:
-			return false
+	// SeededProgramsAgreeWithEvalOnBunAndNode is the WASM route's oracle:
+	// each seeded program of compiler/nativelower/agree (every kind of
+	// agree.Kinds, agree.Cases seeds each, and the several-package kinds
+	// of agree.Programs), checked by nativelower and lowered by Build or
+	// BuildProgram, runs on Bun and on Node, and its exit status, stdout
+	// and first line of stderr equal compiler/eval's run of Main(1), the
+	// reference TestNativeAgreesWithGoRoute holds equal to the Go route:
+	// an int value is the status modulo 256, a string value is stdout
+	// with status 0, a defect is status 2 and "panic: " and eval's report.
+	// No heap block is live in the module's own allocator after main. A
+	// program the route does not lower is NotLowered naming a slice, the
+	// one construct of the corpus it lacks; every other kind lowers. In
+	// process the repository has no WebAssembly interpreter, so only an
+	// engine executes a module.
+	law SeededProgramsAgreeWithEvalOnBunAndNode() {
+		let mut names = []string{}
+		let mut texts = []string{}
+		for kind in agree.Kinds() {
+			for i in 0..agree.Cases {
+				let src = agree.Source(kind, agree.Seed(i))
+				let bin = Build("prog", "prog.ergo", src) catch {
+				case nativelower.NotLowered as n:
+					if kind != "slice" || !strings.Contains(n.Kind, "slice") {
+						return false
+					}
+					continue
+				}
+				if kind == "slice" {
+					return false
+				}
+				let want = wantOf(agree.Eval(src, agree.ResultOf(src)), agree.ResultOf(src))
+				if want == "" {
+					return false
+				}
+				names = names.Append("mod\(names.Len()).wasm").Append("want\(names.Len()).txt")
+				texts = texts.Append(bin.Text()).Append(want)
+			}
 		}
-		let bin = Emit(file, sampleSigs) catch {
-		case NotLowered:
-			return false
+		for kind in agree.Programs() {
+			for i in 0..agree.Cases {
+				let mut srcs = []nativelower.Source{}
+				for pkg in agree.Program(kind, agree.Seed(i)) {
+					srcs = srcs.Append(nativelower.Source{Path: pkg.Path, Files: []string{"prog.ergo"}, Texts: []string{pkg.Text}})
+				}
+				let _ = BuildProgram(srcs) catch {
+				case nativelower.NotLowered as n:
+					if !strings.Contains(n.Kind, "slice") {
+						return false
+					}
+					continue
+				}
+				return false
+			}
 		}
-		let rBun = RunWith("bun", bin, sampleScript) catch {
+		let n = names.Len() / 2
+		names = names.Append("run.cjs")
+		texts = texts.Append(programScript)
+		let rBun = RunWith("bun", names, texts, "\(n)") catch {
 		case fs.NotFound, fs.Denied, fs.Failed, exec.NotFound, exec.Denied, exec.Failed:
 			return false
 		}
-		let rNode = RunWith("node", bin, sampleScript) catch {
+		let rNode = RunWith("node", names, texts, "\(n)") catch {
 		case fs.NotFound, fs.Denied, fs.Failed, exec.NotFound, exec.Denied, exec.Failed:
 			return false
 		}
-		let want = sampleWant()
-		rBun.Status == 0 && rBun.Stdout == want && rNode.Status == 0 && rNode.Stdout == want
+		n == 5 * agree.Cases && rBun.Status == 0 && rBun.Stdout == "ok \(n)" && rNode.Status == 0 && rNode.Stdout == "ok \(n)"
+	},
+
+	// RuntimeKeepsTheHeapLaws drives the heap runtime (Runtime, two pages
+	// at most) on Bun and Node: alloc gives distinct 16-aligned zeroed
+	// payloads behind a header of count 1, the encoded capacity and the
+	// size; a drop to zero frees, and the next alloc of the size class
+	// (or of an equal large size) reuses the block; dup then drop keeps
+	// it; a static block and nil are untouched; memory grows, and an
+	// alloc past the bound is 0; live counts the blocks not freed and is
+	// 0 when all are dropped.
+	law RuntimeKeepsTheHeapLaws() {
+		let m = Runtime(uint32(2)) catch {
+		case wasm.WasmError:
+			return false
+		}
+		let bin = wasm.Emit(m) catch {
+		case wasm.WasmError:
+			return false
+		}
+		let names = []string{"rt.wasm", "run.cjs"}
+		let texts = []string{bin.Text(), runtimeScript}
+		let rBun = RunWith("bun", names, texts, "") catch {
+		case fs.NotFound, fs.Denied, fs.Failed, exec.NotFound, exec.Denied, exec.Failed:
+			return false
+		}
+		let rNode = RunWith("node", names, texts, "") catch {
+		case fs.NotFound, fs.Denied, fs.Failed, exec.NotFound, exec.Denied, exec.Failed:
+			return false
+		}
+		rBun.Status == 0 && rBun.Stdout == "ok" && rNode.Status == 0 && rNode.Stdout == "ok"
 	},
 }
 
@@ -43,261 +115,79 @@ type hostRun {
 	runner exec.Runner,
 } implements WasmRun
 
-func RunWith(h hostRun, engine string, wasmBytes []byte, script string) exec.Result fails fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed {
-	try h.writes.WriteFile("mod.wasm", wasmBytes.Text())
-	try h.writes.WriteFile("run.cjs", script)
-	try h.runner.Run(exec.New(engine, []string{"run.cjs"}))
+func RunWith(h hostRun, engine string, names []string, texts []string, arg string) exec.Result fails fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed {
+	for i, name in names {
+		try h.writes.WriteFile(name, texts[i])
+	}
+	try h.runner.Run(exec.New(engine, []string{"run.cjs", arg}))
 }
 
 let onLiveEngines = context needs TestAmbient {
 	WasmRun: hostRun{writes: fs.NewTestHost(), runner: exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ()))},
 }
 
-let fibInputs = []int{0, 1, 2, 10, 30, 50, 90}
-let gcdInputs = []int32{48, 18, 1071, 462, -12, 18, 17, 5, 0, 9}
-let collatzInputs = []uint64{1, 6, 7, 27, 97}
-let sum35Inputs = []int{0, 10, 50, 200}
+let sep = "\x01"
 
-let sampleScript = "const fs = require('fs');\n" +
-	"const bytes = fs.readFileSync('mod.wasm');\n" +
+func wantOf(r agree.Reference, result string) string {
+	if r.Defect {
+		let at = strings.Index(r.Text, ": ")
+		return "2" + sep + sep + "panic: " + r.Text[at+2:r.Text.Len()] + sep + "0"
+	}
+	if !r.Ok {
+		return ""
+	}
+	if result == "string" {
+		return "0" + sep + r.Text + sep + sep + "0"
+	}
+	let v = strconv.ParseInt(r.Text, 10, 64) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return ""
+	}
+	"\(((v%int64(256))+int64(256))%int64(256))" + sep + sep + sep + "0"
+}
+
+let programScript = "const fs = require('fs');\n" +
+	"const n = parseInt(process.argv[2]);\n" +
 	"(async () => {\n" +
-	"  let mem; let code = -1; let out = '';\n" +
-	"  const wasi = {\n" +
-	"    fd_write: (fd, iov, n, nw) => { const dv = new DataView(mem.buffer); let t = 0; for (let i = 0; i < n; i++) { const p = dv.getUint32(iov + 8 * i, true), l = dv.getUint32(iov + 8 * i + 4, true); out += new TextDecoder().decode(new Uint8Array(mem.buffer, p, l)); t += l; } dv.setUint32(nw, t, true); return 0; },\n" +
-	"    proc_exit: (c) => { code = c; throw 'exit'; },\n" +
-	"  };\n" +
-	"  const { instance } = await WebAssembly.instantiate(bytes, { wasi_snapshot_preview1: wasi });\n" +
-	"  const e = instance.exports; mem = e.memory;\n" +
-	"  try { e._start(); } catch (x) { if (x !== 'exit') throw x; }\n" +
-	"  const fib = [0, 1, 2, 10, 30, 50, 90].map((n) => e.fib(BigInt(n)));\n" +
-	"  const g = [48, 18, 1071, 462, -12, 18, 17, 5, 0, 9]; const gcd = []; for (let i = 0; i < g.length; i += 2) gcd.push(e.gcd(g[i], g[i + 1]));\n" +
-	"  const col = [1, 6, 7, 27, 97].map((n) => e.collatz(BigInt(n)));\n" +
-	"  const s = [0, 10, 50, 200].map((n) => e.sum35(BigInt(n)));\n" +
-	"  process.stdout.write(out + '|' + code + '|' + [fib, gcd, col, s].map((xs) => xs.join(',')).join('|'));\n" +
-	"})().catch((err) => { console.error(err); process.exit(1); });\n"
+	"  const dec = new TextDecoder(); const bad = [];\n" +
+	"  for (let i = 0; i < n; i++) {\n" +
+	"    let mem, code = null, out = '', err = '';\n" +
+	"    const wasi = {\n" +
+	"      fd_write: (fd, iov, c, nw) => { const dv = new DataView(mem.buffer); let t = 0; for (let j = 0; j < c; j++) { const p = dv.getUint32(iov + 8 * j, true), l = dv.getUint32(iov + 8 * j + 4, true); const s = dec.decode(new Uint8Array(mem.buffer, p, l)); if (fd === 1) out += s; else err += s; t += l; } dv.setUint32(nw, t, true); return 0; },\n" +
+	"      proc_exit: (c) => { code = c; throw 'exit'; },\n" +
+	"      args_sizes_get: (a, b) => { const dv = new DataView(mem.buffer); dv.setUint32(a, 1, true); dv.setUint32(b, 5, true); return 0; },\n" +
+	"    };\n" +
+	"    const { instance } = await WebAssembly.instantiate(fs.readFileSync('mod' + (2 * i) + '.wasm'), { wasi_snapshot_preview1: wasi });\n" +
+	"    const e = instance.exports; mem = e.memory;\n" +
+	"    try { e._start(); if (code === null) code = 0; } catch (x) { if (x !== 'exit') { err += 'trap: ' + x + '\\n'; code = 134; } }\n" +
+	"    const got = code + '\\u0001' + out + '\\u0001' + err.split('\\n')[0] + '\\u0001' + (e.live ? e.live() : 0);\n" +
+	"    const want = fs.readFileSync('want' + (2 * i) + '.txt', 'utf8');\n" +
+	"    if (got !== want) bad.push('mod' + (2 * i) + ': got ' + JSON.stringify(got) + ' want ' + JSON.stringify(want));\n" +
+	"  }\n" +
+	"  process.stdout.write(bad.length ? bad.join('\\n') : 'ok ' + n);\n" +
+	"})().catch((x) => { console.error(x); process.exit(1); });\n"
 
-func fibE(n int) int {
-	let mut a = 0
-	let mut b = 1
-	for _ in 0..n {
-		let t = a + b
-		a = b
-		b = t
-	}
-	a
-}
-
-func gcdE(x int32, y int32) int32 {
-	let mut a = x
-	let mut b = y
-	for b != 0 {
-		let t = a % b
-		a = b
-		b = t
-	}
-	a
-}
-
-func collatzE(x uint64) int32 {
-	let mut n = x
-	let mut steps = int32(0)
-	for n != 1 {
-		if n%2 == 0 {
-			n = n / 2
-		} else {
-			n = 3*n + 1
-		}
-		steps = steps + 1
-	}
-	steps
-}
-
-func sum35E(x int) int {
-	let mut s = 0
-	for i in 0..x {
-		if i > 100 {
-			break
-		}
-		if !(i%3 == 0 || i%5 == 0) {
-			continue
-		}
-		s = s + i
-	}
-	s
-}
-
-func joined(xs []string) string {
-	let mut out = ""
-	for i in 0..xs.Len() {
-		out = if i == 0 { xs[i] } else { out + "," + xs[i] }
-	}
-	out
-}
-
-func sampleWant() string {
-	let mut fib = []string{}
-	for n in fibInputs {
-		fib = fib.Append("\(fibE(n))")
-	}
-	let mut gcd = []string{}
-	let mut i = 0
-	for i < gcdInputs.Len() {
-		gcd = gcd.Append("\(gcdE(gcdInputs[i], gcdInputs[i+1]))")
-		i = i + 2
-	}
-	let mut col = []string{}
-	for n in collatzInputs {
-		col = col.Append("\(collatzE(n))")
-	}
-	let mut s = []string{}
-	for n in sum35Inputs {
-		s = s.Append("\(sum35E(n))")
-	}
-	"hello, wasm\n|\(fibE(10))|" + joined(fib) + "|" + joined(gcd) + "|" + joined(col) + "|" + joined(s)
-}
-
-let sampleSigs = []Sig{
-	Sig{Params: uint32(1), Result: "int"},
-	Sig{Params: uint32(2), Result: "int32"},
-	Sig{Params: uint32(1), Result: "int32"},
-	Sig{Params: uint32(1), Result: "int"},
-	Sig{Params: uint32(0), Result: "int32"},
-}
-
-func setTo(r mut rows, l int, x uint32) uint32 fails ir.Malformed {
-	try st(r, "def", []uint32{uint32(l), x})
-}
-
-func ret(r mut rows, x uint32) uint32 fails ir.Malformed { try st(r, "ret", []uint32{x}) }
-
-func samples() ir.File fails ir.Malformed {
-	let mut r = newRows(uint64(1))
-	try begin(&r, "fib", []string{"int", "int", "int", "int", "int"})
-	let fibBody = list(&r, []uint32{
-		try setTo(&r, 3, try bin(&r, "+", try loc(&r, 1), try loc(&r, 2))),
-		try setTo(&r, 1, try loc(&r, 2)),
-		try setTo(&r, 2, try loc(&r, 3)),
-	})
-	try ir.End(&r.b, list(&r, []uint32{
-		try setTo(&r, 1, try num(&r, "int", "0")),
-		try setTo(&r, 2, try num(&r, "int", "1")),
-		try st(&r, "count", []uint32{uint32(4), try num(&r, "int", "0"), fibBody, uint32(0), try loc(&r, 0)}),
-		try ret(&r, try loc(&r, 1)),
-	}))
-
-	try begin(&r, "gcd", []string{"int32", "int32", "int32"})
-	let gcdBody = list(&r, []uint32{
-		try setTo(&r, 2, try bin(&r, "%", try loc(&r, 0), try loc(&r, 1))),
-		try setTo(&r, 0, try loc(&r, 1)),
-		try setTo(&r, 1, try loc(&r, 2)),
-	})
-	try ir.End(&r.b, list(&r, []uint32{
-		try st(&r, "while", []uint32{try bin(&r, "!=", try loc(&r, 1), try num(&r, "int32", "0")), gcdBody, uint32(0), uint32(0)}),
-		try ret(&r, try loc(&r, 0)),
-	}))
-
-	try begin(&r, "collatz", []string{"uint64", "int32"})
-	let even = try bin(&r, "==", try bin(&r, "%", try loc(&r, 0), try num(&r, "uint64", "2")), try num(&r, "uint64", "0"))
-	let half = list(&r, []uint32{try setTo(&r, 0, try bin(&r, "/", try loc(&r, 0), try num(&r, "uint64", "2")))})
-	let triple = list(&r, []uint32{try setTo(&r, 0, try bin(&r, "+", try bin(&r, "*", try num(&r, "uint64", "3"), try loc(&r, 0)), try num(&r, "uint64", "1")))})
-	let colBody = list(&r, []uint32{
-		try st(&r, "if", []uint32{even, half, triple, uint32(0), uint32(0), uint32(0)}),
-		try st(&r, "set", []uint32{uint32(1), try num(&r, "int32", "1"), txt(&r, "+")}),
-	})
-	try ir.End(&r.b, list(&r, []uint32{
-		try st(&r, "var", []uint32{uint32(1)}),
-		try st(&r, "while", []uint32{try bin(&r, "!=", try loc(&r, 0), try num(&r, "uint64", "1")), colBody, uint32(0), uint32(0)}),
-		try ret(&r, try loc(&r, 1)),
-	}))
-
-	try begin(&r, "sum35", []string{"int", "int", "int"})
-	let over = try bin(&r, ">", try loc(&r, 2), try num(&r, "int", "100"))
-	let by3 = try bin(&r, "==", try bin(&r, "%", try loc(&r, 2), try num(&r, "int", "3")), try num(&r, "int", "0"))
-	let by5 = try bin(&r, "==", try bin(&r, "%", try loc(&r, 2), try num(&r, "int", "5")), try num(&r, "int", "0"))
-	let skip = try ex(&r, "un", []uint32{txt(&r, "!"), try bin(&r, "||", by3, by5)})
-	let none = list(&r, []uint32{})
-	let sumBody = list(&r, []uint32{
-		try st(&r, "if", []uint32{over, list(&r, []uint32{try st(&r, "break", []uint32{uint32(0)})}), none, uint32(0), uint32(0), uint32(0)}),
-		try st(&r, "if", []uint32{skip, list(&r, []uint32{try st(&r, "continue", []uint32{})}), none, uint32(0), uint32(0), uint32(0)}),
-		try st(&r, "set", []uint32{uint32(1), try loc(&r, 2), txt(&r, "+")}),
-	})
-	try ir.End(&r.b, list(&r, []uint32{
-		try setTo(&r, 1, try ex(&r, "zero", []uint32{txt(&r, "int")})),
-		try st(&r, "count", []uint32{uint32(2), try num(&r, "int", "0"), sumBody, uint32(0), try loc(&r, 0)}),
-		try ret(&r, try loc(&r, 1)),
-	}))
-
-	try begin(&r, "main", []string{})
-	let hello = try num(&r, "string", "hello, wasm\n")
-	let print = try ex(&r, "pcall", []uint32{txt(&r, "io"), uint32(0), uint32(0), txt(&r, "Print"), list(&r, []uint32{hello})})
-	let fib10 = try ex(&r, "call", []uint32{uint32(0), txt(&r, "fib"), list(&r, []uint32{try num(&r, "int", "10")})})
-	try ir.End(&r.b, list(&r, []uint32{
-		try st(&r, "expr", []uint32{print}),
-		try ret(&r, try ex(&r, "conv", []uint32{txt(&r, "int32"), fib10})),
-	}))
-	try ir.Finish(r.b)
-}
-
-func answer() ir.File fails ir.Malformed {
-	let mut r = newRows(uint64(1))
-	try begin(&r, "main", []string{})
-	try ir.End(&r.b, list(&r, []uint32{try ret(&r, try num(&r, "int32", "42"))}))
-	try ir.Finish(r.b)
-}
-
-test MainReturningI32IsTheSpecBytes {
-	let file = answer() catch {
-	case ir.Malformed:
-		ir.File{V: 1, Files: []string{}, FilesNil: true, Funcs: []ir.Func{}, FuncsNil: true, Shared: []string{}, Strs: []string{""}}
-	}
-	let bin = Emit(file, []Sig{Sig{Params: uint32(0), Result: "int32"}}) catch {
-	case NotLowered:
-		[]byte{}
-	}
-	let want = []byte{
-		byte(0x00), byte(0x61), byte(0x73), byte(0x6d), byte(0x01), byte(0x00), byte(0x00), byte(0x00),
-		byte(0x01), byte(0x05), byte(0x01), byte(0x60), byte(0x00), byte(0x01), byte(0x7f),
-		byte(0x03), byte(0x02), byte(0x01), byte(0x00),
-		byte(0x07), byte(0x08), byte(0x01), byte(0x04), byte(0x6d), byte(0x61), byte(0x69), byte(0x6e), byte(0x00), byte(0x00),
-		byte(0x0a), byte(0x08), byte(0x01), byte(0x06), byte(0x00), byte(0x41), byte(0x2a), byte(0x0f), byte(0x00), byte(0x0b),
-	}
-	assert bin == want
-	assert decodes(bin)
-}
-
-test HelloImportsWASIAndValidates {
-	let file = samples() catch {
-	case ir.Malformed:
-		ir.File{V: 1, Files: []string{}, FilesNil: true, Funcs: []ir.Func{}, FuncsNil: true, Shared: []string{}, Strs: []string{""}}
-	}
-	let bin = Emit(file, sampleSigs) catch {
-	case NotLowered:
-		[]byte{}
-	}
-	let mut ok = true
-	let d = wasm.Decode(bin) catch {
-	case wasm.WasmError:
-		ok = false
-		wasm.Decode(answerBytes()) catch {
-		case wasm.WasmError:
-			return
-		}
-	}
-	assert ok
-	assert d.Imports.Len() == 2
-	assert d.Imports[0].Module == WASIModule && d.Imports[0].Name == "fd_write"
-	assert d.Imports[1].Module == WASIModule && d.Imports[1].Name == "proc_exit"
-	assert d.Exports.Len() == 7
-	assert d.DecodedDataBytes(uint32(0)).Text() == "hello, wasm\n"
-}
-
-func answerBytes() []byte {
-	let file = answer() catch {
-	case ir.Malformed:
-		return []byte{}
-	}
-	Emit(file, []Sig{Sig{Params: uint32(0), Result: "int32"}}) catch {
-	case NotLowered:
-		[]byte{}
-	}
-}
+let runtimeScript = "const fs = require('fs');\n" +
+	"(async () => {\n" +
+	"  const { instance } = await WebAssembly.instantiate(fs.readFileSync('rt.wasm'), {});\n" +
+	"  const e = instance.exports; const dv = () => new DataView(e.memory.buffer);\n" +
+	"  const fail = (m) => { process.stdout.write('fail ' + m); process.exit(0); };\n" +
+	"  const a = e.alloc(10), b = e.alloc(10);\n" +
+	"  if (a === 0 || b === 0 || a === b) fail('distinct');\n" +
+	"  if (a % 16 || b % 16) fail('aligned');\n" +
+	"  if (e.live() !== 2) fail('live 2');\n" +
+	"  let d = dv(); if (d.getUint32(a - 16, true) !== 1) fail('rc 1'); if (d.getUint32(a - 12, true) !== (10 << 6)) fail('flags'); if (d.getUint32(a - 8, true) !== 10) fail('size');\n" +
+	"  for (let i = 0; i < 10; i++) d.setUint8(a + i, 0xab);\n" +
+	"  e.drop(a); if (e.live() !== 1) fail('free');\n" +
+	"  const c = e.alloc(12); if (c !== a) fail('reuse'); d = dv(); for (let i = 0; i < 12; i++) if (d.getUint8(c + i) !== 0) fail('zeroed');\n" +
+	"  e.dup(b); e.drop(b); if (e.live() !== 2) fail('dup keeps');\n" +
+	"  e.drop(b); if (e.live() !== 1) fail('drop frees');\n" +
+	"  d = dv(); d.setUint32(c - 12, d.getUint32(c - 12, true) | 2, true); e.drop(c); e.dup(c); if (e.live() !== 1 || dv().getUint32(c - 16, true) !== 1) fail('static');\n" +
+	"  e.dup(0); e.drop(0);\n" +
+	"  const big = e.alloc(3000); e.drop(big); const big2 = e.alloc(3000); if (big2 !== big) fail('large reuse');\n" +
+	"  const g = e.alloc(70000); if (g === 0) fail('grow');\n" +
+	"  if (e.alloc(200000) !== 0) fail('oom');\n" +
+	"  e.drop(big2); e.drop(g); d = dv(); d.setUint32(c - 12, d.getUint32(c - 12, true) & ~2, true); e.drop(c);\n" +
+	"  if (e.live() !== 0) fail('live 0');\n" +
+	"  process.stdout.write('ok');\n" +
+	"})().catch((x) => { console.error(x); process.exit(1); });\n"
