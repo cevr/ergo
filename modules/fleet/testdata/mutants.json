@@ -168,6 +168,54 @@
       "to": "\tfor id in []string{} {",
       "rule": "The model's DedupeInMemory: the applied-ids set is not restored from the cell's chain, so a cell's next owner applies again an idempotent request its last owner applied (law AppliedAtMostOnce; examples/fleet case route sends b's requests again after b's cells move: applies per id 2).",
       "anchor": {"tests": ["modules/fleet/route:law:AppliedAtMostOnce"]}, "killers": ["modules/fleet/route:law:AppliedAtMostOnce", "examples/fleet:case:route"]
+    },
+    {
+      "name": "fleet-route-renewal-queued-behind-write-lock", "origin": "wf10 FLEET-ROUTE r2",
+      "file": "modules/fleet/route/node.ergo", "decl": "RenewDue",
+      "from": "\tlet cur = n.lease.Get()",
+      "to": "\tif n.lock.permit.Len() > 0 {\n\t\treturn\n\t}\n\tlet cur = n.lease.Get()",
+      "rule": "The model's RenewalBehindWriteLock: the renewal waits while a write holds the lock, so a write whose store takes long lets the lease run out (law KeepsItsLease; checked refuted by hand at r2, seed 0).",
+      "anchor": {"tests": ["modules/fleet/route:law:KeepsItsLease"]}, "killers": ["modules/fleet/route:law:KeepsItsLease"]
+    },
+    {
+      "name": "fleet-route-renewal-takes-the-lock", "origin": "wf10 FLEET-ROUTE r2",
+      "file": "modules/fleet/route/node.ergo", "decl": "RenewDue",
+      "from": "\tlet cur = n.lease.Get()",
+      "to": "\tlet _ = n.lock.takes.Add(1)\n\tlet cur = n.lease.Get()",
+      "rule": "The counted guard: the renewal path takes the write lock once a renewal (lock takes on the renewal path = 0; law KeepsItsLease compares the lock's takes with the writes begun).",
+      "anchor": {"tests": ["modules/fleet/route:law:KeepsItsLease"]}, "killers": ["modules/fleet/route:law:KeepsItsLease"]
+    },
+    {
+      "name": "fleet-route-handle-kept-after-losing-the-cell", "origin": "wf10 FLEET-ROUTE r2",
+      "file": "modules/fleet/route/cells.ergo", "decl": "Lost",
+      "from": "\tCells{..c, Open: without(c.Open, cell), Files: c.Files.Put(cell, -1)}",
+      "to": "\tc",
+      "rule": "A node that lost a cell (deposed, its lease gone, its write fenced) keeps the cell's database open, and a write of the lost epoch reaches it (law NoWriteReachesASupersededEpoch).",
+      "anchor": {"tests": ["modules/fleet/route:law:NoWriteReachesASupersededEpoch"]}, "killers": ["modules/fleet/route:law:NoWriteReachesASupersededEpoch"]
+    },
+    {
+      "name": "fleet-route-write-ignores-the-epoch", "origin": "wf10 FLEET-ROUTE r2",
+      "file": "modules/fleet/route/cells.ergo", "decl": "Want",
+      "from": "\tif file != epoch {",
+      "to": "\tif false {",
+      "rule": "A write of an older epoch reaches the database of the newer one (law NoWriteReachesASupersededEpoch).",
+      "anchor": {"tests": ["modules/fleet/route:law:NoWriteReachesASupersededEpoch"]}, "killers": ["modules/fleet/route:law:NoWriteReachesASupersededEpoch"]
+    },
+    {
+      "name": "fleet-route-reopens-every-write", "origin": "wf10 FLEET-ROUTE r2",
+      "file": "modules/fleet/route/cells.ergo", "decl": "Want",
+      "from": "\t\tif s.Cell == cell && s.Epoch == epoch {",
+      "to": "\t\tif false {",
+      "rule": "The floor's counted guard: each write opens its cell's database again, as r1 did (law OneOpenPerCell: opens per N writes to one cell = 1).",
+      "anchor": {"tests": ["modules/fleet/route:law:OneOpenPerCell"]}, "killers": ["modules/fleet/route:law:OneOpenPerCell"]
+    },
+    {
+      "name": "fleet-route-no-lru-bound", "origin": "wf10 FLEET-ROUTE r2",
+      "file": "modules/fleet/route/cells.ergo", "decl": "lru",
+      "from": "\tif open.Len() < MaxOpenCells {",
+      "to": "\tif true {",
+      "rule": "No database closes past the bound: a node opens one for every cell it ever served (law NoWriteReachesASupersededEpoch: at most MaxOpenCells open, over six cells).",
+      "anchor": {"tests": ["modules/fleet/route:law:NoWriteReachesASupersededEpoch"]}, "killers": ["modules/fleet/route:law:NoWriteReachesASupersededEpoch"]
     }
   ]
 }
