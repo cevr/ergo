@@ -1,5 +1,6 @@
 import compiler/nativelower/agree
 import compiler/nativert
+import compiler/objfmt
 import embed
 
 import exec
@@ -179,6 +180,70 @@ test NativeWideRecordsAgreeWithEval {
 	assert rep == ""
 }
 
+// NativeSlicesAgreeWithEval: on seeded programs, slices of integers are
+// built on the reference-counted heap, indexed with a bounds check, ranged
+// over, passed and returned in the memory class, and copied across
+// branches, with compiler/perceus placing the dups and drops; the result
+// is eval's. It builds and runs a native executable: the claim is about
+// the machine code.
+test NativeSlicesAgreeWithEval {
+	let rep = with onExecHost { agreeAll("slice", "NativeSlicesAgreeWithEval") }
+	assert rep == ""
+}
+
+let leakDriver = "#include \"ergo_rt.h\"\n\nextern int64_t prog_main(int64_t argc) __asm__(\"prog.Main\");\n\nstatic void out_u64(uint64_t v) {\n    uint8_t buf[20];\n    int i = 20;\n    do {\n        buf[--i] = (uint8_t)('0' + v % 10u);\n        v /= 10u;\n    } while (v != 0u);\n    (void)ergo_write(1, buf + i, 20 - i);\n}\n\nint main(void) {\n    (void)prog_main(1);\n    ErgoAllocStats st = ergo_alloc_stats();\n    (void)ergo_write(1, (const uint8_t *)\"live=\", 5);\n    out_u64(st.live_blocks);\n    (void)ergo_write(1, (const uint8_t *)\" allocs=\", 8);\n    out_u64(st.allocs);\n    return 0;\n}\n"
+
+func leakRun(src string, drv rtObj, rt rtObj) ran needs fs.Writes | exec.Runner | os.Self {
+	let pkg = Checked("prog", "prog.ergo", src) catch {
+	case NotLowered as n:
+		return ran{Status: -1, Stdout: "", Err: "NotLowered " + n.Stage + " " + n.Kind + ": " + n.Why}
+	}
+	let mut lowered = LowerPackage(pkg) catch {
+	case NotLowered as n:
+		return ran{Status: -1, Stdout: "", Err: "NotLowered " + n.Stage + " " + n.Kind + ": " + n.Why}
+	}
+	bindLocalCalls(&lowered)
+	let obj = objfmt.WriteELF64(lowered) catch {
+	case objfmt.ObjError as e:
+		return ran{Status: -1, Stdout: "", Err: "object " + e.Op + ": " + e.Reason}
+	}
+	runLinked("leak", obj, rtObj{Objs: rt.Objs.Concat(drv.Objs), Err: ""})
+}
+
+func leakAll() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
+	let rt = compileRuntime()
+	if rt.Err != "" {
+		return rt.Err
+	}
+	let drv = compileC("leak_driver.c", leakDriver)
+	if drv.Err != "" {
+		return drv.Err
+	}
+	for i in 0..agree.Cases {
+		let k = agree.Seed(i)
+		let src = agree.Source("slice", k)
+		let got = leakRun(src, drv, rt)
+		if got.Status == trapStatus {
+			continue
+		}
+		if got.Err != "" || got.Status != 0 || !strings.HasPrefix(got.Stdout, "live=0 ") || strings.HasSuffix(got.Stdout, " allocs=0") {
+			return "source:\n\(src)\nnative: status \(got.Status) \(got.Err)\n\(got.Stdout)\nreplay (from the repository root): bin/ergo test compiler/nativelower --run NativeDropsFreeEverySlice (case k=\(k))"
+		}
+	}
+	""
+}
+
+// NativeDropsFreeEverySlice: on the seeded slice programs, once Main
+// returns no block the runtime allocated is live: the drops
+// compiler/perceus places free every slice, on every path, and at least
+// one was allocated. A C driver calls Main and reads ergo_alloc_stats. It
+// builds and runs a native executable: the claim is about the machine
+// code and the runtime.
+test NativeDropsFreeEverySlice {
+	let rep = with onExecHost { leakAll() }
+	assert rep == ""
+}
+
 // NativeHelloMatchesTheExampleCase runs examples/native-hello's pure package
 // as a native executable: its stdout, written through compiler/nativert's
 // ergo_write, is the case's expected.out, is eval's Main(), and the status
@@ -345,14 +410,14 @@ test NativeRefusesWhatItDoesNotLower {
 		assert n.Stage == "entry" && n.Kind == "main"
 		[]byte{}
 	}
-	let rec = "func Main(argc int) int {\n\tlet xs = []int{argc, 2}\n\txs[0] + xs[1]\n}\n"
+	let rec = "func Main(argc int) int {\n\tlet xs = []string{\"a\", \"b\"}\n\targc + len(xs)\n}\n"
 	let mut refused = ""
 	let _ = Build("prog", "prog.ergo", rec) catch {
 	case NotLowered as n:
 		refused = n.Kind
 		[]byte{}
 	}
-	assert refused == "type slice" || refused == "SliceLit" || refused == "Index"
+	assert refused == "type slice of string"
 	let mut narrow = ""
 	let _ = Build("prog", "prog.ergo", agree.Source("narrow", agree.SeedBase)) catch {
 	case NotLowered as n:

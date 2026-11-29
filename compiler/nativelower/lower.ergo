@@ -151,7 +151,7 @@ func slotWords(p nativeobj.Package, t int) int fails NotLowered {
 	}
 	if k == nativeobj.KPtr {
 		let ek = p.Types[p.Types[t].Elem].Kind
-		if ek != nativeobj.KStruct && ek != nativeobj.KUnion && IntWidth(ek) == 0 && ek != nativeobj.KString {
+		if ek != nativeobj.KStruct && ek != nativeobj.KUnion && IntWidth(ek) == 0 && ek != nativeobj.KString && ek != nativeobj.KSlice {
 			return refuse("lower", "type ptr to "+kindName(ek), "pointers to this type are not lowered yet")
 		}
 		return 1
@@ -162,6 +162,13 @@ func slotWords(p nativeobj.Package, t int) int fails NotLowered {
 			n = n + try slotWords(p, fd.Type)
 		}
 		return n
+	}
+	if k == nativeobj.KSlice {
+		let ek = p.Types[p.Types[t].Elem].Kind
+		if IntWidth(ek) == 0 {
+			return refuse("lower", "type slice of "+kindName(ek), "only slices of integers are lowered yet")
+		}
+		return 3
 	}
 	if k == nativeobj.KUnion {
 		let mut most = 0
@@ -211,7 +218,7 @@ func frameOf(p nativeobj.Package, f nativeobj.Func) frame fails NotLowered {
 
 func inMemory(p nativeobj.Package, t int) bool fails NotLowered {
 	let k = p.Types[t].Kind
-	(k == nativeobj.KStruct || k == nativeobj.KUnion) && try slotWords(p, t) > 2
+	(k == nativeobj.KStruct || k == nativeobj.KUnion || k == nativeobj.KSlice) && try slotWords(p, t) > 2
 }
 
 func returnsInMemory(p nativeobj.Package, results []int) bool fails NotLowered {
@@ -553,9 +560,57 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 		} else {
 			return refuse("lower", "Convert "+kindName(sk)+" to "+kindName(dk), "conversion not lowered")
 		}
+	case nativeobj.SliceLit as x:
+		let n = x.Elems.Len()
+		if n == 0 {
+			objfmt.MovImm64(a, rax, uint64(0))
+		} else {
+			objfmt.MovImm64(a, objfmt.X64Rdi, uint64(8*n))
+			objfmt.MovImm64(a, objfmt.X64Rsi, uint64(0))
+			objfmt.MovImm64(a, rdx, uint64(0))
+			objfmt.CallSym(a, objfmt.EnsureUndefSym(o, "ergo_rc_alloc"))
+			let ok = objfmt.NewLabel(a)
+			objfmt.CmpImm32(a, rax, 0)
+			objfmt.Jne(a, ok)
+			trap(a)
+			objfmt.BindLabel(a, ok)
+			for i, e in x.Elems {
+				loadWord(a, c.fr, e, 0, rcx)
+				objfmt.StoreMem(a, rcx, rax, 8*i)
+			}
+		}
+		storeWord(a, c.fr, x.Dst, 0, rax)
+		objfmt.MovImm64(a, rax, uint64(n))
+		storeWord(a, c.fr, x.Dst, 1, rax)
+		storeWord(a, c.fr, x.Dst, 2, rax)
+	case nativeobj.Index as x:
+		if slotKind(*c, x.Slice) != nativeobj.KSlice {
+			return refuse("lower", "Index of "+kindName(slotKind(*c, x.Slice)), "only slice indexing is lowered")
+		}
+		let ok = objfmt.NewLabel(a)
+		loadWord(a, c.fr, x.Idx, 0, rax)
+		loadWord(a, c.fr, x.Slice, 1, rcx)
+		objfmt.CmpRR(a, rax, rcx)
+		objfmt.Jcc(a, uint8(0x2), ok)
+		trap(a)
+		objfmt.BindLabel(a, ok)
+		loadWord(a, c.fr, x.Slice, 0, rcx)
+		raw(a, []uint32{uint32(0x48), uint32(0x8B), uint32(0x04), uint32(0xC1)})
+		storeWord(a, c.fr, x.Dst, 0, rax)
+	case nativeobj.StorePtr as x:
+		loadWord(a, c.fr, x.Ptr, 0, rcx)
+		for w in 0..c.fr.words[x.Val] {
+			loadWord(a, c.fr, x.Val, w, rax)
+			objfmt.StoreMem(a, rax, rcx, 8*w)
+		}
 	case nativeobj.Len as x:
+		if slotKind(*c, x.Src) == nativeobj.KSlice {
+			loadWord(a, c.fr, x.Src, 1, rax)
+			storeWord(a, c.fr, x.Dst, 0, rax)
+			return
+		}
 		if slotKind(*c, x.Src) != nativeobj.KString {
-			return refuse("lower", "Len of "+kindName(slotKind(*c, x.Src)), "only string length is lowered")
+			return refuse("lower", "Len of "+kindName(slotKind(*c, x.Src)), "only string and slice length is lowered")
 		}
 		loadWord(a, c.fr, x.Src, 1, rax)
 		storeWord(a, c.fr, x.Dst, 0, rax)
@@ -576,14 +631,7 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 	case nativeobj.Jump as x:
 		objfmt.Jmp(a, try labelOf(*c, x.To))
 	case nativeobj.JumpIf as x:
-		let k = slotKind(*c, x.A)
-		if IntWidth(k) == 0 {
-			return refuse("lower", "JumpIf on "+kindName(k), "only integer and bool comparisons are lowered")
-		}
-		loadWord(a, c.fr, x.A, 0, rax)
-		loadWord(a, c.fr, x.B, 0, rcx)
-		objfmt.CmpRR(a, rax, rcx)
-		objfmt.Jcc(a, condCode(x.Cond, IntSigned(k)), try labelOf(*c, x.To))
+		try emitJumpIf(a, *c, x, try labelOf(*c, x.To))
 	case nativeobj.Call as x:
 		try emitCall(a, o, *c, x)
 	case nativeobj.Return as x:
@@ -632,6 +680,46 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 	}
 }
 
+func emitJumpIf(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.JumpIf, to uint32) fails NotLowered {
+	let k = slotKind(c, x.A)
+	if IntWidth(k) == 0 {
+		return refuse("lower", "JumpIf on "+kindName(k), "only integer and bool comparisons are lowered")
+	}
+	loadWord(a, c.fr, x.A, 0, rax)
+	loadWord(a, c.fr, x.B, 0, rcx)
+	objfmt.CmpRR(a, rax, rcx)
+	objfmt.Jcc(a, condCode(x.Cond, IntSigned(k)), to)
+}
+
+type rcStub { label uint32, to uint32, ops []rcOp }
+
+func rcAt(m Map[int, []rcOp], k int) []rcOp {
+	match m.Get(k) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		[]rcOp{}
+	}
+}
+
+// DupSym and DropSym are compiler/nativert's reference-counting entries
+// the Perceus plan's dups and drops call.
+let DupSym = "ergo_rc_dup"
+
+let DropSym = "ergo_rc_drop"
+
+func emitRC(a mut objfmt.Amd64Asm, o mut objfmt.Object, fr frame, ops []rcOp) {
+	for op in ops {
+		loadWord(a, fr, op.slot, 0, objfmt.X64Rdi)
+		if op.dup {
+			objfmt.CallSym(a, objfmt.EnsureUndefSym(o, DupSym))
+		} else {
+			objfmt.MovImm64(a, objfmt.X64Rsi, uint64(0))
+			objfmt.CallSym(a, objfmt.EnsureUndefSym(o, DropSym))
+		}
+	}
+}
+
 func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func) fails NotLowered {
 	let fr = try frameOf(p, f)
 	let mut a = objfmt.NewAmd64Asm()
@@ -664,10 +752,41 @@ func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func) fails
 			}
 		}
 	}
-	for op in f.Ops {
-		try emitOp(&a, o, &c, op)
+	let plan = try planRC(p, f)
+	objfmt.MovImm64(&a, rax, uint64(0))
+	for s in plan.slots {
+		if s >= f.Params.Len() {
+			for w in 0..fr.words[s] {
+				storeWord(&a, fr, s, w, rax)
+			}
+		}
 	}
+	emitRC(&a, o, fr, plan.start)
+	let mut stubs = []rcStub{}
+	for i, op in f.Ops {
+		emitRC(&a, o, fr, rcAt(plan.before, i))
+		let taken = rcAt(plan.taken, i)
+		match op {
+		case nativeobj.JumpIf as x:
+			if taken.Len() > 0 {
+				let stub = objfmt.NewLabel(&a)
+				try emitJumpIf(&a, c, x, stub)
+				stubs = stubs.Append(rcStub{label: stub, to: try labelOf(c, x.To), ops: taken})
+			} else {
+				try emitOp(&a, o, &c, op)
+			}
+		case _:
+			try emitOp(&a, o, &c, op)
+		}
+		emitRC(&a, o, fr, rcAt(plan.after, i))
+	}
+	emitRC(&a, o, fr, rcAt(plan.before, f.Ops.Len()))
 	objfmt.Epilogue(&a, uint32(fr.size))
+	for st in stubs {
+		objfmt.BindLabel(&a, st.label)
+		emitRC(&a, o, fr, st.ops)
+		objfmt.Jmp(&a, st.to)
+	}
 	let _ = objfmt.EmitAmd64Func(o, nativeobj.SymName(p, f.Name), objfmt.BindGlobal, &a) catch {
 	case objfmt.UndefinedLabel as u:
 		return refuse("lower", "Label", "unbound label \(u.Label)")

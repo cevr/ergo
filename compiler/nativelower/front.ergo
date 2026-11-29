@@ -153,6 +153,14 @@ func CheckedUnit(path string, file string, src string) native.Unit fails NotLowe
 		return refuse("check", "load", "\(path) did not load")
 	}
 	let d = load.TypeAt(p, at)
+	if d.T.Diags.Len() > 0 && d.T.Diags[0].Fn >= 0 && d.T.Diags[0].Fn < d.K.Fns.Len() {
+		let f = d.K.Fns[d.T.Diags[0].Fn]
+		match syntax.ViewOf(d.K.Parsed[f.File].Tree, f.Name) {
+		case syntax.Name as nm:
+			return refuse("check", "type-error", "type error in \(file), in func "+syntax.TokText(d.K.Parsed[f.File], nm.Tok))
+		case _:
+		}
+	}
 	if d.T.Diags.Len() > 0 || d.T.SelfInference.Len() > 0 || d.T.BareSelfCalls.Len() > 0 || d.T.LookupDiags.Len() > 0 {
 		return refuse("check", "type-error", "type error in \(file)")
 	}

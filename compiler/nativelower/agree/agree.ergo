@@ -21,7 +21,7 @@ let Cases = 16
 func Seed(i int) int { SeedBase + i*7919 }
 
 // Kinds are the corpus kinds the native route lowers.
-func Kinds() []string { []string{"arith", "control", "record", "union", "wide"} }
+func Kinds() []string { []string{"arith", "control", "record", "union", "wide", "slice"} }
 
 func pick(xs []string, k int) string { xs[((k%xs.Len())+xs.Len())%xs.Len()] }
 
@@ -82,10 +82,25 @@ func wideSource(k int) string {
 	"type W { A int, B int, C int }\n\nfunc mix(p W, q W, k int) W {\n\tW{A: (p.A \(o1) q.B) + k, B: p.B - q.C, C: p.C \(o2) q.A}\n}\n\nfunc fold(w W, a int, b int, c int, d int, e int, f int, g int) int {\n\tw.A * a + w.B * b + w.C * c + d - e + f * g\n}\n\nfunc Main(argc int) int {\n\tlet p = W{A: argc * \(x), B: argc + \(y), C: argc - \(z)}\n\tlet q = W{A: argc + \(z), B: argc * \(y), C: argc}\n\tlet m = mix(p, q, argc + \(k % 53))\n\tfold(m, argc, argc + 1, argc + 2, argc + 3, argc + 4, argc + 5, argc + 6)\n}\n"
 }
 
+func sliceSource(k int) string {
+	let a = (k*19)%300 - 150
+	let b = (k*23)%200 + 1
+	let ix = k % 5
+	let ops = []string{"+", "-", "*", "^"}
+	let cmps = []string{"<", ">", "<=", ">="}
+	let o1 = pick(ops, k)
+	let o2 = pick(ops, k/4)
+	let c1 = pick(cmps, k/16)
+	"func mk(a int, b int) []int {\n\t[]int{a, b, a \(o1) b, b - a}\n}\n\nfunc pair(x int, y int) []int {\n\t[]int{y, x}\n}\n\nfunc sum(xs []int) int {\n\tlet mut acc = 0\n\tfor x in xs {\n\t\tacc = acc \(o2) x\n\t}\n\tacc\n}\n\nfunc keep(xs []int, ys []int, n int) []int {\n\tif n \(c1) 2 {\n\t\treturn ys\n\t}\n\txs\n}\n\nfunc Main(argc int) int {\n\tlet a = argc * \(a)\n\tlet b = argc + \(b)\n\tlet xs = mk(a, b)\n\tlet ys = pair(b, a)\n\tlet zs = keep(xs, ys, argc + \(k % 4))\n\tlet ws = xs\n\tsum(zs) * 3 + len(zs) + ws[\(ix)] - ys[\(ix % 2)] + xs[1]\n}\n"
+}
+
 // Source is the seeded program of kind (arith, control, record, union,
-// wide or narrow) for seed k: a pure package whose entry is Main(argc
-// int).
+// wide, slice or narrow) for seed k: a pure package whose entry is
+// Main(argc int).
 func Source(kind string, k int) string {
+	if kind == "slice" {
+		return sliceSource(k)
+	}
 	if kind == "union" {
 		return unionSource(k)
 	}
