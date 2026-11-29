@@ -1,0 +1,23 @@
+// The obs contracts' laws over the memory providers: a linux machine
+// whose PMU lists instructions and cache-misses but no branch-misses, and
+// an Observe whose store holds one recording, so rec_ names it.
+import compiler/obs
+
+let linux = NewMachine("linux", Map[string, string]{
+	"/proc/sys/kernel/perf_event_paranoid":                  "2\n",
+	"/proc/sys/kernel/yama/ptrace_scope":                    "1\n",
+	"/sys/bus/event_source/devices/cpu/type":                "4\n",
+	"/sys/bus/event_source/devices/cpu/events/instructions": "event=0xc0\n",
+	"/sys/bus/event_source/devices/cpu/events/cache-misses": "event=0x2e,umask=0x41\n",
+}, Map[string, string]{})
+
+func oneRecording() Store {
+	let s = New()
+	let _ = Create(s, obs.Recording, "law recording") catch {
+	case obs.StoreFailed:
+		obs.Id("")
+	}
+	s
+}
+
+let inMemory = context { obs.Store: New(), obs.Machine: linux, obs.Observe: obs.New(oneRecording(), linux) }

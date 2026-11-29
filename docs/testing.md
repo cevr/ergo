@@ -344,6 +344,7 @@ does not name that file.
 | test result cache | `cmd/ergo/test.go` (`req.Reuse`) | the test binary's result key | `req.Reuse` returns false |
 | mutant verdicts | `cmd/ergo/mutants.go`, `cmd/ergo/mutants_derived.go` | `mutantRowKey` | `!r.opts.fresh` |
 | task results (`ergo task`, `ergo gen`; not a test/check/fmt/lint/fix answer) | `cmd/ergo/task.go`, `internal/task/gen.go` | the task's key under `task.StoreIdentity` | `task.Mode.Fresh` |
+| observability objects (`ergo record`, `query`, `replay`, `bench`; never a test, check, fmt, lint or fix answer) | `compiler/obs/file` (Ergo; the Go ergo links it as `internal/linked/obs`), listed by `internal/store` as the kind `obs object` | the object's store id (`rec_`, `exp_`, `pt_` and the digest of its header) | not read: an object is asked for by its id, and only `ergo query` answers from it |
 | derived facts, never an answer: the checked std snapshot, foreign keys, content-mapper outputs, `scripts/stdlaws` | `internal/sketchfront/stdcache.go`, `internal/sketchfront/assets.go`, `scripts/stdlaws/main.go` | the full inputs of the fact | read; each is a pure function of its key |
 
 **Cached and evaluated verdicts.** A verdict line that ends `(cached)` was
