@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -914,6 +915,13 @@ int main(int argc, char **argv) {
         printf("echo: %u clients x %u messages, %u workers: %llu io ops, %llu reactor syscalls, %llu sleeps\n", e.clients, e.msgs,
                st.workers, (unsigned long long)st.io_ops, (unsigned long long)st.syscalls, (unsigned long long)st.sleeps);
         return failures != 0;
+    }
+    /* The cancel storm holds 512 descriptors at once; macOS starts a
+       process at 256. */
+    struct rlimit nofile;
+    if (getrlimit(RLIMIT_NOFILE, &nofile) == 0 && nofile.rlim_cur < 4096u) {
+        nofile.rlim_cur = nofile.rlim_max < 4096u ? nofile.rlim_max : 4096u;
+        (void)setrlimit(RLIMIT_NOFILE, &nofile);
     }
     pthread_t dog;
     if (pthread_create(&dog, NULL, watchdog, NULL) == 0) {
