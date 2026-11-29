@@ -64,7 +64,18 @@
 //     condition (OneWriterPerEpoch);
 //   - RestoreIgnoresEpoch: a new owner restores the chain of the epoch it
 //     last held itself (its local file), not the record's
+//     (AckedWriteSurvives);
+//   - CheckpointBeforePut: the node's database checkpoints its log, and
+//     the log restarts, while a commit in it is not yet in the bucket,
+//     so the put that follows ships the tail without it
 //     (AckedWriteSurvives).
+//
+// The checkpoint rule (examples/fleet/local, modules/fleet/wal): a node's
+// Tail is the commits it applied and has not put. SQLite never
+// checkpoints on its own (wal_autocheckpoint 0); the node checkpoints
+// only after a put's answer, when its log has grown past its size, so a
+// checkpoint finds the Tail empty and changes nothing a reply or the
+// bucket can see. In Design, Checkpoint is that no-op and is not taken.
 //
 // Witnesses, the sometimes laws of Design, so the laws are not vacuous: a
 // takeover that kept a write acknowledged in an earlier epoch; a stale
@@ -101,7 +112,8 @@ type Ep { HasBase bool, Base []int, Segs []int }
 // applied, 2 put (proved), 3 reread (still the owner). StaleAtPut is
 // whether the record had moved past the node's epoch at the put (a ghost,
 // read by StaleOwnerNeverAcks). LastHeld is on the node's disk and kept
-// across a crash; only RestoreIgnoresEpoch keeps it.
+// across a crash; only RestoreIgnoresEpoch keeps it. Tail is the writes it
+// applied and has not put (the checkpoint rule, above).
 type Node {
 	Up         bool,
 	Inc        int,
@@ -113,6 +125,7 @@ type Node {
 	Wid        int,
 	StaleAtPut bool,
 	LastHeld   int,
+	Tail       []int,
 }
 
 // World is the bucket, the nodes and the ghosts the laws read: the
@@ -130,7 +143,7 @@ type World {
 	Fell     bool,
 }
 
-type Act = Read{N Who} | Claim{N Who} | Restore{N Who} | Accept{N Who} | Put{N Who} | Reread{N Who} | Ack{N Who} | Crash{N Who} | Expire{N Who} | Restart{N Who}
+type Act = Read{N Who} | Claim{N Who} | Restore{N Who} | Accept{N Who} | Put{N Who} | Reread{N Who} | Ack{N Who} | Crash{N Who} | Expire{N Who} | Restart{N Who} | Checkpoint{N Who}
 
 // The scope.
 let MaxWrites = 2
@@ -148,6 +161,7 @@ let AckBeforeProofFault = 1
 let AckWithoutRereadFault = 2
 let UnconditionalClaimFault = 3
 let RestoreIgnoresEpochFault = 4
+let CheckpointBeforePutFault = 5
 
 let NoRead = -1
 
@@ -163,6 +177,7 @@ func node() Node {
 		Wid:        0,
 		StaleAtPut: false,
 		LastHeld:   0,
+		Tail:       []int{},
 	}
 }
 
@@ -318,7 +333,7 @@ func served(w World) bool {
 // deposed is the node after it learns it does not own c: the write in
 // flight fails, unacknowledged.
 func deposed(n Node) Node {
-	Node{..n, Holds: false, Epoch: 0, Restored: false, Phase: Idle, Wid: 0, StaleAtPut: false}
+	Node{..n, Holds: false, Epoch: 0, Restored: false, Phase: Idle, Wid: 0, StaleAtPut: false, Tail: []int{}}
 }
 
 func mine(w World, who Who, n Node) bool {
@@ -382,7 +397,7 @@ func next(f int, w World, a Act) Option[World] {
 		}
 		let id = w.Issued + 1
 		let acked = if f == AckBeforeProofFault { add(w.Acked, id) } else { w.Acked }
-		Some[World]{Value: setNode(World{..w, Issued: id, Acked: acked}, x.N, Node{..n, Phase: Applied, Wid: id})}
+		Some[World]{Value: setNode(World{..w, Issued: id, Acked: acked}, x.N, Node{..n, Phase: Applied, Wid: id, Tail: add(n.Tail, id)})}
 	case Put as x:
 		// The write is replicated into the node's epoch prefix; the
 		// bucket's answer is the durability proof.
@@ -391,8 +406,8 @@ func next(f int, w World, a Act) Option[World] {
 			return None
 		}
 		let ep = w.Eps[n.Epoch-1]
-		let w2 = World{..w, Eps: setEp(w.Eps, n.Epoch-1, Ep{..ep, Segs: add(ep.Segs, n.Wid)})}
-		Some[World]{Value: setNode(w2, x.N, Node{..n, Phase: Proved, StaleAtPut: w.Rec.Epoch != n.Epoch})}
+		let w2 = World{..w, Eps: setEp(w.Eps, n.Epoch-1, Ep{..ep, Segs: union(ep.Segs, n.Tail)})}
+		Some[World]{Value: setNode(w2, x.N, Node{..n, Phase: Proved, StaleAtPut: w.Rec.Epoch != n.Epoch, Tail: []int{}})}
 	case Reread as x:
 		// After the proof, the record is read again: still the node's at
 		// its epoch, or the node is deposed and the write fails.
@@ -439,6 +454,17 @@ func next(f int, w World, a Act) Option[World] {
 		}
 		let w2 = setLease(w, x.N, Lease{Valid: true})
 		Some[World]{Value: setNode(w2, x.N, Node{..n, Up: true, Inc: n.Inc + 1})}
+	case Checkpoint as x:
+		// The node checkpoints its log: the frames move into its local
+		// file and the log restarts, so a frame not yet shipped can no
+		// longer be read. The design checkpoints only a log whose every
+		// commit is in the bucket, where it changes nothing the bucket or
+		// a reply can see.
+		let n = nodeOf(w, x.N)
+		if !n.Up || n.Tail.Len() == 0 || f != CheckpointBeforePutFault {
+			return None
+		}
+		Some[World]{Value: setNode(w, x.N, Node{..n, Tail: []int{}})}
 	}
 }
 
@@ -531,6 +557,7 @@ func stepAckBeforeProof(s World, a Act) Decision[World, string]      { stepWith(
 func stepAckWithoutReread(s World, a Act) Decision[World, string]    { stepWith(AckWithoutRereadFault, s, a) }
 func stepUnconditionalClaim(s World, a Act) Decision[World, string]  { stepWith(UnconditionalClaimFault, s, a) }
 func stepRestoreIgnoresEpoch(s World, a Act) Decision[World, string] { stepWith(RestoreIgnoresEpochFault, s, a) }
+func stepCheckpointBeforePut(s World, a Act) Decision[World, string] { stepWith(CheckpointBeforePutFault, s, a) }
 
 // The witnesses.
 
@@ -607,6 +634,13 @@ type UnconditionalClaim machine[World, Act] {
 type RestoreIgnoresEpoch machine[World, Act] {
 	initial: world(),
 	step:    stepRestoreIgnoresEpoch,
+
+	law Breaks sometimes notAckedWriteSurvives,
+}
+
+type CheckpointBeforePut machine[World, Act] {
+	initial: world(),
+	step:    stepCheckpointBeforePut,
 
 	law Breaks sometimes notAckedWriteSurvives,
 }

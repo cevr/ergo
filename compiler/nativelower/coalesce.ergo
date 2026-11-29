@@ -1,0 +1,120 @@
+import compiler/nativeobj
+
+// Coalesced is p with each copy Convert{d, s} of a temporary removed: s
+// is a slot of the same type, not a parameter, that one op of the same
+// straight run defines and only this copy reads, and neither slot's
+// address is taken. That op then writes d itself, as the copy would have
+// right after it: no op between them reads or writes d, and the op does
+// not read d.
+func Coalesced(p nativeobj.Package) nativeobj.Package {
+	let mut funcs = []nativeobj.Func{}
+	for f in p.Funcs {
+		let mut g = f
+		for {
+			let (h, did) = coalesceOnce(g)
+			g = h
+			if !did {
+				break
+			}
+		}
+		funcs = funcs.Append(g)
+	}
+	nativeobj.Package{..p, Funcs: funcs}
+}
+
+func counts(f nativeobj.Func) ([]int, []int, []bool) {
+	let mut defs = []int{}
+	let mut uses = []int{}
+	let mut addressed = []bool{}
+	for _ in f.Slots {
+		defs = defs.Append(0)
+		uses = uses.Append(0)
+		addressed = addressed.Append(false)
+	}
+	for op in f.Ops {
+		for d in nativeobj.OpDefs(op) {
+			defs[d] = defs[d] + 1
+		}
+		for u in nativeobj.OpUses(op) {
+			uses[u] = uses[u] + 1
+		}
+		match op {
+		case nativeobj.AddrOf as x:
+			addressed[x.Of] = true
+		case _:
+		}
+	}
+	(defs, uses, addressed)
+}
+
+func ends(op nativeobj.Op) bool {
+	match op {
+	case nativeobj.Label, nativeobj.Jump, nativeobj.JumpIf, nativeobj.Return, nativeobj.Trap:
+		true
+	case _:
+		false
+	}
+}
+
+func names(op nativeobj.Op, s int) bool {
+	for u in nativeobj.OpUses(op).Concat(nativeobj.OpDefs(op)) {
+		if u == s {
+			return true
+		}
+	}
+	false
+}
+
+func coalesceOnce(f nativeobj.Func) (nativeobj.Func, bool) {
+	let (defs, uses, addressed) = counts(f)
+	for j, op in f.Ops {
+		let (d, s) = match op {
+		case nativeobj.Convert as x:
+			(x.Dst, x.Src)
+		case _:
+			(-1, -1)
+		}
+		if s < f.Params.Len() || d == s || f.Slots[d] != f.Slots[s] || defs[s] != 1 || uses[s] != 1 || addressed[s] || addressed[d] {
+			continue
+		}
+		let mut i = j - 1
+		let mut clear = true
+		for i >= 0 && !names(f.Ops[i], s) {
+			if ends(f.Ops[i]) || names(f.Ops[i], d) {
+				clear = false
+				break
+			}
+			i = i - 1
+		}
+		if !clear || i < 0 || ends(f.Ops[i]) {
+			continue
+		}
+		let def = f.Ops[i]
+		let mut usesD = false
+		for u in nativeobj.OpUses(def) {
+			usesD = usesD || u == d
+		}
+		if usesD || nativeobj.OpDefs(def).Len() != 1 {
+			continue
+		}
+		let mut to = []int{}
+		for k in 0..f.Slots.Len() {
+			to = to.Append(if k == s { d } else { k })
+		}
+		let w = renamed(def, to)
+		if !names(w, d) {
+			continue
+		}
+		let mut ops = []nativeobj.Op{}
+		let mut lines = []int{}
+		for k, o in f.Ops {
+			if k == j {
+				continue
+			}
+			ops = ops.Append(if k == i { w } else { o })
+			lines = lines.Append(f.Lines[k])
+		}
+		return (nativeobj.Func{..f, Ops: ops, Lines: lines}, true)
+	}
+	(f, false)
+}

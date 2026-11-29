@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"ergo.local/prototype/internal/gobind"
 )
@@ -75,7 +77,10 @@ func (m Member) Name() string {
 }
 
 // IsWorkspaceRoot reports whether the command that names dir runs over a
-// workspace: dir holds an ergo.work, or no module holds dir.
+// workspace: dir holds an ergo.work, or no module holds dir, or the root
+// rule (FindWorkspaceRoot) from dir names dir and a module below it is a
+// member of its own. A workspace of one member is its module, so DIR/...
+// there selects the same packages either way.
 func IsWorkspaceRoot(fsys FS, dir string) (bool, error) {
 	if fsys == nil {
 		fsys = hostFS{}
@@ -88,7 +93,118 @@ func IsWorkspaceRoot(fsys FS, dir string) (bool, error) {
 	l := newLoader(fsys, gobind.Platform{}, dir, "")
 	l.localOnly = true
 	found, err := l.findModule(dir)
-	return !found, err
+	if err != nil || !found {
+		return !found, err
+	}
+	root, ok, err := FindWorkspaceRoot(fsys, dir)
+	if err != nil || !ok || root != dir {
+		return false, err
+	}
+	return holdsModule(fsys, dir, false)
+}
+
+// vcsMarkers are the names that make a folder a version-control root:
+// .git as a folder or a file, .jj and .hg.
+var vcsMarkers = []string{".git", ".jj", ".hg"}
+
+// FindWorkspaceRoot is the root rule (docs/specs/workspace.md, Discovery
+// 1): from dir, walking up, the nearest folder that holds an ergo.work;
+// else the nearest version-control root (vcsMarkers) with an ergo.mod at
+// or below it; else the nearest folder that holds an ergo.mod. The walk
+// stops at the file system's root and never passes the user's home
+// folder. found is false when no folder qualifies: dir is no workspace.
+func FindWorkspaceRoot(fsys FS, dir string) (root string, found bool, err error) {
+	home, _ := os.UserHomeDir()
+	return findWorkspaceRoot(fsys, dir, home)
+}
+
+// findWorkspaceRoot is FindWorkspaceRoot with the home folder given.
+func findWorkspaceRoot(fsys FS, dir, home string) (string, bool, error) {
+	if fsys == nil {
+		fsys = hostFS{}
+	}
+	dir = filepath.Clean(dir)
+	var vcs, mod string
+	for d := dir; ; d = filepath.Dir(d) {
+		if ok, err := holds(fsys, d, WorkFile); err != nil || ok {
+			return d, ok, err
+		}
+		hasMod, err := holds(fsys, d, ModFile)
+		if err != nil {
+			return "", false, err
+		}
+		if hasMod && mod == "" {
+			mod = d
+		}
+		if vcs == "" {
+			for _, m := range vcsMarkers {
+				ok, err := holds(fsys, d, m)
+				if err != nil {
+					return "", false, err
+				}
+				if !ok {
+					continue
+				}
+				// An ergo.mod on the walk so far is below d; else d's
+				// tree is searched for one.
+				below := mod != ""
+				if !below {
+					if below, err = holdsModule(fsys, d, true); err != nil {
+						return "", false, err
+					}
+				}
+				if below {
+					vcs = d
+				}
+				break
+			}
+		}
+		if d == home || filepath.Dir(d) == d {
+			break
+		}
+	}
+	switch {
+	case vcs != "":
+		return vcs, true, nil
+	case mod != "":
+		return mod, true, nil
+	}
+	return "", false, nil
+}
+
+// holds reports whether dir has an entry named name.
+func holds(fsys FS, dir, name string) (bool, error) {
+	_, err := fsys.Lstat(filepath.Join(dir, name))
+	if err == nil {
+		return true, nil
+	}
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		return false, nil
+	}
+	return false, err
+}
+
+// holdsModule reports whether an admitted folder below dir holds an
+// ergo.mod, dir itself too when self is set; it stops at the first.
+func holdsModule(fsys FS, dir string, self bool) (bool, error) {
+	if self {
+		if ok, err := holds(fsys, dir, ModFile); err != nil || ok {
+			return ok, err
+		}
+	}
+	entries, err := fsys.ReadDir(dir)
+	if err != nil {
+		return false, err
+	}
+	for _, e := range entries {
+		if !e.IsDir() || !AdmitFolder(e.Name()) {
+			continue
+		}
+		if ok, err := holdsModule(fsys, filepath.Join(dir, e.Name()), true); err != nil || ok {
+			return ok, err
+		}
+	}
+	return false, nil
 }
 
 // DiscoverWorkspace finds the members and edges of the workspace at root.
