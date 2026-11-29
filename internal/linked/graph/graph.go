@@ -16011,7 +16011,7 @@ func (p codegraph__place) tangleNode() int {
 	return p.Top
 }
 
-func ergo__CloneTuple_9(v struct {
+func ergo__CloneTuple_10(v struct {
 	F0 []codegraph__EvidenceItem
 	F1 map[string]int
 }) struct {
@@ -16254,7 +16254,7 @@ func (r codegraph__Rows) LayoutEvidence(modules []int, policy codegraph__LayoutP
 				var ni []codegraph__EvidenceItem
 				var ns map[string]int
 				v_41 := codegraph__addEvidenceOnce(items, seen, codegraph__EvidenceItem{Rule: "sibling-folder-cycle", Subject: parent, Key: v_40, Count: int(1), Detail: (v_28 + " -> " + v_29 + ": " + v_36 + " -> " + v_38 + " (" + e.How + ")")})
-				p_1 := ergo__CloneTuple_9(v_41)
+				p_1 := ergo__CloneTuple_10(v_41)
 				ni, ns = p_1.F0, p_1.F1
 				items = ni
 				seen = ns
@@ -16450,7 +16450,7 @@ func (r codegraph__Rows) LayoutEvidence(modules []int, policy codegraph__LayoutP
 					var ni_1 []codegraph__EvidenceItem
 					var ns_1 map[string]int
 					v_76 := codegraph__addEvidenceOnce(items, seen, codegraph__EvidenceItem{Rule: "declaration-tangle", Subject: tPkg[v_65], Key: v_75, Count: int(1), Detail: (uf + ":" + v_71 + " -> " + vf + ":" + v_73 + " (" + e_2.How + ")")})
-					p_2 := ergo__CloneTuple_9(v_76)
+					p_2 := ergo__CloneTuple_10(v_76)
 					ni_1, ns_1 = p_2.F0, p_2.F1
 					items = ni_1
 					seen = ns_1
@@ -16614,7 +16614,7 @@ func (r codegraph__Rows) LayoutEvidence(modules []int, policy codegraph__LayoutP
 		inl_17:
 			_ = 0
 			v_103 := codegraph__addEvidenceOnce(t_10, t_11, codegraph__EvidenceItem{Rule: "foreign-record-field-write", Subject: t_12, Key: t_13, Count: t_14, Detail: v_100})
-			p_3 := ergo__CloneTuple_9(v_103)
+			p_3 := ergo__CloneTuple_10(v_103)
 			ni_2, ns_2 = p_3.F0, p_3.F1
 			items = ni_2
 			seen = ns_2
@@ -16634,7 +16634,7 @@ func (r codegraph__Rows) LayoutEvidence(modules []int, policy codegraph__LayoutP
 			var ni_3 []codegraph__EvidenceItem
 			var ns_3 map[string]int
 			v_108 := codegraph__addEvidenceOnce(items, seen, codegraph__EvidenceItem{Rule: "wide-observed-interface", Subject: pkg, Key: ("wide-observed-interface|widest|" + pkg), Count: p_4.Widest, Detail: (pkg + ": widest list " + string(strconv.AppendInt(make([]byte, 0, 20), int64(p_4.Widest), 10)) + " (max " + string(strconv.AppendInt(make([]byte, 0, 20), int64(policy.MaxSurfaceList), 10)) + ")")})
-			p_5 := ergo__CloneTuple_9(v_108)
+			p_5 := ergo__CloneTuple_10(v_108)
 			ni_3, ns_3 = p_5.F0, p_5.F1
 			items = ni_3
 			seen = ns_3
@@ -16690,7 +16690,7 @@ func (r codegraph__Rows) LayoutEvidence(modules []int, policy codegraph__LayoutP
 					var ni2 []codegraph__EvidenceItem
 					var ns2 map[string]int
 					v_116 := codegraph__addEvidenceOnce(items, seen, codegraph__EvidenceItem{Rule: "wide-observed-interface", Subject: pkg, Key: ("wide-observed-interface|entry|" + pkg + "|" + v_111 + "|" + v_114), Count: int(1), Detail: (pkg + " group " + v_111 + " entry " + v_114)})
-					p_6 := ergo__CloneTuple_9(v_116)
+					p_6 := ergo__CloneTuple_10(v_116)
 					ni2, ns2 = p_6.F0, p_6.F1
 					items = ni2
 					seen = ns2
@@ -16710,7 +16710,7 @@ func (r codegraph__Rows) LayoutEvidence(modules []int, policy codegraph__LayoutP
 			var ni_4 []codegraph__EvidenceItem
 			var ns_4 map[string]int
 			v_120 := codegraph__addEvidenceOnce(items, seen, codegraph__EvidenceItem{Rule: "long-file", Subject: name, Key: ("long-file|" + name), Count: (f.Lines - policy.MaxFileLines), Detail: (name + ": " + string(strconv.AppendInt(make([]byte, 0, 20), int64(f.Lines), 10)) + " lines (max " + string(strconv.AppendInt(make([]byte, 0, 20), int64(policy.MaxFileLines), 10)) + ")")})
-			p_7 := ergo__CloneTuple_9(v_120)
+			p_7 := ergo__CloneTuple_10(v_120)
 			ni_4, ns_4 = p_7.F0, p_7.F1
 			items = ni_4
 			seen = ns_4
@@ -16735,7 +16735,7 @@ func (r codegraph__Rows) LayoutEvidence(modules []int, policy codegraph__LayoutP
 			t_20 := d.Path
 			v_125 := len(d.Members)
 			v_126 := codegraph__addEvidenceOnce(t_15, t_16, codegraph__EvidenceItem{Rule: "wide-directory", Subject: t_17, Key: t_18, Count: t_19, Detail: (t_20 + "/: " + string(strconv.AppendInt(make([]byte, 0, 20), int64(v_125), 10)) + " entries (max " + string(strconv.AppendInt(make([]byte, 0, 20), int64(policy.MaxDirectoryMembers), 10)) + ")")})
-			p_8 := ergo__CloneTuple_9(v_126)
+			p_8 := ergo__CloneTuple_10(v_126)
 			ni_5, ns_5 = p_8.F0, p_8.F1
 			items = ni_5
 			seen = ns_5
@@ -16769,7 +16769,7 @@ func (r codegraph__Rows) LayoutEvidence(modules []int, policy codegraph__LayoutP
 			var ni_6 []codegraph__EvidenceItem
 			var ns_6 map[string]int
 			v_132 := codegraph__addEvidenceOnce(items, seen, codegraph__EvidenceItem{Rule: "production-uses-test-support", Subject: v_130, Key: ("production-uses-test-support|" + v_130 + "|" + target_1 + "|ordinary"), Count: int(1), Detail: (v_130 + " uses test support " + target_1)})
-			p_9 := ergo__CloneTuple_9(v_132)
+			p_9 := ergo__CloneTuple_10(v_132)
 			ni_6, ns_6 = p_9.F0, p_9.F1
 			items = ni_6
 			seen = ns_6
@@ -16805,7 +16805,7 @@ func (r codegraph__Rows) LayoutEvidence(modules []int, policy codegraph__LayoutP
 			var ni_7 []codegraph__EvidenceItem
 			var ns_7 map[string]int
 			v_140 := codegraph__addEvidenceOnce(items, seen, codegraph__EvidenceItem{Rule: "seam-entrypoints", Subject: caller, Key: ("seam-entrypoints|" + scope + "|" + caller + "|" + target_2 + "|" + role), Count: int(1), Detail: (caller + " -> " + target_2 + " (" + role + " in " + scope + ")")})
-			p_10 := ergo__CloneTuple_9(v_140)
+			p_10 := ergo__CloneTuple_10(v_140)
 			ni_7, ns_7 = p_10.F0, p_10.F1
 			items = ni_7
 			seen = ns_7
