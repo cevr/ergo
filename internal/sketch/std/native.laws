@@ -119,6 +119,7 @@ ergo.local/prototype/runtime/v1.JSONAppendUint	json.AppendAgreesWithGo
 ergo.local/prototype/runtime/v1.JSONAppendBool	json.AppendAgreesWithGo
 ergo.local/prototype/runtime/v1.JSONIsNumber	json.AppendAgreesWithGo
 ergo.local/prototype/runtime/v1/rpc.RPCTagged	rpc.WireAgreesWithGo
+ergo.local/prototype/runtime/v1/rpc.RPCTagOf	rpc.TagOfAgreesWithGo
 ergo.local/prototype/runtime/v1/rpc.RPCExact	rpc.WireAgreesWithGo
 ergo.local/prototype/runtime/v1/rpc.RPCExactUint	rpc.WireAgreesWithGo
 ergo.local/prototype/runtime/v1.ConfigFlagKey	config.FlagKeyAgreesWithGo

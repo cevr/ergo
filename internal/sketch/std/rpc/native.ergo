@@ -5,6 +5,7 @@
 import json
 import strconv
 import strings
+import utf8
 
 // taggedBody is Tagged: "_tag" first, then the members of object; an
 // object text that is not an object is the RpcError defect.
@@ -67,5 +68,276 @@ func wireGo(tag string, k int, n int64, u uint64) string {
 // object shape and the integers at +-(2^53-1).
 law WireAgreesWithGo(tag string, k int, n int64, u uint64) {
 	assert wireBody(tag, k, n, u) == wireGo(tag, k, n, u)
+	true
+}
+
+// tagOfBody is TagOf: what Go's json.Unmarshal of text into a struct
+// with one string field tagged "_tag" leaves there, or "" when Unmarshal
+// fails. Go checks the whole text's syntax first (any error: ""), then
+// decodes: a member whose key is "_tag", exactly or folded (ASCII case,
+// as "_tag" has no other folding letter), sets the field from a string,
+// leaves it at null, and is a type error for any other value; the last
+// such member wins; a top-level value that is not an object or null is a
+// type error. Nesting deeper than Go's 10,000 levels is a syntax error.
+func tagOfBody(text string) string {
+	let n = text.Len()
+	let i = jsonSpace(text, 0)
+	if jsonValue(text, i, 0) < 0 || jsonSpace(text, jsonValue(text, i, 0)) != n {
+		return ""
+	}
+	if text[i] != '{' {
+		return ""
+	}
+	let mut tag = ""
+	let mut j = jsonSpace(text, i+1)
+	if text[j] == '}' {
+		return ""
+	}
+	for true {
+		let keyEnd = jsonString(text, j)
+		let key = jsonUnquote(text.Slice(j+1, keyEnd-1))
+		let v = jsonSpace(text, jsonSpace(text, keyEnd)+1)
+		let end = jsonValue(text, v, 1)
+		if key.Len() == 4 && strings.EqualFold(key, "_tag") {
+			if text[v] == '"' {
+				tag = jsonUnquote(text.Slice(v+1, end-1))
+			} else if text[v] != 'n' {
+				return ""
+			}
+		}
+		j = jsonSpace(text, end)
+		if text[j] == '}' {
+			return tag
+		}
+		j = jsonSpace(text, j+1)
+	}
+	tag
+}
+
+// jsonSpace is the first index at or after i that is not JSON space.
+func jsonSpace(s string, i int) int {
+	let mut k = i
+	for k < s.Len() && (s[k] == ' ' || s[k] == '\t' || s[k] == '\n' || s[k] == '\r') {
+		k = k + 1
+	}
+	k
+}
+
+// jsonValue is the end of the JSON value at i, or -1 when none is there,
+// at nesting depth depth.
+func jsonValue(s string, i int, depth int) int {
+	if i >= s.Len() {
+		return -1
+	}
+	let c = s[i]
+	if c == '"' {
+		return jsonString(s, i)
+	}
+	if c == '{' || c == '[' {
+		if depth >= 10000 {
+			return -1
+		}
+		let close = if c == '{' { byte('}') } else { byte(']') }
+		let mut j = jsonSpace(s, i+1)
+		if j < s.Len() && s[j] == close {
+			return j + 1
+		}
+		for true {
+			if c == '{' {
+				if j >= s.Len() || s[j] != '"' {
+					return -1
+				}
+				let k = jsonString(s, j)
+				if k < 0 {
+					return -1
+				}
+				j = jsonSpace(s, k)
+				if j >= s.Len() || s[j] != ':' {
+					return -1
+				}
+				j = jsonSpace(s, j+1)
+			}
+			let e = jsonValue(s, j, depth+1)
+			if e < 0 {
+				return -1
+			}
+			j = jsonSpace(s, e)
+			if j >= s.Len() {
+				return -1
+			}
+			if s[j] == close {
+				return j + 1
+			}
+			if s[j] != ',' {
+				return -1
+			}
+			j = jsonSpace(s, j+1)
+		}
+		return -1
+	}
+	if c == 't' {
+		return jsonWord(s, i, "true")
+	}
+	if c == 'f' {
+		return jsonWord(s, i, "false")
+	}
+	if c == 'n' {
+		return jsonWord(s, i, "null")
+	}
+	jsonNumber(s, i)
+}
+
+func jsonWord(s string, i int, w string) int {
+	if i+w.Len() <= s.Len() && s.Slice(i, i+w.Len()) == w { i + w.Len() } else { -1 }
+}
+
+func jsonDigits(s string, i int) int {
+	let mut k = i
+	for k < s.Len() && s[k] >= '0' && s[k] <= '9' {
+		k = k + 1
+	}
+	k
+}
+
+// jsonNumber is the end of the number at i (JSON's grammar: an optional
+// minus, 0 or a digit run not starting 0, a fraction, an exponent), or -1.
+func jsonNumber(s string, i int) int {
+	let mut k = i
+	if k < s.Len() && s[k] == '-' {
+		k = k + 1
+	}
+	if k >= s.Len() || s[k] < '0' || s[k] > '9' {
+		return -1
+	}
+	k = if s[k] == '0' { k + 1 } else { jsonDigits(s, k) }
+	if k < s.Len() && s[k] == '.' {
+		let f = jsonDigits(s, k+1)
+		if f == k+1 {
+			return -1
+		}
+		k = f
+	}
+	if k < s.Len() && (s[k] == 'e' || s[k] == 'E') {
+		k = k + 1
+		if k < s.Len() && (s[k] == '+' || s[k] == '-') {
+			k = k + 1
+		}
+		let e = jsonDigits(s, k)
+		if e == k {
+			return -1
+		}
+		k = e
+	}
+	k
+}
+
+func jsonHex(c byte) int {
+	if c >= '0' && c <= '9' {
+		return int(c - '0')
+	}
+	if c >= 'a' && c <= 'f' {
+		return int(c-'a') + 10
+	}
+	if c >= 'A' && c <= 'F' {
+		return int(c-'A') + 10
+	}
+	-1
+}
+
+// jsonString is the end, past the closing quote, of the string at i, or
+// -1: no control byte, and each escape one of JSON's.
+func jsonString(s string, i int) int {
+	let mut k = i + 1
+	for k < s.Len() {
+		let c = s[k]
+		if c == '"' {
+			return k + 1
+		}
+		if c < byte(0x20) {
+			return -1
+		}
+		if c == '\\' {
+			if k+1 >= s.Len() {
+				return -1
+			}
+			let e = s[k+1]
+			if e == 'u' {
+				if k+6 > s.Len() || jsonHex(s[k+2]) < 0 || jsonHex(s[k+3]) < 0 || jsonHex(s[k+4]) < 0 || jsonHex(s[k+5]) < 0 {
+					return -1
+				}
+				k = k + 6
+			} else if e == '"' || e == '\\' || e == '/' || e == 'b' || e == 'f' || e == 'n' || e == 'r' || e == 't' {
+				k = k + 2
+			} else {
+				return -1
+			}
+		} else {
+			k = k + 1
+		}
+	}
+	-1
+}
+
+func jsonU4(s string, k int) rune {
+	rune((jsonHex(s[k]) << 12) | (jsonHex(s[k+1]) << 8) | (jsonHex(s[k+2]) << 4) | jsonHex(s[k+3]))
+}
+
+// jsonUnquote is the text of a valid string's inside, as Go decodes it:
+// escapes resolved, a surrogate pair joined, a lone surrogate and each
+// invalid UTF-8 byte U+FFFD.
+func jsonUnquote(s string) string {
+	let mut b = MakeSlice[byte](s.Len())
+	let mut k = 0
+	for k < s.Len() {
+		let c = s[k]
+		if c == '\\' {
+			let e = s[k+1]
+			if e == 'u' {
+				let r = jsonU4(s, k+2)
+				k = k + 6
+				if r >= rune(0xD800) && r < rune(0xDC00) && k+6 <= s.Len() && s[k] == '\\' && s[k+1] == 'u' {
+					let r2 = jsonU4(s, k+2)
+					if r2 >= rune(0xDC00) && r2 < rune(0xE000) {
+						b = utf8.AppendRune(b, ((r-rune(0xD800))<<10|(r2-rune(0xDC00)))+rune(0x10000))
+						k = k + 6
+						continue
+					}
+				}
+				b = utf8.AppendRune(b, if r >= rune(0xD800) && r < rune(0xE000) { rune(0xFFFD) } else { r })
+				continue
+			}
+			let out = if e == 'b' { byte(8) } else if e == 'f' { byte(12) } else if e == 'n' { byte(10) } else if e == 'r' { byte(13) } else if e == 't' { byte(9) } else { e }
+			b = b.Append(out)
+			k = k + 2
+		} else if c < byte(0x80) {
+			b = b.Append(c)
+			k = k + 1
+		} else {
+			let d = utf8.DecodeRuneInString(s.Slice(k, s.Len()))
+			if d.Rune == rune(0xFFFD) && d.Size == 1 {
+				b = utf8.AppendRune(b, rune(0xFFFD))
+			} else {
+				b = b.AppendString(s.Slice(k, k+d.Size))
+			}
+			k = k + d.Size
+		}
+	}
+	b.Text()
+}
+
+// tagTexts are the texts TagOf's branches turn on: no object, null, an
+// exact and a folded key, null and non-string values, duplicates, escapes
+// in the key and the value, surrogates, invalid UTF-8, bad syntax.
+let tagTexts = []string{"", "null", " null ", "{}", "[]", "\"x\"", "1", "{\"_tag\":\"A\"}", " { \"_tag\" : \"A\" , \"b\":[1,2,{}]} ", "{\"_TAG\":\"B\"}", "{\"_Tag\":\"a\",\"_tag\":\"b\"}", "{\"_tag\":\"a\",\"_tag\":null}", "{\"_tag\":5}", "{\"_tag\":{}}", "{\"_tag\":true}", "{\"\\u005ftag\":\"esc\"}", "{\"_tag\":\"\\ud83d\\ude00 \\ud800 \\n\\u00e9\"}", "{\"_tag\":\"a\",}", "{\"_tag\":\"a\"} x", "{\"_tag\":01}", "{\"_tag\":\"a\",\"n\":-0.5e+3}", "{\"_tag\":\"a\",\"n\":1.}", "{\"_tag\":\"\t\"}", "{\"x\":{\"_tag\":\"inner\"}}", "{\"_tagx\":\"no\"}"}
+
+// TagOfAgreesWithGo: the Ergo scanner gives Go's Unmarshal answer on the
+// edge texts and on drawn texts built from their pieces.
+law TagOfAgreesWithGo(k int, m int, s string) {
+	let a = tagTexts[((k%tagTexts.Len())+tagTexts.Len())%tagTexts.Len()]
+	let b = tagTexts[((m%tagTexts.Len())+tagTexts.Len())%tagTexts.Len()]
+	let texts = []string{a, a + b, "{\"_tag\":" + strconv.Quote(s) + "}", "{\"k\":" + b + ",\"_tag\":\"" + s + "\"}", "[" + a + "," + b + "]", s}
+	for t in texts {
+		assert tagOfBody(t) == TagOf(t)
+	}
 	true
 }

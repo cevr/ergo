@@ -1426,3 +1426,4 @@ strings PoolBodiesAgree	none
 slices CopyBodiesAgree	none
 math PureElementaryAgreesWithGo	none
 math PortableElementaryIsWithinAnUlpOfGo	none
+rpc TagOfAgreesWithGo	none

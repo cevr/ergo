@@ -113,6 +113,7 @@ ergo.local/prototype/runtime/v1.JSONAppendUint	json	appendUintBody
 ergo.local/prototype/runtime/v1.JSONAppendBool	json	appendBoolBody
 ergo.local/prototype/runtime/v1.JSONIsNumber	json	isNumberBody
 ergo.local/prototype/runtime/v1/rpc.RPCTagged	rpc	taggedBody
+ergo.local/prototype/runtime/v1/rpc.RPCTagOf	rpc	tagOfBody
 ergo.local/prototype/runtime/v1/rpc.RPCExact	rpc	exactBody
 ergo.local/prototype/runtime/v1/rpc.RPCExactUint	rpc	exactUintBody
 ergo.local/prototype/runtime/v1.ConfigFlagKey	config	flagKeyBody
