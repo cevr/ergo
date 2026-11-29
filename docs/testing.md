@@ -257,8 +257,10 @@ same key (`sketchfront.ProofKey`), each kind with its reach in one function:
   whose bytes hold a proof is not formatted again. Stderr says how many
   files were skipped; `--json` names each file's proof (`proof`).
 - check (`sketchfront.CheckProof`): the package's own source fingerprint,
-  each local import's interface fingerprint, the request's options and
-  environment, and the tool. A package whose answer holds an obligation also
+  the request's options and environment, and the tool. Every package is
+  checked again on every run, and one whose check has a diagnostic takes no
+  proof, so an import's interface is not in the key: an edit of it that
+  changes an importer's answer gives the importer a diagnostic. A package whose answer holds an obligation also
   keeps each import's implementation fingerprint, since evaluation runs the
   imported bodies. The files the load read besides the sources (`ergo.mod`,
   `go.mod`, `go.sum`, the law ledger, assets) are compared by bytes. Stderr

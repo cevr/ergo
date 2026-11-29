@@ -26,7 +26,10 @@ type kindEdit struct {
 	// transient marks a change undone after its step: a tree that does
 	// not check is checked package by package, with no proof.
 	transient bool
-	apply     func(f map[string]string, c *kindConfig)
+	// broken is the file whose diagnostic the default run must report
+	// after the change, whose own package did not change.
+	broken string
+	apply  func(f map[string]string, c *kindConfig)
 }
 
 // kindConfig is the configuration and tool a run is made with.
@@ -71,12 +74,18 @@ func withTool(t *testing.T, c *kindConfig) {
 }
 
 // checkFixture is proofFixture with uses, a package with no obligation
-// that calls lib: its answer reads lib's interface alone.
+// that calls lib.Half, and shape, whose law only wire's named context
+// feeds: shape's answer reads a package that does not import it.
 func checkFixture() map[string]string {
-	f := map[string]string{"uses/uses.ergo": "import m/lib\n\nfunc Four() int {\n\tlib.Double(2)\n}\n"}
+	f := map[string]string{
+		"uses/uses.ergo":      "import m/lib\n\nfunc Four() int {\n\tlib.Half(8)\n}\n",
+		"shape/shape.ergo":    "type Shape {\n\tArea() int,\n\tlaw Positive() { Area() > 0 },\n}\n\ntype Fn { F func(int) int } implements Shape\n\nfunc Area(s Fn) int { s.F(1) }\n",
+		"wire/wire_test.ergo": "import m/shape\n\nlet Wired = context { shape.Shape: shape.Fn{F: func(n int) int { n }} }\n",
+	}
 	for name, src := range proofFixture {
 		f[name] = src
 	}
+	f["lib/lib.ergo"] += "\n// Half is n halved.\nfunc Half(n int) int {\n\tn / 2\n}\n"
 	return f
 }
 
@@ -89,8 +98,11 @@ var checkEdits = func() []kindEdit {
 		out = append(out, kindEdit{name: e.name, apply: func(f map[string]string, _ *kindConfig) { e.apply(f) }})
 	}
 	return append(out,
-		kindEdit{name: "rename", transient: true, apply: func(f map[string]string, _ *kindConfig) {
-			replaceIn(f, "lib/lib.ergo", "func Double(", "func Twice(")
+		kindEdit{name: "signature breaks importer", transient: true, broken: "uses/uses.ergo", apply: func(f map[string]string, _ *kindConfig) {
+			replaceIn(f, "lib/lib.ergo", "func Half(n int) int {\n\tn / 2\n}", "func Half(n int, d int) int {\n\tn / d\n}")
+		}},
+		kindEdit{name: "unfeed a law", transient: true, broken: "shape/shape.ergo", apply: func(f map[string]string, _ *kindConfig) {
+			f["wire/wire_test.ergo"] = "import m/shape\n\nfunc one() int {\n\tshape.Area(shape.Fn{F: func(n int) int { n }})\n}\n"
 		}},
 		kindEdit{name: "comment", apply: func(f map[string]string, _ *kindConfig) {
 			replaceIn(f, "other/other.ergo", "// Base is zero.", "// Base is the zero.")
@@ -170,18 +182,19 @@ func checkKindRun(t *testing.T, dir string, c kindConfig, fresh, reference bool)
 
 // TestCheckDefaultIsFresh is the law of `ergo check`'s proofs
 // (AFFECTED-BY-DEFAULT items 9-10): over a seeded order of changes (the
-// test law's corpus, an interface edit that breaks importers and a type
-// error, each undone after its step, a comment, --strict and a new tool),
+// test law's corpus; a signature edit of lib that breaks uses, an
+// edit of wire that unfeeds shape's law, and a type error, each undone
+// after its step, the first two with the diagnostic of the unchanged
+// package the default run must report; a comment, --strict and a new tool),
 // each applied on the last, (a) the default run's answer of each
 // package, verdict and diagnostics, and its exit equal --fresh's and the
 // reference path's (no proof, no warm answer), on the tree's first run
 // and its second, and (b) no proof answers a package after a change of
 // the configuration or the tool, nor any in a --fresh run. (A proof may
 // answer a package whose answer changed since the last run: a revert to
-// a proved tree; (a) holds it to the truth.) The interface half of the
-// key is not shown by an answer: an interface edit that changes an
-// importer's answer gives it a diagnostic, and a tree with a
-// diagnostic is checked package by package, with no proof. Mutants
+// a proved tree; (a) holds it to the truth.) No import's interface
+// is in the key: a package with a diagnostic takes no proof
+// (TestCheckProofNeverAnswersADiagnostic). Mutants
 // check-key-drops-source, check-key-drops-tool, check-fresh-reads-proofs.
 func TestCheckDefaultIsFresh(t *testing.T) {
 	for _, seed := range kindSeeds(t) {
@@ -226,6 +239,9 @@ func TestCheckDefaultIsFresh(t *testing.T) {
 			if !slices.Equal(got, ref) || !slices.Equal(full, ref) || gotExit != refExit || fullExit != refExit {
 				fail("the answers differ")
 			}
+			if edit.broken != "" && !slices.ContainsFunc(got, func(a string) bool { return strings.Contains(a, `"file":"`+edit.broken+`"`) }) {
+				fail("the default run reports no diagnostic of %s", edit.broken)
+			}
 			if whole && edit.all {
 				// The request's kept answer, after a change of its
 				// configuration or tool (a file the check does not read,
@@ -254,6 +270,47 @@ func TestCheckDefaultIsFresh(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestCheckProofNeverAnswersADiagnostic holds the static half of a check
+// proof's reach (checkcut.go, replayWhy): every package is checked again
+// on every request, and one whose check now has a diagnostic is never
+// answered from its proof, whatever its key holds. The CLI reaches the
+// rule through no edit today (a tree with a diagnostic takes no shared
+// load, and an answer whose law runs elsewhere names its folder and is
+// never kept), so it is held here directly: a proved package, given a
+// diagnostic, misses. Mutant check-replays-a-diagnostic.
+func TestCheckProofNeverAnswersADiagnostic(t *testing.T) {
+	t.Setenv("ERGO_CACHE", t.TempDir())
+	dir := t.TempDir()
+	writeFiles(t, dir, checkFixture())
+	opts := fileOptions{command: "check", target: report.Target, file: filepath.Join(dir, "...")}
+	for range 2 {
+		var out, errb bytes.Buffer
+		if err := recursiveCheckCommandIO(opts, &out, &errb); err != nil {
+			t.Fatalf("the fixture does not check: %v\n%s", err, errb.String())
+		}
+	}
+	tree := startTree(opts)
+	_, loads, ok := loadSharedFS(opts, opts.platform, nil)
+	if tree == nil || !ok {
+		t.Fatal("no proof store or no shared load")
+	}
+	for _, l := range loads {
+		if l.analysis.Root().Path != "m/uses" {
+			continue
+		}
+		if _, hit := tree.replay(l.analysis); !hit {
+			t.Fatalf("m/uses is not proved: %q", tree.misses)
+		}
+		a := l.analysis
+		a.Diagnostics = append(slices.Clone(a.Diagnostics), report.Diagnostic{Code: "S104", File: "uses/uses.ergo", Message: "unknown name Half"})
+		if out, hit := tree.replay(a); hit {
+			t.Fatalf("a proof answered a package whose check has a diagnostic:\n%s", out)
+		}
+		return
+	}
+	t.Fatal("no load of m/uses")
 }
 
 // fmtCorpus are the fmt law's files: a formatted file, one that is not,

@@ -22,8 +22,13 @@ import (
 //   - Its own source fingerprint (token text and `// ergo:` markers, the
 //     path it is checked as and the environment; check.FingerprintOf),
 //     and its folder: a comment or layout edit of its own changes none.
-//   - The interface fingerprint of each local import: the static half of
-//     its answer reads no more of an import (CS5a).
+//   - Its check now: the shared load checks every package again on every
+//     run, and a package whose check has a diagnostic is never answered
+//     from the store (replayWhy). The static half of an answer is that
+//     check's, so an import's interface is no part of the key: an edit
+//     of it that changes the answer gives the package a diagnostic, and
+//     one that does not leaves the answer as it was (AFFECTED-BY-DEFAULT
+//     r2; TestCheckDefaultIsFresh's "signature breaks importers").
 //   - When its answer holds an obligation, the implementation fingerprint
 //     of each local import as well: evaluation runs imported bodies, so a
 //     verdict is keyed by implementation, never by interface (CS5a). A
@@ -62,7 +67,7 @@ var treeRerun func(path string)
 
 // cutKey is the cutoff's key of a's root package and the implementation
 // fingerprints of its local imports; ok is false when the root has no
-// source fingerprint, an import has no interface, or a package is of a
+// source fingerprint, an import does not check, or a package is of a
 // required module.
 func (t *checkTree) cutKey(a sketchfront.Analysis) (string, map[string]string, bool) {
 	for _, p := range a.Packages() {
@@ -82,18 +87,16 @@ func (t *checkTree) cutKey(a sketchfront.Analysis) (string, map[string]string, b
 	if root.Source == "" {
 		return "", nil, false
 	}
-	var imports []string
 	impls := map[string]string{}
 	for _, imp := range root.Imports {
 		q := byPath[imp]
 		if q.Interface == "" || q.Implementation == "" {
 			return "", nil, false
 		}
-		imports = append(imports, imp, q.Interface)
 		impls[imp] = q.Implementation
 	}
 	unit := root.Path + "\x00" + lawcache.Within(a.ModuleRoot(), a.Root().Dir)
-	return sketchfront.ProofKey(sketchfront.CheckProof(unit, root.Source, imports, []string{treeSchema, t.base})), impls, true
+	return sketchfront.ProofKey(sketchfront.CheckProof(unit, root.Source, []string{treeSchema, t.base})), impls, true
 }
 
 // programSources are the source files of a's program, by absolute name.
@@ -125,15 +128,14 @@ func (t *checkTree) replay(a sketchfront.Analysis) ([]byte, bool) {
 }
 
 func (t *checkTree) replayWhy(a sketchfront.Analysis) ([]byte, string) {
-	// A package with a diagnostic needs no guard here: an entry is kept
-	// only from a clean check (keepCut), and its key holds the package's
-	// source and each local import's interface, of which the check is a
-	// function (CS5a; TestIncrementalCheckDecides: a package whose source
-	// and imports' interfaces are unchanged checks to the same view, its
-	// diagnostics included). So a check with a diagnostic never has a
-	// kept entry's key.
 	if t == nil {
 		return nil, "no store"
+	}
+	// An entry is kept only from a clean check (keepCut), and its answer
+	// is printed with no diagnostic: a package that has one now is
+	// checked, whatever its key holds.
+	if len(a.Diagnostics) > 0 {
+		return nil, "its check has a diagnostic now"
 	}
 	if t.freshRun {
 		return nil, "--fresh"

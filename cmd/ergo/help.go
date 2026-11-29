@@ -6,10 +6,11 @@ const checkHelp = `usage: ergo check [PATH...] [--strict] [--json] [-j N] [--fre
 Check Ergo source files, packages, or modules and evaluate pure laws.
 Omitting PATH checks the current package or module.
 
-A DIR/... check skips each package whose proof (its answer, kept in the
-shared cache under the key of its source, its local imports' interfaces,
-the options and the tool) is stored; stderr says how many were skipped
-and why each other one was checked.
+A DIR/... check checks every package and takes the rest of its answer (the
+evaluation of its laws and tests) from its proof, kept in the shared cache
+under the key of its source, the options and the tool (and of its imports'
+bodies when it holds an obligation); a package with a diagnostic takes no
+proof. Stderr says how many were skipped and why each other one ran.
 
 Examples:
   ergo check                 Check the current package or module

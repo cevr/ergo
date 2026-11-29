@@ -62,9 +62,11 @@ func ProofKey(in ProofInput) string {
 //   - test and law: Analysis.ProofPlan (lower.ProofReach).
 //   - fmt: FormatProof, the file's bytes alone; the formatter is
 //     syntax-only (it reads no other file and no package).
-//   - check: CheckProof, the package's own source and the interface of
-//     each local import; the imports' bodies when its answer holds an
-//     obligation (cmd/ergo checkcut.go keeps those beside the proof).
+//   - check: CheckProof, the package's own source; the imports' bodies
+//     when its answer holds an obligation (cmd/ergo checkcut.go keeps
+//     those beside the proof). Its static half is the check of every run
+//     (a package with a diagnostic now takes no proof), so no import's
+//     interface is in it.
 
 // FormatProof is the input of "source is formatted" (`ergo fmt`): its
 // bytes, by the formatter's digest, and tool, the formatter's identity.
@@ -74,11 +76,9 @@ func FormatProof(source, tool string) ProofInput {
 
 // CheckProof is the input of a package's check answer (`ergo check`):
 // unit names the package and its folder, source is its source
-// fingerprint, imports are each local import's path and interface
-// fingerprint, in the package's import order, and config the request's
-// options, environment and tool.
-func CheckProof(unit, source string, imports []string, config []string) ProofInput {
-	return ProofInput{Kind: "check", Unit: unit, Digest: source, Surface: lawcache.Key(imports...), Config: config}
+// fingerprint, and config the request's options, environment and tool.
+func CheckProof(unit, source string, config []string) ProofInput {
+	return ProofInput{Kind: "check", Unit: unit, Digest: source, Config: config}
 }
 
 // proofIndexKey is the key of a unit's last kept proof's reach (ProofIndex):
