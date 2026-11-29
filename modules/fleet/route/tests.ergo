@@ -1,0 +1,5 @@
+// Peers' laws on Loopback: one peer, p, and a fresh count each case.
+
+import github.com/cevr/ergo/modules/fleet/owner
+
+let loopback = context { Peers: NewLoopback([]owner.Name{"p"}) }
