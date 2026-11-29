@@ -15,6 +15,12 @@ let EntryInt = uint8(1)
 // EntryStr names the test entry whose string result is written to stdout.
 let EntryStr = uint8(2)
 
+// EntryMain names an ordinary func main().
+let EntryMain = uint8(3)
+
+// EntryFail names a func main() with a failure row.
+let EntryFail = uint8(4)
+
 // WriteSym is the compiler/nativert symbol the string entry writes through.
 let WriteSym = "ergo_write"
 
@@ -163,6 +169,9 @@ func slotWords(p nativeobj.Package, t int) int fails NotLowered {
 		}
 		return n
 	}
+	if k == nativeobj.KIface {
+		return 2
+	}
 	if k == nativeobj.KSlice {
 		let ek = p.Types[p.Types[t].Elem].Kind
 		if IntWidth(ek) == 0 {
@@ -222,10 +231,14 @@ func inMemory(p nativeobj.Package, t int) bool fails NotLowered {
 }
 
 func returnsInMemory(p nativeobj.Package, results []int) bool fails NotLowered {
-	if results.Len() != 1 {
-		return false
+	if results.Len() == 1 {
+		return try inMemory(p, results[0])
 	}
-	try inMemory(p, results[0])
+	let mut n = 0
+	for t in results {
+		n = n + try slotWords(p, t)
+	}
+	n > 2
 }
 
 func argPlaces(p nativeobj.Package, types []int, firstReg int) ([]int, int) fails NotLowered {
@@ -403,9 +416,19 @@ func targetIndex(p nativeobj.Package, name string) int {
 	-1
 }
 
+func importedTarget(p nativeobj.Package, name string) bool {
+	for imp in p.Imports {
+		let pre = imp.Path + "."
+		if name.Len() > pre.Len() && name[0:pre.Len()] == pre {
+			return true
+		}
+	}
+	false
+}
+
 func emitCall(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj.Call) fails NotLowered {
-	if targetIndex(c.p, x.Target) < 0 {
-		return refuse("lower", "Call foreign", "call of \(x.Target) outside the package")
+	if targetIndex(c.p, x.Target) < 0 && !importedTarget(c.p, x.Target) {
+		return refuse("lower", "Call foreign", "call of \(x.Target) outside the package and its imports")
 	}
 	let mut dstTypes = []int{}
 	for d in x.Dsts {
@@ -417,7 +440,14 @@ func emitCall(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj.C
 		argTypes = argTypes.Append(c.f.Slots[s])
 	}
 	let (places, sw) = try argPlaces(c.p, argTypes, if sret { 1 } else { 0 })
-	let stackBytes = (8*sw + 15) / 16 * 16
+	let multi = sret && x.Dsts.Len() != 1
+	let mut resWords = 0
+	if multi {
+		for d in x.Dsts {
+			resWords = resWords + c.fr.words[d]
+		}
+	}
+	let stackBytes = (8*(sw+resWords) + 15) / 16 * 16
 	if stackBytes > 0 {
 		objfmt.SubImm32(a, objfmt.X64Rsp, stackBytes)
 	}
@@ -431,11 +461,24 @@ func emitCall(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj.C
 			}
 		}
 	}
-	if sret {
+	if multi {
+		raw(a, []uint32{uint32(0x48), uint32(0x8D), uint32(0xBC), uint32(0x24)})
+		objfmt.U32(&a.Code, uint32(8*sw))
+	} else if sret {
 		leaRbp(a, objfmt.X64Rdi, -c.fr.off[x.Dsts[0]])
 	}
 	let sym = objfmt.EnsureUndefSym(o, x.Target)
 	objfmt.CallSym(a, sym)
+	if multi {
+		let mut at = sw
+		for d in x.Dsts {
+			for w in 0..c.fr.words[d] {
+				objfmt.LoadMem(a, rax, objfmt.X64Rsp, 8*at)
+				storeWord(a, c.fr, d, w, rax)
+				at = at + 1
+			}
+		}
+	}
 	if stackBytes > 0 {
 		objfmt.AddImm32(a, objfmt.X64Rsp, stackBytes)
 	}
@@ -583,6 +626,52 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 		objfmt.MovImm64(a, rax, uint64(n))
 		storeWord(a, c.fr, x.Dst, 1, rax)
 		storeWord(a, c.fr, x.Dst, 2, rax)
+	case nativeobj.MakeIface as x:
+		let st = c.f.Slots[x.Src]
+		if c.p.Types[st].Kind == nativeobj.KIface {
+			copyWords(a, c.fr, x.Dst, 0, x.Src, 0, 2)
+			return
+		}
+		if holdsRC(c.p, st) {
+			return refuse("lower", "MakeIface", "boxing a value that holds a reference-counted value is not lowered yet")
+		}
+		let n = c.fr.words[x.Src]
+		if n == 0 {
+			objfmt.MovImm64(a, rax, uint64(0))
+		} else {
+			objfmt.MovImm64(a, objfmt.X64Rdi, uint64(8*n))
+			objfmt.MovImm64(a, objfmt.X64Rsi, uint64(0))
+			objfmt.MovImm64(a, rdx, uint64(0))
+			objfmt.CallSym(a, objfmt.EnsureUndefSym(o, "ergo_rc_alloc"))
+			let ok = objfmt.NewLabel(a)
+			objfmt.CmpImm32(a, rax, 0)
+			objfmt.Jne(a, ok)
+			trap(a)
+			objfmt.BindLabel(a, ok)
+			for w in 0..n {
+				loadWord(a, c.fr, x.Src, w, rcx)
+				objfmt.StoreMem(a, rcx, rax, 8*w)
+			}
+		}
+		storeWord(a, c.fr, x.Dst, 1, rax)
+		objfmt.MovImm64(a, rax, uint64(TypeWord(c.p, st)))
+		storeWord(a, c.fr, x.Dst, 0, rax)
+	case nativeobj.IfaceIs as x:
+		let yes = objfmt.NewLabel(a)
+		loadWord(a, c.fr, x.Iface, 0, rax)
+		objfmt.MovImm64(a, rcx, uint64(TypeWord(c.p, x.ConcreteType)))
+		objfmt.CmpRR(a, rax, rcx)
+		objfmt.MovImm64(a, rax, uint64(1))
+		objfmt.Je(a, yes)
+		objfmt.MovImm64(a, rax, uint64(0))
+		objfmt.BindLabel(a, yes)
+		storeWord(a, c.fr, x.Dst, 0, rax)
+	case nativeobj.IfaceData as x:
+		loadWord(a, c.fr, x.Iface, 1, rcx)
+		for w in 0..c.fr.words[x.Dst] {
+			objfmt.LoadMem(a, rax, rcx, 8*w)
+			storeWord(a, c.fr, x.Dst, w, rax)
+		}
 	case nativeobj.Index as x:
 		if slotKind(*c, x.Slice) != nativeobj.KSlice {
 			return refuse("lower", "Index of "+kindName(slotKind(*c, x.Slice)), "only slice indexing is lowered")
@@ -636,13 +725,14 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 		try emitCall(a, o, *c, x)
 	case nativeobj.Return as x:
 		if c.fr.sretOff > 0 {
-			if x.Vals.Len() != 1 {
-				return refuse("lower", "Return", "a result in memory returns one value")
-			}
 			objfmt.LoadMem(a, rcx, objfmt.X64Rbp, -c.fr.sretOff)
-			for w in 0..c.fr.words[x.Vals[0]] {
-				loadWord(a, c.fr, x.Vals[0], w, rax)
-				objfmt.StoreMem(a, rax, rcx, 8*w)
+			let mut at = 0
+			for v in x.Vals {
+				for w in 0..c.fr.words[v] {
+					loadWord(a, c.fr, v, w, rax)
+					objfmt.StoreMem(a, rax, rcx, 8*at)
+					at = at + 1
+				}
 			}
 			objfmt.MovRR(a, rax, rcx)
 			objfmt.Epilogue(a, uint32(c.fr.size))
@@ -682,6 +772,23 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 
 func emitJumpIf(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.JumpIf, to uint32) fails NotLowered {
 	let k = slotKind(c, x.A)
+	if k == nativeobj.KIface && (x.Cond == nativeobj.CEq || x.Cond == nativeobj.CNe) {
+		let skip = objfmt.NewLabel(a)
+		loadWord(a, c.fr, x.A, 0, rax)
+		loadWord(a, c.fr, x.B, 0, rcx)
+		objfmt.CmpRR(a, rax, rcx)
+		objfmt.Jne(a, if x.Cond == nativeobj.CEq { skip } else { to })
+		loadWord(a, c.fr, x.A, 1, rax)
+		loadWord(a, c.fr, x.B, 1, rcx)
+		objfmt.CmpRR(a, rax, rcx)
+		if x.Cond == nativeobj.CEq {
+			objfmt.Je(a, to)
+		} else {
+			objfmt.Jne(a, to)
+		}
+		objfmt.BindLabel(a, skip)
+		return
+	}
 	if IntWidth(k) == 0 {
 		return refuse("lower", "JumpIf on "+kindName(k), "only integer and bool comparisons are lowered")
 	}
@@ -708,9 +815,9 @@ let DupSym = "ergo_rc_dup"
 
 let DropSym = "ergo_rc_drop"
 
-func emitRC(a mut objfmt.Amd64Asm, o mut objfmt.Object, fr frame, ops []rcOp) {
+func emitRC(a mut objfmt.Amd64Asm, o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func, fr frame, ops []rcOp) {
 	for op in ops {
-		loadWord(a, fr, op.slot, 0, objfmt.X64Rdi)
+		loadWord(a, fr, op.slot, rcWord(p, f.Slots[op.slot]), objfmt.X64Rdi)
 		if op.dup {
 			objfmt.CallSym(a, objfmt.EnsureUndefSym(o, DupSym))
 		} else {
@@ -761,10 +868,10 @@ func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func) fails
 			}
 		}
 	}
-	emitRC(&a, o, fr, plan.start)
+	emitRC(&a, o, p, f, fr, plan.start)
 	let mut stubs = []rcStub{}
 	for i, op in f.Ops {
-		emitRC(&a, o, fr, rcAt(plan.before, i))
+		emitRC(&a, o, p, f, fr, rcAt(plan.before, i))
 		let taken = rcAt(plan.taken, i)
 		match op {
 		case nativeobj.JumpIf as x:
@@ -778,13 +885,13 @@ func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func) fails
 		case _:
 			try emitOp(&a, o, &c, op)
 		}
-		emitRC(&a, o, fr, rcAt(plan.after, i))
+		emitRC(&a, o, p, f, fr, rcAt(plan.after, i))
 	}
-	emitRC(&a, o, fr, rcAt(plan.before, f.Ops.Len()))
+	emitRC(&a, o, p, f, fr, rcAt(plan.before, f.Ops.Len()))
 	objfmt.Epilogue(&a, uint32(fr.size))
 	for st in stubs {
 		objfmt.BindLabel(&a, st.label)
-		emitRC(&a, o, fr, st.ops)
+		emitRC(&a, o, p, f, fr, st.ops)
 		objfmt.Jmp(&a, st.to)
 	}
 	let _ = objfmt.EmitAmd64Func(o, nativeobj.SymName(p, f.Name), objfmt.BindGlobal, &a) catch {
@@ -821,13 +928,19 @@ func bindLocalCalls(o mut objfmt.Object) {
 	}
 }
 
-// EntryOf is the kind of p's test entry Main: EntryInt for func Main(argc int) int,
-// EntryStr for func Main(argc int) string. An ordinary main (one that needs a
-// context or can fail) is NotLowered: round 1 runs the pure test entry only.
+// EntryOf is the kind of p's entry: EntryMain for an ordinary func main(),
+// EntryFail for a main with a failure row, EntryInt for the test entry
+// func Main(argc int) int, EntryStr for func Main(argc int) string.
 func EntryOf(p nativeobj.Package) uint8 fails NotLowered {
 	for f in p.Funcs {
 		if f.Name == "main" {
-			return refuse("entry", "main", "an ordinary main (its context, capabilities and failures as exit codes) is not lowered yet")
+			if f.Params.Len() == 0 && f.Results.Len() == 0 {
+				return EntryMain
+			}
+			if f.Params.Len() == 0 && f.Results.Len() == 1 && p.Types[f.Results[0]].Kind == nativeobj.KIface {
+				return EntryFail
+			}
+			return refuse("entry", "main", "a main with these results is not lowered yet")
 		}
 	}
 	for f in p.Funcs {
@@ -844,23 +957,35 @@ func EntryOf(p nativeobj.Package) uint8 fails NotLowered {
 	refuse("entry", "Main", "no func Main(argc int) int or func Main(argc int) string")
 }
 
-// Executable lowers p and adds the C-ABI main that runs the test entry Main
-// on C's argc (left in RDI): its int result is the exit status, its string result is written to fd 1
-// through compiler/nativert's ergo_write and the status is 0.
+// Executable lowers p and adds the C-ABI main that runs its entry: an
+// ordinary main's status is 0; the test entry Main runs on C's argc (left
+// in RDI): its int result is the exit status, its string result is written
+// to fd 1 through compiler/nativert's ergo_write and the status is 0.
 func Executable(p nativeobj.Package) []byte fails NotLowered {
+	try executableOf(p, []nativeobj.Package{p})
+}
+
+func executableOf(p nativeobj.Package, all []nativeobj.Package) []byte fails NotLowered {
 	let entry = try EntryOf(p)
 	let mut o = try LowerPackage(p)
-	let mainSym = objfmt.EnsureUndefSym(&o, nativeobj.SymName(p, "Main"))
+	let mainSym = objfmt.EnsureUndefSym(&o, nativeobj.SymName(p, if entry == EntryMain || entry == EntryFail { "main" } else { "Main" }))
 	let mut a = objfmt.NewAmd64Asm()
-	objfmt.Prologue(&a, uint32(0))
-	objfmt.CallSym(&a, mainSym)
-	if entry == EntryStr {
-		objfmt.MovRR(&a, objfmt.X64Rsi, rax)
-		objfmt.MovImm64(&a, objfmt.X64Rdi, uint64(1))
-		objfmt.CallSym(&a, objfmt.EnsureUndefSym(&o, WriteSym))
-		objfmt.MovImm64(&a, rax, uint64(0))
+	if entry == EntryFail {
+		try emitFailEntry(&a, &o, all, mainSym)
+	} else {
+		objfmt.Prologue(&a, uint32(0))
+		objfmt.CallSym(&a, mainSym)
+		if entry == EntryMain {
+			objfmt.MovImm64(&a, rax, uint64(0))
+		}
+		if entry == EntryStr {
+			objfmt.MovRR(&a, objfmt.X64Rsi, rax)
+			objfmt.MovImm64(&a, objfmt.X64Rdi, uint64(1))
+			objfmt.CallSym(&a, objfmt.EnsureUndefSym(&o, WriteSym))
+			objfmt.MovImm64(&a, rax, uint64(0))
+		}
+		objfmt.Epilogue(&a, uint32(0))
 	}
-	objfmt.Epilogue(&a, uint32(0))
 	let _ = objfmt.EmitAmd64Func(&o, "main", objfmt.BindGlobal, &a) catch {
 	case objfmt.UndefinedLabel as u:
 		return refuse("lower", "Label", "unbound label \(u.Label)")
@@ -879,11 +1004,17 @@ func Executable(p nativeobj.Package) []byte fails NotLowered {
 // cc or ld starts, and no libc is linked: the runtime makes its own system
 // calls and allocates over mmap.
 func LinkDev(prog []byte, rt [][]byte) []byte fails NotLowered {
+	try LinkProgram([][]byte{prog}, rt)
+}
+
+// LinkProgram links a program's package objects progs (BuildProgram's
+// output) with compiler/nativert's objects rt as LinkDev does.
+func LinkProgram(progs [][]byte, rt [][]byte) []byte fails NotLowered {
 	let start = objfmt.WriteELF64(objfmt.DevStartX64("main")) catch {
 	case objfmt.ObjError as e:
 		return refuse("link", e.Op, e.Reason)
 	}
-	let mut objs = [][]byte{start, prog}
+	let mut objs = [][]byte{start}.Concat(progs)
 	for r in rt {
 		objs = objs.Append(r)
 	}
@@ -892,6 +1023,27 @@ func LinkDev(prog []byte, rt [][]byte) []byte fails NotLowered {
 		return refuse("link", n.Op, n.Reason)
 	}
 	l.Image
+}
+
+// BuildProgram checks and lowers every package of a program and writes
+// each as an ELF64 relocatable object, in CheckedProgram's order; the last
+// package, which imports the rest, carries the C-ABI main of its entry.
+func BuildProgram(pkgs []Source) [][]byte fails NotLowered {
+	let ps = try CheckedPackages(pkgs)
+	let mut out = slices.WithCapacity[[]byte](ps.Len())
+	for i, p in ps {
+		if i == ps.Len()-1 {
+			out = out.Append(try executableOf(p, ps))
+		} else {
+			let mut o = try LowerPackage(p)
+			bindLocalCalls(&o)
+			out = out.Append(objfmt.WriteELF64(o) catch {
+			case objfmt.ObjError as e:
+				return refuse("object", e.Op, e.Reason)
+			})
+		}
+	}
+	out
 }
 
 // Build checks, lowers and writes one import-free Ergo source file as an

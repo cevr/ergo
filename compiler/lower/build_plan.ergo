@@ -24,13 +24,16 @@ type GeneratedBodyPlan {
 	Mode   BuildMode,
 	Root   bool,
 	Bodies []GeneratedBody,
+	// MainBody lowers main as an ordinary function, for a native entry that
+	// calls it (compiler/nativelower); the Go route writes main's entry itself.
+	MainBody bool,
 }
 
 let reservedTestSymbols = []string{"ergo__Tests", "ergo__TestAmbient", "ergo__TestLoopback"}
 let reservedLawSymbols = []string{"ergo__LawRefuted"}
 
 func ProductionPlan() GeneratedBodyPlan {
-	GeneratedBodyPlan{Mode: Production, Root: false, Bodies: []GeneratedBody{}}
+	GeneratedBodyPlan{Mode: Production, Root: false, Bodies: []GeneratedBody{}, MainBody: false}
 }
 
 func isTestMode(mode BuildMode) bool {
@@ -99,7 +102,7 @@ func lawDeclCount(k expr.Pkg, name string) int {
 
 func PlanGeneratedBodies(k expr.Pkg, mode BuildMode, root bool) GeneratedBodyPlan {
 	if !root || !isTestMode(mode) {
-		return GeneratedBodyPlan{Mode: mode, Root: root, Bodies: []GeneratedBody{}}
+		return GeneratedBodyPlan{Mode: mode, Root: root, Bodies: []GeneratedBody{}, MainBody: false}
 	}
 	let mut bodies = []GeneratedBody{}
 	for file, p in k.Parsed {
@@ -148,7 +151,7 @@ func PlanGeneratedBodies(k expr.Pkg, mode BuildMode, root bool) GeneratedBodyPla
 			}
 		}
 	}
-	GeneratedBodyPlan{Mode: mode, Root: root, Bodies: bodies}
+	GeneratedBodyPlan{Mode: mode, Root: root, Bodies: bodies, MainBody: false}
 }
 
 func plannedGeneratedBody(plan GeneratedBodyPlan, file int, at int, decl dense.ID[syntax.Node]) option.Option[GeneratedBody] {

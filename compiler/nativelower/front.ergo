@@ -17,13 +17,25 @@ import slices
 // to the Go backend.
 type NotLowered { Stage string, Kind string, Why string }
 
+// Source is one package of a program: its import path and its files, each
+// a name and its text.
+type Source { Path string, Files []string, Texts []string }
+
 let basicNames = []string{"", "bool", "string", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "float32", "float64"}
 
 func refuse(stage string, kind string, why string) NotLowered {
 	NotLowered{Stage: stage, Kind: kind, Why: why}
 }
 
-func typeText(s store.Store, t dense.ID[store.TKey]) string {
+func base(path string) string {
+	let mut i = path.Len() - 1
+	for i >= 0 && path[i] != '/' {
+		i = i - 1
+	}
+	path[i+1 : path.Len()]
+}
+
+func typeName(owner string, own bool, s store.Store, k expr.Pkg, t dense.ID[store.TKey]) string {
 	let kind = store.KindOfType(s, t)
 	if kind == store.KBasic {
 		let n = store.ArgOf(s, t)
@@ -34,11 +46,24 @@ func typeText(s store.Store, t dense.ID[store.TKey]) string {
 	if kind == store.KSlice {
 		let ops = store.OperandsOf(s, t)
 		if ops.Len() > 0 {
-			return "[]" + typeText(s, ops[0])
+			return "[]" + typeName(owner, own, s, k, ops[0])
+		}
+	}
+	if kind == store.KPointer {
+		let ops = store.OperandsOf(s, t)
+		if ops.Len() > 0 {
+			return "*" + typeName(owner, own, s, k, ops[0])
 		}
 	}
 	if kind == store.KNamed {
-		return store.TypeNameText(s, store.ArgOf(s, t))
+		let name = store.TypeNameText(s, store.ArgOf(s, t))
+		return if own { name } else { owner + "." + name }
+	}
+	if kind == store.KForeign || kind == store.KInstance {
+		let (depPath, recName, targs) = expr.ImportedRec(s, k, t)
+		if recName != "" && depPath != "" && depPath != "-" && depPath != "prelude" && targs.Len() == 0 {
+			return depPath + "." + recName
+		}
 	}
 	"kind \(kind)"
 }
@@ -51,7 +76,7 @@ func isUnitType(s store.Store, t dense.ID[store.TKey]) bool {
 	store.KindOfType(s, t) == store.KTuple && store.OperandsOf(s, t).Len() == 0
 }
 
-func sigAt(d load.Typed, site lower.Site) native.Sig fails NotLowered {
+func sigAt(owner string, own bool, d load.Typed, site lower.Site) native.Sig fails NotLowered {
 	for f in d.K.Fns {
 		if f.File != site.File || syntax.NodePos(d.K.Parsed[f.File], f.Decl) != site.At {
 			continue
@@ -61,20 +86,23 @@ func sigAt(d load.Typed, site lower.Site) native.Sig fails NotLowered {
 			return refuse("check", "signature", "function at \(site.At) has no signature")
 		}
 		let n = ops.Len() - 3
-		if !emptyRow(d.S, ops[n+1]) || !emptyRow(d.S, ops[n+2]) {
-			return refuse("check", "effect-row", "function at \(site.At) has an effect or failure row")
+		if !emptyRow(d.S, ops[n+2]) {
+			return refuse("check", "capability-row", "function at \(site.At) needs capabilities: contexts and providers are not lowered yet")
 		}
 		let mut params = []string{}
 		for i in 0..n {
-			params = params.Append(typeText(d.S, ops[i]))
+			params = params.Append(typeName(owner, own, d.S, d.K, ops[i]))
 		}
-		let results = if isUnitType(d.S, ops[n]) { []string{} } else { []string{typeText(d.S, ops[n])} }
+		let mut results = if isUnitType(d.S, ops[n]) { []string{} } else { []string{typeName(owner, own, d.S, d.K, ops[n])} }
+		if !emptyRow(d.S, ops[n+1]) {
+			results = results.Append("error")
+		}
 		return native.Sig{Params: params, Results: results}
 	}
 	refuse("check", "declaration", "function at \(site.At) has no checked declaration")
 }
 
-func recordDecls(d load.Typed) []native.RecordDecl {
+func recordDecls(owner string, own bool, d load.Typed) []native.RecordDecl {
 	let mut out = []native.RecordDecl{}
 	for r in d.K.Recs {
 		if r.Op || r.Params.Len() > 0 {
@@ -82,9 +110,9 @@ func recordDecls(d load.Typed) []native.RecordDecl {
 		}
 		let mut fields = slices.WithCapacity[native.FieldDecl](r.Fields.Len())
 		for f in r.Fields {
-			fields = fields.Append(native.FieldDecl{Name: f.Name, Type: typeText(d.S, f.T), Exported: f.Name.Len() > 0 && f.Name[0] >= 'A' && f.Name[0] <= 'Z'})
+			fields = fields.Append(native.FieldDecl{Name: f.Name, Type: typeName(owner, own, d.S, d.K, f.T), Exported: exportedName(f.Name)})
 		}
-		out = out.Append(native.RecordDecl{Name: r.Name, PkgPath: "", Exported: r.Name.Len() > 0 && r.Name[0] >= 'A' && r.Name[0] <= 'Z', Fields: fields})
+		out = out.Append(native.RecordDecl{Name: r.Name, PkgPath: if own { "" } else { owner }, Exported: exportedName(r.Name), Fields: fields})
 	}
 	out
 }
@@ -121,38 +149,31 @@ func unionDecls(d load.Typed) []native.UnionDecl {
 		}
 		let mut variants = []string{}
 		for v in vs {
-			variants = variants.Append(typeText(d.S, v))
+			variants = variants.Append(typeName("", true, d.S, d.K, v))
 		}
 		out = out.Append(native.UnionDecl{Name: name, PkgPath: "", Exported: exportedName(name), Variants: variants})
 	}
 	out
 }
 
-// CheckedUnit parses, checks and lowers one import-free Ergo source file to
-// compiler/ir, as the native unit compiler/native reads.
-func CheckedUnit(path string, file string, src string) native.Unit fails NotLowered {
-	let pf = syntax.Parse(src)
-	if pf.Failed {
-		return refuse("parse", "syntax", "parse error in \(file)")
+func loadUnit(src Source) load.Unit fails NotLowered {
+	if src.Files.Len() == 0 || src.Files.Len() != src.Texts.Len() {
+		return refuse("parse", "files", "package \(src.Path) has no files or a file with no text")
 	}
-	let parsed = []bind.File{bind.File{Name: file, Parsed: pf}}
-	if bind.Imports(parsed).Len() > 0 {
-		return refuse("check", "import", "a native unit of round 1 resolves no imports")
-	}
-	let files = []string{file}
-	let mut u = load.UnitOf(load.TablesOf("", ""), parsed, files)
-	u.Path = path
-	let p = load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
-	let mut at = -1
-	for i, ui in p.Units {
-		if ui == 0 {
-			at = i
+	let mut parsed = slices.WithCapacity[bind.File](src.Files.Len())
+	for i, text in src.Texts {
+		let pf = syntax.Parse(text)
+		if pf.Failed {
+			return refuse("parse", "syntax", "parse error in \(src.Files[i])")
 		}
+		parsed = parsed.Append(bind.File{Name: src.Files[i], Parsed: pf})
 	}
-	if at < 0 {
-		return refuse("check", "load", "\(path) did not load")
-	}
-	let d = load.TypeAt(p, at)
+	let mut u = load.UnitOf(load.TablesOf("", ""), parsed, src.Files)
+	u.Path = src.Path
+	u
+}
+
+func typeError(d load.Typed, file string) NotLowered {
 	if d.T.Diags.Len() > 0 && d.T.Diags[0].Fn >= 0 && d.T.Diags[0].Fn < d.K.Fns.Len() {
 		let f = d.K.Fns[d.T.Diags[0].Fn]
 		match syntax.ViewOf(d.K.Parsed[f.File].Tree, f.Name) {
@@ -161,40 +182,191 @@ func CheckedUnit(path string, file string, src string) native.Unit fails NotLowe
 		case _:
 		}
 	}
-	if d.T.Diags.Len() > 0 || d.T.SelfInference.Len() > 0 || d.T.BareSelfCalls.Len() > 0 || d.T.LookupDiags.Len() > 0 {
-		return refuse("check", "type-error", "type error in \(file)")
-	}
-	for f in d.K.Fns {
-		match syntax.ViewOf(d.K.Parsed[f.File].Tree, f.Name) {
-		case syntax.Name as nm:
-			if syntax.TokText(d.K.Parsed[f.File], nm.Tok) == "main" {
-				return refuse("entry", "main", "an ordinary main (its context, capabilities and failures as exit codes) is not lowered yet")
-			}
-		case _:
-		}
-	}
-	let plan = lower.PlanGeneratedBodies(d.K, lower.Production, true)
-	let empty = Map[string, expr.Dep]{}
-	let out = lower.PackageWithPlan(d.S, d.K, d.T, files, path, true, option.Some[[]expr.Dep]{Value: []expr.Dep{}}, []lower.ImportCallFacts{}, empty, plan)
-	if out.Stops.Len() > 0 {
-		let s = out.Stops[0]
-		return refuse("lower", "stop", "the lowering stops at offset \(s.At): \(s.Cause)")
-	}
-	let mut sigs = slices.WithCapacity[native.Sig](out.Sites.Len())
-	for site in out.Sites {
-		sigs = sigs.Append(try sigAt(d, site))
-	}
-	native.Unit{Path: path, Name: path, File: file, IR: out.File, Sigs: sigs, Records: recordDecls(d), Unions: unionDecls(d), Interfaces: []native.IfaceDecl{}, Globals: []native.GlobalDecl{}, Inits: []string{}, Imports: []native.ImportUnit{}}
+	refuse("check", "type-error", "type error in \(file)")
 }
 
-// Checked translates one import-free Ergo source file to the slot-and-op
-// package the native code generator reads.
-func Checked(path string, file string, src string) nativeobj.Package fails NotLowered {
-	let u = try CheckedUnit(path, file, src)
+func fingerprint(src Source) string {
+	let mut h = 2166136261
+	for t in src.Texts.Append(src.Path) {
+		for i in 0..t.Len() {
+			h = ((h ^ int(t[i])) * 16777619) % 4294967296
+		}
+	}
+	let digits = "0123456789abcdef"
+	let mut out = ""
+	for i in 0..8 {
+		let d = (h >> (28 - 4*i)) & 15
+		out = out + digits[d:d+1]
+	}
+	out
+}
+
+func depsOf(p load.Program, at int, index Map[string, int]) []expr.Dep {
+	let mut paths = store.ImportPaths(p.Loaded[at].S)
+	let mut seen = []string{p.Loaded[at].Path}
+	let mut deps = []expr.Dep{}
+	let mut i = 0
+	for i < paths.Len() {
+		let path = paths[i]
+		i = i + 1
+		if slices.Contains(seen, path) {
+			continue
+		}
+		seen = seen.Append(path)
+		match index.Get(path) {
+		case option.Some as j:
+			deps = deps.Append(p.Loaded[j.Value])
+			paths = paths.Concat(store.ImportPaths(p.Loaded[j.Value].S))
+		case option.None:
+		}
+	}
+	deps
+}
+
+func importOrder(p load.Program, index Map[string, int]) []int fails NotLowered {
+	let n = p.Loaded.Len()
+	let mut state = slices.Repeat[int]([]int{0}, n)
+	let mut order = []int{}
+	let mut stack = []int{}
+	for start in 0..n {
+		if state[start] != 0 {
+			continue
+		}
+		stack = stack.Append(start)
+		for stack.Len() > 0 {
+			let cur = stack[stack.Len()-1]
+			if state[cur] == 0 {
+				state[cur] = 1
+				for imp in store.ImportPaths(p.Loaded[cur].S) {
+					if imp == "prelude" {
+						continue
+					}
+					match index.Get(imp) {
+					case option.Some as j:
+						if state[j.Value] == 1 {
+							return refuse("check", "import", "\(p.Loaded[cur].Path) and \(imp) import each other")
+						}
+						if state[j.Value] == 0 {
+							stack = stack.Append(j.Value)
+						}
+					case option.None:
+						return refuse("check", "import", "\(p.Loaded[cur].Path) imports \(imp), which is not a package of the program")
+					}
+				}
+			} else {
+				stack = stack[0 : stack.Len()-1]
+				if state[cur] == 1 {
+					state[cur] = 2
+					order = order.Append(cur)
+				}
+			}
+		}
+	}
+	order
+}
+
+// CheckedProgram parses, checks and lowers every package of a program to
+// compiler/ir, as the native units compiler/native reads: in import order,
+// so each unit follows the units it imports, and each names those units'
+// exported functions and records. Every import resolves to a package of
+// pkgs: a standard package is one more Source, lowered as any other.
+func CheckedProgram(pkgs []Source) []native.Unit fails NotLowered {
+	let mut units = slices.WithCapacity[load.Unit](pkgs.Len())
+	for src in pkgs {
+		units = units.Append(try loadUnit(src))
+	}
+	let p = load.LoadAll(units, []types.Iface{}, 1)
+	let mut index = Map[string, int]{}
+	for i, dep in p.Loaded {
+		index = index.Put(dep.Path, i)
+	}
+	for src in pkgs {
+		if index.Get(src.Path) == option.None {
+			return refuse("check", "load", "\(src.Path) did not load")
+		}
+	}
+	let order = try importOrder(p, index)
+	let mut facts = slices.Repeat[option.Option[lower.CallFacts]]([]option.Option[lower.CallFacts]{option.None}, p.Loaded.Len())
+	let mut peers = Map[string, native.ImportUnit]{}
+	let mut out = slices.WithCapacity[native.Unit](order.Len())
+	for at in order {
+		let src = pkgs[p.Units[at]]
+		let path = src.Path
+		let d = load.TypeAt(p, at)
+		if d.T.Diags.Len() > 0 || d.T.SelfInference.Len() > 0 || d.T.BareSelfCalls.Len() > 0 || d.T.LookupDiags.Len() > 0 {
+			return typeError(d, src.Files[0])
+		}
+		let mut direct = []lower.ImportCallFacts{}
+		let mut imps = []native.ImportUnit{}
+		let mut shapes = Map[string, expr.Dep]{}
+		for dep in depsOf(p, at, index) {
+			shapes = shapes.Put(dep.Path, dep)
+		}
+		for imp in store.ImportPaths(d.S) {
+			match index.Get(imp) {
+			case option.Some as j:
+				match facts[j.Value] {
+				case option.Some as f:
+					direct = direct.Append(lower.ImportCallFacts{Path: imp, Facts: f.Value})
+				case option.None:
+				}
+				match peers.Get(imp) {
+				case option.Some as u:
+					imps = imps.Append(u.Value)
+				case option.None:
+				}
+			case option.None:
+			}
+		}
+		let plan = lower.GeneratedBodyPlan{..lower.PlanGeneratedBodies(d.K, lower.Production, true), MainBody: true}
+		let lowered = lower.PackageWithPlan(d.S, d.K, d.T, src.Files, path, true, option.Some[[]expr.Dep]{Value: depsOf(p, at, index)}, direct, shapes, plan)
+		if lowered.Stops.Len() > 0 {
+			let s = lowered.Stops[0]
+			return refuse("lower", "stop", "the lowering stops at offset \(s.At): \(s.Cause)")
+		}
+		let mut sigs = slices.WithCapacity[native.Sig](lowered.Sites.Len())
+		let mut peerFuncs = slices.WithCapacity[native.ImportFunc](lowered.Sites.Len())
+		for fi, site in lowered.Sites {
+			sigs = sigs.Append(try sigAt(path, true, d, site))
+			let name = lowered.File.Strs[int(lowered.File.Funcs[fi].Name)]
+			peerFuncs = peerFuncs.Append(native.ImportFunc{Name: name, Sig: try sigAt(path, false, d, site)})
+		}
+		facts[at] = if lower.HasCallFacts(lowered.CallFacts) { option.Some[lower.CallFacts]{Value: lowered.CallFacts} } else { option.None }
+		peers = peers.Put(path, native.ImportUnit{Path: path, Name: base(path), Fingerprint: fingerprint(src), HasInit: false, Records: recordDecls(path, false, d), Interfaces: []native.IfaceDecl{}, Globals: []native.GlobalDecl{}, Funcs: peerFuncs})
+		out = out.Append(native.Unit{Path: path, Name: base(path), File: src.Files[0], IR: lowered.File, Sigs: sigs, Records: recordDecls(path, true, d), Unions: unionDecls(d), Interfaces: []native.IfaceDecl{}, Globals: []native.GlobalDecl{}, Inits: []string{}, Imports: imps})
+	}
+	out
+}
+
+// CheckedUnit parses, checks and lowers one import-free Ergo source file to
+// compiler/ir, as the native unit compiler/native reads.
+func CheckedUnit(path string, file string, src string) native.Unit fails NotLowered {
+	let units = try CheckedProgram([]Source{Source{Path: path, Files: []string{file}, Texts: []string{src}}})
+	units[units.Len()-1]
+}
+
+func packageOf(u native.Unit) nativeobj.Package fails NotLowered {
 	native.FromIR(u) catch {
 	case nativeobj.Refused as r:
 		return refuse("ir", "ir", r.Why)
 	case nativeobj.Malformed as m:
 		return refuse("ir", "malformed", m.Why)
 	}
+}
+
+// Checked translates one import-free Ergo source file to the slot-and-op
+// package the native code generator reads.
+func Checked(path string, file string, src string) nativeobj.Package fails NotLowered {
+	try packageOf(try CheckedUnit(path, file, src))
+}
+
+// CheckedPackages translates every package of a program to the slot-and-op
+// packages the native code generator reads, in CheckedProgram's order.
+func CheckedPackages(pkgs []Source) []nativeobj.Package fails NotLowered {
+	let units = try CheckedProgram(pkgs)
+	let mut out = slices.WithCapacity[nativeobj.Package](units.Len())
+	for u in units {
+		out = out.Append(try packageOf(u))
+	}
+	out
 }

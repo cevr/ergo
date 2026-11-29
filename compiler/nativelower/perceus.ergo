@@ -26,7 +26,24 @@ type rcBuild {
 	open    bool,
 }
 
-func isRC(p nativeobj.Package, t int) bool { p.Types[t].Kind == nativeobj.KSlice }
+func isRC(p nativeobj.Package, t int) bool { p.Types[t].Kind == nativeobj.KSlice || p.Types[t].Kind == nativeobj.KIface }
+
+func rcWord(p nativeobj.Package, t int) int { if p.Types[t].Kind == nativeobj.KIface { 1 } else { 0 } }
+
+func holdsRC(p nativeobj.Package, t int) bool {
+	if isRC(p, t) {
+		return true
+	}
+	let k = p.Types[t].Kind
+	if k == nativeobj.KStruct || k == nativeobj.KUnion {
+		for fd in p.Types[t].Fields {
+			if holdsRC(p, fd.Type) {
+				return true
+			}
+		}
+	}
+	false
+}
 
 func rcSpec(tag int) perceus.ValueSpec {
 	perceus.ValueSpec{Kind: perceus.ValRC, TypeTag: uint32(tag), Size: uint32(24)}
@@ -115,6 +132,22 @@ func rcOpFor(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, op na
 	case nativeobj.SliceLit as x:
 		note(rb, i)
 		bindSlot(rb, x.Dst, perceus.EmitAlloc(&rb.b, rb.blk, rcSpec(1+i)))
+	case nativeobj.MakeIface as x:
+		note(rb, i)
+		if isRC(p, f.Slots[x.Src]) {
+			bindSlot(rb, x.Dst, perceus.EmitMoveUse(&rb.b, rb.blk, try curOf(*rb, x.Src), rcSpec(0)))
+		} else {
+			bindSlot(rb, x.Dst, perceus.EmitAlloc(&rb.b, rb.blk, rcSpec(1+i)))
+		}
+	case nativeobj.IfaceIs as x:
+		note(rb, i)
+		perceus.EmitBorrowUse(&rb.b, rb.blk, try curOf(*rb, x.Iface))
+	case nativeobj.IfaceData as x:
+		if isRC(p, f.Slots[x.Dst]) {
+			return refuse("rc", "IfaceData", "a boxed reference-counted value is not lowered yet")
+		}
+		note(rb, i)
+		perceus.EmitBorrowUse(&rb.b, rb.blk, try curOf(*rb, x.Iface))
 	case nativeobj.Index as x:
 		note(rb, i)
 		perceus.EmitBorrowUse(&rb.b, rb.blk, try curOf(*rb, x.Slice))
@@ -273,6 +306,12 @@ func planRC(p nativeobj.Package, f nativeobj.Func) rcPlan fails NotLowered {
 			dead = dead.Append(newBlock(&rb, slots))
 		case nativeobj.JumpIf as j:
 			let taken = labelBlock(&rb, j.To)
+			for s in []int{j.A, j.B} {
+				if isRC(p, f.Slots[s]) {
+					note(&rb, i)
+					perceus.EmitBorrowUse(&rb.b, rb.blk, try curOf(rb, s))
+				}
+			}
 			note(&rb, i)
 			let c = perceus.EmitConstScalar(&rb.b, rb.blk, uint32(0))
 			let args = try edgeArgs(rb, slots)
