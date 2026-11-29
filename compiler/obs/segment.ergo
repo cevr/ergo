@@ -1,0 +1,227 @@
+import fs
+import strings
+
+// Segment is one appended run of rows: fixed-width columns, one a field,
+// each cell 8 bytes.
+type Segment { Columns []Column }
+
+// Column is one field of a segment's rows: its name and its cells.
+type Column { Name string, Cells []uint64 }
+
+// Read is what a reader read of an object's segments: every whole
+// segment, in the order they were appended, and the tail it dropped.
+type Read { Whole []Segment, Torn Option[Torn] }
+
+// Torn is the tail a reader dropped: where it starts, its bytes, and why
+// (shorter than its length, or its checksum differs).
+type Torn { At int, Bytes int, Reason string }
+
+// Encode is seg as the store appends it: its body's length, the body (the
+// column count; per column its name's length, the name, its cell count
+// and its cells) and the body's CRC-32, each number a little-endian word.
+func Encode(seg Segment) string {
+	let mut body = []byte{}
+	body = word(body, uint64(seg.Columns.Len()))
+	for c in seg.Columns {
+		body = word(body, uint64(c.Name.Len()))
+		body = body.AppendString(c.Name)
+		body = word(body, uint64(c.Cells.Len()))
+		for v in c.Cells {
+			body = word(body, v)
+		}
+	}
+	let mut out = word([]byte{}, uint64(body.Len()))
+	out = out.AppendBytes(body)
+	out = word(out, uint64(crcOf(body)))
+	strings.FromBytes(out)
+}
+
+// Decode reads the segments of the first size bytes of t, as Encode wrote
+// them one after another. A tail shorter than the length it gives, or
+// whose checksum differs, is dropped and named; nothing after it is read.
+func Decode(t fs.Text, size int) Read {
+	let mut whole = []Segment{}
+	let mut at = 0
+	for at < size {
+		if size-at < 16 {
+			return Read{Whole: whole, Torn: Some[Torn]{Value: Torn{At: at, Bytes: size - at, Reason: "shorter than a segment's length and checksum"}}}
+		}
+		let n = int(wordAt(t, at))
+		if n < 8 || n > size-at-16 {
+			return Read{Whole: whole, Torn: Some[Torn]{Value: Torn{At: at, Bytes: size - at, Reason: "shorter than the \(n) bytes its length gives"}}}
+		}
+		let bodyAt = at + 8
+		if uint64(crcText(t, bodyAt, bodyAt+n)) != wordAt(t, bodyAt+n) {
+			return Read{Whole: whole, Torn: Some[Torn]{Value: Torn{At: at, Bytes: size - at, Reason: "its checksum differs"}}}
+		}
+		match body(t, bodyAt, bodyAt+n) {
+		case Some[Segment] as s:
+			whole = whole.Append(s.Value)
+		case None:
+			return Read{Whole: whole, Torn: Some[Torn]{Value: Torn{At: at, Bytes: size - at, Reason: "its columns overrun its length"}}}
+		}
+		at = bodyAt + n + 8
+	}
+	Read{Whole: whole, Torn: None}
+}
+
+// SegmentsRoundTrip: the segments Encode wrote read back equal, with no
+// torn tail; with the last one cut short, the others read back equal and
+// the tail is dropped and named where the last one starts; with a byte
+// of the last one's body changed, its checksum drops and names it there.
+law SegmentsRoundTrip(segs []Segment, cut int) {
+	let mut text = ""
+	for s in segs {
+		text = text + Encode(s)
+	}
+	let m = fs.MapText(text)
+	let r = Decode(m.Text(), m.Size())
+	m.Close()
+	if !sameSegments(r.Whole, segs) || r.Torn != None {
+		return false
+	}
+	if segs.Len() == 0 {
+		return true
+	}
+	let last = Encode(segs[segs.Len()-1])
+	let start = text.Len() - last.Len()
+	let off = cut % last.Len()
+	let keep = start + (if off < 0 { off + last.Len() } else { off })
+	let c = fs.MapText(text.Slice(0, keep))
+	let t = Decode(c.Text(), c.Size())
+	c.Close()
+	let cutRight = match t.Torn {
+	case Some[Torn] as torn:
+		sameSegments(t.Whole, segs.Slice(0, segs.Len()-1)) && torn.Value.At == start && torn.Value.Bytes == keep-start
+	case None:
+		keep == start && sameSegments(t.Whole, segs.Slice(0, segs.Len()-1))
+	}
+	let n = last.Len() - 16
+	let f = cut % n
+	let at = start + 8 + (if f < 0 { f + n } else { f })
+	let mut bytes = text.Bytes()
+	bytes[at] = bytes[at] ^ 0x5A
+	let flipped = fs.MapText(strings.FromBytes(bytes))
+	let u = Decode(flipped.Text(), flipped.Size())
+	flipped.Close()
+	let flipRight = match u.Torn {
+	case Some[Torn] as torn:
+		sameSegments(u.Whole, segs.Slice(0, segs.Len()-1)) && torn.Value.At == start
+	case None:
+		false
+	}
+	cutRight && flipRight
+}
+
+// Rows is the row count of seg: its longest column's cells.
+func Rows(seg Segment) int {
+	let mut n = 0
+	for c in seg.Columns {
+		if c.Cells.Len() > n {
+			n = c.Cells.Len()
+		}
+	}
+	n
+}
+
+func sameSegments(a []Segment, b []Segment) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i, s in a {
+		if s.Columns.Len() != b[i].Columns.Len() {
+			return false
+		}
+		for j, c in s.Columns {
+			let d = b[i].Columns[j]
+			if c.Name != d.Name || c.Cells.Len() != d.Cells.Len() {
+				return false
+			}
+			for k, v in c.Cells {
+				if v != d.Cells[k] {
+					return false
+				}
+			}
+		}
+	}
+	true
+}
+
+func body(t fs.Text, from int, to int) Option[Segment] {
+	let mut at = from
+	if to-at < 8 {
+		return None
+	}
+	let cols = wordAt(t, at)
+	at = at + 8
+	let mut columns = []Column{}
+	for _ in 0..int(cols) {
+		if to-at < 8 {
+			return None
+		}
+		let nameLen = int(wordAt(t, at))
+		at = at + 8
+		if nameLen < 0 || to-at < nameLen+8 {
+			return None
+		}
+		let name = fs.Clone(t[at : at+nameLen])
+		at = at + nameLen
+		let cells = int(wordAt(t, at))
+		at = at + 8
+		if cells < 0 || (to-at)/8 < cells {
+			return None
+		}
+		let mut values = []uint64{}
+		for i in 0..cells {
+			values = values.Append(wordAt(t, at+8*i))
+		}
+		at = at + 8*cells
+		columns = columns.Append(Column{Name: name, Cells: values})
+	}
+	if at != to {
+		return None
+	}
+	Some[Segment]{Value: Segment{Columns: columns}}
+}
+
+func word(b []byte, w uint64) []byte {
+	b.Append(byte(w)).Append(byte(w >> 8)).Append(byte(w >> 16)).Append(byte(w >> 24)).Append(byte(w >> 32)).Append(byte(w >> 40)).Append(byte(w >> 48)).Append(byte(w >> 56))
+}
+
+func wordAt(t fs.Text, at int) uint64 {
+	let mut w = uint64(0)
+	for i in 0..8 {
+		w = w | (uint64(t[at+i]) << uint64(8*i))
+	}
+	w
+}
+
+let crcTable = ieeeTable()
+
+func ieeeTable() []uint32 {
+	let mut t = []uint32{}
+	for b in 0..256 {
+		let mut c = uint32(b)
+		for _ in 0..8 {
+			c = if (c & 1) == 1 { (c >> 1) ^ 0xEDB88320 } else { c >> 1 }
+		}
+		t = t.Append(c)
+	}
+	t
+}
+
+func crcOf(b []byte) uint32 {
+	let mut c = ^uint32(0)
+	for x in b {
+		c = crcTable[int((c^uint32(x))&0xFF)] ^ (c >> 8)
+	}
+	^c
+}
+
+func crcText(t fs.Text, from int, to int) uint32 {
+	let mut c = ^uint32(0)
+	for i in from..to {
+		c = crcTable[int((c^uint32(t[i]))&0xFF)] ^ (c >> 8)
+	}
+	^c
+}
