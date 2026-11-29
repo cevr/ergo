@@ -341,6 +341,9 @@
       "rule": "csvParseAll preserves decoded bytes of RFC 4180 quoted fields.",
       "killers": ["compiler/eval:CsvAndTimeFormatParseRoundtrip"],
       "anchor": {"tests": ["compiler/eval:CsvAndTimeFormatParseRoundtrip"]}
-    }
+    },
+    {"name": "derive-expand-place-deref-twice", "origin": "wf10 CHECK-DERIVE-EXPAND", "file": "compiler/eval/vm.ergo", "decl": "placeFirstStep", "from": "\tif vm.Cells[int(c)].Tag == TagRef { 1 } else { 0 }\n", "to": "\t0\n", "rule": "An explicit (*p)[i] = v through a mut parameter writes through the borrow once.", "killers": ["compiler/contentmap:ExpandUnitIsDeterministicAndPointsAtTheDerive", "internal/selfhostcheck:TestDeriveExpandAgreesWithGo"], "anchor": {"tests": ["compiler/contentmap:ExpandUnitIsDeterministicAndPointsAtTheDerive", "internal/selfhostcheck:TestDeriveExpandAgreesWithGo"]}},
+    {"name": "derive-expand-native-frombytes", "origin": "wf10 CHECK-DERIVE-EXPAND", "file": "compiler/eval/builtins.ergo", "decl": "ResolveStdNativeID", "from": "\t\tif name == \"FromBytes\" { return NatText }\n", "to": "", "rule": "strings.FromBytes is served by the VM (std sha256.Sum reads it).", "killers": ["internal/selfhostcheck:TestDeriveExpandAgreesWithGo"], "anchor": {"tests": ["internal/selfhostcheck:TestDeriveExpandAgreesWithGo"]}},
+    {"name": "derive-expand-native-package-regex", "origin": "wf10 CHECK-DERIVE-EXPAND", "file": "compiler/eval/builtins.ergo", "decl": "NativePackage", "from": "p == \"\" || p == \"prelude\"", "to": "p == \"regex\" || p == \"\" || p == \"prelude\"", "rule": "A package the VM does not serve compiles with its bodies.", "killers": ["internal/selfhostcheck:TestDeriveExpandAgreesWithGo"], "anchor": {"tests": ["internal/selfhostcheck:TestDeriveExpandAgreesWithGo"]}}
   ]
 }
