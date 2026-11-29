@@ -107,8 +107,15 @@ func Chain(cell Cell, e int) State fails objstore.Unavailable needs Ownership {
 	State{Ids: []string{}, Pages: NoPages()}
 }
 
+// KeptIds is the most write ids a base keeps, the newest: the bound of a
+// cell's applied-ids set (package route deduplicates by it).
+let KeptIds = 4096
+
+func newest(ids []string) []string { if ids.Len() <= KeptIds { ids } else { ids[ids.Len()-KeptIds:] } }
+
 // Restore restores cell for its new owner h: the chain of the epoch
-// before h's, written as h's base, then every older prefix deleted. Only
+// before h's, its ids the newest KeptIds, written as h's base, then
+// every older prefix deleted. Only
 // then does h accept a write. The holder keeps the base, which the node
 // installs as its database before it serves.
 func Restore(h Holder, cell Cell) Holder fails objstore.Unavailable needs Ownership {
@@ -119,7 +126,8 @@ func Restore(h Holder, cell Cell) Holder fails objstore.Unavailable needs Owners
 		if held.Restored {
 			return h
 		}
-		let state = try Chain(cell, held.Epoch-1)
+		let chained = try Chain(cell, held.Epoch-1)
+		let state = State{..chained, Ids: newest(chained.Ids)}
 		try Ownership.PutBase(cell, held.Epoch, state)
 		try Ownership.Supersede(cell, held.Epoch)
 		Holder{..h, Cells: h.Cells.Put(cell, Held{..held, Restored: true, Base: state})}

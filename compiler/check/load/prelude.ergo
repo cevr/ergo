@@ -1,0 +1,90 @@
+import compiler/check/expr
+import compiler/check/types
+import compiler/syntax
+import strings
+
+// Prelude is the tables a package's types read the prelude's names from,
+// as the Go checker writes them for a checked package (EXT and FOREIGN):
+// the scope above the universe, read from p's loaded bootstrap packages.
+// It holds option's exported types and collections' Seq, which the
+// prelude re-exports, and the prelude's own exported types and type sets
+// (a lowercase set, as ordered, is named as comparable is), each "-"
+// with its arity and package; the prelude's hashTable, in no scope, which
+// a Map with a provider instantiates ("@prelude"); a union's variants;
+// the kinds of the generic ones; and the go qualifier's types, which
+// are all a program without the bootstrap packages has.
+func Prelude(p Program) ([]types.Ext, []types.Foreign) {
+	let mut ext = []types.Ext{}
+	let mut foreign = []types.Foreign{}
+	for path in []string{"option", "collections", "prelude"} {
+		for d in p.Loaded {
+			if d.Path != path {
+				continue
+			}
+			let ifc = types.Interface(d.S, d.K.Parsed, d.K.Kinds, d.K.Ext, d.K.Foreign, []types.Iface{})
+			let mut at = []int{}
+			for dc in ifc.Decls {
+				let keep = dc.Type && if path == "collections" { dc.Name == "Seq" } else { exported(dc.Name) || path == "prelude" && typeSet(d, dc.Name) }
+				let hidden = path == "prelude" && dc.Type && dc.Name == "hashTable"
+				if !keep && !hidden {
+					at = at.Append(-1)
+					continue
+				}
+				at = at.Append(foreign.Len())
+				let print = if dc.Alias { dc.Print } else { dc.Name }
+				let key = if dc.Alias { dc.Key } else { path + "." + dc.Name }
+				foreign = foreign.Append(types.Foreign{Qual: if hidden { "@prelude" } else { "-" }, Name: dc.Name, Arity: dc.Kinds.Len(), Path: path, Print: print, Key: key, Variants: []int{}})
+				if dc.Kinds.Len() > 0 {
+					ext = ext.Append(types.Ext{Head: if hidden { "@prelude." + dc.Name } else { dc.Name }, Kinds: dc.Kinds})
+				}
+			}
+			for i, dc in ifc.Decls {
+				if at[i] < 0 || dc.Variants.Len() == 0 {
+					continue
+				}
+				let mut vs = []int{}
+				for v in dc.Variants {
+					if v >= 0 && v < at.Len() && at[v] >= 0 {
+						vs = vs.Append(at[v])
+					}
+				}
+				foreign[at[i]] = types.Foreign{..foreign[at[i]], Variants: vs}
+			}
+			break
+		}
+	}
+	// The universe's go qualifier (go.Foreign, go.Error, go.Any,
+	// go.Ref[T]): no import declares it.
+	for name in []string{"Any", "Error", "Foreign", "Ref"} {
+		let arity = if name == "Ref" { 1 } else { 0 }
+		foreign = foreign.Append(types.Foreign{Qual: "go", Name: name, Arity: arity, Path: "go", Print: "go." + name, Key: "go." + name, Variants: []int{}})
+	}
+	ext = ext.Append(types.Ext{Head: "go.Ref", Kinds: []int{bit("type")}})
+	(ext, foreign)
+}
+
+func exported(name string) bool { name.Len() > 0 && name[0] >= 65 && name[0] <= 90 }
+
+// typeSet is whether the type name of d is a type set: a declaration
+// whose body lists a ~ term (prelude.ergo's ordered and number).
+func typeSet(d expr.Dep, name string) bool {
+	for p in d.K.Parsed {
+		if p.Failed {
+			continue
+		}
+		let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
+		for i in 0..syntax.Len(decls) {
+			let x = syntax.Item(p.Tree, decls, i)
+			if syntax.KindOf(p.Tree, x) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, x)
+			if types.NameText(p, td.Name) != name {
+				continue
+			}
+			let src = syntax.SourceOf(p)
+			return strings.Contains(src[syntax.NodePos(p, x):syntax.NodeEnd(p, x)], "~")
+		}
+	}
+	false
+}

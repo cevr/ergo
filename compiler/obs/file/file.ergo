@@ -1,0 +1,157 @@
+// Package file is the obs Store on a disk and the Machine of this host.
+// The store is the folder obs under Ergo's store root: an object is the
+// folder obs/ID, owner-only, holding its header, written once, and its
+// segments file, which a writer appends to and never rewrites; a reader
+// maps the segments file read-only. Internal/store lists the folder as
+// the kind "obs object", under the store's cap.
+
+import compiler/obs
+import fs
+import os
+import strings
+
+// Store is the obs store under a store root.
+type Store { dir string, files fs.Host } implements obs.Store
+
+// New is the obs store under root, read and written through files.
+func New(root string, files fs.Host) Store { Store{dir: root + "/obs", files: files} }
+
+func Create(s Store, k obs.Kind, header string) obs.Id fails obs.StoreFailed {
+	let id = obs.IdOf(k, header)
+	let at = s.dir + "/" + string(id)
+	let exists = fs.Stat(s.files, at+"/header") catch {
+	case fs.NotFound:
+		try create(s, at, header)
+		return id
+	case fs.Denied as d:
+		return obs.StoreFailed{Path: d.Path, Reason: "denied"}
+	case fs.Failed as f:
+		return obs.StoreFailed{Path: f.Path, Reason: f.Reason}
+	}
+	let _ = exists
+	id
+}
+
+func create(s Store, at string, header string) fails obs.StoreFailed {
+	fs.MkdirAllMode(s.files, at, fs.PrivateDir()) catch {
+	case fs.Denied as d:
+		return obs.StoreFailed{Path: d.Path, Reason: "denied"}
+	case fs.Failed as f:
+		return obs.StoreFailed{Path: f.Path, Reason: f.Reason}
+	}
+	try write(s, at+"/segments", "")
+	try write(s, at+"/header", header)
+}
+
+func write(s Store, path string, text string) fails obs.StoreFailed {
+	fs.WriteFileMode(s.files, path, text, fs.Private()) catch {
+	case fs.NotFound as n:
+		return obs.StoreFailed{Path: n.Path, Reason: "not found"}
+	case fs.Denied as d:
+		return obs.StoreFailed{Path: d.Path, Reason: "denied"}
+	case fs.Failed as f:
+		return obs.StoreFailed{Path: f.Path, Reason: f.Reason}
+	}
+}
+
+func Append(s Store, id obs.Id, seg obs.Segment) fails obs.NoObject | obs.StoreFailed {
+	let _ = try Header(s, id)
+	fs.AppendFile(s.files, s.dir+"/"+string(id)+"/segments", obs.Encode(seg)) catch {
+	case fs.NotFound:
+		return missing(id)
+	case fs.Denied as d:
+		return obs.StoreFailed{Path: d.Path, Reason: "denied"}
+	case fs.Failed as f:
+		return obs.StoreFailed{Path: f.Path, Reason: f.Reason}
+	}
+}
+
+func Header(s Store, id obs.Id) string fails obs.NoObject | obs.StoreFailed {
+	fs.ReadFile(s.files, s.dir+"/"+string(id)+"/header") catch {
+	case fs.NotFound:
+		return missing(id)
+	case fs.Denied as d:
+		return obs.StoreFailed{Path: d.Path, Reason: "denied"}
+	case fs.Failed as f:
+		return obs.StoreFailed{Path: f.Path, Reason: f.Reason}
+	}
+}
+
+func Segments(s Store, id obs.Id) obs.Read fails obs.NoObject | obs.StoreFailed {
+	let m = fs.MapFile(s.files, s.dir+"/"+string(id)+"/segments") catch {
+	case fs.NotFound:
+		return missing(id)
+	case fs.Denied as d:
+		return obs.StoreFailed{Path: d.Path, Reason: "denied"}
+	case fs.Failed as f:
+		return obs.StoreFailed{Path: f.Path, Reason: f.Reason}
+	}
+	let r = obs.Decode(m.Text(), m.Size())
+	m.Close()
+	r
+}
+
+func Ids(s Store) []obs.Id fails obs.StoreFailed {
+	let names = fs.ReadDir(s.files, s.dir) catch {
+	case fs.NotFound:
+		return []obs.Id{}
+	case fs.Denied as d:
+		return obs.StoreFailed{Path: d.Path, Reason: "denied"}
+	case fs.Failed as f:
+		return obs.StoreFailed{Path: f.Path, Reason: f.Reason}
+	}
+	let mut out = []obs.Id{}
+	for n in names {
+		if obs.KindOf(n) != None {
+			out = out.Append(obs.Id(n))
+		}
+	}
+	out
+}
+
+func Usage(s Store) []obs.StoreRow fails obs.StoreFailed {
+	let ids = try Ids(s)
+	let mut rows = []obs.StoreRow{}
+	for k in []obs.Kind{obs.Recording, obs.Experiment, obs.Stops} {
+		let mut n = 0
+		let mut bytes = uint64(0)
+		for id in ids {
+			if strings.HasPrefix(string(id), obs.Prefix(k)+"_") {
+				n = n + 1
+				for part in []string{"header", "segments"} {
+					let info = fs.Stat(s.files, s.dir+"/"+string(id)+"/"+part) catch {
+					case fs.NotFound, fs.Denied, fs.Failed:
+						continue
+					}
+					bytes = bytes + uint64(info.Size)
+				}
+			}
+		}
+		rows = rows.Append(obs.StoreRow{Class: obs.Prefix(k), Objects: n, Bytes: bytes, Cap: uint64(0)})
+	}
+	rows
+}
+
+func missing(id obs.Id) obs.NoObject {
+	obs.NoObject{Id: string(id), Reason: "the store has no object " + string(id), Fix: "ergo query host lists the store's objects by kind"}
+}
+
+// Machine is this host: its files under /proc and /sys and its
+// environment.
+type Machine { files fs.Host, process os.Host } implements obs.Machine
+
+// NewMachine is the machine whose files are read through files and whose
+// environment is process's.
+func NewMachine(files fs.Host, process os.Host) Machine { Machine{files: files, process: process} }
+
+func Os(m Machine) string { os.Current().OS }
+
+func Setting(m Machine, path string) Option[string] {
+	let text = fs.ReadFile(m.files, path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return None
+	}
+	Some[string]{Value: strings.TrimSpace(text)}
+}
+
+func Env(m Machine, key string) Option[string] { os.Getenv(m.process, key) }

@@ -6,6 +6,7 @@ An Ergo module of this repository (`modules/`): actor ownership on a fleet of no
 | --- | --- |
 | `fleet/owner` | The protocol. `Ownership` is the bucket as the protocol uses it: records, leases, epoch prefixes, with the conditional writes `Claim` and `PutLease`. On top of it: `Start`, `Renew`, `Read`, `Claim`, `Restore` (with `Serve`, all three), `Accept`, `Put`, `Reread` and `Ack` (with `Commit`, all four, in that order), `Chain` and `Fence`. A write's bytes are the pages its commit wrote (`Pages`); a base is the chain folded (`Fold`), so a restore reads one base and one epoch's segments. `Durable` is the acknowledgement gate as a type rule. Time comes through `time.Clock`. The package doc settles the model's open points: many cells per lease, clock skew and fencing margins, and segment order. |
 | `fleet/bucket` | `Ownership` on any `objstore.Store`. Its laws run over the memory store. |
+| `fleet/route` | The ingress (wf10 FLEET-ROUTE; models/fleet `RouteDesign`): any node serves any cell. `Route` sends a request Local, Claimed, Via the owner (a route cached until the owner's lease deadline) or NoOwner. `Forward` sends a `Request` to its owner over `Peers` and waits until that deadline, where it rechecks the lease (`Lapsed`). `Admit` and `Settle` are the owner's steps: dedupe by id, then the four steps of a write. The client gets an `Outcome`: `Applied{By, Epoch, Deduped}`, `Refused{Forwards}` (at most `MaxForwards`, a bound in events), `UnknownCell{Cell}` or `Unknown{Owner}`. |
 | `fleet/wal` | `Tail`: the pages the commits past a cursor wrote, read from the write-ahead log's frames up to the last frame its index (`-shm`) names, each frame once. `Shipped`: the cursor a node keeps after a put, and when it checkpoints. Its laws read a reference log in SQLite's format, across many restarts. |
 
 ## What is shipped: pages, read from the log
@@ -30,6 +31,14 @@ models/fleet states the rule (`Node.Tail`, the fault machine `CheckpointBeforePu
 
 `owner.Durable` is an operation type with an unexported operation, so no other package implements it. The only place that binds it is `owner.Ack`, and only for a write that `Reread` confirmed after `Put`. A reply that can reveal a committed write reads it through `Durable.Covered()`, so the reply needs `Durable` in its row. A handler that answers before the proof does not check: S102, "this call requires owner.Durable, which is not in the capability row of function handle and no with provides it". The row is `testdata/answerearly`, run by `sh modules/fleet/testdata/gate.sh ERGO` from the repository's root. It adds no built-in. It is an ordinary capability row plus construction authority.
 
+## A request is never sent twice, a type rule
+
+`route.Request` is a resource (`implements Closer`, unexported fields), and only `route.Receive` makes one. `route.Forward(r own Request, …)` consumes it. An ingress that sends it again, say after a forward that ended without the owner's answer, does not check: S108, "r was handed off … (Forward takes r) and cannot be used after that". The row is `testdata/replay`, run by the same `gate.sh`. `Peers` has an unexported operation, so no other package posts a message: a request reaches the wire only through `Forward`. A forward gives its request back (`Back`) only when the owner proved it did not apply it: it answered Declined (it does not hold the cell, so it put nothing), or nothing accepted the connection (NotSent; the ingress then waits for the owner's lease deadline, so the route is rechecked). An owner whose write was fenced after its put answers Unsure, and a forward unanswered at a lapsed deadline ends the same way: `Unknown`, and the client decides.
+
+## The applied-ids set
+
+An idempotent request is deduplicated by its id at the cell's owner (`route.Admit`). The set is the ids of the writes in the cell's chain. Each segment carries its write's id in the same object as its pages, so an id is in the set exactly when its write is durable, and it moves with the cell, in the base the next owner restores. The `Router` mirrors it per cell it serves: `Restored` seeds it from the base's ids, and `Settle` adds each id it acknowledges. It is bounded: `owner.Restore` keeps the newest `owner.KeptIds` (4096) ids in a base, and an epoch adds one id per segment. A client retries an idempotent request within KeptIds writes of its cell.
+
 ## Laws
 
 These are on `Ownership` and named as models/fleet's. Each runs a schedule drawn from its seed over two nodes, one cell and a `time.Manual`. A schedule's signals are the nodes' steps, crashes, renewals, restarts, the clock, and a node's pause past its lease.
@@ -41,4 +50,6 @@ These are on `Ownership` and named as models/fleet's. Each runs a schedule drawn
 
 There are two more laws. On `Durable`, `AckRepliesOnceUnderItsProof` checks that the reply sees the confirmed write at its epoch and that a second Ack replies nothing. In `pages.ergo`, `FoldKeepsTheLastWrite` checks the fold.
 
-The trace conformance to models/fleet's `Design` is `examples/fleet/testdata/conform.sh` (examples/fleet README, Conformance). The mutant ledger is `testdata/mutants.json`.
+In `route`, `AppliedAtMostOnce` and `AnsweredOrRefused` run a schedule drawn from the seed over three nodes, one cell, one request id and a `time.Manual`: sends and idempotent retries, routing, the wire's deliver, reply and answer, the rechecks, crashes, pauses and the clock. The first is checked after every step: the cell's chain holds the request's write at most once. The second is checked after the fair steps drain: the client has an outcome. The walk takes `OnAnswer` and `OnDeadline`, the steps `Forward` takes.
+
+The trace conformance to models/fleet's `Design` and `RouteDesign` is `examples/fleet/testdata/conform.sh` (examples/fleet README, Conformance). The mutant ledger is `testdata/mutants.json`.

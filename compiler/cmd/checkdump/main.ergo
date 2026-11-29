@@ -3,6 +3,7 @@
 // TestCompilerCheckAgrees, S3-AGREE):
 //
 //	checkdump [-std DIR] [-threads N] -corpus MANIFEST
+//	checkdump [-std DIR] [-threads N] -program ROOT TARGET...
 //
 // The manifest is exprdump's: one package per line, "PATH EXT FOREIGN
 // FILE...", its import path (a checked root's is main), the tables the Go
@@ -13,24 +14,22 @@
 //
 // Each package's lines follow its "@pkg I" line: one JSON object per
 // diagnostic, {"file","line","col","code","message"}, in the Go checker's
-// order (diag.Before). The diagnostics are the passes compiler/check/diag
-// has (the unused locals and imports, S110; the ownership flow; the own
-// marks), the row pass, compiler/check/rows (S101, S102), and the
-// providing check, compiler/check/providing (S106; the S108 of a
-// constraint-only operation type named as a value's type). A code the
-// Ergo checker does not report yet is the agreement's ratchet.
+// order (diag.Before): every pass of modcheck.Diags. A code the Ergo
+// checker does not report yet is the agreement's ratchet.
+//
+// -program checks each TARGET (a folder, or DIR/... for the packages
+// below it) as `ergo check TARGET` run in ROOT does (modcheck.Check, no
+// tables: the route a user's check takes), after its "@prog TARGET" line,
+// the files relative to ROOT.
 
 import compiler/check/bind
 import compiler/check/diag
-import compiler/check/facts
-import compiler/check/footprint
 import compiler/check/load
-import compiler/check/providing
-import compiler/check/rows
+import compiler/check/modcheck
 import compiler/check/types
 import compiler/contentmap
+import compiler/driver
 import compiler/syntax
-import dense
 import fs
 import io
 import json
@@ -38,91 +37,6 @@ import option
 import os
 import slices
 import strings
-
-func parseNameOf(name string) string {
-	if name.Len() > 0 && name[0] >= 65 && name[0] <= 90 {
-		return "Parse" + name
-	}
-	if name.Len() == 0 {
-		return "parse"
-	}
-	"parse" + strings.ToUpper(name[0:1]) + name[1:name.Len()]
-}
-
-func numTupleOf(n facts.Num) (int, bool, uint64) {
-	match n {
-	case facts.Below:
-		(-1, false, uint64(0))
-	case facts.Above:
-		(1, false, uint64(0))
-	case facts.At as a:
-		(0, a.Neg, a.Mag)
-	}
-}
-
-func spansContainZero(spans []facts.Span) bool {
-	let z = facts.NumOf(0)
-	for sp in spans {
-		if facts.Compare(sp.Lo, z) <= 0 && facts.Compare(sp.Hi, z) >= 0 {
-			return true
-		}
-	}
-	false
-}
-
-func refinedTypesOf(refs []facts.Refined, parsed []syntax.Parsed) []diag.RefinedType {
-	let mut out = []diag.RefinedType{}
-	for r in refs {
-		let ref = match r.R {
-		case option.Some{Value: v}:
-			v
-		case option.None:
-			continue
-		}
-		let p = parsed[r.File]
-		let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
-		let name = types.NameText(p, r.Name)
-		let mut baseText = ""
-		let mut whereText = ""
-		for i in 0..syntax.Len(decls) {
-			let d = syntax.Item(p.Tree, decls, i)
-			if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
-				continue
-			}
-			let td = syntax.TypeDeclOf(p.Tree, d)
-			if td.Name == r.Name {
-				let src = syntax.SourceOf(p)
-				match dense.Unpack(td.Spec) {
-				case option.Some{Value: sp}:
-					baseText = src[syntax.NodePos(p, sp):syntax.NodeEnd(p, sp)]
-				case option.None:
-				}
-				match dense.Unpack(td.Where) {
-				case option.Some{Value: wh}:
-					whereText = src[syntax.NodePos(p, wh):syntax.NodeEnd(p, wh)]
-				case option.None:
-				}
-				break
-			}
-		}
-		let mut spans = []diag.RefinedSpan{}
-		for sp in ref.Spans {
-			let (lk, ln, lm) = numTupleOf(sp.Lo)
-			let (hk, hn, hm) = numTupleOf(sp.Hi)
-			spans = spans.Append(diag.RefinedSpan{LoKind: lk, LoNeg: ln, LoMag: lm, HiKind: hk, HiNeg: hn, HiMag: hm})
-		}
-		out = out.Append(diag.RefinedType{
-			Name:      name,
-			ParseName: parseNameOf(name),
-			BaseText:  baseText,
-			WhereText: whereText,
-			IsLen:     ref.Len,
-			ZeroOk:    spansContainZero(ref.Spans),
-			Spans:     spans,
-		})
-	}
-	out
-}
 
 func base(path string) string {
 	let i = strings.LastIndex(path, "/")
@@ -185,148 +99,60 @@ func missingOf(ims []string, known Map[string, bool]) []string {
 	out
 }
 
+// dumpOne is package i's "@pkg I" line, then its diagnostics (modcheck.Diags)
+// as JSON lines.
 func dumpOne(i int, x contentmap.Expanded, miss []string, d load.Typed, deps Map[string, Map[string, bool]]) string {
-	let srcs = x.Srcs
-	let held = diag.Held(d.S, d.K, d.T, deps)
-	let mut ds = diag.UnknownImports(d.K.Files, miss)
-	for g in diag.OwnMarks(d.S, d.K, d.T) {
-		ds = ds.Append(g)
-	}
-	for g in diag.Harnesses(d.K) {
-		ds = ds.Append(g)
-	}
-	for g in diag.AsWritten(d.K.Parsed) {
-		ds = ds.Append(g)
-	}
-	for g in diag.Entry(d.K.Parsed) {
-		ds = ds.Append(g)
-	}
-	for g in diag.PackageLets(d.K.Parsed) {
-		ds = ds.Append(g)
-	}
-	for g in diag.StrayAsserts(d.K.Files, d.K.Ps) {
-		ds = ds.Append(g)
-	}
-	for g in diag.TestNames(d.K.Parsed) {
-		ds = ds.Append(g)
-	}
-	for g in diag.Members(d.K.Parsed) {
-		ds = ds.Append(g)
-	}
-	for g in diag.RecursiveRecords(d.K.Parsed) {
-		ds = ds.Append(g)
-	}
-	for g in diag.ErrorMethods(d.K.Parsed) {
-		ds = ds.Append(g)
-	}
-	for g in diag.SameNames(d.K.Parsed) {
-		ds = ds.Append(g)
-	}
-	for g in diag.UnusedValues(d.K.Parsed) {
-		ds = ds.Append(g)
-	}
-	for g in diag.ParamKinds(d.K.Parsed) {
-		ds = ds.Append(g)
-	}
-	for g in diag.Contexts(d.K.Parsed) {
-		ds = ds.Append(g)
-	}
-	for g in diag.EscapingParams(d.K.Files, d.K.U, d.K.Ps) {
-		ds = ds.Append(g)
-	}
-	for g in diag.Overlaps(d.K.Files, d.K.U, d.K.Ps) {
-		ds = ds.Append(g)
-	}
-	for g in diag.Captures(d.K.Files, d.K.U, d.K.Ps) {
-		ds = ds.Append(g)
-	}
-	for g in diag.Lends(d.S, d.K) {
-		ds = ds.Append(g)
-	}
-	for g in diag.ExternValues(d.K) {
-		ds = ds.Append(g)
-	}
-	for g in diag.NeverReassigned(d.K.Files, d.K.U, d.K.Ps) {
-		ds = ds.Append(g)
-	}
-	for g in diag.Overloaded(d.K.Files, d.K.U, d.K.Ps) {
-		ds = ds.Append(g)
-	}
-	for g in diag.ContextUses(d.K.Files, d.K.U, d.K.Ps) {
-		ds = ds.Append(g)
-	}
-	for g in diag.ContextCycles(d.K.Files, d.K.U, d.K.Ps) {
-		ds = ds.Append(g)
-	}
-	for g in diag.UnionVariants(d.K.Parsed) {
-		ds = ds.Append(g)
-	}
-	for g in diag.Shadowed(d.K.Files, d.K.U, d.K.Ps) {
-		ds = ds.Append(g)
-	}
-	for g in diag.MachineTuples(d.K.Parsed) {
-		ds = ds.Append(g)
-	}
-	for g in rows.Rows(d.S, d.K, d.T) {
-		ds = ds.Append(g)
-	}
-	for g in providing.Check(d.S, d.K) {
-		ds = ds.Append(g)
-	}
-	for g in d.T.SelfInference {
-		let parsed = d.K.Parsed[g.File]
-		let offset = syntax.NodePos(parsed, g.At)
-		ds = ds.Append(diag.Diag{File: g.File, Offset: offset, Length: syntax.NodeEnd(parsed, g.At) - offset, Code: "S108", Message: "cannot infer \(g.Param); write the type arguments, e.g. \(g.Example) (D6)"})
-	}
-	for g in d.T.BareSelfCalls {
-		let parsed = d.K.Parsed[g.File]
-		let offset = syntax.NodePos(parsed, g.At)
-		ds = ds.Append(diag.Diag{File: g.File, Offset: offset, Length: syntax.NodeEnd(parsed, g.At) - offset, Code: "S108", Message: "\(g.Name) needs a value: write x.\(g.Name)(…)"})
-	}
-	for g in d.T.LookupDiags {
-		let parsed = d.K.Parsed[g.File]
-		let offset = syntax.NodePos(parsed, g.At)
-		ds = ds.Append(diag.Diag{File: g.File, Offset: offset, Length: syntax.NodeEnd(parsed, g.At) - offset, Code: g.Code, Message: g.Message})
-	}
-	for g in d.T.ExactDiags {
-		ds = ds.Append(diag.Diag{File: g.File, Offset: g.Offset, Length: g.Length, Code: g.Code, Message: g.Message})
-	}
-	let mut s = d.S
-	for g in facts.Diags(&s, d.K) {
-		ds = ds.Append(g)
-	}
-	let refs = refinedTypesOf(facts.Refinements(&s, d.K), d.K.Parsed)
-	for g in diag.RefinementUses(d.S, d.K, d.T, refs) {
-		ds = ds.Append(g)
-	}
-	for g in diag.UnusedWithDiags(d.K.Files, d.S, d.K.U, d.K.Ps, miss, providing.Quiet(d.S, d.K, held), d.T.UsedImports, ds) {
-		ds = ds.Append(g)
-	}
-	for g in diag.Flow(d.S, d.K, d.T, srcs) {
-		ds = ds.Append(g)
-	}
-	for g in diag.Dropped(d.S, d.K, d.T, footprint.Of(d.S, d.K, d.T), deps) {
-		ds = ds.Append(g)
-	}
-	// A diagnostic in a generated file stands at its derive.
-	let mut at = []diag.Diag{}
-	for g in ds {
-		let (f, off, n, msg) = contentmap.RemapOf(x, g.File, g.Offset, g.Length, g.Code, g.Message)
-		at = at.Append(diag.Diag{File: f, Offset: off, Length: n, Code: g.Code, Message: msg})
-	}
-	for g in x.Diags {
-		at = at.Append(diag.Diag{File: int(g.FileIndex), Offset: int(g.Offset), Length: int(g.Length), Code: g.Code, Message: g.Message})
-	}
 	let mut lines = []syntax.Lines{}
-	for src in srcs {
+	for src in x.Srcs {
 		lines = lines.Append(syntax.LinesOf(src))
 	}
 	let mut b = strings.NewBuilder()
 	b.WriteString("@pkg \(i)\n")
-	for g in diag.Sorted(at) {
+	for g in modcheck.Diags(d, x, miss, deps) {
 		b.WriteString(line(d.K.Files[g.File].Name, syntax.PositionOf(lines[g.File], g.Offset), g) + "\n")
 	}
 	b.String()
+}
+
+// programs is the -program output: for each target of dirs, a folder
+// (its package) or a tree (DIR/..., the packages below it), its "@prog
+// TARGET" line, then each finding of `ergo check TARGET` run in the
+// folder root (modcheck.Check), its file relative to root, as a JSON line, or one "@error"
+// line when the check cannot run.
+func programs(root string, dirs []string, std string, threads int) string needs fs.Files {
+	let mut b = strings.NewBuilder()
+	for dir in dirs {
+		b.WriteString("@prog \(dir)\n")
+		let r = programOf(root, dir, std, threads) catch {
+		case driver.DiscoverError as e:
+			b.WriteString("@error discover \(e.Path): \(e.Reason)\n")
+			continue
+		case driver.ParseError as e:
+			b.WriteString("@error manifest \(e.File)\n")
+			continue
+		case driver.CycleError:
+			b.WriteString("@error cycle\n")
+			continue
+		case fs.NotFound as e:
+			b.WriteString("@error not found \(e.Path)\n")
+			continue
+		case fs.Denied as e:
+			b.WriteString("@error denied \(e.Path)\n")
+			continue
+		case fs.Failed as e:
+			b.WriteString("@error failed \(e.Path): \(e.Reason)\n")
+			continue
+		}
+		for f in r.Diagnostics {
+			b.WriteString(line(f.File, syntax.Position{Line: f.Line, Column: f.Column}, diag.Diag{File: 0, Offset: 0, Length: 0, Code: f.Code, Message: f.Message}) + "\n")
+		}
+	}
+	b.String()
+}
+
+func programOf(root string, target string, std string, threads int) modcheck.Report fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	let store = try driver.Discover(root, []string{target})
+	try modcheck.Check(store, root, std, false, []string{}, threads)
 }
 
 // derivedOf is package i's expansion under -derived: its "@pkg I" line,
@@ -389,7 +215,7 @@ func threadsOf(s string) int {
 }
 
 func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
-	let usage = os.Exit{Code: 2, Message: "usage: checkdump [-std DIR] [-threads N] [-derived] -corpus MANIFEST"}
+	let usage = os.Exit{Code: 2, Message: "usage: checkdump [-std DIR] [-threads N] [-derived] -corpus MANIFEST | checkdump [-std DIR] [-threads N] -program ROOT TARGET..."}
 	let mut std = ""
 	let mut threads = 1
 	let mut argv = argv0
@@ -409,6 +235,10 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 			}
 		}
 		argv = argv[2:argv.Len()]
+	}
+	if argv.Len() > 2 && argv[0] == "-program" {
+		io.Stdout.Print(programs(argv[1], argv[2:argv.Len()], std, threads))
+		return
 	}
 	if argv.Len() != 2 || argv[0] != "-corpus" {
 		return usage
@@ -477,7 +307,11 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 			units = units.Append(x.Unit)
 			xs = xs.Append(x)
 		}
-		let p = load.LoadAll(units, outside, threads)
+		let n = units.Len()
+		for u in load.OutsideUnits(units, std) {
+			units = units.Append(u)
+		}
+		let p = load.LoadAll(units, []types.Iface{}, threads)
 		let mut deps = Map[string, Map[string, bool]]{}
 		let mut sizes = slices.Repeat([]int{0}, p.Loaded.Len())
 		let mut grew = true
@@ -495,6 +329,9 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 		let mut b = strings.NewBuilder()
 		for i in 0..p.Loaded.Len() {
 			let at = p.Units[i]
+			if at >= n {
+				continue
+			}
 			let d = load.TypeAt(p, i)
 			b.WriteString(dumpOne(i, xs[at], missingOf(imports[at], known), d, deps))
 		}

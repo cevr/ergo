@@ -1,0 +1,585 @@
+import json
+import rpc
+import scope
+import sync
+import compiler/obs
+
+// Request is one call of obs.Observe: a variant per operation, whose fields
+// are the operation's parameters. It is the request every transport carries.
+type Request = RecordRequest{Words []string} | QueryRequest{Words []string} | ReplayRequest{Words []string} | BenchRequest{Words []string} | PsRequest{Words []string}
+
+// Op is an operation of obs.Observe: what a policy matches on.
+type Op = RecordOp{} | QueryOp{} | ReplayOp{} | BenchOp{} | PsOp{}
+
+// Reply is the value of an operation: a variant per operation.
+type Reply = RecordReply{Value obs.Answer} | QueryReply{Value obs.Answer} | ReplayReply{Value obs.Answer} | BenchReply{Value obs.Answer} | PsReply{Value obs.Answer}
+
+// Failure is a failure of an operation: a variant per failure type of
+// any row, named like the type (its JSON tag).
+type Failure = Usage{E obs.Usage} | Refused{E obs.Refused} | ProgramFailed{E obs.ProgramFailed} | Hung{E obs.Hung} | Stopped{E obs.Stopped}
+
+// Outcome is what one call ends in: its operation's value or one of
+// its failures.
+type Outcome = Done{Reply Reply} | Rejected{Failure Failure}
+
+// OpOf is the operation r calls.
+func OpOf(r Request) Op {
+	match r {
+	case RecordRequest:
+		RecordOp
+	case QueryRequest:
+		QueryOp
+	case ReplayRequest:
+		ReplayOp
+	case BenchRequest:
+		BenchOp
+	case PsRequest:
+		PsOp
+	}
+}
+
+// Name is op's name on every transport: the operation's, in kebab case.
+func Name(op Op) string {
+	match op {
+	case RecordOp:
+		"record"
+	case QueryOp:
+		"query"
+	case ReplayOp:
+		"replay"
+	case BenchOp:
+		"bench"
+	case PsOp:
+		"ps"
+	}
+}
+
+// Doc is what op does: its doc comment, or its signature.
+func Doc(op Op) string {
+	match op {
+	case RecordOp:
+		"Record runs the program at PATH (its main) under the recorder, with the words after \"--\" as its arguments: [PATH] [-- ARGS...]. It answers the recording's rec_ id, how the run ended and its summary."
+	case QueryOp:
+		"Query answers a view as data: ID [VIEW] [WORDS...], where ID is a store id or a unique prefix of one, ID..ID (a diff), or an address (a handle, file:line:column or a short name) for the static views; VIEW is summary by default. The view host needs no ID."
+	case ReplayOp:
+		"Replay replays a recording to a stop: ID AT [CONDITION], where AT is a position, a definition id, an occurrence (#412) or end. It answers the pt_ id of the stops it reached."
+	case BenchOp:
+		"Bench compares the work tree (or PATH) with BASE, the merge base with main by default: [PATH] [BASE]. It answers an exp_ id and a verdict per series."
+	case PsOp:
+		"Ps reads the running Ergo program PID, or with no PID lists this user's: [PID]."
+	}
+}
+
+// Schema is the JSON schema of op's arguments: an object whose keys are
+// its parameters' JSON keys, or the fields of its one record parameter.
+func Schema(op Op) json.Value {
+	match op {
+	case RecordOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"words\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"words\"]}")
+	case QueryOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"words\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"words\"]}")
+	case ReplayOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"words\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"words\"]}")
+	case BenchOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"words\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"words\"]}")
+	case PsOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"words\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"words\"]}")
+	}
+}
+
+// Call answers r on the bound obs.Observe: the operation's value as its
+// Reply, or its typed failure as its Failure. It fails nothing.
+func Call(r Request) Outcome needs obs.Observe {
+	match r {
+	case RecordRequest as x:
+		let v = obs.Observe.Record(x.Words) catch {
+		case obs.Usage as e:
+			return Rejected{Failure: Usage{E: e}}
+		case obs.Refused as e:
+			return Rejected{Failure: Refused{E: e}}
+		case obs.ProgramFailed as e:
+			return Rejected{Failure: ProgramFailed{E: e}}
+		case obs.Hung as e:
+			return Rejected{Failure: Hung{E: e}}
+		case obs.Stopped as e:
+			return Rejected{Failure: Stopped{E: e}}
+		}
+		Done{Reply: RecordReply{Value: v}}
+	case QueryRequest as x:
+		let v = obs.Observe.Query(x.Words) catch {
+		case obs.Usage as e:
+			return Rejected{Failure: Usage{E: e}}
+		case obs.Refused as e:
+			return Rejected{Failure: Refused{E: e}}
+		}
+		Done{Reply: QueryReply{Value: v}}
+	case ReplayRequest as x:
+		let v = obs.Observe.Replay(x.Words) catch {
+		case obs.Usage as e:
+			return Rejected{Failure: Usage{E: e}}
+		case obs.Refused as e:
+			return Rejected{Failure: Refused{E: e}}
+		case obs.ProgramFailed as e:
+			return Rejected{Failure: ProgramFailed{E: e}}
+		case obs.Hung as e:
+			return Rejected{Failure: Hung{E: e}}
+		case obs.Stopped as e:
+			return Rejected{Failure: Stopped{E: e}}
+		}
+		Done{Reply: ReplayReply{Value: v}}
+	case BenchRequest as x:
+		let v = obs.Observe.Bench(x.Words) catch {
+		case obs.Usage as e:
+			return Rejected{Failure: Usage{E: e}}
+		case obs.Refused as e:
+			return Rejected{Failure: Refused{E: e}}
+		case obs.ProgramFailed as e:
+			return Rejected{Failure: ProgramFailed{E: e}}
+		case obs.Hung as e:
+			return Rejected{Failure: Hung{E: e}}
+		case obs.Stopped as e:
+			return Rejected{Failure: Stopped{E: e}}
+		}
+		Done{Reply: BenchReply{Value: v}}
+	case PsRequest as x:
+		let v = obs.Observe.Ps(x.Words) catch {
+		case obs.Usage as e:
+			return Rejected{Failure: Usage{E: e}}
+		case obs.Refused as e:
+			return Rejected{Failure: Refused{E: e}}
+		}
+		Done{Reply: PsReply{Value: v}}
+	}
+}
+
+// Client provides obs.Observe by invoking typed per-operation handlers directly:
+// a direct call returns its exact value or declared failure row with no Outcome boxing.
+type Client { opRecord func([]string) obs.Answer fails obs.Usage | obs.Refused | obs.ProgramFailed | obs.Hung | obs.Stopped, opQuery func([]string) obs.Answer fails obs.Usage | obs.Refused, opReplay func([]string) obs.Answer fails obs.Usage | obs.Refused | obs.ProgramFailed | obs.Hung | obs.Stopped, opBench func([]string) obs.Answer fails obs.Usage | obs.Refused | obs.ProgramFailed | obs.Hung | obs.Stopped, opPs func([]string) obs.Answer fails obs.Usage | obs.Refused } implements obs.Observe
+
+// NewClient is the obs.Observe that invokes inner directly per operation.
+func NewClient(inner obs.Observe) Client {
+	Client{
+		opRecord: func(words []string) obs.Answer fails obs.Usage | obs.Refused | obs.ProgramFailed | obs.Hung | obs.Stopped { try inner.Record(words) },
+		opQuery:  func(words []string) obs.Answer fails obs.Usage | obs.Refused { try inner.Query(words) },
+		opReplay: func(words []string) obs.Answer fails obs.Usage | obs.Refused | obs.ProgramFailed | obs.Hung | obs.Stopped { try inner.Replay(words) },
+		opBench:  func(words []string) obs.Answer fails obs.Usage | obs.Refused | obs.ProgramFailed | obs.Hung | obs.Stopped { try inner.Bench(words) },
+		opPs:     func(words []string) obs.Answer fails obs.Usage | obs.Refused { try inner.Ps(words) },
+	}
+}
+
+// ClientInForce is the obs.Observe that invokes the provider currently in force.
+func ClientInForce() Client needs obs.Observe {
+	let held = scope.InForce[obs.Observe]()
+	Client{
+		opRecord: func(words []string) obs.Answer fails obs.Usage | obs.Refused | obs.ProgramFailed | obs.Hung | obs.Stopped { with held { try obs.Observe.Record(words) } },
+		opQuery:  func(words []string) obs.Answer fails obs.Usage | obs.Refused { with held { try obs.Observe.Query(words) } },
+		opReplay: func(words []string) obs.Answer fails obs.Usage | obs.Refused | obs.ProgramFailed | obs.Hung | obs.Stopped { with held { try obs.Observe.Replay(words) } },
+		opBench:  func(words []string) obs.Answer fails obs.Usage | obs.Refused | obs.ProgramFailed | obs.Hung | obs.Stopped { with held { try obs.Observe.Bench(words) } },
+		opPs:     func(words []string) obs.Answer fails obs.Usage | obs.Refused { with held { try obs.Observe.Ps(words) } },
+	}
+}
+
+// Record invokes obs.Observe's Record directly.
+func Record(client Client, words []string) obs.Answer fails obs.Usage | obs.Refused | obs.ProgramFailed | obs.Hung | obs.Stopped {
+	try client.opRecord(words)
+}
+
+// Query invokes obs.Observe's Query directly.
+func Query(client Client, words []string) obs.Answer fails obs.Usage | obs.Refused {
+	try client.opQuery(words)
+}
+
+// Replay invokes obs.Observe's Replay directly.
+func Replay(client Client, words []string) obs.Answer fails obs.Usage | obs.Refused | obs.ProgramFailed | obs.Hung | obs.Stopped {
+	try client.opReplay(words)
+}
+
+// Bench invokes obs.Observe's Bench directly.
+func Bench(client Client, words []string) obs.Answer fails obs.Usage | obs.Refused | obs.ProgramFailed | obs.Hung | obs.Stopped {
+	try client.opBench(words)
+}
+
+// Ps invokes obs.Observe's Ps directly.
+func Ps(client Client, words []string) obs.Answer fails obs.Usage | obs.Refused {
+	try client.opPs(words)
+}
+
+// CheckedClient carries erased obs.Observe requests over send and validates each
+// Outcome against the requested operation, failing rpc.Transport on a
+// sibling reply or a failure outside the operation's row.
+type CheckedClient { send func(r Request) Outcome fails rpc.Transport }
+
+// NewCheckedClient is the CheckedClient that send answers.
+func NewCheckedClient(send own func(r Request) Outcome fails rpc.Transport) CheckedClient { CheckedClient{send: send} }
+
+// RecordChecked sends obs.Observe's Record over send and validates its Outcome.
+func RecordChecked(client CheckedClient, words []string) obs.Answer fails obs.Usage | obs.Refused | obs.ProgramFailed | obs.Hung | obs.Stopped | rpc.Transport {
+	match try client.send(RecordRequest{Words: words}) {
+	case Done as done:
+		match done.Reply {
+		case RecordReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "obsapi: Record was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case Usage as failure:
+			return failure.E
+		case Refused as failure:
+			return failure.E
+		case ProgramFailed as failure:
+			return failure.E
+		case Hung as failure:
+			return failure.E
+		case Stopped as failure:
+			return failure.E
+		}
+	}
+}
+
+// QueryChecked sends obs.Observe's Query over send and validates its Outcome.
+func QueryChecked(client CheckedClient, words []string) obs.Answer fails obs.Usage | obs.Refused | rpc.Transport {
+	match try client.send(QueryRequest{Words: words}) {
+	case Done as done:
+		match done.Reply {
+		case QueryReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "obsapi: Query was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case Usage as failure:
+			return failure.E
+		case Refused as failure:
+			return failure.E
+		case _:
+			return rpc.Transport{Reason: "obsapi: Query was answered with a failure outside its row"}
+		}
+	}
+}
+
+// ReplayChecked sends obs.Observe's Replay over send and validates its Outcome.
+func ReplayChecked(client CheckedClient, words []string) obs.Answer fails obs.Usage | obs.Refused | obs.ProgramFailed | obs.Hung | obs.Stopped | rpc.Transport {
+	match try client.send(ReplayRequest{Words: words}) {
+	case Done as done:
+		match done.Reply {
+		case ReplayReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "obsapi: Replay was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case Usage as failure:
+			return failure.E
+		case Refused as failure:
+			return failure.E
+		case ProgramFailed as failure:
+			return failure.E
+		case Hung as failure:
+			return failure.E
+		case Stopped as failure:
+			return failure.E
+		}
+	}
+}
+
+// BenchChecked sends obs.Observe's Bench over send and validates its Outcome.
+func BenchChecked(client CheckedClient, words []string) obs.Answer fails obs.Usage | obs.Refused | obs.ProgramFailed | obs.Hung | obs.Stopped | rpc.Transport {
+	match try client.send(BenchRequest{Words: words}) {
+	case Done as done:
+		match done.Reply {
+		case BenchReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "obsapi: Bench was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case Usage as failure:
+			return failure.E
+		case Refused as failure:
+			return failure.E
+		case ProgramFailed as failure:
+			return failure.E
+		case Hung as failure:
+			return failure.E
+		case Stopped as failure:
+			return failure.E
+		}
+	}
+}
+
+// PsChecked sends obs.Observe's Ps over send and validates its Outcome.
+func PsChecked(client CheckedClient, words []string) obs.Answer fails obs.Usage | obs.Refused | rpc.Transport {
+	match try client.send(PsRequest{Words: words}) {
+	case Done as done:
+		match done.Reply {
+		case PsReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "obsapi: Ps was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case Usage as failure:
+			return failure.E
+		case Refused as failure:
+			return failure.E
+		case _:
+			return rpc.Transport{Reason: "obsapi: Ps was answered with a failure outside its row"}
+		}
+	}
+}
+
+// Values holds a value of each operation's value type, so a law can
+// answer any operation.
+type Values { Record obs.Answer, Query obs.Answer, Replay obs.Answer, Bench obs.Answer, Ps obs.Answer }
+
+func inRow(op Op, f Failure) bool {
+	match op {
+	case RecordOp:
+		match f {
+		case Usage, Refused, ProgramFailed, Hung, Stopped:
+			true
+		}
+	case QueryOp:
+		match f {
+		case Usage, Refused:
+			true
+		case _:
+			false
+		}
+	case ReplayOp:
+		match f {
+		case Usage, Refused, ProgramFailed, Hung, Stopped:
+			true
+		}
+	case BenchOp:
+		match f {
+		case Usage, Refused, ProgramFailed, Hung, Stopped:
+			true
+		}
+	case PsOp:
+		match f {
+		case Usage, Refused:
+			true
+		case _:
+			false
+		}
+	}
+}
+
+// Given is what a law gives a call: a value of each operation's value
+// type, a failure, and whether the call fails with it.
+type Given { Values Values, Failure Failure, Failing bool }
+
+// OutcomeOf is the Outcome g gives r: its failure when g fails and the
+// failure is in the row of r's operation, else the operation's value
+// from g. It is always an Outcome r's operation can have.
+func OutcomeOf(r Request, g Given) Outcome {
+	if g.Failing && inRow(OpOf(r), g.Failure) {
+		return Rejected{Failure: g.Failure}
+	}
+	match r {
+	case RecordRequest:
+		Done{Reply: RecordReply{Value: g.Values.Record}}
+	case QueryRequest:
+		Done{Reply: QueryReply{Value: g.Values.Query}}
+	case ReplayRequest:
+		Done{Reply: ReplayReply{Value: g.Values.Replay}}
+	case BenchRequest:
+		Done{Reply: BenchReply{Value: g.Values.Bench}}
+	case PsRequest:
+		Done{Reply: PsReply{Value: g.Values.Ps}}
+	}
+}
+
+func scripted(g Given, sent sync.Ref[[]Request]) Client {
+	Client{
+		opRecord: func(words []string) obs.Answer fails obs.Usage | obs.Refused | obs.ProgramFailed | obs.Hung | obs.Stopped {
+			sent.Update(func(rs []Request) []Request { rs.Append(RecordRequest{Words: words}) })
+			if g.Failing {
+				match g.Failure {
+				case Usage as err:
+					return err.E
+				case Refused as err:
+					return err.E
+				case ProgramFailed as err:
+					return err.E
+				case Hung as err:
+					return err.E
+				case Stopped as err:
+					return err.E
+				}
+			}
+			g.Values.Record
+		},
+		opQuery: func(words []string) obs.Answer fails obs.Usage | obs.Refused {
+			sent.Update(func(rs []Request) []Request { rs.Append(QueryRequest{Words: words}) })
+			if g.Failing {
+				match g.Failure {
+				case Usage as err:
+					return err.E
+				case Refused as err:
+					return err.E
+				case _:
+				}
+			}
+			g.Values.Query
+		},
+		opReplay: func(words []string) obs.Answer fails obs.Usage | obs.Refused | obs.ProgramFailed | obs.Hung | obs.Stopped {
+			sent.Update(func(rs []Request) []Request { rs.Append(ReplayRequest{Words: words}) })
+			if g.Failing {
+				match g.Failure {
+				case Usage as err:
+					return err.E
+				case Refused as err:
+					return err.E
+				case ProgramFailed as err:
+					return err.E
+				case Hung as err:
+					return err.E
+				case Stopped as err:
+					return err.E
+				}
+			}
+			g.Values.Replay
+		},
+		opBench: func(words []string) obs.Answer fails obs.Usage | obs.Refused | obs.ProgramFailed | obs.Hung | obs.Stopped {
+			sent.Update(func(rs []Request) []Request { rs.Append(BenchRequest{Words: words}) })
+			if g.Failing {
+				match g.Failure {
+				case Usage as err:
+					return err.E
+				case Refused as err:
+					return err.E
+				case ProgramFailed as err:
+					return err.E
+				case Hung as err:
+					return err.E
+				case Stopped as err:
+					return err.E
+				}
+			}
+			g.Values.Bench
+		},
+		opPs: func(words []string) obs.Answer fails obs.Usage | obs.Refused {
+			sent.Update(func(rs []Request) []Request { rs.Append(PsRequest{Words: words}) })
+			if g.Failing {
+				match g.Failure {
+				case Usage as err:
+					return err.E
+				case Refused as err:
+					return err.E
+				case _:
+				}
+			}
+			g.Values.Ps
+		},
+	}
+}
+
+func callChecked(client CheckedClient, r Request) Outcome fails rpc.Transport {
+	match r {
+	case RecordRequest as x:
+		let v = RecordChecked(client, x.Words) catch {
+		case obs.Usage as e:
+			return Rejected{Failure: Usage{E: e}}
+		case obs.Refused as e:
+			return Rejected{Failure: Refused{E: e}}
+		case obs.ProgramFailed as e:
+			return Rejected{Failure: ProgramFailed{E: e}}
+		case obs.Hung as e:
+			return Rejected{Failure: Hung{E: e}}
+		case obs.Stopped as e:
+			return Rejected{Failure: Stopped{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: RecordReply{Value: v}}
+	case QueryRequest as x:
+		let v = QueryChecked(client, x.Words) catch {
+		case obs.Usage as e:
+			return Rejected{Failure: Usage{E: e}}
+		case obs.Refused as e:
+			return Rejected{Failure: Refused{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: QueryReply{Value: v}}
+	case ReplayRequest as x:
+		let v = ReplayChecked(client, x.Words) catch {
+		case obs.Usage as e:
+			return Rejected{Failure: Usage{E: e}}
+		case obs.Refused as e:
+			return Rejected{Failure: Refused{E: e}}
+		case obs.ProgramFailed as e:
+			return Rejected{Failure: ProgramFailed{E: e}}
+		case obs.Hung as e:
+			return Rejected{Failure: Hung{E: e}}
+		case obs.Stopped as e:
+			return Rejected{Failure: Stopped{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: ReplayReply{Value: v}}
+	case BenchRequest as x:
+		let v = BenchChecked(client, x.Words) catch {
+		case obs.Usage as e:
+			return Rejected{Failure: Usage{E: e}}
+		case obs.Refused as e:
+			return Rejected{Failure: Refused{E: e}}
+		case obs.ProgramFailed as e:
+			return Rejected{Failure: ProgramFailed{E: e}}
+		case obs.Hung as e:
+			return Rejected{Failure: Hung{E: e}}
+		case obs.Stopped as e:
+			return Rejected{Failure: Stopped{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: BenchReply{Value: v}}
+	case PsRequest as x:
+		let v = PsChecked(client, x.Words) catch {
+		case obs.Usage as e:
+			return Rejected{Failure: Usage{E: e}}
+		case obs.Refused as e:
+			return Rejected{Failure: Refused{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: PsReply{Value: v}}
+	}
+}
+
+// CallIsTheOperation: Call(r) calls r's operation once, with r's
+// arguments, and answers its value or failure as r's own Outcome.
+law CallIsTheOperation(r Request, g Given) {
+	let want = OutcomeOf(r, g)
+	let sent = sync.NewRef[[]Request]([]Request{})
+	let got = with context { obs.Observe: scripted(g, sent) } { Call(r) }
+	got == want && sent.Get() == []Request{r}
+}
+
+// ClientIsCall: a direct Client and a CheckedClient over Call both
+// answer each call as the provider Call is bound to does.
+law ClientIsCall(r Request, g Given) {
+	let want = OutcomeOf(r, g)
+	let sent = sync.NewRef[[]Request]([]Request{})
+	let inner = scripted(g, sent)
+	let outer = NewClient(inner)
+	let got = with context { obs.Observe: outer } { Call(r) }
+	let sentChecked = sync.NewRef[[]Request]([]Request{})
+	let innerChecked = scripted(g, sentChecked)
+	let checked = NewCheckedClient(func(q Request) Outcome fails rpc.Transport {
+		with context { obs.Observe: innerChecked } { Call(q) }
+	})
+	let gotChecked = callChecked(checked, r) catch {
+	case rpc.Transport:
+		return false
+	}
+	got == want && sent.Get() == []Request{r} && gotChecked == want && sentChecked.Get() == []Request{r}
+}

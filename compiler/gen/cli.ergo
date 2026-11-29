@@ -119,6 +119,10 @@ func cliBasicElem(tp TypePool, tid uint32) string {
 	""
 }
 
+func cliIsWords(tp TypePool, tid uint32) bool {
+	tp.Kind[tid] == TypeSlice && tp.TypeName[tid] == "" && cliBasicElem(tp, tp.ElemType[tid]) == "string"
+}
+
 func cliOptionOf(tp TypePool, tid uint32) (uint32, bool) {
 	if tp.TypeName[tid] != "Option" || tp.ArgLen[tid] != uint32(1) {
 		return (NoIndex(), false)
@@ -383,11 +387,29 @@ func planCLICommand(tp TypePool, ot OpTable, ft FieldTable, pkgPath string, opTy
 	}
 	let mut fields = []string{}
 	let mut positional = []string{}
+	let words = pEn > pSt && cliIsWords(tp, ft.TypeID[pEn-1])
+	if words {
+		for pi in pSt..pEn-1 {
+			if cliIsWords(tp, ft.TypeID[pi]) {
+				return GenError{Reason: opTypeName + "." + on + ": " + ft.Name[pi] + " and " + ft.Name[pEn-1] + " are both []string: only the last parameter of exactly []string is the remaining positional words, so two of them are refused"}
+			}
+		}
+	}
 	for pi in pSt..pEn {
 		let pName = ft.Name[pi]
 		let field = ft.FieldName[pi]
 		let acc = "x." + field
 		let tid = ft.TypeID[pi]
+		if words && pi == pEn-1 {
+			let a = cliLocal(&c, "a")
+			c.decls = c.decls.Append("let " + a + " = flag.Remaining(" + Quote(Kebab(pName)) + ", " + Quote(pName+" ([]string)") + ")")
+			let t = cliLocal(&c, "t")
+			c.build = c.build.Append("let " + t + " = flag.Rest(v)")
+			fields = fields.Append(field + ": " + t)
+			positional = positional.Append("out = slices.Concat(out, " + acc + ")")
+			c.args = c.args.Append(a)
+			continue
+		}
 		if cliRecordOf(tp, tid) && cliIsFlat(tp, ft, tid, []string{}) {
 			let prefix = if records > 1 { Kebab(pName) + "." } else { "" }
 			let e = try cliRecord(tp, ft, pkgPath, opTypeName, &c, tid, prefix, pName, acc, []string{}, impPaths, impNames)

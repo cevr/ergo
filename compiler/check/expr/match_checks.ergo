@@ -20,8 +20,12 @@ let mcBrLoop = 0
 let mcBrWith = 1
 let mcBrBarrier = 2
 
-let mcMaxSteps = 10000
-let mcMaxCells = 100000
+// The proof's source limits (rows.md, Totality 5): max(200,000, 512*W)
+// work steps and max(200,000, 1024*W) cells, W the syntax nodes of the
+// written patterns plus the subjects (newPatSpace).
+let mcFloor = 200000
+let mcStepsPerNode = 512
+let mcCellsPerNode = 1024
 
 type mcCell { col int, pat int }
 
@@ -45,12 +49,14 @@ type mcColInfo {
 }
 
 type mcPatSpace {
-	cols  []mcColInfo,
-	pats  []mcPatNode,
-	steps int,
-	cells int,
-	over  bool,
-	memo  Map[string, mcMissRes],
+	cols     []mcColInfo,
+	pats     []mcPatNode,
+	steps    int,
+	cells    int,
+	over     bool,
+	memo     Map[string, mcMissRes],
+	maxSteps int,
+	maxCells int,
 }
 
 type mcMissRes { found bool, witness []int }
@@ -759,13 +765,67 @@ func checkYieldStmt(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.
 	emitMissingRet(p, t, t.file, endTok, bodyRbrace, fnLabel)
 }
 
-func newPatSpace() mcPatSpace {
-	mcPatSpace{cols: []mcColInfo{}, pats: []mcPatNode{}, steps: 0, cells: 0, over: false, memo: Map[string, mcMissRes]{}}
+// newPatSpace is the space of a match, catch or pattern of written
+// size w (W of rows.md, Totality 5).
+func newPatSpace(w int) mcPatSpace {
+	let steps = if mcStepsPerNode*w > mcFloor { mcStepsPerNode * w } else { mcFloor }
+	let cells = if mcCellsPerNode*w > mcFloor { mcCellsPerNode * w } else { mcFloor }
+	mcPatSpace{cols: []mcColInfo{}, pats: []mcPatNode{}, steps: 0, cells: 0, over: false, memo: Map[string, mcMissRes]{}, maxSteps: steps, maxCells: cells}
+}
+
+// matchWritten is W of a match of n subjects over clauses: the subjects,
+// one for a case _, and each case pattern's nodes (match.go).
+func matchWritten(tr syntax.Tree, n int, clauses syntax.List) int {
+	let mut w = n
+	for ci in 0..syntax.Len(clauses) {
+		let c = syntax.Item(tr, clauses, ci)
+		if syntax.KindOf(tr, c) != syntax.KCaseClause {
+			continue
+		}
+		let cc = syntax.CaseClauseOf(tr, c)
+		if syntax.Len(cc.List) == 0 {
+			w = w + 1
+		}
+		for i in 0..syntax.Len(cc.List) {
+			w = w + nodeCount(tr, syntax.Item(tr, cc.List, i))
+		}
+	}
+	w
+}
+
+// catchWritten is W of a catch: one and its nodes for each arm's pattern
+// (handlers.go newCatchSpace).
+func catchWritten(tr syntax.Tree, ce syntax.CatchExpr) int {
+	let mut w = 0
+	for ai in 0..syntax.Len(ce.Arms) {
+		let a = syntax.Item(tr, ce.Arms, ai)
+		if syntax.KindOf(tr, a) != syntax.KCatchArm {
+			continue
+		}
+		let arm = syntax.CatchArmOf(tr, a)
+		for ti in 0..syntax.Len(arm.Types) {
+			w = w + 1 + nodeCount(tr, syntax.Item(tr, arm.Types, ti))
+		}
+	}
+	w
+}
+
+// nodeCount is the number of syntax nodes of x (patterns.go patternSize).
+func nodeCount(tr syntax.Tree, x dense.ID[syntax.Node]) int {
+	let mut n = 0
+	let mut stack = []uint32{uint32(dense.Index(x))}
+	for stack.Len() > 0 {
+		let top = stack[stack.Len()-1]
+		stack = stack.Slice(0, stack.Len()-1)
+		n = n + 1
+		stack = syntax.Children(tr, syntax.NodeAt(tr, int(top)), stack)
+	}
+	n
 }
 
 func chargeSteps(sp mut mcPatSpace, w int) bool {
-	if sp.over || w > mcMaxSteps-sp.steps {
-		sp.steps = mcMaxSteps
+	if sp.over || w > sp.maxSteps-sp.steps {
+		sp.steps = sp.maxSteps
 		sp.over = true
 		return false
 	}
@@ -774,8 +834,8 @@ func chargeSteps(sp mut mcPatSpace, w int) bool {
 }
 
 func chargeCells(sp mut mcPatSpace, n int) bool {
-	if sp.over || n > mcMaxCells-sp.cells {
-		sp.cells = mcMaxCells
+	if sp.over || n > sp.maxCells-sp.cells {
+		sp.cells = sp.maxCells
 		sp.over = true
 		return false
 	}
@@ -859,12 +919,30 @@ func isUninhabitedType(s mut store.Store, k Pkg, ty dense.ID[store.TKey], depth 
 	false
 }
 
+// inPlaceVariants is the variants of the union u written in place: each
+// member's own variants when it is a union, else the member, each once.
+func inPlaceVariants(s mut store.Store, k Pkg, u dense.ID[store.TKey]) []dense.ID[store.TKey] {
+	let mut out = []dense.ID[store.TKey]{}
+	for m in store.OperandsOf(*s, u) {
+		let vs = unionVariantsOf(s, k, k.facts, m)
+		for v in if vs.Len() > 0 { vs } else { []dense.ID[store.TKey]{m} } {
+			if !types.Has(out, v) {
+				out = out.Append(v)
+			}
+		}
+	}
+	out
+}
+
 func addCol(sp mut mcPatSpace, s mut store.Store, k Pkg, ty dense.ID[store.TKey], parent int, field int) int {
 	let u = unwrapAlias(s, k, ty)
 	let never = isNeverType(*s, k, u)
-	let isU = never || isUnionTypeHint(*s, k, k.facts, u) || infer.VariantsOf(s, k.Unions, u).Len() > 0
+	// A union written in place, as a type argument (Codec[A | B]), is a
+	// row value: its members are its variants, each read as a union's.
+	let inPlace = store.KindOfType(*s, u) == store.KRowValue
+	let isU = never || inPlace || isUnionTypeHint(*s, k, k.facts, u) || infer.VariantsOf(s, k.Unions, u).Len() > 0
 	if isU {
-		let vs = if never { []dense.ID[store.TKey]{} } else { unionVariantsOf(s, k, k.facts, u) }
+		let vs = if never { []dense.ID[store.TKey]{} } else if inPlace { inPlaceVariants(s, k, u) } else { unionVariantsOf(s, k, k.facts, u) }
 		if vs.Len() == 0 && !never {
 			let idx = sp.cols.Len()
 			sp.cols = sp.cols.Append(mcColInfo{parent: parent, field: field, dom: mcDomUnknownUnion, size: -1, ty: ty, variants: []dense.ID[store.TKey]{}, empty: []bool{}, fields: []mcFieldSpec{}, consts: []string{}, children: []mcChildSlot{}})
@@ -2159,7 +2237,7 @@ func resolvePatternAlts(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace
 }
 
 func checkIrrefutablePattern(s mut store.Store, k Pkg, t mut Typer, pat dense.ID[syntax.Node], subj dense.ID[store.TKey], what string) {
-	let mut sp = newPatSpace()
+	let mut sp = newPatSpace(1 + nodeCount(k.Parsed[t.file].Tree, pat))
 	let col = addCol(&sp, s, k, subj, -1, -1)
 	if sp.cols[col].dom == mcDomUnknownUnion {
 		return
@@ -2322,7 +2400,7 @@ func checkMatchNode(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, mNode de
 			}
 		}
 	}
-	let mut sp = newPatSpace()
+	let mut sp = newPatSpace(matchWritten(tr, n, clauses))
 	let mut cols = []int{}
 	if valid {
 		for st in subjs {
@@ -2613,7 +2691,7 @@ func checkCatchExpr(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.
 	let (row, rowOK) = exprErrorRow(s, k, idx, t.file, ce.X, *t)
 	let an = syntax.Len(ce.Arms)
 	let mut valid = !hasBadNode(k, *t, ce.X, uint8(3))
-	let mut sp = newPatSpace()
+	let mut sp = newPatSpace(catchWritten(tr, ce))
 	let mut errCols = []int{}
 	let mut errColTypes = []dense.ID[store.TKey]{}
 	let mut errMats = []mcRowSet{}

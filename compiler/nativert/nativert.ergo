@@ -16,6 +16,10 @@ let arenaC = embed.File[[]byte]("ergo_arena.c")
 let ioC = embed.File[[]byte]("ergo_io.c")
 let actorC = embed.File[[]byte]("ergo_actor.c")
 let dieC = embed.File[[]byte]("ergo_die.c")
+let schedH = embed.File[[]byte]("sched.h")
+let fiberH = embed.File[[]byte]("fiber.h")
+let fiberC = embed.File[[]byte]("fiber.c")
+let schedC = embed.File[[]byte]("sched.c")
 let framesC = embed.File[[]byte]("ergo_frames.c")
 
 // Source is one C file of the runtime: its file name and its bytes.
@@ -44,6 +48,18 @@ func Actors() []Source {
 	[]Source{
 		Source{Name: "ergo_actor.c", Bytes: actorC},
 		Source{Name: "ergo_die.c", Bytes: dieC},
+	}
+}
+
+// Scheduler is the M:N fiber scheduler (NB-5A): its two headers and its
+// two C files. It is hosted, as Actors is: it links with libc and
+// pthreads.
+func Scheduler() []Source {
+	[]Source{
+		Source{Name: "sched.h", Bytes: schedH},
+		Source{Name: "fiber.h", Bytes: fiberH},
+		Source{Name: "fiber.c", Bytes: fiberC},
+		Source{Name: "sched.c", Bytes: schedC},
 	}
 }
 

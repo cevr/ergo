@@ -1,0 +1,153 @@
+import slices
+import strings
+
+// Store is the obs class of Ergo's one store: objects named by store ids,
+// each a header written once and segments appended after it, never
+// rewritten. A reader maps the segments read-only.
+type Store {
+	// Create is the object of kind k with this header, made empty when the
+	// store has none: an object is named by its header's digest, so the
+	// same header names the same object.
+	Create(k Kind, header string) Id fails StoreFailed,
+
+	// Append adds seg after the object's segments.
+	Append(id Id, seg Segment) fails NoObject | StoreFailed,
+
+	// Header is the header the object was created with.
+	Header(id Id) string fails NoObject | StoreFailed,
+
+	// Segments is every whole segment of the object, and the tail the
+	// reader dropped.
+	Segments(id Id) Read fails NoObject | StoreFailed,
+
+	// Ids is the id of every object of the store.
+	Ids() []Id fails StoreFailed,
+
+	// Usage is the objects and bytes of each kind of the class.
+	Usage() []StoreRow fails StoreFailed,
+
+	// StoreIdsAreUniquePrefixes: of the objects made from headers, each
+	// prefix of an id from its kind's "_" on names that object when no
+	// other id starts with it, and answers Ambiguous with exactly the ids
+	// that start with it when others do.
+	law StoreIdsAreUniquePrefixes(headers []string) { uniquePrefixes(headers) },
+
+	// SegmentsReadBack: the segments appended to an object read back
+	// equal, in order, with no torn tail.
+	law SegmentsReadBack(header string, segs []Segment) { readBack(header, segs) },
+}
+
+// StoreFailed is a store the host would not read or write: the path and
+// the host's reason.
+type StoreFailed { Path string, Reason string }
+
+// ResolveIn is the one object of the bound store whose id prefix starts.
+func ResolveIn(prefix string) Id fails Ambiguous | NoObject | StoreFailed needs Store {
+	try Resolve(try Store.Ids(), prefix)
+}
+
+func uniquePrefixes(headers []string) bool needs Store {
+	let mut made = []string{}
+	for i, h in headers {
+		let k = kinds[i%kinds.Len()]
+		let id = Store.Create(k, h) catch {
+		case StoreFailed:
+			return false
+		}
+		if string(id) != string(IdOf(k, h)) {
+			return false
+		}
+		made = made.Append(string(id))
+	}
+	let all = Store.Ids() catch {
+	case StoreFailed:
+		return false
+	}
+	let mut ids = []string{}
+	for id in all {
+		ids = ids.Append(string(id))
+	}
+	for id in made {
+		let from = strings.Index(id, "_") + 2
+		for n in from..id.Len()+1 {
+			let p = id.Slice(0, n)
+			let want = slices.Sort(starting(ids, p))
+			let got = ResolveIn(p) catch {
+			case Ambiguous as a:
+				if !sameStrings(slices.Sort(a.Candidates), want) || want.Len() < 2 {
+					return false
+				}
+				continue
+			case NoObject, StoreFailed:
+				return false
+			}
+			if want.Len() != 1 || string(got) != id {
+				return false
+			}
+		}
+	}
+	true
+}
+
+func starting(ids []string, p string) []string {
+	let mut out = []string{}
+	for id in ids {
+		if strings.HasPrefix(id, p) && !has(out, id) {
+			out = out.Append(id)
+		}
+	}
+	out
+}
+
+func sameStrings(a []string, b []string) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i, x in a {
+		if x != b[i] {
+			return false
+		}
+	}
+	true
+}
+
+func readBack(header string, segs []Segment) bool needs Store {
+	let id = Store.Create(Recording, "segments-read-back "+header) catch {
+	case StoreFailed:
+		return false
+	}
+	let before = Store.Segments(id) catch {
+	case NoObject, StoreFailed:
+		return false
+	}
+	for s in segs {
+		Store.Append(id, s) catch {
+		case NoObject, StoreFailed:
+			return false
+		}
+	}
+	let r = Store.Segments(id) catch {
+	case NoObject, StoreFailed:
+		return false
+	}
+	let n = before.Whole.Len()
+	r.Torn == None && r.Whole.Len() == n+segs.Len() && sameSegments(r.Whole.Slice(n, r.Whole.Len()), segs)
+}
+
+// Machine is the host the recorder runs on, as the host view reads it:
+// its operating system, its files under /proc and /sys, and its
+// environment.
+type Machine {
+	// Os is the operating system: "linux", "darwin" or another GOOS word.
+	Os() string,
+
+	// Setting is the text of the host file at path, trimmed, or None when
+	// the host has no such file.
+	Setting(path string) Option[string],
+
+	// Env is the environment variable key, or None when it is unset.
+	Env(key string) Option[string],
+
+	// SettingIsRepeatable: two reads of one setting give one text.
+	law SettingIsRepeatable(path string) { Setting(path) == Setting(path) },
+}

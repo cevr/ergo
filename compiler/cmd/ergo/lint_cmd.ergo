@@ -1,6 +1,9 @@
 import compiler/check/bind
 import compiler/check/diag
 import compiler/check/load
+import compiler/check/modcheck
+import compiler/check/types
+import compiler/contentmap
 import compiler/driver
 import compiler/gen
 import compiler/lint
@@ -408,15 +411,16 @@ func loadLintWorkspace(
 			if userSet.Get(bPath) != option.None {
 				continue
 			}
-			match buildBootstrapUnit(stdDir, bPath) {
-			case option.Some[BootUnit] as bu:
-				units = units.Append(bu.Value.Unit)
-				allSrcs = allSrcs.Append(bu.Value.Srcs)
+			match modcheck.BootstrapUnit(stdDir, bPath) {
+			case option.Some{Value: bu}:
+				units = units.Append(bu)
+				allSrcs = allSrcs.Append([]string{})
 			case option.None:
 			}
 		}
 	}
 	let bootstrapCount = units.Len()
+	let (pext, pforeign) = modcheck.PreludeTables(units, if opts.Jobs > 0 { opts.Jobs } else { 1 })
 
 	let mut pkgFiles = [][]lint.FileInput{}
 	let mut pkgBinds = [][]bind.File{}
@@ -452,20 +456,20 @@ func loadLintWorkspace(
 				anyParseErr = true
 				checkDiags = checkDiags.Append(CheckFinding{
 					Code:    parsed.Code,
-					File:    displayCheckPath(workDir, fp),
+					File:    modcheck.DisplayPath(workDir, fp),
 					Line:    parsed.Line,
 					Column:  parsed.Column,
 					Message: parsed.Message,
 				})
 			}
-			let disp = displayCheckPath(workDir, fp)
+			let disp = modcheck.DisplayPath(workDir, fp)
 			disps = disps.Append(disp)
 			bFiles = bFiles.Append(bind.File{Name: disp, Parsed: parsed})
 			lFiles = lFiles.Append(lint.FileInput{Rel: rel, Src: src, Parsed: parsed})
 			srcs = srcs.Append(src)
 		}
 		units = units.Append(load.Unit{
-			Tab:   load.TablesOf("", "@pkg "+pkgBaseName(pkgPath)+" "+pkgPath+" 1\n"),
+			Tab:   load.Tables{Ext: pext, Foreign: pforeign, PkgName: modcheck.PkgName(pkgPath), PkgPath: pkgPath},
 			Files: bFiles,
 			Paths: filePaths,
 			Path:  pkgPath,
@@ -477,7 +481,7 @@ func loadLintWorkspace(
 		pkgModules = pkgModules.Append(modName)
 		pkgPaths = pkgPaths.Append(pkgPath)
 		pkgDirs = pkgDirs.Append(pkgDir)
-		pkgNames = pkgNames.Append(pkgBaseName(pkgPath))
+		pkgNames = pkgNames.Append(modcheck.PkgName(pkgPath))
 		pkgHasEntry = pkgHasEntry.Append(hasEntry)
 		pkgDisp = pkgDisp.Append(disps)
 	}
@@ -485,16 +489,17 @@ func loadLintWorkspace(
 	let nUser = sched.Order.Len()
 	let mut unitInputs = slices.WithCapacity[lint.UnitInput](nUser)
 	if needsProgram && !anyParseErr && nUser > 0 {
-		let outside = load.Outside(units, stdDir)
+		let checkedEnd = units.Len()
 		let mut known = Map[string, bool]{}
 		for u in units {
 			known = known.Put(u.Path, true)
 		}
-		for iface in outside {
-			known = known.Put(iface.Path, true)
+		for u in load.OutsideUnits(units, stdDir) {
+			units = units.Append(u)
+			known = known.Put(u.Path, true)
 		}
 		let threads = if opts.Jobs > 0 { opts.Jobs } else { 1 }
-		let prog = load.LoadAll(units, outside, threads)
+		let prog = load.LoadAll(units, []types.Iface{}, threads)
 		let mut deps = Map[string, Map[string, bool]]{}
 		for e in prog.Loaded {
 			let r = diag.Resources(e.S, e.K, deps)
@@ -503,7 +508,7 @@ func loadLintWorkspace(
 		let mut typedByUnit = slices.Repeat([]int{-1}, units.Len())
 		for li, uIdx in prog.Units {
 			typedByUnit[uIdx] = li
-			if uIdx < bootstrapCount {
+			if uIdx < bootstrapCount || uIdx >= checkedEnd {
 				continue
 			}
 			let typed = load.TypeAt(prog, li)
@@ -513,7 +518,7 @@ func loadLintWorkspace(
 					miss = miss.Append(imp)
 				}
 			}
-			let ds = collectUnitDiags(typed, allSrcs[uIdx], miss, deps)
+			let ds = modcheck.Diags(typed, contentmap.Expanded{Unit: units[uIdx], Srcs: allSrcs[uIdx], Orig: allSrcs[uIdx].Len(), Gen: []contentmap.GeneratedFileInfo{}, Diags: []contentmap.ContentDiagnostic{}}, miss, deps)
 			let mut lines = []syntax.Lines{}
 			for s in allSrcs[uIdx] {
 				lines = lines.Append(syntax.LinesOf(s))
@@ -726,7 +731,7 @@ func lintFileRelPath(workDir string, modDir string, fp string) string {
 			return lint.CleanSlashPath(cleanFP[prefix.Len():cleanFP.Len()])
 		}
 	}
-	lint.CleanSlashPath(displayCheckPath(workDir, cleanFP))
+	lint.CleanSlashPath(modcheck.DisplayPath(workDir, cleanFP))
 }
 
 func formatLintCommandJSON(res lint.Result, gateSet bool, gateVal float64, gatePassed bool) string {

@@ -9,11 +9,30 @@ import option
 import slices
 import strings
 
-// CachePolicy is how an adapter asks its provider to cache a request's stable prefix: how many cache breakpoints it places and the ttl each asks for.
-type CachePolicy { Breakpoints int, TTL string }
+// CachePolicy is how an adapter asks its provider to cache a request's stable prefix: how many cache breakpoints it places, the ttl each asks for, and as data what the provider offers: its lifetimes with their write prices, its read price (per 1000 uncached input tokens), the lifetime a session's first turns use, and how many recorded gaps a session needs before ChooseTTL picks from them.
+type CachePolicy {
+	Breakpoints  int,
+	TTL          string,
+	Lifetimes    []CacheLifetime,
+	ReadPermille int,
+	DefaultTTL   string,
+	MinGaps      int,
+}
 
-// AnthropicCachePolicy is the Anthropic adapter's prompt-cache policy: four breakpoints (the most the Messages API allows), each a 5-minute ephemeral cache. They go, in this order of priority, at the end of the conversation, at the end of the conversation the previous turn sent, after the system prompt, and after the last tool, so each turn writes the prefix the next one reads.
-func AnthropicCachePolicy() CachePolicy { CachePolicy{Breakpoints: 4, TTL: "5m"} }
+// AnthropicCachePolicy is the Anthropic adapter's prompt-cache policy: four breakpoints (the most the Messages API allows), at its default 5-minute ephemeral lifetime. They go, in this order of priority, at the end of the conversation, at the end of the conversation the previous turn sent, after the system prompt, and after the last tool, so each turn writes the prefix the next one reads. Anthropic offers a 5-minute cache, written at 1.25 times the input price, and a 1-hour one, written at twice it; a read costs a tenth. A session's lifetime is chosen from its gaps once it has recorded three.
+func AnthropicCachePolicy() CachePolicy {
+	CachePolicy{
+		Breakpoints:  4,
+		TTL:          "5m",
+		Lifetimes:    []CacheLifetime{CacheLifetime{TTL: "5m", WindowMs: 300000, WritePermille: 1250}, CacheLifetime{TTL: "1h", WindowMs: 3600000, WritePermille: 2000}},
+		ReadPermille: 100,
+		DefaultTTL:   "5m",
+		MinGaps:      3,
+	}
+}
+
+// WithTTL is p asking for ttl at every breakpoint.
+func WithTTL(p CachePolicy, ttl string) CachePolicy { CachePolicy{..p, TTL: ttl} }
 
 // CanonicalTools is ts in the order a cached prefix needs, by name: the order its caller registered them in (a map's, a registry's) may differ from turn to turn, and the bytes before a breakpoint may not.
 func CanonicalTools(ts []llm.ToolSpec) []llm.ToolSpec {
@@ -240,7 +259,7 @@ law AppendedTurnsKeepThePrefix(seed int) {
 	let mut ok = true
 	let mut i = 0
 	for i < 2+x%6 {
-		let body = BuildAnthropicRequest(pol, adapter.ModelID("claude-sonnet-4-5"), seededRequest(x, i, msgs), WireStream) catch {
+		let body = BuildAnthropicRequest(pol, AnthropicCachePolicy(), adapter.ModelID("claude-sonnet-4-5"), seededRequest(x, i, msgs), WireStream) catch {
 		case llm.UnsupportedSchema, llm.InvalidRequest:
 			return false
 		}
