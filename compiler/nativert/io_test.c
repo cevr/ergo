@@ -68,6 +68,39 @@ static int failures = 0;
         }                                                                                          \
     } while (0)
 
+/* The test in progress, and a deadline that only stops a hung one and
+   names it (a wait that never ends prints nothing else). */
+static const char *_Atomic io_phase = "start";
+static _Atomic uint32_t io_phase_seq;
+
+static void phase(const char *what) {
+    atomic_store(&io_phase, what);
+    atomic_fetch_add(&io_phase_seq, 1u);
+}
+
+static void *watchdog(void *arg) {
+    (void)arg;
+    /* The signal test's SIGUSR1 is for the scheduler's threads. */
+    sigset_t all;
+    sigfillset(&all);
+    pthread_sigmask(SIG_BLOCK, &all, NULL);
+    uint32_t seen = UINT32_MAX;
+    unsigned still = 0;
+    for (;;) {
+        sleep(1u);
+        uint32_t now = atomic_load(&io_phase_seq);
+        still = now == seen ? still + 1u : 0u;
+        seen = now;
+        if (still == 600u) {
+            fprintf(stderr, "io_test: hung in %s\n", atomic_load(&io_phase));
+            printf("io_test: hung in %s\n", atomic_load(&io_phase));
+            fflush(stdout);
+            _exit(3);
+        }
+    }
+    return NULL;
+}
+
 static ErgoSchedConfig config(uint32_t workers) {
     ErgoSchedConfig c;
     memset(&c, 0, sizeof c);
@@ -882,21 +915,41 @@ int main(int argc, char **argv) {
                st.workers, (unsigned long long)st.io_ops, (unsigned long long)st.syscalls, (unsigned long long)st.sleeps);
         return failures != 0;
     }
+    pthread_t dog;
+    if (pthread_create(&dog, NULL, watchdog, NULL) == 0) {
+        pthread_detach(dog);
+    }
+    phase("echo tcp 1");
     test_echo(1u, 16u, 200u, true);
+    phase("echo tcp 4");
     test_echo(4u, 64u, 200u, true);
+    phase("echo socketpair 1");
     test_echo(1u, 16u, 200u, false);
+    phase("echo socketpair 4");
     test_echo(4u, 64u, 200u, false);
+    phase("relay 1");
     test_relay(1u);
+    phase("relay 4");
     test_relay(4u);
+    phase("files and signals");
     test_files_and_signals(2u);
+    phase("I1 1");
     test_I1StopCancelsBlockedSocketRead(1u);
+    phase("I1 3");
     test_I1StopCancelsBlockedSocketRead(3u);
+    phase("long waits 1");
     test_long_waits_stop(1u);
+    phase("long waits 3");
     test_long_waits_stop(3u);
+    phase("cancel storm 1");
     test_cancel_storm(1u, 2u);
+    phase("cancel storm 4");
     test_cancel_storm(4u, 4u);
+    phase("timer stress");
     test_timer_stress();
+    phase("scripted schedules");
     test_scripted_schedules(false);
+    phase("scripted schedules det");
     test_scripted_schedules(true);
     if (failures != 0) {
         fprintf(stderr, "io_test: %d check(s) failed\n", failures);
