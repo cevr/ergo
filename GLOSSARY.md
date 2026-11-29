@@ -690,6 +690,16 @@ These terms describe the retired `.ef` language, with its `effect fn`, `run`, `r
 
 **Latch handoff**: What `Sync.signal` does to the fibers parked on a latch. It completes the latch, makes each waiter runnable and returns. Wherever execution is serialized into turns (Go under the managed test scheduler), the signaller keeps its turn and each waiter resumes later on a turn of its own, never inside the signaller's turn. Interrupting the signaller after `signal` returns cannot undo the signal or affect a waiter it does not own. A waiter interrupted after it is signalled but before it runs, directly or by its owner's close, ends interrupted, and the latch stays signalled. Live Go has no turns: a waiter runs on its own goroutine, possibly in parallel with the signaller, so an interrupt after `signal` races with it.
 
+**Workspace**: The modules below one folder, its root, that one command runs over. The root is found with no configuration: the nearest folder holding an `ergo.work`, else the nearest version-control root with an `ergo.mod` at or below it, else the nearest `ergo.mod`. See [build](docs/spec/build.md#workspace) and [workspace defaults](docs/specs/workspace.md#discovery-with-no-configuration).
+
+**Member**: One module of a workspace: an admitted folder below the root that holds an `ergo.mod`, or the root's implicit member for packages no module holds. A member requires another when it imports a path in the other's module.
+
+**Proof**: A kept pass of one obligation (a test, a law, a check, a lint or a format of one unit), stored under the key of its full input: the unit's content, the semantic facts it reaches, the tool's identity and its configuration. A default run skips an obligation whose proof holds and runs the rest; `--fresh` reads none.
+
+**Module interface**: What one member shows an importing member: the export fingerprints of the packages the importer imports from it. It is the edge of the affected rules across modules: a change that leaves it unchanged reaches no importer's check.
+
+**Live head**: A tree a checkout can still ask about: a branch tip of a repository that used the store, a lane workspace `work list` names, or a running build. Store entries no live head's run reached are evicted first.
+
 ### Bench
 
 The referee of `ergo bench` ([specs/bench.md](docs/specs/bench.md); std `bench`).
