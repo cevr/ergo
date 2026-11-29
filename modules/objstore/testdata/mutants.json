@@ -1,0 +1,61 @@
+{
+  "about": "module objstore's mutants (wf10 OBJSTORE-CAS): each is judged by the module's laws (scripts/examples -modules objstore); the law that kills each is named in its rule. Written in round 1 under the backend crunch: judging is owed to the land.",
+  "mutants": [
+    {
+      "name": "s3-drops-if-none-match", "origin": "wf10 OBJSTORE-CAS",
+      "file": "modules/objstore/s3/s3.ergo",
+      "from": "match try put(b, key, bytes, option.Some[string]{\"*\"}, option.None) {",
+      "to": "match try put(b, key, bytes, option.None, option.None) {",
+      "rule": "CreateIfAbsent sends If-None-Match \"*\", so the service refuses a second create: CreateIfAbsentRefusesSecond (under overFake and overApi) sees the second create win.",
+      "anchor": {"tests": ["examples:modules/objstore"]}, "killers": ["examples:modules/objstore"]
+    },
+    {
+      "name": "s3-drops-if-match", "origin": "wf10 OBJSTORE-CAS",
+      "file": "modules/objstore/s3/s3.ergo",
+      "from": "match try put(b, key, bytes, option.None, option.Some[string]{string(tag)}) {",
+      "to": "match try put(b, key, bytes, option.None, option.None) {",
+      "rule": "PutIfMatch sends If-Match on the tag, so a put on a replaced tag is refused: PutIfMatchRefusesStale sees the stale put win.",
+      "anchor": {"tests": ["examples:modules/objstore"]}, "killers": ["examples:modules/objstore"]
+    },
+    {
+      "name": "s3-list-without-url-encoding", "origin": "wf10 OBJSTORE-CAS",
+      "file": "modules/objstore/s3/s3.ergo",
+      "from": "ContinuationToken: token, EncodingType: option.Some[s3.EncodingType]{s3.EncodingTypeUrl}}",
+      "to": "ContinuationToken: token}",
+      "rule": "List asks for encoding-type=url, the keys it unescapes: ListAfterWrite under overApi (a control byte does not cross XML 1.0) and overFake (a drawn '%' or '+' unescapes to another name) sees other keys.",
+      "anchor": {"tests": ["examples:modules/objstore"]}, "killers": ["examples:modules/objstore"]
+    },
+    {
+      "name": "memory-create-overwrites", "origin": "wf10 OBJSTORE-CAS",
+      "file": "modules/objstore/memory/memory.ergo",
+      "from": "\t\tif st.objects.Get(key) != option.None {\n\t\t\treturn (option.None, st)\n\t\t}\n\t\tlet t = objstore.Tag(\"\\(st.writes + 1)\")",
+      "to": "\t\tlet t = objstore.Tag(\"\\(st.writes + 1)\")",
+      "rule": "A create of a present key is Exists: CreateIfAbsentRefusesSecond, and CreateHasOneWinner (every racer wins).",
+      "anchor": {"tests": ["examples:modules/objstore"]}, "killers": ["examples:modules/objstore"]
+    },
+    {
+      "name": "memory-put-ignores-tag", "origin": "wf10 OBJSTORE-CAS",
+      "file": "modules/objstore/memory/memory.ergo",
+      "from": "\t\t\tif e.Tag != tag {\n\t\t\t\treturn (option.None, st)\n\t\t\t}",
+      "to": "\t\t\tif false {\n\t\t\t\treturn (option.None, st)\n\t\t\t}",
+      "rule": "A put on a tag that is not the object's is Stale: PutIfMatchRefusesStale, and PutIfMatchHasOneWinner (every racer wins).",
+      "anchor": {"tests": ["examples:modules/objstore"]}, "killers": ["examples:modules/objstore"]
+    },
+    {
+      "name": "fakegcs-ignores-generation-match", "origin": "wf10 OBJSTORE-CAS",
+      "file": "modules/objstore/fakegcs/fakegcs.ergo",
+      "from": "\t\t\t\tif n != now {\n\t\t\t\t\treturn (0, st)\n\t\t\t\t}",
+      "to": "\t\t\t\tif false {\n\t\t\t\t\treturn (0, st)\n\t\t\t\t}",
+      "rule": "The fake keeps x-goog-if-generation-match: CreateIfAbsentRefusesSecond and PutIfMatchRefusesStale under gcs's overFake see the write win.",
+      "anchor": {"tests": ["examples:modules/objstore"]}, "killers": ["examples:modules/objstore"]
+    },
+    {
+      "name": "qualify-skips-steps", "origin": "wf10 OBJSTORE-CAS",
+      "file": "modules/objstore/qualify/qualify.ergo",
+      "from": "\t\t\ttry check(target.Name, step, i)\n",
+      "to": "\t\t\ttry check(target.Name, step, 2)\n",
+      "rule": "Qualify runs each step's own check: run only the ranged read, the store that ignores If-None-Match qualifies, and IgnoredConditionIsNamed sees it.",
+      "anchor": {"tests": ["examples:modules/objstore"]}, "killers": ["examples:modules/objstore"]
+    }
+  ]
+}

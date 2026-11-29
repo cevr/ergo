@@ -144,6 +144,38 @@
       "to": "\tb = b + aws.Optional(\"Key\", v.Key, func(s string) string { s })\n",
       "rule": "Body text is escaped: ListingRoundTrips draws keys holding & and <, which unescaped make the body not XML.",
       "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+    },
+    {
+      "name": "fake-ignores-if-none-match", "origin": "wf10 OBJSTORE-CAS",
+      "file": "modules/aws/memory/memory.ergo",
+      "from": "if ifNoneMatch == (option.Some[string]{\"*\"}) {",
+      "to": "if false {",
+      "rule": "The fake refuses If-None-Match \"*\" on a present key 412: ConditionalPutRefuses sees the second create write. (Judging owed: written under the wf10 backend crunch.)",
+      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+    },
+    {
+      "name": "handler-drops-if-match", "origin": "wf10 OBJSTORE-CAS",
+      "file": "modules/aws/memory/handler.ergo",
+      "from": "IfMatch: http.Header(r.Header, \"If-Match\"), IfNoneMatch:",
+      "to": "IfMatch: option.None, IfNoneMatch:",
+      "rule": "The handler passes If-Match to the fake: ConditionalPutRefuses over the Api sees a put on a replaced ETag write. (Judging owed.)",
+      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+    },
+    {
+      "name": "handler-drops-range", "origin": "wf10 OBJSTORE-CAS",
+      "file": "modules/aws/memory/handler.ergo",
+      "from": "Range: http.Header(r.Header, \"Range\")}",
+      "to": "Range: option.None}",
+      "rule": "The handler passes Range to the fake: RangeIsTheSlice over the Api sees the whole body. (Judging owed.)",
+      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+    },
+    {
+      "name": "fake-list-keys-not-url-encoded", "origin": "wf10 OBJSTORE-CAS",
+      "file": "modules/aws/memory/list.ergo",
+      "from": "contents.Append(entryOf(shown(key), o))",
+      "to": "contents.Append(entryOf(key, o))",
+      "rule": "With encoding-type=url the listed keys are escaped: UrlEncodedKeysListBack's keys hold control characters, which do not cross XML 1.0 unescaped. (Judging owed.)",
+      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
     }
   ]
 }
