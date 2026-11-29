@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,8 +13,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"ergo.local/prototype/internal/schemata"
 	"ergo.local/prototype/scripts/mutants/anchor"
-	"ergo.local/prototype/scripts/mutants/schemata"
 )
 
 // Builds counts the suite builds of a run (the count guard of
@@ -33,6 +36,14 @@ type schemaTree struct {
 	isolated map[string]string
 	base     map[string]*schemaBase
 	traces   atomic.Int64
+	// tests are the named tests of every folded row, each run on the
+	// tree once with no mutant; kills is what each did on each row
+	// (killsets.go).
+	tests []string
+	// spec is the spec of the .ergo rows the ergo builds of its runs fold
+	// (schemata.SpecEnv), or "".
+	spec  string
+	kills killSets
 }
 
 // schemaBase is a named test's run on the schemata tree with no mutant
@@ -44,12 +55,13 @@ type schemaBase struct {
 }
 
 // schemaEligible says why the row m cannot fold, or "": it edits a Go
-// file that is no test, regenerates nothing, and every test it names is
-// a known, green test of a Go suite.
+// file that is no test or an .ergo file (which the ergo builds its tests
+// run fold, schemata.SpecEnv), regenerates nothing, and every test it
+// names is a known, green test of a Go suite.
 func (e *engine) schemaEligible(m *Mutant) string {
 	switch {
-	case !strings.HasSuffix(m.File, ".go"):
-		return "the edit is in " + filepath.Ext(m.File) + " source, which reaches its tests through a build the tests run (no Go fold)"
+	case !strings.HasSuffix(m.File, ".go") && !strings.HasSuffix(m.File, ".ergo"):
+		return "the edit is in " + filepath.Ext(m.File) + " source, which no fold switches"
 	case strings.HasSuffix(m.File, "_test.go"):
 		return "the edit is in a test file"
 	case m.Regenerate != nil:
@@ -93,6 +105,7 @@ func (e *engine) prepareSchemata(ctx context.Context, items []item, pending []in
 	e.schema = tree
 	originals := map[string][]byte{}
 	var variants []schemata.Variant
+	var spec schemata.Spec
 	names := map[int]string{}
 	for _, i := range pending {
 		m := items[i].m
@@ -113,16 +126,22 @@ func (e *engine) prepareSchemata(ctx context.Context, items []item, pending []in
 			tree.isolated[m.Name] = "the edit does not apply: " + err.Error()
 			continue
 		}
-		id := len(variants) + 1
+		id := len(variants) + len(spec.Variants) + 1
 		names[id] = m.Name
-		variants = append(variants, schemata.Variant{ID: id, Name: m.Name, File: schemata.File{Path: m.File, Data: mutated}})
+		if strings.HasSuffix(m.File, ".ergo") {
+			spec.Variants = append(spec.Variants, schemata.SpecVariant{ID: id, Name: m.Name, Source: string(mutated), File: m.File})
+			continue
+		}
+		variants = append(variants, schemata.Variant{ID: id, Name: m.Name, Files: []schemata.File{{Path: m.File, Data: mutated}}})
 	}
-	if len(variants) == 0 {
+	if len(variants) == 0 && len(spec.Variants) == 0 {
 		return nil
 	}
 	var base []schemata.File
 	for p, data := range originals {
-		base = append(base, schemata.File{Path: p, Data: data})
+		if strings.HasSuffix(p, ".go") {
+			base = append(base, schemata.File{Path: p, Data: data})
+		}
 	}
 	dir := filepath.Join(e.cfg.Work, "schemata")
 	w := &worker{e: e, root: filepath.Join(dir, "src"), bin: filepath.Join(dir, "bin"), touched: map[string]bool{}}
@@ -133,13 +152,30 @@ func (e *engine) prepareSchemata(ctx context.Context, items []item, pending []in
 		return err
 	}
 	tree.w = w
-	folded, err := e.foldCompiled(ctx, w, base, variants, names, tree)
-	if err != nil || len(folded.Folded) == 0 {
-		return err
+	held := map[int]bool{}
+	if len(variants) > 0 {
+		folded, err := e.foldCompiled(ctx, w, base, variants, names, tree)
+		if err != nil {
+			return err
+		}
+		for id := range folded.Folded {
+			held[id] = true
+		}
+	}
+	if len(spec.Variants) > 0 {
+		if err := tree.writeSpec(dir, spec); err != nil {
+			return err
+		}
+		for _, v := range spec.Variants {
+			held[v.ID] = true
+		}
+	}
+	if len(held) == 0 {
+		return nil
 	}
 	var suites []string
 	var tests []string
-	for id := range folded.Folded {
+	for id := range held {
 		for _, t := range e.namedKnown(items[e.itemOf(items, names[id])].m) {
 			suite, _ := splitID(t)
 			if !slices.Contains(suites, suite) {
@@ -153,11 +189,12 @@ func (e *engine) prepareSchemata(ctx context.Context, items []item, pending []in
 	}
 	slices.Sort(suites)
 	slices.Sort(tests)
-	e.logf("schemata: %d rows folded into one tree (%d isolated), %d suites to build once", len(folded.Folded), len(tree.isolated), len(suites))
+	tree.tests = tests
+	e.logf("schemata: %d rows folded into one tree (%d isolated), %d suites to build once", len(held), len(tree.isolated), len(suites))
 	built := map[string]bool{}
 	for _, suite := range suites {
 		if detail := w.buildWith(ctx, "schemata", e.suite(suite), built, e.cfg.CoverDeadline); detail != "" {
-			for id := range folded.Folded {
+			for id := range held {
 				tree.isolated[names[id]] = "the schemata tree does not build " + suite + ": " + firstCompileError(detail)
 			}
 			tree.ids = map[string]int{}
@@ -182,7 +219,59 @@ func (e *engine) prepareSchemata(ctx context.Context, items []item, pending []in
 		tree.base[id] = b
 		e.logf("schemata: baseline %s ok=%v, reaches %d sites", id, b.ok, len(hits))
 	}
+	tree.readNotes(spec, names)
 	return nil
+}
+
+// writeSpec writes the spec of the .ergo rows, each at its file in the
+// tree's copy, named by its digest so that no build replays another
+// spec's answer, and makes every run of the tree name it.
+func (t *schemaTree) writeSpec(dir string, spec schemata.Spec) error {
+	for i := range spec.Variants {
+		spec.Variants[i].File = filepath.Join(t.w.root, filepath.FromSlash(spec.Variants[i].File))
+	}
+	data, err := json.Marshal(spec)
+	if err != nil {
+		return err
+	}
+	sum := sha256.Sum256(data)
+	t.spec = filepath.Join(dir, "spec-"+hex.EncodeToString(sum[:8])+".json")
+	return os.WriteFile(t.spec, data, 0o644)
+}
+
+// readNotes takes from the notes the tree's builds wrote the .ergo rows
+// none of them folded, with why, onto the isolated path: no run of the
+// tree reaches such a row's site.
+func (t *schemaTree) readNotes(spec schemata.Spec, names map[int]string) {
+	if t.spec == "" {
+		return
+	}
+	folded := map[int]bool{}
+	why := map[int]string{}
+	entries, _ := os.ReadDir(schemata.NotesDir(t.spec))
+	for _, entry := range entries {
+		data, err := os.ReadFile(filepath.Join(schemata.NotesDir(t.spec), entry.Name()))
+		if err != nil {
+			continue
+		}
+		var note schemata.Note
+		if json.Unmarshal(data, &note) != nil {
+			continue
+		}
+		for _, id := range note.Folded {
+			folded[id] = true
+		}
+		for id, w := range note.Isolated {
+			why[id] = note.Program + ": " + w
+		}
+	}
+	for _, v := range spec.Variants {
+		if folded[v.ID] {
+			continue
+		}
+		t.isolated[names[v.ID]] = orElse(why[v.ID], "no ergo build its tests ran on the schemata tree reads its file")
+		delete(t.ids, names[v.ID])
+	}
 }
 
 func orElse(a, b string) string {
@@ -212,6 +301,9 @@ func (t *schemaTree) run(ctx context.Context, s *Suite, test, mutant string, dea
 	trace := filepath.Join(t.w.bin, "trace-"+strconv.FormatInt(t.traces.Add(1), 10))
 	argv, cwd, env := e.argv(s, t.w.root, t.w.bin, test, deadline)
 	env = append(env, schemata.TraceEnv+"="+trace)
+	if t.spec != "" {
+		env = append(env, schemata.SpecEnv+"="+t.spec)
+	}
 	if mutant != "" {
 		env = append(env, MutantVariable+"="+mutant)
 	}
@@ -264,11 +356,26 @@ func (e *engine) judgeSchemata(ctx context.Context, w *worker, m *Mutant) (r Res
 		return Result{}, false
 	}
 	r.checked = true
-	for _, tid := range named {
+	order := slices.Clone(named)
+	if e.cfg.KillSets {
+		for _, tid := range t.tests {
+			if !slices.Contains(order, tid) {
+				order = append(order, tid)
+			}
+		}
+	}
+	outcomes := map[string]string{}
+	for _, tid := range order {
+		isNamed := slices.Contains(named, tid)
 		b := t.base[tid]
 		if b == nil || !b.ok {
-			e.logf("%s: isolated: %s %s", m.Name, tid, orElse(b.detailOf(), "has no run on the schemata tree"))
-			return Result{}, false
+			if isNamed && r.Killer == "" {
+				e.logf("%s: isolated: %s %s", m.Name, tid, orElse(b.detailOf(), "has no run on the schemata tree"))
+				t.unjudged(m.Name, tid+" "+orElse(b.detailOf(), "has no run on the schemata tree"))
+				return Result{}, false
+			}
+			outcomes[tid] = killDoubt
+			continue
 		}
 		if !b.hits[id] {
 			continue
@@ -280,21 +387,40 @@ func (e *engine) judgeSchemata(ctx context.Context, w *worker, m *Mutant) (r Res
 			r.Status, r.Detail = "", "interrupted"
 			return r, true
 		}
+		doubt := ""
 		switch {
 		case o.timeout || !o.started:
-			e.logf("%s: isolated: %s did not end as a test on the schemata tree", m.Name, tid)
-			return Result{}, false
+			doubt = tid + " did not end as a test on the schemata tree"
 		case o.reason == "":
-			r.Ran = append(r.Ran, tid)
+			outcomes[tid] = killPassed
+			if isNamed && r.Killer == "" {
+				r.Ran = append(r.Ran, tid)
+			}
 		case !hits[id]:
-			e.logf("%s: isolated: %s failed on the schemata tree without reaching the site", m.Name, tid)
-			return Result{}, false
+			doubt = tid + " failed on the schemata tree without reaching the site"
 		default:
-			r.Ran = append(r.Ran, tid)
-			r.Status, r.Killer, r.Killers, r.Reason = Killed, tid, []string{tid}, o.reason
-			r.Detail = lastLines(o.tail, 30)
-			return r, true
+			outcomes[tid] = killKilled
+			if isNamed && r.Killer == "" {
+				r.Ran = append(r.Ran, tid)
+				r.Status, r.Killer, r.Killers, r.Reason = Killed, tid, []string{tid}, o.reason
+				r.Detail = lastLines(o.tail, 30)
+				if !e.cfg.KillSets {
+					return r, true
+				}
+			}
 		}
+		if doubt != "" {
+			if isNamed && r.Killer == "" {
+				e.logf("%s: isolated: %s", m.Name, doubt)
+				t.unjudged(m.Name, doubt)
+				return Result{}, false
+			}
+			outcomes[tid] = killDoubt
+		}
+	}
+	t.record(m.Name, outcomes)
+	if r.Killer != "" {
+		return r, true
 	}
 	e.logf("%s: isolated: no test killed it on the schemata tree; the isolated path confirms the verdict", m.Name)
 	return Result{}, false

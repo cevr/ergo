@@ -180,6 +180,9 @@ type program struct {
 	rootCheck *loader
 	// stdOverrides holds overlaid stdlib file texts when checked through an overlayFS.
 	stdOverrides map[string]map[string]string
+	// checked is the folder the program was checked from: a mutant
+	// schemata build checks it again with one file replaced (schemata.go).
+	checked string
 }
 
 // loader reads and checks one program.
@@ -411,7 +414,7 @@ func checkDirFull(fsys FS, dir string, platform gobind.Platform, modCache string
 		}
 	}
 	prepareStd(nil)
-	p := &program{texts: l.texts, bindings: l.bindings, dir: l.root, platform: platform, rootCheck: l, stdOverrides: l.stdOverrides}
+	p := &program{texts: l.texts, bindings: l.bindings, dir: l.root, platform: platform, rootCheck: l, stdOverrides: l.stdOverrides, checked: dir}
 	if found {
 		p.module, p.modRoot, p.trust = l.module, l.root, l.trust
 	}

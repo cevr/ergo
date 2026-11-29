@@ -119,11 +119,15 @@ func TestSchemataVerdictMatchesIsolated(t *testing.T) {
 var buildsLine = regexp.MustCompile(`builds: (\d+) of mutated copies, (\d+) of the schemata tree`)
 
 func schemataRun(t *testing.T, root string, fold bool) (map[string]Result, [2]int) {
+	return schemataRunIn(t, root, "one", fold)
+}
+
+func schemataRunIn(t *testing.T, root, pkg string, fold bool) (map[string]Result, [2]int) {
 	t.Helper()
 	out := filepath.Join(t.TempDir(), "results.json")
 	var stdout, stderr strings.Builder
 	code := run([]string{"-root", root, "-work", t.TempDir(), "-fresh", "-resume=false", "-workers", "1", "-tests", "1",
-		"-schemata=" + strconv.FormatBool(fold), "-json", out, filepath.Join(root, "one")}, &stdout, &stderr)
+		"-schemata=" + strconv.FormatBool(fold), "-json", out, filepath.Join(root, pkg)}, &stdout, &stderr)
 	if code == 2 {
 		t.Fatalf("schemata=%v: exit %d\n%s\n%s", fold, code, stdout.String(), stderr.String())
 	}
