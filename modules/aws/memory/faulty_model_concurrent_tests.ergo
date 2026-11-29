@@ -97,6 +97,10 @@ type awsModelStage {
 	api s3.Api,
 } implements testing.Stage[awsPathAct, awsPathObs]
 
+// The context testing.Stage's laws run under: the stage over the HTTP
+// client in front of a fake.
+let lawModelStage = context { testing.Stage[awsPathAct, awsPathObs]: awsModelStage{api: s3.New(http.InMemory(Handler(NewMemory())), aws.Unsigned)} }
+
 func Do(st awsModelStage, act awsPathAct) fails testing.Refused {
 	let _ = applyS3StoreAct(st.api, act) catch {
 	case awsPathDriveErr as e:
