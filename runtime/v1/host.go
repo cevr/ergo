@@ -852,38 +852,132 @@ func FSRemove(path string) error {
 	return nil
 }
 
-// fileLocks are the descriptors of the locks FSLockFile holds, by a
-// number it gives each lock and never gives again (a descriptor's number
-// is reused once it is closed). So FSUnlockFile closes only a descriptor
-// this process locked, once: a second unlock of a lock, or one of a
-// number no lock gave, closes nothing.
+// fileLocks are the locks FSLockFile holds, by a number it gives each
+// lock and never gives again (a descriptor's number is reused once it is
+// closed): each lock's descriptor and its path's turn. So FSUnlockFile
+// closes only a descriptor this process locked, once: a second unlock of
+// a lock, or one of a number no lock gave, closes nothing.
 var fileLocks = struct {
 	sync.Mutex
 	next int
-	held map[int]int
-}{held: map[int]int{}}
+	held map[int]heldLock
+}{held: map[int]heldLock{}}
+
+type heldLock struct {
+	fd   int
+	path string
+}
+
+// lockTurns are the turns of this process's callers of FSLockFile, by
+// path: one caller holds a path's turn at a time, and a release hands it
+// to the caller that has waited longest (first in, first out). So within
+// one process a waiter takes the lock after at most one release for each
+// caller queued before it, however often another caller takes it again
+// (a hot re-taker queues behind the waiter). flock alone gives no such
+// order: a released lock goes to whichever caller's next try wins, and a
+// caller that re-takes at once wins over one that sleeps between tries.
+var lockTurns = struct {
+	sync.Mutex
+	paths map[string]*lockTurn
+	// releases counts the turns released, for the fairness test.
+	releases int
+}{paths: map[string]*lockTurn{}}
+
+type lockTurn struct {
+	held    bool
+	waiting []chan struct{}
+}
+
+// takeTurn takes path's turn: at once when it is free and no caller
+// waits, else when a release hands it over, until wait has passed. It
+// reports whether it took the turn. A caller that gives up leaves the
+// queue; a turn handed to it as it gave up is passed on.
+func takeTurn(path string, wait time.Duration) bool {
+	lockTurns.Lock()
+	t := lockTurns.paths[path]
+	if t == nil {
+		t = &lockTurn{}
+		lockTurns.paths[path] = t
+	}
+	if !t.held && len(t.waiting) == 0 {
+		t.held = true
+		lockTurns.Unlock()
+		return true
+	}
+	if wait <= 0 {
+		lockTurns.Unlock()
+		return false
+	}
+	ch := make(chan struct{})
+	t.waiting = append(t.waiting, ch)
+	lockTurns.Unlock()
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-ch:
+		return true
+	case <-timer.C:
+	}
+	lockTurns.Lock()
+	defer lockTurns.Unlock()
+	for i, w := range t.waiting {
+		if w == ch {
+			t.waiting = slices.Delete(t.waiting, i, i+1)
+			return false
+		}
+	}
+	// The turn was handed over as the wait ended: take it.
+	return true
+}
+
+// releaseTurn hands path's turn to its longest waiter, or frees it.
+func releaseTurn(path string) {
+	lockTurns.Lock()
+	defer lockTurns.Unlock()
+	lockTurns.releases++
+	t := lockTurns.paths[path]
+	if t == nil {
+		return
+	}
+	if len(t.waiting) > 0 {
+		next := t.waiting[0]
+		t.waiting = t.waiting[1:]
+		close(next)
+		return
+	}
+	t.held = false
+	delete(lockTurns.paths, path)
+}
 
 // FSLockFile is the body of fs.Host's LockFile: an exclusive kernel lock
 // (flock) on the file at path, made with mode 0666 less the umask when it
-// is missing, and the lock's number. It tries at once, then again after
-// pauses of 1 ms doubling to 32 ms, until wait has passed; a lock still
-// held by another open of the file is -1 with no error (None). The lock
-// is on the open file description, so two LockFile calls of one process
-// exclude each other as two processes do, and the kernel releases it
-// when the process ends, however it ends. The descriptor is
-// close-on-exec, so a program the holder starts does not keep the lock.
+// is missing, and the lock's number. Within this process the callers of
+// one path take it in turn, first come first served (lockTurns); across
+// processes it tries the kernel lock at once, then again after pauses of
+// 1 ms doubling to 32 ms. Both waits together end when wait has passed;
+// a lock still held then is -1 with no error (None), and the caller
+// holds nothing: no turn, no descriptor. The lock is on the open file
+// description, so two LockFile calls of one process exclude each other
+// as two processes do, and the kernel releases it when the process ends,
+// however it ends. The descriptor is close-on-exec, so a program the
+// holder starts does not keep the lock.
 //
 //ergo:host
 //ergo:wait none
 func FSLockFile(path string, wait time.Duration) (int, error) {
-	fd, err := flockFile(path, wait)
+	deadline := time.Now().Add(wait)
+	if !takeTurn(path, wait) {
+		return -1, nil
+	}
+	fd, err := flockFile(path, time.Until(deadline))
 	if fd < 0 {
+		releaseTurn(path)
 		return -1, err
 	}
 	fileLocks.Lock()
 	defer fileLocks.Unlock()
 	fileLocks.next++
-	fileLocks.held[fileLocks.next] = fd
+	fileLocks.held[fileLocks.next] = heldLock{fd: fd, path: path}
 	return fileLocks.next, nil
 }
 
@@ -915,17 +1009,19 @@ func flockFile(path string, wait time.Duration) (int, error) {
 }
 
 // FSUnlockFile is the body of fs.Host's UnlockFile: it closes the
-// descriptor of the lock FSLockFile numbered n, which releases the lock.
+// descriptor of the lock FSLockFile numbered n, which releases the lock,
+// and hands its path's turn to the longest waiter of this process.
 //
 //ergo:host
 //ergo:wait none
 func FSUnlockFile(n int) {
 	fileLocks.Lock()
-	fd, held := fileLocks.held[n]
+	l, held := fileLocks.held[n]
 	delete(fileLocks.held, n)
 	fileLocks.Unlock()
 	if held {
-		_ = syscall.Close(fd)
+		_ = syscall.Close(l.fd)
+		releaseTurn(l.path)
 	}
 }
 
