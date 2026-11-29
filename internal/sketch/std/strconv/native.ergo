@@ -1,0 +1,350 @@
+// The native bodies of strconv's Go-bound functions
+// (docs/specs/native-backend/std-externs.md): Ergo over the prelude's
+// slice and string operations. The Go route keeps calling Go's strconv;
+// the native route links these through std's native.externs, and each
+// law below holds a body equal to its Go binding on the Go route.
+
+import go strconv
+
+let maxUint64 uint64 = 18446744073709551615
+
+let digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+
+// appendBits is out with u in base appended, a "-" first when neg: Go's
+// strconv.formatBits. It finds the largest power of base not above u and
+// writes one digit per power, so it needs no scratch buffer.
+func appendBits(out []byte, u uint64, base int, neg bool) []byte {
+	if base < 2 || base > 36 {
+		Unreachable("strconv: illegal AppendInt/FormatInt base")
+	}
+	let b = uint64(base)
+	let mut o = out
+	if neg {
+		o = o.Append('-')
+	}
+	if u < b {
+		return o.Append(digits[int(u)])
+	}
+	let mut pow = b
+	for pow <= u / b {
+		pow = pow * b
+	}
+	let mut rest = u
+	for pow > uint64(0) {
+		o = o.Append(digits[int(rest / pow)])
+		rest = rest % pow
+		pow = pow / b
+	}
+	o
+}
+
+// magnitude is |n| as a uint64, MinInt64 included.
+func magnitude(n int64) uint64 {
+	if n < int64(0) {
+		return uint64(0) - uint64(n)
+	}
+	uint64(n)
+}
+
+func formatInt(n int64, base int) string { appendBits(MakeSlice[byte](20), magnitude(n), base, n < int64(0)).Text() }
+
+func formatUint(n uint64, base int) string { appendBits(MakeSlice[byte](20), n, base, false).Text() }
+
+func itoa(n int) string { formatInt(int64(n), 10) }
+
+func formatBool(b bool) string {
+	if b {
+		return "true"
+	}
+	"false"
+}
+
+func appendInt(out []byte, n int64, base int) []byte { appendBits(out, magnitude(n), base, n < int64(0)) }
+
+func appendUint(out []byte, n uint64, base int) []byte { appendBits(out, n, base, false) }
+
+// legalBase maps any int to a base strconv takes, 2 to 36.
+func legalBase(base int) int { ((base % 35) + 35) % 35 + 2 }
+
+// FormatAgreesWithGo: formatInt, formatUint, itoa, formatBool and the
+// appenders write what Go's strconv writes, MinInt64, MaxUint64 and zero
+// among the drawn values.
+law FormatAgreesWithGo(n int64, u uint64, base int, b bool, prefix string) { formatBody(n, u, legalBase(base), b, prefix) == formatGo(n, u, legalBase(base), b, prefix) }
+
+func formatBody(n int64, u uint64, bs int, b bool, prefix string) string {
+	"\(formatInt(n, bs)) \(formatUint(u, bs)) \(itoa(int(n))) \(formatBool(b)) \(appendInt(prefix.Bytes(), n, bs).Text()) \(appendUint(prefix.Bytes(), u, bs).Text())"
+}
+
+func formatGo(n int64, u uint64, bs int, b bool, prefix string) string {
+	"\(strconv.FormatInt(n, bs)) \(strconv.FormatUint(u, bs)) \(strconv.Itoa(int(n))) \(strconv.FormatBool(b)) \(AppendInt(prefix.Bytes(), n, bs).Text()) \(AppendUint(prefix.Bytes(), u, bs).Text())"
+}
+
+let edgeInts = []int64{int64(0), int64(1), int64(-1), int64(9223372036854775807), int64(-9223372036854775807) - int64(1)}
+
+let edgeUints = []uint64{uint64(0), maxUint64, uint64(35), uint64(36)}
+
+// FormatAgreesAtTheEdges: the same at the values a draw may miss:
+// MinInt64, MaxInt64, MaxUint64, zero and the base itself.
+law FormatAgreesAtTheEdges(base int, k int) { formatBody(edgeInts[((k % 5) + 5) % 5], edgeUints[((k % 4) + 4) % 4], legalBase(base), true, "") == formatGo(edgeInts[((k % 5) + 5) % 5], edgeUints[((k % 4) + 4) % 4], legalBase(base), true, "") }
+
+// parseDecimal is the base-10 read of Atoi and ParseInt at bits bits
+// (1 to 64), as runtime/v1's StrconvParseInt writes it: an optional sign,
+// then digits; an overflow ends the read at the largest magnitude, and
+// the sign check then decides.
+func parseDecimal(s string, bits int) int64 fails Malformed | OutOfRange {
+	let mut i = 0
+	let mut neg = false
+	if s.Len() > 0 && (s[0] == '+' || s[0] == '-') {
+		neg = s[0] == '-'
+		i = 1
+	}
+	if i == s.Len() {
+		return Malformed{Text: s}
+	}
+	let cutoff = maxUint64 / uint64(10) + uint64(1)
+	let maxVal = ((uint64(1) << uint64(bits-1)) << uint64(1)) - uint64(1)
+	let mut n = uint64(0)
+	let mut over = false
+	for i < s.Len() && !over {
+		let c = s[i]
+		if c < '0' || c > '9' {
+			return Malformed{Text: s}
+		}
+		if n >= cutoff {
+			n = maxVal
+			over = true
+		} else {
+			let n1 = n * uint64(10) + uint64(c - '0')
+			if n1 < n * uint64(10) || n1 > maxVal {
+				n = maxVal
+				over = true
+			} else {
+				n = n1
+			}
+		}
+		i = i + 1
+	}
+	let limit = uint64(1) << uint64(bits-1)
+	if (!neg && n >= limit) || (neg && n > limit) {
+		return OutOfRange{Text: s}
+	}
+	if neg {
+		return int64(uint64(0) - n)
+	}
+	int64(n)
+}
+
+func atoi(s string) int fails Malformed | OutOfRange { int(try parseDecimal(s, 64)) }
+
+// digitValue is the value of the digit c in bases up to 36, or 36 when c
+// is no digit.
+func digitValue(c byte) uint64 {
+	if c >= '0' && c <= '9' {
+		return uint64(c - '0')
+	}
+	let l = c | byte(32)
+	if l >= 'a' && l <= 'z' {
+		return uint64(l - 'a') + uint64(10)
+	}
+	uint64(36)
+}
+
+// underscoreOK is Go's strconv.underscoreOK: underscores of a base-0
+// literal appear only between digits or between the prefix and a digit.
+func underscoreOK(s0 string) bool {
+	let mut saw = '^'
+	let mut i = 0
+	let mut s = s0
+	if s.Len() >= 1 && (s[0] == '-' || s[0] == '+') {
+		s = s.Slice(1, s.Len())
+	}
+	let mut hex = false
+	if s.Len() >= 2 && s[0] == '0' {
+		let l = s[1] | byte(32)
+		if l == 'b' || l == 'o' || l == 'x' {
+			hex = l == 'x'
+			i = 2
+			saw = '0'
+		}
+	}
+	for i < s.Len() {
+		let c = s[i]
+		if (c >= '0' && c <= '9') || (hex && (c | byte(32)) >= 'a' && (c | byte(32)) <= 'f') {
+			saw = '0'
+		} else if c == '_' {
+			if saw != '0' {
+				return false
+			}
+			saw = '_'
+		} else {
+			if saw == '_' {
+				return false
+			}
+			saw = '!'
+		}
+		i = i + 1
+	}
+	saw != '_'
+}
+
+// parseUnsigned is Go's strconv.ParseUint for a base 0 or 2..36 and bits
+// 1..64: Malformed or OutOfRange as ParseUint's ErrSyntax and ErrRange,
+// and on OutOfRange the largest value, which parseSigned reads.
+func parseUnsigned(s0 string, base0 int, bits int) uint64 fails Malformed | OutOfRange {
+	if s0 == "" {
+		return Malformed{Text: s0}
+	}
+	let base0Given = base0 == 0
+	let mut base = base0
+	let mut s = s0
+	if base0Given {
+		base = 10
+		if s[0] == '0' {
+			if s.Len() >= 3 && (s[1] | byte(32)) == 'b' {
+				base = 2
+				s = s.Slice(2, s.Len())
+			} else if s.Len() >= 3 && (s[1] | byte(32)) == 'o' {
+				base = 8
+				s = s.Slice(2, s.Len())
+			} else if s.Len() >= 3 && (s[1] | byte(32)) == 'x' {
+				base = 16
+				s = s.Slice(2, s.Len())
+			} else {
+				base = 8
+				s = s.Slice(1, s.Len())
+			}
+		}
+	}
+	let b = uint64(base)
+	let maxVal = ((uint64(1) << uint64(bits-1)) << uint64(1)) - uint64(1)
+	let cutoff = maxUint64 / b + uint64(1)
+	let mut underscores = false
+	let mut n = uint64(0)
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c == '_' && base0Given {
+			underscores = true
+			continue
+		}
+		let d = digitValue(c)
+		if d >= b {
+			return Malformed{Text: s0}
+		}
+		if n >= cutoff {
+			return OutOfRange{Text: s0}
+		}
+		n = n * b
+		let n1 = n + d
+		if n1 < n || n1 > maxVal {
+			return OutOfRange{Text: s0}
+		}
+		n = n1
+	}
+	if underscores && !underscoreOK(s0) {
+		return Malformed{Text: s0}
+	}
+	n
+}
+
+// parseInt is ParseInt: base 10 by parseDecimal, as runtime/v1 reads it,
+// any other base as Go's strconv.ParseInt. A base outside 0 and 2..36, or
+// bits outside 0..64, is a defect.
+func parseInt(s string, base int, bits0 int) int64 fails Malformed | OutOfRange {
+	if base != 0 && (base < 2 || base > 36) {
+		Unreachable("strconv.ParseInt: invalid base " + itoa(base))
+	}
+	if bits0 < 0 || bits0 > 64 {
+		Unreachable("strconv.ParseInt: invalid bit size " + itoa(bits0))
+	}
+	let bits = if bits0 == 0 { 64 } else { bits0 }
+	if base == 10 {
+		return try parseDecimal(s, bits)
+	}
+	if s == "" {
+		return Malformed{Text: s}
+	}
+	let neg = s[0] == '-'
+	let body = if s[0] == '+' || s[0] == '-' { s.Slice(1, s.Len()) } else { s }
+	let mut big = false
+	let mut u = parseUnsigned(body, base, bits) catch {
+	case Malformed:
+		return Malformed{Text: s}
+	case OutOfRange:
+		big = true
+		uint64(0)
+	}
+	if big {
+		return OutOfRange{Text: s}
+	}
+	let cutoff = uint64(1) << uint64(bits-1)
+	if (!neg && u >= cutoff) || (neg && u > cutoff) {
+		return OutOfRange{Text: s}
+	}
+	if neg {
+		u = uint64(0) - u
+	}
+	int64(u)
+}
+
+// outcome is a parse's result as text: the number, or the failure and
+// its text, so a law compares two parses with one ==.
+func outcome(f func() int64 fails Malformed | OutOfRange) string {
+	let n = f() catch {
+	case Malformed as m:
+		return "Malformed " + m.Text
+	case OutOfRange as o:
+		return "OutOfRange " + o.Text
+	}
+	"ok " + formatInt(n, 10)
+}
+
+// litOf is s as a numeric literal of the drawn kind: a draw of mostly
+// digits, prefixes, signs and underscores, so a parse sees each path.
+func litOf(s string, kind int) string {
+	let k = ((kind % 6) + 6) % 6
+	let mut o = MakeSlice[byte](s.Len() + 3)
+	if k == 1 {
+		o = o.AppendString("-")
+	} else if k == 2 {
+		o = o.AppendString("+0x")
+	} else if k == 3 {
+		o = o.AppendString("0b")
+	} else if k == 4 {
+		o = o.AppendString("-0o")
+	}
+	for i in 0..s.Len() {
+		let c = s[i]
+		if k == 5 {
+			o = o.Append(c)
+		} else if c % byte(7) == byte(0) {
+			o = o.Append('_')
+		} else {
+			o = o.Append('0' + c % byte(10))
+		}
+	}
+	o.Text()
+}
+
+// ParseAgreesWithGo: atoi and parseInt read what Go's (runtime/v1's) Atoi
+// and ParseInt read and fail where they fail, on texts of digits, signs,
+// prefixes and underscores and on arbitrary bytes, every base and bit
+// size.
+law ParseAgreesWithGo(s string, kind int, base int, bits int) { parseBody(litOf(s, kind), parseBase(base), ((bits % 65) + 65) % 65) == parseGo(litOf(s, kind), parseBase(base), ((bits % 65) + 65) % 65) }
+
+func parseBase(base int) int {
+	if base % 3 == 0 {
+		return 0
+	}
+	if base % 3 == 1 {
+		return 10
+	}
+	legalBase(base)
+}
+
+func parseBody(t string, bs int, bz int) string {
+	outcome(func() int64 fails Malformed | OutOfRange { int64(try atoi(t)) }) + " " + outcome(func() int64 fails Malformed | OutOfRange { try parseInt(t, bs, bz) })
+}
+
+func parseGo(t string, bs int, bz int) string {
+	outcome(func() int64 fails Malformed | OutOfRange { int64(try Atoi(t)) }) + " " + outcome(func() int64 fails Malformed | OutOfRange { try ParseInt(t, bs, bz) })
+}

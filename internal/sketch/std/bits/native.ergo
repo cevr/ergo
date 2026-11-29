@@ -1,0 +1,193 @@
+// The native bodies of bits' Go-bound functions
+// (docs/specs/native-backend/std-externs.md). onesCount64,
+// leadingZeros64, trailingZeros64, mul64 and div64 are the reference
+// bodies of runtime primitives (one instruction each on amd64 and arm64:
+// POPCNT, LZCNT, TZCNT, MUL, DIV); the others are Ergo over them. Each
+// law holds a body equal to Go's math/bits on the Go route.
+
+let m0 uint64 = 0x5555555555555555
+let m1 uint64 = 0x3333333333333333
+let m2 uint64 = 0x0f0f0f0f0f0f0f0f
+let h01 uint64 = 0x0101010101010101
+let mask32 uint64 = 0xffffffff
+
+func onesCount64(x0 uint64) int {
+	let mut x = x0 - ((x0 >> uint64(1)) & m0)
+	x = ((x >> uint64(2)) & m1) + (x & m1)
+	x = ((x >> uint64(4)) + x) & m2
+	int((x * h01) >> uint64(56))
+}
+
+func trailingZeros64(x uint64) int {
+	if x == uint64(0) {
+		return 64
+	}
+	onesCount64((x & (uint64(0) - x)) - uint64(1))
+}
+
+func len64(x0 uint64) int {
+	let mut x = x0
+	let mut n = 0
+	if x >= uint64(1) << uint64(32) {
+		x = x >> uint64(32)
+		n = 32
+	}
+	if x >= uint64(1) << uint64(16) {
+		x = x >> uint64(16)
+		n = n + 16
+	}
+	if x >= uint64(1) << uint64(8) {
+		x = x >> uint64(8)
+		n = n + 8
+	}
+	for x != uint64(0) {
+		x = x >> uint64(1)
+		n = n + 1
+	}
+	n
+}
+
+func leadingZeros64(x uint64) int { 64 - len64(x) }
+
+func onesCount(x uint) int { onesCount64(uint64(x)) }
+
+func trailingZeros(x uint) int { trailingZeros64(uint64(x)) }
+
+func leadingZeros(x uint) int { leadingZeros64(uint64(x)) }
+
+func lenUint(x uint) int { len64(uint64(x)) }
+
+func rotateLeft64(x uint64, k int) uint64 {
+	let s = uint64(k & 63)
+	(x << s) | (x >> ((uint64(64) - s) & uint64(63)))
+}
+
+func rotateLeft32(x uint32, k int) uint32 {
+	let s = uint32(k & 31)
+	(x << s) | (x >> ((uint32(32) - s) & uint32(31)))
+}
+
+func add64(x uint64, y uint64, carry uint64) (uint64, uint64) {
+	let sum = x + y + carry
+	(sum, ((x & y) | ((x | y) & ^sum)) >> uint64(63))
+}
+
+func sub64(x uint64, y uint64, borrow uint64) (uint64, uint64) {
+	let diff = x - y - borrow
+	(diff, ((^x & y) | (^(x ^ y) & diff)) >> uint64(63))
+}
+
+// mul64 is the 128-bit product of x and y, high word first, from 32-bit
+// halves.
+func mul64(x uint64, y uint64) (uint64, uint64) {
+	let x0 = x & mask32
+	let x1 = x >> uint64(32)
+	let y0 = y & mask32
+	let y1 = y >> uint64(32)
+	let w0 = x0 * y0
+	let t = x1 * y0 + (w0 >> uint64(32))
+	let w1 = (t & mask32) + x0 * y1
+	(x1 * y1 + (t >> uint64(32)) + (w1 >> uint64(32)), x * y)
+}
+
+// div64 is the quotient and remainder of (hi, lo) by y, as Go's Div64 (a
+// long division in 32-bit digits, Hacker's Delight's divlu); y == 0 or
+// y <= hi is a defect, as Go's panics.
+func div64(hi uint64, lo uint64, y0 uint64) (uint64, uint64) {
+	if y0 == uint64(0) {
+		Unreachable("integer divide by zero")
+	}
+	if y0 <= hi {
+		Unreachable("integer overflow")
+	}
+	if hi == uint64(0) {
+		return (lo / y0, lo % y0)
+	}
+	let s = uint64(leadingZeros64(y0))
+	let y = y0 << s
+	let yn1 = y >> uint64(32)
+	let yn0 = y & mask32
+	let un32s = if s == uint64(0) { hi } else { (hi << s) | (lo >> (uint64(64) - s)) }
+	let un10 = lo << s
+	let un1 = un10 >> uint64(32)
+	let un0 = un10 & mask32
+	let mut q1 = un32s / yn1
+	let mut rhat = un32s - q1 * yn1
+	for q1 >= (uint64(1) << uint64(32)) || q1 * yn0 > (uint64(1) << uint64(32)) * rhat + un1 {
+		q1 = q1 - uint64(1)
+		rhat = rhat + yn1
+		if rhat >= (uint64(1) << uint64(32)) {
+			break
+		}
+	}
+	let un21 = un32s * (uint64(1) << uint64(32)) + un1 - q1 * y
+	let mut q0 = un21 / yn1
+	rhat = un21 - q0 * yn1
+	for q0 >= (uint64(1) << uint64(32)) || q0 * yn0 > (uint64(1) << uint64(32)) * rhat + un0 {
+		q0 = q0 - uint64(1)
+		rhat = rhat + yn1
+		if rhat >= (uint64(1) << uint64(32)) {
+			break
+		}
+	}
+	(q1 * (uint64(1) << uint64(32)) + q0, (un21 * (uint64(1) << uint64(32)) + un0 - q0 * y) >> s)
+}
+
+// spread is x with its bits moved by the drawn k, so a case reaches the
+// edges: 0, all ones, one bit, the top bit.
+func spread(x uint64, k int) uint64 {
+	let i = ((k % 6) + 6) % 6
+	if i == 0 {
+		return uint64(0)
+	}
+	if i == 1 {
+		return ^uint64(0)
+	}
+	if i == 2 {
+		return uint64(1) << uint64(k & 63)
+	}
+	if i == 3 {
+		return x >> uint64(k & 63)
+	}
+	x
+}
+
+func countsBody(x uint64, k int) string {
+	"\(onesCount64(x)) \(trailingZeros64(x)) \(leadingZeros64(x)) \(len64(x)) \(onesCount(uint(x))) \(trailingZeros(uint(x))) \(leadingZeros(uint(x))) \(lenUint(uint(x))) \(rotateLeft64(x, k)) \(rotateLeft32(uint32(x), k))"
+}
+
+func countsGo(x uint64, k int) string {
+	"\(OnesCount64(x)) \(TrailingZeros64(x)) \(LeadingZeros64(x)) \(Len64(x)) \(OnesCount(uint(x))) \(TrailingZeros(uint(x))) \(LeadingZeros(uint(x))) \(Len(uint(x))) \(RotateLeft64(x, k)) \(RotateLeft32(uint32(x), k))"
+}
+
+// CountsAgreeWithGo: the bit counts, lengths and rotations equal Go's,
+// at 0, all ones, each single bit and drawn words, negative rotations
+// included.
+law CountsAgreeWithGo(x uint64, k int) { countsBody(spread(x, k), k) == countsGo(spread(x, k), k) }
+
+func wideBody(x uint64, y uint64, c uint64) string {
+	let (s, sc) = add64(x, y, c & uint64(1))
+	let (d, db) = sub64(x, y, c & uint64(1))
+	let (h, l) = mul64(x, y)
+	"\(s) \(sc) \(d) \(db) \(h) \(l)"
+}
+
+func wideGo(x uint64, y uint64, c uint64) string {
+	let (s, sc) = Add64(x, y, c & uint64(1))
+	let (d, db) = Sub64(x, y, c & uint64(1))
+	let (h, l) = Mul64(x, y)
+	"\(s) \(sc) \(d) \(db) \(h) \(l)"
+}
+
+// WideAgreesWithGo: add64, sub64 and mul64 equal Go's, carries and the
+// high word included.
+law WideAgreesWithGo(x uint64, y uint64, c uint64, k int, j int) { wideBody(spread(x, k), spread(y, j), c) == wideGo(spread(x, k), spread(y, j), c) }
+
+// DivAgreesWithGo: div64 equals Go's Div64 wherever Go's does not panic.
+law DivAgreesWithGo(hi uint64, lo uint64, y uint64, k int, j int) {
+	let yy = spread(y, k) | uint64(1)
+	let hh = spread(hi, j) % yy
+	let (q, r) = div64(hh, lo, yy)
+	let (gq, gr) = Div64(hh, lo, yy)
+	"\(q) \(r)" == "\(gq) \(gr)"
+}

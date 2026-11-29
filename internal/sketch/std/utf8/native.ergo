@@ -1,0 +1,209 @@
+// The native bodies of utf8's Go-bound functions
+// (docs/specs/native-backend/std-externs.md): Ergo over byte reads of a
+// string. The Go route keeps Go's unicode/utf8; the native route links
+// these through std's native.externs, and each law holds a body equal to
+// its Go binding on the Go route.
+
+import go unicode/utf8
+
+let runeError rune = rune(65533)
+
+// secondRange is the low and high bound of the second byte of a sequence
+// whose first byte is c (c in 0xC2..0xF4), as Go's acceptRanges.
+func secondLow(c byte) byte {
+	if c == byte(0xE0) {
+		return byte(0xA0)
+	}
+	if c == byte(0xF0) {
+		return byte(0x90)
+	}
+	byte(0x80)
+}
+
+func secondHigh(c byte) byte {
+	if c == byte(0xED) {
+		return byte(0x9F)
+	}
+	if c == byte(0xF4) {
+		return byte(0x8F)
+	}
+	byte(0xBF)
+}
+
+// seqLen is the length of the sequence whose first byte is c: 1 for
+// ASCII, 2 to 4 for a lead byte, 0 for a byte that begins none.
+func seqLen(c byte) int {
+	if c < byte(0x80) {
+		return 1
+	}
+	if c < byte(0xC2) {
+		return 0
+	}
+	if c < byte(0xE0) {
+		return 2
+	}
+	if c < byte(0xF0) {
+		return 3
+	}
+	if c < byte(0xF5) {
+		return 4
+	}
+	0
+}
+
+func isCont(c byte) bool { c >= byte(0x80) && c <= byte(0xBF) }
+
+// decodeAt is the rune at byte i of s and its size: Go's
+// DecodeRuneInString of s[i:], (U+FFFD, 1) for an invalid byte and
+// (U+FFFD, 0) at the end.
+func decodeAt(s string, i int) Decoded {
+	let n = s.Len() - i
+	if n < 1 {
+		return Decoded{Rune: runeError, Size: 0}
+	}
+	let c = s[i]
+	let l = seqLen(c)
+	if l == 1 {
+		return Decoded{Rune: rune(c), Size: 1}
+	}
+	if l == 0 || n < 2 {
+		return Decoded{Rune: runeError, Size: 1}
+	}
+	let c1 = s[i+1]
+	if c1 < secondLow(c) || c1 > secondHigh(c) {
+		return Decoded{Rune: runeError, Size: 1}
+	}
+	if l == 2 {
+		return Decoded{Rune: (rune(c & byte(0x1F)) << rune(6)) | rune(c1 & byte(0x3F)), Size: 2}
+	}
+	if n < 3 || !isCont(s[i+2]) {
+		return Decoded{Rune: runeError, Size: 1}
+	}
+	let c2 = s[i+2]
+	if l == 3 {
+		return Decoded{Rune: (rune(c & byte(0x0F)) << rune(12)) | (rune(c1 & byte(0x3F)) << rune(6)) | rune(c2 & byte(0x3F)), Size: 3}
+	}
+	if n < 4 || !isCont(s[i+3]) {
+		return Decoded{Rune: runeError, Size: 1}
+	}
+	let c3 = s[i+3]
+	Decoded{Rune: (rune(c & byte(0x07)) << rune(18)) | (rune(c1 & byte(0x3F)) << rune(12)) | (rune(c2 & byte(0x3F)) << rune(6)) | rune(c3 & byte(0x3F)), Size: 4}
+}
+
+func decodeRune(s string) Decoded { decodeAt(s, 0) }
+
+// runeCount is Go's RuneCountInString: each invalid byte is one rune.
+func runeCount(s string) int {
+	let mut i = 0
+	let mut n = 0
+	for i < s.Len() {
+		if s[i] < byte(0x80) {
+			i = i + 1
+		} else {
+			i = i + decodeAt(s, i).Size
+		}
+		n = n + 1
+	}
+	n
+}
+
+// validString is Go's ValidString: every sequence decodes, so no decode
+// of a non-ASCII byte takes one byte.
+func validString(s string) bool {
+	let mut i = 0
+	for i < s.Len() {
+		if s[i] < byte(0x80) {
+			i = i + 1
+		} else {
+			let d = decodeAt(s, i)
+			if d.Size == 1 {
+				return false
+			}
+			i = i + d.Size
+		}
+	}
+	true
+}
+
+func validRune(r rune) bool { (r >= rune(0) && r < rune(0xD800)) || (r > rune(0xDFFF) && r <= rune(0x10FFFF)) }
+
+func runeLen(r rune) int {
+	if r < rune(0) {
+		return -1
+	}
+	if r <= rune(0x7F) {
+		return 1
+	}
+	if r <= rune(0x7FF) {
+		return 2
+	}
+	if r >= rune(0xD800) && r <= rune(0xDFFF) {
+		return -1
+	}
+	if r <= rune(0xFFFF) {
+		return 3
+	}
+	if r <= rune(0x10FFFF) {
+		return 4
+	}
+	-1
+}
+
+// appendRune is Go's AppendRune: the UTF-8 bytes of r, of U+FFFD when r
+// is not valid.
+func appendRune(p []byte, r0 rune) []byte {
+	let r = if validRune(r0) { r0 } else { runeError }
+	if r <= rune(0x7F) {
+		return p.Append(byte(r))
+	}
+	if r <= rune(0x7FF) {
+		return p.Append(byte(0xC0) | byte(r >> rune(6))).Append(byte(0x80) | (byte(r) & byte(0x3F)))
+	}
+	if r <= rune(0xFFFF) {
+		return p.Append(byte(0xE0) | byte(r >> rune(12))).Append(byte(0x80) | (byte(r >> rune(6)) & byte(0x3F))).Append(byte(0x80) | (byte(r) & byte(0x3F)))
+	}
+	p.Append(byte(0xF0) | byte(r >> rune(18))).Append(byte(0x80) | (byte(r >> rune(12)) & byte(0x3F))).Append(byte(0x80) | (byte(r >> rune(6)) & byte(0x3F))).Append(byte(0x80) | (byte(r) & byte(0x3F)))
+}
+
+// edgeRunes are the boundaries of UTF-8's encoding lengths and of the
+// surrogates, negative and past-the-end runes among them.
+let edgeRunes = []rune{rune(-1), rune(0), rune(0x7F), rune(0x80), rune(0x7FF), rune(0x800), rune(0xD7FF), rune(0xD800), rune(0xDFFF), rune(0xE000), rune(0xFFFD), rune(0xFFFF), rune(0x10000), rune(0x10FFFF), rune(0x110000), rune(0x7FFFFFFF)}
+
+// edgeTexts are texts at each decode branch: truncated, overlong,
+// surrogate and past-U+10FFFF sequences, and a literal U+FFFD.
+let edgeTexts = []string{"", "a", "\xC0\x80", "\xC2", "\xC2\x80", "\xDF\xBF", "\xE0\x9F\xBF", "\xE0\xA0\x80", "\xED\xA0\x80", "\xED\x9F\xBF", "\xEF\xBF\xBD", "\xF0\x8F\xBF\xBF", "\xF0\x90\x80\x80", "\xF4\x8F\xBF\xBF", "\xF4\x90\x80\x80", "\xF5\x80\x80\x80", "\xFF", "\xE2\x82", "\xF0\x9F\x98"}
+
+// DecodeAgreesWithGo: decodeRune, runeCount and validString read s as
+// Go's unicode/utf8 reads it, on drawn bytes (invalid UTF-8 included) and
+// on each edge text after them.
+law DecodeAgreesWithGo(s string, k int) { decodeBody(s + edgeText(k)) == decodeGo(s + edgeText(k)) }
+
+func edgeText(k int) string { edgeTexts[((k % edgeTexts.Len()) + edgeTexts.Len()) % edgeTexts.Len()] }
+
+func decodeBody(t string) string {
+	let d = decodeRune(t)
+	"\(d.Rune) \(d.Size) \(d.Rune) \(d.Size) \(runeCount(t)) \(validString(t))"
+}
+
+func decodeGo(t string) string {
+	let (r, n) = utf8.DecodeRuneInString(t)
+	let d = DecodeRuneInString(t)
+	"\(r) \(n) \(d.Rune) \(d.Size) \(utf8.RuneCountInString(t)) \(utf8.ValidString(t))"
+}
+
+// EncodeAgreesWithGo: validRune, runeLen and appendRune agree with Go's
+// for drawn runes and every edge rune.
+law EncodeAgreesWithGo(r rune, p string, k int) { encodeBody(runeOf(r, k), p) == encodeGo(runeOf(r, k), p) }
+
+// runeOf is r, or an edge rune for most k.
+func runeOf(r rune, k int) rune {
+	let i = ((k % (edgeRunes.Len() + 1)) + edgeRunes.Len() + 1) % (edgeRunes.Len() + 1)
+	if i == edgeRunes.Len() {
+		return r
+	}
+	edgeRunes[i]
+}
+
+func encodeBody(x rune, p string) string { "\(validRune(x)) \(runeLen(x)) \(appendRune(p.Bytes(), x).Text())" }
+
+func encodeGo(x rune, p string) string { "\(utf8.ValidRune(x)) \(utf8.RuneLen(x)) \(AppendRune(p.Bytes(), x).Text())" }

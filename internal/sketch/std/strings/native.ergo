@@ -1,0 +1,477 @@
+// The native bodies of strings' Go-bound functions
+// (docs/specs/native-backend/std-externs.md): Ergo over byte reads,
+// Slice and the utf8 decoder. The Go route keeps Go's strings (its
+// assembly kernels among them); the native route links these through
+// std's native.externs, and each law holds a body equal to its Go
+// binding on the Go route, invalid UTF-8 included.
+
+import go strings
+import utf8
+
+let runeError rune = rune(65533)
+
+func hasPrefix(s string, p string) bool { s.Len() >= p.Len() && s.Slice(0, p.Len()) == p }
+
+func hasSuffix(s string, x string) bool { s.Len() >= x.Len() && s.Slice(s.Len()-x.Len(), s.Len()) == x }
+
+func trimPrefix(s string, p string) string {
+	if hasPrefix(s, p) {
+		return s.Slice(p.Len(), s.Len())
+	}
+	s
+}
+
+func trimSuffix(s string, x string) string {
+	if hasSuffix(s, x) {
+		return s.Slice(0, s.Len()-x.Len())
+	}
+	s
+}
+
+func indexByteFrom(s string, c byte, from int) int {
+	let mut i = from
+	for i < s.Len() {
+		if s[i] == c {
+			return i
+		}
+		i = i + 1
+	}
+	-1
+}
+
+func indexByte(s string, c byte) int { indexByteFrom(s, c, 0) }
+
+// index is the first sub in s: a scan for sub's first byte, then a
+// compare of the rest.
+func index(s string, sub string) int {
+	let n = sub.Len()
+	if n == 0 {
+		return 0
+	}
+	let last = s.Len() - n
+	let c = sub[0]
+	let mut i = 0
+	for i <= last {
+		let j = indexByteFrom(s, c, i)
+		if j < 0 || j > last {
+			return -1
+		}
+		if s.Slice(j, j+n) == sub {
+			return j
+		}
+		i = j + 1
+	}
+	-1
+}
+
+func lastIndex(s string, sub string) int {
+	let n = sub.Len()
+	let mut i = s.Len() - n
+	for i >= 0 {
+		if s.Slice(i, i+n) == sub {
+			return i
+		}
+		i = i - 1
+	}
+	-1
+}
+
+func contains(s string, sub string) bool { index(s, sub) >= 0 }
+
+// indexRune is Go's IndexRune: U+FFFD also finds an invalid byte, and a
+// rune that is not valid is never found.
+func indexRune(s string, r rune) int {
+	if r >= rune(0) && r < rune(0x80) {
+		return indexByte(s, byte(r))
+	}
+	if r == runeError {
+		let mut i = 0
+		for i < s.Len() {
+			let d = utf8.DecodeRuneInString(s.Slice(i, s.Len()))
+			if d.Rune == runeError {
+				return i
+			}
+			i = i + d.Size
+		}
+		return -1
+	}
+	if !utf8.ValidRune(r) {
+		return -1
+	}
+	index(s, r.RuneText())
+}
+
+func containsRune(s string, r rune) bool { indexRune(s, r) >= 0 }
+
+// decodeLast is the last rune of s[:end] and its size, as Go's
+// DecodeLastRuneInString: (U+FFFD, 1) when the bytes before end end no
+// valid sequence.
+func decodeLast(s string, end int) utf8.Decoded {
+	if end == 0 {
+		return utf8.Decoded{Rune: runeError, Size: 0}
+	}
+	let c = s[end-1]
+	if c < byte(0x80) {
+		return utf8.Decoded{Rune: rune(c), Size: 1}
+	}
+	let mut start = end - 1
+	let lim = end - 4
+	for start >= lim && start >= 0 && (s[start] & byte(0xC0)) == byte(0x80) {
+		start = start - 1
+	}
+	if start < 0 {
+		start = 0
+	}
+	let d = utf8.DecodeRuneInString(s.Slice(start, end))
+	if start + d.Size != end {
+		return utf8.Decoded{Rune: runeError, Size: 1}
+	}
+	d
+}
+
+func indexAny(s string, chars string) int {
+	if chars == "" {
+		return -1
+	}
+	let mut i = 0
+	for i < s.Len() {
+		let d = utf8.DecodeRuneInString(s.Slice(i, s.Len()))
+		if indexRune(chars, d.Rune) >= 0 {
+			return i
+		}
+		i = i + d.Size
+	}
+	-1
+}
+
+func lastIndexAny(s string, chars string) int {
+	if chars == "" {
+		return -1
+	}
+	let mut i = s.Len()
+	for i > 0 {
+		let d = decodeLast(s, i)
+		i = i - d.Size
+		if indexRune(chars, d.Rune) >= 0 {
+			return i
+		}
+	}
+	-1
+}
+
+func count(s string, sub string) int {
+	if sub.Len() == 0 {
+		return utf8.RuneCount(s) + 1
+	}
+	let mut n = 0
+	let mut rest = s
+	for {
+		let i = index(rest, sub)
+		if i < 0 {
+			return n
+		}
+		n = n + 1
+		rest = rest.Slice(i+sub.Len(), rest.Len())
+	}
+	n
+}
+
+// explode is s split after each UTF-8 sequence (an invalid byte is one
+// part), at most n parts when n > 0, the last the rest of s.
+func explode(s string, n0 int) []string {
+	let l = utf8.RuneCount(s)
+	let n = if n0 < 0 || n0 > l { l } else { n0 }
+	let mut out = MakeSlice[string](n)
+	let mut rest = s
+	for out.Len() < n - 1 {
+		let d = utf8.DecodeRuneInString(rest)
+		out = out.Append(rest.Slice(0, d.Size))
+		rest = rest.Slice(d.Size, rest.Len())
+	}
+	if n > 0 {
+		out = out.Append(rest)
+	}
+	out
+}
+
+// splitN is Go's genSplit with no separator kept: at most n parts (all
+// when n < 0); n == 0 is no parts.
+func splitN(s string, sep string, n0 int) []string {
+	if n0 == 0 {
+		return []string{}
+	}
+	if sep == "" {
+		return explode(s, n0)
+	}
+	let mut n = n0
+	if n < 0 {
+		n = count(s, sep) + 1
+	}
+	if n > s.Len() + 1 {
+		n = s.Len() + 1
+	}
+	let mut out = MakeSlice[string](n)
+	let mut rest = s
+	for out.Len() < n - 1 {
+		let m = index(rest, sep)
+		if m < 0 {
+			break
+		}
+		out = out.Append(rest.Slice(0, m))
+		rest = rest.Slice(m+sep.Len(), rest.Len())
+	}
+	out.Append(rest)
+}
+
+func split(s string, sep string) []string { splitN(s, sep, -1) }
+
+// isSpace is Go's unicode.IsSpace.
+func isSpace(r rune) bool {
+	if r <= rune(0xFF) {
+		return r == ' ' || (r >= '\t' && r <= '\r') || r == rune(0x85) || r == rune(0xA0)
+	}
+	r == rune(0x1680) || (r >= rune(0x2000) && r <= rune(0x200A)) || r == rune(0x2028) || r == rune(0x2029) || r == rune(0x202F) || r == rune(0x205F) || r == rune(0x3000)
+}
+
+// fields is the runs of s between white space runes, an invalid byte
+// being U+FFFD, which is not space.
+func fields(s string) []string {
+	let mut out = MakeSlice[string](0)
+	let mut start = -1
+	let mut i = 0
+	for i < s.Len() {
+		let d = utf8.DecodeRuneInString(s.Slice(i, s.Len()))
+		if isSpace(d.Rune) {
+			if start >= 0 {
+				out = out.Append(s.Slice(start, i))
+				start = -1
+			}
+		} else if start < 0 {
+			start = i
+		}
+		i = i + d.Size
+	}
+	if start >= 0 {
+		out = out.Append(s.Slice(start, s.Len()))
+	}
+	out
+}
+
+// trimRunes is s without its leading (left) and trailing (right) runes
+// that cut accepts.
+func trimLeftWith(s string, cut func(r rune) bool) string {
+	let mut i = 0
+	for i < s.Len() {
+		let d = utf8.DecodeRuneInString(s.Slice(i, s.Len()))
+		if !cut(d.Rune) {
+			return s.Slice(i, s.Len())
+		}
+		i = i + d.Size
+	}
+	""
+}
+
+func trimRightWith(s string, cut func(r rune) bool) string {
+	let mut i = s.Len()
+	for i > 0 {
+		let d = decodeLast(s, i)
+		if !cut(d.Rune) {
+			return s.Slice(0, i)
+		}
+		i = i - d.Size
+	}
+	""
+}
+
+func trimSpace(s string) string { trimRightWith(trimLeftWith(s, isSpace), isSpace) }
+
+// asciiOnly reports whether every byte of s is below 0x80.
+func asciiOnly(s string) bool {
+	for i in 0..s.Len() {
+		if s[i] >= byte(0x80) {
+			return false
+		}
+	}
+	true
+}
+
+// trimLeft is Go's TrimLeft: an ASCII cutset trims bytes, any other
+// cutset runes, U+FFFD and an invalid byte in it trimming invalid bytes.
+func trimLeft(s string, cutset string) string {
+	if s == "" || cutset == "" {
+		return s
+	}
+	if asciiOnly(cutset) {
+		let mut i = 0
+		for i < s.Len() && indexByte(cutset, s[i]) >= 0 {
+			i = i + 1
+		}
+		return s.Slice(i, s.Len())
+	}
+	trimLeftWith(s, func(r rune) bool { indexRune(cutset, r) >= 0 })
+}
+
+func trimRight(s string, cutset string) string {
+	if s == "" || cutset == "" {
+		return s
+	}
+	if asciiOnly(cutset) {
+		let mut i = s.Len()
+		for i > 0 && indexByte(cutset, s[i-1]) >= 0 {
+			i = i - 1
+		}
+		return s.Slice(0, i)
+	}
+	trimRightWith(s, func(r rune) bool { indexRune(cutset, r) >= 0 })
+}
+
+// replaceAll is Go's Replace with n = -1: an empty old matches at the
+// start and after each UTF-8 sequence.
+func replaceAll(s string, old string, repl string) string {
+	if old == repl {
+		return s
+	}
+	let m = count(s, old)
+	if m == 0 {
+		return s
+	}
+	let mut b = MakeSlice[byte](s.Len() + m * (repl.Len() - old.Len()))
+	let mut start = 0
+	for i in 0..m {
+		let mut j = start
+		if old.Len() == 0 {
+			if i > 0 {
+				j = j + utf8.DecodeRuneInString(s.Slice(start, s.Len())).Size
+			}
+		} else {
+			j = j + index(s.Slice(start, s.Len()), old)
+		}
+		b = b.AppendString(s.Slice(start, j)).AppendString(repl)
+		start = j + old.Len()
+	}
+	b.AppendString(s.Slice(start, s.Len())).Text()
+}
+
+// repeat is n copies of s; a negative n is a defect, as in Go.
+func repeat(s string, n int) string {
+	if n < 0 {
+		Unreachable("strings: negative Repeat count")
+	}
+	let mut b = MakeSlice[byte](s.Len() * n)
+	for _ in 0..n {
+		b = b.AppendString(s)
+	}
+	b.Text()
+}
+
+func compare(a string, b string) int {
+	if a == b {
+		return 0
+	}
+	if a < b {
+		return -1
+	}
+	1
+}
+
+// toValidUTF8 is Go's ToValidUTF8: each run of invalid bytes becomes one
+// replacement.
+func toValidUTF8(s string, replacement string) string {
+	let mut b = MakeSlice[byte](s.Len())
+	let mut invalid = false
+	let mut i = 0
+	for i < s.Len() {
+		let c = s[i]
+		if c < byte(0x80) {
+			i = i + 1
+			invalid = false
+			b = b.Append(c)
+		} else {
+			let w = utf8.DecodeRuneInString(s.Slice(i, s.Len())).Size
+			if w == 1 {
+				i = i + 1
+				if !invalid {
+					invalid = true
+					b = b.AppendString(replacement)
+				}
+			} else {
+				invalid = false
+				b = b.AppendString(s.Slice(i, i+w))
+				i = i + w
+			}
+		}
+	}
+	b.Text()
+}
+
+// pieces are the texts a law joins into its inputs, so a search finds a
+// match, a split a separator and a trim a run: invalid bytes, U+FFFD, a
+// two-, three- and four-byte rune and the white space runes.
+let pieces = []string{"", "a", "ab", "\xFF", "\xEF\xBF\xBD", "é", "€", "😀", " ", "\t\n", "\u0085", "\u00A0", "\u3000", "\xE2\x82", "aa", "ba"}
+
+// mix is a text of the drawn pieces, s between them.
+func mix(s string, ks []int) string {
+	let mut b = MakeSlice[byte](0)
+	for k in ks {
+		b = b.AppendString(pieces[((k % pieces.Len()) + pieces.Len()) % pieces.Len()]).AppendString(s.Slice(0, s.Len() % 3))
+	}
+	b.Text()
+}
+
+// q is s between brackets, so a law's row of results keeps each text
+// apart.
+func q(s string) string { "[" + s + "]" }
+
+// parts is xs as one text, each part bracketed, so a law prints two splits
+// side by side.
+func parts(xs []string) string {
+	let mut b = MakeSlice[byte](0)
+	for x in xs {
+		b = b.AppendString(q(x)).AppendString(",")
+	}
+	b.Text()
+}
+
+func pick(k int) string { pieces[((k % pieces.Len()) + pieces.Len()) % pieces.Len()] }
+
+func subOf(s string, j int, k int) string {
+	let t = mix(s, []int{j, k})
+	t.Slice(0, t.Len() % 4)
+}
+
+func byteOf(t string, j int) byte {
+	if t.Len() == 0 {
+		return byte(0)
+	}
+	t[((j % t.Len()) + t.Len()) % t.Len()]
+}
+
+func searchBody(t string, sub string, c byte, r rune) string {
+	"\(hasPrefix(t, sub)) \(hasSuffix(t, sub)) \(q(trimPrefix(t, sub))) \(q(trimSuffix(t, sub))) \(index(t, sub)) \(indexByte(t, c)) \(lastIndex(t, sub)) \(contains(t, sub)) \(containsRune(t, r)) \(containsRune(t, runeError)) \(indexAny(t, sub)) \(lastIndexAny(t, sub)) \(count(t, sub)) \(compare(t, sub))"
+}
+
+func searchGo(t string, sub string, c byte, r rune) string {
+	"\(strings.HasPrefix(t, sub)) \(strings.HasSuffix(t, sub)) \(q(strings.TrimPrefix(t, sub))) \(q(strings.TrimSuffix(t, sub))) \(strings.Index(t, sub)) \(strings.IndexByte(t, c)) \(strings.LastIndex(t, sub)) \(strings.Contains(t, sub)) \(strings.ContainsRune(t, r)) \(strings.ContainsRune(t, runeError)) \(strings.IndexAny(t, sub)) \(strings.LastIndexAny(t, sub)) \(strings.Count(t, sub)) \(strings.Compare(t, sub))"
+}
+
+// SearchAgreesWithGo: the prefix, suffix, index and count bodies find
+// what Go's strings finds, on texts of the drawn pieces; a failing case
+// prints both rows of results.
+law SearchAgreesWithGo(s string, ks []int, j int, k int) { searchBody(mix(s, ks), subOf(s, j, k), byteOf(mix(s, ks), j), rune(j % 70000)) == searchGo(mix(s, ks), subOf(s, j, k), byteOf(mix(s, ks), j), rune(j % 70000)) }
+
+// SplitAgreesWithGo: split, splitN and fields cut where Go's strings
+// cuts, empty and invalid separators included.
+law SplitAgreesWithGo(s string, ks []int, j int, n int) { parts(split(mix(s, ks), pick(j))) + parts(splitN(mix(s, ks), pick(j), n % 6)) + parts(fields(mix(s, ks))) == parts(strings.Split(mix(s, ks), pick(j))) + parts(SplitN(mix(s, ks), pick(j), n % 6)) + parts(strings.Fields(mix(s, ks))) }
+
+func trimBody(t string, cut string, old string, repl string, c int) string {
+	q(trimSpace(t)) + q(trimLeft(t, cut)) + q(trimRight(t, cut)) + q(replaceAll(t, old, repl)) + q(repeat(t, c)) + q(toValidUTF8(t, repl))
+}
+
+func trimGo(t string, cut string, old string, repl string, c int) string {
+	q(strings.TrimSpace(t)) + q(strings.TrimLeft(t, cut)) + q(strings.TrimRight(t, cut)) + q(strings.ReplaceAll(t, old, repl)) + q(strings.Repeat(t, c)) + q(strings.ToValidUTF8(t, repl))
+}
+
+// TrimAgreesWithGo: trimSpace, trimLeft, trimRight, replaceAll, repeat
+// and toValidUTF8 build what Go's strings builds.
+law TrimAgreesWithGo(s string, ks []int, j int, k int, n int) { trimBody(mix(s, ks), mix("", []int{j, k}), pick(j), pick(k), ((n % 4) + 4) % 4) == trimGo(mix(s, ks), mix("", []int{j, k}), pick(j), pick(k), ((n % 4) + 4) % 4) }
+
