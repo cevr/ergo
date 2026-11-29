@@ -1,0 +1,454 @@
+// The pool (wf10 FLEET-POOL, after FLAME's pool): elastic capacity for a
+// fleet, decided from the load the nodes write to the bucket, on one
+// small Runner contract (modules/infra) whose local provider starts
+// child processes, so a cloud is a provider and never a requirement.
+//
+// A runner is a fleet node the pool started. Its state: none, starting
+// (the pool asked the provider; no answer yet), up, or sealed (it handed
+// its cells off and waits for its stop). The pool's policy is declared
+// data: Min and Max runners, PerRunner cells, and an idle bound. Each
+// node writes its load record: the writes it served and the cells it
+// holds, and when it last served (models: Served, and Idle, which turns
+// true when the idle bound passes with no write served). The pool reads
+// the records and takes one decision at a time:
+//   - PStart when its active runners (starting and up; a sealed one is
+//     leaving) are fewer than its desire, the busy cells (held by up
+//     runners that are not idle) over PerRunner between Min and Max, and
+//     all its runners, sealed ones included, fewer than Max. The
+//     provider answers later (PAnswer);
+//   - PSeal of an up runner that is idle, while the active runners are
+//     more than Min: the node seals each cell it holds (owner.Seal): its record
+//     becomes claimable at the next epoch and the node drops the cell, so
+//     it never writes it again. A node seals only with no write in flight
+//     (its lock);
+//   - PStop of a sealed runner, which owns no cell.
+// Requests: a client's request to a cell is applied by its owner
+// (PRequest, then PAck: put, reread and acknowledgement in one), or, when
+// no live runner owns the cell, the ingress that took it claims it first
+// (PClaim; a sealed cell is claimed at its next epoch). A runner may
+// crash (PCrash, once): its cells become claimable (the lease running
+// out is Design's) and the pool sees the end.
+//
+// Laws of PoolDesign:
+//   - WithinMax (always): the runners, sealed ones included, never
+//     exceed Max;
+//   - PoolKeepsMin (always): no seal or stop of the pool takes the
+//     active runners under Min (a crash may; MinRestored);
+//   - MinRestored (leadsto, weak fairness on PStart and PAnswer): fewer
+//     than Min answered runners (at the start, after a crash) leads to
+//     Min, while the provider answers;
+//   - StoppedOwnsNothing (always): a runner is stopped only when no
+//     record names it and it holds no cell;
+//   - NoThrash (always): a runner is stopped only after it served or the
+//     idle bound passed;
+//   - SealedNeverWritten (always): every acknowledgement is by the
+//     record's owner of its cell, so a sealer never acknowledges a write
+//     of a cell it sealed.
+//
+// Faults, each a machine whose law Breaks finds the break:
+//   - StopWhileOwning: the pool stops an idle runner with no seal
+//     (StoppedOwnsNothing);
+//   - StartPastMax: the pool counts only answered runners, so on a slow
+//     provider answer it starts again (WithinMax);
+//   - SealThenLateWrite: the seal moves the record but the node keeps its
+//     hold, with no lock and no reread: its write in flight, or a later
+//     one, is acknowledged after the seal (SealedNeverWritten).
+//
+// The scope: three runner slots (the third only a fault reaches), three
+// cells, Min 1, Max 2, PerRunner 1, one crash; a new runner takes the
+// lowest free slot (5,395 states, 167,245 edges in PoolDesign). Merged states: a cell's record is its live owner or
+// none (absent, sealed, or a dead owner's: each is claimable; the epoch
+// and the lease are Design's).
+
+// PSlot names a runner slot of the pool's scope.
+type PSlot = R0{} | R1{} | R2{}
+
+// PCell names a cell of the pool's scope.
+type PCell = CX{} | CY{} | CZ{}
+
+// PRunner is a runner slot: St 0 none, 1 starting, 2 up, 3 sealed;
+// whether it served a write since its start; whether the idle bound
+// passed since its last served write (or its start); and the cells its
+// node holds.
+type PRunner { St int, Served bool, Idle bool, Holds []bool }
+
+// PoolWorld is the runner slots, each cell's live owner (-1 none) and
+// the runner whose write is in flight on it (-1 none), the crashes, and
+// the ghosts the laws read.
+type PoolWorld {
+	Rs            []PRunner,
+	Owner         []int,
+	Wr            []int,
+	Crashes       int,
+	WasMax        bool,
+	OverMax       bool,
+	UnderMinStop  bool,
+	StoppedOwning bool,
+	Thrash        bool,
+	BadAck        bool,
+}
+
+type PoolAct = PStart{} | PAnswer{R PSlot} | PSeal{R PSlot} | PStop{R PSlot} | PRequest{C PCell} | PClaim{C PCell, R PSlot} | PAck{C PCell} | PQuiet{R PSlot} | PCrash{R PSlot}
+
+let PoolMin = 1
+let PoolMax = 2
+let PerRunner = 1
+let MaxCrashes = 1
+let Slots = 3
+let Cells = 3
+
+let None0 = 0
+let Starting = 1
+let Up = 2
+let Sealed = 3
+
+let PoolSound = 0
+let StopOwningFault = 1
+let PastMaxFault = 2
+let LateWriteFault = 3
+
+func idleRunner() PRunner { PRunner{St: None0, Served: false, Idle: false, Holds: []bool{false, false, false}} }
+
+func poolStart() PoolWorld {
+	PoolWorld{
+		Rs:            []PRunner{idleRunner(), idleRunner(), idleRunner()},
+		Owner:         []int{-1, -1, -1},
+		Wr:            []int{-1, -1, -1},
+		Crashes:       0,
+		WasMax:        false,
+		OverMax:       false,
+		UnderMinStop:  false,
+		StoppedOwning: false,
+		Thrash:        false,
+		BadAck:        false,
+	}
+}
+
+func slotOf(s PSlot) int {
+	match s {
+	case R0:
+		0
+	case R1:
+		1
+	case R2:
+		2
+	}
+}
+
+func cellOf(c PCell) int {
+	match c {
+	case CX:
+		0
+	case CY:
+		1
+	case CZ:
+		2
+	}
+}
+
+func setRunner(rs []PRunner, i int, v PRunner) []PRunner {
+	let mut out = []PRunner{}
+	for j, r in rs {
+		out = out.Append(if j == i { v } else { r })
+	}
+	out
+}
+
+func setAt(xs []int, i int, v int) []int {
+	let mut out = []int{}
+	for j, x in xs {
+		out = out.Append(if j == i { v } else { x })
+	}
+	out
+}
+
+func setHold(hs []bool, i int, v bool) []bool {
+	let mut out = []bool{}
+	for j, h in hs {
+		out = out.Append(if j == i { v } else { h })
+	}
+	out
+}
+
+// counted is the runners the pool counts: starting, up and sealed.
+func counted(w PoolWorld) int {
+	let mut n = 0
+	for r in w.Rs {
+		if r.St != None0 {
+			n = n + 1
+		}
+	}
+	n
+}
+
+func upCount(w PoolWorld) int {
+	let mut n = 0
+	for r in w.Rs {
+		if r.St == Up {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// active is the runners that count as capacity: starting and up (a
+// sealed one is leaving).
+func active(w PoolWorld) int {
+	let mut n = 0
+	for r in w.Rs {
+		if r.St == Starting || r.St == Up {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// desired is the busy cells over PerRunner, between PoolMin and PoolMax:
+// the cells held by up runners that are not idle.
+func desired(w PoolWorld) int {
+	let mut busy = 0
+	for c in 0..Cells {
+		let o = w.Owner[c]
+		if o >= 0 && w.Rs[o].St == Up && !w.Rs[o].Idle {
+			busy = busy + 1
+		}
+	}
+	let want = (busy + PerRunner - 1) / PerRunner
+	if want < PoolMin { PoolMin } else if want > PoolMax { PoolMax } else { want }
+}
+
+func owns(w PoolWorld, i int) bool {
+	for c in 0..Cells {
+		if w.Owner[c] == i || w.Rs[i].Holds[c] {
+			return true
+		}
+	}
+	false
+}
+
+func writing(w PoolWorld, i int) bool {
+	for c in 0..Cells {
+		if w.Wr[c] == i {
+			return true
+		}
+	}
+	false
+}
+
+// gone is w with the runner i ended: its slot is free, its cells are
+// claimable and its write in flight is lost.
+func gone(w PoolWorld, i int) PoolWorld {
+	let mut owner = w.Owner
+	let mut wr = w.Wr
+	for c in 0..Cells {
+		if owner[c] == i {
+			owner = setAt(owner, c, -1)
+		}
+		if wr[c] == i {
+			wr = setAt(wr, c, -1)
+		}
+	}
+	PoolWorld{..w, Rs: setRunner(w.Rs, i, idleRunner()), Owner: owner, Wr: wr}
+}
+
+// poolNext is w after the action a under the fault f (PoolSound is the
+// design), or None when a is not enabled.
+func poolNext(f int, w PoolWorld, a PoolAct) Option[PoolWorld] {
+	match a {
+	case PStart:
+		let have = if f == PastMaxFault { upCount(w) } else { active(w) }
+		if f != PastMaxFault && counted(w) >= PoolMax {
+			return None
+		}
+		if have >= desired(w) {
+			return None
+		}
+		for i in 0..Slots {
+			if w.Rs[i].St == None0 {
+				let w2 = PoolWorld{..w, Rs: setRunner(w.Rs, i, PRunner{..idleRunner(), St: Starting})}
+				return Some[PoolWorld]{Value: PoolWorld{..w2, OverMax: w2.OverMax || counted(w2) > PoolMax}}
+			}
+		}
+		None
+	case PAnswer as x:
+		let i = slotOf(x.R)
+		if w.Rs[i].St != Starting {
+			return None
+		}
+		let w2 = PoolWorld{..w, Rs: setRunner(w.Rs, i, PRunner{..w.Rs[i], St: Up})}
+		Some[PoolWorld]{Value: PoolWorld{..w2, WasMax: w2.WasMax || upCount(w2) == PoolMax}}
+	case PSeal as x:
+		// The node seals every cell it holds, under its lock: no write is
+		// in flight. Under LateWriteFault there is no lock, and the node
+		// keeps its holds.
+		let i = slotOf(x.R)
+		let r = w.Rs[i]
+		if r.St != Up || !r.Idle || active(w) <= PoolMin {
+			return None
+		}
+		if f != LateWriteFault && writing(w, i) {
+			return None
+		}
+		let mut owner = w.Owner
+		for c in 0..Cells {
+			if owner[c] == i {
+				owner = setAt(owner, c, -1)
+			}
+		}
+		let holds = if f == LateWriteFault { r.Holds } else { []bool{false, false, false} }
+		let w2 = PoolWorld{..w, Rs: setRunner(w.Rs, i, PRunner{..r, St: Sealed, Holds: holds}), Owner: owner}
+		Some[PoolWorld]{Value: PoolWorld{..w2, UnderMinStop: w2.UnderMinStop || active(w2) < PoolMin}}
+	case PStop as x:
+		let i = slotOf(x.R)
+		let r = w.Rs[i]
+		let ok = r.St == Sealed || (f == StopOwningFault && r.St == Up && r.Idle && active(w) > PoolMin)
+		if !ok {
+			return None
+		}
+		let w2 = gone(w, i)
+		Some[PoolWorld]{Value: PoolWorld{..w2, UnderMinStop: w2.UnderMinStop || (active(w2) < active(w) && active(w2) < PoolMin), StoppedOwning: w2.StoppedOwning || owns(w, i), Thrash: w2.Thrash || (!r.Served && !r.Idle)}}
+	case PRequest as x:
+		// The cell's owner applies a client's write.
+		let c = cellOf(x.C)
+		let o = w.Owner[c]
+		let holder = if f == LateWriteFault { heldBy(w, c) } else { o }
+		if holder < 0 || w.Wr[c] >= 0 {
+			return None
+		}
+		let r = w.Rs[holder]
+		if (r.St != Up && r.St != Sealed) || !r.Holds[c] {
+			return None
+		}
+		Some[PoolWorld]{Value: PoolWorld{..w, Wr: setAt(w.Wr, c, holder)}}
+	case PClaim as x:
+		// The ingress that took a request for a cell no live runner owns
+		// claims it (at the record's next epoch) and restores it.
+		let c = cellOf(x.C)
+		let i = slotOf(x.R)
+		if w.Owner[c] >= 0 || w.Rs[i].St != Up || w.Rs[i].Holds[c] {
+			return None
+		}
+		let mut rs = w.Rs
+		for j in 0..Slots {
+			if j != i && rs[j].Holds[c] {
+				rs = setRunner(rs, j, PRunner{..rs[j], Holds: setHold(rs[j].Holds, c, false)})
+			}
+		}
+		rs = setRunner(rs, i, PRunner{..rs[i], Holds: setHold(rs[i].Holds, c, true)})
+		Some[PoolWorld]{Value: PoolWorld{..w, Rs: rs, Owner: setAt(w.Owner, c, i)}}
+	case PAck as x:
+		// Put, reread and acknowledgement: the reread finds the record the
+		// writer's, or the write fails unacknowledged. LateWriteFault
+		// acknowledges with no reread.
+		let c = cellOf(x.C)
+		let i = w.Wr[c]
+		if i < 0 {
+			return None
+		}
+		let w2 = PoolWorld{..w, Wr: setAt(w.Wr, c, -1)}
+		let mine = w.Owner[c] == i
+		if !mine && f != LateWriteFault {
+			return Some[PoolWorld]{Value: w2}
+		}
+		Some[PoolWorld]{Value: PoolWorld{..w2, Rs: setRunner(w.Rs, i, PRunner{..w.Rs[i], Served: true, Idle: false}), BadAck: w2.BadAck || !mine}}
+	case PQuiet as x:
+		// The idle bound passes with no write served.
+		let i = slotOf(x.R)
+		let r = w.Rs[i]
+		if (r.St != Up && r.St != Sealed) || r.Idle {
+			return None
+		}
+		Some[PoolWorld]{Value: PoolWorld{..w, Rs: setRunner(w.Rs, i, PRunner{..r, Idle: true})}}
+	case PCrash as x:
+		let i = slotOf(x.R)
+		let r = w.Rs[i]
+		if (r.St != Up && r.St != Sealed) || w.Crashes >= MaxCrashes {
+			return None
+		}
+		Some[PoolWorld]{Value: PoolWorld{..gone(w, i), Crashes: w.Crashes + 1}}
+	}
+}
+
+// heldBy is the runner whose node holds the cell c, -1 none (the fault
+// LateWriteFault's writer: a sealer that kept its hold).
+func heldBy(w PoolWorld, c int) int {
+	for j in 0..Slots {
+		if w.Rs[j].Holds[c] {
+			return j
+		}
+	}
+	-1
+}
+
+func poolStep(f int, w PoolWorld, a PoolAct) Decision[PoolWorld, string] {
+	match poolNext(f, w, a) {
+	case None:
+		Ignore
+	case Some[PoolWorld] as n:
+		Enter[PoolWorld]{Next: n.Value}
+	}
+}
+
+func stepPool(s PoolWorld, a PoolAct) Decision[PoolWorld, string]       { poolStep(PoolSound, s, a) }
+func stepStopOwning(s PoolWorld, a PoolAct) Decision[PoolWorld, string] { poolStep(StopOwningFault, s, a) }
+func stepPastMax(s PoolWorld, a PoolAct) Decision[PoolWorld, string]    { poolStep(PastMaxFault, s, a) }
+func stepLateWrite(s PoolWorld, a PoolAct) Decision[PoolWorld, string]  { poolStep(LateWriteFault, s, a) }
+
+func withinMax(w PoolWorld) bool          { !w.OverMax }
+func overMax(w PoolWorld) bool            { w.OverMax }
+func poolKeepsMin(w PoolWorld) bool       { !w.UnderMinStop }
+func underMin(w PoolWorld) bool           { upCount(w) < PoolMin }
+func atMin(w PoolWorld) bool              { upCount(w) >= PoolMin }
+func stoppedOwnsNothing(w PoolWorld) bool { !w.StoppedOwning }
+func stoppedOwning(w PoolWorld) bool      { w.StoppedOwning }
+func noThrash(w PoolWorld) bool           { !w.Thrash }
+func sealedNeverWritten(w PoolWorld) bool { !w.BadAck }
+func lateWriteAcked(w PoolWorld) bool     { w.BadAck }
+
+// The witnesses: the pool at Max; the two cells held by two runners
+// (spread); back to Min after it was at Max, with a sealed cell's owner
+// gone.
+func atMax(w PoolWorld) bool { upCount(w) == PoolMax }
+
+func spread(w PoolWorld) bool { w.Owner[0] >= 0 && w.Owner[1] >= 0 && w.Owner[0] != w.Owner[1] }
+
+func idledToMin(w PoolWorld) bool { w.WasMax && counted(w) == PoolMin && w.Crashes == 0 }
+
+// PoolDesign keeps every law in the scope.
+type PoolDesign machine[PoolWorld, PoolAct] {
+	initial: poolStart(),
+	step:    stepPool,
+	fair weak PStart,
+	fair weak PAnswer,
+
+	law WithinMax always withinMax,
+	law PoolKeepsMin always poolKeepsMin,
+	law MinRestored leadsto underMin atMin,
+	law StoppedOwnsNothing always stoppedOwnsNothing,
+	law NoThrash always noThrash,
+	law SealedNeverWritten always sealedNeverWritten,
+	law ScalesToMax sometimes atMax,
+	law CellsSpread sometimes spread,
+	law IdlesToMin sometimes idledToMin,
+}
+
+type StopWhileOwning machine[PoolWorld, PoolAct] {
+	initial: poolStart(),
+	step:    stepStopOwning,
+
+	law Breaks sometimes stoppedOwning,
+}
+
+type StartPastMax machine[PoolWorld, PoolAct] {
+	initial: poolStart(),
+	step:    stepPastMax,
+
+	law Breaks sometimes overMax,
+}
+
+type SealThenLateWrite machine[PoolWorld, PoolAct] {
+	initial: poolStart(),
+	step:    stepLateWrite,
+
+	law Breaks sometimes lateWriteAcked,
+}
