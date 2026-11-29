@@ -38,7 +38,6 @@ strings.HasPrefix	strings	hasPrefix
 strings.HasSuffix	strings	hasSuffix
 strings.TrimPrefix	strings	trimPrefix
 strings.TrimSuffix	strings	trimSuffix
-strings.Index	strings	index
 strings.IndexByte	strings	indexByte
 strings.LastIndex	strings	lastIndex
 strings.Contains	strings	contains

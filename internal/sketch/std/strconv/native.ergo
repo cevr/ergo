@@ -4,6 +4,7 @@
 // the native route links these through std's native.externs, and each
 // law below holds a body equal to its Go binding on the Go route.
 
+import bits
 import go strconv
 import utf8
 
@@ -28,11 +29,7 @@ func appendBits(out []byte, u uint64, base int, neg bool) []byte {
 	}
 	let mut n = 1
 	if base == 10 {
-		let mut p = uint64(10)
-		for n < 20 && u >= p {
-			n = n + 1
-			p = p * uint64(10)
-		}
+		n = decimalLen(u)
 		o = o.AppendString(zeros.Slice(0, n))
 		let mut i = o.Len() - 1
 		let mut v = u
@@ -83,11 +80,21 @@ func magnitude(n int64) uint64 {
 	uint64(n)
 }
 
-func formatInt(n int64, base int) string { appendBits(MakeSlice[byte](20), magnitude(n), base, n < int64(0)).Text() }
+func formatInt(n int64, base int) string {
+	if base == 10 {
+		return formatDecimal(magnitude(n), n < int64(0))
+	}
+	appendBits(MakeSlice[byte](20), magnitude(n), base, n < int64(0)).Text()
+}
 
-func formatUint(n uint64, base int) string { appendBits(MakeSlice[byte](20), n, base, false).Text() }
+func formatUint(n uint64, base int) string {
+	if base == 10 {
+		return formatDecimal(n, false)
+	}
+	appendBits(MakeSlice[byte](20), n, base, false).Text()
+}
 
-func itoa(n int) string { formatInt(int64(n), 10) }
+func itoa(n int) string { formatDecimal(magnitude(int64(n)), n < 0) }
 
 func formatBool(b bool) string {
 	if b {
@@ -177,7 +184,37 @@ func parseDecimal(s string, bits int) int64 fails Malformed | OutOfRange {
 	int64(n)
 }
 
-func atoi(s string) int fails Malformed | OutOfRange { int(try parseDecimal(s, 64)) }
+// atoi is Go's Atoi. A text of fewer than 19 bytes holds at most 18
+// digits, which cannot overflow an int, so it takes one subtract and
+// compare per digit, as Go's own fast path; a longer one goes through
+// parseDecimal's overflow checks.
+func atoi(s string) int fails Malformed | OutOfRange {
+	let n = s.Len()
+	if n == 0 || n >= 19 {
+		return int(try parseDecimal(s, 64))
+	}
+	let mut i = 0
+	let neg = s[0] == '-'
+	if neg || s[0] == '+' {
+		i = 1
+		if n == 1 {
+			return Malformed{Text: s}
+		}
+	}
+	let mut v = 0
+	for i < n {
+		let d = s[i] - '0'
+		if d > byte(9) {
+			return Malformed{Text: s}
+		}
+		v = v*10 + int(d)
+		i = i + 1
+	}
+	if neg {
+		return -v
+	}
+	v
+}
 
 // digitValue is the value of the digit c in bases up to 36, or 36 when c
 // is no digit.
@@ -723,4 +760,64 @@ func quoteGo(t string, r rune, k int) string {
 law QuoteAgreesWithGo(s string, ks []int, r rune, k int) {
 	assert quoteBody(quoteText(s, ks), r, k) == quoteGo(quoteText(s, ks), r, k)
 	true
+}
+
+// tenTo19 is 10^19, typed as no int literal can be.
+let tenTo19 uint64 = 10000000000000000000
+
+// pow10 is 10 to the i for i up to 19, the powers decimalLen compares with.
+let pow10 = []uint64{uint64(1), uint64(10), uint64(100), uint64(1000), uint64(10000), uint64(100000), uint64(1000000), uint64(10000000), uint64(100000000), uint64(1000000000), uint64(10000000000), uint64(100000000000), uint64(1000000000000), uint64(10000000000000), uint64(100000000000000), uint64(1000000000000000), uint64(10000000000000000), uint64(100000000000000000), uint64(1000000000000000000), tenTo19}
+
+// decimalLen is the number of decimal digits of u, at least 1: the bit
+// length times log10(2) (1233/4096) gives t with 10^t within a factor of
+// ten of u, and one compare settles it.
+func decimalLen(u uint64) int {
+	let t = ((64 - bits.LeadingZeros64(u|uint64(1))) * 1233) >> 12
+	if u < pow10[t] {
+		if t == 0 {
+			return 1
+		}
+		return t
+	}
+	t + 1
+}
+
+// smallText is k's decimal text for k under 100: a substring of digits or
+// smalls, so it allocates nothing, as Go's small does.
+func smallText(k int) string {
+	if k < 10 {
+		return digits.Slice(k, k+1)
+	}
+	smalls.Slice(2*k, 2*k+2)
+}
+
+// formatDecimal is u in base 10, a "-" first when neg: one allocation of
+// the text's exact length (none under 100), written from the last digit
+// back, two digits per division.
+func formatDecimal(u uint64, neg bool) string {
+	if !neg && u < uint64(100) {
+		return smallText(int(u))
+	}
+	let n = decimalLen(u)
+	let mut o = MakeSlice[byte](n + 1)
+	if neg {
+		o = o.Append('-')
+	}
+	o = o.AppendString(zeros.Slice(0, n))
+	let mut i = o.Len() - 1
+	let mut v = u
+	for v >= uint64(100) {
+		let k = int(v%uint64(100)) * 2
+		o[i] = smalls[k+1]
+		o[i-1] = smalls[k]
+		v = v / uint64(100)
+		i = i - 2
+	}
+	if v >= uint64(10) {
+		o[i] = smalls[int(v)*2+1]
+		o[i-1] = smalls[int(v)*2]
+	} else {
+		o[i] = digits[int(v)]
+	}
+	o.Text()
 }

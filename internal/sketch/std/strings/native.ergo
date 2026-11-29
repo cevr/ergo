@@ -5,6 +5,7 @@
 // std's native.externs, and each law holds a body equal to its Go
 // binding on the Go route, invalid UTF-8 included.
 
+import bits
 import go strings
 import utf8
 
@@ -28,9 +29,57 @@ func trimSuffix(s string, x string) string {
 	s
 }
 
+// lsb and msb are the low and high bit of each byte of a word, the
+// constants of the word-at-a-time (SWAR) search.
+let lsb uint64 = 0x0101010101010101
+
+let msb uint64 = 0x8080808080808080
+
+// load64 is the eight bytes of s from i as one little-endian word; the
+// Go backend combines the eight loads into one.
+func load64(s string, i int) uint64 {
+	let b = s.Slice(i, i+8)
+	uint64(b[0]) | uint64(b[1])<<uint64(8) | uint64(b[2])<<uint64(16) | uint64(b[3])<<uint64(24) | uint64(b[4])<<uint64(32) | uint64(b[5])<<uint64(40) | uint64(b[6])<<uint64(48) | uint64(b[7])<<uint64(56)
+}
+
+// zeroByte has the high bit set of the lowest zero byte of x (and maybe
+// of bytes above it), and is 0 when x has no zero byte.
+func zeroByte(x uint64) uint64 { (x - lsb) & ^x & msb }
+
+// indexByteFrom is the first c in s at or after from, or -1, a word at a
+// time (SWAR): eight bytes per compare, the lowest marked byte the first c.
 func indexByteFrom(s string, c byte, from int) int {
+	let n = s.Len()
+	let pat = uint64(c) * lsb
 	let mut i = from
-	for i < s.Len() {
+	for i+8 <= n {
+		let t = zeroByte(load64(s, i) ^ pat)
+		if t != uint64(0) {
+			return i + bits.TrailingZeros64(t)>>3
+		}
+		i = i + 8
+	}
+	if i < n {
+		return indexByteTail(s, c, pat, from, i)
+	}
+	-1
+}
+
+// indexByteTail searches the last n-i (fewer than 8) bytes of s for c.
+// When a whole word before them was searched (from <= n-8), it loads the
+// last word, overlapping searched bytes: they hold no c, so no borrow
+// reaches past them, and a mask drops their bits.
+func indexByteTail(s string, c byte, pat uint64, from int, i0 int) int {
+	let n = s.Len()
+	if n-8 >= from {
+		let t = zeroByte(load64(s, n-8)^pat) & (^uint64(0) << uint64(8*(i0-(n-8))))
+		if t != uint64(0) {
+			return n - 8 + bits.TrailingZeros64(t)>>3
+		}
+		return -1
+	}
+	let mut i = i0
+	for i < n {
 		if s[i] == c {
 			return i
 		}
@@ -41,12 +90,31 @@ func indexByteFrom(s string, c byte, from int) int {
 
 func indexByte(s string, c byte) int { indexByteFrom(s, c, 0) }
 
-// index is the first sub in s: a scan for sub's first byte, then a
-// compare of the rest.
-func index(s string, sub string) int {
+// index is Go's Index through find substring, the one search primitive of
+// the native runtime (ergo_find_substring; Go's assembly on the Go route):
+// no word loop in Ergo matches the vector compare of a short text.
+// wordIndex is its Ergo reference, which WordSearchAgreesWithGo holds it
+// (and the primitive) to.
+func index(s string, sub string) int { Index(s, sub) }
+
+// indexFrom is the first sub in s at or after from, or -1.
+func indexFrom(s string, sub string, from int) int {
+	let j = Index(s.Slice(from, s.Len()), sub)
+	if j < 0 {
+		return -1
+	}
+	j + from
+}
+
+// wordIndex is the first sub in s: a word-at-a-time scan for sub's first
+// byte, then a compare of the rest.
+func wordIndex(s string, sub string) int {
 	let n = sub.Len()
 	if n == 0 {
 		return 0
+	}
+	if n == 1 {
+		return indexByteFrom(s, sub[0], 0)
 	}
 	let last = s.Len() - n
 	let c = sub[0]
@@ -163,6 +231,9 @@ func count(s string, sub string) int {
 	if sub.Len() == 0 {
 		return utf8.RuneCount(s) + 1
 	}
+	if sub.Len() == 1 {
+		return countByte(s, sub[0])
+	}
 	let mut n = 0
 	let mut rest = s
 	for {
@@ -211,6 +282,19 @@ func splitN(s string, sep string, n0 int) []string {
 		n = s.Len() + 1
 	}
 	let mut out = MakeSlice[string](n)
+	if sep.Len() == 1 {
+		// One byte: search s from each piece's start, no reslice.
+		let mut start = 0
+		for out.Len() < n-1 {
+			let m = indexByteFrom(s, sep[0], start)
+			if m < 0 {
+				break
+			}
+			out = out.Append(s.Slice(start, m))
+			start = m + 1
+		}
+		return out.Append(s.Slice(start, s.Len()))
+	}
 	let mut rest = s
 	for out.Len() < n-1 {
 		let m = index(rest, sep)
@@ -275,27 +359,38 @@ func trimRightWith(s string, cut func(r rune) bool) string {
 	""
 }
 
-// asciiSpace reports whether the ASCII byte c is white space.
-func asciiSpace(c byte) bool { c == ' ' || (c >= '\t' && c <= '\r') }
+// asciiSpace reports whether the ASCII byte c is white space: one compare
+// and a bit of a mask (space, \t, \n, \v, \f and \r), as Go's table does.
+func asciiSpace(c byte) bool { c <= ' ' && (uint64(0x100003E00)>>uint64(c))&uint64(1) != uint64(0) }
 
 // trimSpace is Go's TrimSpace: ASCII space by bytes from each end, the
 // rune path once a byte past ASCII is met.
 func trimSpace(s string) string {
+	let n = s.Len()
 	let mut i = 0
-	for i < s.Len() && s[i] < byte(0x80) && asciiSpace(s[i]) {
+	for i < n {
+		let c = s[i]
+		if c >= byte(0x80) {
+			return trimRightSpace(trimLeftSpace(s.Slice(i, n)))
+		}
+		if !asciiSpace(c) {
+			break
+		}
 		i = i + 1
 	}
-	if i < s.Len() && s[i] >= byte(0x80) {
-		return trimRightWith(trimLeftWith(s.Slice(i, s.Len()), utf8.IsSpace), utf8.IsSpace)
-	}
-	let mut j = s.Len()
-	for j > i && s[j-1] < byte(0x80) && asciiSpace(s[j-1]) {
+	let t = s.Slice(i, n)
+	let mut j = t.Len()
+	for j > 0 {
+		let c = t[j-1]
+		if c >= byte(0x80) {
+			return trimRightSpace(t.Slice(0, j))
+		}
+		if !asciiSpace(c) {
+			break
+		}
 		j = j - 1
 	}
-	if j > i && s[j-1] >= byte(0x80) {
-		return trimRightWith(s.Slice(i, j), utf8.IsSpace)
-	}
-	s.Slice(i, j)
+	t.Slice(0, j)
 }
 
 // asciiOnly reports whether every byte of s is below 0x80.
@@ -689,4 +784,87 @@ law BorrowLendsAnEmptyBuffer(s string, t string) {
 	assert "\(h >= 0) \(Borrow(h).Len()) \(g.Text())" == "true 0 \(s)"
 	let b2 = Borrow(h).AppendString(t)
 	b2.Text() == t
+}
+
+// trimLeftSpace is s without its leading Unicode white space. It calls
+// utf8.IsSpace directly, not through a function value, so trimSpace takes
+// no environment and a caller's loop polls once every 1024 iterations.
+func trimLeftSpace(s string) string {
+	let mut i = 0
+	for i < s.Len() {
+		let d = utf8.DecodeRuneInString(s.Slice(i, s.Len()))
+		if !utf8.IsSpace(d.Rune) {
+			return s.Slice(i, s.Len())
+		}
+		i = i + d.Size
+	}
+	""
+}
+
+// trimRightSpace is s without its trailing Unicode white space.
+func trimRightSpace(s string) string {
+	let mut i = s.Len()
+	for i > 0 {
+		let d = decodeLast(s, i)
+		if !utf8.IsSpace(d.Rune) {
+			return s.Slice(0, i)
+		}
+		i = i - d.Size
+	}
+	""
+}
+
+// zeroBytes has exactly the high bit of each zero byte of x set (no
+// borrow crosses bytes: the low seven bits are added apart).
+func zeroBytes(x uint64) uint64 {
+	let low = uint64(0x7F7F7F7F7F7F7F7F)
+	^(((x & low) + low) | x | low)
+}
+
+// countByte is the number of bytes c in s, a word at a time.
+func countByte(s string, c byte) int {
+	let n = s.Len()
+	let pat = uint64(c) * lsb
+	let mut k = 0
+	let mut i = 0
+	for i+8 <= n {
+		k = k + bits.OnesCount64(zeroBytes(load64(s, i)^pat))
+		i = i + 8
+	}
+	for i < n {
+		if s[i] == c {
+			k = k + 1
+		}
+		i = i + 1
+	}
+	k
+}
+
+// wordText is a text of up to 64 bytes over c, its one-bit neighbours
+// c^1 and c^0x80, c+1 and 'a': the bytes a word-at-a-time compare can
+// mistake for c (a borrow turns c^1 above a match into a false mark).
+func wordText(ks []int, c byte) string {
+	let alphabet = []byte{c, c ^ byte(1), c ^ byte(0x80), c + byte(1), 'a'}
+	let mut b = MakeSlice[byte](64)
+	for k in ks {
+		if b.Len() < 64 {
+			b = b.Append(alphabet[((k%5)+5)%5])
+		}
+	}
+	b.Text()
+}
+
+// WordSearchAgreesWithGo: the SWAR searches equal Go's on texts where a
+// match, its false neighbours and the word edges meet: indexByteFrom from
+// a drawn start, countByte, a one-byte Split, a two-byte Index.
+law WordSearchAgreesWithGo(ks []int, c byte, f int) {
+	let t = wordText(ks, c)
+	let from = ((f % (t.Len() + 1)) + t.Len() + 1) % (t.Len() + 1)
+	let one = []byte{c}.Text()
+	let m = if t.Len() < 2 { 0 } else { ((f % (t.Len() - 1)) + t.Len() - 1) % (t.Len() - 1) }
+	let pair = if t.Len() < 2 { one + one } else { t.Slice(m, m+2) }
+	let goFrom = strings.IndexByte(t.Slice(from, t.Len()), c)
+	let goAt = if goFrom < 0 { -1 } else { goFrom + from }
+	assert "\(indexByteFrom(t, c, from)) \(countByte(t, c)) \(parts(split(t, one))) \(index(t, pair)) \(wordIndex(t, pair)) \(wordIndex(t, one))" == "\(goAt) \(strings.Count(t, one)) \(parts(strings.Split(t, one))) \(strings.Index(t, pair)) \(strings.Index(t, pair)) \(strings.Index(t, one))"
+	true
 }
