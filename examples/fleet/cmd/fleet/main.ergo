@@ -2,10 +2,12 @@
 // (modules/fleet, modules/objstore/file). It serves the one cell c, whose
 // state is a SQLite database, by the ownership protocol of package owner:
 //
-//	fleet serve STORE NAME DIR hold|exit ID...
+//	fleet serve [--every FRAMES] STORE NAME DIR hold|exit ID...
 //	fleet resume STORE SESSION ID...
 //	fleet takeover STORE
 //	fleet replicate STORE N
+//	fleet restart STORE N EVERY
+//	fleet commits DIR N plain|tail|check [EVERY]
 //	fleet trace SEED
 //
 // serve starts a node: a lease, then read, claim and restore of c (it
@@ -14,11 +16,13 @@
 // node prints what it holds. Then it writes each ID: a row committed
 // locally, the commit's pages shipped as the write's segment, the record
 // reread, and only then the acknowledgement, a reply that runs under the
-// proof (owner.Durable). It saves its session, DIR.session, before each
-// write. With hold it keeps renewing until it is deposed or killed; with
-// exit it ends. resume loads a session and writes at once, as a process
-// paused past its lease does when it wakes. takeover and replicate are the
-// cases of several node processes (takeover.ergo, replicate.ergo). trace
+// proof (owner.Durable). It saves its session, DIR.session, after each
+// write's put, then checkpoints its log once it is past FRAMES frames
+// (1000 by default; the restart rule of modules/fleet/wal). With hold it
+// keeps renewing until it is deposed or killed; with exit it ends. resume loads a session and writes at once, as a process
+// paused past its lease does when it wakes. takeover, replicate and restart
+// are the cases of several node processes (takeover.ergo, replicate.ergo,
+// restart.ergo); commits is the cost control (README, Cost). trace
 // prints the trace of a seed's schedule on the memory store, for ergo
 // conform (README, Conformance).
 //
@@ -91,23 +95,44 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 		try replicate(files, args[1], n)
 		return
 	}
-	if args.Len() == 4 && args[0] == "commits" {
+	if args.Len() == 4 && args[0] == "restart" {
 		let n = strconv.Atoi(args[2]) catch {
 		case strconv.Malformed, strconv.OutOfRange:
 			return fail("no count " + args[2])
 		}
-		try commits(files, args[1], n, args[3] == "tail")
+		let every = strconv.Atoi(args[3]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return fail("no frame count " + args[3])
+		}
+		try restart(files, args[1], n, every)
+		return
+	}
+	if (args.Len() == 4 || args.Len() == 5) && args[0] == "commits" {
+		let n = strconv.Atoi(args[2]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return fail("no count " + args[2])
+		}
+		let every = if args.Len() == 5 {
+			strconv.Atoi(args[4]) catch {
+			case strconv.Malformed, strconv.OutOfRange:
+				return fail("no frame count " + args[4])
+			}
+		} else {
+			checkpointEvery
+		}
+		try commits(files, args[1], n, args[3], every)
+		return
+	}
+	if args.Len() >= 7 && args[0] == "serve" && args[1] == "--every" {
+		let every = strconv.Atoi(args[2]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return fail("no frame count " + args[2])
+		}
+		try serveOn(files, args[3:], every)
 		return
 	}
 	if args.Len() >= 5 && args[0] == "serve" {
-		let name = owner.ParseName(args[2]) catch {
-		case Unsatisfied:
-			return fail("no node name " + args[2])
-		}
-		let store = file.New(files, args[1], 10s)
-		with context { owner.Ownership: bucket.New(store), time.Clock: time.NewHost(), time.Scheduler: time.NewLiveScheduler() } {
-			try serve(files, name, args[3], args[4] == "hold", args[5:])
-		}
+		try serveOn(files, args[1:], checkpointEvery)
 		return
 	}
 	if args.Len() >= 3 && args[0] == "resume" {
@@ -117,7 +142,23 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 		}
 		return
 	}
-	fail("usage: fleet serve STORE NAME DIR hold|exit ID... | fleet resume STORE SESSION ID... | fleet takeover STORE | fleet replicate STORE N | fleet trace SEED")
+	fail("usage: fleet serve [--every FRAMES] STORE NAME DIR hold|exit ID... | fleet resume STORE SESSION ID... | fleet takeover STORE | fleet replicate STORE N | fleet restart STORE N EVERY | fleet commits DIR N plain|tail|check [EVERY] | fleet trace SEED")
+}
+
+// checkpointEvery is the frames past which a node checkpoints its log, as
+// SQLite's own default does (1000 pages).
+let checkpointEvery = 1000
+
+// serveOn is serve of args STORE NAME DIR hold|exit ID....
+func serveOn(files fs.Host, args []string, every int) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	let name = owner.ParseName(args[1]) catch {
+	case Unsatisfied:
+		return fail("no node name " + args[1])
+	}
+	let store = file.New(files, args[0], 10s)
+	with context { owner.Ownership: bucket.New(store), time.Clock: time.NewHost(), time.Scheduler: time.NewLiveScheduler() } {
+		try serve(files, name, args[2], every, args[3] == "hold", args[4:])
+	}
 }
 
 func unavailable(u objstore.Unavailable) os.Exit { fail(u.Reason) }
@@ -142,7 +183,7 @@ func acknowledge() string needs owner.Durable | io.Console {
 	a.W.Id
 }
 
-func serve(files fs.Host, name owner.Name, dir string, hold bool, writes []string) fails os.Exit needs owner.Ownership | time.Clock | time.Scheduler | io.Console | go.Foreign {
+func serve(files fs.Host, name owner.Name, dir string, every int, hold bool, writes []string) fails os.Exit needs owner.Ownership | time.Clock | time.Scheduler | io.Console | go.Foreign {
 	let cell = try cellC()
 	let mut h = owner.Start(name, fleetConfig) catch {
 	case owner.StillLeased:
@@ -191,8 +232,9 @@ func serve(files fs.Host, name owner.Name, dir string, hold bool, writes []strin
 		return broken(f)
 	}
 	io.Console.Println("database: \(rows.Len()) writes (\(joined(rows))), integrity \(if ok { "ok" } else { "broken" })")
-	h = try writeAll(files, dir+".session", dir, h, db, at, cell, writes)
-	if !hold {
+	let (held, died) = try writeAll(files, dir+".session", dir, every, h, db, at, cell, writes)
+	h = held
+	if !hold && !died {
 		local.Close(db)
 		return
 	}
@@ -237,52 +279,130 @@ func ship(h owner.Holder, cell owner.Cell, w owner.Write, reply func() string ne
 	}
 }
 
-func writeAll(files fs.Host, path string, dir string, start owner.Holder, db local.DB, from wal.Cursor, cell owner.Cell, writes []string) owner.Holder fails os.Exit needs owner.Ownership | io.Console | go.Foreign {
+// writeAll writes each of writes, as serve says, and whether the node
+// stopped at an ID ending in "!": a commit whose put the node never makes,
+// as when it dies between them. An ID ending in "~" is a commit with a
+// checkpoint before its put (local.PutAfterCheckpoint), which the
+// restart rule refuses: the node fails it, unshipped and unacknowledged.
+// After each put, the node keeps the cursor wal.Shipped gives, saves its
+// session with it, and only then checkpoints, if Shipped says so.
+func writeAll(files fs.Host, path string, dir string, every int, start owner.Holder, db local.DB, from wal.Cursor, cell owner.Cell, writes []string) (owner.Holder, bool) fails os.Exit needs owner.Ownership | io.Console | go.Foreign {
 	let mut h = start
 	let mut at = from
 	for id in writes {
-		let (w, end) = local.Put(db, at, id) catch {
-		case local.Failed as f:
-			return broken(f)
+		if strings.HasSuffix(id, "!") {
+			let w = strings.TrimSuffix(id, "!")
+			local.Exec(db, w) catch {
+			case local.Failed as f:
+				return broken(f)
+			}
+			io.Console.Println("committed \(w); its put is not made")
+			return (h, true)
 		}
-		at = end
-		session.Save(files, path, h, cell, dir, at) catch {
+		let checkpointed = strings.HasSuffix(id, "~")
+		let w0 = strings.TrimSuffix(id, "~")
+		let (w, end) = if checkpointed {
+			local.PutAfterCheckpoint(db, at, w0) catch {
+			case local.Failed as f:
+				io.Console.Println("refused \(w0): \(f.Reason)")
+				return broken(f)
+			}
+		} else {
+			local.Put(db, at, w0) catch {
+			case local.Failed as f:
+				return broken(f)
+			}
+		}
+		h = try ship(h, cell, w, acknowledge)
+		let (keep, due) = wal.Shipped(end, every)
+		at = keep
+		session.Save(files, path, h, cell, dir, every, at) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
 			return fail("cannot save the session at " + path)
 		}
-		h = try ship(h, cell, w, acknowledge)
+		if due {
+			local.Checkpoint(db) catch {
+			case local.Failed as f:
+				return broken(f)
+			}
+			io.Console.Println("checkpointed the log after \(w0)")
+		}
 	}
-	h
+	(h, false)
 }
 
 // commits is the control of the cost per write: n rows committed to a
-// fresh database in dir with no bucket, plain, or each with its log's
-// tail taken and encoded, tail. A count is the instructions of two runs'
-// difference over their counts' difference (README, Cost).
-func commits(files fs.Host, dir string, n int, tail bool) fails os.Exit needs go.Foreign {
+// fresh database in dir with no bucket, plain (SQLite's defaults, its own
+// checkpoints), or each with its log's tail taken from the cursor and
+// encoded, and the log checkpointed as wal.Shipped says, tail. A count is
+// the instructions of two runs' difference over their counts' difference
+// (README, Cost). check is tail with every frames, which then checkpoints
+// the log and says whether the fold of every tail is the database file,
+// byte for byte, and how often the log restarted: the reference log of
+// modules/fleet/wal checked against SQLite's own.
+func commits(files fs.Host, dir string, n int, mode string, every int) fails os.Exit needs io.Console | go.Foreign {
 	local.Install(files, dir, owner.State{Ids: []string{}, Pages: owner.NoPages()}) catch {
 	case local.Failed as f:
 		return broken(f)
 	}
-	let db = local.Open(files, dir) catch {
-	case local.Failed as f:
-		return broken(f)
+	let db = if mode == "plain" {
+		local.OpenPlain(files, dir) catch {
+		case local.Failed as f:
+			return broken(f)
+		}
+	} else {
+		local.Open(files, dir) catch {
+		case local.Failed as f:
+			return broken(f)
+		}
 	}
 	let mut at = wal.Start()
+	let mut sets = []string{}
+	let mut checkpoints = 0
 	for i in 0..n+1 {
 		let id = if i == 0 { "schema" } else { "w\(i)" }
-		if tail {
-			let (_, end) = local.Put(db, at, id) catch {
-			case local.Failed as f:
-				return broken(f)
-			}
-			at = end
-		} else {
+		if mode == "plain" {
 			local.Exec(db, id) catch {
 			case local.Failed as f:
 				return broken(f)
 			}
+			continue
 		}
+		let (w, end) = local.Put(db, at, id) catch {
+		case local.Failed as f:
+			return broken(f)
+		}
+		let (keep, due) = wal.Shipped(end, every)
+		at = keep
+		if mode == "check" {
+			sets = sets.Append(w.Bytes)
+		}
+		if due {
+			local.Checkpoint(db) catch {
+			case local.Failed as f:
+				return broken(f)
+			}
+			checkpoints = checkpoints + 1
+		}
+	}
+	if mode == "check" {
+		local.Checkpoint(db) catch {
+		case local.Failed as f:
+			return broken(f)
+		}
+		let image = owner.Fold(owner.NoPages(), sets) catch {
+		case owner.BadPages as b:
+			return fail("the tails: " + b.Reason)
+		}
+		let bytes = owner.Image(image) catch {
+		case owner.BadPages as b:
+			return fail("the tails: " + b.Reason)
+		}
+		let file = files.ReadFile(dir + "/c.db") catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return fail("cannot read " + dir + "/c.db")
+		}
+		io.Console.Println("commits: \(n + 1), the log checkpointed and restarted \(checkpoints) times; the fold of every tail is the database file: \(if bytes == file { "yes" } else { "no" })")
 	}
 	local.Close(db)
 }
@@ -296,5 +416,8 @@ func resume(files fs.Host, path string, writes []string) fails os.Exit needs own
 	case local.Failed as f:
 		return broken(f)
 	}
-	let _ = try writeAll(files, path, s.Dir, s.H, db, s.At, s.Cell, writes)
+	let (_, died) = try writeAll(files, path, s.Dir, s.Every, s.H, db, s.At, s.Cell, writes)
+	if !died {
+		local.Close(db)
+	}
 }
