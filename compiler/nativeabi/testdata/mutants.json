@@ -265,6 +265,36 @@
       "to": "uint32(32)",
       "rule": "The ABI constants of ErgoSchedTLS are its C11 layout: worker at 24, the block 32 bytes.",
       "killers": ["compiler/nativeabi:law:SchedLayoutHolds"]
+    },
+    {
+      "name": "nativeabi-actor-state-offset",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/actor.ergo",
+      "decl": "ActorStateOff",
+      "from": "uint32(72)",
+      "to": "uint32(80)",
+      "rule": "The ABI constants of ErgoActor are its C11 layout: a lowered step reads its state words at 72.",
+      "killers": ["compiler/nativeabi:law:ActorLayoutHolds"]
+    },
+    {
+      "name": "nativeabi-actor-stopped-is-ok",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/actor.ergo",
+      "decl": "ActorSendStopped",
+      "from": "uint32(1)",
+      "to": "uint32(0)",
+      "rule": "A send to an ended actor fails Stopped; read as OK, the lowered caller drops nothing and leaks the message it still owns.",
+      "killers": ["compiler/nativeabi:law:ActorWordsAreDistinct"]
+    },
+    {
+      "name": "nativeabi-actor-wait-does-not-park",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/actor.ergo",
+      "decl": "ActorCalls",
+      "from": "Signature: \"uint32_t(ErgoActor *a, void **value)\", Parks: true}",
+      "to": "Signature: \"uint32_t(ErgoActor *a, void **value)\", Parks: false}",
+      "rule": "ExitOf waits for the actor's end: the lowering must treat ergo_actor_wait as a call that parks (it keeps no TLS address across it).",
+      "killers": ["compiler/nativeabi:law:ActorCallsAreNamedOnce"]
     }
   ]
 }

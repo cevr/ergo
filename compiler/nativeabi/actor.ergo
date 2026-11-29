@@ -1,0 +1,226 @@
+// The actors' ABI (compiler/nativert/actor.h, NB-5A r4): the record and
+// calls a lowered program uses for std actor (StartMachine, Send, Stop,
+// ExitOf, State, Watch, Link and Unlink), with the rules of the Go route
+// (runtime/v1 mailbox.go and actor.go; docs/spec/runtime.md, Machines and
+// actors 11), proved as a protocol in models/mailbox.
+//
+// Spawn. ergo_actor_spawn takes the step, the drop of an unstepped
+// message, the mailbox capacity (0: unbounded) and a heap limit, and two
+// state words. It starts nothing: an idle actor is its record of
+// ActorRecordBytes (state, mailbox header, heap header) and holds no
+// stack. The handle it returns is one reference (retain and release).
+//
+// Receive. The language has no selective receive: an actor's inbox is
+// FIFO and one task takes one signal at a time and steps it (rule 1, run
+// to completion); the step is total over its state and signal (rule 3),
+// so every message is consumed by the step, and Ignore and Reject keep
+// the state. The runtime's receive is therefore the mailbox's head: the
+// lowering compiles the machine's match into the step function the
+// runner calls, and no message is ever skipped or put back. A send
+// finding the actor idle activates it (Idle to Scheduled, one
+// compare-and-swap); a drainer fiber on a pooled stack runs it until its
+// mailbox is empty, stores Idle and looks once more (models/mailbox,
+// Settles). A sender's messages are stepped in its order.
+//
+// Send. ergo_actor_send moves the message (one pointer word) into the
+// mailbox and returns ActorSendOK, or ActorSendStopped when the actor has
+// ended or its Stop was requested (the language's Stopped): then nothing
+// was taken and the caller still owns the message. A bounded mailbox
+// that is full parks the sender (Send waits while the inbox is full; the
+// language has no failure for a full inbox), in the order the senders
+// came.
+//
+// Self and exit. ergo_actor_self is the actor whose step runs on the
+// calling fiber. A step ends the actor by its return: ActorStepFinished
+// (Done, with its output), ActorStepFailed (its typed failure),
+// ActorStepDefected (a defect); a stop ends it Halted after the step in
+// progress; a linked peer's abnormal exit ends it Defected with reason
+// ActorReasonLinked (std actor's LinkedExit). The exit kinds are std
+// actor's Exit (Finished, Halted, Failed, Defected), numbered as its
+// exitCode. At the end the mailbox closes, the senders inside it are
+// waited for, the queued messages are dropped, the actor's heap is freed
+// whole, and each monitor is told once.
+//
+// Link and monitor. ergo_actor_monitor is Watch's runtime half: notify
+// runs exactly once with the exit, at the end, or at once when the actor
+// had ended (WatchSeesTheEnd), unless ergo_actor_demonitor returns true
+// first; a lowered Watch's notify sends toSignal(exit) to the watcher.
+// ergo_actor_link is Link: a Failed or Defected exit of either ends the
+// other Defected (linked), an already ended peer included; a normal exit
+// (Finished, Halted) ends nothing; ergo_actor_unlink is Unlink.
+//
+// Ownership at the boundary. A message is moved, never copied: the
+// sender hands over one reference (Perceus: the send consumes its
+// argument; a sender that uses the value later dups it first, an rc
+// increment). Before the send publishes it, the lowering marks the
+// message's reachable cells shared (ERGO_RC_FLAG_SHARED: atomic counts;
+// the walk stops at a cell already shared; a value with no pointers needs
+// none), because the receiver drops and reuses them on another thread.
+// The reason is the language's: values are immutable, so a shared
+// reference can never be seen to change, and Perceus' reuse stays sound
+// (a cell whose atomic count is 1 is unique to the receiver). BEAM copies
+// every message into the receiver's heap (except refc binaries and
+// literals), so each process's heap is collected alone; the cost is a
+// copy the size of the message per send, and sharing is lost. Pony checks
+// reference capabilities in the type system: iso is moved, val is shared
+// immutable with no copy, and its ORCA protocol counts references across
+// actors; Ergo's values are val without annotations, and atomic counts
+// are its protocol.
+//
+// The actor's heap. ergo_actor_take_bytes gives the running actor bytes
+// freed whole at its end, with no count: only step-local scratch the
+// lowering proves does not outlive the actor (never a message, a state
+// value, an exit value, nor anything reachable from them). Perceus wins
+// over the per-actor heap: a value another actor may hold is a counted
+// cell of the shared heap, since a whole-heap free would leave its
+// holders dangling; so the per-actor heap holds no counted cell, and RC
+// needs nothing from it but that rule.
+//
+// Reductions. No call counts a reduction; a call that parks keeps the
+// fiber's remaining quantum. A runner yields its worker after
+// ActorBatch messages. ActorCalls says, per call, whether it may park.
+
+// ActorRecordBytes is sizeof(ErgoActor): an idle actor's whole size.
+let ActorRecordBytes = uint32(192)
+
+// ActorBudgetBytes is the owner's budget for an idle actor, its mailbox
+// and heap headers included (wf10: 1,000,000 actors at 512 B each).
+let ActorBudgetBytes = uint32(512)
+
+// ActorStateOff is offsetof(ErgoActor, state): the two state words.
+let ActorStateOff = uint32(72)
+
+// ActorTailOff is offsetof(ErgoActor, tail): the mailbox header.
+let ActorTailOff = uint32(16)
+
+// ActorChunksOff is offsetof(ErgoActor, chunks): the heap header.
+let ActorChunksOff = uint32(128)
+
+// ActorFirstChunk is the first chunk of an actor's heap, taken at its
+// first allocation.
+let ActorFirstChunk = uint32(256)
+
+// ActorBatch is the messages a runner steps before it yields.
+let ActorBatch = uint32(64)
+
+// What a step returns.
+let ActorStepContinue = uint32(0)
+let ActorStepFinished = uint32(1)
+let ActorStepFailed = uint32(3)
+let ActorStepDefected = uint32(4)
+
+// An actor's exit (std actor's exitCode); 0 while it runs.
+let ActorExitNone = uint32(0)
+let ActorExitFinished = uint32(1)
+let ActorExitHalted = uint32(2)
+let ActorExitFailed = uint32(3)
+let ActorExitDefected = uint32(4)
+
+// ActorReasonLinked is a Defected exit's reason: a linked peer's exit.
+let ActorReasonLinked = uint32(1)
+
+// A send's outcome.
+let ActorSendOK = uint32(0)
+let ActorSendStopped = uint32(1)
+
+// A call of the ABI: its C symbol and signature, and whether it may park
+// the calling fiber.
+type ActorCall { Symbol string, Signature string, Parks bool }
+
+// ActorCalls is the ABI's calls.
+func ActorCalls() []ActorCall {
+	[]ActorCall{
+		ActorCall{Symbol: "ergo_actor_spawn", Signature: "ErgoActor *(const ErgoActorSpec *spec, uint64_t s0, uint64_t s1)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_retain", Signature: "void(ErgoActor *a)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_release", Signature: "void(ErgoActor *a)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_send", Signature: "uint32_t(ErgoActor *a, void *msg)", Parks: true},
+		ActorCall{Symbol: "ergo_actor_self", Signature: "ErgoActor *(void)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_stop", Signature: "void(ErgoActor *a)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_wait", Signature: "uint32_t(ErgoActor *a, void **value)", Parks: true},
+		ActorCall{Symbol: "ergo_actor_exit_of", Signature: "uint32_t(ErgoActor *a, void **value, uint32_t *reason)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_state", Signature: "void(ErgoActor *a, uint64_t out[2])", Parks: false},
+		ActorCall{Symbol: "ergo_actor_monitor", Signature: "ErgoActorMonitor *(ErgoActor *a, ErgoActorNotify notify, void *ctx)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_demonitor", Signature: "bool(ErgoActor *a, ErgoActorMonitor *m)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_link", Signature: "ErgoActorLink *(ErgoActor *a, ErgoActor *b)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_unlink", Signature: "void(ErgoActorLink *l)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_take_bytes", Signature: "void *(size_t size)", Parks: false},
+		ActorCall{Symbol: "ergo_actor_stats", Signature: "ErgoActorStats(void)", Parks: false},
+	}
+}
+
+// ActorLayoutHolds checks the constants against the C11 layout of the
+// record actor.c declares (its _Static_asserts check the C side), and the
+// record against the budget.
+law ActorLayoutHolds() {
+	let rec = ComputeStructLayout([]FieldSpec{
+		FieldSpec{Name: "status", Size: U32Size, Align: U32Align},
+		FieldSpec{Name: "stopreq", Size: U32Size, Align: U32Align},
+		FieldSpec{Name: "gate", Size: U32Size, Align: U32Align},
+		FieldSpec{Name: "capacity", Size: U32Size, Align: U32Align},
+		FieldSpec{Name: "tail", Size: PtrSize, Align: PtrAlign},
+		FieldSpec{Name: "head", Size: PtrSize, Align: PtrAlign},
+		FieldSpec{Name: "stub_next", Size: PtrSize, Align: PtrAlign},
+		FieldSpec{Name: "stub_msg", Size: PtrSize, Align: PtrAlign},
+		FieldSpec{Name: "count", Size: U32Size, Align: U32Align},
+		FieldSpec{Name: "waiters_n", Size: U32Size, Align: U32Align},
+		FieldSpec{Name: "step", Size: PtrSize, Align: PtrAlign},
+		FieldSpec{Name: "drop", Size: PtrSize, Align: PtrAlign},
+		FieldSpec{Name: "state0", Size: U64Size, Align: U64Align},
+		FieldSpec{Name: "state1", Size: U64Size, Align: U64Align},
+		FieldSpec{Name: "refs", Size: U32Size, Align: U32Align},
+		FieldSpec{Name: "lock", Size: U32Size, Align: U32Align},
+		FieldSpec{Name: "monitors", Size: PtrSize, Align: PtrAlign},
+		FieldSpec{Name: "waiters", Size: PtrSize, Align: PtrAlign},
+		FieldSpec{Name: "exit_kind", Size: U32Size, Align: U32Align},
+		FieldSpec{Name: "reason", Size: U32Size, Align: U32Align},
+		FieldSpec{Name: "exit_value", Size: PtrSize, Align: PtrAlign},
+		FieldSpec{Name: "chunks", Size: PtrSize, Align: PtrAlign},
+		FieldSpec{Name: "cur", Size: PtrSize, Align: PtrAlign},
+		FieldSpec{Name: "end", Size: PtrSize, Align: PtrAlign},
+		FieldSpec{Name: "used", Size: U64Size, Align: U64Align},
+		FieldSpec{Name: "limit", Size: U64Size, Align: U64Align},
+		FieldSpec{Name: "id", Size: U64Size, Align: U64Align},
+		FieldSpec{Name: "rnext", Size: PtrSize, Align: PtrAlign},
+		FieldSpec{Name: "_pad", Size: U64Size, Align: U64Align},
+	}) catch {
+	case InvalidLayout:
+		return false
+	}
+		rec.Size == ActorRecordBytes && rec.FieldOffsets[4] == ActorTailOff && rec.FieldOffsets[12] == ActorStateOff &&
+		rec.FieldOffsets[21] == ActorChunksOff && ActorRecordBytes <= ActorBudgetBytes
+}
+
+// ActorWordsAreDistinct: a step's return, an exit kind and a send's
+// outcome each name one thing, a step's ending returns are the exit kinds
+// they end with, and no exit is the running actor's 0.
+law ActorWordsAreDistinct() {
+	let exits = []uint32{ActorExitFinished, ActorExitHalted, ActorExitFailed, ActorExitDefected}
+	let mut ok = ActorSendOK != ActorSendStopped && ActorStepContinue == uint32(0)
+	for i, a in exits {
+		ok = ok && a != ActorExitNone
+		for j, b in exits {
+			if i != j && a == b {
+				ok = false
+			}
+		}
+	}
+	ok && ActorStepFinished == ActorExitFinished && ActorStepFailed == ActorExitFailed && ActorStepDefected == ActorExitDefected
+}
+
+// ActorCallsAreNamedOnce: one row per symbol, and only a send (a full
+// bounded mailbox) and a wait park.
+law ActorCallsAreNamedOnce() {
+	let cs = ActorCalls()
+	let mut ok = true
+	for i, a in cs {
+		for j, b in cs {
+			if i != j && a.Symbol == b.Symbol {
+				ok = false
+			}
+		}
+		if a.Parks != (a.Symbol == "ergo_actor_send" || a.Symbol == "ergo_actor_wait") {
+			ok = false
+		}
+	}
+	ok
+}
