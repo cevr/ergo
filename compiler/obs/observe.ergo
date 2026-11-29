@@ -1,0 +1,343 @@
+// Package obs is Ergo's observability surface (docs/specs/native-backend/
+// observability.md): the one operation type Observe, whose five commands
+// take positional words and answer data with store ids; the obs class of
+// the store (Store), with its store ids, its segment writer and its
+// read-only reader; and the query engine, whose views are rows of one
+// table, so a later unit adds a view and never a command or a flag.
+// `ergo gen cli` and `ergo gen mcp` write obscli and obsmcp over its hub
+// (obsapi); package host binds the providers of this host.
+//
+// A view whose data a later unit produces answers the refusal
+// NotRecorded naming that unit, never an empty success.
+
+import strings
+
+// Observe is what an agent asks of a program: record it, query what was
+// recorded or what the code says, replay a recording to a stop, compare
+// two builds, and read a running program.
+type Observe {
+	// Record runs the program at PATH (its main) under the recorder, with
+	// the words after "--" as its arguments: [PATH] [-- ARGS...]. It
+	// answers the recording's rec_ id, how the run ended and its summary.
+	Record(words []string) Answer fails Usage | Refused | ProgramFailed | Hung | Stopped,
+
+	// Query answers a view as data: ID [VIEW] [WORDS...], where ID is a
+	// store id or a unique prefix of one, ID..ID (a diff), or an address
+	// (a handle, file:line:column or a short name) for the static views;
+	// VIEW is summary by default. The view host needs no ID.
+	Query(words []string) Answer fails Usage | Refused,
+
+	// Replay replays a recording to a stop: ID AT [CONDITION], where AT is
+	// a position, a definition id, an occurrence (#412) or end. It answers
+	// the pt_ id of the stops it reached.
+	Replay(words []string) Answer fails Usage | Refused | ProgramFailed | Hung | Stopped,
+
+	// Bench compares the work tree (or PATH) with BASE, the merge base with
+	// main by default: [PATH] [BASE]. It answers an exp_ id and a verdict
+	// per series.
+	Bench(words []string) Answer fails Usage | Refused | ProgramFailed | Hung | Stopped,
+
+	// Ps reads the running Ergo program PID, or with no PID lists this
+	// user's: [PID].
+	Ps(words []string) Answer fails Usage | Refused,
+
+	// NoEmptySuccess: whatever words a command is given, it answers rows
+	// or a typed failure, never an answer with no row.
+	law NoEmptySuccess(words []string) { noEmptySuccess(words) },
+
+	// EveryViewAnswersOrRefuses: each view of the table, asked of a store
+	// id (the prefix rec_, the one recording of a provider's store under
+	// a law), a diff, an address or nothing, answers rows or a typed
+	// failure.
+	law EveryViewAnswersOrRefuses() { everyView() },
+
+	// HostAnswersAlone: the view host answers with no id, and names the
+	// store's bytes.
+	law HostAnswersAlone() { hostAnswers() },
+}
+
+// Tool is the Observe of a store and a machine.
+type Tool { store Store, host Machine } implements Observe
+
+// New is the Observe over store on machine.
+func New(store Store, on Machine) Tool { Tool{store: store, host: on} }
+
+func Record(t Tool, words []string) Answer fails Usage | Refused | ProgramFailed | Hung | Stopped {
+	try unbuilt("record", words, "NB-PROFILER", "ergo record writes events and samples to the store once the recorder lands")
+}
+
+func Query(t Tool, words []string) Answer fails Usage | Refused {
+	with context { Store: t.store, Machine: t.host } {
+		try query(words)
+	}
+}
+
+func Replay(t Tool, words []string) Answer fails Usage | Refused | ProgramFailed | Hung | Stopped {
+	if words.Len() < 2 {
+		return Usage{Reason: "replay takes a recording and a point", Usage: replayUsage}
+	}
+	try unbuilt("replay", words, "OBS-STOP", "ergo replay stops a replayed recording once the replay log and the probes land")
+}
+
+func Bench(t Tool, words []string) Answer fails Usage | Refused | ProgramFailed | Hung | Stopped {
+	if words.Len() > 2 {
+		return Usage{Reason: "bench takes at most a path and a base", Usage: benchUsage}
+	}
+	try unbuilt("bench", words, "BENCH-NATIVE", "ergo bench judges two builds once the native meter lands")
+}
+
+func Ps(t Tool, words []string) Answer fails Usage | Refused {
+	if words.Len() > 1 {
+		return Usage{Reason: "ps takes at most a PID", Usage: psUsage}
+	}
+	try unbuilt("ps", words, "OBS-LIVE", "ergo ps reads a running program once live reads land")
+}
+
+let replayUsage = "ergo replay ID AT [CONDITION]"
+
+let benchUsage = "ergo bench [PATH] [BASE]"
+
+let psUsage = "ergo ps [PID]"
+
+let queryUsage = "ergo query ID [VIEW] [WORDS...] | ergo query ID..ID [VIEW] | ergo query ADDRESS VIEW | ergo query host"
+
+func unbuilt(command string, words []string, unit string, fix string) Answer fails Refused {
+	Refused{
+		Id:       command,
+		Kind:     command,
+		Refusal:  NotRecorded{View: command, Needs: unit, Reason: "not recorded: needs " + unit, Fix: fix},
+		Warnings: []string{},
+		Next:     []string{"ergo query host"},
+	}
+}
+
+// viewRow is one row of the view table: its name, the unit that produces
+// its data ("" when this package answers it), whether a store object, an
+// address or nothing is what it is asked of, and whether ID..ID diffs it.
+type viewRow { name string, unit string, ofObject bool, ofAddress bool, alone bool, diffs bool }
+
+func v(name string, unit string, ofObject bool, ofAddress bool, diffs bool) viewRow {
+	viewRow{name: name, unit: unit, ofObject: ofObject, ofAddress: ofAddress, alone: false, diffs: diffs}
+}
+
+let views = []viewRow{
+	v("summary", "", true, false, true),
+	v("insights", "OBS-TRACE", true, false, false),
+	v("events", "OBS-TRACE", true, false, true),
+	v("spans", "OBS-TRACE", true, false, false),
+	v("tree", "OBS-TRACE", true, false, false),
+	v("causes", "OBS-TRACE", true, false, false),
+	v("waits", "OBS-TRACE", true, false, false),
+	v("machines", "OBS-TRACE", true, false, false),
+	v("actors", "OBS-TRACE", true, false, false),
+	v("hotspots", "NB-PROFILER", true, false, true),
+	v("regions", "NB-PROFILER", true, false, true),
+	v("allocs", "OBS-ALLOC", true, false, true),
+	v("rc", "OBS-ALLOC", true, false, true),
+	v("heap", "OBS-ALLOC", true, false, true),
+	v("why", "OBS-ALLOC", true, true, false),
+	v("stack", "OBS-STOP", true, false, false),
+	v("locals", "OBS-STOP", true, false, false),
+	v("next", "OBS-STOP", true, false, false),
+	v("back", "OBS-STOP", true, false, false),
+	v("in", "OBS-STOP", true, false, false),
+	v("out", "OBS-STOP", true, false, false),
+	viewRow{name: "host", unit: "", ofObject: false, ofAddress: false, alone: true, diffs: false},
+	v("pprof", "NB-PROFILER", true, false, false),
+	v("otlp", "OBS-TRACE", true, false, false),
+	v("perfetto", "OBS-TRACE", true, false, false),
+}
+
+func viewNamed(name string) Option[viewRow] {
+	for x in views {
+		if x.name == name {
+			return Some[viewRow]{Value: x}
+		}
+	}
+	None
+}
+
+func viewNames() string {
+	let mut names = []string{}
+	for x in views {
+		names = names.Append(x.name)
+	}
+	strings.Join(names, ", ")
+}
+
+func query(words []string) Answer fails Usage | Refused needs Store | Machine {
+	if words.Len() == 0 {
+		return Usage{Reason: "query takes an ID, an ID..ID, an address or the view host", Usage: queryUsage}
+	}
+	let first = words[0]
+	match viewNamed(first) {
+	case Some[viewRow] as found:
+		if !found.Value.alone {
+			return Usage{Reason: "the view " + first + " is asked of an ID: ergo query ID " + first, Usage: queryUsage}
+		}
+		if words.Len() > 1 {
+			return Usage{Reason: "the view " + first + " takes no words", Usage: queryUsage}
+		}
+		return try host()
+	case None:
+	}
+	let name = if words.Len() > 1 { words[1] } else { "summary" }
+	let x = match viewNamed(name) {
+	case Some[viewRow] as found:
+		found.Value
+	case None:
+		return Usage{Reason: "no view " + name + "; the views: " + viewNames(), Usage: queryUsage}
+	}
+	match strings.Cut(first, "..") {
+	case Some[strings.Halves] as h:
+		if !x.diffs {
+			return Usage{Reason: "the view " + name + " has no diff; ID..ID diffs hotspots, allocs, rc, heap, regions, events and summary", Usage: queryUsage}
+		}
+		let a = try resolved(h.Value.Before, name)
+		let b = try resolved(h.Value.After, name)
+		let unit = if x.unit == "" { "OBS-TRACE" } else { x.unit }
+		return try notRecorded(string(a)+".."+string(b), name, unit)
+	case None:
+	}
+	match KindOf(first) {
+	case Some[Kind]:
+		if !x.ofObject {
+			return Usage{Reason: "the view " + name + " is not asked of a store object", Usage: queryUsage}
+		}
+		let id = try resolved(first, name)
+		if x.unit != "" {
+			return try notRecorded(string(id), name, x.unit)
+		}
+		return try summary(id)
+	case None:
+	}
+	if words.Len() < 2 {
+		return Usage{Reason: first + " is no store id; an address is asked with a view: ergo query " + first + " why", Usage: queryUsage}
+	}
+	if !x.ofAddress {
+		return Usage{Reason: "the view " + name + " is not asked of an address; it needs a store id", Usage: queryUsage}
+	}
+	try notRecorded(first, name, x.unit)
+}
+
+func resolved(prefix string, view string) Id fails Refused needs Store {
+	ResolveIn(prefix) catch {
+	case Ambiguous as a:
+		return refused(prefix, view, a)
+	case NoObject as n:
+		return refused(prefix, view, n)
+	case StoreFailed as f:
+		return refused(prefix, view, f)
+	}
+}
+
+func refused(id string, view string, r Refusal) Refused {
+	Refused{Id: id, Kind: view, Refusal: r, Warnings: []string{}, Next: []string{"ergo query host"}}
+}
+
+func notRecorded(id string, view string, unit string) Answer fails Refused {
+	refused(id, view, NotRecorded{View: view, Needs: unit, Reason: "not recorded: needs " + unit, Fix: "the view " + view + " answers once " + unit + " lands"})
+}
+
+func summary(id Id) Answer fails Refused needs Store {
+	let header = Store.Header(id) catch {
+	case NoObject as n:
+		return refused(string(id), "summary", n)
+	case StoreFailed as f:
+		return refused(string(id), "summary", f)
+	}
+	let r = Store.Segments(id) catch {
+	case NoObject as n:
+		return refused(string(id), "summary", n)
+	case StoreFailed as f:
+		return refused(string(id), "summary", f)
+	}
+	let mut rows = 0
+	for s in r.Whole {
+		rows = rows + Rows(s)
+	}
+	let torn = match r.Torn {
+	case Some[Torn] as t:
+		"\(t.Value.Bytes) bytes at \(t.Value.At): " + t.Value.Reason
+	case None:
+		""
+	}
+	let kind = match KindOf(string(id)) {
+	case Some[Kind] as k:
+		Prefix(k.Value)
+	case None:
+		""
+	}
+	let warnings = if torn == "" { []string{} } else { []string{"the last segment is torn and was dropped: " + torn} }
+	Answer{
+		Id:       string(id),
+		Kind:     "summary",
+		Rows:     []Row{ObjectRow{Id: string(id), Kind: kind, Header: header, Segments: r.Whole.Len(), Rows: rows, Torn: torn}},
+		Warnings: warnings,
+		Next:     []string{"ergo query " + string(id) + " events", "ergo query " + string(id) + " hotspots"},
+	}
+}
+
+func noEmptySuccess(words []string) bool needs Observe {
+	let empty = Answer{Id: "", Kind: "", Rows: []Row{}, Warnings: []string{}, Next: []string{}}
+	let failed = Answer{..empty, Rows: []Row{SettingRow{Name: "failed", Value: "", Path: "", Meaning: ""}}}
+	let answers = []Answer{
+		Observe.Record(words) catch {
+		case Usage, Refused, ProgramFailed, Hung, Stopped:
+			failed
+		},
+		Observe.Query(words) catch {
+		case Usage, Refused:
+			failed
+		},
+		Observe.Replay(words) catch {
+		case Usage, Refused, ProgramFailed, Hung, Stopped:
+			failed
+		},
+		Observe.Bench(words) catch {
+		case Usage, Refused, ProgramFailed, Hung, Stopped:
+			failed
+		},
+		Observe.Ps(words) catch {
+		case Usage, Refused:
+			failed
+		},
+	}
+	for a in answers {
+		if a.Rows.Len() == 0 {
+			return false
+		}
+	}
+	true
+}
+
+func everyView() bool needs Observe {
+	for x in views {
+		for words in [][]string{[]string{x.name}, []string{"rec_", x.name}, []string{"a.ergo:1:1", x.name}, []string{"rec_..rec_", x.name}} {
+			let a = Observe.Query(words) catch {
+			case Usage, Refused:
+				continue
+			}
+			if a.Rows.Len() == 0 {
+				return false
+			}
+		}
+	}
+	true
+}
+
+func hostAnswers() bool needs Observe {
+	let a = Observe.Query([]string{"host"}) catch {
+	case Usage, Refused:
+		return false
+	}
+	let mut store = false
+	for r in a.Rows {
+		match r {
+		case StoreRow:
+			store = true
+		case CounterRow, SettingRow, ObjectRow:
+		}
+	}
+	a.Id == "host" && store
+}

@@ -1,0 +1,5 @@
+kind api
+generator ergo gen api
+subject compiler/obs.Observe
+contract sha256:269278895c3cd88ba9a3ba35f69c9e8ea0ff222f9ceffee8bfc47aa727261aad
+digest sha256:b45e8b4fd7e003c00cbbc4bdfecb8ecb93909c6ba8e90e2f943ea80ba5e55fa9

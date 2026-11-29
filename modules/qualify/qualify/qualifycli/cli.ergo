@@ -1,0 +1,257 @@
+import api
+import flag
+import io
+import option
+import prompt
+import rpc
+import slices
+import strings
+import term
+import github.com/cevr/ergo/modules/qualify/qualify
+import github.com/cevr/ergo/modules/qualify/qualify/qualifyapi
+
+// Request is one call of qualify.Qualifier: the hub's Request.
+type Request = qualifyapi.Request
+
+// Output is what Run prints: std api's Output (Out to standard output,
+// Err to standard error, and the exit status).
+type Output = api.Output
+
+// Commands are the commands of qualify.Qualifier, one per operation, in its order.
+func Commands() []flag.Command[Request] {
+	[]flag.Command[Request]{commandQualify()}
+}
+
+func commandQualify() flag.Command[Request] {
+	let a0 = flag.Arg("contract", "contract (string)")
+	let a2 = flag.Arg("address", "address (string)")
+	let usage = qualifyapi.Doc(qualifyapi.QualifyOp)
+	flag.Command[Request]{Name: "qualify", Usage: usage, Set: flag.Set{Name: "qualify", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{a0, a2}}, Build: func(v flag.Values) Request fails flag.Failure {
+		let t1 = a0.Text(v)
+		let t3 = a2.Text(v)
+		qualifyapi.QualifyRequest{Contract: t1, Address: t3}
+	}, Commands: []flag.Command[Request]{}}
+}
+
+// Parse reads args as a command line of qualify.Qualifier, whose one operation
+// is the program itself: its flags and arguments, with no command name.
+func Parse(args []string) Request fails flag.Failure {
+	let c = commandQualify()
+	let v = try flag.Parse(c.Set, args)
+	try c.Build(v)
+}
+
+// Print is a command line that Parse reads as r again: the command,
+// each flag as -name=value, then "--" and the positional arguments.
+func Print(r Request) []string {
+	match r {
+	case qualifyapi.QualifyRequest as x:
+		let mut out = []string{}
+		out = out.Append("--")
+		out = out.Append("\(x.Contract)")
+		out = out.Append("\(x.Address)")
+		out
+	}
+}
+
+// RoundTrips reports whether Parse reads what Print writes of r as r.
+func RoundTrips(r Request) bool {
+	let back = Parse(Print(r)) catch {
+	case flag.Failure:
+		return false
+	}
+	back == r
+}
+
+// ArgsRoundTrip: Parse reads what Print writes as the same Request.
+law ArgsRoundTrip(r Request) { RoundTrips(r) }
+
+// Policy is what a binary decides of its command line: Code, the exit
+// status of a typed failure (default 1); Text, the text of a value
+// without --json (default None: a basic value as its text, else its
+// JSON; --json never calls it); Confirm, the question a call asks before
+// it runs (default None: none; --yes answers it).
+type Policy { Code func(f qualifyapi.Failure) int, Text func(r qualifyapi.Reply) option.Option[string], Confirm func(r Request) option.Option[string] }
+
+// Defaults is the Policy of a binary that decides nothing.
+func Defaults() Policy {
+	Policy{Code: func(f qualifyapi.Failure) int { 1 }, Text: func(r qualifyapi.Reply) option.Option[string] { option.None }, Confirm: func(r Request) option.Option[string] { option.None }}
+}
+
+// Show is what Run prints of the outcome o under the policy p: the value
+// (p's Text when it has one and there is no --json; else its text when it
+// is a basic value, else its JSON; its JSON with --json), or a typed
+// failure (failed) with p's Code.
+func Show(o qualifyapi.Outcome, asJSON bool, p Policy) Output {
+	match o {
+	case qualifyapi.Done as done:
+		if !asJSON {
+			match p.Text(done.Reply) {
+			case option.Some[string] as s:
+				return Output{Out: api.OutLine(s.Value), Err: "", Code: 0}
+			case option.None:
+			}
+		}
+		match done.Reply {
+		case qualifyapi.QualifyReply as reply:
+			let v = reply.Value
+			let encoded = rpc.Encode(v)
+			api.Answer(asJSON, encoded, encoded)
+		}
+	case qualifyapi.Rejected as rejected:
+		let status = p.Code(rejected.Failure)
+		match rejected.Failure {
+		case qualifyapi.Unknown as failure:
+			api.Failed(asJSON, rpc.Tagged("Unknown", rpc.Encode(failure.E)), status)
+		case qualifyapi.Unqualified as failure:
+			api.Failed(asJSON, rpc.Tagged("Unqualified", rpc.Encode(failure.E)), status)
+		}
+	}
+}
+
+// Read is the outcome of r that the Output of Run with --json and its
+// default status policy says: its value's JSON on standard output with
+// status 0, or an admitted failure's tagged JSON with status 1. Invalid
+// or missing replies fail Transport, outside the operation's own row.
+func Read(r Request, out Output) qualifyapi.Outcome fails rpc.Transport {
+	let text = strings.TrimSuffix(out.Out, "\n")
+	if out.Code == 0 {
+		match r {
+		case qualifyapi.QualifyRequest:
+			let v = try rpc.Decode[qualify.Report]("value", text)
+			qualifyapi.Done{Reply: qualifyapi.QualifyReply{Value: v}}
+		}
+	} else if out.Code == 1 {
+		match r {
+		case qualifyapi.QualifyRequest:
+			match rpc.TagOf(text) {
+			case "Unknown":
+				let e = try rpc.Decode[qualify.Unknown]("failure", text)
+				qualifyapi.Rejected{Failure: qualifyapi.Unknown{E: e}}
+			case "Unqualified":
+				let e = try rpc.Decode[qualify.Unqualified]("failure", text)
+				qualifyapi.Rejected{Failure: qualifyapi.Unqualified{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the command line answered Qualify with an undeclared failure: " + text}
+			}
+		}
+	} else {
+		return rpc.Transport{Reason: "the command line answered status \(out.Code): " + out.Err}
+	}
+}
+
+type front = asked{R Request, JSON bool, Yes bool} | ended{O Output}
+
+func frontOf(args []string) front {
+	let g = api.GlobalsOf(args)
+	let r = Parse(g.Rest) catch {
+	case err:
+		return ended{O: api.Refused(err)}
+	}
+	asked{R: r, JSON: g.JSON, Yes: g.Yes}
+}
+
+func runOver[R](args []string, p Policy, answer func(r Request) qualifyapi.Outcome needs R) Output needs R {
+	match frontOf(args) {
+	case ended as e:
+		e.O
+	case asked as a:
+		if !a.Yes {
+			match p.Confirm(a.R) {
+			case option.Some[string] as q:
+				return api.NeedsYes(q.Value)
+			case option.None:
+			}
+		}
+		Show(answer(a.R), a.JSON, p)
+	}
+}
+
+// Run reads args as [--json] [--yes] COMMAND ARGS..., answers the call
+// through the hub's Call on the qualify.Qualifier the caller binds, and is what to
+// print under the policy p: the value, a typed failure with p's Code, the
+// help (status 0) or a usage error (status 2). It asks nothing: a call p
+// asks a question of needs --yes (status 2 without it).
+func Run(args []string, p Policy) Output needs qualify.Qualifier {
+	runOver(args, p, qualifyapi.Call)
+}
+
+// RunOnTerminal is Run that asks p's question on the terminal (std
+// prompt) when there is no --yes: a yes runs the call, a no or a cancel
+// ends with status 1, and standard input that is not a terminal ends with
+// status 2, as Run does.
+func RunOnTerminal(args []string, p Policy) Output needs qualify.Qualifier | term.Terminal | io.Stderr {
+	match frontOf(args) {
+	case ended as e:
+		e.O
+	case asked as a:
+		if !a.Yes {
+			match p.Confirm(a.R) {
+			case option.Some[string] as q:
+				let yes = prompt.Confirm(q.Value, false) catch {
+				case prompt.NotInteractive:
+					return api.NeedsYes(q.Value)
+				case prompt.Cancelled:
+					return api.Declined(q.Value)
+				case io.ReadFailed:
+					return Output{Out: "", Err: q.Value + ": the answer could not be read\n", Code: 2}
+				}
+				if !yes {
+					return api.Declined(q.Value)
+				}
+			case option.None:
+			}
+		}
+		Show(qualifyapi.Call(a.R), a.JSON, p)
+	}
+}
+
+// Completion is the script that completes qualify's commands in shell.
+func Completion(shell api.Shell) string {
+	api.Completion("qualify", shell, []api.Entry{api.Entry{Name: qualifyapi.Name(qualifyapi.QualifyOp), Doc: qualifyapi.Doc(qualifyapi.QualifyOp)}})
+}
+
+// Wire is the command line as a transport of the hub's calls.
+type Wire {} implements api.Transport[Request, qualifyapi.Outcome, rpc.Transport]
+
+// Carry prints c with --json, runs it against answer using the default
+// status policy, and reads back the reply. Delivery can fail separately
+// from answer's outcome.
+func Carry(w Wire, c Request, answer own func(c Request) qualifyapi.Outcome) qualifyapi.Outcome fails rpc.Transport {
+	try Read(c, runOver(slices.Concat([]string{"--json"}, Print(c)), Defaults(), answer))
+}
+
+// Agrees: the command line carries every call and every outcome the
+// call can have unchanged.
+law Agrees(r Request, g qualifyapi.Given) { api.Agrees[Request, qualifyapi.Outcome, rpc.Transport](Wire, r, qualifyapi.OutcomeOf(r, g)) }
+
+// CodeIsThePolicy: a call's status is 0 for a value and the policy's
+// Code for a typed failure.
+law CodeIsThePolicy(r Request, g qualifyapi.Given, k int) {
+	let status = 1 + ((k%125)+125)%125
+	let d = Defaults()
+	let p = Policy{..d, Code: func(f qualifyapi.Failure) int { status }}
+	let o = qualifyapi.OutcomeOf(r, g)
+	let out = runOver(Print(r), p, func(c Request) qualifyapi.Outcome { o })
+	match o {
+	case qualifyapi.Done:
+		out.Code == 0
+	case qualifyapi.Rejected:
+		out.Code == status
+	}
+}
+
+// TextIsThePolicy: without --json a value prints as the policy's Text;
+// with --json every outcome prints as the wire's JSON, whatever Text says.
+law TextIsThePolicy(r Request, g qualifyapi.Given, t string) {
+	let d = Defaults()
+	let p = Policy{..d, Text: func(reply qualifyapi.Reply) option.Option[string] { option.Some[string]{Value: t} }}
+	let o = qualifyapi.OutcomeOf(r, g)
+	let same = Show(o, true, p) == Show(o, true, d)
+	match o {
+	case qualifyapi.Done:
+		same && Show(o, false, p).Out == api.OutLine(t)
+	case qualifyapi.Rejected:
+		same && Show(o, false, p) == Show(o, false, d)
+	}
+}

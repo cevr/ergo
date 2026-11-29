@@ -399,6 +399,8 @@ fs Entries.EntryAgreesWithLstat	TestStdFSEntryLawsRun
 fs Files.LstatDirIsStatDir	TestFSMemoryAgreesWithHost
 fs Files.ReadIsRepeatable	TestFSMemoryAgreesWithHost
 fs MapTextIsText	none
+fs Owns.OwnershipAgreesWithEntry	none
+fs Pages.PagesCoverTheFolder	none
 fs Root.LeavingEscapes	TestFSRootTreeAgreesWithHost
 fs ScanBufferResetClearsState	TestStdFSScanLawsRun
 fs Scans.ScanAgreesWithReadDir	TestStdFSScanLawsRun
@@ -421,6 +423,8 @@ fstest CopiesShare	TestFSMemoryAgreesWithHost
 fstest FixtureBuildsMemory	none
 fstest MkdirTempIsNew	TestStdLawsRun
 fstest ModeIsKept	TestFSMemoryAgreesWithHost
+fstest ReflinkBreaksOnWrite	none
+fstest ReflinkFreesExclusive	none
 fstest RemoveAllTouchesOnlyPath	TestStdLawsRun
 fstest ScanAgreesWithWalk	TestStdFSScanLawsRun
 fstest ScanBoundedDepthAndParents	TestStdFSScanLawsRun
@@ -428,6 +432,8 @@ fstest ScanBufferResetMatchesFresh	TestStdFSScanLawsRun
 fstest ScanOneFileSystemStaysOnRootDev	TestStdFSScanLawsRun
 fstest ScanPruneAndSkipControlSubtrees	TestStdFSScanLawsRun
 fstest ScratchIsRemoved	TestStdLawsRun
+fstest TallyAgreesWithWalk	none
+fstest TallyHoldsAPage	none
 fstest VolumesAreCrossDevice	TestFSMemoryAgreesWithHost
 fstest WalkVisitsEachOnce	TestStdLawsRun
 gen Draws.DrawBelowBound	none
