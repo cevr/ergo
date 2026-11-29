@@ -55,7 +55,7 @@ import time
 // fields are unexported, so NewMemory and NewVolumes are its constructors.
 // mounts are the cleaned paths of the directories that are file systems of
 // their own (NewVolumes): a Rename between two is CrossDevice.
-type Memory { state sync.Ref[memState], mounts []string } implements fs.Files, fs.Writes, fs.Entries, fs.Scans, fs.Owns
+type Memory { state sync.Ref[memState], mounts []string } implements fs.Files, fs.Writes, fs.Entries, fs.Scans, fs.Owns, fs.Pages
 
 // ReadOwnership is path's allocated bytes and the part of them it shares
 // with its reflink clones (Reflink), measured as Extents. A directory
@@ -241,6 +241,22 @@ func ReadDirEntries(m Memory, path string) []fs.DirChild fails fs.NotFound | fs.
 		out = out.Append(fs.DirChild{Name: name, Entry: entry})
 	}
 	out
+}
+
+// ReadDirPage is at most limit (at least 1) children of path in Name
+// order from the cursor's index.
+func ReadDirPage(m Memory, path string, from fs.DirCursor, limit int) fs.DirPage fails fs.NotFound | fs.Denied | fs.Failed {
+	let names = try m.ReadDir(path)
+	let l = if limit < 1 { 1 } else { limit }
+	let start = int(fs.CursorAt(from))
+	let begin = if start < 0 || start > names.Len() { names.Len() } else { start }
+	let end = if begin+l < names.Len() { begin + l } else { names.Len() }
+	let mut out = []fs.DirChild{}
+	for name in names[begin:end] {
+		let entry = try m.ReadEntry(filepath.Join([]string{path, name}))
+		out = out.Append(fs.DirChild{Name: name, Entry: entry})
+	}
+	fs.DirPage{Children: out, Next: if end < names.Len() { option.Some[fs.DirCursor]{Value: fs.NewDirCursor(int64(end))} } else { option.None }}
 }
 
 // memState is the tree and its counters. shares maps the inode of each

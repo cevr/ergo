@@ -1,0 +1,152 @@
+import filepath
+import option
+import strings
+
+// TallyOptions configures TallyTree: Exclusive reads each file's extent
+// map for the bytes no other file shares; Stop and StopPrefixes name
+// entries that end the tally (a tree that holds one is not to be counted
+// as freeable, so the tally reports where it stopped); PageLimit is how
+// many children of a folder are held at once (at least 1).
+type TallyOptions {
+	Exclusive    bool,
+	Stop         []string,
+	StopPrefixes []string,
+	PageLimit    int,
+}
+
+// DefaultTallyOptions counts allocated bytes only, stops nowhere and
+// reads folders 1024 children at a time.
+func DefaultTallyOptions() TallyOptions {
+	TallyOptions{Exclusive: false, Stop: []string{}, StopPrefixes: []string{}, PageLimit: 1024}
+}
+
+// Tallied is what TallyTree counted of a tree, on the root's file system
+// only and never following a link: Allocated is the allocated bytes (a
+// file with several links once), Exclusive the bytes removing the tree
+// frees (Allocated unless Measured: every file's extent map was read),
+// Files and Dirs the entries below the root, Unreadable the folders it
+// could not list, Stopped the first entry a stop name matched, and
+// PeakPending the most folder positions it held at once: its memory is
+// PeakPending folders and PageLimit children, never the tree.
+type Tallied {
+	Allocated   int,
+	Exclusive   int,
+	Measured    bool,
+	Files       int,
+	Dirs        int,
+	Unreadable  int,
+	Stopped     option.Option[string],
+	PeakPending int,
+}
+
+// pending is a folder still to read and where to resume in it.
+type pending { dir string, from DirCursor }
+
+// TallyTree sums the tree at root a page of children at a time.
+func TallyTree(root string, o TallyOptions) Tallied fails NotFound | Denied | Failed needs Pages | Owns {
+	let limit = if o.PageLimit < 1 { 1 } else { o.PageLimit }
+	let top = try Pages.ReadEntry(root)
+	let dev = Dev(top.ID)
+	let mut t = Tallied{Allocated: top.AllocatedBytes, Exclusive: top.AllocatedBytes, Measured: o.Exclusive, Files: 0, Dirs: 0, Unreadable: 0, Stopped: option.None, PeakPending: 0}
+	let mut seen = Map[FileID, bool]{}
+	let mut stack = []pending{}
+	match top.Kind {
+	case DirEntry:
+		stack = stack.Append(pending{dir: root, from: DirStart()})
+	case FileEntry:
+		t.Files = 1
+		if t.Measured {
+			t = owned(t, root, top.AllocatedBytes, 0)
+		}
+	case SymlinkEntry, OtherEntry:
+		t.Files = 1
+	}
+	for stack.Len() > 0 {
+		if stack.Len() > t.PeakPending {
+			t.PeakPending = stack.Len()
+		}
+		let at = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		let page = Pages.ReadDirPage(at.dir, at.from, limit) catch {
+		case NotFound, Denied, Failed:
+			t.Unreadable = t.Unreadable + 1
+			continue
+		}
+		match page.Next {
+		case option.Some[DirCursor] as next:
+			stack = stack.Append(pending{dir: at.dir, from: next.Value})
+		case option.None:
+		}
+		for c in page.Children {
+			let path = filepath.Join([]string{at.dir, c.Name})
+			if stops(o, c.Name) {
+				t.Stopped = option.Some[string]{Value: path}
+				return finished(t)
+			}
+			let e = c.Entry
+			if Dev(e.ID) != dev {
+				continue
+			}
+			match e.Kind {
+			case DirEntry:
+				t.Dirs = t.Dirs + 1
+				t.Allocated = t.Allocated + e.AllocatedBytes
+				t.Exclusive = t.Exclusive + e.AllocatedBytes
+				stack = stack.Append(pending{dir: path, from: DirStart()})
+			case FileEntry, SymlinkEntry, OtherEntry:
+				if e.Nlink > 1 {
+					if seen.Get(e.ID) != option.None {
+						continue
+					}
+					seen[e.ID] = true
+				}
+				t.Files = t.Files + 1
+				t.Allocated = t.Allocated + e.AllocatedBytes
+				match e.Kind {
+				case FileEntry:
+					if t.Measured && e.AllocatedBytes > 0 {
+						t = owned(t, path, e.AllocatedBytes, t.Exclusive)
+					} else {
+						t.Exclusive = t.Exclusive + e.AllocatedBytes
+					}
+				case DirEntry, SymlinkEntry, OtherEntry:
+					t.Exclusive = t.Exclusive + e.AllocatedBytes
+				}
+			}
+		}
+	}
+	finished(t)
+}
+
+// owned is t with the file at path (of allocated bytes) counted by its
+// exclusive bytes on top of base, or no longer Measured when its extent
+// map cannot be read.
+func owned(t Tallied, path string, allocated int, base int) Tallied needs Owns {
+	let o = Owns.ReadOwnership(path) catch {
+	case NotFound, Denied, Failed:
+		return Tallied{..t, Measured: false, Exclusive: base + allocated}
+	}
+	match o.Method {
+	case Extents:
+		Tallied{..t, Exclusive: base + Exclusive(o)}
+	case Unmeasured:
+		Tallied{..t, Measured: false, Exclusive: base + allocated}
+	}
+}
+
+// finished is t with Exclusive read as Allocated when not Measured.
+func finished(t Tallied) Tallied { if t.Measured { t } else { Tallied{..t, Exclusive: t.Allocated} } }
+
+func stops(o TallyOptions, name string) bool {
+	for s in o.Stop {
+		if name == s {
+			return true
+		}
+	}
+	for p in o.StopPrefixes {
+		if strings.HasPrefix(name, p) {
+			return true
+		}
+	}
+	false
+}
