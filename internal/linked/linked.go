@@ -77,7 +77,7 @@ var Packages = []Package{
 	{Name: "compiler", Source: "compiler", Exports: "api", IR: true},
 	// ergo record, query, replay, bench and ps (OBS-API): the obs command
 	// line over this host (compiler/obs/host), while the Go ergo lives.
-	{Name: "obs", Source: "compiler", Exports: "obs/host"},
+	{Name: "obs", Source: "compiler", Exports: "obs/host", IR: true},
 }
 
 // Module is the Go module path of the repository.
@@ -144,10 +144,11 @@ func Generate(root string, p Package) (map[string][]byte, error) {
 		return nil, fmt.Errorf("linked %s: %s does not check: %v", p.Name, source, a.Diagnostics[0])
 	}
 	var text []byte
+	var assets []lower.File
 	if p.IR {
-		text, err = irText(a, p)
+		text, assets, err = irText(a, p)
 	} else {
-		text, err = libraryText(a, p)
+		text, assets, err = libraryText(a, p)
 	}
 	if err != nil {
 		return nil, err
@@ -161,44 +162,62 @@ func Generate(root string, p Package) (map[string][]byte, error) {
 		return nil, fmt.Errorf("linked %s: gofmt: %w", p.Name, err)
 	}
 	out[path.Join(p.Dir(), p.Name+".go")] = src
+	// An asset a package embeds (embed.File) sits beside the Go that embeds
+	// it, under assets/, as the lowering names it.
+	for _, f := range assets {
+		out[path.Join(p.Dir(), f.Path)] = f.Data
+	}
 	return out, nil
 }
 
-// irText is the patched compile's Go text of a lowered through the IR.
-func irText(a sketchfront.Analysis, p Package) ([]byte, error) {
+// irText is the patched compile's Go text of a lowered through the IR,
+// and the assets it embeds.
+func irText(a sketchfront.Analysis, p Package) ([]byte, []lower.File, error) {
 	unit, err := sketchfront.IRSpikeUnit(a, "")
 	if err != nil {
-		return nil, fmt.Errorf("linked %s: %w", p.Name, err)
+		return nil, nil, fmt.Errorf("linked %s: %w", p.Name, err)
 	}
 	unit.NoFallback = os.Getenv("ERGO_FALLBACK") != "on"
 	files, _, err := lower.LowerIRLibrary(unit, p.Name)
 	if err != nil {
-		return nil, fmt.Errorf("linked %s: %w", p.Name, err)
+		return nil, nil, fmt.Errorf("linked %s: %w", p.Name, err)
 	}
 	_, tc, err := irspike.ErgoToolchains()
 	if err != nil {
-		return nil, fmt.Errorf("linked %s: the patched toolchain: %w", p.Name, err)
+		return nil, nil, fmt.Errorf("linked %s: the patched toolchain: %w", p.Name, err)
 	}
 	var stderr strings.Builder
 	text, err := irspike.LibraryText(files, tc, p.Name, &stderr)
 	if err != nil {
-		return nil, fmt.Errorf("linked %s: %w\n%s", p.Name, err, stderr.String())
+		return nil, nil, fmt.Errorf("linked %s: %w\n%s", p.Name, err, stderr.String())
 	}
-	return text, nil
+	return text, assetsOf(files), nil
 }
 
-// libraryText is the Go of a as `ergo lib` lowers it (lower.LowerLibrary).
-func libraryText(a sketchfront.Analysis, p Package) ([]byte, error) {
+// libraryText is the Go of a as `ergo lib` lowers it (lower.LowerLibrary),
+// and the assets it embeds.
+func libraryText(a sketchfront.Analysis, p Package) ([]byte, []lower.File, error) {
 	files, err := sketchfront.Library(a, "", path.Join(Module, p.Dir()), p.Name)
 	if err != nil {
-		return nil, fmt.Errorf("linked %s: %w", p.Name, err)
+		return nil, nil, fmt.Errorf("linked %s: %w", p.Name, err)
 	}
 	for _, f := range files {
 		if f.Path == p.Name+".go" {
-			return f.Data, nil
+			return f.Data, assetsOf(files), nil
 		}
 	}
-	return nil, fmt.Errorf("linked %s: the lowering wrote no %s.go", p.Name, p.Name)
+	return nil, nil, fmt.Errorf("linked %s: the lowering wrote no %s.go", p.Name, p.Name)
+}
+
+// assetsOf is the asset files of a lowering's files (those under assets/).
+func assetsOf(files []lower.File) []lower.File {
+	var out []lower.File
+	for _, f := range files {
+		if strings.HasPrefix(f.Path, "assets/") {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // gofmtFixpoint formats src until gofmt leaves it unchanged.
