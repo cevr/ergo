@@ -28,6 +28,20 @@ Four hard boundaries govern every subsystem in `atlas`:
 4. **Honest capabilities & tailnet identity:**
    Missing adapter capabilities stay disabled rather than emulated (D4). Owner hosts on the tailnet authenticate each other via tailnet transport identity (never trusting arbitrary LAN listeners).
 
+### 0.1 Requirements from the 2026-11-29 orchestrator and pool fixes
+
+From `research/ATLAS-LEARNINGS-1129/learnings-1129.md` (owner: "take over our learnings from the orchestrator fixing ... and also give it to atlas"). The refusal rules (learnings 1-6) are requirements R16.1-R16.6 of `ATLAS-REFUSAL-STEERING` in `units.md`; the rest:
+
+- **R0.1 Held down stays down.** One explicit "held down by the owner" state, with who set it and why, that every starter (wake jobs, finishing jobs, cron) honours. Evidence: the server came back twice within minutes of a stop, started by wake jobs and finishing background jobs (learning 7).
+- **R0.2 One source per fact.** Views re-derive from the record at each read, so a missed event corrects itself; no lingering rows. Evidence: the dock's rows and its count came from two sources; a finished child stayed "waiting" for 64 h after a restart lost its shell's end; old-server observations showed as "running" (learning 8).
+- **R0.3 The affected set reaches end-to-end.** A unit's affected set includes the end-to-end tests that read the changed surface; a red main is a unit of its own, started the moment it is seen; lands fast-forward. Evidence: a green per-unit receipt turned five end-to-end tests red; three lands stalled 10 min each on a merge check already red on main (learning 9).
+- **R0.4 Measured margins.** A test's timeout carries a margin measured on the slowest host that runs it. Evidence: 3.9-5.0 s against a 5 s timeout on the slower host, 1.1 s on the fast one (learning 10).
+- **R0.5 Run-based verification, fed by incidents.** Verification runs the built pair; each real incident's exact shape (headers present and absent, concurrency) goes back into the scripted provider. Evidence: a verifier running the built pair found the slow Linux test and replayed the incident, but its scripted provider modelled only the refusal already known (learning 11).
+- **R0.6 No planner role.** One unit machine (implement -> verify -> land); the orchestrator writes each unit's goal and Done line (`ATLAS-ONE-MACHINE`). Evidence: removing the planner cost nothing in outcomes: 86 files, +592 -2299, and every unit since ran without it (learning 12).
+- **R0.7 Every wait is a wake.** A call that can outlast ~10 s returns a handle at once (invariant 2). Evidence: cells awaiting a land or an ssh read held the orchestrator's turn 10+ minutes, 64% of an hour at worst (learning 13).
+- **R0.8 Mask at the source.** A tool that prints account state masks it itself, never leaving that to the caller. Evidence: diagnostic reads leaked account labels into a transcript (learning 14).
+- **Prior art:** context economy (a code reader, cache-window discipline) is `ATLAS-CONTEXT-ECONOMY`; Autolith is `ATLAS-AUTOLITH-STUDY` (`units.md` §17, §18).
+
 ---
 
 ## 1. Architecture & System Map
