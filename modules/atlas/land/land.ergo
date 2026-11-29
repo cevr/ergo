@@ -330,7 +330,7 @@ type MemoryLander {
 	origin  string,
 	commits sync.Ref[Map[string, Map[string, string]]],
 	head    sync.Ref[string],
-	count   sync.Ref[int],
+	held    sync.Ref[[]string],
 } implements Lander
 
 // NewMemoryLander is a lander of a base holding one file, in a memory file system of its own.
@@ -347,7 +347,7 @@ func MemoryLanderOn(mem fstest.Memory, origin string, tree Map[string, string]) 
 		case LandFailed:
 		}
 	}
-	MemoryLander{mem: mem, origin: origin, commits: sync.NewRef(Map[string, Map[string, string]]{first: tree}), head: sync.NewRef(first), count: sync.NewRef(0)}
+	MemoryLander{mem: mem, origin: origin, commits: sync.NewRef(Map[string, Map[string, string]]{first: tree}), head: sync.NewRef(first), held: sync.NewRef([]string{first})}
 }
 
 func digest(tree Map[string, string]) string {
@@ -395,7 +395,7 @@ func Forward(l MemoryLander, b Batch) fails LandFailed | NotForward {
 		return NotForward{Head: now}
 	}
 	l.head.Set(b.Head)
-	l.count.Update(func(n int) int { n + 1 })
+	l.held.Update(func(hs []string) []string { hs.Append(b.Head) })
 	with context { fs.Files: l.mem, fs.Writes: l.mem } {
 		try WriteTree(l.origin, try l.Tree(b.Head))
 	}
@@ -411,4 +411,7 @@ func Discard(l MemoryLander, b Batch) fails LandFailed {
 }
 
 // Forwards is how many times l moved its base.
-func Forwards(l MemoryLander) int { l.count.Get() }
+func Forwards(l MemoryLander) int { l.held.Get().Len() - 1 }
+
+// HeldEver reports whether l's base was ever at head.
+func HeldEver(l MemoryLander, head string) bool { slices.Contains(l.held.Get(), head) }

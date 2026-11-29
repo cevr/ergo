@@ -321,14 +321,14 @@ func NextAct(plan Plan, steps []memory.PlanStep, seen Seen) Act {
 	match openLand(steps) {
 	case option.Some[OpenLand] as o:
 		let l = o.Value
+		if !holds(seen) {
+			return DoTakeLease
+		}
 		if seen.Head == l.Head && l.Head != l.Base {
 			return DoRecordForward{Unit: l.Unit, Round: l.Round}
 		}
 		if seen.Head != l.Base {
 			return DoDiscard{Unit: l.Unit, Round: l.Round}
-		}
-		if !holds(seen) {
-			return DoTakeLease
 		}
 		let checks = Affected(plan, l.Touched)
 		for i, c in checks {
