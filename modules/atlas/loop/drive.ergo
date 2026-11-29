@@ -1,0 +1,310 @@
+import exec
+import fs
+import github.com/cevr/ergo/modules/atlas/hold
+import github.com/cevr/ergo/modules/atlas/land
+import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/tools
+import github.com/cevr/ergo/modules/atlas/unitrun
+import maps
+import option
+import strings
+
+// LoopFailed is a loop that cannot go on (a ledger or a lander that fails), and why.
+type LoopFailed { Reason string }
+
+// LoopState is where a drive left a plan: ended (its last step), held down by the owner before its next act, waiting for the land lease another lander holds, or still running when the drive's act budget ran out (as a process stopped between acts leaves it).
+type LoopState = PlanDone{End memory.PlanEnded} | LoopHeld{Hold memory.OwnerHold, Next string} | LoopWaiting{Why string} | LoopStopped{Next string}
+
+// Rig is what a plan's loop works with: its ledger, the lander of its base, the workspaces of its units (copies of the base), its hands (turns and checks), who it is as a lander, and its clock.
+type Rig {
+	Store  memory.Store,
+	Lander land.Lander,
+	Spaces unitrun.Workspace,
+	Hands  unitrun.Hands,
+	Me     string,
+	Now    func() int64,
+}
+
+func failed(why string) LoopFailed { LoopFailed{Reason: why} }
+
+func record(r Rig, plan string, index int, step memory.PlanStep) fails LoopFailed {
+	let _ = r.Store.Execute(memory.Envelope{ID: memory.CommandID("\(plan)-plan-\(index)"), Actor: "loop", AtMs: r.Now(), LeaseFence: option.None, Command: memory.CmdRecordPlanStep{Plan: plan, Index: index, Step: step, Lander: r.Me}}) catch {
+	case memory.InvalidTransition as t:
+		return failed("the ledger refused step \(index) of \(plan): \(t.From)")
+	case memory.StoreFailed as f:
+		return failed(f.Reason)
+	case _:
+		return failed("the ledger refused step \(index) of \(plan)")
+	}
+}
+
+func lease(r Rig, cmd memory.Command, id string) bool fails LoopFailed {
+	let _ = r.Store.Execute(memory.Envelope{ID: memory.CommandID(id), Actor: "loop", AtMs: r.Now(), LeaseFence: option.None, Command: cmd}) catch {
+	case memory.InvalidTransition:
+		return false
+	case memory.StoreFailed as f:
+		return failed(f.Reason)
+	case _:
+		return false
+	}
+	true
+}
+
+// PoolCaps is how many healthy accounts of each family the pool has free at nowMs.
+func PoolCaps(store memory.Store, nowMs int64) Map[string, int] fails LoopFailed {
+	let view = store.GetPoolView(nowMs) catch {
+	case memory.StoreFailed as f:
+		return failed(f.Reason)
+	}
+	let mut out = Map[string, int]{}
+	for _, a in view.Accounts {
+		let free = if a.Healthy && a.LimitedUntilMs <= nowMs { 1 } else { 0 }
+		out = out.Put(a.Provider, maps.GetOr(out, a.Provider, 0)+free)
+	}
+	out
+}
+
+// Look is what the loop of plan sees now.
+func Look(r Rig, plan Plan, steps []memory.PlanStep) Seen fails LoopFailed {
+	let mut runs = Map[string, []memory.UnitStep]{}
+	for _, s in steps {
+		match s {
+		case memory.UnitStarted as u:
+			let rs = r.Store.GetUnitSteps(u.Run) catch {
+			case memory.StoreFailed as f:
+				return failed(f.Reason)
+			}
+			runs = runs.Put(u.Run, rs)
+		case _:
+		}
+	}
+	let head = r.Lander.Head() catch {
+	case land.LandFailed as f:
+		return failed(f.Reason)
+	}
+	let held = r.Store.GetLandLease() catch {
+	case memory.StoreFailed as f:
+		return failed(f.Reason)
+	}
+	let now = r.Now()
+	Seen{Runs: runs, Head: head, Lease: held, Me: r.Me, NowMs: now, Pool: try PoolCaps(r.Store, now)}
+}
+
+func unitOf(plan Plan, name string) PlanUnit fails LoopFailed {
+	let us = unitNamed(plan, name)
+	if us.Len() == 0 {
+		return failed("no unit \(name)")
+	}
+	us[0]
+}
+
+// SpendOf is the bound of unit's round: the unit's own, and no more than what the plan's bound leaves (counted with what this round spent).
+func SpendOf(plan Plan, u PlanUnit, planSpent unitrun.SpendBound, runSpent unitrun.SpendBound) unitrun.SpendBound {
+	unitrun.SpendBound{Input: tighter(u.Spend.Input, plan.Spend.Input, planSpent.Input, runSpent.Input), Output: tighter(u.Spend.Output, plan.Spend.Output, planSpent.Output, runSpent.Output)}
+}
+
+func tighter(own int, planBound int, planSpent int, runSpent int) int {
+	if planBound <= 0 {
+		return own
+	}
+	let left = planBound - planSpent + runSpent
+	if own > 0 && own < left { own } else { left }
+}
+
+func workspaceOf(steps []memory.UnitStep) string {
+	for _, s in steps {
+		match s {
+		case memory.UnitWorkspaceMade as m:
+			return m.Path
+		case _:
+		}
+	}
+	""
+}
+
+func batchOf(r Rig, l OpenLand) land.Batch {
+	land.Batch{Unit: l.Unit, Base: l.Base, Head: l.Head, Dir: r.Lander.Origin() + ".batch/" + l.Unit, Touched: l.Touched}
+}
+
+// SpillOf is where a land check's output is kept: beside the base, never in it.
+func SpillOf(r Rig, unit string, round int, name string) string {
+	"\(r.Lander.Origin()).land/\(unit)-r\(round)-\(strings.ReplaceAll(name, "/", "-")).txt"
+}
+
+func spill(path string, text string) fails LoopFailed needs fs.Writes {
+	fs.Writes.MkdirAll(unitrun.DirOf(path)) catch {
+	case fs.Denied, fs.Failed:
+		return failed("cannot make \(unitrun.DirOf(path))")
+	}
+	fs.Writes.WriteFile(path, text) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return failed("cannot keep \(path)")
+	}
+}
+
+func openOr(steps []memory.PlanStep) OpenLand {
+	match openLand(steps) {
+	case option.Some[OpenLand] as l:
+		l.Value
+	case option.None:
+		OpenLand{At: 0, Unit: "", Round: 0, Lander: "", Base: "", Head: "", Touched: []string{}}
+	}
+}
+
+func release(r Rig, plan string, index int) fails LoopFailed {
+	let _ = try lease(r, memory.CmdReleaseLandLease{Holder: r.Me}, "\(plan)-release-\(index)")
+}
+
+// Drive runs plan (read from planPath, asked by caller) from the act its ledger records: before each act it asks the owner's hold (a plan's act is a starter), does the act once, and records it on the one event path before the next; it stops after budget acts, as a process stopped between acts would.
+func Drive(r Rig, plan Plan, planPath string, caller string, budget int) LoopState fails LoopFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+	let mut done = 0
+	for {
+		let steps = r.Store.GetPlanSteps(plan.Plan) catch {
+		case memory.StoreFailed as f:
+			return failed(f.Reason)
+		}
+		let seen = try Look(r, plan, steps)
+		let act = NextAct(plan, steps, seen)
+		match act {
+		case Finished:
+			match steps[steps.Len()-1] {
+			case memory.PlanEnded as e:
+				return PlanDone{End: e}
+			case _:
+				return failed("the plan ended without its end")
+			}
+		case _:
+		}
+		hold.MayStart(r.Store, hold.StartUnitStep) catch {
+		case hold.HeldDown as h:
+			return LoopHeld{Hold: h.Hold, Next: ActName(act)}
+		case memory.StoreFailed as f:
+			return failed(f.Reason)
+		}
+		if done >= budget {
+			return LoopStopped{Next: ActName(act)}
+		}
+		done = done + 1
+		let at = steps.Len()
+		match act {
+		case DoAsk:
+			try record(r, plan.Plan, at, memory.PlanAsked{Path: planPath, Caller: caller})
+		case DoStart as s:
+			try record(r, plan.Plan, at, memory.UnitStarted{Unit: s.Unit, Round: s.Round, Run: RunName(plan.Plan, s.Unit, s.Round), Base: seen.Head})
+		case DoAdvance as s:
+			let u = try unitOf(plan, s.Unit)
+			let run = RunName(plan.Plan, s.Unit, s.Round)
+			let findings = if s.Round > 1 { Findings(steps, s.Unit, s.Round-1) } else { "" }
+			let b = BriefOf(plan, u, s.Round, findings, SpendOf(plan, u, PlanSpent(plan, steps, seen.Runs), unitrun.SpentOf(stepsOf(seen.Runs, run))))
+			let state = unitrun.DriveBrief(r.Store, r.Spaces, r.Hands, b, run, planPath, r.Now(), 1) catch {
+			case unitrun.UnitFailed as f:
+				return failed("\(s.Unit) round \(s.Round): \(f.Reason)")
+			}
+			match state {
+			case unitrun.RunHeld as h:
+				return LoopHeld{Hold: h.Hold, Next: "\(s.Unit) round \(s.Round): \(h.Next)"}
+			case unitrun.RunEnded, unitrun.RunStopped:
+			}
+		case DoEnd as s:
+			try record(r, plan.Plan, at, memory.UnitEnded{Unit: s.Unit, Round: s.Round, Outcome: s.Outcome})
+		case DoEndAtBound as s:
+			let run = RunName(plan.Plan, s.Unit, s.Round)
+			let rs = stepsOf(seen.Runs, run)
+			let spent = unitrun.SpentOf(rs)
+			unitrun.RecordStep(r.Store, run, rs.Len(), memory.UnitHandedBack{Outcome: memory.SpendBoundReached{Head: unitrun.LastHead(rs), Input: spent.Input, Output: spent.Output}}, r.Now()) catch {
+			case unitrun.UnitFailed as f:
+				return failed(f.Reason)
+			}
+		case DoBound as s:
+			try record(r, plan.Plan, at, memory.PlanBoundReached{Input: s.Input, Output: s.Output})
+		case DoTakeLease:
+			if !(try lease(r, memory.CmdTakeLandLease{Holder: r.Me, TtlMs: LeaseOf(plan)}, "\(plan.Plan)-lease-\(at)-\(r.Me)-\(seen.NowMs)")) {
+				return LoopWaiting{Why: "the land lease is another lander's"}
+			}
+		case DoMerge as s:
+			let u = try unitOf(plan, s.Unit)
+			let tree = land.ReadTree(workspaceOf(stepsOf(seen.Runs, RunName(plan.Plan, s.Unit, s.Round)))) catch {
+			case land.LandFailed as f:
+				return failed(f.Reason)
+			}
+			let merged = r.Lander.Merge(s.Unit, StartBase(steps, s.Unit), tree, u.Writes) catch {
+			case land.Refused as e:
+				try record(r, plan.Plan, at, memory.LandRefused{Unit: s.Unit, Round: s.Round, Why: e.Why})
+				try release(r, plan.Plan, at)
+				continue
+			case land.LandFailed as f:
+				return failed(f.Reason)
+			}
+			try record(r, plan.Plan, at, memory.LandMerged{Unit: s.Unit, Round: s.Round, Lander: r.Me, Base: merged.Base, Head: merged.Head, Touched: merged.Touched})
+		case DoLandCheck as s:
+			let l = openOr(steps)
+			let c = Affected(plan, l.Touched)[s.Index]
+			let out = r.Hands.Check(unitrun.CheckBrief{Name: c.Name, Argv: c.Argv}, batchOf(r, l).Dir)
+			let path = if out.Exit == 0 { "" } else { SpillOf(r, s.Unit, s.Round, c.Name) }
+			if out.Exit != 0 {
+				try spill(path, out.Output)
+			}
+			try record(r, plan.Plan, at, memory.LandChecked{Unit: s.Unit, Round: s.Round, Name: c.Name, Exit: out.Exit, SpillPath: path})
+		case DoBaseCheck as s:
+			let l = openOr(steps)
+			let c = Affected(plan, l.Touched)[s.Index]
+			let out = r.Hands.Check(unitrun.CheckBrief{Name: c.Name, Argv: c.Argv}, r.Lander.Origin())
+			try record(r, plan.Plan, at, memory.BaseChecked{Head: l.Base, Name: c.Name, Exit: out.Exit})
+		case DoRefuse as s:
+			match openLand(steps) {
+			case option.Some[OpenLand] as l:
+				r.Lander.Discard(batchOf(r, l.Value)) catch {
+				case land.LandFailed as f:
+					return failed(f.Reason)
+				}
+			case option.None:
+			}
+			try record(r, plan.Plan, at, memory.LandRefused{Unit: s.Unit, Round: s.Round, Why: s.Why})
+			try release(r, plan.Plan, at)
+		case DoForward as s:
+			match openLand(steps) {
+			case option.Some[OpenLand] as l:
+				let b = batchOf(r, l.Value)
+				r.Lander.Forward(b) catch {
+				case land.NotForward:
+					continue
+				case land.LandFailed as f:
+					return failed(f.Reason)
+				}
+				try record(r, plan.Plan, at, memory.LandForwarded{Unit: s.Unit, Round: s.Round, Head: l.Value.Head})
+				r.Lander.Discard(b) catch {
+				case land.LandFailed as f:
+					return failed(f.Reason)
+				}
+				try release(r, plan.Plan, at)
+			case option.None:
+			}
+		case DoRecordForward as s:
+			match openLand(steps) {
+			case option.Some[OpenLand] as l:
+				try record(r, plan.Plan, at, memory.LandForwarded{Unit: s.Unit, Round: s.Round, Head: l.Value.Head})
+				r.Lander.Discard(batchOf(r, l.Value)) catch {
+				case land.LandFailed as f:
+					return failed(f.Reason)
+				}
+				try release(r, plan.Plan, at)
+			case option.None:
+			}
+		case DoDiscard as s:
+			match openLand(steps) {
+			case option.Some[OpenLand] as l:
+				r.Lander.Discard(batchOf(r, l.Value)) catch {
+				case land.LandFailed as f:
+					return failed(f.Reason)
+				}
+				try record(r, plan.Plan, at, memory.LandDiscarded{Unit: s.Unit, Round: s.Round, Lander: l.Value.Lander})
+			case option.None:
+			}
+		case DoStuck as s:
+			try record(r, plan.Plan, at, memory.UnitStuck{Unit: s.Unit, Rounds: s.Rounds})
+		case DoPlanEnd as s:
+			try record(r, plan.Plan, at, memory.PlanEnded{Landed: s.Landed, Stuck: s.Stuck, Waiting: s.Waiting})
+		case Finished:
+		}
+	}
+}

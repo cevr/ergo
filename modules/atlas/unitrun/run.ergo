@@ -255,7 +255,7 @@ func NextName(n Next) string {
 	}
 }
 
-func perform(b Brief, briefPath string, ws Workspace, hands Hands, steps []memory.UnitStep, n Next) memory.UnitStep fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+func perform(b Brief, run string, briefPath string, ws Workspace, hands Hands, steps []memory.UnitStep, n Next) memory.UnitStep fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
 	match n {
 	case DoAsk:
 		memory.UnitAsked{Unit: b.Unit, BriefPath: briefPath}
@@ -272,7 +272,7 @@ func perform(b Brief, briefPath string, ws Workspace, hands Hands, steps []memor
 	case DoTurn as t:
 		let dir = workspaceOf(steps)
 		let script = if t.Script == "" { "" } else { Beside(briefPath, t.Script) }
-		let done = try hands.Turn(TurnAsk{Role: t.Role, Unit: b.Unit, Family: t.Family, Model: t.Model, Script: script, Round: t.Round, Prompt: t.Prompt, Workspace: dir, Session: "\(RunOf(b))-\(t.Role)", Left: t.Left})
+		let done = try hands.Turn(TurnAsk{Role: t.Role, Unit: b.Unit, Family: t.Family, Model: t.Model, Script: script, Round: t.Round, Prompt: t.Prompt, Workspace: dir, Session: "\(run)-\(t.Role)", Left: t.Left})
 		let head = ws.Head(dir) catch {
 		case WorkspaceFailed as f:
 			return UnitFailed{Reason: f.Reason}
@@ -302,7 +302,8 @@ func perform(b Brief, briefPath string, ws Workspace, hands Hands, steps []memor
 	}
 }
 
-func recordStep(store memory.Store, run string, index int, step memory.UnitStep, atMs int64) fails UnitFailed {
+// RecordStep records step as step index of run on the one event path; the ledger refuses an index it already has.
+func RecordStep(store memory.Store, run string, index int, step memory.UnitStep, atMs int64) fails UnitFailed {
 	let _ = store.Execute(memory.Envelope{ID: memory.CommandID("\(run)-step-\(index)"), Actor: "unitrun", AtMs: atMs, LeaseFence: option.None, Command: memory.CmdRecordUnitStep{Run: run, Index: index, Step: step}}) catch {
 	case memory.InvalidTransition as t:
 		return UnitFailed{Reason: "the ledger refused step \(index) of \(run): \(t.From)"}
@@ -319,7 +320,11 @@ func Drive(store memory.Store, ws Workspace, hands Hands, briefPath string, atMs
 	case BadBrief as e:
 		return UnitFailed{Reason: e.Reason}
 	}
-	let run = RunOf(b)
+	try DriveBrief(store, ws, hands, b, RunOf(b), briefPath, atMs, budget)
+}
+
+// DriveBrief is Drive of b as run, whose scripts lie beside briefPath: a plan's loop drives its units' rounds this way, one step at a time.
+func DriveBrief(store memory.Store, ws Workspace, hands Hands, b Brief, run string, briefPath string, atMs int64, budget int) RunState fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
 	let mut done = 0
 	for {
 		let steps = store.GetUnitSteps(run) catch {
@@ -341,8 +346,8 @@ func Drive(store memory.Store, ws Workspace, hands Hands, briefPath string, atMs
 		if done >= budget {
 			return RunStopped{Run: run, Next: NextName(next)}
 		}
-		let step = try perform(b, briefPath, ws, hands, steps, next)
-		try recordStep(store, run, steps.Len(), step, atMs)
+		let step = try perform(b, run, briefPath, ws, hands, steps, next)
+		try RecordStep(store, run, steps.Len(), step, atMs)
 		done = done + 1
 	}
 }
