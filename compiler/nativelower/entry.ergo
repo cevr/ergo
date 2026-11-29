@@ -1,0 +1,223 @@
+import compiler/nativeobj
+import compiler/objfmt
+import slices
+
+let writeIntSym = "ergo.entry.writeint"
+
+// DivDefectSym, IndexDefectSym and OOMDefectSym are the routines each
+// object holds that report a defect as the Go route does (runtime/v1
+// report: "panic: " and Go's runtime error text, or Go's fatal error for
+// memory) on fd 2 and exit with DefectStatus.
+let DivDefectSym = "ergo.defect.div"
+
+let IndexDefectSym = "ergo.defect.index"
+
+let OOMDefectSym = "ergo.defect.oom"
+
+// DefectStatus is the exit status of a defect, the Go route's.
+let DefectStatus = 2
+
+// ExitSym is compiler/nativert's process exit.
+let ExitSym = "ergo_sys_exit"
+
+func fnv32(s string) int {
+	let mut h = 2166136261
+	for i in 0..s.Len() {
+		h = ((h ^ int(s[i])) * 16777619) % 4294967296
+	}
+	h
+}
+
+// TypeWord is the word an interface value holds for its dynamic type t of
+// p: a hash of the type's package path and name, the same in every package
+// of a program that names the type, and never 0, which is nil.
+func TypeWord(p nativeobj.Package, t int) int {
+	let td = p.Types[t]
+	let path = if td.PkgPath == "" { p.Path } else { td.PkgPath }
+	let name = if td.Name == "" { kindName(td.Kind) } else { td.Name }
+	1 + fnv32(path+"."+name)
+}
+
+func textable(p nativeobj.Package, t int) bool {
+	let td = p.Types[t]
+	if td.Kind != nativeobj.KStruct || td.Name == "" {
+		return false
+	}
+	for f in td.Fields {
+		let k = p.Types[f.Type].Kind
+		if IntWidth(k) == 0 && k != nativeobj.KString {
+			return false
+		}
+	}
+	true
+}
+
+func rodata(o mut objfmt.Object, s string) uint32 {
+	let off = objfmt.AppendRodataCString(o, s)
+	objfmt.AddLocalRodata(o, ".L.entry\(objfmt.SymCount(*o))", uint64(off), uint64(s.Len()))
+}
+
+func writeConst(a mut objfmt.Amd64Asm, o mut objfmt.Object, fd int, s string) {
+	if s == "" {
+		return
+	}
+	objfmt.MovImm64(a, objfmt.X64Rdi, uint64(fd))
+	objfmt.LeaRipSym(a, objfmt.X64Rsi, rodata(o, s), uint64(0))
+	objfmt.MovImm64(a, rdx, uint64(s.Len()))
+	objfmt.CallSym(a, objfmt.EnsureUndefSym(o, WriteSym))
+}
+
+func dataField(a mut objfmt.Amd64Asm, r uint8, word int) {
+	objfmt.LoadMem(a, rcx, objfmt.X64Rbp, -16)
+	objfmt.LoadMem(a, r, rcx, 8*word)
+}
+
+func emitWriteInt(o mut objfmt.Object) fails NotLowered {
+	let mut a = objfmt.NewAmd64Asm()
+	objfmt.Prologue(&a, uint32(32))
+	objfmt.MovRR(&a, objfmt.X64R8, objfmt.X64Rdi)
+	objfmt.MovRR(&a, rax, objfmt.X64Rsi)
+	objfmt.MovRR(&a, objfmt.X64R9, objfmt.X64Rbp)
+	objfmt.MovImm64(&a, objfmt.X64R10, uint64(0))
+	let pos = objfmt.NewLabel(&a)
+	objfmt.CmpImm32(&a, rax, 0)
+	objfmt.Jge(&a, pos)
+	objfmt.MovImm64(&a, objfmt.X64R10, uint64(1))
+	raw(&a, []uint32{uint32(0x48), uint32(0xF7), uint32(0xD8)})
+	objfmt.BindLabel(&a, pos)
+	objfmt.MovImm64(&a, objfmt.X64R11, uint64(10))
+	let digit = objfmt.NewLabel(&a)
+	objfmt.BindLabel(&a, digit)
+	objfmt.MovImm64(&a, rdx, uint64(0))
+	raw(&a, []uint32{uint32(0x49), uint32(0xF7), uint32(0xF3)})
+	objfmt.AddImm32(&a, rdx, 48)
+	objfmt.SubImm32(&a, objfmt.X64R9, 1)
+	raw(&a, []uint32{uint32(0x41), uint32(0x88), uint32(0x11)})
+	objfmt.CmpImm32(&a, rax, 0)
+	objfmt.Jne(&a, digit)
+	let done = objfmt.NewLabel(&a)
+	objfmt.CmpImm32(&a, objfmt.X64R10, 0)
+	objfmt.Je(&a, done)
+	objfmt.SubImm32(&a, objfmt.X64R9, 1)
+	raw(&a, []uint32{uint32(0x41), uint32(0xC6), uint32(0x01), uint32(45)})
+	objfmt.BindLabel(&a, done)
+	objfmt.MovRR(&a, objfmt.X64Rdi, objfmt.X64R8)
+	objfmt.MovRR(&a, objfmt.X64Rsi, objfmt.X64R9)
+	objfmt.MovRR(&a, rdx, objfmt.X64Rbp)
+	objfmt.SubRR(&a, rdx, objfmt.X64R9)
+	objfmt.CallSym(&a, objfmt.EnsureUndefSym(o, WriteSym))
+	objfmt.Epilogue(&a, uint32(32))
+	let _ = objfmt.EmitAmd64Func(o, writeIntSym, objfmt.BindLocal, &a) catch {
+	case objfmt.UndefinedLabel as u:
+		return refuse("lower", "Label", "unbound label \(u.Label)")
+	}
+}
+
+func defectIndex(a mut objfmt.Amd64Asm, sym uint32) {
+	objfmt.MovRR(a, objfmt.X64Rdi, rax)
+	objfmt.MovRR(a, objfmt.X64Rsi, rcx)
+	objfmt.CallSym(a, sym)
+}
+
+func exitDefect(a mut objfmt.Amd64Asm, o mut objfmt.Object) {
+	objfmt.MovImm64(a, objfmt.X64Rdi, uint64(DefectStatus))
+	objfmt.CallSym(a, objfmt.EnsureUndefSym(o, ExitSym))
+}
+
+func emitRoutine(o mut objfmt.Object, name string, a mut objfmt.Amd64Asm) fails NotLowered {
+	let _ = objfmt.EmitAmd64Func(o, name, objfmt.BindLocal, a) catch {
+	case objfmt.UndefinedLabel as u:
+		return refuse("lower", "Label", "unbound label \(u.Label)")
+	}
+}
+
+func emitDefects(o mut objfmt.Object) fails NotLowered {
+	try emitWriteInt(o)
+	let mut d = objfmt.NewAmd64Asm()
+	objfmt.Prologue(&d, uint32(0))
+	writeConst(&d, o, 2, "panic: runtime error: integer divide by zero\n")
+	exitDefect(&d, o)
+	try emitRoutine(o, DivDefectSym, &d)
+	let mut m = objfmt.NewAmd64Asm()
+	objfmt.Prologue(&m, uint32(0))
+	writeConst(&m, o, 2, "fatal error: runtime: out of memory\n")
+	exitDefect(&m, o)
+	try emitRoutine(o, OOMDefectSym, &m)
+	let mut x = objfmt.NewAmd64Asm()
+	objfmt.Prologue(&x, uint32(16))
+	objfmt.StoreMem(&x, objfmt.X64Rdi, objfmt.X64Rbp, -8)
+	objfmt.StoreMem(&x, objfmt.X64Rsi, objfmt.X64Rbp, -16)
+	writeConst(&x, o, 2, "panic: runtime error: index out of range [")
+	objfmt.LoadMem(&x, objfmt.X64Rsi, objfmt.X64Rbp, -8)
+	objfmt.MovImm64(&x, objfmt.X64Rdi, uint64(2))
+	objfmt.CallSym(&x, objfmt.EnsureUndefSym(o, writeIntSym))
+	let neg = objfmt.NewLabel(&x)
+	objfmt.LoadMem(&x, rax, objfmt.X64Rbp, -8)
+	objfmt.CmpImm32(&x, rax, 0)
+	objfmt.Jl(&x, neg)
+	writeConst(&x, o, 2, "] with length ")
+	objfmt.LoadMem(&x, objfmt.X64Rsi, objfmt.X64Rbp, -16)
+	objfmt.MovImm64(&x, objfmt.X64Rdi, uint64(2))
+	objfmt.CallSym(&x, objfmt.EnsureUndefSym(o, writeIntSym))
+	writeConst(&x, o, 2, "\n")
+	exitDefect(&x, o)
+	objfmt.BindLabel(&x, neg)
+	writeConst(&x, o, 2, "]\n")
+	exitDefect(&x, o)
+	try emitRoutine(o, IndexDefectSym, &x)
+}
+
+func writeField(a mut objfmt.Amd64Asm, o mut objfmt.Object, p nativeobj.Package, t int, field int) fails NotLowered {
+	let w = try fieldWord(p, t, field)
+	let k = p.Types[p.Types[t].Fields[field].Type].Kind
+	if k == nativeobj.KString {
+		dataField(a, objfmt.X64Rsi, w)
+		dataField(a, rdx, w+1)
+		objfmt.MovImm64(a, objfmt.X64Rdi, uint64(2))
+		objfmt.CallSym(a, objfmt.EnsureUndefSym(o, WriteSym))
+	} else {
+		dataField(a, objfmt.X64Rsi, w)
+		objfmt.MovImm64(a, objfmt.X64Rdi, uint64(2))
+		objfmt.CallSym(a, objfmt.EnsureUndefSym(o, writeIntSym))
+	}
+}
+
+func exitWith(a mut objfmt.Amd64Asm, status int) {
+	objfmt.MovImm64(a, rax, uint64(status))
+	objfmt.Epilogue(a, uint32(16))
+}
+
+func emitFailEntry(a mut objfmt.Amd64Asm, o mut objfmt.Object, ps []nativeobj.Package, mainSym uint32) fails NotLowered {
+	objfmt.Prologue(a, uint32(16))
+	objfmt.CallSym(a, mainSym)
+	let failed = objfmt.NewLabel(a)
+	objfmt.CmpImm32(a, rax, 0)
+	objfmt.Jne(a, failed)
+	exitWith(a, 0)
+	objfmt.BindLabel(a, failed)
+	objfmt.StoreMem(a, rax, objfmt.X64Rbp, -8)
+	objfmt.StoreMem(a, rdx, objfmt.X64Rbp, -16)
+	let mut seen = []int{}
+	for p in ps {
+		for t, td in p.Types {
+			if !textable(p, t) || slices.Contains(seen, TypeWord(p, t)) {
+				continue
+			}
+			seen = seen.Append(TypeWord(p, t))
+			let next = objfmt.NewLabel(a)
+			objfmt.LoadMem(a, rax, objfmt.X64Rbp, -8)
+			objfmt.MovImm64(a, rcx, uint64(TypeWord(p, t)))
+			objfmt.CmpRR(a, rax, rcx)
+			objfmt.Jne(a, next)
+			writeConst(a, o, 2, "error: "+td.Name+"{")
+			for i, f in td.Fields {
+				writeConst(a, o, 2, (if i > 0 { " " } else { "" })+f.Name+":")
+				try writeField(a, o, p, t, i)
+			}
+			writeConst(a, o, 2, "}\n")
+			exitWith(a, 1)
+			objfmt.BindLabel(a, next)
+		}
+	}
+	trap(a)
+}

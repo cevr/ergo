@@ -21,7 +21,7 @@ let Cases = 16
 func Seed(i int) int { SeedBase + i*7919 }
 
 // Kinds are the corpus kinds the native route lowers.
-func Kinds() []string { []string{"arith", "control", "record", "union", "wide"} }
+func Kinds() []string { []string{"arith", "control", "record", "union", "wide", "slice"} }
 
 func pick(xs []string, k int) string { xs[((k%xs.Len())+xs.Len())%xs.Len()] }
 
@@ -82,10 +82,25 @@ func wideSource(k int) string {
 	"type W { A int, B int, C int }\n\nfunc mix(p W, q W, k int) W {\n\tW{A: (p.A \(o1) q.B) + k, B: p.B - q.C, C: p.C \(o2) q.A}\n}\n\nfunc fold(w W, a int, b int, c int, d int, e int, f int, g int) int {\n\tw.A * a + w.B * b + w.C * c + d - e + f * g\n}\n\nfunc Main(argc int) int {\n\tlet p = W{A: argc * \(x), B: argc + \(y), C: argc - \(z)}\n\tlet q = W{A: argc + \(z), B: argc * \(y), C: argc}\n\tlet m = mix(p, q, argc + \(k % 53))\n\tfold(m, argc, argc + 1, argc + 2, argc + 3, argc + 4, argc + 5, argc + 6)\n}\n"
 }
 
+func sliceSource(k int) string {
+	let a = (k*19)%300 - 150
+	let b = (k*23)%200 + 1
+	let ix = k % 5
+	let ops = []string{"+", "-", "*", "^"}
+	let cmps = []string{"<", ">", "<=", ">="}
+	let o1 = pick(ops, k)
+	let o2 = pick(ops, k/4)
+	let c1 = pick(cmps, k/16)
+	"func mk(a int, b int) []int {\n\t[]int{a, b, a \(o1) b, b - a}\n}\n\nfunc pair(x int, y int) []int {\n\t[]int{y, x}\n}\n\nfunc sum(xs []int) int {\n\tlet mut acc = 0\n\tfor x in xs {\n\t\tacc = acc \(o2) x\n\t}\n\tacc\n}\n\nfunc keep(xs []int, ys []int, n int) []int {\n\tif n \(c1) 2 {\n\t\treturn ys\n\t}\n\txs\n}\n\nfunc Main(argc int) int {\n\tlet a = argc * \(a)\n\tlet b = argc + \(b)\n\tlet xs = mk(a, b)\n\tlet ys = pair(b, a)\n\tlet zs = keep(xs, ys, argc + \(k % 4))\n\tlet ws = xs\n\tsum(zs) * 3 + len(zs) + ws[\(ix)] - ys[\(ix % 2)] + xs[1]\n}\n"
+}
+
 // Source is the seeded program of kind (arith, control, record, union,
-// wide or narrow) for seed k: a pure package whose entry is Main(argc
-// int).
+// wide, slice or narrow) for seed k: a pure package whose entry is
+// Main(argc int).
 func Source(kind string, k int) string {
+	if kind == "slice" {
+		return sliceSource(k)
+	}
 	if kind == "union" {
 		return unionSource(k)
 	}
@@ -114,17 +129,100 @@ func ResultOf(src string) string {
 // defect or refusal that stopped it.
 type Reference { Ok bool, Defect bool, Text string }
 
+// Package is one package of a seeded program: its import path and its one
+// file's text. The program's root package is "prog".
+type Package { Path string, Text string }
+
+// Programs are the corpus kinds whose programs are several packages.
+func Programs() []string { []string{"imports"} }
+
+func importsProgram(k int) []Package {
+	let a = (k*41)%400 - 200
+	let b = (k*7)%90 + 1
+	let c = (k*13)%11 + 1
+	let ops = []string{"+", "-", "*", "^"}
+	let o1 = pick(ops, k)
+	let calc = "type Pair { A int, B int }\n\nfunc Make(a int, b int) Pair {\n\tPair{A: a \(o1) b, B: b - a}\n}\n\nfunc Dot(p Pair, q Pair) int {\n\tp.A * q.A + p.B * q.B\n}\n\nfunc Scale(xs []int, k int) int {\n\txs[0] * k + xs[1]\n}\n"
+	let root = "import prog/calc\n\nfunc Main(argc int) int {\n\tlet p = calc.Make(argc * \(a), argc + \(b))\n\tlet q = calc.Pair{A: argc, B: argc * \(c)}\n\tlet xs = []int{p.A, q.B}\n\tcalc.Dot(p, q) - calc.Scale(xs, argc + \(k % 5))\n}\n"
+	[]Package{Package{Path: "prog/calc", Text: calc}, Package{Path: "prog", Text: root}}
+}
+
+// Exit is what the Go route's entry reports for a program: its status and
+// standard error (runtime/v1 exit.go, report).
+type Exit { Status int, Stderr string }
+
+// FailSource is the seeded program for seed k whose func main() fails
+// with a record of fields Code and Message (an ordinary
+// failure: only os.Exit is the exit cause) or of other fields, or
+// succeeds, and the exit the Go route's rule gives it.
+func FailSource(k int) (string, Exit) {
+	let sel = k % 4
+	let n = (k*17)%50 + 1
+	let codes = []int{3, 77, 125, 129, 192, 0, 126, 200, -4, 1000}
+	let code = codes[(k/4)%codes.Len()]
+	let msgs = []string{"", "stopped", "bye now"}
+	let msg = pick(msgs, k/3)
+	let why = pick([]string{"bad input", "x"}, k/5)
+	let hit = if sel == 1 || sel == 2 { n } else { n + 1 }
+	let other = if sel == 3 { n } else { n + 2 }
+	let src = "type Stop { Code int, Message string }\n\ntype Bad { N int, Why string }\n\nfunc main() fails Stop | Bad {\n\tlet v = \(n)\n\tlet w = v + 100\n\tif v == \(hit) {\n\t\treturn Stop{Code: \(code), Message: \"\(msg)\"}\n\t}\n\tif w == \(other + 100) {\n\t\treturn Bad{N: v * 2, Why: \"\(why)\"}\n\t}\n}\n"
+	if sel == 1 || sel == 2 {
+		return (src, Exit{Status: 1, Stderr: "error: Stop{Code:\(code) Message:\(msg)}\n"})
+	}
+	if sel == 3 {
+		return (src, Exit{Status: 1, Stderr: "error: Bad{N:\(n * 2) Why:\(why)}\n"})
+	}
+	(src, Exit{Status: 0, Stderr: ""})
+}
+
+// Mains are the corpus kinds whose program is one package with a func
+// main: "main" (an empty row, which ends normally or with a defect) and
+// "fail" (FailSource's failure row).
+func Mains() []string { []string{"main", "fail"} }
+
+// MainSource is the seeded func main() of seed k: it indexes a slice of
+// three and divides, so a seed ends normally, with an index defect or
+// with a division defect.
+func MainSource(k int) string {
+	let i = k%6 - 1
+	let d = (k / 6) % 4
+	let n = (k*11)%90 - 45
+	"func at(xs []int, i int) int {\n\txs[i]\n}\n\nfunc div(a int, b int) int {\n\ta / b\n}\n\nfunc main() {\n\tlet xs = []int{\(n), \(n + 1), \(n * 2)}\n\tlet v = at(xs, \(i))\n\tif div(v, \(d)) == 12345 {\n\t\treturn\n\t}\n}\n"
+}
+
+// MainKindSource is the source of a kind of Mains for seed k.
+func MainKindSource(kind string, k int) string {
+	if kind == "main" {
+		return MainSource(k)
+	}
+	let (src, _) = FailSource(k)
+	src
+}
+
+// Program is the seeded program of a kind of Programs for seed k.
+func Program(kind string, k int) []Package { importsProgram(k) }
+
 // Eval runs src's Main(1) in compiler/eval; result is Main's result type.
 func Eval(src string, result string) Reference {
-	let full = src + "\nfunc EvalMain() \(result) {\n\tMain(1)\n}\n"
-	let pf = syntax.Parse(full)
-	if pf.Failed {
-		return Reference{Ok: false, Defect: false, Text: "parse error"}
+	EvalProgram([]Package{Package{Path: "prog", Text: src}}, result)
+}
+
+// EvalProgram runs the program pkgs' Main(1), in its root package "prog",
+// in compiler/eval; result is Main's result type.
+func EvalProgram(pkgs []Package, result string) Reference {
+	let mut units = []load.Unit{}
+	for pkg in pkgs {
+		let text = if pkg.Path == "prog" { pkg.Text + "\nfunc EvalMain() \(result) {\n\tMain(1)\n}\n" } else { pkg.Text }
+		let pf = syntax.Parse(text)
+		if pf.Failed {
+			return Reference{Ok: false, Defect: false, Text: "parse error"}
+		}
+		let files = []string{"prog.ergo"}
+		let mut u = load.UnitOf(load.TablesOf("", ""), []bind.File{bind.File{Name: "prog.ergo", Parsed: pf}}, files)
+		u.Path = pkg.Path
+		units = units.Append(u)
 	}
-	let files = []string{"prog.ergo"}
-	let mut u = load.UnitOf(load.TablesOf("", ""), []bind.File{bind.File{Name: "prog.ergo", Parsed: pf}}, files)
-	u.Path = "prog"
-	let lp = load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+	let lp = load.LoadAll(units, []types.Iface{}, 1)
 	let (progVal, errs) = eval.CompileProgram(lp)
 	if errs.Len() > 0 {
 		return Reference{Ok: false, Defect: false, Text: "eval compile: " + errs[0].Reason}

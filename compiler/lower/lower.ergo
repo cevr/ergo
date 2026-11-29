@@ -515,6 +515,9 @@ func preludeCount(st fnb, base string) int {
 let leafExtraNames = []string{"ergonet", "ergosql"}
 
 func declName(st fnb, base string) string fails Unported {
+	if base == "main" && st.plan.MainBody && declCount(st, base) == 1 {
+		return base
+	}
 	if declCount(st, base) > 1 {
 		return stop("declaration name taken (name_N)")
 	}
@@ -726,7 +729,7 @@ func function(st0 fnb, b mut ir.Builder, f expr.Fn, path string) bool fails Unpo
 	}
 	let stG = fnb{..st0, generic: generic}
 	let name = nameText(p, d.Name)
-	if name == "main" || name == "Close" {
+	if name == "main" && !st0.plan.MainBody || name == "Close" {
 		return stop("main or Close")
 	}
 	let body = match dense.Unpack(d.Body) {
