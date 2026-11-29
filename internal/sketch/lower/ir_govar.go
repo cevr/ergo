@@ -137,13 +137,16 @@ func goInterface(t check.Type) bool {
 	return iface
 }
 
-// goVarKey is the naming key of the getter of the Go variable o.
-func goVarKey(o *check.Var) pkgKey { return pkgKey{"go var", o} }
+// goVarKey is the naming key of the getter of the Go variable o of the Go
+// package path: the Go variable's, not the declaration's, so two Ergo
+// declarations that bind one Go variable (std crc32's gostd binding and a
+// module's `import go hash/crc32`) share one getter.
+func goVarKey(path string, o *check.Var) pkgKey { return pkgKey{"go var", path + "." + o.Name} }
 
 // goVarGetter is the name of the getter of o, written once: Go's pointer
 // when raw (an Option's), else the emitter's value of the selector.
 func (l *lowerer) goVarGetter(o *check.Var, path string, raw bool, site syntax.Node) string {
-	key := goVarKey(o)
+	key := goVarKey(path, o)
 	name := l.pkgName(key, "ergoGo"+o.Name)
 	if l.goVars[key] {
 		return name
@@ -179,7 +182,7 @@ func reserveGoVars(pkgs []*check.Package, reserve func(key pkgKey, sort, base st
 			}
 			if path := hostVarPath(p.Info, sel); path != "" {
 				o := check.QualifiedMember(p.Info, sel).(*check.Var)
-				reserve(goVarKey(o), "go var "+path+"."+o.Name, "ergoGo"+o.Name)
+				reserve(goVarKey(path, o), "go var "+path+"."+o.Name, "ergoGo"+o.Name)
 			}
 		}
 	}
