@@ -1,0 +1,202 @@
+// Package fakegcs answers Cloud Storage's requests in memory, as much of
+// them as package gcs sends, for http.InMemory: the XML API's PUT, GET,
+// HEAD and DELETE of an object, with x-goog-if-generation-match and a
+// one-span Range, and the JSON API's object listing. The rule it keeps is
+// the generation precondition: a PUT whose x-goog-if-generation-match is
+// 0 writes only when no object is there, one whose value is N only when
+// the object's generation is N, and any other is 412
+// PreconditionFailed; the check and the write are one step of the store.
+// A write's generation is the count of the store's writes, so every
+// write of a key gives a new one. A listing page holds at most three
+// items, so a client's paging is exercised.
+
+import http
+import json
+import option
+import slices
+import strconv
+import strings
+import sync
+import url
+
+type object { Bytes string, Generation int }
+
+type state { objects Map[string, object], writes int }
+
+// Fake is the store. New makes an empty one; every copy is the same store.
+type Fake { state sync.Ref[state] }
+
+// New is an empty store.
+func New() Fake { Fake{state: sync.NewRef(state{objects: Map[string, object]{}, writes: 0})} }
+
+// Handler is f served as Cloud Storage: give it to http.InMemory.
+func Handler(f Fake) func(http.Request) http.Response needs http.Streaming {
+	func(r http.Request) http.Response needs http.Streaming { answer(f, r) }
+}
+
+let pageSize = 3
+
+func answer(f Fake, r http.Request) http.Response {
+	if r.Method == "GET" && strings.HasPrefix(r.RawPath, "/storage/v1/b/") {
+		return list(f, r)
+	}
+	let parts = strings.SplitN(strings.TrimPrefix(r.RawPath, "/"), "/", 2)
+	if parts.Len() != 2 {
+		return failure(r.Method, 400, "InvalidURI")
+	}
+	let bucket = url.PathUnescape(parts[0]) catch {
+	case url.Malformed:
+		return failure(r.Method, 400, "InvalidURI")
+	}
+	let name = url.PathUnescape(parts[1]) catch {
+	case url.Malformed:
+		return failure(r.Method, 400, "InvalidURI")
+	}
+	let k = "\(bucket.Len()):\(bucket)/\(name)"
+	if r.Method == "PUT" {
+		let text = match r.Body {
+		case http.Buffered as b:
+			b.Text
+		case http.BodyTooLarge, http.BodyReadFailed:
+			return failure(r.Method, 400, "IncompleteBody")
+		}
+		let want = match http.Header(r.Header, "x-goog-if-generation-match") {
+		case option.Some{v}:
+			let n = strconv.Atoi(v) catch {
+			case _:
+				return failure(r.Method, 400, "InvalidArgument")
+			}
+			option.Some[int]{n}
+		case option.None:
+			option.None
+		}
+		let written = sync.Modify(f.state, func(st state) (int, state) {
+			let now = match st.objects.Get(k) {
+			case option.Some{o}:
+				o.Generation
+			case option.None:
+				0
+			}
+			match want {
+			case option.Some{n}:
+				if n != now {
+					return (0, st)
+				}
+			case option.None:
+			}
+			let g = st.writes + 1
+			(g, state{objects: st.objects.Put(k, object{Bytes: text, Generation: g}), writes: g})
+		})
+		if written == 0 {
+			return failure(r.Method, 412, "PreconditionFailed")
+		}
+		return http.Response{Status: 200, Header: []http.Field{http.Field{Name: "x-goog-generation", Value: "\(written)"}}, Body: ""}
+	}
+	if r.Method == "DELETE" {
+		let had = sync.Modify(f.state, func(st state) (bool, state) {
+			(st.objects.Get(k) != option.None, state{objects: st.objects.Delete(k), writes: st.writes})
+		})
+		return if had { http.Response{Status: 204, Header: []http.Field{}, Body: ""} } else { failure(r.Method, 404, "NoSuchKey") }
+	}
+	if r.Method == "GET" || r.Method == "HEAD" {
+		let o = match f.state.Get().objects.Get(k) {
+		case option.Some{o}:
+			o
+		case option.None:
+			return failure(r.Method, 404, "NoSuchKey")
+		}
+		let header = []http.Field{http.Field{Name: "x-goog-generation", Value: "\(o.Generation)"}}
+		if r.Method == "HEAD" {
+			return http.Response{Status: 200, Header: header, Body: ""}
+		}
+		match http.Header(r.Header, "Range") {
+		case option.Some{spec}:
+			match span(spec) {
+			case option.Some{s}:
+				let (first, last) = s
+				if first >= o.Bytes.Len() {
+					return failure(r.Method, 416, "InvalidRange")
+				}
+				let end = if last >= o.Bytes.Len() { o.Bytes.Len() - 1 } else { last }
+				let h = header.Append(http.Field{Name: "Content-Range", Value: "bytes \(first)-\(end)/\(o.Bytes.Len())"})
+				return http.Response{Status: 206, Header: h, Body: o.Bytes[first:end+1]}
+			case option.None:
+			}
+		case option.None:
+		}
+		return http.Response{Status: 200, Header: header, Body: o.Bytes}
+	}
+	failure(r.Method, 405, "MethodNotAllowed")
+}
+
+// span is the first and last byte of a Range header bytes=FIRST-LAST, or
+// None for any other form, which is ignored (the whole object).
+func span(spec string) option.Option[(int, int)] {
+	if !strings.HasPrefix(spec, "bytes=") {
+		return option.None
+	}
+	let parts = strings.SplitN(spec[6:], "-", 2)
+	if parts.Len() != 2 {
+		return option.None
+	}
+	let first = strconv.Atoi(parts[0]) catch {
+	case _:
+		return option.None
+	}
+	let last = strconv.Atoi(parts[1]) catch {
+	case _:
+		return option.None
+	}
+	if first < 0 || last < first { option.None } else { option.Some[(int, int)]{(first, last)} }
+}
+
+// page is the JSON API's listing page the fake writes.
+type page { Kind string, Items json.Optional[[]item], NextPageToken json.Optional[string] }
+
+type item { Kind string, Name string, Bucket string, Generation string, Size string }
+
+// list answers GET /storage/v1/b/BUCKET/o?prefix=P&pageToken=N: the
+// objects of the bucket under P sorted by name, from the N-th.
+func list(f Fake, r http.Request) http.Response {
+	let rest = strings.TrimPrefix(r.RawPath, "/storage/v1/b/")
+	if !strings.HasSuffix(rest, "/o") {
+		return failure(r.Method, 404, "NotFound")
+	}
+	let bucket = url.PathUnescape(strings.TrimSuffix(rest, "/o")) catch {
+	case url.Malformed:
+		return failure(r.Method, 400, "InvalidURI")
+	}
+	let prefix = orElse(http.Query(r.Query, "prefix"), "")
+	let from = strconv.Atoi(orElse(http.Query(r.Query, "pageToken"), "0")) catch {
+	case _:
+		return failure(r.Method, 400, "InvalidArgument")
+	}
+	let head = "\(bucket.Len()):\(bucket)/"
+	let mut found = []item{}
+	for k, o in f.state.Get().objects {
+		if strings.HasPrefix(k, head) && strings.HasPrefix(k[head.Len():], prefix) {
+			found = found.Append(item{Kind: "storage#object", Name: k[head.Len():], Bucket: bucket, Generation: "\(o.Generation)", Size: "\(o.Bytes.Len())"})
+		}
+	}
+	let sorted = slices.SortFunc(found, func(a item, b item) int { strings.Compare(a.Name, b.Name) })
+	let start = if from > sorted.Len() { sorted.Len() } else { from }
+	let end = if start+pageSize > sorted.Len() { sorted.Len() } else { start + pageSize }
+	let items = if end > start { json.Present{Value: sorted[start:end]} } else { json.Absent }
+	let next = if end < sorted.Len() { json.Present{Value: "\(end)"} } else { json.Absent }
+	let body = json.Encode(json.Codec[page]{MaxBytes: 0, MaxDepth: 0}, page{Kind: "storage#objects", Items: items, NextPageToken: next})
+	http.Response{Status: 200, Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}}, Body: body}
+}
+
+func orElse(o option.Option[string], d string) string {
+	match o {
+	case option.Some{v}:
+		v
+	case option.None:
+		d
+	}
+}
+
+func failure(method string, status int, code string) http.Response {
+	let body = if method == "HEAD" { "" } else { "<?xml version='1.0' encoding='UTF-8'?><Error><Code>\(code)</Code></Error>" }
+	http.Response{Status: status, Header: []http.Field{}, Body: body}
+}

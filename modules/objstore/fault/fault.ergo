@@ -1,0 +1,51 @@
+// Package fault is a store that ignores a condition, the failure qualify
+// exists to name: an S3-compatible service that drops If-None-Match and
+// If-Match and answers every PutObject 200, as services that predate S3's
+// conditional writes (2024) do. Over it, objstore/s3's CreateIfAbsent
+// writes over a present object and PutIfMatch over a newer one, each
+// "succeeding". Its laws hold that the contract's checks see it: each
+// Breaks law states the check of one objstore law refutes it.
+
+import github.com/cevr/ergo/modules/aws/aws
+import github.com/cevr/ergo/modules/aws/memory
+import github.com/cevr/ergo/modules/aws/s3
+import github.com/cevr/ergo/modules/objstore/objstore
+import storeS3 github.com/cevr/ergo/modules/objstore/s3
+import http
+
+// IgnoresConditions is m served as S3's REST API, less its conditions:
+// each request reaches memory.Handler with If-None-Match and If-Match
+// removed.
+func IgnoresConditions(m memory.Memory) func(http.Request) http.Response needs http.Streaming {
+	let serve = memory.Handler(m)
+	func(r http.Request) http.Response needs http.Streaming {
+		let mut kept = []http.Field{}
+		for f in r.Header {
+			if f.Name != "If-None-Match" && f.Name != "If-Match" {
+				kept = kept.Append(f)
+			}
+		}
+		serve(http.Request{..r, Header: kept})
+	}
+}
+
+// Overwriting is objstore/s3's Bucket over a service that ignores the
+// conditions, its objects in memory.
+func Overwriting() storeS3.Bucket { storeS3.New(s3.New(http.InMemory(IgnoresConditions(memory.NewMemory())), aws.Unsigned), "bk") }
+
+// BreaksCreateIfAbsentRefusesSecond: over Overwriting, the check of
+// CreateIfAbsentRefusesSecond does not hold: the second create wins.
+law BreaksCreateIfAbsentRefusesSecond(key objstore.Key, a string, b string) {
+	with context { objstore.Objects: Overwriting() } {
+		try objstore.CreateIfAbsentRefusesSecondHolds(key, a, b) != objstore.Held
+	}
+}
+
+// BreaksPutIfMatchRefusesStale: over Overwriting, the check of
+// PutIfMatchRefusesStale does not hold when the second write changes the
+// bytes: the put on the replaced tag wins.
+law BreaksPutIfMatchRefusesStale(key objstore.Key, a string, c string) {
+	with context { objstore.Objects: Overwriting() } {
+		try objstore.PutIfMatchRefusesStaleHolds(key, a, a + "b", c) != objstore.Held
+	}
+}

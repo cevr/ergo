@@ -1,0 +1,5 @@
+kind api
+generator ergo gen api
+subject github.com/cevr/ergo/modules/objstore/qualify.Qualifier
+contract sha256:f9e03134d5929fa216cdd779225f3ccfc49d2eb9d8203652abe79a9451ed3ff1
+digest sha256:2cef7edbbf22707be37be33d09233f3bbf5f57d06913129bce7cc09a77d34122

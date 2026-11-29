@@ -1,0 +1,1 @@
+{"store":"s3-fake","steps":[{"name":"create, reject-create","law":"CreateIfAbsentRefusesSecond"},{"name":"update, reject-stale","law":"PutIfMatchRefusesStale"},{"name":"ranged read","law":"RangeIsTheBytes"}],"pending":[{"law":"Store.ListAfterWrite","waitsOn":"CLIENTGEN-XML-LIST"}]}

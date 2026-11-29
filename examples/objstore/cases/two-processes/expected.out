@@ -1,0 +1,3 @@
+create: 100 keys, 2 processes, 100 won, 0 won twice
+put: 100 keys, 2 processes, 100 won
+read back: 100 of 100 keys hold their winner's bytes
