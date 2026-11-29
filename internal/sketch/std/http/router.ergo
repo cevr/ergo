@@ -26,7 +26,7 @@ func Success[T](route Route[T], body string) Response {
 	if route.Status == 204 || route.Status == 205 {
 		return Response{Status: route.Status, Header: []Field{}, Body: ""}
 	}
-	Response{Status: route.Status, Header: []Field{Field{Name: "Content-Type", Value: "application/json"}}, Body: body}
+	JSON(route.Status, body)
 }
 
 // SuccessJSON answers as Success(route, json.Encode(c, v)) does, with

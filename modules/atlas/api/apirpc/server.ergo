@@ -364,6 +364,34 @@ func handle[R](tag string, payload string, answer func(r Request) apiapi.Outcome
 		case apiapi.NoticeAckReply as reply:
 			let v = reply.Value
 			rpc.Encode(v)
+		case apiapi.UnitRunReply as reply:
+			let v = reply.Value
+			exactApiUnitRunOutput(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case apiapi.HoldDownReply as reply:
+			let v = reply.Value
+			exactApiHoldOutput(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case apiapi.HoldReleaseReply as reply:
+			let v = reply.Value
+			exactApiHoldOutput(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case apiapi.ContextMeterReply as reply:
+			let v = reply.Value
+			exactApiContextMeterOutput(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
 		case apiapi.PoolViewReply as reply:
 			let v = reply.Value
 			exactApiPoolViewOutput(v) catch {
@@ -812,6 +840,26 @@ func Fits(r Request, o apiapi.Outcome) bool {
 		case apiapi.UnitNextReply:
 		case apiapi.NoticeTakeReply:
 		case apiapi.NoticeAckReply:
+		case apiapi.UnitRunReply as reply:
+			exactApiUnitRunOutput(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case apiapi.HoldDownReply as reply:
+			exactApiHoldOutput(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case apiapi.HoldReleaseReply as reply:
+			exactApiHoldOutput(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case apiapi.ContextMeterReply as reply:
+			exactApiContextMeterOutput(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
 		case apiapi.PoolViewReply as reply:
 			exactApiPoolViewOutput(reply.Value) catch {
 			case rpc.Unrepresentable:

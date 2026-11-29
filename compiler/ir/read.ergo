@@ -1,0 +1,379 @@
+import option
+
+import strings
+import utf8
+
+// jv is one JSON value of an IR file as Read scans it.
+type jv = jnull | jbool | jnum | jstr | jarr | jobj
+
+type jnull {}
+
+type jbool { V bool }
+
+// jnum is a number of an IR file: every one is an id, an offset, a count,
+// a version or a signed 32-bit field, so V is its 32-bit pattern (a
+// negative one two's complement); Read refuses one outside that range.
+type jnum { V uint32 }
+
+type jstr { V string }
+
+type jarr { Items []jv }
+
+type jobj { Keys []string, Vals []jv }
+
+type scan { s string, at int }
+
+func bad(at int, why string) Malformed { Malformed{At: at, Why: why} }
+
+func skipSpace(sc mut scan) {
+	for sc.at < sc.s.Len() && (sc.s[sc.at] == ' ' || sc.s[sc.at] == '\n' || sc.s[sc.at] == '\t' || sc.s[sc.at] == '\r') {
+		sc.at = sc.at + 1
+	}
+}
+
+func expect(sc mut scan, c byte) fails Malformed {
+	skipSpace(sc)
+	if sc.at >= sc.s.Len() || sc.s[sc.at] != c {
+		return bad(sc.at, "want byte \(int(c))")
+	}
+	sc.at = sc.at + 1
+}
+
+func hexVal(c byte) int {
+	if c >= '0' && c <= '9' {
+		return int(c - '0')
+	}
+	if c >= 'a' && c <= 'f' {
+		return int(c-'a') + 10
+	}
+	if c >= 'A' && c <= 'F' {
+		return int(c-'A') + 10
+	}
+	-1
+}
+
+func hex4(sc mut scan) int fails Malformed {
+	if sc.at+4 > sc.s.Len() {
+		return bad(sc.at, "short \\u escape")
+	}
+	let mut v = 0
+	for i in 0..4 {
+		let h = hexVal(sc.s[sc.at+i])
+		if h < 0 {
+			return bad(sc.at, "bad \\u escape")
+		}
+		v = v*16 + h
+	}
+	sc.at = sc.at + 4
+	v
+}
+
+func scanString(sc mut scan) string fails Malformed {
+	try expect(sc, '"')
+	let mut b = strings.NewBuilder()
+	for {
+		if sc.at >= sc.s.Len() {
+			return bad(sc.at, "open string")
+		}
+		let c = sc.s[sc.at]
+		sc.at = sc.at + 1
+		if c == '"' {
+			return b.String()
+		}
+		if c != '\\' {
+			b.WriteByte(c)
+			continue
+		}
+		if sc.at >= sc.s.Len() {
+			return bad(sc.at, "open escape")
+		}
+		let e = sc.s[sc.at]
+		sc.at = sc.at + 1
+		if e == 'n' {
+			b.WriteByte('\n')
+		} else if e == 't' {
+			b.WriteByte('\t')
+		} else if e == 'r' {
+			b.WriteByte('\r')
+		} else if e == 'b' {
+			b.WriteByte(byte(8))
+		} else if e == 'f' {
+			b.WriteByte(byte(12))
+		} else if e == 'u' {
+			let mut r = try hex4(sc)
+			if r >= 0xD800 && r < 0xDC00 && sc.at+6 <= sc.s.Len() && sc.s[sc.at] == '\\' && sc.s[sc.at+1] == 'u' {
+				sc.at = sc.at + 2
+				let lo = try hex4(sc)
+				r = 0x10000 + (r-0xD800)*1024 + (lo - 0xDC00)
+			}
+			b.WriteString(utf8.RuneText(rune(r)))
+		} else {
+			b.WriteByte(e)
+		}
+	}
+}
+
+func scanValue(sc mut scan) jv fails Malformed {
+	skipSpace(sc)
+	if sc.at >= sc.s.Len() {
+		return bad(sc.at, "no value")
+	}
+	let c = sc.s[sc.at]
+	if c == '"' {
+		return jstr{V: try scanString(sc)}
+	}
+	if c == '{' {
+		sc.at = sc.at + 1
+		let mut keys = []string{}
+		let mut vals = []jv{}
+		skipSpace(sc)
+		if sc.at < sc.s.Len() && sc.s[sc.at] == '}' {
+			sc.at = sc.at + 1
+			return jobj{Keys: keys, Vals: vals}
+		}
+		for {
+			skipSpace(sc)
+			keys = keys.Append(try scanString(sc))
+			try expect(sc, ':')
+			vals = vals.Append(try scanValue(sc))
+			skipSpace(sc)
+			if sc.at < sc.s.Len() && sc.s[sc.at] == ',' {
+				sc.at = sc.at + 1
+				continue
+			}
+			try expect(sc, '}')
+			return jobj{Keys: keys, Vals: vals}
+		}
+	}
+	if c == '[' {
+		sc.at = sc.at + 1
+		let mut items = []jv{}
+		skipSpace(sc)
+		if sc.at < sc.s.Len() && sc.s[sc.at] == ']' {
+			sc.at = sc.at + 1
+			return jarr{Items: items}
+		}
+		for {
+			items = items.Append(try scanValue(sc))
+			skipSpace(sc)
+			if sc.at < sc.s.Len() && sc.s[sc.at] == ',' {
+				sc.at = sc.at + 1
+				continue
+			}
+			try expect(sc, ']')
+			return jarr{Items: items}
+		}
+	}
+	if strings.HasPrefix(sc.s[sc.at:sc.s.Len()], "null") {
+		sc.at = sc.at + 4
+		return jnull
+	}
+	if strings.HasPrefix(sc.s[sc.at:sc.s.Len()], "true") {
+		sc.at = sc.at + 4
+		return jbool{V: true}
+	}
+	if strings.HasPrefix(sc.s[sc.at:sc.s.Len()], "false") {
+		sc.at = sc.at + 5
+		return jbool{V: false}
+	}
+	let start = sc.at
+	if sc.s[sc.at] == '-' {
+		sc.at = sc.at + 1
+	}
+	for sc.at < sc.s.Len() && sc.s[sc.at] >= '0' && sc.s[sc.at] <= '9' {
+		sc.at = sc.at + 1
+	}
+	if sc.at == start || sc.s[start] == '-' && sc.at == start+1 {
+		return bad(start, "not an integer")
+	}
+	let neg = sc.s[start] == '-'
+	let most = if neg { int64(2147483648) } else { int64(4294967295) }
+	let mut n = int64(0)
+	for i in (if neg { start + 1 } else { start })..sc.at {
+		n = n*10 + int64(sc.s[i]-'0')
+		if n > most {
+			return bad(start, "a number outside 32 bits")
+		}
+	}
+	jnum{V: uint32(if neg { -n } else { n })}
+}
+
+func field(o jobj, key string) jv {
+	for i, k in o.Keys {
+		if k == key {
+			return o.Vals[i]
+		}
+	}
+	jnull
+}
+
+func objOf(v jv, what string) jobj fails Malformed {
+	match v {
+	case jobj as o:
+		o
+	case _:
+		bad(0, what+" is not an object")
+	}
+}
+
+func strOf(v jv) string {
+	match v {
+	case jstr as s:
+		s.V
+	case _:
+		""
+	}
+}
+
+func intOf(v jv) uint32 {
+	match v {
+	case jnum as n:
+		n.V
+	case _:
+		uint32(0)
+	}
+}
+
+func boolOf(v jv) bool {
+	match v {
+	case jbool as x:
+		x.V
+	case _:
+		false
+	}
+}
+
+func isNull(v jv) bool {
+	match v {
+	case jnull:
+		true
+	case _:
+		false
+	}
+}
+
+func itemsOf(v jv) []jv {
+	match v {
+	case jarr as a:
+		a.Items
+	case _:
+		[]jv{}
+	}
+}
+
+func posOf(v jv) Pos {
+	let xs = itemsOf(v)
+	if xs.Len() != 3 {
+		return Pos{File: 0, Line: 0, Col: 0}
+	}
+	Pos{File: intOf(xs[0]), Line: intOf(xs[1]), Col: intOf(xs[2])}
+}
+
+func zeroPos(p Pos) bool { p.File == 0 && p.Line == 0 && p.Col == 0 }
+
+// Read is the IR file text, as Write writes it and the Go IR builder
+// writes it; its head, if any, is ReadHead's. formals gives, by function
+// name, its formal slots' Go types (the IR file's wire has none): a
+// function's local i below their count is formal i.
+func Read(text string, formals Map[string, []string]) File fails Malformed {
+	let mut sc = scan{s: text, at: 0}
+	let top = try objOf(try scanValue(&sc), "the IR file")
+	let mut b = NewBuilder(int64(intOf(field(top, "v"))))
+	let files = field(top, "files")
+	if !isNull(files) {
+		NoFiles(&b)
+		for f in itemsOf(files) {
+			let _ = FileOf(&b, strOf(f))
+		}
+	}
+	let funcs = field(top, "funcs")
+	if !isNull(funcs) {
+		NoFuncs(&b)
+		for fv in itemsOf(funcs) {
+			try readFunc(&b, try objOf(fv, "a function"), formals)
+		}
+	}
+	for s in itemsOf(field(top, "shared")) {
+		Share(&b, strOf(s))
+	}
+	try Finish(b)
+}
+
+func readFunc(b mut Builder, fo jobj, formals Map[string, []string]) fails Malformed {
+	let name = strOf(field(fo, "name"))
+	try Begin(b, name, posOf(field(fo, "pos")), posOf(field(fo, "end")))
+	match formals.Get(name) {
+	case option.Some[[]string] as fs:
+		for i, t in fs.Value {
+			try AddFormal(b, "p\(i)", t, Pos{File: 0, Line: 0, Col: 0})
+		}
+	case option.None:
+	}
+	for lv in itemsOf(field(fo, "locals")) {
+		let lo = try objOf(lv, "a local")
+		try AddLocal(b, strOf(field(lo, "name")), strOf(field(lo, "type")), posOf(field(lo, "pos")))
+	}
+	let body = field(fo, "body")
+	let roots = if isNull(body) { uint32(0) } else { try readList(b, itemsOf(body), TStmt) }
+	try End(b, roots)
+}
+
+func readList(b mut Builder, items []jv, class uint8) uint32 fails Malformed {
+	let mut ids = []uint32{}
+	for it in items {
+		ids = ids.Append(if isNull(it) { uint32(0) } else { try readRow(b, try objOf(it, "a row"), class) })
+	}
+	List(b, ids)
+}
+
+func readRow(b mut Builder, o jobj, class uint8) uint32 fails Malformed {
+	let k = strOf(field(o, "k"))
+	let c = KindCode(class, k)
+	if c == 0 {
+		return bad(0, "kind \(k)")
+	}
+	let fs = Fields(class)
+	let mut words = []uint32{}
+	for s in KindOf(c).Slots {
+		let fd = fs[int(s)]
+		let v = field(o, fd.Key[1:fd.Key.Len()-2])
+		words = words.Append(try slotWord(b, fd, v))
+	}
+	try Row(b, c, posOf(field(o, "pos")), words)
+}
+
+func slotWord(b mut Builder, fd Field, v jv) uint32 fails Malformed {
+	if isNull(v) {
+		return uint32(0)
+	}
+	if fd.Kind == FStr {
+		return Text(b, strOf(v))
+	}
+	if fd.Kind == FInt {
+		return intOf(v)
+	}
+	if fd.Kind == FBool {
+		return if boolOf(v) { uint32(1) } else { uint32(0) }
+	}
+	if fd.Kind == FIntPtr {
+		return intOf(v) + uint32(1)
+	}
+	if fd.Kind == FPos {
+		let p = posOf(v)
+		return if zeroPos(p) { uint32(0) } else { PosAt(b, p) }
+	}
+	if fd.Kind == FPosPtr {
+		return PosAt(b, posOf(v))
+	}
+	if fd.Kind == FNode {
+		return try readRow(b, try objOf(v, "a node"), fd.Of)
+	}
+	if fd.Kind == FNodes {
+		return try readList(b, itemsOf(v), fd.Of)
+	}
+	let mut ws = []uint32{}
+	for it in itemsOf(v) {
+		ws = ws.Append(if fd.Kind == FStrs { Text(b, strOf(it)) } else { intOf(it) })
+	}
+	List(b, ws)
+}

@@ -24,7 +24,17 @@
 //   - Write: apply locally, put the segment into the owner's epoch prefix
 //     (the bucket's answer is the durability proof), reread the record,
 //     acknowledge. A reread that names another owner fails the request
-//     with nothing acknowledged (Fenced).
+//     with nothing acknowledged (Fenced). The acknowledgement is a type
+//     rule: a reply that can reveal the write needs Durable in its row,
+//     and only Ack binds Durable, for a write whose put the reread
+//     confirmed. A handler that answers before the proof does not check.
+//
+// What a cell replicates is its database's pages: a write's Bytes are the
+// pages its commit wrote (Pages), taken from the commit's frames of
+// SQLite's write-ahead log (package wal). A base is the chain folded: the
+// ids of the writes it holds and their pages, the newest of each page
+// kept, so a restore reads one base and one epoch's segments, never the
+// cell's whole history.
 //   - Renew, every third of the lease's time to live: the node extends
 //     its lease and rereads the record of every cell it holds, and stops
 //     serving a cell whose record is not its own. A node that renews past
@@ -65,6 +75,10 @@
 // is a behaviour of the design (examples/fleet README, Conformance).
 
 import github.com/cevr/ergo/modules/objstore/objstore
+import option
+import slices
+import strconv
+import time
 
 // Name is a node's name: 1 to 64 bytes.
 type Name string where len(it) > 0 && len(it) <= 64
@@ -90,12 +104,17 @@ type Lease { Inc int, Until int64 }
 // tag.
 type LeaseRead = NoLease{} | Leased{Lease Lease, Tag objstore.Tag}
 
-// Write is one request's write: its id and its bytes.
+// Write is one request's write: its id, and the pages its commit wrote,
+// encoded (EncodePages).
 type Write { Id string, Bytes string }
+
+// State is a cell's state as a chain gives it: the ids of the writes it
+// holds, in their order, and their pages folded (Fold).
+type State { Ids []string, Pages Pages }
 
 // Prefix is what an epoch's prefix holds: whether its base was written,
 // the base, and the segments in their order.
-type Prefix { HasBase bool, Base []Write, Segs []Write }
+type Prefix { HasBase bool, Base State, Segs []Write }
 
 // StillLeased is a Start while the node's last lease is still live.
 type StillLeased { Name Name, Until int64 }
@@ -129,7 +148,7 @@ type Ownership {
 	// Prefix reads the prefix of cell's epoch.
 	Prefix(cell Cell, epoch int) Prefix fails objstore.Unavailable,
 	// PutBase writes the base of cell's epoch.
-	PutBase(cell Cell, epoch int, writes []Write) fails objstore.Unavailable,
+	PutBase(cell Cell, epoch int, base State) fails objstore.Unavailable,
 	// PutSegment writes w as the segment seq of cell's epoch, when that
 	// slot is free; false when it is taken.
 	PutSegment(cell Cell, epoch int, seq int, w Write) bool fails objstore.Unavailable,
@@ -158,4 +177,90 @@ type Ownership {
 	// RenewalDeposes: after a renewal, the node holds no cell whose
 	// record is not its own (the model's Read while it holds).
 	law RenewalDeposes(seed int) { try Explore(seed, renewalDeposes) == objstore.Held },
+
+	// SegmentsInSlotOrder: Prefix gives an epoch's segments in the order
+	// of their slots, past nine of them too, so a restore lays each page
+	// over the ones written before it.
+	law SegmentsInSlotOrder(n int) { try segmentsInSlotOrder(n) == objstore.Held },
+}
+
+func oneWriterPerEpoch(w walk, _ int, _ int) bool fails objstore.Unavailable needs Ownership | time.Clock {
+	let a = w.Nodes[0]
+	let b = w.Nodes[1]
+	if !a.Up || !b.Up {
+		return true
+	}
+	match a.H.Cells.Get(w.Cell) {
+	case option.None:
+		true
+	case option.Some{x}:
+		match b.H.Cells.Get(w.Cell) {
+		case option.None:
+			true
+		case option.Some{y}:
+			x.Epoch != y.Epoch
+		}
+	}
+}
+
+// ackedWriteSurvives: every acknowledged write's id is in the chain a
+// restorer would read now, and so is its own page, with its bytes.
+func ackedWriteSurvives(w walk, _ int, _ int) bool fails objstore.Unavailable needs Ownership | time.Clock {
+	let state = try Chain(w.Cell, try recordEpoch(w.Cell))
+	for id in w.Acked {
+		if !slices.Contains(state.Ids, id) {
+			return false
+		}
+		let n = strconv.Atoi(id) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return false
+		}
+		let want = writePages(n).List[1]
+		let mut found = false
+		for pg in state.Pages.List {
+			found = found || pg == want
+		}
+		if !found {
+			return false
+		}
+	}
+	true
+}
+
+func staleOwnerNeverAcks(w walk, _ int, _ int) bool fails objstore.Unavailable needs Ownership | time.Clock { !w.StaleAck }
+
+func epochOnlyRises(w walk, _ int, _ int) bool fails objstore.Unavailable needs Ownership | time.Clock { !w.Fell }
+
+func renewalDeposes(w walk, k int, i int) bool fails objstore.Unavailable needs Ownership | time.Clock {
+	if k != kRenew {
+		return true
+	}
+	let s = try Ownership.Record(w.Cell)
+	let n = w.Nodes[i]
+	!(n.Up && Holds(n.H, w.Cell) && !mine(n.H, w.Cell, s))
+}
+
+// segmentsInSlotOrder puts 10 to 29 segments, as n picks, into one epoch
+// and reads them back in slot order.
+func segmentsInSlotOrder(n int) objstore.Verdict fails objstore.Unavailable needs Ownership {
+	let count = 10 + (n%20+20)%20
+	let cell = ParseCell("order") catch {
+	case Unsatisfied:
+		return objstore.Unavailable{Store: "law", Reason: "no cell order"}
+	}
+	for seq in 1..count+1 {
+		if !try Ownership.PutSegment(cell, 1, seq, Write{Id: "\(seq)", Bytes: ""}) {
+			return objstore.Broke{Reason: "slot \(seq) was taken in a fresh epoch"}
+		}
+	}
+	let segs = (try Ownership.Prefix(cell, 1)).Segs
+	if segs.Len() != count {
+		return objstore.Broke{Reason: "\(segs.Len()) segments of \(count)"}
+	}
+	for i, w in segs {
+		if w.Id != "\(i + 1)" {
+			return objstore.Broke{Reason: "segment \(i + 1) is write \(w.Id)"}
+		}
+	}
+	objstore.Held
 }

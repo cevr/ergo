@@ -23,32 +23,13 @@ func checkSameHashFormat(srcLayout root.Layout, dstLayout root.Layout) fails Has
 	}
 }
 
-func optOIDEqual(a option.Option[oid.OID], b option.Option[oid.OID]) bool {
-	match a {
-	case option.None:
-		match b {
-		case option.None:
-			true
-		case option.Some[oid.OID]:
-			false
-		}
-	case option.Some[oid.OID] as av:
-		match b {
-		case option.None:
-			false
-		case option.Some[oid.OID] as bv:
-			oid.Equal(av.Value, bv.Value)
-		}
-	}
-}
-
 // CheckPushPolicy validates force-with-lease CAS expectations, non-bare
 // checked-out branch refusal (`receive.denyCurrentBranch=refuse`), and
 // fast-forward enforcement for one planned ref update.
 func CheckPushPolicy(dstRef string, oldOID option.Option[oid.OID], newOID option.Option[oid.OID], force bool, isAncestor bool, expectedMap Map[string, option.Option[oid.OID]], checkedOutBranch option.Option[string], allowUpdateCurrent bool) fails NonFastForward | LeaseMismatch | ReceiveCurrentBranch {
 	match expectedMap.Get(dstRef) {
 	case option.Some[option.Option[oid.OID]] as exp:
-		if !optOIDEqual(exp.Value, oldOID) {
+		if !oid.EqualOptional(exp.Value, oldOID) {
 			return LeaseMismatch{Ref: dstRef, Expected: exp.Value, Actual: oldOID}
 		}
 	case option.None:
@@ -192,7 +173,7 @@ func commitRefUpdates(dstStore refs.Store, dstDisk pack.DiskODB, updates []Plann
 			match u.NewOID {
 			case option.None:
 			case option.Some[oid.OID] as newId:
-				if optOIDEqual(u.OldOID, u.NewOID) {
+				if oid.EqualOptional(u.OldOID, u.NewOID) {
 					continue
 				}
 				batchOps = batchOps.Append(wref.BatchOp{

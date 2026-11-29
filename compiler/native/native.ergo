@@ -57,7 +57,12 @@ type Unit {
 	Globals    []GlobalDecl,
 	Inits      []string,
 	Imports    []ImportUnit,
+	Aliases    []AliasDecl,
 }
+
+// AliasDecl is a type alias the unit's IR spells: Name is the type Of
+// (the IR head's alias types).
+type AliasDecl { Name string, Of string }
 
 func pkgAlias(path string) string {
 	let out = strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(path, "_", "_u"), "/", "_s"), ".", "_d"), "-", "_h")
@@ -425,6 +430,13 @@ func registerRecords(tp mut typePool, u Unit) fails nativeobj.Refused {
 			ifaceIds = ifaceIds.Append(idx)
 			ifaceDecls = ifaceDecls.Append(IfaceDecl{Name: ic.Name, PkgPath: imp.Path, Exported: ic.Exported, Methods: ic.Methods})
 		}
+	}
+	for al in u.Aliases {
+		let of = resolveType(tp, al.Of) catch {
+		case nativeobj.Refused:
+			continue
+		}
+		(*tp).byKey[al.Name] = of
 	}
 	for k, id in ids {
 		let r = decls[k]
@@ -2850,7 +2862,7 @@ func sampleUnit(k int) Unit fails ir.Malformed {
 		Sig{Params: []string{"int"}, Results: []string{}},
 		Sig{Params: []string{"int", "int"}, Results: []string{"int"}},
 	}
-	Unit{Path: "ergo.local/native/calc", Name: "calc", File: "calc.ergo", IR: try ir.Finish(b), Sigs: sigs, Records: []RecordDecl{}, Unions: []UnionDecl{}, Interfaces: []IfaceDecl{}, Globals: []GlobalDecl{}, Inits: []string{}, Imports: []ImportUnit{}}
+	Unit{Path: "ergo.local/native/calc", Name: "calc", File: "calc.ergo", IR: try ir.Finish(b), Sigs: sigs, Records: []RecordDecl{}, Unions: []UnionDecl{}, Interfaces: []IfaceDecl{}, Globals: []GlobalDecl{}, Inits: []string{}, Imports: []ImportUnit{}, Aliases: []AliasDecl{}}
 }
 
 func stop1Unit(k int) Unit fails ir.Malformed {
@@ -2957,6 +2969,7 @@ func stop1Unit(k int) Unit fails ir.Malformed {
 				Funcs:       []ImportFunc{ImportFunc{Name: "Double", Sig: Sig{Params: []string{"int"}, Results: []string{"int"}}}},
 			},
 		},
+		Aliases: []AliasDecl{},
 	}
 }
 
@@ -3029,7 +3042,7 @@ func initDeclUnit() Unit fails ir.Malformed {
 	let _ = ir.FileOf(&b, "bad.ergo")
 	try ir.Begin(&b, "init", samplePos(1), samplePos(2))
 	try ir.End(&b, 0)
-	Unit{Path: "ergo.local/native/bad", Name: "bad", File: "bad.ergo", IR: try ir.Finish(b), Sigs: []Sig{Sig{Params: []string{}, Results: []string{}}}, Records: []RecordDecl{}, Unions: []UnionDecl{}, Interfaces: []IfaceDecl{}, Globals: []GlobalDecl{}, Inits: []string{}, Imports: []ImportUnit{}}
+	Unit{Path: "ergo.local/native/bad", Name: "bad", File: "bad.ergo", IR: try ir.Finish(b), Sigs: []Sig{Sig{Params: []string{}, Results: []string{}}}, Records: []RecordDecl{}, Unions: []UnionDecl{}, Interfaces: []IfaceDecl{}, Globals: []GlobalDecl{}, Inits: []string{}, Imports: []ImportUnit{}, Aliases: []AliasDecl{}}
 }
 
 func unitCallAsValueUnit() Unit fails ir.Malformed {
@@ -3045,7 +3058,7 @@ func unitCallAsValueUnit() Unit fails ir.Malformed {
 		Sig{Params: []string{}, Results: []string{}},
 		Sig{Params: []string{}, Results: []string{"int"}},
 	}
-	Unit{Path: "ergo.local/native/bad", Name: "bad", File: "bad.ergo", IR: try ir.Finish(b), Sigs: sigs, Records: []RecordDecl{}, Unions: []UnionDecl{}, Interfaces: []IfaceDecl{}, Globals: []GlobalDecl{}, Inits: []string{}, Imports: []ImportUnit{}}
+	Unit{Path: "ergo.local/native/bad", Name: "bad", File: "bad.ergo", IR: try ir.Finish(b), Sigs: sigs, Records: []RecordDecl{}, Unions: []UnionDecl{}, Interfaces: []IfaceDecl{}, Globals: []GlobalDecl{}, Inits: []string{}, Imports: []ImportUnit{}, Aliases: []AliasDecl{}}
 }
 
 func foreignCallUnit() Unit fails ir.Malformed {
@@ -3055,7 +3068,7 @@ func foreignCallUnit() Unit fails ir.Malformed {
 	let callOther = try ir.Row(&b, ir.KindCode(ir.TExpr, "call"), samplePos(2), []uint32{ir.Text(&b, ""), ir.Text(&b, "Unknown"), ir.List(&b, []uint32{})})
 	let ret = try ir.Row(&b, ir.KindCode(ir.TStmt, "ret"), samplePos(2), []uint32{callOther})
 	try ir.End(&b, ir.List(&b, []uint32{ret}))
-	Unit{Path: "ergo.local/native/bad", Name: "bad", File: "bad.ergo", IR: try ir.Finish(b), Sigs: []Sig{Sig{Params: []string{}, Results: []string{"int"}}}, Records: []RecordDecl{}, Unions: []UnionDecl{}, Interfaces: []IfaceDecl{}, Globals: []GlobalDecl{}, Inits: []string{}, Imports: []ImportUnit{}}
+	Unit{Path: "ergo.local/native/bad", Name: "bad", File: "bad.ergo", IR: try ir.Finish(b), Sigs: []Sig{Sig{Params: []string{}, Results: []string{"int"}}}, Records: []RecordDecl{}, Unions: []UnionDecl{}, Interfaces: []IfaceDecl{}, Globals: []GlobalDecl{}, Inits: []string{}, Imports: []ImportUnit{}, Aliases: []AliasDecl{}}
 }
 
 // HandoffRoundTrips proves checked integer units lower to valid nativeobj packages and decode via EIR v1.
@@ -3380,6 +3393,7 @@ func execUnit(k int) Unit fails ir.Malformed {
 				Funcs:       []ImportFunc{ImportFunc{Name: "Exit", Sig: Sig{Params: []string{"int"}, Results: []string{}}}},
 			},
 		},
+		Aliases: []AliasDecl{},
 	}
 }
 

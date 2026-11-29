@@ -11,17 +11,6 @@ type omState {
 	Ops []omCmd,
 }
 
-type omObs {
-	Seq           int,
-	Status        string,
-	Receipts      int,
-	UnitCount     int,
-	OpenDecisions int,
-	Landings      int,
-	Events        int,
-	MainHead      option.Option[string],
-}
-
 type omReply =
 	| omExecuted{Seq int, Duplicate bool, EvCount int}
 	| omRefused{Kind string}
@@ -98,37 +87,18 @@ func omFold(ops []omCmd) (orchestrate.State, int) {
 	(st, seq)
 }
 
-func omObsOf(u option.Option[orchestrate.Unit], receipts int, seq int, sum orchestrate.RunOverview, evTotal int) omObs {
-	let status = match u {
-	case option.Some[orchestrate.Unit] as found:
-		orchestrate.UnitStatusName(found.Value.Status)
-	case option.None:
-		"none"
-	}
-	omObs{
-		Seq:           seq,
-		Status:        status,
-		Receipts:      receipts,
-		UnitCount:     sum.TotalUnits,
-		OpenDecisions: sum.OpenDecisions,
-		Landings:      sum.RecentLandings.Len(),
-		Events:        evTotal,
-		MainHead:      sum.MainHead,
-	}
-}
-
-func omModelObs(st orchestrate.State, seq int) omObs {
+func omModelObs(st orchestrate.State, seq int) orchestrate.Observed {
 	let sum = orchestrate.QueryRunSummary(st, "repo", "paths", 5)
 	let evs = orchestrate.QueryEventLog(st, orchestrate.EventLogFilter{Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: "paths"}, Kind: option.None, UnitID: option.None, Actor: option.None, Ascending: false, Limit: 50, Offset: 0})
-	omObsOf(orchestrate.UnitByKey(st, omKey), orchestrate.ReceiptsOf(st, omKey).Len(), seq, sum, evs.Total)
+	orchestrate.ObservedOf(orchestrate.UnitByKey(st, omKey), orchestrate.ReceiptsOf(st, omKey).Len(), seq, sum, evs.Total)
 }
 
-func omModel() explore.PathModel[omState, omCmd, omObs, omReply, core.Never] {
-	explore.PathModel[omState, omCmd, omObs, omReply, core.Never]{
-		Graph: explore.ConcreteGraph[omState, omCmd, explore.StepObs[omObs, omReply, core.Never]]{
+func omModel() explore.PathModel[omState, omCmd, orchestrate.Observed, omReply, core.Never] {
+	explore.PathModel[omState, omCmd, orchestrate.Observed, omReply, core.Never]{
+		Graph: explore.ConcreteGraph[omState, omCmd, explore.StepObs[orchestrate.Observed, omReply, core.Never]]{
 			Starts:  []omState{omState{Ops: []omCmd{}}},
 			Signals: []omCmd{omOpenUnit, omReuseConflict, omGreen, omRed, omAccept, omLand, omImportPlan},
-			Step:    func(s omState, cmd omCmd) explore.EdgeOutcome[omState, explore.StepObs[omObs, omReply, core.Never]] {
+			Step:    func(s omState, cmd omCmd) explore.EdgeOutcome[omState, explore.StepObs[orchestrate.Observed, omReply, core.Never]] {
 				let (curSt, curSeq) = omFold(s.Ops)
 				let (nextSt, nextSeq, reply) = omApplyModel(curSt, curSeq, cmd, s.Ops.Len()+1)
 				let nextOps = match reply {
@@ -143,11 +113,11 @@ func omModel() explore.PathModel[omState, omCmd, omObs, omReply, core.Never] {
 				case omRefused:
 					explore.DisReject
 				}
-				explore.Continue[omState, explore.StepObs[omObs, omReply, core.Never]]{
+				explore.Continue[omState, explore.StepObs[orchestrate.Observed, omReply, core.Never]]{
 					Next: omState{Ops: nextOps},
-					Obs:  explore.StepObs[omObs, omReply, core.Never]{
+					Obs:  explore.StepObs[orchestrate.Observed, omReply, core.Never]{
 						Kind:     kind,
-						State:    option.Some[omObs]{Value: omModelObs(nextSt, nextSeq)},
+						State:    option.Some[orchestrate.Observed]{Value: omModelObs(nextSt, nextSeq)},
 						Outputs:  []omReply{reply},
 						Error:    option.None,
 						Terminal: false,
@@ -155,7 +125,7 @@ func omModel() explore.PathModel[omState, omCmd, omObs, omReply, core.Never] {
 				}
 			},
 		},
-		InitialObs: func(s omState) omObs {
+		InitialObs: func(s omState) orchestrate.Observed {
 			let (st, seq) = omFold(s.Ops)
 			omModelObs(st, seq)
 		},
@@ -168,9 +138,9 @@ type omSess {
 	step   sync.Ref[int],
 	closes sync.Ref[int],
 	closed sync.Ref[bool],
-} implements explore.PathSession[omCmd, explore.Observed[omObs, omReply, core.Never], OrchMemDriveErr]
+} implements explore.PathSession[omCmd, explore.Observed[orchestrate.Observed, omReply, core.Never], OrchMemDriveErr]
 
-func omObserveLive(st Store) omObs fails OrchMemDriveErr {
+func omObserveLive(st Store) orchestrate.Observed fails OrchMemDriveErr {
 	let evts = Events(st, 0) catch {
 	case orchestrate.StoreFailed as e:
 		return OrchMemDriveErr{Why: e.Reason}
@@ -218,25 +188,25 @@ func omObserveLive(st Store) omObs fails OrchMemDriveErr {
 	if upage.Total != sum.TotalUnits || dpage.Total != sum.OpenDecisions || lpage.Total != sum.RecentLandings.Len() {
 		return OrchMemDriveErr{Why: "progressive disclosure query count mismatch"}
 	}
-	omObsOf(u, rs.Len(), evts.Len(), sum, epage.Total)
+	orchestrate.ObservedOf(u, rs.Len(), evts.Len(), sum, epage.Total)
 }
 
-func Read(s omSess) explore.Observed[omObs, omReply, core.Never] fails OrchMemDriveErr {
-	explore.InitialRead[omObs]{State: try omObserveLive(s.store)}
+func Read(s omSess) explore.Observed[orchestrate.Observed, omReply, core.Never] fails OrchMemDriveErr {
+	explore.InitialRead[orchestrate.Observed]{State: try omObserveLive(s.store)}
 }
 
-func omStep(s omSess, kind explore.Disposition, reply omReply) explore.Observed[omObs, omReply, core.Never] fails OrchMemDriveErr {
+func omStep(s omSess, kind explore.Disposition, reply omReply) explore.Observed[orchestrate.Observed, omReply, core.Never] fails OrchMemDriveErr {
 	let obs = try omObserveLive(s.store)
-	explore.StepResult[omObs, omReply, core.Never]{Step: explore.StepObs[omObs, omReply, core.Never]{
+	explore.StepResult[orchestrate.Observed, omReply, core.Never]{Step: explore.StepObs[orchestrate.Observed, omReply, core.Never]{
 		Kind:     kind,
-		State:    option.Some[omObs]{Value: obs},
+		State:    option.Some[orchestrate.Observed]{Value: obs},
 		Outputs:  []omReply{reply},
 		Error:    option.None,
 		Terminal: false,
 	}}
 }
 
-func Apply(s omSess, cmd omCmd) explore.Observed[omObs, omReply, core.Never] fails OrchMemDriveErr {
+func Apply(s omSess, cmd omCmd) explore.Observed[orchestrate.Observed, omReply, core.Never] fails OrchMemDriveErr {
 	let n = s.step.Get() + 1
 	s.step.Set(n)
 	let res = Execute(s.store, omEnvelope(cmd, n)) catch {
@@ -281,7 +251,7 @@ func Close(s omSess) {
 
 // OrchMemoryPaths is the model-based path-testing contract for memory.Store.
 type OrchMemoryPaths {
-	Open(start omState) explore.PathSession[omCmd, explore.Observed[omObs, omReply, core.Never], OrchMemDriveErr] fails OrchMemOpenErr,
+	Open(start omState) explore.PathSession[omCmd, explore.Observed[orchestrate.Observed, omReply, core.Never], OrchMemDriveErr] fails OrchMemOpenErr,
 	Counts() (int, int),
 
 	// PathsAgree checks every bounded orchestrate memory store path up to depth 4
@@ -299,7 +269,7 @@ type OrchMemoryPaths {
 				MaxWork:   1048576,
 				MaxBytes:  4194304,
 			},
-			func(start omState) explore.PathSession[omCmd, explore.Observed[omObs, omReply, core.Never], OrchMemDriveErr] fails OrchMemOpenErr {
+			func(start omState) explore.PathSession[omCmd, explore.Observed[orchestrate.Observed, omReply, core.Never], OrchMemDriveErr] fails OrchMemOpenErr {
 				try Open(start)
 			},
 			testing.ActiveEvidenceSink(),
@@ -327,7 +297,7 @@ func makeOrchMemPathProvider() omPathProvider {
 	omPathProvider{opens: sync.NewRef(0), closes: sync.NewRef(0)}
 }
 
-func Open(p omPathProvider, _ omState) explore.PathSession[omCmd, explore.Observed[omObs, omReply, core.Never], OrchMemDriveErr] fails OrchMemOpenErr {
+func Open(p omPathProvider, _ omState) explore.PathSession[omCmd, explore.Observed[orchestrate.Observed, omReply, core.Never], OrchMemDriveErr] fails OrchMemOpenErr {
 	p.opens.Set(p.opens.Get() + 1)
 	omSess{
 		store:  New(),

@@ -1,0 +1,340 @@
+import atlas/drill
+import exec
+import fstest
+import github.com/cevr/ergo/modules/atlas/adapter
+import github.com/cevr/ergo/modules/atlas/handle
+import github.com/cevr/ergo/modules/atlas/kernel
+import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/meter
+import github.com/cevr/ergo/modules/atlas/providers/direct
+import github.com/cevr/ergo/modules/atlas/queue
+import github.com/cevr/ergo/modules/atlas/subagent
+import github.com/cevr/ergo/modules/atlas/tools
+import config
+import fs
+import http
+import io
+import json
+import option
+import os
+import github.com/cevr/ergo/modules/atlas/session
+import strings
+import sync
+
+// fakeCache is the fake provider's prompt cache: each cached prefix and when it expires, the clock, and what each request read, wrote and sent plain.
+type fakeCache {
+	entries sync.Ref[Map[string, int64]],
+	turns   sync.Ref[[]cacheTurn],
+}
+
+type cacheTurn { Read int, Wrote int, Plain int }
+
+type cacheBlock { Text string, Breakpoint bool, Window int64 }
+
+func blockWindow(b json.Value) option.Option[int64] {
+	match direct.JSONField(b, "cache_control") {
+	case option.None:
+		option.None
+	case option.Some[json.Value] as c:
+		match direct.JSONStringField(c.Value, "ttl") {
+		case option.Some[string] as t:
+			option.Some[int64]{Value: if t.Value == "1h" { int64(3600000) } else { int64(300000) }}
+		case option.None:
+			option.Some[int64]{Value: int64(300000)}
+		}
+	}
+}
+
+func withoutCacheControl(v json.Value) json.Value {
+	match v {
+	case json.Object as o:
+		let mut ms = []json.Member{}
+		for _, m in o.Members {
+			if m.Key != "cache_control" {
+				ms = ms.Append(json.Member{Key: m.Key, Value: withoutCacheControl(m.Value)})
+			}
+		}
+		json.Object{Members: ms}
+	case json.Array as a:
+		let mut items = []json.Value{}
+		for _, item in a.Items {
+			items = items.Append(withoutCacheControl(item))
+		}
+		json.Array{Items: items}
+	case json.Null, json.Boolean, json.Num, json.Str:
+		v
+	}
+}
+
+func blockOf(prefix string, b json.Value) cacheBlock {
+	match blockWindow(b) {
+	case option.Some[int64] as w:
+		cacheBlock{Text: prefix + direct.EncodeJSONValue(withoutCacheControl(b)), Breakpoint: true, Window: w.Value}
+	case option.None:
+		cacheBlock{Text: prefix + direct.EncodeJSONValue(withoutCacheControl(b)), Breakpoint: false, Window: int64(0)}
+	}
+}
+
+// requestBlocks is a Messages request in the order Anthropic caches it: tools, system, then each message's blocks.
+func requestBlocks(body string) []cacheBlock {
+	let root = direct.DecodeJSONObject(body) catch {
+	case _:
+		return []cacheBlock{}
+	}
+	let mut out = []cacheBlock{}
+	for _, t in direct.JSONArrayField(root, "tools") {
+		out = out.Append(blockOf("tool ", t))
+	}
+	match direct.JSONField(root, "system") {
+	case option.Some[json.Value] as s:
+		match s.Value {
+		case json.Array as a:
+			for _, b in a.Items {
+				out = out.Append(blockOf("system ", b))
+			}
+		case json.Null, json.Boolean, json.Num, json.Str, json.Object:
+			out = out.Append(blockOf("system ", s.Value))
+		}
+	case option.None:
+	}
+	for _, m in direct.JSONArrayField(root, "messages") {
+		for _, b in direct.JSONArrayField(m, "content") {
+			out = out.Append(blockOf("message ", b))
+		}
+	}
+	out
+}
+
+func tokensOf(text string) int { text.Len() / 4 }
+
+// serveCached answers one request as a provider with a prompt cache would: the longest breakpoint prefix still cached is read, the rest up to the last breakpoint is written, what follows it is plain input; every breakpoint prefix is then cached for its window from now.
+func serveCached(c fakeCache, body string, now int64) cacheTurn {
+	let blocks = requestBlocks(body)
+	let entries = c.entries.Get()
+	let mut acc = ""
+	let mut read = 0
+	let mut lastBp = 0
+	let mut cached = []string{}
+	let mut windows = []int64{}
+	for _, b in blocks {
+		acc = acc + b.Text + "\n"
+		if b.Breakpoint {
+			lastBp = tokensOf(acc)
+			cached = cached.Append(acc)
+			windows = windows.Append(b.Window)
+			match entries.Get(acc) {
+			case option.Some[int64] as until:
+				if until.Value >= now {
+					read = tokensOf(acc)
+				}
+			case option.None:
+			}
+		}
+	}
+	let wrote = if lastBp > read { lastBp - read } else { 0 }
+	let covered = if lastBp > read { lastBp } else { read }
+	let t = cacheTurn{Read: read, Wrote: wrote, Plain: tokensOf(acc) - covered}
+	c.entries.Update(func(m Map[string, int64]) Map[string, int64] {
+		let mut next = m
+		for i, p in cached {
+			next = next.Put(p, now+windows[i])
+		}
+		next
+	})
+	c.turns.Update(func(ts []cacheTurn) []cacheTurn { ts.Append(t) })
+	t
+}
+
+func sseTurn(t cacheTurn, call string, path string) string {
+	let start = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":\(t.Plain),\"cache_read_input_tokens\":\(t.Read),\"cache_creation_input_tokens\":\(t.Wrote)}}}\n\n"
+	let block = if call == "" {
+		"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"both read\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n"
+	} else {
+		"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"\(call)\",\"name\":\"read\",\"input\":{}}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"path\\\":\\\"\(path)\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n"
+	}
+	let stop = if call == "" { "end_turn" } else { "tool_use" }
+	start + block + "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"\(stop)\"},\"usage\":{\"output_tokens\":10}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+}
+
+func cacheClient(nowMs int64, c fakeCache) direct.DirectClient fails os.Exit {
+	let step = sync.NewRef(0)
+	let spec = direct.DirectClientSpec{
+		Driver:           adapter.AnthropicDirect,
+		Model:            adapter.ModelID("claude-sonnet-4-5"),
+		AccountID:        session.AccountID("L1"),
+		Auth:             direct.BearerAuth{Token: config.NewRedacted("fake-L1")},
+		Gate:             direct.DefaultOfficialSupportGate(),
+		OriginOverride:   option.None,
+		PathOverride:     option.None,
+		ExtraHeaders:     []http.Field{},
+		EnvVars:          []direct.EnvEntry{},
+		ChatGPTAccountID: option.None,
+		NowMs:            nowMs,
+	}
+	direct.NewInMemoryDirectClient(spec, func(req http.Request) http.Response needs http.Streaming {
+		let n = sync.Modify(step, func(v int) (int, int) { (v + 1, v + 1) })
+		let body = match req.Body {
+		case http.Buffered as b:
+			b.Text
+		case http.BodyTooLarge, http.BodyReadFailed:
+			""
+		}
+		let t = serveCached(c, body, nowMs+int64(n*60000))
+		let text = match n {
+		case 1:
+			sseTurn(t, "c_a", "/repo/a.txt")
+		case 2:
+			sseTurn(t, "c_b", "/repo/b.txt")
+		case _:
+			sseTurn(t, "", "")
+		}
+		http.Response{Status: 200, Header: []http.Field{http.Field{Name: "Content-Type", Value: "text/event-stream"}}, Body: text}
+	}) catch {
+	case direct.DirectProviderError, http.InvalidClient:
+		return failExit(1, "atlas cache-drill: the fake provider did not build")
+	}
+}
+
+func runCacheDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	if e.Parsed.Rest.Len() != 0 || !e.Parsed.HasStoreFlag || e.Parsed.StorePath == ":memory:" {
+		return failExit(2, "usage: atlas --store PATH cache-drill")
+	}
+	let exe = e.Process.Executable() catch {
+	case os.NoDir:
+		return failExit(1, "atlas cache-drill: cannot find its own executable")
+	}
+	let out = io.NewHost()
+	let now = e.Now()
+	let fix = fstest.NewFixture([]string{"/repo"}, Map[string, string]{"/repo/a.txt": strings.Repeat("alpha line\n", 40), "/repo/b.txt": strings.Repeat("a second file's line\n", 30)}) catch {
+	case fstest.BadFixture:
+		return failExit(1, "atlas cache-drill: the workspace did not build")
+	}
+	let mem = fstest.MemoryOf(fix)
+	let cache = fakeCache{entries: sync.NewRef(Map[string, int64]{}), turns: sync.NewRef([]cacheTurn{})}
+	let client = try cacheClient(now, cache)
+	let spec = direct.DirectLoopRunSpec{
+		ThreadID:           handle.ThreadID("impl-3"),
+		SessionID:          handle.SessionID("sess-cache"),
+		WorkspaceRoot:      "/repo",
+		SystemPrompt:       strings.Repeat("You are a careful worker. ", 40),
+		Prompt:             "read /repo/a.txt and /repo/b.txt",
+		PermissionMode:     adapter.ModeAutoEdit,
+		MaxTurns:           6,
+		MaxPreDeltaRetries: 0,
+		ToolContext:        tools.DefaultToolContext("/repo", adapter.ModeAutoEdit, client.Capabilities()),
+	}
+	let from = direct.UsageReports(client).Len()
+	let res = with context {
+		fs.Files:         mem,
+		fs.Writes:        mem,
+		exec.Runner:      exec.Script{Results: Map[string, exec.Result]{}},
+		tools.Approver:   tools.AlwaysApprove,
+		tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
+	} {
+		direct.RunDirectAgentTurn(client, spec, tools.NewToolState("impl-3", subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, int(now)), queue.NewQueue("impl-3")) catch {
+		case direct.DirectProviderError:
+			return failExit(1, "atlas cache-drill: the run failed")
+		}
+	}
+	out.Println("run: \(res.TurnsCompleted) turns, a minute apart on the fake provider's clock: \(res.FinalText)")
+	for i, u in direct.UsageReports(client) {
+		let window = match u.CacheWindowMs {
+		case memory.MeterReported as w:
+			"\(w.N) ms"
+		case memory.MeterUnreported as w:
+			"unreported (\(w.Why))"
+		}
+		out.Println("turn \(i + 1): the adapter's cache window: \(window)")
+	}
+	let mut read = 0
+	let mut paid = 0
+	for i, t in cache.turns.Get() {
+		out.Println("turn \(i + 1): the fake provider read \(t.Read) cached tokens, wrote \(t.Wrote), took \(t.Plain) plain")
+		read = read + t.Read
+		paid = paid + t.Wrote + t.Plain
+	}
+	let declared = if paid == 0 { "none (nothing uncached)" } else { "\(read * 100 / paid) per 100" }
+	out.Println("declared reuse (read per 100 written or plain): \(declared)")
+	direct.RecordRun(e.Store, direct.MeterOfRun(client, spec, from, res)) catch {
+	case memory.StoreFailed as f:
+		return failExit(1, "atlas cache-drill: \(f.Reason)")
+	case memory.InvalidInput as f:
+		return failExit(1, "atlas cache-drill: \(f.Reason)")
+	}
+	drill.ShowContextMeter(exec.NewHost(), exe, e.Parsed.StorePath, "session:sess-cache", out.Println) catch {
+	case drill.DrillFailed as f:
+		return failExit(1, "atlas cache-drill: \(f.Stage): \(f.Reason)")
+	}
+	try showChosenLifetime(e.Store, now, mem, out.Println)
+}
+
+// showChosenLifetime shows the cache lifetime chosen from the meter: sess-cache, its turns a minute apart, keeps the default; sess-slow, whose four earlier turns the ledger records 755 s apart (the gap the owner's data showed), gets the 1-hour lifetime, and its next run asks the provider for it.
+func showChosenLifetime(store memory.Store, now int64, mem fstest.Memory, say func(line string)) fails os.Exit {
+	let policy = direct.AnthropicCachePolicy()
+	let quick = direct.SessionCacheChoice(store, policy, "sess-cache") catch {
+	case memory.StoreFailed as f:
+		return failExit(1, "atlas cache-drill: \(f.Reason)")
+	}
+	say("sess-cache: cache lifetime \(quick.TTL): \(quick.Why)")
+	let none = memory.MeterUnreported{Why: "a drill line"}
+	let mut i = 0
+	for i < 4 {
+		let _ = meter.RecordTurn(store, "slow-turn-\(i + 1)", meter.TurnSample{Unit: "impl-4", Session: "sess-slow", AtMs: now + int64(i*755000), Model: "claude-sonnet-4-5", Usage: meter.ProviderUsage{Provider: "anthropic", Cached: none, Uncached: none, Output: none, CacheWindowMs: memory.MeterReported{N: 300000}, CacheReadPermille: memory.MeterReported{N: 100}}}) catch {
+		case memory.StoreFailed as f:
+			return failExit(1, "atlas cache-drill: \(f.Reason)")
+		case memory.InvalidInput as f:
+			return failExit(1, "atlas cache-drill: \(f.Reason)")
+		}
+		i = i + 1
+	}
+	let slow = direct.SessionCacheChoice(store, policy, "sess-slow") catch {
+	case memory.StoreFailed as f:
+		return failExit(1, "atlas cache-drill: \(f.Reason)")
+	}
+	say("sess-slow (turns 755 s apart): cache lifetime \(slow.TTL): \(slow.Why), \(slow.CostPermille) input-equivalents per 1000 prefix tokens")
+	let cache = fakeCache{entries: sync.NewRef(Map[string, int64]{}), turns: sync.NewRef([]cacheTurn{})}
+	let client = direct.ClientCache(try cacheClient(now, cache), slow)
+	let spec = direct.DirectLoopRunSpec{
+		ThreadID:           handle.ThreadID("impl-4"),
+		SessionID:          handle.SessionID("sess-slow"),
+		WorkspaceRoot:      "/repo",
+		SystemPrompt:       strings.Repeat("You are a careful worker. ", 40),
+		Prompt:             "read /repo/a.txt and /repo/b.txt",
+		PermissionMode:     adapter.ModeAutoEdit,
+		MaxTurns:           6,
+		MaxPreDeltaRetries: 0,
+		ToolContext:        tools.DefaultToolContext("/repo", adapter.ModeAutoEdit, client.Capabilities()),
+	}
+	let _ = with context {
+		fs.Files:         mem,
+		fs.Writes:        mem,
+		exec.Runner:      exec.Script{Results: Map[string, exec.Result]{}},
+		tools.Approver:   tools.AlwaysApprove,
+		tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
+	} {
+		direct.RunDirectAgentTurn(client, spec, tools.NewToolState("impl-4", subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, int(now)), queue.NewQueue("impl-4")) catch {
+		case direct.DirectProviderError:
+			return failExit(1, "atlas cache-drill: the sess-slow run failed")
+		}
+	}
+	for k, u in direct.UsageReports(client) {
+		let window = match u.CacheWindowMs {
+		case memory.MeterReported as w:
+			"\(w.N) ms"
+		case memory.MeterUnreported as w:
+			"unreported (\(w.Why))"
+		}
+		say("sess-slow turn \(k + 1): the cache window the request asked for: \(window)")
+	}
+}
+
+func cacheDrillCommand() Command {
+	Command{
+		Name:  "cache-drill",
+		Usage: "atlas --store PATH cache-drill",
+		Help:  "runs a direct loop on a fake Anthropic provider that keeps a prompt cache (a breakpoint prefix seen within its window is read, else written), shows what each of the three turns read and wrote and the reuse that follows, and has a second process answer `context-meter` for the session: its reuse ratio and cache window.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runCacheDrill(e)
+		},
+	}
+}

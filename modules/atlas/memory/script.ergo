@@ -5,12 +5,8 @@ import github.com/cevr/ergo/modules/atlas/session
 import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/atlas/thread
 import github.com/cevr/ergo/modules/atlas/turn
+import math
 import option
-
-func absMod(v int, m int) int {
-	let r = v % m
-	if r < 0 { r + m } else { r }
-}
 
 func makeThreadSpec(tid string, parent option.Option[handle.ThreadID], driver adapter.DriverKind, origin thread.LinkOrigin) thread.ThreadSpec {
 	thread.ThreadSpec{
@@ -147,8 +143,8 @@ func ScriptStepCount() int {
 
 // ScriptedEnvelope builds a deterministic Envelope indexed by step code for cross-backend laws.
 func ScriptedEnvelope(idx int, code int, prefix string) Envelope {
-	let slot = absMod(code, ScriptStepCount())
-	let cmdID = if absMod(code, 17) == 16 && idx > 0 {
+	let slot = math.FloorMod(code, ScriptStepCount())
+	let cmdID = if math.FloorMod(code, 17) == 16 && idx > 0 {
 		CommandID("\(prefix)-cmd-\(idx - 1)")
 	} else {
 		CommandID("\(prefix)-cmd-\(idx)")

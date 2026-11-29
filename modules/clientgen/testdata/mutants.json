@@ -4,8 +4,8 @@
     {
       "name": "smithy-trait-dropped", "origin": "wf10 GEN-MODEL",
       "file": "modules/clientgen/smithy/read.ergo",
-      "from": "\t\tif has(knownTraits, m.Key) {\n\t\t\tout = out.Append(Known{Id: m.Key, Value: m.Value})\n",
-      "to": "\t\tif m.Key == \"smithy.api#paginated\" {\n\t\t} else if has(knownTraits, m.Key) {\n\t\t\tout = out.Append(Known{Id: m.Key, Value: m.Value})\n",
+      "from": "\t\tif slices.Contains(knownTraits, m.Key) {\n\t\t\tout = out.Append(Known{Id: m.Key, Value: m.Value})\n",
+      "to": "\t\tif m.Key == \"smithy.api#paginated\" {\n\t\t} else if slices.Contains(knownTraits, m.Key) {\n\t\t\tout = out.Append(Known{Id: m.Key, Value: m.Value})\n",
       "rule": "No trait is dropped: each is read as Known or kept as Refused, by name: EveryTraitReadOrRefused.",
       "anchor": {"tests": ["examples:modules/clientgen"]}, "killers": ["examples:modules/clientgen"]
     },

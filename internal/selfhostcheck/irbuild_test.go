@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"go/types"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -1836,6 +1838,9 @@ func indexLowered(t *testing.T, paths irPathIDs, idx irGoIndex, pr irGoProgram, 
 		if err := json.Unmarshal([]byte(file.Data), &f); err != nil {
 			t.Fatalf("%s: %v", pr.dir, err)
 		}
+		if msg := irHeadCovers([]byte(file.Data), f); msg != "" {
+			t.Fatalf("%s: the IR file's head: %s", pr.dir, msg)
+		}
 		abs := make([]string, len(f.Files))
 		for i, p := range f.Files {
 			if rest, ok := strings.CutPrefix(p, "std/"); ok {
@@ -1866,6 +1871,196 @@ func indexLowered(t *testing.T, paths irPathIDs, idx irGoIndex, pr irGoProgram, 
 			if !seen {
 				idx[k] = append(idx[k], irGoFunc{name: fn.Name, raw: raw, data: data})
 			}
+		}
+	}
+}
+
+// irHeadCovers is "" when the head of the IR file data (the IR contract
+// of docs/specs/native-backend/architecture.md) agrees with the functions
+// it reaches; otherwise it names the first disagreement. Each function of
+// f and each body the head adds has a signature. The signature's
+// parameters and the body's locals hold every local the body names, since
+// a body numbers its parameters first. Each call of a signed function
+// passes one argument per parameter. Each type a signature names is
+// built in, declared by the head or qualified by an import of the head.
+// The entry's function takes a pointer to the entry's environment and
+// returns an error exactly when the entry fails. An environment the head
+// declares holds the task in the field the head names, at the task's
+// type (a split program declares it in its shared package).
+func irHeadCovers(data []byte, f irFile) string {
+	type sig = irHeadSig
+	type field struct {
+		Name string `json:"name"`
+		Type string `json:"type"`
+	}
+	type body struct {
+		Name   string            `json:"name"`
+		Locals []json.RawMessage `json:"locals"`
+		Body   json.RawMessage   `json:"body"`
+	}
+	var file struct {
+		Funcs []body `json:"funcs"`
+		Head  *struct {
+			Imports []struct{ Name string } `json:"imports"`
+			Types   []struct {
+				Name    string   `json:"name"`
+				Kind    string   `json:"kind"`
+				Params  []string `json:"params"`
+				Fields  []field  `json:"fields"`
+				Methods []sig    `json:"methods"`
+			} `json:"types"`
+			Funcs  []sig  `json:"funcs"`
+			Bodies []body `json:"bodies"`
+			Task   *struct {
+				Type  string `json:"type"`
+				Field string `json:"field"`
+			} `json:"task"`
+			Entry *struct {
+				Func  string `json:"func"`
+				Env   string `json:"env"`
+				Fails bool   `json:"fails"`
+			} `json:"entry"`
+		} `json:"head"`
+	}
+	if err := json.Unmarshal(data, &file); err != nil {
+		return err.Error()
+	}
+	h := file.Head
+	if h == nil {
+		return "the file has no head"
+	}
+	sigs := map[string]sig{}
+	for _, s := range h.Funcs {
+		sigs[s.Name] = s
+	}
+	named := map[string]bool{}
+	imports := map[string]bool{}
+	for _, i := range h.Imports {
+		imports[i.Name] = true
+	}
+	for _, t := range h.Types {
+		named[t.Name] = true
+	}
+	for _, fn := range f.Funcs {
+		if _, ok := sigs[fn.Name]; !ok {
+			return fmt.Sprintf("function %s has no signature", fn.Name)
+		}
+	}
+	for _, b := range append(file.Funcs, h.Bodies...) {
+		s, ok := sigs[b.Name]
+		if !ok {
+			return fmt.Sprintf("body %s has no signature", b.Name)
+		}
+		var tree any
+		if len(b.Body) > 0 {
+			if err := json.Unmarshal(b.Body, &tree); err != nil {
+				return fmt.Sprintf("body %s: %v", b.Name, err)
+			}
+		}
+		if msg := irHeadBodyAgrees(tree, len(s.Params)+len(b.Locals)+min(len(s.Recv), 1), sigs); msg != "" {
+			return fmt.Sprintf("%s: %s", b.Name, msg)
+		}
+	}
+	for _, s := range h.Funcs {
+		own := maps.Clone(named)
+		for _, p := range s.TParams {
+			own[p] = true
+		}
+		if _, args, ok := strings.Cut(strings.TrimSuffix(s.Recv, "]"), "["); ok {
+			for _, p := range strings.Split(args, ",") {
+				own[strings.TrimSpace(p)] = true
+			}
+		}
+		for _, t := range slices.Concat(s.Params, s.Results) {
+			if !irHeadTypeResolves(t, own, imports) {
+				return fmt.Sprintf("%s's signature names %s, which the head does not declare", s.Name, t)
+			}
+		}
+	}
+	if e := h.Entry; e != nil {
+		s, ok := sigs[e.Func]
+		results := []string{}
+		if e.Fails {
+			results = []string{"error"}
+		}
+		if !ok || !slices.Equal(s.Params, []string{"*" + e.Env}) || !slices.Equal(s.Results, results) {
+			return fmt.Sprintf("the entry %s takes %v and returns %v, want (*%s) %v", e.Func, s.Params, s.Results, e.Env, results)
+		}
+		if h.Task != nil && named[e.Env] {
+			held := false
+			for _, t := range h.Types {
+				if t.Name == e.Env {
+					held = slices.Contains(t.Fields, field{Name: h.Task.Field, Type: h.Task.Type})
+				}
+			}
+			if !held {
+				return fmt.Sprintf("the entry's environment %s holds no field %s %s, the task's", e.Env, h.Task.Field, h.Task.Type)
+			}
+		}
+	}
+	return ""
+}
+
+// irHeadSig is a signature of an IR file's head, as irHeadCovers reads it.
+type irHeadSig struct {
+	Name    string   `json:"name"`
+	Recv    string   `json:"recv"`
+	TParams []string `json:"tparams"`
+	Params  []string `json:"params"`
+	Results []string `json:"results"`
+}
+
+// irHeadBodyAgrees is "" when the body tree names no local at or past
+// slots and each call of a function in sigs passes one argument per
+// parameter.
+func irHeadBodyAgrees(tree any, slots int, sigs map[string]irHeadSig) string {
+	switch n := tree.(type) {
+	case []any:
+		for _, x := range n {
+			if msg := irHeadBodyAgrees(x, slots, sigs); msg != "" {
+				return msg
+			}
+		}
+	case map[string]any:
+		if n["k"] == "local" {
+			i, _ := n["i"].(float64)
+			if int(i) >= slots {
+				return fmt.Sprintf("local %d past its %d parameters and locals", int(i), slots)
+			}
+		}
+		if n["k"] == "call" {
+			name, _ := n["name"].(string)
+			args, _ := n["args"].([]any)
+			if s, ok := sigs[name]; ok && len(args) != len(s.Params) {
+				return fmt.Sprintf("a call of %s passes %d arguments to its %d parameters", name, len(args), len(s.Params))
+			}
+		}
+		for _, x := range n {
+			if msg := irHeadBodyAgrees(x, slots, sigs); msg != "" {
+				return msg
+			}
+		}
+	}
+	return ""
+}
+
+// irHeadTypeResolves says the Go type text t is built in, declared by the
+// head (named), or qualified by one of its imports, element by element.
+func irHeadTypeResolves(t string, named, imports map[string]bool) bool {
+	for {
+		switch {
+		case strings.HasPrefix(t, "*"):
+			t = t[1:]
+		case strings.HasPrefix(t, "[]"):
+			t = t[2:]
+		default:
+			if pkg, _, ok := strings.Cut(t, "."); ok {
+				return imports[pkg] || strings.ContainsAny(t, "[]{}() ,")
+			}
+			if strings.ContainsAny(t, "[]{}() ,") {
+				return true
+			}
+			return named[t] || types.Universe.Lookup(t) != nil
 		}
 	}
 }

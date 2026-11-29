@@ -1,0 +1,291 @@
+import exec
+import fs
+import fstest
+import github.com/cevr/ergo/modules/atlas/adapter
+import github.com/cevr/ergo/modules/atlas/queue
+import github.com/cevr/ergo/modules/atlas/subagent
+import github.com/cevr/ergo/modules/atlas/tools
+import llm
+import llm/memory
+import strings
+
+// ResultCap is the most bytes of one tool result the loop delivers inline, as the provider's adapter declares it, or why there is no cap.
+type ResultCap = CapBytes{N int} | Uncapped{Why string}
+
+// Capped is one tool result as the loop delivers it: whole when it fits the cap, or its head, a note naming the spill file and its tail; Head and Tail are the parts of the result the delivery carries.
+type Capped {
+	Delivered string,
+	Spilled   bool,
+	Head      string,
+	Tail      string,
+}
+
+// SpillPath is where the result of callID is spilled under dir.
+func SpillPath(dir string, callID string) string { dir + "/" + strings.ReplaceAll(strings.ReplaceAll(callID, "/", "_"), "..", "_") + ".txt" }
+
+func headOf(text string, budget int) string {
+	let h = text.Slice(0, budget)
+	let cut = strings.LastIndex(h, "\n")
+	if cut > 0 { h.Slice(0, cut+1) } else { h }
+}
+
+func tailOf(text string, budget int) string {
+	let t = text.Slice(text.Len()-budget, text.Len())
+	let cut = strings.Index(t, "\n")
+	if cut >= 0 && cut+1 < t.Len() { t.Slice(cut+1, t.Len()) } else { t }
+}
+
+func spillNote(cut int, whole int, path string) string { "\n[atlas: \(cut) bytes cut; the whole result, \(whole) bytes, is in \(path)]\n" }
+
+// CapResult is text as delivered under a cap of capBytes with its spill at path (as the worker names it): whole when it fits; else, within the cap, its head (three quarters of what the note leaves, ending at a line break when one is in reach), a note of the bytes cut and the spill's path, and its tail (the last quarter, starting after a line break when one is in reach).
+func CapResult(text string, capBytes int, path string) Capped {
+	capWith(text, capBytes, func(cut int) string { spillNote(cut, text.Len(), path) })
+}
+
+func capWith(text string, capBytes int, note own func(int) string) Capped {
+	if capBytes <= 0 || text.Len() <= capBytes {
+		return Capped{Delivered: text, Spilled: false, Head: text, Tail: ""}
+	}
+	let left = capBytes - note(text.Len()).Len()
+	let room = if left < 0 { 0 } else { left }
+	let head = headOf(text, room*3/4)
+	let tail = tailOf(text, room/4)
+	let cut = text.Len() - head.Len() - tail.Len()
+	Capped{Delivered: head + note(cut) + tail, Spilled: true, Head: head, Tail: tail}
+}
+
+func budgetNote(cut int, whole int, used int, budget int) string {
+	"\n[atlas: \(cut) bytes cut and not kept: the whole result, \(whole) bytes, would take this run's spills past their budget of \(budget) bytes (\(used) used); ask for less: a line range, a narrower search, a filtered command]\n"
+}
+
+// RunSpillBudget is the most bytes one run spills in all: 64 MiB. A result that would take the run past it is delivered as its head and tail with a note saying the rest was not kept, never cut without saying so.
+func RunSpillBudget() int { 67108864 }
+
+// SpillOutcome is what became of one result's spill: none needed, written, not writable (the result was delivered whole), or refused because the run's spill budget would be passed (Bytes the result's, Used the run's so far).
+type SpillOutcome = SpillNotNeeded{} | SpillWritten{} | SpillUnwritable{Reason string} | SpillBudgetSpent{Bytes int, Used int, Budget int}
+
+// SpillDelivery is one tool result after the cap: what the worker is delivered, the result's whole size, and the spill file holding it (empty when it was not spilled).
+type SpillDelivery {
+	Text      string,
+	FullBytes int,
+	SpillPath string,
+	Outcome   SpillOutcome,
+}
+
+// SpillResult delivers text under cap, writing the whole of it to its spill file under dir first and naming that file relative to root (the worker's workspace) in the note; when the file cannot be written the result is delivered whole, so nothing is cut without its spill on disk; when the spill would take the run, which has spilled used bytes, past budget, nothing is written and the delivery's note says the rest was not kept.
+func SpillResult(text string, cap ResultCap, dir string, root string, callID string, used int, budget int) SpillDelivery needs fs.Writes {
+	let n = match cap {
+	case CapBytes as c:
+		c.N
+	case Uncapped:
+		0
+	}
+	let path = SpillPath(dir, callID)
+	let c = CapResult(text, n, if root != "" && strings.HasPrefix(path, root+"/") { strings.TrimPrefix(path, root+"/") } else { path })
+	if !c.Spilled {
+		return SpillDelivery{Text: text, FullBytes: text.Len(), SpillPath: "", Outcome: SpillNotNeeded}
+	}
+	if dir == "" {
+		return SpillDelivery{Text: text, FullBytes: text.Len(), SpillPath: "", Outcome: SpillUnwritable{Reason: "no spill directory"}}
+	}
+	if used+text.Len() > budget {
+		let b = capWith(text, n, func(cut int) string { budgetNote(cut, text.Len(), used, budget) })
+		return SpillDelivery{Text: b.Delivered, FullBytes: text.Len(), SpillPath: "", Outcome: SpillBudgetSpent{Bytes: text.Len(), Used: used, Budget: budget}}
+	}
+	fs.Writes.MkdirAll(dir) catch {
+	case fs.Denied, fs.Failed:
+		return SpillDelivery{Text: text, FullBytes: text.Len(), SpillPath: "", Outcome: SpillUnwritable{Reason: "the spill directory cannot be made"}}
+	}
+	fs.Writes.WriteFile(path, text) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return SpillDelivery{Text: text, FullBytes: text.Len(), SpillPath: "", Outcome: SpillUnwritable{Reason: "the spill file cannot be written"}}
+	}
+	SpillDelivery{Text: c.Delivered, FullBytes: text.Len(), SpillPath: path, Outcome: SpillWritten}
+}
+
+// RemoveSpills removes dir's spill files and dir itself: a run's spills go with the run.
+func RemoveSpills(dir string) fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes {
+	for _, name in try fs.Files.ReadDir(dir) {
+		try fs.Writes.Remove(dir + "/" + name)
+	}
+	try fs.Writes.Remove(dir)
+}
+
+func spillText(seed int) string {
+	let x = ((seed % 100000) + 100000) % 100000
+	let mut out = ""
+	let mut i = 0
+	for i < x%60 {
+		out = out + strings.Repeat("ab", (x/(i+1))%17) + if (x+i)%3 == 0 { "" } else { "\n" }
+		i = i + 1
+	}
+	out
+}
+
+func spilledOnDisk(text string, capBytes int) bool {
+	let fix = fstest.NewFixture([]string{"/run"}, Map[string, string]{}) catch {
+	case fstest.BadFixture:
+		return false
+	}
+	let mem = fstest.MemoryOf(fix)
+	with context { fs.Files: mem, fs.Writes: mem } {
+		let d = SpillResult(text, CapBytes{N: capBytes}, "/run/spill", "/run", "c/1", 0, RunSpillBudget())
+		if d.SpillPath == "" {
+			return text.Len() <= capBytes && d.Text == text && d.FullBytes == text.Len()
+		}
+		let back = fs.Files.ReadFile(d.SpillPath) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		RemoveSpills("/run/spill") catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		let _ = fs.Files.ReadDir("/run/spill") catch {
+		case fs.NotFound:
+			return back == text && d.FullBytes == text.Len()
+		case fs.Denied, fs.Failed:
+			return false
+		}
+		false
+	}
+}
+
+// TheSpillHoldsTheWholeResult: under any cap, a result that fits is delivered as it is; one that does not is delivered as a head that begins it, a tail that ends it and the spill's path, within the cap; its spill file holds every byte of it, and removing the run's spills leaves no directory.
+law TheSpillHoldsTheWholeResult(seed int) {
+	let text = spillText(seed)
+	let capBytes = 120 + ((seed/7%900)+900)%900
+	let c = CapResult(text, capBytes, "spill/c1.txt")
+	if !c.Spilled {
+		return text.Len() <= capBytes && c.Delivered == text && spilledOnDisk(text, capBytes)
+	}
+	spilledOnDisk(text, capBytes) && text.Len() > capBytes && strings.HasPrefix(text, c.Head) && strings.HasSuffix(text, c.Tail) && c.Delivered.Len() <= capBytes && c.Head.Len()+c.Tail.Len() < text.Len() && strings.HasPrefix(c.Delivered, c.Head) && strings.HasSuffix(c.Delivered, c.Tail) && strings.Contains(c.Delivered, "spill/c1.txt")
+}
+
+func toolBytes(n int) string {
+	let line = "0123456789abcde\n"
+	strings.Repeat(line, n/line.Len()) + strings.Repeat("x", n%line.Len())
+}
+
+func shellOf(out string) (tools.ToolResult, int) {
+	let cmd = exec.WithDir(exec.New("sh", []string{"-c", "produce"}), "/run")
+	let ctx = tools.DefaultToolContext("/run", adapter.ModeYolo, adapter.CapabilitiesFor(adapter.AnthropicDirect, false))
+	with context { exec.Runner: exec.Script{Results: Map[string, exec.Result]{exec.Key(cmd): exec.Result{Status: 0, Stdout: out, Stderr: ""}}} } {
+		let (_, res) = tools.RunShell(tools.ShellArgs{Command: "produce", Cwd: "", Background: false}, tools.NewToolState("t", subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, 0), ctx) catch {
+		case tools.ResultOverCeiling as o:
+			return (tools.ToolResult{Text: "", Failed: true}, o.Bytes)
+		case _:
+			return (tools.ToolResult{Text: "", Failed: true}, -1)
+		}
+		(res, 0)
+	}
+}
+
+// TheSpillHoldsEveryByteTheToolProduced: a shell result of any size up to the tools' ceiling, on both sides of 32 KB and of the ceiling, reaches the loop whole; under the adapter's cap its head begins it and its spill file holds every byte of it; one over the ceiling is ResultOverCeiling with its size, never a cut result.
+law TheSpillHoldsEveryByteTheToolProduced(seed int) {
+	let c = tools.MaxToolResultBytes()
+	let sizes = []int{32767, 32768, 32769, c - 1, c, c + 1, 1 + ((seed%70000)+70000)%70000}
+	let n = sizes[((seed%7)+7)%7]
+	let out = toolBytes(n)
+	let (res, over) = shellOf(out)
+	if n > c {
+		return over == n && res.Failed
+	}
+	if over != 0 || res.Text != out {
+		return false
+	}
+	let fix = fstest.NewFixture([]string{"/run"}, Map[string, string]{}) catch {
+	case fstest.BadFixture:
+		return false
+	}
+	let mem = fstest.MemoryOf(fix)
+	with context { fs.Files: mem, fs.Writes: mem } {
+		let d = SpillResult(res.Text, CapBytes{N: 8192}, "/run/spill", "/run", "c1", 0, RunSpillBudget())
+		if d.SpillPath == "" {
+			return n <= 8192 && d.Text == out
+		}
+		let back = fs.Files.ReadFile(d.SpillPath) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		let capped = CapResult(out, 8192, "spill/c1.txt")
+		back == out && d.FullBytes == n && d.Text.Len() <= 8192 && strings.HasPrefix(out, capped.Head) && strings.HasPrefix(d.Text, capped.Head)
+	}
+}
+
+// TheSpillBudgetBoundsARun: over a seeded run of results under a cap, the bytes the run spills never pass its budget; each result spilled is on disk whole; each one that would pass the budget writes nothing, is SpillBudgetSpent with the run's bytes so far, and is delivered within the cap as its head and tail with a note that the rest was not kept.
+law TheSpillBudgetBoundsARun(seed int) {
+	let x = ((seed % 100000) + 100000) % 100000
+	let budget = 2000 + x%3000
+	let fix = fstest.NewFixture([]string{"/run"}, Map[string, string]{}) catch {
+	case fstest.BadFixture:
+		return false
+	}
+	let mem = fstest.MemoryOf(fix)
+	let mut used = 0
+	let mut ok = true
+	let mut i = 0
+	with context { fs.Files: mem, fs.Writes: mem } {
+		for i < 3+x%6 {
+			let text = toolBytes(300 + (x*(i+1))%1500)
+			let d = SpillResult(text, CapBytes{N: 256}, "/run/spill", "/run", "c\(i)", used, budget)
+			match d.Outcome {
+			case SpillWritten:
+				let back = fs.Files.ReadFile(d.SpillPath) catch {
+				case fs.NotFound, fs.Denied, fs.Failed:
+					return false
+				}
+				ok = ok && back == text && used+text.Len() <= budget
+				used = used + text.Len()
+			case SpillBudgetSpent as b:
+				ok = ok && used+text.Len() > budget && b.Used == used && b.Bytes == text.Len() && d.SpillPath == "" && d.Text.Len() <= 256 && strings.Contains(d.Text, "not kept")
+			case SpillNotNeeded, SpillUnwritable:
+				ok = false
+			}
+			i = i + 1
+		}
+	}
+	ok && used <= budget
+}
+
+// ARunsLoopSpendsOneBudget: a loop whose run spills two results, each under its spill budget and together past it, spills the first whole and delivers the second within the cap with a note that the rest was not kept, writing no second file.
+test ARunsLoopSpendsOneBudget {
+	assert loopSpillsWithinBudget()
+}
+
+func loopSpillsWithinBudget() bool {
+	let (mem, script, kport) = setupDirectTestEnv() catch {
+	case fstest.BadFixture:
+		return false
+	}
+	let big = strings.Repeat("a line of the big file, thirty\n", 200)
+	let u = makeTestUsage()
+	let model = memory.NewScriptedModel([]memory.ScriptStep{
+		memory.ScriptReply{Text: "", Reasoning: "", ToolCalls: []llm.Call{llm.Call{Id: "r1", Name: "read", Arguments: "{\"path\":\"/repo/big.txt\"}"}}, Stop: llm.ToolUse, Usage: u},
+		memory.ScriptReply{Text: "", Reasoning: "", ToolCalls: []llm.Call{llm.Call{Id: "r2", Name: "read", Arguments: "{\"path\":\"/repo/big.txt\"}"}}, Stop: llm.ToolUse, Usage: u},
+		memory.ScriptReply{Text: "done", Reasoning: "", ToolCalls: []llm.Call{}, Stop: llm.Ended, Usage: u},
+	})
+	let base = DefaultDirectConfig("/repo", adapter.AnthropicDirect, false, adapter.ModeAutoEdit)
+	let cfg = DirectConfig{..base, ResultCap: CapBytes{N: 1024}, SpillDir: "/repo/.spill", SpillBudget: big.Len() + big.Len()/2}
+	with context { fs.Files: mem, fs.Writes: mem, exec.Runner: script, tools.Approver: tools.AlwaysApprove, tools.KernelPort: kport, llm.Model: model } {
+		fs.Writes.WriteFile("/repo/big.txt", big) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		let res = RunDirectLoop(cfg, "read it twice", tools.NewToolState("th-root", subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, 1000), queue.NewQueue("th-root")) catch {
+		case DirectError:
+			return false
+		}
+		let mut spilled = []ToolResultSize{}
+		for _, r in res.ToolResults {
+			if r.SpillPath != "" {
+				spilled = spilled.Append(r)
+			}
+		}
+		let files = fs.Files.ReadDir("/repo/.spill") catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		res.ToolResults.Len() == 2 && spilled.Len() == 1 && spilled[0].CallID == "r1" && files.Len() == 1 && strings.Contains(res.ToolResults[1].Delivered, "not kept") && res.ToolResults[1].Bytes <= 1024
+	}
+}

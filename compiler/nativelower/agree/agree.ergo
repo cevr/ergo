@@ -190,6 +190,72 @@ func MainSource(k int) string {
 	"func at(xs []int, i int) int {\n\txs[i]\n}\n\nfunc div(a int, b int) int {\n\ta / b\n}\n\nfunc main() {\n\tlet xs = []int{\(n), \(n + 1), \(n * 2)}\n\tlet v = at(xs, \(i))\n\tif div(v, \(d)) == 12345 {\n\t\treturn\n\t}\n}\n"
 }
 
+// Contexts are the corpus kinds of func main programs the native route
+// builds from the Go IR builder's IR file (NativeOfIR): they provide
+// capabilities with "with context", which compiler/lower does not lower.
+func Contexts() []string { []string{"context"} }
+
+// ContextSource is the seeded func main() fails Stop of seed k: an
+// operation type Counter (and on odd seeds a second, Bias) provided by a
+// record in "with context", called once to three times by a function that
+// needs it; some seeds provide Counter again by another record in an
+// inner "with context" and call the outer provider after it. Main fails
+// with the result unless it divides by 3. Main calls run from a loop, so
+// the IR builder's build-time fold (a call of constants) leaves it a call
+// the program makes. It adds constants beyond 32 bits that cancel: the IR
+// file carries a constant as its decimal text, never a JSON number.
+func ContextSource(k int) string {
+	let step = k%9 + 1
+	let by = k/9%4 + 1
+	let off = k / 36 % 7
+	let calls = k/252%3 + 1
+	let nested = k/756%2 == 1
+	let bias = k%2 == 1
+	let mut b = strings.NewBuilder()
+	b.WriteString("type Counter {\n\tNext(n int) int,\n}\n\ntype Adder { Step int } implements Counter\n\nfunc Next(a Adder, n int) int {\n\tn + a.Step\n}\n\ntype Scaler { By int, Off int } implements Counter\n\nfunc Next(s Scaler, n int) int {\n\tn*s.By + s.Off\n}\n\n")
+	if bias {
+		b.WriteString("type Bias {\n\tAdd(n int) int,\n}\n\ntype Fixed { V int } implements Bias\n\nfunc Add(f Fixed, n int) int {\n\tn + f.V\n}\n\n")
+	}
+	let row = if bias { "Counter | Bias" } else { "Counter" }
+	b.WriteString("func use(x int) int needs \(row) {\n\tlet y0 = x\n")
+	for c in 0..calls {
+		b.WriteString("\tlet y\(c + 1) = Counter.Next(y\(c))\n")
+	}
+	if bias {
+		b.WriteString("\tBias.Add(y\(calls))\n}\n\n")
+	} else {
+		b.WriteString("\ty\(calls)\n}\n\n")
+	}
+	let provided = if bias { "Counter: Adder{Step: \(step)}, Bias: Fixed{V: \(off + 2)}" } else { "Counter: Adder{Step: \(step)}" }
+	if nested {
+		b.WriteString("func inner(x int) int needs \(row) {\n\twith context { Counter: Scaler{By: \(by), Off: \(off)} } {\n\t\tuse(x)\n\t}\n}\n\n")
+		b.WriteString("func run(x int) int {\n\twith context { \(provided) } {\n\t\tlet a = use(x)\n\t\tlet c = inner(a)\n\t\ta + c + use(1)\n\t}\n}\n\n")
+	} else {
+		b.WriteString("func run(x int) int {\n\twith context { \(provided) } {\n\t\tuse(x)\n\t}\n}\n\n")
+	}
+	b.WriteString("type Stop { Code int }\n\nfunc main() fails Stop {\n\tlet mut v = 0\n\tfor i in 0..1 {\n\t\tv = run(i + \(k % 11)) + (i + 5000000000) * 3 - -3000000000 * 2 - 21000000000\n\t}\n\tif v % 3 != 0 {\n\t\treturn Stop{Code: v}\n\t}\n}\n")
+	b.String()
+}
+
+// Escapes are the corpus kinds of programs, built as Contexts are, whose
+// provider's environment would outlive its "with" if Ergo let it: the
+// native route must refuse each, or agree with the Go route.
+func Escapes() []string { []string{"escape"} }
+
+// EscapeSource is the seeded program of seed k that tries to take a
+// provider past its "with": on even seeds a function literal made inside
+// "with" and returned (its row is its own, so it runs on the provider
+// where it is called), on odd seeds a task started inside "with".
+func EscapeSource(k int) string {
+	let step = k%7 + 1
+	let outer = k/7%50 + 10
+	let head = "type Counter {\n\tNext(n int) int,\n}\n\ntype Adder { Step int } implements Counter\n\nfunc Next(a Adder, n int) int {\n\tn + a.Step\n}\n\nfunc twice(x int) int needs Counter {\n\tCounter.Next(Counter.Next(x))\n}\n\ntype Stop { Code int }\n\n"
+	if k%2 == 0 {
+		return head + "func make(s int) func(int) int needs Counter {\n\twith context { Counter: Adder{Step: s} } {\n\t\tfunc(n int) int needs Counter { twice(n) + s }\n\t}\n}\n\nfunc main() fails Stop {\n\twith context { Counter: Adder{Step: \(outer)} } {\n\t\tlet g = make(\(step))\n\t\tlet w = g(\(k % 5))\n\t\tif w % 3 != 0 {\n\t\t\treturn Stop{Code: w}\n\t\t}\n\t}\n}\n"
+	}
+	"import task\n\n" + head + "func run(s int) int {\n\twith context { Counter: Adder{Step: s} } {\n\t\tlet t = task.Go() { twice(s) }\n\t\tt.Wait()\n\t}\n}\n\nfunc main() fails Stop {\n\tlet mut v = 0\n\tfor i in 0..1 {\n\t\tv = run(i + \(step))\n\t}\n\tif v % 3 != 0 {\n\t\treturn Stop{Code: v}\n\t}\n}\n"
+}
+
 // MainKindSource is the source of a kind of Mains for seed k.
 func MainKindSource(kind string, k int) string {
 	if kind == "main" {

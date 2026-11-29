@@ -53,6 +53,7 @@ let NoDedupeMutant = 3
 let DeliverImportedMutant = 4
 let FailureBlocksMutant = 5
 
+// ergo-lint-disable-next-line duplicate-func -- the ordinal of an enum this model declares for itself; each model is a closed spec with its own type, and the copies only share the type's variant names
 func bi(b BMsg) int {
 	match b {
 	case B0:
@@ -62,6 +63,7 @@ func bi(b BMsg) int {
 	}
 }
 
+// ergo-lint-disable-next-line duplicate-func -- the ordinal of an enum this model declares for itself; each model is a closed spec with its own type, and the copies only share the type's variant names
 func pi(p PMsg) int {
 	match p {
 	case P0:

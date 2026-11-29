@@ -73,6 +73,14 @@ type NoticeTakeRequest = apiapi.NoticeTakeRequest
 
 type NoticeAckRequest = apiapi.NoticeAckRequest
 
+type UnitRunRequest = apiapi.UnitRunRequest
+
+type HoldDownRequest = apiapi.HoldDownRequest
+
+type HoldReleaseRequest = apiapi.HoldReleaseRequest
+
+type ContextMeterRequest = apiapi.ContextMeterRequest
+
 type PoolViewRequest = apiapi.PoolViewRequest
 
 type KernelSnapshotSaveRequest = apiapi.KernelSnapshotSaveRequest
@@ -962,6 +970,252 @@ func exactApiPoolAccountView(v api.PoolAccountView) fails rpc.Unrepresentable {
 	exactInt64(v.LimitedUntilMs) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Under("limitedUntilMs", u)
+	}
+}
+
+func exactApiUnitRunOutput(v api.UnitRunOutput) fails rpc.Unrepresentable {
+	exactApiUnitRunStatus(v.Status) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("status", u)
+	}
+}
+
+func exactApiUnitRunStatus(v api.UnitRunStatus) fails rpc.Unrepresentable {
+	match v {
+	case api.UnitRunEnded as x:
+		exactMemoryUnitOutcome(x.Outcome) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("outcome", u)
+		}
+	case api.UnitRunHeld as x:
+		exactInt64(x.SinceMs) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("sinceMs", u)
+		}
+	}
+}
+
+func exactMemoryUnitOutcome(v memory.UnitOutcome) fails rpc.Unrepresentable {
+	match v {
+	case memory.UnitReady:
+	case memory.UnitBlocked:
+	case memory.UnitCheckFailed as x:
+		exactInt(x.Exit) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("exit", u)
+		}
+	}
+}
+
+func exactApiHoldOutput(v api.HoldOutput) fails rpc.Unrepresentable {
+	exactInt64(v.SinceMs) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("sinceMs", u)
+	}
+}
+
+func exactApiContextMeterOutput(v api.ContextMeterOutput) fails rpc.Unrepresentable {
+	exactSliceApiUnitReReadView(v.Units) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("units", u)
+	}
+	exactSliceApiContextUsage(v.Sessions) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("sessions", u)
+	}
+	exactApiContextUsage(v.Total) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("total", u)
+	}
+}
+
+func exactSliceApiUnitReReadView(v []api.UnitReReadView) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactApiUnitReReadView(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactApiUnitReReadView(v api.UnitReReadView) fails rpc.Unrepresentable {
+	exactInt(v.Turns) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("turns", u)
+	}
+	exactApiContextTally(v.ReRead) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("reRead", u)
+	}
+	exactApiContextTally(v.OutsideDecl) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("outsideDecl", u)
+	}
+}
+
+func exactApiContextTally(v api.ContextTally) fails rpc.Unrepresentable {
+	exactInt(v.Sum) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("sum", u)
+	}
+	exactInt(v.Turns) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("turns", u)
+	}
+	exactInt(v.Unreported) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("unreported", u)
+	}
+}
+
+func exactSliceApiContextUsage(v []api.ContextUsage) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactApiContextUsage(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactApiContextUsage(v api.ContextUsage) fails rpc.Unrepresentable {
+	exactInt(v.Turns) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("turns", u)
+	}
+	exactInt64(v.SpanMs) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("spanMs", u)
+	}
+	exactApiContextTally(v.Cached) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("cached", u)
+	}
+	exactApiContextTally(v.Uncached) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("uncached", u)
+	}
+	exactApiContextTally(v.Output) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("output", u)
+	}
+	exactApiContextTally(v.Resident) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("resident", u)
+	}
+	exactApiContextTally(v.ReRead) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("reRead", u)
+	}
+	exactInt(v.CacheBreaks) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("cacheBreaks", u)
+	}
+	exactInt(v.BreaksPastWindow) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("breaksPastWindow", u)
+	}
+	exactInt(v.CacheUnknown) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("cacheUnknown", u)
+	}
+	exactApiContextRate(v.BreaksPerHour) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("breaksPerHour", u)
+	}
+	exactApiContextRate(v.UncachedPerHour) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("uncachedPerHour", u)
+	}
+	exactApiContextRate(v.ReusePer100) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("reusePer100", u)
+	}
+	exactInt(v.Compactions) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("compactions", u)
+	}
+	exactInt(v.CompactedChars) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("compactedChars", u)
+	}
+	exactSliceApiToolKindBytes(v.ToolBytes) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("toolBytes", u)
+	}
+	exactSliceApiToolResultBytes(v.TopResults) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("topResults", u)
+	}
+	exactInt(v.SpilledBytes) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("spilledBytes", u)
+	}
+	exactApiContextRate(v.RepeatPer1000) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("repeatPer1000", u)
+	}
+}
+
+func exactApiContextRate(v api.ContextRate) fails rpc.Unrepresentable {
+	match v {
+	case api.RateMeasured as x:
+		exactInt(x.Value) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("value", u)
+		}
+	case api.RateUnmeasured:
+	}
+}
+
+func exactSliceApiToolKindBytes(v []api.ToolKindBytes) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactApiToolKindBytes(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactApiToolKindBytes(v api.ToolKindBytes) fails rpc.Unrepresentable {
+	exactInt(v.Results) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("results", u)
+	}
+	exactInt(v.Bytes) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("bytes", u)
+	}
+	exactInt(v.FullBytes) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("fullBytes", u)
+	}
+	exactInt(v.RepeatBytes) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("repeatBytes", u)
+	}
+}
+
+func exactSliceApiToolResultBytes(v []api.ToolResultBytes) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactApiToolResultBytes(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactApiToolResultBytes(v api.ToolResultBytes) fails rpc.Unrepresentable {
+	exactInt(v.Turn) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("turn", u)
+	}
+	exactInt(v.Bytes) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("bytes", u)
+	}
+	exactInt(v.FullBytes) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("fullBytes", u)
 	}
 }
 

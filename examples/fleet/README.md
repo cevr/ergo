@@ -1,11 +1,12 @@
 # fleet
 
-A node of a fleet that shares one object store, by the ownership protocol of `modules/fleet` (models/fleet; wf10 FLEET-OWNERSHIP). Any node can serve the cell `c`. The bucket decides which one does: an ownership record with an epoch, claimed by compare-and-swap; a node lease renewed every third of its time to live; a reread of the record before every acknowledgement; and a self-fence (exit 3) when the node is deposed or its lease runs out.
+A node of a fleet that shares one object store, by the ownership protocol of `modules/fleet` (models/fleet; wf10 FLEET-OWNERSHIP and FLEET-REPLICATE). Any node can serve the cell `c`, whose state is a SQLite database. The bucket decides which node does. Its record has an epoch and is claimed by compare-and-swap. A node lease is renewed every third of its time to live. A node rereads the record before every acknowledgement, and it self-fences (exit 3) when it is deposed or its lease runs out. Each write is one SQLite commit. Its pages, read from the write-ahead log's tail, are shipped as the write's segment before the reply. The reply runs only under the proof (`owner.Durable`).
 
 | Package | What |
 | --- | --- |
-| `cmd/fleet` | `fleet serve`, `fleet resume`, `fleet takeover` (the case), `fleet trace`. It is the only place that chooses the providers: the file store, the host's clock, the memory store for `trace`. |
-| `session` | A node's hold on its cell, saved to its own disk after each acknowledgement, so `resume` wakes as the process that saved it. |
+| `cmd/fleet` | `fleet serve`, `fleet resume`, `fleet node`, `fleet takeover`, `fleet replicate`, `fleet restart` and `fleet route` (the cases), `fleet trace`, and `fleet commits` and `fleet routecost` (the cost controls; `commits` also checks the wal laws' reference log against SQLite). It is the only place that chooses the providers: the file store, the host's files, clock and network, SQLite, and the memory store for `trace`. |
+| `local` | The node's database of its cell, `DIR/c.db`. It installs a restored base, commits a write, gives the write's pages from the log's tail, and checkpoints the log, which SQLite never does on its own (`wal_autocheckpoint 0`; the restart rule of `modules/fleet/wal`). |
+| `session` | A node's hold on its cell, saved to its own disk after each write it ships, with the log's shipped cursor, so `resume` wakes as the process that saved it. |
 
 ## The case `takeover`
 
@@ -13,16 +14,72 @@ There are two node processes on one file-backed store (`modules/objstore/file`).
 
 1. A serves `c` at epoch 1 and acknowledges `a1` and `a2`.
 2. A is killed with SIGKILL. The signal goes to the group of the one process the case started.
-3. B waits out A's lease, takes `c` over at epoch 2 with `a1 a2` in its base, and acknowledges `b1` and `b2`.
-4. A restarts with its old session. Its write `a3` lands in the epoch 1 prefix, which B's base superseded. The reread finds B's record, so nothing is acknowledged and A exits 3.
-5. Every acknowledged write reads back in the chain of epoch 2.
+3. B waits out A's lease and takes `c` over at epoch 2. Its base, and the database it installs, hold `a1 a2`. B acknowledges `b1` and `b2`.
+4. A restarts with its old session and database. Its write `a3` lands in the epoch 1 prefix, which B's base superseded. The reread finds B's record, so nothing is acknowledged and A exits 3.
+5. The chain of epoch 2 is installed as a database of its own, and every acknowledged write reads back from it.
 
-The case waits on events only: a line on a node's output, or a process's exit. It runs under the harness's memory limit, which the node processes inherit.
+## The case `kill-restore`
+
+1. A serves `c` at epoch 1 and acknowledges 12 writes. Each is a row committed to its database and shipped as that commit's pages.
+2. A is killed with SIGKILL right after the last acknowledgement. The signal goes only to the process the case started.
+3. B takes `c` over at epoch 2 from the file store. It restores the epoch chain into its database and finds all 12 rows, in order, and SQLite's integrity check passes.
+
+Twelve writes are past nine, so the case also holds the segments' zero-padded order.
+
+## The case `restart`
+
+`fleet restart store 60 20`: the log restarts many times under its node, which checkpoints past every 20 frames (`fleet serve --every 20`).
+
+1. In the case's own process, 61 commits are folded tail by tail while the log is checkpointed as a node does it. The fold is the database file byte for byte, after six restarts. That is SQLite's own log read by `wal.Tail`: the check of the reference log that the wal laws read, and of its rule that a restart raises salt1 by one.
+2. A acknowledges w1 to w19, checkpointing after w9 and w19. It commits w20 and is killed with SIGKILL before w20's put, so w20 is never acknowledged.
+3. A resumes from its session, whose cursor is the end of w19's tail, and writes w21 to w39. w21's tail holds w20's pages too, so w20 survives in the bucket, unacknowledged. Then A commits w40 and checkpoints before w40's put: the log restarted past the shipped cursor, the tail is refused (`wal.Restarted`), and A fails w40 rather than ship a tail without it.
+4. B takes `c` over and finds w1 to w39, w20 among them, and not w40. Its database is whole.
+
+An unacknowledged write may survive or not. Either is safe, because only an acknowledged write is promised.
+
+## The case `route`
+
+Any node serves any cell (`modules/fleet/route`). `fleet node STORE NAME DIR CELL...` is a node of six cells, `c1` to `c6`: it claims and restores each CELL, publishes its address in the store, and serves `POST /request` (a client's "ID CELL") and `POST /forward` (another ingress's forward). Each cell is a database of its own, `DIR/<cell>/c.db`.
+
+1. Three node processes share one file store: a serves `c1 c2`, b `c3 c4`, c `c5 c6`.
+2. Every node is sent a request for every cell. Each is applied by the cell's owner, the other two forwarding it there. A request for `c9` is `unknown cell c9`.
+3. b is killed with SIGKILL, the signal to the group of the one process the case started. A request for `c3` or `c4` finds nothing accepting b's connection, waits for b's lease deadline, and its ingress claims the cell from the chain (a at epoch 2).
+4. Every request of step 2 is sent again with its id to a and c, b's cells' included, and is answered "already applied by its id". Each live node is sent a new request for every cell.
+5. Each cell's chain is installed as a database of its own, its rows read back and its integrity checked. The writes of each request id are counted in the chains, where each segment carries its id: 30 of 30 are applied exactly once.
+
+Every request of the case is idempotent, so the applied-ids set is what step 4 checks across b's death.
+
+All four cases wait on events only: a line on a node's output, or a process's exit. They run under the harness's memory limit, which the node processes inherit.
+
+## Cost
+
+`fleet commits DIR N plain|tail` commits N rows to a fresh database. With `plain` it does nothing else, on SQLite's defaults (its own checkpoints). With `tail` it also reads each commit's pages from the log's tail, encodes them, and checkpoints as a node does. `fleet serve` adds the bucket: the put, the reread, the session save and the reply. Each cost per write is the instruction count (`perf stat -e instructions:u`, `GOMAXPROCS=1`) of a run of 2000 writes minus a run of 1000, divided by 1000. The method, the before and after, and where the old tail's cost went are in [docs/receipts/fleet-wal-tail.md](../../docs/receipts/fleet-wal-tail.md). These numbers were measured at FLEET-REPLICATE r2:
+
+| Per committed write | Instructions | Over plain |
+| --- | ---: | ---: |
+| `commits plain`: a SQLite commit, nothing else | 76,405 | 1.00× |
+| `commits tail`: the commit, its log's tail, the encoded pages, the checkpoints | 90,243 | 1.18× |
+| `serve`: the above, the segment put, the reread, the session save and the reply, on the file store | 225,984 | 2.96× |
+
+Above the tail, `serve` spends 135,741 instructions a write, almost all of it in system calls and the Go runtime around them (71% of a flat profile's samples), not in the protocol's code (owner, bucket and session together are under 4%). The calls of one write (strace) are:
+
+| Step | System calls | fsync |
+| --- | ---: | ---: |
+| commit | 10 | 0 |
+| tail | 9 | 0 |
+| segment put on the file store (lock, counter, temporary, rename, link) | 42 | 2 |
+| reread of the record | 9 | 0 |
+| session save (temporary and rename) | 13 | 1 |
+| reply | 1 | 0 |
+
+About 96 more are scheduler wake-ups (futex) around the fsyncs. This round reports this cost and does not cut it.
 
 ## Conformance
 
 `sh examples/fleet/testdata/conform.sh FLEET ERGO N` is CodeConformsToModel. Run it from the repository's root, with `FLEET` built by `ergo build -o FLEET ./cmd/fleet` in this folder.
 
 For each seed from 1 to N, `fleet trace SEED` runs the seed's schedule on the memory store with a virtual clock. The schedule is the code's own steps: reads, claims, restores, the four steps of a write, renewals, crashes, restarts, the clock passing a third of the lease, and a node's pause past its lease. The node prints the trace in models/fleet's vocabulary, through `owner`'s abstraction (`modules/fleet/owner/trace.ergo`). Then `ergo conform models/fleet --machine Design` decides whether the trace is a behaviour of the design, with the design's always laws checked on every state that explains it.
+
+`fleet trace SEED route` does the same for the ingress, through `route`'s abstraction (`modules/fleet/route/explore.ergo`): three nodes, one cell, sends and idempotent retries, routing, the wire, rechecks, crashes, pauses and the clock, decided by `ergo conform models/fleet --machine RouteDesign`. The script checks both machines and counts, per machine, the seeds in which each signal was never taken.
 
 A failing seed prints the seed, its trace and the replay command. The check runs through the CLI because models/fleet is a model folder with no module, so no package can import its machine. X-CONFORM generalizes this check.

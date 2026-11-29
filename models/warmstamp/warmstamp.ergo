@@ -82,6 +82,7 @@ func initial() State {
 		Pc:      []int{0, 0}, Read: []int{0, 0}, Temp: []int{-1, -1}}}
 }
 
+// ergo-lint-disable-next-line duplicate-func -- the ordinal of an enum this model declares for itself; each model is a closed spec with its own type, and the copies only share the type's variant names
 func who(b Who) int {
 	match b {
 	case B0:

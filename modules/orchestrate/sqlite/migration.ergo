@@ -50,11 +50,11 @@ func CheckMigrationV2ToV3(_ livePersistence) bool needs go.Foreign {
 		}
 	} catch {
 	case _:
-		closeIgnoring(raw)
+		sqlite.CloseQuietly(raw)
 		cleanupVerifyDB(dir, name)
 		return false
 	}
-	closeIgnoring(raw)
+	sqlite.CloseQuietly(raw)
 	if !seeded {
 		cleanupVerifyDB(dir, name)
 		return false
@@ -312,11 +312,11 @@ func CheckMigrationV1ToV3(_ livePersistence) bool needs go.Foreign {
 		}
 	} catch {
 	case _:
-		closeIgnoring(raw)
+		sqlite.CloseQuietly(raw)
 		cleanupVerifyDB(dir, name)
 		return false
 	}
-	closeIgnoring(raw)
+	sqlite.CloseQuietly(raw)
 	if !seeded {
 		cleanupVerifyDB(dir, name)
 		return false
@@ -405,11 +405,11 @@ func CheckMigrationRunsEveryCommand(_ livePersistence, version int) bool needs g
 		}
 	} catch {
 	case _:
-		closeIgnoring(raw)
+		sqlite.CloseQuietly(raw)
 		cleanupVerifyDB(dir, name)
 		return false
 	}
-	closeIgnoring(raw)
+	sqlite.CloseQuietly(raw)
 	if !seeded || ddl == "" {
 		cleanupVerifyDB(dir, name)
 		return false

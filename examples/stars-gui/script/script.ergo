@@ -30,7 +30,7 @@ type BadLine { Text string, Want string }
 //	mark, extend               anchor a selection, select to the cursor
 //	edit COLUMN                edit the cell under the cursor
 func Parse(line string) Command fails BadLine {
-	let word, rest = split(line)
+	let word, rest = strings.CutOrAll(line, " ")
 	match word {
 	case "show":
 		try bare(line, rest)
@@ -114,16 +114,6 @@ func Line(c Command) string {
 		case catalog.Edit as e:
 			"edit " + catalog.ColumnName(e.Column)
 		}
-	}
-}
-
-// split is the first word of line and the rest after one space.
-func split(line string) (string, string) {
-	match strings.Cut(line, " ") {
-	case option.Some[strings.Halves] as h:
-		(h.Value.Before, h.Value.After)
-	case option.None:
-		(line, "")
 	}
 }
 

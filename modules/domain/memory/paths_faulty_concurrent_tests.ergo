@@ -39,20 +39,11 @@ type domPathDriveErr { Message string }
 
 type domPathSession { log Log[int] } implements explore.PathSession[domPathAct, explore.Observed[domPathObs, domPathOut, core.Never], domPathDriveErr]
 
-func seenPos(opt option.Option[domain.Receipt]) int {
-	match opt {
-	case option.Some[domain.Receipt] as r:
-		r.Value.Position
-	case option.None:
-		0
-	}
-}
-
 func readDomObs(log Log[int]) domPathObs {
 	domPathObs{
 		Pos: log.Read("s", 0).Len(),
-		C1:  seenPos(log.Seen(domain.CommandID("c1"))),
-		C2:  seenPos(log.Seen(domain.CommandID("c2"))),
+		C1:  domain.SeenPosition(log.Seen(domain.CommandID("c1"))),
+		C2:  domain.SeenPosition(log.Seen(domain.CommandID("c2"))),
 	}
 }
 
@@ -277,6 +268,23 @@ type tallyStage {
 	host host,
 	log  Log[Event],
 } implements testing.Stage[tallyAct, tallyObs]
+
+// newTallyStage is a stage over a fresh log, its host on a manual clock.
+func newTallyStage() tallyStage fails testing.Refused {
+	with context { time.Scheduler: time.NewManual(0) } {
+		let log = New[Event]()
+		let store = domain.Sourced[Tally, domain.Envelope[Command], Event](log, "tally", Fresh, Evolve)
+		match open(store) {
+		case option.Some[host] as x:
+			tallyStage{host: x.Value, log: log}
+		case option.None:
+			return testing.Refused{Why: "the tally host did not start"}
+		}
+	}
+}
+
+// The context testing.Stage's laws run under.
+let lawTallyStage = context fails testing.Refused { testing.Stage[tallyAct, tallyObs]: try newTallyStage() }
 
 func Do(st tallyStage, act tallyAct) fails testing.Refused {
 	let id = match act {

@@ -41,21 +41,12 @@ type fileLogSession {
 	cur  sync.Ref[Log[int]],
 } implements explore.PathSession[fileLogAct, explore.Observed[fileLogObs, fileLogOut, core.Never], fileLogDriveErr]
 
-func fileSeenPos(opt option.Option[domain.Receipt]) int {
-	match opt {
-	case option.Some[domain.Receipt] as r:
-		r.Value.Position
-	case option.None:
-		0
-	}
-}
-
 func readFileLogObs(s fileLogSession) fileLogObs {
 	let l = s.cur.Get()
 	fileLogObs{
 		Pos: l.Read("s", 0).Len(),
-		C1:  fileSeenPos(l.Seen(domain.CommandID("c1"))),
-		C2:  fileSeenPos(l.Seen(domain.CommandID("c2"))),
+		C1:  domain.SeenPosition(l.Seen(domain.CommandID("c1"))),
+		C2:  domain.SeenPosition(l.Seen(domain.CommandID("c2"))),
 	}
 }
 

@@ -1,0 +1,133 @@
+import strings
+
+// Answer is what a command answers: the object it is about (its store id,
+// or the view's name for a view that needs none), its kind, the view's
+// rows, warnings, and next: the commands that drill in, as an agent would
+// type them. An answer that is a refusal is the failure Refused, with the
+// same keys and the refusal.
+type Answer { Id string, Kind string, Rows []Row, Warnings []string, Next []string }
+
+// Row is one row of a view.
+type Row = CounterRow | SettingRow | StoreRow | ObjectRow
+
+// CounterRow is a hardware or software counter of this host: whether the
+// recorder can open it for this user, by which source the host says so,
+// and why not when it cannot.
+type CounterRow { Event string, Opens bool, Source string, Reason string }
+
+// SettingRow is a setting of the host a measurement depends on: its
+// value as the host gives it ("" when absent), where it was read and what
+// the value means for the recorder.
+type SettingRow { Name string, Value string, Path string, Meaning string }
+
+// StoreRow is one class of the store: the objects of one kind, their
+// bytes, and the cap the whole store is held under.
+type StoreRow { Class string, Objects int, Bytes uint64, Cap uint64 }
+
+// ObjectRow is one object of the store: its id, kind, header, its whole
+// segments and their rows, and the torn tail the reader dropped ("" when
+// none).
+type ObjectRow { Id string, Kind string, Header string, Segments int, Rows int, Torn string }
+
+// Usage is a command line that is not one of the five: the reason and
+// the usage of the command. Exit status 2.
+type Usage { Reason string, Usage string }
+
+// Refused is an answer that is a refusal: the object and the view it was
+// about, the refusal with its reason and its fix, and next. Exit status 4.
+type Refused { Id string, Kind string, Refusal Refusal, Warnings []string, Next []string }
+
+// ProgramFailed is a run whose observed program or check failed: its
+// recording and the exit. Exit status 1.
+type ProgramFailed { Id string, Code int, Reason string }
+
+// Hung is a run a deadline stopped, naming the hang. Exit status 124.
+type Hung { Id string, Reason string }
+
+// Stopped is a run stopped by its caller. Exit status 130.
+type Stopped { Id string }
+
+// Refusal is why a view or a verdict did not answer, which every view and
+// verdict matches: each carries its reason and its fix, never a number.
+type Refusal = NoCounter | Multiplexed | ClockUnsynced | PtraceDenied | NotOnThisOs | NoDebugFile | ReplayDiverged | ReplayForeignThread | Lossy | DifferentInputs | DifferentToolchain | NotEquivalent | NotRecorded | Ambiguous | NoObject | StoreFailed
+
+// NoCounter is a counter the kernel would not open.
+type NoCounter { Event string, Reason string, Fix string }
+
+// Multiplexed is a counter the kernel shared with others.
+type Multiplexed { Event string, Reason string, Fix string }
+
+// ClockUnsynced is a source whose clock does not map onto the recording's.
+type ClockUnsynced { Reason string, Fix string }
+
+// PtraceDenied is a live read the host forbids (Yama's ptrace_scope, a
+// missing capability).
+type PtraceDenied { Reason string, Fix string }
+
+// NotOnThisOs is a capability this operating system does not give.
+type NotOnThisOs { Os string, Reason string, Fix string }
+
+// NoDebugFile is a binary whose build id has no debug file in the store.
+type NoDebugFile { BuildId string, Reason string, Fix string }
+
+// ReplayDiverged is a replay whose event sequence left the recording's.
+type ReplayDiverged { Reason string, Fix string }
+
+// ReplayForeignThread is an extern c callback or thread the replay log
+// could not order.
+type ReplayForeignThread { Reason string, Fix string }
+
+// Lossy is a cause trace that crosses events the recorder dropped.
+type Lossy { Reason string, Fix string }
+
+// DifferentInputs is an experiment whose sides read different inputs.
+type DifferentInputs { Reason string, Fix string }
+
+// DifferentToolchain is an experiment whose sides ran on different
+// toolchains and whose diff does not touch the toolchain.
+type DifferentToolchain { Reason string, Fix string }
+
+// NotEquivalent is an experiment whose sides' outputs or exits differ.
+type NotEquivalent { Reason string, Fix string }
+
+// NotRecorded is a view or a command whose data a later unit produces:
+// the unit it needs.
+type NotRecorded { View string, Needs string, Reason string, Fix string }
+
+// Ambiguous is a store id prefix that starts more than one object's id:
+// every candidate.
+type Ambiguous { Prefix string, Candidates []string, Reason string, Fix string }
+
+// NoObject is a store id no object of the store has.
+type NoObject { Id string, Reason string, Fix string }
+
+// Text is a as text: the same object --json writes, a line a key.
+func Text(a Answer) string {
+	let mut lines = []string{"id: " + a.Id, "kind: " + a.Kind}
+	for r in a.Rows {
+		lines = lines.Append(rowText(r))
+	}
+	for w in a.Warnings {
+		lines = lines.Append("warning: " + w)
+	}
+	for n in a.Next {
+		lines = lines.Append("next: " + n)
+	}
+	strings.Join(lines, "\n")
+}
+
+func rowText(r Row) string {
+	match r {
+	case CounterRow as c:
+		let opens = if c.Opens { "opens" } else { "does not open: " + c.Reason }
+		"counter " + c.Event + " " + opens + " (" + c.Source + ")"
+	case SettingRow as s:
+		let value = if s.Value == "" { "absent" } else { s.Value }
+		"setting " + s.Name + " " + value + " (" + s.Path + "): " + s.Meaning
+	case StoreRow as s:
+		"store " + s.Class + " \(s.Objects) objects \(s.Bytes) bytes, cap \(s.Cap) bytes"
+	case ObjectRow as o:
+		let torn = if o.Torn == "" { "" } else { ", torn: " + o.Torn }
+		"object " + o.Id + " " + o.Kind + " \(o.Segments) segments \(o.Rows) rows" + torn + " header " + o.Header
+	}
+}

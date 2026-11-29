@@ -1,4 +1,5 @@
 import option
+import slices
 import strings
 
 // Hunks is a three-way merge of lines: the merged lines, and how many
@@ -38,9 +39,9 @@ func MergeText(base string, ours string, theirs string) Hunks {
 		let bs = part(b, i, next)
 		let os = part(o, j, oe)
 		let ts = part(t, k, te)
-		if sameLines(os, bs) {
+		if slices.Equal(os, bs) {
 			out = slicesAppend(out, ts)
-		} else if sameLines(ts, bs) || sameLines(os, ts) {
+		} else if slices.Equal(ts, bs) || slices.Equal(os, ts) {
 			out = slicesAppend(out, os)
 		} else {
 			clashes = clashes + 1
@@ -61,18 +62,6 @@ func MergeText(base string, ours string, theirs string) Hunks {
 
 // Text is the merged lines as a text.
 func Text(h Hunks) string { strings.Join(h.Lines, "\n") }
-
-func sameLines(a []string, b []string) bool {
-	if a.Len() != b.Len() {
-		return false
-	}
-	for i, x in a {
-		if x != b[i] {
-			return false
-		}
-	}
-	true
-}
 
 func part(lines []string, from int, to int) []string {
 	let mut out = []string{}

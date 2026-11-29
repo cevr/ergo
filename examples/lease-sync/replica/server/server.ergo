@@ -9,8 +9,8 @@
 // sync.Ref, so the pushes to one source run one at a time, as one
 // database transaction or one gen_server would run them.
 
-import lease-sync/domain
-import lease-sync/domain/memory
+import github.com/cevr/ergo/modules/domain
+import github.com/cevr/ergo/modules/domain/memory
 import lease-sync/lease
 import lease-sync/replica
 import option

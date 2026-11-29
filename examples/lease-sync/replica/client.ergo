@@ -1,4 +1,4 @@
-import lease-sync/domain
+import github.com/cevr/ergo/modules/domain
 import lease-sync/lease
 import machines
 import option
@@ -86,6 +86,17 @@ type Inner[S] { Base S, Cursor int, Floor int, Next int, ID ClientID }
 // Peek is st's Inner.
 func Peek[S, C, F](st State[S, C, F]) Inner[S] {
 	Inner[S]{Base: st.base, Cursor: st.cursor, Floor: st.floor, Next: st.next, ID: st.id}
+}
+
+// Advance is the state Step moves st to on sig, or st when Step does not
+// stay in a next state (it refuses sig or stops).
+func Advance[S wire, C, E, F, R](src Source[S, C, E, R], st State[S, C, F], sig Signal[S, C, E, F]) State[S, C, F] {
+	match Step(src, st, sig) {
+	case machines.Stay[State[S, C, F]] as s:
+		s.Next
+	case _:
+		st
+	}
 }
 
 // Step is the replica's pure step for the source src. A program declares

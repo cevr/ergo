@@ -1,0 +1,11 @@
+import exec
+
+// ShowContextMeter runs `atlas --store STORE context-meter --scope SCOPE` as its own process, the generated CLI of the Api's ContextMeter over the store, and says what it answered.
+// ShowRunRemovals runs `atlas run-removals` on store in its own process, as a boot would, and shows its answer.
+func ShowRunRemovals(runner exec.Runner, exe string, store string, label string, out func(line string)) fails DrillFailed {
+	try runOnce(runner, label, exec.New(exe, []string{"--store", store, "run-removals"}), out)
+}
+
+func ShowContextMeter(runner exec.Runner, exe string, store string, scope string, out func(line string)) fails DrillFailed {
+	try runOnce(runner, "context-meter \(scope)", exec.New(exe, []string{"--store", store, "context-meter", "--scope", scope}), out)
+}

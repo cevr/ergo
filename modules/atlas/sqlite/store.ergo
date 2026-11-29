@@ -95,12 +95,6 @@ func openDB(opt option.Option[sqlite.DB], err string) sqlite.DB fails memory.Sto
 	}
 }
 
-func closeIgnoring(db sqlite.DB) needs go.Foreign {
-	db.Close() catch {
-	case sql.Closed, sql.Other:
-	}
-}
-
 func initStore(db sqlite.DB) Store fails memory.StoreFailed needs go.Foreign {
 	let _ = with context { sql.DB: db } {
 		sqlite.WriteTransaction() {
@@ -109,25 +103,25 @@ func initStore(db sqlite.DB) Store fails memory.StoreFailed needs go.Foreign {
 		}
 	} catch {
 	case memory.StoreFailed as e:
-		closeIgnoring(db)
+		sqlite.CloseQuietly(db)
 		return e
 	case sql.Unique as e:
-		closeIgnoring(db)
+		sqlite.CloseQuietly(db)
 		return mapSQLOpenErr("init", e)
 	case sql.Serialization as e:
-		closeIgnoring(db)
+		sqlite.CloseQuietly(db)
 		return mapSQLOpenErr("init", e)
 	case sql.Deadlock as e:
-		closeIgnoring(db)
+		sqlite.CloseQuietly(db)
 		return mapSQLOpenErr("init", e)
 	case sql.Timeout as e:
-		closeIgnoring(db)
+		sqlite.CloseQuietly(db)
 		return mapSQLOpenErr("init", e)
 	case sql.Closed as e:
-		closeIgnoring(db)
+		sqlite.CloseQuietly(db)
 		return mapSQLOpenErr("init", e)
 	case sql.Other as e:
-		closeIgnoring(db)
+		sqlite.CloseQuietly(db)
 		return mapSQLOpenErr("init", e)
 	}
 	Store{db: option.Some[sqlite.DB]{Value: db}, err: ""}
@@ -370,6 +364,46 @@ func GetKernelView(w WALStore, sessionID handle.SessionID) memory.KernelView fai
 // GetLeaseAndBoot queries leases, open call owners, and BootSnapshot from Store.
 func GetLeaseAndBoot(s Store, query memory.BootQuery) memory.BootLeaseView fails memory.StoreFailed needs go.Foreign {
 	try readOn(s.db, s.err, func() memory.BootLeaseView fails memory.StoreFailed needs sql.Tx { try queryLeaseAndBootTx(query) })
+}
+
+// GetOwnerHold queries the owner's hold from Store.
+func GetOwnerHold(s Store) option.Option[memory.OwnerHold] fails memory.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() option.Option[memory.OwnerHold] fails memory.StoreFailed needs sql.Tx { try queryOwnerHoldTx() })
+}
+
+// GetOwnerHold queries the owner's hold from WALStore.
+func GetOwnerHold(w WALStore) option.Option[memory.OwnerHold] fails memory.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() option.Option[memory.OwnerHold] fails memory.StoreFailed needs sql.Tx { try queryOwnerHoldTx() })
+}
+
+// GetUnitSteps queries run's steps from Store.
+func GetUnitSteps(s Store, run string) []memory.UnitStep fails memory.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() []memory.UnitStep fails memory.StoreFailed needs sql.Tx { try queryUnitStepsTx(run) })
+}
+
+// GetUnitSteps queries run's steps from WALStore.
+func GetUnitSteps(w WALStore, run string) []memory.UnitStep fails memory.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() []memory.UnitStep fails memory.StoreFailed needs sql.Tx { try queryUnitStepsTx(run) })
+}
+
+// GetRunLives queries every ended run from Store.
+func GetRunLives(s Store) []memory.RunLife fails memory.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() []memory.RunLife fails memory.StoreFailed needs sql.Tx { try queryRunLivesTx() })
+}
+
+// GetRunLives queries every ended run from WALStore.
+func GetRunLives(w WALStore) []memory.RunLife fails memory.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() []memory.RunLife fails memory.StoreFailed needs sql.Tx { try queryRunLivesTx() })
+}
+
+// GetMeterLines queries the projected meter lines filter picks from Store.
+func GetMeterLines(s Store, filter memory.MeterFilter) []memory.MeterEntry fails memory.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() []memory.MeterEntry fails memory.StoreFailed needs sql.Tx { try queryMeterLinesTx(filter) })
+}
+
+// GetMeterLines queries the projected meter lines filter picks from WALStore.
+func GetMeterLines(w WALStore, filter memory.MeterFilter) []memory.MeterEntry fails memory.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() []memory.MeterEntry fails memory.StoreFailed needs sql.Tx { try queryMeterLinesTx(filter) })
 }
 
 // GetLeaseAndBoot queries leases, open call owners, and BootSnapshot from WALStore.

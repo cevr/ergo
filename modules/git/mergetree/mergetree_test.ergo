@@ -2,22 +2,14 @@ import exec
 import filepath
 import fs
 import fstest
-import option
-import os
-import strings
-import github.com/cevr/ergo/modules/git/delta
 import github.com/cevr/ergo/modules/git/oid
 import github.com/cevr/ergo/modules/git/oracle
 import github.com/cevr/ergo/modules/git/pack
 import github.com/cevr/ergo/modules/git/revisions
 import github.com/cevr/ergo/modules/git/tree
-
-func openRepoDiskODB(fmt oid.Format, objectsDir string, host fs.Host) pack.DiskODB fails pack.Corrupt | pack.MismatchedPair | pack.IOFailed {
-	let odb = with context { fs.Files: host } {
-		try pack.Open(fmt, objectsDir, []string{}, delta.DefaultLimits())
-	}
-	pack.NewDiskODB(odb, host)
-}
+import option
+import os
+import strings
 
 let onOracleSha1 = context fails pack.Corrupt | pack.MismatchedPair | pack.IOFailed needs fstest.TestAmbient {
 	exec.Runner:         exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
@@ -25,7 +17,7 @@ let onOracleSha1 = context fails pack.Corrupt | pack.MismatchedPair | pack.IOFai
 	fs.Writes:           fs.NewTestHost(),
 	os.Process:          os.NewTestHost(),
 	oracle.Symlinks:     oracle.NewHostSymlinks(fs.NewTestHost()),
-	pack.ObjectStore:    try openRepoDiskODB(oid.Sha1, filepath.Join([]string{fstest.TestFolder(), "repo-sha1", ".git", "objects"}), fs.NewTestHost()),
+	pack.ObjectStore:    try pack.OpenDiskODB(oid.Sha1, filepath.Join([]string{fstest.TestFolder(), "repo-sha1", ".git", "objects"}), fs.NewTestHost()),
 	revisions.CommitDAG: revisions.NewStoreDAG(oid.Sha1, filepath.Join([]string{fstest.TestFolder(), "repo-sha1", ".git", "objects"}), []string{}, false, fs.NewTestHost()),
 }
 
@@ -35,7 +27,7 @@ let onOracleSha256 = context fails pack.Corrupt | pack.MismatchedPair | pack.IOF
 	fs.Writes:           fs.NewTestHost(),
 	os.Process:          os.NewTestHost(),
 	oracle.Symlinks:     oracle.NewHostSymlinks(fs.NewTestHost()),
-	pack.ObjectStore:    try openRepoDiskODB(oid.Sha256, filepath.Join([]string{fstest.TestFolder(), "repo-sha256", ".git", "objects"}), fs.NewTestHost()),
+	pack.ObjectStore:    try pack.OpenDiskODB(oid.Sha256, filepath.Join([]string{fstest.TestFolder(), "repo-sha256", ".git", "objects"}), fs.NewTestHost()),
 	revisions.CommitDAG: revisions.NewStoreDAG(oid.Sha256, filepath.Join([]string{fstest.TestFolder(), "repo-sha256", ".git", "objects"}), []string{}, false, fs.NewTestHost()),
 }
 
@@ -54,12 +46,6 @@ let onDiskMergerSha1 = context needs fstest.TestAmbient {
 func runGit(dir string, args []string, pathEnv Map[string, string], step int) (int, string, string) fails exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
 	let res = try exec.Runner.Run(oracle.GitCommand(dir, args, pathEnv, oracle.StepEpoch(step)))
 	(res.Status, res.Stdout, res.Stderr)
-}
-
-func check(cond bool, msg string) fails oracle.Mismatch {
-	if !cond {
-		return oracle.Mismatch{Reason: msg}
-	}
 }
 
 func revParseOID(repoDir string, fmt oid.Format, spec string, pathEnv Map[string, string], step int) oid.OID fails oracle.Mismatch | oid.BadHex | oid.WrongLength | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
@@ -146,12 +132,12 @@ func runCleanAndDriverSuite(cwd string, oFmt oracle.OidFormat, fmt oid.Format, p
 	let oursC = try revParseOID(repoDir, fmt, "clean-ours", pathEnv, 10)
 	let theirsC = try revParseOID(repoDir, fmt, "clean-theirs", pathEnv, 10)
 	let (gitClean, gitTreeId) = try gitMergeTreeOID(repoDir, fmt, "clean-ours", "clean-theirs", pathEnv, 11)
-	try check(gitClean, "git merge-tree should succeed cleanly on disjoint+rename+union")
+	try oracle.Check(gitClean, "git merge-tree should succeed cleanly on disjoint+rename+union")
 
 	let gotClean = try MergeCommits(fmt, oursC, theirsC, DefaultOptions())
-	try check(gotClean.Clean, "MergeCommits must be clean on disjoint+rename+union")
-	try check(gotClean.Conflicts.Len() == 0, "expected 0 conflicts on clean merge")
-	try check(oid.Equal(gotClean.TreeOID, gitTreeId), "clean merge TreeOID disagreed with git merge-tree --write-tree")
+	try oracle.Check(gotClean.Clean, "MergeCommits must be clean on disjoint+rename+union")
+	try oracle.Check(gotClean.Conflicts.Len() == 0, "expected 0 conflicts on clean merge")
+	try oracle.Check(oid.Equal(gotClean.TreeOID, gitTreeId), "clean merge TreeOID disagreed with git merge-tree --write-tree")
 
 	let _ = try oracle.RunGitOk(repoDir, []string{"checkout", "-q", "-b", "bin-ours", "base"}, pathEnv, 12)
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "blob.bin"}), "v1-ours\n")
@@ -166,11 +152,11 @@ func runCleanAndDriverSuite(cwd string, oFmt oracle.OidFormat, fmt oid.Format, p
 	let binOursC = try revParseOID(repoDir, fmt, "bin-ours", pathEnv, 18)
 	let binTheirsC = try revParseOID(repoDir, fmt, "bin-theirs", pathEnv, 18)
 	let (gitBinClean, _) = try gitMergeTreeOID(repoDir, fmt, "bin-ours", "bin-theirs", pathEnv, 19)
-	try check(!gitBinClean, "git merge-tree must conflict on -merge file")
+	try oracle.Check(!gitBinClean, "git merge-tree must conflict on -merge file")
 
 	let gotBin = try MergeCommits(fmt, binOursC, binTheirsC, DefaultOptions())
-	try check(!gotBin.Clean, "MergeCommits must report conflict on -merge file")
-	try check(hasConflictKind(gotBin.Conflicts, "blob.bin", BinaryConflict), "expected BinaryConflict on blob.bin")
+	try oracle.Check(!gotBin.Clean, "MergeCommits must report conflict on -merge file")
+	try oracle.Check(hasConflictKind(gotBin.Conflicts, "blob.bin", BinaryConflict), "expected BinaryConflict on blob.bin")
 
 	let _ = try oracle.RunGitOk(repoDir, []string{"fsck", "--strict", "--full"}, pathEnv, 20)
 }

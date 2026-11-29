@@ -1,0 +1,84 @@
+a: serving c1 at epoch 1
+a: serving c2 at epoch 1
+a: ready
+b: serving c3 at epoch 1
+b: serving c4 at epoch 1
+b: ready
+c: serving c5 at epoch 1
+c: serving c6 at epoch 1
+c: ready
+c1-a to a: applied by a at epoch 1
+c1-b to b: applied by a at epoch 1
+c1-c to c: applied by a at epoch 1
+c2-a to a: applied by a at epoch 1
+c2-b to b: applied by a at epoch 1
+c2-c to c: applied by a at epoch 1
+c3-a to a: applied by b at epoch 1
+c3-b to b: applied by b at epoch 1
+c3-c to c: applied by b at epoch 1
+c4-a to a: applied by b at epoch 1
+c4-b to b: applied by b at epoch 1
+c4-c to c: applied by b at epoch 1
+c5-a to a: applied by c at epoch 1
+c5-b to b: applied by c at epoch 1
+c5-c to c: applied by c at epoch 1
+c6-a to a: applied by c at epoch 1
+c6-b to b: applied by c at epoch 1
+c6-c to c: applied by c at epoch 1
+c9 to a: unknown cell c9
+b: killed with SIGKILL (status 137)
+c1-a again to a: applied by a at epoch 1, already applied by its id
+c1-b again to a: applied by a at epoch 1, already applied by its id
+c1-c again to a: applied by a at epoch 1, already applied by its id
+c1-a-2 to a: applied by a at epoch 1
+c1-a again to c: applied by a at epoch 1, already applied by its id
+c1-b again to c: applied by a at epoch 1, already applied by its id
+c1-c again to c: applied by a at epoch 1, already applied by its id
+c1-c-2 to c: applied by a at epoch 1
+c2-a again to a: applied by a at epoch 1, already applied by its id
+c2-b again to a: applied by a at epoch 1, already applied by its id
+c2-c again to a: applied by a at epoch 1, already applied by its id
+c2-a-2 to a: applied by a at epoch 1
+c2-a again to c: applied by a at epoch 1, already applied by its id
+c2-b again to c: applied by a at epoch 1, already applied by its id
+c2-c again to c: applied by a at epoch 1, already applied by its id
+c2-c-2 to c: applied by a at epoch 1
+c3-a again to a: applied by a at epoch 2, already applied by its id
+c3-b again to a: applied by a at epoch 2, already applied by its id
+c3-c again to a: applied by a at epoch 2, already applied by its id
+c3-a-2 to a: applied by a at epoch 2
+c3-a again to c: applied by a at epoch 2, already applied by its id
+c3-b again to c: applied by a at epoch 2, already applied by its id
+c3-c again to c: applied by a at epoch 2, already applied by its id
+c3-c-2 to c: applied by a at epoch 2
+c4-a again to a: applied by a at epoch 2, already applied by its id
+c4-b again to a: applied by a at epoch 2, already applied by its id
+c4-c again to a: applied by a at epoch 2, already applied by its id
+c4-a-2 to a: applied by a at epoch 2
+c4-a again to c: applied by a at epoch 2, already applied by its id
+c4-b again to c: applied by a at epoch 2, already applied by its id
+c4-c again to c: applied by a at epoch 2, already applied by its id
+c4-c-2 to c: applied by a at epoch 2
+c5-a again to a: applied by c at epoch 1, already applied by its id
+c5-b again to a: applied by c at epoch 1, already applied by its id
+c5-c again to a: applied by c at epoch 1, already applied by its id
+c5-a-2 to a: applied by c at epoch 1
+c5-a again to c: applied by c at epoch 1, already applied by its id
+c5-b again to c: applied by c at epoch 1, already applied by its id
+c5-c again to c: applied by c at epoch 1, already applied by its id
+c5-c-2 to c: applied by c at epoch 1
+c6-a again to a: applied by c at epoch 1, already applied by its id
+c6-b again to a: applied by c at epoch 1, already applied by its id
+c6-c again to a: applied by c at epoch 1, already applied by its id
+c6-a-2 to a: applied by c at epoch 1
+c6-a again to c: applied by c at epoch 1, already applied by its id
+c6-b again to c: applied by c at epoch 1, already applied by its id
+c6-c again to c: applied by c at epoch 1, already applied by its id
+c6-c-2 to c: applied by c at epoch 1
+c1: a's at epoch 1, 5 rows, integrity ok
+c2: a's at epoch 1, 5 rows, integrity ok
+c3: a's at epoch 2, 5 rows, integrity ok
+c4: a's at epoch 2, 5 rows, integrity ok
+c5: c's at epoch 1, 5 rows, integrity ok
+c6: c's at epoch 1, 5 rows, integrity ok
+request ids applied exactly once, counted in the cells' chains: 30 of 30

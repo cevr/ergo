@@ -1,0 +1,57 @@
+commits: 61, the log checkpointed and restarted 6 times; the fold of every tail is the database file: yes
+a: serving c at epoch 1, restored nothing
+a: database: 0 writes (nothing), integrity ok
+a: acked w1 at epoch 1
+a: acked w2 at epoch 1
+a: acked w3 at epoch 1
+a: acked w4 at epoch 1
+a: acked w5 at epoch 1
+a: acked w6 at epoch 1
+a: acked w7 at epoch 1
+a: acked w8 at epoch 1
+a: acked w9 at epoch 1
+a: checkpointed the log after w9
+a: acked w10 at epoch 1
+a: acked w11 at epoch 1
+a: acked w12 at epoch 1
+a: acked w13 at epoch 1
+a: acked w14 at epoch 1
+a: acked w15 at epoch 1
+a: acked w16 at epoch 1
+a: acked w17 at epoch 1
+a: acked w18 at epoch 1
+a: acked w19 at epoch 1
+a: checkpointed the log after w19
+a: committed w20; its put is not made
+a: killed with SIGKILL (status 137)
+a: acked w21 at epoch 1
+a: acked w22 at epoch 1
+a: acked w23 at epoch 1
+a: acked w24 at epoch 1
+a: acked w25 at epoch 1
+a: acked w26 at epoch 1
+a: acked w27 at epoch 1
+a: acked w28 at epoch 1
+a: acked w29 at epoch 1
+a: checkpointed the log after w29
+a: acked w30 at epoch 1
+a: acked w31 at epoch 1
+a: acked w32 at epoch 1
+a: acked w33 at epoch 1
+a: acked w34 at epoch 1
+a: acked w35 at epoch 1
+a: acked w36 at epoch 1
+a: acked w37 at epoch 1
+a: acked w38 at epoch 1
+a: acked w39 at epoch 1
+a: checkpointed the log after w39
+a: refused w40: a/c.db-wal restarted past the shipped cursor: the commit of w40 and any before it not shipped were checkpointed unshipped
+a: exited 1
+b: serving c at epoch 2, restored schema w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w21 w22 w23 w24 w25 w26 w27 w28 w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39
+b: database: 39 writes (w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28 w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39), integrity ok
+b: exited 0
+record: c is b's at epoch 2
+chain of epoch 2: schema w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w21 w22 w23 w24 w25 w26 w27 w28 w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39
+superseded prefix e1 holds: nothing
+read back: 39 rows (w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28 w29 w30 w31 w32 w33 w34 w35 w36 w37 w38 w39), integrity ok
+read back: every acknowledged write and w20, not w40: yes

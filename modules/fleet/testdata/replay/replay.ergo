@@ -1,0 +1,20 @@
+// An ingress that replays a forwarded request after a timeout: the first
+// forward ended without the owner's answer, so it sends the same request
+// again. Forward consumes the request, so the second send does not check
+// (resources R20). This package must not check: testdata/gate.sh holds
+// the diagnostic.
+
+import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/fleet/route
+import github.com/cevr/ergo/modules/objstore/objstore
+import time
+
+func replay(r own route.Request, v route.Via, c owner.Config) route.Forwarded fails objstore.Unavailable needs route.Peers | owner.Ownership | time.Clock | time.Scheduler {
+	let f = try route.Forward(r, v, c)
+	match f {
+	case route.Ended:
+		try route.Forward(r, v, c) // want S108 "r was handed off at 13:28 (Forward takes r) and cannot be used after that"
+	case route.Back:
+		f
+	}
+}

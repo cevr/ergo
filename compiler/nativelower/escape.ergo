@@ -1,0 +1,290 @@
+import compiler/nativeobj
+
+// The stack-address rule. A function's frame holds its slots; AddrOf
+// takes the address of one (a local, a record literal's temp: "&x",
+// "&T{...}", and the copies FromIR makes through an address). The native
+// route keeps those records on the stack, so such an address may reach
+// only the frame that made it and the frames it calls: it may be passed
+// to a callee that neither keeps nor returns it, stored into the frame's
+// own slots, and read back. It may not be returned, stored into a global,
+// the heap, a closure or a caller's memory, appended to a slice or passed
+// to a function the package does not hold. Escaped checks the rule for
+// each function and refuses the package at the first address that may
+// outlive its frame, naming the construct.
+//
+// The rule is over-approximate: a slot's addresses are the union over
+// every definition, a pointer taken from more than one slot may reach any
+// of the frame's addressed slots, and a value loaded through a caller's
+// pointer may hold any of the caller's addresses. Ergo's own rules make
+// the refusal unreachable from checked source today: a function literal
+// does not capture the capabilities of its context (its row is its own,
+// checked at its calls), so a provider's environment reaches a closure
+// only as an argument; and a task started inside "with" is refused before
+// this check (the native route lowers no task yet).
+func Escaped(p nativeobj.Package) fails NotLowered {
+	let mut sums = []escSum{}
+	for _ in p.Funcs {
+		sums = sums.Append(escSum{rets: uint64(0), leaks: uint64(0)})
+	}
+	for {
+		let mut changed = false
+		for i, f in p.Funcs {
+			let (s, _) = try escFunc(p, f, sums)
+			if s.rets != sums[i].rets || s.leaks != sums[i].leaks {
+				sums[i] = escSum{rets: sums[i].rets | s.rets, leaks: sums[i].leaks | s.leaks}
+				changed = true
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+	for f in p.Funcs {
+		let (_, why) = try escFunc(p, f, sums)
+		if why != "" {
+			return refuse("escape", "stack address", "in \(f.Name): \(why)")
+		}
+	}
+}
+
+// escSum is a function's summary: the parameters (bit i) whose addresses
+// its results may hold, and those it may keep beyond the call.
+type escSum { rets uint64, leaks uint64 }
+
+// frameBit marks an address of the function's own frame; bit i+1 one its
+// parameter i holds.
+let frameBit = uint64(1)
+
+func paramBit(i int) uint64 { uint64(1) << uint64(i+1) }
+
+// holdsAddr says a value of type t can hold an address.
+func holdsAddr(p nativeobj.Package, t int) bool {
+	let k = p.Types[t].Kind
+	if k == nativeobj.KPtr || k == nativeobj.KIface || k == nativeobj.KFunc {
+		return true
+	}
+	if k == nativeobj.KStruct || k == nativeobj.KUnion {
+		for fd in p.Types[t].Fields {
+			if holdsAddr(p, fd.Type) {
+				return true
+			}
+		}
+	}
+	false
+}
+
+type escState {
+	p      nativeobj.Package,
+	f      nativeobj.Func,
+	sums   []escSum,
+	t      []uint64,
+	ptrOf  []int,
+	addr   []bool,
+	rets   uint64,
+	leaks  uint64,
+	why    string,
+	change bool,
+}
+
+func funcIndex(p nativeobj.Package, target string) int {
+	for i, f in p.Funcs {
+		if nativeobj.SymName(p, f.Name) == target {
+			return i
+		}
+	}
+	-1
+}
+
+// escFunc is f's summary under sums and the first escape it finds ("" if
+// none), from the slots' addresses at their fixpoint.
+func escFunc(p nativeobj.Package, f nativeobj.Func, sums []escSum) (escSum, string) fails NotLowered {
+	if f.Params.Len() > 62 {
+		return refuse("escape", "parameters", "\(f.Name) has more than 62 parameters")
+	}
+	let n = f.Slots.Len()
+	let mut st = escState{p: p, f: f, sums: sums, t: []uint64{}, ptrOf: []int{}, addr: []bool{}, rets: uint64(0), leaks: uint64(0), why: "", change: false}
+	let mut defs = []int{}
+	for s in 0..n {
+		st.t = st.t.Append(if s < f.Params.Len() && holdsAddr(p, f.Slots[s]) { paramBit(s) } else { uint64(0) })
+		st.ptrOf = st.ptrOf.Append(-1)
+		st.addr = st.addr.Append(false)
+		defs = defs.Append(0)
+	}
+	for op in f.Ops {
+		for d in nativeobj.OpDefs(op) {
+			defs[d] = defs[d] + 1
+		}
+		match op {
+		case nativeobj.AddrOf as x:
+			st.addr[x.Of] = true
+			st.ptrOf[x.Dst] = x.Of
+		case _:
+		}
+	}
+	for s in 0..n {
+		if defs[s] != 1 {
+			st.ptrOf[s] = -1
+		}
+	}
+	for {
+		st.change = false
+		for op in f.Ops {
+			escOp(&st, op)
+		}
+		if !st.change {
+			break
+		}
+	}
+	(escSum{rets: st.rets, leaks: st.leaks}, st.why)
+}
+
+func gain(st mut escState, s int, bits uint64) {
+	if !holdsAddr(st.p, st.f.Slots[s]) {
+		return
+	}
+	let have = st.t[s]
+	if have|bits != have {
+		st.t[s] = have | bits
+		st.change = true
+	}
+}
+
+// framed is what a slot of the frame may hold, through an address of the
+// frame that names no one slot: any addressed slot's.
+func framed(st escState) uint64 {
+	let mut m = uint64(0)
+	for s, a in st.addr {
+		if a {
+			m = m | st.t[s]
+		}
+	}
+	m
+}
+
+// loaded is what a read through the pointer slot ptr may hold.
+func loaded(st escState, ptr int) uint64 {
+	let pt = st.t[ptr]
+	let at = st.ptrOf[ptr]
+	let own = if at >= 0 { st.t[at] } else if pt&frameBit != 0 { framed(st) } else { uint64(0) }
+	own | (pt & ^frameBit)
+}
+
+// keep records that bits leave the call: a frame address escapes (the
+// first, named by what), a parameter's address leaks.
+func keep(st mut escState, bits uint64, what string) {
+	if bits&frameBit != 0 && st.why == "" {
+		st.why = what
+	}
+	let l = bits & ^frameBit
+	if st.leaks|l != st.leaks {
+		st.leaks = st.leaks | l
+		st.change = true
+	}
+}
+
+// stored records a store of val's addresses through the pointer slot ptr.
+func stored(st mut escState, ptr int, val int, what string) {
+	let v = st.t[val]
+	if v == uint64(0) {
+		return
+	}
+	let pt = st.t[ptr]
+	let at = st.ptrOf[ptr]
+	if at >= 0 {
+		gain(st, at, v)
+	} else if pt&frameBit != 0 {
+		for s, a in st.addr {
+			if a {
+				gain(st, s, v)
+			}
+		}
+	}
+	if pt & ^frameBit != uint64(0) || pt == uint64(0) {
+		keep(st, v, what)
+	}
+}
+
+func escOp(st mut escState, op nativeobj.Op) {
+	match op {
+	case nativeobj.AddrOf as x:
+		gain(st, x.Dst, frameBit)
+	case nativeobj.Convert as x:
+		gain(st, x.Dst, st.t[x.Src])
+	case nativeobj.Load as x:
+		gain(st, x.Dst, loaded(*st, x.Ptr))
+	case nativeobj.FieldGet as x:
+		if st.p.Types[st.f.Slots[x.Base]].Kind == nativeobj.KPtr {
+			gain(st, x.Dst, loaded(*st, x.Base))
+		} else {
+			gain(st, x.Dst, st.t[x.Base])
+		}
+	case nativeobj.Store as x:
+		stored(st, x.Ptr, x.Val, "a store through a pointer the frame does not own (Store)")
+	case nativeobj.StorePtr as x:
+		stored(st, x.Ptr, x.Val, "a store through a pointer the frame does not own (StorePtr)")
+	case nativeobj.FieldSet as x:
+		stored(st, x.Ptr, x.Val, "a field store through a pointer the frame does not own (FieldSet)")
+	case nativeobj.RecordLit as x:
+		for v in x.Vals {
+			gain(st, x.Dst, st.t[v])
+		}
+	case nativeobj.MakeIface as x:
+		gain(st, x.Dst, st.t[x.Src])
+	case nativeobj.IfaceData as x:
+		gain(st, x.Dst, st.t[x.Iface])
+	case nativeobj.MakeUnion as x:
+		gain(st, x.Dst, st.t[x.Src])
+	case nativeobj.UnionData as x:
+		gain(st, x.Dst, st.t[x.Src])
+	case nativeobj.SetGlobal as x:
+		keep(st, st.t[x.Src], "a global set to it (SetGlobal)")
+	case nativeobj.Append as x:
+		keep(st, st.t[x.Elem], "a slice appended with it (Append)")
+	case nativeobj.SliceLit as x:
+		for e in x.Elems {
+			keep(st, st.t[e], "a slice literal holding it (SliceLit)")
+		}
+	case nativeobj.MakeClosure as x:
+		keep(st, st.t[x.Env], "a closure holding it (MakeClosure)")
+	case nativeobj.CallClosure as x:
+		for a in x.Args {
+			keep(st, st.t[a], "a closure call given it (CallClosure)")
+		}
+	case nativeobj.CallIface as x:
+		for a in x.Args {
+			keep(st, st.t[a], "an interface method call given it (CallIface)")
+		}
+	case nativeobj.Call as x:
+		let g = funcIndex(st.p, x.Target)
+		let mut out = uint64(0)
+		for j, a in x.Args {
+			let bits = st.t[a]
+			if g < 0 {
+				keep(st, bits, "a call of \(x.Target), outside the package, given it")
+			} else {
+				if st.sums[g].leaks&paramBit(j) != uint64(0) {
+					keep(st, bits, "\(st.p.Funcs[g].Name) keeps its parameter \(j) beyond the call")
+				}
+				if st.sums[g].rets&paramBit(j) != uint64(0) {
+					out = out | bits
+				}
+			}
+		}
+		for d in x.Dsts {
+			gain(st, d, out)
+		}
+	case nativeobj.Return as x:
+		for v in x.Vals {
+			let bits = st.t[v]
+			if bits&frameBit != 0 && st.why == "" {
+				st.why = "a result holds it (Return)"
+			}
+			let r = bits & ^frameBit
+			if st.rets|r != st.rets {
+				st.rets = st.rets | r
+				st.change = true
+			}
+		}
+	case _:
+	}
+}

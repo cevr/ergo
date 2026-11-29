@@ -1,3 +1,4 @@
+import stdtext text
 import jsonparse/json
 import option
 import strconv
@@ -22,7 +23,7 @@ type builder {
 
 // Parse is the flat tree of the JSON text src, with json.Parse's failure
 // where json.Parse fails.
-func Parse(src string) Tree fails json.Malformed {
+func Parse(src string) Tree fails stdtext.Malformed {
 	let mut b = builder{src: src, pos: 0, depth: 0, nodes: []Node{}, extras: []NodeId{}, pool: []string{}, stack: []NodeId{}, top: 0}
 	skip(&b)
 	let root = try value(&b)
@@ -39,7 +40,7 @@ law PrintsAsTheTree(seed int) {
 	for v in json.Samples(seed) {
 		for form in []string{json.Compact(v), json.Indent(v)} {
 			let t = Parse(form) catch {
-			case json.Malformed:
+			case stdtext.Malformed:
 				return false
 			}
 			if Compact(t, t.Root) != json.Compact(v) || Indent(t, t.Root) != json.Indent(v) {
@@ -69,9 +70,9 @@ law FailsWhereTheTreeFails(seed int, at int, c byte) {
 		b.WriteString(strings.Slice(text, if k < text.Len() { k + 1 } else { k }, text.Len()))
 		let broken = b.String()
 		let want = json.Parse(broken) catch {
-		case json.Malformed as m:
+		case stdtext.Malformed as m:
 			let _ = Parse(broken) catch {
-			case json.Malformed as f:
+			case stdtext.Malformed as f:
 				if f != m {
 					return false
 				}
@@ -80,7 +81,7 @@ law FailsWhereTheTreeFails(seed int, at int, c byte) {
 			return false
 		}
 		let t = Parse(broken) catch {
-		case json.Malformed:
+		case stdtext.Malformed:
 			return false
 		}
 		if Compact(t, t.Root) != json.Compact(want) {
@@ -95,7 +96,7 @@ law FailsWhereTheTreeFails(seed int, at int, c byte) {
 law PointersReachTheTreesPlaces(seed int) {
 	for v in json.Samples(seed) {
 		let t = Parse(json.Compact(v)) catch {
-		case json.Malformed:
+		case stdtext.Malformed:
 			return false
 		}
 		for p in json.Places(v) {
@@ -111,7 +112,7 @@ law PointersReachTheTreesPlaces(seed int) {
 	true
 }
 
-func fail(b mut builder, at int, reason string) json.Malformed { json.Locate(b.src, at, reason) }
+func fail(b mut builder, at int, reason string) stdtext.Malformed { stdtext.Locate(b.src, at, reason) }
 
 func found(b mut builder) string {
 	if b.pos >= b.src.Len() {
@@ -157,7 +158,7 @@ func close(b mut builder, mark int) int32 {
 	int32(start)
 }
 
-func value(b mut builder) NodeId fails json.Malformed {
+func value(b mut builder) NodeId fails stdtext.Malformed {
 	if b.pos >= b.src.Len() {
 		return fail(b, b.pos, "expected a value, found the end")
 	}
@@ -186,7 +187,7 @@ func value(b mut builder) NodeId fails json.Malformed {
 	}
 }
 
-func word(b mut builder, w string) fails json.Malformed {
+func word(b mut builder, w string) fails stdtext.Malformed {
 	for k in 0..w.Len() {
 		if b.pos >= b.src.Len() || b.src[b.pos] != w[k] {
 			return fail(b, b.pos, "expected \(w), found "+found(b))
@@ -196,7 +197,7 @@ func word(b mut builder, w string) fails json.Malformed {
 }
 
 // numeral reads a number with json's machine and keeps its span.
-func numeral(b mut builder) NodeId fails json.Malformed {
+func numeral(b mut builder) NodeId fails stdtext.Malformed {
 	let start = b.pos
 	let (n, broken) = json.Scan(strings.Slice(b.src, start, b.src.Len()))
 	match broken {
@@ -210,7 +211,7 @@ func numeral(b mut builder) NodeId fails json.Malformed {
 
 // text reads a string: a span of the source when it has no escape and
 // only ASCII, else json's decoding, kept in the pool.
-func text(b mut builder) NodeId fails json.Malformed {
+func text(b mut builder) NodeId fails stdtext.Malformed {
 	let start = b.pos + 1
 	let mut i = start
 	for i < b.src.Len() {
@@ -231,7 +232,7 @@ func text(b mut builder) NodeId fails json.Malformed {
 }
 
 // enter opens a container: one level deeper, at most json.MaxDepth.
-func enter(b mut builder) fails json.Malformed {
+func enter(b mut builder) fails stdtext.Malformed {
 	b.depth += 1
 	if b.depth > json.MaxDepth {
 		return fail(b, b.pos, "nesting deeper than \(json.MaxDepth)")
@@ -240,7 +241,7 @@ func enter(b mut builder) fails json.Malformed {
 	skip(b)
 }
 
-func array(b mut builder) NodeId fails json.Malformed {
+func array(b mut builder) NodeId fails stdtext.Malformed {
 	try enter(b)
 	let mark = b.top
 	if b.pos < b.src.Len() && b.src[b.pos] == ']' {
@@ -269,7 +270,7 @@ func array(b mut builder) NodeId fails json.Malformed {
 	}
 }
 
-func object(b mut builder) NodeId fails json.Malformed {
+func object(b mut builder) NodeId fails stdtext.Malformed {
 	try enter(b)
 	let mark = b.top
 	if b.pos < b.src.Len() && b.src[b.pos] == '}' {

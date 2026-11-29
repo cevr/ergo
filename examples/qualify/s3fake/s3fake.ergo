@@ -1,0 +1,142 @@
+// Package s3fake is an S3-compatible service with a fault to switch on,
+// the store qualify must refuse: S3's REST answers of modules/aws's fake
+// (memory.Handler), a listing page of a few keys, and in front of them
+// one of the faults stores have shipped with. It is served in process
+// over http.InMemory, or as a process of its own on a port (qualify
+// serve-s3).
+//
+// The faults: IgnoresIfMatch answers a put whatever its If-Match says;
+// ListsStale lists only the keys an earlier listing saw (a listing that
+// lags the writes); DropsAckedWrite answers a put with If-Match 200 and
+// its new ETag and stores nothing (a write lost after it was
+// acknowledged); FirstPageOnly answers every listing as its last page.
+
+import github.com/cevr/ergo/modules/aws/memory
+import github.com/cevr/ergo/modules/aws/s3
+import http
+import option
+import slices
+import strconv
+import sync
+
+// Fault is the fault a service answers with; Faithful is none.
+type Fault = Faithful{} | IgnoresIfMatch{} | ListsStale{} | DropsAckedWrite{} | FirstPageOnly{}
+
+// Faults is every fault, Faithful first, in the order of their names.
+let Faults = []Fault{Faithful, IgnoresIfMatch, ListsStale, DropsAckedWrite, FirstPageOnly}
+
+// UnknownFault is a name of no fault.
+type UnknownFault { Name string }
+
+// Name is f's name: its variant's, in kebab case.
+func Name(f Fault) string {
+	match f {
+	case Faithful:
+		"faithful"
+	case IgnoresIfMatch:
+		"ignores-if-match"
+	case ListsStale:
+		"lists-stale"
+	case DropsAckedWrite:
+		"drops-acked-write"
+	case FirstPageOnly:
+		"first-page-only"
+	}
+}
+
+// ParseFault is the fault named name.
+func ParseFault(name string) Fault fails UnknownFault {
+	for f in Faults {
+		if Name(f) == name {
+			return f
+		}
+	}
+	UnknownFault{Name: name}
+}
+
+// NamesRoundTrip: each fault's name parses as the fault.
+law NamesRoundTrip() {
+	slices.All(Faults, func(f Fault) bool {
+		let back = ParseFault(Name(f)) catch {
+		case UnknownFault:
+			return false
+		}
+		back == f
+	})
+}
+
+// Service is a fake S3 with its objects in memory: a listing page holds
+// at most Page keys, and Fault decides what it gets wrong. Its values are
+// copies of one service.
+type Service { objects memory.Memory, lost memory.Memory, fault Fault, page int, seen sync.Ref[Map[string, bool]] }
+
+// New is an empty service whose listing pages hold page keys, with
+// fault.
+func New(fault Fault, page int) Service {
+	Service{objects: memory.NewMemory(), lost: memory.NewMemory(), fault: fault, page: page, seen: sync.NewRef(Map[string, bool]{})}
+}
+
+// Handler is s served as S3's REST API.
+func Handler(s Service) func(http.Request) http.Response needs http.Streaming {
+	let serve = memory.Handler(s.objects)
+	let drop = memory.Handler(s.lost)
+	func(r http.Request) http.Response needs http.Streaming {
+		if r.Method == "GET" && http.Query(r.Query, "list-type") == (option.Some[string]{"2"}) {
+			return list(s, serve, r)
+		}
+		if r.Method == "PUT" && http.Header(r.Header, "If-Match") != option.None {
+			match s.fault {
+			case IgnoresIfMatch:
+				return serve(http.Request{..r, Header: without(r.Header, "If-Match")})
+			case DropsAckedWrite:
+				return drop(http.Request{..r, Header: without(r.Header, "If-Match")})
+			case Faithful, ListsStale, FirstPageOnly:
+			}
+		}
+		serve(r)
+	}
+}
+
+// list answers a listing with the service's page, then as its fault
+// says.
+func list(s Service, serve func(http.Request) http.Response needs http.Streaming, r http.Request) http.Response needs http.Streaming {
+	let paged = if http.Query(r.Query, "max-keys") == option.None { http.Request{..r, Query: r.Query.Append(http.Field{Name: "max-keys", Value: strconv.Itoa(s.page)})} } else { r }
+	let answer = serve(paged)
+	match s.fault {
+	case Faithful, IgnoresIfMatch, DropsAckedWrite:
+		return answer
+	case ListsStale, FirstPageOnly:
+	}
+	if answer.Status != 200 {
+		return answer
+	}
+	let out = s3.DecodeListObjectsV2Output(answer.Header, answer.Body) catch {
+	case _:
+		return answer
+	}
+	let told = match s.fault {
+	case FirstPageOnly:
+		s3.ListObjectsV2Output{..out, IsTruncated: option.Some[bool]{false}, NextContinuationToken: option.None}
+	case _:
+		let seen = s.seen.Get()
+		let kept = slices.Filter(out.Contents, func(o s3.Object) bool { seen.Get(textOf(o.Key)) != option.None })
+		let mut now = seen
+		for o in out.Contents {
+			now = now.Put(textOf(o.Key), true)
+		}
+		s.seen.Set(now)
+		s3.ListObjectsV2Output{..out, Contents: kept, KeyCount: option.Some[int]{kept.Len()}}
+	}
+	http.Response{..answer, Body: s3.EncodeListObjectsV2Output(told)}
+}
+
+func textOf(o option.Option[string]) string {
+	match o {
+	case option.Some{t}:
+		t
+	case option.None:
+		""
+	}
+}
+
+func without(h []http.Field, name string) []http.Field { slices.Filter(h, func(f http.Field) bool { f.Name != name }) }

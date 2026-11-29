@@ -98,6 +98,11 @@ func TestNativeAgreesWithGoRoute(t *testing.T) {
 		t.Fatalf("nativeagree corpus: %v\n%s", err, out)
 	}
 	entries := readNativeManifest(t, filepath.Join(corpus, "manifest.txt"))
+	if irArgs := buildIRFiles(t, ctx, cli, tmp, corpus, entries); len(irArgs) > 0 {
+		if out, err := runCompiler(t, ctx, tool, append([]string{"ir", "-o", corpus}, irArgs...)...); err != nil {
+			t.Fatalf("nativeagree ir: %v\n%s", err, out)
+		}
+	}
 	linkArgs := append([]string{"link", "-o", corpus}, compileNativeRuntime(t, ctx, filepath.Join(corpus, "rt"))...)
 	if out, err := runCompiler(t, ctx, tool, linkArgs...); err != nil {
 		t.Fatalf("nativeagree link: %v\n%s", err, out)
@@ -105,12 +110,17 @@ func TestNativeAgreesWithGoRoute(t *testing.T) {
 
 	goBin := buildGoRoute(t, ctx, cli, tmp, corpus, entries)
 
+	t.Run("capability-call-cost", func(t *testing.T) { capabilityCallCost(t, ctx, cli, tool, tmp) })
+
 	for _, e := range entries {
 		t.Run(e.Name, func(t *testing.T) {
 			src := readText(t, filepath.Join(corpus, e.Name+".ergo"))
 			native := nativeObserve(t, ctx, corpus, e)
 			goObs := goObserve(t, ctx, goBin, e)
 			evalObs := evalObserve(t, filepath.Join(corpus, e.Name+".eval"))
+			if msg := nativeLeak(t, ctx, corpus, e); msg != "" {
+				t.Fatalf("%s\nsource:\n%s\nreplay (from the repository root): go test ./internal/selfhostcheck -run 'TestNativeAgreesWithGoRoute/%s$' (kind %s, seed %s)", msg, src, e.Name, e.Kind, e.Seed)
+			}
 			if msg := nativeVerdict(e, native, goObs, evalObs); msg != "" {
 				t.Fatalf("%s\nsource:\n%s\nnative: %v\ngo route: %v\neval: %v\nreplay (from the repository root): go test ./internal/selfhostcheck -run 'TestNativeAgreesWithGoRoute/%s$' (kind %s, seed %s)",
 					msg, src, native, goObs, evalObs, e.Name, e.Kind, e.Seed)
@@ -119,10 +129,126 @@ func TestNativeAgreesWithGoRoute(t *testing.T) {
 	}
 }
 
+// capabilityFixture is a capability called in a loop under one provider:
+// the benchmark of docs/receipts/native-capability-call.md, small.
+const capabilityFixture = `type Counter {
+	Next(n int) int,
+}
+
+type Adder { Step int } implements Counter
+
+func Next(a Adder, n int) int {
+	n + a.Step
+}
+
+func spin(n int) int needs Counter {
+	let mut acc = 0
+	for i in 0..n {
+		acc = Counter.Next(acc) + i % 2
+	}
+	acc
+}
+
+func run(n int) int {
+	with context { Counter: Adder{Step: 3} } {
+		spin(n)
+	}
+}
+
+type Stop { Code int }
+
+func main() fails Stop {
+	let mut v = 0
+	for i in 0..1 {
+		v = run(i + 9)
+	}
+	if v % 7 != 5 {
+		return Stop{Code: v}
+	}
+}
+`
+
+// capabilityCallCost is the counted guard of a capability call's cost on
+// the native route (docs/receipts/native-capability-call.md): in the
+// function that calls the capability in its loop, the ops nativelower
+// emits code for (nativeagree ops: after dispatch, inlining and
+// coalescing) hold no call, so the call through the provider's adapter
+// and the task's poll cost no call and no frame, as on the Go route,
+// where Go inlines both. It counts ops; it never times.
+//
+// Mutants: nativelower-inline-none (Inlined returns p unchanged) and
+// nativelower-poll-kept (an empty callee is not inlinable).
+func capabilityCallCost(t *testing.T, ctx context.Context, cli, tool, tmp string) {
+	dir := filepath.Join(tmp, "ir", "capability-call-cost")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "main.ergo"), []byte(capabilityFixture), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := runCompiler(t, ctx, cli, "build", "-work", "-o", filepath.Join(dir, "go.bin"), dir)
+	if err != nil {
+		t.Fatalf("ergo build -work: %v\n%s", err, out)
+	}
+	work := ""
+	for _, line := range strings.Split(out, "\n") {
+		if w, ok := strings.CutPrefix(line, "WORK="); ok {
+			work = w
+		}
+	}
+	ops, err := runCompiler(t, ctx, tool, "ops", filepath.Join(work, "ergoir.json"))
+	if err != nil {
+		t.Fatalf("nativeagree ops: %v\n%s", err, ops)
+	}
+	for _, line := range strings.Split(ops, "\n") {
+		f := strings.Fields(line)
+		if len(f) == 0 || f[0] != "spin" {
+			continue
+		}
+		calls := 0
+		for _, op := range f[1:] {
+			if op == "Call" || op == "CallIface" || op == "CallClosure" {
+				calls++
+			}
+		}
+		if calls != 0 {
+			t.Fatalf("spin's capability call lowers to %d calls, want 0 (the adapter and the poll inline):\n%s", calls, line)
+		}
+		return
+	}
+	t.Fatalf("nativeagree ops printed no spin:\n%s", ops)
+}
+
+// nativeLeak is "" unless the program's leak check (NAME.leak, the
+// executable nativeagree ir builds with nativelower's EntrySpec Count:
+// it runs main, drops its failure and exits 0 when no heap block is
+// live, else 3) leaves a block live. A program that defects stops before
+// the count and is not judged by it.
+func nativeLeak(t *testing.T, ctx context.Context, corpus string, e nativeEntry) string {
+	t.Helper()
+	exe := filepath.Join(corpus, e.Name+".leak")
+	if _, err := os.Stat(exe); err != nil {
+		return ""
+	}
+	stdout, stderr, status, err := boundedRun(t, ctx, exe)
+	switch {
+	case err != nil:
+		return "the leak check did not run: " + err.Error()
+	case status == 0 || status == 2 && strings.HasPrefix(stderr, "panic: "):
+		return ""
+	case status == 3:
+		return "a heap block the runtime allocated is live after main returns (the leak check)"
+	}
+	return fmt.Sprintf("the leak check ended with status %d, stdout %q, stderr %q", status, stdout, stderr)
+}
+
 // nativeVerdict is "" when the routes agree, else what disagrees and, when
 // two agree against one, which one is faulty. Eval is an oracle only where
 // it can run the program; where it cannot, the Go route is the oracle alone.
 func nativeVerdict(e nativeEntry, native, goObs, evalObs nativeObs) string {
+	if e.Kind == "escape" && native.Kind == "error" && strings.HasPrefix(native.Text, "NotLowered ") {
+		return ""
+	}
 	if goObs.Kind == "error" {
 		return "the Go route did not run the program"
 	}
@@ -229,6 +355,42 @@ func failsClause(types []string) string {
 		return ""
 	}
 	return "fails " + strings.Join(types, " | ") + " "
+}
+
+// buildIRFiles builds each program of a kind the native route reads from
+// the Go IR builder's IR file ("context", "escape") with `ergo build -work`, whose
+// work directory holds that file (ergoir.json, with its head), and gives
+// nativeagree ir's NAME=PATH arguments for them.
+func buildIRFiles(t *testing.T, ctx context.Context, cli, tmp, corpus string, entries []nativeEntry) []string {
+	t.Helper()
+	var args []string
+	for _, e := range entries {
+		if e.Kind != "context" && e.Kind != "escape" {
+			continue
+		}
+		dir := filepath.Join(tmp, "ir", e.Name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "main.ergo"), []byte(readText(t, filepath.Join(corpus, e.Name+".ergo"))), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, err := runCompiler(t, ctx, cli, "build", "-work", "-o", filepath.Join(dir, "go.bin"), dir)
+		if err != nil {
+			t.Fatalf("ergo build -work %s: %v\n%s", e.Name, err, out)
+		}
+		work := ""
+		for _, line := range strings.Split(out, "\n") {
+			if w, ok := strings.CutPrefix(line, "WORK="); ok {
+				work = w
+			}
+		}
+		if work == "" {
+			t.Fatalf("ergo build -work %s printed no WORK=:\n%s", e.Name, out)
+		}
+		args = append(args, e.Name+"="+filepath.Join(work, "ergoir.json"))
+	}
+	return args
 }
 
 // buildGoRoute builds every corpus program on the Go route into one

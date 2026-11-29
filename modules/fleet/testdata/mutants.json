@@ -1,19 +1,19 @@
 {
-  "about": "module fleet's mutants (wf10 FLEET-OWNERSHIP): the four fault machines of models/fleet as code mutants, and one per law the faults do not reach. Each is judged by owner.Ownership's laws over the memory store (modules/fleet/bucket) and by the trace conformance of examples/fleet/testdata/conform.sh. Written in round 1 under the backend crunch: judging is owed to the land.",
+  "about": "module fleet's mutants (wf10 FLEET-OWNERSHIP): the four fault machines of models/fleet as code mutants, and one per law the faults do not reach. Each is judged by owner.Ownership's laws over the memory store (modules/fleet/bucket) and by the trace conformance of examples/fleet/testdata/conform.sh. FLEET-REPLICATE r1 added the replication rows: ack before the segment put, restore skipping an epoch, segments by unpadded slot, a fold keeping the first page; their killers include the law SegmentsInSlotOrder, FoldKeepsTheLastWrite and examples/fleet kill-restore. Written under the backend crunch: judging is owed to the land.",
   "mutants": [
     {
       "name": "fleet-code-ack-before-put", "origin": "wf10 FLEET-OWNERSHIP",
       "file": "modules/fleet/owner/write.ergo", "decl": "Accept",
-      "from": "Held{..x, Phase: Applied{W: w}, State: x.State.Append(w)}",
-      "to": "Held{..x, Phase: Confirmed{W: w}, State: x.State.Append(w)}",
-      "rule": "The model's AckBeforeProof: a write is acknowledged when it is applied, before its put, so a takeover's chain lacks it (law AckedWriteSurvives).",
+      "from": "Held{..x, Phase: Applied{W: w}}",
+      "to": "Held{..x, Phase: Confirmed{W: w, by: proof{acked: Acked{W: w, Epoch: x.Epoch}}}}",
+      "rule": "The model's AckBeforeProof, and FLEET-REPLICATE's ack before the segment put: a write's proof is made when it is applied, before its put, so Ack binds Durable for a write the bucket does not hold and a takeover's chain lacks it (law AckedWriteSurvives). Rewritten in FLEET-REPLICATE r1 for the proof that Confirmed carries.",
       "anchor": {"tests": ["modules/fleet/bucket:law:owner.Ownership.AckedWriteSurvives"]}, "killers": ["modules/fleet/bucket:law:owner.Ownership.AckedWriteSurvives"]
     },
     {
       "name": "fleet-code-ack-without-reread", "origin": "wf10 FLEET-OWNERSHIP",
       "file": "modules/fleet/owner/write.ergo", "decl": "Put",
       "from": "Held{..x, Seq: seq, Phase: Proved{W: a.W}}",
-      "to": "Held{..x, Seq: seq, Phase: Confirmed{W: a.W}}",
+      "to": "Held{..x, Seq: seq, Phase: Confirmed{W: a.W, by: proof{acked: Acked{W: a.W, Epoch: x.Epoch}}}}",
       "rule": "The model's AckWithoutReread: the put's answer is taken as the right to acknowledge, so a stale owner acknowledges a write in a superseded prefix (law StaleOwnerNeverAcks).",
       "anchor": {"tests": ["modules/fleet/bucket:law:owner.Ownership.StaleOwnerNeverAcks"]}, "killers": ["modules/fleet/bucket:law:owner.Ownership.StaleOwnerNeverAcks"]
     },
@@ -56,6 +56,124 @@
       "to": "let e = 1",
       "rule": "A claim advances the epoch it read; a claim back to epoch 1 makes the record's epoch fall (law EpochOnlyRises).",
       "anchor": {"tests": ["modules/fleet/bucket:law:owner.Ownership.EpochOnlyRises"]}, "killers": ["modules/fleet/bucket:law:owner.Ownership.EpochOnlyRises"]
-    }
+    },
+    {
+      "name": "fleet-replicate-ack-before-segment-put", "origin": "wf10 FLEET-REPLICATE",
+      "file": "modules/fleet/owner/write.ergo", "decl": "Put",
+      "from": "for !try Ownership.PutSegment(cell, x.Epoch, seq, a.W) {",
+      "to": "for false {",
+      "rule": "A write moves to Proved, and so to its reread and Ack's Durable, with no segment put: the reply runs under a proof the bucket does not back, and a takeover's chain lacks the write (law AckedWriteSurvives; examples/fleet kill-restore, where B restores no row).",
+      "anchor": {"tests": ["modules/fleet/bucket:law:owner.Ownership.AckedWriteSurvives"]}, "killers": ["modules/fleet/bucket:law:owner.Ownership.AckedWriteSurvives", "examples/fleet:case:kill-restore"]
+    },
+    {
+      "name": "fleet-replicate-restore-skips-an-epoch", "origin": "wf10 FLEET-REPLICATE",
+      "file": "modules/fleet/owner/claim.ergo", "decl": "Restore",
+      "from": "let state = try Chain(cell, held.Epoch-1)",
+      "to": "let state = try Chain(cell, held.Epoch-2)",
+      "rule": "A new owner restores the chain of the epoch two below its own, skipping the one whose segments hold the writes acknowledged last (law AckedWriteSurvives; examples/fleet kill-restore and takeover).",
+      "anchor": {"tests": ["modules/fleet/bucket:law:owner.Ownership.AckedWriteSurvives"]}, "killers": ["modules/fleet/bucket:law:owner.Ownership.AckedWriteSurvives", "examples/fleet:case:kill-restore"]
+    },
+    {
+      "name": "fleet-replicate-segments-unpadded", "origin": "wf10 FLEET-REPLICATE",
+      "file": "modules/fleet/bucket/bucket.ergo", "decl": "slot",
+      "from": "strings.Repeat(\"0\", 12-digits.Len()) + digits",
+      "to": "digits",
+      "rule": "Segment keys by their unpadded slot: the store lists s10 before s2, so past nine writes a restore lays older pages over newer ones (law SegmentsInSlotOrder; examples/fleet kill-restore, 12 writes, where the restored order and the database break). The walk's laws never put more than two segments, so they cannot see it.",
+      "anchor": {"tests": ["modules/fleet/bucket:law:owner.Ownership.SegmentsInSlotOrder"]}, "killers": ["modules/fleet/bucket:law:owner.Ownership.SegmentsInSlotOrder", "examples/fleet:case:kill-restore"]
+    },
+    {
+      "name": "fleet-replicate-ack-keeps-the-proof", "origin": "wf10 FLEET-REPLICATE",
+      "file": "modules/fleet/owner/write.ergo", "decl": "Ack",
+      "from": "(withHeld(h, cell, Held{..x, Phase: Idle}), out)",
+      "to": "(withHeld(h, cell, x), out)",
+      "rule": "Ack leaves the cell Confirmed, so a second Ack replies again under the old proof, and the cell takes no further write. The walk's laws only stall on it (no next Accept); law Durable.AckRepliesOnceUnderItsProof sees the second reply.",
+      "anchor": {"tests": ["modules/fleet/owner:law:Durable.AckRepliesOnceUnderItsProof"]}, "killers": ["modules/fleet/owner:law:Durable.AckRepliesOnceUnderItsProof"]
+    },
+    {
+      "name": "fleet-replicate-fold-first-wins", "origin": "wf10 FLEET-REPLICATE",
+      "file": "modules/fleet/owner/pages.ergo", "decl": "Fold",
+      "from": "\t\t\tat = at.Put(pg.No, pg.Bytes)",
+      "to": "\t\t\tif at.Get(pg.No) == option.None {\n\t\t\t\tat = at.Put(pg.No, pg.Bytes)\n\t\t\t}",
+      "rule": "A fold keeps a page's first bytes, not its last: the restored database is the one before the later commits rewrote its pages (law FoldKeepsTheLastWrite; examples/fleet kill-restore, where every write rewrites page 1). The walk's laws check each write's own page, which no later write rewrites.",
+      "anchor": {"tests": ["modules/fleet/owner:law:FoldKeepsTheLastWrite"]}, "killers": ["modules/fleet/owner:law:FoldKeepsTheLastWrite", "examples/fleet:case:kill-restore"]
+    },
+    {
+      "name": "fleet-replicate-sqlite-checkpoints-before-put", "origin": "wf10 FLEET-REPLICATE r2",
+      "file": "examples/fleet/local/database.ergo", "decl": "Open",
+      "from": "?_pragma=wal_autocheckpoint(0)",
+      "to": "?_pragma=wal_autocheckpoint(20)",
+      "rule": "SQLite checkpoints the log on its own, at a commit, before the commit's put: the next writer restarts the log past the shipped cursor, so the node's tail is Restarted and it fails (examples/fleet case restart, every 20 frames); without the refusal it would ship the new log alone and lose the pages of a commit a crash left unshipped (models/fleet CheckpointBeforePut).",
+      "anchor": {"tests": ["examples/fleet:case:restart"]}, "killers": ["examples/fleet:case:restart"]
+    },
+    {
+      "name": "fleet-replicate-tail-reads-past-a-restart", "origin": "wf10 FLEET-REPLICATE r2",
+      "file": "modules/fleet/wal/wal.ergo", "decl": "tailOf",
+      "from": "\tif !first && !follows(log, c) {",
+      "to": "\tif false {",
+      "rule": "A tail whose log restarted past its cursor reads the new life from its cursor's frame (r1 read it from its start): the frames a checkpoint moved before they were shipped are out of the bucket (law TailRefusesARestartPastItsCursor).",
+      "anchor": {"tests": ["modules/fleet/wal:law:TailRefusesARestartPastItsCursor"]}, "killers": ["modules/fleet/wal:law:TailRefusesARestartPastItsCursor"]
+    },
+    {
+      "name": "fleet-replicate-checkpointed-cursor-follows-any-life", "origin": "wf10 FLEET-REPLICATE r2",
+      "file": "modules/fleet/wal/wal.ergo", "decl": "follows",
+      "from": "\tc.Frame < 0 && s1 == (c.Salt1+1)&0xFFFFFFFF",
+      "to": "\tc.Frame < 0",
+      "rule": "A checkpointed cursor takes any later life of the log, not only the one its own checkpoint began: a second restart, of a commit checkpointed unshipped, reads as the first (law TailRefusesARestartPastItsCursor, its second case).",
+      "anchor": {"tests": ["modules/fleet/wal:law:TailRefusesARestartPastItsCursor"]}, "killers": ["modules/fleet/wal:law:TailRefusesARestartPastItsCursor"]
+    },
+    {
+      "name": "fleet-replicate-never-checkpoints", "origin": "wf10 FLEET-REPLICATE r2",
+      "file": "modules/fleet/wal/wal.ergo", "decl": "Shipped",
+      "from": "\tif end.Frame >= every {",
+      "to": "\tif false {",
+      "rule": "The node never checkpoints, so its log never restarts and grows without bound (law TailShipsEveryCommitAcrossRestarts asks for three restarts; examples/fleet case restart prints its checkpoints).",
+      "anchor": {"tests": ["modules/fleet/wal:law:TailShipsEveryCommitAcrossRestarts"]}, "killers": ["modules/fleet/wal:law:TailShipsEveryCommitAcrossRestarts", "examples/fleet:case:restart"]
+    },
+    {
+      "name": "fleet-replicate-tail-rereads-the-log", "origin": "wf10 FLEET-REPLICATE r2",
+      "file": "modules/fleet/wal/wal.ergo", "decl": "tailOf",
+      "from": "\tlet from = if c.Frame < 0 { 0 } else { c.Frame }",
+      "to": "\tlet from = 0",
+      "rule": "Each tail reads the log from its first frame again, frames already shipped included: the pages are the same, the work is not (the counted guard of law TailShipsEveryCommitAcrossRestarts: frames read equal frames written).",
+      "anchor": {"tests": ["modules/fleet/wal:law:TailShipsEveryCommitAcrossRestarts"]}, "killers": ["modules/fleet/wal:law:TailShipsEveryCommitAcrossRestarts"]
+    },
+    {
+      "name": "fleet-replicate-reference-restarts-early", "origin": "wf10 FLEET-REPLICATE r2",
+      "file": "modules/fleet/wal/wal.ergo", "decl": "refCommit",
+      "from": "r.Last > 0 && r.Backfill == r.Last",
+      "to": "r.Last > 0 && r.Last >= 4",
+      "rule": "The reference log restarts before every frame is in its file, which SQLite never does: the shipped cursor's log is gone under it and the law's tails are Restarted (law TailShipsEveryCommitAcrossRestarts). That the reference's restart is SQLite's (salt1 one more, after a full checkpoint) is checked once against SQLite itself: examples/fleet case restart, whose first line folds every tail of 61 commits across 6 restarts and compares it with the database file, and whose checkpointed cursor would be Restarted had SQLite's salt1 not risen by one.",
+      "anchor": {"tests": ["modules/fleet/wal:law:TailShipsEveryCommitAcrossRestarts"]}, "killers": ["modules/fleet/wal:law:TailShipsEveryCommitAcrossRestarts"]
+    },
+    {
+      "name": "fleet-route-forward-replays-after-timeout", "origin": "wf10 FLEET-ROUTE",
+      "file": "modules/fleet/route/forward.ergo", "decl": "OnDeadline",
+      "from": "\t\treturn Ends{Outcome: Unknown{Owner: v.To}}",
+      "to": "\t\treturn Again",
+      "rule": "The model's ReplayAfterTimeout: a forward unanswered at its owner's lapsed lease is routed again instead of ending Unknown, so a write the dead owner put is applied again by the next owner (law AppliedAtMostOnce over the seeded walk, which takes OnDeadline as Forward does). The type rule (testdata/replay, gate.sh) stops a second send of the same Request; this mutant is the value-level replay the type cannot see. Judging is owed (backend crunch).",
+      "anchor": {"tests": ["modules/fleet/route:law:AppliedAtMostOnce"]}, "killers": ["modules/fleet/route:law:AppliedAtMostOnce"]
+    },
+    {
+      "name": "fleet-route-stale-route-kept", "origin": "wf10 FLEET-ROUTE",
+      "file": "modules/fleet/route/route.ergo", "decl": "Lapsed",
+      "from": "\t\t(v, true)",
+      "to": "\t\t(v, false)",
+      "rule": "The model's StaleRouteKept: a route is kept past its owner's lease deadline, so a forward to a dead owner waits for ever and its client gets no outcome (law AnsweredOrRefused: the drain ends with the request held), and the cell never moves to a live ingress (examples/fleet case route, b's cells).",
+      "anchor": {"tests": ["modules/fleet/route:law:AnsweredOrRefused"]}, "killers": ["modules/fleet/route:law:AnsweredOrRefused", "examples/fleet:case:route"]
+    },
+    {
+      "name": "fleet-route-dedupe-not-durable", "origin": "wf10 FLEET-ROUTE",
+      "file": "modules/fleet/route/route.ergo", "decl": "Restored",
+      "from": "\tfor id in base.Ids {",
+      "to": "\tfor id in []string{} {",
+      "rule": "The model's DedupeInMemory: the applied-ids set is not restored from the cell's chain, so a cell's next owner applies again an idempotent request its last owner applied (law AppliedAtMostOnce; examples/fleet case route sends b's requests again after b's cells move: applies per id 2).",
+      "anchor": {"tests": ["modules/fleet/route:law:AppliedAtMostOnce"]}, "killers": ["modules/fleet/route:law:AppliedAtMostOnce", "examples/fleet:case:route"]
+    },
+    {"name":"fleet-route-peers-delivers-twice","origin":"wf10 FLEET-ROUTE land","file":"modules/fleet/route/forward.ergo","decl":"post","from":"{ d.Put(m.id, n) }","to":"{ d.Put(m.id, n + 1) }","rule":"A post that delivers its message twice (a retry inside the wire) would apply a request the ingress sent once, twice: the second post's answer counts 3 deliveries, not 2 (law Peers.DeliversOnceTheAnswerToThisRequest).","anchor":{"tests":["modules/fleet/route:law:Peers.DeliversOnceTheAnswerToThisRequest"]},"killers":["modules/fleet/route:law:Peers.DeliversOnceTheAnswerToThisRequest"]},
+    {"name":"fleet-route-peers-answer-of-another-request","origin":"wf10 FLEET-ROUTE land","file":"modules/fleet/route/forward.ergo","decl":"post","from":".Get(m.id) {","to":".Get(\"\") {","rule":"The answer is not the peer's answer to this request: it is read for another id (law Peers.DeliversOnceTheAnswerToThisRequest).","anchor":{"tests":["modules/fleet/route:law:Peers.DeliversOnceTheAnswerToThisRequest"]},"killers":["modules/fleet/route:law:Peers.DeliversOnceTheAnswerToThisRequest"]},
+    {"name":"fleet-route-peers-silent-drop","origin":"wf10 FLEET-ROUTE land","file":"modules/fleet/route/forward.ergo","decl":"post","from":"\t\treturn NotSent\n\t}\n\tlet n","to":"\t\treturn Declined\n\t}\n\tlet n","rule":"A peer no one can reach is answered as if it declined, not NotSent: the typed failure is lost (law Peers.DeliversOnceTheAnswerToThisRequest, under a generated Loopback without p; checked refuted by hand).","anchor":{"tests":["modules/fleet/route:law:Peers.DeliversOnceTheAnswerToThisRequest"]},"killers":["modules/fleet/route:law:Peers.DeliversOnceTheAnswerToThisRequest"]},
+    {"name":"fleet-route-http-answer-of-another-request","origin":"wf10 FLEET-ROUTE land","file":"modules/fleet/route/forward.ergo","decl":"readAnswer","from":"return Took{By: name, Epoch: epoch, Deduped: parts[3] == \"1\"}","to":"return Took{By: name, Epoch: epoch * 0 + 1, Deduped: parts[3] == \"1\"}","rule":"HTTP's answer is the peer's answer to this request: a reading that drops its count answers the second delivery as the first (Peers.DeliversOnceTheAnswerToThisRequest at HTTP, under overLivePeer).","anchor":{"tests":["modules/fleet/route:law:liveDelivery.DeliversOnceOverHTTP"]},"killers":["modules/fleet/route:law:liveDelivery.DeliversOnceOverHTTP"]},
+    {"name":"fleet-route-http-dedupe-misread","origin":"wf10 FLEET-ROUTE land","file":"modules/fleet/route/forward.ergo","decl":"readAnswer","from":"return Took{By: name, Epoch: epoch, Deduped: parts[3] == \"1\"}","to":"return Took{By: name, Epoch: epoch, Deduped: parts[3] == \"0\"}","rule":"HTTP reads the peer's dedupe mark as the peer sent it (Peers.DeliversOnceTheAnswerToThisRequest at HTTP, under overLivePeer).","anchor":{"tests":["modules/fleet/route:law:liveDelivery.DeliversOnceOverHTTP"]},"killers":["modules/fleet/route:law:liveDelivery.DeliversOnceOverHTTP"]},
+    {"name":"fleet-route-http-refused-is-unsure","origin":"wf10 FLEET-ROUTE land","file":"modules/fleet/route/forward.ergo","decl":"post","from":"\t\tcase http.Refused:\n\t\t\treturn NotSent","to":"\t\tcase http.Refused:\n\t\t\treturn Unsure","rule":"A peer nothing listens for is NotSent, the typed answer that nothing was delivered, never Unsure (Peers.DeliversOnceTheAnswerToThisRequest under overHTTP).","anchor":{"tests":["modules/fleet/route:law:Peers.DeliversOnceTheAnswerToThisRequest"]},"killers":["modules/fleet/route:law:Peers.DeliversOnceTheAnswerToThisRequest"]}
   ]
 }

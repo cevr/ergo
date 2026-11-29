@@ -2,12 +2,14 @@ import github.com/cevr/ergo/modules/atlas/adapter
 import github.com/cevr/ergo/modules/atlas/cutover
 import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/meter
 import github.com/cevr/ergo/modules/atlas/session
 import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/atlas/thread
 import github.com/cevr/ergo/modules/atlas/turn
 import github.com/cevr/ergo/modules/sqlite/sqlite
 import option
+import slices
 import sql
 import strconv
 import sync
@@ -376,11 +378,11 @@ func checkOrphanUserVersionFence(tag int) bool fails memory.StoreFailed needs go
 		}
 	} catch {
 	case memory.StoreFailed, sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
-		closeIgnoring(raw)
+		sqlite.CloseQuietly(raw)
 		cleanupVerifyDB(dir, name)
 		return false
 	}
-	closeIgnoring(raw)
+	sqlite.CloseQuietly(raw)
 	let mut refused = false
 	let sBad = Open(path) catch {
 	case memory.StoreFailed:
@@ -424,11 +426,11 @@ func runSchemaVersionFence(tag int) bool fails memory.StoreFailed needs go.Forei
 		}
 	} catch {
 	case memory.StoreFailed, sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
-		closeIgnoring(raw)
+		sqlite.CloseQuietly(raw)
 		cleanupVerifyDB(dir, name)
 		return false
 	}
-	closeIgnoring(raw)
+	sqlite.CloseQuietly(raw)
 
 	let mut refused = false
 	let sBad = Open(path) catch {
@@ -451,11 +453,11 @@ func runSchemaVersionFence(tag int) bool fails memory.StoreFailed needs go.Forei
 		}
 	} catch {
 	case memory.StoreFailed, sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
-		closeIgnoring(raw2)
+		sqlite.CloseQuietly(raw2)
 		cleanupVerifyDB(dir, name)
 		return false
 	}
-	closeIgnoring(raw2)
+	sqlite.CloseQuietly(raw2)
 
 	let sOK = try Open(path)
 	let tv = try sOK.GetThreadView(handle.ThreadID("vth-\(tag)"))
@@ -615,6 +617,24 @@ type PersistenceChecks {
 	CheckRollbackAtomicity(tag int) bool,
 	CheckConcurrentMultiWriter() bool,
 	CheckOldStoreOpens(tag int) bool,
+	CheckMeterSurvivesReopen(tag int) bool,
+	CheckMeterTwoWriters(tag int) bool,
+	CheckRunLivesSurviveReopen(tag int) bool,
+
+	// RunLivesSurviveReopen: over seeded run ends, removals and removal records on several sessions, SQLite's ended runs after a restart are the in-memory store's, and a replay of its events gives its snapshot.
+	law RunLivesSurviveReopen(tag int) {
+		CheckRunLivesSurviveReopen(tag)
+	},
+
+	// MeterReportSurvivesReopen: the context meter's report over a run recorded in SQLite is the in-memory store's over the same run, a restart (closing and reopening the file) reads the same report from the projection, and a replay of the ledger's events gives the same report again.
+	law MeterReportSurvivesReopen(tag int) {
+		CheckMeterSurvivesReopen(tag)
+	},
+
+	// MeterTwoWritersNumberTurnsOnce: two connections to one SQLite file recording turns of one session at once get every turn number from 1 to their sum exactly once, because the ledger numbers a turn inside its own BEGIN IMMEDIATE.
+	law MeterTwoWritersNumberTurnsOnce(tag int) {
+		CheckMeterTwoWriters(tag)
+	},
 
 	// VersionOneStoreOpensAndKeepsRefusals: a store written at schema version 1, before the refusal ledger, opens, gains the ledger and its refusal entries read back the same after a restart.
 	law VersionOneStoreOpensAndKeepsRefusals() {
@@ -691,6 +711,193 @@ func CheckOldStoreOpens(_ localChecks, tag int) bool needs go.Foreign {
 	}
 }
 
+func CheckMeterSurvivesReopen(_ localChecks, tag int) bool needs go.Foreign {
+	runMeterSurvivesReopen(tag) catch {
+	case memory.StoreFailed, memory.InvalidInput:
+		false
+	}
+}
+
+func CheckRunLivesSurviveReopen(_ localChecks, tag int) bool needs go.Foreign {
+	runLivesSurviveReopen(tag) catch {
+	case memory.StoreFailed:
+		false
+	}
+}
+
+func runCommands(tag int) []memory.Envelope {
+	let x = ((tag % 100000) + 100000) % 100000
+	let mut out = []memory.Envelope{}
+	let mut i = 0
+	for i < 4+x%9 {
+		let session = "s\((x + i*7) % 3)"
+		let k = (x/(i+1) + i) % 4
+		let cmd memory.Command = match k {
+		case 0:
+			memory.CmdEndRun{Session: session, SpillDir: "/ws/.atlas/spill/\(session)", Retain: (x+i)%2 == 0}
+		case 1:
+			memory.CmdRemoveRun{Session: session}
+		case 2:
+			memory.CmdRunRemoved{Session: session}
+		case _:
+			memory.CmdEndRun{Session: session, SpillDir: "/ws/.atlas/spill/\(session)", Retain: false}
+		}
+		out = out.Append(memory.Envelope{ID: memory.CommandID("run-\(i)"), Actor: "runs", AtMs: int64(100 + i), LeaseFence: option.None, Command: cmd})
+		i = i + 1
+	}
+	out
+}
+
+func runLivesSurviveReopen(tag int) bool fails memory.StoreFailed needs go.Foreign {
+	let (dir, name) = try nextVerifyDBPath("runs-\(tag)")
+	let path = dir + "/" + name
+	let mem = memory.NewMemStore()
+	let envs = runCommands(tag)
+	let half = envs.Len() / 2
+	let s = Open(path) catch {
+	case e:
+		cleanupVerifyDB(dir, name)
+		return e
+	}
+	let mut agree = true
+	for i, env in envs {
+		if i == half {
+			closeSafe(s)
+		}
+		let on = if i < half {
+			s
+		} else {
+			Open(path) catch {
+			case e:
+				cleanupVerifyDB(dir, name)
+				return e
+			}
+		}
+		let a = try execOutcomeTag(mem, env)
+		let b = try execOutcomeTag(on, env)
+		agree = agree && a == b
+		if i >= half {
+			closeSafe(on)
+		}
+	}
+	if half == 0 {
+		closeSafe(s)
+	}
+	let reopened = Open(path) catch {
+	case e:
+		cleanupVerifyDB(dir, name)
+		return e
+	}
+	let lives = try reopened.GetRunLives()
+	let evs = try reopened.Events(0)
+	let snap = try reopened.Snapshot()
+	closeSafe(reopened)
+	cleanupVerifyDB(dir, name)
+	agree && lives == try mem.GetRunLives() && memory.Fold(evs) == snap && memory.RunLivesOf(snap) == lives
+}
+
+func meterRun(s memory.Store, tag int) fails memory.StoreFailed | memory.InvalidInput {
+	let x = ((tag % 1000) + 1000) % 1000
+	let mut i = 0
+	for i < 6 {
+		let session = "s\(i % 2)"
+		let cached memory.MeterReading = if (x+i)%5 == 0 { memory.MeterUnreported{Why: "no cache_read_input_tokens"} } else { memory.MeterReported{N: (x * (i + 1)) % 700} }
+		let usage = meter.ProviderUsage{Provider: "anthropic", Cached: cached, Uncached: memory.MeterReported{N: 10 + i}, Output: memory.MeterReported{N: i}, CacheWindowMs: memory.MeterReported{N: 300000}, CacheReadPermille: memory.MeterReported{N: 100}}
+		let at = int64(1000 + i*(100+x))
+		let _ = try meter.RecordTurn(s, "turn-\(i)", meter.TurnSample{Unit: "u", Session: session, AtMs: at, Model: "m", Usage: usage})
+		let text = "line \(x % 3)\nline \(i)\n"
+		try meter.RecordTool(s, "tool-\(i)", meter.ToolSample{Unit: "u", Session: session, CallID: "c\(i)", Tool: "read", Kind: if i%2 == 0 { "read" } else { "build" }, Bytes: text.Len(), FullBytes: text.Len() + x%2*900, Lines: meter.LinesOf(text), AtMs: at, Asked: memory.MeterNoSpan{Why: "not a read"}, Decl: memory.MeterNoSpan{Why: "not a read"}, OutsideDecl: memory.MeterUnreported{Why: "not a read"}})
+		if (x+i)%4 == 0 {
+			try meter.RecordCompaction(s, "comp-\(i)", meter.CompactionSample{Unit: "u", Session: session, CharsBefore: 5000, CharsAfter: 1000 + i, AtMs: at})
+		}
+		i = i + 1
+	}
+}
+
+func CheckMeterTwoWriters(_ localChecks, tag int) bool needs go.Foreign {
+	runMeterTwoWriters(tag) catch {
+	case memory.StoreFailed:
+		false
+	}
+}
+
+func meterWriter(s Store, writer string, n int) bool needs go.Foreign {
+	let mut i = 0
+	for i < n {
+		let usage = meter.ProviderUsage{Provider: "anthropic", Cached: memory.MeterReported{N: i}, Uncached: memory.MeterReported{N: 1}, Output: memory.MeterReported{N: 1}, CacheWindowMs: memory.MeterReported{N: 300000}, CacheReadPermille: memory.MeterReported{N: 100}}
+		let _ = meter.RecordTurn(s, "\(writer)-\(i)", meter.TurnSample{Unit: "u", Session: "shared", AtMs: int64(1000), Model: "m", Usage: usage}) catch {
+		case memory.StoreFailed, memory.InvalidInput:
+			return false
+		}
+		i = i + 1
+	}
+	true
+}
+
+func runMeterTwoWriters(tag int) bool fails memory.StoreFailed needs go.Foreign {
+	let x = ((tag % 1000) + 1000) % 1000
+	let a = 2 + x%4
+	let b = 2 + (x/4)%4
+	let (dir, name) = try nextVerifyDBPath("meter2-\(tag)")
+	let path = dir + "/" + name
+	let w1 = try Open(path)
+	let w2 = Open(path) catch {
+	case e:
+		closeSafe(w1)
+		cleanupVerifyDB(dir, name)
+		return e
+	}
+	let t1 = task.Go() { meterWriter(w1, "wa", a) }
+	let t2 = task.Go() { meterWriter(w2, "wb", b) }
+	let ok1 = t1.Wait()
+	let ok2 = t2.Wait()
+	let lines = try meter.Lines(w1, memory.MeterFilter{Unit: "", Session: "shared"})
+	closeSafe(w1)
+	closeSafe(w2)
+	cleanupVerifyDB(dir, name)
+	let mut seen = []int{}
+	for _, e in lines {
+		match e {
+		case memory.TurnMeterRecord as r:
+			seen = seen.Append(r.Turn)
+		case memory.ToolMeterRecord, memory.CompactionMeterRecord:
+		}
+	}
+	let mut ok = ok1 && ok2 && seen.Len() == a+b
+	let mut n = 1
+	for n <= a+b {
+		ok = ok && slices.Contains(seen, n)
+		n = n + 1
+	}
+	ok
+}
+
+func runMeterSurvivesReopen(tag int) bool fails memory.StoreFailed | memory.InvalidInput needs go.Foreign {
+	let (dir, name) = try nextVerifyDBPath("meter-\(tag)")
+	let path = dir + "/" + name
+	let mem = memory.NewMemStore()
+	try meterRun(mem, tag)
+	let s = Open(path) catch {
+	case e:
+		cleanupVerifyDB(dir, name)
+		return e
+	}
+	try meterRun(s, tag)
+	let before = try meter.ReportFor(s, meter.ScopeRun)
+	closeSafe(s)
+	let reopened = Open(path) catch {
+	case e:
+		cleanupVerifyDB(dir, name)
+		return e
+	}
+	let after = try meter.ReportFor(reopened, meter.ScopeRun)
+	let replayed = meter.ReportOf(meter.ScopeRun, memory.Fold(try reopened.Events(0)).MeterLines)
+	closeSafe(reopened)
+	cleanupVerifyDB(dir, name)
+	let want = try meter.ReportFor(mem, meter.ScopeRun)
+	before == want && after == want && replayed == want && want.Total.Turns == 6
+}
+
 func refusalEnv(id string, e memory.RefusalEntry) memory.Envelope {
 	memory.Envelope{ID: memory.CommandID(id), Actor: "refusal", AtMs: int64(100), LeaseFence: option.None, Command: memory.CmdRecordRefusal{Entry: e}}
 }
@@ -714,11 +921,11 @@ func runOldStoreOpens(tag int) bool fails memory.StoreFailed needs go.Foreign {
 		}
 	} catch {
 	case memory.StoreFailed, sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
-		closeIgnoring(raw)
+		sqlite.CloseQuietly(raw)
 		cleanupVerifyDB(dir, name)
 		return false
 	}
-	closeIgnoring(raw)
+	sqlite.CloseQuietly(raw)
 	let hold memory.RefusalEntry = memory.RefusalHoldRecord{Scope: "model", Login: "L1", Model: "opus", UntilMs: int64(5000)}
 	let held memory.RefusalEntry = memory.HeldStartRecord{StartID: "s1", Session: "th", Orchestrator: "root", Login: "L1", Asked: "opus", UntilMs: int64(5000), Ended: false, EndedBy: "", EndNote: ""}
 	let s1 = try Open(path)

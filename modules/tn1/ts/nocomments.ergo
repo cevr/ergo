@@ -1,3 +1,4 @@
+import math
 import slices
 import strings
 
@@ -64,7 +65,7 @@ func formOf(src string, t Token) int {
 		false
 	}
 	let end = if isBlock && text.Len() >= 4 && strings.HasSuffix(text, "*/") { text.Len() - 2 } else { text.Len() }
-	let raw = strings.Slice(text, lo(2, end), end)
+	let raw = strings.Slice(text, math.Min(2, end), end)
 	let body = if isBlock { strings.TrimLeft(raw, "*\n\r\t ") } else { strings.TrimLeft(raw, "\t ") }
 	for i in 1..DirectiveForms.Len() {
 		if isBlock && DirectiveForms[i].Name == "triple-slash" {

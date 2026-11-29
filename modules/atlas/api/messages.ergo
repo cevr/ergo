@@ -1,5 +1,5 @@
-import github.com/cevr/ergo/modules/atlas/cutover
 import github.com/cevr/ergo/modules/atlas/handle
+import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/atlas/thread
 import github.com/cevr/ergo/modules/atlas/turn
@@ -444,6 +444,39 @@ type StartSteerOutput {
 	Steer   string,
 }
 
+// UnitRunInput names a unit's brief by its path.
+type UnitRunInput {
+	Brief string,
+}
+
+// UnitRunStatus is where a unit run stands: handed back with its outcome, or held down by the owner before its next step.
+type UnitRunStatus = UnitRunEnded{Outcome memory.UnitOutcome} | UnitRunHeld{Who string, Why string, SinceMs int64, Next string}
+
+// UnitRunOutput is a unit run's status and its recorded steps, one line each.
+type UnitRunOutput {
+	Run    string,
+	Status UnitRunStatus,
+	Steps  []string,
+}
+
+// HoldDownInput is why the owner holds atlas down.
+type HoldDownInput {
+	Why string,
+}
+
+// HoldReleaseInput releases the owner's hold, with an optional note.
+type HoldReleaseInput {
+	Note string,
+}
+
+// HoldOutput is the owner's hold after the call: whether it is set, by whom, why and since when.
+type HoldOutput {
+	Held    bool,
+	Who     string,
+	Why     string,
+	SinceMs int64,
+}
+
 // UnitSteerInput is a steering message: the unit it is for, and its text.
 type UnitSteerInput {
 	Unit string,
@@ -513,6 +546,86 @@ type NoticeAckInput {
 type NoticeAckOutput {
 	NoticeID string,
 	By       string,
+}
+
+// ContextMeterInput names what a context report covers: `run`, `unit:<id>` or `session:<id>`.
+type ContextMeterInput {
+	Scope string,
+}
+
+// ContextTally is one count over a report's turns: the sum reported, how many turns reported it, and how many did not.
+type ContextTally {
+	Sum        int,
+	Turns      int,
+	Unreported int,
+}
+
+// RateMeasured is a measured rate or ratio.
+type RateMeasured { Value int }
+
+// RateUnmeasured is a rate there is none of, and why.
+type RateUnmeasured { Why string }
+
+// ContextRate is a measured value or why there is none.
+type ContextRate = RateMeasured | RateUnmeasured
+
+// ToolKindBytes is the tool results of one kind: how many, the bytes delivered and whole, and the delivered bytes whose lines the session had been delivered before.
+type ToolKindBytes {
+	Kind        string,
+	Results     int,
+	Bytes       int,
+	FullBytes   int,
+	RepeatBytes int,
+}
+
+// ToolResultBytes is one tool result: its session, the turn it answers, its call, kind, and bytes delivered and whole.
+type ToolResultBytes {
+	Session   string,
+	Turn      int,
+	CallID    string,
+	Kind      string,
+	Bytes     int,
+	FullBytes int,
+}
+
+// UnitReReadView is one unit's input-equivalents re-read (the cached input its turns read again, at the provider's cache-read price) and the bytes its reads asked for outside the declaration around them.
+type UnitReReadView {
+	Unit        string,
+	Turns       int,
+	ReRead      ContextTally,
+	OutsideDecl ContextTally,
+}
+
+// ContextUsage is one session's context usage (Session empty for the sum): turns and their span, input cached and uncached, output, the resident context and the input-equivalents re-read, cache breaks (past the provider's window, and turns it is unknown at), breaks and uncached input per hour, cached input per 100 uncached, compactions and the characters they cut, tool-result bytes by kind with the five largest, the bytes spilled, and the share per 1000 of delivered bytes whose lines the session had been delivered before.
+type ContextUsage {
+	Session          string,
+	Turns            int,
+	SpanMs           int64,
+	Cached           ContextTally,
+	Uncached         ContextTally,
+	Output           ContextTally,
+	Resident         ContextTally,
+	ReRead           ContextTally,
+	CacheBreaks      int,
+	BreaksPastWindow int,
+	CacheUnknown     int,
+	BreaksPerHour    ContextRate,
+	UncachedPerHour  ContextRate,
+	ReusePer100      ContextRate,
+	Compactions      int,
+	CompactedChars   int,
+	ToolBytes        []ToolKindBytes,
+	TopResults       []ToolResultBytes,
+	SpilledBytes     int,
+	RepeatPer1000    ContextRate,
+}
+
+// ContextMeterOutput is a scope's context usage: input-equivalents re-read per unit, usage per session, and summed.
+type ContextMeterOutput {
+	Scope    string,
+	Units    []UnitReReadView,
+	Sessions []ContextUsage,
+	Total    ContextUsage,
 }
 
 // PoolViewInput queries quota pool accounts, reset claims, and holds at NowMs.
@@ -708,20 +821,6 @@ type McpTokenListOutput {
 	Tokens []McpTokenInfo,
 }
 
-// FormatAgentRole returns the canonical lowercase name of r.
-func FormatAgentRole(r subagent.AgentRole) string {
-	match r {
-	case subagent.RoleRoot:
-		"root"
-	case subagent.RoleImplementor:
-		"implementor"
-	case subagent.RoleVerifier:
-		"verifier"
-	case subagent.RoleWorker:
-		"worker"
-	}
-}
-
 // ParseAgentRole parses a canonical external subagent role name.
 func ParseAgentRole(raw string) option.Option[subagent.AgentRole] {
 	match raw {
@@ -740,7 +839,7 @@ func ParseAgentRole(raw string) option.Option[subagent.AgentRole] {
 
 // AgentRoleNameRoundTrips verifies every AgentRole round-trips via its string name.
 law AgentRoleNameRoundTrips(r subagent.AgentRole) {
-	ParseAgentRole(FormatAgentRole(r)) == option.Some[subagent.AgentRole]{Value: r}
+	ParseAgentRole(subagent.RoleName(r)) == option.Some[subagent.AgentRole]{Value: r}
 }
 
 // FormatLinkOrigin formats a thread.LinkOrigin into a canonical label.
@@ -784,50 +883,6 @@ func FormatTurnOutcome(o turn.TurnOutcome) string {
 		"lost"
 	case turn.OutcomeFailed as f:
 		"failed:" + f.Detail
-	}
-}
-
-// FormatNodeState returns the canonical lowercase name of s.
-func FormatNodeState(s subagent.NodeState) string {
-	match s {
-	case subagent.NodeIdle:
-		"idle"
-	case subagent.NodeRunning:
-		"running"
-	case subagent.NodeParked:
-		"parked"
-	case subagent.NodeDone:
-		"done"
-	}
-}
-
-// FormatCutoverPhase returns the canonical lowercase name of p.
-func FormatCutoverPhase(p cutover.CutoverPhase) string {
-	match p {
-	case cutover.CutoverOld:
-		"old"
-	case cutover.CutoverQuiesce:
-		"quiesce"
-	case cutover.CutoverTransfer:
-		"transfer"
-	case cutover.CutoverCommitted:
-		"committed"
-	case cutover.CutoverDone:
-		"done"
-	}
-}
-
-// FormatLeaseOwner returns the canonical lowercase name of o.
-func FormatLeaseOwner(o cutover.LeaseOwner) string {
-	match o {
-	case cutover.OwnerNone:
-		"none"
-	case cutover.OwnerOld:
-		"old"
-	case cutover.OwnerNew:
-		"new"
-	case cutover.OwnerBoth:
-		"both"
 	}
 }
 
