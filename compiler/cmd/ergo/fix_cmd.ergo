@@ -213,20 +213,33 @@ func RunFix(args []string, workDir string, environ []string) int needs fs.Files 
 	0
 }
 
-// hoistFixes plans the duplicate-func moves over the loaded workspace and
-// gives their edits by file (cleaned absolute path); each group it leaves
-// is a remaining finding saying why.
-func hoistFixes(workDir string, loaded lintLoadOutcome, remaining mut []CheckFinding) Map[string, []lint.Fix] {
-	let (moves, left) = lint.PlanHoists(loaded.Input, loaded.Workspace)
-	let mut out = Map[string, []lint.Fix]{}
-	for h in moves {
-		for e in h.Edits {
-			let abs = filepath.Clean(filepath.AbsFrom(workDir, e.File))
-			out[abs] = maps.GetOr(out, abs, []lint.Fix{}).Append(e.Fix)
+// workspaceFixes plans the fixes of the workspace-reach rules conf
+// enables over the loaded workspace (the duplicate-func moves, the
+// table-rows deletions) and gives their edits by file (cleaned absolute
+// path); each group a plan leaves is a remaining finding saying why.
+func workspaceFixes(workDir string, conf lint.Configuration, loaded lintLoadOutcome, remaining mut []CheckFinding) Map[string, []lint.Fix] {
+	let mut edits = []lint.Edit{}
+	if lint.RuleSeverity(conf, "duplicate-func") != lint.SeverityOff {
+		let (moves, left) = lint.PlanHoists(loaded.Input, loaded.Workspace)
+		for h in moves {
+			edits = edits.Concat(h.Edits)
+		}
+		for u in left {
+			*remaining = (*remaining).Append(CheckFinding{Code: "L174", File: u.File, Line: u.Line, Column: 1, Message: "duplicate-func: " + u.Name + " stays: " + u.Why})
 		}
 	}
-	for u in left {
-		*remaining = (*remaining).Append(CheckFinding{Code: "L174", File: u.File, Line: u.Line, Column: 1, Message: "duplicate-func: " + u.Name + " stays: " + u.Why})
+	if lint.RuleSeverity(conf, "table-rows") != lint.SeverityOff {
+		let groups = lint.TableRowGroups(lint.TestsOf(loaded.Input, loaded.Workspace))
+		let (cuts, left) = lint.PlanTableRowDeletes(loaded.Input, loaded.Workspace, groups)
+		edits = edits.Concat(cuts)
+		for u in left {
+			*remaining = (*remaining).Append(CheckFinding{Code: "L175", File: u.File, Line: u.Line, Column: 1, Message: "table-rows: " + u.Name + " stays: " + u.Why})
+		}
+	}
+	let mut out = Map[string, []lint.Fix]{}
+	for e in edits {
+		let abs = filepath.Clean(filepath.AbsFrom(workDir, e.File))
+		out[abs] = maps.GetOr(out, abs, []lint.Fix{}).Append(e.Fix)
 	}
 	out
 }
@@ -344,7 +357,7 @@ func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryDat
 		environ,
 		glossaries,
 		lint.NeedsProgram(conf),
-		lintRuleOn(conf, "duplicate-func"),
+		lint.WorkspaceRulesOn(conf),
 	) catch {
 	case driver.DiscoverError as de:
 		return fixExecError{Code: 2, Message: de.Path + ": " + de.Reason}
@@ -363,11 +376,7 @@ func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryDat
 		remaining = remaining.Append(d)
 	}
 	let lintRes = lint.Run(conf, loaded.Input)
-	let hoisted = if lintRuleOn(conf, "duplicate-func") {
-		hoistFixes(workDir, loaded, &remaining)
-	} else {
-		Map[string, []lint.Fix]{}
-	}
+	let hoisted = workspaceFixes(workDir, conf, loaded, &remaining)
 	if lintRes.Checked || hoisted.Len() > 0 {
 		let mut fixesByRel = Map[string, []lint.Fix]{}
 		for f in lintRes.Findings {

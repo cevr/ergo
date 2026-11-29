@@ -367,7 +367,9 @@ func (tab *typeTable) build(kind byte, ref any, n int64, s string, kids []Type) 
 		id, inf := tab.intern(kid)
 		infer = infer || inf
 		binary.LittleEndian.PutUint32(buf[4*i:], uint32(id))
-		size += int64(tab.sizes[id])
+		if id >= 0 {
+			size += int64(tab.sizes[id])
+		}
 	}
 	return tab.node(nodeKey{kind: kind, ref: ref, n: n, s: s, kids: string(buf)}, size), infer
 }
@@ -583,7 +585,9 @@ func (tab *typeTable) rowID(r *Row) (int32, bool) {
 	size := int64(1)
 	for i, id := range ids {
 		binary.LittleEndian.PutUint32(buf[4*i:], uint32(id))
-		size += int64(tab.sizes[id])
+		if id >= 0 {
+			size += int64(tab.sizes[id])
+		}
 	}
 	id := tab.node(nodeKey{kind: vRow, kids: string(buf)}, size)
 	if !infer {

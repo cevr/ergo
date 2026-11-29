@@ -58,6 +58,13 @@ func Open(h Host, path string) View fails fs.NotFound | fs.Denied | fs.Failed | 
 	try check(try fs.MapBounded(h.files, path, MaxImage), path)
 }
 
+// OpenFD maps the image open as the descriptor fd (fs.MapFD; one sent over a Unix socket) and checks it as Open checks
+// an image at a path.
+func OpenFD(h fs.Host, fd int) View fails fs.Failed | fs.NotRegular | fs.TooLarge | NotAnImage | UnknownVersion | Truncated | ChecksumMismatch | Malformed {
+	let name = "fd \(fd)"
+	try check(try fs.MapFD(h, fd, MaxImage), name)
+}
+
 func SameAs(h Host, v View, path string) bool fails fs.NotFound | fs.Denied | fs.Failed { try fs.SameAs(h.files, v.mapping, path) }
 
 func twoKinds(requests []turn.RequestState, limits []turn.LimitState) Image fails BadLayout | DuplicateKind {

@@ -134,7 +134,7 @@ func RunLint(args []string, workDir string, environ []string) int needs fs.Files
 		emitLintInvocationError(opts.Json, cf.Message)
 		return cf.Code
 	}
-	let wantWorkspace = lintRuleOn(conf, "duplicate-func")
+	let wantWorkspace = lint.WorkspaceRulesOn(conf)
 	let loaded = loadLintWorkspace(opts, workDir, environ, glossaries, lint.NeedsProgram(conf), wantWorkspace) catch {
 	case driver.DiscoverError as de:
 		emitLintInvocationError(opts.Json, de.Path+": "+de.Reason)
@@ -156,7 +156,7 @@ func RunLint(args []string, workDir string, environ []string) int needs fs.Files
 		return 2
 	}
 	let res = if wantWorkspace { lint.RunWithWorkspace(conf, loaded.Input, loaded.Workspace) } else { lint.Run(conf, loaded.Input) }
-	let ratchetOk = if wantWorkspace { checkDuplicateRatchet(workDir, opts.Paths, res) } else { true }
+	let ratchetOk = if wantWorkspace { checkDuplicateRatchets(workDir, opts.Paths, conf, res) } else { true }
 	let policyOk = lint.PolicyPassed(res, opts.Strict) && loaded.CheckDiags.Len() == 0 && !loaded.AnyParseErr && ratchetOk
 	let gateOk = if opts.GateSet { LintGatePasses(res.Findings, opts.Gate) } else { true }
 	let passed = policyOk && gateOk
@@ -591,15 +591,6 @@ func loadLintWorkspace(
 	}
 }
 
-func lintRuleOn(conf lint.Configuration, rule string) bool {
-	match lint.RuleIndex(rule) {
-	case option.Some{Value: i}:
-		conf.Severities[i] != lint.SeverityOff
-	case option.None:
-		false
-	}
-}
-
 // lintWorkspaceOf is the Workspace of the linted packages, in the order of
 // the run's units: each package's module, path, folder, whether its
 // generator's marker holds, whether it is an entry, the linted packages it
@@ -638,6 +629,7 @@ func lintWorkspaceOf(
 			Entry:     entries[pi],
 			Imports:   imports,
 			Files:     files[pi],
+			KillSets:  killSetsOf(dir),
 		})
 	}
 	let mut std = Map[string, bool]{}
@@ -672,46 +664,62 @@ func stdPackages(dir string, prefix string, out mut Map[string, bool]) needs fs.
 	}
 }
 
-// DuplicateRatchetFile is the file beside the lint configuration that
-// records the duplicate-func counts, per set of linted paths; a count may
-// only fall.
-let DuplicateRatchetFile = "duplicate-func.ratchet"
+// RatchetFileOf is the file beside the lint configuration that records a
+// workspace-reach rule's group counts, per set of linted paths; a count
+// may only fall.
+func RatchetFileOf(rule string) string { rule + ".ratchet" }
 
-// checkDuplicateRatchet counts the duplicate-func groups of res and holds
-// them to the ratchet: a rise fails the run, a fall or a first count is
-// written.
-func checkDuplicateRatchet(workDir string, paths []string, res lint.Result) bool needs fs.Files | fs.Writes | io.Stderr {
+// killSetsOf is the text of dir's testdata/killsets.json, "" when there
+// is none.
+func killSetsOf(dir string) string needs fs.Files {
+	fs.Files.ReadFile(filepath.Join([]string{dir, "testdata", "killsets.json"})) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		""
+	}
+}
+
+// checkDuplicateRatchets counts the groups of res of each workspace-reach
+// rule conf enables and holds them to its ratchet: a rise fails the run,
+// a fall or a first count is written.
+func checkDuplicateRatchets(workDir string, paths []string, conf lint.Configuration, res lint.Result) bool needs fs.Files | fs.Writes | io.Stderr {
 	let dir = match findConfigDir(resolveConfigSearchDir(workDir, paths)) {
 	case option.Some{Value: d}:
 		d
 	case option.None:
 		filepath.Clean(workDir)
 	}
-	let file = filepath.Join([]string{dir, DuplicateRatchetFile})
-	let text = fs.Files.ReadFile(file) catch {
-	case fs.NotFound:
-		""
-	case fs.Denied, fs.Failed:
-		io.Stderr.Eprintln("ergo lint: " + file + ": cannot read the duplicate ratchet")
-		return false
-	}
 	let key = strings.Join(slices.Sort(slices.Transform(if paths.Len() == 0 { []string{"."} } else { paths }, func(p string) string { lint.CleanSlashPath(p) })), ",")
-	let now = lint.DuplicateCountsOf(res.Findings)
-	let before = lint.ParseRatchet(text)
-	let (after, rose) = lint.Ratcheted(before, key, now)
-	if rose {
-		io.Stderr.Eprintln("ergo lint: duplicate-func groups rose above " + file + " for " + key + ": exact " + strconv.Itoa(now.Exact) + ", similar " + strconv.Itoa(now.Similar))
-		return false
-	}
-	let written = lint.FormatRatchet(after)
-	if written != text {
-		fs.Writes.WriteFile(file, written) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
-			io.Stderr.Eprintln("ergo lint: " + file + ": cannot write the duplicate ratchet")
-			return false
+	let mut ok = true
+	for rule in lint.WorkspaceReachRules {
+		if lint.RuleSeverity(conf, rule) == lint.SeverityOff {
+			continue
+		}
+		let file = filepath.Join([]string{dir, RatchetFileOf(rule)})
+		let text = fs.Files.ReadFile(file) catch {
+		case fs.NotFound:
+			""
+		case fs.Denied, fs.Failed:
+			io.Stderr.Eprintln("ergo lint: " + file + ": cannot read the " + rule + " ratchet")
+			ok = false
+			continue
+		}
+		let now = lint.DuplicateCountsOf(res.Findings, rule)
+		let (after, rose) = lint.Ratcheted(lint.ParseRatchet(text), key, now)
+		if rose {
+			io.Stderr.Eprintln("ergo lint: " + rule + " groups rose above " + file + " for " + key + ": exact " + strconv.Itoa(now.Exact) + ", similar " + strconv.Itoa(now.Similar))
+			ok = false
+			continue
+		}
+		let written = lint.FormatRatchet(after)
+		if written != text {
+			fs.Writes.WriteFile(file, written) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				io.Stderr.Eprintln("ergo lint: " + file + ": cannot write the " + rule + " ratchet")
+				ok = false
+			}
 		}
 	}
-	true
+	ok
 }
 
 func lintFileRelPath(workDir string, modDir string, fp string) string {
@@ -994,6 +1002,54 @@ func duplicatesWorkspace() fstest.Memory {
 	mem
 }
 
+// Plain ergo lint runs table-rows over the module and records its own
+// ratchet; plain ergo fix (which also moves the tests beside Twice) then
+// deletes the exact copy, and the next lint finds none.
+test LintAndFixCmdHoldTableRows {
+	let mem = fstest.NewMemory()
+	let files = [](string, string){
+		("/ws/ergo.mod", "module m\n"),
+		("/ws/ergo.lint.json", `{"version":1,"rules":{"table-rows":"warning"}}`),
+		("/ws/p/twice.ergo", "func Twice(n int) int { n * 2 }\n\ntest Doubles {\n\tassert Twice(2) == 4\n}\n"),
+		("/ws/p/more.ergo", "test DoublesAgain {\n\tassert Twice(2) == 4\n}\n\ntest Trims {\n\tassert Twice(0) == 0 && Twice(1) == 2\n}\n"),
+	}
+	for f in files {
+		let (path, text) = f
+		mem.MkdirAll(filepath.Dir(path)) catch {
+		case fs.Denied, fs.Failed:
+		}
+		mem.WriteFile(path, text) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+		}
+	}
+	let read = func(path string) string {
+		with context { fs.Files: mem } {
+			fs.Files.ReadFile(path) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				""
+			}
+		}
+	}
+	let rec = io.NewRecorder()
+	let code = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: rec, io.Stderr: rec } {
+		RunLint([]string{}, "/ws", []string{})
+	}
+	assert code == 0 && strings.Contains(rec.Text(), "[table-rows]") && strings.Contains(rec.Text(), "rows of one table")
+	assert read("/ws/"+RatchetFileOf("table-rows")) == ". exact 1 similar 0\n"
+	let frec = io.NewRecorder()
+	let fixed = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: frec, io.Stderr: frec } {
+		RunFix([]string{}, "/ws", []string{})
+	}
+	assert fixed == 0
+	let kept = read("/ws/p/twice.ergo")
+	assert strings.Count(kept, "assert Twice(2) == 4") == 1 && strings.Contains(kept, "test Trims") && strings.Contains(frec.Text(), "table-rows")
+	let again = io.NewRecorder()
+	let _ = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: again, io.Stderr: again } {
+		RunLint([]string{}, "/ws", []string{})
+	}
+	assert !strings.Contains(again.Text(), "[table-rows]") && read("/ws/"+RatchetFileOf("table-rows")) == ". exact 0 similar 0\n"
+}
+
 // Plain ergo lint over the module runs the workspace-reach rule, names the
 // destination and records the count; a later run that counts more than
 // the record fails.
@@ -1006,13 +1062,13 @@ test LintCmdRunsWorkspaceRuleAndHoldsTheRatchet {
 	assert code == 0
 	assert strings.Contains(rec.Text(), "[duplicate-func]") && strings.Contains(rec.Text(), "hoist it into m/app")
 	let ratchet = with context { fs.Files: mem } {
-		fs.Files.ReadFile("/ws/" + DuplicateRatchetFile) catch {
+		fs.Files.ReadFile("/ws/" + RatchetFileOf("duplicate-func")) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
 			""
 		}
 	}
 	assert ratchet == ". exact 1 similar 0\n"
-	mem.WriteFile("/ws/"+DuplicateRatchetFile, ". exact 0 similar 0\n") catch {
+	mem.WriteFile("/ws/"+RatchetFileOf("duplicate-func"), ". exact 0 similar 0\n") catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		assert false
 	}

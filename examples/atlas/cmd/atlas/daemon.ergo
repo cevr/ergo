@@ -235,7 +235,7 @@ func nextEpoch(store sqlite.Store) int fails os.Exit needs go.Foreign {
 	}
 }
 
-func runControlDaemon(srv serve.AtlasServer, store sqlite.Store, addr string, mode settings.ServeControl, nowMs int64) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+func runControlDaemon(srv serve.AtlasServer, store sqlite.Store, addr string, mode serveControl, nowMs int64) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	serve.ValidateBindAddr(addr) catch {
 	case serve.BindRefused as e:
 		return failExit(2, "atlas serve: \(e.Reason)")
@@ -277,7 +277,7 @@ func leaveBeforeCommit(ln own net.Listener, ctl own net.UnixListener, children o
 
 func afterCutover(done daemon.HandoverWorld) daemon.HandoverWorld { daemon.HandoverWorld{..daemon.FirstHandoverWorld(), CutoversDone: done.CutoversDone} }
 
-func runTakeOver(srv serve.AtlasServer, store sqlite.Store, mode settings.ServeTakeOver, nowMs int64) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+func runTakeOver(srv serve.AtlasServer, store sqlite.Store, mode serveTakeOver, nowMs int64) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	let out = io.NewHost()
 	out.Println("waiting for the handover")
 	let taken = with context { net.UnixNetwork: net.NewHost() } {
@@ -327,16 +327,100 @@ func runTakeOver(srv serve.AtlasServer, store sqlite.Store, mode settings.ServeT
 }
 
 func runServe(srv serve.AtlasServer, store sqlite.Store, parsed settings.ParsedArgs, nowFn func() int64) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
-	let mode = settings.ParseServeMode(parsed.Rest) catch {
+	let mode = parseServeMode(parsed.Rest) catch {
 	case settings.ConfigError as e:
 		return failExit(2, "atlas serve: \(e.Field): \(e.Reason)")
 	}
 	match mode {
-	case settings.ServePlain:
+	case servePlain:
 		try runServeHTTP(srv, parsed.HTTPAddr)
-	case settings.ServeControl as c:
+	case serveControl as c:
 		try runControlDaemon(srv, store, parsed.HTTPAddr, c, nowFn())
-	case settings.ServeTakeOver as t:
+	case serveTakeOver as t:
 		try runTakeOver(srv, store, t, nowFn())
+	}
+}
+
+type servePlain {}
+
+type serveControl {
+	Control    string,
+	Terminal   string,
+	SpoilImage bool,
+}
+
+type serveTakeOver {
+	Control string,
+	Abort   bool,
+}
+
+type serveMode = servePlain | serveControl | serveTakeOver
+
+func flagValue(rest []string, at int, name string) string fails settings.ConfigError {
+	if at+1 >= rest.Len() || rest[at+1] == "" {
+		return settings.ConfigError{Field: name, Reason: "missing value after \(name)"}
+	}
+	rest[at+1]
+}
+
+func parseServeMode(rest []string) serveMode fails settings.ConfigError {
+	let mut control = ""
+	let mut terminal = ""
+	let mut takeOver = ""
+	let mut abort = false
+	let mut spoil = false
+	let mut i = 0
+	for i < rest.Len() {
+		match rest[i] {
+		case "--control":
+			control = try flagValue(rest, i, "--control")
+			i = i + 2
+		case "--pty":
+			terminal = try flagValue(rest, i, "--pty")
+			i = i + 2
+		case "--take-over":
+			takeOver = try flagValue(rest, i, "--take-over")
+			i = i + 2
+		case "--abort":
+			abort = true
+			i = i + 1
+		case "--spoil-image":
+			spoil = true
+			i = i + 1
+		case "--json":
+			i = i + 1
+		case _:
+			return settings.ConfigError{Field: rest[i], Reason: "unknown serve flag"}
+		}
+	}
+	if takeOver != "" {
+		if control != "" || terminal != "" || spoil {
+			return settings.ConfigError{Field: "--take-over", Reason: "a successor takes its control socket and terminals from its predecessor"}
+		}
+		return serveTakeOver{Control: takeOver, Abort: abort}
+	}
+	if abort {
+		return settings.ConfigError{Field: "--abort", Reason: "only a successor (--take-over) aborts"}
+	}
+	if control != "" {
+		return serveControl{Control: control, Terminal: terminal, SpoilImage: spoil}
+	}
+	if spoil {
+		return settings.ConfigError{Field: "--spoil-image", Reason: "only a daemon with --control writes an image"}
+	}
+	if terminal != "" {
+		return settings.ConfigError{Field: "--pty", Reason: "a terminal child needs --control, to be handed over"}
+	}
+	servePlain
+}
+
+func serveCommand() Command {
+	Command{
+		Name:  "serve",
+		Usage: "atlas [--store PATH] serve [--http ADDR] [--control CONTROL [--pty PROGRAM] [--spoil-image] | --take-over CONTROL [--abort]]",
+		Help:  "serves HTTP (/healthz, /wellness, /host/capacity, /rpc/<Operation>, the per-thread /mcp with SHA-256 bearer auth). With --control it listens on the Unix socket CONTROL and runs PROGRAM on a pseudo-terminal; on SIGUSR1 it waits for a successor on CONTROL (SIGINT/SIGTERM or a second SIGUSR1 cancel the wait), writes its handover machine's state image to CONTROL.image, and hands over the listener, CONTROL, the terminal's master and the image (--spoil-image flips the image's last byte first). If the successor ends before the commit, it rolls back and still owns the terminal. --take-over dials CONTROL, adopts the sockets and terminals, maps the image and resumes from it (a refused image declines the cutover), commits the lease at the next epoch and serves on the same port; --abort ends before the commit.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runServe(e.Srv, e.Store, e.Parsed, e.Now)
+		},
 	}
 }
