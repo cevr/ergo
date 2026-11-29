@@ -64,7 +64,7 @@ let onMemoryGraphSha256 = context {
 	GraphReader: makeSampleMemoryGraph(oid.Sha256),
 }
 
-func makeSampleParsedChain() Chain fails testFail | Truncated | BadMagic | UnsupportedVersion | WrongFormat | CorruptChunk | MissingChunk | ChecksumMismatch | BadBaseChain | oid.Collision {
+func makeSampleParsedChain() Chain fails oracle.Mismatch | Truncated | BadMagic | UnsupportedVersion | WrongFormat | CorruptChunk | MissingChunk | ChecksumMismatch | BadBaseChain | oid.Collision {
 	let cid = try oid.HashObject(oid.Sha1, oid.Commit, "law-parsed-chain-commit".Bytes())
 	let tid = try oid.HashObject(oid.Sha1, oid.Tree, "law-parsed-chain-tree".Bytes())
 	let raw = try buildSyntheticGraphWithGDOV(cid, tid, uint64(1700000000), uint64(42))
@@ -72,69 +72,55 @@ func makeSampleParsedChain() Chain fails testFail | Truncated | BadMagic | Unsup
 	try BuildChain(oid.Sha1, []Graph{g})
 }
 
-let onParsedChainSha1 = context fails testFail | Truncated | BadMagic | UnsupportedVersion | WrongFormat | CorruptChunk | MissingChunk | ChecksumMismatch | BadBaseChain | oid.Collision {
+let onParsedChainSha1 = context fails oracle.Mismatch | Truncated | BadMagic | UnsupportedVersion | WrongFormat | CorruptChunk | MissingChunk | ChecksumMismatch | BadBaseChain | oid.Collision {
 	GraphReader: try makeSampleParsedChain(),
 }
 
-type testFail {
-	reason string,
-}
-
-func runGitOk(dir string, args []string, stdin string, pathEnv Map[string, string], step int) string fails testFail | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
-	let base = oracle.GitCommand(dir, args, pathEnv, oracle.StepEpoch(step))
-	let cmd = if stdin == "" { base } else { exec.WithStdin(base, stdin) }
-	let res = try exec.Runner.Run(cmd)
-	if res.Status != 0 {
-		return testFail{reason: "git failed: " + res.Stderr}
-	}
-	res.Stdout
-}
-
-func verifyChainAgainstParsedCommits(c Chain, fmt oid.Format) fails testFail | tree.CorruptCommit | tree.CorruptTag | tree.CorruptSignature | tree.WrongKind | tree.DepthExceeded | tree.MissingObject | tree.StoreError needs pack.ObjectStore {
+func verifyChainAgainstParsedCommits(c Chain, fmt oid.Format) fails oracle.Mismatch | tree.CorruptCommit | tree.CorruptTag | tree.CorruptSignature | tree.WrongKind | tree.DepthExceeded | tree.MissingObject | tree.StoreError needs pack.ObjectStore {
 	let n = c.CommitCount()
 	if n == 0 {
-		return testFail{reason: "empty commit graph chain"}
+		return oracle.Mismatch{Reason: "empty commit graph chain"}
 	}
 	for i in 0..n {
 		let info = match c.At(i) {
 		case option.Some[CommitInfo] as v:
 			v.Value
 		case option.None:
-			return testFail{reason: "At returned None"}
+			return oracle.Mismatch{Reason: "At returned None"}
 		}
 		let (_, parsed) = try tree.PeelToCommit(fmt, info.OID, 4, 1048576)
 		if !oid.Equal(info.TreeOID, parsed.Tree) {
-			return testFail{reason: "TreeOID mismatch for " + oid.Hex(info.OID)}
+			return oracle.Mismatch{Reason: "TreeOID mismatch for " + oid.Hex(info.OID)}
 		}
 		if info.Parents.Len() != parsed.Parents.Len() {
-			return testFail{reason: "parent count mismatch for " + oid.Hex(info.OID) + ": got \(info.Parents.Len()), want \(parsed.Parents.Len())"}
+			return oracle.Mismatch{Reason: "parent count mismatch for " + oid.Hex(info.OID) + ": got \(info.Parents.Len()), want \(parsed.Parents.Len())"}
 		}
 		for pi in 0..parsed.Parents.Len() {
 			if !oid.Equal(info.Parents[pi], parsed.Parents[pi]) {
-				return testFail{reason: "parent \(pi) OID mismatch for " + oid.Hex(info.OID)}
+				return oracle.Mismatch{Reason: "parent \(pi) OID mismatch for " + oid.Hex(info.OID)}
 			}
 		}
 		if info.CommitTime != uint64(parsed.Committer.Epoch) {
-			return testFail{reason: "commitTime mismatch for " + oid.Hex(info.OID)}
+			return oracle.Mismatch{Reason: "commitTime mismatch for " + oid.Hex(info.OID)}
 		}
 		if info.Generation == uint32(0) {
-			return testFail{reason: "expected positive generation number for " + oid.Hex(info.OID)}
+			return oracle.Mismatch{Reason: "expected positive generation number for " + oid.Hex(info.OID)}
 		}
 		for p in info.Parents {
 			match c.Lookup(p) {
 			case option.Some[CommitInfo] as pInfo:
 				if pInfo.Value.Generation >= info.Generation {
-					return testFail{reason: "parent generation not strictly less than child"}
+					return oracle.Mismatch{Reason: "parent generation not strictly less than child"}
 				}
 			case option.None:
-				return testFail{reason: "parent missing from graph chain"}
+				return oracle.Mismatch{Reason: "parent missing from graph chain"}
 			}
 		}
 	}
 }
 
-func verifyPathLogMatchesGit(repoDir string, c Chain, head oid.OID, queryPath string, pathEnv Map[string, string], step int) fails testFail | IOFailed | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner | pack.ObjectStore {
-	let raw = strings.TrimSpace(try runGitOk(repoDir, []string{"rev-list", oid.Hex(head), "--", queryPath}, "", pathEnv, step))
+func verifyPathLogMatchesGit(repoDir string, c Chain, head oid.OID, queryPath string, pathEnv Map[string, string], step int) fails oracle.Mismatch | IOFailed | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner | pack.ObjectStore {
+	let raw = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"rev-list", oid.Hex(head), "--", queryPath}, "", pathEnv, step))
 	let mut want = []string{}
 	if raw != "" {
 		for line in strings.Split(raw, "\n") {
@@ -146,42 +132,42 @@ func verifyPathLogMatchesGit(repoDir string, c Chain, head oid.OID, queryPath st
 	}
 	let gotOids = try PathLimitedLog(c, head, queryPath, 1048576)
 	if gotOids.Len() != want.Len() {
-		return testFail{reason: "PathLimitedLog count mismatch for \(queryPath): got \(gotOids.Len()), want \(want.Len())"}
+		return oracle.Mismatch{Reason: "PathLimitedLog count mismatch for \(queryPath): got \(gotOids.Len()), want \(want.Len())"}
 	}
 	for i in 0..want.Len() {
 		if oid.Hex(gotOids[i]) != want[i] {
-			return testFail{reason: "PathLimitedLog commit mismatch for \(queryPath) at \(i): got \(oid.Hex(gotOids[i])), want \(want[i])"}
+			return oracle.Mismatch{Reason: "PathLimitedLog commit mismatch for \(queryPath) at \(i): got \(oid.Hex(gotOids[i])), want \(want[i])"}
 		}
 	}
 }
 
-func verifyFormatCommitGraph(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv Map[string, string]) fails testFail | Truncated | BadMagic | UnsupportedVersion | WrongFormat | CorruptChunk | MissingChunk | ChecksumMismatch | BadBaseChain | IOFailed | tree.CorruptCommit | tree.CorruptTag | tree.CorruptSignature | tree.WrongKind | tree.DepthExceeded | tree.MissingObject | tree.StoreError | oid.BadHex | oid.WrongLength | oracle.Missing | oracle.Corrupt | oracle.Ambiguous | oracle.InvalidRef | oracle.Conflict | oracle.CommandFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs exec.Runner | fs.Files | fs.Writes | pack.ObjectStore {
+func verifyFormatCommitGraph(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv Map[string, string]) fails oracle.Mismatch | Truncated | BadMagic | UnsupportedVersion | WrongFormat | CorruptChunk | MissingChunk | ChecksumMismatch | BadBaseChain | IOFailed | tree.CorruptCommit | tree.CorruptTag | tree.CorruptSignature | tree.WrongKind | tree.DepthExceeded | tree.MissingObject | tree.StoreError | oid.BadHex | oid.WrongLength | oracle.Missing | oracle.Corrupt | oracle.Ambiguous | oracle.InvalidRef | oracle.Conflict | oracle.CommandFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs exec.Runner | fs.Files | fs.Writes | pack.ObjectStore {
 	let repoDir = try oracle.InitRepo(filepath.Join([]string{cwd, "repo"}), oracle.RepoSpec{Format: oFmt, Layout: oracle.Normal, DefaultBranch: "main"}, pathEnv, oracle.BaseEpoch)
 
 	try fs.Writes.MkdirAll(filepath.Join([]string{repoDir, "dir", "sub"}))
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "root.txt"}), "root v0\n")
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "dir", "sub", "deep.txt"}), "deep v0\n")
-	let _ = try runGitOk(repoDir, []string{"add", "."}, "", pathEnv, 1)
-	let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "root"}, "", pathEnv, 2)
-	let baseHex = strings.TrimSpace(try runGitOk(repoDir, []string{"rev-parse", "HEAD"}, "", pathEnv, 3))
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"add", "."}, "", pathEnv, 1)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"commit", "-q", "-m", "root"}, "", pathEnv, 2)
+	let baseHex = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"rev-parse", "HEAD"}, "", pathEnv, 3))
 
-	let _ = try runGitOk(repoDir, []string{"checkout", "-q", "-b", "b1"}, "", pathEnv, 4)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"checkout", "-q", "-b", "b1"}, "", pathEnv, 4)
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "b1.txt"}), "branch 1 file\n")
-	let _ = try runGitOk(repoDir, []string{"add", "b1.txt"}, "", pathEnv, 5)
-	let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "b1 commit"}, "", pathEnv, 6)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"add", "b1.txt"}, "", pathEnv, 5)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"commit", "-q", "-m", "b1 commit"}, "", pathEnv, 6)
 
-	let _ = try runGitOk(repoDir, []string{"checkout", "-q", "-b", "b2", baseHex}, "", pathEnv, 7)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"checkout", "-q", "-b", "b2", baseHex}, "", pathEnv, 7)
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "b2.txt"}), "branch 2 file\n")
-	let _ = try runGitOk(repoDir, []string{"add", "b2.txt"}, "", pathEnv, 8)
-	let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "b2 commit"}, "", pathEnv, 9)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"add", "b2.txt"}, "", pathEnv, 8)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"commit", "-q", "-m", "b2 commit"}, "", pathEnv, 9)
 
-	let _ = try runGitOk(repoDir, []string{"checkout", "-q", "main"}, "", pathEnv, 10)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"checkout", "-q", "main"}, "", pathEnv, 10)
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "main.txt"}), "main branch file\n")
-	let _ = try runGitOk(repoDir, []string{"add", "main.txt"}, "", pathEnv, 11)
-	let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "main commit"}, "", pathEnv, 12)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"add", "main.txt"}, "", pathEnv, 11)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"commit", "-q", "-m", "main commit"}, "", pathEnv, 12)
 
-	let _ = try runGitOk(repoDir, []string{"merge", "-q", "--no-ff", "-m", "octopus merge", "b1", "b2"}, "", pathEnv, 13)
-	let mergeHex = strings.TrimSpace(try runGitOk(repoDir, []string{"rev-parse", "HEAD"}, "", pathEnv, 14))
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"merge", "-q", "--no-ff", "-m", "octopus merge", "b1", "b2"}, "", pathEnv, 13)
+	let mergeHex = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"rev-parse", "HEAD"}, "", pathEnv, 14))
 
 	for step in 0..5 {
 		if step%2 == 0 {
@@ -189,17 +175,17 @@ func verifyFormatCommitGraph(cwd string, oFmt oracle.OidFormat, fmt oid.Format, 
 		} else {
 			try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "other.txt"}), "other v\(step)\n")
 		}
-		let _ = try runGitOk(repoDir, []string{"add", "."}, "", pathEnv, 15+step*2)
-		let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "linear \(step)"}, "", pathEnv, 16+step*2)
+		let _ = try oracle.RunGitOkWith(repoDir, []string{"add", "."}, "", pathEnv, 15+step*2)
+		let _ = try oracle.RunGitOkWith(repoDir, []string{"commit", "-q", "-m", "linear \(step)"}, "", pathEnv, 16+step*2)
 	}
 
-	let _ = try runGitOk(repoDir, []string{"commit-graph", "write", "--reachable", "--changed-paths"}, "", pathEnv, 30)
-	let _ = try runGitOk(repoDir, []string{"commit-graph", "verify"}, "", pathEnv, 31)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"commit-graph", "write", "--reachable", "--changed-paths"}, "", pathEnv, 30)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"commit-graph", "verify"}, "", pathEnv, 31)
 
 	let infoDir = filepath.Join([]string{repoDir, ".git", "objects", "info"})
 	let monoChain = try OpenDir(fmt, infoDir)
 	if LayerCount(monoChain) != 1 {
-		return testFail{reason: "expected 1 layer in monolithic commit-graph"}
+		return oracle.Mismatch{Reason: "expected 1 layer in monolithic commit-graph"}
 	}
 	try verifyChainAgainstParsedCommits(monoChain, fmt)
 
@@ -208,16 +194,16 @@ func verifyFormatCommitGraph(cwd string, oFmt oracle.OidFormat, fmt oid.Format, 
 	case option.Some[CommitInfo] as v:
 		v.Value
 	case option.None:
-		return testFail{reason: "octopus merge commit missing from graph"}
+		return oracle.Mismatch{Reason: "octopus merge commit missing from graph"}
 	}
 	if mergeInfo.Parents.Len() != 3 {
-		return testFail{reason: "expected 3 parents on octopus merge via EDGE chunk"}
+		return oracle.Mismatch{Reason: "expected 3 parents on octopus merge via EDGE chunk"}
 	}
 
-	let head1 = try oid.ParseHex(fmt, strings.TrimSpace(try runGitOk(repoDir, []string{"rev-parse", "HEAD"}, "", pathEnv, 32)))
+	let head1 = try oid.ParseHex(fmt, strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"rev-parse", "HEAD"}, "", pathEnv, 32)))
 	let log1 = LogCommits(monoChain, head1, 0)
 	if log1.Len() != monoChain.CommitCount() {
-		return testFail{reason: "LogCommits count mismatch on monolithic graph"}
+		return oracle.Mismatch{Reason: "LogCommits count mismatch on monolithic graph"}
 	}
 	for qp in []string{"root.txt", "dir/sub/deep.txt", "b1.txt", "b2.txt", "other.txt", "does-not-exist.txt"} {
 		try verifyPathLogMatchesGit(repoDir, monoChain, head1, qp, pathEnv, 33)
@@ -234,25 +220,25 @@ func verifyFormatCommitGraph(cwd string, oFmt oracle.OidFormat, fmt oid.Format, 
 		}
 	}
 	if prunedCount == 0 {
-		return testFail{reason: "expected Bloom filter to prune untouched commits for b1.txt"}
+		return oracle.Mismatch{Reason: "expected Bloom filter to prune untouched commits for b1.txt"}
 	}
 
-	let _ = try runGitOk(repoDir, []string{"commit-graph", "write", "--reachable", "--changed-paths", "--split=no-merge"}, "", pathEnv, 40)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"commit-graph", "write", "--reachable", "--changed-paths", "--split=no-merge"}, "", pathEnv, 40)
 	for extra in 0..3 {
 		try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "root.txt"}), "root split v\(extra)\n")
-		let _ = try runGitOk(repoDir, []string{"add", "root.txt"}, "", pathEnv, 41+extra*2)
-		let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "split commit \(extra)"}, "", pathEnv, 42+extra*2)
+		let _ = try oracle.RunGitOkWith(repoDir, []string{"add", "root.txt"}, "", pathEnv, 41+extra*2)
+		let _ = try oracle.RunGitOkWith(repoDir, []string{"commit", "-q", "-m", "split commit \(extra)"}, "", pathEnv, 42+extra*2)
 	}
-	let _ = try runGitOk(repoDir, []string{"commit-graph", "write", "--reachable", "--changed-paths", "--split=no-merge"}, "", pathEnv, 50)
-	let _ = try runGitOk(repoDir, []string{"commit-graph", "verify"}, "", pathEnv, 51)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"commit-graph", "write", "--reachable", "--changed-paths", "--split=no-merge"}, "", pathEnv, 50)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"commit-graph", "verify"}, "", pathEnv, 51)
 
 	let splitChain = try OpenDir(fmt, infoDir)
 	if LayerCount(splitChain) < 2 {
-		return testFail{reason: "expected at least 2 layers in split commit-graph chain"}
+		return oracle.Mismatch{Reason: "expected at least 2 layers in split commit-graph chain"}
 	}
 	try verifyChainAgainstParsedCommits(splitChain, fmt)
 
-	let head2 = try oid.ParseHex(fmt, strings.TrimSpace(try runGitOk(repoDir, []string{"rev-parse", "HEAD"}, "", pathEnv, 52)))
+	let head2 = try oid.ParseHex(fmt, strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"rev-parse", "HEAD"}, "", pathEnv, 52)))
 	for qp in []string{"root.txt", "dir/sub/deep.txt", "b1.txt", "b2.txt", "other.txt", "does-not-exist.txt"} {
 		try verifyPathLogMatchesGit(repoDir, splitChain, head2, qp, pathEnv, 53)
 	}
@@ -285,7 +271,7 @@ func appendU64BE(out []byte, v uint64) []byte {
 	appendU32BE(res, uint32(v&uint64(0xffffffff)))
 }
 
-func buildSyntheticGraphWithGDOV(commitId oid.OID, treeId oid.OID, ctime uint64, ovOffset uint64) []byte fails testFail {
+func buildSyntheticGraphWithGDOV(commitId oid.OID, treeId oid.OID, ctime uint64, ovOffset uint64) []byte fails oracle.Mismatch {
 	let chunkCount = 5
 	let tableEnd = uint64(8 + (chunkCount+1)*12)
 	let oidfOff = tableEnd
@@ -323,7 +309,7 @@ func buildSyntheticGraphWithGDOV(commitId oid.OID, treeId oid.OID, ctime uint64,
 
 	let sum = sha1dc.Sum(raw) catch {
 	case sha1dc.CollisionDetected:
-		return testFail{reason: "unexpected sha1 collision"}
+		return oracle.Mismatch{Reason: "unexpected sha1 collision"}
 	}
 	for i in 0..20 {
 		raw = raw.Append(sum[i])

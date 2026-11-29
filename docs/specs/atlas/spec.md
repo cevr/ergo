@@ -72,7 +72,8 @@ Every conversation—whether executed by Claude Code, Codex app-server, Antigrav
 - **Session:** Ephemeral live attachment between a thread and an adapter runtime (`Meta` child process group or `Direct` runner). One owner instance tag `<serverID>/<epoch>` identifies volatile in-memory calls owned by that server process.
 - **Turn:** One step from prompt dispatch to completion, interrupted cancellation, or failure classification (`usage_limit` with `resetAt` | `provider_error` | `transport_error` | `permission_error` | `validation_error` | `unknown`). Bookkeeping settles out of band so late post-turn bookkeeping never keeps the active indicator lit (D6).
 - **Recursive Subagent Tree:**
-  - Any session (`root`, `planner`, `implementor`, `verifier`, `reviewer`, nested worker) may spawn child subagents subject to role policy (`agents` policy matrix).
+  - Any session (`root`, `implementor`, `verifier`, nested worker) may spawn child subagents subject to role policy (`agents` policy matrix).
+  - **One unit machine (`ATLAS-ONE-MACHINE`, [units.md](units.md)):** a unit runs implement -> verify (by running) -> land. There is no planner role and no planning state; the `root` orchestrator writes each unit's goal and Done line itself.
   - Neither a parent nor a child blocks synchronously awaiting descendants past short budgets: long subagent work returns a `subagent` handle immediately (`cut` / `tools.start.subagent` / async spawn).
   - **Hand-back law:** A child session with any open handle cannot finalize its hand-back to its parent; settles wake the **child** first, which then produces one final hand-back waking the **parent** (`kernel/spec.md` W8).
 

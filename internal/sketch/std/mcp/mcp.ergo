@@ -17,6 +17,7 @@ import json
 import jsonschema
 import option
 import queue
+import rpc
 import strings
 import sync
 import task
@@ -322,6 +323,52 @@ func Call(s Server, name string, arguments json.Value) json.Value fails ToolErro
 		}
 	}
 	UnknownTool{Name: name}
+}
+
+// CallThrough is the result of the tool name of s with arguments, carried
+// through the protocol as a client carries it: the tools/call message,
+// answered by Handle, and its result read back. A server that refuses
+// the message, does not answer, or answers no Called fails Transport.
+func CallThrough(s Server, name string, arguments json.Value) Called fails rpc.Transport {
+	let message = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":" + quoted(name) + ",\"arguments\":" + json.Encode(valueCodec(), arguments) + "}}"
+	match Handle(s, message) {
+	case Answered as a:
+		json.Decode(json.Codec[Called]{MaxBytes: 0, MaxDepth: 0}, a.Result) catch {
+		case _:
+			return rpc.Transport{Reason: "a tool's result is not one: " + a.Result}
+		}
+	case Refused as e:
+		rpc.Transport{Reason: "the server refused the call: " + e.Message}
+	case Silent:
+		rpc.Transport{Reason: "the server did not answer the call"}
+	}
+}
+
+// CallThroughIsCall: a tool carried through the protocol gives what Call
+// gives, as one text block, and a tool the server lacks fails Transport.
+law CallThroughIsCall(names []string, pick int, asked string) {
+	let s = serverOf(names)
+	for n in names {
+		if n == asked {
+			return true
+		}
+	}
+	let missing = CallThrough(s, asked, json.Object{Members: []json.Member{}}) catch {
+	case rpc.Transport:
+		Called{Content: []Content{}, IsError: true}
+	}
+	if missing.Content.Len() != 0 {
+		return false
+	}
+	if names.Len() == 0 {
+		return true
+	}
+	let name = names[((pick%names.Len())+names.Len())%names.Len()]
+	let got = CallThrough(s, name, json.Object{Members: []json.Member{}}) catch {
+	case rpc.Transport:
+		return false
+	}
+	got == Called{Content: []Content{Content{Type: "text", Text: quoted(name)}}, IsError: false}
 }
 
 // Info is the server's name and version, as initialize gives them.

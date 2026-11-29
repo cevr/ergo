@@ -154,6 +154,28 @@ func IsNaN(f float64) bool { math.IsNaN(f) }
 // -Inf when it is less, and either when it is 0.
 func IsInf(f float64, sign int) bool { math.IsInf(f, sign) }
 
+// Clamp is v held to lo..hi: lo when v is below lo, hi when v is above
+// hi, else v (a NaN stays NaN). For lo above hi, a v below lo is lo and
+// any other is hi.
+func Clamp[T ordered](v T, lo T, hi T) T {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	v
+}
+
+// ClampHoldsToTheRange: of a range, Clamp is inside it, and is v when v
+// is.
+law ClampHoldsToTheRange(v int, a int, b int) {
+	let lo = if a < b { a } else { b }
+	let hi = if a < b { b } else { a }
+	let c = Clamp(v, lo, hi)
+	lo <= c && c <= hi && (v < lo || v > hi || c == v) && (v >= lo || c == lo) && (v <= hi || c == hi)
+}
+
 // MaxInt64 is the largest int64, Go's math.MaxInt64.
 func MaxInt64() int64 { 9223372036854775807 }
 

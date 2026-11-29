@@ -56,19 +56,6 @@ func sqFreshDir() string fails sqPathOpenErr needs go.Foreign {
 	dir
 }
 
-func sqRemoveFile(dir string, name string) needs go.Foreign {
-	let root = os.OpenRoot(dir) catch {
-	case go.Error:
-		return
-	}
-	root.Remove(name) catch {
-	case go.Error:
-	}
-	root.Close() catch {
-	case go.Error:
-	}
-}
-
 func sqInitSchema(db sqlite.DB) fails sqPathOpenErr needs go.Foreign {
 	let _ = db.Exec("CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v INTEGER NOT NULL)", []sql.Value{}) catch {
 	case _:
@@ -82,9 +69,7 @@ func sqCloseAndClean() needs go.Foreign {
 		h.Value.db.Close() catch {
 		case _:
 		}
-		sqRemoveFile(h.Value.dir, "wal.db")
-		sqRemoveFile(h.Value.dir, "wal.db-wal")
-		sqRemoveFile(h.Value.dir, "wal.db-shm")
+		sqlite.RemoveDatabase(h.Value.dir, "wal.db")
 		sqCurrent.Set(option.None)
 	case option.None:
 	}
@@ -327,9 +312,7 @@ func OpenSession(_ SqliteWALPathProvider, start sqPathState) fails sqPathOpenErr
 	let _ = start
 	sqCloseAndClean()
 	let dir = try sqFreshDir()
-	sqRemoveFile(dir, "wal.db")
-	sqRemoveFile(dir, "wal.db-wal")
-	sqRemoveFile(dir, "wal.db-shm")
+	sqlite.RemoveDatabase(dir, "wal.db")
 	let path = dir + "/wal.db"
 	let db = sqlite.Open(path) catch {
 	case _:

@@ -451,10 +451,10 @@ func (g *hubGen) file(ops []Op, docs map[string]string) string {
 	}
 	b.WriteString("}\n}\n\n")
 
-	b.WriteString("// valueOf is the JSON value text spells.\nfunc valueOf(text string) json.Value {\njson.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, text) catch {\ncase _:\njson.Null\n}\n}\n\n")
+	b.WriteString("")
 	b.WriteString("// Schema is the JSON schema of op's arguments: an object whose keys are\n// its parameters' JSON keys, or the fields of its one record parameter.\nfunc Schema(op Op) json.Value {\nmatch op {\n")
 	for _, op := range ops {
-		fmt.Fprintf(&b, "case %s:\nvalueOf(%s)\n", OpName(op.Name), lit(g.arguments(op)))
+		fmt.Fprintf(&b, "case %s:\njson.Literal(%s)\n", OpName(op.Name), lit(g.arguments(op)))
 	}
 	b.WriteString("}\n}\n\n")
 

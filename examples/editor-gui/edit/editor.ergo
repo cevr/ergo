@@ -1,3 +1,4 @@
+import math
 // The Editor machine. Editing types, erases, moves, undoes and redoes;
 // Selecting holds an anchor, and the next letter, erase or line break
 // replaces the text from the anchor to the caret; Searching holds a query
@@ -299,9 +300,9 @@ func Move(d Doc, sig Signal) int {
 		}
 		at
 	case Up as u:
-		ToLine(d, LineOf(d, d.Caret)-clampTo(u.N, 0, piece.Lines(d.Buf)))
+		ToLine(d, LineOf(d, d.Caret)-math.Clamp(u.N, 0, piece.Lines(d.Buf)))
 	case Down as w:
-		ToLine(d, LineOf(d, d.Caret)+clampTo(w.N, 0, piece.Lines(d.Buf)))
+		ToLine(d, LineOf(d, d.Caret)+math.Clamp(w.N, 0, piece.Lines(d.Buf)))
 	case Home:
 		LineStart(d, d.Caret)
 	case End:
@@ -320,19 +321,9 @@ func Move(d Doc, sig Signal) int {
 // ToLine is the caret on line n (clamped to the text's lines), at the
 // caret's column or the line's end when the line is shorter.
 func ToLine(d Doc, n int) int {
-	let line = clampTo(n, 1, piece.Lines(d.Buf))
+	let line = math.Clamp(n, 1, piece.Lines(d.Buf))
 	let start = piece.LineStart(d.Buf, line)
 	Forward(d, start, Column(d, d.Caret), piece.LineEnd(d.Buf, line))
-}
-
-func clampTo(v int, lo int, hi int) int {
-	if v < lo {
-		return lo
-	}
-	if v > hi {
-		return hi
-	}
-	v
 }
 
 // FirstFrom is the offset of the first match of query at or after from,

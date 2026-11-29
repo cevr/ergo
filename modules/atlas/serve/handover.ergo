@@ -1,19 +1,20 @@
 import github.com/cevr/ergo/modules/atlas/cutover
 import machines
 
-// HandoverAct is one transition of a live server-to-server cutover, mirroring models/cutover: H1 is the listening socket, H2 the control socket.
-type HandoverAct = StartNewServer{} | TransferH1{} | TransferH2{} | CommitCutover{} | AbortNewBeforeCommit{} | OldTriesActAfterCommit{} | FinishOldDrain{} | TriggerH1Event{} | DeliverH1Wake{} | CrashAndRecoverNewAfterCommit{}
+// HandoverAct is one transition of a live server-to-server cutover, mirroring models/cutover: H1 is the listening socket, H2 the control socket, H3 a terminal child (its PTY master and its process).
+type HandoverAct = StartNewServer{} | TransferH1{} | TransferH2{} | TransferH3{} | CommitCutover{} | AbortNewBeforeCommit{} | OldTriesActAfterCommit{} | FinishOldDrain{} | TriggerH1Event{} | DeliverH1Wake{} | CrashAndRecoverNewAfterCommit{} | ChildExits{} | OldObservesChildExit{} | NewObservesChildExit{}
 
 // HandoverFault is a fault injected into the handover step, mirroring the model's mutants.
-type HandoverFault = HandoverSound{} | FaultDualOwner{} | FaultBadRollbackDrop{} | FaultSplitBrain{} | FaultPrematureOldExit{} | FaultDoubleWakeCutover{}
+type HandoverFault = HandoverSound{} | FaultDualOwner{} | FaultBadRollbackDrop{} | FaultSplitBrain{} | FaultPrematureOldExit{} | FaultDoubleWakeCutover{} | FaultCommitWithoutChild{} | FaultStaleReaper{}
 
-// HandoverWorld is the old and new daemon, who owns each transferred descriptor, and a flag for each broken guarantee.
+// HandoverWorld is the old and new daemon, who owns each transferred descriptor, the terminal child's exit and who saw it, and a flag for each broken guarantee.
 type HandoverWorld {
 	Phase                   cutover.CutoverPhase,
 	OldLive                 bool,
 	NewLive                 bool,
 	OwnerH1                 cutover.LeaseOwner,
 	OwnerH2                 cutover.LeaseOwner,
+	OwnerH3                 cutover.LeaseOwner,
 	CommitPersisted         bool,
 	RolledBack              bool,
 	NewCrashedAfterCommit   bool,
@@ -23,9 +24,12 @@ type HandoverWorld {
 	WakeH1                  int,
 	DoubleWake              bool,
 	CutoversDone            int,
+	ChildExited             bool,
+	ExitsObserved           int,
+	ObservedByNonOwner      bool,
 }
 
-// FirstHandoverWorld is a lone old daemon owning both descriptors.
+// FirstHandoverWorld is a lone old daemon owning both sockets and a live terminal child.
 func FirstHandoverWorld() HandoverWorld {
 	HandoverWorld{
 		Phase:                   cutover.CutoverOld,
@@ -33,6 +37,7 @@ func FirstHandoverWorld() HandoverWorld {
 		NewLive:                 false,
 		OwnerH1:                 cutover.OwnerOld,
 		OwnerH2:                 cutover.OwnerOld,
+		OwnerH3:                 cutover.OwnerOld,
 		CommitPersisted:         false,
 		RolledBack:              false,
 		NewCrashedAfterCommit:   false,
@@ -42,12 +47,15 @@ func FirstHandoverWorld() HandoverWorld {
 		WakeH1:                  0,
 		DoubleWake:              false,
 		CutoversDone:            0,
+		ChildExited:             false,
+		ExitsObserved:           0,
+		ObservedByNonOwner:      false,
 	}
 }
 
-// CommitReady reports whether the new daemon may persist the cutover commit: it has adopted every transferred descriptor and the old one holds none.
-func CommitReady(h1 cutover.LeaseOwner, h2 cutover.LeaseOwner) bool {
-	h1 == cutover.OwnerNew && h2 == cutover.OwnerNew
+// CommitReady reports whether the new daemon may persist the cutover commit: it has adopted every transferred descriptor (both sockets and the terminal child) and the old one holds none.
+func CommitReady(h1 cutover.LeaseOwner, h2 cutover.LeaseOwner, h3 cutover.LeaseOwner) bool {
+	h1 == cutover.OwnerNew && h2 == cutover.OwnerNew && h3 == cutover.OwnerNew
 }
 
 // OldMayAct reports whether the old daemon may still act on what it handed over: only while no commit is persisted.
@@ -58,6 +66,11 @@ func OldMayAct(commitPersisted bool) bool {
 // OwnerAfterRollback is who owns a transferred descriptor once the new daemon aborts before the commit: the old daemon, always.
 func OwnerAfterRollback(_ cutover.LeaseOwner) cutover.LeaseOwner {
 	cutover.OwnerOld
+}
+
+// ObservesChildExit reports whether daemon me collects the terminal child's exit: only its owner h3, only while nobody has, and the new daemon only once the commit persisted (before it, an abort may hand the child back).
+func ObservesChildExit(h3 cutover.LeaseOwner, me cutover.LeaseOwner, commitPersisted bool, observed int) bool {
+	h3 == me && observed == 0 && (me == cutover.OwnerOld || commitPersisted)
 }
 
 func transferable(w HandoverWorld) bool {
@@ -71,24 +84,50 @@ func transferOwner(fault HandoverFault) cutover.LeaseOwner {
 	cutover.OwnerNew
 }
 
+func heldByNew(o cutover.LeaseOwner) bool {
+	o == cutover.OwnerNew || o == cutover.OwnerBoth
+}
+
 func rollback(s HandoverWorld, fault HandoverFault) HandoverWorld {
 	let mut w = s
 	w.NewLive = false
 	w.Phase = cutover.CutoverOld
 	w.RolledBack = true
 	if fault == FaultBadRollbackDrop {
-		if w.OwnerH1 == cutover.OwnerNew || w.OwnerH1 == cutover.OwnerBoth {
+		if heldByNew(w.OwnerH1) {
 			w.OwnerH1 = cutover.OwnerNone
 			w.SilentDrop = true
 		}
-		if w.OwnerH2 == cutover.OwnerNew || w.OwnerH2 == cutover.OwnerBoth {
+		if heldByNew(w.OwnerH2) {
 			w.OwnerH2 = cutover.OwnerNone
+			w.SilentDrop = true
+		}
+		if heldByNew(w.OwnerH3) {
+			w.OwnerH3 = cutover.OwnerNone
 			w.SilentDrop = true
 		}
 		return w
 	}
 	w.OwnerH1 = OwnerAfterRollback(w.OwnerH1)
 	w.OwnerH2 = OwnerAfterRollback(w.OwnerH2)
+	w.OwnerH3 = OwnerAfterRollback(w.OwnerH3)
+	w
+}
+
+func dropOldHeld(s HandoverWorld) HandoverWorld {
+	let mut w = s
+	if w.OwnerH1 == cutover.OwnerOld {
+		w.OwnerH1 = cutover.OwnerNone
+		w.SilentDrop = true
+	}
+	if w.OwnerH2 == cutover.OwnerOld {
+		w.OwnerH2 = cutover.OwnerNone
+		w.SilentDrop = true
+	}
+	if w.OwnerH3 == cutover.OwnerOld {
+		w.OwnerH3 = cutover.OwnerNone
+		w.SilentDrop = true
+	}
 	w
 }
 
@@ -98,6 +137,7 @@ func drainOld(s HandoverWorld, fault HandoverFault) machines.Decision[HandoverWo
 		return machines.Ignore
 	}
 	if w.CommitPersisted {
+		w = dropOldHeld(w)
 		w.OldLive = false
 		w.Phase = cutover.CutoverDone
 		w.CutoversDone = w.CutoversDone + 1
@@ -106,15 +146,8 @@ func drainOld(s HandoverWorld, fault HandoverFault) machines.Decision[HandoverWo
 	if fault != FaultPrematureOldExit || w.SilentDrop {
 		return machines.Ignore
 	}
+	w = dropOldHeld(w)
 	w.OldLive = false
-	if w.OwnerH1 == cutover.OwnerOld {
-		w.OwnerH1 = cutover.OwnerNone
-		w.SilentDrop = true
-	}
-	if w.OwnerH2 == cutover.OwnerOld {
-		w.OwnerH2 = cutover.OwnerNone
-		w.SilentDrop = true
-	}
 	machines.Enter[HandoverWorld]{Next: w}
 }
 
@@ -133,6 +166,37 @@ func deliverH1(s HandoverWorld, fault HandoverFault) machines.Decision[HandoverW
 		return machines.Enter[HandoverWorld]{Next: w}
 	}
 	machines.Ignore
+}
+
+func observeExit(s HandoverWorld, me cutover.LeaseOwner, fault HandoverFault) machines.Decision[HandoverWorld, string] {
+	let mut w = s
+	let live = if me == cutover.OwnerOld { w.OldLive } else { w.NewLive }
+	if !w.ChildExited || !live || w.ExitsObserved >= 2 {
+		return machines.Ignore
+	}
+	let stale = fault == FaultStaleReaper && me == cutover.OwnerOld && w.OwnerH3 == cutover.OwnerNew
+	if !ObservesChildExit(w.OwnerH3, me, w.CommitPersisted, w.ExitsObserved) && !stale {
+		return machines.Ignore
+	}
+	w.ExitsObserved = w.ExitsObserved + 1
+	if w.OwnerH3 != me {
+		w.ObservedByNonOwner = true
+	}
+	machines.Enter[HandoverWorld]{Next: w}
+}
+
+func commitCutover(s HandoverWorld, fault HandoverFault) machines.Decision[HandoverWorld, string] {
+	let mut w = s
+	if w.Phase != cutover.CutoverTransfer || !w.NewLive {
+		return machines.Ignore
+	}
+	let h3 = if fault == FaultCommitWithoutChild { cutover.OwnerNew } else { w.OwnerH3 }
+	if !CommitReady(w.OwnerH1, w.OwnerH2, h3) && fault != FaultDualOwner {
+		return machines.Ignore
+	}
+	w.CommitPersisted = true
+	w.Phase = cutover.CutoverCommitted
+	machines.Enter[HandoverWorld]{Next: w}
 }
 
 // StepHandover is the cutover transition under fault: HandoverSound is the design the serve handover implements.
@@ -161,16 +225,15 @@ func StepHandover(s HandoverWorld, act HandoverAct, fault HandoverFault) machine
 		w.Phase = cutover.CutoverTransfer
 		w.OwnerH2 = transferOwner(fault)
 		machines.Enter[HandoverWorld]{Next: w}
-	case CommitCutover:
-		if w.Phase != cutover.CutoverTransfer || !w.NewLive {
+	case TransferH3:
+		if !transferable(w) || w.OwnerH3 != cutover.OwnerOld {
 			return machines.Ignore
 		}
-		if !CommitReady(w.OwnerH1, w.OwnerH2) && fault != FaultDualOwner {
-			return machines.Ignore
-		}
-		w.CommitPersisted = true
-		w.Phase = cutover.CutoverCommitted
+		w.Phase = cutover.CutoverTransfer
+		w.OwnerH3 = transferOwner(fault)
 		machines.Enter[HandoverWorld]{Next: w}
+	case CommitCutover:
+		commitCutover(w, fault)
 	case AbortNewBeforeCommit:
 		if !w.NewLive || w.Phase == cutover.CutoverOld || w.CommitPersisted {
 			return machines.Ignore
@@ -202,39 +265,68 @@ func StepHandover(s HandoverWorld, act HandoverAct, fault HandoverFault) machine
 		machines.Enter[HandoverWorld]{Next: w}
 	case DeliverH1Wake:
 		deliverH1(w, fault)
+	case ChildExits:
+		if w.ChildExited {
+			return machines.Ignore
+		}
+		w.ChildExited = true
+		machines.Enter[HandoverWorld]{Next: w}
+	case OldObservesChildExit:
+		observeExit(w, cutover.OwnerOld, fault)
+	case NewObservesChildExit:
+		observeExit(w, cutover.OwnerNew, fault)
 	}
 }
 
+func allNew(w HandoverWorld) bool {
+	w.OwnerH1 == cutover.OwnerNew && w.OwnerH2 == cutover.OwnerNew && w.OwnerH3 == cutover.OwnerNew
+}
+func allOld(w HandoverWorld) bool {
+	w.OwnerH1 == cutover.OwnerOld && w.OwnerH2 == cutover.OwnerOld && w.OwnerH3 == cutover.OwnerOld
+}
+
 func handoverSingleOwner(w HandoverWorld) bool {
-	w.OwnerH1 != cutover.OwnerBoth && w.OwnerH2 != cutover.OwnerBoth && !w.OldReclaimedAfterCommit
+	w.OwnerH1 != cutover.OwnerBoth && w.OwnerH2 != cutover.OwnerBoth && w.OwnerH3 != cutover.OwnerBoth && !w.OldReclaimedAfterCommit
 }
 func handoverNoSilentDrop(w HandoverWorld) bool {
-	w.OwnerH1 != cutover.OwnerNone && w.OwnerH2 != cutover.OwnerNone && !w.SilentDrop
+	w.OwnerH1 != cutover.OwnerNone && w.OwnerH2 != cutover.OwnerNone && w.OwnerH3 != cutover.OwnerNone && !w.SilentDrop
 }
 func handoverSafeRollback(w HandoverWorld) bool {
-	!(w.CommitPersisted && w.RolledBack) && !(w.RolledBack && (w.OwnerH1 != cutover.OwnerOld || w.OwnerH2 != cutover.OwnerOld))
+	!(w.CommitPersisted && w.RolledBack) && !(w.RolledBack && !allOld(w))
 }
 func handoverNoSplitBrain(w HandoverWorld) bool { !w.OldReclaimedAfterCommit }
 func handoverOneWake(w HandoverWorld) bool      { w.WakeH1 <= 1 && !w.DoubleWake }
+func handoverChildExitOnce(w HandoverWorld) bool {
+	w.ExitsObserved <= 1 && !w.ObservedByNonOwner
+}
 
 func handoverCleanCompleted(w HandoverWorld) bool {
-	w.Phase == cutover.CutoverDone && w.CommitPersisted && !w.OldLive && w.NewLive && w.OwnerH1 == cutover.OwnerNew && w.OwnerH2 == cutover.OwnerNew
+	w.Phase == cutover.CutoverDone && w.CommitPersisted && !w.OldLive && w.NewLive && allNew(w)
 }
 func handoverRollbackRestoredOld(w HandoverWorld) bool {
-	w.RolledBack && !w.CommitPersisted && w.OwnerH1 == cutover.OwnerOld && w.OwnerH2 == cutover.OwnerOld && w.WakeH1 <= 1
+	w.RolledBack && !w.CommitPersisted && allOld(w) && w.WakeH1 <= 1
 }
 func handoverCrashRecoveredNew(w HandoverWorld) bool {
-	w.Phase == cutover.CutoverDone && w.CommitPersisted && w.NewCrashedAfterCommit && w.OwnerH1 == cutover.OwnerNew && w.OwnerH2 == cutover.OwnerNew
+	w.Phase == cutover.CutoverDone && w.CommitPersisted && w.NewCrashedAfterCommit && allNew(w)
 }
 func handoverEventSettledOnce(w HandoverWorld) bool {
 	w.Phase == cutover.CutoverDone && w.H1Settled && w.WakeH1 == 1 && !w.DoubleWake
+}
+func handoverChildSurvived(w HandoverWorld) bool {
+	handoverCleanCompleted(w) && !w.ChildExited
+}
+func handoverChildSeenByNew(w HandoverWorld) bool {
+	handoverCleanCompleted(w) && w.ChildExited && w.ExitsObserved == 1
+}
+func handoverChildSeenByOldAfterRollback(w HandoverWorld) bool {
+	handoverRollbackRestoredOld(w) && w.ChildExited && w.ExitsObserved == 1
 }
 
 func handoverDesign(s HandoverWorld, a HandoverAct) machines.Decision[HandoverWorld, string] {
 	StepHandover(s, a, HandoverSound)
 }
 
-// HandoverLifecycle is the serve daemon's live cutover of its listening and control sockets to a successor, mirroring models/cutover.
+// HandoverLifecycle is the serve daemon's live cutover of its listening and control sockets and its terminal child to a successor, mirroring models/cutover.
 type HandoverLifecycle machine[HandoverWorld, HandoverAct] {
 	initial: FirstHandoverWorld(),
 	step:    handoverDesign,
@@ -244,11 +336,15 @@ type HandoverLifecycle machine[HandoverWorld, HandoverAct] {
 	law SafeRollbackBeforeCommit always handoverSafeRollback,
 	law NoSplitBrainAfterCommit always handoverNoSplitBrain,
 	law AtMostOneWakeAcrossCutover always handoverOneWake,
+	law ChildExitObservedOnceByOwner always handoverChildExitOnce,
 
 	law CleanCutoverCompleted sometimes handoverCleanCompleted,
 	law SafeRollbackRestoredOld sometimes handoverRollbackRestoredOld,
 	law PostCommitCrashRecoveredNew sometimes handoverCrashRecoveredNew,
 	law EventSettledAcrossCutoverOnce sometimes handoverEventSettledOnce,
+	law ChildSurvivesCutover sometimes handoverChildSurvived,
+	law ChildExitSeenByNewOwner sometimes handoverChildSeenByNew,
+	law ChildExitSeenByOldAfterRollback sometimes handoverChildSeenByOldAfterRollback,
 }
 
 func brokeSingleOwner(w HandoverWorld) bool  { !handoverSingleOwner(w) }
@@ -256,12 +352,15 @@ func brokeHandoverDrop(w HandoverWorld) bool { !handoverNoSilentDrop(w) }
 func brokeRollback(w HandoverWorld) bool     { !handoverSafeRollback(w) || !handoverNoSilentDrop(w) }
 func brokeSplitBrain(w HandoverWorld) bool   { !handoverNoSplitBrain(w) }
 func brokeCutoverWake(w HandoverWorld) bool  { !handoverOneWake(w) }
+func brokeChildExit(w HandoverWorld) bool    { !handoverChildExitOnce(w) }
 
 func faultDualOwner(s HandoverWorld, a HandoverAct) machines.Decision[HandoverWorld, string]   { StepHandover(s, a, FaultDualOwner) }
 func faultBadRollback(s HandoverWorld, a HandoverAct) machines.Decision[HandoverWorld, string] { StepHandover(s, a, FaultBadRollbackDrop) }
 func faultSplitBrain(s HandoverWorld, a HandoverAct) machines.Decision[HandoverWorld, string]  { StepHandover(s, a, FaultSplitBrain) }
 func faultOldExit(s HandoverWorld, a HandoverAct) machines.Decision[HandoverWorld, string]     { StepHandover(s, a, FaultPrematureOldExit) }
 func faultCutoverWake(s HandoverWorld, a HandoverAct) machines.Decision[HandoverWorld, string] { StepHandover(s, a, FaultDoubleWakeCutover) }
+func faultNoChild(s HandoverWorld, a HandoverAct) machines.Decision[HandoverWorld, string]     { StepHandover(s, a, FaultCommitWithoutChild) }
+func faultStaleReap(s HandoverWorld, a HandoverAct) machines.Decision[HandoverWorld, string]   { StepHandover(s, a, FaultStaleReaper) }
 
 // HandoverDualOwnerTransfer shows SingleOwnerInvariant catches a transfer that leaves a descriptor owned by both daemons.
 type HandoverDualOwnerTransfer machine[HandoverWorld, HandoverAct] {
@@ -298,8 +397,22 @@ type HandoverDoubleWakeCutover machine[HandoverWorld, HandoverAct] {
 	law Breaks sometimes brokeCutoverWake,
 }
 
+// HandoverCommitWithoutChild shows ZeroSilentDrops catches a commit that leaves the terminal child with the old daemon, which then exits and drops it.
+type HandoverCommitWithoutChild machine[HandoverWorld, HandoverAct] {
+	initial: FirstHandoverWorld(),
+	step:    faultNoChild,
+	law Breaks sometimes brokeHandoverDrop,
+}
+
+// HandoverStaleReaper shows ChildExitObservedOnceByOwner catches an old daemon that still collects the exit of a child it handed over.
+type HandoverStaleReaper machine[HandoverWorld, HandoverAct] {
+	initial: FirstHandoverWorld(),
+	step:    faultStaleReap,
+	law Breaks sometimes brokeChildExit,
+}
+
 func allHandoverActs() []HandoverAct {
-	[]HandoverAct{StartNewServer, TransferH1, TransferH2, CommitCutover, AbortNewBeforeCommit, OldTriesActAfterCommit, FinishOldDrain, TriggerH1Event, DeliverH1Wake, CrashAndRecoverNewAfterCommit}
+	[]HandoverAct{StartNewServer, TransferH1, TransferH2, TransferH3, CommitCutover, AbortNewBeforeCommit, OldTriesActAfterCommit, FinishOldDrain, TriggerH1Event, DeliverH1Wake, CrashAndRecoverNewAfterCommit, ChildExits, OldObservesChildExit, NewObservesChildExit}
 }
 
 func nextHandover(w HandoverWorld, a HandoverAct) HandoverWorld {
@@ -314,7 +427,7 @@ func nextHandover(w HandoverWorld, a HandoverAct) HandoverWorld {
 func seededHandoverWorld(seed int) HandoverWorld {
 	let acts = allHandoverActs()
 	let mut x = ((seed % 1000003) + 1000003) % 1000003
-	let steps = x % 16
+	let steps = x % 24
 	let mut w = FirstHandoverWorld()
 	let mut i = 0
 	for i < steps {
@@ -330,7 +443,7 @@ law StartNewServerQuiescesOld(seed int) {
 	let w = seededHandoverWorld(seed)
 	let n = nextHandover(w, StartNewServer)
 	if w.Phase == cutover.CutoverOld && w.OldLive && !w.NewLive {
-		return n.NewLive && n.Phase == cutover.CutoverQuiesce && n.OwnerH1 == w.OwnerH1 && n.OwnerH2 == w.OwnerH2
+		return n.NewLive && n.Phase == cutover.CutoverQuiesce && n.OwnerH1 == w.OwnerH1 && n.OwnerH2 == w.OwnerH2 && n.OwnerH3 == w.OwnerH3
 	}
 	n == w
 }
@@ -340,7 +453,7 @@ law TransferH1MovesListenerToNew(seed int) {
 	let w = seededHandoverWorld(seed)
 	let n = nextHandover(w, TransferH1)
 	if transferable(w) && w.OwnerH1 == cutover.OwnerOld {
-		return n.OwnerH1 == cutover.OwnerNew && n.Phase == cutover.CutoverTransfer && n.OwnerH2 == w.OwnerH2
+		return n.OwnerH1 == cutover.OwnerNew && n.Phase == cutover.CutoverTransfer && n.OwnerH2 == w.OwnerH2 && n.OwnerH3 == w.OwnerH3
 	}
 	n == w
 }
@@ -350,27 +463,37 @@ law TransferH2MovesControlToNew(seed int) {
 	let w = seededHandoverWorld(seed)
 	let n = nextHandover(w, TransferH2)
 	if transferable(w) && w.OwnerH2 == cutover.OwnerOld {
-		return n.OwnerH2 == cutover.OwnerNew && n.Phase == cutover.CutoverTransfer && n.OwnerH1 == w.OwnerH1
+		return n.OwnerH2 == cutover.OwnerNew && n.Phase == cutover.CutoverTransfer && n.OwnerH1 == w.OwnerH1 && n.OwnerH3 == w.OwnerH3
 	}
 	n == w
 }
 
-// CommitCutoverNeedsEveryDescriptor: the commit persists only once the new daemon owns every transferred descriptor.
+// TransferH3MovesChildToNew: the terminal child (its PTY master and its process) moves from the old daemon to the new one alone, and its exit, if any, stays unobserved.
+law TransferH3MovesChildToNew(seed int) {
+	let w = seededHandoverWorld(seed)
+	let n = nextHandover(w, TransferH3)
+	if transferable(w) && w.OwnerH3 == cutover.OwnerOld {
+		return n.OwnerH3 == cutover.OwnerNew && n.Phase == cutover.CutoverTransfer && n.OwnerH1 == w.OwnerH1 && n.OwnerH2 == w.OwnerH2 && n.ExitsObserved == w.ExitsObserved
+	}
+	n == w
+}
+
+// CommitCutoverNeedsEveryDescriptor: the commit persists only once the new daemon owns every transferred descriptor, the terminal child included.
 law CommitCutoverNeedsEveryDescriptor(seed int) {
 	let w = seededHandoverWorld(seed)
 	let n = nextHandover(w, CommitCutover)
-	if w.Phase == cutover.CutoverTransfer && w.NewLive && w.OwnerH1 == cutover.OwnerNew && w.OwnerH2 == cutover.OwnerNew {
+	if w.Phase == cutover.CutoverTransfer && w.NewLive && allNew(w) {
 		return n.CommitPersisted && n.Phase == cutover.CutoverCommitted
 	}
 	n == w
 }
 
-// AbortBeforeCommitRestoresOld: an abort before the commit hands every descriptor back to the old daemon; after the commit it is refused.
+// AbortBeforeCommitRestoresOld: an abort before the commit hands every descriptor and the terminal child back to the old daemon; after the commit it is refused.
 law AbortBeforeCommitRestoresOld(seed int) {
 	let w = seededHandoverWorld(seed)
 	let n = nextHandover(w, AbortNewBeforeCommit)
 	if w.NewLive && w.Phase != cutover.CutoverOld && !w.CommitPersisted {
-		return !n.NewLive && n.RolledBack && n.Phase == cutover.CutoverOld && n.OwnerH1 == cutover.OwnerOld && n.OwnerH2 == cutover.OwnerOld
+		return !n.NewLive && n.RolledBack && n.Phase == cutover.CutoverOld && allOld(n)
 	}
 	n == w
 }
@@ -380,12 +503,12 @@ law OldCannotActAfterCommit(seed int) {
 	nextHandover(seededHandoverWorld(seed), OldTriesActAfterCommit) == seededHandoverWorld(seed)
 }
 
-// FinishOldDrainOnlyAfterCommit: the old daemon exits only after the commit persisted, and then the cutover is done.
+// FinishOldDrainOnlyAfterCommit: the old daemon exits only after the commit persisted, and then the cutover is done with nothing dropped.
 law FinishOldDrainOnlyAfterCommit(seed int) {
 	let w = seededHandoverWorld(seed)
 	let n = nextHandover(w, FinishOldDrain)
 	if w.OldLive && w.CommitPersisted {
-		return !n.OldLive && n.Phase == cutover.CutoverDone && n.CutoversDone == w.CutoversDone+1
+		return !n.OldLive && n.Phase == cutover.CutoverDone && n.CutoversDone == w.CutoversDone+1 && !n.SilentDrop
 	}
 	n == w
 }
@@ -395,7 +518,7 @@ law CrashAfterCommitKeepsNewOwner(seed int) {
 	let w = seededHandoverWorld(seed)
 	let n = nextHandover(w, CrashAndRecoverNewAfterCommit)
 	if w.CommitPersisted && w.NewLive && !w.NewCrashedAfterCommit {
-		return n.NewCrashedAfterCommit && n.OwnerH1 == w.OwnerH1 && n.OwnerH2 == w.OwnerH2 && n.CommitPersisted
+		return n.NewCrashedAfterCommit && n.OwnerH1 == w.OwnerH1 && n.OwnerH2 == w.OwnerH2 && n.OwnerH3 == w.OwnerH3 && n.CommitPersisted
 	}
 	n == w
 }
@@ -416,6 +539,36 @@ law DeliverH1WakeOnce(seed int) {
 	let n = nextHandover(w, DeliverH1Wake)
 	if w.H1Settled && w.WakeH1 == 0 {
 		return n.WakeH1 == 1
+	}
+	n == w
+}
+
+// ChildExitsOnce: the terminal child ends once, wherever it is, and its ending changes no owner.
+law ChildExitsOnce(seed int) {
+	let w = seededHandoverWorld(seed)
+	let n = nextHandover(w, ChildExits)
+	if !w.ChildExited {
+		return n.ChildExited && n.OwnerH3 == w.OwnerH3 && n.ExitsObserved == w.ExitsObserved
+	}
+	n == w
+}
+
+// OldObservesChildExitAsOwner: the old daemon collects the child's exit once, and only while it owns the child.
+law OldObservesChildExitAsOwner(seed int) {
+	let w = seededHandoverWorld(seed)
+	let n = nextHandover(w, OldObservesChildExit)
+	if w.ChildExited && w.OldLive && w.OwnerH3 == cutover.OwnerOld && w.ExitsObserved == 0 {
+		return n.ExitsObserved == 1 && !n.ObservedByNonOwner
+	}
+	n == w
+}
+
+// NewObservesChildExitAfterCommit: the new daemon collects the child's exit once, and only once it owns the child under a persisted commit.
+law NewObservesChildExitAfterCommit(seed int) {
+	let w = seededHandoverWorld(seed)
+	let n = nextHandover(w, NewObservesChildExit)
+	if w.ChildExited && w.NewLive && w.OwnerH3 == cutover.OwnerNew && w.CommitPersisted && w.ExitsObserved == 0 {
+		return n.ExitsObserved == 1 && !n.ObservedByNonOwner
 	}
 	n == w
 }

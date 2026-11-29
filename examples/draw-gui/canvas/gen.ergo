@@ -1,3 +1,4 @@
+import math
 // A generated session: the workload of the program at any size, drawn
 // from the Random in the context, so a seed replays it.
 
@@ -27,8 +28,8 @@ func Generate(n int) string needs rand.Random {
 		let mut y = rand.Random.IntN(600)
 		b.WriteString("down \(x) \(y)\n")
 		for _ in 0..1+rand.Random.IntN(200) {
-			x = Clamp(x+rand.Random.IntN(9)-4, 0, 799)
-			y = Clamp(y+rand.Random.IntN(9)-4, 0, 599)
+			x = math.Clamp(x+rand.Random.IntN(9)-4, 0, 799)
+			y = math.Clamp(y+rand.Random.IntN(9)-4, 0, 599)
 			b.WriteString("move \(x) \(y)\n")
 		}
 		b.WriteString("up \(x) \(y)\n")

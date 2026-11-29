@@ -1,0 +1,104 @@
+{
+  "about": "compiler/semhash: semantic hashes of a package's top-level declarations (EXACT and SHAPE from one walk over bind's resolution), the Merkle fold over strongly connected parts, the imported names each declaration reaches, the reuse key and the step counter.",
+  "mutants": [
+    {
+      "name": "semhash-local-by-name",
+      "file": "compiler/semhash/walk.ergo",
+      "decl": "ident",
+      "from": "\t\t\ttag(w, byte('U'))\n\t\t\tnum(w, int(w.ordVal[i]))\n",
+      "to": "\t\t\ttag(w, byte('U'))\n\t\t\tstr(w, text)\n",
+      "rule": "A use of a local counts by the order the local is bound, never by its name.",
+      "killers": ["compiler/semhash:law:LocalNamesDoNotCount"]
+    },
+    {
+      "name": "semhash-literal-in-shape",
+      "file": "compiler/semhash/walk.ergo",
+      "decl": "lit",
+      "from": "\ttag(w, syntax.TokKind(w.p, j))\n\tstrX(w, syntax.TokText(w.p, j))\n",
+      "to": "\ttag(w, syntax.TokKind(w.p, j))\n\tstr(w, syntax.TokText(w.p, j))\n",
+      "rule": "SHAPE erases a literal's text and keeps its kind.",
+      "killers": ["compiler/semhash:law:LiteralsCountInExactAlone"]
+    },
+    {
+      "name": "semhash-literal-dropped",
+      "file": "compiler/semhash/walk.ergo",
+      "decl": "lit",
+      "from": "\ttag(w, syntax.TokKind(w.p, j))\n\tstrX(w, syntax.TokText(w.p, j))\n",
+      "to": "\ttag(w, syntax.TokKind(w.p, j))\n",
+      "rule": "EXACT holds a literal's text.",
+      "killers": ["compiler/semhash:law:LiteralsCountInExactAlone"]
+    },
+    {
+      "name": "semhash-callee-by-mark",
+      "file": "compiler/semhash/walk.ergo",
+      "decl": "ref",
+      "from": "\ttag(w, byte('R'))\n\tw.x = w.x.AppendString(w.exact[t])\n\tw.sh = w.sh.AppendString(w.shape[t])\n",
+      "to": "\ttag(w, byte('R'))\n",
+      "rule": "A use of a package declaration outside the part counts by that declaration's hashes (Merkle).",
+      "killers": ["compiler/semhash:law:CalleesAndTypesCount"]
+    },
+    {
+      "name": "semhash-shape-reads-callee-exact",
+      "file": "compiler/semhash/walk.ergo",
+      "decl": "ref",
+      "from": "\tw.sh = w.sh.AppendString(w.shape[t])\n",
+      "to": "\tw.sh = w.sh.AppendString(w.exact[t])\n",
+      "rule": "SHAPE folds in a callee's SHAPE, so a callee's literal changes the caller's EXACT alone.",
+      "killers": ["compiler/semhash:law:CalleesAndTypesCount"]
+    },
+    {
+      "name": "semhash-part-in-member-order",
+      "file": "compiler/semhash/semhash.ergo",
+      "decl": "hashPart",
+      "from": "\t\tlet px = strings.Join(slices.Sort(slices.Clone(lx)), \"\")\n",
+      "to": "\t\tlet px = strings.Join(slices.Clone(lx), \"\")\n",
+      "rule": "A recursive part folds its members' digests sorted, so declaration order does not count.",
+      "killers": ["compiler/semhash:law:DeclarationOrderDoesNotCount"]
+    },
+    {
+      "name": "semhash-set-in-written-order",
+      "file": "compiler/semhash/walk.ergo",
+      "decl": "setList",
+      "from": "\tfor t in slices.Sort(xs) {\n",
+      "to": "\tfor t in xs {\n",
+      "rule": "An error row and a needs list count as sets.",
+      "killers": ["compiler/semhash:law:EffectRowsAreSets"]
+    },
+    {
+      "name": "semhash-reuse-ignores-interface",
+      "file": "compiler/semhash/semhash.ergo",
+      "decl": "ReuseKey",
+      "from": "\t\tb = lenText(b, pi)\n",
+      "to": "\t\tb = lenText(b, \"\")\n",
+      "rule": "The reuse key holds the interface print of each import the declaration reaches.",
+      "killers": ["compiler/semhash:law:ReuseKeyCountsReachedImports"]
+    },
+    {
+      "name": "semhash-imports-not-transitive",
+      "file": "compiler/semhash/semhash.ergo",
+      "decl": "hashPart",
+      "from": "\t\t\tif !w.inPart[x] {\n",
+      "to": "\t\t\tif false && !w.inPart[x] {\n",
+      "rule": "A declaration reaches the imports of the package declarations it refers to.",
+      "killers": ["compiler/semhash:law:ReuseKeyCountsReachedImports"]
+    },
+    {
+      "name": "semhash-qualifier-unread",
+      "file": "compiler/semhash/walk.ergo",
+      "decl": "qualifier",
+      "from": "\tcase bind.Outside:\n\t\timportNamed(w, tokText(w.p, syntax.NameOf(w.p.Tree, x).Tok))\n",
+      "to": "\tcase bind.Outside:\n\t\toption.None\n",
+      "rule": "A selector into an import names path.Name and is listed among the declaration's imports.",
+      "killers": ["compiler/semhash:law:ReuseKeyCountsReachedImports"]
+    },
+    {
+      "name": "semhash-visits-count-bytes",
+      "file": "compiler/semhash/walk.ergo",
+      "decl": "enc",
+      "from": "func enc(w mut walker, n dense.ID[syntax.Node]) {\n\tw.visits = w.visits + 1\n",
+      "to": "func enc(w mut walker, n dense.ID[syntax.Node]) {\n\tw.visits = w.visits + 1 + w.x.Len()\n",
+      "rule": "The step count is linear in the package's rows: at most five per row.",
+      "killers": ["compiler/semhash:law:VisitsAreLinear"]
+    }
+  ]
+}

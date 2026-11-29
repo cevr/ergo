@@ -91,20 +91,6 @@ law EncodeParseTreeRoundTrips(seed string) {
 	parsed[0].Name == "a-file" && parsed[1].Name == "a" && parsed[2].Name == "a0" && parsed[3].Name == "a_b"
 }
 
-type testFail {
-	reason string,
-}
-
-func runGitOk(dir string, args []string, stdin string, pathEnv Map[string, string], step int) string fails testFail | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
-	let base = oracle.GitCommand(dir, args, pathEnv, oracle.StepEpoch(step))
-	let cmd = if stdin == "" { base } else { exec.WithStdin(base, stdin) }
-	let res = try exec.Runner.Run(cmd)
-	if res.Status != 0 {
-		return testFail{reason: "git failed: " + res.Stderr}
-	}
-	res.Stdout
-}
-
 type lsTreeRow {
 	mode string,
 	kind string,
@@ -113,7 +99,7 @@ type lsTreeRow {
 	path string,
 }
 
-func parseLsTreeLongZ(raw string) []lsTreeRow fails testFail {
+func parseLsTreeLongZ(raw string) []lsTreeRow fails oracle.Mismatch {
 	let mut rows = []lsTreeRow{}
 	for rec in strings.Split(raw, "\x00") {
 		if rec == "" {
@@ -121,11 +107,11 @@ func parseLsTreeLongZ(raw string) []lsTreeRow fails testFail {
 		}
 		let tabIdx = strings.Index(rec, "\t")
 		if tabIdx < 0 {
-			return testFail{reason: "missing tab in ls-tree -l -z record: " + rec}
+			return oracle.Mismatch{Reason: "missing tab in ls-tree -l -z record: " + rec}
 		}
 		let meta = strings.Fields(rec[:tabIdx])
 		if meta.Len() != 4 {
-			return testFail{reason: "expected 4 metadata fields in ls-tree -l -z: " + rec[:tabIdx]}
+			return oracle.Mismatch{Reason: "expected 4 metadata fields in ls-tree -l -z: " + rec[:tabIdx]}
 		}
 		rows = rows.Append(lsTreeRow{
 			mode: meta[0],
@@ -138,27 +124,27 @@ func parseLsTreeLongZ(raw string) []lsTreeRow fails testFail {
 	rows
 }
 
-func verifyWalkMatchesLsTree(repoDir string, fmt oid.Format, treeOid oid.OID, pathEnv Map[string, string], step int) fails testFail | CorruptTree | InvalidEntryName | UnsortedTree | DuplicateEntry | WrongKind | DepthExceeded | MissingObject | StoreError | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner | pack.ObjectStore {
-	let lsOut = try runGitOk(repoDir, []string{"ls-tree", "-r", "-l", "-z", "--full-tree", oid.Hex(treeOid)}, "", pathEnv, step)
+func verifyWalkMatchesLsTree(repoDir string, fmt oid.Format, treeOid oid.OID, pathEnv Map[string, string], step int) fails oracle.Mismatch | CorruptTree | InvalidEntryName | UnsortedTree | DuplicateEntry | WrongKind | DepthExceeded | MissingObject | StoreError | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner | pack.ObjectStore {
+	let lsOut = try oracle.RunGitOkWith(repoDir, []string{"ls-tree", "-r", "-l", "-z", "--full-tree", oid.Hex(treeOid)}, "", pathEnv, step)
 	let wantRows = try parseLsTreeLongZ(lsOut)
 	let got = try WalkTreeWithSizes(fmt, treeOid, 64, 16777216)
 	if got.Len() != wantRows.Len() {
-		return testFail{reason: "walk entry count mismatch: got \(got.Len()), want \(wantRows.Len())"}
+		return oracle.Mismatch{Reason: "walk entry count mismatch: got \(got.Len()), want \(wantRows.Len())"}
 	}
 	for i in 0..got.Len() {
 		let g = got[i]
 		let w = wantRows[i]
 		if g.Path != w.path {
-			return testFail{reason: "order/path mismatch at \(i): got \(g.Path), want \(w.path)"}
+			return oracle.Mismatch{Reason: "order/path mismatch at \(i): got \(g.Path), want \(w.path)"}
 		}
 		if ModeOctal(g.Mode) != w.mode {
-			return testFail{reason: "mode mismatch at \(g.Path): got \(ModeOctal(g.Mode)), want \(w.mode)"}
+			return oracle.Mismatch{Reason: "mode mismatch at \(g.Path): got \(ModeOctal(g.Mode)), want \(w.mode)"}
 		}
 		if oid.KindName(g.Kind) != w.kind {
-			return testFail{reason: "kind mismatch at \(g.Path): got \(oid.KindName(g.Kind)), want \(w.kind)"}
+			return oracle.Mismatch{Reason: "kind mismatch at \(g.Path): got \(oid.KindName(g.Kind)), want \(w.kind)"}
 		}
 		if oid.Hex(g.OID) != w.hex {
-			return testFail{reason: "OID mismatch at \(g.Path)"}
+			return oracle.Mismatch{Reason: "OID mismatch at \(g.Path)"}
 		}
 		let gotSizeStr = match g.Size {
 		case option.None:
@@ -167,21 +153,21 @@ func verifyWalkMatchesLsTree(repoDir string, fmt oid.Format, treeOid oid.OID, pa
 			strconv.Itoa(sz.Value)
 		}
 		if gotSizeStr != w.size {
-			return testFail{reason: "size mismatch at \(g.Path): got \(gotSizeStr), want \(w.size)"}
+			return oracle.Mismatch{Reason: "size mismatch at \(g.Path): got \(gotSizeStr), want \(w.size)"}
 		}
 		let looked = try LookupPath(fmt, treeOid, g.Path, 16777216)
 		match looked {
 		case option.None:
-			return testFail{reason: "LookupPath missed \(g.Path)"}
+			return oracle.Mismatch{Reason: "LookupPath missed \(g.Path)"}
 		case option.Some[Entry] as e:
 			if !oid.Equal(e.Value.OID, g.OID) || ModeOctal(e.Value.Mode) != ModeOctal(g.Mode) {
-				return testFail{reason: "LookupPath entry mismatch for \(g.Path)"}
+				return oracle.Mismatch{Reason: "LookupPath entry mismatch for \(g.Path)"}
 			}
 		}
 	}
 }
 
-func verifyFormatRepo(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv Map[string, string]) fails testFail | CorruptTree | InvalidEntryName | UnsortedTree | DuplicateEntry | CorruptCommit | CorruptTag | CorruptSignature | WrongKind | DepthExceeded | MissingObject | StoreError | oid.BadHex | oid.WrongLength | oid.Collision | oracle.Missing | oracle.Corrupt | oracle.Ambiguous | oracle.InvalidRef | oracle.Conflict | oracle.CommandFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs exec.Runner | fs.Files | fs.Writes | oracle.Symlinks | pack.ObjectStore {
+func verifyFormatRepo(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv Map[string, string]) fails oracle.Mismatch | CorruptTree | InvalidEntryName | UnsortedTree | DuplicateEntry | CorruptCommit | CorruptTag | CorruptSignature | WrongKind | DepthExceeded | MissingObject | StoreError | oid.BadHex | oid.WrongLength | oid.Collision | oracle.Missing | oracle.Corrupt | oracle.Ambiguous | oracle.InvalidRef | oracle.Conflict | oracle.CommandFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs exec.Runner | fs.Files | fs.Writes | oracle.Symlinks | pack.ObjectStore {
 	let repoDir = try oracle.InitRepo(filepath.Join([]string{cwd, "repo"}), oracle.RepoSpec{Format: oFmt, Layout: oracle.Normal, DefaultBranch: "main"}, pathEnv, oracle.BaseEpoch)
 
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "a-file"}), "dash comes before slash\n")
@@ -193,41 +179,41 @@ func verifyFormatRepo(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "a_b"}), "underscore comes after zero\n")
 	try oracle.Symlinks.CreateSymlink("a-file", filepath.Join([]string{repoDir, "sym"}))
 
-	let _ = try runGitOk(repoDir, []string{"add", "."}, "", pathEnv, 1)
-	let _ = try runGitOk(repoDir, []string{"update-index", "--chmod=+x", "a_b"}, "", pathEnv, 2)
-	let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "root commit\n\nwith body paragraph"}, "", pathEnv, 3)
-	let rootCommitHex = strings.TrimSpace(try runGitOk(repoDir, []string{"rev-parse", "HEAD"}, "", pathEnv, 4))
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"add", "."}, "", pathEnv, 1)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"update-index", "--chmod=+x", "a_b"}, "", pathEnv, 2)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"commit", "-q", "-m", "root commit\n\nwith body paragraph"}, "", pathEnv, 3)
+	let rootCommitHex = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"rev-parse", "HEAD"}, "", pathEnv, 4))
 
-	let _ = try runGitOk(repoDir, []string{"update-index", "--add", "--cacheinfo", "160000," + rootCommitHex + ",sub"}, "", pathEnv, 5)
-	let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "add gitlink sub"}, "", pathEnv, 6)
-	let baseHex = strings.TrimSpace(try runGitOk(repoDir, []string{"rev-parse", "HEAD"}, "", pathEnv, 7))
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"update-index", "--add", "--cacheinfo", "160000," + rootCommitHex + ",sub"}, "", pathEnv, 5)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"commit", "-q", "-m", "add gitlink sub"}, "", pathEnv, 6)
+	let baseHex = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"rev-parse", "HEAD"}, "", pathEnv, 7))
 
-	let _ = try runGitOk(repoDir, []string{"checkout", "-q", "-b", "b1"}, "", pathEnv, 8)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"checkout", "-q", "-b", "b1"}, "", pathEnv, 8)
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "b1.txt"}), "branch 1\n")
-	let _ = try runGitOk(repoDir, []string{"add", "b1.txt"}, "", pathEnv, 9)
-	let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "commit b1"}, "", pathEnv, 10)
-	let b1Hex = strings.TrimSpace(try runGitOk(repoDir, []string{"rev-parse", "HEAD"}, "", pathEnv, 11))
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"add", "b1.txt"}, "", pathEnv, 9)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"commit", "-q", "-m", "commit b1"}, "", pathEnv, 10)
+	let b1Hex = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"rev-parse", "HEAD"}, "", pathEnv, 11))
 
-	let _ = try runGitOk(repoDir, []string{"checkout", "-q", "-b", "b2", baseHex}, "", pathEnv, 12)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"checkout", "-q", "-b", "b2", baseHex}, "", pathEnv, 12)
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "b2.txt"}), "branch 2\n")
-	let _ = try runGitOk(repoDir, []string{"add", "b2.txt"}, "", pathEnv, 13)
-	let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "commit b2"}, "", pathEnv, 14)
-	let b2Hex = strings.TrimSpace(try runGitOk(repoDir, []string{"rev-parse", "HEAD"}, "", pathEnv, 15))
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"add", "b2.txt"}, "", pathEnv, 13)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"commit", "-q", "-m", "commit b2"}, "", pathEnv, 14)
+	let b2Hex = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"rev-parse", "HEAD"}, "", pathEnv, 15))
 
-	let _ = try runGitOk(repoDir, []string{"checkout", "-q", "main"}, "", pathEnv, 16)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"checkout", "-q", "main"}, "", pathEnv, 16)
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "m.txt"}), "main branch\n")
-	let _ = try runGitOk(repoDir, []string{"add", "m.txt"}, "", pathEnv, 17)
-	let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "commit main"}, "", pathEnv, 18)
-	let mainHex = strings.TrimSpace(try runGitOk(repoDir, []string{"rev-parse", "HEAD"}, "", pathEnv, 19))
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"add", "m.txt"}, "", pathEnv, 17)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"commit", "-q", "-m", "commit main"}, "", pathEnv, 18)
+	let mainHex = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"rev-parse", "HEAD"}, "", pathEnv, 19))
 
-	let _ = try runGitOk(repoDir, []string{"merge", "-q", "--no-ff", "-m", "octopus merge commit", "b1", "b2"}, "", pathEnv, 20)
-	let mergeHex = strings.TrimSpace(try runGitOk(repoDir, []string{"rev-parse", "HEAD"}, "", pathEnv, 21))
-	let mergeTreeHex = strings.TrimSpace(try runGitOk(repoDir, []string{"rev-parse", "HEAD^{tree}"}, "", pathEnv, 22))
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"merge", "-q", "--no-ff", "-m", "octopus merge commit", "b1", "b2"}, "", pathEnv, 20)
+	let mergeHex = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"rev-parse", "HEAD"}, "", pathEnv, 21))
+	let mergeTreeHex = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"rev-parse", "HEAD^{tree}"}, "", pathEnv, 22))
 
-	let _ = try runGitOk(repoDir, []string{"tag", "-a", "v1", "-m", "first annotated tag", mergeHex}, "", pathEnv, 23)
-	let tag1Hex = strings.TrimSpace(try runGitOk(repoDir, []string{"rev-parse", "refs/tags/v1"}, "", pathEnv, 24))
-	let _ = try runGitOk(repoDir, []string{"tag", "-a", "v2", "-m", "nested annotated tag", tag1Hex}, "", pathEnv, 25)
-	let tag2Hex = strings.TrimSpace(try runGitOk(repoDir, []string{"rev-parse", "refs/tags/v2"}, "", pathEnv, 26))
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"tag", "-a", "v1", "-m", "first annotated tag", mergeHex}, "", pathEnv, 23)
+	let tag1Hex = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"rev-parse", "refs/tags/v1"}, "", pathEnv, 24))
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"tag", "-a", "v2", "-m", "nested annotated tag", tag1Hex}, "", pathEnv, 25)
+	let tag2Hex = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"rev-parse", "refs/tags/v2"}, "", pathEnv, 26))
 
 	let rootCommitOid = try oid.ParseHex(fmt, rootCommitHex)
 	let mergeOid = try oid.ParseHex(fmt, mergeHex)
@@ -238,50 +224,50 @@ func verifyFormatRepo(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv
 
 	let (_, rootC) = try PeelToCommit(fmt, rootCommitOid, 8, 1048576)
 	if rootC.Parents.Len() != 0 {
-		return testFail{reason: "root commit should have 0 parents"}
+		return oracle.Mismatch{Reason: "root commit should have 0 parents"}
 	}
 	if !strings.Contains(rootC.Message, "with body paragraph") {
-		return testFail{reason: "root commit multiline message mismatch"}
+		return oracle.Mismatch{Reason: "root commit multiline message mismatch"}
 	}
 
 	let (peeledCommitOid, mergeC) = try PeelToCommit(fmt, tag2Oid, 8, 1048576)
 	if !oid.Equal(peeledCommitOid, mergeOid) {
-		return testFail{reason: "PeelToCommit from nested tag2 did not reach merge commit"}
+		return oracle.Mismatch{Reason: "PeelToCommit from nested tag2 did not reach merge commit"}
 	}
 	if mergeC.Parents.Len() != 3 {
-		return testFail{reason: "octopus merge expected 3 parents, got \(mergeC.Parents.Len())"}
+		return oracle.Mismatch{Reason: "octopus merge expected 3 parents, got \(mergeC.Parents.Len())"}
 	}
 	if oid.Hex(mergeC.Parents[0]) != mainHex || oid.Hex(mergeC.Parents[1]) != b1Hex || oid.Hex(mergeC.Parents[2]) != b2Hex {
-		return testFail{reason: "octopus merge parent OIDs mismatch"}
+		return oracle.Mismatch{Reason: "octopus merge parent OIDs mismatch"}
 	}
 	if mergeC.Author.Name == "" || mergeC.Author.Email == "" || mergeC.Author.Offset != "+0000" {
-		return testFail{reason: "commit author signature parse mismatch"}
+		return oracle.Mismatch{Reason: "commit author signature parse mismatch"}
 	}
 
 	let (peeledTreeOid, topEntries) = try PeelToTree(fmt, tag2Oid, 8, 1048576)
 	if !oid.Equal(peeledTreeOid, mergeTreeOid) {
-		return testFail{reason: "PeelToTree from nested tag2 did not reach merge tree"}
+		return oracle.Mismatch{Reason: "PeelToTree from nested tag2 did not reach merge tree"}
 	}
 	let reEncoded = try EncodeTree(fmt, topEntries)
 	let reHashed = try oid.HashObject(fmt, oid.Tree, reEncoded)
 	if !oid.Equal(reHashed, mergeTreeOid) {
-		return testFail{reason: "EncodeTree hash did not match C Git tree OID"}
+		return oracle.Mismatch{Reason: "EncodeTree hash did not match C Git tree OID"}
 	}
 
 	let tag2Obj = try readStoreObject(tag2Oid, 1048576)
 	let parsedTag2 = try ParseTag(fmt, tag2Obj.Data)
 	if parsedTag2.Name != "v2" || oid.KindName(parsedTag2.TargetKind) != "tag" || oid.Hex(parsedTag2.Target) != tag1Hex {
-		return testFail{reason: "parsed nested tag2 mismatch"}
+		return oracle.Mismatch{Reason: "parsed nested tag2 mismatch"}
 	}
 	if parsedTag2.Tagger == option.None {
-		return testFail{reason: "expected tagger on annotated tag2"}
+		return oracle.Mismatch{Reason: "expected tagger on annotated tag2"}
 	}
 
-	let _ = try runGitOk(repoDir, []string{"repack", "-ad", "-q"}, "", pathEnv, 28)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"repack", "-ad", "-q"}, "", pathEnv, 28)
 	try verifyWalkMatchesLsTree(repoDir, fmt, mergeTreeOid, pathEnv, 29)
 	let (peeledAfterRepack, _) = try PeelToTree(fmt, tag2Oid, 8, 1048576)
 	if !oid.Equal(peeledAfterRepack, mergeTreeOid) {
-		return testFail{reason: "PeelToTree mismatch after repack -ad"}
+		return oracle.Mismatch{Reason: "PeelToTree mismatch after repack -ad"}
 	}
 }
 
