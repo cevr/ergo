@@ -98,6 +98,9 @@ type walker {
 	// function's declared signature: a machine entry, which the typer does
 	// not type.
 	declSigs bool,
+	// escaped is the error row the last call walked under try escapes
+	// (call): a trailing block's binds a generic callee's row.
+	escaped []dense.ID[store.TKey],
 }
 
 type declItem { decl uint32, fnIdx int, file int, pos int }
@@ -369,6 +372,7 @@ func checkRange(env rowEnv, s store.Store, k expr.Pkg, items []declItem, from in
 		result:   option.None,
 		meter:    store.NewMeter(bodyCap),
 		declSigs: false,
+		escaped:  []dense.ID[store.TKey]{},
 	}
 	for idx in from..to {
 		out = out.Append(checkBody(env, &w, s, k, items[idx], bodyCap))
@@ -696,12 +700,26 @@ func walk(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 			tryCatch(env, w, s, k, x, y)
 			return
 		}
-		if syntax.KindOf(tr, y) == syntax.KCallExpr && plainTry(k, w.file, x, y) && infallibleCall(env, w, s, k, y) {
+		let plain = syntax.KindOf(tr, y) == syntax.KCallExpr && plainTry(k, w.file, x, y)
+		let bound = plain && blockBound(env, w, s, k, y)
+		if plain && !bound && infallibleCall(env, w, s, k, y) {
 			w.sites = w.sites.Append(site{at: x, kind: kInfallible, extra: []dense.ID[store.TKey]{}, lit: w.lit, block: w.block, depth: w.depth, decl: []dense.ID[store.TKey]{}})
 		}
 		w.tries = w.tries + 1
 		if syntax.KindOf(tr, y) == syntax.KCallExpr {
+			let at = w.sites.Len()
+			w.escaped = []dense.ID[store.TKey]{}
 			call(env, w, s, k, y, option.Some[dense.ID[syntax.Node]]{Value: x})
+			if bound && w.escaped.Len() == 0 && !w.meter.Out {
+				// The block binds the callee's whole row, and binds it
+				// empty: keep(1) { 2 } cannot fail (Error rows 6).
+				let mut sites = w.sites[0:at]
+				sites = sites.Append(site{at: x, kind: kInfallible, extra: []dense.ID[store.TKey]{}, lit: w.lit, block: w.block, depth: w.depth, decl: []dense.ID[store.TKey]{}})
+				for i in at..w.sites.Len() {
+					sites = sites.Append(w.sites[i])
+				}
+				w.sites = sites
+			}
 		} else {
 			walk(env, w, s, k, te.X)
 		}
@@ -994,6 +1012,7 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 		match esc {
 		case option.Some[dense.ID[syntax.Node]] as at:
 			let errs = boundRow(env, w, s, k, x, ops, row)
+			w.escaped = errs
 			if checkSimple(w, s, errs) {
 				escape(w, at.Value, errs)
 			}

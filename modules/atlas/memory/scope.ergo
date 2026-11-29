@@ -93,9 +93,6 @@ func scopeWithWake(dst State, src State, deliveryID string) State {
 }
 
 func scopeWithLease(dst State, src State, leaseID string) State {
-	if leaseID == "" {
-		return dst
-	}
 	match src.Leases.Get(leaseID) {
 	case option.None:
 		dst
@@ -326,6 +323,8 @@ func scopeKernelLeaseBootCmd(dst State, src State, cmd Command) State {
 			RequestOrder: src.RequestOrder,
 		}
 		scopeWithTree(d1, src, c.RootID)
+	case CmdEndRun, CmdRemoveRun, CmdRunRemoved:
+		scopeWithRun(dst, src, RunCommandSession(cmd))
 	case _:
 		dst
 	}

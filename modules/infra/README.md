@@ -4,7 +4,7 @@ An Ergo module of this repository (`modules/`, MK0): infrastructure as code in d
 
 | Package | What |
 | --- | --- |
-| `infra` | `Driver[P, A]` with its four laws, `Kind[P, A]`, `State[P]` and `Lock` with their laws, `Pass` (one plan, refreshing plan or apply), `Engine` (a kind in a pass), `Step`, `Begin`, `Finish` (the sweep), `Destroy`; `Deploy`, `WriteOutputs`, `OutputsSpec` (IA4); `Run`, `Exec`, `Deployment`, `Bound` (the command line, IA3) |
+| `infra` | `Driver[P, A]` with its four laws and their checks over `Calls`, `Kind[P, A]`, `State[P]` and `Lock` with their laws, `Pass` (one plan, refreshing plan or apply), `Engine` (a kind in a pass), `Step`, `Begin`, `Finish` (the sweep), `Destroy`; `Deploy`, `WriteOutputs`, `OutputsSpec` (IA4); `Run`, `Exec`, `Deployment`, `Bound` (the command line, IA3) |
 | `infra/memory` | a cloud of directories and files with a driver per kind, a state store, a lock, and a `Fuse` that fails a chosen call as a crash would; `Runners`, a `Runner` that runs nothing, with `Exit` for a runner that ends by itself |
 | `infra/local` | `Runners`, the `Runner` of child processes of this machine (std exec's `Spawner`): copies of one image, each in a process group of its own, stopped by pid and start time, so only a process it started is signalled |
 
@@ -18,7 +18,7 @@ An apply of an object writes its row `Creating`, calls the driver's `Apply`, and
 
 ## Laws
 
-- `Driver`: `AttrsIsApply`, `RetrySafe`, `ReadAfterApply`, `DeleteIsIdempotent`, run for `memory.Dirs` and `memory.Files`.
+- `Driver`: `AttrsIsApply`, `RetrySafe`, `ReadAfterApply`, `DeleteIsIdempotent`, run for `memory.Dirs` and `memory.Files`. Each calls its exported check (`AttrsIsApplyHolds` and the rest, over `Calls`, the driver's operations as values; `CallsOf` makes them from a driver), which `modules/qualify`'s `drivers` suite runs against a driver given at run time (`qualify infra ADDRESS`).
 - `State`: `PutThenGet`, `RemoveThenGet`; `Lock`: `LockExcludes`, `BreakNamesTheHolder`.
 - `memory.ApplyConverges`: the model-based test after `models/infra`, in a wider scope: six objects of two kinds, any props, two runners taking turns, a crash at any call to the cloud or a store (before or after its effect), then a destroy. After every run the rows and the cloud agree (NoOrphan, LiveIsTrue); a finished run leaves what its stack wants (Converged), and a second plan has no step; a plan calls no host; the destroy leaves the cloud empty. `memory.DestroyIsNewestFirst`: a destroy deletes in the reverse of the order of creation, across kinds. `memory.PlanCountsEachObjectOnce`: a stack that ensures an object twice with the same props plans one step for it, as a stack that ensures it once (PX7).
 

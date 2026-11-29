@@ -10,7 +10,7 @@
 //	fleet commits DIR N plain|tail|check [EVERY]
 //	fleet node STORE NAME DIR CELL...
 //	fleet route STORE
-//	fleet routecost STORE local|forward N
+//	fleet routecost STORE local|forward|unknown N
 //	fleet pool STORE LOGS
 //	fleet loadcost STORE renew|report N
 //	fleet poolnode STORE NAME DIR POOL
@@ -70,7 +70,7 @@ let renewEvery = 500ms
 // poolPolicy is the policy of the case pool (pool.ergo), declared here,
 // where the binary chooses its providers: one to three runners, two busy
 // cells a runner, and a runner idle once it answered no request for 8 s
-// (its load record is written at its renewal, every 2 s, so the bound
+// (its load record is written at its renewal, every 500 ms, so the bound
 // leaves the case's rounds, under a loaded host, a margin of seconds).
 // The pool looks every poolTick.
 let poolPolicy = pool.Policy{Min: 1, Max: 3, PerRunner: 2, IdleAfter: 8s}
@@ -219,7 +219,7 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 		}
 		return
 	}
-	fail("usage: fleet serve [--every FRAMES] STORE NAME DIR hold|exit ID... | fleet resume STORE SESSION ID... | fleet takeover STORE | fleet replicate STORE N | fleet restart STORE N EVERY | fleet commits DIR N plain|tail|check [EVERY] | fleet node STORE NAME DIR CELL... | fleet route STORE | fleet routecost STORE local|forward N | fleet pool STORE LOGS | fleet loadcost STORE renew|report N | fleet poolnode STORE NAME DIR POOL | fleet trace SEED [route|pool]")
+	fail("usage: fleet serve [--every FRAMES] STORE NAME DIR hold|exit ID... | fleet resume STORE SESSION ID... | fleet takeover STORE | fleet replicate STORE N | fleet restart STORE N EVERY | fleet commits DIR N plain|tail|check [EVERY] | fleet node STORE NAME DIR CELL... | fleet route STORE | fleet routecost STORE local|forward|unknown N | fleet pool STORE LOGS | fleet loadcost STORE renew|report N | fleet poolnode STORE NAME DIR POOL | fleet trace SEED [route|pool]")
 }
 
 // checkpointEvery is the frames past which a node checkpoints its log, as

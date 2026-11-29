@@ -88,6 +88,24 @@
       "killers": ["models/fleet:law:RouteDesign.AppliedAtMostOnce"]
     },
     {
+      "name": "fleet-renewal-behind-write-lock", "origin": "wf10 FLEET-ROUTE r2",
+      "file": "models/fleet/renew.ergo",
+      "decl": "renewNext",
+      "from": "\t\tif f == QueuedFault {",
+      "to": "\t\tif true {",
+      "rule": "The renewal takes the write lock: a write whose store takes long holds it past the lease's deadline and the node fences itself (laws RenewDesign.KeepsItsLease and LeaseNeverLapses; the machine RenewalBehindWriteLock is this fault).",
+      "killers": ["models/fleet:law:RenewDesign.KeepsItsLease", "models/fleet:law:RenewDesign.LeaseNeverLapses"]
+    },
+    {
+      "name": "fleet-renewal-time-passes-while-blocked", "origin": "wf10 FLEET-ROUTE r2",
+      "file": "models/fleet/renew.ergo",
+      "decl": "renewerEnabled",
+      "from": "\tw.Due && (f != QueuedFault || w.Lock == 0)",
+      "to": "\tw.Due && w.Lock == 0",
+      "rule": "The timing assumption dropped while a write holds the lock: thirds pass before the due renewal is asked, so the lease runs out (law RenewDesign.LeaseNeverLapses).",
+      "killers": ["models/fleet:law:RenewDesign.LeaseNeverLapses"]
+    },
+    {
       "name": "fleet-pool-start-ignores-max", "origin": "wf10 FLEET-POOL",
       "file": "models/fleet/pool.ergo",
       "decl": "poolNext",

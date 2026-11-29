@@ -25,10 +25,13 @@ func blockProgram(seed uint32) string {
 	b.WriteString("func each(n int, f func() int fails A) int fails A { try f() + n }\n")
 	b.WriteString("func plain(n int, f func() int) int { f() + n }\n")
 	b.WriteString("func retry[E](n int, f func() int fails E) int fails E | B { try f() + n }\n")
-	b.WriteString("func boom(n int, f func() int) int fails C { f() + n }\n\n")
+	b.WriteString("func boom(n int, f func() int) int fails C { f() + n }\n")
+	// keep's result is its block's tail type (compiler/check/expr
+	// blockResult), an int here: `let v bool = keep(…) { … }` is S108.
+	b.WriteString("func keep[T, E](n int, f func() T fails E) T fails E { try f() }\n\n")
 	var block func(depth int) string
 	call := func(depth int) string {
-		name := []string{"each", "plain", "retry", "boom"}[r.IntN(4)]
+		name := []string{"each", "plain", "retry", "boom", "keep"}[r.IntN(5)]
 		return fmt.Sprintf("%s(%d) %s", name, r.IntN(9), block(depth+1))
 	}
 	block = func(depth int) string {

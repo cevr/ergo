@@ -1,3 +1,4 @@
+import compiler/check/modcheck
 import compiler/driver
 import compiler/mutants
 import compiler/report
@@ -661,7 +662,7 @@ func mutantsPkgRel(root string, workDir string, pkgDir string) string {
 	if strings.HasPrefix(cleanPkg, prefix) {
 		return toSlashPath(cleanPkg[prefix.Len():cleanPkg.Len()])
 	}
-	toSlashPath(displayCheckPath(workDir, cleanPkg))
+	toSlashPath(modcheck.DisplayPath(workDir, cleanPkg))
 }
 
 func mutantsFileRel(root string, workDir string, fp string) string {
@@ -672,7 +673,7 @@ func mutantsFileRel(root string, workDir string, fp string) string {
 	if strings.HasPrefix(cleanFP, prefix) {
 		return toSlashPath(cleanFP[prefix.Len():cleanFP.Len()])
 	}
-	toSlashPath(displayCheckPath(workDir, cleanFP))
+	toSlashPath(modcheck.DisplayPath(workDir, cleanFP))
 }
 
 func mutantRegularFile(path string) bool needs fs.Files {

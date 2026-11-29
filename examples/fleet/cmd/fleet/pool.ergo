@@ -27,34 +27,36 @@ type tally { served sync.Ref[int], reported sync.Ref[int], last sync.Ref[pool.Lo
 
 func nowMillis() int64 needs time.Clock { time.Clock.Now().Milliseconds() }
 
-// sealHere is a node's POST /seal: under its lock, it seals every cell
-// it holds (owner.SealAll) and answers the cells sealed, or 409 while a
-// write is in flight.
-func sealHere(n ingress, k tally) http.Response needs owner.Ownership | time.Clock | go.Foreign {
-	let r = sync.With(n.lock, func() http.Response fails objstore.Unavailable needs owner.Ownership {
-		let s = n.state.Get()
+// sealHere is a node's POST /seal: under its write lock, it seals every
+// cell it holds (owner.SealAll), closes each one's database (dbLose:
+// route.Lost, so no write reaches its file again; route's law
+// NoWriteReachesASupersededEpoch), and answers the cells sealed, or 409
+// while a write is in flight.
+func sealHere(n ingress, k tally) http.Response needs owner.Ownership | time.Clock {
+	route.Locked(n.node, func(s route.Serving) (route.Serving, http.Response) fails os.Exit | objstore.Unavailable needs owner.Ownership {
 		let (h, cells) = try owner.SealAll(s.H) catch {
 		case owner.NotServing:
-			return text(409, "a write is in flight")
+			return (s, text(409, "a write is in flight"))
 		}
-		n.state.Set(nodeState{..s, H: h})
-		k.sealed.Set(true)
 		let mut names = []string{}
 		for c in cells {
+			try dbDoneOr(try askDb(n, func(r queue.Queue[dbAnswer]) dbAsk { dbLose{Cell: c, Reply: r} }))
 			names = names.Append(string(c))
 		}
-		text(200, joined(slices.Sort(names)))
+		k.sealed.Set(true)
+		(route.Serving{..s, H: h}, text(200, joined(slices.Sort(names))))
 	}) catch {
 	case objstore.Unavailable as u:
-		return text(500, u.Reason)
+		text(500, u.Reason)
+	case os.Exit as e:
+		text(500, e.Message)
 	}
-	r
 }
 
 // poolAnswer is a pool node's response: POST /seal, or route's ingress
 // (answer), each request it answers counted for its load record. A
 // sealed node takes no client request: the pool is stopping it.
-func poolAnswer(n ingress, k tally, r http.Request) http.Response needs owner.Ownership | time.Clock | time.Scheduler | route.Peers | go.Foreign {
+func poolAnswer(n ingress, k tally, r http.Request) http.Response needs owner.Ownership | time.Clock | time.Scheduler | route.Peers {
 	if r.Path == "/seal" {
 		return sealHere(n, k)
 	}
@@ -68,8 +70,9 @@ func poolAnswer(n ingress, k tally, r http.Request) http.Response needs owner.Ow
 	resp
 }
 
-// reportLoad writes the node's load record at a renewal, the lock held, when
-// it answered a request since the last one: an idle node writes nothing.
+// reportLoad writes the node's load record, after a renewal, when it
+// answered a request since the last one: an idle node writes nothing. The
+// renewal path alone writes it, and takes no write lock.
 func reportLoad(store objstore.Store, k tally, h owner.Holder) fails os.Exit needs time.Clock {
 	let served = k.served.Get()
 	if served == k.reported.Get() {
@@ -83,6 +86,28 @@ func reportLoad(store objstore.Store, k tally, h owner.Holder) fails os.Exit nee
 	k.reported.Set(served)
 }
 
+// poolRenewing is a pool node's renewer, route.Renewer's fixed rate with
+// the load record after each renewal, until its lease runs out: the node
+// fences itself (exit 3).
+func poolRenewing(n route.Node, store objstore.Store, k tally) fails os.Exit needs owner.Ownership | time.Clock | time.Scheduler {
+	let every = int64(route.Now(n).H.Config.TTL) / 3000000
+	let mut next = nowMillis() + every
+	for {
+		let wait = next - nowMillis()
+		if wait > int64(0) {
+			time.Scheduler.Sleep(duration(wait * int64(1000000)))
+		}
+		next = nowMillis() + every
+		route.RenewDue(n) catch {
+		case owner.LeaseExpired:
+			return fenced("the lease expired")
+		case objstore.Unavailable as u:
+			return unavailable(u)
+		}
+		try reportLoad(store, k, route.Now(n).H)
+	}
+}
+
 // ready tells the pool at poolAddr that the node name serves at addr:
 // the event the pool's case waits for.
 func ready(net http.Remote, poolAddr string, name owner.Name, addr string) fails os.Exit {
@@ -94,12 +119,12 @@ func ready(net http.Remote, poolAddr string, name owner.Name, addr string) fails
 }
 
 // poolNodeOn is fleet poolnode STORE NAME DIR POOL: a node the pool
-// started. It takes its lease, writes its first load record, publishes
-// its address, tells the pool at POOL it is ready, serves the ingress
-// (route's) and POST /seal, and renews every third of its lease, writing
-// its load record when it answered a request since the last renewal,
-// until it is stopped. It claims a cell when it is sent a request for
-// one no live node owns.
+// started, the case route's node with no cell at its start. It takes its
+// lease, writes its first load record, publishes its address, tells the
+// pool at POOL it is ready, serves the ingress (route's) and POST /seal,
+// and renews every third of its lease, writing its load record when it
+// answered a request since the last renewal, until it is stopped. It
+// claims a cell when it is sent a request for one no live node owns.
 func poolNodeOn(files fs.Host, args []string) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	let name = owner.ParseName(args[1]) catch {
 	case Unsatisfied:
@@ -111,7 +136,7 @@ func poolNodeOn(files fs.Host, args []string) fails os.Exit needs os.Ambient | i
 		return fail("no HTTP client")
 	}
 	with context { owner.Ownership: bucket.New(store), time.Clock: time.NewHost(), time.Scheduler: time.NewLiveScheduler(), route.Peers: peers } {
-		let h = owner.Start(name, nodeConfig) catch {
+		let h = owner.Start(name, fleetConfig) catch {
 		case owner.StillLeased:
 			return fail("\(name)'s last lease is still live")
 		case objstore.Unavailable as u:
@@ -122,19 +147,14 @@ func poolNodeOn(files fs.Host, args []string) fails os.Exit needs os.Ambient | i
 			return unavailable(u)
 		}
 		let k = tally{served: sync.NewRef[int](0), reported: sync.NewRef[int](0), last: sync.NewRef[pool.Loaded](first), sealed: sync.NewRef[bool](false)}
-		let n = ingress{files: files, dir: args[2], state: sync.NewRef[nodeState](nodeState{H: h, Rt: route.NewRouter(try fleetCells())}), lock: sync.NewSemaphore(1)}
+		let asks = queue.New[dbAsk](1)
+		let dbs = task.Go() {
+			try databases(files, args[2], asks)
+			true
+		}
+		let n = ingress{node: route.NewNode(h, route.NewRouter(try fleetCells())), dbs: asks}
 		let renewer = task.Go() {
-			let mut on = true
-			for on {
-				time.Scheduler.Sleep(nodeRenewEvery)
-				try sync.With(n.lock, func() fails os.Exit needs owner.Ownership | time.Clock {
-					let s = n.state.Get()
-					let h2 = try renew(s.H)
-					n.state.Set(nodeState{..s, H: h2})
-					try reportLoad(store, k, h2)
-				})
-				on = true
-			}
+			try poolRenewing(n.node, store, k)
 			true
 		}
 		let l = http.Listen("127.0.0.1:0") catch {
@@ -146,7 +166,7 @@ func poolNodeOn(files fs.Host, args []string) fails os.Exit needs os.Ambient | i
 			return unavailable(u)
 		}
 		let server = task.Go() {
-			try http.Serve(l, httpLimits, func(r http.Request) http.Response needs owner.Ownership | time.Clock | time.Scheduler | route.Peers | go.Foreign | http.Streaming { poolAnswer(n, k, r) })
+			try http.Serve(l, httpLimits, func(r http.Request) http.Response needs owner.Ownership | time.Clock | time.Scheduler | route.Peers | http.Streaming { poolAnswer(n, k, r) })
 			true
 		}
 		try ready(try poolNet(), args[3], name, l.Addr())
@@ -154,6 +174,11 @@ func poolNodeOn(files fs.Host, args []string) fails os.Exit needs os.Ambient | i
 		let _ = server.Wait() catch {
 		case http.InvalidLimits:
 			return fail("invalid limits")
+		}
+		asks.End()
+		let _ = dbs.Wait() catch {
+		case queue.Closed:
+			false
 		}
 	}
 }
@@ -457,18 +482,24 @@ func loadCost(files fs.Host, dir string, mode string, n int) fails os.Exit needs
 	}
 	let store = file.New(files, dir, 10s)
 	with context { owner.Ownership: bucket.New(store), time.Clock: time.NewHost() } {
-		let mut h = owner.Start(name, nodeConfig) catch {
+		let h = owner.Start(name, fleetConfig) catch {
 		case owner.StillLeased:
 			return fail("n1's last lease is still live")
 		case objstore.Unavailable as u:
 			return unavailable(u)
 		}
+		let node = route.NewNode(h, route.NewRouter([]owner.Cell{}))
 		let k = tally{served: sync.NewRef[int](0), reported: sync.NewRef[int](0), last: sync.NewRef[pool.Loaded](pool.NoLoad), sealed: sync.NewRef[bool](false)}
 		for _ in 0..n {
-			h = try renew(h)
+			route.RenewDue(node) catch {
+			case owner.LeaseExpired:
+				return fenced("the lease expired")
+			case objstore.Unavailable as u:
+				return unavailable(u)
+			}
 			if mode == "report" {
 				k.served.Update(func(x int) int { x + 1 })
-				try reportLoad(store, k, h)
+				try reportLoad(store, k, route.Now(node).H)
 			}
 		}
 		io.Console.Println("\(mode): \(n) renewals, load records written: \(k.reported.Get())")

@@ -26,6 +26,7 @@ docs/receipts/cutoff-count.md	-	delete: DEL-DEAD
 docs/receipts/dod-floor.md	-	the compiler's data-oriented floor: instructions per byte of fmt and parse per target, measured by internal/opcount
 docs/receipts/dod0.md	-	delete: DEL-DEAD
 docs/receipts/fkre-patterns.md	-	delete: DEL-DEAD
+docs/receipts/fleet-route.md	-	the routed fleet request: instructions per owner-served and forwarded request against fleet serve, split by stack, and the renewal's lock (FLEET-ROUTE r2)
 docs/receipts/fleet-wal-tail.md	-	the fleet node's log tail: instructions per committed write against a plain SQLite commit, before and after (FLEET-REPLICATE r2)
 docs/receipts/foundations-2026-10-06/README.md	-	delete: DEL-DEAD
 docs/receipts/image-decode.md	-	image decode: PNG measured against Go's floor (IMAGE-MODULE)
@@ -37,6 +38,7 @@ docs/receipts/lower-v1.md	-	delete: DEL-DEAD
 docs/receipts/native-ab.md	-	native A/B: route A (Go via gc) against route B, measured stage by stage
 docs/receipts/native-capability-call.md	-	the native route's capability call against the Go route's: before, after, method, guard (NB-4 r5)
 docs/receipts/native-budgets.md	-	the native budgets' measured cells, ratchet and unmeasured cells (NB-B0)
+docs/receipts/native-sched.md	-	the native fiber scheduler against Go's goroutines: instructions per spawn+join and per ping-pong hop, bytes per parked fiber (NB-5A)
 docs/receipts/rc-cost.md	-	the RC cost receipt of NB-4E: its static half
 docs/receipts/retire-ef.md	-	delete: DEL-DEAD
 docs/receipts/runtime-199.md	-	delete: DEL-DEAD
@@ -131,6 +133,7 @@ docs/specs/formatting.md	-	delete: SPECS-CITED (merged into docs/spec)
 docs/specs/native-backend/architecture.md	-	native ELF64/Mach-O64/.wasm backend architecture, 16B Perceus RC ABI, arenas, actor heaps, fiber scheduler, C & TS FFI, and Stage-0 Go deletion criteria
 docs/specs/native-backend/observability.md	-	native observability for agents: tracing, allocations, replay debugging, measurement and debug tables, with their cost when off
 docs/specs/native-backend/units.md	-	ordered native backend build units NB-1 through NB-7 with owned paths, dependencies, and verification gates
+docs/specs/supported-backends.md	-	what a supported backend is: the contracts, their laws, and the qualification receipt a provider row needs
 docs/specs/workspace.md	-	workspace defaults: discovery with no configuration, affected across modules, the repository as its own monorepo, workspace observability, one store; units WS-1 to WS-8
 docs/testing.md	-	delete: TOOLING (merged into its home)
 docs/tooling.md	-	the repository's own tooling rules: gate tiers, mutant ledger, closure rule, toolchain pin, regeneration order

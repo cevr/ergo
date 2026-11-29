@@ -110,7 +110,16 @@ type Store {
 	// ListAfterWrite: List names exactly the keys written under its prefix
 	// and not deleted.
 	law ListAfterWrite(prefix string, names []string, gone int) { try ListAfterWriteHolds(prefix, names, gone) == Held },
+
+	// ListIsCompletePastAPage: List names every key under its prefix,
+	// sorted, however many there are: a provider that pages its listing
+	// follows every page. qualify writes one key past the provider's page
+	// (S3's is 1000 keys).
+	law ListIsCompletePastAPage(n Keys) { try ListIsCompleteHolds(int(n)) == Held },
 }
+
+// Keys is how many keys a listing law writes.
+type Keys int where it >= 0 && it <= 64
 
 // Verdict is a check's answer on a store: Held, or Broke with what the
 // store did.
@@ -340,6 +349,40 @@ func ListAfterWriteHolds(prefix string, names []string, gone int) Verdict fails 
 		return broke("List(\(quote(prefix))) gave \(got.Len()) keys, not the \(sorted.Len()) written under it")
 	}
 	Held
+}
+
+// ListIsCompleteHolds is the check of the law ListIsCompletePastAPage,
+// from an empty store: n keys under "page/" written last first, and
+// List("page/") names each once, in the order of their bytes.
+func ListIsCompleteHolds(n int) Verdict fails Unavailable needs Store {
+	let mut want = []Key{}
+	for i in 0..n {
+		want = want.Append(try pageKey(i))
+	}
+	for i in 0..n {
+		let key = want[n-1-i]
+		try Store.CreateIfAbsent(key, "") catch {
+		case Exists:
+			return broke("the first CreateIfAbsent of \(key) failed Exists")
+		}
+	}
+	let got = try Store.List("page/")
+	if got.Len() < n {
+		return broke("List(\"page/\") gave \(got.Len()) of the \(n) keys written: it stops short, at a page")
+	}
+	if !slices.Equal(got, want) {
+		return broke("List(\"page/\") gave \(got.Len()) keys, not the \(n) written, in the order of their bytes")
+	}
+	Held
+}
+
+// pageKey is the i-th key of ListIsCompleteHolds: page/ and i in six
+// digits, so their bytes sort as their numbers.
+func pageKey(i int) Key fails Unavailable {
+	ParseKey("page/" + strings.PadLeft("\(i)", 6, '0')) catch {
+	case Unsatisfied:
+		return Unavailable{Store: "", Reason: "no key for page \(i)"}
+	}
 }
 
 // readIs is whether a Get of key reads bytes at tag.

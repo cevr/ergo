@@ -86,8 +86,8 @@ type Usage {
 	RepeatPer1000    Rate,
 }
 
-// UnitReRead is one unit's input-equivalents re-read: the cached input its turns read again, at its provider's cache-read price.
-type UnitReRead { Unit string, Turns int, ReRead Tally }
+// UnitReRead is one unit's input-equivalents re-read (the cached input its turns read again, at its provider's cache-read price) and the bytes its reads asked for outside the declaration around them, one count per read.
+type UnitReRead { Unit string, Turns int, ReRead Tally, OutsideDecl Tally }
 
 // Report is a scope's usage: re-reads per unit, usage per session (each in the order it first appears), and summed.
 type Report {
@@ -297,26 +297,31 @@ func UsageOf(session string, entries []memory.MeterEntry) Usage {
 	}
 }
 
+func withUnit(units []UnitReRead, unit string, f own func(UnitReRead) UnitReRead) []UnitReRead {
+	let mut next = []UnitReRead{}
+	let mut found = false
+	for _, u in units {
+		if u.Unit == unit {
+			next = next.Append(f(u))
+			found = true
+		} else {
+			next = next.Append(u)
+		}
+	}
+	if found { next } else { next.Append(f(UnitReRead{Unit: unit, Turns: 0, ReRead: emptyTally(), OutsideDecl: emptyTally()})) }
+}
+
 func unitsOf(entries []memory.MeterEntry) []UnitReRead {
 	let mut out = []UnitReRead{}
 	for _, e in entries {
 		match e {
 		case memory.TurnMeterRecord as t:
-			let mut next = []UnitReRead{}
-			let mut found = false
-			for _, u in out {
-				if u.Unit == t.Unit {
-					next = next.Append(UnitReRead{Unit: u.Unit, Turns: u.Turns + 1, ReRead: addReading(u.ReRead, t.ReRead)})
-					found = true
-				} else {
-					next = next.Append(u)
-				}
+			out = withUnit(out, t.Unit, func(u UnitReRead) UnitReRead { UnitReRead{..u, Turns: u.Turns + 1, ReRead: addReading(u.ReRead, t.ReRead)} })
+		case memory.ToolMeterRecord as r:
+			if r.Kind == "read" {
+				out = withUnit(out, r.Unit, func(u UnitReRead) UnitReRead { UnitReRead{..u, OutsideDecl: addReading(u.OutsideDecl, r.OutsideDecl)} })
 			}
-			if !found {
-				next = next.Append(UnitReRead{Unit: t.Unit, Turns: 1, ReRead: addReading(emptyTally(), t.ReRead)})
-			}
-			out = next
-		case memory.ToolMeterRecord, memory.CompactionMeterRecord:
+		case memory.CompactionMeterRecord:
 		}
 	}
 	out
@@ -488,7 +493,7 @@ func distinctText(seed int, n int, tag string) string {
 }
 
 func toolOf(session string, id string, text string) ToolSample {
-	ToolSample{Unit: "u", Session: session, CallID: id, Tool: "read", Kind: "read", Bytes: text.Len(), FullBytes: text.Len(), Lines: LinesOf(text), AtMs: int64(1000)}
+	ToolSample{Unit: "u", Session: session, CallID: id, Tool: "read", Kind: "read", Bytes: text.Len(), FullBytes: text.Len(), Lines: LinesOf(text), AtMs: int64(1000), Asked: memory.MeterNoSpan{Why: "not a read"}, Decl: memory.MeterNoSpan{Why: "not a read"}, OutsideDecl: memory.MeterUnreported{Why: "not a read"}}
 }
 
 // RepeatShareCountsLinesAlreadyDelivered: a session whose results never repeat a line has a repeat share of zero; a session sent the same result twice has a repeat share of exactly one half (500 per 1000).
@@ -563,6 +568,8 @@ func GetPoolView(c countingStore, nowMs int64) memory.PoolView fails memory.Stor
 func GetKernelView(c countingStore, sessionID handle.SessionID) memory.KernelView fails memory.StoreFailed { try c.inner.GetKernelView(sessionID) }
 
 func GetLeaseAndBoot(c countingStore, query memory.BootQuery) memory.BootLeaseView fails memory.StoreFailed { try c.inner.GetLeaseAndBoot(query) }
+
+func GetRunLives(c countingStore) []memory.RunLife fails memory.StoreFailed { try c.inner.GetRunLives() }
 
 func GetMeterLines(c countingStore, filter memory.MeterFilter) []memory.MeterEntry fails memory.StoreFailed {
 	let ls = try c.inner.GetMeterLines(filter)
