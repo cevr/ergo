@@ -3109,6 +3109,7 @@
       "to": "\t\tn := 1\n",
       "rule": "A head signature lists each parameter of a shared-type group (a, b int): the head's contents agree with the bodies they reach, not just name them. Written unjudged in the backend crunch (2026-11-29).",
       "killers": ["internal/selfhostcheck:TestCompilerIRAgreesWithBuilder"]
-    }
+    },
+    {"name":"bind-agree-reexport-is-a-def","origin":"wf10 MAIN-REDS-2 r3","file":"internal/selfhostcheck/bind_test.go","from":"\treturn ok && tn.Pkg != nil && tn.Pkg != pkg\n","to":"\treturn false\n","rule":"A type re-export (// ergo:alias) names the prelude's object: the Go side's reading of bind declares it in no package, so its uses are outside and an importer's selector of it (machines.Emit) is no XRef, as bind has it.","killers":["internal/selfhostcheck:TestCompilerBindAgreesWithChecker"]}
   ]
 }
