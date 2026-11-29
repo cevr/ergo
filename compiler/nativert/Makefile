@@ -10,7 +10,7 @@ FREE_LDFLAGS = -nostdlib -static -no-pie
 SRCS = ergo_sys.c ergo_alloc.c ergo_rc.c ergo_arena.c ergo_actor.c ergo_die.c ergo_io.c
 # The freestanding runtime: no libc at all; ergo_mem.c gives the memory
 # routines the compiler may call.
-FREE_SRCS = ergo_sys.c ergo_alloc.c ergo_mem.c ergo_rc.c ergo_arena.c ergo_io.c
+FREE_SRCS = ergo_sys.c ergo_alloc.c ergo_mem.c ergo_rc.c ergo_arena.c ergo_io.c ergo_frames.c
 OBJS = $(SRCS:.c=.o)
 
 # The scheduler (NB-5A): hosted, with pthreads. Each test run has a

@@ -758,6 +758,12 @@ The five commands `ergo record`, `query`, `replay`, `bench` and `ps` ([native ob
 
 **Recording**: What one run under `ergo record` leaves in the trace store: its header (build id, source revision, inputs), its trace events, samples and counter readings on one monotonic clock, and its replay log. A failing `ergo test` case is a recording of its seed, case and schedule token.
 
+**Build id**: The GNU build id of a native executable: the first 20 bytes of the SHA-256 of its image (the id field zeroed), in its `.note.gnu.build-id`. It names the binary a recording or a defect report came from, and keys a release binary's debug file in the trace store.
+
+**Obs tables**: The `.ergo_obs` section (Mach-O `__ERGO,__obs`, the wasm custom section `ergo_obs`) a native object carries beside its symbols, DWARF line table and `.eh_frame`: each function symbol's definition ID, semantic hash, source revision and span, the capability, `extern c` and allocation sites, the machine arms, the type layouts and the runtime roots (`compiler/objfmt/debug`). It costs no instruction.
+
+**Ergo frame**: A code address named in Ergo terms: the function holding it, its definition ID, and the file, line and column the line table gives it. A native defect report lists return addresses; the tables name each one's frame afterwards.
+
 **Trace store**: The class `obs` of the content-addressed store, where recordings, experiments and replays are kept under the store's byte cap, owner-only, and read in place by `ergo query`.
 
 **Store id**: The printable name of an object in the trace store: its kind's prefix (`rec_` a recording, `exp_` an experiment, `pt_` the stops of a replay) and the start of its digest; a unique prefix names it. Not a **Handle**, which names a declaration.

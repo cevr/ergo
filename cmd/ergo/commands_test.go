@@ -104,7 +104,7 @@ func TestHelpListsOnlyTheKeptCommands(t *testing.T) {
 			t.Fatalf("ergo %v: exit %d stdout %q stderr %q", args, code, stdout, stderr)
 		}
 	}
-	for _, word := range []string{"edition", "query", "explain", "lsp", "mcp", "ergo type", "Ergo prototype", "Go is the only target", "--target go", "--native", "--compiled", "budget", "tsmap"} {
+	for _, word := range []string{"edition", "explain", "lsp", "mcp", "ergo type", "Ergo prototype", "Go is the only target", "--target go", "--native", "--compiled", "budget", "tsmap"} {
 		if strings.Contains(generalHelp(), word) {
 			t.Fatalf("help names forbidden term %q", word)
 		}

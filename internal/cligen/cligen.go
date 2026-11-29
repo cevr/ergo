@@ -304,6 +304,13 @@ func recordOf(t check.Type) (*check.Named, *check.Struct, bool) {
 	return n, s, true
 }
 
+// isWords reports whether t is exactly []string: a slice, not a type
+// defined over one, of a plain string.
+func isWords(t check.Type) bool {
+	sl, ok := unalias(t).(*check.Slice)
+	return ok && basicElem(sl.Elem) == "string"
+}
+
 // basicElem is the flag kind of a slice's or an Option's element: only a
 // plain string, int or bool (no conversion) has a repeated or an optional
 // flag.
@@ -361,9 +368,29 @@ func (g *gen) command(op rpcgen.Op) *command {
 	}
 	var fields []string
 	var positional []string
-	for _, p := range op.Params {
+	// A last parameter of exactly []string is the remaining positional
+	// words; a second []string parameter beside it is refused.
+	words := len(op.Params) > 0 && isWords(op.Params[len(op.Params)-1].Type)
+	if words {
+		for _, p := range op.Params[:len(op.Params)-1] {
+			if isWords(p.Type) {
+				g.fail("%s.%s: %s and %s are both []string: only the last parameter of exactly []string is the remaining positional words, so two of them are refused", g.op, op.Name, p.Name, op.Params[len(op.Params)-1].Name)
+			}
+		}
+	}
+	for i, p := range op.Params {
 		field := rpcgen.FieldName(p.Name)
 		acc := "x." + field
+		if words && i == len(op.Params)-1 {
+			a := c.local("a")
+			c.decls = append(c.decls, fmt.Sprintf("let %s = flag.Remaining(%q, %q)", a, kebab(p.Name), p.Name+" ([]string)"))
+			t := c.local("t")
+			c.build = append(c.build, fmt.Sprintf("let %s = flag.Rest(v)", t))
+			fields = append(fields, field+": "+t)
+			positional = append(positional, fmt.Sprintf("out = slices.Concat(out, %s)", acc))
+			c.args = append(c.args, a)
+			continue
+		}
 		if n, s, ok := recordOf(p.Type); ok && g.flat(p.Type, map[*check.Named]bool{}) {
 			prefix := ""
 			if records > 1 {

@@ -1,0 +1,423 @@
+import exec
+import fs
+import fstest
+import github.com/cevr/ergo/modules/atlas/adapter
+import github.com/cevr/ergo/modules/atlas/direct
+import github.com/cevr/ergo/modules/atlas/handle
+import github.com/cevr/ergo/modules/atlas/hold
+import github.com/cevr/ergo/modules/atlas/kernel
+import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/queue
+import github.com/cevr/ergo/modules/atlas/subagent
+import github.com/cevr/ergo/modules/atlas/tools
+import json
+import llm
+import scripted llm/memory
+import option
+import strings
+import sync
+
+// UnitFailed is a step that could not be done (a workspace, a script, a turn, the ledger), and why; the run stays at that step.
+type UnitFailed { Reason string }
+
+// RunState is where a drive left a run: handed back with its outcome, held down by the owner before its next step, or still running when the drive's step budget ran out (as a process stopped between steps leaves it).
+type RunState = RunEnded{Run string, Outcome memory.UnitOutcome} | RunHeld{Run string, Hold memory.OwnerHold, Next string} | RunStopped{Run string, Next string}
+
+// TurnAsk is one thread turn a run asks for: its role, driver and script, its round, its prompt, and the workspace it works in.
+type TurnAsk {
+	Role      string,
+	Unit      string,
+	Driver    string,
+	Script    string,
+	Round     int,
+	Prompt    string,
+	Workspace string,
+}
+
+// CheckExit is a check's exit status and its output.
+type CheckExit {
+	Exit   int,
+	Output string,
+}
+
+// Hands are how a run does its thread turns and its checks: a law counts them, a process runs scripted providers and execs the checks.
+type Hands {
+	Turn  func(TurnAsk) string fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort,
+	Check func(CheckBrief, string) CheckExit needs exec.Runner,
+}
+
+// ScriptReply is one reply of a scripted provider: its text and its tool calls.
+type ScriptReply {
+	Text  string,
+	Calls []ScriptCall,
+}
+
+// ScriptCall is one tool call of a scripted reply.
+type ScriptCall {
+	Id   string,
+	Name string,
+	Args string,
+}
+
+// Script is a scripted provider's replies, one list per round.
+type Script { Rounds [][]ScriptReply }
+
+func readScript(path string) Script fails UnitFailed needs fs.Files {
+	let text = fs.Files.ReadFile(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return UnitFailed{Reason: "cannot read the script \(path)"}
+	}
+	json.Decode(json.Codec[Script]{MaxBytes: 1048576, MaxDepth: 16}, text) catch {
+	case _:
+		return UnitFailed{Reason: "the script \(path) is not a scripted provider's replies"}
+	}
+}
+
+func stepsOf(replies []ScriptReply) []scripted.ScriptStep {
+	let u = llm.Usage{Input: 10, Output: 5, CacheRead: 0, CacheWrite: 0}
+	let mut out = []scripted.ScriptStep{}
+	for _, r in replies {
+		let mut calls = []llm.Call{}
+		for _, c in r.Calls {
+			calls = calls.Append(llm.Call{Id: c.Id, Name: c.Name, Arguments: c.Args})
+		}
+		let stop = if calls.Len() > 0 { llm.ToolUse } else { llm.Ended }
+		out = out.Append(scripted.ScriptReply{Text: r.Text, Reasoning: "", ToolCalls: calls, Stop: stop, Usage: u})
+	}
+	out
+}
+
+// ScriptedTurn runs one thread turn on a scripted provider: the round's replies of its script, through the direct loop with its tools in the workspace. It never calls a live provider.
+func ScriptedTurn(ask TurnAsk) string fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+	let script = try readScript(ask.Script)
+	if ask.Round < 1 || ask.Round > script.Rounds.Len() {
+		return UnitFailed{Reason: "the script \(ask.Script) has no round \(ask.Round)"}
+	}
+	let (driver, _) = DriverOf(ask.Driver)
+	let cfg = direct.DefaultDirectConfig(ask.Workspace, driver, false, adapter.ModeAutoEdit)
+	let id = handle.ThreadID("\(ask.Unit)-\(ask.Role)")
+	let model = scripted.NewScriptedModel(stepsOf(script.Rounds[ask.Round-1]))
+	let res = with context { llm.Model: model } {
+		direct.RunDirectLoop(cfg, ask.Prompt, tools.NewToolState(id, subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, 0), queue.NewQueue(id)) catch {
+		case direct.DirectError:
+			return UnitFailed{Reason: "the \(ask.Role)'s round \(ask.Round) failed in the direct loop"}
+		}
+	}
+	res.FinalText
+}
+
+// ExecCheck runs a check's program in the workspace and gives its exit status and output; a program that cannot start exits 127.
+func ExecCheck(c CheckBrief, dir string) CheckExit needs exec.Runner {
+	if c.Argv.Len() == 0 {
+		return CheckExit{Exit: 127, Output: "the check \(c.Name) names no program"}
+	}
+	let cmd = exec.Command{..exec.New(c.Argv[0], c.Argv.Slice(1, c.Argv.Len())), Dir: dir}
+	let r = exec.Runner.Run(cmd) catch {
+	case exec.NotFound:
+		return CheckExit{Exit: 127, Output: "\(c.Argv[0]): not found"}
+	case exec.Denied:
+		return CheckExit{Exit: 126, Output: "\(c.Argv[0]): denied"}
+	case exec.Failed as f:
+		return CheckExit{Exit: 1, Output: f.Reason}
+	}
+	CheckExit{Exit: r.Status, Output: r.Stdout + r.Stderr}
+}
+
+// ProcessHands are a process's hands: scripted providers and exec'd checks.
+func ProcessHands() Hands { Hands{Turn: ScriptedTurn, Check: ExecCheck} }
+
+// CheckSpillPath is where a failed check's output is kept in the workspace.
+func CheckSpillPath(ws string, unit string, name string, round int) string {
+	let n = laneName(name)
+	"\(ws)/.atlas/spill/\(unit)/check-\(n.Slice(2, n.Len()))-\(round).txt"
+}
+
+func workspaceOf(steps []memory.UnitStep) string {
+	for _, s in steps {
+		match s {
+		case memory.UnitWorkspaceMade as m:
+			return m.Path
+		case memory.UnitAsked, memory.UnitTurnDone, memory.UnitCheckExited, memory.UnitHandedBack:
+		}
+	}
+	""
+}
+
+// NextName is how a run's next step is named.
+func NextName(n Next) string {
+	match n {
+	case DoAsk:
+		"ask"
+	case DoMakeWorkspace:
+		"workspace"
+	case DoTurn as t:
+		"\(t.Role) round \(t.Round)"
+	case DoCheck as c:
+		"check \(c.Index + 1) of round \(c.Round)"
+	case DoHandBack:
+		"hand-back"
+	case Finished:
+		"none"
+	}
+}
+
+func perform(b Brief, briefPath string, ws Workspace, hands Hands, steps []memory.UnitStep, n Next) memory.UnitStep fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+	match n {
+	case DoAsk:
+		memory.UnitAsked{Unit: b.Unit, BriefPath: briefPath}
+	case DoMakeWorkspace:
+		let path = ws.Make(b.Unit) catch {
+		case WorkspaceFailed as f:
+			return UnitFailed{Reason: f.Reason}
+		}
+		let head = ws.Head(path) catch {
+		case WorkspaceFailed as f:
+			return UnitFailed{Reason: f.Reason}
+		}
+		memory.UnitWorkspaceMade{Path: path, Head: head}
+	case DoTurn as t:
+		let dir = workspaceOf(steps)
+		let text = try hands.Turn(TurnAsk{Role: t.Role, Unit: b.Unit, Driver: t.Driver, Script: Beside(briefPath, t.Script), Round: t.Round, Prompt: t.Prompt, Workspace: dir})
+		let head = ws.Head(dir) catch {
+		case WorkspaceFailed as f:
+			return UnitFailed{Reason: f.Reason}
+		}
+		let (_, family) = DriverOf(t.Driver)
+		memory.UnitTurnDone{Role: t.Role, Family: family, Round: t.Round, Head: head, Text: text}
+	case DoCheck as c:
+		let dir = workspaceOf(steps)
+		let check = b.Checks[c.Index]
+		let out = hands.Check(check, dir)
+		if out.Exit == 0 {
+			return memory.UnitCheckExited{Name: check.Name, Round: c.Round, Exit: 0, SpillPath: ""}
+		}
+		let spill = CheckSpillPath(dir, b.Unit, check.Name, c.Round)
+		fs.Writes.MkdirAll(DirOf(spill)) catch {
+		case fs.Denied, fs.Failed:
+			return UnitFailed{Reason: "cannot make \(DirOf(spill))"}
+		}
+		fs.Writes.WriteFile(spill, out.Output) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return UnitFailed{Reason: "cannot keep the output of \(check.Name) in \(spill)"}
+		}
+		memory.UnitCheckExited{Name: check.Name, Round: c.Round, Exit: out.Exit, SpillPath: spill}
+	case DoHandBack as h:
+		memory.UnitHandedBack{Outcome: h.Outcome}
+	case Finished as f:
+		memory.UnitHandedBack{Outcome: f.Outcome}
+	}
+}
+
+func recordStep(store memory.Store, run string, index int, step memory.UnitStep, atMs int64) fails UnitFailed {
+	let _ = store.Execute(memory.Envelope{ID: memory.CommandID("\(run)-step-\(index)"), Actor: "unitrun", AtMs: atMs, LeaseFence: option.None, Command: memory.CmdRecordUnitStep{Run: run, Index: index, Step: step}}) catch {
+	case memory.InvalidTransition as t:
+		return UnitFailed{Reason: "the ledger refused step \(index) of \(run): \(t.From)"}
+	case memory.StoreFailed as f:
+		return UnitFailed{Reason: f.Reason}
+	case _:
+		return UnitFailed{Reason: "the ledger refused step \(index) of \(run)"}
+	}
+}
+
+// Drive runs the unit of the brief at briefPath from the step its ledger records: each step asks the owner's hold first (a unit step is a starter), is done once, and is recorded on the one event path before the next; it stops after budget steps, as a process stopped between steps would.
+func Drive(store memory.Store, ws Workspace, hands Hands, briefPath string, atMs int64, budget int) RunState fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+	let b = ReadBrief(briefPath) catch {
+	case BadBrief as e:
+		return UnitFailed{Reason: e.Reason}
+	}
+	let run = RunOf(b)
+	let mut done = 0
+	for {
+		let steps = store.GetUnitSteps(run) catch {
+		case memory.StoreFailed as f:
+			return UnitFailed{Reason: f.Reason}
+		}
+		let next = NextStep(b, steps)
+		match next {
+		case Finished as f:
+			return RunEnded{Run: run, Outcome: f.Outcome}
+		case DoAsk, DoMakeWorkspace, DoTurn, DoCheck, DoHandBack:
+		}
+		hold.MayStart(store, hold.StartUnitStep) catch {
+		case hold.HeldDown as h:
+			return RunHeld{Run: run, Hold: h.Hold, Next: NextName(next)}
+		case memory.StoreFailed as f:
+			return UnitFailed{Reason: f.Reason}
+		}
+		if done >= budget {
+			return RunStopped{Run: run, Next: NextName(next)}
+		}
+		let step = try perform(b, briefPath, ws, hands, steps, next)
+		try recordStep(store, run, steps.Len(), step, atMs)
+		done = done + 1
+	}
+}
+
+// StepLine is one recorded step as a line.
+func StepLine(s memory.UnitStep) string {
+	match s {
+	case memory.UnitAsked as a:
+		"asked: unit \(a.Unit)"
+	case memory.UnitWorkspaceMade:
+		"workspace made at its origin's head"
+	case memory.UnitTurnDone as t:
+		"\(t.Role) round \(t.Round) on \(t.Family): \(t.Text)"
+	case memory.UnitCheckExited as c:
+		if c.Exit == 0 { "check \(c.Name) round \(c.Round): exit 0" } else { "check \(c.Name) round \(c.Round): exit \(c.Exit), output kept" }
+	case memory.UnitHandedBack as h:
+		"handed back: \(OutcomeLine(h.Outcome))"
+	}
+}
+
+// OutcomeLine is an outcome as a line.
+func OutcomeLine(o memory.UnitOutcome) string {
+	match o {
+	case memory.UnitReady as r:
+		"ready, checks \(strings.Join(r.Checks, ", ")) passed"
+	case memory.UnitBlocked as b:
+		"blocked: \(b.Refusal)"
+	case memory.UnitCheckFailed as c:
+		"check \(c.Name) failed with exit \(c.Exit)"
+	}
+}
+
+func lawRepo(mem fstest.Memory, fixRound int, verdict int, rounds int) fails fs.NotFound | fs.Denied | fs.Failed {
+	with context { fs.Files: mem, fs.Writes: mem } {
+		try fs.Writes.MkdirAll("/repo/src")
+		try fs.Writes.MkdirAll("/briefs")
+		try fs.Writes.WriteFile("/repo/src/greet.txt", "hello\n")
+		let mut impl = []string{}
+		let mut r = 1
+		for r <= rounds {
+			let to = if r >= fixRound { "hello, world" } else { "hello world \(r)" }
+			let from = if r == 1 { "hello" } else if r-1 >= fixRound { "hello, world" } else { "hello world \(r - 1)" }
+			impl = impl.Append("[{\"text\":\"\",\"calls\":[{\"id\":\"e\(r)\",\"name\":\"edit\",\"args\":\"{\\\"path\\\":\\\"src/greet.txt\\\",\\\"old_string\\\":\\\"\(from)\\\",\\\"new_string\\\":\\\"\(to)\\\"}\"}]},{\"text\":\"round \(r) edited\",\"calls\":[]}]")
+			r = r + 1
+		}
+		try fs.Writes.WriteFile("/briefs/impl.json", "{\"rounds\":[\(strings.Join(impl, ","))]}")
+		let say = if verdict == 1 { "ready" } else { "blocked: the greeting is wrong" }
+		try fs.Writes.WriteFile("/briefs/verify.json", "{\"rounds\":[[{\"text\":\"\(say)\",\"calls\":[]}]]}")
+		let verifier = if verdict == 0 { "[]" } else { "[{\"driver\":\"codex\",\"script\":\"verify.json\"}]" }
+		try fs.Writes.WriteFile("/briefs/b.json", "{\"unit\":\"greet\",\"repo\":\"/repo\",\"workspace\":\"temp\",\"base\":\"\",\"prompt\":\"make the greeting say hello, world\",\"implementor\":{\"driver\":\"anthropic\",\"script\":\"impl.json\"},\"checks\":[{\"name\":\"greeting\",\"argv\":[\"grep\",\"-q\",\"hello, world\",\"src/greet.txt\"]},{\"name\":\"readme\",\"argv\":[\"true\"]}],\"verifier\":\(verifier),\"maxRounds\":\(rounds)}")
+	}
+}
+
+type lawRun {
+	state  RunState,
+	steps  []memory.UnitStep,
+	copies int,
+	turns  int,
+	checks int,
+}
+
+func countedHands(mem fstest.Memory, turns sync.Ref[int], checks sync.Ref[int]) Hands {
+	Hands{
+		Turn: func(a TurnAsk) string fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+			turns.Update(func(n int) int { n + 1 })
+			try ScriptedTurn(a)
+		},
+		Check: func(c CheckBrief, dir string) CheckExit needs exec.Runner {
+			checks.Update(func(n int) int { n + 1 })
+			if c.Name != "greeting" {
+				return CheckExit{Exit: 0, Output: ""}
+			}
+			let text = with context { fs.Files: mem } {
+				fs.Files.ReadFile(dir + "/src/greet.txt") catch {
+				case fs.NotFound, fs.Denied, fs.Failed:
+					""
+				}
+			}
+			if strings.Contains(text, "hello, world") { CheckExit{Exit: 0, Output: ""} } else { CheckExit{Exit: 1, Output: "greet.txt says: \(text)"} }
+		},
+	}
+}
+
+// lawDrive runs the law's unit on a fresh store and file system, stopping after each of stops steps in turn (a process stopped and resumed by the next), with the owner's hold set and released around the second resumption when holdAt says so.
+func lawDrive(fixRound int, verdict int, rounds int, stops []int, holdAt bool) lawRun fails UnitFailed {
+	let mem = fstest.NewMemory()
+	lawRepo(mem, fixRound, verdict, rounds) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return UnitFailed{Reason: "the law's repository"}
+	}
+	let store = memory.NewMemStore()
+	let ws = MemoryWorkspacesOn(mem, "/repo", "/work")
+	let turns = sync.NewRef(0)
+	let checks = sync.NewRef(0)
+	let hands = countedHands(mem, turns, checks)
+	let mut state RunState = RunStopped{Run: "", Next: ""}
+	with context {
+		fs.Files:         mem,
+		fs.Writes:        mem,
+		exec.Runner:      exec.Script{Results: Map[string, exec.Result]{}},
+		tools.Approver:   tools.AlwaysApprove,
+		tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
+	} {
+		for i, k in stops {
+			if holdAt && i == 1 {
+				let before = store.GetUnitSteps("unit-greet") catch {
+				case memory.StoreFailed as f:
+					return UnitFailed{Reason: f.Reason}
+				}
+				let _ = hold.Down(store, memory.OwnerRole(), "the law holds it", int64(5)) catch {
+				case memory.InvalidInput, memory.StoreFailed:
+					return UnitFailed{Reason: "hold"}
+				}
+				let held = try Drive(store, ws, hands, "/briefs/b.json", int64(1), 1000)
+				let after = store.GetUnitSteps("unit-greet") catch {
+				case memory.StoreFailed as f:
+					return UnitFailed{Reason: f.Reason}
+				}
+				let wasHeld = match held {
+				case RunHeld:
+					true
+				case RunEnded, RunStopped:
+					false
+				}
+				let ended = match state {
+				case RunEnded:
+					true
+				case RunHeld, RunStopped:
+					false
+				}
+				if !(wasHeld || ended) || before != after {
+					return UnitFailed{Reason: "the hold did not stop the run"}
+				}
+				let _ = hold.Release(store, memory.OwnerRole(), int64(6)) catch {
+				case memory.InvalidInput, memory.StoreFailed:
+					return UnitFailed{Reason: "release"}
+				}
+			}
+			state = try Drive(store, ws, hands, "/briefs/b.json", int64(1), k)
+		}
+	}
+	let steps = store.GetUnitSteps("unit-greet") catch {
+	case memory.StoreFailed as f:
+		return UnitFailed{Reason: f.Reason}
+	}
+	lawRun{state: state, steps: steps, copies: Copies(ws), turns: turns.Get(), checks: checks.Get()}
+}
+
+// AResumedRunIsTheUninterruptedOne: a unit run stopped after any seeded steps and resumed (twice, by fresh drives, as a restart and a cutover would) ends in the uninterrupted run's outcome with its steps exactly, its workspace made once, no thread turn replayed and no finished check run again; the owner's hold, set between two drives, stops the run before its next step and records nothing, and its release lets the run go on. The seeds draw the round a check first passes (or none, so the rounds run out), a verifier that answers ready or blocked, or none.
+law AResumedRunIsTheUninterruptedOne(seed int) {
+	let x = ((seed % 100000) + 100000) % 100000
+	let fixRound = 1 + x%4
+	let verdict = (x / 4) % 3
+	let rounds = 3
+	let whole = lawDrive(fixRound, verdict, rounds, []int{1000}, false) catch {
+	case UnitFailed:
+		return false
+	}
+	let first = (x / 12) % 12
+	let second = (x / 144) % 6
+	let resumed = lawDrive(fixRound, verdict, rounds, []int{first, second, 1000}, x%2 == 0) catch {
+	case UnitFailed:
+		return false
+	}
+	let ended = match whole.state {
+	case RunEnded:
+		true
+	case RunHeld, RunStopped:
+		false
+	}
+	ended && resumed.state == whole.state && resumed.steps == whole.steps && resumed.copies == 1 && whole.copies == 1 && resumed.turns == whole.turns && resumed.checks == whole.checks
+}

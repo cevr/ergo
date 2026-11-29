@@ -4,7 +4,7 @@ A node of a fleet that shares one object store, by the ownership protocol of `mo
 
 | Package | What |
 | --- | --- |
-| `cmd/fleet` | `fleet serve`, `fleet resume`, `fleet takeover`, `fleet replicate` and `fleet restart` (the cases), `fleet trace`, and `fleet commits` (the cost control, and the check of the wal laws' reference log against SQLite). It is the only place that chooses the providers: the file store, the host's files and clock, SQLite, and the memory store for `trace`. |
+| `cmd/fleet` | `fleet serve`, `fleet resume`, `fleet node`, `fleet takeover`, `fleet replicate`, `fleet restart` and `fleet route` (the cases), `fleet trace`, and `fleet commits` and `fleet routecost` (the cost controls; `commits` also checks the wal laws' reference log against SQLite). It is the only place that chooses the providers: the file store, the host's files, clock and network, SQLite, and the memory store for `trace`. |
 | `local` | The node's database of its cell, `DIR/c.db`. It installs a restored base, commits a write, gives the write's pages from the log's tail, and checkpoints the log, which SQLite never does on its own (`wal_autocheckpoint 0`; the restart rule of `modules/fleet/wal`). |
 | `session` | A node's hold on its cell, saved to its own disk after each write it ships, with the log's shipped cursor, so `resume` wakes as the process that saved it. |
 
@@ -37,7 +37,19 @@ Twelve writes are past nine, so the case also holds the segments' zero-padded or
 
 An unacknowledged write may survive or not. Either is safe, because only an acknowledged write is promised.
 
-Both cases wait on events only: a line on a node's output, or a process's exit. They run under the harness's memory limit, which the node processes inherit.
+## The case `route`
+
+Any node serves any cell (`modules/fleet/route`). `fleet node STORE NAME DIR CELL...` is a node of six cells, `c1` to `c6`: it claims and restores each CELL, publishes its address in the store, and serves `POST /request` (a client's "ID CELL") and `POST /forward` (another ingress's forward). Each cell is a database of its own, `DIR/<cell>/c.db`.
+
+1. Three node processes share one file store: a serves `c1 c2`, b `c3 c4`, c `c5 c6`.
+2. Every node is sent a request for every cell. Each is applied by the cell's owner, the other two forwarding it there. A request for `c9` is `unknown cell c9`.
+3. b is killed with SIGKILL, the signal to the group of the one process the case started. A request for `c3` or `c4` finds nothing accepting b's connection, waits for b's lease deadline, and its ingress claims the cell from the chain (a at epoch 2).
+4. Every request of step 2 is sent again with its id to a and c, b's cells' included, and is answered "already applied by its id". Each live node is sent a new request for every cell.
+5. Each cell's chain is installed as a database of its own, its rows read back and its integrity checked. The writes of each request id are counted in the chains, where each segment carries its id: 30 of 30 are applied exactly once.
+
+Every request of the case is idempotent, so the applied-ids set is what step 4 checks across b's death.
+
+All four cases wait on events only: a line on a node's output, or a process's exit. They run under the harness's memory limit, which the node processes inherit.
 
 ## Cost
 
@@ -67,5 +79,7 @@ About 96 more are scheduler wake-ups (futex) around the fsyncs. This round repor
 `sh examples/fleet/testdata/conform.sh FLEET ERGO N` is CodeConformsToModel. Run it from the repository's root, with `FLEET` built by `ergo build -o FLEET ./cmd/fleet` in this folder.
 
 For each seed from 1 to N, `fleet trace SEED` runs the seed's schedule on the memory store with a virtual clock. The schedule is the code's own steps: reads, claims, restores, the four steps of a write, renewals, crashes, restarts, the clock passing a third of the lease, and a node's pause past its lease. The node prints the trace in models/fleet's vocabulary, through `owner`'s abstraction (`modules/fleet/owner/trace.ergo`). Then `ergo conform models/fleet --machine Design` decides whether the trace is a behaviour of the design, with the design's always laws checked on every state that explains it.
+
+`fleet trace SEED route` does the same for the ingress, through `route`'s abstraction (`modules/fleet/route/explore.ergo`): three nodes, one cell, sends and idempotent retries, routing, the wire, rechecks, crashes, pauses and the clock, decided by `ergo conform models/fleet --machine RouteDesign`. The script checks both machines and counts, per machine, the seeds in which each signal was never taken.
 
 A failing seed prints the seed, its trace and the replay command. The check runs through the CLI because models/fleet is a model folder with no module, so no package can import its machine. X-CONFORM generalizes this check.
