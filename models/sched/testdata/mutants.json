@@ -1,0 +1,55 @@
+{
+  "about": "The fiber scheduler protocol model (wf10 NB-5A, compiler/nativert/sched.c): each mutant removes one guard of the design and a Design law refutes it.",
+  "mutants": [
+    {
+      "name": "sched-pop-last-without-cas",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "models/sched/sched.ergo",
+      "decl": "takeBottom",
+      "from": "\tlet w3 = if len(q) == 1 { invalidate(w2, i) } else { w2 }\n",
+      "to": "\tlet w3 = w2\n",
+      "rule": "The owner's pop of a deque's last item takes it by a compare-and-swap of top, which fails a thief's pending steal of it; without it the owner and the thief run one fiber (Chase-Lev take).",
+      "killers": ["models/sched:law:Design.OneWorker"]
+    },
+    {
+      "name": "sched-steal-ignores-cas",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "models/sched/sched.ergo",
+      "decl": "sysStep",
+      "from": "\t\tif !w.LookOk[i] {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A steal whose compare-and-swap of top lost takes nothing; taking the item read gives a fiber to two workers.",
+      "killers": ["models/sched:law:Design.OneWorker"]
+    },
+    {
+      "name": "sched-sleep-without-recheck",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "models/sched/sched.ergo",
+      "decl": "sysStep",
+      "from": "\t\tif !anyWork(w, i) {\n",
+      "to": "\t\tif true {\n",
+      "rule": "After it sets its sleeping flag and leaves the searching count, a worker looks at every queue again before it blocks on its eventfd; without the recheck a push whose notify saw it searching is lost.",
+      "killers": ["models/sched:law:Design.NoReadyWhileAllAsleep"]
+    },
+    {
+      "name": "sched-notify-never-wakes",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "models/sched/sched.ergo",
+      "decl": "notifyCheck",
+      "from": "\tif searching(w) { NoNotify } else { WakeSleeper }\n",
+      "to": "\tif true { NoNotify } else { WakeSleeper }\n",
+      "rule": "A notify that finds no worker searching wakes a sleeper; a push that never wakes one leaves an outside wake to sleeping workers.",
+      "killers": ["models/sched:law:Design.NoReadyWhileAllAsleep"]
+    },
+    {
+      "name": "sched-yield-keeps-runnext",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "models/sched/sched.ergo",
+      "decl": "yieldStep",
+      "from": "\tlet w1 = if old >= 0 && fault != RunnextLastFault {\n",
+      "to": "\tlet w1 = if false {\n",
+      "rule": "A yield moves runnext to the deque before the yielder, so the FIFO take reaches it; left in runnext and taken last it waits forever behind the deque and the inject queue.",
+      "killers": ["models/sched:law:Design.RunsF1"]
+    }
+  ]
+}
