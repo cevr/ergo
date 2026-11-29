@@ -12,6 +12,7 @@
 import io
 import option
 import os
+import slices
 import stackvm/asm
 import stackvm/vm
 import strconv
@@ -82,17 +83,8 @@ func Execute(program []vm.Instr, fuel int) fails os.Exit needs io.Console {
 	for v in r.Printed {
 		io.Console.Println("\(v)")
 	}
-	let left = strings.Join(Texts(r.Stack), " ")
+	let left = strings.Join(slices.Transform(r.Stack, func(n int) string { "\(n)" }), " ")
 	io.Console.Println("halted after \(r.Steps) steps; stack [\(left)]")
-}
-
-// Texts is the decimal text of each of xs.
-func Texts(xs []int) []string {
-	let mut out = []string{}
-	for x in xs {
-		out = out.Append("\(x)")
-	}
-	out
 }
 
 // BenchProgram is Loop with its round count pushed first.
@@ -134,7 +126,7 @@ func main() fails os.Exit needs io.Console | os.Ambient {
 		case Dis:
 			io.Console.Println(strings.TrimSuffix(asm.Disassemble(try Assembled()), "\n"))
 		case Code:
-			io.Console.Println(strings.Join(Texts(vm.Encode(try Assembled())), " "))
+			io.Console.Println(strings.Join(slices.Transform(vm.Encode(try Assembled()), func(n int) string { "\(n)" }), " "))
 		case Bench as b:
 			try Execute(BenchProgram(b.Rounds), Unlimited)
 		case Fib as f:

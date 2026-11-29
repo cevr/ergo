@@ -12,18 +12,6 @@ type Store {
 	db sql.DB,
 } implements board.Store
 
-func defaultAdmin() board.Principal {
-	board.Principal{
-		ID:     "google:admin",
-		Kind:   board.Person,
-		Handle: "admin",
-		Email:  "admin@example.com",
-		Name:   "Admin",
-		Role:   board.Admin,
-		State:  board.Active,
-	}
-}
-
 func sqlFailureToStore(msg string) board.StoreFailed {
 	board.StoreFailed{Reason: msg}
 }
@@ -57,7 +45,7 @@ func OpenDB(db sql.DB, admins []board.Principal, now board.Timestamp) Store fail
 // Open opens or creates a file-backed WAL SQLite board store at path with the
 // default admin principal.
 func Open(path string) (Store, sqlite.DB) fails board.StoreFailed needs go.Foreign {
-	try OpenWithAdmins(path, []board.Principal{defaultAdmin()}, 0)
+	try OpenWithAdmins(path, []board.Principal{board.DefaultAdmin()}, 0)
 }
 
 // OpenWithAdmins opens or creates a file-backed WAL SQLite board store at path
@@ -298,14 +286,6 @@ func buildFtsQuery(words []string) option.Option[string] {
 	option.Some[string]{Value: out}
 }
 
-func snippetFor(text string) string {
-	let bs = strings.Bytes(text)
-	if bs.Len() <= 120 {
-		return text
-	}
-	strings.Slice(text, 0, 120)
-}
-
 // Search queries the SQLite FTS5 index (falling back to table scan for
 // sub-trigram queries) and filters candidates through board.MatchesSearchQuery
 // so callers never see deleted or unreadable messages.
@@ -379,7 +359,7 @@ func Search(s Store, q board.SearchQuery) []board.SearchHit fails board.StoreFai
 		match snap.Messages.Get(id) {
 		case option.Some[board.Message] as m:
 			if board.MatchesSearchQuery(gs, m.Value, q) {
-				hits = hits.Append(board.SearchHit{Message: m.Value, Snippet: snippetFor(m.Value.Text)})
+				hits = hits.Append(board.SearchHit{Message: m.Value, Snippet: board.Snippet(m.Value.Text)})
 			}
 		case option.None:
 		}

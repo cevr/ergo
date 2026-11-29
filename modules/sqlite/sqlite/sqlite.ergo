@@ -57,6 +57,14 @@ func Close(db DB) fails sql.Closed | sql.Other needs go.Foreign {
 	}
 }
 
+// CloseQuietly closes db and drops a failure to close: a caller already
+// leaving on another failure, or one with nothing left to do about it.
+func CloseQuietly(db DB) needs go.Foreign {
+	db.Close() catch {
+	case sql.Closed, sql.Other:
+	}
+}
+
 // Exec executes a statement returning no rows on db.
 func Exec(db DB, stmt string, args []sql.Value) sql.Result fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs go.Foreign {
 	let r = db.raw.Exec(stmt, toDriverArgs(args)) catch {

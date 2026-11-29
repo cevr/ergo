@@ -93,7 +93,7 @@ func Join(a Schema, b Schema) Schema {
 		}
 		let mut required = []string{}
 		for r in x.Required {
-			if has(y.Required, r) {
+			if slices.Contains(y.Required, r) {
 				required = required.Append(r)
 			}
 		}
@@ -137,20 +137,11 @@ func union(a []string, b []string) []string {
 		out = out.Append(x)
 	}
 	for y in b {
-		if !has(a, y) {
+		if !slices.Contains(a, y) {
 			out = out.Append(y)
 		}
 	}
 	out
-}
-
-func has(names []string, name string) bool {
-	for n in names {
-		if n == name {
-			return true
-		}
-	}
-	false
 }
 
 // replaced is props with the prop at i replaced by p, in a new slice.

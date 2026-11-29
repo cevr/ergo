@@ -1,4 +1,5 @@
 import github.com/cevr/ergo/modules/atlas/adapter
+import github.com/cevr/ergo/modules/atlas/cutover
 import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/meter
@@ -106,15 +107,6 @@ func requireText(field string, value string) string fails memory.InvalidInput {
 	trimmed
 }
 
-func optToOption[T](v json.Optional[T]) option.Option[T] {
-	match v {
-	case json.Present[T] as p:
-		option.Some[T]{Value: p.Value}
-	case json.Absent:
-		option.None
-	}
-}
-
 func optionToJson[T](v option.Option[T]) json.Optional[T] {
 	match v {
 	case option.Some[T] as some:
@@ -188,7 +180,7 @@ func parsePermission(field string, raw string) adapter.PermissionMode fails memo
 }
 
 func parseLinkOrigin(kindOpt json.Optional[string], targetOpt json.Optional[string]) thread.LinkOrigin fails memory.InvalidInput {
-	let kind = match optToOption[string](kindOpt) {
+	let kind = match json.OptionOf[string](kindOpt) {
 	case option.Some[string] as k:
 		strings.TrimSpace(k.Value)
 	case option.None:
@@ -470,9 +462,9 @@ func projectSubagentNode(n subagent.SubagentNode) SubagentNodeView {
 	SubagentNodeView{
 		ThreadID:       string(n.ThreadID),
 		ParentThreadID: parent,
-		Role:           FormatAgentRole(n.Role),
+		Role:           subagent.RoleName(n.Role),
 		Depth:          n.Depth,
-		State:          FormatNodeState(n.State),
+		State:          subagent.StateName(n.State),
 		OpenHandles:    handles,
 		Children:       children,
 		HandBackCount:  n.HandBackCount,
@@ -566,7 +558,7 @@ func projectQuestion(q memory.AsyncQuestion) AsyncQuestionView {
 		Prompt:      q.Prompt,
 		Assumption:  q.Assumption,
 		Options:     q.Options,
-		TargetRole:  FormatAgentRole(q.TargetRole),
+		TargetRole:  subagent.RoleName(q.TargetRole),
 		Status:      memory.QuestionStatusName(q.Status),
 		Answer:      optionToJson[string](q.Answer),
 		AnsweredBy:  answeredBy,
@@ -645,8 +637,8 @@ func projectBootLeaseView(blv memory.BootLeaseView, retired int, wakes int, turn
 			Owner:           handle.OwnerText(l.Owner),
 			Epoch:           l.Epoch,
 			FencingToken:    l.FencingToken,
-			Phase:           FormatCutoverPhase(l.Phase),
-			ActiveOwner:     FormatLeaseOwner(l.ActiveOwner),
+			Phase:           cutover.PhaseName(l.Phase),
+			ActiveOwner:     cutover.OwnerName(l.ActiveOwner),
 			CommitPersisted: l.CommitPersisted,
 		}}
 	case option.None:

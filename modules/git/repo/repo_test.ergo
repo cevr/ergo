@@ -2,8 +2,6 @@ import exec
 import filepath
 import fs
 import fstest
-import os
-import strings
 import github.com/cevr/ergo/modules/git/checkout
 import github.com/cevr/ergo/modules/git/diff
 import github.com/cevr/ergo/modules/git/local
@@ -11,11 +9,8 @@ import github.com/cevr/ergo/modules/git/locks
 import github.com/cevr/ergo/modules/git/oid
 import github.com/cevr/ergo/modules/git/oracle
 import github.com/cevr/ergo/modules/git/status
-import github.com/cevr/ergo/modules/git/wref
-
-type testFail {
-	reason string,
-}
+import os
+import strings
 
 type hostBox {
 	Host() fs.Host,
@@ -48,22 +43,16 @@ let onOracleWithHost = context needs fstest.TestAmbient {
 	fs.Files:      fs.NewTestHost(),
 	fs.Writes:     fs.NewTestHost(),
 	os.Process:    os.NewTestHost(),
-	locks.LockOps: wref.NewFSLockOps(fs.NewTestHost()),
+	locks.LockOps: locks.NewFSLockOps(fs.NewTestHost()),
 	hostBox:       realHostBox{h: fs.NewTestHost()},
 }
 
-func runGit(dir string, args []string, pathEnv Map[string, string], step int) string fails testFail | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
+func runGit(dir string, args []string, pathEnv Map[string, string], step int) string fails oracle.Mismatch | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
 	let r = try exec.Runner.Run(oracle.GitCommand(dir, args, pathEnv, oracle.StepEpoch(step)))
 	if r.Status != 0 {
-		return testFail{reason: "git " + strings.Join(args, " ") + " failed: " + r.Stderr}
+		return oracle.Mismatch{Reason: "git " + strings.Join(args, " ") + " failed: " + r.Stderr}
 	}
 	r.Stdout
-}
-
-func check(ok bool, msg string) fails testFail {
-	if !ok {
-		return testFail{reason: msg}
-	}
 }
 
 func testIdent(ts int64) Identity {
@@ -75,7 +64,7 @@ func testIdent(ts int64) Identity {
 	}
 }
 
-func exercisePureErgoWorkflow(rootDir string, label string, fmt oid.Format, pathEnv Map[string, string], host fs.Host) fails testFail | NotARepository | BareRepository | InvalidPath | MissingPath | EmptyCommit | UnmergedIndex | InvalidRevision | BranchExists | BranchNotFound | BranchCheckedOut | MergeConflict | CheckoutFailed | TransferFailed | RefError | ObjectError | IndexError | IOFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs exec.Runner | fs.Files | fs.Writes | locks.LockOps {
+func exercisePureErgoWorkflow(rootDir string, label string, fmt oid.Format, pathEnv Map[string, string], host fs.Host) fails oracle.Mismatch | NotARepository | BareRepository | InvalidPath | MissingPath | EmptyCommit | UnmergedIndex | InvalidRevision | BranchExists | BranchNotFound | BranchCheckedOut | MergeConflict | CheckoutFailed | TransferFailed | RefError | ObjectError | IndexError | IOFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs exec.Runner | fs.Files | fs.Writes | locks.LockOps {
 	let originDir = filepath.Join([]string{rootDir, "origin-" + label})
 	let r = try Init(originDir, InitOptions{
 		HashAlg:       fmt,
@@ -94,7 +83,7 @@ func exercisePureErgoWorkflow(rootDir string, label string, fmt oid.Format, path
 		Durability: locks.Durable,
 	})
 	let st1 = try Status(r, status.DefaultOptions())
-	try check(st1.Len() == 0, "status not clean after initial commit")
+	try oracle.Check(st1.Len() == 0, "status not clean after initial commit")
 
 	let mut refusedEmpty = false
 	let _ = Commit(r, CommitOptions{
@@ -108,9 +97,9 @@ func exercisePureErgoWorkflow(rootDir string, label string, fmt oid.Format, path
 		refusedEmpty = true
 		c1
 	case BareRepository, UnmergedIndex, RefError, ObjectError, IndexError, IOFailed:
-		return testFail{reason: "unexpected error instead of EmptyCommit"}
+		return oracle.Mismatch{Reason: "unexpected error instead of EmptyCommit"}
 	}
-	try check(refusedEmpty, "empty commit should have been refused")
+	try oracle.Check(refusedEmpty, "empty commit should have been refused")
 
 	let _ = try CreateBranch(r, "feature", "HEAD", locks.Durable)
 	let _ = try CheckoutBranch(r, "feature", checkout.DefaultOptions())
@@ -136,7 +125,7 @@ func exercisePureErgoWorkflow(rootDir string, label string, fmt oid.Format, path
 	})
 
 	let changes = try DiffTrees(r, "main~1", "main", diff.DefaultOptions())
-	try check(changes.Len() == 1 && diff.ChangePath(changes[0]) == "main.txt", "DiffTrees main~1..main mismatch")
+	try oracle.Check(changes.Len() == 1 && diff.ChangePath(changes[0]) == "main.txt", "DiffTrees main~1..main mismatch")
 
 	let mRes = try Merge(r, "feature", MergeOptions{
 		Author:     testIdent(int64(1700000030)),
@@ -147,18 +136,18 @@ func exercisePureErgoWorkflow(rootDir string, label string, fmt oid.Format, path
 	match mRes.Kind {
 	case MergeCommitted:
 	case MergeAlreadyUpToDate, MergeFastForward:
-		return testFail{reason: "expected MergeCommitted for divergent merge"}
+		return oracle.Mismatch{Reason: "expected MergeCommitted for divergent merge"}
 	}
 	let cMerge = mRes.HeadOID
 	let origLog = try Log(r, "HEAD", 10)
-	try check(origLog.Len() == 4 && oid.Equal(origLog[0], cMerge), "unexpected origin log after merge")
+	try oracle.Check(origLog.Len() == 4 && oid.Equal(origLog[0], cMerge), "unexpected origin log after merge")
 
 	let cloneDir = filepath.Join([]string{rootDir, "clone-" + label})
 	let cloneRepo = try CloneLocal(originDir, cloneDir, DefaultCloneOptions(), host)
 	let cloneHead = try ResolveRev(cloneRepo, "HEAD")
-	try check(oid.Equal(cloneHead, cMerge), "clone HEAD mismatch")
+	try oracle.Check(oid.Equal(cloneHead, cMerge), "clone HEAD mismatch")
 	let cloneFeatText = try fs.Files.ReadFile(filepath.Join([]string{cloneDir, "feat.txt"}))
-	try check(cloneFeatText == "feature content\n", "clone working tree missing feat.txt")
+	try oracle.Check(cloneFeatText == "feature content\n", "clone working tree missing feat.txt")
 
 	try fs.Writes.WriteFile(filepath.Join([]string{cloneDir, "clone.txt"}), "from clone\n")
 	let _ = try Add(cloneRepo, []string{"clone.txt"}, locks.Durable)
@@ -180,34 +169,34 @@ func exercisePureErgoWorkflow(rootDir string, label string, fmt oid.Format, path
 	let _ = try PushLocal(cloneRepo, bareDir, []string{"refs/heads/main:refs/heads/main"}, local.DefaultPushOptions())
 	let _ = try FetchLocal(r, bareDir, []string{"refs/heads/main:refs/remotes/hub/main"}, local.DefaultFetchOptions())
 	let fetchedTip = try ResolveRev(r, "refs/remotes/hub/main")
-	try check(oid.Equal(fetchedTip, cClone), "fetched tip from bare hub mismatch")
+	try oracle.Check(oid.Equal(fetchedTip, cClone), "fetched tip from bare hub mismatch")
 
 	let _ = try runGit(originDir, []string{"fsck", "--strict", "--full"}, pathEnv, 1)
 	let origGitStatus = try runGit(originDir, []string{"status", "--porcelain=v1", "-z"}, pathEnv, 2)
-	try check(origGitStatus == "", "origin git status not clean: "+origGitStatus)
+	try oracle.Check(origGitStatus == "", "origin git status not clean: "+origGitStatus)
 	let origGitHead = strings.TrimSpace(try runGit(originDir, []string{"rev-parse", "HEAD"}, pathEnv, 3))
-	try check(origGitHead == oid.Hex(cMerge), "origin git rev-parse HEAD mismatch")
+	try oracle.Check(origGitHead == oid.Hex(cMerge), "origin git rev-parse HEAD mismatch")
 	let parentsLine = strings.TrimSpace(try runGit(originDir, []string{"rev-list", "--parents", "-n", "1", "HEAD"}, pathEnv, 4))
 	let parentParts = strings.Split(parentsLine, " ")
-	try check(parentParts.Len() == 3 && parentParts[0] == oid.Hex(cMerge) && parentParts[1] == oid.Hex(cMain) && parentParts[2] == oid.Hex(cFeat), "merge commit parents mismatch: "+parentsLine)
+	try oracle.Check(parentParts.Len() == 3 && parentParts[0] == oid.Hex(cMerge) && parentParts[1] == oid.Hex(cMain) && parentParts[2] == oid.Hex(cFeat), "merge commit parents mismatch: "+parentsLine)
 	let origGitLog = strings.TrimSpace(try runGit(originDir, []string{"log", "--format=%H"}, pathEnv, 5))
 	let origGitLogLines = strings.Split(origGitLog, "\n")
-	try check(origGitLogLines.Len() == origLog.Len(), "origin git log count mismatch")
+	try oracle.Check(origGitLogLines.Len() == origLog.Len(), "origin git log count mismatch")
 	for i in 0..origLog.Len() {
-		try check(strings.TrimSpace(origGitLogLines[i]) == oid.Hex(origLog[i]), "origin git log OID mismatch")
+		try oracle.Check(strings.TrimSpace(origGitLogLines[i]) == oid.Hex(origLog[i]), "origin git log OID mismatch")
 	}
 
 	let _ = try runGit(cloneDir, []string{"fsck", "--strict", "--full"}, pathEnv, 6)
 	let cloneGitStatus = try runGit(cloneDir, []string{"status", "--porcelain=v1", "-z"}, pathEnv, 7)
-	try check(cloneGitStatus == "", "clone git status not clean: "+cloneGitStatus)
+	try oracle.Check(cloneGitStatus == "", "clone git status not clean: "+cloneGitStatus)
 	let cloneGitHead = strings.TrimSpace(try runGit(cloneDir, []string{"rev-parse", "HEAD"}, pathEnv, 8))
-	try check(cloneGitHead == oid.Hex(cClone), "clone git rev-parse HEAD mismatch")
+	try oracle.Check(cloneGitHead == oid.Hex(cClone), "clone git rev-parse HEAD mismatch")
 	let cloneSym = strings.TrimSpace(try runGit(cloneDir, []string{"symbolic-ref", "HEAD"}, pathEnv, 9))
-	try check(cloneSym == "refs/heads/main", "clone symbolic-ref HEAD mismatch: "+cloneSym)
+	try oracle.Check(cloneSym == "refs/heads/main", "clone symbolic-ref HEAD mismatch: "+cloneSym)
 
 	let _ = try runGit(bareDir, []string{"fsck", "--strict", "--full"}, pathEnv, 10)
 	let bareMain = strings.TrimSpace(try runGit(bareDir, []string{"rev-parse", "refs/heads/main"}, pathEnv, 11))
-	try check(bareMain == oid.Hex(cClone), "bare hub refs/heads/main mismatch")
+	try oracle.Check(bareMain == oid.Hex(cClone), "bare hub refs/heads/main mismatch")
 }
 
 // FullPureErgoWorkflowMatchesCGitSha1AndSha256: executes a complete pure-Ergo
@@ -226,7 +215,7 @@ test FullPureErgoWorkflowMatchesCGitSha1AndSha256 {
 	}
 }
 
-func exerciseReftableAndErrors(rootDir string, label string, fmt oid.Format, pathEnv Map[string, string], host fs.Host) fails testFail | NotARepository | BareRepository | InvalidPath | MissingPath | EmptyCommit | UnmergedIndex | InvalidRevision | BranchExists | BranchNotFound | BranchCheckedOut | MergeConflict | CheckoutFailed | TransferFailed | RefError | ObjectError | IndexError | IOFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs exec.Runner | fs.Files | fs.Writes | locks.LockOps {
+func exerciseReftableAndErrors(rootDir string, label string, fmt oid.Format, pathEnv Map[string, string], host fs.Host) fails oracle.Mismatch | NotARepository | BareRepository | InvalidPath | MissingPath | EmptyCommit | UnmergedIndex | InvalidRevision | BranchExists | BranchNotFound | BranchCheckedOut | MergeConflict | CheckoutFailed | TransferFailed | RefError | ObjectError | IndexError | IOFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs exec.Runner | fs.Files | fs.Writes | locks.LockOps {
 	let rtDir = filepath.Join([]string{rootDir, "rt-" + label})
 	let _ = try Init(rtDir, InitOptions{
 		HashAlg:       fmt,
@@ -238,7 +227,7 @@ func exerciseReftableAndErrors(rootDir string, label string, fmt oid.Format, pat
 	match reopened.RefFormat {
 	case RefReftable:
 	case RefFiles:
-		return testFail{reason: "expected RefReftable after Open"}
+		return oracle.Mismatch{Reason: "expected RefReftable after Open"}
 	}
 	try fs.Writes.WriteFile(filepath.Join([]string{rtDir, "data.txt"}), "reftable repo\n")
 	let _ = try Add(reopened, []string{"data.txt"}, locks.Durable)
@@ -250,12 +239,12 @@ func exerciseReftableAndErrors(rootDir string, label string, fmt oid.Format, pat
 		Durability: locks.Durable,
 	})
 	let resolved = try ResolveRev(reopened, "HEAD")
-	try check(oid.Equal(resolved, c1), "reftable ResolveRev HEAD mismatch")
+	try oracle.Check(oid.Equal(resolved, c1), "reftable ResolveRev HEAD mismatch")
 	let logIDs = try Log(reopened, "HEAD", 5)
-	try check(logIDs.Len() == 1 && oid.Equal(logIDs[0], c1), "reftable Log mismatch")
+	try oracle.Check(logIDs.Len() == 1 && oid.Equal(logIDs[0], c1), "reftable Log mismatch")
 
 	let gitHead = strings.TrimSpace(try runGit(rtDir, []string{"rev-parse", "HEAD"}, pathEnv, 20))
-	try check(gitHead == oid.Hex(c1), "C git rev-parse HEAD mismatch on pure-Ergo reftable repo")
+	try oracle.Check(gitHead == oid.Hex(c1), "C git rev-parse HEAD mismatch on pure-Ergo reftable repo")
 	let _ = try runGit(rtDir, []string{"fsck", "--strict", "--full"}, pathEnv, 21)
 
 	let mut refusedDel = false
@@ -263,9 +252,9 @@ func exerciseReftableAndErrors(rootDir string, label string, fmt oid.Format, pat
 	case BranchCheckedOut:
 		refusedDel = true
 	case BranchNotFound, RefError, ObjectError, IOFailed:
-		return testFail{reason: "unexpected error deleting checked-out branch"}
+		return oracle.Mismatch{Reason: "unexpected error deleting checked-out branch"}
 	}
-	try check(refusedDel, "DeleteBranch should refuse checked-out branch")
+	try oracle.Check(refusedDel, "DeleteBranch should refuse checked-out branch")
 }
 
 // ReftableRepoAndConflictSafety: verifies Init with RefReftable + Open +

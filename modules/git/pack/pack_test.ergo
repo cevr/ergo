@@ -1,7 +1,13 @@
+import bits
 import exec
 import filepath
 import fs
 import fstest
+import github.com/cevr/ergo/modules/git/delta
+import github.com/cevr/ergo/modules/git/oid
+import github.com/cevr/ergo/modules/git/oracle
+import github.com/cevr/ergo/modules/git/packidx
+import github.com/cevr/ergo/modules/git/root
 import option
 import os
 import sha1dc
@@ -10,11 +16,6 @@ import strconv
 import strings
 import sync
 import zlib
-import github.com/cevr/ergo/modules/git/delta
-import github.com/cevr/ergo/modules/git/oid
-import github.com/cevr/ergo/modules/git/oracle
-import github.com/cevr/ergo/modules/git/packidx
-import github.com/cevr/ergo/modules/git/root
 
 let onOracle = context needs fstest.TestAmbient {
 	exec.Runner: exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
@@ -65,23 +66,6 @@ func makeBinaryPayload(seed int, size int) []byte {
 	let mut out = slices.WithCapacity[byte](size)
 	for i in 0..size {
 		out = out.Append(byte((i*37 + seed*13 + 5) % 256))
-	}
-	out
-}
-
-func collectAllObjectHexes(repoDir string, pathEnv Map[string, string], step int) []string fails oracle.Mismatch | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
-	let raw = try oracle.RunGitOkWith(repoDir, []string{"rev-list", "--objects", "--all"}, "", pathEnv, step)
-	let mut seen = Map[string, bool]{}
-	let mut out = []string{}
-	for line in strings.Split(strings.TrimSpace(raw), "\n") {
-		let fields = strings.Fields(line)
-		if fields.Len() > 0 {
-			let h = fields[0]
-			if seen.Get(h) == option.None {
-				seen[h] = true
-				out = out.Append(h)
-			}
-		}
 	}
 	out
 }
@@ -155,15 +139,6 @@ func verifyAllAgainstBatch(repoDir string, odb ODB, hexIds []string, pathEnv Map
 	}
 }
 
-func appendU32BE(out []byte, v uint32) []byte {
-	let mut res = out
-	res = res.Append(byte((v >> uint32(24)) & uint32(0xff)))
-	res = res.Append(byte((v >> uint32(16)) & uint32(0xff)))
-	res = res.Append(byte((v >> uint32(8)) & uint32(0xff)))
-	res = res.Append(byte(v & uint32(0xff)))
-	res
-}
-
 func sha1Bytes(data []byte) []byte fails oracle.Mismatch {
 	let d = sha1dc.Sum(data) catch {
 	case sha1dc.CollisionDetected:
@@ -178,8 +153,8 @@ func sha1Bytes(data []byte) []byte fails oracle.Mismatch {
 
 func buildSyntheticSingleBlobPackAndIdx(indexedOid oid.OID, actualPayload []byte) ([]byte, []byte) fails oracle.Mismatch {
 	let mut packBody = "PACK".Bytes()
-	packBody = appendU32BE(packBody, uint32(2))
-	packBody = appendU32BE(packBody, uint32(1))
+	packBody = bits.AppendUint32BE(packBody, uint32(2))
+	packBody = bits.AppendUint32BE(packBody, uint32(1))
 	let n = actualPayload.Len()
 	packBody = packBody.Append(byte(0x30 | (n & 0x0f)))
 	packBody = slices.AppendAll(packBody, zlib.Deflate(actualPayload))
@@ -187,15 +162,15 @@ func buildSyntheticSingleBlobPackAndIdx(indexedOid oid.OID, actualPayload []byte
 	let packRaw = slices.AppendAll(packBody, packSum)
 
 	let mut idxBody = []byte{byte(0xff), byte(0x74), byte(0x4f), byte(0x63)}
-	idxBody = appendU32BE(idxBody, uint32(2))
+	idxBody = bits.AppendUint32BE(idxBody, uint32(2))
 	let firstByte = int(indexedOid.Raw[0])
 	for b in 0..256 {
 		let count = if b < firstByte { uint32(0) } else { uint32(1) }
-		idxBody = appendU32BE(idxBody, count)
+		idxBody = bits.AppendUint32BE(idxBody, count)
 	}
 	idxBody = slices.AppendAll(idxBody, indexedOid.Raw)
-	idxBody = appendU32BE(idxBody, uint32(0))
-	idxBody = appendU32BE(idxBody, uint32(12))
+	idxBody = bits.AppendUint32BE(idxBody, uint32(0))
+	idxBody = bits.AppendUint32BE(idxBody, uint32(12))
 	idxBody = slices.AppendAll(idxBody, packSum)
 	let idxSum = try sha1Bytes(idxBody)
 	let idxRaw = slices.AppendAll(idxBody, idxSum)
@@ -222,7 +197,7 @@ func verifyFormatLifecycle(base string, cwd string, oFmt oracle.OidFormat, fmt o
 	let layout = try root.Discover(repoDir, root.DiscoverOptions{CeilingDirs: []string{cwd}, Trust: root.ConfinedTrust(cwd)})
 	let odb = try FromLayout(layout)
 
-	let phase1All = try collectAllObjectHexes(repoDir, pathEnv, 21)
+	let phase1All = try oracle.ObjectHexes(repoDir, pathEnv, 21)
 	let tag1Hex = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"rev-parse", "refs/tags/v1"}, "", pathEnv, 21))
 	let mut hasTag1 = false
 	for h in phase1All {
@@ -247,7 +222,7 @@ func verifyFormatLifecycle(base string, cwd string, oFmt oracle.OidFormat, fmt o
 	let _ = try oracle.RunGitOkWith(repoDir, []string{"commit", "-q", "-m", "post-repack commit"}, "", pathEnv, 26)
 	let _ = try oracle.RunGitOkWith(repoDir, []string{"repack", "-ad", "-q"}, "", pathEnv, 27)
 
-	let phase2All = try collectAllObjectHexes(repoDir, pathEnv, 28)
+	let phase2All = try oracle.ObjectHexes(repoDir, pathEnv, 28)
 	try verifyAllAgainstBatch(repoDir, odb, phase2All, pathEnv, 29)
 
 	let refOdbDir = filepath.Join([]string{base, "refonly-" + label})
@@ -295,7 +270,7 @@ func verifyFormatLifecycle(base string, cwd string, oFmt oracle.OidFormat, fmt o
 		let _ = try oracle.RunGitOkWith(upstreamDir, []string{"commit", "-q", "-m", "up \(rev)"}, "", pathEnv, 41+rev*2)
 	}
 	let _ = try oracle.RunGitOkWith(upstreamDir, []string{"repack", "-ad", "-q"}, "", pathEnv, 50)
-	let upstreamHexes = try collectAllObjectHexes(upstreamDir, pathEnv, 51)
+	let upstreamHexes = try oracle.ObjectHexes(upstreamDir, pathEnv, 51)
 
 	let _ = try oracle.RunGitOkWith(altDir, []string{"hash-object", "-w", "--stdin"}, "downstream loose blob\n", pathEnv, 52)
 	let altLayout = try root.Discover(altDir, root.DiscoverOptions{CeilingDirs: []string{cwd}, Trust: root.ConfinedTrust(cwd)})

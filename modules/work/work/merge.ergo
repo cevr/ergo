@@ -476,10 +476,10 @@ func MergeTree(t Tool, c Config, folder string, base Map[string, string], ours M
 			}
 			match (k, units) {
 			case (option.Some[classes.Class] as cls, _):
-				let m = classes.Merge(cls.Value, textOf(b), x.Value, y.Value) catch {
+				let m = classes.Merge(cls.Value, option.GetOr(b, ""), x.Value, y.Value) catch {
 				case classes.Unreadable:
 					conflicts = conflicts.Append(p)
-					classes.Merged{Text: classes.Text(classes.MergeText(textOf(b), x.Value, y.Value)), Conflicts: []string{}, Regenerate: false}
+					classes.Merged{Text: classes.Text(classes.MergeText(option.GetOr(b, ""), x.Value, y.Value)), Conflicts: []string{}, Regenerate: false}
 				}
 				if m.Conflicts.Len() > 0 && !slices.Contains(conflicts, p) {
 					conflicts = conflicts.Append(p)
@@ -490,7 +490,7 @@ func MergeTree(t Tool, c Config, folder string, base Map[string, string], ours M
 				case option.Some[classes.Merged] as u:
 					u.Value
 				case option.None:
-					let h = classes.MergeText(textOf(b), x.Value, y.Value)
+					let h = classes.MergeText(option.GetOr(b, ""), x.Value, y.Value)
 					classes.Merged{Text: classes.Text(h), Conflicts: if h.Clashes > 0 { []string{"lines"} } else { []string{} }, Regenerate: false}
 				}
 				if m.Conflicts.Len() > 0 {
@@ -498,7 +498,7 @@ func MergeTree(t Tool, c Config, folder string, base Map[string, string], ours M
 				}
 				m.Text
 			case (option.None, option.None):
-				let h = classes.MergeText(textOf(b), x.Value, y.Value)
+				let h = classes.MergeText(option.GetOr(b, ""), x.Value, y.Value)
 				if h.Clashes > 0 {
 					conflicts = conflicts.Append(p)
 				}
@@ -572,7 +572,7 @@ func unitMerges(t Tool, c Config, paths []string, base Map[string, string], ours
 					continue
 				}
 				mine = mine.Append(p)
-				for text in []string{textOf(base.Get(p)), x.Value, y.Value} {
+				for text in []string{option.GetOr(base.Get(p), ""), x.Value, y.Value} {
 					sides = sides.Append(UnitsOf{File: p, Text: text})
 				}
 			case _:
@@ -585,7 +585,7 @@ func unitMerges(t Tool, c Config, paths []string, base Map[string, string], ours
 		let mut drafts = Map[string, draft]{}
 		let mut again = []Request{}
 		for p in mine {
-			let d = drafted(plugin, p, textOf(base.Get(p)), textOf(ours.Get(p)), textOf(theirs.Get(p))) catch {
+			let d = drafted(plugin, p, option.GetOr(base.Get(p), ""), option.GetOr(ours.Get(p), ""), option.GetOr(theirs.Get(p), "")) catch {
 			case Unreadable, Unanswered:
 				continue
 			}
@@ -596,7 +596,7 @@ func unitMerges(t Tool, c Config, paths []string, base Map[string, string], ours
 		}
 		let cut = Knowing(plugin, again)
 		for p, d in drafts {
-			out[p] = checked(cut, p, textOf(base.Get(p)), textOf(ours.Get(p)), textOf(theirs.Get(p)), d) catch {
+			out[p] = checked(cut, p, option.GetOr(base.Get(p), ""), option.GetOr(ours.Get(p), ""), option.GetOr(theirs.Get(p), ""), d) catch {
 			case Unreadable, Unanswered:
 				continue
 			}
@@ -637,15 +637,6 @@ func keysOf(m Map[string, string]) []string {
 		out = out.Append(k)
 	}
 	out
-}
-
-func textOf(v option.Option[string]) string {
-	match v {
-	case option.Some[string] as s:
-		s.Value
-	case option.None:
-		""
-	}
 }
 
 // AttributesFile is the attributes file of a base's Git folder, where

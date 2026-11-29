@@ -3,6 +3,7 @@
 // value, or a target index), so a program is a []int, not a []byte.
 
 import option
+import rand
 
 // BadCode is a bytecode that does not decode: an unknown opcode at At,
 // or an opcode at At whose operand is missing.
@@ -129,31 +130,19 @@ law DecodeInvertsEncode(seed int, size int) {
 	back == p
 }
 
-// Draws is a seeded stream of numbers, for generators.
-type Draws { x int }
-
-// Seed is the stream of seed.
-func Seed(seed int) Draws { Draws{x: (if seed < 0 { -(seed + 1) } else { seed }) % 2147483648} }
-
-// Next is a draw in 0 to n-1.
-func Next(d mut Draws, n int) int {
-	d.x = (d.x*1103515245 + 12345) % 2147483648
-	(d.x / 65536) % n
-}
-
 // Program is size instructions drawn from seed: every kind, with small
 // values and targets that are mostly inside the program, sometimes its
 // end and sometimes outside it.
 func Program(seed int, size int) []Instr {
-	let mut d = Seed(seed)
+	let mut d = rand.SplitMix(uint64(seed))
 	let mut out = []Instr{}
 	for _ in 0..size {
-		let to = d.Next(size+3) - 1
+		let to = d.IntN(size+3) - 1
 		let kinds = []Instr{Pop, Dup, Swap, Over, Add, Sub, Mul, Div, Mod, Less, Same, Not, Ret, Print, Halt}
-		let k = d.Next(20)
+		let k = d.IntN(20)
 		out = out.Append(match k {
 		case 0:
-			Push{N: d.Next(21) - 10}
+			Push{N: d.IntN(21) - 10}
 		case 1:
 			Jump{To: to}
 		case 2:

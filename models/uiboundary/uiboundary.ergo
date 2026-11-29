@@ -1,3 +1,5 @@
+import slices
+
 // The package uiboundary is the design model of typed boundaries in std ui
 // (corpus-wave plan.md section 19, unit H8), checked by
 // `ergo test models/uiboundary`: a breadth-first search of every state in
@@ -128,6 +130,7 @@ type World {
 
 func key(v int) int { v % 2 }
 
+// ergo-lint-disable-next-line duplicate-func -- the ordinal of an enum this model declares for itself; each model is a closed spec with its own type, and the copies only share the type's variant names
 func epochIx(e Epoch) int {
 	match e {
 	case E0:
@@ -143,18 +146,6 @@ func epochIx(e Epoch) int {
 	case E5:
 		5
 	}
-}
-
-func setInt(xs []int, i int, v int) []int {
-	let mut out = []int{}
-	for j, x in xs {
-		if j == i {
-			out = out.Append(v)
-		} else {
-			out = out.Append(x)
-		}
-	}
-	out
 }
 
 func world() World {
@@ -187,7 +178,7 @@ func world() World {
 // task is gone; a posted result stays, for Apply to drop.
 func stopped(tasks []int, e int) []int {
 	if tasks[e] == Running {
-		return setInt(tasks, e, Gone)
+		return slices.With(tasks, e, Gone)
 	}
 	tasks
 }
@@ -215,8 +206,8 @@ func frame(m int, w World) Option[World] {
 		statusNow = Pend
 		statusEpoch = -1
 		next = w.NextEpoch + 1
-		tasks = setInt(stopped(tasks, w.LoadEpoch), epochNow, Running)
-		keys = setInt(keys, epochNow, key(w.Snap))
+		tasks = slices.With(stopped(tasks, w.LoadEpoch), epochNow, Running)
+		keys = slices.With(keys, epochNow, key(w.Snap))
 	}
 	if m == StopLoadMutant && statusNow == Pend {
 		tasks = stopped(tasks, epochNow)
@@ -305,7 +296,7 @@ func next(m int, w World, a Act) Option[World] {
 		case Failure:
 			PostedFail
 		}
-		Some[World]{Value: World{..w, Task: setInt(w.Task, e, posted)}}
+		Some[World]{Value: World{..w, Task: slices.With(w.Task, e, posted)}}
 	case Apply as p:
 		// The main thread applies a posted result if it is the current
 		// epoch's, else drops it. ByKey: it compares keys.
@@ -317,7 +308,7 @@ func next(m int, w World, a Act) Option[World] {
 		if m == ByKeyMutant {
 			current = w.EpochKey[e] == w.LoadKey
 		}
-		let tasks = setInt(w.Task, e, Gone)
+		let tasks = slices.With(w.Task, e, Gone)
 		if !current {
 			return Some[World]{Value: World{..w, Task: tasks}}
 		}
@@ -336,8 +327,8 @@ func next(m int, w World, a Act) Option[World] {
 			NextEpoch:   w.NextEpoch + 1,
 			Status:      Pend,
 			StatusEpoch: -1,
-			Task:        setInt(w.Task, w.NextEpoch, Running),
-			EpochKey:    setInt(w.EpochKey, w.NextEpoch, w.LoadKey),
+			Task:        slices.With(w.Task, w.NextEpoch, Running),
+			EpochKey:    slices.With(w.EpochKey, w.NextEpoch, w.LoadKey),
 			Retries:     w.Retries + 1,
 			CellAtRetry: w.InCell,
 			FrameWanted: true,

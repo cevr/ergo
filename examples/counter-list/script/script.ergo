@@ -9,13 +9,11 @@ import counterlist/screen
 import io
 import machines
 import option
-import strconv
+import slices
 import strings
+import testing
 import time
 import ui
-
-// BadLine is a line the script cannot read.
-type BadLine { Line int, Why string }
 
 // Line is one line of a script: a list to start from, a click, or a count
 // of the click before it.
@@ -36,7 +34,7 @@ type Stats {}
 //   - `stats`: print the work of the click before it.
 //
 // A blank line or a line that starts with # is skipped.
-func Read(lines []string) []Line fails BadLine {
+func Read(lines []string) []Line fails testing.BadLine {
 	let mut out = []Line{}
 	for i, line in lines {
 		let n = i + 1
@@ -50,19 +48,19 @@ func Read(lines []string) []Line fails BadLine {
 		case "given":
 			let mut counts = []int{}
 			for w in rest {
-				counts = counts.Append(try intOf(n, w))
+				counts = counts.Append(try testing.LineInt(n, w))
 			}
 			out = out.Append(Given{Counts: counts})
 		case "add":
 			if rest.Len() != 0 {
-				return BadLine{Line: n, Why: "add takes no row"}
+				return testing.BadLine{Line: n, Why: "add takes no row"}
 			}
 			out = out.Append(click(button(screen.AddLabel), "add"))
 		case "inc", "dec", "remove":
 			if rest.Len() != 1 {
-				return BadLine{Line: n, Why: "\(words[0]) takes one row number"}
+				return testing.BadLine{Line: n, Why: "\(words[0]) takes one row number"}
 			}
-			let key = try intOf(n, rest[0])
+			let key = try testing.LineInt(n, rest[0])
 			let label = match words[0] {
 			case "inc":
 				"+"
@@ -75,7 +73,7 @@ func Read(lines []string) []Line fails BadLine {
 			out = out.Append(click(at, text))
 		case "press":
 			if rest.Len() == 0 {
-				return BadLine{Line: n, Why: "press takes a label"}
+				return testing.BadLine{Line: n, Why: "press takes a label"}
 			}
 			if rest[0] == "first" && rest.Len() > 1 {
 				out = out.Append(click(ui.First{At: button(strings.Join(rest[1:], " "))}, text))
@@ -85,19 +83,10 @@ func Read(lines []string) []Line fails BadLine {
 		case "stats":
 			out = out.Append(Stats)
 		case _:
-			return BadLine{Line: n, Why: "unknown word \(words[0])"}
+			return testing.BadLine{Line: n, Why: "unknown word \(words[0])"}
 		}
 	}
 	out
-}
-
-func intOf(n int, word string) int fails BadLine {
-	strconv.Atoi(word) catch {
-	case strconv.Malformed:
-		return BadLine{Line: n, Why: "\(word) is not a number"}
-	case strconv.OutOfRange:
-		return BadLine{Line: n, Why: "\(word) is out of range"}
-	}
 }
 
 func button(label string) ui.Locator { ui.WithRole{Role: ui.Button, Name: label} }
@@ -122,7 +111,7 @@ func Run(clock time.Manual) int needs io.Console | io.Stdin | time.Scheduler {
 		lines = lines.Append(line)
 	}
 	let script = Read(lines) catch {
-	case BadLine as b:
+	case testing.BadLine as b:
 		io.Console.Println("? line \(b.Line): \(b.Why)")
 		return 1
 	}
@@ -157,7 +146,7 @@ func play(clock time.Manual, script []Line) int fails actor.Stopped | ui.BadPatc
 			app.Stop()
 			app = start(option.Some{Value: g.Counts})
 			h = try ui.NewTestHost(app, screen.Screen, clock, 16)
-			io.Console.Println("> given \(strings.Join(slicesOf(g.Counts), " "))")
+			io.Console.Println("> given \(strings.Join(slices.Transform(g.Counts, func(n int) string { "\(n)" }), " "))")
 			io.Console.Println(Shown(&h))
 		case Click as c:
 			io.Console.Println("> \(c.Says)")
@@ -195,14 +184,6 @@ func start(given option.Option[[]int]) App needs time.Scheduler {
 	case option.None:
 		actor.StartMachine(rows.Counters{}, 16, func(o core.Never) {})
 	}
-}
-
-func slicesOf(counts []int) []string {
-	let mut out = []string{}
-	for n in counts {
-		out = out.Append("\(n)")
-	}
-	out
 }
 
 // Shown is the screen in a line, in screen order: each text, each button

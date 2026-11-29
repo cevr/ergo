@@ -57,6 +57,7 @@ let noIdempotencyMutant = 3
 let countHiddenMutant = 4
 let advanceBeforeWriteMutant = 5
 
+// ergo-lint-disable-next-line duplicate-func -- the ordinal of an enum this model declares for itself; each model is a closed spec with its own type, and the copies only share the type's variant names
 func pi(p Period) int {
 	match p {
 	case P0:

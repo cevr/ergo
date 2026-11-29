@@ -95,27 +95,9 @@ func isSteer(p PromptPriority) bool {
 	}
 }
 
-func appendUniqueStr(xs []string, val string) []string {
-	for item in xs {
-		if item == val {
-			return xs
-		}
-	}
-	xs.Append(val)
-}
-
 func hasID(items []QueuedItem, id string) bool {
 	for item in items {
 		if item.Prompt.ID == id {
-			return true
-		}
-	}
-	false
-}
-
-func hasCancelled(ids []string, id string) bool {
-	for item in ids {
-		if item == id {
 			return true
 		}
 	}
@@ -133,7 +115,7 @@ func Enqueue(q ThreadQueue, prompt thread.QueuedPrompt, prio PromptPriority, now
 	if strings.TrimSpace(prompt.Body) == "" {
 		return InvalidPrompt{Reason: "prompt body must be non-empty"}
 	}
-	if hasID(q.Items, prompt.ID) || hasCancelled(q.CancelledIDs, prompt.ID) || hasCancelled(q.SeenIDs, prompt.ID) {
+	if hasID(q.Items, prompt.ID) || slices.Contains(q.CancelledIDs, prompt.ID) || slices.Contains(q.SeenIDs, prompt.ID) {
 		return DuplicatePrompt{ID: prompt.ID}
 	}
 	let entry = QueuedItem{
@@ -161,7 +143,7 @@ func Enqueue(q ThreadQueue, prompt thread.QueuedPrompt, prio PromptPriority, now
 	ThreadQueue{
 		..q,
 		Items:   nextItems,
-		SeenIDs: appendUniqueStr(q.SeenIDs, prompt.ID),
+		SeenIDs: slices.AppendUnique(q.SeenIDs, prompt.ID),
 		NextSeq: q.NextSeq + 1,
 	}
 }
@@ -199,7 +181,7 @@ func Cancel(q ThreadQueue, promptID string) (ThreadQueue, bool) fails QueueError
 	if !found {
 		return (q, false)
 	}
-	let nextCancelled = appendUniqueStr(q.CancelledIDs, promptID)
+	let nextCancelled = slices.AppendUnique(q.CancelledIDs, promptID)
 	(ThreadQueue{..q, Items: nextItems, CancelledIDs: nextCancelled}, true)
 }
 
@@ -419,7 +401,7 @@ func alwaysFifoWithinTier(s QMachineState) bool {
 
 func alwaysCancelledNeverDequeued(s QMachineState) bool {
 	for d in s.DequeuedIDs {
-		if hasCancelled(s.Queue.CancelledIDs, d) {
+		if slices.Contains(s.Queue.CancelledIDs, d) {
 			return false
 		}
 	}
@@ -447,7 +429,7 @@ func witnessSteerPreemptsNormal(s QMachineState) bool {
 }
 
 func witnessCancelPreservesOrder(s QMachineState) bool {
-	hasCancelled(s.Queue.CancelledIDs, "n1") && s.DequeuedIDs.Len() >= 1 && s.DequeuedIDs[s.DequeuedIDs.Len()-1] == "n2"
+	slices.Contains(s.Queue.CancelledIDs, "n1") && s.DequeuedIDs.Len() >= 1 && s.DequeuedIDs[s.DequeuedIDs.Len()-1] == "n2"
 }
 
 func witnessCrashReopenDequeues(s QMachineState) bool {
@@ -740,7 +722,7 @@ law QueueFifoSteerAndCancelLaw() {
 	case QueueError:
 		return false
 	}
-	if !removed || !hasCancelled(qAfterCancel.CancelledIDs, "n2") {
+	if !removed || !slices.Contains(qAfterCancel.CancelledIDs, "n2") {
 		return false
 	}
 	q = qAfterCancel

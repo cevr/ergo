@@ -2,14 +2,13 @@ import exec
 import filepath
 import fs
 import fstest
-import option
-import os
-import strings
 import github.com/cevr/ergo/modules/git/locks
 import github.com/cevr/ergo/modules/git/oid
 import github.com/cevr/ergo/modules/git/oracle
 import github.com/cevr/ergo/modules/git/root
-import github.com/cevr/ergo/modules/git/wref
+import option
+import os
+import strings
 
 let onDefaultTransport = context {
 	LocalTransport: NewDefaultLocalTransport(),
@@ -38,14 +37,8 @@ let onOracleWithHost = context needs fstest.TestAmbient {
 	fs.Files:      fs.NewTestHost(),
 	fs.Writes:     fs.NewTestHost(),
 	os.Process:    os.NewTestHost(),
-	locks.LockOps: wref.NewFSLockOps(fs.NewTestHost()),
+	locks.LockOps: locks.NewFSLockOps(fs.NewTestHost()),
 	hostBox:       hostWrap{host: fs.NewTestHost()},
-}
-
-func check(cond bool, msg string) fails oracle.Mismatch {
-	if !cond {
-		return oracle.Mismatch{Reason: msg}
-	}
 }
 
 func verifyLocalFetchAndPushForFormat(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv Map[string, string], host fs.Host) fails oracle.Mismatch | InvalidRefspec | HashFormatMismatch | NonFastForward | LeaseMismatch | ReceiveCurrentBranch | MissingRef | MissingObject | DanglingObject | TransferFailed | WireFailed | RefUpdateFailed | IOFailed | oid.BadHex | oid.WrongLength | root.NotARepository | root.BadGitDirFile | root.BadCommonDir | root.UnsupportedVersion | root.UnsupportedExtension | root.UntrustedPath | root.PathEscape | root.AlternateCycle | root.AlternateDepthExceeded | root.ConfigSyntax | root.ConfigBadValue | root.IncludeCycle | root.IncludeDepthExceeded | root.IncludeRefused | oracle.Missing | oracle.Corrupt | oracle.Ambiguous | oracle.InvalidRef | oracle.Conflict | oracle.CommandFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs exec.Runner | fs.Files | fs.Writes | locks.LockOps {
@@ -68,10 +61,10 @@ func verifyLocalFetchAndPushForFormat(cwd string, oFmt oracle.OidFormat, fmt oid
 	let dstWorkLayout = try root.Discover(dstWorkDir, root.DiscoverOptions{CeilingDirs: []string{cwd}, Trust: root.ConfinedTrust(cwd)})
 
 	let fetch1 = try Fetch(srcLayout, dstWorkLayout, []string{"refs/heads/*:refs/remotes/origin/*", "refs/tags/*:refs/tags/*"}, DefaultFetchOptions(), host)
-	try check(fetch1.ObjectsTransferred >= 4, "first fetch should transfer blob, tree, commit, tag")
+	try oracle.Check(fetch1.ObjectsTransferred >= 4, "first fetch should transfer blob, tree, commit, tag")
 	let gotOriginMain1 = strings.TrimSpace(try oracle.RunGitOk(dstWorkDir, []string{"rev-parse", "refs/remotes/origin/main"}, pathEnv, 4))
 	let gotTag1 = strings.TrimSpace(try oracle.RunGitOk(dstWorkDir, []string{"rev-parse", "refs/tags/v1"}, pathEnv, 4))
-	try check(gotOriginMain1 == c1Hex && gotTag1 == v1Hex, "first fetch refs mismatch")
+	try oracle.Check(gotOriginMain1 == c1Hex && gotTag1 == v1Hex, "first fetch refs mismatch")
 	let _ = try oracle.RunGitOk(dstWorkDir, []string{"fsck", "--strict", "--full"}, pathEnv, 5)
 
 	try fs.Writes.WriteFile(filepath.Join([]string{srcDir, "file2.txt"}), "rev2-"+label+"\n")
@@ -81,9 +74,9 @@ func verifyLocalFetchAndPushForFormat(cwd string, oFmt oracle.OidFormat, fmt oid
 	let c2Id = try oid.ParseHex(fmt, c2Hex)
 
 	let fetch2 = try Fetch(srcLayout, dstWorkLayout, []string{"refs/heads/*:refs/remotes/origin/*"}, DefaultFetchOptions(), host)
-	try check(fetch2.ObjectsTransferred == 3, "incremental fetch should send only new commit, tree, and blob")
+	try oracle.Check(fetch2.ObjectsTransferred == 3, "incremental fetch should send only new commit, tree, and blob")
 	let gotOriginMain2 = strings.TrimSpace(try oracle.RunGitOk(dstWorkDir, []string{"rev-parse", "refs/remotes/origin/main"}, pathEnv, 8))
-	try check(gotOriginMain2 == c2Hex, "incremental fetch ref mismatch")
+	try oracle.Check(gotOriginMain2 == c2Hex, "incremental fetch ref mismatch")
 	let _ = try oracle.RunGitOk(dstWorkDir, []string{"fsck", "--strict", "--full"}, pathEnv, 9)
 
 	let _ = try oracle.RunGitOk(srcDir, []string{"checkout", "-q", "-b", "div", c1Hex}, pathEnv, 10)
@@ -101,18 +94,18 @@ func verifyLocalFetchAndPushForFormat(cwd string, oFmt oracle.OidFormat, fmt oid
 	case InvalidRefspec, HashFormatMismatch, LeaseMismatch, ReceiveCurrentBranch, MissingRef, MissingObject, DanglingObject, TransferFailed, RefUpdateFailed, IOFailed:
 		return oracle.Mismatch{Reason: "expected NonFastForward on non-FF fetch"}
 	}
-	try check(sawFetchNonFF, "non-FF fetch without + must fail NonFastForward")
+	try oracle.Check(sawFetchNonFF, "non-FF fetch without + must fail NonFastForward")
 	let afterRefusedFetch = strings.TrimSpace(try oracle.RunGitOk(dstWorkDir, []string{"rev-parse", "refs/remotes/origin/main"}, pathEnv, 14))
-	try check(afterRefusedFetch == c2Hex, "refused non-FF fetch must not mutate ref")
+	try oracle.Check(afterRefusedFetch == c2Hex, "refused non-FF fetch must not mutate ref")
 
 	let _ = try Fetch(srcLayout, dstWorkLayout, []string{"+refs/heads/div:refs/remotes/origin/main"}, DefaultFetchOptions(), host)
 	let afterForceFetch = strings.TrimSpace(try oracle.RunGitOk(dstWorkDir, []string{"rev-parse", "refs/remotes/origin/main"}, pathEnv, 15))
-	try check(afterForceFetch == divHex, "force + fetch should update ref")
+	try oracle.Check(afterForceFetch == divHex, "force + fetch should update ref")
 
 	let push1 = try Push(srcLayout, dstBareLayout, []string{"refs/heads/main:refs/heads/main", "refs/heads/div:refs/heads/old"}, DefaultPushOptions(), host)
-	try check(push1.ObjectsTransferred >= 6, "initial push should transfer objects")
+	try oracle.Check(push1.ObjectsTransferred >= 6, "initial push should transfer objects")
 	let bareMain1 = strings.TrimSpace(try oracle.RunGitOk(dstBareDir, []string{"rev-parse", "refs/heads/main"}, pathEnv, 16))
-	try check(bareMain1 == c2Hex, "bare push main mismatch")
+	try oracle.Check(bareMain1 == c2Hex, "bare push main mismatch")
 	let _ = try oracle.RunGitOk(dstBareDir, []string{"fsck", "--strict", "--full"}, pathEnv, 17)
 
 	let mut sawPushNonFF = false
@@ -123,9 +116,9 @@ func verifyLocalFetchAndPushForFormat(cwd string, oFmt oracle.OidFormat, fmt oid
 	case InvalidRefspec, HashFormatMismatch, LeaseMismatch, ReceiveCurrentBranch, MissingRef, MissingObject, DanglingObject, TransferFailed, RefUpdateFailed, IOFailed:
 		return oracle.Mismatch{Reason: "expected NonFastForward on non-FF push"}
 	}
-	try check(sawPushNonFF, "non-FF push without force must fail NonFastForward")
+	try oracle.Check(sawPushNonFF, "non-FF push without force must fail NonFastForward")
 	let bareMainAfterNonFF = strings.TrimSpace(try oracle.RunGitOk(dstBareDir, []string{"rev-parse", "refs/heads/main"}, pathEnv, 18))
-	try check(bareMainAfterNonFF == c2Hex, "refused non-FF push must leave destination ref untouched")
+	try oracle.Check(bareMainAfterNonFF == c2Hex, "refused non-FF push must leave destination ref untouched")
 
 	let mut staleLease = Map[string, option.Option[oid.OID]]{}
 	staleLease["refs/heads/main"] = option.Some[oid.OID]{Value: c1Id}
@@ -137,17 +130,17 @@ func verifyLocalFetchAndPushForFormat(cwd string, oFmt oracle.OidFormat, fmt oid
 	case InvalidRefspec, HashFormatMismatch, NonFastForward, ReceiveCurrentBranch, MissingRef, MissingObject, DanglingObject, TransferFailed, RefUpdateFailed, IOFailed:
 		return oracle.Mismatch{Reason: "expected LeaseMismatch on stale force-with-lease"}
 	}
-	try check(sawLeaseMismatch, "stale force-with-lease must fail LeaseMismatch")
+	try oracle.Check(sawLeaseMismatch, "stale force-with-lease must fail LeaseMismatch")
 
 	let mut goodLease = Map[string, option.Option[oid.OID]]{}
 	goodLease["refs/heads/main"] = option.Some[oid.OID]{Value: c2Id}
 	let _ = try Push(srcLayout, dstBareLayout, []string{"+refs/heads/div:refs/heads/main"}, PushOptions{..DefaultPushOptions(), ExpectedOldOIDs: goodLease}, host)
 	let bareMainAfterLease = strings.TrimSpace(try oracle.RunGitOk(dstBareDir, []string{"rev-parse", "refs/heads/main"}, pathEnv, 19))
-	try check(bareMainAfterLease == divHex, "matching force-with-lease push should succeed")
+	try oracle.Check(bareMainAfterLease == divHex, "matching force-with-lease push should succeed")
 
 	let _ = try Push(srcLayout, dstBareLayout, []string{":refs/heads/old"}, DefaultPushOptions(), host)
 	let showRefsAfterDel = try oracle.RunGitOk(dstBareDir, []string{"show-ref"}, pathEnv, 20)
-	try check(!strings.Contains(showRefsAfterDel, "refs/heads/old"), "delete refspec :refs/heads/old must delete ref")
+	try oracle.Check(!strings.Contains(showRefsAfterDel, "refs/heads/old"), "delete refspec :refs/heads/old must delete ref")
 	let _ = try oracle.RunGitOk(dstBareDir, []string{"fsck", "--strict", "--full"}, pathEnv, 21)
 
 	try fs.Writes.WriteFile(filepath.Join([]string{dstWorkDir, "w.txt"}), "work\n")
@@ -161,15 +154,15 @@ func verifyLocalFetchAndPushForFormat(cwd string, oFmt oracle.OidFormat, fmt oid
 	case InvalidRefspec, HashFormatMismatch, NonFastForward, LeaseMismatch, MissingRef, MissingObject, DanglingObject, TransferFailed, RefUpdateFailed, IOFailed:
 		return oracle.Mismatch{Reason: "expected ReceiveCurrentBranch pushing to non-bare checked-out branch"}
 	}
-	try check(sawCurBranch, "push to non-bare checked-out branch must fail ReceiveCurrentBranch")
+	try oracle.Check(sawCurBranch, "push to non-bare checked-out branch must fail ReceiveCurrentBranch")
 
 	let wireDstDir = try oracle.InitRepo(filepath.Join([]string{cwd, "dst-wire-" + label}), oracle.RepoSpec{Format: oFmt, Layout: oracle.Bare, DefaultBranch: "main"}, pathEnv, oracle.BaseEpoch)
 	let wireDstLayout = try root.Discover(wireDstDir, root.DiscoverOptions{CeilingDirs: []string{cwd}, Trust: root.ConfinedTrust(cwd)})
 	let wireRes = try FetchOverWireV2(srcDir, wireDstLayout, []string{"refs/heads/*:refs/heads/*", "refs/tags/*:refs/tags/*"}, DefaultFetchOptions(), pathEnv, host)
-	try check(wireRes.ObjectsTransferred >= 6, "wire v2 fetch should publish received pack objects")
+	try oracle.Check(wireRes.ObjectsTransferred >= 6, "wire v2 fetch should publish received pack objects")
 	let wireMain = strings.TrimSpace(try oracle.RunGitOk(wireDstDir, []string{"rev-parse", "refs/heads/main"}, pathEnv, 24))
 	let wireTag = strings.TrimSpace(try oracle.RunGitOk(wireDstDir, []string{"rev-parse", "refs/tags/v1"}, pathEnv, 24))
-	try check(wireMain == c2Hex && wireTag == v1Hex, "wire v2 fetch refs mismatch")
+	try oracle.Check(wireMain == c2Hex && wireTag == v1Hex, "wire v2 fetch refs mismatch")
 	let _ = try oracle.RunGitOk(wireDstDir, []string{"fsck", "--strict", "--full"}, pathEnv, 25)
 }
 

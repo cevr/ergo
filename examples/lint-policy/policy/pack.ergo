@@ -50,16 +50,6 @@ func functions(s lint.Snapshot, names []string) []string fails Unselected {
 	out
 }
 
-// selected reports whether identity is one of ids.
-func selected(ids []string, identity string) bool {
-	for id in ids {
-		if id == identity {
-			return true
-		}
-	}
-	false
-}
-
 // nameOf is the declared name of a callable identity.
 func nameOf(s lint.Snapshot, identity string) string {
 	match lint.CallableOf(s, identity) {

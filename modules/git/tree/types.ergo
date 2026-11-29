@@ -2,6 +2,7 @@
 // parsers, canonical Git tree sorting and encoding, tag/commit peeling,
 // recursive tree walking, and path lookup (G-TREE).
 
+import github.com/cevr/ergo/modules/git/index
 import github.com/cevr/ergo/modules/git/oid
 import option
 
@@ -74,6 +75,35 @@ type WalkEntry {
 	Kind oid.Kind,
 	OID  oid.OID,
 	Size option.Option[int],
+}
+
+// OptionalModeOctal is ModeOctal of m, or "000000" for no mode, as git
+// writes the absent side of a change.
+func OptionalModeOctal(m option.Option[Mode]) string {
+	match m {
+	case option.None:
+		"000000"
+	case option.Some[Mode] as v:
+		ModeOctal(v.Value)
+	}
+}
+
+// ModeOfIndex is the tree mode of an index entry's mode bits, or None for
+// bits that name no tree mode.
+func ModeOfIndex(m uint32) option.Option[Mode] {
+	if m == index.ModeRegular {
+		return option.Some[Mode]{Value: ModeRegular}
+	}
+	if m == index.ModeExecutable {
+		return option.Some[Mode]{Value: ModeExecutable}
+	}
+	if m == index.ModeSymlink {
+		return option.Some[Mode]{Value: ModeSymlink}
+	}
+	if m == index.ModeGitlink {
+		return option.Some[Mode]{Value: ModeGitlink}
+	}
+	option.None
 }
 
 // ModeOctal returns the canonical 6-digit octal string for m (`040000`,

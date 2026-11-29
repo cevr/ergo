@@ -127,19 +127,6 @@ func NewLuauEngine(cfg LuauEngineConfig, runner exec.Runner) LuauEngine {
 // EngineName returns "luau".
 func EngineName(_ LuauEngine) string { "luau" }
 
-func roleWireName(r subagent.AgentRole) string {
-	match r {
-	case subagent.RoleRoot:
-		"root"
-	case subagent.RoleImplementor:
-		"implementor"
-	case subagent.RoleVerifier:
-		"verifier"
-	case subagent.RoleWorker:
-		"worker"
-	}
-}
-
 func runLuauOp(e LuauEngine, op string, stdinText string) string fails KernelError {
 	let cmd = exec.New(e.Config.WorkerBinary, []string{"--op", op}).WithStdin(stdinText)
 	let res = e.Runner.Run(cmd) catch {
@@ -254,7 +241,7 @@ func Eval(e LuauEngine, req EvalRequest) EvalResult fails KernelError {
 		CellID:         req.CellID,
 		SessionID:      string(req.SessionID),
 		OwnerID:        handle.OwnerText(req.Owner),
-		Role:           roleWireName(req.Role),
+		Role:           subagent.RoleName(req.Role),
 		Code:           req.Code,
 		ComputeMs:      req.ComputeMs,
 		WaitMs:         req.WaitMs,

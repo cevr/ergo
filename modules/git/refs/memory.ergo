@@ -61,7 +61,7 @@ func Resolve(m MemoryRefs, name string) Resolved fails NotFound | InvalidRefName
 	let mut cur = name
 	let mut chain = []string{}
 	for _ in 0..MaxSymrefDepth {
-		if chainContains(chain, cur) {
+		if slices.Contains(chain, cur) {
 			chain = chain.Append(cur)
 			return CyclicSymref{Chain: chain}
 		}

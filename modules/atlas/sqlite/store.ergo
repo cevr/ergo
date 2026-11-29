@@ -95,12 +95,6 @@ func openDB(opt option.Option[sqlite.DB], err string) sqlite.DB fails memory.Sto
 	}
 }
 
-func closeIgnoring(db sqlite.DB) needs go.Foreign {
-	db.Close() catch {
-	case sql.Closed, sql.Other:
-	}
-}
-
 func initStore(db sqlite.DB) Store fails memory.StoreFailed needs go.Foreign {
 	let _ = with context { sql.DB: db } {
 		sqlite.WriteTransaction() {
@@ -109,25 +103,25 @@ func initStore(db sqlite.DB) Store fails memory.StoreFailed needs go.Foreign {
 		}
 	} catch {
 	case memory.StoreFailed as e:
-		closeIgnoring(db)
+		sqlite.CloseQuietly(db)
 		return e
 	case sql.Unique as e:
-		closeIgnoring(db)
+		sqlite.CloseQuietly(db)
 		return mapSQLOpenErr("init", e)
 	case sql.Serialization as e:
-		closeIgnoring(db)
+		sqlite.CloseQuietly(db)
 		return mapSQLOpenErr("init", e)
 	case sql.Deadlock as e:
-		closeIgnoring(db)
+		sqlite.CloseQuietly(db)
 		return mapSQLOpenErr("init", e)
 	case sql.Timeout as e:
-		closeIgnoring(db)
+		sqlite.CloseQuietly(db)
 		return mapSQLOpenErr("init", e)
 	case sql.Closed as e:
-		closeIgnoring(db)
+		sqlite.CloseQuietly(db)
 		return mapSQLOpenErr("init", e)
 	case sql.Other as e:
-		closeIgnoring(db)
+		sqlite.CloseQuietly(db)
 		return mapSQLOpenErr("init", e)
 	}
 	Store{db: option.Some[sqlite.DB]{Value: db}, err: ""}

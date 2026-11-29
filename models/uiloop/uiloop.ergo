@@ -1,3 +1,5 @@
+import slices
+
 // The package uiloop is the design model of std ui's host loop (stdlib.md,
 // UI 6 to 8: a load's fetch runs as a task whose result is posted back to
 // the loop, and Handle takes it only while Arrive holds), checked by
@@ -95,6 +97,7 @@ func ver(v Ver) int {
 	}
 }
 
+// ergo-lint-disable-next-line duplicate-func -- the ordinal of an enum this model declares for itself; each model is a closed spec with its own type, and the copies only share the type's variant names
 func ep(e Epoch) int {
 	match e {
 	case E0:
@@ -135,30 +138,6 @@ type World {
 	CrashShown  bool,
 	Reports     int,
 	DeadView    bool,
-}
-
-func setInt(xs []int, i int, v int) []int {
-	let mut out = []int{}
-	for j, x in xs {
-		if j == i {
-			out = out.Append(v)
-		} else {
-			out = out.Append(x)
-		}
-	}
-	out
-}
-
-func setBool(xs []bool, i int, v bool) []bool {
-	let mut out = []bool{}
-	for j, x in xs {
-		if j == i {
-			out = out.Append(v)
-		} else {
-			out = out.Append(x)
-		}
-	}
-	out
 }
 
 func world() World {
@@ -249,8 +228,8 @@ func next(m int, w World, a Act) Option[World] {
 			n.LoadEpoch = w.NextEpoch
 			n.NextEpoch = w.NextEpoch + 1
 			n.ReadyEpoch = -1
-			n.Running = setBool(setBool(w.Running, w.LoadEpoch, false), w.NextEpoch, true)
-			n.EpochKey = setInt(w.EpochKey, w.NextEpoch, key(w.Snap))
+			n.Running = slices.With(slices.With(w.Running, w.LoadEpoch, false), w.NextEpoch, true)
+			n.EpochKey = slices.With(w.EpochKey, w.NextEpoch, key(w.Snap))
 			n.KeyChanged = true
 		}
 		Some{Value: n}
@@ -262,8 +241,8 @@ func next(m int, w World, a Act) Option[World] {
 			return None
 		}
 		let mut n = w
-		n.Running = setBool(w.Running, e, false)
-		n.Posted = setBool(w.Posted, e, true)
+		n.Running = slices.With(w.Running, e, false)
+		n.Posted = slices.With(w.Posted, e, true)
 		Some{Value: n}
 	case Apply as x:
 		// The main thread applies a posted result if it belongs to the
@@ -273,7 +252,7 @@ func next(m int, w World, a Act) Option[World] {
 			return None
 		}
 		let mut n = w
-		n.Posted = setBool(w.Posted, e, false)
+		n.Posted = slices.With(w.Posted, e, false)
 		if w.CrashShown {
 			// The crash view has no load: every result is dropped.
 			n.Dropped = true
