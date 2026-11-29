@@ -2,8 +2,8 @@ import github.com/cevr/ergo/modules/atlas/memory
 import machines
 import strings
 
-// Next is the step a run takes next, read from its recorded steps alone: record the ask, make the workspace, run a thread's turn (implementor or verifier, by round, with its prompt), run a check in a round, hand back with an outcome, or nothing (it handed back).
-type Next = DoAsk{} | DoMakeWorkspace{} | DoTurn{Role string, Driver string, Script string, Round int, Prompt string} | DoCheck{Index int, Round int} | DoHandBack{Outcome memory.UnitOutcome} | Finished{Outcome memory.UnitOutcome}
+// Next is the step a run takes next, read from its recorded steps alone: record the ask, make the workspace, run a thread's turn (implementor or verifier, by round, with its prompt and what is left of the spend bound), run a check in a round, hand back with an outcome, or nothing (it handed back).
+type Next = DoAsk{} | DoMakeWorkspace{} | DoTurn{Role string, Family string, Model string, Script string, Round int, Prompt string, Left SpendBound} | DoCheck{Index int, Round int} | DoHandBack{Outcome memory.UnitOutcome} | Finished{Outcome memory.UnitOutcome}
 
 func implementorTurns(steps []memory.UnitStep) []memory.UnitTurnDone {
 	let mut out = []memory.UnitTurnDone{}
@@ -31,6 +31,58 @@ func verifierTurn(steps []memory.UnitStep) []memory.UnitTurnDone {
 		}
 	}
 	out
+}
+
+// SpentOf is what a run's recorded turns spent.
+func SpentOf(steps []memory.UnitStep) SpendBound {
+	let mut s = SpendBound{Input: 0, Output: 0}
+	for _, st in steps {
+		match st {
+		case memory.UnitTurnDone as t:
+			s = SpendBound{Input: s.Input + t.Input, Output: s.Output + t.Output}
+		case memory.UnitAsked, memory.UnitWorkspaceMade, memory.UnitCheckExited, memory.UnitHandedBack:
+		}
+	}
+	s
+}
+
+// LeftOf is what bound leaves after spent (0 on a side bound leaves unbounded).
+func LeftOf(bound SpendBound, spent SpendBound) SpendBound {
+	let i = if bound.Input > 0 { if bound.Input > spent.Input { bound.Input - spent.Input } else { -1 } } else { 0 }
+	let o = if bound.Output > 0 { if bound.Output > spent.Output { bound.Output - spent.Output } else { -1 } } else { 0 }
+	SpendBound{Input: i, Output: o}
+}
+
+// Exhausted reports whether spent reached bound on either side.
+func Exhausted(bound SpendBound, spent SpendBound) bool {
+	(bound.Input > 0 && spent.Input >= bound.Input) || (bound.Output > 0 && spent.Output >= bound.Output)
+}
+
+func boundedTurn(steps []memory.UnitStep) bool {
+	for _, st in steps {
+		match st {
+		case memory.UnitTurnDone as t:
+			if t.Bounded {
+				return true
+			}
+		case memory.UnitAsked, memory.UnitWorkspaceMade, memory.UnitCheckExited, memory.UnitHandedBack:
+		}
+	}
+	false
+}
+
+func lastHead(steps []memory.UnitStep) string {
+	let mut head = ""
+	for _, st in steps {
+		match st {
+		case memory.UnitWorkspaceMade as w:
+			head = w.Head
+		case memory.UnitTurnDone as t:
+			head = t.Head
+		case memory.UnitAsked, memory.UnitCheckExited, memory.UnitHandedBack:
+		}
+	}
+	head
 }
 
 func checkExit(steps []memory.UnitStep, name string, round int) []memory.UnitCheckExited {
@@ -100,7 +152,7 @@ func Verdict(b Brief, head string, text string) memory.UnitOutcome {
 	memory.UnitBlocked{Refusal: "the verifier: \(strings.TrimSpace(text))"}
 }
 
-// NextStep is what run of b does next, from its recorded steps alone, so a run resumed by another process (a restart, a cutover) takes the step it was in and none it took: the ask, the workspace, the implementor's first round, each check of the round in order, a failed check sending the implementor another round (or ending the run when the rounds are spent), the verifier once every check passed, and the hand-back.
+// NextStep is what run of b does next, from its recorded steps alone, so a run resumed by another process (a restart, a cutover) takes the step it was in and none it took (and counts its spend from the turns recorded): the ask, the workspace, the hand-back at the spend bound once the recorded turns spent it (or one stopped at it), the implementor's first round, each check of the round in order, a failed check sending the implementor another round (or ending the run when the rounds are spent), the verifier once every check passed, and the hand-back.
 func NextStep(b Brief, steps []memory.UnitStep) Next {
 	let done = handedBack(steps)
 	if done.Len() > 0 {
@@ -116,9 +168,14 @@ func NextStep(b Brief, steps []memory.UnitStep) Next {
 	if !madeWorkspace(steps) {
 		return DoMakeWorkspace
 	}
+	let spent = SpentOf(steps)
+	let left = LeftOf(b.Spend, spent)
+	if Exhausted(b.Spend, spent) || boundedTurn(steps) {
+		return DoHandBack{Outcome: memory.SpendBoundReached{Head: lastHead(steps), Input: spent.Input, Output: spent.Output}}
+	}
 	let turns = implementorTurns(steps)
 	if turns.Len() == 0 {
-		return DoTurn{Role: "implementor", Driver: b.Implementor.Driver, Script: b.Implementor.Script, Round: 1, Prompt: b.Prompt}
+		return DoTurn{Role: "implementor", Family: b.Implementor.Family, Model: b.Implementor.Model, Script: b.Implementor.Script, Round: 1, Prompt: b.Prompt, Left: left}
 	}
 	let round = turns.Len()
 	let head = turns[round-1].Head
@@ -130,7 +187,7 @@ func NextStep(b Brief, steps []memory.UnitStep) Next {
 		let e = exits[0]
 		if e.Exit != 0 {
 			if round < RoundsOf(b) {
-				return DoTurn{Role: "implementor", Driver: b.Implementor.Driver, Script: b.Implementor.Script, Round: round + 1, Prompt: FixPrompt(b, e)}
+				return DoTurn{Role: "implementor", Family: b.Implementor.Family, Model: b.Implementor.Model, Script: b.Implementor.Script, Round: round + 1, Prompt: FixPrompt(b, e), Left: left}
 			}
 			return DoHandBack{Outcome: memory.UnitCheckFailed{Name: e.Name, Exit: e.Exit, SpillPath: e.SpillPath}}
 		}
@@ -138,7 +195,7 @@ func NextStep(b Brief, steps []memory.UnitStep) Next {
 	for _, v in b.Verifier {
 		let said = verifierTurn(steps)
 		if said.Len() == 0 {
-			return DoTurn{Role: "verifier", Driver: v.Driver, Script: v.Script, Round: 1, Prompt: VerifyPrompt(b)}
+			return DoTurn{Role: "verifier", Family: v.Family, Model: v.Model, Script: v.Script, Round: 1, Prompt: VerifyPrompt(b), Left: left}
 		}
 		return DoHandBack{Outcome: Verdict(b, head, said[0].Text)}
 	}

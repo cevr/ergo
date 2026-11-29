@@ -1,0 +1,274 @@
+import compiler/nativeabi
+import compiler/nativelower
+import compiler/nativeobj
+import compiler/nativeplan
+import compiler/objfmt/wasm
+import option
+
+func usesHeap(pkgs []nativeobj.Package) bool {
+	for p in pkgs {
+		for f in p.Funcs {
+			for t in f.Slots {
+				if nativeplan.HoldsRC(p, t) {
+					return true
+				}
+			}
+			for o in f.Ops {
+				match o {
+				case nativeobj.SliceLit, nativeobj.MakeIface, nativeobj.Alloc:
+					return true
+				case nativeobj.Arith as x:
+					if p.Types[f.Slots[x.Dst]].Kind == nativeobj.KString {
+						return true
+					}
+				case _:
+				}
+			}
+		}
+	}
+	false
+}
+
+func rcAt(m Map[int, []nativeplan.RCOp], k int) []nativeplan.RCOp {
+	match m.Get(k) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		[]nativeplan.RCOp{}
+	}
+}
+
+func rcCall(c mut fnCtx, s int, w int, fn uint32) {
+	get(c, s, w)
+	op(c, wasm.OpI32WrapI64)
+	wasm.Call(&c.code, fn)
+}
+
+func emitRC(c mut fnCtx, g prog, ops []nativeplan.RCOp) fails nativeplan.NotLowered {
+	for o in ops {
+		for w in try nativeplan.RCWords(c.p, c.f.Slots[o.Slot]) {
+			rcCall(c, o.Slot, w, if o.Dup { g.rt.dup } else { g.rt.drop })
+		}
+	}
+}
+
+func dupLoaded(c mut fnCtx, g prog, ptr int, d int, always bool) fails nativeplan.NotLowered {
+	if (!always && c.addrDst.Get(ptr) != option.None) || !nativeplan.IsRC(c.p, c.f.Slots[d]) {
+		return
+	}
+	for w in try nativeplan.RCWords(c.p, c.f.Slots[d]) {
+		rcCall(c, d, w, g.rt.dup)
+	}
+}
+
+func dropReplaced(c mut fnCtx, g prog, ptr int, off int, val int, always bool) fails nativeplan.NotLowered {
+	if (!always && c.addrDst.Get(ptr) != option.None) || !nativeplan.IsRC(c.p, c.f.Slots[val]) {
+		return
+	}
+	for w in try nativeplan.RCWords(c.p, c.f.Slots[val]) {
+		at32(c, ptr)
+		wasm.I64Load(&c.code, uint32(3), uint32(8*(off+w)))
+		op(c, wasm.OpI32WrapI64)
+		wasm.Call(&c.code, g.rt.drop)
+	}
+}
+
+func allocBytes(c mut fnCtx, g mut prog, size int) {
+	wasm.I32Const(&c.code, int32(size))
+	allocTop(c, g)
+}
+
+func allocTop(c mut fnCtx, g mut prog) {
+	wasm.Call(&c.code, g.rt.alloc)
+	wasm.LocalTee(&c.code, c.ptr)
+	op(c, wasm.OpI32Eqz)
+	wasm.If(&c.code, wasm.BlockEmpty)
+	die(c, g, nativeabi.OOMDefectText)
+	wasm.End(&c.code)
+}
+
+func storeWordAt(c mut fnCtx, s int, w int, off int) {
+	wasm.LocalGet(&c.code, c.ptr)
+	get(c, s, w)
+	wasm.I64Store(&c.code, uint32(3), uint32(off))
+}
+
+func setPtr(c mut fnCtx, d int, w int) {
+	wasm.LocalGet(&c.code, c.ptr)
+	op(c, wasm.OpI64ExtendI32U)
+	set(c, d, w)
+}
+
+func emitSliceLit(c mut fnCtx, g mut prog, x nativeobj.SliceLit) {
+	let n = x.Elems.Len()
+	if n == 0 {
+		wasm.I64Const(&c.code, int64(0))
+		set(c, x.Dst, 0)
+	} else {
+		allocBytes(c, g, 8*n)
+		for i, e in x.Elems {
+			storeWordAt(c, e, 0, 8*i)
+		}
+		setPtr(c, x.Dst, 0)
+	}
+	wasm.I64Const(&c.code, int64(n))
+	set(c, x.Dst, 1)
+	wasm.I64Const(&c.code, int64(n))
+	set(c, x.Dst, 2)
+}
+
+func emitIndex(c mut fnCtx, g prog, x nativeobj.Index) fails nativeplan.NotLowered {
+	if kindOf(*c, x.Slice) != nativeobj.KSlice {
+		return refuse("Index of "+kindText(c.p, c.f.Slots[x.Slice]), "only slice indexing is lowered")
+	}
+	get(c, x.Idx, 0)
+	get(c, x.Slice, 1)
+	op(c, wasm.OpI64GeU)
+	wasm.If(&c.code, wasm.BlockEmpty)
+	get(c, x.Idx, 0)
+	get(c, x.Slice, 1)
+	wasm.Call(&c.code, g.rt.index)
+	wasm.End(&c.code)
+	get(c, x.Slice, 0)
+	op(c, wasm.OpI32WrapI64)
+	get(c, x.Idx, 0)
+	op(c, wasm.OpI32WrapI64)
+	wasm.I32Const(&c.code, int32(3))
+	op(c, wasm.OpI32Shl)
+	op(c, wasm.OpI32Add)
+	wasm.I64Load(&c.code, uint32(3), uint32(0))
+	set(c, x.Dst, 0)
+}
+
+func emitConcat(c mut fnCtx, g mut prog, x nativeobj.Arith) fails nativeplan.NotLowered {
+	if x.Kind != nativeobj.AAdd {
+		return refuse("Arith \(x.Kind) on string", "only string concatenation is lowered")
+	}
+	get(c, x.A, 1)
+	op(c, wasm.OpI64Eqz)
+	wasm.If(&c.code, wasm.BlockEmpty)
+	copyWords(c, x.Dst, 0, x.B, 0, 2)
+	wasm.Else(&c.code)
+	get(c, x.B, 1)
+	op(c, wasm.OpI64Eqz)
+	wasm.If(&c.code, wasm.BlockEmpty)
+	copyWords(c, x.Dst, 0, x.A, 0, 2)
+	wasm.Else(&c.code)
+	get(c, x.A, 1)
+	get(c, x.B, 1)
+	op(c, wasm.OpI64Add)
+	op(c, wasm.OpI32WrapI64)
+	allocTop(c, g)
+	wasm.LocalGet(&c.code, c.ptr)
+	get(c, x.A, 0)
+	op(c, wasm.OpI32WrapI64)
+	get(c, x.A, 1)
+	op(c, wasm.OpI32WrapI64)
+	wasm.MemoryCopy(&c.code)
+	wasm.LocalGet(&c.code, c.ptr)
+	get(c, x.A, 1)
+	op(c, wasm.OpI32WrapI64)
+	op(c, wasm.OpI32Add)
+	get(c, x.B, 0)
+	op(c, wasm.OpI32WrapI64)
+	get(c, x.B, 1)
+	op(c, wasm.OpI32WrapI64)
+	wasm.MemoryCopy(&c.code)
+	wasm.LocalGet(&c.code, c.ptr)
+	wasm.Call(&c.code, g.rt.keep)
+	get(c, x.A, 1)
+	get(c, x.B, 1)
+	op(c, wasm.OpI64Add)
+	set(c, x.Dst, 1)
+	setPtr(c, x.Dst, 0)
+	wasm.End(&c.code)
+	wasm.End(&c.code)
+}
+
+func emitMakeIface(c mut fnCtx, g mut prog, x nativeobj.MakeIface) fails nativeplan.NotLowered {
+	let st = c.f.Slots[x.Src]
+	if c.p.Types[st].Kind == nativeobj.KIface {
+		copyWords(c, x.Dst, 0, x.Src, 0, 2)
+		return
+	}
+	if nativeplan.HoldsRC(c.p, st) {
+		return refuse("MakeIface", "boxing a value that holds a reference-counted value is not lowered yet")
+	}
+	let n = c.nw[x.Src]
+	if n == 0 {
+		wasm.I64Const(&c.code, int64(0))
+		set(c, x.Dst, 1)
+	} else {
+		allocBytes(c, g, 8*n)
+		for w in 0..n {
+			storeWordAt(c, x.Src, w, 8*w)
+		}
+		setPtr(c, x.Dst, 1)
+	}
+	wasm.I64Const(&c.code, int64(nativelower.TypeWord(c.p, st)))
+	set(c, x.Dst, 0)
+}
+
+func emitIfaceIs(c mut fnCtx, x nativeobj.IfaceIs) {
+	get(c, x.Iface, 0)
+	wasm.I64Const(&c.code, int64(nativelower.TypeWord(c.p, x.ConcreteType)))
+	op(c, wasm.OpI64Eq)
+	op(c, wasm.OpI64ExtendI32U)
+	set(c, x.Dst, 0)
+}
+
+func emitAlloc(c mut fnCtx, g mut prog, x nativeobj.Alloc) fails nativeplan.NotLowered {
+	let t = c.f.Slots[x.Dst]
+	if c.p.Types[t].Kind != nativeobj.KPtr {
+		return refuse("Alloc of "+kindText(c.p, t), "only a pointer is allocated")
+	}
+	let n = try nativeplan.SlotWords(c.p, c.p.Types[t].Elem)
+	allocBytes(c, g, 8*n)
+	wasm.LocalGet(&c.code, c.ptr)
+	wasm.Call(&c.code, g.rt.keep)
+	setPtr(c, x.Dst, 0)
+}
+
+func indexCode(g prog, head int, length int, tail int, negTail int) wasm.CodeBuf {
+	let mut c = wasm.NewCodeBuf()
+	iovec(&c, 0, head, nativeabi.IndexDefectHead.Len())
+	wasm.LocalGet(&c, uint32(0))
+	wasm.I64Const(&c, int64(0))
+	wasm.U8(&c.Buf, wasm.OpI64LtS)
+	wasm.If(&c, wasm.BlockEmpty)
+	wasm.I64Const(&c, int64(0))
+	wasm.LocalGet(&c, uint32(0))
+	wasm.U8(&c.Buf, wasm.OpI64Sub)
+	wasm.LocalSet(&c, uint32(0))
+	digits(&c, uint32(2), uint32(0), digitsEnd)
+	wasm.LocalGet(&c, uint32(2))
+	wasm.I32Const(&c, int32(1))
+	wasm.U8(&c.Buf, wasm.OpI32Sub)
+	wasm.LocalTee(&c, uint32(2))
+	wasm.I32Const(&c, int32(45))
+	wasm.I32Store8(&c, uint32(0), uint32(0))
+	iovecAtLocal(&c, 1, uint32(2), digitsEnd)
+	iovec(&c, 2, negTail, nativeabi.IndexDefectNegTail.Len())
+	wasm.I32Const(&c, int32(3))
+	wasm.LocalSet(&c, uint32(3))
+	wasm.Else(&c)
+	digits(&c, uint32(2), uint32(0), digitsEnd)
+	iovecAtLocal(&c, 1, uint32(2), digitsEnd)
+	iovec(&c, 2, length, nativeabi.IndexDefectLength.Len())
+	digits(&c, uint32(2), uint32(1), digits2End)
+	iovecAtLocal(&c, 3, uint32(2), digits2End)
+	iovec(&c, 4, tail, nativeabi.IndexDefectTail.Len())
+	wasm.I32Const(&c, int32(5))
+	wasm.LocalSet(&c, uint32(3))
+	wasm.End(&c)
+	wasm.I32Const(&c, int32(2))
+	wasm.I32Const(&c, int32(iovecAt))
+	wasm.LocalGet(&c, uint32(3))
+	wasm.I32Const(&c, int32(writtenAt))
+	wasm.Call(&c, g.write)
+	wasm.U8(&c.Buf, wasm.OpDrop)
+	wasm.I32Const(&c, int32(nativelower.DefectStatus))
+	wasm.Call(&c, g.exit)
+	wasm.U8(&c.Buf, wasm.OpUnreachable)
+	c
+}

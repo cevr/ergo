@@ -29,7 +29,7 @@ func UnitDrillFiles(r UnitRig, url string) Map[string, string] {
 	let verify = "{\"rounds\":[[{\"text\":\"ready: the greeting says hello, world\",\"calls\":[]}]]}"
 	let greeting = argv([]string{"grep", "-q", "hello, world", "src/greet.txt"})
 	let holds = argv([]string{r.Exe, "--store", ":memory:", "remote", url, "hold-down", "--why", "the owner looks at the lane before its verifier"})
-	let brief = "{\"unit\":\"greet\",\"repo\":\"repo\",\"workspace\":\"temp\",\"base\":\"\",\"prompt\":\"make src/greet.txt say hello, world\",\"implementor\":{\"driver\":\"anthropic\",\"script\":\"impl.json\"},\"checks\":[{\"name\":\"greeting\",\"argv\":\(greeting)},{\"name\":\"owner-holds\",\"argv\":\(holds)}],\"verifier\":[{\"driver\":\"codex\",\"script\":\"verify.json\"}],\"maxRounds\":3}"
+	let brief = "{\"unit\":\"greet\",\"repo\":\"repo\",\"workspace\":\"temp\",\"base\":\"\",\"prompt\":\"make src/greet.txt say hello, world\",\"implementor\":{\"family\":\"anthropic\",\"model\":\"\",\"script\":\"impl.json\"},\"checks\":[{\"name\":\"greeting\",\"argv\":\(greeting)},{\"name\":\"owner-holds\",\"argv\":\(holds)}],\"verifier\":[{\"family\":\"codex\",\"model\":\"\",\"script\":\"verify.json\"}],\"maxRounds\":3,\"spend\":{\"input\":0,\"output\":0}}"
 	Map[string, string]{
 		"\(r.Dir)/repo/src/greet.txt": "hello\n",
 		"\(r.Dir)/impl.json":          impl,

@@ -1,0 +1,117 @@
+import compiler/nativeobj
+import compiler/objfmt/wasm
+
+// OverStepsStatus is the exit status of a program past its step limit:
+// the Go route's for a main that fails, with the failure
+// OverSteps{Limit} (agree.FailSource's rule).
+let OverStepsStatus = 1
+
+let overHead = "error: OverSteps{Limit:"
+let overTail = "}\n"
+let digitsEnd = 88
+
+let digits2End = 120
+
+// StepsLimitExport is the module's exported mutable i64 global the entry
+// reads its step limit from when it starts: Options.Steps unless the host
+// sets it first; 0 is no limit.
+let StepsLimitExport = "ergo_steps_limit"
+
+let maxSteps = int64(9223372036854775807)
+
+func tick(c mut fnCtx) {
+	wasm.GlobalGet(&c.code, c.rem)
+	wasm.I64Const(&c.code, int64(1))
+	op(c, wasm.OpI64Sub)
+	wasm.GlobalSet(&c.code, c.rem)
+	wasm.GlobalGet(&c.code, c.rem)
+	wasm.I64Const(&c.code, int64(0))
+	op(c, wasm.OpI64LtS)
+	wasm.If(&c.code, wasm.BlockEmpty)
+	wasm.Call(&c.code, c.over)
+	wasm.End(&c.code)
+}
+
+func startSteps(c mut wasm.CodeBuf, g prog) {
+	wasm.GlobalGet(c, g.limit)
+	wasm.U8(&c.Buf, wasm.OpI64Eqz)
+	wasm.If(c, wasm.ValI64)
+	wasm.I64Const(c, maxSteps)
+	wasm.Else(c)
+	wasm.GlobalGet(c, g.limit)
+	wasm.End(c)
+	wasm.GlobalSet(c, g.rem)
+}
+
+func iovec(c mut wasm.CodeBuf, i int, ptr int, length int) {
+	wasm.I32Const(c, int32(iovecAt+8*i))
+	wasm.I32Const(c, int32(ptr))
+	wasm.I32Store(c, uint32(2), uint32(0))
+	wasm.I32Const(c, int32(iovecAt+8*i))
+	wasm.I32Const(c, int32(length))
+	wasm.I32Store(c, uint32(2), uint32(4))
+}
+
+func digits(c mut wasm.CodeBuf, addr uint32, val uint32, end int) {
+	wasm.I32Const(c, int32(end))
+	wasm.LocalSet(c, addr)
+	wasm.Loop(c, wasm.BlockEmpty)
+	wasm.LocalGet(c, addr)
+	wasm.I32Const(c, int32(1))
+	wasm.U8(&c.Buf, wasm.OpI32Sub)
+	wasm.LocalTee(c, addr)
+	wasm.LocalGet(c, val)
+	wasm.I64Const(c, int64(10))
+	wasm.U8(&c.Buf, wasm.OpI64RemU)
+	wasm.I64Const(c, int64(48))
+	wasm.U8(&c.Buf, wasm.OpI64Add)
+	wasm.I64Store8(c, uint32(0), uint32(0))
+	wasm.LocalGet(c, val)
+	wasm.I64Const(c, int64(10))
+	wasm.U8(&c.Buf, wasm.OpI64DivU)
+	wasm.LocalTee(c, val)
+	wasm.U8(&c.Buf, wasm.OpI64Eqz)
+	wasm.U8(&c.Buf, wasm.OpI32Eqz)
+	wasm.BrIf(c, uint32(0))
+	wasm.End(c)
+}
+
+func iovecAtLocal(c mut wasm.CodeBuf, i int, addr uint32, end int) {
+	wasm.I32Const(c, int32(iovecAt+8*i))
+	wasm.LocalGet(c, addr)
+	wasm.I32Store(c, uint32(2), uint32(0))
+	wasm.I32Const(c, int32(iovecAt+8*i+4))
+	wasm.I32Const(c, int32(end))
+	wasm.LocalGet(c, addr)
+	wasm.U8(&c.Buf, wasm.OpI32Sub)
+	wasm.I32Store(c, uint32(2), uint32(0))
+}
+
+func overCode(g prog, head int, tail int) wasm.CodeBuf {
+	let mut c = wasm.NewCodeBuf()
+	wasm.GlobalGet(&c, g.limit)
+	wasm.LocalSet(&c, uint32(1))
+	digits(&c, uint32(0), uint32(1), digitsEnd)
+	iovec(&c, 0, head, overHead.Len())
+	iovecAtLocal(&c, 1, uint32(0), digitsEnd)
+	iovec(&c, 2, tail, overTail.Len())
+	wasm.I32Const(&c, int32(2))
+	wasm.I32Const(&c, int32(iovecAt))
+	wasm.I32Const(&c, int32(3))
+	wasm.I32Const(&c, int32(writtenAt))
+	wasm.Call(&c, g.write)
+	wasm.U8(&c.Buf, wasm.OpDrop)
+	wasm.I32Const(&c, int32(OverStepsStatus))
+	wasm.Call(&c, g.exit)
+	wasm.U8(&c.Buf, wasm.OpUnreachable)
+	c
+}
+
+func nonLeaf(f nativeobj.Func) bool {
+	for o in f.Ops {
+		if nativeobj.IsCall(o) {
+			return true
+		}
+	}
+	false
+}

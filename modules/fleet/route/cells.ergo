@@ -1,0 +1,167 @@
+import github.com/cevr/ergo/modules/fleet/owner
+import option
+import rand
+
+// MaxOpenCells is the bound on the cell databases a node keeps open: past
+// it, the least recently used one closes (its tail is shipped: a node
+// ships each write before its next).
+let MaxOpenCells = 4
+
+// Slot is an open database: its cell, the epoch it holds, and when it was
+// last used.
+type Slot { Cell owner.Cell, Epoch int, Used int }
+
+// Cells is the table of a node's cell databases: the open ones, at most
+// MaxOpenCells; the epoch of each cell's file on disk (-1 once the node
+// lost the cell); a use clock; and the opens, counted.
+type Cells { Open []Slot, Files Map[owner.Cell, int], Clock int, Opens int }
+
+// Use is how a write of a cell at an epoch reaches its database: Reuse,
+// the open handle of that epoch; OpenFile, the file of that epoch, opened
+// again, after the least recently used handle in Evict closes; or
+// Superseded, as the file is of another epoch (or of none the node
+// holds), so no write reaches it.
+type Use = Reuse{} | OpenFile{Evict option.Option[owner.Cell]} | Superseded{Epoch int}
+
+func NewCells() Cells { Cells{Open: []Slot{}, Files: Map[owner.Cell, int]{}, Clock: 0, Opens: 0} }
+
+func without(open []Slot, cell owner.Cell) []Slot {
+	let mut out = []Slot{}
+	for s in open {
+		if s.Cell != cell {
+			out = out.Append(s)
+		}
+	}
+	out
+}
+
+// lru is the least recently used open cell, when the table is full.
+func lru(open []Slot) option.Option[owner.Cell] {
+	if open.Len() < MaxOpenCells {
+		return option.None
+	}
+	let mut at = 0
+	for i in 0..open.Len() {
+		if open[i].Used < open[at].Used {
+			at = i
+		}
+	}
+	option.Some[owner.Cell]{open[at].Cell}
+}
+
+func opened(c Cells, cell owner.Cell, epoch int) (Cells, option.Option[owner.Cell]) {
+	let evict = lru(without(c.Open, cell))
+	let mut open = without(c.Open, cell)
+	match evict {
+	case option.Some{e}:
+		open = without(open, e)
+	case option.None:
+	}
+	let n = Cells{Open: open.Append(Slot{Cell: cell, Epoch: epoch, Used: c.Clock}), Files: c.Files.Put(cell, epoch), Clock: c.Clock + 1, Opens: c.Opens + 1}
+	(n, evict)
+}
+
+// Installed is the table once the node installed cell's base at epoch
+// and opened it: a handle the cell had closes first, and the least
+// recently used one closes when the table is full (Evict).
+func Installed(c Cells, cell owner.Cell, epoch int) (Cells, option.Option[owner.Cell]) { opened(c, cell, epoch) }
+
+// Want is how a write of cell at epoch reaches its database.
+func Want(c Cells, cell owner.Cell, epoch int) (Cells, Use) {
+	let file = match c.Files.Get(cell) {
+	case option.Some{e}:
+		e
+	case option.None:
+		-1
+	}
+	if file != epoch {
+		return (c, Superseded{Epoch: file})
+	}
+	for i in 0..c.Open.Len() {
+		let s = c.Open[i]
+		if s.Cell == cell && s.Epoch == epoch {
+			let rest = without(c.Open, cell)
+			return (Cells{..c, Open: rest.Append(Slot{..s, Used: c.Clock}), Clock: c.Clock + 1}, Reuse)
+		}
+	}
+	let (n, evict) = opened(c, cell, epoch)
+	(n, OpenFile{Evict: evict})
+}
+
+// Lost is the table once the node lost cell (deposed, fenced, or its
+// write fenced): its handle closes and no write reaches its file.
+func Lost(c Cells, cell owner.Cell) Cells {
+	Cells{..c, Open: without(c.Open, cell), Files: c.Files.Put(cell, -1)}
+}
+
+// NoWriteReachesASupersededEpoch: on a schedule the seed draws over six
+// cells, two more than MaxOpenCells (installs at rising epochs, writes at
+// the latest epoch or an older one, losses), a write reaches a database
+// only when its epoch is the latest the node installed and has not lost,
+// and then reaches the handle of that epoch; at most MaxOpenCells are
+// open (the least recently used closes), each cell once.
+law NoWriteReachesASupersededEpoch(seed int) {
+	let r = rand.Seeded(uint64(seed))
+	let names = []owner.Cell{"u", "v", "w", "x", "y", "z"}
+	let mut c = NewCells()
+	let mut latest = Map[owner.Cell, int]{}
+	let mut epochs = Map[owner.Cell, int]{}
+	let mut ok = true
+	for _ in 0..60 {
+		let cell = names[r.IntN(6)]
+		let top = match epochs.Get(cell) {
+		case option.Some{e}:
+			e
+		case option.None:
+			0
+		}
+		let k = r.IntN(6)
+		if k == 0 {
+			let (n, _) = Installed(c, cell, top + 1)
+			c = n
+			epochs = epochs.Put(cell, top + 1)
+			latest = latest.Put(cell, top + 1)
+		} else if k == 1 {
+			c = Lost(c, cell)
+			latest = latest.Put(cell, -1)
+		} else {
+			let e = if k == 2 && top > 1 { top - 1 } else { top }
+			let live = latest.Get(cell) == option.Some[int]{e} && e > 0
+			let (n, use) = Want(c, cell, e)
+			c = n
+			let reached = match use {
+			case Superseded:
+				false
+			case Reuse, OpenFile:
+				true
+			}
+			let mut handle = -1
+			for s in c.Open {
+				if s.Cell == cell {
+					handle = s.Epoch
+				}
+			}
+			ok = ok && reached == live && (!reached || handle == e)
+		}
+		let mut seen = Map[owner.Cell, bool]{}
+		for s in c.Open {
+			ok = ok && seen.Get(s.Cell) == option.None
+			seen = seen.Put(s.Cell, true)
+		}
+		ok = ok && c.Open.Len() <= MaxOpenCells
+	}
+	ok
+}
+
+// OneOpenPerCell is the counted guard of the open databases: n writes to
+// one cell at one epoch, after its install, open its database once.
+law OneOpenPerCell(n int) {
+	let writes = 1 + (n % 50 + 50) % 50
+	let (installed, _) = Installed(NewCells(), "x", 1)
+	let mut c = installed
+	for _ in 0..writes {
+		let (next, _) = Want(c, "x", 1)
+		c = next
+	}
+	c.Opens == 1
+}

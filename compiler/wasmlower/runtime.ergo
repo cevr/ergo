@@ -4,7 +4,7 @@ import compiler/objfmt/wasm
 let classes = 64
 let tableBytes = 256
 
-type rtFuncs { alloc uint32, dup uint32, drop uint32, live uint32 }
+type rtFuncs { alloc uint32, dup uint32, drop uint32, live uint32, keep uint32, index uint32 }
 
 type asm { c wasm.CodeBuf }
 
@@ -29,7 +29,7 @@ func closeBlock(a mut asm) { wasm.End(&a.c) }
 func newAsm() asm { asm{c: wasm.NewCodeBuf()} }
 
 func roundTotal(a mut asm) {
-	k(a, int(nativeabi.RCHeaderSize) + int(nativeabi.RCPayloadAlign) - 1)
+	k(a, int(nativeabi.RCHeaderSize)+int(nativeabi.RCPayloadAlign)-1)
 	b(a, wasm.OpI32Add)
 	k(a, -int(nativeabi.RCPayloadAlign))
 	b(a, wasm.OpI32And)
@@ -241,6 +241,22 @@ func dropCode(tab int, live uint32) wasm.CodeBuf {
 	a.c
 }
 
+func keepCode(live uint32) wasm.CodeBuf {
+	let mut a = newAsm()
+	skipNilOrStatic(&a)
+	lg(&a, 1)
+	lg(&a, 1)
+	ld(&a, nativeabi.RCHeaderFlagsOff)
+	k(&a, int(nativeabi.RCFlagStatic))
+	b(&a, wasm.OpI32Or)
+	st(&a, nativeabi.RCHeaderFlagsOff)
+	wasm.GlobalGet(&a.c, live)
+	k(&a, 1)
+	b(&a, wasm.OpI32Sub)
+	wasm.GlobalSet(&a.c, live)
+	a.c
+}
+
 func liveCode(live uint32) wasm.CodeBuf {
 	let mut a = newAsm()
 	wasm.GlobalGet(&a.c, live)
@@ -255,18 +271,8 @@ func i32s(n int) []byte {
 	out
 }
 
-// addRuntime adds the heap runtime to m, its free-list table at heapBase
-// (16-aligned) and its blocks above it: alloc(payload) gives a zeroed
-// payload behind compiler/nativeabi's 16-byte RC header (count 1, the
-// capacity encoded in the flags as nativert's rc_encode_flags does, the
-// payload size), or 0 when memory cannot grow; dup and drop count as
-// ergo_rc_dup and ergo_rc_drop do (nil and a static block untouched), and
-// a drop to zero frees the block into the free list of its size class
-// (16 bytes each, up to 1 KiB; larger blocks share one list and are
-// reused at an equal size); live is the count of blocks allocated and
-// not freed.
 func addRuntime(m mut wasm.Module, heapBase int) rtFuncs fails wasm.WasmError {
-	let brk = m.AddGlobal(wasm.ValI32, true, wasm.InitConstI32(int32(heapBase + tableBytes)))
+	let brk = m.AddGlobal(wasm.ValI32, true, wasm.InitConstI32(int32(heapBase+tableBytes)))
 	let live = m.AddGlobal(wasm.ValI32, true, wasm.InitConstI32(int32(0)))
 	let one = m.InternType(i32s(1), i32s(1))
 	let sink = m.InternType(i32s(1), []byte{})
@@ -275,7 +281,8 @@ func addRuntime(m mut wasm.Module, heapBase int) rtFuncs fails wasm.WasmError {
 	let dup = try m.AddFunc(sink, i32s(1), dupCode())
 	let drop = try m.AddFunc(sink, i32s(4), dropCode(heapBase, live))
 	let lv = try m.AddFunc(count, []byte{}, liveCode(live))
-	rtFuncs{alloc: alloc, dup: dup, drop: drop, live: lv}
+	let keep = try m.AddFunc(sink, i32s(1), keepCode(live))
+	rtFuncs{alloc: alloc, dup: dup, drop: drop, live: lv, keep: keep, index: keep + uint32(1)}
 }
 
 // Runtime is the heap runtime alone, as a module that exports its memory
@@ -290,5 +297,6 @@ func Runtime(maxPages uint32) wasm.Module fails wasm.WasmError {
 	m.AddExportFunc("dup", r.dup)
 	m.AddExportFunc("drop", r.drop)
 	m.AddExportFunc("live", r.live)
+	m.AddExportFunc("keep", r.keep)
 	m
 }
