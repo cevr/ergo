@@ -2,4 +2,4 @@ type Same {
 	Each() Self,
 }
 
-func F[M Same](x M) M[int] { x }
+func F[M Same](x M) M[int] { x } // want S108
