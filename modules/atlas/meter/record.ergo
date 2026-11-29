@@ -222,6 +222,87 @@ law RecordedBreaksFollowTheCache(seed int) {
 	ok
 }
 
+func sumOf(a memory.MeterReading, b memory.MeterReading) memory.MeterReading {
+	match (a, b) {
+	case (memory.MeterReported as x, memory.MeterReported as y):
+		memory.MeterReported{N: x.N + y.N}
+	case _:
+		memory.MeterUnreported{Why: "-"}
+	}
+}
+
+func sameReading(a memory.MeterReading, b memory.MeterReading) bool {
+	match (a, b) {
+	case (memory.MeterReported as x, memory.MeterReported as y):
+		x.N == y.N
+	case (memory.MeterUnreported, memory.MeterUnreported):
+		true
+	case _:
+		false
+	}
+}
+
+func lastOf(turns Map[string, int], session string) int {
+	match turns.Get(session) {
+	case option.Some[int] as n:
+		n.Value
+	case option.None:
+		0
+	}
+}
+
+func boundHolds(seed int) bool {
+	let s = memory.NewMemStore()
+	let mut text = ""
+	let mut i = 0
+	for i < memory.MeterHashBound()+40 {
+		text = text + "distinct \(seed) \(i)\n"
+		i = i + 1
+	}
+	RecordTool(s, "big", ToolSample{Unit: "u", Session: "big", CallID: "c", Tool: "read", Kind: "read", Bytes: text.Len(), FullBytes: text.Len(), Lines: LinesOf(text), AtMs: int64(1)}) catch {
+	case memory.StoreFailed, memory.InvalidInput:
+		return false
+	}
+	let st = s.Snapshot() catch {
+	case memory.StoreFailed:
+		return false
+	}
+	memory.MeterIndexOf(st, "big").Hashes.Len() == memory.MeterHashBound()
+}
+
+// ALineIsNumberedAgainstItsSession: over a seeded run, each turn is its session's next, with its resident context its cached plus uncached input and its re-read its cached input at the provider's price (unreported when a part is); each tool result and compaction is linked to its session's latest turn; and a session's delivered-line hashes never exceed MeterHashBound.
+law ALineIsNumberedAgainstItsSession(seed int) {
+	let s = memory.NewMemStore()
+	if !play(s, seed) {
+		return false
+	}
+	let mut last = Map[string, int]{}
+	let mut ok = true
+	for _, e in allLines(s) {
+		match e {
+		case memory.TurnMeterRecord as r:
+			let price = match r.CachedInput {
+			case memory.MeterReported as c:
+				match r.ReRead {
+				case memory.MeterReported as x:
+					x.N == c.N/10
+				case memory.MeterUnreported:
+					true
+				}
+			case memory.MeterUnreported:
+				sameReading(r.ReRead, r.CachedInput)
+			}
+			ok = ok && r.Turn == lastOf(last, r.Session)+1 && sameReading(r.Resident, sumOf(r.CachedInput, r.UncachedInput)) && price
+			last = last.Put(r.Session, r.Turn)
+		case memory.ToolMeterRecord as r:
+			ok = ok && r.Turn == lastOf(last, r.Session)
+		case memory.CompactionMeterRecord as c:
+			ok = ok && c.Turn == lastOf(last, c.Session)
+		}
+	}
+	ok && (seed%25 != 0 || boundHolds(seed))
+}
+
 func writerTurns(s memory.Store, writer string, n int, gap int) bool {
 	let mut i = 0
 	for i < n {
