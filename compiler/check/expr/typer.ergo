@@ -1204,7 +1204,22 @@ func rangeStmt(s mut store.Store, k Pkg, t mut Typer, r syntax.RangeStmt) {
 	let mut val option.Option[dense.ID[store.TKey]] = option.None
 	match syntax.ViewOf(tr, r.X) {
 	case syntax.BinaryExpr as b:
-		if syntax.TokKind(p, b.Op) == syntax.DotDot {
+		if syntax.TokKind(p, b.Op) == syntax.DotDot && basicLit(k, t.file, b.X) && !basicLit(k, t.file, b.Y) {
+			// A literal bound takes the other's type (loops.go
+			// rangeExpr; 196u rules 2 and 4): 0..n with n a uint32.
+			let hi = expr(s, k, t, b.Y, Free)
+			match hi {
+			case option.Some[dense.ID[store.TKey]] as h:
+				let lo = typed(s, k, t, b.X, Exactly{T: h.Value})
+				if misfits(s, k, t.file, b.X, h.Value, lo) {
+					let m = operandMismatch(s, k, *t, r.X, b, lo, hi)
+					misfit(k, t, b.X, m.At, m.Message)
+				}
+			case option.None:
+				expr(s, k, t, b.X, Unsure)
+			}
+			val = hi
+		} else if syntax.TokKind(p, b.Op) == syntax.DotDot {
 			let lo = expr(s, k, t, b.X, Free)
 			match lo {
 			case option.Some[dense.ID[store.TKey]] as l:

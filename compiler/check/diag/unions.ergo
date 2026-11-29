@@ -36,6 +36,11 @@ func UnionVariants(k []syntax.Parsed) []Diag {
 			case option.Some{Value: sp}:
 				match syntax.ViewOf(p.Tree, sp) {
 				case syntax.InterfaceType as it:
+					// One member that is no inline variant is an alias
+					// (types.md, Unions 7): type BoardID = string.
+					if syntax.Len(it.Members) == 1 && syntax.KindOf(p.Tree, syntax.Item(p.Tree, it.Members, 0)) != syntax.KVariantSpec {
+						continue
+					}
 					for i in 0..syntax.Len(it.Members) {
 						let m = syntax.Item(p.Tree, it.Members, i)
 						if syntax.KindOf(p.Tree, m) != syntax.KIdent {
