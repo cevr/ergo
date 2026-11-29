@@ -376,6 +376,7 @@ type AnthropicStreamParser {
 	Completed   bool,
 	StopReason  string,
 	Usage       llm.Usage,
+	Seen        UsageSeen,
 	Failure     option.Option[llm.Failure],
 }
 
@@ -388,6 +389,7 @@ func NewAnthropicStreamParser() AnthropicStreamParser {
 		Completed:   false,
 		StopReason:  "end_turn",
 		Usage:       llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0},
+		Seen:        noUsageSeen(),
 		Failure:     option.None,
 	}
 }
@@ -441,7 +443,7 @@ func onAnthMsgStart(st AnthropicStreamParser, payload json.Value) AnthropicStrea
 	case option.Some[json.Value] as msgVal:
 		match JSONField(msgVal.Value, "usage") {
 		case option.Some[json.Value] as uVal:
-			AnthropicStreamParser{..st, Usage: parseAnthropicUsage(uVal.Value, st.Usage)}
+			AnthropicStreamParser{..st, Usage: parseAnthropicUsage(uVal.Value, st.Usage), Seen: seenAnthropicUsage(uVal.Value, st.Seen)}
 		case option.None:
 			st
 		}
@@ -677,13 +679,13 @@ func onAnthMsgDelta(st AnthropicStreamParser, payload json.Value) AnthropicStrea
 	case option.None:
 		st.StopReason
 	}
-	let nextUsage = match JSONField(payload, "usage") {
+	let (nextUsage, nextSeen) = match JSONField(payload, "usage") {
 	case option.Some[json.Value] as uv:
-		parseAnthropicUsage(uv.Value, st.Usage)
+		(parseAnthropicUsage(uv.Value, st.Usage), seenAnthropicUsage(uv.Value, st.Seen))
 	case option.None:
-		st.Usage
+		(st.Usage, st.Seen)
 	}
-	AnthropicStreamParser{..st, StopReason: nextStop, Usage: nextUsage}
+	AnthropicStreamParser{..st, StopReason: nextStop, Usage: nextUsage, Seen: nextSeen}
 }
 
 // FeedAnthropicSSEEvent applies one parsed SSE event from Anthropic Messages and emits llm.Delta updates.
