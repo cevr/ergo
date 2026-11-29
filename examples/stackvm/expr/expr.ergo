@@ -3,6 +3,7 @@
 // tree walk is the reference: the law CompiledAgrees holds the compiler
 // and the vm to it.
 
+import rand
 import stackvm/vm
 
 // Expr is an integer expression.
@@ -19,11 +20,11 @@ law CompiledAgrees(seed int) { Agrees(of(seed)) }
 
 // gen is an expression of at most depth levels, drawn from d. Literals
 // are small, so a Quot or Rem by zero happens often.
-func gen(d mut vm.Draws, depth int) Expr {
-	let k = if depth <= 0 { 0 } else { d.Next(8) }
+func gen(d mut rand.SplitMix64, depth int) Expr {
+	let k = if depth <= 0 { 0 } else { d.IntN(8) }
 	match k {
 	case 0, 1:
-		Lit{N: d.Next(9) - 3}
+		Lit{N: d.IntN(9) - 3}
 	case 2:
 		Neg{X: gen(d, depth-1)}
 	case 3:
@@ -32,13 +33,13 @@ func gen(d mut vm.Draws, depth int) Expr {
 		Square{X: gen(d, depth-1)}
 	case _:
 		let ops = []Op{Plus, Minus, Times, Quot, Rem, Below, Equal}
-		Bin{Op: ops[d.Next(ops.Len())], L: gen(d, depth-1), R: gen(d, depth-1)}
+		Bin{Op: ops[d.IntN(ops.Len())], L: gen(d, depth-1), R: gen(d, depth-1)}
 	}
 }
 
 // of is an expression drawn from seed, at most 5 levels deep.
 func of(seed int) Expr {
-	let mut d = vm.Seed(seed)
+	let mut d = rand.SplitMix(uint64(seed))
 	gen(&d, 5)
 }
 

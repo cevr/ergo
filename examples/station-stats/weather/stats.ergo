@@ -1,3 +1,5 @@
+import math
+
 // Package weather is the domain of station statistics: weather
 // stations, their temperature readings in tenths of a degree, and the
 // summary of each station. Stats merge by a law-abiding operation, which
@@ -48,16 +50,7 @@ law AddIsMergeOfOne(s Stats, tenths int) { Add(s, tenths) == Merge(s, Of(tenths)
 
 // Mean is the mean of s in tenths, rounded half up: the floor of
 // Sum/Count + 1/2, exactly. s has a reading.
-func Mean(s Stats) int { floorDiv(2*s.Sum+s.Count, 2*s.Count) }
-
-// floorDiv is a / b rounded down; b is positive.
-func floorDiv(a int, b int) int {
-	let q = a / b
-	if a%b != 0 && a < 0 {
-		return q - 1
-	}
-	q
-}
+func Mean(s Stats) int { math.FloorDiv(2*s.Sum+s.Count, 2*s.Count) }
 
 // MeanIsHalfUp: the mean rounds the exact quotient half up, never toward
 // zero.

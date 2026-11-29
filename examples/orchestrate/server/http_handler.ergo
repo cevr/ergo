@@ -9,16 +9,8 @@ import strconv
 import strings
 import time
 
-func jsonResponse(status int, body string) http.Response {
-	http.Response{
-		Status: status,
-		Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}},
-		Body:   body,
-	}
-}
-
 func errorJSONResponse(status int, err orchestrate.InvalidInput) http.Response {
-	jsonResponse(status, json.Encode(json.Codec[orchestrate.InvalidInput]{MaxBytes: 0, MaxDepth: 0}, err))
+	http.JSON(status, json.Encode(json.Codec[orchestrate.InvalidInput]{MaxBytes: 0, MaxDepth: 0}, err))
 }
 
 func optionalQueryParam(fields []http.Field, name string) json.Optional[string] {
@@ -76,7 +68,7 @@ func handleReadinessHTTP(hub ControlHub, req http.Request) http.Response {
 		case option.None:
 		}
 		let status = if rep.Ready { 200 } else { 503 }
-		return jsonResponse(status, json.Encode(json.Codec[orchestrate.HostReadinessReport]{MaxBytes: 0, MaxDepth: 0}, rep))
+		return http.JSON(status, json.Encode(json.Codec[orchestrate.HostReadinessReport]{MaxBytes: 0, MaxDepth: 0}, rep))
 	}
 	let input = orchestrate.HostReadinessInput{
 		Volume:             optionalQueryParam(req.Query, "volume"),
@@ -93,13 +85,13 @@ func handleReadinessHTTP(hub ControlHub, req http.Request) http.Response {
 		return errorJSONResponse(400, e)
 	case host.Unavailable as e:
 		let (_, _, fallbackRep) = probeFailureReport(hub.Tracker.Get(), hub.Clock.Now().Format(time.RFC3339), orchestrate.ReadinessStateName(hub.Tracker.Get().State), "host unavailable (\(e.Target)): \(e.Reason)")
-		return jsonResponse(503, json.Encode(json.Codec[orchestrate.HostReadinessReport]{MaxBytes: 0, MaxDepth: 0}, fallbackRep))
+		return http.JSON(503, json.Encode(json.Codec[orchestrate.HostReadinessReport]{MaxBytes: 0, MaxDepth: 0}, fallbackRep))
 	case host.Malformed as e:
 		let (_, _, fallbackRep) = probeFailureReport(hub.Tracker.Get(), hub.Clock.Now().Format(time.RFC3339), orchestrate.ReadinessStateName(hub.Tracker.Get().State), "host malformed (\(e.Source)): \(e.Reason)")
-		return jsonResponse(503, json.Encode(json.Codec[orchestrate.HostReadinessReport]{MaxBytes: 0, MaxDepth: 0}, fallbackRep))
+		return http.JSON(503, json.Encode(json.Codec[orchestrate.HostReadinessReport]{MaxBytes: 0, MaxDepth: 0}, fallbackRep))
 	}
 	let status = if rep.Ready { 200 } else { 503 }
-	jsonResponse(status, json.Encode(json.Codec[orchestrate.HostReadinessReport]{MaxBytes: 0, MaxDepth: 0}, rep))
+	http.JSON(status, json.Encode(json.Codec[orchestrate.HostReadinessReport]{MaxBytes: 0, MaxDepth: 0}, rep))
 }
 
 func resolveSinceParam(req http.Request) json.Optional[int] fails orchestrate.InvalidInput {
@@ -155,9 +147,9 @@ func handleEventsHTTP(hub ControlHub, req http.Request) http.Response needs http
 		case orchestrate.InvalidInput as e:
 			return errorJSONResponse(400, e)
 		case orchestrate.StoreFailed as e:
-			return jsonResponse(500, "{\"error\":"+json.Encode(json.Codec[string]{MaxBytes: 0, MaxDepth: 0}, e.Reason)+"}")
+			return http.JSON(500, "{\"error\":"+json.Encode(json.Codec[string]{MaxBytes: 0, MaxDepth: 0}, e.Reason)+"}")
 		}
-		return jsonResponse(200, json.Encode(json.Codec[orchestrate.EventStreamPage]{MaxBytes: 0, MaxDepth: 0}, page))
+		return http.JSON(200, json.Encode(json.Codec[orchestrate.EventStreamPage]{MaxBytes: 0, MaxDepth: 0}, page))
 	}
 	let sub = RegisterSSE(hub)
 	let backlog = hub.Service.EventsSince(input) catch {
@@ -166,7 +158,7 @@ func handleEventsHTTP(hub ControlHub, req http.Request) http.Response needs http
 		return errorJSONResponse(400, e)
 	case orchestrate.StoreFailed as e:
 		UnregisterSSE(hub, sub)
-		return jsonResponse(500, "{\"error\":"+json.Encode(json.Codec[string]{MaxBytes: 0, MaxDepth: 0}, e.Reason)+"}")
+		return http.JSON(500, "{\"error\":"+json.Encode(json.Codec[string]{MaxBytes: 0, MaxDepth: 0}, e.Reason)+"}")
 	}
 	let headers = []http.Field{
 		http.Field{Name: "Content-Type", Value: "text/event-stream"},
@@ -241,7 +233,7 @@ func DispatchHTTP(hub ControlHub, ep httpmcp.Endpoint, req http.Request) http.Re
 		if req.Method != "GET" {
 			return http.Response{Status: 405, Header: []http.Field{http.Field{Name: "Allow", Value: "GET"}}, Body: ""}
 		}
-		return jsonResponse(200, "{\"ok\":true}")
+		return http.JSON(200, "{\"ok\":true}")
 	}
 	if req.Path == "/readiness" {
 		return handleReadinessHTTP(hub, req)

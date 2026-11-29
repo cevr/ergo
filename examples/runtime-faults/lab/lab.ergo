@@ -4,13 +4,14 @@
 // (ui.OnSlow). No phase is timed: every phase's work is counted (ui.Stats), so a
 // warning is the same on every run and every host.
 
-import core
-import option
-import slices
-import ui
-import machines
-import time
 import actor
+import core
+import machines
+import option
+import rand
+import slices
+import time
+import ui
 
 // Phase is the part of a pass a workload loads: the step (the signals of
 // one pass), the view (the nodes it writes), the patch (its ops) and the
@@ -91,11 +92,11 @@ law StepFollowsTheModel(seed int, steps int) {
 	let mut rows = 0
 	let mut run = 0
 	for _ in 0..(steps%40+40)%40+1 {
-		let k = draw(&r, 6)
+		let k = r.IntN(6)
 		let mut e Signal = Burn
 		let mut fresh option.Option[Warning] = option.None
 		if k == 0 {
-			let p = phaseOf(draw(&r, 4))
+			let p = phaseOf(r.IntN(4))
 			e = Run{Phase: p}
 			active = Busy{Phase: p}
 			if p == PatchPhase {
@@ -107,7 +108,7 @@ law StepFollowsTheModel(seed int, steps int) {
 			active = Idle
 			log = []noted{}
 		} else if k == 2 || k == 3 {
-			let c = draw(&r, counters.Len())
+			let c = r.IntN(counters.Len())
 			e = Recorded{Slow: ui.Slow{Counter: counters[c], Count: 10 + c, Bound: c}}
 			if c < 4 {
 				let p = phaseOf(c)
@@ -139,15 +140,8 @@ law StepFollowsTheModel(seed int, steps int) {
 	true
 }
 
-// rng is a seeded stream for the laws' draws.
-type rng { x int }
 
-func seeded(seed int) rng { rng{x: (seed%2147483648 + 2147483648) % 2147483648} }
-
-func draw(r mut rng, n int) int {
-	r.x = (r.x*1103515245 + 12345) % 2147483648
-	(r.x / 65536) % n
-}
+func seeded(seed int) rand.SplitMix64 { rand.SplitMix(uint64(seed)) }
 
 func phaseOf(k int) Phase {
 	match k % 4 {
@@ -311,7 +305,7 @@ func hostFollows(a actor.Actor[Lab, Signal, machines.Decision[Lab, core.Never]],
 	let mut next = 1
 	let mut mounted = false
 	for _ in 0..(steps%4+4)%4+1 {
-		let k = draw(&r, 5)
+		let k = r.IntN(5)
 		let mut script = []ui.Act{}
 		if k == 4 {
 			script = []ui.Act{ui.TapOn{Label: "Clear"}, ui.SettleAll}

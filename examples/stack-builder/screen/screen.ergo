@@ -74,16 +74,10 @@ func Parse(unit string) Command {
 	}
 }
 
-// Fixed is hundredths as d.dd.
-func Fixed(n int) string {
-	let c = n % 100
-	"\(n / 100).\(if c < 10 { "0" } else { "" })\(c)"
-}
-
 func names(parts []stack.Part) string {
 	let mut out = []string{}
 	for i, it in parts {
-		out = out.Append("\(i + 1) \(it.Name) \(Fixed(it.Size))")
+		out = out.Append("\(i + 1) \(it.Name) \(strconv.FormatScaled(it.Size, 2))")
 	}
 	strings.Join(out, ", ")
 }
@@ -94,10 +88,10 @@ func unitText(l stack.Unit) string {
 		subs = subs.Append(unitText(p))
 	}
 	let inner = if subs.Len() == 0 { "" } else { " [\(strings.Join(subs, ", "))]" }
-	"\(l.Count)x \(l.Part) \(Fixed(l.Size))\(inner)"
+	"\(l.Count)x \(l.Part) \(strconv.FormatScaled(l.Size, 2))\(inner)"
 }
 
-func plan(units []stack.Unit) string { "plan: \(units.Len()) units, \(Fixed(stack.Total(units)))" }
+func plan(units []stack.Unit) string { "plan: \(units.Len()) units, \(strconv.FormatScaled(stack.Total(units), 2))" }
 
 // HubText is the hub's screen.
 func HubText(h stack.Hub) string {
@@ -115,7 +109,7 @@ func HubText(h stack.Hub) string {
 func EditText(e stack.Edit) string {
 	match e {
 	case stack.Choosing as c:
-		"\(c.Part.Name) x\(c.Count) \(Fixed(stack.UnitOf(c.Part, c.Count, c.Subs).Size)): add, more, less or back"
+		"\(c.Part.Name) x\(c.Count) \(strconv.FormatScaled(stack.UnitOf(c.Part, c.Count, c.Subs).Size, 2)): add, more, less or back"
 	case stack.Picking as p:
 		let slot = p.Part.Slots[p.Subs.Len()]
 		"\(p.Part.Name): choose \(slot.Name): \(names(slot.Choices))"
@@ -208,7 +202,7 @@ func Run(library stack.Library) needs io.Console | io.Stdin | time.Scheduler | s
 			}
 			match d {
 			case machines.Done[stack.Plan] as o:
-				io.Console.Println("plan: \(Fixed(o.Output.Total))")
+				io.Console.Println("plan: \(strconv.FormatScaled(o.Output.Total, 2))")
 				for l in o.Output.Units {
 					io.Console.Println("  \(unitText(l))")
 				}

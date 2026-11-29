@@ -87,7 +87,7 @@ func played(site Site, gone queue.Queue[[]explorer.Command], lines []string, fir
 	try ui.Settle(&h)
 	let mut shown = []string{}
 	io.Console.Println("> start \(address)")
-	shown = show(shown, View(&h))
+	shown = ui.PrintChanges(shown, View(&h))
 	for i in first..lines.Len() {
 		let line = strings.TrimSpace(lines[i])
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -127,7 +127,7 @@ func played(site Site, gone queue.Queue[[]explorer.Command], lines []string, fir
 		if missing != "" {
 			io.Console.Println("  ? " + missing)
 		}
-		shown = show(shown, View(&h))
+		shown = ui.PrintChanges(shown, View(&h))
 		if stats {
 			io.Console.Println("  stats: \(ui.CountsLine(counts))")
 		}
@@ -215,40 +215,6 @@ func actsOf(line string) []ui.Act fails Bad {
 // press clicks the button of the list box named name.
 func press(name string) ui.Act {
 	ui.ClickOn{At: ui.Within{In: ui.WithRole{Role: ui.Group, Name: name}, At: ui.WithRole{Role: ui.Button, Name: ""}}}
-}
-
-// show prints the lines of now whose part (the words before the first
-// ": ") was absent from shown or read otherwise, and is now.
-func show(shown []string, now []string) []string needs io.Console {
-	for l in now {
-		let mut same = false
-		for s in shown {
-			if s == l {
-				same = true
-			}
-		}
-		if !same {
-			io.Console.Println("  " + l)
-		}
-	}
-	for s in shown {
-		let part = partOf(s)
-		let mut kept = false
-		for l in now {
-			if partOf(l) == part {
-				kept = true
-			}
-		}
-		if !kept {
-			io.Console.Println("  \(part): gone")
-		}
-	}
-	now
-}
-
-func partOf(l string) string {
-	let i = strings.Index(l, ": ")
-	if i < 0 { l } else { l[0:i] }
 }
 
 // seen is what the screen shows, read part by part.
