@@ -28,6 +28,8 @@ import (
 // Strictly lowered via IR (NoFallback: true) and executed natively via
 // `ergo run .` with ERGO_FALLBACK=off.
 // Mutant: extern-go-union-variant-emits-local.
+// It builds Go because the question is what the built program does when it runs, which no
+// in-process check answers.
 func TestExternGoStructUnionVariant(t *testing.T) {
 	const srvSrc = `import http
 

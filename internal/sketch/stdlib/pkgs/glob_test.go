@@ -152,6 +152,8 @@ test GlobSyntaxAntiReDoSAndScan {
 // TestStdGlobNativeAndScan compiles and executes glob syntax, anti-ReDoS
 // pathological patterns, prefix pruning, dotfile rules, and Scan over both
 // fstest.Memory and a real disk directory natively with ERGO_FALLBACK=off.
+// It builds Go because the question is what the built program does when it runs, which no
+// in-process check answers.
 func TestStdGlobNativeAndScan(t *testing.T) {
 	if testing.Short() {
 		t.Skip("full tier: builds ergo binary")

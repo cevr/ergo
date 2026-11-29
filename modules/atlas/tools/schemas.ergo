@@ -64,8 +64,15 @@ type ToolQuestionError {
 	Cause questions.QuestionError,
 }
 
+// ResultOverCeiling refuses a tool result over MaxToolResultBytes: its tool, its size and the ceiling. Nothing of it is delivered, so nothing is cut without saying so.
+type ResultOverCeiling {
+	Tool    string,
+	Bytes   int,
+	Ceiling int,
+}
+
 // ToolError is the exhaustive failure union for all surgical tool parsing, gating, and execution.
-type ToolError = UnknownToolError | BadToolArgs | BlockingQuestionError | GuardBlockedError | ApprovalDeniedError | ToolIoError | ToolKernelError | ToolSubagentError | ToolHandleError | ToolQuestionError
+type ToolError = UnknownToolError | BadToolArgs | BlockingQuestionError | GuardBlockedError | ApprovalDeniedError | ToolIoError | ResultOverCeiling | ToolKernelError | ToolSubagentError | ToolHandleError | ToolQuestionError
 
 // ReadArgs holds parsed arguments for the surgical read tool.
 type ReadArgs {

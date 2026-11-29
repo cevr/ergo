@@ -15,6 +15,7 @@ import (
 
 // TestStdMetricLawsRun runs every law of std metric at check time in process
 // and holds every metric row of runners.txt to a pass.
+// It builds Go because the laws run in the built program, as ergo test runs them.
 func TestStdMetricLawsRun(t *testing.T) {
 	rows, err := lawledger.Read()
 	if err != nil {
@@ -268,6 +269,8 @@ func main() needs io.Console {
 // with ERGO_FALLBACK=off exercising all metric primitives, cardinality budgets,
 // redacted labels, OpenMetrics formatting, JSON snapshot round-trip, and trace
 // emission.
+// It builds Go because the question is what the built program does when it runs, which no
+// in-process check answers.
 func TestStdMetricNativeEndToEnd(t *testing.T) {
 	if testing.Short() {
 		t.Skip("full tier: builds Go")

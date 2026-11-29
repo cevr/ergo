@@ -28,7 +28,7 @@ while [ "$seed" -le "$n" ]; do
 	if ! report=$("$ergo" conform models/fleet --machine Design --trace "$trace" 2>&1); then
 		echo "seed $seed: does not conform: $trace"
 		echo "$report" | head -5
-		echo "replay: $fleet trace $seed >$trace && $ergo conform models/fleet --machine Design --trace $trace"
+		echo "replay: $node trace $seed >$trace && $ergo conform models/fleet --machine Design --trace $trace"
 		bad=1
 	fi
 	taken="$taken

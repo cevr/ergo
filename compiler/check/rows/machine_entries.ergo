@@ -38,6 +38,7 @@ func machineEntries(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) []dia
 					result:   option.None,
 					meter:    store.NewMeter(bodyCap),
 					declSigs: true,
+					escaped:  []dense.ID[store.TKey]{},
 				}
 				walk(env, &w, s, k, me.Value)
 				if w.meter.Out {

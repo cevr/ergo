@@ -433,12 +433,14 @@ func (k *classifier) rules(f *Function, i int) []string {
 }
 
 // ruleClass maps a rule to its class.
-var ruleClass = map[string]Class{
-	ruleHandle: ClassHandle, ruleCreate: ClassOut, ruleOut: ClassOut, ruleValue: ClassValue,
-	ruleInBuffer: ClassInBuffer, ruleInBufferBytes: ClassInBuffer, ruleOutBuffer: ClassOutBuffer,
-	ruleOutCount: ClassOutCount, ruleCallback: ClassCallback, ruleToken: ClassKey,
-	ruleCbKey: ClassKey, ruleCbScalar: ClassScalar, ruleCbLength: ClassLength,
-}
+var ruleClass = lazy[map[string]Class]{make: func() map[string]Class {
+	return map[string]Class{
+		ruleHandle: ClassHandle, ruleCreate: ClassOut, ruleOut: ClassOut, ruleValue: ClassValue,
+		ruleInBuffer: ClassInBuffer, ruleInBufferBytes: ClassInBuffer, ruleOutBuffer: ClassOutBuffer,
+		ruleOutCount: ClassOutCount, ruleCallback: ClassCallback, ruleToken: ClassKey,
+		ruleCbKey: ClassKey, ruleCbScalar: ClassScalar, ruleCbLength: ClassLength,
+	}
+}}
 
 // paramRef resolves a position reference: a parameter name or "#N".
 func paramRef(f *Function, ref string) (int, bool) {
@@ -534,7 +536,7 @@ func ruledPosition(f *Function, i int, rs []string) Position {
 		q.Reason = "rules " + strings.Join(notes, " and ") + " both cover it"
 		return q
 	}
-	q.Class, q.By = ruleClass[rs[0]], rs[0]
+	q.Class, q.By = ruleClass.get()[rs[0]], rs[0]
 	switch rs[0] {
 	case ruleInBuffer, ruleInBufferBytes:
 		q.Length = i + 1

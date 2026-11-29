@@ -3,13 +3,14 @@ import option
 import time
 
 // Phase is the write in flight on a cell: none, applied locally, put
-// (proved), or reread (still the owner).
-type Phase = Idle{} | Applied{W Write} | Proved{W Write} | Confirmed{W Write}
+// (proved), or reread (still the owner). Only Reread makes a Confirmed,
+// which carries the write's proof.
+type Phase = Idle{} | Applied{W Write} | Proved{W Write} | Confirmed{W Write, by proof}
 
 // Held is a cell a node holds: its epoch, whether its base is restored,
-// the last segment slot it put, the write in flight, and the cell's state
-// as applied here.
-type Held { Epoch int, Restored bool, Seq int, Phase Phase, State []Write }
+// the last segment slot it put, the write in flight, and the base its
+// restore read.
+type Held { Epoch int, Restored bool, Seq int, Phase Phase, Base State }
 
 // Holder is a node process's side of the protocol: its name and
 // incarnation, the fleet's lease, its last lease read, the claimable

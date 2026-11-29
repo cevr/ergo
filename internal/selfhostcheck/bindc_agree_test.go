@@ -10,11 +10,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"ergo.local/prototype/internal/bindc"
 	"ergo.local/prototype/internal/sketch/check"
 	"ergo.local/prototype/internal/sketch/syntax"
+	"ergo.local/prototype/internal/testwait"
 )
 
 type dumpDiagJSON struct {
@@ -85,7 +85,7 @@ func contractSHA(hdr []byte) string {
 
 func TestCompilerBindcAgrees(t *testing.T) {
 	needsBuild(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	ctx, cancel := testwait.Context(t, context.Background())
 	defer cancel()
 
 	bin := buildBindcDump(t, ctx)

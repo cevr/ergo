@@ -396,6 +396,8 @@ func main() needs Ambient | Console {
 }
 `
 
+// It builds Go because its callers run the program it builds: their question is what it does
+// when it runs.
 func buildErgoForFSEntry(t *testing.T, dir string) string {
 	t.Helper()
 	root := moduleRootDir(t)

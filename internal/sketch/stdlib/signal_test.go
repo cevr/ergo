@@ -109,6 +109,7 @@ func TestStdSignalContractAndHostParity(t *testing.T) {
 	}
 }
 
+// It builds Go because the laws run in the built program, as ergo test runs them.
 func TestStdSignalLawsNative(t *testing.T) {
 	if testing.Short() {
 		t.Skip("full tier: compiles and runs std:signal laws natively")

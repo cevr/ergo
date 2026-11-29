@@ -534,6 +534,7 @@ func (p *genPat) expectShow(s string, names []string, events []refEvent, shift i
 // TestPatternLoweringAgrees compares userland std/regex ParseT and FindT
 // compiled end-to-end through the Content Mapper pipeline and ordinary Ergo
 // lowering against an independent Go Pike NFA reference oracle.
+// It builds Go because both lowerings are compared by what the built programs print.
 func TestPatternLoweringAgrees(t *testing.T) {
 	needsBuild(t)
 	seeds := patternSeeds

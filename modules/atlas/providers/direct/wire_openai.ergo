@@ -352,6 +352,7 @@ type OpenAIChatStreamParser {
 	SawDone          bool,
 	StopHint         string,
 	Usage            llm.Usage,
+	Seen             UsageSeen,
 	Failure          option.Option[llm.Failure],
 }
 
@@ -365,6 +366,7 @@ func NewOpenAIChatStreamParser() OpenAIChatStreamParser {
 		SawDone:          false,
 		StopHint:         "stop",
 		Usage:            llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0},
+		Seen:             noUsageSeen(),
 		Failure:          option.None,
 	}
 }
@@ -511,7 +513,7 @@ func FeedOpenAIChatSSEEvent[E](st OpenAIChatStreamParser, ev http.ServerEvent, p
 	}
 	let mut cur = match JSONField(payload, "usage") {
 	case option.Some[json.Value] as uv:
-		OpenAIChatStreamParser{..st, Usage: parseOpenAIChatUsage(uv.Value, st.Usage)}
+		OpenAIChatStreamParser{..st, Usage: parseOpenAIChatUsage(uv.Value, st.Usage), Seen: seenOpenAIChatUsage(uv.Value, st.Seen)}
 	case option.None:
 		st
 	}

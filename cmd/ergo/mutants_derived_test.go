@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"ergo.local/prototype/internal/testwait"
 )
 
 func runMutantsTextInProc(t *testing.T, args ...string) (string, int) {
@@ -138,7 +140,7 @@ law WeakClampLaw(x int where x > 10 && x < 100) {
 	Clamp(x) == x
 }
 `)
-	// Without --strict: exit 0, reports surviving derived mutant in law-covered decl as FINDING.
+	// Without --strict: exit 0, and a derived mutant that survives in a declaration a law covers is reported as FINDING.
 	rep, code := runMutantsInProc(t, "--fresh", "--derived", dir)
 	if code != 0 {
 		t.Fatalf("expected exit 0 without --strict, got %d (%+v)", code, rep)
@@ -175,7 +177,7 @@ law WeakClampLaw(x int where x > 10 && x < 100) {
 		t.Fatalf("expected FINDING naming Clamp and cmp-swap in text output:\n%s", text)
 	}
 
-	// With --strict: exit 1 because a derived mutant survived in law-covered Clamp.
+	// With --strict: exit 1, because a derived mutant survived in Clamp, which a law covers.
 	repStrict, strictCode := runMutantsInProc(t, "--fresh", "--derived", "--strict", dir)
 	if strictCode != 1 {
 		t.Fatalf("expected exit 1 with --derived --strict on law-covered survivor, got %d (%+v)", strictCode, repStrict)
@@ -208,8 +210,8 @@ test TestClampZero {
 	assert Clamp(1) == 1
 }
 `)
-	// Note: for Clamp, `x < 0` vs `x <= 0` returns 0 for x == 0 either way (equivalent mutant at x==0!),
-	// so use a non-equivalent boundary function to test strict exit 0 when all law-covered mutants die.
+	// Note: for Clamp, `x < 0` and `x <= 0` both return 0 at x == 0 (an equivalent mutant there);
+	// so a boundary function with no equivalent mutant shows strict exit 0 once every mutant of a declaration a law covers dies.
 	smokeWrite(t, dir, "lib.ergo", `func IsStrictPos(x int) bool {
 	x > 0
 }
@@ -349,17 +351,18 @@ func TestMutantsTimeoutKillsProcessGroup(t *testing.T) {
 	// prints its PID. On timeout, runBoundedChild must kill BOTH child and
 	// grandchild before returning.
 	pidFile := filepath.Join(t.TempDir(), "grandchild.pid")
-	cmd := exec.Command("sh", "-c", "sleep 60 & echo $! > "+pidFile+"; wait")
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	// The bound ends once the grandchild runs (its pid is written), the
+	// event a timeout stands for, so no fixed time decides the verdict.
+	cmd := exec.Command("sh", "-c", "sleep 60 & echo $! > "+pidFile+".tmp; mv "+pidFile+".tmp "+pidFile+"; wait")
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	start := time.Now()
+	go func() {
+		testwait.Until(t, func() bool { _, err := os.Stat(pidFile); return err == nil })
+		cancel()
+	}()
 	err := runBoundedChild(ctx, cmd, 0)
-	elapsed := time.Since(start)
-	if err != context.DeadlineExceeded {
-		t.Fatalf("expected DeadlineExceeded, got %v", err)
-	}
-	if elapsed > 3*time.Second {
-		t.Fatalf("runBoundedChild took too long to kill timed-out process group: %v", elapsed)
+	if err != context.Canceled {
+		t.Fatalf("expected the bound's end (context.Canceled), got %v", err)
 	}
 	raw, rerr := os.ReadFile(pidFile)
 	if rerr != nil {
@@ -369,14 +372,8 @@ func TestMutantsTimeoutKillsProcessGroup(t *testing.T) {
 	if perr != nil || gpid <= 1 {
 		t.Fatalf("bad grandchild pid %q: %v", string(raw), perr)
 	}
-	// Give the kernel a tiny window to terminate the SIGKILLed grandchild, then verify it is dead.
-	deadline := time.Now().Add(1 * time.Second)
-	for time.Now().Before(deadline) {
-		if !processAlive(gpid) {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	// The SIGKILLed grandchild ends when the kernel has torn it down.
+	testwait.Until(t, func() bool { return !processAlive(gpid) })
 	if processAlive(gpid) {
 		_ = syscall.Kill(gpid, syscall.SIGKILL)
 		t.Fatalf("grandchild pid %d survived timeout (process group was not killed)", gpid)

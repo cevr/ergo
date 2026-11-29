@@ -42,34 +42,36 @@ const (
 )
 
 // Codes describes every diagnostic code.
-var Codes = map[Code]string{
-	CodeSyntax:          "syntax error",
-	CodeUnknownType:     "unknown type name",
-	CodeLexical:         "character or token outside the subset (digraph, trigraph, line continuation, unterminated comment or literal, non-ASCII byte)",
-	CodeImplicitWidth:   "integer type with an implementation-defined width (int, char, short, long, signed, unsigned); use a fixed-width type",
-	CodeEnum:            "enum is outside the subset",
-	CodeUnion:           "union is outside the subset",
-	CodeBitField:        "bit field is outside the subset",
-	CodeVarargs:         "variadic function is outside the subset",
-	CodeFlexibleArray:   "flexible array member is outside the subset",
-	CodeNestedStruct:    "struct definition inside a struct is outside the subset",
-	CodeStructTag:       "struct named by its tag outside `typedef struct`; use the typedef name",
-	CodeStorageClass:    "storage class, function specifier or function definition is outside the subset",
-	CodeAttribute:       "attribute or compiler extension is outside the subset",
-	CodeConditional:     "conditional directive other than the include guard and `#ifdef __cplusplus`",
-	CodeFunctionMacro:   "function-like macro is outside the subset",
-	CodeKAndR:           "K&R declaration; write a prototype (use `(void)` for no parameters)",
-	CodeDirective:       "directive or include outside the subset",
-	CodeMacroBody:       "macro body outside the integer constant subset",
-	CodeConstantRange:   "constant out of range or with undefined behavior",
-	CodeDuplicate:       "duplicate name",
-	CodeQualifier:       "qualifier outside the subset (only `const T *`)",
-	CodeDeclarator:      "type or declarator outside the subset",
-	CodeVariable:        "variable declaration is outside the subset",
-	CodeStructure:       "header structure outside the subset (include guard, extern \"C\" block)",
-	CodeMacroIdentifier: "macro name used as an identifier",
-	CodeMissingInclude:  "type or macro used before its standard header is included",
-}
+var Codes = lazy[map[Code]string]{make: func() map[Code]string {
+	return map[Code]string{
+		CodeSyntax:          "syntax error",
+		CodeUnknownType:     "unknown type name",
+		CodeLexical:         "character or token outside the subset (digraph, trigraph, line continuation, unterminated comment or literal, non-ASCII byte)",
+		CodeImplicitWidth:   "integer type with an implementation-defined width (int, char, short, long, signed, unsigned); use a fixed-width type",
+		CodeEnum:            "enum is outside the subset",
+		CodeUnion:           "union is outside the subset",
+		CodeBitField:        "bit field is outside the subset",
+		CodeVarargs:         "variadic function is outside the subset",
+		CodeFlexibleArray:   "flexible array member is outside the subset",
+		CodeNestedStruct:    "struct definition inside a struct is outside the subset",
+		CodeStructTag:       "struct named by its tag outside `typedef struct`; use the typedef name",
+		CodeStorageClass:    "storage class, function specifier or function definition is outside the subset",
+		CodeAttribute:       "attribute or compiler extension is outside the subset",
+		CodeConditional:     "conditional directive other than the include guard and `#ifdef __cplusplus`",
+		CodeFunctionMacro:   "function-like macro is outside the subset",
+		CodeKAndR:           "K&R declaration; write a prototype (use `(void)` for no parameters)",
+		CodeDirective:       "directive or include outside the subset",
+		CodeMacroBody:       "macro body outside the integer constant subset",
+		CodeConstantRange:   "constant out of range or with undefined behavior",
+		CodeDuplicate:       "duplicate name",
+		CodeQualifier:       "qualifier outside the subset (only `const T *`)",
+		CodeDeclarator:      "type or declarator outside the subset",
+		CodeVariable:        "variable declaration is outside the subset",
+		CodeStructure:       "header structure outside the subset (include guard, extern \"C\" block)",
+		CodeMacroIdentifier: "macro name used as an identifier",
+		CodeMissingInclude:  "type or macro used before its standard header is included",
+	}
+}}
 
 // Pos is a position in a header: 1-based line and byte column.
 type Pos struct {
@@ -105,7 +107,7 @@ func (ds Diagnostics) Error() string {
 type diags struct{ list Diagnostics }
 
 func (d *diags) add(p Pos, c Code, format string, args ...any) {
-	if _, ok := Codes[c]; !ok {
+	if _, ok := Codes.get()[c]; !ok {
 		panic("bindc: unknown diagnostic code " + string(c))
 	}
 	d.list = append(d.list, Diagnostic{Pos: p, Code: c, Msg: fmt.Sprintf(format, args...)})

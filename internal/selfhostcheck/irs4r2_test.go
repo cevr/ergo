@@ -15,7 +15,7 @@ import (
 	"ergo.local/prototype/internal/testwait"
 )
 
-// TestIRS4R2Cutover kills lower-s4r2-* mutants: import go leaf pcalls
+// TestIRS4R2Cutover kills lower-s4r2-* mutants. It covers import go leaf pcalls
 // (both unquoted and quoted paths), runtime/v1 leaf extern pcalls, seeded
 // mut slice literals with Append loop rewriting, read-only package-level
 // slice globals, typed unary negative constant folds, generic unit result

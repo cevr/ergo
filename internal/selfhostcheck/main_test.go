@@ -5,11 +5,34 @@ package selfhostcheck
 
 import (
 	"os"
+	"sync"
 	"testing"
 
 	"ergo.local/prototype/internal/testinputs"
 )
 
 // TestMain runs the tests under observation, so the files and variables
-// any process they start reads are inputs of Go's test cache.
-func TestMain(m *testing.M) { os.Exit(testinputs.Main(m)) }
+// any process they start reads are inputs of Go's test cache. It removes
+// the folders the process's shared builds were made in.
+func TestMain(m *testing.M) {
+	code := testinputs.Main(m)
+	for _, dir := range processDirs.made {
+		os.RemoveAll(dir)
+	}
+	os.Exit(code)
+}
+
+var processDirs struct {
+	mu   sync.Mutex
+	made []string
+}
+
+func processTempDir(pattern string) (string, error) {
+	dir, err := os.MkdirTemp("", pattern)
+	if err == nil {
+		processDirs.mu.Lock()
+		processDirs.made = append(processDirs.made, dir)
+		processDirs.mu.Unlock()
+	}
+	return dir, err
+}

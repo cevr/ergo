@@ -277,6 +277,37 @@ test TestBroken {
 	}
 }
 
+// TestMutantsRunnerUnranKillerIsUnjudged holds that a row whose named
+// killer ran no test is unjudged, never survived.
+//
+// Mutant it alone catches: mutants-unran-killer-survives (cmd/ergo's ledger).
+func TestMutantsRunnerUnranKillerIsUnjudged(t *testing.T) {
+	t.Setenv("ERGO_CACHE", t.TempDir())
+	t.Setenv("ERGO_LAWCACHE", "")
+	dir := t.TempDir()
+	smokeWrite(t, dir, "ergo.mod", "module unran\n")
+	smokeWrite(t, dir, "lib.ergo", "func Inc(x int) int {\n\tx + 1\n}\n")
+	smokeWrite(t, dir, "testdata/mutants.json", `{
+  "about": "unran killer fixture",
+  "mutants": [
+    {
+      "name": "m-inc-unran",
+      "file": "lib.ergo",
+      "decl": "Inc",
+      "from": "x + 1",
+      "to": "x + 2",
+      "rule": "Inc adds one",
+      "killers": [".:law:IncAddsOne"]
+    }
+  ]
+}
+`)
+	rep, _ := runMutantsInProc(t, dir)
+	if v := verdictByName(t, rep, "m-inc-unran"); v.Status != mutantUnjudged {
+		t.Fatalf("a row whose killer ran no test must be unjudged: got %+v", v)
+	}
+}
+
 func TestMutantsRunnerNativeMode(t *testing.T) {
 	t.Setenv("ERGO_CACHE", t.TempDir())
 	t.Setenv("ERGO_LAWCACHE", "")

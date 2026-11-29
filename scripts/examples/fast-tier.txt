@@ -74,3 +74,5 @@ vt
 wire-config
 work
 stackvm
+tally-board
+gointerop

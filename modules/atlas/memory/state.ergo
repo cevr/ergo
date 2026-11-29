@@ -509,6 +509,8 @@ type State {
 	LeaseOrder    []string,
 	Refusals      Map[string, RefusalEntry],
 	RefusalOrder  []string,
+	MeterLines    []MeterEntry,
+	MeterSessions Map[string, MeterSessionIndex],
 }
 
 // InitialState constructs an empty State with Seq 0.
@@ -548,6 +550,8 @@ func InitialState() State {
 		LeaseOrder:    []string{},
 		Refusals:      Map[string, RefusalEntry]{},
 		RefusalOrder:  []string{},
+		MeterLines:    []MeterEntry{},
+		MeterSessions: Map[string, MeterSessionIndex]{},
 	}
 }
 

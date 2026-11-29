@@ -18,6 +18,8 @@ import (
 // (`OpenErr`, `DriveErr` — matching the P8 std/explore CheckResult collision).
 //
 // Mutant: pkgsplit-qualifies-generic-tparam.
+// It builds Go because the split packages must build under gc, which go/types on one
+// package does not show.
 func TestPkgSplitPreservesGenericTypeParams(t *testing.T) {
 	const modelSrc = `type Choice[OpenErr, DriveErr] = Left{A OpenErr} | Right{B DriveErr}
 

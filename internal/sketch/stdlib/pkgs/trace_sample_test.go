@@ -157,6 +157,8 @@ func main() needs io.Console {
 // TestStdTraceSamplingAndLogCorrelation builds and runs an end-to-end native
 // Ergo program exercising trace.FromEnv tail sampling, TailSampledSink field/tag
 // rules, and automatic trace_id/span_id correlation in log.JSONLines.
+// It builds Go because the question is what the built program does when it runs, which no
+// in-process check answers.
 func TestStdTraceSamplingAndLogCorrelation(t *testing.T) {
 	if testing.Short() {
 		t.Skip("full tier: builds Go")

@@ -177,6 +177,14 @@ func namesOf(fs []Field) []string {
 	out
 }
 
+// hiddenRec is whether ty is an import's record no importer can name (an
+// unexported one, as the prelude's hashTable, which a Map with a provider
+// instantiates): its literal is a map literal, never a record's.
+func hiddenRec(s store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
+	let (_, rec, _) = importedRec(s, k, ty)
+	rec != "" && !(rec[0] >= 65 && rec[0] <= 90)
+}
+
 // importedRec is the import path, name and type arguments of the type
 // ty an import declares (an XRef into its interface, generic or not; or
 // a prelude type of the foreign table); an empty name for any other type.

@@ -1,0 +1,426 @@
+import option
+import strconv
+
+// MeterReading is one count a provider reported, or why it did not: a field a provider leaves out is never a zero.
+type MeterReading = MeterReported{N int} | MeterUnreported{Why string}
+
+// CacheBreak is what became of a session's prompt cache between its previous turn and this one: no previous turn, kept (its cached input did not shrink), broken (it shrank), or unknown (a cached input was not reported).
+type CacheBreak = CacheFirstTurn{} | CacheKept{} | CacheBroken{} | CacheUnknown{Why string}
+
+// MeterTurnInput is one model turn as its provider's adapter reports it: the unit and session it ran in, when, the provider and model, input cached and uncached, output, the cache window the request asked for, and what a cached input token costs per 1000 uncached ones.
+type MeterTurnInput {
+	Unit              string,
+	Session           string,
+	AtMs              int64,
+	Provider          string,
+	Model             string,
+	Cached            MeterReading,
+	Uncached          MeterReading,
+	Output            MeterReading,
+	CacheWindowMs     MeterReading,
+	CacheReadPermille MeterReading,
+}
+
+// MeterLine is one line of a delivered tool result: its hash and its bytes (with its newline).
+type MeterLine { Hash int, Bytes int }
+
+// MeterSpan is lines First to Last (1-based, inclusive) of the file at Path, or why there is none.
+type MeterSpan = MeterLineSpan{Path string, First int, Last int} | MeterNoSpan{Why string}
+
+// MeterToolInput is one tool result delivered to a worker: the call it answers, the tool, the kind its tool adapter declares (read, search, build, other), the bytes delivered and the bytes of the whole result (more when the result was spilled), the delivered lines, and for a read the lines it asked for, the declaration around them and the bytes it asked for outside that declaration.
+type MeterToolInput {
+	Unit        string,
+	Session     string,
+	CallID      string,
+	Tool        string,
+	Kind        string,
+	Bytes       int,
+	FullBytes   int,
+	Lines       []MeterLine,
+	AtMs        int64,
+	Asked       MeterSpan,
+	Decl        MeterSpan,
+	OutsideDecl MeterReading,
+}
+
+// MeterCompactionInput is one compaction of a session's transcript: its characters before and after.
+type MeterCompactionInput {
+	Unit        string,
+	Session     string,
+	CharsBefore int,
+	CharsAfter  int,
+	AtMs        int64,
+}
+
+// MeterInput is one line the context meter sends to the ledger, before the ledger numbers it.
+type MeterInput = MeterTurnInput | MeterToolInput | MeterCompactionInput
+
+// TurnMeterRecord is one model turn in the ledger: its number within its session, what its provider reported, what became of the cache since the session's previous turn, the gap since it, the resident context (cached plus uncached input) and the input-equivalents it re-read (its cached input at the provider's cache-read price).
+type TurnMeterRecord {
+	Unit          string,
+	Session       string,
+	Turn          int,
+	AtMs          int64,
+	Provider      string,
+	Model         string,
+	CachedInput   MeterReading,
+	UncachedInput MeterReading,
+	Output        MeterReading,
+	Break         CacheBreak,
+	GapMs         MeterReading,
+	CacheWindowMs MeterReading,
+	Resident      MeterReading,
+	ReRead        MeterReading,
+}
+
+// ToolMeterRecord is one tool result in the ledger: the session's turn whose call it answers, its call, tool and kind, the bytes delivered and whole, the delivered bytes whose lines the session had already been delivered, and for a read the lines asked for, the declaration around them and the bytes asked for outside it.
+type ToolMeterRecord {
+	Unit        string,
+	Session     string,
+	Turn        int,
+	CallID      string,
+	Tool        string,
+	Kind        string,
+	Bytes       int,
+	FullBytes   int,
+	RepeatBytes int,
+	AtMs        int64,
+	Asked       MeterSpan,
+	Decl        MeterSpan,
+	OutsideDecl MeterReading,
+}
+
+// CompactionMeterRecord is one compaction in the ledger, linked to the session's turn it cut after.
+type CompactionMeterRecord {
+	Unit        string,
+	Session     string,
+	Turn        int,
+	CharsBefore int,
+	CharsAfter  int,
+	AtMs        int64,
+}
+
+// MeterEntry is one line of the context meter.
+type MeterEntry = TurnMeterRecord | ToolMeterRecord | CompactionMeterRecord
+
+// MeterSessionIndex is what the ledger keeps of one session to number its next line: its latest turn, its tool results so far, and the hashes of the lines it was delivered since its last compaction, most recent last (at most MeterHashBound of them), with Seen the same hashes as a set (keyed by their decimal text, as a ledger's wire keys are text).
+type MeterSessionIndex {
+	LastTurn option.Option[TurnMeterRecord],
+	Tools    int,
+	Hashes   []int,
+	Seen     Map[string, bool],
+}
+
+// MeterHashBound is how many delivered-line hashes the ledger keeps per session (the oldest go first): 4096 ints, so the repeat share remembers a session's last 4096 distinct lines in at most 32 KB per session.
+func MeterHashBound() int { 4096 }
+
+// MeterFilter picks meter lines: of one unit, of one session, or (both empty) all.
+type MeterFilter {
+	Unit    string,
+	Session string,
+}
+
+// CmdRecordMeter numbers one MeterInput against its session's index and appends it to the ledger. The context meter is its only sender.
+type CmdRecordMeter {
+	Input MeterInput,
+}
+
+// EvMeterRecorded records one numbered meter line and the hashes of its lines its session had not been delivered.
+type EvMeterRecorded {
+	Entry  MeterEntry,
+	Hashes []int,
+}
+
+func emptyMeterIndex() MeterSessionIndex { MeterSessionIndex{LastTurn: option.None, Tools: 0, Hashes: []int{}, Seen: Map[string, bool]{}} }
+
+// MeterIndexOf is session's index in s.
+func MeterIndexOf(s State, session string) MeterSessionIndex {
+	match s.MeterSessions.Get(session) {
+	case option.Some[MeterSessionIndex] as i:
+		i.Value
+	case option.None:
+		emptyMeterIndex()
+	}
+}
+
+// MeterEntrySession is the unit and session of e.
+func MeterEntrySession(e MeterEntry) (string, string) {
+	match e {
+	case TurnMeterRecord as t:
+		(t.Unit, t.Session)
+	case ToolMeterRecord as r:
+		(r.Unit, r.Session)
+	case CompactionMeterRecord as c:
+		(c.Unit, c.Session)
+	}
+}
+
+// NextMeterIndex is idx after e, whose new line hashes are hashes: the oldest hashes drop past MeterHashBound, and a compaction forgets them all (the worker no longer holds those lines, so a line delivered again is no repeat).
+func NextMeterIndex(idx MeterSessionIndex, e MeterEntry, hashes []int) MeterSessionIndex {
+	match e {
+	case TurnMeterRecord as t:
+		MeterSessionIndex{..idx, LastTurn: option.Some[TurnMeterRecord]{Value: t}}
+	case ToolMeterRecord:
+		let all = idx.Hashes.Concat(hashes)
+		let drop = if all.Len() > MeterHashBound() { all.Len() - MeterHashBound() } else { 0 }
+		let mut seen = idx.Seen
+		for _, h in hashes {
+			seen = seen.Put(strconv.Itoa(h), true)
+		}
+		for _, h in all.Slice(0, drop) {
+			seen = seen.Delete(strconv.Itoa(h))
+		}
+		MeterSessionIndex{..idx, Tools: idx.Tools + 1, Hashes: all.Slice(drop, all.Len()), Seen: seen}
+	case CompactionMeterRecord:
+		MeterSessionIndex{..idx, Hashes: []int{}, Seen: Map[string, bool]{}}
+	}
+}
+
+// MeterLinesOf is the lines of entries f picks, in order.
+func MeterLinesOf(entries []MeterEntry, f MeterFilter) []MeterEntry {
+	let mut out = []MeterEntry{}
+	for _, e in entries {
+		let (unit, session) = MeterEntrySession(e)
+		if (f.Unit == "" || f.Unit == unit) && (f.Session == "" || f.Session == session) {
+			out = out.Append(e)
+		}
+	}
+	out
+}
+
+func readingValid(r MeterReading) bool {
+	match r {
+	case MeterReported as n:
+		n.N >= 0
+	case MeterUnreported as u:
+		u.Why != ""
+	}
+}
+
+func breakOf(prev option.Option[TurnMeterRecord], cached MeterReading) CacheBreak {
+	match prev {
+	case option.None:
+		CacheFirstTurn
+	case option.Some[TurnMeterRecord] as p:
+		match p.Value.CachedInput {
+		case MeterUnreported as u:
+			CacheUnknown{Why: "the previous turn: \(u.Why)"}
+		case MeterReported as before:
+			match cached {
+			case MeterUnreported as u:
+				CacheUnknown{Why: u.Why}
+			case MeterReported as now:
+				if now.N < before.N { CacheBroken } else { CacheKept }
+			}
+		}
+	}
+}
+
+func residentOf(cached MeterReading, uncached MeterReading) MeterReading {
+	match (cached, uncached) {
+	case (MeterReported as c, MeterReported as u):
+		MeterReported{N: c.N + u.N}
+	case (MeterUnreported as c, _):
+		MeterUnreported{Why: c.Why}
+	case (_, MeterUnreported as u):
+		MeterUnreported{Why: u.Why}
+	}
+}
+
+func reReadOf(cached MeterReading, permille MeterReading) MeterReading {
+	match (cached, permille) {
+	case (MeterReported as c, MeterReported as p):
+		MeterReported{N: c.N * p.N / 1000}
+	case (MeterUnreported as c, _):
+		MeterUnreported{Why: c.Why}
+	case (_, MeterUnreported as p):
+		MeterUnreported{Why: p.Why}
+	}
+}
+
+func lastTurnNumber(idx MeterSessionIndex) int {
+	match idx.LastTurn {
+	case option.None:
+		0
+	case option.Some[TurnMeterRecord] as t:
+		t.Value.Turn
+	}
+}
+
+func turnRecordOf(idx MeterSessionIndex, t MeterTurnInput) TurnMeterRecord {
+	let gap MeterReading = match idx.LastTurn {
+	case option.None:
+		MeterUnreported{Why: "the session's first turn"}
+	case option.Some[TurnMeterRecord] as p:
+		MeterReported{N: int(t.AtMs - p.Value.AtMs)}
+	}
+	TurnMeterRecord{
+		Unit:          t.Unit,
+		Session:       t.Session,
+		Turn:          lastTurnNumber(idx) + 1,
+		AtMs:          t.AtMs,
+		Provider:      t.Provider,
+		Model:         t.Model,
+		CachedInput:   t.Cached,
+		UncachedInput: t.Uncached,
+		Output:        t.Output,
+		Break:         breakOf(idx.LastTurn, t.Cached),
+		GapMs:         gap,
+		CacheWindowMs: t.CacheWindowMs,
+		Resident:      residentOf(t.Cached, t.Uncached),
+		ReRead:        reReadOf(t.Cached, t.CacheReadPermille),
+	}
+}
+
+// delivered is whether h is in the set seen or in fresh, and the lookups it took to say so.
+func delivered(seen Map[string, bool], fresh Map[string, bool], h int) (bool, int) {
+	let key = strconv.Itoa(h)
+	match seen.Get(key) {
+	case option.Some[bool]:
+		(true, 1)
+	case option.None:
+		match fresh.Get(key) {
+		case option.Some[bool]:
+			(true, 2)
+		case option.None:
+			(false, 2)
+		}
+	}
+}
+
+// scanned is delivered over the hashes as a list, the reference the set is checked against: whether h is in hashes or fresh, and the lookups a scan takes.
+func scanned(hashes []int, fresh []int, h int) (bool, int) {
+	let mut n = 0
+	for _, x in hashes.Concat(fresh) {
+		n = n + 1
+		if x == h {
+			return (true, n)
+		}
+	}
+	(false, n)
+}
+
+func scannedRepeat(idx MeterSessionIndex, r MeterToolInput) int {
+	let mut fresh = []int{}
+	let mut repeat = 0
+	for _, l in r.Lines {
+		let (hit, _) = scanned(idx.Hashes, fresh, l.Hash)
+		if hit {
+			repeat = repeat + l.Bytes
+		} else {
+			fresh = fresh.Append(l.Hash)
+		}
+	}
+	repeat
+}
+
+func toolRecordOf(idx MeterSessionIndex, r MeterToolInput) (ToolMeterRecord, []int) {
+	let (rec, fresh, _) = countedToolRecordOf(idx, r)
+	(rec, fresh)
+}
+
+func countedToolRecordOf(idx MeterSessionIndex, r MeterToolInput) (ToolMeterRecord, []int, int) {
+	let mut fresh = []int{}
+	let mut freshSet = Map[string, bool]{}
+	let mut repeat = 0
+	let mut lookups = 0
+	for _, l in r.Lines {
+		let (hit, cost) = delivered(idx.Seen, freshSet, l.Hash)
+		lookups = lookups + cost
+		if hit {
+			repeat = repeat + l.Bytes
+		} else {
+			fresh = fresh.Append(l.Hash)
+			freshSet = freshSet.Put(strconv.Itoa(l.Hash), true)
+		}
+	}
+	(ToolMeterRecord{Unit: r.Unit, Session: r.Session, Turn: lastTurnNumber(idx), CallID: r.CallID, Tool: r.Tool, Kind: r.Kind, Bytes: r.Bytes, FullBytes: r.FullBytes, RepeatBytes: repeat, AtMs: r.AtMs, Asked: r.Asked, Decl: r.Decl, OutsideDecl: r.OutsideDecl}, fresh, lookups)
+}
+
+func indexHolding(n int) MeterSessionIndex {
+	let idx = emptyMeterIndex()
+	let mut hs = []int{}
+	let mut i = 0
+	for i < n {
+		hs = hs.Append(1000000 + i)
+		i = i + 1
+	}
+	NextMeterIndex(idx, ToolMeterRecord{Unit: "u", Session: "s", Turn: 0, CallID: "c", Tool: "read", Kind: "read", Bytes: 0, FullBytes: 0, RepeatBytes: 0, AtMs: int64(0), Asked: MeterNoSpan{Why: "not a read"}, Decl: MeterNoSpan{Why: "not a read"}, OutsideDecl: MeterUnreported{Why: "not a read"}}, hs)
+}
+
+// TheRepeatCheckIsASet: the lookups to tell whether a delivered line is a repeat do not grow with the hashes the session holds: a tool result's lines take the same lookups against an index of 8 hashes as against a full one.
+law TheRepeatCheckIsASet(seed int) {
+	let k = 1 + ((seed%50)+50)%50
+	let mut lines = []MeterLine{}
+	let mut i = 0
+	for i < k {
+		lines = lines.Append(MeterLine{Hash: if i%3 == 0 { 1000000 + i } else { 7*i + seed }, Bytes: 10})
+		i = i + 1
+	}
+	let r = MeterToolInput{Unit: "u", Session: "s", CallID: "c", Tool: "read", Kind: "read", Bytes: 10 * k, FullBytes: 10 * k, Lines: lines, AtMs: int64(1), Asked: MeterNoSpan{Why: "not a read"}, Decl: MeterNoSpan{Why: "not a read"}, OutsideDecl: MeterUnreported{Why: "not a read"}}
+	let (_, _, small) = countedToolRecordOf(indexHolding(8), r)
+	let (_, _, full) = countedToolRecordOf(indexHolding(MeterHashBound()), r)
+	small <= 2*k && full <= 2*k
+}
+
+// TheSetAgreesWithTheList: over seeded indexes and results, the repeat bytes the set finds are those a scan of the hashes as a list finds.
+law TheSetAgreesWithTheList(seed int) {
+	let x = ((seed % 100000) + 100000) % 100000
+	let idx = indexHolding(x % 300)
+	let mut lines = []MeterLine{}
+	let mut i = 0
+	for i < 1+x%40 {
+		lines = lines.Append(MeterLine{Hash: 1000000 + (x*(i+3))%400, Bytes: 1 + i%7})
+		i = i + 1
+	}
+	let r = MeterToolInput{Unit: "u", Session: "s", CallID: "c", Tool: "read", Kind: "read", Bytes: 0, FullBytes: 0, Lines: lines, AtMs: int64(1), Asked: MeterNoSpan{Why: "not a read"}, Decl: MeterNoSpan{Why: "not a read"}, OutsideDecl: MeterUnreported{Why: "not a read"}}
+	let (rec, _) = toolRecordOf(idx, r)
+	rec.RepeatBytes == scannedRepeat(idx, r)
+}
+
+// ACompactionForgetsTheDeliveredLines: after a compaction a line delivered before it counts as fresh again, and before it as a repeat.
+law ACompactionForgetsTheDeliveredLines(seed int) {
+	let held = indexHolding(1 + ((seed%64)+64)%64)
+	let r = MeterToolInput{Unit: "u", Session: "s", CallID: "c", Tool: "read", Kind: "read", Bytes: 10, FullBytes: 10, Lines: []MeterLine{MeterLine{Hash: 1000000, Bytes: 10}}, AtMs: int64(1), Asked: MeterNoSpan{Why: "not a read"}, Decl: MeterNoSpan{Why: "not a read"}, OutsideDecl: MeterUnreported{Why: "not a read"}}
+	let (before, _) = toolRecordOf(held, r)
+	let cut = NextMeterIndex(held, CompactionMeterRecord{Unit: "u", Session: "s", Turn: 0, CharsBefore: 10, CharsAfter: 1, AtMs: int64(1)}, []int{})
+	let (after, fresh) = toolRecordOf(cut, r)
+	before.RepeatBytes == 10 && after.RepeatBytes == 0 && fresh == []int{1000000} && cut.Hashes.Len() == 0
+}
+
+func decideMeterCmd(s State, cmd CmdRecordMeter) []Event fails Refusal {
+	match cmd.Input {
+	case MeterTurnInput as t:
+		if t.Session == "" || !readingValid(t.Cached) || !readingValid(t.Uncached) || !readingValid(t.Output) || !readingValid(t.CacheWindowMs) || !readingValid(t.CacheReadPermille) {
+			return InvalidInput{Field: "turn_meter", Reason: "empty session, a negative count or an unreported count without its reason"}
+		}
+		let idx = MeterIndexOf(s, t.Session)
+		match idx.LastTurn {
+		case option.Some[TurnMeterRecord] as p:
+			if t.AtMs < p.Value.AtMs {
+				return InvalidInput{Field: "turn_meter", Reason: "a turn before its session's previous one"}
+			}
+		case option.None:
+		}
+		let e MeterEntry = turnRecordOf(idx, t)
+		[]Event{EvMeterRecorded{Entry: e, Hashes: []int{}}}
+	case MeterToolInput as r:
+		if r.Session == "" || r.Kind == "" || r.Bytes < 0 || r.FullBytes < r.Bytes || !readingValid(r.OutsideDecl) {
+			return InvalidInput{Field: "tool_meter", Reason: "empty session or kind, negative bytes, or fewer bytes whole than delivered"}
+		}
+		let (rec, fresh) = toolRecordOf(MeterIndexOf(s, r.Session), r)
+		let e MeterEntry = rec
+		[]Event{EvMeterRecorded{Entry: e, Hashes: fresh}}
+	case MeterCompactionInput as c:
+		if c.Session == "" || c.CharsAfter > c.CharsBefore {
+			return InvalidInput{Field: "compaction_meter", Reason: "empty session, or more characters after than before"}
+		}
+		let e MeterEntry = CompactionMeterRecord{Unit: c.Unit, Session: c.Session, Turn: lastTurnNumber(MeterIndexOf(s, c.Session)), CharsBefore: c.CharsBefore, CharsAfter: c.CharsAfter, AtMs: c.AtMs}
+		[]Event{EvMeterRecorded{Entry: e, Hashes: []int{}}}
+	}
+}
+
+func applyMeterRecorded(s State, e EvMeterRecorded) State {
+	let (_, session) = MeterEntrySession(e.Entry)
+	State{..s, MeterLines: s.MeterLines.Append(e.Entry), MeterSessions: s.MeterSessions.Put(session, NextMeterIndex(MeterIndexOf(s, session), e.Entry, e.Hashes))}
+}

@@ -393,9 +393,9 @@ func TestEveryCodeIsTested(t *testing.T) {
 	for _, c := range wholeHeaders {
 		seen[c.code] = true
 	}
-	for c := range Codes {
+	for c := range Codes.get() {
 		if !seen[c] {
-			t.Errorf("code %s (%s) has no refusal case", c, Codes[c])
+			t.Errorf("code %s (%s) has no refusal case", c, Codes.get()[c])
 		}
 	}
 }

@@ -61,7 +61,9 @@ func (b *irBuilder) mapOp(x *syntax.CallExpr, c *check.Call, p irPos, stmt bool)
 	}
 	out := b.temp("entry", b.goType(option, x), p)
 	some, _ := optionVariants(option, x)
-	lit := &irExpr{K: "lit", Pos: p, T: b.goType(some, x), Keys: []string{memberName("Value")}, Elems: []*irExpr{local(v)}}
+	// Some holds the value in its one field, whatever its name.
+	field := some.(*check.Named).Underlying().(*check.Struct).Fields[0].Name
+	lit := &irExpr{K: "lit", Pos: p, T: b.goType(some, x), Keys: []string{memberName(field)}, Elems: []*irExpr{local(v)}}
 	pre = append(pre,
 		&irStmt{K: "def", Pos: p, Local: out, X: b.machineNone(option, p, x)},
 		&irStmt{K: "if", Pos: p, End: p, X: local(found), Then: []*irStmt{{K: "set", Pos: p, Local: out, X: b.variantInto(some, option, lit, x)}}})

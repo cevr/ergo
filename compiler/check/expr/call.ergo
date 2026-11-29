@@ -328,10 +328,14 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 		}
 		return option.None
 	}
-	match trailingCall(s, k, t, c, callee, n, indexed) {
-	case option.Some{Value: r}:
-		return resultOf(*s, r)
-	case option.None:
+	let (blocked, bt) = trailingCall(s, k, t, c, callee, n, indexed)
+	if blocked {
+		return match bt {
+		case option.Some{Value: r}:
+			resultOf(*s, r)
+		case option.None:
+			option.None
+		}
 	}
 	if c.Trailing != dense.NoID[syntax.Node]() || !isSome(callee) {
 		if !isSome(callee) && syntax.KindOf(tr, fun) == syntax.KIdent && !isBuiltin(k, *t, fun, "with") && !isBuiltin(k, *t, fun, "within") && !isBuiltin(k, *t, fun, "encode") && !isBuiltin(k, *t, fun, "decode") && !isBuiltin(k, *t, fun, "wired") && !isBuiltin(k, *t, fun, "len") && !isBuiltin(k, *t, fun, "hash") {
@@ -387,43 +391,89 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 	generic(s, k, t, x, c, fun, written, f, option.None)
 }
 
-// trailingCall types f(a…) { block }, f a function whose result and
-// parameters before the block name no type parameter (a row parameter of
-// the block's type the block binds, which the call's type does not name;
-// the rows pass reads it): the block
-// is f's final argument, a function literal with no parameters (call.go
-// blockLit; grammar.md, Expressions 3), so the written arguments type
-// against the parameters before it, the block's body is walked, and the
-// call's type is f's result. It is none for another callee or shape,
-// which the caller leaves untyped.
-func trailingCall(s mut store.Store, k Pkg, t mut Typer, c syntax.CallExpr, callee option.Option[Fn], n int, indexed bool) option.Option[dense.ID[store.TKey]] {
+// trailingCall types f(a…) { block }, f a function whose parameters
+// before the block name no type parameter (a row parameter of the block's
+// type the block binds, which the call's type does not name; the rows
+// pass reads it): the block is f's final argument, a function literal
+// with no parameters (call.go blockLit; grammar.md, Expressions 3), so
+// the written arguments type against the parameters before it, the
+// block's body is walked, and the call's type is f's result, or, when
+// the result names a type parameter, the result the block's tail binds
+// (blockResult). It is false for another callee or shape, which the
+// caller leaves untyped.
+func trailingCall(s mut store.Store, k Pkg, t mut Typer, c syntax.CallExpr, callee option.Option[Fn], n int, indexed bool) (bool, option.Option[dense.ID[store.TKey]]) {
 	let b = match dense.Unpack(c.Trailing) {
 	case option.Some{Value: v}:
 		v
 	case option.None:
-		return option.None
+		return (false, option.None)
 	}
 	let f = match callee {
 	case option.Some{Value: cf}:
 		cf
 	case option.None:
-		return option.None
+		return (false, option.None)
 	}
 	if indexed || syntax.KindOf(tree(k, t.file), b) != syntax.KBlockStmt {
-		return option.None
+		return (false, option.None)
 	}
 	let (params, r) = sigParts(*s, k, f.Sig, n+1)
-	if params.Len() != n+1 || store.KindOfType(*s, infer.Unmarked(*s, params[n])) != store.KSig || namesParam(*s, r) {
-		return option.None
+	if params.Len() != n+1 || store.KindOfType(*s, infer.Unmarked(*s, params[n])) != store.KSig {
+		return (false, option.None)
+	}
+	let generic = namesParam(*s, r)
+	if generic && store.OperandsOf(*s, infer.Unmarked(*s, params[n])).Len() != 3 {
+		return (false, option.None)
 	}
 	for p in params[0:n] {
 		if namesParam(*s, p) {
-			return option.None
+			return (false, option.None)
 		}
 	}
 	args(s, k, t, c, params[0:n])
-	expr(s, k, t, b, Unsure)
-	some(r)
+	if !generic {
+		expr(s, k, t, b, Unsure)
+		return (true, some(r))
+	}
+	(true, blockResult(s, k, t, f, b, infer.Unmarked(*s, params[n]), r))
+}
+
+// blockResult is the result r of a generic callee f whose type
+// parameters its trailing block b binds: the block's tail type unified
+// with the result of the block parameter bsig, a func() A fails E;
+// unbound row parameters are empty (call.go blockLit; Expressions 3):
+// keep(1) { 2 } of keep[A, E](n int, f func() A fails E) A fails E is an
+// int.
+func blockResult(s mut store.Store, k Pkg, t mut Typer, f Fn, b dense.ID[syntax.Node], bsig dense.ID[store.TKey], r dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+	let bops = store.OperandsOf(*s, bsig)
+	let mut kk = sink{want: option.None, join: option.None, valued: false, bad: false, needValue: false}
+	yieldBlock(s, k, t, b, &kk)
+	if kk.bad {
+		return option.None
+	}
+	let tail = match kk.join {
+	case option.Some[dense.ID[store.TKey]] as v:
+		v.Value
+	case option.None:
+		return option.None
+	}
+	let base = ownParams(k, *t).Len()
+	let mut rename = []dense.ID[store.TKey]{}
+	for i in 0..f.Params.Len() {
+		rename = rename.Append(store.TParam(s, base+i))
+	}
+	let frame = infer.Begin(&t.frame, f.Rows, base)
+	let mut out option.Option[dense.ID[store.TKey]] = option.None
+	if infer.Argument(s, &t.frame, k.Unions, frame, store.TSubst(s, bops[0], rename), tail, false) {
+		let mut unbound = -1
+		match infer.Finish(s, &t.frame, frame, []dense.ID[store.TKey]{}, []infer.Arg{}, false, &unbound) {
+		case option.Some{Value: targs}:
+			out = some(store.TSubst(s, r, targs))
+		case option.None:
+		}
+	}
+	infer.End(&t.frame, frame)
+	out
 }
 
 // lenCall types len(a): an int, of a string, a slice, an array or a Map
@@ -1179,36 +1229,15 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "a positional literal of \(typeText(*s, k, *t, rt.Value)) lists all \(nFields) fields, not \(nElts) (types.md, Structs 2)"})
 					}
 				} else if nFields > 0 {
-					let mut setFields = slices.Repeat([]bool{false}, nFields)
-					for j in 0..nElts {
-						let e = syntax.Item(tr, cl.Elts, j)
-						if syntax.KindOf(tr, e) == syntax.KKeyValueExpr {
-							let kv = syntax.KeyValueExprOf(tr, e)
-							if syntax.KindOf(tr, kv.Key) == syntax.KIdent {
-								let fn = types.NameText(p, kv.Key)
-								for fi in 0..nFields {
-									if k.Recs[r].Fields[fi].Name == fn {
-										setFields[fi] = true
-									}
-								}
-							}
-						}
+					unsetDiag(s, k, t, x, unsetFields(p, cl, namesOf(k.Recs[r].Fields)), rt.Value)
+				}
+			} else if r < 0 && !hiddenRec(*s, k, rt.Value) && (syntax.Len(cl.Elts) == 0 || syntax.KindOf(tr, syntax.Item(tr, cl.Elts, 0)) == syntax.KKeyValueExpr) {
+				match fieldNames(*s, k, rt.Value) {
+				case option.Some{Value: names}:
+					if names.Len() > 0 {
+						unsetDiag(s, k, t, x, unsetFields(p, cl, names), rt.Value)
 					}
-					let mut missing = []string{}
-					for fi in 0..nFields {
-						if !setFields[fi] {
-							let ft = store.TSubst(s, k.Recs[r].Fields[fi].T, targs)
-							let mut zseen = []dense.ID[store.TKey]{}
-							if !hasZeroValue(s, k, ft, &zseen) {
-								missing = missing.Append(k.Recs[r].Fields[fi].Name)
-							}
-						}
-					}
-					if missing.Len() > 0 {
-						let rtStr = typeText(*s, k, *t, rt.Value)
-						let them = if missing.Len() == 1 { "it" } else { "them" }
-						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "\(rtStr){…} does not set \(joinAndNames(missing)): a record literal names every field; write \(missing[0]): …, or copy \(them) from a value with \(rtStr){..v, …} (types.md, Zero values 2)"})
-					}
+				case option.None:
 				}
 			}
 		}
@@ -1372,4 +1401,50 @@ func namesParam(s store.Store, t dense.ID[store.TKey]) bool {
 		}
 	}
 	false
+}
+
+// unsetFields is the fields, named names in order, of a record that the
+// keyed literal cl does not set, whatever their types (types.md, Zero
+// values 2): of the package's record or an import's. A literal that
+// names a field the record lacks has its S104 only.
+func unsetFields(p syntax.Parsed, cl syntax.CompositeLit, names []string) []string {
+	let tr = p.Tree
+	let mut set = slices.Repeat([]bool{false}, names.Len())
+	for j in 0..syntax.Len(cl.Elts) {
+		let e = syntax.Item(tr, cl.Elts, j)
+		if syntax.KindOf(tr, e) == syntax.KKeyValueExpr {
+			let kv = syntax.KeyValueExprOf(tr, e)
+			if syntax.KindOf(tr, kv.Key) == syntax.KIdent {
+				let fn = types.NameText(p, kv.Key)
+				let mut known = false
+				for fi, n in names {
+					if n == fn {
+						set[fi] = true
+						known = true
+					}
+				}
+				if !known {
+					return []string{}
+				}
+			}
+		}
+	}
+	let mut missing = []string{}
+	for fi, n in names {
+		if !set[fi] {
+			missing = missing.Append(n)
+		}
+	}
+	missing
+}
+
+// unsetDiag reports the literal x of the record rt that leaves missing
+// unset.
+func unsetDiag(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], missing []string, rt dense.ID[store.TKey]) {
+	if missing.Len() == 0 {
+		return
+	}
+	let rtStr = typeText(*s, k, *t, rt)
+	let them = if missing.Len() == 1 { "it" } else { "them" }
+	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "\(rtStr){…} does not set \(joinAndNames(missing)): a record literal names every field; write \(missing[0]): …, or copy \(them) from a value with \(rtStr){..v, …} (types.md, Zero values 2)"})
 }

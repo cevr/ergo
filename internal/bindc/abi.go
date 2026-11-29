@@ -98,7 +98,7 @@ func (f abiForm) GoName() string {
 	case abiWords:
 		return "abiW" + strconv.Itoa(f.N)
 	case abiHFA:
-		return "abiF" + strconv.FormatInt(8*scalarSize[f.Float], 10) + "x" + strconv.Itoa(f.N)
+		return "abiF" + strconv.FormatInt(8*scalarSize.get()[f.Float], 10) + "x" + strconv.Itoa(f.N)
 	}
 	return ""
 }
@@ -112,7 +112,7 @@ func (f abiForm) GoDecl() string {
 		}
 		return "type " + f.GoName() + " struct{ w [" + strconv.Itoa(f.N) + "]uint64 }"
 	case abiHFA:
-		return "type " + f.GoName() + " struct{ " + fieldList("f", f.N) + " " + goScalar[f.Float] + " }"
+		return "type " + f.GoName() + " struct{ " + fieldList("f", f.N) + " " + goScalar.get()[f.Float] + " }"
 	}
 	return ""
 }
@@ -146,7 +146,7 @@ func (k *classifier) leaves(t Type, off int64, visit func(leaf)) {
 		return
 	}
 	if s, ok := k.scalarOf(t); ok {
-		visit(leaf{Off: off, Size: scalarSize[s], Float: s == Float32 || s == Float64, Scalar: s})
+		visit(leaf{Off: off, Size: scalarSize.get()[s], Float: s == Float32 || s == Float64, Scalar: s})
 		return
 	}
 	if t.Kind == TypeNamed {
@@ -172,7 +172,7 @@ func (k *classifier) sizeOf(t Type) int64 {
 		return t.Len * k.sizeOf(*t.Elem)
 	}
 	if s, ok := k.scalarOf(t); ok {
-		return scalarSize[s]
+		return scalarSize.get()[s]
 	}
 	if t.Kind == TypeNamed {
 		if d := k.types[t.Name]; d != nil {
@@ -194,7 +194,7 @@ func (k *classifier) alignOf(t Type) int64 {
 		return k.alignOf(*t.Elem)
 	}
 	if s, ok := k.scalarOf(t); ok {
-		return scalarSize[s]
+		return scalarSize.get()[s]
 	}
 	if t.Kind == TypeNamed {
 		if d := k.types[t.Name]; d != nil {
@@ -493,7 +493,7 @@ func (b *Binding) puregoStack(f *Function) string {
 	for _, p := range f.Params {
 		a := arg{goSize: pointerSize}
 		if s, ok := k.scalarOf(p.Type); ok {
-			a.float, a.goSize = s == Float32 || s == Float64, scalarSize[s]
+			a.float, a.goSize = s == Float32 || s == Float64, scalarSize.get()[s]
 		}
 		args = append(args, a)
 	}

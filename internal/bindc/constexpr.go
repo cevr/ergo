@@ -368,7 +368,7 @@ func parseLiteral(s string) (v *big.Int, typ Scalar, msg string) {
 	return nil, "range", "literal " + quote(s) + " has no integer type"
 }
 
-func width(t Scalar) uint { return uint(scalarSize[t] * 8) }
+func width(t Scalar) uint { return uint(scalarSize.get()[t] * 8) }
 
 func signed(t Scalar) bool { return t == Int32 || t == Int64 }
 

@@ -1,0 +1,138 @@
+import atlas/drill
+import code
+import config
+import exec
+import fs
+import fstest
+import github.com/cevr/ergo/modules/atlas/adapter
+import github.com/cevr/ergo/modules/atlas/handle
+import github.com/cevr/ergo/modules/atlas/kernel
+import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/providers/direct
+import github.com/cevr/ergo/modules/atlas/queue
+import github.com/cevr/ergo/modules/atlas/session
+import github.com/cevr/ergo/modules/atlas/subagent
+import github.com/cevr/ergo/modules/atlas/tools
+import http
+import io
+import option
+import os
+import strings
+import sync
+
+func declSource() string {
+	"func Parse(text string) int {\n\tlet n = text.Len()\n\tn + 1\n}\n\nfunc Render(n int) string {\n\tlet s = \"value\"\n\ts\n}\n"
+}
+
+func readCallTurn(offset int, limit int) string {
+	"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":40}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"c_decl\",\"name\":\"read\",\"input\":{}}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"path\\\":\\\"/repo/pkg/parse.ergo\\\",\\\"offset\\\":\(offset),\\\"limit\\\":\(limit)}\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"},\"usage\":{\"output_tokens\":10}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+}
+
+func endTurn() string {
+	"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":60}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Parse read\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":10}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+}
+
+func declClient(nowMs int64, offset int, limit int) direct.DirectClient fails os.Exit {
+	let step = sync.NewRef(0)
+	let spec = direct.DirectClientSpec{
+		Driver:           adapter.AnthropicDirect,
+		Model:            adapter.ModelID("claude-sonnet-4-5"),
+		AccountID:        session.AccountID("L1"),
+		Auth:             direct.BearerAuth{Token: config.NewRedacted("fake-L1")},
+		Gate:             direct.DefaultOfficialSupportGate(),
+		OriginOverride:   option.None,
+		PathOverride:     option.None,
+		ExtraHeaders:     []http.Field{},
+		EnvVars:          []direct.EnvEntry{},
+		ChatGPTAccountID: option.None,
+		NowMs:            nowMs,
+	}
+	direct.NewInMemoryDirectClient(spec, func(req http.Request) http.Response needs http.Streaming {
+		let n = sync.Modify(step, func(v int) (int, int) { (v + 1, v + 1) })
+		let text = if n == 1 { readCallTurn(offset, limit) } else { endTurn() }
+		http.Response{Status: 200, Header: []http.Field{http.Field{Name: "Content-Type", Value: "text/event-stream"}}, Body: text}
+	}) catch {
+	case direct.DirectProviderError, http.InvalidClient:
+		return failExit(1, "atlas decl-drill: the fake provider did not build")
+	}
+}
+
+func runDeclDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	if e.Parsed.Rest.Len() != 0 || !e.Parsed.HasStoreFlag || e.Parsed.StorePath == ":memory:" {
+		return failExit(2, "usage: atlas --store PATH decl-drill")
+	}
+	let exe = e.Process.Executable() catch {
+	case os.NoDir:
+		return failExit(1, "atlas decl-drill: cannot find its own executable")
+	}
+	let out = io.NewHost()
+	let now = e.Now()
+	let src = declSource()
+	let fix = fstest.NewFixture([]string{"/repo", "/repo/pkg"}, Map[string, string]{"/repo/pkg/parse.ergo": src}) catch {
+	case fstest.BadFixture:
+		return failExit(1, "atlas decl-drill: the workspace did not build")
+	}
+	let mem = fstest.MemoryOf(fix)
+	let client = try declClient(now, 2, 6)
+	let spec = direct.DirectLoopRunSpec{
+		ThreadID:           handle.ThreadID("impl-4"),
+		SessionID:          handle.SessionID("sess-decl"),
+		WorkspaceRoot:      "/repo",
+		SystemPrompt:       "You are a careful worker.",
+		Prompt:             "read Parse in /repo/pkg/parse.ergo",
+		PermissionMode:     adapter.ModeAutoEdit,
+		MaxTurns:           4,
+		MaxPreDeltaRetries: 0,
+		ToolContext:        tools.DefaultToolContext("/repo", adapter.ModeAutoEdit, client.Capabilities()),
+	}
+	let from = direct.UsageReports(client).Len()
+	let res = with context {
+		fs.Files:         mem,
+		fs.Writes:        mem,
+		exec.Runner:      exec.Script{Results: Map[string, exec.Result]{}},
+		tools.Approver:   tools.AlwaysApprove,
+		tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
+	} {
+		direct.RunDirectAgentTurn(client, spec, tools.NewToolState("impl-4", subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, int(now)), queue.NewQueue("impl-4")) catch {
+		case direct.DirectProviderError:
+			return failExit(1, "atlas decl-drill: the run failed")
+		}
+	}
+	let lines = strings.Split(src, "\n")
+	let outside = lines[4].Len() + 1 + lines[5].Len() + 1 + lines[6].Len() + 1
+	out.Println("run: \(res.TurnsCompleted) turns: \(res.FinalText)")
+	out.Println("the read asks for lines 2 to 7 of pkg/parse.ergo; the declaration holding line 2 (Parse) is lines 1 to 4, so lines 5 to 7 are outside it: \(outside) bytes")
+	let bare = direct.MeterOfRun(client, spec, from, res)
+	for _, t in bare.Tools {
+		match t.OutsideDecl {
+		case memory.MeterReported as n:
+			out.Println("with no declaration reader bound: \(n.N) bytes outside")
+		case memory.MeterUnreported as u:
+			out.Println("with no declaration reader bound: outside unreported (\(u.Why))")
+		}
+	}
+	let m = with context { fs.Files: mem, code.Checker: code.NewModel(0) } {
+		direct.WithDeclarations(bare, "/repo")
+	}
+	direct.RecordRun(e.Store, m) catch {
+	case memory.StoreFailed as f:
+		return failExit(1, "atlas decl-drill: \(f.Reason)")
+	case memory.InvalidInput as f:
+		return failExit(1, "atlas decl-drill: \(f.Reason)")
+	}
+	drill.ShowContextMeter(exec.NewHost(), exe, e.Parsed.StorePath, "unit:impl-4", out.Println) catch {
+	case drill.DrillFailed as f:
+		return failExit(1, "atlas decl-drill: \(f.Stage): \(f.Reason)")
+	}
+}
+
+func declDrillCommand() Command {
+	Command{
+		Name:  "decl-drill",
+		Usage: "atlas --store PATH decl-drill",
+		Help:  "runs a direct loop whose worker reads lines 2 to 7 of an Ergo file whose first declaration ends at line 4, records the run with std code's Checker naming the declaration around the read, and has a second process answer `context-meter` for the unit: the bytes it read outside that declaration.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runDeclDrill(e)
+		},
+	}
+}
