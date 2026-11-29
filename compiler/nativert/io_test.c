@@ -9,13 +9,44 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/signalfd.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
 
 #include "fiber.h"
+
+/* Linux and macOS (NB-5A r5): the five calls Linux has and macOS has not
+   take their portable form here, so "make test" has one shape on both. A
+   socket and a pipe get FD_CLOEXEC by fcntl, accept takes O_CLOEXEC (the
+   kqueue reactor sets it), a stat replaces statx, a self-pipe its
+   signal handler writes replaces signalfd, and recvmsg takes no
+   MSG_CMSG_CLOEXEC. */
+#if defined(__linux__)
+#include <sys/signalfd.h>
+#define ACCEPT_CLOEXEC SOCK_CLOEXEC
+#define RECV_CLOEXEC MSG_CMSG_CLOEXEC
+static int cloexec_socket(int domain, int type, int proto) { return socket(domain, type | SOCK_CLOEXEC, proto); }
+static int cloexec_socketpair(int domain, int type, int proto, int sv[2]) { return socketpair(domain, type | SOCK_CLOEXEC, proto, sv); }
+static int cloexec_pipe(int p[2]) { return pipe2(p, O_CLOEXEC); }
+#else
+#define ACCEPT_CLOEXEC O_CLOEXEC
+#define RECV_CLOEXEC 0
+static int set_cloexec(int fd) { return fd < 0 ? fd : (fcntl(fd, F_SETFD, FD_CLOEXEC) == 0 ? fd : -1); }
+static int cloexec_socket(int domain, int type, int proto) { return set_cloexec(socket(domain, type, proto)); }
+static int cloexec_socketpair(int domain, int type, int proto, int sv[2]) {
+    if (socketpair(domain, type, proto, sv) != 0 || set_cloexec(sv[0]) < 0 || set_cloexec(sv[1]) < 0) {
+        return -1;
+    }
+    return 0;
+}
+static int cloexec_pipe(int p[2]) {
+    if (pipe(p) != 0 || set_cloexec(p[0]) < 0 || set_cloexec(p[1]) < 0) {
+        return -1;
+    }
+    return 0;
+}
+#endif
 
 /* The reactor's tests (make -C compiler/nativert test-io, and its ASan and
    TSan builds), against the runtime API: echo servers over loopback TCP
@@ -107,7 +138,7 @@ typedef struct EchoClient {
 static void echo_client(void *arg) {
     EchoClient *c = (EchoClient *)arg;
     if (c->addr != NULL) {
-        c->fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        c->fd = cloexec_socket(AF_INET, SOCK_STREAM, 0);
         int one = 1;
         setsockopt(c->fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
         ErgoIoResult r = ergo_io_connect(c->fd, c->addr, sizeof *c->addr);
@@ -146,7 +177,7 @@ static void echo_server(void *arg) {
     ErgoFiber **hs = (ErgoFiber **)calloc(s->n, sizeof(ErgoFiber *));
     s->ok = true;
     for (uint32_t i = 0; i < s->n; i++) {
-        ErgoIoResult r = ergo_io_accept(s->lfd, NULL, NULL, SOCK_CLOEXEC);
+        ErgoIoResult r = ergo_io_accept(s->lfd, NULL, NULL, ACCEPT_CLOEXEC);
         if (r.status != ERGO_IO_OK || r.res < 0) {
             s->ok = false;
             break;
@@ -174,7 +205,7 @@ static void echo_main(void *arg) {
         memset(&addr, 0, sizeof addr);
         addr.sin_family = AF_INET;
         addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        srv.lfd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        srv.lfd = cloexec_socket(AF_INET, SOCK_STREAM, 0);
         socklen_t len = sizeof addr;
         CHECK(bind(srv.lfd, (struct sockaddr *)&addr, sizeof addr) == 0);
         CHECK(listen(srv.lfd, 1024) == 0);
@@ -189,7 +220,7 @@ static void echo_main(void *arg) {
             cs[i].addr = &addr;
         } else {
             int sv[2];
-            CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) == 0);
+            CHECK(cloexec_socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
             cs[i].fd = sv[0];
             hs[i] = ergo_spawn(echo_handler, (void *)(intptr_t)sv[1]);
         }
@@ -260,7 +291,7 @@ static void relay_producer(void *arg) {
 static void relay_main(void *arg) {
     (void)arg;
     for (uint32_t i = 0; i <= STAGES; i++) {
-        CHECK(pipe2(relay_fds[i], O_CLOEXEC) == 0);
+        CHECK(cloexec_pipe(relay_fds[i]) == 0);
     }
     ErgoFiber *st[STAGES];
     for (uint32_t i = 0; i < STAGES; i++) {
@@ -305,7 +336,11 @@ static void test_relay(uint32_t workers) {
 static void files_main(void *arg) {
     (void)arg;
     char path[128];
+#if defined(__linux__)
     snprintf(path, sizeof path, "/tmp/opencode/nb5a-io-%d", (int)getpid());
+#else
+    snprintf(path, sizeof path, "/tmp/nb5a-io-%d", (int)getpid());
+#endif
     ErgoIoResult o = ergo_io_openat(AT_FDCWD, path, O_CREAT | O_RDWR | O_TRUNC | O_CLOEXEC, 0600u);
     CHECK(o.status == ERGO_IO_OK && o.res >= 0);
     int fd = (int)o.res;
@@ -313,10 +348,18 @@ static void files_main(void *arg) {
     ErgoIoResult w = ergo_io_write(fd, msg, sizeof msg, 0);
     CHECK(w.status == ERGO_IO_OK && w.res == (int64_t)sizeof msg);
     CHECK(ergo_io_fsync(fd).res == 0);
+#if defined(__linux__)
     struct statx sx;
     memset(&sx, 0, sizeof sx);
     ErgoIoResult s = ergo_io_statx(AT_FDCWD, path, 0, STATX_SIZE, &sx);
-    CHECK(s.status == ERGO_IO_OK && s.res == 0 && sx.stx_size == sizeof msg);
+    uint64_t size = sx.stx_size;
+#else
+    struct stat sx;
+    memset(&sx, 0, sizeof sx);
+    ErgoIoResult s = ergo_io_statx(AT_FDCWD, path, 0, 0u, &sx);
+    uint64_t size = (uint64_t)sx.st_size;
+#endif
+    CHECK(s.status == ERGO_IO_OK && s.res == 0 && size == sizeof msg);
     char back[sizeof msg];
     ErgoIoResult r = ergo_io_read(fd, back, sizeof back, 0);
     CHECK(r.res == (int64_t)sizeof msg && memcmp(back, msg, sizeof msg) == 0);
@@ -326,8 +369,8 @@ static void files_main(void *arg) {
 
     /* SCM_RIGHTS: a pipe's write end through a unix socket. */
     int sv[2], p[2];
-    CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) == 0);
-    CHECK(pipe2(p, O_CLOEXEC) == 0);
+    CHECK(cloexec_socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    CHECK(cloexec_pipe(p) == 0);
     char one = 'f';
     struct iovec iov = { &one, 1 };
     union {
@@ -360,7 +403,7 @@ static void files_main(void *arg) {
     mh2.msg_iovlen = 1;
     mh2.msg_control = ctl2.buf;
     mh2.msg_controllen = sizeof ctl2.buf;
-    CHECK(ergo_io_recvmsg(sv[1], &mh2, MSG_CMSG_CLOEXEC).res == 1 && got == 'f');
+    CHECK(ergo_io_recvmsg(sv[1], &mh2, RECV_CLOEXEC).res == 1 && got == 'f');
     struct cmsghdr *cm2 = CMSG_FIRSTHDR(&mh2);
     CHECK(cm2 != NULL && cm2->cmsg_type == SCM_RIGHTS);
     if (cm2 != NULL) {
@@ -386,12 +429,29 @@ static void files_main(void *arg) {
 
 static int signal_fd;
 
+#if defined(__linux__)
 static void signal_reader(void *arg) {
     (void)arg;
     struct signalfd_siginfo si;
     ErgoIoResult r = ergo_io_read(signal_fd, &si, sizeof si, -1);
     CHECK(r.status == ERGO_IO_OK && r.res == (int64_t)sizeof si && si.ssi_signo == SIGUSR1);
 }
+#else
+/* macOS: the handler writes the signal's number to a self-pipe. */
+static int signal_pipe[2];
+
+static void on_signal(int sig) {
+    unsigned char b = (unsigned char)sig;
+    (void)!write(signal_pipe[1], &b, 1u);
+}
+
+static void signal_reader(void *arg) {
+    (void)arg;
+    unsigned char b = 0;
+    ErgoIoResult r = ergo_io_read(signal_fd, &b, 1u, -1);
+    CHECK(r.status == ERGO_IO_OK && r.res == 1 && b == (unsigned char)SIGUSR1);
+}
+#endif
 
 static void signal_main(void *arg) {
     (void)arg;
@@ -404,6 +464,7 @@ static void signal_main(void *arg) {
 static void test_files_and_signals(uint32_t workers) {
     ErgoSchedConfig c = config(workers);
     CHECK(ergo_sched_run(&c, files_main, NULL, NULL) == 0);
+#if defined(__linux__)
     sigset_t set, old;
     sigemptyset(&set);
     sigaddset(&set, SIGUSR1);
@@ -413,6 +474,19 @@ static void test_files_and_signals(uint32_t workers) {
     CHECK(ergo_sched_run(&c, signal_main, NULL, NULL) == 0);
     close(signal_fd);
     CHECK(pthread_sigmask(SIG_SETMASK, &old, NULL) == 0);
+#else
+    CHECK(cloexec_pipe(signal_pipe) == 0);
+    signal_fd = signal_pipe[0];
+    struct sigaction sa, olds;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_handler = on_signal;
+    sigemptyset(&sa.sa_mask);
+    CHECK(sigaction(SIGUSR1, &sa, &olds) == 0);
+    CHECK(ergo_sched_run(&c, signal_main, NULL, NULL) == 0);
+    CHECK(sigaction(SIGUSR1, &olds, NULL) == 0);
+    close(signal_pipe[0]);
+    close(signal_pipe[1]);
+#endif
 }
 
 /* ---- I1: a stop cancels a blocked socket read and the fiber unwinds ---- */
@@ -449,7 +523,7 @@ static bool untouched(const uint8_t *p, uint32_t n) {
 static void i1_main(void *arg) {
     (void)arg;
     int sv[2];
-    CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) == 0);
+    CHECK(cloexec_socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
     Blocked b;
     memset(&b, 0, sizeof b);
     b.fd = sv[0];
@@ -528,7 +602,7 @@ static void storm_main(void *arg) {
     ErgoFiber *f[STORM];
     for (uint32_t i = 0; i < STORM; i++) {
         int sv[2];
-        CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) == 0);
+        CHECK(cloexec_socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
         memset(&s->b[i], 0, sizeof s->b[i]);
         s->b[i].fd = sv[0];
         s->peer[i] = sv[1];
