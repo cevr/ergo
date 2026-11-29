@@ -1249,3 +1249,157 @@ int run_play(int argc, char **argv) {
     fflush(stdout);
     return rc != 0 || atomic_load(&failures) != 0;
 }
+
+/* ---- --bench: the surface's costs, against bench.ergo.txt's modes ---- */
+
+static uint64_t bn;
+
+static uint32_t b_tally(ErgoActor *self, uint64_t *s, void *msg, void **out) {
+    (void)self;
+    (void)out;
+    if ((intptr_t)msg == 1 && s[1] == 1u) {
+        return ERGO_STEP_DEFECTED;
+    }
+    s[0]++;
+    return ERGO_STEP_CONTINUE;
+}
+
+static const ErgoActorSpec b_spec = {.step = b_tally, .capacity = 64u};
+static const ErgoActorSpec b_one = {.step = b_tally, .capacity = 1u};
+
+static void b_ask(void *arg) {
+    (void)arg;
+    ErgoActor *a = ergo_actor_spawn(&b_spec, 0u, 0u);
+    for (uint64_t i = 0; i < bn; i++) {
+        (void)ergo_actor_ask(a, (void *)1, NULL);
+    }
+    ergo_actor_stop(a);
+    (void)ergo_actor_wait(a, NULL);
+    ergo_actor_release(a);
+}
+
+static void b_state(void *arg) {
+    (void)arg;
+    ErgoActor *a = ergo_actor_spawn(&b_spec, 0u, 0u);
+    uint64_t s[2], t = 0;
+    for (uint64_t i = 0; i < bn; i++) {
+        (void)ergo_actor_live_state(a, s);
+        t += s[0];
+    }
+    CHECK(t == 0u);
+    ergo_actor_stop(a);
+    (void)ergo_actor_wait(a, NULL);
+    ergo_actor_release(a);
+}
+
+static void b_drain(void *arg) {
+    (void)arg;
+    for (uint64_t i = 0; i < bn; i++) {
+        ErgoActor *a = ergo_actor_spawn(&b_one, 0u, 0u);
+        (void)ergo_actor_send(a, (void *)0);
+        (void)ergo_actor_drain(a, NULL);
+        ergo_actor_release(a);
+    }
+}
+
+static uint32_t b_tick(ErgoActor *self, uint64_t *s, void *msg, void **out) {
+    (void)self;
+    (void)msg;
+    (void)out;
+    if (++s[0] == bn) {
+        return ERGO_STEP_FINISHED;
+    }
+    return ERGO_STEP_ENTERED;
+}
+
+static int64_t b_after(const uint64_t s[2], void **signal) {
+    (void)s;
+    *signal = (void *)1;
+    return 1;
+}
+
+static void b_timer(void *arg) {
+    (void)arg;
+    static const ErgoActorSpec spec = {.step = b_tick, .capacity = 1u, .after = b_after};
+    ErgoActor *a = ergo_actor_spawn(&spec, 0u, 0u);
+    CHECK(ergo_actor_wait(a, NULL) == ERGO_EXIT_FINISHED);
+    ergo_actor_release(a);
+}
+
+/* state[1] 1: a 1 is a defect (the restart and sup modes). */
+static uint32_t b_fresh(ErgoActor *self, uint64_t s[2]) {
+    (void)self;
+    s[0] = 0u;
+    s[1] = 1u;
+    return 0u;
+}
+
+static int64_t b_decide(void *ctx, ErgoActor *self) {
+    (void)ctx;
+    (void)self;
+    return ergo_actor_restarts(self) < bn ? 0 : -1;
+}
+
+static void b_restart(void *arg) {
+    (void)arg;
+    static const ErgoActorSpec spec = {.step = b_tally, .capacity = 64u, .fresh = b_fresh, .decide = b_decide};
+    ErgoActor *a = ergo_actor_supervise(&spec, 0u, 1u, NULL);
+    for (uint64_t i = 0; i < bn; i++) {
+        (void)ergo_actor_ask(a, (void *)1, NULL);
+    }
+    (void)ergo_actor_ask(a, (void *)0, NULL);
+    CHECK(ergo_actor_restarts(a) == bn);
+    ergo_actor_stop(a);
+    (void)ergo_actor_wait(a, NULL);
+    ergo_actor_release(a);
+}
+
+static const ErgoActorSpec b_kid = {.step = b_tally, .capacity = 8u};
+
+static ErgoActor *b_kid_start(void *env) {
+    ErgoActor *a = ergo_actor_spawn(&b_kid, 0u, 1u);
+    ergo_actor_retain(a);
+    ErgoActor *old = atomic_exchange((_Atomic(ErgoActor *) *)env, a);
+    if (old != NULL) {
+        ergo_actor_release(old);
+    }
+    return a;
+}
+
+static void b_sup(void *arg) {
+    (void)arg;
+    ErgoSupPolicy p = {.strategy = ERGO_ONE_FOR_ONE, .max = (uint32_t)bn + 1u, .period_ns = 1000000000000000ull};
+    ErgoSup *sup = ergo_sup_start(&p);
+    _Atomic(ErgoActor *) cur = NULL;
+    uint64_t id = 0;
+    CHECK(ergo_sup_add(sup, "k", ERGO_PERMANENT, b_kid_start, (void *)&cur, &id) == ERGO_SEND_OK);
+    for (uint64_t i = 0; i < bn; i++) {
+        (void)ergo_actor_send(atomic_load(&cur), (void *)1);
+        for (int k = 0; k < 1000000 && ergo_sup_restarts_of(sup, id) <= i; k++) {
+            (void)ergo_sleep(1u);
+        }
+    }
+    CHECK(ergo_sup_restarts_of(sup, id) == bn);
+    CHECK(ergo_sup_shutdown(sup) == 0u);
+    ergo_sup_release(sup);
+    ErgoActor *last = atomic_exchange(&cur, NULL);
+    if (last != NULL) {
+        ergo_actor_release(last);
+    }
+}
+
+int surface_bench(const char *what, uint64_t n) {
+    static const struct {
+        const char *name;
+        ErgoFiberFn fn;
+    } modes[] = {{"ask", b_ask}, {"state", b_state}, {"drain", b_drain}, {"timer", b_timer}, {"restart", b_restart}, {"sup", b_sup}};
+    bn = n;
+    for (size_t i = 0; i < sizeof modes / sizeof modes[0]; i++) {
+        if (strcmp(what, modes[i].name) == 0) {
+            ErgoSchedConfig c = config(1u);
+            CHECK(ergo_sched_run(&c, modes[i].fn, NULL, NULL) == 0);
+            return atomic_load(&failures) != 0;
+        }
+    }
+    return 2;
+}

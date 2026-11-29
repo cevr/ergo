@@ -32,5 +32,7 @@ void check_drained(const char *what);
    agreement's second player. */
 void surface_tests(void);
 int run_play(int argc, char **argv);
+/* --bench ask|state|drain|timer|restart|sup N: 2 for another mode. */
+int surface_bench(const char *what, uint64_t n);
 
 #endif

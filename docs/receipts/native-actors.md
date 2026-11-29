@@ -66,3 +66,41 @@ Results:
 Its fault machines show a lost wake (Idle with no second look), double delivery (activation without the compare-and-swap) and a monitor told twice (a watch outside the lock). `actor_test` plays every schedule of the same scenario in the deterministic mode, 425,637 of them, against the same laws.
 
 Raw rows: the unit's run folder (`wf10/units/NB-5A`) holds `bench-r4.sh`, which produced these rows, `bench-r4.txt`, its output, and `gochan/`, the plain goroutine count.
+
+## Round 5: the surface, supervision and the fair mailbox
+
+NB-5A round 5, 2026-11-29. Round 5 adds Ask, a live State read, Drain, an entry's timer (After) and work (Work), Feed, supervision (rule 16), std actor's DynamicSupervisor (`sup.c`), and a bounded mailbox that serves its waiting senders first come, first served. It measures them the same way as round 4: `bench-r5.sh` produced the rows and `bench-r5.txt` holds its output. Each row ran twice, both runs gave the same numbers, and the 1-minute load was near 30.
+
+| Instructions per operation | native | Go route | Go route / native |
+| --- | ---: | ---: | ---: |
+| Ask of a running actor | 1,103 | 3,526 to 3,529 | 3.2x |
+| live State read | 1,077 | 3,047 to 3,048 | 2.8x |
+| spawn+send+Drain | 1,544 | 32,980 to 32,987 | 21x |
+| an entry whose timer fires (arm, fire, step, next entry) | 1,312 | 7,967 to 7,969 | 6.1x |
+| a supervised actor's defect and restart | 1,255 | 1,431,923 to 1,432,428 | 1,141x |
+| a supervisor's child crash and restart, waited for by polling | 154,796 | 694,331 to 694,571 | 4.5x |
+| send+receive hop (idle actor, activated) | 288 | 3,258 to 3,261 | 11.3x |
+| send+receive of a running actor (stream) | 200 | 1,429 | 7.1x |
+| spawn+send+exit+wait | 1,392 | 35,163 to 35,171 | 25x |
+
+- **No row is slower than the Go route.** On the Go route, a defect's restart formats the defect's trace, and that dominates its row. The supervisor rows count the driver's poll of `RestartsOf` (an Ask of the supervisor per look on both routes), so they compare the two routes, not the crash itself.
+- **Round 4's rows grew by 40 to 120 instructions.** A node is 24 bytes now, not 16: it carries its kind (a send, an Ask, a State read, a timer's or a work's signal, a defect, a Feed) and its entry's epoch. A send also checks for parked senders first, and a take hands its slot to the first parked sender. hop went from 230 to 288, stream from 160 to 200, and spawn from 1,271 to 1,392.
+- **Timers hold no fiber.** An armed After is a 160-byte timer record on its worker's heap (`ergo_timer_arm`), and it fires on the worker thread. A timer whose entry has ended goes stale with the epoch and is dropped; it is never cancelled.
+
+**Bytes per idle actor, with everything present.** A machine with an armed After (an hour), a Work (none in its state) and supervision costs its 192-byte record, a 48-byte extension (its work, sources, supervision context and restart count) and the 160-byte timer record: 400 counted bytes each over 1,000,000 actors (`make -C compiler/nativert test-actor`). The budget is 512 bytes. A plain idle actor is still its 192-byte record (192.0 counted, 192.2 resident at 1,000,000), and none of them holds a stack.
+
+**Fairness.** `models/mailbox/admission.ergo` proves the admission protocol (machine Admission, 3,664 states):
+
+- FirstComeFirstServed: a sender that parks is admitted before any sender that came later;
+- AllAdmitted: no parked sender is left behind;
+- WithinCapacity: the mailbox never holds more than its capacity.
+
+Machine Barging is the protocol in which a woken sender retries for the slot, and it breaks FirstComeFirstServed. In the runtime law (`test_fair`), sender A is parked on a full mailbox, and B's send starts once the slot A waits for is free. Over 400 deterministic schedules, round 4's runtime stepped B before A in 189; round 5's runtime never did.
+
+**Agreement.** `go run ./scripts/actoragree -n 300` also plays 300 scripts of the second families (`two.go`, `player2.ergo.txt`), with three native seeds each:
+
+- 117 of the surface: Sends, Asks (failed ones included), State reads, timers that fire, timers made stale, works of k sends, Feeds, then a Drain or a Stop;
+- 81 of supervision under `tasks.Restart{Limit}`, past the limit included;
+- 102 of a DynamicSupervisor with each strategy, restart kind and Intensity, ending in a give-up or a Shutdown.
+
+The logs were equal line for line: 0 disagreements over 2,345 Go-route lines.

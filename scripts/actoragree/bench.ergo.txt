@@ -2,15 +2,21 @@
 // docs/receipts/native-actors.md. Its argument is the mode and N: hop
 // passes a token N hops round a ring of 1,000 actors; stream sends N
 // messages to one actor; spawn starts, feeds and ends N actors one at a
-// time; idle starts N actors, leaves them idle, then ends them.
+// time; idle starts N actors, leaves them idle, then ends them. NB-5A r5:
+// ask asks one actor N times; state reads its State N times; drain starts,
+// sends to and drains N actors; timer runs N entries whose timers fire;
+// restart restarts a supervised actor N times; sup has a supervisor
+// restart its child N times.
 
 import actor
 import io
 import machines
 import option
 import os
+import schedule
 import strconv
 import sync
+import tasks
 import testing
 import time
 
@@ -110,6 +116,158 @@ func idle(n int) int needs time.Scheduler {
 	n
 }
 
+func tally(s int, e int) machines.Decision[int, int] fails Never { machines.Stay[int]{Next: s + 1} }
+
+func ask(n int) int needs time.Scheduler {
+	let a = actor.StartMachine(mach(tally), 64, func(o int) {})
+	for _ in 0..n {
+		let _ = a.Ask(1) catch {
+		case _:
+			machines.Ignore
+		}
+	}
+	a.Stop() catch {
+	case _:
+	}
+	n
+}
+
+func state(n int) int needs time.Scheduler {
+	let a = actor.StartMachine(mach(tally), 64, func(o int) {})
+	let mut t = 0
+	for _ in 0..n {
+		t = t + a.State()
+	}
+	a.Stop() catch {
+	case _:
+	}
+	t + n
+}
+
+func drain(n int) int needs time.Scheduler {
+	for _ in 0..n {
+		let a = actor.StartMachine(mach(tally), 1, func(o int) {})
+		a.Send(0) catch {
+		case actor.Stopped:
+		}
+		a.Drain() catch {
+		case _:
+		}
+	}
+	n
+}
+
+// ticks: each entry's timer (1ns) moves it to the next entry, until n.
+func ticks(n int) machines.Machine[int, int, int, Never] {
+	machines.Machine[int, int, int, Never]{
+		Initial: 0,
+		Step:    func(s int, e int) machines.Decision[int, int] fails Never {
+			if s+1 == n {
+				return machines.Done[int]{Output: s + 1}
+			}
+			machines.Enter[int]{Next: s + 1}
+		},
+		After:   func(s int) option.Option[machines.Timeout[int]] {
+			option.Some[machines.Timeout[int]]{Value: machines.Timeout[int]{In: 1ns, Signal: 1}}
+		},
+		Work:    unworked,
+		Exit:    unexited,
+	}
+}
+
+func timer(n int) int needs time.Scheduler {
+	let a = actor.StartMachine(ticks(n), 1, func(o int) {})
+	let _ = actor.ExitOf(a)
+	n
+}
+
+type injected {}
+
+func crashAll(s int, e int) machines.Decision[int, int] defects {
+	if e == 1 {
+		die injected
+	}
+	machines.Stay[int]{Next: s + 1}
+}
+
+func unworkedLive(s int) option.Option[func(send entry func(e int)) defects] { option.None }
+
+func restart(n int) int needs time.Scheduler {
+	let lm = actor.LiveMachine[int, int, int]{Initial: 0, Step: crashAll, After: untimed, Work: unworkedLive, Exit: unexited}
+	let a = actor.SuperviseLive(lm, 64, func(o int) {}, tasks.Restart{Limit: n})
+	for _ in 0..n {
+		let _ = a.Ask(1) catch {
+		case actor.Stopped:
+			machines.Ignore
+		}
+	}
+	let _ = a.Ask(0) catch {
+	case actor.Stopped:
+		machines.Ignore
+	}
+	a.Stop()
+	actor.Restarts(a)
+}
+
+type Kid = actor.Actor[int, int, machines.Decision[int, int], Never]
+
+func kid() actor.LiveMachine[int, int, int, Never] {
+	actor.LiveMachine[int, int, int, Never]{Initial: 0, Step: crashAll, After: untimed, Work: unworkedLive, Exit: unexited}
+}
+
+func sup(n int) int needs time.Scheduler | time.Clock {
+	let policy = tasks.Supervision{Strategy: tasks.OneForOne, Intensity: tasks.Intensity{Max: n + 1, Period: 1000000s}, Backoff: schedule.Forever()}
+	let s = actor.StartDynamicSupervisor(policy)
+	let slot = sync.NewRef[option.Option[Kid]](option.None)
+	let id = actor.AddChild(s, actor.PermanentChild("k", func() actor.Target needs time.Scheduler {
+		let c = actor.StartLive(kid(), 8, func(o int) {})
+		slot.Set(option.Some[Kid]{Value: c})
+		actor.FromActor(c)
+	})) catch {
+	case actor.Stopped, tasks.GaveUp:
+		return 0
+	}
+	for i in 0..n {
+		match slot.Get() {
+		case option.Some[Kid] as c:
+			c.Value.Send(1) catch {
+			case actor.Stopped:
+			}
+		case option.None:
+		}
+		for _ in 0..1000000 {
+			if actor.RestartsOf(s, id) > i {
+				break
+			}
+			time.Scheduler.Sleep(1ns)
+		}
+	}
+	let r = actor.RestartsOf(s, id)
+	actor.Shutdown(s) catch {
+	case tasks.GaveUp:
+	}
+	r
+}
+
+func more(m string, n int) int needs time.Scheduler | time.Clock {
+	match m {
+	case "ask":
+		ask(n)
+	case "state":
+		state(n)
+	case "drain":
+		drain(n)
+	case "timer":
+		timer(n)
+	case "restart":
+		restart(n)
+	case "sup":
+		sup(n)
+	case _:
+		idle(n)
+	}
+}
+
 func main() fails os.Exit needs os.Ambient {
 	let args = with context { os.Process: os.NewHost() } { os.Process.Args() }
 	let n = strconv.Atoi(args[1]) catch {
@@ -127,7 +285,7 @@ func main() fails os.Exit needs os.Ambient {
 				if args[0] == "spawn" {
 					spawn(n)
 				} else {
-					idle(n)
+					more(args[0], n)
 				}
 			}
 		}

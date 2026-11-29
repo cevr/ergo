@@ -990,7 +990,7 @@ static int run_bench(const char *what, uint64_t n) {
     } else if (strcmp(what, "spawn") == 0) {
         CHECK(ergo_sched_run(&c, spawn_main, NULL, NULL) == 0);
     } else {
-        return 2;
+        return surface_bench(what, n);
     }
     return atomic_load(&failures) != 0;
 }
