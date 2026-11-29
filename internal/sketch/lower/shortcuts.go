@@ -333,7 +333,7 @@ var shortcuts = []shortcut{
 	{
 		name:       "uni-slot",
 		class:      valueClass,
-		admission:  "slotAdmit",
+		admission:  "slotShortcut",
 		reference:  "slotLowering=off",
 		agreement:  "TestFlatUnionsAgree",
 		mutant:     "uni-slot-shared-by-two-live-results",
@@ -362,6 +362,16 @@ func (l *lowerer) takes(name string) bool {
 		return false
 	}
 	return !s.referenced()
+}
+
+func (l *lowerer) slotShortcut() bool {
+	// The one admission of uni-slot, for the text path (slotAdmit) and
+	// the IR (slotTarget): it asks the registry and counts the site.
+	if !l.takes("uni-slot") {
+		return false
+	}
+	l.took("uni-slot")
+	return true
 }
 
 // took counts a site that took the shortcut name (the receipt, Taken).
