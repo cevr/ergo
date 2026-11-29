@@ -36,6 +36,8 @@ internal/sketch/check/contextneeds.go	no with site provides it, so it is not cha
 docs/spec/rows.md	the entry that provides it, and
 # fleet's gate (FLEET route): "only package owner provides it, and only owner.Ack binds it": prose
 modules/fleet/testdata/gate.sh	package owner provides it, and only owner.Ack binds it
+# nativelower's agreement seed: "a function that needs io.Stdout, by Print": prose
+compiler/nativelower/agree/agree.ergo	function that needs io.Stdout, by Print
 internal/sketch/check/context.go	written needs row, the
 internal/sketch/check/context.go	// the needs row, then
 internal/sketch/check/contextsum.go	in needs rows, and

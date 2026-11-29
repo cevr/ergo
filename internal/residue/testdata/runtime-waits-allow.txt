@@ -78,3 +78,4 @@ runtime/v1/process.go	ChildProc.Wait	host: the OS child's exit
 runtime/v1/process.go	ChildProc.stopAndReap	host: the OS child's exit after its stop signal
 runtime/v1/process.go	ChildProc.drainStreams	host: the end of the OS child's stdout and stderr copies
 runtime/v1/task.go	alarmDeadline.Stop	handshake: a fire that has begun closes done when its function returns, so none runs after After returns
+runtime/v1/host.go	takeTurn	host: a file lock's turn among this process's callers, within the lock's own host wait budget: the lock is shared with other processes, outside any clock's domain (b9aee908a)

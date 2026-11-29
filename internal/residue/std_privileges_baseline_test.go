@@ -368,6 +368,7 @@ var stdPrivilegesBaseline = []string{
 	`internal/sketch/lower/ir_golib.go:irBuilder.hostCCallback flag "hostValue"`,
 	`internal/sketch/lower/ir_govar.go:goInterface mark "Host()"`,
 	`internal/sketch/lower/ir_govar.go:hostVarPath mark "Host()"`,
+	`internal/sketch/lower/ir_head.go:headExitTypes runtime "v1.Exit"`,
 	`internal/sketch/lower/ir_intrinsic.go:irState.intrinsicBody mark "Std()"`,
 	`internal/sketch/lower/ir_operand.go:basicOver runtime "v1.TypeOf"`,
 	`internal/sketch/lower/ir_own.go:irBuilder.closeCall flag "HostClose"`,

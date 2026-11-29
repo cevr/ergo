@@ -502,6 +502,7 @@ debt	internal/sketch/lower/ir_golib.go:irBuilder.hostCCallback	flag	"hostArgValu
 debt	internal/sketch/lower/ir_golib.go:irBuilder.hostCCallback	flag	"hostValue"	irBuilder.hostCCallback: a flag key taken on after PRIVILEGE-KEYS (b863e4e52e); dies with the Go route	MR2-R3
 debt	internal/sketch/lower/ir_govar.go:goInterface	mark	"Host()"	goInterface: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/ir_govar.go:hostVarPath	mark	"Host()"	hostVarPath: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
+debt	internal/sketch/lower/ir_head.go:headExitTypes	runtime	"v1.Exit"	headExitTypes: a runtime key taken on after PRIVILEGE-KEYS (85199f970a); dies with the Go route	MR2-R3
 debt	internal/sketch/lower/ir_intrinsic.go:irState.intrinsicBody	mark	"Std()"	decides by std membership or a std name; came with a unit developed beside the rule (batch 20 integration)	B20-NP
 debt	internal/sketch/lower/ir_operand.go:basicOver	runtime	"v1.TypeOf"	basicOver: a real std read main held unlisted (DOC-GUARD-1 triage); its fix deletes the row	SQ STD-READS-OUT
 debt	internal/sketch/lower/ir_own.go:irBuilder.closeCall	flag	"HostClose"	irBuilder.closeCall: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
