@@ -50,7 +50,7 @@ func chargeContext(env rowEnv, w mut walker, s store.Store, k expr.Pkg, a dense.
 		}
 	}
 	if need.Len() > 0 {
-		w.sites = w.sites.Append(site{at: a, kind: kUsesAt, extra: need, lit: w.lit, decl: w.uses})
+		w.sites = w.sites.Append(site{at: a, kind: kUsesAt, extra: need, lit: w.lit, block: w.block, depth: w.depth, decl: w.uses})
 	}
 }
 

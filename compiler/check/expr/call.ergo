@@ -328,6 +328,11 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 		}
 		return option.None
 	}
+	match trailingCall(s, k, t, c, callee, n, indexed) {
+	case option.Some{Value: r}:
+		return resultOf(*s, r)
+	case option.None:
+	}
 	if c.Trailing != dense.NoID[syntax.Node]() || !isSome(callee) {
 		if !isSome(callee) && syntax.KindOf(tr, fun) == syntax.KIdent && !isBuiltin(k, *t, fun, "with") && !isBuiltin(k, *t, fun, "within") && !isBuiltin(k, *t, fun, "encode") && !isBuiltin(k, *t, fun, "decode") && !isBuiltin(k, *t, fun, "wired") && !isBuiltin(k, *t, fun, "len") && !isBuiltin(k, *t, fun, "hash") {
 			match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, fun)) {
@@ -380,6 +385,45 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 		return resultOf(*s, r)
 	}
 	generic(s, k, t, x, c, fun, written, f, option.None)
+}
+
+// trailingCall types f(a…) { block }, f a function whose result and
+// parameters before the block name no type parameter (a row parameter of
+// the block's type the block binds, which the call's type does not name;
+// the rows pass reads it): the block
+// is f's final argument, a function literal with no parameters (call.go
+// blockLit; grammar.md, Expressions 3), so the written arguments type
+// against the parameters before it, the block's body is walked, and the
+// call's type is f's result. It is none for another callee or shape,
+// which the caller leaves untyped.
+func trailingCall(s mut store.Store, k Pkg, t mut Typer, c syntax.CallExpr, callee option.Option[Fn], n int, indexed bool) option.Option[dense.ID[store.TKey]] {
+	let b = match dense.Unpack(c.Trailing) {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return option.None
+	}
+	let f = match callee {
+	case option.Some{Value: cf}:
+		cf
+	case option.None:
+		return option.None
+	}
+	if indexed || syntax.KindOf(tree(k, t.file), b) != syntax.KBlockStmt {
+		return option.None
+	}
+	let (params, r) = sigParts(*s, k, f.Sig, n+1)
+	if params.Len() != n+1 || store.KindOfType(*s, infer.Unmarked(*s, params[n])) != store.KSig || namesParam(*s, r) {
+		return option.None
+	}
+	for p in params[0:n] {
+		if namesParam(*s, p) {
+			return option.None
+		}
+	}
+	args(s, k, t, c, params[0:n])
+	expr(s, k, t, b, Unsure)
+	some(r)
 }
 
 // lenCall types len(a): an int, of a string, a slice, an array or a Map
@@ -1315,4 +1359,17 @@ func selector(s mut store.Store, k Pkg, t mut Typer, se syntax.SelectorExpr) opt
 	case option.None:
 		option.None
 	}
+}
+
+// namesParam is whether t names a type parameter.
+func namesParam(s store.Store, t dense.ID[store.TKey]) bool {
+	if store.KindOfType(s, t) == store.KParam {
+		return true
+	}
+	for o in store.OperandsOf(s, t) {
+		if namesParam(s, o) {
+			return true
+		}
+	}
+	false
 }

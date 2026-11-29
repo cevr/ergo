@@ -7,9 +7,11 @@ import option
 
 // plainTry is whether `try y` at x is one the Go checker's try decides by
 // y alone (handlers.go try): y calls a function of the package or of an
-// import by its name, with no trailing block and no call, try, catch or
-// function literal in its operands, and x is no operand of a binary
-// expression, where what it covers to its right decides (cover.go).
+// import by its name, with no call, try, catch or function literal in its
+// written operands (a trailing block is a literal of its own, call.go
+// blockLit), and x is in no left operand of a binary expression on its
+// operator spine, where what it covers to its right decides (cover.go;
+// a try wraps its operand only, so as a right operand it covers nothing).
 func plainTry(k expr.Pkg, file int, x dense.ID[syntax.Node], y dense.ID[syntax.Node]) bool {
 	let p = k.Parsed[file]
 	let mut child = x
@@ -24,7 +26,15 @@ func plainTry(k expr.Pkg, file int, x dense.ID[syntax.Node], y dense.ID[syntax.N
 				continue
 			}
 			if uk == syntax.KBinaryExpr {
-				return false
+				if syntax.BinaryExprOf(p.Tree, ux).X == child {
+					return false
+				}
+				child = ux
+				continue
+			}
+			if uk == syntax.KUnaryExpr {
+				child = ux
+				continue
 			}
 			break
 		case option.None:
@@ -32,8 +42,15 @@ func plainTry(k expr.Pkg, file int, x dense.ID[syntax.Node], y dense.ID[syntax.N
 		}
 	}
 	let c = syntax.CallExprOf(p.Tree, y)
-	if isSome(dense.Unpack(c.Trailing)) || !namedFn(k, file, c.Fun) {
+	if !namedFn(k, file, c.Fun) {
 		return false
+	}
+	match dense.Unpack(c.Trailing) {
+	case option.Some{Value: b}:
+		if syntax.KindOf(p.Tree, b) != syntax.KBlockStmt {
+			return false
+		}
+	case option.None:
 	}
 	for i in 0..syntax.Len(c.Args) {
 		if !leafOperand(p, syntax.Item(p.Tree, c.Args, i)) {
