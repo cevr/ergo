@@ -176,7 +176,7 @@ func parseFmtOptions(args []string) (fmtOptions, error) {
 		return opts, nil
 	}
 	if len(opts.files) == 0 {
-		opts.files = []string{"."}
+		opts.files = []string{defaultTargetFor("fmt")}
 	}
 	return opts, nil
 }
