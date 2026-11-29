@@ -2,256 +2,443 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
+	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/gobind"
-	"ergo.local/prototype/internal/sketch/check"
+	"ergo.local/prototype/internal/sketch/lawcache"
 	"ergo.local/prototype/internal/sketch/lower"
 	"ergo.local/prototype/internal/sketchfront"
 	"ergo.local/prototype/internal/stage"
 )
 
-// `ergo test [PKG|DIR/...] --affected [BASE] [--list] [--why] [--json]`
-// (CI-SELECT §7.1, CS-AFFECTED; docs/testing.md, Affected tests). An
-// obligation, a test block or a law run, is affected when its reach
-// digest (lower.TestDigest; lower.RunTarget.Digest) in the working tree
-// differs from its digest at BASE, or BASE has no obligation of its
-// name. BASE's sources are read from Git objects (sketchfront.GitTree),
-// through the loader that reads the working tree, so both sides admit
-// their sources by one rule. A comment, a layout edit or a moved
-// declaration changes no digest. It fails closed: a changed ergo.mod,
-// go.mod, go.sum, law ledger or case corpus affects every obligation of
-// the module, a changed file other than an .ergo source in a package's
-// folder (a binding, an asset) every obligation of the package, and a
-// package that does not check at BASE every obligation of it. The
-// compiler is not compared: --affected assumes one compiler on both
-// sides.
+// Affected by default (AFFECTED-BY-DEFAULT; docs/testing.md, "What ergo
+// test runs"). A plain `ergo test PATH` runs only the obligations, test
+// blocks and law runs, that the change since their last proof can reach:
+// each obligation whose proof key (sketchfront.ProofKey over proofInput)
+// holds a proof in the shared verdict store prints the proof's line,
+// marked with the proof and its input digest, and does not run; the
+// others run, by the check-time evaluator or the test binary, and each
+// that passes is kept as a proof. A package whose every obligation is
+// proved is neither built nor run. Each run says on stderr what it
+// skipped and why each other obligation runs (--json: one JSON line of the
+// plan on stdout). --fresh, the one flag, reads no store, runs everything
+// and keeps the proofs.
 //
-// --list prints the affected set and runs nothing; --why prints a reason
-// for each obligation of the selected packages; --json prints the set as
-// JSON and runs nothing. Without them, the packages with an affected
-// obligation run their tests as `ergo test` runs them, the verdict store
-// replaying the law runs it holds, and the others are left out.
+// The reach of a proof (lower.ProofReach) is every declaration whose edit
+// can change the verdict, in any package the module checks, and the
+// surface (proofSurface) every other file the program reads: the module's
+// own files and every file of a local package's folder that is not an
+// .ergo source. The compiler, std and the toolchain are the store's and
+// the key's (the store is per compiler identity). An obligation whose
+// verdict reads what no key holds runs every time, with its reason: a test
+// grant (TestAmbient, TestLoopback: a folder, the network), and every
+// obligation of a package whose run prints lines no obligation names
+// (sketchfront.Analysis.ProofPlan).
+//
+// The flags that change a verdict are in the key (--seed, --states, the
+// platform) or run without proofs (--law, --skip-law, --run, -k, --skip,
+// --receipt, --explore, --schedule, --trace, --native, --count 1,
+// --prune-cases, --locked, -work, --debug, std:PKG).
 
-// affectedState is an obligation's state against BASE.
-type affectedState string
+// errAffectedGone is the error of the old --affected [BASE]: what it
+// selected is the default now.
+var errAffectedGone = errors.New("--affected is gone: ergo test runs only what a change can reach by default, and --fresh runs everything")
 
-const (
-	stateAffected  affectedState = "affected"
-	stateNew       affectedState = "new"
-	stateUnchanged affectedState = "unchanged"
-	stateGone      affectedState = "gone"
-)
-
-// affectedObligation is one obligation of a selected package and its state.
-type affectedObligation struct {
-	Package string        `json:"package"`
-	Label   string        `json:"label"`
-	State   affectedState `json:"state"`
-	Reason  string        `json:"reason"`
+// proofBypass reports why the run takes no proofs ("" when it does).
+func proofBypass(opts fileOptions) string {
+	switch {
+	case opts.native:
+		return "--native"
+	case opts.uncached:
+		return "--count 1"
+	case opts.explore || opts.search.mode != "":
+		return "--explore"
+	case opts.trace:
+		return "--trace"
+	case opts.receipt != "":
+		return "--receipt"
+	case opts.law != "" || opts.skipLaw != "" || opts.run != "" || opts.filter != "" || opts.skip != "" || opts.selectNames != "":
+		return "a selection"
+	case opts.pruneCases:
+		return "--prune-cases"
+	case opts.work || opts.debug:
+		return "-work or --debug"
+	case opts.locked:
+		return "--locked"
+	case isStdTarget(opts.file):
+		return "std:PKG"
+	}
+	return ""
 }
 
-// affectedReport is the comparison of the selected packages with BASE.
-type affectedReport struct {
-	Base        string               `json:"base"`
-	Obligations []affectedObligation `json:"obligations"`
-	// dirs are the selected packages' folders by import path, in run
-	// order; runs are those with an affected or new obligation.
-	dirs  []sketchfront.PackageTarget
-	runs  map[string]bool
-	heads map[string]loaded
+// proofItem is one obligation of a package's plan: its input, and the
+// proof that answers it or the reason it runs.
+type proofItem struct {
+	ob     sketchfront.Obligation
+	input  sketchfront.ProofInput
+	key    string
+	proof  *sketchfront.Proof
+	reason string
 }
 
-// Affected is the obligations that run: affected or new.
-func (r affectedReport) affected() []affectedObligation {
-	var out []affectedObligation
-	for _, o := range r.Obligations {
-		if o.State == stateAffected || o.State == stateNew {
-			out = append(out, o)
+// proofPlan is a package's obligations against the store.
+type proofPlan struct {
+	pkg   string
+	items []proofItem
+	// whole is why every obligation runs, "" when the plan splits.
+	whole string
+}
+
+func (p proofPlan) runs() []proofItem {
+	var out []proofItem
+	for _, it := range p.items {
+		if it.proof == nil {
+			out = append(out, it)
 		}
 	}
 	return out
 }
 
-// obligation is a package's obligation: its label, digest and reach.
-type obligation struct {
-	label  string
-	digest string
-	reach  func() []lower.ReachedDecl
+// proofConfig are the parts of a verdict's input beyond its source: the
+// flags that change it, the platform, the Go toolchain a test binary is
+// linked by, and the environment a build or a run reads (lawcache.Environ,
+// without what names only where a cache or a scratch folder is).
+func proofConfig(opts fileOptions) []string {
+	seed, states := cmpOr(opts.seed, "1"), cmpOr(opts.states, "default")
+	parts := []string{"seed " + seed, "states " + states, "platform " + opts.platform.String(), "toolchain " + pinnedToolchain(opts.platform)}
+	for _, kv := range lawcache.Environ(os.Environ(), sketchfront.StageReportVariable) {
+		name, _, _ := strings.Cut(kv, "=")
+		switch name {
+		case "GOMAXPROCS", "GOCACHE", "GOTMPDIR", "GOPATH", "GOMODCACHE", "GOFLAGS_CACHE", "ERGO_CACHE", "ERGO_GATE_CACHE":
+			continue
+		}
+		parts = append(parts, kv)
+	}
+	return parts
 }
 
-// obligationsOf are the test blocks and the law runs of pkg, by label.
-func obligationsOf(pkg *check.Package) map[string]obligation {
-	out := map[string]obligation{}
-	for _, t := range pkg.Tests {
-		out[lower.TestLabel(t)] = obligation{label: lower.TestLabel(t), digest: lower.TestDigest(pkg, t), reach: func() []lower.ReachedDecl { return lower.TestReach(pkg, t) }}
+func cmpOr(s, or string) string {
+	if s == "" {
+		return or
 	}
-	for _, t := range lower.RunTargets(pkg) {
-		out[t.Label] = obligation{label: t.Label, digest: t.Digest(pkg), reach: func() []lower.ReachedDecl { return t.Reach(pkg) }}
-	}
-	return out
+	return s
 }
 
-// moduleFiles are the files beside ergo.mod whose change affects every
-// obligation of the module.
-var moduleFiles = []string{sketchfront.ModFile, sketchfront.GoModFile, sketchfront.GoSumFile, lower.LedgerFile, sketchfront.CorpusFile}
+// proofSurface is the digest of every file the program of l reads that is
+// not a declaration a proof's reach holds: the module's own files (ergo.mod,
+// go.mod, go.sum, the case corpus, expected-skips) and each
+// file of a local package's folder that is not an .ergo source (a binding,
+// an asset, a generated file of another language), by name and bytes.
+// The law ledger is not in it: a passing run writes it from the sources,
+// so it would change the key of the run that wrote it; what a verdict
+// reads of it is a rewrite the ledger's own check proved, and the run
+// that reads it as a gate (--locked) takes no proofs. Every default run
+// still writes the ledger, so its own failure is a verdict each run gives.
+func proofSurface(l loaded) string {
+	h := sha256.New()
+	add := func(name string) {
+		data, err := os.ReadFile(name)
+		if err != nil {
+			fmt.Fprintf(h, "%s\x00absent\x00", name)
+			return
+		}
+		fmt.Fprintf(h, "%s\x00%d:%s\x00", name, len(data), data)
+	}
+	dir := l.source.Admitted()
+	if info, err := os.Stat(dir); err == nil && !info.IsDir() {
+		dir = filepath.Dir(dir)
+	}
+	root, ok := moduleRoot(dir)
+	if ok {
+		for _, name := range []string{sketchfront.ModFile, sketchfront.GoModFile, sketchfront.GoSumFile, sketchfront.CorpusFile, expectedSkipsFile} {
+			add(filepath.Join(root, name))
+		}
+	}
+	rel := func(p string) string {
+		if r, err := filepath.Rel(root, p); ok && err == nil {
+			return filepath.ToSlash(r)
+		}
+		return p
+	}
+	var dirs []string
+	for _, p := range l.analysis.Packages() {
+		if p.Module == "" && p.Dir != "" {
+			dirs = append(dirs, p.Dir)
+		}
+	}
+	slices.Sort(dirs)
+	for _, d := range slices.Compact(dirs) {
+		entries, _ := os.ReadDir(d)
+		for _, e := range entries {
+			if e.IsDir() || strings.HasPrefix(e.Name(), ".") || filepath.Ext(e.Name()) == ".ergo" {
+				continue
+			}
+			fmt.Fprintf(h, "%s\x00", rel(filepath.Join(d, e.Name())))
+			add(filepath.Join(d, e.Name()))
+		}
+	}
+	return "s1:" + hex.EncodeToString(h.Sum(nil))
+}
 
-// affectedOf compares the packages opts selects in the working tree with
-// those at base ("" for the merge base with the default branch).
-func affectedOf(opts fileOptions, base string, platform gobind.Platform) (affectedReport, error) {
-	dir := opts.file
-	if recursivePattern(dir) {
-		dir = filepath.Dir(filepath.Clean(dir))
+// planProofs is the plan of the checked package l: each obligation's key,
+// and the proof the store holds of it or why it runs.
+func planProofs(opts fileOptions, l loaded, store *lawcache.Store) proofPlan {
+	pkg := l.analysis.Root().Path
+	plan := proofPlan{pkg: pkg}
+	obligations, why := l.analysis.ProofPlan(l.source.Admitted())
+	if why != "" {
+		plan.whole = why
+		return plan
 	}
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		return affectedReport{}, err
-	}
-	if abs, err = filepath.EvalSymlinks(abs); err != nil {
-		return affectedReport{}, err
-	}
-	if base == "" {
-		if base, err = sketchfront.DefaultBase(abs); err != nil {
-			return affectedReport{}, err
-		}
-	}
-	tree, err := sketchfront.OpenGitTree(abs, base)
-	if err != nil {
-		return affectedReport{}, err
-	}
-	defer tree.Close()
-	var heads []sketchfront.PackageTarget
-	if recursivePattern(opts.file) {
-		if heads, err = sketchfront.DiscoverPackagesThrough(nil, abs); err != nil {
-			return affectedReport{}, err
-		}
-	} else {
-		heads = []sketchfront.PackageTarget{{Dir: abs}}
-	}
-	rep := affectedReport{Base: tree.Commit(), dirs: heads, runs: map[string]bool{}, heads: map[string]loaded{}}
-	// The module's own files: a change of one affects every obligation.
-	everything := ""
-	root, hasRoot := moduleRoot(abs)
-	if !hasRoot {
-		root = abs
-	}
-	if hasRoot {
-		for _, name := range moduleFiles {
-			if fileChanged(tree, filepath.Join(root, name)) {
-				everything = "every obligation: " + name + " changed"
+	surface, config := proofSurface(l), proofConfig(opts)
+	namer := declNamer{pkgPath: pkg, dirs: packageDirs(l)}
+	namer.root, _ = moduleRoot(namer.dirs[pkg])
+	for _, o := range obligations {
+		in := sketchfront.ProofInput{Kind: o.Kind, Unit: pkg + "\x00" + o.Label, Digest: o.Proof.Digest, Surface: surface, Config: config}
+		it := proofItem{ob: o, input: in, key: sketchfront.ProofKey(in)}
+		switch {
+		case o.Proof.Ambient != "":
+			it.reason = "runs: it builds a context with the test runner's grant, " + o.Proof.Ambient + ", which no proof's input holds"
+		default:
+			if text, ok := store.Get(it.key); ok {
+				p, err := sketchfront.DecodeProof(text, in)
+				if err == nil {
+					it.proof = &p
+					it.reason = "skipped: proof " + it.key[:12] + " at input " + short(in.Digest) + " " + short(surface)
+					break
+				}
+				it.reason = "runs: its proof was dropped: " + err.Error()
 				break
 			}
+			it.reason = "runs: " + missReason(store, in, o, namer)
 		}
+		plan.items = append(plan.items, it)
 	}
-	for i, target := range heads {
-		l, err := loadThrough(nil, target.Dir, opts.target, platform)
-		if err != nil {
-			return affectedReport{}, err
-		}
-		if !l.result.Checked {
-			return affectedReport{}, refuseUnchecked(l, opts)
-		}
-		pkg := l.analysis.Root().Package
-		if target.Path == "" {
-			heads[i].Path = l.analysis.Root().Path
-			target = heads[i]
-		}
-		rep.heads[target.Path] = l
-		head := obligationsOf(pkg)
-		why := everything
-		if why == "" {
-			if name, changed := folderFilesChanged(tree, target.Dir); changed {
-				why = "every obligation: " + name + " changed"
-			}
-		}
-		var at map[string]obligation
-		if why == "" && sourcesSame(tree, l.analysis) {
-			// Every source the package reads is BASE's, byte for byte:
-			// BASE checks to the same package, so nothing changed and
-			// BASE need not be checked.
-			at = head
-		} else if why == "" {
-			b, err := sketchfront.CheckDirFS(tree, target.Dir, platform)
-			switch {
-			case err != nil:
-				why = "every obligation: the package is not at BASE"
-			case b.Root().Package == nil || len(b.Diagnostics) > 0:
-				why = "every obligation: the package does not check at BASE"
-			default:
-				at = obligationsOf(b.Root().Package)
-			}
-		}
-		labels := make([]string, 0, len(head))
-		for label := range head {
-			labels = append(labels, label)
-		}
-		sort.Strings(labels)
-		for _, label := range labels {
-			o := affectedObligation{Package: target.Path, Label: label}
-			then, had := at[label]
-			switch {
-			case why != "":
-				o.State, o.Reason = stateAffected, why
-			case !had:
-				o.State, o.Reason = stateNew, "new"
-			case then.digest != head[label].digest:
-				o.State, o.Reason = stateAffected, reachChange(then.reach(), head[label].reach(), declNamer{pkgPath: target.Path, root: root, dirs: packageDirs(l)})
-			default:
-				o.State, o.Reason = stateUnchanged, "none: nothing it reaches changed"
-			}
-			if o.State != stateUnchanged {
-				rep.runs[target.Path] = true
-			}
-			rep.Obligations = append(rep.Obligations, o)
-		}
-		gone := []string{}
-		for label := range at {
-			if _, ok := head[label]; !ok {
-				gone = append(gone, label)
-			}
-		}
-		sort.Strings(gone)
-		for _, label := range gone {
-			rep.Obligations = append(rep.Obligations, affectedObligation{Package: target.Path, Label: label, State: stateGone, Reason: "gone: not in the working tree"})
-		}
-	}
-	stage.Add(stage.ObligationsAffected, int64(len(rep.affected())))
-	return rep, nil
+	return plan
 }
 
-// reachChange is the reason an obligation's digest changed: the first
-// declaration it reaches whose tokens changed or that it newly reaches,
-// with its place in the working tree, else one it no longer reaches.
-func reachChange(then, now []lower.ReachedDecl, n declNamer) string {
-	before := map[string]string{}
-	for _, d := range then {
-		before[d.Key] = d.Text
+// missReason is why no proof holds in's key: what changed since the
+// unit's last proof (sketchfront.ProofIndex).
+func missReason(store *lawcache.Store, in sketchfront.ProofInput, o sketchfront.Obligation, n declNamer) string {
+	idx, ok := sketchfront.ReadProofIndex(store, in.Kind, in.Unit)
+	if !ok {
+		return "no proof of it is kept"
 	}
-	for _, d := range now {
-		text, had := before[d.Key]
-		switch {
-		case !had:
-			return "reaches " + n.name(d) + ", new"
-		case text != d.Text:
-			return "reaches " + n.name(d) + ", changed"
-		}
-	}
-	after := map[string]bool{}
-	for _, d := range now {
-		after[d.Key] = true
-	}
-	for _, d := range then {
-		if !after[d.Key] {
+	if d, how := idx.Changed(o.Proof.Reach); how != "" {
+		if how == "gone" {
 			return "no longer reaches " + shortKey(d.Key, n.pkgPath)
 		}
+		return "reaches " + n.name(d) + ", " + how
 	}
-	return "its providers, its instance or the generators of its types changed"
+	switch {
+	case idx.Digest != in.Digest:
+		return "its providers, its instance or the Go code it calls changed"
+	case idx.Surface != in.Surface:
+		return "a file beside its declarations changed (a binding, an asset, ergo.mod, the law ledger or the case corpus)"
+	}
+	return "its flags, its toolchain or its environment changed"
+}
+
+func short(digest string) string {
+	_, rest, ok := strings.Cut(digest, ":")
+	if !ok {
+		rest = digest
+	}
+	if len(rest) > 12 {
+		rest = rest[:12]
+	}
+	return rest
+}
+
+// provedLine is the line of an obligation a proof answers: the proof's
+// line with the proof and its input.
+func provedLine(it proofItem) string {
+	head, rest, _ := strings.Cut(it.proof.Line, "\n")
+	line := head + " (proof " + it.key[:12] + " at " + short(it.input.Digest) + ")"
+	if rest != "" {
+		line += "\n" + rest
+	}
+	return line
+}
+
+// proofReport is the JSON of --list --json and --why --json: a package's
+// obligations, each with its state, its key and its reason.
+type proofReport struct {
+	Package     string       `json:"package"`
+	Whole       string       `json:"whole,omitempty"`
+	Obligations []proofEntry `json:"obligations"`
+}
+
+type proofEntry struct {
+	Label  string `json:"label"`
+	State  string `json:"state"`
+	Key    string `json:"key"`
+	Digest string `json:"digest"`
+	Reason string `json:"reason"`
+}
+
+func (p proofPlan) report() proofReport {
+	r := proofReport{Package: p.pkg, Whole: p.whole, Obligations: []proofEntry{}}
+	for _, it := range p.items {
+		state := "run"
+		if it.proof != nil {
+			state = "proved"
+		}
+		r.Obligations = append(r.Obligations, proofEntry{Label: it.ob.Label, State: state, Key: it.key, Digest: it.input.Digest, Reason: it.reason})
+	}
+	return r
+}
+
+// provenTestRun is the default `ergo test` of the checked package l, and
+// --fresh's, which reads no proof and runs everything: it prints the
+// proved obligations' lines, runs the others through run (the package's
+// runner, given opts with a selection and the writer its verdict lines go
+// to), and keeps each that passed as a proof. It says on errW what it
+// skipped and why each other obligation runs; with --json it prints that
+// plan as one JSON line on outW instead. planned is false when the run
+// takes no proofs (proofBypass) or the store is off: the caller runs the
+// package as before.
+func provenTestRun(opts fileOptions, l loaded, outW, errW io.Writer, run func(fileOptions, io.Writer) error, keep func([]byte)) (planned bool, err error) {
+	if proofBypass(opts) != "" {
+		return false, nil
+	}
+	store := lawStore()
+	if store == nil {
+		return false, nil
+	}
+	plan := planProofs(opts, l, store)
+	if opts.fresh {
+		for i := range plan.items {
+			plan.items[i].proof, plan.items[i].reason = nil, "runs: --fresh"
+		}
+	}
+	if opts.json {
+		data, _ := json.Marshal(plan.report())
+		fmt.Fprintf(outW, "%s\n", data)
+	}
+	if plan.whole != "" {
+		if !opts.json {
+			fmt.Fprintf(errW, "ergo test: %s: every obligation runs: %s\n", plan.pkg, plan.whole)
+		}
+		return false, nil
+	}
+	runs := plan.runs()
+	stage.Add(stage.ObligationsAffected, int64(len(runs)))
+	skipped := len(plan.items) - len(runs)
+	if !opts.json {
+		fmt.Fprintf(errW, "ergo test: %s: %d of %d obligations proved and skipped, %d run\n", plan.pkg, skipped, len(plan.items), len(runs))
+		for _, it := range runs {
+			fmt.Fprintf(errW, "ergo test: %s: %s: %s\n", plan.pkg, it.ob.Label, it.reason)
+		}
+	}
+	var printed, out bytes.Buffer
+	outW = io.MultiWriter(outW, &printed)
+	for _, it := range plan.items {
+		if it.proof != nil {
+			fmt.Fprintln(outW, provedLine(it))
+		}
+	}
+	tee := io.MultiWriter(outW, &out)
+	switch {
+	case len(runs) == 0:
+		fmt.Fprintf(outW, "PASS (%d tests)\n", len(plan.items))
+		err = writeLedgerIO(opts, l, outW, errW)
+	case opts.fresh:
+		err = run(opts, tee)
+	default:
+		err = partialTestRun(opts, l, runs, tee, errW, store, run)
+	}
+	if err == nil {
+		passed := sketchfront.PassedLines(out.String(), plan.items2obligations())
+		for _, it := range runs {
+			if line, ok := passed[it.ob.Line]; ok && it.ob.Proof.Ambient == "" {
+				sketchfront.KeepProof(store, it.input, it.ob, sketchfront.Proof{Digest: it.input.Digest, Surface: it.input.Surface, Line: line})
+			}
+		}
+		if keep != nil && !opts.fresh {
+			// The whole answer is the warm answer of the package (a
+			// --fresh run keeps its own, testRunIO).
+			var result testResult
+			result.stdout.Write(printed.Bytes())
+			result.obligations = len(runs)
+			keep(result.encode())
+		}
+	}
+	return true, err
+}
+
+func (p proofPlan) items2obligations() []sketchfront.Obligation {
+	out := make([]sketchfront.Obligation, len(p.items))
+	for i, it := range p.items {
+		out[i] = it.ob
+	}
+	return out
+}
+
+// partialTestRun runs the obligations runs of l and no other: on the
+// evaluator when it decides each of them, else in the test binary with
+// --select. A pass writes the law ledger, as a full run does.
+func partialTestRun(opts fileOptions, l loaded, runs []proofItem, outW, errW io.Writer, store *lawcache.Store, run func(fileOptions, io.Writer) error) error {
+	want := map[string]bool{}
+	var natives []string
+	for _, it := range runs {
+		want[it.ob.Line] = true
+		if !slices.Contains(natives, it.ob.Native) {
+			natives = append(natives, it.ob.Native)
+		}
+	}
+	pkg := l.analysis.Root().Package
+	storedCases, err := loadStoredCasesForPkg(opts.file, pkg)
+	if err != nil {
+		return err
+	}
+	seed, states := uint64(1), 0
+	if opts.seed != "" {
+		seed, _ = strconv.ParseUint(opts.seed, 10, 64)
+	}
+	if opts.states != "" {
+		states, _ = strconv.Atoi(opts.states)
+	}
+	defer boundLaws(store)
+	if answer, ok := l.analysis.EvaluateTestsSelected(seed, states, l.source.Admitted(), opts.file, store, pinnedToolchain(opts.platform), storedCases, func(name string) bool { return want[name] }); ok {
+		if _, err := io.WriteString(outW, answer.Stdout); err != nil {
+			return err
+		}
+		if len(answer.RefutedTapes) > 0 || len(answer.PassedStored) > 0 {
+			ledgerWriteMu.Lock()
+			_, _, rerr := updateCasesStore(opts.file, pkg, answer.RefutedTapes, answer.PassedStored, false)
+			ledgerWriteMu.Unlock()
+			if rerr != nil {
+				fmt.Fprintf(errW, "ergo.cases: %v\n", rerr)
+			}
+		}
+		if answer.Exit != 0 {
+			_, _ = io.WriteString(errW, answer.Stderr)
+			return exitStatusError{code: answer.Exit, handled: true}
+		}
+		return writeLedgerIO(opts, l, outW, errW)
+	}
+	for _, n := range natives {
+		if strings.Contains(n, ",") {
+			// --select splits at commas: the whole package runs.
+			return run(opts, outW)
+		}
+	}
+	one := opts
+	one.selectNames = strings.Join(natives, ",")
+	if err := run(one, outW); err != nil {
+		return err
+	}
+	return writeLedgerIO(opts, l, outW, errW)
 }
 
 // declNamer names reached declarations for an obligation of the package
@@ -283,7 +470,7 @@ func (n declNamer) name(d lower.ReachedDecl) string {
 	if !filepath.IsAbs(file) {
 		file = filepath.Join(n.dirs[d.Pkg.Path], file)
 	}
-	if rel, err := filepath.Rel(n.root, file); err == nil && !strings.HasPrefix(rel, "..") {
+	if rel, err := filepath.Rel(n.root, file); n.root != "" && err == nil && !strings.HasPrefix(rel, "..") {
 		file = rel
 	}
 	return fmt.Sprintf("%s (%s:%d)", name, filepath.ToSlash(file), line)
@@ -316,142 +503,4 @@ func moduleRoot(dir string) (string, bool) {
 			return "", false
 		}
 	}
-}
-
-// sourcesSame reports whether every package of the module that the
-// analysis checked, the root and each package it imports at any depth,
-// has the same .ergo files at the commit, byte for byte. The imports
-// decide what BASE checks too, and they are in those files, so equal
-// files are an equal program; a difference is only a reason to compare
-// digests.
-func sourcesSame(tree *sketchfront.GitTree, a sketchfront.Analysis) bool {
-	for _, p := range a.Packages() {
-		if p.Module != "" {
-			continue // a required module: ergo.mod pins it
-		}
-		if !ergoFilesSame(tree, p.Dir) {
-			return false
-		}
-	}
-	return true
-}
-
-// ergoFilesSame reports whether the folder dir holds the same .ergo files
-// in the working tree and at the commit.
-func ergoFilesSame(tree *sketchfront.GitTree, dir string) bool {
-	names := map[string]int{}
-	for _, list := range [][]os.DirEntry{readDirQuiet(os.ReadDir, dir), readDirQuiet(tree.ReadDir, dir)} {
-		for _, e := range list {
-			if !e.IsDir() && filepath.Ext(e.Name()) == ".ergo" {
-				names[e.Name()]++
-			}
-		}
-	}
-	for n, seen := range names {
-		if seen != 2 || fileChanged(tree, filepath.Join(dir, n)) {
-			return false
-		}
-	}
-	return true
-}
-
-// fileChanged reports whether the file name differs between the working
-// tree and the commit: its bytes, or one side has it and the other not.
-func fileChanged(tree *sketchfront.GitTree, name string) bool {
-	now, errNow := os.ReadFile(name)
-	then, errThen := tree.ReadFile(name)
-	if errNow != nil || errThen != nil {
-		return (errNow == nil) != (errThen == nil)
-	}
-	return !bytes.Equal(now, then)
-}
-
-// folderFilesChanged reports the first file of the package folder dir,
-// other than an .ergo source and a hidden file, that differs between the
-// working tree and the commit: a binding or an asset the package reads.
-func folderFilesChanged(tree *sketchfront.GitTree, dir string) (string, bool) {
-	names := map[string]bool{}
-	for _, list := range [][]os.DirEntry{readDirQuiet(os.ReadDir, dir), readDirQuiet(tree.ReadDir, dir)} {
-		for _, e := range list {
-			if e.IsDir() || strings.HasPrefix(e.Name(), ".") || filepath.Ext(e.Name()) == ".ergo" {
-				continue
-			}
-			names[e.Name()] = true
-		}
-	}
-	sorted := make([]string, 0, len(names))
-	for n := range names {
-		sorted = append(sorted, n)
-	}
-	sort.Strings(sorted)
-	for _, n := range sorted {
-		if fileChanged(tree, filepath.Join(dir, n)) {
-			return n, true
-		}
-	}
-	return "", false
-}
-
-func readDirQuiet(read func(string) ([]os.DirEntry, error), dir string) []os.DirEntry {
-	list, _ := read(dir)
-	return list
-}
-
-// affectedOptions are test's --affected, --list and --why.
-type affectedOptions struct {
-	on        bool
-	base      string
-	list, why bool
-}
-
-// affectedTestCommand is `ergo test … --affected`; run tests one package
-// (testLoadedPackage).
-func affectedTestCommand(opts fileOptions, stdout io.Writer, run func(fileOptions, loaded) error) error {
-	platform, err := platformOf("", false, os.Getenv("GOOS"), os.Getenv("GOARCH"))
-	if err != nil {
-		return err
-	}
-	rep, err := affectedOf(opts, opts.affected.base, platform)
-	if err != nil {
-		return err
-	}
-	if opts.json {
-		if rep.Obligations == nil {
-			rep.Obligations = []affectedObligation{}
-		}
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		return enc.Encode(rep)
-	}
-	if opts.affected.why {
-		for _, o := range rep.Obligations {
-			fmt.Fprintf(stdout, "%s: %s: %s\n", o.Package, o.Label, o.Reason)
-		}
-	} else if opts.affected.list {
-		for _, o := range rep.affected() {
-			fmt.Fprintf(stdout, "%s: %s\n", o.Package, o.Label)
-		}
-	}
-	if opts.affected.list {
-		return nil
-	}
-	fmt.Fprintf(os.Stderr, "affected: %d obligations in %d of %d packages since %.12s\n", len(rep.affected()), len(rep.runs), len(rep.dirs), rep.Base)
-	failed := false
-	for _, target := range rep.dirs {
-		if !rep.runs[target.Path] {
-			continue
-		}
-		one := opts
-		one.file = target.Dir
-		fmt.Fprintf(stdout, "package %s\n", target.Path)
-		stop, fail := packageOutcome(target.Path, run(one, rep.heads[target.Path]))
-		if stop != nil {
-			return stop
-		}
-		failed = failed || fail
-	}
-	if failed {
-		return exitStatusError{code: 1, handled: true}
-	}
-	return nil
 }

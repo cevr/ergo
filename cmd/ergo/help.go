@@ -39,6 +39,12 @@ Run tests and laws using the fastest sound execution path automatically.
 Multi-package runs execute in parallel by default (-j 1 serializes).
 Omitting PATH tests the current package or module.
 
+It runs only what a change can reach: a test or law whose proof (a pass
+kept in the shared cache under the key of its full input) is stored prints
+its line with "(proof KEY at DIGEST)" and does not run; stderr says what
+was skipped and why the rest runs (--json prints that plan as JSON).
+--fresh runs everything and reads no stored answer or proof.
+
 Examples:
   ergo test                    Test the current package or module
   ergo test -k Parse           Run tests or laws matching "Parse"
@@ -49,18 +55,15 @@ Examples:
 Options:
   -k, --filter PATTERN  run only tests or laws matching regex/name PATTERN
   --skip PATTERN        skip tests or laws matching regex/name PATTERN
-  --fresh               ignore cached answers and stored verdicts
+  --fresh               run everything: read no cached answer, stored verdict or proof
   -j, --jobs N          worker count (-j 1 to serialize)
   --seed N              random seed for property tests and laws
   --states N            search state budget for machine laws
   --receipt FILE|DIR    write law receipt JSON
-  --affected [BASE]     test only packages/obligations affected since BASE
-  --list                list affected targets without running (with --affected)
-  --why                 explain why each target is affected (with --affected)
   --prune-cases         prune stored passing cases from ergo.cases
   --locked              require current proved entries in ergo.laws
   --debug               keep symbol table and debug info
-  --json                emit JSON output (for check failures)
+  --json                emit JSON output (the plan of proofs; check failures)
 
 Use ergo verify {mutants,explore,conform,cases} for heavy verification modes.
 Exit codes: 0 all passed; 1 test or law failed; 2 defect or invalid invocation.
