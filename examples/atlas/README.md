@@ -12,6 +12,8 @@ projected from `modules/atlas/api.Api` (`ergo gen api|rpc|cli|mcp`).
     atlas --store PATH restart-drill JOB
     atlas --store PATH cutover-daemon first|next|abort CONTROL
     atlas --store PATH cutover-drill CONTROL [abort]
+    atlas image-daemon write|resume IMAGE
+    atlas image-drill IMAGE
     atlas [--store PATH|:memory:] [--json] [--yes] COMMAND ...
 
 The store defaults to `$XDG_STATE_HOME/atlas/state.db` (or
@@ -55,6 +57,16 @@ Live cutover (`modules/atlas/serve`, models/cutover):
 - `cutover-drill CONTROL [abort]`: runs both and asks the same address before and
   after the cutover.
 
+State image (`modules/atlas/stateimage`):
+- `image-daemon write IMAGE`: steps the handover machine until the successor
+  holds the listening socket, and writes its state with an open approval
+  request (two machine kinds) into the checked image IMAGE.
+- `image-daemon resume IMAGE`: maps IMAGE (checked before it is read), reads
+  both states in place, and continues the handover to its end.
+- `image-drill IMAGE`: runs both as separate processes and prints the state an
+  uninterrupted run reaches, which the successor must reach too.
+
 Cases exercise `host-capacity`, `wellness-report`, `thread-turn-cli`,
-`cli-not-found`, `mcp-thread-and-wellness`, `restart-kill9-resume` and
-`cutover-listener-handover` and `cutover-abort-rollback` deterministically.
+`cli-not-found`, `mcp-thread-and-wellness`, `restart-kill9-resume`,
+`cutover-listener-handover`, `cutover-abort-rollback` and `state-image-resume`
+deterministically.

@@ -30,8 +30,14 @@ type CmdCutoverDaemon {}
 // CmdCutoverDrill runs two daemons and cuts the first over to the second while a client keeps the same address.
 type CmdCutoverDrill {}
 
+// CmdImageDaemon runs a daemon that steps a cutover machine and writes the state image (write), or maps the image and continues the machine from it (resume).
+type CmdImageDaemon {}
+
+// CmdImageDrill runs a daemon that writes the state image and a successor that resumes from it, and compares the result with an uninterrupted run.
+type CmdImageDrill {}
+
 // TopCommand classifies top-level CLI dispatch modes cleanly without string comparisons.
-type TopCommand = CmdMCP | CmdServe | CmdWellness | CmdWork | CmdRestartDrill | CmdCutoverDaemon | CmdCutoverDrill | CmdCLI
+type TopCommand = CmdMCP | CmdServe | CmdWellness | CmdWork | CmdRestartDrill | CmdCutoverDaemon | CmdCutoverDrill | CmdImageDaemon | CmdImageDrill | CmdCLI
 
 // ParsedArgs holds top-level store path selection, command mode, and remaining flags.
 type ParsedArgs {
@@ -131,6 +137,10 @@ func modeOfHead(head string) option.Option[TopCommand] {
 		option.Some[TopCommand]{Value: CmdCutoverDaemon}
 	case "cutover-drill":
 		option.Some[TopCommand]{Value: CmdCutoverDrill}
+	case "image-daemon":
+		option.Some[TopCommand]{Value: CmdImageDaemon}
+	case "image-drill":
+		option.Some[TopCommand]{Value: CmdImageDrill}
 	case _:
 		option.None
 	}
