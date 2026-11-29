@@ -1,0 +1,211 @@
+import github.com/cevr/ergo/modules/atlas/turn
+
+// RequestLayout lays out the state of a turn.RequestLifecycle request in thirteen words: its id (a text), kind,
+// session liveness, status (a tag, the answer text and the responder of an answered or delivered request, empty
+// otherwise), answer and delivery counts, and its three guarantee flags.
+let RequestLayout = Layout[turn.RequestState]{
+	Kind:   "turn.RequestState",
+	Schema: "ID:text,Kind:tag3,SessionAlive:bool,Status:tag5,Answer:text,By:tag3,AnswersRecorded:int,Deliveries:int,DeliveredToDeadSession:bool,LateAnswerRejected:bool,SurvivedRestart:bool",
+	Words:  13,
+	Put:    putRequest,
+	Get:    getRequest,
+}
+
+func putRequest(s turn.RequestState, f mut Fields) {
+	PutText(f, string(s.ID))
+	PutWord(f, match s.Kind {
+	case turn.RequestApproval:
+		0
+	case turn.RequestQuestion:
+		1
+	case turn.RequestAuth:
+		2
+	})
+	PutBool(f, s.SessionAlive)
+	match s.Status {
+	case turn.RequestQueued:
+		PutWord(f, 0)
+		PutText(f, "")
+		PutWord(f, 0)
+	case turn.RequestDispatched:
+		PutWord(f, 1)
+		PutText(f, "")
+		PutWord(f, 0)
+	case turn.RequestAnswered as a:
+		PutWord(f, 2)
+		PutText(f, a.Answer)
+		PutWord(f, responderTag(a.By))
+	case turn.RequestDelivered as d:
+		PutWord(f, 3)
+		PutText(f, d.Answer)
+		PutWord(f, responderTag(d.By))
+	case turn.RequestExpired:
+		PutWord(f, 4)
+		PutText(f, "")
+		PutWord(f, 0)
+	}
+	PutInt(f, s.AnswersRecorded)
+	PutInt(f, s.Deliveries)
+	PutBool(f, s.DeliveredToDeadSession)
+	PutBool(f, s.LateAnswerRejected)
+	PutBool(f, s.SurvivedRestart)
+}
+
+func responderTag(r turn.Responder) uint64 {
+	match r {
+	case turn.ResponderPrimary:
+		0
+	case turn.ResponderSecondary:
+		1
+	case turn.ResponderTimeout:
+		2
+	}
+}
+
+func responder(t int) turn.Responder {
+	match t {
+	case 0:
+		turn.ResponderPrimary
+	case 1:
+		turn.ResponderSecondary
+	case _:
+		turn.ResponderTimeout
+	}
+}
+
+func getRequest(v View, c mut Cursor) turn.RequestState fails BadField {
+	let id = try Text(v, c)
+	let kind turn.RequestKind = match try Tag(v, c, 3) {
+	case 0:
+		turn.RequestApproval
+	case 1:
+		turn.RequestQuestion
+	case _:
+		turn.RequestAuth
+	}
+	let alive = try Bool(v, c)
+	let tag = try Tag(v, c, 5)
+	let answer = try Text(v, c)
+	let by = responder(try Tag(v, c, 3))
+	let status turn.RequestStatus = match tag {
+	case 0:
+		turn.RequestQueued
+	case 1:
+		turn.RequestDispatched
+	case 2:
+		turn.RequestAnswered{Answer: answer, By: by}
+	case 3:
+		turn.RequestDelivered{Answer: answer, By: by}
+	case _:
+		turn.RequestExpired
+	}
+	let answers = try Int(v, c)
+	let deliveries = try Int(v, c)
+	let dead = try Bool(v, c)
+	let late = try Bool(v, c)
+	turn.RequestState{
+		ID:                     turn.RequestID(id),
+		Kind:                   kind,
+		SessionAlive:           alive,
+		Status:                 status,
+		AnswersRecorded:        answers,
+		Deliveries:             deliveries,
+		DeliveredToDeadSession: dead,
+		LateAnswerRejected:     late,
+		SurvivedRestart:        try Bool(v, c),
+	}
+}
+
+// LimitLayout lays out the state of a turn.LimitRecoveryLifecycle recovery in sixteen words: its key (thread id
+// text, limit kind, reset time), its five condition flags, the resume count, its three report flags, and its
+// disposition (a tag and the reason text of a cancelled one, empty otherwise).
+let LimitLayout = Layout[turn.LimitState]{
+	Kind:   "turn.LimitState",
+	Schema: "Key.ThreadID:text,Key.Kind:tag3,Key.ResetAtMs:int64,Armed:bool,PastReset:bool,SessionExpired:bool,ThreadArchived:bool,PendingRequest:bool,ResumeCount:int,ResumedOnExpired:bool,ResumedOverRequest:bool,Reported:bool,Disposition:tag4,Reason:text",
+	Words:  16,
+	Put:    putLimit,
+	Get:    getLimit,
+}
+
+func putLimit(s turn.LimitState, f mut Fields) {
+	PutText(f, s.Key.ThreadID)
+	PutWord(f, match s.Key.Kind {
+	case turn.LimitUsage:
+		0
+	case turn.LimitRate:
+		1
+	case turn.LimitQuota:
+		2
+	})
+	PutInt64(f, s.Key.ResetAtMs)
+	PutBool(f, s.Armed)
+	PutBool(f, s.PastReset)
+	PutBool(f, s.SessionExpired)
+	PutBool(f, s.ThreadArchived)
+	PutBool(f, s.PendingRequest)
+	PutInt(f, s.ResumeCount)
+	PutBool(f, s.ResumedOnExpired)
+	PutBool(f, s.ResumedOverRequest)
+	PutBool(f, s.Reported)
+	match s.Disposition {
+	case turn.LimitPending:
+		PutWord(f, 0)
+		PutText(f, "")
+	case turn.LimitArmed:
+		PutWord(f, 1)
+		PutText(f, "")
+	case turn.LimitResumed:
+		PutWord(f, 2)
+		PutText(f, "")
+	case turn.LimitCancelled as c:
+		PutWord(f, 3)
+		PutText(f, c.Reason)
+	}
+}
+
+func getLimit(v View, c mut Cursor) turn.LimitState fails BadField {
+	let thread = try Text(v, c)
+	let kind turn.LimitKind = match try Tag(v, c, 3) {
+	case 0:
+		turn.LimitUsage
+	case 1:
+		turn.LimitRate
+	case _:
+		turn.LimitQuota
+	}
+	let key = turn.LimitRecoveryKey{ThreadID: thread, Kind: kind, ResetAtMs: try Int64(v, c)}
+	let armed = try Bool(v, c)
+	let pastReset = try Bool(v, c)
+	let sessionExpired = try Bool(v, c)
+	let threadArchived = try Bool(v, c)
+	let pendingRequest = try Bool(v, c)
+	let resumes = try Int(v, c)
+	let onExpired = try Bool(v, c)
+	let overRequest = try Bool(v, c)
+	let reported = try Bool(v, c)
+	let tag = try Tag(v, c, 4)
+	let reason = try Text(v, c)
+	let disposition turn.LimitDisposition = match tag {
+	case 0:
+		turn.LimitPending
+	case 1:
+		turn.LimitArmed
+	case 2:
+		turn.LimitResumed
+	case _:
+		turn.LimitCancelled{Reason: reason}
+	}
+	turn.LimitState{
+		Key:                key,
+		Armed:              armed,
+		PastReset:          pastReset,
+		SessionExpired:     sessionExpired,
+		ThreadArchived:     threadArchived,
+		PendingRequest:     pendingRequest,
+		ResumeCount:        resumes,
+		ResumedOnExpired:   onExpired,
+		ResumedOverRequest: overRequest,
+		Reported:           reported,
+		Disposition:        disposition,
+	}
+}
