@@ -1,6 +1,7 @@
 // Command actoragree holds the native runtime's actors
 // (compiler/nativert/actor.c) to the Go route on seeded actor scripts, with
-// no lowering between them (NB-5A r4).
+// no lowering between them (NB-5A r4), and on a second set of families
+// (two.go: the actor surface, supervision and a supervisor; NB-5A r5).
 //
 // A script has 1 to 5 actors, each of one mode: one that finishes after
 // exactly the K messages it is sent; one that runs until a stop or a link
@@ -53,6 +54,9 @@ import (
 
 //go:embed player.ergo.txt
 var player string
+
+//go:embed player2.ergo.txt
+var player2 string
 
 //go:embed bench.ergo.txt
 var benchSrc string
@@ -254,6 +258,13 @@ func main() {
 		ss = append(ss, gen(rand.New(rand.NewPCG(*seed+uint64(i), 0xac70))))
 	}
 	if code := agree(dir, *ergo, ss); code != 0 {
+		os.Exit(code)
+	}
+	var ps [][]int
+	for i := range *n {
+		ps = append(ps, gen2(rand.New(rand.NewPCG(*seed+uint64(i), 0xac71))))
+	}
+	if code := agree2(filepath.Join(dir, "two"), *ergo, ps); code != 0 {
 		os.Exit(code)
 	}
 }

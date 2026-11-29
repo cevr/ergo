@@ -870,8 +870,382 @@ void surface_tests(void) {
 #endif
 }
 
+/* ---- --play2: the agreement's second player (scripts/actoragree) ----
+
+   The same script families as player2.ergo.txt, line for line: the
+   surface, supervision (rule 16) and a supervisor. Each line is
+   "C A B D". */
+
+static int pl_n;
+static int64_t *pl_x;
+
+static void line(int c, int64_t a, int64_t b, int64_t d) {
+    printf("%d %lld %lld %lld\n", c, (long long)a, (long long)b, (long long)d);
+}
+
+/* The surface's machine: state[0] the sum, state[1] the mode, works and
+   target (8 bits each). */
+#define P_MODE(s) ((int)((s)[1] & 0xffu))
+#define P_WORKS(s) ((int)(((s)[1] >> 8) & 0xffu))
+#define P_TARGET(s) ((int)(((s)[1] >> 16) & 0xffu))
+#define P_SET(s, mode, works, target) ((s)[1] = (uint64_t)(mode) | ((uint64_t)(works) << 8) | ((uint64_t)(target) << 16))
+
+static uint32_t p_step(ErgoActor *self, uint64_t *s, void *msg, void **out) {
+    (void)self;
+    intptr_t e = (intptr_t)msg;
+    if (e == 0) {
+        return ERGO_STEP_FAILED;
+    }
+    if (e == 1000) {
+        P_SET(s, 1, P_WORKS(s), P_TARGET(s));
+        return ERGO_STEP_ENTERED;
+    }
+    if (e == 1002) {
+        P_SET(s, 0, P_WORKS(s), P_TARGET(s));
+        return ERGO_STEP_ENTERED;
+    }
+    if (e >= 1010 && e < 1020) {
+        P_SET(s, 2, 0, e - 1010);
+        return ERGO_STEP_ENTERED;
+    }
+    if (e == 2000) {
+        s[0] += 100u;
+        P_SET(s, 0, P_WORKS(s), P_TARGET(s));
+        return ERGO_STEP_ENTERED;
+    }
+    if (e == 3000) {
+        s[0] += 7u;
+        P_SET(s, P_MODE(s), P_WORKS(s) + 1, P_TARGET(s));
+        return ERGO_STEP_CONTINUE;
+    }
+    s[0] += (uint64_t)e;
+    *out = (void *)(e * 2);
+    return ERGO_STEP_CONTINUE;
+}
+
+static int64_t p_after(const uint64_t s[2], void **signal) {
+    if (P_MODE(s) != 1) {
+        return ERGO_NO_TIMER;
+    }
+    *signal = (void *)(intptr_t)2000;
+    return 1000000000;
+}
+
+static void *p_work_of(const uint64_t s[2]) {
+    return P_MODE(s) == 2 ? (void *)(uintptr_t)(P_TARGET(s) + 1) : NULL;
+}
+
+static uint32_t p_work(ErgoActorWork *w, void *env) {
+    int n = (int)(uintptr_t)env - 1;
+    for (int i = 0; i < n; i++) {
+        if (ergo_actor_work_send(w, (void *)(intptr_t)3000) != ERGO_SEND_OK) {
+            break;
+        }
+    }
+    return 0u;
+}
+
+static uint32_t p_source(ErgoActor *a, void *env) {
+    intptr_t n = (intptr_t)env;
+    for (intptr_t i = 1; i <= n; i++) {
+        if (ergo_actor_send(a, (void *)i) != ERGO_SEND_OK) {
+            break;
+        }
+    }
+    return 0u;
+}
+
+static void p_show(const uint64_t s[2]) {
+    line(2, (int64_t)s[0], P_MODE(s), P_WORKS(s));
+}
+
+static void p_wait_sum(ErgoActor *a, int64_t want) {
+    uint64_t s[2];
+    for (int i = 0; i < 100000; i++) {
+        if (ergo_actor_live_state(a, s) != ERGO_SEND_OK) {
+            line(8, 0, 0, 0);
+            return;
+        }
+        if ((int64_t)s[0] >= want) {
+            p_show(s);
+            return;
+        }
+        (void)ergo_sleep(1000000u);
+    }
+    line(8, 0, 0, 0);
+}
+
+static ErgoActorSpec p_spec;
+
+static void play_surface(void) {
+    p_spec = (ErgoActorSpec){.step = p_step, .capacity = (uint32_t)pl_x[1], .after = p_after, .work_of = p_work_of, .work_run = p_work};
+    ErgoActor *a = ergo_actor_spawn(&p_spec, 0u, 0u);
+    int n = (int)pl_x[2];
+    int64_t sum = 0;
+    uint64_t s[2];
+    for (int i = 0; i < n; i++) {
+        int op = (int)pl_x[3 + 2 * i];
+        int64_t v = pl_x[4 + 2 * i];
+        switch (op) {
+        case 0:
+            if (ergo_actor_send(a, (void *)(intptr_t)v) != ERGO_SEND_OK) {
+                line(9, 0, 0, 0);
+            }
+            sum += v;
+            break;
+        case 1: {
+            void *o = NULL;
+            uint32_t r = ergo_actor_ask(a, (void *)(intptr_t)v, &o);
+            if (r == ERGO_SEND_STOPPED) {
+                line(9, 1, 0, 0);
+            } else if (r == ERGO_SEND_FAILED) {
+                line(1, -1, 0, 0);
+            } else {
+                line(1, (int64_t)(intptr_t)o, 0, 0);
+                sum += v;
+            }
+            break;
+        }
+        case 2:
+            (void)ergo_actor_live_state(a, s);
+            p_show(s);
+            break;
+        case 3:
+            (void)ergo_actor_send(a, (void *)(intptr_t)1000);
+            sum += 100;
+            p_wait_sum(a, sum);
+            break;
+        case 4:
+            (void)ergo_actor_send(a, (void *)(intptr_t)1000);
+            (void)ergo_actor_send(a, (void *)(intptr_t)1002);
+            (void)ergo_sleep(5000000000ull);
+            (void)ergo_actor_live_state(a, s);
+            p_show(s);
+            break;
+        case 5:
+            (void)ergo_actor_send(a, (void *)(intptr_t)(1010 + v));
+            sum += 7 * v;
+            p_wait_sum(a, sum);
+            break;
+        case 6:
+            (void)ergo_actor_feed(a, p_source, (void *)(intptr_t)v, NULL);
+            sum += v * (v + 1) / 2;
+            p_wait_sum(a, sum);
+            break;
+        case 7:
+            for (int64_t k = 0; k < v; k++) {
+                (void)ergo_actor_send(a, (void *)(intptr_t)1);
+            }
+            (void)ergo_actor_drain(a, NULL);
+            break;
+        default:
+            ergo_actor_stop(a);
+            (void)ergo_actor_wait(a, NULL);
+            break;
+        }
+    }
+    line(3, ergo_actor_wait(a, NULL), 0, 0);
+    (void)ergo_actor_live_state(a, s);
+    p_show(s);
+    line(4, ergo_actor_send(a, (void *)(intptr_t)1) == ERGO_SEND_STOPPED ? 1 : 0, 0, 0);
+    ergo_actor_release(a);
+}
+
+/* Supervision: 99 is a defect; any other e adds e and answers e*2. */
+static uint32_t v_step(ErgoActor *self, uint64_t *s, void *msg, void **out) {
+    (void)self;
+    intptr_t e = (intptr_t)msg;
+    if (e == 99) {
+        return ERGO_STEP_DEFECTED;
+    }
+    s[0] += (uint64_t)e;
+    *out = (void *)(e * 2);
+    return ERGO_STEP_CONTINUE;
+}
+
+static uint32_t v_fresh(ErgoActor *self, uint64_t s[2]) {
+    (void)self;
+    s[0] = 0u;
+    return 0u;
+}
+
+typedef struct VLimit {
+    int limit;
+    int calls;
+} VLimit;
+
+/* tasks.Restart{Limit}: a restart while fewer than Limit were made. */
+static int64_t v_decide(void *ctx, ErgoActor *self) {
+    (void)self;
+    VLimit *l = (VLimit *)ctx;
+    return l->calls++ < l->limit ? 0 : -1;
+}
+
+static ErgoActorSpec v_spec;
+
+static void play_superv(void) {
+    VLimit lim = {.limit = (int)pl_x[1]};
+    v_spec = (ErgoActorSpec){.step = v_step, .capacity = (uint32_t)pl_x[2], .fresh = v_fresh, .decide = v_decide};
+    ErgoActor *a = ergo_actor_supervise(&v_spec, 0u, 0u, &lim);
+    int n = (int)pl_x[3];
+    int dies = 0;
+    uint64_t s[2];
+    for (int i = 0; i < n; i++) {
+        int op = (int)pl_x[4 + 2 * i];
+        int64_t v = pl_x[5 + 2 * i];
+        if (op == 0) {
+            if (ergo_actor_send(a, (void *)(intptr_t)v) != ERGO_SEND_OK) {
+                line(9, 0, 0, 0);
+            }
+        } else if (op == 1) {
+            void *o = NULL;
+            if (ergo_actor_ask(a, (void *)(intptr_t)v, &o) != ERGO_SEND_OK) {
+                line(9, 1, 0, 0);
+            } else {
+                line(1, (int64_t)(intptr_t)o, 0, 0);
+            }
+        } else if (op == 2) {
+            (void)ergo_actor_live_state(a, s);
+            line(2, (int64_t)s[0], 0, 0);
+        } else {
+            if (ergo_actor_send(a, (void *)(intptr_t)99) != ERGO_SEND_OK) {
+                line(9, 0, 0, 0);
+            }
+            dies++;
+            if (dies > lim.limit) {
+                (void)ergo_actor_wait(a, NULL);
+            } else {
+                bool ok = false;
+                for (int k = 0; k < 100000 && !ok; k++) {
+                    ok = (int)ergo_actor_restarts(a) >= dies;
+                    if (!ok) {
+                        (void)ergo_sleep(1000000u);
+                    }
+                }
+                if (!ok) {
+                    line(8, 0, 0, 0);
+                }
+            }
+            line(5, ergo_actor_restarts(a), 0, 0);
+        }
+    }
+    if (dies <= lim.limit) {
+        ergo_actor_stop(a);
+    }
+    line(3, ergo_actor_wait(a, NULL), 0, 0);
+    (void)ergo_actor_live_state(a, s);
+    line(2, (int64_t)s[0], 0, 0);
+    ergo_actor_release(a);
+}
+
+static bool has_id(const uint64_t *ids, uint32_t n, uint64_t id) {
+    for (uint32_t i = 0; i < n; i++) {
+        if (ids[i] == id) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void play_dyn(void) {
+    ErgoSupPolicy p = {.strategy = (uint32_t)pl_x[1], .max = (uint32_t)pl_x[2], .period_ns = 60000000000ull};
+    ErgoSup *sup = ergo_sup_start(&p);
+    int nk = (int)pl_x[3];
+    Slot *slots = (Slot *)calloc((size_t)nk, sizeof(Slot));
+    uint64_t *ids = (uint64_t *)calloc((size_t)nk, sizeof(uint64_t));
+    uint64_t now[64];
+    for (int k = 0; k < nk; k++) {
+        if (ergo_sup_add(sup, "k", (uint32_t)pl_x[4 + k], child_start, &slots[k], &ids[k]) != ERGO_SEND_OK) {
+            line(9, k, 0, 0);
+        }
+    }
+    int at = 4 + nk;
+    int n = (int)pl_x[at];
+    for (int i = 0; i < n; i++) {
+        int op = (int)pl_x[at + 1 + 2 * i];
+        int k = (int)pl_x[at + 2 + 2 * i];
+        int want = (int)pl_x[at + 1 + 2 * n + i];
+        uint32_t before = ergo_sup_restarts_of(sup, ids[k]);
+        if (op == 3) {
+            if (ergo_sup_stop_child(sup, ids[k]) != ERGO_SEND_OK) {
+                line(9, k, 0, 0);
+            }
+        } else {
+            ErgoActor *c = atomic_load(&slots[k].cur);
+            if (c != NULL) {
+                ergo_actor_retain(c);
+                if (ergo_actor_send(c, (void *)(intptr_t)(-1 - op)) != ERGO_SEND_OK) {
+                    line(9, k, 1, 0);
+                }
+                (void)ergo_actor_wait(c, NULL);
+                ergo_actor_release(c);
+            }
+        }
+        bool ok = false;
+        for (int t = 0; t < 100000 && !ok; t++) {
+            uint32_t m = ergo_sup_children(sup, now, 64u);
+            ok = (want == 1 && ergo_sup_restarts_of(sup, ids[k]) > before) || (want == 2 && !has_id(now, m, ids[k])) ||
+                 (want == 3 && m == 0u);
+            if (!ok) {
+                (void)ergo_sleep(1000000u);
+            }
+        }
+        if (!ok) {
+            line(8, k, 0, 0);
+        }
+        if (want == 3) {
+            break;
+        }
+        uint32_t m = ergo_sup_children(sup, now, 64u);
+        for (int j = 0; j < nk; j++) {
+            if (has_id(now, m, ids[j])) {
+                line(6, j, ergo_sup_restarts_of(sup, ids[j]), atomic_load(&slots[j].starts));
+            }
+        }
+        line(7, m, 0, 0);
+    }
+    line(10, ergo_sup_shutdown(sup) == ERGO_SUP_GAVE_UP ? 1 : 0, 0, 0);
+    for (int j = 0; j < nk; j++) {
+        ErgoActor *c = atomic_load(&slots[j].cur);
+        if (c != NULL) {
+            line(11, j, ergo_actor_wait(c, NULL), atomic_load(&slots[j].starts));
+        }
+        slot_free(&slots[j]);
+    }
+    ergo_sup_release(sup);
+    free(slots);
+    free(ids);
+}
+
+static void play_main(void *arg) {
+    (void)arg;
+    switch (pl_x[0]) {
+    case 0:
+        play_surface();
+        break;
+    case 1:
+        play_superv();
+        break;
+    default:
+        play_dyn();
+        break;
+    }
+}
+
+/* --play2 SEED INTS...: plays one script in the deterministic mode. */
 int run_play(int argc, char **argv) {
-    (void)argc;
-    (void)argv;
-    return 2;
+    if (argc < 4) {
+        return 2;
+    }
+    uint64_t seed = strtoull(argv[2], NULL, 10);
+    pl_n = argc - 3;
+    pl_x = (int64_t *)calloc((size_t)pl_n, sizeof(int64_t));
+    for (int i = 0; i < pl_n; i++) {
+        pl_x[i] = strtoll(argv[3 + i], NULL, 10);
+    }
+    ErgoSchedConfig c = det(seed);
+    int rc = ergo_sched_run(&c, play_main, NULL, NULL);
+    free(pl_x);
+    fflush(stdout);
+    return rc != 0 || atomic_load(&failures) != 0;
 }
