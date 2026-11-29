@@ -187,7 +187,10 @@ func BenchmarkExecSandbox(b *testing.B) {
 		{"host", func() error { _, err := ExecRun(task, "/usr/bin/true", nil, nil, root, "", 0); return err }},
 		{"sandboxed", func() error { _, err := ExecRunIn(task, root, "/usr/bin/true", nil, nil, root, "", 0); return err }},
 		{"host-case", inCase(func(dir string) error { _, err := ExecRun(task, "/usr/bin/true", nil, nil, dir, "", 0); return err })},
-		{"case", inCase(func(dir string) error { _, err := ExecRunIn(task, dir, "/usr/bin/true", nil, nil, dir, "", 0); return err })},
+		{"case", inCase(func(dir string) error {
+			_, err := ExecRunIn(task, dir, "/usr/bin/true", nil, nil, dir, "", 0)
+			return err
+		})},
 	} {
 		b.Run(c.name, func(b *testing.B) {
 			runtime.LockOSThread()

@@ -321,9 +321,9 @@ type Cursor struct {
 	// held is the frames' first array, in the Cursor itself: a text
 	// nested no deeper than len(held) opens its lists and objects with no
 	// allocation (JSON-CURSOR-ALLOC); a deeper one grows frames by append.
-	held [jsonHeldFrames]jsonFrame
-	root   bool // the root value has been read or begun
-	wrong  bool // the last read met a value of another kind
+	held  [jsonHeldFrames]jsonFrame
+	root  bool // the root value has been read or begun
+	wrong bool // the last read met a value of another kind
 	// check: the text was not validated (JSONOpenChecked), so each read
 	// checks what it takes; bad: a read met a break of the grammar (the
 	// decode goes on or fails, and JSONSettle finds the break); max: the

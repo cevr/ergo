@@ -33,12 +33,12 @@ type SourceTarget struct {
 }
 
 type WorkerTargetStat struct {
-	Name         string  `json:"name"`
-	Files        int     `json:"files"`
-	Bytes        int64   `json:"bytes"`
-	Instructions uint64  `json:"instructions"`
-	Allocs       uint64  `json:"allocs"`
-	AllocBytes   uint64  `json:"alloc_bytes"`
+	Name         string `json:"name"`
+	Files        int    `json:"files"`
+	Bytes        int64  `json:"bytes"`
+	Instructions uint64 `json:"instructions"`
+	Allocs       uint64 `json:"allocs"`
+	AllocBytes   uint64 `json:"alloc_bytes"`
 }
 
 type WorkerResult struct {
@@ -53,30 +53,30 @@ type WorkerResult struct {
 }
 
 type RoundStats struct {
-	UnitLabel   string
-	TotalUnits  int64
-	OffInstrB   []float64
-	GCInstrB    []float64
-	AllocsB     []float64
-	BytesB      []float64
-	OffRSSKiB   []float64
-	GCRSSKiB    []float64
-	NumGCs      []uint32
+	UnitLabel  string
+	TotalUnits int64
+	OffInstrB  []float64
+	GCInstrB   []float64
+	AllocsB    []float64
+	BytesB     []float64
+	OffRSSKiB  []float64
+	GCRSSKiB   []float64
+	NumGCs     []uint32
 }
 
 type RollupSummary struct {
-	Label       string
-	Files       int
-	Units       int64
-	UnitName    string
-	OffMed      float64
-	OffSpread   float64
-	GCMed       float64
-	GCSpread    float64
-	GCSharePct  float64
-	AllocsPerB  float64
-	BytesPerB   float64
-	PeakRSSKiB  float64
+	Label      string
+	Files      int
+	Units      int64
+	UnitName   string
+	OffMed     float64
+	OffSpread  float64
+	GCMed      float64
+	GCSpread   float64
+	GCSharePct float64
+	AllocsPerB float64
+	BytesPerB  float64
+	PeakRSSKiB float64
 }
 
 type TargetRow struct {
@@ -1095,10 +1095,10 @@ func collectIRWorkload(root string) ([]irWorkItem, []lower.Unit, error) {
 }
 
 type irFileMirror struct {
-	V      int          `json:"v"`
-	Files  []string     `json:"files"`
+	V      int            `json:"v"`
+	Files  []string       `json:"files"`
 	Funcs  []irFuncMirror `json:"funcs"`
-	Shared []string     `json:"shared,omitempty"`
+	Shared []string       `json:"shared,omitempty"`
 }
 
 type irFuncMirror struct {
