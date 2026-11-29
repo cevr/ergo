@@ -1,11 +1,14 @@
 import github.com/cevr/ergo/modules/fleet/owner
 import github.com/cevr/ergo/modules/objstore/objstore
 import hex
+import option
 import http
 import os
 import queue
+import slices
 import strconv
 import strings
+import sync
 import task
 import time
 import timeout
@@ -35,9 +38,63 @@ type Answer = Took{By owner.Name, Epoch int, Deduped bool} | Declined{} | Unsure
 // unexported operation, so only this package provides it (HTTP), and no
 // other package can post a message: a request reaches the wire only
 // through Forward, which consumes it.
+//
+// What Forward needs of a provider, its laws: a post delivers m to the
+// peer to at most once (a retry inside a post would apply a request the
+// ingress sent once, twice); the answer is that peer's answer to this m,
+// never another request's; and a peer that cannot be reached is NotSent,
+// the typed answer that proves m was not delivered, never a silent drop.
+// The laws run under Loopback (tests.ergo), whose peer p answers each
+// delivery of an id with the count of its deliveries.
 type Peers {
 	post(to owner.Name, m message) Answer,
 	sealed(),
+
+	// DeliversOnceTheAnswerToThisRequest: each post to p delivers its
+	// message once, and its answer is the one for that message's id; when
+	// p cannot be reached, every post is NotSent and delivers nothing.
+	law DeliversOnceTheAnswerToThisRequest(id string) {
+		let m = message{id: "a" + id, cell: "c", body: "", idem: false}
+		let other = message{id: "b" + id, cell: "c", body: "", idem: true}
+		match post("p", m) {
+		case NotSent:
+			// p cannot be reached: nothing was delivered, so nothing is.
+			post("p", m) == NotSent && post("p", other) == NotSent
+		case Took as t:
+			let again = post("p", m) == Took{By: "p", Epoch: 2, Deduped: false}
+			let mine = post("p", other) == Took{By: "p", Epoch: 1, Deduped: true}
+			let after = post("p", m) == Took{By: "p", Epoch: 3, Deduped: false}
+			t == Took{By: "p", Epoch: 1, Deduped: false} && again && mine && after
+		case Declined, Unsure:
+			false
+		}
+	},
+}
+
+// Loopback is Peers in memory: its peers answer every delivery of a
+// message with the count of that id's deliveries (Took's Epoch), and a
+// post to any other name is NotSent. It is the provider of Peers' laws.
+type Loopback { peers []owner.Name, deliveries sync.Ref[Map[string, int]] } implements Peers
+
+// NewLoopback is Loopback with the peers named.
+func NewLoopback(peers []owner.Name) Loopback {
+	Loopback{peers: peers, deliveries: sync.NewRef[Map[string, int]](Map[string, int]{})}
+}
+
+func sealed(_ Loopback) {}
+
+func post(p Loopback, to owner.Name, m message) Answer {
+	if !slices.Contains(p.peers, to) {
+		return NotSent
+	}
+	let n = match p.deliveries.Get().Get(m.id) {
+	case option.Some{k}:
+		k + 1
+	case option.None:
+		1
+	}
+	p.deliveries.Update(func(d Map[string, int]) Map[string, int] { d.Put(m.id, n) })
+	Took{By: to, Epoch: n, Deduped: m.idem}
 }
 
 // Next is what an ingress does about the forward it waits on: Ends, the
