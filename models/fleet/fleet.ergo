@@ -1,0 +1,612 @@
+// The package fleet is the design model of actor ownership on a fleet of
+// nodes that share one object store (ACTOR-DEPLOY-1129, after celld's
+// ownership protocol), checked by `ergo test models/fleet` before any code
+// is written (decisions q78). The bucket is the only coordinator: there is
+// no leader and no membership list.
+//
+// The bucket holds, for the one cell c:
+//   - the ownership record: the owner node, the owner's incarnation and the
+//     epoch. The epoch is the record's version (its etag), so a claim is a
+//     conditional create when the record is absent and a compare-and-swap
+//     on the epoch the claimer read when it is present;
+//   - each node's lease: its incarnation and whether it is still valid
+//     (Expire is the lease's time to live passing without a renewal, at any
+//     moment: a pause, a partition, a slow disk);
+//   - one prefix per epoch, `cells/c/e<epoch>/`: the base the epoch's owner
+//     restored (written once, before it accepts a write) and the segments
+//     of the writes it replicated.
+//
+// A node claims c when the record is absent, or its owner's lease is no
+// longer valid for the owner's incarnation, by a read taken while its own
+// lease was valid (the lease may expire between the read and the claim:
+// a pause). Without that rule two nodes with dead leases claim from each
+// other forever and the epochs have no bound. The claim advances the epoch,
+// and the new owner restores by the epoch chain: the base of the newest
+// epoch that has one, then that epoch's segments. Once its base lands,
+// every older prefix is deleted. A write is applied
+// locally, replicated into the node's own epoch prefix (the durability
+// proof is the bucket's answer to that put), and acknowledged only after a
+// reread of the ownership record still names the node at its epoch. So a
+// deposed owner that was paused past its lease writes only into a
+// superseded prefix, which no later chain reads, and never acknowledges.
+// A holder rereads the record also on its renewal loop (Read while it
+// holds): a record that is not its own deposes it.
+//
+// A node may crash at any time (its process state is lost; the bucket
+// stays), and restarts as a new incarnation once its old lease has expired
+// (the supervisor waits one lease lifetime, celld's rule).
+//
+// The restore reads the chain and writes the base in one action. It is
+// exact for the laws: a segment put after the restorer's claim was put by
+// a node whose reread will fail, so it is never acknowledged, and whether
+// the restore sees it changes no law.
+//
+// Laws of Design (always, proved in the scope):
+//   - OneWriterPerEpoch: no two live nodes hold c at the same epoch;
+//   - AckedWriteSurvives: every acknowledged write is in the chain a
+//     restorer would read now;
+//   - StaleOwnerNeverAcks: no node acknowledges a write it put after its
+//     epoch was superseded;
+//   - EpochOnlyRises: the record's epoch never falls;
+//   - TakenOverWithin: when c is not served and its owner is not waiting
+//     out a valid lease, some live node with a valid lease serves c again
+//     within K of its own steps (read, claim, restore) and no other action.
+//     This is the bounded form; "eventually taken over" under fairness is
+//     liveness and waits on the explorer's X-LIVE.
+//
+// Faults, each a machine whose law Breaks finds a state that breaks the
+// law named (the search stops at that state):
+//   - AckBeforeProof: a write is acknowledged when it is applied, before
+//     its put (AckedWriteSurvives);
+//   - AckWithoutReread: the put's answer is taken as the right to
+//     acknowledge, with no reread of the record (StaleOwnerNeverAcks);
+//   - UnconditionalClaim: a claim overwrites the record with no
+//     condition (OneWriterPerEpoch);
+//   - RestoreIgnoresEpoch: a new owner restores the chain of the epoch it
+//     last held itself (its local file), not the record's
+//     (AckedWriteSurvives).
+//
+// Witnesses, the sometimes laws of Design, so the laws are not vacuous: a
+// takeover that kept a write acknowledged in an earlier epoch; a stale
+// owner's write fenced into a superseded prefix; a restarted node serving
+// c again.
+//
+// The scope: two nodes, one cell, two writes, one restart per node (62,992
+// states). It is the claim: "proved" means proved in this scope. A larger
+// scope is opt-in: in a copy of this file set MaxInc = 2 (two restarts per
+// node; 540,812 states). The state merges what no
+// action or law can tell apart (each merge is exact):
+//   - the record is absent exactly when its epoch is 0;
+//   - a lease is valid or not; its incarnation is always its node's;
+//   - a read that found c not claimable is no read, since Claim needs a
+//     claimable one: a node keeps the epoch of its last claimable read, or
+//     NoRead;
+//   - the acknowledged writes, a base and the segments are sets of write
+//     ids, kept sorted.
+
+type Who = A{} | B{}
+
+// Lease is a node's lease record in the bucket, for the node's current
+// incarnation.
+type Lease { Valid bool }
+
+// Rec is the ownership record of c, absent when Epoch is 0.
+type Rec { Owner Who, Inc int, Epoch int }
+
+// Ep is one epoch's prefix: the base its owner restored, and the segments.
+type Ep { HasBase bool, Base []int, Segs []int }
+
+// Node is a node's process. Seen is the epoch of its last claimable read
+// of the record, or NoRead. Phase is its write in flight: 0 none, 1
+// applied, 2 put (proved), 3 reread (still the owner). StaleAtPut is
+// whether the record had moved past the node's epoch at the put (a ghost,
+// read by StaleOwnerNeverAcks). LastHeld is on the node's disk and kept
+// across a crash; only RestoreIgnoresEpoch keeps it.
+type Node {
+	Up         bool,
+	Inc        int,
+	Holds      bool,
+	Epoch      int,
+	Restored   bool,
+	Seen       int,
+	Phase      int,
+	Wid        int,
+	StaleAtPut bool,
+	LastHeld   int,
+}
+
+// World is the bucket, the nodes and the ghosts the laws read: the
+// acknowledged writes, a stale acknowledgement, and a fall of the epoch.
+type World {
+	Rec      Rec,
+	LeaseA   Lease,
+	LeaseB   Lease,
+	Eps      []Ep,
+	NA       Node,
+	NB       Node,
+	Issued   int,
+	Acked    []int,
+	StaleAck bool,
+	Fell     bool,
+}
+
+type Act = Read{N Who} | Claim{N Who} | Restore{N Who} | Accept{N Who} | Put{N Who} | Reread{N Who} | Ack{N Who} | Crash{N Who} | Expire{N Who} | Restart{N Who}
+
+// The scope.
+let MaxWrites = 2
+let MaxInc = 1
+let K = 3
+
+let Idle = 0
+let Applied = 1
+let Proved = 2
+let Confirmed = 3
+
+// The faults and the design, as the argument of next.
+let NoFault = 0
+let AckBeforeProofFault = 1
+let AckWithoutRereadFault = 2
+let UnconditionalClaimFault = 3
+let RestoreIgnoresEpochFault = 4
+
+let NoRead = -1
+
+func node() Node {
+	Node{
+		Up:         true,
+		Inc:        0,
+		Holds:      false,
+		Epoch:      0,
+		Restored:   false,
+		Seen:       NoRead,
+		Phase:      Idle,
+		Wid:        0,
+		StaleAtPut: false,
+		LastHeld:   0,
+	}
+}
+
+// world is the start: both nodes up with valid leases, no record.
+func world() World {
+	World{
+		Rec:      Rec{Owner: A, Inc: 0, Epoch: 0},
+		LeaseA:   Lease{Valid: true},
+		LeaseB:   Lease{Valid: true},
+		Eps:      []Ep{},
+		NA:       node(),
+		NB:       node(),
+		Issued:   0,
+		Acked:    []int{},
+		StaleAck: false,
+		Fell:     false,
+	}
+}
+
+func nodeOf(w World, n Who) Node {
+	match n {
+	case A:
+		w.NA
+	case B:
+		w.NB
+	}
+}
+
+func setNode(w World, n Who, v Node) World {
+	match n {
+	case A:
+		World{..w, NA: v}
+	case B:
+		World{..w, NB: v}
+	}
+}
+
+func leaseOf(w World, n Who) Lease {
+	match n {
+	case A:
+		w.LeaseA
+	case B:
+		w.LeaseB
+	}
+}
+
+func setLease(w World, n Who, v Lease) World {
+	match n {
+	case A:
+		World{..w, LeaseA: v}
+	case B:
+		World{..w, LeaseB: v}
+	}
+}
+
+func has(xs []int, x int) bool {
+	for y in xs {
+		if y == x {
+			return true
+		}
+	}
+	false
+}
+
+// add is the sorted set xs with x.
+func add(xs []int, x int) []int {
+	if has(xs, x) {
+		return xs
+	}
+	let mut out = []int{}
+	let mut put = false
+	for y in xs {
+		if !put && x < y {
+			out = out.Append(x)
+			put = true
+		}
+		out = out.Append(y)
+	}
+	if !put {
+		out = out.Append(x)
+	}
+	out
+}
+
+func union(xs []int, ys []int) []int {
+	let mut out = xs
+	for y in ys {
+		out = add(out, y)
+	}
+	out
+}
+
+func setEp(eps []Ep, i int, v Ep) []Ep {
+	let mut out = []Ep{}
+	for j, e in eps {
+		if j == i {
+			out = out.Append(v)
+		} else {
+			out = out.Append(e)
+		}
+	}
+	out
+}
+
+// chain is what a restorer reads for the epoch e: the base of the newest
+// epoch up to e that has one, then that epoch's segments.
+func chain(eps []Ep, e int) []int {
+	let mut i = e
+	for i > 0 {
+		let ep = eps[i-1]
+		if ep.HasBase {
+			return union(ep.Base, ep.Segs)
+		}
+		i = i - 1
+	}
+	[]int{}
+}
+
+// superseded is eps after the base of the epoch e landed: every prefix
+// below e is deleted, since no chain from e or above reads it. A stale
+// owner may still put into one; it never acknowledges that write.
+func superseded(eps []Ep, e int) []Ep {
+	let mut out = []Ep{}
+	for i, ep in eps {
+		if i+1 < e {
+			out = out.Append(Ep{HasBase: false, Base: []int{}, Segs: []int{}})
+		} else {
+			out = out.Append(ep)
+		}
+	}
+	out
+}
+
+// ownerLive is whether the record names a node whose lease is valid for
+// the incarnation it names.
+func ownerLive(w World) bool {
+	if w.Rec.Epoch == 0 {
+		return false
+	}
+	leaseOf(w, w.Rec.Owner).Valid && nodeOf(w, w.Rec.Owner).Inc == w.Rec.Inc
+}
+
+// served is whether the record's owner is up, holds c at the record's
+// epoch, and has restored it.
+func served(w World) bool {
+	if !ownerLive(w) {
+		return false
+	}
+	let o = nodeOf(w, w.Rec.Owner)
+	o.Up && o.Inc == w.Rec.Inc && o.Holds && o.Restored && o.Epoch == w.Rec.Epoch
+}
+
+// deposed is the node after it learns it does not own c: the write in
+// flight fails, unacknowledged.
+func deposed(n Node) Node {
+	Node{..n, Holds: false, Epoch: 0, Restored: false, Phase: Idle, Wid: 0, StaleAtPut: false}
+}
+
+func mine(w World, who Who, n Node) bool {
+	w.Rec.Epoch > 0 && w.Rec.Owner == who && w.Rec.Inc == n.Inc && w.Rec.Epoch == n.Epoch
+}
+
+// next is w after the action a under the fault f (NoFault is the design),
+// or None when a is not enabled or changes nothing.
+func next(f int, w World, a Act) Option[World] {
+	match a {
+	case Read as x:
+		// A node reads the record: for a claim, or, while it holds c, on
+		// its renewal loop.
+		let n = nodeOf(w, x.N)
+		if !n.Up {
+			return None
+		}
+		if n.Holds && mine(w, x.N, n) {
+			return None
+		}
+		// A read counts for a claim only while the reader's own lease is
+		// valid; it may expire before the claim (a pause).
+		let seen = if ownerLive(w) || !leaseOf(w, x.N).Valid { NoRead } else { w.Rec.Epoch }
+		let n2 = if n.Holds { Node{..deposed(n), Seen: seen} } else { Node{..n, Seen: seen} }
+		if n2 == n {
+			return None
+		}
+		Some[World]{Value: setNode(w, x.N, n2)}
+	case Claim as x:
+		// A conditional create (absent) or a compare-and-swap on the epoch
+		// read. A refused claim clears the read.
+		let n = nodeOf(w, x.N)
+		if !n.Up || n.Holds || n.Seen == NoRead {
+			return None
+		}
+		let matches = w.Rec.Epoch == n.Seen
+		if !matches && f != UnconditionalClaimFault {
+			return Some[World]{Value: setNode(w, x.N, Node{..n, Seen: NoRead})}
+		}
+		let e = n.Seen + 1
+		let eps = if len(w.Eps) < e { w.Eps.Append(Ep{HasBase: false, Base: []int{}, Segs: []int{}}) } else { w.Eps }
+		let w2 = World{..w, Rec: Rec{Owner: x.N, Inc: n.Inc, Epoch: e}, Eps: eps}
+		Some[World]{Value: setNode(w2, x.N, Node{..n, Holds: true, Epoch: e, Restored: false, Seen: NoRead})}
+	case Restore as x:
+		// The new owner restores by the epoch chain and writes its base
+		// into its own prefix.
+		let n = nodeOf(w, x.N)
+		if !n.Up || !n.Holds || n.Restored {
+			return None
+		}
+		let from = if f == RestoreIgnoresEpochFault { n.LastHeld } else { n.Epoch - 1 }
+		let ep = w.Eps[n.Epoch-1]
+		let w2 = World{..w, Eps: superseded(setEp(w.Eps, n.Epoch-1, Ep{..ep, HasBase: true, Base: chain(w.Eps, from)}), n.Epoch)}
+		let held = if f == RestoreIgnoresEpochFault { n.Epoch } else { 0 }
+		Some[World]{Value: setNode(w2, x.N, Node{..n, Restored: true, LastHeld: held})}
+	case Accept as x:
+		// A request applies a write locally.
+		let n = nodeOf(w, x.N)
+		if !n.Up || !n.Holds || !n.Restored || n.Phase != Idle || w.Issued >= MaxWrites {
+			return None
+		}
+		let id = w.Issued + 1
+		let acked = if f == AckBeforeProofFault { add(w.Acked, id) } else { w.Acked }
+		Some[World]{Value: setNode(World{..w, Issued: id, Acked: acked}, x.N, Node{..n, Phase: Applied, Wid: id})}
+	case Put as x:
+		// The write is replicated into the node's epoch prefix; the
+		// bucket's answer is the durability proof.
+		let n = nodeOf(w, x.N)
+		if !n.Up || n.Phase != Applied {
+			return None
+		}
+		let ep = w.Eps[n.Epoch-1]
+		let w2 = World{..w, Eps: setEp(w.Eps, n.Epoch-1, Ep{..ep, Segs: add(ep.Segs, n.Wid)})}
+		Some[World]{Value: setNode(w2, x.N, Node{..n, Phase: Proved, StaleAtPut: w.Rec.Epoch != n.Epoch})}
+	case Reread as x:
+		// After the proof, the record is read again: still the node's at
+		// its epoch, or the node is deposed and the write fails.
+		let n = nodeOf(w, x.N)
+		if !n.Up || n.Phase != Proved {
+			return None
+		}
+		if mine(w, x.N, n) {
+			return Some[World]{Value: setNode(w, x.N, Node{..n, Phase: Confirmed})}
+		}
+		Some[World]{Value: setNode(w, x.N, deposed(n))}
+	case Ack as x:
+		// The reply leaves.
+		let n = nodeOf(w, x.N)
+		let ready = n.Phase == Confirmed || (f == AckWithoutRereadFault && n.Phase == Proved)
+		if !n.Up || !ready {
+			return None
+		}
+		let acked = add(w.Acked, n.Wid)
+		let w2 = World{..w, Acked: acked, StaleAck: w.StaleAck || n.StaleAtPut}
+		Some[World]{Value: setNode(w2, x.N, Node{..n, Phase: Idle, Wid: 0, StaleAtPut: false})}
+	case Crash as x:
+		// The process dies (or self-fences and exits): its state is lost,
+		// its disk stays.
+		let n = nodeOf(w, x.N)
+		if !n.Up {
+			return None
+		}
+		Some[World]{Value: setNode(w, x.N, Node{..deposed(n), Up: false, Seen: NoRead})}
+	case Expire as x:
+		// The lease's time to live passes with no renewal.
+		let l = leaseOf(w, x.N)
+		if !l.Valid {
+			return None
+		}
+		Some[World]{Value: setLease(w, x.N, Lease{Valid: false})}
+	case Restart as x:
+		// The supervisor starts a new incarnation once the old lease has
+		// expired; it takes a fresh lease.
+		let n = nodeOf(w, x.N)
+		let l = leaseOf(w, x.N)
+		if n.Up || l.Valid || n.Inc >= MaxInc {
+			return None
+		}
+		let w2 = setLease(w, x.N, Lease{Valid: true})
+		Some[World]{Value: setNode(w2, x.N, Node{..n, Up: true, Inc: n.Inc + 1})}
+	}
+}
+
+// The laws' predicates.
+
+func oneWriterPerEpoch(w World) bool {
+	!(w.NA.Up && w.NB.Up && w.NA.Holds && w.NB.Holds && w.NA.Epoch == w.NB.Epoch)
+}
+
+func ackedWriteSurvives(w World) bool {
+	let kept = chain(w.Eps, w.Rec.Epoch)
+	for id in w.Acked {
+		if !has(kept, id) {
+			return false
+		}
+	}
+	true
+}
+
+func staleOwnerNeverAcks(w World) bool { !w.StaleAck }
+
+func epochOnlyRises(w World) bool { !w.Fell }
+
+// validNode is whether the node n is up with a valid lease of its own
+// incarnation.
+func validNode(w World, who Who) bool {
+	let n = nodeOf(w, who)
+	let l = leaseOf(w, who)
+	n.Up && l.Valid
+}
+
+// takesOver is whether the node's own K steps read, claim, restore (each
+// skipped when not enabled), under the design, serve c.
+func takesOver(w World, who Who) bool {
+	let mut cur = w
+	for i, a in []Act{Read{N: who}, Claim{N: who}, Restore{N: who}} {
+		if i < K {
+			cur = after(cur, a)
+		}
+	}
+	served(cur)
+}
+
+// after is w after the design's action a, or w when a is not enabled.
+func after(w World, a Act) World {
+	match next(NoFault, w, a) {
+	case None:
+		w
+	case Some[World] as s:
+		s.Value
+	}
+}
+
+func takenOverWithin(w World) bool {
+	if served(w) {
+		return true
+	}
+	// The owner's lease is valid and the owner is down: c waits out the
+	// lease, the one wait the protocol has.
+	if ownerLive(w) && !nodeOf(w, w.Rec.Owner).Up {
+		return true
+	}
+	if !validNode(w, A) && !validNode(w, B) {
+		return true
+	}
+	(validNode(w, A) && takesOver(w, A)) || (validNode(w, B) && takesOver(w, B))
+}
+
+// safe is every always law of Design.
+func safe(w World) bool {
+	oneWriterPerEpoch(w) && ackedWriteSurvives(w) && staleOwnerNeverAcks(w) && epochOnlyRises(w) && takenOverWithin(w)
+}
+
+// stepWith is the step under the fault f. The search stops at a state
+// that breaks a law.
+func stepWith(f int, w World, a Act) Decision[World, string] {
+	if !safe(w) {
+		return Ignore
+	}
+	match next(f, w, a) {
+	case None:
+		Ignore
+	case Some[World] as n:
+		Enter[World]{Next: World{..n.Value, Fell: w.Fell || n.Value.Rec.Epoch < w.Rec.Epoch}}
+	}
+}
+
+func stepDesign(s World, a Act) Decision[World, string]              { stepWith(NoFault, s, a) }
+func stepAckBeforeProof(s World, a Act) Decision[World, string]      { stepWith(AckBeforeProofFault, s, a) }
+func stepAckWithoutReread(s World, a Act) Decision[World, string]    { stepWith(AckWithoutRereadFault, s, a) }
+func stepUnconditionalClaim(s World, a Act) Decision[World, string]  { stepWith(UnconditionalClaimFault, s, a) }
+func stepRestoreIgnoresEpoch(s World, a Act) Decision[World, string] { stepWith(RestoreIgnoresEpochFault, s, a) }
+
+// The witnesses.
+
+// keptAcrossTakeover: c is served at a later epoch than an acknowledged
+// write's, which its owner restored into its base.
+func keptAcrossTakeover(w World) bool {
+	if !served(w) || w.Rec.Epoch < 2 {
+		return false
+	}
+	for id in w.Acked {
+		if has(w.Eps[w.Rec.Epoch-1].Base, id) {
+			return true
+		}
+	}
+	false
+}
+
+// staleWriteFenced: c is served, and a stale owner put a segment into a
+// prefix the serving owner's base superseded (so after its deletion).
+func staleWriteFenced(w World) bool {
+	if !served(w) {
+		return false
+	}
+	for i, ep in w.Eps {
+		if i+1 < w.Rec.Epoch && len(ep.Segs) > 0 {
+			return true
+		}
+	}
+	false
+}
+
+func restartedServes(w World) bool { served(w) && w.Rec.Inc == MaxInc }
+
+func notAckedWriteSurvives(w World) bool  { !ackedWriteSurvives(w) }
+func notStaleOwnerNeverAcks(w World) bool { !staleOwnerNeverAcks(w) }
+func notOneWriterPerEpoch(w World) bool   { !oneWriterPerEpoch(w) }
+
+// Design keeps every law in the scope.
+type Design machine[World, Act] {
+	initial: world(),
+	step:    stepDesign,
+
+	law OneWriterPerEpoch always oneWriterPerEpoch,
+	law AckedWriteSurvives always ackedWriteSurvives,
+	law StaleOwnerNeverAcks always staleOwnerNeverAcks,
+	law EpochOnlyRises always epochOnlyRises,
+	law TakenOverWithin always takenOverWithin,
+	law KeptAcrossTakeover sometimes keptAcrossTakeover,
+	law StaleWriteFenced sometimes staleWriteFenced,
+	law RestartedServes sometimes restartedServes,
+}
+
+type AckBeforeProof machine[World, Act] {
+	initial: world(),
+	step:    stepAckBeforeProof,
+
+	law Breaks sometimes notAckedWriteSurvives,
+}
+
+type AckWithoutReread machine[World, Act] {
+	initial: world(),
+	step:    stepAckWithoutReread,
+
+	law Breaks sometimes notStaleOwnerNeverAcks,
+}
+
+type UnconditionalClaim machine[World, Act] {
+	initial: world(),
+	step:    stepUnconditionalClaim,
+
+	law Breaks sometimes notOneWriterPerEpoch,
+}
+
+type RestoreIgnoresEpoch machine[World, Act] {
+	initial: world(),
+	step:    stepRestoreIgnoresEpoch,
+
+	law Breaks sometimes notAckedWriteSurvives,
+}
