@@ -1,4 +1,5 @@
 import cmp
+import github.com/cevr/ergo/modules/atlas/refusal
 import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/session
 import option
@@ -332,7 +333,7 @@ func limitsHardBlockAt(lim LimitsModel, requiredScopes []string, nowMs int64, in
 	block
 }
 
-// HardBlockRetryAt returns the future retry timestamp if an account is blocked by health, hold, gap, or hard cap.
+// HardBlockRetryAt returns the future retry timestamp if an account is blocked by health, gap, or hard cap; its refusal holds are applied by RankPlacement (withHold).
 func HardBlockRetryAt(
 	entry AccountEntry,
 	requiredScopes []string,
@@ -344,9 +345,6 @@ func HardBlockRetryAt(
 	let mut block option.Option[int64] = option.None
 	if !entry.Config.Healthy {
 		block = maxOptTime(block, backoff)
-	}
-	if entry.HoldUntilMs > nowMs {
-		block = maxOptTime(block, entry.HoldUntilMs)
 	}
 	let gap = CheckEvidenceGap(entry.Limits, requiredScopes, nowMs, staleAfterMs)
 	match gap {
@@ -429,6 +427,14 @@ type AdmitHeld {
 // AdmissionDecision is the result of evaluating pool admission at the door.
 type AdmissionDecision = AdmitAllowed | AdmitHeld
 
+func withHold(r RankedAccount, holds refusal.Holds, req PlacementRequest) RankedAccount {
+	let until = refusal.HeldUntil(holds, refusal.HoldKey{Login: string(r.Entry.Config.ID), Model: req.Model}, req.NowMs)
+	if until == int64(0) {
+		return r
+	}
+	RankedAccount{..r, HardBlockedAtMs: maxOptTime(r.HardBlockedAtMs, until)}
+}
+
 func rankEntry(
 	entry AccountEntry,
 	ledger InflightLedger,
@@ -510,7 +516,7 @@ func RankPlacement(
 	let mut ranked = []RankedAccount{}
 	for _, entry in all {
 		if AccountSupportsModel(entry.Config, req.Provider, req.Model) {
-			ranked = ranked.Append(rankEntry(entry, ledger, req, reqScopes, pushes))
+			ranked = ranked.Append(withHold(rankEntry(entry, ledger, req, reqScopes, pushes), reg.Holds, req))
 		}
 	}
 	slices.SortFunc(ranked, compareRankedAccounts)
@@ -740,8 +746,7 @@ law SoonestResettingUnderLineChosenFirst(nowMs int64 where nowMs >= 10000000 && 
 				RateLimited:  false,
 			},
 		},
-		Pace:        option.None,
-		HoldUntilMs: int64(0),
+		Pace: option.None,
 	}
 	let aLate = AccountEntry{
 		Config: AccountConfig{
@@ -763,8 +768,7 @@ law SoonestResettingUnderLineChosenFirst(nowMs int64 where nowMs >= 10000000 && 
 				RateLimited:  false,
 			},
 		},
-		Pace:        option.None,
-		HoldUntilMs: int64(0),
+		Pace: option.None,
 	}
 	let mut reg = NewRegistry()
 	reg = UpsertAccount(reg, aLate)
@@ -818,8 +822,7 @@ law FleetInflightSpendBlocksConcurrentDoubleSpend(nowMs int64 where nowMs >= 100
 				RateLimited:  false,
 			},
 		},
-		Pace:        option.None,
-		HoldUntilMs: int64(0),
+		Pace: option.None,
 	}
 	let reg = UpsertAccount(NewRegistry(), acc)
 	let req = PlacementRequest{
@@ -894,8 +897,7 @@ law DoorRefusalAlwaysNamesFutureRetryAt(
 				RateLimited:  false,
 			},
 		},
-		Pace:        option.None,
-		HoldUntilMs: int64(0),
+		Pace: option.None,
 	}
 	let reg = UpsertAccount(NewRegistry(), acc)
 	let req = PlacementRequest{
@@ -952,8 +954,7 @@ test PaceLinePlacementAndInflightIntegration {
 				RateLimited:  false,
 			},
 		},
-		Pace:        option.None,
-		HoldUntilMs: int64(0),
+		Pace: option.None,
 	}
 	let aLate = AccountEntry{
 		Config: AccountConfig{
@@ -975,8 +976,7 @@ test PaceLinePlacementAndInflightIntegration {
 				RateLimited:  false,
 			},
 		},
-		Pace:        option.None,
-		HoldUntilMs: int64(0),
+		Pace: option.None,
 	}
 	let mut reg = NewRegistry()
 	reg = UpsertAccount(reg, aLate)
@@ -1028,8 +1028,7 @@ test PaceLinePlacementAndInflightIntegration {
 				RateLimited:  false,
 			},
 		},
-		Pace:        option.None,
-		HoldUntilMs: int64(0),
+		Pace: option.None,
 	}
 	let overReg = UpsertAccount(NewRegistry(), overAccount)
 	let reqPush = PlacementRequest{

@@ -1954,9 +1954,9 @@
       "decl": "MustTell",
       "from": "\trefused || asked != given\n",
       "to": "\trefused\n",
-      "rule": "A start run on another model than asked is told to its session and orchestrator.",
+      "rule": "A start the provider would run on another model than asked is refused and told to its session and orchestrator.",
       "killers": [
-        "modules/atlas/refusal:law:SubstitutionRunsAndIsTold"
+        "modules/atlas/refusal:law:SwapIsRefused"
       ]
     },
     {
@@ -1968,8 +1968,7 @@
       "to": "func ReportedModel[T](asked T, given T) T {\n\tasked\n",
       "rule": "The model reported is the model the provider gave, never the one asked.",
       "killers": [
-        "modules/atlas/refusal:law:HeldStartLifecycle.ModelUsedIsModelReported",
-        "modules/atlas/refusal:law:RefusalHoldsAndTellsBoth"
+        "modules/atlas/refusal:law:SwapIsRefused"
       ]
     },
     {
@@ -1996,6 +1995,67 @@
       "killers": [
         "modules/atlas/refusal:law:HeldStartLifecycle.CancelledStartNeverResumes",
         "modules/atlas/refusal:law:HoldEndResumesOnlyHeld"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-window-holds-pool",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/scope.ergo",
+      "decl": "NarrowestScope",
+      "from": "\tif ev.WindowRejected {\n\t\treturn ScopeLogin\n\t}\n\tScopeModel\n",
+      "to": "\tScopeLogin\n",
+      "rule": "A refusal holds the narrowest scope its evidence supports: its model on its login unless the account's own window is rejected.",
+      "killers": [
+        "modules/atlas/refusal:law:ScopeIsNarrowest",
+        "modules/atlas/refusal:law:AnswerHoldsTheNarrowestScope"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-holds-end-together",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/scope.ergo",
+      "decl": "place",
+      "from": "\tlet end = spreadEnd(liveEnds(h, nowMs), until)\n",
+      "to": "\tlet end = until\n",
+      "rule": "No two holds end within SpreadMs of each other.",
+      "killers": [
+        "modules/atlas/refusal:law:HoldsNeverEndTogether"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-swap-held",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/desk.ergo",
+      "decl": "Answer",
+      "from": "\tlet outcome AnswerOutcome = if swapped(r) {\n",
+      "to": "\tlet outcome AnswerOutcome = if false {\n",
+      "rule": "A start on another model than asked is refused, never held or run.",
+      "killers": [
+        "modules/atlas/refusal:law:SwapIsRefusedNeverRun"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-rate-limited-holds-login",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/providers/direct/pool_bridge.ergo",
+      "decl": "SettlePoolOnFailure",
+      "from": "\tmatch info.RateLimit {\n\tcase option.Some[RateLimitInfo] as rl:\n\t\tlet limits = RateInfoToPoolLimits(rl.Value, string(info.Model), info.NowMs, false)\n",
+      "to": "\tmatch info.RateLimit {\n\tcase option.Some[RateLimitInfo] as rl:\n\t\tlet limits = RateInfoToPoolLimits(rl.Value, string(info.Model), info.NowMs, true)\n",
+      "rule": "refusal.Answer is the only writer of a hold: a usage limit on one model never holds its login through a rate-limited reading.",
+      "killers": [
+        "modules/atlas/providers/direct:law:UsageLimitHoldsOnlyItsModel"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-client-model-runs",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/providers/direct/start.ergo",
+      "decl": "StartOnPool",
+      "from": "\tif c.model != start.Model {\n",
+      "to": "\tif false {\n",
+      "rule": "A start runs on the model it names or is refused with the reason.",
+      "killers": [
+        "modules/atlas/providers/direct:law:StartRunsOnTheModelItNames"
       ]
     }
   ]

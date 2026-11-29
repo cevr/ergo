@@ -320,8 +320,7 @@ func worldRegistryAt(baseMs int64, nowMs int64, usedSoonPpm int64) Registry {
 				RateLimited:  false,
 			},
 		},
-		Pace:        option.None,
-		HoldUntilMs: int64(0),
+		Pace: option.None,
 	}
 	let accLate = AccountEntry{
 		Config: AccountConfig{
@@ -343,8 +342,7 @@ func worldRegistryAt(baseMs int64, nowMs int64, usedSoonPpm int64) Registry {
 				RateLimited:  false,
 			},
 		},
-		Pace:        option.None,
-		HoldUntilMs: int64(0),
+		Pace: option.None,
 	}
 	let reg1 = UpsertAccount(NewRegistry(), accLate)
 	UpsertAccount(reg1, accSoon)
