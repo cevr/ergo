@@ -1,0 +1,61 @@
+{
+  "about": "module fleet's mutants (wf10 FLEET-OWNERSHIP): the four fault machines of models/fleet as code mutants, and one per law the faults do not reach. Each is judged by owner.Ownership's laws over the memory store (modules/fleet/bucket) and by the trace conformance of examples/fleet/testdata/conform.sh. Written in round 1 under the backend crunch: judging is owed to the land.",
+  "mutants": [
+    {
+      "name": "fleet-code-ack-before-put", "origin": "wf10 FLEET-OWNERSHIP",
+      "file": "modules/fleet/owner/write.ergo", "decl": "Accept",
+      "from": "Held{..x, Phase: Applied{W: w}, State: x.State.Append(w)}",
+      "to": "Held{..x, Phase: Confirmed{W: w}, State: x.State.Append(w)}",
+      "rule": "The model's AckBeforeProof: a write is acknowledged when it is applied, before its put, so a takeover's chain lacks it (law AckedWriteSurvives).",
+      "anchor": {"tests": ["modules/fleet/bucket:law:owner.Ownership.AckedWriteSurvives"]}, "killers": ["modules/fleet/bucket:law:owner.Ownership.AckedWriteSurvives"]
+    },
+    {
+      "name": "fleet-code-ack-without-reread", "origin": "wf10 FLEET-OWNERSHIP",
+      "file": "modules/fleet/owner/write.ergo", "decl": "Put",
+      "from": "Held{..x, Seq: seq, Phase: Proved{W: a.W}}",
+      "to": "Held{..x, Seq: seq, Phase: Confirmed{W: a.W}}",
+      "rule": "The model's AckWithoutReread: the put's answer is taken as the right to acknowledge, so a stale owner acknowledges a write in a superseded prefix (law StaleOwnerNeverAcks).",
+      "anchor": {"tests": ["modules/fleet/bucket:law:owner.Ownership.StaleOwnerNeverAcks"]}, "killers": ["modules/fleet/bucket:law:owner.Ownership.StaleOwnerNeverAcks"]
+    },
+    {
+      "name": "fleet-code-unconditional-claim", "origin": "wf10 FLEET-OWNERSHIP",
+      "file": "modules/fleet/owner/claim.ergo", "decl": "Claim",
+      "from": "\t\tif !won {",
+      "to": "\t\tif !won && false {",
+      "rule": "The model's UnconditionalClaim: a refused claim is taken as won, so two nodes hold one epoch (law OneWriterPerEpoch). Its traces fail to conform to Design (seeds 8 and 20 of conform.sh, round 1).",
+      "anchor": {"tests": ["modules/fleet/bucket:law:owner.Ownership.OneWriterPerEpoch"]}, "killers": ["modules/fleet/bucket:law:owner.Ownership.OneWriterPerEpoch"]
+    },
+    {
+      "name": "fleet-code-restore-ignores-epoch", "origin": "wf10 FLEET-OWNERSHIP",
+      "file": "modules/fleet/owner/claim.ergo", "decl": "Restore",
+      "from": "let state = try Chain(cell, held.Epoch-1)",
+      "to": "let state = try Chain(cell, 0)",
+      "rule": "The model's RestoreIgnoresEpoch: a new owner restores a chain other than the record's, so its base lacks the writes acknowledged before it (law AckedWriteSurvives).",
+      "anchor": {"tests": ["modules/fleet/bucket:law:owner.Ownership.AckedWriteSurvives"]}, "killers": ["modules/fleet/bucket:law:owner.Ownership.AckedWriteSurvives"]
+    },
+    {
+      "name": "fleet-renewal-never-deposes", "origin": "wf10 FLEET-OWNERSHIP",
+      "file": "modules/fleet/owner/lease.ergo", "decl": "Renew",
+      "from": "\t\tout = try Read(out, cell)",
+      "to": "\t\tif !Holds(out, cell) {\n\t\t\tout = try Read(out, cell)\n\t\t}",
+      "rule": "A renewal rereads every held record and stops serving a cell that is not the node's; without it a deposed holder serves until its next write. No model law reaches it (the model's Read while holding is never forced), so law RenewalDeposes holds it.",
+      "anchor": {"tests": ["modules/fleet/bucket:law:owner.Ownership.RenewalDeposes"]}, "killers": ["modules/fleet/bucket:law:owner.Ownership.RenewalDeposes"]
+    },
+    {
+      "name": "fleet-claim-never-over-a-dead-lease", "origin": "wf10 FLEET-OWNERSHIP",
+      "file": "modules/fleet/owner/claim.ergo", "decl": "claimable",
+      "from": "l.Lease.Inc != p.Record.Inc || !live(l.Lease, now, c)",
+      "to": "l.Lease.Inc != p.Record.Inc",
+      "rule": "A record whose owner's lease is dead is claimable; without it a crashed owner's cell is never taken over (law TakenOverWithin).",
+      "anchor": {"tests": ["modules/fleet/bucket:law:owner.Ownership.TakenOverWithin"]}, "killers": ["modules/fleet/bucket:law:owner.Ownership.TakenOverWithin"]
+    },
+    {
+      "name": "fleet-claim-restarts-epochs", "origin": "wf10 FLEET-OWNERSHIP",
+      "file": "modules/fleet/owner/claim.ergo", "decl": "Claim",
+      "from": "let e = epochOf(s) + 1",
+      "to": "let e = 1",
+      "rule": "A claim advances the epoch it read; a claim back to epoch 1 makes the record's epoch fall (law EpochOnlyRises).",
+      "anchor": {"tests": ["modules/fleet/bucket:law:owner.Ownership.EpochOnlyRises"]}, "killers": ["modules/fleet/bucket:law:owner.Ownership.EpochOnlyRises"]
+    }
+  ]
+}

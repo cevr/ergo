@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"ergo.local/prototype/internal/store"
 	"errors"
 	"fmt"
 	"go/build"
@@ -1037,7 +1038,15 @@ func (d *direct) storeMode(path string, mode os.FileMode) (string, error) {
 	if err := os.Chmod(path, mode); err != nil {
 		return "", err
 	}
-	return digest, os.Rename(path, d.blob(digest))
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", err
+	}
+	if err := os.Rename(path, d.blob(digest)); err != nil {
+		return "", err
+	}
+	store.Wrote(d.c.Root, info.Size())
+	return digest, nil
 }
 
 // record writes an action's output, its blob digest first, by a rename,

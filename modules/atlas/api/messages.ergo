@@ -443,6 +443,77 @@ type StartSteerOutput {
 	Steer   string,
 }
 
+// UnitSteerInput is a steering message: the unit it is for, and its text.
+type UnitSteerInput {
+	Unit string,
+	Text string,
+}
+
+// SteerDelivered is a steer stored for its unit's worker, which takes it at its next event.
+type SteerDelivered { SteerID string, From string }
+
+// SteerUnitEnded is a steer refused because its unit has ended (its thread is archived).
+type SteerUnitEnded { Unit string }
+
+// SteerUnknownUnit is a steer refused because atlas knows no such unit.
+type SteerUnknownUnit { Unit string }
+
+// SteerOutcome is how a steer is answered.
+type SteerOutcome = SteerDelivered | SteerUnitEnded | SteerUnknownUnit
+
+// UnitSteerOutput is a steer's outcome.
+type UnitSteerOutput {
+	Outcome SteerOutcome,
+}
+
+// UnitNextInput is one event of the unit's worker.
+type UnitNextInput {
+	Unit string,
+}
+
+// SteerView is one steer given to a worker: its id, who sent it, and its text.
+type SteerView {
+	SteerID string,
+	From    string,
+	Text    string,
+}
+
+// UnitNextOutput is what one worker event takes: its new steers, and the unit's told history.
+type UnitNextOutput {
+	Steers  []SteerView,
+	History []string,
+}
+
+// NoticeTakeInput names the party whose notices to take.
+type NoticeTakeInput {
+	To string,
+}
+
+// NoticeView is one refusal notice: its id, the unit it is about, its kind, its text, and whether it reached To because its orchestrator left it unacknowledged.
+type NoticeView {
+	NoticeID  string,
+	Unit      string,
+	Kind      string,
+	Text      string,
+	Escalated bool,
+}
+
+// NoticeTakeOutput is the notices taken.
+type NoticeTakeOutput {
+	Notices []NoticeView,
+}
+
+// NoticeAckInput names the notice acknowledged.
+type NoticeAckInput {
+	NoticeID string,
+}
+
+// NoticeAckOutput reports the notice acknowledged and by whom.
+type NoticeAckOutput {
+	NoticeID string,
+	By       string,
+}
+
 // PoolViewInput queries quota pool accounts, reset claims, and holds at NowMs.
 type PoolViewInput {
 	NowMs int64,

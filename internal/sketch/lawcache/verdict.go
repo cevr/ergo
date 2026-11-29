@@ -51,11 +51,11 @@ func Evaluated(evidence string, cases int) Verdict {
 }
 
 // FromLine reads the verdict of the run label from a line the test build
-// printed: `ok LABEL (TEXT)`. Any other line, a cached one included,
-// gives none.
+// printed: `ok LABEL (TEXT)`. Any other line, a cached one included (marked
+// cached, or evaluated when this process computed it), gives none.
 func FromLine(label, line string) (Verdict, bool) {
 	rest, ok := strings.CutPrefix(line, "ok "+label+" (")
-	if !ok || !strings.HasSuffix(rest, ")") || strings.HasSuffix(rest, ") (cached)") {
+	if !ok || !strings.HasSuffix(rest, ")") || strings.HasSuffix(rest, ") (cached)") || strings.HasSuffix(rest, ") (evaluated)") {
 		return Verdict{}, false
 	}
 	text := strings.TrimSuffix(rest, ")")

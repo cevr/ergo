@@ -519,6 +519,34 @@ func probeKey(goCmd string) string {
 	return hex.EncodeToString(h.Sum(nil))[:16]
 }
 
+// LockPorts are the releases toolchain/ir/lock ports and the digests of
+// the patches it ports them to: what names this tool's shared IR
+// compilers and managed releases in the store (internal/store, Head).
+func LockPorts() (releases, patches []string) {
+	data, err := fs.ReadFile(ir.Files, "lock")
+	if err != nil {
+		return nil, nil
+	}
+	digests := map[string]string{}
+	var ported [][2]string
+	for _, line := range strings.Split(string(data), "\n") {
+		f := strings.Fields(line)
+		switch {
+		case len(f) == 3 && f[0] == "patch":
+			digests[f[1]] = strings.TrimPrefix(f[2], "sha256:")
+		case len(f) == 3 && f[0] == "port":
+			ported = append(ported, [2]string{f[1], f[2]})
+		}
+	}
+	for _, p := range ported {
+		releases = append(releases, p[0])
+		if d := digests[p[1]]; d != "" && !slices.Contains(patches, d) {
+			patches = append(patches, d)
+		}
+	}
+	return releases, patches
+}
+
 // port is the patch toolchain/ir/lock ports to one release.
 type port struct {
 	name, digest string

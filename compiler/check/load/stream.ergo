@@ -138,6 +138,22 @@ func Step(u Unit, arts Map[string, option.Option[Art]], have0 []types.Iface, thr
 	Stepped{T: Typed{S: ts, K: tk, T: t}, A: option.Some[Art]{Value: Art{Frozen: c.Store, Iface: iface, Dep: dep}}}
 }
 
+// Prepare is u's Art as Step with keep makes it, binding against arts and
+// reading have0 for its imports' interfaces, without typing u: what an
+// importer reads of a package outside the run (OutsideArts).
+func Prepare(u Unit, arts Map[string, option.Option[Art]], have0 []types.Iface, threads int) Art {
+	let c = task.CheckOne(task.Package{Path: u.Path, Files: u.Files}, frozenOf(bind.Imports(u.Files), arts), threads)
+	let mut bound = store.Of(c.Store)
+	store.SetPath(&bound, u.Tab.PkgPath)
+	let ifs = ifacesOf(store.ImportPaths(bound), arts, have0)
+	let mut at = bound
+	store.SetPath(&at, u.Path)
+	let mut s = bound
+	let k = expr.Load(&s, u.Files, c.Uses, c.Parents, u.Tab.Ext, u.Tab.Foreign, ifs, u.Tab.PkgName == "")
+	let iface = types.Interface(at, k.Parsed, k.Kinds, k.Ext, u.Tab.Foreign, ifs)
+	Art{Frozen: c.Store, Iface: iface, Dep: expr.Dep{Path: c.Path, S: s, K: expr.Exported(k)}}
+}
+
 func typingPaths(path string, imports []string) []string {
 	let mut out = []string{}
 	if !isBootstrapStd(path) {

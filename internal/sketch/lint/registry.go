@@ -104,6 +104,8 @@ type Configuration struct {
 	// resolved is the options of the rules whose options name a file
 	// (dirOptions), read once at Configure.
 	resolved map[string]any
+	// proofs are where its runs read and keep proofs (reach.go); nil: none.
+	proofs *Proofs
 }
 
 // resolve reads the files that enabled rules' options name, relative to

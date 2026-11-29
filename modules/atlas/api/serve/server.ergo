@@ -3,6 +3,7 @@ import github.com/cevr/ergo/modules/atlas/api/apicli
 import github.com/cevr/ergo/modules/atlas/api/apimcp
 import github.com/cevr/ergo/modules/atlas/api/apirpc
 import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/refusal
 import http
 import json
 import mcp
@@ -184,7 +185,9 @@ func ResourcesOf(srv AtlasServer) mcp.ResourceSet {
 
 // BuildMcpServer constructs an authenticated D12/D13-scoped MCP FullServer for caller.
 func BuildMcpServer(srv AtlasServer, caller api.AuthenticatedCaller) mcp.FullServer {
-	let baseTools = with context { api.Api: srv.Service } { apimcp.Tools() }
+	let who = if string(caller.ThreadID) == "" { refusal.Owner() } else { string(caller.ThreadID) }
+	let svc = api.WithCaller(srv.Service, who)
+	let baseTools = with context { api.Api: svc } { apimcp.Tools() }
 	let guarded = api.GuardMcpTools(baseTools, caller, api.StoreOf(srv.Service))
 	mcp.WithResources(mcp.Server{Name: "atlas", Version: "1.0", Tools: guarded}, ResourcesOf(srv))
 }
@@ -256,13 +259,18 @@ func isMcpRoutePath(path string) bool {
 	false
 }
 
-// HandleHTTP serves /healthz, /wellness, /host/capacity, /rpc/<Op>, and authenticated /mcp & /threads/<id>/mcp endpoints.
+// HandleHTTP serves /healthz, /wellness, /host/capacity, /rpc/<Op>, Effect RPC at /rpc (the generated client's, `atlas remote URL/rpc`), and authenticated /mcp & /threads/<id>/mcp endpoints.
 func HandleHTTP(srv AtlasServer, req http.Request) http.Response needs http.Streaming {
 	if (req.Path == "/healthz" || req.Path == "/wellness") && req.Method == "GET" {
 		return handleWellnessHTTP(srv)
 	}
 	if req.Path == "/host/capacity" && req.Method == "GET" {
 		return handleCapacityHTTP(srv)
+	}
+	if req.Path == "/rpc" || req.Path == "/rpc/" {
+		return with context { api.Api: srv.Service } {
+			rpc.Answer(req, "/rpc", func(tag string, payload string) string fails rpc.Failed needs api.Api { try apirpc.Handle(tag, payload) })
+		}
 	}
 	if strings.HasPrefix(req.Path, "/rpc/") && req.Method == "POST" {
 		return handleRpcHTTP(srv, req)

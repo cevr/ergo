@@ -150,6 +150,46 @@
       "to": "",
       "rule": "The dev-tier link takes compiler/nativert's objects: ergo_write resolves to compiler/nativert's, never to nothing. Written unjudged in the backend crunch (2026-11-29).",
       "killers": ["compiler/nativelower:NativeHelloMatchesTheExampleCase"]
+    },
+    {
+      "name": "nativelower-rc-drop-skipped",
+      "origin": "nativelower perceus",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "emitRC",
+      "from": "\t\t\tobjfmt.CallSym(a, objfmt.EnsureUndefSym(o, DropSym))\n",
+      "to": "",
+      "rule": "Every drop compiler/perceus places calls ergo_rc_drop: once Main returns no block is live. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/nativelower:NativeDropsFreeEverySlice"]
+    },
+    {
+      "name": "nativelower-index-unchecked",
+      "origin": "nativelower slices",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "emitOp",
+      "from": "\t\tloadWord(a, c.fr, x.Slice, 1, rcx)\n\t\tobjfmt.CmpRR(a, rax, rcx)\n\t\tobjfmt.Jcc(a, uint8(0x2), ok)\n",
+      "to": "\t\tloadWord(a, c.fr, x.Slice, 1, rcx)\n\t\tobjfmt.CmpRR(a, rax, rcx)\n\t\tobjfmt.Jmp(a, ok)\n",
+      "rule": "An index outside a slice's length is a defect (trap), as eval's. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/nativelower:NativeSlicesAgreeWithEval"]
+    },
+    {
+      "name": "nativelower-imports-refused",
+      "origin": "nativelower programs",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "importedTarget",
+      "from": "\t\tif name.Len() > pre.Len() && name[0:pre.Len()] == pre {\n\t\t\treturn true\n",
+      "to": "\t\tif name.Len() > pre.Len() && name[0:pre.Len()] == pre {\n\t\t\treturn false\n",
+      "rule": "A call of an imported package's function lowers to a call of its symbol, which the link resolves. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/nativelower:NativeProgramsAgreeWithEval"]
+    },
+    {
+      "name": "nativelower-failing-main-status",
+      "origin": "nativelower entry",
+      "file": "compiler/nativelower/entry.ergo",
+      "decl": "emitFailEntry",
+      "from": "\t\t\twriteConst(a, o, 2, \"}\\n\")\n\t\t\texitWith(a, 1)\n",
+      "to": "\t\t\twriteConst(a, o, 2, \"}\\n\")\n\t\t\texitWith(a, 0)\n",
+      "rule": "A typed failure leaving main exits 1 after its text, as the Go route's report. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/nativelower:NativeFailingMainExits"]
     }
   ]
 }

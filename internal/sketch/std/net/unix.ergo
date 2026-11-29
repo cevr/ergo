@@ -495,13 +495,14 @@ func AdoptFD(h Host, fd int) FD fails Failed | Denied | Unsupported {
 }
 
 // OpenFileFD opens the regular file at path read-only as an FD, to send
-// over SCM_RIGHTS beside sockets (a successor maps it by /dev/fd/N),
-// under an Ambient Host grant. Confined test hosts deny it.
+// over SCM_RIGHTS beside sockets (a successor maps it with fs.MapFD).
+// A test's host opens a file of its folder only.
 func OpenFileFD(h Host, path string) FD fails Failed | Denied | Unsupported {
-	if !h.unix || h.root != "" {
+	if !h.unix {
 		return Denied{Addr: path}
 	}
-	try hostOpenFileFD(path)
+	let p = if h.root == "" { path } else { try confineUnix(h.root, path) }
+	try hostOpenFileFD(p)
 }
 
 // ListenFromFD converts an owned FD into a TCP Listener, consuming fd.

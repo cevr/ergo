@@ -51,7 +51,7 @@ var commands = []cliCommand{
 	{name: "build", group: "core", usage: "build [PATH] [-o PATH] [--lib -o DIR] [--locked] [--debug] [--release] [--platform OS/ARCH]", help: buildHelp, allHelp: buildAllHelp, run: buildCommand},
 	{name: "run", group: "core", usage: "run [PATH] [--locked] [--debug] [--json] [--] [ARGS...]", help: runHelp, allHelp: runAllHelp, run: runCommand},
 	{name: "fmt", group: "core", usage: "fmt [PATH...] [--check] [--json] | fmt --stdin", help: fmtHelp, run: formatCommand},
-	{name: "lint", group: "core", usage: "lint [PATH...] [--preset P]... [--lint-config FILE] [--rules MANIFEST]... [--gate P] [--diff[=REV]] [--strict] [--json]", help: lintHelp, run: lintCommand},
+	{name: "lint", group: "core", usage: "lint [PATH...] [--preset P]... [--lint-config FILE] [--rules MANIFEST]... [--gate P] [--diff[=REV]] [--strict] [--json] [--fresh]", help: lintHelp, run: lintCommand},
 	{name: "lint rules", group: "core", usage: "lint rules [--preset P]... [--lint-config FILE] [--rules MANIFEST]...", help: lintRulesHelp, run: lintRulesCommand},
 	{name: "lint test", group: "core", usage: "lint test PATH... [--update] (--lint-config FILE | --rules MANIFEST...)", help: lintTestHelp, run: lintTestCommand},
 	{name: "fix", group: "core", usage: "fix [--check] [--json] [PATH...]", help: fixHelp, allHelp: fixAllHelp, run: fixCommand},

@@ -3,11 +3,13 @@ old: serving epoch=1
 request before: 200
 new: waiting for the handover
 new: adopted: atlas-handover epoch=1 terminals=1
+new: told: notice-1 (refused image) to owner
 new: declined the cutover: the image was refused (checksum mismatch)
 new: exit 1
 old: cutover requested
 old: wrote the state image: phase=transfer h1=new h2=old h3=old commit=false old=true new=true wakes=0 cutovers=0
 old: rolled back: handover read_ack failed: successor closed without a commit
+old: told: notice-2 (declined cutover) to owner
 old: serving epoch=1 again
 old: terminal answered: atlas-probe-42
 request after: 200
