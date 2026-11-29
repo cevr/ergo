@@ -1,6 +1,7 @@
 // Commands is every command of atlas, one per `func <name>Command() Command` in the files of this package, in name order; scripts/atlascmds writes it (ergo task gen).
 func Commands() []Command {
 	[]Command{
+		cacheDrillCommand(),
 		commandsCommand(),
 		cutoverDaemonCommand(),
 		cutoverDrillCommand(),
