@@ -1,0 +1,138 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/syntax
+import dense
+import option
+
+// ExternValues is S108 at each reference to a generic extern function that
+// is not the function of a call (the Go checker's extern.go externValue;
+// grammar.md, Extern, Stage E4): a generic extern is call-only, as its
+// literal would name the type parameters its caller instantiates. The
+// reference is a name, a selector of an import, or either with written
+// type arguments (queue.New[int]), reported once at its start. An extern
+// of the package reads its declaration, an import's its interface
+// (types.IfaceDecl Extern and Generic). A non-generic extern whose host
+// body takes a hidden argument is call-only too; the interface does not
+// say, so it is not read here.
+func ExternValues(k expr.Pkg) []Diag {
+	let mut out = []Diag{}
+	for f, file in k.Files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		let c = overlapCtx{p: p, f: f, u: k.U, ps: k.Ps, files: k.Files}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, i)
+			let kind = syntax.KindOf(p.Tree, x)
+			let ref = if kind == syntax.KIndexExpr { syntax.IndexExprOf(p.Tree, x).X } else { x }
+			if kind != syntax.KIndexExpr && kind != syntax.KIdent && kind != syntax.KSelectorExpr {
+				continue
+			}
+			if !callOnlyRef(k, f, p, ref) || isCallee(c, x) || wrapped(c, x) {
+				continue
+			}
+			let at = syntax.NodePos(p, x)
+			out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, x) - at, Code: CodeType, Message: "an extern function is called directly; wrap it in a literal: func() { f() }"})
+		}
+	}
+	out
+}
+
+func callOnlyRef(k expr.Pkg, f int, p syntax.Parsed, x dense.ID[syntax.Node]) bool {
+	let name = match syntax.ViewOf(p.Tree, x) {
+	case syntax.SelectorExpr as se:
+		se.Sel
+	case syntax.Name:
+		x
+	case _:
+		return false
+	}
+	match bind.ResolutionOf(k.U, k.Ps, bind.PNodeOf(k.Ps, f, name)) {
+	case bind.Imported as im:
+		let i = int(im.Ref.Import) - 1
+		if i < 0 || i >= k.Ifaces.Len() || int(im.Ref.Decl) >= k.Ifaces[i].Decls.Len() {
+			return false
+		}
+		let d = k.Ifaces[i].Decls[int(im.Ref.Decl)]
+		d.Extern && d.Generic
+	case bind.Declared as d:
+		if syntax.KindOf(p.Tree, x) != syntax.KIdent {
+			return false
+		}
+		let fi = expr.FnAt(k, d.At)
+		if fi < 0 {
+			return false
+		}
+		let fp = k.Parsed[k.Fns[fi].File]
+		match syntax.ViewOf(fp.Tree, k.Fns[fi].Decl) {
+		case syntax.FuncDecl as fd:
+			isSome(dense.Unpack(fd.Extern)) && isSome(dense.Unpack(fd.TypeParams))
+		case _:
+			false
+		}
+	case _:
+		byImportName(k, f, p, x)
+	}
+}
+
+func byImportName(k expr.Pkg, f int, p syntax.Parsed, x dense.ID[syntax.Node]) bool {
+	match syntax.ViewOf(p.Tree, x) {
+	case syntax.SelectorExpr as se:
+		if syntax.KindOf(p.Tree, se.X) != syntax.KIdent {
+			return false
+		}
+		match bind.ResolutionOf(k.U, k.Ps, bind.PNodeOf(k.Ps, f, se.X)) {
+		case bind.Declared:
+			return false
+		case _:
+		}
+		let pkg = textAt(p, se.X)
+		let name = textAt(p, se.Sel)
+		for ifc in k.Ifaces {
+			if ifc.Name != pkg {
+				continue
+			}
+			for d in ifc.Decls {
+				if d.Name == name {
+					return d.Extern && d.Generic
+				}
+			}
+		}
+		false
+	case _:
+		false
+	}
+}
+
+func isCallee(c overlapCtx, x dense.ID[syntax.Node]) bool {
+	match upNode(c, x) {
+	case option.Some{Value: up}:
+		match syntax.ViewOf(c.p.Tree, up) {
+		case syntax.CallExpr as call:
+			call.Fun == x
+		case syntax.ParenExpr:
+			isCallee(c, up)
+		case _:
+			false
+		}
+	case option.None:
+		false
+	}
+}
+
+func wrapped(c overlapCtx, x dense.ID[syntax.Node]) bool {
+	match upNode(c, x) {
+	case option.Some{Value: up}:
+		match syntax.ViewOf(c.p.Tree, up) {
+		case syntax.IndexExpr as ix:
+			ix.X == x
+		case syntax.SelectorExpr as se:
+			se.Sel == x
+		case _:
+			false
+		}
+	case option.None:
+		false
+	}
+}

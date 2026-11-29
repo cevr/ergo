@@ -243,6 +243,9 @@ func dumpOne(i int, x contentmap.Expanded, miss []string, d load.Typed, deps Map
 	for g in diag.Lends(d.S, d.K) {
 		ds = ds.Append(g)
 	}
+	for g in diag.ExternValues(d.K) {
+		ds = ds.Append(g)
+	}
 	for g in diag.NeverReassigned(d.K.Files, d.K.U, d.K.Ps) {
 		ds = ds.Append(g)
 	}
