@@ -10,29 +10,7 @@ import os/host
 // Request is one call of orchestrate.Api: the hub's Request.
 type Request = orchestrateapi.Request
 
-func valueOf(text string) json.Value {
-	json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, text) catch {
-	case _:
-		json.Null
-	}
-}
-
 func textOf(v json.Value) string { json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v) }
-
-func untagged(v json.Value) json.Value {
-	match v {
-	case json.Object as o:
-		let mut members = []json.Member{}
-		for m in o.Members {
-			if m.Key != "_tag" {
-				members = members.Append(m)
-			}
-		}
-		json.Object{Members: members}
-	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
-		v
-	}
-}
 
 // Names are the tools' names, one per operation of orchestrate.Api, in its order.
 let Names = []string{"unit-open", "receipt-record", "unit-state", "unit-accept", "unit-land", "unit-close", "commitment-add", "commitment-assign", "commitment-land", "commitment-decide", "commitment-list", "queue-upsert", "queue-remove", "queue-list", "question-ask", "question-answer", "question-list", "unit-transfer", "landing-begin", "landing-end", "run-summary", "unit-list", "decision-record", "decision-list", "landing-record", "landing-list", "event-record", "event-log", "import-plan", "host-status", "host-processes", "host-readiness", "events-since"}
@@ -184,7 +162,7 @@ func Input(name string) json.Value {
 	case "events-since":
 		orchestrateapi.Schema(orchestrateapi.EventsSinceOp)
 	case _:
-		valueOf("{\"type\":\"object\",\"properties\":{}}")
+		json.Literal("{\"type\":\"object\",\"properties\":{}}")
 	}
 }
 
@@ -273,71 +251,71 @@ func Call(name string, arguments json.Value) Request fails mcp.ToolError | mcp.U
 func Arguments(r Request) (string, json.Value) {
 	match r {
 	case orchestrateapi.UnitOpenRequest as x:
-		("unit-open", untagged(valueOf(rpc.Encode(x.Input))))
+		("unit-open", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.ReceiptRecordRequest as x:
-		("receipt-record", untagged(valueOf(rpc.Encode(x.Input))))
+		("receipt-record", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.UnitStateRequest as x:
-		("unit-state", untagged(valueOf(rpc.Encode(x.Input))))
+		("unit-state", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.UnitAcceptRequest as x:
-		("unit-accept", untagged(valueOf(rpc.Encode(x.Input))))
+		("unit-accept", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.UnitLandRequest as x:
-		("unit-land", untagged(valueOf(rpc.Encode(x.Input))))
+		("unit-land", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.UnitCloseRequest as x:
-		("unit-close", untagged(valueOf(rpc.Encode(x.Input))))
+		("unit-close", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.CommitmentAddRequest as x:
-		("commitment-add", untagged(valueOf(rpc.Encode(x.Input))))
+		("commitment-add", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.CommitmentAssignRequest as x:
-		("commitment-assign", untagged(valueOf(rpc.Encode(x.Input))))
+		("commitment-assign", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.CommitmentLandRequest as x:
-		("commitment-land", untagged(valueOf(rpc.Encode(x.Input))))
+		("commitment-land", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.CommitmentDecideRequest as x:
-		("commitment-decide", untagged(valueOf(rpc.Encode(x.Input))))
+		("commitment-decide", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.CommitmentListRequest as x:
-		("commitment-list", untagged(valueOf(rpc.Encode(x.Input))))
+		("commitment-list", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.QueueUpsertRequest as x:
-		("queue-upsert", untagged(valueOf(rpc.Encode(x.Input))))
+		("queue-upsert", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.QueueRemoveRequest as x:
-		("queue-remove", untagged(valueOf(rpc.Encode(x.Input))))
+		("queue-remove", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.QueueListRequest as x:
-		("queue-list", untagged(valueOf(rpc.Encode(x.Input))))
+		("queue-list", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.QuestionAskRequest as x:
-		("question-ask", untagged(valueOf(rpc.Encode(x.Input))))
+		("question-ask", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.QuestionAnswerRequest as x:
-		("question-answer", untagged(valueOf(rpc.Encode(x.Input))))
+		("question-answer", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.QuestionListRequest as x:
-		("question-list", untagged(valueOf(rpc.Encode(x.Input))))
+		("question-list", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.UnitTransferRequest as x:
-		("unit-transfer", untagged(valueOf(rpc.Encode(x.Input))))
+		("unit-transfer", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.LandingBeginRequest as x:
-		("landing-begin", untagged(valueOf(rpc.Encode(x.Input))))
+		("landing-begin", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.LandingEndRequest as x:
-		("landing-end", untagged(valueOf(rpc.Encode(x.Input))))
+		("landing-end", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.RunSummaryRequest as x:
-		("run-summary", untagged(valueOf(rpc.Encode(x.Input))))
+		("run-summary", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.UnitListRequest as x:
-		("unit-list", untagged(valueOf(rpc.Encode(x.Input))))
+		("unit-list", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.DecisionRecordRequest as x:
-		("decision-record", untagged(valueOf(rpc.Encode(x.Input))))
+		("decision-record", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.DecisionListRequest as x:
-		("decision-list", untagged(valueOf(rpc.Encode(x.Input))))
+		("decision-list", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.LandingRecordRequest as x:
-		("landing-record", untagged(valueOf(rpc.Encode(x.Input))))
+		("landing-record", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.LandingListRequest as x:
-		("landing-list", untagged(valueOf(rpc.Encode(x.Input))))
+		("landing-list", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.EventRecordRequest as x:
-		("event-record", untagged(valueOf(rpc.Encode(x.Input))))
+		("event-record", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.EventLogRequest as x:
-		("event-log", untagged(valueOf(rpc.Encode(x.Input))))
+		("event-log", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.ImportPlanRequest as x:
-		("import-plan", untagged(valueOf(rpc.Encode(x.Input))))
+		("import-plan", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.HostStatusRequest as x:
-		("host-status", untagged(valueOf(rpc.Encode(x.Input))))
+		("host-status", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.HostProcessesRequest as x:
-		("host-processes", untagged(valueOf(rpc.Encode(x.Input))))
+		("host-processes", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.HostReadinessRequest as x:
-		("host-readiness", untagged(valueOf(rpc.Encode(x.Input))))
+		("host-readiness", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case orchestrateapi.EventsSinceRequest as x:
-		("events-since", untagged(valueOf(rpc.Encode(x.Input))))
+		("events-since", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	}
 }
 
@@ -349,71 +327,71 @@ func Show(o orchestrateapi.Outcome) json.Value fails mcp.ToolError {
 	case orchestrateapi.Done as done:
 		match done.Reply {
 		case orchestrateapi.UnitOpenReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.ReceiptRecordReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.UnitStateReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.UnitAcceptReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.UnitLandReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.UnitCloseReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.CommitmentAddReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.CommitmentAssignReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.CommitmentLandReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.CommitmentDecideReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.CommitmentListReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.QueueUpsertReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.QueueRemoveReply:
 			json.Null
 		case orchestrateapi.QueueListReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.QuestionAskReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.QuestionAnswerReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.QuestionListReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.UnitTransferReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.LandingBeginReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.LandingEndReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.RunSummaryReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.UnitListReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.DecisionRecordReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.DecisionListReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.LandingRecordReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.LandingListReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.EventRecordReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.EventLogReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.ImportPlanReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.HostStatusReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.HostProcessesReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.HostReadinessReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case orchestrateapi.EventsSinceReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		}
 	case orchestrateapi.Rejected as rejected:
 		match rejected.Failure {
@@ -1635,21 +1613,9 @@ func Tools() []mcp.Tool needs orchestrate.Api {
 }
 
 func carry(c Request, answer own func(c Request) orchestrateapi.Outcome) orchestrateapi.Outcome fails rpc.Transport {
-	let server = mcp.Server{Name: "carry", Version: "1", Tools: toolsOver(answer)}
 	let (name, arguments) = Arguments(c)
-	let message = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":" + rpc.Encode(name) + ",\"arguments\":" + textOf(arguments) + "}}"
-	match mcp.Handle(server, message) {
-	case mcp.Answered as a:
-		let result = json.Decode(json.Codec[mcp.Called]{MaxBytes: 0, MaxDepth: 0}, a.Result) catch {
-		case _:
-			return rpc.Transport{Reason: "a tool's result is not one: " + a.Result}
-		}
-		try ReadAnswer(c, result)
-	case mcp.Refused as e:
-		return rpc.Transport{Reason: "the server refused the call: " + e.Message}
-	case mcp.Silent:
-		return rpc.Transport{Reason: "the server did not answer the call"}
-	}
+	let result = try mcp.CallThrough(mcp.Server{Name: "carry", Version: "1", Tools: toolsOver(answer)}, name, arguments)
+	try ReadAnswer(c, result)
 }
 
 // Wire is the protocol as a transport of the hub's calls.

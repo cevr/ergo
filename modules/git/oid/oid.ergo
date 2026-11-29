@@ -121,25 +121,73 @@ func ShortHex(o OID, n int) string {
 	full[:n]
 }
 
-// Equal reports whether a and b have the same Format and identical raw bytes.
-func Equal(a OID, b OID) bool {
-	let sameFmt = match a.Format {
+// SameFormat reports whether a and b are one hash format.
+func SameFormat(a Format, b Format) bool {
+	match a {
 	case Sha1:
-		match b.Format {
+		match b {
 		case Sha1:
 			true
 		case Sha256:
 			false
 		}
 	case Sha256:
-		match b.Format {
+		match b {
 		case Sha1:
 			false
 		case Sha256:
 			true
 		}
 	}
-	sameFmt && slices.Equal(a.Raw, b.Raw)
+}
+
+// SameFormatIsTheRank: two formats are one exactly when their ranks are.
+law SameFormatIsTheRank(a Format, b Format) { SameFormat(a, b) == (formatRank(a) == formatRank(b)) }
+
+// Digest is the checksum Git writes at the end of a file of format (a
+// pack, its index, the index, a commit-graph, a multi-pack index): the
+// hash of data, by collision-checked SHA-1DC for Sha1 or SHA-256 for
+// Sha256.
+func Digest(format Format, data []byte) []byte fails Collision {
+	match format {
+	case Sha1:
+		let d = sha1dc.Sum(data) catch {
+		case sha1dc.CollisionDetected as c:
+			return Collision{Digest: hex.Encode(c.Digest)}
+		}
+		let mut out = slices.WithCapacity[byte](20)
+		for i in 0..20 {
+			out = out.Append(d[i])
+		}
+		out
+	case Sha256:
+		let h = sha256.New()
+		h.Write(data.Text())
+		h.Digest().Bytes()
+	}
+}
+
+// DigestIsTheObjectHash: the digest of an object's header and content is
+// its OID's raw bytes, ByteLen of them.
+law DigestIsTheObjectHash(format Format, content []byte) {
+	let mut framed = Header(Blob, content.Len())
+	for b in content {
+		framed = framed.Append(b)
+	}
+	let d = Digest(format, framed) catch {
+	case Collision:
+		return false
+	}
+	let id = HashObject(format, Blob, content) catch {
+	case Collision:
+		return false
+	}
+	d.Len() == ByteLen(format) && slices.Equal(d, id.Raw)
+}
+
+// Equal reports whether a and b have the same Format and identical raw bytes.
+func Equal(a OID, b OID) bool {
+	SameFormat(a.Format, b.Format) && slices.Equal(a.Raw, b.Raw)
 }
 
 func formatRank(f Format) int {

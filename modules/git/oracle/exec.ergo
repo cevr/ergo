@@ -8,6 +8,29 @@ func runGit(dir string, args []string, pathEnv Map[string, string], epoch int64)
 	try exec.Runner.Run(GitCommand(dir, args, pathEnv, epoch))
 }
 
+// Mismatch is a check of a test against git that did not hold: git
+// failed, or its answer differs from the package's. Reason says which.
+type Mismatch { Reason string }
+
+// RunGitOk is the standard output of git args in dir, run hermetically
+// (GitCommand) at the epoch of step; a non-zero status is a Mismatch
+// naming git's standard error.
+func RunGitOk(dir string, args []string, pathEnv Map[string, string], step int) string fails Mismatch | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
+	try RunGitOkWith(dir, args, "", pathEnv, step)
+}
+
+// RunGitOkWith is RunGitOk with stdin on git's standard input ("" for
+// none).
+func RunGitOkWith(dir string, args []string, stdin string, pathEnv Map[string, string], step int) string fails Mismatch | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
+	let base = GitCommand(dir, args, pathEnv, StepEpoch(step))
+	let cmd = if stdin == "" { base } else { exec.WithStdin(base, stdin) }
+	let res = try exec.Runner.Run(cmd)
+	if res.Status != 0 {
+		return Mismatch{Reason: "git failed: " + res.Stderr}
+	}
+	res.Stdout
+}
+
 func runGitChecked(op string, target string, dir string, args []string, pathEnv Map[string, string], epoch int64) exec.Result fails Missing | Corrupt | Ambiguous | InvalidRef | Conflict | CommandFailed | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
 	let r = try runGit(dir, args, pathEnv, epoch)
 	if r.Status != 0 {

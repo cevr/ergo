@@ -71,27 +71,20 @@ func Doc(op Op) string {
 	}
 }
 
-func valueOf(text string) json.Value {
-	json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, text) catch {
-	case _:
-		json.Null
-	}
-}
-
 // Schema is the JSON schema of op's arguments: an object whose keys are
 // its parameters' JSON keys, or the fields of its one record parameter.
 func Schema(op Op) json.Value {
 	match op {
 	case TakeOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"},\"cost\":{\"type\":\"integer\"}},\"required\":[\"key\",\"cost\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"},\"cost\":{\"type\":\"integer\"}},\"required\":[\"key\",\"cost\"]}")
 	case HoldOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"},\"cost\":{\"type\":\"integer\"}},\"required\":[\"key\",\"cost\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"},\"cost\":{\"type\":\"integer\"}},\"required\":[\"key\",\"cost\"]}")
 	case PeekOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"}},\"required\":[\"key\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"}},\"required\":[\"key\"]}")
 	case AdvanceOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"ms\":{\"type\":\"integer\"}},\"required\":[\"ms\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"ms\":{\"type\":\"integer\"}},\"required\":[\"ms\"]}")
 	case BucketsOp:
-		valueOf("{\"type\":\"object\",\"properties\":{}}")
+		json.Literal("{\"type\":\"object\",\"properties\":{}}")
 	}
 }
 

@@ -103,7 +103,7 @@ func buildCreate(v flag.Values) Cmd fails flag.Failure {
 }
 
 func buildClose(v flag.Values) Cmd fails flag.Failure {
-	let text = text(idArg, v)
+	let text = idArg.Text(v)
 	let id = strconv.Atoi(text) catch {
 	case strconv.Malformed, strconv.OutOfRange:
 		return flag.Invalid{Name: "id", Text: text, Reason: "not a task number"}
@@ -112,7 +112,7 @@ func buildClose(v flag.Values) Cmd fails flag.Failure {
 }
 
 func buildCompletion(v flag.Values) Cmd fails flag.Failure {
-	match text(shellArg, v) {
+	match shellArg.Text(v) {
 	case "bash":
 		Completion{Shell: Bash}
 	case "zsh":
@@ -131,15 +131,5 @@ func priority(name string) tasks.Priority {
 		p.Value
 	case option.None:
 		tasks.Medium
-	}
-}
-
-// text is the value of a required positional argument.
-func text(a flag.ArgSpec, v flag.Values) string {
-	match a.Get(v) {
-	case option.Some[string] as s:
-		s.Value
-	case option.None:
-		""
 	}
 }

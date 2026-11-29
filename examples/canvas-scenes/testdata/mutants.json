@@ -21,7 +21,7 @@
       "name": "fk12-ball-leaves-the-canvas",
       "origin": "wf10/fk12a",
       "file": "examples/canvas-scenes/balls/balls.ergo",
-      "from": "X: clamp(x, b.Radius, Width-b.Radius)",
+      "from": "X: math.Clamp(x, b.Radius, Width-b.Radius)",
       "to": "X: x",
       "rule": "A ball stays a radius inside the canvas (law BallsStayInBounds).",
       "anchor": {
@@ -165,8 +165,8 @@
       "name": "fk12-long-frame-uncapped",
       "origin": "wf10/fk12a",
       "file": "examples/canvas-scenes/flow/flow.ergo",
-      "from": "clamp(ms/1000.0, 0.0, deltaCap)",
-      "to": "clamp(ms/1000.0, 0.0, 1.0)",
+      "from": "math.Clamp(ms/1000.0, 0.0, deltaCap)",
+      "to": "math.Clamp(ms/1000.0, 0.0, 1.0)",
       "rule": "A frame counts at most 50 ms (case tour: frame 1000).",
       "anchor": {
         "tests": [
@@ -229,8 +229,8 @@
       "name": "fk12-slider-rounds-down",
       "origin": "wf10/fk12a",
       "file": "examples/canvas-scenes/flow/flow.ergo",
-      "from": "(clamp(v, lo, hi)-lo)/step+0.5)",
-      "to": "(clamp(v, lo, hi)-lo)/step)",
+      "from": "(math.Clamp(v, lo, hi)-lo)/step+0.5)",
+      "to": "(math.Clamp(v, lo, hi)-lo)/step)",
       "rule": "A slider takes the nearest step (law SlidersKeepTheirSteps).",
       "anchor": {
         "tests": [
