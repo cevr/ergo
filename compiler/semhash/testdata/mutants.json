@@ -14,8 +14,8 @@
       "name": "semhash-literal-in-shape",
       "file": "compiler/semhash/walk.ergo",
       "decl": "lit",
-      "from": "\ttag(w, syntax.TokKind(w.p, j))\n\tstrX(w, syntax.TokText(w.p, j))\n",
-      "to": "\ttag(w, syntax.TokKind(w.p, j))\n\tstr(w, syntax.TokText(w.p, j))\n",
+      "from": "\tstrX(w, text)\n\tspot(",
+      "to": "\tstr(w, text)\n\tspot(",
       "rule": "SHAPE erases a literal's text and keeps its kind.",
       "killers": ["compiler/semhash:law:LiteralsCountInExactAlone"]
     },
@@ -23,8 +23,8 @@
       "name": "semhash-literal-dropped",
       "file": "compiler/semhash/walk.ergo",
       "decl": "lit",
-      "from": "\ttag(w, syntax.TokKind(w.p, j))\n\tstrX(w, syntax.TokText(w.p, j))\n",
-      "to": "\ttag(w, syntax.TokKind(w.p, j))\n",
+      "from": "\tstrX(w, text)\n\tspot(",
+      "to": "\tspot(",
       "rule": "EXACT holds a literal's text.",
       "killers": ["compiler/semhash:law:LiteralsCountInExactAlone"]
     },
@@ -113,7 +113,7 @@
       "name": "semhash-open-import-full-path",
       "file": "compiler/semhash/walk.ergo",
       "decl": "imported",
-      "from": "\tstrO(w, lastElem(path) + \".\" + name)\n",
+      "from": "\tstrO(w, lastElem(path)+\".\"+name)\n",
       "to": "\tstrO(w, full)\n",
       "rule": "OPEN counts an imported name by its path's last element.",
       "killers": ["compiler/semhash:law:OpenNamesTheDifference"]
