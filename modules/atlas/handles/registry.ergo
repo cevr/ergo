@@ -141,12 +141,6 @@ func appendUniqueID(xs []handle.HandleID, id handle.HandleID) []handle.HandleID 
 	xs.Append(id)
 }
 
-func mapPut[K comparable, V](m Map[K, V], k K, v V) Map[K, V] {
-	let mut out = m
-	out[k] = v
-	out
-}
-
 func openInRegistry(dom handle.RegistryState, spec handle.OpenHandleSpec) handle.RegistryState fails RegistryRefusal {
 	handle.OpenRegistryHandle(dom, spec) catch {
 	case handle.HandleRefusal as r:
@@ -193,7 +187,7 @@ func OpenCallOrLand(reg Registry, spec handle.OpenHandleSpec, threadID handle.Th
 	Registry{
 		..reg,
 		Domain:  dom,
-		Entries: mapPut(reg.Entries, spec.ID, entry),
+		Entries: reg.Entries.Put(spec.ID, entry),
 		Order:   reg.Order.Append(spec.ID),
 	}
 }
@@ -230,7 +224,7 @@ func OpenHostHandle(reg Registry, spec handle.OpenHandleSpec, threadID handle.Th
 	Registry{
 		..reg,
 		Domain:  dom,
-		Entries: mapPut(reg.Entries, spec.ID, entry),
+		Entries: reg.Entries.Put(spec.ID, entry),
 		Order:   reg.Order.Append(spec.ID),
 	}
 }
@@ -256,7 +250,7 @@ func MarkHanded(reg Registry, callID handle.HandleID, spawnedID handle.HandleID)
 	Registry{
 		..reg,
 		Domain:      dom,
-		Entries:     mapPut(reg.Entries, callID, updated),
+		Entries:     reg.Entries.Put(callID, updated),
 		PendingWake: reg.PendingWake.Delete(callID),
 	}
 }
@@ -295,7 +289,7 @@ func Settle(reg Registry, id handle.HandleID, disp handle.Disposition, summary s
 			SettledAtMs: option.Some[int]{Value: nowMs},
 			WakeEmitted: shouldQueue,
 		}
-		mapPut(reg.Entries, id, updated)
+		reg.Entries.Put(id, updated)
 	} else {
 		reg.Entries
 	}
@@ -304,7 +298,7 @@ func Settle(reg Registry, id handle.HandleID, disp handle.Disposition, summary s
 		case option.Some[int]:
 			reg.PendingWake
 		case option.None:
-			mapPut(reg.PendingWake, id, nowMs)
+			reg.PendingWake.Put(id, nowMs)
 		}
 	} else {
 		reg.PendingWake
@@ -360,7 +354,7 @@ func PutValue(reg Registry, id handle.HandleID, payload string) Registry fails H
 	let stored = ValueEntry{ID: id, Session: entry.Session, Bytes: payload.Len(), Payload: payload}
 	Registry{
 		..reg,
-		RAMValues: mapPut(vals, id, stored),
+		RAMValues: vals.Put(id, stored),
 		RAMOrder:  nextOrder.Append(id),
 	}
 }
@@ -428,7 +422,7 @@ func DeliverFromHost(reg Registry, req HostDeliveryReq) (Registry, bool) fails H
 		case option.Some[int]:
 			reg.PendingWake
 		case option.None:
-			mapPut(reg.PendingWake, req.ID, req.NowMs)
+			reg.PendingWake.Put(req.ID, req.NowMs)
 		}
 	} else {
 		reg.PendingWake
@@ -436,7 +430,7 @@ func DeliverFromHost(reg Registry, req HostDeliveryReq) (Registry, bool) fails H
 	(Registry{
 		..reg,
 		Domain:      dom,
-		Entries:     mapPut(reg.Entries, req.ID, updated),
+		Entries:     reg.Entries.Put(req.ID, updated),
 		PendingWake: pending,
 	}, shouldQueue)
 }
@@ -462,7 +456,7 @@ func RetireOwnerCalls(reg Registry, deadOwner handle.OwnerID, nowMs int) (Regist
 			case option.None:
 				true
 			}
-			entries = mapPut(entries, id, UnifiedHandle{
+			entries = entries.Put(id, UnifiedHandle{
 				..e,
 				Disposition: handle.DispLost,
 				Summary:     "owner exited",
@@ -470,7 +464,7 @@ func RetireOwnerCalls(reg Registry, deadOwner handle.OwnerID, nowMs int) (Regist
 				WakeEmitted: shouldWake,
 			})
 			if shouldWake {
-				pending = mapPut(pending, id, nowMs)
+				pending = pending.Put(id, nowMs)
 			}
 		case option.None:
 		}
@@ -507,7 +501,7 @@ func CancelHandle(reg Registry, id handle.HandleID) Registry {
 	Registry{
 		..reg,
 		Domain:      dom,
-		Entries:     mapPut(reg.Entries, id, updated),
+		Entries:     reg.Entries.Put(id, updated),
 		PendingWake: reg.PendingWake.Delete(id),
 	}
 }
@@ -524,7 +518,7 @@ func CancelSession(reg Registry, session handle.SessionID) Registry {
 			if e.Session == session {
 				ram = ram.Delete(id)
 				if handle.IsOpen(e.Disposition) {
-					entries = mapPut(entries, id, UnifiedHandle{
+					entries = entries.Put(id, UnifiedHandle{
 						..e,
 						Disposition: handle.DispCancelled,
 						Summary:     "session deleted",
@@ -540,14 +534,14 @@ func CancelSession(reg Registry, session handle.SessionID) Registry {
 		Domain:          dom,
 		Entries:         entries,
 		ParkedSessions:  reg.ParkedSessions.Delete(session),
-		DeletedSessions: mapPut(reg.DeletedSessions, session, true),
+		DeletedSessions: reg.DeletedSessions.Put(session, true),
 		RAMValues:       ram,
 	}
 }
 
 // ArchiveSession marks session archived so ready wake letters park instead of resend looping.
 func ArchiveSession(reg Registry, session handle.SessionID) Registry {
-	Registry{..reg, ArchivedSessions: mapPut(reg.ArchivedSessions, session, true)}
+	Registry{..reg, ArchivedSessions: reg.ArchivedSessions.Put(session, true)}
 }
 
 // UnarchiveSession clears archived status and re-arms any parked handles for delivery.
@@ -565,7 +559,7 @@ func UnarchiveSession(reg Registry, session handle.SessionID) Registry {
 					case option.None:
 						0
 					}
-					pending = mapPut(pending, id, ts)
+					pending = pending.Put(id, ts)
 				}
 			case option.None:
 			}
@@ -744,7 +738,7 @@ func parkReadyHandles(reg Registry, session handle.SessionID, readyIDs []handle.
 		pending = pending.Delete(id)
 		parked = appendUniqueID(parked, id)
 	}
-	Registry{..reg, PendingWake: pending, ParkedSessions: mapPut(reg.ParkedSessions, session, parked)}
+	Registry{..reg, PendingWake: pending, ParkedSessions: reg.ParkedSessions.Put(session, parked)}
 }
 
 func deliverBurstHandles(reg Registry, readyIDs []handle.HandleID, items []handle.WakeHandle) (Registry, FlushOutcome) {
@@ -763,10 +757,10 @@ func deliverBurstHandles(reg Registry, readyIDs []handle.HandleID, items []handl
 		case option.None:
 			0
 		}
-		delivered = mapPut(delivered, did, prev+1)
+		delivered = delivered.Put(did, prev+1)
 		match entries.Get(id) {
 		case option.Some[UnifiedHandle] as s:
-			entries = mapPut(entries, id, UnifiedHandle{..s.Value, WakeDelivered: true})
+			entries = entries.Put(id, UnifiedHandle{..s.Value, WakeDelivered: true})
 		case option.None:
 		}
 	}

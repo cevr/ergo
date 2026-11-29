@@ -44,15 +44,6 @@ func isRootOrAuto(role subagent.AgentRole, isAutomation bool) bool {
 	}
 }
 
-func hasString(xs []string, target string) bool {
-	for x in xs {
-		if x == target {
-			return true
-		}
-	}
-	false
-}
-
 func removeString(xs []string, target string) []string {
 	let mut out = []string{}
 	for x in xs {
@@ -75,10 +66,10 @@ type SlotRequest {
 // RequestSlot grants an immediate slot to roots/automation and FIFO-queues extra non-root cells past 32.
 func RequestSlot(pool SlotPool, req SlotRequest) (SlotPool, SlotAcquireResult) {
 	if isRootOrAuto(req.Role, req.IsAutomation) {
-		let nextRoots = if hasString(pool.RootActive, req.CellID) { pool.RootActive } else { pool.RootActive.Append(req.CellID) }
+		let nextRoots = if slices.Contains(pool.RootActive, req.CellID) { pool.RootActive } else { pool.RootActive.Append(req.CellID) }
 		return (SlotPool{..pool, RootActive: nextRoots}, SlotGranted{CellID: req.CellID, RootExempt: true})
 	}
-	if hasString(pool.ActiveWorkers, req.CellID) {
+	if slices.Contains(pool.ActiveWorkers, req.CellID) {
 		return (pool, SlotGranted{CellID: req.CellID, RootExempt: false})
 	}
 	for i in 0..pool.WaitQueue.Len() {
@@ -120,7 +111,7 @@ func ExpireTimedOutWaiters(pool SlotPool, nowMs int) (SlotPool, []SlotAcquireRes
 // ReleaseSlot frees an active slot (or queued entry) and promotes the earliest unexpired FIFO waiter.
 func ReleaseSlot(pool SlotPool, cellID string, nowMs int) (SlotPool, option.Option[string]) {
 	let nextRoots = removeString(pool.RootActive, cellID)
-	let wasWorker = hasString(pool.ActiveWorkers, cellID)
+	let wasWorker = slices.Contains(pool.ActiveWorkers, cellID)
 	let mut nextWorkers = removeString(pool.ActiveWorkers, cellID)
 	let mut nextQ = []SlotWaitEntry{}
 	for w in pool.WaitQueue {

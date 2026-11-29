@@ -119,22 +119,14 @@ func NewAtlasServer(store memory.Store, cfg ServerConfig, nowFn own func() int64
 
 type bodyOutcome = bodyText{text string} | bodyFailed{resp http.Response}
 
-func jsonBodyResponse(status int, body string) http.Response {
-	http.Response{
-		Status: status,
-		Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}},
-		Body:   body,
-	}
-}
-
 func readJSONBodyText(req http.Request) bodyOutcome {
 	match req.Body {
 	case http.Buffered as b:
 		bodyText{text: b.Text}
 	case http.BodyTooLarge:
-		bodyFailed{resp: jsonBodyResponse(413, "{\"error\":\"request body too large\"}")}
+		bodyFailed{resp: http.JSON(413, "{\"error\":\"request body too large\"}")}
 	case http.BodyReadFailed as rf:
-		bodyFailed{resp: jsonBodyResponse(400, "{\"error\":\"\(rf.Reason)\"}")}
+		bodyFailed{resp: http.JSON(400, "{\"error\":\"\(rf.Reason)\"}")}
 	}
 }
 
@@ -220,23 +212,23 @@ func handleWellnessHTTP(srv AtlasServer) http.Response {
 	let rep = api.EvaluateWellness(api.StoreOf(srv.Service), srv.Cap, srv.Policy, srv.Now())
 	let status = if rep.Status == "unhealthy" { 503 } else { 200 }
 	let body = json.Encode(json.Codec[api.WellnessReport]{MaxBytes: 0, MaxDepth: 0}, rep)
-	jsonBodyResponse(status, body)
+	http.JSON(status, body)
 }
 
 func handleCapacityHTTP(srv AtlasServer) http.Response {
 	let rep = srv.Service.HostCapacityGet(api.HostCapacityInput{Volumes: srv.Policy.Volumes}) catch {
 	case memory.InvalidInput as e:
-		return jsonBodyResponse(400, "{\"error\":\"\(e.Reason)\"}")
+		return http.JSON(400, "{\"error\":\"\(e.Reason)\"}")
 	case api.HostCapacityFailed as e:
-		return jsonBodyResponse(503, "{\"error\":\"\(e.Reason)\"}")
+		return http.JSON(503, "{\"error\":\"\(e.Reason)\"}")
 	}
-	jsonBodyResponse(200, json.Encode(json.Codec[api.HostCapacityReport]{MaxBytes: 0, MaxDepth: 0}, rep))
+	http.JSON(200, json.Encode(json.Codec[api.HostCapacityReport]{MaxBytes: 0, MaxDepth: 0}, rep))
 }
 
 func handleRpcHTTP(srv AtlasServer, req http.Request) http.Response {
 	let op = strings.TrimSpace(strings.Slice(req.Path, 5, req.Path.Len()))
 	if op == "" {
-		return jsonBodyResponse(400, "{\"error\":\"missing /rpc/<Operation> path segment\"}")
+		return http.JSON(400, "{\"error\":\"missing /rpc/<Operation> path segment\"}")
 	}
 	let payload = match readJSONBodyText(req) {
 	case bodyText as ok:
@@ -248,9 +240,9 @@ func handleRpcHTTP(srv AtlasServer, req http.Request) http.Response {
 		apirpc.Handle(op, payload)
 	} catch {
 	case rpc.Failed as f:
-		return jsonBodyResponse(422, f.Text)
+		return http.JSON(422, f.Text)
 	}
-	jsonBodyResponse(200, res)
+	http.JSON(200, res)
 }
 
 func isMcpRoutePath(path string) bool {
@@ -286,7 +278,7 @@ func HandleHTTP(srv AtlasServer, req http.Request) http.Response needs http.Stre
 		})
 		return httpmcp.Handle(ep, req)
 	}
-	jsonBodyResponse(404, "{\"error\":\"not found\"}")
+	http.JSON(404, "{\"error\":\"not found\"}")
 }
 
 // RunCLI dispatches one generated CLI invocation against srv.Service.

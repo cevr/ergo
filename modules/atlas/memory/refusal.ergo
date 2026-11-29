@@ -1,4 +1,5 @@
 import option
+import slices
 
 // RefusalHoldRecord is one admission hold atlas's refusal desk placed: its scope ("model", "login" or "pool"), the login and model it is about, and when it ends (Unix ms).
 type RefusalHoldRecord {
@@ -64,7 +65,7 @@ func decideRefusalCmd(cmd CmdRecordRefusal) []Event fails Refusal {
 
 func applyRefusalRecorded(s State, e EvRefusalRecorded) State {
 	let key = RefusalEntryKey(e.Entry)
-	State{..s, Refusals: s.Refusals.Put(key, e.Entry), RefusalOrder: appendUniqueString(s.RefusalOrder, key)}
+	State{..s, Refusals: s.Refusals.Put(key, e.Entry), RefusalOrder: slices.AppendUnique(s.RefusalOrder, key)}
 }
 
 func refusalEntries(s State) []RefusalEntry {

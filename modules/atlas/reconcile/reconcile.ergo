@@ -102,15 +102,6 @@ type ReconcilePlan {
 	DeliveredWakeIDs     []string,
 }
 
-func containsString(items []string, target string) bool {
-	for _, s in items {
-		if s == target {
-			return true
-		}
-	}
-	false
-}
-
 func settleTurnAsLost(ts turn.TurnState) turn.TurnState {
 	let dis = match ts.Phase {
 	case turn.PhaseUnsure:
@@ -200,7 +191,7 @@ func reconcileWakePass(wakes []WakeRecord) ([]WakeAction, []WakeRecord, []string
 	let mut nextWakes = []WakeRecord{}
 	let mut deliveredIDs = []string{}
 	for _, w in wakes {
-		if w.Delivered || containsString(deliveredIDs, w.DeliveryID) {
+		if w.Delivered || slices.Contains(deliveredIDs, w.DeliveryID) {
 			wakePlans = wakePlans.Append(PlanSkipAlreadyDeliveredWake{DeliveryID: w.DeliveryID, HandleID: w.HandleID})
 			nextWakes = nextWakes.Append(w)
 		} else {

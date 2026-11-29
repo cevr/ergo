@@ -91,15 +91,6 @@ func requireText(field string, value string) string fails memory.InvalidInput {
 	trimmed
 }
 
-func optToOption[T](v json.Optional[T]) option.Option[T] {
-	match v {
-	case json.Present[T] as p:
-		option.Some[T]{Value: p.Value}
-	case json.Absent:
-		option.None
-	}
-}
-
 func optionToJson[T](v option.Option[T]) json.Optional[T] {
 	match v {
 	case option.Some[T] as some:
@@ -173,7 +164,7 @@ func parsePermission(field string, raw string) adapter.PermissionMode fails memo
 }
 
 func parseLinkOrigin(kindOpt json.Optional[string], targetOpt json.Optional[string]) thread.LinkOrigin fails memory.InvalidInput {
-	let kind = match optToOption[string](kindOpt) {
+	let kind = match json.OptionOf[string](kindOpt) {
 	case option.Some[string] as k:
 		strings.TrimSpace(k.Value)
 	case option.None:
