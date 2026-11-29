@@ -761,6 +761,7 @@ func (e *encoder) encFieldsLawReach(v *LawReach) {
 	e.encPos(v.Rbrack)
 	e.encT1(v.Invariant)
 	e.encPtrIdent(v.Pred)
+	e.encPtrIdent(v.To)
 }
 
 func (e *encoder) encLawReach(v LawReach) { e.encFieldsLawReach(&v) }
@@ -779,6 +780,7 @@ func (e *encoder) encFieldsMachineEntry(v *MachineEntry) {
 	e.encT1(v.Name)
 	e.encPos(v.Colon)
 	e.encExpr(v.Value)
+	e.encT1(v.Fair)
 }
 
 func (e *encoder) encMachineEntry(v MachineEntry) { e.encFieldsMachineEntry(&v) }
@@ -806,6 +808,7 @@ func (e *encoder) encFieldsMachineType(v *MachineType) {
 	e.encExpr(v.Work)
 	e.encExpr(v.Exit)
 	e.encT15(v.Laws)
+	e.encT19(v.Fair)
 }
 
 func (e *encoder) encMachineType(v MachineType) { e.encFieldsMachineType(&v) }
@@ -2732,6 +2735,7 @@ func (d *decoder) decFieldsLawReach(v *LawReach) {
 	v.Rbrack = d.decPos()
 	v.Invariant = d.decT1()
 	v.Pred = d.decPtrIdent()
+	v.To = d.decPtrIdent()
 }
 
 func (d *decoder) decLawReach() (v LawReach) {
@@ -2753,6 +2757,7 @@ func (d *decoder) decFieldsMachineEntry(v *MachineEntry) {
 	v.Name = d.decT1()
 	v.Colon = d.decPos()
 	v.Value = d.decExpr()
+	v.Fair = d.decT1()
 }
 
 func (d *decoder) decMachineEntry() (v MachineEntry) {
@@ -2783,6 +2788,7 @@ func (d *decoder) decFieldsMachineType(v *MachineType) {
 	v.Work = d.decExpr()
 	v.Exit = d.decExpr()
 	v.Laws = d.decT15()
+	v.Fair = d.decT19()
 }
 
 func (d *decoder) decMachineType() (v MachineType) {

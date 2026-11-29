@@ -284,6 +284,12 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 
 **Invariant law**: A machine law `law L always p` or `law L sometimes p`, with `p` a pure function from the machine's state to `bool`. `always` holds when every reachable state satisfies `p`, the start included; `sometimes` holds when one does, shown by a shortest witness run. See [types](docs/spec/types.md#laws) Laws 13.
 
+**Liveness law**: A machine law `law L leadsto p q`: every fair run that meets a state where `p` holds meets, there or later, one where `q` holds. Its dual `law L never leadsto p q` holds when some fair run does not, shown by a lasso. Decided only on the machine's whole graph. See [types](docs/spec/types.md#laws) Laws 13.
+
+**Fairness**: A machine's promise that a signal is sent: the entry `fair weak V` makes each signal of the variant `V` **weakly fair** (it is not enabled forever without being sent), `fair strong V` **strongly fair** (it is not enabled again and again without being sent). A signal is **enabled** at a state when its step goes to another state. A **fair run** keeps every promise; a signal with no fairness promises nothing, so a run may stop sending it. See [types](docs/spec/types.md#laws) Laws 13.
+
+**Lasso**: The counterexample of a liveness law, or the witness of its dual: a shortest run (the stem) to a state where `p` holds and `q` does not, then a cycle of signals a fair run repeats forever, where `q` never holds (an empty cycle: the run stays). Printed as signals with its replay command.
+
 **Provider law**: A law with a `needs` clause. It is checked against every provider bound to that capability.
 
 **Derived type**: A type declared `type T derive E`. The checker evaluates the plan `E`, a `content.Plan`, at check time, and the mapper it names gives `T`, the types `T` needs, and the parse function, failure and laws that `T` owns, as ordinary declarations of `T`'s package. See [patterns](docs/spec/patterns.md).
