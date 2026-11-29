@@ -2806,6 +2806,39 @@
       "killers": ["internal/selfhostcheck:TestIRS4R3Cutover"]
     },
     {
+      "name": "lower-s4r3-fold-read",
+      "origin": "wf10/selfhost/S4-LOWER-CUTOVER-R3",
+      "file": "compiler/lower/lower.ergo",
+      "decl": "callee",
+      "from": "\t\t\treturn aCall{name: name, method: false, args: args, folded: option.Some[Cv]{Value: cvOf(fv.V)}}",
+      "to": "\t\t\treturn stop(\"call on constants (fold)\")",
+      "rule": "A closed call the fold table holds a constant for is that constant, as Go's ir_constfold.go builds it (PortS4r3FoldSum, PortS4r3FoldGreet).",
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]},
+      "killers": ["internal/selfhostcheck:TestIRS4R3Cutover"]
+    },
+    {
+      "name": "lower-s4r3-fold-kept",
+      "origin": "wf10/selfhost/S4-LOWER-CUTOVER-R3",
+      "file": "compiler/fold/fold.ergo",
+      "decl": "siteEntry",
+      "from": "\t\treturn option.Some[foldfacts.Entry]{Value: foldfacts.Kept}",
+      "to": "\t\treturn option.None",
+      "rule": "A closed call the evaluator refuses is Kept: Go keeps it as written, a plain call (PortS4r3FoldKept).",
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]},
+      "killers": ["internal/selfhostcheck:TestIRS4R3Cutover"]
+    },
+    {
+      "name": "lower-s4r3-fold-site",
+      "origin": "wf10/selfhost/S4-LOWER-CUTOVER-R3",
+      "file": "compiler/fold/fold.ergo",
+      "decl": "Table",
+      "from": "\t\t\t\t\t\tfoldfacts.Add(&t, foldfacts.Key(path, f, at), e)",
+      "to": "\t\t\t\t\t\tfoldfacts.Add(&t, foldfacts.Key(path, f, at+1), e)",
+      "rule": "A table entry is keyed by its call's own site (package, file, offset): lower finds it there and nowhere else (PortS4r3FoldSum; the table law foldSitesOnly).",
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]},
+      "killers": ["internal/selfhostcheck:TestIRS4R3Cutover"]
+    },
+    {
       "name": "lower-s4r3-row-erased",
       "origin": "wf10/selfhost/S4-LOWER-CUTOVER-R3",
       "file": "compiler/lower/generics.ergo",

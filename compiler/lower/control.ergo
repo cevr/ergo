@@ -1055,6 +1055,9 @@ func controlObserve(st fnb, binds localBinds, p mut controlPlan, x dense.ID[synt
 				}
 			case option.None:
 				let call = try callee(st, binds, x, ce)
+				if call.folded != option.None {
+					return
+				}
 				let whole = dense.Unpack(p.memoAt) == option.Some[dense.ID[syntax.Node]]{Value: x}
 				p.memoAt = dense.NoID[syntax.Node]()
 				if whole && p.loopStack.Len() > 0 && (try memoInvariant(st, binds, *p, x, call)) {

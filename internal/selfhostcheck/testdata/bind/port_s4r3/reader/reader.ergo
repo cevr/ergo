@@ -140,3 +140,15 @@ func PortS4r3Steps(s string) int {
 	}
 	acc
 }
+
+func PortS4r3Seven() int { 7 }
+
+func PortS4r3Greet(s string) string { "hi " + s }
+
+func PortS4r3Ten(n int) int { 10 / n }
+
+func PortS4r3FoldSum(x int) int { PortS4r3Seven() + x }
+
+func PortS4r3FoldGreet() string { PortS4r3Greet("there") }
+
+func PortS4r3FoldKept(x int) int { PortS4r3Ten(0) + x }

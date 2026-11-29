@@ -107,7 +107,7 @@ func mergeEntryOf(st fnb, binds localBinds, p mut controlPlan, value dense.ID[sy
 }
 
 func mergeKey(st fnb, binds localBinds, p controlPlan, call aCall) option.Option[mergeEntry] fails Unported {
-	if call.method {
+	if call.method || call.folded != option.None {
 		return option.None
 	}
 	let mut args = []string{}
