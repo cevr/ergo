@@ -2308,6 +2308,150 @@
       "killers": [
         "modules/atlas/serve:law:ARefusedImageKeepsTheOldServing"
       ]
+    },
+    {
+      "name": "atlas-serve-core-answer-tells-nothing",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/desk.ergo",
+      "decl": "tellOutcome",
+      "from": "\tlet _ = tellLocked(d, r.Session, r.Orchestrator, kind, text) catch {\n\tcase Untold:\n\t\treturn false\n\t}\n\ttrue\n",
+      "to": "\tlet _ = kind\n\tlet _ = text\n\ttrue\n",
+      "rule": "Every refusal Answer records is told: one durable notice to its orchestrator.",
+      "killers": [
+        "modules/atlas/refusal:law:EveryRefusalIsTold"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-tell-keeps-no-notice",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/mail.ergo",
+      "decl": "tellLocked",
+      "from": "\tif !putEntry(d, notice, \"desk-\\(n)-\\(id)\") {\n\t\treturn Untold{Reason: \"the desk's ledger did not store the notice\"}\n\t}\n",
+      "to": "\tlet _ = notice\n",
+      "rule": "A told notice is in the ledger, so a restarted desk reads it back.",
+      "killers": [
+        "modules/atlas/refusal:law:EveryRefusalIsTold"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-take-marks-nothing",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/mail.ergo",
+      "decl": "TakeNotices",
+      "from": "\t\t\t\tlet e memory.RefusalEntry = taken\n",
+      "to": "\t\t\t\tlet e memory.RefusalEntry = x\n",
+      "rule": "A notice taken is marked taken in the ledger, so no restart gives it again.",
+      "killers": [
+        "modules/atlas/refusal:law:NoNoticeTakenTwice"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-owner-never-told",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/mail.ergo",
+      "decl": "Escalated",
+      "from": "now-n.Raised >= NoticeBound()",
+      "to": "now-n.Raised >= NoticeBound()+1000",
+      "rule": "A notice left unacknowledged for NoticeBound desk events reaches the owner.",
+      "killers": [
+        "modules/atlas/refusal:law:NoNoticeTakenTwice"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-owner-told-at-once",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/mail.ergo",
+      "decl": "Escalated",
+      "from": "now-n.Raised >= NoticeBound()",
+      "to": "now-n.Raised >= 0",
+      "rule": "No notice reaches the owner before its orchestrator has had NoticeBound desk events to acknowledge it.",
+      "killers": [
+        "modules/atlas/refusal:law:NoNoticeTakenTwice"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-ack-ignored",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/mail.ergo",
+      "decl": "Escalated",
+      "from": "\t!n.Acked && n.Orchestrator != Owner()",
+      "to": "\tn.Orchestrator != Owner()",
+      "rule": "An acknowledged notice never reaches the owner.",
+      "killers": [
+        "modules/atlas/refusal:law:NoNoticeTakenTwice"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-steer-redelivered",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/mail.ergo",
+      "decl": "UnitNext",
+      "from": "\t\t\tif s.Unit == unit && !s.Delivered {\n",
+      "to": "\t\t\tif s.Unit == unit {\n",
+      "rule": "A steer reaches its unit's worker once, across restarts and cutovers.",
+      "killers": [
+        "modules/atlas/refusal:law:SteerReachesTheWorkerOnce"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-steer-to-any-unit",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/mail.ergo",
+      "decl": "UnitNext",
+      "from": "\t\t\tif s.Unit == unit && !s.Delivered {\n",
+      "to": "\t\t\tif !s.Delivered {\n",
+      "rule": "A steer reaches only the worker of the unit it is for.",
+      "killers": [
+        "modules/atlas/refusal:law:SteerReachesTheWorkerOnce"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-notice-model-retold",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/delivery.ergo",
+      "decl": "StepNotice",
+      "from": "\t\tif !noticeHeld(w) || noticeTaken(w, fault) || w.Told >= 2 {\n",
+      "to": "\t\tif !noticeHeld(w) || w.Told >= 2 {\n",
+      "rule": "In the model, a notice taken is never taken again.",
+      "killers": [
+        "modules/atlas/refusal:law:NoticeDelivery.ToldAtMostOnce"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-steer-model-unmarked",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/delivery.ergo",
+      "decl": "StepSteer",
+      "from": "\t\tcase SteerSound:\n\t\t\tw.Marked = true\n",
+      "to": "\t\tcase SteerSound:\n\t\t\tw.Marked = false\n",
+      "rule": "In the model, a delivered steer is marked delivered in the ledger, so it is not given twice.",
+      "killers": [
+        "modules/atlas/refusal:law:SteerDelivery.DeliveredOnce"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-steer-ended-delivered",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/api/backend.ergo",
+      "decl": "UnitSteer",
+      "from": "\t\tif tv.Value.Thread.Archived {\n",
+      "to": "\t\tif false && tv.Value.Thread.Archived {\n",
+      "rule": "A steer to an ended (archived) unit is SteerUnitEnded, never stored.",
+      "killers": [
+        "modules/atlas/api:law:Api.ApiUnitSteerOutcomes"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-steer-unknown-delivered",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/api/backend.ergo",
+      "decl": "UnitSteer",
+      "from": "\tcase option.None:\n\t\treturn UnitSteerOutput{Outcome: SteerUnknownUnit{Unit: unit}}\n",
+      "to": "\tcase option.None:\n",
+      "rule": "A steer to a unit atlas does not know is SteerUnknownUnit.",
+      "killers": [
+        "modules/atlas/api:law:Api.ApiUnitSteerOutcomes"
+      ]
     }
   ]
 }

@@ -352,6 +352,18 @@ func handle[R](tag string, payload string, answer func(r Request) apiapi.Outcome
 		case apiapi.StartSteerReply as reply:
 			let v = reply.Value
 			rpc.Encode(v)
+		case apiapi.UnitSteerReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case apiapi.UnitNextReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case apiapi.NoticeTakeReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case apiapi.NoticeAckReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
 		case apiapi.PoolViewReply as reply:
 			let v = reply.Value
 			exactApiPoolViewOutput(v) catch {
@@ -796,6 +808,10 @@ func Fits(r Request, o apiapi.Outcome) bool {
 				return false
 			}
 		case apiapi.StartSteerReply:
+		case apiapi.UnitSteerReply:
+		case apiapi.UnitNextReply:
+		case apiapi.NoticeTakeReply:
+		case apiapi.NoticeAckReply:
 		case apiapi.PoolViewReply as reply:
 			exactApiPoolViewOutput(reply.Value) catch {
 			case rpc.Unrepresentable:

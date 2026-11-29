@@ -65,6 +65,14 @@ type PoolHoldTransitionRequest = apiapi.PoolHoldTransitionRequest
 
 type StartSteerRequest = apiapi.StartSteerRequest
 
+type UnitSteerRequest = apiapi.UnitSteerRequest
+
+type UnitNextRequest = apiapi.UnitNextRequest
+
+type NoticeTakeRequest = apiapi.NoticeTakeRequest
+
+type NoticeAckRequest = apiapi.NoticeAckRequest
+
 type PoolViewRequest = apiapi.PoolViewRequest
 
 type KernelSnapshotSaveRequest = apiapi.KernelSnapshotSaveRequest
