@@ -317,22 +317,35 @@ func countOps(xs []RCOp, dup bool) int {
 	n
 }
 
-// PinnedSlots are f's reference-counted slots whose address goes further
-// than the ops that read and write through it (Load, Store, StorePtr,
-// FieldGet, FieldSet): into another slot, a call, a record. Such a slot
+// PinnedSlots are f's reference-counted slots of FrameSlots. Such a slot
 // is memory the frame owns, not a value compiler/perceus can follow: it
 // starts zeroed, every read through a pointer dups what it reads, every
 // store drops what it replaces, and it is dropped when the function
 // returns (lowerFunc; Escaped keeps its address inside the frame and
 // the calls it makes).
 func PinnedSlots(p nativeobj.Package, f nativeobj.Func) Map[int, bool] {
+	let mut out = Map[int, bool]{}
+	for s, _ in FrameSlots(f) {
+		if IsRC(p, f.Slots[s]) {
+			out = out.Put(s, true)
+		}
+	}
+	out
+}
+
+// FrameSlots are f's slots, of any type, whose address goes further than
+// the ops that read and write through it (Load, Store, StorePtr,
+// FieldGet, FieldSet): into another slot, a call, a record. Such a slot
+// must be memory the frame owns; every other slot may live where the
+// target keeps values (a register, a WASM local), its address taken only
+// by the ops that read and write through it, which a target may lower as
+// the slot's own reads and writes.
+func FrameSlots(f nativeobj.Func) Map[int, bool] {
 	let mut to = Map[int, int]{}
 	for op in f.Ops {
 		match op {
 		case nativeobj.AddrOf as x:
-			if IsRC(p, f.Slots[x.Of]) {
-				to = to.Put(x.Dst, x.Of)
-			}
+			to = to.Put(x.Dst, x.Of)
 		case _:
 		}
 	}

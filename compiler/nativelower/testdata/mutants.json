@@ -344,6 +344,18 @@
       "killers": [
         "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
       ]
+    },
+    {
+      "name": "nativelower-scope-role-ignored",
+      "origin": "nativelower env",
+      "file": "compiler/nativelower/irfront.ergo",
+      "decl": "unitOf",
+      "from": "\t\trecords = records.Append(native.RecordDecl{Name: sc.Value.Type[1:sc.Value.Type.Len()], PkgPath: \"\", Exported: false, Fields: []native.FieldDecl{}})\n",
+      "to": "",
+      "rule": "The head's scope role declares the frame scope's type, so an environment that carries the owning with's scope field lowers (env-held-forms: use lowers). Written in the backend crunch (2026-11-29); killed by hand, the judging run is owed.",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
     }
   ]
 }
