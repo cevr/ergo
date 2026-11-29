@@ -278,6 +278,7 @@ func RefusalsOfIR(src IRSource) []FuncRefusal fails NotLowered {
 	case nativeobj.Malformed as m:
 		return refuse("ir", "malformed", m.Why)
 	}
+	let lowerable = native.Lowerable(u)
 	let n = u.IR.Funcs.Len()
 	let nameOf = func(fi int) string { u.IR.Strs[int(u.IR.Funcs[fi].Name)] }
 	for fi in 0..n {
@@ -297,7 +298,7 @@ func RefusalsOfIR(src IRSource) []FuncRefusal fails NotLowered {
 				sigs = sigs.Append(u.Sigs[fi])
 			}
 		}
-		let res = lowerEach(native.Unit{..u, IR: ir.File{..u.IR, Funcs: funcs}, Sigs: sigs}) catch {
+		let res = lowerEach(native.Unit{..lowerable, IR: ir.File{..u.IR, Funcs: funcs}, Sigs: sigs}) catch {
 		case NotLowered as r:
 			let colon = strings.Index(r.Why, ": ")
 			let mut blamed = -1

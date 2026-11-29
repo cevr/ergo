@@ -2689,9 +2689,91 @@ func function(u Unit, tp mut typePool, callees Map[string, calleeInfo], globals 
 // Refusals are, for each function of u's IR in order, why the native
 // route does not lower it, "" when it does: the function's body lowered
 // alone, against the callees whose signatures lower (a call of another is
-// refused in the caller). A type of the unit that does not lower refuses
-// every function by it.
-func Refusals(u Unit) []string fails nativeobj.Malformed {
+// refused in the caller). A record or interface of the unit that does not
+// lower is left out (lowerableTypes), and a function refused by its name
+// says why it does not lower: "type NAME (why)".
+func Refusals(u0 Unit) []string fails nativeobj.Malformed {
+	let (u, typeWhy) = lowerableTypes(u0)
+	let raw = try refusalsOf(u)
+	let mut out = slices.WithCapacity[string](raw.Len())
+	for r in raw {
+		let mut w = r
+		for name, why in typeWhy {
+			if strings.HasSuffix(r, "type "+name) {
+				w = r + " (" + why + ")"
+			}
+		}
+		out = out.Append(w)
+	}
+	out
+}
+
+// lowerableTypes is u without the records and interfaces whose fields or
+// methods do not lower, each probed against every other type's name, to
+// a fixpoint; and why each left out does not lower.
+func lowerableTypes(u Unit) (Unit, Map[string, string]) {
+	let mut v = u
+	let mut why = Map[string, string]{}
+	for {
+		let mut changed = false
+		let bare = func(rs []RecordDecl) []RecordDecl {
+			let mut out = []RecordDecl{}
+			for r in rs {
+				out = out.Append(RecordDecl{..r, Fields: []FieldDecl{}})
+			}
+			out
+		}
+		let bareIfaces = func(is []IfaceDecl) []IfaceDecl {
+			let mut out = []IfaceDecl{}
+			for i in is {
+				out = out.Append(IfaceDecl{..i, Methods: []MethodDecl{}})
+			}
+			out
+		}
+		let mut keep = []RecordDecl{}
+		for k, r in v.Records {
+			let mut rs = bare(v.Records)
+			rs[k] = r
+			let mut tp = newTypePool(v.Imports.Len())
+			let probe = Unit{..v, Records: rs, Interfaces: bareIfaces(v.Interfaces), Unions: []UnionDecl{}}
+			registerRecords(&tp, probe) catch {
+			case nativeobj.Refused as e:
+				why[r.Name] = e.Why
+				changed = true
+				continue
+			}
+			keep = keep.Append(r)
+		}
+		let mut keepIfaces = []IfaceDecl{}
+		for k, ic in v.Interfaces {
+			let mut is = bareIfaces(v.Interfaces)
+			is[k] = ic
+			let mut tp = newTypePool(v.Imports.Len())
+			let probe = Unit{..v, Records: bare(v.Records), Interfaces: is, Unions: []UnionDecl{}}
+			registerRecords(&tp, probe) catch {
+			case nativeobj.Refused as e:
+				why[ic.Name] = e.Why
+				changed = true
+				continue
+			}
+			keepIfaces = keepIfaces.Append(ic)
+		}
+		v = Unit{..v, Records: keep, Interfaces: keepIfaces}
+		if !changed {
+			break
+		}
+	}
+	(v, why)
+}
+
+// Lowerable is u without the records and interfaces that do not lower
+// (lowerableTypes): the unit whose functions Refusals judges.
+func Lowerable(u Unit) Unit {
+	let (v, _) = lowerableTypes(u)
+	v
+}
+
+func refusalsOf(u Unit) []string fails nativeobj.Malformed {
 	if u.Sigs.Len() != u.IR.Funcs.Len() {
 		return nativeobj.Malformed{Why: "\(u.Sigs.Len()) signatures for \(u.IR.Funcs.Len()) functions"}
 	}
