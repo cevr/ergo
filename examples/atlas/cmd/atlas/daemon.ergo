@@ -2,8 +2,11 @@ import atlas/drill
 import atlas/settings
 import daemon github.com/cevr/ergo/modules/atlas/serve
 import exec
+import github.com/cevr/ergo/modules/atlas/api
 import github.com/cevr/ergo/modules/atlas/api/serve
 import github.com/cevr/ergo/modules/atlas/cutover
+import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/refusal
 import github.com/cevr/ergo/modules/atlas/sqlite
 import http
 import io
@@ -196,6 +199,7 @@ func serveRound(d servingDaemon, world daemon.HandoverWorld, stops signal.Watche
 	}
 	server.Stop()
 	out.Println("rolled back: \(reason)")
+	tellDaemonRefusal(d.Srv, refusal.DeclinedCutover, "the cutover was declined, epoch=\(d.Epoch) keeps serving: \(reason)")
 	let again = daemon.RollBackListener(keep) catch {
 	case daemon.ServeError as e:
 		return daemonFailed(e)
@@ -299,6 +303,7 @@ func runTakeOver(srv serve.AtlasServer, store sqlite.Store, mode serveTakeOver, 
 		match read {
 		case daemon.ImageRefused as r:
 			let said = "declined the cutover: the image was refused (\(r.Reason))"
+			tellDaemonRefusal(srv, refusal.RefusedImage, "the successor refused the state image: \(r.Reason)")
 			try leaveBeforeCommit(ln, ctl, children, conn, said)
 			return failExit(1, "atlas serve: declined the cutover: \(r.Reason)")
 		case daemon.ImageMapped:
@@ -326,7 +331,23 @@ func runTakeOver(srv serve.AtlasServer, store sqlite.Store, mode serveTakeOver, 
 	}
 }
 
-func runServe(srv serve.AtlasServer, store sqlite.Store, parsed settings.ParsedArgs, nowFn func() int64) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+// tellDaemonRefusal records one notice of a refusal of the daemon itself (a declined cutover, a refused state image) on srv's desk, addressed to the owner, its orchestrator, and says which.
+func tellDaemonRefusal(srv serve.AtlasServer, kind refusal.RefusalKind, text string) needs os.Ambient | io.Console {
+	let out = io.NewHost()
+	let id = refusal.Tell(api.DeskOf(srv.Service), "atlas-local", refusal.Owner(), kind, text) catch {
+	case refusal.Untold as e:
+		out.Println("untold: \(e.Reason)")
+		return
+	}
+	out.Println("told: \(id) (\(refusal.KindName(kind))) to \(refusal.Owner())")
+}
+
+func runServe(plain serve.AtlasServer, store sqlite.Store, parsed settings.ParsedArgs, nowFn func() int64) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	let desk = refusal.OpenDesk(store, nowFn()) catch {
+	case memory.StoreFailed as e:
+		return failExit(1, "atlas serve: the refusal desk: \(e.Reason)")
+	}
+	let srv = serve.AtlasServer{..plain, Service: api.WithDesk(plain.Service, desk)}
 	let mode = parseServeMode(parsed.Rest) catch {
 	case settings.ConfigError as e:
 		return failExit(2, "atlas serve: \(e.Field): \(e.Reason)")
