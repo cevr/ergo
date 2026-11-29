@@ -1,6 +1,6 @@
 //go:build linux || darwin || dragonfly || freebsd || netbsd || openbsd
 
-package stdlib_test
+package pkgs_test
 
 import (
 	"bytes"

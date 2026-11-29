@@ -1,4 +1,4 @@
-package stdlib_test
+package pkgs_test
 
 import (
 	"bufio"

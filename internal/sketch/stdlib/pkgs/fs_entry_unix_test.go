@@ -1,6 +1,6 @@
 //go:build linux || darwin || freebsd || openbsd || netbsd || dragonfly
 
-package stdlib_test
+package pkgs_test
 
 import (
 	iofs "io/fs"
