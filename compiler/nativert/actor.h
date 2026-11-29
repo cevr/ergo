@@ -247,8 +247,9 @@ uint32_t ergo_sup_stop_child(ErgoSup *s, uint64_t id);
 /* The children's ids in start order, up to cap of them; their count. */
 uint32_t ergo_sup_children(ErgoSup *s, uint64_t *ids, uint32_t cap);
 uint32_t ergo_sup_restarts_of(ErgoSup *s, uint64_t id);
-/* Stops every child, last started first, then the supervisor: 0, or
-   ERGO_SUP_GAVE_UP when it had given up. */
+/* Stops every child, last started first, then the supervisor: 0,
+   ERGO_SUP_GAVE_UP when it had given up, or ERGO_EXIT_DEFECTED when a
+   start defected. */
 uint32_t ergo_sup_shutdown(ErgoSup *s);
 ErgoActor *ergo_sup_actor(ErgoSup *s);
 void ergo_sup_release(ErgoSup *s);

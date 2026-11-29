@@ -165,6 +165,8 @@ static const uint32_t cls_size[NCLS] = {24u, 48u, ERGO_ACTOR_RECORD_BYTES, TIMER
 _Static_assert(sizeof(Node) <= 24, "a node fits its class");
 _Static_assert(sizeof(struct ErgoActorMonitor) <= 48 && sizeof(struct ErgoActorLink) <= 48, "small class");
 _Static_assert(sizeof(Feed) <= 48 && sizeof(struct ErgoActorWork) <= 48 && sizeof(Ext) <= 48, "small class");
+/* compiler/nativeabi/actor.ergo, ActorExtBytes and ActorTimerBytes. */
+_Static_assert(TIMER_CLASS == 160u, "an armed timer is 160 bytes");
 
 enum { SLAB_BYTES = 64u * 1024u, CACHE_MAX = 64u, CACHE_MOVE = 32u };
 
