@@ -1,6 +1,6 @@
 # Native Bodies of Go-Bound Externs
 
-Status: **round 1 implemented** for the pure memory and strings group (STD-EXTERNS-NATIVE, 2026-11-29). The native-lower lane reads the rows once its seam lands; until then the file format below is PROVISIONAL.
+Status: **round 1 implemented** for the pure memory and strings group (STD-EXTERNS-NATIVE, 2026-11-29). The rows are in the shape `compiler/nativert.ParseRows` reads (native-lower, 1055150142); the native route refuses an Ergo row by name until it links Ergo functions for externs.
 
 std declares 4,995 `extern go` functions, 4,659 of them in `std/gostd`. The 162 surveyed mains reach 578 of them: 363 through examples and 215 through the compiler's commands. The native route links only what its runtime table holds, which was one function (`IOPrint`), and 1,519 example functions failed first on a missing extern (native-lower survey, ledger P, b4a1ccf4c). This page sets the rule that gives each Go-bound extern a native body, and records how round 1 applied it.
 
@@ -18,9 +18,9 @@ For each extern, the first form that fits is used:
 
 | primitive | operations | law |
 |---|---|---|
-| slice memory | `Append`, `MakeSlice`, `Slice` window, `Clone`, `Concat`, `Repeat`, `TakeAt` | `core.AppendAddsOne`, `core.MakeSliceIsEmpty`, `core.SliceIsAWindow`, `core.CopiesAgree` |
-| text memory | string `Slice`, `Bytes`, `Text`, `AppendString`, `AppendBytes`, `AppendFrom`, `Grow`, `RuneText` | `core.TextPrimitivesAgree` |
-| map copy | `Map.Clone` | `core.MapCloneIsACopy` |
+| slice memory | `Append`, `MakeSlice`, `Slice` window, `Clone`, `Concat`, `Repeat`, `TakeAt` | `slices.AppendAddsOne`, `slices.MakeSliceIsEmpty`, `slices.SliceIsAWindow`, `slices.CopiesAgree` |
+| text memory | string `Slice`, `Bytes`, `Text`, `AppendString`, `AppendBytes`, `AppendFrom`, `Grow`, `RuneText` | `slices.TextPrimitivesAgree` |
+| map copy | `Map.Clone` | `slices.MapCloneIsACopy` |
 | writer buffer pool | `strings.Hint`, `Borrow`, `Give` (the allocator's free list) | `strings.BorrowLendsAnEmptyBuffer` |
 | arena slot take | `arena.takeValue` | `arena.ModelAgrees` |
 | defect raise | `rpc.Die`, `rpc.Refuse` (and the prelude's `Unreachable`) | `rpc.WireAgreesWithGo` |
@@ -29,9 +29,9 @@ For each extern, the first form that fits is used:
 
 ## Rows: `native.externs`
 
-The two routes must sometimes differ, and no build flag chooses between them. The route itself chooses. The Go route links the `extern go` declaration. The native route links the row's target and never reads the Go binding. The rows are data in a file named `native.externs` at a module's root. Any module that declares Go-bound externs can ship this file at its own root, for example a board or atlas module that binds Go, and give native bodies the same way. std's file is `internal/sketch/std/native.externs`; it grants std nothing another module cannot have. Each line holds four tab-separated fields: the extern (the IR `pcall`'s Go package path and name), the kind (`ergo` or `prim`), the target (for `ergo`, `PACKAGE.function`, with the extern's parameters and results; for `prim`, the primitive's name), and the law that holds the target equal to the binding. A body that serves both routes has no row. `TestNativeExternRowsResolve` (`internal/sketch/std`) checks that every row names a declared extern, an existing target and an existing law.
+The two routes must sometimes differ, and no build flag chooses between them. The route itself chooses. The Go route links the `extern go` declaration. The native route links the row's target and never reads the Go binding. The rows are data in a file named `native.externs` at a module's root. Any module that declares Go-bound externs can ship this file at its own root, for example a board or atlas module that binds Go, and give native bodies the same way. std's file is `internal/sketch/std/native.externs`; it grants std nothing another module cannot have. `native.externs` is in the shape `compiler/nativert.ParseRows` reads. An Ergo row has three tab-separated fields: the extern (the IR `pcall`'s Go package path, `.`, the name), the package, and the function that has the extern's parameters and results. A C row, `PATH.NAME`, `c`, an `ergo_` symbol, the parameters and the results, is the form a primitive takes once `compiler/nativert` implements it. The laws are a second data file, `native.laws`, beside it. Each row gives the extern and the `PACKAGE.Law` that holds its implementation equal to the binding. A third field names the runtime primitive when no Ergo function implements the extern; round 1 has 39 such rows, and they get C rows when the runtime defines their symbols. A body that serves both routes has no row. `TestNativeExternRowsResolve` (`internal/sketch/std`) checks both files: every row names a declared extern, every Ergo row names an existing function and has exactly one law row, and every law exists.
 
-The bodies sit beside the functions they replace, in `native.ergo` in that package (strconv, utf8, strings, bits, math, crc32, slices, json, rpc, config, build). The primitives' laws are in `core/native.ergo`. Unicode classes, case mapping, folding and `strconv.IsPrint` read tables generated from this Go toolchain's `unicode` (`utf8/tables.ergo`, `strings/tables.ergo`, `strconv/tables.ergo`). `TestUnicodeTablesAreCurrent` writes them (`-update-unicode-tables`) and checks that they are current.
+The bodies sit beside the functions they replace, in `native.ergo` in that package (strconv, utf8, strings, bits, math, crc32, slices, json, rpc, config, build). The primitives' laws are in `slices/primitives.ergo`. Unicode classes, case mapping, folding and `strconv.IsPrint` read tables generated from this Go toolchain's `unicode` (`utf8/tables.ergo`, `strings/tables.ergo`, `strconv/tables.ergo`). `TestUnicodeTablesAreCurrent` writes them (`-update-unicode-tables`) and checks that they are current.
 
 ## Laws
 
@@ -49,4 +49,24 @@ The survey's regular expression put 176 reached externs in this group. Of these,
 
 ## Cost
 
-The rule's cost law: on the same inputs, a body may take no more instructions than the Go binding. Where it takes more, it is a defect, to be fixed or named with its cause. Round 1's measurement is in its request (`perf stat -e instructions:u`, 200,000 calls per function, ten most-called functions). Each body there is compiled by the Go backend. The native lowering's own count is owed to `NB-4`/`NB-6C` once these bodies lower.
+The rule's cost law: on the same inputs, a body may take no more instructions than the Go binding. Where it takes more, it is a defect, to be fixed or named with its cause. Round 1 measured the ten most-called functions with `perf stat -e instructions:u`. Each program makes 200,000 calls on the same four texts (two number texts for Atoi), and the loop is the same on both sides. The body side is the std body copied into the program and compiled by the Go backend. The Go side is std's Go-bound function.
+
+| function | body | Go binding | body / Go |
+|---|---:|---:|---:|
+| strings.HasPrefix | 6,327,219 | 6,904,113 | 0.92 |
+| strings.ToLower | 121,490,616 | 136,665,493 | 0.89 |
+| strconv.Quote | 287,094,363 | 468,722,057 | 0.61 |
+| strings.TrimSpace | 22,054,130 | 16,008,324 | 1.38 |
+| strconv.FormatInt | 90,455,169 | 69,246,818 | 1.31 |
+| strconv.Itoa | 72,918,954 | 56,024,427 | 1.30 |
+| strconv.Atoi | 63,925,777 | 43,912,899 | 1.46 |
+| strings.ReplaceAll | 221,448,004 | 151,142,419 | 1.47 |
+| strings.Split | 197,882,980 | 120,015,434 | 1.65 |
+| strings.Index | 46,389,452 | 24,283,813 | 1.91 |
+
+Three bodies are cheaper than Go: HasPrefix, ToLower (an ASCII pass that returns its argument when there is nothing to map) and Quote (an ASCII path that skips the decoder). By the rule they could replace the Go binding on both routes; that change of the Go route is owed to the unit that removes the bindings. The seven slower bodies keep their rows, and the Go route keeps its binding. Each is a named defect:
+
+- **One copy too many (FormatInt, Itoa, TrimSpace, Atoi).** `Text()` copies the byte buffer into a new string. Go writes the digits into a stack array and makes one string from it, and returns a substring for TrimSpace with no bounds check per byte. Atoi also returns through the typed-failure result shape, where Go returns `(int, error)` with a nil error. Fix: a primitive that moves a buffer into a string without copying (the text-memory row, `Text` of an owned buffer), owed to `NB-4`'s Perceus lowering. When the buffer's count is one, the native route reuses it in place. (inferred from the lowered shape, not profiled)
+- **No vector search (Index, Split, ReplaceAll).** Go's `strings.Index`, `IndexByte` and `Count` are `internal/bytealg` assembly (SSE/AVX2 on amd64). The bodies are byte loops. Fix: a `bytealg`-class primitive in the one-instruction row (index of a byte, index of a short text), or the vectorizer of `NB-6C`. (inferred)
+
+These counts are for the Go backend. The native lowering's own count is owed to `NB-4`/`NB-6C` once these bodies lower.

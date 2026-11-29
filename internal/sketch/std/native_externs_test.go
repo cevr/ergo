@@ -9,20 +9,18 @@ import (
 	"testing"
 )
 
-// TestNativeExternRowsResolve holds each row of native.externs (the native
-// bodies of std's Go-bound externs, docs/specs/native-backend/std-externs.md)
-// to an extern std declares, a target that exists (an Ergo function of the
-// named package for an ergo row) and a law of the named package, so the
-// native route never reads a row that names nothing.
+// TestNativeExternRowsResolve holds native.externs (the native bodies of
+// std's Go-bound externs, docs/specs/native-backend/std-externs.md, in
+// compiler/nativert's ParseRows shape) and native.laws (each one's
+// agreement law) to what std declares: every row names an extern std
+// declares, an Ergo row a function of the named package, every law a law
+// of its package, and each Ergo row has exactly one law row; so the native
+// route never reads a row that names nothing.
 func TestNativeExternRowsResolve(t *testing.T) {
-	text, err := os.ReadFile("native.externs")
-	if err != nil {
-		t.Fatal(err)
-	}
 	declared := map[string]bool{}
 	pkgText := map[string]string{}
 	externRe := regexp.MustCompile(`(?m)^extern go (\S+) func `)
-	err = filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".ergo") {
 			return err
 		}
@@ -39,42 +37,86 @@ func TestNativeExternRowsResolve(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	seen := map[string]bool{}
-	rows := 0
+	has := func(pkg, kind, name string) bool {
+		return regexp.MustCompile(`(?m)^` + kind + ` ` + regexp.QuoteMeta(name) + `[\[(]`).MatchString(pkgText[pkg])
+	}
+	ergoRows := map[string]bool{}
+	for _, r := range rowsOf(t, "native.externs") {
+		ext, f := r.f[0], r.f[1:]
+		if !declared[ext] {
+			t.Errorf("native.externs:%d: std declares no extern go %s", r.line, ext)
+		}
+		switch {
+		case len(f) == 4 && f[0] == "c":
+			if !strings.HasPrefix(f[1], "ergo_") {
+				t.Errorf("native.externs:%d: c symbol %q does not start ergo_", r.line, f[1])
+			}
+		case len(f) == 2 && f[0] != "c":
+			if ergoRows[ext] {
+				t.Errorf("native.externs:%d: %s has two rows", r.line, ext)
+			}
+			ergoRows[ext] = true
+			if !has(f[0], "func", f[1]) {
+				t.Errorf("native.externs:%d: package %s has no func %s", r.line, f[0], f[1])
+			}
+		default:
+			t.Errorf("native.externs:%d: neither PATH.NAME, PACKAGE, FUNCTION nor PATH.NAME, c, SYMBOL, PARAMS, RESULTS", r.line)
+		}
+	}
+	lawRows := map[string]bool{}
+	for _, r := range rowsOf(t, "native.laws") {
+		ext := r.f[0]
+		if len(r.f) != 2 && len(r.f) != 3 {
+			t.Errorf("native.laws:%d: %d fields, want EXTERN, LAW and an optional PRIMITIVE", r.line, len(r.f))
+			continue
+		}
+		if lawRows[ext] {
+			t.Errorf("native.laws:%d: %s has two rows", r.line, ext)
+		}
+		lawRows[ext] = true
+		if !declared[ext] {
+			t.Errorf("native.laws:%d: std declares no extern go %s", r.line, ext)
+		}
+		if len(r.f) == 2 && !ergoRows[ext] {
+			t.Errorf("native.laws:%d: %s names no primitive and has no native.externs row", r.line, ext)
+		}
+		pkg, law, _ := strings.Cut(r.f[1], ".")
+		if !has(pkg, "law", law) {
+			t.Errorf("native.laws:%d: package %s has no law %s", r.line, pkg, law)
+		}
+	}
+	for ext := range ergoRows {
+		if !lawRows[ext] {
+			t.Errorf("native.externs: %s has no native.laws row", ext)
+		}
+	}
+	if len(ergoRows) == 0 {
+		t.Error("native.externs has no rows")
+	}
+}
+
+type row struct {
+	line int
+	f    []string
+}
+
+// rowsOf are file's tab-separated rows, '#' lines and empty lines left out.
+func rowsOf(t *testing.T, file string) []row {
+	text, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []row
 	for i, line := range strings.Split(string(text), "\n") {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		rows++
 		f := strings.Split(line, "\t")
-		if len(f) != 4 {
-			t.Errorf("native.externs:%d: %d fields, want 4: %q", i+1, len(f), line)
+		if strings.LastIndex(f[0], ".") <= 0 {
+			t.Errorf("%s:%d: %q is not PATH.NAME", file, i+1, f[0])
 			continue
 		}
-		ext, kind, target, law := f[0], f[1], f[2], f[3]
-		if seen[ext] {
-			t.Errorf("native.externs:%d: %s has two rows", i+1, ext)
-		}
-		seen[ext] = true
-		if !declared[ext] {
-			t.Errorf("native.externs:%d: std declares no extern go %s", i+1, ext)
-		}
-		lawPkg, lawName, _ := strings.Cut(law, ".")
-		if !regexp.MustCompile(`(?m)^law ` + regexp.QuoteMeta(lawName) + `\(`).MatchString(pkgText[lawPkg]) {
-			t.Errorf("native.externs:%d: package %s has no law %s", i+1, lawPkg, lawName)
-		}
-		switch kind {
-		case "ergo":
-			pkg, fn, _ := strings.Cut(target, ".")
-			if !regexp.MustCompile(`(?m)^func ` + regexp.QuoteMeta(fn) + `[\[(]`).MatchString(pkgText[pkg]) {
-				t.Errorf("native.externs:%d: package %s has no func %s", i+1, pkg, fn)
-			}
-		case "prim":
-		default:
-			t.Errorf("native.externs:%d: kind %q is neither ergo nor prim", i+1, kind)
-		}
+		out = append(out, row{line: i + 1, f: f})
 	}
-	if rows == 0 {
-		t.Error("native.externs has no rows")
-	}
+	return out
 }

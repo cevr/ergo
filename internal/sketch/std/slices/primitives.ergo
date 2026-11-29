@@ -1,9 +1,9 @@
 // The laws of the memory primitives the native runtime provides
 // (docs/specs/native-backend/std-externs.md, the primitive set): the
-// prelude's slice, string, byte and Map operations, which every native
-// body is written over. Each law states what a primitive does on the Go
-// route, where runtime/v1's body is the reference; the native route's
-// primitive is held to the same law.
+// prelude's slice, string, byte and Map-copy operations, which every
+// native body is written over. Each law states what a primitive does on
+// the Go route, where runtime/v1's body is the reference; the native
+// route's primitive is held to the same law.
 
 // AppendAddsOne: Append is xs with x last, and leaves xs as it was.
 law AppendAddsOne(xs []int, x int) {

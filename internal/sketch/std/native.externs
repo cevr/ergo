@@ -1,143 +1,101 @@
-# native.externs: the native bodies of this module's Go-bound externs
-# (docs/specs/native-backend/std-externs.md). Any module that declares Go-bound
-# externs may ship this file at its root; std's is this one. PROVISIONAL: the
-# native-lower lane reads it once its seam lands.
+# native.externs: the native bodies of this module's Go-bound externs, in
+# compiler/nativert's ParseRows shape (docs/specs/native-backend/std-externs.md).
+# Any module that declares Go-bound externs may ship this file at its root;
+# std's is this one.
 #
-# One row per extern, four tab-separated fields:
-#   EXTERN  the IR pcall the Go route calls: Go package path, ".", function
-#   KIND    ergo: an Ergo function of this module replaces the call natively
-#           prim: a runtime primitive the native route provides (a small set)
-#   TARGET  ergo: PACKAGE.function, same parameters and results as the extern
-#           prim: the primitive's name
-#   LAW     PACKAGE.Law that holds TARGET equal to the Go binding on the Go route
-# An extern whose Ergo body serves both routes has no row: its function is
-# ordinary Ergo. TestNativeExternRowsResolve holds every row to a declared
-# extern, an existing target and an existing law.
-strconv.FormatInt	ergo	strconv.formatInt	strconv.FormatAgreesWithGo
-strconv.FormatUint	ergo	strconv.formatUint	strconv.FormatAgreesWithGo
-strconv.Itoa	ergo	strconv.itoa	strconv.FormatAgreesWithGo
-strconv.FormatBool	ergo	strconv.formatBool	strconv.FormatAgreesWithGo
-ergo.local/prototype/runtime/v1.StrconvAppendInt	ergo	strconv.appendInt	strconv.FormatAgreesWithGo
-ergo.local/prototype/runtime/v1.StrconvAppendUint	ergo	strconv.appendUint	strconv.FormatAgreesWithGo
-ergo.local/prototype/runtime/v1.StrconvAtoi	ergo	strconv.atoi	strconv.ParseAgreesWithGo
-ergo.local/prototype/runtime/v1.StrconvParseInt	ergo	strconv.parseInt	strconv.ParseAgreesWithGo
-ergo.local/prototype/runtime/v1.StrconvUnquote	ergo	strconv.unquote	strconv.QuoteAgreesWithGo
-strconv.Quote	ergo	strconv.quote	strconv.QuoteAgreesWithGo
-strconv.QuoteRune	ergo	strconv.quoteRune	strconv.QuoteAgreesWithGo
-ergo.local/prototype/runtime/v1.UTF8DecodeRuneInString	ergo	utf8.decodeRune	utf8.DecodeAgreesWithGo
-unicode/utf8.DecodeRuneInString	ergo	utf8.decodeRunePair	utf8.DecodePairAgreesWithGo
-unicode/utf8.RuneCountInString	ergo	utf8.runeCount	utf8.DecodeAgreesWithGo
-unicode/utf8.ValidString	ergo	utf8.validString	utf8.DecodeAgreesWithGo
-unicode/utf8.ValidRune	ergo	utf8.validRune	utf8.EncodeAgreesWithGo
-unicode/utf8.RuneLen	ergo	utf8.runeLen	utf8.EncodeAgreesWithGo
-ergo.local/prototype/runtime/v1.UTF8AppendRune	ergo	utf8.appendRune	utf8.EncodeAgreesWithGo
-unicode.IsLetter	ergo	utf8.isLetter	utf8.ClassesAgreeWithGo
-unicode.IsDigit	ergo	utf8.isDigit	utf8.ClassesAgreeWithGo
-unicode.IsUpper	ergo	utf8.isUpper	utf8.ClassesAgreeWithGo
-unicode.IsPunct	ergo	utf8.isPunct	utf8.ClassesAgreeWithGo
-unicode.IsSymbol	ergo	utf8.isSymbol	utf8.ClassesAgreeWithGo
-unicode.IsSpace	ergo	utf8.isSpace	utf8.ClassesAgreeWithGo
-strings.HasPrefix	ergo	strings.hasPrefix	strings.SearchAgreesWithGo
-strings.HasSuffix	ergo	strings.hasSuffix	strings.SearchAgreesWithGo
-strings.TrimPrefix	ergo	strings.trimPrefix	strings.SearchAgreesWithGo
-strings.TrimSuffix	ergo	strings.trimSuffix	strings.SearchAgreesWithGo
-strings.Index	ergo	strings.index	strings.SearchAgreesWithGo
-strings.IndexByte	ergo	strings.indexByte	strings.SearchAgreesWithGo
-strings.LastIndex	ergo	strings.lastIndex	strings.SearchAgreesWithGo
-strings.Contains	ergo	strings.contains	strings.SearchAgreesWithGo
-strings.ContainsRune	ergo	strings.containsRune	strings.SearchAgreesWithGo
-strings.IndexAny	ergo	strings.indexAny	strings.SearchAgreesWithGo
-strings.LastIndexAny	ergo	strings.lastIndexAny	strings.SearchAgreesWithGo
-strings.Count	ergo	strings.count	strings.SearchAgreesWithGo
-strings.Compare	ergo	strings.compare	strings.SearchAgreesWithGo
-strings.Split	ergo	strings.split	strings.SplitAgreesWithGo
-strings.SplitN	ergo	strings.splitN	strings.SplitAgreesWithGo
-strings.Fields	ergo	strings.fields	strings.SplitAgreesWithGo
-strings.TrimSpace	ergo	strings.trimSpace	strings.TrimAgreesWithGo
-strings.TrimLeft	ergo	strings.trimLeft	strings.TrimAgreesWithGo
-strings.TrimRight	ergo	strings.trimRight	strings.TrimAgreesWithGo
-strings.ReplaceAll	ergo	strings.replaceAll	strings.TrimAgreesWithGo
-strings.Repeat	ergo	strings.repeat	strings.TrimAgreesWithGo
-strings.ToValidUTF8	ergo	strings.toValidUTF8	strings.TrimAgreesWithGo
-strings.ToLower	ergo	strings.toLower	strings.CaseAgreesWithGo
-strings.ToUpper	ergo	strings.toUpper	strings.CaseAgreesWithGo
-strings.EqualFold	ergo	strings.equalFold	strings.CaseAgreesWithGo
-math/bits.OnesCount64	prim	bits.onesCount64	bits.CountsAgreeWithGo
-math/bits.TrailingZeros64	prim	bits.trailingZeros64	bits.CountsAgreeWithGo
-math/bits.LeadingZeros64	prim	bits.leadingZeros64	bits.CountsAgreeWithGo
-math/bits.Len64	ergo	bits.len64	bits.CountsAgreeWithGo
-math/bits.OnesCount	ergo	bits.onesCount	bits.CountsAgreeWithGo
-math/bits.TrailingZeros	ergo	bits.trailingZeros	bits.CountsAgreeWithGo
-math/bits.LeadingZeros	ergo	bits.leadingZeros	bits.CountsAgreeWithGo
-math/bits.Len	ergo	bits.lenUint	bits.CountsAgreeWithGo
-math/bits.RotateLeft64	ergo	bits.rotateLeft64	bits.CountsAgreeWithGo
-math/bits.RotateLeft32	ergo	bits.rotateLeft32	bits.CountsAgreeWithGo
-ergo.local/prototype/runtime/v1.BitsAdd64	ergo	bits.add64	bits.WideAgreesWithGo
-ergo.local/prototype/runtime/v1.BitsSub64	ergo	bits.sub64	bits.WideAgreesWithGo
-ergo.local/prototype/runtime/v1.BitsMul64	prim	bits.mul64	bits.WideAgreesWithGo
-ergo.local/prototype/runtime/v1.BitsDiv64	prim	bits.div64	bits.DivAgreesWithGo
-math.Abs	ergo	math.abs	math.ExactAgreesWithGo
-math.IsNaN	ergo	math.isNaN	math.ExactAgreesWithGo
-math.IsInf	ergo	math.isInf	math.ExactAgreesWithGo
-math.Inf	ergo	math.inf	math.ExactAgreesWithGo
-math.NaN	ergo	math.nan	math.ExactAgreesWithGo
-math.Trunc	ergo	math.trunc	math.ExactAgreesWithGo
-math.Floor	ergo	math.floor	math.ExactAgreesWithGo
-math.Ceil	ergo	math.ceil	math.ExactAgreesWithGo
-math.Round	ergo	math.round	math.ExactAgreesWithGo
-math.Float64bits	prim	bitcast	math.BitCastsRoundTrip
-math.Float64frombits	prim	bitcast	math.BitCastsRoundTrip
-math.Float32bits	prim	bitcast	math.BitCastsRoundTrip
-math.Float32frombits	prim	bitcast	math.BitCastsRoundTrip
-math.Sqrt	prim	sqrt	math.SqrtIsCorrectlyRounded
-math.FMA	prim	fma	math.SqrtIsCorrectlyRounded
-ergo.local/prototype/runtime/v1.CmpMax	prim	max	cmp.MaxMinAreGoBuiltins
-ergo.local/prototype/runtime/v1.CmpMin	prim	min	cmp.MaxMinAreGoBuiltins
-hash/crc32.ChecksumIEEE	ergo	crc32.checksumBody	crc32.ChecksumAgreesWithGo
-hash/crc32.Update	ergo	crc32.updateBody	crc32.ChecksumAgreesWithGo
-sort.SearchInts	ergo	slices.searchInts	slices.SortsAgreeWithGo
-ergo.local/prototype/runtime/v1.SlicesSort	ergo	slices.sortBody	slices.SortsAgreeWithGo
-ergo.local/prototype/runtime/v1.SlicesSortFunc	ergo	slices.sortFuncBody	slices.SortsAgreeWithGo
-ergo.local/prototype/runtime/v1.SlicesSortStableFunc	ergo	slices.sortStableFuncBody	slices.SortsAgreeWithGo
-ergo.local/prototype/runtime/v1.SlicesDelete	ergo	slices.deleteBody	slices.SortsAgreeWithGo
-slices.Clip	ergo	slices.clipBody	slices.ClipAndGrowKeepElements
-slices.Grow	ergo	slices.growBody	slices.ClipAndGrowKeepElements
-ergo.local/prototype/runtime/v1.JSONAppendQuoted	ergo	json.appendQuotedBody	json.AppendAgreesWithGo
-ergo.local/prototype/runtime/v1.JSONAppendQuotedBytes	ergo	json.appendQuotedBytesBody	json.AppendAgreesWithGo
-ergo.local/prototype/runtime/v1.JSONAppendInt	ergo	json.appendIntBody	json.AppendAgreesWithGo
-ergo.local/prototype/runtime/v1.JSONAppendUint	ergo	json.appendUintBody	json.AppendAgreesWithGo
-ergo.local/prototype/runtime/v1.JSONAppendBool	ergo	json.appendBoolBody	json.AppendAgreesWithGo
-ergo.local/prototype/runtime/v1.JSONIsNumber	ergo	json.isNumberBody	json.AppendAgreesWithGo
-ergo.local/prototype/runtime/v1/rpc.RPCTagged	ergo	rpc.taggedBody	rpc.WireAgreesWithGo
-ergo.local/prototype/runtime/v1/rpc.RPCExact	ergo	rpc.exactBody	rpc.WireAgreesWithGo
-ergo.local/prototype/runtime/v1/rpc.RPCExactUint	ergo	rpc.exactUintBody	rpc.WireAgreesWithGo
-ergo.local/prototype/runtime/v1.ConfigFlagKey	ergo	config.flagKeyBody	config.FlagKeyAgreesWithGo
-ergo.local/prototype/runtime/v1.BuildInFold	ergo	build.inFoldBody	build.BuiltAnswersAgree
-ergo.local/prototype/runtime/v1.BuildKnown	ergo	build.knownBody	build.BuiltAnswersAgree
-ergo.local/prototype/runtime/v1.BuildHole	ergo	build.holeBody	build.BuiltAnswersAgree
-ergo.local/prototype/runtime/v1.Append	prim	append	core.AppendAddsOne
-ergo.local/prototype/runtime/v1.WithCapacity	prim	makeslice	core.MakeSliceIsEmpty
-ergo.local/prototype/runtime/v1.SlicesSlice	prim	slicewindow	core.SliceIsAWindow
-ergo.local/prototype/runtime/v1.StringsSlice	prim	strslice	core.TextPrimitivesAgree
-ergo.local/prototype/runtime/v1.StringsBytes	prim	strbytes	core.TextPrimitivesAgree
-ergo.local/prototype/runtime/v1.StringsBuilderAppend	prim	appendstr	core.TextPrimitivesAgree
-ergo.local/prototype/runtime/v1.StringsBuilderAppendBytes	prim	appendbytes	core.TextPrimitivesAgree
-ergo.local/prototype/runtime/v1.StringsBuilderAppendFrom	prim	appendfrom	core.TextPrimitivesAgree
-ergo.local/prototype/runtime/v1.StringsBuilderGrow	prim	growbytes	core.TextPrimitivesAgree
-ergo.local/prototype/runtime/v1.StringsBuilderText	prim	text	core.TextPrimitivesAgree
-ergo.local/prototype/runtime/v1.UTF8String	prim	text	core.TextPrimitivesAgree
-ergo.local/prototype/runtime/v1.UTF8RuneText	prim	runetext	core.TextPrimitivesAgree
-ergo.local/prototype/runtime/v1.CivilText	prim	text	core.TextPrimitivesAgree
-ergo.local/prototype/runtime/v1.SlicesClone	prim	clone	core.CopiesAgree
-ergo.local/prototype/runtime/v1.SlicesConcat	prim	concat	core.CopiesAgree
-ergo.local/prototype/runtime/v1.SlicesRepeat	prim	repeat	core.CopiesAgree
-ergo.local/prototype/runtime/v1.SlicesTake	prim	takeat	core.CopiesAgree
-slices.Clone	prim	clone	core.CopiesAgree
-ergo.local/prototype/runtime/v1.MapsClone	prim	mapclone	core.MapCloneIsACopy
-maps.Clone	prim	mapclone	core.MapCloneIsACopy
-ergo.local/prototype/runtime/v1.StringsHint	prim	poolhint	strings.BorrowLendsAnEmptyBuffer
-ergo.local/prototype/runtime/v1.StringsBorrow	prim	poolborrow	strings.BorrowLendsAnEmptyBuffer
-ergo.local/prototype/runtime/v1.StringsGive	prim	poolgive	strings.BorrowLendsAnEmptyBuffer
-ergo.local/prototype/runtime/v1.ArenaTake	prim	arenatake	arena.ModelAgrees
-ergo.local/prototype/runtime/v1/rpc.RPCDie	prim	defect	rpc.WireAgreesWithGo
-ergo.local/prototype/runtime/v1/rpc.RPCRefuse	prim	defect	rpc.WireAgreesWithGo
+# An Ergo row is three tab-separated fields: the extern (the IR pcall's Go
+# package path, ".", the function), the std package, and the function of it
+# that replaces the call on the native route, with the extern's parameters and
+# results. An extern whose Ergo body serves both routes has no row: its
+# function is ordinary Ergo. The law that holds each row's function equal to
+# the Go binding is in native.laws; a runtime primitive's extern is there too,
+# and gets its c row here once compiler/nativert implements it.
+strconv.FormatInt	strconv	formatInt
+strconv.FormatUint	strconv	formatUint
+strconv.Itoa	strconv	itoa
+strconv.FormatBool	strconv	formatBool
+ergo.local/prototype/runtime/v1.StrconvAppendInt	strconv	appendInt
+ergo.local/prototype/runtime/v1.StrconvAppendUint	strconv	appendUint
+ergo.local/prototype/runtime/v1.StrconvAtoi	strconv	atoi
+ergo.local/prototype/runtime/v1.StrconvParseInt	strconv	parseInt
+ergo.local/prototype/runtime/v1.StrconvUnquote	strconv	unquote
+strconv.Quote	strconv	quote
+strconv.QuoteRune	strconv	quoteRune
+ergo.local/prototype/runtime/v1.UTF8DecodeRuneInString	utf8	decodeRune
+unicode/utf8.DecodeRuneInString	utf8	decodeRunePair
+unicode/utf8.RuneCountInString	utf8	runeCount
+unicode/utf8.ValidString	utf8	validString
+unicode/utf8.ValidRune	utf8	validRune
+unicode/utf8.RuneLen	utf8	runeLen
+ergo.local/prototype/runtime/v1.UTF8AppendRune	utf8	appendRune
+unicode.IsLetter	utf8	isLetter
+unicode.IsDigit	utf8	isDigit
+unicode.IsUpper	utf8	isUpper
+unicode.IsPunct	utf8	isPunct
+unicode.IsSymbol	utf8	isSymbol
+unicode.IsSpace	utf8	isSpace
+strings.HasPrefix	strings	hasPrefix
+strings.HasSuffix	strings	hasSuffix
+strings.TrimPrefix	strings	trimPrefix
+strings.TrimSuffix	strings	trimSuffix
+strings.Index	strings	index
+strings.IndexByte	strings	indexByte
+strings.LastIndex	strings	lastIndex
+strings.Contains	strings	contains
+strings.ContainsRune	strings	containsRune
+strings.IndexAny	strings	indexAny
+strings.LastIndexAny	strings	lastIndexAny
+strings.Count	strings	count
+strings.Compare	strings	compare
+strings.Split	strings	split
+strings.SplitN	strings	splitN
+strings.Fields	strings	fields
+strings.TrimSpace	strings	trimSpace
+strings.TrimLeft	strings	trimLeft
+strings.TrimRight	strings	trimRight
+strings.ReplaceAll	strings	replaceAll
+strings.Repeat	strings	repeat
+strings.ToValidUTF8	strings	toValidUTF8
+strings.ToLower	strings	toLower
+strings.ToUpper	strings	toUpper
+strings.EqualFold	strings	equalFold
+math/bits.Len64	bits	len64
+math/bits.OnesCount	bits	onesCount
+math/bits.TrailingZeros	bits	trailingZeros
+math/bits.LeadingZeros	bits	leadingZeros
+math/bits.Len	bits	lenUint
+math/bits.RotateLeft64	bits	rotateLeft64
+math/bits.RotateLeft32	bits	rotateLeft32
+ergo.local/prototype/runtime/v1.BitsAdd64	bits	add64
+ergo.local/prototype/runtime/v1.BitsSub64	bits	sub64
+math.Abs	math	abs
+math.IsNaN	math	isNaN
+math.IsInf	math	isInf
+math.Inf	math	inf
+math.NaN	math	nan
+math.Trunc	math	trunc
+math.Floor	math	floor
+math.Ceil	math	ceil
+math.Round	math	round
+hash/crc32.ChecksumIEEE	crc32	checksumBody
+hash/crc32.Update	crc32	updateBody
+sort.SearchInts	slices	searchInts
+ergo.local/prototype/runtime/v1.SlicesSort	slices	sortBody
+ergo.local/prototype/runtime/v1.SlicesSortFunc	slices	sortFuncBody
+ergo.local/prototype/runtime/v1.SlicesSortStableFunc	slices	sortStableFuncBody
+ergo.local/prototype/runtime/v1.SlicesDelete	slices	deleteBody
+slices.Clip	slices	clipBody
+slices.Grow	slices	growBody
+ergo.local/prototype/runtime/v1.JSONAppendQuoted	json	appendQuotedBody
+ergo.local/prototype/runtime/v1.JSONAppendQuotedBytes	json	appendQuotedBytesBody
+ergo.local/prototype/runtime/v1.JSONAppendInt	json	appendIntBody
+ergo.local/prototype/runtime/v1.JSONAppendUint	json	appendUintBody
+ergo.local/prototype/runtime/v1.JSONAppendBool	json	appendBoolBody
+ergo.local/prototype/runtime/v1.JSONIsNumber	json	isNumberBody
+ergo.local/prototype/runtime/v1/rpc.RPCTagged	rpc	taggedBody
+ergo.local/prototype/runtime/v1/rpc.RPCExact	rpc	exactBody
+ergo.local/prototype/runtime/v1/rpc.RPCExactUint	rpc	exactUintBody
+ergo.local/prototype/runtime/v1.ConfigFlagKey	config	flagKeyBody
+ergo.local/prototype/runtime/v1.BuildInFold	build	inFoldBody
+ergo.local/prototype/runtime/v1.BuildKnown	build	knownBody
+ergo.local/prototype/runtime/v1.BuildHole	build	holeBody
