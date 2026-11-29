@@ -60,7 +60,7 @@ type Reference {
 		case raster.BadBuffer:
 			return false
 		}
-		let changed = rechecked(data, small(at, data.Len()-20) + 8, byte(small(by, 255) + 1))
+		let changed = rechecked(data, small(at, data.Len()-20)+8, byte(small(by, 255)+1))
 		let ours = png.Read(changed, raster.DefaultLimits()) catch {
 		case png.NotPNG, png.BadHeader, png.BadChunk, png.BadCRC, png.MissingChunk, png.BadPalette, png.BadFilter, png.BadData, png.Short, raster.TooLarge:
 			return true

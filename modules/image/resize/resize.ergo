@@ -94,7 +94,7 @@ type Resizer {
 		let img = drawn(w, h, k, fill)
 		let outside = raster.Rect{X: 1, Y: 0, Width: img.Width, Height: img.Height}
 		let tight = raster.Limits{..raster.DefaultLimits(), MaxPixels: 4}
-		let broken = raster.Image{..img, Pix: img.Pix[0:img.Pix.Len()-1]}
+		let broken = raster.Image{..img, Pix: img.Pix[0 : img.Pix.Len()-1]}
 		let neg = -1 - small(side, 5)
 		let o = optionsOf(side)
 		let mut hits = 0
@@ -202,7 +202,7 @@ func nearest(src raster.Image, from raster.Rect, width int, height int) raster.I
 		let row = ((2*y+1)*from.Height/(2*height) + from.Y) * stride
 		for x in 0..width {
 			let at = row + cols[x]
-			out = out.AppendBytes(src.Pix[at:at+bpp])
+			out = out.AppendBytes(src.Pix[at : at+bpp])
 		}
 	}
 	raster.Image{Width: width, Height: height, Layout: src.Layout, Depth: src.Depth, Pix: out}
@@ -333,9 +333,9 @@ func convolved(src raster.Image, from raster.Rect, width int, height int, suppor
 				} else if alpha {
 					let p = px[c] * vy.inv[y]
 					let clamped = if p > a { a } else { p }
-					if ac <= 0.0 { 0 } else { rounded(clamped * top / ac, top) }
+					if ac <= 0.0 { 0 } else { rounded(clamped*top/ac, top) }
 				} else {
-					rounded(px[c] * vy.inv[y], top)
+					rounded(px[c]*vy.inv[y], top)
 				}
 				if wide {
 					out = out.Append(byte(v >> 8))

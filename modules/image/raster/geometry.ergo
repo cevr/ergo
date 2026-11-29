@@ -120,7 +120,7 @@ func CropRect(img Image, r Rect) Image fails OutOfBounds {
 	let mut out = MakeSlice[byte](row * r.Height)
 	for y in 0..r.Height {
 		let at = (r.Y+y)*stride + r.X*bpp
-		out = out.AppendBytes(img.Pix[at:at+row])
+		out = out.AppendBytes(img.Pix[at : at+row])
 	}
 	Image{Width: r.Width, Height: r.Height, Layout: img.Layout, Depth: img.Depth, Pix: out}
 }
@@ -132,7 +132,7 @@ func FlipRows(img Image) Image {
 	let mut out = MakeSlice[byte](img.Pix.Len())
 	let mut y = img.Height - 1
 	for y >= 0 {
-		out = out.AppendBytes(img.Pix[y*stride:(y+1)*stride])
+		out = out.AppendBytes(img.Pix[y*stride : (y+1)*stride])
 		y = y - 1
 	}
 	Image{..img, Pix: out}
@@ -175,7 +175,7 @@ func halfTurn(img Image) Image {
 	let mut out = zeroed(img.Pix.Len())
 	for i in 0..n {
 		let from = i * bpp
-		let to = (n-1-i) * bpp
+		let to = (n - 1 - i) * bpp
 		for c in 0..bpp {
 			out[to+c] = img.Pix[from+c]
 		}
@@ -191,7 +191,7 @@ func quarter(img Image, clockwise bool) Image {
 	for y in 0..h {
 		for x in 0..w {
 			let from = (y*w + x) * bpp
-			let to = if clockwise { (x*h + (h-1-y)) * bpp } else { ((w-1-x)*h + y) * bpp }
+			let to = if clockwise { (x*h + (h - 1 - y)) * bpp } else { ((w-1-x)*h + y) * bpp }
 			for c in 0..bpp {
 				out[to+c] = img.Pix[from+c]
 			}

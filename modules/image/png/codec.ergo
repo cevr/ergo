@@ -78,7 +78,7 @@ type Codec {
 			return false
 		}
 		let i = ((at % data.Len()) + data.Len()) % data.Len()
-		data[i] = data[i] ^ byte(1 << (((bit % 8) + 8) % 8))
+		data[i] = data[i] ^ byte(1<<(((bit%8)+8)%8))
 		let _ = Decode(data, raster.DefaultLimits()) catch {
 		case NotPNG, BadHeader, BadChunk, BadCRC, MissingChunk, BadPalette, BadFilter, BadData, Short, raster.TooLarge:
 			return true
@@ -96,7 +96,7 @@ type Codec {
 		case raster.BadBuffer:
 			return false
 		}
-		let big = 65536 + ((side % 1000000) + 1000000) % 1000000
+		let big = 65536 + ((side%1000000)+1000000)%1000000
 		let tooLarge = outcome(withHeader(data, big, img.Height)) == "TooLarge"
 		let bomb = img.Height < 2 || outcome(withHeader(data, img.Width, img.Height-1)) == "BadData"
 		sometimes img.Height >= 2
@@ -204,14 +204,14 @@ func formOf(k int, w int, h int, interlace bool, seed []byte) form {
 	let entries = if kd.ct == 3 { small(int(byteAt(seed, 3)), top+1) + 1 } else { 0 }
 	let mut samples = []int{}
 	for i in 0..width*height*n {
-		let v = int(byteAt(seed, i)) * 257 + int(byteAt(seed, i+1)) + i*131
+		let v = int(byteAt(seed, i))*257 + int(byteAt(seed, i+1)) + i*131
 		samples = samples.Append(if kd.ct == 3 { small(v, entries) } else { small(v, top+1) })
 	}
 	let mut palette = []byte{}
 	for e in 0..entries {
-		palette = palette.Append(byte(e * 53 + 7))
-		palette = palette.Append(byte(e * 101 + 3))
-		palette = palette.Append(byte(e * 29 + 11))
+		palette = palette.Append(byte(e*53 + 7))
+		palette = palette.Append(byte(e*101 + 3))
+		palette = palette.Append(byte(e*29 + 11))
 	}
 	let mut trns = []byte{}
 	if withT {
@@ -273,26 +273,26 @@ func formOf(k int, w int, h int, interlace bool, seed []byte) form {
 		}
 	}
 	let mut ihdr = []byte{}
-	ihdr = be32put(ihdr, width)
-	ihdr = be32put(ihdr, height)
+	be32put(&ihdr, width)
+	be32put(&ihdr, height)
 	ihdr = ihdr.Append(byte(kd.bd))
 	ihdr = ihdr.Append(byte(kd.ct))
 	ihdr = ihdr.Append(0)
 	ihdr = ihdr.Append(0)
 	ihdr = ihdr.Append(if interlace { 1 } else { 0 })
 	let mut out = signature.Clone()
-	out = chunk(out, kindIHDR, ihdr)
+	chunk(&out, kindIHDR, ihdr)
 	if palette.Len() > 0 {
-		out = chunk(out, kindPLTE, palette)
+		chunk(&out, kindPLTE, palette)
 	}
 	if trns.Len() > 0 {
-		out = chunk(out, kindTRNS, trns)
+		chunk(&out, kindTRNS, trns)
 	}
 	let z = zlib.DeflateLevel(raw, zlib.DefaultLevel)
 	let half = z.Len() / 2
-	out = chunk(out, kindIDAT, z[0:half])
-	out = chunk(out, kindIDAT, z[half:z.Len()])
-	out = chunk(out, kindIEND, []byte{})
+	chunk(&out, kindIDAT, z[0:half])
+	chunk(&out, kindIDAT, z[half:z.Len()])
+	chunk(&out, kindIEND, []byte{})
 	form{data: out, want: want, trns: trns.Len() > 0}
 }
 
@@ -308,7 +308,7 @@ func packed(buf []byte, bd int, k int, v int) []byte {
 	} else {
 		let bit = k * bd
 		let shift = 8 - bd - bit%8
-		line[bit/8] = line[bit/8] | byte(v << shift)
+		line[bit/8] = line[bit/8] | byte(v<<shift)
 	}
 	line
 }
@@ -336,7 +336,7 @@ func reference(h header, samples []int, palette []byte, trns []byte, l raster.La
 					pix = pix.Append(byte(s >> 8))
 				}
 				pix = pix.Append(byte(s))
-				if trns.Len() > 0 && v != ((int(trns[2*c]) << 8) | int(trns[2*c+1])) {
+				if trns.Len() > 0 && v != ((int(trns[2*c])<<8)|int(trns[2*c+1])) {
 					key = false
 				}
 			}

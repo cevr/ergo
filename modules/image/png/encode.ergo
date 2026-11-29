@@ -45,42 +45,38 @@ func Write(img raster.Image, opt Options) []byte fails raster.BadBuffer {
 	let mut out = MakeSlice[byte](z.Len() + 64 + 12*(z.Len()/maxIDAT))
 	out = out.AppendBytes(signature)
 	let mut hdr = MakeSlice[byte](13)
-	hdr = be32put(hdr, img.Width)
-	hdr = be32put(hdr, img.Height)
+	be32put(&hdr, img.Width)
+	be32put(&hdr, img.Height)
 	hdr = hdr.Append(byte(8 * raster.SampleBytes(img.Depth)))
 	hdr = hdr.Append(byte(colorTypeOf(img.Layout)))
 	hdr = hdr.Append(0)
 	hdr = hdr.Append(0)
 	hdr = hdr.Append(0)
-	out = chunk(out, kindIHDR, hdr)
+	chunk(&out, kindIHDR, hdr)
 	let mut at = 0
 	for at < z.Len() {
 		let end = if z.Len()-at > maxIDAT { at + maxIDAT } else { z.Len() }
-		out = chunk(out, kindIDAT, z[at:end])
+		chunk(&out, kindIDAT, z[at:end])
 		at = end
 	}
-	out = chunk(out, kindIEND, []byte{})
+	chunk(&out, kindIEND, []byte{})
 	out
 }
 
-func be32put(buf []byte, v int) []byte {
-	let mut b = buf
-	b = b.Append(byte(v >> 24))
-	b = b.Append(byte(v >> 16))
-	b = b.Append(byte(v >> 8))
-	b = b.Append(byte(v))
-	b
+func be32put(b mut []byte, v int) {
+	*b = (*b).Append(byte(v >> 24))
+	*b = (*b).Append(byte(v >> 16))
+	*b = (*b).Append(byte(v >> 8))
+	*b = (*b).Append(byte(v))
 }
 
-func chunk(buf []byte, kind int, body []byte) []byte {
-	let mut b = buf
-	b = be32put(b, body.Len())
-	let start = b.Len()
-	b = be32put(b, kind)
-	b = b.AppendBytes(body)
-	let c = crc32.UpdateBytes(0, b[start:b.Len()])
-	b = be32put(b, int(c))
-	b
+func chunk(b mut []byte, kind int, body []byte) {
+	be32put(b, body.Len())
+	let start = (*b).Len()
+	be32put(b, kind)
+	*b = (*b).AppendBytes(body)
+	let c = crc32.UpdateBytes(0, (*b)[start:(*b).Len()])
+	be32put(b, int(c))
 }
 
 func filtered(img raster.Image, code int) []byte {
@@ -91,7 +87,7 @@ func filtered(img raster.Image, code int) []byte {
 		let o = y * rb
 		let f = if code >= 0 { code } else { choose(img.Pix, o, y > 0, rb, bpp) }
 		raw = raw.Append(byte(f))
-		raw = filterRow(raw, img.Pix, o, y > 0, rb, bpp, f)
+		filterRow(&raw, img.Pix, o, y > 0, rb, bpp, f)
 	}
 	raw
 }
@@ -123,7 +119,7 @@ func choose(pix []byte, o int, hasUp bool, rb int, bpp int) int {
 		let mut sum = 0
 		let mut i = 0
 		for i < rb && (bestSum < 0 || sum < bestSum) {
-			sum = sum + abs8(pix[o+i] - predict(pix, i, o, hasUp, rb, bpp, f))
+			sum = sum + abs8(pix[o+i]-predict(pix, i, o, hasUp, rb, bpp, f))
 			i = i + 1
 		}
 		if bestSum < 0 || sum < bestSum {
@@ -134,10 +130,8 @@ func choose(pix []byte, o int, hasUp bool, rb int, bpp int) int {
 	best
 }
 
-func filterRow(buf []byte, pix []byte, o int, hasUp bool, rb int, bpp int, f int) []byte {
-	let mut raw = buf
+func filterRow(raw mut []byte, pix []byte, o int, hasUp bool, rb int, bpp int, f int) {
 	for i in 0..rb {
-		raw = raw.Append(pix[o+i] - predict(pix, i, o, hasUp, rb, bpp, f))
+		*raw = (*raw).Append(pix[o+i] - predict(pix, i, o, hasUp, rb, bpp, f))
 	}
-	raw
 }
