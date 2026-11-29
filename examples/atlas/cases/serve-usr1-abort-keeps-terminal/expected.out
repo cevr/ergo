@@ -1,0 +1,14 @@
+old: terminal started
+old: serving epoch=1
+request before: 200
+new: waiting for the handover
+new: adopted: atlas-handover epoch=1 terminals=1
+new: aborted before commit
+new: exit 0
+old: cutover requested
+old: rolled back: handover read_ack failed: successor closed without a commit
+old: serving epoch=1 again
+old: terminal answered: atlas-probe-42
+request after: 200
+old: terminal exited, observed once by epoch=1
+old: exit 143
