@@ -97,9 +97,11 @@ type awsModelStage {
 	api s3.Api,
 } implements testing.Stage[awsPathAct, awsPathObs]
 
-// The context testing.Stage's laws run under: the stage over the HTTP
-// client in front of a fake.
-let lawModelStage = context { testing.Stage[awsPathAct, awsPathObs]: awsModelStage{api: s3.New(http.InMemory(Handler(NewMemory())), aws.Unsigned)} }
+// onMemoryStage binds the stage over a fresh in-memory S3 client, as the
+// temporal laws drive it, so testing.Stage's laws run against it.
+let onMemoryStage = context {
+	testing.Stage[awsPathAct, awsPathObs]: awsModelStage{api: s3.New(http.InMemory(Handler(NewMemory())), aws.Unsigned)},
+}
 
 func Do(st awsModelStage, act awsPathAct) fails testing.Refused {
 	let _ = applyS3StoreAct(st.api, act) catch {
