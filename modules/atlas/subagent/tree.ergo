@@ -755,3 +755,31 @@ test SubagentBlocksHandBackOnOpenHandlesAndEnforcesSubtreeAndParentID {
 	)
 	assert ThreadMatchesParent(t6, childThread)
 }
+
+// RoleName is the canonical lowercase name of r.
+func RoleName(r AgentRole) string {
+	match r {
+	case RoleRoot:
+		"root"
+	case RoleImplementor:
+		"implementor"
+	case RoleVerifier:
+		"verifier"
+	case RoleWorker:
+		"worker"
+	}
+}
+
+// StateName is the canonical lowercase name of s.
+func StateName(s NodeState) string {
+	match s {
+	case NodeIdle:
+		"idle"
+	case NodeRunning:
+		"running"
+	case NodeParked:
+		"parked"
+	case NodeDone:
+		"done"
+	}
+}

@@ -18,6 +18,13 @@ type RGBA {}
 // Layout is the channels of one pixel, in their order in Pix.
 type Layout = Gray | GrayAlpha | RGB | RGBA
 
+// Layouts is every layout, in the order of Channels.
+func Layouts() []Layout { []Layout{Gray, GrayAlpha, RGB, RGBA} }
+
+// LayoutOf is the layout a drawn number k picks: Layouts at k modulo 4,
+// a negative k counted from the end.
+func LayoutOf(k int) Layout { Layouts()[((k%4)+4)%4] }
+
 // Bits8 is one byte per sample.
 type Bits8 {}
 

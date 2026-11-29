@@ -4,6 +4,7 @@ import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/atlas/turn
 import machines
 import option
+import slices
 
 // WakeRecord tracks one persisted wake-delivery item keyed by immutable DeliveryID across restarts.
 type WakeRecord {
@@ -101,15 +102,6 @@ type ReconcilePlan {
 	DeliveredWakeIDs     []string,
 }
 
-func containsOwner(owners []handle.OwnerID, target handle.OwnerID) bool {
-	for _, o in owners {
-		if o == target {
-			return true
-		}
-	}
-	false
-}
-
 func containsString(items []string, target string) bool {
 	for _, s in items {
 		if s == target {
@@ -185,7 +177,7 @@ func reconcileHandlePass(snap BootSnapshot) (handle.RegistryState, []HandleActio
 			reattached = reattached.Append(h.ID)
 			continue
 		}
-		let isForeignLive = h.Owner != snap.BootingOwner && containsOwner(snap.LiveForeignOwners, h.Owner)
+		let isForeignLive = h.Owner != snap.BootingOwner && slices.Contains(snap.LiveForeignOwners, h.Owner)
 		if isForeignLive {
 			handlePlans = handlePlans.Append(PlanKeepLiveForeignOwner{ID: h.ID, Owner: h.Owner})
 			keptForeign = keptForeign.Append(h.ID)

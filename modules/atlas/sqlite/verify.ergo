@@ -376,11 +376,11 @@ func checkOrphanUserVersionFence(tag int) bool fails memory.StoreFailed needs go
 		}
 	} catch {
 	case memory.StoreFailed, sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
-		closeIgnoring(raw)
+		sqlite.CloseQuietly(raw)
 		cleanupVerifyDB(dir, name)
 		return false
 	}
-	closeIgnoring(raw)
+	sqlite.CloseQuietly(raw)
 	let mut refused = false
 	let sBad = Open(path) catch {
 	case memory.StoreFailed:
@@ -424,11 +424,11 @@ func runSchemaVersionFence(tag int) bool fails memory.StoreFailed needs go.Forei
 		}
 	} catch {
 	case memory.StoreFailed, sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
-		closeIgnoring(raw)
+		sqlite.CloseQuietly(raw)
 		cleanupVerifyDB(dir, name)
 		return false
 	}
-	closeIgnoring(raw)
+	sqlite.CloseQuietly(raw)
 
 	let mut refused = false
 	let sBad = Open(path) catch {
@@ -451,11 +451,11 @@ func runSchemaVersionFence(tag int) bool fails memory.StoreFailed needs go.Forei
 		}
 	} catch {
 	case memory.StoreFailed, sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
-		closeIgnoring(raw2)
+		sqlite.CloseQuietly(raw2)
 		cleanupVerifyDB(dir, name)
 		return false
 	}
-	closeIgnoring(raw2)
+	sqlite.CloseQuietly(raw2)
 
 	let sOK = try Open(path)
 	let tv = try sOK.GetThreadView(handle.ThreadID("vth-\(tag)"))
@@ -714,11 +714,11 @@ func runOldStoreOpens(tag int) bool fails memory.StoreFailed needs go.Foreign {
 		}
 	} catch {
 	case memory.StoreFailed, sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
-		closeIgnoring(raw)
+		sqlite.CloseQuietly(raw)
 		cleanupVerifyDB(dir, name)
 		return false
 	}
-	closeIgnoring(raw)
+	sqlite.CloseQuietly(raw)
 	let hold memory.RefusalEntry = memory.RefusalHoldRecord{Scope: "model", Login: "L1", Model: "opus", UntilMs: int64(5000)}
 	let held memory.RefusalEntry = memory.HeldStartRecord{StartID: "s1", Session: "th", Orchestrator: "root", Login: "L1", Asked: "opus", UntilMs: int64(5000), Ended: false, EndedBy: "", EndNote: ""}
 	let s1 = try Open(path)

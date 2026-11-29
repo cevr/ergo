@@ -149,21 +149,8 @@ func encodeOptions(k int) png.Options {
 	png.Options{Filter: filters[small(k, 6)], Level: small(k/6, 10)}
 }
 
-func layoutOf(k int) raster.Layout {
-	match small(k, 4) {
-	case 0:
-		raster.Gray
-	case 1:
-		raster.GrayAlpha
-	case 2:
-		raster.RGB
-	case _:
-		raster.RGBA
-	}
-}
-
 func drawn(w int, h int, k int, fill []byte) raster.Image {
-	let l = layoutOf(k)
+	let l = raster.LayoutOf(k)
 	let d = if small(k/4, 2) == 0 { raster.Bits8 } else { raster.Bits16 }
 	let width = small(w, 13) + 1
 	let height = small(h, 11) + 1

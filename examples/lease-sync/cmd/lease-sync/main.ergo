@@ -11,7 +11,6 @@ import lease-sync/lease
 import lease-sync/replica
 import lease-sync/replica/memory
 import io
-import machines
 import os
 import strings
 import time
@@ -26,17 +25,8 @@ let at = time.Unix(0, 0)
 // User is one user's replica and whether its link is up.
 type User { State Client, Up bool }
 
-func step(st Client, sig Sig) Client {
-	match replica.Step(source, st, sig) {
-	case machines.Stay[Client] as s:
-		s.Next
-	case _:
-		st
-	}
-}
-
 func user(id string) User {
-	User{State: step(replica.Fresh[lease.Pool, lease.Cmd, lease.Refusal](lease.Empty(2)), replica.Hello{ID: replica.ClientID(id), By: id, At: at}), Up: true}
+	User{State: replica.Advance(source, replica.Fresh[lease.Pool, lease.Cmd, lease.Refusal](lease.Empty(2)), replica.Hello{ID: replica.ClientID(id), By: id, At: at}), Up: true}
 }
 
 func pool(p lease.Pool) string {
@@ -142,7 +132,7 @@ func act(u User, f []string, auth memory.Leases, line int) User fails BadLine {
 	let verb = f[1]
 	if (verb == "take" || verb == "give") && f.Len() == 3 {
 		let cmd = if verb == "take" { lease.Take{Name: f[2]} } else { lease.Give{Name: f[2]} }
-		return User{..u, State: step(u.State, replica.Submit[lease.Cmd]{Cmd: cmd})}
+		return User{..u, State: replica.Advance(source, u.State, replica.Submit[lease.Cmd]{Cmd: cmd})}
 	}
 	if f.Len() != 2 {
 		return BadLine{Line: line, Why: "unknown step"}
@@ -167,20 +157,20 @@ func act(u User, f []string, auth memory.Leases, line int) User fails BadLine {
 		case replica.Unavailable, replica.Unauthorized:
 			return u
 		}
-		return User{..u, State: step(u.State, replica.Pulled[lease.Pool, lease.Event, lease.Refusal]{Frame: frame, At: at})}
+		return User{..u, State: replica.Advance(source, u.State, replica.Pulled[lease.Pool, lease.Event, lease.Refusal]{Frame: frame, At: at})}
 	}
 	if verb == "offline" || verb == "online" {
 		let c = if verb == "offline" { replica.Offline{Attempt: 1} } else { replica.Live }
-		return User{State: step(u.State, replica.Link{Conn: c, At: at}), Up: verb == "online"}
+		return User{State: replica.Advance(source, u.State, replica.Link{Conn: c, At: at}), Up: verb == "online"}
 	}
 	if verb == "dismiss" {
 		if u.State.Refused.Len() == 0 {
 			return u
 		}
-		return User{..u, State: step(u.State, replica.Dismiss{ID: u.State.Refused[0].Envelope.ID})}
+		return User{..u, State: replica.Advance(source, u.State, replica.Dismiss{ID: u.State.Refused[0].Envelope.ID})}
 	}
 	if verb == "dropcache" {
-		return User{..u, State: step(u.State, replica.DropCache)}
+		return User{..u, State: replica.Advance(source, u.State, replica.DropCache)}
 	}
 	BadLine{Line: line, Why: "unknown step \(verb)"}
 }

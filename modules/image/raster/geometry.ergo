@@ -213,23 +213,10 @@ func samePixel(a Image, ax int, ay int, b Image, bx int, by int) bool {
 
 func small(v int, n int) int { ((v % n) + n) % n }
 
-func layoutOf(k int) Layout {
-	match small(k, 4) {
-	case 0:
-		Gray
-	case 1:
-		GrayAlpha
-	case 2:
-		RGB
-	case _:
-		RGBA
-	}
-}
-
 func depthOf(k int) Depth { if small(k/4, 2) == 0 { Bits8 } else { Bits16 } }
 
 func drawn(w int, h int, k int, fill []byte) Image {
-	let l = layoutOf(k)
+	let l = LayoutOf(k)
 	let d = depthOf(k)
 	let width = small(w, 7) + 1
 	let height = small(h, 6) + 1

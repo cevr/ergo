@@ -8,7 +8,7 @@
 // predicted (LiveStore RFC 0002): capacity (two clients each take the last
 // free lease) and uniqueness (two clients each take one name).
 
-import lease-sync/domain
+import github.com/cevr/ergo/modules/domain
 import option
 import time
 

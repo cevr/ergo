@@ -262,58 +262,6 @@ func applyWakePut(s State, rec reconcile.WakeRecord) State {
 	}
 }
 
-func reconcileOneThreadTurn(cur thread.Thread, byID Map[turn.TurnID, turn.TurnState]) option.Option[thread.Thread] {
-	let curTurn = match cur.ActiveTurn {
-	case option.Some[turn.TurnState] as at:
-		at.Value
-	case option.None:
-		return option.None
-	}
-	let nextTurn = match byID.Get(curTurn.ID) {
-	case option.Some[turn.TurnState] as rt:
-		rt.Value
-	case option.None:
-		return option.None
-	}
-	if curTurn == nextTurn {
-		return option.None
-	}
-	let wasOpen = turn.IsTurnOpen(curTurn)
-	let nowOpen = turn.IsTurnOpen(nextTurn)
-	let inc = if wasOpen && !nowOpen { 1 } else { 0 }
-	let nextSess = if wasOpen && !nowOpen {
-		match cur.ActiveSession {
-		case option.Some[session.SessionRecord] as sr:
-			if sr.Value.Phase == session.SessionInTurn {
-				let ended = session.StepSession(sr.Value, session.ActEndTurn) catch {
-				case _:
-					sr.Value
-				}
-				option.Some[session.SessionRecord]{Value: ended}
-			} else {
-				cur.ActiveSession
-			}
-		case option.None:
-			cur.ActiveSession
-		}
-	} else {
-		cur.ActiveSession
-	}
-	let nextOutcome = match nextTurn.Outcome {
-	case option.Some[turn.TurnOutcome]:
-		nextTurn.Outcome
-	case option.None:
-		cur.LastTurnOutcome
-	}
-	option.Some[thread.Thread]{Value: thread.Thread{
-		..cur,
-		ActiveTurn:      option.Some[turn.TurnState]{Value: nextTurn},
-		ActiveSession:   nextSess,
-		LastTurnOutcome: nextOutcome,
-		TurnsCompleted:  cur.TurnsCompleted + inc,
-	}}
-}
-
 func applyBootTurnReconcile(s State, reconciledTurns []turn.TurnState) State {
 	let mut byID = Map[turn.TurnID, turn.TurnState]{}
 	for _, rt in reconciledTurns {
@@ -323,7 +271,7 @@ func applyBootTurnReconcile(s State, reconciledTurns []turn.TurnState) State {
 	for _, tid in s.ThreadOrder {
 		match threads.Get(tid) {
 		case option.Some[thread.Thread] as cur:
-			match reconcileOneThreadTurn(cur.Value, byID) {
+			match thread.ReconcileTurn(cur.Value, byID) {
 			case option.Some[thread.Thread] as updated:
 				threads = threads.Put(tid, updated.Value)
 			case option.None:
