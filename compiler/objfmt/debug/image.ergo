@@ -1,0 +1,261 @@
+import compiler/objfmt
+import strings
+
+let noteGnuBuildId uint32 = uint32(3)
+
+// Image is what a native binary's tables say: each STT_FUNC symbol with its
+// address and size, the line table, the frame table, the .ergo_obs tables,
+// and the GNU build id (BuildIdAt is its offset in the file, -1 without
+// one).
+type Image {
+	FuncName  []string,
+	FuncAddr  []uint64,
+	FuncSize  []uint64,
+	Lines     Lines,
+	Frames    Frames,
+	Obs       Obs,
+	BuildId   []byte,
+	BuildIdAt int,
+}
+
+// Frame is one Ergo frame: the function symbol holding a code address, its
+// definition id, and the position the line table gives the address. Ok is
+// false when no function holds it.
+type Frame {
+	Func string,
+	Def  string,
+	File string,
+	Line uint32,
+	Col  uint32,
+	Ok   bool,
+}
+
+type elfSec { name string, kind uint32, addr uint64, off uint64, size uint64, link uint32 }
+
+func readSections(c mut cursor) []elfSec fails BadTable {
+	c.at = 40
+	let shoff = int(try u64(c))
+	c.at = 60
+	let shnum = int(try u16(c))
+	let shstrndx = int(try u16(c))
+	if shstrndx >= shnum {
+		return bad(c.table, "e_shstrndx out of range", 62)
+	}
+	let mut secs = []elfSec{}
+	let mut nameOffs = []uint32{}
+	for i in 0..shnum {
+		c.at = shoff + 64*i
+		nameOffs = nameOffs.Append(try u32(c))
+		let kind = try u32(c)
+		let _ = try u64(c)
+		let addr = try u64(c)
+		let off = try u64(c)
+		let size = try u64(c)
+		let link = try u32(c)
+		if kind != objfmt.ShtNobits && off+size > uint64(c.data.Len()) {
+			return bad(c.table, "section \(i) outside the file", shoff+64*i)
+		}
+		secs = secs.Append(elfSec{name: "", kind: kind, addr: addr, off: off, size: size, link: link})
+	}
+	let strs = secs[shstrndx]
+	for i in 0..shnum {
+		c.at = int(strs.off) + int(nameOffs[i])
+		secs[i].name = try cstr(c)
+	}
+	secs
+}
+
+func secBytes(data []byte, s elfSec) []byte {
+	if s.kind == objfmt.ShtNobits {
+		return []byte{}
+	}
+	data[int(s.off):int(s.off+s.size)]
+}
+
+// ReadImage reads the tables of an ELF64 file: an executable the in-process
+// link or ld wrote, or an object (whose addresses are then unrelocated).
+func ReadImage(data []byte) Image fails BadTable {
+	if data.Len() < 64 || data[0] != byte(0x7f) || data[1] != byte('E') || data[2] != byte('L') || data[3] != byte('F') {
+		return bad("image", "not an ELF file", 0)
+	}
+	let mut c = newCursor(data, 0, "image")
+	let secs = try readSections(&c)
+	let mut img = Image{FuncName: []string{}, FuncAddr: []uint64{}, FuncSize: []uint64{}, Lines: newLines(), Frames: Frames{Start: []uint64{}, End: []uint64{}, CodeAlign: []uint64{}, DataAlign: []int{}, Init: [][]byte{}, Instr: [][]byte{}}, Obs: NewObs(), BuildId: []byte{}, BuildIdAt: -1}
+	for s in secs {
+		if s.kind == objfmt.ShtSymtab {
+			let strs = secs[int(s.link)]
+			let n = int(s.size / uint64(24))
+			for i in 1..n {
+				c.at = int(s.off) + 24*i
+				let name = try u32(&c)
+				let info = try u8(&c)
+				let _ = try u8(&c)
+				let _ = try u16(&c)
+				let value = try u64(&c)
+				let size = try u64(&c)
+				if (info & uint32(0xf)) != uint32(objfmt.SymFunc) {
+					continue
+				}
+				c.at = int(strs.off) + int(name)
+				img.FuncName = img.FuncName.Append(try cstr(&c))
+				img.FuncAddr = img.FuncAddr.Append(value)
+				img.FuncSize = img.FuncSize.Append(size)
+			}
+		} else if s.name == ".debug_line" {
+			img.Lines = try DecodeLines(secBytes(data, s))
+		} else if s.name == ".eh_frame" {
+			img.Frames = try DecodeFrames(secBytes(data, s), s.addr)
+		} else if s.name == ".ergo_obs" {
+			img.Obs = try DecodeObs(secBytes(data, s))
+		} else if s.name == ".note.gnu.build-id" {
+			c.at = int(s.off)
+			let namesz = int(try u32(&c))
+			let descsz = int(try u32(&c))
+			let kind = try u32(&c)
+			let owner = try bytesAt(&c, namesz)
+			c.at = int(s.off) + 12 + ((namesz+3)/4)*4
+			if kind == noteGnuBuildId && namesz == 4 && owner[0] == byte('G') && owner[1] == byte('N') && owner[2] == byte('U') && owner[3] == byte(0) {
+				img.BuildIdAt = c.at
+				img.BuildId = try bytesAt(&c, descsz)
+			}
+		}
+	}
+	img
+}
+
+// FuncNamed is the index of the function symbol named name.
+func FuncNamed(img Image, name string) (int, bool) {
+	for i in 0..img.FuncName.Len() {
+		if img.FuncName[i] == name {
+			return (i, true)
+		}
+	}
+	(0, false)
+}
+
+// FuncsHolding counts the function symbols whose range holds pc.
+func FuncsHolding(img Image, pc uint64) int {
+	let mut n = 0
+	for i in 0..img.FuncAddr.Len() {
+		if img.FuncAddr[i] <= pc && pc < img.FuncAddr[i]+img.FuncSize[i] {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// Symbolize names the Ergo frame of code address pc: the function holding
+// it, the definition id .ergo_obs gives that function's symbol (else the
+// symbol), and the line table's position.
+func Symbolize(img Image, pc uint64) Frame {
+	let mut out = Frame{Func: "", Def: "", File: "", Line: uint32(0), Col: uint32(0), Ok: false}
+	for i in 0..img.FuncAddr.Len() {
+		if img.FuncAddr[i] <= pc && pc < img.FuncAddr[i]+img.FuncSize[i] {
+			out.Func = img.FuncName[i]
+			out.Def = img.FuncName[i]
+			out.Ok = true
+		}
+	}
+	if !out.Ok {
+		return out
+	}
+	let (d, ok) = DefOf(img.Obs, out.Func)
+	if ok {
+		out.Def = img.Obs.DefId[int(d)]
+	}
+	let (r, has) = RowAt(img.Lines, pc)
+	if has {
+		out.File = img.Lines.File[r]
+		out.Line = img.Lines.Line[r]
+		out.Col = img.Lines.Col[r]
+	}
+	out
+}
+
+func parseHex(s string) (uint64, bool) {
+	let t = strings.TrimPrefix(s, "0x")
+	if t.Len() == 0 || t.Len() > 16 {
+		return (uint64(0), false)
+	}
+	let mut v = uint64(0)
+	for b in t.Bytes() {
+		let mut d = uint64(0)
+		if b >= byte('0') && b <= byte('9') {
+			d = uint64(b - byte('0'))
+		} else if b >= byte('a') && b <= byte('f') {
+			d = uint64(b-byte('a')) + uint64(10)
+		} else {
+			return (uint64(0), false)
+		}
+		v = (v << uint64(4)) | d
+	}
+	(v, true)
+}
+
+// DefectFrames reads the frames a native defect report lists, one
+// "\tpc 0x<hex>" line each (the return addresses ergo_frames_report
+// walks), and names each by the call before it: Symbolize at the return
+// address minus one.
+func DefectFrames(img Image, report string) []Frame {
+	let mut out = []Frame{}
+	for line in strings.Split(report, "\n") {
+		let f = strings.Fields(line)
+		if f.Len() != 2 || f[0] != "pc" {
+			continue
+		}
+		let (pc, ok) = parseHex(f[1])
+		if ok && pc > uint64(0) {
+			out = out.Append(Symbolize(img, pc-uint64(1)))
+		}
+	}
+	out
+}
+
+func countOf(xs []string, x string) int {
+	let mut n = 0
+	for y in xs {
+		if y == x {
+			n = n + 1
+		}
+	}
+	n
+}
+
+func extra(name string, seg string, sect string, alloc bool, align uint32, data []byte, rs relocs) objfmt.ExtraSection {
+	objfmt.ExtraSection{Name: name, Seg: seg, Sect: sect, Alloc: alloc, Align: align, Data: data, RelOff: rs.off, RelKind: rs.kind, RelTarget: rs.target, RelAddend: rs.addend}
+}
+
+// Sections is o's debug and observability sections, in the order
+// WriteELF64 places them: .debug_abbrev, .debug_info, .debug_line,
+// .eh_frame and .ergo_obs. Resolved, they hold text's address textAddr and
+// no relocation (a Mach-O object's); else they relocate against .text and
+// one another (an ELF object's).
+func Sections(o objfmt.Object, obs Obs, resolved bool, textAddr uint64) []objfmt.ExtraSection {
+	let none = newRelocs()
+	let (info, infoRs) = infoTable(o, obs, resolved, textAddr, objfmt.ExtraBase, objfmt.ExtraBase+uint32(2))
+	let (line, lineRs) = lineTable(o, resolved, textAddr)
+	let (eh, ehRs) = ehFrame(o, resolved, textAddr)
+	[]objfmt.ExtraSection{
+		extra(".debug_abbrev", "__DWARF", "__debug_abbrev", false, uint32(1), abbrevTable(), none),
+		extra(".debug_info", "__DWARF", "__debug_info", false, uint32(1), info, infoRs),
+		extra(".debug_line", "__DWARF", "__debug_line", false, uint32(1), line, lineRs),
+		extra(".eh_frame", "__TEXT", "__eh_frame", true, uint32(8), eh, ehRs),
+		extra(".ergo_obs", "__ERGO", "__obs", false, uint32(4), EncodeObs(obs), none),
+	}
+}
+
+// WriteELF64 is o as an ELF64 object carrying its tables: the symbols o
+// defines, DWARF 5 .debug_info and .debug_line (every function with rows
+// from its first byte to its end, with columns and is_stmt), .eh_frame from
+// the frame rules o's assembler recorded, and .ergo_obs from obs. The
+// in-process link and ld both carry them into the executable.
+func WriteELF64(o objfmt.Object, obs Obs) []byte fails objfmt.ObjError {
+	try objfmt.WriteELF64With(o, Sections(o, obs, false, uint64(0)))
+}
+
+// WriteMachO64 is o as a Mach-O64 object carrying the same tables as
+// __DWARF,__debug_*, __TEXT,__eh_frame and __ERGO,__obs, resolved in the
+// object's own address space (text at 0), as ld64 and dsymutil read them.
+func WriteMachO64(o objfmt.Object, obs Obs) []byte fails objfmt.ObjError {
+	try objfmt.WriteMachO64With(o, Sections(o, obs, true, uint64(0)))
+}

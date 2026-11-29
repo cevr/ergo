@@ -1,86 +1,142 @@
 {
-  "about": "compiler/wasmlower: compiler/ir functions lowered to a WASM32 module through compiler/objfmt/wasm (NB-6 round 1). Every mutant breaks one lowering rule: structured control, operator choice, host calls, refusals.",
+  "about": "compiler/wasmlower: compiler/nativelower's checked packages (nativeobj ops after its passes) lowered to one WASM32 module, and the hand-written heap runtime (NB-6 round 2). Every mutant breaks one lowering or runtime rule: word layout, arithmetic as Go defines it, defects, structured jumps, the frame, the entry, the allocator and the counts. Killers are the expected ones; judging is owed (crunch).",
   "mutants": [
     {
-      "name": "wasmlower-while-cond-not-negated",
+      "name": "wasmlower-narrow-not-normalized",
       "origin": "NB-6B-WASM-LOWER",
-      "file": "compiler/wasmlower/lower.ergo", "decl": "lowerWhile",
-      "from": "\t\top(lw, wasm.OpI32Eqz)\n\t\twasm.BrIf(&lw.code, lw.depth-exit)\n",
-      "to": "\t\twasm.BrIf(&lw.code, lw.depth-exit)\n",
-      "rule": "A while leaves its loop when its condition is false: the condition is negated into br_if to the exit block.",
-      "killers": ["compiler/wasmlower:law:WasmRun.LoweredProgramsAgreeWithErgoOnBunAndNode"]
+      "file": "compiler/wasmlower/lower.ergo", "decl": "normalize",
+      "from": "\tif w == 0 || w == 8 {\n",
+      "to": "\tif w >= 0 {\n",
+      "rule": "An integer narrower than a word is sign- or zero-extended from its width after each operation, as nativelower normalizes it.",
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeWithEvalOnBunAndNode"]
     },
     {
-      "name": "wasmlower-break-goes-to-next",
+      "name": "wasmlower-signed-div-minus-one-traps",
       "origin": "NB-6B-WASM-LOWER",
-      "file": "compiler/wasmlower/lower.ergo", "decl": "lowerStmt",
-      "from": "\t\twasm.Br(&lw.code, lw.depth-lw.exits[i])\n",
-      "to": "\t\twasm.Br(&lw.code, lw.depth-lw.nexts[i])\n",
-      "rule": "A break branches to its loop's exit block, not to its next iteration.",
-      "killers": ["compiler/wasmlower:law:WasmRun.LoweredProgramsAgreeWithErgoOnBunAndNode"]
+      "file": "compiler/wasmlower/lower.ergo", "decl": "emitDivRem",
+      "from": "\tget(c, x.B, 0)\n\twasm.I64Const(&c.code, int64(-1))\n\top(c, wasm.OpI64Eq)\n",
+      "to": "\tget(c, x.B, 0)\n\twasm.I64Const(&c.code, int64(-7))\n\top(c, wasm.OpI64Eq)\n",
+      "rule": "A signed division by -1 is negation and its remainder 0 (Go's MinInt / -1), never WASM's div_s trap.",
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeWithEvalOnBunAndNode"]
     },
     {
-      "name": "wasmlower-oror-true-arm-false",
+      "name": "wasmlower-div-zero-unchecked",
       "origin": "NB-6B-WASM-LOWER",
-      "file": "compiler/wasmlower/lower.ergo", "decl": "lowerBin",
-      "from": "\t\t\twasm.I32Const(&lw.code, int32(1))\n\t\t\twasm.Else(&lw.code)\n",
-      "to": "\t\t\twasm.I32Const(&lw.code, int32(0))\n\t\t\twasm.Else(&lw.code)\n",
-      "rule": "x || y is true without evaluating y when x is true.",
-      "killers": ["compiler/wasmlower:law:WasmRun.LoweredProgramsAgreeWithErgoOnBunAndNode"]
-    },
-    {
-      "name": "wasmlower-signed-rem-as-unsigned",
-      "origin": "NB-6B-WASM-LOWER",
-      "file": "compiler/wasmlower/lower.ergo", "decl": "binOps",
-      "from": "\tbop(\"%\", false, wasm.OpI32RemS, wasm.OpI32RemU, wasm.OpI64RemS, wasm.OpI64RemU),\n",
-      "to": "\tbop(\"%\", false, wasm.OpI32RemU, wasm.OpI32RemU, wasm.OpI64RemS, wasm.OpI64RemU),\n",
-      "rule": "% of a signed type truncates toward zero as Go's does (rem_s), never unsigned.",
-      "killers": ["compiler/wasmlower:law:WasmRun.LoweredProgramsAgreeWithErgoOnBunAndNode"]
-    },
-    {
-      "name": "wasmlower-set-op-loses-left",
-      "origin": "NB-6B-WASM-LOWER",
-      "file": "compiler/wasmlower/lower.ergo", "decl": "lowerStmt",
-      "from": "\t\tif o != \"\" {\n\t\t\twasm.LocalGet(&lw.code, l)\n\t\t}\n",
+      "file": "compiler/wasmlower/lower.ergo", "decl": "emitDivRem",
+      "from": "\tdie(c, g, nativeabi.DivDefectText)\n",
       "to": "",
-      "rule": "A set with an operator reads its local before the operand: l op= x is l = l op x.",
-      "killers": ["compiler/wasmlower:law:WasmRun.LoweredProgramsAgreeWithErgoOnBunAndNode"]
+      "rule": "A division or remainder by zero is the division defect: its report on fd 2 and status 2.",
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeWithEvalOnBunAndNode"]
     },
     {
-      "name": "wasmlower-wide-const-as-i32",
+      "name": "wasmlower-shift-past-width-masked",
       "origin": "NB-6B-WASM-LOWER",
-      "file": "compiler/wasmlower/lower.ergo", "decl": "constOf",
-      "from": "\tif wide(t) {\n\t\twasm.I64Const(&lw.code, v)\n",
-      "to": "\tif false {\n\t\twasm.I64Const(&lw.code, v)\n",
-      "rule": "A constant of a 64-bit type is an i64.const.",
-      "killers": ["compiler/wasmlower:law:WasmRun.LoweredProgramsAgreeWithErgoOnBunAndNode"]
+      "file": "compiler/wasmlower/lower.ergo", "decl": "emitShift",
+      "from": "\twasm.I64Const(&c.code, int64(64))\n\top(c, wasm.OpI64LtU)\n",
+      "to": "\twasm.I64Const(&c.code, int64(1000))\n\top(c, wasm.OpI64LtU)\n",
+      "rule": "A shift by 64 or more is 0 (or the sign for a signed right shift), as Go defines it, not WASM's count modulo 64.",
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeWithEvalOnBunAndNode"]
     },
     {
-      "name": "wasmlower-result-end-not-unreachable",
+      "name": "wasmlower-unsigned-compare-as-signed",
       "origin": "NB-6B-WASM-LOWER",
-      "file": "compiler/wasmlower/lower.ergo", "decl": "Lower",
-      "from": "\t\t\top(&lw, wasm.OpUnreachable)\n",
-      "to": "\t\t\top(&lw, wasm.OpNop)\n",
-      "rule": "A function with a result ends in unreachable, so a body whose every path returns validates.",
-      "killers": ["compiler/wasmlower:MainReturningI32IsTheSpecBytes"]
+      "file": "compiler/wasmlower/lower.ergo", "decl": "condOp",
+      "from": "\t\treturn if signed { wasm.OpI64LtS } else { wasm.OpI64LtU }\n",
+      "to": "\t\treturn wasm.OpI64LtS\n",
+      "rule": "A comparison of an unsigned kind compares unsigned.",
+      "killers": [],
+      "gap": "agree's corpus compares no unsigned integers; a seeded kind with uint comparisons (owed to compiler/nativelower/agree, NB-4's file) kills it"
     },
     {
-      "name": "wasmlower-refusal-unnamed",
+      "name": "wasmlower-jump-to-wrong-depth",
       "origin": "NB-6B-WASM-LOWER",
-      "file": "compiler/wasmlower/lower.ergo", "decl": "refuse",
-      "from": "\tNotLowered{Func: lw.name, Row: id, Kind: kind, Why: why}\n",
-      "to": "\tNotLowered{Func: lw.name, Row: id, Kind: \"\", Why: why}\n",
-      "rule": "A refusal names the IR kind it refuses.",
-      "killers": ["compiler/wasmlower:law:RefusesKindsOutsideTheSubset"]
+      "file": "compiler/wasmlower/lower.ergo", "decl": "jumpTo",
+      "from": "\twasm.Br(&c.code, uint32(c.n-1-c.cur) + c.depth)\n",
+      "to": "\twasm.Br(&c.code, uint32(c.n-1-c.cur))\n",
+      "rule": "A jump sets the program counter and branches to the dispatch loop, past every block and if it is inside.",
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeWithEvalOnBunAndNode"]
     },
     {
-      "name": "wasmlower-host-not-imported",
+      "name": "wasmlower-union-tag-lost",
       "origin": "NB-6B-WASM-LOWER",
-      "file": "compiler/wasmlower/lower.ergo", "decl": "Lower",
-      "from": "\tlet host = usesHost(file)\n",
-      "to": "\tlet host = false\n",
-      "rule": "A file that calls a WASI host imports fd_write and proc_exit from wasi_snapshot_preview1.",
-      "killers": ["compiler/wasmlower:HelloImportsWASIAndValidates"]
+      "file": "compiler/wasmlower/lower.ergo", "decl": "emitOp",
+      "from": "\t\twasm.I64Const(&c.code, int64(x.Tag))\n\t\tset(c, x.Dst, 0)\n",
+      "to": "\t\twasm.I64Const(&c.code, int64(0))\n\t\tset(c, x.Dst, 0)\n",
+      "rule": "A union value's first word is the tag of the variant it holds.",
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeWithEvalOnBunAndNode"]
+    },
+    {
+      "name": "wasmlower-field-word-off",
+      "origin": "NB-6B-WASM-LOWER",
+      "file": "compiler/wasmlower/lower.ergo", "decl": "fieldWord",
+      "from": "\tfor i in 0..field {\n",
+      "to": "\tfor i in 0..field/2 {\n",
+      "rule": "A field's first word follows the words of every field before it.",
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeWithEvalOnBunAndNode"]
+    },
+    {
+      "name": "wasmlower-frame-not-popped",
+      "origin": "NB-6B-WASM-LOWER",
+      "file": "compiler/wasmlower/lower.ergo", "decl": "popFrame",
+      "from": "\top(c, wasm.OpI32Add)\n\twasm.GlobalSet(&c.code, c.sp)\n",
+      "to": "\top(c, wasm.OpI32Sub)\n\twasm.GlobalSet(&c.code, c.sp)\n",
+      "rule": "A return gives its frame back to the shadow stack.",
+      "killers": [],
+      "gap": "the corpus makes too few calls with a frame to exhaust the 1 MiB shadow stack; a program calling a framed function in a long loop kills it"
+    },
+    {
+      "name": "wasmlower-int-status-unmasked",
+      "origin": "NB-6B-WASM-LOWER",
+      "file": "compiler/wasmlower/lower.ergo", "decl": "startCode",
+      "from": "\t\twasm.I32Const(&c, int32(255))\n",
+      "to": "\t\twasm.I32Const(&c, int32(-1))\n",
+      "rule": "An int entry exits with its value's low 8 bits, the status a native exit gives.",
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeWithEvalOnBunAndNode"]
+    },
+    {
+      "name": "wasmlower-rt-free-list-not-reused",
+      "origin": "NB-6B-WASM-LOWER",
+      "file": "compiler/wasmlower/runtime.ergo", "decl": "dropCode",
+      "from": "\tlg(&a, 4)\n\tlg(&a, 1)\n\tst(&a, uint32(0))\n",
+      "to": "",
+      "rule": "A freed block heads its class's free list, so the next alloc of the class reuses it.",
+      "killers": ["compiler/wasmlower:law:WasmRun.RuntimeKeepsTheHeapLaws"]
+    },
+    {
+      "name": "wasmlower-rt-static-dropped",
+      "origin": "NB-6B-WASM-LOWER",
+      "file": "compiler/wasmlower/runtime.ergo", "decl": "skipNilOrStatic",
+      "from": "\tk(a, int(nativeabi.RCFlagStatic))\n",
+      "to": "\tk(a, 0)\n",
+      "rule": "dup and drop leave a static block untouched.",
+      "killers": ["compiler/wasmlower:law:WasmRun.RuntimeKeepsTheHeapLaws"]
+    },
+    {
+      "name": "wasmlower-rt-live-not-counted",
+      "origin": "NB-6B-WASM-LOWER",
+      "file": "compiler/wasmlower/runtime.ergo", "decl": "allocCode",
+      "from": "\twasm.GlobalGet(&a.c, live)\n\tk(&a, 1)\n\tb(&a, wasm.OpI32Add)\n",
+      "to": "\twasm.GlobalGet(&a.c, live)\n\tk(&a, 0)\n\tb(&a, wasm.OpI32Add)\n",
+      "rule": "live counts every block allocated and not freed: the leak check reads it.",
+      "killers": ["compiler/wasmlower:law:WasmRun.RuntimeKeepsTheHeapLaws"]
+    },
+    {
+      "name": "wasmlower-rt-not-zeroed",
+      "origin": "NB-6B-WASM-LOWER",
+      "file": "compiler/wasmlower/runtime.ergo", "decl": "allocCode",
+      "from": "\twasm.MemoryFill(&a.c)\n",
+      "to": "\tb(&a, wasm.OpDrop)\n\tb(&a, wasm.OpDrop)\n\tb(&a, wasm.OpDrop)\n",
+      "rule": "alloc gives a zeroed payload, as ergo_rc_alloc does.",
+      "killers": ["compiler/wasmlower:law:WasmRun.RuntimeKeepsTheHeapLaws"]
+    },
+    {
+      "name": "wasmlower-rt-grow-ignores-failure",
+      "origin": "NB-6B-WASM-LOWER",
+      "file": "compiler/wasmlower/runtime.ergo", "decl": "allocCode",
+      "from": "\tk(&a, -1)\n\tb(&a, wasm.OpI32Eq)\n",
+      "to": "\tk(&a, -2)\n\tb(&a, wasm.OpI32Eq)\n",
+      "rule": "An alloc memory cannot grow for is 0, which the caller reports as the out-of-memory defect.",
+      "killers": ["compiler/wasmlower:law:WasmRun.RuntimeKeepsTheHeapLaws"]
     }
   ]
 }

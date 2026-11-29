@@ -1,3 +1,4 @@
+import github.com/cevr/ergo/modules/atlas/hold
 import atlas/drill
 import atlas/settings
 import github.com/cevr/ergo/modules/atlas/serve
@@ -154,6 +155,8 @@ func runCutoverDaemon(store sqlite.Store, rest []string, nowFn func() int64) fai
 	if rest.Len() != 2 {
 		return failExit(2, "usage: atlas --store PATH cutover-daemon first|next|abort CONTROL")
 	}
+	let starter = if rest[0] == "next" { hold.StartTakeOver } else { hold.StartServe }
+	try refuseWhileHeld(store, starter, "cutover-daemon")
 	match rest[0] {
 	case "first":
 		try runFirstDaemon(store, rest[1], nowFn())

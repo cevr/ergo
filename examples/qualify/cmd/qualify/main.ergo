@@ -1,0 +1,271 @@
+// qualify says whether a backend is supported: `qualify CONTRACT
+// ADDRESS` runs the laws of a contract against the provider at an
+// address and prints, as JSON, each law held, failed with its smallest
+// failing case, or not runnable with its reason, with the facts the laws
+// rely on; it exits 1 when a law did not hold. Its command line is the
+// generated one of qualify.Qualifier (qualifycli); `qualify mcp` serves
+// the same Api as MCP tools on standard input and output.
+//
+// `qualify serve-s3 FAULT` serves the fake S3 of package s3fake on a port
+// of 127.0.0.1, printing `listening ADDR` first, until it is stopped; and
+// `qualify against FAULT` starts that server as a process of its own,
+// qualifies it over the network as `objstore s3+http://ADDR/bk?page=3`,
+// and stops it (the case lists-stale-process).
+//
+// This binary is the only place that chooses the providers: file:DIR
+// (objstore's file store in DIR), s3+http://HOST:PORT/BUCKET (any
+// S3-compatible endpoint over plain HTTP, unsigned; ?page=N for a store
+// whose listing page is not S3's 1000 keys), local:DIR (infra-local's
+// drivers in DIR), and every in-process address of package providers.
+// A bucket of a cloud needs signed requests (AWS-CORE): it is refused
+// with the reason until then.
+
+import api
+import exec
+import fs
+import github.com/cevr/ergo/modules/aws/aws
+import github.com/cevr/ergo/modules/aws/s3
+import github.com/cevr/ergo/modules/objstore/file
+import storeS3 github.com/cevr/ergo/modules/objstore/s3
+import github.com/cevr/ergo/modules/qualify/qualify
+import github.com/cevr/ergo/modules/qualify/qualify/qualifycli
+import github.com/cevr/ergo/modules/qualify/qualify/qualifymcp
+import github.com/cevr/ergo/modules/qualify/stores
+import github.com/cevr/ergo/modules/qualify/drivers
+import github.com/cevr/ergo/modules/infra-local/local
+import http
+import io
+import mcp
+import mcp/stdio
+import os
+import qualify/providers
+import qualify/s3fake
+import slices
+import strconv
+import strings
+import time
+import url
+
+// cases is how many cases each law takes: std gen's.
+let cases = 100
+
+// limits bounds the answers of an S3 endpoint and the requests the fake
+// serves.
+let limits = http.Limits{MaxBodyBytes: 16777216, MaxHeaderBytes: 65536, IdleTimeout: 30s, ReadHeaderTimeout: 30s, ReadBodyTimeout: 60s}
+
+func main() fails os.Exit needs os.Ambient | io.Console {
+	let process = os.NewHost()
+	let args = process.Args()
+	let files = fs.NewHost()
+	let net = http.NewNet(http.AnyOrigin, limits, http.NoRedirects) catch {
+	case http.InvalidClient, http.InvalidLimits:
+		return fail("cannot make a network client")
+	}
+	let open = func(contract string, address string) qualify.Suite fails qualify.Unknown {
+		if contract == stores.Contract && strings.HasPrefix(address, "file:") {
+			let dir = strings.TrimPrefix(address, "file:")
+			if dir == "" {
+				return qualify.Unknown{Contract: contract, Address: address, Reason: "file: names no directory"}
+			}
+			return stores.Suite(file.New(files, dir, 10s), address, 0)
+		}
+		if contract == stores.Contract && strings.HasPrefix(address, "s3+http://") {
+			return try endpoint(net, address)
+		}
+		if contract == stores.Contract && (strings.HasPrefix(address, "s3://") || strings.HasPrefix(address, "s3+https://")) {
+			return qualify.Unknown{Contract: contract, Address: address, Reason: "a bucket of a cloud needs signed requests, which wait on AWS-CORE's SigV4"}
+		}
+		if contract == drivers.Contract && strings.HasPrefix(address, "local:") {
+			let dir = strings.TrimPrefix(address, "local:")
+			if dir == "" {
+				return qualify.Unknown{Contract: contract, Address: address, Reason: "local: names no directory"}
+			}
+			return providers.Local(address, local.DirsOn(files, files, dir+"/work", dir+"/state"), local.FilesOn(files, files, dir+"/work", dir+"/state"))
+		}
+		try providers.Open(contract, address)
+	}
+	let tool = qualify.New(open, cases)
+	if args.Len() > 0 && args[0] == "mcp" {
+		with context { qualify.Qualifier: tool } {
+			let _ = mcp.Serve(mcp.Server{Name: "qualify", Version: "0.1.0", Tools: qualifymcp.Tools()}, stdio.New())
+		}
+		return
+	}
+	if args.Len() == 2 && args[0] == "serve-s3" {
+		try serve(try faultOf(args[1]))
+		return
+	}
+	if args.Len() == 2 && args[0] == "against" {
+		let _ = try faultOf(args[1])
+		let addr = try started(process, args[1])
+		let r = tool.Qualify("objstore", "s3+http://"+addr.Addr+"/bk?page=\(providers.Page)") catch {
+		case qualify.Unknown as u:
+			addr.Server.Stop()
+			return fail(u.Reason)
+		case qualify.Unqualified as u:
+			addr.Server.Stop()
+			summarize(u.Report)
+			return os.Exit{Code: 1, Message: "qualify: the fake S3 with \(args[1]) is not a supported backend"}
+		}
+		addr.Server.Stop()
+		summarize(r)
+		return
+	}
+	// The Api has one operation, so its command line is the program's
+	// own: qualify's word is the program's name for it.
+	try api.ExitAs("qualify", with context { qualify.Qualifier: tool } { qualifycli.Run(args, qualifycli.Defaults()) })
+}
+
+// summarize prints r a law a line, then a fact a line: the report less
+// the endpoint's address, whose port changes from run to run.
+func summarize(r qualify.Report) needs io.Console {
+	for v in r.Laws {
+		match v.Outcome {
+		case qualify.Held as h:
+			io.Console.Println("held \(v.Law) (\(h.Cases) cases)")
+		case qualify.Failed as f:
+			let shown = strings.Join(slices.Transform(f.Case, func(x qualify.Value) string { x.Name + " = " + x.Text }), ", ")
+			io.Console.Println("FAILED \(v.Law) (seed \(f.Seed): \(shown)): \(f.Reason)")
+		case qualify.NotRunnable as n:
+			io.Console.Println("not runnable \(v.Law): \(n.Reason)")
+		}
+	}
+	for f in r.Facts {
+		io.Console.Println("fact \(f.Name): \(f.Value)")
+	}
+}
+
+func fail(message string) os.Exit { os.Exit{Code: 1, Message: "qualify: " + message} }
+
+func faultOf(name string) s3fake.Fault fails os.Exit {
+	s3fake.ParseFault(name) catch {
+	case s3fake.UnknownFault:
+		return os.Exit{Code: 2, Message: "qualify: no fault \(name): faithful, ignores-if-match, lists-stale, drops-acked-write or first-page-only"}
+	}
+}
+
+// endpoint is objstore's laws over the S3-compatible service at an
+// address s3+http://HOST:PORT/BUCKET[?page=N].
+func endpoint(net http.Remote, address string) qualify.Suite fails qualify.Unknown {
+	let rest = strings.TrimPrefix(address, "s3+http://")
+	let (target, query) = match strings.Index(rest, "?") {
+	case -1:
+		(rest, "")
+	case _ as i:
+		(rest[0:i], rest[i+1:])
+	}
+	let parts = strings.SplitN(target, "/", 2)
+	if parts.Len() != 2 || parts[0] == "" || parts[1] == "" || strings.Contains(parts[1], "/") {
+		return qualify.Unknown{Contract: stores.Contract, Address: address, Reason: "an endpoint is s3+http://HOST:PORT/BUCKET"}
+	}
+	let mut page = 1000
+	if query != "" {
+		if !strings.HasPrefix(query, "page=") {
+			return qualify.Unknown{Contract: stores.Contract, Address: address, Reason: "the one query an endpoint takes is page=N"}
+		}
+		page = strconv.Atoi(strings.TrimPrefix(query, "page=")) catch {
+		case _:
+			return qualify.Unknown{Contract: stores.Contract, Address: address, Reason: "page is a count of keys"}
+		}
+	}
+	stores.Suite(storeS3.New(s3.New(origin{net: net, base: "http://" + parts[0]}, aws.Unsigned), parts[1]), address, page)
+}
+
+// origin is net's requests to one origin, base: the Net an S3 client
+// sends through, made at run time from the address.
+type origin { net http.Remote, base string } implements http.Net
+
+func urlOf(o origin, r http.Request) http.URLRequest fails http.RequestFailed {
+	let text = match r.Body {
+	case http.Buffered as b:
+		b.Text
+	case http.BodyTooLarge, http.BodyReadFailed:
+		return http.RequestFailed{Cause: http.Malformed{Reason: "a request sends a Buffered body"}}
+	}
+	let path = if r.RawPath != "" { r.RawPath } else { r.Path }
+	let mut query = ""
+	for i, f in r.Query {
+		query = query + (if i == 0 { "?" } else { "&" }) + url.QueryEscape(f.Name) + "=" + url.QueryEscape(f.Value)
+	}
+	http.URLRequest{URL: o.base + path + query, Method: r.Method, Header: r.Header, Credentials: []http.Credential{}, Body: text}
+}
+
+func Send(o origin, r http.Request) http.Response fails http.RequestFailed {
+	o.net.SendURL(try urlOf(o, r)) catch {
+	case http.OriginRefused as e:
+		return http.RequestFailed{Cause: http.Refused{Reason: "origin \(e.Origin) refused"}}
+	case http.Denied as e:
+		return http.RequestFailed{Cause: http.Refused{Reason: "origin \(e.Origin) denied"}}
+	case http.RedirectLimit as e:
+		return http.RequestFailed{Cause: http.Refused{Reason: "redirected past \(e.Limit) hops at \(e.URL)"}}
+	case http.RequestFailed as e:
+		return e
+	}
+}
+
+func SendInto(o origin, r http.Request, accept http.Accept, put func(part string) fails http.SinkFailed) http.Response fails http.RequestFailed | http.StatusRefused | http.SinkFailed {
+	o.net.SendURLInto(try urlOf(o, r), accept, put) catch {
+	case http.OriginRefused as e:
+		return http.RequestFailed{Cause: http.Refused{Reason: "origin \(e.Origin) refused"}}
+	case http.Denied as e:
+		return http.RequestFailed{Cause: http.Refused{Reason: "origin \(e.Origin) denied"}}
+	case http.RedirectLimit as e:
+		return http.RequestFailed{Cause: http.Refused{Reason: "redirected past \(e.Limit) hops at \(e.URL)"}}
+	case http.RequestFailed as e:
+		return e
+	case http.StatusRefused as e:
+		return e
+	case http.SinkFailed as e:
+		return e
+	}
+}
+
+// serve serves the fake S3 with fault on a port of 127.0.0.1 until the
+// process is stopped.
+func serve(fault s3fake.Fault) fails os.Exit needs os.Ambient | io.Console {
+	let l = http.Listen("127.0.0.1:0") catch {
+	case http.ListenFailed as e:
+		return fail("cannot listen: \(e.Reason)")
+	}
+	io.Console.Println("listening \(l.Addr())")
+	let handle = s3fake.Handler(s3fake.New(fault, providers.Page))
+	with context { time.Scheduler: time.NewLiveScheduler() } {
+		http.Serve(l, limits, handle)
+	} catch {
+	case http.InvalidLimits:
+		return fail("invalid limits")
+	}
+}
+
+// Started is a fake S3 server process and the address it listens on.
+type Started { Server exec.Running, Addr string }
+
+// started starts `qualify serve-s3 fault` as a process of its own and
+// reads the address of its first line.
+//
+// Why a process and not the fake in this one: qualify must reach a store
+// as it reaches a real one, over the network, through the S3 client's
+// requests and the endpoint's answers, and only a separate process shares
+// nothing with the qualifier but the wire.
+func started(process os.Host, fault string) Started fails os.Exit needs os.Ambient {
+	let exe = process.Executable() catch {
+	case os.NoDir:
+		return fail("cannot find its own executable")
+	}
+	let p = exec.NewHost().Start(exec.New(exe, []string{"serve-s3", fault}), exec.Streams{Stdout: exec.ToCaller, Stderr: exec.Discard}) catch {
+	case exec.NotFound, exec.Denied, exec.Failed:
+		return fail("cannot start the fake S3")
+	}
+	let mut addr = ""
+	for line in p.Lines() {
+		if !line.Stderr && strings.HasPrefix(line.Text, "listening ") {
+			addr = strings.TrimPrefix(line.Text, "listening ")
+			break
+		}
+	}
+	if addr == "" {
+		p.Stop()
+		return fail("the fake S3 printed no address")
+	}
+	Started{Server: p, Addr: addr}
+}

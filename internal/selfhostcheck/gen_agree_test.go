@@ -525,6 +525,8 @@ type Svc {
 	Ping(note ChoiceNote, flags []bool, pair NestedPair) ChoiceNote fails Rejected | PingReply | shared.SharedErr,
 	NoFail(id string) int,
 	UnitCall(),
+	// Query takes an id, then the remaining positional words.
+	Query(id string, words []string) []string,
 }
 `,
 		})
@@ -699,6 +701,12 @@ type BadSvc {
 		assertGenParity(t, ctx, bin, "mcp", badDir, "BadSvc")
 		assertGenParity(t, ctx, bin, "llm", badDir, "BadSvc")
 		assertGenParity(t, ctx, bin, "schema", badDir, "Node")
+
+		writeTreeFiles(t, tmp, map[string]string{"words/words.ergo": `type TwoWords {
+	Both(first []string, rest []string) string,
+}
+`})
+		assertGenParity(t, ctx, bin, "cli", filepath.Join(tmp, "words"), "TwoWords")
 
 		bogusOut, bogusErr := runGenDump(t, ctx, bin, "-std", stdDir(), "bogus", badDir+".BadSvc")
 		if bogusErr == nil || !strings.Contains(bogusOut, "unknown generator kind") {

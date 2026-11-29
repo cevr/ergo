@@ -1,0 +1,492 @@
+import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/objstore/objstore
+import option
+import rand
+import strings
+import time
+
+// The schedules the laws and Trace run: models/fleet's RouteDesign scope
+// in code. Three nodes and one cell on the provider in the context, A
+// owning the cell at epoch 1, one client request with one id and two
+// tries, on a time.Manual. The schedule's signals are the client's sends,
+// each node's routing and rechecks, the wire's deliveries, replies and
+// answers, a node's death, a node's pause past its lease, and time
+// passing (a third of the lease four times, each live node renewing
+// every third), which lapses every dead node's lease.
+//
+// The wire is the walk's own: a try's forward is its message, which a
+// delivery hands to its node, as Forward's post does. The routing, the
+// recheck and the owner's steps are the package's (Route, Lapsed, Sweep,
+// Admit, Settle).
+
+let steps = 80
+let third = 1s
+let walkConfig = owner.Config{TTL: 3s, Skew: 1s}
+let reqId = "r1"
+
+let kSend = 0
+let kSendIdem = 1
+let kRoute = 2
+let kDeliver = 3
+let kReply = 4
+let kAnswer = 5
+let kRecheck = 6
+let kDown = 7
+let kPause = 8
+let kTick = 9
+
+let weights = []int{4, 4, 12, 10, 10, 10, 8, 4, 4, 4}
+
+let draws = drawList()
+
+func drawList() []int {
+	let mut out = []int{}
+	for k, n in weights {
+		for _ in 0..n {
+			out = out.Append(k)
+		}
+	}
+	out
+}
+
+type rnode { Up bool, Paused bool, H owner.Holder, Rt Router }
+
+type wire { To int, St int }
+
+type rwalk {
+	Nodes   []rnode,
+	Cell    owner.Cell,
+	Clock   time.Manual,
+	Tries   int,
+	Idem    bool,
+	At      int,
+	Wait    int,
+	Via     Via,
+	Hops    int,
+	Out     int,
+	Msgs    []wire,
+	Deduped bool,
+}
+
+let outApplied = 1
+let outRefused = 2
+let outUnknown = 3
+
+func unavailable(why string) objstore.Unavailable { objstore.Unavailable{Store: "walk", Reason: why} }
+
+func nodeName(i int) owner.Name fails objstore.Unavailable {
+	owner.ParseName(if i == 0 { "a" } else if i == 1 { "b" } else { "c" }) catch {
+	case Unsatisfied:
+		return unavailable("no node name")
+	}
+}
+
+func walkStart(clock time.Manual) rwalk fails objstore.Unavailable needs owner.Ownership | time.Clock {
+	let cell = owner.ParseCell("cell") catch {
+	case Unsatisfied:
+		return unavailable("no cell")
+	}
+	let mut nodes = []rnode{}
+	for i in 0..3 {
+		let h = try owner.Start(try nodeName(i), walkConfig) catch {
+		case owner.StillLeased:
+			return unavailable("a fresh store holds a lease")
+		}
+		nodes = nodes.Append(rnode{Up: true, Paused: false, H: h, Rt: NewRouter([]owner.Cell{cell})})
+	}
+	let (h, ok) = try owner.Serve(nodes[0].H, cell)
+	if !ok {
+		return unavailable("a cannot claim the cell of a fresh store")
+	}
+	let base = match h.Cells.Get(cell) {
+	case option.Some{x}:
+		x.Base
+	case option.None:
+		return unavailable("a holds no cell after its claim")
+	}
+	nodes[0] = rnode{..nodes[0], H: h, Rt: Restored(nodes[0].Rt, cell, base)}
+	let none = wire{To: -1, St: 0}
+	rwalk{Nodes: nodes, Cell: cell, Clock: clock, Tries: 0, Idem: false, At: -1, Wait: -1, Via: Via{To: h.Name, Inc: 0, Until: 0}, Hops: 0, Out: 0, Msgs: []wire{none, none}, Deduped: false}
+}
+
+func setNode(w rwalk, i int, n rnode) rwalk {
+	let mut nodes = w.Nodes
+	nodes[i] = n
+	rwalk{..w, Nodes: nodes}
+}
+
+func setWire(w rwalk, k int, m wire) rwalk {
+	let mut msgs = w.Msgs
+	msgs[k] = m
+	rwalk{..w, Msgs: msgs}
+}
+
+func indexOf(w rwalk, n owner.Name) int {
+	for j, x in w.Nodes {
+		if x.H.Name == n {
+			return j
+		}
+	}
+	-1
+}
+
+func answered(w rwalk, out int) rwalk { rwalk{..w, At: -1, Wait: -1, Out: out} }
+
+// writeOf is the request's write: its id and two pages, the header every
+// write rewrites and a page of its own.
+func writeOf() owner.Write {
+	owner.Write{Id: reqId, Bytes: owner.EncodePages(owner.Pages{Size: 8, Count: 2, List: []owner.Page{owner.Page{No: 1, Bytes: "hdr r1.."}, owner.Page{No: 2, Bytes: "w r1...."}}})}
+}
+
+// apply is the owner o's steps on the request: Admit, then, for a fresh
+// one, Settle. It gives the walk and the admission's end: 0 not owner,
+// 1 applied, 2 deduplicated, 3 fenced after its put.
+func apply(w rwalk, o int) (rwalk, int) fails objstore.Unavailable needs owner.Ownership | time.Clock {
+	let n = w.Nodes[o]
+	let (h, adm) = try Admit(n.Rt, n.H, w.Cell, reqId, w.Idem)
+	match adm {
+	case NotOwner:
+		(setNode(w, o, rnode{..n, H: h}), 0)
+	case Dup:
+		(setNode(rwalk{..w, Deduped: true}, o, rnode{..n, H: h}), 2)
+	case Fresh:
+		let (rt, h2, s) = try Settle(n.Rt, h, w.Cell, writeOf()) catch {
+		case owner.NotServing:
+			return unavailable("an admitted write is not serving")
+		}
+		let w2 = setNode(w, o, rnode{..n, H: h2, Rt: rt})
+		match s {
+		case Done:
+			(w2, 1)
+		case Fenced:
+			(w2, 3)
+		}
+	}
+}
+
+// routeAt is the ingress i's routing of the request it holds.
+func routeAt(w rwalk, i int) rwalk fails objstore.Unavailable needs owner.Ownership | time.Clock {
+	let n = w.Nodes[i]
+	let (rt, h, way) = try Route(n.Rt, n.H, w.Cell)
+	let w2 = setNode(w, i, rnode{..n, Rt: rt, H: h})
+	match way {
+	case Local, Claimed:
+		let (w3, end) = try apply(w2, i)
+		if end == 0 {
+			return try routeAt(w3, i)
+		}
+		answered(w3, if end == 3 { outUnknown } else { outApplied })
+	case Via as v:
+		if w.Hops >= MaxForwards {
+			return answered(setNode(w2, i, rnode{..w2.Nodes[i], Rt: Forget(rt, w.Cell)}), outRefused)
+		}
+		let to = indexOf(w2, v.To)
+		setWire(rwalk{..w2, Hops: w.Hops + 1, Wait: to, Via: v}, w.Tries-1, wire{To: to, St: 1})
+	case NoOwner:
+		answered(setNode(w2, i, rnode{..w2.Nodes[i], Rt: Forget(rt, w.Cell)}), outRefused)
+	}
+}
+
+// passTime moves the clock a third of the lease four times, each live
+// node renewing every third: a paused or dead node's lease lapses.
+func passTime(w rwalk) rwalk fails objstore.Unavailable needs owner.Ownership | time.Clock {
+	let mut cur = w
+	for _ in 0..4 {
+		cur.Clock.Advance(third)
+		for i, n in cur.Nodes {
+			if n.Up && !n.Paused {
+				let h = try owner.Renew(n.H) catch {
+				case owner.LeaseExpired:
+					return unavailable("a live node's renewal expired")
+				}
+				cur = setNode(cur, i, rnode{..n, H: h})
+			}
+		}
+	}
+	cur
+}
+
+// next is the ingress's step x on the forward it waits on, the step
+// Forward takes (OnAnswer, OnDeadline): an end answers the client and
+// drops the route, unless applied; Again drops the route, to route the request anew;
+// Waiting keeps the route's new deadline.
+func next(w rwalk, x Next) rwalk {
+	let at = w.Nodes[w.At]
+	let forgot = setNode(w, w.At, rnode{..at, Rt: Forget(at.Rt, w.Cell)})
+	match x {
+	case Ends as e:
+		match e.Outcome {
+		case Applied:
+			answered(w, outApplied)
+		case Refused:
+			answered(forgot, outRefused)
+		case UnknownCell, Unknown:
+			answered(forgot, outUnknown)
+		}
+	case Again:
+		rwalk{..forgot, Wait: -1}
+	case Waiting as v:
+		rwalk{..w, Via: v.V}
+	}
+}
+
+// rstep is the schedule's step of kind k on node or slot i.
+func rstep(w rwalk, k int, i int) rwalk fails objstore.Unavailable needs owner.Ownership | time.Clock {
+	let n = w.Nodes[i]
+	if k == kSend || k == kSendIdem {
+		if w.At >= 0 || !n.Up {
+			return w
+		}
+		if k == kSend {
+			if w.Tries > 0 {
+				return w
+			}
+			return rwalk{..w, Tries: 1, Idem: false, At: i, Wait: -1, Hops: 0, Out: 0}
+		}
+		if w.Tries > 0 && !(w.Tries < 2 && w.Idem && w.Out == outUnknown) {
+			return w
+		}
+		return rwalk{..w, Tries: w.Tries + 1, Idem: true, At: i, Wait: -1, Hops: 0, Out: 0}
+	}
+	if k == kRoute {
+		if w.At != i || w.Wait >= 0 || !n.Up {
+			return w
+		}
+		return try routeAt(w, i)
+	}
+	if k == kDeliver || k == kReply || k == kAnswer {
+		let s = i % 2
+		let m = w.Msgs[s]
+		let none = wire{To: -1, St: 0}
+		if k == kDeliver {
+			if m.St != 1 {
+				return w
+			}
+			if !w.Nodes[m.To].Up {
+				return setWire(w, s, none)
+			}
+			let (w2, end) = try apply(w, m.To)
+			return setWire(w2, s, if end == 0 { wire{..m, St: 4} } else if end == 3 { none } else { wire{..m, St: 2} })
+		}
+		if k == kReply {
+			if m.St != 2 || !w.Nodes[m.To].Up {
+				return w
+			}
+			return setWire(w, s, wire{..m, St: 3})
+		}
+		if m.St != 3 && m.St != 4 {
+			return w
+		}
+		let w2 = setWire(w, s, none)
+		if s != w.Tries-1 || w.At < 0 || w.Wait != m.To {
+			return w2
+		}
+		let a = if m.St == 3 { Took{By: w.Via.To, Epoch: 0, Deduped: w.Deduped} } else { Declined }
+		return next(w2, OnAnswer(a, w.Via))
+	}
+	if k == kRecheck {
+		if !n.Up {
+			return w
+		}
+		if w.At == i && w.Wait >= 0 {
+			return next(w, try OnDeadline(w.Via, n.H.Config))
+		}
+		return setNode(w, i, rnode{..n, Rt: try Sweep(n.Rt, w.Cell, n.H.Config)})
+	}
+	if k == kDown {
+		if !n.Up {
+			return w
+		}
+		let mut msgs = []wire{}
+		for m in w.Msgs {
+			msgs = msgs.Append(if m.To == i && (m.St == 1 || m.St == 2) { wire{To: -1, St: 0} } else { m })
+		}
+		let w2 = setNode(rwalk{..w, Msgs: msgs}, i, rnode{..n, Up: false})
+		if w.At == i {
+			return answered(w2, outUnknown)
+		}
+		return w2
+	}
+	if k == kPause {
+		if !n.Up || n.Paused {
+			return w
+		}
+		return try passTime(setNode(w, i, rnode{..n, Paused: true}))
+	}
+	try passTime(w)
+}
+
+// rdraw draws a step: its kind by the weights, and its node or slot,
+// mostly the ingress that holds the request and the slot of the try in
+// flight, so a schedule reaches the wire's and the recheck's steps.
+func rdraw(w rwalk, r rand.PCG) (int, int) {
+	let drawn = draws[r.IntN(draws.Len())]
+	let any = r.IntN(3)
+	let aimed = r.IntN(4) > 0
+	// The client sends early, and tries an idempotent request again
+	// early after "unknown".
+	let k = if w.Tries == 0 && aimed { kSend + r.IntN(2) } else if w.At < 0 && w.Idem && w.Out == outUnknown && w.Tries < 2 && aimed { kSendIdem } else { drawn }
+	if (k == kRoute || k == kRecheck) && aimed && w.At >= 0 {
+		return (k, w.At)
+	}
+	if (k == kDeliver || k == kReply || k == kAnswer) && aimed && w.Tries > 0 {
+		return (k, w.Tries - 1)
+	}
+	(k, any)
+}
+
+// Explore runs seed's schedule over the provider in the context and a
+// fresh time.Manual, and checks p after every step. Then it drains: the
+// fair steps (routing, the wire, the rechecks, time) run in turn, at most
+// eight rounds, and end checks the walk after them. Broke names the seed
+// and the step.
+func Explore(seed int, p func(v view) bool, end func(w rwalk) bool) objstore.Verdict fails objstore.Unavailable needs owner.Ownership {
+	let clock = time.NewManual(0)
+	with context { time.Clock: clock } {
+		let r = rand.Seeded(uint64(seed))
+		let mut w = try walkStart(clock)
+		for s in 0..steps {
+			let (k, i) = rdraw(w, r)
+			w = try rstep(w, k, i)
+			if !p(try abstract(w)) {
+				return objstore.Broke{Reason: "seed \(seed): the law fails after step \(s + 1) (kind \(k), \(i))"}
+			}
+		}
+		for _ in 0..8 {
+			for k in []int{kRoute, kDeliver, kReply, kAnswer, kRecheck} {
+				for i in 0..3 {
+					w = try rstep(w, k, i)
+				}
+			}
+			w = try passTime(w)
+		}
+		if !end(w) {
+			return objstore.Broke{Reason: "seed \(seed): the request is not answered after the fair steps"}
+		}
+		objstore.Held
+	}
+}
+
+// view is RouteWorld's fields, as Trace writes them.
+type view { Owner int, Up []bool, Lease []bool, Cache []int, Tries int, Idem bool, At int, Wait int, Hops int, Out int, Msgs []wire, Count int, Deduped bool }
+
+func abstract(w rwalk) view fails objstore.Unavailable needs owner.Ownership | time.Clock {
+	let now = nowMs()
+	let (o, epoch) = match try owner.Ownership.Record(w.Cell) {
+	case owner.Absent:
+		(-1, 0)
+	case owner.Present as p:
+		(indexOf(w, p.Record.Owner), p.Record.Epoch)
+	}
+	let mut up = []bool{}
+	let mut lease = []bool{}
+	let mut cache = []int{}
+	for n in w.Nodes {
+		up = up.Append(n.Up)
+		lease = lease.Append(match try owner.Ownership.Lease(n.H.Name) {
+		case owner.NoLease:
+			false
+		case owner.Leased as l:
+			now < l.Lease.Until+skewMs(walkConfig)
+		})
+		cache = cache.Append(if !n.Up {
+			-1
+		} else {
+			match n.Rt.Routes.Get(w.Cell) {
+			case option.Some{r}:
+				indexOf(w, r.Owner)
+			case option.None:
+				-1
+			}
+		})
+	}
+	let mut count = 0
+	for id in (try owner.Chain(w.Cell, epoch)).Ids {
+		if id == reqId {
+			count = count + 1
+		}
+	}
+	view{Owner: o, Up: up, Lease: lease, Cache: cache, Tries: w.Tries, Idem: w.Idem, At: w.At, Wait: w.Wait, Hops: w.Hops, Out: w.Out, Msgs: w.Msgs, Count: count, Deduped: w.Deduped}
+}
+
+func flag(b bool) string { if b { "true" } else { "false" } }
+
+func bools(xs []bool) string {
+	let mut parts = []string{}
+	for x in xs {
+		parts = parts.Append(flag(x))
+	}
+	"[" + strings.Join(parts, ",") + "]"
+}
+
+func ints(xs []int) string {
+	let mut parts = []string{}
+	for x in xs {
+		parts = parts.Append("\(x)")
+	}
+	"[" + strings.Join(parts, ",") + "]"
+}
+
+func worldJSON(v view) string {
+	let mut msgs = []string{}
+	for m in v.Msgs {
+		msgs = msgs.Append("{\"to\":\(m.To),\"st\":\(m.St)}")
+	}
+	"{\"owner\":\(v.Owner),\"up\":\(bools(v.Up)),\"lease\":\(bools(v.Lease)),\"cache\":\(ints(v.Cache)),\"mem\":[false,false,false],\"tries\":\(v.Tries),\"idem\":\(flag(v.Idem)),\"at\":\(v.At),\"wait\":\(v.Wait),\"hops\":\(v.Hops),\"out\":\(v.Out),\"msgs\":[\(strings.Join(msgs, ","))],\"count\":\(v.Count),\"deduped\":\(flag(v.Deduped))}"
+}
+
+func peerJSON(i int) string { "{\"n\":{\"_tag\":\"" + (if i == 0 { "PA" } else if i == 1 { "PB" } else { "PC" }) + "\"}}" }
+
+func tryJSON(s int) string { "{\"t\":{\"_tag\":\"" + (if s == 0 { "T1" } else { "T2" }) + "\"}}" }
+
+func line(signal string, args string, v view) string {
+	"{\"signal\":\"\(signal)\",\"args\":\(args),\"state\":\(worldJSON(v))}"
+}
+
+let names = []string{"Send", "SendIdem", "Route", "Deliver", "Reply", "Answer", "Recheck", "Down", "Pause", "Tick"}
+
+// Trace is the trace of seed's schedule, one JSON line per model step,
+// for `ergo conform models/fleet --machine RouteDesign`. Time passing
+// is a Lapse line for each dead node whose lease it ended, after the
+// Pause line of the node it paused.
+func Trace(seed int) []string fails objstore.Unavailable needs owner.Ownership {
+	let clock = time.NewManual(0)
+	with context { time.Clock: clock } {
+		let r = rand.Seeded(uint64(seed))
+		let mut w = try walkStart(clock)
+		let mut before = try abstract(w)
+		let mut out = []string{}
+		for _ in 0..steps {
+			let (k, i) = rdraw(w, r)
+			w = try rstep(w, k, i)
+			let after = try abstract(w)
+			if worldJSON(after) != worldJSON(before) {
+				if k == kPause || k == kTick {
+					let mut mid = before
+					if k == kPause {
+						mid = view{..mid, Lease: setLease(mid.Lease, i, after.Lease[i])}
+						out = out.Append(line("Pause", peerJSON(i), mid))
+					}
+					for j in 0..3 {
+						if after.Lease[j] != mid.Lease[j] {
+							mid = view{..mid, Lease: setLease(mid.Lease, j, after.Lease[j])}
+							out = out.Append(line("Lapse", peerJSON(j), mid))
+						}
+					}
+				} else if k == kDeliver || k == kReply || k == kAnswer {
+					out = out.Append(line(names[k], tryJSON(i%2), after))
+				} else {
+					out = out.Append(line(names[k], peerJSON(i), after))
+				}
+			}
+			before = after
+		}
+		out
+	}
+}
+
+func setLease(xs []bool, i int, v bool) []bool {
+	let mut out = xs
+	out[i] = v
+	out
+}

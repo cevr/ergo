@@ -109,6 +109,82 @@ type Object {
 	RelocKind   []uint8,
 	RelocSym    []uint32,
 	RelocAddend []uint64,
+	Files       StrPool,
+	LinePc      []uint32,
+	LineFile    []uint32,
+	LineLine    []uint32,
+	LineCol     []uint32,
+	LineStmt    []bool,
+	FramePc     []uint32,
+	FrameKind   []uint8,
+}
+
+// FramePushed marks the instruction boundary after a prologue saved the
+// caller's frame pointer (and, on arm64, the link register): the CFA is the
+// stack pointer plus 16 and the saved frame pointer sits at CFA-16.
+let FramePushed uint8 = uint8(1)
+
+// FrameFp marks the boundary after the prologue set the frame pointer, and
+// the boundary after each return that more of the function follows: the CFA
+// is the frame pointer plus 16.
+let FrameFp uint8 = uint8(2)
+
+// FramePopped marks the boundary after an epilogue restored the caller's
+// frame pointer: the CFA is the stack pointer plus the return address slot
+// (8 on x86-64, 0 on arm64), as at the function's entry.
+let FramePopped uint8 = uint8(3)
+
+// DataAbs64 relocates a 64-bit field to the target section's address plus
+// the addend (R_X86_64_64, R_AARCH64_ABS64).
+let DataAbs64 uint8 = uint8(0)
+
+// DataAbs32 relocates a 32-bit field to the target section's address plus
+// the addend: a section offset in a debug section (R_X86_64_32,
+// R_AARCH64_ABS32).
+let DataAbs32 uint8 = uint8(1)
+
+// DataPrel32 relocates a 32-bit field to the target section's address plus
+// the addend minus the field's own address (R_X86_64_PC32,
+// R_AARCH64_PREL32).
+let DataPrel32 uint8 = uint8(2)
+
+// ExtraBase is the first section number of an extra section: a relocation
+// of an extra section targets SecText or ExtraBase+k, the k-th extra.
+let ExtraBase uint32 = uint32(16)
+
+// ExtraSection is a section a writer places beside the fixed ones (debug
+// tables, unwind tables, Ergo's own tables): Name is its ELF name, Seg and
+// Sect its Mach-O segment and section, Alloc whether it is loaded. Its
+// relocations are data relocations (DataAbs64, DataAbs32, DataPrel32) at
+// RelOff against RelTarget, SecText or ExtraBase+k.
+type ExtraSection {
+	Name      string,
+	Seg       string,
+	Sect      string,
+	Alloc     bool,
+	Align     uint32,
+	Data      []byte,
+	RelOff    []uint32,
+	RelKind   []uint8,
+	RelTarget []uint32,
+	RelAddend []uint64,
+}
+
+// AddLine records that the code at .text offset pc starts the source
+// position file:line:col; stmt marks the start of a statement.
+func AddLine(o mut Object, pc uint32, file string, line uint32, col uint32, stmt bool) {
+	o.LinePc = o.LinePc.Append(pc)
+	o.LineFile = o.LineFile.Append(o.Files.Intern(file))
+	o.LineLine = o.LineLine.Append(line)
+	o.LineCol = o.LineCol.Append(col)
+	o.LineStmt = o.LineStmt.Append(stmt)
+}
+
+// AddFrame records that the frame rule kind (FramePushed, FrameFp,
+// FramePopped) holds from .text offset pc on.
+func AddFrame(o mut Object, pc uint32, kind uint8) {
+	o.FramePc = o.FramePc.Append(pc)
+	o.FrameKind = o.FrameKind.Append(kind)
 }
 
 // NewObject creates an empty relocatable object builder for target architecture arch.
@@ -135,6 +211,14 @@ func NewObject(arch Arch) Object {
 		RelocKind:   []uint8{},
 		RelocSym:    []uint32{},
 		RelocAddend: []uint64{},
+		Files:       NewStrPool(),
+		LinePc:      []uint32{},
+		LineFile:    []uint32{},
+		LineLine:    []uint32{},
+		LineCol:     []uint32{},
+		LineStmt:    []bool{},
+		FramePc:     []uint32{},
+		FrameKind:   []uint8{},
 	}
 }
 

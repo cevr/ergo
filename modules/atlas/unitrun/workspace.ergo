@@ -1,0 +1,273 @@
+import fs
+import fstest
+import crc32
+import option
+import strconv
+import slices
+import strings
+import sync
+
+// WorkspaceFailed is a workspace that could not be made or read, and why.
+type WorkspaceFailed { Reason string }
+
+// Workspace makes each unit its own copy of one repository, the provider's origin, and finds it again: a unit's workspace is made once, so a run that resumes after a restart finds the one it had.
+type Workspace {
+	// Origin is the repository this provider's workspaces copy.
+	Origin() string,
+
+	// Make is unit's workspace: made from the origin the first time, the same one after.
+	Make(unit string) string fails WorkspaceFailed,
+
+	// Find is unit's workspace, if it was made.
+	Find(unit string) option.Option[string],
+
+	// Head is what the tree at path holds, as one digest: equal trees have equal heads.
+	Head(path string) string fails WorkspaceFailed,
+
+	// MadeOnce: making a unit's workspace twice gives the same one, and finds it.
+	law MadeOnce(unit string) {
+		let u = laneName(unit)
+		let a = Make(u) catch {
+		case WorkspaceFailed:
+			return false
+		}
+		let b = Make(u) catch {
+		case WorkspaceFailed:
+			return false
+		}
+		a == b && Find(u) == option.Some[string]{Value: a}
+	},
+
+	// StartsAtTheOrigin: a new workspace holds what the origin holds.
+	law StartsAtTheOrigin(unit string) {
+		let ws = Make(laneName(unit)) catch {
+		case WorkspaceFailed:
+			return false
+		}
+		let a = Head(ws) catch {
+		case WorkspaceFailed:
+			return false
+		}
+		let b = Head(Origin()) catch {
+		case WorkspaceFailed:
+			return false
+		}
+		a == b
+	},
+
+	// UnitsDoNotShare: two units get two workspaces, and one not made is not found.
+	law UnitsDoNotShare(a string, b string) {
+		let ua = laneName(a)
+		let ub = laneName(b) + "-other"
+		let none = Find(ub + "-never")
+		let wa = Make(ua) catch {
+		case WorkspaceFailed:
+			return false
+		}
+		let wb = Make(ub) catch {
+		case WorkspaceFailed:
+			return false
+		}
+		wa != wb && none == option.None
+	},
+}
+
+// laneName is s as a unit name a workspace takes: lower-case letters, digits and dashes, never empty.
+func laneName(s string) string {
+	let mut out = ""
+	let low = strings.ToLower(s)
+	for i in 0..low.Len() {
+		let c = low.Slice(i, i+1)
+		if (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "-" {
+			out = out + c
+		}
+	}
+	if out == "" { "u" } else { "u-" + out.Slice(0, if out.Len() > 24 { 24 } else { out.Len() }) }
+}
+
+// ValidUnit reports whether unit is a name a workspace takes: lower-case letters, digits and dashes.
+func ValidUnit(unit string) bool { unit != "" && laneName(unit) == "u-"+unit }
+
+func treeFiles(dir string, rel string) []string fails WorkspaceFailed needs fs.Files {
+	let names = fs.Files.ReadDir(dir + rel) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return WorkspaceFailed{Reason: "cannot read \(dir + rel)"}
+	}
+	let mut out = []string{}
+	for _, n in slices.SortFunc(names, func(a string, b string) int { strings.Compare(a, b) }) {
+		if n == ".atlas" || n == ".git" {
+			continue
+		}
+		let p = rel + "/" + n
+		let info = fs.Files.Stat(dir + p) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return WorkspaceFailed{Reason: "cannot stat \(dir + p)"}
+		}
+		if info.Dir {
+			out = slices.Concat(out, try treeFiles(dir, p))
+		} else {
+			out = out.Append(p)
+		}
+	}
+	out
+}
+
+// TreeHead is the digest of the files under dir (their paths and texts; .atlas and .git left out).
+func TreeHead(dir string) string fails WorkspaceFailed needs fs.Files {
+	let mut acc = ""
+	for _, p in try treeFiles(dir, "") {
+		let text = fs.Files.ReadFile(dir + p) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return WorkspaceFailed{Reason: "cannot read \(dir + p)"}
+		}
+		acc = acc + p + "\n" + strconv.Itoa(int(crc32.Checksum(text))) + "\n"
+	}
+	"t" + strconv.Itoa(int(crc32.Checksum(acc)))
+}
+
+// CopyTree copies the files under from to to (.atlas and .git left out), making to's folders.
+func CopyTree(from string, to string) fails WorkspaceFailed needs fs.Files | fs.Writes {
+	fs.Writes.MkdirAll(to) catch {
+	case fs.Denied, fs.Failed:
+		return WorkspaceFailed{Reason: "cannot make \(to)"}
+	}
+	for _, p in try treeFiles(from, "") {
+		let text = fs.Files.ReadFile(from + p) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return WorkspaceFailed{Reason: "cannot read \(from + p)"}
+		}
+		let cut = strings.LastIndex(to+p, "/")
+		fs.Writes.MkdirAll((to + p).Slice(0, cut)) catch {
+		case fs.Denied, fs.Failed:
+			return WorkspaceFailed{Reason: "cannot make the folder of \(to + p)"}
+		}
+		fs.Writes.WriteFile(to+p, text) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return WorkspaceFailed{Reason: "cannot write \(to + p)"}
+		}
+	}
+}
+
+func dirThere(path string) bool needs fs.Files {
+	let info = fs.Files.Stat(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	info.Dir
+}
+
+// MakeOnce makes path a copy of origin unless it is there, and reports whether it copied: the copy goes to path.partial and moves into place whole, so a process stopped mid-copy leaves no workspace.
+func MakeOnce(origin string, path string) bool fails WorkspaceFailed needs fs.Files | fs.Writes {
+	if dirThere(path) {
+		return false
+	}
+	try CopyTree(origin, path+".partial")
+	fs.Writes.Rename(path+".partial", path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.CrossDevice:
+		return WorkspaceFailed{Reason: "cannot move \(path).partial into place"}
+	}
+	true
+}
+
+// MemoryWorkspaces makes workspaces in a memory file system, under root, copying origin there: the file system the run's tools see in a law.
+type MemoryWorkspaces {
+	mem    fstest.Memory,
+	origin string,
+	root   string,
+	made   sync.Ref[int],
+} implements Workspace
+
+// NewMemoryWorkspaces is workspaces of a small repository, /repo, in a memory file system of their own.
+func NewMemoryWorkspaces() MemoryWorkspaces {
+	let mem = fstest.NewMemory()
+	with context { fs.Writes: mem } {
+		fs.Writes.MkdirAll("/repo/src") catch {
+		case fs.Denied, fs.Failed:
+		}
+		fs.Writes.WriteFile("/repo/src/greet.txt", "hello\n") catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+		}
+	}
+	MemoryWorkspacesOn(mem, "/repo", "/work")
+}
+
+// MemoryWorkspacesOn is workspaces of origin under root in mem.
+func MemoryWorkspacesOn(mem fstest.Memory, origin string, root string) MemoryWorkspaces {
+	MemoryWorkspaces{mem: mem, origin: origin, root: root, made: sync.NewRef(0)}
+}
+
+// Copies is how many workspaces w copied from its origin.
+func Copies(w MemoryWorkspaces) int { w.made.Get() }
+
+func Origin(w MemoryWorkspaces) string { w.origin }
+
+func Make(w MemoryWorkspaces, unit string) string fails WorkspaceFailed {
+	let path = w.root + "/" + unit
+	if !ValidUnit(unit) {
+		return WorkspaceFailed{Reason: "unit \(unit) is not a workspace name"}
+	}
+	let copied = with context { fs.Files: w.mem, fs.Writes: w.mem } {
+		try MakeOnce(w.origin, path)
+	}
+	if copied {
+		w.made.Update(func(n int) int { n + 1 })
+	}
+	path
+}
+
+func Find(w MemoryWorkspaces, unit string) option.Option[string] {
+	let path = w.root + "/" + unit
+	with context { fs.Files: w.mem } {
+		if ValidUnit(unit) && dirThere(path) {
+			return option.Some[string]{Value: path}
+		}
+		option.None
+	}
+}
+
+func Head(w MemoryWorkspaces, path string) string fails WorkspaceFailed {
+	with context { fs.Files: w.mem } {
+		try TreeHead(path)
+	}
+}
+
+// TempWorkspaces makes workspaces in a folder on the host, under root, copying origin there; a workspace is moved into place whole, so a process stopped mid-copy leaves none.
+type TempWorkspaces {
+	host   fs.Host,
+	origin string,
+	root   string,
+} implements Workspace
+
+// TempWorkspacesIn is workspaces of origin under root on host.
+func TempWorkspacesIn(host fs.Host, origin string, root string) TempWorkspaces {
+	TempWorkspaces{host: host, origin: origin, root: root}
+}
+
+func Origin(w TempWorkspaces) string { w.origin }
+
+func Make(w TempWorkspaces, unit string) string fails WorkspaceFailed {
+	let path = w.root + "/" + unit
+	if !ValidUnit(unit) {
+		return WorkspaceFailed{Reason: "unit \(unit) is not a workspace name"}
+	}
+	let _ = with context { fs.Files: w.host, fs.Writes: w.host } {
+		try MakeOnce(w.origin, path)
+	}
+	path
+}
+
+func Find(w TempWorkspaces, unit string) option.Option[string] {
+	let path = w.root + "/" + unit
+	with context { fs.Files: w.host } {
+		if ValidUnit(unit) && dirThere(path) {
+			return option.Some[string]{Value: path}
+		}
+		option.None
+	}
+}
+
+func Head(w TempWorkspaces, path string) string fails WorkspaceFailed {
+	with context { fs.Files: w.host } {
+		try TreeHead(path)
+	}
+}

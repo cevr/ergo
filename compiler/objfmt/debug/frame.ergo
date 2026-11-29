@@ -1,0 +1,374 @@
+import compiler/objfmt
+
+let ehPcrelSdata4 uint32 = uint32(0x1b)
+let ehAbsptr uint32 = uint32(0x00)
+let signHigh uint64 = 0xffffffff00000000
+
+type archRegs { sp uint32, fp uint32, ra uint32, codeAlign uint64, entry uint64 }
+
+func regsOf(arch objfmt.Arch) archRegs {
+	match arch {
+	case objfmt.ArchX86_64:
+		archRegs{sp: uint32(7), fp: uint32(6), ra: uint32(16), codeAlign: uint64(1), entry: uint64(8)}
+	case objfmt.ArchARM64:
+		archRegs{sp: uint32(31), fp: uint32(29), ra: uint32(30), codeAlign: uint64(4), entry: uint64(0)}
+	}
+}
+
+func padNops(w mut objfmt.Buf, start int) {
+	for (objfmt.Size(*w)-start)%8 != 0 {
+		objfmt.U8(w, uint32(0))
+	}
+}
+
+func advanceLoc(w mut objfmt.Buf, delta uint64) {
+	if delta == uint64(0) {
+		return
+	}
+	if delta < uint64(64) {
+		objfmt.U8(w, uint32(0x40)|uint32(delta))
+	} else if delta < uint64(256) {
+		objfmt.U8(w, uint32(0x02))
+		objfmt.U8(w, uint32(delta))
+	} else if delta < uint64(65536) {
+		objfmt.U8(w, uint32(0x03))
+		objfmt.U16(w, uint32(delta))
+	} else {
+		objfmt.U8(w, uint32(0x04))
+		objfmt.U32(w, uint32(delta))
+	}
+}
+
+func defCfa(w mut objfmt.Buf, reg uint32, off uint64) {
+	objfmt.U8(w, uint32(0x0c))
+	putULEB(w, uint64(reg))
+	putULEB(w, off)
+}
+
+func savedRegs(w mut objfmt.Buf, rg archRegs, arch objfmt.Arch) {
+	objfmt.U8(w, uint32(0x80)|rg.fp)
+	putULEB(w, uint64(2))
+	match arch {
+	case objfmt.ArchARM64:
+		objfmt.U8(w, uint32(0x80)|rg.ra)
+		putULEB(w, uint64(1))
+	case objfmt.ArchX86_64:
+	}
+}
+
+func frameRule(w mut objfmt.Buf, rg archRegs, arch objfmt.Arch, kind uint8, prev uint8) {
+	if kind == objfmt.FramePushed {
+		objfmt.U8(w, uint32(0x0e))
+		putULEB(w, uint64(16))
+		savedRegs(w, rg, arch)
+	} else if kind == objfmt.FrameFp {
+		if prev == objfmt.FramePushed {
+			objfmt.U8(w, uint32(0x0d))
+			putULEB(w, uint64(rg.fp))
+		} else {
+			defCfa(w, rg.fp, uint64(16))
+			savedRegs(w, rg, arch)
+		}
+	} else {
+		defCfa(w, rg.sp, rg.entry)
+		objfmt.U8(w, uint32(0xc0)|rg.fp)
+		match arch {
+		case objfmt.ArchARM64:
+			objfmt.U8(w, uint32(0xc0)|rg.ra)
+		case objfmt.ArchX86_64:
+		}
+	}
+}
+
+// ehFrame is o's .eh_frame: one CIE (augmentation zR; the CFA is the stack
+// pointer plus the return address slot at entry) and an FDE per function
+// whose instructions follow the frame rules the assembler recorded at each
+// prologue and epilogue boundary. Unresolved (ELF), an FDE's start is a
+// pc-relative 4-byte field relocated against .text; resolved (Mach-O), an
+// absolute 8-byte address with text at textAddr.
+func ehFrame(o objfmt.Object, resolved bool, textAddr uint64) ([]byte, relocs) {
+	let rg = regsOf(o.Arch)
+	let mut w = objfmt.NewBufCap(32 + 32*o.SymNameID.Len())
+	let mut rs = newRelocs()
+	let fns = objFuncs(o)
+	if fns.Len() == 0 {
+		return ([]byte{}, rs)
+	}
+	objfmt.U32(&w, uint32(0))
+	objfmt.U32(&w, uint32(0))
+	objfmt.U8(&w, uint32(1))
+	objfmt.CString(&w, "zR")
+	putULEB(&w, rg.codeAlign)
+	putSLEB(&w, -8)
+	putULEB(&w, uint64(rg.ra))
+	putULEB(&w, uint64(1))
+	if resolved {
+		objfmt.U8(&w, ehAbsptr)
+	} else {
+		objfmt.U8(&w, ehPcrelSdata4)
+	}
+	defCfa(&w, rg.sp, rg.entry)
+	match o.Arch {
+	case objfmt.ArchX86_64:
+		objfmt.U8(&w, uint32(0x80)|rg.ra)
+		putULEB(&w, uint64(1))
+	case objfmt.ArchARM64:
+	}
+	padNops(&w, 0)
+	objfmt.Put32(&w, 0, uint32(objfmt.Size(w)-4))
+	for fn in fns {
+		let start = objfmt.Size(w)
+		objfmt.U32(&w, uint32(0))
+		objfmt.U32(&w, uint32(objfmt.Size(w)))
+		if resolved {
+			objfmt.U64(&w, textAddr+uint64(fn.start))
+			objfmt.U64(&w, uint64(fn.end-fn.start))
+		} else {
+			rs.off = rs.off.Append(uint32(objfmt.Size(w)))
+			rs.kind = rs.kind.Append(objfmt.DataPrel32)
+			rs.target = rs.target.Append(objfmt.SecText)
+			rs.addend = rs.addend.Append(uint64(fn.start))
+			objfmt.U32(&w, uint32(0))
+			objfmt.U32(&w, fn.end-fn.start)
+		}
+		putULEB(&w, uint64(0))
+		let mut loc = fn.start
+		let mut prev = objfmt.FramePopped
+		for i in 0..o.FramePc.Len() {
+			let pc = o.FramePc[i]
+			if pc < fn.start || pc >= fn.end {
+				continue
+			}
+			advanceLoc(&w, uint64(pc-loc)/rg.codeAlign)
+			loc = pc
+			frameRule(&w, rg, o.Arch, o.FrameKind[i], prev)
+			prev = o.FrameKind[i]
+		}
+		padNops(&w, start)
+		objfmt.Put32(&w, start, uint32(objfmt.Size(w)-start-4))
+	}
+	(objfmt.Bytes(w), rs)
+}
+
+// Frames is a decoded .eh_frame: each FDE's address range, its CIE's
+// alignment factors and initial instructions, and its own instructions.
+type Frames {
+	Start     []uint64,
+	End       []uint64,
+	CodeAlign []uint64,
+	DataAlign []int,
+	Init      [][]byte,
+	Instr     [][]byte,
+}
+
+// Cfa is the frame rule at one address: the CFA is Reg plus Off, and the
+// caller's frame pointer is saved at CFA+FpAt (FpSaved), else unchanged.
+type Cfa {
+	Reg     uint32,
+	Off     int,
+	FpSaved bool,
+	FpAt    int,
+}
+
+type cieInfo { codeAlign uint64, dataAlign int, enc uint32, init []byte }
+
+func readEhPtr(c mut cursor, enc uint32, secAddr uint64) uint64 fails BadTable {
+	if enc == ehAbsptr {
+		return try u64(c)
+	}
+	if enc == ehPcrelSdata4 {
+		let at = secAddr + uint64(c.at)
+		let v = try u32(c)
+		let sv = if (v & uint32(0x80000000)) != uint32(0) { uint64(v) | signHigh } else { uint64(v) }
+		return at + sv
+	}
+	bad(c.table, "unsupported pointer encoding \(enc)", c.at)
+}
+
+func readCie(data []byte, at int) cieInfo fails BadTable {
+	let mut c = newCursor(data, at, ".eh_frame")
+	let length = int(try u32(&c))
+	let end = c.at + length
+	if (try u32(&c)) != uint32(0) {
+		return bad(".eh_frame", "CIE pointer names no CIE", at)
+	}
+	if (try u8(&c)) != uint32(1) {
+		return bad(".eh_frame", "CIE version is not 1", at)
+	}
+	let aug = try cstr(&c)
+	let codeAlign = try uleb(&c)
+	let dataAlign = try sleb(&c)
+	let _ = try uleb(&c)
+	let mut enc = ehAbsptr
+	if aug == "zR" {
+		let _ = try uleb(&c)
+		enc = try u8(&c)
+	} else if aug != "" {
+		return bad(".eh_frame", "unsupported augmentation \(aug)", at)
+	}
+	cieInfo{codeAlign: codeAlign, dataAlign: dataAlign, enc: enc, init: try bytesAt(&c, end-c.at)}
+}
+
+// DecodeFrames reads an .eh_frame section mapped at secAddr: its CIEs and
+// FDEs up to the end or a zero terminator.
+func DecodeFrames(data []byte, secAddr uint64) Frames fails BadTable {
+	let mut fr = Frames{Start: []uint64{}, End: []uint64{}, CodeAlign: []uint64{}, DataAlign: []int{}, Init: [][]byte{}, Instr: [][]byte{}}
+	let mut c = newCursor(data, 0, ".eh_frame")
+	for c.at+4 <= data.Len() {
+		let start = c.at
+		let length = int(try u32(&c))
+		if length == 0 {
+			return fr
+		}
+		let end = c.at + length
+		if end > data.Len() {
+			return bad(".eh_frame", "entry longer than the section", start)
+		}
+		let idAt = c.at
+		let id = int(try u32(&c))
+		if id != 0 {
+			let cie = try readCie(data, idAt-id)
+			let pcBegin = try readEhPtr(&c, cie.enc, secAddr)
+			let mut size = uint64(0)
+			if cie.enc == ehAbsptr {
+				size = try u64(&c)
+			} else {
+				size = uint64(try u32(&c))
+			}
+			let augLen = int(try uleb(&c))
+			c.at = c.at + augLen
+			fr.Start = fr.Start.Append(pcBegin)
+			fr.End = fr.End.Append(pcBegin + size)
+			fr.CodeAlign = fr.CodeAlign.Append(cie.codeAlign)
+			fr.DataAlign = fr.DataAlign.Append(cie.dataAlign)
+			fr.Init = fr.Init.Append(cie.init)
+			fr.Instr = fr.Instr.Append(try bytesAt(&c, end-c.at))
+		}
+		c.at = end
+	}
+	fr
+}
+
+func runCfa(code []byte, st mut Cfa, init Cfa, fpReg uint32, codeAlign uint64, dataAlign int, from uint64, pc uint64) fails BadTable {
+	let mut c = newCursor(code, 0, ".eh_frame")
+	let mut loc = from
+	for c.at < code.Len() {
+		let op = try u8(&c)
+		let hi = op & uint32(0xc0)
+		let lo = op & uint32(0x3f)
+		if hi == uint32(0x40) {
+			loc = loc + uint64(lo)*codeAlign
+		} else if hi == uint32(0x80) {
+			let off = int(try uleb(&c)) * dataAlign
+			if lo == fpReg {
+				st.FpSaved = true
+				st.FpAt = off
+			}
+		} else if hi == uint32(0xc0) {
+			if lo == fpReg {
+				st.FpSaved = init.FpSaved
+				st.FpAt = init.FpAt
+			}
+		} else if op == uint32(0x02) {
+			loc = loc + uint64(try u8(&c))*codeAlign
+		} else if op == uint32(0x03) {
+			loc = loc + uint64(try u16(&c))*codeAlign
+		} else if op == uint32(0x04) {
+			loc = loc + uint64(try u32(&c))*codeAlign
+		} else if op == uint32(0x0c) {
+			st.Reg = uint32(try uleb(&c))
+			st.Off = int(try uleb(&c))
+		} else if op == uint32(0x0d) {
+			st.Reg = uint32(try uleb(&c))
+		} else if op == uint32(0x0e) {
+			st.Off = int(try uleb(&c))
+		} else if op != uint32(0) {
+			return bad(".eh_frame", "unsupported call frame instruction \(op)", c.at-1)
+		}
+		if loc > pc {
+			return
+		}
+	}
+}
+
+// CfaAt is the frame rule at pc by the FDE whose range holds pc; fpReg is
+// the frame pointer's DWARF register (6 on x86-64, 29 on arm64).
+func CfaAt(fr Frames, pc uint64, fpReg uint32) (Cfa, bool) {
+	for i in 0..fr.Start.Len() {
+		if pc < fr.Start[i] || pc >= fr.End[i] {
+			continue
+		}
+		let mut init = Cfa{Reg: uint32(0), Off: 0, FpSaved: false, FpAt: 0}
+		let none = init
+		runCfa(fr.Init[i], &init, none, fpReg, fr.CodeAlign[i], fr.DataAlign[i], fr.Start[i], fr.Start[i]) catch {
+		case BadTable:
+			return (init, false)
+		}
+		let mut st = init
+		runCfa(fr.Instr[i], &st, init, fpReg, fr.CodeAlign[i], fr.DataAlign[i], fr.Start[i], pc) catch {
+		case BadTable:
+			return (st, false)
+		}
+		return (st, true)
+	}
+	(Cfa{Reg: uint32(0), Off: 0, FpSaved: false, FpAt: 0}, false)
+}
+
+// sampleCfa is the x86-64 frame rule at offset off of a sampled function,
+// from where the builder put its prologue (push at 0, mov at 1) and
+// epilogues (mov rsp, rbp when it keeps a frame, then pop and ret), not
+// from the assembler's records.
+func sampleCfa(fn sampleFn, off uint32) Cfa {
+	if off < uint32(1) {
+		return Cfa{Reg: uint32(7), Off: 8, FpSaved: false, FpAt: 0}
+	}
+	if off < uint32(4) {
+		return Cfa{Reg: uint32(7), Off: 16, FpSaved: true, FpAt: -16}
+	}
+	for i in 0..fn.epiAt.Len() {
+		let mut pop = fn.epiAt[i]
+		if fn.epiFrame[i] {
+			pop = pop + uint32(3)
+		}
+		if off == pop+uint32(1) {
+			return Cfa{Reg: uint32(7), Off: 8, FpSaved: false, FpAt: 0}
+		}
+	}
+	Cfa{Reg: uint32(6), Off: 16, FpSaved: true, FpAt: -16}
+}
+
+// FrameTableUnwindsEveryPc: in a seeded native program linked in process,
+// the .eh_frame rule at every address of every function the objects define
+// is the rule its instructions make: the stack pointer plus 8 at entry and
+// after an epilogue's pop, plus 16 after the prologue's push with the frame
+// pointer saved at CFA-16, the frame pointer plus 16 from the prologue's
+// mov to the next epilogue's pop and after each return.
+law FrameTableUnwindsEveryPc(seed uint32) {
+	let p = buildSample(seed, false) catch {
+	case objfmt.UndefinedLabel, objfmt.ObjError:
+		return false
+	}
+	let l = objfmt.LinkExecutable(objfmt.LinkELF64, p.raws, objfmt.DevStartSym) catch {
+	case objfmt.NotLinked:
+		return false
+	}
+	let img = ReadImage(l.Image) catch {
+	case BadTable:
+		return false
+	}
+	for so in p.objs {
+		for fn in so.fns {
+			let (fi, found) = img.FuncNamed(fn.sym)
+			if !found {
+				return false
+			}
+			for off in 0..fn.size {
+				let (got, ok) = CfaAt(img.Frames, img.FuncAddr[fi]+uint64(off), uint32(6))
+				if !ok || got != sampleCfa(fn, off) {
+					return false
+				}
+			}
+		}
+	}
+	true
+}

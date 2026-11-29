@@ -13,7 +13,7 @@ type Request = apiapi.Request
 func textOf(v json.Value) string { json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v) }
 
 // Names are the tools' names, one per operation of api.Api, in its order.
-let Names = []string{"thread-create", "thread-get", "thread-list", "thread-archive", "driver-switch", "prompt-enqueue", "prompt-dequeue", "turn-start", "turn-step", "subagent-tree-init", "subagent-spawn", "subagent-control-handle", "subagent-settle-handle", "subagent-hand-back", "subagent-tree-get", "handle-open", "handle-settle", "handle-list", "owner-calls-retire", "question-ask", "question-answer", "question-withdraw", "question-list", "pool-account-upsert", "pool-hold-open", "pool-hold-transition", "start-steer", "unit-steer", "unit-next", "notice-take", "notice-ack", "context-meter", "pool-view", "kernel-snapshot-save", "kernel-cut-record", "kernel-view", "lease-acquire", "boot-reconcile", "boot-status", "host-capacity-get", "wellness-report-get", "mcp-token-mint", "mcp-token-revoke", "mcp-token-list"}
+let Names = []string{"thread-create", "thread-get", "thread-list", "thread-archive", "driver-switch", "prompt-enqueue", "prompt-dequeue", "turn-start", "turn-step", "subagent-tree-init", "subagent-spawn", "subagent-control-handle", "subagent-settle-handle", "subagent-hand-back", "subagent-tree-get", "handle-open", "handle-settle", "handle-list", "owner-calls-retire", "question-ask", "question-answer", "question-withdraw", "question-list", "pool-account-upsert", "pool-hold-open", "pool-hold-transition", "start-steer", "unit-steer", "unit-next", "notice-take", "notice-ack", "unit-run", "hold-down", "hold-release", "context-meter", "pool-view", "kernel-snapshot-save", "kernel-cut-record", "kernel-view", "lease-acquire", "boot-reconcile", "boot-status", "host-capacity-get", "wellness-report-get", "mcp-token-mint", "mcp-token-revoke", "mcp-token-list"}
 
 // Description is what the tool name does: its operation's doc comment,
 // or its signature (the hub's Doc).
@@ -81,6 +81,12 @@ func Description(name string) string {
 		apiapi.Doc(apiapi.NoticeTakeOp)
 	case "notice-ack":
 		apiapi.Doc(apiapi.NoticeAckOp)
+	case "unit-run":
+		apiapi.Doc(apiapi.UnitRunOp)
+	case "hold-down":
+		apiapi.Doc(apiapi.HoldDownOp)
+	case "hold-release":
+		apiapi.Doc(apiapi.HoldReleaseOp)
 	case "context-meter":
 		apiapi.Doc(apiapi.ContextMeterOp)
 	case "pool-view":
@@ -179,6 +185,12 @@ func Input(name string) json.Value {
 		apiapi.Schema(apiapi.NoticeTakeOp)
 	case "notice-ack":
 		apiapi.Schema(apiapi.NoticeAckOp)
+	case "unit-run":
+		apiapi.Schema(apiapi.UnitRunOp)
+	case "hold-down":
+		apiapi.Schema(apiapi.HoldDownOp)
+	case "hold-release":
+		apiapi.Schema(apiapi.HoldReleaseOp)
 	case "context-meter":
 		apiapi.Schema(apiapi.ContextMeterOp)
 	case "pool-view":
@@ -277,6 +289,12 @@ func Call(name string, arguments json.Value) Request fails mcp.ToolError | mcp.U
 		rpc.Tagged("NoticeTakeRequest", "{\"input\":"+textOf(arguments)+"}")
 	case "notice-ack":
 		rpc.Tagged("NoticeAckRequest", "{\"input\":"+textOf(arguments)+"}")
+	case "unit-run":
+		rpc.Tagged("UnitRunRequest", "{\"input\":"+textOf(arguments)+"}")
+	case "hold-down":
+		rpc.Tagged("HoldDownRequest", "{\"input\":"+textOf(arguments)+"}")
+	case "hold-release":
+		rpc.Tagged("HoldReleaseRequest", "{\"input\":"+textOf(arguments)+"}")
 	case "context-meter":
 		rpc.Tagged("ContextMeterRequest", "{\"input\":"+textOf(arguments)+"}")
 	case "pool-view":
@@ -378,6 +396,12 @@ func Arguments(r Request) (string, json.Value) {
 		("notice-take", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.NoticeAckRequest as x:
 		("notice-ack", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+	case apiapi.UnitRunRequest as x:
+		("unit-run", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+	case apiapi.HoldDownRequest as x:
+		("hold-down", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+	case apiapi.HoldReleaseRequest as x:
+		("hold-release", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.ContextMeterRequest as x:
 		("context-meter", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.PoolViewRequest as x:
@@ -475,6 +499,12 @@ func Show(o apiapi.Outcome) json.Value fails mcp.ToolError {
 		case apiapi.NoticeTakeReply as reply:
 			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.NoticeAckReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case apiapi.UnitRunReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case apiapi.HoldDownReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case apiapi.HoldReleaseReply as reply:
 			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.ContextMeterReply as reply:
 			json.Literal(rpc.Encode(reply.Value))
@@ -647,6 +677,15 @@ func ReadAnswer(r Request, result mcp.Called) apiapi.Outcome fails rpc.Transport
 		case apiapi.NoticeAckRequest:
 			let v = try rpc.Decode[api.NoticeAckOutput]("value", text)
 			apiapi.Done{Reply: apiapi.NoticeAckReply{Value: v}}
+		case apiapi.UnitRunRequest:
+			let v = try rpc.Decode[api.UnitRunOutput]("value", text)
+			apiapi.Done{Reply: apiapi.UnitRunReply{Value: v}}
+		case apiapi.HoldDownRequest:
+			let v = try rpc.Decode[api.HoldOutput]("value", text)
+			apiapi.Done{Reply: apiapi.HoldDownReply{Value: v}}
+		case apiapi.HoldReleaseRequest:
+			let v = try rpc.Decode[api.HoldOutput]("value", text)
+			apiapi.Done{Reply: apiapi.HoldReleaseReply{Value: v}}
 		case apiapi.ContextMeterRequest:
 			let v = try rpc.Decode[api.ContextMeterOutput]("value", text)
 			apiapi.Done{Reply: apiapi.ContextMeterReply{Value: v}}
@@ -1731,6 +1770,39 @@ func ReadAnswer(r Request, result mcp.Called) apiapi.Outcome fails rpc.Transport
 				apiapi.Rejected{Failure: apiapi.StoreFailed{E: e}}
 			case _:
 				return rpc.Transport{Reason: "the tool notice-ack answered an undeclared failure: " + text}
+			}
+		case apiapi.UnitRunRequest:
+			match rpc.TagOf(text) {
+			case "InvalidInput":
+				let e = try rpc.Decode[memory.InvalidInput]("failure", text)
+				apiapi.Rejected{Failure: apiapi.InvalidInput{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[memory.StoreFailed]("failure", text)
+				apiapi.Rejected{Failure: apiapi.StoreFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool unit-run answered an undeclared failure: " + text}
+			}
+		case apiapi.HoldDownRequest:
+			match rpc.TagOf(text) {
+			case "InvalidInput":
+				let e = try rpc.Decode[memory.InvalidInput]("failure", text)
+				apiapi.Rejected{Failure: apiapi.InvalidInput{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[memory.StoreFailed]("failure", text)
+				apiapi.Rejected{Failure: apiapi.StoreFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool hold-down answered an undeclared failure: " + text}
+			}
+		case apiapi.HoldReleaseRequest:
+			match rpc.TagOf(text) {
+			case "InvalidInput":
+				let e = try rpc.Decode[memory.InvalidInput]("failure", text)
+				apiapi.Rejected{Failure: apiapi.InvalidInput{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[memory.StoreFailed]("failure", text)
+				apiapi.Rejected{Failure: apiapi.StoreFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool hold-release answered an undeclared failure: " + text}
 			}
 		case apiapi.ContextMeterRequest:
 			match rpc.TagOf(text) {

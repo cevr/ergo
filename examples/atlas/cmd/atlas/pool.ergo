@@ -1,3 +1,4 @@
+import github.com/cevr/ergo/modules/atlas/hold
 import atlas/drill
 import config
 import ergoapi api
@@ -77,7 +78,7 @@ func fakeClient(driver adapter.DriverKind, model string, login string, nowMs int
 	let handler = if driver == adapter.CodexDirect { fakeCodex } else { fakeAnthropic }
 	direct.NewInMemoryDirectClient(spec, handler) catch {
 	case direct.DirectProviderError, http.InvalidClient:
-		return failExit(1, "atlas pool-daemon: fake provider \(login) did not build")
+		return failExit(1, "atlas pool-daemon: fake provider \(session.MaskLogin(login)) did not build")
 	}
 }
 
@@ -127,7 +128,7 @@ func runPoolStart(run poolRun, c direct.DirectClient, login string, start direct
 	let out = run.out
 	let desk = run.desk
 	let nowMs = run.nowMs
-	out("\(start.StartID): \(start.Model) on login \(login)")
+	out("\(start.StartID): \(start.Model) on login \(session.MaskLogin(login))")
 	let from = direct.UsageReports(c).Len()
 	let (next, res) = direct.StartOnPool(c, start, state, nowMs)
 	let reports = direct.UsageReports(c)
@@ -158,6 +159,7 @@ func holdLines(out func(line string), state direct.PoolStateSnapshot, nowMs int6
 }
 
 func runPoolDaemon(srv serve.AtlasServer, store sqlite.Store, nowFn func() int64) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	try refuseWhileHeld(store, hold.StartPoolDaemon, "pool-daemon")
 	let host = io.NewHost()
 	let out = host.Println
 	let now = nowFn()

@@ -91,6 +91,7 @@ type DirectConfig {
 	ToolContext              tools.ToolContext,
 	ResultCap                ResultCap,
 	SpillDir                 string,
+	SpillBudget              int,
 }
 
 // DirectLoopResult reports final answer, updated transcript, domain state, and telemetry of a direct loop run.
@@ -132,6 +133,16 @@ type ToolResultSize {
 	Asked     tools.AskedRange,
 }
 
+func spilledBytes(rs []ToolResultSize) int {
+	let mut n = 0
+	for _, r in rs {
+		if r.SpillPath != "" {
+			n = n + r.FullBytes
+		}
+	}
+	n
+}
+
 // DefaultDirectConfig builds a baseline DirectConfig for a driver and workspace root.
 func DefaultDirectConfig(workspace string, driver adapter.DriverKind, agySupported bool, mode adapter.PermissionMode) DirectConfig {
 	let caps = adapter.CapabilitiesFor(driver, agySupported)
@@ -159,6 +170,7 @@ func DefaultDirectConfig(workspace string, driver adapter.DriverKind, agySupport
 		ToolContext:              tools.DefaultToolContext(workspace, effMode, caps),
 		ResultCap:                Uncapped{Why: "no provider adapter declared a cap"},
 		SpillDir:                 "",
+		SpillBudget:              RunSpillBudget(),
 	}
 }
 
@@ -471,7 +483,7 @@ func RunDirectLoop(cfg DirectConfig, prompt string, initTools tools.ToolState, s
 		let mut delivered = []tools.ToolCallOutcome{}
 		let mut sized = st.Results
 		for o in outcomes {
-			let d = SpillResult(o.Text, cfg.ResultCap, cfg.SpillDir, cfg.WorkspaceRoot, o.CallID)
+			let d = SpillResult(o.Text, cfg.ResultCap, cfg.SpillDir, cfg.WorkspaceRoot, o.CallID, spilledBytes(sized), cfg.SpillBudget)
 			let mut args = ""
 			for c in so.Turn.Calls {
 				if c.Id == o.CallID {

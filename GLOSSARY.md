@@ -356,6 +356,12 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 
 **Lawful runtime contract**: The host operations and laws an effect runtime provider must satisfy, with each obligation's evidence classified as nominally checked, trusted decision, tested law, refuted or unresolved/unavailable.
 
+**Fiber** (native): The native runtime's unit of scheduled execution (`ErgoFiber`, `compiler/nativert/sched.h`): a function on its own pooled stack slot, with its record at the slot's top, run by one worker thread at a time and moved between workers only while it is not running. A task or a turn that parks mid-function is a fiber; an idle actor is not one.
+
+**Reduction**: One count of the native scheduler's preemption: a non-leaf prologue or a loop back-edge, counted by the instruction pair of `compiler/nativeabi/sched.ergo` against the thread's `steps_remaining`. A fiber yields when its quantum of reductions runs out, and `Limits.Steps` is a number of reductions.
+
+**Runnext**: The one slot of a native worker for the fiber its running fiber last woke, taken before the worker's deque and by no thief, so a hand-off between two fibers stays on one worker; a yield moves it to the deque.
+
 **Host-driven program** (direction; owner direction 2026-11-02): A program whose control loop a host owns, such as a game engine, a GUI window or a TUI screen that calls it each frame or event on the host's thread through a declared entry signature, while its capabilities stay separate services provided by a context rather than one platform owning them all.
 
 **Frame (ui)**: std `ui.Frame[E]`, the composer a view writes into: a view is `func(f *ui.Frame[E], s S)`, an explicit borrow and not a capability. The frame holds the retained tree, its view-local cells and its loads; `ui.Render` runs one pass and reconciles what it wrote into a patch (`[]ui.Op[E]`). `E` is the program's signal type.
@@ -407,6 +413,12 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 **Definition ID**: The stable name of one checked definition, derived by the checker from the declaration: `<package>.<Name>`, `<package>.<Type>.<Method>`, or `<enclosing ID>/<construct>#<n>` for a block such as a timeout. It is meaningful only with the source revision it was computed from. Runtime traces, defect chains and `ergo inspect` share this ID space ([traceability](docs/research/traceability.md)).
 
 **Source revision**: The SHA-256 digest of a source file, the revision that qualifies its definition IDs. A trace header carries it once, and a trace query refuses a trace whose revision differs from the file.
+
+**Supported backend**: A provider of a backend contract (an object store, an infra driver) against which the contract's laws, the same law text that holds for its in-memory provider, held when `qualify CONTRACT ADDRESS` ran them; its row in a contract's list of providers is added only with that qualification receipt. See [supported backends](docs/specs/supported-backends.md).
+
+**Qualification**: One run of a contract's laws against a provider given at run time (`modules/qualify`, its Api `Qualifier`): each law held, failed with its smallest failing case, or not runnable with its reason, and the measured facts the laws rely on. A qualification that does not hold every law fails `Unqualified` with the whole report. Its receipt is the report.
+
+**Suite** (qualify): A contract's laws as properties over one provider value, each the check its member law calls, with its parameters drawn by std `gen`; a contract has one suite package in `modules/qualify` (`stores`, `drivers`), never a copy of a law per provider.
 
 **Trace event**: One record of a run. It has an occurrence ID, a kind from the runtime-law vocabulary or the three additions `call`, `call-exit` and `interrupt`, a task and its parent, a definition ID and a source site, and it may carry an occurrence link. Its serialized form names failures and defects by type and never carries argument or result values.
 
@@ -749,6 +761,12 @@ The referee of `ergo bench` ([specs/bench.md](docs/specs/bench.md); std `bench`)
 The five commands `ergo record`, `query`, `replay`, `bench` and `ps` ([native observability](docs/specs/native-backend/observability.md)).
 
 **Recording**: What one run under `ergo record` leaves in the trace store: its header (build id, source revision, inputs), its trace events, samples and counter readings on one monotonic clock, and its replay log. A failing `ergo test` case is a recording of its seed, case and schedule token.
+
+**Build id**: The GNU build id of a native executable: the first 20 bytes of the SHA-256 of its image (the id field zeroed), in its `.note.gnu.build-id`. It names the binary a recording or a defect report came from, and keys a release binary's debug file in the trace store.
+
+**Obs tables**: The `.ergo_obs` section (Mach-O `__ERGO,__obs`, the wasm custom section `ergo_obs`) a native object carries beside its symbols, DWARF line table and `.eh_frame`: each function symbol's definition ID, semantic hash, source revision and span, the capability, `extern c` and allocation sites, the machine arms, the type layouts and the runtime roots (`compiler/objfmt/debug`). It costs no instruction.
+
+**Ergo frame**: A code address named in Ergo terms: the function holding it, its definition ID, and the file, line and column the line table gives it. A native defect report lists return addresses; the tables name each one's frame afterwards.
 
 **Trace store**: The class `obs` of the content-addressed store, where recordings, experiments and replays are kept under the store's byte cap, owner-only, and read in place by `ergo query`.
 

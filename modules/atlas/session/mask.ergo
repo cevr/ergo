@@ -1,0 +1,21 @@
+import crc32
+import strconv
+import strings
+
+// MaskLogin is a login label as atlas prints it: a label of four characters or fewer (a pool's L1) as it is, a longer one (an email, a person's name) as its first two characters and a digest of the whole, so two logins print apart and neither prints whole. Every printer of account state prints a login through it, in its query projection.
+func MaskLogin(label string) string {
+	if label.Len() <= 4 {
+		return label
+	}
+	"\(label.Slice(0, 2))***\(strconv.FormatInt(int64(crc32.Checksum(label)%65536), 16))"
+}
+
+// Masked is an account's id as atlas prints it.
+func Masked(id AccountID) string { MaskLogin(string(id)) }
+
+// AMaskedLoginHidesTheLabel: a long label prints neither whole nor past its first two characters, the same label always prints the same, and a short pool label prints as it is.
+law AMaskedLoginHidesTheLabel(name string) {
+	let label = "x" + name + "@example.com"
+	let m = MaskLogin(label)
+	!strings.Contains(m, "example") && !strings.Contains(m, label) && m == MaskLogin(label) && strings.HasPrefix(m, label.Slice(0, 2)) && MaskLogin("L1") == "L1"
+}

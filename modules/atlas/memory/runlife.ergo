@@ -1,0 +1,139 @@
+import cmp
+import maps
+import option
+import slices
+
+// RunPhase is where an ended run is in its end of life: kept with its spills, its spills being removed, or removed.
+type RunPhase = RunRetained{} | RunRemoving{} | RunRemoved{}
+
+// RunLife is one ended run: its session, the directory its spills live in, its phase and when it ended.
+type RunLife {
+	Session   string,
+	SpillDir  string,
+	Phase     RunPhase,
+	EndedAtMs int64,
+}
+
+// CmdEndRun ends the run of Session, whose spills live in SpillDir: Retain keeps them; otherwise their removal starts.
+type CmdEndRun {
+	Session  string,
+	SpillDir string,
+	Retain   bool,
+}
+
+// CmdRemoveRun starts removing a retained run's spills; a run already removing or removed takes no event.
+type CmdRemoveRun { Session string }
+
+// CmdRunRemoved records that a removing run's spills are gone; a run already removed takes no event, so its removal is recorded once.
+type CmdRunRemoved { Session string }
+
+// EvRunEnded records an ended run.
+type EvRunEnded { Life RunLife }
+
+// EvRunPhase moves an ended run to Phase.
+type EvRunPhase {
+	Session string,
+	Phase   RunPhase,
+}
+
+func runPhaseName(p RunPhase) string {
+	match p {
+	case RunRetained:
+		"retained"
+	case RunRemoving:
+		"removing"
+	case RunRemoved:
+		"removed"
+	}
+}
+
+func decideRunCmd(s State, env Envelope) []Event fails Refusal {
+	match env.Command {
+	case CmdEndRun as c:
+		if c.Session == "" || c.SpillDir == "" {
+			return InvalidInput{Field: "end_run", Reason: "empty session or spill directory"}
+		}
+		match s.RunLives.Get(c.Session) {
+		case option.Some[RunLife] as l:
+			return InvalidTransition{From: runPhaseName(l.Value.Phase), Action: "end_run"}
+		case option.None:
+		}
+		let phase RunPhase = if c.Retain { RunRetained } else { RunRemoving }
+		[]Event{EvRunEnded{Life: RunLife{Session: c.Session, SpillDir: c.SpillDir, Phase: phase, EndedAtMs: env.AtMs}}}
+	case CmdRemoveRun as c:
+		match s.RunLives.Get(c.Session) {
+		case option.None:
+			return NotFound{Entity: "run", Target: c.Session}
+		case option.Some[RunLife] as l:
+			match l.Value.Phase {
+			case RunRetained:
+				[]Event{EvRunPhase{Session: c.Session, Phase: RunRemoving}}
+			case RunRemoving, RunRemoved:
+				[]Event{}
+			}
+		}
+	case CmdRunRemoved as c:
+		match s.RunLives.Get(c.Session) {
+		case option.None:
+			return NotFound{Entity: "run", Target: c.Session}
+		case option.Some[RunLife] as l:
+			match l.Value.Phase {
+			case RunRemoving:
+				[]Event{EvRunPhase{Session: c.Session, Phase: RunRemoved}}
+			case RunRemoved:
+				[]Event{}
+			case RunRetained:
+				return InvalidTransition{From: "retained", Action: "run_removed"}
+			}
+		}
+	case _:
+		[]Event{}
+	}
+}
+
+func applyRunEnded(s State, e EvRunEnded) State {
+	State{..s, RunLives: s.RunLives.Put(e.Life.Session, e.Life)}
+}
+
+func applyRunPhase(s State, e EvRunPhase) State {
+	match s.RunLives.Get(e.Session) {
+	case option.Some[RunLife] as l:
+		State{..s, RunLives: s.RunLives.Put(e.Session, RunLife{..l.Value, Phase: e.Phase})}
+	case option.None:
+		s
+	}
+}
+
+// RunLivesOf is every ended run in s, in session order.
+func RunLivesOf(s State) []RunLife {
+	let lives = slices.Collect(maps.Values(s.RunLives))
+	slices.SortFunc(lives, func(a RunLife, b RunLife) int { cmp.Compare(a.Session, b.Session) })
+}
+
+func scopeWithRun(dst State, src State, session string) State {
+	match src.RunLives.Get(session) {
+	case option.Some[RunLife] as l:
+		State{..dst, RunLives: dst.RunLives.Put(session, l.Value)}
+	case option.None:
+		dst
+	}
+}
+
+// RunCommandSession is the session a run command names, or "" for any other command.
+func RunCommandSession(cmd Command) string {
+	match cmd {
+	case CmdEndRun as c:
+		c.Session
+	case CmdRemoveRun as c:
+		c.Session
+	case CmdRunRemoved as c:
+		c.Session
+	case _:
+		""
+	}
+}
+
+// GetRunLives is every ended run, in session order.
+func GetRunLives(s MemStore) []RunLife fails StoreFailed {
+	RunLivesOf(s.cell.Get().state)
+}

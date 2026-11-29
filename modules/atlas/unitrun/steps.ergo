@@ -1,0 +1,256 @@
+import github.com/cevr/ergo/modules/atlas/memory
+import machines
+import strings
+
+// Next is the step a run takes next, read from its recorded steps alone: record the ask, make the workspace, run a thread's turn (implementor or verifier, by round, with its prompt), run a check in a round, hand back with an outcome, or nothing (it handed back).
+type Next = DoAsk{} | DoMakeWorkspace{} | DoTurn{Role string, Driver string, Script string, Round int, Prompt string} | DoCheck{Index int, Round int} | DoHandBack{Outcome memory.UnitOutcome} | Finished{Outcome memory.UnitOutcome}
+
+func implementorTurns(steps []memory.UnitStep) []memory.UnitTurnDone {
+	let mut out = []memory.UnitTurnDone{}
+	for _, s in steps {
+		match s {
+		case memory.UnitTurnDone as t:
+			if t.Role == "implementor" {
+				out = out.Append(t)
+			}
+		case memory.UnitAsked, memory.UnitWorkspaceMade, memory.UnitCheckExited, memory.UnitHandedBack:
+		}
+	}
+	out
+}
+
+func verifierTurn(steps []memory.UnitStep) []memory.UnitTurnDone {
+	let mut out = []memory.UnitTurnDone{}
+	for _, s in steps {
+		match s {
+		case memory.UnitTurnDone as t:
+			if t.Role == "verifier" {
+				out = out.Append(t)
+			}
+		case memory.UnitAsked, memory.UnitWorkspaceMade, memory.UnitCheckExited, memory.UnitHandedBack:
+		}
+	}
+	out
+}
+
+func checkExit(steps []memory.UnitStep, name string, round int) []memory.UnitCheckExited {
+	let mut out = []memory.UnitCheckExited{}
+	for _, s in steps {
+		match s {
+		case memory.UnitCheckExited as c:
+			if c.Name == name && c.Round == round {
+				out = out.Append(c)
+			}
+		case memory.UnitAsked, memory.UnitWorkspaceMade, memory.UnitTurnDone, memory.UnitHandedBack:
+		}
+	}
+	out
+}
+
+func madeWorkspace(steps []memory.UnitStep) bool {
+	for _, s in steps {
+		match s {
+		case memory.UnitWorkspaceMade:
+			return true
+		case memory.UnitAsked, memory.UnitTurnDone, memory.UnitCheckExited, memory.UnitHandedBack:
+		}
+	}
+	false
+}
+
+func handedBack(steps []memory.UnitStep) []memory.UnitOutcome {
+	for _, s in steps {
+		match s {
+		case memory.UnitHandedBack as h:
+			return []memory.UnitOutcome{h.Outcome}
+		case memory.UnitAsked, memory.UnitWorkspaceMade, memory.UnitTurnDone, memory.UnitCheckExited:
+		}
+	}
+	[]memory.UnitOutcome{}
+}
+
+// FixPrompt is the implementor's prompt for the round after check c failed.
+func FixPrompt(b Brief, c memory.UnitCheckExited) string {
+	"\(b.Prompt)\n\nThe check \(c.Name) failed with exit \(c.Exit); its output is in \(c.SpillPath). Fix it."
+}
+
+// VerifyPrompt is the verifier's prompt, after every check passed.
+func VerifyPrompt(b Brief) string {
+	let mut names = []string{}
+	for _, c in b.Checks {
+		names = names.Append(c.Name)
+	}
+	"Verify unit \(b.Unit) by running it: \(b.Prompt)\nIts checks passed: \(strings.Join(names, ", ")). Answer `ready`, or `blocked: why`."
+}
+
+func checkNames(b Brief) []string {
+	let mut names = []string{}
+	for _, c in b.Checks {
+		names = names.Append(c.Name)
+	}
+	names
+}
+
+// Verdict is the outcome a verifier's answer gives: ready on the head when it begins with "ready", blocked with its words otherwise.
+func Verdict(b Brief, head string, text string) memory.UnitOutcome {
+	let t = strings.ToLower(strings.TrimSpace(text))
+	if strings.HasPrefix(t, "ready") {
+		return memory.UnitReady{Head: head, Checks: checkNames(b)}
+	}
+	memory.UnitBlocked{Refusal: "the verifier: \(strings.TrimSpace(text))"}
+}
+
+// NextStep is what run of b does next, from its recorded steps alone, so a run resumed by another process (a restart, a cutover) takes the step it was in and none it took: the ask, the workspace, the implementor's first round, each check of the round in order, a failed check sending the implementor another round (or ending the run when the rounds are spent), the verifier once every check passed, and the hand-back.
+func NextStep(b Brief, steps []memory.UnitStep) Next {
+	let done = handedBack(steps)
+	if done.Len() > 0 {
+		return Finished{Outcome: done[0]}
+	}
+	if steps.Len() == 0 {
+		return DoAsk
+	}
+	let refusal = BriefRefusal(b)
+	if refusal != "" {
+		return DoHandBack{Outcome: memory.UnitBlocked{Refusal: refusal}}
+	}
+	if !madeWorkspace(steps) {
+		return DoMakeWorkspace
+	}
+	let turns = implementorTurns(steps)
+	if turns.Len() == 0 {
+		return DoTurn{Role: "implementor", Driver: b.Implementor.Driver, Script: b.Implementor.Script, Round: 1, Prompt: b.Prompt}
+	}
+	let round = turns.Len()
+	let head = turns[round-1].Head
+	for i, c in b.Checks {
+		let exits = checkExit(steps, c.Name, round)
+		if exits.Len() == 0 {
+			return DoCheck{Index: i, Round: round}
+		}
+		let e = exits[0]
+		if e.Exit != 0 {
+			if round < RoundsOf(b) {
+				return DoTurn{Role: "implementor", Driver: b.Implementor.Driver, Script: b.Implementor.Script, Round: round + 1, Prompt: FixPrompt(b, e)}
+			}
+			return DoHandBack{Outcome: memory.UnitCheckFailed{Name: e.Name, Exit: e.Exit, SpillPath: e.SpillPath}}
+		}
+	}
+	for _, v in b.Verifier {
+		let said = verifierTurn(steps)
+		if said.Len() == 0 {
+			return DoTurn{Role: "verifier", Driver: v.Driver, Script: v.Script, Round: 1, Prompt: VerifyPrompt(b)}
+		}
+		return DoHandBack{Outcome: Verdict(b, head, said[0].Text)}
+	}
+	DoHandBack{Outcome: memory.UnitReady{Head: head, Checks: checkNames(b)}}
+}
+
+// StepWorld is the step protocol of one run of three steps (its workspace, then two checks): the steps recorded on the ledger, whether a step's effect is done and not yet recorded, whether the workspace is on disk, how many workspaces were made, how many times each check ran, whether a recorded step ran again, and the next step a process holds in memory.
+type StepWorld {
+	Recorded int,
+	InFlight bool,
+	OnDisk   bool,
+	Made     int,
+	RunsA    int,
+	RunsB    int,
+	Redone   bool,
+	Mem      int,
+}
+
+// StepAct is a process doing the next step's effect, recording it, or stopping (a crash, a restart, a cutover) before it records.
+type StepAct = Perform{} | Record{} | Stop{}
+
+func firstSteps() StepWorld {
+	StepWorld{Recorded: 0, InFlight: false, OnDisk: false, Made: 0, RunsA: 0, RunsB: 0, Redone: false, Mem: 0}
+}
+
+// upTo3 counts to three and stays there, so the model's states are few.
+func upTo3(n int) int { if n >= 3 { 3 } else { n + 1 } }
+
+func performAt(s StepWorld, at int, makeOnce bool) StepWorld {
+	let mut w = s
+	w.InFlight = true
+	w.Redone = w.Redone || at < w.Recorded
+	if at == 0 {
+		if !makeOnce || !w.OnDisk {
+			w.Made = upTo3(w.Made)
+		}
+		w.OnDisk = true
+	} else if at == 1 {
+		w.RunsA = upTo3(w.RunsA)
+	} else {
+		w.RunsB = upTo3(w.RunsB)
+	}
+	w
+}
+
+func stepWith(s StepWorld, a StepAct, cursor func(StepWorld) int, onStop func(StepWorld) int, makeOnce bool) machines.Decision[StepWorld, string] {
+	let mut w = s
+	match a {
+	case Perform:
+		if w.InFlight || cursor(w) >= 3 {
+			return machines.Ignore
+		}
+		w = performAt(w, cursor(w), makeOnce)
+	case Record:
+		if !w.InFlight {
+			return machines.Ignore
+		}
+		w.InFlight = false
+		w.Recorded = w.Recorded + 1
+		w.Mem = cursor(w) + 1
+	case Stop:
+		if w.Recorded >= 3 {
+			return machines.Ignore
+		}
+		w.InFlight = false
+		w.Mem = onStop(w)
+	}
+	machines.Enter[StepWorld]{Next: w}
+}
+
+func fromLedger(w StepWorld) int { w.Recorded }
+
+func stepsSound(s StepWorld, a StepAct) machines.Decision[StepWorld, string] {
+	stepWith(s, a, fromLedger, fromLedger, true)
+}
+
+func fromMemory(w StepWorld) int { w.Mem }
+func roundStart(w StepWorld) int { if w.Recorded >= 1 { 1 } else { 0 } }
+func stepsRerunChecks(s StepWorld, a StepAct) machines.Decision[StepWorld, string] {
+	stepWith(s, a, fromMemory, roundStart, true)
+}
+
+func stepsMakeAgain(s StepWorld, a StepAct) machines.Decision[StepWorld, string] {
+	stepWith(s, a, fromLedger, fromLedger, false)
+}
+
+func madeOnce(w StepWorld) bool             { w.Made <= 1 }
+func noRecordedStepRedone(w StepWorld) bool { !w.Redone }
+func allRecorded(w StepWorld) bool          { w.Recorded == 3 }
+func madeTwice(w StepWorld) bool            { w.Made >= 2 }
+func recordedRedone(w StepWorld) bool       { w.Redone }
+
+// UnitRunSteps is a run's step protocol: the next step is read from the ledger, so a process that stops between a step's effect and its record takes that step again and no other, the workspace is made once (an existing one is found, not copied again), a recorded check never runs again, and the run reaches its end.
+type UnitRunSteps machine[StepWorld, StepAct] {
+	initial: firstSteps(),
+	step:    stepsSound,
+
+	law WorkspaceMadeOnce always madeOnce,
+	law NoRecordedStepRunsAgain always noRecordedStepRedone,
+	law RunEnds sometimes allRecorded,
+}
+
+// CheckRerunAfterRestart is the fault of a cursor kept in memory: a process that restarts begins the round's checks again and runs a check the ledger records as finished.
+type CheckRerunAfterRestart machine[StepWorld, StepAct] {
+	initial: firstSteps(),
+	step:    stepsRerunChecks,
+	law Breaks sometimes recordedRedone,
+}
+
+// WorkspaceMadeTwice is the fault of a workspace made without looking for one: a process that stops after making it and before recording it makes a second.
+type WorkspaceMadeTwice machine[StepWorld, StepAct] {
+	initial: firstSteps(),
+	step:    stepsMakeAgain,
+	law Breaks sometimes madeTwice,
+}

@@ -1,0 +1,605 @@
+#define _GNU_SOURCE
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+#include "fiber.h"
+
+/* The scheduler's own tests (make -C compiler/nativert test-sched, and its
+   ASan and TSan builds): seeded fiber programs against the runtime API.
+   Each run's memory bound is the kernel's (the Makefile's cgroup scope).
+   With --bench spawn|pingpong N it runs one workload for an instruction
+   count (docs/receipts/nb-5a-sched.md); with --density N it prints the
+   committed bytes of N parked fibers. */
+
+static int failures = 0;
+
+#define CHECK(cond)                                                                    \
+    do {                                                                               \
+        if (!(cond)) {                                                                 \
+            fprintf(stderr, "sched_test: %s:%d: check failed: %s\n", __FILE__, __LINE__, #cond); \
+            failures++;                                                                \
+        }                                                                              \
+    } while (0)
+
+static uint64_t seed_next(uint64_t *s) {
+    uint64_t x = *s;
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    *s = x;
+    return x;
+}
+
+static ErgoSchedConfig config(uint32_t workers) {
+    ErgoSchedConfig c;
+    memset(&c, 0, sizeof c);
+    c.workers = workers;
+    return c;
+}
+
+/* ---- spawn N, join all ---- */
+
+typedef struct SpawnArgs {
+    uint32_t n;
+    _Atomic uint64_t sum;
+} SpawnArgs;
+
+static SpawnArgs *spawn_args;
+
+static void add_one(void *arg) {
+    atomic_fetch_add_explicit(&spawn_args->sum, (uint64_t)(uintptr_t)arg, memory_order_relaxed);
+}
+
+static void spawn_n_main(void *arg) {
+    SpawnArgs *a = (SpawnArgs *)arg;
+    ErgoFiber **fs = (ErgoFiber **)malloc(a->n * sizeof(ErgoFiber *));
+    for (uint32_t i = 0; i < a->n; i++) {
+        fs[i] = ergo_spawn(add_one, (void *)(uintptr_t)(i + 1u));
+    }
+    for (uint32_t i = 0; i < a->n; i++) {
+        ErgoFiberResult r = ergo_join(fs[i]);
+        CHECK(r.status == ERGO_FIBER_DONE);
+    }
+    free(fs);
+}
+
+static void test_spawn_n(uint32_t workers, uint32_t n) {
+    SpawnArgs a = { n, 0u };
+    spawn_args = &a;
+    ErgoSchedConfig c = config(workers);
+    ErgoSchedStats st;
+    CHECK(ergo_sched_run(&c, spawn_n_main, &a, &st) == 0);
+    CHECK(atomic_load(&a.sum) == (uint64_t)n * (n + 1u) / 2u);
+    CHECK(st.spawns == n);
+    CHECK(st.workers == workers);
+    CHECK(st.stack_regions <= 64u);
+}
+
+/* ---- ping-pong: two fibers hand a turn back and forth by park and wake ---- */
+
+typedef struct Pong {
+    _Atomic(ErgoFiber *) peer[2];
+    _Atomic uint32_t turn;
+    uint64_t hops;
+    _Atomic uint64_t done;
+} Pong;
+
+static Pong *pong;
+
+static void pong_side(void *arg) {
+    uint32_t me = (uint32_t)(uintptr_t)arg;
+    atomic_store(&pong->peer[me], ergo_fiber_self());
+    while (atomic_load(&pong->peer[1u - me]) == NULL) {
+        ergo_yield();
+    }
+    ErgoFiber *other = atomic_load(&pong->peer[1u - me]);
+    for (uint64_t i = 0; i < pong->hops; i++) {
+        while (atomic_load_explicit(&pong->turn, memory_order_acquire) != me) {
+            ergo_park();
+        }
+        atomic_fetch_add_explicit(&pong->done, 1u, memory_order_relaxed);
+        atomic_store_explicit(&pong->turn, 1u - me, memory_order_release);
+        ergo_wake(other);
+    }
+}
+
+static void pong_main(void *arg) {
+    (void)arg;
+    ErgoFiber *a = ergo_spawn(pong_side, (void *)(uintptr_t)0u);
+    ErgoFiber *b = ergo_spawn(pong_side, (void *)(uintptr_t)1u);
+    ergo_join(a);
+    ergo_join(b);
+}
+
+static void run_pingpong(uint32_t workers, uint64_t hops) {
+    Pong p;
+    memset(&p, 0, sizeof p);
+    p.hops = hops;
+    pong = &p;
+    ErgoSchedConfig c = config(workers);
+    CHECK(ergo_sched_run(&c, pong_main, NULL, NULL) == 0);
+    CHECK(atomic_load(&p.done) == 2u * hops);
+}
+
+/* ---- a seeded fan-out tree: each node spawns 0..3 children and joins ---- */
+
+typedef struct Node {
+    uint64_t seed;
+    uint32_t depth;
+    uint64_t leaves;
+} Node;
+
+static uint64_t tree_leaves_ref(uint64_t seed, uint32_t depth) {
+    if (depth == 0u) {
+        return 1u;
+    }
+    uint64_t s = seed;
+    uint32_t kids = (uint32_t)(seed_next(&s) % 4u);
+    if (kids == 0u) {
+        return 1u;
+    }
+    uint64_t sum = 0u;
+    for (uint32_t i = 0; i < kids; i++) {
+        sum += tree_leaves_ref(seed_next(&s), depth - 1u);
+    }
+    return sum;
+}
+
+static void tree_node(void *arg) {
+    Node *n = (Node *)arg;
+    if (n->depth == 0u) {
+        n->leaves = 1u;
+        return;
+    }
+    uint64_t s = n->seed;
+    uint32_t kids = (uint32_t)(seed_next(&s) % 4u);
+    if (kids == 0u) {
+        n->leaves = 1u;
+        return;
+    }
+    Node child[3];
+    ErgoFiber *f[3];
+    for (uint32_t i = 0; i < kids; i++) {
+        child[i].seed = seed_next(&s);
+        child[i].depth = n->depth - 1u;
+        child[i].leaves = 0u;
+        f[i] = ergo_spawn(tree_node, &child[i]);
+    }
+    n->leaves = 0u;
+    for (uint32_t i = 0; i < kids; i++) {
+        ergo_join(f[i]);
+        n->leaves += child[i].leaves;
+    }
+}
+
+static void test_tree(uint32_t workers, uint64_t seed, uint32_t depth) {
+    Node root = { seed, depth, 0u };
+    ErgoSchedConfig c = config(workers);
+    CHECK(ergo_sched_run(&c, tree_node, &root, NULL) == 0);
+    if (root.leaves != tree_leaves_ref(seed, depth)) {
+        fprintf(stderr, "sched_test: tree seed %llu depth %u: %llu leaves, want %llu (replay: sched_test --tree %llu)\n",
+                (unsigned long long)seed, depth, (unsigned long long)root.leaves,
+                (unsigned long long)tree_leaves_ref(seed, depth), (unsigned long long)seed);
+        failures++;
+    }
+}
+
+/* ---- reduction counting ---- */
+
+typedef struct Steps {
+    uint64_t iterations;
+    uint64_t used;
+} Steps;
+
+static void spin_forever(void *arg) {
+    Steps *s = (Steps *)arg;
+    for (;;) {
+        ergo_step();
+        s->iterations++;
+    }
+}
+
+static void spin_n(void *arg) {
+    Steps *s = (Steps *)arg;
+    for (uint64_t i = 0; i < s->iterations; i++) {
+        ergo_step();
+    }
+    s->used = ergo_fiber_steps_used();
+}
+
+static uint64_t limits[] = { 1u, 2u, 1999u, 2000u, 2001u, 4000u, 12345u };
+
+static void steps_main(void *arg) {
+    (void)arg;
+    for (size_t i = 0; i < sizeof limits / sizeof limits[0]; i++) {
+        Steps s = { 0u, 0u };
+        ErgoFiberResult r = ergo_join(ergo_spawn_limited(spin_forever, &s, limits[i]));
+        CHECK(r.status == ERGO_FIBER_OVER_STEPS);
+        CHECK(r.limit == limits[i]);
+        CHECK(s.iterations == limits[i]);
+    }
+    /* Under its limit a fiber ends normally and counts exactly. */
+    Steps ok = { 4000u, 0u };
+    ErgoFiberResult r = ergo_join(ergo_spawn_limited(spin_n, &ok, 4000u));
+    CHECK(r.status == ERGO_FIBER_DONE);
+    CHECK(ok.used == 4000u);
+    Steps free_run = { 10007u, 0u };
+    ergo_join(ergo_spawn(spin_n, &free_run));
+    CHECK(free_run.used == 10007u);
+}
+
+static void test_steps(void) {
+    ErgoSchedConfig c = config(2u);
+    ErgoSchedStats st;
+    CHECK(ergo_sched_run(&c, steps_main, NULL, &st) == 0);
+    /* 10007 reductions at a quantum of 2000 yield 5 times. */
+    CHECK(st.yields >= 5u);
+}
+
+/* One worker: a fiber that spins until a peer sets a flag finishes only
+   because its quantum runs out. */
+static _Atomic uint32_t flag;
+
+static void set_flag(void *arg);
+
+static void spin_until_flag(void *arg) {
+    *(ErgoFiber **)arg = ergo_spawn(set_flag, NULL);
+    while (atomic_load(&flag) == 0u) {
+        ergo_step();
+    }
+}
+
+static void set_flag(void *arg) {
+    (void)arg;
+    atomic_store(&flag, 1u);
+}
+
+static void quantum_main(void *arg) {
+    (void)arg;
+    ErgoFiber *b = NULL;
+    ergo_join(ergo_spawn(spin_until_flag, &b));
+    ergo_join(b);
+}
+
+static void test_quantum_yield(void) {
+    atomic_store(&flag, 0u);
+    ErgoSchedConfig c = config(1u);
+    ErgoSchedStats st;
+    CHECK(ergo_sched_run(&c, quantum_main, NULL, &st) == 0);
+    CHECK(st.yields >= 1u);
+}
+
+#if defined(__x86_64__)
+/* The lowered pair calls ergo_steps_trap with live values in every
+   caller-saved register; they survive the yields it makes. */
+static void trap_keeps_registers(void *arg) {
+    uint64_t *bad = (uint64_t *)arg;
+    for (int i = 0; i < 5000; i++) {
+        uint64_t a = 0x1111u + (uint64_t)i, c = 0x2222u, d = 0x3333u, si = 0x4444u, di = 0x5555u;
+        uint64_t r8v = 0x6666u, r9v = 0x7777u, r10v = 0x8888u, r11v = 0x9999u;
+        double x0 = 1.5, x7 = 7.25;
+        __asm__ volatile(
+            "movq %[r8i], %%r8\n\t"
+            "movq %[r9i], %%r9\n\t"
+            "movq %[r10i], %%r10\n\t"
+            "movq %[r11i], %%r11\n\t"
+            "subq $1, %%fs:ergo_sched_tls@tpoff\n\t"
+            "jns 1f\n\t"
+            "leaq -128(%%rsp), %%rsp\n\t"
+            "call ergo_steps_trap\n\t"
+            "leaq 128(%%rsp), %%rsp\n"
+            "1:\n\t"
+            "movq %%r8, %[r8i]\n\t"
+            "movq %%r9, %[r9i]\n\t"
+            "movq %%r10, %[r10i]\n\t"
+            "movq %%r11, %[r11i]\n\t"
+            : "+a"(a), "+c"(c), "+d"(d), "+S"(si), "+D"(di), [r8i] "+m"(r8v), [r9i] "+m"(r9v),
+              [r10i] "+m"(r10v), [r11i] "+m"(r11v), "+x"(x0), "+x"(x7)
+            :
+            : "r8", "r9", "r10", "r11", "memory", "cc");
+        if (a != 0x1111u + (uint64_t)i || c != 0x2222u || d != 0x3333u || si != 0x4444u || di != 0x5555u ||
+            r8v != 0x6666u || r9v != 0x7777u || r10v != 0x8888u || r11v != 0x9999u || x0 != 1.5 || x7 != 7.25) {
+            (*bad)++;
+        }
+    }
+}
+
+static void trap_main(void *arg) {
+    ErgoFiber *a = ergo_spawn(trap_keeps_registers, arg);
+    ErgoFiber *b = ergo_spawn(trap_keeps_registers, arg);
+    ergo_join(a);
+    ergo_join(b);
+}
+
+static void test_trap_registers(void) {
+    uint64_t bad = 0u;
+    ErgoSchedConfig c = config(1u);
+    c.quantum = 7u;
+    ErgoSchedStats st;
+    CHECK(ergo_sched_run(&c, trap_main, &bad, &st) == 0);
+    CHECK(bad == 0u);
+    CHECK(st.yields >= 1000u);
+}
+#endif
+
+/* ---- stack overflow ends that fiber only ---- */
+
+static uint64_t deep(uint64_t n) {
+    volatile char frame[256];
+    frame[0] = (char)n;
+    if ((uintptr_t)__builtin_frame_address(0) - sizeof frame < ergo_sched_tls.stack_limit) {
+        ergo_stack_trap();
+    }
+    if (n > (1u << 30)) {
+        return n;
+    }
+    return deep(n + 1u) + (uint64_t)frame[0];
+}
+
+static void recurse(void *arg) {
+    (void)arg;
+    deep(0u);
+}
+
+static void peer(void *arg) {
+    atomic_fetch_add((_Atomic uint64_t *)arg, 1u);
+}
+
+static void overflow_main(void *arg) {
+    ErgoFiber *bad = ergo_spawn(recurse, NULL);
+    ErgoFiber *ok[16];
+    for (int i = 0; i < 16; i++) {
+        ok[i] = ergo_spawn(peer, arg);
+    }
+    CHECK(ergo_join(bad).status == ERGO_FIBER_STACK_OVERFLOW);
+    for (int i = 0; i < 16; i++) {
+        CHECK(ergo_join(ok[i]).status == ERGO_FIBER_DONE);
+    }
+}
+
+static void test_stack_overflow(void) {
+    _Atomic uint64_t peers = 0u;
+    ErgoSchedConfig c = config(2u);
+    CHECK(ergo_sched_run(&c, overflow_main, (void *)&peers, NULL) == 0);
+    CHECK(atomic_load(&peers) == 16u);
+}
+
+/* ---- a wake from a thread that is no worker (the inject queue) ---- */
+
+static _Atomic(ErgoFiber *) parked_fiber;
+static _Atomic uint32_t outside_woke;
+
+static void *outside_waker(void *arg) {
+    (void)arg;
+    ErgoFiber *f;
+    while ((f = atomic_load(&parked_fiber)) == NULL) {
+        sched_yield();
+    }
+    atomic_store(&outside_woke, 1u);
+    ergo_wake(f);
+    return NULL;
+}
+
+static void wait_outside(void *arg) {
+    (void)arg;
+    atomic_store(&parked_fiber, ergo_fiber_self());
+    while (atomic_load(&outside_woke) == 0u) {
+        ergo_park();
+    }
+}
+
+static void test_outside_wake(uint32_t workers) {
+    atomic_store(&parked_fiber, NULL);
+    atomic_store(&outside_woke, 0u);
+    pthread_t t;
+    CHECK(pthread_create(&t, NULL, outside_waker, NULL) == 0);
+    ErgoSchedConfig c = config(workers);
+    CHECK(ergo_sched_run(&c, wait_outside, NULL, NULL) == 0);
+    pthread_join(t, NULL);
+}
+
+/* ---- the deterministic mode: one worker, a seeded pick; the event
+   sequence is byte-stable for a seed ---- */
+
+typedef struct Log {
+    ErgoSchedEvent ev[4096];
+    uint32_t n;
+} Log;
+
+static void log_event(void *ctx, const ErgoSchedEvent *ev) {
+    Log *l = (Log *)ctx;
+    if (l->n < 4096u) {
+        l->ev[l->n++] = *ev;
+    }
+}
+
+static void det_worker(void *arg) {
+    uint64_t s = (uint64_t)(uintptr_t)arg;
+    for (int i = 0; i < 4; i++) {
+        if (seed_next(&s) % 2u == 0u) {
+            ergo_yield();
+        }
+    }
+}
+
+static void det_main(void *arg) {
+    (void)arg;
+    ErgoFiber *f[8];
+    for (uint64_t i = 0; i < 8; i++) {
+        f[i] = ergo_spawn(det_worker, (void *)(uintptr_t)(i * 7919u + 1u));
+    }
+    for (int i = 0; i < 8; i++) {
+        ergo_join(f[i]);
+    }
+}
+
+static void det_run(uint64_t seed, Log *l) {
+    l->n = 0u;
+    ErgoSchedConfig c = config(0u);
+    c.deterministic = true;
+    c.seed = seed;
+    c.hooks.event = log_event;
+    c.hooks.ctx = l;
+    CHECK(ergo_sched_run(&c, det_main, NULL, NULL) == 0);
+}
+
+static void test_deterministic(void) {
+    static Log a, b;
+    bool differs = false;
+    for (uint64_t seed = 1; seed <= 8; seed++) {
+        det_run(seed, &a);
+        det_run(seed, &b);
+        CHECK(a.n == b.n && a.n > 0u && a.n < 4096u);
+        CHECK(memcmp(a.ev, b.ev, a.n * sizeof(ErgoSchedEvent)) == 0);
+        static Log first;
+        if (seed == 1) {
+            first = a;
+        } else if (a.n != first.n || memcmp(a.ev, first.ev, a.n * sizeof(ErgoSchedEvent)) != 0) {
+            differs = true;
+        }
+    }
+    CHECK(differs);
+}
+
+/* ---- committed bytes of parked fibers ---- */
+
+static uint32_t density_n;
+static ErgoFiber **density_fibers;
+static _Atomic uint32_t density_parked;
+
+static void park_once(void *arg) {
+    (void)arg;
+    atomic_fetch_add(&density_parked, 1u);
+    ergo_park();
+}
+
+static uint64_t resident_bytes(const ErgoFiber *f, size_t reserve) {
+    size_t pages = reserve / 4096u;
+    unsigned char vec[256 * 1024 / 4096 * 16];
+    if (pages > sizeof vec || mincore(f->slot, reserve, vec) != 0) {
+        return 0u;
+    }
+    uint64_t n = 0u;
+    for (size_t i = 0; i < pages; i++) {
+        n += vec[i] & 1u;
+    }
+    return n * 4096u;
+}
+
+static uint64_t density_bytes;
+
+static void density_main(void *arg) {
+    (void)arg;
+    for (uint32_t i = 0; i < density_n; i++) {
+        density_fibers[i] = ergo_spawn(park_once, NULL);
+    }
+    while (atomic_load(&density_parked) < density_n) {
+        ergo_yield();
+    }
+    /* Each has run to its park: its state is PARKED once its worker
+       finished the switch. */
+    for (uint32_t i = 0; i < density_n; i++) {
+        while (atomic_load(&density_fibers[i]->state) != ERGO_FIBER_PARKED) {
+            ergo_yield();
+        }
+    }
+    uint64_t bytes = 0u;
+    for (uint32_t i = 0; i < density_n; i++) {
+        bytes += resident_bytes(density_fibers[i], ERGO_STACK_RESERVE);
+    }
+    density_bytes = bytes;
+    for (uint32_t i = 0; i < density_n; i++) {
+        ergo_wake(density_fibers[i]);
+        ergo_join(density_fibers[i]);
+    }
+}
+
+static uint64_t run_density(uint32_t n, uint32_t workers, ErgoSchedStats *st) {
+    density_n = n;
+    density_fibers = (ErgoFiber **)calloc(n, sizeof(ErgoFiber *));
+    atomic_store(&density_parked, 0u);
+    ErgoSchedConfig c = config(workers);
+    CHECK(ergo_sched_run(&c, density_main, NULL, st) == 0);
+    free(density_fibers);
+    return density_bytes;
+}
+
+static void test_density(void) {
+    ErgoSchedStats st;
+    uint64_t bytes = run_density(10000u, 2u, &st);
+#if !defined(ERGO_ASAN) && !defined(ERGO_TSAN)
+    /* One page each: the record and the frames to the park. */
+    CHECK(bytes == 10000u * 4096u);
+#endif
+    CHECK(bytes > 0u);
+    CHECK(st.stack_regions <= 64u);
+}
+
+/* ---- benchmarks for the receipt ---- */
+
+static uint64_t bench_n;
+
+static void nothing(void *arg) {
+    (void)arg;
+}
+
+static void bench_spawn_main(void *arg) {
+    (void)arg;
+    for (uint64_t i = 0; i < bench_n; i++) {
+        ergo_join(ergo_spawn(nothing, NULL));
+    }
+}
+
+int main(int argc, char **argv) {
+    if (argc == 4 && strcmp(argv[1], "--bench") == 0) {
+        bench_n = strtoull(argv[3], NULL, 10);
+        ErgoSchedConfig c = config(0u);
+        if (strcmp(argv[2], "spawn") == 0) {
+            CHECK(ergo_sched_run(&c, bench_spawn_main, NULL, NULL) == 0);
+        } else if (strcmp(argv[2], "pingpong") == 0) {
+            run_pingpong(0u, bench_n);
+        }
+        return failures != 0;
+    }
+    if (argc == 3 && strcmp(argv[1], "--density") == 0) {
+        uint32_t n = (uint32_t)strtoul(argv[2], NULL, 10);
+        ErgoSchedStats st;
+        uint64_t bytes = run_density(n, 0u, &st);
+        printf("parked fibers %u: committed stack bytes %llu (%llu per fiber), record %llu B, regions %llu, slots %llu\n", n,
+               (unsigned long long)bytes, (unsigned long long)(bytes / n), (unsigned long long)st.fiber_record_bytes,
+               (unsigned long long)st.stack_regions, (unsigned long long)st.stack_slots);
+        return failures != 0;
+    }
+    if (argc == 3 && strcmp(argv[1], "--tree") == 0) {
+        test_tree(4u, strtoull(argv[2], NULL, 10), 7u);
+        return failures != 0;
+    }
+    CHECK(ergo_sched_default_workers() >= 1u);
+    test_spawn_n(1u, 1000u);
+    test_spawn_n(4u, 5000u);
+    run_pingpong(1u, 20000u);
+    run_pingpong(4u, 20000u);
+    for (uint64_t seed = 1; seed <= 20; seed++) {
+        test_tree(seed % 2u == 0u ? 4u : 3u, seed * 0x9E3779B97F4A7C15ull, 7u);
+    }
+    test_steps();
+    test_quantum_yield();
+#if defined(__x86_64__)
+    test_trap_registers();
+#endif
+    test_stack_overflow();
+    test_outside_wake(1u);
+    test_outside_wake(3u);
+    test_deterministic();
+    test_density();
+    if (failures != 0) {
+        fprintf(stderr, "sched_test: %d check(s) failed\n", failures);
+        return 1;
+    }
+    printf("sched_test: all checks passed\n");
+    return 0;
+}

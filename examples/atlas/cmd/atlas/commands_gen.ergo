@@ -18,10 +18,12 @@ func Commands() []Command {
 		refusalStoryCommand(),
 		remoteCommand(),
 		restartDrillCommand(),
+		runRemovalsCommand(),
 		serveCommand(),
 		serveDrillCommand(),
 		spillDrillCommand(),
 		steerDrillCommand(),
+		unitDrillCommand(),
 		wellnessCommand(),
 		workCommand(),
 	}

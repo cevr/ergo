@@ -370,7 +370,15 @@ func loadScopeTx(env memory.Envelope) memory.State fails memory.StoreFailed need
 	let s3 = try loadWakeAndQuestionScopeTx(s2, env.Command)
 	let s4 = try loadPoolAndLimitScopeTx(s3, env.Command)
 	let s5 = try loadKernelLeaseBootScopeTx(s4, env.Command)
-	try loadMeterScopeTx(s5, env.Command)
+	let s6 = try loadMeterScopeTx(s5, env.Command)
+	let run = memory.RunCommandSession(env.Command)
+	let s7 = if run == "" { s6 } else { try loadOneRunTx(s6, run) }
+	match env.Command {
+	case memory.CmdHoldDown, memory.CmdReleaseHold, memory.CmdRecordUnitStep:
+		try loadUnitScopeTx(s7, memory.UnitCommandRun(env.Command))
+	case _:
+		s7
+	}
 }
 
 func meterInputSession(i memory.MeterInput) string {
