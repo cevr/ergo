@@ -486,15 +486,17 @@ func holdLintRatchet(t *testing.T, names, sites []string) {
 	}
 	sort.Strings(gone)
 	sort.Strings(added)
-	if len(gone) > 0 {
-		t.Fatalf("%d corpora of the ratchet are no longer measured (resolve each, then regenerate: %s):\n%s", len(gone), lintRatchetCommand, strings.Join(gone, "\n"))
-	}
 	if write {
 		if err := os.WriteFile(lintRatchetPath, []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		t.Logf("wrote %s", lintRatchetPath)
 		return
+	}
+	// A corpus's "/checked" pass is measured only while some of its
+	// analyses do not check: regenerating drops it, a plain run may not.
+	if len(gone) > 0 {
+		t.Fatalf("%d corpora of the ratchet are no longer measured (resolve each, then regenerate: %s):\n%s", len(gone), lintRatchetCommand, strings.Join(gone, "\n"))
 	}
 	if len(added) > 0 {
 		t.Errorf("%d sites the ratchet does not hold (regenerate only for a fix: %s):\n%s", len(added), lintRatchetCommand, strings.Join(added, "\n"))
