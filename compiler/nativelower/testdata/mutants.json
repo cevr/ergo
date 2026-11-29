@@ -260,6 +260,17 @@
       "to": "\t\treturn false\n",
       "rule": "The task's poll, an empty function, lowers to no call. Written unjudged in the backend crunch (2026-11-29).",
       "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "nativelower-tables-name-no-symbol",
+      "origin": "wf10 NB-PROFILER",
+      "file": "compiler/nativelower/tables.ergo",
+      "decl": "TablesOf",
+      "from": "\t\tlet sym = nativeobj.SymName(p, f.Name)\n",
+      "to": "\t\tlet sym = f.Name\n",
+      "rule": "A definition row names the symbol the function is emitted as, so a sampled address resolves to its definition and position.",
+      "killers": ["cmd/ergo:TestRecordExportsPprof"],
+      "gap": "not-run-crunch"
     }
   ]
 }

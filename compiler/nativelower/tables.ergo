@@ -1,0 +1,27 @@
+import compiler/nativeobj
+import compiler/objfmt/debug
+
+// TablesOf is p's .ergo_obs tables: a definition row for each function,
+// its symbol, its definition id (the symbol: import path and name), its
+// source file and its span from its first to its last source line, so a
+// sampled address resolves to the Ergo definition that holds it.
+func TablesOf(p nativeobj.Package) debug.Obs {
+	let mut o = debug.NewObs()
+	for f in p.Funcs {
+		let sym = nativeobj.SymName(p, f.Name)
+		let mut last = f.Line
+		for l in f.Lines {
+			if l > last {
+				last = l
+			}
+		}
+		let _ = debug.AddDef(&o, debug.Def{Sym: sym, Id: sym, Hash: "", Rev: "", File: sourceOf(p, f), Line: uint32(f.Line), Col: uint32(f.Col), EndLine: uint32(last), EndCol: uint32(1)})
+	}
+	o
+}
+
+// sourceOf is the source file of f, by its index into p's files.
+func sourceOf(p nativeobj.Package, f nativeobj.Func) string {
+	let files = nativeobj.PkgFiles(p)
+	if f.File >= 0 && f.File < files.Len() { files[f.File] } else { p.File }
+}

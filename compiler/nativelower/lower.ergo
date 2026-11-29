@@ -1,5 +1,6 @@
 import compiler/nativeobj
 import compiler/objfmt
+import compiler/objfmt/debug
 import option
 import slices
 
@@ -1005,7 +1006,13 @@ func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func) fails
 	}
 	try emitRC(&a, o, p, f, fr, plan.start)
 	let mut stubs = []rcStub{}
+	let file = sourceOf(p, f)
+	let mut line = 0
 	for i, op in f.Ops {
+		if i < f.Lines.Len() && f.Lines[i] > 0 && f.Lines[i] != line {
+			line = f.Lines[i]
+			objfmt.Pos(&a, file, uint32(line), uint32(1), true)
+		}
 		try emitRC(&a, o, p, f, fr, rcAt(plan.before, i))
 		let taken = rcAt(plan.taken, i)
 		match op {
@@ -1129,7 +1136,7 @@ func executableOf(p nativeobj.Package, all []nativeobj.Package) []byte fails Not
 		return refuse("lower", "Label", "unbound label \(u.Label)")
 	}
 	bindLocalCalls(&o)
-	objfmt.WriteELF64(o) catch {
+	debug.WriteELF64(o, TablesOf(p)) catch {
 	case objfmt.ObjError as e:
 		return refuse("object", e.Op, e.Reason)
 	}
@@ -1175,7 +1182,7 @@ func BuildProgram(pkgs []Source) [][]byte fails NotLowered {
 		} else {
 			let mut o = try LowerPackage(p)
 			bindLocalCalls(&o)
-			out = out.Append(objfmt.WriteELF64(o) catch {
+			out = out.Append(debug.WriteELF64(o, TablesOf(p)) catch {
 			case objfmt.ObjError as e:
 				return refuse("object", e.Op, e.Reason)
 			})
