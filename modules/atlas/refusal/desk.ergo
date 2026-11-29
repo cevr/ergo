@@ -2,17 +2,31 @@ import option
 import queue
 import sync
 
-// Refusal is a provider's answer to one start that atlas must not keep to itself: the start, its session and orchestrator, the model asked and the model given, whether it holds the start, on how many accounts, why, and until when (Unix ms).
+// Refusal is a provider's answer to one start that atlas must not keep to itself: the start, its session and orchestrator, the login it went out on, the model asked and the model the provider would give ("" or Asked when it gave none other), why, and the provider's Evidence.
 type Refusal {
 	StartID      string,
 	Session      string,
 	Orchestrator string,
+	Login        string,
 	Asked        string,
 	Given        string,
-	Refused      bool,
-	Accounts     int,
 	Reason       string,
-	UntilMs      int64,
+	Evidence     Evidence,
+}
+
+// AnswerHeld: the start waits on the desk until UntilMs or a steer; the hold is Scope.
+type AnswerHeld { Scope HoldScope, UntilMs int64 }
+
+// AnswerRefused: the start is refused with Reason and holds nothing.
+type AnswerRefused { Reason string }
+
+// AnswerOutcome is what a refusal does to its start.
+type AnswerOutcome = AnswerHeld | AnswerRefused
+
+// Answered is a refusal's outcome and the pool's holds after it.
+type Answered {
+	Holds   Holds,
+	Outcome AnswerOutcome,
 }
 
 // Notice is one plain event for a party (a session or an orchestrator).
@@ -45,6 +59,19 @@ type EndResumed { Model string }
 // HeldEnd is how a held start ends.
 type HeldEnd = EndCancelled | EndResumed
 
+// IsHeld reports whether start id waits on d for a steer or a release.
+func IsHeld(d Desk, id string) bool {
+	match d.held.Get().Get(id) {
+	case option.Some[deskEntry] as e:
+		e.Value.Phase == StartHeld
+	case option.None:
+		false
+	}
+}
+
+// HoldsOf is the pool's live holds on d, as the pool's admission reads them.
+func HoldsOf(d Desk) Holds { d.holds.Get() }
+
 // NotHeld refuses a steer, a release or a wait for a start that is not held (unknown, or already ended).
 type NotHeld { StartID string, Reason string }
 
@@ -53,53 +80,68 @@ type deskEntry {
 	Steers queue.OpenQueue[Steer],
 }
 
-// Desk is where held starts wait and where outside parties steer them. A session waits on its start (AwaitHeld, an event wait); an owner or orchestrator steers it (SteerStart) without the session taking a turn.
+// Desk is where held starts wait, where the pool's live holds are kept, and where outside parties steer held starts. A session waits on its start (AwaitHeld, an event wait); an owner or orchestrator steers it (SteerStart) without the session taking a turn.
 type Desk {
 	held    sync.Ref[Map[string, deskEntry]],
+	holds   sync.Ref[Holds],
 	Notices queue.OpenQueue[Notice],
 }
 
 // NewDesk is an empty desk.
 func NewDesk() Desk {
-	Desk{held: sync.NewRef[Map[string, deskEntry]](Map[string, deskEntry]{}), Notices: queue.NewOpen[Notice](256)}
+	Desk{held: sync.NewRef[Map[string, deskEntry]](Map[string, deskEntry]{}), holds: sync.NewRef[Holds](NoHolds()), Notices: queue.NewOpen[Notice](256)}
 }
 
-// DescribeRefusal is a refusal's one plain line: the model asked, the model given (ReportedModel), why, on how many accounts, and until when.
-func DescribeRefusal(r Refusal) string {
-	let given = ReportedModel(r.Asked, r.Given)
-	let line = "asked \(r.Asked), given \(given), reason: \(r.Reason) on \(r.Accounts) of \(r.Accounts) accounts"
-	if r.Refused {
-		return "start \(r.StartID) held: \(line), until \(r.UntilMs)"
+func swapped(r Refusal) bool { r.Given != "" && r.Given != r.Asked }
+
+// DescribeRefusal is a refusal's one plain line: the model asked, the model given (ReportedModel), why, and its cause (DescribeCause), followed by what it does to the start.
+func DescribeRefusal(r Refusal, outcome AnswerOutcome) string {
+	let given = ReportedModel(r.Asked, if r.Given == "" { r.Asked } else { r.Given })
+	let line = "asked \(r.Asked), given \(given), reason: \(r.Reason); cause: \(DescribeCause(r.Evidence))"
+	match outcome {
+	case AnswerHeld as h:
+		"start \(r.StartID) held: \(line); holds \(DescribeScope(h.Scope, HoldKey{Login: r.Login, Model: r.Asked})) until \(h.UntilMs)"
+	case AnswerRefused as f:
+		"start \(r.StartID) refused: \(line); \(f.Reason)"
 	}
-	"start \(r.StartID) ran on another model: \(line)"
 }
 
-// Answer records a provider's answer r on desk d. When MustTell holds, the session and the orchestrator each get one notice; when r refused, the start waits on d until it is steered or released. It reports whether the start is held.
-func Answer(d Desk, r Refusal) bool {
-	if MustTell(r.Asked, r.Given, r.Refused) {
-		let text = DescribeRefusal(r)
-		d.Notices.Push(Notice{To: r.Session, Text: text})
-		d.Notices.Push(Notice{To: r.Orchestrator, Text: text})
-	}
-	if !r.Refused {
-		return false
-	}
-	let entry = deskEntry{Phase: StartHeld, Steers: queue.NewOpen[Steer](4)}
-	d.held.Update(func(m Map[string, deskEntry]) Map[string, deskEntry] {
-		let mut next = m
-		next[r.StartID] = entry
-		next
+// Answer is the one path by which a refusal of a start (the provider's, or atlas's own live hold) reaches atlas: it decides the outcome, places at most one hold among d's holds, at the narrowest scope r.Evidence supports (NarrowestScope) and spread from every other hold's end, tells the start's session and orchestrator one notice each, and, when held, makes the start wait on d until it is steered or released. A start the provider would run on another model than asked is refused, never run.
+func Answer(d Desk, r Refusal, nowMs int64) Answered {
+	let (scope, placed, next) = sync.Modify(d.holds, func(holds Holds) ((HoldScope, int64, Holds), Holds) {
+		let s = if swapped(r) { ScopeRequest } else if r.Evidence.AtlasHold { blockingScope(holds, HoldKey{Login: r.Login, Model: r.Asked}, nowMs) } else { NarrowestScope(r.Evidence, nowMs) }
+		let (h, u) = if r.Evidence.AtlasHold { (holds, r.Evidence.UntilMs) } else { place(holds, s, HoldKey{Login: r.Login, Model: r.Asked}, r.Evidence.UntilMs, nowMs) }
+		((s, u, h), h)
 	})
-	true
+	let until = if swapped(r) { int64(0) } else { placed }
+	let outcome AnswerOutcome = if swapped(r) {
+		AnswerRefused{Reason: "a start runs on the model it names: \(r.Given) is not \(r.Asked)"}
+	} else if until <= nowMs {
+		AnswerRefused{Reason: "no end given: holds nothing"}
+	} else {
+		AnswerHeld{Scope: scope, UntilMs: until}
+	}
+	let text = DescribeRefusal(r, outcome)
+	d.Notices.Push(Notice{To: r.Session, Text: text})
+	d.Notices.Push(Notice{To: r.Orchestrator, Text: text})
+	match outcome {
+	case AnswerRefused:
+	case AnswerHeld:
+		let entry = deskEntry{Phase: StartHeld, Steers: queue.NewOpen[Steer](4)}
+		d.held.Update(func(m Map[string, deskEntry]) Map[string, deskEntry] {
+			let mut m2 = m
+			m2[r.StartID] = entry
+			m2
+		})
+	}
+	Answered{Holds: next, Outcome: outcome}
 }
 
 func phaseAfter(s Steer) StartPhase {
 	match s {
 	case SteerCancel, SteerNotThat:
 		StartCancelled
-	case SteerModel:
-		StartSteered
-	case HoldReleased:
+	case SteerModel, HoldReleased:
 		StartResumed
 	}
 }
@@ -155,4 +197,94 @@ func AwaitHeld(d Desk, id string, asked string) HeldEnd fails NotHeld {
 	case option.Some[deskEntry] as e:
 		endOf(e.Value.Steers.Pop(), asked)
 	}
+}
+
+func evidenceOf(seed int, nowMs int64) Evidence {
+	let x = ((seed % 1000003) + 1000003) % 1000003
+	let until = if x%5 == 0 { int64(0) } else { nowMs + int64(x%7)*int64(500) + int64(1) }
+	Evidence{AtlasHold: false, Kind: "turn", Status: 429, ErrorType: "rate_limit_error", WindowRejected: x%3 == 0, PoolRejected: x%11 == 0, UntilMs: until, HeaderNames: []string{"retry-after"}}
+}
+
+func lawRefusal(id string, login string, model string, ev Evidence) Refusal {
+	Refusal{StartID: id, Session: "s", Orchestrator: "o", Login: login, Asked: model, Given: "", Reason: "usage limit", Evidence: ev}
+}
+
+func step(seed int) int { (seed*1103515245 + 12345) % 2147483648 }
+
+// AnswerHoldsTheNarrowestScope: one refusal holds its model on its login and nothing else, its login only when the account's own window is rejected, the pool only when the pool is rejected, and nothing at all when it names no end.
+law AnswerHoldsTheNarrowestScope(seed int) {
+	let now = int64(1000)
+	let ev = evidenceOf(seed, now)
+	let a = Answer(NewDesk(), lawRefusal("r", "L1", "opus", ev), now)
+	let same = HeldUntil(a.Holds, HoldKey{Login: "L1", Model: "opus"}, now) > now
+	let sibling = HeldUntil(a.Holds, HoldKey{Login: "L1", Model: "sonnet"}, now) > now
+	let other = HeldUntil(a.Holds, HoldKey{Login: "L2", Model: "opus"}, now) > now
+	if ev.UntilMs <= now {
+		return !same && !sibling && !other
+	}
+	same && sibling == (ev.PoolRejected || ev.WindowRejected) && other == ev.PoolRejected
+}
+
+// HoldsNeverEndTogether: whatever refusals Answer takes, on whatever logins and models, no two live holds end within SpreadMs of each other. Answer is the only writer of Holds, so this covers every hold atlas places.
+law HoldsNeverEndTogether(seed int) {
+	let now = int64(1000)
+	let logins = []string{"L1", "L2", "L3"}
+	let models = []string{"opus", "sonnet"}
+	let mut x = ((seed % 1000003) + 1000003) % 1000003
+	let d = NewDesk()
+	let mut i = 0
+	for i < 8 {
+		x = step(x)
+		let _ = Answer(d, lawRefusal("r\(i)", logins[x%3], models[(x/3)%2], evidenceOf(x, now)), now)
+		i = i + 1
+	}
+	let ends = liveEnds(HoldsOf(d), now)
+	let mut ok = true
+	for j, a in ends {
+		for k, b in ends {
+			if j != k && a > b-SpreadMs() && a < b+SpreadMs() {
+				ok = false
+			}
+		}
+	}
+	ok
+}
+
+// FailoverHoldsOnlyItsLogin: a refusal on one login changes no other login's holds, unless the pool itself is rejected; so one request's failover across logins writes no hold on the logins it walks.
+law FailoverHoldsOnlyItsLogin(seed int) {
+	let now = int64(1000)
+	let ev = evidenceOf(seed, now)
+	let d = NewDesk()
+	let before = Answer(d, lawRefusal("a", "L2", "sonnet", evidenceOf(seed+1, now)), now).Holds
+	let after = Answer(d, lawRefusal("b", "L1", "opus", ev), now).Holds
+	ev.PoolRejected || (HeldUntil(after, HoldKey{Login: "L2", Model: "sonnet"}, now) == HeldUntil(before, HoldKey{Login: "L2", Model: "sonnet"}, now) && HeldUntil(after, HoldKey{Login: "L2", Model: "opus"}, now) == HeldUntil(before, HoldKey{Login: "L2", Model: "opus"}, now))
+}
+
+// SwapIsRefusedNeverRun: a provider that would run another model than asked gets the start refused, with both parties told, and holds nothing.
+law SwapIsRefusedNeverRun(seed int) {
+	let now = int64(1000)
+	let d = NewDesk()
+	let mut r = lawRefusal("w", "L1", "opus", evidenceOf(seed, now))
+	r.Given = "sonnet"
+	let a = Answer(d, r, now)
+	let refused = match a.Outcome {
+	case AnswerRefused:
+		true
+	case AnswerHeld:
+		false
+	}
+	refused && d.Notices.Len() == 2 && HoldLines(a.Holds, now).Len() == 0
+}
+
+// AtlasHoldWritesNothing: a start refused by atlas's own live hold waits on the desk and adds no hold.
+law AtlasHoldWritesNothing(seed int) {
+	let now = int64(1000)
+	let ev = evidenceOf(seed, now)
+	let d = NewDesk()
+	let first = Answer(d, lawRefusal("a", "L1", "opus", ev), now).Holds
+	let until = HeldUntil(first, HoldKey{Login: "L1", Model: "opus"}, now)
+	let mut held = lawRefusal("b", "L1", "opus", ev)
+	held.Evidence = Evidence{..ev, AtlasHold: true, UntilMs: until}
+	let a = Answer(d, held, now)
+	HoldLines(a.Holds, now) == HoldLines(first, now)
 }

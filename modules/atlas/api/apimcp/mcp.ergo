@@ -13,7 +13,7 @@ type Request = apiapi.Request
 func textOf(v json.Value) string { json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v) }
 
 // Names are the tools' names, one per operation of api.Api, in its order.
-let Names = []string{"thread-create", "thread-get", "thread-list", "thread-archive", "driver-switch", "prompt-enqueue", "prompt-dequeue", "turn-start", "turn-step", "subagent-tree-init", "subagent-spawn", "subagent-control-handle", "subagent-settle-handle", "subagent-hand-back", "subagent-tree-get", "handle-open", "handle-settle", "handle-list", "owner-calls-retire", "question-ask", "question-answer", "question-withdraw", "question-list", "pool-account-upsert", "pool-hold-open", "pool-hold-transition", "pool-view", "kernel-snapshot-save", "kernel-cut-record", "kernel-view", "lease-acquire", "boot-reconcile", "boot-status", "host-capacity-get", "wellness-report-get", "mcp-token-mint", "mcp-token-revoke", "mcp-token-list"}
+let Names = []string{"thread-create", "thread-get", "thread-list", "thread-archive", "driver-switch", "prompt-enqueue", "prompt-dequeue", "turn-start", "turn-step", "subagent-tree-init", "subagent-spawn", "subagent-control-handle", "subagent-settle-handle", "subagent-hand-back", "subagent-tree-get", "handle-open", "handle-settle", "handle-list", "owner-calls-retire", "question-ask", "question-answer", "question-withdraw", "question-list", "pool-account-upsert", "pool-hold-open", "pool-hold-transition", "start-steer", "pool-view", "kernel-snapshot-save", "kernel-cut-record", "kernel-view", "lease-acquire", "boot-reconcile", "boot-status", "host-capacity-get", "wellness-report-get", "mcp-token-mint", "mcp-token-revoke", "mcp-token-list"}
 
 // Description is what the tool name does: its operation's doc comment,
 // or its signature (the hub's Doc).
@@ -71,6 +71,8 @@ func Description(name string) string {
 		apiapi.Doc(apiapi.PoolHoldOpenOp)
 	case "pool-hold-transition":
 		apiapi.Doc(apiapi.PoolHoldTransitionOp)
+	case "start-steer":
+		apiapi.Doc(apiapi.StartSteerOp)
 	case "pool-view":
 		apiapi.Doc(apiapi.PoolViewOp)
 	case "kernel-snapshot-save":
@@ -157,6 +159,8 @@ func Input(name string) json.Value {
 		apiapi.Schema(apiapi.PoolHoldOpenOp)
 	case "pool-hold-transition":
 		apiapi.Schema(apiapi.PoolHoldTransitionOp)
+	case "start-steer":
+		apiapi.Schema(apiapi.StartSteerOp)
 	case "pool-view":
 		apiapi.Schema(apiapi.PoolViewOp)
 	case "kernel-snapshot-save":
@@ -243,6 +247,8 @@ func Call(name string, arguments json.Value) Request fails mcp.ToolError | mcp.U
 		rpc.Tagged("PoolHoldOpenRequest", "{\"input\":"+textOf(arguments)+"}")
 	case "pool-hold-transition":
 		rpc.Tagged("PoolHoldTransitionRequest", "{\"input\":"+textOf(arguments)+"}")
+	case "start-steer":
+		rpc.Tagged("StartSteerRequest", "{\"input\":"+textOf(arguments)+"}")
 	case "pool-view":
 		rpc.Tagged("PoolViewRequest", "{\"input\":"+textOf(arguments)+"}")
 	case "kernel-snapshot-save":
@@ -332,6 +338,8 @@ func Arguments(r Request) (string, json.Value) {
 		("pool-hold-open", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.PoolHoldTransitionRequest as x:
 		("pool-hold-transition", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
+	case apiapi.StartSteerRequest as x:
+		("start-steer", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.PoolViewRequest as x:
 		("pool-view", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.KernelSnapshotSaveRequest as x:
@@ -417,6 +425,8 @@ func Show(o apiapi.Outcome) json.Value fails mcp.ToolError {
 		case apiapi.PoolHoldOpenReply as reply:
 			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.PoolHoldTransitionReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case apiapi.StartSteerReply as reply:
 			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.PoolViewReply as reply:
 			json.Literal(rpc.Encode(reply.Value))
@@ -572,6 +582,9 @@ func ReadAnswer(r Request, result mcp.Called) apiapi.Outcome fails rpc.Transport
 		case apiapi.PoolHoldTransitionRequest:
 			let v = try rpc.Decode[api.PoolViewOutput]("value", text)
 			apiapi.Done{Reply: apiapi.PoolHoldTransitionReply{Value: v}}
+		case apiapi.StartSteerRequest:
+			let v = try rpc.Decode[api.StartSteerOutput]("value", text)
+			apiapi.Done{Reply: apiapi.StartSteerReply{Value: v}}
 		case apiapi.PoolViewRequest:
 			let v = try rpc.Decode[api.PoolViewOutput]("value", text)
 			apiapi.Done{Reply: apiapi.PoolViewReply{Value: v}}
@@ -1595,6 +1608,17 @@ func ReadAnswer(r Request, result mcp.Called) apiapi.Outcome fails rpc.Transport
 				apiapi.Rejected{Failure: apiapi.StoreFailed{E: e}}
 			case _:
 				return rpc.Transport{Reason: "the tool pool-hold-transition answered an undeclared failure: " + text}
+			}
+		case apiapi.StartSteerRequest:
+			match rpc.TagOf(text) {
+			case "NotFound":
+				let e = try rpc.Decode[memory.NotFound]("failure", text)
+				apiapi.Rejected{Failure: apiapi.NotFound{E: e}}
+			case "InvalidInput":
+				let e = try rpc.Decode[memory.InvalidInput]("failure", text)
+				apiapi.Rejected{Failure: apiapi.InvalidInput{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool start-steer answered an undeclared failure: " + text}
 			}
 		case apiapi.PoolViewRequest:
 			match rpc.TagOf(text) {

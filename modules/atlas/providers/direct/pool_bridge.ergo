@@ -1,6 +1,7 @@
 import github.com/cevr/ergo/modules/atlas/adapter
 import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/pool
+import github.com/cevr/ergo/modules/atlas/refusal
 import github.com/cevr/ergo/modules/atlas/session
 import github.com/cevr/ergo/modules/atlas/turn
 import llm
@@ -141,6 +142,8 @@ type PinnedAdmissionSpec {
 	Ledger           pool.InflightLedger,
 	Pushes           []pool.OwnerPushSpec,
 	Gate             OfficialSupportGate,
+	Desk             refusal.Desk,
+	Orchestrator     string,
 }
 
 // PinnedAdmissionResult holds the approved pinned account, unsettled start, and updated pool ledger.
@@ -151,10 +154,11 @@ type PinnedAdmissionResult {
 	Rotation  session.RotationState,
 }
 
-// PoolStateSnapshot holds the mutable pool registry and inflight spend ledger across direct turns.
+// PoolStateSnapshot holds the mutable pool registry and inflight spend ledger across direct turns, and the desk where refused and held starts are answered.
 type PoolStateSnapshot {
 	Registry pool.Registry,
 	Ledger   pool.InflightLedger,
+	Desk     refusal.Desk,
 }
 
 // PoolSuccessSettle inputs settlement parameters after a direct turn completes successfully.
@@ -168,12 +172,14 @@ type PoolSuccessSettle {
 
 // PoolFailureSettle inputs settlement and hold parameters after a direct turn fails.
 type PoolFailureSettle {
-	AccountID session.AccountID,
-	StartID   string,
-	Model     adapter.ModelID,
-	Failure   llm.Failure,
-	RateLimit option.Option[RateLimitInfo],
-	NowMs     int64,
+	AccountID    session.AccountID,
+	StartID      string,
+	Session      string,
+	Orchestrator string,
+	Model        adapter.ModelID,
+	Failure      llm.Failure,
+	RateLimit    option.Option[RateLimitInfo],
+	NowMs        int64,
 }
 
 func mapRotationRefusalToProviderErr(driver adapter.DriverKind, spec PinnedAdmissionSpec, rr session.RotationRefusal) DirectProviderError {
@@ -235,7 +241,7 @@ func AdmitPinnedSessionTurn(spec PinnedAdmissionSpec) PinnedAdmissionResult fail
 			Reason:    pool.HoldNoEligibleAccount,
 		}
 	}
-	let pinnedReg = pool.UpsertAccount(pool.NewRegistry(), entry)
+	let pinnedReg = pool.Registry{..pool.UpsertAccount(pool.NewRegistry(), entry), Holds: refusal.HoldsOf(spec.Desk)}
 	let costPpm = if spec.EstimatedCostPpm > 0 { spec.EstimatedCostPpm } else { pool.DefaultCostPpm() }
 	let req = pool.PlacementRequest{
 		Provider:         DriverPoolProviderName(spec.Driver),
@@ -264,6 +270,16 @@ func AdmitPinnedSessionTurn(spec PinnedAdmissionSpec) PinnedAdmissionResult fail
 		}
 	case pool.AdmitHeld as held:
 		let retryMs = if held.RetryAtMs > spec.NowMs { held.RetryAtMs } else { spec.NowMs + pool.UnreadRetryMs() }
+		let _ = refusal.Answer(spec.Desk, refusal.Refusal{
+			StartID:      spec.StartID,
+			Session:      string(spec.ThreadID),
+			Orchestrator: spec.Orchestrator,
+			Login:        string(spec.PinnedAccount),
+			Asked:        string(spec.Model),
+			Given:        "",
+			Reason:       "held by the pool",
+			Evidence:     refusal.Evidence{AtlasHold: true, Kind: "admission", Status: 0, ErrorType: "pool-hold", WindowRejected: false, PoolRejected: false, UntilMs: retryMs, HeaderNames: []string{}},
+		}, spec.NowMs)
 		return TurnHeldByPoolError{
 			Account:   spec.PinnedAccount,
 			RetryAtMs: retryMs,
@@ -282,7 +298,84 @@ func SettlePoolOnSuccess(state PoolStateSnapshot, info PoolSuccessSettle) PoolSt
 	case option.None:
 		state.Registry
 	}
-	PoolStateSnapshot{Registry: nextReg, Ledger: settledLedger}
+	PoolStateSnapshot{Registry: nextReg, Ledger: settledLedger, Desk: state.Desk}
+}
+
+func rateHeaderNames(rate option.Option[RateLimitInfo]) []string {
+	match rate {
+	case option.None:
+		[]string{}
+	case option.Some[RateLimitInfo] as r:
+		let mut names = []string{}
+		if optionIsSome(r.Value.RetryAfterMs) {
+			names = names.Append("retry-after")
+		}
+		if optionIsSome(r.Value.PrimaryResetAtMs) {
+			names = names.Append("primary-reset")
+		}
+		if optionIsSome(r.Value.SecondaryResetAtMs) {
+			names = names.Append("secondary-reset")
+		}
+		if optionIsSome(r.Value.UnifiedStatus) {
+			names = names.Append("unified-status")
+		}
+		names
+	}
+}
+
+func optionIsSome[T](o option.Option[T]) bool {
+	match o {
+	case option.Some[T]:
+		true
+	case option.None:
+		false
+	}
+}
+
+func evidenceEnd(after option.Option[int], rate option.Option[RateLimitInfo], nowMs int64) int64 {
+	match after {
+	case option.Some[int] as a:
+		if a.Value > 0 {
+			return nowMs + int64(a.Value)
+		}
+	case option.None:
+	}
+	match rate {
+	case option.Some[RateLimitInfo] as info:
+		match info.Value.RetryAfterMs {
+		case option.Some[int64] as ms:
+			if ms.Value > 0 {
+				return nowMs + ms.Value
+			}
+		case option.None:
+		}
+		match info.Value.PrimaryResetAtMs {
+		case option.Some[int64] as at:
+			if at.Value > nowMs {
+				return at.Value
+			}
+		case option.None:
+		}
+	case option.None:
+	}
+	int64(0)
+}
+
+// RefusalEvidence is what a usage-limit failure f, with its rate-limit readings rate, says about itself at nowMs: the end it names (0 when it names none, so it holds nothing), whether the account's own window is rejected (a unified status "rejected"), and the readings' header names.
+func RefusalEvidence(f llm.Failure, rate option.Option[RateLimitInfo], nowMs int64) refusal.Evidence {
+	let after = match f {
+	case llm.RateLimited as rl:
+		rl.After
+	case llm.Overloaded, llm.Unauthorized, llm.Refused, llm.Truncated, llm.Transport, llm.InvalidRequest, llm.InvalidResponse, llm.UnsupportedSchema:
+		option.None
+	}
+	let rejected = match rate {
+	case option.Some[RateLimitInfo] as r:
+		r.Value.UnifiedStatus == option.Some[string]{Value: "rejected"}
+	case option.None:
+		false
+	}
+	refusal.Evidence{AtlasHold: false, Kind: "turn", Status: 429, ErrorType: "rate_limited", WindowRejected: rejected, PoolRejected: false, UntilMs: evidenceEnd(after, rate, nowMs), HeaderNames: rateHeaderNames(rate)}
 }
 
 // SettlePoolOnFailure settles inflight spend and arms account holds or health degradation on provider errors.
@@ -290,17 +383,24 @@ func SettlePoolOnFailure(state PoolStateSnapshot, info PoolFailureSettle) PoolSt
 	let settledLedger = pool.SettleInflightStart(state.Ledger, info.StartID)
 	let turnClass = MapFailureToTurnClass(info.Failure, info.RateLimit, info.NowMs)
 	let mut nextReg = state.Registry
-	let mut isUsageLimited = false
 	match turnClass {
-	case turn.FailureUsageLimit as ul:
-		isUsageLimited = true
-		let untilMs = if ul.ResetAtMs > info.NowMs { ul.ResetAtMs } else { info.NowMs + pool.UnreadRetryMs() }
-		nextReg = pool.SetAccountHold(nextReg, info.AccountID, untilMs)
+	case turn.FailureUsageLimit:
+		let answered = refusal.Answer(state.Desk, refusal.Refusal{
+			StartID:      info.StartID,
+			Session:      info.Session,
+			Orchestrator: info.Orchestrator,
+			Login:        string(info.AccountID),
+			Asked:        string(info.Model),
+			Given:        "",
+			Reason:       "usage limit",
+			Evidence:     RefusalEvidence(info.Failure, info.RateLimit, info.NowMs),
+		}, info.NowMs)
+		nextReg = pool.Registry{..nextReg, Holds: answered.Holds}
 	case turn.FailureProvider, turn.FailureTransport, turn.FailurePermission, turn.FailureValidation, turn.FailureUnknown:
 	}
 	match info.RateLimit {
 	case option.Some[RateLimitInfo] as rl:
-		let limits = RateInfoToPoolLimits(rl.Value, string(info.Model), info.NowMs, isUsageLimited)
+		let limits = RateInfoToPoolLimits(rl.Value, string(info.Model), info.NowMs, false)
 		nextReg = pool.RecordLimits(nextReg, info.AccountID, limits, info.NowMs)
 	case option.None:
 	}
@@ -309,7 +409,7 @@ func SettlePoolOnFailure(state PoolStateSnapshot, info PoolFailureSettle) PoolSt
 		nextReg = pool.SetAccountHealthy(nextReg, info.AccountID, false)
 	case llm.RateLimited, llm.Overloaded, llm.Refused, llm.Truncated, llm.Transport, llm.InvalidRequest, llm.InvalidResponse, llm.UnsupportedSchema:
 	}
-	PoolStateSnapshot{Registry: nextReg, Ledger: settledLedger}
+	PoolStateSnapshot{Registry: nextReg, Ledger: settledLedger, Desk: state.Desk}
 }
 
 law PoolRateLimitMappingPreservesFutureHoldAndD8Reset(now int64, delaySec int) {
@@ -347,10 +447,9 @@ law PoolRateLimitMappingPreservesFutureHoldAndD8Reset(now int64, delaySec int) {
 		SupportedScopes: []string{"5h"},
 	}
 	let reg = pool.UpsertAccount(pool.NewRegistry(), pool.AccountEntry{
-		Config:      cfg,
-		Limits:      option.Some[pool.LimitsModel]{Value: RateInfoToPoolLimits(info, "gpt-5.4", baseMs, false)},
-		Pace:        option.None,
-		HoldUntilMs: int64(0),
+		Config: cfg,
+		Limits: option.Some[pool.LimitsModel]{Value: RateInfoToPoolLimits(info, "gpt-5.4", baseMs, false)},
+		Pace:   option.None,
 	})
 	let ledger = pool.RecordInflightStart(pool.NewInflightLedger(), pool.UnsettledStart{
 		StartID:          "start-1",
@@ -359,18 +458,20 @@ law PoolRateLimitMappingPreservesFutureHoldAndD8Reset(now int64, delaySec int) {
 		StartedAtMs:      baseMs,
 		SettlesAtMs:      baseMs + int64(300000),
 	})
-	let settled = SettlePoolOnFailure(PoolStateSnapshot{Registry: reg, Ledger: ledger}, PoolFailureSettle{
-		AccountID: acc,
-		StartID:   "start-1",
-		Model:     adapter.ModelID("gpt-5.4"),
-		Failure:   llm.RateLimited{After: option.Some[int]{Value: clampedSec * 1000}},
-		RateLimit: option.Some[RateLimitInfo]{Value: info},
-		NowMs:     baseMs,
+	let settled = SettlePoolOnFailure(PoolStateSnapshot{Registry: reg, Ledger: ledger, Desk: refusal.NewDesk()}, PoolFailureSettle{
+		Session:      "th",
+		Orchestrator: "root",
+		AccountID:    acc,
+		StartID:      "start-1",
+		Model:        adapter.ModelID("gpt-5.4"),
+		Failure:      llm.RateLimited{After: option.Some[int]{Value: clampedSec * 1000}},
+		RateLimit:    option.Some[RateLimitInfo]{Value: info},
+		NowMs:        baseMs,
 	})
 	let entryOpt = pool.GetAccount(settled.Registry, acc)
 	let holdSet = match entryOpt {
-	case option.Some[pool.AccountEntry] as e:
-		e.Value.HoldUntilMs >= baseMs+delayMs
+	case option.Some[pool.AccountEntry]:
+		refusal.HeldUntil(settled.Registry.Holds, refusal.HoldKey{Login: "acc-primary", Model: "gpt-5.4"}, baseMs) >= baseMs+delayMs && refusal.HeldUntil(settled.Registry.Holds, refusal.HoldKey{Login: "acc-primary", Model: "gpt-5.4-mini"}, baseMs) == int64(0)
 	case option.None:
 		false
 	}
@@ -409,17 +510,18 @@ law NonUsageFailuresClearResetAtPerD8() {
 			PaceWithheld:    false,
 			SupportedScopes: []string{},
 		},
-		Limits:      option.None,
-		Pace:        option.None,
-		HoldUntilMs: int64(0),
+		Limits: option.None,
+		Pace:   option.None,
 	})
-	let settled = SettlePoolOnFailure(PoolStateSnapshot{Registry: reg, Ledger: pool.NewInflightLedger()}, PoolFailureSettle{
-		AccountID: acc,
-		StartID:   "none",
-		Model:     adapter.ModelID("claude-sonnet-4-5"),
-		Failure:   llm.Unauthorized,
-		RateLimit: option.None,
-		NowMs:     nowMs,
+	let settled = SettlePoolOnFailure(PoolStateSnapshot{Registry: reg, Ledger: pool.NewInflightLedger(), Desk: refusal.NewDesk()}, PoolFailureSettle{
+		Session:      "th",
+		Orchestrator: "root",
+		AccountID:    acc,
+		StartID:      "none",
+		Model:        adapter.ModelID("claude-sonnet-4-5"),
+		Failure:      llm.Unauthorized,
+		RateLimit:    option.None,
+		NowMs:        nowMs,
 	})
 	match pool.GetAccount(settled.Registry, acc) {
 	case option.Some[pool.AccountEntry] as e:
@@ -427,6 +529,70 @@ law NonUsageFailuresClearResetAtPerD8() {
 	case option.None:
 		false
 	}
+}
+
+func twoModelAccount(login string, models []string, nowMs int64) pool.AccountEntry {
+	let name = DriverPoolProviderName(adapter.AnthropicDirect)
+	let mut wins = []pool.ModelQuota{}
+	for _, m in models {
+		for sc in pool.RequiredScopes(name, m) {
+			wins = wins.Append(pool.ModelQuota{Scope: sc, Status: pool.WinReported{UsedPpm: int64(50000), ResetAtMs: nowMs + int64(86400000)}})
+		}
+	}
+	pool.AccountEntry{
+		Config: pool.AccountConfig{ID: session.AccountID(login), Provider: name, Model: models[0], Label: login, Priority: 1, Healthy: true, PaceWithheld: false, SupportedScopes: []string{}},
+		Limits: option.Some[pool.LimitsModel]{Value: pool.LimitsModel{
+			Primary5h:    pool.WinReported{UsedPpm: int64(100000), ResetAtMs: nowMs + int64(3600000)},
+			Weekly7d:     pool.WinReported{UsedPpm: int64(50000), ResetAtMs: nowMs + int64(86400000)},
+			ModelWindows: wins,
+			ReadAtMs:     nowMs,
+			RateLimited:  false,
+		}},
+		Pace: option.None,
+	}
+}
+
+func admitsOn(desk refusal.Desk, reg pool.Registry, ledger pool.InflightLedger, model string, nowMs int64) bool {
+	let _ = AdmitPinnedSessionTurn(PinnedAdmissionSpec{
+		ThreadID:         handle.ThreadID("th"),
+		StartID:          "probe-\(model)",
+		PinnedAccount:    session.AccountID("L1"),
+		StandbyAccounts:  []session.AccountSlot{},
+		Driver:           adapter.AnthropicDirect,
+		Model:            adapter.ModelID(model),
+		EstimatedCostPpm: int64(10000),
+		NowMs:            nowMs,
+		Registry:         reg,
+		Ledger:           ledger,
+		Pushes:           []pool.OwnerPushSpec{},
+		Gate:             DefaultOfficialSupportGate(),
+		Desk:             desk,
+		Orchestrator:     "root",
+	}) catch {
+	case DirectProviderError:
+		return false
+	}
+	true
+}
+
+// UsageLimitHoldsOnlyItsModel: a usage limit with an end on one model of a login, its window not rejected, holds that model on that login and nothing else: the login's other model is still admitted, and refusal.Answer is the only hold written (no rate-limited reading holds the login).
+law UsageLimitHoldsOnlyItsModel(delaySec int) {
+	let now = int64(1764145200000)
+	let delayMs = int64((if delaySec < 0 { -(delaySec % 600) } else { delaySec % 600 })+1) * int64(1000)
+	let desk = refusal.NewDesk()
+	let reg = pool.UpsertAccount(pool.NewRegistry(), twoModelAccount("L1", []string{"claude-opus-4-1", "claude-sonnet-4-5"}, now))
+	let rate = RateLimitInfo{RetryAfterMs: option.Some[int64]{Value: delayMs}, PrimaryUsedPct: option.None, PrimaryResetAtMs: option.None, SecondaryUsedPct: option.None, SecondaryResetAtMs: option.None, UnifiedStatus: option.Some[string]{Value: "allowed"}}
+	let failed = SettlePoolOnFailure(PoolStateSnapshot{Registry: reg, Ledger: pool.NewInflightLedger(), Desk: desk}, PoolFailureSettle{
+		AccountID:    session.AccountID("L1"),
+		StartID:      "s1",
+		Session:      "th",
+		Orchestrator: "root",
+		Model:        adapter.ModelID("claude-opus-4-1"),
+		Failure:      llm.RateLimited{After: option.None},
+		RateLimit:    option.Some[RateLimitInfo]{Value: rate},
+		NowMs:        now,
+	})
+	admitsOn(desk, failed.Registry, failed.Ledger, "claude-sonnet-4-5", now) && !admitsOn(desk, failed.Registry, failed.Ledger, "claude-opus-4-1", now) && refusal.HoldLines(refusal.HoldsOf(desk), now).Len() == 1
 }
 
 law PinnedDirectAdmissionNeverRotatesToStandbyAccount(now int64) {
@@ -467,9 +633,8 @@ law PinnedDirectAdmissionNeverRotatesToStandbyAccount(now int64) {
 			PaceWithheld:    false,
 			SupportedScopes: []string{},
 		},
-		Limits:      option.Some[pool.LimitsModel]{Value: lim},
-		Pace:        option.None,
-		HoldUntilMs: futureHold,
+		Limits: option.Some[pool.LimitsModel]{Value: lim},
+		Pace:   option.None,
 	})
 	reg = pool.UpsertAccount(reg, pool.AccountEntry{
 		Config: pool.AccountConfig{
@@ -482,9 +647,8 @@ law PinnedDirectAdmissionNeverRotatesToStandbyAccount(now int64) {
 			PaceWithheld:    false,
 			SupportedScopes: []string{},
 		},
-		Limits:      option.Some[pool.LimitsModel]{Value: okLim},
-		Pace:        option.None,
-		HoldUntilMs: int64(0),
+		Limits: option.Some[pool.LimitsModel]{Value: okLim},
+		Pace:   option.None,
 	})
 	let mut heldOnPinned = false
 	let _ = AdmitPinnedSessionTurn(PinnedAdmissionSpec{
@@ -502,6 +666,8 @@ law PinnedDirectAdmissionNeverRotatesToStandbyAccount(now int64) {
 		Ledger:           pool.NewInflightLedger(),
 		Pushes:           []pool.OwnerPushSpec{},
 		Gate:             DefaultOfficialSupportGate(),
+		Desk:             refusal.NewDesk(),
+		Orchestrator:     "root",
 	}) catch {
 	case TurnHeldByPoolError as held:
 		heldOnPinned = held.Account == pinned && held.RetryAtMs > baseMs
@@ -513,6 +679,7 @@ law PinnedDirectAdmissionNeverRotatesToStandbyAccount(now int64) {
 }
 
 test PoolSpendSettleAndHoldRecoveryLifecycle {
+	let desk = refusal.NewDesk()
 	let now0 = int64(1700000000000)
 	let acc = session.AccountID("acc-codex-1")
 	let lim = pool.LimitsModel{
@@ -533,9 +700,8 @@ test PoolSpendSettleAndHoldRecoveryLifecycle {
 			PaceWithheld:    false,
 			SupportedScopes: []string{},
 		},
-		Limits:      option.Some[pool.LimitsModel]{Value: lim},
-		Pace:        option.None,
-		HoldUntilMs: int64(0),
+		Limits: option.Some[pool.LimitsModel]{Value: lim},
+		Pace:   option.None,
 	})
 	let adm1 = try AdmitPinnedSessionTurn(PinnedAdmissionSpec{
 		ThreadID:         handle.ThreadID("th-1"),
@@ -550,11 +716,13 @@ test PoolSpendSettleAndHoldRecoveryLifecycle {
 		Ledger:           pool.NewInflightLedger(),
 		Pushes:           []pool.OwnerPushSpec{},
 		Gate:             DefaultOfficialSupportGate(),
+		Desk:             desk,
+		Orchestrator:     "root",
 	})
 	assert adm1.AccountID == acc
 	assert adm1.Ledger.Order.Len() == 1
 
-	let settledOk = SettlePoolOnSuccess(PoolStateSnapshot{Registry: reg0, Ledger: adm1.Ledger}, PoolSuccessSettle{
+	let settledOk = SettlePoolOnSuccess(PoolStateSnapshot{Registry: reg0, Ledger: adm1.Ledger, Desk: desk}, PoolSuccessSettle{
 		AccountID: acc,
 		StartID:   "s-1",
 		Model:     adapter.ModelID("gpt-5.4"),
@@ -583,14 +751,18 @@ test PoolSpendSettleAndHoldRecoveryLifecycle {
 		Ledger:           settledOk.Ledger,
 		Pushes:           []pool.OwnerPushSpec{},
 		Gate:             DefaultOfficialSupportGate(),
+		Desk:             desk,
+		Orchestrator:     "root",
 	})
-	let failedSnap = SettlePoolOnFailure(PoolStateSnapshot{Registry: settledOk.Registry, Ledger: adm2.Ledger}, PoolFailureSettle{
-		AccountID: acc,
-		StartID:   "s-2",
-		Model:     adapter.ModelID("gpt-5.4"),
-		Failure:   llm.RateLimited{After: option.Some[int]{Value: 30000}},
-		RateLimit: option.None,
-		NowMs:     now0 + int64(2000),
+	let failedSnap = SettlePoolOnFailure(PoolStateSnapshot{Registry: settledOk.Registry, Ledger: adm2.Ledger, Desk: desk}, PoolFailureSettle{
+		Session:      "th",
+		Orchestrator: "root",
+		AccountID:    acc,
+		StartID:      "s-2",
+		Model:        adapter.ModelID("gpt-5.4"),
+		Failure:      llm.RateLimited{After: option.Some[int]{Value: 30000}},
+		RateLimit:    option.None,
+		NowMs:        now0 + int64(2000),
 	})
 	assert failedSnap.Ledger.Order.Len() == 0
 
@@ -608,6 +780,8 @@ test PoolSpendSettleAndHoldRecoveryLifecycle {
 		Ledger:           failedSnap.Ledger,
 		Pushes:           []pool.OwnerPushSpec{},
 		Gate:             DefaultOfficialSupportGate(),
+		Desk:             desk,
+		Orchestrator:     "root",
 	}) catch {
 	case TurnHeldByPoolError as held:
 		heldWhileActive = held.RetryAtMs >= now0+int64(32000)

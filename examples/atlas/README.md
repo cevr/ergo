@@ -11,6 +11,8 @@ projected from `modules/atlas/api.Api` (`ergo gen api|rpc|cli|mcp`).
     atlas --store PATH serve --take-over CONTROL [--abort]
     atlas --store PATH serve-drill CONTROL [abort]
     atlas refusal-story
+    atlas [--store :memory:] pool-daemon | refusal-drill
+    atlas remote URL COMMAND ...
     atlas [--store PATH|:memory:] wellness
     atlas [--store PATH] work JOB
     atlas --store PATH restart-drill JOB
@@ -92,9 +94,21 @@ Refusals (`modules/atlas/refusal`, ATLAS-REFUSAL-STEERING):
   and says "not that" to a third; a fourth runs on a substituted model and both
   are told.
 
+- `pool-daemon`: two fake providers on two logins run starts through the pool
+  (`StartOnPool`): login L1 refuses one model with a 429 that names an end,
+  which holds only that model on L1. L1's other model and login L2 keep
+  serving. A start on a client of another model is refused, never run. The
+  daemon serves the Api over RPC on a loopback port and waits, on an event,
+  for the held start to be steered.
+- `remote URL COMMAND ...`: the generated CLI against an Api served over RPC.
+- `refusal-drill`: starts `pool-daemon` and cancels its held start from a
+  second process (`remote ... start-steer`). A second steer is refused (not
+  held).
+
 Cases exercise `host-capacity`, `wellness-report`, `thread-turn-cli`,
 `cli-not-found`, `mcp-thread-and-wellness`, `restart-kill9-resume`,
 `cutover-listener-handover`, `cutover-abort-rollback`,
 `serve-usr1-terminal-handover`, `serve-usr1-abort-keeps-terminal`,
-`refusal-told-and-cancelled-from-outside` and `state-image-resume`
+`refusal-told-and-cancelled-from-outside`, `pool-refusal-steered-from-second-process`
+and `state-image-resume`
 deterministically.

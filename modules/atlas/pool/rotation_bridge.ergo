@@ -254,8 +254,7 @@ law FixedRotationNeverMovesAndBlocksMidTurn(nowMs int64 where nowMs >= 10000000 
 				RateLimited:  false,
 			},
 		},
-		Pace:        option.None,
-		HoldUntilMs: int64(0),
+		Pace: option.None,
 	}
 	let p5 = PctToPpm(5)
 	let eOther = AccountEntry{
@@ -278,8 +277,7 @@ law FixedRotationNeverMovesAndBlocksMidTurn(nowMs int64 where nowMs >= 10000000 
 				RateLimited:  false,
 			},
 		},
-		Pace:        option.None,
-		HoldUntilMs: int64(0),
+		Pace: option.None,
 	}
 	let mut reg = NewRegistry()
 	reg = UpsertAccount(reg, eOther)
@@ -491,8 +489,7 @@ test RotationAndLimitBridgeIntegration {
 				RateLimited:  false,
 			},
 		},
-		Pace:        option.None,
-		HoldUntilMs: int64(0),
+		Pace: option.None,
 	})
 	reg = UpsertAccount(reg, AccountEntry{
 		Config: AccountConfig{
@@ -514,8 +511,7 @@ test RotationAndLimitBridgeIntegration {
 				RateLimited:  false,
 			},
 		},
-		Pace:        option.None,
-		HoldUntilMs: int64(0),
+		Pace: option.None,
 	})
 	let req = PlacementRequest{
 		Provider:         "openai",
