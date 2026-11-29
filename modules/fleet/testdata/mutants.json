@@ -96,6 +96,54 @@
       "to": "\t\t\tif at.Get(pg.No) == option.None {\n\t\t\t\tat = at.Put(pg.No, pg.Bytes)\n\t\t\t}",
       "rule": "A fold keeps a page's first bytes, not its last: the restored database is the one before the later commits rewrote its pages (law FoldKeepsTheLastWrite; examples/fleet kill-restore, where every write rewrites page 1). The walk's laws check each write's own page, which no later write rewrites.",
       "anchor": {"tests": ["modules/fleet/owner:law:FoldKeepsTheLastWrite"]}, "killers": ["modules/fleet/owner:law:FoldKeepsTheLastWrite", "examples/fleet:case:kill-restore"]
+    },
+    {
+      "name": "fleet-replicate-sqlite-checkpoints-before-put", "origin": "wf10 FLEET-REPLICATE r2",
+      "file": "examples/fleet/local/database.ergo", "decl": "Open",
+      "from": "?_pragma=wal_autocheckpoint(0)",
+      "to": "?_pragma=wal_autocheckpoint(20)",
+      "rule": "SQLite checkpoints the log on its own, at a commit, before the commit's put: the next writer restarts the log past the shipped cursor, so the node's tail is Restarted and it fails (examples/fleet case restart, every 20 frames); without the refusal it would ship the new log alone and lose the pages of a commit a crash left unshipped (models/fleet CheckpointBeforePut).",
+      "anchor": {"tests": ["examples/fleet:case:restart"]}, "killers": ["examples/fleet:case:restart"]
+    },
+    {
+      "name": "fleet-replicate-tail-reads-past-a-restart", "origin": "wf10 FLEET-REPLICATE r2",
+      "file": "modules/fleet/wal/wal.ergo", "decl": "tailOf",
+      "from": "\tif !first && !follows(log, c) {",
+      "to": "\tif false {",
+      "rule": "A tail whose log restarted past its cursor reads the new life from its cursor's frame (r1 read it from its start): the frames a checkpoint moved before they were shipped are out of the bucket (law TailRefusesARestartPastItsCursor).",
+      "anchor": {"tests": ["modules/fleet/wal:law:TailRefusesARestartPastItsCursor"]}, "killers": ["modules/fleet/wal:law:TailRefusesARestartPastItsCursor"]
+    },
+    {
+      "name": "fleet-replicate-checkpointed-cursor-follows-any-life", "origin": "wf10 FLEET-REPLICATE r2",
+      "file": "modules/fleet/wal/wal.ergo", "decl": "follows",
+      "from": "\tc.Frame < 0 && s1 == (c.Salt1+1)&0xFFFFFFFF",
+      "to": "\tc.Frame < 0",
+      "rule": "A checkpointed cursor takes any later life of the log, not only the one its own checkpoint began: a second restart, of a commit checkpointed unshipped, reads as the first (law TailRefusesARestartPastItsCursor, its second case).",
+      "anchor": {"tests": ["modules/fleet/wal:law:TailRefusesARestartPastItsCursor"]}, "killers": ["modules/fleet/wal:law:TailRefusesARestartPastItsCursor"]
+    },
+    {
+      "name": "fleet-replicate-never-checkpoints", "origin": "wf10 FLEET-REPLICATE r2",
+      "file": "modules/fleet/wal/wal.ergo", "decl": "Shipped",
+      "from": "\tif end.Frame >= every {",
+      "to": "\tif false {",
+      "rule": "The node never checkpoints, so its log never restarts and grows without bound (law TailShipsEveryCommitAcrossRestarts asks for three restarts; examples/fleet case restart prints its checkpoints).",
+      "anchor": {"tests": ["modules/fleet/wal:law:TailShipsEveryCommitAcrossRestarts"]}, "killers": ["modules/fleet/wal:law:TailShipsEveryCommitAcrossRestarts", "examples/fleet:case:restart"]
+    },
+    {
+      "name": "fleet-replicate-tail-rereads-the-log", "origin": "wf10 FLEET-REPLICATE r2",
+      "file": "modules/fleet/wal/wal.ergo", "decl": "tailOf",
+      "from": "\tlet from = if c.Frame < 0 { 0 } else { c.Frame }",
+      "to": "\tlet from = 0",
+      "rule": "Each tail reads the log from its first frame again, frames already shipped included: the pages are the same, the work is not (the counted guard of law TailShipsEveryCommitAcrossRestarts: frames read equal frames written).",
+      "anchor": {"tests": ["modules/fleet/wal:law:TailShipsEveryCommitAcrossRestarts"]}, "killers": ["modules/fleet/wal:law:TailShipsEveryCommitAcrossRestarts"]
+    },
+    {
+      "name": "fleet-replicate-reference-restarts-early", "origin": "wf10 FLEET-REPLICATE r2",
+      "file": "modules/fleet/wal/wal.ergo", "decl": "refCommit",
+      "from": "r.Last > 0 && r.Backfill == r.Last",
+      "to": "r.Last > 0 && r.Last >= 4",
+      "rule": "The reference log restarts before every frame is in its file, which SQLite never does: the shipped cursor's log is gone under it and the law's tails are Restarted (law TailShipsEveryCommitAcrossRestarts). That the reference's restart is SQLite's (salt1 one more, after a full checkpoint) is checked once against SQLite itself: examples/fleet case restart, whose first line folds every tail of 61 commits across 6 restarts and compares it with the database file, and whose checkpointed cursor would be Restarted had SQLite's salt1 not risen by one.",
+      "anchor": {"tests": ["modules/fleet/wal:law:TailShipsEveryCommitAcrossRestarts"]}, "killers": ["modules/fleet/wal:law:TailShipsEveryCommitAcrossRestarts"]
     }
   ]
 }

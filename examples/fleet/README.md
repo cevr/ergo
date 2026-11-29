@@ -4,9 +4,9 @@ A node of a fleet that shares one object store, by the ownership protocol of `mo
 
 | Package | What |
 | --- | --- |
-| `cmd/fleet` | `fleet serve`, `fleet resume`, `fleet takeover` and `fleet replicate` (the cases), `fleet trace`, and `fleet commits` (the cost control). It is the only place that chooses the providers: the file store, the host's files and clock, SQLite, and the memory store for `trace`. |
-| `local` | The node's database of its cell, `DIR/c.db`. It installs a restored base, commits a write, and gives the write's pages from the log's tail. |
-| `session` | A node's hold on its cell, saved to its own disk before each write it ships, so `resume` wakes as the process that saved it. |
+| `cmd/fleet` | `fleet serve`, `fleet resume`, `fleet takeover`, `fleet replicate` and `fleet restart` (the cases), `fleet trace`, and `fleet commits` (the cost control, and the check of the wal laws' reference log against SQLite). It is the only place that chooses the providers: the file store, the host's files and clock, SQLite, and the memory store for `trace`. |
+| `local` | The node's database of its cell, `DIR/c.db`. It installs a restored base, commits a write, gives the write's pages from the log's tail, and checkpoints the log, which SQLite never does on its own (`wal_autocheckpoint 0`; the restart rule of `modules/fleet/wal`). |
+| `session` | A node's hold on its cell, saved to its own disk after each write it ships, with the log's shipped cursor, so `resume` wakes as the process that saved it. |
 
 ## The case `takeover`
 
@@ -26,19 +26,41 @@ There are two node processes on one file-backed store (`modules/objstore/file`).
 
 Twelve writes are past nine, so the case also holds the segments' zero-padded order.
 
+## The case `restart`
+
+`fleet restart store 60 20`: the log restarts many times under its node, which checkpoints past every 20 frames (`fleet serve --every 20`).
+
+1. In the case's own process, 61 commits are folded tail by tail while the log is checkpointed as a node does it. The fold is the database file byte for byte, after six restarts. That is SQLite's own log read by `wal.Tail`: the check of the reference log that the wal laws read, and of its rule that a restart raises salt1 by one.
+2. A acknowledges w1 to w19, checkpointing after w9 and w19. It commits w20 and is killed with SIGKILL before w20's put, so w20 is never acknowledged.
+3. A resumes from its session, whose cursor is the end of w19's tail, and writes w21 to w39. w21's tail holds w20's pages too, so w20 survives in the bucket, unacknowledged. Then A commits w40 and checkpoints before w40's put: the log restarted past the shipped cursor, the tail is refused (`wal.Restarted`), and A fails w40 rather than ship a tail without it.
+4. B takes `c` over and finds w1 to w39, w20 among them, and not w40. Its database is whole.
+
+An unacknowledged write may survive or not. Either is safe, because only an acknowledged write is promised.
+
 Both cases wait on events only: a line on a node's output, or a process's exit. They run under the harness's memory limit, which the node processes inherit.
 
 ## Cost
 
-`fleet commits DIR N plain|tail` commits N rows to a fresh database. With `plain` it does nothing else. With `tail` it also reads each commit's pages from the log's tail and encodes them. `fleet serve` adds the bucket: the put, the reread and the reply. Each cost per write is the instruction count (`perf stat -e instructions:u`) of a run of 2000 writes minus a run of 1000, divided by 1000. It was measured once, on the workbox at FLEET-REPLICATE r1; the floor rule judges it later.
+`fleet commits DIR N plain|tail` commits N rows to a fresh database. With `plain` it does nothing else, on SQLite's defaults (its own checkpoints). With `tail` it also reads each commit's pages from the log's tail, encodes them, and checkpoints as a node does. `fleet serve` adds the bucket: the put, the reread, the session save and the reply. Each cost per write is the instruction count (`perf stat -e instructions:u`, `GOMAXPROCS=1`) of a run of 2000 writes minus a run of 1000, divided by 1000. The method, the before and after, and where the old tail's cost went are in [docs/receipts/fleet-wal-tail.md](../../docs/receipts/fleet-wal-tail.md). These numbers were measured at FLEET-REPLICATE r2:
 
 | Per committed write | Instructions | Over plain |
 | --- | ---: | ---: |
-| `commits plain`: a SQLite commit, nothing else | 72,406 | 1.00× |
-| `commits tail`: the commit, its log's tail, the encoded pages | 154,129 | 2.13× |
-| `serve`: the above, the session save, the segment put, the reread and the reply, on the file store | 395,860 | 5.47× |
+| `commits plain`: a SQLite commit, nothing else | 76,405 | 1.00× |
+| `commits tail`: the commit, its log's tail, the encoded pages, the checkpoints | 90,243 | 1.18× |
+| `serve`: the above, the segment put, the reread, the session save and the reply, on the file store | 225,984 | 2.96× |
 
-The counts are 156,285,512 − 83,879,776 (plain), 300,730,561 − 146,601,371 (tail) and 736,201,043 − 340,340,841 (serve), each divided by 1000. The tail costs about as much as the commit itself. That is the mapping of the log, the checksum of each frame, and the copies of the pages into the segment. It is the first place to look when the floor rule judges this.
+Above the tail, `serve` spends 135,741 instructions a write, almost all of it in system calls and the Go runtime around them (71% of a flat profile's samples), not in the protocol's code (owner, bucket and session together are under 4%). The calls of one write (strace) are:
+
+| Step | System calls | fsync |
+| --- | ---: | ---: |
+| commit | 10 | 0 |
+| tail | 9 | 0 |
+| segment put on the file store (lock, counter, temporary, rename, link) | 42 | 2 |
+| reread of the record | 9 | 0 |
+| session save (temporary and rename) | 13 | 1 |
+| reply | 1 | 0 |
+
+About 96 more are scheduler wake-ups (futex) around the fsyncs. This round reports this cost and does not cut it.
 
 ## Conformance
 
