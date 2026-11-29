@@ -80,7 +80,13 @@ func TestInspectFactsListsEvidence(t *testing.T) {
 			t.Errorf("rewrite row %q names no ergo.laws line: %q", f.Holds, f.Reason)
 			continue
 		}
-		if !strings.HasPrefix(lines[n-1], "law "+f.Holds+" "+f.Evidence+" ") {
+		// An entry whose Go code differs by build names the build in its
+		// key, after the instance (LAW-BUILD-KEY: `… under linux/amd64`).
+		rest, ok := strings.CutPrefix(lines[n-1], "law "+f.Holds+" ")
+		if build, ok := strings.CutPrefix(rest, "under "); ok {
+			_, rest, _ = strings.Cut(build, " ")
+		}
+		if !ok || !strings.HasPrefix(rest, f.Evidence+" ") {
 			t.Errorf("rewrite row %q (%s) names ergo.laws:%d, which holds %q", f.Holds, f.Evidence, n, lines[n-1])
 		}
 	}
