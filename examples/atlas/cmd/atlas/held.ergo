@@ -87,3 +87,36 @@ func runRefusalRestartDrill(process os.Host, parsed settings.ParsedArgs) fails o
 		return failExit(1, "atlas refusal-restart-drill: \(e.Stage): \(e.Reason)")
 	}
 }
+
+func poolHeldCommand() Command {
+	Command{
+		Name:  "pool-held",
+		Usage: "atlas --store PATH pool-held [admit]",
+		Help:  "opens the refusal desk the store keeps and prints its holds and held starts; admit runs one admit event (two starts at most).",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runPoolHeld(e.Store, e.Parsed.Rest, e.Now)
+		},
+	}
+}
+
+func noHerdCommand() Command {
+	Command{
+		Name:  "no-herd",
+		Usage: "atlas no-herd",
+		Help:  "five starts wait on one hold; when it ends they leave two at a time, oldest first.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runNoHerd()
+		},
+	}
+}
+
+func refusalRestartDrillCommand() Command {
+	Command{
+		Name:  "refusal-restart-drill",
+		Usage: "atlas --store PATH refusal-restart-drill",
+		Help:  "kills pool-daemon with SIGKILL while it holds a start, then shows with pool-held that the hold and the start survive, that an ended hold is not restored, and that one admit event lets the start go.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runRefusalRestartDrill(e.Process, e.Parsed)
+		},
+	}
+}

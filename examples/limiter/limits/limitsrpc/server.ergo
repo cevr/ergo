@@ -55,7 +55,7 @@ func handle[R](tag string, payload string, answer func(r Request) limitsapi.Outc
 			rpc.Encode(v)
 		case limitsapi.PeekReply as reply:
 			let v = reply.Value
-			exactOptionLimitsLevel(v) catch {
+			exactOptionOptionLimitsLevel(v) catch {
 			case rpc.Unrepresentable as u:
 				return rpc.Refuse[string](u)
 			}
@@ -137,7 +137,7 @@ func Fits(r Request, o limitsapi.Outcome) bool {
 				return false
 			}
 		case limitsapi.PeekReply as reply:
-			exactOptionLimitsLevel(reply.Value) catch {
+			exactOptionOptionLimitsLevel(reply.Value) catch {
 			case rpc.Unrepresentable:
 				return false
 			}

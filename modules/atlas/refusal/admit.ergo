@@ -98,13 +98,13 @@ func admitDesign(s AdmitWorld, sig AdmitSignal) machines.Decision[AdmitWorld, st
 	StepAdmit(s, sig, AdmitSound)
 }
 
-// EndedHoldAdmission is the waiters of a hold that has ended, let go at admit events: at most K at each, oldest first, so a hold's end never starts a herd and every waiter goes within a bounded number of events.
+// EndedHoldAdmission is the waiters of a hold that has ended, let go at admit events: at most K at each, oldest first, so a hold's end never starts a herd and every waiter goes within a bounded number of events. NoWaiterWaitsPastItsBound is that bound: a waiter at position p on arrival is gone by p/K + 1 events after it. AdmissionLine's NoWaiterStarves says only that it goes, on every fair run; the bound is what this law adds.
 type EndedHoldAdmission machine[AdmitWorld, AdmitSignal] {
 	initial: FirstAdmitWorld(),
 	step:    admitDesign,
 
 	law AtMostKPerEvent always admitFew,
-	law NoWaiterStarves always admitNoneStarve,
+	law NoWaiterWaitsPastItsBound always admitNoneStarve,
 	law SomeWaitForTheNextEvent sometimes admitFullBatch,
 }
 
@@ -124,11 +124,92 @@ type EndedHoldAdmitsAllAtOnce machine[AdmitWorld, AdmitSignal] {
 	law Breaks sometimes brokeFew,
 }
 
-// EndedHoldAdmitsNewestFirst shows NoWaiterStarves catches an admission that serves the newest waiters first.
+// EndedHoldAdmitsNewestFirst shows NoWaiterWaitsPastItsBound catches an admission that serves the newest waiters first.
 type EndedHoldAdmitsNewestFirst machine[AdmitWorld, AdmitSignal] {
 	initial: FirstAdmitWorld(),
 	step:    admitNewest,
 	law Breaks sometimes brokeStarve,
+}
+
+// AdmitWho is one of three starts that wait on an ended hold, again and again.
+type AdmitWho = Waiter0{} | Waiter1{} | Waiter2{}
+
+// LineSignal is a start that comes to wait at the ended hold, or one admit event.
+type LineSignal = LineArrives{By AdmitWho} | LineAdmits{}
+
+// AdmitLine is the starts waiting on an ended hold, in their arrival order, by whoID.
+type AdmitLine { Waiting []int }
+
+func whoID(w AdmitWho) int {
+	match w {
+	case Waiter0:
+		0
+	case Waiter1:
+		1
+	case Waiter2:
+		2
+	}
+}
+
+func firstLine() AdmitLine { AdmitLine{Waiting: []int{}} }
+
+// StepLine is one signal under fault: a start that is not waiting joins the back of the line; an admit event lets go the batch AdmitBatch picks by position (oldest first under AdmitSound) and is disabled on an empty line.
+func StepLine(l AdmitLine, sig LineSignal, fault AdmitFault) machines.Decision[AdmitLine, string] {
+	match sig {
+	case LineArrives as a:
+		let id = whoID(a.By)
+		if slices.Contains(l.Waiting, id) {
+			return machines.Ignore
+		}
+		machines.Enter[AdmitLine]{Next: AdmitLine{Waiting: l.Waiting.Append(id)}}
+	case LineAdmits:
+		if l.Waiting.Len() == 0 {
+			return machines.Ignore
+		}
+		let mut at = []int{}
+		for i, _ in l.Waiting {
+			at = at.Append(i)
+		}
+		let (batch, _) = AdmitBatch(at, admitK(), fault)
+		let mut rest = []int{}
+		for i, id in l.Waiting {
+			if !slices.Contains(batch, i) {
+				rest = rest.Append(id)
+			}
+		}
+		machines.Enter[AdmitLine]{Next: AdmitLine{Waiting: rest}}
+	}
+}
+
+func lineSound(l AdmitLine, sig LineSignal) machines.Decision[AdmitLine, string] { StepLine(l, sig, AdmitSound) }
+func lineGreedy(l AdmitLine, sig LineSignal) machines.Decision[AdmitLine, string] {
+	StepLine(l, sig, AdmitNewestFirst)
+}
+func waiter0Waits(l AdmitLine) bool { slices.Contains(l.Waiting, 0) }
+func waiter0Gone(l AdmitLine) bool  { !slices.Contains(l.Waiting, 0) }
+func waiter1Waits(l AdmitLine) bool { slices.Contains(l.Waiting, 1) }
+func waiter1Gone(l AdmitLine) bool  { !slices.Contains(l.Waiting, 1) }
+func waiter2Waits(l AdmitLine) bool { slices.Contains(l.Waiting, 2) }
+func waiter2Gone(l AdmitLine) bool  { !slices.Contains(l.Waiting, 2) }
+
+// AdmissionLine is the desk's admission on its whole graph: starts come and go as they choose (arriving is not fair), and an admit event, weakly fair, comes while anyone waits. No waiter starves: one that waits is let go later, on every fair run, however the others keep arriving.
+type AdmissionLine machine[AdmitLine, LineSignal] {
+	initial: firstLine(),
+	step:    lineSound,
+	fair weak LineAdmits,
+
+	law NoWaiterStarves leadsto waiter0Waits waiter0Gone,
+	law NoWaiterStarves1 leadsto waiter1Waits waiter1Gone,
+	law NoWaiterStarves2 leadsto waiter2Waits waiter2Gone,
+}
+
+// AdmissionLineGreedy is the fault: each admit event lets the newest waiters go, so a start that keeps coming back is let go again and again while the oldest waits forever, a fair run printed as a lasso.
+type AdmissionLineGreedy machine[AdmitLine, LineSignal] {
+	initial: firstLine(),
+	step:    lineGreedy,
+	fair weak LineAdmits,
+
+	law StarvesTheOldest never leadsto waiter0Waits waiter0Gone,
 }
 
 // AdmitsFewAtATime: n starts held on one hold that has ended leave it k at each admit event (AdmitEnded), oldest first, and all are gone after ceil(n/k) events.

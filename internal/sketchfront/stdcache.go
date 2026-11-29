@@ -13,6 +13,7 @@ import (
 	"ergo.local/prototype/internal/sketch/check/snapshot"
 	"ergo.local/prototype/internal/sketch/lawcache"
 	"ergo.local/prototype/internal/sketch/lower"
+	"ergo.local/prototype/internal/store"
 	"ergo.local/prototype/internal/toolchain"
 )
 
@@ -106,6 +107,9 @@ func prepareStd(modules []string) {
 		return
 	}
 	stdCache.once.Do(func() {
+		if root != "" {
+			registerHead(root)
+		}
 		// The embedded snapshot first (stdsnap.go): it needs no cache and
 		// no compiler identity.
 		if useEmbedded && installEmbedded() {
@@ -125,7 +129,7 @@ func prepareStd(modules []string) {
 			return
 		}
 		if len(modules) > 0 {
-			path := filepath.Join(root, "std", moduleSnapshotKey(compiler, modules)+".snap")
+			path := snapshotPath(root, compiler, moduleSnapshotKey(compiler, modules))
 			stdCache.mu.Lock()
 			stdCache.modules = path
 			stdCache.mu.Unlock()
@@ -133,7 +137,7 @@ func prepareStd(modules []string) {
 				return
 			}
 		}
-		path := filepath.Join(root, "std", stdSnapshotKey(compiler)+".snap")
+		path := snapshotPath(root, compiler, stdSnapshotKey(compiler))
 		if installSnapshot(path) {
 			return
 		}
@@ -141,8 +145,23 @@ func prepareStd(modules []string) {
 		if err != nil {
 			return
 		}
-		writeSnapshot(path, data)
+		writeSnapshot(root, path, data)
 	})
+}
+
+// registerHead records this compiler as a live head of the store at root
+// for the rest of the process (store.SetSelf): its identity, its
+// executable, and the releases and patches its lock ports, which name its
+// shared IR compiler and its managed release. A process-scoped identity
+// keeps nothing in the store, so it records nothing.
+func registerHead(root string) {
+	compiler, err := compilerIdentity()
+	if err != nil || !reusable(compiler) {
+		return
+	}
+	releases, patches := toolchain.LockPorts()
+	exe, _ := os.Executable()
+	_ = store.SetSelf(root, store.Head{Identity: compiler, Exe: exe, Patches: patches, Releases: releases})
 }
 
 // installSnapshot installs the snapshot at path and reports whether it
@@ -214,7 +233,7 @@ func writeModuleSnapshot(modules []string, pkgs []*check.Package, keys []string)
 	if root == "" || !reusable(compiler) {
 		return
 	}
-	path := filepath.Join(root, "std", moduleSnapshotKey(compiler, modules)+".snap")
+	path := snapshotPath(root, compiler, moduleSnapshotKey(compiler, modules))
 	if path != want {
 		return
 	}
@@ -222,23 +241,28 @@ func writeModuleSnapshot(modules []string, pkgs []*check.Package, keys []string)
 	if err != nil {
 		return
 	}
-	writeSnapshot(path, data)
+	writeSnapshot(root, path, data)
 }
 
-// writeSnapshot writes data to path through a temporary file and a rename,
-// so a reader sees the whole snapshot or none. A failure leaves no file.
-func writeSnapshot(path string, data []byte) {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return
-	}
-	tmp, err := os.CreateTemp(dir, ".snap-*")
-	if err != nil {
-		return
-	}
-	_, werr := tmp.Write(data)
-	cerr := tmp.Close()
-	if werr != nil || cerr != nil || os.Rename(tmp.Name(), path) != nil {
-		_ = os.Remove(tmp.Name())
-	}
+// snapshotPath is where the snapshot of key, written by the compiler of
+// identity compiler, lives under root: in the folder of that compiler's
+// tag (store.Tag), so the store tells a live tool's snapshots from a gone
+// one's by the folder alone (STORE-EVICTION). The key still names the
+// compiler: a snapshot is the checker's tables, and only the compiler's
+// bytes name the checker that made them.
+func snapshotPath(root, compiler, key string) string {
+	return filepath.Join(root, "std", store.Tag(compiler), key+".snap")
+}
+
+// writeSnapshot writes data as the snapshot at path, one name of the
+// store's content file of those bytes (store.WriteShared), so tools whose
+// identities differ and whose checked tables do not keep one copy
+// (measured on the workbox, 2026-11-29: 167 snapshots written since
+// 2026-11-22 held 100 contents; 25 of them one 40 MB content). The name
+// appears by one rename, so a reader sees the whole snapshot or none, and
+// a failure leaves no name. The bytes the store grew by go to its ledger,
+// which evicts past the cap (store.Wrote).
+func writeSnapshot(root, path string, data []byte) {
+	grew, _ := store.WriteShared(filepath.Join(root, "std", "content"), path, data)
+	store.Wrote(root, grew)
 }

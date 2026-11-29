@@ -18,7 +18,11 @@ import strings
 // the importer does not import, which no XRef of the importer names.
 // Harness is the H of an operation type's harness member `test H` of
 // the shape (harness.ergo), else "": an importer's test body may need it.
-type IfaceDecl { Name string, Type bool, Kinds []int, Variants []int, Alias bool, Print string, Key string, Harness string }
+// Extern is whether the declaration is a function whose body the host
+// gives (an extern, on any host route): an importer reads whether a
+// reference to it may be a value (grammar.md, Extern). Generic is whether
+// the declaration is a function with bracket parameters.
+type IfaceDecl { Name string, Type bool, Kinds []int, Variants []int, Alias bool, Print string, Key string, Harness string, Extern bool, Generic bool }
 
 // Iface is a package's types as its importers read them: its path, the
 // name its types print with (its path's last element), and its
@@ -38,7 +42,7 @@ func IdentityIfaces(ifaces []Iface) []Iface {
 	for ifc in ifaces {
 		let mut ds = []IfaceDecl{}
 		for d in ifc.Decls {
-			ds = ds.Append(IfaceDecl{Name: d.Name, Type: false, Kinds: []int{}, Variants: []int{}, Alias: false, Print: "", Key: "", Harness: ""})
+			ds = ds.Append(IfaceDecl{Name: d.Name, Type: false, Kinds: []int{}, Variants: []int{}, Alias: false, Print: "", Key: "", Harness: "", Extern: false, Generic: false})
 		}
 		out = out.Append(Iface{Path: ifc.Path, Name: ifc.Name, Decls: ds, Types: empty, Roles: []Role{}, Claims: [][]store.ClaimLayout{}, Foreign: []Foreign{}, Refs: []RoleRef{}})
 	}
@@ -83,7 +87,8 @@ func Interface(s store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, for
 			vs = variantDecls(s, files, d)
 			harness = Harness(files, name)
 		}
-		ds = ds.Append(IfaceDecl{Name: name, Type: isType, Kinds: ks, Variants: vs, Alias: alias, Print: print, Key: key, Harness: harness})
+		let (hostBody, generic) = if isType { (false, false) } else { funcShape(s, d, files) }
+		ds = ds.Append(IfaceDecl{Name: name, Type: isType, Kinds: ks, Variants: vs, Alias: alias, Print: print, Key: key, Harness: harness, Extern: hostBody, Generic: generic})
 	}
 	let mut roles = []Role{}
 	let mut claims = [][]store.ClaimLayout{}
@@ -230,4 +235,40 @@ func ExtOf(s store.Store, deps []Iface) []Ext {
 		}
 	}
 	out
+}
+
+func funcShape(s store.Store, d dense.ID[store.Decl], files []syntax.Parsed) (bool, bool) {
+	let row = store.DeclOf(s, d)
+	if int(row.File) >= files.Len() {
+		return (false, false)
+	}
+	let p = files[int(row.File)]
+	let root = syntax.Root(p.Tree)
+	if syntax.KindOf(p.Tree, root) != syntax.KFile {
+		return (false, false)
+	}
+	let decls = syntax.FileOf(p.Tree, root).Decls
+	let n = syntax.Len(decls)
+	let mut lo = 0
+	let mut hi = n
+	for lo < hi {
+		let mid = (lo + hi) / 2
+		if dense.Index(syntax.Item(p.Tree, decls, mid)) < int(row.Node) {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	if lo == n {
+		return (false, false)
+	}
+	match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, decls, lo)) {
+	case syntax.FuncDecl as fd:
+		if dense.Index(fd.Name) != int(row.Node) {
+			return (false, false)
+		}
+		(isSome(dense.Unpack(fd.Extern)), isSome(dense.Unpack(fd.TypeParams)))
+	case _:
+		(false, false)
+	}
 }

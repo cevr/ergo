@@ -1,0 +1,412 @@
+import github.com/cevr/ergo/modules/objstore/objstore
+import option
+import rand
+import strings
+import time
+
+// The schedules the laws and Trace run: two nodes and one cell, at most
+// two writes and one restart per node (models/fleet's scope), on a
+// time.Manual that each Advance moves a third of the lease's time to live.
+
+let steps = 150
+let maxWrites = 2
+let maxInc = 1
+let third = 1s
+let walkConfig = Config{TTL: 3s, Skew: 1s}
+
+let kRead = 0
+let kClaim = 1
+let kRestore = 2
+let kAccept = 3
+let kPut = 4
+let kReread = 5
+let kAck = 6
+let kCrash = 7
+let kRenew = 8
+let kRestart = 9
+let kAdvance = 10
+let kPause = 11
+
+let weights = []int{8, 10, 10, 12, 12, 12, 12, 1, 4, 6, 4, 1}
+
+let draws = drawList()
+
+func drawList() []int {
+	let mut out = []int{}
+	for k, n in weights {
+		for _ in 0..n {
+			out = out.Append(k)
+		}
+	}
+	out
+}
+
+type node { Up bool, H Holder, StalePut bool }
+
+type walk {
+	Nodes    []node,
+	Cell     Cell,
+	Clock    time.Manual,
+	Issued   int,
+	Acked    []string,
+	StaleAck bool,
+	Fell     bool,
+	Epoch    int,
+	Pending  []int,
+}
+
+type line { Signal string, N int, After string }
+
+func name(prefix string, i int) Name fails objstore.Unavailable {
+	ParseName(prefix + (if i == 0 { "a" } else { "b" })) catch {
+	case Unsatisfied:
+		return objstore.Unavailable{Store: "walk", Reason: "no name " + prefix}
+	}
+}
+
+func start(prefix string, clock time.Manual) walk fails objstore.Unavailable needs Ownership | time.Clock {
+	let cell = ParseCell(prefix + "c") catch {
+	case Unsatisfied:
+		return objstore.Unavailable{Store: "walk", Reason: "no cell " + prefix}
+	}
+	let mut nodes = []node{}
+	for i in 0..2 {
+		let h = try Start(try name(prefix, i), walkConfig) catch {
+		case StillLeased:
+			return objstore.Unavailable{Store: "walk", Reason: "a fresh store holds a lease"}
+		}
+		nodes = nodes.Append(node{Up: true, H: h, StalePut: false})
+	}
+	walk{Nodes: nodes, Cell: cell, Clock: clock, Issued: 0, Acked: []string{}, StaleAck: false, Fell: false, Epoch: 0, Pending: []int{}}
+}
+
+func setNode(w walk, i int, n node) walk {
+	let mut nodes = []node{}
+	for j, m in w.Nodes {
+		nodes = nodes.Append(if j == i { n } else { m })
+	}
+	walk{..w, Nodes: nodes}
+}
+
+func recordEpoch(cell Cell) int fails objstore.Unavailable needs Ownership { epochOf(try Ownership.Record(cell)) }
+
+func step(w walk, k int, i int) (walk, []string) fails objstore.Unavailable needs Ownership | time.Clock {
+	let n = w.Nodes[i]
+	let cell = w.Cell
+	if k == kAdvance {
+		w.Clock.Advance(third)
+		return (w, []string{"Expire"})
+	}
+	if k == kRestart {
+		if n.Up || n.H.Inc >= maxInc {
+			return (w, []string{})
+		}
+		let h = try Start(n.H.Name, walkConfig) catch {
+		case StillLeased:
+			return (w, []string{})
+		}
+		return (setNode(w, i, node{Up: true, H: h, StalePut: false}), []string{"Restart"})
+	}
+	if !n.Up {
+		return (w, []string{})
+	}
+	if k == kCrash {
+		return (setNode(w, i, node{..n, Up: false, StalePut: false}), []string{"Crash"})
+	}
+	if k == kRenew {
+		let h = try Renew(n.H) catch {
+		case LeaseExpired:
+			return (setNode(w, i, node{..n, Up: false, StalePut: false}), []string{"Crash"})
+		}
+		return (setNode(w, i, node{..n, H: h, StalePut: if Holds(h, cell) { n.StalePut } else { false }}), []string{"Read"})
+	}
+	if k == kRead {
+		let h = try Read(n.H, cell)
+		return (setNode(w, i, node{..n, H: h, StalePut: if Holds(h, cell) { n.StalePut } else { false }}), []string{"Read"})
+	}
+	if k == kClaim {
+		return (setNode(w, i, node{..n, H: try Claim(n.H, cell)}), []string{"Claim"})
+	}
+	if k == kRestore {
+		return (setNode(w, i, node{..n, H: try Restore(n.H, cell)}), []string{"Restore"})
+	}
+	if k == kAccept {
+		if w.Issued >= maxWrites {
+			return (w, []string{})
+		}
+		let id = w.Issued + 1
+		let h = Accept(n.H, cell, Write{Id: "\(id)", Bytes: "w\(id)"}) catch {
+		case NotServing:
+			return (w, []string{})
+		}
+		return (setNode(walk{..w, Issued: id}, i, node{..n, H: h}), []string{"Accept"})
+	}
+	if k == kPut {
+		let e = try recordEpoch(cell)
+		let mine = match n.H.Cells.Get(cell) {
+		case option.Some{x}:
+			x.Epoch
+		case option.None:
+			0
+		}
+		let h = try Put(n.H, cell) catch {
+		case NotServing:
+			return (w, []string{})
+		}
+		return (setNode(w, i, node{..n, H: h, StalePut: e != mine}), []string{"Put"})
+	}
+	if k == kReread {
+		let (h, _) = try Reread(n.H, cell) catch {
+		case NotServing:
+			return (w, []string{})
+		}
+		return (setNode(w, i, node{..n, H: h, StalePut: if Holds(h, cell) { n.StalePut } else { false }}), []string{"Reread"})
+	}
+	let (h, o) = Ack(n.H, cell) catch {
+	case NotServing:
+		return (w, []string{})
+	}
+	let id = match o {
+	case Acked as a:
+		a.W.Id
+	case Fenced as f:
+		f.W.Id
+	}
+	let acked = if strings.Contains(strings.Join(w.Acked, ","), id) { w.Acked } else { w.Acked.Append(id) }
+	(setNode(walk{..w, Acked: acked, StaleAck: w.StaleAck || n.StalePut}, i, node{..n, H: h, StalePut: false}), []string{"Ack"})
+}
+
+func enabled(w walk, k int, i int) bool {
+	let n = w.Nodes[i]
+	if k == kAdvance {
+		return true
+	}
+	if k == kRestart {
+		return !n.Up && n.H.Inc < maxInc
+	}
+	if !n.Up {
+		return false
+	}
+	match n.H.Cells.Get(w.Cell) {
+	case option.None:
+		k == kRead || k == kCrash || k == kRenew || (k == kClaim && n.H.Seen.Get(w.Cell) != option.None)
+	case option.Some{x}:
+		match x.Phase {
+		case Idle:
+			k == kRead || k == kCrash || k == kRenew || (k == kRestore && !x.Restored) || (k == kAccept && x.Restored && w.Issued < maxWrites)
+		case Applied:
+			k == kRead || k == kCrash || k == kRenew || k == kPut
+		case Proved:
+			k == kRead || k == kCrash || k == kRenew || k == kReread
+		case Confirmed:
+			k == kRead || k == kCrash || k == kRenew || k == kAck
+		}
+	}
+}
+
+func draw(w walk, r rand.PCG) (int, int, walk) {
+	if w.Pending.Len() > 0 {
+		let p = w.Pending[0]
+		return (p / 2, p % 2, walk{..w, Pending: w.Pending[1:]})
+	}
+	for {
+		let k = draws[r.IntN(draws.Len())]
+		let i = r.IntN(2)
+		if k == kAdvance {
+			// A third passes and both nodes renew, as live nodes do, in
+			// the order drawn.
+			return draw(walk{..w, Pending: []int{kAdvance * 2, kRenew*2 + i, kRenew*2 + 1 - i}}, r)
+		}
+		if k == kPause {
+			let other = 1 - i
+			let mut pending = []int{}
+			for _ in 0..4 {
+				pending = pending.Append(kAdvance * 2)
+				pending = pending.Append(kRenew*2 + other)
+			}
+			pending = pending.Append(kRead*2 + other)
+			pending = pending.Append(kClaim*2 + other)
+			return draw(walk{..w, Pending: pending}, r)
+		}
+		if enabled(w, k, i) {
+			return (k, i, w)
+		}
+	}
+}
+
+func advance(w walk, k int, i int) (walk, []string) fails objstore.Unavailable needs Ownership | time.Clock {
+	let (next, signals) = try step(w, k, i)
+	let e = try recordEpoch(next.Cell)
+	(walk{..next, Fell: next.Fell || e < w.Epoch, Epoch: e}, signals)
+}
+
+// Explore runs the schedule of seed over the provider in the context and
+// a fresh time.Manual, and checks p, a law's predicate on a world given
+// the kind and node of the step that reached it (-1 at the start), at its start
+// and after every step. Broke names the seed and the step.
+func Explore(seed int, p func(w walk, k int, i int) bool fails objstore.Unavailable needs Ownership | time.Clock) objstore.Verdict fails objstore.Unavailable needs Ownership {
+	let clock = time.NewManual(0)
+	with context { time.Clock: clock } {
+		let r = rand.Seeded(uint64(seed))
+		let mut w = try start("", clock)
+		if !try p(w, -1, 0) {
+			return objstore.Broke{Reason: "seed \(seed): the law fails at the start"}
+		}
+		for s in 0..steps {
+			let (k, i, drawn) = draw(w, r)
+			let (next, _) = try advance(drawn, k, i)
+			w = next
+			if !try p(w, k, i) {
+				return objstore.Broke{Reason: "seed \(seed): the law fails after step \(s + 1) (kind \(k), node \(i))"}
+			}
+		}
+		objstore.Held
+	}
+}
+
+// The laws' predicates.
+
+func oneWriterPerEpoch(w walk, _ int, _ int) bool fails objstore.Unavailable needs Ownership | time.Clock {
+	let a = w.Nodes[0]
+	let b = w.Nodes[1]
+	if !a.Up || !b.Up {
+		return true
+	}
+	match a.H.Cells.Get(w.Cell) {
+	case option.None:
+		true
+	case option.Some{x}:
+		match b.H.Cells.Get(w.Cell) {
+		case option.None:
+			true
+		case option.Some{y}:
+			x.Epoch != y.Epoch
+		}
+	}
+}
+
+func ackedWriteSurvives(w walk, _ int, _ int) bool fails objstore.Unavailable needs Ownership | time.Clock {
+	let mut kept = []string{}
+	for x in try Chain(w.Cell, try recordEpoch(w.Cell)) {
+		kept = kept.Append(x.Id)
+	}
+	for id in w.Acked {
+		let mut found = false
+		for k in kept {
+			if k == id {
+				found = true
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	true
+}
+
+func staleOwnerNeverAcks(w walk, _ int, _ int) bool fails objstore.Unavailable needs Ownership | time.Clock { !w.StaleAck }
+
+func epochOnlyRises(w walk, _ int, _ int) bool fails objstore.Unavailable needs Ownership | time.Clock { !w.Fell }
+
+func renewalDeposes(w walk, k int, i int) bool fails objstore.Unavailable needs Ownership | time.Clock {
+	if k != kRenew {
+		return true
+	}
+	let s = try Ownership.Record(w.Cell)
+	let n = w.Nodes[i]
+	!(n.Up && Holds(n.H, w.Cell) && !mine(n.H, w.Cell, s))
+}
+
+func liveNode(w walk, i int) bool fails objstore.Unavailable needs Ownership | time.Clock {
+	let n = w.Nodes[i]
+	if !n.Up {
+		return false
+	}
+	match try Ownership.Lease(n.H.Name) {
+	case NoLease:
+		false
+	case Leased as l:
+		live(l.Lease, nowMs(), walkConfig)
+	}
+}
+
+func ownerIndex(w walk) (int, bool) fails objstore.Unavailable needs Ownership | time.Clock {
+	match try Ownership.Record(w.Cell) {
+	case Absent:
+		(-1, false)
+	case Present as p:
+		let i = if p.Record.Owner == w.Nodes[0].H.Name { 0 } else { 1 }
+		let ok = match try Ownership.Lease(p.Record.Owner) {
+		case NoLease:
+			false
+		case Leased as l:
+			l.Lease.Inc == p.Record.Inc && live(l.Lease, nowMs(), walkConfig)
+		}
+		(i, ok)
+	}
+}
+
+func served(w walk) bool fails objstore.Unavailable needs Ownership | time.Clock {
+	let (i, ok) = try ownerIndex(w)
+	if i < 0 || !ok {
+		return false
+	}
+	let n = w.Nodes[i]
+	n.Up && mine(n.H, w.Cell, try Ownership.Record(w.Cell)) && Serves(n.H, w.Cell)
+}
+
+func replay(seed int, cut int, prefix string, clock time.Manual) walk fails objstore.Unavailable needs Ownership | time.Clock {
+	let r = rand.Seeded(uint64(seed))
+	let mut w = try start(prefix, clock)
+	for _ in 0..cut {
+		let (k, i, drawn) = draw(w, r)
+		let (next, _) = try advance(drawn, k, i)
+		w = next
+	}
+	w
+}
+
+// TakenOverWithinHolds is the check of the law TakenOverWithin at the
+// step cut of seed's schedule: c is served, or its owner is down and
+// waits out its live lease, or no node has a live lease, or one of the
+// nodes with a live lease serves c after its own read, claim and restore.
+// Each node's try runs on a replay of its own, so one try does not see
+// the other's claim.
+func TakenOverWithinHolds(seed int, cut int) objstore.Verdict fails objstore.Unavailable needs Ownership {
+	let at = (cut%steps + steps) % steps
+	let clock = time.NewManual(0)
+	with context { time.Clock: clock } {
+		let w = try replay(seed, at, "", clock)
+		if try served(w) {
+			return objstore.Held
+		}
+		let (o, ok) = try ownerIndex(w)
+		if o >= 0 && ok && !w.Nodes[o].Up {
+			return objstore.Held
+		}
+		let mut any = false
+		for i in 0..2 {
+			if try liveNode(w, i) {
+				any = true
+			}
+		}
+		if !any {
+			return objstore.Held
+		}
+		for i in 0..2 {
+			if try liveNode(w, i) {
+				// The world at the cut again, apart from w.
+				let tryClock = time.NewManual(0)
+				let won = with context { time.Clock: tryClock } {
+					let v = try replay(seed, at, "try\(i)/", tryClock)
+					let (h, _) = try Serve(v.Nodes[i].H, v.Cell)
+					try served(setNode(v, i, node{..v.Nodes[i], H: h}))
+				}
+				if won {
+					return objstore.Held
+				}
+			}
+		}
+		objstore.Broke{Reason: "seed \(seed): c is not taken over within a read, claim and restore after step \(at)"}
+	}
+}

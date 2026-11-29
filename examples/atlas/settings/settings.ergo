@@ -3,149 +3,15 @@ import github.com/cevr/ergo/modules/atlas/api
 import json
 import option
 import os/host
+import slices
 import strconv
 import strings
 
-// CmdMCP runs the stdio MCP server.
-type CmdMCP {}
-
-// CmdServe runs the HTTP/MCP/RPC/wellness server.
-type CmdServe {}
-
-// CmdWellness runs a single non-spawning wellness check and exits.
-type CmdWellness {}
-
-// CmdCLI dispatches generated CLI commands.
-type CmdCLI {}
-
-// CmdWork runs one daemon incarnation on a durable job: BootReconcile, the supervision tree, start or resume, finish on a "finish" line of stdin.
-type CmdWork {}
-
-// CmdRestartDrill runs the daemon on a job, kills it with SIGKILL mid-work, and restarts it until the job resumed and finished once.
-type CmdRestartDrill {}
-
-// CmdCutoverDaemon runs a daemon that serves HTTP and hands its sockets live to a successor (first), or takes them over from its predecessor (next).
-type CmdCutoverDaemon {}
-
-// CmdCutoverDrill runs two daemons and cuts the first over to the second while a client keeps the same address.
-type CmdCutoverDrill {}
-
-// CmdImageDaemon runs a daemon that steps a cutover machine and writes the state image (write), or maps the image and continues the machine from it (resume).
-type CmdImageDaemon {}
-
-// CmdImageDrill runs a daemon that writes the state image and a successor that resumes from it, and compares the result with an uninterrupted run.
-type CmdImageDrill {}
-
-// CmdServeDrill runs `atlas serve` with a terminal child, starts a successor, sends the daemon SIGUSR1 and shows the successor serving the same address and talking to the same terminal.
-type CmdServeDrill {}
-
-// CmdRefusalStory plays a provider refusal: a start asked for one model, given another, held on every account, told to its session and orchestrator, and steered from outside.
-type CmdRefusalStory {}
-
-// CmdPoolDaemon runs two fake providers through the pool and the refusal desk, serving the Api over RPC so a second process can steer a held start.
-type CmdPoolDaemon {}
-
-// CmdRefusalDrill runs a pool daemon and steers its held start from a second process.
-type CmdRefusalDrill {}
-
-// CmdPoolHeld opens the refusal desk kept in the store and shows its holds and held starts; admit runs one admit event.
-type CmdPoolHeld {}
-
-// CmdNoHerd shows five starts leaving one ended hold a few at a time.
-type CmdNoHerd {}
-
-// CmdRefusalRestartDrill kills a pool daemon holding a start and shows the hold and the start survive its restart.
-type CmdRefusalRestartDrill {}
-
-// CmdRemote runs the generated CLI against an Api served over RPC at a URL.
-type CmdRemote {}
-
-// TopCommand classifies top-level CLI dispatch modes cleanly without string comparisons.
-type TopCommand = CmdMCP | CmdServe | CmdWellness | CmdWork | CmdRestartDrill | CmdCutoverDaemon | CmdCutoverDrill | CmdServeDrill | CmdRefusalStory | CmdPoolDaemon | CmdRefusalDrill | CmdRemote | CmdPoolHeld | CmdNoHerd | CmdRefusalRestartDrill | CmdImageDaemon | CmdImageDrill | CmdCLI
-
-// ServePlain serves HTTP with no control socket, so no live cutover.
-type ServePlain {}
-
-// ServeControl serves HTTP with a control socket at Control: on SIGUSR1 the daemon hands its sockets to the successor waiting there. Terminal, when not empty, is a program it runs on a pseudo-terminal and hands over too. At the cutover it writes its handover machine's state image beside the control socket and sends it too; SpoilImage flips its last byte first, so the successor refuses it.
-type ServeControl {
-	Control    string,
-	Terminal   string,
-	SpoilImage bool,
-}
-
-// ServeTakeOver takes over the sockets and terminals of the daemon whose control socket is Control; Abort makes it end before the commit, so the daemon rolls back.
-type ServeTakeOver {
-	Control string,
-	Abort   bool,
-}
-
-// ServeMode is how `atlas serve` runs, from its flags.
-type ServeMode = ServePlain | ServeControl | ServeTakeOver
-
-func flagValue(rest []string, at int, name string) string fails ConfigError {
-	if at+1 >= rest.Len() || rest[at+1] == "" {
-		return ConfigError{Field: name, Reason: "missing value after \(name)"}
-	}
-	rest[at+1]
-}
-
-// ParseServeMode reads `atlas serve`'s cutover flags from rest: --control PATH [--pty PROGRAM], or --take-over PATH [--abort].
-func ParseServeMode(rest []string) ServeMode fails ConfigError {
-	let mut control = ""
-	let mut terminal = ""
-	let mut takeOver = ""
-	let mut abort = false
-	let mut spoil = false
-	let mut i = 0
-	for i < rest.Len() {
-		match rest[i] {
-		case "--control":
-			control = try flagValue(rest, i, "--control")
-			i = i + 2
-		case "--pty":
-			terminal = try flagValue(rest, i, "--pty")
-			i = i + 2
-		case "--take-over":
-			takeOver = try flagValue(rest, i, "--take-over")
-			i = i + 2
-		case "--abort":
-			abort = true
-			i = i + 1
-		case "--spoil-image":
-			spoil = true
-			i = i + 1
-		case "--json":
-			i = i + 1
-		case _:
-			return ConfigError{Field: rest[i], Reason: "unknown serve flag"}
-		}
-	}
-	if takeOver != "" {
-		if control != "" || terminal != "" || spoil {
-			return ConfigError{Field: "--take-over", Reason: "a successor takes its control socket and terminals from its predecessor"}
-		}
-		return ServeTakeOver{Control: takeOver, Abort: abort}
-	}
-	if abort {
-		return ConfigError{Field: "--abort", Reason: "only a successor (--take-over) aborts"}
-	}
-	if control != "" {
-		return ServeControl{Control: control, Terminal: terminal, SpoilImage: spoil}
-	}
-	if spoil {
-		return ConfigError{Field: "--spoil-image", Reason: "only a daemon with --control writes an image"}
-	}
-	if terminal != "" {
-		return ConfigError{Field: "--pty", Reason: "a terminal child needs --control, to be handed over"}
-	}
-	ServePlain
-}
-
-// ParsedArgs holds top-level store path selection, command mode, and remaining flags.
+// ParsedArgs holds top-level store path selection, the command named (Head; "" for the generated CLI), and remaining flags.
 type ParsedArgs {
 	StorePath    string,
 	HasStoreFlag bool,
-	Command      TopCommand,
+	Head         string,
 	HTTPAddr     string,
 	JSONOutput   bool,
 	Rest         []string,
@@ -194,14 +60,14 @@ func extractStoreFlag(args []string) (string, bool, []string) fails ConfigError 
 	(storePath, hasStore, rest)
 }
 
-func extractModeFlags(rest []string, allowHTTP bool) (string, bool, []string) fails ConfigError {
+func extractModeFlags(rest []string) (string, bool, []string) fails ConfigError {
 	let mut httpAddr = DefaultHTTPAddr()
 	let mut jsonOut = false
 	let mut rem = []string{}
 	let mut j = 1
 	for j < rest.Len() {
 		let cur = rest[j]
-		if allowHTTP && cur == "--http" {
+		if cur == "--http" {
 			if j+1 >= rest.Len() {
 				return ConfigError{Field: "--http", Reason: "missing address after --http"}
 			}
@@ -209,7 +75,7 @@ func extractModeFlags(rest []string, allowHTTP bool) (string, bool, []string) fa
 			j = j + 2
 			continue
 		}
-		if allowHTTP && strings.HasPrefix(cur, "--http=") {
+		if strings.HasPrefix(cur, "--http=") {
 			httpAddr = strings.Slice(cur, 7, cur.Len())
 			j = j + 1
 			continue
@@ -221,47 +87,6 @@ func extractModeFlags(rest []string, allowHTTP bool) (string, bool, []string) fa
 		j = j + 1
 	}
 	(httpAddr, jsonOut, rem)
-}
-
-func modeOfHead(head string) option.Option[TopCommand] {
-	match head {
-	case "mcp":
-		option.Some[TopCommand]{Value: CmdMCP}
-	case "serve":
-		option.Some[TopCommand]{Value: CmdServe}
-	case "wellness":
-		option.Some[TopCommand]{Value: CmdWellness}
-	case "work":
-		option.Some[TopCommand]{Value: CmdWork}
-	case "restart-drill":
-		option.Some[TopCommand]{Value: CmdRestartDrill}
-	case "cutover-daemon":
-		option.Some[TopCommand]{Value: CmdCutoverDaemon}
-	case "cutover-drill":
-		option.Some[TopCommand]{Value: CmdCutoverDrill}
-	case "pool-daemon":
-		option.Some[TopCommand]{Value: CmdPoolDaemon}
-	case "refusal-drill":
-		option.Some[TopCommand]{Value: CmdRefusalDrill}
-	case "pool-held":
-		option.Some[TopCommand]{Value: CmdPoolHeld}
-	case "no-herd":
-		option.Some[TopCommand]{Value: CmdNoHerd}
-	case "refusal-restart-drill":
-		option.Some[TopCommand]{Value: CmdRefusalRestartDrill}
-	case "remote":
-		option.Some[TopCommand]{Value: CmdRemote}
-	case "image-daemon":
-		option.Some[TopCommand]{Value: CmdImageDaemon}
-	case "image-drill":
-		option.Some[TopCommand]{Value: CmdImageDrill}
-	case "refusal-story":
-		option.Some[TopCommand]{Value: CmdRefusalStory}
-	case "serve-drill":
-		option.Some[TopCommand]{Value: CmdServeDrill}
-	case _:
-		option.None
-	}
 }
 
 func hoistCLIJSONFlag(rest []string) []string {
@@ -280,20 +105,17 @@ func hoistCLIJSONFlag(rest []string) []string {
 	rest
 }
 
-// ParseTopArgs extracts global `--store` and top-level mode (`mcp`, `serve`, `wellness`, or `cli`).
-func ParseTopArgs(args []string) ParsedArgs fails ConfigError {
+// ParseTopArgs extracts global `--store`, and `--http` and `--json` after a head that names one of commands; any other head is the generated CLI's.
+func ParseTopArgs(args []string, commands []string) ParsedArgs fails ConfigError {
 	let (storePath, hasStore, rest) = try extractStoreFlag(args)
 	if rest.Len() == 0 {
-		return ParsedArgs{StorePath: storePath, HasStoreFlag: hasStore, Command: CmdCLI, HTTPAddr: DefaultHTTPAddr(), JSONOutput: false, Rest: []string{"--help"}}
+		return ParsedArgs{StorePath: storePath, HasStoreFlag: hasStore, Head: "", HTTPAddr: DefaultHTTPAddr(), JSONOutput: false, Rest: []string{"--help"}}
 	}
-	match modeOfHead(rest[0]) {
-	case option.Some[TopCommand] as cmd:
-		let allowHTTP = cmd.Value == CmdServe
-		let (httpAddr, jsonOut, rem) = try extractModeFlags(rest, allowHTTP)
-		ParsedArgs{StorePath: storePath, HasStoreFlag: hasStore, Command: cmd.Value, HTTPAddr: httpAddr, JSONOutput: jsonOut, Rest: rem}
-	case option.None:
-		ParsedArgs{StorePath: storePath, HasStoreFlag: hasStore, Command: CmdCLI, HTTPAddr: DefaultHTTPAddr(), JSONOutput: false, Rest: hoistCLIJSONFlag(rest)}
+	if !slices.Contains(commands, rest[0]) {
+		return ParsedArgs{StorePath: storePath, HasStoreFlag: hasStore, Head: "", HTTPAddr: DefaultHTTPAddr(), JSONOutput: false, Rest: hoistCLIJSONFlag(rest)}
 	}
+	let (httpAddr, jsonOut, rem) = try extractModeFlags(rest)
+	ParsedArgs{StorePath: storePath, HasStoreFlag: hasStore, Head: rest[0], HTTPAddr: httpAddr, JSONOutput: jsonOut, Rest: rem}
 }
 
 // ParseNowEnv parses optional ATLAS_NOW as a non-negative Unix millisecond timestamp.
@@ -362,11 +184,11 @@ func BuildCapacityFromStatic(raw string) api.HostCapacity fails ConfigError {
 }
 
 test ConfigParsingAndStaticHost {
-	let p1 = try ParseTopArgs([]string{"--store", ":memory:", "serve", "--http=127.0.0.1:9090"})
-	assert p1.HasStoreFlag && p1.StorePath == ":memory:" && p1.Command == CmdServe && p1.HTTPAddr == "127.0.0.1:9090"
+	let p1 = try ParseTopArgs([]string{"--store", ":memory:", "serve", "--http=127.0.0.1:9090"}, []string{"serve"})
+	assert p1.HasStoreFlag && p1.StorePath == ":memory:" && p1.Head == "serve" && p1.HTTPAddr == "127.0.0.1:9090"
 
-	let p2 = try ParseTopArgs([]string{"thread-get", "--store=:memory:", "-thread-id=t1"})
-	assert p2.HasStoreFlag && p2.StorePath == ":memory:" && p2.Command == CmdCLI && p2.Rest.Len() == 2
+	let p2 = try ParseTopArgs([]string{"thread-get", "--store=:memory:", "-thread-id=t1"}, []string{"serve"})
+	assert p2.HasStoreFlag && p2.StorePath == ":memory:" && p2.Head == "" && p2.Rest.Len() == 2
 
 	let nowOpt = try ParseNowEnv(option.Some[string]{Value: "1764145200000"})
 	assert nowOpt == option.Some[int64]{Value: int64(1764145200000)}

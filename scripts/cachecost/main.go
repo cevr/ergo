@@ -31,6 +31,7 @@ import (
 
 	"ergo.local/prototype/internal/ergobuild"
 	"ergo.local/prototype/internal/sketch/build"
+	"ergo.local/prototype/internal/store"
 )
 
 // The ceilings of architecture.md's store budget.
@@ -84,6 +85,7 @@ func run(args []string) int {
 		return 1
 	}
 	total := printTable(os.Stdout, root, classes)
+	printPlan(os.Stdout, store.Plan(root, store.LoadHeads(root), int64(machineCap)))
 	if *ceiling && total > limit {
 		fmt.Printf("OVER: %s bytes, ceiling %s\n", group(total), group(limit))
 		return 1
@@ -149,6 +151,20 @@ func printTable(w *os.File, root string, classes []class) uint64 {
 	}
 	fmt.Fprintf(w, "| **total** | %s |\n", group(total))
 	return total
+}
+
+// printPlan prints the store's kinds (internal/store, Kinds) and what an
+// eviction to the machine cap would remove from each, against the heads
+// the root records; it removes nothing.
+func printPlan(w *os.File, r store.Result) {
+	fmt.Fprintf(w, "\n| kind | entries | bytes | live bytes | would remove | bytes removed |\n|---|---:|---:|---:|---:|---:|\n")
+	for _, k := range r.ByKind {
+		fmt.Fprintf(w, "| %s | %d | %s | %s | %d | %s |\n", k.Kind, k.Entries, group(uint64(k.Bytes)), group(uint64(k.LiveBytes)), k.Removed, group(uint64(k.RemovedBytes)))
+	}
+	fmt.Fprintf(w, "| **store** | %d | %s | | %d | after: %s |\n", r.Entries, group(uint64(r.Before)), len(r.Removed), group(uint64(r.After)))
+	if r.Over != nil {
+		fmt.Fprintln(w, r.Over.String())
+	}
 }
 
 func group(n uint64) string {

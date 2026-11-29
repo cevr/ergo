@@ -86,6 +86,7 @@ func BuiltinRules() []RuleMeta {
 		ruleDef("deprecated", "L104", SeverityWarning, "use what its Deprecated: paragraph names", false, false),
 		ruleDef("derived-field", "L149", SeverityHint, "drop the field and compute it from the others with a function where it is read", false, false),
 		ruleDef("domain-imports-implementation", "L157", SeverityWarning, "need the operation type, and bind the implementation in the binary's main", false, false),
+		ruleDef("duplicate-kill-set", "L177", SeverityWarning, "keep one test of the set, or make the test kill a mutant the others do not", false, false),
 		ruleDef("duplicate-func", "L174", SeverityWarning, "move it once into the package the finding names, and call it from there", true, false),
 		ruleDef("duplicate-shape", "L118", SeverityWarning, "keep one", false, false),
 		ruleDef("duplicate-test", "L117", SeverityWarning, "delete one", false, false),
@@ -129,6 +130,8 @@ func BuiltinRules() []RuleMeta {
 		ruleDef("silent-catch", "L101", SeverityWarning, "handle it, or say why with // ergo-lint-disable-next-line silent-catch -- REASON", false, false),
 		ruleDef("snapshot-argument", "L144", SeverityHint, "bind the later argument with let before the call, then pass *s", false, false),
 		ruleDef("stringly-state", "L124", SeverityWarning, "declare a union with one variant per value, and match on it", false, false),
+		ruleDef("subsumed-law", "L176", SeverityWarning, "delete the narrower law: the wider law states it", false, false),
+		ruleDef("table-rows", "L175", SeverityWarning, "make them rows of one table or one seeded property", true, false),
 		ruleDef("take-one-by-law", "L151", SeverityHint, "call the function the law names, which gives the element without building the whole result", false, false),
 		ruleDef("test-reads-unexported", "L135", SeverityWarning, "test the behaviour through the package's exported functions, or state the internal's property as a law beside it", false, false),
 		ruleDef("test-waits-on-time", "L125", SeverityWarning, "wait on the event itself: the task's Wait, a deferred, a latch, a queue the work fills, or the scheduler's idle (Advance(0s), a Stage's Settle)", false, false),
@@ -206,7 +209,7 @@ let builtinPresetMap = Map[string, []string]{
 		"wide-observed-interface", "long-file", "wide-directory",
 		"foreign-record-field-write", "production-uses-test-support",
 		"seam-entrypoints", "sibling-folder-cycle", "declaration-tangle",
-		"duplicate-func",
+		"duplicate-func", "table-rows", "subsumed-law", "duplicate-kill-set",
 	},
 	Advisory: []string{"narration-comment", "commented-code"},
 	Speed:    []string{
@@ -227,7 +230,7 @@ func PresetRuleNames(name string) ([]string, bool) {
 }
 
 test RegistryHasAll72BuiltinsAnd7Presets {
-	assert allRulesList.Len() == 73
+	assert allRulesList.Len() == 76
 	let mut codes = Map[string, bool]{}
 	for r in allRulesList {
 		assert ValidKebabName(r.Name)

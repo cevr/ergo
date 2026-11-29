@@ -17,7 +17,8 @@ type Workspace { Packages []WorkspacePackage, Std Map[string, bool] }
 // Input's unit holding its files, its module, import path and folder,
 // whether a generator's marker covers its folder (ergo.gen) or it is a
 // binary's entry, the packages of the Workspace it imports, and its files'
-// paths as the command line names them, in the order of the unit's files.
+// paths as the command line names them, in the order of the unit's files,
+// and the text of its testdata/killsets.json ("" when it has none).
 type WorkspacePackage {
 	Unit      int,
 	Module    string,
@@ -27,6 +28,7 @@ type WorkspacePackage {
 	Entry     bool,
 	Imports   []int,
 	Files     []string,
+	KillSets  string,
 }
 
 // DuplicateMinLines is the fewest lines a function has for the
@@ -393,14 +395,14 @@ func CountDuplicates(gs []Duplicate) DuplicateCounts {
 	c
 }
 
-// DuplicateCountsOf counts the groups behind a run's duplicate-func
-// findings, a group being its members' places (a finding and its related
+// DuplicateCountsOf counts the groups behind a run's findings of rule (a
+// workspace-reach rule), a group being its members' places (a finding and its related
 // copies); a suppressed finding does not count.
-func DuplicateCountsOf(fs []Finding) DuplicateCounts {
+func DuplicateCountsOf(fs []Finding, rule string) DuplicateCounts {
 	let mut seen = Map[string, bool]{}
 	let mut c = DuplicateCounts{Exact: 0, Similar: 0}
 	for f in fs {
-		if f.Rule != "duplicate-func" {
+		if f.Rule != rule {
 			continue
 		}
 		let mut places = []string{"\(f.File):\(f.Offset)"}
@@ -536,6 +538,7 @@ func workspaceOf(pkgs []wsPkg, std []string) (Input, Workspace) {
 			Entry:     p.entry,
 			Imports:   p.imports,
 			Files:     slices.Transform(files, func(f FileInput) string { "ws/" + f.Rel }),
+			KillSets:  "",
 		})
 	}
 	let mut stdSet = Map[string, bool]{}
@@ -589,7 +592,7 @@ test DuplicateFuncsReportTiersAndDestinations {
 	assert slices.All(out, func(f Finding) bool { (f.Severity == SeverityHint) == (strings.HasPrefix(f.Message, "label ") || strings.HasPrefix(f.Message, "run ")) })
 	let counts = CountDuplicates(DuplicateGroups(inp, ws))
 	assert counts.Exact == 2 && counts.Similar == 2
-	let seen = DuplicateCountsOf(out)
+	let seen = DuplicateCountsOf(out, "duplicate-func")
 	assert seen.Exact == 2 && seen.Similar == 2
 	let conf = Configure(Config{..DefaultConfig(), Rules: Map[string, Setting]{"duplicate-func": Setting{Severity: SeverityWarning, HasSeverity: true, HasOptions: false, Options: JNull}}}, []string{}, Map[string, string]{}) catch {
 	case BadConfig:

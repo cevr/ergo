@@ -146,8 +146,9 @@ func goCheckLines(ds []check.Diagnostic, names []string) []checkLine {
 //   - every corpus folder the Go checker accepts (it reports none there:
 //     an Ergo line is a false diagnostic),
 //   - the Go checker's negative fixtures, each a package of one file, and
-//   - seeded programs: the unused perturbations of corpus files and the
-//     ownership-flow programs.
+//   - seeded programs: the unused perturbations of corpus files, the
+//     ownership-flow programs, the overlapping-borrow programs
+//     (borrowProgram) and the trailing-block programs (blockProgram).
 //
 // checkdump runs once serially and once in parallel; the two outputs
 // must be the same bytes (a hard failure, never ratcheted). The disagreements are
@@ -279,6 +280,11 @@ func TestCompilerCheckAgrees(t *testing.T) {
 	}
 	for seed := uint32(1); seed <= 60; seed++ {
 		if single(fmt.Sprintf("borrow seed %d", seed), "p.ergo", borrowProgram(seed), check.CheckSource) {
+			seeds++
+		}
+	}
+	for seed := uint32(1); seed <= 60; seed++ {
+		if single(fmt.Sprintf("block seed %d", seed), "p.ergo", blockProgram(seed), check.CheckSource) {
 			seeds++
 		}
 	}

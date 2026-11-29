@@ -1,0 +1,195 @@
+// fleet is one node of a fleet that shares a file-backed object store
+// (modules/fleet, modules/objstore/file). It serves the one cell c by the
+// ownership protocol of package owner:
+//
+//	fleet serve STORE NAME SESSION hold|exit ID...
+//	fleet resume STORE SESSION ID...
+//	fleet takeover STORE
+//	fleet trace SEED
+//
+// serve starts a node: a lease, then read, claim and restore of c (it
+// waits out a live owner's lease, renewing its own every third of its
+// time to live). Then it writes each ID, printing each acknowledgement and
+// saving its session after it. With hold it keeps renewing until it is
+// deposed or killed; with exit it ends. resume loads a session and writes
+// at once, as a process paused past its lease does when it wakes.
+// takeover is the case of two node processes (takeover.ergo). trace
+// prints the trace of a seed's schedule on the memory store, for ergo
+// conform (README, Conformance).
+//
+// A node that is fenced, deposed, or renews past its own deadline
+// self-fences: it fails its incomplete requests and exits 3.
+//
+// This binary is the only place that chooses the providers: the file
+// store of STORE, the host's clock and scheduler, and the memory store
+// for trace.
+
+import fleet/session
+import fs
+import github.com/cevr/ergo/modules/fleet/bucket
+import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/objstore/file
+import github.com/cevr/ergo/modules/objstore/memory
+import github.com/cevr/ergo/modules/objstore/objstore
+import io
+import option
+import os
+import strconv
+import strings
+import time
+
+let fleetConfig = owner.Config{TTL: 1500ms, Skew: 300ms}
+
+let renewEvery = 500ms
+
+func fail(message string) os.Exit { os.Exit{Code: 1, Message: "fleet: " + message} }
+
+func fenced(message string) os.Exit { os.Exit{Code: 3, Message: "fleet: " + message} }
+
+func cellC() owner.Cell fails os.Exit {
+	owner.ParseCell("c") catch {
+	case Unsatisfied:
+		return fail("no cell c")
+	}
+}
+
+func main() fails os.Exit needs os.Ambient | io.Console {
+	let args = os.NewHost().Args()
+	let files = fs.NewHost()
+	if args.Len() == 2 && args[0] == "trace" {
+		let seed = strconv.Atoi(args[1]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return fail("no seed " + args[1])
+		}
+		let lines = with context { owner.Ownership: bucket.New(memory.New()) } {
+			owner.Trace(seed) catch {
+			case objstore.Unavailable as u:
+				return fail(u.Reason)
+			}
+		}
+		for l in lines {
+			io.Console.Println(l)
+		}
+		return
+	}
+	if args.Len() == 2 && args[0] == "takeover" {
+		try takeover(files, args[1])
+		return
+	}
+	if args.Len() >= 5 && args[0] == "serve" {
+		let name = owner.ParseName(args[2]) catch {
+		case Unsatisfied:
+			return fail("no node name " + args[2])
+		}
+		let store = file.New(files, args[1], 10s)
+		with context { owner.Ownership: bucket.New(store), time.Clock: time.NewHost(), time.Scheduler: time.NewLiveScheduler() } {
+			try serve(files, name, args[3], args[4] == "hold", args[5:])
+		}
+		return
+	}
+	if args.Len() >= 3 && args[0] == "resume" {
+		let store = file.New(files, args[1], 10s)
+		with context { owner.Ownership: bucket.New(store), time.Clock: time.NewHost() } {
+			try resume(files, args[2], args[3:])
+		}
+		return
+	}
+	fail("usage: fleet serve STORE NAME SESSION hold|exit ID... | fleet resume STORE SESSION ID... | fleet takeover STORE | fleet trace SEED")
+}
+
+func unavailable(u objstore.Unavailable) os.Exit { fail(u.Reason) }
+
+func ids(ws []owner.Write) string {
+	let mut out = []string{}
+	for w in ws {
+		out = out.Append(w.Id)
+	}
+	if out.Len() == 0 { "nothing" } else { strings.Join(out, " ") }
+}
+
+func serve(files fs.Host, name owner.Name, path string, hold bool, writes []string) fails os.Exit needs owner.Ownership | time.Clock | time.Scheduler | io.Console {
+	let cell = try cellC()
+	let mut h = owner.Start(name, fleetConfig) catch {
+	case owner.StillLeased:
+		return fail("\(name)'s last lease is still live")
+	case objstore.Unavailable as u:
+		return unavailable(u)
+	}
+	for {
+		let (next, ok) = owner.Serve(h, cell) catch {
+		case objstore.Unavailable as u:
+			return unavailable(u)
+		}
+		h = next
+		if ok {
+			break
+		}
+		time.Scheduler.Sleep(renewEvery)
+		h = try renew(h)
+	}
+	let held = h.Cells.Get(cell)
+	match held {
+	case option.Some{x}:
+		io.Console.Println("serving c at epoch \(x.Epoch), restored \(ids(x.State))")
+	case option.None:
+	}
+	h = try writeAll(files, path, h, cell, writes)
+	if !hold {
+		return
+	}
+	for {
+		time.Scheduler.Sleep(renewEvery)
+		h = try renew(h)
+		if !owner.Serves(h, cell) {
+			return fenced("deposed from c")
+		}
+	}
+}
+
+func renew(h owner.Holder) owner.Holder fails os.Exit needs owner.Ownership | time.Clock {
+	owner.Renew(h) catch {
+	case owner.LeaseExpired:
+		return fenced("the lease expired; fencing \(ids(owner.Fence(h)))")
+	case objstore.Unavailable as u:
+		return unavailable(u)
+	}
+}
+
+func writeAll(files fs.Host, path string, start owner.Holder, cell owner.Cell, writes []string) owner.Holder fails os.Exit needs owner.Ownership | io.Console {
+	let mut h = start
+	for id in writes {
+		let (next, o) = owner.Commit(h, cell, owner.Write{Id: id, Bytes: "bytes of " + id}) catch {
+		case owner.NotServing:
+			return fail("not serving c")
+		case objstore.Unavailable as u:
+			return unavailable(u)
+		}
+		h = next
+		match o {
+		case owner.Acked as a:
+			session.Save(files, path, h, cell) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				return fail("cannot save the session at " + path)
+			}
+			io.Console.Println("acked \(a.W.Id) at epoch \(a.Epoch)")
+		case owner.Fenced as f:
+			let by = match f.Record {
+			case owner.Absent:
+				"no one's"
+			case owner.Present as p:
+				"\(p.Record.Owner)'s at epoch \(p.Record.Epoch)"
+			}
+			io.Console.Println("fenced \(f.W.Id): c is \(by), nothing acknowledged")
+			return fenced("fenced from c")
+		}
+	}
+	h
+}
+
+func resume(files fs.Host, path string, writes []string) fails os.Exit needs owner.Ownership | time.Clock | io.Console {
+	let (h, cell) = session.Load(files, path, fleetConfig) catch {
+	case session.Broken, fs.NotFound, fs.Denied, fs.Failed:
+		return fail("no session at " + path)
+	}
+	let _ = try writeAll(files, path, h, cell, writes)
+}

@@ -134,7 +134,7 @@
       "from": "tokText(w.p, syntax.NameOf(t, x).Tok) == \"true\"",
       "to": "tokText(w.p, syntax.NameOf(t, x).Tok) != \"\"",
       "rule": "A guard returns true: an early return of false is a statement of the law.",
-      "killers": ["compiler/duptests:law:NarrowLawsNameTheWide"]
+      "killers": ["compiler/lint:law:NarrowLawsNameTheWide"]
     },
     {
       "name": "semhash-top-law-shape-dropped",
