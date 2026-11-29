@@ -1,0 +1,158 @@
+import option
+import queue
+import sync
+
+// Refusal is a provider's answer to one start that atlas must not keep to itself: the start, its session and orchestrator, the model asked and the model given, whether it holds the start, on how many accounts, why, and until when (Unix ms).
+type Refusal {
+	StartID      string,
+	Session      string,
+	Orchestrator string,
+	Asked        string,
+	Given        string,
+	Refused      bool,
+	Accounts     int,
+	Reason       string,
+	UntilMs      int64,
+}
+
+// Notice is one plain event for a party (a session or an orchestrator).
+type Notice {
+	To   string,
+	Text string,
+}
+
+// SteerCancel cancels a held start; By says who.
+type SteerCancel { By string }
+
+// SteerModel moves a held start to Model; By says who.
+type SteerModel { By string, Model string }
+
+// SteerNotThat is "not that": it cancels a held start with the steerer's Note.
+type SteerNotThat { By string, Note string }
+
+// HoldReleased is the end of a hold: the provider takes starts again.
+type HoldReleased {}
+
+// Steer is what reaches a held start from outside it.
+type Steer = SteerCancel | SteerModel | SteerNotThat | HoldReleased
+
+// EndCancelled is a held start that was cancelled from outside; it never runs.
+type EndCancelled { By string, Note string }
+
+// EndResumed is a held start that runs, on Model.
+type EndResumed { Model string }
+
+// HeldEnd is how a held start ends.
+type HeldEnd = EndCancelled | EndResumed
+
+// NotHeld refuses a steer, a release or a wait for a start that is not held (unknown, or already ended).
+type NotHeld { StartID string, Reason string }
+
+type deskEntry {
+	Phase  StartPhase,
+	Steers queue.OpenQueue[Steer],
+}
+
+// Desk is where held starts wait and where outside parties steer them. A session waits on its start (AwaitHeld, an event wait); an owner or orchestrator steers it (SteerStart) without the session taking a turn.
+type Desk {
+	held    sync.Ref[Map[string, deskEntry]],
+	Notices queue.OpenQueue[Notice],
+}
+
+// NewDesk is an empty desk.
+func NewDesk() Desk {
+	Desk{held: sync.NewRef[Map[string, deskEntry]](Map[string, deskEntry]{}), Notices: queue.NewOpen[Notice](256)}
+}
+
+// DescribeRefusal is a refusal's one plain line: the model asked, the model given (ReportedModel), why, on how many accounts, and until when.
+func DescribeRefusal(r Refusal) string {
+	let given = ReportedModel(r.Asked, r.Given)
+	let line = "asked \(r.Asked), given \(given), reason: \(r.Reason) on \(r.Accounts) of \(r.Accounts) accounts"
+	if r.Refused {
+		return "start \(r.StartID) held: \(line), until \(r.UntilMs)"
+	}
+	"start \(r.StartID) ran on another model: \(line)"
+}
+
+// Answer records a provider's answer r on desk d. When MustTell holds, the session and the orchestrator each get one notice; when r refused, the start waits on d until it is steered or released. It reports whether the start is held.
+func Answer(d Desk, r Refusal) bool {
+	if MustTell(r.Asked, r.Given, r.Refused) {
+		let text = DescribeRefusal(r)
+		d.Notices.Push(Notice{To: r.Session, Text: text})
+		d.Notices.Push(Notice{To: r.Orchestrator, Text: text})
+	}
+	if !r.Refused {
+		return false
+	}
+	let entry = deskEntry{Phase: StartHeld, Steers: queue.NewOpen[Steer](4)}
+	d.held.Update(func(m Map[string, deskEntry]) Map[string, deskEntry] {
+		let mut next = m
+		next[r.StartID] = entry
+		next
+	})
+	true
+}
+
+func phaseAfter(s Steer) StartPhase {
+	match s {
+	case SteerCancel, SteerNotThat:
+		StartCancelled
+	case SteerModel:
+		StartSteered
+	case HoldReleased:
+		StartResumed
+	}
+}
+
+func admits(p StartPhase, s Steer) bool {
+	match s {
+	case HoldReleased:
+		MayResume(p)
+	case SteerCancel, SteerModel, SteerNotThat:
+		AcceptsSteer(p)
+	}
+}
+
+// SteerStart delivers s to the held start id, once: it moves the start's phase and wakes the start's waiter. A start that is not held, or no longer takes s (a cancelled start takes nothing more), refuses with NotHeld.
+func SteerStart(d Desk, id string, s Steer) fails NotHeld {
+	let accepted = sync.Modify(d.held, func(m Map[string, deskEntry]) (bool, Map[string, deskEntry]) {
+		match m.Get(id) {
+		case option.None:
+			(false, m)
+		case option.Some[deskEntry] as e:
+			if !admits(e.Value.Phase, s) {
+				return (false, m)
+			}
+			let mut next = m
+			next[id] = deskEntry{Phase: phaseAfter(s), Steers: e.Value.Steers}
+			e.Value.Steers.Push(s)
+			(true, next)
+		}
+	})
+	if !accepted {
+		return NotHeld{StartID: id, Reason: "not held: unknown, or already ended"}
+	}
+}
+
+func endOf(s Steer, asked string) HeldEnd {
+	match s {
+	case SteerCancel as c:
+		EndCancelled{By: c.By, Note: ""}
+	case SteerNotThat as n:
+		EndCancelled{By: n.By, Note: n.Note}
+	case SteerModel as m:
+		EndResumed{Model: m.Model}
+	case HoldReleased:
+		EndResumed{Model: asked}
+	}
+}
+
+// AwaitHeld is the session's side: it waits for the first steer of its held start id (a queue Pop, an event) and gives how the start ends; asked is the model the start asked for.
+func AwaitHeld(d Desk, id string, asked string) HeldEnd fails NotHeld {
+	match d.held.Get().Get(id) {
+	case option.None:
+		NotHeld{StartID: id, Reason: "not held"}
+	case option.Some[deskEntry] as e:
+		endOf(e.Value.Steers.Pop(), asked)
+	}
+}

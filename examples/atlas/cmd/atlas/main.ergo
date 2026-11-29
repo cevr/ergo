@@ -275,6 +275,8 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 		try runCutoverDaemon(store, parsed.Rest, nowFn)
 	case settings.CmdCutoverDrill:
 		try runCutoverDrill(process, parsed)
+	case settings.CmdRefusalStory:
+		try runRefusalStory()
 	case settings.CmdServeDrill:
 		try runServeDrill(process, parsed)
 	case settings.CmdCLI:
