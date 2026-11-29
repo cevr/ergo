@@ -1,0 +1,168 @@
+// The native bodies of slices' Go-bound functions
+// (docs/specs/native-backend/std-externs.md): a stable merge sort, Delete
+// and Go's sort.SearchInts, in Ergo over the prelude's slice operations.
+// Each law holds a body equal to its Go binding on the Go route; an
+// unstable sort agrees up to the order of equal elements, which SortFunc
+// leaves open.
+
+import cmp
+import go sort
+
+// mergeSort is a copy of xs sorted by compare, equal elements in their
+// order in xs: a bottom-up merge of runs that double each pass.
+func mergeSort[T](xs []T, compare func(a T, b T) int) []T {
+	let n = xs.Len()
+	let mut src = xs.Clone()
+	let mut width = 1
+	for width < n {
+		let mut dst = MakeSlice[T](n)
+		let mut lo = 0
+		for lo < n {
+			let mid = if lo + width < n { lo + width } else { n }
+			let hi = if lo + 2 * width < n { lo + 2 * width } else { n }
+			let mut i = lo
+			let mut j = mid
+			for i < mid && j < hi {
+				if compare(src[j], src[i]) < 0 {
+					dst = dst.Append(src[j])
+					j = j + 1
+				} else {
+					dst = dst.Append(src[i])
+					i = i + 1
+				}
+			}
+			for i < mid {
+				dst = dst.Append(src[i])
+				i = i + 1
+			}
+			for j < hi {
+				dst = dst.Append(src[j])
+				j = j + 1
+			}
+			lo = hi
+		}
+		src = dst
+		width = 2 * width
+	}
+	src
+}
+
+func sortFuncBody[T](xs []T, compare func(a T, b T) int) []T { mergeSort(xs, compare) }
+
+func sortStableFuncBody[T](xs []T, compare func(a T, b T) int) []T { mergeSort(xs, compare) }
+
+// sortBody is Sort: ascending by cmp.Less, a float NaN first.
+func sortBody[T cmp.Ordered](xs []T) []T {
+	mergeSort(xs, func(a T, b T) int {
+		if cmp.Less(a, b) {
+			return -1
+		}
+		if cmp.Less(b, a) {
+			return 1
+		}
+		0
+	})
+}
+
+// deleteBody is Delete: xs without i up to j, in a new array; a bound
+// outside 0..len(xs), or an i after j, is a defect.
+func deleteBody[T](xs []T, i int, j int) []T {
+	if i < 0 || j > xs.Len() || i > j {
+		Unreachable("slice bounds out of range")
+	}
+	let mut out = MakeSlice[T](xs.Len() - (j - i))
+	for k in 0..i {
+		out = out.Append(xs[k])
+	}
+	for k in j..xs.Len() {
+		out = out.Append(xs[k])
+	}
+	out
+}
+
+// searchInts is Go's sort.SearchInts: the least index whose element is
+// at least x in the ascending a, len(a) when none is.
+func searchInts(a []int, x int) int {
+	let mut lo = 0
+	let mut hi = a.Len()
+	for lo < hi {
+		let m = lo + (hi - lo) / 2
+		if a[m] < x {
+			lo = m + 1
+		} else {
+			hi = m
+		}
+	}
+	lo
+}
+
+// keyed is an element whose order is its key alone, so a stable sort is
+// observable through the tags.
+type keyed { key int, tag int }
+
+func keyOrder(a keyed, b keyed) int { a.key - b.key }
+
+func tags(xs []keyed) string {
+	let mut b = MakeSlice[byte](0)
+	for x in xs {
+		b = b.AppendString("\(x.key):\(x.tag),")
+	}
+	b.Text()
+}
+
+func ints(xs []int) string {
+	let mut b = MakeSlice[byte](0)
+	for x in xs {
+		b = b.AppendString("\(x),")
+	}
+	b.Text()
+}
+
+func keysOf(xs []int) []keyed {
+	let mut out = MakeSlice[keyed](xs.Len())
+	for i, x in xs {
+		out = out.Append(keyed{key: x % 4, tag: i})
+	}
+	out
+}
+
+func sortsBody(xs []int, ss []string, i int, j int, x int) string {
+	let a = if xs.Len() == 0 { 0 } else { ((i % (xs.Len() + 1)) + xs.Len() + 1) % (xs.Len() + 1) }
+	let b = if xs.Len() == 0 { 0 } else { a + ((j % (xs.Len() - a + 1)) + xs.Len() - a + 1) % (xs.Len() - a + 1) }
+	"\(ints(sortBody(xs))) \(ints(sortFuncBody(xs, func(p int, q int) int { q - p }))) \(tags(sortStableFuncBody(keysOf(xs), keyOrder))) \(sortBody(ss).Len()) \(ints(deleteBody(xs, a, b))) \(searchInts(sortBody(xs), x))"
+}
+
+func sortsGo(xs []int, ss []string, i int, j int, x int) string {
+	let a = if xs.Len() == 0 { 0 } else { ((i % (xs.Len() + 1)) + xs.Len() + 1) % (xs.Len() + 1) }
+	let b = if xs.Len() == 0 { 0 } else { a + ((j % (xs.Len() - a + 1)) + xs.Len() - a + 1) % (xs.Len() - a + 1) }
+	"\(ints(Sort(xs))) \(ints(SortFunc(xs, func(p int, q int) int { q - p }))) \(tags(SortStableFunc(keysOf(xs), keyOrder))) \(Sort(ss).Len()) \(ints(Delete(xs, a, b))) \(sort.SearchInts(Sort(xs), x))"
+}
+
+// SortsAgreeWithGo: the sorts, Delete and searchInts equal Go's on drawn
+// ints (a stable sort's order of equal keys included) and the string sort
+// keeps every element.
+law SortsAgreeWithGo(xs []int, ss []string, i int, j int, x int) {
+	assert sortsBody(smallInts(xs), ss, i, j, x) == sortsGo(smallInts(xs), ss, i, j, x)
+	true
+}
+
+// smallInts is xs within +-1000, so a compare by subtraction cannot
+// overflow and equal keys are common.
+func smallInts(xs []int) []int {
+	let mut out = MakeSlice[int](xs.Len())
+	for x in xs {
+		out = out.Append(x % 1000)
+	}
+	out
+}
+
+// SortedStringsAgree: the string sort equals Go's element by element.
+law SortedStringsAgree(ss []string) {
+	let a = sortBody(ss)
+	let g = Sort(ss)
+	let mut same = a.Len() == g.Len()
+	for k in 0..a.Len() {
+		same = same && a[k] == g[k]
+	}
+	same
+}

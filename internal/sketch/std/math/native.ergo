@@ -1,0 +1,143 @@
+// The native bodies of math's exact Go-bound functions
+// (docs/specs/native-backend/std-externs.md): Ergo over the bit casts
+// math.Float64bits and math.Float64frombits, which are runtime primitives
+// (a register move). Each law holds a body equal to Go's math, bit for
+// bit, on the Go route.
+
+import go math
+
+let signMask uint64 = 0x8000000000000000
+let fracMask uint64 = 0x000FFFFFFFFFFFFF
+let expMask uint64 = 0x7FF
+let uvone uint64 = 0x3FF0000000000000
+let uvinf uint64 = 0x7FF0000000000000
+let uvneginf uint64 = 0xFFF0000000000000
+let uvnan uint64 = 0x7FF8000000000001
+
+func bitsOf(f float64) uint64 { math.Float64bits(f) }
+
+func fromBits(b uint64) float64 { math.Float64frombits(b) }
+
+func abs(f float64) float64 { fromBits(bitsOf(f) & ^signMask) }
+
+func isNaN(f float64) bool { f != f }
+
+func isInf(f float64, sign int) bool { (sign >= 0 && bitsOf(f) == uvinf) || (sign <= 0 && bitsOf(f) == uvneginf) }
+
+func inf(sign int) float64 {
+	if sign >= 0 {
+		return fromBits(uvinf)
+	}
+	fromBits(uvneginf)
+}
+
+func nan() float64 { fromBits(uvnan) }
+
+// intPart is Go's Modf's integer part of f >= 1: f with its fraction
+// bits cleared.
+func intPart(f float64) float64 {
+	let x = bitsOf(f)
+	let e = int((x >> uint64(52)) & expMask) - 1023
+	if e < 52 {
+		return fromBits(x & ^((uint64(1) << uint64(52 - e)) - uint64(1)))
+	}
+	f
+}
+
+// modf is Go's Modf: the integer and fraction parts of f, each with f's
+// sign.
+func modf(f float64) (float64, float64) {
+	if f < 1.0 {
+		if f < 0.0 {
+			let (i, fr) = modf(-f)
+			return (-i, -fr)
+		}
+		if f == 0.0 {
+			return (f, f)
+		}
+		return (0.0, f)
+	}
+	let i = intPart(f)
+	(i, f - i)
+}
+
+func trunc(x float64) float64 {
+	if x == 0.0 || isNaN(x) || isInf(x, 0) {
+		return x
+	}
+	let (d, _) = modf(x)
+	d
+}
+
+func floor(x float64) float64 {
+	if x == 0.0 || isNaN(x) || isInf(x, 0) {
+		return x
+	}
+	if x < 0.0 {
+		let (d, fract) = modf(-x)
+		if fract != 0.0 {
+			return -(d + 1.0)
+		}
+		return -d
+	}
+	let (d, _) = modf(x)
+	d
+}
+
+func ceil(x float64) float64 { -floor(-x) }
+
+// round is Go's Round: half away from zero, by adding half an ulp of the
+// integer part to the bits.
+func round(x float64) float64 {
+	let mut b = bitsOf(x)
+	let e = int((b >> uint64(52)) & expMask)
+	if e < 1023 {
+		b = b & signMask
+		if e == 1022 {
+			b = b | uvone
+		}
+	} else if e < 1023 + 52 {
+		let k = uint64(e - 1023)
+		b = b + ((uint64(1) << uint64(51)) >> k)
+		b = b & ^(fracMask >> k)
+	}
+	fromBits(b)
+}
+
+// edgeFloats are the values each branch turns on: zeros of both signs,
+// halves, the largest fraction, 2^52 and 2^53, infinities and NaN.
+let edgeFloats = []float64{0.0, -0.0, 0.5, -0.5, 1.5, -1.5, 2.5, 0.49999999999999994, -0.49999999999999994, 4503599627370496.0, 4503599627370495.5, 9007199254740993.0, 1.0e300, -1.0e-300, 5.0e-324}
+
+// floatOf is f, an edge value, or one of the specials for the drawn k.
+func floatOf(f float64, k int) float64 {
+	let i = ((k % (edgeFloats.Len() + 4)) + edgeFloats.Len() + 4) % (edgeFloats.Len() + 4)
+	if i < edgeFloats.Len() {
+		return edgeFloats[i]
+	}
+	if i == edgeFloats.Len() {
+		return inf(1)
+	}
+	if i == edgeFloats.Len() + 1 {
+		return inf(-1)
+	}
+	if i == edgeFloats.Len() + 2 {
+		return nan()
+	}
+	f
+}
+
+func exactBody(x float64, s int) string {
+	"\(bitsOf(abs(x))) \(isNaN(x)) \(isInf(x, s)) \(bitsOf(inf(s))) \(bitsOf(trunc(x))) \(bitsOf(floor(x))) \(bitsOf(ceil(x))) \(bitsOf(round(x))) \(isNaN(nan()))"
+}
+
+func exactGo(x float64, s int) string {
+	"\(bitsOf(math.Abs(x))) \(math.IsNaN(x)) \(math.IsInf(x, s)) \(bitsOf(math.Inf(s))) \(bitsOf(math.Trunc(x))) \(bitsOf(math.Floor(x))) \(bitsOf(math.Ceil(x))) \(bitsOf(math.Round(x))) \(math.IsNaN(math.NaN()))"
+}
+
+// ExactAgreesWithGo: abs, isNaN, isInf, inf, nan, trunc, floor, ceil and
+// round equal Go's math bit for bit, at both zeros, halves, 2^52, the
+// infinities, NaN and drawn values.
+law ExactAgreesWithGo(f float64, k int, s int) {
+	assert exactBody(floatOf(f, k), s % 2) == exactGo(floatOf(f, k), s % 2)
+	true
+}
