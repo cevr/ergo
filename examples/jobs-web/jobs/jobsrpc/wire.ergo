@@ -1,4 +1,3 @@
-import option
 import rpc
 import jobsweb/jobs
 import jobsweb/jobs/jobsapi
@@ -97,14 +96,14 @@ func exactJobsState(v jobs.State) fails rpc.Unrepresentable {
 	}
 }
 
-func exactOptionOptionJobsJob(v option.Option[jobs.Job]) fails rpc.Unrepresentable {
+func exactOptionJobsJob(v Option[jobs.Job]) fails rpc.Unrepresentable {
 	match v {
-	case option.Some[jobs.Job] as x:
+	case Some[jobs.Job] as x:
 		exactJobsJob(x.Value) catch {
 		case rpc.Unrepresentable as u:
 			return rpc.Under("value", u)
 		}
-	case option.None:
+	case None:
 	}
 }
 

@@ -1,4 +1,3 @@
-import option
 import rpc
 import jobsweb/jobs
 import jobsweb/jobs/jobsapi
@@ -80,26 +79,26 @@ func Cancel(client Client, id int) fails jobs.NoSuchJob | jobs.AlreadyDone {
 
 // StatusChecked calls jobs.Jobs's Status on the server; the wire's failures are
 // typed failures.
-func StatusChecked(client Client, id int) option.Option[jobs.Job] fails rpc.Unrepresentable | rpc.Transport {
+func StatusChecked(client Client, id int) Option[jobs.Job] fails rpc.Unrepresentable | rpc.Transport {
 	let p = jobsapi.StatusRequest{Id: id}
 	try exactStatusRequest(p)
 	let text = try rpc.Call(client.conn, "Status", rpc.Encode(p)) catch {
 	case rpc.Failed as f:
 		return rpc.Transport{Reason: "Status failed with a failure the contract does not name: \(f.Text)"}
 	}
-	let v = try rpc.Decode[option.Option[jobs.Job]]("value", text)
-	try exactOptionOptionJobsJob(v)
+	let v = try rpc.Decode[Option[jobs.Job]]("value", text)
+	try exactOptionJobsJob(v)
 	v
 }
 
 // Status calls jobs.Jobs's Status on the server, as StatusChecked does; an int the
 // wire cannot carry and a failure of the wire are defects.
-func Status(client Client, id int) option.Option[jobs.Job] {
+func Status(client Client, id int) Option[jobs.Job] {
 	StatusChecked(client, id) catch {
 	case rpc.Unrepresentable as u:
-		return rpc.Refuse[option.Option[jobs.Job]](u)
+		return rpc.Refuse[Option[jobs.Job]](u)
 	case rpc.Transport as t:
-		return rpc.Lost[option.Option[jobs.Job]](t)
+		return rpc.Lost[Option[jobs.Job]](t)
 	}
 }
 
