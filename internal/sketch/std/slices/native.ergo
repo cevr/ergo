@@ -166,3 +166,29 @@ law SortedStringsAgree(ss []string) {
 	}
 	same
 }
+
+// clipBody is Go's slices.Clip, which the Go builder emits: xs with no
+// room after its last element, the prelude's Slice over all of xs.
+func clipBody[E](s own []E) []E { s.Slice(0, s.Len()) }
+
+// growBody is Go's slices.Grow, which the Go builder emits: s with room
+// for n more elements; a negative n is a defect, as Go's panics.
+func growBody[E](s own []E, n int) []E {
+	if n < 0 {
+		Unreachable("cannot be negative")
+	}
+	let mut out = MakeSlice[E](s.Len() + n)
+	for x in s {
+		out = out.Append(x)
+	}
+	out
+}
+
+// ClipAndGrowKeepElements: clipBody and growBody keep xs's elements, and
+// an Append to either never writes xs.
+law ClipAndGrowKeepElements(xs []int, n int, x int) {
+	let c = clipBody(xs.Clone())
+	let g = growBody(xs.Clone(), ((n % 8) + 8) % 8)
+	assert "\(ints(c)) \(ints(g)) \(ints(c.Append(x))) \(ints(xs))" == "\(ints(xs)) \(ints(xs)) \(ints(xs.Append(x))) \(ints(xs))"
+	true
+}

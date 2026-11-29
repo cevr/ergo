@@ -141,3 +141,23 @@ law ExactAgreesWithGo(f float64, k int, s int) {
 	assert exactBody(floatOf(f, k), s % 2) == exactGo(floatOf(f, k), s % 2)
 	true
 }
+
+// BitCastsRoundTrip: the bit-cast primitives are each other's inverse,
+// NaN payloads and both zeros included, at 64 and 32 bits.
+law BitCastsRoundTrip(b uint64, c uint32) {
+	assert "\(math.Float64bits(math.Float64frombits(b))) \(math.Float32bits(math.Float32frombits(c)))" == "\(b) \(c)"
+	true
+}
+
+// SqrtIsCorrectlyRounded: the Sqrt primitive (one instruction, SQRTSD)
+// gives |x| back from x*x wherever x*x is a normal float, as a correctly
+// rounded square root must, and FMA (VFMADD) is x*y+z where the product
+// is exact.
+law SqrtIsCorrectlyRounded(x float64, a int, b int, c int) {
+	let m = abs(x)
+	let ok = m < 1.0e-150 || m > 1.0e150 || isNaN(m) || math.Sqrt(m * m) == m
+	let p = float64(a % 1000000)
+	let q = float64(b % 1000000)
+	let r = float64(c % 1000000)
+	ok && math.FMA(p, q, r) == p * q + r && isNaN(math.Sqrt(-1.0))
+}

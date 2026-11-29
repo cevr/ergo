@@ -297,3 +297,17 @@ law ClassesAgreeWithGo(r rune, k int) {
 	assert classBody(classRune(r, k)) == classGo(classRune(r, k))
 	true
 }
+
+// decodeRunePair is Go's utf8.DecodeRuneInString with its two results.
+func decodeRunePair(s string) (rune, int) {
+	let d = decodeAt(s, 0)
+	(d.Rune, d.Size)
+}
+
+// DecodePairAgreesWithGo: decodeRunePair equals Go's two results.
+law DecodePairAgreesWithGo(s string, k int) {
+	let (r, n) = decodeRunePair(s + edgeText(k))
+	let (gr, gn) = utf8.DecodeRuneInString(s + edgeText(k))
+	assert "\(r) \(n)" == "\(gr) \(gn)"
+	true
+}

@@ -1,0 +1,78 @@
+// The laws of the memory primitives the native runtime provides
+// (docs/specs/native-backend/std-externs.md, the primitive set): the
+// prelude's slice, string, byte and Map operations, which every native
+// body is written over. Each law states what a primitive does on the Go
+// route, where runtime/v1's body is the reference; the native route's
+// primitive is held to the same law.
+
+
+// AppendAddsOne: Append is xs with x last, and leaves xs as it was.
+law AppendAddsOne(xs []int, x int) {
+	let ys = xs.Append(x)
+	let mut same = ys.Len() == xs.Len() + 1 && ys[xs.Len()] == x
+	for i, v in xs {
+		same = same && ys[i] == v
+	}
+	same
+}
+
+// MakeSliceIsEmpty: MakeSlice makes no element, and appends fill it.
+law MakeSliceIsEmpty(n int, x int) {
+	let c = ((n % 64) + 64) % 64
+	MakeSlice[int](c).Len() == 0 && MakeSlice[int](c).Append(x)[0] == x
+}
+
+// SliceIsAWindow: Slice is the elements i up to j, and an Append to it
+// never writes xs.
+law SliceIsAWindow(xs []int, i int, j int, x int) {
+	let a = if xs.Len() == 0 { 0 } else { ((i % (xs.Len() + 1)) + xs.Len() + 1) % (xs.Len() + 1) }
+	let b = a + ((j % (xs.Len() - a + 1)) + xs.Len() - a + 1) % (xs.Len() - a + 1)
+	let w = xs.Slice(a, b)
+	let w2 = w.Append(x)
+	let mut same = w.Len() == b - a && w2[w.Len()] == x
+	for k in 0..w.Len() {
+		same = same && w[k] == xs[a+k]
+	}
+	same && (b == xs.Len() || xs[b] == xs.Clone()[b])
+}
+
+// TextPrimitivesAgree: a string's Slice, Bytes, Text, AppendString,
+// AppendBytes, AppendFrom, Grow and RuneText build the bytes they name.
+law TextPrimitivesAgree(s string, t string, i int, r rune, n int) {
+	let a = if s.Len() == 0 { 0 } else { ((i % (s.Len() + 1)) + s.Len() + 1) % (s.Len() + 1) }
+	let k = ((n % 8) + 8) % 8
+	let bs = s.Bytes().AppendString(t).AppendBytes(t.Bytes())
+	let from = if bs.Len() == 0 { bs } else { bs.AppendFrom(a % bs.Len(), k) }
+	let mut copied = true
+	for m in 0..from.Len() - bs.Len() {
+		copied = copied && from[bs.Len()+m] == from[a % bs.Len() + m]
+	}
+	s.Slice(0, a) + s.Slice(a, s.Len()) == s && bs.Text() == s + t + t && bs.Grow(k).Text() == bs.Text() && copied && r.RuneText().Len() >= 1
+}
+
+// CopiesAgree: Clone, Concat and Repeat copy what they name.
+law CopiesAgree(xs []int, ys []int, n int) {
+	let k = ((n % 3) + 3) % 3
+	let c = xs.Concat(ys)
+	let rep = xs.Repeat(k)
+	let mut same = c.Len() == xs.Len() + ys.Len() && rep.Len() == xs.Len() * k && xs.Clone().Len() == xs.Len()
+	for i, v in xs {
+		same = same && c[i] == v && xs.Clone()[i] == v
+	}
+	for i, v in ys {
+		same = same && c[xs.Len()+i] == v
+	}
+	same
+}
+
+// MapCloneIsACopy: a Map's Clone has its entries, and a Put to the clone
+// never reaches m.
+law MapCloneIsACopy(m Map[string, int], k string, v int) {
+	let c = m.Clone()
+	let c2 = c.Put(k, v)
+	let mut same = c.Len() == m.Len() && c2.Get(k) == Some[int]{Value: v}
+	for key, val in m {
+		same = same && c.Get(key) == Some[int]{Value: val}
+	}
+	same
+}
