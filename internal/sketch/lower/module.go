@@ -364,6 +364,7 @@ type lowerer struct {
 	holds            map[*check.Named]holdState
 	typeKeys         map[check.Type]string
 	semanticTypeKeys map[check.Type]string
+	reach            map[check.Type]reachSum // what reaches found of each type (refown.go)
 	// directWriters are the sealed std types whose values encode writes
 	// on directly (wiredirect.go), in typeKey order.
 	directWriters []check.Type

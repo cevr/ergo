@@ -132,7 +132,7 @@ func (w *valueWalk) keptRead(vv *vvar, o *vocc) bool {
 		return false
 	}
 	read := map[string]bool{}
-	if w.l.reaches(w.typeOf(o.path), read, map[check.Type]bool{}) {
+	if w.l.reaches(w.typeOf(o.path), read) {
 		return false
 	}
 	written := map[string]bool{}
@@ -235,13 +235,13 @@ func (w *valueWalk) storageWritten(u *vocc, set map[string]bool) bool {
 			}
 			return s.hidden
 		}
-		return w.l.reaches(p.Elem, set, map[check.Type]bool{})
+		return w.l.reaches(p.Elem, set)
 	}
 	if w.containers(u.path, set) {
 		return true
 	}
 	if u.kind == occPart {
-		return w.l.reaches(t, set, map[check.Type]bool{})
+		return w.l.reaches(t, set)
 	}
 	parent, child := w.unparenParent(u.path)
 	if as, ok := parent.(*syntax.AssignStmt); ok && u.kind == occWrite {
@@ -251,7 +251,7 @@ func (w *valueWalk) storageWritten(u *vocc, set map[string]bool) bool {
 			}
 		}
 	}
-	return w.l.reaches(t, set, map[check.Type]bool{})
+	return w.l.reaches(t, set)
 }
 
 // containers adds the type of the container of each index step of the
@@ -274,7 +274,7 @@ func (w *valueWalk) containers(x syntax.Expr, set map[string]bool) bool {
 			e = unparen(s.X)
 			continue
 		case *syntax.SliceExpr:
-			if w.l.reaches(w.typeOf(s.X), set, map[check.Type]bool{}) {
+			if w.l.reaches(w.typeOf(s.X), set) {
 				return true
 			}
 			e = unparen(s.X)
