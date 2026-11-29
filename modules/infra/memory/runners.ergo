@@ -1,0 +1,90 @@
+// Runners in memory: an infra.Runner that runs nothing.
+
+import github.com/cevr/ergo/modules/infra
+import option
+import slices
+import sync
+
+type pooled { Next int, Live []string, Ended []infra.End }
+
+// Runners is the memory Runner. A runner it starts is a name, live until
+// Stop or Exit ends it; names are r1, r2, … in each pool. Its values are
+// copies of one table.
+type Runners { pools sync.Ref[Map[infra.Pool, pooled]] } implements infra.Runner
+
+// NewRunners is a Runner with no runner.
+func NewRunners() Runners { Runners{pools: sync.NewRef(Map[infra.Pool, pooled]{})} }
+
+func poolOf(r Runners, pool infra.Pool) pooled {
+	match r.pools.Get().Get(pool) {
+	case option.Some{p}:
+		p
+	case option.None:
+		pooled{Next: 0, Live: []string{}, Ended: []infra.End{}}
+	}
+}
+
+func setPool(r Runners, pool infra.Pool, p pooled) { r.pools.Update(func(m Map[infra.Pool, pooled]) Map[infra.Pool, pooled] { m.Put(pool, p) }) }
+
+func without(xs []string, x string) []string {
+	let mut out = []string{}
+	for y in xs {
+		if y != x {
+			out = out.Append(y)
+		}
+	}
+	out
+}
+
+func Start(r Runners, pool infra.Pool, _ infra.Launch) string fails infra.Failed {
+	let p = poolOf(r, pool)
+	let name = "r\(p.Next + 1)"
+	setPool(r, pool, pooled{..p, Next: p.Next + 1, Live: p.Live.Append(name)})
+	name
+}
+
+// end ends name in pool, stopped or exited, when it is live.
+func end(r Runners, pool infra.Pool, name string, stopped bool) {
+	let p = poolOf(r, pool)
+	if slices.Contains(p.Live, name) {
+		setPool(r, pool, pooled{..p, Live: without(p.Live, name), Ended: p.Ended.Append(infra.End{Name: name, Stopped: stopped})})
+	}
+}
+
+func Stop(r Runners, pool infra.Pool, name string) fails infra.Failed { end(r, pool, name, true) }
+
+func List(r Runners, pool infra.Pool) []string fails infra.Failed { poolOf(r, pool).Live }
+
+func Ended(r Runners, pool infra.Pool) []infra.End fails infra.Failed {
+	let p = poolOf(r, pool)
+	setPool(r, pool, pooled{..p, Ended: []infra.End{}})
+	p.Ended
+}
+
+// Exit ends the runner name of pool as if it exited by itself: a crash,
+// or a node that fenced itself.
+func Exit(r Runners, pool infra.Pool, name string) { end(r, pool, name, false) }
+
+// ExitIsReportedOnce: a runner that exits is not listed, and Ended
+// reports it once, as not stopped.
+law ExitIsReportedOnce(pool infra.Pool) {
+	let r = NewRunners()
+	let n = r.Start(pool, infra.Launch{Args: []string{}, Env: Map[string, string]{}}) catch {
+	case infra.Failed:
+		return false
+	}
+	r.Exit(pool, n)
+	let live = r.List(pool) catch {
+	case infra.Failed:
+		return false
+	}
+	let first = r.Ended(pool) catch {
+	case infra.Failed:
+		return false
+	}
+	let again = r.Ended(pool) catch {
+	case infra.Failed:
+		return false
+	}
+	!slices.Contains(live, n) && infra.Reported(first, n) == option.Some[infra.End]{Value: infra.End{Name: n, Stopped: false}} && infra.Reported(again, n) == option.None
+}
