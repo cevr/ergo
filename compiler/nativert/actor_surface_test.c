@@ -323,6 +323,8 @@ static const ErgoActorSpec entry_spec = {
 static const ErgoActorSpec entry_bounded = {
     .step = entry_step, .capacity = 1u, .after = entry_after, .work_of = entry_work_of, .work_run = entry_work};
 
+static bool entry_det;
+
 static void entry_main(void *arg) {
     const ErgoActorSpec *spec = (const ErgoActorSpec *)arg;
     atomic_store(&timer_fired, 0);
@@ -335,13 +337,16 @@ static void entry_main(void *arg) {
     CHECK(ergo_actor_live_state(a, st) == ERGO_SEND_OK && st[0] == 2u);
     (void)ergo_sleep(100000u);
     CHECK(atomic_load(&timer_fired) == 1);
-    /* A new entry before the deadline: the old timer is stale. */
+    /* A new entry before the deadline: the old timer is stale. On real
+       time the 1,000 ns may pass between the two sends, so only the
+       deterministic mode (whose clock stands while a fiber runs) checks. */
     atomic_store(&timer_fired, 0);
     CHECK(ergo_actor_send(a, (void *)T_ENTER1) == ERGO_SEND_OK);
     CHECK(ergo_actor_send(a, (void *)T_ENTER0) == ERGO_SEND_OK);
-    CHECK(ergo_actor_live_state(a, st) == ERGO_SEND_OK && st[0] == 0u);
+    CHECK(ergo_actor_live_state(a, st) == ERGO_SEND_OK);
     (void)ergo_sleep(100000u);
-    CHECK(atomic_load(&timer_fired) == 0);
+    CHECK(!entry_det || (atomic_load(&timer_fired) == 0 && st[0] == 0u));
+    atomic_store(&timer_fired, 0);
     /* A Stay keeps the entry, its timer and its work. */
     CHECK(ergo_actor_send(a, (void *)T_ENTER1) == ERGO_SEND_OK);
     CHECK(ergo_actor_send(a, (void *)T_STAY) == ERGO_SEND_OK);
@@ -373,11 +378,13 @@ static void entry_main(void *arg) {
 }
 
 static void test_entries(void) {
+    entry_det = true;
     for (uint64_t seed = 1; seed <= 20u; seed++) {
         ErgoSchedConfig c = det(seed);
         CHECK(ergo_sched_run(&c, entry_main, (void *)&entry_spec, NULL) == 0);
         CHECK(ergo_sched_run(&c, entry_main, (void *)&entry_bounded, NULL) == 0);
     }
+    entry_det = false;
     ErgoSchedConfig c = config(4u);
     CHECK(ergo_sched_run(&c, entry_main, (void *)&entry_spec, NULL) == 0);
     CHECK(ergo_sched_run(&c, entry_main, (void *)&entry_bounded, NULL) == 0);
