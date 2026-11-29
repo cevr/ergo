@@ -246,6 +246,36 @@ obligation whose verdict changed ran; `TestOneBodyEditRunsItsReach` counts
 that a one-body edit runs no more than what reaches it. The gate's tiers use
 the default.
 
+### What ergo fmt and ergo check skip
+
+`ergo fmt` and `ergo check DIR/...` keep proofs in the same store under the
+same key (`sketchfront.ProofKey`), each kind with its reach in one function:
+
+- fmt (`sketchfront.FormatProof`): the file's bytes and the formatter's
+  identity. The formatter is syntax-only, so nothing else can change its
+  answer. A file the formatter left unchanged is kept as formatted; a file
+  whose bytes hold a proof is not formatted again. Stderr says how many
+  files were skipped; `--json` names each file's proof (`proof`).
+- check (`sketchfront.CheckProof`): the package's own source fingerprint,
+  each local import's interface fingerprint, the request's options and
+  environment, and the tool. A package whose answer holds an obligation also
+  keeps each import's implementation fingerprint, since evaluation runs the
+  imported bodies. The files the load read besides the sources (`ergo.mod`,
+  `go.mod`, `go.sum`, the law ledger, assets) are compared by bytes. Stderr
+  says how many packages were skipped and why each other one was checked:
+  `no proof of it is kept`, `it holds obligations and the body of m/lib
+  changed`, `a file it read beside its sources changed …`, `--fresh`, `its
+  proof was dropped: …`. A tree where a package does not check is checked
+  package by package and takes no proof.
+
+`--fresh` reads no proof of either kind and still keeps them. An entry that
+does not read as a proof of its kind, or whose answer does not print at the
+sources now, is dropped, said, and done again. The laws are
+`TestFormatDefaultIsFresh` and `TestCheckDefaultIsFresh` (cmd/ergo): over a
+seeded corpus of edits, configuration changes and tool versions, the answers
+(verdicts and diagnostics) with proofs equal the answers without, and no
+proof answers after the configuration or the tool changed.
+
 ## Exit status
 
 | Status | Meaning |

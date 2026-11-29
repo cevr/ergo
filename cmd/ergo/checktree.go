@@ -159,6 +159,12 @@ type checkTree struct {
 	freshness map[string]bool
 	// cutPuts are the cutoff's own Puts, which are no law verdict.
 	cutPuts int
+	// freshRun is --fresh: the request reads no kept answer and keeps
+	// what it checks (checkcut.go).
+	freshRun bool
+	// packages, hits and misses are the cutoff's account (report).
+	packages, hits int
+	misses         []string
 }
 
 type treeKept struct {
@@ -184,11 +190,14 @@ func startTree(opts fileOptions) *checkTree {
 	// again from another request that reaches it (a module of a
 	// workspace, WS2); the manifest is the request's.
 	base := sketchfront.WarmKey(treeSchema, warmOptions(opts))
+	if tool := proofTool("check"); tool != "" && base != "" {
+		base = lawcache.Key(base, tool)
+	}
 	if store == nil || base == "" {
 		return nil
 	}
 	module, _ := moduleRoot(source.Admitted())
-	return &checkTree{store: store, base: base, folder: source.Admitted(), module: module, spelled: opts.file, complete: true}
+	return &checkTree{store: store, base: base, folder: source.Admitted(), module: module, spelled: opts.file, complete: true, freshRun: opts.fresh}
 }
 
 // manifestKey is the key of the request's manifest: its folder relative
@@ -200,7 +209,7 @@ func (t *checkTree) manifestKey() string {
 // lookup is the printed answer of every selected package, in order, when
 // the request is kept and nothing it read changed but layout.
 func (t *checkTree) lookup() ([][]byte, bool) {
-	if t == nil {
+	if t == nil || t.freshRun {
 		return nil, false
 	}
 	text, ok := t.store.Get(t.manifestKey())
