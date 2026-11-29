@@ -70,6 +70,11 @@ import "embed"
 //go:embed lsp/*.ergo
 var Sources embed.FS
 
+// Module is the module path this folder's ergo.mod declares: a program
+// loaded from std's own source is of this module, and its ergo.laws is
+// LedgerText, which only `go run ./scripts/stdlaws` writes.
+const Module = "ergo.local/prototype/internal/sketch/std"
+
 // LedgerText is the std law ledger (runtime.md, Tests 10), as
 // `go run ./scripts/stdlaws` writes it. Only stdlib reads it.
 //

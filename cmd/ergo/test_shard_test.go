@@ -11,7 +11,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 )
 
 func TestShardFlagValidation(t *testing.T) {
@@ -200,17 +199,21 @@ func TestParallelExecutionAndFailureSemantics(t *testing.T) {
 		{label: "m/fast", dir: "m/fast", timingKey: "m/fast"},
 	}
 	var ran atomic.Int32
+	// slow ends after fast has: the report keeps target order, not the order
+	// of completion.
+	fastDone := make(chan struct{})
 	outcomes := runTargetsParallel(targets, 2, TestTimings{Version: 1, Packages: map[string]float64{"m/slow": 2.0}}, func(i int, outW, errW io.Writer) error {
 		ran.Add(1)
 		switch i {
 		case 0:
-			time.Sleep(30 * time.Millisecond)
+			<-fastDone
 			fmt.Fprintln(outW, "PASS slow")
 			return nil
 		case 1:
 			fmt.Fprintln(outW, "FAIL fail")
 			return exitStatusError{code: 1, handled: true}
 		default:
+			defer close(fastDone)
 			fmt.Fprintln(outW, "PASS fast")
 			return nil
 		}

@@ -1085,12 +1085,12 @@ func decodeDeriveValue(bt *byteTracker, val Value, valOrig []SourceByteOrigin, t
 			return nil, &MapperEvalError{Kind: "contract", Message: "expected a content mapper function"}
 		}
 		return &DeriveEvalResult{
-			Kind:       DeriveFunc,
-			MapperPkg:  mapperPkg,
-			MapperFn:   mapperFn,
-			Callable:   val,
-			Steps:      steps,
-			BytesUsed:  bytesUsed,
+			Kind:      DeriveFunc,
+			MapperPkg: mapperPkg,
+			MapperFn:  mapperFn,
+			Callable:  val,
+			Steps:     steps,
+			BytesUsed: bytesUsed,
 		}, nil
 	}
 	if checkMappedErgoType(typ) == nil {
@@ -1099,10 +1099,10 @@ func decodeDeriveValue(bt *byteTracker, val Value, valOrig []SourceByteOrigin, t
 			return nil, err
 		}
 		return &DeriveEvalResult{
-			Kind:       DeriveDirectOutput,
-			Direct:     out,
-			Steps:      steps,
-			BytesUsed:  bytesUsed,
+			Kind:      DeriveDirectOutput,
+			Direct:    out,
+			Steps:     steps,
+			BytesUsed: bytesUsed,
 		}, nil
 	}
 	return nil, &MapperEvalError{

@@ -407,7 +407,38 @@ func mapTakeExtern(f *check.Func) bool {
 		return false
 	}
 	tuple, ok := s.Results[0].(*check.Tuple)
-	return ok && len(tuple.Types) == 2 && isPreludeType(tuple.Types[0], "Option") && isMapOf(tuple.Types[1], s.TParams[0], s.TParams[1])
+	return ok && len(tuple.Types) == 2 && optionShaped(tuple.Types[0], s.TParams[1]) && isMapOf(tuple.Types[1], s.TParams[0], s.TParams[1])
+}
+
+func optionShaped(t check.Type, elem *check.TypeParam) bool {
+	// The Go body's (V, bool) binds a union of exactly two records over
+	// V, one holding a V and one holding nothing: decided by the type's
+	// shape, not by its name (ADT-NOPRIV).
+	n, ok := t.(*check.Named)
+	if !ok || len(n.TArgs) != 1 || n.TArgs[0] != check.Type(elem) {
+		return false
+	}
+	u, ok := n.Underlying().(*check.Union)
+	if !ok || len(u.Variants) != 2 {
+		return false
+	}
+	var held, empty int
+	for _, v := range u.Variants {
+		vn, ok := v.(*check.Named)
+		if !ok {
+			return false
+		}
+		st, ok := vn.Underlying().(*check.Struct)
+		switch {
+		case !ok:
+			return false
+		case len(st.Fields) == 0:
+			empty++
+		case len(st.Fields) == 1 && st.Fields[0].Type == check.Type(elem):
+			held++
+		}
+	}
+	return held == 1 && empty == 1
 }
 
 // mapOpOf returns the primitive Map operation kind for f, or mapOpNone.

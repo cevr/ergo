@@ -176,11 +176,10 @@ func (fc *funcCtx) slotAdmit(x *syntax.CallExpr, c *check.Call, fd *funcDecl) *s
 		return nil
 	}
 	site := fc.slotAt[x]
-	if site == nil || site.took || fc.goType(c.Func.Sig.Results[0]) != site.sl.union || !fc.l.takes("uni-slot") {
+	if site == nil || site.took || fc.goType(c.Func.Sig.Results[0]) != site.sl.union || !fc.l.slotShortcut() {
 		fc.l.stats.SlotKept++
 		return nil
 	}
-	fc.l.took("uni-slot")
 	if fc.l.stats.SlotSites == nil {
 		fc.l.stats.SlotSites = map[string]int{}
 	}

@@ -23,7 +23,7 @@ const stdDir = "internal/sketch/std"
 // the commit, but not ignored build output. It checks a real package once,
 // rather than treating each of its source files as an independent program.
 func inventory(root string) ([]site, error) {
-	cmd := exec.Command("git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "*.ergo", "*.txtar", "*.go")
+	cmd := exec.Command("git", "--no-optional-locks", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "*.ergo", "*.txtar", "*.go")
 	cmd.Dir = root
 	index, err := cmd.Output()
 	if err != nil {

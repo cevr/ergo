@@ -70,6 +70,8 @@ func MakeMixedWithSecret(name string, secret int, tag string) MixedOpts {
 }
 `
 
+// It builds Go because its callers run the program it builds: their question is what it does
+// when it runs.
 func runIRHostModule(t *testing.T, mainSrc string) string {
 	t.Helper()
 	needsBuild(t)

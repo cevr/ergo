@@ -761,6 +761,8 @@ func main() needs io.Console | Ambient {
 }
 `
 
+// It builds Go because the question is what the built program does when it runs, which no
+// in-process check answers.
 func TestActorP3NativeBeamAndSupervision(t *testing.T) {
 	if testing.Short() {
 		t.Skip("full tier: compiles native Ergo")

@@ -1,1 +1,1 @@
-func F(x Self) {}
+func F(x Self) {} // want S104

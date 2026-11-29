@@ -31,7 +31,7 @@ func orFailUnit(t *testing.T, seed uint64, dir string) (lower.Unit, string) {
 // prelude's OrFail and the user's myOrFail are copied into their sites
 // (InlinedSlots > 0). A count, not a time: the output is the same either
 // way, so only the counters see a value parameter that is no slot
-// (mutant orfail-value-param-unslotted, not-run-crunch).
+// (mutant orfail-value-param-unslotted; not run in the crunch).
 func TestIROrFailCounts(t *testing.T) {
 	if !lower.IRInlineOn() || !lower.IRInlineSlotOn() {
 		t.Skip("the inliner or INLINE-SLOT is off")
@@ -54,10 +54,9 @@ func TestIROrFailCounts(t *testing.T) {
 // both lowerings: each generated program prints the same and exits the
 // same (0 when main catches look's miss, 1 when it fails with it) under
 // the source (text) lowering, the IR and the evaluator. A failing seed
-// prints the Ergo source, the outcomes and its replay command. Mutants
-// (not-run-crunch): orfail-text-boxes-as-error (the text path's value
-// parameter spelled error), orfail-ir-wrong-arm (the IR's typed jump to
-// another arm).
+// prints the Ergo source, the outcomes and its replay command. Mutant:
+// orfail-text-boxes-as-error (the text path's value parameter spelled
+// error); not run in the crunch.
 //
 // It builds Go because a value parameter of the wrong Go type, or a
 // failure taken by the wrong arm, shows only compiling and running.

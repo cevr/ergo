@@ -8,4 +8,4 @@ func Map[T, U](b Box[T], f func(x T) U) Box[U] { Box[U]{Value: f(b.Value)} }
 
 func F[M Mappable[string]](x M[int]) {}
 
-func G(x Box[int]) { F(x) }
+func G(x Box[int]) { F(x) } // want S108

@@ -421,6 +421,27 @@ func (b *irBuilder) startsOnFrame(c *check.Call) bool {
 	return ok && hasHidden(body.Hidden, v1.Frame)
 }
 
+// freshRuntimeValue reports a call x of a runtime/v1 extern that makes a
+// new value whose type can hold a running task (queue.New[Task[T, E]]):
+// it takes no frame (startsOnFrame), so it starts no task, and every
+// operand is a plain value, so none hands it one. Its result is an owned
+// value like any other (Returned), registered with its Close.
+func (b *irBuilder) freshRuntimeValue(x *syntax.CallExpr, c *check.Call) bool {
+	f := c.Func
+	if c.Kind != check.CallFunc || f == nil || f.Decl == nil || f.Decl.Extern == nil || x.Trailing != nil || b.startsOnFrame(c) {
+		return false
+	}
+	if _, _, ok := b.l.stdBody(b.l.funcDecl(f)); !ok {
+		return false
+	}
+	for _, a := range x.Args {
+		if t := b.l.info.Types[a]; t == nil || !check.PlainValue(t) {
+			return false
+		}
+	}
+	return true
+}
+
 // ergoBodyCall reports a call c of a function with an Ergo body
 // (tasks.NewSet, a user's function) whose result holds a running task:
 // the callee started it on its own frame and hands it back, as any owned
@@ -819,8 +840,9 @@ func (b *irBuilder) hasPatternOwners(s *syntax.TypeSwitchStmt) bool {
 
 // bindPatternOwners is the checked transfer, after the selected case
 // binds its values and before it executes the arm. Non-consuming cases
-// leave the subject's original registration intact. Only local subjects
-// are admitted; a temporary's owner needs the temporary release plan.
+// leave the subject's original registration intact. A subject is a local
+// (its handle) or a temporary the statement registered (its owner's
+// handle, tbit), as the emitter's patternOwners keys it.
 func (b *irBuilder) bindPatternOwners(cl *syntax.CaseClause, p irPos) []*irStmt {
 	plan := b.l.info.PatternOwners[cl]
 	if len(plan.Sources) == 0 && len(plan.Bindings) == 0 {
@@ -832,8 +854,15 @@ func (b *irBuilder) bindPatternOwners(cl *syntax.CaseClause, p irPos) []*irStmt 
 	}
 	var out []*irStmt
 	for _, s := range plan.Sources {
-		h, found := o.handle[s.Var]
-		if s.Var == nil || !found {
+		var h int
+		found := false
+		switch {
+		case s.Var != nil:
+			h, found = o.handle[s.Var]
+		case s.Temp != nil:
+			h, found = o.tbit[s.Temp]
+		}
+		if !found {
 			irNo("owned local")
 		}
 		out = append(out, &irStmt{K: "expr", Pos: p, X: b.ownCall("Hand", "struct{}", p,

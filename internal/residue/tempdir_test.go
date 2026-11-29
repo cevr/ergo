@@ -22,8 +22,9 @@ const tempDirAllowlist = "testdata/tempdir-allow.txt"
 // TestTestsRemoveTheirTemporaryFiles: a test, TestMain, init or helper
 // that makes a directory or a file in the system temporary directory
 // (os.MkdirTemp or os.CreateTemp with "" or os.TempDir() as the place)
-// removes it in the same function: os.Remove or os.RemoveAll of the
-// variable or field that holds it, or a Cleanup (t.TempDir needs none). cmd/ergo's init made /tmp/ergo-cmd-test-cache-*
+// removes it in the same function: os.Remove or a RemoveAll (os.RemoveAll,
+// cases.RemoveAll) of the variable or field that holds it, or a Cleanup
+// (t.TempDir needs none). cmd/ergo's init made /tmp/ergo-cmd-test-cache-*
 // in every test process and never removed it: 7,404 directories, 68 GB, on
 // 2026-11-13 (GS18). It reads every _test.go of the module but testdata;
 // a function the allowlist names may leave the removal to its caller, and
@@ -125,7 +126,7 @@ func tempLeaks(t *testing.T, name string, src []byte) []tempLeak {
 			switch {
 			case makesSystemTemp(call):
 				made = append(made, making{assigned[call], call.Pos()})
-			case isPkgCall(call, "os", "Remove"), isPkgCall(call, "os", "RemoveAll"):
+			case isRemoval(call):
 				for _, arg := range call.Args {
 					ast.Inspect(arg, func(n ast.Node) bool {
 						if id, ok := n.(*ast.Ident); ok {
@@ -172,6 +173,17 @@ func assignedName(lhs ast.Expr) string {
 		return x.Sel.Name
 	}
 	return ""
+}
+
+func isRemoval(call *ast.CallExpr) bool {
+	// os.Remove, or a package's RemoveAll (os.RemoveAll; cases.RemoveAll
+	// first makes read-only folders writable).
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	_, pkg := sel.X.(*ast.Ident)
+	return pkg && (isPkgCall(call, "os", "Remove") || sel.Sel.Name == "RemoveAll")
 }
 
 func isPkgCall(call *ast.CallExpr, pkg, name string) bool {

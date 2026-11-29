@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"ergo.local/prototype/internal/ergobuild"
 )
 
 // ergoSchemataRows edit .ergo source a Go test compiles with ergo build
@@ -77,7 +79,7 @@ func TestSchemataFoldsErgoRows(t *testing.T) {
 		t.Skip("no go command")
 	}
 	ergo := filepath.Join(t.TempDir(), "ergo")
-	if out, err := exec.Command("go", "build", "-o", ergo, "ergo.local/prototype/cmd/ergo").CombinedOutput(); err != nil {
+	if out, err := ergobuild.Command(ergo, "ergo.local/prototype/cmd/ergo").CombinedOutput(); err != nil {
 		t.Fatalf("go build cmd/ergo: %v\n%s", err, out)
 	}
 	t.Setenv("ERGO_SCHEMATA_LAW_BIN", ergo)

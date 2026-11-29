@@ -946,11 +946,14 @@ candidateLoop:
 	case len(baselineReds) > 0 && len(reachedPassed) == 0:
 		v.Status = mutantUnjudged
 		v.Detail = "baseline failed: " + strings.Join(baselineReds, "; ")
+	case !ranAny && len(external) > 0:
+		// The ledger names killers, and none ran here: nothing judged
+		// the row (a stale binary that knows none of the tree's laws ran
+		// 0 tests on ATLAS-SERVE-CORE r8's rows and called them survived).
+		v.Status = mutantUnjudged
+		v.Detail = "no test ran on it; its killers are not native Ergo tests here: " + strings.Join(external, ", ")
 	default:
 		v.Status = mutantSurvived
-		if len(reachedPassed) == 0 && len(external) > 0 {
-			v.Detail = "no native Ergo killer reached/killed row (external killers: " + strings.Join(external, ", ") + ")"
-		}
 	}
 	return v
 }

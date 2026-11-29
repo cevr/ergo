@@ -2,6 +2,7 @@ package residue_test
 
 import (
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -17,6 +18,18 @@ var rowResidue = residue{
 	literals:  []string{"needs", "provides"},
 	word:      rowResidueWord,
 	fix:       "write the row with |: needs A | B, or add the prose to the allowlist with its reason",
+	skip:      rowInParameterList,
+}
+
+// rowParameter is a parameter declaration: a name, then its type, with an
+// optional mode.
+var rowParameter = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*[[:space:]]+((own|mut|lent)[[:space:]]+)?[A-Za-z_\[*(]`)
+
+func rowInParameterList(text string, span []int) bool {
+	// A function type's row ends at the comma of the parameter list it
+	// sits in (`f func() needs R, limit int`): the comma is the list's,
+	// and what follows it is the next parameter, not a capability.
+	return strings.Contains(text[:span[0]], "func(") && rowParameter.MatchString(text[span[1]-1:])
 }
 
 // TestRowResidue is 196n acceptance check 2: a capability row is written
