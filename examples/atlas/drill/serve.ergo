@@ -1,0 +1,93 @@
+import exec
+import net
+import strings
+
+// ServeRig is how the serve drill starts `atlas serve`: the executable, the store the daemons share, the control socket the successor takes over by, and the program the first daemon runs on a terminal.
+type ServeRig {
+	Exe       string,
+	StorePath string,
+	Control   string,
+	Terminal  string,
+	Abort     bool,
+}
+
+func startServe(sessions exec.Sessions, r ServeRig, role string, args []string) exec.Running fails DrillFailed {
+	let c = exec.New(r.Exe, []string{"--store", r.StorePath, "serve"}.Concat(args))
+	sessions.StartInteractive(c, exec.Streams{Stdout: exec.ToCaller, Stderr: exec.Discard}) catch {
+	case exec.NotFound as e:
+		return startFailed(role, "not found: \(e.Name)")
+	case exec.Denied as e:
+		return startFailed(role, "denied: \(e.Name)")
+	case exec.Failed as e:
+		return startFailed(role, e.Reason)
+	}
+}
+
+func signalDaemon(runner exec.Runner, role string, p exec.Running, sig string) fails DrillFailed {
+	let res = runner.Run(exec.New("/bin/kill", []string{"-\(sig)", "\(p.Pid())"})) catch {
+	case exec.NotFound as e:
+		return startFailed(role, "kill not found: \(e.Name)")
+	case exec.Denied as e:
+		return startFailed(role, "kill denied: \(e.Name)")
+	case exec.Failed as e:
+		return startFailed(role, e.Reason)
+	}
+	if res.Status != 0 {
+		return startFailed(role, "kill -\(sig) exited \(res.Status)")
+	}
+}
+
+// Status asks the daemon listening on addr for /healthz, over a plain HTTP/1.0 request, and gives the answer's status code.
+func Status(network net.Network, addr string) string fails DrillFailed {
+	let conn = network.Dial(addr) catch {
+	case net.DialFailed as e:
+		return startFailed("request", e.Reason)
+	case net.Denied:
+		return startFailed("request", "denied")
+	}
+	conn.Write("GET /healthz HTTP/1.0\r\nHost: atlas\r\n\r\n") catch {
+	case net.Failed as e:
+		return startFailed("request", e.Reason)
+	}
+	let raw = net.ReadAll(conn) catch {
+	case net.Failed as e:
+		return startFailed("request", e.Reason)
+	}
+	let head = strings.Fields(strings.SplitN(raw, "\r\n", 2)[0])
+	if head.Len() < 2 {
+		return startFailed("request", "no status line in the answer")
+	}
+	head[1]
+}
+
+// ServeDrill starts `atlas serve` with a control socket and a terminal child, starts a successor waiting on that socket, and sends the daemon SIGUSR1. Without r.Abort, it shows the successor serving the same address and answering through the same live terminal, and the terminal's exit observed once, by its new owner. With r.Abort, the successor dies before the commit and the daemon rolls back, still serving and still owning its terminal.
+func ServeDrill(sessions exec.Sessions, runner exec.Runner, network net.Network, r ServeRig, out func(line string)) fails DrillFailed {
+	let old = try startServe(sessions, r, "old", []string{"--http", "127.0.0.1:0", "--control", r.Control, "--pty", r.Terminal})
+	let addr = echoUntil(old, "old", "serving epoch=1", out)
+	if addr == "" {
+		return startFailed("old", "no address")
+	}
+	out("request before: \(try Status(network, addr))")
+	let takeOver = if r.Abort { []string{"--take-over", r.Control, "--abort"} } else { []string{"--take-over", r.Control} }
+	let next = try startServe(sessions, r, "new", takeOver)
+	let _ = echoUntil(next, "new", "waiting for the handover", out)
+	try signalDaemon(runner, "old", old, "USR1")
+	if r.Abort {
+		let _ = echoUntil(next, "new", "", out)
+		out("new: exit \(next.Wait())")
+		let _ = echoUntil(old, "old", "terminal answered: atlas-probe-42", out)
+		out("request after: \(try Status(network, addr))")
+		try signalDaemon(runner, "old", old, "TERM")
+		let _ = echoUntil(old, "old", "", out)
+		out("old: exit \(old.Wait())")
+		return
+	}
+	let _ = echoUntil(old, "old", "", out)
+	out("old: exit \(old.Wait())")
+	let nextAddr = echoUntil(next, "new", "terminal answered: atlas-probe-42", out)
+	out("request after: \(try Status(network, addr))")
+	out("same listener: \(nextAddr == addr)")
+	try signalDaemon(runner, "new", next, "TERM")
+	let _ = echoUntil(next, "new", "", out)
+	out("new: exit \(next.Wait())")
+}

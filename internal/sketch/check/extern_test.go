@@ -914,6 +914,35 @@ func main() {
 	use(Mine)
 }
 `,
+	"fs.Owns": `import fs
+import time
+
+type Mine {} implements fs.Owns
+
+func ReadFile(_ Mine, path string) string fails fs.NotFound | fs.Denied | fs.Failed { "" }
+func ReadDir(_ Mine, path string) []string fails fs.NotFound | fs.Denied | fs.Failed { []string{} }
+func Stat(_ Mine, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	fs.Info{Name: path, Size: 0, Dir: false, Perm: 0}
+}
+
+func Lstat(_ Mine, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	fs.Info{Name: path, Size: 0, Dir: false, Perm: 0}
+}
+
+func ReadEntry(_ Mine, path string) fs.Entry fails fs.NotFound | fs.Denied | fs.Failed {
+	fs.Entry{Kind: fs.FileEntry, Size: 0, AllocatedBytes: 0, ModTime: time.Unix(0, 0), AccessTime: time.Unix(0, 0), Nlink: 1, ID: fs.NewFileID(1, 1)}
+}
+
+func ReadOwnership(_ Mine, path string) fs.Ownership fails fs.NotFound | fs.Denied | fs.Failed {
+	fs.Ownership{Allocated: 0, Shared: 0, Method: fs.Unmeasured}
+}
+
+func use(f fs.Owns) { _ = f.ReadOwnership("a") catch { case fs.NotFound, fs.Denied, fs.Failed: fs.Ownership{Allocated: 0, Shared: 0, Method: fs.Unmeasured} } }
+
+func main() {
+	use(Mine)
+}
+`,
 	"fs.Scans": `import fs
 import time
 
@@ -2097,6 +2126,7 @@ var openStd = map[string]bool{
 	"signal.Stops":      true,
 	"fs.Entries":        true,
 	"fs.Scans":          true,
+	"fs.Owns":           true,
 	"fs.Files":          true,
 	"fs.Writes":         true,
 	"fs.Root":           true,

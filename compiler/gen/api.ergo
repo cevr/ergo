@@ -306,11 +306,11 @@ func GenerateAPI(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 	}
 	(*b).WriteString("}\n}\n\n")
 
-	(*b).WriteString("// valueOf is the JSON value text spells.\nfunc valueOf(text string) json.Value {\njson.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, text) catch {\ncase _:\njson.Null\n}\n}\n\n")
+	(*b).WriteString("")
 	(*b).WriteString("// Schema is the JSON schema of op's arguments: an object whose keys are\n// its parameters' JSON keys, or the fields of its one record parameter.\nfunc Schema(op Op) json.Value {\nmatch op {\n")
 	for oi in opSt..opEn {
 		let argSch = try ArgumentSchema(tp, ot, ft, st, sid, uint32(oi))
-		(*b).WriteString("case " + OpName(ot.Name[oi]) + ":\nvalueOf(" + Lit(argSch) + ")\n")
+		(*b).WriteString("case " + OpName(ot.Name[oi]) + ":\njson.Literal(" + Lit(argSch) + ")\n")
 	}
 	(*b).WriteString("}\n}\n\n")
 

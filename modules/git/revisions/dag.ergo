@@ -23,25 +23,6 @@ func NewMemoryDAG(format oid.Format, nodes []CommitNode) MemoryDAG {
 	MemoryDAGWithNonCommits(format, nodes, Map[string, oid.Kind]{})
 }
 
-func sameFormat(a oid.Format, b oid.Format) bool {
-	match a {
-	case oid.Sha1:
-		match b {
-		case oid.Sha1:
-			true
-		case oid.Sha256:
-			false
-		}
-	case oid.Sha256:
-		match b {
-		case oid.Sha1:
-			false
-		case oid.Sha256:
-			true
-		}
-	}
-}
-
 func reachesInMap(edges Map[string, []oid.OID], startHex string, targetHex string) bool {
 	if startHex == targetHex {
 		return true
@@ -104,7 +85,7 @@ func MemoryDAGWithNonCommits(format oid.Format, nodes []CommitNode, nonCommits M
 	let mut rawByHex = Map[string, CommitNode]{}
 	let mut ids = []oid.OID{}
 	for n in nodes {
-		if !sameFormat(format, n.OID.Format) || n.OID.Raw.Len() != wantLen {
+		if !oid.SameFormat(format, n.OID.Format) || n.OID.Raw.Len() != wantLen {
 			continue
 		}
 		let h = oid.Hex(n.OID)
@@ -122,7 +103,7 @@ func MemoryDAGWithNonCommits(format oid.Format, nodes []CommitNode, nonCommits M
 			let mut cleanParents = []oid.OID{}
 			let mut seenParent = Map[string, bool]{}
 			for p in n.Value.Parents {
-				if !sameFormat(format, p.Format) || p.Raw.Len() != wantLen {
+				if !oid.SameFormat(format, p.Format) || p.Raw.Len() != wantLen {
 					continue
 				}
 				let ph = oid.Hex(p)

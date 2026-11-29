@@ -244,20 +244,6 @@ func makeRevisionText(rev int, lines int) string {
 	strings.Join(out, "\n") + "\n"
 }
 
-type testMismatch {
-	reason string,
-}
-
-func runGitOk(dir string, args []string, stdin string, pathEnv Map[string, string], step int) string fails testMismatch | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
-	let base = oracle.GitCommand(dir, args, pathEnv, oracle.StepEpoch(step))
-	let cmd = if stdin == "" { base } else { exec.WithStdin(base, stdin) }
-	let res = try exec.Runner.Run(cmd)
-	if res.Status != 0 {
-		return testMismatch{reason: "git failed: " + res.Stderr}
-	}
-	res.Stdout
-}
-
 func findPackFile(dir string) string fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
 	let entries = try fs.Files.ReadDir(dir)
 	for name in entries {
@@ -268,25 +254,25 @@ func findPackFile(dir string) string fails fs.NotFound | fs.Denied | fs.Failed n
 	""
 }
 
-func verifyMaterializedAgainstGit(repoDir string, objs []PackedObject, pathEnv Map[string, string]) fails testMismatch | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
+func verifyMaterializedAgainstGit(repoDir string, objs []PackedObject, pathEnv Map[string, string]) fails oracle.Mismatch | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
 	for obj in objs {
 		let hexId = oid.Hex(obj.Oid)
-		let wantKind = strings.TrimSpace(try runGitOk(repoDir, []string{"cat-file", "-t", hexId}, "", pathEnv, 99))
+		let wantKind = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"cat-file", "-t", hexId}, "", pathEnv, 99))
 		if wantKind != oid.KindName(obj.Kind) {
-			return testMismatch{reason: "kind mismatch for " + hexId}
+			return oracle.Mismatch{Reason: "kind mismatch for " + hexId}
 		}
-		let wantSizeStr = strings.TrimSpace(try runGitOk(repoDir, []string{"cat-file", "-s", hexId}, "", pathEnv, 99))
+		let wantSizeStr = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"cat-file", "-s", hexId}, "", pathEnv, 99))
 		if wantSizeStr != strconv.Itoa(obj.Data.Len()) {
-			return testMismatch{reason: "size mismatch for " + hexId}
+			return oracle.Mismatch{Reason: "size mismatch for " + hexId}
 		}
-		let wantBody = try runGitOk(repoDir, []string{"cat-file", wantKind, hexId}, "", pathEnv, 99)
+		let wantBody = try oracle.RunGitOkWith(repoDir, []string{"cat-file", wantKind, hexId}, "", pathEnv, 99)
 		if !slices.Equal(obj.Data, wantBody.Bytes()) {
-			return testMismatch{reason: "body mismatch for " + hexId}
+			return oracle.Mismatch{Reason: "body mismatch for " + hexId}
 		}
 	}
 }
 
-func verifyFormatPacks(repoName string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv Map[string, string]) fails testMismatch | Truncated | CorruptDelta | BaseSizeMismatch | TargetSizeMismatch | LimitExceeded | BadOfsDistance | BadPackHeader | DepthExceeded | MissingBase | ZlibFailed | oid.BadHex | oid.WrongLength | oid.EmptyKind | oid.BadHeader | oracle.Missing | oracle.Corrupt | oracle.Ambiguous | oracle.InvalidRef | oracle.Conflict | oracle.CommandFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs exec.Runner | fs.Files | fs.Writes {
+func verifyFormatPacks(repoName string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv Map[string, string]) fails oracle.Mismatch | Truncated | CorruptDelta | BaseSizeMismatch | TargetSizeMismatch | LimitExceeded | BadOfsDistance | BadPackHeader | DepthExceeded | MissingBase | ZlibFailed | oid.BadHex | oid.WrongLength | oid.EmptyKind | oid.BadHeader | oracle.Missing | oracle.Corrupt | oracle.Ambiguous | oracle.InvalidRef | oracle.Conflict | oracle.CommandFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs exec.Runner | fs.Files | fs.Writes {
 	let repoDir = try oracle.InitRepo(repoName, oracle.RepoSpec{Format: oFmt, Layout: oracle.Normal, DefaultBranch: "main"}, pathEnv, oracle.BaseEpoch)
 
 	let mut revOids = []string{}
@@ -295,13 +281,13 @@ func verifyFormatPacks(repoName string, oFmt oracle.OidFormat, fmt oid.Format, p
 		if rev == 0 || rev == 3 || rev == 6 {
 			try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "large.txt"}), makeRevisionText(rev, 1200))
 		}
-		let _ = try runGitOk(repoDir, []string{"add", "."}, "", pathEnv, rev*2)
-		let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "rev \(rev)"}, "", pathEnv, rev*2+1)
-		let commitOid = strings.TrimSpace(try runGitOk(repoDir, []string{"rev-parse", "HEAD"}, "", pathEnv, rev*2+1))
+		let _ = try oracle.RunGitOkWith(repoDir, []string{"add", "."}, "", pathEnv, rev*2)
+		let _ = try oracle.RunGitOkWith(repoDir, []string{"commit", "-q", "-m", "rev \(rev)"}, "", pathEnv, rev*2+1)
+		let commitOid = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"rev-parse", "HEAD"}, "", pathEnv, rev*2+1))
 		revOids = revOids.Append(commitOid)
 	}
 
-	let allList = try runGitOk(repoDir, []string{"rev-list", "--objects", "--all"}, "", pathEnv, 30)
+	let allList = try oracle.RunGitOkWith(repoDir, []string{"rev-list", "--objects", "--all"}, "", pathEnv, 30)
 	let mut oidLines = []string{}
 	for line in strings.Split(strings.TrimSpace(allList), "\n") {
 		let fields = strings.Fields(line)
@@ -313,10 +299,10 @@ func verifyFormatPacks(repoName string, oFmt oracle.OidFormat, fmt oid.Format, p
 
 	let ofsDir = filepath.Join([]string{repoDir, "ofs-out"})
 	try fs.Writes.MkdirAll(ofsDir)
-	let _ = try runGitOk(repoDir, []string{"pack-objects", "-q", "--delta-base-offset", "ofs-out/p"}, stdinOids, pathEnv, 31)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"pack-objects", "-q", "--delta-base-offset", "ofs-out/p"}, stdinOids, pathEnv, 31)
 	let ofsPath = try findPackFile(ofsDir)
 	if ofsPath == "" {
-		return testMismatch{reason: "missing ofs packfile"}
+		return oracle.Mismatch{Reason: "missing ofs packfile"}
 	}
 	let ofsPack = (try fs.Files.ReadFile(ofsPath)).Bytes()
 	let ofsEntries = try ScanPackEntries(ofsPack, fmt, DefaultLimits())
@@ -329,22 +315,22 @@ func verifyFormatPacks(repoName string, oFmt oracle.OidFormat, fmt oid.Format, p
 		}
 	}
 	if !sawOfs {
-		return testMismatch{reason: "expected at least one OFS_DELTA in ofs pack"}
+		return oracle.Mismatch{Reason: "expected at least one OFS_DELTA in ofs pack"}
 	}
 	let ofsObjs = with context { BaseSource: EmptyBases } {
 		try MaterializePack(ofsPack, fmt, DefaultLimits())
 	}
 	if ofsObjs.Len() != oidLines.Len() {
-		return testMismatch{reason: "ofs object count mismatch"}
+		return oracle.Mismatch{Reason: "ofs object count mismatch"}
 	}
 	try verifyMaterializedAgainstGit(repoDir, ofsObjs, pathEnv)
 
 	let refDir = filepath.Join([]string{repoDir, "ref-out"})
 	try fs.Writes.MkdirAll(refDir)
-	let _ = try runGitOk(repoDir, []string{"pack-objects", "-q", "ref-out/p"}, stdinOids, pathEnv, 32)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"pack-objects", "-q", "ref-out/p"}, stdinOids, pathEnv, 32)
 	let refPath = try findPackFile(refDir)
 	if refPath == "" {
-		return testMismatch{reason: "missing ref packfile"}
+		return oracle.Mismatch{Reason: "missing ref packfile"}
 	}
 	let refPack = (try fs.Files.ReadFile(refPath)).Bytes()
 	let refEntries = try ScanPackEntries(refPack, fmt, DefaultLimits())
@@ -357,18 +343,18 @@ func verifyFormatPacks(repoName string, oFmt oracle.OidFormat, fmt oid.Format, p
 		}
 	}
 	if !sawRef {
-		return testMismatch{reason: "expected at least one REF_DELTA in ref pack"}
+		return oracle.Mismatch{Reason: "expected at least one REF_DELTA in ref pack"}
 	}
 	let refObjs = with context { BaseSource: EmptyBases } {
 		try MaterializePack(refPack, fmt, DefaultLimits())
 	}
 	if refObjs.Len() != oidLines.Len() {
-		return testMismatch{reason: "ref object count mismatch"}
+		return oracle.Mismatch{Reason: "ref object count mismatch"}
 	}
 	try verifyMaterializedAgainstGit(repoDir, refObjs, pathEnv)
 
 	let thinInput = revOids[revOids.Len()-1] + "\n^" + revOids[revOids.Len()-2] + "\n"
-	let thinPack = (try runGitOk(repoDir, []string{"pack-objects", "-q", "--revs", "--thin", "--stdout"}, thinInput, pathEnv, 33)).Bytes()
+	let thinPack = (try oracle.RunGitOkWith(repoDir, []string{"pack-objects", "-q", "--revs", "--thin", "--stdout"}, thinInput, pathEnv, 33)).Bytes()
 	let thinEntries = try ScanPackEntries(thinPack, fmt, DefaultLimits())
 	let mut sawThinRef = false
 	for e in thinEntries {
@@ -379,7 +365,7 @@ func verifyFormatPacks(repoName string, oFmt oracle.OidFormat, fmt oid.Format, p
 		}
 	}
 	if !sawThinRef {
-		return testMismatch{reason: "expected at least one REF_DELTA in thin pack"}
+		return oracle.Mismatch{Reason: "expected at least one REF_DELTA in thin pack"}
 	}
 
 	let mut thinMissing = false
@@ -393,7 +379,7 @@ func verifyFormatPacks(repoName string, oFmt oracle.OidFormat, fmt oid.Format, p
 		}
 	}
 	if !thinMissing {
-		return testMismatch{reason: "expected MissingBase for thin pack under EmptyBases"}
+		return oracle.Mismatch{Reason: "expected MissingBase for thin pack under EmptyBases"}
 	}
 
 	let mut bases = NewMapBases()
@@ -404,7 +390,7 @@ func verifyFormatPacks(repoName string, oFmt oracle.OidFormat, fmt oid.Format, p
 		try MaterializePack(thinPack, fmt, DefaultLimits())
 	}
 	if thinObjs.Len() == 0 {
-		return testMismatch{reason: "thin pack produced zero objects"}
+		return oracle.Mismatch{Reason: "thin pack produced zero objects"}
 	}
 	try verifyMaterializedAgainstGit(repoDir, thinObjs, pathEnv)
 }

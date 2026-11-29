@@ -51,42 +51,30 @@ let onDiskMergerSha1 = context needs fstest.TestAmbient {
 	TreeMerger: NewDiskMerger(oid.Sha1, filepath.Join([]string{fstest.TestFolder(), "law-disk-mergetree-objects"}), []string{}, fs.NewTestHost()),
 }
 
-type testFail {
-	reason string,
-}
-
 func runGit(dir string, args []string, pathEnv Map[string, string], step int) (int, string, string) fails exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
 	let res = try exec.Runner.Run(oracle.GitCommand(dir, args, pathEnv, oracle.StepEpoch(step)))
 	(res.Status, res.Stdout, res.Stderr)
 }
 
-func runGitOk(dir string, args []string, pathEnv Map[string, string], step int) string fails testFail | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
-	let (st, out, err) = try runGit(dir, args, pathEnv, step)
-	if st != 0 {
-		return testFail{reason: "git failed: " + err}
-	}
-	out
-}
-
-func check(cond bool, msg string) fails testFail {
+func check(cond bool, msg string) fails oracle.Mismatch {
 	if !cond {
-		return testFail{reason: msg}
+		return oracle.Mismatch{Reason: msg}
 	}
 }
 
-func revParseOID(repoDir string, fmt oid.Format, spec string, pathEnv Map[string, string], step int) oid.OID fails testFail | oid.BadHex | oid.WrongLength | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
-	let hexStr = strings.TrimSpace(try runGitOk(repoDir, []string{"rev-parse", spec}, pathEnv, step))
+func revParseOID(repoDir string, fmt oid.Format, spec string, pathEnv Map[string, string], step int) oid.OID fails oracle.Mismatch | oid.BadHex | oid.WrongLength | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
+	let hexStr = strings.TrimSpace(try oracle.RunGitOk(repoDir, []string{"rev-parse", spec}, pathEnv, step))
 	try oid.ParseHex(fmt, hexStr)
 }
 
-func gitMergeTreeOID(repoDir string, fmt oid.Format, ours string, theirs string, pathEnv Map[string, string], step int) (bool, oid.OID) fails testFail | oid.BadHex | oid.WrongLength | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
+func gitMergeTreeOID(repoDir string, fmt oid.Format, ours string, theirs string, pathEnv Map[string, string], step int) (bool, oid.OID) fails oracle.Mismatch | oid.BadHex | oid.WrongLength | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
 	let (st, out, err) = try runGit(repoDir, []string{"merge-tree", "--write-tree", "-z", ours, theirs}, pathEnv, step)
 	if st != 0 && st != 1 {
-		return testFail{reason: "git merge-tree unexpected exit: " + err}
+		return oracle.Mismatch{Reason: "git merge-tree unexpected exit: " + err}
 	}
 	let parts = strings.Split(out, "\x00")
 	if parts.Len() == 0 || parts[0] == "" {
-		return testFail{reason: "git merge-tree empty output"}
+		return oracle.Mismatch{Reason: "git merge-tree empty output"}
 	}
 	let treeId = try oid.ParseHex(fmt, strings.TrimSpace(parts[0]))
 	(st == 0, treeId)
@@ -126,7 +114,7 @@ func conflictKindName(k ConflictKind) string {
 	}
 }
 
-func runCleanAndDriverSuite(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv Map[string, string]) fails testFail | TreeError | DiffError | RevError | UntrustedDriver | MissingObject | StoreError | DepthExceeded | oid.BadHex | oid.WrongLength | oracle.Missing | oracle.Corrupt | oracle.Ambiguous | oracle.InvalidRef | oracle.Conflict | oracle.CommandFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs pack.ObjectStore | revisions.CommitDAG | exec.Runner | fs.Files | fs.Writes {
+func runCleanAndDriverSuite(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv Map[string, string]) fails oracle.Mismatch | TreeError | DiffError | RevError | UntrustedDriver | MissingObject | StoreError | DepthExceeded | oid.BadHex | oid.WrongLength | oracle.Missing | oracle.Corrupt | oracle.Ambiguous | oracle.InvalidRef | oracle.Conflict | oracle.CommandFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs pack.ObjectStore | revisions.CommitDAG | exec.Runner | fs.Files | fs.Writes {
 	let label = oracle.FormatName(oFmt)
 	let repoDir = try oracle.InitRepo(filepath.Join([]string{cwd, "repo-" + label}), oracle.RepoSpec{Format: oFmt, Layout: oracle.Normal, DefaultBranch: "main"}, pathEnv, oracle.BaseEpoch)
 
@@ -135,25 +123,25 @@ func runCleanAndDriverSuite(cwd string, oFmt oracle.OidFormat, fmt oid.Format, p
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "rename-me.txt"}), "alpha\nbeta\ngamma\ndelta\nepsilon\nzeta\n")
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "events.log"}), "start\n")
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "blob.bin"}), "v0\n")
-	let _ = try runGitOk(repoDir, []string{"add", "."}, pathEnv, 1)
-	let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "base"}, pathEnv, 2)
-	let _ = try runGitOk(repoDir, []string{"branch", "base"}, pathEnv, 2)
+	let _ = try oracle.RunGitOk(repoDir, []string{"add", "."}, pathEnv, 1)
+	let _ = try oracle.RunGitOk(repoDir, []string{"commit", "-q", "-m", "base"}, pathEnv, 2)
+	let _ = try oracle.RunGitOk(repoDir, []string{"branch", "base"}, pathEnv, 2)
 
-	let _ = try runGitOk(repoDir, []string{"checkout", "-q", "-b", "clean-ours", "base"}, pathEnv, 3)
+	let _ = try oracle.RunGitOk(repoDir, []string{"checkout", "-q", "-b", "clean-ours", "base"}, pathEnv, 3)
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "shared.txt"}), "line1-ours\nline2\nline3\nline4\nline5\n")
-	let _ = try runGitOk(repoDir, []string{"mv", "rename-me.txt", "renamed.txt"}, pathEnv, 4)
+	let _ = try oracle.RunGitOk(repoDir, []string{"mv", "rename-me.txt", "renamed.txt"}, pathEnv, 4)
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "events.log"}), "start\nours-event\n")
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "ours-only.txt"}), "from ours\n")
-	let _ = try runGitOk(repoDir, []string{"add", "."}, pathEnv, 5)
-	let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "clean ours"}, pathEnv, 6)
+	let _ = try oracle.RunGitOk(repoDir, []string{"add", "."}, pathEnv, 5)
+	let _ = try oracle.RunGitOk(repoDir, []string{"commit", "-q", "-m", "clean ours"}, pathEnv, 6)
 
-	let _ = try runGitOk(repoDir, []string{"checkout", "-q", "-b", "clean-theirs", "base"}, pathEnv, 7)
+	let _ = try oracle.RunGitOk(repoDir, []string{"checkout", "-q", "-b", "clean-theirs", "base"}, pathEnv, 7)
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "shared.txt"}), "line1\nline2\nline3\nline4\nline5-theirs\n")
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "rename-me.txt"}), "alpha\nbeta\ngamma\ndelta\nepsilon\nzeta-edited\n")
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "events.log"}), "start\ntheirs-event\n")
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "theirs-only.txt"}), "from theirs\n")
-	let _ = try runGitOk(repoDir, []string{"add", "."}, pathEnv, 8)
-	let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "clean theirs"}, pathEnv, 9)
+	let _ = try oracle.RunGitOk(repoDir, []string{"add", "."}, pathEnv, 8)
+	let _ = try oracle.RunGitOk(repoDir, []string{"commit", "-q", "-m", "clean theirs"}, pathEnv, 9)
 
 	let oursC = try revParseOID(repoDir, fmt, "clean-ours", pathEnv, 10)
 	let theirsC = try revParseOID(repoDir, fmt, "clean-theirs", pathEnv, 10)
@@ -165,15 +153,15 @@ func runCleanAndDriverSuite(cwd string, oFmt oracle.OidFormat, fmt oid.Format, p
 	try check(gotClean.Conflicts.Len() == 0, "expected 0 conflicts on clean merge")
 	try check(oid.Equal(gotClean.TreeOID, gitTreeId), "clean merge TreeOID disagreed with git merge-tree --write-tree")
 
-	let _ = try runGitOk(repoDir, []string{"checkout", "-q", "-b", "bin-ours", "base"}, pathEnv, 12)
+	let _ = try oracle.RunGitOk(repoDir, []string{"checkout", "-q", "-b", "bin-ours", "base"}, pathEnv, 12)
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "blob.bin"}), "v1-ours\n")
-	let _ = try runGitOk(repoDir, []string{"add", "."}, pathEnv, 13)
-	let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "bin ours"}, pathEnv, 14)
+	let _ = try oracle.RunGitOk(repoDir, []string{"add", "."}, pathEnv, 13)
+	let _ = try oracle.RunGitOk(repoDir, []string{"commit", "-q", "-m", "bin ours"}, pathEnv, 14)
 
-	let _ = try runGitOk(repoDir, []string{"checkout", "-q", "-b", "bin-theirs", "base"}, pathEnv, 15)
+	let _ = try oracle.RunGitOk(repoDir, []string{"checkout", "-q", "-b", "bin-theirs", "base"}, pathEnv, 15)
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "blob.bin"}), "v2-theirs\n")
-	let _ = try runGitOk(repoDir, []string{"add", "."}, pathEnv, 16)
-	let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "bin theirs"}, pathEnv, 17)
+	let _ = try oracle.RunGitOk(repoDir, []string{"add", "."}, pathEnv, 16)
+	let _ = try oracle.RunGitOk(repoDir, []string{"commit", "-q", "-m", "bin theirs"}, pathEnv, 17)
 
 	let binOursC = try revParseOID(repoDir, fmt, "bin-ours", pathEnv, 18)
 	let binTheirsC = try revParseOID(repoDir, fmt, "bin-theirs", pathEnv, 18)
@@ -184,7 +172,7 @@ func runCleanAndDriverSuite(cwd string, oFmt oracle.OidFormat, fmt oid.Format, p
 	try check(!gotBin.Clean, "MergeCommits must report conflict on -merge file")
 	try check(hasConflictKind(gotBin.Conflicts, "blob.bin", BinaryConflict), "expected BinaryConflict on blob.bin")
 
-	let _ = try runGitOk(repoDir, []string{"fsck", "--strict", "--full"}, pathEnv, 20)
+	let _ = try oracle.RunGitOk(repoDir, []string{"fsck", "--strict", "--full"}, pathEnv, 20)
 }
 
 // MergeTreeMatchesGitMergeTreeAndFsck: verifies clean disjoint edits, rename +
@@ -218,32 +206,32 @@ test MergeTreeConflictsAndCrissCrossMatchGit {
 		try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "moddel.txt"}), "moddel-base\n")
 		try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "rendel.txt"}), "rendel-line-1\nrendel-line-2\nrendel-line-3\n")
 		try oracle.Symlinks.CreateSymlink("target-base", filepath.Join([]string{repoDir, "link"}))
-		let _ = try runGitOk(repoDir, []string{"add", "."}, pathEnv, 1)
-		let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "root"}, pathEnv, 2)
-		let _ = try runGitOk(repoDir, []string{"branch", "root"}, pathEnv, 2)
+		let _ = try oracle.RunGitOk(repoDir, []string{"add", "."}, pathEnv, 1)
+		let _ = try oracle.RunGitOk(repoDir, []string{"commit", "-q", "-m", "root"}, pathEnv, 2)
+		let _ = try oracle.RunGitOk(repoDir, []string{"branch", "root"}, pathEnv, 2)
 
-		let _ = try runGitOk(repoDir, []string{"checkout", "-q", "-b", "conf-ours", "root"}, pathEnv, 3)
+		let _ = try oracle.RunGitOk(repoDir, []string{"checkout", "-q", "-b", "conf-ours", "root"}, pathEnv, 3)
 		try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "conflict.txt"}), "ours-line\n")
 		try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "addadd.txt"}), "ours-added\n")
 		try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "moddel.txt"}), "ours-modified\n")
-		let _ = try runGitOk(repoDir, []string{"mv", "rendel.txt", "rendel-moved.txt"}, pathEnv, 4)
+		let _ = try oracle.RunGitOk(repoDir, []string{"mv", "rendel.txt", "rendel-moved.txt"}, pathEnv, 4)
 		try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "fd"}), "i am a file\n")
 		try fs.Writes.Remove(filepath.Join([]string{repoDir, "link"}))
 		try oracle.Symlinks.CreateSymlink("target-ours", filepath.Join([]string{repoDir, "link"}))
-		let _ = try runGitOk(repoDir, []string{"add", "-A"}, pathEnv, 5)
-		let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "conf ours"}, pathEnv, 6)
+		let _ = try oracle.RunGitOk(repoDir, []string{"add", "-A"}, pathEnv, 5)
+		let _ = try oracle.RunGitOk(repoDir, []string{"commit", "-q", "-m", "conf ours"}, pathEnv, 6)
 
-		let _ = try runGitOk(repoDir, []string{"checkout", "-q", "-b", "conf-theirs", "root"}, pathEnv, 7)
+		let _ = try oracle.RunGitOk(repoDir, []string{"checkout", "-q", "-b", "conf-theirs", "root"}, pathEnv, 7)
 		try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "conflict.txt"}), "theirs-line\n")
 		try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "addadd.txt"}), "theirs-added\n")
-		let _ = try runGitOk(repoDir, []string{"rm", "-q", "moddel.txt"}, pathEnv, 8)
-		let _ = try runGitOk(repoDir, []string{"rm", "-q", "rendel.txt"}, pathEnv, 9)
+		let _ = try oracle.RunGitOk(repoDir, []string{"rm", "-q", "moddel.txt"}, pathEnv, 8)
+		let _ = try oracle.RunGitOk(repoDir, []string{"rm", "-q", "rendel.txt"}, pathEnv, 9)
 		try fs.Writes.MkdirAll(filepath.Join([]string{repoDir, "fd"}))
 		try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "fd", "child.txt"}), "i am inside a dir\n")
 		try fs.Writes.Remove(filepath.Join([]string{repoDir, "link"}))
 		try oracle.Symlinks.CreateSymlink("target-theirs", filepath.Join([]string{repoDir, "link"}))
-		let _ = try runGitOk(repoDir, []string{"add", "-A"}, pathEnv, 10)
-		let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "conf theirs"}, pathEnv, 11)
+		let _ = try oracle.RunGitOk(repoDir, []string{"add", "-A"}, pathEnv, 10)
+		let _ = try oracle.RunGitOk(repoDir, []string{"commit", "-q", "-m", "conf theirs"}, pathEnv, 11)
 
 		let coId = try revParseOID(repoDir, oid.Sha1, "conf-ours", pathEnv, 12)
 		let ctId = try revParseOID(repoDir, oid.Sha1, "conf-theirs", pathEnv, 12)
@@ -259,29 +247,29 @@ test MergeTreeConflictsAndCrissCrossMatchGit {
 		assert hasConflictKind(confRes.Conflicts, "fd", FileDirConflict)
 		assert hasConflictKind(confRes.Conflicts, "link", SymlinkConflict)
 
-		let _ = try runGitOk(repoDir, []string{"checkout", "-q", "-b", "cc-a", "root"}, pathEnv, 20)
+		let _ = try oracle.RunGitOk(repoDir, []string{"checkout", "-q", "-b", "cc-a", "root"}, pathEnv, 20)
 		try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "cc-a.txt"}), "a1\n")
-		let _ = try runGitOk(repoDir, []string{"add", "."}, pathEnv, 21)
-		let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "cc a1"}, pathEnv, 22)
-		let _ = try runGitOk(repoDir, []string{"branch", "cc-a1"}, pathEnv, 22)
+		let _ = try oracle.RunGitOk(repoDir, []string{"add", "."}, pathEnv, 21)
+		let _ = try oracle.RunGitOk(repoDir, []string{"commit", "-q", "-m", "cc a1"}, pathEnv, 22)
+		let _ = try oracle.RunGitOk(repoDir, []string{"branch", "cc-a1"}, pathEnv, 22)
 
-		let _ = try runGitOk(repoDir, []string{"checkout", "-q", "-b", "cc-b", "root"}, pathEnv, 23)
+		let _ = try oracle.RunGitOk(repoDir, []string{"checkout", "-q", "-b", "cc-b", "root"}, pathEnv, 23)
 		try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "cc-b.txt"}), "b1\n")
-		let _ = try runGitOk(repoDir, []string{"add", "."}, pathEnv, 24)
-		let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "cc b1"}, pathEnv, 25)
-		let _ = try runGitOk(repoDir, []string{"branch", "cc-b1"}, pathEnv, 25)
+		let _ = try oracle.RunGitOk(repoDir, []string{"add", "."}, pathEnv, 24)
+		let _ = try oracle.RunGitOk(repoDir, []string{"commit", "-q", "-m", "cc b1"}, pathEnv, 25)
+		let _ = try oracle.RunGitOk(repoDir, []string{"branch", "cc-b1"}, pathEnv, 25)
 
-		let _ = try runGitOk(repoDir, []string{"checkout", "-q", "cc-a"}, pathEnv, 26)
-		let _ = try runGitOk(repoDir, []string{"merge", "-q", "--no-ff", "-m", "cc a2", "cc-b1"}, pathEnv, 27)
+		let _ = try oracle.RunGitOk(repoDir, []string{"checkout", "-q", "cc-a"}, pathEnv, 26)
+		let _ = try oracle.RunGitOk(repoDir, []string{"merge", "-q", "--no-ff", "-m", "cc a2", "cc-b1"}, pathEnv, 27)
 		try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "cc-a-extra.txt"}), "a-extra\n")
-		let _ = try runGitOk(repoDir, []string{"add", "."}, pathEnv, 28)
-		let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "cc a3"}, pathEnv, 29)
+		let _ = try oracle.RunGitOk(repoDir, []string{"add", "."}, pathEnv, 28)
+		let _ = try oracle.RunGitOk(repoDir, []string{"commit", "-q", "-m", "cc a3"}, pathEnv, 29)
 
-		let _ = try runGitOk(repoDir, []string{"checkout", "-q", "cc-b"}, pathEnv, 30)
-		let _ = try runGitOk(repoDir, []string{"merge", "-q", "--no-ff", "-m", "cc b2", "cc-a1"}, pathEnv, 31)
+		let _ = try oracle.RunGitOk(repoDir, []string{"checkout", "-q", "cc-b"}, pathEnv, 30)
+		let _ = try oracle.RunGitOk(repoDir, []string{"merge", "-q", "--no-ff", "-m", "cc b2", "cc-a1"}, pathEnv, 31)
 		try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "cc-b-extra.txt"}), "b-extra\n")
-		let _ = try runGitOk(repoDir, []string{"add", "."}, pathEnv, 32)
-		let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "cc b3"}, pathEnv, 33)
+		let _ = try oracle.RunGitOk(repoDir, []string{"add", "."}, pathEnv, 32)
+		let _ = try oracle.RunGitOk(repoDir, []string{"commit", "-q", "-m", "cc b3"}, pathEnv, 33)
 
 		let ccA = try revParseOID(repoDir, oid.Sha1, "cc-a", pathEnv, 34)
 		let ccB = try revParseOID(repoDir, oid.Sha1, "cc-b", pathEnv, 34)
@@ -294,7 +282,7 @@ test MergeTreeConflictsAndCrissCrossMatchGit {
 		assert ccRes.Clean
 		assert oid.Equal(ccRes.TreeOID, gitCcTree)
 
-		let _ = try runGitOk(repoDir, []string{"fsck", "--strict", "--full"}, pathEnv, 36)
+		let _ = try oracle.RunGitOk(repoDir, []string{"fsck", "--strict", "--full"}, pathEnv, 36)
 	}
 
 	let mem = NewMemoryMerger(oid.Sha1)

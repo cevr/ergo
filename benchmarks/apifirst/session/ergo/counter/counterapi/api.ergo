@@ -1,5 +1,6 @@
 import json
 import rpc
+import scope
 import sync
 import sessionbench/counter
 
@@ -51,21 +52,14 @@ func Doc(op Op) string {
 	}
 }
 
-func valueOf(text string) json.Value {
-	json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, text) catch {
-	case _:
-		json.Null
-	}
-}
-
 // Schema is the JSON schema of op's arguments: an object whose keys are
 // its parameters' JSON keys, or the fields of its one record parameter.
 func Schema(op Op) json.Value {
 	match op {
 	case AddOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"},\"n\":{\"type\":\"integer\"}},\"required\":[\"key\",\"n\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"},\"n\":{\"type\":\"integer\"}},\"required\":[\"key\",\"n\"]}")
 	case GetOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"}},\"required\":[\"key\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"}},\"required\":[\"key\"]}")
 	}
 }
 
@@ -102,7 +96,7 @@ func NewClient(inner counter.Counter) Client {
 
 // ClientInForce is the counter.Counter that invokes the provider currently in force.
 func ClientInForce() Client needs counter.Counter {
-	let held = InForce[counter.Counter]()
+	let held = scope.InForce[counter.Counter]()
 	Client{
 		opAdd: func(entry counter.Entry) int fails counter.Negative { with held { try counter.Counter.Add(entry) } },
 		opGet: func(key string) int fails counter.Unknown { with held { try counter.Counter.Get(key) } },

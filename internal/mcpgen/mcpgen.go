@@ -228,9 +228,9 @@ func (g *gen) file(ops []rpcgen.Op, tools []*tool) string {
 	capName := g.importOf(g.pkg) + "." + g.op
 	var b strings.Builder
 	fmt.Fprintf(&b, "// Request is one call of %s: the hub's Request.\ntype Request = %sRequest\n\n", capName, g.rq)
-	b.WriteString("// valueOf is the JSON value text spells: the wire's text, so JSON.\nfunc valueOf(text string) json.Value {\njson.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, text) catch {\ncase _:\njson.Null\n}\n}\n\n")
+	b.WriteString("")
 	b.WriteString("// textOf is v's JSON text.\nfunc textOf(v json.Value) string { json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v) }\n\n")
-	b.WriteString("// untagged is v without its \"_tag\" member: a variant's record as a\n// tool's arguments.\nfunc untagged(v json.Value) json.Value {\nmatch v {\ncase json.Object as o:\nlet mut members = []json.Member{}\nfor m in o.Members {\nif m.Key != \"_tag\" {\nmembers = members.Append(m)\n}\n}\njson.Object{Members: members}\ncase json.Null, json.Boolean, json.Num, json.Str, json.Array:\nv\n}\n}\n\n")
+	b.WriteString("")
 
 	var names []string
 	for _, t := range tools {
@@ -248,7 +248,7 @@ func (g *gen) file(ops []rpcgen.Op, tools []*tool) string {
 	for _, t := range tools {
 		fmt.Fprintf(&b, "case %s:\n%sSchema(%s%sOp)\n", lit(t.name), g.rq, g.rq, t.op.Name)
 	}
-	b.WriteString("case _:\nvalueOf(\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{}}\")\n}\n}\n\n")
+	b.WriteString("case _:\njson.Literal(\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{}}\")\n}\n}\n\n")
 
 	b.WriteString("// Call is the Request that a call of the tool name with arguments asks\n// for: arguments that are not the tool's fail ToolError, a name that is\n// no tool's UnknownTool.\nfunc Call(name string, arguments json.Value) Request fails mcp.ToolError | mcp.UnknownTool {\nlet text = match name {\n")
 	for _, t := range tools {
@@ -268,9 +268,9 @@ func (g *gen) file(ops []rpcgen.Op, tools []*tool) string {
 		case len(t.op.Params) == 0:
 			fmt.Fprintf(&b, "case %s:\n(%s, json.Object{Members: []json.Member{}})\n", v, lit(t.name))
 		case t.flat != "":
-			fmt.Fprintf(&b, "case %s as x:\n(%s, untagged(valueOf(rpc.Encode(x.%s))))\n", v, lit(t.name), rpcgen.FieldName(t.op.Params[0].Name))
+			fmt.Fprintf(&b, "case %s as x:\n(%s, json.Omit(json.Literal(rpc.Encode(x.%s)), \"_tag\"))\n", v, lit(t.name), rpcgen.FieldName(t.op.Params[0].Name))
 		default:
-			fmt.Fprintf(&b, "case %s as x:\n(%s, untagged(valueOf(rpc.Encode(x))))\n", v, lit(t.name))
+			fmt.Fprintf(&b, "case %s as x:\n(%s, json.Omit(json.Literal(rpc.Encode(x)), \"_tag\"))\n", v, lit(t.name))
 		}
 	}
 	b.WriteString("}\n}\n\n")
@@ -282,7 +282,7 @@ func (g *gen) file(ops []rpcgen.Op, tools []*tool) string {
 		if t.op.Result == nil {
 			fmt.Fprintf(&b, "case %s:\njson.Null\n", reply)
 		} else {
-			fmt.Fprintf(&b, "case %s as reply:\nvalueOf(rpc.Encode(reply.Value))\n", reply)
+			fmt.Fprintf(&b, "case %s as reply:\njson.Literal(rpc.Encode(reply.Value))\n", reply)
 		}
 	}
 	fmt.Fprintf(&b, "}\ncase %sRejected as rejected:\nmatch rejected.Failure {\n", g.rq)
@@ -341,8 +341,8 @@ func (g *gen) file(ops []rpcgen.Op, tools []*tool) string {
 	fmt.Fprintf(&b, "// Tools are the tools of the %s in force, one per operation, in its order.\nfunc Tools() []mcp.Tool needs %s {\nlet held = scope.InForce[%s]()\ntoolsOver(func(r Request) %sOutcome {\nwith held { %sCall(r) }\n})\n}\n\n", capName, capName, capName, g.rq, g.rq)
 
 	fmt.Fprintf(&b, "// carry is c through the protocol: the tools/call message of its tool,\n// answered by module mcp's Handle over tools whose answer is answer, and\n// the result read back (ReadAnswer). Delivery can fail separately from\n// answer's outcome.\nfunc carry(c Request, answer own func(c Request) %sOutcome) %sOutcome fails rpc.Transport {\n", g.rq, g.rq)
-	b.WriteString("let server = mcp.Server{Name: \"carry\", Version: \"1\", Tools: toolsOver(answer)}\nlet (name, arguments) = Arguments(c)\nlet message = \"{\\\"jsonrpc\\\":\\\"2.0\\\",\\\"id\\\":1,\\\"method\\\":\\\"tools/call\\\",\\\"params\\\":{\\\"name\\\":\" + rpc.Encode(name) + \",\\\"arguments\\\":\" + textOf(arguments) + \"}}\"\n")
-	b.WriteString("match mcp.Handle(server, message) {\ncase mcp.Answered as a:\nlet result = json.Decode(json.Codec[mcp.Called]{MaxBytes: 0, MaxDepth: 0}, a.Result) catch {\ncase _:\nreturn rpc.Transport{Reason: \"a tool's result is not one: \" + a.Result}\n}\ntry ReadAnswer(c, result)\ncase mcp.Refused as e:\nreturn rpc.Transport{Reason: \"the server refused the call: \" + e.Message}\ncase mcp.Silent:\nreturn rpc.Transport{Reason: \"the server did not answer the call\"}\n}\n}\n\n")
+	b.WriteString("let (name, arguments) = Arguments(c)\nlet result = try mcp.CallThrough(mcp.Server{Name: \"carry\", Version: \"1\", Tools: toolsOver(answer)}, name, arguments)\ntry ReadAnswer(c, result)\n}\n\n")
+	b.WriteString("")
 	fmt.Fprintf(&b, "// Wire is the protocol as a transport of the hub's calls.\ntype Wire {} implements %s.Transport[Request, %sOutcome, rpc.Transport]\n\n", g.stdAPI, g.rq)
 	fmt.Fprintf(&b, "// Carry is carry.\nfunc Carry(w Wire, c Request, answer own func(c Request) %sOutcome) %sOutcome fails rpc.Transport { try carry(c, answer) }\n\n", g.rq, g.rq)
 	fmt.Fprintf(&b, "// Agrees: the protocol carries every call and every outcome the call\n// can have unchanged.\nlaw Agrees(r Request, g %sGiven) { %s.Agrees[Request, %sOutcome, rpc.Transport](Wire, r, %sOutcomeOf(r, g)) }\n\n", g.rq, g.stdAPI, g.rq, g.rq)

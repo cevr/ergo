@@ -21,20 +21,6 @@ let onDefaultWriterSha256 = context {
 	IndexWriter: NewDefaultIndexWriter(oid.Sha256),
 }
 
-type testFail {
-	reason string,
-}
-
-func runGitOk(dir string, args []string, stdin string, pathEnv Map[string, string], step int) string fails testFail | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
-	let base = oracle.GitCommand(dir, args, pathEnv, oracle.StepEpoch(step))
-	let cmd = if stdin == "" { base } else { exec.WithStdin(base, stdin) }
-	let res = try exec.Runner.Run(cmd)
-	if res.Status != 0 {
-		return testFail{reason: "git failed: " + res.Stderr}
-	}
-	res.Stdout
-}
-
 func makeIndexEntry(path string, mode uint32, id oid.OID, size int, stage int, skipWT bool, intentAdd bool) index.Entry {
 	index.Entry{
 		CTimeSec:     uint32(0),
@@ -57,7 +43,7 @@ func makeIndexEntry(path string, mode uint32, id oid.OID, size int, stage int, s
 	}
 }
 
-func verifyFormatWriteIndex(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv Map[string, string], host fs.Host) fails testFail | InvalidPath | DuplicateEntry | InvalidStage | InvalidMode | UnmergedIndex | Collision | LockFailed | ObjectFailed | loose.Collision | loose.IOFailed | root.NotARepository | root.BadGitDirFile | root.BadCommonDir | root.UnsupportedVersion | root.UnsupportedExtension | root.UntrustedPath | root.PathEscape | root.AlternateCycle | root.AlternateDepthExceeded | root.ConfigSyntax | root.ConfigBadValue | root.IncludeCycle | root.IncludeDepthExceeded | root.IncludeRefused | oracle.Missing | oracle.Corrupt | oracle.Ambiguous | oracle.InvalidRef | oracle.Conflict | oracle.CommandFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs exec.Runner | fs.Files | fs.Writes | oracle.Symlinks | locks.LockOps {
+func verifyFormatWriteIndex(cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv Map[string, string], host fs.Host) fails oracle.Mismatch | InvalidPath | DuplicateEntry | InvalidStage | InvalidMode | UnmergedIndex | Collision | LockFailed | ObjectFailed | loose.Collision | loose.IOFailed | root.NotARepository | root.BadGitDirFile | root.BadCommonDir | root.UnsupportedVersion | root.UnsupportedExtension | root.UntrustedPath | root.PathEscape | root.AlternateCycle | root.AlternateDepthExceeded | root.ConfigSyntax | root.ConfigBadValue | root.IncludeCycle | root.IncludeDepthExceeded | root.IncludeRefused | oracle.Missing | oracle.Corrupt | oracle.Ambiguous | oracle.InvalidRef | oracle.Conflict | oracle.CommandFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs exec.Runner | fs.Files | fs.Writes | oracle.Symlinks | locks.LockOps {
 	let label = oracle.FormatName(oFmt)
 	let repoDir = try oracle.InitRepo(filepath.Join([]string{cwd, "windex-" + label}), oracle.RepoSpec{Format: oFmt, Layout: oracle.Normal, DefaultBranch: "main"}, pathEnv, oracle.BaseEpoch)
 	let layout = try root.Discover(repoDir, root.DiscoverOptions{CeilingDirs: []string{cwd}, Trust: root.ConfinedTrust(cwd)})
@@ -94,30 +80,30 @@ func verifyFormatWriteIndex(cwd string, oFmt oracle.OidFormat, fmt oid.Format, p
 	let indexPath = filepath.Join([]string{layout.GitDir, "index"})
 	try WriteIndex(fmt, indexPath, entries, locks.Durable)
 
-	let lsFiles = try runGitOk(repoDir, []string{"ls-files", "-s", "-z"}, "", pathEnv, 1)
+	let lsFiles = try oracle.RunGitOkWith(repoDir, []string{"ls-files", "-s", "-z"}, "", pathEnv, 1)
 	let recs = strings.Split(strings.TrimSuffix(lsFiles, "\x00"), "\x00")
 	if recs.Len() != 5 {
-		return testFail{reason: "git ls-files -s expected 5 entries, got \(recs.Len())"}
+		return oracle.Mismatch{Reason: "git ls-files -s expected 5 entries, got \(recs.Len())"}
 	}
 	if !strings.Contains(lsFiles, "100644 "+oid.Hex(id1)+" 0\ta-file\x00") ||
 		!strings.Contains(lsFiles, "100755 "+oid.Hex(id3)+" 0\trun.sh\x00") ||
 		!strings.Contains(lsFiles, "120000 "+oid.Hex(idSym)+" 0\tlink\x00") {
-		return testFail{reason: "git ls-files -s mismatch: " + lsFiles}
+		return oracle.Mismatch{Reason: "git ls-files -s mismatch: " + lsFiles}
 	}
 
-	let gitTreeHex = strings.TrimSpace(try runGitOk(repoDir, []string{"write-tree"}, "", pathEnv, 2))
+	let gitTreeHex = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"write-tree"}, "", pathEnv, 2))
 	let ergoTreeOid = with context { loose.Objects: diskLoose } {
 		try WriteTree(fmt, entries)
 	}
 	if oid.Hex(ergoTreeOid) != gitTreeHex {
-		return testFail{reason: "WriteTree OID mismatch: got \(oid.Hex(ergoTreeOid)), want \(gitTreeHex)"}
+		return oracle.Mismatch{Reason: "WriteTree OID mismatch: got \(oid.Hex(ergoTreeOid)), want \(gitTreeHex)"}
 	}
 
-	let _ = try runGitOk(repoDir, []string{"fsck", "--strict", "--full"}, "", pathEnv, 3)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"fsck", "--strict", "--full"}, "", pathEnv, 3)
 
-	let statusOut = try runGitOk(repoDir, []string{"status", "--porcelain=v1", "-z"}, "", pathEnv, 4)
+	let statusOut = try oracle.RunGitOkWith(repoDir, []string{"status", "--porcelain=v1", "-z"}, "", pathEnv, 4)
 	if !strings.Contains(statusOut, "A  a-file\x00") || !strings.Contains(statusOut, "A  a/inner.txt\x00") || !strings.Contains(statusOut, "A  run.sh\x00") {
-		return testFail{reason: "git status did not recognize written index entries: " + statusOut}
+		return oracle.Mismatch{Reason: "git status did not recognize written index entries: " + statusOut}
 	}
 
 	let indexBeforeSnap = (try fs.Files.ReadFile(indexPath)).Bytes()
@@ -126,11 +112,11 @@ func verifyFormatWriteIndex(cwd string, oFmt oracle.OidFormat, fmt oid.Format, p
 		try BuildSnapshotTree(fmt, entries, []index.Entry{makeIndexEntry("snap.txt", index.ModeRegular, extraId, 14, 0, false, false)}, []string{"a0"})
 	}
 	if oid.Equal(snapTreeOid, ergoTreeOid) {
-		return testFail{reason: "snapshot tree should differ from base index tree"}
+		return oracle.Mismatch{Reason: "snapshot tree should differ from base index tree"}
 	}
 	let indexAfterSnap = (try fs.Files.ReadFile(indexPath)).Bytes()
 	if !slices.Equal(indexBeforeSnap, indexAfterSnap) {
-		return testFail{reason: "BuildSnapshotTree mutated on-disk .git/index"}
+		return oracle.Mismatch{Reason: "BuildSnapshotTree mutated on-disk .git/index"}
 	}
 
 	let unmerged = []index.Entry{makeIndexEntry("bad.txt", index.ModeRegular, id1, f1.Len(), 2, false, false)}
@@ -145,7 +131,7 @@ func verifyFormatWriteIndex(cwd string, oFmt oracle.OidFormat, fmt oid.Format, p
 		}
 	}
 	if !sawUnmerged {
-		return testFail{reason: "WriteTree failed to reject unmerged stage 2 entry"}
+		return oracle.Mismatch{Reason: "WriteTree failed to reject unmerged stage 2 entry"}
 	}
 
 	let v3Entries = []index.Entry{
@@ -153,9 +139,9 @@ func verifyFormatWriteIndex(cwd string, oFmt oracle.OidFormat, fmt oid.Format, p
 		makeIndexEntry("a0", index.ModeRegular, id4, f4.Len(), 0, false, true),
 	}
 	try WriteIndex(fmt, indexPath, v3Entries, locks.Durable)
-	let v3Ls = try runGitOk(repoDir, []string{"ls-files", "-v", "-z"}, "", pathEnv, 5)
+	let v3Ls = try oracle.RunGitOkWith(repoDir, []string{"ls-files", "-v", "-z"}, "", pathEnv, 5)
 	if !strings.Contains(v3Ls, "S a-file\x00") {
-		return testFail{reason: "C git did not recognize v3 SkipWorktree flag: " + v3Ls}
+		return oracle.Mismatch{Reason: "C git did not recognize v3 SkipWorktree flag: " + v3Ls}
 	}
 
 	let memLocks = locks.NewMemoryWithFault(Map[string, string]{"idx": "original-bytes"}, locks.EdgeWrite)
@@ -169,7 +155,7 @@ func verifyFormatWriteIndex(cwd string, oFmt oracle.OidFormat, fmt oid.Format, p
 	}
 	let wantOrig = option.Some[string]{Value: "original-bytes"}
 	if !sawLockFail || memLocks.ReadTarget("idx") != wantOrig || memLocks.LockExists("idx.lock") {
-		return testFail{reason: "failed WriteIndex mutated target or leaked lock"}
+		return oracle.Mismatch{Reason: "failed WriteIndex mutated target or leaked lock"}
 	}
 }
 

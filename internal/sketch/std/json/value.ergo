@@ -25,6 +25,78 @@ func WireForm(x Value) stdcodec.WireBare     { stdcodec.WireBare }
 func WireForm(x Num) stdcodec.WireNumberText { stdcodec.WireNumberText }
 func WireForm(x Object) stdcodec.WireMembers { stdcodec.WireMembers }
 
+// Literal is the value text spells, or Null when text is not one JSON
+// value: a schema or an encoding a program wrote itself, read back.
+func Literal(text string) Value {
+	Decode(c[Value](), text) catch {
+	case _:
+		Null
+	}
+}
+
+// LiteralReadsJSONElseNull: Literal reads a JSON text as Decode does,
+// and a text with a stray comma after it as Null.
+law LiteralReadsJSONElseNull(d doc) {
+	let tail = match Literal(spell(d, "") + ",") {
+	case Null:
+		true
+	case Boolean, Num, Str, Array, Object:
+		false
+	}
+	tail && Encode(c[Value](), Literal(spell(d, " \n\t\r"))) == spell(d, "")
+}
+
+// Omit is v without its members named key when v is an object, else v:
+// a variant's record without its "_tag" as a tool's arguments.
+func Omit(v Value, key string) Value {
+	match v {
+	case Object as o:
+		let mut members = []Member{}
+		for m in o.Members {
+			if m.Key != key {
+				members = members.Append(m)
+			}
+		}
+		Object{Members: members}
+	case Null, Boolean, Num, Str, Array:
+		v
+	}
+}
+
+// OmitDropsOnlyTheKey: of an object, Omit of one of its keys leaves no
+// member of that key, keeps the count of the others, and a second Omit
+// changes nothing; any value but an object it leaves as it is.
+law OmitDropsOnlyTheKey(d doc, pick int) {
+	let v = Literal(spell(d, ""))
+	match v {
+	case Object as o:
+		if o.Members.Len() == 0 {
+			return Encode(c[Value](), Omit(v, "_tag")) == Encode(c[Value](), v)
+		}
+		let key = o.Members[((pick%o.Members.Len())+o.Members.Len())%o.Members.Len()].Key
+		let mut others = 0
+		for m in o.Members {
+			if m.Key != key {
+				others = others + 1
+			}
+		}
+		let out = Omit(v, key)
+		match out {
+		case Object as w:
+			for m in w.Members {
+				if m.Key == key {
+					return false
+				}
+			}
+			w.Members.Len() == others && Encode(c[Value](), Omit(out, key)) == Encode(c[Value](), out)
+		case Null, Boolean, Num, Str, Array:
+			false
+		}
+	case Null, Boolean, Num, Str, Array:
+		Encode(c[Value](), Omit(v, "_tag")) == Encode(c[Value](), v)
+	}
+}
+
 // IntNumber is n's number.
 func IntNumber(n int64) Num { Num{text: strconv.FormatInt(n, 10)} }
 

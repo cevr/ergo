@@ -250,6 +250,46 @@
       "to": "\tlet imm7 = uint32(0x02)\n",
       "rule": "A64Prologue must pre-decrement SP by 16 bytes (imm7 = -2 = 0x7e).",
       "killers": ["compiler/objfmt:Arm64UndefinedLabelAndEncodingExact"]
+    },
+    {
+      "name": "objfmt-link-pc32-drops-place",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkApply",
+      "from": "\t\t\t\tlet v = s + a - p\n\t\t\t\tif !fitsS32(v) {\n\t\t\t\t\treturn linkRefuse(\"reloc\", \"input \\(i): relocation \\(r) to \\(d.SymNames[sym]) overflows 32 bits\")\n",
+      "to": "\t\t\t\tlet v = s + a\n\t\t\t\tif !fitsS32(v - p) {\n\t\t\t\t\treturn linkRefuse(\"reloc\", \"input \\(i): relocation \\(r) to \\(d.SymNames[sym]) overflows 32 bits\")\n",
+      "rule": "A PC-relative or PLT relocation patches S + A - P, never the absolute S + A. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:LinkStartsNoProcess", "compiler/objfmt:InProcessLinkAgreesWithLd"]
+    },
+    {
+      "name": "objfmt-link-reloc-uncounted",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkApply",
+      "from": "\t\t\tst.RelocsApplied = st.RelocsApplied + 1\n",
+      "to": "\t\t\tst.RelocsApplied = st.RelocsApplied + 0\n",
+      "rule": "Every relocation the link patches is counted: RelocsApplied equals the relocations in the inputs. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:LinkStartsNoProcess"]
+    },
+    {
+      "name": "objfmt-link-section-copied-twice",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkELF64",
+      "from": "\tlinkCopyClass(&w, ins, lay, lkRodata, &st)\n",
+      "to": "\tlinkCopyClass(&w, ins, lay, lkRodata, &st)\n\tlinkCopyClass(&w, ins, lay, lkRodata, &st)\n",
+      "rule": "Each loaded input section is copied into the image once. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:LinkStartsNoProcess"]
+    },
+    {
+      "name": "objfmt-link-undefined-is-zero",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkResolve",
+      "from": "\t\t\t\tif ls.ins[i].d.SymBinds[s] != BindWeak {\n",
+      "to": "\t\t\t\tif false {\n",
+      "rule": "A strong undefined symbol is a typed NotLinked naming it, never address 0. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:LinkRefusesWhatItDoesNotLink"]
     }
   ]
 }

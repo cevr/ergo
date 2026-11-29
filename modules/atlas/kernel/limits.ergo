@@ -140,7 +140,7 @@ func CanRoleWaitOnSubagents(role subagent.AgentRole) bool {
 	match role {
 	case subagent.RoleRoot:
 		false
-	case subagent.RolePlanner, subagent.RoleImplementor, subagent.RoleVerifier, subagent.RoleReviewer, subagent.RoleWorker:
+	case subagent.RoleImplementor, subagent.RoleVerifier, subagent.RoleWorker:
 		true
 	}
 }

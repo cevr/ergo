@@ -2,29 +2,8 @@ import filepath
 import fs
 import hex
 import option
-import sha1dc
-import sha256
 import slices
 import github.com/cevr/ergo/modules/git/oid
-
-func computeIndexDigest(format oid.Format, data []byte) []byte fails ChecksumMismatch {
-	match format {
-	case oid.Sha1:
-		let d = sha1dc.Sum(data) catch {
-		case sha1dc.CollisionDetected as c:
-			return ChecksumMismatch{Expected: "collision-free", Got: hex.Encode(c.Digest)}
-		}
-		let mut out = slices.WithCapacity[byte](20)
-		for i in 0..20 {
-			out = out.Append(d[i])
-		}
-		out
-	case oid.Sha256:
-		let h = sha256.New()
-		h.Write(data.Text())
-		h.Digest().Bytes()
-	}
-}
 
 func verifyIndexChecksum(format oid.Format, raw []byte) oid.OID fails Truncated | ChecksumMismatch {
 	let hashLen = oid.ByteLen(format)
@@ -33,7 +12,10 @@ func verifyIndexChecksum(format oid.Format, raw []byte) oid.OID fails Truncated 
 	}
 	let bodyEnd = raw.Len() - hashLen
 	let want = raw[bodyEnd:]
-	let got = try computeIndexDigest(format, raw[:bodyEnd])
+	let got = oid.Digest(format, raw[:bodyEnd]) catch {
+	case oid.Collision as c:
+		return ChecksumMismatch{Expected: "collision-free", Got: c.Digest}
+	}
 	if !slices.Equal(got, want) {
 		return ChecksumMismatch{
 			Expected: hex.Encode(want.Text()),

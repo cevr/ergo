@@ -170,8 +170,8 @@
       "name": "selfhost-gen-mcp-flat-param",
       "origin": "wf10 SELFHOST-PROJECTIONS",
       "file": "compiler/gen/mcp.ergo",
-      "from": "\t\t} else if tFlats[ti] != \"\" {\n\t\t\tlet p0 = int(ot.ParamStart[oi])\n\t\t\t(*b).WriteString(\"case \" + v + \" as x:\\n(\" + Lit(tNames[ti]) + \", untagged(valueOf(rpc.Encode(x.\" + ft.FieldName[p0] + \"))))\\n\")\n",
-      "to": "\t\t} else if false && tFlats[ti] != \"\" {\n\t\t\tlet p0 = int(ot.ParamStart[oi])\n\t\t\t(*b).WriteString(\"case \" + v + \" as x:\\n(\" + Lit(tNames[ti]) + \", untagged(valueOf(rpc.Encode(x.\" + ft.FieldName[p0] + \"))))\\n\")\n",
+      "from": "\t\t} else if tFlats[ti] != \"\" {\n\t\t\tlet p0 = int(ot.ParamStart[oi])\n\t\t\t(*b).WriteString(\"case \" + v + \" as x:\\n(\" + Lit(tNames[ti]) + \", json.Omit(json.Literal(rpc.Encode(x.\" + ft.FieldName[p0] + \")), \\\"_tag\\\"))\\n\")\n",
+      "to": "\t\t} else if false && tFlats[ti] != \"\" {\n\t\t\tlet p0 = int(ot.ParamStart[oi])\n\t\t\t(*b).WriteString(\"case \" + v + \" as x:\\n(\" + Lit(tNames[ti]) + \", json.Omit(json.Literal(rpc.Encode(x.\" + ft.FieldName[p0] + \")), \\\"_tag\\\"))\\n\")\n",
       "rule": "GenerateMCP unwraps single-record parameter payloads cleanly in Arguments.",
       "killers": [
         "internal/selfhostcheck:TestCompilerGenFast"

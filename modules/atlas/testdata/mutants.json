@@ -1838,11 +1838,62 @@
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/serve/handover.ergo",
       "decl": "CommitReady",
-      "from": "\th1 == cutover.OwnerNew && h2 == cutover.OwnerNew\n",
-      "to": "\th1 == cutover.OwnerNew || h2 == cutover.OwnerNew\n",
+      "from": "\th1 == cutover.OwnerNew && h2 == cutover.OwnerNew && h3 == cutover.OwnerNew\n",
+      "to": "\th1 == cutover.OwnerNew || h2 == cutover.OwnerNew && h3 == cutover.OwnerNew\n",
       "rule": "The successor persists the cutover commit only after it adopted every transferred socket.",
       "killers": [
         "modules/atlas/serve:law:CommitCutoverNeedsEveryDescriptor"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-commit-without-terminal",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/serve/handover.ergo",
+      "decl": "CommitReady",
+      "from": "func CommitReady(h1 cutover.LeaseOwner, h2 cutover.LeaseOwner, h3 cutover.LeaseOwner) bool {\n\th1 == cutover.OwnerNew && h2 == cutover.OwnerNew && h3 == cutover.OwnerNew\n",
+      "to": "func CommitReady(h1 cutover.LeaseOwner, h2 cutover.LeaseOwner, h3 cutover.LeaseOwner) bool {\n\th1 == cutover.OwnerNew && h2 == cutover.OwnerNew\n",
+      "rule": "The commit waits for the terminal child (H3) too; committing without it leaves the child with an old daemon that then exits and drops it.",
+      "killers": [
+        "modules/atlas/serve:law:HandoverLifecycle.ZeroSilentDrops",
+        "modules/atlas/serve:law:CommitCutoverNeedsEveryDescriptor"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-stale-reaper",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/serve/handover.ergo",
+      "decl": "ObservesChildExit",
+      "from": "\th3 == me && observed == 0 && (me == cutover.OwnerOld || commitPersisted)\n",
+      "to": "\tobserved == 0 && (me == cutover.OwnerOld || commitPersisted)\n",
+      "rule": "Only the terminal child's owner collects its exit; the old daemon never reaps a child it handed over.",
+      "killers": [
+        "modules/atlas/serve:law:HandoverLifecycle.ChildExitObservedOnceByOwner",
+        "modules/atlas/serve:law:OldObservesChildExitAsOwner"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-new-reaps-before-commit",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/serve/handover.ergo",
+      "decl": "ObservesChildExit",
+      "from": "\th3 == me && observed == 0 && (me == cutover.OwnerOld || commitPersisted)\n",
+      "to": "\th3 == me && observed == 0\n",
+      "rule": "The successor collects the terminal child's exit only once the commit persisted; before it an abort may hand the child back.",
+      "killers": [
+        "modules/atlas/serve:law:NewObservesChildExitAfterCommit"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-rollback-keeps-terminal-new",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/serve/handover.ergo",
+      "decl": "rollback",
+      "from": "\tw.OwnerH3 = OwnerAfterRollback(w.OwnerH3)\n",
+      "to": "\tw.OwnerH3 = w.OwnerH3\n",
+      "rule": "An abort before the commit hands the terminal child back to the old daemon with the sockets.",
+      "killers": [
+        "modules/atlas/serve:law:HandoverLifecycle.SafeRollbackBeforeCommit",
+        "modules/atlas/serve:law:AbortBeforeCommitRestoresOld"
       ]
     },
     {
@@ -1870,6 +1921,223 @@
         "modules/atlas/serve:law:HandoverLifecycle.NoSplitBrainAfterCommit",
         "modules/atlas/serve:law:OldCannotActAfterCommit"
       ]
+    },
+    {
+      "name": "atlas-serve-core-unit-lands-unverified",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/subagent/unit.ergo",
+      "decl": "MayLand",
+      "from": "\tp == UnitVerifying && verified\n",
+      "to": "\tp == UnitVerifying\n",
+      "rule": "A unit lands only a head a verifier's run proved.",
+      "killers": [
+        "modules/atlas/subagent:law:UnitLifecycle.LandsOnlyAVerifiedHead",
+        "modules/atlas/subagent:law:LandNeedsAPassedRun"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-planner-accepted",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/subagent/unit.ergo",
+      "decl": "RetiredRole",
+      "from": "\tr == \"planner\" || r == \"reviewer\"\n",
+      "to": "\tr == \"reviewer\"\n",
+      "rule": "A request naming the retired planner role is refused.",
+      "killers": [
+        "modules/atlas/subagent:law:RetiredRolesRefused"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-substitution-untold",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/held.ergo",
+      "decl": "MustTell",
+      "from": "\trefused || asked != given\n",
+      "to": "\trefused\n",
+      "rule": "A start run on another model than asked is told to its session and orchestrator.",
+      "killers": [
+        "modules/atlas/refusal:law:SubstitutionRunsAndIsTold"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-reports-asked-model",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/held.ergo",
+      "decl": "ReportedModel",
+      "from": "func ReportedModel[T](_ T, given T) T {\n\tgiven\n",
+      "to": "func ReportedModel[T](asked T, given T) T {\n\tasked\n",
+      "rule": "The model reported is the model the provider gave, never the one asked.",
+      "killers": [
+        "modules/atlas/refusal:law:HeldStartLifecycle.ModelUsedIsModelReported",
+        "modules/atlas/refusal:law:RefusalHoldsAndTellsBoth"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-steer-after-end",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/held.ergo",
+      "decl": "AcceptsSteer",
+      "from": "\tp == StartHeld || p == StartSteered\n",
+      "to": "\tp != StartAsked\n",
+      "rule": "A steer reaches a held start once; an ended start takes no more.",
+      "killers": [
+        "modules/atlas/refusal:law:HeldStartLifecycle.CancelledStartNeverResumes",
+        "modules/atlas/refusal:law:OutsideCancelEndsAHeldStart"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-resume-after-cancel",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/held.ergo",
+      "decl": "MayResume",
+      "from": "func MayResume(p StartPhase) bool {\n\tp == StartHeld\n",
+      "to": "func MayResume(p StartPhase) bool {\n\tp == StartHeld || p == StartCancelled\n",
+      "rule": "A cancelled start never resumes when its hold ends.",
+      "killers": [
+        "modules/atlas/refusal:law:HeldStartLifecycle.CancelledStartNeverResumes",
+        "modules/atlas/refusal:law:HoldEndResumesOnlyHeld"
+      ]
+    },
+    {
+      "name": "state-image-header-crc-unchecked",
+      "origin": "STATE-IMAGE-MMAP-V1",
+      "file": "modules/atlas/stateimage/view.ergo",
+      "decl": "header",
+      "from": "\tif uint64(crcText(t, 0, headerBytes-8)) != wordAt(t, headerBytes-8) {\n",
+      "to": "\tif false && uint64(crcText(t, 0, headerBytes-8)) != wordAt(t, headerBytes-8) {\n",
+      "rule": "A bit flipped in the header is refused: the header's CRC-32C is checked before any of its words is trusted.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/stateimage:law:Images.FlippedIsRefused"
+        ]
+      }
+    },
+    {
+      "name": "state-image-table-crc-unchecked",
+      "origin": "STATE-IMAGE-MMAP-V1",
+      "file": "modules/atlas/stateimage/view.ergo",
+      "decl": "header",
+      "from": "\tif uint64(crcText(t, headerBytes, int(b.dataStart))) != wordAt(t, 40) {\n",
+      "to": "\tif false && uint64(crcText(t, headerBytes, int(b.dataStart))) != wordAt(t, 40) {\n",
+      "rule": "A bit flipped in the section table or the kinds' names is refused by the table's CRC-32C.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/stateimage:law:Images.FlippedIsRefused"
+        ]
+      }
+    },
+    {
+      "name": "state-image-section-crc-unchecked",
+      "origin": "STATE-IMAGE-MMAP-V1",
+      "file": "modules/atlas/stateimage/view.ergo",
+      "decl": "entry",
+      "from": "\tif uint64(crcText(t, int(next), int(next+dataLen+heapLen))) != wordAt(t, e+56) {\n",
+      "to": "\tif false && uint64(crcText(t, int(next), int(next+dataLen+heapLen))) != wordAt(t, e+56) {\n",
+      "rule": "A bit flipped in a section's words or heap is refused by that section's CRC-32C, never mapped out as a state.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/stateimage:law:Images.FlippedIsRefused"
+        ]
+      }
+    },
+    {
+      "name": "state-image-version-unchecked",
+      "origin": "STATE-IMAGE-MMAP-V1",
+      "file": "modules/atlas/stateimage/view.ergo",
+      "decl": "header",
+      "from": "\tif version != Version {\n",
+      "to": "\tif false {\n",
+      "rule": "An image of a format version other than Version is refused as UnknownVersion naming it.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/stateimage:law:Images.UnknownVersionIsRefused"
+        ]
+      }
+    },
+    {
+      "name": "state-image-truncation-unchecked",
+      "origin": "STATE-IMAGE-MMAP-V1",
+      "file": "modules/atlas/stateimage/view.ergo",
+      "decl": "header",
+      "from": "\tif b.fileSize > uint64(size) {\n",
+      "to": "\tif false {\n",
+      "rule": "An image shorter than its header says is refused as Truncated.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/stateimage:law:Images.TruncatedIsRefused"
+        ]
+      }
+    },
+    {
+      "name": "state-image-schema-unchecked",
+      "origin": "STATE-IMAGE-MMAP-V1",
+      "file": "modules/atlas/stateimage/view.ergo",
+      "decl": "find",
+      "from": "\t\t\tif s.head.schema != want || s.head.words != l.Words {\n",
+      "to": "\t\t\tif s.head.words != l.Words {\n",
+      "rule": "A section read with a layout of another schema fails SchemaMismatch.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/stateimage:law:Images.SchemaChangeIsRefused"
+        ]
+      }
+    },
+    {
+      "name": "state-image-text-offset-lost",
+      "origin": "STATE-IMAGE-MMAP-V1",
+      "file": "modules/atlas/stateimage/image.ergo",
+      "decl": "PutText",
+      "from": "\tf.words = f.words.Append(uint64(f.heap.Len())).Append(uint64(s.Len()))\n",
+      "to": "\tf.words = f.words.Append(uint64(0)).Append(uint64(s.Len()))\n",
+      "rule": "A text field records its own offset in the section's heap, so every state's texts read back as written.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/stateimage:law:Images.WriteThenOpenIsEqual"
+        ]
+      }
+    },
+    {
+      "name": "state-image-width-unchecked",
+      "origin": "STATE-IMAGE-MMAP-V1",
+      "file": "modules/atlas/stateimage/image.ergo",
+      "decl": "Add",
+      "from": "\t\tif f.words.Len()-before != l.Words {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A layout whose Put writes another number of words than it says is refused as BadLayout, so every record has the section's width.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/stateimage:law:AddRefusesAWrongWidth"
+        ]
+      }
+    },
+    {
+      "name": "state-image-open-copies",
+      "origin": "STATE-IMAGE-MMAP-V1",
+      "file": "modules/atlas/stateimage/images.ergo",
+      "decl": "Open",
+      "from": "\ttry check(try fs.MapBounded(h.files, path, MaxImage), path)\n",
+      "to": "\ttry check(fs.MapText(try fs.ReadFile(h.files, path)), path)\n",
+      "rule": "Open maps the image's file read-only, never a copy of its text.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/stateimage:law:Images.OpenMapsTheFile"
+        ]
+      }
+    },
+    {
+      "name": "state-image-crc-polynomial",
+      "origin": "STATE-IMAGE-MMAP-V1",
+      "file": "modules/atlas/stateimage/crc.ergo",
+      "decl": "crcTable",
+      "from": "\t\t\tc = if (c & 1) == 1 { (c >> 1) ^ 0x82F63B78 } else { c >> 1 }\n",
+      "to": "\t\t\tc = if (c & 1) == 1 { (c >> 1) ^ 0xEDB88320 } else { c >> 1 }\n",
+      "rule": "The checksum is CRC-32C (the Castagnoli polynomial), the same on the writer's and the reader's side.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/stateimage:law:CrcIsCastagnoli",
+          "modules/atlas/stateimage:law:CrcTablesAgreeWithBitwise"
+        ]
+      }
     }
   ]
 }

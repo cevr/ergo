@@ -422,15 +422,6 @@ func commandTrustUpdate() flag.Command[Request] {
 	}, Commands: []flag.Command[Request]{}}
 }
 
-func argText(a flag.ArgSpec, v flag.Values) string {
-	match a.Get(v) {
-	case option.Some[string] as s:
-		s.Value
-	case option.None:
-		""
-	}
-}
-
 // Parse reads args as a command line of board.Api: a command and its
 // flags and arguments. It builds only the command args[0] names; the
 // list of every command is built only for help or an unknown command.
@@ -1167,29 +1158,6 @@ func Defaults() Policy {
 	Policy{Code: func(f boardapi.Failure) int { 1 }, Text: func(r boardapi.Reply) option.Option[string] { option.None }, Confirm: func(r Request) option.Option[string] { option.None }}
 }
 
-func answer(asJSON bool, plain string, encoded string) Output {
-	if asJSON {
-		Output{Out: encoded + "\n", Err: "", Code: 0}
-	} else {
-		Output{Out: line(plain), Err: "", Code: 0}
-	}
-}
-
-func line(s string) string {
-	if s == "" {
-		return ""
-	}
-	s + "\n"
-}
-
-func failed(asJSON bool, tagged string, status int) Output {
-	if asJSON {
-		Output{Out: tagged + "\n", Err: "", Code: status}
-	} else {
-		Output{Out: "", Err: rpc.TagOf(tagged) + ": " + tagged + "\n", Code: status}
-	}
-}
-
 // Show is what Run prints of the outcome o under the policy p: the value
 // (p's Text when it has one and there is no --json; else its text when it
 // is a basic value, else its JSON; its JSON with --json), or a typed
@@ -1200,7 +1168,7 @@ func Show(o boardapi.Outcome, asJSON bool, p Policy) Output {
 		if !asJSON {
 			match p.Text(done.Reply) {
 			case option.Some[string] as s:
-				return Output{Out: line(s.Value), Err: "", Code: 0}
+				return Output{Out: api.OutLine(s.Value), Err: "", Code: 0}
 			case option.None:
 			}
 		}
@@ -1208,225 +1176,225 @@ func Show(o boardapi.Outcome, asJSON bool, p Policy) Output {
 		case boardapi.WhoamiReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.BoardsReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.ChannelsReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.ChannelCreateReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.ActorsReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.ReadReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.SearchReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.PostReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.ThreadReplyReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.EditReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.DeleteReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.ReactReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.LabelReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.AskReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.AskWithdrawReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.TasksListReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.TasksCreateReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.TasksPlanReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.TasksClaimReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.TasksRenewReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.TasksReleaseReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.TasksCompleteReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.TasksFailReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.TasksBlockReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.TasksUnblockReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.TasksReopenReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.TasksAssignReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.TasksNeedsReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.TasksCancelReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.GrantsReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.GrantExplainReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.GrantCreateReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.GrantRevokeReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.BoardCreateReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.BoardRenameReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.BoardArchiveReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case boardapi.TrustUpdateReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		}
 	case boardapi.Rejected as rejected:
 		let status = p.Code(rejected.Failure)
 		match rejected.Failure {
 		case boardapi.Unauthenticated as failure:
-			failed(asJSON, rpc.Tagged("Unauthenticated", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("Unauthenticated", rpc.Encode(failure.E)), status)
 		case boardapi.Gone as failure:
-			failed(asJSON, rpc.Tagged("Gone", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("Gone", rpc.Encode(failure.E)), status)
 		case boardapi.BoardNotFound as failure:
-			failed(asJSON, rpc.Tagged("BoardNotFound", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("BoardNotFound", rpc.Encode(failure.E)), status)
 		case boardapi.StoreFailed as failure:
-			failed(asJSON, rpc.Tagged("StoreFailed", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("StoreFailed", rpc.Encode(failure.E)), status)
 		case boardapi.Forbidden as failure:
-			failed(asJSON, rpc.Tagged("Forbidden", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("Forbidden", rpc.Encode(failure.E)), status)
 		case boardapi.Invalid as failure:
-			failed(asJSON, rpc.Tagged("Invalid", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("Invalid", rpc.Encode(failure.E)), status)
 		case boardapi.ChannelExists as failure:
-			failed(asJSON, rpc.Tagged("ChannelExists", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("ChannelExists", rpc.Encode(failure.E)), status)
 		case boardapi.ChannelGranted as failure:
-			failed(asJSON, rpc.Tagged("ChannelGranted", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("ChannelGranted", rpc.Encode(failure.E)), status)
 		case boardapi.BoardArchived as failure:
-			failed(asJSON, rpc.Tagged("BoardArchived", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("BoardArchived", rpc.Encode(failure.E)), status)
 		case boardapi.NotFound as failure:
-			failed(asJSON, rpc.Tagged("NotFound", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("NotFound", rpc.Encode(failure.E)), status)
 		case boardapi.TooLarge as failure:
-			failed(asJSON, rpc.Tagged("TooLarge", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("TooLarge", rpc.Encode(failure.E)), status)
 		case boardapi.SecretDetected as failure:
-			failed(asJSON, rpc.Tagged("SecretDetected", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("SecretDetected", rpc.Encode(failure.E)), status)
 		case boardapi.IdempotencyConflict as failure:
-			failed(asJSON, rpc.Tagged("IdempotencyConflict", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("IdempotencyConflict", rpc.Encode(failure.E)), status)
 		case boardapi.ReservedLabel as failure:
-			failed(asJSON, rpc.Tagged("ReservedLabel", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("ReservedLabel", rpc.Encode(failure.E)), status)
 		case boardapi.NewerMessage as failure:
-			failed(asJSON, rpc.Tagged("NewerMessage", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("NewerMessage", rpc.Encode(failure.E)), status)
 		case boardapi.NotAuthor as failure:
-			failed(asJSON, rpc.Tagged("NotAuthor", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("NotAuthor", rpc.Encode(failure.E)), status)
 		case boardapi.RevisionConflict as failure:
-			failed(asJSON, rpc.Tagged("RevisionConflict", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("RevisionConflict", rpc.Encode(failure.E)), status)
 		case boardapi.LabelConflict as failure:
-			failed(asJSON, rpc.Tagged("LabelConflict", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("LabelConflict", rpc.Encode(failure.E)), status)
 		case boardapi.NotAsker as failure:
-			failed(asJSON, rpc.Tagged("NotAsker", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("NotAsker", rpc.Encode(failure.E)), status)
 		case boardapi.AskClosed as failure:
-			failed(asJSON, rpc.Tagged("AskClosed", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("AskClosed", rpc.Encode(failure.E)), status)
 		case boardapi.AlreadyTask as failure:
-			failed(asJSON, rpc.Tagged("AlreadyTask", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("AlreadyTask", rpc.Encode(failure.E)), status)
 		case boardapi.InvalidNeeds as failure:
-			failed(asJSON, rpc.Tagged("InvalidNeeds", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("InvalidNeeds", rpc.Encode(failure.E)), status)
 		case boardapi.TaskOwnerUntrusted as failure:
-			failed(asJSON, rpc.Tagged("TaskOwnerUntrusted", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("TaskOwnerUntrusted", rpc.Encode(failure.E)), status)
 		case boardapi.PlanTooLarge as failure:
-			failed(asJSON, rpc.Tagged("PlanTooLarge", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("PlanTooLarge", rpc.Encode(failure.E)), status)
 		case boardapi.TaskClaimedRefusal as failure:
-			failed(asJSON, rpc.Tagged("TaskClaimedRefusal", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("TaskClaimedRefusal", rpc.Encode(failure.E)), status)
 		case boardapi.TaskAssignedRefusal as failure:
-			failed(asJSON, rpc.Tagged("TaskAssignedRefusal", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("TaskAssignedRefusal", rpc.Encode(failure.E)), status)
 		case boardapi.TaskWaitingRefusal as failure:
-			failed(asJSON, rpc.Tagged("TaskWaitingRefusal", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("TaskWaitingRefusal", rpc.Encode(failure.E)), status)
 		case boardapi.TaskBlockedRefusal as failure:
-			failed(asJSON, rpc.Tagged("TaskBlockedRefusal", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("TaskBlockedRefusal", rpc.Encode(failure.E)), status)
 		case boardapi.TaskFinished as failure:
-			failed(asJSON, rpc.Tagged("TaskFinished", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("TaskFinished", rpc.Encode(failure.E)), status)
 		case boardapi.NothingReady as failure:
-			failed(asJSON, rpc.Tagged("NothingReady", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("NothingReady", rpc.Encode(failure.E)), status)
 		case boardapi.ClaimLost as failure:
-			failed(asJSON, rpc.Tagged("ClaimLost", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("ClaimLost", rpc.Encode(failure.E)), status)
 		case boardapi.TaskNotOwned as failure:
-			failed(asJSON, rpc.Tagged("TaskNotOwned", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("TaskNotOwned", rpc.Encode(failure.E)), status)
 		case boardapi.NotBlocked as failure:
-			failed(asJSON, rpc.Tagged("NotBlocked", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("NotBlocked", rpc.Encode(failure.E)), status)
 		case boardapi.NotFailed as failure:
-			failed(asJSON, rpc.Tagged("NotFailed", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("NotFailed", rpc.Encode(failure.E)), status)
 		case boardapi.BoardNameTaken as failure:
-			failed(asJSON, rpc.Tagged("BoardNameTaken", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("BoardNameTaken", rpc.Encode(failure.E)), status)
 		}
 	}
 }
@@ -2740,35 +2708,12 @@ func Read(r Request, out Output) boardapi.Outcome fails rpc.Transport {
 type front = asked{R Request, JSON bool, Yes bool} | ended{O Output}
 
 func frontOf(args []string) front {
-	let mut asJSON = false
-	let mut yes = false
-	let mut globals = true
-	let mut rest = []string{}
-	for a in args {
-		if globals && (a == "--json" || a == "-json") {
-			asJSON = true
-		} else if globals && (a == "--yes" || a == "-yes") {
-			yes = true
-		} else {
-			globals = false
-			rest = rest.Append(a)
-		}
-	}
-	let r = Parse(rest) catch {
-	case flag.Help as h:
-		return ended{O: Output{Out: h.Text, Err: "", Code: 0}}
+	let g = api.GlobalsOf(args)
+	let r = Parse(g.Rest) catch {
 	case err:
-		return ended{O: Output{Out: "", Err: flag.Describe(err) + "\n", Code: 2}}
+		return ended{O: api.Refused(err)}
 	}
-	asked{R: r, JSON: asJSON, Yes: yes}
-}
-
-func needsYes(question string) Output {
-	Output{Out: "", Err: question + " (no terminal to ask on: pass --yes to answer yes)\n", Code: 2}
-}
-
-func declined(question string) Output {
-	Output{Out: "", Err: question + ": not confirmed\n", Code: 1}
+	asked{R: r, JSON: g.JSON, Yes: g.Yes}
 }
 
 func runOver[R](args []string, p Policy, answer func(r Request) boardapi.Outcome needs R) Output needs R {
@@ -2779,7 +2724,7 @@ func runOver[R](args []string, p Policy, answer func(r Request) boardapi.Outcome
 		if !a.Yes {
 			match p.Confirm(a.R) {
 			case option.Some[string] as q:
-				return needsYes(q.Value)
+				return api.NeedsYes(q.Value)
 			case option.None:
 			}
 		}
@@ -2810,14 +2755,14 @@ func RunOnTerminal(args []string, p Policy) Output needs board.Api | term.Termin
 			case option.Some[string] as q:
 				let yes = prompt.Confirm(q.Value, false) catch {
 				case prompt.NotInteractive:
-					return needsYes(q.Value)
+					return api.NeedsYes(q.Value)
 				case prompt.Cancelled:
-					return declined(q.Value)
+					return api.Declined(q.Value)
 				case io.ReadFailed:
 					return Output{Out: "", Err: q.Value + ": the answer could not be read\n", Code: 2}
 				}
 				if !yes {
-					return declined(q.Value)
+					return api.Declined(q.Value)
 				}
 			case option.None:
 			}
@@ -2838,11 +2783,7 @@ type Wire {} implements api.Transport[Request, boardapi.Outcome, rpc.Transport]
 // status policy, and reads back the reply. Delivery can fail separately
 // from answer's outcome.
 func Carry(w Wire, c Request, answer own func(c Request) boardapi.Outcome) boardapi.Outcome fails rpc.Transport {
-	let mut args = []string{"--json"}
-	for a in Print(c) {
-		args = args.Append(a)
-	}
-	try Read(c, runOver(args, Defaults(), answer))
+	try Read(c, runOver(slices.Concat([]string{"--json"}, Print(c)), Defaults(), answer))
 }
 
 // Agrees: the command line carries every call and every outcome the
@@ -2874,7 +2815,7 @@ law TextIsThePolicy(r Request, g boardapi.Given, t string) {
 	let same = Show(o, true, p) == Show(o, true, d)
 	match o {
 	case boardapi.Done:
-		same && Show(o, false, p).Out == line(t)
+		same && Show(o, false, p).Out == api.OutLine(t)
 	case boardapi.Rejected:
 		same && Show(o, false, p) == Show(o, false, d)
 	}
