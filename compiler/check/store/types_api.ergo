@@ -45,6 +45,10 @@ let KEntry = 17
 let KSelf = 23
 let KReapplied = 24
 
+// TypeCount is how many types s's pool holds: an ID at or past it is one
+// a later intern made, in a copy of s that grew.
+func TypeCount(s Store) int { dense.Interned(s.pool.keys) }
+
 // KindOfType is t's kind.
 func KindOfType(s Store, t dense.ID[TKey]) int { int(Key(s.pool, t).k) }
 
