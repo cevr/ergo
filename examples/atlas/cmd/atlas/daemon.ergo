@@ -147,18 +147,18 @@ func newWorker(h host.Host) worker { worker{stopping: sync.NewRef(false), ended:
 func runWorker(store memory.Store, w worker) needs io.Console | os.Ambient {
 	let h = w.units
 	let out = io.NewHost()
-		for !w.stopping.Get() {
-			let lines = host.WorkOnce(store, h, func() bool { w.stopping.Get() }) catch {
-			case unitrun.UnitFailed as f:
-				[]string{"failed: \(f.Reason)"}
-			}
-			for _, l in lines {
-				out.Println("work: \(l)")
-			}
-			if !w.stopping.Get() {
-				host.Wait(h)
-			}
+	for !w.stopping.Get() {
+		let lines = host.WorkOnce(store, h, func() bool { w.stopping.Get() }) catch {
+		case unitrun.UnitFailed as f:
+			[]string{"failed: \(f.Reason)"}
 		}
+		for _, l in lines {
+			out.Println("work: \(l)")
+		}
+		if !w.stopping.Get() {
+			host.Wait(h)
+		}
+	}
 	w.ended.Push(0) catch {
 	case queue.Closed:
 	}
