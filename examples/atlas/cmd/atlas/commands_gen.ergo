@@ -5,6 +5,7 @@ func Commands() []Command {
 		commandsCommand(),
 		cutoverDaemonCommand(),
 		cutoverDrillCommand(),
+		declDrillCommand(),
 		imageDaemonCommand(),
 		imageDrillCommand(),
 		mcpCommand(),
