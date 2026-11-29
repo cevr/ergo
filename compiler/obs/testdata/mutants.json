@@ -1,0 +1,104 @@
+{
+  "about": "Mutants of compiler/obs (OBS-API): store ids and their unique prefixes, the segment codec and its torn tail, the providers in memory and on a disk, the views' no-empty-success rule, the host view, and package host's exit codes and global flags.",
+  "mutants": [
+    {
+      "name": "obs-resolve-first-match",
+      "origin": "wf10 OBS-API",
+      "file": "compiler/obs/id.ergo",
+      "decl": "Resolve",
+      "from": "\tif found.Len() == 1 {\n",
+      "to": "\tif found.Len() >= 1 {\n",
+      "rule": "A prefix that starts several ids answers Ambiguous with every candidate, never the first of them.",
+      "anchor": {"tests": ["compiler/obs/memory:law:obs.Store.StoreIdsAreUniquePrefixes"]},
+      "killers": ["compiler/obs/memory:law:obs.Store.StoreIdsAreUniquePrefixes"]
+    },
+    {
+      "name": "obs-decode-reads-past-length",
+      "origin": "wf10 OBS-API",
+      "file": "compiler/obs/segment.ergo",
+      "decl": "Decode",
+      "from": "\t\tif n < 8 || n > size-at-16 {\n",
+      "to": "\t\tif n < 8 {\n",
+      "rule": "A tail shorter than the length it gives is dropped and named, never read past the mapped end.",
+      "anchor": {"tests": ["compiler/obs:law:SegmentsRoundTrip"]},
+      "killers": ["compiler/obs:law:SegmentsRoundTrip"]
+    },
+    {
+      "name": "obs-decode-skips-checksum",
+      "origin": "wf10 OBS-API",
+      "file": "compiler/obs/segment.ergo",
+      "decl": "Decode",
+      "from": "\t\tif uint64(crcText(t, bodyAt, bodyAt+n)) != wordAt(t, bodyAt+n) {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A segment whose body's checksum differs is dropped and named where it starts.",
+      "anchor": {"tests": ["compiler/obs:law:SegmentsRoundTrip"]},
+      "killers": ["compiler/obs:law:SegmentsRoundTrip"]
+    },
+    {
+      "name": "obs-memory-append-drops",
+      "origin": "wf10 OBS-API",
+      "file": "compiler/obs/memory/memory.ergo",
+      "decl": "Append",
+      "from": "segments: o.Value.segments + text}",
+      "to": "segments: o.Value.segments}",
+      "rule": "An appended segment reads back after the object's others.",
+      "anchor": {"tests": ["compiler/obs/memory:law:obs.Store.SegmentsReadBack"]},
+      "killers": ["compiler/obs/memory:law:obs.Store.SegmentsReadBack"]
+    },
+    {
+      "name": "obs-file-append-rewrites",
+      "origin": "wf10 OBS-API",
+      "file": "compiler/obs/file/file.ergo",
+      "decl": "Append",
+      "from": "\tfs.AppendFile(s.files, s.dir+\"/\"+string(id)+\"/segments\", obs.Encode(seg)) catch {\n",
+      "to": "\tfs.WriteFile(s.files, s.dir+\"/\"+string(id)+\"/segments\", obs.Encode(seg)) catch {\n",
+      "rule": "A writer appends segments and never rewrites one: every appended segment reads back from the disk.",
+      "anchor": {"tests": ["compiler/obs/file:law:obs.Store.SegmentsReadBack"]},
+      "killers": ["compiler/obs/file:law:obs.Store.SegmentsReadBack"]
+    },
+    {
+      "name": "obs-view-empty-success",
+      "origin": "wf10 OBS-API",
+      "file": "compiler/obs/observe.ergo",
+      "decl": "query",
+      "from": "\t\tif x.unit != \"\" {\n\t\t\treturn try notRecorded(string(id), name, x.unit)\n\t\t}\n",
+      "to": "\t\tif x.unit != \"\" {\n\t\t\treturn Answer{Id: string(id), Kind: name, Rows: []Row{}, Warnings: []string{}, Next: []string{}}\n\t\t}\n",
+      "rule": "A view whose data a later unit produces answers NotRecorded naming the unit, never an empty success.",
+      "anchor": {"tests": ["compiler/obs/memory:law:obs.Observe.EveryViewAnswersOrRefuses"]},
+      "killers": ["compiler/obs/memory:law:obs.Observe.EveryViewAnswersOrRefuses"]
+    },
+    {
+      "name": "obs-host-no-store-rows",
+      "origin": "wf10 OBS-API",
+      "file": "compiler/obs/hostview.ergo",
+      "decl": "host",
+      "from": "\t\trows = rows.Append(StoreRow{..u, Cap: cap})\n",
+      "to": "",
+      "rule": "The view host names the store's bytes by kind.",
+      "anchor": {"tests": ["compiler/obs/memory:law:obs.Observe.HostAnswersAlone"]},
+      "killers": ["compiler/obs/memory:law:obs.Observe.HostAnswersAlone"]
+    },
+    {
+      "name": "obs-host-refusal-exits-one",
+      "origin": "wf10 OBS-API",
+      "file": "compiler/obs/host/host.ergo",
+      "decl": "Code",
+      "from": "\tcase obsapi.Refused:\n\t\t4\n",
+      "to": "\tcase obsapi.Refused:\n\t\t1\n",
+      "rule": "A refusal exits 4, so the code says whether it measured.",
+      "anchor": {"tests": ["compiler/obs/host:law:ExitCodesAreTheSpec"]},
+      "killers": ["compiler/obs/host:law:ExitCodesAreTheSpec"]
+    },
+    {
+      "name": "obs-host-globals-after-dashes",
+      "origin": "wf10 OBS-API",
+      "file": "compiler/obs/host/host.ergo",
+      "decl": "Globals",
+      "from": "\t\tif !words && (a == \"--json\" || a == \"--yes\") {\n",
+      "to": "\t\tif a == \"--json\" || a == \"--yes\" {\n",
+      "rule": "A --json after \"--\" is a word of the command, not the global flag.",
+      "anchor": {"tests": ["compiler/obs/host:law:GlobalsKeepTheWords"]},
+      "killers": ["compiler/obs/host:law:GlobalsKeepTheWords"]
+    }
+  ]
+}
