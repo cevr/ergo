@@ -513,8 +513,8 @@ func applySingleEvent(s State, ev Event) State {
 	case EvRefusalRecorded as e:
 		applyRefusalRecorded(s, e)
 
-	case EvMeterRecorded:
-		s
+	case EvMeterRecorded as e:
+		applyMeterRecorded(s, e)
 	}
 }
 
