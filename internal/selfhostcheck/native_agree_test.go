@@ -98,6 +98,11 @@ func TestNativeAgreesWithGoRoute(t *testing.T) {
 		t.Fatalf("nativeagree corpus: %v\n%s", err, out)
 	}
 	entries := readNativeManifest(t, filepath.Join(corpus, "manifest.txt"))
+	if irArgs := buildIRFiles(t, ctx, cli, tmp, corpus, entries); len(irArgs) > 0 {
+		if out, err := runCompiler(t, ctx, tool, append([]string{"ir", "-o", corpus}, irArgs...)...); err != nil {
+			t.Fatalf("nativeagree ir: %v\n%s", err, out)
+		}
+	}
 	linkArgs := append([]string{"link", "-o", corpus}, compileNativeRuntime(t, ctx, filepath.Join(corpus, "rt"))...)
 	if out, err := runCompiler(t, ctx, tool, linkArgs...); err != nil {
 		t.Fatalf("nativeagree link: %v\n%s", err, out)
@@ -229,6 +234,42 @@ func failsClause(types []string) string {
 		return ""
 	}
 	return "fails " + strings.Join(types, " | ") + " "
+}
+
+// buildIRFiles builds each program of a kind the native route reads from
+// the Go IR builder's IR file ("context") with `ergo build -work`, whose
+// work directory holds that file (ergoir.json, with its head), and gives
+// nativeagree ir's NAME=PATH arguments for them.
+func buildIRFiles(t *testing.T, ctx context.Context, cli, tmp, corpus string, entries []nativeEntry) []string {
+	t.Helper()
+	var args []string
+	for _, e := range entries {
+		if e.Kind != "context" {
+			continue
+		}
+		dir := filepath.Join(tmp, "ir", e.Name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "main.ergo"), []byte(readText(t, filepath.Join(corpus, e.Name+".ergo"))), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, err := runCompiler(t, ctx, cli, "build", "-work", "-o", filepath.Join(dir, "go.bin"), dir)
+		if err != nil {
+			t.Fatalf("ergo build -work %s: %v\n%s", e.Name, err, out)
+		}
+		work := ""
+		for _, line := range strings.Split(out, "\n") {
+			if w, ok := strings.CutPrefix(line, "WORK="); ok {
+				work = w
+			}
+		}
+		if work == "" {
+			t.Fatalf("ergo build -work %s printed no WORK=:\n%s", e.Name, out)
+		}
+		args = append(args, e.Name+"="+filepath.Join(work, "ergoir.json"))
+	}
+	return args
 }
 
 // buildGoRoute builds every corpus program on the Go route into one

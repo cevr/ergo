@@ -313,6 +313,7 @@ func execrtUnit(osExp nativeobj.ExportInfo, scExp nativeobj.ExportInfo) native.U
 				},
 			},
 		},
+		Aliases: []native.AliasDecl{},
 	}
 }
 
@@ -3517,6 +3518,7 @@ func compileExecPackage(ownerPath string, isRoot bool, d load.Typed, imports []n
 		Globals:    localGlobals,
 		Inits:      inits,
 		Imports:    imports,
+		Aliases:    []native.AliasDecl{},
 	}
 	let built = try archive(u, header)
 	let exp = nativeobj.ReadStockExport(built.Archive) catch {

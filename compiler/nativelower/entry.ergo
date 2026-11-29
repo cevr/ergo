@@ -31,11 +31,18 @@ func fnv32(s string) int {
 // TypeWord is the word an interface value holds for its dynamic type t of
 // p: a hash of the type's package path and name, the same in every package
 // of a program that names the type, and never 0, which is nil.
-func TypeWord(p nativeobj.Package, t int) int {
+func TypeWord(p nativeobj.Package, t int) int { 1 + fnv32(typeKey(p, t)) }
+
+// typeKey names t for its type word: a named type by its package and
+// name, a pointer by what it points to, any other by its kind.
+func typeKey(p nativeobj.Package, t int) string {
 	let td = p.Types[t]
+	if td.Kind == nativeobj.KPtr && td.Name == "" {
+		return "*" + typeKey(p, td.Elem)
+	}
 	let path = if td.PkgPath == "" { p.Path } else { td.PkgPath }
 	let name = if td.Name == "" { kindName(td.Kind) } else { td.Name }
-	1 + fnv32(path+"."+name)
+	path + "." + name
 }
 
 func textable(p nativeobj.Package, t int) bool {
@@ -182,14 +189,59 @@ func writeField(a mut objfmt.Amd64Asm, o mut objfmt.Object, p nativeobj.Package,
 	}
 }
 
+// callEntry calls the entry function sym; with envWords > 0 it first
+// zeroes an environment of that many words below the entry's two spill
+// words and passes its address, as Go's main passes &Env{} (the IR
+// head's entry).
+func callEntry(a mut objfmt.Amd64Asm, sym uint32, envWords int) {
+	if envWords > 0 {
+		objfmt.MovImm64(a, rax, uint64(0))
+		for w in 0..envWords {
+			objfmt.StoreMem(a, rax, objfmt.X64Rbp, -16-8*envWords+8*w)
+		}
+		leaRbp(a, objfmt.X64Rdi, -16-8*envWords)
+	}
+	objfmt.CallSym(a, sym)
+}
+
+// EntrySpec is an executable's entry as the IR head states it: the
+// function Go's main calls, the words of the environment it passes (0:
+// none), and whether it returns the program's failure.
+type EntrySpec { Func string, EnvWords int, Fails bool }
+
+// ExecutableWith lowers p and adds the C-ABI main that runs entry: a
+// failing entry's failure is reported as emitFailEntry reports it, an
+// entry that cannot fail exits 0.
+func ExecutableWith(p nativeobj.Package, all []nativeobj.Package, entry EntrySpec) []byte fails NotLowered {
+	let mut o = try LowerPackage(p)
+	let sym = objfmt.EnsureUndefSym(&o, nativeobj.SymName(p, entry.Func))
+	let mut a = objfmt.NewAmd64Asm()
+	if entry.Fails {
+		try emitFailEntry(&a, &o, all, sym, entry.EnvWords)
+	} else {
+		objfmt.Prologue(&a, uint32(16+8*entry.EnvWords))
+		callEntry(&a, sym, entry.EnvWords)
+		exitWith(&a, 0)
+	}
+	let _ = objfmt.EmitAmd64Func(&o, "main", objfmt.BindGlobal, &a) catch {
+	case objfmt.UndefinedLabel as u:
+		return refuse("lower", "Label", "unbound label \(u.Label)")
+	}
+	bindLocalCalls(&o)
+	objfmt.WriteELF64(o) catch {
+	case objfmt.ObjError as e:
+		return refuse("object", e.Op, e.Reason)
+	}
+}
+
 func exitWith(a mut objfmt.Amd64Asm, status int) {
 	objfmt.MovImm64(a, rax, uint64(status))
 	objfmt.Epilogue(a, uint32(16))
 }
 
-func emitFailEntry(a mut objfmt.Amd64Asm, o mut objfmt.Object, ps []nativeobj.Package, mainSym uint32) fails NotLowered {
-	objfmt.Prologue(a, uint32(16))
-	objfmt.CallSym(a, mainSym)
+func emitFailEntry(a mut objfmt.Amd64Asm, o mut objfmt.Object, ps []nativeobj.Package, mainSym uint32, envWords int) fails NotLowered {
+	objfmt.Prologue(a, uint32(16+8*envWords))
+	callEntry(a, mainSym, envWords)
 	let failed = objfmt.NewLabel(a)
 	objfmt.CmpImm32(a, rax, 0)
 	objfmt.Jne(a, failed)

@@ -1,0 +1,144 @@
+import compiler/nativeobj
+
+// NilIfaceWhy is the defect of a method call on an interface that holds
+// no value, as the Go route reports it.
+let NilIfaceWhy = "runtime error: invalid memory address or nil pointer dereference"
+
+// Dispatched is p with each interface method call made a compare chain
+// over the package's methods of that name: the interface's type word
+// against each receiver type that has the method, then a direct call of
+// it on the interface's value (a pointer receiver's method is also
+// reached from the value it points to, as Go's method sets give it). An
+// interface that matches none holds no value: the call is the Go route's
+// nil-dereference defect.
+func Dispatched(p nativeobj.Package) nativeobj.Package fails NotLowered {
+	let mut types = p.Types
+	let mut boolT = -1
+	for t, td in types {
+		if td.Kind == nativeobj.KBool && boolT < 0 {
+			boolT = t
+		}
+	}
+	let mut funcs = []nativeobj.Func{}
+	for f in p.Funcs {
+		let mut has = false
+		for op in f.Ops {
+			match op {
+			case nativeobj.CallIface:
+				has = true
+			case _:
+			}
+		}
+		if !has {
+			funcs = funcs.Append(f)
+			continue
+		}
+		if boolT < 0 {
+			boolT = types.Len()
+			types = types.Append(nativeobj.BasicType(nativeobj.KBool))
+		}
+		funcs = funcs.Append(try dispatchFunc(nativeobj.Package{..p, Types: types}, f, boolT))
+	}
+	nativeobj.Package{..p, Types: types, Funcs: funcs}
+}
+
+func recvName(p nativeobj.Package, t int) string {
+	let td = p.Types[t]
+	if td.Kind == nativeobj.KPtr { p.Types[td.Elem].Name } else { td.Name }
+}
+
+func dispatchFunc(p nativeobj.Package, f nativeobj.Func, boolT int) nativeobj.Func fails NotLowered {
+	let mut next = 0
+	for op in f.Ops {
+		match op {
+		case nativeobj.Label as l:
+			if l.Id >= next {
+				next = l.Id + 1
+			}
+		case nativeobj.JumpIf as j:
+			if j.To >= next {
+				next = j.To + 1
+			}
+		case nativeobj.Jump as j:
+			if j.To >= next {
+				next = j.To + 1
+			}
+		case _:
+		}
+	}
+	let mut slots = f.Slots
+	let mut ops = []nativeobj.Op{}
+	let mut lines = []int{}
+	for i, op in f.Ops {
+		let line = f.Lines[i]
+		match op {
+		case nativeobj.CallIface as x:
+			let it = p.Types[f.Slots[x.Iface]]
+			if it.Kind != nativeobj.KIface || x.Method >= it.Methods.Len() {
+				return refuse("lower", "CallIface", "method \(x.Method) of a non-interface slot")
+			}
+			let m = it.Methods[x.Method].Name
+			let mut cases = [](int, int, string, bool){}
+			for g in p.Funcs {
+				if g.Params.Len() != x.Args.Len()+1 || g.Results.Len() != x.Dsts.Len() {
+					continue
+				}
+				let r = g.Params[0]
+				if recvName(p, r) == "" || g.Name != recvName(p, r)+"."+m {
+					continue
+				}
+				cases = cases.Append((r, r, g.Name, false))
+				if p.Types[r].Kind != nativeobj.KPtr {
+					for t, td in p.Types {
+						if td.Kind == nativeobj.KPtr && td.Elem == r {
+							cases = cases.Append((t, r, g.Name, true))
+						}
+					}
+				}
+			}
+			let one = slots.Len()
+			slots = slots.Append(boolT)
+			ops = ops.Append(nativeobj.Const{Dst: one, V: 1})
+			lines = lines.Append(line)
+			let end = next
+			next = next + 1
+			let first = next
+			for k, cs in cases {
+				let (c, _, _, _) = cs
+				let is = slots.Len()
+				slots = slots.Append(boolT)
+				ops = ops.Append(nativeobj.IfaceIs{Dst: is, Iface: x.Iface, ConcreteType: c})
+				ops = ops.Append(nativeobj.JumpIf{Cond: nativeobj.CEq, A: is, B: one, To: first + k})
+				lines = lines.Append(line).Append(line)
+			}
+			next = next + cases.Len()
+			ops = ops.Append(nativeobj.Trap{Why: NilIfaceWhy})
+			lines = lines.Append(line)
+			for k, cs in cases {
+				let (c, r, name, viaPtr) = cs
+				ops = ops.Append(nativeobj.Label{Id: first + k})
+				lines = lines.Append(line)
+				let data = slots.Len()
+				slots = slots.Append(c)
+				ops = ops.Append(nativeobj.IfaceData{Dst: data, Iface: x.Iface})
+				lines = lines.Append(line)
+				let mut recv = data
+				if viaPtr {
+					recv = slots.Len()
+					slots = slots.Append(r)
+					ops = ops.Append(nativeobj.Load{Dst: recv, Ptr: data})
+					lines = lines.Append(line)
+				}
+				ops = ops.Append(nativeobj.Call{Dsts: x.Dsts, Target: nativeobj.SymName(p, name), Args: []int{recv}.Concat(x.Args)})
+				ops = ops.Append(nativeobj.Jump{To: end})
+				lines = lines.Append(line).Append(line)
+			}
+			ops = ops.Append(nativeobj.Label{Id: end})
+			lines = lines.Append(line)
+		case _:
+			ops = ops.Append(op)
+			lines = lines.Append(line)
+		}
+	}
+	nativeobj.Func{..f, Slots: slots, Ops: ops, Lines: lines}
+}

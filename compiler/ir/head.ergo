@@ -1,0 +1,342 @@
+import option
+import strconv
+import strings
+
+// Head is an IR file's head (the Go IR builder's ir_head.go; the IR
+// contract of docs/specs/native-backend/architecture.md): what the
+// file's bodies name and the Go text declares. Imports, the declared
+// types, the functions' signatures and the variables, read from the
+// package's Go files; Bodies, the functions the text writes and the IR
+// has no body of (an operations adapter's forwarding methods), as IR;
+// Task, the running task's role, and Entry, the program's entry, when
+// the package holds Go's main.
+type Head {
+	Imports []HeadImport,
+	Types   []HeadType,
+	Funcs   []HeadFunc,
+	Vars    []HeadVar,
+	Bodies  File,
+	Task    option.Option[HeadTask],
+	Entry   option.Option[HeadEntry],
+}
+
+// HeadImport is an import of the package's Go files: its name and path.
+type HeadImport { Name string, Path string }
+
+// HeadType is a declared type. Kind is "struct" (Fields), "interface"
+// (Methods), "alias" or "defined" (Of, the type it is or is made from);
+// Params are a generic type's type parameters as written.
+type HeadType { Name string, Kind string, Params []string, Fields []HeadVar, Methods []HeadFunc, Of string }
+
+// HeadFunc is a signature: a function's (Name F, or T.M for a method of
+// T, Recv its receiver's type) or an interface method's. Types are Go
+// spellings, as the bodies' locals spell them.
+type HeadFunc { Name string, Recv string, Params []string, Results []string }
+
+// HeadVar is a named, typed thing: a field or a variable.
+type HeadVar { Name string, Type string }
+
+// HeadTask is the running task's role: its type, the environment's field
+// that holds it, and its method that polls it (an interruption point).
+type HeadTask { Type string, Field string, Poll string }
+
+// HeadEntry is the program's entry: Go's main builds the environment Env,
+// its task in Task's field, and calls Func with it; Fails says Func
+// returns the program's failure. Host are the capabilities the host
+// provides in that environment.
+type HeadEntry { Func string, Env string, Fails bool, Host []string }
+
+// EmptyHead is the head of a file that has none.
+func EmptyHead() Head {
+	Head{Imports: []HeadImport{}, Types: []HeadType{}, Funcs: []HeadFunc{}, Vars: []HeadVar{}, Bodies: NewBuilder(1).file, Task: option.None, Entry: option.None}
+}
+
+// ReadHead is the head of the IR file text (EmptyHead when it has none).
+// The bodies' formal slots are their signatures' (the receiver first).
+func ReadHead(text string) Head fails Malformed {
+	let mut sc = scan{s: text, at: 0}
+	let top = try objOf(try scanValue(&sc), "the IR file")
+	let hv = field(top, "head")
+	if isNull(hv) {
+		return EmptyHead()
+	}
+	try headOf(try objOf(hv, "the head"))
+}
+
+// ReadProgram is the IR file text read whole, for a reader of the IR
+// alone: its functions, then its head's bodies, then the functions extra
+// (a JSON array of IR functions the reader adds, such as a role's), in
+// one file, each with its signature's formals (Formals; extraSigs give
+// extra's), and the head.
+func ReadProgram(text string, extra string, extraSigs []HeadFunc) (File, Head) fails Malformed {
+	let mut sc = scan{s: text, at: 0}
+	let top = try objOf(try scanValue(&sc), "the IR file")
+	let hv = field(top, "head")
+	let h = if isNull(hv) { EmptyHead() } else { try headOf(try objOf(hv, "the head")) }
+	let mut formals = Map[string, []string]{}
+	for f in h.Funcs.Concat(extraSigs) {
+		formals = formals.Put(f.Name, Formals(f))
+	}
+	let mut b = NewBuilder(intOf(field(top, "v")))
+	NoFiles(&b)
+	for f in itemsOf(field(top, "files")) {
+		let _ = FileOf(&b, strOf(f))
+	}
+	NoFuncs(&b)
+	for fv in itemsOf(field(top, "funcs")) {
+		try readFunc(&b, try objOf(fv, "a function"), formals)
+	}
+	if !isNull(hv) {
+		for fv in itemsOf(field(try objOf(hv, "the head"), "bodies")) {
+			try readFunc(&b, try objOf(fv, "a body"), formals)
+		}
+	}
+	let mut ex = scan{s: extra, at: 0}
+	for fv in itemsOf(try scanValue(&ex)) {
+		try readFunc(&b, try objOf(fv, "an added function"), formals)
+	}
+	(try Finish(b), h)
+}
+
+func headOf(h jobj) Head fails Malformed {
+	let mut out = EmptyHead()
+	for v in itemsOf(field(h, "imports")) {
+		let o = try objOf(v, "an import")
+		out.Imports = out.Imports.Append(HeadImport{Name: strOf(field(o, "name")), Path: strOf(field(o, "path"))})
+	}
+	for v in itemsOf(field(h, "types")) {
+		let o = try objOf(v, "a type")
+		let mut fields = []HeadVar{}
+		for fv in itemsOf(field(o, "fields")) {
+			fields = fields.Append(try varOf(fv))
+		}
+		let mut methods = []HeadFunc{}
+		for mv in itemsOf(field(o, "methods")) {
+			methods = methods.Append(try sigOf(mv))
+		}
+		out.Types = out.Types.Append(HeadType{Name: strOf(field(o, "name")), Kind: strOf(field(o, "kind")), Params: strsOf(field(o, "params")), Fields: fields, Methods: methods, Of: strOf(field(o, "of"))})
+	}
+	let mut formals = Map[string, []string]{}
+	for v in itemsOf(field(h, "funcs")) {
+		let f = try sigOf(v)
+		out.Funcs = out.Funcs.Append(f)
+		formals = formals.Put(f.Name, Formals(f))
+	}
+	for v in itemsOf(field(h, "vars")) {
+		out.Vars = out.Vars.Append(try varOf(v))
+	}
+	let mut b = NewBuilder(1)
+	NoFuncs(&b)
+	for v in itemsOf(field(h, "bodies")) {
+		try readFunc(&b, try objOf(v, "a body"), formals)
+	}
+	out.Bodies = try Finish(b)
+	let tv = field(h, "task")
+	if !isNull(tv) {
+		let t = try objOf(tv, "the task")
+		out.Task = option.Some[HeadTask]{Value: HeadTask{Type: strOf(field(t, "type")), Field: strOf(field(t, "field")), Poll: strOf(field(t, "poll"))}}
+	}
+	let ev = field(h, "entry")
+	if !isNull(ev) {
+		let e = try objOf(ev, "the entry")
+		out.Entry = option.Some[HeadEntry]{Value: HeadEntry{Func: strOf(field(e, "func")), Env: strOf(field(e, "env")), Fails: boolOf(field(e, "fails")), Host: strsOf(field(e, "host"))}}
+	}
+	out
+}
+
+// Formals are f's formal slots' types: its receiver's, then its
+// parameters'.
+func Formals(f HeadFunc) []string {
+	if f.Recv == "" { f.Params } else { []string{f.Recv}.Concat(f.Params) }
+}
+
+func strsOf(v jv) []string {
+	let mut out = []string{}
+	for it in itemsOf(v) {
+		out = out.Append(strOf(it))
+	}
+	out
+}
+
+func varOf(v jv) HeadVar fails Malformed {
+	let o = try objOf(v, "a field or variable")
+	HeadVar{Name: strOf(field(o, "name")), Type: strOf(field(o, "type"))}
+}
+
+func sigOf(v jv) HeadFunc fails Malformed {
+	let o = try objOf(v, "a signature")
+	HeadFunc{Name: strOf(field(o, "name")), Recv: strOf(field(o, "recv")), Params: strsOf(field(o, "params")), Results: strsOf(field(o, "results"))}
+}
+
+// WriteHead is h as the Go IR builder writes the head object
+// (encoding/json's Marshal of its irHead).
+func WriteHead(h Head) string fails Malformed {
+	let mut b = strings.NewBuilder()
+	b.WriteString("{\"imports\":[")
+	for i, x in h.Imports {
+		comma(&b, i)
+		b.WriteString("{\"name\":" + Quote(x.Name) + ",\"path\":" + Quote(x.Path) + "}")
+	}
+	b.WriteString("],\"types\":[")
+	for i, t in h.Types {
+		comma(&b, i)
+		b.WriteString("{\"name\":" + Quote(t.Name) + ",\"kind\":" + Quote(t.Kind))
+		if t.Params.Len() > 0 {
+			b.WriteString(",\"params\":" + quotedList(t.Params))
+		}
+		if t.Fields.Len() > 0 {
+			b.WriteString(",\"fields\":[")
+			for j, f in t.Fields {
+				comma(&b, j)
+				b.WriteString(varText(f))
+			}
+			b.WriteByte(']')
+		}
+		if t.Methods.Len() > 0 {
+			b.WriteString(",\"methods\":[")
+			for j, m in t.Methods {
+				comma(&b, j)
+				b.WriteString(sigText(m))
+			}
+			b.WriteByte(']')
+		}
+		if t.Of != "" {
+			b.WriteString(",\"of\":" + Quote(t.Of))
+		}
+		b.WriteByte('}')
+	}
+	b.WriteString("],\"funcs\":[")
+	for i, f in h.Funcs {
+		comma(&b, i)
+		b.WriteString(sigText(f))
+	}
+	b.WriteString("],\"vars\":[")
+	for i, v in h.Vars {
+		comma(&b, i)
+		b.WriteString(varText(v))
+	}
+	b.WriteString("],\"bodies\":[")
+	for i in 0..h.Bodies.Funcs.Len() {
+		comma(&b, i)
+		try function(h.Bodies, &b, i)
+	}
+	b.WriteByte(']')
+	match h.Task {
+	case option.Some[HeadTask] as t:
+		b.WriteString(",\"task\":{\"type\":" + Quote(t.Value.Type) + ",\"field\":" + Quote(t.Value.Field) + ",\"poll\":" + Quote(t.Value.Poll) + "}")
+	case option.None:
+	}
+	match h.Entry {
+	case option.Some[HeadEntry] as e:
+		b.WriteString(",\"entry\":{\"func\":" + Quote(e.Value.Func) + ",\"env\":" + Quote(e.Value.Env) + ",\"fails\":" + (if e.Value.Fails { "true" } else { "false" }) + ",\"host\":" + quotedList(e.Value.Host) + "}")
+	case option.None:
+	}
+	b.WriteByte('}')
+	b.String()
+}
+
+func comma(b mut strings.Builder, i int) {
+	if i > 0 {
+		b.WriteByte(',')
+	}
+}
+
+func quotedList(xs []string) string {
+	let mut b = strings.NewBuilder()
+	b.WriteByte('[')
+	for i, x in xs {
+		comma(&b, i)
+		b.WriteString(Quote(x))
+	}
+	b.WriteByte(']')
+	b.String()
+}
+
+func varText(v HeadVar) string { "{\"name\":" + Quote(v.Name) + ",\"type\":" + Quote(v.Type) + "}" }
+
+func sigText(f HeadFunc) string {
+	let recv = if f.Recv == "" { "" } else { ",\"recv\":" + Quote(f.Recv) }
+	"{\"name\":" + Quote(f.Name) + recv + ",\"params\":" + quotedList(f.Params) + ",\"results\":" + quotedList(f.Results) + "}"
+}
+
+// HeadRoundTrips: a head ReadHead reads from WriteHead's text is written
+// as the same text, over heads of seeded types, signatures, a forwarding
+// body, the task's role and the entry (the head's encode/decode law).
+law HeadRoundTrips(k uint16, failing bool) {
+	let text = headSample(int(k), failing) catch {
+	case Malformed:
+		return false
+	}
+	let h = ReadHead("{\"v\":1,\"files\":[],\"funcs\":[],\"head\":" + text + "}") catch {
+	case Malformed:
+		return false
+	}
+	let again = WriteHead(h) catch {
+	case Malformed:
+		return false
+	}
+	again == text
+}
+
+func headSample(k int, failing bool) string fails Malformed {
+	let names = []string{"A", "ergo__opsAAsB", "Env", "x\"y", "é"}
+	let n = names[k%names.Len()]
+	let mut b = NewBuilder(1)
+	NoFuncs(&b)
+	try Begin(&b, n+".M", Pos{File: 0, Line: 0, Col: 0}, Pos{File: 0, Line: 0, Col: 0})
+	try AddFormal(&b, "p0", "*"+n, Pos{File: 0, Line: 0, Col: 0})
+	let at = Pos{File: 0, Line: uint32(k % 7), Col: 1}
+	let recv = try Row(&b, KindCode(TExpr, "local"), at, []uint32{uint32(0)})
+	let v = try Row(&b, KindCode(TExpr, "field"), at, []uint32{recv, Text(&b, "v")})
+	let arg = try Row(&b, KindCode(TExpr, "local"), at, []uint32{uint32(2)})
+	let call = try Row(&b, KindCode(TExpr, "mcall"), at, []uint32{v, Text(&b, "M"), List(&b, []uint32{arg})})
+	let ret = try Row(&b, KindCode(TStmt, "ret"), at, []uint32{call})
+	try End(&b, List(&b, []uint32{ret}))
+	let body = try Finish(b)
+	let params = if k%2 == 0 { []string{} } else { []string{"T any"} }
+	let h = Head{
+		Imports: []HeadImport{HeadImport{Name: "rt", Path: "ergo.local/prototype/runtime/rt"}},
+		Types:   []HeadType{
+			HeadType{Name: n, Kind: "struct", Params: params, Fields: []HeadVar{HeadVar{Name: "v", Type: "int"}, HeadVar{Name: "env", Type: "*Env"}}, Methods: []HeadFunc{}, Of: ""},
+			HeadType{Name: "I" + strconv.Itoa(k), Kind: "interface", Params: []string{}, Fields: []HeadVar{}, Methods: []HeadFunc{HeadFunc{Name: "M", Recv: "", Params: []string{"*rt.Task", "int"}, Results: []string{"int"}}}, Of: ""},
+			HeadType{Name: n + "Ref", Kind: "alias", Params: []string{}, Fields: []HeadVar{}, Methods: []HeadFunc{}, Of: "*" + n},
+		},
+		Funcs:  []HeadFunc{HeadFunc{Name: n + ".M", Recv: "*" + n, Params: []string{"*rt.Task", "int"}, Results: if failing { []string{"int", "error"} } else { []string{"int"} }}},
+		Vars:   []HeadVar{HeadVar{Name: "g", Type: "[]int"}},
+		Bodies: body,
+		Task:   if k%3 == 0 { option.None } else { option.Some[HeadTask]{Value: HeadTask{Type: "*rt.Task", Field: "task", Poll: "Check"}} },
+		Entry:  if k%3 == 0 { option.None } else { option.Some[HeadEntry]{Value: HeadEntry{Func: "main_1", Env: "Env", Fails: failing, Host: []string{}}} },
+	}
+	try WriteHead(h)
+}
+
+// ReadUndoesWrite: Read of Write's text is a file Write writes as the
+// same text (the IR file's encode/decode law), on a built function with
+// a nested call, a local, a nil list element and a position.
+law ReadUndoesWrite(local int32, line uint32) {
+	let mut b = NewBuilder(1)
+	let f = FileOf(&b, "a.ergo")
+	let at = Pos{File: f, Line: line, Col: 2}
+	let zero = Pos{File: 0, Line: 0, Col: 0}
+	let _ = build(&b, local, at, zero) catch {
+	case Malformed:
+		return false
+	}
+	let file = Finish(b) catch {
+	case Malformed:
+		return false
+	}
+	let text = Write(file) catch {
+	case Malformed:
+		return false
+	}
+	let back = Read(text, Map[string, []string]{}) catch {
+	case Malformed:
+		return false
+	}
+	let again = Write(back) catch {
+	case Malformed:
+		return false
+	}
+	again == text
+}
