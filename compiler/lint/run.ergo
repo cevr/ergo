@@ -236,6 +236,7 @@ func applySuppressions(
 	inp Input,
 	g ProgramGraph,
 	raw []Finding,
+	wsNames [][]string,
 ) ([]Finding, []Suppression) {
 	let mut dirs = []ParsedDirective{}
 	for uIdx, u in inp.Units {
@@ -247,8 +248,9 @@ func applySuppressions(
 				continue
 			}
 			let fi = g.FileIndexes[uIdx][fIdx]
+			let wsName = if uIdx < wsNames.Len() && fIdx < wsNames[uIdx].Len() { wsNames[uIdx][fIdx] } else { "" }
 			for d in DirectivesOf(f.Parsed, fi, f.Rel) {
-				dirs = dirs.Append(d)
+				dirs = dirs.Append(if wsName != "" && slices.Contains(workspaceReachRules, d.Rule) { ParsedDirective{..d, File: wsName} } else { d })
 			}
 		}
 	}
@@ -404,6 +406,16 @@ func runWith(conf Configuration, inp Input, g ProgramGraph, ws option.Option[Wor
 		false
 	}
 	let statuses = computeRuleStatuses(conf, inp, hasWs)
+	let mut wsNames = slices.Repeat([][]string{[]string{}}, inp.Units.Len())
+	match ws {
+	case option.Some{Value: w}:
+		for p in w.Packages {
+			if p.Unit >= 0 && p.Unit < wsNames.Len() {
+				wsNames[p.Unit] = p.Files
+			}
+		}
+	case option.None:
+	}
 	let mut raw = []Finding{}
 	match ws {
 	case option.Some{Value: w}:
@@ -415,7 +427,7 @@ func runWith(conf Configuration, inp Input, g ProgramGraph, ws option.Option[Wor
 	case option.None:
 	}
 	if !inp.Checked {
-		let (kept, supps) = applySuppressions(statuses, inp, g, raw)
+		let (kept, supps) = applySuppressions(statuses, inp, g, raw, wsNames)
 		return Result{
 			Checked:      false,
 			Complete:     true,
@@ -460,7 +472,7 @@ func runWith(conf Configuration, inp Input, g ProgramGraph, ws option.Option[Wor
 	case option.None:
 	}
 	RunSemanticRules(conf, inp, g, &raw)
-	let (kept, supps) = applySuppressions(statuses, inp, g, raw)
+	let (kept, supps) = applySuppressions(statuses, inp, g, raw, wsNames)
 	Result{
 		Checked:      inp.Checked,
 		Complete:     true,

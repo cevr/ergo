@@ -382,12 +382,12 @@ test HoistMovesTheExactGroup {
 	assert moves.Len() == 1 && left.Len() == 0
 	assert moves[0].Name == "Total" && moves[0].Dest == "m/app"
 	let files = applied(inp, ws, moves[0])
-	let app = maps.GetOr(files, "app/app.ergo", "")
+	let app = maps.GetOr(files, "ws/app/app.ergo", "")
 	assert strings.HasPrefix(app, "import m/util\n\ntype Item { N int }\n")
 	assert strings.Contains(app, "func Total(xs []Item) int {") && strings.Contains(app, "s = util.Add(s, x.N)")
-	let a = maps.GetOr(files, "a/a.ergo", "")
+	let a = maps.GetOr(files, "ws/a/a.ergo", "")
 	assert a == "import m/app\n\nfunc Sum(xs []app.Item) int { app.Total(xs) }\n"
-	let b = maps.GetOr(files, "b/b.ergo", "")
+	let b = maps.GetOr(files, "ws/b/b.ergo", "")
 	assert b == "import m/app\nimport m/util\n\nfunc Count(xs []app.Item) int { app.Total(xs) + util.Add(1, 0) }\n"
 	let (inp2, ws2) = workspaceOf(dupPkgs, []string{"strings"})
 	let (moves2, left2) = PlanHoists(inp2, ws2)

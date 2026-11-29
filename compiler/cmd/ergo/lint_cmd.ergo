@@ -384,7 +384,7 @@ func loadLintWorkspace(
 	needsProgram bool,
 	wantWorkspace bool,
 ) lintLoadOutcome fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
-	let store = try driver.Discover(workDir, opts.Paths)
+	let store = if wantWorkspace { try driver.DiscoverAcross(workDir, opts.Paths) } else { try driver.Discover(workDir, opts.Paths) }
 	let graph = try driver.CollectImportGraph(store)
 	let sched = try driver.ScheduleWaves(graph)
 	let stdDir = resolveStdDir("", store.Root, workDir)
