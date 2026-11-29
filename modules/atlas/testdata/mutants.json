@@ -1679,8 +1679,8 @@
       "origin": "ATLAS-PROVIDER-DIRECT",
       "file": "modules/atlas/providers/direct/pool_bridge.ergo",
       "decl": "AdmitPinnedSessionTurn",
-      "from": "\tlet pinnedReg = pool.UpsertAccount(pool.NewRegistry(), entry)\n\tlet costPpm = if spec.EstimatedCostPpm > 0 { spec.EstimatedCostPpm } else { pool.DefaultCostPpm() }\n\tlet req = pool.PlacementRequest{\n\t\tProvider:         DriverPoolProviderName(spec.Driver),\n\t\tModel:            string(spec.Model),\n\t\tNowMs:            spec.NowMs,\n\t\tEstimatedCostPpm: costPpm,\n\t\tPreferredAccount: option.Some[session.AccountID]{Value: spec.PinnedAccount},",
-      "to": "\tlet _ = entry\n\tlet pinnedReg = spec.Registry\n\tlet costPpm = if spec.EstimatedCostPpm > 0 { spec.EstimatedCostPpm } else { pool.DefaultCostPpm() }\n\tlet req = pool.PlacementRequest{\n\t\tProvider:         DriverPoolProviderName(spec.Driver),\n\t\tModel:            string(spec.Model),\n\t\tNowMs:            spec.NowMs,\n\t\tEstimatedCostPpm: costPpm,\n\t\tPreferredAccount: option.None,",
+      "from": "\tlet pinnedReg = pool.Registry{..pool.UpsertAccount(pool.NewRegistry(), entry), Holds: refusal.HoldsOf(spec.Desk)}\n\tlet costPpm = if spec.EstimatedCostPpm > 0 { spec.EstimatedCostPpm } else { pool.DefaultCostPpm() }\n\tlet req = pool.PlacementRequest{\n\t\tProvider:         DriverPoolProviderName(spec.Driver),\n\t\tModel:            string(spec.Model),\n\t\tNowMs:            spec.NowMs,\n\t\tEstimatedCostPpm: costPpm,\n\t\tPreferredAccount: option.Some[session.AccountID]{Value: spec.PinnedAccount},",
+      "to": "\tlet _ = entry\n\tlet pinnedReg = pool.Registry{..spec.Registry, Holds: refusal.HoldsOf(spec.Desk)}\n\tlet costPpm = if spec.EstimatedCostPpm > 0 { spec.EstimatedCostPpm } else { pool.DefaultCostPpm() }\n\tlet req = pool.PlacementRequest{\n\t\tProvider:         DriverPoolProviderName(spec.Driver),\n\t\tModel:            string(spec.Model),\n\t\tNowMs:            spec.NowMs,\n\t\tEstimatedCostPpm: costPpm,\n\t\tPreferredAccount: option.None,",
       "rule": "Pinned direct session admission must never leak standby accounts into pool placement.",
       "killers": [
         "modules/atlas/providers/direct:law:PinnedDirectAdmissionNeverRotatesToStandbyAccount"
@@ -1691,9 +1691,9 @@
       "origin": "ATLAS-PROVIDER-DIRECT",
       "file": "modules/atlas/providers/direct/pool_bridge.ergo",
       "decl": "SettlePoolOnFailure",
-      "from": "\t\tnextReg = pool.SetAccountHold(nextReg, info.AccountID, untilMs)",
-      "to": "\t\tlet _ = untilMs",
-      "rule": "Usage-limit failure settlement must arm a concrete future pool hold on the pinned account.",
+      "from": "\t\tnextReg = pool.Registry{..nextReg, Holds: answered.Holds}\n",
+      "to": "\t\tlet _ = answered\n",
+      "rule": "Usage-limit failure settlement arms a concrete future hold, through refusal.Answer, on the model it refused.",
       "killers": [
         "modules/atlas/providers/direct:law:PoolRateLimitMappingPreservesFutureHoldAndD8Reset",
         "modules/atlas/providers/direct:PoolSpendSettleAndHoldRecoveryLifecycle"
