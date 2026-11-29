@@ -9,6 +9,7 @@ import github.com/cevr/ergo/modules/aws/aws
 import http
 import option
 import time
+import xml
 
 // S3 is the service's operations. Api sends them over an http.Net; a memory
 // provider (another package) answers them for tests. The laws come from each
@@ -25,6 +26,9 @@ type S3 {
 	PutObject(r PutObjectRequest) PutObjectOutput fails EncryptionTypeMismatch | InvalidRequest | InvalidWriteOffset | TooManyParts | aws.Failed | aws.Malformed | http.RequestFailed,
 	// Removes an object from a bucket.
 	DeleteObject(r DeleteObjectRequest) DeleteObjectOutput fails aws.Failed | aws.Malformed | http.RequestFailed,
+	// Returns some or all (up to 1,000) of the objects in a bucket with each
+	// request.
+	ListObjectsV2(r ListObjectsV2Request) ListObjectsV2Output fails NoSuchBucket | aws.Failed | aws.Malformed | http.RequestFailed,
 
 	// HeadObjectIsRepeatable: two calls give one outcome: the same output, or the same failure.
 	law HeadObjectIsRepeatable(bucket string, key string) {
@@ -48,6 +52,12 @@ type S3 {
 	law DeleteObjectIsIdempotent(bucket string, key string) {
 		let r = NewDeleteObjectRequest(bucket, key)
 		aws.SameOutcome(func() DeleteObjectOutput { try DeleteObject(r) }, func(a, b) { a == b }, func(a, b) { a == b })
+	},
+
+	// ListObjectsV2IsRepeatable: two calls give one outcome: the same output, or the same failure.
+	law ListObjectsV2IsRepeatable(bucket string) {
+		let r = NewListObjectsV2Request(bucket)
+		aws.SameOutcome(func() ListObjectsV2Output { try ListObjectsV2(r) }, func(a, b) { a == b }, func(a, b) { a == b })
 	},
 }
 
@@ -383,6 +393,79 @@ func deleteObjectOutput(h []http.Field) DeleteObjectOutput fails aws.Malformed {
 func deleteObjectFailed(status int, body string) DeleteObjectOutput fails aws.Failed | aws.Malformed {
 	let e = try aws.ErrorOf(status, body)
 	aws.Failed{Status: e.Status, Code: e.Code, Message: e.Message}
+}
+
+// ListObjectsV2 sends r: GET /{Bucket}.
+func ListObjectsV2(a Api, r ListObjectsV2Request) ListObjectsV2Output fails NoSuchBucket | aws.Failed | aws.Malformed | http.RequestFailed {
+	let mut q = []http.Field{}
+	q = q.Append(http.Field{Name: "list-type", Value: "2"})
+	let mut h = []http.Field{}
+	q = aws.PutText(q, "delimiter", r.Delimiter)
+	q = aws.PutBy(q, "encoding-type", r.EncodingType, encodingTypeWire)
+	q = aws.PutInt(q, "max-keys", r.MaxKeys)
+	q = aws.PutText(q, "prefix", r.Prefix)
+	q = aws.PutText(q, "continuation-token", r.ContinuationToken)
+	q = aws.PutBool(q, "fetch-owner", r.FetchOwner)
+	q = aws.PutText(q, "start-after", r.StartAfter)
+	h = aws.PutBy(h, "x-amz-request-payer", r.RequestPayer, requestPayerWire)
+	h = aws.PutText(h, "x-amz-expected-bucket-owner", r.ExpectedBucketOwner)
+	h = aws.PutList(h, "x-amz-optional-object-attributes", r.OptionalObjectAttributes, optionalObjectAttributesWire)
+	let req = http.Request{Method: "GET", Path: "/" + r.Bucket, RawPath: "/" + aws.Label(r.Bucket, false), Query: q, Header: h, Body: http.Buffered{Text: ""}}
+	let resp = try a.net.Send(a.signer.Sign(req))
+	if resp.Status < 200 || resp.Status > 299 {
+		return try listObjectsV2Failed(resp.Status, resp.Body)
+	}
+	try DecodeListObjectsV2Output(resp.Header, resp.Body)
+}
+
+// DecodeListObjectsV2Output reads ListObjectsV2Output from an answer's
+// headers h and its body <ListBucketResult>.
+func DecodeListObjectsV2Output(h []http.Field, body string) ListObjectsV2Output fails aws.Malformed {
+	let n = try aws.Tree(body, "ListBucketResult")
+	ListObjectsV2Output{
+		IsTruncated:           try aws.Read(n, "IsTruncated", aws.BoolOf),
+		Contents:              try aws.ReadList(n, "Contents", "member", true, readObject),
+		Name:                  try aws.Read(n, "Name", aws.TextOf),
+		Prefix:                try aws.Read(n, "Prefix", aws.TextOf),
+		Delimiter:             try aws.Read(n, "Delimiter", aws.TextOf),
+		MaxKeys:               try aws.Read(n, "MaxKeys", aws.IntOf),
+		CommonPrefixes:        try aws.ReadList(n, "CommonPrefixes", "member", true, readCommonPrefix),
+		EncodingType:          try aws.Read(n, "EncodingType", func(x aws.Node) EncodingType fails aws.Malformed { encodingTypeOf(x.Text) }),
+		KeyCount:              try aws.Read(n, "KeyCount", aws.IntOf),
+		ContinuationToken:     try aws.Read(n, "ContinuationToken", aws.TextOf),
+		NextContinuationToken: try aws.Read(n, "NextContinuationToken", aws.TextOf),
+		StartAfter:            try aws.Read(n, "StartAfter", aws.TextOf),
+		RequestCharged:        aws.TextIn(h, "x-amz-request-charged").Map(requestChargedOf),
+	}
+}
+
+// EncodeListObjectsV2Output is the body <ListBucketResult> a provider of S3
+// answers v with; v's header members are not in it.
+func EncodeListObjectsV2Output(v ListObjectsV2Output) string {
+	let mut b = ""
+	b = b + aws.Optional("IsTruncated", v.IsTruncated, aws.BoolText)
+	b = b + aws.List("Contents", "member", true, v.Contents, writeObject)
+	b = b + aws.Optional("Name", v.Name, xml.Escape)
+	b = b + aws.Optional("Prefix", v.Prefix, xml.Escape)
+	b = b + aws.Optional("Delimiter", v.Delimiter, xml.Escape)
+	b = b + aws.Optional("MaxKeys", v.MaxKeys, aws.IntText)
+	b = b + aws.List("CommonPrefixes", "member", true, v.CommonPrefixes, writeCommonPrefix)
+	b = b + aws.Optional("EncodingType", v.EncodingType, func(e EncodingType) string { xml.Escape(encodingTypeWire(e)) })
+	b = b + aws.Optional("KeyCount", v.KeyCount, aws.IntText)
+	b = b + aws.Optional("ContinuationToken", v.ContinuationToken, xml.Escape)
+	b = b + aws.Optional("NextContinuationToken", v.NextContinuationToken, xml.Escape)
+	b = b + aws.Optional("StartAfter", v.StartAfter, xml.Escape)
+	aws.Document("ListBucketResult", b)
+}
+
+func listObjectsV2Failed(status int, body string) ListObjectsV2Output fails NoSuchBucket | aws.Failed | aws.Malformed {
+	let e = try aws.ErrorOf(status, body)
+	match e.Code {
+	case "NoSuchBucket":
+		return noSuchBucket(e)
+	case _:
+		aws.Failed{Status: e.Status, Code: e.Code, Message: e.Message}
+	}
 }
 
 // HeadObjectRequest is what HeadObject sends. NewHeadObjectRequest makes one
@@ -902,6 +985,178 @@ func NewDeleteObjectOutput() DeleteObjectOutput {
 	}
 }
 
+// ListObjectsV2Request is what ListObjectsV2 sends. NewListObjectsV2Request
+// makes one with every optional member None.
+type ListObjectsV2Request {
+	Bucket                   string,
+	Delimiter                option.Option[string],
+	EncodingType             option.Option[EncodingType],
+	MaxKeys                  option.Option[int],
+	Prefix                   option.Option[string],
+	ContinuationToken        option.Option[string],
+	FetchOwner               option.Option[bool],
+	StartAfter               option.Option[string],
+	RequestPayer             option.Option[RequestPayer],
+	ExpectedBucketOwner      option.Option[string],
+	OptionalObjectAttributes []OptionalObjectAttributes,
+}
+
+func NewListObjectsV2Request(bucket string) ListObjectsV2Request {
+	ListObjectsV2Request{
+		Bucket:                   bucket,
+		Delimiter:                option.None,
+		EncodingType:             option.None,
+		MaxKeys:                  option.None,
+		Prefix:                   option.None,
+		ContinuationToken:        option.None,
+		FetchOwner:               option.None,
+		StartAfter:               option.None,
+		RequestPayer:             option.None,
+		ExpectedBucketOwner:      option.None,
+		OptionalObjectAttributes: []OptionalObjectAttributes{},
+	}
+}
+
+// ListObjectsV2Output is what ListObjectsV2 reads from the answer's headers
+// and its XML body. NewListObjectsV2Output makes one with every member None,
+// for a provider of S3.
+type ListObjectsV2Output {
+	IsTruncated           option.Option[bool],
+	Contents              []Object,
+	Name                  option.Option[string],
+	Prefix                option.Option[string],
+	Delimiter             option.Option[string],
+	MaxKeys               option.Option[int],
+	CommonPrefixes        []CommonPrefix,
+	EncodingType          option.Option[EncodingType],
+	KeyCount              option.Option[int],
+	ContinuationToken     option.Option[string],
+	NextContinuationToken option.Option[string],
+	StartAfter            option.Option[string],
+	RequestCharged        option.Option[RequestCharged],
+}
+
+func NewListObjectsV2Output() ListObjectsV2Output {
+	ListObjectsV2Output{
+		IsTruncated:           option.None,
+		Contents:              []Object{},
+		Name:                  option.None,
+		Prefix:                option.None,
+		Delimiter:             option.None,
+		MaxKeys:               option.None,
+		CommonPrefixes:        []CommonPrefix{},
+		EncodingType:          option.None,
+		KeyCount:              option.None,
+		ContinuationToken:     option.None,
+		NextContinuationToken: option.None,
+		StartAfter:            option.None,
+		RequestCharged:        option.None,
+	}
+}
+
+// Object is a structure of an XML body: An object consists of data and its
+// descriptive metadata.
+type Object {
+	Key               option.Option[string],
+	LastModified      option.Option[time.Time],
+	ETag              option.Option[string],
+	ChecksumAlgorithm []ChecksumAlgorithm,
+	ChecksumType      option.Option[ChecksumType],
+	Size              option.Option[int],
+	StorageClass      option.Option[ObjectStorageClass],
+	Owner             option.Option[Owner],
+	RestoreStatus     option.Option[RestoreStatus],
+}
+
+func readObject(n aws.Node) Object fails aws.Malformed {
+	Object{
+		Key:               try aws.Read(n, "Key", aws.TextOf),
+		LastModified:      try aws.Read(n, "LastModified", func(x aws.Node) time.Time fails aws.Malformed { try aws.TimeOf(x, aws.DateTime) }),
+		ETag:              try aws.Read(n, "ETag", aws.TextOf),
+		ChecksumAlgorithm: try aws.ReadList(n, "ChecksumAlgorithm", "member", true, func(x aws.Node) ChecksumAlgorithm fails aws.Malformed { checksumAlgorithmOf(x.Text) }),
+		ChecksumType:      try aws.Read(n, "ChecksumType", func(x aws.Node) ChecksumType fails aws.Malformed { checksumTypeOf(x.Text) }),
+		Size:              try aws.Read(n, "Size", aws.IntOf),
+		StorageClass:      try aws.Read(n, "StorageClass", func(x aws.Node) ObjectStorageClass fails aws.Malformed { objectStorageClassOf(x.Text) }),
+		Owner:             try aws.Read(n, "Owner", readOwner),
+		RestoreStatus:     try aws.Read(n, "RestoreStatus", readRestoreStatus),
+	}
+}
+
+func writeObject(v Object) string {
+	let mut b = ""
+	b = b + aws.Optional("Key", v.Key, xml.Escape)
+	b = b + aws.Optional("LastModified", v.LastModified, func(t time.Time) string { aws.TimeText(t, aws.DateTime) })
+	b = b + aws.Optional("ETag", v.ETag, xml.Escape)
+	b = b + aws.List("ChecksumAlgorithm", "member", true, v.ChecksumAlgorithm, func(e ChecksumAlgorithm) string { xml.Escape(checksumAlgorithmWire(e)) })
+	b = b + aws.Optional("ChecksumType", v.ChecksumType, func(e ChecksumType) string { xml.Escape(checksumTypeWire(e)) })
+	b = b + aws.Optional("Size", v.Size, aws.IntText)
+	b = b + aws.Optional("StorageClass", v.StorageClass, func(e ObjectStorageClass) string { xml.Escape(objectStorageClassWire(e)) })
+	b = b + aws.Optional("Owner", v.Owner, writeOwner)
+	b = b + aws.Optional("RestoreStatus", v.RestoreStatus, writeRestoreStatus)
+	b
+}
+
+// CommonPrefix is a structure of an XML body: Container for all (if there
+// are any) keys between Prefix and the next occurrence of the string
+// specified by a delimiter.
+type CommonPrefix {
+	Prefix option.Option[string],
+}
+
+func readCommonPrefix(n aws.Node) CommonPrefix fails aws.Malformed {
+	CommonPrefix{
+		Prefix: try aws.Read(n, "Prefix", aws.TextOf),
+	}
+}
+
+func writeCommonPrefix(v CommonPrefix) string {
+	let mut b = ""
+	b = b + aws.Optional("Prefix", v.Prefix, xml.Escape)
+	b
+}
+
+// Owner is a structure of an XML body: Container for the owner's display
+// name and ID.
+type Owner {
+	DisplayName option.Option[string],
+	ID          option.Option[string],
+}
+
+func readOwner(n aws.Node) Owner fails aws.Malformed {
+	Owner{
+		DisplayName: try aws.Read(n, "DisplayName", aws.TextOf),
+		ID:          try aws.Read(n, "ID", aws.TextOf),
+	}
+}
+
+func writeOwner(v Owner) string {
+	let mut b = ""
+	b = b + aws.Optional("DisplayName", v.DisplayName, xml.Escape)
+	b = b + aws.Optional("ID", v.ID, xml.Escape)
+	b
+}
+
+// RestoreStatus is a structure of an XML body: Specifies the restoration
+// status of an object.
+type RestoreStatus {
+	IsRestoreInProgress option.Option[bool],
+	RestoreExpiryDate   option.Option[time.Time],
+}
+
+func readRestoreStatus(n aws.Node) RestoreStatus fails aws.Malformed {
+	RestoreStatus{
+		IsRestoreInProgress: try aws.Read(n, "IsRestoreInProgress", aws.BoolOf),
+		RestoreExpiryDate:   try aws.Read(n, "RestoreExpiryDate", func(x aws.Node) time.Time fails aws.Malformed { try aws.TimeOf(x, aws.DateTime) }),
+	}
+}
+
+func writeRestoreStatus(v RestoreStatus) string {
+	let mut b = ""
+	b = b + aws.Optional("IsRestoreInProgress", v.IsRestoreInProgress, aws.BoolText)
+	b = b + aws.Optional("RestoreExpiryDate", v.RestoreExpiryDate, func(t time.Time) string { aws.TimeText(t, aws.DateTime) })
+	b
+}
+
 // NotFound is the service's error "NotFound": The specified content does not
 // exist.
 type NotFound { Status int, Message string }
@@ -956,6 +1211,12 @@ type TooManyParts { Status int, Message string }
 
 func tooManyParts(e aws.ErrorBody) TooManyParts { TooManyParts{Status: e.Status, Message: e.Message} }
 
+// NoSuchBucket is the service's error "NoSuchBucket": The specified bucket
+// does not exist.
+type NoSuchBucket { Status int, Message string }
+
+func noSuchBucket(e aws.ErrorBody) NoSuchBucket { NoSuchBucket{Status: e.Status, Message: e.Message} }
+
 // RequestPayer: Confirms that the requester knows that they will be charged
 // for the request. RequestPayerOther holds a value this model does not name.
 type RequestPayer = RequestPayerRequester{} | RequestPayerOther{Value string}
@@ -1000,6 +1261,17 @@ func archiveStatusOf(s string) ArchiveStatus {
 // ChecksumType is a value the service names. ChecksumTypeOther holds a value
 // this model does not name.
 type ChecksumType = ChecksumTypeComposite{} | ChecksumTypeFullObject{} | ChecksumTypeOther{Value string}
+
+func checksumTypeWire(v ChecksumType) string {
+	match v {
+	case ChecksumTypeComposite:
+		"COMPOSITE"
+	case ChecksumTypeFullObject:
+		"FULL_OBJECT"
+	case ChecksumTypeOther{o}:
+		o
+	}
+}
 
 func checksumTypeOf(s string) ChecksumType {
 	match s {
@@ -1294,6 +1566,146 @@ func checksumAlgorithmWire(v ChecksumAlgorithm) string {
 		"XXHASH128"
 	case ChecksumAlgorithmOther{o}:
 		o
+	}
+}
+
+func checksumAlgorithmOf(s string) ChecksumAlgorithm {
+	match s {
+	case "CRC32":
+		ChecksumAlgorithmCrc32
+	case "CRC32C":
+		ChecksumAlgorithmCrc32c
+	case "SHA1":
+		ChecksumAlgorithmSha1
+	case "SHA256":
+		ChecksumAlgorithmSha256
+	case "CRC64NVME":
+		ChecksumAlgorithmCrc64nvme
+	case "SHA512":
+		ChecksumAlgorithmSha512
+	case "MD5":
+		ChecksumAlgorithmMd5
+	case "XXHASH64":
+		ChecksumAlgorithmXxhash64
+	case "XXHASH3":
+		ChecksumAlgorithmXxhash3
+	case "XXHASH128":
+		ChecksumAlgorithmXxhash128
+	case _:
+		ChecksumAlgorithmOther{Value: s}
+	}
+}
+
+// EncodingType: Encoding type used by Amazon S3 to encode the object keys in
+// the response. EncodingTypeOther holds a value this model does not name.
+type EncodingType = EncodingTypeUrl{} | EncodingTypeOther{Value string}
+
+func encodingTypeWire(v EncodingType) string {
+	match v {
+	case EncodingTypeUrl:
+		"url"
+	case EncodingTypeOther{o}:
+		o
+	}
+}
+
+func encodingTypeOf(s string) EncodingType {
+	match s {
+	case "url":
+		EncodingTypeUrl
+	case _:
+		EncodingTypeOther{Value: s}
+	}
+}
+
+// OptionalObjectAttributes is a value the service names.
+// OptionalObjectAttributesOther holds a value this model does not name.
+type OptionalObjectAttributes = OptionalObjectAttributesRestoreStatus{} | OptionalObjectAttributesOther{Value string}
+
+func optionalObjectAttributesWire(v OptionalObjectAttributes) string {
+	match v {
+	case OptionalObjectAttributesRestoreStatus:
+		"RestoreStatus"
+	case OptionalObjectAttributesOther{o}:
+		o
+	}
+}
+
+// ObjectStorageClass is a value the service names. ObjectStorageClassOther
+// holds a value this model does not name.
+type ObjectStorageClass = ObjectStorageClassStandard{} | ObjectStorageClassReducedRedundancy{} | ObjectStorageClassGlacier{} | ObjectStorageClassStandardIa{} | ObjectStorageClassOnezoneIa{} | ObjectStorageClassIntelligentTiering{} | ObjectStorageClassDeepArchive{} | ObjectStorageClassOutposts{} | ObjectStorageClassGlacierIr{} | ObjectStorageClassSnow{} | ObjectStorageClassExpressOnezone{} | ObjectStorageClassFsxOpenzfs{} | ObjectStorageClassFsxOntap{} | ObjectStorageClassAwsBackupWarm{} | ObjectStorageClassAwsBackupLowCostWarm{} | ObjectStorageClassOther{Value string}
+
+func objectStorageClassWire(v ObjectStorageClass) string {
+	match v {
+	case ObjectStorageClassStandard:
+		"STANDARD"
+	case ObjectStorageClassReducedRedundancy:
+		"REDUCED_REDUNDANCY"
+	case ObjectStorageClassGlacier:
+		"GLACIER"
+	case ObjectStorageClassStandardIa:
+		"STANDARD_IA"
+	case ObjectStorageClassOnezoneIa:
+		"ONEZONE_IA"
+	case ObjectStorageClassIntelligentTiering:
+		"INTELLIGENT_TIERING"
+	case ObjectStorageClassDeepArchive:
+		"DEEP_ARCHIVE"
+	case ObjectStorageClassOutposts:
+		"OUTPOSTS"
+	case ObjectStorageClassGlacierIr:
+		"GLACIER_IR"
+	case ObjectStorageClassSnow:
+		"SNOW"
+	case ObjectStorageClassExpressOnezone:
+		"EXPRESS_ONEZONE"
+	case ObjectStorageClassFsxOpenzfs:
+		"FSX_OPENZFS"
+	case ObjectStorageClassFsxOntap:
+		"FSX_ONTAP"
+	case ObjectStorageClassAwsBackupWarm:
+		"AWS_BACKUP_WARM"
+	case ObjectStorageClassAwsBackupLowCostWarm:
+		"AWS_BACKUP_LOW_COST_WARM"
+	case ObjectStorageClassOther{o}:
+		o
+	}
+}
+
+func objectStorageClassOf(s string) ObjectStorageClass {
+	match s {
+	case "STANDARD":
+		ObjectStorageClassStandard
+	case "REDUCED_REDUNDANCY":
+		ObjectStorageClassReducedRedundancy
+	case "GLACIER":
+		ObjectStorageClassGlacier
+	case "STANDARD_IA":
+		ObjectStorageClassStandardIa
+	case "ONEZONE_IA":
+		ObjectStorageClassOnezoneIa
+	case "INTELLIGENT_TIERING":
+		ObjectStorageClassIntelligentTiering
+	case "DEEP_ARCHIVE":
+		ObjectStorageClassDeepArchive
+	case "OUTPOSTS":
+		ObjectStorageClassOutposts
+	case "GLACIER_IR":
+		ObjectStorageClassGlacierIr
+	case "SNOW":
+		ObjectStorageClassSnow
+	case "EXPRESS_ONEZONE":
+		ObjectStorageClassExpressOnezone
+	case "FSX_OPENZFS":
+		ObjectStorageClassFsxOpenzfs
+	case "FSX_ONTAP":
+		ObjectStorageClassFsxOntap
+	case "AWS_BACKUP_WARM":
+		ObjectStorageClassAwsBackupWarm
+	case "AWS_BACKUP_LOW_COST_WARM":
+		ObjectStorageClassAwsBackupLowCostWarm
+	case _:
+		ObjectStorageClassOther{Value: s}
 	}
 }
 
