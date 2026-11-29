@@ -1,0 +1,191 @@
+// Package stateimage snapshots the state of every machine of a daemon into one checked image file that a successor
+// process maps and resumes from, beside the SQLite ledger (which keeps the history, the queries and the migrations).
+//
+// An image is a header, a section table and one section per machine kind. A section holds its states as records of a
+// fixed number of 64-bit little-endian words, followed by a heap of the bytes its text fields name by offset and
+// length: no pointer, so the bytes mean the same at any address (relocatable). The header, the table and each
+// section carry a CRC-32C, the header carries the format's version, and each section the fingerprint of its kind's
+// schema. Open maps the file read-only (fs.MapBounded) and checks the sizes and checksums before it hands out the
+// mapping; a state is read from the mapped words when it is asked for (State), never decoded field by field at Open.
+//
+// Prior art: the BEAM's crash dump is a full but unchecked text dump read back by crashdump_viewer; Cap'n Proto and
+// FlatBuffers read a message in place through offsets; SQLite's WAL frames carry checksums and a salt.
+
+import github.com/cevr/ergo/modules/atlas/turn
+import strings
+
+// Version is the image format this package writes and the only one Open accepts.
+let Version uint64 = 1
+
+// Layout is how the states of one machine kind lie in an image: Kind names the kind, Schema lists its fields (its
+// fingerprint is checked when a section is read), Words is the fixed number of words of one state, Put writes exactly
+// Words words of a state, and Get reads a state back from its record in a mapped image.
+type Layout[S] {
+	Kind   string,
+	Schema string,
+	Words  int,
+	Put    func(s S, f mut Fields),
+	Get    func(v View, c mut Cursor) S fails BadField,
+}
+
+// Fields is the record being written for one state: its words and the heap its text fields point into.
+type Fields {
+	words []uint64,
+	heap  []byte,
+}
+
+// PutWord writes one word.
+func PutWord(f mut Fields, v uint64) { f.words = f.words.Append(v) }
+
+// PutInt writes an int as one word, in two's complement.
+func PutInt(f mut Fields, v int) { f.words = f.words.Append(uint64(v)) }
+
+// PutInt64 writes an int64 as one word, in two's complement.
+func PutInt64(f mut Fields, v int64) { f.words = f.words.Append(uint64(v)) }
+
+// PutBool writes a bool as one word, 1 or 0.
+func PutBool(f mut Fields, b bool) { f.words = f.words.Append(if b { 1 } else { 0 }) }
+
+// PutText writes a text as two words, its offset and its length in the section's heap, and its bytes into the heap.
+func PutText(f mut Fields, s string) {
+	f.words = f.words.Append(uint64(f.heap.Len())).Append(uint64(s.Len()))
+	f.heap = f.heap.AppendString(s)
+}
+
+// Image is a set of sections, one per machine kind, ready to be written.
+type Image { sections []section }
+
+type section {
+	head kindHead,
+	data []byte,
+	heap []byte,
+}
+
+type kindHead {
+	kind   string,
+	schema uint64,
+	words  int,
+	count  int,
+}
+
+// NewImage is an image of no section.
+func NewImage() Image { Image{sections: []section{}} }
+
+// BadLayout is the failure of Add when a layout's Put wrote Wrote words for a state of Kind, where the layout says
+// Words.
+type BadLayout {
+	Kind  string,
+	Words int,
+	Wrote int,
+}
+
+// DuplicateKind is the failure of Add for a kind the image holds already.
+type DuplicateKind { Kind string }
+
+// Add puts the states of one machine kind into the image, as one section written by the kind's layout.
+func Add[S](img mut Image, l Layout[S], states []S) fails BadLayout | DuplicateKind {
+	for s in img.sections {
+		if s.head.kind == l.Kind {
+			return DuplicateKind{Kind: l.Kind}
+		}
+	}
+	let mut f = Fields{words: []uint64{}, heap: []byte{}}
+	for st in states {
+		let before = f.words.Len()
+		l.Put(st, &f)
+		if f.words.Len()-before != l.Words {
+			return BadLayout{Kind: l.Kind, Words: l.Words, Wrote: f.words.Len() - before}
+		}
+	}
+	let mut data = []byte{}
+	for w in f.words {
+		data = putWord(data, w)
+	}
+	img.sections = img.sections.Append(section{head: kindHead{kind: l.Kind, schema: Fingerprint(l), words: l.Words, count: states.Len()}, data: data, heap: f.heap})
+}
+
+// AddRefusesAWrongWidth: a layout that says more words than its Put writes is refused as BadLayout naming both
+// counts, and a kind added twice as DuplicateKind.
+law AddRefusesAWrongWidth(requests []turn.RequestState, extra int) {
+	let more = 1 + ((extra%3)+3)%3
+	let wide = Layout[turn.RequestState]{..RequestLayout, Kind: "wide", Words: RequestLayout.Words + more}
+	let mut img = NewImage()
+	let mut bad = false
+	Add(&img, wide, requests) catch {
+	case BadLayout as e:
+		bad = e.Kind == "wide" && e.Words == wide.Words && e.Wrote == RequestLayout.Words
+	case DuplicateKind:
+	}
+	let mut twice = false
+	Add(&img, RequestLayout, requests) catch {
+	case BadLayout, DuplicateKind:
+		return false
+	}
+	Add(&img, RequestLayout, requests) catch {
+	case DuplicateKind as e:
+		twice = e.Kind == RequestLayout.Kind
+	case BadLayout:
+	}
+	(bad || requests.Len() == 0) && twice
+}
+
+// Fingerprint is the fingerprint of a layout's schema that a section records: the CRC-32C of its kind, its width and
+// its field list.
+func Fingerprint[S](l Layout[S]) uint64 {
+	let s = "\(l.Kind)/\(l.Words)/\(l.Schema)"
+	uint64(crcBytes(s.Bytes(), 0, s.Len()))
+}
+
+// The layout of the file: a header of eight words, then a table entry of entryWords words per section, then
+// the kinds' names, then each section's words and heap, in table order, up to the end of the file.
+let entryWords = 8
+let headerBytes = 64
+let magic uint64 = 0x4D4954534F475245
+
+// Bytes is the file text of the image, in the format of Version.
+func Bytes(img Image) string { encode(img, Version) }
+
+func encode(img Image, version uint64) string {
+	let n = img.sections.Len()
+	let mut names = []byte{}
+	for s in img.sections {
+		names = names.AppendString(s.head.kind)
+	}
+	let dataStart = headerBytes + n*entryWords*8 + names.Len()
+	let mut table = []byte{}
+	let mut kindAt = headerBytes + n*entryWords*8
+	let mut at = dataStart
+	for s in img.sections {
+		let size = s.data.Len() + s.heap.Len()
+		let body = s.data.AppendBytes(s.heap)
+		table = putWord(table, uint64(kindAt))
+		table = putWord(table, uint64(s.head.kind.Len()))
+		table = putWord(table, s.head.schema)
+		table = putWord(table, uint64(s.head.words))
+		table = putWord(table, uint64(s.head.count))
+		table = putWord(table, uint64(at))
+		table = putWord(table, uint64(s.heap.Len()))
+		table = putWord(table, uint64(crcBytes(body, 0, size)))
+		kindAt = kindAt + s.head.kind.Len()
+		at = at + size
+	}
+	let tableAndNames = table.AppendBytes(names)
+	let mut head = []byte{}
+	head = putWord(head, magic)
+	head = putWord(head, version)
+	head = putWord(head, uint64(n))
+	head = putWord(head, uint64(at))
+	head = putWord(head, uint64(dataStart))
+	head = putWord(head, uint64(crcBytes(tableAndNames, 0, tableAndNames.Len())))
+	head = putWord(head, 0)
+	head = putWord(head, uint64(crcBytes(head, 0, head.Len())))
+	let mut out = head.AppendBytes(tableAndNames)
+	for s in img.sections {
+		out = out.AppendBytes(s.data).AppendBytes(s.heap)
+	}
+	strings.FromBytes(out)
+}
+
+func putWord(b []byte, w uint64) []byte {
+	b.Append(byte(w)).Append(byte(w >> 8)).Append(byte(w >> 16)).Append(byte(w >> 24)).Append(byte(w >> 32)).Append(byte(w >> 40)).Append(byte(w >> 48)).Append(byte(w >> 56))
+}

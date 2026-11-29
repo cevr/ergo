@@ -30,6 +30,12 @@ type CmdCutoverDaemon {}
 // CmdCutoverDrill runs two daemons and cuts the first over to the second while a client keeps the same address.
 type CmdCutoverDrill {}
 
+// CmdImageDaemon runs a daemon that steps a cutover machine and writes the state image (write), or maps the image and continues the machine from it (resume).
+type CmdImageDaemon {}
+
+// CmdImageDrill runs a daemon that writes the state image and a successor that resumes from it, and compares the result with an uninterrupted run.
+type CmdImageDrill {}
+
 // CmdServeDrill runs `atlas serve` with a terminal child, starts a successor, sends the daemon SIGUSR1 and shows the successor serving the same address and talking to the same terminal.
 type CmdServeDrill {}
 
@@ -37,7 +43,7 @@ type CmdServeDrill {}
 type CmdRefusalStory {}
 
 // TopCommand classifies top-level CLI dispatch modes cleanly without string comparisons.
-type TopCommand = CmdMCP | CmdServe | CmdWellness | CmdWork | CmdRestartDrill | CmdCutoverDaemon | CmdCutoverDrill | CmdServeDrill | CmdRefusalStory | CmdCLI
+type TopCommand = CmdMCP | CmdServe | CmdWellness | CmdWork | CmdRestartDrill | CmdCutoverDaemon | CmdCutoverDrill | CmdServeDrill | CmdRefusalStory | CmdImageDaemon | CmdImageDrill | CmdCLI
 
 // ServePlain serves HTTP with no control socket, so no live cutover.
 type ServePlain {}
@@ -207,6 +213,10 @@ func modeOfHead(head string) option.Option[TopCommand] {
 		option.Some[TopCommand]{Value: CmdCutoverDaemon}
 	case "cutover-drill":
 		option.Some[TopCommand]{Value: CmdCutoverDrill}
+	case "image-daemon":
+		option.Some[TopCommand]{Value: CmdImageDaemon}
+	case "image-drill":
+		option.Some[TopCommand]{Value: CmdImageDrill}
 	case "refusal-story":
 		option.Some[TopCommand]{Value: CmdRefusalStory}
 	case "serve-drill":

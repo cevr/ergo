@@ -1997,6 +1997,147 @@
         "modules/atlas/refusal:law:HeldStartLifecycle.CancelledStartNeverResumes",
         "modules/atlas/refusal:law:HoldEndResumesOnlyHeld"
       ]
+    },
+    {
+      "name": "state-image-header-crc-unchecked",
+      "origin": "STATE-IMAGE-MMAP-V1",
+      "file": "modules/atlas/stateimage/view.ergo",
+      "decl": "header",
+      "from": "\tif uint64(crcText(t, 0, headerBytes-8)) != wordAt(t, headerBytes-8) {\n",
+      "to": "\tif false && uint64(crcText(t, 0, headerBytes-8)) != wordAt(t, headerBytes-8) {\n",
+      "rule": "A bit flipped in the header is refused: the header's CRC-32C is checked before any of its words is trusted.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/stateimage:law:Images.FlippedIsRefused"
+        ]
+      }
+    },
+    {
+      "name": "state-image-table-crc-unchecked",
+      "origin": "STATE-IMAGE-MMAP-V1",
+      "file": "modules/atlas/stateimage/view.ergo",
+      "decl": "header",
+      "from": "\tif uint64(crcText(t, headerBytes, int(b.dataStart))) != wordAt(t, 40) {\n",
+      "to": "\tif false && uint64(crcText(t, headerBytes, int(b.dataStart))) != wordAt(t, 40) {\n",
+      "rule": "A bit flipped in the section table or the kinds' names is refused by the table's CRC-32C.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/stateimage:law:Images.FlippedIsRefused"
+        ]
+      }
+    },
+    {
+      "name": "state-image-section-crc-unchecked",
+      "origin": "STATE-IMAGE-MMAP-V1",
+      "file": "modules/atlas/stateimage/view.ergo",
+      "decl": "entry",
+      "from": "\tif uint64(crcText(t, int(next), int(next+dataLen+heapLen))) != wordAt(t, e+56) {\n",
+      "to": "\tif false && uint64(crcText(t, int(next), int(next+dataLen+heapLen))) != wordAt(t, e+56) {\n",
+      "rule": "A bit flipped in a section's words or heap is refused by that section's CRC-32C, never mapped out as a state.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/stateimage:law:Images.FlippedIsRefused"
+        ]
+      }
+    },
+    {
+      "name": "state-image-version-unchecked",
+      "origin": "STATE-IMAGE-MMAP-V1",
+      "file": "modules/atlas/stateimage/view.ergo",
+      "decl": "header",
+      "from": "\tif version != Version {\n",
+      "to": "\tif false {\n",
+      "rule": "An image of a format version other than Version is refused as UnknownVersion naming it.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/stateimage:law:Images.UnknownVersionIsRefused"
+        ]
+      }
+    },
+    {
+      "name": "state-image-truncation-unchecked",
+      "origin": "STATE-IMAGE-MMAP-V1",
+      "file": "modules/atlas/stateimage/view.ergo",
+      "decl": "header",
+      "from": "\tif b.fileSize > uint64(size) {\n",
+      "to": "\tif false {\n",
+      "rule": "An image shorter than its header says is refused as Truncated.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/stateimage:law:Images.TruncatedIsRefused"
+        ]
+      }
+    },
+    {
+      "name": "state-image-schema-unchecked",
+      "origin": "STATE-IMAGE-MMAP-V1",
+      "file": "modules/atlas/stateimage/view.ergo",
+      "decl": "find",
+      "from": "\t\t\tif s.head.schema != want || s.head.words != l.Words {\n",
+      "to": "\t\t\tif s.head.words != l.Words {\n",
+      "rule": "A section read with a layout of another schema fails SchemaMismatch.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/stateimage:law:Images.SchemaChangeIsRefused"
+        ]
+      }
+    },
+    {
+      "name": "state-image-text-offset-lost",
+      "origin": "STATE-IMAGE-MMAP-V1",
+      "file": "modules/atlas/stateimage/image.ergo",
+      "decl": "PutText",
+      "from": "\tf.words = f.words.Append(uint64(f.heap.Len())).Append(uint64(s.Len()))\n",
+      "to": "\tf.words = f.words.Append(uint64(0)).Append(uint64(s.Len()))\n",
+      "rule": "A text field records its own offset in the section's heap, so every state's texts read back as written.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/stateimage:law:Images.WriteThenOpenIsEqual"
+        ]
+      }
+    },
+    {
+      "name": "state-image-width-unchecked",
+      "origin": "STATE-IMAGE-MMAP-V1",
+      "file": "modules/atlas/stateimage/image.ergo",
+      "decl": "Add",
+      "from": "\t\tif f.words.Len()-before != l.Words {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A layout whose Put writes another number of words than it says is refused as BadLayout, so every record has the section's width.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/stateimage:law:AddRefusesAWrongWidth"
+        ]
+      }
+    },
+    {
+      "name": "state-image-open-copies",
+      "origin": "STATE-IMAGE-MMAP-V1",
+      "file": "modules/atlas/stateimage/images.ergo",
+      "decl": "Open",
+      "from": "\ttry check(try fs.MapBounded(h.files, path, MaxImage), path)\n",
+      "to": "\ttry check(fs.MapText(try fs.ReadFile(h.files, path)), path)\n",
+      "rule": "Open maps the image's file read-only, never a copy of its text.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/stateimage:law:Images.OpenMapsTheFile"
+        ]
+      }
+    },
+    {
+      "name": "state-image-crc-polynomial",
+      "origin": "STATE-IMAGE-MMAP-V1",
+      "file": "modules/atlas/stateimage/crc.ergo",
+      "decl": "crcTable",
+      "from": "\t\t\tc = if (c & 1) == 1 { (c >> 1) ^ 0x82F63B78 } else { c >> 1 }\n",
+      "to": "\t\t\tc = if (c & 1) == 1 { (c >> 1) ^ 0xEDB88320 } else { c >> 1 }\n",
+      "rule": "The checksum is CRC-32C (the Castagnoli polynomial), the same on the writer's and the reader's side.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/stateimage:law:CrcIsCastagnoli",
+          "modules/atlas/stateimage:law:CrcTablesAgreeWithBitwise"
+        ]
+      }
     }
   ]
 }
