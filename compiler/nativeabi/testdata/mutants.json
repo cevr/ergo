@@ -205,6 +205,26 @@
       "to": "\tif kind == ABITypeStr || kind == ABITypeActorLimits {\n\t\treturn uint32(0)\n\t}\n",
       "rule": "ABITypeSizeBytes must report non-zero byte width for by-value ABI structs.",
       "killers": ["compiler/nativeabi:law:RuntimeSymbolsMatchContract"]
+    },
+    {
+      "name": "nativeabi-defect-div-text-drifts",
+      "origin": "nativeabi",
+      "file": "compiler/nativeabi/defects.ergo",
+      "decl": "DivDefectText",
+      "from": "\"panic: runtime error: integer divide by zero\\n\"",
+      "to": "\"panic: runtime error: division by zero\\n\"",
+      "rule": "DivDefectText must be the report the Go route writes for a division by zero.",
+      "killers": ["compiler/nativeabi:law:DefectTextsAreTheGoRoutes"]
+    },
+    {
+      "name": "nativeabi-defect-index-length-drifts",
+      "origin": "nativeabi",
+      "file": "compiler/nativeabi/defects.ergo",
+      "decl": "IndexDefectLength",
+      "from": "\"] with length \"",
+      "to": "\"] of length \"",
+      "rule": "IndexDefectHead, IndexDefectLength and IndexDefectTail must spell the Go route's index-out-of-range report.",
+      "killers": ["compiler/nativeabi:law:DefectTextsAreTheGoRoutes"]
     }
   ]
 }
