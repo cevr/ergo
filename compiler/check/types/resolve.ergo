@@ -525,15 +525,18 @@ func row(s mut store.Store, e Env, xs []dense.ID[syntax.Node], uses bool) dense.
 func rowElems(s mut store.Store, e Env, xs []dense.ID[syntax.Node], uses bool) []dense.ID[store.TKey] {
 	let mut ts = []dense.ID[store.TKey]{}
 	for x in xs {
-		match wiredParam(*s, e, x) {
-		case option.Some[int] as p:
-			// The row of decode[P] (wirecall.go wireRow): WireWrongKind
-			// for any value read, and wired[P]; needs wired[P] is wired[P].
+		match wiredParams(*s, e, x) {
+		case option.Some[[]int] as ps:
+			// The row of decode[X] (wirecall.go wireRow): WireWrongKind
+			// for any value read, and wired[P] for each parameter P X
+			// reaches; needs wired[X] is those wired[P].
 			if !uses {
 				let f = foreignIndex(e, "-", "WireWrongKind")
 				ts = ts.Append(if f >= 0 { store.TForeign(s, f) } else { invalidType(s) })
 			}
-			ts = ts.Append(store.TWired(s, store.TParam(s, p.Value), uses))
+			for p in ps.Value {
+				ts = ts.Append(store.TWired(s, store.TParam(s, p), uses))
+			}
 			continue
 		case option.None:
 		}
@@ -560,11 +563,13 @@ func rowValue(s mut store.Store, e Env, xs []dense.ID[syntax.Node]) dense.ID[sto
 	store.TRowValue(s, ts)
 }
 
-// wiredParam is P's position when x is wired[P], P a parameter of the
-// declaration and wired not a name of the package (wirecall.go wiredElem).
-// wired[T] of a concrete T stands for the codec rows of T's Parse pairs,
+// wiredParams is the positions of the parameters X reaches when x is
+// wired[X], wired not a name of the package (wirecall.go wiredElem), X a
+// parameter of the declaration or a slice, array, map or tuple of what
+// such an X is, whose own wire forms add nothing to the row (wireRow).
+// wired[T] of another T stands for the codec rows of what T reaches,
 // which read other functions' signatures: not resolved yet (invalid).
-func wiredParam(s store.Store, e Env, x dense.ID[syntax.Node]) option.Option[int] {
+func wiredParams(s store.Store, e Env, x dense.ID[syntax.Node]) option.Option[[]int] {
 	match syntax.ViewOf(e.p.Tree, unparen(e.p, x)) {
 	case syntax.IndexExpr as ix:
 		if nameText(e.p, ix.X) != "wired" {
@@ -579,14 +584,36 @@ func wiredParam(s store.Store, e Env, x dense.ID[syntax.Node]) option.Option[int
 		if is.Len() != 1 {
 			return option.None
 		}
-		match headOf(s, e, is[0]) {
+		wireReach(s, e, is[0])
+	case _:
+		option.None
+	}
+}
+
+func wireReach(s store.Store, e Env, x dense.ID[syntax.Node]) option.Option[[]int] {
+	match syntax.ViewOf(e.p.Tree, unparen(e.p, x)) {
+	case syntax.ArrayType as a:
+		wireReach(s, e, a.Elt)
+	case syntax.MapType as m:
+		wireReach(s, e, m.Value)
+	case syntax.TupleExpr as tu:
+		let mut out = []int{}
+		for el in listIDs(e.p, tu.Elts) {
+			match wireReach(s, e, el) {
+			case option.Some[[]int] as ps:
+				out = out.Concat(ps.Value)
+			case option.None:
+				return option.None
+			}
+		}
+		option.Some[[]int]{Value: out}
+	case _:
+		match headOf(s, e, x) {
 		case HParam as p:
-			option.Some[int]{Value: p.At}
+			option.Some[[]int]{Value: []int{p.At}}
 		case _:
 			option.None
 		}
-	case _:
-		option.None
 	}
 }
 
@@ -597,8 +624,8 @@ func WiredOfType(s store.Store, e Env, x dense.ID[syntax.Node]) bool {
 	match syntax.ViewOf(e.p.Tree, x) {
 	case syntax.IndexExpr as ix:
 		if nameText(e.p, ix.X) == "wired" {
-			match wiredParam(s, e, x) {
-			case option.Some[int]:
+			match wiredParams(s, e, x) {
+			case option.Some[[]int]:
 				return false
 			case option.None:
 				return true

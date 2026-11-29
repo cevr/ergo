@@ -432,6 +432,17 @@ func RefinementUses(s store.Store, k expr.Pkg, t expr.Typer, refs []RefinedType)
 						}
 					}
 				}
+			} else if kd == syntax.KFuncDecl {
+				match constTail(p, byName, node) {
+				case option.Some{Value: (ri, x)}:
+					let r = refs[ri]
+					let (isC, neg, mag, shown) = parseConstIntVal(s, k, typesAt, f, p, x)
+					if isC && !r.IsLen && !spansHoldInt(r.Spans, neg, mag) {
+						let pos = syntax.NodePos(p, x)
+						out = out.Append(Diag{File: f, Offset: pos, Length: syntax.NodeEnd(p, x) - pos, Code: "S108", Message: "\(shown) is not a \(r.Name): its where is \(r.WhereText) (types.md, Refinements 6)"})
+					}
+				case option.None:
+				}
 			} else if kd == syntax.KCompositeLit {
 				let cl = syntax.CompositeLitOf(tr, node)
 				if cl.Base == dense.NoID[syntax.Node]() {
@@ -488,4 +499,66 @@ func RefinementUses(s store.Store, k expr.Pkg, t expr.Typer, refs []RefinedType)
 		}
 	}
 	out
+}
+
+// constTail is the refined result type (its index in byName) and the
+// literal that ends the body of the function fd, when its one result is
+// written as the refined type's name and its body ends in a basic literal.
+func constTail(p syntax.Parsed, byName Map[string, int], fd dense.ID[syntax.Node]) option.Option[(int, dense.ID[syntax.Node])] {
+	let d = syntax.FuncDeclOf(p.Tree, fd)
+	let res = match dense.Unpack(syntax.FuncTypeOf(p.Tree, d.Type).Results) {
+	case option.Some{Value: r}:
+		resultType(p, r)
+	case option.None:
+		return option.None
+	}
+	if syntax.KindOf(p.Tree, res) != syntax.KIdent {
+		return option.None
+	}
+	let ri = match byName.Get(types.NameText(p, res)) {
+	case option.Some{Value: i}:
+		i
+	case option.None:
+		return option.None
+	}
+	let body = match dense.Unpack(d.Body) {
+	case option.Some{Value: b}:
+		b
+	case option.None:
+		return option.None
+	}
+	let l = syntax.BlockStmtOf(p.Tree, body).List
+	let n = syntax.Len(l)
+	if n == 0 {
+		return option.None
+	}
+	match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, l, n-1)) {
+	case syntax.ExprStmt as es:
+		let x = unparenRef(p.Tree, es.X)
+		if syntax.KindOf(p.Tree, x) == syntax.KBasicLit { option.Some{Value: (ri, x)} } else { option.None }
+	case _:
+		option.None
+	}
+}
+
+func resultType(p syntax.Parsed, r dense.ID[syntax.Node]) dense.ID[syntax.Node] {
+	match syntax.ViewOf(p.Tree, r) {
+	case syntax.FieldList as fl:
+		if syntax.Len(fl.List) != 1 {
+			return r
+		}
+		match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, 0)) {
+		case syntax.Field as fd:
+			match dense.Unpack(fd.Type) {
+			case option.Some{Value: t}:
+				if syntax.Len(fd.Names) == 0 { unparenRef(p.Tree, t) } else { r }
+			case option.None:
+				r
+			}
+		case _:
+			r
+		}
+	case _:
+		unparenRef(p.Tree, r)
+	}
 }

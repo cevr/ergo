@@ -1,0 +1,124 @@
+import compiler/check/bind
+import compiler/syntax
+import dense
+import option
+
+func usesMap(c overlapCtx) Map[int, []dense.ID[syntax.Node]] {
+	let mut uses = Map[int, []dense.ID[syntax.Node]]{}
+	for i in 0..syntax.NumNodes(c.p.Tree) {
+		let x = syntax.NodeAt(c.p.Tree, i)
+		if syntax.KindOf(c.p.Tree, x) != syntax.KIdent {
+			continue
+		}
+		match ovDeclOf(c, x) {
+		case option.Some{Value: d}:
+			let k = dense.Index(d)
+			let prev = match uses.Get(k) {
+			case option.Some{Value: l}:
+				l
+			case option.None:
+				[]dense.ID[syntax.Node]{}
+			}
+			uses[k] = prev.Append(x)
+		case option.None:
+		}
+	}
+	uses
+}
+
+// NeverReassigned is S110 at a let mut local that is read and never
+// reassigned (the Go checker's reportNeverReassigned, Q3): no assignment
+// or borrow (&x) is rooted at it. A dot call on a place rooted at it may
+// borrow it (a function whose first parameter is mut T), which this part
+// does not resolve, so such a local is never reported here.
+func NeverReassigned(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
+	let mut out = []Diag{}
+	for f, file in files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		let c = overlapCtx{p: p, f: f, u: u, ps: ps, files: files}
+		let cf = capFile{c: c, uses: usesMap(c)}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, i)
+			match syntax.ViewOf(p.Tree, x) {
+			case syntax.VarDecl as vd:
+				if vd.Mut < 0 || topLevel(c, x) {
+					continue
+				}
+				let sp = syntax.VarSpecOf(p.Tree, vd.Spec)
+				for j in 0..syntax.Len(sp.Names) {
+					let n = syntax.Item(p.Tree, sp.Names, j)
+					let name = textAt(p, n)
+					let uses = usesOf(cf, n)
+					if name == "_" || uses.Len() == 0 || rewritten(c, uses) {
+						continue
+					}
+					let at = syntax.NodePos(p, n)
+					out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, n) - at, Code: "S110", Message: "\(name) is never reassigned; write let \(name)"})
+				}
+			case _:
+			}
+		}
+	}
+	out
+}
+
+func rewritten(c overlapCtx, uses []dense.ID[syntax.Node]) bool {
+	for x in uses {
+		if isWrite(c, x) || dotRoot(c, x) {
+			return true
+		}
+	}
+	false
+}
+
+func dotRoot(c overlapCtx, id dense.ID[syntax.Node]) bool {
+	let mut child = id
+	for {
+		let up = match upNode(c, child) {
+		case option.Some{Value: n}:
+			n
+		case option.None:
+			return false
+		}
+		match syntax.ViewOf(c.p.Tree, up) {
+		case syntax.ParenExpr:
+			child = up
+		case syntax.IndexExpr as ix:
+			if ix.X != child {
+				return false
+			}
+			child = up
+		case syntax.SelectorExpr as s:
+			if s.X != child {
+				return false
+			}
+			let (par, sub) = upSkip(c, up)
+			match par {
+			case option.Some{Value: g}:
+				match syntax.ViewOf(c.p.Tree, g) {
+				case syntax.CallExpr as call:
+					if call.Fun == sub {
+						return true
+					}
+				case _:
+				}
+			case option.None:
+			}
+			child = up
+		case _:
+			return false
+		}
+	}
+}
+
+func topLevel(c overlapCtx, x dense.ID[syntax.Node]) bool {
+	match upNode(c, x) {
+	case option.Some{Value: up}:
+		syntax.KindOf(c.p.Tree, up) == syntax.KFile
+	case option.None:
+		true
+	}
+}

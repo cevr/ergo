@@ -1,0 +1,406 @@
+import compiler/check/bind
+import compiler/syntax
+import dense
+import option
+
+type capEvent { id dense.ID[syntax.Node], write bool, esc option.Option[dense.ID[syntax.Node]], regions []dense.ID[syntax.Node] }
+
+type capFile { c overlapCtx, uses Map[int, []dense.ID[syntax.Node]] }
+
+// Captures is S108 at a capture by an escaping frame that the Go checker's
+// escaping.go refuses (types.md, Function values 3, Borrows 1): a write to
+// a let mut local inside an escaping frame that captures it, a write that
+// follows the capture outside it (later in the source, or in a loop or
+// frame inside the local's scope that holds both), and a use of a borrow
+// parameter in an escaping frame. A function literal is an escaping frame
+// unless it is the callee or an operand of a call, or a let binds it to an
+// immutable local that only runs in place (each use a call's callee or
+// operand, a let's value, an assignment or a text part, under no escaping
+// frame). A call's operand and a trailing block count as non-escaping
+// frames here, so the rule reports a subset of the Go checker's.
+func Captures(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
+	let mut out = []Diag{}
+	for f, file in files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		let c = overlapCtx{p: p, f: f, u: u, ps: ps, files: files}
+		let cf = capFile{c: c, uses: usesMap(c)}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, i)
+			match syntax.ViewOf(p.Tree, x) {
+			case syntax.VarDecl as vd:
+				if vd.Mut < 0 {
+					continue
+				}
+				let sp = syntax.VarSpecOf(p.Tree, vd.Spec)
+				for j in 0..syntax.Len(sp.Names) {
+					out = mutCaptures(cf, syntax.Item(p.Tree, sp.Names, j), out)
+				}
+			case syntax.Field as fd:
+				match dense.Unpack(fd.Type) {
+				case option.Some{Value: t}:
+					if fd.Mut < 0 && syntax.KindOf(p.Tree, t) != syntax.KStarExpr {
+						continue
+					}
+				case option.None:
+					continue
+				}
+				if !inParams(c, x) {
+					continue
+				}
+				for j in 0..syntax.Len(fd.Names) {
+					let n = syntax.Item(p.Tree, fd.Names, j)
+					let fr = frameOf(c, n)
+					for use in usesOf(cf, n) {
+						match escFrom(cf, use, fr) {
+						case option.Some{Value: _}:
+							let name = textAt(p, use)
+							let at = syntax.NodePos(p, use)
+							out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, use) - at, Code: CodeType, Message: "\(name) is a borrow (mut T), and this function literal or block may outlive the call that lent it or run on another task; an escaping frame never captures a borrow: copy what it needs into a let before it (types.md, Borrows 1)"})
+						case option.None:
+						}
+					}
+				}
+			case _:
+			}
+		}
+	}
+	out
+}
+
+func inParams(c overlapCtx, field dense.ID[syntax.Node]) bool {
+	match upNode(c, field) {
+	case option.Some{Value: l}:
+		match upNode(c, l) {
+		case option.Some{Value: ft}:
+			match syntax.ViewOf(c.p.Tree, ft) {
+			case syntax.FuncType as t:
+				t.Params == l
+			case _:
+				false
+			}
+		case option.None:
+			false
+		}
+	case option.None:
+		false
+	}
+}
+
+func usesOf(cf capFile, n dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
+	match cf.uses.Get(dense.Index(bind.PNodeOf(cf.c.ps, cf.c.f, n))) {
+	case option.Some{Value: l}:
+		l
+	case option.None:
+		[]dense.ID[syntax.Node]{}
+	}
+}
+
+func upNode(c overlapCtx, x dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] {
+	match parentNode(c, bind.PNodeOf(c.ps, c.f, x)) {
+	case option.Some{Value: up}:
+		let (_, ux) = nodeOf(c, up)
+		option.Some{Value: ux}
+	case option.None:
+		option.None
+	}
+}
+
+func upSkip(c overlapCtx, x dense.ID[syntax.Node]) (option.Option[dense.ID[syntax.Node]], dense.ID[syntax.Node]) {
+	let mut child = x
+	for {
+		match upNode(c, child) {
+		case option.Some{Value: up}:
+			if syntax.KindOf(c.p.Tree, up) != syntax.KParenExpr {
+				return (option.Some{Value: up}, child)
+			}
+			child = up
+		case option.None:
+			return (option.None, child)
+		}
+	}
+}
+
+func isFrameKind(k uint8) bool { k == syntax.KFuncLit || k == syntax.KFuncDecl || k == syntax.KTestDecl || k == syntax.KLawDecl }
+
+func frameOf(c overlapCtx, x dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] {
+	let mut cur = x
+	for {
+		match upNode(c, cur) {
+		case option.Some{Value: up}:
+			if isFrameKind(syntax.KindOf(c.p.Tree, up)) {
+				return option.Some{Value: up}
+			}
+			cur = up
+		case option.None:
+			return option.None
+		}
+	}
+}
+
+func escFrom(cf capFile, use dense.ID[syntax.Node], fr option.Option[dense.ID[syntax.Node]]) option.Option[dense.ID[syntax.Node]] {
+	let stop = match fr {
+	case option.Some{Value: n}:
+		n
+	case option.None:
+		return option.None
+	}
+	let mut found = stop
+	let mut cur = use
+	for {
+		match upNode(cf.c, cur) {
+		case option.Some{Value: up}:
+			if up == stop {
+				return if found == stop { option.None } else { option.Some{Value: found} }
+			}
+			if syntax.KindOf(cf.c.p.Tree, up) == syntax.KFuncLit && litEscapes(cf, up) {
+				found = up
+			}
+			cur = up
+		case option.None:
+			return option.None
+		}
+	}
+}
+
+func litEscapes(cf capFile, lit dense.ID[syntax.Node]) bool {
+	let (par, _) = upSkip(cf.c, lit)
+	match par {
+	case option.Some{Value: up}:
+		syntax.KindOf(cf.c.p.Tree, up) != syntax.KCallExpr && !localFrame(cf, lit)
+	case option.None:
+		true
+	}
+}
+
+func litName(c overlapCtx, lit dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] {
+	let (par, child) = upSkip(c, lit)
+	let sx = match par {
+	case option.Some{Value: n}:
+		n
+	case option.None:
+		return option.None
+	}
+	match syntax.ViewOf(c.p.Tree, sx) {
+	case syntax.VarSpec as sp:
+		if syntax.Len(sp.Names) != 1 || has(sp.Pattern) || !optIs(sp.Value, child) {
+			return option.None
+		}
+		match upNode(c, sx) {
+		case option.Some{Value: dx}:
+			match syntax.ViewOf(c.p.Tree, dx) {
+			case syntax.VarDecl as vd:
+				if vd.Mut >= 0 {
+					return option.None
+				}
+				option.Some{Value: syntax.Item(c.p.Tree, sp.Names, 0)}
+			case _:
+				option.None
+			}
+		case option.None:
+			option.None
+		}
+	case _:
+		option.None
+	}
+}
+
+func localFrame(cf capFile, lit dense.ID[syntax.Node]) bool {
+	let n = match litName(cf.c, lit) {
+	case option.Some{Value: x}:
+		x
+	case option.None:
+		return false
+	}
+	let fr = frameOf(cf.c, n)
+	for x in usesOf(cf, n) {
+		if !runsHere(cf.c, x) || capSome(escFrom(cf, x, fr)) {
+			return false
+		}
+	}
+	true
+}
+
+func capSome(o option.Option[dense.ID[syntax.Node]]) bool {
+	match o {
+	case option.Some{Value: _}:
+		true
+	case option.None:
+		false
+	}
+}
+
+func runsHere(c overlapCtx, use dense.ID[syntax.Node]) bool {
+	let (par, _) = upSkip(c, use)
+	match par {
+	case option.Some{Value: up}:
+		let k = syntax.KindOf(c.p.Tree, up)
+		k == syntax.KCallExpr || k == syntax.KVarSpec || k == syntax.KAssignStmt || k == syntax.KInterpolatedString
+	case option.None:
+		false
+	}
+}
+
+func isWrite(c overlapCtx, id dense.ID[syntax.Node]) bool {
+	let mut child = id
+	for {
+		let up = match upNode(c, child) {
+		case option.Some{Value: n}:
+			n
+		case option.None:
+			return false
+		}
+		match syntax.ViewOf(c.p.Tree, up) {
+		case syntax.ParenExpr:
+			child = up
+		case syntax.SelectorExpr as s:
+			if s.X != child {
+				return false
+			}
+			child = up
+		case syntax.IndexExpr as ix:
+			if ix.X != child {
+				return false
+			}
+			child = up
+		case syntax.UnaryExpr as un:
+			return syntax.TokText(c.p, un.Op) == "&"
+		case syntax.AssignStmt as a:
+			return a.Lhs == child
+		case syntax.TupleExpr:
+			match upNode(c, up) {
+			case option.Some{Value: g}:
+				match syntax.ViewOf(c.p.Tree, g) {
+				case syntax.AssignStmt as a:
+					return a.Lhs == up
+				case _:
+					return false
+				}
+			case option.None:
+				return false
+			}
+		case _:
+			return false
+		}
+	}
+}
+
+func regionsOf(c overlapCtx, x dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
+	let mut inner = []dense.ID[syntax.Node]{}
+	let mut cur = x
+	for {
+		match upNode(c, cur) {
+		case option.Some{Value: up}:
+			let k = syntax.KindOf(c.p.Tree, up)
+			if isFrameKind(k) || k == syntax.KForStmt || k == syntax.KRangeStmt {
+				inner = inner.Append(up)
+			}
+			cur = up
+		case option.None:
+			break
+		}
+	}
+	let mut out = []dense.ID[syntax.Node]{}
+	for i in 0..inner.Len() {
+		out = out.Append(inner[inner.Len()-1-i])
+	}
+	out
+}
+
+func eventOf(cf capFile, use dense.ID[syntax.Node], fr option.Option[dense.ID[syntax.Node]]) capEvent {
+	capEvent{id: use, write: isWrite(cf.c, use), esc: escFrom(cf, use, fr), regions: regionsOf(cf.c, use)}
+}
+
+func indexIn(xs []dense.ID[syntax.Node], n dense.ID[syntax.Node]) int {
+	for i, x in xs {
+		if x == n {
+			return i
+		}
+	}
+	-1
+}
+
+func mutCaptures(cf capFile, n dense.ID[syntax.Node], out []Diag) []Diag {
+	let c = cf.c
+	let fr = frameOf(c, n)
+	let depth = regionsOf(c, n).Len()
+	let mut evs = []capEvent{}
+	for use in usesOf(cf, n) {
+		evs = evs.Append(eventOf(cf, use, fr))
+	}
+	let mut res = out
+	let mut reported = []dense.ID[syntax.Node]{}
+	let mut seen = []dense.ID[syntax.Node]{}
+	let name = textAt(c.p, n)
+	for ce in evs {
+		let e = match ce.esc {
+		case option.Some{Value: x}:
+			x
+		case option.None:
+			continue
+		}
+		if indexIn(seen, e) >= 0 {
+			continue
+		}
+		seen = seen.Append(e)
+		let at = indexIn(ce.regions, e)
+		let before = ce.regions[0:at]
+		for wr in evs {
+			if !wr.write || indexIn(reported, wr.id) >= 0 {
+				continue
+			}
+			let pos = syntax.NodePos(c.p, wr.id)
+			let len = syntax.NodeEnd(c.p, wr.id) - pos
+			if indexIn(wr.regions, e) >= 0 {
+				reported = reported.Append(wr.id)
+				res = res.Append(Diag{File: c.f, Offset: pos, Length: len, Code: CodeType, Message: "\(name) is a let mut of an enclosing frame, and this function literal or block may outlive the call that made it or run on another task, so it holds a copy of \(name) and cannot write it; declare a let mut inside it, or pass it to a non-escaping parameter (types.md, Function values 3)"})
+			} else if follows(cf, wr, e, before, depth) {
+				reported = reported.Append(wr.id)
+				res = res.Append(Diag{File: c.f, Offset: pos, Length: len, Code: CodeType, Message: "\(name) is written here after a function literal or block captured it, and that literal may outlive the call that made it or run on another task, so it would not see the write; write \(name) before the literal, or capture a copy that is not written: let \(name)2 = \(name) before it (types.md, Function values 3)"})
+			}
+		}
+	}
+	res
+}
+
+func follows(cf capFile, ev capEvent, e dense.ID[syntax.Node], before []dense.ID[syntax.Node], depth int) bool {
+	let c = cf.c
+	let mut k = ev.regions.Len() - 1
+	for k >= depth {
+		let r = ev.regions[k]
+		if syntax.KindOf(c.p.Tree, r) == syntax.KFuncLit && localFrame(cf, r) {
+			match litName(c, r) {
+			case option.Some{Value: n}:
+				let fr = frameOf(c, n)
+				for u in usesOf(cf, n) {
+					if follows(cf, eventOf(cf, u, fr), e, before, depth) {
+						return true
+					}
+				}
+			case option.None:
+			}
+			return false
+		}
+		k = k - 1
+	}
+	syntax.NodePos(c.p, ev.id) >= syntax.NodeEnd(c.p, e) || commonPrefix(before, ev.regions) > depth
+}
+
+func commonPrefix(a []dense.ID[syntax.Node], b []dense.ID[syntax.Node]) int {
+	let mut n = 0
+	for n < a.Len() && n < b.Len() && a[n] == b[n] {
+		n = n + 1
+	}
+	n
+}
+
+func optIs(o dense.Opt[syntax.Node], x dense.ID[syntax.Node]) bool {
+	match dense.Unpack(o) {
+	case option.Some{Value: v}:
+		v == x
+	case option.None:
+		false
+	}
+}

@@ -230,7 +230,25 @@ func dumpOne(i int, srcs []string, miss []string, d load.Typed, deps Map[string,
 	for g in diag.EscapingParams(d.K.Files, d.K.U, d.K.Ps) {
 		ds = ds.Append(g)
 	}
-	for g in diag.Overlaps(d.K.Parsed) {
+	for g in diag.Overlaps(d.K.Files, d.K.U, d.K.Ps) {
+		ds = ds.Append(g)
+	}
+	for g in diag.Captures(d.K.Files, d.K.U, d.K.Ps) {
+		ds = ds.Append(g)
+	}
+	for g in diag.Lends(d.S, d.K) {
+		ds = ds.Append(g)
+	}
+	for g in diag.NeverReassigned(d.K.Files, d.K.U, d.K.Ps) {
+		ds = ds.Append(g)
+	}
+	for g in diag.Overloaded(d.K.Files, d.K.U, d.K.Ps) {
+		ds = ds.Append(g)
+	}
+	for g in diag.ContextUses(d.K.Files, d.K.U, d.K.Ps) {
+		ds = ds.Append(g)
+	}
+	for g in diag.ContextCycles(d.K.Files, d.K.U, d.K.Ps) {
 		ds = ds.Append(g)
 	}
 	for g in diag.UnionVariants(d.K.Parsed) {
