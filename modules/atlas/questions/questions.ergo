@@ -118,10 +118,8 @@ func putQuestion(m Map[turn.RequestID, QuestionRecord], k turn.RequestID, v Ques
 func AllAgentRoles() []subagent.AgentRole {
 	[]subagent.AgentRole{
 		subagent.RoleRoot,
-		subagent.RolePlanner,
 		subagent.RoleImplementor,
 		subagent.RoleVerifier,
-		subagent.RoleReviewer,
 		subagent.RoleWorker,
 	}
 }
@@ -707,7 +705,7 @@ law AskAnswerWithdrawNonBlocking() {
 		Prompt:     "Choose mode",
 		Assumption: "   ",
 		Options:    []string{"a", "b"},
-		TargetRole: subagent.RolePlanner,
+		TargetRole: subagent.RoleVerifier,
 		NowMs:      100,
 	}
 	let mut badRejected = false

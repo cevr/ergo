@@ -56,7 +56,7 @@ func ActorFromSubagentRole(r subagent.AgentRole) ActorLookup {
 	match r {
 	case subagent.RoleRoot:
 		ActorKnown{Role: ActorRoot}
-	case subagent.RolePlanner, subagent.RoleImplementor, subagent.RoleVerifier, subagent.RoleReviewer, subagent.RoleWorker:
+	case subagent.RoleImplementor, subagent.RoleVerifier, subagent.RoleWorker:
 		ActorKnown{Role: ActorSubagent}
 	}
 }
