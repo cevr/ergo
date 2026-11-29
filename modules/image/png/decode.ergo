@@ -1,0 +1,485 @@
+import crc32
+import github.com/cevr/ergo/modules/image/raster
+import zlib
+
+let kindIHDR = 0x49484452
+let kindPLTE = 0x504c5445
+let kindIDAT = 0x49444154
+let kindIEND = 0x49454e44
+let kindTRNS = 0x74524e53
+
+let maxChunk = 0x7fffffff
+
+type header {
+	width     int,
+	height    int,
+	bitDepth  int,
+	colorType int,
+	interlace int,
+}
+
+type parsed {
+	hdr     header,
+	palette []byte,
+	trns    []byte,
+	idat    []byte,
+}
+
+type pass { x0 int, y0 int, dx int, dy int }
+
+let adam7 = []pass{
+	pass{x0: 0, y0: 0, dx: 8, dy: 8},
+	pass{x0: 4, y0: 0, dx: 8, dy: 8},
+	pass{x0: 0, y0: 4, dx: 4, dy: 8},
+	pass{x0: 2, y0: 0, dx: 4, dy: 4},
+	pass{x0: 0, y0: 2, dx: 2, dy: 4},
+	pass{x0: 1, y0: 0, dx: 2, dy: 2},
+	pass{x0: 0, y0: 1, dx: 1, dy: 2},
+}
+
+let signature = []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a}
+
+func be32(d []byte, i int) int { (int(d[i]) << 24) | (int(d[i+1]) << 16) | (int(d[i+2]) << 8) | int(d[i+3]) }
+
+func be16(d []byte, i int) int { (int(d[i]) << 8) | int(d[i+1]) }
+
+func kindText(data []byte, at int) string { data[at+4 : at+8].Clone().Text() }
+
+func checkSignature(data []byte) fails NotPNG {
+	if data.Len() < 8 {
+		return NotPNG
+	}
+	for i in 0..8 {
+		if data[i] != signature[i] {
+			return NotPNG
+		}
+	}
+}
+
+func chunkAt(data []byte, at int) int fails BadChunk | BadCRC {
+	if at+12 > data.Len() {
+		return BadChunk{Kind: "", Offset: at, Reason: "the input ends inside a chunk's frame"}
+	}
+	let n = be32(data, at)
+	if n > maxChunk || at+12+n > data.Len() {
+		return BadChunk{Kind: kindText(data, at), Offset: at, Reason: "the chunk's length runs past the input"}
+	}
+	let want = uint32(be32(data, at+8+n))
+	let got = crc32.UpdateBytes(0, data[at+4:at+8+n])
+	if want != got {
+		return BadCRC{Kind: kindText(data, at), Offset: at, Want: want, Got: got}
+	}
+	n
+}
+
+func readHeader(data []byte) header fails NotPNG | BadHeader | BadChunk | BadCRC {
+	try checkSignature(data)
+	let n = try chunkAt(data, 8)
+	if be32(data, 12) != kindIHDR {
+		return BadHeader{Reason: "the first chunk is not IHDR"}
+	}
+	if n != 13 {
+		return BadHeader{Reason: "IHDR is not 13 bytes"}
+	}
+	let h = header{width: be32(data, 16), height: be32(data, 20), bitDepth: int(data[24]), colorType: int(data[25]), interlace: int(data[28])}
+	if h.width == 0 || h.height == 0 || h.width > maxChunk || h.height > maxChunk {
+		return BadHeader{Reason: "a side is zero or over 2^31-1"}
+	}
+	if data[26] != 0 || data[27] != 0 || h.interlace > 1 {
+		return BadHeader{Reason: "unknown compression, filter or interlace method"}
+	}
+	let d = h.bitDepth
+	let ok = match h.colorType {
+	case 0:
+		d == 1 || d == 2 || d == 4 || d == 8 || d == 16
+	case 3:
+		d == 1 || d == 2 || d == 4 || d == 8
+	case 2, 4, 6:
+		d == 8 || d == 16
+	case _:
+		false
+	}
+	if !ok {
+		return BadHeader{Reason: "the colour type does not allow the bit depth"}
+	}
+	h
+}
+
+func samplesOf(ct int) int {
+	match ct {
+	case 0, 3:
+		1
+	case 4:
+		2
+	case 2:
+		3
+	case _:
+		4
+	}
+}
+
+func outShape(h header, hasTRNS bool) (raster.Layout, raster.Depth) {
+	let d = if h.bitDepth == 16 { raster.Bits16 } else { raster.Bits8 }
+	match h.colorType {
+	case 0:
+		if hasTRNS { (raster.GrayAlpha, d) } else { (raster.Gray, d) }
+	case 2:
+		if hasTRNS { (raster.RGBA, d) } else { (raster.RGB, d) }
+	case 3:
+		if hasTRNS { (raster.RGBA, raster.Bits8) } else { (raster.RGB, raster.Bits8) }
+	case 4:
+		(raster.GrayAlpha, d)
+	case _:
+		(raster.RGBA, d)
+	}
+}
+
+func infoOf(h header, hasTRNS bool) Info {
+	let (l, d) = outShape(h, hasTRNS)
+	Info{Width: h.width, Height: h.height, Layout: l, Depth: d, ColorType: h.colorType, BitDepth: h.bitDepth, Interlaced: h.interlace == 1}
+}
+
+// ReadInfo is what data's IHDR declares, read with no other chunk and no
+// pixel. Layout is as Decode gives it for a file with no tRNS chunk.
+func ReadInfo(data []byte) Info fails NotPNG | BadHeader | BadChunk | BadCRC {
+	let h = try readHeader(data)
+	infoOf(h, false)
+}
+
+func scan(data []byte) parsed fails NotPNG | BadHeader | BadChunk | BadCRC | MissingChunk | BadPalette {
+	let h = try readHeader(data)
+	let mut palette = []byte{}
+	let mut trns = []byte{}
+	let mut first = -1
+	let mut idatEnd = -1
+	let mut spans = []int{}
+	let mut total = 0
+	let mut ended = false
+	let mut at = 33
+	for !ended {
+		let n = try chunkAt(data, at)
+		let kind = be32(data, at+4)
+		let body = at + 8
+		if kind == kindIDAT {
+			if idatEnd >= 0 && idatEnd != at {
+				return BadChunk{Kind: "IDAT", Offset: at, Reason: "IDAT chunks are not consecutive"}
+			}
+			if first < 0 {
+				first = body
+			}
+			spans = spans.Append(body)
+			spans = spans.Append(n)
+			total = total + n
+			idatEnd = body + n + 4
+		} else if kind == kindIEND {
+			ended = true
+		} else if kind == kindPLTE {
+			if first >= 0 || palette.Len() > 0 {
+				return BadChunk{Kind: "PLTE", Offset: at, Reason: "PLTE after IDAT or twice"}
+			}
+			if h.colorType == 0 || h.colorType == 4 {
+				return BadChunk{Kind: "PLTE", Offset: at, Reason: "PLTE in a greyscale image"}
+			}
+			if n%3 != 0 || n == 0 || n/3 > 256 || (h.colorType == 3 && n/3 > (1<<h.bitDepth)) {
+				return BadPalette{Reason: "PLTE's length is not 3 to 768 bytes in threes, or indexes past the bit depth"}
+			}
+			palette = data[body : body+n]
+		} else if kind == kindTRNS {
+			if first >= 0 || trns.Len() > 0 {
+				return BadChunk{Kind: "tRNS", Offset: at, Reason: "tRNS after IDAT or twice"}
+			}
+			let fits = match h.colorType {
+			case 0:
+				n == 2
+			case 2:
+				n == 6
+			case 3:
+				palette.Len() > 0 && n <= palette.Len()/3
+			case _:
+				false
+			}
+			if !fits {
+				return BadPalette{Reason: "tRNS's length does not fit the colour type or the palette"}
+			}
+			trns = data[body : body+n]
+		} else if (data[at+4] & 0x20) == 0 {
+			return BadChunk{Kind: kindText(data, at), Offset: at, Reason: "an unknown critical chunk"}
+		}
+		at = body + n + 4
+	}
+	if first < 0 {
+		return MissingChunk{Kind: "IDAT"}
+	}
+	if h.colorType == 3 && palette.Len() == 0 {
+		return MissingChunk{Kind: "PLTE"}
+	}
+	let idat = if spans.Len() == 2 { data[first : first+total] } else { joined(data, spans, total) }
+	parsed{hdr: h, palette: palette, trns: trns, idat: idat}
+}
+
+func joined(data []byte, spans []int, total int) []byte {
+	let mut out = MakeSlice[byte](total)
+	let mut i = 0
+	for i < spans.Len() {
+		out = out.AppendBytes(data[spans[i] : spans[i]+spans[i+1]])
+		i = i + 2
+	}
+	out
+}
+
+func rowBytes(h header, width int) int { (width*h.bitDepth*samplesOf(h.colorType) + 7) / 8 }
+
+func passSize(h header, p pass) (int, int) {
+	let w = if h.width > p.x0 { (h.width - p.x0 + p.dx - 1) / p.dx } else { 0 }
+	let ht = if h.height > p.y0 { (h.height - p.y0 + p.dy - 1) / p.dy } else { 0 }
+	(w, ht)
+}
+
+func rawSize(h header) int {
+	if h.interlace == 0 {
+		return h.height * (1 + rowBytes(h, h.width))
+	}
+	let mut n = 0
+	for p in adam7 {
+		let (w, ht) = passSize(h, p)
+		if w > 0 && ht > 0 {
+			n = n + ht*(1+rowBytes(h, w))
+		}
+	}
+	n
+}
+
+// Read is the image data holds, after checking its header against
+// lim before any pixel is allocated. Palette images give RGB, or RGBA
+// with a tRNS chunk; greyscale of 1, 2 and 4 bits gives 8-bit Gray,
+// scaled (1 bit: 0 or 255); a tRNS key gives an alpha channel; 16-bit
+// samples stay 16-bit.
+func Read(data []byte, lim raster.Limits) raster.Image fails NotPNG | BadHeader | BadChunk | BadCRC | MissingChunk | BadPalette | BadFilter | BadData | Short | raster.TooLarge {
+	let p = try scan(data)
+	let h = p.hdr
+	let (layout, depth) = outShape(h, p.trns.Len() > 0)
+	try raster.Admit(lim, h.width, h.height, layout, depth)
+	let want = rawSize(h)
+	let raw = zlib.Inflate(p.idat, want) catch {
+	case zlib.BadHeader as e:
+		return BadData{Cause: e}
+	case zlib.UnsupportedDict as e:
+		return BadData{Cause: e}
+	case zlib.BadBlock as e:
+		return BadData{Cause: e}
+	case zlib.BadDistance as e:
+		return BadData{Cause: e}
+	case zlib.BadHuffman as e:
+		return BadData{Cause: e}
+	case zlib.BadChecksum as e:
+		return BadData{Cause: e}
+	case zlib.Truncated as e:
+		return BadData{Cause: e}
+	case zlib.TrailingData as e:
+		return BadData{Cause: e}
+	case zlib.LimitExceeded as e:
+		return BadData{Cause: e}
+	}
+	if raw.Len() != want {
+		return Short{Want: want, Got: raw.Len()}
+	}
+	let pix = if h.interlace == 0 && h.bitDepth >= 8 && h.colorType != 3 && p.trns.Len() == 0 {
+		try direct(raw, h)
+	} else {
+		try expanded(raw, p, layout, depth)
+	}
+	raster.Image{Width: h.width, Height: h.height, Layout: layout, Depth: depth, Pix: pix}
+}
+
+func filterBpp(h header) int {
+	let bits = h.bitDepth * samplesOf(h.colorType)
+	if bits < 8 { 1 } else { bits / 8 }
+}
+
+func paeth(a int, b int, c int) int {
+	let p = a + b - c
+	let pa = if p > a { p - a } else { a - p }
+	let pb = if p > b { p - b } else { b - p }
+	let pc = if p > c { p - c } else { c - p }
+	if pa <= pb && pa <= pc {
+		a
+	} else if pb <= pc {
+		b
+	} else {
+		c
+	}
+}
+
+func direct(raw []byte, h header) []byte fails BadFilter {
+	let rb = rowBytes(h, h.width)
+	let bpp = filterBpp(h)
+	let mut pix = zeroed(h.height * rb)
+	for y in 0..h.height {
+		let src = y*(rb+1) + 1
+		let f = int(raw[src-1])
+		if f > 4 {
+			return BadFilter{Row: y, Filter: f}
+		}
+		let o = y * rb
+		unfilterInto(&pix, o, o-rb, y > 0, raw, src, rb, bpp, f)
+	}
+	pix
+}
+
+func unfilterInto(dst mut []byte, o int, up int, hasUp bool, raw []byte, src int, rb int, bpp int, f int) {
+	if f == 0 {
+		for i in 0..rb {
+			(*dst)[o+i] = raw[src+i]
+		}
+	} else if f == 1 {
+		for i in 0..bpp {
+			(*dst)[o+i] = raw[src+i]
+		}
+		for i in bpp..rb {
+			(*dst)[o+i] = raw[src+i] + (*dst)[o+i-bpp]
+		}
+	} else if f == 2 {
+		if hasUp {
+			for i in 0..rb {
+				(*dst)[o+i] = raw[src+i] + (*dst)[up+i]
+			}
+		} else {
+			for i in 0..rb {
+				(*dst)[o+i] = raw[src+i]
+			}
+		}
+	} else if f == 3 {
+		if hasUp {
+			for i in 0..bpp {
+				(*dst)[o+i] = raw[src+i] + byte(int((*dst)[up+i])/2)
+			}
+			for i in bpp..rb {
+				(*dst)[o+i] = raw[src+i] + byte((int((*dst)[o+i-bpp])+int((*dst)[up+i]))/2)
+			}
+		} else {
+			for i in 0..bpp {
+				(*dst)[o+i] = raw[src+i]
+			}
+			for i in bpp..rb {
+				(*dst)[o+i] = raw[src+i] + byte(int((*dst)[o+i-bpp])/2)
+			}
+		}
+	} else {
+		if hasUp {
+			for i in 0..bpp {
+				(*dst)[o+i] = raw[src+i] + (*dst)[up+i]
+			}
+			for i in bpp..rb {
+				(*dst)[o+i] = raw[src+i] + byte(paeth(int((*dst)[o+i-bpp]), int((*dst)[up+i]), int((*dst)[up+i-bpp])))
+			}
+		} else {
+			for i in 0..bpp {
+				(*dst)[o+i] = raw[src+i]
+			}
+			for i in bpp..rb {
+				(*dst)[o+i] = raw[src+i] + (*dst)[o+i-bpp]
+			}
+		}
+	}
+}
+
+func expanded(raw []byte, p parsed, layout raster.Layout, depth raster.Depth) []byte fails BadFilter | BadPalette {
+	let h = p.hdr
+	let obpp = raster.PixelBytes(layout, depth)
+	let mut pix = zeroed(h.width * h.height * obpp)
+	let passes = if h.interlace == 0 { []pass{pass{x0: 0, y0: 0, dx: 1, dy: 1}} } else { adam7 }
+	let bpp = filterBpp(h)
+	let mut at = 0
+	let mut row = 0
+	let mut cur = []byte{}
+	for ps in passes {
+		let (pw, ph) = passSize(h, ps)
+		if pw > 0 && ph > 0 {
+			let rb = rowBytes(h, pw)
+			cur = zeroed(2 * rb)
+			for y in 0..ph {
+				let o = (y % 2) * rb
+				let up = ((y + 1) % 2) * rb
+				let f = int(raw[at])
+				if f > 4 {
+					return BadFilter{Row: row, Filter: f}
+				}
+				unfilterInto(&cur, o, up, y > 0, raw, at+1, rb, bpp, f)
+				let bad = expandRow(&pix, cur, o, p, ps, pw, ps.y0+y*ps.dy, obpp)
+				if bad {
+					return BadPalette{Reason: "a pixel's palette index has no entry"}
+				}
+				at = at + 1 + rb
+				row = row + 1
+			}
+		}
+	}
+	pix
+}
+
+func sampleAt(cur []byte, o int, bitDepth int, k int) int {
+	if bitDepth == 8 {
+		return int(cur[o+k])
+	}
+	if bitDepth == 16 {
+		return be16(cur, o+2*k)
+	}
+	let bit = k * bitDepth
+	let shift = 8 - bitDepth - bit%8
+	(int(cur[o+bit/8]) >> shift) & ((1 << bitDepth) - 1)
+}
+
+func put(pix mut []byte, at int, v int, wide bool) {
+	if wide {
+		(*pix)[at] = byte(v >> 8)
+		(*pix)[at+1] = byte(v)
+	} else {
+		(*pix)[at] = byte(v)
+	}
+}
+
+func expandRow(pix mut []byte, cur []byte, o int, p parsed, ps pass, pw int, y int, obpp int) bool {
+	let h = p.hdr
+	let bd = h.bitDepth
+	let wide = bd == 16
+	let sb = if wide { 2 } else { 1 }
+	let full = if wide { 65535 } else { 255 }
+	let hasT = p.trns.Len() > 0
+	let n = samplesOf(h.colorType)
+	let scale = if bd < 8 { 255 / ((1 << bd) - 1) } else { 1 }
+	for x in 0..pw {
+		let at = (y*h.width + ps.x0 + x*ps.dx) * obpp
+		if h.colorType == 3 {
+			let idx = sampleAt(cur, o, bd, x)
+			if idx*3 >= p.palette.Len() {
+				return true
+			}
+			(*pix)[at] = p.palette[idx*3]
+			(*pix)[at+1] = p.palette[idx*3+1]
+			(*pix)[at+2] = p.palette[idx*3+2]
+			if hasT {
+				(*pix)[at+3] = if idx < p.trns.Len() { p.trns[idx] } else { 255 }
+			}
+		} else {
+			let mut opaque = false
+			for c in 0..n {
+				let v = sampleAt(cur, o, bd, x*n+c)
+				put(pix, at+c*sb, v*scale, wide)
+				if hasT && v != be16(p.trns, 2*c) {
+					opaque = true
+				}
+			}
+			if hasT {
+				put(pix, at+n*sb, if opaque { full } else { 0 }, wide)
+			}
+		}
+	}
+	false
+}
+
+func zeroed(n int) []byte {
+	if n == 0 {
+		return []byte{}
+	}
+	[]byte{0}.Repeat(n)
+}

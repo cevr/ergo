@@ -1,0 +1,95 @@
+// Package png reads and writes PNG (ISO/IEC 15948, W3C PNG Third
+// Edition) over modules/image's raster.Image: every colour type and bit
+// depth, Adam7 interlacing, PLTE and tRNS, with each chunk's CRC and the
+// zlib Adler-32 checked, and every bound a typed failure.
+
+import github.com/cevr/ergo/modules/image/raster
+import zlib
+
+// NotPNG is the failure of bytes that do not start with the PNG
+// signature.
+type NotPNG {}
+
+// BadHeader is the failure of an IHDR chunk that is missing, not first,
+// not 13 bytes long, or declares a zero side, a side over 2^31-1, an
+// unknown colour type, a bit depth that colour type does not allow, or
+// an unknown compression, filter or interlace method.
+type BadHeader { Reason string }
+
+// BadChunk is the failure of a chunk whose length runs past the input or
+// over 2^31-1, an unknown critical chunk, or a chunk out of its order.
+type BadChunk { Kind string, Offset int, Reason string }
+
+// BadCRC is the failure of a chunk whose stored CRC is not the CRC of
+// its type and data.
+type BadCRC { Kind string, Offset int, Want uint32, Got uint32 }
+
+// MissingChunk is the failure of a file with no IDAT, no IEND, or a
+// palette image with no PLTE.
+type MissingChunk { Kind string }
+
+// BadPalette is the failure of a PLTE whose length is not a multiple of
+// three or holds more entries than the bit depth can index, a tRNS
+// longer than the palette or of the wrong length for its colour type,
+// or a pixel whose palette index has no entry.
+type BadPalette { Reason string }
+
+// BadFilter is the failure of a scanline whose filter type is not 0 to
+// 4.
+type BadFilter { Row int, Filter int }
+
+// BadData is the failure of the image data's zlib stream, including a
+// stream that inflates to more or fewer bytes than the header declares.
+type BadData { Cause zlib.Error }
+
+// Short is the failure of image data that inflates to fewer bytes than
+// the header's rows need.
+type Short { Want int, Got int }
+
+// Info is what the IHDR chunk declares: the image's size, the layout
+// and depth Decode gives, and the file's own colour type, bit depth and
+// interlace method.
+type Info {
+	Width      int,
+	Height     int,
+	Layout     raster.Layout,
+	Depth      raster.Depth,
+	ColorType  int,
+	BitDepth   int,
+	Interlaced bool,
+}
+
+// NoFilter writes every scanline unfiltered (filter type 0).
+type NoFilter {}
+
+// Sub writes every scanline with filter type 1.
+type Sub {}
+
+// Up writes every scanline with filter type 2.
+type Up {}
+
+// Average writes every scanline with filter type 3.
+type Average {}
+
+// Paeth writes every scanline with filter type 4.
+type Paeth {}
+
+// Adaptive picks, for each scanline, the filter type whose output has
+// the least sum of absolute values as signed bytes (libpng's and Go's
+// heuristic).
+type Adaptive {}
+
+// Filter is how Encode filters scanlines.
+type Filter = NoFilter | Sub | Up | Average | Paeth | Adaptive
+
+// Options are Encode's choices: the scanline filter and the zlib level
+// (zlib.NoCompression to zlib.BestCompression).
+type Options { Filter Filter, Level int }
+
+// DefaultOptions are the Adaptive filter at zlib.DefaultLevel, as Go's
+// image/png encodes by default.
+func DefaultOptions() Options { Options{Filter: Adaptive, Level: zlib.DefaultLevel} }
+
+// FastOptions are the Up filter at zlib.BestSpeed: fpng's trade, a
+// little size for much less work.
+func FastOptions() Options { Options{Filter: Up, Level: zlib.BestSpeed} }
