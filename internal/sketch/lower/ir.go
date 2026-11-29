@@ -262,7 +262,7 @@ func LowerIRReference(u Unit, tests bool) ([]File, IRReport, error) {
 }
 
 func lowerIRForms(u Unit, tests *testLowering, formsOff bool) ([]File, IRReport, error) {
-	files, _, report, _, err := lowerIRModule(u, tests, formsOff, false)
+	files, _, report, l, err := lowerIRModule(u, tests, formsOff, false)
 	if err != nil {
 		return nil, IRReport{}, err
 	}
@@ -273,7 +273,7 @@ func lowerIRForms(u Unit, tests *testLowering, formsOff bool) ([]File, IRReport,
 	sum := sha256.Sum256(data)
 	report.Hash = hex.EncodeToString(sum[:])
 	files = append(files, File{Path: IRFileName, Data: data})
-	return irKeyed(files), report.IRReport, nil
+	return headedFiles(irKeyed(files), l.ir.head), report.IRReport, nil
 }
 
 // irKeyed is files with the digest of each IR file in a comment at the end
@@ -408,7 +408,7 @@ func lowerIRSplitReaching(u Unit, tests bool, base string, sh *shardOpts, reach 
 	}
 	res = irKeyed(res)
 	report.Hash = irHash(res)
-	return res, report.IRReport, rep, nil
+	return headedFiles(res, l.ir.head), report.IRReport, rep, nil
 }
 
 // withKeeps is main.go's code with the declarations that keep the imports
@@ -566,9 +566,10 @@ type irState struct {
 	funcApplied map[string]int
 	// formsOff builds no IR form (LowerIRReference; ir_forms.go).
 	formsOff bool
-	ops      *opFacts    // the capability bindings (ir_forms_op.go)
-	inl      *irInline   // the inliner's marks and frames (ir_forms_inline.go)
-	maps     intMapState // MI-2: the int map choice (intmap.go)
+	ops      *opFacts     // the capability bindings (ir_forms_op.go)
+	head     irHeadExtras // what the IR file's head records (ir_head.go)
+	inl      *irInline    // the inliner's marks and frames (ir_forms_inline.go)
+	maps     intMapState  // MI-2: the int map choice (intmap.go)
 	// noFallback is Unit.NoFallback; fallbacks are the bodies the
 	// builder stopped at, with their reasons (ir_fallback.go).
 	noFallback bool

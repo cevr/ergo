@@ -1878,6 +1878,9 @@ func (fc *funcCtx) operations(conv check.Conversion, val string, site syntax.Nod
 				result = op.Sig.Results[0]
 			}
 			opFallible := len(rowElems(op.Sig.Errors)) > 0
+			if fd.envFree && len(witnessFields[op.Name]) == 0 && declParams == "" && (fd.fallible == opFallible && (result != nil || opFallible) || result == nil && !opFallible && !fd.fallible) {
+				l.headAdapterMethod(name, memberName(op.Name), headForward(fd, ptrSource, len(op.Sig.Params)), result != nil || opFallible)
+			}
 			b.WriteString("func (" + self + " *" + name + recvArgs + ") " + memberName(op.Name) + "(" + strings.Join(params, ", ") + ")" + tc.resultList(result, opFallible) + " {\n" + pre)
 			switch {
 			case fd.fallible == opFallible && (result != nil || opFallible):
