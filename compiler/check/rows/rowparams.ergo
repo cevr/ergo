@@ -1,0 +1,55 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/store
+import compiler/syntax
+import dense
+import option
+
+// boundRow is the error row errs of the call x's signature ops with each
+// row parameter E bound where an argument binds it (the Go checker's
+// instantiation of a generic callee, rows.md, Error rows 7): a parameter
+// of function type whose error row is E alone takes the error row of its
+// argument's type. A row parameter no argument binds stays.
+func boundRow(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], ops []dense.ID[store.TKey], errs []dense.ID[store.TKey]) []dense.ID[store.TKey] {
+	let tr = k.Parsed[w.file].Tree
+	let c = syntax.CallExprOf(tr, x)
+	let mut out = []dense.ID[store.TKey]{}
+	for e in errs {
+		if store.KindOfType(s, e) != store.KParam {
+			out = out.Append(e)
+			continue
+		}
+		let mut bound = false
+		for i in 0..ops.Len()-3 {
+			if i >= syntax.Len(c.Args) || bound {
+				break
+			}
+			let pt = ops[i]
+			if store.KindOfType(s, pt) != store.KSig {
+				continue
+			}
+			let pops = store.OperandsOf(s, pt)
+			let prow = store.OperandsOf(s, pops[pops.Len()-2])
+			if prow.Len() != 1 || prow[0] != e {
+				continue
+			}
+			let an = bind.PNodeOf(k.Ps, w.file, un(tr, syntax.Item(tr, c.Args, i)))
+			if !dense.In(env.types, an) {
+				continue
+			}
+			match dense.Unpack(dense.Of(env.types, an)) {
+			case option.Some{Value: at}:
+				if store.KindOfType(s, at) == store.KSig {
+					let aops = store.OperandsOf(s, at)
+					out = out.Concat(store.OperandsOf(s, aops[aops.Len()-2]))
+					bound = true
+				}
+			case option.None:
+			}
+		}
+		if !bound {
+			out = out.Append(e)
+		}
+	}
+	out
+}

@@ -1,0 +1,129 @@
+// Package raster is the pixel buffer of modules/image: one flat byte
+// slice with a declared layout and sample depth, the bounds a decoder
+// checks before it allocates, format sniffing, and the geometric
+// operations crop, rotate, flip and flop.
+
+// Gray is one channel: luminance.
+type Gray {}
+
+// GrayAlpha is two channels: luminance, then straight alpha.
+type GrayAlpha {}
+
+// RGB is three channels: red, green, blue.
+type RGB {}
+
+// RGBA is four channels: red, green, blue, then straight alpha.
+type RGBA {}
+
+// Layout is the channels of one pixel, in their order in Pix.
+type Layout = Gray | GrayAlpha | RGB | RGBA
+
+// Bits8 is one byte per sample.
+type Bits8 {}
+
+// Bits16 is two bytes per sample, most significant byte first.
+type Bits16 {}
+
+// Depth is the size of one sample.
+type Depth = Bits8 | Bits16
+
+// Image is a raster: Height rows of Width pixels, row-major and tightly
+// packed in Pix, each pixel the channels of Layout at Depth. Colour is
+// sRGB-encoded and alpha is straight, as PNG stores them.
+type Image {
+	Width  int,
+	Height int,
+	Layout Layout,
+	Depth  Depth,
+	Pix    []byte,
+}
+
+// BadBuffer is the failure of a buffer whose Pix length is not the size
+// its width, height, layout and depth declare, or whose side is negative.
+type BadBuffer { Width int, Height int, Want int, Got int }
+
+// Channels is the number of samples in one pixel of l.
+func Channels(l Layout) int {
+	match l {
+	case Gray:
+		1
+	case GrayAlpha:
+		2
+	case RGB:
+		3
+	case RGBA:
+		4
+	}
+}
+
+// HasAlpha reports whether l carries an alpha channel, the last one.
+func HasAlpha(l Layout) bool {
+	match l {
+	case Gray, RGB:
+		false
+	case GrayAlpha, RGBA:
+		true
+	}
+}
+
+// SampleBytes is the number of bytes of one sample at d.
+func SampleBytes(d Depth) int {
+	match d {
+	case Bits8:
+		1
+	case Bits16:
+		2
+	}
+}
+
+// PixelBytes is the number of bytes of one pixel of l at d.
+func PixelBytes(l Layout, d Depth) int { Channels(l) * SampleBytes(d) }
+
+// Stride is the number of bytes of one row of img.
+func Stride(img Image) int { img.Width * PixelBytes(img.Layout, img.Depth) }
+
+// Size is the byte length Pix must have for a width by height image of
+// l at d.
+func Size(width int, height int, l Layout, d Depth) int { width * height * PixelBytes(l, d) }
+
+// Blank is a width by height image of l at d whose samples are all zero.
+func Blank(width int, height int, l Layout, d Depth) Image fails BadBuffer {
+	if width < 0 || height < 0 {
+		return BadBuffer{Width: width, Height: height, Want: 0, Got: 0}
+	}
+	Image{Width: width, Height: height, Layout: l, Depth: d, Pix: zeroed(Size(width, height, l, d))}
+}
+
+// Make is the image of pix with the given shape, or BadBuffer when pix's
+// length is not the size the shape declares.
+func Make(width int, height int, l Layout, d Depth, pix []byte) Image fails BadBuffer {
+	if width < 0 || height < 0 || pix.Len() != Size(width, height, l, d) {
+		return BadBuffer{Width: width, Height: height, Want: Size(width, height, l, d), Got: pix.Len()}
+	}
+	Image{Width: width, Height: height, Layout: l, Depth: d, Pix: pix}
+}
+
+// Same reports whether a and b have the same shape and the same bytes.
+func Same(a Image, b Image) bool {
+	if a.Width != b.Width || a.Height != b.Height || Channels(a.Layout) != Channels(b.Layout) || SampleBytes(a.Depth) != SampleBytes(b.Depth) {
+		return false
+	}
+	if a.Pix.Len() != b.Pix.Len() {
+		return false
+	}
+	let mut i = 0
+	for i < a.Pix.Len() {
+		if a.Pix[i] != b.Pix[i] {
+			return false
+		}
+		i = i + 1
+	}
+	true
+}
+
+func zeroed(n int) []byte {
+	if n == 0 {
+		return []byte{}
+	}
+	[]byte{0}.Repeat(n)
+}

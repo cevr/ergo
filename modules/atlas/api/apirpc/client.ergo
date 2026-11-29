@@ -1654,6 +1654,38 @@ func PoolHoldTransition(client Client, input api.PoolHoldTransitionInput) api.Po
 	}
 }
 
+// StartSteerChecked calls api.Api's StartSteer on the server; the wire's failures are
+// typed failures.
+func StartSteerChecked(client Client, input api.StartSteerInput) api.StartSteerOutput fails memory.NotFound | memory.InvalidInput | rpc.Transport {
+	let p = apiapi.StartSteerRequest{Input: input}
+	let text = try rpc.Call(client.conn, "StartSteer", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[memory.NotFound]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[memory.InvalidInput]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "StartSteer failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "StartSteer: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[api.StartSteerOutput]("value", text)
+	v
+}
+
+// StartSteer calls api.Api's StartSteer on the server, as StartSteerChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func StartSteer(client Client, input api.StartSteerInput) api.StartSteerOutput fails memory.NotFound | memory.InvalidInput {
+	try StartSteerChecked(client, input) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[api.StartSteerOutput](t)
+	}
+}
+
 // PoolViewChecked calls api.Api's PoolView on the server; the wire's failures are
 // typed failures.
 func PoolViewChecked(client Client, input api.PoolViewInput) api.PoolViewOutput fails memory.InvalidInput | memory.StoreFailed | rpc.Unrepresentable | rpc.Transport {

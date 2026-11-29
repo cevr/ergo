@@ -148,7 +148,7 @@
       "decl": "LinkDev",
       "from": "\tfor r in rt {\n\t\tobjs = objs.Append(r)\n\t}\n",
       "to": "",
-      "rule": "The dev-tier link takes runtime/native's objects: ergo_write resolves to runtime/native's, never to nothing. Written unjudged in the backend crunch (2026-11-29).",
+      "rule": "The dev-tier link takes compiler/nativert's objects: ergo_write resolves to compiler/nativert's, never to nothing. Written unjudged in the backend crunch (2026-11-29).",
       "killers": ["compiler/nativelower:NativeHelloMatchesTheExampleCase"]
     }
   ]

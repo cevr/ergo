@@ -1,0 +1,142 @@
+import json
+import slices
+
+// BadKillSets is a killsets.json that Behavioural cannot read: Reason
+// says where.
+type BadKillSets { Reason string }
+
+// Behavioural is the findings of the kill-set file text of the ledger
+// named ledger (scripts/mutants -killsets, format killsets-v1): each
+// group of "same" (tests of one non-empty kill set) and each pair of
+// "subsets" (a test whose set is a strict subset of another's), in the
+// file's order. The file is derived; the findings are read from it as
+// it is.
+func Behavioural(ledger string, text string) []Finding fails BadKillSets {
+	let root = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, text) catch {
+	case json.Malformed as e:
+		return BadKillSets{Reason: e.Reason}
+	case _:
+		return BadKillSets{Reason: "not a JSON value"}
+	}
+	let members = match root {
+	case json.Object as o:
+		o.Members
+	case _:
+		return BadKillSets{Reason: "the file is not an object"}
+	}
+	let mut out = []Finding{}
+	for m in members {
+		if m.Key == "version" && strOf(m.Value) != "killsets-v1" {
+			return BadKillSets{Reason: "version is not killsets-v1"}
+		}
+		if m.Key == "same" {
+			for g in try itemsOf(m.Value, "same") {
+				let tests = try stringsOf(g, "a group of same")
+				out = out.Append(SameKills{Ledger: ledger, Tests: tests})
+			}
+		}
+		if m.Key == "subsets" {
+			for s in try itemsOf(m.Value, "subsets") {
+				let name = try fieldOf(s, "test")
+				let of = try fieldOf(s, "of")
+				out = out.Append(SubsetKills{Ledger: ledger, Test: name, Of: of})
+			}
+		}
+	}
+	out
+}
+
+func itemsOf(v json.Value, what string) []json.Value fails BadKillSets {
+	match v {
+	case json.Array as a:
+		a.Items
+	case json.Null:
+		[]json.Value{}
+	case _:
+		BadKillSets{Reason: what + " is not a list"}
+	}
+}
+
+func strOf(v json.Value) string {
+	match v {
+	case json.Str as s:
+		s.Value
+	case _:
+		""
+	}
+}
+
+func stringsOf(v json.Value, what string) []string fails BadKillSets {
+	let mut out = []string{}
+	for x in try itemsOf(v, what) {
+		match x {
+		case json.Str as s:
+			out = out.Append(s.Value)
+		case _:
+			return BadKillSets{Reason: what + " holds a non-string"}
+		}
+	}
+	out
+}
+
+func fieldOf(v json.Value, key string) string fails BadKillSets {
+	match v {
+	case json.Object as o:
+		for m in o.Members {
+			if m.Key == key {
+				match m.Value {
+				case json.Str as s:
+					return s.Value
+				case _:
+				}
+			}
+		}
+		BadKillSets{Reason: "a subset has no string " + key}
+	case _:
+		BadKillSets{Reason: "a subset is not an object"}
+	}
+}
+
+// KillSetsAreReadAsWritten: a hand-made killsets.json in the format
+// scripts/mutants writes gives one finding per same group and per subset
+// pair, in order; a file of another version is refused.
+test KillSetsAreReadAsWritten {
+	let fs = Behavioural("p/testdata/mutants.json", sampleKillSets) catch {
+	case BadKillSets:
+		assert false
+		return
+	}
+	let mut got = []string{}
+	for f in fs {
+		got = got.Concat(Lines(f))
+	}
+	assert slices.Equal(got, []string{
+		"behavioural p/testdata/mutants.json: one kill set: p:TestA, p:law:B",
+		"behavioural p/testdata/mutants.json: p:TestC kills a strict subset of p:TestA's",
+		"behavioural p/testdata/mutants.json: p:TestC kills a strict subset of p:law:B's",
+	})
+	assert refuses(`{"version": "killsets-v0", "tests": []}`)
+}
+
+func refuses(text string) bool {
+	let _ = Behavioural("x", text) catch {
+	case BadKillSets:
+		return true
+	}
+	false
+}
+
+let sampleKillSets = `{
+  "about": "hand-made",
+  "version": "killsets-v1",
+  "tests": [
+    {"test": "p:TestA", "killed": ["r1", "r2"]},
+    {"test": "p:law:B", "killed": ["r1", "r2"], "passed": ["r3"]},
+    {"test": "p:TestC", "killed": ["r1"]},
+    {"test": "p:TestD", "killed": []}
+  ],
+  "unjudged": [{"name": "r4", "why": "not judged on the schemata tree"}],
+  "same": [["p:TestA", "p:law:B"]],
+  "subsets": [{"test": "p:TestC", "of": "p:TestA"}, {"test": "p:TestC", "of": "p:law:B"}]
+}
+`

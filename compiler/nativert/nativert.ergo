@@ -1,0 +1,53 @@
+// Package nativert is the native backend's runtime: its C sources and its
+// C ABI header live in this directory and are embedded here, so the
+// compiler carries the runtime it links (make -C compiler/nativert test
+// runs the runtime's own C tests).
+
+import embed
+
+// Header is ergo_rt.h, the runtime's C ABI.
+let Header = embed.File[[]byte]("ergo_rt.h")
+
+let sysC = embed.File[[]byte]("ergo_sys.c")
+let allocC = embed.File[[]byte]("ergo_alloc.c")
+let memC = embed.File[[]byte]("ergo_mem.c")
+let rcC = embed.File[[]byte]("ergo_rc.c")
+let arenaC = embed.File[[]byte]("ergo_arena.c")
+let ioC = embed.File[[]byte]("ergo_io.c")
+let actorC = embed.File[[]byte]("ergo_actor.c")
+let dieC = embed.File[[]byte]("ergo_die.c")
+
+// Source is one C file of the runtime: its file name and its bytes.
+type Source { Name string, Bytes []byte }
+
+// Freestanding is the runtime that links with no libc: the system layer
+// (direct system calls), the allocator, the memory routines a C compiler
+// may call, reference counting, arenas and output.
+func Freestanding() []Source {
+	[]Source{
+		Source{Name: "ergo_sys.c", Bytes: sysC},
+		Source{Name: "ergo_alloc.c", Bytes: allocC},
+		Source{Name: "ergo_mem.c", Bytes: memC},
+		Source{Name: "ergo_rc.c", Bytes: rcC},
+		Source{Name: "ergo_arena.c", Bytes: arenaC},
+		Source{Name: "ergo_io.c", Bytes: ioC},
+	}
+}
+
+// Actors is the hosted part of the runtime, per-actor heaps and crash
+// isolation: it needs thread-local storage, setjmp and abort, so it links
+// only with libc and an in-process link refuses it (NB-5).
+func Actors() []Source {
+	[]Source{
+		Source{Name: "ergo_actor.c", Bytes: actorC},
+		Source{Name: "ergo_die.c", Bytes: dieC},
+	}
+}
+
+// FreestandingFlags are the C compiler flags of a freestanding runtime
+// object, as the Makefile's test-freestanding builds it: no libc header
+// wrappers, no stack-protector canary (it reads libc's thread pointer),
+// position-dependent code and no common symbols.
+func FreestandingFlags() []string {
+	[]string{"-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-ffreestanding", "-fno-stack-protector", "-fno-pie", "-fno-common"}
+}

@@ -1,0 +1,153 @@
+import github.com/cevr/ergo/modules/atlas/adapter
+import github.com/cevr/ergo/modules/atlas/handle
+import github.com/cevr/ergo/modules/atlas/pool
+import github.com/cevr/ergo/modules/atlas/refusal
+import github.com/cevr/ergo/modules/atlas/session
+import config
+import http
+import llm
+import sync
+
+// PoolStart is one start on the pool: its id, its session and orchestrator, the model it names, and its prompt.
+type PoolStart {
+	StartID      string,
+	Session      string,
+	Orchestrator string,
+	Model        adapter.ModelID,
+	Prompt       string,
+}
+
+// PoolStartRan is a start that ran, on Model (always the model it named), with the reply's Text.
+type PoolStartRan { Model adapter.ModelID, Text string }
+
+// PoolStartNotRun is a start that did not run; refusal.Answer told its session and orchestrator why, and IsHeld says whether it waits on the desk.
+type PoolStartNotRun { Reason string }
+
+// PoolStartResult is how a start on the pool ends at once.
+type PoolStartResult = PoolStartRan | PoolStartNotRun
+
+func failureText(f llm.Failure) string {
+	match f {
+	case llm.RateLimited:
+		"rate limited"
+	case llm.Overloaded:
+		"overloaded"
+	case llm.Unauthorized:
+		"unauthorized"
+	case llm.Refused as r:
+		"refused: \(r.Reason)"
+	case llm.Truncated:
+		"truncated"
+	case llm.Transport as t:
+		"transport: \(t.Reason)"
+	case llm.InvalidRequest as r:
+		"invalid request: \(r.Reason)"
+	case llm.InvalidResponse as r:
+		"invalid response: \(r.Reason)"
+	case llm.UnsupportedSchema:
+		"unsupported schema"
+	}
+}
+
+// StartOnPool runs start on client c through the pool in state. A start runs on the model it names or is refused with the reason: a client bound to another model is refused through refusal.Answer, never run (R16.5). Admission holds and usage-limit failures are answered by refusal.Answer too (AdmitPinnedSessionTurn, SettlePoolOnFailure), so the pool has no other writer of a hold.
+func StartOnPool(c DirectClient, start PoolStart, state PoolStateSnapshot, nowMs int64) (PoolStateSnapshot, PoolStartResult) {
+	if c.model != start.Model {
+		let a = refusal.Answer(state.Desk, refusal.Refusal{
+			StartID:      start.StartID,
+			Session:      start.Session,
+			Orchestrator: start.Orchestrator,
+			Login:        string(c.account),
+			Asked:        string(start.Model),
+			Given:        string(c.model),
+			Reason:       "the client runs another model",
+			Evidence:     refusal.Evidence{AtlasHold: false, Kind: "start", Status: 0, ErrorType: "model-mismatch", WindowRejected: false, PoolRejected: false, UntilMs: int64(0), HeaderNames: []string{}},
+		}, nowMs)
+		let reason = match a.Outcome {
+		case refusal.AnswerRefused as r:
+			r.Reason
+		case refusal.AnswerHeld:
+			"held"
+		}
+		return (state, PoolStartNotRun{Reason: reason})
+	}
+	let adm = AdmitPinnedSessionTurn(PinnedAdmissionSpec{
+		ThreadID:         handle.ThreadID(start.Session),
+		StartID:          start.StartID,
+		PinnedAccount:    c.account,
+		StandbyAccounts:  []session.AccountSlot{},
+		Driver:           c.policy.Driver,
+		Model:            start.Model,
+		EstimatedCostPpm: pool.DefaultCostPpm(),
+		NowMs:            nowMs,
+		Registry:         state.Registry,
+		Ledger:           state.Ledger,
+		Pushes:           []pool.OwnerPushSpec{},
+		Gate:             c.gate,
+		Desk:             state.Desk,
+		Orchestrator:     start.Orchestrator,
+	}) catch {
+	case TurnHeldByPoolError as h:
+		return (state, PoolStartNotRun{Reason: "held by the pool until \(h.RetryAtMs)"})
+	case AntigravityDirectGatedError, NotDirectDriverError, ProxyOrSpoofRefusedError, AccountRotationRefusedError, MissingCredentialError, CapabilityUnsupportedError, AbortedAfterFirstDeltaError, ConcurrentTurnRefusedError, InvalidProviderConfigError, ProviderWireError, DirectLoopIntegrationError:
+		return (state, PoolStartNotRun{Reason: "not admitted"})
+	}
+	let inFlight = PoolStateSnapshot{Registry: state.Registry, Ledger: adm.Ledger, Desk: state.Desk}
+	let req = llm.Request{System: "", Messages: []llm.Message{llm.User{Text: start.Prompt}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 0}
+	let turn = Generate(c, req) catch {
+	case llm.Failure as f:
+		let settled = SettlePoolOnFailure(inFlight, PoolFailureSettle{
+			AccountID:    adm.AccountID,
+			StartID:      adm.Start.StartID,
+			Session:      start.Session,
+			Orchestrator: start.Orchestrator,
+			Model:        start.Model,
+			Failure:      f,
+			RateLimit:    c.lastRate.Get(),
+			NowMs:        nowMs,
+		})
+		return (settled, PoolStartNotRun{Reason: failureText(f)})
+	}
+	let settled = SettlePoolOnSuccess(inFlight, PoolSuccessSettle{
+		AccountID: adm.AccountID,
+		StartID:   adm.Start.StartID,
+		Model:     start.Model,
+		RateLimit: c.lastRate.Get(),
+		NowMs:     nowMs,
+	})
+	(settled, PoolStartRan{Model: start.Model, Text: turn.Text})
+}
+
+// StartRunsOnTheModelItNames: a start naming one model, on a client bound to another, is refused, never run: the provider is not called, both parties are told, nothing is held; the same start on a client of its own model runs on it.
+law StartRunsOnTheModelItNames() {
+	let now = int64(1764145200000)
+	let desk = refusal.NewDesk()
+	let calls = sync.NewRef(0)
+	let mk = func(model string) DirectClient fails DirectProviderError | http.InvalidClient {
+		try makeInMemLawClient(adapter.AnthropicDirect, model, "L1", BearerAuth{Token: config.NewRedacted("sk-ant-oat-law")}, func(req http.Request) http.Response needs http.Streaming {
+			calls.Update(func(n int) int { n + 1 })
+			lawMockResponseForAnthropic(req)
+		})
+	}
+	let sonnet = mk("claude-sonnet-4-5") catch {
+	case DirectProviderError, http.InvalidClient:
+		return false
+	}
+	let reg = pool.UpsertAccount(pool.NewRegistry(), twoModelAccount("L1", []string{"claude-opus-4-1", "claude-sonnet-4-5"}, now))
+	let state = PoolStateSnapshot{Registry: reg, Ledger: pool.NewInflightLedger(), Desk: desk}
+	let start = PoolStart{StartID: "s", Session: "th", Orchestrator: "root", Model: adapter.ModelID("claude-opus-4-1"), Prompt: "hi"}
+	let (_, swapped) = StartOnPool(sonnet, start, state, now)
+	let refused = match swapped {
+	case PoolStartNotRun:
+		calls.Get() == 0 && desk.Notices.Len() == 2 && refusal.HoldLines(refusal.HoldsOf(desk), now).Len() == 0
+	case PoolStartRan:
+		false
+	}
+	let (_, own) = StartOnPool(sonnet, PoolStart{..start, Model: adapter.ModelID("claude-sonnet-4-5")}, state, now)
+	let ran = match own {
+	case PoolStartRan as r:
+		r.Model == adapter.ModelID("claude-sonnet-4-5")
+	case PoolStartNotRun:
+		false
+	}
+	refused && ran
+}

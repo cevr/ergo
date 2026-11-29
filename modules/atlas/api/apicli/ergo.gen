@@ -1,5 +1,5 @@
 kind cli
 generator ergo gen cli
 subject github.com/cevr/ergo/modules/atlas/api.Api
-contract sha256:9d9d19d61838432c5e1e01c5602eb95e9c4ca0cc40bb609776a9e287486da15f
-digest sha256:1a637339d7259f5fea02906ceaeaff95fea38114c8c6b874e7da58b1338136c0
+contract sha256:8c491fcf79615ac2eb76e1a78cde310fbd0d091e3d9cd8cacf4299455970fcdc
+digest sha256:aab674b5f851146b8229d2ccab674dc6e29d9334bcd34fbcf187f4284ea988d2

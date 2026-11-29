@@ -1,6 +1,7 @@
 package lower
 
 import (
+	"slices"
 	"strings"
 
 	"ergo.local/prototype/internal/sketch/check"
@@ -68,6 +69,113 @@ func (t RunTarget) Reach(pkg *check.Package) []ReachedDecl {
 	}
 	d.generators(pkg)
 	return d.nodes
+}
+
+// ProofReach is what a stored proof of a test's or a law run's verdict
+// rests on (ergo test's default run, cmd/ergo affected.go): its digest,
+// the declarations the digest reads, and Ambient, the test grant a
+// context it builds holds, which no digest covers.
+//
+// The digest follows TestDigestIn's and RunTarget.DigestIn's walks with
+// two more edges, so that every declaration whose edit can change the
+// verdict is in it: the code a value reaches with no name in the source
+// (the derived walk, which TargetDigest already takes and TestDigest does
+// not), and the named contexts a reached declaration's with builds, each
+// with its declaration, its provider expressions and the contexts it
+// embeds. It is not the ledger's digest, and no ledger reads it.
+type ProofReach struct {
+	Digest string
+	Reach  []ReachedDecl
+	// Ambient is "TestAmbient" or "TestLoopback" when a context the
+	// verdict builds takes the test runner's grant (a fresh folder, the
+	// loopback network), with the context's name; "" when none does.
+	Ambient string
+}
+
+// TestProof is the ProofReach of the test t of pkg, read through the
+// memo m with the foreign keys keys.
+func TestProof(m *Digests, pkg *check.Package, t *check.Test, keys ForeignKeys) ProofReach {
+	d := newDigesterIn(m)
+	d.derived = true
+	if t.Decl != nil {
+		d.decl("test "+d.names.Of(pkg)+"."+t.Name, pkg, t.Decl)
+	} else {
+		d.decls["test "+t.Name] = true
+	}
+	for _, p := range t.Params {
+		if n, ok := p.Type.(*check.Named); ok {
+			d.typ(n.Obj)
+		}
+	}
+	return d.proof(pkg, nil, keys)
+}
+
+// Proof is the ProofReach of the run t of pkg, read through the memo m
+// with the foreign keys keys.
+func (t RunTarget) Proof(m *Digests, pkg *check.Package, keys ForeignKeys) ProofReach {
+	var d *digester
+	var slots []string
+	if t.Context != nil {
+		d, slots = contextWalk(m, t.Law, *t.Context)
+	} else {
+		d, slots = targetWalk(m, t.Law, t.Binding)
+	}
+	return d.proof(pkg, slots, keys)
+}
+
+// proof closes the walk over the generators of the types it reached and
+// the named contexts its declarations build, to a fixpoint, and sums it.
+func (d *digester) proof(pkg *check.Package, slots []string, keys ForeignKeys) ProofReach {
+	for scanned := 0; ; {
+		d.generators(pkg)
+		if scanned == len(d.nodes) {
+			break
+		}
+		for ; scanned < len(d.nodes); scanned++ {
+			n := d.nodes[scanned]
+			for _, c := range contextsBuilt(n.Pkg, n.Node) {
+				d.context(c)
+			}
+		}
+	}
+	var grants []string
+	for k := range d.seen {
+		if c, ok := k.(*check.Context); ok {
+			switch {
+			case c.TestAmbient != nil:
+				grants = append(grants, "TestAmbient (context "+c.Name+")")
+			case c.TestLoopback != nil:
+				grants = append(grants, "TestLoopback (context "+c.Name+")")
+			}
+		}
+	}
+	slices.Sort(grants)
+	digest := d.withForeign(d.sum(pkg, slots), keys)
+	return ProofReach{Digest: digest, Reach: d.nodes, Ambient: strings.Join(grants, ", ")}
+}
+
+// contextsBuilt are the named contexts the declaration n of p builds or
+// names: each with's contexts, and each name that resolves to a context
+// (an embedding, a context made a value).
+func contextsBuilt(p *check.Package, n syntax.Node) []*check.Context {
+	if p == nil || p.Info == nil || n == nil {
+		return nil
+	}
+	var out []*check.Context
+	syntax.Inspect(n, func(n syntax.Node) bool {
+		switch n := n.(type) {
+		case *syntax.CallExpr:
+			for w := p.Info.Withs[n]; w != nil; w = w.Next {
+				out = append(out, w.Contexts...)
+			}
+		case *syntax.Ident:
+			if c, ok := p.Info.Uses[n].(*check.Context); ok {
+				out = append(out, c)
+			}
+		}
+		return true
+	})
+	return out
 }
 
 func testWalk(pkg *check.Package, t *check.Test) *digester {

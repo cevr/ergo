@@ -61,7 +61,7 @@ func (o nativeObs) String() string { return o.Kind + " " + strconv.Quote(o.Text)
 // compiler/nativelower/agree writes (arith, control, record, union, wide), and
 // examples/native-hello's pure package, is built by the Go route (one
 // dispatching binary, ergo build) and by the native route
-// (compiler/nativelower's ELF64 object, linked with runtime/native), and
+// (compiler/nativelower's ELF64 object, linked with compiler/nativert), and
 // both run the entry Main(1). Their observations, and compiler/eval's,
 // must be equal: an int entry's value (the native exit status, compared
 // modulo 256), a string entry's stdout, or a defect (the native ud2 trap,
@@ -77,7 +77,7 @@ func TestNativeAgreesWithGoRoute(t *testing.T) {
 		t.Skip("the native route targets linux/amd64 (NB-4)")
 	}
 	if _, err := os.Stat("/usr/bin/cc"); err != nil {
-		t.Skip("no /usr/bin/cc to link runtime/native")
+		t.Skip("no /usr/bin/cc to link compiler/nativert")
 	}
 	ctx, cancel := testwait.Context(t, context.Background())
 	defer cancel()
@@ -94,14 +94,17 @@ func TestNativeAgreesWithGoRoute(t *testing.T) {
 		t.Fatalf("nativeagree corpus: %v\n%s", err, out)
 	}
 	entries := readNativeManifest(t, filepath.Join(corpus, "manifest.txt"))
+	linkArgs := append([]string{"link", "-o", corpus}, compileNativeRuntime(t, ctx, filepath.Join(corpus, "rt"))...)
+	if out, err := runCompiler(t, ctx, tool, linkArgs...); err != nil {
+		t.Fatalf("nativeagree link: %v\n%s", err, out)
+	}
 
 	goBin := buildGoRoute(t, ctx, cli, tmp, corpus, entries)
-	rtDir := filepath.Join(repoRoot(), "runtime", "native")
 
 	for _, e := range entries {
 		t.Run(e.Name, func(t *testing.T) {
 			src := readText(t, filepath.Join(corpus, e.Name+".ergo"))
-			native := nativeObserve(t, ctx, corpus, rtDir, e)
+			native := nativeObserve(t, ctx, corpus, e)
 			goObs := goObserve(t, ctx, goBin, e)
 			evalObs := evalObserve(t, filepath.Join(corpus, e.Name+".eval"))
 			if msg := nativeVerdict(e, native, goObs, evalObs); msg != "" {
@@ -240,17 +243,34 @@ func boundedRun(t *testing.T, ctx context.Context, prog string, args ...string) 
 // raises SIGILL.
 const nativeTrap = 128 + int(syscall.SIGILL)
 
-func nativeObserve(t *testing.T, ctx context.Context, corpus, rtDir string, e nativeEntry) nativeObs {
+// compileNativeRuntime compiles each C file nativeagree wrote to rtDir
+// (compiler/nativert's freestanding runtime) with the flags it wrote, to an
+// object only: the link is nativeagree's, in process.
+func compileNativeRuntime(t *testing.T, ctx context.Context, rtDir string) []string {
+	t.Helper()
+	flags := strings.Fields(readText(t, filepath.Join(rtDir, "flags")))
+	srcs, err := filepath.Glob(filepath.Join(rtDir, "*.c"))
+	if err != nil || len(srcs) == 0 {
+		t.Fatalf("no runtime sources in %s: %v", rtDir, err)
+	}
+	var objs []string
+	for _, src := range srcs {
+		obj := strings.TrimSuffix(src, ".c") + ".o"
+		args := append(append([]string{}, flags...), "-c", "-o", obj, src)
+		if out, err := exec.CommandContext(ctx, "/usr/bin/cc", args...).CombinedOutput(); err != nil {
+			t.Fatalf("cc %s: %v\n%s", src, err, out)
+		}
+		objs = append(objs, obj)
+	}
+	return objs
+}
+
+func nativeObserve(t *testing.T, ctx context.Context, corpus string, e nativeEntry) nativeObs {
 	t.Helper()
 	if b, err := os.ReadFile(filepath.Join(corpus, e.Name+".refused")); err == nil {
 		return nativeObs{Kind: "error", Text: "NotLowered " + string(b)}
 	}
 	exe := filepath.Join(corpus, e.Name)
-	link := exec.CommandContext(ctx, "/usr/bin/cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-no-pie", "-I", rtDir,
-		"-o", exe, exe+".o", filepath.Join(rtDir, "ergo_io.c"))
-	if out, err := link.CombinedOutput(); err != nil {
-		return nativeObs{Kind: "error", Text: fmt.Sprintf("link: %v: %s", err, out)}
-	}
 	stdout, stderr, status, err := boundedRun(t, ctx, exe)
 	switch {
 	case err != nil:

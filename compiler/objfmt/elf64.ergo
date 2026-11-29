@@ -64,6 +64,11 @@ let RX86_64_32 uint32 = uint32(10)
 // RX86_64_32S is the direct sign-extended 32-bit x86_64 relocation type.
 let RX86_64_32S uint32 = uint32(11)
 
+// RX86_64_TPOFF32 is the local-exec thread-local offset relocation type: it
+// decodes, and an in-process link refuses the thread-local section it
+// refers to.
+let RX86_64_TPOFF32 uint32 = uint32(23)
+
 // RX86_64_GOTPCRELX is the relaxable GOT load relocation type without a REX prefix.
 let RX86_64_GOTPCRELX uint32 = uint32(41)
 

@@ -8,6 +8,7 @@ import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/kernel
 import github.com/cevr/ergo/modules/atlas/pool
 import github.com/cevr/ergo/modules/atlas/queue
+import github.com/cevr/ergo/modules/atlas/refusal
 import github.com/cevr/ergo/modules/atlas/session
 import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/atlas/tools
@@ -626,6 +627,15 @@ func extractUnderlyingLLMFailure(c DirectClient, err DirectProviderError) option
 	}
 }
 
+func orchestratorOf(tc tools.ToolContext) string {
+	match tc.ParentThreadID {
+	case option.Some[handle.ThreadID] as p:
+		string(p.Value)
+	case option.None:
+		string(tc.RootThreadID)
+	}
+}
+
 // RunAdmittedDirectAgentTurn performs pinned pool admission, runs RunDirectAgentTurn, and settles pool spend or holds.
 func RunAdmittedDirectAgentTurn(c DirectClient, spec DirectLoopRunSpec, poolState PoolStateSnapshot, initTools tools.ToolState, steers queue.ThreadQueue) AdmittedLoopOutcome fails DirectProviderError needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
 	let adm = try AdmitPinnedSessionTurn(PinnedAdmissionSpec{
@@ -641,24 +651,29 @@ func RunAdmittedDirectAgentTurn(c DirectClient, spec DirectLoopRunSpec, poolStat
 		Ledger:           poolState.Ledger,
 		Pushes:           []pool.OwnerPushSpec{},
 		Gate:             c.gate,
+		Desk:             poolState.Desk,
+		Orchestrator:     orchestratorOf(spec.ToolContext),
 	})
-	let inFlightPool = PoolStateSnapshot{Registry: poolState.Registry, Ledger: adm.Ledger}
+	let inFlightPool = PoolStateSnapshot{Registry: poolState.Registry, Ledger: adm.Ledger, Desk: poolState.Desk}
 	let loopRes = RunDirectAgentTurn(c, spec, initTools, steers) catch {
 	case DirectProviderError as err:
 		let _ = match extractUnderlyingLLMFailure(c, err) {
 		case option.Some[llm.Failure] as lf:
 			SettlePoolOnFailure(inFlightPool, PoolFailureSettle{
-				AccountID: adm.AccountID,
-				StartID:   adm.Start.StartID,
-				Model:     c.model,
-				Failure:   lf.Value,
-				RateLimit: c.lastRate.Get(),
-				NowMs:     c.nowMs,
+				Session:      string(spec.ThreadID),
+				Orchestrator: orchestratorOf(spec.ToolContext),
+				AccountID:    adm.AccountID,
+				StartID:      adm.Start.StartID,
+				Model:        c.model,
+				Failure:      lf.Value,
+				RateLimit:    c.lastRate.Get(),
+				NowMs:        c.nowMs,
 			})
 		case option.None:
 			PoolStateSnapshot{
 				Registry: inFlightPool.Registry,
 				Ledger:   pool.SettleInflightStart(inFlightPool.Ledger, adm.Start.StartID),
+				Desk:     inFlightPool.Desk,
 			}
 		}
 		match err {
@@ -1058,8 +1073,7 @@ func runToolThenFinishCycle(driver adapter.DriverKind, model string, acc string,
 			ReadAtMs:     now0,
 			RateLimited:  false,
 		}},
-		Pace:        option.None,
-		HoldUntilMs: int64(0),
+		Pace: option.None,
 	})
 	let initTools = tools.NewToolState("th-root", subagent.TreeBounds{MaxDepth: 2, MaxFanOut: 2, MaxBudget: 4}, 1000)
 	let runSpec = DirectLoopRunSpec{
@@ -1080,7 +1094,7 @@ func runToolThenFinishCycle(driver adapter.DriverKind, model string, acc string,
 		tools.Approver:   tools.AlwaysApprove,
 		tools.KernelPort: kport,
 	} {
-		RunAdmittedDirectAgentTurn(client, runSpec, PoolStateSnapshot{Registry: reg, Ledger: pool.NewInflightLedger()}, initTools, queue.NewQueue("th-root")) catch {
+		RunAdmittedDirectAgentTurn(client, runSpec, PoolStateSnapshot{Registry: reg, Ledger: pool.NewInflightLedger(), Desk: refusal.NewDesk()}, initTools, queue.NewQueue("th-root")) catch {
 		case DirectProviderError:
 			return false
 		}

@@ -491,3 +491,17 @@ func removeExtra(t *testing.T, dir string, files map[string]string) {
 		}
 	}
 }
+
+// pkgFile is the main source of package i.
+func pkgFile(i int) string { return genprogram.Name(i) + "/" + genprogram.Name(i) + ".ergo" }
+
+// funcSpan is the start and end (past "\n}\n") of the declaration of
+// func name in src, with its doc comment.
+func funcSpan(src, name string) (int, int) {
+	start := strings.Index(src, "func "+name+"(")
+	if doc := strings.LastIndex(src[:start], "\n\n"); doc >= 0 {
+		start = doc + 2
+	}
+	end := start + strings.Index(src[start:], "\n}\n") + 3
+	return start, end
+}

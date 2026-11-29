@@ -60,8 +60,8 @@ const (
 	// Go's build cache held it. A plan whose archives come from a pin set
 	// (internal/pinset) takes none.
 	StdExports
-	// ObligationsAffected counts the obligations `ergo test --affected`
-	// found affected or new against its BASE.
+	// ObligationsAffected counts the obligations the default `ergo test`
+	// runs because no proof answers them (cmd/ergo affected.go).
 	ObligationsAffected
 	// SharedFallbacks counts the `ergo test DIR/...` runs whose module test
 	// binary (TEST-one) did not build, so each package was tested alone.

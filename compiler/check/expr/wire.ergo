@@ -4,9 +4,10 @@
 // a union, Unsatisfied when it reaches a refined type, and the row of each
 // by-name ParseX it reaches. This part reads a T whose wire form reaches
 // only what the package declares (its records, unions, refined types and
-// by-name pairs), Go's basic types, slices, maps and tuples; for any other
-// T (a type parameter, an import's type, a defined type, a type with its
-// own WireRead) it records no row, so nothing is reported against it.
+// by-name pairs), Go's basic types, slices, maps, tuples, the prelude's
+// Option, and a type parameter P, which stands as wired[P]; for any other
+// T (an import's type, a defined type, a type with its own WireRead) it
+// records no row, so nothing is reported against it.
 
 import compiler/check/bind
 import compiler/check/store
@@ -29,6 +30,9 @@ func isBuiltin(k Pkg, t Typer, fun dense.ID[syntax.Node], word string) bool {
 	case bind.Outside:
 		let p = k.Parsed[t.file]
 		syntax.TokText(p, syntax.TokStartingAt(p, syntax.NodePos(p, fun))) == word
+	case bind.NotUse:
+		let p = k.Parsed[t.file]
+		word == "wired" && syntax.TokText(p, syntax.TokStartingAt(p, syntax.NodePos(p, fun))) == word
 	case _:
 		false
 	}
@@ -48,6 +52,37 @@ func decodeCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], 
 			t.Decodes = t.Decodes.Append(DecodeRow{Call: pnode(k, t.file, x), Errs: w.row})
 		}
 	case option.None:
+	}
+}
+
+// wiredCall records the instantiated error row of the call x of a generic
+// function whose signature sig writes wired[P] in its error row, targs
+// its type arguments: an instance replaces wired[P] by the row of
+// decode[A], A the argument for P (types.md, Codecs 2; q80).
+func wiredCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], sig dense.ID[store.TKey], targs []dense.ID[store.TKey]) {
+	let ops = store.OperandsOf(*s, sig)
+	if ops.Len() < 3 {
+		return
+	}
+	let errs = store.OperandsOf(*s, ops[ops.Len()-2])
+	let mut wired = false
+	for e in errs {
+		wired = wired || store.KindOfType(*s, e) == store.KWired
+	}
+	if !wired {
+		return
+	}
+	let mut w = wireWalk{row: []dense.ID[store.TKey]{}, seen: []dense.ID[store.TKey]{}, ok: true}
+	for e in errs {
+		if store.KindOfType(*s, e) == store.KWired {
+			add(&w, prelude(s, k, "WireWrongKind"))
+			wireEach(s, k, *t, &w, store.TSubst(s, store.OperandsOf(*s, e)[0], targs))
+		} else {
+			add(&w, option.Some[dense.ID[store.TKey]]{Value: store.TSubst(s, e, targs)})
+		}
+	}
+	if w.ok {
+		t.Wired = t.Wired.Append(DecodeRow{Call: pnode(k, t.file, x), Errs: w.row})
 	}
 }
 
@@ -93,6 +128,24 @@ func wireEach(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.ID[sto
 	let kind = store.KindOfType(*s, ty)
 	if kind == store.KBasic {
 		return
+	}
+	if kind == store.KParam {
+		add(w, option.Some[dense.ID[store.TKey]]{Value: store.TWired(s, ty, false)})
+		return
+	}
+	match optionTypeKind(*s, k, ty) {
+	case ("Option", elem):
+		add(w, prelude(s, k, "WireMissingField"))
+		add(w, prelude(s, k, "WireUnknownTag"))
+		wireEach(s, k, t, w, elem)
+		return
+	case ("Some", elem):
+		add(w, prelude(s, k, "WireMissingField"))
+		wireEach(s, k, t, w, elem)
+		return
+	case ("None", _):
+		return
+	case _:
 	}
 	if kind == store.KSlice || kind == store.KMap || kind == store.KTuple {
 		// A map's key is a string or a basic type on the wire: its
