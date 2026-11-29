@@ -1,12 +1,21 @@
 import fs
 import github.com/cevr/ergo/modules/atlas/adapter
+import github.com/cevr/ergo/modules/atlas/providers/direct
 import json
+import option
 import strings
 
-// ThreadBrief is one thread of a unit: the driver it runs on (anthropic, codex or opencode-go) and the script of its scripted provider, one list of replies per round. A thread with no script would need a live provider, which this runner refuses.
+// ThreadBrief is one thread of a unit: the provider family it runs on (anthropic, codex or opencode-go), its model, and the script of its scripted provider (one list of replies per round), or no script for the family's live provider.
 type ThreadBrief {
-	Driver string,
+	Family string,
+	Model  string,
 	Script string,
+}
+
+// SpendBound is the most tokens a unit run spends, input and output, over all its turns (0: no bound; a live thread needs both).
+type SpendBound {
+	Input  int,
+	Output int,
 }
 
 // CheckBrief is one of a unit's checks: its name and the program and arguments it runs in the workspace.
@@ -15,7 +24,7 @@ type CheckBrief {
 	Argv []string,
 }
 
-// Brief is one unit to run: its name, the repository its workspace copies (relative to the brief's folder unless absolute) and how (temp, or lanework from Base), its implementor's prompt and thread, its checks, at most one verifier (on another provider family), and how many implementor rounds it gets before a failing check ends it (0: three).
+// Brief is one unit to run: its name, the repository its workspace copies (relative to the brief's folder unless absolute) and how (temp, or lanework from Base), its implementor's prompt and thread, its checks, at most one verifier (a model of another maker), how many implementor rounds it gets before a failing check ends it (0: three), and its spend bound.
 type Brief {
 	Unit        string,
 	Repo        string,
@@ -26,6 +35,7 @@ type Brief {
 	Checks      []CheckBrief,
 	Verifier    []ThreadBrief,
 	MaxRounds   int,
+	Spend       SpendBound,
 }
 
 // BadBrief is a brief that cannot be read or decoded, and why.
@@ -81,17 +91,47 @@ func DriverOf(name string) (adapter.DriverKind, string) {
 	}
 }
 
-// BriefRefusal is why b cannot run, or "": a unit name a workspace takes, known drivers, a script for every thread (no live provider), at least one check, at most one verifier, and the verifier on another provider family than the implementor.
+// MakerOf is who makes t's model, as declared data: a direct family's own maker (anthropic makes anthropic's models, openai codex's), and for a gateway (opencode-go) the maker its model list names for the model (providers/direct GoModels, from canonical_id); "" when atlas does not know.
+func MakerOf(t ThreadBrief) string {
+	match t.Family {
+	case "anthropic":
+		"anthropic"
+	case "codex":
+		"openai"
+	case "opencode-go":
+		match direct.GoModelOf(t.Model) {
+		case option.Some[direct.GoModel] as m:
+			m.Value.Maker
+		case option.None:
+			""
+		}
+	case _:
+		""
+	}
+}
+
+func threadRefusal(role string, t ThreadBrief, bound SpendBound) string {
+	let (_, family) = DriverOf(t.Family)
+	if family == "" {
+		return "the \(role)'s family \(t.Family) is not a direct family atlas knows"
+	}
+	if MakerOf(t) == "" {
+		return "atlas does not know who makes the \(role)'s model \(t.Model) on \(t.Family)"
+	}
+	if t.Script == "" && (bound.Input <= 0 || bound.Output <= 0) {
+		return "the \(role) runs live on \(t.Family): the brief needs a spend bound on input and output tokens"
+	}
+	""
+}
+
+// BriefRefusal is why b cannot run, or "": a unit name a workspace takes, known families and models (a live thread only under a spend bound), at least one check, at most one verifier, and the verifier's model made by another maker than the implementor's, so a gateway serving both is checked on the models, not on the gateway.
 func BriefRefusal(b Brief) string {
 	if !ValidUnit(b.Unit) {
 		return "unit \(b.Unit) is not a workspace name (lower-case letters, digits and dashes)"
 	}
-	let (_, implFamily) = DriverOf(b.Implementor.Driver)
-	if implFamily == "" {
-		return "the implementor's driver \(b.Implementor.Driver) is not a direct driver atlas knows"
-	}
-	if b.Implementor.Script == "" {
-		return "the implementor has no script: a live provider needs an owner rule naming the run, and this runner takes scripted providers only"
+	let impl = threadRefusal("implementor", b.Implementor, b.Spend)
+	if impl != "" {
+		return impl
 	}
 	if b.Checks.Len() == 0 {
 		return "the brief declares no check"
@@ -100,34 +140,35 @@ func BriefRefusal(b Brief) string {
 		return "a unit has at most one verifier"
 	}
 	for _, v in b.Verifier {
-		let (_, family) = DriverOf(v.Driver)
-		if family == "" {
-			return "the verifier's driver \(v.Driver) is not a direct driver atlas knows"
+		let ver = threadRefusal("verifier", v, b.Spend)
+		if ver != "" {
+			return ver
 		}
-		if family == implFamily {
-			return "the verifier runs on the implementor's provider family (\(family)); it must run on another"
-		}
-		if v.Script == "" {
-			return "the verifier has no script: a live provider needs an owner rule naming the run, and this runner takes scripted providers only"
+		if MakerOf(v) == MakerOf(b.Implementor) {
+			return "the verifier's model is made by \(MakerOf(v)), as the implementor's is; it must be another maker's"
 		}
 	}
 	""
 }
 
-// ABriefRunsScriptedOnTwoFamilies: a brief runs only on scripted providers, with a check, and with at most one verifier on another provider family than its implementor; changing any of these makes it a refusal.
-law ABriefRunsScriptedOnTwoFamilies(unit string) {
+// ABriefRunsOnTwoMakers: a brief runs with a check, at most one verifier whose model another maker makes (on two families, or on two models of one gateway), and live threads only under a spend bound on both input and output; changing any of these makes it a refusal.
+law ABriefRunsOnTwoMakers(unit string) {
 	let name = laneName(unit)
-	let ok = Brief{Unit: name, Repo: "repo", Workspace: "temp", Base: "", Prompt: "p", Implementor: ThreadBrief{Driver: "anthropic", Script: "i.json"}, Checks: []CheckBrief{CheckBrief{Name: "c", Argv: []string{"true"}}}, Verifier: []ThreadBrief{ThreadBrief{Driver: "codex", Script: "v.json"}}, MaxRounds: 0}
-	let sameFamily = Brief{..ok, Verifier: []ThreadBrief{ThreadBrief{Driver: "anthropic", Script: "v.json"}}}
-	let liveImpl = Brief{..ok, Implementor: ThreadBrief{Driver: "anthropic", Script: ""}}
-	let liveVerifier = Brief{..ok, Verifier: []ThreadBrief{ThreadBrief{Driver: "codex", Script: ""}}}
-	let twoVerifiers = Brief{..ok, Verifier: []ThreadBrief{ThreadBrief{Driver: "codex", Script: "v.json"}, ThreadBrief{Driver: "opencode-go", Script: "w.json"}}}
+	let ok = Brief{Unit: name, Repo: "repo", Workspace: "temp", Base: "", Prompt: "p", Implementor: ThreadBrief{Family: "anthropic", Model: "", Script: "i.json"}, Checks: []CheckBrief{CheckBrief{Name: "c", Argv: []string{"true"}}}, Verifier: []ThreadBrief{ThreadBrief{Family: "codex", Model: "", Script: "v.json"}}, MaxRounds: 0, Spend: SpendBound{Input: 0, Output: 0}}
+	let bound = SpendBound{Input: 2000000, Output: 200000}
+	let live = Brief{..ok, Implementor: ThreadBrief{Family: "opencode-go", Model: "kimi-k3.1-pro", Script: ""}, Verifier: []ThreadBrief{ThreadBrief{Family: "opencode-go", Model: "qwen4-max", Script: ""}}, Spend: bound}
+	let sameFamily = Brief{..ok, Verifier: []ThreadBrief{ThreadBrief{Family: "anthropic", Model: "", Script: "v.json"}}}
+	let sameMaker = Brief{..live, Verifier: []ThreadBrief{ThreadBrief{Family: "opencode-go", Model: "kimi-k3", Script: ""}}}
+	let makerAcross = Brief{..live, Verifier: []ThreadBrief{ThreadBrief{Family: "opencode-go", Model: "claude-haiku-5-5", Script: ""}}, Implementor: ThreadBrief{Family: "anthropic", Model: "", Script: "i.json"}}
+	let unknownModel = Brief{..live, Verifier: []ThreadBrief{ThreadBrief{Family: "opencode-go", Model: "no-such-model", Script: ""}}}
+	let unbounded = Brief{..live, Spend: SpendBound{Input: 2000000, Output: 0}}
+	let twoVerifiers = Brief{..ok, Verifier: []ThreadBrief{ThreadBrief{Family: "codex", Model: "", Script: "v.json"}, ThreadBrief{Family: "opencode-go", Model: "qwen4-max", Script: "w.json"}}}
 	let noCheck = Brief{..ok, Checks: []CheckBrief{}}
 	let mut refused = 0
-	for _, b in []Brief{sameFamily, liveImpl, liveVerifier, twoVerifiers, noCheck} {
+	for _, b in []Brief{sameFamily, sameMaker, makerAcross, unknownModel, unbounded, twoVerifiers, noCheck} {
 		if BriefRefusal(b) != "" {
 			refused = refused + 1
 		}
 	}
-	BriefRefusal(ok) == "" && refused == 5 && RoundsOf(ok) == 3
+	BriefRefusal(ok) == "" && BriefRefusal(live) == "" && refused == 7 && RoundsOf(ok) == 3
 }

@@ -319,33 +319,45 @@ func CfaAt(fr Frames, pc uint64, fpReg uint32) (Cfa, bool) {
 // epilogues (mov rsp, rbp when it keeps a frame, then pop and ret), not
 // from the assembler's records.
 func sampleCfa(fn sampleFn, off uint32) Cfa {
-	if off < uint32(1) {
-		return Cfa{Reg: uint32(7), Off: 8, FpSaved: false, FpAt: 0}
+	// x86-64: push rbp (1 byte), mov rbp, rsp (3), mov rsp, rbp (3), pop (1),
+	// ret (1). arm64: stp, mov x29, sp, mov sp, x29, ldp, ret (4 each).
+	let w = if fn.arm64 { uint32(4) } else { uint32(1) }
+	let movLen = if fn.arm64 { uint32(4) } else { uint32(3) }
+	let sp = if fn.arm64 { uint32(31) } else { uint32(7) }
+	let entry = Cfa{Reg: sp, Off: if fn.arm64 { 0 } else { 8 }, FpSaved: false, FpAt: 0}
+	if fn.leaf || off < w {
+		return entry
 	}
-	if off < uint32(4) {
-		return Cfa{Reg: uint32(7), Off: 16, FpSaved: true, FpAt: -16}
+	if off < w+movLen {
+		return Cfa{Reg: sp, Off: 16, FpSaved: true, FpAt: -16}
 	}
 	for i in 0..fn.epiAt.Len() {
 		let mut pop = fn.epiAt[i]
 		if fn.epiFrame[i] {
-			pop = pop + uint32(3)
+			pop = pop + movLen
 		}
-		if off == pop+uint32(1) {
-			return Cfa{Reg: uint32(7), Off: 8, FpSaved: false, FpAt: 0}
+		if off >= pop+w && off < pop+w+w {
+			return entry
 		}
 	}
-	Cfa{Reg: uint32(6), Off: 16, FpSaved: true, FpAt: -16}
+	Cfa{Reg: sampleFp(fn), Off: 16, FpSaved: true, FpAt: -16}
 }
 
-// FrameTableUnwindsEveryPc: in a seeded native program linked in process,
-// the .eh_frame rule at every address of every function the objects define
-// is the rule its instructions make: the stack pointer plus 8 at entry and
-// after an epilogue's pop, plus 16 after the prologue's push with the frame
+// sampleFp is the DWARF number of fn's frame pointer: rbp (6) or x29 (29).
+func sampleFp(fn sampleFn) uint32 {
+	if fn.arm64 { uint32(29) } else { uint32(6) }
+}
+
+// FrameTableUnwindsEveryPc: in a seeded native program for x86-64 or arm64
+// linked in process, the .eh_frame rule at every address of every function
+// the objects define is the rule its instructions make: the stack pointer
+// plus the return address slot (8 on x86-64, 0 on arm64) at entry, after an
+// epilogue's pop and everywhere in a frameless leaf, plus 16 after the prologue's push with the frame
 // pointer saved at CFA-16, the frame pointer plus 16 from the prologue's
 // mov to the next epilogue's pop and after each return.
-law FrameTableUnwindsEveryPc(seed uint32) {
-	let p = buildSample(seed, false) catch {
-	case objfmt.UndefinedLabel, objfmt.ObjError:
+law FrameTableUnwindsEveryPc(seed uint32, arm64 bool) {
+	let p = buildSample(seed, false, arm64) catch {
+	case objfmt.UndefinedLabel, objfmt.Unencodable, objfmt.ObjError:
 		return false
 	}
 	let l = objfmt.LinkExecutable(objfmt.LinkELF64, p.raws, objfmt.DevStartSym) catch {
@@ -363,7 +375,7 @@ law FrameTableUnwindsEveryPc(seed uint32) {
 				return false
 			}
 			for off in 0..fn.size {
-				let (got, ok) = CfaAt(img.Frames, img.FuncAddr[fi]+uint64(off), uint32(6))
+				let (got, ok) = CfaAt(img.Frames, img.FuncAddr[fi]+uint64(off), sampleFp(fn))
 				if !ok || got != sampleCfa(fn, off) {
 					return false
 				}

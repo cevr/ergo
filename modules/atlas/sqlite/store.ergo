@@ -386,6 +386,32 @@ func GetUnitSteps(w WALStore, run string) []memory.UnitStep fails memory.StoreFa
 	try readOn(w.db, w.err, func() []memory.UnitStep fails memory.StoreFailed needs sql.Tx { try queryUnitStepsTx(run) })
 }
 
+// GetPlanSteps queries plan's steps from Store.
+func GetPlanSteps(s Store, plan string) []memory.PlanStep fails memory.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() []memory.PlanStep fails memory.StoreFailed needs sql.Tx { try queryPlanStepsTx(plan) })
+}
+
+// GetPlanSteps queries plan's steps from WALStore.
+func GetPlanSteps(w WALStore, plan string) []memory.PlanStep fails memory.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() []memory.PlanStep fails memory.StoreFailed needs sql.Tx { try queryPlanStepsTx(plan) })
+}
+
+// GetLandLease queries the land lease from Store.
+func GetLandLease(s Store) option.Option[memory.LandLease] fails memory.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() option.Option[memory.LandLease] fails memory.StoreFailed needs sql.Tx {
+		let (lease, _) = try queryLandLeaseTx()
+		lease
+	})
+}
+
+// GetLandLease queries the land lease from WALStore.
+func GetLandLease(w WALStore) option.Option[memory.LandLease] fails memory.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() option.Option[memory.LandLease] fails memory.StoreFailed needs sql.Tx {
+		let (lease, _) = try queryLandLeaseTx()
+		lease
+	})
+}
+
 // GetRunLives queries every ended run from Store.
 func GetRunLives(s Store) []memory.RunLife fails memory.StoreFailed needs go.Foreign {
 	try readOn(s.db, s.err, func() []memory.RunLife fails memory.StoreFailed needs sql.Tx { try queryRunLivesTx() })

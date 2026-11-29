@@ -9,6 +9,50 @@ func codeOf(xs []int) []byte {
 	out
 }
 
+// DevStartArm64 is DevStartX64 for a static dev-tier AArch64 Linux
+// executable: _start calls mainName(argc, argv, envp) on the 16-byte
+// aligned entry stack and ends the process with its result through
+// exit_group (system call 94); write (64) and __errno_location are the same
+// stubs, the errno word set by a failed write.
+func DevStartArm64(mainName string) Object fails UndefinedLabel | Unencodable {
+	let mut o = NewObject(ArchARM64)
+	let errnoOff = o.AllocBss(uint64(4), uint32(4))
+	let errnoSym = o.AddSym(SymSpec{Name: "ergo_errno", Bind: BindLocal, Kind: SymObject, Sec: SecBss, Value: errnoOff, Size: uint64(4)})
+	let mainSym = o.EnsureUndefSym(mainName)
+	let mut s = NewArm64Asm()
+	s.MoveImm(A64Fp, uint64(0))
+	s.Load(A64X0, A64Sp, 0, 8, false)
+	s.AddrOf(A64X1, A64Sp, 8)
+	s.Move(A64X2, A64X0)
+	s.ShiftImm(ShiftLeft, A64X2, 3)
+	s.Arith(ArithAdd, A64X2, A64X1)
+	s.ArithImm(ArithAdd, A64X2, 8)
+	s.Call(mainSym)
+	s.MoveImm(A64X8, uint64(94))
+	s.a64Put(a64Imm(A64Svc, uint8(0), uint8(0), 0, 0))
+	s.Trap()
+	let _ = try EmitFunc(&o, DevStartSym, BindGlobal, &s)
+	let mut w = NewArm64Asm()
+	let err = w.Label()
+	w.MoveImm(A64X8, uint64(64))
+	w.a64Put(a64Imm(A64Svc, uint8(0), uint8(0), 0, 0))
+	w.CompareImm(A64X0, -4095)
+	w.JumpIf(CondHs, err)
+	w.a64Put(a64I(A64Ret, uint8(0), A64Lr, uint8(0)))
+	w.Place(err)
+	w.Unary(UnaryNeg, A64X0)
+	w.AddrSym(A64X9, errnoSym, uint64(0))
+	w.Store(A64X0, A64X9, 0, 4)
+	w.MoveImm(A64X0, ^uint64(0))
+	w.a64Put(a64I(A64Ret, uint8(0), A64Lr, uint8(0)))
+	let _ = try EmitFunc(&o, "write", BindGlobal, &w)
+	let mut l = NewArm64Asm()
+	l.AddrSym(A64X0, errnoSym, uint64(0))
+	l.a64Put(a64I(A64Ret, uint8(0), A64Lr, uint8(0)))
+	let _ = try EmitFunc(&o, "__errno_location", BindGlobal, &l)
+	o
+}
+
 // DevStartX64 is the start object of a static dev-tier x86-64 Linux
 // executable, so the executable needs no libc. _start calls the C-ABI
 // mainName(argc, argv, envp) on a 16-byte aligned stack and ends the process
