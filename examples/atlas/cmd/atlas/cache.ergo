@@ -5,6 +5,7 @@ import github.com/cevr/ergo/modules/atlas/adapter
 import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/kernel
 import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/meter
 import github.com/cevr/ergo/modules/atlas/providers/direct
 import github.com/cevr/ergo/modules/atlas/queue
 import github.com/cevr/ergo/modules/atlas/subagent
@@ -263,6 +264,67 @@ func runCacheDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Forei
 	drill.ShowContextMeter(exec.NewHost(), exe, e.Parsed.StorePath, "session:sess-cache", out.Println) catch {
 	case drill.DrillFailed as f:
 		return failExit(1, "atlas cache-drill: \(f.Stage): \(f.Reason)")
+	}
+	try showChosenLifetime(e.Store, now, mem, out.Println)
+}
+
+// showChosenLifetime shows the cache lifetime chosen from the meter: sess-cache, its turns a minute apart, keeps the default; sess-slow, whose four earlier turns the ledger records 755 s apart (the gap the owner's data showed), gets the 1-hour lifetime, and its next run asks the provider for it.
+func showChosenLifetime(store memory.Store, now int64, mem fstest.Memory, say func(line string)) fails os.Exit {
+	let policy = direct.AnthropicCachePolicy()
+	let quick = direct.SessionCacheChoice(store, policy, "sess-cache") catch {
+	case memory.StoreFailed as f:
+		return failExit(1, "atlas cache-drill: \(f.Reason)")
+	}
+	say("sess-cache: cache lifetime \(quick.TTL): \(quick.Why)")
+	let none = memory.MeterUnreported{Why: "a drill line"}
+	let mut i = 0
+	for i < 4 {
+		let _ = meter.RecordTurn(store, "slow-turn-\(i + 1)", meter.TurnSample{Unit: "impl-4", Session: "sess-slow", AtMs: now + int64(i*755000), Model: "claude-sonnet-4-5", Usage: meter.ProviderUsage{Provider: "anthropic", Cached: none, Uncached: none, Output: none, CacheWindowMs: memory.MeterReported{N: 300000}, CacheReadPermille: memory.MeterReported{N: 100}}}) catch {
+		case memory.StoreFailed as f:
+			return failExit(1, "atlas cache-drill: \(f.Reason)")
+		case memory.InvalidInput as f:
+			return failExit(1, "atlas cache-drill: \(f.Reason)")
+		}
+		i = i + 1
+	}
+	let slow = direct.SessionCacheChoice(store, policy, "sess-slow") catch {
+	case memory.StoreFailed as f:
+		return failExit(1, "atlas cache-drill: \(f.Reason)")
+	}
+	say("sess-slow (turns 755 s apart): cache lifetime \(slow.TTL): \(slow.Why), \(slow.CostPermille) input-equivalents per 1000 prefix tokens")
+	let cache = fakeCache{entries: sync.NewRef(Map[string, int64]{}), turns: sync.NewRef([]cacheTurn{})}
+	let client = direct.ClientCache(try cacheClient(now, cache), slow)
+	let spec = direct.DirectLoopRunSpec{
+		ThreadID:           handle.ThreadID("impl-4"),
+		SessionID:          handle.SessionID("sess-slow"),
+		WorkspaceRoot:      "/repo",
+		SystemPrompt:       strings.Repeat("You are a careful worker. ", 40),
+		Prompt:             "read /repo/a.txt and /repo/b.txt",
+		PermissionMode:     adapter.ModeAutoEdit,
+		MaxTurns:           6,
+		MaxPreDeltaRetries: 0,
+		ToolContext:        tools.DefaultToolContext("/repo", adapter.ModeAutoEdit, client.Capabilities()),
+	}
+	let _ = with context {
+		fs.Files:         mem,
+		fs.Writes:        mem,
+		exec.Runner:      exec.Script{Results: Map[string, exec.Result]{}},
+		tools.Approver:   tools.AlwaysApprove,
+		tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
+	} {
+		direct.RunDirectAgentTurn(client, spec, tools.NewToolState("impl-4", subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, int(now)), queue.NewQueue("impl-4")) catch {
+		case direct.DirectProviderError:
+			return failExit(1, "atlas cache-drill: the sess-slow run failed")
+		}
+	}
+	for k, u in direct.UsageReports(client) {
+		let window = match u.CacheWindowMs {
+		case memory.MeterReported as w:
+			"\(w.N) ms"
+		case memory.MeterUnreported as w:
+			"unreported (\(w.Why))"
+		}
+		say("sess-slow turn \(k + 1): the cache window the request asked for: \(window)")
 	}
 }
 

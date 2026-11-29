@@ -71,7 +71,7 @@ func Label(a mut Amd64Asm) uint32 { a.NewLabel() }
 func Place(a mut Amd64Asm, l uint32) { a.BindLabel(l) }
 
 func Move(a mut Amd64Asm, dst uint8, src uint8) {
-	if a.x64Ok("Move", "dst", dst) && a.x64Ok("Move", "src", src) {
+	if a.x64Ok("Move", "dst", dst) && a.x64Ok("Move", "src", src) && dst != src {
 		a.MovRR(dst, src)
 	}
 }
@@ -382,6 +382,16 @@ func Enter(a mut Amd64Asm, frameBytes uint32) {
 
 func Leave(a mut Amd64Asm, frameBytes uint32) { a.Epilogue(frameBytes) }
 
+func Return(a mut Amd64Asm) { a.Ret() }
+
+func Frame(a mut Amd64Asm, kind uint8) {
+	dbgFrame(&a.Dbg, a.Code.Size(), kind)
+}
+
+func Debug(a mut Amd64Asm) AsmDebug { a.Dbg }
+
+func Pc(a mut Amd64Asm) uint32 { uint32(a.Code.Size()) }
+
 func Trap(a mut Amd64Asm) { a.x64Bytes([]uint32{uint32(0x0F), uint32(0x0B)}) }
 
 func Finish(a mut Amd64Asm) ([]byte, []AsmReloc) fails UndefinedLabel | Unencodable {
@@ -412,8 +422,10 @@ law Amd64EmitterIsTheEncoder(seed uint64, imm uint64, disp int) {
 		let y = uint8(r.a64Next() % uint64(16))
 		let k = int(r.a64Next() % uint64(11))
 		if k == 0 {
-			e.Move(x, y)
-			d.MovRR(x, y)
+			if x != y {
+				e.Move(x, y)
+				d.MovRR(x, y)
+			}
 		} else if k == 1 {
 			e.MoveImm(x, imm)
 			d.MovImm64(x, imm)

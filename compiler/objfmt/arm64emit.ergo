@@ -9,11 +9,12 @@ type Arm64Asm {
 	FixupLabel []uint32,
 	Relocs     []AsmReloc,
 	Refused    []Unencodable,
+	Dbg        AsmDebug,
 } implements Emitter
 
 // NewArm64Asm constructs an empty Arm64Asm encoder.
 func NewArm64Asm() Arm64Asm {
-	Arm64Asm{Code: NewBuf(), Labels: []uint32{}, FixupPc: []uint32{}, FixupLabel: []uint32{}, Relocs: []AsmReloc{}, Refused: []Unencodable{}}
+	Arm64Asm{Code: NewBuf(), Labels: []uint32{}, FixupPc: []uint32{}, FixupLabel: []uint32{}, Relocs: []AsmReloc{}, Refused: []Unencodable{}, Dbg: newAsmDebug()}
 }
 
 func a64I(form uint8, rd uint8, rn uint8, rm uint8) A64Inst {
@@ -102,6 +103,9 @@ func Place(a mut Arm64Asm, l uint32) {
 
 func Move(a mut Arm64Asm, dst uint8, src uint8) {
 	if !a.a64Ok("Move", "dst", dst, true) || !a.a64Ok("Move", "src", src, true) {
+		return
+	}
+	if dst == src {
 		return
 	}
 	if dst == A64Sp || src == A64Sp {
@@ -396,7 +400,9 @@ func CallReg(a mut Arm64Asm, r uint8) {
 
 func Enter(a mut Arm64Asm, frameBytes uint32) {
 	a.a64Put(A64Inst{Form: A64StpPre, Rd: A64Fp, Rn: A64Sp, Rm: uint8(0), Ra: A64Lr, Imm: -16, Imm2: 0, Cond: uint8(0)})
+	a.Frame(FramePushed)
 	a.a64Put(a64Imm(A64AddImm, A64Fp, A64Sp, 0, 0))
+	a.Frame(FrameFp)
 	if frameBytes > uint32(0) {
 		a.a64AddConst(A64Sp, A64Sp, -int(AlignUpUint32(frameBytes, uint32(16))))
 	}
@@ -407,8 +413,26 @@ func Leave(a mut Arm64Asm, frameBytes uint32) {
 		a.a64Put(a64Imm(A64AddImm, A64Sp, A64Fp, 0, 0))
 	}
 	a.a64Put(A64Inst{Form: A64LdpPost, Rd: A64Fp, Rn: A64Sp, Rm: uint8(0), Ra: A64Lr, Imm: 16, Imm2: 0, Cond: uint8(0)})
+	a.Frame(FramePopped)
+	a.Return()
+	a.Frame(FrameFp)
+}
+
+func Return(a mut Arm64Asm) {
 	a.a64Put(a64I(A64Ret, uint8(0), A64Lr, uint8(0)))
 }
+
+func Pos(a mut Arm64Asm, file string, line uint32, col uint32, stmt bool) {
+	dbgPos(&a.Dbg, a.Code.Size(), file, line, col, stmt)
+}
+
+func Frame(a mut Arm64Asm, kind uint8) {
+	dbgFrame(&a.Dbg, a.Code.Size(), kind)
+}
+
+func Debug(a mut Arm64Asm) AsmDebug { a.Dbg }
+
+func Pc(a mut Arm64Asm) uint32 { uint32(a.Code.Size()) }
 
 func Trap(a mut Arm64Asm) {
 	a.a64Put(a64Imm(A64Brk, uint8(0), uint8(0), 0, 0))

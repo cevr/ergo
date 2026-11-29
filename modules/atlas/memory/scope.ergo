@@ -323,6 +323,10 @@ func scopeKernelLeaseBootCmd(dst State, src State, cmd Command) State {
 			RequestOrder: src.RequestOrder,
 		}
 		scopeWithTree(d1, src, c.RootID)
+	case CmdEndRun, CmdRemoveRun, CmdRunRemoved:
+		scopeWithRun(dst, src, RunCommandSession(cmd))
+	case CmdHoldDown, CmdReleaseHold, CmdRecordUnitStep:
+		scopeWithUnit(dst, src, cmd)
 	case _:
 		dst
 	}

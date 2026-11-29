@@ -31,7 +31,7 @@ type Emitter {
 	mut Label() uint32,
 	// Place binds label l to the next instruction.
 	mut Place(l uint32),
-	// Move copies src into dst.
+	// Move copies src into dst; a move of a register to itself emits nothing.
 	mut Move(dst uint8, src uint8),
 	// MoveImm puts the 64-bit value v in dst.
 	mut MoveImm(dst uint8, v uint64),
@@ -79,6 +79,23 @@ type Emitter {
 	mut Enter(frameBytes uint32),
 	// Leave closes the frame Enter opened and returns.
 	mut Leave(frameBytes uint32),
+	// Return returns from a function that has no frame (see Open and Close).
+	mut Return(),
+	// Pos records that the code emitted next starts the Ergo source position
+	// file:line:col; stmt marks a statement's first instruction. A second Pos
+	// at the same offset replaces the first.
+	mut Pos(file string, line uint32, col uint32, stmt bool),
+	// Frame records that the frame rule kind (FramePushed, FrameFp,
+	// FramePopped) holds from the next instruction on; Enter and Leave record
+	// their own.
+	mut Frame(kind uint8),
+	// Debug is the positions and frame rules recorded so far.
+	mut Debug() AsmDebug,
+	// Pc is the code offset the next instruction starts at. (It and Debug
+	// are mut only so that a generic body calls them directly: the Go
+	// lowering takes a non-mut operation through a mut type parameter to the
+	// text path.)
+	mut Pc() uint32,
 	// Trap stops the program with an illegal-instruction or breakpoint trap.
 	mut Trap(),
 	// Finish places every branch and returns the code and its relocations.
@@ -180,7 +197,41 @@ func EmitFunc[E Emitter](o mut Object, name string, bind uint8, e mut E) uint32 
 	for r in rels {
 		o.AddReloc(RelocSpec{Sec: SecText, Off: fnOff + r.Off, Kind: r.Kind, Sym: r.Sym, Addend: r.Addend})
 	}
+	emitDebug(o, fnOff, code.Len(), e.Debug())
 	symID
+}
+
+// FrameShape is what a function's body asks of its frame: Bytes of locals
+// below FrameReg, and whether it calls (Call or CallReg) anything.
+type FrameShape {
+	Bytes uint32,
+	Calls bool,
+}
+
+// NeedsFrame is whether a function of shape f opens a frame: it does when
+// it calls or keeps locals. A leaf with neither runs on its caller's stack
+// as it was at entry, reads no FrameReg, and its frame rule at every pc is
+// the entry rule, so it records none. The one decision for every target.
+func NeedsFrame(f FrameShape) bool {
+	f.Calls || f.Bytes > uint32(0)
+}
+
+// Open starts a function of shape f: Enter when it needs a frame, nothing
+// for a leaf.
+func Open[E Emitter](e mut E, f FrameShape) {
+	if NeedsFrame(f) {
+		e.Enter(f.Bytes)
+	}
+}
+
+// Close returns from a function of shape f, as Open opened it: Leave, or
+// a bare Return for a leaf. It may close more than once (early returns).
+func Close[E Emitter](e mut E, f FrameShape) {
+	if NeedsFrame(f) {
+		e.Leave(f.Bytes)
+	} else {
+		e.Return()
+	}
 }
 
 // noReg is the register an ABI operation answers past its count; every

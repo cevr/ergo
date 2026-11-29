@@ -135,7 +135,7 @@ func elfRelocWidthForType(mach uint32, rType uint32) uint64 fails DecodeError {
 	if rType == RAArch64Abs64 {
 		return uint64(8)
 	}
-	if rType == RAArch64AdrPrelPgHi21 || rType == RAArch64AddAbsLo12Nc || rType == RAArch64Jump26 || rType == RAArch64Call26 {
+	if rType == RAArch64AdrPrelPgHi21 || rType == RAArch64AddAbsLo12Nc || rType == RAArch64Jump26 || rType == RAArch64Call26 || rType == RAArch64Abs32 || rType == RAArch64Prel32 {
 		return uint64(4)
 	}
 	elfFail("unsupported aarch64 ELF relocation type", rType)

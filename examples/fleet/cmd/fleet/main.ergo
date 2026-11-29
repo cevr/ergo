@@ -8,7 +8,10 @@
 //	fleet replicate STORE N
 //	fleet restart STORE N EVERY
 //	fleet commits DIR N plain|tail|check [EVERY]
-//	fleet trace SEED
+//	fleet node STORE NAME DIR CELL...
+//	fleet route STORE
+//	fleet routecost STORE local|forward N
+//	fleet trace SEED [route]
 //
 // serve starts a node: a lease, then read, claim and restore of c (it
 // waits out a live owner's lease, renewing its own every third of its
@@ -22,9 +25,12 @@
 // keeps renewing until it is deposed or killed; with exit it ends. resume loads a session and writes at once, as a process
 // paused past its lease does when it wakes. takeover, replicate and restart
 // are the cases of several node processes (takeover.ergo, replicate.ergo,
-// restart.ergo); commits is the cost control (README, Cost). trace
-// prints the trace of a seed's schedule on the memory store, for ergo
-// conform (README, Conformance).
+// restart.ergo); commits is the cost control (README, Cost). node is a
+// node of any of six cells with its ingress (modules/fleet/route), and
+// route the case of three of them, routecost the cost control of a routed
+// request (route.ergo). trace prints the trace of
+// a seed's schedule on the memory store, of the ownership protocol or,
+// with route, of the ingress, for ergo conform (README, Conformance).
 //
 // A node that is fenced, deposed, or renews past its own deadline
 // self-fences: it fails its incomplete requests and exits 3.
@@ -38,6 +44,7 @@ import fleet/session
 import fs
 import github.com/cevr/ergo/modules/fleet/bucket
 import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/fleet/route
 import github.com/cevr/ergo/modules/fleet/wal
 import github.com/cevr/ergo/modules/objstore/file
 import github.com/cevr/ergo/modules/objstore/memory
@@ -67,20 +74,43 @@ func cellC() owner.Cell fails os.Exit {
 func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	let args = os.NewHost().Args()
 	let files = fs.NewHost()
-	if args.Len() == 2 && args[0] == "trace" {
+	if (args.Len() == 2 || (args.Len() == 3 && args[2] == "route")) && args[0] == "trace" {
 		let seed = strconv.Atoi(args[1]) catch {
 		case strconv.Malformed, strconv.OutOfRange:
 			return fail("no seed " + args[1])
 		}
 		let lines = with context { owner.Ownership: bucket.New(memory.New()) } {
-			owner.Trace(seed) catch {
-			case objstore.Unavailable as u:
-				return fail(u.Reason)
+			if args.Len() == 3 {
+				route.Trace(seed) catch {
+				case objstore.Unavailable as u:
+					return fail(u.Reason)
+				}
+			} else {
+				owner.Trace(seed) catch {
+				case objstore.Unavailable as u:
+					return fail(u.Reason)
+				}
 			}
 		}
 		for l in lines {
 			io.Console.Println(l)
 		}
+		return
+	}
+	if args.Len() == 2 && args[0] == "route" {
+		try routeCase(files, args[1])
+		return
+	}
+	if args.Len() == 4 && args[0] == "routecost" {
+		let n = strconv.Atoi(args[3]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return fail("no count " + args[3])
+		}
+		try routeCost(args[1], args[2], n)
+		return
+	}
+	if args.Len() >= 4 && args[0] == "node" {
+		try nodeOn(files, args[1:])
 		return
 	}
 	if args.Len() == 2 && args[0] == "takeover" {
@@ -142,7 +172,7 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 		}
 		return
 	}
-	fail("usage: fleet serve [--every FRAMES] STORE NAME DIR hold|exit ID... | fleet resume STORE SESSION ID... | fleet takeover STORE | fleet replicate STORE N | fleet restart STORE N EVERY | fleet commits DIR N plain|tail|check [EVERY] | fleet trace SEED")
+	fail("usage: fleet serve [--every FRAMES] STORE NAME DIR hold|exit ID... | fleet resume STORE SESSION ID... | fleet takeover STORE | fleet replicate STORE N | fleet restart STORE N EVERY | fleet commits DIR N plain|tail|check [EVERY] | fleet node STORE NAME DIR CELL... | fleet route STORE | fleet routecost STORE local|forward N | fleet trace SEED [route]")
 }
 
 // checkpointEvery is the frames past which a node checkpoints its log, as

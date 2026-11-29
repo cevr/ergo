@@ -1,0 +1,112 @@
+// Package memory is the obs Store and Machine in the process's memory:
+// the store a law runs against, and a machine whose settings are given.
+// Every copy of a Store is the same store: its objects are one sync.Ref,
+// so each operation is one atomic step of it. Its objects end with the
+// process; package file keeps them on a disk.
+
+import compiler/obs
+import fs
+import sync
+
+type object { kind string, header string, segments string }
+
+type state { objects Map[string, object], order []string }
+
+// Store is the obs store in memory. New makes an empty one.
+type Store { state sync.Ref[state] } implements obs.Store
+
+// New is an empty store.
+func New() Store { Store{state: sync.NewRef(state{objects: Map[string, object]{}, order: []string{}})} }
+
+func Create(s Store, k obs.Kind, header string) obs.Id fails obs.StoreFailed {
+	let id = obs.IdOf(k, header)
+	s.state.Update(func(st state) state {
+		if st.objects.Get(string(id)) != None {
+			return st
+		}
+		state{objects: st.objects.Put(string(id), object{kind: obs.Prefix(k), header: header, segments: ""}), order: st.order.Append(string(id))}
+	})
+	id
+}
+
+func Append(s Store, id obs.Id, seg obs.Segment) fails obs.NoObject | obs.StoreFailed {
+	let text = obs.Encode(seg)
+	let found = sync.Modify(s.state, func(st state) (bool, state) {
+		match st.objects.Get(string(id)) {
+		case Some[object] as o:
+			(true, state{objects: st.objects.Put(string(id), object{..o.Value, segments: o.Value.segments + text}), order: st.order})
+		case None:
+			(false, st)
+		}
+	})
+	if !found {
+		return missing(id)
+	}
+}
+
+func Header(s Store, id obs.Id) string fails obs.NoObject | obs.StoreFailed { try get(s, id).header }
+
+func Segments(s Store, id obs.Id) obs.Read fails obs.NoObject | obs.StoreFailed {
+	let o = try get(s, id)
+	let m = fs.MapText(o.segments)
+	let r = obs.Decode(m.Text(), m.Size())
+	m.Close()
+	r
+}
+
+func Ids(s Store) []obs.Id fails obs.StoreFailed {
+	let mut out = []obs.Id{}
+	for id in s.state.Get().order {
+		out = out.Append(obs.Id(id))
+	}
+	out
+}
+
+func Usage(s Store) []obs.StoreRow fails obs.StoreFailed {
+	let st = s.state.Get()
+	let mut rows = []obs.StoreRow{}
+	for k in []obs.Kind{obs.Recording, obs.Experiment, obs.Stops} {
+		let mut n = 0
+		let mut bytes = uint64(0)
+		for id in st.order {
+			match st.objects.Get(id) {
+			case Some[object] as o:
+				if o.Value.kind == obs.Prefix(k) {
+					n = n + 1
+					bytes = bytes + uint64(o.Value.header.Len()+o.Value.segments.Len())
+				}
+			case None:
+			}
+		}
+		rows = rows.Append(obs.StoreRow{Class: obs.Prefix(k), Objects: n, Bytes: bytes, Cap: uint64(0)})
+	}
+	rows
+}
+
+func get(s Store, id obs.Id) object fails obs.NoObject {
+	match s.state.Get().objects.Get(string(id)) {
+	case Some[object] as o:
+		o.Value
+	case None:
+		missing(id)
+	}
+}
+
+func missing(id obs.Id) obs.NoObject {
+	obs.NoObject{Id: string(id), Reason: "the store has no object " + string(id), Fix: "ergo query host lists the store's objects by kind"}
+}
+
+// Machine is a machine whose operating system, settings (host files by
+// path) and environment are given.
+type Machine { os string, settings Map[string, string], env Map[string, string] } implements obs.Machine
+
+// NewMachine is the machine of os with these settings and environment.
+func NewMachine(os string, settings Map[string, string], env Map[string, string]) Machine {
+	Machine{os: os, settings: settings, env: env}
+}
+
+func Os(m Machine) string { m.os }
+
+func Setting(m Machine, path string) Option[string] { m.settings.Get(path) }
+
+func Env(m Machine, key string) Option[string] { m.env.Get(key) }

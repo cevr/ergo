@@ -87,7 +87,57 @@ type Amd64Asm {
 	FixupLabel []uint32,
 	Relocs     []AsmReloc,
 	Refused    []Unencodable,
+	Dbg        AsmDebug,
 } implements Emitter
+
+// AsmDebug is what an assembler records for the debug tables while it
+// emits a function: the source position each code offset starts (Pos) and
+// the frame rule each prologue and epilogue boundary starts.
+type AsmDebug {
+	PosPc     []uint32,
+	PosFile   []string,
+	PosLine   []uint32,
+	PosCol    []uint32,
+	PosStmt   []bool,
+	FramePc   []uint32,
+	FrameKind []uint8,
+}
+
+func newAsmDebug() AsmDebug {
+	AsmDebug{PosPc: []uint32{}, PosFile: []string{}, PosLine: []uint32{}, PosCol: []uint32{}, PosStmt: []bool{}, FramePc: []uint32{}, FrameKind: []uint8{}}
+}
+
+func dbgPos(d mut AsmDebug, pc int, file string, line uint32, col uint32, stmt bool) {
+	let n = d.PosPc.Len()
+	if n > 0 && d.PosPc[n-1] == uint32(pc) {
+		d.PosFile[n-1] = file
+		d.PosLine[n-1] = line
+		d.PosCol[n-1] = col
+		d.PosStmt[n-1] = stmt
+		return
+	}
+	d.PosPc = d.PosPc.Append(uint32(pc))
+	d.PosFile = d.PosFile.Append(file)
+	d.PosLine = d.PosLine.Append(line)
+	d.PosCol = d.PosCol.Append(col)
+	d.PosStmt = d.PosStmt.Append(stmt)
+}
+
+func dbgFrame(d mut AsmDebug, pc int, kind uint8) {
+	d.FramePc = d.FramePc.Append(uint32(pc))
+	d.FrameKind = d.FrameKind.Append(kind)
+}
+
+func emitDebug(o mut Object, fnOff uint32, size int, d AsmDebug) {
+	for i in 0..d.PosPc.Len() {
+		o.AddLine(fnOff+d.PosPc[i], d.PosFile[i], d.PosLine[i], d.PosCol[i], d.PosStmt[i])
+	}
+	for i in 0..d.FramePc.Len() {
+		if int(d.FramePc[i]) < size {
+			o.AddFrame(fnOff+d.FramePc[i], d.FrameKind[i])
+		}
+	}
+}
 
 // NewAmd64Asm constructs an empty Amd64Asm encoder.
 func NewAmd64Asm() Amd64Asm {
@@ -98,7 +148,15 @@ func NewAmd64Asm() Amd64Asm {
 		FixupLabel: []uint32{},
 		Relocs:     []AsmReloc{},
 		Refused:    []Unencodable{},
+		Dbg:        newAsmDebug(),
 	}
+}
+
+// Pos records that the code emitted next starts the Ergo source position
+// file:line:col (columns from 1); stmt marks a statement's first
+// instruction. A second Pos at the same offset replaces the first.
+func Pos(a mut Amd64Asm, file string, line uint32, col uint32, stmt bool) {
+	dbgPos(&a.Dbg, a.Code.Size(), file, line, col, stmt)
 }
 
 // NewLabel allocates a fresh unbound label ID in a.
@@ -250,7 +308,9 @@ func CmpImm32(a mut Amd64Asm, lhs uint8, imm int) {
 // Prologue emits a SysV AMD64 frame prologue with 16-byte-aligned local stack allocation.
 func Prologue(a mut Amd64Asm, frameBytes uint32) {
 	a.PushReg(X64Rbp)
+	dbgFrame(&a.Dbg, a.Code.Size(), FramePushed)
 	a.MovRR(X64Rbp, X64Rsp)
+	dbgFrame(&a.Dbg, a.Code.Size(), FrameFp)
 	if frameBytes > uint32(0) {
 		let aligned = AlignUpUint32(frameBytes, uint32(16))
 		a.SubImm32(X64Rsp, int(aligned))
@@ -263,7 +323,9 @@ func Epilogue(a mut Amd64Asm, frameBytes uint32) {
 		a.MovRR(X64Rsp, X64Rbp)
 	}
 	a.PopReg(X64Rbp)
+	dbgFrame(&a.Dbg, a.Code.Size(), FramePopped)
 	a.Ret()
+	dbgFrame(&a.Dbg, a.Code.Size(), FrameFp)
 }
 
 // StoreMem emits 64-bit MOV [base + disp], src.
@@ -379,6 +441,7 @@ func EmitAmd64Func(o mut Object, name string, bind uint8, a mut Amd64Asm) uint32
 			Addend: r.Addend,
 		})
 	}
+	emitDebug(o, fnOff, code.Len(), a.Dbg)
 	symID
 }
 

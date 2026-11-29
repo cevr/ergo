@@ -1,0 +1,5 @@
+kind cli
+generator ergo gen cli
+subject compiler/obs.Observe
+contract sha256:269278895c3cd88ba9a3ba35f69c9e8ea0ff222f9ceffee8bfc47aa727261aad
+digest sha256:164b45d77c91c0824637868a9c332433b9fbbb822e5f9491bdddfd2b7a6736b3

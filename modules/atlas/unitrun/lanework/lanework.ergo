@@ -1,0 +1,74 @@
+import exec
+import fs
+import github.com/cevr/ergo/modules/atlas/unitrun
+import option
+import strings
+
+// LaneWorkspaces makes each unit a lane of this repository with its lanework script (scripts/lanework/lanework.sh create <unit> <base>): a copy-on-write workspace of the source checkout, on a branch named after the unit, found again where work keeps it (.work/<repo>/<unit> beside the source).
+type LaneWorkspaces {
+	run    exec.Runner,
+	files  fs.Host,
+	script string,
+	source string,
+	base   string,
+} implements unitrun.Workspace
+
+// Over is lanes of source made by script from base, running script with run and reading the lanes with files.
+func Over(run exec.Runner, files fs.Host, script string, source string, base string) LaneWorkspaces {
+	LaneWorkspaces{run: run, files: files, script: script, source: source, base: base}
+}
+
+func baseName(path string) string {
+	let cut = strings.LastIndex(path, "/")
+	if cut < 0 { path } else { path.Slice(cut+1, path.Len()) }
+}
+
+// LanePath is where work keeps unit's lane of source.
+func LanePath(source string, unit string) string {
+	"\(unitrun.DirOf(source))/.work/\(baseName(source))/\(unit)"
+}
+
+func Origin(w LaneWorkspaces) string { w.source }
+
+func Find(w LaneWorkspaces, unit string) option.Option[string] {
+	let path = LanePath(w.source, unit)
+	if !unitrun.ValidUnit(unit) {
+		return option.None
+	}
+	let r = w.run.Run(exec.New("test", []string{"-d", path + "/.git"})) catch {
+	case exec.NotFound, exec.Denied, exec.Failed:
+		return option.None
+	}
+	if r.Status == 0 { option.Some[string]{Value: path} } else { option.None }
+}
+
+func Make(w LaneWorkspaces, unit string) string fails unitrun.WorkspaceFailed {
+	if !unitrun.ValidUnit(unit) {
+		return unitrun.WorkspaceFailed{Reason: "unit \(unit) is not a lane name"}
+	}
+	match w.Find(unit) {
+	case option.Some[string] as p:
+		return p.Value
+	case option.None:
+	}
+	let cmd = exec.Command{..exec.New("sh", []string{w.script, "create", unit, w.base}), Env: Map[string, string]{"ERGO_WORK_SOURCE": w.source}}
+	let r = w.run.Run(cmd) catch {
+	case exec.NotFound, exec.Denied, exec.Failed:
+		return unitrun.WorkspaceFailed{Reason: "cannot run \(w.script)"}
+	}
+	if r.Status != 0 {
+		return unitrun.WorkspaceFailed{Reason: "\(w.script) create \(unit) \(w.base): exit \(r.Status): \(strings.TrimSpace(r.Stderr))"}
+	}
+	let lines = strings.Split(strings.TrimSpace(r.Stdout), "\n")
+	let path = lines[lines.Len()-1]
+	if path != LanePath(w.source, unit) {
+		return unitrun.WorkspaceFailed{Reason: "\(w.script) made \(path), not \(LanePath(w.source, unit))"}
+	}
+	path
+}
+
+func Head(w LaneWorkspaces, path string) string fails unitrun.WorkspaceFailed {
+	with context { fs.Files: w.files } {
+		try unitrun.TreeHead(path)
+	}
+}

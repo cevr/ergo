@@ -634,6 +634,18 @@ func GetLeaseAndBoot(f failingStoreStub, query memory.BootQuery) memory.BootLeas
 	memory.StoreFailed{Reason: "injected boot error"}
 }
 
+func GetOwnerHold(f failingStoreStub) option.Option[memory.OwnerHold] fails memory.StoreFailed {
+	return memory.StoreFailed{Reason: "store unavailable"}
+}
+
+func GetUnitSteps(f failingStoreStub, run string) []memory.UnitStep fails memory.StoreFailed {
+	return memory.StoreFailed{Reason: "store unavailable"}
+}
+
+func GetRunLives(f failingStoreStub) []memory.RunLife fails memory.StoreFailed {
+	return memory.StoreFailed{Reason: "store unavailable"}
+}
+
 func GetMeterLines(f failingStoreStub, filter memory.MeterFilter) []memory.MeterEntry fails memory.StoreFailed {
 	memory.StoreFailed{Reason: "injected meter error"}
 }

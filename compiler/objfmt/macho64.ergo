@@ -185,9 +185,9 @@ func writeMachoHeader(w mut Buf, cpuType uint32, cpuSub uint32, sizeofcmds uint3
 	w.U32(uint32(0))
 }
 
-func writeMachoSegmentHeader(w mut Buf, vmSize uint64, fileOff uint64, fileSize uint64) {
+func writeMachoSegmentHeader(w mut Buf, vmSize uint64, fileOff uint64, fileSize uint64, nsects uint32) {
 	w.U32(LcSegment64)
-	w.U32(uint32(72 + 4*80))
+	w.U32(uint32(72) + nsects*uint32(80))
 	w.FixedString("", 16)
 	w.U64(uint64(0))
 	w.U64(vmSize)
@@ -195,7 +195,7 @@ func writeMachoSegmentHeader(w mut Buf, vmSize uint64, fileOff uint64, fileSize 
 	w.U64(fileSize)
 	w.U32(uint32(7))
 	w.U32(uint32(7))
-	w.U32(uint32(4))
+	w.U32(nsects)
 	w.U32(uint32(0))
 }
 
@@ -446,9 +446,41 @@ func buildMachoSectionLayouts(o Object, segFileOff uint32) ([]machoSecLayout, []
 
 // WriteMachO64 serializes o into a standard Mach-O64 relocatable object file (MH_OBJECT).
 func WriteMachO64(o Object) []byte fails ObjError {
+	try WriteMachO64With(o, []ExtraSection{})
+}
+
+// MachOExtraAddrs is the address each extra section of o gets in the
+// Mach-O64 object WriteMachO64With writes: after .bss, in order, each
+// aligned. A Mach-O object's debug tables hold these addresses resolved,
+// since ld64 and dsymutil read an object's DWARF in its own address space.
+func MachOExtraAddrs(o Object, extras []ExtraSection) []uint64 {
+	let (_, _, _, vmSize) = buildMachoSectionLayouts(o, uint32(0))
+	let mut at = vmSize
+	let mut out = []uint64{}
+	for x in extras {
+		at = AlignUpUint64(at, x.Align)
+		out = out.Append(at)
+		at = at + uint64(x.Data.Len())
+	}
+	out
+}
+
+// WriteMachO64With serializes o with the extra sections extras after
+// __bss in its one segment, at the addresses MachOExtraAddrs gives. An
+// extra's relocations are refused: its tables are written resolved.
+func WriteMachO64With(o Object, extras []ExtraSection) []byte fails ObjError {
 	try ValidateObject(o)
+	for x in extras {
+		if x.RelOff.Len() > 0 {
+			return ObjError{Op: "extra", Reason: "Mach-O extra section \(x.Seg),\(x.Sect) is written resolved, with no relocations"}
+		}
+		if !isPow2Align(x.Align) {
+			return ObjError{Op: "extra", Reason: "section \(x.Sect) alignment must be a non-zero power of two"}
+		}
+	}
 	let (cpuType, cpuSub) = machoCpuForArch(o.Arch)
-	let segCmdSize = uint32(72 + 4*80)
+	let nsects = uint32(4 + extras.Len())
+	let segCmdSize = uint32(72) + nsects*uint32(80)
 	let symCmdSize = uint32(24)
 	let sizeofcmds = segCmdSize + symCmdSize
 	let maxAlign = machoMaxAlign(
@@ -456,12 +488,25 @@ func WriteMachO64(o Object) []byte fails ObjError {
 		machoMaxAlign(machoMaxAlign(o.RodataAlign, uint32(8)), machoMaxAlign(o.DataAlign, uint32(8))),
 	)
 	let segFileOff = AlignUpUint32(uint32(32)+sizeofcmds, maxAlign)
-	let (secs, secAddrs, fileSize, vmSize) = buildMachoSectionLayouts(o, segFileOff)
+	let (baseSecs, secAddrs, baseFileSize, baseVmSize) = buildMachoSectionLayouts(o, segFileOff)
 	let (textCopy, dataCopy) = clonePatchedMachoSections(o)
+	let xAddrs = MachOExtraAddrs(o, extras)
+	let mut secs = baseSecs
+	let mut pos = uint64(segFileOff) + baseFileSize
+	let mut vmSize = baseVmSize
+	let mut xOffs = []uint64{}
+	for k, x in extras {
+		pos = AlignUpUint64(pos, x.Align)
+		xOffs = xOffs.Append(pos)
+		secs = secs.Append(machoSecLayout{sectName: x.Sect, segName: x.Seg, addr: xAddrs[k], size: uint64(x.Data.Len()), fileOff: uint32(pos), alignLog2: machoLog2(x.Align), reloff: uint32(0), nreloc: uint32(0), flags: MachoSecRegular})
+		pos = pos + uint64(x.Data.Len())
+		vmSize = xAddrs[k] + uint64(x.Data.Len())
+	}
+	let fileSize = pos - uint64(segFileOff)
 
 	let mut w = NewBufCap(int(segFileOff) + int(fileSize) + 512)
 	writeMachoHeader(&w, cpuType, cpuSub, sizeofcmds)
-	writeMachoSegmentHeader(&w, vmSize, uint64(segFileOff), fileSize)
+	writeMachoSegmentHeader(&w, vmSize, uint64(segFileOff), fileSize, nsects)
 	let secHdrBase = w.Size()
 	for s in secs {
 		writeMachoSection64(&w, s)
@@ -477,6 +522,10 @@ func WriteMachO64(o Object) []byte fails ObjError {
 	w.RawBytes(o.Rodata)
 	w.Zeros(int(secAddrs[2] - (secAddrs[1] + uint64(o.Rodata.Len()))))
 	w.RawBytes(dataCopy)
+	for k, x in extras {
+		w.Zeros(int(xOffs[k]) - w.Size())
+		w.RawBytes(x.Data)
+	}
 
 	let (symOrder, symToMacho) = computeMachoSymOrder(o)
 	let (textRelOff, textNReloc) = writeMachoSecRelocs(&w, o, SecText, symToMacho)

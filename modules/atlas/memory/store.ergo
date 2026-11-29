@@ -41,6 +41,15 @@ type Store {
 	// GetMeterLines queries the context meter's lines filter picks, in the order they were recorded, from the projection the event path keeps.
 	GetMeterLines(filter MeterFilter) []MeterEntry fails StoreFailed,
 
+	// GetRunLives queries every ended run, in session order, from the projection the event path keeps.
+	GetRunLives() []RunLife fails StoreFailed,
+
+	// GetOwnerHold queries the owner's hold, if one is set.
+	GetOwnerHold() option.Option[OwnerHold] fails StoreFailed,
+
+	// GetUnitSteps queries run's recorded steps, in order.
+	GetUnitSteps(run string) []UnitStep fails StoreFailed,
+
 	// StoreReplayMatchesSnapshot verifies Fold(Events(0)) == Snapshot() across arbitrary step streams.
 	law StoreReplayMatchesSnapshot(steps []int) {
 		let prefix = "replay-\(steps.Len())"
