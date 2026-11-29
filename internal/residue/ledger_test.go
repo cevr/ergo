@@ -170,9 +170,6 @@ func TestLedgerEditsApplyOnce(t *testing.T) {
 	holdLedgerDrift(t, root, faults)
 }
 
-// ledgerFault is a row TestLedgerEditsApplyOnce cannot judge: key is
-// "LEDGER-DIR\tNAME\tCLASS" (a name may hold spaces; class from: its edit does not apply once;
-// killer: a killer names no test), file the row's file for a from.
 type ledgerFault struct{ key, file, msg string }
 
 const (
@@ -180,12 +177,10 @@ const (
 	ledgerDriftCommand = "ERGO_WRITE_RATCHET=1 go test -count=1 -run '^TestLedgerEditsApplyOnce$' ./internal/residue"
 )
 
-// holdLedgerDrift fails each fault the ratchet does not hold and each row
-// it holds that is no longer a fault; ERGO_WRITE_RATCHET writes the
-// faults in its place, each with the commit that last changed the row's
-// file (git, when there is one), the likely move of its site.
 func holdLedgerDrift(t *testing.T, root string, faults []ledgerFault) {
 	t.Helper()
+	// A written row carries the commit that last changed its file (git,
+	// when there is one), the likely move of its site.
 	held := map[string]bool{}
 	if b, err := os.ReadFile(ledgerDriftPath); err == nil {
 		for _, l := range strings.Split(string(b), "\n") {
@@ -207,7 +202,7 @@ func holdLedgerDrift(t *testing.T, root string, faults []ledgerFault) {
 		for _, f := range faults {
 			if f.file != "" && moved[f.file] == "" {
 				moved[f.file] = "-"
-				if out, err := exec.Command("git", "-C", root, "log", "-1", "--format=%h", "--", f.file).Output(); err == nil && len(bytes.TrimSpace(out)) > 0 {
+				if out, err := exec.Command("git", "--no-optional-locks", "-C", root, "log", "-1", "--format=%h", "--", f.file).Output(); err == nil && len(bytes.TrimSpace(out)) > 0 {
 					moved[f.file] = string(bytes.TrimSpace(out))
 				}
 			}

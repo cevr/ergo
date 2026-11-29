@@ -353,13 +353,12 @@ func importedUse(info *check.Info, x syntax.Expr, name string) (string, bool) {
 	return fmt.Sprintf("import %s %s", pn.Pkg.Path, name), true
 }
 
-// reExport is whether o, bound in pkg's scope, is a type re-export
-// (`// ergo:alias`): a type another package declares (the prelude's). Its
-// name names that object, as an XRef names only a declaration of the
-// import (C0/plan.md §4): bind declares it nowhere (collect.ergo), so a
-// use in pkg is outside and an importer's selector of it is no XRef. A
-// function re-export has a body, which bind declares as pkg's.
 func reExport(o check.Object, pkg *check.Package) bool {
+	// A type re-export (`// ergo:alias`) names the prelude's object, and
+	// an XRef names only a declaration of the import (C0/plan.md §4): bind
+	// declares it nowhere (collect.ergo), so a use in pkg is outside and an
+	// importer's selector of it is no XRef. A function re-export has a
+	// body, which bind declares as pkg's.
 	tn, ok := o.(*check.TypeName)
 	return ok && tn.Pkg != nil && tn.Pkg != pkg
 }

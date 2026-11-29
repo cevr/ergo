@@ -7,7 +7,7 @@
 # through stdPrivilegesBaseline, a go-boundary row only through goBoundaryKeys
 # (std_privileges_baseline_test.go).
 debt	cmd/ergo/test.go:printSteps	runtime	"rt.TraceStep"	printSteps: a runtime key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
-debt	cmd/ergo/test.go:runTestBinary	runtime	"v1.TraceEnv"	runTestBinary: a runtime key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
+debt	cmd/ergo/test.go:runTestBinaryIO	runtime	"v1.TraceEnv"	runTestBinaryIO: the key of runTestBinary, which a rename moved here (PRIVILEGE-KEYS per-key scan)	PK-NP
 go-boundary	internal/cligen/cligen.go:Generate	table	"flag"	Generate: a fact about Go's flag (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
 go-boundary	internal/cligen/cligen.go:Generate	table	"io"	Generate: a fact about Go's io (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/cligen/cligen.go:Generate	table	"json"	Generate: a table key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
@@ -43,7 +43,10 @@ debt	internal/gobind/map.go:mapper.typeDecl	runtime	"v1.GoArgLent"	mapper.typeDe
 debt	internal/gobind/nonnil.go:nnProof.unsafePointer	name	"Pointer"	nnProof.unsafePointer: a name key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/mcpgen/mcpgen.go:gen.importOf	mark	"stdlib.PreludePath"	gen.importOf: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/rpcgen/hub.go:GenerateAPI	table	"json"	GenerateAPI: a table key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
+debt	internal/rpcgen/hub.go:GenerateAPI	table	"rpc"	GenerateAPI: a table key taken on after PRIVILEGE-KEYS (c5f8a3073d); dies with the Go route	MR2-R3
+debt	internal/rpcgen/hub.go:GenerateAPI	table	"scope"	GenerateAPI: a table key taken on after PRIVILEGE-KEYS (8b05050a88); dies with the Go route	MR2-R3
 go-boundary	internal/rpcgen/hub.go:GenerateAPI	table	"sync"	GenerateAPI: a fact about Go's sync (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
+debt	internal/rpcgen/hub.go:hubGen.hasTransport	name	"rpc.Transport"	hubGen.hasTransport: a name key taken on after PRIVILEGE-KEYS (c5f8a3073d); dies with the Go route	MR2-R3
 language	internal/rpcgen/rpcgen.go:importName	mark	"stdlib.PreludePath"	a prelude name is written unqualified	-
 language	internal/rpcgen/rpcgen.go:pairOf	name	"Wire"	Wire, the codec's conversion protocol	-
 debt	internal/rpcgen/rpcgen.go:readContract	table	"rpc"	readContract: a table key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
@@ -65,6 +68,14 @@ language	internal/sketch/check/call.go:checker.preludeOp	mark	"stdlib.PreludePat
 debt	internal/sketch/check/call.go:checker.unreachableCall	flag	"isUnreachable"	checker.unreachableCall: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 language	internal/sketch/check/call.go:isUnreachable	mark	"stdlib.PreludePath"	Unreachable	-
 language	internal/sketch/check/call.go:isUnreachable	name	"Unreachable"	Unreachable	-
+debt	internal/sketch/check/cbind.go:hostPkg.verifyCBindFunc	name	"Close"	hostPkg.verifyCBindFunc: a name key taken on after PRIVILEGE-KEYS (0617310a81); dies with the Go route	MR2-R3
+debt	internal/sketch/check/cbind.go:hostPkg.verifyCBindFunc	name	"Error"	hostPkg.verifyCBindFunc: a name key taken on after PRIVILEGE-KEYS (0617310a81); dies with the Go route	MR2-R3
+debt	internal/sketch/check/cbind.go:hostPkg.verifyCBindFunc	name	"Is"	hostPkg.verifyCBindFunc: a name key taken on after PRIVILEGE-KEYS (0617310a81); dies with the Go route	MR2-R3
+debt	internal/sketch/check/cbind.go:hostPkg.verifyCBindFunc	name	"Load"	hostPkg.verifyCBindFunc: a name key taken on after PRIVILEGE-KEYS (0617310a81); dies with the Go route	MR2-R3
+debt	internal/sketch/check/cbind_cb.go:escWalk.isScopedSafeCallArg	name	"Clone"	escWalk.isScopedSafeCallArg: a name key taken on after PRIVILEGE-KEYS (b863e4e52e); dies with the Go route	MR2-R3
+debt	internal/sketch/check/cbind_cb.go:escWalk.isScopedSafeCallArg	name	"slices"	escWalk.isScopedSafeCallArg: a name key taken on after PRIVILEGE-KEYS (b863e4e52e); dies with the Go route	MR2-R3
+debt	internal/sketch/check/cbind_cb.go:escWalk.scopedSlicePlace	name	"Clone"	escWalk.scopedSlicePlace: a name key taken on after PRIVILEGE-KEYS (b863e4e52e); dies with the Go route	MR2-R3
+debt	internal/sketch/check/cbind_cb.go:escWalk.scopedSlicePlace	name	"Len"	escWalk.scopedSlicePlace: a name key taken on after PRIVILEGE-KEYS (b863e4e52e); dies with the Go route	MR2-R3
 debt	internal/sketch/check/cells.go:CellProvider	mark	"Host()"	CellProvider: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/check/cells.go:checker.cellParts	flag	"goConfinedRef"	checker.cellParts: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/check/cells.go:checker.cellParts	mark	"Host()"	checker.cellParts: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
@@ -73,6 +84,8 @@ debt	internal/sketch/check/cells.go:checker.cellType	mark	"Host()"	checker.cellT
 debt	internal/sketch/check/cells.go:checker.checkCells	flag	"goConfinedRef"	checker.checkCells: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 seam	internal/sketch/check/check.go:StdFixture	mark	".std"	a test fixture checked as std (no Ergo source reaches it)	-
 debt	internal/sketch/check/check.go:StdFixture	mark	".trusted"	StdFixture: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
+debt	internal/sketch/check/check.go:StdOverlayImporter	mark	"stdlib.Package"	StdOverlayImporter: a mark key taken on after PRIVILEGE-KEYS (4f9b2d3d6b); dies with the Go route	MR2-R3
+debt	internal/sketch/check/check.go:StdOverlayImporter	mark	"stdlib.Packages"	StdOverlayImporter: a mark key taken on after PRIVILEGE-KEYS (4f9b2d3d6b); dies with the Go route	MR2-R3
 debt	internal/sketch/check/check.go:check	mark	".trusted"	check: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 seam	internal/sketch/check/check.go:installPrelude	mark	".std"	installs a snapshot's decoded prelude and marks it std, as prelude marks the checked one	-
 seam	internal/sketch/check/check.go:prelude	mark	".std"	loads the embedded prelude and marks it std	-
@@ -91,12 +104,14 @@ debt	internal/sketch/check/codec_access_gen.go:CodecFieldsOf_hand	flag	"hostLend
 debt	internal/sketch/check/context.go:checker.contextEntry	flag	"isAmbient"	checker.contextEntry: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 language	internal/sketch/check/contextvalues.go:contextRow	mark	"stdlib.PreludePath"	Context, the predeclared row value	-
 language	internal/sketch/check/contextvalues.go:contextRow	name	"Context"	Context, the predeclared row value	-
-debt	internal/sketch/check/decl.go:checker.funcSig	mark	"Host()"	checker.funcSig: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
+debt	internal/sketch/check/decl.go:checker.funcSigLocked	mark	"Host()"	checker.funcSigLocked: the key of checker.funcSig, which a rename moved here (PRIVILEGE-KEYS per-key scan)	PK-NP
 seam	internal/sketch/check/decl.go:checker.importSpec	mark	"stdlib.Package"	a std path always names std (no shadowing)	-
-debt	internal/sketch/check/decl.go:checker.resolveNamed	flag	"emptyUnion"	checker.resolveNamed: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
+debt	internal/sketch/check/decl.go:checker.resolveNamedLocked	flag	"emptyUnion"	checker.resolveNamedLocked: the key of checker.resolveNamed, which a rename moved here (PRIVILEGE-KEYS per-key scan)	PK-NP
+debt	internal/sketch/check/decl.go:checker.resolveNamedLocked	mark	"Host()"	checker.resolveNamedLocked: the key of checker.resolveNamed, which a rename moved here (PRIVILEGE-KEYS per-key scan)	PK-NP
 seam	internal/sketch/check/decl.go:checker.run	mark	".std"	the second check of a package keeps its std mark	-
 debt	internal/sketch/check/decl.go:checker.run	mark	".trusted"	checker.run: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/check/decl.go:checker.structType	mark	"Host()"	checker.structType: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
+debt	internal/sketch/check/die.go:checker.defectPayloadWalk	flag	"isAmbient"	checker.defectPayloadWalk: a flag key taken on after PRIVILEGE-KEYS (498e3a8e06); dies with the Go route	MR2-R3
 debt	internal/sketch/check/discard.go:checker.raisesByName	flag	"IsUnreachable"	checker.raisesByName: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 language	internal/sketch/check/durable.go:pureSeer.step	name	"Step"	Machine, a machine literal whose Step a pure parameter sees	-
 language	internal/sketch/check/durable.go:pureSeer.stepValue	name	"Step"	Machine's Step	-
@@ -106,6 +121,8 @@ language	internal/sketch/check/entry.go:isPreludeMachine	name	"Machine"	Machine,
 language	internal/sketch/check/entry.go:isPreludeMachineValue	mark	"stdlib.PreludePath"	Machine and InputMachine, by declaration	-
 language	internal/sketch/check/entry.go:isPreludeMachineValue	name	"InputMachine"	Machine and InputMachine, by declaration	-
 language	internal/sketch/check/entry.go:isPreludeMachineValue	name	"Machine"	Machine and InputMachine, by declaration	-
+debt	internal/sketch/check/escaping.go:checker.heldCarries	mark	"Host()"	checker.heldCarries: a mark key taken on after PRIVILEGE-KEYS (18d68d8df1); dies with the Go route	MR2-R3
+debt	internal/sketch/check/escaping.go:heldWalk.isHeld	flag	"IsInForce"	heldWalk.isHeld: a flag key taken on after PRIVILEGE-KEYS (18d68d8df1); dies with the Go route	MR2-R3
 debt	internal/sketch/check/expr.go:captured.add	flag	"isAmbient"	captured.add: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 language	internal/sketch/check/expr.go:checker.compositeLit	mark	"stdlib.PreludePath"	the predeclared Map's provider form: the prelude writes its table as the record	-
 debt	internal/sketch/check/expr.go:checker.qualified	mark	"Host()"	checker.qualified: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
@@ -130,6 +147,7 @@ debt	internal/sketch/check/funcrewrite.go:ergoCalls	mark	"Host()"	ergoCalls: a m
 debt	internal/sketch/check/funcrewrite.go:pureOverArgs	mark	"Host()"	pureOverArgs: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/check/funcrewrite.go:rewriteImpure	mark	"Host()"	rewriteImpure: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/check/funcrewrite.go:rewriteValueWhy	mark	"Host()"	rewriteValueWhy: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
+debt	internal/sketch/check/functionclaims.go:checker.claimLookup	mark	"Host()"	checker.claimLookup: a mark key taken on after PRIVILEGE-KEYS (018af91a3d); dies with the Go route	MR2-R3
 debt	internal/sketch/check/goconfined.go:confinedText	flag	"goConfinedRef"	confinedText: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/check/goconfined.go:goConfinedRef	mark	"Host()"	goConfinedRef: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/check/goconfined.go:goReaches	runtime	"v1.GoConcurrentTypes"	goReaches: a runtime key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
@@ -188,6 +206,7 @@ debt	internal/sketch/check/lintfacts.go:isSchedulerSleep	flag	"IsScheduler"	isSc
 debt	internal/sketch/check/lintfacts.go:isStdObj	mark	"Std()"	decides by std membership or a std name; came with a batch-19 unit developed beside the rule (batch 19 combined integration)	B19-NP
 debt	internal/sketch/check/lintfacts.go:stdRoles	mark	"stdlib.PreludePath"	decides by std membership or a std name; came with a batch-19 unit developed beside the rule (batch 19 combined integration)	B19-NP
 language	internal/sketch/check/loops.go:checker.preludeOrigin	mark	"Std()"	Range and Seq, the iteration forms	-
+debt	internal/sketch/check/machinelaw.go:keylessWhy	mark	"Host()"	keylessWhy: a mark key taken on after PRIVILEGE-KEYS (ab573b5623); dies with the Go route	MR2-R3
 debt	internal/sketch/check/mappedtext.go:escWalk.endsBeforeReturn	mark	"Trusted()"	escWalk.endsBeforeReturn: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/check/mappedtext.go:escWalk.endsBeforeReturn	runtime	"v1.EndsRunsBeforeReturn"	escWalk.endsBeforeReturn: a runtime key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/check/mappedtext.go:escWalk.endsBeforeReturn	runtime	"v1.Owns"	escWalk.endsBeforeReturn: a runtime key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
@@ -227,8 +246,8 @@ debt	internal/sketch/check/typeops.go:checker.assignability	flag	"hostLendArg"	c
 debt	internal/sketch/check/typeops.go:checker.assignability	flag	"isPreludeMachine"	checker.assignability: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/check/typeops.go:checker.assignability	flag	"isPreludeMachineValue"	checker.assignability: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/check/typeops.go:checker.assignability	mark	"Host()"	checker.assignability: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
-debt	internal/sketch/check/types.go:Named.underlying	mark	"Host()"	Named.underlying: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
-debt	internal/sketch/check/types.go:isCapability	mark	"Host()"	isCapability: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
+debt	internal/sketch/check/types.go:Named.underlyingFor	mark	"Host()"	Named.underlyingFor: the key of Named.underlying, which a rename moved here (PRIVILEGE-KEYS per-key scan)	PK-NP
+debt	internal/sketch/check/types.go:isCapabilityFor	mark	"Host()"	isCapabilityFor: the key of isCapability, which a rename moved here (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/check/unify.go:inferer.nify	flag	"isPreludeMachineValue"	inferer.nify: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 language	internal/sketch/eval/cases.go:qualifiedLaw	mark	"stdlib.PreludePath"	a prelude law is named unqualified, as prelude names are written	-
 debt	internal/sketch/eval/compile.go:interp.compileCall	flag	"ergo"	interp.compileCall: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
@@ -262,6 +281,7 @@ go-boundary	internal/sketch/eval/gohost.go:goTypes	table	"net/url.URL"	goTypes: 
 go-boundary	internal/sketch/eval/gohost.go:goTypes	table	"net/url.Userinfo"	goTypes: a fact about Go's net/url.Userinfo (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/eval/init.go:interp.initialize	mark	"Host()"	interp.initialize: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/eval/interp.go:interp.callPlanned	flag	"ergo"	interp.callPlanned: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
+debt	internal/sketch/eval/interp.go:interp.callPlanned	mark	"Host()"	interp.callPlanned: a mark key taken on after PRIVILEGE-KEYS (6fd5f742ab); dies with the Go route	MR2-R3
 debt	internal/sketch/eval/machine.go:interp.machineLaw	mark	"Std()"	a machine law is skipped when its state holds a std type	NP7
 language	internal/sketch/eval/machine.go:interp.machineStep	name	"Done"	Enter, Stay, Emit, Done and Next of a machine	-
 language	internal/sketch/eval/machine.go:interp.machineStep	name	"Emit"	Enter, Stay, Emit, Done and Next of a machine	-
@@ -271,6 +291,9 @@ language	internal/sketch/eval/machine.go:interp.machineStep	name	"Stay"	Enter, S
 language	internal/sketch/eval/machine.go:interp.machineStep	name	"Tell"	Enter, Stay, Emit, Done and Next of a machine	-
 language	internal/sketch/eval/machine.go:interp.machineStep	name	"prelude"	Enter, Stay, Emit, Done and Next of a machine	-
 debt	internal/sketch/eval/machinevalue.go:interp.machineOption	name	"Some"	decides by std membership or a std name; came with a unit developed beside the rule (batch 20 integration)	B20-NP
+debt	internal/sketch/eval/mapper.go:validatePurity	mark	"Host()"	validatePurity: a mark key taken on after PRIVILEGE-KEYS (6fd5f742ab); dies with the Go route	MR2-R3
+debt	internal/sketch/eval/mapper.go:validatePurity	mark	"Std()"	validatePurity: a mark key taken on after PRIVILEGE-KEYS (6fd5f742ab); dies with the Go route	MR2-R3
+debt	internal/sketch/eval/mapper.go:walkBody	mark	"Std()"	walkBody: a mark key taken on after PRIVILEGE-KEYS (6fd5f742ab); dies with the Go route	MR2-R3
 debt	internal/sketch/eval/natives.go:nativeOf	mark	"Std()"	decides by std membership or a std name; came with a unit developed beside the rule (batch 20 integration)	B20-NP
 debt	internal/sketch/eval/natives.go:readsOf	table	"strings.HasPrefix"	decides by std membership or a std name; came with a unit developed beside the rule (batch 20 integration)	B20-NP
 debt	internal/sketch/eval/natives.go:readsOf	table	"strings.HasSuffix"	decides by std membership or a std name; came with a unit developed beside the rule (batch 20 integration)	B20-NP
@@ -297,6 +320,7 @@ go-boundary	internal/sketch/eval/nativesgo.go:goNativeReads	table	"strings.TrimR
 go-boundary	internal/sketch/eval/nativesgo.go:goNativeReads	table	"unicode.IsDigit"	goNativeReads: a fact about Go's unicode.IsDigit (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
 go-boundary	internal/sketch/eval/nativesgo.go:goNativeReads	table	"unicode.IsLetter"	goNativeReads: a fact about Go's unicode.IsLetter (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
 go-boundary	internal/sketch/eval/nativesgo.go:goNativeReads	table	"unicode.IsSpace"	goNativeReads: a fact about Go's unicode.IsSpace (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
+debt	internal/sketch/eval/nativesgo.go:goNativeReads	table	"unicode.IsUpper"	goNativeReads: a table key taken on after PRIVILEGE-KEYS (aae3f80de2); dies with the Go route	MR2-R3
 go-boundary	internal/sketch/eval/nativesgo.go:goNatives	table	"math.Exp"	goNatives: a fact about Go's math.Exp (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
 go-boundary	internal/sketch/eval/nativesgo.go:goNatives	table	"math.Float32bits"	goNatives: a fact about Go's math.Float32bits (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
 go-boundary	internal/sketch/eval/nativesgo.go:goNatives	table	"math.Float32frombits"	goNatives: a fact about Go's math.Float32frombits (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
@@ -309,6 +333,7 @@ go-boundary	internal/sketch/eval/nativesgo.go:goNatives	table	"strings.TrimRight
 go-boundary	internal/sketch/eval/nativesgo.go:goNatives	table	"unicode.IsDigit"	goNatives: a fact about Go's unicode.IsDigit (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
 go-boundary	internal/sketch/eval/nativesgo.go:goNatives	table	"unicode.IsLetter"	goNatives: a fact about Go's unicode.IsLetter (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
 go-boundary	internal/sketch/eval/nativesgo.go:goNatives	table	"unicode.IsSpace"	goNatives: a fact about Go's unicode.IsSpace (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
+debt	internal/sketch/eval/nativesgo.go:goNatives	table	"unicode.IsUpper"	goNatives: a table key taken on after PRIVILEGE-KEYS (aae3f80de2); dies with the Go route	MR2-R3
 go-boundary	internal/sketch/eval/nativespure.go:goVars	table	"encoding/base64.RawStdEncoding"	goVars: a fact about Go's encoding/base64.RawStdEncoding (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
 go-boundary	internal/sketch/eval/nativespure.go:goVars	table	"encoding/base64.RawURLEncoding"	goVars: a fact about Go's encoding/base64.RawURLEncoding (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
 go-boundary	internal/sketch/eval/nativespure.go:goVars	table	"encoding/base64.StdEncoding"	goVars: a fact about Go's encoding/base64.StdEncoding (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP
@@ -339,6 +364,22 @@ debt	internal/sketch/fix/fix.go:Run	mark	"Host()"	Run: a mark key the function-l
 debt	internal/sketch/fix/fix.go:Run	mark	"stdlib.Packages"	Run: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/fix/fix.go:Run	mark	"stdlib.PreludePath"	Run: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/fix/fix.go:stdFile	mark	"stdlib.Packages"	stdFile: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
+debt	internal/sketch/fix/globalfuncs.go:RunGlobalFuncs	flag	"stdFile"	RunGlobalFuncs: a flag key taken on after PRIVILEGE-KEYS (29cd3de38e); dies with the Go route	MR2-R3
+debt	internal/sketch/fix/globalfuncs.go:RunGlobalFuncs	mark	"stdlib.Packages"	RunGlobalFuncs: a mark key taken on after PRIVILEGE-KEYS (29cd3de38e); dies with the Go route	MR2-R3
+debt	internal/sketch/fix/globalfuncs.go:resolvedGlobalFuncCall	mark	"stdlib.PreludePath"	resolvedGlobalFuncCall: a mark key taken on after PRIVILEGE-KEYS (29cd3de38e); dies with the Go route	MR2-R3
+debt	internal/sketch/fix/globalfuncs.go:runGlobalFuncsStd	mark	"stdlib.Packages"	runGlobalFuncsStd: a mark key taken on after PRIVILEGE-KEYS (29cd3de38e); dies with the Go route	MR2-R3
+debt	internal/sketch/fix/len.go:RunLen	flag	"stdFile"	RunLen: a flag key taken on after PRIVILEGE-KEYS (8008509749); dies with the Go route	MR2-R3
+debt	internal/sketch/fix/len.go:RunLen	mark	"stdlib.Packages"	RunLen: a mark key taken on after PRIVILEGE-KEYS (8008509749); dies with the Go route	MR2-R3
+debt	internal/sketch/fix/len.go:runLenStd	mark	"stdlib.Packages"	runLenStd: a mark key taken on after PRIVILEGE-KEYS (8008509749); dies with the Go route	MR2-R3
+debt	internal/sketch/fix/stdtypes.go:resolvedStdTypeIdent	mark	"Std()"	resolvedStdTypeIdent: a mark key taken on after PRIVILEGE-KEYS (e5bf0cd80b); dies with the Go route	MR2-R3
+debt	internal/sketch/fix/stdtypes.go:resolvedStdTypeIdent	mark	"stdlib.PreludePath"	resolvedStdTypeIdent: a mark key taken on after PRIVILEGE-KEYS (bc760a4a08); dies with the Go route	MR2-R3
+debt	internal/sketch/fix/stdtypes.go:resolvedStdTypeIdent	name	"Seq"	resolvedStdTypeIdent: a name key taken on after PRIVILEGE-KEYS (bc760a4a08); dies with the Go route	MR2-R3
+debt	internal/sketch/fix/stdtypes.go:resolvedStdTypeIdent	name	"collections"	resolvedStdTypeIdent: a name key taken on after PRIVILEGE-KEYS (bc760a4a08); dies with the Go route	MR2-R3
+debt	internal/sketch/fix/stdtypes.go:runStdTypesStd	mark	"stdlib.Packages"	runStdTypesStd: a mark key taken on after PRIVILEGE-KEYS (bc760a4a08); dies with the Go route	MR2-R3
+debt	internal/sketch/fix/stdtypes.go:runStdTypesWith	flag	"stdFile"	runStdTypesWith: a flag key taken on after PRIVILEGE-KEYS (bc760a4a08); dies with the Go route	MR2-R3
+debt	internal/sketch/fix/stdtypes.go:runStdTypesWith	mark	"stdlib.Packages"	runStdTypesWith: a mark key taken on after PRIVILEGE-KEYS (bc760a4a08); dies with the Go route	MR2-R3
+debt	internal/sketch/fix/stdtypes.go:stdTransitiveDeps	mark	"stdlib.Package"	stdTransitiveDeps: a mark key taken on after PRIVILEGE-KEYS (bc760a4a08); dies with the Go route	MR2-R3
+debt	internal/sketch/fix/stdtypes.go:stdTransitiveDeps	mark	"stdlib.Packages"	stdTransitiveDeps: a mark key taken on after PRIVILEGE-KEYS (bc760a4a08); dies with the Go route	MR2-R3
 debt	internal/sketch/lawfix/run.go:Run	mark	"stdlib.Packages"	Run: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lint/facts.go:extractor.unit	mark	"Host()"	extractor.unit: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lint/facts.go:extractor.unit	mark	"Std()"	decides by std membership or a std name; came with a batch-19 unit developed beside the rule (batch 19 combined integration)	B19-NP
@@ -397,6 +438,7 @@ debt	internal/sketch/lower/expr.go:funcCtx.convert	flag	"goAdapterConv"	funcCtx.
 debt	internal/sketch/lower/expr.go:funcCtx.convert	mark	"Host()"	funcCtx.convert: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/expr.go:funcCtx.selector	mark	"Host()"	funcCtx.selector: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/flatunion.go:lowerer.layoutOf	mark	"Host()"	lowerer.layoutOf: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
+debt	internal/sketch/lower/flatunion.go:lowerer.layoutOf	name	"option"	lowerer.layoutOf: a name key taken on after PRIVILEGE-KEYS (aae3f80de2); dies with the Go route	MR2-R3
 debt	internal/sketch/lower/forms.go:funcCtx.catchAlias	flag	"leaves"	funcCtx.catchAlias: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/forms.go:funcCtx.leaves	flag	"IsUnreachable"	funcCtx.leaves: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/forms.go:funcCtx.soleFailure	flag	"IsUnreachable"	funcCtx.soleFailure: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
@@ -409,11 +451,13 @@ debt	internal/sketch/lower/gocall.go:funcCtx.hostFuncRef	mark	"Host()"	funcCtx.h
 debt	internal/sketch/lower/gocall.go:goExternCall	flag	"hostCalled"	goExternCall: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/gocall.go:hostPkgsIn	mark	"Host()"	hostPkgsIn: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 language	internal/sketch/lower/gocall.go:isOptionType	name	"Option"	Option at the Go boundary	-
+debt	internal/sketch/lower/gocall.go:isOptionType	name	"option"	isOptionType: a name key taken on after PRIVILEGE-KEYS (03f519bb7d); dies with the Go route	MR2-R3
 language	internal/sketch/lower/gocall.go:isOptionType	name	"prelude"	Option at the Go boundary	-
 debt	internal/sketch/lower/gointerface.go:goAdapterAt	flag	"goAdapterConv"	goAdapterAt: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/gointerface.go:goAdapterConv	flag	"hostSourced"	goAdapterConv: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/gointerface.go:goAdapterConv	mark	"Host()"	goAdapterConv: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/gointerface.go:hostSourced	mark	"Host()"	hostSourced: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
+debt	internal/sketch/lower/gostd.go:stdTypesOf	flag	"stdContext"	stdTypesOf: a flag key taken on after PRIVILEGE-KEYS (c7f99a98dd); dies with the Go route	MR2-R3
 debt	internal/sketch/lower/handover.go:funcCtx.ownedFormAt	runtime	"v1.BodyOf"	decides by std membership or a std name; came with a unit developed beside the rule (batch 20 integration)	B20-NP
 debt	internal/sketch/lower/handover.go:lowerer.checkedOwnedForm	runtime	"v1.BodyOf"	decides by std membership or a std name; came with a unit developed beside the rule (batch 20 integration)	B20-NP
 debt	internal/sketch/lower/handover.go:lowerer.freshAll	mark	"Host()"	lowerer.freshAll: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
@@ -434,6 +478,7 @@ debt	internal/sketch/lower/ir_adapt.go:irBuilder.adaptOperand	runtime	"v1.Caller
 debt	internal/sketch/lower/ir_assert.go:irState.lawBody	mark	"Std()"	decides by std membership or a std name; came with a batch-21 unit developed beside the rule (batch 21 integration)	B21-NP
 debt	internal/sketch/lower/ir_constfold.go:irBuilder.fold	mark	"Host()"	irBuilder.fold: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/ir_defect.go:irBuilder.unreachableCall	flag	"IsUnreachable"	irBuilder.unreachableCall: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
+debt	internal/sketch/lower/ir_expr.go:irBuilder.exprOf	mark	"Host()"	irBuilder.exprOf: a mark key taken on after PRIVILEGE-KEYS (b430758f1c); dies with the Go route	MR2-R3
 debt	internal/sketch/lower/ir_fnname.go:irBuilder.declaredLit	flag	"userExtern"	irBuilder.declaredLit: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/ir_fnname.go:irBuilder.declaredLit	mark	"Host()"	irBuilder.declaredLit: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/ir_fold.go:irBuilder.foldCalls	mark	"Host()"	irBuilder.foldCalls: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
@@ -443,11 +488,18 @@ debt	internal/sketch/lower/ir_forms_match.go:irBuilder.fuseBuild	flag	"isSourced
 debt	internal/sketch/lower/ir_fusion.go:irBuilder.fuseOr	runtime	"v1.PackageOf"	irBuilder.fuseOr: a runtime key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/ir_gocall.go:irBuilder.callbackShape	runtime	"v1.Body"	irBuilder.callbackShape: a runtime key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/ir_gocall.go:irBuilder.callbackShape	runtime	"v1.Param"	irBuilder.callbackShape: a runtime key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
+debt	internal/sketch/lower/ir_gocall.go:irBuilder.hostArgElem	flag	"hostArgValue"	irBuilder.hostArgElem: a flag key taken on after PRIVILEGE-KEYS (b430758f1c); dies with the Go route	MR2-R3
+debt	internal/sketch/lower/ir_gocall.go:irBuilder.hostArgElem	flag	"hostValue"	irBuilder.hostArgElem: a flag key taken on after PRIVILEGE-KEYS (b430758f1c); dies with the Go route	MR2-R3
+debt	internal/sketch/lower/ir_gocall.go:irBuilder.hostArgValue	flag	"hostArgElem"	irBuilder.hostArgValue: a flag key taken on after PRIVILEGE-KEYS (b430758f1c); dies with the Go route	MR2-R3
+debt	internal/sketch/lower/ir_gocall.go:irBuilder.hostArgValue	mark	"Host()"	irBuilder.hostArgValue: a mark key taken on after PRIVILEGE-KEYS (b430758f1c); dies with the Go route	MR2-R3
+debt	internal/sketch/lower/ir_gocall.go:irBuilder.hostArgs	flag	"hostArgValue"	irBuilder.hostArgs: a flag key taken on after PRIVILEGE-KEYS (b430758f1c); dies with the Go route	MR2-R3
 debt	internal/sketch/lower/ir_gocall.go:irBuilder.hostArgs	flag	"hostValue"	irBuilder.hostArgs: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/ir_gocall.go:irBuilder.hostArgs	runtime	"v1.Body"	irBuilder.hostArgs: a runtime key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/ir_gocall.go:irBuilder.hostArgs	runtime	"v1.Param"	irBuilder.hostArgs: a runtime key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/ir_gocall.go:irBuilder.hostValue	mark	"Host()"	irBuilder.hostValue: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/ir_golib.go:irBuilder.goTarget	flag	"hostValue"	irBuilder.goTarget: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
+debt	internal/sketch/lower/ir_golib.go:irBuilder.hostCCallback	flag	"hostArgValue"	irBuilder.hostCCallback: a flag key taken on after PRIVILEGE-KEYS (b863e4e52e); dies with the Go route	MR2-R3
+debt	internal/sketch/lower/ir_golib.go:irBuilder.hostCCallback	flag	"hostValue"	irBuilder.hostCCallback: a flag key taken on after PRIVILEGE-KEYS (b863e4e52e); dies with the Go route	MR2-R3
 debt	internal/sketch/lower/ir_govar.go:goInterface	mark	"Host()"	goInterface: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/ir_govar.go:hostVarPath	mark	"Host()"	hostVarPath: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/ir_intrinsic.go:irState.intrinsicBody	mark	"Std()"	decides by std membership or a std name; came with a unit developed beside the rule (batch 20 integration)	B20-NP
@@ -465,6 +517,7 @@ debt	internal/sketch/lower/ir_rewrite.go:lowerer.funcVerdictOf	flag	"isSourced"	
 debt	internal/sketch/lower/ir_select.go:irBuilder.selectOther	mark	"Host()"	irBuilder.selectOther: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/ir_template.go:irBuilder.template	mark	"Host()"	irBuilder.template: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/ir_types.go:irBuilder.admit	mark	"Host()"	irBuilder.admit: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
+debt	internal/sketch/lower/ir_update.go:irBuilder.updateLit	mark	"Host()"	irBuilder.updateLit: a mark key taken on after PRIVILEGE-KEYS (b430758f1c); dies with the Go route	MR2-R3
 debt	internal/sketch/lower/ir_wire.go:wireGen.plan	runtime	"v1.WireKeyRoom"	wireGen.plan: a runtime key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/ir_wire.go:wireGen.plan	runtime	"v1.WireTextRoom"	wireGen.plan: a runtime key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/lower/ir_with.go:irBuilder.opsConv	flag	"goAdapterConv"	irBuilder.opsConv: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
@@ -502,6 +555,7 @@ debt	internal/sketch/lower/naming.go:lowerer.nameAll	flag	"isSourced"	lowerer.na
 debt	internal/sketch/lower/naming.go:lowerer.nameAll	flag	"stdContext"	lowerer.nameAll: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 seam	internal/sketch/lower/naming.go:lowerer.nameAll	mark	"Std()"	names a std package's lets and context builders, which have no unit	-
 debt	internal/sketch/lower/naming.go:lowerer.nameAll	runtime	"v1.Leaves"	lowerer.nameAll: a runtime key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
+debt	internal/sketch/lower/opsabi.go:opsABIOrigin	mark	"Host()"	opsABIOrigin: a mark key taken on after PRIVILEGE-KEYS (52a7e67d9c); dies with the Go route	MR2-R3
 debt	internal/sketch/lower/pkgsplit.go:lowerer.stdOrigins	mark	"Std()"	decides by std membership or a std name; came with a batch-21 unit developed beside the rule (batch 21 integration)	B21-NP
 debt	internal/sketch/lower/pkgsplit.go:stdImports	mark	"Std()"	decides by std membership or a std name; came with a batch-21 unit developed beside the rule (batch 21 integration)	B21-NP
 debt	internal/sketch/lower/provider.go:lowerer.findProvParam	flag	"provType"	lowerer.findProvParam: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
@@ -549,6 +603,14 @@ debt	internal/sketch/lower/witspec.go:witArg	mark	"Host()"	witArg: a mark key th
 debt	internal/sketch/machinegraph/graph.go:reader.edgesOf	name	"Next"	reader.edgesOf: a name key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/machinegraph/graph.go:reader.some	name	"Some"	reader.some: a name key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/machinegraph/graph.go:reader.someOrNone	name	"None"	reader.someOrNone: a name key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
+debt	internal/sketch/mutantderive/derive.go:collectFlipSomeNone	flag	"isOptionType"	collectFlipSomeNone: a flag key taken on after PRIVILEGE-KEYS (1cff23a021); dies with the Go route	MR2-R3
+debt	internal/sketch/mutantderive/derive.go:collectFlipSomeNone	flag	"isSomeType"	collectFlipSomeNone: a flag key taken on after PRIVILEGE-KEYS (1cff23a021); dies with the Go route	MR2-R3
+debt	internal/sketch/mutantderive/derive.go:endsWithReturnOrUnreachable	name	"Unreachable"	endsWithReturnOrUnreachable: a name key taken on after PRIVILEGE-KEYS (1cff23a021); dies with the Go route	MR2-R3
+debt	internal/sketch/mutantderive/derive.go:isOptionType	flag	"isPreludeObj"	isOptionType: a flag key taken on after PRIVILEGE-KEYS (1cff23a021); dies with the Go route	MR2-R3
+debt	internal/sketch/mutantderive/derive.go:isPreludeObj	mark	"stdlib.PreludePath"	isPreludeObj: a mark key taken on after PRIVILEGE-KEYS (1cff23a021); dies with the Go route	MR2-R3
+debt	internal/sketch/mutantderive/derive.go:isSomeType	flag	"isPreludeObj"	isSomeType: a flag key taken on after PRIVILEGE-KEYS (1cff23a021); dies with the Go route	MR2-R3
+debt	internal/sketch/mutantderive/derive.go:unionZeroExpr	flag	"isPreludeObj"	unionZeroExpr: a flag key taken on after PRIVILEGE-KEYS (1cff23a021); dies with the Go route	MR2-R3
+debt	internal/sketch/mutantderive/derive.go:zeroExprForType	flag	"isPreludeObj"	zeroExprForType: a flag key taken on after PRIVILEGE-KEYS (1cff23a021); dies with the Go route	MR2-R3
 debt	internal/sketch/testplan/encoding.go:keyWhy	mark	"Host()"	keyWhy: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketchfront/inspect.go:InspectGo	flag	"ergoBody"	InspectGo: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketchfront/inspect.go:InspectGo	mark	"Host()"	InspectGo: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
@@ -558,9 +620,12 @@ debt	internal/sketchfront/inspect.go:ergoBody	mark	"Std()"	inspect skips std	NP5
 debt	internal/sketchfront/inspect.go:reachWalker.operation	mark	"Host()"	reachWalker.operation: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketchfront/inspect.go:reachWalker.reaches	flag	"ergoBody"	reachWalker.reaches: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketchfront/inspect.go:reachWalker.reaches	mark	"Host()"	reachWalker.reaches: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
+debt	internal/sketchfront/inspect_mappers.go:Analysis.InspectMappers	mark	"Host()"	Analysis.InspectMappers: a mark key taken on after PRIVILEGE-KEYS (6fd5f742ab); dies with the Go route	MR2-R3
+debt	internal/sketchfront/inspect_mappers.go:Analysis.InspectMappers	mark	"Std()"	Analysis.InspectMappers: a mark key taken on after PRIVILEGE-KEYS (6fd5f742ab); dies with the Go route	MR2-R3
 seam	internal/sketchfront/load.go:StdTestPlan	mark	"stdlib.Packages"	lists the shipped package roots for the native and in-place test plan	-
 seam	internal/sketchfront/load.go:isStdPath	mark	"stdlib.Package"	a std path names std: the loader reads no module package for it (no shadowing, C30)	-
 seam	internal/sketchfront/load.go:isStdPath	mark	"stdlib.PreludePath"	a std path names std: the loader reads no module package for it (no shadowing, C30)	-
+debt	internal/sketchfront/load.go:loader.Import	flag	"isStdPath"	loader.Import: a flag key taken on after PRIVILEGE-KEYS (4f9b2d3d6b); dies with the Go route	MR2-R3
 debt	internal/sketchfront/load.go:loader.read	flag	"isStdPath"	loader.read: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 seam	internal/sketchfront/load.go:modulePathProblem	mark	"stdlib.Package"	a module path may not take a std package's name	-
 seam	internal/sketchfront/load.go:modulePathProblem	mark	"stdlib.PreludePath"	a module path may not take a std package's name	-
@@ -568,12 +633,13 @@ seam	internal/sketchfront/load.go:shippedImport	mark	"stdlib.Package"	std paths 
 seam	internal/sketchfront/load.go:shippedNativeOnly	mark	"stdlib.PreludePath"	names the shipped root that has no importable evaluator directory	-
 seam	internal/sketchfront/load.go:stdTestSource	mark	"stdlib.Package"	locates the embedded text for the selected test root	-
 seam	internal/sketchfront/load.go:stdTestSource	mark	"stdlib.Prelude"	locates the embedded text for the unimportable root	-
+debt	internal/sketchfront/overlay.go:overlayFS.stdOverrides	mark	"stdlib.Package"	overlayFS.stdOverrides: a mark key taken on after PRIVILEGE-KEYS (4f9b2d3d6b); dies with the Go route	MR2-R3
 debt	internal/sketchfront/rewrite.go:FreshStdLedger	mark	"stdlib.Package"	std's ledger is written by a std-only path	NP5
 debt	internal/sketchfront/rewrite.go:FreshStdLedger	mark	"stdlib.Packages"	std's ledger is written by a std-only path	NP5
-seam	internal/sketchfront/sketchfront.go:stdDependencies	mark	"stdlib.Package"	the digest of std's sources in the build key	-
-seam	internal/sketchfront/sketchfront.go:stdDependencies	mark	"stdlib.Packages"	the digest of std's sources in the build key	-
-seam	internal/sketchfront/sketchfront.go:stdDependencies	mark	"stdlib.Prelude"	the digest of std's sources in the build key	-
-seam	internal/sketchfront/sketchfront.go:stdDependencies	mark	"stdlib.PreludePath"	the digest of std's sources in the build key	-
+seam	internal/sketchfront/sketchfront.go:stdDependenciesWith	mark	"stdlib.Package"	the digest of std's sources in the build key	-
+seam	internal/sketchfront/sketchfront.go:stdDependenciesWith	mark	"stdlib.Packages"	the digest of std's sources in the build key	-
+seam	internal/sketchfront/sketchfront.go:stdDependenciesWith	mark	"stdlib.Prelude"	the digest of std's sources in the build key	-
+seam	internal/sketchfront/sketchfront.go:stdDependenciesWith	mark	"stdlib.PreludePath"	the digest of std's sources in the build key	-
 debt	internal/tsproj/http.go:httpFailureStatuses	mark	"Std()"	http.FailureStatus by name	NP7
 debt	internal/tsproj/http.go:httpFailureStatuses	name	"FailureStatus"	http.FailureStatus by name	NP7
 debt	internal/tsproj/http.go:httpFailureStatuses	name	"http"	http.FailureStatus by name	NP7
@@ -583,4 +649,12 @@ debt	internal/tsproj/http.go:httpTables	name	"http"	http.Route by name	NP7
 language	internal/tsproj/project.go:emitter.declare	name	"Wire"	Wire, the codec's conversion protocol	-
 language	internal/tsproj/project.go:emitter.schema	mark	"stdlib.PreludePath"	Option	-
 language	internal/tsproj/project.go:emitter.schema	name	"Option"	Option	-
+debt	internal/tsproj/project.go:emitter.schema	name	"option"	emitter.schema: a name key taken on after PRIVILEGE-KEYS (1d2b85ff4d); dies with the Go route	MR2-R3
+debt	scripts/nou/go_literals.go:goDiagnosticArg	name	"strings.Contains"	goDiagnosticArg: a name key taken on after PRIVILEGE-KEYS (c57db81b10)	MR2-R3
+debt	scripts/nou/go_literals.go:goDiagnosticArg	name	"strings.Count"	goDiagnosticArg: a name key taken on after PRIVILEGE-KEYS (c57db81b10)	MR2-R3
+debt	scripts/nou/go_literals.go:goDiagnosticArg	name	"strings.HasPrefix"	goDiagnosticArg: a name key taken on after PRIVILEGE-KEYS (c57db81b10)	MR2-R3
+debt	scripts/nou/go_literals.go:goDiagnosticArg	name	"strings.HasSuffix"	goDiagnosticArg: a name key taken on after PRIVILEGE-KEYS (c57db81b10)	MR2-R3
+debt	scripts/nou/go_literals.go:goDiagnosticArg	name	"strings.Index"	goDiagnosticArg: a name key taken on after PRIVILEGE-KEYS (c57db81b10)	MR2-R3
+debt	scripts/nou/inventory.go:boundSites	flag	"IsUnreachable"	boundSites: a flag key taken on after PRIVILEGE-KEYS (6ebbfb3a9e)	MR2-R3
+debt	scripts/nou/inventory.go:legacyIdent	name	"Unreachable"	legacyIdent: a name key taken on after PRIVILEGE-KEYS (6ebbfb3a9e)	MR2-R3
 debt	scripts/stdlaws/main.go:main	mark	"stdlib.Ledger"	main: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP

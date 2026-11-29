@@ -36,7 +36,6 @@ func (b *irBuilder) indexOther(x *syntax.IndexExpr, p irPos) *irExpr {
 	return &irExpr{K: "index", Pos: p, X: xs[0], Y: xs[1]}
 }
 
-// typeNameOf is the type x names, a bare or qualified name, or nil.
 func typeNameOf(info *check.Info, x syntax.Expr) *check.TypeName {
 	switch x := x.(type) {
 	case *syntax.Ident:
