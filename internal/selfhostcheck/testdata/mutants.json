@@ -2806,6 +2806,28 @@
       "killers": ["internal/selfhostcheck:TestIRS4R3Cutover"]
     },
     {
+      "name": "lower-s4r3-memo-invariant",
+      "origin": "wf10/selfhost/S4-LOWER-CUTOVER-R3",
+      "file": "compiler/lower/inline.ergo",
+      "decl": "memoInvariant",
+      "from": "\t\tif slot >= first || slot >= p.formals && p.locals[slot-p.formals].mutable {",
+      "to": "\t\tif slot >= p.formals && p.locals[slot-p.formals].mutable {",
+      "rule": "A call reading a local the loop declares (its index) is not loop-invariant and is never memoized (Go's ir_memo.go; PortS4r3MemoSet).",
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]},
+      "killers": ["internal/selfhostcheck:TestIRS4R3Cutover"]
+    },
+    {
+      "name": "lower-s4r3-memo-old",
+      "origin": "wf10/selfhost/S4-LOWER-CUTOVER-R3",
+      "file": "compiler/lower/control.ergo",
+      "decl": "controlPrepareSet",
+      "from": "\tif op != \"\" && p.memos.Len() > memos {",
+      "to": "\tif false {",
+      "rule": "A compound assignment whose right side is a memo saves the target before the memo's first-time computation and assigns old op memo, as Go writes it (PortS4r3MemoSet).",
+      "regenerate": {"dir": ".", "argv": ["go", "run", "./scripts/linked"]},
+      "killers": ["internal/selfhostcheck:TestIRS4R3Cutover"]
+    },
+    {
       "name": "lower-s4r3-merge-read",
       "origin": "wf10/selfhost/S4-LOWER-CUTOVER-R3",
       "file": "compiler/lower/control.ergo",

@@ -34,7 +34,11 @@ import (
 // contains a call" and "direct call decision"; and a later pure call
 // equal to a let's reads the let, as Go's merge pass writes it
 // (PortS4r3Merged, PortS4r3Both; never through a let mut: PortS4r3Moving),
-// where it stopped at "call twice of one callee (merge)".
+// where it stopped at "call twice of one callee (merge)"; and a
+// loop-invariant pure call that is a let's or an assignment's whole value
+// in a loop runs once, its value and flag declared before the loop, as Go's
+// ir_memo.go writes it (PortS4r3Memo, PortS4r3MemoSet), where it stopped at
+// "direct call decision".
 //
 // It builds compiler/cmd/irdump and runs it because the Ergo side is a
 // whole compiled program, as TestCompilerIRAgreesWithBuilder's is.
@@ -177,6 +181,8 @@ func TestIRS4R3Cutover(t *testing.T) {
 		"PortS4r3Merged",
 		"PortS4r3Both",
 		"PortS4r3Moving",
+		"PortS4r3Memo",
+		"PortS4r3MemoSet",
 		"PortS4r3Doubled",
 		"PortS4r3DoubledFlat",
 		"ports4r3demo_sproducer__Area",

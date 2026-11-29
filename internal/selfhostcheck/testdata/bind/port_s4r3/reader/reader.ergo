@@ -74,6 +74,24 @@ func PortS4r3Both(x int, y int) int {
 	}
 }
 
+func PortS4r3Memo(x int, n int) int {
+	let mut acc = 0
+	for i in 0..n {
+		let t = PortS4r3Twice(x)
+		acc = acc + t + i
+	}
+	acc
+}
+
+func PortS4r3MemoSet(x int, n int) int {
+	let mut acc = 0
+	for i in 1..n {
+		acc += PortS4r3Twice(x)
+		acc = acc + PortS4r3Twice(i)
+	}
+	acc
+}
+
 func PortS4r3Doubled(x int) int fails PortS4r3Bad {
 	if x < 0 {
 		return PortS4r3Bad{Code: x}

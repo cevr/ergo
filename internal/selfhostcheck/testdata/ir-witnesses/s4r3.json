@@ -19,6 +19,8 @@
   {"fixture": "port_s4r3/reader/reader.ergo", "declaration": "func PortS4r3Merged(", "symbol": "PortS4r3Merged"},
   {"fixture": "port_s4r3/reader/reader.ergo", "declaration": "func PortS4r3Both(", "symbol": "PortS4r3Both"},
   {"fixture": "port_s4r3/reader/reader.ergo", "declaration": "func PortS4r3Moving(", "symbol": "PortS4r3Moving"},
+  {"fixture": "port_s4r3/reader/reader.ergo", "declaration": "func PortS4r3Memo(", "symbol": "PortS4r3Memo"},
+  {"fixture": "port_s4r3/reader/reader.ergo", "declaration": "func PortS4r3MemoSet(", "symbol": "PortS4r3MemoSet"},
   {"fixture": "port_s4r3/reader/reader.ergo", "declaration": "func PortS4r3Doubled(", "symbol": "PortS4r3Doubled"},
   {"fixture": "port_s4r3/reader/reader.ergo", "declaration": "func PortS4r3Doubled(", "symbol": "PortS4r3DoubledFlat"}
 ]
