@@ -1,0 +1,476 @@
+import exec
+import fleet/local
+import fs
+import github.com/cevr/ergo/modules/fleet/bucket
+import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/fleet/pool
+import github.com/cevr/ergo/modules/fleet/route
+import github.com/cevr/ergo/modules/infra
+import runner github.com/cevr/ergo/modules/infra/local
+import github.com/cevr/ergo/modules/objstore/file
+import github.com/cevr/ergo/modules/objstore/objstore
+import http
+import io
+import option
+import os
+import queue
+import slices
+import strings
+import sync
+import task
+import time
+
+// tally is a pool node's load as it serves: the requests it answered,
+// the count its load record last carried and that record's read, and
+// whether it sealed its cells.
+type tally { served sync.Ref[int], reported sync.Ref[int], last sync.Ref[pool.Loaded], sealed sync.Ref[bool] }
+
+func nowMillis() int64 needs time.Clock { time.Clock.Now().Milliseconds() }
+
+// sealHere is a node's POST /seal: under its lock, it seals every cell
+// it holds (owner.SealAll) and answers the cells sealed, or 409 while a
+// write is in flight.
+func sealHere(n ingress, k tally) http.Response needs owner.Ownership | time.Clock | go.Foreign {
+	let r = sync.With(n.lock, func() http.Response fails objstore.Unavailable needs owner.Ownership {
+		let s = n.state.Get()
+		let (h, cells) = try owner.SealAll(s.H) catch {
+		case owner.NotServing:
+			return text(409, "a write is in flight")
+		}
+		n.state.Set(nodeState{..s, H: h})
+		k.sealed.Set(true)
+		let mut names = []string{}
+		for c in cells {
+			names = names.Append(string(c))
+		}
+		text(200, joined(slices.Sort(names)))
+	}) catch {
+	case objstore.Unavailable as u:
+		return text(500, u.Reason)
+	}
+	r
+}
+
+// poolAnswer is a pool node's response: POST /seal, or route's ingress
+// (answer), each request it answers counted for its load record. A
+// sealed node takes no client request: the pool is stopping it.
+func poolAnswer(n ingress, k tally, r http.Request) http.Response needs owner.Ownership | time.Clock | time.Scheduler | route.Peers | go.Foreign {
+	if r.Path == "/seal" {
+		return sealHere(n, k)
+	}
+	if r.Path == "/request" && k.sealed.Get() {
+		return text(503, "sealed")
+	}
+	let resp = answer(n, r)
+	if resp.Status == 200 {
+		k.served.Update(func(x int) int { x + 1 })
+	}
+	resp
+}
+
+// reportLoad writes the node's load record at a renewal, the lock held, when
+// it answered a request since the last one: an idle node writes nothing.
+func reportLoad(store objstore.Store, k tally, h owner.Holder) fails os.Exit needs time.Clock {
+	let served = k.served.Get()
+	if served == k.reported.Get() {
+		return
+	}
+	let l = pool.Load{Inc: h.Inc, Served: served, Cells: h.Cells.Len(), At: nowMillis()}
+	k.last.Set(pool.Report(store, h.Name, l, k.last.Get()) catch {
+	case objstore.Unavailable as u:
+		return unavailable(u)
+	})
+	k.reported.Set(served)
+}
+
+// ready tells the pool at poolAddr that the node name serves at addr:
+// the event the pool's case waits for.
+func ready(net http.Remote, poolAddr string, name owner.Name, addr string) fails os.Exit {
+	let r = http.URLRequest{URL: "http://" + poolAddr + "/ready", Method: "POST", Header: []http.Field{}, Credentials: []http.Credential{}, Body: "\(name) \(addr)"}
+	let _ = net.SendURL(r) catch {
+	case http.RequestFailed, http.OriginRefused, http.Denied, http.RedirectLimit:
+		return fail("cannot tell the pool at \(poolAddr) that \(name) is ready")
+	}
+}
+
+// poolNodeOn is fleet poolnode STORE NAME DIR POOL: a node the pool
+// started. It takes its lease, writes its first load record, publishes
+// its address, tells the pool at POOL it is ready, serves the ingress
+// (route's) and POST /seal, and renews every third of its lease, writing
+// its load record when it answered a request since the last renewal,
+// until it is stopped. It claims a cell when it is sent a request for
+// one no live node owns.
+func poolNodeOn(files fs.Host, args []string) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	let name = owner.ParseName(args[1]) catch {
+	case Unsatisfied:
+		return fail("no node name " + args[1])
+	}
+	let store = file.New(files, args[0], 10s)
+	let peers = route.NewHTTP(store) catch {
+	case http.InvalidClient, http.InvalidLimits:
+		return fail("no HTTP client")
+	}
+	with context { owner.Ownership: bucket.New(store), time.Clock: time.NewHost(), time.Scheduler: time.NewLiveScheduler(), route.Peers: peers } {
+		let h = owner.Start(name, nodeConfig) catch {
+		case owner.StillLeased:
+			return fail("\(name)'s last lease is still live")
+		case objstore.Unavailable as u:
+			return unavailable(u)
+		}
+		let first = pool.Report(store, name, pool.Started(h.Inc, nowMillis()), pool.NoLoad) catch {
+		case objstore.Unavailable as u:
+			return unavailable(u)
+		}
+		let k = tally{served: sync.NewRef[int](0), reported: sync.NewRef[int](0), last: sync.NewRef[pool.Loaded](first), sealed: sync.NewRef[bool](false)}
+		let n = ingress{files: files, dir: args[2], state: sync.NewRef[nodeState](nodeState{H: h, Rt: route.NewRouter(try fleetCells())}), lock: sync.NewSemaphore(1)}
+		let renewer = task.Go() {
+			let mut on = true
+			for on {
+				time.Scheduler.Sleep(nodeRenewEvery)
+				try sync.With(n.lock, func() fails os.Exit needs owner.Ownership | time.Clock {
+					let s = n.state.Get()
+					let h2 = try renew(s.H)
+					n.state.Set(nodeState{..s, H: h2})
+					try reportLoad(store, k, h2)
+				})
+				on = true
+			}
+			true
+		}
+		let l = http.Listen("127.0.0.1:0") catch {
+		case http.ListenFailed as f:
+			return fail("cannot listen: " + f.Reason)
+		}
+		route.Publish(store, name, l.Addr()) catch {
+		case objstore.Unavailable as u:
+			return unavailable(u)
+		}
+		let server = task.Go() {
+			try http.Serve(l, httpLimits, func(r http.Request) http.Response needs owner.Ownership | time.Clock | time.Scheduler | route.Peers | go.Foreign | http.Streaming { poolAnswer(n, k, r) })
+			true
+		}
+		try ready(try poolNet(), args[3], name, l.Addr())
+		let _ = try renewer.Wait()
+		let _ = server.Wait() catch {
+		case http.InvalidLimits:
+			return fail("invalid limits")
+		}
+	}
+}
+
+// poolNet is the case's HTTP client.
+func poolNet() http.Remote fails os.Exit needs os.Ambient {
+	http.NewNet(http.AnyOrigin, httpLimits, http.NoRedirects) catch {
+	case http.InvalidClient, http.InvalidLimits:
+		return fail("no HTTP client")
+	}
+}
+
+// seal asks the node at addr to seal its cells: their names, or None
+// while a write is in flight there.
+func seal(net http.Remote, addr string) option.Option[string] {
+	let r = http.URLRequest{URL: "http://" + addr + "/seal", Method: "POST", Header: []http.Field{}, Credentials: []http.Credential{}, Body: ""}
+	let resp = net.SendURL(r) catch {
+	case http.RequestFailed, http.OriginRefused, http.Denied, http.RedirectLimit:
+		return option.None
+	}
+	if resp.Status != 200 { option.None } else { option.Some[string]{Value: resp.Body} }
+}
+
+// driven is the pool's loop as the case runs it: the case's pool, the
+// nodes' addresses by their ready events, the events the case prints
+// and waits on, and whether the case ended the loop.
+type driven { p sync.Ref[pool.Pool], addrs sync.Ref[Map[string, string]], events queue.Queue[string], done sync.Ref[bool] }
+
+func launchOn(dir string, poolAddr string) func(node owner.Name) infra.Launch {
+	func(node owner.Name) infra.Launch {
+		infra.Launch{Args: []string{"poolnode", dir, string(node), dir + "/" + string(node), poolAddr}, Env: Map[string, string]{}}
+	}
+}
+
+// drive is the pool's loop: a look every tick, and its one decision
+// done, each start, seal and stop an event, until the case ends it.
+func drive(d driven, store objstore.Store, net http.Remote, launch func(node owner.Name) infra.Launch, tick duration) fails os.Exit needs infra.Runner | time.Clock | time.Scheduler {
+	for !d.done.Get() {
+		let (p, decision, gone) = pool.Look(d.p.Get(), store) catch {
+		case infra.Failed as f:
+			return fail("the pool's provider: " + f.Reason)
+		case objstore.Unavailable as u:
+			return unavailable(u)
+		}
+		for m in gone {
+			try push(d, "pool: \(m.Node) ended by itself")
+		}
+		match decision {
+		case pool.Hold:
+			d.p.Set(p)
+		case pool.StartOne:
+			let (q, m) = pool.Start(p, launch) catch {
+			case infra.Failed as f:
+				return fail("the pool's provider: " + f.Reason)
+			}
+			d.p.Set(q)
+			try push(d, "pool: started \(m.Node)")
+		case pool.SealOne as s:
+			d.p.Set(p)
+			match d.addrs.Get().Get(string(s.Node)) {
+			case option.Some{addr}:
+				match seal(net, addr) {
+				case option.Some{cells}:
+					d.p.Set(pool.MarkSealed(p, s.Node))
+					try push(d, "pool: sealed \(s.Node), handing off \(cells)")
+				case option.None:
+				}
+			case option.None:
+			}
+		case pool.StopOne as s:
+			let q = pool.Stop(p, s.Node) catch {
+			case infra.Failed as f:
+				return fail("the pool's provider: " + f.Reason)
+			}
+			d.p.Set(q)
+			try push(d, "pool: stopped \(s.Node)")
+		}
+		time.Scheduler.Sleep(tick)
+	}
+}
+
+func push(d driven, line string) fails os.Exit {
+	d.events.Push(line) catch {
+	case queue.Closed:
+		return fail("the case's events are closed")
+	}
+}
+
+// await prints the pool's events up to and including want.
+func await(d driven, want string) fails os.Exit needs io.Console {
+	for {
+		let line = d.events.Pop() catch {
+		case queue.Closed:
+			return fail("the pool ended before " + want)
+		}
+		io.Console.Println(line)
+		if line == want {
+			return
+		}
+	}
+}
+
+// readyAnswer is the pool's POST /ready: "NAME ADDR", a node's ready
+// event.
+func readyAnswer(d driven, r http.Request) http.Response {
+	let parts = strings.Fields(bodyOf(r))
+	if r.Path != "/ready" || parts.Len() != 2 {
+		return text(400, "usage: POST /ready NAME ADDR")
+	}
+	d.addrs.Update(func(m Map[string, string]) Map[string, string] { m.Put(parts[0], parts[1]) })
+	d.events.Push("\(parts[0]): ready") catch {
+	case queue.Closed:
+		return text(503, "the case ended")
+	}
+	text(200, "ok")
+}
+
+func addrOf(d driven, node string) string fails os.Exit {
+	match d.addrs.Get().Get(node) {
+	case option.Some{a}:
+		a
+	case option.None:
+		fail("no address of " + node)
+	}
+}
+
+// poolCase is fleet pool STORE LOGS, the case of the pool (modules/fleet
+// /pool) on the local Runner: runner processes of this binary (fleet
+// poolnode), their output in LOGS, on the file store in STORE, by the
+// policy main declares (poolPolicy: Min 1, Max 3):
+//   - the pool starts its Min runner, n1;
+//   - load rises: requests for three new cells go to n1, which claims
+//     them; its load record carries three busy cells, more than one
+//     runner's PerRunner, and the pool starts n2; requests for two more
+//     cells go to n2, and the pool starts n3, at Max; the last cell's
+//     request goes to n3: the cells spread over the three;
+//   - every runner is sent a request for every cell, each landing on its
+//     owner;
+//   - load stops: each runner idles past the idle bound, and the pool
+//     seals the newest one's cells (handed off at their next epoch) and
+//     stops it, then the next, until it is back at Min;
+//   - the case ends the pool's loop; n1 is sent every request again,
+//     each found applied, never applied again, and a new request for
+//     every cell: it claims the handed-off cells at their next epoch;
+//   - at the end, each cell's chain is read back and every request id is
+//     counted in the chains: exactly once each.
+// It waits only on events: the pool's starts, seals and stops, a node's
+// ready call, an HTTP response; the pool's loop looks every tick, and the
+// idle bound is the policy's own time.
+//
+// Why real processes and not tasks: the claim is that the pool starts
+// and stops nodes through the local provider, which runs processes, and
+// that a stopped runner owned nothing: its cells, handed off, are
+// claimed by another process that shares only the store. The harness
+// runs the case under its memory limit, which the runners inherit.
+func poolCase(files fs.Host, dir string, logs string) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	files.MkdirAll(logs) catch {
+	case fs.Denied, fs.Failed:
+		return fail("cannot make " + logs)
+	}
+	let exe = os.NewHost().Executable() catch {
+	case os.NoDir:
+		return fail("cannot find its own executable")
+	}
+	let name = infra.ParsePool("fleet") catch {
+	case Unsatisfied:
+		return fail("no pool fleet")
+	}
+	let store = file.New(files, dir, 10s)
+	let net = try poolNet()
+	let d = driven{p: sync.NewRef[pool.Pool](pool.New(name, poolPolicy, "n")), addrs: sync.NewRef[Map[string, string]](Map[string, string]{}), events: queue.New[string](64), done: sync.NewRef[bool](false)}
+	let l = http.Listen("127.0.0.1:0") catch {
+	case http.ListenFailed as f:
+		return fail("cannot listen: " + f.Reason)
+	}
+	let runners = runner.On(exec.NewHost(), exe, logs, 2s)
+	let mut ids = []string{}
+	with context { infra.Runner: runners, time.Clock: time.NewHost(), time.Scheduler: time.NewLiveScheduler() } {
+		let server = task.Go() {
+			try http.Serve(l, httpLimits, func(r http.Request) http.Response needs http.Streaming { readyAnswer(d, r) })
+			true
+		}
+		let looper = task.Go() {
+			try drive(d, store, net, launchOn(dir, l.Addr()), poolTick)
+			true
+		}
+
+		try await(d, "n1: ready")
+		for cell in []string{"c1", "c2", "c3"} {
+			ids = ids.Append(try sendTo(d, net, "n1", cell+"-n1", cell))
+		}
+		try await(d, "n2: ready")
+		for cell in []string{"c4", "c5"} {
+			ids = ids.Append(try sendTo(d, net, "n2", cell+"-n2", cell))
+		}
+		try await(d, "n3: ready")
+		ids = ids.Append(try sendTo(d, net, "n3", "c6-n3", "c6"))
+		for cell in cellNames {
+			for node in []string{"n1", "n2", "n3"} {
+				ids = ids.Append(try sendTo(d, net, node, cell+"-"+node+"-r", cell))
+			}
+		}
+		try await(d, "pool: stopped n2")
+		d.done.Set(true)
+		let _ = try looper.Wait()
+		server.Stop()
+		for cell in cellNames {
+			for id in ids {
+				if strings.HasPrefix(id, cell+"-") {
+					let _ = try sendTo(d, net, "n1", id, cell)
+				}
+			}
+			ids = ids.Append(try sendTo(d, net, "n1", cell+"-n1-2", cell))
+		}
+		let left = pool.Stop(d.p.Get(), owner.ParseName("n1") catch {
+		case Unsatisfied:
+			return fail("no node n1")
+		}) catch {
+		case infra.Failed as f:
+			return fail("the pool's provider: " + f.Reason)
+		}
+		io.Console.Println("pool: stopped n1, \(left.Members.Len()) runners left")
+	}
+	try countOnce(files, dir, ids)
+}
+
+// sendTo sends the request id for cell to node, prints its answer and
+// gives id.
+func sendTo(d driven, net http.Remote, node string, id string, cell string) string fails os.Exit needs io.Console {
+	io.Console.Println("\(id) to \(node): \(try ask(net, try addrOf(d, node), id, cell))")
+	id
+}
+
+// countOnce reads back each cell's chain in the store at dir (its rows,
+// SQLite's integrity) and counts each of ids in the chains: the case
+// route's count.
+func countOnce(files fs.Host, dir string, ids []string) fails os.Exit needs io.Console | go.Foreign {
+	let store = file.New(files, dir, 10s)
+	let mut counts = Map[string, int]{}
+	with context { owner.Ownership: bucket.New(store) } {
+		for name in cellNames {
+			let cell = owner.ParseCell(name) catch {
+			case Unsatisfied:
+				return fail("no cell " + name)
+			}
+			let (state, by) = cellState(cell) catch {
+			case objstore.Unavailable as u:
+				return unavailable(u)
+			}
+			let check = dir + "/check/" + name
+			local.Install(files, check, state) catch {
+			case local.Failed as f:
+				return broken(f)
+			}
+			let db = local.Open(files, check) catch {
+			case local.Failed as f:
+				return broken(f)
+			}
+			let (rows, ok) = local.Rows(db) catch {
+			case local.Failed as f:
+				return broken(f)
+			}
+			local.Close(db)
+			io.Console.Println("\(name): \(by), \(rows.Len()) rows, integrity \(if ok { "ok" } else { "broken" })")
+			for r in state.Ids {
+				counts = counts.Put(r, (match counts.Get(r) {
+				case option.Some{k}:
+					k
+				case option.None:
+					0
+				})+1)
+			}
+		}
+	}
+	let mut once = 0
+	for id in ids {
+		match counts.Get(id) {
+		case option.Some{k}:
+			if k == 1 {
+				once = once + 1
+			} else {
+				io.Console.Println("\(id): applied \(k) times")
+			}
+		case option.None:
+			io.Console.Println("\(id): never applied")
+		}
+	}
+	io.Console.Println("request ids applied exactly once, counted in the cells' chains: \(once) of \(ids.Len())")
+}
+
+// loadCost is fleet loadcost STORE renew|report N, the cost control of
+// the load record (README, Cost): a node renews its lease n times on the
+// file store in dir (renew), or renews and writes its load record each
+// time, as a node that served since its last renewal does (report). A
+// count is the instructions of two runs' difference over their counts'
+// difference.
+func loadCost(files fs.Host, dir string, mode string, n int) fails os.Exit needs os.Ambient | io.Console {
+	let name = owner.ParseName("n1") catch {
+	case Unsatisfied:
+		return fail("no node name n1")
+	}
+	let store = file.New(files, dir, 10s)
+	with context { owner.Ownership: bucket.New(store), time.Clock: time.NewHost() } {
+		let mut h = owner.Start(name, nodeConfig) catch {
+		case owner.StillLeased:
+			return fail("n1's last lease is still live")
+		case objstore.Unavailable as u:
+			return unavailable(u)
+		}
+		let k = tally{served: sync.NewRef[int](0), reported: sync.NewRef[int](0), last: sync.NewRef[pool.Loaded](pool.NoLoad), sealed: sync.NewRef[bool](false)}
+		for _ in 0..n {
+			h = try renew(h)
+			if mode == "report" {
+				k.served.Update(func(x int) int { x + 1 })
+				try reportLoad(store, k, h)
+			}
+		}
+		io.Console.Println("\(mode): \(n) renewals, load records written: \(k.reported.Get())")
+	}
+}
