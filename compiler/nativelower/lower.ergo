@@ -15,7 +15,7 @@ let EntryInt = uint8(1)
 // EntryStr names the test entry whose string result is written to stdout.
 let EntryStr = uint8(2)
 
-// WriteSym is the runtime/native symbol the string entry writes through.
+// WriteSym is the compiler/nativert symbol the string entry writes through.
 let WriteSym = "ergo_write"
 
 type frame {
@@ -727,7 +727,7 @@ func EntryOf(p nativeobj.Package) uint8 fails NotLowered {
 
 // Executable lowers p and adds the C-ABI main that runs the test entry Main
 // on C's argc (left in RDI): its int result is the exit status, its string result is written to fd 1
-// through runtime/native's ergo_write and the status is 0.
+// through compiler/nativert's ergo_write and the status is 0.
 func Executable(p nativeobj.Package) []byte fails NotLowered {
 	let entry = try EntryOf(p)
 	let mut o = try LowerPackage(p)
@@ -754,10 +754,11 @@ func Executable(p nativeobj.Package) []byte fails NotLowered {
 }
 
 // LinkDev links the program object prog (Build's output) with
-// runtime/native's objects rt, each compiled once to an ELF64 object, and
+// compiler/nativert's freestanding objects rt (nativert.Freestanding, each
+// compiled once to an ELF64 object with nativert.FreestandingFlags) and
 // objfmt's start object into a dev-tier static executable, in process: no
-// cc or ld starts. The start object's system-call stubs stand in for the
-// libc calls runtime/native makes.
+// cc or ld starts, and no libc is linked: the runtime makes its own system
+// calls and allocates over mmap.
 func LinkDev(prog []byte, rt [][]byte) []byte fails NotLowered {
 	let start = objfmt.WriteELF64(objfmt.DevStartX64("main")) catch {
 	case objfmt.ObjError as e:

@@ -1,0 +1,144 @@
+import compiler/check/bind
+import compiler/syntax
+import dense
+import option
+
+// Overloaded is S108 at a plain reference to a name several functions of
+// the package share (the Go checker's overloadedText, 196m rule 3): each
+// one's first parameter is a distinct named type of the package, so the
+// name is reached only by the dot form x.f(…). When one of them is a
+// plain function (its first parameter no type of the package), the name
+// is that one, and nothing is reported.
+func Overloaded(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
+	let mut typeNames = Map[string, bool]{}
+	for file in files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		for d in topDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.TypeDecl as td:
+				typeNames[textAt(p, td.Name)] = true
+			case _:
+			}
+		}
+	}
+	let mut count = Map[string, int]{}
+	let mut plain = Map[string, bool]{}
+	for file in files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		for d in topDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.FuncDecl as fd:
+				let name = textAt(p, fd.Name)
+				let n = match count.Get(name) {
+				case option.Some{Value: c}:
+					c
+				case option.None:
+					0
+				}
+				count[name] = n + 1
+				if !keyed(p, fd, typeNames) {
+					plain[name] = true
+				}
+			case _:
+			}
+		}
+	}
+	let mut out = []Diag{}
+	for f, file in files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		let c = overlapCtx{p: p, f: f, u: u, ps: ps, files: files}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, i)
+			if syntax.KindOf(p.Tree, x) != syntax.KIdent {
+				continue
+			}
+			let name = textAt(p, x)
+			match count.Get(name) {
+			case option.Some{Value: n}:
+				if n < 2 || isSomeBool(plain.Get(name)) || !declaredFunc(c, x) || selected(c, x) {
+					continue
+				}
+				let at = syntax.NodePos(p, x)
+				out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, x) - at, Code: CodeType, Message: "several functions are named \(name); call it as x.\(name)(…)"})
+			case option.None:
+			}
+		}
+	}
+	out
+}
+
+func isSomeBool(o option.Option[bool]) bool {
+	match o {
+	case option.Some{Value: _}:
+		true
+	case option.None:
+		false
+	}
+}
+
+func keyed(p syntax.Parsed, fd syntax.FuncDecl, typeNames Map[string, bool]) bool {
+	let ft = syntax.FuncTypeOf(p.Tree, fd.Type)
+	match syntax.ViewOf(p.Tree, ft.Params) {
+	case syntax.FieldList as fl:
+		if syntax.Len(fl.List) == 0 {
+			return false
+		}
+		match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, 0)) {
+		case syntax.Field as field:
+			match dense.Unpack(field.Type) {
+			case option.Some{Value: t}:
+				let base = match syntax.ViewOf(p.Tree, t) {
+				case syntax.StarExpr as se:
+					se.X
+				case _:
+					t
+				}
+				syntax.KindOf(p.Tree, base) == syntax.KIdent && isSomeBool(typeNames.Get(textAt(p, base)))
+			case option.None:
+				false
+			}
+		case _:
+			false
+		}
+	case _:
+		false
+	}
+}
+
+func declaredFunc(c overlapCtx, x dense.ID[syntax.Node]) bool {
+	match ovDeclOf(c, x) {
+	case option.Some{Value: d}:
+		match parentNode(c, d) {
+		case option.Some{Value: up}:
+			let (q, ux) = nodeOf(c, up)
+			syntax.KindOf(q.Tree, ux) == syntax.KFuncDecl
+		case option.None:
+			false
+		}
+	case option.None:
+		false
+	}
+}
+
+func selected(c overlapCtx, x dense.ID[syntax.Node]) bool {
+	match upNode(c, x) {
+	case option.Some{Value: up}:
+		match syntax.ViewOf(c.p.Tree, up) {
+		case syntax.SelectorExpr as s:
+			s.Sel == x
+		case _:
+			false
+		}
+	case option.None:
+		false
+	}
+}

@@ -1,0 +1,114 @@
+import compiler/semhash
+import slices
+import strings
+
+// Subsumed is the laws of p that state another law of p over a narrower
+// generator: both laws are members of one operation type or machine, or
+// both are at top level. Three narrowings are recognised and nothing
+// else (a narrower type, a changed expression, a guard anywhere but the
+// front, are not reported):
+//
+//   - an admission: the parameters have the same types, each of the wide
+//     law's admissions is the narrow law's, and the narrow law adds one;
+//   - a guard: the narrow law's body is one or more statements `if c {
+//     return true }` or `if c { skip "…" }`, then the wide law's body;
+//   - a fixed parameter: the narrow law's parameters are the first of the
+//     wide law's, and its body binds each of the rest, in order, with
+//     `let x = e`, then is the wide law's body.
+//
+// An admission and a guard may come together. A rewrite law and a law
+// without a block body take no part; two laws of one statement are a
+// structural finding, not this one.
+func Subsumed(p Pkg) []Finding {
+	let mut out = []Finding{}
+	for n in p.Laws {
+		if n.Kind != "law" || n.Stmts.Len() == 0 {
+			continue
+		}
+		for w in p.Laws {
+			if w.Kind != "law" || w.Stmts.Len() == 0 || w.Owner != n.Owner || w.File == n.File && w.Line == n.Line {
+				continue
+			}
+			let by = narrowing(n, w)
+			if by != "" {
+				out = out.Append(Narrower{Narrow: SiteOf(p, n), Wide: SiteOf(p, w), By: by})
+			}
+		}
+	}
+	out
+}
+
+// narrowing is how n narrows w, "" when it does not by a narrowing
+// Subsumed recognises.
+func narrowing(n semhash.Law, w semhash.Law) string {
+	let np = n.Params.Len()
+	let wp = w.Params.Len()
+	if np < wp {
+		let d = wp - np
+		if !slices.Equal(n.Params, w.Params[0:np]) || !slices.Equal(n.Admits, w.Admits[0:np]) || n.Stmts.Len() != w.Stmts.Len()+d {
+			return ""
+		}
+		for k in 0..d {
+			if !n.Lets[k] {
+				return ""
+			}
+		}
+		if !slices.Equal(n.Stmts[d:n.Stmts.Len()], w.Stmts) {
+			return ""
+		}
+		return "fixes a parameter"
+	}
+	if np != wp || !slices.Equal(n.Params, w.Params) || n.Stmts.Len() < w.Stmts.Len() {
+		return ""
+	}
+	let mut added = 0
+	for k in 0..np {
+		if w.Admits[k] == n.Admits[k] {
+			continue
+		}
+		if w.Admits[k] != "" {
+			return ""
+		}
+		added = added + 1
+	}
+	let g = n.Stmts.Len() - w.Stmts.Len()
+	for k in 0..g {
+		if !n.Guards[k] {
+			return ""
+		}
+	}
+	if !slices.Equal(n.Stmts[g:n.Stmts.Len()], w.Stmts) {
+		return ""
+	}
+	let mut by = []string{}
+	if added > 0 {
+		by = by.Append("adds an admission")
+	}
+	if g > 0 {
+		by = by.Append("adds a guard")
+	}
+	strings.Join(by, " and ")
+}
+
+// NarrowLawsNameTheWide: a law over the wide law's body narrowed by an
+// admission, a front guard or a fixed parameter is reported against it;
+// the wide law against the narrow one, a law with another statement, and
+// a law of another type are not.
+law NarrowLawsNameTheWide(k int, n int) {
+	let wide = "\tlaw Wide(a int, b int) {\n\t\tlet c = Add(a, b)\n\t\tc >= a\n\t},\n"
+	let narrow = pickOf([]string{
+		"\tlaw Narrow(a int, b int where b > 0) {\n\t\tlet c = Add(a, b)\n\t\tc >= a\n\t},\n",
+		"\tlaw Narrow(a int, b int) {\n\t\tif b < \(n) {\n\t\t\treturn true\n\t\t}\n\t\tlet c = Add(a, b)\n\t\tc >= a\n\t},\n",
+		"\tlaw Narrow(a int) {\n\t\tlet b = \(n)\n\t\tlet c = Add(a, b)\n\t\tc >= a\n\t},\n",
+		"\tlaw Narrow(a int, b int where b > 0) {\n\t\tlet c = Add(b, a)\n\t\tc >= a\n\t},\n",
+		"\tlaw Narrow(a int, b int) {\n\t\tif b < \(n) {\n\t\t\treturn false\n\t\t}\n\t\tlet c = Add(a, b)\n\t\tc >= a\n\t},\n",
+	}, k)
+	let c = ((k % 5) + 5) % 5
+	let src = "type S {\n\tAdd(a int, b int) int,\n" + wide + narrow + "}\ntype R {\n\tAdd(a int, b int) int,\n\tlaw Other(a int) {\n\t\tlet b = 1\n\t\tlet c = Add(a, b)\n\t\tc >= a\n\t},\n}\n"
+	let fs = Subsumed(pkgOf("s.ergo", src))
+	let want = pickOf([]string{"adds an admission", "adds a guard", "fixes a parameter", "", ""}, c)
+	if want == "" {
+		return fs.Len() == 0
+	}
+	fs.Len() == 1 && slices.Equal(Lines(fs[0]), []string{"subsumed s.ergo:7 law S.Narrow: " + want + " of s.ergo:3 law S.Wide"})
+}

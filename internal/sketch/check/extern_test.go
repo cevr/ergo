@@ -972,6 +972,40 @@ func main() {
 	use(Mine)
 }
 `,
+	"fs.Pages": `import fs
+import option
+import time
+
+type Mine {} implements fs.Pages
+
+func ReadFile(_ Mine, path string) string fails fs.NotFound | fs.Denied | fs.Failed { "" }
+func ReadDir(_ Mine, path string) []string fails fs.NotFound | fs.Denied | fs.Failed { []string{} }
+func Stat(_ Mine, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	fs.Info{Name: path, Size: 0, Dir: false, Perm: 0}
+}
+
+func Lstat(_ Mine, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	fs.Info{Name: path, Size: 0, Dir: false, Perm: 0}
+}
+
+func ReadEntry(_ Mine, path string) fs.Entry fails fs.NotFound | fs.Denied | fs.Failed {
+	fs.Entry{Kind: fs.FileEntry, Size: 0, AllocatedBytes: 0, ModTime: time.Unix(0, 0), AccessTime: time.Unix(0, 0), Nlink: 1, ID: fs.NewFileID(1, 1)}
+}
+
+func ReadDirEntries(_ Mine, path string) []fs.DirChild fails fs.NotFound | fs.Denied | fs.Failed {
+	[]fs.DirChild{}
+}
+
+func ReadDirPage(_ Mine, path string, from fs.DirCursor, limit int) fs.DirPage fails fs.NotFound | fs.Denied | fs.Failed {
+	fs.DirPage{Children: []fs.DirChild{}, Next: option.None}
+}
+
+func use(f fs.Pages) { _ = f.ReadDirPage("a", fs.DirStart(), 1) catch { case fs.NotFound, fs.Denied, fs.Failed: fs.DirPage{Children: []fs.DirChild{}, Next: option.None} } }
+
+func main() {
+	use(Mine)
+}
+`,
 	"fs.Files": `import fs
 
 type Mine {} implements fs.Files
@@ -2127,6 +2161,7 @@ var openStd = map[string]bool{
 	"fs.Entries":        true,
 	"fs.Scans":          true,
 	"fs.Owns":           true,
+	"fs.Pages":          true,
 	"fs.Files":          true,
 	"fs.Writes":         true,
 	"fs.Root":           true,

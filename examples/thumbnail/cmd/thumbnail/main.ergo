@@ -1,0 +1,169 @@
+// thumbnail reads a PNG, scales it into a box and writes it back as PNG,
+// with modules/image:
+//
+//	thumbnail info FILE                                 print the size, layout and depth
+//	thumbnail resize IN OUT WIDTH HEIGHT [FILTER] [FIT]   FILTER nearest | bilinear | catmullrom
+//	                                                    (default), FIT inside (default) | fill
+//
+// A file that is not a PNG, or a damaged one, ends with a typed failure
+// and exit 1, never a crash. This binary is the only place that chooses
+// the providers: the host's files and arguments.
+
+import crc32
+import fs
+import github.com/cevr/ergo/modules/image/png
+import github.com/cevr/ergo/modules/image/raster
+import github.com/cevr/ergo/modules/image/resize
+import io
+import os
+import strconv
+import thumbnail/thumb
+
+// Usage is the text of a usage failure.
+let Usage = "usage: thumbnail info FILE | resize IN OUT WIDTH HEIGHT [nearest|bilinear|catmullrom] [inside|fill]"
+
+// Command is what the arguments ask for.
+type Command = Info{File string} | Resize{In string, Out string, Box thumb.Size, Filter resize.Filter, Fit thumb.Fit}
+
+func usage() os.Exit { os.Exit{Code: 2, Message: Usage} }
+
+func side(text string) int fails os.Exit {
+	let n = strconv.Atoi(text) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return usage()
+	}
+	if n < 1 {
+		return usage()
+	}
+	n
+}
+
+// Parse is the command of args.
+func Parse(args []string) Command fails os.Exit {
+	if args.Len() == 2 && args[0] == "info" {
+		return Info{File: args[1]}
+	}
+	if args.Len() < 5 || args.Len() > 7 || args[0] != "resize" {
+		return usage()
+	}
+	let f = if args.Len() > 5 { args[5] } else { "catmullrom" }
+	let filter = thumb.FilterNamed(f) catch {
+	case thumb.UnknownFilter:
+		return usage()
+	}
+	let fitName = if args.Len() > 6 { args[6] } else { "inside" }
+	let fit = thumb.FitNamed(fitName) catch {
+	case thumb.UnknownFit:
+		return usage()
+	}
+	Resize{In: args[1], Out: args[2], Box: thumb.Size{Width: try side(args[3]), Height: try side(args[4])}, Filter: filter, Fit: fit}
+}
+
+func layoutName(l raster.Layout) string {
+	match l {
+	case raster.Gray:
+		"Gray"
+	case raster.GrayAlpha:
+		"GrayAlpha"
+	case raster.RGB:
+		"RGB"
+	case raster.RGBA:
+		"RGBA"
+	}
+}
+
+func filterName(f resize.Filter) string {
+	match f {
+	case resize.Nearest:
+		"nearest"
+	case resize.Bilinear:
+		"bilinear"
+	case resize.CatmullRom:
+		"catmullrom"
+	}
+}
+
+func fitName(f thumb.Fit) string {
+	match f {
+	case thumb.Fill:
+		"fill"
+	case thumb.Inside:
+		"inside"
+	}
+}
+
+func fail(name string, why string) os.Exit { os.Exit{Code: 1, Message: "thumbnail: \(name): \(why)"} }
+
+func bytesOf(name string) []byte fails os.Exit needs fs.Files {
+	let text = fs.Files.ReadFile(name) catch {
+	case fs.NotFound:
+		return fail(name, "no such file")
+	case fs.Denied, fs.Failed:
+		return fail(name, "cannot be read")
+	}
+	text.Bytes()
+}
+
+func decoded(name string) raster.Image fails os.Exit needs fs.Files {
+	png.Read(try bytesOf(name), raster.DefaultLimits()) catch {
+	case png.NotPNG:
+		return fail(name, "not a PNG file")
+	case png.BadHeader as e:
+		return fail(name, "bad header: \(e.Reason)")
+	case png.BadChunk as e:
+		return fail(name, "bad \(e.Kind) chunk at \(e.Offset): \(e.Reason)")
+	case png.BadCRC as e:
+		return fail(name, "the CRC of the \(e.Kind) chunk at \(e.Offset) does not match")
+	case png.MissingChunk as e:
+		return fail(name, "no \(e.Kind) chunk")
+	case png.BadPalette as e:
+		return fail(name, "bad palette: \(e.Reason)")
+	case png.BadFilter as e:
+		return fail(name, "row \(e.Row) has filter type \(e.Filter)")
+	case png.BadData:
+		return fail(name, "the image data is damaged")
+	case png.Short as e:
+		return fail(name, "the image data holds \(e.Got) of \(e.Want) bytes")
+	case raster.TooLarge as e:
+		return fail(name, "\(e.Width)x\(e.Height) is over the limits")
+	}
+}
+
+// Describe prints the size, layout and depth of the PNG in name.
+func Describe(name string) fails os.Exit needs io.Console | fs.Files {
+	let img = try decoded(name)
+	io.Console.Println("\(name): \(img.Width)x\(img.Height) \(layoutName(img.Layout)) \(8 * raster.SampleBytes(img.Depth))-bit")
+}
+
+// Thumbnail scales the PNG r.In into r.Box and writes it to r.Out.
+func Thumbnail(r Resize) fails os.Exit needs io.Console | fs.Files | fs.Writes {
+	let img = try decoded(r.In)
+	let t = thumb.Target(thumb.Size{Width: img.Width, Height: img.Height}, r.Box, r.Fit)
+	let out = resize.Resize(img, t.Width, t.Height, r.Filter) catch {
+	case raster.BadBuffer, resize.BadSize:
+		return fail(r.In, "cannot be scaled")
+	case raster.TooLarge:
+		return fail(r.Out, "\(t.Width)x\(t.Height) is over the limits")
+	}
+	let data = png.Write(out, png.DefaultOptions()) catch {
+	case raster.BadBuffer:
+		return fail(r.Out, "cannot be encoded")
+	}
+	fs.Writes.WriteFile(r.Out, data.Text()) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return fail(r.Out, "cannot be written")
+	}
+	io.Console.Println("\(r.In) \(img.Width)x\(img.Height) -> \(r.Out) \(out.Width)x\(out.Height) \(filterName(r.Filter)) \(fitName(r.Fit)), pixels crc32 \(crc32.ChecksumBytes(out.Pix))")
+}
+
+// main does what the arguments ask, on the host's arguments and files.
+func main() fails os.Exit needs io.Console | os.Ambient {
+	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost() } {
+		match try Parse(os.Process.Args()) {
+		case Info as i:
+			try Describe(i.File)
+		case Resize as r:
+			try Thumbnail(r)
+		}
+	}
+}

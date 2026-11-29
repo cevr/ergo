@@ -100,9 +100,6 @@ func testCommand(args []string) error {
 		}
 		return stdTestPackage(opts)
 	}
-	if opts.affected.on {
-		return affectedTestCommand(opts, os.Stdout, func(o fileOptions, l loaded) error { return testLoadedPackage(o, l, nil) })
-	}
 	if opts.emitted && opts.json {
 		// Each package's check envelope and emitted digests, one JSON
 		// line each, from one process (emittedjson.go, gate-speed GS31b).
@@ -227,6 +224,25 @@ func testLoadedPackageIO(opts fileOptions, l loaded, outW, errW io.Writer, keep 
 			keep(nil)
 		}
 		return err
+	}
+	// The default run skips what a proof answers (affected.go).
+	if planned, err := provenTestRun(opts, l, outW, errW, func(o fileOptions, w io.Writer) error {
+		k := keep
+		if o.selectNames != "" {
+			k = nil // a part of the package's run is no warm answer
+		}
+		return testRunIO(o, l, w, errW, k)
+	}, keep); planned {
+		return err
+	}
+	return testRunIO(opts, l, outW, errW, keep)
+}
+
+// testRunIO runs the selected obligations of the checked package l: on
+// the check-time evaluator when it decides them, else in its test binary.
+func testRunIO(opts fileOptions, l loaded, outW, errW io.Writer, keep func(result []byte)) error {
+	if keep == nil {
+		keep = func([]byte) {}
 	}
 	if answered, err := evaluatedTestRun(opts, l, outW, errW, keep); answered {
 		return err

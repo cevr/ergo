@@ -657,12 +657,118 @@ type Owns {
 	},
 }
 
+// DirCursor is where a ReadDirPage resumes in a folder: a value only the
+// provider that gave it reads (the host's is the kernel's directory
+// offset, a memory's an index). DirStart is the folder's start.
+type DirCursor { at int64 }
+
+// DirStart is the cursor of a folder's first child.
+func DirStart() DirCursor { DirCursor{at: 0} }
+
+// NewDirCursor is a provider's cursor at its own position at.
+func NewDirCursor(at int64) DirCursor { DirCursor{at: at} }
+
+// CursorAt is the provider's position c holds.
+func CursorAt(c DirCursor) int64 { c.at }
+
+// DirPage is one batch of a folder's children and, when the folder holds
+// more, the cursor of the next batch.
+type DirPage { Children []DirChild, Next option.Option[DirCursor] }
+
+// Pages reads a folder a batch at a time, so a caller holds at most limit
+// children of it at once however many it has (a folder of millions of
+// files costs one batch, not the whole listing).
+type Pages {
+	..Scans,
+	// ReadDirPage returns at most limit (at least 1) direct children of
+	// path from cursor from, each with its non-following Entry, in the
+	// provider's directory order, and the cursor of the rest when there
+	// is more. A page with a next cursor is never empty.
+	ReadDirPage(path string, from DirCursor, limit int) DirPage fails NotFound | Denied | Failed,
+
+	// PagesCoverTheFolder: reading path page by page from DirStart with a
+	// limit of 1 to 8 gives pages of at most the limit, none empty before
+	// the last, whose children are ReadDirEntries' (the same names,
+	// sorted, and the same Entry each), and fails exactly as
+	// ReadDirEntries fails.
+	law PagesCoverTheFolder(path string, limit int) {
+		let l = (if limit < 0 { -(limit % 8) } else { limit % 8 }) + 1
+		let mut wholeFail = 0
+		let all = ReadDirEntries(path) catch {
+		case NotFound:
+			wholeFail = 1
+			[]DirChild{}
+		case Denied:
+			wholeFail = 2
+			[]DirChild{}
+		case Failed:
+			wholeFail = 3
+			[]DirChild{}
+		}
+		let mut got = []DirChild{}
+		let mut from = DirStart()
+		for _ in 0..all.Len()+2 {
+			let p = ReadDirPage(path, from, l) catch {
+			case NotFound:
+				return wholeFail == 1 && got.Len() == 0
+			case Denied:
+				return wholeFail == 2 && got.Len() == 0
+			case Failed:
+				return wholeFail == 3 && got.Len() == 0
+			}
+			if wholeFail != 0 || p.Children.Len() > l {
+				return false
+			}
+			got = got.Concat(p.Children)
+			match p.Next {
+			case option.None:
+				return sameChildren(sortChildren(got), all)
+			case option.Some[DirCursor] as next:
+				if p.Children.Len() == 0 {
+					return false
+				}
+				from = next.Value
+			}
+		}
+		false
+	},
+}
+
+// sortChildren is children in Name order (an insertion sort: fs imports
+// no sort, and a law's folders are small).
+func sortChildren(children []DirChild) []DirChild {
+	let mut out = children
+	for i in 1..out.Len() {
+		let mut j = i
+		for j > 0 && out[j-1].Name > out[j].Name {
+			let t = out[j]
+			out[j] = out[j-1]
+			out[j-1] = t
+			j = j - 1
+		}
+	}
+	out
+}
+
+func sameChildren(a []DirChild, b []DirChild) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i, x in a {
+		let y = b[i]
+		if x.Name != y.Name || x.Entry.Kind != y.Entry.Kind || x.Entry.Size != y.Entry.Size || x.Entry.AllocatedBytes != y.Entry.AllocatedBytes || x.Entry.ID != y.Entry.ID {
+			return false
+		}
+	}
+	true
+}
+
 // Host is the file system of this host. Its unexported field gives this
 // package the construction authority (types.md, Zero values 6): no other
 // package writes fs.Host{}, its zero value or a record update of it. root
 // is "" for the host's own (NewHost), and the case's folder for a test's
 // (NewTestHost, confined.ergo).
-type Host { root string } implements Files, Writes, Entries, Scans, Owns
+type Host { root string } implements Files, Writes, Entries, Scans, Owns, Pages
 
 // NewHost is the host's Files and Writes provider. It needs Ambient: only
 // code whose row holds the authority to choose the host makes one.
@@ -680,6 +786,18 @@ func ReadDirEntries(h Host, path string) []DirChild fails NotFound | Denied | Fa
 		})
 	}
 	out
+}
+
+// ReadDirPage reads at most limit children of path from from, in the
+// kernel's directory order (on Linux one getdents pass resumed at its
+// offset; elsewhere a sorted listing resumed at an index).
+func ReadDirPage(h Host, path string, from DirCursor, limit int) DirPage fails NotFound | Denied | Failed {
+	let raw = try hostReadDirPage(try at(h, path), from.at, if limit < 1 { 1 } else { limit })
+	let mut out = []DirChild{}
+	for r in raw.Children {
+		out = out.Append(DirChild{Name: r.Name, Entry: rawEntryToEntry(r.Entry)})
+	}
+	DirPage{Children: out, Next: if raw.More { option.Some[DirCursor]{Value: DirCursor{at: raw.Next}} } else { option.None }}
 }
 
 // ReadFile is the whole text of the file at path.
@@ -963,6 +1081,14 @@ extern go ergo.local/prototype/runtime/v1.FSDirEntry type rawDirEntry {
 }
 
 extern go ergo.local/prototype/runtime/v1.FSScanDir func hostScanDir(path string) []rawDirEntry fails NotFound | Denied | Failed
+
+extern go ergo.local/prototype/runtime/v1.FSDirPage type rawDirPage {
+	Children []rawDirEntry,
+	Next     int64,
+	More     bool,
+}
+
+extern go ergo.local/prototype/runtime/v1.FSReadDirPage func hostReadDirPage(path string, from int64, limit int) rawDirPage fails NotFound | Denied | Failed
 
 extern go ergo.local/prototype/runtime/v1.FSOwnership type rawOwnership {
 	Allocated int,

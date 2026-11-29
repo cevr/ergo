@@ -66,7 +66,9 @@ func UnusedWithDiags(files []bind.File, s store.Store, u bind.Uses, ps bind.Pare
 				let n = bind.PNodeOf(ps, f, id)
 				match bind.ResolutionOf(u, ps, n) {
 				case bind.Declared as d:
-					read[dense.Index(d.At)] = true
+					if !assignedOnly(p, ps, f, id) {
+						read[dense.Index(d.At)] = true
+					}
 				case bind.Outside:
 					names[textAt(p, id)] = true
 				case bind.Imported:

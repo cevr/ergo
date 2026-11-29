@@ -97,6 +97,11 @@ type Typer {
 	// and by-name pairs, Go's basic types, slices, maps and tuples
 	// (compiler/check/rows).
 	Decodes []DecodeRow,
+	// Wired is each call of a generic function whose error row writes
+	// wired[P], with that row instantiated: each wired[P] replaced by the
+	// row of decode[A], A the argument for P (wirecall.go wireRow), when A's
+	// wire form is one Decodes reads.
+	Wired []DecodeRow,
 	// Outside is the values of a record literal of an import outside the
 	// run (outsideRec), whose fields' types the typer cannot read: they
 	// are typed with no expected type.
@@ -302,7 +307,7 @@ func checkAll(s mut store.Store, k Pkg, record bool) Typer {
 		states = states.Append(0)
 	}
 	let bad = if record { slices.Repeat([]uint8{uint8(0)}, rows) } else { []uint8{} }
-	let mut t = Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Lits: []LitRows{}, Decodes: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, badNodes: bad}
+	let mut t = Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Lits: []LitRows{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, badNodes: bad}
 	if record {
 		checkTypeNodes(s, k, &t)
 	}
@@ -1491,7 +1496,13 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 		for i in 0..syntax.Len(is.Parts) {
 			let part = syntax.Item(tr, is.Parts, i)
 			if syntax.KindOf(tr, part) != syntax.KBasicLit {
-				expr(s, k, t, part, Free)
+				match expr(s, k, t, part, Free) {
+				case option.Some{Value: pt}:
+					if noTextForm(*s, k, pt) {
+						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: part, Code: "S109", Message: "a value of type \(typeText(*s, k, *t, pt)) has no text form yet; interpolate one of its fields, or wait for derived text forms"})
+					}
+				case option.None:
+				}
 			}
 		}
 		some(store.TBasic(s, bString))

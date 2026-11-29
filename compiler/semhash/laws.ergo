@@ -1,0 +1,315 @@
+import compiler/check/bind
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+// Law is one test or law of a package, top-level or a member law of an
+// operation type or a machine (Owner names that type, "" at top level):
+// the file (an index of the files given), its first line and line count,
+// its kind (test or law), its name, and its hashes past its name, Exact
+// and Shape, as Decl's are. In a member law a reference to its own type
+// (a type parameter, the type) counts as a mark and an operation by its
+// name, so one law over two types hashes alike.
+//
+// The pieces are SHAPE hashes: Params one per parameter name, of its type
+// and modes; Admits one per parameter name, of its admission (its where),
+// "" for none; Stmts one per statement of the body, the locals numbered
+// on from the parameters, so a statement hashes alike after the same
+// bindings; Guards marks each statement that is `if c { return true }` or
+// `if c { skip "…" }` without an else; Lets marks each statement `let x =
+// e` that binds one name. A rewrite law, and a law without a
+// block body (an invariant law), has no Stmts.
+type Law {
+	File   int,
+	Line   int,
+	Lines  int,
+	Kind   string,
+	Name   string,
+	Owner  string,
+	Exact  string,
+	Shape  string,
+	Params []string,
+	Admits []string,
+	Stmts  []string,
+	Guards []bool,
+	Lets   []bool,
+}
+
+// Laws is the tests and laws of the package of files, in file then source
+// order, a type's member laws after the type's place.
+func Laws(files []bind.File) []Law {
+	let (w0, r, p) = hashed(files)
+	let mut w = w0
+	let mut out = []Law{}
+	for i, d in p.Decls {
+		let f = r.file[i]
+		let pf = files[f].Parsed
+		let lines = syntax.LinesOf(syntax.SourceOf(pf))
+		w.f = f
+		w.p = pf
+		let row = r.row[i]
+		if d.Kind == "test" || d.Kind == "law" {
+			let mut l = pieces(&w, row, d.Line, d.Lines, d.Kind, d.Name, "")
+			l.Exact = d.Exact
+			l.Shape = d.Shape
+			out = out.Append(l)
+			continue
+		}
+		if d.Kind != "type" {
+			continue
+		}
+		let t = pf.Tree
+		for m in membersOf(t, row) {
+			let lv = match syntax.ViewOf(t, m) {
+			case syntax.LawDecl as v:
+				v
+			case _:
+				continue
+			}
+			let first = syntax.PositionOf(lines, syntax.NodePos(pf, m)).Line
+			let last = syntax.PositionOf(lines, syntax.NodeEnd(pf, m)).Line
+			w.inPart[i] = true
+			w.self = i
+			fresh(&w)
+			tag(&w, syntax.KLawDecl)
+			lawRest(&w, lv)
+			let exact = digest(w.x)
+			let shape = digest(w.sh)
+			let mut l = pieces(&w, m, first, last-first+1, "law", nameOf(pf, m), d.Name)
+			w.inPart[i] = false
+			l.Exact = exact
+			l.Shape = shape
+			out = out.Append(l)
+		}
+	}
+	out
+}
+
+// membersOf is the members of the operation type or machine the type
+// row declares, none for another type.
+func membersOf(t syntax.Tree, row dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
+	let mut out = []dense.ID[syntax.Node]{}
+	let spec = match syntax.ViewOf(t, row) {
+	case syntax.TypeDecl as v:
+		v.Spec
+	case _:
+		return out
+	}
+	let s = match dense.Unpack(spec) {
+	case option.Some{Value: x}:
+		x
+	case option.None:
+		return out
+	}
+	let members = match syntax.ViewOf(t, s) {
+	case syntax.InterfaceType as v:
+		v.Members
+	case syntax.MachineType as v:
+		v.Members
+	case _:
+		return out
+	}
+	for j in 0..syntax.Len(members) {
+		out = out.Append(syntax.Item(t, members, j))
+	}
+	out
+}
+
+// fresh starts a new run: empty bytes and a new generation of locals.
+func fresh(w mut walker) {
+	w.x = w.x[0:0]
+	w.sh = w.sh[0:0]
+	w.gen = w.gen + uint32(1)
+	w.next = 0
+	w.own = w.own[0:0]
+}
+
+// pieces is the Law of the test or law row n, its hashes left empty.
+func pieces(w mut walker, n dense.ID[syntax.Node], line int, lines int, kind string, name string, owner string) Law {
+	let t = w.p.Tree
+	let (params, body, rewrite) = match syntax.ViewOf(t, n) {
+	case syntax.LawDecl as v:
+		(v.Params, v.Body, v.Rewrite || v.Equation)
+	case syntax.TestDecl as v:
+		(v.Params, v.Body, false)
+	case _:
+		(dense.NoID[syntax.Node](), dense.NoID[syntax.Node](), true)
+	}
+	let mut l = Law{File: w.f, Line: line, Lines: lines, Kind: kind, Name: name, Owner: owner, Exact: "", Shape: "", Params: []string{}, Admits: []string{}, Stmts: []string{}, Guards: []bool{}, Lets: []bool{}}
+	fresh(w)
+	match dense.Unpack(params) {
+	case option.Some{Value: pl}:
+		match syntax.ViewOf(t, pl) {
+		case syntax.FieldList as fl:
+			for k in 0..syntax.Len(fl.List) {
+				param(w, syntax.Item(t, fl.List, k), &l)
+			}
+		case _:
+		}
+	case option.None:
+	}
+	if rewrite {
+		return l
+	}
+	match dense.Unpack(body) {
+	case option.Some{Value: b}:
+		match syntax.ViewOf(t, b) {
+		case syntax.BlockStmt as bs:
+			for k in 0..syntax.Len(bs.List) {
+				let s = syntax.Item(t, bs.List, k)
+				let at = w.sh.Len()
+				enc(w, s)
+				l.Stmts = l.Stmts.Append(digest(w.sh[at:w.sh.Len()]))
+				l.Guards = l.Guards.Append(isGuard(*w, s))
+				l.Lets = l.Lets.Append(isLet(*w, s))
+			}
+		case _:
+		}
+	case option.None:
+	}
+	l
+}
+
+// param adds the pieces of the parameter group f: its names bound in
+// order, then for each name its type's and its admission's hash.
+func param(w mut walker, f dense.ID[syntax.Node], l mut Law) {
+	let t = w.p.Tree
+	match syntax.ViewOf(t, f) {
+	case syntax.Field as v:
+		for k in 0..syntax.Len(v.Names) {
+			enc(w, syntax.Item(t, v.Names, k))
+		}
+		let at = w.sh.Len()
+		opt(w, v.Type)
+		opt(w, v.Key)
+		opt(w, v.Any)
+		opt(w, v.Lent)
+		has(w, v.Dots)
+		has(w, v.PurePos)
+		has(w, v.Own)
+		has(w, v.Mut)
+		let ty = digest(w.sh[at:w.sh.Len()])
+		let wat = w.sh.Len()
+		opt(w, v.Where)
+		let admit = if dense.Unpack(v.Where) == option.None { "" } else { digest(w.sh[wat:w.sh.Len()]) }
+		for _ in 0..syntax.Len(v.Names) {
+			l.Params = l.Params.Append(ty)
+			l.Admits = l.Admits.Append(admit)
+		}
+	case _:
+	}
+}
+
+// isGuard reports a statement `if c { return true }` or `if c { skip "…" }`
+// without an else.
+func isGuard(w walker, s dense.ID[syntax.Node]) bool {
+	let t = w.p.Tree
+	let (body, other) = match syntax.ViewOf(t, s) {
+	case syntax.IfStmt as v:
+		(v.Body, dense.Unpack(v.Else) != option.None)
+	case _:
+		return false
+	}
+	if other {
+		return false
+	}
+	let one = match syntax.ViewOf(t, body) {
+	case syntax.BlockStmt as b:
+		if syntax.Len(b.List) != 1 {
+			return false
+		}
+		syntax.Item(t, b.List, 0)
+	case _:
+		return false
+	}
+	match syntax.ViewOf(t, one) {
+	case syntax.SkipStmt:
+		true
+	case syntax.ReturnStmt as r:
+		match dense.Unpack(r.Result) {
+		case option.Some{Value: x}:
+			syntax.KindOf(t, x) == syntax.KIdent && tokText(w.p, syntax.NameOf(t, x).Tok) == "true"
+		case option.None:
+			false
+		}
+	case _:
+		false
+	}
+}
+
+// isLet reports a statement `let x = e` that binds one name.
+func isLet(w walker, s dense.ID[syntax.Node]) bool {
+	let t = w.p.Tree
+	let d = match syntax.ViewOf(t, s) {
+	case syntax.DeclStmt as v:
+		v.Decl
+	case _:
+		return false
+	}
+	let spec = match syntax.ViewOf(t, d) {
+	case syntax.VarDecl as v:
+		v.Spec
+	case _:
+		return false
+	}
+	match syntax.ViewOf(t, spec) {
+	case syntax.VarSpec as v:
+		syntax.Len(v.Names) == 1 && dense.Unpack(v.Pattern) == option.None && dense.Unpack(v.Value) != option.None
+	case _:
+		false
+	}
+}
+
+// MemberLawsCountOperationsByName: one law in two generic operation types
+// of equal operations hashes alike; the same law over another operation of
+// its type does not, nor does a law with another operator.
+law MemberLawsCountOperationsByName(i int) {
+	let ls = Laws(filesOf([]string{memberSrc}))
+	let a = lawNamed(ls, "A", "Self")
+	let b = lawNamed(ls, "B", "Self")
+	let c = ((i % 3) + 3) % 3
+	if c == 0 {
+		return a.Shape == b.Shape && a.Exact == b.Exact && a.Owner == "A" && b.Owner == "B"
+	}
+	if c == 1 {
+		return a.Shape != lawNamed(ls, "A", "Other").Shape
+	}
+	a.Shape != lawNamed(ls, "A", "Negated").Shape
+}
+
+let memberSrc = "type A[T] {\n\tGet(k T) T,\n\tPut(k T) T,\n\tlaw Self(k T, s A[T]) { Get(k) == Get(k) },\n\tlaw Other(k T) { Put(k) == Put(k) },\n\tlaw Negated(k T) { Get(k) != Get(k) },\n}\ntype B[T] {\n\tGet(k T) T,\n\tPut(k T) T,\n\tlaw Self(k T, s B[T]) { Get(k) == Get(k) },\n}\n"
+
+// PiecesFollowTheLaw: a law's pieces are one per parameter name and one
+// per statement; a where gives an admission; the guard statement alone
+// is marked; and a statement after equal bindings hashes alike whether a
+// binding is a parameter or a let.
+law PiecesFollowTheLaw(n int, k int) {
+	let src = "law W(a int, b int) {\n\tlet c = a + b\n\tc >= a\n}\n" + "law P(a int, b int where b > a) {\n\tif a < \(n) {\n\t\treturn true\n\t}\n\tlet c = a + b\n\tc >= a\n}\n" + "law F(a int) {\n\tlet b = \(k)\n\tlet c = a + b\n\tc >= a\n}\n"
+	let ls = Laws(filesOf([]string{src}))
+	let w = lawNamed(ls, "", "W")
+	let p = lawNamed(ls, "", "P")
+	let f = lawNamed(ls, "", "F")
+	w.Params.Len() == 2 && slices.Equal(w.Params, p.Params) && slices.Equal(w.Admits, []string{"", ""}) && p.Admits[0] == "" && p.Admits[1] != "" && slices.Equal(p.Guards, []bool{true, false, false}) && slices.Equal(w.Guards, []bool{false, false}) && slices.Equal(p.Stmts[1:3], w.Stmts) && slices.Equal(f.Stmts[1:3], w.Stmts) && f.Params.Len() == 1 && f.Params[0] == w.Params[0] && slices.Equal(f.Lets, []bool{true, true, false}) && slices.Equal(p.Lets, []bool{false, true, false})
+}
+
+// TopLevelLawsKeepTheirDeclHashes: Laws gives a top-level test or law
+// the Exact and Shape of Of.
+law TopLevelLawsKeepTheirDeclHashes(t int) {
+	let src = strings.ReplaceAll(pick(renamed, t), "$a", "p")
+	let tests = "test T {\n\tassert(1 + 2 == 3)\n}\nlaw L(x int) { x == x }\n" + strings.ReplaceAll(src, "$b", "q")
+	let fs = filesOf([]string{tests})
+	let p = Of(fs)
+	let ls = Laws(fs)
+	ls.Len() == 2 && lawNamed(ls, "", "T").Shape == named(p, "T").Shape && lawNamed(ls, "", "L").Exact == named(p, "L").Exact
+}
+
+func lawNamed(ls []Law, owner string, name string) Law {
+	for l in ls {
+		if l.Owner == owner && l.Name == name {
+			return l
+		}
+	}
+	Law{File: -1, Line: 0, Lines: 0, Kind: "", Name: "missing " + name, Owner: owner, Exact: "missing", Shape: "missing " + owner + "." + name, Params: []string{}, Admits: []string{}, Stmts: []string{}, Guards: []bool{}, Lets: []bool{}}
+}

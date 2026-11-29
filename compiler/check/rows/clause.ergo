@@ -22,12 +22,13 @@ func report(w mut walker, s store.Store, k expr.Pkg, f expr.Fn, fd syntax.FuncDe
 	let names = types.Names{Params: f.Params, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
 	let mut missing = [][]dense.ID[store.TKey]{[]dense.ID[store.TKey]{}, []dense.ID[store.TKey]{}}
 	for st in w.sites {
-		if st.lit || st.kind == kUnhandled {
+		if st.lit || st.kind == kUnhandled || st.kind == kInfallible {
 			continue
 		}
+		let mk = if st.kind == kUsesAt { kUses } else { st.kind }
 		for e in st.extra {
-			if !slices.Contains(missing[st.kind], e) {
-				missing[st.kind] = missing[st.kind].Append(e)
+			if !slices.Contains(missing[mk], e) {
+				missing[mk] = missing[mk].Append(e)
 			}
 		}
 	}
@@ -42,6 +43,10 @@ func report(w mut walker, s store.Store, k expr.Pkg, f expr.Fn, fd syntax.FuncDe
 	for st in w.sites {
 		let at = syntax.NodePos(p, st.at)
 		let length = spanLen(p, at, syntax.NodeEnd(p, st.at))
+		if st.kind == kInfallible {
+			out = out.Append(infallible(f.File, at, length))
+			continue
+		}
 		if st.kind == kUnhandled {
 			out = out.Append(unhandled(s, names, f.File, at, length, st.extra))
 			continue
@@ -61,7 +66,8 @@ func report(w mut walker, s store.Store, k expr.Pkg, f expr.Fn, fd syntax.FuncDe
 			let msg = "\(rowText(s, names, st.extra)) escapes \(fname), whose error row \(rowText(s, names, w.errs)) does not list it; \(writes[kErrors])"
 			out = out.Append(diag.Diag{File: f.File, Offset: at, Length: length, Code: "S101", Message: msg})
 		} else {
-			let msg = "this call requires \(types.RowText(s, names, st.extra)), which is not in the capability row of \(fname) and no with provides it; \(writes[kUses])"
+			let what = if st.kind == kUsesAt { "this expression" } else { "this call" }
+			let msg = "\(what) requires \(types.RowText(s, names, st.extra)), which is not in the capability row of \(fname) and no with provides it; \(writes[kUses])"
 			out = out.Append(diag.Diag{File: f.File, Offset: at, Length: length, Code: "S102", Message: msg})
 		}
 	}
@@ -84,6 +90,10 @@ func reportTest(w mut walker, s store.Store, k expr.Pkg, f expr.Fn) []diag.Diag 
 	let mut firstHarness = ""
 	for st in w.sites {
 		let at = syntax.NodePos(p, st.at)
+		if st.kind == kInfallible {
+			out = out.Append(infallible(f.File, at, spanLen(p, at, syntax.NodeEnd(p, st.at))))
+			continue
+		}
 		if st.kind == kUnhandled {
 			out = out.Append(unhandled(s, names, f.File, at, spanLen(p, at, syntax.NodeEnd(p, st.at)), st.extra))
 			continue
@@ -158,6 +168,10 @@ func spanLen(p syntax.Parsed, at int, end int) int {
 // rowText is a row as a message writes it, in braces (typeops.go rowText).
 func unhandled(s store.Store, names types.Names, file int, at int, length int, errs []dense.ID[store.TKey]) diag.Diag {
 	diag.Diag{File: file, Offset: at, Length: length, Code: "S105", Message: "the failure \(rowText(s, names, errs)) of this expression is not handled: use try, catch or return (rows.md, Error rows 3)"}
+}
+
+func infallible(file int, at int, length int) diag.Diag {
+	diag.Diag{File: file, Offset: at, Length: length, Code: "S108", Message: "try on an expression that cannot fail (rows.md, Error rows 6)"}
 }
 
 func rowText(s store.Store, names types.Names, xs []dense.ID[store.TKey]) string {

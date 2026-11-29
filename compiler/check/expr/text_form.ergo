@@ -1,0 +1,18 @@
+import compiler/check/store
+import dense
+
+// noTextForm is whether an interpolated part of type ty is data with no
+// text form in v1 (the Go checker's textForm, D-E6): a record of the
+// package with fields, a slice or a Map. A union, a tuple, an imported
+// type and a type parameter are not read here.
+func noTextForm(s store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
+	let kd = store.KindOfType(s, ty)
+	if kd == store.KSlice || kd == store.KMap {
+		return true
+	}
+	if kd != store.KNamed {
+		return false
+	}
+	let r = recOf(s, k, store.TypeNameText(s, store.ArgOf(s, ty)))
+	r >= 0 && !k.Recs[r].Op && !k.Recs[r].Derived && k.Recs[r].Fields.Len() > 0
+}

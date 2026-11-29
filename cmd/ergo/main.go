@@ -218,8 +218,6 @@ type fileOptions struct {
 	// uncached is test's --count 1: the run neither replays nor keeps a
 	// cached result (testcache.go), as go test -count=1.
 	uncached bool
-	// affected is test's --affected [BASE], --list and --why (affected.go).
-	affected affectedOptions
 	// trace is test's --trace: after the run, the steps of every scene
 	// script played (printSteps). A traced run is never cached.
 	trace bool
@@ -414,12 +412,8 @@ func fileOptionsOf(command string, args []string) (fileOptions, error) {
 			opts.run, ran = value, true
 			continue
 		}
-		if value, ok := strings.CutPrefix(args[i], "--affected="); ok {
-			opts.affected.on, opts.affected.base = true, value
-			if value == "" || strings.HasPrefix(value, "-") {
-				return opts, fmt.Errorf("--affected= takes a commit, not %q", value)
-			}
-			continue
+		if strings.HasPrefix(args[i], "--affected=") {
+			return opts, errAffectedGone
 		}
 		if value, ok := strings.CutPrefix(args[i], "--count="); ok {
 			count, counted = value, true
@@ -573,17 +567,7 @@ func fileOptionsOf(command string, args []string) (fileOptions, error) {
 			}
 			i++
 		case "--affected":
-			// BASE is the next word once the source is given and the word
-			// is no option: `ergo test ./... --affected main`.
-			opts.affected.on = true
-			if len(positional) > 0 && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
-				opts.affected.base = args[i+1]
-				i++
-			}
-		case "--list":
-			opts.affected.list = true
-		case "--why":
-			opts.affected.why = true
+			return opts, errAffectedGone
 		case "--strict":
 			opts.strict = true
 		case "--json":
@@ -722,32 +706,26 @@ func fileOptionsOf(command string, args []string) (fileOptions, error) {
 		return opts, fmt.Errorf("--eval-bytes takes a positive decimal number of bytes, not %q", opts.evalBytes)
 	case selected && command != "test":
 		return opts, fmt.Errorf("--law and --skip-law are only supported by test")
-	case opts.affected.on && command != "test":
-		return opts, fmt.Errorf("--affected is only supported by test")
-	case (opts.affected.list || opts.affected.why) && !opts.affected.on:
-		return opts, fmt.Errorf("--list and --why need --affected")
-	case opts.affected.on && (selected || ran || filtered || skipped || opts.receipt != "" || opts.emitted || opts.explore || searched || opts.work):
-		return opts, fmt.Errorf("--affected selects the obligations itself: it takes no --filter, --skip, --law, --skip-law, --run, --receipt, --emitted, --explore or -work")
 	case opts.mutants && command != "test":
 		return opts, fmt.Errorf("--mutants is only supported by test")
 	case opts.fresh && command != "test" && command != "check":
 		return opts, fmt.Errorf("--fresh is only supported by check and test")
 	case opts.derived && !opts.mutants:
 		return opts, fmt.Errorf("--derived needs --mutants")
-	case opts.mutants && (opts.affected.on || selected || opts.receipt != "" || opts.emitted || opts.explore || searched || opts.work || opts.pruneCases):
-		return opts, fmt.Errorf("--mutants selects tests itself: it takes no --affected, --law, --skip-law, --receipt, --emitted, --explore, --prune-cases or -work")
+	case opts.mutants && (selected || opts.receipt != "" || opts.emitted || opts.explore || searched || opts.work || opts.pruneCases):
+		return opts, fmt.Errorf("--mutants selects tests itself: it takes no --law, --skip-law, --receipt, --emitted, --explore, --prune-cases or -work")
 	case opts.pruneCases && command != "test":
 		return opts, fmt.Errorf("--prune-cases is only supported by test")
-	case opts.pruneCases && (opts.affected.on || opts.explore || searched || opts.receipt != "" || opts.emitted):
-		return opts, fmt.Errorf("--prune-cases takes no --affected, --explore, --receipt or --emitted")
+	case opts.pruneCases && (opts.explore || searched || opts.receipt != "" || opts.emitted):
+		return opts, fmt.Errorf("--prune-cases takes no --explore, --receipt or --emitted")
 	case (opts.sharding.parallel || opts.sharding.shard.enabled || opts.sharding.timingsPath != "" || opts.sharding.updateTimings) && command != "test":
 		return opts, fmt.Errorf("--parallel, --shard, --timings and --update-timings are only supported by test")
 	case opts.sharding.jobsSet && command != "test" && command != "check":
 		return opts, fmt.Errorf("-j/--jobs is only supported by check and test")
 	case opts.sharding.updateTimings && opts.sharding.updatePath == "" && opts.sharding.timingsPath == "":
 		return opts, fmt.Errorf("--update-timings requires --timings=FILE or --update-timings=FILE")
-	case opts.sharding.active() && (opts.mutants || opts.affected.on || opts.emitted):
-		return opts, fmt.Errorf("--parallel/-j/--shard/--timings take no --mutants, --affected or --emitted")
+	case opts.sharding.active() && (opts.mutants || opts.emitted):
+		return opts, fmt.Errorf("--parallel/-j/--shard/--timings take no --mutants or --emitted")
 	case laws > 1 || skips > 1:
 		return opts, fmt.Errorf("--law and --skip-law each select one law: given twice, the first would be dropped")
 	case selected && (!validLaw(opts.law) || !validLaw(opts.skipLaw) || opts.law+opts.skipLaw == ""):

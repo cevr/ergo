@@ -1,0 +1,77 @@
+{
+  "about": "compiler/duptests: duplicate tests and laws (LINT-DUPLICATE-TESTS-AND-LAWS): structural groups of one SHAPE hash, laws subsumed by a recognised narrowing, the kill sets of a ledger's killsets.json, and the ratchet that may only fall.",
+  "mutants": [
+    {
+      "name": "duptests-singletons-reported",
+      "file": "compiler/duptests/duptests.ergo",
+      "decl": "Structural",
+      "from": "\t\t\tif ms.Len() > 1 {\n",
+      "to": "\t\t\tif ms.Len() > 0 {\n",
+      "rule": "A structural finding is a group of two or more.",
+      "killers": ["compiler/duptests:law:RowsOfOneTableGroup"]
+    },
+    {
+      "name": "duptests-grouped-by-exact",
+      "file": "compiler/duptests/duptests.ergo",
+      "decl": "Structural",
+      "from": "\t\t\tmatch by.Get(l.Shape) {\n\t\t\tcase option.Some{Value: ms}:\n\t\t\t\tby[l.Shape] = ms.Append(s)\n\t\t\tcase option.None:\n\t\t\t\tby[l.Shape] = []Site{s}\n\t\t\t\tkeys = keys.Append(l.Shape)\n",
+      "to": "\t\t\tmatch by.Get(l.Exact) {\n\t\t\tcase option.Some{Value: ms}:\n\t\t\t\tby[l.Exact] = ms.Append(s)\n\t\t\tcase option.None:\n\t\t\t\tby[l.Exact] = []Site{s}\n\t\t\t\tkeys = keys.Append(l.Exact)\n",
+      "rule": "Tests that differ only in their constants are one group: the SHAPE hash, not EXACT.",
+      "killers": ["compiler/duptests:law:RowsOfOneTableGroup"]
+    },
+    {
+      "name": "duptests-guard-any-statement",
+      "file": "compiler/duptests/subsumed.ergo",
+      "decl": "narrowing",
+      "from": "\t\tif !n.Guards[k] {\n",
+      "to": "\t\tif false {\n",
+      "rule": "Only a front statement `if c { return true }` or `if c { skip }` narrows a law.",
+      "killers": ["compiler/duptests:law:NarrowLawsNameTheWide"]
+    },
+    {
+      "name": "duptests-owner-ignored",
+      "file": "compiler/duptests/subsumed.ergo",
+      "decl": "Subsumed",
+      "from": "w.Stmts.Len() == 0 || w.Owner != n.Owner || ",
+      "to": "w.Stmts.Len() == 0 || ",
+      "rule": "A law subsumes only a law of its own type (or both at top level).",
+      "killers": ["compiler/duptests:law:NarrowLawsNameTheWide"]
+    },
+    {
+      "name": "duptests-same-not-read",
+      "file": "compiler/duptests/killsets.ergo",
+      "decl": "Behavioural",
+      "from": "if m.Key == \"same\" {",
+      "to": "if m.Key == \"same-\" {",
+      "rule": "Each group of one kill set in killsets.json is a finding.",
+      "killers": ["compiler/duptests:KillSetsAreReadAsWritten"]
+    },
+    {
+      "name": "duptests-version-unchecked",
+      "file": "compiler/duptests/killsets.ergo",
+      "decl": "Behavioural",
+      "from": "strOf(m.Value) != \"killsets-v1\"",
+      "to": "strOf(m.Value) == \"-\"",
+      "rule": "A kill-set file of another version is refused.",
+      "killers": ["compiler/duptests:KillSetsAreReadAsWritten"]
+    },
+    {
+      "name": "duptests-equal-count-rises",
+      "file": "compiler/duptests/ratchet.ergo",
+      "decl": "Rises",
+      "from": "\t\tif c.N > was {\n",
+      "to": "\t\tif c.N >= was {\n",
+      "rule": "A count at its ratchet entry is no rise.",
+      "killers": ["compiler/duptests:law:TheRatchetOnlyFalls"]
+    },
+    {
+      "name": "duptests-write-drops-other-entries",
+      "file": "compiler/duptests/ratchet.ergo",
+      "decl": "RatchetText",
+      "from": "\t\tif !has(now, c) {\n",
+      "to": "\t\tif false {\n",
+      "rule": "Writing the ratchet keeps the entries of roots and tiers the run did not count.",
+      "killers": ["compiler/duptests:law:TheRatchetOnlyFalls"]
+    }
+  ]
+}
