@@ -474,6 +474,7 @@ type fstate {
 	errType        int,
 	ops            []nativeobj.Op,
 	lines          []int,
+	places         []nativeobj.Place,
 	labels         int,
 	path           string,
 	tp             typePool,
@@ -553,16 +554,25 @@ func list(st mut fstate, q uint32) []uint32 fails nativeobj.Malformed {
 	(*st).body.Extra[int(q)+1 : int(q)+1+n]
 }
 
-func line(st mut fstate, id uint32) int {
+// pos is where an op comes from: the line and column (from 1; 0 when
+// the IR gives none) of the row it lowers, and that row's file.
+type pos { line int, col int, file int }
+
+// posOf is the position of the row id.
+func posOf(st mut fstate, id uint32) pos {
 	if id == 0 || int(id) > (*st).body.Line.Len() {
-		return 1
+		return pos{line: 1, col: 0, file: 0}
 	}
-	clampLine(int((*st).body.Line[int(id)-1]))
+	let k = int(id) - 1
+	let col = if k < (*st).body.Col.Len() { int((*st).body.Col[k]) } else { 0 }
+	let file = if k < (*st).body.File.Len() { int((*st).body.File[k]) } else { 0 }
+	pos{line: clampLine(int((*st).body.Line[k])), col: col, file: file}
 }
 
-func emit(st mut fstate, op nativeobj.Op, at int) {
+func emit(st mut fstate, op nativeobj.Op, at pos) {
 	st.ops = (*st).ops.Append(op)
-	st.lines = (*st).lines.Append(at)
+	st.lines = (*st).lines.Append(at.line)
+	st.places = (*st).places.Append(nativeobj.Place{File: at.file, Col: at.col})
 }
 
 func temp(st mut fstate, typId int) int {
@@ -796,7 +806,7 @@ func recordForeign(st mut fstate, ci calleeInfo) {
 	st.foreign = (*st).foreign.Append(foreignCallKey{impIdx: ci.impIdx, name: ci.shortName, params: ci.params, results: ci.results})
 }
 
-func invokeCalleeWithDsts(st mut fstate, name string, ci calleeInfo, argNodes []uint32, dstSlots []int, wantResult bool, at int) int fails nativeobj.Refused | nativeobj.Malformed {
+func invokeCalleeWithDsts(st mut fstate, name string, ci calleeInfo, argNodes []uint32, dstSlots []int, wantResult bool, at pos) int fails nativeobj.Refused | nativeobj.Malformed {
 	if ci.shortName == "init" {
 		return refuse(st, "call of init")
 	}
@@ -854,7 +864,7 @@ func invokeCalleeWithDsts(st mut fstate, name string, ci calleeInfo, argNodes []
 	d
 }
 
-func invokeCallee(st mut fstate, name string, ci calleeInfo, argNodes []uint32, wantResult bool, at int) int fails nativeobj.Refused | nativeobj.Malformed {
+func invokeCallee(st mut fstate, name string, ci calleeInfo, argNodes []uint32, wantResult bool, at pos) int fails nativeobj.Refused | nativeobj.Malformed {
 	invokeCalleeWithDsts(st, name, ci, argNodes, []int{}, wantResult, at)
 }
 
@@ -867,7 +877,7 @@ func callExprWithDsts(st mut fstate, id uint32, dstSlots []int, wantResult bool)
 		return refuse(st, "call of \(name), no function of this package")
 	}
 	let argNodes = try list(st, try word(st, id, 2))
-	try invokeCalleeWithDsts(st, name, ci, argNodes, dstSlots, wantResult, line(st, id))
+	try invokeCalleeWithDsts(st, name, ci, argNodes, dstSlots, wantResult, posOf(st, id))
 }
 
 func callExpr(st mut fstate, id uint32, wantResult bool) int fails nativeobj.Refused | nativeobj.Malformed {
@@ -885,7 +895,7 @@ func pcallExprWithDsts(st mut fstate, id uint32, dstSlots []int, wantResult bool
 		return refuse(st, "call of \(key), not exported by imported package")
 	}
 	let argNodes = try list(st, try word(st, id, 4))
-	try invokeCalleeWithDsts(st, key, ci, argNodes, dstSlots, wantResult, line(st, id))
+	try invokeCalleeWithDsts(st, key, ci, argNodes, dstSlots, wantResult, posOf(st, id))
 }
 
 func pcallExpr(st mut fstate, id uint32, wantResult bool) int fails nativeobj.Refused | nativeobj.Malformed {
@@ -919,7 +929,7 @@ func vcallExprWithDsts(st mut fstate, id uint32, dstSlots []int, wantResult bool
 		}
 		args = args.Append(s)
 	}
-	let at = line(st, id)
+	let at = posOf(st, id)
 	if ft.Results.Len() == 0 {
 		emit(st, nativeobj.CallClosure{Dsts: []int{}, Fn: fnSlot, Args: args}, at)
 		return -1
@@ -957,7 +967,7 @@ func mcallExprWithDsts(st mut fstate, id uint32, dstSlots []int, wantResult bool
 	let recvNode = try word(st, id, 0)
 	let mname = try text(st, try word(st, id, 1))
 	let restNodes = try list(st, try word(st, id, 2))
-	let at = line(st, id)
+	let at = posOf(st, id)
 	if kindName(st, recvNode) == "zero" && strings.HasPrefix(mname, "of") {
 		let ut = try resolveType(&st.tp, try text(st, try word(st, recvNode, 0)))
 		if (*st).tp.defs[ut].Kind == nativeobj.KUnion {
@@ -1198,7 +1208,7 @@ func hasPtrs(defs []nativeobj.TypeDef, t int) bool {
 	false
 }
 
-func move(st mut fstate, dst int, src int, at int) {
+func move(st mut fstate, dst int, src int, at pos) {
 	if dst == src {
 		return
 	}
@@ -1224,7 +1234,7 @@ func boolValue(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj
 	let tLbl = label(st)
 	let fLbl = label(st)
 	let endLbl = label(st)
-	let at = line(st, id)
+	let at = posOf(st, id)
 	try branch(st, id, tLbl, fLbl)
 	emit(st, nativeobj.Label{Id: tLbl}, at)
 	emit(st, nativeobj.Const{Dst: d, V: 1}, at)
@@ -1427,7 +1437,7 @@ func internEnvStruct(tp mut typePool, fields []nativeobj.FieldDef) int {
 }
 
 func funcExpr(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj.Malformed {
-	let at = line(st, id)
+	let at = posOf(st, id)
 	let ts = try text(st, try word(st, id, 0))
 	let funcT = try resolveType(&st.tp, ts)
 	let ftd = (*st).tp.defs[funcT]
@@ -1475,6 +1485,7 @@ func funcExpr(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj.
 		errType:        errT,
 		ops:            []nativeobj.Op{},
 		lines:          []int{},
+		places:         []nativeobj.Place{},
 		labels:         0,
 		path:           (*st).path,
 		tp:             (*st).tp,
@@ -1519,7 +1530,7 @@ func funcExpr(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj.
 		}
 	}
 	let hoistPos = cSt.hoisted.Len()
-	cSt.hoisted = cSt.hoisted.Append(nativeobj.Func{Name: "", Params: []int{}, Results: []int{}, Slots: []int{}, Ops: []nativeobj.Op{}, Lines: []int{}, Line: at, Col: 1, File: 0})
+	cSt.hoisted = cSt.hoisted.Append(nativeobj.Func{Name: "", Params: []int{}, Results: []int{}, Slots: []int{}, Ops: []nativeobj.Op{}, Lines: []int{}, Places: []nativeobj.Place{}, Line: at.line, Col: at.col, File: at.file})
 	try stmtList(&cSt, bodyList)
 	let mut ends = false
 	if cSt.ops.Len() > 0 {
@@ -1545,9 +1556,10 @@ func funcExpr(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj.
 		Slots:   cSt.slots,
 		Ops:     cSt.ops,
 		Lines:   cSt.lines,
-		Line:    at,
-		Col:     1,
-		File:    0,
+		Places:  cSt.places,
+		Line:    at.line,
+		Col:     at.col,
+		File:    at.file,
 	}
 	st.tp = cSt.tp
 	st.foreign = cSt.foreign
@@ -1568,7 +1580,7 @@ func funcExpr(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj.
 }
 
 func indexExpr(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj.Malformed {
-	let at = line(st, id)
+	let at = posOf(st, id)
 	let sl = try value(st, try word(st, id, 0))
 	let ix = try value(st, try word(st, id, 1))
 	let slT = (*st).tp.defs[(*st).slots[sl]]
@@ -1590,7 +1602,7 @@ func indexExpr(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj
 }
 
 func sliceExpr(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj.Malformed {
-	let at = line(st, id)
+	let at = posOf(st, id)
 	let src = try value(st, try word(st, id, 0))
 	let args = try list(st, try word(st, id, 1))
 	if args.Len() != 2 {
@@ -1612,7 +1624,7 @@ func sliceExpr(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj
 }
 
 func appendExpr(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj.Malformed {
-	let at = line(st, id)
+	let at = posOf(st, id)
 	let args = try list(st, try word(st, id, 0))
 	if args.Len() < 1 {
 		return refuse(st, "empty append")
@@ -1637,7 +1649,7 @@ func appendExpr(st mut fstate, id uint32) int fails nativeobj.Refused | nativeob
 
 func value(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj.Malformed {
 	let k = kindName(st, id)
-	let at = line(st, id)
+	let at = posOf(st, id)
 	match k {
 	case "local":
 		try local(st, try word(st, id, 0))
@@ -1895,7 +1907,7 @@ func value(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj.Mal
 
 func branch(st mut fstate, id uint32, yes int, no int) fails nativeobj.Refused | nativeobj.Malformed {
 	let k = kindName(st, id)
-	let at = line(st, id)
+	let at = posOf(st, id)
 	if k == "const" {
 		if try text(st, try word(st, id, 0)) != "bool" {
 			return refuse(st, "constant condition")
@@ -1988,7 +2000,7 @@ func evalIgnored(st mut fstate, id uint32) fails nativeobj.Refused | nativeobj.M
 	}
 }
 
-func storePlace(st mut fstate, lhsNode uint32, op string, rhsNode uint32, at int) fails nativeobj.Refused | nativeobj.Malformed {
+func storePlace(st mut fstate, lhsNode uint32, op string, rhsNode uint32, at pos) fails nativeobj.Refused | nativeobj.Malformed {
 	let rhs = try value(st, rhsNode)
 	let lhsKind = kindName(st, lhsNode)
 	if lhsKind == "global" {
@@ -2088,7 +2100,7 @@ func storePlace(st mut fstate, lhsNode uint32, op string, rhsNode uint32, at int
 // operations adapter's method), and says whether it did. A call that gives
 // one value, or whose results it cannot count before lowering it, is the
 // caller's to lower, and st is left as it was.
-func retAll(st mut fstate, x uint32, at int) bool fails nativeobj.Refused | nativeobj.Malformed {
+func retAll(st mut fstate, x uint32, at pos) bool fails nativeobj.Refused | nativeobj.Malformed {
 	let xk = kindName(st, x)
 	if try resultCount(st, x, xk) != (*st).results.Len() {
 		return false
@@ -2209,7 +2221,7 @@ func block(st mut fstate, q uint32) fails nativeobj.Refused | nativeobj.Malforme
 
 func statement(st mut fstate, id uint32) fails nativeobj.Refused | nativeobj.Malformed {
 	let k = kindName(st, id)
-	let at = line(st, id)
+	let at = posOf(st, id)
 	match k {
 	case "def":
 		let dst = try local(st, try word(st, id, 0))
@@ -2672,6 +2684,7 @@ func function(u Unit, tp mut typePool, callees Map[string, calleeInfo], globals 
 		errType:        0,
 		ops:            []nativeobj.Op{},
 		lines:          []int{},
+		places:         []nativeobj.Place{},
 		labels:         0,
 		path:           u.Path,
 		tp:             *tp,
@@ -2715,7 +2728,7 @@ func function(u Unit, tp mut typePool, callees Map[string, calleeInfo], globals 
 	}
 	st.outerSlotTypes = st.slots
 	let first = clampLine(int(f.Pos.Line))
-	let last = clampLine(int(f.End.Line))
+	let last = pos{line: clampLine(int(f.End.Line)), col: int(f.End.Col), file: 0}
 	let fileIdx = if int(f.Pos.File) >= 0 && int(f.Pos.File) < nFiles { int(f.Pos.File) } else { 0 }
 	try block(&st, f.Body.Roots)
 	let mut ends = false
@@ -2742,7 +2755,7 @@ func function(u Unit, tp mut typePool, callees Map[string, calleeInfo], globals 
 	*tp = st.tp
 	*foreign = st.foreign
 	*hoisted = st.hoisted
-	nativeobj.Func{Name: if isInit { "init" } else { name }, Params: params, Results: results, Slots: st.slots, Ops: st.ops, Lines: st.lines, Line: first, Col: int(f.Pos.Col), File: fileIdx}
+	nativeobj.Func{Name: if isInit { "init" } else { name }, Params: params, Results: results, Slots: st.slots, Ops: st.ops, Lines: st.lines, Places: st.places, Line: first, Col: int(f.Pos.Col), File: fileIdx}
 }
 
 // Refusals are, for each function of u's IR in order, why the native

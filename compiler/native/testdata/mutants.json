@@ -26,7 +26,7 @@
       "origin": "wf10 NATIVEOBJ-WIDEN r1 (updated Stop 1)",
       "file": "compiler/native/native.ergo",
       "decl": "invokeCalleeWithDsts",
-      "from": "\tif wantResult && ci.results.Len() == 0 {\n\t\treturn refuse(*st, \"call of unit function \\(name) as value\")\n\t}\n",
+      "from": "\tif wantResult && ci.results.Len() == 0 {\n\t\treturn refuse(st, \"call of unit function \\(name) as value\")\n\t}\n",
       "to": "\tif wantResult && ci.results.Len() == 0 {\n\t\treturn nativeobj.Malformed{Why: \"call of unit function \\(name) as value\"}\n\t}\n",
       "rule": "Using a unit function in a value expression is refused with nativeobj.Refused instead of failing later as Malformed.",
       "killers": ["compiler/native:law:RefusalsAreTyped"]
@@ -46,8 +46,8 @@
       "origin": "wf10 NATIVEOBJ-WIDEN r1 (updated Stop 1)",
       "file": "compiler/native/native.ergo",
       "decl": "function",
-      "from": "\tif name == \"init\" {\n\t\treturn refuse(st, \"init function\")\n\t}\n",
-      "to": "\tif false && name == \"init\" {\n\t\treturn refuse(st, \"init function\")\n\t}\n",
+      "from": "\tif name == \"init\" {\n\t\treturn refuse(&st, \"init function\")\n\t}\n",
+      "to": "\tif false && name == \"init\" {\n\t\treturn refuse(&st, \"init function\")\n\t}\n",
       "rule": "Package init functions are refused explicitly instead of failing nativeobj.Check as Malformed.",
       "killers": ["compiler/native:law:RefusalsAreTyped"]
     },
@@ -56,7 +56,7 @@
       "origin": "wf10 NATIVEOBJ-STOP1",
       "file": "compiler/native/native.ergo",
       "decl": "callExprWithDsts",
-      "from": "\tcase option.None:\n\t\treturn refuse(*st, \"call of \\(name), no function of this package\")\n",
+      "from": "\tcase option.None:\n\t\treturn refuse(st, \"call of \\(name), no function of this package\")\n",
       "to": "\tcase option.None:\n\t\treturn nativeobj.Malformed{Why: \"call of \\(name), no function of this package\"}\n",
       "rule": "Calls to unknown functions not in the package or its declared imports fail closed with nativeobj.Refused.",
       "killers": ["compiler/native:law:RefusalsAreTyped"]
@@ -144,6 +144,16 @@
       "killers": [
         "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
       ]
+    },
+    {
+      "name": "native-op-col-dropped",
+      "origin": "nativelower obs",
+      "file": "compiler/native/native.ergo",
+      "decl": "emit",
+      "from": "nativeobj.Place{File: at.file, Col: at.col})",
+      "to": "nativeobj.Place{File: at.file, Col: 0})",
+      "rule": "Each op records its row's column, so a call's frame names the call's column as the Go route's report does (DefectFramesAgreeWithGoRoute, called). Written in round 7 (2026-11-29); killed by hand (both frame fixtures), the judging run is owed.",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
     }
   ]
 }

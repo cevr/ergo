@@ -1,4 +1,5 @@
 import compiler/nativeobj
+import strings
 
 // InlineMaxOps is the most ops a callee may have to be inlined.
 let InlineMaxOps = 16
@@ -13,18 +14,21 @@ let InlineMaxOps = 16
 // task runs) leaves nothing. Calls inside a callee are inlined first, so
 // a forwarding adapter's method and the function it forwards to both
 // inline. Its semantics are the call's: the ops run in order, on the same
-// values.
+// values. An inlined op keeps its own line and column in a file named
+// with the call's inline site (InlineTag), so a defect's frames name
+// the inlined call as the Go route's report does.
 func Inlined(p nativeobj.Package) nativeobj.Package {
 	let mut q = p
 	for _ in 0..3 {
 		let mut funcs = []nativeobj.Func{}
 		let mut changed = false
+		let mut files = q.Files
 		for f in q.Funcs {
-			let (g, did) = inlineCalls(q, f)
+			let (g, did) = inlineCalls(q, f, &files)
 			funcs = funcs.Append(g)
 			changed = changed || did
 		}
-		q = nativeobj.Package{..q, Funcs: funcs}
+		q = nativeobj.Package{..q, Funcs: funcs, Files: files}
 		if !changed {
 			break
 		}
@@ -64,13 +68,56 @@ func inlinable(g nativeobj.Func) bool {
 	true
 }
 
-func inlineCalls(p nativeobj.Package, f nativeobj.Func) (nativeobj.Func, bool) {
+// InlineTag marks a file name with the inline site of the lines in it,
+// as the IR and the Go route's line directives write it:
+// FILE#ergo-inline-KEY, KEY the sites from the outermost, each
+// "FILE@LINE.COL", joined by ">".
+let InlineTag = "#ergo-inline-"
+
+// inlinedFile is the index in files of the file an op of an inlined body
+// names: the callee op's own file (base and inline sites), under the
+// sites of the call (its file's sites, then the call's position). It
+// appends the name to files when it is new.
+func inlinedFile(files mut []string, call nativeobj.Place, callLine int, op nativeobj.Place) int {
+	let (callBase, callSites) = splitTag(fileAt(*files, call.File))
+	let (opBase, opSites) = splitTag(fileAt(*files, op.File))
+	let site = callBase + "@\(callLine).\(call.Col)"
+	let mut key = if callSites == "" { site } else { callSites + ">" + site }
+	if opSites != "" {
+		key = key + ">" + opSites
+	}
+	let name = opBase + InlineTag + key
+	for i, n in *files {
+		if n == name {
+			return i
+		}
+	}
+	*files = (*files).Append(name)
+	(*files).Len() - 1
+}
+
+func fileAt(files []string, i int) string {
+	if i >= 0 && i < files.Len() { files[i] } else { "" }
+}
+
+// splitTag is a file name's base and its inline sites ("" for none).
+func splitTag(name string) (string, string) {
+	let at = strings.Index(name, InlineTag)
+	if at < 0 {
+		return (name, "")
+	}
+	(name[0:at], name[at+InlineTag.Len() : name.Len()])
+}
+
+func inlineCalls(p nativeobj.Package, f nativeobj.Func, files mut []string) (nativeobj.Func, bool) {
 	let mut slots = f.Slots
 	let mut ops = []nativeobj.Op{}
 	let mut lines = []int{}
+	let mut places = []nativeobj.Place{}
 	let mut did = false
 	for i, op in f.Ops {
 		let line = f.Lines[i]
+		let place = placeAt(f, i)
 		let g = match op {
 		case nativeobj.Call as x:
 			funcIndex(p, x.Target)
@@ -80,6 +127,7 @@ func inlineCalls(p nativeobj.Package, f nativeobj.Func) (nativeobj.Func, bool) {
 		if g < 0 || p.Funcs[g].Name == f.Name || !inlinable(p.Funcs[g]) {
 			ops = ops.Append(op)
 			lines = lines.Append(line)
+			places = places.Append(place)
 			continue
 		}
 		let call = match op {
@@ -103,6 +151,7 @@ func inlineCalls(p nativeobj.Package, f nativeobj.Func) (nativeobj.Func, bool) {
 		if ret.Len() != call.Dsts.Len() || call.Args.Len() != callee.Params.Len() {
 			ops = ops.Append(op)
 			lines = lines.Append(line)
+			places = places.Append(place)
 			continue
 		}
 		let mut to = []int{}
@@ -116,15 +165,19 @@ func inlineCalls(p nativeobj.Package, f nativeobj.Func) (nativeobj.Func, bool) {
 		}
 		for k in 0..body {
 			ops = ops.Append(renamed(callee.Ops[k], to))
-			lines = lines.Append(line)
+			let cl = if k < callee.Lines.Len() { callee.Lines[k] } else { line }
+			let cp = placeAt(callee, k)
+			lines = lines.Append(cl)
+			places = places.Append(nativeobj.Place{File: inlinedFile(files, place, line, cp), Col: cp.Col})
 		}
 		for k, v in ret {
 			ops = ops.Append(nativeobj.Convert{Dst: call.Dsts[k], Src: to[v]})
 			lines = lines.Append(line)
+			places = places.Append(place)
 		}
 		did = true
 	}
-	(nativeobj.Func{..f, Slots: slots, Ops: ops, Lines: lines}, did)
+	(nativeobj.Func{..f, Slots: slots, Ops: ops, Lines: lines, Places: places}, did)
 }
 
 func renamedAll(xs []int, to []int) []int {

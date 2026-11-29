@@ -7,6 +7,7 @@
 //
 //	nativeagree corpus -o DIR [-pkg NAME=FILE.ergo]...
 //	nativeagree link -o DIR RUNTIME.o...
+//	nativeagree frames EXE REPORT
 //
 // corpus writes DIR/manifest.txt, one line per program, "NAME KIND SEED
 // RESULT"; beside it NAME.ergo, NAME.ir (compiler/lower's IR, one function
@@ -18,20 +19,24 @@
 // process, into the executable DIR/NAME, or writes NAME.refused.
 // internal/selfhostcheck's TestNativeAgreesWithGoRoute compiles the
 // runtime, links, builds the same sources on the Go route and compares the
-// three. Exit status: 0 written, 1 a read or write failed, 2 usage.
+// three. frames names each "\tpc 0x<hex>" frame of the defect report in
+// the file REPORT (an executable's standard error) by the tables of the
+// executable EXE (debug.DefectFrames), one line each, "DEF\tFILE\tLINE\t
+// COL", or "?" for a frame outside the program's code. Exit status: 0 written, 1 a read or write failed, 2 usage.
 
 import compiler/ir
 import compiler/nativelower
 import compiler/nativelower/agree
 import compiler/nativeplan
 import compiler/nativert
+import compiler/objfmt/debug
 import fs
 import io
 import os
 import strings
 
 func usage() os.Exit {
-	os.Exit{Code: 2, Message: "usage: nativeagree corpus -o DIR [-pkg NAME=FILE.ergo]... | nativeagree link -o DIR RUNTIME.o... | nativeagree ir -o DIR [-rows native.externs]... NAME=ergoir.json... | nativeagree ops ergoir.json | nativeagree forms [-rows native.externs]... ergoir.json | nativeagree externs ergoir.json"}
+	os.Exit{Code: 2, Message: "usage: nativeagree corpus -o DIR [-pkg NAME=FILE.ergo]... | nativeagree link -o DIR RUNTIME.o... | nativeagree ir -o DIR [-rows native.externs]... NAME=ergoir.json... | nativeagree ops ergoir.json | nativeagree forms [-rows native.externs]... ergoir.json | nativeagree externs ergoir.json | nativeagree frames EXE REPORT"}
 }
 
 let exeMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess}
@@ -347,6 +352,18 @@ func main() fails os.Exit needs os.Ambient {
 			}
 			for x in nativelower.ExternsCalled(file) {
 				io.Stdout.Print(x + "\n")
+			}
+		} else if args[0] == "frames" && args.Len() == 3 {
+			let img = debug.ReadImage(try readBytes(args[1])) catch {
+			case debug.BadTable as b:
+				return os.Exit{Code: 1, Message: "nativeagree: \(args[1]): \(b.Table): \(b.Reason)"}
+			}
+			for fr in debug.DefectFrames(img, (try readBytes(args[2])).Text()) {
+				if fr.Ok {
+					io.Stdout.Print("\(fr.Def)\t\(fr.File)\t\(fr.Line)\t\(fr.Col)\n")
+				} else {
+					io.Stdout.Print("?\n")
+				}
 			}
 		} else if args[0] == "forms" && args.Len() >= 2 {
 			let (rows, rest) = try rowsOf(args[1:args.Len()])

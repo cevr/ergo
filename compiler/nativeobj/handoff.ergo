@@ -568,7 +568,7 @@ func translateBody(img handoff.Image, types []TypeDef, fieldToIdx Map[int, int],
 			return Refused{Why: "\(fnName): unsupported handoff opcode \(opcode)"}
 		}
 	}
-	Func{Name: fnName, Params: sig.Params, Results: sig.Results, Slots: slots, Ops: ops, Lines: lines, Line: declPos.Line, Col: int(declPos.Column), File: declFile}
+	Func{Name: fnName, Params: sig.Params, Results: sig.Results, Slots: slots, Ops: ops, Lines: lines, Places: []Place{}, Line: declPos.Line, Col: int(declPos.Column), File: declFile}
 }
 
 // FromHandoff decodes and admits a frozen EIR v1 binary wire image against

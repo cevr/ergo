@@ -23,6 +23,16 @@ let DefectStatus = 2
 // ExitSym is compiler/nativert's process exit.
 let ExitSym = "ergo_sys_exit"
 
+// FramesSym is compiler/nativert's frame walk (ergo_frames.c): given a
+// frame pointer it writes one "\tpc 0x<hex>" line per return address to
+// fd 2, innermost first, after a defect's first line.
+let FramesSym = "ergo_frames_report"
+
+// TrapExitSym is the routine a trap calls after its report's first line:
+// it walks the frames from its own, so the first frame is the trapping
+// function, and exits with DefectStatus.
+let TrapExitSym = "ergo.defect.exit"
+
 func fnv32(s string) int {
 	let mut h = 2166136261
 	for i in 0..s.Len() {
@@ -129,7 +139,11 @@ func defectIndex(a mut objfmt.Amd64Asm, sym uint32) {
 	objfmt.CallSym(a, sym)
 }
 
+// exitDefect ends a defect routine: the frames from the routine's own
+// frame (its first return address is the defect site), then the exit.
 func exitDefect(a mut objfmt.Amd64Asm, o mut objfmt.Object) {
+	objfmt.MovRR(a, objfmt.X64Rdi, objfmt.X64Rbp)
+	objfmt.CallSym(a, objfmt.EnsureUndefSym(o, FramesSym))
 	objfmt.MovImm64(a, objfmt.X64Rdi, uint64(DefectStatus))
 	objfmt.CallSym(a, objfmt.EnsureUndefSym(o, ExitSym))
 }
@@ -175,6 +189,10 @@ func emitDefects(o mut objfmt.Object) fails nativeplan.NotLowered {
 	writeConst(&x, o, 2, nativeabi.IndexDefectNegTail)
 	exitDefect(&x, o)
 	try emitRoutine(o, IndexDefectSym, &x)
+	let mut t = objfmt.NewAmd64Asm()
+	objfmt.Prologue(&t, uint32(0))
+	exitDefect(&t, o)
+	try emitRoutine(o, TrapExitSym, &t)
 }
 
 func writeField(a mut objfmt.Amd64Asm, o mut objfmt.Object, p nativeobj.Package, t int, field int) fails nativeplan.NotLowered {
@@ -262,7 +280,8 @@ let StatsSym = "ergo_alloc_stats"
 // entry that cannot fail exits 0. Main writes what standard output holds
 // before it returns the status.
 func ExecutableWith(p nativeobj.Package, all []nativeobj.Package, entry EntrySpec) []byte fails nativeplan.NotLowered {
-	let mut o = try LowerPackage(p)
+	let (lo, obs) = try lowerWithObs(p)
+	let mut o = lo
 	let sym = objfmt.EnsureUndefSym(&o, nativeobj.SymName(p, entry.Func))
 	let mut a = objfmt.NewAmd64Asm()
 	if entry.Count {
@@ -310,10 +329,7 @@ func ExecutableWith(p nativeobj.Package, all []nativeobj.Package, entry EntrySpe
 		return nativeplan.Refuse("lower", "Label", "unbound label \(u.Label)")
 	}
 	bindLocalCalls(&o)
-	objfmt.WriteELF64(o) catch {
-	case objfmt.ObjError as e:
-		return nativeplan.Refuse("object", e.Op, e.Reason)
-	}
+	try writeObject(o, obs)
 }
 
 func exitWith(a mut objfmt.Amd64Asm, status int) {
