@@ -90,8 +90,73 @@ func Outside(units []Unit, std string) []types.Iface needs fs.Files {
 // with tables tab: held and have with the packages its imports reach that
 // held does not name, loaded from std, and their interfaces after have.
 func OutsideOne(imports []string, dir string, tab Tables, held []string, have []types.Iface, std string) ([]string, []types.Iface) needs fs.Files {
-	if std == "" {
+	let pkgs = outsidePkgs(imports, dir, held, std)
+	if pkgs.Len() == 0 {
 		return (held, have)
+	}
+	let mut h = held
+	for p in pkgs {
+		h = h.Append(p.Path)
+	}
+	(h, Interfaces(pkgs, tab.Ext, tab.Foreign, have))
+}
+
+// OutsideArts is OutsideOne with the Arts of the packages it loads, after
+// arts: each bound against its imports' frozen stores and loaded (not
+// typed), so an importer binds against it and types its members
+// (expr.Deps) as it does a package of the run's (Step).
+func OutsideArts(imports []string, dir string, tab Tables, held []string, have []types.Iface, arts Map[string, option.Option[Art]], std string, threads int) ([]string, []types.Iface, Map[string, option.Option[Art]]) needs fs.Files {
+	let pkgs = outsidePkgs(imports, dir, held, std)
+	if pkgs.Len() == 0 {
+		return (held, have, arts)
+	}
+	let mut h = held
+	for p in pkgs {
+		h = h.Append(p.Path)
+	}
+	let ifs = Interfaces(pkgs, tab.Ext, tab.Foreign, have)
+	let mut out = arts
+	let mut done = []bool{}
+	for _ in pkgs {
+		done = done.Append(false)
+	}
+	let mut left = pkgs.Len()
+	for left > 0 {
+		let mut progress = false
+		for pass in 0..2 {
+			if progress {
+				break
+			}
+			for i, p in pkgs {
+				if done[i] || (pass == 1 && progress) {
+					continue
+				}
+				let mut ready = true
+				for q in bind.Imports(p.Files) {
+					for j, r in pkgs {
+						if r.Path == q && j != i && !done[j] {
+							ready = false
+						}
+					}
+				}
+				if pass == 0 && !ready {
+					continue
+				}
+				let t = Tables{Ext: tab.Ext, Foreign: tab.Foreign, PkgName: p.Path[strings.LastIndex(p.Path, "/")+1 : p.Path.Len()], PkgPath: p.Path}
+				let u = Unit{Tab: t, Files: p.Files, Paths: []string{}, Path: p.Path, Dir: "."}
+				out[p.Path] = option.Some[Art]{Value: Prepare(u, out, ifs, threads)}
+				done[i] = true
+				left = left - 1
+				progress = true
+			}
+		}
+	}
+	(h, ifs, out)
+}
+
+func outsidePkgs(imports []string, dir string, held []string, std string) []task.Package needs fs.Files {
+	if std == "" {
+		return []task.Package{}
 	}
 	let mut need = false
 	for q in imports {
@@ -101,17 +166,38 @@ func OutsideOne(imports []string, dir string, tab Tables, held []string, have []
 		}
 	}
 	if !need {
-		return (held, have)
+		return []task.Package{}
 	}
-	let pkgs = Imported(imports, held, ModuleOf(dir), std)
-	if pkgs.Len() == 0 {
-		return (held, have)
+	Imported(imports, held, ModuleOf(dir), std)
+}
+
+// WithOutside is arts with the Arts of outside whose paths the files'
+// imports reach, transitively: a package reads only the outside packages
+// it imports, whichever unit loaded them first.
+func WithOutside(files []bind.File, arts Map[string, option.Option[Art]], outside Map[string, option.Option[Art]]) Map[string, option.Option[Art]] {
+	let mut out = arts
+	let mut queue = bind.Imports(files)
+	let mut i = 0
+	for i < queue.Len() {
+		let path = queue[i]
+		i = i + 1
+		if isSome(out.Get(path)) {
+			continue
+		}
+		match outside.Get(path) {
+		case option.Some{Value: o}:
+			match o {
+			case option.Some{Value: a}:
+				out[path] = o
+				for q in store.ImportPaths(a.Dep.S) {
+					queue = queue.Append(q)
+				}
+			case option.None:
+			}
+		case option.None:
+		}
 	}
-	let mut h = held
-	for p in pkgs {
-		h = h.Append(p.Path)
-	}
-	(h, Interfaces(pkgs, tab.Ext, tab.Foreign, have))
+	out
 }
 
 // Program is a run's units bound and loaded: each loaded package (Loaded)
