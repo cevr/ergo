@@ -26,9 +26,7 @@ func TestProcessHelper(t *testing.T) {
 	case "trap-term-spin":
 		signal.Ignore(syscall.SIGTERM)
 		_, _ = fmt.Fprintln(os.Stdout, "ready")
-		for {
-			time.Sleep(100 * time.Millisecond)
-		}
+		waitForever()
 	case "rlimit-data":
 		var rl syscall.Rlimit
 		if err := syscall.Getrlimit(syscall.RLIMIT_DATA, &rl); err != nil {
@@ -45,11 +43,19 @@ func TestProcessHelper(t *testing.T) {
 			os.Exit(3)
 		}
 		fmt.Printf("%d\n", sub.Process.Pid)
-		for {
-			time.Sleep(100 * time.Millisecond)
-		}
+		waitForever()
 	case "exit-zero":
 		os.Exit(0)
+	}
+}
+
+func waitForever() {
+	// A signal the helper is never sent: it waits with no timer and no
+	// CPU until a signal it does not ignore ends it.
+	never := make(chan os.Signal, 1)
+	signal.Notify(never, syscall.SIGUSR2)
+	for {
+		<-never
 	}
 }
 

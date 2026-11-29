@@ -11,9 +11,9 @@ import (
 	"runtime"
 	"syscall"
 	"testing"
-	"time"
 
 	"ergo.local/prototype/internal/ergobuild"
+	"ergo.local/prototype/internal/testwait"
 )
 
 const processChildWorkerSrc = `import fs
@@ -480,7 +480,7 @@ func buildProcessChildFixture(t *testing.T) (worker string, driver string) {
 func runProcessDriver(t *testing.T, mode string) {
 	t.Helper()
 	worker, driver := buildProcessChildFixture(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := testwait.Context(t, context.Background())
 	defer cancel()
 	cmd := exec.CommandContext(ctx, driver, mode, worker)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

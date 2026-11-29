@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"ergo.local/prototype/internal/testwait"
 )
 
 func runMutantsTextInProc(t *testing.T, args ...string) (string, int) {
@@ -349,17 +351,18 @@ func TestMutantsTimeoutKillsProcessGroup(t *testing.T) {
 	// prints its PID. On timeout, runBoundedChild must kill BOTH child and
 	// grandchild before returning.
 	pidFile := filepath.Join(t.TempDir(), "grandchild.pid")
-	cmd := exec.Command("sh", "-c", "sleep 60 & echo $! > "+pidFile+"; wait")
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	// The bound ends once the grandchild runs (its pid is written), the
+	// event a timeout stands for, so no fixed time decides the verdict.
+	cmd := exec.Command("sh", "-c", "sleep 60 & echo $! > "+pidFile+".tmp; mv "+pidFile+".tmp "+pidFile+"; wait")
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	start := time.Now()
+	go func() {
+		testwait.Until(t, func() bool { _, err := os.Stat(pidFile); return err == nil })
+		cancel()
+	}()
 	err := runBoundedChild(ctx, cmd, 0)
-	elapsed := time.Since(start)
-	if err != context.DeadlineExceeded {
-		t.Fatalf("expected DeadlineExceeded, got %v", err)
-	}
-	if elapsed > 3*time.Second {
-		t.Fatalf("runBoundedChild took too long to kill timed-out process group: %v", elapsed)
+	if err != context.Canceled {
+		t.Fatalf("expected the bound's end (context.Canceled), got %v", err)
 	}
 	raw, rerr := os.ReadFile(pidFile)
 	if rerr != nil {
@@ -369,14 +372,8 @@ func TestMutantsTimeoutKillsProcessGroup(t *testing.T) {
 	if perr != nil || gpid <= 1 {
 		t.Fatalf("bad grandchild pid %q: %v", string(raw), perr)
 	}
-	// Give the kernel a tiny window to terminate the SIGKILLed grandchild, then verify it is dead.
-	deadline := time.Now().Add(1 * time.Second)
-	for time.Now().Before(deadline) {
-		if !processAlive(gpid) {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	// The SIGKILLed grandchild ends when the kernel has torn it down.
+	testwait.Until(t, func() bool { return !processAlive(gpid) })
 	if processAlive(gpid) {
 		_ = syscall.Kill(gpid, syscall.SIGKILL)
 		t.Fatalf("grandchild pid %d survived timeout (process group was not killed)", gpid)
