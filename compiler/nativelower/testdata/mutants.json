@@ -6,7 +6,7 @@
       "origin": "nativelower",
       "file": "compiler/nativelower/lower.ergo",
       "decl": "normalize",
-      "from": "\tshiftImm(a, if IntSigned(k) { uint32(7) } else { uint32(5) }, r, n)\n",
+      "from": "\tshiftImm(a, if nativeplan.IntSigned(k) { uint32(7) } else { uint32(5) }, r, n)\n",
       "to": "\tshiftImm(a, uint32(5), r, n)\n",
       "rule": "A narrow signed result is sign-extended (SAR), an unsigned one zero-extended (SHR).",
       "killers": ["compiler/nativelower:NativeArithAgreesWithEval"]
@@ -34,9 +34,9 @@
     {
       "name": "nativelower-record-field-order",
       "origin": "nativelower",
-      "file": "compiler/nativelower/lower.ergo",
+      "file": "compiler/nativeplan/plan.ergo",
       "decl": "fieldWord",
-      "from": "\t\tn = n + try slotWords(p, p.Types[t].Fields[i].Type)\n",
+      "from": "\t\tn = n + try SlotWords(p, p.Types[t].Fields[i].Type)\n",
       "to": "\t\tn = n + 0\n",
       "rule": "A field's word is the words of the fields before it.",
       "killers": ["compiler/nativelower:NativeRecordsAgreeWithEval"]
@@ -84,7 +84,7 @@
     {
       "name": "nativelower-union-words-not-max",
       "origin": "nativelower r2",
-      "file": "compiler/nativelower/lower.ergo",
+      "file": "compiler/nativeplan/plan.ergo",
       "decl": "slotWords",
       "from": "\t\treturn 1 + most\n",
       "to": "\t\treturn 2\n",
@@ -96,8 +96,8 @@
       "origin": "nativelower r2",
       "file": "compiler/nativelower/lower.ergo",
       "decl": "inMemory",
-      "from": "\t(k == nativeobj.KStruct || k == nativeobj.KUnion) && try slotWords(p, t) > 2\n",
-      "to": "\t(k == nativeobj.KStruct || k == nativeobj.KUnion) && try slotWords(p, t) > 3\n",
+      "from": "\t(k == nativeobj.KStruct || k == nativeobj.KUnion || k == nativeobj.KSlice) && try nativeplan.SlotWords(p, t) > 2\n",
+      "to": "\t(k == nativeobj.KStruct || k == nativeobj.KUnion || k == nativeobj.KSlice) && try nativeplan.SlotWords(p, t) > 3\n",
       "rule": "An aggregate over 16 bytes is in the SysV memory class: it passes on the stack and returns through the hidden pointer.",
       "killers": ["compiler/nativelower:NativeWideRecordsAgreeWithEval", "compiler/nativelower:NativeUnionsAgreeWithEval"]
     },
@@ -266,7 +266,7 @@
       "origin": "nativelower extern",
       "file": "compiler/nativelower/extern.ergo",
       "decl": "externsUsed",
-      "from": "\t\t\t\treturn refuse(\"extern\", path+\".\"+name, \"\\(file.Strs[int(f.Name)]) calls it, and compiler/nativert's extern table has no runtime symbol for it\")\n",
+      "from": "\t\t\t\treturn nativeplan.Refuse(\"extern\", path+\".\"+name, \"\\(file.Strs[int(f.Name)]) calls it, and compiler/nativert's extern table has no runtime symbol for it\")\n",
       "to": "\t\t\t\tcontinue\n",
       "rule": "An extern compiler/nativert's table does not hold is refused by its name before any link (extern-absent-refused). Written unjudged in the backend crunch (2026-11-29).",
       "killers": [
