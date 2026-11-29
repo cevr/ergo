@@ -1,0 +1,169 @@
+// The restXml body rules a generated client reads and a provider writes
+// (Smithy's restXml protocol): an output's members with no HTTP binding
+// are child elements of the body's root element, each named by its member
+// (or the member's xmlName); a structure is an element holding its
+// members' elements; a list's items are elements named by the member
+// when it is flattened, or elements named by the list's member name
+// (member unless xmlName says) inside one element named by the member
+// when it is wrapped. An absent element is None, or an empty list.
+// Attributes and namespaces are not read.
+
+import option
+import strconv
+import strings
+import time
+import xml
+
+// Node is an element of a body: its name, the text directly inside it,
+// and its child elements in order.
+type Node { Name string, Text string, Children []Node }
+
+// Tree is body's root element, which must be named root.
+func Tree(body string, root string) Node fails Malformed {
+	let mut p = xml.NewParser(body, 64)
+	let mut open = []Node{}
+	for {
+		let t = p.Next() catch {
+		case xml.Malformed as m:
+			return Malformed{Reason: "a body that is not XML: \(m.Reason)"}
+		}
+		match t {
+		case xml.StartElement as s:
+			open = open.Append(Node{Name: s.Name, Text: "", Children: []Node{}})
+		case xml.CharData as c:
+			if open.Len() > 0 {
+				let i = open.Len() - 1
+				open[i] = Node{..open[i], Text: open[i].Text + c.Text}
+			}
+		case xml.EndElement:
+			let done = open[open.Len()-1]
+			open = open[0 : open.Len()-1]
+			if open.Len() == 0 {
+				if done.Name != root {
+					return Malformed{Reason: "a body whose root is <\(done.Name)>, not <\(root)>"}
+				}
+				return done
+			}
+			let i = open.Len() - 1
+			open[i] = Node{..open[i], Children: open[i].Children.Append(done)}
+		case xml.EndDocument:
+			return Malformed{Reason: "a body with no root element"}
+		case xml.Comment, xml.ProcInst:
+		}
+	}
+}
+
+// Read is n's first child element named name, read by read; None when n
+// has none.
+func Read[T](n Node, name string, read func(Node) T fails Malformed) option.Option[T] fails Malformed {
+	for c in n.Children {
+		if c.Name == name {
+			return option.Some[T]{try read(c)}
+		}
+	}
+	option.None
+}
+
+// ReadList is n's list member name, each item read by read: the children
+// named name when the list is flat, else the children named member of
+// n's first child named name.
+func ReadList[T](n Node, name string, member string, flat bool, read func(Node) T fails Malformed) []T fails Malformed {
+	let mut out = []T{}
+	for c in n.Children {
+		if c.Name == name {
+			if flat {
+				out = out.Append(try read(c))
+			} else {
+				for x in c.Children {
+					if x.Name == member {
+						out = out.Append(try read(x))
+					}
+				}
+				return out
+			}
+		}
+	}
+	out
+}
+
+// TextOf, IntOf and BoolOf read an element's text as a string, a number
+// and a flag.
+func TextOf(n Node) string fails Malformed { n.Text }
+
+func IntOf(n Node) int fails Malformed {
+	strconv.Atoi(strings.TrimSpace(n.Text)) catch {
+	case _:
+		return Malformed{Reason: "element \(n.Name) is not a number: \(n.Text)"}
+	}
+}
+
+func BoolOf(n Node) bool fails Malformed {
+	strconv.ParseBool(strings.TrimSpace(n.Text)) catch {
+	case _:
+		return Malformed{Reason: "element \(n.Name) is not a flag: \(n.Text)"}
+	}
+}
+
+// TimeOf reads an element's text as a timestamp written in f.
+func TimeOf(n Node, f Format) time.Time fails Malformed { try timeOf(strings.TrimSpace(n.Text), f, "element \(n.Name)") }
+
+// Document is a body: the XML declaration and the root element holding
+// content.
+func Document(root string, content string) string {
+	"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + Element(root, content)
+}
+
+// Element is content inside an element named name.
+func Element(name string, content string) string { "<" + name + ">" + content + "</" + name + ">" }
+
+// Optional is v's element named name, its content written by content;
+// nothing when v is None.
+func Optional[T](name string, v option.Option[T], content func(T) string) string {
+	match v {
+	case option.Some{x}:
+		Element(name, content(x))
+	case option.None:
+		""
+	}
+}
+
+// List is xs as the list member name, each item's content written by
+// content: an element named name for each item when flat, else one
+// element named name holding an element named member for each item;
+// nothing when xs is empty.
+func List[T](name string, member string, flat bool, xs []T, content func(T) string) string {
+	if xs.Len() == 0 {
+		return ""
+	}
+	let mut b = []string{}
+	for x in xs {
+		b = b.Append(Element(if flat { name } else { member }, content(x)))
+	}
+	if flat { strings.Join(b, "") } else { Element(name, strings.Join(b, "")) }
+}
+
+// ListsReadBack: a list List writes, flat or wrapped, beside another
+// list and a text member, ReadList reads back item for item, and Read
+// the text member; the other list's items are not this one's.
+law ListsReadBack(ns []int, flat bool, note int) {
+	let mut xs = []string{}
+	for n in ns {
+		xs = xs.Append("a&<\(n)>\"")
+	}
+	let other = []string{"o"}
+	let text = Optional("Note", option.Some[string]{"n<\(note)"}, xml.Escape)
+	let body = Document("R", List("Item", "member", flat, xs, xml.Escape)+text+List("Other", "member", flat, other, xml.Escape))
+	let root = Tree(body, "R") catch {
+	case _:
+		return false
+	}
+	let back = ReadList(root, "Item", "member", flat, TextOf) catch {
+	case _:
+		return false
+	}
+	let backNote = Read(root, "Note", TextOf) catch {
+	case _:
+		return false
+	}
+	back == xs && backNote == option.Some[string]{"n<\(note)"}
+}

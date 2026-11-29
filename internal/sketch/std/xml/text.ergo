@@ -196,6 +196,35 @@ func escape(t mut text, s string, attr bool) {
 	t.out = appendString(t.out, strings.Slice(s, from, s.Len()))
 }
 
+// Escape is s as an element's text, as Text writes it: &, <, > and a
+// carriage return as references, and each character XML cannot hold as
+// U+FFFD. A Parser reads it back as s held (EscapeReadsBack).
+func Escape(s string) string {
+	let mut t = text{out: []byte{}, stack: []element{}, depth: 0}
+	t.escape(s, false)
+	strings.FromBytes(t.out)
+}
+
+// EscapeReadsBack: the text a Parser reads in <a>Escape(s)</a> is s with
+// each character XML cannot hold as U+FFFD.
+law EscapeReadsBack(s string) {
+	let mut p = NewParser("<a>"+Escape(s)+"</a>", 0)
+	let mut got = ""
+	for {
+		let t = p.Next() catch {
+		case Malformed:
+			return false
+		}
+		match t {
+		case CharData as c:
+			got = got + c.Text
+		case EndDocument:
+			return got == held(s)
+		case StartElement, EndElement, Comment, ProcInst:
+		}
+	}
+}
+
 // Float writes f's shortest spelling that reads back as f (Go's 'g', -1).
 func Float(t mut text, f float64) {
 	t.enter()

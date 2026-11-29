@@ -182,28 +182,28 @@ func BoolIn(h []http.Field, name string) option.Option[bool] fails Malformed {
 func TimeIn(h []http.Field, name string, f Format) option.Option[time.Time] fails Malformed {
 	match http.Header(h, name) {
 	case option.Some{v}:
-		option.Some[time.Time]{try timeOf(v, f, name)}
+		option.Some[time.Time]{try timeOf(v, f, "header "+name)}
 	case option.None:
 		option.None
 	}
 }
 
-func timeOf(s string, f Format, name string) time.Time fails Malformed {
+func timeOf(s string, f Format, what string) time.Time fails Malformed {
 	match f {
 	case HTTPDate:
 		time.Parse(httpDate, s) catch {
 		case _:
-			return Malformed{Reason: "header \(name) is not an HTTP date: \(s)"}
+			return Malformed{Reason: "\(what) is not an HTTP date: \(s)"}
 		}
 	case DateTime:
 		time.Parse(time.RFC3339, s) catch {
 		case _:
-			return Malformed{Reason: "header \(name) is not a date-time: \(s)"}
+			return Malformed{Reason: "\(what) is not a date-time: \(s)"}
 		}
 	case EpochSeconds:
 		let n = strconv.ParseInt(s, 10, 64) catch {
 		case _:
-			return Malformed{Reason: "header \(name) is not epoch seconds: \(s)"}
+			return Malformed{Reason: "\(what) is not epoch seconds: \(s)"}
 		}
 		time.Unix(n, 0)
 	}
@@ -232,6 +232,19 @@ func PutBy[T](h []http.Field, name string, v option.Option[T], text func(T) stri
 	case option.None:
 	}
 	out
+}
+
+// PutList appends field name with xs's texts joined by "," (a header
+// list) when xs is not empty.
+func PutList[T](h []http.Field, name string, xs []T, text func(T) string) []http.Field {
+	if xs.Len() == 0 {
+		return h
+	}
+	let mut parts = []string{}
+	for x in xs {
+		parts = parts.Append(text(x))
+	}
+	h.Append(http.Field{Name: name, Value: strings.Join(parts, ",")})
 }
 
 // PutText appends field name with v's text when v is present.
