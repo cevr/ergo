@@ -1,0 +1,126 @@
+import compiler/syntax
+import dense
+import option
+
+type kindSeen { free Map[string, bool], seen Map[string, int], done Map[string, bool], out []Diag, file int }
+
+// ParamKinds is S108 at the first position of a function's unconstrained
+// bracket parameter whose kind disagrees with its earlier positions (the
+// Go checker's kindBracketParams, internal/sketch/check/decl.go; types.md,
+// Generics 1): after fails an error row, after needs a capability row,
+// elsewhere a type. A type and an error row join to the error row; any
+// other two kinds conflict. A parameter written as a type argument takes
+// its kind from the generic type's slot, which this part does not read, so
+// such a position adds nothing.
+func ParamKinds(k []syntax.Parsed) []Diag {
+	let mut out = []Diag{}
+	for f, p in k {
+		if p.Failed {
+			continue
+		}
+		for d in topDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KFuncDecl {
+				continue
+			}
+			let fd = syntax.FuncDeclOf(p.Tree, d)
+			let free = freeParams(p, fd.TypeParams)
+			if free.Len() == 0 {
+				continue
+			}
+			let mut st = kindSeen{free: free, seen: Map[string, int]{}, done: Map[string, bool]{}, out: []Diag{}, file: f}
+			kindWalk(p, &st, fd.Type, 0)
+			out = out.Concat(st.out)
+		}
+	}
+	out
+}
+
+func freeParams(p syntax.Parsed, tps dense.Opt[syntax.Node]) Map[string, bool] {
+	let mut out = Map[string, bool]{}
+	match dense.Unpack(tps) {
+	case option.Some{Value: l}:
+		match syntax.ViewOf(p.Tree, l) {
+		case syntax.FieldList as fl:
+			for i in 0..syntax.Len(fl.List) {
+				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
+				case syntax.Field as fd:
+					if !has(fd.Type) {
+						for j in 0..syntax.Len(fd.Names) {
+							out[textAt(p, syntax.Item(p.Tree, fd.Names, j))] = true
+						}
+					}
+				case _:
+				}
+			}
+		case _:
+		}
+	case option.None:
+	}
+	out
+}
+
+func kindWord(k int) string {
+	if k == 1 { "an error row" } else if k == 2 { "a capability row" } else { "a type" }
+}
+
+func kindWalkOpt(p syntax.Parsed, st mut kindSeen, x dense.Opt[syntax.Node], k int) {
+	match dense.Unpack(x) {
+	case option.Some{Value: y}:
+		kindWalk(p, st, y, k)
+	case option.None:
+	}
+}
+
+func kindWalkList(p syntax.Parsed, st mut kindSeen, l syntax.List, k int) {
+	for i in 0..syntax.Len(l) {
+		kindWalk(p, st, syntax.Item(p.Tree, l, i), k)
+	}
+}
+
+func kindWalk(p syntax.Parsed, st mut kindSeen, x dense.ID[syntax.Node], k int) {
+	match syntax.ViewOf(p.Tree, x) {
+	case syntax.Name:
+		kindObserve(p, st, x, k)
+	case syntax.FuncType as ft:
+		kindWalk(p, st, ft.Params, 0)
+		kindWalkOpt(p, st, ft.Results, 0)
+		kindWalkOpt(p, st, ft.Needs, 2)
+	case syntax.FieldList as fl:
+		kindWalkList(p, st, fl.List, k)
+	case syntax.Field as fd:
+		kindWalkOpt(p, st, fd.Type, k)
+	case syntax.ErrorRow as er:
+		kindWalkList(p, st, er.Types, 1)
+	case syntax.NeedsClause as nc:
+		kindWalkList(p, st, nc.Names, 2)
+	case syntax.ArrayType as at:
+		kindWalk(p, st, at.Elt, 0)
+	case syntax.StarExpr as se:
+		kindWalk(p, st, se.X, 0)
+	case syntax.TupleExpr as te:
+		kindWalkList(p, st, te.Elts, 0)
+	case _:
+	}
+}
+
+func kindObserve(p syntax.Parsed, st mut kindSeen, x dense.ID[syntax.Node], k int) {
+	let name = textAt(p, x)
+	if !isSome(st.free.Get(name)) || isSome(st.done.Get(name)) {
+		return
+	}
+	match st.seen.Get(name) {
+	case option.Some{Value: prev}:
+		if prev == k {
+			return
+		}
+		if (prev == 0 && k == 1) || (prev == 1 && k == 0) {
+			st.seen[name] = 1
+			return
+		}
+		st.done[name] = true
+		let at = syntax.NodePos(p, x)
+		st.out = st.out.Append(Diag{File: st.file, Offset: at, Length: syntax.NodeEnd(p, x) - at, Code: CodeType, Message: "\(name) is used as \(kindWord(prev)) and as \(kindWord(k)); a parameter has one kind (types.md, Generics 1)"})
+	case option.None:
+		st.seen[name] = k
+	}
+}

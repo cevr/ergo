@@ -262,20 +262,20 @@ func isKnownRecord(s store.Store, k Pkg, base dense.ID[store.TKey]) bool {
 	let bk = store.KindOfType(s, base)
 	if bk == store.KNamed {
 		let r = recOf(s, k, store.TypeNameText(s, store.ArgOf(s, base)))
-		return r >= 0 && !k.Recs[r].Op
+		return r >= 0 && !k.Recs[r].Op && !k.Recs[r].Derived
 	}
 	if bk == store.KInstance {
 		let o = store.OriginOfType(s, base)
 		if int(o.Import) == 0 {
 			let r = recOf(s, k, store.DeclText(s, int(o.Decl)))
-			return r >= 0 && !k.Recs[r].Op
+			return r >= 0 && !k.Recs[r].Op && !k.Recs[r].Derived
 		}
 		if int(o.Import) > 0 && int(o.Import) <= k.Ifaces.Len() {
 			let di = depOf(k, k.Ifaces[int(o.Import)-1].Path)
 			if di >= 0 {
 				let d = k.Deps[di]
 				let r = recOf(d.S, d.K, k.Ifaces[int(o.Import)-1].Decls[int(o.Decl)].Name)
-				return r >= 0 && !d.K.Recs[r].Op
+				return r >= 0 && !d.K.Recs[r].Op && !d.K.Recs[r].Derived
 			}
 		}
 	}

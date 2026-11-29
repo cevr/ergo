@@ -13,14 +13,8 @@ func instructionsCounted() bool { return false }
 // instructions.
 func measure(cmd *exec.Cmd) result {
 	start := time.Now()
-	err := cmd.Run()
-	res := result{wall: time.Since(start)}
-	if err != nil {
-		res.exit = -1
-		if ee, ok := err.(*exec.ExitError); ok {
-			res.exit = ee.ExitCode()
-		}
-	}
+	res := result{exit: exitOf(cmd.Run())}
+	res.wall = time.Since(start)
 	if cmd.ProcessState != nil {
 		res.user, res.sys = cmd.ProcessState.UserTime(), cmd.ProcessState.SystemTime()
 	}
