@@ -14,6 +14,7 @@ Pure domain module (`modules/atlas`) defining the core data types, capability co
 | `cutover` | Live server-to-server `CutoverLifecycle` (`CutoverQuiesce` -> `CutoverTransfer` -> `CutoverCommitted` -> `CutoverDone`), single-owner lease invariant, pre-commit rollback, post-commit fencing |
 | `memory` | Pure `Store` operation contract & laws, `Decide`/`Fold`/`Scope` state machine, and mutex/channel-backed `MemStore` covering commands, threads/edges, subagent trees, handles/wakes/holds, `ask_user_async`, prompt queues, pool windows/recovery, kernel snapshots/cuts, fenced leases, and `BootReconcile` |
 | `sqlite` | Durable WAL SQLite `Store` and `WALStore` implementing `memory.Store` with single-transaction `Decide -> Commit -> Act`, schema version fencing, `BootReconcile` recovery, and `SqliteAgreesWithMemory` + crash-reopen laws |
+| `stateimage` | Checked state image of every machine kind: per-kind `Layout` (fixed 64-bit words + text heap, pointer-free), header/table/section CRC-32C, format `Version` and schema fingerprints; `Images` operation type (`Put`, `Open` maps the file read-only and refuses `Truncated`, `ChecksumMismatch`, `UnknownVersion`, `NotAnImage`, `Malformed` before handing out the mapping; states read in place by `State`) with its laws on the host |
 
 ## Verification
 
