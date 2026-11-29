@@ -296,6 +296,86 @@ These units carry the [budgets and settled forks](architecture.md#budgets-and-se
 
 ---
 
+## Observability Units (2026-11-29)
+
+These units build [native observability](observability.md) (owner, 2026-11-29; [decision](../../decisions.md#owner-direction-2026-11-29)). `NB-PROFILER` is one of them; nothing below repeats it. Each Done line is red at `main` today because its package, command or law does not exist. Under the backend crunch rule each unit runs its own law and its package's focused tests; mutant rows are written and judged later.
+
+```text
+  OBS-API ──┬─► NB-PROFILER ─────────────┐
+            │                            ├─► BENCH-NATIVE
+  OBS-SYMBOLS ─┤                         │
+            ├─► OBS-TRACE ─► OBS-REPLAY ─┼─► OBS-ALLOC
+            │                            └─► OBS-STOP
+            └─► OBS-LIVE
+```
+
+Order: `OBS-API` and `OBS-SYMBOLS` (parallel), `NB-PROFILER`, `OBS-TRACE`, `OBS-REPLAY`, then `OBS-ALLOC`, `OBS-STOP`, `OBS-LIVE` and `BENCH-NATIVE` (parallel).
+
+### `OBS-API`. One Api, the Store and the Query Engine
+
+- **Goal:** the operation type `Observe` (`record`, `query`, `replay`, `bench`, `ps`) in `compiler/obs` with its laws, `obscli` and `obsmcp` written by `ergo gen cli` and `ergo gen mcp`, the five words routed in `compiler/cmd/ergo` (and given fate `available` in `cmd/ergo`'s table while Go lives), the `obs` class of the store with store ids and unique prefixes, the segment writer and the read-only mapped reader, the answer shape (`id`, `kind`, rows, `warnings`, `refusal`, `next`), the exit codes and the `Refusal` union, and the first view `host` (counters this host can open, `perf_event_paranoid`, `ptrace_scope`, the store's bytes). Long work is served by `ergo dev`.
+- **Waits on:** nothing that is not on main (std api, `ergo gen cli`/`mcp`, `ergo dev`, NB-B0's `opcount.Tree`); the `obs` class joins NB-12's cap when NB-12 lands.
+- **Laws:** `Agrees` (cli and mcp, generated); `StoreIdsAreUniquePrefixes` (seeded objects: a prefix names one object or answers `Ambiguous` with every candidate); `SegmentsRoundTrip` (written columns read back equal, a torn last segment is dropped and named).
+- **Done:** `bin/ergo query host` exits 0 and prints the host's counters and the store's bytes (red: unknown command); `bin/ergo test compiler/obs` (red: no package).
+
+### `OBS-SYMBOLS`. Symbol, Line, Frame and `.ergo_obs` Tables
+
+- **Goal:** `compiler/objfmt/debug`: the build id, `STT_FUNC` symbols named by definition id with sizes, DWARF 5 `.debug_line` with columns and `is_stmt`, `.eh_frame`, and the `.ergo_obs` section (definitions with semantic hash and revision, sites, machine arms, type layouts, runtime roots), in ELF64, Mach-O64 and the wasm custom section; the release tier's debug file in the store by build id; NB-11's patch rewrites a patched function's rows; the native defect report names Ergo frames from these tables.
+- **Waits on:** `NB-1` and `NB-1B` (on main), `NB-4` (on main), `SEMANTIC-FUNC-HASH-V1` (on main).
+- **Laws:** `LineTableNamesEveryPc` (seeded native programs: every address of `.text` maps to one function and to a position inside that function's span; on ELF, `addr2line` and `readelf --debug-dump=line` agree); `DefectFramesAgreeWithGoRoute` (in `TestNativeAgreesWithGoRoute`: a defect's Ergo frames equal).
+- **Done:** `bin/ergo test compiler/objfmt/debug` (red: no package).
+
+### `NB-PROFILER`. Counters, Regions, Samples and Hotspots
+
+- **Goal:** as in its brief: `std/profile` (`Region(name) { … }`, `Counters`, an operation type with laws and a memory provider), `runtime/native/ergo_profile.c` (the counter tree of `opcount.Tree` in C, `ERGO_PERF_FDS`, region begin and end writing `internal/stage`'s regions format, the sampler with `use_clockid` on `CLOCK_MONOTONIC`, frame-pointer unwinding in the dev tier and `.eh_frame` with user stacks in release), `ergo record` of a native program writing samples and regions to the store, the views `hotspots` (by Ergo function, with the resolved share) and `regions`, and the export `pprof` (`profile.proto`, read back by `internal/profmd` as the test). The baseline-versus-patched compare is `BENCH-NATIVE`'s `exp_… hotspots`, not a flag here. Linux first; macOS refuses `NotOnThisOs`.
+- **Waits on:** `OBS-API`, `OBS-SYMBOLS`, `NB-B0` (on main), `NB-4` (on main).
+- **Laws:** `RegionsNest` (children sum to at most the parent), `CountsAreMonotonic`, `DisabledProfilerCostsOneBranch` (counted against the program with regions compiled out), `ProfileRoundTrips` (pprof written and decoded equal).
+- **Done:** `bin/ergo record examples/native-hot` then `bin/ergo query <rec> hotspots` names `hot.Spin` first by instructions (red: unknown command; `examples/native-hot` is this unit's: one hot function).
+
+### `OBS-TRACE`. Native Trace Events
+
+- **Goal:** the task word `rec`, the per-worker rings and the writer; `call`/`call-exit` with the traced copy out of line in `compiler/nativelower`; `handler`, `release`, `panic`, task and machine events from `runtime/native`; the span from the task's context; one clock; the views `events`, `spans`, `tree`, `causes`, `waits`, `machines`, `actors`, `insights`, and the exports `otlp` and `perfetto`; `ERGO_TRACE`'s JSON Lines writer retires with Go.
+- **Waits on:** `OBS-API`, `OBS-SYMBOLS`; `NB-4` for call events (round 1), `NB-5` for task and machine events (round 2).
+- **Laws:** `OffCostIsOneBranchPerSite` (counted, seeded programs, against the same program with sites removed: `<= 2 × sites executed` instructions, equal allocations and system calls); `NativeTraceAgreesWithGoRoute` (for one schedule token the event sequences, times left out, are equal: `TestNativeAgreesWithGoRoute -explore`); `CausesFollowOnlyLinks` (the query's cause trace names only recorded links, as the Go route's `sketchc trace` laws do).
+- **Done:** `bin/ergo record examples/native-hello` then `bin/ergo query <rec> causes` (red: unknown command); `bin/ergo test compiler/obs/trace` (red: no package).
+
+### `OBS-REPLAY`. The Replay Log
+
+- **Goal:** under `ergo record`, the deterministic scheduler and the log of capability results and `extern c` results and written bytes; the replay runner; `ergo test` printing a `rec_…` per failing case (seed, case, token, build); `ReplayForeignThread` and `ReplayDiverged`.
+- **Waits on:** `OBS-TRACE`, `NB-5` (`ErgoSchedHooks`), `NB-3` (the `extern c` contract's `reads`/`in_buffer`).
+- **Laws:** `ReplayIsTheRun` (seeded programs with file, clock, random and network fakes and real host providers: the replay's event sequence and output equal the recording's); `ExploredTokenReplaysToItsFailure`.
+- **Done:** `bin/ergo test compiler/obs/replay` (red: no package).
+
+### `OBS-ALLOC`. Counted Replay, Allocation and RC Views
+
+- **Goal:** the counted build (per-site counters at every allocation, `dup`, `drop` and reuse site, extending NB-4E's `ERGO_RT_STATS` from totals to sites), run under the replay log; arena and actor-heap high-water events; the views `allocs`, `rc`, `heap` and `why` (static, from `compiler/perceus` facts, with counts when a recording is given).
+- **Waits on:** `OBS-REPLAY`, `NB-4E` (its counters and `RcCountsAgree`), `NB-4A` (on main).
+- **Laws:** `CountedReplayIsTheRun` (the counted run's events equal the recording's, else `ReplayDiverged`); `SiteCountsSumToTotals` (per-site counts sum to NB-4E's totals and agree with `VerifyStats` per site); `WhyNamesTheReason` (seeded programs whose one allocation has a known reason: escape, sharing, no reuse pair, outlived scope).
+- **Done:** `bin/ergo query examples/native-hello/hello/hello.ergo:1 why` answers (red: unknown command); `bin/ergo test compiler/obs/alloc` (red: no package).
+
+### `OBS-STOP`. Stops, Locals and Stepping by Replay
+
+- **Goal:** `ergo replay ID AT [CONDITION]`: the condition checked in `AT`'s scope, the probe compiled into the one function and patched by the resident compiler, typed values through derived printers, the `pt_…` object with every hit up to 10,000, and the views `stack`, `locals`, `next`, `back`, `in`, `out`; stops at an occurrence (`#n`) print the actor's full state.
+- **Waits on:** `OBS-REPLAY`, `OBS-SYMBOLS`, `NB-11` (one-function patch; until it lands a stop rebuilds the program, a cost the unit hands back measured).
+- **Laws:** `StopSeesWhatEvalSees` (seeded pure programs: the locals at each hit equal `compiler/eval`'s environment at the same position); `PatchedOneFunction` (counted: a stop lowers one function and patches one); `BadConditionIsADiagnostic`.
+- **Done:** `bin/ergo test compiler/obs/stop` (red: no package).
+
+### `OBS-LIVE`. `ergo ps`
+
+- **Goal:** `PTRACE_SEIZE` and `PTRACE_INTERRUPT`, `process_vm_readv` of the runtime roots, decoding by the type-layout table; the task tree, each actor's machine and state variant, mailbox lengths, heap marks; `PtraceDenied`, `NotOnThisOs`.
+- **Waits on:** `OBS-SYMBOLS`, `NB-5`, `OBS-API`.
+- **Laws:** `PsSeesTheTrace` (a native actor program run under the recorder and read by `ergo ps` at a quiescent point: each actor's state variant equals its last `decide` in the trace); `PsStopsOnce` (counted: one stop per read, no signal delivered).
+- **Done:** `bin/ergo ps` exits 0 and lists this user's Ergo programs (red: unknown command).
+
+### `BENCH-NATIVE`. `ergo bench` on the Native Route
+
+- **Goal:** std `bench`'s referee on a native meter (BN3 for native binaries: the counter tree around each fresh process, pinned inside its mask, under the memory bound), `ergo bench [PATH] [BASE]` with its mode decided by the counters' kinds (bench.md's mode flags collapse into that rule; this unit rewrites bench.md's "Sides and modes"), the attribution run per side with `DifferentInputs`, `NotEquivalent` and `DifferentToolchain`, the `exp_…` object with `hotspots`, `allocs` and `regions` diffs and `insights`, and NB-B0's ratchets read as experiments against their ratchet.
+- **Waits on:** `BN4a` (the `bench` declaration), `NB-PROFILER`, `OBS-ALLOC`.
+- **Laws:** the referee's laws (on main); `DifferentInputsAreRefused` (two sides that read different files never get a verdict); `AttributionNeverTimed` (no timed block runs with the recorder on).
+- **Done:** `bin/ergo bench examples/lru` exits 0 with a verdict per series against the merge base (red: no native meter; today `ergo bench` is not built).
+
+---
+
 ### `NB-8`. Law-Driven Optimization & Static `noalloc` Floor Proofs
 
 - **Owns:** `compiler/ssaopt/laws.ergo`, `compiler/ssaopt/bce.ergo`, `compiler/perceus/noalloc.ergo`, plus contract metadata hooks in `compiler/ir/` and `compiler/check/facts/`.

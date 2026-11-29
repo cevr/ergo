@@ -302,6 +302,55 @@ These sources inform traceability by construction ([traceability note](docs/rese
 | [rr](https://github.com/rr-debugger/rr/tree/c145f2f80e63e9627b79deed6e0d3eae0d658e38) `c145f2f8` (after 5.10.0), README; [Pernosco overview](https://pernos.co/about/overview/), read 2026-10-27 | Record once, then query the whole execution. Pernosco precomputes all states and tracks a value back to its sources. This is the long-term direction for `ergo trace`. | Full record and replay as the default. rr records the nondeterministic inputs of a run (system call results, signals, scheduling) and reconstructs every instruction by deterministic replay; Ergo records only checked effect boundaries, at a measured cost per event (traceability note, Measured overhead), and does not replay. |
 | [Replay.io docs](https://docs.replay.io/), read 2026-10-27 | A recording that an agent queries through an MCP server, starting from an overview call. This is the model for MCP `code.trace`. | A browser-runtime recorder; Ergo's events come from its own runtime and checker. |
 
+### Strobe and Effect's tracing, 2026-11-29
+
+The owner asked on 2026-11-29 for "observability … tracing, and kind of an understanding of allocations, everything that one would need a debugger to do, but in a kind of mcp or [CLI] driven way so that agents can introspect, benchmark, hill climb", naming Effect's tracing and Hona's strobe ([decision](docs/decisions.md#owner-direction-2026-11-29); design: [native observability](docs/specs/native-backend/observability.md)). Strobe's statistics were adopted on 2026-11-12 ([Benchmark referees](#benchmark-referees-2026-11-12), [bench](docs/specs/bench.md)); this section reads what that pass left out: its recordings, handles, views, refusals, clock, symbols and its CLI, daemon and MCP. Read on 2026-11-29, nothing built or run.
+
+Pins: strobe [`53da9502`](https://github.com/anomalyco/strobe/tree/53da950254324632d8abaaf830958622ea7e8c40) (`github.com/Hona/strobe` redirects to `anomalyco/strobe`; `README.md`, `skill/SKILL.md`, `SPEC.md` §1, §3, §6, §9.3, §10.1, §11, §12, §14, §16, §17); Effect [`effect-smol` `3a1128c7`](https://github.com/Effect-TS/effect-smol/tree/3a1128c7684e04d34d9f541f77adaac38a513056) (2026-07-14), `packages/effect/src/Tracer.ts`, `References.ts`, `Effect.ts` (`withSpan` L8338, `annotateCurrentSpan` L8036, `linkSpans` L8215, `fn` L13682), `internal/effect.ts` (span start and end on the `Clock`, L5567, L5687; `addSpanStackTrace`, L5627), `unstable/observability/OtlpTracer.ts`, `unstable/devtools/DevToolsClient.ts`.
+
+| Source | What it does | Ergo relation |
+| --- | --- | --- |
+| strobe `SPEC.md` §6 Clock | One monotonic timeline per recording; every source (trace, OS samples, helper) is mapped onto it, and a recording whose sources disagree by more than 1 ms is refused (`ClockUnsynced`). | Adopted: every event, sample and counter reading of an Ergo recording is stamped from `CLOCK_MONOTONIC`, the kernel's samples through `perf_event_attr.use_clockid`. |
+| strobe §1 rule 1, §10.1, §10.2 | "Valid or nothing": a validator refuses (exit 4) and names its fix; an analyser warns beside a kept number. | Have for bench (`Refused` carries no number); adopted for every observability command, with exit 4 and a typed refusal. |
+| strobe §3, §14, SKILL.md "Commands" | A recording is `rec_…`, an experiment `exp_…`; a unique prefix works; `query a..b VIEW` diffs two; a path to a `result.json` is read like an id. | Adopted as store ids `rec_`, `exp_`, `pt_` (a point of a replay). Ergo's **Handle** already names a declaration, so the ids are not called handles. |
+| strobe §1 rules 7 and 8, §17 | Each MCP tool is exactly a CLI command, its schema drawn from the CLI's flag table; five tools; "new questions become views or arguments, not new tools". | Have the projection (`ergo gen cli` and `ergo gen mcp` from one Api); adopted the rule: five commands, a new question is a view. |
+| strobe §16 | One daemon per user; long work runs there; CLI and MCP attach and detach. | Adopted through `ergo dev`, which is one per workspace and release: a second daemon is refused (NB-11). |
+| strobe §1 rule 3 | Timing and attribution never share a block; a mixed recording marks its times `perturbed`. | Adopted: a recording (attribution) and a bench block (counts) are separate runs. |
+| strobe §11.3, SKILL.md "insights" | Per series a verdict, ranked suspects with their source, and the commands to run next. | Adopted: every answer carries `next`, the commands that drill into it. |
+| strobe §12 | Symbols fetched by build ID into a cache; each hotspot view reports the share of samples that resolved. | Adopted: a release binary keeps its build id and its debug file lives in the store by that id; hotspots report the resolved share. |
+| strobe §11.4 | `strobe open` builds a Perfetto trace for a person to look at; numbers come only from strobe's views. | Adopted as an export view; no UI. |
+| strobe §1 rule 9 | Recordings stay local and owner-only; contents appear only with `--reveal`. | Adopted: values exist only in the replay log and in a stop's answer, which a person or agent asked for; files are mode 0600. |
+| strobe §5.5, §13.6 | `record pid:<n>`: a process strobe did not start, measured from outside. | Adopted as `ergo ps PID`, a live read that needs no code in the program. |
+| strobe §1 rule 5; §9.4; targets of §13 | No automated tests; power plan and CPU reservation; web, Electron, phones. | Rejected, as on 2026-11-12. |
+| Effect `Tracer.ts` L28-L43, L168, L585 | A `Tracer` is a service with one `span` method; the current span is the `ParentSpan` service in the fiber's context, so a fiber started inside inherits it; the default tracer makes in-memory `NativeSpan`s. | Have: `trace.Span` is a context value every task started inside inherits (G1). The recorder is the runtime's, chosen at the start of a run, not a provider in `with`: an event changes no value the program sees, so it needs no capability. |
+| Effect `withSpan`, `fn`, `annotateCurrentSpan`, `linkSpans` | A span is written by hand at each site; `Effect.fn` captures the call site's stack; attributes and links are added by calls. | Spans by construction: the checker knows every capability call, task, `with` and machine step, so the compiler emits them; the site is a static position (**Call site**), never a captured stack; links are the runtime's **Occurrence link**s. |
+| Effect `References.ts` (`TracerEnabled`, `TracerTimingEnabled`, `MinimumTraceLevel`); `Span.sampled` | Tracing and timing are switched per region; a span carries a sampling decision. | Off is one predictable branch per site with no switch per region; no per-event sampling (a cause trace needs the whole chain, [traceability](docs/research/traceability.md#sampling)). |
+| Effect `internal/effect.ts` L5567, L5687 | A span's start and end read the fiber's `Clock`, so a `TestClock` gives virtual span times. | Rejected for the trace's clock: program time is a value the program sees; the trace keeps one monotonic clock and records program time as an attribute. |
+| Effect `OtlpTracer.ts`, `DevToolsClient.ts` | Exporters are layers inside the program: OTLP over HTTP, or a WebSocket stream to the VS Code DevTools. | Rejected in the program (a network client in the runtime costs when unused); adopted as export views of a stored recording (OTLP JSON, pprof `profile.proto`, Perfetto). |
+
+Lowering paths: Gleam, ReScript and Elixir inherit their host's tracer and debugger (the BEAM's `dbg` and `observer`, the JS engine's inspector); none emits a span at an effect seam from its type checker. Go's own tooling (`runtime/trace`, pprof, delve) reads DWARF and a frame-pointer chain the compiler writes. Ergo's native route has to write its own tables, and can make them richer: definition ids, capability sites and type layouts come from the checker.
+
+| Item | Verdict | North Star reason | Ergo unit |
+| --- | --- | --- | --- |
+| One monotonic clock for every event, sample and counter of a recording | Adopt | Traceability: two clocks cannot order a sample against an event | OBS-TRACE, NB-PROFILER |
+| Store ids (`rec_`, `exp_`, `pt_`), unique prefix, `a..b` diffs | Adopt | Agent interpretability: every answer names what to drill into | OBS-API |
+| Five commands, a new question is a view; CLI = MCP | Adopt (projection already had) | Operability and agent introspection; minimal flags (owner, 2026-11-29) | OBS-API |
+| Valid or nothing, exit 4 with a typed refusal | Have (bench), adopt everywhere | Measured evidence beats familiar API names | OBS-API, BENCH-NATIVE |
+| Timing and attribution in separate runs | Adopt | Guarantees of a measurement | BENCH-NATIVE |
+| `next` commands in every answer | Adopt | Agent interpretability | OBS-API |
+| Debug files by build id in the store; resolved share reported | Adopt | Small binaries; truthful limits | OBS-SYMBOLS |
+| Perfetto, OTLP, pprof as exports | Adopt as views | Adoption through host interop, at zero program cost | OBS-TRACE, NB-PROFILER |
+| Outside-in read of a running process | Adopt (`ergo ps`) | Operability; zero cost when off | OBS-LIVE |
+| Owner-only files; values only where asked | Adopt | Guarantees: privacy | OBS-API |
+| Daemon per user | Reject (per workspace) | One daemon (NB-11) | — |
+| Spans as context values inherited by tasks | Have | Effect's guarantees | `trace.Span` (G1) |
+| Hand-written spans at sites | Reject | Traceability by construction | — |
+| Tracer as a provider in `with` | Reject | An event is no capability | — |
+| Program time as the trace's clock | Reject | One clock | — |
+| In-program exporters | Reject | Zero cost when off | — |
+| Per-event sampling | Reject | A cause trace needs every link | — |
+| CPU reservation, power plan, UI targets, no tests | Reject | As on 2026-11-12 | — |
+
 ### Owner direction references, 2026-11-02
 
 These sources inform the four north-star changes and the SIMD rule of 2026-11-02 ([decisions](docs/decisions.md#owner-direction-2026-11-02)). The owner asked which languages align most closely with Ergo's thinking on effectful code, using the phrase "like FAI and Roc", and named Fai: "https://github.com/Krzysztof-Cieslak/fai is the lang". Each source was opened on 2026-11-02 at the revision given; a source marked (nf) was not opened and supports no claim here. No row claims that Ergo currently supports the behavior it describes.
