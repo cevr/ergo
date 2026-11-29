@@ -104,6 +104,14 @@ func reached(c overlapCtx, ctxs []dense.ID[store.PNode], x dense.ID[syntax.Node]
 			case option.None:
 			}
 		case option.None:
+			let name = textAt(c.p, x)
+			for j, w in ctxs {
+				let (wf, row) = bind.RowOf(c.ps, w)
+				let q = c.files[wf].Parsed
+				if outsideName(c, x) && textAt(q, syntax.NodeAt(q.Tree, row)) == name && !slices.Contains(out, j) {
+					return (out.Append(j), seen)
+				}
+			}
 		}
 		return (out, seen)
 	}
@@ -114,4 +122,27 @@ func reached(c overlapCtx, ctxs []dense.ID[store.PNode], x dense.ID[syntax.Node]
 		sn = s2
 	}
 	(out, sn)
+}
+
+func outsideName(c overlapCtx, x dense.ID[syntax.Node]) bool {
+	match bind.ResolutionOf(c.u, c.ps, bind.PNodeOf(c.ps, c.f, x)) {
+	case bind.Outside:
+		true
+	case bind.NotUse:
+		match upNode(c, x) {
+		case option.Some{Value: up}:
+			match syntax.ViewOf(c.p.Tree, up) {
+			case syntax.CallExpr as call:
+				call.Fun != x && syntax.KindOf(c.p.Tree, call.Fun) == syntax.KIdent && (textAt(c.p, call.Fun) == "with" || textAt(c.p, call.Fun) == "within")
+			case syntax.ContextEntry:
+				true
+			case _:
+				false
+			}
+		case option.None:
+			false
+		}
+	case _:
+		false
+	}
 }

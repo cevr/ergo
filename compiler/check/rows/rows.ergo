@@ -321,6 +321,9 @@ func RowsWithLimit(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, thread
 		let d = pkgRefusalDiag(k)
 		out = out.Append(d)
 	}
+	if !verdict.Refused {
+		out = out.Concat(machineEntries(env, s, k, bodyCap))
+	}
 	(diag.Sorted(out), verdict)
 }
 
@@ -945,12 +948,12 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 		}
 		match esc {
 		case option.Some[dense.ID[syntax.Node]] as at:
-			let errs = store.OperandsOf(s, ops[ops.Len()-2])
+			let errs = boundRow(env, w, s, k, x, ops, store.OperandsOf(s, ops[ops.Len()-2]))
 			if checkSimple(w, s, errs) {
 				escape(w, at.Value, errs)
 			}
 		case option.None:
-			let errs = store.OperandsOf(s, ops[ops.Len()-2])
+			let errs = boundRow(env, w, s, k, x, ops, store.OperandsOf(s, ops[ops.Len()-2]))
 			if w.quiet == 0 && errs.Len() > 0 && checkSimple(w, s, errs) {
 				w.sites = w.sites.Append(site{at: x, kind: kUnhandled, extra: errs, lit: w.lit, decl: []dense.ID[store.TKey]{}})
 			}

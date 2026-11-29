@@ -1,0 +1,128 @@
+import compiler/check/bind
+import compiler/check/diag
+import compiler/check/expr
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import strings
+
+// machineEntries is S105 at each call in a machine's entry whose failure
+// nothing handles (the Go checker's machineentry.go): an entry is computed
+// once, at start, in a closed context as a package let's value is, so a
+// failure has no target to escape to.
+func machineEntries(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) []diag.Diag {
+	let mut out = []diag.Diag{}
+	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	for f, p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			match syntax.ViewOf(p.Tree, syntax.NodeAt(p.Tree, i)) {
+			case syntax.MachineEntry as me:
+				let mut w = walker{
+					file:   f,
+					errs:   []dense.ID[store.TKey]{},
+					uses:   []dense.ID[store.TKey]{},
+					errIDs: []uint32{},
+					useIDs: []uint32{},
+					known:  []bool{false, false},
+					tries:  0,
+					quiet:  0,
+					sites:  []site{},
+					lit:    false,
+					result: option.None,
+					meter:  store.NewMeter(bodyCap),
+				}
+				walk(env, &w, s, k, me.Value)
+				if w.meter.Out {
+					continue
+				}
+				match stepMismatch(env, s, k, f, me, names) {
+				case option.Some{Value: d}:
+					out = out.Append(d)
+				case option.None:
+				}
+				for st in w.sites {
+					if st.kind == kUnhandled && !st.lit {
+						let at = syntax.NodePos(p, st.at)
+						out = out.Append(unhandled(s, names, f, at, spanLen(p, at, syntax.NodeEnd(p, st.at)), st.extra))
+					}
+				}
+			case _:
+			}
+		}
+	}
+	out
+}
+
+// stepMismatch is S108 at a computed step entry (a call) whose type is no
+// func(S, E) Decision[S, O] of the machine's state S and signal E (the Go
+// checker's checkMachineStep; runtime.md, Machines and actors 1), read by
+// the texts of the types. A step written as a name is not read here.
+func stepMismatch(env rowEnv, s store.Store, k expr.Pkg, f int, me syntax.MachineEntry, names types.Names) option.Option[diag.Diag] {
+	let p = k.Parsed[f]
+	if syntax.TokText(p, me.Name) != "step" || syntax.KindOf(p.Tree, me.Value) != syntax.KCallExpr {
+		return option.None
+	}
+	let mut tname = ""
+	let mt = match dense.Unpack(bind.ParentOf(k.Ps, bind.PNodeOf(k.Ps, f, me.Value))) {
+	case option.Some{Value: up}:
+		match dense.Unpack(bind.ParentOf(k.Ps, up)) {
+		case option.Some{Value: g}:
+			let (_, row) = bind.RowOf(k.Ps, g)
+			match syntax.ViewOf(p.Tree, syntax.NodeAt(p.Tree, row)) {
+			case syntax.MachineType as m:
+				tname = declName(p, k.Ps, f, g)
+				m
+			case _:
+				return option.None
+			}
+		case option.None:
+			return option.None
+		}
+	case option.None:
+		return option.None
+	}
+	let n = bind.PNodeOf(k.Ps, f, me.Value)
+	if !dense.In(env.types, n) {
+		return option.None
+	}
+	let ty = match dense.Unpack(dense.Of(env.types, n)) {
+	case option.Some{Value: t}:
+		t
+	case option.None:
+		return option.None
+	}
+	if store.KindOfType(s, ty) != store.KSig {
+		return option.None
+	}
+	let state = srcOf(p, mt.State)
+	let signal = srcOf(p, mt.Signal)
+	let ops = store.OperandsOf(s, ty)
+	let ok = ops.Len() == 5 && types.Text(s, names, ops[0]) == state && types.Text(s, names, ops[1]) == signal && strings.HasPrefix(types.Text(s, names, ops[2]), "Decision[\(state), ")
+	if ok {
+		return option.None
+	}
+	let at = syntax.NodePos(p, me.Value)
+	option.Some{Value: diag.Diag{File: f, Offset: at, Length: spanLen(p, at, syntax.NodeEnd(p, me.Value)), Code: "S108", Message: "the step of machine \(tname) must have the type func(\(state), \(signal)) Decision[\(state), O], with any error and capability rows; it has the type \(types.Text(s, names, ty)) (runtime.md, Machines and actors 1)"}}
+}
+
+func srcOf(p syntax.Parsed, x dense.ID[syntax.Node]) string { syntax.SourceOf(p).Slice(syntax.NodePos(p, x), syntax.NodeEnd(p, x)) }
+
+func declName(p syntax.Parsed, ps bind.Parents, f int, n dense.ID[store.PNode]) string {
+	match dense.Unpack(bind.ParentOf(ps, n)) {
+	case option.Some{Value: up}:
+		let (_, row) = bind.RowOf(ps, up)
+		match syntax.ViewOf(p.Tree, syntax.NodeAt(p.Tree, row)) {
+		case syntax.TypeDecl as td:
+			srcOf(p, td.Name)
+		case _:
+			""
+		}
+	case option.None:
+		""
+	}
+}
