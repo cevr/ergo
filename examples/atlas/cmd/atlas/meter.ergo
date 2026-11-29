@@ -29,7 +29,7 @@ func meterTurnBody(turn int) string {
 	}
 }
 
-func meterClient(nowMs int64) direct.DirectClient fails os.Exit {
+func meterClient(nowMs int64, body own func(turn int) string) direct.DirectClient fails os.Exit {
 	let step = sync.NewRef(0)
 	let spec = direct.DirectClientSpec{
 		Driver:           adapter.AnthropicDirect,
@@ -47,7 +47,7 @@ func meterClient(nowMs int64) direct.DirectClient fails os.Exit {
 	direct.NewInMemoryDirectClient(spec, func(req http.Request) http.Response needs http.Streaming {
 		let _ = req
 		let n = sync.Modify(step, func(v int) (int, int) { (v + 1, v + 1) })
-		http.Response{Status: 200, Header: []http.Field{http.Field{Name: "Content-Type", Value: "text/event-stream"}}, Body: meterTurnBody(n)}
+		http.Response{Status: 200, Header: []http.Field{http.Field{Name: "Content-Type", Value: "text/event-stream"}}, Body: body(n)}
 	}) catch {
 	case direct.DirectProviderError, http.InvalidClient:
 		return failExit(1, "atlas meter-drill: the fake provider did not build")
@@ -69,7 +69,7 @@ func runMeterDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Forei
 		return failExit(1, "atlas meter-drill: the workspace did not build")
 	}
 	let mem = fstest.MemoryOf(fix)
-	let client = try meterClient(now)
+	let client = try meterClient(now, meterTurnBody)
 	let spec = direct.DirectLoopRunSpec{
 		ThreadID:           handle.ThreadID("impl-1"),
 		SessionID:          handle.SessionID("sess-1"),

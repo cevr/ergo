@@ -113,8 +113,8 @@ type poolRun {
 	nowMs int64,
 }
 
-func recordPoolTurn(store memory.Store, t meter.TurnSample) string {
-	let _ = meter.RecordTurn(store, t) catch {
+func recordPoolTurn(store memory.Store, id string, t meter.TurnSample) string {
+	let _ = meter.RecordTurn(store, id, t) catch {
 	case memory.StoreFailed as f:
 		return f.Reason
 	case memory.InvalidInput as f:
@@ -133,7 +133,7 @@ func runPoolStart(run poolRun, c direct.DirectClient, login string, start direct
 	let reports = direct.UsageReports(c)
 	let mut i = from
 	for i < reports.Len() {
-		let failed = recordPoolTurn(run.store, meter.TurnSample{Unit: start.Session, Session: start.Session, AtMs: nowMs, Model: string(start.Model), Usage: reports[i]})
+		let failed = recordPoolTurn(run.store, "\(start.StartID)-\(login)-turn-\(i)", meter.TurnSample{Unit: start.Session, Session: start.Session, AtMs: nowMs, Model: string(start.Model), Usage: reports[i]})
 		if failed != "" {
 			out("\(start.StartID): the meter did not record: \(failed)")
 		}
