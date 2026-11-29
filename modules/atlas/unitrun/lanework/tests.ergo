@@ -1,0 +1,28 @@
+// The Workspace laws over a lanework script in a folder of each case's own (TestAmbient): a stand-in for scripts/lanework/lanework.sh that keeps its contract (create <unit> <base> prints the lane's path, made where work keeps it, with a .git) and copies the origin, so no case makes a real lane.
+
+import exec
+import fs
+import fstest
+import os
+import github.com/cevr/ergo/modules/atlas/unitrun
+
+let onScript = context needs fstest.TestAmbient { unitrun.Workspace: scriptedLanes() }
+
+// StandIn is the stand-in for lanework.sh the laws run.
+let StandIn = "set -e\n[ \"$1\" = create ] || exit 2\ndst=\"$(dirname \"$ERGO_WORK_SOURCE\")/.work/$(basename \"$ERGO_WORK_SOURCE\")/$2\"\nmkdir -p \"$dst.partial/.git\"\ncp -R \"$ERGO_WORK_SOURCE/.\" \"$dst.partial/\"\nmv \"$dst.partial\" \"$dst\"\nprintf '%s\\n' \"$dst\"\n"
+
+func scriptedLanes() LaneWorkspaces needs fstest.TestAmbient {
+	let host = fs.NewTestHost()
+	with context { fs.Writes: host } {
+		fs.Writes.MkdirAll("origin/src") catch {
+		case fs.Denied, fs.Failed:
+		}
+		fs.Writes.WriteFile("origin/src/greet.txt", "hello\n") catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+		}
+		fs.Writes.WriteFile("lanework.sh", StandIn) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+		}
+	}
+	Over(exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())), host, "lanework.sh", "origin", "main")
+}

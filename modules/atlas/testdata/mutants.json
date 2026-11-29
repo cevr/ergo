@@ -2979,6 +2979,116 @@
       "killers": [
         "modules/atlas/providers/direct:AnAdmittedTurnAsksForTheLifetimeItsGapsChose"
       ]
+    },
+    {
+      "name": "atlas-serve-core-hold-admits-while-held",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/hold/hold.ergo",
+      "decl": "Admits",
+      "from": "\tcase option.Some[memory.OwnerHold]:\n\t\tfalse",
+      "to": "\tcase option.Some[memory.OwnerHold]:\n\t\ttrue",
+      "rule": "No starter (serve, take-over, pool daemon, wake, unit step) starts while the owner's hold is set.",
+      "killers": [
+        "modules/atlas/hold:law:OwnerHoldDown.NoStarterStartsWhileHeld",
+        "modules/atlas/hold:law:TheHoldIsOnTheLedger"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-anyone-releases-the-hold",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/memory/unitrun.ergo",
+      "decl": "decideHoldCmd",
+      "from": "\tcase CmdReleaseHold as c:\n\t\tif c.Who != OwnerRole() {",
+      "to": "\tcase CmdReleaseHold as c:\n\t\tif c.Who == \"\" {",
+      "rule": "Only the owner's role releases the owner's hold.",
+      "killers": [
+        "modules/atlas/hold:law:TheHoldIsOnTheLedger"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-unit-reruns-a-finished-check",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/unitrun/steps.ergo",
+      "decl": "NextStep",
+      "from": "\t\tif exits.Len() == 0 {\n\t\t\treturn DoCheck{Index: i, Round: round}",
+      "to": "\t\tif exits.Len() >= 0 {\n\t\t\treturn DoCheck{Index: i, Round: round}",
+      "rule": "A check the ledger records as finished in a round is not run again.",
+      "killers": [
+        "modules/atlas/unitrun:law:AResumedRunIsTheUninterruptedOne"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-unit-takes-a-round-too-many",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/unitrun/steps.ergo",
+      "decl": "NextStep",
+      "from": "\t\t\tif round < RoundsOf(b) {",
+      "to": "\t\t\tif round <= RoundsOf(b) {",
+      "rule": "A failing check sends the implementor another round only while the brief's rounds last; then the run ends on the failed check.",
+      "killers": [
+        "modules/atlas/unitrun:law:AResumedRunIsTheUninterruptedOne"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-memory-workspace-copied-again",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/unitrun/workspace.ergo",
+      "decl": "MakeOnce",
+      "from": "\tif dirThere(path) {\n\t\treturn false",
+      "to": "\tif dirThere(path + \"-x\") {\n\t\treturn false",
+      "rule": "A unit's workspace is made once: a second Make finds the one there.",
+      "killers": [
+        "modules/atlas/unitrun:law:Workspace.MadeOnce",
+        "modules/atlas/unitrun:law:AResumedRunIsTheUninterruptedOne"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-verifier-on-the-same-family",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/unitrun/brief.ergo",
+      "decl": "BriefRefusal",
+      "from": "\t\tif family == implFamily {",
+      "to": "\t\tif family == \"\\(implFamily)-x\" {",
+      "rule": "A unit's verifier runs on another provider family than its implementor.",
+      "killers": [
+        "modules/atlas/unitrun:law:ABriefRunsScriptedOnTwoFamilies"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-live-implementor-admitted",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/unitrun/brief.ergo",
+      "decl": "BriefRefusal",
+      "from": "\tif b.Implementor.Script == \"\" {",
+      "to": "\tif b.Implementor.Script == \"-\" {",
+      "rule": "A unit runs on scripted providers only: an implementor with no script would need a live provider, and is refused.",
+      "killers": [
+        "modules/atlas/unitrun:law:ABriefRunsScriptedOnTwoFamilies"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-long-login-printed-whole",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/session/mask.ergo",
+      "decl": "MaskLogin",
+      "from": "\tif label.Len() <= 4 {",
+      "to": "\tif label.Len() <= 400 {",
+      "rule": "A login label longer than four characters prints masked, never whole.",
+      "killers": [
+        "modules/atlas/session:law:AMaskedLoginHidesTheLabel"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-hold-line-prints-login",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/scope.ergo",
+      "decl": "HoldLines",
+      "from": "\t\t\tlines = lines.Append(\"hold: login \\(session.MaskLogin(login)) until \\(u)\")",
+      "to": "\t\t\tlines = lines.Append(\"hold: login \\(login) until \\(u)\")",
+      "rule": "A login hold's line prints its login masked.",
+      "killers": [
+        "modules/atlas/refusal:law:AHeldLoginPrintsMasked"
+      ]
     }
   ]
 }

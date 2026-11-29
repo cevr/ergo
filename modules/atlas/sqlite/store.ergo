@@ -366,6 +366,26 @@ func GetLeaseAndBoot(s Store, query memory.BootQuery) memory.BootLeaseView fails
 	try readOn(s.db, s.err, func() memory.BootLeaseView fails memory.StoreFailed needs sql.Tx { try queryLeaseAndBootTx(query) })
 }
 
+// GetOwnerHold queries the owner's hold from Store.
+func GetOwnerHold(s Store) option.Option[memory.OwnerHold] fails memory.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() option.Option[memory.OwnerHold] fails memory.StoreFailed needs sql.Tx { try queryOwnerHoldTx() })
+}
+
+// GetOwnerHold queries the owner's hold from WALStore.
+func GetOwnerHold(w WALStore) option.Option[memory.OwnerHold] fails memory.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() option.Option[memory.OwnerHold] fails memory.StoreFailed needs sql.Tx { try queryOwnerHoldTx() })
+}
+
+// GetUnitSteps queries run's steps from Store.
+func GetUnitSteps(s Store, run string) []memory.UnitStep fails memory.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() []memory.UnitStep fails memory.StoreFailed needs sql.Tx { try queryUnitStepsTx(run) })
+}
+
+// GetUnitSteps queries run's steps from WALStore.
+func GetUnitSteps(w WALStore, run string) []memory.UnitStep fails memory.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() []memory.UnitStep fails memory.StoreFailed needs sql.Tx { try queryUnitStepsTx(run) })
+}
+
 // GetRunLives queries every ended run from Store.
 func GetRunLives(s Store) []memory.RunLife fails memory.StoreFailed needs go.Foreign {
 	try readOn(s.db, s.err, func() []memory.RunLife fails memory.StoreFailed needs sql.Tx { try queryRunLivesTx() })

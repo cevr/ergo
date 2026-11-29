@@ -1,4 +1,5 @@
 import github.com/cevr/ergo/modules/atlas/handle
+import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/atlas/thread
 import github.com/cevr/ergo/modules/atlas/turn
@@ -441,6 +442,39 @@ type StartSteerInput {
 type StartSteerOutput {
 	StartID string,
 	Steer   string,
+}
+
+// UnitRunInput names a unit's brief by its path.
+type UnitRunInput {
+	Brief string,
+}
+
+// UnitRunStatus is where a unit run stands: handed back with its outcome, or held down by the owner before its next step.
+type UnitRunStatus = UnitRunEnded{Outcome memory.UnitOutcome} | UnitRunHeld{Who string, Why string, SinceMs int64, Next string}
+
+// UnitRunOutput is a unit run's status and its recorded steps, one line each.
+type UnitRunOutput {
+	Run    string,
+	Status UnitRunStatus,
+	Steps  []string,
+}
+
+// HoldDownInput is why the owner holds atlas down.
+type HoldDownInput {
+	Why string,
+}
+
+// HoldReleaseInput releases the owner's hold, with an optional note.
+type HoldReleaseInput {
+	Note string,
+}
+
+// HoldOutput is the owner's hold after the call: whether it is set, by whom, why and since when.
+type HoldOutput {
+	Held    bool,
+	Who     string,
+	Why     string,
+	SinceMs int64,
 }
 
 // UnitSteerInput is a steering message: the unit it is for, and its text.

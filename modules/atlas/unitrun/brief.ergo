@@ -1,0 +1,133 @@
+import fs
+import github.com/cevr/ergo/modules/atlas/adapter
+import json
+import strings
+
+// ThreadBrief is one thread of a unit: the driver it runs on (anthropic, codex or opencode-go) and the script of its scripted provider, one list of replies per round. A thread with no script would need a live provider, which this runner refuses.
+type ThreadBrief {
+	Driver string,
+	Script string,
+}
+
+// CheckBrief is one of a unit's checks: its name and the program and arguments it runs in the workspace.
+type CheckBrief {
+	Name string,
+	Argv []string,
+}
+
+// Brief is one unit to run: its name, the repository its workspace copies (relative to the brief's folder unless absolute) and how (temp, or lanework from Base), its implementor's prompt and thread, its checks, at most one verifier (on another provider family), and how many implementor rounds it gets before a failing check ends it (0: three).
+type Brief {
+	Unit        string,
+	Repo        string,
+	Workspace   string,
+	Base        string,
+	Prompt      string,
+	Implementor ThreadBrief,
+	Checks      []CheckBrief,
+	Verifier    []ThreadBrief,
+	MaxRounds   int,
+}
+
+// BadBrief is a brief that cannot be read or decoded, and why.
+type BadBrief { Reason string }
+
+// ParseBrief decodes a brief's JSON.
+func ParseBrief(text string) Brief fails BadBrief {
+	json.Decode(json.Codec[Brief]{MaxBytes: 1048576, MaxDepth: 16}, text) catch {
+	case json.Malformed as e:
+		return BadBrief{Reason: "the brief is not JSON: \(e.Reason)"}
+	case _:
+		return BadBrief{Reason: "the brief is not a unit brief"}
+	}
+}
+
+// DirOf is the folder of path.
+func DirOf(path string) string {
+	let cut = strings.LastIndex(path, "/")
+	if cut < 0 { "." } else if cut == 0 { "/" } else { path.Slice(0, cut) }
+}
+
+// Beside is rel read from the folder of the file at path, or rel itself when absolute.
+func Beside(path string, rel string) string {
+	if strings.HasPrefix(rel, "/") { rel } else { DirOf(path) + "/" + rel }
+}
+
+// ReadBrief reads and decodes the brief at path.
+func ReadBrief(path string) Brief fails BadBrief needs fs.Files {
+	let text = fs.Files.ReadFile(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return BadBrief{Reason: "cannot read the brief \(path)"}
+	}
+	try ParseBrief(text)
+}
+
+// RunOf is the run a brief names: one per unit.
+func RunOf(b Brief) string { "unit-" + b.Unit }
+
+// RoundsOf is how many implementor rounds b allows.
+func RoundsOf(b Brief) int { if b.MaxRounds > 0 { b.MaxRounds } else { 3 } }
+
+// DriverOf is the direct driver a thread brief names, and its provider family.
+func DriverOf(name string) (adapter.DriverKind, string) {
+	match name {
+	case "anthropic":
+		(adapter.AnthropicDirect, "anthropic")
+	case "codex":
+		(adapter.CodexDirect, "openai")
+	case "opencode-go":
+		(adapter.OpenCodeGoDirect, "opencode")
+	case _:
+		(adapter.ClaudeMeta, "")
+	}
+}
+
+// BriefRefusal is why b cannot run, or "": a unit name a workspace takes, known drivers, a script for every thread (no live provider), at least one check, at most one verifier, and the verifier on another provider family than the implementor.
+func BriefRefusal(b Brief) string {
+	if !ValidUnit(b.Unit) {
+		return "unit \(b.Unit) is not a workspace name (lower-case letters, digits and dashes)"
+	}
+	let (_, implFamily) = DriverOf(b.Implementor.Driver)
+	if implFamily == "" {
+		return "the implementor's driver \(b.Implementor.Driver) is not a direct driver atlas knows"
+	}
+	if b.Implementor.Script == "" {
+		return "the implementor has no script: a live provider needs an owner rule naming the run, and this runner takes scripted providers only"
+	}
+	if b.Checks.Len() == 0 {
+		return "the brief declares no check"
+	}
+	if b.Verifier.Len() > 1 {
+		return "a unit has at most one verifier"
+	}
+	for _, v in b.Verifier {
+		let (_, family) = DriverOf(v.Driver)
+		if family == "" {
+			return "the verifier's driver \(v.Driver) is not a direct driver atlas knows"
+		}
+		if family == implFamily {
+			return "the verifier runs on the implementor's provider family (\(family)); it must run on another"
+		}
+		if v.Script == "" {
+			return "the verifier has no script: a live provider needs an owner rule naming the run, and this runner takes scripted providers only"
+		}
+	}
+	""
+}
+
+// ABriefRunsScriptedOnTwoFamilies: a brief runs only on scripted providers, with a check, and with at most one verifier on another provider family than its implementor; changing any of these makes it a refusal.
+law ABriefRunsScriptedOnTwoFamilies(unit string) {
+	let name = laneName(unit)
+	let ok = Brief{Unit: name, Repo: "repo", Workspace: "temp", Base: "", Prompt: "p", Implementor: ThreadBrief{Driver: "anthropic", Script: "i.json"}, Checks: []CheckBrief{CheckBrief{Name: "c", Argv: []string{"true"}}}, Verifier: []ThreadBrief{ThreadBrief{Driver: "codex", Script: "v.json"}}, MaxRounds: 0}
+	let sameFamily = Brief{..ok, Verifier: []ThreadBrief{ThreadBrief{Driver: "anthropic", Script: "v.json"}}}
+	let liveImpl = Brief{..ok, Implementor: ThreadBrief{Driver: "anthropic", Script: ""}}
+	let liveVerifier = Brief{..ok, Verifier: []ThreadBrief{ThreadBrief{Driver: "codex", Script: ""}}}
+	let twoVerifiers = Brief{..ok, Verifier: []ThreadBrief{ThreadBrief{Driver: "codex", Script: "v.json"}, ThreadBrief{Driver: "opencode-go", Script: "w.json"}}}
+	let noCheck = Brief{..ok, Checks: []CheckBrief{}}
+	let mut refused = 0
+	for _, b in []Brief{sameFamily, liveImpl, liveVerifier, twoVerifiers, noCheck} {
+		if BriefRefusal(b) != "" {
+			refused = refused + 1
+		}
+	}
+	BriefRefusal(ok) == "" && refused == 5 && RoundsOf(ok) == 3
+}
