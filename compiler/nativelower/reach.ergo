@@ -1,0 +1,95 @@
+import compiler/ir
+import option
+import strings
+
+// rowText is the text of slot j of IR row at of body b, or "" when the
+// slot is no text (a type, a value, an operator or a name: slots 3, 4, 5
+// and 8 of an expression, compiler/ir's kinds).
+func rowText(file ir.File, b ir.Body, at int, j int) string {
+	let k = ir.KindOf(b.Kind[at])
+	if k.Class != ir.TExpr || j >= k.Slots.Len() {
+		return ""
+	}
+	let s = k.Slots[j]
+	if s != uint8(3) && s != uint8(4) && s != uint8(5) && s != uint8(8) {
+		return ""
+	}
+	let w = if j == 0 {
+		b.A[at]
+	} else if k.Slots.Len() <= 2 {
+		b.B[at]
+	} else {
+		b.Extra[int(b.B[at])+j-1]
+	}
+	if int(w) < file.Strs.Len() { file.Strs[int(w)] } else { "" }
+}
+
+// Reached is file with only the functions a run of root can call: root,
+// and each function a reached body names (a call, a function value, a
+// type's method by its name: an interface call reaches every method of
+// that name). A function no run calls is not lowered, so an extern only it
+// calls is not refused.
+func Reached(file ir.File, root string) ir.File {
+	let mut byName = Map[string, int]{}
+	let mut byMethod = Map[string, []int]{}
+	for i, f in file.Funcs {
+		let name = file.Strs[int(f.Name)]
+		byName = byName.Put(name, i)
+		let dot = strings.LastIndex(name, ".")
+		if dot >= 0 {
+			let m = name[dot+1 : name.Len()]
+			byMethod = byMethod.Put(m, match byMethod.Get(m) {
+			case option.Some as xs:
+				xs.Value.Append(i)
+			case option.None:
+				[]int{i}
+			})
+		}
+	}
+	let mut seen = Map[int, bool]{}
+	let mut work = []int{}
+	match byName.Get(root) {
+	case option.Some as r:
+		seen = seen.Put(r.Value, true)
+		work = work.Append(r.Value)
+	case option.None:
+		return file
+	}
+	for work.Len() > 0 {
+		let i = work[work.Len()-1]
+		work = work[0 : work.Len()-1]
+		let b = file.Funcs[i].Body
+		for at in 0..b.Kind.Len() {
+			for j in 0..ir.KindOf(b.Kind[at]).Slots.Len() {
+				let t = rowText(file, b, at, j)
+				if t == "" {
+					continue
+				}
+				let mut hits = match byMethod.Get(t) {
+				case option.Some as xs:
+					xs.Value
+				case option.None:
+					[]int{}
+				}
+				match byName.Get(t) {
+				case option.Some as n:
+					hits = hits.Append(n.Value)
+				case option.None:
+				}
+				for h in hits {
+					if seen.Get(h) == option.None {
+						seen = seen.Put(h, true)
+						work = work.Append(h)
+					}
+				}
+			}
+		}
+	}
+	let mut funcs = []ir.Func{}
+	for i, f in file.Funcs {
+		if seen.Get(i) != option.None {
+			funcs = funcs.Append(f)
+		}
+	}
+	ir.File{..file, Funcs: funcs}
+}

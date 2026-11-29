@@ -1,7 +1,10 @@
 import compiler/ir
 import compiler/native
 import compiler/nativeobj
+import compiler/nativert
+import compiler/objfmt
 import option
+import slices
 import strings
 
 // IRSource is a package as the Go IR builder writes it: its import path
@@ -16,6 +19,10 @@ type IRSource { Path string, Text string }
 // passes as nil) and its poll, a function of no work: a native program
 // runs one task that nothing interrupts yet (NB-5's scheduler polls).
 func UnitOfIR(src IRSource) (native.Unit, ir.Head) fails NotLowered {
+	try unitOf(src, true)
+}
+
+func unitOf(src IRSource, reach bool) (native.Unit, ir.Head) fails NotLowered {
 	let pre = ir.ReadHead(src.Text) catch {
 	case ir.Malformed as m:
 		return refuse("ir", "head", m.Why)
@@ -35,9 +42,15 @@ func UnitOfIR(src IRSource) (native.Unit, ir.Head) fails NotLowered {
 		records = records.Append(native.RecordDecl{Name: elem, PkgPath: "", Exported: false, Fields: []native.FieldDecl{}})
 	case option.None:
 	}
-	let (file, head) = ir.ReadProgram(src.Text, extra, extraSigs) catch {
+	let (whole, head) = ir.ReadProgram(src.Text, extra, extraSigs) catch {
 	case ir.Malformed as m:
 		return refuse("ir", "read", m.Why)
+	}
+	let file = match head.Entry {
+	case option.Some[ir.HeadEntry] as e:
+		if reach { Reached(whole, e.Value.Func) } else { whole }
+	case option.None:
+		whole
 	}
 	let mut sigOf = Map[string, native.Sig]{}
 	for f in head.Funcs.Concat(extraSigs) {
@@ -55,8 +68,13 @@ func UnitOfIR(src IRSource) (native.Unit, ir.Head) fails NotLowered {
 	}
 	let mut ifaces = []native.IfaceDecl{}
 	let mut aliases = []native.AliasDecl{}
+	let exitFields = exitFieldTypes(head)
 	for t in head.Types {
 		if t.Params.Len() > 0 {
+			continue
+		}
+		if t.Kind == "defined" && slices.Contains(exitFields, t.Name) {
+			aliases = aliases.Append(native.AliasDecl{Name: t.Name, Of: t.Of})
 			continue
 		}
 		if t.Kind == "struct" {
@@ -75,7 +93,8 @@ func UnitOfIR(src IRSource) (native.Unit, ir.Head) fails NotLowered {
 			aliases = aliases.Append(native.AliasDecl{Name: t.Name, Of: t.Of})
 		}
 	}
-	let u = native.Unit{Path: src.Path, Name: base(src.Path), File: if file.Files.Len() > 0 { file.Files[0] } else { "main.ergo" }, IR: file, Sigs: sigs, Records: records, Unions: []native.UnionDecl{}, Interfaces: ifaces, Globals: []native.GlobalDecl{}, Inits: []string{}, Imports: []native.ImportUnit{}, Aliases: aliases}
+	let imports = externImports(if reach { try externsUsed(file) } else { externsKnown(file) })
+	let u = native.Unit{Path: src.Path, Name: base(src.Path), File: if file.Files.Len() > 0 { file.Files[0] } else { "main.ergo" }, IR: file, Sigs: sigs, Records: records, Unions: []native.UnionDecl{}, Interfaces: ifaces, Globals: []native.GlobalDecl{}, Inits: []string{}, Imports: imports, Aliases: aliases}
 	(u, head)
 }
 
@@ -84,7 +103,7 @@ func UnitOfIR(src IRSource) (native.Unit, ir.Head) fails NotLowered {
 // function, its name then its ops' names. The counted guards read it.
 func OpsOfIR(src IRSource) []string fails NotLowered {
 	let (u, _) = try UnitOfIR(src)
-	let p = Coalesced(Inlined(try Dispatched(try packageOf(u))))
+	let p = Coalesced(Inlined(try Dispatched(Externed(try packageOf(u), try externsUsed(u.IR)))))
 	let mut out = []string{}
 	for f in p.Funcs {
 		let mut b = strings.NewBuilder()
@@ -110,10 +129,8 @@ func BuildIR(src IRSource, count bool) []byte fails NotLowered {
 	case option.None:
 		return refuse("entry", "head", "the IR head states no entry: the package holds no Go main")
 	}
-	if entry.Host.Len() > 0 {
-		return refuse("entry", "host", "main needs \(strings.Join(entry.Host, ", ")) of the host, which the native route does not provide yet")
-	}
-	let p = try packageOf(u)
+	let p = Externed(try packageOf(u), try externsUsed(u.IR))
+	try hostUnused(p, entry)
 	let mut envWords = -1
 	for t, td in p.Types {
 		if td.Kind == nativeobj.KStruct && td.Name == entry.Env {
@@ -123,5 +140,244 @@ func BuildIR(src IRSource, count bool) []byte fails NotLowered {
 	if envWords < 0 {
 		return refuse("entry", "env", "the environment \(entry.Env) is not a lowered record")
 	}
-	try ExecutableWith(p, []nativeobj.Package{p}, EntrySpec{Func: entry.Func, EnvWords: envWords, Fails: entry.Fails, Count: count})
+	try ExecutableWith(p, []nativeobj.Package{p}, EntrySpec{Func: entry.Func, EnvWords: envWords, Fails: entry.Fails, Count: count, Exit: try exitSpecOf(p, entry), Texts: option.Some[[]RecordText]{Value: try textsOf(p, head)}})
+}
+
+// hostUnused refuses the program when it calls an operation of a
+// capability the host provides (the entry's Host, a field of its
+// environment): the native route provides none yet, and leaves each such
+// field zero, which no op of a program that never calls it can tell.
+func hostUnused(p nativeobj.Package, entry ir.HeadEntry) fails NotLowered {
+	if entry.Host.Len() == 0 {
+		return
+	}
+	let mut env = -1
+	for t, td in p.Types {
+		if td.Kind == nativeobj.KStruct && td.Name == entry.Env {
+			env = t
+		}
+	}
+	if env < 0 {
+		return refuse("entry", "env", "the environment \(entry.Env) is not a lowered record")
+	}
+	for h in entry.Host {
+		let mut ht = -1
+		for fd in p.Types[env].Fields {
+			if fd.Name == h {
+				ht = fd.Type
+			}
+		}
+		for f in p.Funcs {
+			for op in f.Ops {
+				match op {
+				case nativeobj.CallIface as c:
+					if f.Slots[c.Iface] == ht {
+						return refuse("entry", "host", "\(f.Name) calls \(h), a capability the host provides, which the native route does not provide yet")
+					}
+				case _:
+				}
+			}
+		}
+	}
+}
+
+// exitFieldTypes are the types of the exit cause's fields the head
+// declares (the entry's Exit): the runtime's, of a basic kind, so the
+// native route lays each out as its kind. No other defined type is.
+func exitFieldTypes(head ir.Head) []string {
+	let mut out = []string{}
+	match head.Entry {
+	case option.Some[ir.HeadEntry] as e:
+		match e.Value.Exit {
+		case option.Some[ir.HeadExit] as x:
+			for t in head.Types {
+				if t.Name == x.Value.Type {
+					for f in t.Fields {
+						out = out.Append(f.Type)
+					}
+				}
+			}
+		case option.None:
+		}
+	case option.None:
+	}
+	out
+}
+
+// exitSpecOf is the entry's exit cause as types of p: NoExit when the head
+// states none; the record and its fields the head names, else a refusal.
+func exitSpecOf(p nativeobj.Package, entry ir.HeadEntry) ExitSpec fails NotLowered {
+	let x = match entry.Exit {
+	case option.Some[ir.HeadExit] as x:
+		x.Value
+	case option.None:
+		return NoExit()
+	}
+	for t, td in p.Types {
+		if td.Kind == nativeobj.KStruct && td.Name == x.Type {
+			let mut code = -1
+			let mut message = -1
+			for i, f in td.Fields {
+				if f.Name == x.Code && IntWidth(p.Types[f.Type].Kind) > 0 {
+					code = i
+				}
+				if f.Name == x.Message && p.Types[f.Type].Kind == nativeobj.KString {
+					message = i
+				}
+			}
+			if code < 0 || message < 0 {
+				return refuse("entry", "exit", "the exit cause \(x.Type) has no int field \(x.Code) and string field \(x.Message)")
+			}
+			return ExitSpec{Type: t, Code: code, Message: message}
+		}
+	}
+	refuse("entry", "exit", "the exit cause \(x.Type) is not a lowered record")
+}
+
+// textsOf are the texts of the records the IR head states one for, as
+// types of p.
+func textsOf(p nativeobj.Package, head ir.Head) []RecordText fails NotLowered {
+	let mut out = []RecordText{}
+	for ht in head.Types {
+		if ht.Text.Len() == 0 {
+			continue
+		}
+		for t, td in p.Types {
+			if td.Kind != nativeobj.KStruct || td.Name != ht.Name {
+				continue
+			}
+			let mut fields = []TextField{}
+			for x in ht.Text {
+				let mut at = -1
+				for i, f in td.Fields {
+					if f.Name == x.Field {
+						at = i
+					}
+				}
+				if at < 0 {
+					return refuse("ir", "text", "the text of \(ht.Name) names \(x.Field), which is not its field")
+				}
+				fields = fields.Append(TextField{Label: x.Label, Field: at})
+			}
+			out = out.Append(RecordText{Type: t, Fields: fields})
+		}
+	}
+	out
+}
+
+// RefusalsOfIR are, for each function of the IR file src in order (every
+// function of the file, not only the entry's reach), why the native route
+// does not lower it, "" when it does: compiler/native's refusal of its
+// body alone (native.Refusals), an extern it calls that the runtime's
+// table does not hold, or the refusal of the lowering of its ops in the
+// package of the functions that pass those. A function that calls one
+// that does not lower is refused by that call.
+func RefusalsOfIR(src IRSource) []FuncRefusal fails NotLowered {
+	let (u, _) = try unitOf(src, false)
+	let mut out = native.Refusals(u) catch {
+	case nativeobj.Malformed as m:
+		return refuse("ir", "malformed", m.Why)
+	}
+	let n = u.IR.Funcs.Len()
+	let nameOf = func(fi int) string { u.IR.Strs[int(u.IR.Funcs[fi].Name)] }
+	for fi in 0..n {
+		let why = externRefusal(ir.File{..u.IR, Funcs: []ir.Func{u.IR.Funcs[fi]}})
+		if why != "" {
+			out[fi] = nameOf(fi) + ": extern " + why + " is not in the runtime's table"
+		}
+	}
+	for {
+		let mut keep = []int{}
+		let mut funcs = []ir.Func{}
+		let mut sigs = []native.Sig{}
+		for fi in 0..n {
+			if out[fi] == "" {
+				keep = keep.Append(fi)
+				funcs = funcs.Append(u.IR.Funcs[fi])
+				sigs = sigs.Append(u.Sigs[fi])
+			}
+		}
+		let res = lowerEach(native.Unit{..u, IR: ir.File{..u.IR, Funcs: funcs}, Sigs: sigs}) catch {
+		case NotLowered as r:
+			let colon = strings.Index(r.Why, ": ")
+			let mut blamed = -1
+			for fi in keep {
+				if colon > 0 && nameOf(fi) == r.Why[0:colon] {
+					blamed = fi
+				}
+			}
+			if blamed >= 0 {
+				out[blamed] = r.Why
+				continue
+			}
+			for fi in keep {
+				out[fi] = r.Stage + " " + r.Kind + ": " + r.Why
+			}
+			break
+		}
+		for k, fi in keep {
+			out[fi] = res[k]
+		}
+		break
+	}
+	let mut rs = slices.WithCapacity[FuncRefusal](n)
+	for fi in 0..n {
+		let at = int(u.IR.Funcs[fi].Pos.File)
+		rs = rs.Append(FuncRefusal{Func: nameOf(fi), File: if at < u.IR.Files.Len() { u.IR.Files[at] } else { "" }, Why: out[fi]})
+	}
+	rs
+}
+
+// FuncRefusal is one function of an IR file, the source file it is in,
+// and why the native route does not lower it ("" when it does).
+type FuncRefusal { Func string, File string, Why string }
+
+// externsKnown are the externs of the table the IR file's bodies call,
+// each once; an extern the table does not hold is left out.
+func externsKnown(file ir.File) []nativert.Extern {
+	let mut out = []nativert.Extern{}
+	for f in file.Funcs {
+		let es = externsUsed(ir.File{..file, Funcs: []ir.Func{f}}) catch {
+		case NotLowered:
+			continue
+		}
+		for e in es {
+			let mut seen = false
+			for x in out {
+				seen = seen || x.Path == e.Path && x.Name == e.Name
+			}
+			if !seen {
+				out = out.Append(e)
+			}
+		}
+	}
+	out
+}
+
+func externRefusal(file ir.File) string {
+	let _ = externsUsed(file) catch {
+	case NotLowered as r:
+		return r.Kind
+	}
+	""
+}
+
+// lowerEach is, for each function of the unit sub, the refusal of the
+// lowering of its ops ("" when they lower), when the package lowers.
+func lowerEach(sub native.Unit) []string fails NotLowered {
+	let p = Coalesced(Inlined(try Dispatched(Externed(try packageOf(sub), try externsUsed(sub.IR)))))
+	try Escaped(p)
+	let mut out = slices.Repeat[string]([]string{""}, sub.IR.Funcs.Len())
+	for f in p.Funcs {
+		let mut o = objfmt.NewObject(objfmt.ArchX86_64)
+		lowerFunc(&o, p, f) catch {
+		case NotLowered as r:
+			for k, g in sub.IR.Funcs {
+				if sub.IR.Strs[int(g.Name)] == f.Name {
+					out[k] = f.Name + ": " + r.Stage + " " + r.Kind + ": " + r.Why
+				}
+			}
+		}
+	}
+	out
 }

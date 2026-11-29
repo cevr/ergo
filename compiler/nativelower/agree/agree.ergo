@@ -256,6 +256,60 @@ func EscapeSource(k int) string {
 	"import task\n\n" + head + "func run(s int) int {\n\twith context { Counter: Adder{Step: s} } {\n\t\tlet t = task.Go() { twice(s) }\n\t\tt.Wait()\n\t}\n}\n\nfunc main() fails Stop {\n\tlet mut v = 0\n\tfor i in 0..1 {\n\t\tv = run(i + \(step))\n\t}\n\tif v % 3 != 0 {\n\t\treturn Stop{Code: v}\n\t}\n}\n"
 }
 
+// Externs are the corpus kinds of func main programs, built as Contexts
+// are, that call externs the runtime implements: std io's Stdout through
+// its host, whose Print and Println call runtime/v1's IOPrint.
+func Externs() []string { []string{"extern"} }
+
+// ExternSource is the seeded func main of seed k: it provides io.Stdout
+// by io.NewHost() in "with context" and prints from main and from a
+// function that needs io.Stdout, by Print, n lines of words picked by
+// the seed; odd seeds then fail with Stop{Code}. (Println concatenates
+// a string, which the native route does not lower yet.)
+func ExternSource(k int) string {
+	let n = k%4 + 1
+	let at = k / 4 % 5
+	let mut b = strings.NewBuilder()
+	b.WriteString("import io\n\ntype Stop { Code int }\n\nfunc word(i int) string {\n\tif i % 3 == 0 {\n\t\treturn \"fizz\"\n\t}\n\tif i % 5 == 0 {\n\t\treturn \"buzz\"\n\t}\n\t\"plain\"\n}\n\n")
+	b.WriteString("func say(i int) needs io.Stdout {\n\tio.Stdout.Print(word(i))\n\tio.Stdout.Print(\" \")\n\tio.Stdout.Print(word(i + 1))\n\tio.Stdout.Print(\"\\n\")\n}\n\n")
+	b.WriteString(if k%2 == 0 { "func main() needs Ambient {\n" } else { "func main() fails Stop needs Ambient {\n" })
+	b.WriteString("\twith context { io.Stdout: io.NewHost() } {\n\t\tio.Stdout.Print(\"start\\n\")\n\t\tfor i in 0..\(n) {\n\t\t\tsay(i + \(at))\n\t\t}\n")
+	if k%2 == 1 {
+		b.WriteString("\t\tio.Stdout.Print(word(\(at)))\n\t\treturn Stop{Code: \(n + at)}\n")
+	}
+	b.WriteString("\t}\n}\n")
+	b.String()
+}
+
+// Exits are the corpus kinds of func main programs, built as Contexts
+// are, that end by a failure: main's exit cause, std os's Exit, whose
+// status is its Code, or another record, whose status is 1 and whose text
+// goes to standard error.
+func Exits() []string { []string{"exit"} }
+
+// ExitSource is the seeded func main of seed k, failing at a loop's end
+// with one of three failures picked by the seed: os.Exit with a code
+// (1..125 or 129..192) and a message (empty on some seeds), a user record
+// Exit with fields Code and Message (the exit cause's shape, not its
+// type), or a record of three fields declared in another order than Go
+// lays them out, one lowercase.
+func ExitSource(k int) string {
+	let codes = []int{1, 2, 7, 64, 125, 129, 150, 192}
+	let code = codes[k/3%codes.Len()]
+	let msg = if k/24%2 == 0 { "bye \(k)" } else { "" }
+	let head = "import os\n\ntype Exit { Code int, Message string }\n\ntype Stop { tag string, Code int, Why string }\n\n"
+	let tail = "func main() fails os.Exit | Exit | Stop {\n\tlet mut v = 0\n\tfor i in 0..\(k%5 + 1) {\n\t\tv = v + i\n\t}\n"
+	let fail = match k % 3 {
+	case 0:
+		"\tif v >= 0 {\n\t\treturn os.Exit{Code: \(code), Message: \"\(msg)\"}\n\t}\n"
+	case 1:
+		"\tif v >= 0 {\n\t\treturn Exit{Code: v + \(code), Message: \"\(msg)\"}\n\t}\n"
+	case _:
+		"\tif v >= 0 {\n\t\treturn Stop{tag: \"t\(k)\", Code: v, Why: \"\(msg)\"}\n\t}\n"
+	}
+	head + tail + fail + "}\n"
+}
+
 // MainKindSource is the source of a kind of Mains for seed k.
 func MainKindSource(kind string, k int) string {
 	if kind == "main" {

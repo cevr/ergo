@@ -450,7 +450,7 @@ func importedTarget(p nativeobj.Package, name string) bool {
 }
 
 func emitCall(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj.Call) fails NotLowered {
-	if targetIndex(c.p, x.Target) < 0 && !importedTarget(c.p, x.Target) {
+	if targetIndex(c.p, x.Target) < 0 && !importedTarget(c.p, x.Target) && !isExternSym(x.Target) {
 		return refuse("lower", "Call foreign", "call of \(x.Target) outside the package and its imports")
 	}
 	let mut dstTypes = []int{}
@@ -832,8 +832,9 @@ func emitJumpIf(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.JumpIf, to uint32) f
 		objfmt.BindLabel(a, skip)
 		return
 	}
-	if IntWidth(k) == 0 {
-		return refuse("lower", "JumpIf on "+kindName(k), "only integer and bool comparisons are lowered")
+	let ptrEq = k == nativeobj.KPtr && (x.Cond == nativeobj.CEq || x.Cond == nativeobj.CNe)
+	if IntWidth(k) == 0 && !ptrEq {
+		return refuse("lower", "JumpIf on "+kindName(k), "only integer, bool and pointer-equality comparisons are lowered")
 	}
 	loadWord(a, c.fr, x.A, 0, rax)
 	loadWord(a, c.fr, x.B, 0, rcx)
@@ -1109,7 +1110,7 @@ func executableOf(p nativeobj.Package, all []nativeobj.Package) []byte fails Not
 	let mainSym = objfmt.EnsureUndefSym(&o, nativeobj.SymName(p, if entry == EntryMain || entry == EntryFail { "main" } else { "Main" }))
 	let mut a = objfmt.NewAmd64Asm()
 	if entry == EntryFail {
-		try emitFailEntry(&a, &o, all, mainSym, 0)
+		try emitFailEntry(&a, &o, all, mainSym, 0, NoExit(), p, option.None)
 	} else {
 		objfmt.Prologue(&a, uint32(0))
 		objfmt.CallSym(&a, mainSym)

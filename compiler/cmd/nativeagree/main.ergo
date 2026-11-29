@@ -30,7 +30,7 @@ import os
 import strings
 
 func usage() os.Exit {
-	os.Exit{Code: 2, Message: "usage: nativeagree corpus -o DIR [-pkg NAME=FILE.ergo]... | nativeagree link -o DIR RUNTIME.o... | nativeagree ir -o DIR NAME=ergoir.json..."}
+	os.Exit{Code: 2, Message: "usage: nativeagree corpus -o DIR [-pkg NAME=FILE.ergo]... | nativeagree link -o DIR RUNTIME.o... | nativeagree ir -o DIR NAME=ergoir.json... | nativeagree ops ergoir.json | nativeagree forms ergoir.json"}
 }
 
 let exeMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess}
@@ -247,11 +247,11 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes {
 			manifest.WriteString(try emitMain(dir, kind+"\(c)", kind, k, agree.MainKindSource(kind, k)))
 		}
 	}
-	for kind in agree.Contexts().Concat(agree.Escapes()) {
+	for kind in agree.Contexts().Concat(agree.Escapes()).Concat(agree.Externs()).Concat(agree.Exits()) {
 		for c in 0..agree.Cases {
 			let k = agree.Seed(c)
 			let name = kind + "\(c)"
-			try write(dir+"/"+name+".ergo", if kind == "escape" { agree.EscapeSource(k) } else { agree.ContextSource(k) })
+			try write(dir+"/"+name+".ergo", if kind == "escape" { agree.EscapeSource(k) } else if kind == "extern" { agree.ExternSource(k) } else if kind == "exit" { agree.ExitSource(k) } else { agree.ContextSource(k) })
 			try write(dir+"/"+name+".eval", "error\ncompiler/eval does not run a func main")
 			manifest.WriteString("\(name) \(kind) \(k) main\n")
 		}
@@ -319,6 +319,15 @@ func main() fails os.Exit needs os.Ambient {
 				return os.Exit{Code: 1, Message: "nativeagree: " + n.Stage + " " + n.Kind + ": " + n.Why}
 			}
 			io.Stdout.Print(strings.Join(lines, "\n") + "\n")
+		} else if args[0] == "forms" && args.Len() == 2 {
+			let text = try readBytes(args[1])
+			let rs = nativelower.RefusalsOfIR(nativelower.IRSource{Path: "main", Text: text.Text()}) catch {
+			case nativelower.NotLowered as n:
+				return os.Exit{Code: 1, Message: "nativeagree: " + n.Stage + " " + n.Kind + ": " + n.Why}
+			}
+			for r in rs {
+				io.Stdout.Print(r.File + "\t" + r.Func + "\t" + r.Why + "\n")
+			}
 		} else {
 			return usage()
 		}

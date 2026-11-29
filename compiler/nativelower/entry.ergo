@@ -1,5 +1,6 @@
 import compiler/nativeobj
 import compiler/objfmt
+import option
 import slices
 
 let writeIntSym = "ergo.entry.writeint"
@@ -209,12 +210,45 @@ func callEntry(a mut objfmt.Amd64Asm, sym uint32, envWords int) {
 // none), and whether it returns the program's failure. Count builds the
 // executable a leak check runs instead: it runs the entry, drops its
 // failure, and exits 0 when no block the runtime allocated is live, else
-// LeakStatus.
-type EntrySpec { Func string, EnvWords int, Fails bool, Count bool }
+// LeakStatus. Exit is main's exit cause, the IR head's fact (ExitSpec).
+// Texts, when the IR head states them, are the texts of the records a
+// failure is reported by; then a record without one is not reported.
+type EntrySpec { Func string, EnvWords int, Fails bool, Count bool, Exit ExitSpec, Texts option.Option[[]RecordText] }
+
+// RecordText is the text of the record Type (a type of p): its fields
+// in the text's order, each its label and its field's index.
+type RecordText { Type int, Fields []TextField }
+
+// TextField is one field of a record's text.
+type TextField { Label string, Field int }
+
+// ExitSpec is main's exit cause as types of p: the record Type (-1: the
+// program has none) whose failure ends the program with the status its
+// field Code holds, after its field Message on standard error (when it is
+// not empty), as runtime/v1's exit report does (reportExit).
+type ExitSpec { Type int, Code int, Message int }
+
+// NoExit is the ExitSpec of a program whose failures have no exit cause.
+func NoExit() ExitSpec { ExitSpec{Type: -1, Code: -1, Message: -1} }
 
 // LeakStatus is the exit status of a Count executable that leaves a
 // block live.
 let LeakStatus = 3
+
+// WriteStatus is the exit status of a Count executable whose held
+// standard output reached the host in more writes than runtime/v1's
+// buffer makes (compiler/nativert, ergo_stdout_over_budget): the counted
+// cost of the externs that print.
+let WriteStatus = 4
+
+// FlushSym writes what standard output holds (compiler/nativert,
+// ergo_stdout_flush); OverBudgetSym is the runtime's count of its writes
+// against the buffer's (ergo_stdout_over_budget).
+let FlushSym = "ergo_stdout_flush"
+
+let OverBudgetSym = "ergo_stdout_over_budget"
+
+let runSym = "ergo.entry.run"
 
 // StatsSym is the runtime's allocation statistics (compiler/nativert,
 // ergo_alloc_stats): a record of five words returned through memory, its
@@ -223,7 +257,8 @@ let StatsSym = "ergo_alloc_stats"
 
 // ExecutableWith lowers p and adds the C-ABI main that runs entry: a
 // failing entry's failure is reported as emitFailEntry reports it, an
-// entry that cannot fail exits 0.
+// entry that cannot fail exits 0. Main writes what standard output holds
+// before it returns the status.
 func ExecutableWith(p nativeobj.Package, all []nativeobj.Package, entry EntrySpec) []byte fails NotLowered {
 	let mut o = try LowerPackage(p)
 	let sym = objfmt.EnsureUndefSym(&o, nativeobj.SymName(p, entry.Func))
@@ -245,15 +280,30 @@ func ExecutableWith(p nativeobj.Package, all []nativeobj.Package, entry EntrySpe
 		objfmt.Je(&a, none)
 		exitWith(&a, LeakStatus)
 		objfmt.BindLabel(&a, none)
+		objfmt.CallSym(&a, objfmt.EnsureUndefSym(&o, FlushSym))
+		objfmt.CallSym(&a, objfmt.EnsureUndefSym(&o, OverBudgetSym))
+		let within = objfmt.NewLabel(&a)
+		objfmt.CmpImm32(&a, rax, 0)
+		objfmt.Je(&a, within)
+		exitWith(&a, WriteStatus)
+		objfmt.BindLabel(&a, within)
 		exitWith(&a, 0)
 	} else if entry.Fails {
-		try emitFailEntry(&a, &o, all, sym, entry.EnvWords)
+		try emitFailEntry(&a, &o, all, sym, entry.EnvWords, entry.Exit, p, entry.Texts)
 	} else {
 		objfmt.Prologue(&a, uint32(16+8*entry.EnvWords))
 		callEntry(&a, sym, entry.EnvWords)
 		exitWith(&a, 0)
 	}
-	let _ = objfmt.EmitAmd64Func(&o, "main", objfmt.BindGlobal, &a) catch {
+	try emitRoutine(&o, runSym, &a)
+	let mut m = objfmt.NewAmd64Asm()
+	objfmt.Prologue(&m, uint32(16))
+	objfmt.CallSym(&m, objfmt.EnsureUndefSym(&o, runSym))
+	objfmt.StoreMem(&m, rax, objfmt.X64Rbp, -8)
+	objfmt.CallSym(&m, objfmt.EnsureUndefSym(&o, FlushSym))
+	objfmt.LoadMem(&m, rax, objfmt.X64Rbp, -8)
+	objfmt.Epilogue(&m, uint32(16))
+	let _ = objfmt.EmitAmd64Func(&o, "main", objfmt.BindGlobal, &m) catch {
 	case objfmt.UndefinedLabel as u:
 		return refuse("lower", "Label", "unbound label \(u.Label)")
 	}
@@ -269,7 +319,33 @@ func exitWith(a mut objfmt.Amd64Asm, status int) {
 	objfmt.Epilogue(a, uint32(16))
 }
 
-func emitFailEntry(a mut objfmt.Amd64Asm, o mut objfmt.Object, ps []nativeobj.Package, mainSym uint32, envWords int) fails NotLowered {
+// emitExitCause reports a failure of the exit cause x (a type of p): its
+// message, when not empty, and a newline on standard error, then its code
+// as the status. The code is one an exit may have (1..125, 129..192): its
+// type is refined so (os.Code), so runtime/v1's out-of-range report is not
+// reached from a checked program. A failure of another type goes on.
+func emitExitCause(a mut objfmt.Amd64Asm, o mut objfmt.Object, p nativeobj.Package, x ExitSpec) fails NotLowered {
+	let next = objfmt.NewLabel(a)
+	objfmt.LoadMem(a, rax, objfmt.X64Rbp, -8)
+	objfmt.MovImm64(a, rcx, uint64(TypeWord(p, x.Type)))
+	objfmt.CmpRR(a, rax, rcx)
+	objfmt.Jne(a, next)
+	let mw = try fieldWord(p, x.Type, x.Message)
+	let quiet = objfmt.NewLabel(a)
+	dataField(a, rdx, mw+1)
+	objfmt.CmpImm32(a, rdx, 0)
+	objfmt.Je(a, quiet)
+	dataField(a, objfmt.X64Rsi, mw)
+	objfmt.MovImm64(a, objfmt.X64Rdi, uint64(2))
+	objfmt.CallSym(a, objfmt.EnsureUndefSym(o, WriteSym))
+	writeConst(a, o, 2, "\n")
+	objfmt.BindLabel(a, quiet)
+	dataField(a, rax, try fieldWord(p, x.Type, x.Code))
+	objfmt.Epilogue(a, uint32(16))
+	objfmt.BindLabel(a, next)
+}
+
+func emitFailEntry(a mut objfmt.Amd64Asm, o mut objfmt.Object, ps []nativeobj.Package, mainSym uint32, envWords int, exit ExitSpec, ep nativeobj.Package, texts option.Option[[]RecordText]) fails NotLowered {
 	objfmt.Prologue(a, uint32(16+8*envWords))
 	callEntry(a, mainSym, envWords)
 	let failed = objfmt.NewLabel(a)
@@ -280,21 +356,42 @@ func emitFailEntry(a mut objfmt.Amd64Asm, o mut objfmt.Object, ps []nativeobj.Pa
 	objfmt.StoreMem(a, rax, objfmt.X64Rbp, -8)
 	objfmt.StoreMem(a, rdx, objfmt.X64Rbp, -16)
 	let mut seen = []int{}
+	if exit.Type >= 0 {
+		try emitExitCause(a, o, ep, exit)
+		seen = seen.Append(TypeWord(ep, exit.Type))
+	}
 	for p in ps {
 		for t, td in p.Types {
 			if !textable(p, t) || slices.Contains(seen, TypeWord(p, t)) {
 				continue
 			}
 			seen = seen.Append(TypeWord(p, t))
+			let text = match texts {
+			case option.Some[[]RecordText] as ts:
+				let mut found option.Option[[]TextField] = option.None
+				for rt in ts.Value {
+					if rt.Type == t {
+						found = option.Some[[]TextField]{Value: rt.Fields}
+					}
+				}
+				match found {
+				case option.Some[[]TextField] as f:
+					f.Value
+				case option.None:
+					continue
+				}
+			case option.None:
+				declaredText(td)
+			}
 			let next = objfmt.NewLabel(a)
 			objfmt.LoadMem(a, rax, objfmt.X64Rbp, -8)
 			objfmt.MovImm64(a, rcx, uint64(TypeWord(p, t)))
 			objfmt.CmpRR(a, rax, rcx)
 			objfmt.Jne(a, next)
 			writeConst(a, o, 2, "error: "+td.Name+"{")
-			for i, f in td.Fields {
-				writeConst(a, o, 2, (if i > 0 { " " } else { "" })+f.Name+":")
-				try writeField(a, o, p, t, i)
+			for i, f in text {
+				writeConst(a, o, 2, (if i > 0 { " " } else { "" })+f.Label+":")
+				try writeField(a, o, p, t, f.Field)
 			}
 			writeConst(a, o, 2, "}\n")
 			exitWith(a, 1)
@@ -302,4 +399,12 @@ func emitFailEntry(a mut objfmt.Amd64Asm, o mut objfmt.Object, ps []nativeobj.Pa
 		}
 	}
 	trap(a)
+}
+
+func declaredText(td nativeobj.TypeDef) []TextField {
+	let mut out = []TextField{}
+	for i, f in td.Fields {
+		out = out.Append(TextField{Label: f.Name, Field: i})
+	}
+	out
 }
