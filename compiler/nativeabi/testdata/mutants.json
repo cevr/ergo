@@ -2,6 +2,36 @@
   "about": "compiler/nativeabi: pure-Ergo DoD ABI contract mirror covering Perceus RC capacity encoding, C11 struct alignment and padding, builtin runtime ABI layouts, and runtime symbol table contracts.",
   "mutants": [
     {
+      "name": "nativeabi-scope-ended-offset",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/scope.ergo",
+      "decl": "ScopeEndedOff",
+      "from": "let ScopeEndedOff = uint32(60)\n",
+      "to": "let ScopeEndedOff = uint32(56)\n",
+      "rule": "ScopeEndedOff is the C11 offset of ErgoScope.ended after the 32-byte exits cause and the n count; a lowering that reads another byte forks onto ended scopes.",
+      "killers": ["compiler/nativeabi:law:ScopeLayoutHolds"]
+    },
+    {
+      "name": "nativeabi-scope-raised-is-failed",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/scope.ergo",
+      "decl": "ScopeRaised",
+      "from": "let ScopeRaised = uint32(2)\n",
+      "to": "let ScopeRaised = uint32(1)\n",
+      "rule": "A raised cause and a lone typed failure are different status words: a catch matches only ScopeFailed.",
+      "killers": ["compiler/nativeabi:law:ScopeStatusesAreDistinct"]
+    },
+    {
+      "name": "nativeabi-scope-wait-not-interruption",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/scope.ergo",
+      "decl": "ScopeCalls",
+      "from": "Signature: \"uint32_t(ErgoTask *t, uint64_t *value, uint64_t *failure)\", Parks: true, Interrupts: true}",
+      "to": "Signature: \"uint32_t(ErgoTask *t, uint64_t *value, uint64_t *failure)\", Parks: true, Interrupts: false}",
+      "rule": "Wait is an interruption point of the waiter (Tasks 9, law R4); only a release (ergo_task_stop) parks uninterruptibly.",
+      "killers": ["compiler/nativeabi:law:ScopeCallsAreNamedOnce"]
+    },
+    {
       "name": "nativeabi-rc-encode-mask-dropped",
       "origin": "nativeabi",
       "file": "compiler/nativeabi/abi.ergo",
