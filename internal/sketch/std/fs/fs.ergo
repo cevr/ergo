@@ -742,6 +742,28 @@ func MapBounded(h Host, path string, limit int) Mapped fails NotFound | Denied |
 	try hostMapBounded(try at(h, path), limit)
 }
 
+// MapFD maps the regular file open as the descriptor fd (one the process
+// holds: received over a Unix socket, inherited), of at most limit bytes,
+// checked as MapBounded checks the file it opens: NotRegular, TooLarge.
+// It opens the descriptor's file again by /dev/fd/N (Linux and macOS),
+// so fd stays open and the caller's. Holding the descriptor is the
+// authority to read it, so any Host maps it, a test's too. The Mapped
+// keeps the file's identity (SameAs) and the path the host gives for it
+// (Mapped.PhysicalPath).
+func MapFD(_ Host, fd int, limit int) Mapped fails Failed | NotRegular | TooLarge {
+	let path = "/dev/fd/\(fd)"
+	hostMapBounded(path, limit) catch {
+	case NotFound, Denied:
+		return Failed{Path: path, Reason: "not an open descriptor"}
+	case Failed as e:
+		return e
+	case NotRegular as e:
+		return e
+	case TooLarge as e:
+		return e
+	}
+}
+
 // SameAs reports whether the file at path, its links followed as SameFile
 // reads a path, is the file m was mapped from by MapBounded: false once
 // another file is renamed over path. A Mapped of MapFile or MapText is the

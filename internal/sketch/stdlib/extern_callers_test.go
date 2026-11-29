@@ -267,7 +267,7 @@ func TestStdExternCallersHoldAuthority(t *testing.T) {
 		"host.hostEnv", "host.hostLocal", "host.hostZone",
 		"http.IntoFile", "http.Listen", "http.fetch", "http.fetchInto", "http.send", "http.sendInto", "http.serve",
 		"io.hostEprint", "io.hostIsTerminal", "io.hostLines", "io.hostPrint", "io.hostRead", "io.hostReadAll", "io.hostStderrIsTerminal", "io.hostStdinIsTerminal",
-		"net.confineUnix", "net.hostAdoptFD", "net.hostDial", "net.hostDialUnix", "net.hostListen", "net.hostListenUnix",
+		"net.confineUnix", "net.hostAdoptFD", "net.hostDial", "net.hostDialUnix", "net.hostListen", "net.hostListenUnix", "net.hostOpenFileFD",
 		"os.hostArgs", "os.hostCacheDir", "os.hostConfigDir", "os.hostEnviron", "os.hostExecutable", "os.hostGetenv", "os.hostGetwd", "os.hostHasEnv", "os.hostHomeDir", "os.hostPid",
 		"prelude.Sleep", "prelude.hostAlarms",
 		"process.hostStartProc",

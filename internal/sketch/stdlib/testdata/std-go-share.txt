@@ -261,6 +261,7 @@ net	UnixListener	type
 net	Unsupported	type
 net	confineUnix	host
 net	hostAdoptFD	host
+net	hostOpenFileFD	host
 net	hostDial	host
 net	hostDialUnix	host
 net	hostListen	host
