@@ -86,7 +86,8 @@ type Amd64Asm {
 	FixupPc    []uint32,
 	FixupLabel []uint32,
 	Relocs     []AsmReloc,
-}
+	Refused    []Unencodable,
+} implements Emitter
 
 // NewAmd64Asm constructs an empty Amd64Asm encoder.
 func NewAmd64Asm() Amd64Asm {
@@ -96,6 +97,7 @@ func NewAmd64Asm() Amd64Asm {
 		FixupPc:    []uint32{},
 		FixupLabel: []uint32{},
 		Relocs:     []AsmReloc{},
+		Refused:    []Unencodable{},
 	}
 }
 

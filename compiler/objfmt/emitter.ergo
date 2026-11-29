@@ -1,0 +1,544 @@
+// Emitter is the machine-code vocabulary a lowering drives, the same for
+// every target: Amd64Asm and Arm64Asm keep it, so a lowering written over
+// [E Emitter] picks its target by the one value it starts from.
+//
+// Registers are the target's own numbers, read from the ABI operations
+// (ArgReg, RetReg, TmpReg, FrameReg, StackReg, ShiftCountReg), never
+// written as constants. Two-operand forms write their first operand:
+// Arith(ArithAdd, d, s) is d = d + s. A form a target cannot encode (an
+// immediate or a displacement out of its range, a register the form does
+// not take, a branch past its reach) is recorded as an Unencodable, and
+// Finish refuses with the first one: no form is ever encoded wrong.
+type Emitter {
+	// ArgCount is the number of integer argument registers.
+	ArgCount() int,
+	// ArgReg is the i-th integer argument register.
+	ArgReg(i int) uint8,
+	// RetReg is the i-th integer result register (0 or 1).
+	RetReg(i int) uint8,
+	// TmpCount is the number of caller-saved scratch registers that hold no argument.
+	TmpCount() int,
+	// TmpReg is the i-th scratch register.
+	TmpReg(i int) uint8,
+	// FrameReg is the frame pointer Enter sets; locals sit below it.
+	FrameReg() uint8,
+	// StackReg is the stack pointer.
+	StackReg() uint8,
+	// ShiftCountReg is the register a register-count Shift reads its count from.
+	ShiftCountReg() uint8,
+
+	// Label allocates an unplaced label.
+	mut Label() uint32,
+	// Place binds label l to the next instruction.
+	mut Place(l uint32),
+	// Move copies src into dst.
+	mut Move(dst uint8, src uint8),
+	// MoveImm puts the 64-bit value v in dst.
+	mut MoveImm(dst uint8, v uint64),
+	// Load reads width (1, 2, 4 or 8) bytes at base+disp into dst, sign- or zero-extended.
+	mut Load(dst uint8, base uint8, disp int, width int, signed bool),
+	// Store writes the low width (1, 2, 4 or 8) bytes of src at base+disp.
+	mut Store(src uint8, base uint8, disp int, width int),
+	// LoadIndex reads width bytes at base+idx*width into dst, zero-extended.
+	mut LoadIndex(dst uint8, base uint8, idx uint8, width int),
+	// AddrOf puts the address base+disp in dst.
+	mut AddrOf(dst uint8, base uint8, disp int),
+	// AddrSym puts the address of sym+addend in dst, through relocations.
+	mut AddrSym(dst uint8, sym uint32, addend uint64),
+	// Arith is dst = dst op src for op ArithAdd, ArithSub, ArithMul, ArithAnd, ArithOr or ArithXor.
+	mut Arith(op int, dst uint8, src uint8),
+	// ArithImm is dst = dst op imm for op ArithAdd or ArithSub.
+	mut ArithImm(op int, dst uint8, imm int),
+	// Unary is dst = -dst (UnaryNeg) or dst = ^dst (UnaryNot).
+	mut Unary(op int, dst uint8),
+	// Divide is dst = dst / src, or dst % src when rem; dst is RetReg(0),
+	// src is neither RetReg(0) nor RetReg(1), and RetReg(1) may change. A zero
+	// src, or the least integer over -1 when signed, is the caller's to rule out.
+	mut Divide(dst uint8, src uint8, signed bool, rem bool),
+	// Shift is dst = dst op (src mod 64) for op ShiftLeft, ShiftRight (logical) or ShiftArith; src is ShiftCountReg().
+	mut Shift(op int, dst uint8, src uint8),
+	// ShiftImm is dst = dst op n, 0 <= n <= 63.
+	mut ShiftImm(op int, dst uint8, n int),
+	// Extend replaces dst by its low width bytes, sign- or zero-extended.
+	mut Extend(dst uint8, width int, signed bool),
+	// Compare sets the flags of lhs - rhs.
+	mut Compare(lhs uint8, rhs uint8),
+	// CompareImm sets the flags of lhs - imm.
+	mut CompareImm(lhs uint8, imm int),
+	// SetIf puts 1 in dst when cond holds on the flags, else 0.
+	mut SetIf(cond uint8, dst uint8),
+	// Jump branches to label l.
+	mut Jump(l uint32),
+	// JumpIf branches to label l when cond holds on the flags.
+	mut JumpIf(cond uint8, l uint32),
+	// Call calls sym through a call relocation.
+	mut Call(sym uint32),
+	// CallReg calls the address in r.
+	mut CallReg(r uint8),
+	// Enter opens a frame with a frame record and frameBytes of locals (16-byte aligned).
+	mut Enter(frameBytes uint32),
+	// Leave closes the frame Enter opened and returns.
+	mut Leave(frameBytes uint32),
+	// Trap stops the program with an illegal-instruction or breakpoint trap.
+	mut Trap(),
+	// Finish places every branch and returns the code and its relocations.
+	mut Finish() ([]byte, []AsmReloc) fails UndefinedLabel | Unencodable,
+
+	// UnplacedLabelRefused: a jump to a label never placed is refused, and
+	// the same jump after Place finishes.
+	law UnplacedLabelRefused(cond Cond) {
+		let l = Label()
+		JumpIf(uint8(cond), l)
+		let mut refused = false
+		let _ = Finish() catch {
+		case UndefinedLabel as u:
+			refused = u.Label == l
+			([]byte{}, []AsmReloc{})
+		case Unencodable:
+			([]byte{}, []AsmReloc{})
+		}
+		Place(l)
+		let (code, _) = try Finish()
+		refused && code.Len() > 0
+	},
+}
+
+// Cond is one of the branch conditions every Emitter takes, by the A64
+// condition number: CondEq, CondNe, CondHs, CondLo, CondHi, CondLs, CondGe,
+// CondLt, CondGt, CondLe.
+type Cond uint8 where it == 0 || it == 1 || it == 2 || it == 3 || it == 8 || it == 9 || it == 10 || it == 11 || it == 12 || it == 13
+
+// CondEq holds after Compare(a, b) when a == b.
+let CondEq uint8 = uint8(0)
+
+// CondNe holds when a != b.
+let CondNe uint8 = uint8(1)
+
+// CondHs holds when a >= b unsigned.
+let CondHs uint8 = uint8(2)
+
+// CondLo holds when a < b unsigned.
+let CondLo uint8 = uint8(3)
+
+// CondHi holds when a > b unsigned.
+let CondHi uint8 = uint8(8)
+
+// CondLs holds when a <= b unsigned.
+let CondLs uint8 = uint8(9)
+
+// CondGe holds when a >= b signed.
+let CondGe uint8 = uint8(10)
+
+// CondLt holds when a < b signed.
+let CondLt uint8 = uint8(11)
+
+// CondGt holds when a > b signed.
+let CondGt uint8 = uint8(12)
+
+// CondLe holds when a <= b signed.
+let CondLe uint8 = uint8(13)
+
+// ArithAdd, ArithSub, ArithMul, ArithAnd, ArithOr and ArithXor are the operators of Arith.
+let ArithAdd = 0
+
+let ArithSub = 1
+
+let ArithMul = 2
+
+let ArithAnd = 3
+
+let ArithOr = 4
+
+let ArithXor = 5
+
+// UnaryNeg and UnaryNot are the operators of Unary.
+let UnaryNeg = 0
+
+let UnaryNot = 1
+
+// ShiftLeft, ShiftRight and ShiftArith are the operators of Shift and ShiftImm.
+let ShiftLeft = 0
+
+let ShiftRight = 1
+
+let ShiftArith = 2
+
+// Unencodable is a form a target cannot encode: Op names the form, Field
+// the operand out of range, Value the operand.
+type Unencodable {
+	Op    string,
+	Field string,
+	Value int,
+}
+
+// EmitFunc finishes e, appends its code to o's text, defines the function
+// symbol name over it and records its relocations.
+func EmitFunc[E Emitter](o mut Object, name string, bind uint8, e mut E) uint32 fails UndefinedLabel | Unencodable {
+	let (code, rels) = try e.Finish()
+	let fnOff = o.AppendText(code)
+	let symID = o.AddSym(SymSpec{Name: name, Bind: bind, Kind: SymFunc, Sec: SecText, Value: uint64(fnOff), Size: uint64(code.Len())})
+	for r in rels {
+		o.AddReloc(RelocSpec{Sec: SecText, Off: fnOff + r.Off, Kind: r.Kind, Sym: r.Sym, Addend: r.Addend})
+	}
+	symID
+}
+
+// noReg is the register an ABI operation answers past its count; every
+// form refuses it.
+let noReg uint8 = uint8(255)
+
+func condValid(c uint8) bool {
+	c <= uint8(3) || (c >= uint8(8) && c <= uint8(13))
+}
+
+// condHolds is cond on the flags of x - y.
+func condHolds(c uint8, x uint64, y uint64) bool {
+	let sx = int64(x)
+	let sy = int64(y)
+	if c == CondEq { x == y } else if c == CondNe { x != y } else if c == CondHs { x >= y } else if c == CondLo { x < y } else if c == CondHi { x > y } else if c == CondLs { x <= y } else if c == CondGe { sx >= sy } else if c == CondLt { sx < sy } else if c == CondGt { sx > sy } else { sx <= sy }
+}
+
+// The emitter corpus: seeded leaf integer functions written once over
+// [E Emitter], so the same program is built for every target, with a
+// reference model of each form's documented meaning to compare against.
+
+let corpusConds = []uint8{CondEq, CondNe, CondHs, CondLo, CondHi, CondLs, CondGe, CondLt, CondGt, CondLe}
+
+let corpusTable = []uint64{0x0123456789abcdef, 0xfedcba9876543210, 1, 0x8000000000000000, 0x7fffffffffffffff, 0xffffffff, 0x80, 0}
+
+let corpusFrame = 512
+
+let corpusKinds = 14
+
+// corpusOp is one step: Kind picks the forms (see corpusEmit), Dst, Src
+// and Aux index the five corpus registers (Src -1: the immediate form),
+// Op is the operator, condition, width flag or table slot.
+type corpusOp {
+	Kind int,
+	Op   int,
+	Dst  int,
+	Src  int,
+	Aux  int,
+	Imm  int,
+	Imm2 int,
+	V    uint64,
+}
+
+type corpusFn {
+	Init []uint64,
+	Ops  []corpusOp,
+}
+
+func corpusValue(r mut a64Rng) uint64 {
+	let edges = []uint64{0, 1, 0xffffffffffffffff, 0x8000000000000000, 0x7fffffffffffffff, 0x80, 0xff, 0x8000, 0xffffffff, 0x80000000}
+	let k = r.a64Next()
+	if k%uint64(3) == uint64(0) {
+		return edges[int((k>>uint64(2))%uint64(edges.Len()))]
+	}
+	r.a64Next()
+}
+
+// corpusImm is an immediate every target takes: 12 bits either sign, a
+// shifted 12-bit value, or any 32-bit signed value.
+func corpusImm(r mut a64Rng) int {
+	let k = int(r.a64Next() % uint64(3))
+	if k == 0 {
+		return r.a64Draw(-4095, 4095)
+	}
+	if k == 1 {
+		return 4096 * r.a64Draw(1, 4095)
+	}
+	r.a64Draw(-2147483648, 2147483647)
+}
+
+func corpusWidth(r mut a64Rng) int {
+	let ws = []int{1, 2, 4, 8}
+	ws[int(r.a64Next()%uint64(4))]
+}
+
+// corpusGen is a seeded function of n steps over every kind.
+func corpusGen(r mut a64Rng, n int) corpusFn {
+	let init = []uint64{corpusValue(r), corpusValue(r), corpusValue(r)}
+	let mut ops = []corpusOp{}
+	for _ in 0..n {
+		let kind = int(r.a64Next() % uint64(corpusKinds))
+		let mut o = corpusOp{Kind: kind, Op: 0, Dst: int(r.a64Next() % uint64(5)), Src: int(r.a64Next() % uint64(5)), Aux: int(r.a64Next() % uint64(5)), Imm: 0, Imm2: 0, V: uint64(0)}
+		if kind == 0 {
+			o = corpusOp{..o, Op: int(r.a64Next() % uint64(6))}
+		} else if kind == 1 {
+			o = corpusOp{..o, Op: int(r.a64Next() % uint64(2)), Imm: corpusImm(r)}
+		} else if kind == 2 {
+			o = corpusOp{..o, Op: int(r.a64Next() % uint64(2))}
+		} else if kind == 3 {
+			o = corpusOp{..o, Op: int(r.a64Next() % uint64(3)), Imm: r.a64Draw(0, 63)}
+		} else if kind == 4 {
+			o = corpusOp{..o, Op: int(r.a64Next() % uint64(3))}
+		} else if kind == 5 || kind == 9 || kind == 10 {
+			o = corpusOp{..o, Op: int(r.a64Next() % uint64(2)), Imm: corpusWidth(r), Imm2: 8 * r.a64Draw(1, 62)}
+		} else if kind == 6 || kind == 7 {
+			let imm = r.a64Next()%uint64(2) == uint64(0)
+			o = corpusOp{..o, Op: int(r.a64Next() % uint64(if kind == 7 { 11 } else { 10 })), Src: if imm { -1 } else { o.Src }, Imm: corpusImm(r), Imm2: r.a64Draw(-4095, 4095)}
+		} else if kind == 8 {
+			let k = int(r.a64Next() % uint64(3))
+			let d = if k == 0 { r.a64Draw(1, 1000) } else if k == 1 { -r.a64Draw(2, 1000) } else { r.a64Draw(2, 2147483647) }
+			o = corpusOp{..o, Op: int(r.a64Next() % uint64(4)), Imm: d}
+		} else if kind == 11 {
+			o = corpusOp{..o, Op: int(r.a64Next() % uint64(corpusTable.Len()))}
+		} else if kind == 12 {
+			o = corpusOp{..o, V: corpusValue(r)}
+		}
+		ops = ops.Append(o)
+	}
+	corpusFn{Init: init, Ops: ops}
+}
+
+func corpusExt(x uint64, width int, signed bool) uint64 {
+	if width == 8 {
+		return x
+	}
+	let sh = uint64(64 - 8*width)
+	if signed { uint64(int64(x<<sh) >> sh) } else { (x << sh) >> sh }
+}
+
+func corpusShift(op int, x uint64, n uint64) uint64 {
+	if op == ShiftLeft { x << n } else if op == ShiftRight { x >> n } else { uint64(int64(x) >> n) }
+}
+
+// corpusRun is f on arguments a and b by the reference model: the meaning
+// Emitter documents for each form, on uint64 words.
+func corpusRun(f corpusFn, a uint64, b uint64) uint64 {
+	let mut v = []uint64{f.Init[0], f.Init[1], f.Init[2], a, b}
+	for o in f.Ops {
+		let k = o.Kind
+		let x = v[o.Dst]
+		let y = if o.Src < 0 { uint64(int64(o.Imm)) } else { v[o.Src] }
+		if k == 0 {
+			let ops = []uint64{x + y, x - y, x * y, x & y, x | y, x ^ y}
+			v[o.Dst] = ops[o.Op]
+		} else if k == 1 {
+			v[o.Dst] = if o.Op == ArithAdd { x + uint64(int64(o.Imm)) } else { x - uint64(int64(o.Imm)) }
+		} else if k == 2 {
+			v[o.Dst] = if o.Op == UnaryNeg { uint64(0) - x } else { ^x }
+		} else if k == 3 {
+			v[o.Dst] = corpusShift(o.Op, x, uint64(o.Imm))
+		} else if k == 4 {
+			v[o.Dst] = corpusShift(o.Op, x, y&uint64(63))
+		} else if k == 5 {
+			v[o.Dst] = corpusExt(x, o.Imm, o.Op == 1)
+		} else if k == 6 {
+			v[o.Aux] = if condHolds(corpusConds[o.Op], x, y) { uint64(1) } else { uint64(0) }
+		} else if k == 7 {
+			let taken = o.Op == 10 || condHolds(corpusConds[o.Op], x, y)
+			if !taken {
+				v[o.Aux] = v[o.Aux] + uint64(int64(o.Imm2))
+			}
+		} else if k == 8 {
+			let d = uint64(int64(o.Imm))
+			let signed = o.Op%2 == 1
+			let rem = o.Op >= 2
+			let n = v[o.Src]
+			v[0] = if signed {
+				if rem { uint64(int64(n) % int64(d)) } else { uint64(int64(n) / int64(d)) }
+			} else {
+				if rem { n % d } else { n / d }
+			}
+		} else if k == 9 {
+			v[o.Dst] = corpusExt(v[o.Src], o.Imm, o.Op == 1)
+		} else if k == 10 {
+			v[o.Dst] = corpusExt(v[o.Src], o.Imm, false)
+		} else if k == 11 {
+			v[o.Dst] = corpusTable[o.Op]
+		} else if k == 12 {
+			v[o.Dst] = o.V
+		} else {
+			v[o.Dst] = v[o.Src]
+		}
+	}
+	(((v[0] + v[1]) ^ v[2]) - v[3]) ^ v[4]
+}
+
+// corpusEmit writes f through e: the five corpus registers are RetReg(0),
+// TmpReg(0), TmpReg(1), ArgReg(4) and ArgReg(5); ShiftCountReg and
+// ArgReg(2) are scratch; table is the symbol of corpusTable in .rodata.
+type corpusABI {
+	v   []uint8,
+	a0  uint8,
+	a1  uint8,
+	a2  uint8,
+	scr uint8,
+	fp  uint8,
+}
+
+func corpusRegs[E Emitter](e E) corpusABI {
+	corpusABI{v: []uint8{e.RetReg(0), e.TmpReg(0), e.TmpReg(1), e.ArgReg(4), e.ArgReg(5)}, a0: e.ArgReg(0), a1: e.ArgReg(1), a2: e.ArgReg(2), scr: e.ShiftCountReg(), fp: e.FrameReg()}
+}
+
+func corpusEmit[E Emitter](e mut E, abi corpusABI, f corpusFn, table uint32) {
+	let v = abi.v
+	let a0 = abi.a0
+	let a1 = abi.a1
+	let scr = abi.scr
+	let adr = abi.a2
+	let fp = abi.fp
+	e.Enter(uint32(corpusFrame))
+	e.Move(v[3], a0)
+	e.Move(v[4], a1)
+	for k in 0..3 {
+		e.MoveImm(v[k], f.Init[k])
+	}
+	for o in f.Ops {
+		let k = o.Kind
+		let d = v[o.Dst]
+		if k == 0 {
+			e.Arith(o.Op, d, v[o.Src])
+		} else if k == 1 {
+			e.ArithImm(o.Op, d, o.Imm)
+		} else if k == 2 {
+			e.Unary(o.Op, d)
+		} else if k == 3 {
+			e.ShiftImm(o.Op, d, o.Imm)
+		} else if k == 4 {
+			e.Move(scr, v[o.Src])
+			e.Shift(o.Op, d, scr)
+		} else if k == 5 {
+			e.Extend(d, o.Imm, o.Op == 1)
+		} else if k == 6 || k == 7 {
+			if o.Src < 0 {
+				e.CompareImm(d, o.Imm)
+			} else {
+				e.Compare(d, v[o.Src])
+			}
+			if k == 6 {
+				e.SetIf(corpusConds[o.Op], v[o.Aux])
+			} else {
+				let skip = e.Label()
+				if o.Op == 10 {
+					e.Jump(skip)
+				} else {
+					e.JumpIf(corpusConds[o.Op], skip)
+				}
+				e.ArithImm(ArithAdd, v[o.Aux], o.Imm2)
+				e.Place(skip)
+			}
+		} else if k == 8 {
+			e.MoveImm(scr, uint64(int64(o.Imm)))
+			e.Move(v[0], v[o.Src])
+			e.Divide(v[0], scr, o.Op%2 == 1, o.Op >= 2)
+		} else if k == 9 {
+			e.Store(v[o.Src], fp, -o.Imm2, o.Imm)
+			e.Load(d, fp, -o.Imm2, o.Imm, o.Op == 1)
+		} else if k == 10 {
+			e.Store(v[o.Src], fp, -o.Imm2, 8)
+			e.AddrOf(adr, fp, -o.Imm2-o.Imm)
+			e.MoveImm(scr, uint64(1))
+			e.LoadIndex(d, adr, scr, o.Imm)
+		} else if k == 11 {
+			e.AddrSym(adr, table, uint64(8*o.Op))
+			e.Load(d, adr, 0, 8, false)
+		} else if k == 12 {
+			e.MoveImm(d, o.V)
+		} else {
+			e.Move(d, v[o.Src])
+		}
+	}
+	e.Arith(ArithAdd, v[0], v[1])
+	e.Arith(ArithXor, v[0], v[2])
+	e.Arith(ArithSub, v[0], v[3])
+	e.Arith(ArithXor, v[0], v[4])
+	e.Leave(uint32(corpusFrame))
+}
+
+// corpusDriver writes a main that calls each of fns on each argument pair
+// of inputs and writes each result's eight bytes to fd 1 through write,
+// then returns 0.
+func corpusDriver[E Emitter](e mut E, abi corpusABI, fns []uint32, inputs []uint64, write uint32) {
+	let a0 = abi.a0
+	let a1 = abi.a1
+	let a2 = abi.a2
+	let ret = abi.v[0]
+	let fp = abi.fp
+	e.Enter(uint32(16))
+	for f in fns {
+		for k in 0..inputs.Len()/2 {
+			e.MoveImm(a0, inputs[2*k])
+			e.MoveImm(a1, inputs[2*k+1])
+			e.Call(f)
+			e.Store(ret, fp, -8, 8)
+			e.MoveImm(a0, uint64(1))
+			e.AddrOf(a1, fp, -8)
+			e.MoveImm(a2, uint64(8))
+			e.Call(write)
+		}
+	}
+	e.MoveImm(ret, uint64(0))
+	e.Leave(uint32(16))
+}
+
+let corpusInputs = []uint64{0, 0, 7, 0xfffffffffffffffd, 0x8000000000000000, 0x7fffffffffffffff, 0x123456789, 0xfffffffff0000001}
+
+// corpusObject is fns as global functions name0, name1, … of one object
+// for arch, with corpusTable in its .rodata, or the driver main calling
+// them when driver: names are prefixed by prefix (the Mach-O underscore).
+func corpusObject(arch Arch, fns []corpusFn, prefix string, driver bool) Object fails UndefinedLabel | Unencodable {
+	let mut o = NewObject(arch)
+	if driver {
+		let mut syms = []uint32{}
+		for j in 0..fns.Len() {
+			syms = syms.Append(o.EnsureUndefSym(prefix + "corpus\(j)"))
+		}
+		let write = o.EnsureUndefSym(prefix + "write")
+		match arch {
+		case ArchARM64:
+			let mut a = NewArm64Asm()
+			corpusDriver(&a, corpusRegs(a), syms, corpusInputs, write)
+			let _ = try EmitFunc(&o, prefix+"main", BindGlobal, &a)
+		case ArchX86_64:
+			let mut a = NewAmd64Asm()
+			corpusDriver(&a, corpusRegs(a), syms, corpusInputs, write)
+			let _ = try EmitFunc(&o, prefix+"main", BindGlobal, &a)
+		}
+		return o
+	}
+	let mut bytes = []byte{}
+	for w in corpusTable {
+		for b in 0..8 {
+			bytes = bytes.Append(byte((w >> uint64(8*b)) & uint64(0xff)))
+		}
+	}
+	let off = o.AppendRodataBytes(bytes, uint32(8))
+	let table = o.AddLocalRodata(".Lcorpus", uint64(off), uint64(bytes.Len()))
+	for j, f in fns {
+		match arch {
+		case ArchARM64:
+			let mut a = NewArm64Asm()
+			corpusEmit(&a, corpusRegs(a), f, table)
+			let _ = try EmitFunc(&o, prefix+"corpus\(j)", BindGlobal, &a)
+		case ArchX86_64:
+			let mut a = NewAmd64Asm()
+			corpusEmit(&a, corpusRegs(a), f, table)
+			let _ = try EmitFunc(&o, prefix+"corpus\(j)", BindGlobal, &a)
+		}
+	}
+	o
+}
+
+// corpusFns is n seeded functions of 24 steps.
+func corpusFns(seed uint64, n int) []corpusFn {
+	let mut r = a64Rng{s: seed | uint64(1)}
+	let mut out = []corpusFn{}
+	for _ in 0..n {
+		out = out.Append(corpusGen(&r, 24))
+	}
+	out
+}
+
+// corpusExpect is the bytes the driver over fns writes, by corpusRun.
+func corpusExpect(fns []corpusFn) []byte {
+	let mut out = NewBuf()
+	for f in fns {
+		for k in 0..corpusInputs.Len()/2 {
+			out.U64(corpusRun(f, corpusInputs[2*k], corpusInputs[2*k+1]))
+		}
+	}
+	out.Bytes()
+}
