@@ -1,0 +1,125 @@
+{
+  "about": "compiler/objfmt/debug: the symbol, line, frame and .ergo_obs tables of a native binary (DWARF 5 .debug_line and .debug_info, .eh_frame, .ergo_obs, the wasm name and ergo_obs sections), their readers, and the defect report's frames. Rows written unjudged in the backend crunch (2026-11-29).",
+  "mutants": [
+    {
+      "name": "debug-line-special-opcode-addr",
+      "origin": "objfmt-debug",
+      "file": "compiler/objfmt/debug/line.ergo",
+      "decl": "lineRow",
+      "from": "\tlet special = (lineDelta - lineBase) + lineRange*addrDelta + opcodeBase\n",
+      "to": "\tlet special = (lineDelta - lineBase) + lineRange*addrDelta + opcodeBase + lineRange\n",
+      "rule": "A special opcode advances the address by exactly the row's address delta (not-run-crunch).",
+      "killers": ["compiler/objfmt/debug:law:LineTableNamesEveryPc", "compiler/objfmt/debug:ElfToolsAgree"]
+    },
+    {
+      "name": "debug-line-negate-stmt-dropped",
+      "origin": "objfmt-debug",
+      "file": "compiler/objfmt/debug/line.ergo",
+      "decl": "lineRow",
+      "from": "\tif stmt != st.stmt {\n",
+      "to": "\tif false && stmt != st.stmt {\n",
+      "rule": "A row that is not a statement's first instruction clears is_stmt, and the next statement sets it (not-run-crunch).",
+      "killers": ["compiler/objfmt/debug:law:LineTableNamesEveryPc"]
+    },
+    {
+      "name": "debug-line-column-dropped",
+      "origin": "objfmt-debug",
+      "file": "compiler/objfmt/debug/line.ergo",
+      "decl": "lineRow",
+      "from": "\tif col != st.col {\n",
+      "to": "\tif false && col != st.col {\n",
+      "rule": "Every row carries its column (not-run-crunch).",
+      "killers": ["compiler/objfmt/debug:law:LineTableNamesEveryPc", "compiler/objfmt/debug:law:MachOCarriesTheTables"]
+    },
+    {
+      "name": "debug-line-no-row-at-start",
+      "origin": "objfmt-debug",
+      "file": "compiler/objfmt/debug/line.ergo",
+      "decl": "lineTable",
+      "from": "\t\tif o.LinePc[first] > fn.start {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A function whose first position starts after its first byte still maps its prologue: a row at its start repeats the first position (not-run-crunch).",
+      "killers": ["compiler/objfmt/debug:law:LineTableNamesEveryPc"]
+    },
+    {
+      "name": "debug-line-sequence-ends-short",
+      "origin": "objfmt-debug",
+      "file": "compiler/objfmt/debug/line.ergo",
+      "decl": "lineTable",
+      "from": "\t\tif fn.end > st.pc {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A function's sequence ends at its last byte, so its last row covers the bytes after it (not-run-crunch).",
+      "killers": ["compiler/objfmt/debug:law:LineTableNamesEveryPc"]
+    },
+    {
+      "name": "debug-info-subprogram-named-by-symbol",
+      "origin": "objfmt-debug",
+      "file": "compiler/objfmt/debug/line.ergo",
+      "decl": "infoTable",
+      "from": "\t\t\tname = obs.DefId[int(d)]\n",
+      "to": "\t\t\tname = sym\n",
+      "rule": "A subprogram is named by its definition id, whatever its symbol is called (not-run-crunch).",
+      "killers": ["compiler/objfmt/debug:ElfToolsAgree"]
+    },
+    {
+      "name": "debug-eh-popped-cfa",
+      "origin": "objfmt-debug",
+      "file": "compiler/objfmt/debug/frame.ergo",
+      "decl": "frameRule",
+      "from": "\t\tdefCfa(w, rg.sp, rg.entry)\n\t\tobjfmt.U8(w, uint32(0xc0)|rg.fp)\n",
+      "to": "\t\tdefCfa(w, rg.sp, uint64(16))\n\t\tobjfmt.U8(w, uint32(0xc0)|rg.fp)\n",
+      "rule": "After an epilogue's pop the CFA is the stack pointer plus the return address slot, as at entry (not-run-crunch).",
+      "killers": ["compiler/objfmt/debug:law:FrameTableUnwindsEveryPc", "compiler/objfmt/debug:law:MachOCarriesTheTables"]
+    },
+    {
+      "name": "debug-eh-fp-after-return-keeps-offset",
+      "origin": "objfmt-debug",
+      "file": "compiler/objfmt/debug/frame.ergo",
+      "decl": "frameRule",
+      "from": "\t\tif prev == objfmt.FramePushed {\n",
+      "to": "\t\tif true {\n",
+      "rule": "The frame rule after a return in the middle of a function restates the whole CFA (fp+16) and the saved fp, not only the register (not-run-crunch).",
+      "killers": ["compiler/objfmt/debug:law:FrameTableUnwindsEveryPc"]
+    },
+    {
+      "name": "debug-obs-site-def-not-shifted",
+      "origin": "objfmt-debug",
+      "file": "compiler/objfmt/debug/obs.ergo",
+      "decl": "decodeOneObs",
+      "from": "\to.SiteDef = try getU32s(c, ns, o.SiteDef, defBase)\n",
+      "to": "\to.SiteDef = try getU32s(c, ns, o.SiteDef, uint32(0))\n",
+      "rule": "A later blob's sites name its own definitions, shifted past the rows before it (not-run-crunch).",
+      "killers": ["compiler/objfmt/debug:law:ObsRoundTrips"]
+    },
+    {
+      "name": "debug-obs-layout-first-not-shifted",
+      "origin": "objfmt-debug",
+      "file": "compiler/objfmt/debug/obs.ergo",
+      "decl": "decodeOneObs",
+      "from": "\to.LayoutFirst = try getU32s(c, nl, o.LayoutFirst, fieldBase)\n",
+      "to": "\to.LayoutFirst = try getU32s(c, nl, o.LayoutFirst, uint32(0))\n",
+      "rule": "A later blob's layouts name their own fields, shifted past the fields before them (not-run-crunch).",
+      "killers": ["compiler/objfmt/debug:law:ObsRoundTrips"]
+    },
+    {
+      "name": "debug-defect-frame-at-return-address",
+      "origin": "objfmt-debug",
+      "file": "compiler/objfmt/debug/image.ergo",
+      "decl": "DefectFrames",
+      "from": "\t\t\tout = out.Append(Symbolize(img, pc-uint64(1)))\n",
+      "to": "\t\t\tout = out.Append(Symbolize(img, pc))\n",
+      "rule": "A defect frame is named by its call, the byte before the return address (not-run-crunch).",
+      "killers": ["compiler/objfmt/debug:DefectFramesNameErgoFrames"]
+    },
+    {
+      "name": "debug-wasm-name-index-shifted",
+      "origin": "objfmt-debug",
+      "file": "compiler/objfmt/debug/wasm.ergo",
+      "decl": "WasmTables",
+      "from": "\t\tputULEB(&fn, uint64(i))\n",
+      "to": "\t\tputULEB(&fn, uint64(i+1))\n",
+      "rule": "The name section names function index i by names[i] (not-run-crunch).",
+      "killers": ["compiler/objfmt/debug:law:WasmCarriesTheTables"]
+    }
+  ]
+}
