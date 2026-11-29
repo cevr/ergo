@@ -1,12 +1,14 @@
 // Package session keeps a node's hold on one cell in a file of its own
-// disk, after each acknowledged write: the node, its incarnation, its
-// lease's tag and deadline, the cell, the epoch and the last segment slot.
-// A process that loads it resumes as the process that wrote it, as one
-// paused past its lease does when it wakes.
+// disk, before each write it ships: the node, its incarnation, its
+// lease's tag and deadline, the cell, the epoch, the last segment slot,
+// the folder of the cell's database and where the write-ahead log's tail
+// ended (wal.Cursor). A process that loads it resumes as the process that
+// wrote it, as one paused past its lease does when it wakes.
 
 import fs
 import option
 import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/fleet/wal
 import github.com/cevr/ergo/modules/objstore/objstore
 import strconv
 import strings
@@ -14,15 +16,21 @@ import strings
 // Broken is a session file that does not hold a session.
 type Broken { Path string }
 
-// Save writes the session of h's hold on cell to path.
-func Save(files fs.Host, path string, h owner.Holder, cell owner.Cell) fails fs.NotFound | fs.Denied | fs.Failed {
+// Session is a loaded session: the holder, serving its cell with its base
+// restored, the cell, the database's folder and the log's cursor.
+type Session { H owner.Holder, Cell owner.Cell, Dir string, At wal.Cursor }
+
+// Save writes the session of h's hold on cell, its database in dir and
+// its log read up to at, to path.
+func Save(files fs.Host, path string, h owner.Holder, cell owner.Cell, dir string, at wal.Cursor) fails fs.NotFound | fs.Denied | fs.Failed {
 	let (epoch, seq) = match h.Cells.Get(cell) {
 	case option.Some{x}:
 		(x.Epoch, x.Seq)
 	case option.None:
 		(0, 0)
 	}
-	try files.WriteFile(path, strings.Join([]string{string(h.Name), "\(h.Inc)", string(h.Lease.Tag), "\(h.Lease.Lease.Until)", string(cell), "\(epoch)", "\(seq)"}, "\n"))
+	let fields = []string{string(h.Name), "\(h.Inc)", string(h.Lease.Tag), "\(h.Lease.Lease.Until)", string(cell), "\(epoch)", "\(seq)", dir, "\(at.Salt1)", "\(at.Salt2)", "\(at.At)", "\(at.Sum1)", "\(at.Sum2)"}
+	try files.WriteFile(path, strings.Join(fields, "\n"))
 }
 
 func num(text string, path string) int fails Broken {
@@ -32,11 +40,10 @@ func num(text string, path string) int fails Broken {
 	}
 }
 
-// Load is the holder a session file at path holds, serving its cell with
-// its base restored, and the cell.
-func Load(files fs.Host, path string, c owner.Config) (owner.Holder, owner.Cell) fails Broken | fs.NotFound | fs.Denied | fs.Failed {
+// Load is the session the file at path holds.
+func Load(files fs.Host, path string, c owner.Config) Session fails Broken | fs.NotFound | fs.Denied | fs.Failed {
 	let parts = strings.Split(try files.ReadFile(path), "\n")
-	if parts.Len() != 7 {
+	if parts.Len() != 13 {
 		return Broken{Path: path}
 	}
 	let name = owner.ParseName(parts[0]) catch {
@@ -48,7 +55,8 @@ func Load(files fs.Host, path string, c owner.Config) (owner.Holder, owner.Cell)
 		return Broken{Path: path}
 	}
 	let lease = owner.Leased{Lease: owner.Lease{Inc: try num(parts[1], path), Until: int64(try num(parts[3], path))}, Tag: objstore.Tag(parts[2])}
-	let held = owner.Held{Epoch: try num(parts[5], path), Restored: true, Seq: try num(parts[6], path), Phase: owner.Idle, State: []owner.Write{}}
+	let held = owner.Held{Epoch: try num(parts[5], path), Restored: true, Seq: try num(parts[6], path), Phase: owner.Idle, Base: owner.State{Ids: []string{}, Pages: owner.NoPages()}}
 	let h = owner.Holder{Name: name, Inc: lease.Lease.Inc, Config: c, Lease: lease, Seen: Map[owner.Cell, owner.Stamped]{}, Cells: Map[owner.Cell, owner.Held]{}.Put(cell, held)}
-	(h, cell)
+	let at = wal.Cursor{Salt1: try num(parts[8], path), Salt2: try num(parts[9], path), At: try num(parts[10], path), Sum1: try num(parts[11], path), Sum2: try num(parts[12], path)}
+	Session{H: h, Cell: cell, Dir: parts[7], At: at}
 }

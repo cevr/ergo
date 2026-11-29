@@ -1,0 +1,159 @@
+// Package wal reads the tail of a SQLite database's write-ahead log: the
+// pages each commit wrote, which a fleet node ships as its write's
+// segment (package owner). A node commits one transaction, takes its tail,
+// and only then begins the next, so the frames of that commit are still
+// in the log: a checkpoint copies frames into the database, and the log
+// restarts (new salts, frames from its start again) only when the next
+// writer begins.
+//
+// The log, as sqlite.org/fileformat2.html#walformat gives it: a 32-byte
+// header (magic, version, page size, checkpoint sequence, the two salts,
+// a checksum), then frames, each a 24-byte header (page number, the
+// database's size in pages after the commit on a commit frame and 0 on
+// the others, the salts, a checksum) and the page. A frame counts when
+// its salts are the header's and its checksum follows the one before it,
+// as SQLite's own recovery reads it, so a frame that a rolled-back
+// transaction left past the last commit, or one of an older life of the
+// log, is never shipped.
+//
+// What is shipped is pages, not frames: the restorer writes a database
+// file, page by page, and a frame's salts and checksums belong to one
+// log's life, which ends with its node.
+
+import fs
+import github.com/cevr/ergo/modules/fleet/owner
+import option
+import slices
+
+// Cursor is where the last Tail ended in the log: the log's salts, the
+// end of its last commit frame, and the checksum there. Start is the
+// cursor of a log not read yet.
+type Cursor { Salt1 int, Salt2 int, At int, Sum1 int, Sum2 int }
+
+// Start is the cursor before any read: it matches no log, so the first
+// Tail reads from the log's first frame.
+func Start() Cursor { Cursor{Salt1: -1, Salt2: -1, At: 0, Sum1: 0, Sum2: 0} }
+
+// NoCommit is a log with no commit frame past the cursor: the commit the
+// caller took the tail of wrote nothing to it.
+type NoCommit { Path string }
+
+// BadLog is a file that is not a write-ahead log SQLite wrote.
+type BadLog { Path string, Reason string }
+
+let header = 32
+let frameHeader = 24
+let magicLittle = 0x377f0682
+let magicBig = 0x377f0683
+let mask = 0xFFFFFFFF
+
+func be(t fs.Text, at int) int {
+	int(t[at])<<24 | int(t[at+1])<<16 | int(t[at+2])<<8 | int(t[at+3])
+}
+
+func word(t fs.Text, at int, big bool) int {
+	if big {
+		return be(t, at)
+	}
+	int(t[at+3])<<24 | int(t[at+2])<<16 | int(t[at+1])<<8 | int(t[at])
+}
+
+// sum is SQLite's log checksum of the bytes from..to of t, from s1, s2:
+// over pairs of 32-bit words, s1 += x0 + s2 and s2 += x1 + s1, modulo
+// 2^32.
+func sum(t fs.Text, from int, to int, big bool, s1 int, s2 int) (int, int) {
+	let mut a = s1
+	let mut b = s2
+	let mut at = from
+	for at < to {
+		a = (a + word(t, at, big) + b) & mask
+		b = (b + word(t, at+4, big) + a) & mask
+		at = at + 8
+	}
+	(a, b)
+}
+
+// Tail is the pages the commits past c wrote to the log of the database
+// at path (its file path-wal), the newest of each page kept, with the
+// database's size after the last of them; and the cursor after that
+// commit. A log whose salts are not c's has restarted since c, and is
+// read from its first frame.
+func Tail(files fs.Host, path string, c Cursor) (owner.Pages, Cursor) fails NoCommit | BadLog | fs.NotFound | fs.Denied | fs.Failed {
+	let log = path + "-wal"
+	let m = try fs.MapFile(files, log)
+	let t = m.Text()
+	let size = m.Size()
+	if size < header {
+		m.Close()
+		return BadLog{Path: log, Reason: "shorter than its header"}
+	}
+	let magic = be(t, 0)
+	if magic != magicLittle && magic != magicBig {
+		m.Close()
+		return BadLog{Path: log, Reason: "no log magic"}
+	}
+	let big = magic == magicBig
+	let pageSize = be(t, 8)
+	let salt1 = be(t, 16)
+	let salt2 = be(t, 20)
+	let mut at = c.At
+	let mut s1 = c.Sum1
+	let mut s2 = c.Sum2
+	if salt1 != c.Salt1 || salt2 != c.Salt2 {
+		at = header
+		let (a, b) = sum(t, 0, 24, big, 0, 0)
+		if a != be(t, 24) || b != be(t, 28) {
+			m.Close()
+			return BadLog{Path: log, Reason: "its header's checksum is wrong"}
+		}
+		s1 = a
+		s2 = b
+	}
+	let mut pending = Map[int, int]{}
+	let mut pages = Map[int, int]{}
+	let mut count = 0
+	let mut end = Cursor{Salt1: salt1, Salt2: salt2, At: at, Sum1: s1, Sum2: s2}
+	for at+frameHeader+pageSize <= size {
+		if be(t, at+8) != salt1 || be(t, at+12) != salt2 {
+			break
+		}
+		let (h1, h2) = sum(t, at, at+8, big, s1, s2)
+		let (a, b) = sum(t, at+frameHeader, at+frameHeader+pageSize, big, h1, h2)
+		if a != be(t, at+16) || b != be(t, at+20) {
+			break
+		}
+		s1 = a
+		s2 = b
+		pending = pending.Put(be(t, at), at+frameHeader)
+		let commit = be(t, at+4)
+		at = at + frameHeader + pageSize
+		if commit != 0 {
+			for no, page in pending {
+				pages = pages.Put(no, page)
+			}
+			pending = Map[int, int]{}
+			count = commit
+			end = Cursor{Salt1: salt1, Salt2: salt2, At: at, Sum1: s1, Sum2: s2}
+		}
+	}
+	if count == 0 {
+		m.Close()
+		return NoCommit{Path: log}
+	}
+	let mut nos = []int{}
+	for no, _ in pages {
+		if no <= count {
+			nos = nos.Append(no)
+		}
+	}
+	let mut list = []owner.Page{}
+	for no in slices.Sort(nos) {
+		match pages.Get(no) {
+		case option.Some{page}:
+			list = list.Append(owner.Page{No: no, Bytes: fs.Clone(t[page : page+pageSize])})
+		case option.None:
+		}
+	}
+	m.Close()
+	(owner.Pages{Size: pageSize, Count: count, List: list}, end)
+}

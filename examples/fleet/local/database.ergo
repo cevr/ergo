@@ -1,0 +1,144 @@
+// Package local is a node's database of its cell: a SQLite file, c.db, in
+// the node's own folder, with one table of the writes it took. Each write
+// is one commit, and the pages that commit wrote, read from the tail of
+// the write-ahead log (fleet/wal), are what the node ships. A node that
+// takes the cell over installs the restored base as the file before it
+// opens it.
+
+import fs
+import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/fleet/wal
+import github.com/cevr/ergo/modules/sqlite/sqlite
+import sql
+
+// Failed is a database the node cannot install, open, write or read.
+type Failed { Reason string }
+
+// DB is the open database and its file.
+type DB { db sqlite.DB, files fs.Host, path string } implements Closer
+
+let schema = "CREATE TABLE IF NOT EXISTS writes(id TEXT PRIMARY KEY, bytes TEXT NOT NULL)"
+
+func file(dir string) string { dir + "/c.db" }
+
+func failed(what string, f sql.Failure) Failed {
+	let why = match f {
+	case sql.Unique as u:
+		"unique " + u.Constraint
+	case sql.Serialization as s:
+		s.Message
+	case sql.Deadlock as d:
+		d.Message
+	case sql.Timeout as t:
+		t.Message
+	case sql.NoRows as n:
+		"no rows: " + n.Statement
+	case sql.Closed as c:
+		c.Message
+	case sql.Other as o:
+		o.Code + " " + o.Message
+	}
+	Failed{Reason: what + ": " + why}
+}
+
+// Install makes base the database in dir: the file is its image, and no
+// log or index of an older life is left beside it. An empty base leaves
+// no file, for the first commit to make.
+func Install(files fs.Host, dir string, base owner.State) fails Failed {
+	files.MkdirAll(dir) catch {
+	case fs.Denied, fs.Failed:
+		return Failed{Reason: "cannot make " + dir}
+	}
+	for f in []string{file(dir), file(dir) + "-wal", file(dir) + "-shm"} {
+		files.Remove(f) catch {
+		case fs.NotFound:
+		case fs.Denied, fs.Failed:
+			return Failed{Reason: "cannot remove " + f}
+		}
+	}
+	if base.Pages.Size == 0 {
+		return
+	}
+	let image = owner.Image(base.Pages) catch {
+	case owner.BadPages as b:
+		return Failed{Reason: "the base is no database: " + b.Reason}
+	}
+	files.WriteFile(file(dir), image) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return Failed{Reason: "cannot write " + file(dir)}
+	}
+}
+
+// Open opens the database in dir.
+func Open(files fs.Host, dir string) DB fails Failed needs go.Foreign {
+	let db = sqlite.Open(file(dir)) catch {
+	case f:
+		return failed("open "+file(dir), f)
+	}
+	DB{db: db, files: files, path: file(dir)}
+}
+
+// Exec commits the write of id to d alone: the table for "schema", else
+// a row of it. It reads no log: the node's control of a plain commit.
+func Exec(d DB, id string) fails Failed needs go.Foreign {
+	let (stmt, args) = if id == "schema" {
+		(schema, []sql.Value{})
+	} else {
+		("INSERT INTO writes(id, bytes) VALUES (?, ?)", []sql.Value{sql.Text{S: id}, sql.Text{S: "bytes of " + id}})
+	}
+	let _ = d.db.Exec(stmt, args) catch {
+	case f:
+		return failed(stmt, f)
+	}
+}
+
+// Put commits the write of id, as Exec does, and gives the write the
+// node ships: the pages the commit wrote, from the log's tail past at,
+// and the cursor after them.
+func Put(d DB, at wal.Cursor, id string) (owner.Write, wal.Cursor) fails Failed needs go.Foreign {
+	try Exec(d, id)
+	let (pages, end) = wal.Tail(d.files, d.path, at) catch {
+	case wal.NoCommit as n:
+		return Failed{Reason: "the commit of " + id + " left no frame in " + n.Path}
+	case wal.BadLog as b:
+		return Failed{Reason: b.Path + ": " + b.Reason}
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return Failed{Reason: "cannot read the log of " + d.path}
+	}
+	(owner.Write{Id: id, Bytes: owner.EncodePages(pages)}, end)
+}
+
+// Rows is the ids of the rows whose bytes are the write's, in their
+// order, and whether SQLite's integrity check passes.
+func Rows(d DB) ([]string, bool) fails Failed needs go.Foreign {
+	let rows = d.db.Query("SELECT id FROM writes WHERE bytes = 'bytes of ' || id ORDER BY rowid", []sql.Value{}) catch {
+	case f:
+		return failed("read the writes", f)
+	}
+	let mut ids = []string{}
+	for r in rows {
+		match r.Values[0] {
+		case sql.Text as t:
+			ids = ids.Append(t.S)
+		case _:
+		}
+	}
+	let check = d.db.Query("PRAGMA integrity_check", []sql.Value{}) catch {
+	case f:
+		return failed("check integrity", f)
+	}
+	let ok = check.Len() == 1 && match check[0].Values[0] {
+	case sql.Text as t:
+		t.S == "ok"
+	case _:
+		false
+	}
+	(ids, ok)
+}
+
+// Close closes the database.
+func Close(d DB) needs go.Foreign {
+	d.db.Close() catch {
+	case sql.Closed, sql.Other:
+	}
+}

@@ -78,31 +78,39 @@ func Claim(h Holder, cell Cell) Holder fails objstore.Unavailable needs Ownershi
 		if !won {
 			return Holder{..h, Seen: seen}
 		}
-		Holder{..h, Seen: seen, Cells: h.Cells.Put(cell, Held{Epoch: e, Restored: false, Seq: 0, Phase: Idle, State: []Write{}})}
+		Holder{..h, Seen: seen, Cells: h.Cells.Put(cell, Held{Epoch: e, Restored: false, Seq: 0, Phase: Idle, Base: State{Ids: []string{}, Pages: NoPages()}})}
 	}
 }
 
 // Chain is what a restorer of cell reads for the epoch e: the base of the
-// newest epoch up to e that has one, then that epoch's segments.
-func Chain(cell Cell, e int) []Write fails objstore.Unavailable needs Ownership {
+// newest epoch up to e that has one, then that epoch's segments, their
+// pages folded over the base's.
+func Chain(cell Cell, e int) State fails objstore.Unavailable needs Ownership {
 	let mut i = e
 	for i > 0 {
 		let p = try Ownership.Prefix(cell, i)
 		if p.HasBase {
-			let mut out = p.Base
+			let mut ids = p.Base.Ids
+			let mut sets = []string{}
 			for w in p.Segs {
-				out = out.Append(w)
+				ids = ids.Append(w.Id)
+				sets = sets.Append(w.Bytes)
 			}
-			return out
+			let pages = Fold(p.Base.Pages, sets) catch {
+			case BadPages as b:
+				return objstore.Unavailable{Store: "fleet", Reason: "the chain of epoch \(e) does not fold: " + b.Reason}
+			}
+			return State{Ids: ids, Pages: pages}
 		}
 		i = i - 1
 	}
-	[]Write{}
+	State{Ids: []string{}, Pages: NoPages()}
 }
 
 // Restore restores cell for its new owner h: the chain of the epoch
 // before h's, written as h's base, then every older prefix deleted. Only
-// then does h accept a write.
+// then does h accept a write. The holder keeps the base, which the node
+// installs as its database before it serves.
 func Restore(h Holder, cell Cell) Holder fails objstore.Unavailable needs Ownership {
 	match h.Cells.Get(cell) {
 	case option.None:
@@ -114,7 +122,7 @@ func Restore(h Holder, cell Cell) Holder fails objstore.Unavailable needs Owners
 		let state = try Chain(cell, held.Epoch-1)
 		try Ownership.PutBase(cell, held.Epoch, state)
 		try Ownership.Supersede(cell, held.Epoch)
-		Holder{..h, Cells: h.Cells.Put(cell, Held{..held, Restored: true, State: state})}
+		Holder{..h, Cells: h.Cells.Put(cell, Held{..held, Restored: true, Base: state})}
 	}
 }
 

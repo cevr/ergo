@@ -135,7 +135,7 @@ func step(w walk, k int, i int) (walk, []string) fails objstore.Unavailable need
 			return (w, []string{})
 		}
 		let id = w.Issued + 1
-		let h = Accept(n.H, cell, Write{Id: "\(id)", Bytes: "w\(id)"}) catch {
+		let h = Accept(n.H, cell, Write{Id: "\(id)", Bytes: EncodePages(writePages(id))}) catch {
 		case NotServing:
 			return (w, []string{})
 		}
@@ -162,15 +162,9 @@ func step(w walk, k int, i int) (walk, []string) fails objstore.Unavailable need
 		}
 		return (setNode(w, i, node{..n, H: h, StalePut: if Holds(h, cell) { n.StalePut } else { false }}), []string{"Reread"})
 	}
-	let (h, o) = Ack(n.H, cell) catch {
+	let (h, id) = Ack(n.H, cell, func() string { Durable.Covered().W.Id }) catch {
 	case NotServing:
 		return (w, []string{})
-	}
-	let id = match o {
-	case Acked as a:
-		a.W.Id
-	case Fenced as f:
-		f.W.Id
 	}
 	let acked = if strings.Contains(strings.Join(w.Acked, ","), id) { w.Acked } else { w.Acked.Append(id) }
 	(setNode(walk{..w, Acked: acked, StaleAck: w.StaleAck || n.StalePut}, i, node{..n, H: h, StalePut: false}), []string{"Ack"})
@@ -266,56 +260,13 @@ func Explore(seed int, p func(w walk, k int, i int) bool fails objstore.Unavaila
 
 // The laws' predicates.
 
-func oneWriterPerEpoch(w walk, _ int, _ int) bool fails objstore.Unavailable needs Ownership | time.Clock {
-	let a = w.Nodes[0]
-	let b = w.Nodes[1]
-	if !a.Up || !b.Up {
-		return true
-	}
-	match a.H.Cells.Get(w.Cell) {
-	case option.None:
-		true
-	case option.Some{x}:
-		match b.H.Cells.Get(w.Cell) {
-		case option.None:
-			true
-		case option.Some{y}:
-			x.Epoch != y.Epoch
-		}
-	}
+// writePages is the pages of the walk's write id: the header page 1,
+// which every write rewrites, and a page of its own, id+1.
+func writePages(id int) Pages {
+	Pages{Size: 8, Count: maxWrites + 1, List: []Page{Page{No: 1, Bytes: pad("hdr \(id)")}, Page{No: id + 1, Bytes: pad("w \(id)")}}}
 }
 
-func ackedWriteSurvives(w walk, _ int, _ int) bool fails objstore.Unavailable needs Ownership | time.Clock {
-	let mut kept = []string{}
-	for x in try Chain(w.Cell, try recordEpoch(w.Cell)) {
-		kept = kept.Append(x.Id)
-	}
-	for id in w.Acked {
-		let mut found = false
-		for k in kept {
-			if k == id {
-				found = true
-			}
-		}
-		if !found {
-			return false
-		}
-	}
-	true
-}
-
-func staleOwnerNeverAcks(w walk, _ int, _ int) bool fails objstore.Unavailable needs Ownership | time.Clock { !w.StaleAck }
-
-func epochOnlyRises(w walk, _ int, _ int) bool fails objstore.Unavailable needs Ownership | time.Clock { !w.Fell }
-
-func renewalDeposes(w walk, k int, i int) bool fails objstore.Unavailable needs Ownership | time.Clock {
-	if k != kRenew {
-		return true
-	}
-	let s = try Ownership.Record(w.Cell)
-	let n = w.Nodes[i]
-	!(n.Up && Holds(n.H, w.Cell) && !mine(n.H, w.Cell, s))
-}
+func pad(s string) string { s + strings.Repeat(".", 8-s.Len()) }
 
 func liveNode(w walk, i int) bool fails objstore.Unavailable needs Ownership | time.Clock {
 	let n = w.Nodes[i]

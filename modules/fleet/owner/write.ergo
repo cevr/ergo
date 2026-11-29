@@ -1,9 +1,68 @@
 import github.com/cevr/ergo/modules/objstore/objstore
 import option
 
-// Outcome is how a write ended: acknowledged at the epoch it was put in,
-// or fenced, with the record the reread found.
-type Outcome = Acked{W Write, Epoch int} | Fenced{W Write, Record Stamped}
+// Acked is a write acknowledged at the epoch it was put in.
+type Acked { W Write, Epoch int }
+
+// Durable is the proof that the bucket holds a committed write: its
+// segment is in the prefix of the node's epoch, and the record, reread
+// after the put, still names the node at that epoch. The rule it states:
+// a reply that can reveal a committed write needs Durable in its row.
+// Only Ack binds it, for the write whose put the reread confirmed, and no
+// other package can provide it, since sealed is unexported. So a handler
+// that answers before the proof does not check: the call of its reply
+// is S102, Durable not in the handler's row and no with providing it.
+type Durable {
+	// Covered is the write the proof covers, at its epoch.
+	Covered() Acked,
+	sealed(),
+
+	// AckRepliesOnceUnderItsProof: Ack runs the reply under the proof
+	// the reread made, which covers the confirmed write at the holder's
+	// epoch, and leaves the cell with no write in flight, so a second Ack
+	// fails NotServing and replies nothing.
+	law AckRepliesOnceUnderItsProof(id string, epoch int) { try ackRepliesOnce(id, epoch) },
+}
+
+type proof { acked Acked } implements Durable
+
+// sealedProof is the context the laws of Durable run in; no code of the
+// package uses it.
+let sealedProof = context { Durable: proof{acked: Acked{W: Write{Id: "", Bytes: ""}, Epoch: 0}} }
+
+func ackRepliesOnce(id string, epoch int) bool fails NotServing {
+	let cell = ParseCell("c") catch {
+	case Unsatisfied:
+		return false
+	}
+	let w = Write{Id: id, Bytes: ""}
+	let a = Acked{W: w, Epoch: epoch}
+	let held = Held{Epoch: epoch, Restored: true, Seq: 1, Phase: Confirmed{W: w, by: proof{acked: a}}, Base: State{Ids: []string{}, Pages: NoPages()}}
+	let h = Holder{Name: "n", Inc: 0, Config: Config{TTL: 1s, Skew: 0s}, Lease: Leased{Lease: Lease{Inc: 0, Until: 0}, Tag: ""}, Seen: Map[Cell, Stamped]{}, Cells: Map[Cell, Held]{}.Put(cell, held)}
+	let (after, got) = try Ack(h, cell, func() Acked { Durable.Covered() })
+	let (_, again) = Ack(after, cell, func() bool { true }) catch {
+	case NotServing:
+		(after, false)
+	}
+	got == a && !again
+}
+
+func Covered(p proof) Acked { p.acked }
+
+func sealed(_ proof) {}
+
+// Outcome is how a write ended: answered under its proof, with the
+// reply, or fenced, with the record the reread found and nothing
+// acknowledged.
+type Outcome[T] = Answered[T] | Fenced
+
+// Answered is a write acknowledged: the reply its handler gave under the
+// proof.
+type Answered[T] { Reply T }
+
+// Fenced is a write that failed because the reread found another
+// record.
+type Fenced { W Write, Record Stamped }
 
 func heldOf(h Holder, cell Cell) Held fails NotServing {
 	match h.Cells.Get(cell) {
@@ -16,14 +75,15 @@ func heldOf(h Holder, cell Cell) Held fails NotServing {
 
 func withHeld(h Holder, cell Cell, x Held) Holder { Holder{..h, Cells: h.Cells.Put(cell, x)} }
 
-// Accept applies w to cell locally. It fails NotServing unless h holds
-// cell with its base restored and no write in flight.
+// Accept takes w, committed to cell's database here, as the write in
+// flight. It fails NotServing unless h holds cell with its base restored
+// and no write in flight.
 func Accept(h Holder, cell Cell, w Write) Holder fails NotServing {
 	let x = try heldOf(h, cell)
 	if !x.Restored || x.Phase != Idle {
 		return NotServing{Cell: cell}
 	}
-	withHeld(h, cell, Held{..x, Phase: Applied{W: w}, State: x.State.Append(w)})
+	withHeld(h, cell, Held{..x, Phase: Applied{W: w}})
 }
 
 // Put replicates the applied write into the next free segment slot of
@@ -51,7 +111,7 @@ func Reread(h Holder, cell Cell) (Holder, Stamped) fails NotServing | objstore.U
 	case Proved as p:
 		let s = try Ownership.Record(cell)
 		if mine(h, cell, s) {
-			return (withHeld(h, cell, Held{..x, Phase: Confirmed{W: p.W}}), s)
+			return (withHeld(h, cell, Held{..x, Phase: Confirmed{W: p.W, by: proof{acked: Acked{W: p.W, Epoch: x.Epoch}}}}), s)
 		}
 		(Holder{..h, Cells: h.Cells.Delete(cell)}, s)
 	case Idle, Applied, Confirmed:
@@ -59,24 +119,30 @@ func Reread(h Holder, cell Cell) (Holder, Stamped) fails NotServing | objstore.U
 	}
 }
 
-// Ack acknowledges the write that the reread confirmed.
-func Ack(h Holder, cell Cell) (Holder, Outcome) fails NotServing {
+// Ack acknowledges the write the reread confirmed: reply runs under its
+// proof, Durable, and its result is the reply.
+func Ack[T, E, R](h Holder, cell Cell, reply func() T fails E needs R | Durable) (Holder, T) fails E | NotServing needs R {
 	let x = try heldOf(h, cell)
 	match x.Phase {
 	case Confirmed as c:
-		(withHeld(h, cell, Held{..x, Phase: Idle}), Acked{W: c.W, Epoch: x.Epoch})
+		let out = with context { Durable: c.by } {
+			try reply()
+		}
+		(withHeld(h, cell, Held{..x, Phase: Idle}), out)
 	case Idle, Applied, Proved:
 		NotServing{Cell: cell}
 	}
 }
 
 // Commit is a request's write on cell, in the protocol's order: apply,
-// put, reread, acknowledge. A reread that finds another owner fails the
-// request (Fenced), with nothing acknowledged.
-func Commit(h Holder, cell Cell, w Write) (Holder, Outcome) fails NotServing | objstore.Unavailable needs Ownership {
+// put, reread, acknowledge, with reply run under the proof. A reread that
+// finds another owner fails the request (Fenced), with nothing
+// acknowledged and reply never run.
+func Commit[T, E, R](h Holder, cell Cell, w Write, reply func() T fails E needs R | Durable) (Holder, Outcome[T]) fails E | NotServing | objstore.Unavailable needs R | Ownership {
 	let (h2, s) = try Reread(try Put(try Accept(h, cell, w), cell), cell)
 	if !Holds(h2, cell) {
 		return (h2, Fenced{W: w, Record: s})
 	}
-	try Ack(h2, cell)
+	let (h3, out) = try Ack(h2, cell, reply)
+	(h3, Answered[T]{Reply: out})
 }

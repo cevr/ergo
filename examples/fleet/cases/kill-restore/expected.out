@@ -1,0 +1,23 @@
+a: serving c at epoch 1, restored nothing
+a: database: 0 writes (nothing), integrity ok
+a: acked w1 at epoch 1
+a: acked w2 at epoch 1
+a: acked w3 at epoch 1
+a: acked w4 at epoch 1
+a: acked w5 at epoch 1
+a: acked w6 at epoch 1
+a: acked w7 at epoch 1
+a: acked w8 at epoch 1
+a: acked w9 at epoch 1
+a: acked w10 at epoch 1
+a: acked w11 at epoch 1
+a: acked w12 at epoch 1
+a: killed with SIGKILL (status 137)
+b: serving c at epoch 2, restored schema w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12
+b: database: 12 writes (w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12), integrity ok
+b: exited 0
+record: c is b's at epoch 2
+chain of epoch 2: schema w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12
+superseded prefix e1 holds: nothing
+read back: 12 rows (w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12), integrity ok
+acknowledged writes read back: 12 of 12, in order
