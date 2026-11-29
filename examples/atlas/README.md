@@ -7,6 +7,10 @@ projected from `modules/atlas/api.Api` (`ergo gen api|rpc|cli|mcp`).
 
     atlas [--store PATH|:memory:] mcp
     atlas [--store PATH|:memory:] serve [--http 127.0.0.1:8787]
+    atlas --store PATH serve [--http ADDR] --control CONTROL [--pty PROGRAM]
+    atlas --store PATH serve --take-over CONTROL [--abort]
+    atlas --store PATH serve-drill CONTROL [abort]
+    atlas refusal-story
     atlas [--store PATH|:memory:] wellness
     atlas [--store PATH] work JOB
     atlas --store PATH restart-drill JOB
@@ -55,6 +59,31 @@ Live cutover (`modules/atlas/serve`, models/cutover):
 - `cutover-drill CONTROL [abort]`: runs both and asks the same address before and
   after the cutover.
 
+Live cutover of `atlas serve` on SIGUSR1:
+- `serve --control CONTROL [--pty PROGRAM]`: serves HTTP, listens on CONTROL,
+  and runs PROGRAM on a pseudo-terminal. On SIGUSR1 it waits for a successor on
+  CONTROL (SIGINT/SIGTERM or a second SIGUSR1 cancel the wait), and hands over
+  the listener, CONTROL and the terminal's master; the program keeps running.
+  If the successor ends before the commit, the daemon rolls back and still owns
+  the terminal.
+- `serve --take-over CONTROL [--abort]`: dials CONTROL, adopts the sockets and
+  terminals, commits the lease at the next epoch and serves on the same port;
+  `--abort` ends before the commit. The terminal child's exit is collected once,
+  by its owner (`ObservesChildExit`).
+- `serve-drill CONTROL [abort]`: runs both, sends the first `kill -USR1`, and
+  shows the same address serving and the same shell answering on its terminal.
+
+Refusals (`modules/atlas/refusal`, ATLAS-REFUSAL-STEERING):
+- `refusal-story`: a start asks for one model, the provider gives another and
+  holds it on every account; its session and orchestrator each get one plain
+  notice; the orchestrator cancels it from outside (once: a second cancel and
+  the hold's end are refused); the owner moves a second start to another model
+  and says "not that" to a third; a fourth runs on a substituted model and both
+  are told.
+
 Cases exercise `host-capacity`, `wellness-report`, `thread-turn-cli`,
-`cli-not-found`, `mcp-thread-and-wellness`, `restart-kill9-resume` and
-`cutover-listener-handover` and `cutover-abort-rollback` deterministically.
+`cli-not-found`, `mcp-thread-and-wellness`, `restart-kill9-resume`,
+`cutover-listener-handover`, `cutover-abort-rollback`,
+`serve-usr1-terminal-handover`, `serve-usr1-abort-keeps-terminal` and
+`refusal-told-and-cancelled-from-outside`
+deterministically.

@@ -7,23 +7,17 @@ import option
 // RoleRoot identifies the top-level coordinator thread.
 type RoleRoot {}
 
-// RolePlanner identifies a planning subagent node.
-type RolePlanner {}
-
 // RoleImplementor identifies an implementation subagent node.
 type RoleImplementor {}
 
 // RoleVerifier identifies a verification subagent node.
 type RoleVerifier {}
 
-// RoleReviewer identifies a review subagent node.
-type RoleReviewer {}
-
 // RoleWorker identifies a bounded mechanical worker subagent node.
 type RoleWorker {}
 
-// AgentRole categorizes the role of a node in the recursive subagent tree.
-type AgentRole = RoleRoot | RolePlanner | RoleImplementor | RoleVerifier | RoleReviewer | RoleWorker
+// AgentRole categorizes the role of a node in the recursive subagent tree. A unit runs one machine (UnitLifecycle: implement -> verify -> land), so its roles are the implementor and the verifier under the root; a worker is a helper inside a role. There is no planner and no reviewer (ATLAS-ONE-MACHINE).
+type AgentRole = RoleRoot | RoleImplementor | RoleVerifier | RoleWorker
 
 // NodeIdle indicates an initialized node not currently awaiting handles or executing.
 type NodeIdle {}

@@ -147,7 +147,7 @@ test TestMemStoreSubagentsHandlesWakesHoldsQuestionsAndPool {
 		ID:      CommandID("qa1"), Actor: "a", AtMs: int64(90), LeaseFence: option.None,
 		Command: CmdAskUserAsync{
 			ID:    turn.RequestID("req-wd"), ThreadID: rootID, HandleID: handle.HandleID("qh-wd"),
-			Owner: o1, Session: handle.SessionID("s-wd"), Header: "H", Prompt: "Withdraw?", Assumption: "no", Options: []string{"yes", "no"}, TargetRole: subagent.RolePlanner,
+			Owner: o1, Session: handle.SessionID("s-wd"), Header: "H", Prompt: "Withdraw?", Assumption: "no", Options: []string{"yes", "no"}, TargetRole: subagent.RoleVerifier,
 		},
 	})
 	let _ = try Execute(s, Envelope{ID: CommandID("qa2"), Actor: "a", AtMs: int64(95), LeaseFence: option.None, Command: CmdWithdrawAsyncQuestion{ID: turn.RequestID("req-wd")}})

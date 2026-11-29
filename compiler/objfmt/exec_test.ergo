@@ -193,6 +193,77 @@ test NativeLinkAndExecuteTwoObjectsPutsAndErgoAdd {
 	}
 }
 
+func buildMainWriteX64Object(addName string) Object fails UndefinedLabel {
+	let mut o = NewObject(ArchX86_64)
+	let msgOff = o.AppendRodataCString("hello from ergo objfmt\n")
+	let msgSym = o.AddLocalRodata(".L.greeting", uint64(msgOff), uint64(0))
+	let writeSym = o.EnsureUndefSym("write")
+	let addSym = o.EnsureUndefSym(addName)
+	let mut a = NewAmd64Asm()
+	a.Prologue(uint32(0))
+	a.MovImm64(X64Rdi, uint64(1))
+	a.LeaRipSym(X64Rsi, msgSym, uint64(0))
+	a.MovImm64(X64Rdx, uint64(23))
+	a.CallSym(writeSym)
+	a.MovImm64(X64Rdi, uint64(20))
+	a.MovImm64(X64Rsi, uint64(22))
+	a.CallSym(addSym)
+	a.Epilogue(uint32(0))
+	let _ = try EmitAmd64Func(&o, "main", BindGlobal, &a)
+	o
+}
+
+func runIn(path string, args []string) exec.Result fails exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
+	try exec.Runner.Run(exec.New(path, args).WithEnv("PATH", "/usr/bin:/bin"))
+}
+
+func definedNames(nmOut string) []string {
+	let mut out = []string{}
+	for line in strings.Split(nmOut, "\n") {
+		let f = strings.Fields(line)
+		if f.Len() == 3 && f[2] != "__bss_start" && f[2] != "_edata" && f[2] != "_end" {
+			out = out.Append(f[1] + " " + f[2])
+		}
+	}
+	out
+}
+
+// InProcessLinkAgreesWithLd links the start object, a main that writes
+// through the start object's write stub and a helper object in process,
+// and the same objects with the system ld (the --release cross-check): both
+// executables print the same bytes, exit 42, and define the same global
+// symbols (ld's own __bss_start, _edata and _end aside). It runs both
+// executables and ld: the claim is that the CPU runs the in-process image as
+// it runs ld's.
+test InProcessLinkAgreesWithLd {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let start = try WriteELF64(DevStartX64("main"))
+	let main = try WriteELF64(try buildMainWriteX64Object("ergo_add"))
+	let helper = try WriteELF64(try buildHelperAddX64Object("ergo_add"))
+	let linked = try LinkExecutable(LinkELF64, [][]byte{start, main, helper}, DevStartSym)
+	assert linked.Stats.RelocsApplied == linked.Stats.InputRelocs
+	with onNativeExecHost {
+		let dir = try os.Self.HomeDir()
+		try fs.Writes.WriteFileMode("dev_prog", linked.Image.Text(), fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess})
+		try fs.Writes.WriteFile("start.o", start.Text())
+		try fs.Writes.WriteFile("main.o", main.Text())
+		try fs.Writes.WriteFile("helper.o", helper.Text())
+		let ld = try runIn("/usr/bin/ld", []string{"-static", "-e", DevStartSym, "-o", "ld_prog", "start.o", "main.o", "helper.o"})
+		assert ld.Status == 0
+		let dev = try runIn(dir+"/dev_prog", []string{})
+		let ref = try runIn(dir+"/ld_prog", []string{})
+		assert dev.Stdout == "hello from ergo objfmt\n" && dev.Status == 42
+		assert dev.Stdout == ref.Stdout && dev.Status == ref.Status
+		let devNm = try runIn("/usr/bin/nm", []string{"-g", "--defined-only", "dev_prog"})
+		let refNm = try runIn("/usr/bin/nm", []string{"-g", "--defined-only", "ld_prog"})
+		assert devNm.Status == 0 && refNm.Status == 0
+		assert definedNames(devNm.Stdout) == definedNames(refNm.Stdout)
+	}
+}
+
 test NativeReadelfMatchesPureErgoDecoder {
 	let plat = os.Current()
 	if plat.OS != "linux" || plat.Arch != "amd64" {
