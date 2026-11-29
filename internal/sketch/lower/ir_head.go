@@ -150,7 +150,7 @@ func headForward(fd *funcDecl, ptrSource bool, n int) *irExpr {
 
 // headedFiles is files with the head spliced into each IR file: the
 // structure of the Go files beside it, and extras' bodies and roles in
-// the IR file of the package that declares their types.
+// the IR file of the package whose Go files declare their methods.
 func headedFiles(files []File, extras irHeadExtras) []File {
 	out := slices.Clone(files)
 	for i, f := range files {
@@ -159,18 +159,21 @@ func headedFiles(files []File, extras irHeadExtras) []File {
 		}
 		dir := path.Dir(f.Path)
 		h := irHead{Imports: []irHeadImport{}, Types: []irHeadType{}, Funcs: []irHeadFunc{}, Vars: []irHeadVar{}, Bodies: []irFunc{}}
-		declared := map[string]bool{}
 		main := false
 		for _, g := range files {
 			if path.Dir(g.Path) != dir || !strings.HasSuffix(g.Path, ".go") || strings.HasSuffix(g.Path, "_test.go") {
 				continue
 			}
-			if headGoFile(&h, g.Data, declared) {
+			if headGoFile(&h, g.Data) {
 				main = true
 			}
 		}
+		signed := map[string]bool{}
+		for _, s := range h.Funcs {
+			signed[s.Name] = true
+		}
 		for _, b := range extras.bodies {
-			if recv, _, ok := strings.Cut(b.Name, "."); ok && declared[recv] {
+			if signed[b.Name] {
 				h.Bodies = append(h.Bodies, b)
 			}
 		}
@@ -201,7 +204,7 @@ func irHeadless(data []byte) []byte {
 
 // headGoFile adds the declarations of the Go file src to h and reports
 // whether it declares Go's func main.
-func headGoFile(h *irHead, src []byte, declared map[string]bool) bool {
+func headGoFile(h *irHead, src []byte) bool {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, "", src, parser.SkipObjectResolution)
 	if err != nil {
@@ -241,7 +244,6 @@ func headGoFile(h *irHead, src []byte, declared map[string]bool) bool {
 					if s.Name.Name == "_" {
 						continue
 					}
-					declared[s.Name.Name] = true
 					h.Types = append(h.Types, headType(s))
 				case *ast.ValueSpec:
 					if d.Tok != token.VAR || s.Type == nil {
