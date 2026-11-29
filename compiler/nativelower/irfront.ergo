@@ -19,7 +19,9 @@ type IRSource { Path string, Text string, Rows []nativert.Row }
 // head's struct, interface and alias types; and, when the head states the
 // task's role, the task's type (a record of no words the native route
 // passes as nil) and its poll, a function of no work: a native program
-// runs one task that nothing interrupts yet (NB-5's scheduler polls).
+// runs one task that nothing interrupts yet (NB-5's scheduler polls);
+// and, when it states the scope field's role, the frame scope's type, a
+// record the native route does not look into.
 func UnitOfIR(src IRSource) (native.Unit, ir.Head) fails nativeplan.NotLowered {
 	try unitOf(src, true)
 }
@@ -42,6 +44,16 @@ func unitOf(src IRSource, reach bool) (native.Unit, ir.Head) fails nativeplan.No
 		extra = "[{\"name\":" + ir.Quote(poll) + ",\"pos\":[0,0,0],\"end\":[0,0,0],\"body\":[]}]"
 		extraSigs = []ir.HeadFunc{ir.HeadFunc{Name: poll, Recv: t.Value.Type, Params: []string{}, Results: []string{}}}
 		records = records.Append(native.RecordDecl{Name: elem, PkgPath: "", Exported: false, Fields: []native.FieldDecl{}})
+	case option.None:
+	}
+	match pre.Scope {
+	case option.Some[ir.HeadScope] as sc:
+		if !strings.HasPrefix(sc.Value.Type, "*") {
+			return nativeplan.Refuse("ir", "scope", "the scope field's type \(sc.Value.Type) is not a pointer")
+		}
+		// The runtime's frame scope, opaque here: the field is one word, nil
+		// until an owning with sets it, which is ergo.Scope's form.
+		records = records.Append(native.RecordDecl{Name: sc.Value.Type[1:sc.Value.Type.Len()], PkgPath: "", Exported: false, Fields: []native.FieldDecl{}})
 	case option.None:
 	}
 	let (whole, head) = ir.ReadProgram(src.Text, extra, extraSigs) catch {
@@ -97,7 +109,14 @@ func unitOf(src IRSource, reach bool) (native.Unit, ir.Head) fails nativeplan.No
 	}
 	let imports = externImports(if reach { try externsUsed(file, src.Rows) } else { externsKnown(file, src.Rows) })
 	let u = native.Unit{Path: src.Path, Name: base(src.Path), File: if file.Files.Len() > 0 { file.Files[0] } else { "main.ergo" }, IR: file, Sigs: sigs, Records: records, Unions: []native.UnionDecl{}, Interfaces: ifaces, Globals: []native.GlobalDecl{}, Inits: []string{}, Imports: imports, Aliases: aliases}
-	(u, head)
+	if !reach {
+		return (u, head)
+	}
+	// Only what the entry reaches must lower: a record or an interface method
+	// of the program that does not is left out, and a reached function that
+	// names it is refused by it.
+	let (v, _) = native.Lowerable(u)
+	(v, head)
 }
 
 // OpsOfIR are the ops each function of the IR file src lowers to, after
@@ -280,7 +299,7 @@ func RefusalsOfIR(src IRSource) []FuncRefusal fails nativeplan.NotLowered {
 	case nativeobj.Malformed as m:
 		return nativeplan.Refuse("ir", "malformed", m.Why)
 	}
-	let lowerable = native.Lowerable(u)
+	let (lowerable, _) = native.Lowerable(u)
 	let n = u.IR.Funcs.Len()
 	let nameOf = func(fi int) string { u.IR.Strs[int(u.IR.Funcs[fi].Name)] }
 	for fi in 0..n {

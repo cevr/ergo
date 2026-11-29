@@ -120,6 +120,30 @@
       "to": "\t\t\temit(st, nativeobj.Return{Vals: []int{errSlot}}, at)\n",
       "rule": "fail inside a (T, error) function returns a zeroed T slot paired with the boxed error slot.",
       "killers": ["compiler/native:law:ExecRoundTrips"]
+    },
+    {
+      "name": "native-ret-forward-refused",
+      "origin": "nativelower env",
+      "file": "compiler/native/native.ergo",
+      "decl": "statement",
+      "from": "\t\tif x != 0 && (*st).results.Len() > 1 && try retAll(st, x, at) {\n",
+      "to": "\t\tif false && x != 0 && (*st).results.Len() > 1 && try retAll(st, x, at) {\n",
+      "rule": "A return of a call that gives all of the function's results (an adapter forwarding a failing method) lowers (env-held-forms: ergo__opsTableAsStore.Get lowers). Written in the backend crunch (2026-11-29); killed by hand, the judging run is owed.",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "native-iface-method-drops-iface",
+      "origin": "nativelower env",
+      "file": "compiler/native/native.ergo",
+      "decl": "lowerableTypes",
+      "from": "\t\t\tkeepIfaces = keepIfaces.Append(IfaceDecl{..ic, Methods: ms})\n",
+      "to": "\t\t\tif ms.Len() == ic.Methods.Len() {\n\t\t\t\tkeepIfaces = keepIfaces.Append(ic)\n\t\t\t}\n",
+      "rule": "An interface is two words whatever its methods are: one with a method that does not lower stays, and only that method's calls are refused (env kind: os.Process, fs.Files, io.Stdout in the environment). Written in the backend crunch (2026-11-29); killed by hand, the judging run is owed.",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
     }
   ]
 }

@@ -2141,6 +2141,44 @@ func storePlace(st mut fstate, lhsNode uint32, op string, rhsNode uint32, at int
 	refuse(*st, "store target \(lhsKind)")
 }
 
+// retAll lowers "return f(...)" of a call that gives all of the
+// function's results (Go's forwarding of a multi-result call: an
+// operations adapter's method), and says whether it did. A call that gives
+// one value is the caller's to lower: st is left as it was.
+func retAll(st mut fstate, x uint32, at int) bool fails nativeobj.Refused | nativeobj.Malformed {
+	let xk = kindName(*st, x)
+	if xk != "call" && xk != "pcall" && xk != "mcall" && xk != "vcall" {
+		return false
+	}
+	let saved = *st
+	let mut dsts = []int{}
+	for t in (*st).results {
+		dsts = dsts.Append(temp(st, t))
+	}
+	callInto(st, x, xk, dsts) catch {
+	case nativeobj.Refused:
+		*st = saved
+		return false
+	case nativeobj.Malformed as m:
+		return m
+	}
+	emit(st, nativeobj.Return{Vals: dsts}, at)
+	true
+}
+
+// callInto lowers the call x of kind xk with its results in dsts.
+func callInto(st mut fstate, x uint32, xk string, dsts []int) fails nativeobj.Refused | nativeobj.Malformed {
+	if xk == "call" {
+		let _ = try callExprWithDsts(st, x, dsts, false)
+	} else if xk == "pcall" {
+		let _ = try pcallExprWithDsts(st, x, dsts, false)
+	} else if xk == "mcall" {
+		let _ = try mcallExprWithDsts(st, x, dsts, false)
+	} else {
+		let _ = try vcallExprWithDsts(st, x, dsts, false)
+	}
+}
+
 func stmtList(st mut fstate, xs []uint32) fails nativeobj.Refused | nativeobj.Malformed {
 	for s in xs {
 		try statement(st, s)
@@ -2228,6 +2266,9 @@ func statement(st mut fstate, id uint32) fails nativeobj.Refused | nativeobj.Mal
 		try storePlace(st, try word(*st, id, 0), try text(*st, try word(*st, id, 1)), try word(*st, id, 2), at)
 	case "ret":
 		let x = try word(*st, id, 0)
+		if x != 0 && (*st).results.Len() > 1 && try retAll(st, x, at) {
+			return
+		}
 		if (*st).errSig {
 			let zeroErr = temp(st, (*st).errType)
 			emit(st, nativeobj.Zero{Dst: zeroErr}, at)
@@ -2691,26 +2732,39 @@ func function(u Unit, tp mut typePool, callees Map[string, calleeInfo], globals 
 // alone, against the callees whose signatures lower (a call of another is
 // refused in the caller). A record or interface of the unit that does not
 // lower is left out (lowerableTypes), and a function refused by its name
-// says why it does not lower: "type NAME (why)".
+// says why it does not lower: "type NAME (why)", and so does a call of an
+// interface method left out.
 func Refusals(u0 Unit) []string fails nativeobj.Malformed {
 	let (u, typeWhy) = lowerableTypes(u0)
 	let raw = try refusalsOf(u)
 	let mut out = slices.WithCapacity[string](raw.Len())
 	for r in raw {
-		let mut w = r
-		for name, why in typeWhy {
-			if strings.HasSuffix(r, "type "+name) {
-				w = r + " (" + why + ")"
-			}
-		}
-		out = out.Append(w)
+		out = out.Append(Explained(typeWhy, r))
 	}
 	out
 }
 
-// lowerableTypes is u without the records and interfaces whose fields or
-// methods do not lower, each resolved against every type's name, to a
-// fixpoint; and why each left out does not lower.
+// Explained is the refusal r with the root cause of the type or interface
+// method it names, when Lowerable left that out: "type NAME (why)".
+func Explained(typeWhy Map[string, string], r string) string {
+	let mut w = r
+	for name, why in typeWhy {
+		if strings.HasSuffix(r, "type "+name) {
+			w = r + " (" + why + ")"
+		}
+		let dot = strings.LastIndex(name, ".")
+		if dot > 0 && strings.HasSuffix(r, "interface method ."+name[dot+1:name.Len()]+" not found on "+name[0:dot]) {
+			w = r + " (" + why + ")"
+		}
+	}
+	w
+}
+
+// lowerableTypes is u without the records whose fields do not lower and
+// the interface methods whose types do not, each resolved against every
+// type's name, to a fixpoint; and why each left out does not lower (a
+// method by IFACE.METHOD). An interface value is two words whatever its
+// methods are: a method left out is refused where it is called.
 func lowerableTypes(u Unit) (Unit, Map[string, string]) {
 	let mut v = u
 	let mut why = Map[string, string]{}
@@ -2751,8 +2805,9 @@ func lowerableTypes(u Unit) (Unit, Map[string, string]) {
 		}
 		let mut keepIfaces = []IfaceDecl{}
 		for ic in v.Interfaces {
-			let mut bad = ""
+			let mut ms = []MethodDecl{}
 			for m in ic.Methods {
+				let mut bad = ""
 				for t in m.Sig.Params.Concat(m.Sig.Results) {
 					let _ = resolveType(&tp, t) catch {
 					case nativeobj.Refused as e:
@@ -2760,13 +2815,14 @@ func lowerableTypes(u Unit) (Unit, Map[string, string]) {
 						0
 					}
 				}
+				if bad == "" {
+					ms = ms.Append(m)
+				} else {
+					why[ic.Name+"."+m.Name] = bad
+					changed = true
+				}
 			}
-			if bad == "" {
-				keepIfaces = keepIfaces.Append(ic)
-			} else {
-				why[ic.Name] = bad
-				changed = true
-			}
+			keepIfaces = keepIfaces.Append(IfaceDecl{..ic, Methods: ms})
 		}
 		v = Unit{..v, Records: keep, Interfaces: keepIfaces}
 		if !changed {
@@ -2776,11 +2832,12 @@ func lowerableTypes(u Unit) (Unit, Map[string, string]) {
 	(v, why)
 }
 
-// Lowerable is u without the records and interfaces that do not lower
-// (lowerableTypes): the unit whose functions Refusals judges.
-func Lowerable(u Unit) Unit {
-	let (v, _) = lowerableTypes(u)
-	v
+// Lowerable is u without the records and the interface methods that do
+// not lower (lowerableTypes): the unit whose functions the native route
+// lowers and Refusals judges; and why each left out does not lower, for
+// Explained.
+func Lowerable(u Unit) (Unit, Map[string, string]) {
+	lowerableTypes(u)
 }
 
 func refusalsOf(u Unit) []string fails nativeobj.Malformed {

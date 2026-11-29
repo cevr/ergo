@@ -102,7 +102,11 @@ func TestNativeAgreesWithGoRoute(t *testing.T) {
 	}
 	entries := readNativeManifest(t, filepath.Join(corpus, "manifest.txt"))
 	if irArgs := buildIRFiles(t, ctx, cli, tmp, corpus, entries); len(irArgs) > 0 {
-		if out, err := runCompiler(t, ctx, tool, append([]string{"ir", "-o", corpus}, irArgs...)...); err != nil {
+		rows := filepath.Join(tmp, "native.externs")
+		if err := os.WriteFile(rows, []byte(hostRows), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := runCompiler(t, ctx, tool, append([]string{"ir", "-o", corpus, "-rows", rows}, irArgs...)...); err != nil {
 			t.Fatalf("nativeagree ir: %v\n%s", err, out)
 		}
 	}
@@ -118,6 +122,7 @@ func TestNativeAgreesWithGoRoute(t *testing.T) {
 	t.Run("extern-absent-refused", func(t *testing.T) { externAbsentRefused(t, ctx, cli, tool, tmp, rtObjs) })
 	t.Run("native-hello", func(t *testing.T) { nativeHelloCmd(t, ctx, cli, tool, tmp, rtObjs) })
 	t.Run("extern-row", func(t *testing.T) { externRow(t, ctx, cli, tool, tmp, rtObjs) })
+	t.Run("env-held-forms", func(t *testing.T) { envHeldForms(t, ctx, cli, tool, tmp) })
 
 	for _, e := range entries {
 		t.Run(e.Name, func(t *testing.T) {
@@ -333,6 +338,104 @@ func externRow(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []st
 	}
 }
 
+// envHeldFixture holds a row (InForce), so its environment carries the
+// owning with's scope field (the head's scope role), and forwards an
+// operation type's failing method through its adapter (a multi-result
+// call returned as it is).
+const envHeldFixture = `type Counter {
+	Next(n int) int,
+}
+
+type Adder { Step int } implements Counter
+
+func Next(a Adder, n int) int {
+	n + a.Step
+}
+
+type Missing { Key int }
+
+type Store {
+	Get(k int) int fails Missing,
+}
+
+type Table { Size int } implements Store
+
+func Get(t Table, k int) int fails Missing {
+	if k >= t.Size {
+		return Missing{Key: k}
+	}
+	k * 2
+}
+
+func use(x int) int needs Counter {
+	Counter.Next(x)
+}
+
+func look(k int) int fails Missing needs Store {
+	try Store.Get(k)
+}
+
+func keep() Context[Counter] needs Counter {
+	InForce[Counter]()
+}
+
+type Stop { Code int }
+
+func main() fails Stop | Missing {
+	let c = with context { Counter: Adder{Step: 4}, Store: Table{Size: 9} } {
+		let _ = try look(3)
+		keep()
+	}
+	let v = with c {
+		use(3)
+	}
+	if v % 3 != 0 {
+		return Stop{Code: v}
+	}
+}
+`
+
+// envHeldForms holds the environment's form where the scope it reads is
+// not lowered yet (ergo.Scope's form: InForce's HeldLive): by the native
+// route's judgement of each function (nativeagree forms), the functions
+// that take the environment with its scope field lower, and so does the
+// adapter that returns its method's two results.
+//
+// Mutants: nativelower-scope-role-ignored (the scope field's type left
+// undeclared), native-ret-forward-refused (retAll never forwards).
+func envHeldForms(t *testing.T, ctx context.Context, cli, tool, tmp string) {
+	dir := filepath.Join(tmp, "ir", "env-held")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "main.ergo"), []byte(envHeldFixture), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ir := singleIR(t, ctx, cli, dir, dir)
+	out, err := runCompiler(t, ctx, tool, "forms", ir)
+	if err != nil {
+		t.Fatalf("nativeagree forms: %v\n%s", err, out)
+	}
+	want := map[string]bool{"use": false, "ergo__opsTableAsStore.Get": false, "Table.Get": false}
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.SplitN(line, "\t", 3)
+		if len(f) < 3 {
+			continue
+		}
+		if _, ok := want[f[1]]; ok {
+			if f[2] != "" {
+				t.Errorf("%s is refused: %s", f[1], f[2])
+			}
+			want[f[1]] = true
+		}
+	}
+	for name, seen := range want {
+		if !seen {
+			t.Errorf("nativeagree forms printed no %s:\n%s", name, out)
+		}
+	}
+}
+
 // nativeHelloCmd is examples/native-hello's real command, its func main
 // (imports, a main row of os.Exit and os.Ambient, a provider of
 // io.Stdout, and the extern table's IOPrint), built natively from its IR
@@ -516,7 +619,13 @@ func failsClause(types []string) string {
 // headKinds are the corpus kinds the native route reads from the Go IR
 // builder's IR file (compiler/nativelower/agree: Contexts, Escapes,
 // Externs, Exits).
-var headKinds = []string{"context", "escape", "extern", "exit"}
+var headKinds = []string{"context", "escape", "extern", "exit", "env"}
+
+// hostRows are the extern rows (nativert.ExternsFile) the corpus's IR
+// programs are built with: the host streams' IsTerminal, by nativert's
+// C functions, as STD-EXTERNS-NATIVE's rows would add them.
+const hostRows = "ergo.local/prototype/runtime/v1.IOIsTerminal\tc\tergo_io_is_terminal\t\tbool\n" +
+	"ergo.local/prototype/runtime/v1.IOStdinIsTerminal\tc\tergo_io_stdin_is_terminal\t\tbool\n"
 
 // buildIRFiles builds each program of a kind of headKinds with
 // `ERGO_LOWER=single ergo build -work` (singleIR), whose work directory
@@ -649,7 +758,8 @@ func boundedRun(t *testing.T, ctx context.Context, prog string, args ...string) 
 
 // observeRun is a route's observation of one run. A func main's program
 // ("main" result) is observed as its exit: the status and the first line
-// of stderr. Otherwise a defect is status 2 with a "panic: " report (both
+// of stderr, with its stdout for the kinds that print (extern, env).
+// Otherwise a defect is status 2 with a "panic: " report (both
 // routes: runtime/v1's report, compiler/nativelower's defect routines),
 // observed by its first line.
 func observeRun(e nativeEntry, stdout, stderr string, status int) (nativeObs, bool) {
@@ -657,7 +767,7 @@ func observeRun(e nativeEntry, stdout, stderr string, status int) (nativeObs, bo
 	switch {
 	case e.Result == "main" && stdout == "":
 		return nativeObs{Kind: "exit", Text: fmt.Sprintf("%d %s", status, first)}, true
-	case e.Result == "main" && e.Kind == "extern":
+	case e.Result == "main" && (e.Kind == "extern" || e.Kind == "env"):
 		return nativeObs{Kind: "exit", Text: fmt.Sprintf("%d %s, stdout %q", status, first, stdout)}, true
 	case e.Result != "main" && status == 2 && strings.HasPrefix(stderr, "panic: "):
 		return nativeObs{Kind: "defect", Text: first}, true
