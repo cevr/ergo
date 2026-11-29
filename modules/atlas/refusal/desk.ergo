@@ -91,6 +91,7 @@ type Desk {
 	seq     sync.Ref[int],
 	gate    sync.Semaphore,
 	ledger  option.Option[memory.Store],
+	mail    sync.Ref[[]memory.RefusalEntry],
 	Notices queue.OpenQueue[Notice],
 }
 
@@ -100,7 +101,7 @@ func NewDesk() Desk {
 }
 
 func deskOf(ledger option.Option[memory.Store], holds Holds, held Map[string, deskEntry], seq int) Desk {
-	Desk{held: sync.NewRef[Map[string, deskEntry]](held), holds: sync.NewRef[Holds](holds), seq: sync.NewRef[int](seq), gate: sync.NewSemaphore(1), ledger: ledger, Notices: queue.NewOpen[Notice](256)}
+	Desk{held: sync.NewRef[Map[string, deskEntry]](held), holds: sync.NewRef[Holds](holds), seq: sync.NewRef[int](seq), gate: sync.NewSemaphore(1), ledger: ledger, mail: sync.NewRef[[]memory.RefusalEntry]([]memory.RefusalEntry{}), Notices: queue.NewOpen[Notice](256)}
 }
 
 // OpenDesk opens the desk kept in store at nowMs: the holds still live at nowMs and the starts still held, oldest first. A hold that ended before nowMs is not brought back.
@@ -120,6 +121,7 @@ func OpenDesk(store memory.Store, nowMs int64) Desk fails memory.StoreFailed {
 			if !s.Ended {
 				held[s.StartID] = deskEntry{Phase: StartHeld, Steers: queue.NewOpen[Steer](4), Record: s, Seq: seq}
 			}
+		case memory.NoticeRecord, memory.SteerRecord, memory.DeskClockRecord:
 		}
 	}
 	deskOf(option.Some[memory.Store]{Value: store}, holds, held, seq)
@@ -150,6 +152,12 @@ func entryID(e memory.RefusalEntry) string {
 		"refusal-hold-\(h.Scope)-\(h.Login)-\(h.Model)-\(h.UntilMs)"
 	case memory.HeldStartRecord as s:
 		if s.Ended { "refusal-end-\(s.StartID)-\(s.UntilMs)" } else { "refusal-held-\(s.StartID)-\(s.UntilMs)" }
+	case memory.NoticeRecord as n:
+		"refusal-notice-\(n.ID)"
+	case memory.SteerRecord as s:
+		"refusal-steer-\(s.ID)"
+	case memory.DeskClockRecord as c:
+		"refusal-clock-\(c.Events)"
 	}
 }
 
@@ -195,18 +203,28 @@ func decide(holds Holds, r Refusal, nowMs int64) (AnswerOutcome, Holds) {
 	(AnswerHeld{Scope: scope, UntilMs: until}, next)
 }
 
-// Answer is the one path by which a refusal of a start (the provider's, or atlas's own live hold) reaches atlas: it decides the outcome, places at most one hold among d's holds, at the narrowest scope r.Evidence supports (NarrowestScope) and spread from every other hold's end, tells the start's session and orchestrator one notice each, and, when held, makes the start wait on d until it is steered or released. A start the provider would run on another model than asked is refused, never run. On a desk opened on a store, the hold and the held start are stored first; a refusal whose hold the store does not take is refused and holds nothing.
+// Answer is the one path by which a refusal of a start (the provider's, or atlas's own live hold) reaches atlas: it decides the outcome, places at most one hold among d's holds, at the narrowest scope r.Evidence supports (NarrowestScope) and spread from every other hold's end, records one durable notice to the start's orchestrator (Tell) before anything else it records, tells the start's session and orchestrator one live line each, and, when held, makes the start wait on d until it is steered or released. A start the provider would run on another model than asked is refused, never run. On a desk opened on a store, the hold and the held start are stored first; a refusal whose hold the store does not take is refused and holds nothing.
 func Answer(d Desk, r Refusal, nowMs int64) Answered {
 	let answered = sync.With(d.gate, func() Answered {
 		let holds = d.holds.Get()
 		let (decided, next) = decide(holds, r, nowMs)
+		let told = tellOutcome(d, r, decided)
 		let outcome AnswerOutcome = match decided {
 		case AnswerRefused:
 			decided
 		case AnswerHeld as h:
+			if !told {
+				return Answered{Holds: holds, Outcome: AnswerRefused{Reason: "the desk's ledger did not store the notice: holds nothing"}}
+			}
 			let start memory.RefusalEntry = memory.HeldStartRecord{StartID: r.StartID, Session: r.Session, Orchestrator: r.Orchestrator, Login: r.Login, Asked: r.Asked, UntilMs: h.UntilMs, Ended: false, EndedBy: "", EndNote: ""}
 			let entries = if r.Evidence.AtlasHold { []memory.RefusalEntry{start} } else { []memory.RefusalEntry{holdRecord(h.Scope, HoldKey{Login: r.Login, Model: r.Asked}, h.UntilMs), start} }
-			if record(d, entries, nowMs) { decided } else { AnswerRefused{Reason: "the desk's ledger did not store the hold: holds nothing"} }
+			if record(d, entries, nowMs) {
+				decided
+			} else {
+				let refused AnswerOutcome = AnswerRefused{Reason: "the desk's ledger did not store the hold: holds nothing"}
+				let _ = tellOutcome(d, r, refused)
+				refused
+			}
 		}
 		match outcome {
 		case AnswerRefused:
@@ -228,6 +246,21 @@ func Answer(d Desk, r Refusal, nowMs int64) Answered {
 	d.Notices.Push(Notice{To: r.Session, Text: text})
 	d.Notices.Push(Notice{To: r.Orchestrator, Text: text})
 	answered
+}
+
+func tellOutcome(d Desk, r Refusal, outcome AnswerOutcome) bool {
+	let kind RefusalKind = match outcome {
+	case AnswerHeld:
+		RefusedHold
+	case AnswerRefused:
+		RefusedStart
+	}
+	let text = DescribeRefusal(r, outcome)
+	let _ = tellLocked(d, r.Session, r.Orchestrator, kind, text) catch {
+	case Untold:
+		return false
+	}
+	true
 }
 
 func phaseAfter(s Steer) StartPhase {
@@ -536,6 +569,7 @@ law TheLedgerHoldsWhatAnswerPlaced(seed int) {
 			if !s.Ended {
 				open = open + 1
 			}
+		case memory.NoticeRecord, memory.SteerRecord, memory.DeskClockRecord:
 		}
 	}
 	live == HoldLines(HoldsOf(d), now).Len() && open == HeldIDs(d).Len()
