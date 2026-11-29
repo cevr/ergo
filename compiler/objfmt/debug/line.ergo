@@ -442,7 +442,8 @@ func RowAt(ls Lines, pc uint64) (int, bool) {
 	(0, false)
 }
 
-// LineTableNamesEveryPc: in a seeded native program (one to three objects
+// LineTableNamesEveryPc: in a seeded native program for x86-64 or arm64 (one
+// to three objects
 // written with their tables, linked in process with the dev-tier start),
 // every address of every function the objects define lies in exactly one
 // STT_FUNC symbol, and the linked line table maps it to the position the
@@ -450,9 +451,9 @@ func RowAt(ls Lines, pc uint64) (int, bool) {
 // line, column and statement flag. Every function symbol has exactly one
 // .ergo_obs row, which its symbol and its definition id both name, and the
 // image's build id is the digest of the image.
-law LineTableNamesEveryPc(seed uint32) {
-	let p = buildSample(seed, false) catch {
-	case objfmt.UndefinedLabel, objfmt.ObjError:
+law LineTableNamesEveryPc(seed uint32, arm64 bool) {
+	let p = buildSample(seed, false, arm64) catch {
+	case objfmt.UndefinedLabel, objfmt.Unencodable, objfmt.ObjError:
 		return false
 	}
 	let l = objfmt.LinkExecutable(objfmt.LinkELF64, p.raws, objfmt.DevStartSym) catch {

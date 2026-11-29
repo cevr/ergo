@@ -1,13 +1,16 @@
 import exec
 import fs
+import github.com/cevr/ergo/modules/atlas/credential
 import github.com/cevr/ergo/modules/atlas/kernel
 import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/tools
 import github.com/cevr/ergo/modules/atlas/unitrun
 import github.com/cevr/ergo/modules/atlas/unitrun/lanework
+import slices
+import strings
 
-// Host is where a service runs units: nowhere, or on this machine's files and programs with its clock.
-type Host = NoUnits{} | OnHost{Files fs.Host, Run exec.Host, Now func() int64, Lanework string}
+// Host is where a service runs units: nowhere, or on this machine's files and programs with its clock, its live gateways (made at its start from the credential store's keys), its credential store, and OpenCode's key, which the owner may import.
+type Host = NoUnits{} | OnHost{Files fs.Host, Run exec.Host, Now func() int64, Lanework string, Nets unitrun.LiveNets, Keys credential.Keys, OpenCode credential.Source}
 
 // NowOf is h's clock read now, 0 for no host.
 func NowOf(h Host) int64 {
@@ -28,7 +31,7 @@ func WorkspacesFor(o OnHost, b unitrun.Brief, briefPath string) unitrun.Workspac
 	unitrun.TempWorkspacesIn(o.Files, origin, unitrun.Beside(briefPath, "work"))
 }
 
-// RunBrief drives the unit of the brief at briefPath on h, from the step its ledger records, until it hands back or the owner's hold stops it; its threads run on scripted providers only.
+// RunBrief drives the unit of the brief at briefPath on h, from the step its ledger records, until it hands back or the owner's hold stops it; a thread runs on its scripted provider, or live on its family's gateway when it names no script.
 func RunBrief(store memory.Store, h Host, briefPath string) unitrun.RunState fails unitrun.UnitFailed {
 	match h {
 	case NoUnits:
@@ -45,7 +48,52 @@ func RunBrief(store memory.Store, h Host, briefPath string) unitrun.RunState fai
 			case unitrun.BadBrief as e:
 				return unitrun.UnitFailed{Reason: e.Reason}
 			}
-			try unitrun.Drive(store, WorkspacesFor(o, b, briefPath), unitrun.ProcessHands(), briefPath, o.Now(), 1000000)
+			try unitrun.Drive(store, WorkspacesFor(o, b, briefPath), unitrun.ProcessHands(o.Nets), briefPath, o.Now(), 1000000)
 		}
+	}
+}
+
+// LoginSource is where a login's key comes from: a file the owner names (standard input reaches it through a private file of the CLI), or OpenCode's own credential for the family.
+type LoginSource = FromFile{Path string} | FromOpenCode{}
+
+// LoginFailed is a login that did not store a key, and why; the why never holds the key.
+type LoginFailed { Reason string }
+
+// Login stores family's key from source in h's credential store and gives the families that have a key; the key is read once, never printed, and reaches a live gateway at the next start of the process that serves it.
+func Login(h Host, family string, source LoginSource) []string fails LoginFailed {
+	let o = match h {
+	case OnHost as o:
+		o
+	case NoUnits:
+		return LoginFailed{Reason: "this service keeps no credentials"}
+	}
+	if !slices.Contains(credential.KeyFamilies(), family) {
+		return LoginFailed{Reason: "atlas logs in to \(strings.Join(credential.KeyFamilies(), ", ")) with a key, not to \(family)"}
+	}
+	let key = match source {
+	case FromFile as f:
+		let text = with context { fs.Files: o.Files } {
+			fs.Files.ReadFile(f.Path) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				return LoginFailed{Reason: "cannot read the key file \(f.Path)"}
+			}
+		}
+		credential.KeyText(text) catch {
+		case credential.KeysFailed as e:
+			return LoginFailed{Reason: e.Reason}
+		}
+	case FromOpenCode:
+		o.OpenCode.Read() catch {
+		case credential.KeysFailed as e:
+			return LoginFailed{Reason: e.Reason}
+		}
+	}
+	o.Keys.Put(family, key) catch {
+	case credential.KeysFailed as e:
+		return LoginFailed{Reason: e.Reason}
+	}
+	o.Keys.Families() catch {
+	case credential.KeysFailed as e:
+		return LoginFailed{Reason: e.Reason}
 	}
 }

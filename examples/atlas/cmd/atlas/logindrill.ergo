@@ -1,0 +1,137 @@
+import exec
+import fs
+import github.com/cevr/ergo/modules/sqlite/sqlite
+import io
+import os
+import sql
+import strconv
+import strings
+
+// The keys of the login drill: fakes, written by the drill itself; no real key is read or printed.
+func drillFileKey() string { "oc_sk_drill_from_file" }
+
+func drillStdinKey() string { "oc_sk_drill_from_stdin" }
+
+func drillImportKey() string { "oc_sk_drill_from_opencode" }
+
+func drillOtherKey() string { "sk-ant-drill-not-imported" }
+
+func makeOpenCodeFixture(path string) fails os.Exit needs go.Foreign {
+	let db = sqlite.Open(path) catch {
+	case _:
+		return failExit(1, "atlas login-drill: cannot make OpenCode's fixture database")
+	}
+	let stmts = []string{
+		"CREATE TABLE credential (id TEXT PRIMARY KEY, integration_id TEXT, label TEXT NOT NULL, value TEXT NOT NULL, connector_id TEXT, method_id TEXT, active INTEGER)",
+		"INSERT INTO credential VALUES ('c1', 'anthropic', 'Anthropic', '{\"type\":\"key\",\"key\":\"\(drillOtherKey())\"}', NULL, NULL, 1)",
+		"INSERT INTO credential VALUES ('c2', 'opencode-go', 'OpenCode Go', '{\"type\":\"key\",\"key\":\"\(drillImportKey())\"}', NULL, NULL, 1)",
+	}
+	for _, s in stmts {
+		let _ = db.Exec(s, []sql.Value{}) catch {
+		case _:
+			return failExit(1, "atlas login-drill: cannot fill OpenCode's fixture database")
+		}
+	}
+	db.Close() catch {
+	case _:
+	}
+}
+
+type loginStep {
+	Args  []string,
+	Stdin string,
+	What  string,
+}
+
+func there(host fs.Host, path string) bool {
+	let _ = host.Stat(path) catch {
+	case fs.NotFound:
+		return false
+	case fs.Denied, fs.Failed:
+		return true
+	}
+	true
+}
+
+func heldAKey(text string) bool {
+	strings.Contains(text, drillFileKey()) || strings.Contains(text, drillStdinKey()) || strings.Contains(text, drillImportKey()) || strings.Contains(text, drillOtherKey())
+}
+
+func runLoginDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	let exe = e.Process.Executable() catch {
+	case os.NoDir:
+		return failExit(1, "atlas login-drill: cannot find its own executable")
+	}
+	let cwd = e.Process.Getwd() catch {
+	case os.NoWorkdir:
+		return failExit(1, "atlas login-drill: no working directory")
+	}
+	let dir = cwd + "/login"
+	let host = fs.NewHost()
+	let out = io.NewHost()
+	host.MkdirAll(dir + "/oc") catch {
+	case fs.Denied, fs.Failed:
+		return failExit(1, "atlas login-drill: cannot make \(dir)")
+	}
+	host.WriteFile(dir+"/key.txt", drillFileKey()+"\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return failExit(1, "atlas login-drill: cannot write the key file")
+	}
+	try makeOpenCodeFixture(dir + "/oc/opencode.db")
+	let fixtureBefore = host.ReadFile(dir + "/oc/opencode.db") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		""
+	}
+	let store = dir + "/state.db"
+	let run = exec.NewHost()
+	let base = Map[string, string]{"HOME": dir, "OPENCODE_DB": dir + "/oc/opencode.db"}
+	let mut leaked = false
+	let steps = []loginStep{
+		loginStep{Args: []string{"--store", store, "login", "opencode-go", "--key-file", dir + "/key.txt"}, Stdin: "", What: "from a key file"},
+		loginStep{Args: []string{"--store", store, "login", "anthropic", "--key-file", dir + "/key.txt"}, Stdin: "", What: "to a family with no key login"},
+		loginStep{Args: []string{"--store", store, "login", "opencode-go"}, Stdin: drillStdinKey() + "\n", What: "from standard input"},
+		loginStep{Args: []string{"--store", store, "login", "opencode-go", "--from-opencode"}, Stdin: "", What: "imported from OpenCode"},
+	}
+	for _, s in steps {
+		let what = s.What
+		let r = run.Run(exec.Command{..exec.New(exe, s.Args), Env: base, Stdin: s.Stdin}) catch {
+		case exec.NotFound, exec.Denied:
+			return failExit(1, "atlas login-drill: cannot run atlas")
+		case exec.Failed as f:
+			return failExit(1, "atlas login-drill: \(f.Reason)")
+		}
+		leaked = leaked || heldAKey(r.Stdout) || heldAKey(r.Stderr)
+		let said = strings.TrimSpace(r.Stdout + r.Stderr)
+		out.Println("login \(what): exit \(r.Status): \(said)")
+	}
+	let info = host.Stat(store + ".keys") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return failExit(1, "atlas login-drill: no credential store")
+	}
+	let kept = host.ReadFile(store + ".keys") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		""
+	}
+	let fixtureAfter = host.ReadFile(dir + "/oc/opencode.db") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		""
+	}
+	let scratchLeft = there(host, store+".keys.import")
+	let spoolLeft = there(host, store+".keys.stdin")
+	out.Println("credential store mode: 0\(strconv.FormatInt(int64(info.Perm), 8))")
+	out.Println("stored key is OpenCode's opencode-go key: \(strings.Contains(kept, drillImportKey()))")
+	out.Println("another provider's entry imported: \(strings.Contains(kept, drillOtherKey()))")
+	out.Println("an output held a key: \(leaked)")
+	out.Println("OpenCode's database unchanged: \(fixtureBefore != "" && fixtureBefore == fixtureAfter); its copy left behind: \(scratchLeft); the stdin spool left behind: \(spoolLeft)")
+}
+
+func loginDrillCommand() Command {
+	Command{
+		Name:  "login-drill",
+		Usage: "atlas login-drill",
+		Help:  "logs in to opencode-go as separate processes on fake keys it writes: from a key file, from standard input, and imported from a fixture of OpenCode's database (holding an opencode-go key and another provider's), refuses a family with no key login, and shows the credential store is owner-only, holds OpenCode's opencode-go key and no other provider's, that no output held a key, and that OpenCode's database is unchanged with no copy left.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runLoginDrill(e)
+		},
+	}
+}

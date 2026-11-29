@@ -1,3 +1,4 @@
+import json
 import github.com/cevr/ergo/modules/atlas/session
 import github.com/cevr/ergo/modules/atlas/memory
 import option
@@ -79,12 +80,18 @@ func SpreadMs() int64 { int64(2000) }
 type Holds {
 	pool   int64,
 	logins Map[string, int64],
-	models Map[string, int64],
+	models Map[string, modelHold],
+}
+
+// modelHold is one model hold: its key record and its end.
+type modelHold {
+	Key     HoldKey,
+	UntilMs int64,
 }
 
 // NoHolds is a pool that holds nothing.
 func NoHolds() Holds {
-	Holds{pool: int64(0), logins: Map[string, int64]{}, models: Map[string, int64]{}}
+	Holds{pool: int64(0), logins: Map[string, int64]{}, models: Map[string, modelHold]{}}
 }
 
 func restoreHold(h Holds, r memory.RefusalHoldRecord) Holds {
@@ -101,14 +108,24 @@ func restoreHold(h Holds, r memory.RefusalHoldRecord) Holds {
 		}
 		return next
 	}
-	let k = modelKey(HoldKey{Login: r.Login, Model: r.Model})
-	if r.UntilMs > untilIn(next.models, k) {
-		next.models = next.models.Put(k, r.UntilMs)
+	let key = HoldKey{Login: r.Login, Model: r.Model}
+	if r.UntilMs > modelUntil(next.models, key) {
+		next.models = next.models.Put(modelKey(key), modelHold{Key: key, UntilMs: r.UntilMs})
 	}
 	next
 }
 
-func modelKey(key HoldKey) string { "\(key.Login)\n\(key.Model)" }
+// modelKey is the text of a model hold's key record, its JSON, so no login or model can make two keys one.
+func modelKey(key HoldKey) string { json.Encode(json.Codec[HoldKey]{MaxBytes: 0, MaxDepth: 0}, key) }
+
+func modelUntil(m Map[string, modelHold], key HoldKey) int64 {
+	match m.Get(modelKey(key)) {
+	case option.Some[modelHold] as h:
+		h.Value.UntilMs
+	case option.None:
+		int64(0)
+	}
+}
 
 func untilIn(m Map[string, int64], key string) int64 {
 	match m.Get(key) {
@@ -122,7 +139,7 @@ func untilIn(m Map[string, int64], key string) int64 {
 // HeldUntil is when a start of key's model on key's login may go again: the latest live hold over it (pool, login, model), or 0 when none holds it at nowMs.
 func HeldUntil(h Holds, key HoldKey, nowMs int64) int64 {
 	let mut until = int64(0)
-	for _, u in []int64{h.pool, untilIn(h.logins, key.Login), untilIn(h.models, modelKey(key))} {
+	for _, u in []int64{h.pool, untilIn(h.logins, key.Login), modelUntil(h.models, key)} {
 		if u > nowMs && u > until {
 			until = u
 		}
@@ -155,18 +172,17 @@ func HoldLines(h Holds, nowMs int64) []string {
 			lines = lines.Append("hold: login \(session.MaskLogin(login)) until \(u)")
 		}
 	}
-	for key, u in h.models {
-		if u > nowMs {
-			let parts = strings.SplitN(key, "\n", 2)
-			lines = lines.Append("hold: model \(parts[1]) on login \(session.MaskLogin(parts[0])) until \(u)")
+	for _, m in h.models {
+		if m.UntilMs > nowMs {
+			lines = lines.Append("hold: model \(m.Key.Model) on login \(session.MaskLogin(m.Key.Login)) until \(m.UntilMs)")
 		}
 	}
 	slices.Sort(lines)
 }
 
-// AHeldLoginPrintsMasked: the hold lines and the scope line of a login hold, on its own or on one of its models, print the login masked, never whole (a login holds no newline: it splits a model key).
+// AHeldLoginPrintsMasked: the hold lines and the scope line of a login hold, on its own or on one of its models, print the login masked, never whole; a login may hold any text, a newline too, since a model hold's key is a record.
 law AHeldLoginPrintsMasked(name string) {
-	let login = "x" + strings.ReplaceAll(name, "\n", "") + "@example.com"
+	let login = "x" + name + "@example.com"
 	let key = HoldKey{Login: login, Model: "opus"}
 	let (byLogin, _) = place(NoHolds(), ScopeLogin, key, int64(9000), int64(1000))
 	let (byModel, _) = place(NoHolds(), ScopeModel, key, int64(9000), int64(1000))
@@ -188,9 +204,9 @@ func liveEnds(h Holds, nowMs int64) []int64 {
 			ends = ends.Append(u)
 		}
 	}
-	for _, u in h.models {
-		if u > nowMs {
-			ends = ends.Append(u)
+	for _, m in h.models {
+		if m.UntilMs > nowMs {
+			ends = ends.Append(m.UntilMs)
 		}
 	}
 	ends
@@ -216,7 +232,7 @@ func place(h Holds, scope HoldScope, key HoldKey, until int64, nowMs int64) (Hol
 	case ScopeRequest:
 		return (h, int64(0))
 	case ScopeModel:
-		untilIn(h.models, modelKey(key))
+		modelUntil(h.models, key)
 	case ScopeLogin:
 		untilIn(h.logins, key.Login)
 	case ScopePool:
@@ -231,7 +247,7 @@ func place(h Holds, scope HoldScope, key HoldKey, until int64, nowMs int64) (Hol
 	case ScopeRequest:
 		return (h, int64(0))
 	case ScopeModel:
-		next.models = next.models.Put(modelKey(key), end)
+		next.models = next.models.Put(modelKey(key), modelHold{Key: key, UntilMs: end})
 	case ScopeLogin:
 		next.logins = next.logins.Put(key.Login, end)
 	case ScopePool:

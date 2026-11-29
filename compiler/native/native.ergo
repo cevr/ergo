@@ -1825,8 +1825,8 @@ func value(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj.Mal
 			return d
 		}
 		if td.Kind == nativeobj.KStruct {
-			if keys.Len() != elems.Len() || elems.Len() != td.Fields.Len() {
-				return refuse(*st, "record literal \(ts) arity mismatch")
+			if keys.Len() != elems.Len() || elems.Len() > td.Fields.Len() {
+				return refuse(*st, "record literal \(ts) arity mismatch (\(keys.Len()) keys, \(elems.Len()) values, \(td.Fields.Len()) fields)")
 			}
 			let mut vals = slices.Repeat[int]([]int{-1}, td.Fields.Len())
 			for i, e in elems {
@@ -1840,6 +1840,13 @@ func value(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj.Mal
 					return refuse(*st, "record literal field \(kName) type mismatch")
 				}
 				vals[fi] = vs
+			}
+			for fi, fd in td.Fields {
+				if vals[fi] < 0 {
+					let z = temp(st, fd.Type)
+					emit(st, nativeobj.Zero{Dst: z}, at)
+					vals[fi] = z
+				}
 			}
 			let d = temp(st, t)
 			emit(st, nativeobj.RecordLit{Dst: d, Vals: vals}, at)
@@ -2677,6 +2684,155 @@ func function(u Unit, tp mut typePool, callees Map[string, calleeInfo], globals 
 	*foreign = st.foreign
 	*hoisted = st.hoisted
 	nativeobj.Func{Name: if isInit { "init" } else { name }, Params: params, Results: results, Slots: st.slots, Ops: st.ops, Lines: st.lines, Line: first, Col: int(f.Pos.Col), File: fileIdx}
+}
+
+// Refusals are, for each function of u's IR in order, why the native
+// route does not lower it, "" when it does: the function's body lowered
+// alone, against the callees whose signatures lower (a call of another is
+// refused in the caller). A record or interface of the unit that does not
+// lower is left out (lowerableTypes), and a function refused by its name
+// says why it does not lower: "type NAME (why)".
+func Refusals(u0 Unit) []string fails nativeobj.Malformed {
+	let (u, typeWhy) = lowerableTypes(u0)
+	let raw = try refusalsOf(u)
+	let mut out = slices.WithCapacity[string](raw.Len())
+	for r in raw {
+		let mut w = r
+		for name, why in typeWhy {
+			if strings.HasSuffix(r, "type "+name) {
+				w = r + " (" + why + ")"
+			}
+		}
+		out = out.Append(w)
+	}
+	out
+}
+
+// lowerableTypes is u without the records and interfaces whose fields or
+// methods do not lower, each resolved against every type's name, to a
+// fixpoint; and why each left out does not lower.
+func lowerableTypes(u Unit) (Unit, Map[string, string]) {
+	let mut v = u
+	let mut why = Map[string, string]{}
+	for {
+		let mut bareRecords = []RecordDecl{}
+		for r in v.Records {
+			bareRecords = bareRecords.Append(RecordDecl{..r, Fields: []FieldDecl{}})
+		}
+		let mut bareIfaces = []IfaceDecl{}
+		for i in v.Interfaces {
+			bareIfaces = bareIfaces.Append(IfaceDecl{..i, Methods: []MethodDecl{}})
+		}
+		let mut tp = newTypePool(v.Imports.Len())
+		registerRecords(&tp, Unit{..v, Records: bareRecords, Interfaces: bareIfaces, Unions: []UnionDecl{}}) catch {
+		case nativeobj.Refused as e:
+			for r in v.Records {
+				why[r.Name] = e.Why
+			}
+			return (Unit{..v, Records: []RecordDecl{}, Interfaces: []IfaceDecl{}}, why)
+		}
+		let mut changed = false
+		let mut keep = []RecordDecl{}
+		for r in v.Records {
+			let mut bad = ""
+			for f in r.Fields {
+				let _ = resolveType(&tp, f.Type) catch {
+				case nativeobj.Refused as e:
+					bad = e.Why
+					0
+				}
+			}
+			if bad == "" {
+				keep = keep.Append(r)
+			} else {
+				why[r.Name] = bad
+				changed = true
+			}
+		}
+		let mut keepIfaces = []IfaceDecl{}
+		for ic in v.Interfaces {
+			let mut bad = ""
+			for m in ic.Methods {
+				for t in m.Sig.Params.Concat(m.Sig.Results) {
+					let _ = resolveType(&tp, t) catch {
+					case nativeobj.Refused as e:
+						bad = e.Why
+						0
+					}
+				}
+			}
+			if bad == "" {
+				keepIfaces = keepIfaces.Append(ic)
+			} else {
+				why[ic.Name] = bad
+				changed = true
+			}
+		}
+		v = Unit{..v, Records: keep, Interfaces: keepIfaces}
+		if !changed {
+			break
+		}
+	}
+	(v, why)
+}
+
+// Lowerable is u without the records and interfaces that do not lower
+// (lowerableTypes): the unit whose functions Refusals judges.
+func Lowerable(u Unit) Unit {
+	let (v, _) = lowerableTypes(u)
+	v
+}
+
+func refusalsOf(u Unit) []string fails nativeobj.Malformed {
+	if u.Sigs.Len() != u.IR.Funcs.Len() {
+		return nativeobj.Malformed{Why: "\(u.Sigs.Len()) signatures for \(u.IR.Funcs.Len()) functions"}
+	}
+	let all = func(why string) []string { slices.Repeat[string]([]string{why}, u.IR.Funcs.Len()) }
+	let files = if u.IR.Files.Len() > 0 { u.IR.Files } else { []string{u.File} }
+	let mut tp = newTypePool(u.Imports.Len())
+	registerRecords(&tp, u) catch {
+	case nativeobj.Refused as r:
+		return all(r.Why)
+	}
+	let (globals, _) = buildGlobals(u, &tp) catch {
+	case nativeobj.Refused as r:
+		return all(r.Why)
+	}
+	let mut callees = Map[string, calleeInfo]{}
+	let mut sigWhy = Map[int, string]{}
+	for fi in 0..u.IR.Funcs.Len() {
+		let one = Unit{..u, IR: ir.File{..u.IR, Funcs: []ir.Func{u.IR.Funcs[fi]}}, Sigs: []Sig{u.Sigs[fi]}}
+		let got = buildCallees(one, &tp) catch {
+		case nativeobj.Refused as r:
+			sigWhy[fi] = r.Why
+			continue
+		case nativeobj.Malformed as m:
+			return m
+		}
+		for k, v in got {
+			callees[k] = v
+		}
+	}
+	let mut out = slices.WithCapacity[string](u.IR.Funcs.Len())
+	for fi in 0..u.IR.Funcs.Len() {
+		let mut foreign = []foreignCallKey{}
+		let mut hoisted = []nativeobj.Func{}
+		match sigWhy.Get(fi) {
+		case option.Some[string] as w:
+			out = out.Append(u.IR.Strs[int(u.IR.Funcs[fi].Name)] + ": " + w.Value)
+			continue
+		case option.None:
+		}
+		let _ = function(u, &tp, callees, globals, &foreign, &hoisted, fi, files.Len()) catch {
+		case nativeobj.Refused as r:
+			out = out.Append(r.Why)
+			continue
+		case nativeobj.Malformed as m:
+			return m
+		}
+		out = out.Append("")
+	}
+	out
 }
 
 func fromIRWithForeign(u Unit) (nativeobj.Package, []nativeobj.ForeignFunc) fails nativeobj.Refused | nativeobj.Malformed {

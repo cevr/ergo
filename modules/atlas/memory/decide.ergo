@@ -931,6 +931,8 @@ func dispatchCommand(s State, env Envelope) []Event fails Refusal {
 		try decideRunCmd(s, env)
 	case CmdHoldDown, CmdReleaseHold, CmdRecordUnitStep:
 		try decideHoldCmd(s, env)
+	case CmdRecordPlanStep, CmdTakeLandLease, CmdReleaseLandLease:
+		try decidePlanCmd(s, env)
 	case CmdApplyBootReconcile as b:
 		try decideBootReconcileCmd(s, b)
 	}

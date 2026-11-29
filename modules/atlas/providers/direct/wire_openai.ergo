@@ -158,7 +158,7 @@ func BuildOpenAIChatRequest(policy EndpointPolicy, model adapter.ModelID, r llm.
 	EncodeJSONValue(JSONObject(members))
 }
 
-// OpenCodeHTTPHeaders returns non-secret headers distinguishing OpenCode Console and OpenCode Go endpoints.
+// OpenCodeHTTPHeaders returns the non-secret headers of an OpenCode gateway request: its content types and atlas's own user agent (the gateway asks a client to name itself), then the policy's extra headers (a thread's x-opencode-session).
 func OpenCodeHTTPHeaders(policy EndpointPolicy, wireMode WireMode) []http.Field {
 	let acceptVal = match wireMode {
 	case WireStream:
@@ -166,18 +166,10 @@ func OpenCodeHTTPHeaders(policy EndpointPolicy, wireMode WireMode) []http.Field 
 	case WireBuffered:
 		"application/json"
 	}
-	let planName = match policy.Driver {
-	case adapter.OpenCodeConsoleDirect:
-		"console"
-	case adapter.OpenCodeGoDirect:
-		"go"
-	case _:
-		"unknown"
-	}
 	let mut headers = []http.Field{
 		http.Field{Name: "Content-Type", Value: "application/json"},
 		http.Field{Name: "Accept", Value: acceptVal},
-		http.Field{Name: "X-OpenCode-Plan", Value: planName},
+		http.Field{Name: "User-Agent", Value: AtlasUserAgent()},
 	}
 	for f in policy.ExtraHeaders {
 		headers = headers.Append(f)
@@ -185,7 +177,40 @@ func OpenCodeHTTPHeaders(policy EndpointPolicy, wireMode WireMode) []http.Field 
 	headers
 }
 
+// AtlasUserAgent is the user agent atlas names itself by to a gateway.
+func AtlasUserAgent() string { "atlas/1" }
+
+func parseOpenCodeTokens(usageVal json.Value) option.Option[llm.Usage] {
+	let oc = match JSONField(usageVal, "opencode") {
+	case option.Some[json.Value] as o:
+		o.Value
+	case option.None:
+		return option.None
+	}
+	let toks = match JSONField(oc, "tokens") {
+	case option.Some[json.Value] as t:
+		t.Value
+	case option.None:
+		return option.None
+	}
+	let n = func(key string) int {
+		match JSONIntField(toks, key) {
+		case option.Some[int64] as v:
+			int(v.Value)
+		case option.None:
+			0
+		}
+	}
+	option.Some[llm.Usage]{Value: llm.Usage{Input: n("input"), Output: n("output"), CacheRead: n("cache_read"), CacheWrite: n("cache_write_5m") + n("cache_write_1h")}}
+}
+
+// parseOpenAIChatUsage reads a Chat Completions usage; an OpenCode gateway's billed tokens (usage.opencode.tokens: input without cache reads and writes, output with reasoning) win over the prompt and completion counts.
 func parseOpenAIChatUsage(usageVal json.Value, prev llm.Usage) llm.Usage {
+	match parseOpenCodeTokens(usageVal) {
+	case option.Some[llm.Usage] as u:
+		return u.Value
+	case option.None:
+	}
 	let inTok = match JSONIntField(usageVal, "prompt_tokens") {
 	case option.Some[int64] as v:
 		int(v.Value)
@@ -699,11 +724,11 @@ law OpenCodeConsoleAndGoStayEndpointIsolated() {
 	let gh = OpenCodeHTTPHeaders(goPol, WireBuffered)
 		consolePol.Origin == "https://opencode.ai" &&
 		goPol.Origin == "https://opencode.ai" &&
-		consolePol.Path == "/zen/v1/chat/completions" &&
-		goPol.Path == "/zen/go/v1/chat/completions" &&
+		consolePol.Path == "/inference/openai/v1/chat/completions" &&
+		goPol.Path == "/inference/go/openai/v1/chat/completions" &&
 		consolePol.Path != goPol.Path &&
-		HeaderFolded(ch, "X-OpenCode-Plan") == option.Some[string]{Value: "console"} &&
-		HeaderFolded(gh, "X-OpenCode-Plan") == option.Some[string]{Value: "go"}
+		HeaderFolded(ch, "User-Agent") == option.Some[string]{Value: AtlasUserAgent()} &&
+		HeaderFolded(gh, "User-Agent") == option.Some[string]{Value: AtlasUserAgent()}
 }
 
 test OpenCodeConsoleAndGoToolCallsAndErrors {

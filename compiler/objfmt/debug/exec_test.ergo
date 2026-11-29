@@ -48,10 +48,111 @@ test DefectFramesNameErgoFrames {
 		let dir = try os.Self.HomeDir()
 		let rt = try compileRuntime()
 		for seed in 0..4 {
-			let p = try buildSample(uint32(seed), true)
+			let p = try buildSample(uint32(seed), true, false)
 			let l = try objfmt.LinkExecutable(objfmt.LinkELF64, slices.AppendAll(p.raws, rt), objfmt.DevStartSym)
 			let img = try ReadImage(l.Image)
 			let name = "defect\(seed)"
+			try fs.Writes.WriteFileMode(name, l.Image.Text(), fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess})
+			let run = try runTool(dir+"/"+name, []string{})
+			assert run.Status == 0
+			let got = DefectFrames(img, run.Stderr)
+			let mut want = []Frame{}
+			for i in 0..p.objs.Len() {
+				let fn = p.objs[p.objs.Len()-1-i].fns[0]
+				let at = samplePosAt(fn, fn.retAt-uint32(1))
+				want = want.Append(Frame{Func: fn.sym, Def: fn.id, File: fn.file, Line: fn.posLine[at], Col: fn.posCol[at], Ok: true})
+			}
+			want = want.Append(Frame{Func: objfmt.DevStartSym, Def: objfmt.DevStartSym, File: "", Line: uint32(0), Col: uint32(0), Ok: true})
+			assert got == want
+		}
+	}
+}
+
+type reportRegs { t0 uint8, t1 uint8, a0 uint8, a1 uint8, a2 uint8, fp uint8 }
+
+func reportRegsOf[E objfmt.Emitter](e E) reportRegs {
+	reportRegs{t0: e.TmpReg(0), t1: e.TmpReg(1), a0: e.ArgReg(0), a1: e.ArgReg(1), a2: e.ArgReg(2), fp: e.FrameReg()}
+}
+
+// framesReport writes ergo_frames_report through e, for a target this host
+// has no C compiler for: it walks the frame-pointer chain from its argument
+// as compiler/nativert's does ([fp] the caller's fp, [fp+8] the return
+// address; stop at a null fp, a zero return address or a chain that does
+// not move up the stack) and writes each return address to fd 2 as
+// "\tpc 0x" and sixteen hex digits.
+func framesReport[E objfmt.Emitter](e mut E, rg reportRegs, write uint32) {
+	let f = -8
+	let buf = -48
+	let loop = e.Label()
+	let done = e.Label()
+	e.Enter(uint32(48))
+	e.Store(rg.a0, rg.fp, f, 8)
+	e.Place(loop)
+	e.Load(rg.t0, rg.fp, f, 8, false)
+	e.CompareImm(rg.t0, 0)
+	e.JumpIf(objfmt.CondEq, done)
+	e.Load(rg.t1, rg.t0, 8, 8, false)
+	e.CompareImm(rg.t1, 0)
+	e.JumpIf(objfmt.CondEq, done)
+	e.MoveImm(rg.t0, uint64(0x0000783020637009))
+	e.Store(rg.t0, rg.fp, buf, 8)
+	for i in 0..16 {
+		let letter = e.Label()
+		e.Move(rg.t0, rg.t1)
+		e.ShiftImm(objfmt.ShiftRight, rg.t0, 60-4*i)
+		e.MoveImm(rg.a2, uint64(15))
+		e.Arith(objfmt.ArithAnd, rg.t0, rg.a2)
+		e.CompareImm(rg.t0, 10)
+		e.JumpIf(objfmt.CondLo, letter)
+		e.ArithImm(objfmt.ArithAdd, rg.t0, 39)
+		e.Place(letter)
+		e.ArithImm(objfmt.ArithAdd, rg.t0, 48)
+		e.Store(rg.t0, rg.fp, buf+6+i, 1)
+	}
+	e.MoveImm(rg.t0, uint64(10))
+	e.Store(rg.t0, rg.fp, buf+22, 1)
+	e.MoveImm(rg.a0, uint64(2))
+	e.AddrOf(rg.a1, rg.fp, buf)
+	e.MoveImm(rg.a2, uint64(23))
+	e.Call(write)
+	e.Load(rg.t0, rg.fp, f, 8, false)
+	e.Load(rg.t1, rg.t0, 0, 8, false)
+	e.Compare(rg.t1, rg.t0)
+	e.JumpIf(objfmt.CondLs, done)
+	e.Store(rg.t1, rg.fp, f, 8)
+	e.Jump(loop)
+	e.Place(done)
+	e.Leave(uint32(48))
+}
+
+// DefectFramesNameArm64Frames is DefectFramesNameErgoFrames for arm64:
+// seeded arm64 programs (frameless leaves among them) linked in process
+// with an Emitter-written ergo_frames_report, run on an arm64 host or under
+// the host's qemu-aarch64: DefectFrames names, from the report and the
+// image's tables, each caller's definition id and the position of its call,
+// out to _start. It runs the program: the claim is that the frame chain the
+// CPU leaves is the one the arm64 tables name.
+test DefectFramesNameArm64Frames {
+	let plat = os.Current()
+	if plat.OS != "linux" {
+		return
+	}
+	with onToolHost {
+		let dir = try os.Self.HomeDir()
+		if plat.Arch != "arm64" && (try runTool("/bin/sh", []string{"-c", "test -e /proc/sys/fs/binfmt_misc/qemu-aarch64"})).Status != 0 {
+			return
+		}
+		let mut ro = objfmt.NewObject(objfmt.ArchARM64)
+		let write = ro.EnsureUndefSym("write")
+		let mut a = objfmt.NewArm64Asm()
+		framesReport(&a, reportRegsOf(a), write)
+		let _ = try objfmt.EmitFunc(&ro, "ergo_frames_report", objfmt.BindGlobal, &a)
+		let rep = try objfmt.WriteELF64(ro)
+		for seed in 0..4 {
+			let p = try buildSample(uint32(seed), true, true)
+			let l = try objfmt.LinkExecutable(objfmt.LinkELF64, p.raws.Append(rep), objfmt.DevStartSym)
+			let img = try ReadImage(l.Image)
+			let name = "defect_arm64_\(seed)"
 			try fs.Writes.WriteFileMode(name, l.Image.Text(), fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess})
 			let run = try runTool(dir+"/"+name, []string{})
 			assert run.Status == 0
@@ -108,7 +209,7 @@ test ElfToolsAgree {
 	with onToolHost {
 		let dir = try os.Self.HomeDir()
 		for seed in 0..4 {
-			let p = try buildSample(uint32(seed), false)
+			let p = try buildSample(uint32(seed), false, false)
 			let l = try objfmt.LinkExecutable(objfmt.LinkELF64, p.raws, objfmt.DevStartSym)
 			let img = try ReadImage(l.Image)
 			let name = "prog\(seed)"

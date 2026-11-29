@@ -50,6 +50,12 @@ type Store {
 	// GetUnitSteps queries run's recorded steps, in order.
 	GetUnitSteps(run string) []UnitStep fails StoreFailed,
 
+	// GetPlanSteps queries plan's recorded steps, in order.
+	GetPlanSteps(plan string) []PlanStep fails StoreFailed,
+
+	// GetLandLease queries the land lease, if one is held.
+	GetLandLease() option.Option[LandLease] fails StoreFailed,
+
 	// StoreReplayMatchesSnapshot verifies Fold(Events(0)) == Snapshot() across arbitrary step streams.
 	law StoreReplayMatchesSnapshot(steps []int) {
 		let prefix = "replay-\(steps.Len())"
