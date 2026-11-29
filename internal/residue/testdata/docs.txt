@@ -26,6 +26,7 @@ docs/receipts/cutoff-count.md	-	delete: DEL-DEAD
 docs/receipts/dod-floor.md	-	the compiler's data-oriented floor: instructions per byte of fmt and parse per target, measured by internal/opcount
 docs/receipts/dod0.md	-	delete: DEL-DEAD
 docs/receipts/fkre-patterns.md	-	delete: DEL-DEAD
+docs/receipts/fleet-route.md	-	the routed fleet request: instructions per owner-served and forwarded request against fleet serve, split by stack, and the renewal's lock (FLEET-ROUTE r2)
 docs/receipts/fleet-wal-tail.md	-	the fleet node's log tail: instructions per committed write against a plain SQLite commit, before and after (FLEET-REPLICATE r2)
 docs/receipts/foundations-2026-10-06/README.md	-	delete: DEL-DEAD
 docs/receipts/image-decode.md	-	image decode: PNG measured against Go's floor (IMAGE-MODULE)
