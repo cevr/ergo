@@ -773,7 +773,7 @@ func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func) []deb
 	}
 	let pinned = nativeplan.PinnedSlots(p, f)
 	let mut c = fnCtx{p: p, f: f, fr: fr, labels: labels, strSym: []uint32{}, strs: []string{}, div: objfmt.EnsureUndefSym(o, DivDefectSym), index: objfmt.EnsureUndefSym(o, IndexDefectSym), oom: objfmt.EnsureUndefSym(o, OOMDefectSym), addrDst: nativeplan.AddrDsts(f, pinned), pinned: pinnedList(f, pinned), consts: nativeplan.ConstSlots(f)}
-	objfmt.Pos(&a, fileName(p, f.File), uint32(f.Line), uint32(f.Col), true)
+	a.Pos(fileName(p, f.File), uint32(f.Line), uint32(f.Col), true)
 	objfmt.Prologue(&a, uint32(fr.size))
 	let sret = fr.sretOff > 0
 	if sret {
@@ -818,7 +818,7 @@ func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func) []deb
 		let line = if i < f.Lines.Len() { f.Lines[i] } else { wasLine }
 		let pl = placeAt(f, i)
 		if line != wasLine || pl.Col != wasCol || pl.File != wasFile {
-			objfmt.Pos(&a, fileName(p, pl.File), uint32(line), uint32(pl.Col), line != wasLine || pl.File != wasFile)
+			a.Pos(fileName(p, pl.File), uint32(line), uint32(pl.Col), line != wasLine || pl.File != wasFile)
 			wasLine = line
 			wasCol = pl.Col
 			wasFile = pl.File
