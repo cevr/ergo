@@ -13,9 +13,10 @@ import (
 // std's Go-bound externs, docs/specs/native-backend/std-externs.md, in
 // compiler/nativert's ParseRows shape) and native.laws (each one's
 // agreement law) to what std declares: every row names an extern std
-// declares, an Ergo row a function of the named package, every law a law
-// of its package, and each Ergo row has exactly one law row; so the native
-// route never reads a row that names nothing.
+// declares, an Ergo row a function of the named package, a c row a symbol
+// compiler/nativert/ergo_std.c defines, every law a law of its package,
+// and each row has exactly one law row; so the native route never reads a
+// row that names nothing.
 func TestNativeExternRowsResolve(t *testing.T) {
 	declared := map[string]bool{}
 	pkgText := map[string]string{}
@@ -40,7 +41,12 @@ func TestNativeExternRowsResolve(t *testing.T) {
 	has := func(pkg, kind, name string) bool {
 		return regexp.MustCompile(`(?m)^` + kind + ` ` + regexp.QuoteMeta(name) + `[\[(]`).MatchString(pkgText[pkg])
 	}
-	ergoRows := map[string]bool{}
+	c, err := os.ReadFile("../../../compiler/nativert/ergo_std.c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdC := string(c)
+	ergoRows, cRows := map[string]bool{}, map[string]bool{}
 	for _, r := range rowsOf(t, "native.externs") {
 		ext, f := r.f[0], r.f[1:]
 		if !declared[ext] {
@@ -51,6 +57,10 @@ func TestNativeExternRowsResolve(t *testing.T) {
 			if !strings.HasPrefix(f[1], "ergo_") {
 				t.Errorf("native.externs:%d: c symbol %q does not start ergo_", r.line, f[1])
 			}
+			if !regexp.MustCompile(`(?m)^\S[^;\n]* \*?` + regexp.QuoteMeta(f[1]) + `\([^;\n]*\) \{`).MatchString(stdC) {
+				t.Errorf("native.externs:%d: compiler/nativert/ergo_std.c defines no %s", r.line, f[1])
+			}
+			cRows[ext] = true
 		case len(f) == 2 && f[0] != "c":
 			if ergoRows[ext] {
 				t.Errorf("native.externs:%d: %s has two rows", r.line, ext)
@@ -80,9 +90,17 @@ func TestNativeExternRowsResolve(t *testing.T) {
 		if len(r.f) == 2 && !ergoRows[ext] {
 			t.Errorf("native.laws:%d: %s names no primitive and has no native.externs row", r.line, ext)
 		}
+		if len(r.f) == 3 && ergoRows[ext] {
+			t.Errorf("native.laws:%d: %s names a primitive but has an Ergo row", r.line, ext)
+		}
 		pkg, law, _ := strings.Cut(r.f[1], ".")
 		if !has(pkg, "law", law) {
 			t.Errorf("native.laws:%d: package %s has no law %s", r.line, pkg, law)
+		}
+	}
+	for ext := range cRows {
+		if !lawRows[ext] {
+			t.Errorf("native.externs: %s has no native.laws row", ext)
 		}
 	}
 	for ext := range ergoRows {

@@ -123,16 +123,16 @@ ergo.local/prototype/runtime/v1.StringsBuilderText	slices.TextPrimitivesAgree	te
 ergo.local/prototype/runtime/v1.UTF8String	slices.TextPrimitivesAgree	text
 ergo.local/prototype/runtime/v1.UTF8RuneText	slices.TextPrimitivesAgree	runetext
 ergo.local/prototype/runtime/v1.CivilText	slices.TextPrimitivesAgree	text
-ergo.local/prototype/runtime/v1.SlicesClone	slices.CopiesAgree	clone
-ergo.local/prototype/runtime/v1.SlicesConcat	slices.CopiesAgree	concat
-ergo.local/prototype/runtime/v1.SlicesRepeat	slices.CopiesAgree	repeat
-ergo.local/prototype/runtime/v1.SlicesTake	slices.CopiesAgree	takeat
-slices.Clone	slices.CopiesAgree	clone
-ergo.local/prototype/runtime/v1.MapsClone	slices.MapCloneIsACopy	mapclone
-maps.Clone	slices.MapCloneIsACopy	mapclone
-ergo.local/prototype/runtime/v1.StringsHint	strings.BorrowLendsAnEmptyBuffer	poolhint
-ergo.local/prototype/runtime/v1.StringsBorrow	strings.BorrowLendsAnEmptyBuffer	poolborrow
-ergo.local/prototype/runtime/v1.StringsGive	strings.BorrowLendsAnEmptyBuffer	poolgive
+ergo.local/prototype/runtime/v1.SlicesClone	slices.CopyBodiesAgree
+ergo.local/prototype/runtime/v1.SlicesConcat	slices.CopyBodiesAgree
+ergo.local/prototype/runtime/v1.SlicesRepeat	slices.CopyBodiesAgree
+ergo.local/prototype/runtime/v1.SlicesTake	slices.CopyBodiesAgree
+slices.Clone	slices.CopyBodiesAgree
+ergo.local/prototype/runtime/v1.MapsClone	slices.CopyBodiesAgree
+maps.Clone	slices.CopyBodiesAgree
+ergo.local/prototype/runtime/v1.StringsHint	strings.PoolBodiesAgree
+ergo.local/prototype/runtime/v1.StringsBorrow	strings.PoolBodiesAgree
+ergo.local/prototype/runtime/v1.StringsGive	strings.PoolBodiesAgree
 ergo.local/prototype/runtime/v1.ArenaTake	arena.ModelAgrees	arenatake
 ergo.local/prototype/runtime/v1/rpc.RPCDie	rpc.WireAgreesWithGo	defect
 ergo.local/prototype/runtime/v1/rpc.RPCRefuse	rpc.WireAgreesWithGo	defect

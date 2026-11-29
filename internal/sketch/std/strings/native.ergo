@@ -868,3 +868,24 @@ law WordSearchAgreesWithGo(ks []int, c byte, f int) {
 	assert "\(indexByteFrom(t, c, from)) \(countByte(t, c)) \(parts(split(t, one))) \(index(t, pair)) \(wordIndex(t, pair)) \(wordIndex(t, one))" == "\(goAt) \(strings.Count(t, one)) \(parts(strings.Split(t, one))) \(strings.Index(t, pair)) \(strings.Index(t, pair)) \(strings.Index(t, one))"
 	true
 }
+
+// hintBody, borrowBody and giveBody are the pool's native bodies: the
+// native allocator's free list keeps freed buffers by size class, which
+// is what Go's sync.Pool gives runtime/v1, so the native route needs no
+// pool of its own. A hint is 0, a borrow a new empty 1 KiB buffer, a give
+// hands the buffer back as it came.
+func hintBody[W, T]() int { 0 }
+
+func borrowBody(hint int) []byte { MakeSlice[byte](1024) }
+
+func giveBody(out []byte, hint int) []byte { out }
+
+// PoolBodiesAgree: the bodies lend an empty buffer and give back what
+// they were given, as Borrow and Give do, so a writer's text is the same.
+law PoolBodiesAgree(s string) {
+	let h = hintBody[string, int]()
+	let b = giveBody(borrowBody(h).AppendString(s), h)
+	let g = Give(Borrow(Hint[string, int]()).AppendString(s), Hint[string, int]())
+	assert "\(borrowBody(h).Len()) \(b.Text())" == "\(Borrow(Hint[string, int]()).Len()) \(g.Text())"
+	true
+}

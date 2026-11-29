@@ -11,6 +11,9 @@ SRCS = ergo_sys.c ergo_alloc.c ergo_rc.c ergo_arena.c ergo_actor.c ergo_die.c er
 # The freestanding runtime: no libc at all; ergo_mem.c gives the memory
 # routines the compiler may call.
 FREE_SRCS = ergo_sys.c ergo_alloc.c ergo_mem.c ergo_rc.c ergo_arena.c ergo_io.c ergo_frames.c
+# std's primitives (ergo_std.c), linked into both runtimes; their laws are
+# ergo_std_test.c, run hosted under ASan and UBSan and freestanding.
+STD_SRCS = ergo_std.c
 OBJS = $(SRCS:.c=.o)
 
 # The scheduler (NB-5A): hosted, with pthreads. Each test run has a
@@ -19,7 +22,7 @@ SCHED_SRCS = fiber.c sched.c
 SCHED_HDRS = sched.h fiber.h ergo_rt.h
 BOUND ?= $(shell command -v systemd-run >/dev/null 2>&1 && echo systemd-run --user --scope -q -p MemoryMax=2G -p MemorySwapMax=0 --)
 
-.PHONY: all test test-hosted test-freestanding test-asan test-sched test-sched-asan test-sched-tsan clean
+.PHONY: all test test-hosted test-freestanding test-asan test-std test-std-asan test-std-freestanding test-sched test-sched-asan test-sched-tsan clean
 
 all: libergort.a
 
@@ -29,7 +32,7 @@ all: libergort.a
 libergort.a: $(OBJS)
 	$(AR) rcs $@ $(OBJS)
 
-test: test-hosted test-freestanding test-sched test-sched-asan test-sched-tsan
+test: test-hosted test-freestanding test-std test-sched test-sched-asan test-sched-tsan
 
 test-hosted: $(SRCS) ergo_rt_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(SRCS) ergo_rt_test.c -o ergo_rt_test_bin
@@ -60,6 +63,18 @@ test-sched-tsan: $(SCHED_SRCS) sched_test.c $(SCHED_HDRS)
 	$(CC) $(CFLAGS) -fsanitize=thread -g -pthread $(SCHED_SRCS) sched_test.c -o sched_test_tsan_bin
 	$(BOUND) ./sched_test_tsan_bin
 	rm -f sched_test_tsan_bin
+
+test-std: test-std-asan test-std-freestanding
+
+test-std-asan: $(SRCS) $(STD_SRCS) ergo_std_test.c ergo_rt.h
+	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(SRCS) $(STD_SRCS) ergo_std_test.c -o ergo_std_test_asan_bin
+	$(BOUND) ./ergo_std_test_asan_bin
+	rm -f ergo_std_test_asan_bin
+
+test-std-freestanding: $(FREE_SRCS) $(STD_SRCS) ergo_std_test.c ergo_rt.h
+	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) ergo_std_test.c -o ergo_std_test_free_bin
+	./ergo_std_test_free_bin
+	rm -f ergo_std_test_free_bin
 
 clean:
 	rm -f $(OBJS) libergort.a ergo_rt_test_bin ergo_rt_test_free_bin ergo_rt_test_asan_bin sched_test_bin sched_test_asan_bin sched_test_tsan_bin

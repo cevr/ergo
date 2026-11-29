@@ -192,3 +192,82 @@ law ClipAndGrowKeepElements(xs []int, n int, x int) {
 	assert "\(ints(c)) \(ints(g)) \(ints(c.Append(x))) \(ints(xs))" == "\(ints(xs)) \(ints(xs)) \(ints(xs.Append(x))) \(ints(xs))"
 	true
 }
+
+// cloneBody is the prelude's Clone and Go's slices.Clone, which the Go
+// builder emits for a value copy: a new array with xs's elements.
+func cloneBody[E](xs []E) []E {
+	let mut out = MakeSlice[E](xs.Len())
+	for x in xs {
+		out = out.Append(x)
+	}
+	out
+}
+
+// concatBody is the prelude's Concat: a new array, xs then ys.
+func concatBody[E](xs []E, ys []E) []E {
+	let mut out = MakeSlice[E](xs.Len() + ys.Len())
+	for x in xs {
+		out = out.Append(x)
+	}
+	for y in ys {
+		out = out.Append(y)
+	}
+	out
+}
+
+// repeatBody is the prelude's Repeat: xs n times over in a new array; a
+// negative n is a defect, as Go's slices.Repeat panics.
+func repeatBody[E](xs []E, n int) []E {
+	if n < 0 {
+		Unreachable("cannot be negative")
+	}
+	let mut out = MakeSlice[E](xs.Len() * n)
+	for _ in 0..n {
+		for x in xs {
+			out = out.Append(x)
+		}
+	}
+	out
+}
+
+// takeAtBody is the prelude's TakeAt: xs's element at i, and a new array
+// of the others in order.
+func takeAtBody[E](xs []E, i int) (E, []E) {
+	let v = xs[i]
+	let mut rest = MakeSlice[E](xs.Len() - 1)
+	for k, x in xs {
+		if k != i {
+			rest = rest.Append(x)
+		}
+	}
+	(v, rest)
+}
+
+// mapCloneBody is the prelude's Map Clone and Go's maps.Clone, which the
+// Go builder emits: a new Map with m's entries.
+func mapCloneBody[K comparable, V](m Map[K, V]) Map[K, V] {
+	let mut out = Map[K, V]{}
+	for k, v in m {
+		out = out.Put(k, v)
+	}
+	out
+}
+
+// CopyBodiesAgree: the Ergo copies equal the prelude's Go-bound ones.
+law CopyBodiesAgree(xs []int, ys []int, n int, m Map[string, int]) {
+	let k = ((n % 3) + 3) % 3
+	let i = if xs.Len() == 0 { 0 } else { ((n % xs.Len()) + xs.Len()) % xs.Len() }
+	let mut same = ints(cloneBody(xs)) == ints(xs.Clone()) && ints(concatBody(xs, ys)) == ints(xs.Concat(ys)) && ints(repeatBody(xs, k)) == ints(xs.Repeat(k))
+	if xs.Len() > 0 {
+		let (v, rest) = takeAtBody(xs, i)
+		let (gv, grest) = xs.TakeAt(i)
+		same = same && v == gv && ints(rest) == ints(grest)
+	}
+	let c = mapCloneBody(m)
+	same = same && c.Len() == m.Len()
+	for key, val in m {
+		same = same && c.Get(key) == Some[int]{Value: val}
+	}
+	assert same == true
+	true
+}

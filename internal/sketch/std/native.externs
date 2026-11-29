@@ -6,10 +6,13 @@
 # An Ergo row is three tab-separated fields: the extern (the IR pcall's Go
 # package path, ".", the function), the std package, and the function of it
 # that replaces the call on the native route, with the extern's parameters and
-# results. An extern whose Ergo body serves both routes has no row: its
+# results. A c row is the extern, c, the runtime symbol (compiler/nativert,
+# ergo_std.c), and its parameters and results in the IR's spelling,
+# comma-separated. An extern whose Ergo body serves both routes has no row: its
 # function is ordinary Ergo. The law that holds each row's function equal to
 # the Go binding is in native.laws; a runtime primitive's extern is there too,
-# and gets its c row here once compiler/nativert implements it.
+# with the primitive named; one with no c row here waits on the native
+# lowering (the spec names why).
 strconv.FormatInt	strconv	formatInt
 strconv.FormatUint	strconv	formatUint
 strconv.Itoa	strconv	itoa
@@ -98,3 +101,35 @@ ergo.local/prototype/runtime/v1.ConfigFlagKey	config	flagKeyBody
 ergo.local/prototype/runtime/v1.BuildInFold	build	inFoldBody
 ergo.local/prototype/runtime/v1.BuildKnown	build	knownBody
 ergo.local/prototype/runtime/v1.BuildHole	build	holeBody
+ergo.local/prototype/runtime/v1.SlicesClone	slices	cloneBody
+ergo.local/prototype/runtime/v1.SlicesConcat	slices	concatBody
+ergo.local/prototype/runtime/v1.SlicesRepeat	slices	repeatBody
+ergo.local/prototype/runtime/v1.SlicesTake	slices	takeAtBody
+slices.Clone	slices	cloneBody
+ergo.local/prototype/runtime/v1.MapsClone	slices	mapCloneBody
+maps.Clone	slices	mapCloneBody
+ergo.local/prototype/runtime/v1.StringsHint	strings	hintBody
+ergo.local/prototype/runtime/v1.StringsBorrow	strings	borrowBody
+ergo.local/prototype/runtime/v1.StringsGive	strings	giveBody
+strings.Index	c	ergo_std_find_substring	string,string	int
+math/bits.OnesCount64	c	ergo_std_ones_count64	uint64	int
+math/bits.TrailingZeros64	c	ergo_std_trailing_zeros64	uint64	int
+math/bits.LeadingZeros64	c	ergo_std_leading_zeros64	uint64	int
+ergo.local/prototype/runtime/v1.BitsMul64	c	ergo_std_mul64	uint64,uint64	uint64,uint64
+ergo.local/prototype/runtime/v1.BitsDiv64	c	ergo_std_div64	uint64,uint64,uint64	uint64,uint64
+math.Float64bits	c	ergo_std_float64_bits	float64	uint64
+math.Float64frombits	c	ergo_std_float64_frombits	uint64	float64
+math.Float32bits	c	ergo_std_float32_bits	float32	uint32
+math.Float32frombits	c	ergo_std_float32_frombits	uint32	float32
+math.Sqrt	c	ergo_std_sqrt	float64	float64
+math.FMA	c	ergo_std_fma	float64,float64,float64	float64
+ergo.local/prototype/runtime/v1.StringsSlice	c	ergo_std_str_slice	string,int,int	string
+ergo.local/prototype/runtime/v1.StringsBytes	c	ergo_std_str_bytes	string	[]uint8
+ergo.local/prototype/runtime/v1.StringsBuilderAppend	c	ergo_std_append_str	[]uint8,string	[]uint8
+ergo.local/prototype/runtime/v1.StringsBuilderAppendBytes	c	ergo_std_append_bytes	[]uint8,[]uint8	[]uint8
+ergo.local/prototype/runtime/v1.StringsBuilderAppendFrom	c	ergo_std_append_from	[]uint8,int,int	[]uint8
+ergo.local/prototype/runtime/v1.StringsBuilderGrow	c	ergo_std_grow_bytes	[]uint8,int	[]uint8
+ergo.local/prototype/runtime/v1.StringsBuilderText	c	ergo_std_bytes_text	[]uint8	string
+ergo.local/prototype/runtime/v1.UTF8String	c	ergo_std_bytes_text	[]uint8	string
+ergo.local/prototype/runtime/v1.UTF8RuneText	c	ergo_std_rune_text	int32	string
+ergo.local/prototype/runtime/v1.CivilText	c	ergo_std_bytes_text	[]uint8	string

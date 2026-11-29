@@ -21,6 +21,7 @@ let fiberH = embed.File[[]byte]("fiber.h")
 let fiberC = embed.File[[]byte]("fiber.c")
 let schedC = embed.File[[]byte]("sched.c")
 let framesC = embed.File[[]byte]("ergo_frames.c")
+let stdC = embed.File[[]byte]("ergo_std.c")
 
 // Source is one C file of the runtime: its file name and its bytes.
 type Source { Name string, Bytes []byte }
@@ -38,6 +39,7 @@ func Freestanding() []Source {
 		Source{Name: "ergo_arena.c", Bytes: arenaC},
 		Source{Name: "ergo_io.c", Bytes: ioC},
 		Source{Name: "ergo_frames.c", Bytes: framesC},
+		Source{Name: "ergo_std.c", Bytes: stdC},
 	}
 }
 
