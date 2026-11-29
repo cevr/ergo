@@ -1,0 +1,35 @@
+import fs
+import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/providers/direct
+import io
+import os
+import strings
+
+func runRunRemovals(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	if e.Parsed.Rest.Len() != 0 || !e.Parsed.HasStoreFlag {
+		return failExit(2, "usage: atlas --store PATH run-removals")
+	}
+	let out = io.NewHost()
+	let host = fs.NewHost()
+	let done = with context { fs.Files: host, fs.Writes: host } {
+		direct.FinishRunRemovals(e.Store, e.Now()) catch {
+		case memory.StoreFailed as f:
+			return failExit(1, "atlas run-removals: \(f.Reason)")
+		case memory.InvalidInput as f:
+			return failExit(1, "atlas run-removals: \(f.Reason)")
+		}
+	}
+	let names = if done.Len() == 0 { "none" } else { strings.Join(done, ", ") }
+	out.Println("finished the removal of \(done.Len()) runs: \(names)")
+}
+
+func runRemovalsCommand() Command {
+	Command{
+		Name:  "run-removals",
+		Usage: "atlas --store PATH run-removals",
+		Help:  "finishes, as a boot does, every run whose removal the store records as started and not done: removes its spills and records the removal once; a run already removed is not touched again.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runRunRemovals(e)
+		},
+	}
+}

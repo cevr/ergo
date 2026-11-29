@@ -1,0 +1,144 @@
+// The scheduler's ABI (compiler/nativert/sched.h, NB-5A): the thread-local
+// block a lowered prologue and loop back-edge read, the fiber's end codes,
+// and the x86_64 code of the two counted checks.
+//
+// Every non-leaf prologue and every loop back-edge counts one reduction
+// with one instruction pair, StepsPairAMD64: a subtract of 1 from
+// steps_remaining in memory (fs-relative, initial-exec TLS) and a js on
+// its sign, 16 bytes, one fused-domain read-modify-write and one
+// not-taken branch on the path that does not trap. The pair's slow branch
+// calls StepsTrapSymbol, which keeps every register. A non-leaf prologue
+// also compares rsp with stack_limit, StackCheckAMD64 (15 bytes), when
+// its frame fits StackRedZone; a larger frame subtracts its size from a
+// scratch copy of rsp first. Lowered code uses no red zone below rsp.
+
+// SchedTLSSymbol is the thread-local ErgoSchedTLS block.
+let SchedTLSSymbol = "ergo_sched_tls"
+
+// StepsTrapSymbol is the slow path of the reduction count: it keeps every
+// general and SSE register, yields at the end of a quantum and ends a
+// fiber past its Limits.Steps.
+let StepsTrapSymbol = "ergo_steps_trap"
+
+// StackTrapSymbol ends the running fiber with FiberStackOverflow.
+let StackTrapSymbol = "ergo_stack_trap"
+
+// SchedTLSSize is sizeof(ErgoSchedTLS).
+let SchedTLSSize = uint32(32)
+
+// SchedTLSStepsOff is offsetof(ErgoSchedTLS, steps_remaining), an int64.
+let SchedTLSStepsOff = uint32(0)
+
+// SchedTLSStackLimitOff is offsetof(ErgoSchedTLS, stack_limit).
+let SchedTLSStackLimitOff = uint32(8)
+
+// SchedTLSFiberOff is offsetof(ErgoSchedTLS, fiber).
+let SchedTLSFiberOff = uint32(16)
+
+// SchedTLSWorkerOff is offsetof(ErgoSchedTLS, worker).
+let SchedTLSWorkerOff = uint32(24)
+
+// FiberResultSize is sizeof(ErgoFiberResult): status, padding, limit.
+let FiberResultSize = uint32(16)
+
+// FiberResultLimitOff is offsetof(ErgoFiberResult, limit), the Limit of
+// OverSteps{Limit}.
+let FiberResultLimitOff = uint32(8)
+
+// FiberDone is the end of a fiber whose function returned.
+let FiberDone = uint32(0)
+
+// FiberOverSteps is the end of a fiber past its Limits.Steps (StatusOverSteps).
+let FiberOverSteps = uint32(2)
+
+// FiberStackOverflow is the end of a fiber past its stack reserve.
+let FiberStackOverflow = uint32(5)
+
+// SchedQuantum is the reductions of one slice before a fiber yields.
+let SchedQuantum = uint32(2000)
+
+// StackReserve is the address space of one fiber stack (PROVISIONAL until NB-5D).
+let StackReserve = uint32(262144)
+
+// StackRedZone is the bytes below stack_limit a frame may use without
+// subtracting its size before the compare.
+let StackRedZone = uint32(4096)
+
+func le32(v uint32) []uint8 {
+	[]uint8{uint8(v & uint32(255)), uint8((v >> uint32(8)) & uint32(255)), uint8((v >> uint32(16)) & uint32(255)), uint8(v >> uint32(24))}
+}
+
+func readLE32(b []uint8, at int) uint32 {
+	uint32(b[at]) | (uint32(b[at+1]) << uint32(8)) | (uint32(b[at+2]) << uint32(16)) | (uint32(b[at+3]) << uint32(24))
+}
+
+func concat(parts [][]uint8) []uint8 {
+	let mut out = []uint8{}
+	for p in parts {
+		for b in p {
+			out = out.Append(b)
+		}
+	}
+	out
+}
+
+// StepsPairAMD64 is the counted check: subq $1, %fs:tpoff then js rel,
+// where tpoff is ergo_sched_tls's thread-pointer offset (its
+// steps_remaining) and rel the js's displacement to the slow call.
+func StepsPairAMD64(tpoff uint32, rel uint32) []uint8 {
+	concat([][]uint8{
+		[]uint8{uint8(100), uint8(72), uint8(131), uint8(44), uint8(37)},
+		le32(tpoff),
+		[]uint8{uint8(1), uint8(15), uint8(136)},
+		le32(rel),
+	})
+}
+
+// StackCheckAMD64 is the prologue's stack check: cmpq %fs:tpoff+8, %rsp
+// then jb rel to the call of StackTrapSymbol.
+func StackCheckAMD64(tpoff uint32, rel uint32) []uint8 {
+	concat([][]uint8{
+		[]uint8{uint8(100), uint8(72), uint8(59), uint8(36), uint8(37)},
+		le32(tpoff + SchedTLSStackLimitOff),
+		[]uint8{uint8(15), uint8(130)},
+		le32(rel),
+	})
+}
+
+// SchedLayoutHolds checks the constants against the C11 layout of the
+// fields sched.h declares (its _Static_asserts check the C side).
+law SchedLayoutHolds() {
+	let tls = ComputeStructLayout([]FieldSpec{
+		FieldSpec{Name: "steps_remaining", Size: I64Size, Align: I64Align},
+		FieldSpec{Name: "stack_limit", Size: PtrSize, Align: PtrAlign},
+		FieldSpec{Name: "fiber", Size: PtrSize, Align: PtrAlign},
+		FieldSpec{Name: "worker", Size: PtrSize, Align: PtrAlign},
+	}) catch {
+	case InvalidLayout:
+		return false
+	}
+	let res = ComputeStructLayout([]FieldSpec{
+		FieldSpec{Name: "status", Size: U32Size, Align: U32Align},
+		FieldSpec{Name: "_pad", Size: U32Size, Align: U32Align},
+		FieldSpec{Name: "limit", Size: U64Size, Align: U64Align},
+	}) catch {
+	case InvalidLayout:
+		return false
+	}
+		tls.Size == SchedTLSSize && tls.FieldOffsets[0] == SchedTLSStepsOff && tls.FieldOffsets[1] == SchedTLSStackLimitOff &&
+		tls.FieldOffsets[2] == SchedTLSFiberOff && tls.FieldOffsets[3] == SchedTLSWorkerOff &&
+		res.Size == FiberResultSize && res.FieldOffsets[2] == FiberResultLimitOff && FiberOverSteps == StatusOverSteps
+}
+
+// CountedChecksEncode checks the two checks' code against the bytes GNU as
+// gives for them (objdump of subq $1,%fs:D; js; cmpq %fs:D+8,%rsp; jb): one
+// instruction pair each, the operands where the encoding puts them.
+law CountedChecksEncode(tpoff uint32, rel uint32) {
+	let off = tpoff & uint32(2147483647)
+	let s = StepsPairAMD64(off, rel)
+	let c = StackCheckAMD64(off, rel)
+		s.Len() == 16 && s[0] == uint8(100) && s[1] == uint8(72) && s[2] == uint8(131) && s[3] == uint8(44) && s[4] == uint8(37) &&
+		readLE32(s, 5) == off && s[9] == uint8(1) && s[10] == uint8(15) && s[11] == uint8(136) && readLE32(s, 12) == rel &&
+		c.Len() == 15 && c[2] == uint8(59) && c[3] == uint8(36) && readLE32(c, 5) == off+uint32(8) &&
+		c[9] == uint8(15) && c[10] == uint8(130) && readLE32(c, 11) == rel
+}

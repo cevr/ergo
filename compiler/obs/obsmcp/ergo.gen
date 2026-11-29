@@ -1,0 +1,5 @@
+kind mcp
+generator ergo gen mcp
+subject compiler/obs.Observe
+contract sha256:269278895c3cd88ba9a3ba35f69c9e8ea0ff222f9ceffee8bfc47aa727261aad
+digest sha256:4f5fee2be02994300ac8c76612c6af297db0f8a5500c072c7acd015008ec6a94
