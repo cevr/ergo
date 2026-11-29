@@ -2254,11 +2254,35 @@
       "file": "modules/atlas/refusal/admit.ergo",
       "decl": "AdmitBatch",
       "from": "\t\tif n < sorted.Len() { n } else { sorted.Len() }\n",
-      "to": "\t\tsorted.Len()\n",
+      "to": "\t\tif n < 0 { n } else { sorted.Len() }\n",
       "rule": "At most K starts leave per admit event.",
       "killers": [
         "modules/atlas/refusal:law:EndedHoldAdmission.AtMostKPerEvent",
         "modules/atlas/refusal:law:AdmitsFewAtATime"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-line-greedy",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/admit.ergo",
+      "decl": "lineSound",
+      "from": "{ StepLine(l, sig, AdmitSound) }",
+      "to": "{ StepLine(l, sig, AdmitNewestFirst) }",
+      "rule": "No waiter starves: on every fair run a waiting start is let go later, however the others keep arriving.",
+      "killers": [
+        "modules/atlas/refusal:law:AdmissionLine.NoWaiterStarves"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-line-admit-unfair",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/admit.ergo",
+      "decl": "AdmissionLine",
+      "from": "\tstep:    lineSound,\n\tfair weak LineAdmits,\n",
+      "to": "\tstep:    lineSound,\n",
+      "rule": "The admit event is weakly fair: with no fairness a run may stay where a start waits, and it starves.",
+      "killers": [
+        "modules/atlas/refusal:law:AdmissionLine.NoWaiterStarves"
       ]
     },
     {
