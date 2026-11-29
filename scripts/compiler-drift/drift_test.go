@@ -13,7 +13,7 @@ import (
 
 func runGit(t *testing.T, dir string, argv ...string) string {
 	t.Helper()
-	cmd := exec.Command("git", argv...)
+	cmd := exec.Command("git", append([]string{"--no-optional-locks"}, argv...)...)
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	if err != nil {

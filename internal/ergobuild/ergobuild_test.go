@@ -30,7 +30,7 @@ func TestToolBuildsTheSameBytesInEveryCheckout(t *testing.T) {
 		write(t, filepath.Join(dir, "go.mod"), "module example.com/probe\n\ngo 1.27\n")
 		write(t, filepath.Join(dir, "main.go"), "package main\n\nimport (\n\t\"fmt\"\n\t\"runtime\"\n)\n\nfunc main() {\n\t_, file, _, _ := runtime.Caller(0)\n\tfmt.Println(file)\n}\n")
 		for _, args := range [][]string{{"init", "-q"}, {"add", "."}, {"-c", "user.name=probe", "-c", "user.email=probe@example.com", "commit", "-q", "-m", message}} {
-			git := exec.Command("git", args...)
+			git := exec.Command("git", append([]string{"--no-optional-locks"}, args...)...)
 			git.Dir = dir
 			if out, err := git.CombinedOutput(); err != nil {
 				t.Fatalf("git %v: %v\n%s", args, err, out)
