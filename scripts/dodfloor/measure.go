@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 
+	"ergo.local/prototype/internal/ergobuild"
 	"ergo.local/prototype/internal/experimental/irspike"
 	linked "ergo.local/prototype/internal/linked/compiler"
 	"ergo.local/prototype/internal/opcount"
@@ -755,7 +756,7 @@ func measureCompilerCLIs(root, ergoBin, tmp string, rounds int, manifest, rootsF
 			ergoBin = cand
 		} else {
 			ergoBin = filepath.Join(tmp, "ergo")
-			buildErgo := exec.Command("go", "build", "-p", "2", "-o", ergoBin, "./cmd/ergo")
+			buildErgo := ergobuild.Command(ergoBin, "./cmd/ergo", "-p", "2")
 			buildErgo.Dir = root
 			if out, err := buildErgo.CombinedOutput(); err != nil {
 				return RollupSummary{}, RollupSummary{}, RollupSummary{}, fmt.Errorf("go build ./cmd/ergo: %v\n%s", err, out)

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"ergo.local/prototype/internal/ergobuild"
 	"ergo.local/prototype/internal/opcount"
 	"ergo.local/prototype/internal/sketch/check"
 	"ergo.local/prototype/internal/sketch/eval"
@@ -1649,7 +1650,7 @@ func BenchmarkCompilerEvalVM(b *testing.B) {
 	defer cancel()
 	root := repoRoot()
 	cli := filepath.Join(b.TempDir(), "ergo")
-	buildErgo := exec.CommandContext(ctx, "go", "build", "-o", cli, "./cmd/ergo")
+	buildErgo := ergobuild.CommandContext(ctx, cli, "./cmd/ergo")
 	buildErgo.Dir = root
 	if out, err := buildErgo.CombinedOutput(); err != nil {
 		b.Fatalf("build ergo: %v\n%s", err, out)
