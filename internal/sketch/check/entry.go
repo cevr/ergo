@@ -394,6 +394,7 @@ func (c *checker) checkMachine(tn *TypeName) {
 	if spec.Initial == nil || spec.Step == nil {
 		c.errorf(tn.Decl.Name, CodeType, "machine %s declares both initial and step (runtime.md, Machines and actors 1)", tn.Name)
 	}
+	c.fairOf(tn)
 	start := c.machineEntry(tn, entryStart)
 	if start != nil {
 		c.checkMachineStart(tn, start, state, valid)

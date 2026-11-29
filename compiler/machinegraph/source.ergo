@@ -306,6 +306,9 @@ func readMachineMembers(env mut SourceEnv, b mut Builder, file int, tEnv types.E
 			SetInitial(b, stateOfExpr(env, b.g, file, tEnv, names, me.Value))
 			continue
 		}
+		if key == "fair" {
+			continue
+		}
 		let fi = resolveFnExpr(*env, file, me.Value)
 		if fi < 0 {
 			AddComputed(b, key)

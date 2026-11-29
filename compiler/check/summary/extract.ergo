@@ -191,6 +191,10 @@ func nodeFlagExtraText(p syntax.Parsed, k uint8, id dense.ID[syntax.Node]) strin
 	}
 	if k == syntax.KMachineEntry {
 		let me = syntax.MachineEntryOf(p.Tree, id)
+		if me.Name >= 0 && syntax.TokText(p, me.Name) == "fair" {
+			// fair weak V (X-LIVE): the strength is the token after the name.
+			return "fair " + syntax.TokText(p, me.Name+1)
+		}
 		return if me.Name >= 0 { syntax.TokText(p, me.Name) } else { "" }
 	}
 	""

@@ -414,6 +414,7 @@ case examples/model-paths/probe/session
 case examples/model-paths/probe/userland
 case examples/native-hello/cmd/native-hello
 case examples/native-hello/hello
+case examples/objstore/cmd/objstore
 case examples/orchestrate/cmd/orchestrate
 case examples/orchestrate/server
 case examples/pager/cmd/pager

@@ -58,16 +58,20 @@ func (o nativeObs) String() string { return o.Kind + " " + strconv.Quote(o.Text)
 // TestNativeAgreesWithGoRoute is the native route's compliance gate
 // (docs/specs/native-backend/architecture.md, the Go route as the
 // compliance oracle; units.md, NB-4): each program of the seeded corpus
-// compiler/nativelower/agree writes (arith, control, record, union, wide), and
-// examples/native-hello's pure package, is built by the Go route (one
-// dispatching binary, ergo build) and by the native route
-// (compiler/nativelower's ELF64 object, linked with compiler/nativert), and
-// both run the entry Main(1). Their observations, and compiler/eval's,
-// must be equal: an int entry's value (the native exit status, compared
-// modulo 256), a string entry's stdout, or a defect (the native ud2 trap,
-// the Go route's panic report, eval's defect). When two agree against one,
-// the message names the faulty one. A failing program prints its Ergo
-// source, the three observations and the replay command.
+// compiler/nativelower/agree writes (arith, control, record, union, wide,
+// slice; imports, programs of several packages; main and fail, programs
+// of a func main), and examples/native-hello's pure package, is built by
+// the Go route (one dispatching binary, ergo build) and by the native
+// route (compiler/nativelower's ELF64 objects, linked with
+// compiler/nativert), and both run it: the entry Main(1), or the func
+// main. Their observations, and compiler/eval's where it runs the
+// program, must be equal: an int entry's value (the native exit status,
+// compared modulo 256), a string entry's stdout, a defect (status 2 and a
+// "panic: " report whose first line the native route and the Go route
+// share), or a func main's exit status and first line of stderr. When
+// two agree against one, the message names the faulty one. A failing
+// program prints its Ergo source, the three observations and the replay
+// command.
 //
 // It builds Go because the Go-built program is the oracle: the claim is
 // that two executables behave alike, which no in-process check runs.
@@ -123,6 +127,9 @@ func nativeVerdict(e nativeEntry, native, goObs, evalObs nativeObs) string {
 		return "the Go route did not run the program"
 	}
 	nk, gk := native.key(e.Result), goObs.key(e.Result)
+	if native.Kind == "defect" && goObs.Kind == "defect" && native.Text != goObs.Text {
+		return "the native route reports the defect otherwise than the Go route"
+	}
 	if evalObs.Kind == "error" {
 		if nk != gk {
 			return "the native route disagrees with the Go route (eval cannot run the program)"
@@ -174,30 +181,86 @@ func readNativeManifest(t *testing.T, path string) []nativeEntry {
 	return out
 }
 
+// writeGoRoutePackages writes e's packages into the Go route's module:
+// package agree/NAME, and for a program of several packages (NAME.pkgs,
+// paths under "prog") each package below it, its imports of prog
+// renamed. A func main's program has its main renamed Run, which the
+// dispatching main calls, so the Go route's own main reports what Run
+// returns (runtime/v1 report).
+func writeGoRoutePackages(t *testing.T, mod, corpus string, e nativeEntry) {
+	t.Helper()
+	type pkg struct{ path, text string }
+	var pkgs []pkg
+	if listing, err := os.ReadFile(filepath.Join(corpus, e.Name+".pkgs")); err == nil {
+		for i, p := range strings.Fields(string(listing)) {
+			pkgs = append(pkgs, pkg{p, readText(t, filepath.Join(corpus, fmt.Sprintf("%s.p%d.ergo", e.Name, i)))})
+		}
+	} else {
+		pkgs = []pkg{{"prog", readText(t, filepath.Join(corpus, e.Name+".ergo"))}}
+	}
+	for _, p := range pkgs {
+		rel := strings.TrimPrefix(strings.TrimPrefix(p.path, "prog"), "/")
+		dir := filepath.Join(mod, e.Name, filepath.FromSlash(rel))
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		text := strings.ReplaceAll(p.text, "import prog/", "import agree/"+e.Name+"/")
+		if e.Result == "main" {
+			text = strings.Replace(text, "func main()", "func Run()", 1)
+		}
+		if err := os.WriteFile(filepath.Join(dir, filepath.Base(dir)+".ergo"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// mainFailRow is the failure row of src's func main, when it has one.
+func mainFailRow(src string) ([]string, bool) {
+	_, rest, ok := strings.Cut(src, "func main() fails ")
+	if !ok {
+		return nil, false
+	}
+	row, _, _ := strings.Cut(rest, " {")
+	return strings.Split(strings.ReplaceAll(row, " ", ""), "|"), true
+}
+
+func failsClause(types []string) string {
+	if len(types) == 0 {
+		return ""
+	}
+	return "fails " + strings.Join(types, " | ") + " "
+}
+
 // buildGoRoute builds every corpus program on the Go route into one
-// binary: package agree/NAME per program, and a main that runs NAME.Main
-// with argc 1 for its one argument NAME and prints the value.
+// binary: package agree/NAME per program, and a main that, for its one
+// argument NAME, runs NAME.Main with argc 1 and prints the value, or runs
+// a func main's program.
 func buildGoRoute(t *testing.T, ctx context.Context, cli, tmp, corpus string, entries []nativeEntry) string {
 	t.Helper()
 	mod := filepath.Join(tmp, "goroute")
 	var imports, cases strings.Builder
+	var fails []string
 	for _, e := range entries {
-		dir := filepath.Join(mod, e.Name)
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, e.Name+".ergo"), []byte(readText(t, filepath.Join(corpus, e.Name+".ergo"))), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		writeGoRoutePackages(t, mod, corpus, e)
 		fmt.Fprintf(&imports, "import agree/%s\n", e.Name)
-		if e.Result == "string" {
+		if e.Result == "main" {
+			src := readText(t, filepath.Join(corpus, e.Name+".ergo"))
+			call := e.Name + ".Run()"
+			if row, ok := mainFailRow(src); ok {
+				for _, ty := range row {
+					fails = append(fails, e.Name+"."+ty)
+				}
+				call = "try " + call
+			}
+			fmt.Fprintf(&cases, "\t\tif args[0] == %q {\n\t\t\t%s\n\t\t}\n", e.Name, call)
+		} else if e.Result == "string" {
 			fmt.Fprintf(&cases, "\t\tif args[0] == %q {\n\t\t\tio.Stdout.Print(%s.Main(args.Len()))\n\t\t}\n", e.Name, e.Name)
 		} else {
 			fmt.Fprintf(&cases, "\t\tif args[0] == %q {\n\t\t\tio.Stdout.Println(\"\\(%s.Main(args.Len()))\")\n\t\t}\n", e.Name, e.Name)
 		}
 	}
 	main := "import io\nimport os\n" + imports.String() +
-		"\nfunc main() needs os.Ambient {\n\twith context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {\n\t\tlet args = os.Process.Args()\n" +
+		"\nfunc main() " + failsClause(fails) + "needs os.Ambient {\n\twith context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {\n\t\tlet args = os.Process.Args()\n" +
 		cases.String() + "\t}\n}\n"
 	if err := os.WriteFile(filepath.Join(mod, "ergo.mod"), []byte("module agree\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -239,9 +302,21 @@ func boundedRun(t *testing.T, ctx context.Context, prog string, args ...string) 
 	return stdout.String(), stderr.String(), status, nil
 }
 
-// nativeTrap is the status of a native program that hit a defect: its ud2
-// raises SIGILL.
-const nativeTrap = 128 + int(syscall.SIGILL)
+// observeRun is a route's observation of one run. A func main's program
+// ("main" result) is observed as its exit: the status and the first line
+// of stderr. Otherwise a defect is status 2 with a "panic: " report (both
+// routes: runtime/v1's report, compiler/nativelower's defect routines),
+// observed by its first line.
+func observeRun(e nativeEntry, stdout, stderr string, status int) (nativeObs, bool) {
+	first, _, _ := strings.Cut(stderr, "\n")
+	switch {
+	case e.Result == "main" && stdout == "":
+		return nativeObs{Kind: "exit", Text: fmt.Sprintf("%d %s", status, first)}, true
+	case e.Result != "main" && status == 2 && strings.HasPrefix(stderr, "panic: "):
+		return nativeObs{Kind: "defect", Text: first}, true
+	}
+	return nativeObs{}, false
+}
 
 // compileNativeRuntime compiles each C file nativeagree wrote to rtDir
 // (compiler/nativert's freestanding runtime) with the flags it wrote, to an
@@ -275,8 +350,11 @@ func nativeObserve(t *testing.T, ctx context.Context, corpus string, e nativeEnt
 	switch {
 	case err != nil:
 		return nativeObs{Kind: "error", Text: err.Error()}
-	case status == nativeTrap:
-		return nativeObs{Kind: "defect", Text: "ud2"}
+	}
+	if o, ok := observeRun(e, stdout, stderr, status); ok {
+		return o
+	}
+	switch {
 	case e.Result == "string" && status == 0:
 		return nativeObs{Kind: "value", Text: stdout}
 	case e.Result == "int" && stdout == "" && stderr == "":
@@ -291,8 +369,11 @@ func goObserve(t *testing.T, ctx context.Context, bin string, e nativeEntry) nat
 	switch {
 	case err != nil:
 		return nativeObs{Kind: "error", Text: err.Error()}
-	case status == 2 && strings.Contains(stderr, "panic: "):
-		return nativeObs{Kind: "defect", Text: strings.SplitN(stderr, "\n", 2)[0]}
+	}
+	if o, ok := observeRun(e, stdout, stderr, status); ok {
+		return o
+	}
+	switch {
 	case status == 0 && e.Result == "string":
 		return nativeObs{Kind: "value", Text: stdout}
 	case status == 0 && strings.HasSuffix(stdout, "\n"):

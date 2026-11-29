@@ -2,7 +2,12 @@
 // the continuation token (else StartAfter), under Prefix, each key with a
 // Delimiter past the prefix rolled into its common prefix, at most
 // MaxKeys (1000 when unset) keys and prefixes a page. The fake's
-// continuation token is the page's last key or prefix.
+// continuation token is the page's last key or prefix, query-escaped, so
+// it is opaque and fits XML whatever the key holds. With EncodingType url
+// the listing's keys, prefixes, delimiter and start-after are
+// query-escaped, as S3 writes them so a key XML 1.0 cannot carry (a
+// control character) still lists; any other encoding is S3's 400
+// InvalidArgument.
 
 import github.com/cevr/ergo/modules/aws/aws
 import github.com/cevr/ergo/modules/aws/s3
@@ -12,6 +17,7 @@ import option
 import slices
 import strings
 import time
+import url
 
 func textOr(o option.Option[string], fallback string) string {
 	match o {
@@ -23,11 +29,15 @@ func textOr(o option.Option[string], fallback string) string {
 }
 
 func ListObjectsV2(m Memory, r s3.ListObjectsV2Request) s3.ListObjectsV2Output fails s3.NoSuchBucket | aws.Failed | aws.Malformed | http.RequestFailed {
-	match r.EncodingType {
-	case option.Some:
-		return aws.Failed{Status: 501, Code: "NotImplemented", Message: "the fake does not url-encode keys"}
+	let encode = match r.EncodingType {
+	case option.Some{s3.EncodingTypeUrl}:
+		true
+	case option.Some{s3.EncodingTypeOther}:
+		return aws.Failed{Status: 400, Code: "InvalidArgument", Message: "Invalid Encoding Method specified in Request"}
 	case option.None:
+		false
 	}
+	let shown = func(s string) string { if encode { url.QueryEscape(s) } else { s } }
 	let max = match r.MaxKeys {
 	case option.Some{n}:
 		n
@@ -39,7 +49,15 @@ func ListObjectsV2(m Memory, r s3.ListObjectsV2Request) s3.ListObjectsV2Output f
 	}
 	let prefix = textOr(r.Prefix, "")
 	let delimiter = textOr(r.Delimiter, "")
-	let after = textOr(r.ContinuationToken, textOr(r.StartAfter, ""))
+	let after = match r.ContinuationToken {
+	case option.Some{t}:
+		url.QueryUnescape(t) catch {
+		case url.Malformed:
+			return aws.Failed{Status: 400, Code: "InvalidArgument", Message: "The continuation token provided is incorrect"}
+		}
+	case option.None:
+		textOr(r.StartAfter, "")
+	}
 	let head = at(r.Bucket, "")
 	let objects = m.objects.Get()
 	let mut contents = []s3.Object{}
@@ -68,11 +86,11 @@ func ListObjectsV2(m Memory, r s3.ListObjectsV2Request) s3.ListObjectsV2Output f
 		if cut < 0 {
 			match objects.Get(k) {
 			case option.Some{o}:
-				contents = contents.Append(entryOf(key, o))
+				contents = contents.Append(entryOf(shown(key), o))
 			case option.None:
 			}
 		} else {
-			prefixes = prefixes.Append(s3.CommonPrefix{Prefix: option.Some[string]{entry}})
+			prefixes = prefixes.Append(s3.CommonPrefix{Prefix: option.Some[string]{shown(entry)}})
 		}
 		last = entry
 		taken = taken + 1
@@ -82,14 +100,15 @@ func ListObjectsV2(m Memory, r s3.ListObjectsV2Request) s3.ListObjectsV2Output f
 		IsTruncated:           option.Some[bool]{truncated},
 		Contents:              contents,
 		Name:                  option.Some[string]{r.Bucket},
-		Prefix:                option.Some[string]{prefix},
-		Delimiter:             r.Delimiter,
+		Prefix:                option.Some[string]{shown(prefix)},
+		Delimiter:             r.Delimiter.Map(shown),
 		MaxKeys:               option.Some[int]{max},
 		CommonPrefixes:        prefixes,
+		EncodingType:          r.EncodingType,
 		KeyCount:              option.Some[int]{taken},
 		ContinuationToken:     r.ContinuationToken,
-		NextContinuationToken: if truncated && taken > 0 { option.Some[string]{last} } else { option.None },
-		StartAfter:            r.StartAfter,
+		NextContinuationToken: if truncated && taken > 0 { option.Some[string]{url.QueryEscape(last)} } else { option.None },
+		StartAfter:            r.StartAfter.Map(shown),
 	}
 }
 
@@ -161,6 +180,44 @@ law ListingRoundTrips(keys []int, sizes []int, seconds []int, truncated bool, to
 		return false
 	}
 	back == listing
+}
+
+// UrlEncodedKeysListBack: drawn keys, control characters among them,
+// listed through the generated Api with encoding-type=url a key a page,
+// unescape back to exactly the bucket's keys in byte order.
+law UrlEncodedKeysListBack(names []string) {
+	let api = s3.New(http.InMemory(Handler(NewMemory())), aws.Unsigned)
+	let mut want = []string{}
+	for name in names {
+		let key = "\x00" + name + "\x01<&"
+		let _ = api.PutObject(s3.NewPutObjectRequest("bk", key)) catch {
+		case _:
+			return false
+		}
+		if !slices.Contains(want, key) {
+			want = want.Append(key)
+		}
+	}
+	let mut got = []string{}
+	let mut token option.Option[string] = option.None
+	for _ in 0..want.Len()+2 {
+		let out = api.ListObjectsV2(s3.ListObjectsV2Request{..s3.NewListObjectsV2Request("bk"), MaxKeys: option.Some[int]{1}, ContinuationToken: token, EncodingType: option.Some[s3.EncodingType]{s3.EncodingTypeUrl}}) catch {
+		case _:
+			return false
+		}
+		for o in out.Contents {
+			let key = url.QueryUnescape(textOr(o.Key, "")) catch {
+			case url.Malformed:
+				return false
+			}
+			got = got.Append(key)
+		}
+		if out.IsTruncated != (option.Some[bool]{true}) {
+			return got == slices.Sorted(slices.Values(want))
+		}
+		token = out.NextContinuationToken
+	}
+	false
 }
 
 // PagesListEveryKeyOnce: paging a bucket of drawn keys through the

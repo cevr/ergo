@@ -320,7 +320,8 @@ func endOf(t Tree, k tokens, x uint32) int {
 			return optPos(k, fixed(t, x, 6, 3)) + 1
 		}
 		let pred = fixed(t, x, 6, 5)
-		if pred != uint32(0) {
+		// leadsto p q (X-LIVE) ends at q, its one item.
+		if pred != uint32(0) && items(t, x, 6) == 0 {
 			return endOf(t, k, pred-uint32(1))
 		}
 		if items(t, x, 6) == 0 {

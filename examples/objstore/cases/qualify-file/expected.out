@@ -1,0 +1,1 @@
+{"store":"file:store","steps":[{"name":"create, reject-create","law":"CreateIfAbsentRefusesSecond"},{"name":"update, reject-stale","law":"PutIfMatchRefusesStale"},{"name":"ranged read","law":"RangeIsTheBytes"}]}
