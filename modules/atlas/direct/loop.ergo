@@ -129,6 +129,7 @@ type ToolResultSize {
 	Bytes     int,
 	FullBytes int,
 	SpillPath string,
+	Asked     tools.AskedRange,
 }
 
 // DefaultDirectConfig builds a baseline DirectConfig for a driver and workspace root.
@@ -478,7 +479,7 @@ func RunDirectLoop(cfg DirectConfig, prompt string, initTools tools.ToolState, s
 				}
 			}
 			delivered = delivered.Append(tools.ToolCallOutcome{..o, Text: d.Text})
-			sized = sized.Append(ToolResultSize{Turn: st.Turns, AtMs: turnNow, CallID: o.CallID, Tool: o.Name, Kind: tools.ResultKindName(tools.KindOf(o.Name, args)), Delivered: d.Text, Bytes: d.Text.Len(), FullBytes: d.FullBytes, SpillPath: d.SpillPath})
+			sized = sized.Append(ToolResultSize{Turn: st.Turns, AtMs: turnNow, CallID: o.CallID, Tool: o.Name, Kind: tools.ResultKindName(tools.KindOf(o.Name, args)), Delivered: d.Text, Bytes: d.Text.Len(), FullBytes: d.FullBytes, SpillPath: d.SpillPath, Asked: tools.AskedRangeOf(o.Name, args)})
 		}
 		let msgsWithResults = appendToolOutcomes(st.Messages, delivered)
 		st = loopExecState{

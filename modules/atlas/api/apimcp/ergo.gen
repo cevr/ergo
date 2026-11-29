@@ -1,5 +1,5 @@
 kind mcp
 generator ergo gen mcp
 subject github.com/cevr/ergo/modules/atlas/api.Api
-contract sha256:3b044b20f77d18a3547da4f6e6beb3a97d200cc79fc453f67611d60cbed974f2
+contract sha256:33d24e94e4ee9f83b91504d773607d655401f7e4340f64889a06388d8cf2c423
 digest sha256:31cec66fb2458f08a39f049de66d7d989a2f751074941e2c14c5d798945bf60b

@@ -147,6 +147,8 @@ func FormatToolError(err ToolError) string {
 		"approval denied for \(ad.Tool): \(ad.Reason)"
 	case ToolIoError as ioe:
 		"\(ioe.Tool) io error: \(ioe.Reason)"
+	case ResultOverCeiling as oc:
+		"the \(oc.Tool) result is \(oc.Bytes) bytes, over the ceiling of \(oc.Ceiling): ask for less (a line range, a narrower search, a filtered command)"
 	case ToolKernelError as ke:
 		formatKernelError(ke.Cause)
 	case ToolSubagentError as se:
@@ -330,7 +332,7 @@ func isBlockingQuestionOpt(errOpt option.Option[ToolError]) bool {
 		match te.Value {
 		case BlockingQuestionError:
 			true
-		case UnknownToolError, BadToolArgs, GuardBlockedError, ApprovalDeniedError, ToolIoError, ToolKernelError, ToolSubagentError, ToolHandleError, ToolQuestionError:
+		case UnknownToolError, BadToolArgs, GuardBlockedError, ApprovalDeniedError, ToolIoError, ResultOverCeiling, ToolKernelError, ToolSubagentError, ToolHandleError, ToolQuestionError:
 			false
 		}
 	}
@@ -344,7 +346,7 @@ func isGuardBlockedOpt(errOpt option.Option[ToolError]) bool {
 		match te.Value {
 		case GuardBlockedError:
 			true
-		case UnknownToolError, BadToolArgs, BlockingQuestionError, ApprovalDeniedError, ToolIoError, ToolKernelError, ToolSubagentError, ToolHandleError, ToolQuestionError:
+		case UnknownToolError, BadToolArgs, BlockingQuestionError, ApprovalDeniedError, ToolIoError, ResultOverCeiling, ToolKernelError, ToolSubagentError, ToolHandleError, ToolQuestionError:
 			false
 		}
 	}
@@ -363,7 +365,7 @@ func isOpenHandlesSubagentOpt(errOpt option.Option[ToolError]) bool {
 			case subagent.ParentNodeNotFound, subagent.NodeNotFound, subagent.DuplicateSubagentID, subagent.MaxDepthExceeded, subagent.MaxFanOutExceeded, subagent.BudgetExhausted, subagent.OutsideSubtreeScope, subagent.ActiveChildBlocksHandBack, subagent.InvalidSubagentState:
 				false
 			}
-		case UnknownToolError, BadToolArgs, BlockingQuestionError, GuardBlockedError, ApprovalDeniedError, ToolIoError, ToolKernelError, ToolHandleError, ToolQuestionError:
+		case UnknownToolError, BadToolArgs, BlockingQuestionError, GuardBlockedError, ApprovalDeniedError, ToolIoError, ResultOverCeiling, ToolKernelError, ToolHandleError, ToolQuestionError:
 			false
 		}
 	}

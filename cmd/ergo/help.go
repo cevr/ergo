@@ -4,7 +4,8 @@ const checkHelp = `usage: ergo check [PATH...] [--strict] [--json] [-j N] [--fre
        ergo check --want FIXTURE|DIR...
 
 Check Ergo source files, packages, or modules and evaluate pure laws.
-Omitting PATH checks the current package or module.
+Omitting PATH checks the workspace the current folder is in (the nearest
+ergo.work, else the version-control root, else the nearest ergo.mod).
 
 A DIR/... check checks every package and takes the rest of its answer (the
 evaluation of its laws and tests) from its proof, kept in the shared cache
@@ -13,7 +14,7 @@ bodies when it holds an obligation); a package with a diagnostic takes no
 proof. Stderr says how many were skipped and why each other one ran.
 
 Examples:
-  ergo check                 Check the current package or module
+  ergo check                 Check the workspace, from any folder of it
   ergo check ./cmd/app       Check one package folder
   ergo check --json          Print full diagnostic report as JSON
   ergo check --strict        Fail if any law is left undecided
@@ -43,7 +44,8 @@ const testHelp = `usage: ergo test [PATH...] [OPTIONS]
 
 Run tests and laws using the fastest sound execution path automatically.
 Multi-package runs execute in parallel by default (-j 1 serializes).
-Omitting PATH tests the current package or module.
+Omitting PATH tests the workspace the current folder is in (the nearest
+ergo.work, else the version-control root, else the nearest ergo.mod).
 
 It runs only what a change can reach: a test or law whose proof (a pass
 kept in the shared cache under the key of its full input) is stored prints
@@ -52,7 +54,7 @@ was skipped and why the rest runs (--json prints that plan as JSON).
 --fresh runs everything and reads no stored answer or proof.
 
 Examples:
-  ergo test                    Test the current package or module
+  ergo test                    Test the workspace, from any folder of it
   ergo test -k Parse           Run tests or laws matching "Parse"
   ergo test --skip Slow        Skip tests or laws matching "Slow"
   ergo test --fresh -j 4       Bypass caches and run with 4 workers
@@ -98,10 +100,11 @@ const buildHelp = `usage: ergo build [PATH] [-o PATH] [--locked] [--debug] [--re
        ergo build --lib -o DIR [PATH]
 
 Build an executable binary or Go-callable library module from Ergo source.
-Omitting PATH builds the current package.
+Omitting PATH builds every main package of the workspace the current
+folder is in; with several, each image is kept in the store.
 
 Examples:
-  ergo build                       Build current package executable
+  ergo build                       Build the workspace's main packages
   ergo build ./cmd/app -o dist/app Write binary to dist/app
   ergo build --release ./cmd/srv   Build with default.pgo profile
   ergo build --lib -o out ./mylib  Emit a Go library module in out/

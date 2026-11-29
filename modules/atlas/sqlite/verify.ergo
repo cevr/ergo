@@ -722,7 +722,7 @@ func meterRun(s memory.Store, tag int) fails memory.StoreFailed | memory.Invalid
 		let at = int64(1000 + i*(100+x))
 		let _ = try meter.RecordTurn(s, "turn-\(i)", meter.TurnSample{Unit: "u", Session: session, AtMs: at, Model: "m", Usage: usage})
 		let text = "line \(x % 3)\nline \(i)\n"
-		try meter.RecordTool(s, "tool-\(i)", meter.ToolSample{Unit: "u", Session: session, CallID: "c\(i)", Tool: "read", Kind: if i%2 == 0 { "read" } else { "build" }, Bytes: text.Len(), FullBytes: text.Len() + x%2*900, Lines: meter.LinesOf(text), AtMs: at})
+		try meter.RecordTool(s, "tool-\(i)", meter.ToolSample{Unit: "u", Session: session, CallID: "c\(i)", Tool: "read", Kind: if i%2 == 0 { "read" } else { "build" }, Bytes: text.Len(), FullBytes: text.Len() + x%2*900, Lines: meter.LinesOf(text), AtMs: at, Asked: memory.MeterNoSpan{Why: "not a read"}, Decl: memory.MeterNoSpan{Why: "not a read"}, OutsideDecl: memory.MeterUnreported{Why: "not a read"}})
 		if (x+i)%4 == 0 {
 			try meter.RecordCompaction(s, "comp-\(i)", meter.CompactionSample{Unit: "u", Session: session, CharsBefore: 5000, CharsAfter: 1000 + i, AtMs: at})
 		}

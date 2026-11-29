@@ -6,6 +6,7 @@ import github.com/cevr/ergo/modules/atlas/adapter
 import github.com/cevr/ergo/modules/atlas/direct
 import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/kernel
+import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/meter
 import github.com/cevr/ergo/modules/atlas/pool
 import github.com/cevr/ergo/modules/atlas/queue
@@ -611,6 +612,111 @@ func RunDirectAgentTurn(c DirectClient, spec DirectLoopRunSpec, initTools tools.
 type AdmittedLoopOutcome {
 	LoopResult direct.DirectLoopResult,
 	PoolState  PoolStateSnapshot,
+	Meter      MeterOutcome,
+}
+
+func failureName(err DirectProviderError) string {
+	match err {
+	case AntigravityDirectGatedError:
+		"antigravity direct is gated"
+	case NotDirectDriverError:
+		"not a direct driver"
+	case ProxyOrSpoofRefusedError:
+		"proxy or spoof refused"
+	case AccountRotationRefusedError:
+		"account rotation refused"
+	case MissingCredentialError:
+		"missing credential"
+	case CapabilityUnsupportedError:
+		"capability unsupported"
+	case TurnHeldByPoolError:
+		"held by the pool"
+	case AbortedAfterFirstDeltaError:
+		"aborted after the first delta"
+	case ConcurrentTurnRefusedError:
+		"a concurrent turn was refused"
+	case InvalidProviderConfigError:
+		"invalid provider config"
+	case ProviderWireError:
+		"the provider's reply failed"
+	case DirectLoopIntegrationError:
+		"the loop failed"
+	}
+}
+
+func turnLines(store memory.Store, session string) int {
+	let lines = store.GetMeterLines(memory.MeterFilter{Unit: "", Session: session}) catch {
+	case memory.StoreFailed:
+		return -1
+	}
+	let mut n = 0
+	for _, l in lines {
+		match l {
+		case memory.TurnMeterRecord:
+			n = n + 1
+		case memory.ToolMeterRecord, memory.CompactionMeterRecord:
+		}
+	}
+	n
+}
+
+func everyTurnMetered(store memory.Store, o AdmittedLoopOutcome) bool {
+	match o.Meter {
+	case MeterLinesRecorded as m:
+		m.Lines >= o.LoopResult.TurnsCompleted && turnLines(store, "sess-1") == o.LoopResult.TurnsCompleted
+	case MeterNotRecorded:
+		false
+	}
+}
+
+// AFailedAdmittedTurnIsMetered: an admitted run whose provider completes a turn and then refuses the next fails, and the ledger still holds a line for each turn: the completed one as reported and the failed one unreported.
+test AFailedAdmittedTurnIsMetered {
+	assert failedTurnMetered()
+}
+
+func failedTurnMetered() bool {
+	let (mem, script, kport) = setupDirectIntegrationHarness() catch {
+	case fstest.BadFixture:
+		return false
+	}
+	let step = sync.NewRef(0)
+	let client = makeInMemLawClient(adapter.AnthropicDirect, "claude-sonnet-4-5", "acc-anth", BearerAuth{Token: config.NewRedacted("sk-ant-oat-1")}, func(req http.Request) http.Response needs http.Streaming {
+		let n = sync.Modify(step, func(v int) (int, int) { (v + 1, v + 1) })
+		if n == 1 {
+			return http.Response{Status: 200, Header: []http.Field{}, Body: "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":20}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"c_read\",\"name\":\"read\",\"input\":{}}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"path\\\":\\\"/repo/src/hello.txt\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"},\"usage\":{\"output_tokens\":8}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"}
+		}
+		http.Response{Status: 400, Header: []http.Field{}, Body: "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"no\"}}"}
+	}) catch {
+	case DirectProviderError, http.InvalidClient:
+		return false
+	}
+	let reg = lawRegistry(adapter.AnthropicDirect, "claude-sonnet-4-5", "acc-anth")
+	let store = memory.NewMemStore()
+	let runSpec = DirectLoopRunSpec{
+		ThreadID:           handle.ThreadID("th-root"),
+		SessionID:          handle.SessionID("sess-1"),
+		WorkspaceRoot:      "/repo",
+		SystemPrompt:       "be accurate",
+		Prompt:             "inspect /repo/src/hello.txt",
+		PermissionMode:     adapter.ModeAutoEdit,
+		MaxTurns:           6,
+		MaxPreDeltaRetries: 0,
+		ToolContext:        tools.DefaultToolContext("/repo", adapter.ModeAutoEdit, client.Capabilities()),
+	}
+	let failed = with context {
+		fs.Files:         mem,
+		fs.Writes:        mem,
+		exec.Runner:      script,
+		tools.Approver:   tools.AlwaysApprove,
+		tools.KernelPort: kport,
+	} {
+		let _ = RunAdmittedDirectAgentTurn(client, store, runSpec, PoolStateSnapshot{Registry: reg, Ledger: pool.NewInflightLedger(), Desk: refusal.NewDesk()}, tools.NewToolState("th-root", subagent.TreeBounds{MaxDepth: 2, MaxFanOut: 2, MaxBudget: 4}, 1000), queue.NewQueue("th-root")) catch {
+		case DirectProviderError:
+			return step.Get() == 2 && turnLines(store, "sess-1") == 2
+		}
+		false
+	}
+	failed
 }
 
 func extractUnderlyingLLMFailure(c DirectClient, err DirectProviderError) option.Option[llm.Failure] {
@@ -647,8 +753,8 @@ func orchestratorOf(tc tools.ToolContext) string {
 	}
 }
 
-// RunAdmittedDirectAgentTurn performs pinned pool admission, runs RunDirectAgentTurn, and settles pool spend or holds.
-func RunAdmittedDirectAgentTurn(c DirectClient, spec DirectLoopRunSpec, poolState PoolStateSnapshot, initTools tools.ToolState, steers queue.ThreadQueue) AdmittedLoopOutcome fails DirectProviderError needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+// RunAdmittedDirectAgentTurn performs pinned pool admission, runs RunDirectAgentTurn, settles pool spend or holds, and records the run's meter lines in store, a failed run's too (its failed turn unreported), so no caller can leave a turn unmetered.
+func RunAdmittedDirectAgentTurn(c DirectClient, store memory.Store, spec DirectLoopRunSpec, poolState PoolStateSnapshot, initTools tools.ToolState, steers queue.ThreadQueue) AdmittedLoopOutcome fails DirectProviderError needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
 	let adm = try AdmitPinnedSessionTurn(PinnedAdmissionSpec{
 		ThreadID:         spec.ThreadID,
 		StartID:          string(spec.ThreadID) + "-" + string(spec.SessionID),
@@ -666,8 +772,10 @@ func RunAdmittedDirectAgentTurn(c DirectClient, spec DirectLoopRunSpec, poolStat
 		Orchestrator:     orchestratorOf(spec.ToolContext),
 	})
 	let inFlightPool = PoolStateSnapshot{Registry: poolState.Registry, Ledger: adm.Ledger, Desk: poolState.Desk}
+	let from = UsageReports(c).Len()
 	let loopRes = RunDirectAgentTurn(c, spec, initTools, steers) catch {
 	case DirectProviderError as err:
+		let _ = recordMeter(store, MeterOfFailedRun(c, spec, from, failureName(err)))
 		let _ = match extractUnderlyingLLMFailure(c, err) {
 		case option.Some[llm.Failure] as lf:
 			SettlePoolOnFailure(inFlightPool, PoolFailureSettle{
@@ -721,7 +829,7 @@ func RunAdmittedDirectAgentTurn(c DirectClient, spec DirectLoopRunSpec, poolStat
 		RateLimit: c.lastRate.Get(),
 		NowMs:     c.nowMs,
 	})
-	AdmittedLoopOutcome{LoopResult: loopRes, PoolState: settledPool}
+	AdmittedLoopOutcome{LoopResult: loopRes, PoolState: settledPool, Meter: recordMeter(store, MeterOfRun(c, spec, from, loopRes))}
 }
 
 func makeInMemLawClient(driver adapter.DriverKind, model string, acc string, auth ProviderAuth, handler own func(http.Request) http.Response needs http.Streaming) DirectClient fails DirectProviderError | http.InvalidClient {
@@ -1018,6 +1126,37 @@ func setupDirectIntegrationHarness() (fstest.Memory, exec.Script, tools.Scripted
 	(mem, script, tools.ScriptedKernelPort{Engine: eng})
 }
 
+func lawRegistry(driver adapter.DriverKind, model string, acc string) pool.Registry {
+	let now0 = int64(1700000000000)
+	let mut modelWins = []pool.ModelQuota{}
+	for sc in pool.RequiredScopes(DriverPoolProviderName(driver), model) {
+		modelWins = modelWins.Append(pool.ModelQuota{
+			Scope:  sc,
+			Status: pool.WinReported{UsedPpm: int64(50000), ResetAtMs: now0 + int64(86400000)},
+		})
+	}
+	pool.UpsertAccount(pool.NewRegistry(), pool.AccountEntry{
+		Config: pool.AccountConfig{
+			ID:              session.AccountID(acc),
+			Provider:        DriverPoolProviderName(driver),
+			Model:           model,
+			Label:           "primary",
+			Priority:        1,
+			Healthy:         true,
+			PaceWithheld:    false,
+			SupportedScopes: []string{},
+		},
+		Limits: option.Some[pool.LimitsModel]{Value: pool.LimitsModel{
+			Primary5h:    pool.WinReported{UsedPpm: int64(100000), ResetAtMs: now0 + int64(3600000)},
+			Weekly7d:     pool.WinReported{UsedPpm: int64(50000), ResetAtMs: now0 + int64(86400000)},
+			ModelWindows: modelWins,
+			ReadAtMs:     now0,
+			RateLimited:  false,
+		}},
+		Pace: option.None,
+	})
+}
+
 func runToolThenFinishCycle(driver adapter.DriverKind, model string, acc string, auth ProviderAuth) bool {
 	let (mem, script, kport) = setupDirectIntegrationHarness() catch {
 	case fstest.BadFixture:
@@ -1058,35 +1197,9 @@ func runToolThenFinishCycle(driver adapter.DriverKind, model string, acc string,
 		return false
 	}
 
-	let now0 = int64(1700000000000)
-	let mut modelWins = []pool.ModelQuota{}
-	for sc in pool.RequiredScopes(DriverPoolProviderName(driver), model) {
-		modelWins = modelWins.Append(pool.ModelQuota{
-			Scope:  sc,
-			Status: pool.WinReported{UsedPpm: int64(50000), ResetAtMs: now0 + int64(86400000)},
-		})
-	}
-	let reg = pool.UpsertAccount(pool.NewRegistry(), pool.AccountEntry{
-		Config: pool.AccountConfig{
-			ID:              session.AccountID(acc),
-			Provider:        DriverPoolProviderName(driver),
-			Model:           model,
-			Label:           "primary",
-			Priority:        1,
-			Healthy:         true,
-			PaceWithheld:    false,
-			SupportedScopes: []string{},
-		},
-		Limits: option.Some[pool.LimitsModel]{Value: pool.LimitsModel{
-			Primary5h:    pool.WinReported{UsedPpm: int64(100000), ResetAtMs: now0 + int64(3600000)},
-			Weekly7d:     pool.WinReported{UsedPpm: int64(50000), ResetAtMs: now0 + int64(86400000)},
-			ModelWindows: modelWins,
-			ReadAtMs:     now0,
-			RateLimited:  false,
-		}},
-		Pace: option.None,
-	})
+	let reg = lawRegistry(driver, model, acc)
 	let initTools = tools.NewToolState("th-root", subagent.TreeBounds{MaxDepth: 2, MaxFanOut: 2, MaxBudget: 4}, 1000)
+	let store = memory.NewMemStore()
 	let runSpec = DirectLoopRunSpec{
 		ThreadID:           handle.ThreadID("th-root"),
 		SessionID:          handle.SessionID("sess-1"),
@@ -1105,11 +1218,12 @@ func runToolThenFinishCycle(driver adapter.DriverKind, model string, acc string,
 		tools.Approver:   tools.AlwaysApprove,
 		tools.KernelPort: kport,
 	} {
-		RunAdmittedDirectAgentTurn(client, runSpec, PoolStateSnapshot{Registry: reg, Ledger: pool.NewInflightLedger(), Desk: refusal.NewDesk()}, initTools, queue.NewQueue("th-root")) catch {
+		RunAdmittedDirectAgentTurn(client, store, runSpec, PoolStateSnapshot{Registry: reg, Ledger: pool.NewInflightLedger(), Desk: refusal.NewDesk()}, initTools, queue.NewQueue("th-root")) catch {
 		case DirectProviderError:
 			return false
 		}
 	}
+		everyTurnMetered(store, outcome) &&
 		outcome.LoopResult.FinalText == "read atlas direct wire" &&
 		outcome.LoopResult.TurnsCompleted == 2 &&
 		outcome.LoopResult.ToolCallsExecuted == 1 &&

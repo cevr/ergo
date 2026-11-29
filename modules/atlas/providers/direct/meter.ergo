@@ -2,10 +2,14 @@ import github.com/cevr/ergo/modules/atlas/adapter
 import github.com/cevr/ergo/modules/atlas/direct
 import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/meter
+import github.com/cevr/ergo/modules/atlas/tools
+import code
+import fstest
 import json
 import llm
 import fs
 import option
+import strings
 
 // UsageSeen is which usage fields a provider's reply carried: llm.Usage holds a zero for a field it did not, so the meter asks this instead.
 type UsageSeen {
@@ -264,7 +268,19 @@ func MeterOfRun(c DirectClient, spec DirectLoopRunSpec, from int, res direct.Dir
 	let mut results = []meter.ToolSample{}
 	let mut toolTurns = []int{}
 	for _, r in res.ToolResults {
-		results = results.Append(meter.ToolSample{Unit: unit, Session: session, CallID: r.CallID, Tool: r.Tool, Kind: r.Kind, Bytes: r.Bytes, FullBytes: r.FullBytes, Lines: meter.LinesOf(r.Delivered), AtMs: r.AtMs})
+		let asked = match r.Asked {
+		case tools.LinesAsked as a:
+			memory.MeterLineSpan{Path: a.Path, First: a.First, Last: a.Last}
+		case tools.NoLinesAsked as n:
+			memory.MeterNoSpan{Why: n.Why}
+		}
+		let noDecl = match r.Asked {
+		case tools.LinesAsked:
+			"no declaration reader is bound"
+		case tools.NoLinesAsked as n:
+			n.Why
+		}
+		results = results.Append(meter.ToolSample{Unit: unit, Session: session, CallID: r.CallID, Tool: r.Tool, Kind: r.Kind, Bytes: r.Bytes, FullBytes: r.FullBytes, Lines: meter.LinesOf(r.Delivered), AtMs: r.AtMs, Asked: asked, Decl: memory.MeterNoSpan{Why: noDecl}, OutsideDecl: memory.MeterUnreported{Why: noDecl}})
 		toolTurns = toolTurns.Append(r.Turn)
 	}
 	let mut cuts = []meter.CompactionSample{}
@@ -275,6 +291,131 @@ func MeterOfRun(c DirectClient, spec DirectLoopRunSpec, from int, res direct.Dir
 	}
 	let first = if res.TurnAtMs.Len() > 0 { res.TurnAtMs[0] } else { int64(0) }
 	RunMeter{RunID: "\(session)-\(from)-\(first)", Turns: turns, Tools: results, ToolTurns: toolTurns, Cuts: cuts, CutTurns: cutTurns}
+}
+
+// WithDeclarations is m with each read's declaration as the bound code.Checker says it: the declaration of the read file whose extent holds the first line asked for, and the bytes of the lines asked for outside it. A read of a file that is not Ergo, or whose first line no declaration holds, keeps its declaration and its bytes outside unreported, and says why.
+func WithDeclarations(m RunMeter, root string) RunMeter needs fs.Files | code.Checker {
+	let mut ts = []meter.ToolSample{}
+	for _, r in m.Tools {
+		ts = ts.Append(declarationOf(r, root))
+	}
+	RunMeter{..m, Tools: ts}
+}
+
+func unmeasuredDecl(r meter.ToolSample, why string) meter.ToolSample {
+	meter.ToolSample{..r, Decl: memory.MeterNoSpan{Why: why}, OutsideDecl: memory.MeterUnreported{Why: why}}
+}
+
+// lineSizes is the bytes of each line of text, newline included: lineSizes(text)[l-1] is line l's.
+func lineSizes(text string) []int {
+	let parts = strings.Split(text, "\n")
+	let n = if parts.Len() > 0 && parts[parts.Len()-1] == "" { parts.Len() - 1 } else { parts.Len() }
+	let mut out = []int{}
+	for i, p in parts {
+		if i < n {
+			out = out.Append(if i < parts.Len()-1 { p.Len() + 1 } else { p.Len() })
+		}
+	}
+	out
+}
+
+// lineAt is the line that holds byte b of a text whose lines are sizes.
+func lineAt(sizes []int, b int) int {
+	let mut at = 0
+	for i, s in sizes {
+		if b < at+s {
+			return i + 1
+		}
+		at = at + s
+	}
+	sizes.Len()
+}
+
+// OutsideOf is the bytes of lines first to last (of a text whose lines are sizes) outside lines declFirst to declLast.
+func OutsideOf(sizes []int, first int, last int, declFirst int, declLast int) int {
+	let mut n = 0
+	let mut l = first
+	for l <= last && l <= sizes.Len() {
+		if l < declFirst || l > declLast {
+			n = n + sizes[l-1]
+		}
+		l = l + 1
+	}
+	n
+}
+
+func declarationOf(r meter.ToolSample, root string) meter.ToolSample needs fs.Files | code.Checker {
+	match r.Asked {
+	case memory.MeterNoSpan:
+		r
+	case memory.MeterLineSpan as a:
+		if !strings.HasSuffix(a.Path, ".ergo") {
+			return unmeasuredDecl(r, "the tool adapter reads the declarations of .ergo files only")
+		}
+		let path = if strings.HasPrefix(a.Path, "/") { a.Path } else { root + "/" + a.Path }
+		let rel = if strings.HasPrefix(path, root+"/") { strings.Slice(path, root.Len()+1, path.Len()) } else { path }
+		let text = fs.Files.ReadFile(path) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return unmeasuredDecl(r, "the file no longer reads")
+		}
+		let sizes = lineSizes(text)
+		if a.First > sizes.Len() {
+			return unmeasuredDecl(r, "the read asks for no line of the file")
+		}
+		let report = code.Checker.Check([]code.Source{code.Source{File: rel, Text: text}}) catch {
+		case code.CheckFailed as f:
+			return unmeasuredDecl(r, "the checker failed: "+f.Reason)
+		}
+		let mut at = 0
+		let mut l = 1
+		for l < a.First {
+			at = at + sizes[l-1]
+			l = l + 1
+		}
+		for _, e in report.Extents {
+			if e.File == rel && e.Start <= at && at < e.End {
+				let first = lineAt(sizes, e.Start)
+				let last = lineAt(sizes, e.End-1)
+				return meter.ToolSample{..r, Decl: memory.MeterLineSpan{Path: a.Path, First: first, Last: last}, OutsideDecl: memory.MeterReported{N: OutsideOf(sizes, a.First, a.Last, first, last)}}
+			}
+		}
+		unmeasuredDecl(r, "no declaration holds line \(a.First)")
+	}
+}
+
+// MeterOfFailedRun is the meter lines of a run of spec on c that failed with reason, whose first turn is c's usage report number from: each turn the provider completed, as it reported it, then the failed turn, unreported.
+func MeterOfFailedRun(c DirectClient, spec DirectLoopRunSpec, from int, reason string) RunMeter {
+	let reports = UsageReports(c)
+	let unit = string(spec.ThreadID)
+	let session = string(spec.SessionID)
+	let mut turns = []meter.TurnSample{}
+	let mut i = from
+	for i < reports.Len() {
+		turns = turns.Append(meter.TurnSample{Unit: unit, Session: session, AtMs: c.nowMs, Model: string(c.model), Usage: reports[i]})
+		i = i + 1
+	}
+	let none = memory.MeterUnreported{Why: "the turn failed: " + reason}
+	turns = turns.Append(meter.TurnSample{Unit: unit, Session: session, AtMs: c.nowMs, Model: string(c.model), Usage: meter.ProviderUsage{Provider: DriverPoolProviderName(c.policy.Driver), Cached: none, Uncached: none, Output: none, CacheWindowMs: none, CacheReadPermille: CacheReadPermilleOf(c.policy.Driver)}})
+	RunMeter{RunID: "\(session)-\(from)-failed-\(c.nowMs)", Turns: turns, Tools: []meter.ToolSample{}, ToolTurns: []int{}, Cuts: []meter.CompactionSample{}, CutTurns: []int{}}
+}
+
+// MeterOutcome is what became of a run's meter lines: how many the ledger took, or why it took none.
+type MeterOutcome = MeterLinesRecorded | MeterNotRecorded
+
+// MeterLinesRecorded is a run's meter lines, all in the ledger.
+type MeterLinesRecorded { Lines int }
+
+// MeterNotRecorded is a run whose meter lines the ledger refused, and why.
+type MeterNotRecorded { Reason string }
+
+func recordMeter(s memory.Store, m RunMeter) MeterOutcome {
+	RecordRun(s, m) catch {
+	case memory.StoreFailed as f:
+		return MeterNotRecorded{Reason: f.Reason}
+	case memory.InvalidInput as f:
+		return MeterNotRecorded{Reason: f.Reason}
+	}
+	MeterLinesRecorded{Lines: m.Turns.Len() + m.Tools.Len() + m.Cuts.Len()}
 }
 
 // RecordRun stores m in s's ledger in the order the run made it: each turn, then the tool results its calls brought back and the compactions after it.
@@ -340,4 +481,86 @@ law AMissingCountIsUnreported(mask int) {
 	let oaWindow = if bit(m, 7) { reported(o.CacheWindowMs, 86400000) } else { unreported(o.CacheWindowMs) }
 	let oaOk = (if bit(m, 6) { reported(o.Cached, 4) } else { unreported(o.Cached) }) && (if bit(m, 4) && bit(m, 6) { reported(o.Uncached, 5) } else { unreported(o.Uncached) }) && (if bit(m, 5) { reported(o.Output, 2) } else { unreported(o.Output) }) && oaWindow && unreported(o.CacheReadPermille)
 	anthOk && oaOk
+}
+
+// seededErgo is a file of k declarations of seeded sizes, each a header, body lines and a closing brace with a blank line after it, and the first and last line of each.
+func seededErgo(x int) (string, []int, []int) {
+	let k = 2 + x%4
+	let mut text = ""
+	let mut firsts = []int{}
+	let mut lasts = []int{}
+	let mut line = 1
+	let mut i = 0
+	for i < k {
+		let body = 1 + (x/(i+1))%6
+		firsts = firsts.Append(line)
+		text = text + "func f\(i)() int {\n"
+		let mut b = 0
+		for b < body {
+			text = text + "\tlet v\(b) = \(x % (b + 7))\n"
+			b = b + 1
+		}
+		text = text + "}\n\n"
+		lasts = lasts.Append(line + body + 1)
+		line = line + body + 3
+		i = i + 1
+	}
+	(text, firsts, lasts)
+}
+
+// AReadCountsTheBytesOutsideItsDeclaration: over seeded Ergo files and reads, a read whose first line a declaration holds has that declaration, as the code checker's extents say, and its bytes outside are those of the lines it asked for before or after it; a read that starts on a blank line between declarations, or of a file that is not Ergo, has neither, and says why.
+law AReadCountsTheBytesOutsideItsDeclaration(seed int) {
+	let x = ((seed % 100000) + 100000) % 100000
+	let (text, firsts, lasts) = seededErgo(x)
+	let lines = strings.Split(text, "\n")
+	let total = lines.Len() - 1
+	let first = 1 + x%total
+	let last = first + x%9
+	let fix = fstest.NewFixture([]string{"/repo", "/repo/pkg"}, Map[string, string]{"/repo/pkg/a.ergo": text, "/repo/pkg/a.txt": text}) catch {
+	case fstest.BadFixture:
+		return false
+	}
+	let mem = fstest.MemoryOf(fix)
+	let sample = func(path string) meter.ToolSample {
+		meter.ToolSample{Unit: "u", Session: "s", CallID: "c", Tool: "read", Kind: "read", Bytes: 0, FullBytes: 0, Lines: []memory.MeterLine{}, AtMs: int64(1), Asked: memory.MeterLineSpan{Path: path, First: first, Last: last}, Decl: memory.MeterNoSpan{Why: "unread"}, OutsideDecl: memory.MeterUnreported{Why: "unread"}}
+	}
+	let m = RunMeter{RunID: "r", Turns: []meter.TurnSample{}, Tools: []meter.ToolSample{sample("pkg/a.ergo"), sample("/repo/pkg/a.txt")}, ToolTurns: []int{1, 1}, Cuts: []meter.CompactionSample{}, CutTurns: []int{}}
+	let got = with context { fs.Files: mem, code.Checker: code.NewModel(x) } {
+		WithDeclarations(m, "/repo")
+	}
+	let mut want = -1
+	let mut wantFirst = 0
+	let mut wantLast = 0
+	for i, f in firsts {
+		if first >= f && first <= lasts[i] {
+			wantFirst = f
+			wantLast = lasts[i]
+			let mut n = 0
+			let mut l = first
+			for l <= last && l <= total {
+				if l < f || l > lasts[i] {
+					n = n + lines[l-1].Len() + 1
+				}
+				l = l + 1
+			}
+			want = n
+		}
+	}
+	let ergoOk = if want < 0 {
+		match got.Tools[0].OutsideDecl {
+		case memory.MeterUnreported:
+			true
+		case memory.MeterReported:
+			false
+		}
+	} else {
+		got.Tools[0].OutsideDecl == memory.MeterReported{N: want} && got.Tools[0].Decl == memory.MeterLineSpan{Path: "pkg/a.ergo", First: wantFirst, Last: wantLast}
+	}
+	let txtOk = match got.Tools[1].OutsideDecl {
+	case memory.MeterUnreported:
+		true
+	case memory.MeterReported:
+		false
+	}
+	ergoOk && txtOk
 }
