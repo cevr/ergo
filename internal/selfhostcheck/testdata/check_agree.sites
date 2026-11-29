@@ -14,6 +14,9 @@ case examples/admit/semaphore
 case examples/adventure/cmd/adventure
 case examples/adventure/game
 case examples/adventure/world
+case examples/atlas/cmd/atlas
+case examples/atlas/drill
+case examples/atlas/settings
 case examples/backups/backup
 case examples/backups/cmd/backups
 case examples/backups/keeper
@@ -95,13 +98,10 @@ case examples/deps/memory
 case examples/deps/resolve
 case examples/domain-search/cmd/domain-search
 case examples/domain-search/domains
-case examples/domain-search/domains
 case examples/domain-search/domains/domainsapi
 case examples/domain-search/domains/domainsrpc
 case examples/domain-search/loopback
 case examples/domain-search/sample
-case examples/domain-search/search
-case examples/domain-search/search
 case examples/domain-search/search
 case examples/domain-search/search/cache
 case examples/domain-search/search/plan
@@ -205,7 +205,6 @@ case examples/jobs-web/jobs/jobsrpc
 case examples/jobs-web/loopback
 case examples/jobs-web/memory
 case examples/jobs/api
-case examples/jobs/api
 case examples/jobs/api/endpoint
 case examples/jobs/cmd/jobs
 case examples/jobs/jobs
@@ -293,6 +292,10 @@ case examples/model-paths/probe/relay
 case examples/model-paths/probe/replay
 case examples/model-paths/probe/session
 case examples/model-paths/probe/userland
+case examples/native-hello/cmd/native-hello
+case examples/native-hello/hello
+case examples/orchestrate/cmd/orchestrate
+case examples/orchestrate/server
 case examples/pager/cmd/pager
 case examples/pager/screen
 case examples/pairing/cmd/pairing
@@ -320,7 +323,6 @@ case examples/pipeline/cmd/pipeline-server
 case examples/pipeline/deploy
 case examples/pipeline/memory
 case examples/pipeline/notify
-case examples/pipeline/pipeline
 case examples/pipeline/pipeline
 case examples/pipeline/pipeline/pipelineapi
 case examples/pipeline/pipeline/pipelinecli
@@ -358,6 +360,7 @@ case examples/regex/backtrack
 case examples/regex/cmd/regex
 case examples/regex/engine
 case examples/regex/nfa
+case examples/regex/pattern
 case examples/regex/syntax
 case examples/relay/chat
 case examples/relay/cmd/relay
@@ -499,6 +502,8 @@ case examples/transfers/script
 case examples/transfers/transfer
 case examples/triage/cmd/triage
 case examples/triage/entry
+case examples/tsffi/cmd/tsffi
+case examples/tsffi/geo
 case examples/tui/cmd/tui
 case examples/tui/keys
 case examples/tui/picker
@@ -520,6 +525,8 @@ case examples/vt/screen
 case examples/vt/traffic
 case examples/vt/vt
 case examples/vt/width
+case examples/wasmhello/cmd/wasmhello
+case examples/wasmhello/numbers
 case examples/weather/cmd/weather
 case examples/weather/memory
 case examples/weather/screen
@@ -862,6 +869,8 @@ case internal/selfhostcheck/testdata/agree/func-claim/wrong-owner
 case internal/selfhostcheck/testdata/agree/func-claim/wrong-result
 case internal/selfhostcheck/testdata/agree/func-claim/wrong-row
 case internal/selfhostcheck/testdata/agree/func-claim/wrong-signature
+case internal/selfhostcheck/testdata/agree/import-names/clash
+case internal/selfhostcheck/testdata/agree/import-names/twice
 case internal/selfhostcheck/testdata/agree/imported-resource/cmd
 case internal/selfhostcheck/testdata/agree/imported-resource/res
 case internal/selfhostcheck/testdata/agree/len-method
@@ -893,7 +902,6 @@ case internal/sketch/check/testdata/fixtures/negative/constraint-unsatisfied.erg
 case internal/sketch/check/testdata/fixtures/negative/context-constructor-is-37.ergo
 case internal/sketch/check/testdata/fixtures/negative/context-cycle.ergo
 case internal/sketch/check/testdata/fixtures/negative/context-entry-non-capability.ergo
-case internal/sketch/check/testdata/fixtures/negative/context-exposure-hides-entry.ergo
 case internal/sketch/check/testdata/fixtures/negative/context-literal-outside-with.ergo
 case internal/sketch/check/testdata/fixtures/negative/duplicate-context-entry.ergo
 case internal/sketch/check/testdata/fixtures/negative/duplicate-function.ergo
@@ -1019,10 +1027,9 @@ case internal/sketch/check/testdata/v1/G9-extern-allowlist.neg.ergo
 case internal/sketch/check/testdata/v1/L8-C1-lends.neg.ergo
 case internal/sketch/check/testdata/v1/L8-captures.neg.ergo
 case internal/sketch/std
-case internal/sketch/std
 case internal/sketch/std/actor
-case internal/sketch/std/ansi
 case internal/sketch/std/api
+case internal/sketch/std/archive
 case internal/sketch/std/arena
 case internal/sketch/std/atomic
 case internal/sketch/std/base64
@@ -1036,7 +1043,9 @@ case internal/sketch/std/code
 case internal/sketch/std/codec
 case internal/sketch/std/codegraph
 case internal/sketch/std/collections
+case internal/sketch/std/color
 case internal/sketch/std/config
+case internal/sketch/std/content
 case internal/sketch/std/core
 case internal/sketch/std/crc32
 case internal/sketch/std/cron
@@ -1049,10 +1058,10 @@ case internal/sketch/std/explore
 case internal/sketch/std/filepath
 case internal/sketch/std/flag
 case internal/sketch/std/fs
-case internal/sketch/std/fs
 case internal/sketch/std/fs/mapped
 case internal/sketch/std/fstest
 case internal/sketch/std/gen
+case internal/sketch/std/glob
 case internal/sketch/std/graph
 case internal/sketch/std/hex
 case internal/sketch/std/hmac
@@ -1072,22 +1081,24 @@ case internal/sketch/std/kv/file
 case internal/sketch/std/kv/memory
 case internal/sketch/std/lint
 case internal/sketch/std/llm
-case internal/sketch/std/llm
-case internal/sketch/std/llm
 case internal/sketch/std/llm/memory
 case internal/sketch/std/llm/recorded
 case internal/sketch/std/log
+case internal/sketch/std/lsp
 case internal/sketch/std/machines
 case internal/sketch/std/maps
+case internal/sketch/std/markdown
 case internal/sketch/std/math
 case internal/sketch/std/mcp
 case internal/sketch/std/mcp/httpmcp
 case internal/sketch/std/mcp/memory
 case internal/sketch/std/mcp/stdio
+case internal/sketch/std/metric
 case internal/sketch/std/net
 case internal/sketch/std/nettest
 case internal/sketch/std/option
 case internal/sketch/std/os
+case internal/sketch/std/os/host
 case internal/sketch/std/pace
 case internal/sketch/std/process
 case internal/sketch/std/prompt
@@ -1099,6 +1110,7 @@ case internal/sketch/std/queue
 case internal/sketch/std/rand
 case internal/sketch/std/ratelimit
 case internal/sketch/std/ratelimit/memory
+case internal/sketch/std/regex
 case internal/sketch/std/rpc
 case internal/sketch/std/schedule
 case internal/sketch/std/scope
@@ -1108,6 +1120,7 @@ case internal/sketch/std/session/file
 case internal/sketch/std/session/memory
 case internal/sketch/std/set
 case internal/sketch/std/sha1
+case internal/sketch/std/sha1dc
 case internal/sketch/std/sha256
 case internal/sketch/std/sha512
 case internal/sketch/std/signal
@@ -1130,10 +1143,8 @@ case internal/sketch/std/toml
 case internal/sketch/std/totp
 case internal/sketch/std/trace
 case internal/sketch/std/tz
-case internal/sketch/std/tz
 case internal/sketch/std/tz/host
 case internal/sketch/std/tz/iana
-case internal/sketch/std/ui
 case internal/sketch/std/ui
 case internal/sketch/std/ui/layout
 case internal/sketch/std/url
@@ -1143,6 +1154,8 @@ case internal/sketch/std/workflow
 case internal/sketch/std/workflow/file
 case internal/sketch/std/workflow/memory
 case internal/sketch/std/xml
+case internal/sketch/std/yaml
+case internal/sketch/std/zlib
 case unused examples/address-routes/files/tree.ergo
 case unused examples/address-routes/people/people.ergo
 case unused examples/address-routes/route/escape.ergo
@@ -1171,7 +1184,6 @@ case unused examples/dash-gui/panel/ring.ergo
 case unused examples/deploys/deploys/lifecycle.ergo
 case unused examples/deps/graph/graph.ergo
 case unused examples/deps/resolve/index.ergo
-case unused examples/domain-search/domains/catalog.ergo
 case unused examples/domain-search/domains/catalog.ergo
 case unused examples/domain-search/search/cache/cache.ergo
 case unused examples/domain-search/search/window/window.ergo
@@ -1227,6 +1239,7 @@ case unused examples/model-paths/probe/evidence/evidence.ergo
 case unused examples/model-paths/probe/ownedreturn/return.ergo
 case unused examples/model-paths/probe/replay/replay.ergo
 case unused examples/model-paths/probe/session/session.ergo
+case unused examples/native-hello/hello/hello.ergo
 case unused examples/pager/screen/screen.ergo
 case unused examples/pairing/pad/pad.ergo
 case unused examples/pairing/pair/devices.ergo
@@ -1244,6 +1257,7 @@ case unused examples/quota/console/command.ergo
 case unused examples/quota/memory/files.ergo
 case unused examples/quota/quota/table.ergo
 case unused examples/raytrace/geom/vec.ergo
+case unused examples/regex/pattern/pattern_test.ergo
 case unused examples/relay/chat/event.ergo
 case unused examples/respd/store/decimal.ergo
 case unused examples/respd/store/engine.ergo
@@ -1284,6 +1298,7 @@ case unused examples/tomlparse/toml/define.ergo
 case unused examples/tomlparse/toml/value.ergo
 case unused examples/transfers/transfer/transfer.ergo
 case unused examples/triage/entry/entry.ergo
+case unused examples/tsffi/geo/geo.ergo
 case unused examples/tui/keys/key.ergo
 case unused examples/twig/syntax/quote.ergo
 case unused examples/twig/syntax/token.ergo
@@ -1293,6 +1308,7 @@ case unused examples/vt/traffic/gen.ergo
 case unused examples/vt/vt/screen.ergo
 case unused examples/vt/vt/state.ergo
 case unused examples/vt/width/width.ergo
+case unused examples/wasmhello/numbers/numbers.ergo
 case unused examples/weather/weather/forecast.ergo
 case unused examples/wire-config/config/config.ergo
 case unused examples/wtcache/settings/settings.ergo
@@ -1311,17 +1327,20 @@ case unused internal/selfhostcheck/testdata/bind/port_frame_fails.ergo
 case unused internal/selfhostcheck/testdata/bind/port_frame_results.ergo
 case unused internal/selfhostcheck/testdata/bind/port_generic.ergo
 case unused internal/selfhostcheck/testdata/bind/port_laws.ergo
+case unused internal/selfhostcheck/testdata/bind/port_let_shapes.ergo
 case unused internal/selfhostcheck/testdata/bind/port_shapes.ergo
 case unused internal/selfhostcheck/testdata/bind/port_union.ergo
 case unused internal/selfhostcheck/testdata/bind/port_unit.ergo
 case unused internal/selfhostcheck/testdata/bind/wired.ergo
-case unused internal/sketch/std/ansi/ansi.ergo
 case unused internal/sketch/std/api/api.ergo
+case unused internal/sketch/std/archive/archive.ergo
 case unused internal/sketch/std/bench/stats.ergo
 case unused internal/sketch/std/cache/cache.ergo
 case unused internal/sketch/std/codec/codec.ergo
 case unused internal/sketch/std/codegraph/codegraph.ergo
 case unused internal/sketch/std/collections/collections.ergo
+case unused internal/sketch/std/color/names.ergo
+case unused internal/sketch/std/content/content.ergo
 case unused internal/sketch/std/crc32/crc32.ergo
 case unused internal/sketch/std/cron/expr.ergo
 case unused internal/sketch/std/decimal/u128.ergo
@@ -1345,13 +1364,14 @@ case unused internal/sketch/std/kv/file/file.ergo
 case unused internal/sketch/std/kv/kv.ergo
 case unused internal/sketch/std/kv/memory/memory.ergo
 case unused internal/sketch/std/llm/llm.ergo
-case unused internal/sketch/std/llm/llm.ergo
-case unused internal/sketch/std/llm/llm.ergo
 case unused internal/sketch/std/llm/memory/scripted.ergo
 case unused internal/sketch/std/llm/recorded/recorded.ergo
 case unused internal/sketch/std/log/level.ergo
+case unused internal/sketch/std/lsp/framing.ergo
+case unused internal/sketch/std/lsp/lifecycle.ergo
+case unused internal/sketch/std/lsp/position.ergo
 case unused internal/sketch/std/maps/maps.ergo
-case unused internal/sketch/std/mcp/httpmcp/httpmcp.ergo
+case unused internal/sketch/std/markdown/doc.ergo
 case unused internal/sketch/std/mcp/mcp.ergo
 case unused internal/sketch/std/mcp/memory/memory.ergo
 case unused internal/sketch/std/mcp/stdio/stdio.ergo
@@ -1366,189 +1386,80 @@ case unused internal/sketch/std/proof/proof.ergo
 case unused internal/sketch/std/pubsub/pubsub.ergo
 case unused internal/sketch/std/ratelimit/memory/memory.ergo
 case unused internal/sketch/std/ratelimit/ratelimit.ergo
+case unused internal/sketch/std/regex/ast.ergo
 case unused internal/sketch/std/schedule/schedule.ergo
 case unused internal/sketch/std/semver/semver.ergo
 case unused internal/sketch/std/session/file/file.ergo
 case unused internal/sketch/std/session/memory/memory.ergo
 case unused internal/sketch/std/session/session.ergo
 case unused internal/sketch/std/set/set.ergo
+case unused internal/sketch/std/sha1dc/ubc.ergo
 case unused internal/sketch/std/sql/sql.ergo
 case unused internal/sketch/std/sqltest/script.ergo
 case unused internal/sketch/std/stream/debounced.ergo
 case unused internal/sketch/std/strings/bytes.ergo
 case unused internal/sketch/std/temporal/temporal.ergo
+case unused internal/sketch/std/testing/shadow.ergo
 case unused internal/sketch/std/testing/stage.ergo
 case unused internal/sketch/std/text/span.ergo
+case unused internal/sketch/std/trace/context.ergo
+case unused internal/sketch/std/trace/event.ergo
 case unused internal/sketch/std/url/url.ergo
 case unused internal/sketch/std/uuid/uuid.ergo
 case unused internal/sketch/std/workflow/file/file.ergo
 case unused internal/sketch/std/workflow/memory/memory.ergo
 case unused internal/sketch/std/workflow/store.ergo
+case unused internal/sketch/std/yaml/scalar.ergo
+case unused internal/sketch/std/zlib/adler32.ergo
 site S101 missing in internal/sketch/check/testdata/fixtures/negative/codec-rows.ergo: codec-rows.ergo 62:2: S101 {WireMissingField | WireUnknownTag} escapes function optional, whose error row {WireWrongKind | wired[T]} does not list it; write: func optional[T wire](r Reader) Option[T] fails wired[T] | WireMissingField | WireUnknownTag needs wired[T]
 site S101 missing in internal/sketch/check/testdata/fixtures/negative/codec-rows.ergo: codec-rows.ergo 70:2: S101 {BadHost | Unsatisfied | WireMissingField | WireUnknownTag} escapes function usesNarrow, whose error row {WireWrongKind} does not list it; write: func usesNarrow(r Reader) []State fails WireWrongKind | BadHost | Unsatisfied | WireMissingField | WireUnknownTag
 site S101 missing in internal/sketch/check/testdata/fixtures/negative/generic-row-parameter-instantiated.ergo: generic-row-parameter-instantiated.ergo 7:2: S101 {Fault} escapes function Run, whose error row {} does not list it; write: func Run() fails Fault
 site S101 missing in internal/sketch/check/testdata/fixtures/negative/timeout-is-a-library-function.ergo: timeout-is-a-library-function.ergo 4:9: S101 {timeout.Expired} escapes function Run, whose error row {} does not list it; write: func Run() string fails timeout.Expired needs Scheduler
 site S102 missing in internal/sketch/check/testdata/v1/Esub5-context-charge.neg.ergo: Esub5-context-charge.neg.ergo 21:7: S102 this expression requires Console, which is not in the capability row of function run and no with provides it; write: func run() string needs Console
-site S103 missing in internal/sketch/check/testdata/fixtures/negative/catch-not-total.ergo: catch-not-total.ergo 7:17: S103 this catch does not handle {B}; a catch without try handles every error of the row (rows.md, Catch 4)
-site S103 missing in internal/sketch/check/testdata/fixtures/negative/product-not-total.ergo: product-not-total.ergo 11:2: S103 this match is not total: no case handles (A, Y); name every variant or add case _ (rows.md, Totality 2)
-site S103 missing in internal/sketch/check/testdata/fixtures/negative/type-switch-not-total.ergo: type-switch-not-total.ergo 6:2: S103 this match is not total: no case handles B; name every variant or add case _ (rows.md, Totality 2)
-site S103 missing in internal/sketch/check/testdata/v1/B3-match-total.neg.ergo: B3-match-total.neg.ergo 6:2: S103 this match is not total: no case handles Declined; name every variant or add case _ (rows.md, Totality 2)
-site S103 missing in internal/sketch/check/testdata/v1/B4-nested-patterns.neg.ergo: B4-nested-patterns.neg.ergo 6:2: S103 this match is not total: no case handles Declined{Reason: CardExpired}; name every variant or add case _ (rows.md, Totality 2)
-site S103 missing in internal/sketch/check/testdata/v1/B5-constant-patterns.neg.ergo: B5-constant-patterns.neg.ergo 4:2: S103 this match is not total: constant patterns never cover int; add case _ (rows.md, Totality 2)
-site S103 missing in internal/sketch/check/testdata/v1/B7-pattern-bindings.neg.ergo: B7-pattern-bindings.neg.ergo 18:2: S103 this match is not total: no case handles (Open, Failure); name every variant or add case _ (rows.md, Totality 2)
-site S103 missing in internal/sketch/check/testdata/v1/B8-let-patterns.neg.ergo: B8-let-patterns.neg.ergo 6:6: S103 this let pattern does not match Pending, a value of Payment: a let pattern matches every value; use match (rows.md, Totality 6)
-site S103 missing in internal/sketch/check/testdata/v1/C3-match-expression.neg.ergo: C3-match-expression.neg.ergo 5:10: S103 this match is not total: no case handles Authorized; name every variant or add case _ (rows.md, Totality 2)
-site S103 missing in internal/sketch/check/testdata/v1/C5-one-catch.neg.ergo: C5-one-catch.neg.ergo 16:12: S103 this catch does not handle {Declined}; a catch without try handles every error of the row (rows.md, Catch 4)
-site S104 missing in internal/sketch/check/testdata/fixtures/negative/block-tail-invalid.ergo: block-tail-invalid.ergo 15:23: S104 Never is not a capability: a capability is a named interface with methods (rows.md, Capability rows 3)
-site S104 missing in internal/sketch/check/testdata/fixtures/negative/capability-as-value.ergo: capability-as-value.ergo 6:14: S104 the capability Store is not a value: it denotes the provider the nearest with binds, and only its methods are called (types.md, Capabilities 2; README Gap 29)
-site S104 missing in internal/sketch/check/testdata/fixtures/negative/context-entry-non-capability.ergo: context-entry-non-capability.ergo 4:2: S104 Order is not a capability: a capability is a named interface with methods (rows.md, Capability rows 3)
-site S104 missing in internal/sketch/check/testdata/fixtures/negative/error-row-non-struct.ergo: error-row-non-struct.ergo 3:18: S104 Store is not an error type: an error type is a named struct type, or a union of error types that names a row (types.md, Error types 1)
-site S104 missing in internal/sketch/check/testdata/fixtures/negative/local-and-binding-one-frame.ergo: local-and-binding-one-frame.ergo 4:11: S104 Store is in this function's capability row, so a local of that name in the same frame is an error; rename the local (rows-and-constraints §7 amendment 3)
-site S104 missing in internal/sketch/check/testdata/fixtures/negative/needs-non-capability.ergo: needs-non-capability.ergo 3:18: S104 Order is not a capability: a capability is a named interface with methods (rows.md, Capability rows 3)
-site S104 missing in internal/sketch/check/testdata/fixtures/negative/unknown-context.ergo: unknown-context.ergo 2:15: S104 unknown context Missing
-site S104 missing in internal/sketch/check/testdata/fixtures/negative/unknown-field.ergo: unknown-field.ergo 4:16: S104 Order has no field Name
-site S104 missing in internal/sketch/check/testdata/fixtures/negative/unknown-local.ergo: unknown-local.ergo 2:21: S104 unknown name missing
-site S104 missing in internal/sketch/check/testdata/fixtures/negative/unknown-selector.ergo: unknown-selector.ergo 5:23: S104 Order has no field or method Total
-site S104 missing in internal/sketch/check/testdata/fixtures/negative/unknown-type.ergo: unknown-type.ergo 1:13: S104 unknown type Missing
-site S104 missing in internal/sketch/check/testdata/v1/B6-case-domain.neg.ergo: B6-case-domain.neg.ergo 18:12: S104 Paid has no field Total (rows.md, Totality 1)
-site S104 missing in internal/sketch/check/testdata/v1/D5-builtins.neg.ergo: D5-builtins.neg.ergo 13:2: S104 println is not predeclared in Ergo; write Console.Println("…")
-site S104 missing in internal/sketch/check/testdata/v1/D5-builtins.neg.ergo: D5-builtins.neg.ergo 5:2: S104 append is not predeclared in Ergo; write xs.Append(x)
-site S104 missing in internal/sketch/check/testdata/v1/D5-builtins.neg.ergo: D5-builtins.neg.ergo 9:2: S104 cap is not predeclared in Ergo; a slice's capacity is not part of the language; use len
-site S104 missing in internal/sketch/check/testdata/v1/D6-dot-calls.neg.ergo: D6-dot-calls.neg.ergo 22:12: S104 Order has no field or method Fee
-site S104 missing in internal/sketch/check/testdata/v1/E1-generics.neg.ergo: E1-generics.neg.ergo 11:11: S104 unknown type T
-site S104 missing in internal/sketch/check/testdata/v1/E2-closed-world.neg.ergo: E2-closed-world.neg.ergo 10:13: S104 Ergo has no any; use a type parameter or a union (types.md, Basic types)
-site S104 missing in internal/sketch/check/testdata/v1/E2-closed-world.neg.ergo: E2-closed-world.neg.ergo 14:13: S104 Ergo has no any; a parameter without a constraint is written bare, [T], and any only ends such a group before a constrained one, [E any, K comparable] (types.md, Generics 2)
-site S104 missing in internal/sketch/check/testdata/v1/E2-closed-world.neg.ergo: E2-closed-world.neg.ergo 4:8: S104 unknown package "reflect"
-site S104 missing in internal/sketch/check/testdata/v1/E4-tests.neg.ergo: E4-tests.neg.ergo 17:2: S104 unknown name Typed
-site S104 missing in internal/sketch/check/testdata/v1/E5-laws.neg.ergo: E5-laws.neg.ergo 7:23: S104 unknown name Missing
+site S104 extra in examples/regex/pattern: pattern_test.ergo 103:16: S104 unknown name ParseAmbTag
+site S104 extra in examples/regex/pattern: pattern_test.ergo 105:8: S104 unknown name FindAmbTag
+site S104 extra in examples/regex/pattern: pattern_test.ergo 113:15: S104 unknown name ParseLazyPair
+site S104 extra in examples/regex/pattern: pattern_test.ergo 116:15: S104 unknown name ParseNestedPairs
+site S104 extra in examples/regex/pattern: pattern_test.ergo 28:10: S104 unknown name ParseDate
+site S104 extra in examples/regex/pattern: pattern_test.ergo 36:15: S104 unknown name ParseDate
+site S104 extra in examples/regex/pattern: pattern_test.ergo 44:15: S104 unknown name ParseDate
+site S104 extra in examples/regex/pattern: pattern_test.ergo 49:8: S104 unknown name FindDate
+site S104 extra in examples/regex/pattern: pattern_test.ergo 54:8: S104 unknown name FindDate
+site S104 extra in examples/regex/pattern: pattern_test.ergo 61:9: S104 unknown name FindDate
+site S104 extra in examples/regex/pattern: pattern_test.ergo 63:12: S104 unknown name ParseToken
+site S104 extra in examples/regex/pattern: pattern_test.ergo 69:8: S104 unknown name FindToken
+site S104 extra in examples/regex/pattern: pattern_test.ergo 85:15: S104 unknown name ParseLongCode
+site S104 extra in examples/regex/pattern: pattern_test.ergo 87:18: S104 unknown name ParseLongCode
+site S104 extra in examples/regex/pattern: pattern_test.ergo 93:9: S104 unknown name FindLongCode
+site S104 extra in examples/regex/pattern: pattern_test.ergo 95:15: S104 unknown name ParseUniEmail
+site S104 extra in examples/regex/pattern: pattern_test.ergo 98:16: S104 unknown name ParseEscapedLit
+site S104 extra in unused examples/regex/pattern/pattern_test.ergo: p.ergo 100:9: S104 unknown name FindLongCode
+site S104 extra in unused examples/regex/pattern/pattern_test.ergo: p.ergo 102:15: S104 unknown name ParseUniEmail
+site S104 extra in unused examples/regex/pattern/pattern_test.ergo: p.ergo 105:16: S104 unknown name ParseEscapedLit
+site S104 extra in unused examples/regex/pattern/pattern_test.ergo: p.ergo 110:16: S104 unknown name ParseAmbTag
+site S104 extra in unused examples/regex/pattern/pattern_test.ergo: p.ergo 112:8: S104 unknown name FindAmbTag
+site S104 extra in unused examples/regex/pattern/pattern_test.ergo: p.ergo 120:15: S104 unknown name ParseLazyPair
+site S104 extra in unused examples/regex/pattern/pattern_test.ergo: p.ergo 123:15: S104 unknown name ParseNestedPairs
+site S104 extra in unused examples/regex/pattern/pattern_test.ergo: p.ergo 35:10: S104 unknown name ParseDate
+site S104 extra in unused examples/regex/pattern/pattern_test.ergo: p.ergo 43:15: S104 unknown name ParseDate
+site S104 extra in unused examples/regex/pattern/pattern_test.ergo: p.ergo 51:15: S104 unknown name ParseDate
+site S104 extra in unused examples/regex/pattern/pattern_test.ergo: p.ergo 56:8: S104 unknown name FindDate
+site S104 extra in unused examples/regex/pattern/pattern_test.ergo: p.ergo 61:8: S104 unknown name FindDate
+site S104 extra in unused examples/regex/pattern/pattern_test.ergo: p.ergo 68:9: S104 unknown name FindDate
+site S104 extra in unused examples/regex/pattern/pattern_test.ergo: p.ergo 70:12: S104 unknown name ParseToken
+site S104 extra in unused examples/regex/pattern/pattern_test.ergo: p.ergo 76:8: S104 unknown name FindToken
+site S104 extra in unused examples/regex/pattern/pattern_test.ergo: p.ergo 92:15: S104 unknown name ParseLongCode
+site S104 extra in unused examples/regex/pattern/pattern_test.ergo: p.ergo 94:18: S104 unknown name ParseLongCode
 site S104 missing in internal/sketch/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 11:1: S104 extern go strings/x.F: no binding for Go package "strings/x"; run ergo bind go strings/x (docs/spec/interop.md)
 site S105 missing in internal/sketch/check/testdata/fixtures/negative/machine-expr-computed-fails.ergo: machine-expr-computed-fails.ergo 15:16: S105 the failure {Down} of this expression is not handled: use try, catch or return (rows.md, Error rows 3)
-site S105 missing in internal/sketch/check/testdata/fixtures/negative/unhandled-argument.ergo: unhandled-argument.ergo 6:21: S105 the failure {Fault} of this expression is not handled: use try, catch or return (rows.md, Error rows 3)
-site S105 missing in internal/sketch/check/testdata/fixtures/negative/unhandled-condition.ergo: unhandled-condition.ergo 6:5: S105 the failure {Fault} of this expression is not handled: use try, catch or return (rows.md, Error rows 3)
-site S105 missing in internal/sketch/check/testdata/fixtures/negative/unhandled-define.ergo: unhandled-define.ergo 6:10: S105 the failure {Fault} of this expression is not handled: use try, catch or return (rows.md, Error rows 3)
-site S105 missing in internal/sketch/check/testdata/v1/C4-rows.neg.ergo: C4-rows.neg.ergo 20:13: S105 the failure {NotFound} of this expression is not handled: use try, catch or return (rows.md, Error rows 3)
-site S105 missing in internal/sketch/check/testdata/v1/E7-interpolation.neg.ergo: E7-interpolation.neg.ergo 11:11: S105 the failure {NotFound} of this expression is not handled: use try, catch or return (rows.md, Error rows 3)
-site S107 missing in internal/sketch/check/testdata/fixtures/negative/missing-return.ergo: missing-return.ergo 1:50: S107 function pick can reach the end of its body without returning a value (rows.md, Totality 3)
-site S107 missing in internal/sketch/check/testdata/v1/C1-tail-result.neg.ergo: C1-tail-result.neg.ergo 13:1: S107 function pick can reach the end of its body without returning a value (rows.md, Totality 3)
-site S107 missing in internal/sketch/check/testdata/v1/C1-tail-result.neg.ergo: C1-tail-result.neg.ergo 7:1: S107 function add can reach the end of its body without returning a value (rows.md, Totality 3)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/argument-mismatch.ergo: argument-mismatch.ergo 4:27: S108 a string literal takes only a string type, not int64
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/ascending-is-the-only-way-in.ergo: ascending-is-the-only-way-in.ergo 25:18: S108 a property parameter is generated, and slices.Ascending[int] cannot be: slices.Ascending has an unexported field, so only package slices builds it; use slices.Ascend
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/ascending-is-the-only-way-in.ergo: ascending-is-the-only-way-in.ergo 9:22: S108 the argument has type []int, which does not match slices.Ascending[T] (D6; type inference)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/borrow-in-field.ergo: borrow-in-field.ergo 1:12: S108 a borrow mut T is only a parameter or receiver type (types.md, Borrows 1)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/break-in-with-block.ergo: break-in-with-block.ergo 6:5: S108 break cannot leave a with block or a block argument (grammar.md, Statements 5)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/case-not-variant.ergo: case-not-variant.ergo 8:7: S108 C is not a variant of Choice (rows.md, Totality 1)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/catch-alternatives-placeholder.ergo: catch-alternatives-placeholder.ergo 15:7: S108 case a: handles the rest of the row and stands alone in its arm (rows.md, Catch 2)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/catch-alternatives-placeholder.ergo: catch-alternatives-placeholder.ergo 16:7: S108 a string literal takes only a string type, not int
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/catch-alternatives-placeholder.ergo: catch-alternatives-placeholder.ergo 8:16: S108 case a: handles the rest of the row and stands alone in its arm (rows.md, Catch 2)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/catch-alternatives-placeholder.ergo: catch-alternatives-placeholder.ergo 9:7: S108 a string literal takes only a string type, not int
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/catch-arm-not-in-row.ergo: catch-arm-not-in-row.ergo 10:7: S108 B is not in the caught row {A} (rows.md, Catch 2)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/catch-rest-as-placeholder.ergo: catch-rest-as-placeholder.ergo 9:7: S108 case a: handles the rest of the row and stands alone in its arm (rows.md, Catch 2)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/codec-rows.ergo: codec-rows.ergo 48:9: S108 encode takes a wire type: Hook does not satisfy wire: its part Hook.Run, of type func(), is a function (types.md, Codecs 1)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/codec-rows.ergo: codec-rows.ergo 49:9: S108 encode takes a wire type: Sealed does not satisfy wire: it is built only by its package (its field id is unexported), which declares no ParseSealed and Wire pair (types.md, Codecs 1)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/codec-rows.ergo: codec-rows.ergo 50:2: S108 encode takes a value and a Writer: encode(v, w) (types.md, Codecs)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/codec-rows.ergo: codec-rows.ergo 51:6: S108 decode takes the type it builds: decode[T](r) (types.md, Codecs)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/codec-rows.ergo: codec-rows.ergo 73:41: S108 wired takes a wire type: Hook does not satisfy wire: its part Hook.Run, of type func(), is a function (types.md, Codecs 1)
+site S106 extra in examples/gointerop/cmd/uptime: main.ergo 11:30: S106 hostClock does not implement clock: hostClock.Now requires {}, which the interface's method does not (README Gap 17: a provider's build holds go.Foreign or Ambient for it; any other capability stays with context construction) (types.md, Interface assignability 1)
 site S108 missing in internal/sketch/check/testdata/fixtures/negative/codec-rows.ergo: codec-rows.ergo 78:6: S108 wired[T] is a row, not a function: write it in a fails or needs row (types.md, Codecs 2, 8)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/constant-overflow.ergo: constant-overflow.ergo 2:15: S108 the constant 300 overflows int8 (types.md, Basic types 2)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/constraint-unsatisfied.ergo: constraint-unsatisfied.ergo 5:21: S108 []int64 does not satisfy the constraint comparable of same's T: []int64 is not comparable (types.md, Generics 2)
 site S108 missing in internal/sketch/check/testdata/fixtures/negative/context-cycle.ergo: context-cycle.ergo 6:5: S108 context W can reach itself while it is built (a with or an embedding of W through its providers); a context's build may not enter itself (rows.md, Context 5)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/context-literal-outside-with.ergo: context-literal-outside-with.ergo 7:21: S108 a context literal stands only after let x =, as a with operand, or where a Context[R] is expected
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/duplicate-function.ergo: duplicate-function.ergo 2:6: S108 helper is already declared in this package; functions share a name only when each one's first parameter is a distinct named type declared in this package, and one other may be a plain function (types.md, Methods 3)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/equality-mismatch.ergo: equality-mismatch.ergo 2:21: S108 mismatched types string and int; both literals take their defaults
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/error-method-on-error-type.ergo: error-method-on-error-type.ergo 3:6: S108 Fault is an error type, so it declares no Error method: its text comes from its fields (types.md, Methods 6)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/fallible-function-value.ergo: fallible-function-value.ergo 7:6: S108 cannot use func() fails Fault as func() in argument: its error row {Fault} is wider than {}
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/integer-literal-as-duration.ergo: integer-literal-as-duration.ergo 2:18: S108 an integer literal is not a duration: write a duration literal such as 2s
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/interface-method-needs.ergo: interface-method-needs.ergo 2:27: S108 an interface method writes no capability row: a provider's requirements are captured when it is built (types.md, Capabilities 4; README Gap 17)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/interface-missing-method.ergo: interface-missing-method.ergo 5:9: S108 cannot use Mem as Store in return: Mem does not declare that it implements Store: write implements Store after Mem's body (types.md, Interface assignability 1)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/interface-wider-row.ergo: interface-wider-row.ergo 8:9: S108 cannot use Mem as Store in return: Mem does not declare that it implements Store: write implements Store after Mem's body (types.md, Interface assignability 1)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/keyed-literal-nondefaultable.ergo: keyed-literal-nondefaultable.ergo 10:10: S108 Box{…} does not set C: a record literal names every field; write C: …, or copy it from a value with Box{..v, …} (types.md, Zero values 2)
 site S108 missing in internal/sketch/check/testdata/fixtures/negative/machine-expr-computed-wrong-type.ergo: machine-expr-computed-wrong-type.ergo 13:11: S108 the step of machine M must have the type func(S, E) Decision[S, O], with any error and capability rows; it has the type func(T, E) Decision[T, T] (runtime.md, Machines and actors 1)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/narrow-param-other.ergo: narrow-param-other.ergo 20:28: S108 cannot use func(Other) Fate as func(Boom) Fate in field Of: the parameters or results differ
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/narrow-param-other.ergo: narrow-param-other.ergo 21:28: S108 cannot use func(Boom) Other as func(Boom) Fate in field Of: the parameters or results differ
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/parameter-kind-conflict.ergo: parameter-kind-conflict.ergo 2:25: S108 E is used as a type and as a capability row; a parameter has one kind (types.md, Generics 1)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/plus-on-bool.ergo: plus-on-bool.ergo 2:21: S108 operator + is not defined on bool
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/positional-literal-short.ergo: positional-literal-short.ergo 4:10: S108 a positional literal of P lists all 2 fields, not 1 (types.md, Structs 2)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/recursive-struct.ergo: recursive-struct.ergo 1:6: S108 Node contains itself by value, through its fields or tuple elements; its size would be infinite (types.md, Structs 4)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/refinement-ways-in.ergo: refinement-ways-in.ergo 13:2: S108 a conversion into Port is checked only for a constant; write ParsePort(n), which checks its where 1 <= it && it <= 65535 (types.md, Refinements 6)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/refinement-ways-in.ergo: refinement-ways-in.ergo 17:17: S108 cannot use []string as Names in let ns: Names is refined; write ParseNames(…), which checks its where
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/refinement-ways-in.ergo: refinement-ways-in.ergo 22:2: S108 a literal of Names is not checked against its where; write ParseNames([]string{…})
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/refinement-ways-in.ergo: refinement-ways-in.ergo 26:2: S108 operator + on Port could leave its where; convert first: int(…) + … (types.md, Refinements 7)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/refinement-ways-in.ergo: refinement-ways-in.ergo 30:2: S108 a slice of Names could leave its where; convert first: []string(…)[…] (types.md, Refinements 7)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/refinement-ways-in.ergo: refinement-ways-in.ergo 34:6: S108 let p of type Port needs a value: Port has no zero value (types.md, Zero values 3)
 site S108 missing in internal/sketch/check/testdata/fixtures/negative/refinement-ways-in.ergo: refinement-ways-in.ergo 9:2: S108 70000 is not a Port: its where is 1 <= it && it <= 65535 (types.md, Refinements 6)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/return-mismatch.ergo: return-mismatch.ergo 2:9: S108 cannot use bool as string in return
 site S108 missing in internal/sketch/check/testdata/fixtures/negative/try-infallible.ergo: try-infallible.ergo 4:21: S108 try on an expression that cannot fail (rows.md, Error rows 6)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/type-argument-not-inferred.ergo: type-argument-not-inferred.ergo 5:10: S108 cannot infer A; write the type arguments, e.g. zero[int](…) (D6)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/type-switch-non-union.ergo: type-switch-non-union.ergo 7:7: S108 Other does not match a value of Order: a type in a pattern names a variant of the subject's union or the subject's own type (rows.md, Totality 1)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/union-variant-interface.ergo: union-variant-interface.ergo 3:19: S108 a union variant is a record declared in this package; Store is an operation type (types.md, Unions 1)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/var-mismatch.ergo: var-mismatch.ergo 2:16: S108 a string literal takes only a string type, not int64
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/var-nondefaultable.ergo: var-nondefaultable.ergo 6:6: S108 let c of type Choice needs a value: Choice has no zero value (types.md, Zero values 3)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/wire-constraint.ergo: wire-constraint.ergo 20:2: S108 Hook does not satisfy the constraint wire of keep's T: Hook does not satisfy wire: its part Hook.Run, of type func(), is a function (types.md, Codecs 1) (types.md, Generics 2)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/wire-constraint.ergo: wire-constraint.ergo 21:2: S108 Sealed does not satisfy the constraint wire of keep's T: Sealed does not satisfy wire: it is built only by its package (its field id is unexported), which declares no ParseSealed and Wire pair (types.md, Codecs 1) (types.md, Generics 2)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/wire-constraint.ergo: wire-constraint.ergo 22:2: S108 Nested does not satisfy the constraint wire of keep's T: Nested does not satisfy wire: its part Nested.Inner.Run, of type func(), is a function (types.md, Codecs 1) (types.md, Generics 2)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/wire-constraint.ergo: wire-constraint.ergo 23:2: S108 ByInt does not satisfy the constraint wire of keep's T: ByInt does not satisfy wire: its part ByInt.M, of type Map[int, string], has the key type int, which is not a string (types.md, Codecs 1) (types.md, Generics 2)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/wire-constraint.ergo: wire-constraint.ergo 24:2: S108 Sink does not satisfy the constraint wire of keep's T: Sink does not satisfy wire: it is an operation type (types.md, Codecs 1) (types.md, Generics 2)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/wire-constraint.ergo: wire-constraint.ergo 25:2: S108 duration does not satisfy the constraint wire of keep's T: duration does not satisfy wire: it has no wire form (types.md, Codecs 1) (types.md, Generics 2)
-site S108 missing in internal/sketch/check/testdata/fixtures/negative/wire-constraint.ergo: wire-constraint.ergo 29:2: S108 T does not satisfy the constraint wire of keep's T: T does not satisfy wire: it is a type parameter without the wire constraint (types.md, Codecs 1) (types.md, Generics 2)
-site S108 missing in internal/sketch/check/testdata/v1/A1-literal-context.neg.ergo: A1-literal-context.neg.ergo 4:14: S108 a float literal takes only a float type, not int; write 2
-site S108 missing in internal/sketch/check/testdata/v1/A1-literal-context.neg.ergo: A1-literal-context.neg.ergo 9:19: S108 an integer literal is not a duration: write a duration literal such as 5s
-site S108 missing in internal/sketch/check/testdata/v1/A2-default-and-operands.neg.ergo: A2-default-and-operands.neg.ergo 4:10: S108 mismatched types int and float64; write 1.0 + 2.5
-site S108 missing in internal/sketch/check/testdata/v1/A2-default-and-operands.neg.ergo: A2-default-and-operands.neg.ergo 9:9: S108 mismatched types int32 and int64; write int64(a)
-site S108 missing in internal/sketch/check/testdata/v1/A3-typed-constants.neg.ergo: A3-typed-constants.neg.ergo 6:15: S108 Limit is int; write int8(Limit) or declare Limit int8
-site S108 missing in internal/sketch/check/testdata/v1/A4-literal-inference.neg.ergo: A4-literal-inference.neg.ergo 8:9: S108 cannot infer T; write the type arguments, e.g. Two[int](…): its literal arguments take int and int32 (D6)
-site S108 missing in internal/sketch/check/testdata/v1/A5-overflow.neg.ergo: A5-overflow.neg.ergo 2:17: S108 the constant 300 overflows int8 (types.md, Basic types 2)
-site S108 missing in internal/sketch/check/testdata/v1/A5-overflow.neg.ergo: A5-overflow.neg.ergo 5:15: S108 the constant 200 overflows int8 (types.md, Basic types 2)
-site S108 missing in internal/sketch/check/testdata/v1/A6-shift.neg.ergo: A6-shift.neg.ergo 4:18: S108 the left operand of a shift is an integer, and float64 is expected here; write int(1) << n, then convert the result
-site S108 missing in internal/sketch/check/testdata/v1/B1-type-shapes.neg.ergo: B1-type-shapes.neg.ergo 11:14: S108 a union variant is a record declared in this package; Store is an operation type (types.md, Unions 1)
-site S108 missing in internal/sketch/check/testdata/v1/B1-type-shapes.neg.ergo: B1-type-shapes.neg.ergo 9:12: S108 a union variant is a record declared in this package, not int (types.md, Unions 1)
-site S108 missing in internal/sketch/check/testdata/v1/B10-conversions.neg.ergo: B10-conversions.neg.ergo 11:9: S108 cannot convert Order to Card: a conversion is between numeric types, between duration and int64, or between a defined type and the type it is defined over (types.md, Conversions)
-site S108 missing in internal/sketch/check/testdata/v1/B10-conversions.neg.ergo: B10-conversions.neg.ergo 7:9: S108 an integer does not convert to string; write "\(n)" for its decimal text (types.md, Conversions)
-site S108 missing in internal/sketch/check/testdata/v1/B2-empty-record-bare.neg.ergo: B2-empty-record-bare.neg.ergo 13:9: S108 Paid has fields; write Paid{…} (types.md, Structs 2)
-site S108 missing in internal/sketch/check/testdata/v1/B2-empty-record-bare.neg.ergo: B2-empty-record-bare.neg.ergo 9:9: S108 a record with no fields is written bare: Pending (types.md, Structs 2)
-site S108 missing in internal/sketch/check/testdata/v1/B5-constant-patterns.neg.ergo: B5-constant-patterns.neg.ergo 14:7: S108 the constant "card" is string; the subject is int (rows.md, Totality 1)
-site S108 missing in internal/sketch/check/testdata/v1/B6-case-domain.neg.ergo: B6-case-domain.neg.ergo 29:7: S108 this case is already covered by the earlier case `_` (unreachable)
-site S108 missing in internal/sketch/check/testdata/v1/B6-case-domain.neg.ergo: B6-case-domain.neg.ergo 9:7: S108 Card is not a variant of Payment (rows.md, Totality 1)
-site S108 missing in internal/sketch/check/testdata/v1/B9-tuples.neg.ergo: B9-tuples.neg.ergo 13:13: S108 cannot use int as string in tuple element
-site S108 missing in internal/sketch/check/testdata/v1/B9-tuples.neg.ergo: B9-tuples.neg.ergo 8:16: S108 3 names for 2 values
-site S108 missing in internal/sketch/check/testdata/v1/C2-if-expression.neg.ergo: C2-if-expression.neg.ergo 4:17: S108 a value if needs an else: without one it has no value (D-C2)
-site S108 missing in internal/sketch/check/testdata/v1/C2-if-expression.neg.ergo: C2-if-expression.neg.ergo 9:28: S108 a string literal takes only a string type, not int
-site S108 missing in internal/sketch/check/testdata/v1/C3-match-expression.neg.ergo: C3-match-expression.neg.ergo 17:3: S108 cannot use int as string in the body's tail value
-site S108 missing in internal/sketch/check/testdata/v1/C5-one-catch.neg.ergo: C5-one-catch.neg.ergo 26:7: S108 Frozen is not in the caught row {Declined | NotFound} (rows.md, Catch 2)
-site S108 missing in internal/sketch/check/testdata/v1/C5-one-catch.neg.ergo: C5-one-catch.neg.ergo 42:7: S108 this arm is unreachable: the case err: or case _ before it handles every failure (rows.md, Catch 2)
-site S108 missing in internal/sketch/check/testdata/v1/C6-break-in-match.neg.ergo: C6-break-in-match.neg.ergo 6:3: S108 break is not inside a for
-site S108 missing in internal/sketch/check/testdata/v1/C6-break-in-match.neg.ergo: C6-break-in-match.neg.ergo 8:3: S108 continue is not inside a for
-site S108 missing in internal/sketch/check/testdata/v1/D1-let-mut.neg.ergo: D1-let-mut.neg.ergo 10:2: S108 base cannot be reassigned; declare base with let mut
-site S108 missing in internal/sketch/check/testdata/v1/D1-let-mut.neg.ergo: D1-let-mut.neg.ergo 15:2: S108 the parameter n cannot be reassigned; copy it into a local: let mut n2 = n
-site S108 missing in internal/sketch/check/testdata/v1/D1-let-mut.neg.ergo: D1-let-mut.neg.ergo 20:2: S108 the package-level let Limit is immutable; Ergo has no mutable package state
-site S108 missing in internal/sketch/check/testdata/v1/D1-let-mut.neg.ergo: D1-let-mut.neg.ergo 6:5: S108 a package-level let cannot be mut: Ergo has no mutable package state; pass the value as a parameter, or keep it in a let mut local
-site S108 missing in internal/sketch/check/testdata/v1/D2-no-shadowing.neg.ergo: D2-no-shadowing.neg.ergo 14:6: S108 total is already a local of an enclosing scope in this function; choose another name (no shadowing)
-site S108 missing in internal/sketch/check/testdata/v1/D2-no-shadowing.neg.ergo: D2-no-shadowing.neg.ergo 17:17: S108 total is already a local of an enclosing scope in this function; choose another name (no shadowing)
-site S108 missing in internal/sketch/check/testdata/v1/D2-no-shadowing.neg.ergo: D2-no-shadowing.neg.ergo 6:7: S108 x is already a parameter of an enclosing scope in this function; choose another name (no shadowing)
-site S108 missing in internal/sketch/check/testdata/v1/D4-one-for.neg.ergo: D4-one-for.neg.ergo 15:6: S108 a for over Range[int] binds one name, the element: for x in …
-site S108 missing in internal/sketch/check/testdata/v1/D4-one-for.neg.ergo: D4-one-for.neg.ergo 18:11: S108 int is not iterable: count with for i in 0..n
-site S108 missing in internal/sketch/check/testdata/v1/D4-one-for.neg.ergo: D4-one-for.neg.ergo 26:11: S108 mismatched types int and int64; write int64(a)
-site S108 missing in internal/sketch/check/testdata/v1/D4-one-for.neg.ergo: D4-one-for.neg.ergo 38:3: S108 the binding y cannot be reassigned; copy it into a local: let mut y2 = y
-site S108 missing in internal/sketch/check/testdata/v1/D4-one-for.neg.ergo: D4-one-for.neg.ergo 8:9: S108 mismatched types string and int64
-site S108 missing in internal/sketch/check/testdata/v1/D7-satisfaction.neg.ergo: D7-satisfaction.neg.ergo 29:7: S108 cannot use Tape as Orders in argument: Tape does not declare that it implements Orders: write implements Orders after Tape's body (types.md, Interface assignability 1)
 site S108 missing in internal/sketch/check/testdata/v1/D7-satisfaction.neg.ergo: D7-satisfaction.neg.ergo 33:2: S108 several functions are named Get; call it as x.Get(…)
-site S108 missing in internal/sketch/check/testdata/v1/D8-imports.neg.ergo: D8-imports.neg.ergo 3:8: S108 an import alias is only for a name clash; write import timeout
-site S108 missing in internal/sketch/check/testdata/v1/D9-assign-root.neg.ergo: D9-assign-root.neg.ergo 6:2: S108 the parameter o is immutable, and so are its fields and elements; copy it into a local: let mut o2 = o
-site S108 missing in internal/sketch/check/testdata/v1/D9-assign-root.neg.ergo: D9-assign-root.neg.ergo 8:2: S108 ys is immutable, and so are its fields and elements; declare ys with let mut
-site S108 missing in internal/sketch/check/testdata/v1/E1-generics.neg.ergo: E1-generics.neg.ergo 16:2: S108 Card does not satisfy the constraint ordered of Max's T: Card is not in ordered's type set, ~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16, … (types.md, Generics 2)
-site S108 missing in internal/sketch/check/testdata/v1/E1-generics.neg.ergo: E1-generics.neg.ergo 20:2: S108 operator > is not defined on T
-site S108 missing in internal/sketch/check/testdata/v1/E1-generics.neg.ergo: E1-generics.neg.ergo 23:38: S108 E is used as a type and as a capability row; a parameter has one kind (types.md, Generics 1)
-site S108 missing in internal/sketch/check/testdata/v1/E10-literal-params.neg.ergo: E10-literal-params.neg.ergo 4:20: S108 cannot infer the type of x; write func(x T)
-site S108 missing in internal/sketch/check/testdata/v1/E2-closed-world.neg.ergo: E2-closed-world.neg.ergo 19:2: S108 Store values cannot be compared with ==
-site S108 missing in internal/sketch/check/testdata/v1/E4-tests.neg.ergo: E4-tests.neg.ergo 13:2: S108 assert stands only in a test or law body
-site S108 missing in internal/sketch/check/testdata/v1/E4-tests.neg.ergo: E4-tests.neg.ergo 24:6: S108 test Typed is declared twice
-site S108 missing in internal/sketch/check/testdata/v1/E4-tests.neg.ergo: E4-tests.neg.ergo 9:9: S108 assert takes a bool, not int
-site S108 missing in internal/sketch/check/testdata/v1/E5-laws.neg.ergo: E5-laws.neg.ergo 6:20: S108 a law's body ends in a bool, not string
 site S108 missing in internal/sketch/check/testdata/v1/E6-extern-contexts.neg.ergo: E6-extern-contexts.neg.ergo 24:6: S108 a context is used only by with, embedded in a context, or where a Context[R] is expected: with w { … }, context { w, … } or let v Context[R] = w
-site S108 missing in internal/sketch/check/testdata/v1/E9-escaping.neg.ergo: E9-escaping.neg.ergo 11:2: S108 f is a non-escaping function value: it may be called or passed to a non-escaping parameter, never stored, returned or passed where it may be kept; write own before its parameter's type to keep it (types.md, Function values 2)
-site S108 missing in internal/sketch/check/testdata/v1/E9-escaping.neg.ergo: E9-escaping.neg.ergo 7:14: S108 f is a non-escaping function value: it may be called or passed to a non-escaping parameter, never stored, returned or passed where it may be kept; write own before its parameter's type to keep it (types.md, Function values 2)
-site S108 missing in internal/sketch/check/testdata/v1/Esub1-instances.neg.ergo: Esub1-instances.neg.ergo 11:3: S108 Card does not satisfy the constraint ordered of Max's T: Card is not in ordered's type set, ~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16, … (types.md, Generics 2)
-site S108 missing in internal/sketch/check/testdata/v1/Esub1-instances.neg.ergo: Esub1-instances.neg.ergo 14:19: S108 Card does not satisfy ordered: Card is not in ordered's type set, ~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16, …
-site S108 missing in internal/sketch/check/testdata/v1/Esub1-instances.neg.ergo: Esub1-instances.neg.ergo 18:18: S108 map key type func() int is not comparable
 site S108 missing in internal/sketch/check/testdata/v1/Esub4-extern-call-only.neg.ergo: Esub4-extern-call-only.neg.ergo 13:11: S108 an extern function is called directly; wrap it in a literal: func() { f() }
 site S108 missing in internal/sketch/check/testdata/v1/Esub4-extern-call-only.neg.ergo: Esub4-extern-call-only.neg.ergo 9:2: S108 an extern function is called directly; wrap it in a literal: func() { f() }
 site S108 missing in internal/sketch/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 10:1: S108 extern go html.EscapeString runs Go that is not on the reviewed pure list; declare needs go.Foreign (only main provides it) (docs/spec/interop.md)
@@ -1560,159 +1471,17 @@ site S108 missing in internal/sketch/check/testdata/v1/L8-C1-lends.neg.ergo: L8-
 site S108 missing in internal/sketch/check/testdata/v1/L8-captures.neg.ergo: L8-captures.neg.ergo 10:2: S108 n is written here after a function literal or block captured it, and that literal may outlive the call that made it or run on another task, so it would not see the write; write n before the literal, or capture a copy that is not written: let n2 = n before it (types.md, Function values 3)
 site S108 missing in internal/sketch/check/testdata/v1/L8-captures.neg.ergo: L8-captures.neg.ergo 18:3: S108 n is a let mut of an enclosing frame, and this function literal or block may outlive the call that made it or run on another task, so it holds a copy of n and cannot write it; declare a let mut inside it, or pass it to a non-escaping parameter (types.md, Function values 3)
 site S108 missing in internal/sketch/check/testdata/v1/L8-captures.neg.ergo: L8-captures.neg.ergo 24:15: S108 p is a borrow (mut T), and this function literal or block may outlive the call that lent it or run on another task; an escaping frame never captures a borrow: copy what it needs into a let before it (types.md, Borrows 1)
-site S108 missing in internal/sketch/check/testdata/v1/L8-captures.neg.ergo: L8-captures.neg.ergo 34:15: S108 xs[0] and xs[0] are borrows of one place; a call takes no two overlapping borrows: pass one, or two places apart (types.md, Borrows 2)
-site S108 missing in internal/sketch/check/testdata/v1/L8-captures.neg.ergo: L8-captures.neg.ergo 35:15: S108 xs[i] and xs[j] may be borrows of one place, since i may equal j; guard the call with if i != j, with each index a constant or a let (types.md, Borrows 2)
-site S108 missing in unused examples/cells/grid/grid.ergo: p.ergo 1:8: S108 an import alias is only for a name clash; write import slices
-site S108 missing in unused examples/cells/host/sample.ergo: p.ergo 1:8: S108 an import alias is only for a name clash; write import maps
-site S108 missing in unused examples/downloads/fetch/file.ergo: p.ergo 1:8: S108 an import alias is only for a name clash; write import strconv
-site S108 missing in unused examples/kvstore/memory/full.ergo: p.ergo 1:8: S108 an import alias is only for a name clash; write import slices
-site S108 missing in unused examples/limiter/limits/limits.ergo: p.ergo 1:8: S108 an import alias is only for a name clash; write import strings
-site S108 missing in unused examples/pipeline/retry/retry.ergo: p.ergo 1:8: S108 an import alias is only for a name clash; write import strings
-site S108 missing in unused examples/query-table/query/escape.ergo: p.ergo 1:8: S108 an import alias is only for a name clash; write import strconv
-site S108 missing in unused examples/raytrace/geom/vec.ergo: p.ergo 1:8: S108 an import alias is only for a name clash; write import maps
-site S108 missing in unused examples/ssg/memory/files.ergo: p.ergo 1:8: S108 an import alias is only for a name clash; write import maps
-site S108 missing in unused examples/ssg/site/escape.ergo: p.ergo 1:8: S108 an import alias is only for a name clash; write import maps
-site S108 missing in unused examples/ssg/site/source.ergo: p.ergo 1:8: S108 an import alias is only for a name clash; write import slices
-site S108 missing in unused examples/timetable/timetable/line.ergo: p.ergo 1:8: S108 an import alias is only for a name clash; write import strings
-site S108 missing in unused examples/weather/weather/forecast.ergo: p.ergo 1:8: S108 an import alias is only for a name clash; write import strconv
-site S108 missing in unused examples/wire-config/config/config.ergo: p.ergo 1:8: S108 an import alias is only for a name clash; write import strings
-site S108 missing in unused internal/selfhostcheck/testdata/bind/port_laws.ergo: p.ergo 1:8: S108 an import alias is only for a name clash; write import strings
-site S108 missing in unused internal/sketch/std/codec/codec.ergo: p.ergo 1:8: S108 an import alias is only for a name clash; write import strings
-site S108 missing in unused internal/sketch/std/kv/kv.ergo: p.ergo 1:8: S108 an import alias is only for a name clash; write import math
-site S108 missing in unused internal/sketch/std/kv/memory/memory.ergo: p.ergo 1:8: S108 an import alias is only for a name clash; write import maps
-site S108 missing in unused internal/sketch/std/maps/maps.ergo: p.ergo 1:8: S108 an import alias is only for a name clash; write import maps
-site S108 missing in unused internal/sketch/std/proof/file/file.ergo: p.ergo 1:8: S108 an import alias is only for a name clash; write import slices
-site S108 missing in unused internal/sketch/std/session/session.ergo: p.ergo 1:8: S108 an import alias is only for a name clash; write import cmp
-site S109 missing in internal/sketch/check/testdata/fixtures/negative/context-constructor-is-37.ergo: context-constructor-is-37.ergo 8:9: S109 a constructor entry waits for context construction; write a provider value, not a function
-site S109 missing in internal/sketch/check/testdata/fixtures/negative/context-exposure-hides-entry.ergo: context-exposure-hides-entry.ergo 7:19: S109 a context's provides clause waits for context header checking (rows.md Context 8); it is not checked yet
 site S109 missing in internal/sketch/check/testdata/v1/E7-interpolation.neg.ergo: E7-interpolation.neg.ergo 15:10: S109 a value of type Card has no text form yet; interpolate one of its fields, or wait for derived text forms
 site S109 missing in internal/sketch/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 9:1: S109 extern go os/signal.Stop is not imported from Go: parameter 1: Ergo has no channels (196c); wrap the Go channel in a Go function of your module, or use std queue (the binding of os/signal refuses it)
-site S110 extra in internal/sketch/check/testdata/fixtures/negative/catch-alternatives-placeholder.ergo: catch-alternatives-placeholder.ergo 15:7: S110 the binding a is read nowhere in its arm; write _ in its place (rows.md, Totality 1)
-site S110 extra in internal/sketch/check/testdata/fixtures/negative/catch-rest-as-placeholder.ergo: catch-rest-as-placeholder.ergo 9:12: S110 the binding e is read nowhere in its arm; drop `as e` (rows.md, Totality 1)
-site S110 extra in internal/sketch/check/testdata/v1/B6-case-domain.neg.ergo: B6-case-domain.neg.ergo 18:19: S110 the binding t is read nowhere in its arm; write _ in its place (rows.md, Totality 1)
-site S110 extra in internal/sketch/check/testdata/v1/D6-dot-calls.neg.ergo: D6-dot-calls.neg.ergo 22:6: S110 f is declared and not used
-site S110 missing in flow seed 102: p.ergo 67:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 102: p.ergo 74:4: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 108: p.ergo 51:2: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 108: p.ergo 55:3: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 108: p.ergo 62:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 117: p.ergo 76:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 120: p.ergo 112:4: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 120: p.ergo 78:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 123: p.ergo 160:2: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 126: p.ergo 85:3: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 12: p.ergo 63:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 12: p.ergo 87:3: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 12: p.ergo 95:4: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 12: p.ergo 98:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 135: p.ergo 66:4: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 135: p.ergo 78:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 141: p.ergo 51:3: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 141: p.ergo 55:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 147: p.ergo 104:2: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 147: p.ergo 105:3: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 147: p.ergo 77:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 147: p.ergo 85:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 147: p.ergo 91:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 15: p.ergo 148:3: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 15: p.ergo 75:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 162: p.ergo 50:3: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 171: p.ergo 50:3: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 174: p.ergo 64:4: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
+site S110 extra in examples/regex/pattern: pattern_test.ergo 64:7: S110 the binding Num is read nowhere in its arm; write _ in its place; no type is named Num, so the pattern binds a new name (rows.md, Totality 1)
+site S110 extra in examples/regex/pattern: pattern_test.ergo 66:7: S110 the binding Word is read nowhere in its arm; write _ in its place; no type is named Word, so the pattern binds a new name (rows.md, Totality 1)
+site S110 extra in examples/regex/pattern: pattern_test.ergo 74:8: S110 the binding Word is read nowhere in its arm; write _ in its place; no type is named Word, so the pattern binds a new name (rows.md, Totality 1)
+site S110 extra in examples/regex/pattern: pattern_test.ergo 76:8: S110 the binding Num is read nowhere in its arm; write _ in its place; no type is named Num, so the pattern binds a new name (rows.md, Totality 1)
+site S110 extra in unused examples/regex/pattern/pattern_test.ergo: p.ergo 71:7: S110 the binding Num is read nowhere in its arm; write _ in its place; no type is named Num, so the pattern binds a new name (rows.md, Totality 1)
+site S110 extra in unused examples/regex/pattern/pattern_test.ergo: p.ergo 73:7: S110 the binding Word is read nowhere in its arm; write _ in its place; no type is named Word, so the pattern binds a new name (rows.md, Totality 1)
+site S110 extra in unused examples/regex/pattern/pattern_test.ergo: p.ergo 81:8: S110 the binding Word is read nowhere in its arm; write _ in its place; no type is named Word, so the pattern binds a new name (rows.md, Totality 1)
+site S110 extra in unused examples/regex/pattern/pattern_test.ergo: p.ergo 83:8: S110 the binding Num is read nowhere in its arm; write _ in its place; no type is named Num, so the pattern binds a new name (rows.md, Totality 1)
 site S110 missing in flow seed 174: p.ergo 83:13: S110 r2 is declared and not used
-site S110 missing in flow seed 180: p.ergo 58:3: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 18: p.ergo 82:3: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 198: p.ergo 171:4: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 201: p.ergo 84:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 204: p.ergo 51:2: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 210: p.ergo 137:3: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 210: p.ergo 51:3: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 219: p.ergo 49:2: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 219: p.ergo 58:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 219: p.ergo 62:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 21: p.ergo 67:4: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 21: p.ergo 78:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 222: p.ergo 102:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 222: p.ergo 51:3: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 222: p.ergo 54:4: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 222: p.ergo 65:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 222: p.ergo 68:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 222: p.ergo 75:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 225: p.ergo 86:4: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 231: p.ergo 163:2: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 231: p.ergo 212:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 234: p.ergo 78:3: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 246: p.ergo 55:2: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 24: p.ergo 49:2: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 24: p.ergo 55:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 24: p.ergo 75:3: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 252: p.ergo 91:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 255: p.ergo 59:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 255: p.ergo 85:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 261: p.ergo 55:3: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 264: p.ergo 91:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 267: p.ergo 65:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 273: p.ergo 49:2: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 276: p.ergo 51:4: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 276: p.ergo 63:4: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 276: p.ergo 66:4: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 276: p.ergo 71:3: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 276: p.ergo 85:3: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 276: p.ergo 92:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 285: p.ergo 116:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 285: p.ergo 63:4: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 297: p.ergo 79:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 300: p.ergo 49:2: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 300: p.ergo 74:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 30: p.ergo 65:4: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 33: p.ergo 104:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 33: p.ergo 113:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 33: p.ergo 116:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 33: p.ergo 51:3: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 33: p.ergo 58:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 33: p.ergo 67:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 33: p.ergo 80:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 33: p.ergo 99:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 36: p.ergo 49:2: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 36: p.ergo 51:3: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 36: p.ergo 60:4: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 36: p.ergo 68:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 36: p.ergo 89:3: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 36: p.ergo 92:3: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
 site S110 missing in flow seed 3: p.ergo 75:13: S110 r4 is declared and not used
 site S110 missing in flow seed 3: p.ergo 95:10: S110 r8 is declared and not used
-site S110 missing in flow seed 45: p.ergo 50:2: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 48: p.ergo 52:4: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 48: p.ergo 53:4: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 48: p.ergo 58:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 48: p.ergo 69:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 51: p.ergo 51:3: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 54: p.ergo 50:2: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 54: p.ergo 71:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 57: p.ergo 117:3: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 57: p.ergo 118:3: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 57: p.ergo 67:4: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 57: p.ergo 73:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 57: p.ergo 95:4: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 63: p.ergo 55:3: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 66: p.ergo 63:4: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 69: p.ergo 56:4: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 69: p.ergo 61:2: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 6: p.ergo 72:3: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 6: p.ergo 80:4: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 72: p.ergo 56:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 87: p.ergo 98:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 90: p.ergo 78:3: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 90: p.ergo 88:5: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 99: p.ergo 132:4: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 99: p.ergo 179:4: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in flow seed 99: p.ergo 190:3: S110 the result of keep is not used, and the call does nothing else (its footprint is empty); bind it with let, or remove the call
-site S110 missing in internal/sketch/check/testdata/fixtures/negative/unused-expression.ergo: unused-expression.ergo 3:2: S110 this value is not used; an expression statement is a call, try, catch or with
 site S110 missing in internal/sketch/check/testdata/v1/D10-mut-reassigned.neg.ergo: D10-mut-reassigned.neg.ergo 4:10: S110 n is never reassigned; write let n
-site S111 missing in internal/sketch/check/testdata/fixtures/negative/duplicate-context-entry.ergo: duplicate-context-entry.ergo 7:45: S111 Store has a second entry in this context, entry 2; the first is entry 1, and a context binds a capability once (rows.md, Context 1)
-site S113 missing in internal/sketch/check/testdata/fixtures/negative/main-called.ergo: main-called.ergo 1:17: S113 main is called only by the host (rows.md, Capability rows 4)
-site S113 missing in internal/sketch/check/testdata/fixtures/negative/main-parameter.ergo: main-parameter.ergo 1:10: S113 main takes no parameters; the runtime calls it (rows.md, Capability rows 4)
-site S113 missing in internal/sketch/check/testdata/fixtures/negative/main-value-result.ergo: main-value-result.ergo 1:13: S113 main returns no value; only an error row is allowed, as Go's main returns nothing (rows.md, Capability rows 4; README Gap 4)
-site S114 missing in internal/sketch/check/testdata/fixtures/negative/ascending-is-the-only-way-in.ergo: ascending-is-the-only-way-in.ergo 13:2: S114 a literal of slices.Ascending[int] builds a new value: slices.Ascending has an unexported field, so only package slices builds it; use slices.Ascend
-site S114 missing in internal/sketch/check/testdata/fixtures/negative/ascending-is-the-only-way-in.ergo: ascending-is-the-only-way-in.ergo 17:6: S114 let a of type slices.Ascending[int] needs a value: its zero value builds a new value of slices.Ascending, and slices.Ascending has an unexported field, so only package slices builds it; use slices.Ascend (types.md, Zero values 6)
-site S114 missing in internal/sketch/check/testdata/fixtures/negative/ascending-is-the-only-way-in.ergo: ascending-is-the-only-way-in.ergo 22:2: S114 a literal of Mine, defined over slices.Ascending, builds a new value: slices.Ascending has an unexported field, so only package slices builds it; use slices.Ascend

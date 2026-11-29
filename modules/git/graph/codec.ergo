@@ -1,7 +1,5 @@
 import hex
 import option
-import sha1dc
-import sha256
 import slices
 import github.com/cevr/ergo/modules/git/oid
 
@@ -14,25 +12,6 @@ func readU32BE(b []byte, off int) uint32 {
 
 func readU64BE(b []byte, off int) uint64 {
 	(uint64(readU32BE(b, off)) << uint64(32)) | uint64(readU32BE(b, off+4))
-}
-
-func computeGraphDigest(format oid.Format, data []byte) []byte fails ChecksumMismatch {
-	match format {
-	case oid.Sha1:
-		let d = sha1dc.Sum(data) catch {
-		case sha1dc.CollisionDetected as c:
-			return ChecksumMismatch{Expected: "collision-free", Got: hex.Encode(c.Digest)}
-		}
-		let mut out = slices.WithCapacity[byte](20)
-		for i in 0..20 {
-			out = out.Append(d[i])
-		}
-		out
-	case oid.Sha256:
-		let h = sha256.New()
-		h.Write(data.Text())
-		h.Digest().Bytes()
-	}
 }
 
 type chunkSpan {
@@ -111,7 +90,10 @@ func Parse(format oid.Format, raw []byte) Graph fails Truncated | BadMagic | Uns
 	}
 
 	let wantSum = raw[bodyEnd:]
-	let gotSum = try computeGraphDigest(format, raw[:bodyEnd])
+	let gotSum = oid.Digest(format, raw[:bodyEnd]) catch {
+	case oid.Collision as c:
+		return ChecksumMismatch{Expected: "collision-free", Got: c.Digest}
+	}
 	if !slices.Equal(gotSum, wantSum) {
 		return ChecksumMismatch{
 			Expected: hex.Encode(wantSum.Text()),

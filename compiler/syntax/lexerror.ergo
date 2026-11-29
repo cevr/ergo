@@ -162,15 +162,18 @@ test ForHeaderUnterminatedStringAfterPatterns {
 	assert lexOutcome("func A(){for i, x \"", true) == "S001 18 string literal not terminated"
 }
 
-// `escaping func(` reads only as a type: with no repair, the fallback
-// expression reading reports "a type is not a value" at the `escaping`.
-
 test IndexTypeReadingReachesTheError {
-	assert lexOutcome("func A(){let y = f[escaping func(\"", true) == "S001 33 string literal not terminated"
+	assert lexOutcome("func A(){let y = f[func(\"", true) == "S001 24 string literal not terminated"
 }
 
 // keysContinue reads a context body's key list.
 
 test ContextEntryKeysUnterminatedString {
 	assert lexOutcome("func A(){with context{A, \"", true) == "S001 25 string literal not terminated"
+}
+
+test FailedScanIllegalCarriesEnd {
+	let cols = Columns(Parse("func A(){match A{\xff"))
+	let ntok = int(cols[1])
+	assert ntok >= 2 && cols[7+ntok-2] == uint32(Illegal) && int(cols[7+3*ntok-2]) == 18
 }

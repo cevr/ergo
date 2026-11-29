@@ -8,30 +8,110 @@
       "from": "\t\tif prev.Value == env.Command {\n\t\t\treturn []Event{}\n\t\t}\n\t\treturn CommandReused{ID: env.ID}\n",
       "to": "\t\tif prev.Value == env.Command {\n\t\t\treturn []Event{}\n\t\t}\n\t\treturn []Event{}\n",
       "rule": "Reusing an accepted CommandID with a different payload must fail CommandReused: IdempotentCommandID and Store.StoreIdempotentExecute.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:IdempotentCommandID"
+      ],
       "anchor": {
         "tests": [
           "examples:modules/orchestrate"
         ]
-      },
-      "killers": [
-        "examples:modules/orchestrate"
-      ]
+      }
     },
     {
-      "name": "orch2-allow-handback-without-claim",
-      "origin": "wf10/ORCH-2",
+      "name": "orch4-accept-without-receipts",
+      "origin": "wf10/ORCH-4",
       "file": "modules/orchestrate/orchestrate/decide.ergo",
-      "from": "\t\ttry requireUnitAction(u, ActHandBack)\n\t\ttry requireActiveOwner(u, c.Owner)\n",
-      "to": "\t\tlet _ = u\n",
-      "rule": "HandBackUnit requires an active claim by the matching owner: UnitLifecycleOrder.",
+      "from": "\t\ttry requireUnitAction(u, ActAccept)\n\t\ttry requireGreen(state, u, c.Head)\n",
+      "to": "\t\ttry requireUnitAction(u, ActAccept)\n",
+      "rule": "AcceptUnit is refused as Unverified unless every required receipt kind is green at the named head: AcceptNeedsGreenReceiptsAtHead and Api.ApiVerdictFollowsReceipts.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:AcceptNeedsGreenReceiptsAtHead"
+      ],
       "anchor": {
         "tests": [
           "examples:modules/orchestrate"
         ]
-      },
+      }
+    },
+    {
+      "name": "orch4-receipt-for-another-head",
+      "origin": "wf10/ORCH-4",
+      "file": "modules/orchestrate/orchestrate/query.ergo",
+      "from": "\t\t\tif r.Value.Unit == u.Key && r.Value.Head == head {\n",
+      "to": "\t\t\tif r.Value.Unit == u.Key {\n",
+      "rule": "Only a receipt recorded at the named head counts toward the verdict: AcceptNeedsGreenReceiptsAtHead.",
       "killers": [
-        "examples:modules/orchestrate"
-      ]
+        "modules/orchestrate/orchestrate:law:AcceptNeedsGreenReceiptsAtHead"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orch4-receipt-for-another-unit",
+      "origin": "wf10/ORCH-4",
+      "file": "modules/orchestrate/orchestrate/query.ergo",
+      "from": "\t\t\tif r.Value.Unit == u.Key && r.Value.Head == head {\n",
+      "to": "\t\t\tif r.Value.Head == head {\n",
+      "rule": "Only a receipt of the same unit key (repo, run, id) counts toward its verdict: AcceptNeedsGreenReceiptsAtHead and UnitKeysAreTriples.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:AcceptNeedsGreenReceiptsAtHead"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orch4-land-any-head",
+      "origin": "wf10/ORCH-4",
+      "file": "modules/orchestrate/orchestrate/decide.ergo",
+      "from": "\t\tif accepted != c.Head {\n",
+      "to": "\t\tif false && accepted != c.Head {\n",
+      "rule": "LandUnit at a head other than the accepted one is refused as NotAcceptedHead: LandNeedsTheAcceptedHead.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:LandNeedsTheAcceptedHead"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orch4-scope-omits-receipts",
+      "origin": "wf10/ORCH-4",
+      "file": "modules/orchestrate/orchestrate/decide.ergo",
+      "from": "\tcase AcceptUnit as c:\n\t\tscopeUnit(state, out, c.Unit, option.Some[string]{Value: c.Head})\n",
+      "to": "\tcase AcceptUnit as c:\n\t\tscopeUnit(state, out, c.Unit, option.None)\n",
+      "rule": "Scope holds every fact Decide reads, the receipts at the head included: DecideReadsOnlyItsScope.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:DecideReadsOnlyItsScope"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orch4-sqlite-scope-omits-receipts",
+      "origin": "wf10/ORCH-4",
+      "file": "modules/orchestrate/sqlite/project.ergo",
+      "from": "\tcase orchestrate.AcceptUnit as c:\n\t\ttry scopeUnitTx(out, c.Unit, option.Some[string]{Value: c.Head})\n",
+      "to": "\tcase orchestrate.AcceptUnit as c:\n\t\ttry scopeUnitTx(out, c.Unit, option.None)\n",
+      "rule": "The SQLite store loads the receipts at the head into the scope it decides on, so its verdict agrees with the memory store: PersistenceChecks.SqliteAgreesWithMemory.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:OrchSQLitePaths.PathsAgree"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
     },
     {
       "name": "orch2-drop-receipt-on-fold",
@@ -40,14 +120,14 @@
       "from": "\t\tState{..state, Receipts: state.Receipts.Put(r.ID, r), ReceiptOrder: order}\n",
       "to": "\t\tState{..state, ReceiptOrder: order}\n",
       "rule": "Apply(ReceiptRecorded) must project the receipt into State.Receipts so Fold and ReceiptsOf read it: ReceiptRecordedReadable and Store.StoreQueriesMatchSnapshot.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:AcceptNeedsGreenReceiptsAtHead"
+      ],
       "anchor": {
         "tests": [
           "examples:modules/orchestrate"
         ]
-      },
-      "killers": [
-        "examples:modules/orchestrate"
-      ]
+      }
     },
     {
       "name": "orch2-mutate-landed-commitment",
@@ -56,14 +136,14 @@
       "from": "\tcase CommitLanded, CommitDecided, CommitWithdrawn:\n\t\tInvalidTransition{Kind: \"commitment\", ID: c.ID, From: CommitmentStatusName(c.Status), Action: action}\n",
       "to": "\tcase CommitDecided, CommitWithdrawn:\n\t\tInvalidTransition{Kind: \"commitment\", ID: c.ID, From: CommitmentStatusName(c.Status), Action: action}\n\tcase CommitLanded:\n",
       "rule": "A landed commitment is monotone terminal and cannot be reassigned, relanded, or decided: CommitmentLandedMonotone.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:CommitmentLandedMonotone"
+      ],
       "anchor": {
         "tests": [
           "examples:modules/orchestrate"
         ]
-      },
-      "killers": [
-        "examples:modules/orchestrate"
-      ]
+      }
     },
     {
       "name": "orch2-reanswer-question",
@@ -72,14 +152,14 @@
       "from": "\tcase (QuestionAnswered | QuestionWithdrawn, ActAnswer | ActWithdraw):\n\t\tmachines.Reject\n",
       "to": "\tcase (QuestionAnswered, ActAnswer):\n\t\tmachines.Enter[QuestionStatus]{Next: QuestionAnswered}\n\tcase (QuestionAnswered, ActWithdraw):\n\t\tmachines.Reject\n\tcase (QuestionWithdrawn, ActAnswer | ActWithdraw):\n\t\tmachines.Reject\n",
       "rule": "An answered question cannot be answered again: FinalQuestionTakesNoAction and QuestionAnsweredOnce.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:FinalQuestionTakesNoAction"
+      ],
       "anchor": {
         "tests": [
           "examples:modules/orchestrate"
         ]
-      },
-      "killers": [
-        "examples:modules/orchestrate"
-      ]
+      }
     },
     {
       "name": "orch2-memory-appends-duplicate",
@@ -88,14 +168,14 @@
       "from": "\t\tif events.Len() == 0 {\n\t\t\treturn (execOK{Result: orchestrate.ExecuteResult{Seq: b.log.Len(), Events: []orchestrate.Event{}, Duplicate: true}}, b)\n\t\t}\n",
       "to": "\t\tif events.Len() == 0 {\n\t\t\treturn (execOK{Result: orchestrate.ExecuteResult{Seq: b.log.Len(), Events: []orchestrate.Event{}, Duplicate: false}}, b)\n\t\t}\n",
       "rule": "An idempotent resend must report Duplicate: true: Store.StoreIdempotentExecute.",
+      "killers": [
+        "modules/orchestrate/memory:law:OrchMemoryPaths.PathsAgree"
+      ],
       "anchor": {
         "tests": [
           "examples:modules/orchestrate"
         ]
-      },
-      "killers": [
-        "examples:modules/orchestrate"
-      ]
+      }
     },
     {
       "name": "orch3-skip-schema-version-fence",
@@ -104,62 +184,62 @@
       "from": "\t\tif uv > CurrentSchemaVersion {\n\t\t\treturn orchestrate.StoreFailed{Reason: \"incompatible sqlite user_version \\(uv) > \\(CurrentSchemaVersion)\"}\n\t\t}\n",
       "to": "\t\tif false && uv > CurrentSchemaVersion {\n\t\t\treturn orchestrate.StoreFailed{Reason: \"incompatible sqlite user_version \\(uv) > \\(CurrentSchemaVersion)\"}\n\t\t}\n",
       "rule": "Opening a SQLite DB with user_version > CurrentSchemaVersion must fail before creating or mutating tables: PersistenceChecks.SchemaVersionFenceRefusesFutureVersion.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:PersistenceChecks.SchemaVersionFenceRefusesFutureVersion"
+      ],
       "anchor": {
         "tests": [
           "examples:modules/orchestrate"
         ]
-      },
-      "killers": [
-        "examples:modules/orchestrate"
-      ]
+      }
     },
     {
       "name": "orch3-skip-meta-version-fence",
       "origin": "wf10/ORCH-3",
       "file": "modules/orchestrate/sqlite/schema.ergo",
-      "from": "\t\tif ver != CurrentSchemaVersion {\n\t\t\treturn orchestrate.StoreFailed{Reason: \"incompatible schema_version \\(ver) != \\(CurrentSchemaVersion)\"}\n\t\t}\n",
-      "to": "\t\tif false && ver != CurrentSchemaVersion {\n\t\t\treturn orchestrate.StoreFailed{Reason: \"incompatible schema_version \\(ver) != \\(CurrentSchemaVersion)\"}\n\t\t}\n",
-      "rule": "Opening a SQLite DB whose schema_meta.schema_version != CurrentSchemaVersion must fail StoreFailed: PersistenceChecks.SchemaVersionFenceRefusesFutureVersion.",
+      "from": "\t\tif ver > CurrentSchemaVersion || ver < 1 {\n\t\t\treturn orchestrate.StoreFailed{Reason: \"incompatible schema_version \\(ver) != \\(CurrentSchemaVersion)\"}\n\t\t}\n",
+      "to": "\t\tif false && (ver > CurrentSchemaVersion || ver < 1) {\n\t\t\treturn orchestrate.StoreFailed{Reason: \"incompatible schema_version \\(ver) != \\(CurrentSchemaVersion)\"}\n\t\t}\n",
+      "rule": "Opening a SQLite DB whose schema_meta.schema_version is out of range must fail StoreFailed: PersistenceChecks.SchemaVersionFenceRefusesFutureVersion.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:PersistenceChecks.SchemaVersionFenceRefusesFutureVersion"
+      ],
       "anchor": {
         "tests": [
           "examples:modules/orchestrate"
         ]
-      },
-      "killers": [
-        "examples:modules/orchestrate"
-      ]
+      }
     },
     {
-      "name": "orch3-drop-unit-claim-projection",
-      "origin": "wf10/ORCH-3",
+      "name": "orch4-drop-unit-accept-projection",
+      "origin": "wf10/ORCH-4",
       "file": "modules/orchestrate/sqlite/project.ergo",
-      "from": "\tcase orchestrate.UnitWasClaimed as e:\n\t\tlet _ = try execTx(\n\t\t\t\"UPDATE units SET status = 'claimed', owner = ?, lane = ?, harness = ?, round = ?, updated_at = ? WHERE id = ?\",\n\t\t\t[]sql.Value{\n\t\t\t\tsql.Text{S: e.Owner},\n\t\t\t\tsql.Text{S: e.Lane},\n\t\t\t\tsql.Text{S: e.Harness},\n\t\t\t\tsql.Int{N: int64(e.Round)},\n\t\t\t\tsql.Text{S: e.At},\n\t\t\t\tsql.Text{S: e.ID},\n\t\t\t},\n\t\t)\n",
-      "to": "\tcase orchestrate.UnitWasClaimed:\n",
-      "rule": "UnitWasClaimed must update the units projection row in the same SQLite transaction: Store.StoreReplayMatchesSnapshot, Store.StoreQueriesMatchSnapshot, and PersistenceChecks.SqliteAgreesWithMemory.",
+      "from": "\tcase orchestrate.UnitWasAccepted as e:\n\t\ttry setUnitStatusTx(e.Unit, \"accepted\", sql.Text{S: e.Head}, e.At)\n",
+      "to": "\tcase orchestrate.UnitWasAccepted:\n",
+      "rule": "UnitWasAccepted must update the units projection row in the same SQLite transaction: Store.StoreReplayMatchesSnapshot, Store.StoreQueriesMatchSnapshot, and PersistenceChecks.SqliteAgreesWithMemory.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:OrchSQLitePaths.PathsAgree"
+      ],
       "anchor": {
         "tests": [
           "examples:modules/orchestrate"
         ]
-      },
-      "killers": [
-        "examples:modules/orchestrate"
-      ]
+      }
     },
     {
       "name": "orch3-drop-receipt-projection",
       "origin": "wf10/ORCH-3",
       "file": "modules/orchestrate/sqlite/project.ergo",
-      "from": "\tcase orchestrate.ReceiptRecorded as e:\n\t\tlet r = e.Receipt\n\t\tlet _ = try execTx(\n\t\t\t\"INSERT INTO receipts (id, seq_order, unit_id, round, kind, command, commit_sha, exit_code, summary_metrics, log_path, log_sha256, recorded_at, recorded_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\",\n\t\t\t[]sql.Value{\n\t\t\t\tsql.Text{S: r.ID},\n\t\t\t\tsql.Int{N: int64(seq)},\n\t\t\t\tsql.Text{S: r.UnitID},\n\t\t\t\tsql.Int{N: int64(r.Round)},\n\t\t\t\tsql.Text{S: r.Kind},\n\t\t\t\tsql.Text{S: r.Command},\n\t\t\t\tsql.Text{S: r.CommitSHA},\n\t\t\t\tsql.Int{N: int64(r.ExitCode)},\n\t\t\t\tsql.Text{S: r.SummaryMetrics},\n\t\t\t\tsql.Text{S: r.LogPath},\n\t\t\t\tsql.Text{S: r.LogSHA256},\n\t\t\t\tsql.Text{S: r.RecordedAt},\n\t\t\t\tsql.Text{S: r.RecordedBy},\n\t\t\t},\n\t\t)\n",
+      "from": "\tcase orchestrate.ReceiptRecorded as e:\n\t\tlet r = e.Receipt\n\t\tlet _ = try execTx(\n\t\t\t\"INSERT INTO receipts (id, seq_order, repo, run, unit_id, kind, command, head, exit_code, exit_lines, recorded_at, recorded_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\",\n\t\t\t[]sql.Value{\n\t\t\t\tsql.Text{S: r.ID},\n\t\t\t\tsql.Int{N: int64(seq)},\n\t\t\t\tsql.Text{S: r.Unit.Repo},\n\t\t\t\tsql.Text{S: r.Unit.Run},\n\t\t\t\tsql.Text{S: r.Unit.ID},\n\t\t\t\tsql.Text{S: r.Kind},\n\t\t\t\tsql.Text{S: r.Command},\n\t\t\t\tsql.Text{S: r.Head},\n\t\t\t\tsql.Int{N: int64(r.ExitCode)},\n\t\t\t\tsql.Text{S: r.ExitLines},\n\t\t\t\tsql.Text{S: r.RecordedAt},\n\t\t\t\tsql.Text{S: r.RecordedBy},\n\t\t\t},\n\t\t)\n",
       "to": "\tcase orchestrate.ReceiptRecorded:\n",
       "rule": "ReceiptRecorded must insert the receipt row in the same SQLite transaction: Store.StoreQueriesMatchSnapshot, PersistenceChecks.SqliteAgreesWithMemory, and PersistenceChecks.ConcurrentMultiWriterWAL.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:OrchSQLitePaths.PathsAgree"
+      ],
       "anchor": {
         "tests": [
           "examples:modules/orchestrate"
         ]
-      },
-      "killers": [
-        "examples:modules/orchestrate"
-      ]
+      }
     },
     {
       "name": "orch3-skip-command-digest-check",
@@ -168,14 +248,631 @@
       "from": "\t\tif storedDigest == digest && storedJSON == payloadJSON {\n\t\t\tlet curSeq = try lastSeqTx()\n\t\t\treturn orchestrate.ExecuteResult{Seq: curSeq, Events: []orchestrate.Event{}, Duplicate: true}\n\t\t}\n\t\treturn orchestrate.CommandReused{ID: env.ID}\n",
       "to": "\t\tlet _ = storedDigest == digest && storedJSON == payloadJSON\n\t\tlet curSeq = try lastSeqTx()\n\t\treturn orchestrate.ExecuteResult{Seq: curSeq, Events: []orchestrate.Event{}, Duplicate: true}\n",
       "rule": "SQLite Execute must verify payload digest and JSON on duplicate CommandID and fail CommandReused on mismatch: Store.StoreIdempotentExecute and PersistenceChecks.SqliteAgreesWithMemory.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:OrchSQLitePaths.PathsAgree"
+      ],
       "anchor": {
         "tests": [
           "examples:modules/orchestrate"
         ]
-      },
+      }
+    },
+    {
+      "name": "orch4-api-optional-drops-present",
+      "origin": "wf10/ORCH-4",
+      "file": "modules/orchestrate/orchestrate/api.ergo",
+      "from": "\tcase json.Present[T] as p:\n\t\toption.Some[T]{Value: p.Value}\n",
+      "to": "\tcase json.Present[T]:\n\t\toption.None\n",
+      "rule": "Present json.Optional fields on Api inputs must convert to Some rather than None: ApiUnitCloseEndsLifecycle, ApiCommitmentLifecycleRoundTrips, ApiQueueRoundTrips, ApiQuestionRoundTrips.",
       "killers": [
-        "examples:modules/orchestrate"
-      ]
+        "modules/orchestrate/memory:law:orchestrate.Api.ApiCommitmentLifecycleRoundTrips"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orch4-api-skip-commitment-status-filter-error",
+      "origin": "wf10/ORCH-4",
+      "file": "modules/orchestrate/orchestrate/api.ergo",
+      "from": "\t\tcase option.None:\n\t\t\tInvalidInput{Field: \"status\", Why: \"must be open, assigned, landed, decided, or withdrawn\"}\n",
+      "to": "\t\tcase option.None:\n\t\t\toption.None\n",
+      "rule": "CommitmentList must reject an unknown status filter as InvalidInput: ApiCommitmentLifecycleRoundTrips.",
+      "killers": [
+        "modules/orchestrate/memory:law:orchestrate.Api.ApiCommitmentLifecycleRoundTrips"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orch4-api-commitment-decide-drops-withdraw",
+      "origin": "wf10/ORCH-4",
+      "file": "modules/orchestrate/orchestrate/api.ergo",
+      "from": "\trunCommitmentCommand(s, req.CommandID, req.Actor, req.ID, DecideCommitment{ID: req.ID, Note: req.Note, Withdraw: req.Withdraw})\n",
+      "to": "\trunCommitmentCommand(s, req.CommandID, req.Actor, req.ID, DecideCommitment{ID: req.ID, Note: req.Note, Withdraw: false})\n",
+      "rule": "CommitmentDecide must forward req.Withdraw to DecideCommitment: ApiCommitmentLifecycleRoundTrips.",
+      "killers": [
+        "modules/orchestrate/memory:law:orchestrate.Api.ApiCommitmentLifecycleRoundTrips"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orch4-api-queue-upsert-replay-skips-events",
+      "origin": "wf10/ORCH-4",
+      "file": "modules/orchestrate/orchestrate/api.ergo",
+      "from": "\t\tcase CommandAccepted as e:\n\t\t\tmatched = e.ID == req.CommandID\n",
+      "to": "\t\tcase CommandAccepted:\n\t\t\tmatched = false\n",
+      "rule": "QueueUpsert idempotent replay must recover the recorded QueueItem from the event log by CommandID: ApiQueueRoundTrips.",
+      "killers": [
+        "modules/orchestrate/memory:law:orchestrate.Api.ApiQueueRoundTrips"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orch4-api-question-ask-replay-drops-id",
+      "origin": "wf10/ORCH-4",
+      "file": "modules/orchestrate/orchestrate/api.ergo",
+      "from": "\tcase option.Some[int] as id:\n\t\ttry mustQuestion(s.store, id.Value)\n",
+      "to": "\tcase option.Some[int]:\n\t\tStoreFailed{Reason: \"question missing after execute\"}\n",
+      "rule": "QuestionAsk idempotent replay must return the question indexed by CommandID in Snapshot.QuestionByCommand: ApiQuestionRoundTrips.",
+      "killers": [
+        "modules/orchestrate/memory:law:orchestrate.Api.ApiQuestionRoundTrips"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orch4-api-question-list-ignores-open-only",
+      "origin": "wf10/ORCH-4",
+      "file": "modules/orchestrate/orchestrate/api.ergo",
+      "from": "\ttry s.store.ListQuestions(req.OpenOnly)\n",
+      "to": "\ttry s.store.ListQuestions(false)\n",
+      "rule": "QuestionList must forward req.OpenOnly to Store.ListQuestions: ApiQuestionRoundTrips.",
+      "killers": [
+        "modules/orchestrate/memory:law:orchestrate.Api.ApiQuestionRoundTrips"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orch5-skip-v2-to-v3-migration",
+      "origin": "orchestrate/ledger-pd",
+      "file": "modules/orchestrate/sqlite/schema.ergo",
+      "from": "\t\tif ver < CurrentSchemaVersion {\n\t\t\ttry migrateSchemaTx(ver)\n\t\t\treturn\n\t\t}\n",
+      "to": "\t\tif false && ver < CurrentSchemaVersion {\n\t\t\ttry migrateSchemaTx(ver)\n\t\t\treturn\n\t\t}\n",
+      "rule": "Opening a v1 or v2 SQLite ledger must run non-destructive migration to v3 instead of overwriting or leaving old tables un-upgraded.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:PersistenceChecks.MigrationV2ToV3PreservesExistingData",
+        "modules/orchestrate/sqlite:law:PersistenceChecks.MigrationV1ToV3PreservesExistingData"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orch5-drop-decision-supersedes-update",
+      "origin": "orchestrate/ledger-pd",
+      "file": "modules/orchestrate/orchestrate/events.ergo",
+      "from": "\t\tcase option.Some[Decision] as old:\n\t\t\tnextDecisions = nextDecisions.Put(tkey, Decision{..old.Value, Status: DecisionSuperseded})\n",
+      "to": "\t\tcase option.Some[Decision] as old:\n\t\t\tnextDecisions = nextDecisions.Put(tkey, Decision{..old.Value, Status: old.Value.Status})\n",
+      "rule": "Recording a superseding Decision must transition the target Decision to DecisionSuperseded.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:DecisionSupersedesMarksTargetSuperseded"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orch5-skip-ingest-source-key-dedup",
+      "origin": "orchestrate/ledger-pd",
+      "file": "modules/orchestrate/orchestrate/decide.ergo",
+      "from": "\t\t\t\tif !alreadyInState && seenKeys.Get(sk.Value) == option.None {\n\t\t\t\t\tseenKeys = seenKeys.Put(sk.Value, true)\n\t\t\t\t\tout = out.Append(LedgerEventAppended{Event: LedgerEvent{..ev, ID: nextID}})\n\t\t\t\t\tnextID = nextID + 1\n\t\t\t\t}\n",
+      "to": "\t\t\t\tif (alreadyInState || !alreadyInState) || seenKeys.Get(sk.Value) == option.None {\n\t\t\t\t\tseenKeys = seenKeys.Put(sk.Value, true)\n\t\t\t\t\tout = out.Append(LedgerEventAppended{Event: LedgerEvent{..ev, ID: nextID}})\n\t\t\t\t\tnextID = nextID + 1\n\t\t\t\t}\n",
+      "rule": "IngestPlan must deduplicate events by SourceKey so re-importing the same plan is idempotent.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:IngestPlanDeduplicatesEvents"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orch5-query-unit-list-ignores-status",
+      "origin": "orchestrate/ledger-pd",
+      "file": "modules/orchestrate/orchestrate/query.ergo",
+      "from": "\t\tif repoOK && runOK && statusOK {\n",
+      "to": "\t\tif repoOK && runOK && (statusOK || !statusOK) {\n",
+      "rule": "QueryUnitList must enforce the status filter when provided.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:UnitListPaginationAndFilterLaw"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orch5-api-unit-list-drops-status",
+      "origin": "orchestrate/ledger-pd",
+      "file": "modules/orchestrate/orchestrate/service_ledger.ergo",
+      "from": "\t\tcase option.Some[UnitStatus] as parsed:\n\t\t\toption.Some[UnitStatus]{Value: parsed.Value}\n",
+      "to": "\t\tcase option.Some[UnitStatus]:\n\t\t\toption.None\n",
+      "rule": "parseUnitStatusFilter must forward a parsed UnitStatus filter instead of dropping it to None.",
+      "killers": [
+        "modules/orchestrate/memory:law:orchestrate.Api.ApiProgressiveDisclosureRoundTrips"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orch5-sqlite-corrupt-ledger-event-kind",
+      "origin": "orchestrate/ledger-pd",
+      "file": "modules/orchestrate/sqlite/project.ergo",
+      "from": "\t\t\t\tsql.Text{S: entry.Kind},\n",
+      "to": "\t\t\t\tsql.Text{S: \"corrupted\"},\n",
+      "rule": "SQLite projection of LedgerEventAppended must preserve the event kind for Memory parity.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:OrchSQLitePaths.PathsAgree"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orch-host-gib-divisor-si",
+      "origin": "orchestrate/host-tools",
+      "file": "modules/orchestrate/orchestrate/service_host.ergo",
+      "from": "\tfloat64(bytes) / bytesPerGiB\n",
+      "to": "\tfloat64(bytes) / 1000000000.0\n",
+      "rule": "bytesToGiB converts bytes using binary GiB (1073741824.0), not decimal GB (1000000000.0).",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:HostStatusReportPreservesMeasurements"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orch-host-status-blank-volume-unchecked",
+      "origin": "orchestrate/host-tools",
+      "file": "modules/orchestrate/orchestrate/service_host.ergo",
+      "from": "\tfor v in req.Volumes {\n\t\ttry requireText(\"volumes\", v)\n\t}\n",
+      "to": "\tfor v in req.Volumes {\n\t\tlet _ = v\n\t}\n",
+      "rule": "QueryHostStatus rejects blank volume paths with InvalidInput.",
+      "killers": [
+        "modules/orchestrate/memory:law:orchestrate.Api.ApiHostStatusAgreesWithSystem"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orch-host-processes-comm-ignored",
+      "origin": "orchestrate/host-tools",
+      "file": "modules/orchestrate/orchestrate/service_host.ergo",
+      "from": "\t\tlet commOK = matchOptEq(comm, p.Comm)\n",
+      "to": "\t\tlet commOK = true\n",
+      "rule": "FilterHostProcesses enforces the optional comm filter when provided.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:HostProcessesFilterInvariants"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orch-host-processes-pid-ignored",
+      "origin": "orchestrate/host-tools",
+      "file": "modules/orchestrate/orchestrate/service_host.ergo",
+      "from": "\t\tcase option.Some[int] as want:\n\t\t\tp.PID == want.Value\n",
+      "to": "\t\tcase option.Some[int]:\n\t\t\ttrue\n",
+      "rule": "FilterHostProcesses enforces the optional pid filter when provided.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:HostProcessesFilterInvariants"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orch-host-processes-limit-ignored",
+      "origin": "orchestrate/host-tools",
+      "file": "modules/orchestrate/orchestrate/service_host.ergo",
+      "from": "\t\t\tif items.Len() < limit {\n",
+      "to": "\t\t\tif items.Len() >= 0 {\n",
+      "rule": "FilterHostProcesses bounds returned items to limit and reports Truncated when total exceeds limit.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:HostProcessesFilterInvariants"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orch-host-processes-ticks-drops-sys",
+      "origin": "orchestrate/host-tools",
+      "file": "modules/orchestrate/orchestrate/service_host.ergo",
+      "from": "\t\t\t\t\tTicks:      host.CPUTicks(p),\n",
+      "to": "\t\t\t\t\tTicks:      p.UserTicks,\n",
+      "rule": "FilterHostProcesses computes Ticks as UserTicks + SysTicks via host.CPUTicks.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:HostProcessesFilterInvariants"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orch-host-processes-rejects-nonpos-pid",
+      "origin": "orchestrate/host-tools",
+      "file": "modules/orchestrate/orchestrate/service_host.ergo",
+      "from": "\t\tif n.Value <= 0 {\n\t\t\treturn InvalidInput{Field: field, Why: \"must be > 0\"}\n\t\t}\n",
+      "to": "\t\tif false && n.Value <= 0 {\n\t\t\treturn InvalidInput{Field: field, Why: \"must be > 0\"}\n\t\t}\n",
+      "rule": "QueryHostProcesses rejects non-positive PID filters with InvalidInput.",
+      "killers": [
+        "modules/orchestrate/memory:law:orchestrate.Api.ApiHostProcessesAgreesWithSystem"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orch-events-hysteresis-uses-enter-bound",
+      "origin": "orchestrate/events-push",
+      "file": "modules/orchestrate/orchestrate/readiness.ergo",
+      "from": "func recoveryGapReasons(p ReadinessPolicy, metrics HostMetrics) string {\n\tbreachReasons(metrics, p.RecoveryMaxLoad, p.RecoveryMinMemGiB, p.RecoveryMaxDiskPct)\n}\n",
+      "to": "func recoveryGapReasons(p ReadinessPolicy, metrics HostMetrics) string {\n\tbreachReasons(metrics, p.MaxLoad, p.MinMemGiB, p.MaxDiskPct)\n}\n",
+      "rule": "Exiting Backpressure requires clearing stricter recovery hysteresis thresholds rather than the entry thresholds.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:ReadinessHysteresisPreventsFlapping",
+        "modules/orchestrate/orchestrate:law:ReadinessBackpressureExitRequiresExitThreshold"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orch-events-ready-ignores-load-trip",
+      "origin": "orchestrate/events-push",
+      "file": "modules/orchestrate/orchestrate/readiness.ergo",
+      "from": "\tif metrics.LoadOne > maxLoad {\n\t\treasons = reasons.Append(\"load \\(metrics.LoadOne) > \\(maxLoad)\")\n\t}\n",
+      "to": "\tif false && metrics.LoadOne > maxLoad {\n\t\treasons = reasons.Append(\"load \\(metrics.LoadOne) > \\(maxLoad)\")\n\t}\n",
+      "rule": "StepReadiness transitions Ready to Backpressure when 1-minute load exceeds MaxLoad.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:ReadinessBackpressureExitRequiresExitThreshold"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orch-events-emit-on-steady-state",
+      "origin": "orchestrate/events-push",
+      "file": "modules/orchestrate/orchestrate/readiness.ergo",
+      "from": "\t\t\tif trip == \"\" {\n\t\t\t\treturn machines.Stay[ReadinessState]{Next: Ready}\n\t\t\t}\n",
+      "to": "\t\t\tif trip == \"\" {\n\t\t\t\treturn machines.Emit[ReadinessState, ReadinessChanged]{Next: Ready, Output: ReadinessChanged{At: s.At, From: Ready, To: Ready, Reason: \"steady\", Metrics: optMetrics}}\n\t\t\t}\n",
+      "rule": "StepReadiness emits ReadinessChanged strictly on transitions between distinct states, never on steady Ready polls.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:ReadinessHysteresisPreventsFlapping",
+        "modules/orchestrate/orchestrate:law:ReadinessReplayIsDeterministic"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orch-events-backoff-stays-flat",
+      "origin": "orchestrate/events-push",
+      "file": "modules/orchestrate/orchestrate/readiness.ergo",
+      "from": "\t\tlet grown = delay * mult\n",
+      "to": "\t\tlet grown = delay\n",
+      "rule": "NextPollDelayMs multiplies PollIntervalMs by BackoffMultiplier on repeated non-ready polls up to MaxBackoffMs.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:ReadinessBackoffMonotonicAndBounded"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orch-events-dedup-drops-seen-check",
+      "origin": "orchestrate/events-push",
+      "file": "modules/orchestrate/orchestrate/service_events.ergo",
+      "from": "\t\tif nextSeen.Get(k) == option.None {\n",
+      "to": "\t\tif true {\n",
+      "rule": "DeduplicateUnifiedEvents filters previously seen unified stream keys across polls.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:EventCursorMonotonicAndDeduplicated"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orch-events-cursor-since-inclusive-query",
+      "origin": "orchestrate/events-push",
+      "file": "modules/orchestrate/orchestrate/query.ergo",
+      "from": "\t\tif ev.ID > filter.SinceID && eventFieldsMatch(ev, filter.Repo, filter.Run, filter.Kind, filter.UnitID, filter.Actor) {\n",
+      "to": "\t\tif ev.ID >= filter.SinceID && eventFieldsMatch(ev, filter.Repo, filter.Run, filter.Kind, filter.UnitID, filter.Actor) {\n",
+      "rule": "QueryEventLogSince returns entries strictly after SinceID.",
+      "killers": [
+        "modules/orchestrate/memory:law:orchestrate.Store.StoreQueriesMatchSnapshot",
+        "modules/orchestrate/memory:law:orchestrate.Api.ApiHostReadinessAndEventsSince"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orch-events-cursor-since-inclusive-sqlite",
+      "origin": "orchestrate/events-push",
+      "file": "modules/orchestrate/sqlite/ledger_queries.ergo",
+      "from": "\tlet (conds, args) = appendEventLogConds(\n\t\t[]string{\"id > ?\"},\n",
+      "to": "\tlet (conds, args) = appendEventLogConds(\n\t\t[]string{\"id >= ?\"},\n",
+      "rule": "SQLite queryEventLogSinceTx returns rows with id strictly greater than SinceID.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:orchestrate.Store.StoreQueriesMatchSnapshot"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "tandem-lane-held-ignored",
+      "origin": "wf10/ORCH-TANDEM",
+      "file": "modules/orchestrate/orchestrate/decide.ergo",
+      "from": "\t\t\t\treturn LaneHeld{Lane: lane.Value, Unit: holder.Value.Key, Actor: holder.Value.Owner}\n",
+      "to": "\t\t\t\tlet _ = holder\n",
+      "rule": "OpenUnit on a lane a live unit of the same repo holds is refused LaneHeld: LaneHeldAtMostOneLive.",
+      "killers": [],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "tandem-lane-holder-counts-landed",
+      "origin": "wf10/ORCH-TANDEM",
+      "file": "modules/orchestrate/orchestrate/decide.ergo",
+      "from": "\tu.Key.Repo == repo && u.Lane == option.Some[string]{Value: lane} && !UnitFinal(u.Status)\n",
+      "to": "\tu.Key.Repo == repo && u.Lane == option.Some[string]{Value: lane}\n",
+      "rule": "A landed or closed unit frees its lane: LaneHeldAtMostOneLive.",
+      "killers": [],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "tandem-sqlite-scope-omits-lane-holders",
+      "origin": "wf10/ORCH-TANDEM",
+      "file": "modules/orchestrate/sqlite/project.ergo",
+      "from": "\t\t\t\tunits = units.Put(u.Key, u)\n\t\t\t}\n\t\t\torchestrate.State{..withUnit, Units: units}\n",
+      "to": "\t\t\t\tlet _ = u\n\t\t\t}\n\t\t\torchestrate.State{..withUnit, Units: units}\n",
+      "rule": "The SQLite scope of OpenUnit loads the live units holding its lane: PersistenceChecks.SqliteAgreesWithMemory.",
+      "killers": [],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "tandem-owner-check-skipped",
+      "origin": "wf10/ORCH-TANDEM",
+      "file": "modules/orchestrate/orchestrate/decide.ergo",
+      "from": "\tif u.Owner != actor {\n\t\treturn NotOwner{Unit: u.Key, Owner: u.Owner, Actor: actor}\n\t}\n",
+      "to": "\tif u.Owner == \"\" {\n\t\treturn NotOwner{Unit: u.Key, Owner: u.Owner, Actor: actor}\n\t}\n",
+      "rule": "A receipt, accept, land, close or transfer by a non-owner is refused NotOwner: NoMutationByNonOwner.",
+      "killers": [],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "tandem-open-records-no-owner",
+      "origin": "wf10/ORCH-TANDEM",
+      "file": "modules/orchestrate/orchestrate/decide.ergo",
+      "from": "\t\t\tUnitOwnerChanged{Unit: c.Key, From: UnknownOwner, To: env.Actor, At: env.At},\n\t\t}\n",
+      "to": "\t\t}\n",
+      "rule": "The actor that opens a unit owns it: NoMutationByNonOwner, LaneHeldAtMostOneLive.",
+      "killers": [],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "tandem-migration-skips-owners",
+      "origin": "wf10/ORCH-TANDEM",
+      "file": "modules/orchestrate/sqlite/schema.ergo",
+      "from": "\t\tlet _ = try execTx(\"ALTER TABLE units ADD COLUMN owner TEXT NOT NULL DEFAULT 'unknown'\", []sql.Value{})\n\t\ttry migrateOwnersTx()\n",
+      "to": "\t\tlet _ = try execTx(\"ALTER TABLE units ADD COLUMN owner TEXT NOT NULL DEFAULT 'unknown'\", []sql.Value{})\n",
+      "rule": "Migration gives each stored unit the actor of its opening command as owner: PersistenceChecks.MigrationV2ToV3PreservesExistingData.",
+      "killers": [],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "tandem-busy-lease-taken",
+      "origin": "wf10/ORCH-TANDEM",
+      "file": "modules/orchestrate/orchestrate/decide.ergo",
+      "from": "\t\t\t\tif LeaseLive(held.Value, now) {\n\t\t\t\t\treturn LandingBusy{Actor: held.Value.Actor, Since: held.Value.Since}\n\t\t\t\t}\n",
+      "to": "\t\t\t\tif LeaseLive(held.Value, now) && false {\n\t\t\t\t\treturn LandingBusy{Actor: held.Value.Actor, Since: held.Value.Since}\n\t\t\t\t}\n",
+      "rule": "landing-begin during another actor's live lease is refused LandingBusy: LandingHeadMovesOnlyByLeaseHolder.",
+      "killers": [],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "tandem-stale-head-accepted",
+      "origin": "wf10/ORCH-TANDEM",
+      "file": "modules/orchestrate/orchestrate/decide.ergo",
+      "from": "\t\t\tif h.Value != c.ExpectedHead {\n\t\t\t\treturn StaleHead{Have: c.ExpectedHead, Want: h.Value}\n",
+      "to": "\t\t\tif h.Value == \"\" {\n\t\t\t\treturn StaleHead{Have: c.ExpectedHead, Want: h.Value}\n",
+      "rule": "landing-begin from a head other than the run head is refused StaleHead; the head never moves from another: LandingHeadMovesOnlyByLeaseHolder.",
+      "killers": [],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "tandem-takeover-silent",
+      "origin": "wf10/ORCH-TANDEM",
+      "file": "modules/orchestrate/orchestrate/decide.ergo",
+      "from": "\t\t\t\tout = out.Append(LandingLeaseTakenOver{Repo: c.Repo, Run: c.Run, From: held.Value.Actor, FromSince: held.Value.Since, To: env.Actor, At: env.At})\n",
+      "to": "",
+      "rule": "Taking over an expired lease is a recorded LandingLeaseTakenOver: LandingHeadMovesOnlyByLeaseHolder.",
+      "killers": [],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "tandem-land-outside-lease",
+      "origin": "wf10/ORCH-TANDEM",
+      "file": "modules/orchestrate/orchestrate/decide.ergo",
+      "from": "\t\tlet _ = try heldLease(state, c.Unit.Repo, c.Unit.Run, env.Actor, try unixAt(env.At))\n",
+      "to": "",
+      "rule": "unit-land outside the actor's live lease is refused: LandingHeadMovesOnlyByLeaseHolder.",
+      "killers": [],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "tandem-end-by-anyone",
+      "origin": "wf10/ORCH-TANDEM",
+      "file": "modules/orchestrate/orchestrate/decide.ergo",
+      "from": "\t\tif l.Value.Actor != actor || !live {\n",
+      "to": "\t\tif !live {\n",
+      "rule": "Only the live lease's holder ends a landing and moves the head: LandingHeadMovesOnlyByLeaseHolder.",
+      "killers": [],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "tandem-import-moves-head",
+      "origin": "wf10/ORCH-TANDEM",
+      "file": "modules/orchestrate/orchestrate/decide.ergo",
+      "from": "\t\t\tif RunHead(state, c.Repo, c.Run) == option.None {\n",
+      "to": "\t\t\tif true {\n",
+      "rule": "import-plan sets only an empty run's head; the head otherwise moves only by landing-end.",
+      "killers": [],
+      "gap": "no law drives an import into a run that has a head (follow-up)",
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "tandem-migration-step-dropped",
+      "origin": "wf10/ORCH-TANDEM r2",
+      "file": "modules/orchestrate/sqlite/schema.ergo",
+      "from": "\tfor col in []string{\"lease_actor\", \"lease_base_head\", \"lease_since\", \"lease_until\"} {\n\t\tif !(try hasColumnTx(\"run_meta\", col)) {\n",
+      "to": "\tfor col in []string{} {\n\t\tif !(try hasColumnTx(\"run_meta\", col)) {\n",
+      "rule": "migration step dropped: a store of each earlier schema version, migrated, runs every command: PersistenceChecks.MigrationFromEachVersionRunsEveryCommand.",
+      "killers": [],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "tandem-migration-lease-copy-dropped",
+      "origin": "wf10/ORCH-TANDEM r2",
+      "file": "modules/orchestrate/sqlite/schema.ergo",
+      "from": "\t\t\t\"UPDATE run_meta SET lease_actor = l.actor, lease_base_head = l.base_head, lease_since = l.since, lease_until = l.until FROM landing_leases AS l WHERE l.repo = run_meta.repo AND l.run = run_meta.run\",\n",
+      "to": "\t\t\t\"SELECT 1 FROM landing_leases\",\n",
+      "rule": "A lease held in the schema-4 landing_leases table stays held after migration: PersistenceChecks.MigrationFromEachVersionRunsEveryCommand.",
+      "killers": [],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
     }
   ]
 }

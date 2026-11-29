@@ -98,9 +98,17 @@ func sameHead(s store.Store, p dense.ID[store.TKey], base dense.ID[store.TKey]) 
 			return false
 		}
 		for a in store.OperandsOf(s, p) {
-			if store.KindOfType(s, a) != store.KParam {
-				return false
+			let ak = store.KindOfType(s, a)
+			if ak == store.KParam {
+				continue
 			}
+			if ak == store.KRow {
+				let ro = store.OperandsOf(s, a)
+				if ro.Len() == 1 && store.KindOfType(s, ro[0]) == store.KParam {
+					continue
+				}
+			}
+			return false
 		}
 		return true
 	}
@@ -156,6 +164,7 @@ func coreClaimMethod(s mut store.Store, k Pkg, t mut Typer, base dense.ID[store.
 				if sameHead(*s, pBase, base) || arrayLen {
 					let mut out = f
 					out.Sig = sig
+					out.fromDep = ci
 					return option.Some{Value: out}
 				}
 			case option.None:
@@ -205,6 +214,7 @@ func methodOf(s mut store.Store, k Pkg, t mut Typer, xt dense.ID[store.TKey], na
 				if sameHead(*s, receiverBase(*s, store.OperandsOf(*s, sig)[0]), base) {
 					let mut out = f
 					out.Sig = sig
+					out.fromDep = owner
 					return option.Some{Value: out}
 				}
 			case option.None:
@@ -347,6 +357,12 @@ func preludeBare(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node])
 		if di >= 0 && bare(k.Deps[di].S, k.Deps[di].K, text) {
 			let f = foreignAt(k, path, text)
 			if f >= 0 {
+				return some(store.TForeign(s, f))
+			}
+		}
+		if di < 0 && path == "option" && text == "None" {
+			let f = foreignAt(k, "option", text)
+			if f >= 0 && k.Foreign[f].Arity == 0 {
 				return some(store.TForeign(s, f))
 			}
 		}

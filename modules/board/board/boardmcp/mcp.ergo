@@ -2,35 +2,14 @@ import api
 import json
 import mcp
 import rpc
+import scope
 import github.com/cevr/ergo/modules/board/board
 import github.com/cevr/ergo/modules/board/board/boardapi
 
 // Request is one call of board.Api: the hub's Request.
 type Request = boardapi.Request
 
-func valueOf(text string) json.Value {
-	json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, text) catch {
-	case _:
-		json.Null
-	}
-}
-
 func textOf(v json.Value) string { json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v) }
-
-func untagged(v json.Value) json.Value {
-	match v {
-	case json.Object as o:
-		let mut members = []json.Member{}
-		for m in o.Members {
-			if m.Key != "_tag" {
-				members = members.Append(m)
-			}
-		}
-		json.Object{Members: members}
-	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
-		v
-	}
-}
 
 // Names are the tools' names, one per operation of board.Api, in its order.
 let Names = []string{"whoami", "boards", "channels", "channel-create", "actors", "read", "search", "post", "thread-reply", "edit", "delete", "react", "label", "ask", "ask-withdraw", "tasks-list", "tasks-create", "tasks-plan", "tasks-claim", "tasks-renew", "tasks-release", "tasks-complete", "tasks-fail", "tasks-block", "tasks-unblock", "tasks-reopen", "tasks-assign", "tasks-needs", "tasks-cancel", "grants", "grant-explain", "grant-create", "grant-revoke", "board-create", "board-rename", "board-archive", "trust-update"}
@@ -198,7 +177,7 @@ func Input(name string) json.Value {
 	case "trust-update":
 		boardapi.Schema(boardapi.TrustUpdateOp)
 	case _:
-		valueOf("{\"type\":\"object\",\"properties\":{}}")
+		json.Literal("{\"type\":\"object\",\"properties\":{}}")
 	}
 }
 
@@ -295,79 +274,79 @@ func Call(name string, arguments json.Value) Request fails mcp.ToolError | mcp.U
 func Arguments(r Request) (string, json.Value) {
 	match r {
 	case boardapi.WhoamiRequest as x:
-		("whoami", untagged(valueOf(rpc.Encode(x.Input))))
+		("whoami", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.BoardsRequest:
 		("boards", json.Object{Members: []json.Member{}})
 	case boardapi.ChannelsRequest as x:
-		("channels", untagged(valueOf(rpc.Encode(x.Input))))
+		("channels", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.ChannelCreateRequest as x:
-		("channel-create", untagged(valueOf(rpc.Encode(x.Input))))
+		("channel-create", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.ActorsRequest as x:
-		("actors", untagged(valueOf(rpc.Encode(x.Input))))
+		("actors", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.ReadRequest as x:
-		("read", untagged(valueOf(rpc.Encode(x.Input))))
+		("read", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.SearchRequest as x:
-		("search", untagged(valueOf(rpc.Encode(x.Input))))
+		("search", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.PostRequest as x:
-		("post", untagged(valueOf(rpc.Encode(x.Input))))
+		("post", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.ThreadReplyRequest as x:
-		("thread-reply", untagged(valueOf(rpc.Encode(x.Input))))
+		("thread-reply", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.EditRequest as x:
-		("edit", untagged(valueOf(rpc.Encode(x.Input))))
+		("edit", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.DeleteRequest as x:
-		("delete", untagged(valueOf(rpc.Encode(x.Input))))
+		("delete", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.ReactRequest as x:
-		("react", untagged(valueOf(rpc.Encode(x.Input))))
+		("react", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.LabelRequest as x:
-		("label", untagged(valueOf(rpc.Encode(x.Input))))
+		("label", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.AskRequest as x:
-		("ask", untagged(valueOf(rpc.Encode(x.Input))))
+		("ask", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.AskWithdrawRequest as x:
-		("ask-withdraw", untagged(valueOf(rpc.Encode(x.Input))))
+		("ask-withdraw", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.TasksListRequest as x:
-		("tasks-list", untagged(valueOf(rpc.Encode(x.Input))))
+		("tasks-list", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.TasksCreateRequest as x:
-		("tasks-create", untagged(valueOf(rpc.Encode(x.Input))))
+		("tasks-create", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.TasksPlanRequest as x:
-		("tasks-plan", untagged(valueOf(rpc.Encode(x.Input))))
+		("tasks-plan", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.TasksClaimRequest as x:
-		("tasks-claim", untagged(valueOf(rpc.Encode(x.Input))))
+		("tasks-claim", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.TasksRenewRequest as x:
-		("tasks-renew", untagged(valueOf(rpc.Encode(x.Input))))
+		("tasks-renew", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.TasksReleaseRequest as x:
-		("tasks-release", untagged(valueOf(rpc.Encode(x.Input))))
+		("tasks-release", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.TasksCompleteRequest as x:
-		("tasks-complete", untagged(valueOf(rpc.Encode(x.Input))))
+		("tasks-complete", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.TasksFailRequest as x:
-		("tasks-fail", untagged(valueOf(rpc.Encode(x.Input))))
+		("tasks-fail", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.TasksBlockRequest as x:
-		("tasks-block", untagged(valueOf(rpc.Encode(x.Input))))
+		("tasks-block", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.TasksUnblockRequest as x:
-		("tasks-unblock", untagged(valueOf(rpc.Encode(x.Input))))
+		("tasks-unblock", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.TasksReopenRequest as x:
-		("tasks-reopen", untagged(valueOf(rpc.Encode(x.Input))))
+		("tasks-reopen", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.TasksAssignRequest as x:
-		("tasks-assign", untagged(valueOf(rpc.Encode(x.Input))))
+		("tasks-assign", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.TasksNeedsRequest as x:
-		("tasks-needs", untagged(valueOf(rpc.Encode(x.Input))))
+		("tasks-needs", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.TasksCancelRequest as x:
-		("tasks-cancel", untagged(valueOf(rpc.Encode(x.Input))))
+		("tasks-cancel", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.GrantsRequest as x:
-		("grants", untagged(valueOf(rpc.Encode(x.Input))))
+		("grants", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.GrantExplainRequest as x:
-		("grant-explain", untagged(valueOf(rpc.Encode(x.Input))))
+		("grant-explain", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.GrantCreateRequest as x:
-		("grant-create", untagged(valueOf(rpc.Encode(x.Input))))
+		("grant-create", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.GrantRevokeRequest as x:
-		("grant-revoke", untagged(valueOf(rpc.Encode(x.Input))))
+		("grant-revoke", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.BoardCreateRequest as x:
-		("board-create", untagged(valueOf(rpc.Encode(x.Input))))
+		("board-create", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.BoardRenameRequest as x:
-		("board-rename", untagged(valueOf(rpc.Encode(x.Input))))
+		("board-rename", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.BoardArchiveRequest as x:
-		("board-archive", untagged(valueOf(rpc.Encode(x.Input))))
+		("board-archive", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case boardapi.TrustUpdateRequest as x:
-		("trust-update", untagged(valueOf(rpc.Encode(x.Input))))
+		("trust-update", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	}
 }
 
@@ -379,79 +358,79 @@ func Show(o boardapi.Outcome) json.Value fails mcp.ToolError {
 	case boardapi.Done as done:
 		match done.Reply {
 		case boardapi.WhoamiReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.BoardsReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.ChannelsReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.ChannelCreateReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.ActorsReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.ReadReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.SearchReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.PostReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.ThreadReplyReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.EditReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.DeleteReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.ReactReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.LabelReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.AskReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.AskWithdrawReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.TasksListReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.TasksCreateReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.TasksPlanReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.TasksClaimReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.TasksRenewReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.TasksReleaseReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.TasksCompleteReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.TasksFailReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.TasksBlockReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.TasksUnblockReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.TasksReopenReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.TasksAssignReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.TasksNeedsReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.TasksCancelReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.GrantsReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.GrantExplainReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.GrantCreateReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.GrantRevokeReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.BoardCreateReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.BoardRenameReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.BoardArchiveReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case boardapi.TrustUpdateReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		}
 	case boardapi.Rejected as rejected:
 		match rejected.Failure {
@@ -538,8 +517,8 @@ func Answer(r Request) json.Value fails mcp.ToolError needs board.Api {
 // JSON, or, when it is an error, an admitted failure's tagged JSON.
 // Invalid or missing replies fail Transport, outside the operation's own row.
 func ReadAnswer(r Request, result mcp.Called) boardapi.Outcome fails rpc.Transport {
-	if len(result.Content) != 1 {
-		return rpc.Transport{Reason: "a tool answered \(len(result.Content)) blocks, not one"}
+	if result.Content.Len() != 1 {
+		return rpc.Transport{Reason: "a tool answered \(result.Content.Len()) blocks, not one"}
 	}
 	let text = result.Content[0].Text
 	if !result.IsError {
@@ -1862,28 +1841,16 @@ func toolsOver(answer own func(r Request) boardapi.Outcome) []mcp.Tool {
 
 // Tools are the tools of the board.Api in force, one per operation, in its order.
 func Tools() []mcp.Tool needs board.Api {
-	let held = InForce[board.Api]()
+	let held = scope.InForce[board.Api]()
 	toolsOver(func(r Request) boardapi.Outcome {
 		with held { boardapi.Call(r) }
 	})
 }
 
 func carry(c Request, answer own func(c Request) boardapi.Outcome) boardapi.Outcome fails rpc.Transport {
-	let server = mcp.Server{Name: "carry", Version: "1", Tools: toolsOver(answer)}
 	let (name, arguments) = Arguments(c)
-	let message = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":" + rpc.Encode(name) + ",\"arguments\":" + textOf(arguments) + "}}"
-	match mcp.Handle(server, message) {
-	case mcp.Answered as a:
-		let result = json.Decode(json.Codec[mcp.Called]{MaxBytes: 0, MaxDepth: 0}, a.Result) catch {
-		case _:
-			return rpc.Transport{Reason: "a tool's result is not one: " + a.Result}
-		}
-		try ReadAnswer(c, result)
-	case mcp.Refused as e:
-		return rpc.Transport{Reason: "the server refused the call: " + e.Message}
-	case mcp.Silent:
-		return rpc.Transport{Reason: "the server did not answer the call"}
-	}
+	let result = try mcp.CallThrough(mcp.Server{Name: "carry", Version: "1", Tools: toolsOver(answer)}, name, arguments)
+	try ReadAnswer(c, result)
 }
 
 // Wire is the protocol as a transport of the hub's calls.

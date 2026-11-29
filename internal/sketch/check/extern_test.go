@@ -889,6 +889,60 @@ func main() {
 `,
 	// std fs (G4): open, as no std extern's result names it (stdlib.md,
 	// fs 5).
+	"fs.Entries": `import fs
+import time
+
+type Mine {} implements fs.Entries
+
+func ReadFile(_ Mine, path string) string fails fs.NotFound | fs.Denied | fs.Failed { "" }
+func ReadDir(_ Mine, path string) []string fails fs.NotFound | fs.Denied | fs.Failed { []string{} }
+func Stat(_ Mine, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	fs.Info{Name: path, Size: 0, Dir: false, Perm: 0}
+}
+
+func Lstat(_ Mine, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	fs.Info{Name: path, Size: 0, Dir: false, Perm: 0}
+}
+
+func ReadEntry(_ Mine, path string) fs.Entry fails fs.NotFound | fs.Denied | fs.Failed {
+	fs.Entry{Kind: fs.FileEntry, Size: 0, AllocatedBytes: 0, ModTime: time.Unix(0, 0), AccessTime: time.Unix(0, 0), Nlink: 1, ID: fs.NewFileID(1, 1)}
+}
+
+func use(f fs.Entries) { _ = f.ReadFile("a") catch { case fs.NotFound, fs.Denied, fs.Failed: "" } }
+
+func main() {
+	use(Mine)
+}
+`,
+	"fs.Scans": `import fs
+import time
+
+type Mine {} implements fs.Scans
+
+func ReadFile(_ Mine, path string) string fails fs.NotFound | fs.Denied | fs.Failed { "" }
+func ReadDir(_ Mine, path string) []string fails fs.NotFound | fs.Denied | fs.Failed { []string{} }
+func Stat(_ Mine, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	fs.Info{Name: path, Size: 0, Dir: false, Perm: 0}
+}
+
+func Lstat(_ Mine, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	fs.Info{Name: path, Size: 0, Dir: false, Perm: 0}
+}
+
+func ReadEntry(_ Mine, path string) fs.Entry fails fs.NotFound | fs.Denied | fs.Failed {
+	fs.Entry{Kind: fs.FileEntry, Size: 0, AllocatedBytes: 0, ModTime: time.Unix(0, 0), AccessTime: time.Unix(0, 0), Nlink: 1, ID: fs.NewFileID(1, 1)}
+}
+
+func ReadDirEntries(_ Mine, path string) []fs.DirChild fails fs.NotFound | fs.Denied | fs.Failed {
+	[]fs.DirChild{}
+}
+
+func use(f fs.Scans) { _ = f.ReadDirEntries("a") catch { case fs.NotFound, fs.Denied, fs.Failed: []fs.DirChild{} } }
+
+func main() {
+	use(Mine)
+}
+`,
 	"fs.Files": `import fs
 
 type Mine {} implements fs.Files
@@ -1016,15 +1070,30 @@ func main() {
 	use(Mine)
 }
 `,
-	// std ansi (UC2): open; a program may decide colour its own way, as
-	// Always, Never and Detect's provider do.
-	"ansi.Colors": `import ansi
+	// std term: open; a program may decide colour its own way, as Always,
+	// Never and Detect's provider do.
+	"term.Colors": `import term
 
-type Mine {} implements ansi.Colors
+type Mine {} implements term.Colors
 
 func On(_ Mine) bool { true }
 
-func use(_ ansi.Colors) {}
+func use(_ term.Colors) {}
+
+func main() {
+	use(Mine)
+}
+`,
+	"term.Depth": `import color
+import option
+import term
+
+type Mine {} implements term.Depth
+
+func Quantize(_ Mine, _ color.RGBA) term.Color { term.DefaultColor }
+func Expand(_ Mine, _ term.Color) option.Option[color.RGBA] { option.None }
+
+func use(_ term.Depth) {}
 
 func main() {
 	use(Mine)
@@ -1125,9 +1194,89 @@ func Lines(_ Mine) Seq[exec.Line] { Seq[exec.Line](func(yield func(v exec.Line) 
 func Chunks(_ Mine) Seq[exec.Chunk] { Seq[exec.Chunk](func(yield func(v exec.Chunk) bool) {}) }
 func Wait(_ Mine) int { 0 }
 func Stop(m own Mine) int { Close(m); 0 }
+func Pid(_ Mine) int { 0 }
+func WriteStdin(_ Mine, _ string) fails exec.Failed {}
+func CloseStdin(_ Mine) fails exec.Failed {}
+func Detach(m own Mine) exec.DetachedRun fails exec.Failed { Close(m); exec.Failed{Name: "", Reason: ""} }
 func Close(_ Mine) {}
 
 func use(r exec.Running) { _ = r.Wait() }
+
+func main() {
+	use(Mine)
+}
+`,
+	"exec.PTY": `import exec
+
+type Mine {} implements Closer
+
+func Fd(_ Mine) int { -1 }
+func DupFD(_ Mine) int fails exec.Failed | exec.Unsupported { -1 }
+func SlavePath(_ Mine) string { "" }
+func CloseSlave(_ Mine) {}
+func Size(_ Mine) exec.Winsize fails exec.Failed | exec.Unsupported { exec.Winsize{} }
+func Resize(_ Mine, _ exec.Winsize) fails exec.Failed | exec.Unsupported {}
+func Read(_ Mine) string fails exec.Failed | exec.Unsupported { "" }
+func Write(_ Mine, _ string) fails exec.Failed | exec.Unsupported {}
+func Close(_ Mine) {}
+
+func use(p exec.PTY) { _ = p.Fd() }
+
+func main() {
+	use(Mine)
+}
+`,
+	"exec.Pipe": `import exec
+
+type Mine {} implements Closer
+
+func Fd(_ Mine) int { -1 }
+func DupFD(_ Mine) int fails exec.Failed | exec.Unsupported { -1 }
+func Read(_ Mine) string fails exec.Failed | exec.Unsupported { "" }
+func Write(_ Mine, _ string) fails exec.Failed | exec.Unsupported {}
+func Close(_ Mine) {}
+
+func use(p exec.Pipe) { _ = p.Fd() }
+
+func main() {
+	use(Mine)
+}
+`,
+	"exec.DetachedRun": `import exec
+import option
+
+type Mine {} implements Closer
+
+func Info(_ Mine) exec.Detached { exec.Detached{} }
+func BufferedStdout(_ Mine) string { "" }
+func BufferedStderr(_ Mine) string { "" }
+func TakeStdin(_ Mine) option.Option[exec.Pipe] { option.None }
+func TakeStdout(_ Mine) option.Option[exec.Pipe] { option.None }
+func TakeStderr(_ Mine) option.Option[exec.Pipe] { option.None }
+func IntoDetached(m own Mine) exec.Detached { Close(m); exec.Detached{} }
+func Close(_ Mine) {}
+
+func use(d exec.DetachedRun) { _ = d.Info() }
+
+func main() {
+	use(Mine)
+}
+`,
+	"exec.Sessions": `import exec
+
+type Mine {} implements exec.Sessions
+
+func OpenPTY(_ Mine) exec.PTY fails exec.Failed | exec.Denied | exec.Unsupported { exec.Failed{Name: "", Reason: ""} }
+func StartWithPTY(_ Mine, _ exec.Command, _ exec.PTY) exec.Running fails exec.NotFound | exec.Denied | exec.Failed | exec.Unsupported { exec.Failed{Name: "", Reason: ""} }
+func SpawnWithPTY(_ Mine, _ exec.Command, _ exec.PTY) exec.Detached fails exec.NotFound | exec.Denied | exec.Failed | exec.Unsupported { exec.Failed{Name: "", Reason: ""} }
+func StartInteractive(_ Mine, _ exec.Command, _ exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed { exec.Failed{Name: "", Reason: ""} }
+func OpenPipe(_ Mine) (exec.Pipe, exec.Pipe) fails exec.Failed | exec.Denied | exec.Unsupported { exec.Failed{Name: "", Reason: ""} }
+func ReattachPTY(_ Mine, _ int) exec.PTY fails exec.Failed | exec.Denied | exec.Unsupported { exec.Failed{Name: "", Reason: ""} }
+func ReattachPipe(_ Mine, _ int) exec.Pipe fails exec.Failed | exec.Denied | exec.Unsupported { exec.Failed{Name: "", Reason: ""} }
+func PollDetached(_ Mine, _ exec.Detached) exec.ExitOutcome fails exec.Denied | exec.Unsupported { exec.StillRunning{} }
+func WaitDetached(_ Mine, _ exec.Detached) exec.ExitOutcome fails exec.Denied | exec.Unsupported { exec.StillRunning{} }
+
+func use(s exec.Sessions) { _ = s }
 
 func main() {
 	use(Mine)
@@ -1215,6 +1364,7 @@ func main() {
 type Mine {} implements Closer
 
 func Accept(_ Mine) net.Conn fails net.Failed { net.Failed{Reason: ""} }
+func DupFD(_ Mine) net.FD fails net.Failed | net.Unsupported { net.Failed{Reason: ""} }
 func Addr(_ Mine) string { "" }
 func Close(_ Mine) {}
 
@@ -1230,11 +1380,65 @@ type Mine {} implements Closer
 
 func Read(_ Mine) string fails net.Failed { "" }
 func Write(_ Mine, data string) fails net.Failed {}
+func DupFD(_ Mine) net.FD fails net.Failed | net.Unsupported { net.Failed{Reason: ""} }
 func LocalAddr(_ Mine) string { "" }
 func RemoteAddr(_ Mine) string { "" }
 func Close(_ Mine) {}
 
 func use(c net.Conn) { _ = c.LocalAddr() }
+
+func main() {
+	use(Mine)
+}
+`,
+	"net.FD": `import net
+
+type Mine {} implements Closer
+
+func Fd(_ Mine) int { -1 }
+func Dup(_ Mine) net.FD fails net.Failed | net.Unsupported { net.Failed{Reason: ""} }
+func IntoListener(_ own Mine) net.Listener fails net.Failed | net.Unsupported { net.Failed{Reason: ""} }
+func IntoUnixListener(_ own Mine) net.UnixListener fails net.Failed | net.Unsupported { net.Failed{Reason: ""} }
+func IntoConn(_ own Mine) net.Conn fails net.Failed | net.Unsupported { net.Failed{Reason: ""} }
+func IntoUnixConn(_ own Mine) net.UnixConn fails net.Failed | net.Unsupported { net.Failed{Reason: ""} }
+func Close(_ Mine) {}
+
+func use(f net.FD) { _ = f.Fd() }
+
+func main() {
+	use(Mine)
+}
+`,
+	"net.UnixConn": `import net
+
+type Mine {} implements Closer
+
+func Read(_ Mine) string fails net.Failed | net.Unsupported { "" }
+func Write(_ Mine, data string) fails net.Failed | net.Unsupported {}
+func SendFDs(_ Mine, data string, fds []net.FD) fails net.Failed | net.Unsupported {}
+func RecvFDs(_ Mine, maxFDs int) net.ReceivedFDs fails net.Failed | net.Unsupported { net.Failed{Reason: ""} }
+func DupFD(_ Mine) net.FD fails net.Failed | net.Unsupported { net.Failed{Reason: ""} }
+func LocalAddr(_ Mine) string { "" }
+func RemoteAddr(_ Mine) string { "" }
+func Close(_ Mine) {}
+
+func use(c net.UnixConn) { _ = c.LocalAddr() }
+
+func main() {
+	use(Mine)
+}
+`,
+	"net.UnixListener": `import net
+
+type Mine {} implements Closer
+
+func Accept(_ Mine) net.UnixConn fails net.Failed | net.Unsupported { net.Failed{Reason: ""} }
+func DupFD(_ Mine) net.FD fails net.Failed | net.Unsupported { net.Failed{Reason: ""} }
+func SetUnlinkOnClose(_ Mine, unlink bool) {}
+func Addr(_ Mine) string { "" }
+func Close(_ Mine) {}
+
+func use(l net.UnixListener) { _ = l.Addr() }
 
 func main() {
 	use(Mine)
@@ -1247,6 +1451,8 @@ type Mine {}
 
 func Listen(_ Mine, addr string) net.Listener fails net.ListenFailed { net.ListenFailed{Addr: addr, Reason: ""} }
 func Dial(_ Mine, addr string) net.Conn fails net.DialFailed { net.DialFailed{Addr: addr, Reason: ""} }
+func ListenUnix(_ Mine, path string) net.UnixListener fails net.ListenFailed { net.ListenFailed{Addr: path, Reason: ""} }
+func DialUnix(_ Mine, path string) net.UnixConn fails net.DialFailed { net.DialFailed{Addr: path, Reason: ""} }
 
 func use(p nettest.PipeNet) { _ = p }
 
@@ -1263,6 +1469,20 @@ func Listen(_ Mine, addr string) net.Listener fails net.ListenFailed { try nette
 func Dial(_ Mine, addr string) net.Conn fails net.DialFailed { try nettest.NewPipe().Dial(addr) }
 
 func use(n net.Network) { _ = n }
+
+func main() {
+	use(Mine)
+}
+`,
+	"net.UnixNetwork": `import net
+import nettest
+
+type Mine {} implements net.UnixNetwork
+
+func ListenUnix(_ Mine, path string) net.UnixListener fails net.ListenFailed | net.Denied | net.Unsupported { try nettest.NewPipe().ListenUnix(path) }
+func DialUnix(_ Mine, path string) net.UnixConn fails net.DialFailed | net.Denied | net.Unsupported { try nettest.NewPipe().DialUnix(path) }
+
+func use(n net.UnixNetwork) { _ = n }
 
 func main() {
 	use(Mine)
@@ -1580,6 +1800,36 @@ func main() {
 	use(Mine)
 }
 `,
+	"os/host.System": `import os/host
+
+type Mine {} implements host.System
+
+func Status(_ Mine, volumes []string) host.Status fails host.Unavailable | host.Malformed {
+	host.Status{Cores: 1, Load: host.LoadAvg{One: 0.0, Five: 0.0, Fifteen: 0.0, Running: 0, Entities: 0}, Memory: host.Memory{TotalBytes: 0, AvailableBytes: 0, FreeBytes: 0, UsedBytes: 0}, Volumes: []host.Volume{}}
+}
+func Processes(_ Mine) []host.Process fails host.Unavailable | host.Malformed { []host.Process{} }
+
+func use(s host.System) { _ = s.Processes() catch { case host.Unavailable, host.Malformed: return } }
+
+func main() {
+	use(Mine)
+}
+`,
+	"os/host.Volumes": `import os/host
+
+type Mine {} implements host.Volumes
+
+func Mounts(_ Mine) []host.Mount fails host.Unavailable | host.Malformed { []host.Mount{} }
+func MountForPath(_ Mine, path string) host.Mount fails host.Unavailable | host.NotFound | host.Malformed {
+	return host.NotFound{Target: path}
+}
+
+func use(v host.Volumes) { _ = v.Mounts() catch { case host.Unavailable, host.Malformed: return } }
+
+func main() {
+	use(Mine)
+}
+`,
 	// std pace (PACE1): open; a program provides it (pace.Default,
 	// pace.Percent).
 	// The store contracts of ST3 (stdlib.md, Stores): a program or a
@@ -1841,18 +2091,24 @@ var openStd = map[string]bool{
 	"prelude.Reader":    true,
 	"os.Process":        true,
 	"os.Self":           true,
+	"os/host.System":    true,
+	"os/host.Volumes":   true,
 	"fs/mapped.Maps":    true, // open: a program may provide its own store of mapped files (CAP-FILE), as fs.Files and fs.Writes are open
 	"signal.Stops":      true,
+	"fs.Entries":        true,
+	"fs.Scans":          true,
 	"fs.Files":          true,
 	"fs.Writes":         true,
 	"fs.Root":           true,
 	"net.Network":       true,
+	"net.UnixNetwork":   true,
 	"fstest.Confined":   true,
 	"io.Stdout":         true,
 	"io.Stderr":         true,
 	"io.Stdin":          true,
 	"exec.Runner":       true,
 	"exec.Spawner":      true,
+	"exec.Sessions":     true,
 	"ui.Clipboard":      true,
 	"ui.Measure":        true,
 	"ui.Host":           true,
@@ -1873,7 +2129,8 @@ var openStd = map[string]bool{
 	"io.Source":         true,
 	"bench.Meter":       true,
 	"pace.Pacing":       true,
-	"ansi.Colors":       true,
+	"term.Colors":       true,
+	"term.Depth":        true,
 	"code.Reader":       true,
 	"code.Files":        true,
 	"code.Checker":      true,

@@ -1,0 +1,2002 @@
+{
+  "about": "atlas-core domain invariants across adapter capabilities, handles, turn/request/limit, sessions/rotation, threads, subagent trees, boot reconciliation, and live cutover.",
+  "mutants": [
+    {
+      "name": "atlas-core-adapter-emulates-steer",
+      "origin": "ATLAS-CORE",
+      "file": "modules/atlas/adapter/capabilities.ergo",
+      "from": "\tif !caps.Steer {\n\t\treturn CapabilityUnsupported{Capability: \"steer\", Driver: driver}\n\t}\n",
+      "to": "\tif false && !caps.Steer {\n\t\treturn CapabilityUnsupported{Capability: \"steer\", Driver: driver}\n\t}\n",
+      "rule": "Adapters must never emulate unsupported steer operations when Capabilities.Steer is false.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/adapter:law:Adapter.NeverEmulatesUnsupportedSteer"
+        ]
+      },
+      "killers": [
+        "modules/atlas/adapter:law:Adapter.NeverEmulatesUnsupportedSteer"
+      ]
+    },
+    {
+      "name": "atlas-core-adapter-yolo-fallback-skips-supervised",
+      "origin": "ATLAS-CORE",
+      "file": "modules/atlas/adapter/capabilities.ergo",
+      "from": "\tcase ModeYolo:\n\t\tif caps.SupportsYolo {\n\t\t\tModeYolo\n\t\t} else {\n\t\t\tModeSupervised\n\t\t}\n",
+      "to": "\tcase ModeYolo:\n\t\tModeYolo\n",
+      "rule": "Unsupported ModeYolo requests must fall back strictly to ModeSupervised rather than proceeding.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/adapter:law:ResolveModeNeverEmulatesYolo"
+        ]
+      },
+      "killers": [
+        "modules/atlas/adapter:law:ResolveModeNeverEmulatesYolo"
+      ]
+    },
+    {
+      "name": "atlas-core-adapter-allows-unsupported-direct-agy",
+      "origin": "ATLAS-CORE",
+      "file": "modules/atlas/adapter/capabilities.ergo",
+      "from": "\tif !caps.OfficiallySupported {\n\t\treturn DirectDriverDisabled{Driver: driver}\n\t}\n",
+      "to": "\tif false {\n\t\treturn DirectDriverDisabled{Driver: driver}\n\t}\n",
+      "rule": "Direct Antigravity must remain gated off unless Capabilities.OfficiallySupported is true.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/adapter:law:Adapter.DirectAntigravityOffUnlessSupported"
+        ]
+      },
+      "killers": [
+        "modules/atlas/adapter:law:Adapter.DirectAntigravityOffUnlessSupported"
+      ]
+    },
+    {
+      "name": "atlas-core-continuation-drops-claude-config-dir",
+      "origin": "ATLAS-CORE",
+      "file": "modules/atlas/adapter/continuation.ergo",
+      "from": "\tcase ClaudeMeta:\n\t\tContinuationKey(\"claude:home:\\(configDir)\")\n",
+      "to": "\tcase ClaudeMeta:\n\t\tContinuationKey(\"claude:home:shared\")\n",
+      "rule": "Distinct Claude config directories must produce distinct continuation keys so accounts do not alias.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/adapter:law:ClaudeConfigDirsStayIsolated"
+        ]
+      },
+      "killers": [
+        "modules/atlas/adapter:law:ClaudeConfigDirsStayIsolated"
+      ]
+    },
+    {
+      "name": "atlas-core-handle-delivers-routes-shell-to-registry",
+      "origin": "ATLAS-CORE",
+      "file": "modules/atlas/handle/delivers.ergo",
+      "from": "\tcase KindShell:\n\t\tDelivererShellHost\n",
+      "to": "\tcase KindShell:\n\t\tDelivererRegistry\n",
+      "rule": "DELIVERS maps KindShell solely to DelivererShellHost, never DelivererRegistry.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/handle:law:DeliversTotalAndExclusive"
+        ]
+      },
+      "killers": [
+        "modules/atlas/handle:law:DeliversTotalAndExclusive"
+      ]
+    },
+    {
+      "name": "atlas-core-handle-handed-emits-wake",
+      "origin": "ATLAS-CORE",
+      "file": "modules/atlas/handle/registry.ergo",
+      "from": "\tlet next = WakeHandle{\n\t\t..h,\n\t\tDisposition: DispHanded,\n\t\tStartedID:   option.Some[HandleID]{Value: spawnedID},\n\t\tWakeEmitted: false,\n\t}\n",
+      "to": "\tlet next = WakeHandle{\n\t\t..h,\n\t\tDisposition: DispHanded,\n\t\tStartedID:   option.Some[HandleID]{Value: spawnedID},\n\t\tWakeEmitted: true,\n\t}\n",
+      "rule": "DispHanded transitions a call cleanly into a child handle without emitting a wake letter.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/handle:law:HandleRegistryLifecycle.HandedNeverDoubleWakes"
+        ]
+      },
+      "killers": [
+        "modules/atlas/handle:law:HandleRegistryLifecycle.HandedNeverDoubleWakes"
+      ]
+    },
+    {
+      "name": "atlas-core-handle-retire-owner-retires-other-owners",
+      "origin": "ATLAS-CORE",
+      "file": "modules/atlas/handle/registry.ergo",
+      "from": "\t\t\tif hv.Owner == deadOwner && hv.Kind == KindCall && IsOpen(hv.Disposition) {\n",
+      "to": "\t\t\tif hv.Kind == KindCall && IsOpen(hv.Disposition) {\n",
+      "rule": "Retiring one dead owner settles only that owner's volatile KindCall handles and keeps other owners live.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/handle:law:HandleRegistryLifecycle.OtherOwnerReloadKeepsLiveCalls"
+        ]
+      },
+      "killers": [
+        "modules/atlas/handle:law:HandleRegistryLifecycle.OtherOwnerReloadKeepsLiveCalls"
+      ]
+    },
+    {
+      "name": "atlas-core-turn-allows-retry-after-first-delta",
+      "origin": "ATLAS-CORE",
+      "file": "modules/atlas/turn/turn.ergo",
+      "from": "\t\t\tif t.HasDelta {\n\t\t\t\treturn RetryAfterFirstDeltaDenied{ID: t.ID}\n\t\t\t}\n",
+      "to": "\t\t\tif false && t.HasDelta {\n\t\t\t\treturn RetryAfterFirstDeltaDenied{ID: t.ID}\n\t\t\t}\n",
+      "rule": "A turn must never retry after its first output delta has arrived.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/turn:law:TurnLifecycle.NoRetryAfterFirstDelta"
+        ]
+      },
+      "killers": [
+        "modules/atlas/turn:law:TurnLifecycle.NoRetryAfterFirstDelta"
+      ]
+    },
+    {
+      "name": "atlas-core-turn-allows-finish-with-stranded-stop",
+      "origin": "ATLAS-CORE",
+      "file": "modules/atlas/turn/turn.ergo",
+      "from": "\t\t\tif t.StopWanted && t.Cancels == 0 {\n\t\t\t\treturn InvalidTurnTransition{ID: t.ID, Phase: t.Phase, Action: \"finish_turn_without_cancel\"}\n\t\t\t}\n",
+      "to": "\t\t\tif false && t.StopWanted {\n\t\t\t\treturn InvalidTurnTransition{ID: t.ID, Phase: t.Phase, Action: \"finish_turn_without_cancel\"}\n\t\t\t}\n",
+      "rule": "Dispatched turns with StopWanted set must issue a driver cancel rather than ending stranded.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/turn:law:TurnLifecycle.NoStrandedStop"
+        ]
+      },
+      "killers": [
+        "modules/atlas/turn:law:TurnLifecycle.NoStrandedStop"
+      ]
+    },
+    {
+      "name": "atlas-core-turn-skips-write-approval-gate",
+      "origin": "ATLAS-CORE",
+      "file": "modules/atlas/turn/turn.ergo",
+      "from": "\t\t\tlet _ = adapter.RequireWriteApproval(t.PermissionMode, t.ApprovalGranted) catch {\n\t\t\tcase e:\n\t\t\t\treturn AdapterPolicyRefusal{Cause: e}\n\t\t\t}\n",
+      "to": "\t\t\tlet _ = true\n",
+      "rule": "ExecuteWrite must enforce PermissionMode and ApprovalGranted via adapter.RequireWriteApproval.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/turn:law:TurnLifecycle.NoWriteWithoutApproval"
+        ]
+      },
+      "killers": [
+        "modules/atlas/turn:law:TurnLifecycle.NoWriteWithoutApproval"
+      ]
+    },
+    {
+      "name": "atlas-core-request-delivers-to-dead-session",
+      "origin": "ATLAS-CORE",
+      "file": "modules/atlas/turn/request.ergo",
+      "from": "\t\tcase RequestAnswered as ans:\n\t\t\tif !s.SessionAlive {\n\t\t\t\treturn RequestRequiresLiveSession{ID: s.ID}\n\t\t\t}\n",
+      "to": "\t\tcase RequestAnswered as ans:\n\t\t\tif false {\n\t\t\t\treturn RequestRequiresLiveSession{ID: s.ID}\n\t\t\t}\n",
+      "rule": "Buffered interactive request answers must never be delivered to a dead or detached session.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/turn:RequestBlocksDeliveryToDeadSessionUntilReattached"
+        ]
+      },
+      "killers": [
+        "modules/atlas/turn:RequestBlocksDeliveryToDeadSessionUntilReattached"
+      ]
+    },
+    {
+      "name": "atlas-core-limit-allows-overdue-24h-arm",
+      "origin": "ATLAS-CORE",
+      "file": "modules/atlas/turn/limit.ergo",
+      "from": "\tif ctx.NowMs > key.ResetAtMs && ctx.NowMs-key.ResetAtMs > MaxLimitOverdueMs() {\n\t\treturn ResetOverdueBeyond24h{ResetAtMs: key.ResetAtMs, NowMs: ctx.NowMs}\n\t}\n",
+      "to": "\tif false && ctx.NowMs > key.ResetAtMs {\n\t\treturn ResetOverdueBeyond24h{ResetAtMs: key.ResetAtMs, NowMs: ctx.NowMs}\n\t}\n",
+      "rule": "Limit recovery must refuse to arm stale resets overdue beyond 24 hours.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/turn:law:GuardRejectsOverdueAndArchived"
+        ]
+      },
+      "killers": [
+        "modules/atlas/turn:law:GuardRejectsOverdueAndArchived"
+      ]
+    },
+    {
+      "name": "atlas-core-limit-resumes-on-expired-session",
+      "origin": "ATLAS-CORE",
+      "file": "modules/atlas/turn/limit.ergo",
+      "from": "\t\tif s.SessionExpired {\n\t\t\treturn SessionExpiredRefusal\n\t\t}\n",
+      "to": "\t\tif false {\n\t\t\treturn SessionExpiredRefusal\n\t\t}\n",
+      "rule": "Auto-resume must never fire when the session is already expired.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/turn:law:FireResumeRefusesExpiredArmed"
+        ]
+      },
+      "killers": [
+        "modules/atlas/turn:law:FireResumeRefusesExpiredArmed"
+      ]
+    },
+    {
+      "name": "atlas-core-session-mcp-accepts-expired-token",
+      "origin": "ATLAS-CORE",
+      "file": "modules/atlas/session/session.ergo",
+      "from": "\t\tif IsTokenExpiredAt(s.Token, call.NowMs) {\n\t\t\treturn McpAuthDenied{Reason: \"idle_expired\"}\n\t\t}\n",
+      "to": "\t\tif false {\n\t\t\treturn McpAuthDenied{Reason: \"idle_expired\"}\n\t\t}\n",
+      "rule": "Per-thread /mcp tokens expire after 24 hours idle without a real turn touch.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/session:SessionTokenNeverExtendedByMcpCallsAndExpiresAt24h"
+        ]
+      },
+      "killers": [
+        "modules/atlas/session:SessionTokenNeverExtendedByMcpCallsAndExpiresAt24h"
+      ]
+    },
+    {
+      "name": "atlas-core-rotation-switches-fixed-account",
+      "origin": "ATLAS-CORE",
+      "file": "modules/atlas/session/rotation.ergo",
+      "from": "\t\tif sw.Target != pinned {\n\t\t\treturn FixedAccountPolicyRefusal{Pinned: pinned}\n\t\t}\n",
+      "to": "\t\tif false && sw.Target != pinned {\n\t\t\treturn FixedAccountPolicyRefusal{Pinned: pinned}\n\t\t}\n",
+      "rule": "Threads configured with RotationFixed must never move off their pinned account.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/session:law:RotationLifecycle.FixedAccountNeverMoves"
+        ]
+      },
+      "killers": [
+        "modules/atlas/session:law:RotationLifecycle.FixedAccountNeverMoves"
+      ]
+    },
+    {
+      "name": "atlas-core-rotation-switches-mid-turn",
+      "origin": "ATLAS-CORE",
+      "file": "modules/atlas/session/rotation.ergo",
+      "from": "func stepSwitchAccount(s RotationState, sw ActPoolSwitchAccount) RotationState fails RotationRefusal {\n\tif s.InTurn {\n\t\treturn RotationBlockedMidTurn\n\t}\n",
+      "to": "func stepSwitchAccount(s RotationState, sw ActPoolSwitchAccount) RotationState fails RotationRefusal {\n\tif false && s.InTurn {\n\t\treturn RotationBlockedMidTurn\n\t}\n",
+      "rule": "Account rotation must never occur while a turn is active on the thread.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/session:RotationNeverPlacesOnLimitedAndNeverSwitchesMidTurn"
+        ]
+      },
+      "killers": [
+        "modules/atlas/session:RotationNeverPlacesOnLimitedAndNeverSwitchesMidTurn"
+      ]
+    },
+    {
+      "name": "atlas-core-thread-allows-concurrent-turns",
+      "origin": "ATLAS-CORE",
+      "file": "modules/atlas/thread/thread.ergo",
+      "from": "func StartTurnOnThread(t Thread, turnID turn.TurnID, nowMs int64) Thread fails ThreadRefusal {\n\tif t.Archived {\n\t\treturn ThreadArchivedRefusal{ID: t.ID}\n\t}\n\tif IsThreadInTurn(t) {\n\t\treturn TurnAlreadyActiveOnThread{ID: t.ID}\n\t}\n",
+      "to": "func StartTurnOnThread(t Thread, turnID turn.TurnID, nowMs int64) Thread fails ThreadRefusal {\n\tif t.Archived {\n\t\treturn ThreadArchivedRefusal{ID: t.ID}\n\t}\n\tif false && IsThreadInTurn(t) {\n\t\treturn TurnAlreadyActiveOnThread{ID: t.ID}\n\t}\n",
+      "rule": "A single thread must never run two concurrent active turns.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/thread:law:ThreadLifecycle.NoConcurrentTurnsOnThread"
+        ]
+      },
+      "killers": [
+        "modules/atlas/thread:law:ThreadLifecycle.NoConcurrentTurnsOnThread"
+      ]
+    },
+    {
+      "name": "atlas-core-thread-link-origin-bypasses-mcp-fence",
+      "origin": "ATLAS-CORE",
+      "file": "modules/atlas/thread/thread.ergo",
+      "from": "\t\tcase OriginMcpScoped as scoped:\n\t\t\tmcp.ThreadID == scoped.BoundThread && mcp.ThreadID == t.ID\n",
+      "to": "\t\tcase OriginMcpScoped:\n\t\t\ttrue\n",
+      "rule": "D63 LinkOrigin fencing must reject limited /mcp callers for any thread outside their bound scope.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/thread:law:ThreadLifecycle.LinkOriginFencesLimitedCallers"
+        ]
+      },
+      "killers": [
+        "modules/atlas/thread:law:ThreadLifecycle.LinkOriginFencesLimitedCallers"
+      ]
+    },
+    {
+      "name": "atlas-core-subagent-allows-handback-with-open-handles",
+      "origin": "ATLAS-CORE",
+      "file": "modules/atlas/subagent/tree.ergo",
+      "from": "\tif HasOpenHandles(node) {\n\t\treturn OpenHandlesBlockHandBack{ID: nodeID, Count: node.OpenHandles.Len()}\n\t}\n",
+      "to": "\tif false && HasOpenHandles(node) {\n\t\treturn OpenHandlesBlockHandBack{ID: nodeID, Count: node.OpenHandles.Len()}\n\t}\n",
+      "rule": "A subagent child must achieve zero final hand-back while still holding open handles.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/subagent:law:SubagentLifecycle.ZeroChildHandBackWithOpenHandles"
+        ]
+      },
+      "killers": [
+        "modules/atlas/subagent:law:SubagentLifecycle.ZeroChildHandBackWithOpenHandles"
+      ]
+    },
+    {
+      "name": "atlas-core-subagent-allows-sibling-subtree-control",
+      "origin": "ATLAS-CORE",
+      "file": "modules/atlas/subagent/tree.ergo",
+      "from": "\tif !IsDescendant(tree, caller, target) {\n\t\treturn OutsideSubtreeScope{Caller: caller, Target: target}\n\t}\n",
+      "to": "\tif false {\n\t\treturn OutsideSubtreeScope{Caller: caller, Target: target}\n\t}\n",
+      "rule": "Subagent control operations must stay strictly inside the caller's own descendant subtree.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/subagent:law:SubagentLifecycle.OnlyInOwnSubtree"
+        ]
+      },
+      "killers": [
+        "modules/atlas/subagent:law:SubagentLifecycle.OnlyInOwnSubtree"
+      ]
+    },
+    {
+      "name": "atlas-core-reconcile-drops-live-foreign-calls",
+      "origin": "ATLAS-CORE",
+      "file": "modules/atlas/reconcile/reconcile.ergo",
+      "from": "\t\tlet isForeignLive = h.Owner != snap.BootingOwner && containsOwner(snap.LiveForeignOwners, h.Owner)\n",
+      "to": "\t\tlet isForeignLive = false\n",
+      "rule": "BootReconcile must leave open KindCall handles owned by live peer owners untouched.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/reconcile:law:BootReconcileLifecycle.OtherOwnerReloadKeepsLiveCalls"
+        ]
+      },
+      "killers": [
+        "modules/atlas/reconcile:law:BootReconcileLifecycle.OtherOwnerReloadKeepsLiveCalls"
+      ]
+    },
+    {
+      "name": "atlas-core-reconcile-replays-delivered-wake",
+      "origin": "ATLAS-CORE",
+      "file": "modules/atlas/reconcile/reconcile.ergo",
+      "from": "\t\tif w.Delivered || containsString(deliveredIDs, w.DeliveryID) {\n",
+      "to": "\t\tif false {\n",
+      "rule": "BootReconcile must never re-deliver wakes whose immutable DeliveryID was already delivered.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/reconcile:law:ReconcileDeduplicatesWakesByDeliveryID"
+        ]
+      },
+      "killers": [
+        "modules/atlas/reconcile:law:ReconcileDeduplicatesWakesByDeliveryID"
+      ]
+    },
+    {
+      "name": "atlas-core-cutover-allows-abort-after-commit",
+      "origin": "ATLAS-CORE",
+      "file": "modules/atlas/cutover/cutover.ergo",
+      "from": "\tcase ActAbortBeforeCommit:\n\t\tif s.CommitPersisted {\n\t\t\treturn AbortBlockedAfterCommit\n\t\t}\n",
+      "to": "\tcase ActAbortBeforeCommit:\n\t\tif false {\n\t\t\treturn AbortBlockedAfterCommit\n\t\t}\n",
+      "rule": "Cutover must refuse rollback once CommitPersisted has recorded New ownership.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/cutover:law:AbortForbiddenOnceCommitPersisted"
+        ]
+      },
+      "killers": [
+        "modules/atlas/cutover:law:AbortForbiddenOnceCommitPersisted"
+      ]
+    },
+    {
+      "name": "atlas-core-cutover-allows-old-act-in-transfer",
+      "origin": "ATLAS-CORE",
+      "file": "modules/atlas/cutover/cutover.ergo",
+      "from": "\t\tcase CutoverTransfer, CutoverCommitted, CutoverDone:\n\t\t\tSplitBrainRejected{Reason: \"old_fenced_in_transfer\"}\n",
+      "to": "\t\tcase CutoverTransfer, CutoverCommitted, CutoverDone:\n\t\t\ts\n",
+      "rule": "Cutover must fence Old from mutating state in transfer and after commit.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/cutover:law:CutoverLifecycle.NoSplitBrainAfterCommit"
+        ]
+      },
+      "killers": [
+        "modules/atlas/cutover:law:CutoverLifecycle.NoSplitBrainAfterCommit"
+      ]
+    },
+    {
+      "name": "atlas-store-idempotent-cmd-ignores-payload",
+      "origin": "ATLAS-STORE",
+      "file": "modules/atlas/memory/decide.ergo",
+      "from": "\t\tif rec.Value.Command == env.Command {\n\t\t\treturn []Event{}\n\t\t}\n\t\treturn CommandReused{ID: env.ID}\n",
+      "to": "\t\tif rec.Value.Command == env.Command {\n\t\t\treturn []Event{}\n\t\t}\n\t\treturn []Event{}\n",
+      "rule": "Reusing a committed CommandID with a different payload must fail CommandReused rather than acting as an idempotent no-op.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/memory:law:Store.StoreIdempotentExecute"
+        ]
+      },
+      "killers": [
+        "modules/atlas/memory:law:Store.StoreIdempotentExecute"
+      ]
+    },
+    {
+      "name": "atlas-store-lease-fence-allows-stale-owner",
+      "origin": "ATLAS-STORE",
+      "file": "modules/atlas/memory/decide.ergo",
+      "from": "\tif lease.Owner != fence.ExpectedOwner || lease.Epoch != fence.ExpectedEpoch || lease.FencingToken < fence.MinFencingToken {\n\t\treturn LeaseFenced{LeaseID: fence.LeaseID, ActiveEpoch: lease.Epoch, ActiveToken: lease.FencingToken}\n\t}\n",
+      "to": "\tif false {\n\t\treturn LeaseFenced{LeaseID: fence.LeaseID, ActiveEpoch: lease.Epoch, ActiveToken: lease.FencingToken}\n\t}\n",
+      "rule": "Fenced writes must fail LeaseFenced when owner, epoch, or fencing token mismatches the durable lease.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/memory:law:Store.StoreLeaseFencesStaleOwner"
+        ]
+      },
+      "killers": [
+        "modules/atlas/memory:law:Store.StoreLeaseFencesStaleOwner"
+      ]
+    },
+    {
+      "name": "atlas-store-lease-fence-allows-transfer-window",
+      "origin": "ATLAS-STORE",
+      "file": "modules/atlas/memory/decide.ergo",
+      "from": "\tif lease.Phase == cutover.CutoverTransfer {\n\t\treturn LeaseFenced{LeaseID: fence.LeaseID, ActiveEpoch: lease.Epoch, ActiveToken: lease.FencingToken}\n\t}\n",
+      "to": "\tif false {\n\t\treturn LeaseFenced{LeaseID: fence.LeaseID, ActiveEpoch: lease.Epoch, ActiveToken: lease.FencingToken}\n\t}\n",
+      "rule": "Fenced writes must fail LeaseFenced while the lease is in CutoverTransfer handoff.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/memory:TestMemStoreBoundsAndNegativeGuards"
+        ]
+      },
+      "killers": [
+        "modules/atlas/memory:TestMemStoreBoundsAndNegativeGuards"
+      ]
+    },
+    {
+      "name": "atlas-store-hold-wake-before-retry-at",
+      "origin": "ATLAS-STORE",
+      "file": "modules/atlas/memory/decide.ergo",
+      "from": "\t\t\t\tif env.AtMs < cur.RetryAtMs {\n\t\t\t\t\treturn InvalidTransition{From: \"hold_waiting_before_retry\", Action: \"wake_hold\"}\n\t\t\t\t}\n",
+      "to": "\t\t\t\tif false {\n\t\t\t\t\treturn InvalidTransition{From: \"hold_waiting_before_retry\", Action: \"wake_hold\"}\n\t\t\t\t}\n",
+      "rule": "Waiting quota PoolHolds must reject HoldActionWake prior to RetryAtMs.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/memory:TestMemStoreBoundsAndNegativeGuards"
+        ]
+      },
+      "killers": [
+        "modules/atlas/memory:TestMemStoreBoundsAndNegativeGuards"
+      ]
+    },
+    {
+      "name": "atlas-store-pool-reset-double-claim",
+      "origin": "ATLAS-STORE",
+      "file": "modules/atlas/memory/decide.ergo",
+      "from": "\t\tmatch s.ResetClaims.Get(ck) {\n\t\tcase option.Some[ResetClaim]:\n\t\t\treturn AlreadyExists{Scope: \"reset_claim\", Key: ck}\n\t\tcase option.None:\n\t\t}\n",
+      "to": "\t\tmatch s.ResetClaims.Get(ck) {\n\t\tcase option.Some[ResetClaim]:\n\t\tcase option.None:\n\t\t}\n",
+      "rule": "Pool reset dispatch claims must accept at most one winner per (account, window_kind, period_key).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/memory:MemStoreLinearizesConcurrentOps"
+        ]
+      },
+      "killers": [
+        "modules/atlas/memory:MemStoreLinearizesConcurrentOps"
+      ]
+    },
+    {
+      "name": "atlas-store-pool-inflight-allows-negative",
+      "origin": "ATLAS-STORE",
+      "file": "modules/atlas/memory/decide.ergo",
+      "from": "\t\tlet nextInflight = acc.InflightStarts + cmd.Delta\n\t\tif nextInflight < 0 {\n\t\t\treturn InvalidTransition{From: \"inflight_zero\", Action: \"decrement_inflight\"}\n\t\t}\n",
+      "to": "\t\tlet nextInflight = acc.InflightStarts + cmd.Delta\n",
+      "rule": "PoolAccount.InflightStarts must never decrement below zero.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/memory:TestMemStoreBoundsAndNegativeGuards"
+        ]
+      },
+      "killers": [
+        "modules/atlas/memory:TestMemStoreBoundsAndNegativeGuards"
+      ]
+    },
+    {
+      "name": "atlas-store-kernel-snapshot-exceeds-cap",
+      "origin": "ATLAS-STORE",
+      "file": "modules/atlas/memory/decide.ergo",
+      "from": "\t\tif cmd.SnapshotBytes < 0 || cmd.SnapshotBytes > MaxKernelSnapshotBytes() {\n\t\t\treturn InvalidInput{Field: \"snapshot_bytes\", Reason: \"snapshot bytes outside 0..131072\"}\n\t\t}\n",
+      "to": "\t\tif cmd.SnapshotBytes < 0 {\n\t\t\treturn InvalidInput{Field: \"snapshot_bytes\", Reason: \"snapshot bytes outside 0..131072\"}\n\t\t}\n",
+      "rule": "Kernel snapshots exceeding MaxKernelSnapshotBytes must be refused.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/memory:TestMemStoreBoundsAndNegativeGuards"
+        ]
+      },
+      "killers": [
+        "modules/atlas/memory:TestMemStoreBoundsAndNegativeGuards"
+      ]
+    },
+    {
+      "name": "atlas-store-kernel-root-share-flag-dropped",
+      "origin": "ATLAS-STORE",
+      "file": "modules/atlas/memory/decide.ergo",
+      "from": "\t\tlet flagged = nextActive*int64(100) >= KernelRootSharePct()*KernelRootWindowMs()\n",
+      "to": "\t\tlet flagged = false\n",
+      "rule": "Kernel cuts breaching the hourly root execution share threshold must flag KernelRootUsage and KernelCutJournal.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/memory:TestMemStoreSubagentsHandlesWakesHoldsQuestionsAndPool"
+        ]
+      },
+      "killers": [
+        "modules/atlas/memory:TestMemStoreSubagentsHandlesWakesHoldsQuestionsAndPool"
+      ]
+    },
+    {
+      "name": "atlas-store-query-active-push-ignores-end-bound",
+      "origin": "ATLAS-STORE",
+      "file": "modules/atlas/memory/queries.ergo",
+      "from": "\t\t\tif !pv.Cancelled && nowMs >= pv.StartsAtMs && nowMs < pv.EndsAtMs {\n\t\t\t\tactivePushes = activePushes.Append(pv)\n\t\t\t}\n",
+      "to": "\t\t\tif !pv.Cancelled && nowMs >= pv.StartsAtMs && nowMs <= pv.EndsAtMs {\n\t\t\t\tactivePushes = activePushes.Append(pv)\n\t\t\t}\n",
+      "rule": "Time-boxed OwnerPush windows are half-open [StartsAtMs, EndsAtMs) and expire at EndsAtMs.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/memory:TestMemStoreBoundsAndNegativeGuards"
+        ]
+      },
+      "killers": [
+        "modules/atlas/memory:TestMemStoreBoundsAndNegativeGuards"
+      ]
+    },
+    {
+      "name": "atlas-store-query-due-hold-skips-retry-equality",
+      "origin": "ATLAS-STORE",
+      "file": "modules/atlas/memory/queries.ergo",
+      "from": "\t\t\tif hv.Status == HoldWaiting && nowMs >= hv.RetryAtMs {\n\t\t\t\tdueHolds = dueHolds.Append(hv)\n\t\t\t}\n",
+      "to": "\t\t\tif hv.Status == HoldWaiting && nowMs > hv.RetryAtMs {\n\t\t\t\tdueHolds = dueHolds.Append(hv)\n\t\t\t}\n",
+      "rule": "PoolHolds become due cleanly at nowMs == RetryAtMs.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/memory:TestMemStoreBoundsAndNegativeGuards"
+        ]
+      },
+      "killers": [
+        "modules/atlas/memory:TestMemStoreBoundsAndNegativeGuards"
+      ]
+    },
+    {
+      "name": "atlas-store-sqlite-skip-command-reused",
+      "origin": "ATLAS-STORE",
+      "file": "modules/atlas/sqlite/store.ergo",
+      "from": "\t\tif storedDigest == digest && storedJSON == payloadJSON {\n\t\t\tlet curSeq = try lastSeqTx()\n\t\t\treturn memory.ExecuteResult{Seq: curSeq, Events: []memory.Event{}, Duplicate: true}\n\t\t}\n\t\treturn memory.CommandReused{ID: env.ID}\n",
+      "to": "\t\tif storedDigest == digest && storedJSON == payloadJSON {\n\t\t\tlet curSeq = try lastSeqTx()\n\t\t\treturn memory.ExecuteResult{Seq: curSeq, Events: []memory.Event{}, Duplicate: true}\n\t\t}\n\t\treturn memory.ExecuteResult{Seq: try lastSeqTx(), Events: []memory.Event{}, Duplicate: true}\n",
+      "rule": "SQLite store must return CommandReused when an existing CommandID is replayed with a differing payload.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/sqlite:law:memory.Store.StoreIdempotentExecute"
+        ]
+      },
+      "killers": [
+        "modules/atlas/sqlite:law:memory.Store.StoreIdempotentExecute"
+      ]
+    },
+    {
+      "name": "atlas-store-sqlite-scope-drops-lease-fence",
+      "origin": "ATLAS-STORE",
+      "file": "modules/atlas/sqlite/sqlite_scope.ergo",
+      "from": "\tlet s0 = match env.LeaseFence {\n\tcase option.Some[memory.LeaseFenceCheck] as f:\n\t\ttry loadOneLeaseScopeTx(base, f.Value.LeaseID)\n\tcase option.None:\n\t\tbase\n\t}\n",
+      "to": "\tlet s0 = match env.LeaseFence {\n\tcase option.Some[memory.LeaseFenceCheck]:\n\t\tbase\n\tcase option.None:\n\t\tbase\n\t}\n",
+      "rule": "SQLite write scope loader must load the fenced lease record before calling Decide.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/sqlite:law:memory.Store.StoreLeaseFencesStaleOwner"
+        ]
+      },
+      "killers": [
+        "modules/atlas/sqlite:law:memory.Store.StoreLeaseFencesStaleOwner"
+      ]
+    },
+    {
+      "name": "atlas-store-sqlite-schema-fence-bypass",
+      "origin": "ATLAS-STORE",
+      "file": "modules/atlas/sqlite/tables.ergo",
+      "from": "\t\tif metaVer != CurrentSchemaVersion() || userVer != metaVer {\n\t\t\treturn memory.StoreFailed{Reason: \"unsupported schema version: user_version=\\(userVer) meta=\\(metaVer)\"}\n\t\t}\n",
+      "to": "\t\tif false {\n\t\t\treturn memory.StoreFailed{Reason: \"unsupported schema version: user_version=\\(userVer) meta=\\(metaVer)\"}\n\t\t}\n",
+      "rule": "SQLite store must refuse opening databases whose schema_meta or user_version does not match CurrentSchemaVersion.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/sqlite:law:PersistenceChecks.SchemaVersionFenceRefusesFutureVersion"
+        ]
+      },
+      "killers": [
+        "modules/atlas/sqlite:law:PersistenceChecks.SchemaVersionFenceRefusesFutureVersion"
+      ]
+    },
+    {
+      "name": "atlas-store-sqlite-user-version-without-meta-allowed",
+      "origin": "ATLAS-STORE",
+      "file": "modules/atlas/sqlite/tables.ergo",
+      "from": "\tif userVer != 0 {\n\t\treturn memory.StoreFailed{Reason: \"unsupported schema user_version=\\(userVer) without schema_meta\"}\n\t}\n",
+      "to": "\tif false {\n\t\treturn memory.StoreFailed{Reason: \"unsupported schema user_version=\\(userVer) without schema_meta\"}\n\t}\n",
+      "rule": "SQLite store must refuse non-zero PRAGMA user_version databases lacking schema_meta.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/sqlite:law:PersistenceChecks.SchemaVersionFenceRefusesFutureVersion"
+        ]
+      },
+      "killers": [
+        "modules/atlas/sqlite:law:PersistenceChecks.SchemaVersionFenceRefusesFutureVersion"
+      ]
+    },
+    {
+      "name": "atlas-store-sqlite-prompt-queue-skips-delete",
+      "origin": "ATLAS-STORE",
+      "file": "modules/atlas/sqlite/sqlite_apply.ergo",
+      "from": "\tlet _ = try execTx(\"DELETE FROM prompt_queue WHERE thread_id = ?\", []sql.Value{sql.Text{S: string(t.ID)}})\n",
+      "to": "\tlet _ = try execTx(\"DELETE FROM prompt_queue WHERE thread_id = ? AND 1 = 0\", []sql.Value{sql.Text{S: string(t.ID)}})\n",
+      "rule": "Thread prompt_queue projection must clear stale queue entries on rewrite to avoid phantom queued prompts.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/sqlite:law:PersistenceChecks.CrashReopenPreservesLeasesWakesHoldsAndJournals",
+          "modules/atlas/sqlite:law:PersistenceChecks.SqliteAgreesWithMemory"
+        ]
+      },
+      "killers": [
+        "modules/atlas/sqlite:law:PersistenceChecks.CrashReopenPreservesLeasesWakesHoldsAndJournals"
+      ]
+    },
+    {
+      "name": "atlas-store-sqlite-boot-drops-lost-wake-flag",
+      "origin": "ATLAS-STORE",
+      "file": "modules/atlas/sqlite/sqlite_apply.ergo",
+      "from": "\t\t\tlostSessions = lostSessions.Put(sid, true)\n\t\t}\n\t\ttry settleHandleSQL(hid, handle.DispLost, true)\n",
+      "to": "\t\t\tlostSessions = lostSessions.Put(sid, true)\n\t\t}\n\t\ttry settleHandleSQL(hid, handle.DispLost, false)\n",
+      "rule": "BootReconcile SQLite projection must persist wake_emitted = 1 when settling lost KindCall handles.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/sqlite:law:PersistenceChecks.CrashReopenPreservesLeasesWakesHoldsAndJournals"
+        ]
+      },
+      "killers": [
+        "modules/atlas/sqlite:law:PersistenceChecks.CrashReopenPreservesLeasesWakesHoldsAndJournals"
+      ]
+    },
+    {
+      "name": "atlas-api-hmac-equal-skipped",
+      "origin": "ATLAS-API",
+      "file": "modules/atlas/api/mcp_auth.ergo",
+      "from": "\t\t\tif rec.Value.Digest.Len() == 32 && hmac.Equal(candidateDigest, rec.Value.Digest) {\n",
+      "to": "\t\t\tif rec.Value.Digest.Len() == 32 || hmac.Equal(candidateDigest, rec.Value.Digest) {\n",
+      "rule": "Bearer authentication must verify SHA-256 token digests with constant-time hmac.Equal rather than accepting any 32-byte digest record.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/api:law:McpAuthDigestScopingIdleExpiryRevokeAndRotation",
+          "modules/atlas/api:law:McpHttpEndpointEnforcesBearerAndAudiences"
+        ]
+      },
+      "killers": [
+        "modules/atlas/api:law:McpAuthDigestScopingIdleExpiryRevokeAndRotation",
+        "modules/atlas/api:law:McpHttpEndpointEnforcesBearerAndAudiences"
+      ]
+    },
+    {
+      "name": "atlas-api-revoked-token-accepted",
+      "origin": "ATLAS-API",
+      "file": "modules/atlas/api/mcp_auth.ergo",
+      "from": "\tif rec.Revoked {\n\t\treturn McpHttpRejection{Status: 401, Code: \"token_revoked\", Reason: \"bearer token has been revoked\"}\n\t}\n",
+      "to": "\tif false && rec.Revoked {\n\t\treturn McpHttpRejection{Status: 401, Code: \"token_revoked\", Reason: \"bearer token has been revoked\"}\n\t}\n",
+      "rule": "Revoked /mcp bearer tokens must be rejected with HTTP 401 token_revoked after rotation or close.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/api:law:McpAuthDigestScopingIdleExpiryRevokeAndRotation",
+          "modules/atlas/api/serve:law:MemorySurfacesAndHttpMcpWork"
+        ]
+      },
+      "killers": [
+        "modules/atlas/api:law:McpAuthDigestScopingIdleExpiryRevokeAndRotation",
+        "modules/atlas/api/serve:law:MemorySurfacesAndHttpMcpWork"
+      ]
+    },
+    {
+      "name": "atlas-api-wrong-thread-bypass",
+      "origin": "ATLAS-API",
+      "file": "modules/atlas/api/mcp_auth.ergo",
+      "from": "\t\tif rec.ThreadID != target.Value {\n\t\t\treturn McpHttpRejection{Status: 403, Code: \"wrong_thread\", Reason: \"bearer token is not scoped to requested thread\"}\n\t\t}\n",
+      "to": "\t\tif false && rec.ThreadID != target.Value {\n\t\t\treturn McpHttpRejection{Status: 403, Code: \"wrong_thread\", Reason: \"bearer token is not scoped to requested thread\"}\n\t\t}\n",
+      "rule": "Per-thread /mcp routes must reject bearer tokens issued for any other thread with HTTP 403 wrong_thread.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/api:law:McpAuthDigestScopingIdleExpiryRevokeAndRotation",
+          "modules/atlas/api:law:McpHttpEndpointEnforcesBearerAndAudiences"
+        ]
+      },
+      "killers": [
+        "modules/atlas/api:law:McpAuthDigestScopingIdleExpiryRevokeAndRotation",
+        "modules/atlas/api:law:McpHttpEndpointEnforcesBearerAndAudiences"
+      ]
+    },
+    {
+      "name": "atlas-api-idle-24h-not-enforced",
+      "origin": "ATLAS-API",
+      "file": "modules/atlas/api/mcp_auth.ergo",
+      "from": "\tif nowMs-rec.LastTouchedMs >= session.McpTokenIdleExpiryMs() {\n\t\treturn McpHttpRejection{Status: 401, Code: \"token_idle_expired\", Reason: \"bearer token expired after 24h without a turn\"}\n\t}\n",
+      "to": "\tif false && nowMs-rec.LastTouchedMs >= session.McpTokenIdleExpiryMs() {\n\t\treturn McpHttpRejection{Status: 401, Code: \"token_idle_expired\", Reason: \"bearer token expired after 24h without a turn\"}\n\t}\n",
+      "rule": "D11: /mcp bearer credentials must expire after 24h without turn execution and must not be extended by /mcp requests alone.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/api:law:McpAuthDigestScopingIdleExpiryRevokeAndRotation",
+          "modules/atlas/api/serve:law:MemorySurfacesAndHttpMcpWork"
+        ]
+      },
+      "killers": [
+        "modules/atlas/api:law:McpAuthDigestScopingIdleExpiryRevokeAndRotation",
+        "modules/atlas/api/serve:law:MemorySurfacesAndHttpMcpWork"
+      ]
+    },
+    {
+      "name": "atlas-api-outside-audience-thread-tool-allowed",
+      "origin": "ATLAS-API",
+      "file": "modules/atlas/api/mcp_auth.ergo",
+      "from": "\tcase AudienceOutside as out:\n\t\tif IsThreadOnlyTool(toolName) {\n\t\t\treturn option.Some[string]{Value: \"thread-only tool '\\(toolName)' refused for outside caller '\\(out.ClientID)'\"}\n\t\t}\n",
+      "to": "\tcase AudienceOutside as out:\n\t\tif false && IsThreadOnlyTool(toolName) {\n\t\t\treturn option.Some[string]{Value: \"thread-only tool '\\(toolName)' refused for outside caller '\\(out.ClientID)'\"}\n\t\t}\n",
+      "rule": "D13: thread-only tools called by an outside-agent audience must be explicitly refused in the MCP tool handler.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/api:law:McpHttpEndpointEnforcesBearerAndAudiences",
+          "modules/atlas/api/serve:law:MemorySurfacesAndHttpMcpWork"
+        ]
+      },
+      "killers": [
+        "modules/atlas/api:law:McpHttpEndpointEnforcesBearerAndAudiences",
+        "modules/atlas/api/serve:law:MemorySurfacesAndHttpMcpWork"
+      ]
+    },
+    {
+      "name": "atlas-api-cross-thread-tool-arg-bypass",
+      "origin": "ATLAS-API",
+      "file": "modules/atlas/api/mcp_auth.ergo",
+      "from": "\t\tif !isWithinCallerScope(dataStore, caller.ThreadID, target) {\n\t\t\treturn option.Some[string]{Value: \"wrong thread scope: caller '\\(string(caller.ThreadID))' cannot address '\\(string(target))'\"}\n\t\t}\n",
+      "to": "\t\tif false && !isWithinCallerScope(dataStore, caller.ThreadID, target) {\n\t\t\treturn option.Some[string]{Value: \"wrong thread scope: caller '\\(string(caller.ThreadID))' cannot address '\\(string(target))'\"}\n\t\t}\n",
+      "rule": "Scoped thread /mcp callers must be refused when targeting unrelated threadIDs inside MCP tool arguments.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/api:law:McpHttpEndpointEnforcesBearerAndAudiences",
+          "modules/atlas/api/serve:law:MemorySurfacesAndHttpMcpWork"
+        ]
+      },
+      "killers": [
+        "modules/atlas/api:law:McpHttpEndpointEnforcesBearerAndAudiences",
+        "modules/atlas/api/serve:law:MemorySurfacesAndHttpMcpWork"
+      ]
+    },
+    {
+      "name": "atlas-api-archive-skips-token-revoke",
+      "origin": "ATLAS-API",
+      "file": "modules/atlas/api/backend.ergo",
+      "from": "\tlet _ = try execStore(s, meta, memory.CmdArchiveThread{ID: tid})\n\tlet _ = RevokeThreadTokens(s.auth, tid)\n",
+      "to": "\tlet _ = try execStore(s, meta, memory.CmdArchiveThread{ID: tid})\n",
+      "rule": "Archiving/closing a thread must revoke active per-thread /mcp bearer credentials.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/api:law:Api.ApiThreadTurnQueueAndTokenLifecycle",
+          "modules/atlas/api/serve:law:MemorySurfacesAndHttpMcpWork"
+        ]
+      },
+      "killers": [
+        "modules/atlas/api:law:Api.ApiThreadTurnQueueAndTokenLifecycle",
+        "modules/atlas/api/serve:law:MemorySurfacesAndHttpMcpWork"
+      ]
+    },
+    {
+      "name": "atlas-api-wellness-skips-dead-owner-calls",
+      "origin": "ATLAS-API",
+      "file": "modules/atlas/api/wellness.ergo",
+      "from": "\t\t\t\tif policy.LiveOwnersConfigured && !containsString(policy.LiveOwners, handle.OwnerText(hv.Owner)) {\n\t\t\t\t\tdeadCalls = deadCalls + 1\n\t\t\t\t}\n",
+      "to": "\t\t\t\tif false && policy.LiveOwnersConfigured && !containsString(policy.LiveOwners, handle.OwnerText(hv.Owner)) {\n\t\t\t\t\tdeadCalls = deadCalls + 1\n\t\t\t\t}\n",
+      "rule": "WellnessReport must flag open volatile KindCall handles belonging to non-live owners.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/api:law:WellnessDetectsHealthyDegradedAndFailures"
+        ]
+      },
+      "killers": [
+        "modules/atlas/api:law:WellnessDetectsHealthyDegradedAndFailures"
+      ]
+    },
+    {
+      "name": "atlas-api-wellness-skips-host-load-check",
+      "origin": "ATLAS-API",
+      "file": "modules/atlas/api/wellness.ergo",
+      "from": "\tlet lpc = LoadPerCore(rep)\n\tlet loadOK = lpc <= policy.MaxLoadPerCore\n",
+      "to": "\tlet lpc = LoadPerCore(rep)\n\tlet loadOK = true || lpc <= policy.MaxLoadPerCore\n",
+      "rule": "WellnessReport and WellnessMonitor must detect excessive host 1m load-per-core headroom.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/api:law:WellnessDetectsHealthyDegradedAndFailures",
+          "modules/atlas/api:law:WellnessMonitorHysteresisAndPeriodicSchedule"
+        ]
+      },
+      "killers": [
+        "modules/atlas/api:law:WellnessDetectsHealthyDegradedAndFailures",
+        "modules/atlas/api:law:WellnessMonitorHysteresisAndPeriodicSchedule"
+      ]
+    },
+    {
+      "name": "atlas-api-host-capacity-allows-invalid-bounds",
+      "origin": "ATLAS-API",
+      "file": "modules/atlas/api/host_capacity.ergo",
+      "from": "\tif r.MemTotalBytes < int64(0) || r.MemAvailableBytes < int64(0) || r.MemAvailableBytes > r.MemTotalBytes || r.MemAvailGiB < 0.0 {\n\t\treturn false\n\t}\n",
+      "to": "\tif r.MemTotalBytes < int64(0) || r.MemAvailableBytes < int64(0) || r.MemAvailGiB < 0.0 {\n\t\treturn false\n\t}\n",
+      "rule": "HostCapacity must validate that available memory does not exceed total host memory.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/api:law:HostCapacityRejectsInvalidStaticStatus"
+        ]
+      },
+      "killers": [
+        "modules/atlas/api:law:HostCapacityRejectsInvalidStaticStatus"
+      ]
+    },
+    {
+      "name": "atlas-api-bind-allows-wildcard",
+      "origin": "ATLAS-API",
+      "file": "modules/atlas/api/serve/server.ergo",
+      "from": "\tif strings.EqualFold(host, \"localhost\") || host == \"::1\" || strings.HasPrefix(host, \"127.\") {\n\t\treturn true\n\t}\n",
+      "to": "\tif strings.EqualFold(host, \"localhost\") || host == \"::1\" || host == \"0.0.0.0\" || strings.HasPrefix(host, \"127.\") {\n\t\treturn true\n\t}\n",
+      "rule": "HTTP server bind policy must refuse wildcard 0.0.0.0 addresses and permit only loopback or Tailscale CGNAT.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/api/serve:law:BindPolicyEnforcesLoopbackAndTailnet"
+        ]
+      },
+      "killers": [
+        "modules/atlas/api/serve:law:BindPolicyEnforcesLoopbackAndTailnet"
+      ]
+    },
+    {
+      "name": "atlas-pool-weekly-target-over-99",
+      "origin": "ATLAS-POOL",
+      "file": "modules/atlas/pool/pace_line.ergo",
+      "decl": "WeeklyTargetPpm",
+      "from": "func WeeklyTargetPpm() int64 { int64(990000) }",
+      "to": "func WeeklyTargetPpm() int64 { int64(1000000) }",
+      "rule": "Shared fleet weekly pace line targets 99% of capacity, never 100%.",
+      "killers": [
+        "modules/atlas/pool:law:PaceLineUsesTarget99AndLeeway5"
+      ]
+    },
+    {
+      "name": "atlas-pool-weekly-leeway-not-5",
+      "origin": "ATLAS-POOL",
+      "file": "modules/atlas/pool/pace_line.ergo",
+      "decl": "WeeklyLeewayPpm",
+      "from": "func WeeklyLeewayPpm() int64 { int64(50000) }",
+      "to": "func WeeklyLeewayPpm() int64 { int64(0) }",
+      "rule": "Shared weekly pace model grants 5% (50,000 ppm) shared fleet leeway.",
+      "killers": [
+        "modules/atlas/pool:law:PaceLineUsesTarget99AndLeeway5"
+      ]
+    },
+    {
+      "name": "atlas-pool-claim-lowers-pace-line",
+      "origin": "ATLAS-POOL",
+      "file": "modules/atlas/pool/pace_line.ergo",
+      "decl": "LineOf",
+      "from": "\t\tcmp.Max(nat, rebased)",
+      "to": "\t\trebased",
+      "rule": "Rebasing or claiming on an account must never lower its natural pace line.",
+      "killers": [
+        "modules/atlas/pool:law:ClaimNeverLowersPaceLine"
+      ]
+    },
+    {
+      "name": "atlas-pool-soonest-reset-reversed",
+      "origin": "ATLAS-POOL",
+      "file": "modules/atlas/pool/pace_line.ergo",
+      "decl": "compareRankedAccounts",
+      "from": "\tif a.WeeklyResetAtMs != b.WeeklyResetAtMs {\n\t\treturn cmp.Compare(a.WeeklyResetAtMs, b.WeeklyResetAtMs)\n\t}",
+      "to": "\tif a.WeeklyResetAtMs != b.WeeklyResetAtMs {\n\t\treturn cmp.Compare(b.WeeklyResetAtMs, a.WeeklyResetAtMs)\n\t}",
+      "rule": "Eligible under-line accounts must be preferred in soonest-resetting ascending order.",
+      "killers": [
+        "modules/atlas/pool:law:SoonestResettingUnderLineChosenFirst",
+        "modules/atlas/pool:PaceLinePlacementAndInflightIntegration"
+      ]
+    },
+    {
+      "name": "atlas-pool-inflight-spend-ignored",
+      "origin": "ATLAS-POOL",
+      "file": "modules/atlas/pool/pace_line.ergo",
+      "decl": "FleetInflightSpend",
+      "from": "\t\t\tif s.StartedAtMs <= nowMs && nowMs < EffectiveSettlesAtMs(s, skewMs) && s.EstimatedCostPpm > int64(0) {\n\t\t\t\ttotal = total + s.EstimatedCostPpm\n\t\t\t}",
+      "to": "\t\t\tif s.StartedAtMs <= nowMs && nowMs < EffectiveSettlesAtMs(s, skewMs) && s.EstimatedCostPpm > int64(0) {\n\t\t\t\ttotal = total + int64(0)\n\t\t\t}",
+      "rule": "Fleet pace admission must count unsettled starts (inflightSpend) to prevent concurrent double-spend.",
+      "killers": [
+        "modules/atlas/pool:law:FleetInflightSpendBlocksConcurrentDoubleSpend",
+        "modules/atlas/pool:law:PoolHoldAndPaceLifecycle.FleetSpendCountsInflight"
+      ]
+    },
+    {
+      "name": "atlas-pool-refusal-returns-now-as-retry-at",
+      "origin": "ATLAS-POOL",
+      "file": "modules/atlas/pool/pace_line.ergo",
+      "decl": "Admit",
+      "from": "\t\treturn AdmitHeld{RetryAtMs: earliestCatchUpOrHardRetry(ranked, ledger, req), Reason: reason}",
+      "to": "\t\treturn AdmitHeld{RetryAtMs: req.NowMs, Reason: reason}",
+      "rule": "Door refusal must name a concrete retryAt strictly in the future (RetryAtMs > nowMs).",
+      "killers": [
+        "modules/atlas/pool:law:DoorRefusalAlwaysNamesFutureRetryAt",
+        "modules/atlas/pool:PaceLinePlacementAndInflightIntegration"
+      ]
+    },
+    {
+      "name": "atlas-pool-early-wake-before-opening",
+      "origin": "ATLAS-POOL",
+      "file": "modules/atlas/pool/hold_wake.ergo",
+      "decl": "EvaluateHoldWake",
+      "from": "\t\tif nowMs < hold.RetryAtMs {\n\t\t\treturn (hold, ledger, WakeEffectNone)\n\t\t}",
+      "to": "\t\tif nowMs < int64(0) {\n\t\t\treturn (hold, ledger, WakeEffectNone)\n\t\t}",
+      "rule": "Held turns must never wake before RetryAtMs opens.",
+      "killers": [
+        "modules/atlas/pool:HoldWakeDeduplicatesAtOpeningBlocksEarlyAndStopsGoneChild",
+        "modules/atlas/pool:law:PoolHoldAndPaceLifecycle.NeverWakeBeforeOpening"
+      ]
+    },
+    {
+      "name": "atlas-pool-double-wake-lost-reply",
+      "origin": "ATLAS-POOL",
+      "file": "modules/atlas/pool/hold_wake.ergo",
+      "decl": "RecordDelivery",
+      "from": "\tif HasDelivery(ledger, deliveryID) {\n\t\treturn (ledger, false)\n\t}",
+      "to": "\tif !HasDelivery(ledger, deliveryID) && atMs < int64(0) {\n\t\treturn (ledger, false)\n\t}",
+      "rule": "Atomic wakeDeliveryId ledger must block double-wake at now == retryAt even after lost reply.",
+      "killers": [
+        "modules/atlas/pool:HoldWakeDeduplicatesAtOpeningBlocksEarlyAndStopsGoneChild",
+        "modules/atlas/pool:law:PoolHoldAndPaceLifecycle.OneWakeAtExactOpening"
+      ]
+    },
+    {
+      "name": "atlas-pool-gone-child-duplicate-parent-notice",
+      "origin": "ATLAS-POOL",
+      "file": "modules/atlas/pool/hold_wake.ergo",
+      "decl": "ProbeChildGoneHold",
+      "from": "\t\tif marked.ParentNotified || HasDelivery(ledger, marked.GoneDeliveryID) {\n\t\t\tlet synced = TurnHold{..marked, ParentNotified: true, UpdatedAtMs: nowMs}\n\t\t\treturn (synced, ledger, WakeEffectNone)\n\t\t}",
+      "to": "\t\tif nowMs < int64(0) {\n\t\t\tlet synced = TurnHold{..marked, ParentNotified: true, UpdatedAtMs: nowMs}\n\t\t\treturn (synced, ledger, WakeEffectNone)\n\t\t}",
+      "rule": "Gone held child must notify its parent at most once without duplicate notices.",
+      "killers": [
+        "modules/atlas/pool:HoldWakeDeduplicatesAtOpeningBlocksEarlyAndStopsGoneChild",
+        "modules/atlas/pool:law:PoolHoldAndPaceLifecycle.GoneChildNotWoken"
+      ]
+    },
+    {
+      "name": "atlas-pool-gone-child-phantom-wake",
+      "origin": "ATLAS-POOL",
+      "file": "modules/atlas/pool/rotation_bridge.ergo",
+      "decl": "EvaluateGoneChildHoldWake",
+      "from": "\tlet nh, nl, eff = ProbeChildGoneHold(hold, ledger, nowMs)",
+      "to": "\tlet nh, nl, eff = EvaluateHoldWake(hold, ledger, nowMs)",
+      "rule": "Gone held child must never receive a phantom wake.",
+      "killers": [
+        "modules/atlas/pool:RotationAndLimitBridgeIntegration"
+      ]
+    },
+    {
+      "name": "atlas-pool-gone-archived-child-woken-in-store",
+      "origin": "ATLAS-POOL",
+      "file": "modules/atlas/pool/store_bridge.ergo",
+      "decl": "ClassifyDueHold",
+      "from": "\tcase option.Some as vw:\n\t\tvw.Value.Thread.Archived",
+      "to": "\tcase option.Some as vw:\n\t\tfalse && vw.Value.Thread.Archived",
+      "rule": "Durable store reconciliation must cancel archived/gone children and emit one parent notice instead of waking them.",
+      "killers": [
+        "modules/atlas/pool:StoreBridgeMemoryPersistenceAndSingleWake",
+        "modules/atlas/pool:law:PoolSqliteChecks.SqlitePoolPersistsAndDedups"
+      ]
+    },
+    {
+      "name": "atlas-pool-pending-question-wakes-hold",
+      "origin": "ATLAS-POOL",
+      "file": "modules/atlas/pool/store_bridge.ergo",
+      "decl": "ClassifyDueHold",
+      "from": "\tif hasOpenQuestionForThread(openQuestions, h.ThreadID) {\n\t\treturn DueActionWaitPendingQuestion\n\t}",
+      "to": "\tif !hasOpenQuestionForThread(openQuestions, h.ThreadID) && openQuestions.Len() < 0 {\n\t\treturn DueActionWaitPendingQuestion\n\t}",
+      "rule": "Open async questions on a held child must block waking until answered.",
+      "killers": [
+        "modules/atlas/pool:StoreBridgeMemoryPersistenceAndSingleWake"
+      ]
+    },
+    {
+      "name": "atlas-pool-duplicate-reset-claim-per-period",
+      "origin": "ATLAS-POOL",
+      "file": "modules/atlas/pool/resets_push.ergo",
+      "decl": "ClaimReset",
+      "from": "\tlet claimKey = ClaimKeyForReset(cand.AccountID, cand.Kind, cand.ResetAtMs)",
+      "to": "\tlet claimKey = \"\\(string(cand.AccountID)):\\(nowMs):\\(ledger.Order.Len())\"",
+      "rule": "Exhaustion reset dispatch allows at most one claim per account, window, and period.",
+      "killers": [
+        "modules/atlas/pool:law:ResetClaimAllowsAtMostOneWinnerPerPeriod",
+        "modules/atlas/pool:ExhaustionResetAndTimeBoxedPushLifecycle"
+      ]
+    },
+    {
+      "name": "atlas-pool-period-jitter-not-absorbed",
+      "origin": "ATLAS-POOL",
+      "file": "modules/atlas/pool/resets_push.ergo",
+      "decl": "PeriodKey",
+      "from": "\t\"\\(PeriodBucketMs(resetAtMs))\"",
+      "to": "\t\"\\(resetAtMs)\"",
+      "rule": "PeriodKey must absorb sub-half-hour provider reset timestamp jitter.",
+      "killers": [
+        "modules/atlas/pool:law:PeriodKeyAbsorbsSubHalfHourJitter"
+      ]
+    },
+    {
+      "name": "atlas-pool-push-active-past-end",
+      "origin": "ATLAS-POOL",
+      "file": "modules/atlas/pool/resets_push.ergo",
+      "decl": "IsPushActiveAt",
+      "from": "\t!push.Cancelled && push.EndsAtMs > push.StartsAtMs && nowMs >= push.StartsAtMs && nowMs < push.EndsAtMs",
+      "to": "\t!push.Cancelled && push.EndsAtMs > push.StartsAtMs && nowMs >= push.StartsAtMs && nowMs <= push.EndsAtMs",
+      "rule": "Time-boxed owner push uses half-open [StartsAtMs, EndsAtMs) and expires strictly at EndsAtMs.",
+      "killers": [
+        "modules/atlas/pool:law:OwnerPushExpiresStrictlyAtEnd",
+        "modules/atlas/pool:ExhaustionResetAndTimeBoxedPushLifecycle"
+      ]
+    },
+    {
+      "name": "atlas-pool-carryover-revives-expired-window",
+      "origin": "ATLAS-POOL",
+      "file": "modules/atlas/pool/windows.ergo",
+      "decl": "carryWindowStatus",
+      "from": "\t\t\tif r.ResetAtMs > nowMs {\n\t\t\t\treturn prev\n\t\t\t}",
+      "to": "\t\t\tif r.ResetAtMs >= int64(0) {\n\t\t\t\treturn prev\n\t\t\t}",
+      "rule": "Carry-over across partial limit updates must never revive expired pre-reset windows.",
+      "killers": [
+        "modules/atlas/pool:law:CarryOverNeverRevivesExpiredWindow"
+      ]
+    },
+    {
+      "name": "atlas-pool-fixed-account-escapes-pin",
+      "origin": "ATLAS-POOL",
+      "file": "modules/atlas/pool/rotation_bridge.ergo",
+      "decl": "selectFixedRotation",
+      "from": "\tlet pinnedReg = UpsertAccount(NewRegistry(), entry)",
+      "to": "\tlet pinnedReg = UpsertAccount(reg, entry)",
+      "rule": "RotationFixed policy must keep placement restricted to FixedAccount without moving to another account.",
+      "killers": [
+        "modules/atlas/pool:law:FixedRotationNeverMovesAndBlocksMidTurn"
+      ]
+    },
+    {
+      "name": "atlas-pool-rotation-allows-mid-turn-switch",
+      "origin": "ATLAS-POOL",
+      "file": "modules/atlas/pool/rotation_bridge.ergo",
+      "decl": "SelectAccountWithRotation",
+      "from": "\tif rot.InTurn {\n\t\treturn session.RotationBlockedMidTurn\n\t}",
+      "to": "\tif rot.InTurn && rot.Switches < 0 {\n\t\treturn session.RotationBlockedMidTurn\n\t}",
+      "rule": "Account rotation must be blocked while a thread turn is active.",
+      "killers": [
+        "modules/atlas/pool:RotationAndLimitBridgeIntegration"
+      ]
+    },
+    {
+      "name": "atlas-kernel-wake-120s-wait-bound",
+      "origin": "ATLAS-KERNEL-WAKE",
+      "file": "modules/atlas/kernel/limits.ergo",
+      "decl": "DefaultWaitMs",
+      "from": "func DefaultWaitMs() int { 120000 }",
+      "to": "func DefaultWaitMs() int { 300000 }",
+      "rule": "Kernel wait budget must stay bounded at 120s (120000ms).",
+      "killers": [
+        "modules/atlas/kernel:law:BoundsMatchSpecLaw",
+        "modules/atlas/kernel:law:CutAtBoundClampingAndTriggerLaw"
+      ]
+    },
+    {
+      "name": "atlas-kernel-wake-30s-compute-bound",
+      "origin": "ATLAS-KERNEL-WAKE",
+      "file": "modules/atlas/kernel/limits.ergo",
+      "decl": "DefaultComputeMs",
+      "from": "func DefaultComputeMs() int { 30000 }",
+      "to": "func DefaultComputeMs() int { 120000 }",
+      "rule": "Kernel synchronous compute bound must stay capped at 30s (30000ms).",
+      "killers": [
+        "modules/atlas/kernel:law:BoundsMatchSpecLaw",
+        "modules/atlas/kernel:law:CutAtBoundClampingAndTriggerLaw"
+      ]
+    },
+    {
+      "name": "atlas-kernel-wake-10m-ask-bound",
+      "origin": "ATLAS-KERNEL-WAKE",
+      "file": "modules/atlas/kernel/limits.ergo",
+      "decl": "DefaultAskMs",
+      "from": "func DefaultAskMs() int { 600000 }",
+      "to": "func DefaultAskMs() int { 120000 }",
+      "rule": "Kernel asking wait bound must be 10m (600000ms).",
+      "killers": [
+        "modules/atlas/kernel:law:BoundsMatchSpecLaw",
+        "modules/atlas/kernel:law:CutAtBoundClampingAndTriggerLaw"
+      ]
+    },
+    {
+      "name": "atlas-kernel-wake-cut-skips-wait-trigger",
+      "origin": "ATLAS-KERNEL-WAKE",
+      "file": "modules/atlas/kernel/limits.ergo",
+      "decl": "ShouldCutAtBound",
+      "from": "\tif inp.ElapsedWaitMs >= inp.WaitBoundMs {\n\t\treturn option.Some[CutReason]{Value: CutWaiting}\n\t}",
+      "to": "\tif false && inp.ElapsedWaitMs >= inp.WaitBoundMs {\n\t\treturn option.Some[CutReason]{Value: CutWaiting}\n\t}",
+      "rule": "Non-automation cells reaching wait bound must cut before entering another wait.",
+      "killers": [
+        "modules/atlas/kernel:law:CutAtBoundClampingAndTriggerLaw"
+      ]
+    },
+    {
+      "name": "atlas-kernel-wake-unfinished-runs-instead-of-handed",
+      "origin": "ATLAS-KERNEL-WAKE",
+      "file": "modules/atlas/kernel/limits.ergo",
+      "decl": "ClassifyUnfinishedOrHanded",
+      "from": "\tif inp.Cut {\n\t\treturn (EvalHanded, true)\n\t}",
+      "to": "\tif inp.Cut {\n\t\treturn (EvalUnfinished, false)\n\t}",
+      "rule": "Cutting a cell with active handles must transition Unfinished -> Handed cleanly.",
+      "killers": [
+        "modules/atlas/kernel:law:UnfinishedVsHandedLaw"
+      ]
+    },
+    {
+      "name": "atlas-kernel-wake-clean-restore-emits-notice",
+      "origin": "ATLAS-KERNEL-WAKE",
+      "file": "modules/atlas/kernel/limits.ergo",
+      "decl": "FormatLostBindingsNotice",
+      "from": "\tif lost.Len() == 0 {\n\t\treturn \"\"\n\t}",
+      "to": "\tif lost.Len() == 0 {\n\t\treturn \"[new kernel; restored]\"\n\t}",
+      "rule": "Clean restore with no lost bindings must emit zero lost-bindings notice.",
+      "killers": [
+        "modules/atlas/kernel:law:LostBindingsNoticeBoundedAndGuarded",
+        "modules/atlas/kernel:law:CleanVsLostRestoreNoticeLaw"
+      ]
+    },
+    {
+      "name": "atlas-kernel-wake-lost-bindings-exceeds-160",
+      "origin": "ATLAS-KERNEL-WAKE",
+      "file": "modules/atlas/kernel/limits.ergo",
+      "decl": "MaxLostBindingsNoticeChars",
+      "from": "func MaxLostBindingsNoticeChars() int { handle.MaxLostNoticeChars }",
+      "to": "func MaxLostBindingsNoticeChars() int { 512 }",
+      "rule": "Lost-bindings notices must remain strictly capped at 160 characters.",
+      "killers": [
+        "modules/atlas/kernel:law:BoundsMatchSpecLaw",
+        "modules/atlas/kernel:law:LostBindingsNoticeBoundedAndGuarded"
+      ]
+    },
+    {
+      "name": "atlas-kernel-wake-root-waits-on-subagents",
+      "origin": "ATLAS-KERNEL-WAKE",
+      "file": "modules/atlas/kernel/limits.ergo",
+      "decl": "CanRoleWaitOnSubagents",
+      "from": "\tcase subagent.RoleRoot:\n\t\tfalse",
+      "to": "\tcase subagent.RoleRoot:\n\t\ttrue",
+      "rule": "Root agents must be prevented from blocking on subagents.wait.",
+      "killers": [
+        "modules/atlas/kernel:law:RoleToolPolicyLaw"
+      ]
+    },
+    {
+      "name": "atlas-kernel-wake-worker-pool-exceeds-32",
+      "origin": "ATLAS-KERNEL-WAKE",
+      "file": "modules/atlas/kernel/limits.ergo",
+      "decl": "MaxRoleWorkerSlots",
+      "from": "func MaxRoleWorkerSlots() int { 32 }",
+      "to": "func MaxRoleWorkerSlots() int { 64 }",
+      "rule": "Worker role kernel concurrency pool must stay bounded at 32 slots.",
+      "killers": [
+        "modules/atlas/kernel:law:BoundsMatchSpecLaw",
+        "modules/atlas/kernel:law:SlotPool32WorkerAndRootExemptLaw"
+      ]
+    },
+    {
+      "name": "atlas-kernel-wake-32-slot-queues-root",
+      "origin": "ATLAS-KERNEL-WAKE",
+      "file": "modules/atlas/kernel/slots_usage.ergo",
+      "decl": "isRootOrAuto",
+      "from": "\tcase subagent.RoleRoot:\n\t\ttrue",
+      "to": "\tcase subagent.RoleRoot:\n\t\tfalse",
+      "rule": "Root threads must never wait on the 32-worker slot queue.",
+      "killers": [
+        "modules/atlas/kernel:law:SlotPool32WorkerAndRootExemptLaw"
+      ]
+    },
+    {
+      "name": "atlas-kernel-wake-hourly-15pct-never-flags",
+      "origin": "ATLAS-KERNEL-WAKE",
+      "file": "modules/atlas/kernel/slots_usage.ergo",
+      "decl": "RecordCellDuration",
+      "from": "\tlet over15 = activeTotal*100 > RootUsageFlagPct()*RootUsageWindowMs()",
+      "to": "\tlet over15 = false",
+      "rule": "Per-root hourly kernel usage exceeding 15% must raise a warning flag once per hour.",
+      "killers": [
+        "modules/atlas/kernel:law:RootHourlyShareFlagLaw"
+      ]
+    },
+    {
+      "name": "atlas-kernel-wake-delivers-routes-host-to-registry",
+      "origin": "ATLAS-KERNEL-WAKE",
+      "file": "modules/atlas/handles/registry.ergo",
+      "decl": "OpenCallOrLand",
+      "from": "\tif !handle.CanRegistryOpen(spec.Kind) {\n\t\treturn DelivererMismatch{Kind: spec.Kind, Want: want, Got: handle.DelivererRegistry}\n\t}",
+      "to": "\tif false && !handle.CanRegistryOpen(spec.Kind) {\n\t\treturn DelivererMismatch{Kind: spec.Kind, Want: want, Got: handle.DelivererRegistry}\n\t}",
+      "rule": "DELIVERS registry must refuse opening host-owned handle kinds under DelivererRegistry.",
+      "killers": [
+        "modules/atlas/handles:law:DeliversSingleOwnerLaw"
+      ]
+    },
+    {
+      "name": "atlas-kernel-wake-2s-burst-fires-early",
+      "origin": "ATLAS-KERNEL-WAKE",
+      "file": "modules/atlas/handles/registry.ergo",
+      "decl": "BurstWindowMs",
+      "from": "func BurstWindowMs() int { 2000 }",
+      "to": "func BurstWindowMs() int { 0 }",
+      "rule": "Burst wake coalescing window must remain 2000ms so wakes never fire early.",
+      "killers": [
+        "modules/atlas/handles:law:FirstSettleAndBurstCoalesce",
+        "modules/atlas/handles:law:MemoryStoreHandleParity"
+      ]
+    },
+    {
+      "name": "atlas-kernel-wake-wake-letter-exceeds-2000",
+      "origin": "ATLAS-KERNEL-WAKE",
+      "file": "modules/atlas/handles/registry.ergo",
+      "decl": "MaxWakeLetterChars",
+      "from": "func MaxWakeLetterChars() int { handle.MaxWakeLetterChars }",
+      "to": "func MaxWakeLetterChars() int { 8000 }",
+      "rule": "Coalesced wake letters must never exceed 2000 chars.",
+      "killers": [
+        "modules/atlas/handles:law:BoundedLetterAndFooterLaw"
+      ]
+    },
+    {
+      "name": "atlas-kernel-wake-handed-double-wakes",
+      "origin": "ATLAS-KERNEL-WAKE",
+      "file": "modules/atlas/handles/registry.ergo",
+      "decl": "Settle",
+      "from": "\tlet shouldQueue = emitted && !isDeleted && !alreadyDelivered && handle.EmitsRegistryWake(disp)",
+      "to": "\tlet shouldQueue = (emitted || true) && !isDeleted && !alreadyDelivered && handle.EmitsRegistryWake(disp)",
+      "rule": "Handed and already-settled handles must settle idempotently without re-waking.",
+      "killers": [
+        "modules/atlas/handles:law:HandedNeverEmitsRegistryWake",
+        "modules/atlas/handles:law:FirstSettleAndBurstCoalesce"
+      ]
+    },
+    {
+      "name": "atlas-kernel-wake-deleted-session-wakes",
+      "origin": "ATLAS-KERNEL-WAKE",
+      "file": "modules/atlas/handles/registry.ergo",
+      "decl": "FlushSessionBurst",
+      "from": "\tif isSessionFlagged(reg.DeletedSessions, session) {\n\t\treturn (reg, emptyFlushOutcome())\n\t}",
+      "to": "\tif false && isSessionFlagged(reg.DeletedSessions, session) {\n\t\treturn (reg, emptyFlushOutcome())\n\t}",
+      "rule": "Deleted sessions must suppress all pending wake letters silently.",
+      "killers": [
+        "modules/atlas/handles:law:BusyTurnArchivedAndDeleted"
+      ]
+    },
+    {
+      "name": "atlas-kernel-wake-ask-allows-blocking-question",
+      "origin": "ATLAS-KERNEL-WAKE",
+      "file": "modules/atlas/questions/questions.ergo",
+      "decl": "RequireAsyncOnly",
+      "from": "\tif toolName == RemovedToolID() {",
+      "to": "\tif false && toolName == RemovedToolID() {",
+      "rule": "Blocking question tool must remain refused across every agent role.",
+      "killers": [
+        "modules/atlas/questions:law:BlockingQuestionForbiddenAcrossAllRoles"
+      ]
+    },
+    {
+      "name": "atlas-kernel-wake-ask-drops-assumption-check",
+      "origin": "ATLAS-KERNEL-WAKE",
+      "file": "modules/atlas/questions/questions.ergo",
+      "decl": "ValidateAsk",
+      "from": "\tif strings.TrimSpace(req.Assumption) == \"\" {\n\t\treturn InvalidQuestionInput{Field: \"assumption\", Reason: \"ask_user_async must state its working assumption\"}\n\t}",
+      "to": "\tif false && strings.TrimSpace(req.Assumption) == \"\" {\n\t\treturn InvalidQuestionInput{Field: \"assumption\", Reason: \"ask_user_async must state its working assumption\"}\n\t}",
+      "rule": "ask_user_async must require an explicit non-empty working assumption.",
+      "killers": [
+        "modules/atlas/questions:law:AskAnswerWithdrawNonBlocking"
+      ]
+    },
+    {
+      "name": "atlas-kernel-wake-withdraw-emits-wake",
+      "origin": "ATLAS-KERNEL-WAKE",
+      "file": "modules/atlas/questions/questions.ergo",
+      "decl": "WithdrawAsync",
+      "from": "\tlet nextReg = handles.CancelHandle(book.Registry, rec.HandleID)",
+      "to": "\tlet nextReg = book.Registry",
+      "rule": "Withdrawing an open async question must silently cancel its handle without waking.",
+      "killers": [
+        "modules/atlas/questions:law:AskAnswerWithdrawNonBlocking"
+      ]
+    },
+    {
+      "name": "atlas-kernel-wake-queue-drops-steer-priority",
+      "origin": "ATLAS-KERNEL-WAKE",
+      "file": "modules/atlas/queue/queue.ergo",
+      "decl": "Enqueue",
+      "from": "\tif isSteer(prio) {",
+      "to": "\tif false && isSteer(prio) {",
+      "rule": "Steer prompts must queue strictly ahead of normal FIFO prompts.",
+      "killers": [
+        "modules/atlas/queue:law:QueueFifoSteerAndCancelLaw",
+        "modules/atlas/queue:law:MemoryQueueStoreParity"
+      ]
+    },
+    {
+      "name": "atlas-kernel-wake-queue-allows-cancelled-requeue",
+      "origin": "ATLAS-KERNEL-WAKE",
+      "file": "modules/atlas/queue/queue.ergo",
+      "decl": "Cancel",
+      "from": "\tlet nextCancelled = appendUniqueStr(q.CancelledIDs, promptID)",
+      "to": "\tlet nextCancelled = q.CancelledIDs",
+      "rule": "Cancelling a queued prompt must record its ID as cancelled without disturbing remaining FIFO items.",
+      "killers": [
+        "modules/atlas/queue:law:QueueFifoSteerAndCancelLaw"
+      ]
+    },
+    {
+      "name": "atlas-direct-loop-guard-allows-rm-repo-root",
+      "origin": "ATLAS-DIRECT-LOOP",
+      "file": "modules/atlas/guard/rules_workspace.ergo",
+      "decl": "checkExpandedRmTarget",
+      "from": "\t\t\tif target == cr || (recursive && PosixWithin(cr, target)) {",
+      "to": "\t\t\tif false && (target == cr || (recursive && PosixWithin(cr, target))) {",
+      "rule": "Destructive rm guard must refuse deleting repository roots or containing ancestors.",
+      "killers": [
+        "modules/atlas/guard:law:WorkspaceGuardLaw"
+      ]
+    },
+    {
+      "name": "atlas-direct-loop-guard-unreadable-repos-fails-open",
+      "origin": "ATLAS-DIRECT-LOOP",
+      "file": "modules/atlas/guard/rules_workspace.ergo",
+      "decl": "checkExpandedRmTarget",
+      "from": "\tcase ReposUnreadable:\n\t\tif recursive {",
+      "to": "\tcase ReposUnreadable:\n\t\tif false && recursive {",
+      "rule": "Destructive rm guard must fail closed when repository roots are unreadable.",
+      "killers": [
+        "modules/atlas/guard:law:FailClosedWhenStateUnreadableLaw"
+      ]
+    },
+    {
+      "name": "atlas-direct-loop-guard-allows-git-reset-hard",
+      "origin": "ATLAS-DIRECT-LOOP",
+      "file": "modules/atlas/guard/rules_workspace.ergo",
+      "decl": "CheckGitCommand",
+      "from": "\t\t\tif w.Text == \"--hard\" {",
+      "to": "\t\t\tif false && w.Text == \"--hard\" {",
+      "rule": "Git guard must refuse git reset --hard.",
+      "killers": [
+        "modules/atlas/guard:law:WorkspaceGuardLaw"
+      ]
+    },
+    {
+      "name": "atlas-direct-loop-guard-allows-git-worktree-add",
+      "origin": "ATLAS-DIRECT-LOOP",
+      "file": "modules/atlas/guard/rules_workspace.ergo",
+      "decl": "checkoutRequiresCowWork",
+      "from": "\t\tif applies {\n\t\t\treturn option.Some[GuardError]{Value: FullCopy{Rule: RuleWorktreeAdd, Reason: \"repository uses CoW workspaces; use `work new <name>` instead of `git worktree add`\"}}",
+      "to": "\t\tif false && applies {\n\t\t\treturn option.Some[GuardError]{Value: FullCopy{Rule: RuleWorktreeAdd, Reason: \"repository uses CoW workspaces; use `work new <name>` instead of `git worktree add`\"}}",
+      "rule": "Workspace guard must refuse git worktree add with FullCopy where CoW workspaces apply.",
+      "killers": [
+        "modules/atlas/guard:law:WorkspaceGuardLaw"
+      ]
+    },
+    {
+      "name": "atlas-direct-loop-guard-allows-bare-work-gc",
+      "origin": "ATLAS-DIRECT-LOOP",
+      "file": "modules/atlas/guard/rules_workspace.ergo",
+      "decl": "checkWorkGc",
+      "from": "\t\tif ctx.RefuseBareWorkGc {",
+      "to": "\t\tif false && ctx.RefuseBareWorkGc {",
+      "rule": "Work guard must refuse bare work gc while permitting work rm <lane>.",
+      "killers": [
+        "modules/atlas/guard:law:WorkspaceGuardLaw"
+      ]
+    },
+    {
+      "name": "atlas-direct-loop-guard-allows-server-kill",
+      "origin": "ATLAS-DIRECT-LOOP",
+      "file": "modules/atlas/guard/rules_process.ergo",
+      "decl": "checkKillSingleTarget",
+      "from": "\tif prot {\n\t\treturn option.Some[GuardError]{Value: Destructive{Rule: RuleServerKill, Reason: \"refusing to kill protected \" + desc}}\n\t}",
+      "to": "\tif false && prot {\n\t\treturn option.Some[GuardError]{Value: Destructive{Rule: RuleServerKill, Reason: \"refusing to kill protected \" + desc}}\n\t}",
+      "rule": "Server-PID kill guard must refuse signals targeting protected server/daemon PIDs.",
+      "killers": [
+        "modules/atlas/guard:law:ProcessAndSleepGuardLaw"
+      ]
+    },
+    {
+      "name": "atlas-direct-loop-guard-allows-subagent-long-sleep",
+      "origin": "ATLAS-DIRECT-LOOP",
+      "file": "modules/atlas/guard/rules_process.ergo",
+      "decl": "CheckSleepCommand",
+      "from": "\tif totalMs >= SubagentSleepLimitMs() {",
+      "to": "\tif totalMs >= SubagentSleepLimitMs()*1000 {",
+      "rule": "Subagent foreground sleep >= 30s must be refused with Idle.",
+      "killers": [
+        "modules/atlas/guard:law:ProcessAndSleepGuardLaw"
+      ]
+    },
+    {
+      "name": "atlas-direct-loop-guard-allows-chrome-without-mock-keychain",
+      "origin": "ATLAS-DIRECT-LOOP",
+      "file": "modules/atlas/guard/rules_chrome.ergo",
+      "decl": "chromeWordSafe",
+      "from": "\tif hasMock && hasBasicStore {",
+      "to": "\tif hasMock || hasBasicStore {",
+      "rule": "Chrome launch guard must require BOTH --use-mock-keychain and --password-store=basic.",
+      "killers": [
+        "modules/atlas/guard:law:ChromeKeychainGuardLaw"
+      ]
+    },
+    {
+      "name": "atlas-direct-loop-tools-allows-blocking-question",
+      "origin": "ATLAS-DIRECT-LOOP",
+      "file": "modules/atlas/tools/schemas.ergo",
+      "decl": "ParseToolCall",
+      "from": "\tquestions.RequireAsyncOnly(role, name) catch {\n\tcase questions.BlockingQuestionForbidden as f:\n\t\treturn BlockingQuestionError{Cause: f}\n\t}",
+      "to": "\tlet _ = role",
+      "rule": "Tool parser must reject blocking question invocations with BlockingQuestionError.",
+      "killers": [
+        "modules/atlas/tools:law:ToolsIntegrationLaw"
+      ]
+    },
+    {
+      "name": "atlas-direct-loop-tools-yolo-bypasses-guard",
+      "origin": "ATLAS-DIRECT-LOOP",
+      "file": "modules/atlas/tools/policy.ergo",
+      "decl": "checkShellWithGuard",
+      "from": "\tcase guard.GuardError as ge:\n\t\treturn GuardBlockedError{Cause: ge}",
+      "to": "\tcase guard.GuardError as ge:\n\t\tlet _ = ge",
+      "rule": "Shell safety guard must remain non-bypassable even under PermissionMode yolo.",
+      "killers": [
+        "modules/atlas/tools:law:PermissionModesEnforceGuardAndGatesLaw",
+        "modules/atlas/tools:law:ToolsIntegrationLaw"
+      ]
+    },
+    {
+      "name": "atlas-direct-loop-tools-ask-auto-approves-edit",
+      "origin": "ATLAS-DIRECT-LOOP",
+      "file": "modules/atlas/tools/policy.ergo",
+      "decl": "checkEditPolicy",
+      "from": "\tcase adapter.ModeAsk, adapter.ModeSupervised:\n\t\tPolicyNeedsApproval{Request: ApprovalRequest{\n\t\t\tTool:       \"edit\",\n\t\t\tSummary:    \"edit workspace file\",\n\t\t\tTargetPath: resolved,\n\t\t\tCommand:    \"\",\n\t\t\tMode:       effMode,\n\t\t}}",
+      "to": "\tcase adapter.ModeAsk, adapter.ModeSupervised:\n\t\tPolicyAllow",
+      "rule": "PermissionMode ask and supervised must require confirmation for workspace edits.",
+      "killers": [
+        "modules/atlas/tools:law:PermissionModesEnforceGuardAndGatesLaw"
+      ]
+    },
+    {
+      "name": "atlas-direct-loop-tools-auto-edit-allows-shell",
+      "origin": "ATLAS-DIRECT-LOOP",
+      "file": "modules/atlas/tools/policy.ergo",
+      "decl": "checkShellWithGuard",
+      "from": "\tcase adapter.ModeAsk, adapter.ModeAutoEdit, adapter.ModeSupervised:",
+      "to": "\tcase adapter.ModeAutoEdit:\n\t\tPolicyAllow\n\tcase adapter.ModeAsk, adapter.ModeSupervised:",
+      "rule": "PermissionMode auto_edit must still ask confirmation before executing shell commands.",
+      "killers": [
+        "modules/atlas/tools:law:PermissionModesEnforceGuardAndGatesLaw",
+        "modules/atlas/tools:law:ToolsIntegrationLaw"
+      ]
+    },
+    {
+      "name": "atlas-direct-loop-tools-barrier-allows-stale-read-batch",
+      "origin": "ATLAS-DIRECT-LOOP",
+      "file": "modules/atlas/tools/dispatch.ergo",
+      "decl": "PartitionCallBatches",
+      "from": "\t\tif IsReadOnlyCall(role, c.Name, c.Arguments) {",
+      "to": "\t\tif true || IsReadOnlyCall(role, c.Name, c.Arguments) {",
+      "rule": "Read-only parallel batches must enforce ordered barriers before mutating tool calls.",
+      "killers": [
+        "modules/atlas/tools:law:ParallelBatchingBarrierLaw",
+        "modules/atlas/tools:law:ToolsIntegrationLaw"
+      ]
+    },
+    {
+      "name": "atlas-direct-loop-tools-subagent-allows-handback-open-handles",
+      "origin": "ATLAS-DIRECT-LOOP",
+      "file": "modules/atlas/tools/ops_runtime.ergo",
+      "decl": "runSubagentHandBack",
+      "from": "\tlet nextTree0 = subagent.FinalizeHandBack(state.Tree, childID) catch {\n\tcase subagent.SubagentRefusal as sr:\n\t\treturn ToolSubagentError{Cause: sr}\n\t}",
+      "to": "\tlet nextTree0 = state.Tree",
+      "rule": "Subagent hand_back must fail while child holds open handles or active descendants.",
+      "killers": [
+        "modules/atlas/tools:law:ToolsIntegrationLaw"
+      ]
+    },
+    {
+      "name": "atlas-direct-loop-direct-retries-after-first-delta",
+      "origin": "ATLAS-DIRECT-LOOP",
+      "file": "modules/atlas/direct/loop.ergo",
+      "decl": "streamWithPreDeltaRetry",
+      "from": "\t\t\tif seen.Len() > 0 {",
+      "to": "\t\t\tif false && seen.Len() > 0 {",
+      "rule": "Direct loop must never retry an LLM stream request after emitting >= 1 delta (NoRetryAfterFirstDelta).",
+      "killers": [
+        "modules/atlas/direct:law:DirectRetryAndNoRetryAfterDeltaLaw"
+      ]
+    },
+    {
+      "name": "atlas-direct-loop-direct-allows-unsupported-agy",
+      "origin": "ATLAS-DIRECT-LOOP",
+      "file": "modules/atlas/direct/loop.ergo",
+      "decl": "RunDirectLoop",
+      "from": "\tadapter.CanStartDriver(cfg.Driver, cfg.Capabilities) catch {\n\tcase adapter.AdapterRefusal as ar:\n\t\treturn UnsupportedDriverError{Cause: ar}\n\t}",
+      "to": "\tadapter.CanStartDriver(cfg.Driver, cfg.Capabilities) catch {\n\tcase adapter.AdapterRefusal as ar:\n\t\tlet _ = ar\n\t}",
+      "rule": "Direct loop must reject AntigravityDirect upfront when direct Antigravity is unsupported.",
+      "killers": [
+        "modules/atlas/direct:law:DirectSubagentAndDriverGateLaw"
+      ]
+    },
+    {
+      "name": "atlas-direct-loop-direct-compaction-splits-tool-group",
+      "origin": "ATLAS-DIRECT-LOOP",
+      "file": "modules/atlas/direct/compact.ergo",
+      "decl": "collectToolGroup",
+      "from": "\t\t\tif pos >= 0 {",
+      "to": "\t\t\tif false && pos >= 0 {",
+      "rule": "Branch compaction must keep Assistant tool calls paired atomically with their Result messages.",
+      "killers": [
+        "modules/atlas/direct:law:CompactionPreservesValidTranscriptLaw",
+        "modules/atlas/direct:law:DirectParallelBatchBarrierAndCompactionLaw"
+      ]
+    },
+    {
+      "name": "atlas-direct-loop-direct-drops-parent-thread-id",
+      "origin": "ATLAS-DIRECT-LOOP",
+      "file": "modules/atlas/direct/loop.ergo",
+      "decl": "SpawnAndRunSubagent",
+      "from": "\tlet childCfg = DirectConfig{\n\t\t..parentCfg,\n\t\tThreadID:       spec.ChildID,\n\t\tParentThreadID: option.Some[handle.ThreadID]{Value: parentCfg.ThreadID},",
+      "to": "\tlet childCfg = DirectConfig{\n\t\t..parentCfg,\n\t\tThreadID:       spec.ChildID,\n\t\tParentThreadID: option.None,",
+      "rule": "Spawned subagent child thread must carry ParentThreadID pointing to its spawning parent thread.",
+      "killers": [
+        "modules/atlas/direct:law:DirectSubagentAndDriverGateLaw"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-enables-antigravity-by-default",
+      "origin": "ATLAS-PROVIDER-DIRECT",
+      "file": "modules/atlas/providers/direct/policy.ergo",
+      "decl": "DefaultOfficialSupportGate",
+      "from": "\tOfficialSupportGate{AntigravityDirectSupported: false}",
+      "to": "\tOfficialSupportGate{AntigravityDirectSupported: true}",
+      "rule": "Default official support gate must keep Antigravity/Gemini direct explicitly gated off unless officially supported.",
+      "killers": [
+        "modules/atlas/providers/direct:law:AntigravityDirectGatedOffByDefault",
+        "modules/atlas/providers/direct:law:DirectClientWiresIntoDirectLoopWithoutEmulation"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-allows-proxy-origin-override",
+      "origin": "ATLAS-PROVIDER-DIRECT",
+      "file": "modules/atlas/providers/direct/policy.ergo",
+      "decl": "validateOriginOverride",
+      "from": "\t\tif trimmed == \"\" || !strings.EqualFold(trimmed, official) {",
+      "to": "\t\tif false && (trimmed == \"\" || !strings.EqualFold(trimmed, official)) {",
+      "rule": "Direct providers must never accept custom base URLs or proxy origins (spec §0 never proxy).",
+      "killers": [
+        "modules/atlas/providers/direct:law:ProxyAndBaseUrlOverridesRefused"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-allows-proxy-headers-and-env",
+      "origin": "ATLAS-PROVIDER-DIRECT",
+      "file": "modules/atlas/providers/direct/policy.ergo",
+      "decl": "validateExtraHeadersAndEnv",
+      "from": "\t\tif isForbiddenProxyHeader(h.Name) {",
+      "to": "\t\tif false && isForbiddenProxyHeader(h.Name) {",
+      "rule": "Direct providers must reject proxy forwarding, host-override, and raw credential headers.",
+      "killers": [
+        "modules/atlas/providers/direct:law:ProxyAndBaseUrlOverridesRefused"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-allows-account-rotation",
+      "origin": "ATLAS-PROVIDER-DIRECT",
+      "file": "modules/atlas/providers/direct/policy.ergo",
+      "decl": "VerifyPinnedAccount",
+      "from": "\tif pinned != requested {",
+      "to": "\tif false && pinned != requested {",
+      "rule": "Pinned direct sessions must never rotate or switch accounts mid-session (spec §0 never account rotation).",
+      "killers": [
+        "modules/atlas/providers/direct:law:PinnedSessionNeverRotatesAccount"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-conflates-opencode-go-and-console-paths",
+      "origin": "ATLAS-PROVIDER-DIRECT",
+      "file": "modules/atlas/providers/direct/policy.ergo",
+      "decl": "OfficialPath",
+      "from": "\tcase adapter.OpenCodeGoDirect:\n\t\t\"/zen/go/v1/chat/completions\"",
+      "to": "\tcase adapter.OpenCodeGoDirect:\n\t\t\"/zen/v1/chat/completions\"",
+      "rule": "OpenCode Go and OpenCode Console must retain distinct official subscription API paths.",
+      "killers": [
+        "modules/atlas/providers/direct:law:OpenCodeConsoleAndGoStayEndpointIsolated",
+        "modules/atlas/providers/direct:law:OfficialOriginsAcceptAllFourSupportedProviders"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-clears-rate-limit-reset-timestamp",
+      "origin": "ATLAS-PROVIDER-DIRECT",
+      "file": "modules/atlas/providers/direct/wire_common.ergo",
+      "decl": "ClassifyHTTPFailure",
+      "from": "\t\t\tTurn:      turn.FailureUsageLimit{ResetAtMs: resolveRateLimitResetMs(rate, nowMs)},",
+      "to": "\t\t\tTurn:      turn.FailureProvider,",
+      "rule": "HTTP 429 rate-limit failures must classify as FailureUsageLimit preserving computed future ResetAtMs.",
+      "killers": [
+        "modules/atlas/providers/direct:law:HTTPStatusClassificationMatchesSafetyAndReset"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-accepts-duplicate-tool-call-ids",
+      "origin": "ATLAS-PROVIDER-DIRECT",
+      "file": "modules/atlas/providers/direct/wire_common.ergo",
+      "decl": "ValidateCompletedTurn",
+      "from": "\t\tfor prev in seenIDs {\n\t\t\tif prev == c.Id {\n\t\t\t\treturn llm.InvalidResponse{Reason: \"duplicate tool call id: \\(c.Id)\"}\n\t\t\t}\n\t\t}",
+      "to": "\t\tfor prev in seenIDs {\n\t\t\tif false && prev == c.Id {\n\t\t\t\treturn llm.InvalidResponse{Reason: \"duplicate tool call id: \\(c.Id)\"}\n\t\t\t}\n\t\t}",
+      "rule": "Completed model turns must reject duplicate tool-call IDs.",
+      "killers": [
+        "modules/atlas/providers/direct:CompletedTurnValidationRejectsDuplicateCallIDs"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-codex-truncated-returns-empty-text",
+      "origin": "ATLAS-PROVIDER-DIRECT",
+      "file": "modules/atlas/providers/direct/wire_codex.ergo",
+      "decl": "FinishCodexStream",
+      "from": "\tif !st.Completed || draft.Open.Len() > 0 {\n\t\treturn llm.Truncated{Text: draft.Text}\n\t}",
+      "to": "\tif !st.Completed || draft.Open.Len() > 0 {\n\t\treturn llm.Truncated{Text: \"\"}\n\t}",
+      "rule": "Truncated Codex Responses streams must preserve partial delta text already emitted.",
+      "killers": [
+        "modules/atlas/providers/direct:law:CodexTruncatedStreamPreservesPartialText"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-anthropic-truncated-drops-partial-text",
+      "origin": "ATLAS-PROVIDER-DIRECT",
+      "file": "modules/atlas/providers/direct/wire_anthropic.ergo",
+      "decl": "FinishAnthropicStream",
+      "from": "\tif !st.Completed || draft.Open.Len() > 0 {\n\t\treturn llm.Truncated{Text: draft.Text}\n\t}",
+      "to": "\tif !st.Completed || draft.Open.Len() > 0 {\n\t\treturn llm.Truncated{Text: \"\"}\n\t}",
+      "rule": "Truncated Anthropic Messages streams must preserve partial delta text already emitted.",
+      "killers": [
+        "modules/atlas/providers/direct:law:AnthropicTruncatedStreamPreservesPartialText"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-openai-ignores-missing-done-truncation",
+      "origin": "ATLAS-PROVIDER-DIRECT",
+      "file": "modules/atlas/providers/direct/wire_openai.ergo",
+      "decl": "FinishOpenAIChatStream",
+      "from": "\tif !st.SawDone || !st.FinishReasonSeen || draft.Open.Len() > 0 {",
+      "to": "\tif false && (!st.SawDone || !st.FinishReasonSeen || draft.Open.Len() > 0) {",
+      "rule": "OpenAI Chat Completions streams without terminal [DONE] or finish_reason must fail Truncated.",
+      "killers": [
+        "modules/atlas/providers/direct:law:OpenCodeChatSSEChunkingAndDoneInvariant"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-pool-allows-non-usage-reset-timestamp",
+      "origin": "ATLAS-PROVIDER-DIRECT",
+      "file": "modules/atlas/providers/direct/pool_bridge.ergo",
+      "decl": "MapFailureToTurnClass",
+      "from": "\tcase llm.Overloaded, llm.Unauthorized, llm.Refused:\n\t\tturn.FailureProvider",
+      "to": "\tcase llm.Overloaded, llm.Unauthorized, llm.Refused:\n\t\tturn.FailureUsageLimit{ResetAtMs: nowMs + int64(60000)}",
+      "rule": "Non-usage failures must keep FailureResetAtMs as None per D8.",
+      "killers": [
+        "modules/atlas/providers/direct:law:NonUsageFailuresClearResetAtPerD8"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-pool-admission-rotates-to-standby",
+      "origin": "ATLAS-PROVIDER-DIRECT",
+      "file": "modules/atlas/providers/direct/pool_bridge.ergo",
+      "decl": "AdmitPinnedSessionTurn",
+      "from": "\tlet pinnedReg = pool.UpsertAccount(pool.NewRegistry(), entry)\n\tlet costPpm = if spec.EstimatedCostPpm > 0 { spec.EstimatedCostPpm } else { pool.DefaultCostPpm() }\n\tlet req = pool.PlacementRequest{\n\t\tProvider:         DriverPoolProviderName(spec.Driver),\n\t\tModel:            string(spec.Model),\n\t\tNowMs:            spec.NowMs,\n\t\tEstimatedCostPpm: costPpm,\n\t\tPreferredAccount: option.Some[session.AccountID]{Value: spec.PinnedAccount},",
+      "to": "\tlet _ = entry\n\tlet pinnedReg = spec.Registry\n\tlet costPpm = if spec.EstimatedCostPpm > 0 { spec.EstimatedCostPpm } else { pool.DefaultCostPpm() }\n\tlet req = pool.PlacementRequest{\n\t\tProvider:         DriverPoolProviderName(spec.Driver),\n\t\tModel:            string(spec.Model),\n\t\tNowMs:            spec.NowMs,\n\t\tEstimatedCostPpm: costPpm,\n\t\tPreferredAccount: option.None,",
+      "rule": "Pinned direct session admission must never leak standby accounts into pool placement.",
+      "killers": [
+        "modules/atlas/providers/direct:law:PinnedDirectAdmissionNeverRotatesToStandbyAccount"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-pool-drops-429-hold-until-ms",
+      "origin": "ATLAS-PROVIDER-DIRECT",
+      "file": "modules/atlas/providers/direct/pool_bridge.ergo",
+      "decl": "SettlePoolOnFailure",
+      "from": "\t\tnextReg = pool.SetAccountHold(nextReg, info.AccountID, untilMs)",
+      "to": "\t\tlet _ = untilMs",
+      "rule": "Usage-limit failure settlement must arm a concrete future pool hold on the pinned account.",
+      "killers": [
+        "modules/atlas/providers/direct:law:PoolRateLimitMappingPreservesFutureHoldAndD8Reset",
+        "modules/atlas/providers/direct:PoolSpendSettleAndHoldRecoveryLifecycle"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-retries-stream-after-first-delta",
+      "origin": "ATLAS-PROVIDER-DIRECT",
+      "file": "modules/atlas/providers/direct/client.ergo",
+      "decl": "StreamGuarded",
+      "from": "\t\t\tif seenDeltas.Len() > 0 {",
+      "to": "\t\t\tif false && seenDeltas.Len() > 0 {",
+      "rule": "Direct provider stream guard must never retry once >= 1 delta has reached the sink (NoRetryAfterFirstDelta).",
+      "killers": [
+        "modules/atlas/providers/direct:law:NoRetryAfterFirstDeltaAcrossAllProviders"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-emulates-unsupported-capabilities",
+      "origin": "ATLAS-PROVIDER-DIRECT",
+      "file": "modules/atlas/providers/direct/client.ergo",
+      "decl": "BuildDirectConfig",
+      "from": "\t\tCapabilities:       c.Capabilities(),",
+      "to": "\t\tCapabilities:       adapter.Capabilities{..c.Capabilities(), DynamicToolCallbacks: true},",
+      "rule": "Direct client wiring into modules/atlas/direct must preserve Adapter.Capabilities without capability emulation.",
+      "killers": [
+        "modules/atlas/providers/direct:law:DirectClientWiresIntoDirectLoopWithoutEmulation"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-boot-resumes-volatile-calls",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/serve/lifecycle.ergo",
+      "decl": "BootFateOf",
+      "from": "\tif handle.IsSurvivableAcrossRestart(kind) {\n",
+      "to": "\tif true {\n",
+      "rule": "BootReconcile settles an open volatile call lost once; it never resumes (replays) it.",
+      "killers": [
+        "modules/atlas/serve:law:DaemonLifecycle.VolatileSettledOnceAsLost",
+        "modules/atlas/serve:law:BootFateResumesOnlyOwnedSurvivableWork"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-boot-takes-foreign-work",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/serve/lifecycle.ergo",
+      "decl": "BootFateOf",
+      "from": "\tif ownerLive {\n\t\treturn FateKeepForeign\n\t}\n",
+      "to": "\tif false && ownerLive {\n\t\treturn FateKeepForeign\n\t}\n",
+      "rule": "A booting daemon keeps the open handles of a live foreign owner; it never resumes or settles them.",
+      "killers": [
+        "modules/atlas/serve:law:BootFateResumesOnlyOwnedSurvivableWork"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-boot-redelivers-delivered-wake",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/serve/lifecycle.ergo",
+      "decl": "ShouldDeliverWake",
+      "from": "\t!alreadyDelivered\n",
+      "to": "\ttrue\n",
+      "rule": "A wake already delivered is never delivered again, at boot or later (NoDuplicateWakeAcrossRestart).",
+      "killers": [
+        "modules/atlas/serve:law:DaemonLifecycle.NoDuplicateWakeAcrossRestart"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-core-tree-one-for-one",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/serve/supervisor.ergo",
+      "decl": "DefaultCorePolicy",
+      "from": "\t\tStrategy:  tasks.RestForOne,\n\t\tIntensity: tasks.Intensity{Max: 8, Period: 30s},\n",
+      "to": "\t\tStrategy:  tasks.OneForOne,\n\t\tIntensity: tasks.Intensity{Max: 8, Period: 30s},\n",
+      "rule": "The core daemon tree is RestForOne: a crashed subsystem restarts with every subsystem started after it.",
+      "killers": [
+        "modules/atlas/serve:law:DaemonLifecycle.RestForOneRestartsEveryLaterSubsystem",
+        "modules/atlas/serve:law:SubsystemCrashRestartsItAndLater"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-down-keeps-subsystems",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/serve/lifecycle.ergo",
+      "decl": "goDown",
+      "from": "{ w.LiveSubsystems } else { 0 }",
+      "to": "{ w.LiveSubsystems } else { w.LiveSubsystems }",
+      "rule": "A daemon that is down (kill -9, escalation, shutdown) runs no subsystem.",
+      "killers": [
+        "modules/atlas/serve:law:DaemonLifecycle.DownDaemonHoldsNoSubsystem"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-admits-before-reconcile",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/serve/lifecycle.ergo",
+      "decl": "admits",
+      "from": "\tw.Phase == DaemonUp || fault == FaultAdmitWhileDown\n",
+      "to": "\ttrue || fault == FaultAdmitWhileDown\n",
+      "rule": "No work is admitted between a crash and the BootReconcile that follows it.",
+      "killers": [
+        "modules/atlas/serve:law:DaemonLifecycle.NoAdmissionBeforeBootReconcile"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-boot-leaves-volatile-open",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/serve/lifecycle.ergo",
+      "decl": "reconcileVolatile",
+      "from": "\tw.VolatileCallOpen = false\n\tmatch volatileFate(fault) {\n",
+      "to": "\tmatch volatileFate(fault) {\n",
+      "rule": "BootReconcile closes every volatile call the crashed daemon left open.",
+      "killers": [
+        "modules/atlas/serve:law:ReconcileBootResumesDurableAndSettlesVolatile"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-work-restarts-instead-of-resuming",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/serve/work.ergo",
+      "decl": "DecideWorkStep",
+      "from": "\t\tcase FateResume:\n\t\t\tWorkResume\n",
+      "to": "\t\tcase FateResume:\n\t\t\tWorkStartFresh\n",
+      "rule": "A durable job open at boot resumes; it is never started again.",
+      "killers": [
+        "modules/atlas/serve:law:WorkResumesOnceAcrossCrashes"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-work-resume-never-finishes",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/serve/work.ergo",
+      "decl": "runWorkUnder",
+      "from": "\tcase WorkResume:\n\tcase WorkAlreadyDone",
+      "to": "\tcase WorkResume:\n\t\treturn false\n\tcase WorkAlreadyDone",
+      "rule": "A resumed durable job runs to its finish exactly once.",
+      "killers": [
+        "modules/atlas/serve:law:WorkResumesOnceAcrossCrashes"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-commit-with-one-socket",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/serve/handover.ergo",
+      "decl": "CommitReady",
+      "from": "\th1 == cutover.OwnerNew && h2 == cutover.OwnerNew && h3 == cutover.OwnerNew\n",
+      "to": "\th1 == cutover.OwnerNew || h2 == cutover.OwnerNew && h3 == cutover.OwnerNew\n",
+      "rule": "The successor persists the cutover commit only after it adopted every transferred socket.",
+      "killers": [
+        "modules/atlas/serve:law:CommitCutoverNeedsEveryDescriptor"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-commit-without-terminal",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/serve/handover.ergo",
+      "decl": "CommitReady",
+      "from": "func CommitReady(h1 cutover.LeaseOwner, h2 cutover.LeaseOwner, h3 cutover.LeaseOwner) bool {\n\th1 == cutover.OwnerNew && h2 == cutover.OwnerNew && h3 == cutover.OwnerNew\n",
+      "to": "func CommitReady(h1 cutover.LeaseOwner, h2 cutover.LeaseOwner, h3 cutover.LeaseOwner) bool {\n\th1 == cutover.OwnerNew && h2 == cutover.OwnerNew\n",
+      "rule": "The commit waits for the terminal child (H3) too; committing without it leaves the child with an old daemon that then exits and drops it.",
+      "killers": [
+        "modules/atlas/serve:law:HandoverLifecycle.ZeroSilentDrops",
+        "modules/atlas/serve:law:CommitCutoverNeedsEveryDescriptor"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-stale-reaper",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/serve/handover.ergo",
+      "decl": "ObservesChildExit",
+      "from": "\th3 == me && observed == 0 && (me == cutover.OwnerOld || commitPersisted)\n",
+      "to": "\tobserved == 0 && (me == cutover.OwnerOld || commitPersisted)\n",
+      "rule": "Only the terminal child's owner collects its exit; the old daemon never reaps a child it handed over.",
+      "killers": [
+        "modules/atlas/serve:law:HandoverLifecycle.ChildExitObservedOnceByOwner",
+        "modules/atlas/serve:law:OldObservesChildExitAsOwner"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-new-reaps-before-commit",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/serve/handover.ergo",
+      "decl": "ObservesChildExit",
+      "from": "\th3 == me && observed == 0 && (me == cutover.OwnerOld || commitPersisted)\n",
+      "to": "\th3 == me && observed == 0\n",
+      "rule": "The successor collects the terminal child's exit only once the commit persisted; before it an abort may hand the child back.",
+      "killers": [
+        "modules/atlas/serve:law:NewObservesChildExitAfterCommit"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-rollback-keeps-terminal-new",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/serve/handover.ergo",
+      "decl": "rollback",
+      "from": "\tw.OwnerH3 = OwnerAfterRollback(w.OwnerH3)\n",
+      "to": "\tw.OwnerH3 = w.OwnerH3\n",
+      "rule": "An abort before the commit hands the terminal child back to the old daemon with the sockets.",
+      "killers": [
+        "modules/atlas/serve:law:HandoverLifecycle.SafeRollbackBeforeCommit",
+        "modules/atlas/serve:law:AbortBeforeCommitRestoresOld"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-rollback-drops-sockets",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/serve/handover.ergo",
+      "decl": "OwnerAfterRollback",
+      "from": "func OwnerAfterRollback(_ cutover.LeaseOwner) cutover.LeaseOwner {\n\tcutover.OwnerOld\n",
+      "to": "func OwnerAfterRollback(_ cutover.LeaseOwner) cutover.LeaseOwner {\n\tcutover.OwnerNone\n",
+      "rule": "An abort before the commit hands every transferred socket back to the old daemon.",
+      "killers": [
+        "modules/atlas/serve:law:HandoverLifecycle.SafeRollbackBeforeCommit",
+        "modules/atlas/serve:law:AbortBeforeCommitRestoresOld"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-old-acts-after-commit",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/serve/handover.ergo",
+      "decl": "OldMayAct",
+      "from": "\t!commitPersisted\n",
+      "to": "\ttrue\n",
+      "rule": "Once the commit persists the old daemon never acts on what it handed over (NoSplitBrainAfterCommit).",
+      "killers": [
+        "modules/atlas/serve:law:HandoverLifecycle.NoSplitBrainAfterCommit",
+        "modules/atlas/serve:law:OldCannotActAfterCommit"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-unit-lands-unverified",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/subagent/unit.ergo",
+      "decl": "MayLand",
+      "from": "\tp == UnitVerifying && verified\n",
+      "to": "\tp == UnitVerifying\n",
+      "rule": "A unit lands only a head a verifier's run proved.",
+      "killers": [
+        "modules/atlas/subagent:law:UnitLifecycle.LandsOnlyAVerifiedHead",
+        "modules/atlas/subagent:law:LandNeedsAPassedRun"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-planner-accepted",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/subagent/unit.ergo",
+      "decl": "RetiredRole",
+      "from": "\tr == \"planner\" || r == \"reviewer\"\n",
+      "to": "\tr == \"reviewer\"\n",
+      "rule": "A request naming the retired planner role is refused.",
+      "killers": [
+        "modules/atlas/subagent:law:RetiredRolesRefused"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-substitution-untold",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/held.ergo",
+      "decl": "MustTell",
+      "from": "\trefused || asked != given\n",
+      "to": "\trefused\n",
+      "rule": "A start run on another model than asked is told to its session and orchestrator.",
+      "killers": [
+        "modules/atlas/refusal:law:SubstitutionRunsAndIsTold"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-reports-asked-model",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/held.ergo",
+      "decl": "ReportedModel",
+      "from": "func ReportedModel[T](_ T, given T) T {\n\tgiven\n",
+      "to": "func ReportedModel[T](asked T, given T) T {\n\tasked\n",
+      "rule": "The model reported is the model the provider gave, never the one asked.",
+      "killers": [
+        "modules/atlas/refusal:law:HeldStartLifecycle.ModelUsedIsModelReported",
+        "modules/atlas/refusal:law:RefusalHoldsAndTellsBoth"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-steer-after-end",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/held.ergo",
+      "decl": "AcceptsSteer",
+      "from": "\tp == StartHeld || p == StartSteered\n",
+      "to": "\tp != StartAsked\n",
+      "rule": "A steer reaches a held start once; an ended start takes no more.",
+      "killers": [
+        "modules/atlas/refusal:law:HeldStartLifecycle.CancelledStartNeverResumes",
+        "modules/atlas/refusal:law:OutsideCancelEndsAHeldStart"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-resume-after-cancel",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/held.ergo",
+      "decl": "MayResume",
+      "from": "func MayResume(p StartPhase) bool {\n\tp == StartHeld\n",
+      "to": "func MayResume(p StartPhase) bool {\n\tp == StartHeld || p == StartCancelled\n",
+      "rule": "A cancelled start never resumes when its hold ends.",
+      "killers": [
+        "modules/atlas/refusal:law:HeldStartLifecycle.CancelledStartNeverResumes",
+        "modules/atlas/refusal:law:HoldEndResumesOnlyHeld"
+      ]
+    }
+  ]
+}

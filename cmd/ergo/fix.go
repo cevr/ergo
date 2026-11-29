@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,84 +13,33 @@ import (
 	"strings"
 
 	"ergo.local/prototype/internal/linked/code"
+	"ergo.local/prototype/internal/report"
 	ckpkg "ergo.local/prototype/internal/sketch/check"
 	"ergo.local/prototype/internal/sketch/fix"
 	"ergo.local/prototype/internal/sketch/lint"
+	"ergo.local/prototype/internal/sketchfront"
 )
 
-const fixUsage = "usage: ergo fix [--check|--dry-run] [--json] [--lint] [--comments|--len|--global-funcs|--std-types|--machines|--option] [--std DIR] [--go] PATH..."
+const fixUsage = "usage: ergo fix [--check] [--json] [PATH...]"
 
 const fixHelp = fixUsage + `
 
-Rewrites source into the spelling the language requires. It never runs
-during check, build or test: they leave sources as they are.
+Apply safe, semantics-preserving rewrites across source files (defaults to .):
+syntax normalization, missing fails/needs/takes clauses, union flattening,
+co-located laws/tests, and safe lint fixes.
 
-First it respells the old modes: takes and escaping become own, and the
-borrow *T written outside a Go binding becomes mut T (with --go, in the
-Go string literals too), under each PATH and in the --std DIR. The
-respell reads no checked fact, so it rewrites a file that does not
-check, std's too.
+Examples:
+  ergo fix            Apply all safe fixes under .
+  ergo fix --check    Verify no fixes are needed without modifying files
+  ergo fix --json ./  Print structured fix report as JSON
 
-Then it writes the declared implementations (internal/sketch/fix):
-` + "`implements I`" + ` on each type that the old method-set rule used as the
-operation type I, and ` + "`..I`" + ` in each operation type used as I. A PATH is a
-file or a folder; a folder is walked, each module package by package and
-each other .ergo file as a program of its own. --std DIR also checks every
-package of the embedded standard library and edits its source in DIR when
-DIR is under a PATH. --go also reads the Ergo programs that .go files hold
-in string literals, each as a program of its own, and edits the literals.
-It prints what it wrote and each pair it could not write, with the repair.
+Options:
+  --check    preview only; write nothing and exit 1 if changes are needed
+  --json     print structured results as JSON
 
-Then, for each PATH that is a .ergo file or a folder holding .ergo files,
-it writes the fails, needs and takes clauses that the signatures of the
-file, or of the package in the folder and the local packages it imports,
-are missing (q137: every function writes its clauses). It only adds clause
-elements and the imports they need; it never removes an element and never
-adds a catch. It prints one line per widened signature, public contracts
-first. Other diagnostics are printed, and the exit status is then 1.
-` + fixLawsHelp + `
-  --dry-run  write nothing
-  --check    write nothing; exit 1 when a signature would change
-  --json     print the clause results as JSON
-  --lint     then apply the safe lint fixes (race-for-timeout) of each
-             program's lint configuration, until none is left; a fix
-             that leaves a diagnostic refuses the run and writes nothing
-  --comments     only remove, under each PATH and the --std DIR, every comment
-                 lint's no-comments refuses (all but a public declaration's
-                 doc comment), keeping each file's tokens; with --json it
-                 lists what it removed: file, line, declaration, position, text
-  --len          only rewrite, under each PATH and the --std DIR, every call
-                 to the universe len(e) built-in into e.Len(), parenthesising
-                 lower-precedence operands and leaving user-declared len
-                 untouched; with --json it lists every rewritten site
-  --global-funcs only rewrite, under each PATH and the --std DIR, calls to
-                 universe/prelude global functions (hash, encode, decode,
-                 embedded, MakeSlice, MakeMap, InForce, AsWritten, TestFolder,
-                 TestFolderHandle, NewLiveScheduler) into their std-package
-                 forms, adding missing imports in sorted order and leaving
-                 user shadows untouched; with --json it lists every rewrite
-  --std-types    only rewrite, under each PATH and the --std DIR, references
-                 to Unit-8 prelude types (Console, Ambient, Scheduler, Random,
-                 Writer, Reader, Wire*, Hashing, Structural, Task, ordered,
-                 number, TestAmbient, TestDirectory, TestLoopback, Range, Seq,
-                 Never, Context, CallSite, Closer, Keeping, Unsatisfied,
-                 NoMatch) into their std-package forms, adding missing imports
-                 in sorted order and leaving user shadows untouched; with
-                 --json it lists every rewrite
-  --machines     only rewrite, under each PATH and the --std DIR, references
-                 to Unit-9 prelude machine types (Enter, Stay, Emit, Ignore,
-                 Reject, Done, Tell, Decision, Timeout, Machine, InputMachine)
-                 into their qualified machines.* forms, adding import machines
-                 in sorted order and leaving user shadows untouched; with
-                 --json it lists every rewrite
-  --option       only rewrite, under each PATH and the --std DIR, references
-                 to Unit-10 prelude option types (Option, Some, None) into
-                 their qualified option.* forms, adding import option in
-                 sorted order and leaving user shadows untouched; with --json
-                 it lists every rewrite
-
-Exit codes: 0 done; 1 a file could not be read or written, a diagnostic
-remains, or --check found a change; 2 invalid invocation.
+Exit codes: 0 done (or no fixes needed with --check); 1 read/write error,
+remaining diagnostics, or changes needed under --check; 2 invalid invocation.
+Run ergo fix --help-all for legacy migration flags.
 `
 
 type fixReport struct {
@@ -162,8 +112,12 @@ func fixCommand(args []string) error {
 	if optionFlag {
 		specials++
 	}
-	if len(paths) == 0 && stdRoot == "" || check && dry || specials > 1 {
+	withLint = true
+	if check && dry || specials > 1 {
 		return usageError{message: fixUsage}
+	}
+	if len(paths) == 0 && stdRoot == "" {
+		paths = []string{"."}
 	}
 	write := !check && !dry
 	if comments {
@@ -256,7 +210,7 @@ func fixCommand(args []string) error {
 		}
 		fmt.Fprint(out, text)
 	}
-	// The law pass (LAWLOC); --check skips it while S115 is off.
+	// The law and test placement pass (LAWLOC); --check skips it while S115 is off.
 	if !check {
 		text, err := fixLaws(lawPaths, stdRoot, write)
 		if err != nil {
@@ -271,10 +225,10 @@ func fixCommand(args []string) error {
 		}
 	}
 	rep := fixReport{Changed: []fix.Change{}, Remaining: []fix.Diagnostic{}}
-	for _, path := range paths {
-		if !fixProgram(path) {
-			continue
-		}
+	targetPaths := expandFixTargets(paths, withLint)
+	seenChanged := map[string]bool{}
+	seenLinted := map[fix.Linted]bool{}
+	for _, path := range targetPaths {
 		texts, chk, err := fix.Load(path)
 		if err != nil {
 			return err
@@ -305,9 +259,46 @@ func fixCommand(args []string) error {
 		}
 		rep.Written = rep.Written || write && (len(res.Changed) > 0 || len(res.Linted) > 0)
 		rep.Rounds = max(rep.Rounds, res.Rounds)
-		rep.Changed = append(rep.Changed, res.Changed...)
+		for _, c := range res.Changed {
+			key := c.File + "\x00" + c.Signature
+			if !seenChanged[key] {
+				seenChanged[key] = true
+				rep.Changed = append(rep.Changed, c)
+			}
+		}
 		rep.Remaining = append(rep.Remaining, res.Remaining...)
-		rep.Linted = append(rep.Linted, res.Linted...)
+		for _, l := range res.Linted {
+			if !seenLinted[l] {
+				seenLinted[l] = true
+				rep.Linted = append(rep.Linted, l)
+			}
+		}
+	}
+	if withLint && len(rep.Remaining) == 0 {
+		fcRep, err := fix.RunFileCase(fix.FileCaseOptions{Paths: lawPaths, Write: write})
+		if err != nil {
+			var cfgErr *fix.ConfigError
+			if errors.As(err, &cfgErr) {
+				return invalidInvocation(err)
+			}
+			return err
+		}
+		for _, r := range fcRep.Renames {
+			rep.Linted = append(rep.Linted, fix.Linted{Rule: "file-name-case", File: r.From, Line: 1, To: r.To})
+		}
+		for _, sk := range fcRep.Skipped {
+			rep.Remaining = append(rep.Remaining, fix.Diagnostic{
+				File: sk.From,
+				Diagnostic: report.Diagnostic{
+					Code:    "L172",
+					Message: sk.Reason,
+					Span:    report.Span{Line: 1, Column: 1},
+				},
+			})
+		}
+		if write && len(fcRep.Renames) > 0 {
+			rep.Written = true
+		}
 	}
 	if asJSON {
 		if err := printJSON(rep); err != nil {
@@ -327,6 +318,40 @@ func fixCommand(args []string) error {
 		return exitStatusError{code: 1, message: "fix: lint fixes would apply", handled: true}
 	}
 	return nil
+}
+
+func expandFixTargets(paths []string, withLint bool) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(p string) {
+		key := p
+		if abs, err := filepath.Abs(p); err == nil {
+			key = abs
+		}
+		if !seen[key] {
+			seen[key] = true
+			out = append(out, p)
+		}
+	}
+	for _, path := range paths {
+		if fixProgram(path) {
+			add(path)
+			continue
+		}
+		if !withLint {
+			continue
+		}
+		info, err := os.Stat(path)
+		if err != nil || !info.IsDir() {
+			continue
+		}
+		if targets, err := sketchfront.DiscoverPackages(path); err == nil {
+			for _, tgt := range targets {
+				add(tgt.Dir)
+			}
+		}
+	}
+	return out
 }
 
 // fixProgram reports whether path is a program the clause pass reads: a
@@ -355,7 +380,11 @@ func printFix(rep fixReport) {
 		fmt.Printf("%s%s: %s\n", indent, displayPath(c.File), c.Signature)
 	}
 	for _, l := range rep.Linted {
-		fmt.Printf("%s:%d: fixed %s\n", displayPath(l.File), l.Line, l.Rule)
+		if l.To != "" {
+			fmt.Printf("%s -> %s: fixed %s\n", displayPath(l.File), displayPath(l.To), l.Rule)
+		} else {
+			fmt.Printf("%s:%d: fixed %s\n", displayPath(l.File), l.Line, l.Rule)
+		}
 	}
 	for _, d := range rep.Remaining {
 		fmt.Fprintf(os.Stderr, "%s:%d:%d: error %s: %s\n", displayPath(d.File), d.Span.Line, d.Span.Column, d.Code, d.Message)
@@ -629,11 +658,6 @@ func respell(roots []string, stdRoot string, write, goLits, asJSON bool) (stdWri
 		return false, err
 	}
 	fmt.Fprint(out, lets.Text())
-	modes, err := fix.RunModes(fix.Options{Paths: roots, Write: write, Go: goLits})
-	if err != nil {
-		return false, err
-	}
-	fmt.Fprint(out, modes.Text())
 	muts, err := fix.RunMut(fix.Options{Paths: roots, Write: write, Go: goLits})
 	if err != nil {
 		return false, err
@@ -646,7 +670,7 @@ func respell(roots []string, stdRoot string, write, goLits, asJSON bool) (stdWri
 	if err != nil {
 		return false, nil
 	}
-	for _, files := range []map[string]string{lets.Files, modes.Files, muts.Files} {
+	for _, files := range []map[string]string{lets.Files, muts.Files} {
 		for file := range files {
 			if abs, err := filepath.Abs(file); err == nil && strings.HasPrefix(abs, std+string(filepath.Separator)) {
 				return true, nil

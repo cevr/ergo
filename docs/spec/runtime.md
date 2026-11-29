@@ -111,7 +111,7 @@ Status: the runtime body is **implemented** in `runtime/v1` (`OnExit`, rule 5); 
 1. `scope.OnExit() { … }` registers its block on the innermost enclosing function. The block runs when that function returns, on every path, and the blocks one call registered run last registered first. This is Go's `defer`, exactly. Each block runs masked ([I2](#i2-automatic-masks)).
 2. A function declaration, a function literal and the block of `task.Go` are functions here: an OnExit in a task's block runs when the task ends. The block of an exit action is one too, as a deferred function literal is in Go: an OnExit in it runs when the block ends, and a task started in it is drained then (rule 5). A `with` block, an `if` or `match` arm and a loop body are not: an OnExit inside them registers on the enclosing function, and one inside a loop registers once per iteration. Whether the block of another call (`timeout.After`, `sync.Atomically`) counts as a function is not decided here.
 3. Cleanup at the end of a `with` block is a resource's release, not an OnExit: the providers the `with` built are released when the block ends, before the exit actions of its function run ([resources.md, Context ownership as built](resources.md#context-ownership-as-built)). An exit action registered in that block still runs when the function returns, so one that needs a capability the `with` provides is an error (S108).
-4. The block reads its variables when it runs. Go evaluates a `defer` call's arguments at the `defer` statement instead, so the old-syntax translator (`internal/migrate196`) rewrites `defer f(x)` only when `f` is a function name, each argument is a literal or a local that nothing writes, and the `defer` stands at the top level of a function body; any other `defer` is a hand edit.
+4. The block reads its variables when it runs; Go evaluates a `defer` call's arguments at the `defer` statement instead.
 5. **What the runtime adds to `defer`.** `scope.OnExit` is a direct call (an extern that takes a hidden argument is call-only), so the lowering always knows its frame. It gives each function that registers an exit action or starts a task one frame scope, ends that scope with the function's first Go `defer`, and registers each block on it. Go's `defer` alone gives the timing of rules 1, 2 and 4. The frame scope adds what `defer` cannot give:
    - the block runs masked ([I2](#i2-automatic-masks));
    - a defect in a block joins the function's exit beside its earlier reasons ([Exit causes](#exit-causes) 4). With Go's `defer`, a panic in a deferred call replaces the panic already in flight, and drops a typed failure the function already returned;
@@ -135,7 +135,7 @@ let payment = try timeout.After(500ms) { Gateway.Authorize(order) }
 **Classification.** `timeout.After` is an ordinary library function in the `timeout` package, not a construct. Under the owner's rules, constructs get keywords, a dot form is library, and kernel primitives are functions (owner, 2026-10-12). Its kernel primitives are task start (`task.Go`), `Task.Stop` and `Task.Wait`, and the `Scheduler` capability. Its designed signature, in the generic spelling of [types.md](types.md#generics):
 
 ```go
-func After[T, E, R](d duration, body escaping func() T fails E needs R) T fails E | Expired needs Scheduler | R {
+func After[T, E, R](d duration, body own func() T fails E needs R) T fails E | Expired needs Scheduler | R {
 	// designed: the body runs as a child task raced against the deadline
 }
 ```

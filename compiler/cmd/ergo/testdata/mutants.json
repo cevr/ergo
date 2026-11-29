@@ -1,0 +1,225 @@
+{
+  "about": "compiler/cmd/ergo: zero-leakage help pages, unified flag dispatch, retired Go-tier rejection, and wired fmt/check commands (SELFHOST-DRIVER-CLI).",
+  "mutants": [
+    {
+      "name": "driver-cli-help-leaks-native-flag",
+      "origin": "wf10 SELFHOST-DRIVER-CLI",
+      "file": "compiler/cmd/ergo/help.ergo",
+      "decl": "CheckHelp",
+      "from": "Options:\\n  --strict",
+      "to": "Options:\\n  --native\\n  --strict",
+      "rule": "Primary CLI help must never expose retired Go/backend-tier flags like --native.",
+      "killers": ["compiler/cmd/ergo:law:PrimaryHelpIsClean", "compiler/cmd/ergo:HelpGroupedNoGoLeakage"]
+    },
+    {
+      "name": "driver-cli-help-drops-examples-group",
+      "origin": "wf10 SELFHOST-DRIVER-CLI",
+      "file": "compiler/cmd/ergo/help.ergo",
+      "decl": "GeneralHelp",
+      "from": "\tout = out + \"Examples:\\n\"\n",
+      "to": "\tout = out + \"Usage:\\n\"\n",
+      "rule": "General --help includes grouped Examples:, Core:, Verify & Inspect:, and Packages & Workspace: sections.",
+      "killers": ["compiler/cmd/ergo:HelpGroupedNoGoLeakage"]
+    },
+    {
+      "name": "driver-cli-dispatch-accepts-retired-native",
+      "origin": "wf10 SELFHOST-DRIVER-CLI",
+      "file": "compiler/cmd/ergo/check_cmd.ergo",
+      "decl": "ParseCheckOptions",
+      "from": "\t\t\treturn FlagError{Code: 2, Message: \"ergo check: unknown option \" + arg}\n",
+      "to": "\t\t\topts.Paths = opts.Paths.Append(arg)\n\t\t\ti = i + 1\n\t\t\tcontinue\n",
+      "rule": "Unknown and retired backend flags (--native, --compiled, --target, -go-text, --go-trace) fail with exit code 2 instead of being treated as positional paths.",
+      "killers": ["compiler/cmd/ergo:law:RetiredLeakageFlagsRejected"]
+    },
+    {
+      "name": "driver-cli-dispatch-omits-default-discovery",
+      "origin": "wf10 SELFHOST-DRIVER-CLI",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "runStubHook",
+      "from": "\t\t[]string{driver.ResolveTargetDefault(workDir)}\n",
+      "to": "\t\t[]string{\".\"}\n",
+      "rule": "Omitted target paths resolve cleanly via driver.ResolveTargetDefault (. vs ./...).",
+      "killers": ["compiler/cmd/ergo:DispatchRoutesFmtCheckHelpAndStubs"]
+    },
+    {
+      "name": "driver-cli-fmt-check-exits-zero",
+      "origin": "wf10 SELFHOST-DRIVER-CLI",
+      "file": "compiler/cmd/ergo/fmt_cmd.ergo",
+      "decl": "runFmtFiles",
+      "from": "\tif opts.Check && changed.Len() > 0 {\n\t\treturn 1\n\t}\n",
+      "to": "\tif opts.Check && changed.Len() > 0 {\n\t\treturn 0\n\t}\n",
+      "rule": "ergo fmt --check exits 1 whenever any file differs from canonical format.",
+      "killers": ["compiler/cmd/ergo:FmtCmdCheckStdinAndWrite"]
+    },
+    {
+      "name": "driver-cli-check-drops-expr-diags",
+      "origin": "wf10 SELFHOST-DRIVER-CLI",
+      "file": "compiler/cmd/ergo/check_cmd.ergo",
+      "decl": "collectUnitDiags",
+      "from": "\tfor g in d.T.Diags {\n\t\tlet (f, row) = bind.RowOf(d.K.Ps, g.At)\n\t\tlet parsed = d.K.Parsed[f]\n\t\tlet id = syntax.NodeAt(parsed.Tree, row)\n\t\tlet offset = syntax.NodePos(parsed, id)\n\t\tds = ds.Append(diag.Diag{\n\t\t\tFile:    f,\n\t\t\tOffset:  offset,\n\t\t\tLength:  syntax.NodeEnd(parsed, id) - offset,\n\t\t\tCode:    \"S108\",\n\t\t\tMessage: \"type or binding error\",\n\t\t})\n\t}\n",
+      "to": "\tfor g in d.T.Diags {\n\t\tlet _ = g\n\t}\n",
+      "rule": "ergo check reports expression type and binding diagnostics from compiler/check/expr.",
+      "killers": ["compiler/cmd/ergo:CheckCmdChecksValidAndInvalidAndCycle"]
+    },
+    {
+      "name": "driver-cli-check-cycle-silent",
+      "origin": "wf10 SELFHOST-DRIVER-CLI",
+      "file": "compiler/cmd/ergo/check_cmd.ergo",
+      "decl": "RunCheck",
+      "from": "\tcase driver.CycleError as ce:\n\t\temitCheckFailure(opts.Json, driver.FormatCycle(ce), \"E_CYCLE\", \"\")\n\t\treturn 1\n",
+      "to": "\tcase driver.CycleError as ce:\n\t\temitCheckFailure(opts.Json, driver.FormatCycle(ce), \"E_CYCLE\", \"\")\n\t\treturn 0\n",
+      "rule": "ergo check rejects import cycles with exit code 1.",
+      "killers": ["compiler/cmd/ergo:CheckCmdChecksValidAndInvalidAndCycle"]
+    },
+    {
+      "name": "selfhost-test-runner-cmd-test-accepts-retired-native",
+      "origin": "wf10 SELFHOST-TEST-RUNNER",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "ParseTestOptions",
+      "from": "\t\t\treturn FlagError{Code: 2, Message: \"ergo test: unknown option \" + arg}\n",
+      "to": "\t\t\topts.Paths = opts.Paths.Append(arg)\n\t\t\ti = i + 1\n\t\t\tcontinue\n",
+      "rule": "ergo test rejects unknown and retired backend flags with exit code 2.",
+      "killers": ["compiler/cmd/ergo:law:RetiredLeakageFlagsRejected", "compiler/cmd/ergo:law:TestOptionsRejectInvalidFlags"]
+    },
+    {
+      "name": "selfhost-test-runner-cmd-test-unmatched-filter-passes",
+      "origin": "wf10 SELFHOST-TEST-RUNNER",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "RunTestExec",
+      "from": "\t\treturn 1\n\t}\n\n\tlet mut needBinary = false\n",
+      "to": "\t\treturn 0\n\t}\n\n\tlet mut needBinary = false\n",
+      "rule": "When --filter matches zero tests/laws across selected targets, ergo test fails with exit code 1.",
+      "killers": ["compiler/cmd/ergo:TestCmdRunsEmptyEmittedScriptedAndSharded"]
+    },
+    {
+      "name": "selfhost-test-runner-cmd-build-accepts-retired-native",
+      "origin": "wf10 SELFHOST-TEST-RUNNER",
+      "file": "compiler/cmd/ergo/build_cmd.ergo",
+      "decl": "ParseBuildOptions",
+      "from": "\t\t\treturn FlagError{Code: 2, Message: \"ergo build: unknown option \" + arg}\n",
+      "to": "\t\t\topts.Path = arg\n\t\t\ti = i + 1\n\t\t\tcontinue\n",
+      "rule": "ergo build rejects unknown and retired backend flags with exit code 2.",
+      "killers": ["compiler/cmd/ergo:law:RetiredLeakageFlagsRejected", "compiler/cmd/ergo:law:BuildOptionsAndLibValidation"]
+    },
+    {
+      "name": "selfhost-test-runner-cmd-run-drops-forwarded-args",
+      "origin": "wf10 SELFHOST-TEST-RUNNER",
+      "file": "compiler/cmd/ergo/build_cmd.ergo",
+      "decl": "ParseRunOptions",
+      "from": "\t\t\tif args[restStart] == \"--\" {\n\t\t\t\topts.Args = args[restStart+1 : args.Len()]\n\t\t\t} else {\n\t\t\t\topts.Args = args[restStart:args.Len()]\n\t\t\t}\n",
+      "to": "\t\t\topts.Args = []string{}\n",
+      "rule": "ergo run forwards all trailing child flags after PATH or -- untouched.",
+      "killers": ["compiler/cmd/ergo:law:RunOptionsForwardArgsCleanly", "compiler/cmd/ergo:BuildLibAndRunCmd"]
+    },
+    {
+      "name": "selfhost-test-runner-cmd-run-masks-child-exit",
+      "origin": "wf10 SELFHOST-TEST-RUNNER",
+      "file": "compiler/cmd/ergo/build_cmd.ergo",
+      "decl": "RunRunExec",
+      "from": "\tchildRes.Status\n",
+      "to": "\t0\n",
+      "rule": "ergo run propagates the executed child program's exit status.",
+      "killers": ["compiler/cmd/ergo:BuildLibAndRunCmd"]
+    },
+    {
+      "name": "selfhost-cli-wire-dispatch-routes-lint-to-stub",
+      "origin": "wf10 SELFHOST-CLI-WIRE",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "DispatchExec",
+      "from": "\tif first == \"lint\" && !(args.Len() >= 2 && args[1] == \"receipt\") {\n\t\treturn RunLint(args[1:args.Len()], workDir, environ)\n\t}\n",
+      "to": "",
+      "rule": "DispatchExec routes ergo lint directly to RunLint instead of falling through to the stub hook.",
+      "killers": ["compiler/cmd/ergo:DispatchRoutesFmtCheckHelpAndStubs"]
+    },
+    {
+      "name": "selfhost-cli-wire-dispatch-drops-lint-config-guard",
+      "origin": "wf10 SELFHOST-CLI-WIRE",
+      "file": "compiler/cmd/ergo/dispatch.ergo",
+      "decl": "ParseUnifiedOptions",
+      "from": "\t\t\t\t} else if name == \"--lint-config\" {\n\t\t\t\t\tif opts.LintConfigSet {\n\t\t\t\t\t\treturn FlagError{Code: 2, Message: \"ergo \" + cmd + \": --lint-config is given twice\"}\n\t\t\t\t\t}\n\t\t\t\t\tif val == \"\" {\n\t\t\t\t\t\treturn FlagError{Code: 2, Message: \"ergo \" + cmd + \": --lint-config needs a file\"}\n\t\t\t\t\t}\n\t\t\t\t\topts.LintConfig = val\n\t\t\t\t\topts.LintConfigSet = true\n",
+      "to": "\t\t\t\t} else if name == \"--lint-config\" {\n\t\t\t\t\topts.LintConfig = val\n",
+      "rule": "ParseUnifiedOptions sets LintConfigSet and rejects duplicate --lint-config flags.",
+      "killers": ["compiler/cmd/ergo:DispatchRoutesFmtCheckHelpAndStubs"]
+    },
+    {
+      "name": "selfhost-cli-wire-lint-strict-ignored",
+      "origin": "wf10 SELFHOST-CLI-WIRE",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "RunLint",
+      "from": "\tlet policyOk = lint.PolicyPassed(res, opts.Strict) && loaded.CheckDiags.Len() == 0 && !loaded.AnyParseErr\n",
+      "to": "\tlet policyOk = lint.PolicyPassed(res, false) && loaded.CheckDiags.Len() == 0 && !loaded.AnyParseErr\n",
+      "rule": "ergo lint --strict treats warning findings as policy failures.",
+      "killers": ["compiler/cmd/ergo:LintCmdStrictAndGateAndRulesAndInvalidConfig"]
+    },
+    {
+      "name": "selfhost-cli-wire-lint-gate-comparison-flipped",
+      "origin": "wf10 SELFHOST-CLI-WIRE",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "LintGatePasses",
+      "from": "\t\t\tif prec >= threshold {\n\t\t\t\treturn false\n\t\t\t}\n",
+      "to": "\t\t\tif prec > threshold {\n\t\t\t\treturn false\n\t\t\t}\n",
+      "rule": "ergo lint --gate P fails whenever a finding precision equals or exceeds P.",
+      "killers": ["compiler/cmd/ergo:LintCmdStrictAndGateAndRulesAndInvalidConfig"]
+    },
+    {
+      "name": "selfhost-cli-wire-fix-check-exits-zero",
+      "origin": "wf10 SELFHOST-CLI-WIRE",
+      "file": "compiler/cmd/ergo/fix_cmd.ergo",
+      "decl": "RunFix",
+      "from": "\tif opts.Check && (summary.Changed.Len() > 0 || summary.Linted.Len() > 0) {\n\t\treturn 1\n\t}\n",
+      "to": "\tif opts.Check && (summary.Changed.Len() > 0 || summary.Linted.Len() > 0) {\n\t\treturn 0\n\t}\n",
+      "rule": "ergo fix --check exits 1 when formatting or lint fixes are pending.",
+      "killers": ["compiler/cmd/ergo:FixCmdCheckAndWriteAndComments"]
+    },
+    {
+      "name": "selfhost-cli-wire-fix-check-writes-files",
+      "origin": "wf10 SELFHOST-CLI-WIRE",
+      "file": "compiler/cmd/ergo/fix_cmd.ergo",
+      "decl": "executeFix",
+      "from": "\tlet write = !opts.Check && !opts.DryRun\n",
+      "to": "\tlet write = !opts.DryRun\n",
+      "rule": "ergo fix --check never writes modified source files to disk.",
+      "killers": ["compiler/cmd/ergo:FixCmdCheckAndWriteAndComments"]
+    },
+    {
+      "name": "selfhost-cli-wire-mutants-list-skips-early-return",
+      "origin": "wf10 SELFHOST-CLI-WIRE",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "RunMutantsExec",
+      "from": "\tif opts.List {\n\t\temitMutantsPlan(plan, opts.Json)\n\t\treturn 0\n\t}\n",
+      "to": "\tlet _ = opts.List\n",
+      "rule": "ergo mutants --list outputs the execution plan and returns 0 without running baseline/mutant commands.",
+      "killers": ["compiler/cmd/ergo:MutantsCmdListAndScriptedKillAndSurvive"]
+    },
+    {
+      "name": "selfhost-cli-wire-mutants-survival-exits-zero",
+      "origin": "wf10 SELFHOST-CLI-WIRE",
+      "file": "compiler/cmd/ergo/mutants_cmd.ergo",
+      "decl": "RunMutantsExec",
+      "from": "\tif summary.OK {\n\t\treturn 0\n\t}\n\t1\n",
+      "to": "\tlet _ = summary.OK\n\t0\n",
+      "rule": "ergo mutants exits 1 whenever any hand mutant survives.",
+      "killers": ["compiler/cmd/ergo:MutantsCmdListAndScriptedKillAndSurvive"]
+    },
+    {
+      "name": "selfhost-cli-wire-verify-drops-lint-strict",
+      "origin": "wf10 SELFHOST-CLI-WIRE",
+      "file": "compiler/cmd/ergo/verify_cmd.ergo",
+      "decl": "buildVerifyLintArgs",
+      "from": "\tlet mut args = []string{\"--strict\"}\n",
+      "to": "\tlet mut args = []string{}\n",
+      "rule": "ergo verify passes --strict to its lint pipeline stage.",
+      "killers": ["compiler/cmd/ergo:VerifyCmdPipelineJsonAndShortCircuitAndMutantsSubcommand"]
+    },
+    {
+      "name": "selfhost-cli-wire-verify-continues-past-failed-stage",
+      "origin": "wf10 SELFHOST-CLI-WIRE",
+      "file": "compiler/cmd/ergo/verify_cmd.ergo",
+      "decl": "runVerifyPipeline",
+      "from": "\t\tif code != 0 {\n\t\t\tfinalCode = code\n\t\t\tbreak\n\t\t}\n",
+      "to": "\t\tif code != 0 {\n\t\t\tfinalCode = code\n\t\t}\n",
+      "rule": "ergo verify short-circuits remaining stages after a failed stage.",
+      "killers": ["compiler/cmd/ergo:VerifyCmdPipelineJsonAndShortCircuitAndMutantsSubcommand"]
+    }
+  ]
+}

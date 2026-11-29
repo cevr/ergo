@@ -1,5 +1,6 @@
 import json
 import rpc
+import scope
 import sync
 import pipeline/board
 import pipeline/pipeline
@@ -71,27 +72,20 @@ func Doc(op Op) string {
 	}
 }
 
-func valueOf(text string) json.Value {
-	json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, text) catch {
-	case _:
-		json.Null
-	}
-}
-
 // Schema is the JSON schema of op's arguments: an object whose keys are
 // its parameters' JSON keys, or the fields of its one record parameter.
 func Schema(op Op) json.Value {
 	match op {
 	case SubmitOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"run\":{\"type\":\"string\"},\"stages\":{\"type\":\"integer\"}},\"required\":[\"id\",\"run\",\"stages\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"run\":{\"type\":\"string\"},\"stages\":{\"type\":\"integer\"}},\"required\":[\"id\",\"run\",\"stages\"]}")
 	case CancelOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"run\":{\"type\":\"string\"},\"why\":{\"type\":\"string\"}},\"required\":[\"id\",\"run\",\"why\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"run\":{\"type\":\"string\"},\"why\":{\"type\":\"string\"}},\"required\":[\"id\",\"run\",\"why\"]}")
 	case RetryOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"run\":{\"type\":\"string\"},\"stage\":{\"type\":\"integer\"}},\"required\":[\"id\",\"run\",\"stage\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"run\":{\"type\":\"string\"},\"stage\":{\"type\":\"integer\"}},\"required\":[\"id\",\"run\",\"stage\"]}")
 	case BoardOp:
-		valueOf("{\"type\":\"object\",\"properties\":{}}")
+		json.Literal("{\"type\":\"object\",\"properties\":{}}")
 	case RunOfOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}},\"required\":[\"id\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}},\"required\":[\"id\"]}")
 	}
 }
 
@@ -176,7 +170,7 @@ func NewClient(inner pipeline.Pipeline) Client {
 
 // ClientInForce is the pipeline.Pipeline that invokes the provider currently in force.
 func ClientInForce() Client needs pipeline.Pipeline {
-	let held = InForce[pipeline.Pipeline]()
+	let held = scope.InForce[pipeline.Pipeline]()
 	Client{
 		opSubmit: func(c pipeline.SubmitRun) pipeline.Receipt fails run.WrongState | run.WrongStage | run.Closed | run.BadLength | pipeline.NoSuchRun | pipeline.Unavailable { with held { try pipeline.Pipeline.Submit(c) } },
 		opCancel: func(c pipeline.CancelRun) pipeline.Receipt fails run.WrongState | run.WrongStage | run.Closed | run.BadLength | pipeline.NoSuchRun | pipeline.Unavailable { with held { try pipeline.Pipeline.Cancel(c) } },

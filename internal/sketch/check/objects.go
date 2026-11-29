@@ -2,6 +2,7 @@ package check
 
 import (
 	"sort"
+	"sync/atomic"
 
 	"ergo.local/prototype/internal/sketch/syntax"
 )
@@ -76,14 +77,15 @@ func (o *TypeName) BindsGoType() bool { return o != nil && o.goType }
 
 // Func is a package function, extern included.
 type Func struct {
-	Name  string
-	Pkg   *Package
-	Pos   syntax.Pos
-	Decl  *syntax.FuncDecl
-	Ptr   bool // a 196m function whose first parameter is *owner
-	Sig   *Signature
-	file  *fileInfo
-	state int // signature: 0 none, 1 resolving, 2 done
+	Name     string
+	Pkg      *Package
+	Pos      syntax.Pos
+	Decl     *syntax.FuncDecl
+	Ptr      bool // a 196m function whose first parameter is *owner
+	Sig      *Signature
+	file     *fileInfo
+	state    int // signature: 0 none, 1 resolving, 2 done
+	sigReady atomic.Bool
 
 	// Inferred rows: true when the row is computed from the body
 	// (rows.md, Capability rows 6; rows-and-constraints §7 amendment 1).
@@ -337,6 +339,21 @@ func (p *Package) Exported() []Object {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].name() < out[j].name() })
 	return out
+}
+
+// DeclaresName reports whether name is declared in p's package scope or
+// named contexts.
+func (p *Package) DeclaresName(name string) bool {
+	if p == nil {
+		return false
+	}
+	if p.Scope != nil {
+		if _, ok := p.Scope.names[name]; ok {
+			return true
+		}
+	}
+	_, ok := p.Contexts[name]
+	return ok
 }
 
 // Lookup returns the object bound directly to name in p's package scope

@@ -97,7 +97,7 @@ func listing(s mut store.Store, e Env, a dense.ID[store.TKey], b dense.ID[store.
 			return out
 		}
 		for j, dd in e.deps[int(o.Import)-1].Decls {
-			if dd.Variants.Len() == 0 || dd.Name[0] < 65 || dd.Name[0] > 90 {
+			if dd.Variants.Len() == 0 || dd.Kinds.Len() > 0 || dd.Name[0] < 65 || dd.Name[0] > 90 {
 				continue
 			}
 			let u = store.TInstance(s, store.XRef{Import: o.Import, Decl: uint32(j)}, []dense.ID[store.TKey]{})
@@ -127,9 +127,7 @@ func genericMembers(s mut store.Store, e Env, d dense.ID[store.Decl]) option.Opt
 	if u.params.Len() == 0 {
 		return option.None
 	}
-	let mut inner = e
-	inner.p = u.p
-	inner.params = u.params
+	let inner = Env{..e, p: u.p, params: u.params}
 	let mut ms = []dense.ID[store.TKey]{}
 	for m in u.members {
 		match syntax.ViewOf(u.p.Tree, m) {

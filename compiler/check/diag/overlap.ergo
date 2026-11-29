@@ -1,0 +1,138 @@
+import compiler/syntax
+import dense
+import strings
+
+type placeStep { field string, index dense.ID[syntax.Node], isIndex bool }
+
+type borrowPlace { root string, steps []placeStep, at dense.ID[syntax.Node] }
+
+// Overlaps is S108 at the second of two explicit borrows (&x) of one call
+// whose places overlap (the Go checker's borrows.go; types.md, Borrows 2):
+// one root, and one path a prefix of the other step by step. Two fields
+// are one step when they have one name; two indexes when they are one
+// constant or one name. Two different constants or fields keep the places
+// apart. Two indexes that are names of their own may be equal: S108 unless
+// the function's text guards the call with a test of the two (the Go
+// checker's dominating guard, which this part reads only as present).
+func Overlaps(k []syntax.Parsed) []Diag {
+	let mut out = []Diag{}
+	for f, p in k {
+		if p.Failed {
+			continue
+		}
+		let src = syntax.SourceOf(p)
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, i)
+			match syntax.ViewOf(p.Tree, x) {
+			case syntax.CallExpr as c:
+				let mut places = []borrowPlace{}
+				for j in 0..syntax.Len(c.Args) {
+					let a = syntax.Item(p.Tree, c.Args, j)
+					match syntax.ViewOf(p.Tree, a) {
+					case syntax.UnaryExpr as u:
+						if src.Slice(syntax.NodePos(p, a), syntax.NodePos(p, a)+1) == "&" {
+							let pl = placeOf(p, u.X, []placeStep{})
+							if pl.root != "" {
+								places = places.Append(borrowPlace{root: pl.root, steps: pl.steps, at: u.X})
+							}
+						}
+					case _:
+					}
+				}
+				for b in 1..places.Len() {
+					for a in 0..b {
+						let v = overlapOf(p, places[a], places[b])
+						if v == 0 {
+							continue
+						}
+						let other = srcText(p, places[a].at)
+						let here = srcText(p, places[b].at)
+						let at = syntax.NodePos(p, places[b].at)
+						let msg = if v == 1 {
+							"\(other) and \(here) are borrows of one place; a call takes no two overlapping borrows: pass one, or two places apart (types.md, Borrows 2)"
+						} else {
+							let (ii, jj) = maybeNames(p, places[a], places[b])
+							if guarded(src, ii, jj) {
+								continue
+							}
+							"\(other) and \(here) may be borrows of one place, since \(ii) may equal \(jj); guard the call with if \(ii) != \(jj), with each index a constant or a let (types.md, Borrows 2)"
+						}
+						out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, places[b].at) - at, Code: CodeType, Message: msg})
+						break
+					}
+				}
+			case _:
+			}
+		}
+	}
+	out
+}
+
+func srcText(p syntax.Parsed, x dense.ID[syntax.Node]) string {
+	syntax.SourceOf(p).Slice(syntax.NodePos(p, x), syntax.NodeEnd(p, x))
+}
+
+func placeOf(p syntax.Parsed, x dense.ID[syntax.Node], tail []placeStep) borrowPlace {
+	match syntax.ViewOf(p.Tree, x) {
+	case syntax.Name:
+		borrowPlace{root: textAt(p, x), steps: tail, at: x}
+	case syntax.SelectorExpr as s:
+		placeOf(p, s.X, []placeStep{placeStep{field: textAt(p, s.Sel), index: x, isIndex: false}}.Concat(tail))
+	case syntax.IndexExpr as ix:
+		if syntax.Len(ix.Indices) != 1 {
+			return borrowPlace{root: "", steps: tail, at: x}
+		}
+		placeOf(p, ix.X, []placeStep{placeStep{field: "", index: syntax.Item(p.Tree, ix.Indices, 0), isIndex: true}}.Concat(tail))
+	case syntax.ParenExpr as pe:
+		placeOf(p, pe.X, tail)
+	case _:
+		borrowPlace{root: "", steps: tail, at: x}
+	}
+}
+
+func overlapOf(p syntax.Parsed, a borrowPlace, b borrowPlace) int {
+	if a.root != b.root {
+		return 0
+	}
+	let n = if a.steps.Len() < b.steps.Len() { a.steps.Len() } else { b.steps.Len() }
+	let mut maybe = false
+	for i in 0..n {
+		let x = a.steps[i]
+		let y = b.steps[i]
+		if x.isIndex != y.isIndex {
+			return 0
+		}
+		if !x.isIndex {
+			if x.field != y.field {
+				return 0
+			}
+			continue
+		}
+		let xk = syntax.KindOf(p.Tree, x.index)
+		let yk = syntax.KindOf(p.Tree, y.index)
+		let xt = srcText(p, x.index)
+		let yt = srcText(p, y.index)
+		if xt == yt && (xk == syntax.KBasicLit || xk == syntax.KIdent) {
+			continue
+		}
+		if xk == syntax.KBasicLit && yk == syntax.KBasicLit {
+			return 0
+		}
+		maybe = true
+	}
+	if maybe { 2 } else { 1 }
+}
+
+func maybeNames(p syntax.Parsed, a borrowPlace, b borrowPlace) (string, string) {
+	let n = if a.steps.Len() < b.steps.Len() { a.steps.Len() } else { b.steps.Len() }
+	for i in 0..n {
+		if a.steps[i].isIndex && srcText(p, a.steps[i].index) != srcText(p, b.steps[i].index) {
+			return (srcText(p, a.steps[i].index), srcText(p, b.steps[i].index))
+		}
+	}
+	("", "")
+}
+
+func guarded(src string, i string, j string) bool {
+	strings.Contains(src, "\(i) != \(j)") || strings.Contains(src, "\(j) != \(i)") || strings.Contains(src, "\(i) == \(j)") || strings.Contains(src, "\(j) == \(i)")
+}

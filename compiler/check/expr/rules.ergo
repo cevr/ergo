@@ -12,6 +12,7 @@ import compiler/check/types
 import compiler/syntax
 import dense
 import option
+import strings
 
 // report records a diagnostic at x, in the function in hand.
 func report(k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
@@ -73,7 +74,7 @@ func inScope(s store.Store, text string) bool {
 // error, the go package, and Map, which the syntax spells.
 func universeName(text string) bool {
 	match text {
-	case "true", "false", "len", "hash", "with", "within", "encode", "decode", "embedded", "wired", "go", "Map", "byte", "rune", "error", "lent", "wire", "comparable", "ordered", "number":
+	case "true", "false", "len", "hash", "with", "within", "encode", "decode", "embedded", "wired", "go", "Map", "byte", "rune", "error", "lent", "wire", "comparable", "ordered", "number", "MakeSlice":
 		true
 	case _:
 		false
@@ -130,6 +131,79 @@ func assignsImmutable(s store.Store, k Pkg, t Typer, x dense.ID[syntax.Node]) bo
 	}
 }
 
+func assignRootOf(tr syntax.Tree, y dense.ID[syntax.Node]) dense.ID[syntax.Node] {
+	let kd = syntax.KindOf(tr, y)
+	if kd == syntax.KSelectorExpr { unparen(tr, syntax.SelectorExprOf(tr, y).X) } else if kd == syntax.KIndexExpr { unparen(tr, syntax.IndexExprOf(tr, y).X) } else { y }
+}
+
+func immutableMessage(k Pkg, t Typer, x dense.ID[syntax.Node]) string {
+	let tr = tree(k, t.file)
+	let y = unparen(tr, x)
+	let root = assignRootOf(tr, y)
+	let name = nameAt(k, t, root)
+	let how = if root == y { "cannot be reassigned" } else { "is immutable, and so are its fields and elements" }
+	match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, root)) {
+	case bind.Declared as d:
+		match dense.Unpack(bind.ParentOf(k.Ps, d.At)) {
+		case option.Some{Value: up}:
+			let (f, row) = bind.RowOf(k.Ps, up)
+			let ptr = k.Parsed[f].Tree
+			let pk = syntax.KindOf(ptr, syntax.NodeAt(ptr, row))
+			if pk == syntax.KVarSpec {
+				return "\(name) \(how); declare \(name) with let mut"
+			}
+			if pk == syntax.KField {
+				return "the parameter \(name) \(how); copy it into a local: let mut \(name)2 = \(name)"
+			}
+			"the binding \(name) \(how); copy it into a local: let mut \(name)2 = \(name)"
+		case option.None:
+			""
+		}
+	case _:
+		""
+	}
+}
+
+func packageLetAssigned(k Pkg, t Typer, x dense.ID[syntax.Node]) string {
+	let tr = tree(k, t.file)
+	let root = assignRootOf(tr, unparen(tr, x))
+	if syntax.KindOf(tr, root) != syntax.KIdent {
+		return ""
+	}
+	match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, root)) {
+	case bind.Declared as d:
+		match bind.DefOf(k.U, d.At) {
+		case bind.Local:
+			return ""
+		case _:
+		}
+		match dense.Unpack(bind.ParentOf(k.Ps, d.At)) {
+		case option.Some{Value: spec}:
+			let (f, row) = bind.RowOf(k.Ps, spec)
+			let ptr = k.Parsed[f].Tree
+			if syntax.KindOf(ptr, syntax.NodeAt(ptr, row)) != syntax.KVarSpec {
+				return ""
+			}
+			match dense.Unpack(bind.ParentOf(k.Ps, spec)) {
+			case option.Some{Value: decl}:
+				let (g, drow) = bind.RowOf(k.Ps, decl)
+				let dtr = k.Parsed[g].Tree
+				let did = syntax.NodeAt(dtr, drow)
+				if syntax.KindOf(dtr, did) != syntax.KVarDecl || syntax.VarDeclOf(dtr, did).Mut >= 0 {
+					return ""
+				}
+				"the package-level let \(nameAt(k, t, root)) is immutable; Ergo has no mutable package state"
+			case option.None:
+				""
+			}
+		case option.None:
+			""
+		}
+	case _:
+		""
+	}
+}
+
 // letMut is whether the name row at is a name of a let mut: its parent a
 // VarSpec whose VarDecl writes mut.
 func letMut(k Pkg, at dense.ID[store.PNode]) bool {
@@ -160,4 +234,68 @@ func arity(k Pkg, t mut Typer, x dense.ID[syntax.Node], n int, np int) {
 	if n != np {
 		report(k, t, x)
 	}
+}
+
+func removedBuiltinForm(name string) string {
+	match name {
+	case "append":
+		"write xs.Append(x)"
+	case "delete":
+		"write m.Delete(k)"
+	case "make":
+		"write a literal: []T{} or Map[K, V]{}"
+	case "new":
+		"write a literal T{…}"
+	case "cap":
+		"a slice's capacity is not part of the language; use len"
+	case "copy":
+		"build the slice with a for loop and xs.Append(x)"
+	case "close":
+		"Ergo has no channels"
+	case "clear":
+		"assign an empty literal"
+	case "print":
+		"write Console.Println(\"…\")"
+	case "println":
+		"write Console.Println(\"…\")"
+	case "min":
+		"write if a < b { a } else { b }"
+	case "max":
+		"write if a > b { a } else { b }"
+	case "panic":
+		"a failure is a value: declare it with fails and return it; for a path that cannot run, write Unreachable(\"why\")"
+	case "recover":
+		"a failure is a value: handle it with catch"
+	case "complex", "real", "imag":
+		"Ergo has no complex built-ins"
+	case _:
+		""
+	}
+}
+
+func preludeOpForm(k Pkg, text string) string {
+	if text == "MakeSlice" {
+		return ""
+	}
+	let p = depOf(k, "prelude")
+	if p < 0 {
+		return ""
+	}
+	let mut i = fnNamed(k.Deps[p].S, k.Deps[p].K, text)
+	for i >= 0 {
+		let f = k.Deps[p].K.Fns[i]
+		if operation(k.Deps[p].K.Files, f) {
+			if f.Pnames.Len() == 0 {
+				return text + "(…)"
+			}
+			let p0 = if f.Pnames[0] == "" { "x" } else { f.Pnames[0] }
+			let mut rest = []string{}
+			for j in 1..f.Pnames.Len() {
+				rest = rest.Append(if f.Pnames[j] == "" { "_" } else { f.Pnames[j] })
+			}
+			return p0 + "." + text + "(" + strings.Join(rest, ", ") + ")"
+		}
+		i = k.Deps[p].K.sameName[i]
+	}
+	""
 }

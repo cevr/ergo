@@ -9,13 +9,17 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"ergo.local/prototype/internal/experimental/irspike"
+	"ergo.local/prototype/internal/proclimit"
 	"ergo.local/prototype/internal/sketch/check"
 	"ergo.local/prototype/internal/sketch/lower"
 	"ergo.local/prototype/internal/sketchfront"
@@ -69,25 +73,45 @@ import (
 // Mutants it alone catches: testdata/mutants.json, rows lower-*.
 func TestCompilerIRAgreesWithBuilder(t *testing.T) {
 	needsBuild(t)
+	phases := newIRPhases(t)
 	witnesses := readIRWitnesses(t)
+	if os.Getenv("ERGO_IR_AGREE_SLICE") != "" {
+		for k := range witnesses {
+			if len(irSlice([]string{filepath.Dir(k.path)})) == 0 {
+				delete(witnesses, k)
+			}
+		}
+	}
 	required := len(witnesses)
 	ctx, cancel := testwait.Context(t, context.Background())
 	defer cancel()
 	bin := filepath.Join(t.TempDir(), "irdump")
-	if o, err := runCompiler(t, ctx, ergoCLI(t, ctx), "build", "-o", bin, "./cmd/irdump"); err != nil {
-		t.Fatalf("ergo build ./cmd/irdump: %v\n%s", err, o)
+	phases.next("cli-build")
+	cli := ergoCLI(t, ctx)
+	limit, err := proclimit.Limit(os.Environ(), proclimit.DefaultLimit)
+	if err != nil {
+		t.Fatal(err)
 	}
-	paths := irPathIDs{}
+	requests := make(chan irDumpRequest, 1)
+	sent := false
+	defer func() {
+		if !sent {
+			close(requests)
+		}
+	}()
+	dump := startIRDump(ctx, cli, bin, limit, requests)
+	phases.next("go-load")
 	importFixture := irImportFixtureDirs(t, filepath.Join(repoRoot(), "internal", "selfhostcheck", "testdata", "bind", "port_calls_import"))
 	importFixture = append(importFixture, irImportFixtureDirs(t, filepath.Join(repoRoot(), "internal", "selfhostcheck", "testdata", "bind", "port_shapes_import"), "leaf")...)
-	goFuncs, unlowered, rootDirs, testDirs, testOracle := goIRFuncs(t, paths, importFixture)
-	for dir, err := range unlowered {
-		t.Logf("%s: the Go builder does not lower its test build (its functions are not compared): %s", rel(dir), err)
-	}
+	importFixture = append(importFixture, irImportFixtureDirs(t, filepath.Join(repoRoot(), "internal", "selfhostcheck", "testdata", "bind", "port_s4r2"))...)
+	importFixture = append(importFixture, irImportFixtureDirs(t, filepath.Join(repoRoot(), "internal", "selfhostcheck", "testdata", "bind", "port_s4r3"))...)
+	plan := goIRPrograms(t, importFixture)
+	rootDirs, testDirs := plan.roots, plan.tests
 
 	// The Ergo side: exprdump's manifest, one line per corpus folder.
+	phases.next("go-check")
 	tmp := t.TempDir()
-	dirs := append(corpusDirs(t), importFixture...)
+	dirs := append(irSlice(corpusDirs(t)), importFixture...)
 	type side struct {
 		ok           bool
 		path         string
@@ -99,11 +123,6 @@ func TestCompilerIRAgreesWithBuilder(t *testing.T) {
 		_, foreign := goTypes(pkg)
 		sides[i] = side{ok: true, path: importPath(dirs[i], pkg), ext: ext, foreign: foreign}
 	})
-	for i := len(dirs) - len(importFixture); i < len(dirs); i++ {
-		if !sides[i].ok || unlowered[dirs[i]] != "" {
-			t.Fatalf("imported-call IR fixture did not check and lower: %s (%s)", rel(dirs[i]), unlowered[dirs[i]])
-		}
-	}
 	var manifest, roots, tests []string
 	for i, s := range sides {
 		if !s.ok {
@@ -126,6 +145,21 @@ func TestCompilerIRAgreesWithBuilder(t *testing.T) {
 	writeLines(t, rf, roots)
 	tf := filepath.Join(tmp, "tests")
 	writeLines(t, tf, tests)
+	requests <- irDumpRequest{args: []string{"-std", stdDir(), "-roots", rf, "-tests", tf, "-corpus", m}, key: irDumpKey(t, manifest, roots, tests), tmp: tmp}
+	sent = true
+
+	phases.next("go-lower")
+	paths := irPathIDs{}
+	goFuncs := goIRFuncs(t, paths, plan)
+	unlowered, testOracle := plan.unlowered, plan.testOracle
+	for dir, err := range unlowered {
+		t.Logf("%s: the Go builder does not lower its test build (its functions are not compared): %s", rel(dir), err)
+	}
+	for i := len(dirs) - len(importFixture); i < len(dirs); i++ {
+		if !sides[i].ok || unlowered[dirs[i]] != "" {
+			t.Fatalf("imported-call IR fixture did not check and lower: %s (%s)", rel(dirs[i]), unlowered[dirs[i]])
+		}
+	}
 
 	reach := map[string]int{}
 	equal := map[irIdentity]struct{}{}
@@ -139,7 +173,20 @@ func TestCompilerIRAgreesWithBuilder(t *testing.T) {
 		matchLines = new(strings.Builder)
 	}
 	var files []string
-	for _, l := range runDump(t, ctx, bin, "-std", stdDir(), "-roots", rf, "-tests", tf, "-corpus", m) {
+	phases.next("irdump-wait")
+	r := <-dump
+	if r.err != nil {
+		t.Fatal(r.err)
+	}
+	dumped := r.lines
+	if r.stored {
+		t.Logf("irdump: its answer read from the store (%s)", irAgreeCacheVariable)
+	} else {
+		t.Logf("irdump itself: wall %.1fs cpu %.1fs, overlapped with go-lower", r.wall.Seconds(), r.cpu.Seconds())
+	}
+	t.Logf("go-lower: %d of %d programs read from the store", irLowerCache.hitCount(), len(plan.programs))
+	phases.next("compare")
+	for _, l := range dumped {
 		kind, rest, _ := strings.Cut(l, " ")
 		switch kind {
 		case "@pkg":
@@ -207,6 +254,7 @@ func TestCompilerIRAgreesWithBuilder(t *testing.T) {
 			delete(witnesses, irWitnessSite{filepath.Clean(f[0]), f[1], wants[i].name})
 		}
 	}
+	phases.next("report")
 	if stopPath != "" {
 		if err := os.WriteFile(stopPath, []byte(stopLines.String()), 0o644); err != nil {
 			t.Fatalf("write IR agreement stops: %v", err)
@@ -229,6 +277,7 @@ func TestCompilerIRAgreesWithBuilder(t *testing.T) {
 	t.Logf("Go comparison corpus: %d distinct IR function identities (source position and split-normalized name)", goFuncs.functionCount())
 	t.Logf("Go comparison skipped: %d function emissions (Go did not lower their package)", reach[goSkipped])
 	t.Logf("IR witnesses: %d/%d reached matching bodies", required-len(witnesses), required)
+	phases.next("done")
 	var missing []string
 	for k, group := range witnesses {
 		missing = append(missing, fmt.Sprintf("%s: %s:%s %s did not reach a matching IR body", group, rel(k.path), k.offset, k.symbol))
@@ -446,6 +495,12 @@ func irBaseFields(fn *irFunc, originals, typeHeads map[string]string) {
 				} else if name, ok := originals[elem]; ok {
 					loc.Type = loc.Type[:len(loc.Type)-len(elem)] + name
 				}
+				loc.Type = irBaseType(loc.Type, originals, typeHeads)
+			}
+			if c, ok := v.Addr().Interface().(*irCase); ok {
+				for i, typ := range c.Types {
+					c.Types[i] = irBaseType(typ, originals, typeHeads)
+				}
 			}
 			if e, ok := v.Addr().Interface().(*irExpr); ok {
 				switch e.K {
@@ -454,18 +509,32 @@ func irBaseFields(fn *irFunc, originals, typeHeads map[string]string) {
 						e.Name = name
 					}
 					e.Name = irCollisionSuffix.ReplaceAllString(e.Name, "")
+				case "call", "global":
+					if orig, ok := originals[e.Name]; ok {
+						e.Name = orig
+					}
 				case "mcall":
 					if name, ok := originals[e.Name]; ok {
 						e.Name = name
 					}
-				case "lit":
+				case "pcall":
+					e.V = irBaseType(e.V, originals, typeHeads)
+				case "of", "as", "tag", "assert", "conv", "cast", "make", "func", "type":
+					e.T = irBaseType(e.T, originals, typeHeads)
+				case "lit", "zero":
 					elem := e.T
 					for strings.HasPrefix(elem, "[]") {
 						elem = elem[2:]
 					}
+					prefixLen := len(e.T) - len(elem)
 					if head, args, generic := strings.Cut(elem, "["); generic {
 						if name, ok := typeHeads[head]; ok {
 							e.T = e.T[:len(e.T)-len(elem)] + name + "[" + args
+						} else if name, ok := originals[head]; ok {
+							e.T = e.T[:len(e.T)-len(elem)] + name + "[" + args
+						}
+						if restHead, restArgs, hasBracket := strings.Cut(e.T[prefixLen:], "["); hasBracket {
+							e.T = e.T[:prefixLen] + restHead + "[" + irBaseType(restArgs, originals, typeHeads)
 						}
 					} else if name, ok := originals[elem]; ok {
 						e.T = e.T[:len(e.T)-len(elem)] + name
@@ -483,8 +552,48 @@ func irBaseFields(fn *irFunc, originals, typeHeads map[string]string) {
 	walk(reflect.ValueOf(fn))
 }
 
-// TestIRAgreementKeepsUnrenamedOperands kills lower-agree-guess-split-export:
-// a difference in either operand is real unless that build exported it.
+func irBaseType(s string, originals, typeHeads map[string]string) string {
+	isSpell := func(c byte) bool {
+		return c == '_' || c == '.' || c == '/' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+	}
+	var out strings.Builder
+	changed := false
+	for i := 0; i < len(s); {
+		j := i
+		for j < len(s) && isSpell(s[j]) {
+			j++
+		}
+		if j == i {
+			out.WriteByte(s[i])
+			i++
+			continue
+		}
+		tok := s[i:j]
+		if j < len(s) && s[j] == '[' {
+			if name, ok := typeHeads[tok]; ok {
+				out.WriteString(name)
+				changed = true
+				i = j
+				continue
+			}
+		}
+		if name, ok := originals[tok]; ok {
+			out.WriteString(name)
+			changed = true
+		} else {
+			out.WriteString(tok)
+		}
+		i = j
+	}
+	if !changed {
+		return s
+	}
+	return out.String()
+}
+
+// TestIRAgreementKeepsUnrenamedOperands kills lower-agree-guess-split-export
+// and lower-agree-zero-keeps-split-export: a difference in either operand,
+// or in a zero row's type, is real unless that build exported it.
 func TestIRAgreementKeepsUnrenamedOperands(t *testing.T) {
 	body := func(typ, member string) *irFunc {
 		return &irFunc{Body: []*irStmt{{K: "ret", X: &irExpr{
@@ -507,6 +616,24 @@ func TestIRAgreementKeepsUnrenamedOperands(t *testing.T) {
 			if equal := reflect.DeepEqual(got, want); equal != tc.equal {
 				call := got.Body[0].X
 				t.Errorf("normalized %s.%s, equality = %v, want %v", call.X.T, call.Name, equal, tc.equal)
+			}
+		})
+	}
+	zero := func(typ string) *irFunc {
+		return &irFunc{Body: []*irStmt{{K: "ret", X: &irExpr{K: "zero", T: typ}}}}
+	}
+	for _, tc := range []struct {
+		name, typ string
+		equal     bool
+	}{
+		{"proven zero export", "XXpkg__cell", true},
+		{"real zero difference", "Xpkg__cell", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := zero(tc.typ)
+			irBaseFields(got, exports, nil)
+			if equal := reflect.DeepEqual(got, zero("pkg__cell")); equal != tc.equal {
+				t.Errorf("normalized zero %s, equality = %v, want %v", got.Body[0].X.T, equal, tc.equal)
 			}
 		})
 	}
@@ -1144,12 +1271,6 @@ func ReadOne[T Boxed](x T) int { 1 }
 
 func TestIRLetShapes(t *testing.T) {
 	needsBuild(t)
-	ctx, cancel := testwait.Context(t, context.Background())
-	defer cancel()
-	bin := filepath.Join(t.TempDir(), "irdump")
-	if o, err := runCompiler(t, ctx, ergoCLI(t, ctx), "build", "-o", bin, "./cmd/irdump"); err != nil {
-		t.Fatalf("ergo build ./cmd/irdump: %v\n%s", err, o)
-	}
 	const src = `func main() {
 	let _ = SliceLetLen([]int{1, 2})
 	let _ = SliceLitLet(1, 2)
@@ -1215,6 +1336,119 @@ func TupleStop(p (int, int)) int {
 	1
 }
 `
+	d := irDumpFixture(t, src)
+	d.agree(t, "let-shapes", "SliceLetLen", "SliceLitLet", "Pair.RecordLet", "Bag.BagLetLen", "OptionLet", "UnionLet")
+	d.stopsHonestly(t, []string{"MutSliceStop", "ExplicitSliceStop", "TupleStop"}, " let of slice", " let with explicit type annotation", " let of tuple")
+}
+
+// TestIRFailFrameShapes holds compiler/lower's fallible frames to the Go
+// builder over the forms FAIL-FRAME-SHAPES admits: several failure exits,
+// a unit success result, a zero-field failure record, a scalar field read
+// in a failure field, and an if/else whose branches are the value tail. A
+// frame whose body calls a function stops (CALLS). It builds irdump and
+// runs it, as TestIRLetShapes does: the Ergo side is a compiled program.
+//
+// Mutants it alone catches: testdata/mutants.json, rows lower-fail-frame-*.
+func TestIRFailFrameShapes(t *testing.T) {
+	needsBuild(t)
+	const src = `func main() {
+	let _ = FailFrameTwoExits(FailFrameIn{A: 3, B: 4}, 1) catch {
+	case FailFrameBad:
+		0
+	}
+	FailFrameUnit(FailFrameIn{A: 3, B: 4}, 1) catch {
+	case FailFrameBad:
+	}
+	let _ = FailFrameEmpty(FailFrameIn{A: 3, B: 4}, 1) catch {
+	case FailFrameGone:
+		0
+	}
+	let _ = FailFrameElse(FailFrameIn{A: 3, B: 4}, 1) catch {
+	case FailFrameBad:
+		0
+	}
+	let _ = FailFrameCallStop(FailFrameIn{A: 3, B: 4}, 1) catch {
+	case FailFrameBad:
+		0
+	}
+}
+
+type FailFrameIn { A int, B int }
+
+type FailFrameBad { Code int }
+
+type FailFrameGone {}
+
+func FailFrameTwoExits(input FailFrameIn, n int) int fails FailFrameBad {
+	if n < 0 {
+		return FailFrameBad{Code: n}
+	}
+	if n > input.A {
+		return FailFrameBad{Code: input.A}
+	}
+	n + input.B
+}
+
+func FailFrameUnit(input FailFrameIn, n int) fails FailFrameBad {
+	if n < 0 {
+		return FailFrameBad{Code: n}
+	}
+}
+
+func FailFrameEmpty(input FailFrameIn, n int) int fails FailFrameGone {
+	if n == 0 {
+		return FailFrameGone
+	}
+	n
+}
+
+func FailFrameElse(input FailFrameIn, n int) int fails FailFrameBad {
+	if n < 0 {
+		FailFrameBad{Code: n}
+	} else {
+		n
+	}
+}
+
+func failFrameHelper(n int) int { n + 1 }
+
+func FailFrameCallStop(input FailFrameIn, n int) int fails FailFrameBad {
+	if n < 0 {
+		return FailFrameBad{Code: failFrameHelper(n)}
+	}
+	n
+}
+`
+	d := irDumpFixture(t, src)
+	d.agree(t, "fail-frame-shapes", "FailFrameIn.FailFrameTwoExits", "FailFrameIn.FailFrameUnit", "FailFrameIn.FailFrameEmpty", "FailFrameIn.FailFrameElse")
+	d.stopsHonestly(t, []string{"FailFrameIn.FailFrameCallStop"}, " CALLS: fallible frame contains a call")
+}
+
+// irFixture is what irdump built for one root package of one file: the
+// Ergo side's functions by name, its stop lines, and the Go builder's
+// functions of the same package.
+type irFixture struct {
+	file    string
+	emitted map[string]irFixtureFunc
+	stops   []string
+	goIdx   irGoIndex
+}
+
+type irFixtureFunc struct {
+	key  irKey
+	data []byte
+}
+
+// irDumpFixture builds irdump and lowers src, the one file of a root
+// package, with both builders.
+func irDumpFixture(t *testing.T, src string) irFixture {
+	t.Helper()
+	ctx, cancel := testwait.Context(t, context.Background())
+	defer cancel()
+	bin := filepath.Join(t.TempDir(), "irdump")
+	if o, err := runCompiler(t, ctx, ergoCLI(t, ctx), "build", "-o", bin, "./cmd/irdump"); err != nil {
+		t.Fatalf("ergo build ./cmd/irdump: %v\n%s", err, o)
+	}
 	dir := t.TempDir()
 	file := filepath.Join(dir, "main.ergo")
 	if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
@@ -1237,16 +1471,11 @@ func TupleStop(p (int, int)) int {
 	writeLines(t, roots, []string{pkgPath})
 
 	paths := irPathIDs{}
-	goIdx := irGoIndex{}
-	if err := indexGoIR(t, paths, goIdx, irGoProgram{u: u, tests: false, dir: dir, module: dir, reach: ownFuncs(u, map[string]bool{})}); err != nil {
+	d := irFixture{file: file, emitted: map[string]irFixtureFunc{}, goIdx: irGoIndex{}}
+	if err := indexGoIR(t, paths, d.goIdx, irGoProgram{u: u, tests: false, dir: dir, module: dir, reach: ownFuncs(u, map[string]bool{})}); err != nil {
 		t.Fatal(err)
 	}
-
-	emitted := map[string]struct {
-		key  irKey
-		data []byte
-	}{}
-	var files, stops []string
+	var files []string
 	for _, l := range runDump(t, ctx, bin, "-std", stdDir(), "-roots", roots, "-corpus", manifest) {
 		kind, rest, _ := strings.Cut(l, " ")
 		switch kind {
@@ -1256,7 +1485,7 @@ func TupleStop(p (int, int)) int {
 			_, path, _ := strings.Cut(rest, " ")
 			files = append(files, path)
 		case "S":
-			stops = append(stops, l)
+			d.stops = append(d.stops, l)
 		case "F":
 			f := strings.SplitN(rest, " ", 3)
 			var fn irFunc
@@ -1270,38 +1499,46 @@ func TupleStop(p (int, int)) int {
 			if err != nil {
 				t.Fatal(err)
 			}
-			emitted[fn.Name] = struct {
-				key  irKey
-				data []byte
-			}{irKey{fn.Pos[0], fn.Pos[1], fn.Pos[2]}, got}
+			d.emitted[fn.Name] = irFixtureFunc{irKey{fn.Pos[0], fn.Pos[1], fn.Pos[2]}, got}
 		}
 	}
+	return d
+}
 
-	for _, want := range []string{"SliceLetLen", "SliceLitLet", "Pair.RecordLet", "Bag.BagLetLen", "OptionLet", "UnionLet"} {
-		got, ok := emitted[want]
+// agree fails unless compiler/lower built each named function byte for
+// byte as the Go builder did.
+func (d irFixture) agree(t *testing.T, label string, names ...string) {
+	t.Helper()
+	for _, want := range names {
+		got, ok := d.emitted[want]
 		if !ok {
-			t.Fatalf("let-shapes build did not emit %s (stops: %v)", want, stops)
+			t.Fatalf("%s build did not emit %s (stops: %v)", label, want, d.stops)
 		}
-		res := goIdx.compare(got.key, irWitnessSite{file, "0", want}, got.data, false, nil)
+		res := d.goIdx.compare(got.key, irWitnessSite{d.file, "0", want}, got.data, false, nil)
 		if res.match < 0 {
-			t.Fatalf("let-shapes %s differed from Go (%s)\nergo: %s\n  go: %v", want, res.cause, got.data, res.wants)
+			t.Fatalf("%s %s differed from Go (%s)\nergo: %s\n  go: %v", label, want, res.cause, got.data, res.wants)
 		}
 	}
-	for _, forbidden := range []string{"MutSliceStop", "ExplicitSliceStop", "TupleStop"} {
-		if _, ok := emitted[forbidden]; ok {
-			t.Fatalf("unadmitted let %s must stop honestly and not emit", forbidden)
+}
+
+// stopsHonestly fails if compiler/lower emitted any forbidden function, or
+// if a wanted stop cause ends no stop line.
+func (d irFixture) stopsHonestly(t *testing.T, forbidden []string, causes ...string) {
+	t.Helper()
+	for _, name := range forbidden {
+		if _, ok := d.emitted[name]; ok {
+			t.Fatalf("%s must stop honestly and not emit", name)
 		}
 	}
-	wantStops := []string{" let of slice", " let with explicit type annotation", " let of tuple"}
-	for _, ws := range wantStops {
+	for _, cause := range causes {
 		found := false
-		for _, s := range stops {
-			if strings.HasSuffix(s, ws) {
+		for _, s := range d.stops {
+			if strings.HasSuffix(s, cause) {
 				found = true
 			}
 		}
 		if !found {
-			t.Fatalf("expected honest stop %q, got stops: %v", ws, stops)
+			t.Fatalf("expected honest stop %q, got stops: %v", cause, d.stops)
 		}
 	}
 }
@@ -1350,23 +1587,65 @@ test ReachesInTest { assert InTest(2) == 3 }
 	}
 }
 
-// goIRFuncs lowers each example program with the Go IR builder and
-// indexes its IR files' functions by declaration position, file indices
-// mapped to source paths.
-// The folders of the builds' root packages are the third result.
-func goIRFuncs(t *testing.T, paths irPathIDs, importFixture []string) (irGoIndex, map[string]string, map[string]bool, map[string]bool, irGoTestOracle) {
+// goIRPlan is the Go side's builds before any is lowered: the programs,
+// the folders of their root packages and of the packages built as tests,
+// the folders the Go front end does not load, and the test-build oracle.
+type goIRPlan struct {
+	programs     []irGoProgram
+	unlowered    map[string]string
+	roots, tests map[string]bool
+	testOracle   irGoTestOracle
+}
+
+type irLoadedUnit struct {
+	u   lower.Unit
+	err error
+}
+
+func loadIRUnits(dirs []string) []irLoadedUnit {
+	out := make([]irLoadedUnit, len(dirs))
+	workers := min(max(runtime.GOMAXPROCS(0), 1), len(dirs))
+	if workers <= 1 {
+		for i, dir := range dirs {
+			out[i].u, out[i].err = irspike.Load(dir)
+		}
+		return out
+	}
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for range workers {
+		go func() {
+			defer wg.Done()
+			for {
+				i := int(next.Add(1) - 1)
+				if i >= len(dirs) {
+					return
+				}
+				out[i].u, out[i].err = irspike.Load(dirs[i])
+			}
+		}()
+	}
+	wg.Wait()
+	return out
+}
+
+// goIRPrograms loads each example program, each package no program
+// imports (as a test build), the fixtures and the std program for
+// goIRFuncs.
+func goIRPrograms(t *testing.T, importFixture []string) goIRPlan {
 	t.Helper()
-	idx := irGoIndex{}
 	unlowered := map[string]string{}
 	var programs []irGoProgram
 	testOracle := irGoTestOracle{roots: map[string]irGoProgram{}, cache: map[string]irGoIndex{}, unavailable: map[string]string{}}
 	covered := map[string]bool{}
-	for _, dir := range irPrograms(t) {
-		u, err := irspike.Load(dir)
-		if err != nil {
-			t.Fatalf("%s: %v", dir, err)
+	progDirs := irSlice(irPrograms(t))
+	for i, res := range loadIRUnits(progDirs) {
+		dir := progDirs[i]
+		if res.err != nil {
+			t.Fatalf("%s: %v", dir, res.err)
 		}
-		pr := irGoProgram{u: u, dir: dir, module: moduleRoot(dir), reach: ownFuncs(u, covered)}
+		pr := irGoProgram{u: res.u, dir: dir, module: moduleRoot(dir), reach: ownFuncs(res.u, covered)}
 		programs = append(programs, pr)
 		testOracle.roots[dir] = pr
 	}
@@ -1379,19 +1658,26 @@ func goIRFuncs(t *testing.T, paths irPathIDs, importFixture []string) (irGoIndex
 	// The corpus's own fixture (testdata/bind) is lowered alike; a folder
 	// the Go front end does not load is logged as one it does not lower.
 	fixture := filepath.Join(repoRoot(), "internal", "selfhostcheck", "testdata", "bind")
-	for _, dir := range append(append(targets, fixture), importFixture...) {
+	var targetDirs []string
+	for _, dir := range append(append(irSlice(targets), irSlice([]string{fixture})...), importFixture...) {
 		if covered[dir] || filepath.Base(filepath.Dir(dir)) == "cmd" {
 			continue
 		}
-		u, err := irspike.Load(dir)
-		if err != nil && dir == fixture {
-			unlowered[dir] = err.Error()
+		targetDirs = append(targetDirs, dir)
+	}
+	for i, res := range loadIRUnits(targetDirs) {
+		dir := targetDirs[i]
+		if covered[dir] {
 			continue
 		}
-		if err != nil {
-			t.Fatalf("%s: %v", dir, err)
+		if res.err != nil && dir == fixture {
+			unlowered[dir] = res.err.Error()
+			continue
 		}
-		programs = append(programs, irGoProgram{u: u, tests: true, dir: dir, module: moduleRoot(dir), reach: ownFuncs(u, covered)})
+		if res.err != nil {
+			t.Fatalf("%s: %v", dir, res.err)
+		}
+		programs = append(programs, irGoProgram{u: res.u, tests: true, dir: dir, module: moduleRoot(dir), reach: ownFuncs(res.u, covered)})
 	}
 	// Every std body (including the prelude's own Ergo-bodied functions),
 	// reached by a program that calls none (the IR census's std domain).
@@ -1409,12 +1695,14 @@ func goIRFuncs(t *testing.T, paths irPathIDs, importFixture []string) (irGoIndex
 		return preludeFuncs[i].Name < preludeFuncs[j].Name
 	})
 	funcs = append(funcs, preludeFuncs...)
+	const stdProgramDir = "/ergo-std-program"
 	a := sketchfront.Check("func main() {}\n")
-	su, err := sketchfront.IRSpikeUnit(a, filepath.Join(t.TempDir(), "std.ergo"))
+	su, err := sketchfront.IRSpikeUnit(a, filepath.Join(stdProgramDir, "std.ergo"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	programs = append(programs, irGoProgram{u: su, module: filepath.Dir(su.Sources[0].Path), reach: funcs})
+	su.Root = stdProgramDir
+	programs = append(programs, irGoProgram{u: su, module: stdProgramDir, reach: funcs})
 	roots := map[string]bool{}
 	tests := map[string]bool{}
 	for _, pr := range programs[:len(programs)-1] { // the std program's root is no corpus folder
@@ -1427,45 +1715,133 @@ func goIRFuncs(t *testing.T, paths irPathIDs, importFixture []string) (irGoIndex
 	for dir := range testOracle.roots {
 		tests[dir] = true
 	}
-	for _, pr := range programs {
-		err := indexGoIR(t, paths, idx, pr)
-		if err != nil && pr.tests {
-			// A test build the Go lowerer refuses (an internal compiler
-			// error of its own) has no IR to compare; it is logged.
-			unlowered[pr.dir] = err.Error()
-			continue
-		}
-		if err != nil {
-			t.Fatalf("%s: %v", pr.module, err)
+	return goIRPlan{programs: programs, unlowered: unlowered, roots: roots, tests: tests, testOracle: testOracle}
+}
+
+// goIRFuncs lowers each of plan's programs with the Go IR builder and
+// indexes its IR files' functions by declaration position, file indices
+// mapped to source paths. A test build it refuses is added to
+// plan.unlowered.
+func goIRFuncs(t *testing.T, paths irPathIDs, plan goIRPlan) irGoIndex {
+	t.Helper()
+	idx := irGoIndex{}
+	unlowered := plan.unlowered
+	type irLowerResult struct {
+		lowered irLowered
+		err     error
+	}
+	n := len(plan.programs)
+	results := make([]irLowerResult, n)
+	order := make([]int, 0, n)
+	if n > 0 {
+		// Schedule the std program first so it overlaps all smaller units.
+		order = append(order, n-1)
+		for i := 0; i < n-1; i++ {
+			order = append(order, i)
 		}
 	}
-	return idx, unlowered, roots, tests, testOracle
+	workers := min(max(runtime.GOMAXPROCS(0), 1), n)
+	if workers <= 1 {
+		for _, k := range order {
+			results[k].lowered, results[k].err = irLowerCache.lower(nil, plan.programs[k])
+		}
+	} else {
+		var next atomic.Int64
+		var wg sync.WaitGroup
+		wg.Add(workers)
+		for range workers {
+			go func() {
+				defer wg.Done()
+				for {
+					pos := int(next.Add(1) - 1)
+					if pos >= len(order) {
+						return
+					}
+					k := order[pos]
+					results[k].lowered, results[k].err = irLowerCache.lower(nil, plan.programs[k])
+				}
+			}()
+		}
+		wg.Wait()
+	}
+	if skipped := irLowerCache.unkeptReasons(); len(skipped) > 0 {
+		t.Logf("go-lower: %d skipped store: %s", len(skipped), strings.Join(skipped, "; "))
+	}
+	for i, pr := range plan.programs {
+		res := results[i]
+		if res.err != nil && pr.tests {
+			// A test build the Go lowerer refuses (an internal compiler
+			// error of its own) has no IR to compare; it is logged.
+			unlowered[pr.dir] = res.err.Error()
+			continue
+		}
+		if res.err != nil {
+			t.Fatalf("%s: %v", pr.module, res.err)
+		}
+		indexLowered(t, paths, idx, pr, res.lowered)
+	}
+	return idx
+}
+
+// irLowered is what the Go builder wrote for one program that the index
+// reads: each IR file's bytes and its split's qualified type heads, and
+// the split's exported names.
+type irLowered struct {
+	Files   []irLoweredFile   `json:"files"`
+	Exports map[string]string `json:"exports"`
+}
+
+type irLoweredFile struct {
+	Data  string            `json:"data"`
+	Heads map[string]string `json:"heads"`
+}
+
+// lowerGoIR lowers pr with the Go IR builder.
+func lowerGoIR(pr irGoProgram) (irLowered, error) {
+	out, _, split, err := lower.LowerIRSplitReaching(pr.u, pr.tests, pr.reach)
+	if err != nil {
+		return irLowered{}, err
+	}
+	l := irLowered{Exports: split.IRExports}
+	for _, file := range out {
+		if filepath.Base(file.Path) == lower.IRFileName {
+			l.Files = append(l.Files, irLoweredFile{Data: string(file.Data), Heads: split.IRTypeHeads[file.Path]})
+		}
+	}
+	return l, nil
 }
 
 func indexGoIR(t *testing.T, paths irPathIDs, idx irGoIndex, pr irGoProgram) error {
 	t.Helper()
-	out, _, split, err := lower.LowerIRSplitReaching(pr.u, pr.tests, pr.reach)
+	lowered, err := irLowerCache.lower(t, pr)
 	if err != nil {
 		return err
 	}
+	indexLowered(t, paths, idx, pr, lowered)
+	return nil
+}
+
+// indexLowered adds lowered's functions to idx, positions mapped to paths
+// and names to the ones the Ergo side spells.
+func indexLowered(t *testing.T, paths irPathIDs, idx irGoIndex, pr irGoProgram, lowered irLowered) {
+	t.Helper()
 	std := stdDir()
-	originals := make(map[string]string, len(split.IRExports))
-	for original, exported := range split.IRExports {
+	originals := make(map[string]string, len(lowered.Exports))
+	for original, exported := range lowered.Exports {
 		originals[exported] = original
 	}
 	module := pr.module
-	for _, file := range out {
-		if filepath.Base(file.Path) != lower.IRFileName {
-			continue
-		}
+	for _, file := range lowered.Files {
 		var f irFile
-		if err := json.Unmarshal(file.Data, &f); err != nil {
-			t.Fatalf("%s: %v", file.Path, err)
+		if err := json.Unmarshal([]byte(file.Data), &f); err != nil {
+			t.Fatalf("%s: %v", pr.dir, err)
 		}
 		abs := make([]string, len(f.Files))
 		for i, p := range f.Files {
 			if rest, ok := strings.CutPrefix(p, "std/"); ok {
 				abs[i] = filepath.Join(std, rest)
+			} else if filepath.IsAbs(p) {
+				abs[i] = p
 			} else {
 				abs[i] = filepath.Join(module, p)
 			}
@@ -1473,11 +1849,11 @@ func indexGoIR(t *testing.T, paths irPathIDs, idx irGoIndex, pr irGoProgram) err
 		for i := range f.Funcs {
 			fn := &f.Funcs[i]
 			if err := irMapFiles(fn, abs, paths); err != nil {
-				t.Fatalf("%s: %s: %v", file.Path, fn.Name, err)
+				t.Fatalf("%s: %s: %v", pr.dir, fn.Name, err)
 			}
 			raw := fn.Name
 			fn.Name = irSplitName(raw)
-			irBaseFields(fn, originals, split.IRTypeHeads[file.Path])
+			irBaseFields(fn, originals, file.Heads)
 			data, err := json.Marshal(fn)
 			if err != nil {
 				t.Fatal(err)
@@ -1492,7 +1868,6 @@ func indexGoIR(t *testing.T, paths irPathIDs, idx irGoIndex, pr irGoProgram) err
 			}
 		}
 	}
-	return nil
 }
 
 // ownFuncs is every function with a body of u's packages and their

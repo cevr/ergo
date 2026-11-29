@@ -22,7 +22,7 @@ func report(w mut walker, s store.Store, k expr.Pkg, f expr.Fn, fd syntax.FuncDe
 	let names = types.Names{Params: f.Params, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
 	let mut missing = [][]dense.ID[store.TKey]{[]dense.ID[store.TKey]{}, []dense.ID[store.TKey]{}}
 	for st in w.sites {
-		if st.lit {
+		if st.lit || st.kind == kUnhandled {
 			continue
 		}
 		for e in st.extra {
@@ -42,6 +42,10 @@ func report(w mut walker, s store.Store, k expr.Pkg, f expr.Fn, fd syntax.FuncDe
 	for st in w.sites {
 		let at = syntax.NodePos(p, st.at)
 		let length = spanLen(p, at, syntax.NodeEnd(p, st.at))
+		if st.kind == kUnhandled {
+			out = out.Append(unhandled(s, names, f.File, at, length, st.extra))
+			continue
+		}
 		if st.lit {
 			// A literal is no declaration: its sites carry no clause to
 			// write (pend; rows.go escape and chargeAs).
@@ -80,6 +84,10 @@ func reportTest(w mut walker, s store.Store, k expr.Pkg, f expr.Fn) []diag.Diag 
 	let mut firstHarness = ""
 	for st in w.sites {
 		let at = syntax.NodePos(p, st.at)
+		if st.kind == kUnhandled {
+			out = out.Append(unhandled(s, names, f.File, at, spanLen(p, at, syntax.NodeEnd(p, st.at)), st.extra))
+			continue
+		}
 		if st.kind == kErrors {
 			// Only a literal's: the test's own failures are not read.
 			let msg = "\(rowText(s, names, st.extra)) escapes this function literal, whose error row \(rowText(s, names, st.decl)) does not list it"
@@ -148,6 +156,10 @@ func spanLen(p syntax.Parsed, at int, end int) int {
 }
 
 // rowText is a row as a message writes it, in braces (typeops.go rowText).
+func unhandled(s store.Store, names types.Names, file int, at int, length int, errs []dense.ID[store.TKey]) diag.Diag {
+	diag.Diag{File: file, Offset: at, Length: length, Code: "S105", Message: "the failure \(rowText(s, names, errs)) of this expression is not handled: use try, catch or return (rows.md, Error rows 3)"}
+}
+
 func rowText(s store.Store, names types.Names, xs []dense.ID[store.TKey]) string {
 	if xs.Len() == 0 {
 		return "{}"

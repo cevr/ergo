@@ -325,8 +325,8 @@
       "name": "fd2-window-grows-with-count",
       "origin": "wf10/fd2a",
       "file": "examples/domain-search/search/window/window.ergo",
-      "from": "\tlet end = clamp(lastSeen+1+over, first, count)\n",
-      "to": "\tlet end = clamp(lastSeen+1+over+count/1000, first, count)\n",
+      "from": "\tlet end = math.Clamp(lastSeen+1+over, first, count)\n",
+      "to": "\tlet end = math.Clamp(lastSeen+1+over+count/1000, first, count)\n",
       "rule": "The window is bounded for every count, and its work is flat (laws WindowIsBounded, StepWorkIsFlat).",
       "anchor": {
         "tests": [

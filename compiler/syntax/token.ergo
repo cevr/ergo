@@ -82,21 +82,18 @@ let Type = uint8(71)
 let Try = uint8(72)
 let Catch = uint8(73)
 let Needs = uint8(74)
-let Provides = uint8(75)
 let KwContext = uint8(76)
 let KwMachine = uint8(77)
 let Let = uint8(78)
 let Mut = uint8(79)
 let In = uint8(80)
 let Match = uint8(81)
-let Escaping = uint8(82)
 let Fails = uint8(83)
 let Test = uint8(84)
 let Law = uint8(85)
 let Assert = uint8(86)
 let Extern = uint8(87)
 let With = uint8(88)
-let Takes = uint8(89)
 let As = uint8(90)
 let Chan = uint8(93)
 let Const = uint8(94)
@@ -132,7 +129,7 @@ type Tok {}
 // by the token's id; ids counts the tokens.
 type Toks {
 	ids   dense.Count[Tok],
-	kind  []uint32,
+	kind  []uint8,
 	start []uint32,
 	end   []uint32,
 }
@@ -144,7 +141,7 @@ func NumToks(t Toks) int { dense.Total(t.ids) }
 func TokAt(t Toks, i int) dense.ID[Tok] { dense.IDAt(t.ids, i) }
 
 // Kind is the kind of token id.
-func Kind(t Toks, id dense.ID[Tok]) uint8 { uint8(t.kind[dense.Index(id)]) }
+func Kind(t Toks, id dense.ID[Tok]) uint8 { t.kind[dense.Index(id)] }
 
 // Start is the offset of token id's first byte.
 func Start(t Toks, id dense.ID[Tok]) int { int(t.start[dense.Index(id)]) }

@@ -31,6 +31,7 @@ docs/receipts/jsonv.md	-	delete: DEL-DEAD
 docs/receipts/lower-map.md	-	delete: DEL-DEAD
 docs/receipts/lower-state.md	-	delete: DEL-DEAD
 docs/receipts/lower-v1.md	-	delete: DEL-DEAD
+docs/receipts/native-budgets.md	-	the native budgets' measured cells, ratchet and unmeasured cells (NB-B0)
 docs/receipts/retire-ef.md	-	delete: DEL-DEAD
 docs/receipts/runtime-199.md	-	delete: DEL-DEAD
 docs/receipts/self-host.md	-	delete: DEL-DEAD
@@ -91,6 +92,7 @@ docs/spec/README.md	-	scope, conventions, reading order, generated status and su
 docs/spec/api.md	-	operation-type hubs and their transports
 docs/spec/build.md	-	modules, workspaces, generators, pins
 docs/spec/code.md	-	ergo code: the fact tables and their queries
+docs/spec/content-mappers.md	-	userland content mappers, inline derive unification, source maps and lawcache
 docs/spec/diagnostics.md	-	every diagnostic code, one row each
 docs/spec/facts.md	-	facts and what the optimizer may use
 docs/spec/grammar.md	-	the grammar and its productions
@@ -106,9 +108,22 @@ docs/spec/runtime.md	-	tasks, cancellation, machines, actors, tests at run time
 docs/spec/stdlib.md	-	std-wide rules and each package's guarantees that its source does not state
 docs/spec/support.md	-	generated support table
 docs/spec/types.md	-	types, unions, generics, refinements, laws
+docs/specs/atlas/eval-from-sessions.md	-	empirical evaluation of workbox OpenCode sessions driving atlas slim-down and probe benchmark
+docs/specs/atlas/kernel-probe.md	-	Unit 0 KERNEL-ENGINE-PROBE measurements, psychoscript audit, ergoscript note, and engine selection
+docs/specs/atlas/kernel/owner-ask.md	-	owner verbatim requirements behind the atlas persistent wake-driven cell kernel
+docs/specs/atlas/kernel/spec.md	-	atlas persistent wake-driven code-cell kernel and DELIVERS handle registry specification
+docs/specs/atlas/kernel/units.md	-	historical kernel-wake units folded into atlas kernel-iface and kernel-wake
+docs/specs/atlas/machines.md	-	checked Ergo state machines, invariants, witnesses, and mutant coverage for atlas
+docs/specs/atlas/prior-art.md	-	atlas prior-art synthesis covering T3 Code, OpenCode, fx, Pi, Tardigrade, Prime Agent, and gent
+docs/specs/atlas/questions.md	-	atlas closed decisions (N1 = atlas), K1 KERNEL-ENGINE-PROBE rules, and working defaults
+docs/specs/atlas/spec.md	-	atlas multi-machine harness specification (Meta and Direct paths, pool, kernel, TUI, restart durability)
+docs/specs/atlas/t3-decisions.md	-	source decisions read from pingdotgg/t3code for external harness adapters
+docs/specs/atlas/units.md	-	ordered atlas build units starting with KERNEL-ENGINE-PROBE
 docs/specs/bench.md	-	delete: SPECS-CITED (merged into docs/spec)
 docs/specs/custom-lint.md	-	delete: SPECS-CITED (merged into docs/spec)
 docs/specs/formatting.md	-	delete: SPECS-CITED (merged into docs/spec)
+docs/specs/native-backend/architecture.md	-	native ELF64/Mach-O64/.wasm backend architecture, 16B Perceus RC ABI, arenas, actor heaps, fiber scheduler, C & TS FFI, and Stage-0 Go deletion criteria
+docs/specs/native-backend/units.md	-	ordered native backend build units NB-1 through NB-7 with owned paths, dependencies, and verification gates
 docs/testing.md	-	delete: TOOLING (merged into its home)
 docs/tooling.md	-	the repository's own tooling rules: gate tiers, mutant ledger, closure rule, toolchain pin, regeneration order
 docs/wayfinder/ARCHIVE.md	-	delete: DEL-DEAD
@@ -121,8 +136,6 @@ internal/**/README.md	-	one package's inputs
 modules/*/README.md	-	one module: what it is and how to use it
 modules/fluid/origin/README.md	-	one module part: what it is and how to use it
 plugins/*/README.md	-	one plugin
-prototypes/sketch9/README.md	-	delete: PROTOTYPES
-prototypes/sketch9/RECEIPT.md	-	delete: PROTOTYPES
 runtime/**/README.md	-	one package's inputs
 runtime/rt/MEASURED.md	-	delete: RECEIPTS
 scripts/**/README.md	-	one script

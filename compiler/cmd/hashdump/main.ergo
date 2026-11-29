@@ -1,0 +1,190 @@
+// hashdump prints the semantic hashes (compiler/semhash) of the top-level
+// declarations of every package under the named folders, a package being
+// a folder's .ergo files (testdata and hidden folders skipped):
+//
+//	hashdump DIR...           "EXACT SHAPE KIND LINES FILE:LINE NAME" per declaration
+//	hashdump -imports DIR...  the same, then the imported names it reaches
+//	hashdump -groups DIR...   the groups of functions, tests and laws of one
+//	                          EXACT hash in at least three folders, each as
+//	                          "G MEMBERS LINES EXACT" and a "  FILE:LINE NAME"
+//	                          line per member, largest first
+//	hashdump -shapes DIR...   -groups by the SHAPE hash (literals erased)
+//
+// Each run ends with "# packages P files F decls D nodes N visits V
+// groups G": Visits is semhash's count of steps, at most five per row.
+
+import compiler/check/bind
+import compiler/driver
+import compiler/semhash
+import compiler/syntax
+import filepath
+import fs
+import hex
+import io
+import option
+import os
+import slices
+import strconv
+import strings
+
+type member { key string, file string, line int, lines int, kind string, name string, dir string }
+
+func folders(dir string, out mut []string) needs fs.Files {
+	*out = (*out).Append(dir)
+	let entries = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return
+	}
+	for name in slices.Sort(entries) {
+		if !driver.AdmitFolder(name) {
+			continue
+		}
+		let child = filepath.Join([]string{dir, name})
+		let st = fs.Files.Stat(child) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			continue
+		}
+		if st.Dir {
+			folders(child, out)
+		}
+	}
+}
+
+func sourcesOf(dir string) []string needs fs.Files {
+	let entries = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return []string{}
+	}
+	let mut out = []string{}
+	for name in slices.Sort(entries) {
+		if driver.AdmitSourceFile(name) {
+			out = out.Append(filepath.Join([]string{dir, name}))
+		}
+	}
+	out
+}
+
+func run(args []string) fails os.Exit needs fs.Files | io.Stdout {
+	let mut imports = false
+	let mut groups = false
+	let mut shapes = false
+	let mut roots = []string{}
+	for a in args {
+		if a == "-imports" {
+			imports = true
+		} else if a == "-groups" {
+			groups = true
+		} else if a == "-shapes" {
+			groups = true
+			shapes = true
+		} else {
+			roots = roots.Append(a)
+		}
+	}
+	if roots.Len() == 0 {
+		return os.Exit{Code: 2, Message: "usage: hashdump [-imports|-groups|-shapes] DIR..."}
+	}
+	let mut dirs = []string{}
+	for r in roots {
+		folders(r, &dirs)
+	}
+	let mut pkgs = 0
+	let mut nfiles = 0
+	let mut decls = 0
+	let mut nodes = 0
+	let mut visits = 0
+	let mut members = []member{}
+	for d in dirs {
+		let paths = sourcesOf(d)
+		if paths.Len() == 0 {
+			continue
+		}
+		let mut files = []bind.File{}
+		for path in paths {
+			let src = fs.Files.ReadFile(path) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				""
+			}
+			files = files.Append(bind.File{Name: path, Parsed: syntax.Parse(src)})
+		}
+		let p = semhash.Of(files)
+		pkgs = pkgs + 1
+		nfiles = nfiles + files.Len()
+		decls = decls + p.Decls.Len()
+		nodes = nodes + p.Nodes
+		visits = visits + p.Visits
+		for x in p.Decls {
+			let at = paths[x.File]
+			if groups {
+				if x.Kind == "func" || x.Kind == "test" || x.Kind == "law" {
+					members = members.Append(member{key: if shapes { x.Shape } else { x.Exact }, file: at, line: x.Line, lines: x.Lines, kind: x.Kind, name: x.Name, dir: d})
+				}
+				continue
+			}
+			io.Stdout.Println("\(hex.Encode(x.Exact)) \(hex.Encode(x.Shape)) \(x.Kind) \(x.Lines) \(at):\(x.Line) \(x.Name)")
+			if imports && x.Imports.Len() > 0 {
+				io.Stdout.Println("  " + strings.Join(x.Imports, " "))
+			}
+		}
+	}
+	let mut ngroups = 0
+	if groups {
+		ngroups = printGroups(members)
+	}
+	io.Stdout.Println("# packages \(pkgs) files \(nfiles) decls \(decls) nodes \(nodes) visits \(visits) groups \(ngroups)")
+}
+
+// printGroups prints the groups of members of one hash in three folders
+// or more, and gives their count.
+func printGroups(members []member) int needs io.Stdout {
+	let mut by = Map[string, []member]{}
+	let mut keys = []string{}
+	for m in members {
+		match by.Get(m.key) {
+		case option.Some{Value: ms}:
+			by[m.key] = ms.Append(m)
+		case option.None:
+			by[m.key] = []member{m}
+			keys = keys.Append(m.key)
+		}
+	}
+	let mut lines = []string{}
+	for k in keys {
+		let ms = match by.Get(k) {
+		case option.Some{Value: v}:
+			v
+		case option.None:
+			[]member{}
+		}
+		let mut ds = []string{}
+		for m in ms {
+			if !slices.Contains(ds, m.dir) {
+				ds = ds.Append(m.dir)
+			}
+		}
+		if ds.Len() < 3 {
+			continue
+		}
+		let mut text = "G \(ms.Len()) \(ms[0].lines) \(hex.Encode(k))"
+		for m in ms {
+			text = text + "\n  \(m.file):\(m.line) \(m.kind) \(m.name)"
+		}
+		// Largest first: the members, then the lines, padded to sort as text.
+		lines = lines.Append(pad(100000-ms.Len()) + pad(100000-ms[0].lines) + text)
+	}
+	for l in slices.Sort(lines) {
+		io.Stdout.Println(l[12:l.Len()])
+	}
+	lines.Len()
+}
+
+func pad(n int) string {
+	let s = strconv.Itoa(n)
+	strings.Repeat("0", 6-s.Len()) + s
+}
+
+func main() fails os.Exit needs os.Ambient {
+	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), io.Stdout: io.NewHost() } {
+		try run(os.Process.Args())
+	}
+}

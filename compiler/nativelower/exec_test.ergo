@@ -1,0 +1,202 @@
+import compiler/nativelower/agree
+import embed
+
+import exec
+import fs
+import fstest
+import os
+import strconv
+
+let helloSource = embed.File[string]("testdata/hello.ergo")
+let ioSource = embed.File[string]("testdata/ergo_io.c")
+let rtHeader = embed.File[string]("testdata/ergo_rt.h")
+let helloExpected = embed.File[string]("testdata/hello.out")
+
+let onExecHost = context needs fstest.TestAmbient {
+	fs.Files:    fs.NewTestHost(),
+	fs.Writes:   fs.NewTestHost(),
+	exec.Runner: exec.NewTestHost(),
+	os.Self:     os.NewTestHost(),
+}
+
+type ran { Status int, Stdout string, Err string }
+
+let trapStatus = 132
+
+func runTool(path string, args []string) exec.Result fails exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
+	try exec.Runner.Run(exec.New(path, args).WithEnv("PATH", "/usr/bin:/bin"))
+}
+
+type rtObj { Obj []byte, Err string }
+
+let devMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess}
+
+func compileRuntime() rtObj needs fs.Files | fs.Writes | exec.Runner {
+	fs.Writes.WriteFile("ergo_rt.h", rtHeader) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return rtObj{Obj: []byte{}, Err: "cannot write the runtime header"}
+	}
+	fs.Writes.WriteFile("ergo_io.c", ioSource) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return rtObj{Obj: []byte{}, Err: "cannot write the runtime source"}
+	}
+	let cc = runTool("/usr/bin/cc", []string{"-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-fno-pie", "-fno-common", "-c", "-o", "ergo_io.o", "ergo_io.c"}) catch {
+	case exec.NotFound, exec.Denied, exec.Failed:
+		return rtObj{Obj: []byte{}, Err: "cc did not run"}
+	}
+	if cc.Status != 0 {
+		return rtObj{Obj: []byte{}, Err: "cc: " + cc.Stderr}
+	}
+	let obj = fs.Files.ReadFile("ergo_io.o") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return rtObj{Obj: []byte{}, Err: "cannot read the runtime object"}
+	}
+	rtObj{Obj: obj.Bytes(), Err: ""}
+}
+
+func nativeRun(name string, src string, rt rtObj) ran needs fs.Writes | exec.Runner | os.Self {
+	if rt.Err != "" {
+		return ran{Status: -1, Stdout: "", Err: rt.Err}
+	}
+	let obj = Build("prog", "prog.ergo", src) catch {
+	case NotLowered as n:
+		return ran{Status: -1, Stdout: "", Err: "NotLowered " + n.Stage + " " + n.Kind + ": " + n.Why}
+	}
+	let exe = LinkDev(obj, [][]byte{rt.Obj}) catch {
+	case NotLowered as n:
+		return ran{Status: -1, Stdout: "", Err: "NotLowered " + n.Stage + " " + n.Kind + ": " + n.Why}
+	}
+	let dir = os.Self.HomeDir() catch {
+	case os.NoDir:
+		return ran{Status: -1, Stdout: "", Err: "no home dir"}
+	}
+	fs.Writes.WriteFileMode(name, exe.Text(), devMode) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return ran{Status: -1, Stdout: "", Err: "cannot write the executable"}
+	}
+	let r = runTool("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=10", "--", dir + "/" + name}) catch {
+	case exec.NotFound, exec.Denied, exec.Failed:
+		return ran{Status: -1, Stdout: "", Err: "the native program did not run"}
+	}
+	ran{Status: r.Status, Stdout: r.Stdout, Err: ""}
+}
+
+func agreeInt(name string, src string, lawName string, k int, rt rtObj) string needs fs.Writes | exec.Runner | os.Self {
+	let want = agree.Eval(src, "int")
+	let got = nativeRun(name, src, rt)
+	let replay = "replay (from the repository root): bin/ergo test compiler/nativelower --run \(lawName) (case k=\(k))"
+	if want.Defect && got.Err == "" && got.Status == trapStatus {
+		return ""
+	}
+	if !want.Ok || got.Err != "" {
+		return "source:\n\(src)\neval: \(want.Text)\nnative: status \(got.Status) \(got.Err)\n\(replay)"
+	}
+	let v = strconv.Atoi(want.Text) catch {
+	case _:
+		return "source:\n\(src)\neval value not an int: \(want.Text)\n\(replay)"
+	}
+	let code = ((v % 256) + 256) % 256
+	if code != got.Status {
+		return "source:\n\(src)\neval: \(want.Text) (exit \(code))\nnative: exit \(got.Status)\n\(replay)"
+	}
+	""
+}
+
+func agreeAll(kind string, testName string) string needs fs.Files | fs.Writes | exec.Runner | os.Self {
+	let rt = compileRuntime()
+	for i in 0..agree.Cases {
+		let k = agree.Seed(i)
+		let rep = agreeInt(kind, agree.Source(kind, k), testName, k, rt)
+		if rep != "" {
+			return rep
+		}
+	}
+	""
+}
+
+// NativeArithAgreesWithEval: on seeded programs, integer arithmetic (+ - *
+// / % & | ^ &^ << >>) and calls lowered to machine code give eval's result
+// as the exit status. It builds and runs a native executable because the
+// claim is about the machine code the CPU runs, which no in-process check
+// executes.
+test NativeArithAgreesWithEval {
+	let rep = with onExecHost { agreeAll("arith", "NativeArithAgreesWithEval") }
+	assert rep == ""
+}
+
+// NativeControlAgreesWithEval: on seeded programs, if/else, comparisons,
+// for loops with continue, locals and calls give eval's result. It builds
+// and runs a native executable: the claim is about the machine code.
+test NativeControlAgreesWithEval {
+	let rep = with onExecHost { agreeAll("control", "NativeControlAgreesWithEval") }
+	assert rep == ""
+}
+
+// NativeRecordsAgreeWithEval: on seeded programs, records by value (built,
+// read by field, passed to and returned from calls in registers) give
+// eval's result. It builds and runs a native executable: the claim is
+// about the machine code.
+test NativeRecordsAgreeWithEval {
+	let rep = with onExecHost { agreeAll("record", "NativeRecordsAgreeWithEval") }
+	assert rep == ""
+}
+
+// NativeUnionsAgreeWithEval: on seeded programs, a closed union in the
+// flat tagged form (a tag word and the shared payload words) is built by
+// injection, returned and passed in memory, and an exhaustive match, with
+// or without a default arm, lowers to a tag switch that gives eval's
+// result. It builds and runs a native executable: the claim is about the
+// machine code.
+test NativeUnionsAgreeWithEval {
+	let rep = with onExecHost { agreeAll("union", "NativeUnionsAgreeWithEval") }
+	assert rep == ""
+}
+
+// NativeWideRecordsAgreeWithEval: on seeded programs, records over 16
+// bytes pass and return in the SysV memory class (on the stack, and through
+// the hidden result pointer), and scalar arguments past the sixth register
+// pass on the stack, giving eval's result. It builds and runs a native
+// executable: the claim is about the machine code.
+test NativeWideRecordsAgreeWithEval {
+	let rep = with onExecHost { agreeAll("wide", "NativeWideRecordsAgreeWithEval") }
+	assert rep == ""
+}
+
+// NativeHelloMatchesTheExampleCase runs examples/native-hello's pure package
+// as a native executable: its stdout, written through runtime/native's
+// ergo_write, is the case's expected.out, is eval's Main(), and the status
+// is 0. It builds and runs the executable: the claim is about the machine code.
+test NativeHelloMatchesTheExampleCase {
+	let want = agree.Eval(helloSource, "string")
+	assert want.Ok && want.Text == helloExpected
+	let got = with onExecHost {
+		nativeRun("hello", helloSource, compileRuntime())
+	}
+	assert got.Err == ""
+	assert got.Stdout == helloExpected
+	assert got.Status == 0
+}
+
+test NativeRefusesWhatItDoesNotLower {
+	let ordinary = "func main() {\n}\n"
+	let _ = Build("prog", "prog.ergo", ordinary) catch {
+	case NotLowered as n:
+		assert n.Stage == "entry" && n.Kind == "main"
+		[]byte{}
+	}
+	let rec = "func Main(argc int) int {\n\tlet xs = []int{argc, 2}\n\txs[0] + xs[1]\n}\n"
+	let mut refused = ""
+	let _ = Build("prog", "prog.ergo", rec) catch {
+	case NotLowered as n:
+		refused = n.Kind
+		[]byte{}
+	}
+	assert refused == "type slice" || refused == "SliceLit" || refused == "Index"
+	let mut narrow = ""
+	let _ = Build("prog", "prog.ergo", agree.Source("narrow", agree.SeedBase)) catch {
+	case NotLowered as n:
+		narrow = n.Stage + " " + n.Kind
+		[]byte{}
+	}
+	assert narrow == "lower stop"
+}

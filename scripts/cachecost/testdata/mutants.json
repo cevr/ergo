@@ -1,0 +1,16 @@
+{
+  "about": "scripts/cachecost's mutant ledger: the class table of a cache root (one du -sb of every top-level entry). TestClassesCoverTheRoot runs du on a temporary root.",
+  "mutants": [
+    {
+      "name": "cachecost-drops-a-class",
+      "origin": "wf10 NB-B0",
+      "file": "scripts/cachecost/main.go",
+      "from": "\tfor _, e := range entries {\n\t\targs = append(args, filepath.Join(root, e.Name()))",
+      "to": "\tfor _, e := range entries[1:] {\n\t\targs = append(args, filepath.Join(root, e.Name()))",
+      "rule": "Every top-level entry of the cache root is one class of the table.",
+      "killers": [
+        "scripts/cachecost:TestClassesCoverTheRoot"
+      ]
+    }
+  ]
+}

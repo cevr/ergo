@@ -158,7 +158,7 @@ func (w *resWalk) visit(t Type) (bool, int) {
 			if c.hostClose(t) != nil {
 				return true, noLow
 			}
-			if it := asInterface(t); it != nil && c.hostCloseOp(t, it) != nil {
+			if it := c.asInterface(t); it != nil && c.hostCloseOp(t, it) != nil {
 				return true, noLow
 			}
 			return false, noLow
@@ -364,71 +364,12 @@ func (c *checker) zeroHoldsResource(t Type) bool {
 }
 
 // resourceSite is a place A1's late pass decides once every Close is known:
-// a written map key type or a parameter a written takes clause names.
+// a written map key type or a parameter written own.
 type resourceSite struct {
 	file *fileInfo
 	at   syntax.Node
 	t    Type
 	name string // the taken parameter; "" for a map key
-}
-
-// takesClause resolves a written takes clause against sig's parameters.
-// method is true in an operation type, where a bare takes names the value
-// the operation is called on.
-func (c *checker) takesClause(u *syntax.TakesClause, sig *Signature, method bool, hostRecv string) {
-	if c.takesSeen == nil {
-		c.takesSeen = map[*syntax.TakesClause]bool{}
-	}
-	first := !c.takesSeen[u]
-	c.takesSeen[u] = true
-	if first {
-		// The clause is retired (q168): its facts still hold so that one
-		// diagnostic says it, and ergo fix rewrites it.
-		c.errorf(u, CodeType, "takes is gone: write own before the type of each parameter the callee keeps, as in r own Res, and before an operation that keeps its receiver, as in own Close(); ergo fix rewrites it")
-	}
-	sites := first
-	first = false // the clause's own errors are the one above
-	if len(u.Names) == 0 {
-		if method {
-			sig.TakesSelf = true
-		}
-		return
-	}
-	seen := map[string]bool{}
-	for _, id := range u.Names {
-		if hostRecv != "" && id.Name == hostRecv {
-			if seen[id.Name] && first {
-				c.errorf(made(c, id, syntax.Node(u)), CodeType, "takes names %s twice", id.Name)
-			}
-			seen[id.Name] = true
-			sig.TakesSelf = true
-			continue
-		}
-		at := -1
-		for i, p := range sig.Params {
-			if p.Name == id.Name && id.Name != "_" {
-				at = i
-				break
-			}
-		}
-		switch {
-		case at < 0:
-			if first {
-				c.errorf(made(c, id, syntax.Node(u)), CodeType, "takes %s names no parameter", id.Name)
-			}
-			continue
-		case seen[id.Name]:
-			if first {
-				c.errorf(made(c, id, syntax.Node(u)), CodeType, "takes names %s twice", id.Name)
-			}
-			continue
-		}
-		seen[id.Name] = true
-		sig.Takes = append(sig.Takes, at)
-		if sites {
-			c.resourceSites = append(c.resourceSites, resourceSite{file: c.cur, at: made(c, id, syntax.Node(u)), t: sig.Params[at].Type, name: id.Name})
-		}
-	}
 }
 
 // ownParams reads the mode word own on a parameter field whose n
@@ -445,7 +386,7 @@ func (c *checker) ownParams(field *syntax.Field, sig *Signature, n int) {
 	c.ownSeen[field] = true
 	for k := len(sig.Params) - n; k < len(sig.Params); k++ {
 		p := sig.Params[k]
-		if _, fn := under(p.Type).(*Signature); fn || isInvalid(p.Type) {
+		if _, fn := c.under(p.Type).(*Signature); fn || isInvalid(p.Type) {
 			continue
 		}
 		if slices.Contains(sig.Takes, k) {
@@ -590,7 +531,7 @@ func (c *checker) recordOwnership(name string, tparams []*TypeParam, targs []Typ
 			continue
 		}
 		cons := c.subst(tp.Constraint, m)
-		if it := asInterface(cons); it == nil || it.Set != SetAll || len(it.Methods) == 0 {
+		if it := c.asInterface(cons); it == nil || it.Set != SetAll || len(it.Methods) == 0 {
 			continue
 		}
 		c.addOwnershipSite(ownershipSite{file: c.cur, at: at, name: name, tp: tp, from: targs[i], to: cons})
@@ -604,7 +545,7 @@ func (c *checker) recordConversion(x syntax.Expr, v, t Type) {
 	if c.silent > 0 || x == nil || c.providing || c.hostLendArg(t) || !namesTypeParam(v) {
 		return
 	}
-	if it := asInterface(t); it == nil || it.Set != SetAll || len(it.Methods) == 0 {
+	if it := c.asInterface(t); it == nil || it.Set != SetAll || len(it.Methods) == 0 {
 		return
 	}
 	c.addOwnershipSite(ownershipSite{file: c.cur, at: x, from: v, to: t})

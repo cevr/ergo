@@ -25,7 +25,7 @@ var decidedFamilies = []string{
 	"assignment", "break and continue",
 	"function literal", "untyped parameter",
 	"interpolation", "float literal",
-	"core forms", "doc comments",
+	"core forms", "doc comments", "value-tied facts",
 }
 
 // A decidedCase is one row of TestDecidedNodes: its family, its name, its
@@ -127,14 +127,14 @@ let W = context fails Missing { Ticker: try open() }
 func f() int64 fails Missing { return with try W { Ticker.Now() } }
 func main() {}
 `, nil},
-	{"context header", "a named context's provides and needs", `
+	{"context header", "a named context's needs", `
 type Ticker { Now() int64 }
 type Log { Write(s string) }
 type Fixed { t int64 } implements Ticker
 func Now(f Fixed) int64 { return f.t }
-let W = context provides Ticker needs Log { Ticker: Fixed{t: 1} }
+let W = context needs Log { Ticker: Fixed{t: 1} }
 func main() {}
-`, []string{"S109:6", "S109:6"}},
+`, []string{"S109:6"}},
 	{"context literal", "a local context (E5): checked at its let, built at its with; a literal elsewhere is S108, with no cascade", `
 type Ticker { Now() int64 }
 type Fixed { t int64 } implements Ticker
@@ -147,13 +147,6 @@ func g() int64 { return use(context { Ticker: Fixed{t: 2} }) }
 func use(n int64) int64 { n }
 func main() {}
 `, []string{"S108:9"}},
-	{"inline context header", "an inline context's provides", `
-type Ticker { Now() int64 }
-type Fixed { t int64 } implements Ticker
-func Now(f Fixed) int64 { return f.t }
-func f() int64 { return with context provides Ticker { Ticker: Fixed{t: 1} } { Ticker.Now() } }
-func main() {}
-`, []string{"S109:5"}},
 	{"inline context header", "an inline context's fails clause is refused", `
 type Missing {}
 func f() { with context fails Missing {} {} }
@@ -307,13 +300,6 @@ func f() int fails Bang needs Log {
 }
 func main() {}
 `, nil},
-	{"fails and needs", "a retired takes clause names own (q168)", `
-type R {} implements Closer
-func Close(r R) {}
-type Holder { r R }
-func keep(r R) Holder takes r { Holder{r: r} }
-func main() {}
-`, []string{"S108:5"}},
 	{"fails and needs", "the mode word own (EXM1, q168)", `
 type R {} implements Closer
 func Close(r own R) {}
@@ -321,10 +307,6 @@ type Holder { r R }
 func keep(r own R) Holder { Holder{r: r} }
 func main() {}
 `, nil},
-	{"escaping", "a retired escaping names own (196e, q168)", `
-func f(g escaping func(int) int) int { return g(1) }
-func main() {}
-`, []string{"S108:2"}},
 	{"escaping", "own before a parameter's function type (196e, q168)", `
 func f(g own func(int) int) int { return g(1) }
 func main() {}
@@ -826,22 +808,24 @@ func main() {}
 type Opt[T] = Has[T]{ V T } | Empty{}
 func main() {}
 `, nil},
-	{"inline context header", "an inline context's provides and needs", `
+	{"inline context header", "an inline context's needs", `
 type Ticker { Now() int64 }
 type Log { Write(s string) }
 type Fixed { t int64 } implements Ticker
 func Now(f Fixed) int64 { return f.t }
-func f() int64 needs Log { return with context provides Ticker needs Log { Ticker: Fixed{t: 1} } { Ticker.Now() } }
+func f() int64 needs Log { return with context needs Log { Ticker: Fixed{t: 1} } { Ticker.Now() } }
 func main() {}
-`, []string{"S109:6", "S109:6"}},
+`, []string{"S109:6"}},
 	{"refinement", "a refined type and a law parameter's where", `
 type Port int where 1 <= it && it <= 65535
 law DivMod(a int, b int where b != 0) { (a / b) * b + a % b == a }
 func main() {}
 `, nil},
-	{"refinement", "a derived type: a pattern and a refinement plan (patterns.md)", `
-type Date derive Pattern(` + "`(?<Year>[0-9]{4})-(?<Month>[0-9]{2})`" + `)
-type Port derive Refine(Of[int](), 1, 65535)
+	{"refinement", "a derived type: a pattern content mapper (content-mappers.md, patterns.md)", `
+import regex
+
+type Date derive regex.Pattern(` + "`(?<Year>[0-9]{4})-(?<Month>[0-9]{2})`" + `)
+func Year(s string) string fails NoMatch { try ParseDate(s).Year }
 func main() {}
 `, nil},
 	{"refinement", "a by-name codec pair and its derived round-trip law", `
@@ -1023,4 +1007,21 @@ type Breaker machine[State, Signal] {
 }
 func main() {}
 `, nil},
+	{"value-tied facts", "signature fact clauses wait for VF-1-FACTS-CHECK r2", `
+type Box { V int }
+type Ref { ID int }
+type Stale {}
+func Live(b Box, x Ref) bool { b.V == x.ID }
+func Valid(b Box) bool { b.V >= 0 }
+func Done(n int) bool { n >= 0 }
+func Update(a mut Box, r Ref, x Ref) int fails Stale given Valid(*a) keeps Live(*a, x) when x != r gives Done(it) {
+	a.V = 1
+	1
+}
+func main() {}
+`, []string{"S109:8", "S109:8", "S109:8"}},
+	{"value-tied facts", "record where waits for VF-1-FACTS-CHECK r2", `
+type Ascending { xs []int } where len(it.xs) >= 0
+func main() {}
+`, []string{"S109:2"}},
 }

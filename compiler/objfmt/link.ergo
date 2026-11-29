@@ -1,0 +1,680 @@
+import option
+
+// LinkFormat is the executable format an in-process link writes.
+type LinkFormat = LinkELF64{} | LinkMachO64{}
+
+// NotLinked is the typed refusal of an in-process link: Op names the step,
+// Reason the input or request the linker does not handle.
+type NotLinked {
+	Op     string,
+	Reason string,
+}
+
+// LinkStats is a link's counted work. InputSections and InputBytes are the
+// loaded (SHF_ALLOC, file-backed) sections of the inputs and their sizes;
+// SectionsCopied and BytesCopied what the link copied into the image.
+// InputRelocs counts every relocation in the inputs, RelocsApplied the ones
+// the link patched; GotSlots is the GOT the link built.
+type LinkStats {
+	InputSections  int,
+	InputBytes     uint64,
+	SectionsCopied int,
+	BytesCopied    uint64,
+	InputRelocs    int,
+	RelocsApplied  int,
+	GotSlots       int,
+}
+
+// Linked is an executable image with its entry address, the address of
+// each global symbol it defines, and the link's counted work.
+type Linked {
+	Image []byte,
+	Entry uint64,
+	Syms  Map[string, uint64],
+	Stats LinkStats,
+}
+
+// LinkBase is the virtual address a dev-tier executable is mapped at: a
+// static, position-dependent image, as ld -static -no-pie lays it out.
+let LinkBase uint64 = uint64(0x400000)
+
+let linkPage uint64 = uint64(4096)
+let linkPhdrs = 3
+let linkHdrSize uint64 = uint64(64 + 3*56)
+let linkUnplaced uint64 = 18446744073709551615
+
+let lkSkip uint8 = uint8(0)
+let lkText uint8 = uint8(1)
+let lkRodata uint8 = uint8(2)
+let lkData uint8 = uint8(3)
+let lkBss uint8 = uint8(4)
+let lkClasses = 5
+
+let shfTLS uint64 = uint64(0x400)
+let shtNote uint32 = uint32(7)
+let shtInitArray uint32 = uint32(14)
+let shtFiniArray uint32 = uint32(15)
+let shtPreinitArray uint32 = uint32(16)
+let shnAbs uint32 = uint32(0xfff1)
+let shnCommon uint32 = uint32(0xfff2)
+let shnLoReserve uint32 = uint32(0xff00)
+
+type linkIn {
+	raw     []byte,
+	d       DecodedELF,
+	class   []uint8,
+	off     []uint64,
+	symAt   []uint64,
+	gotSlot []int,
+}
+
+type linkDef { input int, sym int, weak bool }
+
+type linkSet { ins []linkIn }
+
+type linkLayout {
+	size    []uint64,
+	align   []uint64,
+	fileOff []uint64,
+	addr    []uint64,
+	gotOff  uint64,
+	rxEnd   uint64,
+}
+
+func linkRefuse(op string, reason string) NotLinked {
+	NotLinked{Op: op, Reason: reason}
+}
+
+func linkClass(d DecodedELF, s int, input int) uint8 fails NotLinked {
+	let f = d.SecFlags[s]
+	if (f & ShfAlloc) == uint64(0) {
+		return lkSkip
+	}
+	let t = d.SecTypes[s]
+	let name = d.SecNames[s]
+	if (f & shfTLS) != uint64(0) {
+		return linkRefuse("section", "input \(input): thread-local section \(name) is not linked in process yet")
+	}
+	if t == shtInitArray || t == shtFiniArray || t == shtPreinitArray {
+		if d.SecSizes[s] == uint64(0) {
+			return lkSkip
+		}
+		return linkRefuse("section", "input \(input): \(name) holds constructors, which the dev-tier start does not run")
+	}
+	if t == ShtNobits {
+		return lkBss
+	}
+	if t != ShtProgbits && t != shtNote {
+		return linkRefuse("section", "input \(input): loaded section \(name) of type \(t) is not linked in process yet")
+	}
+	if (f & ShfExecInstr) != uint64(0) {
+		return lkText
+	}
+	if (f & ShfWrite) != uint64(0) {
+		return lkData
+	}
+	lkRodata
+}
+
+func linkIsGot(t uint32) bool {
+	t == RX86_64_GOTPCREL || t == RX86_64_GOTPCRELX || t == RX86_64_REX_GOTPCRELX
+}
+
+func linkDecode(objs [][]byte) []linkIn fails NotLinked {
+	let mut ins = MakeSlice[linkIn](objs.Len())
+	for i, raw in objs {
+		let d = DecodeELF64(raw) catch {
+		case DecodeError as e:
+			return linkRefuse("decode", "input \(i): \(e.Reason) at offset \(e.Offset)")
+		}
+		if d.Machine != ElfMachineX86_64 {
+			return linkRefuse("machine", "input \(i): only x86-64 ELF objects are linked in process yet")
+		}
+		let n = int(d.ShNum)
+		let mut class = MakeSlice[uint8](n)
+		let mut off = MakeSlice[uint64](n)
+		for s in 0..n {
+			class = class.Append(try linkClass(d, s, i))
+			off = off.Append(uint64(0))
+		}
+		ins = ins.Append(linkIn{raw: raw, d: d, class: class, off: off, symAt: []uint64{}, gotSlot: []int{}})
+	}
+	ins
+}
+
+func linkGotKey(li linkIn, input int, sym int) string {
+	if uint32(sym) >= li.d.FirstGlobal {
+		return li.d.SymNames[sym]
+	}
+	"\(input):\(sym)"
+}
+
+func linkAssignGot(ls mut linkSet) int {
+	let mut slots = Map[string, int]{}
+	let mut n = 0
+	for i in 0..ls.ins.Len() {
+		let nr = ls.ins[i].d.RelocTypes.Len()
+		let mut got = MakeSlice[int](nr)
+		for r in 0..nr {
+			if !linkIsGot(ls.ins[i].d.RelocTypes[r]) || ls.ins[i].class[int(ls.ins[i].d.RelocSecIdx[r])] == lkSkip {
+				got = got.Append(-1)
+				continue
+			}
+			let key = linkGotKey(ls.ins[i], i, int(ls.ins[i].d.RelocSyms[r]))
+			match slots.Get(key) {
+			case option.Some{Value: k}:
+				got = got.Append(k)
+			case option.None:
+				slots[key] = n
+				got = got.Append(n)
+				n = n + 1
+			}
+		}
+		ls.ins[i].gotSlot = got
+	}
+	n
+}
+
+func linkLay(ls mut linkSet, gotSlots int) linkLayout fails NotLinked {
+	let mut size = []uint64{uint64(0), uint64(0), uint64(0), uint64(0), uint64(0)}
+	let mut align = []uint64{uint64(1), uint64(1), uint64(1), uint64(1), uint64(1)}
+	for i in 0..ls.ins.Len() {
+		for s in 0..int(ls.ins[i].d.ShNum) {
+			let c = int(ls.ins[i].class[s])
+			if c == int(lkSkip) {
+				continue
+			}
+			let mut a = ls.ins[i].d.SecAligns[s]
+			if a == uint64(0) {
+				a = uint64(1)
+			}
+			if a > linkPage {
+				return linkRefuse("layout", "input \(i): section \(ls.ins[i].d.SecNames[s]) asks for alignment \(a), above the page")
+			}
+			let at = AlignUpUint64(size[c], uint32(a))
+			ls.ins[i].off[s] = at
+			size[c] = at + ls.ins[i].d.SecSizes[s]
+			if a > align[c] {
+				align[c] = a
+			}
+		}
+	}
+	let d = int(lkData)
+	let mut gotOff = uint64(0)
+	if gotSlots > 0 {
+		gotOff = AlignUpUint64(size[d], uint32(8))
+		size[d] = gotOff + uint64(8*gotSlots)
+		if align[d] < uint64(8) {
+			align[d] = uint64(8)
+		}
+	}
+	let mut fileOff = []uint64{uint64(0), uint64(0), uint64(0), uint64(0), uint64(0)}
+	let mut addr = []uint64{uint64(0), uint64(0), uint64(0), uint64(0), uint64(0)}
+	let t = int(lkText)
+	let ro = int(lkRodata)
+	let b = int(lkBss)
+	fileOff[t] = AlignUpUint64(linkHdrSize, uint32(align[t]))
+	fileOff[ro] = AlignUpUint64(fileOff[t]+size[t], uint32(align[ro]))
+	let rxEnd = fileOff[ro] + size[ro]
+	addr[t] = LinkBase + fileOff[t]
+	addr[ro] = LinkBase + fileOff[ro]
+	fileOff[d] = AlignUpUint64(rxEnd, uint32(align[d]))
+	addr[d] = AlignUpUint64(LinkBase+rxEnd, uint32(linkPage)) + (fileOff[d] % linkPage)
+	fileOff[b] = fileOff[d] + size[d]
+	addr[b] = AlignUpUint64(addr[d]+size[d], uint32(align[b]))
+	linkLayout{size: size, align: align, fileOff: fileOff, addr: addr, gotOff: gotOff, rxEnd: rxEnd}
+}
+
+func linkDefined(ls mut linkSet, lay linkLayout) {
+	for i in 0..ls.ins.Len() {
+		let n = ls.ins[i].d.SymNames.Len()
+		let mut at = MakeSlice[uint64](n)
+		for s in 0..n {
+			let sh = ls.ins[i].d.SymShndx[s]
+			if sh == uint32(0) {
+				at = at.Append(linkUnplaced)
+			} else if sh == shnAbs {
+				at = at.Append(ls.ins[i].d.SymValues[s])
+			} else if sh >= shnLoReserve {
+				at = at.Append(linkUnplaced)
+			} else {
+				let c = ls.ins[i].class[int(sh)]
+				if c == lkSkip {
+					at = at.Append(linkUnplaced)
+				} else {
+					at = at.Append(lay.addr[int(c)] + ls.ins[i].off[int(sh)] + ls.ins[i].d.SymValues[s])
+				}
+			}
+		}
+		ls.ins[i].symAt = at
+	}
+}
+
+func linkGlobals(ins []linkIn) Map[string, linkDef] fails NotLinked {
+	let mut defs = Map[string, linkDef]{}
+	for i in 0..ins.Len() {
+		let d = ins[i].d
+		for s in int(d.FirstGlobal)..d.SymNames.Len() {
+			let sh = d.SymShndx[s]
+			if sh == uint32(0) {
+				continue
+			}
+			let name = d.SymNames[s]
+			if sh == shnCommon {
+				return linkRefuse("symbol", "input \(i): common symbol \(name) is not linked in process (build with -fno-common)")
+			}
+			let weak = d.SymBinds[s] == BindWeak
+			match defs.Get(name) {
+			case option.Some{Value: prev}:
+				if !prev.weak && !weak {
+					return linkRefuse("symbol", "\(name) is defined twice: inputs \(prev.input) and \(i)")
+				}
+				if prev.weak && !weak {
+					defs[name] = linkDef{input: i, sym: s, weak: false}
+				}
+			case option.None:
+				defs[name] = linkDef{input: i, sym: s, weak: weak}
+			}
+		}
+	}
+	defs
+}
+
+func linkResolve(ls mut linkSet, defs Map[string, linkDef]) fails NotLinked {
+	for i in 0..ls.ins.Len() {
+		let first = int(ls.ins[i].d.FirstGlobal)
+		for s in first..ls.ins[i].d.SymNames.Len() {
+			if ls.ins[i].d.SymShndx[s] != uint32(0) {
+				continue
+			}
+			let name = ls.ins[i].d.SymNames[s]
+			match defs.Get(name) {
+			case option.Some{Value: def}:
+				ls.ins[i].symAt[s] = ls.ins[def.input].symAt[def.sym]
+			case option.None:
+				if ls.ins[i].d.SymBinds[s] != BindWeak {
+					return linkRefuse("symbol", "input \(i): undefined symbol \(name)")
+				}
+				ls.ins[i].symAt[s] = uint64(0)
+			}
+		}
+	}
+}
+
+func fitsS32(v uint64) bool {
+	((v + uint64(0x80000000)) >> uint64(32)) == uint64(0)
+}
+
+func linkPatch32(w mut Buf, at int, v uint64) {
+	w.Put32(at, uint32(v&uint64(0xffffffff)))
+}
+
+func linkApply(w mut Buf, ins []linkIn, lay linkLayout, st mut LinkStats) fails NotLinked {
+	let gotAddr = lay.addr[int(lkData)] + lay.gotOff
+	for i in 0..ins.Len() {
+		let d = ins[i].d
+		for r in 0..d.RelocTypes.Len() {
+			let sec = int(d.RelocSecIdx[r])
+			let c = ins[i].class[sec]
+			if c == lkSkip || c == lkBss {
+				continue
+			}
+			let p = lay.addr[int(c)] + ins[i].off[sec] + d.RelocOffs[r]
+			let at = int(lay.fileOff[int(c)] + ins[i].off[sec] + d.RelocOffs[r])
+			let sym = int(d.RelocSyms[r])
+			let s = ins[i].symAt[sym]
+			if s == linkUnplaced {
+				return linkRefuse("reloc", "input \(i): relocation \(r) refers to \(d.SymNames[sym]), which is not loaded")
+			}
+			let a = d.RelocAdds[r]
+			let t = d.RelocTypes[r]
+			if t == RX86_64_64 {
+				w.Put64(at, s+a)
+			} else if t == RX86_64_PC32 || t == RX86_64_PLT32 {
+				let v = s + a - p
+				if !fitsS32(v) {
+					return linkRefuse("reloc", "input \(i): relocation \(r) to \(d.SymNames[sym]) overflows 32 bits")
+				}
+				linkPatch32(w, at, v)
+			} else if t == RX86_64_32 {
+				let v = s + a
+				if v > uint64(0xffffffff) {
+					return linkRefuse("reloc", "input \(i): relocation \(r) to \(d.SymNames[sym]) overflows 32 bits")
+				}
+				linkPatch32(w, at, v)
+			} else if t == RX86_64_32S {
+				let v = s + a
+				if !fitsS32(v) {
+					return linkRefuse("reloc", "input \(i): relocation \(r) to \(d.SymNames[sym]) overflows 32 bits")
+				}
+				linkPatch32(w, at, v)
+			} else if linkIsGot(t) {
+				let slot = ins[i].gotSlot[r]
+				let g = gotAddr + uint64(8*slot)
+				w.Put64(int(lay.fileOff[int(lkData)]+lay.gotOff)+8*slot, s)
+				let v = g + a - p
+				if !fitsS32(v) {
+					return linkRefuse("reloc", "input \(i): GOT relocation \(r) overflows 32 bits")
+				}
+				linkPatch32(w, at, v)
+			} else {
+				return linkRefuse("reloc", "input \(i): relocation type \(t) is not linked in process yet")
+			}
+			st.RelocsApplied = st.RelocsApplied + 1
+		}
+	}
+}
+
+func linkCopyClass(w mut Buf, ins []linkIn, lay linkLayout, c uint8, st mut LinkStats) {
+	for i in 0..ins.Len() {
+		let d = ins[i].d
+		for s in 0..int(d.ShNum) {
+			if ins[i].class[s] != c {
+				continue
+			}
+			let to = int(lay.fileOff[int(c)] + ins[i].off[s])
+			w.Zeros(to - w.Size())
+			let start = int(d.SecOffsets[s])
+			let size = d.SecSizes[s]
+			w.RawBytes(ins[i].raw[start : start+int(size)])
+			st.SectionsCopied = st.SectionsCopied + 1
+			st.BytesCopied = st.BytesCopied + size
+		}
+	}
+}
+
+func linkWriteHeader(w mut Buf, entry uint64, shoff uint64, shnum uint32) {
+	w.Put32(0, uint32(0x464c457f))
+	w.b[4] = byte(2)
+	w.b[5] = byte(1)
+	w.b[6] = byte(1)
+	w.Put16(16, uint32(2))
+	w.Put16(18, ElfMachineX86_64)
+	w.Put32(20, uint32(1))
+	w.Put64(24, entry)
+	w.Put64(32, uint64(64))
+	w.Put64(40, shoff)
+	w.Put16(52, uint32(64))
+	w.Put16(54, uint32(56))
+	w.Put16(56, uint32(linkPhdrs))
+	w.Put16(58, uint32(64))
+	w.Put16(60, shnum)
+	w.Put16(62, shnum-uint32(1))
+}
+
+func linkPhdr(w mut Buf, at int, kind uint32, flags uint32, off uint64, addr uint64, fileSz uint64, memSz uint64, align uint64) {
+	w.Put32(at, kind)
+	w.Put32(at+4, flags)
+	w.Put64(at+8, off)
+	w.Put64(at+16, addr)
+	w.Put64(at+24, addr)
+	w.Put64(at+32, fileSz)
+	w.Put64(at+40, memSz)
+	w.Put64(at+48, align)
+}
+
+func linkWritePhdrs(w mut Buf, lay linkLayout) {
+	let d = int(lkData)
+	let b = int(lkBss)
+	linkPhdr(w, 64, uint32(1), uint32(5), uint64(0), LinkBase, lay.rxEnd, lay.rxEnd, linkPage)
+	let rwMem = lay.addr[b] + lay.size[b] - lay.addr[d]
+	if rwMem > uint64(0) {
+		linkPhdr(w, 64+56, uint32(1), uint32(6), lay.fileOff[d], lay.addr[d], lay.size[d], rwMem, linkPage)
+	}
+	linkPhdr(w, 64+112, uint32(0x6474e551), uint32(6), uint64(0), uint64(0), uint64(0), uint64(0), uint64(16))
+}
+
+func linkOutSection(c uint8) uint32 {
+	uint32(c)
+}
+
+func linkSymtab(w mut Buf, ins []linkIn, defs Map[string, linkDef], lay linkLayout, syms mut Map[string, uint64]) (uint64, uint64, StrPool) {
+	let mut names = NewStrPool()
+	let _ = names.Intern("")
+	w.AlignTo(8)
+	let off = uint64(w.Size())
+	w.Zeros(24)
+	for i in 0..ins.Len() {
+		let d = ins[i].d
+		for s in int(d.FirstGlobal)..d.SymNames.Len() {
+			let sh = d.SymShndx[s]
+			if sh == uint32(0) {
+				continue
+			}
+			let name = d.SymNames[s]
+			let def = defs.Get(name)
+			let mine = match def {
+			case option.Some{Value: x}:
+				x.input == i && x.sym == s
+			case option.None:
+				false
+			}
+			let addr = ins[i].symAt[s]
+			if !mine || addr == linkUnplaced {
+				continue
+			}
+			(*syms)[name] = addr
+			let mut shndx = shnAbs
+			if sh != shnAbs {
+				shndx = linkOutSection(ins[i].class[int(sh)])
+			}
+			let id = names.Intern(name)
+			w.U32(names.OffsetOf(id))
+			w.U8((uint32(d.SymBinds[s]) << uint32(4)) | uint32(d.SymKinds[s]))
+			w.U8(uint32(0))
+			w.U16(shndx)
+			w.U64(addr)
+			w.U64(d.SymSizes[s])
+		}
+	}
+	(off, uint64(w.Size()) - off, names)
+}
+
+func linkSecHdr(w mut Buf, name uint32, kind uint32, flags uint64, addr uint64, off uint64, size uint64, link uint32, info uint32, align uint64, ent uint64) {
+	w.U32(name)
+	w.U32(kind)
+	w.U64(flags)
+	w.U64(addr)
+	w.U64(off)
+	w.U64(size)
+	w.U32(link)
+	w.U32(info)
+	w.U64(align)
+	w.U64(ent)
+}
+
+func linkELF64(objs [][]byte, entry string) Linked fails NotLinked {
+	let mut ins = try linkDecode(objs)
+	let mut st = LinkStats{InputSections: 0, InputBytes: uint64(0), SectionsCopied: 0, BytesCopied: uint64(0), InputRelocs: 0, RelocsApplied: 0, GotSlots: 0}
+	for i in 0..ins.Len() {
+		st.InputRelocs = st.InputRelocs + ins[i].d.RelocTypes.Len()
+		for s in 0..int(ins[i].d.ShNum) {
+			let c = ins[i].class[s]
+			if c != lkSkip && c != lkBss {
+				st.InputSections = st.InputSections + 1
+				st.InputBytes = st.InputBytes + ins[i].d.SecSizes[s]
+			}
+		}
+	}
+	let mut ls = linkSet{ins: ins}
+	st.GotSlots = linkAssignGot(&ls)
+	let lay = try linkLay(&ls, st.GotSlots)
+	linkDefined(&ls, lay)
+	let defs = try linkGlobals(ls.ins)
+	try linkResolve(&ls, defs)
+	ins = ls.ins
+	let entryAt = match defs.Get(entry) {
+	case option.Some{Value: e}:
+		ins[e.input].symAt[e.sym]
+	case option.None:
+		return linkRefuse("entry", "entry symbol \(entry) is not defined")
+	}
+	let mut w = NewBufCap(int(lay.fileOff[int(lkData)]+lay.size[int(lkData)]) + 1024)
+	w.Zeros(int(linkHdrSize))
+	linkCopyClass(&w, ins, lay, lkText, &st)
+	linkCopyClass(&w, ins, lay, lkRodata, &st)
+	linkCopyClass(&w, ins, lay, lkData, &st)
+	w.Zeros(int(lay.fileOff[int(lkData)]+lay.size[int(lkData)]) - w.Size())
+	try linkApply(&w, ins, lay, &st)
+	let mut syms = Map[string, uint64]{}
+	let (symOff, symSize, names) = linkSymtab(&w, ins, defs, lay, &syms)
+	let strOff = uint64(w.Size())
+	w.RawBytes(names.Data)
+	let mut shstr = NewStrPool()
+	let secNames = []string{"", ".text", ".rodata", ".data", ".bss", ".symtab", ".strtab", ".shstrtab"}
+	let mut nameOffs = []uint32{}
+	for nm in secNames {
+		let id = shstr.Intern(nm)
+		nameOffs = nameOffs.Append(shstr.OffsetOf(id))
+	}
+	let shstrOff = uint64(w.Size())
+	w.RawBytes(shstr.Data)
+	w.AlignTo(8)
+	let shoff = uint64(w.Size())
+	let t = int(lkText)
+	let ro = int(lkRodata)
+	let d = int(lkData)
+	let b = int(lkBss)
+	linkSecHdr(&w, nameOffs[0], ShtNull, uint64(0), uint64(0), uint64(0), uint64(0), uint32(0), uint32(0), uint64(0), uint64(0))
+	linkSecHdr(&w, nameOffs[1], ShtProgbits, ShfAlloc|ShfExecInstr, lay.addr[t], lay.fileOff[t], lay.size[t], uint32(0), uint32(0), lay.align[t], uint64(0))
+	linkSecHdr(&w, nameOffs[2], ShtProgbits, ShfAlloc, lay.addr[ro], lay.fileOff[ro], lay.size[ro], uint32(0), uint32(0), lay.align[ro], uint64(0))
+	linkSecHdr(&w, nameOffs[3], ShtProgbits, ShfAlloc|ShfWrite, lay.addr[d], lay.fileOff[d], lay.size[d], uint32(0), uint32(0), lay.align[d], uint64(0))
+	linkSecHdr(&w, nameOffs[4], ShtNobits, ShfAlloc|ShfWrite, lay.addr[b], lay.fileOff[b], lay.size[b], uint32(0), uint32(0), lay.align[b], uint64(0))
+	linkSecHdr(&w, nameOffs[5], ShtSymtab, uint64(0), uint64(0), symOff, symSize, uint32(6), uint32(1), uint64(8), uint64(24))
+	linkSecHdr(&w, nameOffs[6], ShtStrtab, uint64(0), uint64(0), strOff, uint64(names.Data.Len()), uint32(0), uint32(0), uint64(1), uint64(0))
+	linkSecHdr(&w, nameOffs[7], ShtStrtab, uint64(0), uint64(0), shstrOff, uint64(shstr.Data.Len()), uint32(0), uint32(0), uint64(1), uint64(0))
+	linkWriteHeader(&w, entryAt, shoff, uint32(8))
+	linkWritePhdrs(&w, lay)
+	Linked{Image: w.b, Entry: entryAt, Syms: syms, Stats: st}
+}
+
+// LinkExecutable links the relocatable objects objs into a static
+// executable whose entry is the symbol entry, in process: it needs no
+// capability, so it starts no process (no cc, no ld). Each loaded input
+// section is copied into the image once and each relocation is applied once,
+// so the link's work is linear in the inputs' bytes and relocations (see
+// LinkStats). ELF64 x86-64 is linked; a Mach-O64 executable, an arm64
+// object, thread-local storage, constructors and common symbols are a typed
+// NotLinked.
+func LinkExecutable(format LinkFormat, objs [][]byte, entry string) Linked fails NotLinked {
+	match format {
+	case LinkMachO64:
+		return linkRefuse("format", "Mach-O64 executables are not linked in process yet")
+	case LinkELF64:
+		return try linkELF64(objs, entry)
+	}
+}
+
+func linkSampleObject(j int, k int, seed uint32) Object fails UndefinedLabel {
+	let mut o = NewObject(ArchX86_64)
+	let msgOff = o.AppendRodataCString("object \(j) of \(k), seed \(seed)")
+	let msgSym = o.AddLocalRodata(".L.msg\(j)", uint64(msgOff), uint64(0))
+	let mut a = NewAmd64Asm()
+	a.Prologue(uint32(16 * (int(seed) % 3)))
+	a.LeaRipSym(X64Rdi, msgSym, uint64(0))
+	if j+1 < k {
+		a.CallSym(o.EnsureUndefSym("f\(j + 1)"))
+	}
+	a.MovImm64(X64Rax, uint64(j))
+	a.Epilogue(uint32(16 * (int(seed) % 3)))
+	let fn = try EmitAmd64Func(&o, "f\(j)", BindGlobal, &a)
+	let dataOff = o.AppendDataBytes([]byte{byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0)}, uint32(8))
+	let _ = o.AddLocalData(".L.ptr\(j)", uint64(dataOff), uint64(8))
+	o.AddReloc(RelocSpec{Sec: SecData, Off: dataOff, Kind: RelocAbs64, Sym: fn, Addend: uint64(seed % uint32(16))})
+	o
+}
+
+func linkCallLands(l Linked, o Object, j int) bool {
+	let from = match l.Syms.Get("f\(j)") {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return false
+	}
+	let to = match l.Syms.Get("f\(j + 1)") {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return false
+	}
+	for r in 0..o.RelocKind.Len() {
+		if o.RelocKind[r] == RelocCall {
+			let p = from + uint64(o.RelocOff[r])
+			let got = ReadU32At(l.Image, int(p-LinkBase)) catch {
+			case Short:
+				return false
+			}
+			return uint64(got) == ((to - (p + uint64(4))) & uint64(0xffffffff))
+		}
+	}
+	false
+}
+
+// LinkStartsNoProcess: a dev-tier link of a multi-object program (the start
+// object and two to four seeded objects that call one another, load their
+// .rodata PC-relative and hold absolute pointers in .data) runs in process:
+// LinkExecutable needs no capability, so it starts 0 processes. Its counted
+// work is linear: the relocations it applies are exactly the relocations in
+// the inputs, every loaded input section is copied once (three per object),
+// and each call lands on the callee's linked address.
+law LinkStartsNoProcess(seed uint32) {
+	let k = 2 + int(seed%uint32(3))
+	let mut objs = [][]byte{}
+	let mut built = []Object{}
+	let mut relocs = 0
+	let start = DevStartX64("f0")
+	relocs = relocs + int(start.RelocCount())
+	let startRaw = WriteELF64(start) catch {
+	case ObjError:
+		return false
+	}
+	objs = objs.Append(startRaw)
+	for j in 0..k {
+		let o = linkSampleObject(j, k, seed) catch {
+		case UndefinedLabel:
+			return false
+		}
+		relocs = relocs + int(o.RelocCount())
+		let raw = WriteELF64(o) catch {
+		case ObjError:
+			return false
+		}
+		objs = objs.Append(raw)
+		built = built.Append(o)
+	}
+	let l = LinkExecutable(LinkELF64, objs, DevStartSym) catch {
+	case NotLinked:
+		return false
+	}
+	let st = l.Stats
+	let mut calls = true
+	for j in 0..k-1 {
+		calls = calls && linkCallLands(l, built[j], j)
+	}
+	let entryOk = match l.Syms.Get(DevStartSym) {
+	case option.Some{Value: v}:
+		v == l.Entry
+	case option.None:
+		false
+	}
+		calls && entryOk && st.InputRelocs == relocs && st.RelocsApplied == relocs &&
+		st.InputSections == 3*(k+1) && st.SectionsCopied == st.InputSections && st.BytesCopied == st.InputBytes
+}
+
+test LinkRefusesWhatItDoesNotLink {
+	let raw = try WriteELF64(DevStartX64("missing_main"))
+	let mut undef = ""
+	let _ = LinkExecutable(LinkELF64, [][]byte{raw}, DevStartSym) catch {
+	case NotLinked as n:
+		undef = n.Op + ": " + n.Reason
+		Linked{Image: []byte{}, Entry: uint64(0), Syms: Map[string, uint64]{}, Stats: LinkStats{InputSections: 0, InputBytes: uint64(0), SectionsCopied: 0, BytesCopied: uint64(0), InputRelocs: 0, RelocsApplied: 0, GotSlots: 0}}
+	}
+	assert undef == "symbol: input 0: undefined symbol missing_main"
+	let mut macho = ""
+	let _ = LinkExecutable(LinkMachO64, [][]byte{raw}, DevStartSym) catch {
+	case NotLinked as n:
+		macho = n.Op
+		Linked{Image: []byte{}, Entry: uint64(0), Syms: Map[string, uint64]{}, Stats: LinkStats{InputSections: 0, InputBytes: uint64(0), SectionsCopied: 0, BytesCopied: uint64(0), InputRelocs: 0, RelocsApplied: 0, GotSlots: 0}}
+	}
+	assert macho == "format"
+}

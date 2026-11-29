@@ -182,15 +182,11 @@ func NewEnv(s store.Store, files []syntax.Parsed, p syntax.Parsed, params []stri
 // WithSelf gives type positions in an operation or its member law a
 // claimant. The parameter names remain those of the lexical declaration.
 func WithSelf(e Env, arity int) Env {
-	let mut out = e
-	out.selfArity = arity + 1
-	out
+	Env{..e, selfArity: arity + 1}
 }
 
 func WithSelfBounds(e Env, bounds []SelfBound) Env {
-	let mut out = e
-	out.selfBounds = bounds
-	out
+	Env{..e, selfBounds: bounds}
 }
 
 // SelfSites returns 2 when a type expression re-applies Self, 1 when it
@@ -692,8 +688,9 @@ func members(s mut store.Store, e Env, t dense.ID[store.TKey]) []dense.ID[store.
 		if o.Import == uint32(0) || int(o.Import) == store.ForeignBit {
 			return []dense.ID[store.TKey]{t}
 		}
-		let vs = importDecl(e.deps, o).Variants
-		if vs.Len() == 0 {
+		let dd = importDecl(e.deps, o)
+		let vs = dd.Variants
+		if vs.Len() == 0 || dd.Kinds.Len() > 0 {
 			return []dense.ID[store.TKey]{t}
 		}
 		let mut out = []dense.ID[store.TKey]{}
@@ -752,8 +749,31 @@ func UnionsOf(s mut store.Store, e Env) infer.Unions {
 	}
 	for j, dep in e.deps {
 		for i, dd in dep.Decls {
-			if dd.Type && dd.Variants.Len() > 0 && dd.Kinds.Len() == 0 {
+			if !dd.Type || dd.Variants.Len() == 0 {
+				continue
+			}
+			if dd.Kinds.Len() == 0 {
 				addUnion(s, e, &out, store.TInstance(s, store.XRef{Import: uint32(j + 1), Decl: uint32(i)}, []dense.ID[store.TKey]{}))
+				continue
+			}
+			let mut params = []dense.ID[store.TKey]{}
+			for k in 0..dd.Kinds.Len() {
+				params = params.Append(store.TParam(s, k))
+			}
+			let mut ts = []dense.ID[store.TKey]{}
+			for vidx in dd.Variants {
+				if vidx < 0 || vidx >= dep.Decls.Len() {
+					break
+				}
+				let vd = dep.Decls[vidx]
+				if vd.Kinds.Len() == 0 {
+					ts = ts.Append(store.TInstance(s, store.XRef{Import: uint32(j + 1), Decl: uint32(vidx)}, []dense.ID[store.TKey]{}))
+				} else if vd.Kinds.Len() == dd.Kinds.Len() {
+					ts = ts.Append(store.TInstance(s, store.XRef{Import: uint32(j + 1), Decl: uint32(vidx)}, params))
+				}
+			}
+			if ts.Len() == dd.Variants.Len() {
+				infer.AddGeneric(&out, store.XRef{Import: uint32(j + 1), Decl: uint32(i)}, ts)
 			}
 		}
 	}
@@ -1210,7 +1230,7 @@ func RefinedParse(s mut store.Store, e Env, base dense.ID[syntax.Node], name str
 
 // paramType is the type of a parameter field whose type is written as x
 // and resolves to r (writtenParamType): a function type written without
-// escaping or own is non-escaping, unmarked, or an entry's send when
+// own is non-escaping, unmarked, or an entry's send when
 // written entry; any other function type, an alias's included, is marked
 // own. A named function type and a type that is no function type are
 // unmarked.
@@ -1221,7 +1241,7 @@ func paramType(s mut store.Store, e Env, fd syntax.Field, x dense.ID[syntax.Node
 	let ux = unparen(e.p, x)
 	if syntax.KindOf(e.p.Tree, ux) == syntax.KFuncType {
 		let pf = syntax.FuncTypeOf(e.p.Tree, ux)
-		if pf.Escaping < 0 && fd.Own < 0 {
+		if fd.Own < 0 {
 			return if pf.Entry >= 0 { store.TEntry(s, r) } else { r }
 		}
 	}
@@ -1499,4 +1519,48 @@ func sortKey(s store.Store, n Names, t dense.ID[store.TKey]) string {
 	// The other forms stand in no row a declaration writes; their text
 	// stands for their key.
 	Text(s, n, t)
+}
+
+// IsKnownTypeName reports whether x names a type, parameter, basic type,
+// declared type, imported type, or foreign type in environment e.
+func IsKnownTypeName(s store.Store, e Env, x dense.ID[syntax.Node]) bool {
+	match headOf(s, e, x) {
+	case HNone:
+		if syntax.KindOf(e.p.Tree, x) == syntax.KIdent {
+			let nm = nameText(e.p, x)
+			if store.PathOf(s) == "prelude" && (nm == "Option" || nm == "Some" || nm == "None") {
+				return true
+			}
+			for fp in e.files {
+				if fp.Failed {
+					continue
+				}
+				for dn in topDecls(fp) {
+					if syntax.KindOf(fp.Tree, dn) == syntax.KTypeDecl {
+						let td = syntax.TypeDeclOf(fp.Tree, dn)
+						if nameText(fp, td.Name) == nm && hasAliasDirective(fp, td.Doc) {
+							return true
+						}
+					}
+				}
+			}
+		}
+		false
+	case _:
+		true
+	}
+}
+
+// IndexSlotKinds returns the solved parameter kinds for the generic type head x.
+func IndexSlotKinds(s store.Store, e Env, x dense.ID[syntax.Node]) []int {
+	match headOf(s, e, x) {
+	case HLocal as l:
+		localKinds(e, l.Decl)
+	case HImport as hi:
+		importDecl(e.deps, hi.Ref).Kinds
+	case HForeign as f:
+		extKinds(e, f.Text)
+	case _:
+		[]int{}
+	}
 }

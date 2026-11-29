@@ -2,8 +2,6 @@
 // (with the ILLEGAL and EOF of a failed scan) and the start of the first
 // comment, -1 for none.
 type tokens {
-	src    string,
-	kinds  []uint32,
 	starts []uint32,
 	ends   []uint32,
 	cmt0   int,
@@ -28,7 +26,7 @@ func posOf(t Tree, k tokens, x uint32) int {
 	let kd = uint8(t.kind[i])
 	let tok = int(t.tok[i])
 	let a = t.a[i]
-	if kd == KIdent || kd == KBasicLit || kd == KParenExpr || kd == KStarExpr || kd == KUnaryExpr || kd == KTryExpr || kd == KReturnStmt || kd == KBranchStmt || kd == KBlockStmt || kd == KIfStmt || kd == KSwitchStmt || kd == KTypeSwitchStmt || kd == KForStmt || kd == KRangeStmt || kd == KAssertStmt || kd == KSkipStmt || kd == KDieStmt || kd == KAlwaysStmt || kd == KSometimesStmt || kd == KArrayType || kd == KContextLit || kd == KErrorRow || kd == KMachineType || kd == KImportDecl || kd == KContextDecl || kd == KTestDecl || kd == KLawDecl || kd == KExternSpec || kd == KContextBody || kd == KNeedsClause || kd == KTakesClause || kd == KProvidesClause || kd == KMachineEntry || kd == KCatchArm || kd == KCaseClause {
+	if kd == KIdent || kd == KBasicLit || kd == KParenExpr || kd == KStarExpr || kd == KUnaryExpr || kd == KTryExpr || kd == KReturnStmt || kd == KBranchStmt || kd == KBlockStmt || kd == KIfStmt || kd == KSwitchStmt || kd == KTypeSwitchStmt || kd == KForStmt || kd == KRangeStmt || kd == KAssertStmt || kd == KSkipStmt || kd == KDieStmt || kd == KAlwaysStmt || kd == KSometimesStmt || kd == KArrayType || kd == KContextLit || kd == KErrorRow || kd == KMachineType || kd == KImportDecl || kd == KContextDecl || kd == KTestDecl || kd == KLawDecl || kd == KExternSpec || kd == KContextBody || kd == KNeedsClause || kd == KFactClause || kd == KMachineEntry || kd == KCatchArm || kd == KCaseClause {
 		return tokPos(k, tok)
 	}
 	if kd == KSelectorExpr || kd == KBinaryExpr || kd == KKeyValueExpr || kd == KFuncLit || kd == KAsPattern || kd == KDeclStmt || kd == KExprStmt || kd == KAssignStmt || kd == KStructType {
@@ -55,9 +53,9 @@ func posOf(t Tree, k tokens, x uint32) int {
 		return posOf(t, k, item(t, x, 0))
 	}
 	if kd == KFuncType {
-		let esc = fixed(t, x, 8, 0)
-		let entry = fixed(t, x, 8, 1)
-		let fn = fixed(t, x, 8, 2)
+		let esc = fixed(t, x, 9, 0)
+		let entry = fixed(t, x, 9, 1)
+		let fn = fixed(t, x, 9, 2)
 		if esc != uint32(0) {
 			return optPos(k, esc)
 		}
@@ -67,10 +65,11 @@ func posOf(t Tree, k tokens, x uint32) int {
 		if fn != uint32(0) {
 			return optPos(k, fn)
 		}
-		if items(t, x, 8) == 1 {
-			return posOf(t, k, item(t, x, 0)) // an operation's `[A]` (GENERIC-OP)
+		let tps = fixed(t, x, 9, 8)
+		if tps != uint32(0) {
+			return posOf(t, k, tps-uint32(1))
 		}
-		return posOf(t, k, fixed(t, x, 8, 3))
+		return posOf(t, k, fixed(t, x, 9, 3))
 	}
 	if kd == KField {
 		let dots = fixed(t, x, 11, 5)
@@ -186,11 +185,12 @@ func endOf(t Tree, k tokens, x uint32) int {
 		let close = fixed(t, x, 2, 1)
 		return if close != uint32(0) { optPos(k, close) + 1 } else { endOf(t, k, lastItem(t, x, 2)) }
 	}
-	if kd == KOrPattern || kd == KInterpolatedString || kd == KErrorRow || kd == KNeedsClause || kd == KProvidesClause {
+	if kd == KOrPattern || kd == KInterpolatedString || kd == KErrorRow || kd == KNeedsClause {
 		return endOf(t, k, lastItem(t, x, 0))
 	}
-	if kd == KTakesClause {
-		return if items(t, x, 0) == 0 { tokPos(k, tok) + 5 } else { endOf(t, k, lastItem(t, x, 0)) }
+	if kd == KFactClause {
+		let wh = fixed(t, x, 4, 3)
+		return if wh != uint32(0) { endOf(t, k, wh-uint32(1)) } else { endOf(t, k, fixed(t, x, 4, 1)) }
 	}
 	if kd == KCatchArm || kd == KCaseClause {
 		let nl = int(fixed(t, x, 2, 0))
@@ -206,13 +206,16 @@ func endOf(t Tree, k tokens, x uint32) int {
 		return endOf(t, k, fixed(t, x, 3, 2))
 	}
 	if kd == KFuncType {
-		let def = fixed(t, x, 8, 7)
+		if items(t, x, 9) > 0 {
+			return endOf(t, k, lastItem(t, x, 9))
+		}
+		let def = fixed(t, x, 9, 7)
 		if def != uint32(0) {
 			return optPos(k, def) + 7
 		}
-		let tk = fixed(t, x, 8, 6)
-		let nd = fixed(t, x, 8, 5)
-		let results = fixed(t, x, 8, 4)
+		let tk = fixed(t, x, 9, 6)
+		let nd = fixed(t, x, 9, 5)
+		let results = fixed(t, x, 9, 4)
 		if tk != uint32(0) {
 			return endOf(t, k, tk-uint32(1))
 		}
@@ -222,7 +225,7 @@ func endOf(t Tree, k tokens, x uint32) int {
 		if results != uint32(0) {
 			return endOf(t, k, results-uint32(1))
 		}
-		return endOf(t, k, fixed(t, x, 8, 3))
+		return endOf(t, k, fixed(t, x, 9, 3))
 	}
 	if kd == KReturnStmt {
 		return if a != uint32(0) { endOf(t, k, a-uint32(1)) } else { tokPos(k, tok) + 6 }

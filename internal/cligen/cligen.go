@@ -56,6 +56,11 @@ func Generate(pkg *check.Package, path, opName, apiPath string) (Files, error) {
 	pkgName := lastElem(path)
 	g := &gen{pkg: pkg, path: path, op: opName, imports: map[string]string{"flag": "flag", "io": "io", "json": "json", "prompt": "prompt", "rpc": "rpc", "slices": "slices", "strconv": "strconv", "strings": "strings", "term": "term"}}
 	g.importOf(pkg)
+	// The templates below write option.Some and option.None: the import is
+	// the package that declares the Option the checker gives a lookup.
+	if opt := check.PreludeType("Option"); opt != nil {
+		g.importOf(opt.Obj.Pkg)
+	}
 	g.stdAPI = rpcgen.StdAPIName(g.imports)
 	g.imports["api"] = g.stdAPI
 	g.api = lastElem(apiPath)
@@ -142,10 +147,8 @@ func (g *gen) expr(t check.Type) string {
 			return g.expr(a)
 		}
 		name := u.Obj.Name
-		if !check.IsTransitionalPreludeType(u.Obj) {
-			if q := g.importOf(u.Obj.Pkg); q != "" {
-				name = q + "." + name
-			}
+		if q := g.importOf(u.Obj.Pkg); q != "" {
+			name = q + "." + name
 		}
 		if len(u.TArgs) > 0 {
 			var args []string
@@ -238,6 +241,50 @@ func optionOf(t check.Type) (check.Type, bool) {
 	return n.TArgs[0], true
 }
 
+type omittable struct {
+	absent  check.Type
+	present check.Type
+	field   string
+	elem    check.Type
+}
+
+// omittableOf describes a two-variant WireOmittable union (such as
+// json.Optional[T]): its empty variant, single-field variant, that
+// field's name, and payload type.
+func omittableOf(t check.Type) (omittable, bool) {
+	n, ok := unalias(t).(*check.Named)
+	if !ok || check.WireFormOf(n) != check.WireOmittable {
+		return omittable{}, false
+	}
+	u, ok := n.Underlying().(*check.Union)
+	if !ok || len(u.Variants) != 2 {
+		return omittable{}, false
+	}
+	var out omittable
+	var hasAbsent, hasPresent bool
+	for _, v := range u.Variants {
+		vn, ok := unalias(v).(*check.Named)
+		if !ok {
+			continue
+		}
+		s, ok := vn.Underlying().(*check.Struct)
+		if !ok {
+			continue
+		}
+		switch len(s.Fields) {
+		case 0:
+			out.absent = v
+			hasAbsent = true
+		case 1:
+			out.present = v
+			out.field = s.Fields[0].Name
+			out.elem = s.Fields[0].Type
+			hasPresent = true
+		}
+	}
+	return out, hasAbsent && hasPresent
+}
+
 // recordOf is t's fields when t is a record the generated package can
 // build: a declared, non-generic struct whose fields are all exported.
 func recordOf(t check.Type) (*check.Named, *check.Struct, bool) {
@@ -297,7 +344,7 @@ func (c *command) local(prefix string) string {
 
 // noForm is the refusal of a type with no command-line form.
 func (g *gen) noForm(op, where string, t check.Type) {
-	g.fail("%s.%s: %s has the type %s, which has no command-line form: a flag is a string, an int, an int64 or a bool (or a type defined over one), a slice or an Option of a plain string, int or bool, or a record of them; a positional argument is a string, an int, an int64 or a bool", g.op, op, where, t)
+	g.fail("%s.%s: %s has the type %s, which has no command-line form: a flag is a string, an int, an int64 or a bool (or a type defined over one), a slice of a plain string, int or bool, an Option of a plain string or int, a WireOmittable (such as json.Optional) of a string or int (or a type defined over one), or a record of them; a positional argument is a string, an int, an int64 or a bool", g.op, op, where, t)
 }
 
 // command plans op's command: the flags of its flat record parameters,
@@ -339,7 +386,7 @@ func (g *gen) command(op rpcgen.Op) *command {
 		usage := fmt.Sprintf("%s (%s)", p.Name, g.expr(p.Type))
 		c.decls = append(c.decls, fmt.Sprintf("let %s = flag.Arg(%q, %q)", a, kebab(p.Name), usage))
 		t := c.local("t")
-		c.build = append(c.build, fmt.Sprintf("let %s = argText(%s, v)", t, a))
+		c.build = append(c.build, fmt.Sprintf("let %s = %s.Text(v)", t, a))
 		value := t
 		switch kind {
 		case "int", "int64":
@@ -371,8 +418,9 @@ func (g *gen) command(op rpcgen.Op) *command {
 
 // flat reports whether t has the command-line form (api.md, ergo gen cli):
 // a basic value or a type defined over one, a choice, a slice of a plain
-// string, int or bool, an Option of a plain string or int, or a record of
-// them that is not recursive.
+// string, int or bool, an Option of a plain string or int, a WireOmittable
+// (such as json.Optional) of a string or int (or a type defined over one),
+// or a record of them that is not recursive.
 func (g *gen) flat(t check.Type, seen map[*check.Named]bool) bool {
 	if _, _, ok := g.scalar(t); ok {
 		return true
@@ -386,6 +434,10 @@ func (g *gen) flat(t check.Type, seen map[*check.Named]bool) bool {
 	if elem, ok := optionOf(t); ok {
 		k := basicElem(elem)
 		return k == "string" || k == "int"
+	}
+	if om, ok := omittableOf(t); ok {
+		k, _, ok := g.scalar(om.elem)
+		return ok && (k == "string" || k == "int")
 	}
 	if n, s, ok := recordOf(t); ok {
 		if seen[n] {
@@ -534,14 +586,32 @@ func (g *gen) leaf(c *command, t check.Type, name, path, acc string, seen map[*c
 	}
 	if elem, ok := optionOf(t); ok {
 		if k := basicElem(elem); k == "string" || k == "int" {
-			ctor := map[string]string{"string": "OptionalString", "int": "OptionalInt"}[k]
-			c.decls = append(c.decls, fmt.Sprintf("let %s = flag.%s(%q, %q)", f, ctor, name, usage))
-			c.print = append(c.print, fmt.Sprintf("match %s {\ncase Some[%s] as s:\nout = out.Append(\"-%s=\\(s.Value)\")\ncase None:\n}", acc, k, name))
+			c.decls = append(c.decls, fmt.Sprintf("let %s = flag.%s(%q, %q)", f, optionalFlagCtor(k), name, usage))
+			c.print = append(c.print, fmt.Sprintf("match %s {\ncase option.Some[%s] as s:\nout = out.Append(\"-%s=\\(s.Value)\")\ncase option.None:\n}", acc, k, name))
 			return f + ".Get(v)"
+		}
+	}
+	if om, ok := omittableOf(t); ok {
+		if k, conv, ok := g.scalar(om.elem); ok && (k == "string" || k == "int") {
+			c.decls = append(c.decls, fmt.Sprintf("let %s = flag.%s(%q, %q)", f, optionalFlagCtor(k), name, usage))
+			presentExpr := g.expr(om.present)
+			absentExpr := g.expr(om.absent)
+			val := convert(k, conv, "s.Value")
+			u := c.local("u")
+			c.build = append(c.build, fmt.Sprintf("let %s = match %s.Get(v) {\ncase option.Some[%s] as s:\n%s{%s: %s}\ncase option.None:\n%s\n}", u, f, k, presentExpr, om.field, val, absentExpr))
+			c.print = append(c.print, fmt.Sprintf("match %s {\ncase %s as s:\nout = out.Append(\"-%s=\\(s.%s)\")\ncase %s:\n}", acc, presentExpr, name, om.field, absentExpr))
+			return u
 		}
 	}
 	g.noForm(c.op.Name, "the field "+path, t)
 	return "?"
+}
+
+func optionalFlagCtor(kind string) string {
+	if kind == "int" {
+		return "OptionalInt"
+	}
+	return "OptionalString"
 }
 
 // kebab is a name as a command line writes it: lower case, with a "-"
@@ -640,7 +710,7 @@ func (g *gen) file(pkgName string, ops []rpcgen.Op, cmds []*command) string {
 		fmt.Fprintf(&b, "%s\n}, Commands: []flag.Command[Request]{}}\n}\n", c.variant)
 	}
 
-	b.WriteString("\n// argText is the text of a positional argument that Parse has checked.\nfunc argText(a flag.ArgSpec, v flag.Values) string {\nmatch a.Get(v) {\ncase Some[string] as s:\ns.Value\ncase None:\n\"\"\n}\n}\n")
+	b.WriteString("")
 
 	root := len(cmds) == 1
 	if root {
@@ -653,9 +723,9 @@ func (g *gen) file(pkgName string, ops []rpcgen.Op, cmds []*command) string {
 		// an unknown command and no command at all go to ParseCommand,
 		// which needs the whole list.
 		fmt.Fprintf(&b, "\n// Parse reads args as a command line of %s: a command and its\n// flags and arguments. It builds only the command args[0] names; the\n// list of every command is built only for help or an unknown command.\n", capName)
-		b.WriteString("func Parse(args []string) Request fails flag.Failure {\nlet first = if len(args) > 0 { args[0] } else { \"\" }\nmatch first {\n")
+		b.WriteString("func Parse(args []string) Request fails flag.Failure {\nlet first = if args.Len() > 0 { args[0] } else { \"\" }\nmatch first {\n")
 		for _, c := range cmds {
-			fmt.Fprintf(&b, "case %q:\nlet c = command%s()\nlet v = try flag.Parse(flag.Set{..c.Set, Name: %q}, slices.Slice(args, 1, len(args)))\ntry c.Build(v)\n", c.name, c.op.Name, pkgName+" "+c.name)
+			fmt.Fprintf(&b, "case %q:\nlet c = command%s()\nlet v = try flag.Parse(flag.Set{..c.Set, Name: %q}, slices.Slice(args, 1, args.Len()))\ntry c.Build(v)\n", c.name, c.op.Name, pkgName+" "+c.name)
 		}
 		fmt.Fprintf(&b, "case _:\ntry flag.ParseCommand(%q, %q, Commands(), args)\n}\n}\n", pkgName, capName+" on a command line")
 	}
@@ -686,29 +756,29 @@ func (g *gen) file(pkgName string, ops []rpcgen.Op, cmds []*command) string {
 	b.WriteString("law ArgsRoundTrip(r Request) { RoundTrips(r) }\n")
 
 	// Policy: what a binary decides of its command line (api.md, Policy).
-	fmt.Fprintf(&b, "\n// Policy is what a binary decides of its command line: Code, the exit\n// status of a typed failure (default 1); Text, the text of a value\n// without --json (default None: a basic value as its text, else its\n// JSON; --json never calls it); Confirm, the question a call asks before\n// it runs (default None: none; --yes answers it).\ntype Policy { Code func(f %s.Failure) int, Text func(r %s.Reply) Option[string], Confirm func(r Request) Option[string] }\n", g.api, g.api)
-	fmt.Fprintf(&b, "\n// Defaults is the Policy of a binary that decides nothing.\nfunc Defaults() Policy {\nPolicy{Code: func(f %s.Failure) int { 1 }, Text: func(r %s.Reply) Option[string] { None }, Confirm: func(r Request) Option[string] { None }}\n}\n", g.api, g.api)
+	fmt.Fprintf(&b, "\n// Policy is what a binary decides of its command line: Code, the exit\n// status of a typed failure (default 1); Text, the text of a value\n// without --json (default None: a basic value as its text, else its\n// JSON; --json never calls it); Confirm, the question a call asks before\n// it runs (default None: none; --yes answers it).\ntype Policy { Code func(f %s.Failure) int, Text func(r %s.Reply) option.Option[string], Confirm func(r Request) option.Option[string] }\n", g.api, g.api)
+	fmt.Fprintf(&b, "\n// Defaults is the Policy of a binary that decides nothing.\nfunc Defaults() Policy {\nPolicy{Code: func(f %s.Failure) int { 1 }, Text: func(r %s.Reply) option.Option[string] { option.None }, Confirm: func(r Request) option.Option[string] { option.None }}\n}\n", g.api, g.api)
 
-	b.WriteString("\n// answer is the Output of a value: its text, or its JSON with --json.\nfunc answer(asJSON bool, plain string, encoded string) Output {\nif asJSON {\nOutput{Out: encoded + \"\\n\", Err: \"\", Code: 0}\n} else {\nOutput{Out: line(plain), Err: \"\", Code: 0}\n}\n}\n")
-	b.WriteString("\n// line is s as a line of output: nothing for an empty s.\nfunc line(s string) string {\nif s == \"\" {\nreturn \"\"\n}\ns + \"\\n\"\n}\n")
-	b.WriteString("\n// failed is the Output of a typed failure, from its tagged JSON: on\n// standard output with --json, else its tag and JSON on standard error;\n// the status the policy gives it.\nfunc failed(asJSON bool, tagged string, status int) Output {\nif asJSON {\nOutput{Out: tagged + \"\\n\", Err: \"\", Code: status}\n} else {\nOutput{Out: \"\", Err: rpc.TagOf(tagged) + \": \" + tagged + \"\\n\", Code: status}\n}\n}\n")
+	b.WriteString("")
+	b.WriteString("")
+	b.WriteString("")
 
 	// Show: the Outcome as Output, the writer of the transport's answer.
 	b.WriteString("\n// Show is what Run prints of the outcome o under the policy p: the value\n// (p's Text when it has one and there is no --json; else its text when it\n// is a basic value, else its JSON; its JSON with --json), or a typed\n// failure (failed) with p's Code.\n")
 	fmt.Fprintf(&b, "func Show(o %s.Outcome, asJSON bool, p Policy) Output {\n", g.api)
-	fmt.Fprintf(&b, "match o {\ncase %s.Done as done:\nif !asJSON {\nmatch p.Text(done.Reply) {\ncase Some[string] as s:\nreturn Output{Out: line(s.Value), Err: \"\", Code: 0}\ncase None:\n}\n}\nmatch done.Reply {\n", g.api)
+	fmt.Fprintf(&b, "match o {\ncase %s.Done as done:\nif !asJSON {\nmatch p.Text(done.Reply) {\ncase option.Some[string] as s:\nreturn Output{Out: "+g.stdAPI+".OutLine(s.Value), Err: \"\", Code: 0}\ncase option.None:\n}\n}\nmatch done.Reply {\n", g.api)
 	for _, c := range cmds {
 		op := c.op
 		reply := g.reqQual + op.Name + "Reply"
 		if op.Result == nil {
-			fmt.Fprintf(&b, "case %s:\nanswer(asJSON, \"\", \"null\")\n", reply)
+			fmt.Fprintf(&b, "case %s:\n"+g.stdAPI+".Answer(asJSON, \"\", \"null\")\n", reply)
 			continue
 		}
 		fmt.Fprintf(&b, "case %s as reply:\nlet v = reply.Value\n", reply)
 		if _, _, ok := g.scalar(op.Result); ok {
-			b.WriteString("answer(asJSON, \"\\(v)\", rpc.Encode(v))\n")
+			b.WriteString("" + g.stdAPI + ".Answer(asJSON, \"\\(v)\", rpc.Encode(v))\n")
 		} else {
-			b.WriteString("let encoded = rpc.Encode(v)\nanswer(asJSON, encoded, encoded)\n")
+			b.WriteString("let encoded = rpc.Encode(v)\n" + g.stdAPI + ".Answer(asJSON, encoded, encoded)\n")
 		}
 	}
 	fmt.Fprintf(&b, "}\ncase %s.Rejected as rejected:\nlet status = p.Code(rejected.Failure)\nmatch rejected.Failure {\n", g.api)
@@ -716,9 +786,9 @@ func (g *gen) file(pkgName string, ops []rpcgen.Op, cmds []*command) string {
 	for _, f := range fails {
 		fmt.Fprintf(&b, "case %s%s as failure:\n", g.reqQual, rpcgen.FailureVariant(ops, f))
 		if tag := failTag(f); tag != "" {
-			fmt.Fprintf(&b, "failed(asJSON, rpc.Tagged(%q, rpc.Encode(failure.E)), status)\n", tag)
+			fmt.Fprintf(&b, ""+g.stdAPI+".Failed(asJSON, rpc.Tagged(%q, rpc.Encode(failure.E)), status)\n", tag)
 		} else {
-			b.WriteString("failed(asJSON, rpc.Encode(failure.E), status)\n")
+			b.WriteString("" + g.stdAPI + ".Failed(asJSON, rpc.Encode(failure.E), status)\n")
 		}
 	}
 	if len(fails) == 0 {
@@ -766,21 +836,21 @@ func (g *gen) file(pkgName string, ops []rpcgen.Op, cmds []*command) string {
 
 	// The host loop, written once over its answer.
 	b.WriteString("\n// front is a command line read up to its call: the call and the global\n// flags before it (--json, --yes), or the Output that ends the run first\n// (the help, status 0; a usage error, status 2, which no policy changes).\ntype front = asked{R Request, JSON bool, Yes bool} | ended{O Output}\n")
-	b.WriteString("\nfunc frontOf(args []string) front {\nlet mut asJSON = false\nlet mut yes = false\nlet mut globals = true\nlet mut rest = []string{}\nfor a in args {\nif globals && (a == \"--json\" || a == \"-json\") {\nasJSON = true\n} else if globals && (a == \"--yes\" || a == \"-yes\") {\nyes = true\n} else {\nglobals = false\nrest = rest.Append(a)\n}\n}\n")
-	b.WriteString("let r = Parse(rest) catch {\ncase flag.Help as h:\nreturn ended{O: Output{Out: h.Text, Err: \"\", Code: 0}}\ncase err:\nreturn ended{O: Output{Out: \"\", Err: flag.Describe(err) + \"\\n\", Code: 2}}\n}\nasked{R: r, JSON: asJSON, Yes: yes}\n}\n")
-	b.WriteString("\n// needsYes is the end of a call whose question no one can answer here.\nfunc needsYes(question string) Output {\nOutput{Out: \"\", Err: question + \" (no terminal to ask on: pass --yes to answer yes)\\n\", Code: 2}\n}\n")
-	b.WriteString("\n// declined is the end of a call whose question was answered no.\nfunc declined(question string) Output {\nOutput{Out: \"\", Err: question + \": not confirmed\\n\", Code: 1}\n}\n")
+	b.WriteString("\nfunc frontOf(args []string) front {\nlet g = " + g.stdAPI + ".GlobalsOf(args)\n")
+	b.WriteString("let r = Parse(g.Rest) catch {\ncase err:\nreturn ended{O: " + g.stdAPI + ".Refused(err)}\n}\nasked{R: r, JSON: g.JSON, Yes: g.Yes}\n}\n")
+	b.WriteString("")
+	b.WriteString("")
 
 	b.WriteString("\n// runOver reads args as [--json] [--yes] COMMAND ARGS..., answers the\n// Request with answer and is what to print (Show) under p; a call p asks a\n// question of, with no --yes, ends with status 2 (needsYes): runOver has\n// no terminal (RunOnTerminal has).\n")
 	fmt.Fprintf(&b, "func runOver[R](args []string, p Policy, answer func(r Request) %s.Outcome needs R) Output needs R {\n", g.api)
-	b.WriteString("match frontOf(args) {\ncase ended as e:\ne.O\ncase asked as a:\nif !a.Yes {\nmatch p.Confirm(a.R) {\ncase Some[string] as q:\nreturn needsYes(q.Value)\ncase None:\n}\n}\nShow(answer(a.R), a.JSON, p)\n}\n}\n")
+	b.WriteString("match frontOf(args) {\ncase ended as e:\ne.O\ncase asked as a:\nif !a.Yes {\nmatch p.Confirm(a.R) {\ncase option.Some[string] as q:\nreturn " + g.stdAPI + ".NeedsYes(q.Value)\ncase option.None:\n}\n}\nShow(answer(a.R), a.JSON, p)\n}\n}\n")
 
 	fmt.Fprintf(&b, "\n// Run reads args as [--json] [--yes] COMMAND ARGS..., answers the call\n// through the hub's Call on the %s the caller binds, and is what to\n// print under the policy p: the value, a typed failure with p's Code, the\n// help (status 0) or a usage error (status 2). It asks nothing: a call p\n// asks a question of needs --yes (status 2 without it).\n", capName)
 	fmt.Fprintf(&b, "func Run(args []string, p Policy) Output needs %s {\nrunOver(args, p, %s.Call)\n}\n", capName, g.api)
 
 	fmt.Fprintf(&b, "\n// RunOnTerminal is Run that asks p's question on the terminal (std\n// prompt) when there is no --yes: a yes runs the call, a no or a cancel\n// ends with status 1, and standard input that is not a terminal ends with\n// status 2, as Run does.\n")
 	fmt.Fprintf(&b, "func RunOnTerminal(args []string, p Policy) Output needs %s | term.Terminal | io.Stderr {\n", capName)
-	b.WriteString("match frontOf(args) {\ncase ended as e:\ne.O\ncase asked as a:\nif !a.Yes {\nmatch p.Confirm(a.R) {\ncase Some[string] as q:\nlet yes = prompt.Confirm(q.Value, false) catch {\ncase prompt.NotInteractive:\nreturn needsYes(q.Value)\ncase prompt.Cancelled:\nreturn declined(q.Value)\ncase io.ReadFailed:\nreturn Output{Out: \"\", Err: q.Value + \": the answer could not be read\\n\", Code: 2}\n}\nif !yes {\nreturn declined(q.Value)\n}\ncase None:\n}\n}\n")
+	b.WriteString("match frontOf(args) {\ncase ended as e:\ne.O\ncase asked as a:\nif !a.Yes {\nmatch p.Confirm(a.R) {\ncase option.Some[string] as q:\nlet yes = prompt.Confirm(q.Value, false) catch {\ncase prompt.NotInteractive:\nreturn " + g.stdAPI + ".NeedsYes(q.Value)\ncase prompt.Cancelled:\nreturn " + g.stdAPI + ".Declined(q.Value)\ncase io.ReadFailed:\nreturn Output{Out: \"\", Err: q.Value + \": the answer could not be read\\n\", Code: 2}\n}\nif !yes {\nreturn " + g.stdAPI + ".Declined(q.Value)\n}\ncase option.None:\n}\n}\n")
 	fmt.Fprintf(&b, "Show(%s.Call(a.R), a.JSON, p)\n}\n}\n", g.api)
 
 	// Completion: the commands' names and docs.
@@ -793,10 +863,10 @@ func (g *gen) file(pkgName string, ops []rpcgen.Op, cmds []*command) string {
 	// The transport: carry, Wire and its laws.
 	fmt.Fprintf(&b, "\n// Wire is the command line as a transport of the hub's calls.\ntype Wire {} implements %s.Transport[Request, %s.Outcome, rpc.Transport]\n", g.stdAPI, g.api)
 	fmt.Fprintf(&b, "\n// Carry prints c with --json, runs it against answer using the default\n// status policy, and reads back the reply. Delivery can fail separately\n// from answer's outcome.\nfunc Carry(w Wire, c Request, answer own func(c Request) %s.Outcome) %s.Outcome fails rpc.Transport {\n", g.api, g.api)
-	b.WriteString("let mut args = []string{\"--json\"}\nfor a in Print(c) {\nargs = args.Append(a)\n}\ntry Read(c, runOver(args, Defaults(), answer))\n}\n")
+	b.WriteString("try Read(c, runOver(slices.Concat([]string{\"--json\"}, Print(c)), Defaults(), answer))\n}\n")
 	fmt.Fprintf(&b, "\n// Agrees: the command line carries every call and every outcome the\n// call can have unchanged.\nlaw Agrees(r Request, g %s.Given) { %s.Agrees[Request, %s.Outcome, rpc.Transport](Wire, r, %s.OutcomeOf(r, g)) }\n", g.api, g.stdAPI, g.api, g.api)
 	fmt.Fprintf(&b, "\n// CodeIsThePolicy: a call's status is 0 for a value and the policy's\n// Code for a typed failure.\nlaw CodeIsThePolicy(r Request, g %s.Given, k int) {\nlet status = 1 + ((k%%125)+125)%%125\nlet d = Defaults()\nlet p = Policy{..d, Code: func(f %s.Failure) int { status }}\nlet o = %s.OutcomeOf(r, g)\nlet out = runOver(Print(r), p, func(c Request) %s.Outcome { o })\nmatch o {\ncase %s.Done:\nout.Code == 0\ncase %s.Rejected:\nout.Code == status\n}\n}\n", g.api, g.api, g.api, g.api, g.api, g.api)
-	fmt.Fprintf(&b, "\n// TextIsThePolicy: without --json a value prints as the policy's Text;\n// with --json every outcome prints as the wire's JSON, whatever Text says.\nlaw TextIsThePolicy(r Request, g %s.Given, t string) {\nlet d = Defaults()\nlet p = Policy{..d, Text: func(reply %s.Reply) Option[string] { Some[string]{Value: t} }}\nlet o = %s.OutcomeOf(r, g)\nlet same = Show(o, true, p) == Show(o, true, d)\nmatch o {\ncase %s.Done:\nsame && Show(o, false, p).Out == line(t)\ncase %s.Rejected:\nsame && Show(o, false, p) == Show(o, false, d)\n}\n}\n", g.api, g.api, g.api, g.api, g.api)
+	fmt.Fprintf(&b, "\n// TextIsThePolicy: without --json a value prints as the policy's Text;\n// with --json every outcome prints as the wire's JSON, whatever Text says.\nlaw TextIsThePolicy(r Request, g %s.Given, t string) {\nlet d = Defaults()\nlet p = Policy{..d, Text: func(reply %s.Reply) option.Option[string] { option.Some[string]{Value: t} }}\nlet o = %s.OutcomeOf(r, g)\nlet same = Show(o, true, p) == Show(o, true, d)\nmatch o {\ncase %s.Done:\nsame && Show(o, false, p).Out == "+g.stdAPI+".OutLine(t)\ncase %s.Rejected:\nsame && Show(o, false, p) == Show(o, false, d)\n}\n}\n", g.api, g.api, g.api, g.api, g.api)
 	return b.String()
 }
 

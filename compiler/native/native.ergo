@@ -1,0 +1,3407 @@
+import compiler/ir
+import compiler/ir/handoff
+import compiler/nativeobj
+import option
+import slices
+import strconv
+import strings
+
+// Sig is one built function's checked signature: its parameter and
+// result types as their Go spellings, in order.
+type Sig { Params []string, Results []string }
+
+// FieldDecl describes one field of a record declaration visible to a Unit.
+type FieldDecl { Name string, Type string, Exported bool }
+
+// MethodDecl describes one method signature in an interface declaration visible to a Unit.
+type MethodDecl { Name string, Sig Sig, Exported bool }
+
+// RecordDecl describes one named value record visible to a Unit.
+type RecordDecl { Name string, PkgPath string, Exported bool, Fields []FieldDecl }
+
+// UnionDecl describes one closed union a Unit lowers in the flat tagged
+// form: its variant record names in tag (declaration) order.
+type UnionDecl { Name string, PkgPath string, Exported bool, Variants []string }
+
+// IfaceDecl describes one named interface declaration visible to a Unit.
+type IfaceDecl { Name string, PkgPath string, Exported bool, Methods []MethodDecl }
+
+// GlobalDecl describes one package variable declared by a Unit or imported peer.
+type GlobalDecl { Name string, PkgPath string, Type string }
+
+// ImportFunc describes one callable function exported by an imported peer package.
+type ImportFunc { Name string, Sig Sig }
+
+// ImportUnit describes an imported peer package's archive identity and exported declarations.
+type ImportUnit {
+	Path        string,
+	Name        string,
+	Fingerprint string,
+	HasInit     bool,
+	Records     []RecordDecl,
+	Interfaces  []IfaceDecl,
+	Globals     []GlobalDecl,
+	Funcs       []ImportFunc,
+}
+
+// Unit is one checked package lowered into compiler/ir for native compilation.
+type Unit {
+	Path       string,
+	Name       string,
+	File       string,
+	IR         ir.File,
+	Sigs       []Sig,
+	Records    []RecordDecl,
+	Unions     []UnionDecl,
+	Interfaces []IfaceDecl,
+	Globals    []GlobalDecl,
+	Inits      []string,
+	Imports    []ImportUnit,
+}
+
+func pkgAlias(path string) string {
+	let out = strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(path, "_", "_u"), "/", "_s"), ".", "_d"), "-", "_h")
+	if out == "ergo" { "ergo_e" } else { out }
+}
+
+type typePool {
+	defs      []nativeobj.TypeDef,
+	byKey     Map[string, int],
+	canonical []string,
+	structImp []int,
+	impUsed   []bool,
+}
+
+func newTypePool(nImps int) typePool {
+	let mut tp = typePool{
+		defs:      []nativeobj.TypeDef{nativeobj.IntType()},
+		byKey:     Map[string, int]{},
+		canonical: []string{"int"},
+		structImp: []int{-1},
+		impUsed:   slices.Repeat[bool]([]bool{false}, nImps),
+	}
+	tp.byKey["int"] = 0
+	tp
+}
+
+func internBasic(tp mut typePool, key string, kind int) int {
+	match (*tp).byKey.Get(key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let idx = (*tp).defs.Len()
+	*tp = typePool{
+		defs:      (*tp).defs.Append(nativeobj.BasicType(kind)),
+		byKey:     (*tp).byKey,
+		canonical: (*tp).canonical.Append(key),
+		structImp: (*tp).structImp.Append(-1),
+		impUsed:   (*tp).impUsed,
+	}
+	(*tp).byKey[key] = idx
+	idx
+}
+
+func basicKindForSpelling(s string) (string, int) {
+	if s == "bool" { return ("bool", nativeobj.KBool) }
+	if s == "int" { return ("int", nativeobj.KInt) }
+	if s == "int8" { return ("int8", nativeobj.KInt8) }
+	if s == "int16" { return ("int16", nativeobj.KInt16) }
+	if s == "int32" || s == "rune" { return ("int32", nativeobj.KInt32) }
+	if s == "int64" { return ("int64", nativeobj.KInt64) }
+	if s == "uint" { return ("uint", nativeobj.KUint) }
+	if s == "uint8" || s == "byte" { return ("uint8", nativeobj.KUint8) }
+	if s == "uint16" { return ("uint16", nativeobj.KUint16) }
+	if s == "uint32" { return ("uint32", nativeobj.KUint32) }
+	if s == "uint64" { return ("uint64", nativeobj.KUint64) }
+	if s == "uintptr" { return ("uintptr", nativeobj.KUintptr) }
+	if s == "string" { return ("string", nativeobj.KString) }
+	("", -1)
+}
+
+func internAny(tp mut typePool) int {
+	match (*tp).byKey.Get("any") {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let idx = (*tp).defs.Len()
+	*tp = typePool{
+		defs:      (*tp).defs.Append(nativeobj.AnyType()),
+		byKey:     (*tp).byKey,
+		canonical: (*tp).canonical.Append("any"),
+		structImp: (*tp).structImp.Append(-1),
+		impUsed:   (*tp).impUsed,
+	}
+	(*tp).byKey["any"] = idx
+	idx
+}
+
+func internError(tp mut typePool) int {
+	match (*tp).byKey.Get("error") {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let strT = internBasic(tp, "string", nativeobj.KString)
+	let sigT = internFuncDef(tp, []int{}, []int{strT})
+	let idx = (*tp).defs.Len()
+	*tp = typePool{
+		defs:      (*tp).defs.Append(nativeobj.IfaceType("error", "", false, []nativeobj.MethodDef{nativeobj.MethodDef{Name: "Error", Type: sigT, Exported: true}})),
+		byKey:     (*tp).byKey,
+		canonical: (*tp).canonical.Append("error"),
+		structImp: (*tp).structImp.Append(-1),
+		impUsed:   (*tp).impUsed,
+	}
+	(*tp).byKey["error"] = idx
+	idx
+}
+
+func funcKey(tp typePool, ps []int, rs []int) string {
+	let mut s = "func("
+	for k, p in ps {
+		if k > 0 {
+			s = s + ", "
+		}
+		s = s + tp.canonical[p]
+	}
+	s = s + ")"
+	if rs.Len() == 1 {
+		s = s + " " + tp.canonical[rs[0]]
+	} else if rs.Len() > 1 {
+		s = s + " ("
+		for k, r in rs {
+			if k > 0 {
+				s = s + ", "
+			}
+			s = s + tp.canonical[r]
+		}
+		s = s + ")"
+	}
+	s
+}
+
+func internFuncDef(tp mut typePool, ps []int, rs []int) int {
+	let key = funcKey(*tp, ps, rs)
+	match (*tp).byKey.Get(key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let idx = (*tp).defs.Len()
+	*tp = typePool{
+		defs:      (*tp).defs.Append(nativeobj.FuncType(ps, rs)),
+		byKey:     (*tp).byKey,
+		canonical: (*tp).canonical.Append(key),
+		structImp: (*tp).structImp.Append(-1),
+		impUsed:   (*tp).impUsed,
+	}
+	(*tp).byKey[key] = idx
+	idx
+}
+
+func splitTopCommas(s string) []string {
+	let t = strings.TrimSpace(s)
+	if t == "" {
+		return []string{}
+	}
+	let mut out = []string{}
+	let mut depth = 0
+	let mut start = 0
+	for i in 0..t.Len() {
+		let c = t[i]
+		if c == byte('(') || c == byte('[') {
+			depth = depth + 1
+		} else if c == byte(')') || c == byte(']') {
+			depth = depth - 1
+		} else if c == byte(',') && depth == 0 {
+			out = out.Append(strings.TrimSpace(t[start:i]))
+			start = i + 1
+		}
+	}
+	out.Append(strings.TrimSpace(t[start:t.Len()]))
+}
+
+func parseFuncType(tp mut typePool, s string) int fails nativeobj.Refused {
+	let mut depth = 0
+	let mut closeIdx = -1
+	for i in 4..s.Len() {
+		let c = s[i]
+		if c == byte('(') {
+			depth = depth + 1
+		} else if c == byte(')') {
+			depth = depth - 1
+			if depth == 0 {
+				closeIdx = i
+				break
+			}
+		}
+	}
+	if closeIdx < 5 {
+		return nativeobj.Refused{Why: "type \(s)"}
+	}
+	let mut ps = []int{}
+	for p in splitTopCommas(s[5:closeIdx]) {
+		ps = ps.Append(try resolveType(tp, p))
+	}
+	let rest = strings.TrimSpace(s[closeIdx+1 : s.Len()])
+	let mut rs = []int{}
+	if rest != "" {
+		if rest.Len() >= 2 && rest[0] == byte('(') && rest[rest.Len()-1] == byte(')') {
+			for r in splitTopCommas(rest[1 : rest.Len()-1]) {
+				rs = rs.Append(try resolveType(tp, r))
+			}
+		} else {
+			rs = rs.Append(try resolveType(tp, rest))
+		}
+	}
+	internFuncDef(tp, ps, rs)
+}
+
+func resolveType(tp mut typePool, s string) int fails nativeobj.Refused {
+	match (*tp).byKey.Get(s) {
+	case option.Some as i:
+		let imp = (*tp).structImp[i.Value]
+		if imp >= 0 {
+			let mut used = (*tp).impUsed
+			used[imp] = true
+			*tp = typePool{..(*tp), impUsed: used}
+		}
+		return i.Value
+	case option.None:
+	}
+	if s == "any" {
+		return internAny(tp)
+	}
+	if s == "error" {
+		return internError(tp)
+	}
+	let (bkey, bkind) = basicKindForSpelling(s)
+	if bkind >= 0 {
+		return internBasic(tp, bkey, bkind)
+	}
+	if strings.HasPrefix(s, "func(") {
+		return parseFuncType(tp, s)
+	}
+	if strings.HasPrefix(s, "*") {
+		let elem = try resolveType(tp, s[1:s.Len()])
+		let key = "*" + (*tp).canonical[elem]
+		match (*tp).byKey.Get(key) {
+		case option.Some as i:
+			return i.Value
+		case option.None:
+		}
+		let idx = (*tp).defs.Len()
+		*tp = typePool{
+			defs:      (*tp).defs.Append(nativeobj.PtrType(elem)),
+			byKey:     (*tp).byKey,
+			canonical: (*tp).canonical.Append(key),
+			structImp: (*tp).structImp.Append(-1),
+			impUsed:   (*tp).impUsed,
+		}
+		(*tp).byKey[key] = idx
+		return idx
+	}
+	if strings.HasPrefix(s, "[]") {
+		let elem = try resolveType(tp, s[2:s.Len()])
+		let key = "[]" + (*tp).canonical[elem]
+		match (*tp).byKey.Get(key) {
+		case option.Some as i:
+			return i.Value
+		case option.None:
+		}
+		let idx = (*tp).defs.Len()
+		*tp = typePool{
+			defs:      (*tp).defs.Append(nativeobj.SliceType(elem)),
+			byKey:     (*tp).byKey,
+			canonical: (*tp).canonical.Append(key),
+			structImp: (*tp).structImp.Append(-1),
+			impUsed:   (*tp).impUsed,
+		}
+		(*tp).byKey[key] = idx
+		return idx
+	}
+	nativeobj.Refused{Why: "type \(s)"}
+}
+
+func ptrTypeOf(tp mut typePool, elem int) int {
+	let key = "*" + (*tp).canonical[elem]
+	match (*tp).byKey.Get(key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let idx = (*tp).defs.Len()
+	*tp = typePool{
+		defs:      (*tp).defs.Append(nativeobj.PtrType(elem)),
+		byKey:     (*tp).byKey,
+		canonical: (*tp).canonical.Append(key),
+		structImp: (*tp).structImp.Append(-1),
+		impUsed:   (*tp).impUsed,
+	}
+	(*tp).byKey[key] = idx
+	idx
+}
+
+func registerRecords(tp mut typePool, u Unit) fails nativeobj.Refused {
+	let mut ids = []int{}
+	let mut decls = []RecordDecl{}
+	let mut ifaceIds = []int{}
+	let mut ifaceDecls = []IfaceDecl{}
+	for r in u.Records {
+		let idx = (*tp).defs.Len()
+		let ckey = u.Path + "." + r.Name
+		*tp = typePool{
+			defs:      (*tp).defs.Append(nativeobj.StructType(r.Name, "", r.Exported, []nativeobj.FieldDef{})),
+			byKey:     (*tp).byKey,
+			canonical: (*tp).canonical.Append(ckey),
+			structImp: (*tp).structImp.Append(-1),
+			impUsed:   (*tp).impUsed,
+		}
+		(*tp).byKey[r.Name] = idx
+		(*tp).byKey[ckey] = idx
+		ids = ids.Append(idx)
+		decls = decls.Append(r)
+	}
+	let mut unionIds = []int{}
+	for un in u.Unions {
+		let idx = (*tp).defs.Len()
+		let ckey = u.Path + "." + un.Name
+		*tp = typePool{
+			defs:      (*tp).defs.Append(nativeobj.UnionType(un.Name, "", un.Exported, []nativeobj.FieldDef{})),
+			byKey:     (*tp).byKey,
+			canonical: (*tp).canonical.Append(ckey),
+			structImp: (*tp).structImp.Append(-1),
+			impUsed:   (*tp).impUsed,
+		}
+		(*tp).byKey[un.Name] = idx
+		(*tp).byKey[ckey] = idx
+		unionIds = unionIds.Append(idx)
+	}
+	for ic in u.Interfaces {
+		let idx = (*tp).defs.Len()
+		let ckey = u.Path + "." + ic.Name
+		*tp = typePool{
+			defs:      (*tp).defs.Append(nativeobj.IfaceType(ic.Name, "", ic.Exported, []nativeobj.MethodDef{})),
+			byKey:     (*tp).byKey,
+			canonical: (*tp).canonical.Append(ckey),
+			structImp: (*tp).structImp.Append(-1),
+			impUsed:   (*tp).impUsed,
+		}
+		(*tp).byKey[ic.Name] = idx
+		(*tp).byKey[ckey] = idx
+		ifaceIds = ifaceIds.Append(idx)
+		ifaceDecls = ifaceDecls.Append(ic)
+	}
+	for impIdx, imp in u.Imports {
+		let alias = pkgAlias(imp.Path)
+		for r in imp.Records {
+			let idx = (*tp).defs.Len()
+			let ckey = imp.Path + "." + r.Name
+			*tp = typePool{
+				defs:      (*tp).defs.Append(nativeobj.StructType(r.Name, imp.Path, r.Exported, []nativeobj.FieldDef{})),
+				byKey:     (*tp).byKey,
+				canonical: (*tp).canonical.Append(ckey),
+				structImp: (*tp).structImp.Append(impIdx),
+				impUsed:   (*tp).impUsed,
+			}
+			(*tp).byKey[ckey] = idx
+			(*tp).byKey[alias+"__"+r.Name] = idx
+			ids = ids.Append(idx)
+			decls = decls.Append(RecordDecl{Name: r.Name, PkgPath: imp.Path, Exported: r.Exported, Fields: r.Fields})
+		}
+		for ic in imp.Interfaces {
+			let idx = (*tp).defs.Len()
+			let ckey = imp.Path + "." + ic.Name
+			*tp = typePool{
+				defs:      (*tp).defs.Append(nativeobj.IfaceType(ic.Name, imp.Path, ic.Exported, []nativeobj.MethodDef{})),
+				byKey:     (*tp).byKey,
+				canonical: (*tp).canonical.Append(ckey),
+				structImp: (*tp).structImp.Append(impIdx),
+				impUsed:   (*tp).impUsed,
+			}
+			(*tp).byKey[ckey] = idx
+			(*tp).byKey[alias+"__"+ic.Name] = idx
+			ifaceIds = ifaceIds.Append(idx)
+			ifaceDecls = ifaceDecls.Append(IfaceDecl{Name: ic.Name, PkgPath: imp.Path, Exported: ic.Exported, Methods: ic.Methods})
+		}
+	}
+	for k, id in ids {
+		let r = decls[k]
+		let mut fields = []nativeobj.FieldDef{}
+		for f in r.Fields {
+			let ft = try resolveType(tp, f.Type)
+			fields = fields.Append(nativeobj.FieldDef{Name: f.Name, Type: ft, Exported: f.Exported})
+		}
+		let mut ds = (*tp).defs
+		ds[id] = nativeobj.StructType(r.Name, r.PkgPath, r.Exported, fields)
+		*tp = typePool{..(*tp), defs: ds}
+	}
+	for k, id in unionIds {
+		let un = u.Unions[k]
+		let mut variants = []nativeobj.FieldDef{}
+		for v in un.Variants {
+			let vt = try resolveType(tp, v)
+			if (*tp).defs[vt].Kind != nativeobj.KStruct {
+				return nativeobj.Refused{Why: "union \(un.Name): variant \(v) is not a record"}
+			}
+			variants = variants.Append(nativeobj.FieldDef{Name: v, Type: vt, Exported: nativeobj.Exported(v)})
+		}
+		let mut ds = (*tp).defs
+		ds[id] = nativeobj.UnionType(un.Name, un.PkgPath, un.Exported, variants)
+		*tp = typePool{..(*tp), defs: ds}
+	}
+	for k, id in ifaceIds {
+		let ic = ifaceDecls[k]
+		let mut meths = []nativeobj.MethodDef{}
+		for m in ic.Methods {
+			let mut ps = []int{}
+			for pt in m.Sig.Params {
+				ps = ps.Append(try resolveType(tp, pt))
+			}
+			let mut rs = []int{}
+			for rt in m.Sig.Results {
+				rs = rs.Append(try resolveType(tp, rt))
+			}
+			let mt = internFuncDef(tp, ps, rs)
+			meths = meths.Append(nativeobj.MethodDef{Name: m.Name, Type: mt, Exported: m.Exported})
+		}
+		for i in 1..meths.Len() {
+			let mut j = i
+			for j > 0 && meths[j-1].Name > meths[j].Name {
+				let tmp = meths[j]
+				meths[j] = meths[j-1]
+				meths[j-1] = tmp
+				j = j - 1
+			}
+		}
+		let mut ds = (*tp).defs
+		ds[id] = nativeobj.IfaceType(ic.Name, ic.PkgPath, ic.Exported, meths)
+		*tp = typePool{..(*tp), defs: ds}
+	}
+}
+
+type calleeInfo {
+	target    string,
+	shortName string,
+	impIdx    int,
+	params    []int,
+	results   []int,
+}
+
+type foreignCallKey {
+	impIdx  int,
+	name    string,
+	params  []int,
+	results []int,
+}
+
+type globalTable {
+	byKey   Map[string, int],
+	types   []int,
+	impIdx  []int,
+	isLocal []bool,
+}
+
+type fstate {
+	body           ir.Body,
+	strs           []string,
+	fname          string,
+	topName        string,
+	slots          []int,
+	localRemap     Map[int, int],
+	outerSlotTypes []int,
+	results        []int,
+	errSig         bool,
+	errType        int,
+	ops            []nativeobj.Op,
+	lines          []int,
+	labels         int,
+	path           string,
+	tp             typePool,
+	callees        Map[string, calleeInfo],
+	globals        globalTable,
+	foreign        []foreignCallKey,
+	hoisted        []nativeobj.Func,
+	loopTop        []int,
+	loopEnd        []int,
+}
+
+func refuse(st fstate, why string) nativeobj.Refused {
+	nativeobj.Refused{Why: "\(st.fname): \(why)"}
+}
+
+func clampLine(n int) int {
+	if n < 1 { 1 } else { n }
+}
+
+func pushLoop(st mut fstate, top int, end int) {
+	st.loopTop = (*st).loopTop.Append(top)
+	st.loopEnd = (*st).loopEnd.Append(end)
+}
+
+func popLoop(st mut fstate) {
+	st.loopTop = (*st).loopTop[0 : (*st).loopTop.Len()-1]
+	st.loopEnd = (*st).loopEnd[0 : (*st).loopEnd.Len()-1]
+}
+
+func kindName(st fstate, id uint32) string {
+	if id == 0 || int(id) > st.body.Kind.Len() {
+		return ""
+	}
+	ir.KindOf(st.body.Kind[int(id)-1]).Name
+}
+
+func word(st fstate, id uint32, j int) uint32 fails nativeobj.Malformed {
+	if id == 0 || int(id) > st.body.Kind.Len() {
+		return nativeobj.Malformed{Why: "\(st.fname): row \(id) past the body"}
+	}
+	let at = int(id) - 1
+	let n = ir.KindOf(st.body.Kind[at]).Slots.Len()
+	if j >= n {
+		return nativeobj.Malformed{Why: "\(st.fname): slot \(j) of a row of \(n)"}
+	}
+	if j == 0 {
+		return st.body.A[at]
+	}
+	if n <= 2 {
+		return st.body.B[at]
+	}
+	let q = int(st.body.B[at]) + j - 1
+	if q <= 0 || q >= st.body.Extra.Len() {
+		return nativeobj.Malformed{Why: "\(st.fname): slot past the extra pool"}
+	}
+	st.body.Extra[q]
+}
+
+func text(st fstate, s uint32) string fails nativeobj.Malformed {
+	if int(s) >= st.strs.Len() {
+		return nativeobj.Malformed{Why: "\(st.fname): text \(s) past the file's texts"}
+	}
+	st.strs[int(s)]
+}
+
+func list(st fstate, q uint32) []uint32 fails nativeobj.Malformed {
+	if q == 0 {
+		return []uint32{}
+	}
+	if int(q) >= st.body.Extra.Len() {
+		return nativeobj.Malformed{Why: "\(st.fname): list past the extra pool"}
+	}
+	let n = int(st.body.Extra[int(q)])
+	if int(q)+n >= st.body.Extra.Len() {
+		return nativeobj.Malformed{Why: "\(st.fname): list of \(n) past the extra pool"}
+	}
+	st.body.Extra[int(q)+1 : int(q)+1+n]
+}
+
+func line(st fstate, id uint32) int {
+	if id == 0 || int(id) > st.body.Line.Len() {
+		return 1
+	}
+	clampLine(int(st.body.Line[int(id)-1]))
+}
+
+func emit(st mut fstate, op nativeobj.Op, at int) {
+	st.ops = (*st).ops.Append(op)
+	st.lines = (*st).lines.Append(at)
+}
+
+func temp(st mut fstate, typId int) int {
+	st.slots = (*st).slots.Append(typId)
+	(*st).slots.Len() - 1
+}
+
+func label(st mut fstate) int {
+	st.labels = (*st).labels + 1
+	(*st).labels - 1
+}
+
+func local(st fstate, i uint32) int fails nativeobj.Malformed {
+	let raw = int(int32(i))
+	let s = match st.localRemap.Get(raw) {
+	case option.Some as mapped:
+		mapped.Value
+	case option.None:
+		raw
+	}
+	if s < 0 || s >= st.slots.Len() {
+		return nativeobj.Malformed{Why: "\(st.fname): local \(raw) of \(st.slots.Len())"}
+	}
+	s
+}
+
+func arithOf(st fstate, op string) int fails nativeobj.Refused {
+	match op {
+	case "+":
+		nativeobj.AAdd
+	case "-":
+		nativeobj.ASub
+	case "*":
+		nativeobj.AMul
+	case "/":
+		nativeobj.ADiv
+	case "%":
+		nativeobj.ARem
+	case "&":
+		nativeobj.AAnd
+	case "|":
+		nativeobj.AOr
+	case "&^":
+		nativeobj.AAndNot
+	case "^":
+		nativeobj.AXor
+	case "<<":
+		nativeobj.AShl
+	case ">>":
+		nativeobj.AShr
+	case _:
+		return refuse(st, "operator \(op)")
+	}
+}
+
+func hexVal(c byte) int {
+	if c >= byte('0') && c <= byte('9') { return int(c - byte('0')) }
+	if c >= byte('a') && c <= byte('f') { return 10 + int(c-byte('a')) }
+	if c >= byte('A') && c <= byte('F') { return 10 + int(c-byte('A')) }
+	-1
+}
+
+func appendUTF8Rune(out mut []byte, r int) bool {
+	if r < 0 || (r >= 0xd800 && r <= 0xdfff) || r > 0x10ffff {
+		return false
+	}
+	if r <= 0x7f {
+		*out = (*out).Append(byte(r))
+	} else if r <= 0x7ff {
+		*out = (*out).Append(byte(0xc0 | (r >> 6)))
+		*out = (*out).Append(byte(0x80 | (r & 0x3f)))
+	} else if r <= 0xffff {
+		*out = (*out).Append(byte(0xe0 | (r >> 12)))
+		*out = (*out).Append(byte(0x80 | ((r >> 6) & 0x3f)))
+		*out = (*out).Append(byte(0x80 | (r & 0x3f)))
+	} else {
+		*out = (*out).Append(byte(0xf0 | (r >> 18)))
+		*out = (*out).Append(byte(0x80 | ((r >> 12) & 0x3f)))
+		*out = (*out).Append(byte(0x80 | ((r >> 6) & 0x3f)))
+		*out = (*out).Append(byte(0x80 | (r & 0x3f)))
+	}
+	true
+}
+
+func unquoteStr(st fstate, s string) string fails nativeobj.Malformed {
+	if s.Len() < 2 || s[0] != byte('"') || s[s.Len()-1] != byte('"') {
+		return nativeobj.Malformed{Why: "\(st.fname): invalid quoted string \(s)"}
+	}
+	let mut out = slices.WithCapacity[byte](s.Len())
+	let mut i = 1
+	let end = s.Len() - 1
+	for i < end {
+		let c = s[i]
+		if c != byte('\\') {
+			out = out.Append(c)
+			i = i + 1
+			continue
+		}
+		i = i + 1
+		if i >= end {
+			return nativeobj.Malformed{Why: "\(st.fname): truncated escape in \(s)"}
+		}
+		let esc = s[i]
+		i = i + 1
+		if esc == byte('n') {
+			out = out.Append(byte(10))
+		} else if esc == byte('t') {
+			out = out.Append(byte(9))
+		} else if esc == byte('r') {
+			out = out.Append(byte(13))
+		} else if esc == byte('a') {
+			out = out.Append(byte(7))
+		} else if esc == byte('b') {
+			out = out.Append(byte(8))
+		} else if esc == byte('f') {
+			out = out.Append(byte(12))
+		} else if esc == byte('v') {
+			out = out.Append(byte(11))
+		} else if esc == byte('\\') {
+			out = out.Append(byte('\\'))
+		} else if esc == byte('"') {
+			out = out.Append(byte('"'))
+		} else if esc == byte('x') {
+			if i+2 > end {
+				return nativeobj.Malformed{Why: "\(st.fname): short hex escape"}
+			}
+			let h0 = hexVal(s[i])
+			let h1 = hexVal(s[i+1])
+			if h0 < 0 || h1 < 0 {
+				return nativeobj.Malformed{Why: "\(st.fname): bad hex escape"}
+			}
+			out = out.Append(byte(h0*16 + h1))
+			i = i + 2
+		} else if esc == byte('u') || esc == byte('U') {
+			let nhex = if esc == byte('u') { 4 } else { 8 }
+			if i+nhex > end {
+				return nativeobj.Malformed{Why: "\(st.fname): short unicode escape"}
+			}
+			let mut cp = 0
+			for k in 0..nhex {
+				let hv = hexVal(s[i+k])
+				if hv < 0 {
+					return nativeobj.Malformed{Why: "\(st.fname): bad unicode escape"}
+				}
+				cp = cp*16 + hv
+			}
+			if !appendUTF8Rune(&out, cp) {
+				return nativeobj.Malformed{Why: "\(st.fname): invalid rune \(cp)"}
+			}
+			i = i + nhex
+		} else if esc >= byte('0') && esc <= byte('7') {
+			if i+2 > end {
+				return nativeobj.Malformed{Why: "\(st.fname): short octal escape"}
+			}
+			let d0 = int(esc - byte('0'))
+			let d1 = int(s[i] - byte('0'))
+			let d2 = int(s[i+1] - byte('0'))
+			if d1 < 0 || d1 > 7 || d2 < 0 || d2 > 7 || d0*64+d1*8+d2 > 255 {
+				return nativeobj.Malformed{Why: "\(st.fname): bad octal escape"}
+			}
+			out = out.Append(byte(d0*64 + d1*8 + d2))
+			i = i + 2
+		} else {
+			return nativeobj.Malformed{Why: "\(st.fname): unknown escape in \(s)"}
+		}
+	}
+	out.Text()
+}
+
+func parseIntLiteral(st fstate, s string, kind int) int fails nativeobj.Refused {
+	if s == "" {
+		return refuse(st, "empty int constant")
+	}
+	let signed = nativeobj.KindIsSigned(kind)
+	let neg = s[0] == byte('-')
+	if neg && !signed {
+		return refuse(st, "negative constant \(s) for unsigned type")
+	}
+	let start = if neg { 1 } else { 0 }
+	if start >= s.Len() {
+		return refuse(st, "int constant \(s)")
+	}
+	let mut acc = uint64(0)
+	let maxDiv10 = if neg { uint64(922337203685477580) } else if !signed { uint64(1844674407370955161) } else { uint64(922337203685477580) }
+	let maxRem = if neg { uint64(8) } else if !signed { uint64(5) } else { uint64(7) }
+	for i in start..s.Len() {
+		let c = s[i]
+		if c < byte('0') || c > byte('9') {
+			return refuse(st, "int constant \(s)")
+		}
+		let d = uint64(c - byte('0'))
+		if acc > maxDiv10 || (acc == maxDiv10 && d > maxRem) {
+			return refuse(st, "int constant out of reach")
+		}
+		acc = acc*uint64(10) + d
+	}
+	let bits = int(nativeobj.KindSize(kind)) * 8
+	if !signed {
+		if bits < 64 && acc >= (uint64(1)<<uint64(bits)) {
+			return refuse(st, "unsigned constant \(s) out of range")
+		}
+		return int(acc)
+	}
+	if bits < 64 {
+		let lim = uint64(1) << uint64(bits-1)
+		if (!neg && acc >= lim) || (neg && acc > lim) {
+			return refuse(st, "signed constant \(s) out of range")
+		}
+	}
+	if neg {
+		if acc == uint64(1)<<uint64(63) {
+			return -9223372036854775808
+		}
+		return -int(acc)
+	}
+	int(acc)
+}
+
+func recordForeign(st mut fstate, ci calleeInfo) {
+	if ci.impIdx < 0 {
+		return
+	}
+	let mut used = st.tp.impUsed
+	used[ci.impIdx] = true
+	st.tp = typePool{..st.tp, impUsed: used}
+	for f in st.foreign {
+		if f.impIdx == ci.impIdx && f.name == ci.shortName {
+			return
+		}
+	}
+	st.foreign = (*st).foreign.Append(foreignCallKey{impIdx: ci.impIdx, name: ci.shortName, params: ci.params, results: ci.results})
+}
+
+func invokeCalleeWithDsts(st mut fstate, name string, ci calleeInfo, argNodes []uint32, dstSlots []int, wantResult bool, at int) int fails nativeobj.Refused | nativeobj.Malformed {
+	if ci.shortName == "init" {
+		return refuse(*st, "call of init")
+	}
+	if wantResult && ci.results.Len() == 0 {
+		return refuse(*st, "call of unit function \(name) as value")
+	}
+	if dstSlots.Len() == 0 && wantResult && ci.results.Len() > 1 {
+		return refuse(*st, "call of \(name) with multiple results")
+	}
+	if dstSlots.Len() > 0 && dstSlots.Len() != ci.results.Len() {
+		return refuse(*st, "call of \(name) expected \(dstSlots.Len()) results, got \(ci.results.Len())")
+	}
+	if argNodes.Len() != ci.params.Len() {
+		return nativeobj.Malformed{Why: "\(st.fname): call of \(name) passes \(argNodes.Len()) of \(ci.params.Len()) arguments"}
+	}
+	let mut args = slices.WithCapacity[int](argNodes.Len())
+	for k, a in argNodes {
+		let argSlot = try value(st, a)
+		if (*st).slots[argSlot] != ci.params[k] {
+			return refuse(*st, "call of \(name) argument \(k) type mismatch")
+		}
+		args = args.Append(argSlot)
+	}
+	recordForeign(st, ci)
+	if ci.results.Len() == 0 {
+		emit(st, nativeobj.Call{Dsts: []int{}, Target: ci.target, Args: args}, at)
+		return -1
+	}
+	if dstSlots.Len() > 0 {
+		let mut tmps = slices.WithCapacity[int](ci.results.Len())
+		for k, rt in ci.results {
+			if dstSlots[k] >= 0 && (*st).slots[dstSlots[k]] != rt {
+				return refuse(*st, "call of \(name) result \(k) type mismatch")
+			}
+			tmps = tmps.Append(temp(st, rt))
+		}
+		emit(st, nativeobj.Call{Dsts: tmps, Target: ci.target, Args: args}, at)
+		for k, d in dstSlots {
+			if d >= 0 {
+				move(st, d, tmps[k], at)
+			}
+		}
+		return -1
+	}
+	if !wantResult {
+		let mut tmps = slices.WithCapacity[int](ci.results.Len())
+		for rt in ci.results {
+			tmps = tmps.Append(temp(st, rt))
+		}
+		emit(st, nativeobj.Call{Dsts: tmps, Target: ci.target, Args: args}, at)
+		return -1
+	}
+	let d = temp(st, ci.results[0])
+	emit(st, nativeobj.Call{Dsts: []int{d}, Target: ci.target, Args: args}, at)
+	d
+}
+
+func invokeCallee(st mut fstate, name string, ci calleeInfo, argNodes []uint32, wantResult bool, at int) int fails nativeobj.Refused | nativeobj.Malformed {
+	invokeCalleeWithDsts(st, name, ci, argNodes, []int{}, wantResult, at)
+}
+
+func callExprWithDsts(st mut fstate, id uint32, dstSlots []int, wantResult bool) int fails nativeobj.Refused | nativeobj.Malformed {
+	let name = try text(*st, try word(*st, id, 1))
+	let ci = match (*st).callees.Get(name) {
+	case option.Some as c:
+		c.Value
+	case option.None:
+		return refuse(*st, "call of \(name), no function of this package")
+	}
+	let argNodes = try list(*st, try word(*st, id, 2))
+	try invokeCalleeWithDsts(st, name, ci, argNodes, dstSlots, wantResult, line(*st, id))
+}
+
+func callExpr(st mut fstate, id uint32, wantResult bool) int fails nativeobj.Refused | nativeobj.Malformed {
+	callExprWithDsts(st, id, []int{}, wantResult)
+}
+
+func pcallExprWithDsts(st mut fstate, id uint32, dstSlots []int, wantResult bool) int fails nativeobj.Refused | nativeobj.Malformed {
+	let impPath = try text(*st, try word(*st, id, 0))
+	let name = try text(*st, try word(*st, id, 3))
+	let key = impPath + "." + name
+	let ci = match (*st).callees.Get(key) {
+	case option.Some as c:
+		c.Value
+	case option.None:
+		return refuse(*st, "call of \(key), not exported by imported package")
+	}
+	let argNodes = try list(*st, try word(*st, id, 4))
+	try invokeCalleeWithDsts(st, key, ci, argNodes, dstSlots, wantResult, line(*st, id))
+}
+
+func pcallExpr(st mut fstate, id uint32, wantResult bool) int fails nativeobj.Refused | nativeobj.Malformed {
+	pcallExprWithDsts(st, id, []int{}, wantResult)
+}
+
+func vcallExprWithDsts(st mut fstate, id uint32, dstSlots []int, wantResult bool) int fails nativeobj.Refused | nativeobj.Malformed {
+	let fnSlot = try value(st, try word(*st, id, 0))
+	let argNodes = try list(*st, try word(*st, id, 1))
+	let ft = (*st).tp.defs[(*st).slots[fnSlot]]
+	if ft.Kind != nativeobj.KFunc {
+		return refuse(*st, "closure call on non-func slot")
+	}
+	if wantResult && ft.Results.Len() == 0 {
+		return refuse(*st, "closure call of unit signature as value")
+	}
+	if dstSlots.Len() == 0 && wantResult && ft.Results.Len() > 1 {
+		return refuse(*st, "closure call with multiple results")
+	}
+	if dstSlots.Len() > 0 && dstSlots.Len() != ft.Results.Len() {
+		return refuse(*st, "closure call result count mismatch")
+	}
+	if argNodes.Len() != ft.Params.Len() {
+		return nativeobj.Malformed{Why: "\(st.fname): closure call passes \(argNodes.Len()) of \(ft.Params.Len()) arguments"}
+	}
+	let mut args = slices.WithCapacity[int](argNodes.Len())
+	for k, a in argNodes {
+		let s = try value(st, a)
+		if (*st).slots[s] != ft.Params[k] {
+			return refuse(*st, "closure call argument \(k) type mismatch")
+		}
+		args = args.Append(s)
+	}
+	let at = line(*st, id)
+	if ft.Results.Len() == 0 {
+		emit(st, nativeobj.CallClosure{Dsts: []int{}, Fn: fnSlot, Args: args}, at)
+		return -1
+	}
+	if dstSlots.Len() > 0 {
+		let mut tmps = slices.WithCapacity[int](ft.Results.Len())
+		for k, rt in ft.Results {
+			if dstSlots[k] >= 0 && (*st).slots[dstSlots[k]] != rt {
+				return refuse(*st, "closure call result \(k) type mismatch")
+			}
+			tmps = tmps.Append(temp(st, rt))
+		}
+		emit(st, nativeobj.CallClosure{Dsts: tmps, Fn: fnSlot, Args: args}, at)
+		for k, d in dstSlots {
+			if d >= 0 {
+				move(st, d, tmps[k], at)
+			}
+		}
+		return -1
+	}
+	if !wantResult {
+		let mut tmps = slices.WithCapacity[int](ft.Results.Len())
+		for rt in ft.Results {
+			tmps = tmps.Append(temp(st, rt))
+		}
+		emit(st, nativeobj.CallClosure{Dsts: tmps, Fn: fnSlot, Args: args}, at)
+		return -1
+	}
+	let d = temp(st, ft.Results[0])
+	emit(st, nativeobj.CallClosure{Dsts: []int{d}, Fn: fnSlot, Args: args}, at)
+	d
+}
+
+func mcallExprWithDsts(st mut fstate, id uint32, dstSlots []int, wantResult bool) int fails nativeobj.Refused | nativeobj.Malformed {
+	let recvNode = try word(*st, id, 0)
+	let mname = try text(*st, try word(*st, id, 1))
+	let restNodes = try list(*st, try word(*st, id, 2))
+	let at = line(*st, id)
+	if kindName(*st, recvNode) == "zero" && strings.HasPrefix(mname, "of") {
+		let ut = try resolveType(&st.tp, try text(*st, try word(*st, recvNode, 0)))
+		if (*st).tp.defs[ut].Kind == nativeobj.KUnion {
+			let tag = try unionTag(*st, ut, mname)
+			if restNodes.Len() != 1 || dstSlots.Len() > 1 {
+				return refuse(*st, "union injection .\(mname) takes one payload")
+			}
+			let src = try value(st, restNodes[0])
+			let d = if dstSlots.Len() == 1 && dstSlots[0] >= 0 { dstSlots[0] } else { temp(st, ut) }
+			emit(st, nativeobj.MakeUnion{Dst: d, Src: src, Tag: tag}, at)
+			return d
+		}
+	}
+	let recvSlot = try value(st, recvNode)
+	let rt = (*st).slots[recvSlot]
+	let td = (*st).tp.defs[rt]
+	if td.Kind == nativeobj.KUnion {
+		if !strings.HasPrefix(mname, "as") || restNodes.Len() != 0 || dstSlots.Len() > 1 {
+			return refuse(*st, "method .\(mname) of a flat union")
+		}
+		let tag = try unionTag(*st, rt, mname)
+		let vt = td.Fields[tag].Type
+		let d = if dstSlots.Len() == 1 && dstSlots[0] >= 0 && (*st).slots[dstSlots[0]] == vt { dstSlots[0] } else { temp(st, vt) }
+		emit(st, nativeobj.UnionData{Dst: d, Src: recvSlot, Tag: tag}, at)
+		return d
+	}
+	if td.Kind == nativeobj.KIface {
+		let mut mIdx = -1
+		for mi, md in td.Methods {
+			if md.Name == mname {
+				mIdx = mi
+			}
+		}
+		if mIdx < 0 {
+			return refuse(*st, "interface method .\(mname) not found on \(td.Name)")
+		}
+		let mt = (*st).tp.defs[td.Methods[mIdx].Type]
+		if mt.Results.Len() == 0 && wantResult {
+			return refuse(*st, "call of unit method .\(mname) as value")
+		}
+		if dstSlots.Len() == 0 && wantResult && mt.Results.Len() > 1 {
+			return refuse(*st, "interface method .\(mname) returns multiple results")
+		}
+		if dstSlots.Len() > 0 && dstSlots.Len() != mt.Results.Len() {
+			return refuse(*st, "interface method .\(mname) result count mismatch")
+		}
+		if mt.Params.Len() != restNodes.Len() {
+			return refuse(*st, "interface method .\(mname) signature arity mismatch")
+		}
+		let mut args = slices.WithCapacity[int](restNodes.Len())
+		for k, a in restNodes {
+			let s = try value(st, a)
+			if (*st).slots[s] != mt.Params[k] {
+				return refuse(*st, "interface method .\(mname) argument \(k) type mismatch")
+			}
+			args = args.Append(s)
+		}
+		if mt.Results.Len() == 0 {
+			emit(st, nativeobj.CallIface{Dsts: []int{}, Iface: recvSlot, Method: mIdx, Args: args}, at)
+			return -1
+		}
+		if dstSlots.Len() > 0 {
+			let mut tmps = slices.WithCapacity[int](mt.Results.Len())
+			for k, rty in mt.Results {
+				if dstSlots[k] >= 0 && (*st).slots[dstSlots[k]] != rty {
+					return refuse(*st, "interface method .\(mname) result \(k) type mismatch")
+				}
+				tmps = tmps.Append(temp(st, rty))
+			}
+			emit(st, nativeobj.CallIface{Dsts: tmps, Iface: recvSlot, Method: mIdx, Args: args}, at)
+			for k, d in dstSlots {
+				if d >= 0 {
+					move(st, d, tmps[k], at)
+				}
+			}
+			return -1
+		}
+		if !wantResult {
+			let mut tmps = slices.WithCapacity[int](mt.Results.Len())
+			for rty in mt.Results {
+				tmps = tmps.Append(temp(st, rty))
+			}
+			emit(st, nativeobj.CallIface{Dsts: tmps, Iface: recvSlot, Method: mIdx, Args: args}, at)
+			return -1
+		}
+		let d = temp(st, mt.Results[0])
+		emit(st, nativeobj.CallIface{Dsts: []int{d}, Iface: recvSlot, Method: mIdx, Args: args}, at)
+		return d
+	}
+	let structT = if td.Kind == nativeobj.KPtr { td.Elem } else { rt }
+	let std = (*st).tp.defs[structT]
+	if std.Kind != nativeobj.KStruct || std.Name == "" {
+		return refuse(*st, "method call .\(mname) on non-named record")
+	}
+	let pkgPrefix = if std.PkgPath == "" || std.PkgPath == (*st).path { "" } else { std.PkgPath + "." }
+	let valKey = pkgPrefix + std.Name + "." + mname
+	let ptrKey = pkgPrefix + "(*" + std.Name + ")." + mname
+	let (methodKey, ci) = if td.Kind == nativeobj.KPtr {
+		match (*st).callees.Get(ptrKey) {
+		case option.Some as c:
+			(ptrKey, c.Value)
+		case option.None:
+			match (*st).callees.Get(valKey) {
+			case option.Some as c:
+				(valKey, c.Value)
+			case option.None:
+				return refuse(*st, "method \(ptrKey) not found")
+			}
+		}
+	} else {
+		match (*st).callees.Get(valKey) {
+		case option.Some as c:
+			(valKey, c.Value)
+		case option.None:
+			match (*st).callees.Get(ptrKey) {
+			case option.Some as c:
+				(ptrKey, c.Value)
+			case option.None:
+				return refuse(*st, "method \(valKey) not found")
+			}
+		}
+	}
+	if ci.results.Len() == 0 && wantResult {
+		return refuse(*st, "call of unit method \(methodKey) as value")
+	}
+	if dstSlots.Len() == 0 && wantResult && ci.results.Len() > 1 {
+		return refuse(*st, "method \(methodKey) returns multiple results")
+	}
+	if dstSlots.Len() > 0 && dstSlots.Len() != ci.results.Len() {
+		return refuse(*st, "method \(methodKey) result count mismatch")
+	}
+	if ci.params.Len() != restNodes.Len()+1 {
+		return refuse(*st, "method \(methodKey) signature arity mismatch")
+	}
+	let mut actualRecv = recvSlot
+	if (*st).slots[recvSlot] != ci.params[0] {
+		if td.Kind == nativeobj.KStruct && ci.params[0] == ptrTypeOf(&st.tp, structT) {
+			let ptrRecv = temp(st, ci.params[0])
+			emit(st, nativeobj.AddrOf{Dst: ptrRecv, Of: recvSlot}, at)
+			actualRecv = ptrRecv
+		} else if td.Kind == nativeobj.KPtr && ci.params[0] == structT {
+			let valRecv = temp(st, structT)
+			emit(st, nativeobj.Load{Dst: valRecv, Ptr: recvSlot}, at)
+			actualRecv = valRecv
+		} else {
+			return refuse(*st, "method \(methodKey) receiver type mismatch")
+		}
+	}
+	let mut args = slices.WithCapacity[int](ci.params.Len())
+	args = args.Append(actualRecv)
+	for k, a in restNodes {
+		let s = try value(st, a)
+		if (*st).slots[s] != ci.params[k+1] {
+			return refuse(*st, "method \(methodKey) argument \(k) type mismatch")
+		}
+		args = args.Append(s)
+	}
+	recordForeign(st, ci)
+	if ci.results.Len() == 0 {
+		emit(st, nativeobj.Call{Dsts: []int{}, Target: ci.target, Args: args}, at)
+		return -1
+	}
+	if dstSlots.Len() > 0 {
+		let mut tmps = slices.WithCapacity[int](ci.results.Len())
+		for k, rty in ci.results {
+			if dstSlots[k] >= 0 && (*st).slots[dstSlots[k]] != rty {
+				return refuse(*st, "method \(methodKey) result \(k) type mismatch")
+			}
+			tmps = tmps.Append(temp(st, rty))
+		}
+		emit(st, nativeobj.Call{Dsts: tmps, Target: ci.target, Args: args}, at)
+		for k, d in dstSlots {
+			if d >= 0 {
+				move(st, d, tmps[k], at)
+			}
+		}
+		return -1
+	}
+	if !wantResult {
+		let mut tmps = slices.WithCapacity[int](ci.results.Len())
+		for rty in ci.results {
+			tmps = tmps.Append(temp(st, rty))
+		}
+		emit(st, nativeobj.Call{Dsts: tmps, Target: ci.target, Args: args}, at)
+		return -1
+	}
+	let d = temp(st, ci.results[0])
+	emit(st, nativeobj.Call{Dsts: []int{d}, Target: ci.target, Args: args}, at)
+	d
+}
+
+func unionTag(st fstate, ut int, mname string) int fails nativeobj.Refused {
+	let tag = strconv.Atoi(mname[2:mname.Len()]) catch {
+	case _:
+		return refuse(st, "union method .\(mname) names no variant")
+	}
+	if tag < 0 || tag >= st.tp.defs[ut].Fields.Len() {
+		return refuse(st, "union method .\(mname) names no variant")
+	}
+	tag
+}
+
+func mcallExpr(st mut fstate, id uint32, wantResult bool) int fails nativeobj.Refused | nativeobj.Malformed {
+	mcallExprWithDsts(st, id, []int{}, wantResult)
+}
+
+func vcallExpr(st mut fstate, id uint32, wantResult bool) int fails nativeobj.Refused | nativeobj.Malformed {
+	vcallExprWithDsts(st, id, []int{}, wantResult)
+}
+
+func fieldLookup(st fstate, baseType int, fname string) (int, int) fails nativeobj.Refused {
+	let td = st.tp.defs[baseType]
+	let stIdx = if td.Kind == nativeobj.KPtr { td.Elem } else { baseType }
+	let std = st.tp.defs[stIdx]
+	if std.Kind != nativeobj.KStruct {
+		return refuse(st, "field \(fname) on non-record type")
+	}
+	for fi, fd in std.Fields {
+		if fd.Name == fname {
+			return (fi, fd.Type)
+		}
+	}
+	refuse(st, "unknown field \(fname) on \(std.Name)")
+}
+
+func hasPtrs(defs []nativeobj.TypeDef, t int) bool {
+	let td = defs[t]
+	if td.Kind == nativeobj.KPtr || td.Kind == nativeobj.KFunc || td.Kind == nativeobj.KString || td.Kind == nativeobj.KSlice || td.Kind == nativeobj.KIface {
+		return true
+	}
+	if td.Kind == nativeobj.KStruct || td.Kind == nativeobj.KUnion {
+		for fd in td.Fields {
+			if hasPtrs(defs, fd.Type) {
+				return true
+			}
+		}
+	}
+	false
+}
+
+func move(st mut fstate, dst int, src int, at int) {
+	if dst == src {
+		return
+	}
+	let typId = (*st).slots[dst]
+	let k = (*st).tp.defs[typId].Kind
+	if nativeobj.KindIsBasic(k) {
+		emit(st, nativeobj.Convert{Dst: dst, Src: src}, at)
+		return
+	}
+	let ptrT = ptrTypeOf(&st.tp, typId)
+	let pt = temp(st, ptrT)
+	emit(st, nativeobj.AddrOf{Dst: pt, Of: dst}, at)
+	if hasPtrs((*st).tp.defs, typId) {
+		emit(st, nativeobj.StorePtr{Ptr: pt, Val: src}, at)
+	} else {
+		emit(st, nativeobj.Store{Ptr: pt, Val: src}, at)
+	}
+}
+
+func boolValue(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj.Malformed {
+	let bt = try resolveType(&st.tp, "bool")
+	let d = temp(st, bt)
+	let tLbl = label(st)
+	let fLbl = label(st)
+	let endLbl = label(st)
+	let at = line(*st, id)
+	try branch(st, id, tLbl, fLbl)
+	emit(st, nativeobj.Label{Id: tLbl}, at)
+	emit(st, nativeobj.Const{Dst: d, V: 1}, at)
+	emit(st, nativeobj.Jump{To: endLbl}, at)
+	emit(st, nativeobj.Label{Id: fLbl}, at)
+	emit(st, nativeobj.Const{Dst: d, V: 0}, at)
+	emit(st, nativeobj.Label{Id: endLbl}, at)
+	d
+}
+
+func validConvert(defs []nativeobj.TypeDef, dt int, stType int) bool {
+	let dk = defs[dt].Kind
+	let sk = defs[stType].Kind
+	if dt == stType && (nativeobj.KindIsInt(dk) || dk == nativeobj.KBool || dk == nativeobj.KString) {
+		return true
+	}
+	nativeobj.KindIsInt(dk) && nativeobj.KindIsInt(sk)
+}
+
+func globalLookup(st mut fstate, name string) int fails nativeobj.Refused {
+	let gi = match (*st).globals.byKey.Get(name) {
+	case option.Some as idx:
+		idx.Value
+	case option.None:
+		return refuse(*st, "global \(name)")
+	}
+	let impIdx = (*st).globals.impIdx[gi]
+	if impIdx >= 0 {
+		let mut used = (*st).tp.impUsed
+		used[impIdx] = true
+		st.tp = typePool{..(*st).tp, impUsed: used}
+	}
+	gi
+}
+
+func appendUniqueInt(xs mut []int, v int) {
+	for x in *xs {
+		if x == v {
+			return
+		}
+	}
+	*xs = (*xs).Append(v)
+}
+
+func hasIntItem(xs []int, v int) bool {
+	for x in xs {
+		if x == v {
+			return true
+		}
+	}
+	false
+}
+
+func collectListRefs(st fstate, q uint32, used mut []int, defined mut []int, isStmt bool) fails nativeobj.Malformed {
+	for item in try list(st, q) {
+		if item != 0 {
+			if isStmt {
+				try collectStmtRefs(st, item, used, defined)
+			} else {
+				try collectExprRefs(st, item, used, defined)
+			}
+		}
+	}
+}
+
+func collectExprRefs(st fstate, id uint32, used mut []int, defined mut []int) fails nativeobj.Malformed {
+	if id == 0 {
+		return
+	}
+	let k = kindName(st, id)
+	match k {
+	case "local":
+		appendUniqueInt(used, int(int32(try word(st, id, 0))))
+	case "field", "len", "addr", "deref":
+		try collectExprRefs(st, try word(st, id, 0), used, defined)
+	case "conv", "toiface", "assert", "un":
+		try collectExprRefs(st, try word(st, id, 1), used, defined)
+	case "index", "mapAt":
+		try collectExprRefs(st, try word(st, id, 0), used, defined)
+		try collectExprRefs(st, try word(st, id, 1), used, defined)
+	case "bin":
+		try collectExprRefs(st, try word(st, id, 1), used, defined)
+		try collectExprRefs(st, try word(st, id, 2), used, defined)
+	case "lit":
+		try collectListRefs(st, try word(st, id, 1), used, defined, false)
+	case "call":
+		try collectListRefs(st, try word(st, id, 2), used, defined, false)
+	case "pcall":
+		try collectListRefs(st, try word(st, id, 4), used, defined, false)
+	case "mcall":
+		try collectExprRefs(st, try word(st, id, 0), used, defined)
+		try collectListRefs(st, try word(st, id, 2), used, defined, false)
+	case "vcall", "slice":
+		try collectExprRefs(st, try word(st, id, 0), used, defined)
+		try collectListRefs(st, try word(st, id, 1), used, defined, false)
+	case "append":
+		try collectListRefs(st, try word(st, id, 0), used, defined, false)
+	case "builtin":
+		try collectListRefs(st, try word(st, id, 1), used, defined, false)
+	case "func":
+		let mut innerDef = []int{}
+		for p in try list(st, try word(st, id, 1)) {
+			appendUniqueInt(&innerDef, int(int32(p)))
+		}
+		let mut innerUsed = []int{}
+		try collectListRefs(st, try word(st, id, 2), &innerUsed, &innerDef, true)
+		for u in innerUsed {
+			if !hasIntItem(innerDef, u) {
+				appendUniqueInt(used, u)
+			}
+		}
+	case _:
+	}
+}
+
+func collectStmtRefs(st fstate, id uint32, used mut []int, defined mut []int) fails nativeobj.Malformed {
+	if id == 0 {
+		return
+	}
+	let k = kindName(st, id)
+	match k {
+	case "def":
+		appendUniqueInt(defined, int(int32(try word(st, id, 0))))
+		try collectExprRefs(st, try word(st, id, 1), used, defined)
+	case "var":
+		appendUniqueInt(defined, int(int32(try word(st, id, 0))))
+	case "def2":
+		appendUniqueInt(defined, int(int32(try word(st, id, 0))))
+		let w1 = try word(st, id, 1)
+		if w1 != 0 {
+			appendUniqueInt(defined, int(int32(w1-1)))
+		}
+		try collectExprRefs(st, try word(st, id, 2), used, defined)
+	case "tdef":
+		try collectExprRefs(st, try word(st, id, 0), used, defined)
+		for l in try list(st, try word(st, id, 1)) {
+			appendUniqueInt(defined, int(int32(l)))
+		}
+	case "set":
+		appendUniqueInt(used, int(int32(try word(st, id, 0))))
+		try collectExprRefs(st, try word(st, id, 1), used, defined)
+	case "store":
+		try collectExprRefs(st, try word(st, id, 0), used, defined)
+		try collectExprRefs(st, try word(st, id, 2), used, defined)
+	case "ret", "fail", "expr", "discard", "panic", "defer":
+		try collectExprRefs(st, try word(st, id, 0), used, defined)
+	case "block":
+		try collectListRefs(st, try word(st, id, 0), used, defined, true)
+	case "if":
+		try collectExprRefs(st, try word(st, id, 0), used, defined)
+		try collectListRefs(st, try word(st, id, 1), used, defined, true)
+		try collectListRefs(st, try word(st, id, 2), used, defined, true)
+	case "while":
+		try collectExprRefs(st, try word(st, id, 0), used, defined)
+		try collectListRefs(st, try word(st, id, 1), used, defined, true)
+	case "range":
+		let kw = try word(st, id, 0)
+		let vw = try word(st, id, 1)
+		if kw != 0 {
+			appendUniqueInt(defined, int(int32(kw-1)))
+		}
+		if vw != 0 {
+			appendUniqueInt(defined, int(int32(vw-1)))
+		}
+		try collectExprRefs(st, try word(st, id, 2), used, defined)
+		try collectListRefs(st, try word(st, id, 3), used, defined, true)
+	case "switch", "tswitch":
+		try collectExprRefs(st, try word(st, id, 0), used, defined)
+		try collectListRefs(st, try word(st, id, 1), used, defined, true)
+		for cid in try list(st, try word(st, id, 4)) {
+			try collectListRefs(st, try word(st, cid, 1), used, defined, true)
+			try collectListRefs(st, try word(st, cid, 2), used, defined, false)
+		}
+	case _:
+	}
+}
+
+func sortIntList(xs []int) []int {
+	let mut out = xs
+	for i in 1..out.Len() {
+		let mut j = i
+		for j > 0 && out[j-1] > out[j] {
+			let tmp = out[j]
+			out[j] = out[j-1]
+			out[j-1] = tmp
+			j = j - 1
+		}
+	}
+	out
+}
+
+func internEnvStruct(tp mut typePool, fields []nativeobj.FieldDef) int {
+	let idx = (*tp).defs.Len()
+	let key = "..env_\(idx)"
+	*tp = typePool{
+		defs:      (*tp).defs.Append(nativeobj.StructType("", "", false, fields)),
+		byKey:     (*tp).byKey,
+		canonical: (*tp).canonical.Append(key),
+		structImp: (*tp).structImp.Append(-1),
+		impUsed:   (*tp).impUsed,
+	}
+	(*tp).byKey[key] = idx
+	idx
+}
+
+func funcExpr(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj.Malformed {
+	let at = line(*st, id)
+	let ts = try text(*st, try word(*st, id, 0))
+	let funcT = try resolveType(&st.tp, ts)
+	let ftd = (*st).tp.defs[funcT]
+	if ftd.Kind != nativeobj.KFunc {
+		return refuse(*st, "func literal non-signature type \(ts)")
+	}
+	let paramNodes = try list(*st, try word(*st, id, 1))
+	if paramNodes.Len() != ftd.Params.Len() {
+		return refuse(*st, "closure param count mismatch")
+	}
+	let bodyList = try list(*st, try word(*st, id, 2))
+	let mut defList = []int{}
+	let mut paramOrigs = []int{}
+	for pn in paramNodes {
+		let oi = int(int32(pn))
+		paramOrigs = paramOrigs.Append(oi)
+		appendUniqueInt(&defList, oi)
+	}
+	let mut usedList = []int{}
+	for bs in bodyList {
+		try collectStmtRefs(*st, bs, &usedList, &defList)
+	}
+	let mut captures = []int{}
+	for u in usedList {
+		if !hasIntItem(defList, u) {
+			captures = captures.Append(u)
+		}
+	}
+	captures = sortIntList(captures)
+	let closureIdx = (*st).hoisted.Len()
+	let fnName = "clo.\((*st).topName).func\(closureIdx)"
+	let targetSym = "\((*st).path).\(fnName)"
+	let errT = internError(&st.tp)
+	let errSig = ftd.Results.Len() >= 1 && ftd.Results[ftd.Results.Len()-1] == errT
+	let mut cSt = fstate{
+		body:           (*st).body,
+		strs:           (*st).strs,
+		fname:          fnName,
+		topName:        fnName,
+		slots:          slices.WithCapacity[int](ftd.Params.Len() + defList.Len() + captures.Len() + 2),
+		localRemap:     Map[int, int]{},
+		outerSlotTypes: (*st).outerSlotTypes,
+		results:        ftd.Results,
+		errSig:         errSig,
+		errType:        errT,
+		ops:            []nativeobj.Op{},
+		lines:          []int{},
+		labels:         0,
+		path:           (*st).path,
+		tp:             (*st).tp,
+		callees:        (*st).callees,
+		globals:        (*st).globals,
+		foreign:        (*st).foreign,
+		hoisted:        (*st).hoisted,
+		loopTop:        []int{},
+		loopEnd:        []int{},
+	}
+	for k, pt in ftd.Params {
+		cSt.slots = cSt.slots.Append(pt)
+		cSt.localRemap[paramOrigs[k]] = k
+	}
+	let mut envPtrT = -1
+	if captures.Len() > 0 {
+		let uptrT = try resolveType(&cSt.tp, "uintptr")
+		let mut eFields = []nativeobj.FieldDef{nativeobj.FieldDef{Name: "Fn", Type: uptrT, Exported: false}}
+		for ci, capOrig in captures {
+			if capOrig < 0 || capOrig >= (*st).outerSlotTypes.Len() {
+				return nativeobj.Malformed{Why: "\(st.fname): captured local \(capOrig) out of range"}
+			}
+			eFields = eFields.Append(nativeobj.FieldDef{Name: "c\(ci)", Type: (*st).outerSlotTypes[capOrig], Exported: false})
+		}
+		let envStructT = internEnvStruct(&cSt.tp, eFields)
+		envPtrT = ptrTypeOf(&cSt.tp, envStructT)
+		let envSlot = temp(&cSt, envPtrT)
+		emit(&cSt, nativeobj.ClosureEnv{Dst: envSlot}, at)
+		for ci, capOrig in captures {
+			let cSlot = temp(&cSt, (*st).outerSlotTypes[capOrig])
+			emit(&cSt, nativeobj.FieldGet{Dst: cSlot, Base: envSlot, Field: 1 + ci}, at)
+			cSt.localRemap[capOrig] = cSlot
+		}
+	}
+	for oi in defList {
+		if !hasIntItem(paramOrigs, oi) {
+			if oi < 0 || oi >= (*st).outerSlotTypes.Len() {
+				return nativeobj.Malformed{Why: "\(st.fname): closure local \(oi) out of range"}
+			}
+			let lSlot = temp(&cSt, (*st).outerSlotTypes[oi])
+			cSt.localRemap[oi] = lSlot
+		}
+	}
+	let hoistPos = cSt.hoisted.Len()
+	cSt.hoisted = cSt.hoisted.Append(nativeobj.Func{Name: "", Params: []int{}, Results: []int{}, Slots: []int{}, Ops: []nativeobj.Op{}, Lines: []int{}, Line: at, Col: 1, File: 0})
+	try stmtList(&cSt, bodyList)
+	let mut ends = false
+	if cSt.ops.Len() > 0 {
+		match cSt.ops[cSt.ops.Len()-1] {
+		case nativeobj.Return, nativeobj.Jump:
+			ends = true
+		case _:
+		}
+	}
+	if !ends {
+		if ftd.Results.Len() == 0 {
+			emit(&cSt, nativeobj.Return{Vals: []int{}}, at)
+		} else {
+			let stay = label(&cSt)
+			emit(&cSt, nativeobj.Label{Id: stay}, at)
+			emit(&cSt, nativeobj.Jump{To: stay}, at)
+		}
+	}
+	cSt.hoisted[hoistPos] = nativeobj.Func{
+		Name:    fnName,
+		Params:  ftd.Params,
+		Results: ftd.Results,
+		Slots:   cSt.slots,
+		Ops:     cSt.ops,
+		Lines:   cSt.lines,
+		Line:    at,
+		Col:     1,
+		File:    0,
+	}
+	st.tp = cSt.tp
+	st.foreign = cSt.foreign
+	st.hoisted = cSt.hoisted
+	let d = temp(st, funcT)
+	if captures.Len() == 0 {
+		emit(st, nativeobj.MakeClosure{Dst: d, Target: targetSym, Env: -1}, at)
+		return d
+	}
+	let envSlot = temp(st, envPtrT)
+	emit(st, nativeobj.Alloc{Dst: envSlot}, at)
+	for ci, capOrig in captures {
+		let valSlot = try local(*st, uint32(capOrig))
+		emit(st, nativeobj.FieldSet{Ptr: envSlot, Field: 1 + ci, Val: valSlot}, at)
+	}
+	emit(st, nativeobj.MakeClosure{Dst: d, Target: targetSym, Env: envSlot}, at)
+	d
+}
+
+func indexExpr(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj.Malformed {
+	let at = line(*st, id)
+	let sl = try value(st, try word(*st, id, 0))
+	let ix = try value(st, try word(*st, id, 1))
+	let slT = (*st).tp.defs[(*st).slots[sl]]
+	if !nativeobj.KindIsInt((*st).tp.defs[(*st).slots[ix]].Kind) {
+		return refuse(*st, "index with non-integer")
+	}
+	if slT.Kind == nativeobj.KString {
+		let u8 = try resolveType(&st.tp, "uint8")
+		let d = temp(st, u8)
+		emit(st, nativeobj.StringIndex{Dst: d, Str: sl, Idx: ix}, at)
+		return d
+	}
+	if slT.Kind != nativeobj.KSlice {
+		return refuse(*st, "index on non-slice")
+	}
+	let d = temp(st, slT.Elem)
+	emit(st, nativeobj.Index{Dst: d, Slice: sl, Idx: ix}, at)
+	d
+}
+
+func sliceExpr(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj.Malformed {
+	let at = line(*st, id)
+	let src = try value(st, try word(*st, id, 0))
+	let args = try list(*st, try word(*st, id, 1))
+	if args.Len() != 2 {
+		return refuse(*st, "slice expects lo and hi bounds")
+	}
+	let lo = try value(st, args[0])
+	let hi = try value(st, args[1])
+	let srcT = (*st).slots[src]
+	let sk = (*st).tp.defs[srcT].Kind
+	if sk != nativeobj.KSlice && sk != nativeobj.KString {
+		return refuse(*st, "slice on kind \(sk)")
+	}
+	if !nativeobj.KindIsInt((*st).tp.defs[(*st).slots[lo]].Kind) || !nativeobj.KindIsInt((*st).tp.defs[(*st).slots[hi]].Kind) {
+		return refuse(*st, "slice bounds must be integers")
+	}
+	let d = temp(st, srcT)
+	emit(st, nativeobj.SliceOp{Dst: d, Src: src, Lo: lo, Hi: hi}, at)
+	d
+}
+
+func appendExpr(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj.Malformed {
+	let at = line(*st, id)
+	let args = try list(*st, try word(*st, id, 0))
+	if args.Len() < 1 {
+		return refuse(*st, "empty append")
+	}
+	let mut cur = try value(st, args[0])
+	let slT = (*st).slots[cur]
+	let std = (*st).tp.defs[slT]
+	if std.Kind != nativeobj.KSlice {
+		return refuse(*st, "append on non-slice")
+	}
+	for k in 1..args.Len() {
+		let el = try value(st, args[k])
+		if (*st).slots[el] != std.Elem {
+			return refuse(*st, "append element type mismatch")
+		}
+		let nxt = temp(st, slT)
+		emit(st, nativeobj.Append{Dst: nxt, Slice: cur, Elem: el}, at)
+		cur = nxt
+	}
+	cur
+}
+
+func value(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj.Malformed {
+	let k = kindName(*st, id)
+	let at = line(*st, id)
+	match k {
+	case "local":
+		try local(*st, try word(*st, id, 0))
+	case "const":
+		let ts = try text(*st, try word(*st, id, 0))
+		let t = try resolveType(&st.tp, ts)
+		let vStr = try text(*st, try word(*st, id, 1))
+		let op = try text(*st, try word(*st, id, 2))
+		let kd = (*st).tp.defs[t].Kind
+		if kd == nativeobj.KString {
+			let sVal = if op == "quoted" { try unquoteStr(*st, vStr) } else { vStr }
+			let d = temp(st, t)
+			emit(st, nativeobj.ConstStr{Dst: d, V: sVal}, at)
+			return d
+		}
+		if kd == nativeobj.KBool {
+			let bVal = if vStr == "true" { 1 } else if vStr == "false" { 0 } else { return nativeobj.Malformed{Why: "\(st.fname): bool constant \(vStr)"} }
+			let d = temp(st, t)
+			emit(st, nativeobj.Const{Dst: d, V: bVal}, at)
+			return d
+		}
+		if !nativeobj.KindIsInt(kd) {
+			return refuse(*st, "constant of type \(ts)")
+		}
+		let v = try parseIntLiteral(*st, vStr, kd)
+		let d = temp(st, t)
+		emit(st, nativeobj.Const{Dst: d, V: v}, at)
+		d
+	case "zero":
+		let ts = try text(*st, try word(*st, id, 0))
+		let t = try resolveType(&st.tp, ts)
+		let d = temp(st, t)
+		emit(st, nativeobj.Zero{Dst: d}, at)
+		d
+	case "conv":
+		let ts = try text(*st, try word(*st, id, 0))
+		let t = try resolveType(&st.tp, ts)
+		let src = try value(st, try word(*st, id, 1))
+		let stT = (*st).slots[src]
+		if !validConvert((*st).tp.defs, t, stT) {
+			return refuse(*st, "conversion to \(ts)")
+		}
+		let d = temp(st, t)
+		emit(st, nativeobj.Convert{Dst: d, Src: src}, at)
+		d
+	case "len":
+		let src = try value(st, try word(*st, id, 0))
+		let sk = (*st).tp.defs[(*st).slots[src]].Kind
+		if sk != nativeobj.KString && sk != nativeobj.KSlice {
+			return refuse(*st, "len on kind \(sk)")
+		}
+		let intT = try resolveType(&st.tp, "int")
+		let d = temp(st, intT)
+		emit(st, nativeobj.Len{Dst: d, Src: src}, at)
+		d
+	case "un":
+		let op = try text(*st, try word(*st, id, 0))
+		if op == "!" {
+			return try boolValue(st, id)
+		}
+		let inner = try word(*st, id, 1)
+		let x = try value(st, inner)
+		let xt = (*st).slots[x]
+		let xk = (*st).tp.defs[xt].Kind
+		if !nativeobj.KindIsInt(xk) {
+			return refuse(*st, "unary operator \(op) on non-int")
+		}
+		match op {
+		case "+":
+			x
+		case "-":
+			let z = temp(st, xt)
+			emit(st, nativeobj.Const{Dst: z, V: 0}, at)
+			let d = temp(st, xt)
+			emit(st, nativeobj.Arith{Dst: d, Kind: nativeobj.ASub, A: z, B: x}, at)
+			d
+		case "^":
+			let neg = temp(st, xt)
+			emit(st, nativeobj.Const{Dst: neg, V: -1}, at)
+			let d = temp(st, xt)
+			emit(st, nativeobj.Arith{Dst: d, Kind: nativeobj.AXor, A: x, B: neg}, at)
+			d
+		case _:
+			return refuse(*st, "unary operator \(op)")
+		}
+	case "bin":
+		let op = try text(*st, try word(*st, id, 0))
+		if op == "&&" || op == "||" || op == "<" || op == ">" || op == ">=" || op == "<=" || op == "==" || op == "!=" {
+			return try boolValue(st, id)
+		}
+		let kind = try arithOf(*st, op)
+		let a = try value(st, try word(*st, id, 1))
+		let b = try value(st, try word(*st, id, 2))
+		let atT = (*st).slots[a]
+		let ak = (*st).tp.defs[atT].Kind
+		let bk = (*st).tp.defs[(*st).slots[b]].Kind
+		if kind == nativeobj.AShl || kind == nativeobj.AShr {
+			if !nativeobj.KindIsInt(ak) || !nativeobj.KindIsInt(bk) {
+				return refuse(*st, "shift on non-integer")
+			}
+		} else if !(nativeobj.KindIsInt(ak) && (*st).slots[b] == atT) && !(kind == nativeobj.AAdd && ak == nativeobj.KString && bk == nativeobj.KString) {
+			return refuse(*st, "operator \(op) type mismatch")
+		}
+		let d = temp(st, atT)
+		emit(st, nativeobj.Arith{Dst: d, Kind: kind, A: a, B: b}, at)
+		d
+	case "lit":
+		let ts = try text(*st, try word(*st, id, 0))
+		let t = try resolveType(&st.tp, ts)
+		let elems = try list(*st, try word(*st, id, 1))
+		let keys = try list(*st, try word(*st, id, 2))
+		let td = (*st).tp.defs[t]
+		if td.Kind == nativeobj.KSlice {
+			if keys.Len() != 0 {
+				return refuse(*st, "keyed slice literal")
+			}
+			let mut vals = slices.WithCapacity[int](elems.Len())
+			for e in elems {
+				let v = try value(st, e)
+				if (*st).slots[v] != td.Elem {
+					return refuse(*st, "slice element type mismatch")
+				}
+				vals = vals.Append(v)
+			}
+			let d = temp(st, t)
+			emit(st, nativeobj.SliceLit{Dst: d, Elems: vals}, at)
+			return d
+		}
+		if td.Kind == nativeobj.KStruct {
+			if keys.Len() != elems.Len() || elems.Len() != td.Fields.Len() {
+				return refuse(*st, "record literal \(ts) arity mismatch")
+			}
+			let mut vals = slices.Repeat[int]([]int{-1}, td.Fields.Len())
+			for i, e in elems {
+				let kName = try text(*st, keys[i])
+				let (fi, ft) = try fieldLookup(*st, t, kName)
+				if vals[fi] >= 0 {
+					return nativeobj.Malformed{Why: "\(st.fname): duplicate field \(kName) in literal"}
+				}
+				let vs = try value(st, e)
+				if (*st).slots[vs] != ft {
+					return refuse(*st, "record literal field \(kName) type mismatch")
+				}
+				vals[fi] = vs
+			}
+			let d = temp(st, t)
+			emit(st, nativeobj.RecordLit{Dst: d, Vals: vals}, at)
+			return d
+		}
+		return refuse(*st, "literal of \(ts)")
+	case "field":
+		let base = try value(st, try word(*st, id, 0))
+		let fname = try text(*st, try word(*st, id, 1))
+		if (*st).tp.defs[(*st).slots[base]].Kind == nativeobj.KUnion {
+			if fname != "tag" {
+				return refuse(*st, "field \(fname) of a flat union")
+			}
+			let d = temp(st, try resolveType(&st.tp, "uint8"))
+			emit(st, nativeobj.UnionTag{Dst: d, Src: base}, at)
+			return d
+		}
+		let (fi, ft) = try fieldLookup(*st, (*st).slots[base], fname)
+		let d = temp(st, ft)
+		emit(st, nativeobj.FieldGet{Dst: d, Base: base, Field: fi}, at)
+		d
+	case "index":
+		try indexExpr(st, id)
+	case "slice":
+		try sliceExpr(st, id)
+	case "append":
+		try appendExpr(st, id)
+	case "nil":
+		let ts = try text(*st, try word(*st, id, 0))
+		let t = try resolveType(&st.tp, ts)
+		let d = temp(st, t)
+		emit(st, nativeobj.Zero{Dst: d}, at)
+		d
+	case "global":
+		let name = try text(*st, try word(*st, id, 0))
+		let gi = try globalLookup(st, name)
+		let d = temp(st, (*st).globals.types[gi])
+		emit(st, nativeobj.GetGlobal{Dst: d, Global: gi}, at)
+		d
+	case "toiface":
+		let ts = try text(*st, try word(*st, id, 0))
+		let dstT = try resolveType(&st.tp, ts)
+		if (*st).tp.defs[dstT].Kind != nativeobj.KIface {
+			return refuse(*st, "toiface target \(ts) is not interface")
+		}
+		let src = try value(st, try word(*st, id, 1))
+		if (*st).slots[src] == dstT {
+			return src
+		}
+		let d = temp(st, dstT)
+		emit(st, nativeobj.MakeIface{Dst: d, Src: src}, at)
+		d
+	case "assert":
+		let ts = try text(*st, try word(*st, id, 0))
+		let targetT = try resolveType(&st.tp, ts)
+		let ifaceSlot = try value(st, try word(*st, id, 1))
+		if (*st).tp.defs[(*st).slots[ifaceSlot]].Kind != nativeobj.KIface {
+			return refuse(*st, "type assert on non-interface")
+		}
+		let d = temp(st, targetT)
+		emit(st, nativeobj.IfaceData{Dst: d, Iface: ifaceSlot}, at)
+		d
+	case "func":
+		try funcExpr(st, id)
+	case "addr":
+		let xNode = try word(*st, id, 0)
+		let xk = kindName(*st, xNode)
+		if xk == "local" {
+			let loc = try local(*st, try word(*st, xNode, 0))
+			let ptrT = ptrTypeOf(&st.tp, (*st).slots[loc])
+			let d = temp(st, ptrT)
+			emit(st, nativeobj.AddrOf{Dst: d, Of: loc}, at)
+			return d
+		}
+		if xk == "lit" {
+			let vSlot = try value(st, xNode)
+			let ptrT = ptrTypeOf(&st.tp, (*st).slots[vSlot])
+			let d = temp(st, ptrT)
+			emit(st, nativeobj.AddrOf{Dst: d, Of: vSlot}, at)
+			return d
+		}
+		return refuse(*st, "address of \(xk)")
+	case "deref":
+		let ptr = try value(st, try word(*st, id, 0))
+		let ptd = (*st).tp.defs[(*st).slots[ptr]]
+		if ptd.Kind != nativeobj.KPtr {
+			return refuse(*st, "dereference of non-pointer")
+		}
+		let d = temp(st, ptd.Elem)
+		emit(st, nativeobj.Load{Dst: d, Ptr: ptr}, at)
+		d
+	case "call":
+		try callExpr(st, id, true)
+	case "pcall":
+		try pcallExpr(st, id, true)
+	case "mcall":
+		try mcallExpr(st, id, true)
+	case "vcall":
+		try vcallExpr(st, id, true)
+	case _:
+		return refuse(*st, "expression \(k)")
+	}
+}
+
+func branch(st mut fstate, id uint32, yes int, no int) fails nativeobj.Refused | nativeobj.Malformed {
+	let k = kindName(*st, id)
+	let at = line(*st, id)
+	if k == "const" {
+		if try text(*st, try word(*st, id, 0)) != "bool" {
+			return refuse(*st, "constant condition")
+		}
+		let v = try text(*st, try word(*st, id, 1))
+		if v == "true" {
+			emit(st, nativeobj.Jump{To: yes}, at)
+		} else if v == "false" {
+			emit(st, nativeobj.Jump{To: no}, at)
+		} else {
+			return nativeobj.Malformed{Why: "\(st.fname): bool constant \(v)"}
+		}
+		return
+	}
+	if k == "un" {
+		let op = try text(*st, try word(*st, id, 0))
+		if op == "!" {
+			try branch(st, try word(*st, id, 1), no, yes)
+			return
+		}
+		return refuse(*st, "condition unary operator \(op)")
+	}
+	if k == "bin" {
+		let op = try text(*st, try word(*st, id, 0))
+		if op == "&&" {
+			let mid = label(st)
+			try branch(st, try word(*st, id, 1), mid, no)
+			emit(st, nativeobj.Label{Id: mid}, at)
+			try branch(st, try word(*st, id, 2), yes, no)
+			return
+		}
+		if op == "||" {
+			let mid = label(st)
+			try branch(st, try word(*st, id, 1), yes, mid)
+			emit(st, nativeobj.Label{Id: mid}, at)
+			try branch(st, try word(*st, id, 2), yes, no)
+			return
+		}
+		let a = try value(st, try word(*st, id, 1))
+		let b = try value(st, try word(*st, id, 2))
+		let ak = (*st).tp.defs[(*st).slots[a]].Kind
+		if (*st).slots[a] != (*st).slots[b] {
+			return refuse(*st, "comparison operand type mismatch")
+		}
+		if !nativeobj.KindIsInt(ak) && ak != nativeobj.KString && !((op == "==" || op == "!=") && (ak == nativeobj.KBool || ak == nativeobj.KPtr || ak == nativeobj.KFunc || ak == nativeobj.KIface)) {
+			return refuse(*st, "comparison \(op) on unsupported kind")
+		}
+		let j = match op {
+		case "<":
+			nativeobj.JumpIf{Cond: nativeobj.CLt, A: a, B: b, To: yes}
+		case ">":
+			nativeobj.JumpIf{Cond: nativeobj.CLt, A: b, B: a, To: yes}
+		case ">=":
+			nativeobj.JumpIf{Cond: nativeobj.CGe, A: a, B: b, To: yes}
+		case "<=":
+			nativeobj.JumpIf{Cond: nativeobj.CGe, A: b, B: a, To: yes}
+		case "==":
+			nativeobj.JumpIf{Cond: nativeobj.CEq, A: a, B: b, To: yes}
+		case "!=":
+			nativeobj.JumpIf{Cond: nativeobj.CNe, A: a, B: b, To: yes}
+		case _:
+			return refuse(*st, "condition operator \(op)")
+		}
+		emit(st, j, at)
+		emit(st, nativeobj.Jump{To: no}, at)
+		return
+	}
+	let v = try value(st, id)
+	if (*st).tp.defs[(*st).slots[v]].Kind != nativeobj.KBool {
+		return refuse(*st, "non-bool condition")
+	}
+	let bZero = temp(st, (*st).slots[v])
+	emit(st, nativeobj.Const{Dst: bZero, V: 0}, at)
+	emit(st, nativeobj.JumpIf{Cond: nativeobj.CNe, A: v, B: bZero, To: yes}, at)
+	emit(st, nativeobj.Jump{To: no}, at)
+}
+
+func evalIgnored(st mut fstate, id uint32) fails nativeobj.Refused | nativeobj.Malformed {
+	let k = kindName(*st, id)
+	if k == "call" {
+		let _ = try callExpr(st, id, false)
+	} else if k == "pcall" {
+		let _ = try pcallExpr(st, id, false)
+	} else if k == "mcall" {
+		let _ = try mcallExpr(st, id, false)
+	} else if k == "vcall" {
+		let _ = try vcallExpr(st, id, false)
+	} else {
+		let _ = try value(st, id)
+	}
+}
+
+func storePlace(st mut fstate, lhsNode uint32, op string, rhsNode uint32, at int) fails nativeobj.Refused | nativeobj.Malformed {
+	let rhs = try value(st, rhsNode)
+	let lhsKind = kindName(*st, lhsNode)
+	if lhsKind == "global" {
+		let name = try text(*st, try word(*st, lhsNode, 0))
+		let gi = try globalLookup(st, name)
+		if !(*st).globals.isLocal[gi] {
+			return refuse(*st, "store to foreign global \(name)")
+		}
+		let gt = (*st).globals.types[gi]
+		let mut nextVal = rhs
+		if op != "" {
+			let gk = (*st).tp.defs[gt].Kind
+			let ak = try arithOf(*st, op)
+			if !(nativeobj.KindIsInt(gk) || (ak == nativeobj.AAdd && gk == nativeobj.KString)) {
+				return refuse(*st, "compound store \(op) to global \(name)")
+			}
+			let old = temp(st, gt)
+			emit(st, nativeobj.GetGlobal{Dst: old, Global: gi}, at)
+			let next = temp(st, gt)
+			emit(st, nativeobj.Arith{Dst: next, Kind: ak, A: old, B: rhs}, at)
+			nextVal = next
+		}
+		if (*st).slots[nextVal] != gt {
+			return refuse(*st, "global \(name) store type mismatch")
+		}
+		emit(st, nativeobj.SetGlobal{Global: gi, Src: nextVal}, at)
+		return
+	}
+	if lhsKind == "deref" {
+		let ptr = try value(st, try word(*st, lhsNode, 0))
+		let ptd = (*st).tp.defs[(*st).slots[ptr]]
+		if ptd.Kind != nativeobj.KPtr {
+			return refuse(*st, "store deref of non-pointer")
+		}
+		let elemT = ptd.Elem
+		let mut nextVal = rhs
+		if op != "" {
+			let old = temp(st, elemT)
+			emit(st, nativeobj.Load{Dst: old, Ptr: ptr}, at)
+			let next = temp(st, elemT)
+			emit(st, nativeobj.Arith{Dst: next, Kind: try arithOf(*st, op), A: old, B: rhs}, at)
+			nextVal = next
+		}
+		if hasPtrs((*st).tp.defs, elemT) {
+			emit(st, nativeobj.StorePtr{Ptr: ptr, Val: nextVal}, at)
+		} else {
+			emit(st, nativeobj.Store{Ptr: ptr, Val: nextVal}, at)
+		}
+		return
+	}
+	if lhsKind == "field" {
+		let baseNode = try word(*st, lhsNode, 0)
+		let fname = try text(*st, try word(*st, lhsNode, 1))
+		let baseK = kindName(*st, baseNode)
+		let recPtr = if baseK == "deref" {
+			try value(st, try word(*st, baseNode, 0))
+		} else if baseK == "local" {
+			let loc = try local(*st, try word(*st, baseNode, 0))
+			let lt = (*st).slots[loc]
+			if (*st).tp.defs[lt].Kind == nativeobj.KPtr {
+				loc
+			} else if (*st).tp.defs[lt].Kind == nativeobj.KStruct {
+				let ptrT = ptrTypeOf(&st.tp, lt)
+				let p = temp(st, ptrT)
+				emit(st, nativeobj.AddrOf{Dst: p, Of: loc}, at)
+				p
+			} else {
+				return refuse(*st, "field store base local is not record or pointer")
+			}
+		} else {
+			let bVal = try value(st, baseNode)
+			if (*st).tp.defs[(*st).slots[bVal]].Kind != nativeobj.KPtr {
+				return refuse(*st, "field store through non-pointer base \(baseK)")
+			}
+			bVal
+		}
+		let (fi, ft) = try fieldLookup(*st, (*st).slots[recPtr], fname)
+		let mut nextVal = rhs
+		if op != "" {
+			let old = temp(st, ft)
+			emit(st, nativeobj.FieldGet{Dst: old, Base: recPtr, Field: fi}, at)
+			let next = temp(st, ft)
+			emit(st, nativeobj.Arith{Dst: next, Kind: try arithOf(*st, op), A: old, B: rhs}, at)
+			nextVal = next
+		}
+		if (*st).slots[nextVal] != ft {
+			return refuse(*st, "field store \(fname) value type mismatch")
+		}
+		emit(st, nativeobj.FieldSet{Ptr: recPtr, Field: fi, Val: nextVal}, at)
+		return
+	}
+	refuse(*st, "store target \(lhsKind)")
+}
+
+func stmtList(st mut fstate, xs []uint32) fails nativeobj.Refused | nativeobj.Malformed {
+	for s in xs {
+		try statement(st, s)
+	}
+}
+
+func block(st mut fstate, q uint32) fails nativeobj.Refused | nativeobj.Malformed {
+	try stmtList(st, try list(*st, q))
+}
+
+func statement(st mut fstate, id uint32) fails nativeobj.Refused | nativeobj.Malformed {
+	let k = kindName(*st, id)
+	let at = line(*st, id)
+	match k {
+	case "def":
+		let dst = try local(*st, try word(*st, id, 0))
+		move(st, dst, try value(st, try word(*st, id, 1)), at)
+	case "def2":
+		let d0 = try local(*st, try word(*st, id, 0))
+		let w1 = try word(*st, id, 1)
+		let d1 = if w1 == 0 { -1 } else { try local(*st, w1-1) }
+		let xNode = try word(*st, id, 2)
+		let xk = kindName(*st, xNode)
+		if xk == "call" {
+			let _ = try callExprWithDsts(st, xNode, []int{d0, d1}, false)
+		} else if xk == "pcall" {
+			let _ = try pcallExprWithDsts(st, xNode, []int{d0, d1}, false)
+		} else if xk == "mcall" {
+			let _ = try mcallExprWithDsts(st, xNode, []int{d0, d1}, false)
+		} else if xk == "vcall" {
+			let _ = try vcallExprWithDsts(st, xNode, []int{d0, d1}, false)
+		} else if xk == "assert" {
+			let ts = try text(*st, try word(*st, xNode, 0))
+			let targetT = try resolveType(&st.tp, ts)
+			let ifaceSlot = try value(st, try word(*st, xNode, 1))
+			if (*st).tp.defs[(*st).slots[ifaceSlot]].Kind != nativeobj.KIface {
+				return refuse(*st, "type assert on non-interface")
+			}
+			let boolT = try resolveType(&st.tp, "bool")
+			let okSlot = temp(st, boolT)
+			emit(st, nativeobj.IfaceIs{Dst: okSlot, Iface: ifaceSlot, ConcreteType: targetT}, at)
+			let zBool = temp(st, boolT)
+			emit(st, nativeobj.Const{Dst: zBool, V: 0}, at)
+			let yes = label(st)
+			let no = label(st)
+			let end = label(st)
+			emit(st, nativeobj.JumpIf{Cond: nativeobj.CNe, A: okSlot, B: zBool, To: yes}, at)
+			emit(st, nativeobj.Jump{To: no}, at)
+			emit(st, nativeobj.Label{Id: yes}, at)
+			let ext = temp(st, targetT)
+			emit(st, nativeobj.IfaceData{Dst: ext, Iface: ifaceSlot}, at)
+			move(st, d0, ext, at)
+			if d1 >= 0 {
+				emit(st, nativeobj.Const{Dst: d1, V: 1}, at)
+			}
+			emit(st, nativeobj.Jump{To: end}, at)
+			emit(st, nativeobj.Label{Id: no}, at)
+			emit(st, nativeobj.Zero{Dst: d0}, at)
+			if d1 >= 0 {
+				emit(st, nativeobj.Const{Dst: d1, V: 0}, at)
+			}
+			emit(st, nativeobj.Label{Id: end}, at)
+		} else {
+			return refuse(*st, "def2 on \(xk)")
+		}
+	case "var":
+		let dst = try local(*st, try word(*st, id, 0))
+		emit(st, nativeobj.Zero{Dst: dst}, at)
+	case "set":
+		let dst = try local(*st, try word(*st, id, 0))
+		let src = try value(st, try word(*st, id, 1))
+		let op = try text(*st, try word(*st, id, 2))
+		if op == "" {
+			move(st, dst, src, at)
+		} else {
+			let dt = (*st).slots[dst]
+			let dk = (*st).tp.defs[dt].Kind
+			let ak = try arithOf(*st, op)
+			if !(nativeobj.KindIsInt(dk) || (ak == nativeobj.AAdd && dk == nativeobj.KString)) {
+				return refuse(*st, "compound assignment \(op) on non-scalar")
+			}
+			emit(st, nativeobj.Arith{Dst: dst, Kind: ak, A: dst, B: src}, at)
+		}
+	case "store":
+		try storePlace(st, try word(*st, id, 0), try text(*st, try word(*st, id, 1)), try word(*st, id, 2), at)
+	case "ret":
+		let x = try word(*st, id, 0)
+		if (*st).errSig {
+			let zeroErr = temp(st, (*st).errType)
+			emit(st, nativeobj.Zero{Dst: zeroErr}, at)
+			if (*st).results.Len() == 1 {
+				if x != 0 {
+					return refuse(*st, "unexpected return value in fallible unit function")
+				}
+				emit(st, nativeobj.Return{Vals: []int{zeroErr}}, at)
+			} else {
+				if x == 0 {
+					return nativeobj.Malformed{Why: "\(st.fname): missing return value"}
+				}
+				let v = try value(st, x)
+				if (*st).slots[v] != (*st).results[0] {
+					return refuse(*st, "return value type mismatch")
+				}
+				emit(st, nativeobj.Return{Vals: []int{v, zeroErr}}, at)
+			}
+		} else if x == 0 {
+			emit(st, nativeobj.Return{Vals: []int{}}, at)
+		} else {
+			emit(st, nativeobj.Return{Vals: []int{try value(st, x)}}, at)
+		}
+	case "fail":
+		if !(*st).errSig {
+			return refuse(*st, "fail outside fallible function")
+		}
+		let ex = try value(st, try word(*st, id, 0))
+		let errSlot = if (*st).slots[ex] == (*st).errType {
+			ex
+		} else {
+			let e = temp(st, (*st).errType)
+			emit(st, nativeobj.MakeIface{Dst: e, Src: ex}, at)
+			e
+		}
+		if (*st).results.Len() == 1 {
+			emit(st, nativeobj.Return{Vals: []int{errSlot}}, at)
+		} else {
+			let z = temp(st, (*st).results[0])
+			emit(st, nativeobj.Zero{Dst: z}, at)
+			emit(st, nativeobj.Return{Vals: []int{z, errSlot}}, at)
+		}
+	case "tswitch":
+		let ifaceSlot = try value(st, try word(*st, id, 0))
+		let ifaceT = (*st).slots[ifaceSlot]
+		if (*st).tp.defs[ifaceT].Kind != nativeobj.KIface {
+			return refuse(*st, "tswitch on non-interface")
+		}
+		let elseStmts = try list(*st, try word(*st, id, 1))
+		let caseIDs = try list(*st, try word(*st, id, 4))
+		let boolT = try resolveType(&st.tp, "bool")
+		let zBool = temp(st, boolT)
+		emit(st, nativeobj.Const{Dst: zBool, V: 0}, at)
+		let zIface = temp(st, ifaceT)
+		emit(st, nativeobj.Zero{Dst: zIface}, at)
+		let endLbl = label(st)
+		let mut defStmts = []uint32{}
+		let mut hasDef = false
+		for cid in caseIDs {
+			let isDef = try word(*st, cid, 3) != 0
+			if isDef {
+				hasDef = true
+				defStmts = try list(*st, try word(*st, cid, 1))
+				continue
+			}
+			let typesList = try list(*st, try word(*st, cid, 0))
+			let bodyList = try list(*st, try word(*st, cid, 1))
+			let hitLbl = label(st)
+			let nextLbl = label(st)
+			for tsID in typesList {
+				let tName = try text(*st, tsID)
+				if tName == "nil" {
+					emit(st, nativeobj.JumpIf{Cond: nativeobj.CEq, A: ifaceSlot, B: zIface, To: hitLbl}, at)
+				} else {
+					let ct = try resolveType(&st.tp, tName)
+					let okS = temp(st, boolT)
+					emit(st, nativeobj.IfaceIs{Dst: okS, Iface: ifaceSlot, ConcreteType: ct}, at)
+					emit(st, nativeobj.JumpIf{Cond: nativeobj.CNe, A: okS, B: zBool, To: hitLbl}, at)
+				}
+			}
+			emit(st, nativeobj.Jump{To: nextLbl}, at)
+			emit(st, nativeobj.Label{Id: hitLbl}, at)
+			try stmtList(st, bodyList)
+			emit(st, nativeobj.Jump{To: endLbl}, at)
+			emit(st, nativeobj.Label{Id: nextLbl}, at)
+		}
+		if hasDef {
+			try stmtList(st, defStmts)
+		} else if elseStmts.Len() > 0 {
+			try stmtList(st, elseStmts)
+		}
+		emit(st, nativeobj.Label{Id: endLbl}, at)
+	case "switch":
+		let subject = try value(st, try word(*st, id, 0))
+		let fallback = try list(*st, try word(*st, id, 1))
+		let caseIDs = try list(*st, try word(*st, id, 4))
+		let endLbl = label(st)
+		let mut hits = []int{}
+		let mut defStmts = []uint32{}
+		let mut hasDef = false
+		for cid in caseIDs {
+			if try word(*st, cid, 3) != 0 {
+				hasDef = true
+				defStmts = try list(*st, try word(*st, cid, 1))
+				hits = hits.Append(-1)
+				continue
+			}
+			let hit = label(st)
+			for v in try list(*st, try word(*st, cid, 2)) {
+				let vs = try value(st, v)
+				if (*st).slots[vs] != (*st).slots[subject] {
+					return refuse(*st, "switch case of another type than its subject")
+				}
+				emit(st, nativeobj.JumpIf{Cond: nativeobj.CEq, A: subject, B: vs, To: hit}, at)
+			}
+			hits = hits.Append(hit)
+		}
+		try stmtList(st, if hasDef { defStmts } else { fallback })
+		emit(st, nativeobj.Jump{To: endLbl}, at)
+		for ci, cid in caseIDs {
+			if hits[ci] < 0 {
+				continue
+			}
+			emit(st, nativeobj.Label{Id: hits[ci]}, at)
+			try stmtList(st, try list(*st, try word(*st, cid, 1)))
+			emit(st, nativeobj.Jump{To: endLbl}, at)
+		}
+		emit(st, nativeobj.Label{Id: endLbl}, at)
+	case "panic":
+		let x = try word(*st, id, 0)
+		let why = if kindName(*st, x) == "const" {
+			try text(*st, try word(*st, x, 1))
+		} else {
+			let _ = try value(st, x)
+			"panic"
+		}
+		emit(st, nativeobj.Trap{Why: why}, at)
+	case "expr", "discard":
+		try evalIgnored(st, try word(*st, id, 0))
+	case "block":
+		try block(st, try word(*st, id, 0))
+	case "if":
+		let els = try list(*st, try word(*st, id, 2))
+		let yes = label(st)
+		let end = label(st)
+		if els.Len() == 0 {
+			try branch(st, try word(*st, id, 0), yes, end)
+			emit(st, nativeobj.Label{Id: yes}, at)
+			try block(st, try word(*st, id, 1))
+			emit(st, nativeobj.Label{Id: end}, at)
+		} else {
+			let no = label(st)
+			try branch(st, try word(*st, id, 0), yes, no)
+			emit(st, nativeobj.Label{Id: yes}, at)
+			try block(st, try word(*st, id, 1))
+			emit(st, nativeobj.Jump{To: end}, at)
+			emit(st, nativeobj.Label{Id: no}, at)
+			try stmtList(st, els)
+			emit(st, nativeobj.Label{Id: end}, at)
+		}
+	case "while":
+		if try text(*st, try word(*st, id, 3)) != "" {
+			return refuse(*st, "labelled loop")
+		}
+		let cond = try word(*st, id, 0)
+		let bodyStmts = try list(*st, try word(*st, id, 1))
+		let top = label(st)
+		let end = label(st)
+		if cond == 0 {
+			emit(st, nativeobj.Label{Id: top}, at)
+			pushLoop(st, top, end)
+			try stmtList(st, bodyStmts)
+			popLoop(st)
+			emit(st, nativeobj.Jump{To: top}, at)
+			emit(st, nativeobj.Label{Id: end}, at)
+		} else {
+			let body = label(st)
+			emit(st, nativeobj.Label{Id: top}, at)
+			try branch(st, cond, body, end)
+			emit(st, nativeobj.Label{Id: body}, at)
+			pushLoop(st, top, end)
+			try stmtList(st, bodyStmts)
+			popLoop(st)
+			emit(st, nativeobj.Jump{To: top}, at)
+			emit(st, nativeobj.Label{Id: end}, at)
+		}
+	case "range":
+		if try text(*st, try word(*st, id, 5)) != "" {
+			return refuse(*st, "labelled loop")
+		}
+		let keyWord = try word(*st, id, 0)
+		let valWord = try word(*st, id, 1)
+		let srcNode = try word(*st, id, 2)
+		let srcSlot = try value(st, srcNode)
+		let srcT = (*st).slots[srcSlot]
+		let srcKind = (*st).tp.defs[srcT].Kind
+		if nativeobj.KindIsInt(srcKind) {
+			if keyWord == 0 || valWord != 0 {
+				return refuse(*st, "range loop")
+			}
+			let iv = try local(*st, keyWord-1)
+			let ivT = (*st).slots[iv]
+			let bound = temp(st, ivT)
+			move(st, bound, srcSlot, at)
+			emit(st, nativeobj.Const{Dst: iv, V: 0}, at)
+			let bodyStmts = try list(*st, try word(*st, id, 3))
+			let top = label(st)
+			let body = label(st)
+			let step = label(st)
+			let end = label(st)
+			emit(st, nativeobj.Label{Id: top}, at)
+			emit(st, nativeobj.JumpIf{Cond: nativeobj.CLt, A: iv, B: bound, To: body}, at)
+			emit(st, nativeobj.Jump{To: end}, at)
+			emit(st, nativeobj.Label{Id: body}, at)
+			pushLoop(st, step, end)
+			try stmtList(st, bodyStmts)
+			popLoop(st)
+			emit(st, nativeobj.Label{Id: step}, at)
+			let one = temp(st, ivT)
+			emit(st, nativeobj.Const{Dst: one, V: 1}, at)
+			emit(st, nativeobj.Arith{Dst: iv, Kind: nativeobj.AAdd, A: iv, B: one}, at)
+			emit(st, nativeobj.Jump{To: top}, at)
+			emit(st, nativeobj.Label{Id: end}, at)
+			return
+		}
+		if srcKind == nativeobj.KSlice {
+			let intT = try resolveType(&st.tp, "int")
+			let bound = temp(st, intT)
+			emit(st, nativeobj.Len{Dst: bound, Src: srcSlot}, at)
+			let iv = if keyWord != 0 { try local(*st, keyWord-1) } else { temp(st, intT) }
+			emit(st, nativeobj.Const{Dst: iv, V: 0}, at)
+			let elemSlot = if valWord != 0 { try local(*st, valWord-1) } else { -1 }
+			let bodyStmts = try list(*st, try word(*st, id, 3))
+			let top = label(st)
+			let body = label(st)
+			let step = label(st)
+			let end = label(st)
+			emit(st, nativeobj.Label{Id: top}, at)
+			emit(st, nativeobj.JumpIf{Cond: nativeobj.CLt, A: iv, B: bound, To: body}, at)
+			emit(st, nativeobj.Jump{To: end}, at)
+			emit(st, nativeobj.Label{Id: body}, at)
+			if elemSlot >= 0 {
+				emit(st, nativeobj.Index{Dst: elemSlot, Slice: srcSlot, Idx: iv}, at)
+			}
+			pushLoop(st, step, end)
+			try stmtList(st, bodyStmts)
+			popLoop(st)
+			emit(st, nativeobj.Label{Id: step}, at)
+			let one = temp(st, intT)
+			emit(st, nativeobj.Const{Dst: one, V: 1}, at)
+			emit(st, nativeobj.Arith{Dst: iv, Kind: nativeobj.AAdd, A: iv, B: one}, at)
+			emit(st, nativeobj.Jump{To: top}, at)
+			emit(st, nativeobj.Label{Id: end}, at)
+			return
+		}
+		return refuse(*st, "range loop over kind \(srcKind)")
+	case "break":
+		if try text(*st, try word(*st, id, 0)) != "" {
+			return refuse(*st, "labelled break")
+		}
+		if (*st).loopEnd.Len() == 0 {
+			return nativeobj.Malformed{Why: "\(st.fname): break outside loop"}
+		}
+		emit(st, nativeobj.Jump{To: (*st).loopEnd[(*st).loopEnd.Len()-1]}, at)
+	case "continue":
+		if (*st).loopTop.Len() == 0 {
+			return nativeobj.Malformed{Why: "\(st.fname): continue outside loop"}
+		}
+		emit(st, nativeobj.Jump{To: (*st).loopTop[(*st).loopTop.Len()-1]}, at)
+	case _:
+		return refuse(*st, "statement \(k)")
+	}
+}
+
+func buildGlobals(u Unit, tp mut typePool) (globalTable, []nativeobj.Global) fails nativeobj.Refused {
+	let mut byKey = Map[string, int]{}
+	let mut types = []int{}
+	let mut impIdx = []int{}
+	let mut isLocal = []bool{}
+	let mut raw = []nativeobj.Global{}
+	for g in u.Globals {
+		let gt = try resolveType(tp, g.Type)
+		let idx = raw.Len()
+		raw = raw.Append(nativeobj.LocalGlobal(g.Name, gt))
+		types = types.Append(gt)
+		impIdx = impIdx.Append(-1)
+		isLocal = isLocal.Append(true)
+		byKey[g.Name] = idx
+		byKey[u.Path+"."+g.Name] = idx
+	}
+	for k, imp in u.Imports {
+		let alias = pkgAlias(imp.Path)
+		for g in imp.Globals {
+			let gt = try resolveType(tp, g.Type)
+			let idx = raw.Len()
+			raw = raw.Append(nativeobj.ForeignGlobal(imp.Path, g.Name, gt))
+			types = types.Append(gt)
+			impIdx = impIdx.Append(k)
+			isLocal = isLocal.Append(false)
+			byKey[imp.Path+"."+g.Name] = idx
+			byKey[alias+"__"+g.Name] = idx
+		}
+	}
+	(globalTable{byKey: byKey, types: types, impIdx: impIdx, isLocal: isLocal}, raw)
+}
+
+func remapGlobalOps(ops []nativeobj.Op, remap []int) []nativeobj.Op {
+	let mut out = slices.WithCapacity[nativeobj.Op](ops.Len())
+	for op in ops {
+		match op {
+		case nativeobj.GetGlobal as g:
+			out = out.Append(nativeobj.GetGlobal{Dst: g.Dst, Global: remap[g.Global]})
+		case nativeobj.SetGlobal as g:
+			out = out.Append(nativeobj.SetGlobal{Global: remap[g.Global], Src: g.Src})
+		case _:
+			out = out.Append(op)
+		}
+	}
+	out
+}
+
+func buildCallees(u Unit, tp mut typePool) Map[string, calleeInfo] fails nativeobj.Refused | nativeobj.Malformed {
+	let mut out = Map[string, calleeInfo]{}
+	for fi, f in u.IR.Funcs {
+		if int(f.Name) >= u.IR.Strs.Len() {
+			return nativeobj.Malformed{Why: "function name index \(f.Name) past the file's texts"}
+		}
+		let name = u.IR.Strs[int(f.Name)]
+		let sig = u.Sigs[fi]
+		let mut ps = slices.WithCapacity[int](sig.Params.Len())
+		for s in sig.Params {
+			ps = ps.Append(try resolveType(tp, s))
+		}
+		let mut rs = slices.WithCapacity[int](sig.Results.Len())
+		for s in sig.Results {
+			rs = rs.Append(try resolveType(tp, s))
+		}
+		let isInit = hasStrItem(u.Inits, name)
+		out[name] = calleeInfo{target: u.Path + "." + name, shortName: if isInit { "init" } else { name }, impIdx: -1, params: ps, results: rs}
+	}
+	for impIdx, imp in u.Imports {
+		let alias = pkgAlias(imp.Path)
+		for ff in imp.Funcs {
+			let mut ps = slices.WithCapacity[int](ff.Sig.Params.Len())
+			for s in ff.Sig.Params {
+				ps = ps.Append(try resolveType(tp, s))
+			}
+			let mut rs = slices.WithCapacity[int](ff.Sig.Results.Len())
+			for s in ff.Sig.Results {
+				rs = rs.Append(try resolveType(tp, s))
+			}
+			let ci = calleeInfo{target: imp.Path + "." + ff.Name, shortName: ff.Name, impIdx: impIdx, params: ps, results: rs}
+			out[alias+"__"+ff.Name] = ci
+			out[imp.Path+"."+ff.Name] = ci
+		}
+	}
+	out
+}
+
+func hasStrItem(xs []string, s string) bool {
+	for x in xs {
+		if x == s {
+			return true
+		}
+	}
+	false
+}
+
+func function(u Unit, tp mut typePool, callees Map[string, calleeInfo], globals globalTable, foreign mut []foreignCallKey, hoisted mut []nativeobj.Func, fi int, nFiles int) nativeobj.Func fails nativeobj.Refused | nativeobj.Malformed {
+	let f = u.IR.Funcs[fi]
+	let name = u.IR.Strs[int(f.Name)]
+	let sig = u.Sigs[fi]
+	let mut st = fstate{
+		body:           f.Body,
+		strs:           u.IR.Strs,
+		fname:          name,
+		topName:        name,
+		slots:          []int{},
+		localRemap:     Map[int, int]{},
+		outerSlotTypes: []int{},
+		results:        []int{},
+		errSig:         false,
+		errType:        0,
+		ops:            []nativeobj.Op{},
+		lines:          []int{},
+		labels:         0,
+		path:           u.Path,
+		tp:             *tp,
+		callees:        callees,
+		globals:        globals,
+		foreign:        *foreign,
+		hoisted:        *hoisted,
+		loopTop:        []int{},
+		loopEnd:        []int{},
+	}
+	if name == "init" {
+		return refuse(st, "init function")
+	}
+	let isErrSig = sig.Results.Len() >= 1 && sig.Results[sig.Results.Len()-1] == "error"
+	let errTwo = sig.Results.Len() == 2 && sig.Results[1] == "error"
+	if sig.Results.Len() > 1 && !errTwo {
+		return refuse(st, "multiple results")
+	}
+	let isInit = hasStrItem(u.Inits, name)
+	if isInit && (sig.Params.Len() != 0 || sig.Results.Len() != 0) {
+		return nativeobj.Malformed{Why: "\(name): init function must take and return no values"}
+	}
+	let errT = if isErrSig { internError(&st.tp) } else { -1 }
+	st.errSig = isErrSig
+	st.errType = errT
+	let mut params = slices.WithCapacity[int](sig.Params.Len())
+	for t in sig.Params {
+		let tid = try resolveType(&st.tp, t)
+		params = params.Append(tid)
+		st.slots = st.slots.Append(tid)
+	}
+	let mut results = slices.WithCapacity[int](sig.Results.Len())
+	for t in sig.Results {
+		results = results.Append(try resolveType(&st.tp, t))
+	}
+	st.results = results
+	for l in f.Locals {
+		let ts = try text(st, l.Type)
+		let tid = try resolveType(&st.tp, ts)
+		st.slots = st.slots.Append(tid)
+	}
+	st.outerSlotTypes = st.slots
+	let first = clampLine(int(f.Pos.Line))
+	let last = clampLine(int(f.End.Line))
+	let fileIdx = if int(f.Pos.File) >= 0 && int(f.Pos.File) < nFiles { int(f.Pos.File) } else { 0 }
+	try block(&st, f.Body.Roots)
+	let mut ends = false
+	if st.ops.Len() > 0 {
+		match st.ops[st.ops.Len()-1] {
+		case nativeobj.Return, nativeobj.Jump:
+			ends = true
+		case _:
+		}
+	}
+	if !ends {
+		if results.Len() == 0 {
+			emit(&st, nativeobj.Return{Vals: []int{}}, last)
+		} else if isErrSig && results.Len() == 1 {
+			let zeroErr = temp(&st, errT)
+			emit(&st, nativeobj.Zero{Dst: zeroErr}, last)
+			emit(&st, nativeobj.Return{Vals: []int{zeroErr}}, last)
+		} else {
+			let stay = label(&st)
+			emit(&st, nativeobj.Label{Id: stay}, last)
+			emit(&st, nativeobj.Jump{To: stay}, last)
+		}
+	}
+	*tp = st.tp
+	*foreign = st.foreign
+	*hoisted = st.hoisted
+	nativeobj.Func{Name: if isInit { "init" } else { name }, Params: params, Results: results, Slots: st.slots, Ops: st.ops, Lines: st.lines, Line: first, Col: int(f.Pos.Col), File: fileIdx}
+}
+
+func fromIRWithForeign(u Unit) (nativeobj.Package, []nativeobj.ForeignFunc) fails nativeobj.Refused | nativeobj.Malformed {
+	if u.Sigs.Len() != u.IR.Funcs.Len() {
+		return nativeobj.Malformed{Why: "\(u.Sigs.Len()) signatures for \(u.IR.Funcs.Len()) functions"}
+	}
+	let files = if u.IR.Files.Len() > 0 { u.IR.Files } else { []string{u.File} }
+	let mut tp = newTypePool(u.Imports.Len())
+	try registerRecords(&tp, u)
+	let (globals, rawGlobals) = try buildGlobals(u, &tp)
+	let callees = try buildCallees(u, &tp)
+	let mut foreignKeys = []foreignCallKey{}
+	let mut hoisted = []nativeobj.Func{}
+	let mut funcs = slices.WithCapacity[nativeobj.Func](u.IR.Funcs.Len())
+	for fi in 0..u.IR.Funcs.Len() {
+		funcs = funcs.Append(try function(u, &tp, callees, globals, &foreignKeys, &hoisted, fi, files.Len()))
+	}
+	let mut inits = slices.WithCapacity[int](u.Inits.Len())
+	for initName in u.Inits {
+		let mut found = -1
+		for fi, irFn in u.IR.Funcs {
+			if u.IR.Strs[int(irFn.Name)] == initName {
+				found = fi
+			}
+		}
+		if found < 0 {
+			return nativeobj.Malformed{Why: "init entry \(initName) matches no local function"}
+		}
+		inits = inits.Append(found)
+	}
+	for hf in hoisted {
+		funcs = funcs.Append(hf)
+	}
+	let mut globalRemap = slices.Repeat[int]([]int{-1}, rawGlobals.Len())
+	let mut usedGlobals = []nativeobj.Global{}
+	for gi, gl in rawGlobals {
+		let ii = globals.impIdx[gi]
+		if ii < 0 || tp.impUsed[ii] {
+			globalRemap[gi] = usedGlobals.Len()
+			usedGlobals = usedGlobals.Append(gl)
+		}
+	}
+	for k, f in funcs {
+		let mut patched = f
+		patched.Ops = remapGlobalOps(f.Ops, globalRemap)
+		funcs[k] = patched
+	}
+	let mut impOrder = slices.WithCapacity[int](u.Imports.Len())
+	for k in 0..u.Imports.Len() {
+		if tp.impUsed[k] {
+			impOrder = impOrder.Append(k)
+		}
+	}
+	for i in 1..impOrder.Len() {
+		let mut j = i
+		for j > 0 && u.Imports[impOrder[j-1]].Path > u.Imports[impOrder[j]].Path {
+			let tmp = impOrder[j]
+			impOrder[j] = impOrder[j-1]
+			impOrder[j-1] = tmp
+			j = j - 1
+		}
+	}
+	let mut impRemap = slices.Repeat[int]([]int{-1}, u.Imports.Len())
+	let mut imports = slices.WithCapacity[nativeobj.Import](impOrder.Len())
+	for k in impOrder {
+		let imp = u.Imports[k]
+		impRemap[k] = imports.Len()
+		imports = imports.Append(nativeobj.Import{Path: imp.Path, Name: imp.Name, Fingerprint: imp.Fingerprint, HasInit: imp.HasInit})
+	}
+	let mut foreign = slices.WithCapacity[nativeobj.ForeignFunc](foreignKeys.Len())
+	for fk in foreignKeys {
+		foreign = foreign.Append(nativeobj.ForeignFunc{Import: impRemap[fk.impIdx], Name: fk.name, Params: fk.params, Results: fk.results})
+	}
+	let p = nativeobj.Package{
+		Path:    u.Path,
+		Name:    u.Name,
+		File:    files[0],
+		Files:   files,
+		Types:   tp.defs,
+		Imports: imports,
+		Globals: usedGlobals,
+		Funcs:   funcs,
+		Inits:   inits,
+	}
+	try nativeobj.Check(p)
+	(p, foreign)
+}
+
+// FromIR translates checked unit u into a nativeobj.Package, failing closed on
+// unsupported types, operators, statements, or malformed IR.
+func FromIR(u Unit) nativeobj.Package fails nativeobj.Refused | nativeobj.Malformed {
+	let (p, _) = try fromIRWithForeign(u)
+	p
+}
+
+// Handoff translates u to an EIR v1 binary image and its expected admission identity.
+func Handoff(u Unit) (string, handoff.Expect) fails nativeobj.Refused | nativeobj.Malformed | handoff.Malformed {
+	let (p, foreign) = try fromIRWithForeign(u)
+	let draft = try nativeobj.EncodeHandoff(p, foreign)
+	let encoded = handoff.Encode(try handoff.Pack(draft))
+	let mut imps = slices.WithCapacity[handoff.Import](p.Imports.Len())
+	for imp in p.Imports {
+		imps = imps.Append(handoff.Import{Path: imp.Path, Name: imp.Name, HasInit: imp.HasInit, Fingerprint: imp.Fingerprint})
+	}
+	(encoded, handoff.Expect{Target: handoff.Target{Path: u.Path, GOOS: nativeobj.PinGOOS, GOARCH: nativeobj.PinGOARCH, Pin: nativeobj.PinGo, Profile: nativeobj.PinProfile}, Imports: imps})
+}
+
+// Archive lowers u through EIR v1 handoff admission to a verified Go package archive.
+func Archive(u Unit, header string) nativeobj.Built fails nativeobj.Refused | nativeobj.Malformed | handoff.Malformed | handoff.UnknownVersion | handoff.WrongTarget | handoff.StaleImport | nativeobj.Undefined {
+	let (encoded, want) = try Handoff(u)
+	try nativeobj.ArchiveFromHandoff(encoded, want, header)
+}
+
+func samplePos(line int) ir.Pos {
+	ir.Pos{File: 0, Line: uint32(line), Col: 1}
+}
+
+func samplePosInFile(file int, line int) ir.Pos {
+	ir.Pos{File: uint32(file), Line: uint32(line), Col: 1}
+}
+
+func sampleUnit(k int) Unit fails ir.Malformed {
+	let mut b = ir.NewBuilder(2)
+	let _ = ir.FileOf(&b, "calc.ergo")
+
+	try ir.Begin(&b, "Touch", samplePos(1), samplePos(3))
+	try ir.AddLocal(&b, "n", "int", samplePos(1))
+	let tn = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePos(2), []uint32{0})
+	let td = try ir.Row(&b, ir.KindCode(ir.TStmt, "discard"), samplePos(2), []uint32{tn})
+	try ir.End(&b, ir.List(&b, []uint32{td}))
+
+	try ir.Begin(&b, "Compute", samplePos(5), samplePos(24))
+	try ir.AddLocal(&b, "x", "int", samplePos(5))
+	try ir.AddLocal(&b, "y", "int", samplePos(5))
+	try ir.AddLocal(&b, "acc", "int", samplePos(6))
+	try ir.AddLocal(&b, "i", "int", samplePos(8))
+
+	let lx0 = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePos(6), []uint32{0})
+	let unNeg = try ir.Row(&b, ir.KindCode(ir.TExpr, "un"), samplePos(6), []uint32{ir.Text(&b, "-"), lx0})
+	let unNot = try ir.Row(&b, ir.KindCode(ir.TExpr, "un"), samplePos(6), []uint32{ir.Text(&b, "^"), unNeg})
+	let defAcc = try ir.Row(&b, ir.KindCode(ir.TStmt, "def"), samplePos(6), []uint32{2, unNot})
+
+	let callArg = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePos(7), []uint32{0})
+	let callTouch = try ir.Row(&b, ir.KindCode(ir.TExpr, "call"), samplePos(7), []uint32{ir.Text(&b, ""), ir.Text(&b, "Touch"), ir.List(&b, []uint32{callArg})})
+	let callStmt = try ir.Row(&b, ir.KindCode(ir.TStmt, "expr"), samplePos(7), []uint32{callTouch})
+
+	let rBound = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePos(8), []uint32{1})
+	let ri0 = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePos(9), []uint32{3})
+	let c2 = try ir.Row(&b, ir.KindCode(ir.TExpr, "const"), samplePos(9), []uint32{ir.Text(&b, "int"), ir.Text(&b, "2"), 0})
+	let eq2 = try ir.Row(&b, ir.KindCode(ir.TExpr, "bin"), samplePos(9), []uint32{ir.Text(&b, "=="), ri0, c2})
+	let cont = try ir.Row(&b, ir.KindCode(ir.TStmt, "continue"), samplePos(10), []uint32{})
+	let ifCont = try ir.Row(&b, ir.KindCode(ir.TStmt, "if"), samplePos(9), []uint32{eq2, ir.List(&b, []uint32{cont}), 0, ir.PosAt(&b, samplePos(11)), 0, 0})
+
+	let ri1 = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePos(12), []uint32{3})
+	let ck = try ir.Row(&b, ir.KindCode(ir.TExpr, "const"), samplePos(12), []uint32{ir.Text(&b, "int"), ir.Text(&b, strconv.Itoa(k)), 0})
+	let gtk = try ir.Row(&b, ir.KindCode(ir.TExpr, "bin"), samplePos(12), []uint32{ir.Text(&b, ">="), ri1, ck})
+	let brk = try ir.Row(&b, ir.KindCode(ir.TStmt, "break"), samplePos(13), []uint32{0})
+	let ifBrk = try ir.Row(&b, ir.KindCode(ir.TStmt, "if"), samplePos(12), []uint32{gtk, ir.List(&b, []uint32{brk}), 0, ir.PosAt(&b, samplePos(14)), 0, 0})
+
+	let ri2 = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePos(15), []uint32{3})
+	let addAcc = try ir.Row(&b, ir.KindCode(ir.TStmt, "set"), samplePos(15), []uint32{2, ri2, ir.Text(&b, "+")})
+	let rangeStmt = try ir.Row(&b, ir.KindCode(ir.TStmt, "range"), samplePos(8), []uint32{4, 0, rBound, ir.List(&b, []uint32{ifCont, ifBrk, addAcc}), ir.PosAt(&b, samplePos(16)), 0})
+
+	let lx1 = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePos(17), []uint32{0})
+	let ly1 = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePos(17), []uint32{1})
+	let c0 = try ir.Row(&b, ir.KindCode(ir.TExpr, "const"), samplePos(17), []uint32{ir.Text(&b, "int"), ir.Text(&b, "0"), 0})
+	let c10 = try ir.Row(&b, ir.KindCode(ir.TExpr, "const"), samplePos(17), []uint32{ir.Text(&b, "int"), ir.Text(&b, "10"), 0})
+	let lt0 = try ir.Row(&b, ir.KindCode(ir.TExpr, "bin"), samplePos(17), []uint32{ir.Text(&b, "<"), lx1, c0})
+	let gt10 = try ir.Row(&b, ir.KindCode(ir.TExpr, "bin"), samplePos(17), []uint32{ir.Text(&b, ">"), ly1, c10})
+	let conj = try ir.Row(&b, ir.KindCode(ir.TExpr, "bin"), samplePos(17), []uint32{ir.Text(&b, "&&"), lt0, gt10})
+	let negCond = try ir.Row(&b, ir.KindCode(ir.TExpr, "un"), samplePos(17), []uint32{ir.Text(&b, "!"), conj})
+	let cTrue = try ir.Row(&b, ir.KindCode(ir.TExpr, "const"), samplePos(17), []uint32{ir.Text(&b, "bool"), ir.Text(&b, "true"), 0})
+	let cond = try ir.Row(&b, ir.KindCode(ir.TExpr, "bin"), samplePos(17), []uint32{ir.Text(&b, "||"), negCond, cTrue})
+	let c1 = try ir.Row(&b, ir.KindCode(ir.TExpr, "const"), samplePos(18), []uint32{ir.Text(&b, "int"), ir.Text(&b, "1"), 0})
+	let xorAcc = try ir.Row(&b, ir.KindCode(ir.TStmt, "set"), samplePos(18), []uint32{2, c1, ir.Text(&b, "^")})
+	let ifBool = try ir.Row(&b, ir.KindCode(ir.TStmt, "if"), samplePos(17), []uint32{cond, ir.List(&b, []uint32{xorAcc}), 0, ir.PosAt(&b, samplePos(19)), 0, 0})
+
+	let lacc = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePos(20), []uint32{2})
+	let ret = try ir.Row(&b, ir.KindCode(ir.TStmt, "ret"), samplePos(20), []uint32{lacc})
+	try ir.End(&b, ir.List(&b, []uint32{defAcc, callStmt, rangeStmt, ifBool, ret}))
+
+	let sigs = []Sig{
+		Sig{Params: []string{"int"}, Results: []string{}},
+		Sig{Params: []string{"int", "int"}, Results: []string{"int"}},
+	}
+	Unit{Path: "ergo.local/native/calc", Name: "calc", File: "calc.ergo", IR: try ir.Finish(b), Sigs: sigs, Records: []RecordDecl{}, Unions: []UnionDecl{}, Interfaces: []IfaceDecl{}, Globals: []GlobalDecl{}, Inits: []string{}, Imports: []ImportUnit{}}
+}
+
+func stop1Unit(k int) Unit fails ir.Malformed {
+	let dep = nativeobj.SampleDep()
+	let mut b = ir.NewBuilder(2)
+	let _ = ir.FileOf(&b, "a.ergo")
+	let _ = ir.FileOf(&b, "b.ergo")
+
+	try ir.Begin(&b, "Score", samplePosInFile(0, 1), samplePosInFile(0, 16))
+	try ir.AddLocal(&b, "acc", "uint64", samplePosInFile(0, 4))
+	try ir.AddLocal(&b, "i", "int", samplePosInFile(0, 6))
+	try ir.AddLocal(&b, "el", "uint32", samplePosInFile(0, 6))
+
+	let lxs = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePosInFile(0, 2), []uint32{2})
+	let llen = try ir.Row(&b, ir.KindCode(ir.TExpr, "len"), samplePosInFile(0, 2), []uint32{lxs})
+	let cU32 = try ir.Row(&b, ir.KindCode(ir.TExpr, "conv"), samplePosInFile(0, 2), []uint32{ir.Text(&b, "uint32"), llen})
+	let lp0 = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePosInFile(0, 2), []uint32{1})
+	let fCount = try ir.Row(&b, ir.KindCode(ir.TExpr, "field"), samplePosInFile(0, 2), []uint32{lp0, ir.Text(&b, "Count")})
+	let mutStore = try ir.Row(&b, ir.KindCode(ir.TStmt, "store"), samplePosInFile(0, 2), []uint32{fCount, ir.Text(&b, "+"), cU32})
+
+	let lr0 = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePosInFile(0, 4), []uint32{0})
+	let lrTag = try ir.Row(&b, ir.KindCode(ir.TExpr, "field"), samplePosInFile(0, 4), []uint32{lr0, ir.Text(&b, "Tag")})
+	let convTag = try ir.Row(&b, ir.KindCode(ir.TExpr, "conv"), samplePosInFile(0, 4), []uint32{ir.Text(&b, "uint64"), lrTag})
+	let defAcc = try ir.Row(&b, ir.KindCode(ir.TStmt, "def"), samplePosInFile(0, 4), []uint32{5, convTag})
+
+	let lxsR = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePosInFile(0, 6), []uint32{2})
+	let lel = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePosInFile(0, 7), []uint32{7})
+	let convEl = try ir.Row(&b, ir.KindCode(ir.TExpr, "conv"), samplePosInFile(0, 7), []uint32{ir.Text(&b, "uint64"), lel})
+	let addAcc = try ir.Row(&b, ir.KindCode(ir.TStmt, "set"), samplePosInFile(0, 7), []uint32{5, convEl, ir.Text(&b, "+")})
+	let slRange = try ir.Row(&b, ir.KindCode(ir.TStmt, "range"), samplePosInFile(0, 6), []uint32{7, 8, lxsR, ir.List(&b, []uint32{addAcc}), ir.PosAt(&b, samplePosInFile(0, 8)), 0})
+
+	let lok = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePosInFile(0, 9), []uint32{4})
+	let ls0 = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePosInFile(0, 9), []uint32{3})
+	let cs = try ir.Row(&b, ir.KindCode(ir.TExpr, "const"), samplePosInFile(0, 9), []uint32{ir.Text(&b, "string"), ir.Text(&b, "go"), 0})
+	let catS = try ir.Row(&b, ir.KindCode(ir.TExpr, "bin"), samplePosInFile(0, 9), []uint32{ir.Text(&b, "+"), ls0, cs})
+	let slCat = try ir.Row(&b, ir.KindCode(ir.TExpr, "len"), samplePosInFile(0, 9), []uint32{catS})
+	let c2 = try ir.Row(&b, ir.KindCode(ir.TExpr, "const"), samplePosInFile(0, 9), []uint32{ir.Text(&b, "int"), ir.Text(&b, "2"), 0})
+	let lenGt = try ir.Row(&b, ir.KindCode(ir.TExpr, "bin"), samplePosInFile(0, 9), []uint32{ir.Text(&b, ">"), slCat, c2})
+	let cond = try ir.Row(&b, ir.KindCode(ir.TExpr, "bin"), samplePosInFile(0, 9), []uint32{ir.Text(&b, "&&"), lok, lenGt})
+	let ck = try ir.Row(&b, ir.KindCode(ir.TExpr, "const"), samplePosInFile(0, 10), []uint32{ir.Text(&b, "uint64"), ir.Text(&b, strconv.Itoa(k)), 0})
+	let xorAcc = try ir.Row(&b, ir.KindCode(ir.TStmt, "set"), samplePosInFile(0, 10), []uint32{5, ck, ir.Text(&b, "^")})
+	let ifCond = try ir.Row(&b, ir.KindCode(ir.TStmt, "if"), samplePosInFile(0, 9), []uint32{cond, ir.List(&b, []uint32{xorAcc}), 0, ir.PosAt(&b, samplePosInFile(0, 11)), 0, 0})
+
+	let lacc = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePosInFile(0, 12), []uint32{5})
+	let ret0 = try ir.Row(&b, ir.KindCode(ir.TStmt, "ret"), samplePosInFile(0, 12), []uint32{lacc})
+	try ir.End(&b, ir.List(&b, []uint32{mutStore, defAcc, slRange, ifCond, ret0}))
+
+	try ir.Begin(&b, "Build", samplePosInFile(1, 1), samplePosInFile(1, 10))
+	try ir.AddLocal(&b, "b", "Box", samplePosInFile(1, 2))
+	let cOne = try ir.Row(&b, ir.KindCode(ir.TExpr, "const"), samplePosInFile(1, 2), []uint32{ir.Text(&b, "uint32"), ir.Text(&b, "7"), 0})
+	let cStr = try ir.Row(&b, ir.KindCode(ir.TExpr, "const"), samplePosInFile(1, 2), []uint32{ir.Text(&b, "string"), ir.Text(&b, "hi"), 0})
+	let lTag = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePosInFile(1, 2), []uint32{0})
+	let boxLit = try ir.Row(&b, ir.KindCode(ir.TExpr, "lit"), samplePosInFile(1, 2), []uint32{
+		ir.Text(&b, "Box"),
+		ir.List(&b, []uint32{cStr, cOne, lTag}),
+		ir.List(&b, []uint32{ir.Text(&b, "Name"), ir.Text(&b, "Count"), ir.Text(&b, "Tag")}),
+	})
+	let defBox = try ir.Row(&b, ir.KindCode(ir.TStmt, "def"), samplePosInFile(1, 2), []uint32{2, boxLit})
+	let ln = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePosInFile(1, 3), []uint32{1})
+	let callDep = try ir.Row(&b, ir.KindCode(ir.TExpr, "call"), samplePosInFile(1, 3), []uint32{0, ir.Text(&b, pkgAlias(dep.Path)+"__Double"), ir.List(&b, []uint32{ln})})
+	let cTwo = try ir.Row(&b, ir.KindCode(ir.TExpr, "const"), samplePosInFile(1, 4), []uint32{ir.Text(&b, "uint32"), ir.Text(&b, "11"), 0})
+	let slLit = try ir.Row(&b, ir.KindCode(ir.TExpr, "lit"), samplePosInFile(1, 4), []uint32{ir.Text(&b, "[]uint32"), ir.List(&b, []uint32{cOne, cTwo}), 0})
+	let cFalse = try ir.Row(&b, ir.KindCode(ir.TExpr, "const"), samplePosInFile(1, 4), []uint32{ir.Text(&b, "bool"), ir.Text(&b, "false"), 0})
+	let notFalse = try ir.Row(&b, ir.KindCode(ir.TExpr, "un"), samplePosInFile(1, 4), []uint32{ir.Text(&b, "!"), cFalse})
+	let cHi = try ir.Row(&b, ir.KindCode(ir.TExpr, "const"), samplePosInFile(1, 4), []uint32{ir.Text(&b, "string"), ir.Text(&b, "ergo"), 0})
+	let lb0 = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePosInFile(1, 4), []uint32{2})
+	let addrBox = try ir.Row(&b, ir.KindCode(ir.TExpr, "addr"), samplePosInFile(1, 4), []uint32{lb0})
+	let lb1 = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePosInFile(1, 4), []uint32{2})
+	let callScore = try ir.Row(&b, ir.KindCode(ir.TExpr, "call"), samplePosInFile(1, 4), []uint32{0, ir.Text(&b, "Score"), ir.List(&b, []uint32{lb1, addrBox, slLit, cHi, notFalse})})
+	let convDep = try ir.Row(&b, ir.KindCode(ir.TExpr, "conv"), samplePosInFile(1, 5), []uint32{ir.Text(&b, "uint64"), callDep})
+	let sumRes = try ir.Row(&b, ir.KindCode(ir.TExpr, "bin"), samplePosInFile(1, 5), []uint32{ir.Text(&b, "+"), callScore, convDep})
+	let ret1 = try ir.Row(&b, ir.KindCode(ir.TStmt, "ret"), samplePosInFile(1, 5), []uint32{sumRes})
+	try ir.End(&b, ir.List(&b, []uint32{defBox, ret1}))
+
+	Unit{
+		Path: "ergo.local/native/stop1",
+		Name: "stop1",
+		File: "a.ergo",
+		IR:   try ir.Finish(b),
+		Sigs: []Sig{
+			Sig{Params: []string{"Box", "*Box", "[]uint32", "string", "bool"}, Results: []string{"uint64"}},
+			Sig{Params: []string{"byte", "int"}, Results: []string{"uint64"}},
+		},
+		Records: []RecordDecl{
+			RecordDecl{Name: "Box", PkgPath: "", Exported: true, Fields: []FieldDecl{
+				FieldDecl{Name: "Tag", Type: "byte", Exported: true},
+				FieldDecl{Name: "Count", Type: "uint32", Exported: true},
+				FieldDecl{Name: "Name", Type: "string", Exported: true},
+			}},
+		},
+		Unions:     []UnionDecl{},
+		Interfaces: []IfaceDecl{},
+		Globals:    []GlobalDecl{},
+		Inits:      []string{},
+		Imports:    []ImportUnit{
+			ImportUnit{
+				Path:        dep.Path,
+				Name:        dep.Name,
+				Fingerprint: dep.Fingerprint,
+				HasInit:     dep.HasInit,
+				Records:     []RecordDecl{},
+				Interfaces:  []IfaceDecl{},
+				Globals:     []GlobalDecl{},
+				Funcs:       []ImportFunc{ImportFunc{Name: "Double", Sig: Sig{Params: []string{"int"}, Results: []string{"int"}}}},
+			},
+		},
+	}
+}
+
+func refusedFromIR(u Unit) bool {
+	let _ = FromIR(u) catch {
+	case nativeobj.Refused:
+		return true
+	case nativeobj.Malformed:
+		return false
+	}
+	false
+}
+
+func malformedFromIR(u Unit) bool {
+	let _ = FromIR(u) catch {
+	case nativeobj.Malformed:
+		return true
+	case nativeobj.Refused:
+		return false
+	}
+	false
+}
+
+func roundTripHandoff(u Unit) nativeobj.Package fails nativeobj.Refused | nativeobj.Malformed | handoff.Malformed | handoff.UnknownVersion | handoff.WrongTarget | handoff.StaleImport {
+	let (encoded, want) = try Handoff(u)
+	try nativeobj.FromHandoff(encoded, want)
+}
+
+func labelPos(f nativeobj.Func, id int) int {
+	for i, op in f.Ops {
+		match op {
+		case nativeobj.Label as l:
+			if l.Id == id {
+				return i
+			}
+		case _:
+		}
+	}
+	-1
+}
+
+func hasStepContinue(f nativeobj.Func) bool {
+	for op in f.Ops {
+		match op {
+		case nativeobj.Jump as j:
+			let p = labelPos(f, j.To)
+			if p >= 0 && p+2 < f.Ops.Len() {
+				match f.Ops[p+1] {
+				case nativeobj.Const as c:
+					if c.V == 1 {
+						match f.Ops[p+2] {
+						case nativeobj.Arith as a:
+							if a.Kind == nativeobj.AAdd && a.B == c.Dst && a.Dst == a.A {
+								return true
+							}
+						case _:
+						}
+					}
+				case _:
+				}
+			}
+		case _:
+		}
+	}
+	false
+}
+
+func initDeclUnit() Unit fails ir.Malformed {
+	let mut b = ir.NewBuilder(2)
+	let _ = ir.FileOf(&b, "bad.ergo")
+	try ir.Begin(&b, "init", samplePos(1), samplePos(2))
+	try ir.End(&b, 0)
+	Unit{Path: "ergo.local/native/bad", Name: "bad", File: "bad.ergo", IR: try ir.Finish(b), Sigs: []Sig{Sig{Params: []string{}, Results: []string{}}}, Records: []RecordDecl{}, Unions: []UnionDecl{}, Interfaces: []IfaceDecl{}, Globals: []GlobalDecl{}, Inits: []string{}, Imports: []ImportUnit{}}
+}
+
+func unitCallAsValueUnit() Unit fails ir.Malformed {
+	let mut b = ir.NewBuilder(2)
+	let _ = ir.FileOf(&b, "bad.ergo")
+	try ir.Begin(&b, "Touch", samplePos(1), samplePos(2))
+	try ir.End(&b, 0)
+	try ir.Begin(&b, "Use", samplePos(4), samplePos(6))
+	let callTouch = try ir.Row(&b, ir.KindCode(ir.TExpr, "call"), samplePos(5), []uint32{ir.Text(&b, ""), ir.Text(&b, "Touch"), ir.List(&b, []uint32{})})
+	let ret = try ir.Row(&b, ir.KindCode(ir.TStmt, "ret"), samplePos(5), []uint32{callTouch})
+	try ir.End(&b, ir.List(&b, []uint32{ret}))
+	let sigs = []Sig{
+		Sig{Params: []string{}, Results: []string{}},
+		Sig{Params: []string{}, Results: []string{"int"}},
+	}
+	Unit{Path: "ergo.local/native/bad", Name: "bad", File: "bad.ergo", IR: try ir.Finish(b), Sigs: sigs, Records: []RecordDecl{}, Unions: []UnionDecl{}, Interfaces: []IfaceDecl{}, Globals: []GlobalDecl{}, Inits: []string{}, Imports: []ImportUnit{}}
+}
+
+func foreignCallUnit() Unit fails ir.Malformed {
+	let mut b = ir.NewBuilder(2)
+	let _ = ir.FileOf(&b, "bad.ergo")
+	try ir.Begin(&b, "Use", samplePos(1), samplePos(3))
+	let callOther = try ir.Row(&b, ir.KindCode(ir.TExpr, "call"), samplePos(2), []uint32{ir.Text(&b, ""), ir.Text(&b, "Unknown"), ir.List(&b, []uint32{})})
+	let ret = try ir.Row(&b, ir.KindCode(ir.TStmt, "ret"), samplePos(2), []uint32{callOther})
+	try ir.End(&b, ir.List(&b, []uint32{ret}))
+	Unit{Path: "ergo.local/native/bad", Name: "bad", File: "bad.ergo", IR: try ir.Finish(b), Sigs: []Sig{Sig{Params: []string{}, Results: []string{"int"}}}, Records: []RecordDecl{}, Unions: []UnionDecl{}, Interfaces: []IfaceDecl{}, Globals: []GlobalDecl{}, Inits: []string{}, Imports: []ImportUnit{}}
+}
+
+// HandoffRoundTrips proves checked integer units lower to valid nativeobj packages and decode via EIR v1.
+law HandoffRoundTrips(k int) {
+	let limit = (k%10+10)%10 + 3
+	let u = sampleUnit(limit) catch {
+	case ir.Malformed:
+		return false
+	}
+	let p = FromIR(u) catch {
+	case nativeobj.Refused, nativeobj.Malformed:
+		return false
+	}
+	let decoded = roundTripHandoff(u) catch {
+	case handoff.Malformed, handoff.UnknownVersion, handoff.WrongTarget, handoff.StaleImport, nativeobj.Refused, nativeobj.Malformed:
+		return false
+	}
+	let ti = nativeobj.FuncNamed(decoded, "Touch")
+	let ci = nativeobj.FuncNamed(decoded, "Compute")
+	let pi = nativeobj.FuncNamed(p, "Compute")
+	p.Funcs.Len() == 2 && decoded.Funcs.Len() == 2 && ti >= 0 && ci >= 0 && pi >= 0 && decoded.Funcs[ti].Results.Len() == 0 && decoded.Funcs[ti].Params.Len() == 1 && decoded.Funcs[ci].Results.Len() == 1 && decoded.Funcs[ci].Params.Len() == 2 && hasStepContinue(p.Funcs[pi])
+}
+
+// Stop1RoundTrips verifies multi-file Stop 1 IR units lower cleanly through EIR v1 and verify all object metadata.
+law Stop1RoundTrips(k int) {
+	let s = ((k % 1000) + 1000) % 1000
+	let u = stop1Unit(s) catch {
+	case ir.Malformed:
+		return false
+	}
+	let p = FromIR(u) catch {
+	case nativeobj.Refused, nativeobj.Malformed:
+		return false
+	}
+	let decoded = roundTripHandoff(u) catch {
+	case handoff.Malformed, handoff.UnknownVersion, handoff.WrongTarget, handoff.StaleImport, nativeobj.Refused, nativeobj.Malformed:
+		return false
+	}
+	let built = Archive(u, nativeobj.SampleHeader) catch {
+	case nativeobj.Refused, nativeobj.Malformed, handoff.Malformed, handoff.UnknownVersion, handoff.WrongTarget, handoff.StaleImport, nativeobj.Undefined:
+		return false
+	}
+	p.Files.Len() == 2 && p.Imports.Len() == 1 && decoded.Funcs.Len() == 2 && nativeobj.Verify(p, nativeobj.SampleHeader, built.Archive).Len() == 0
+}
+
+// RefusalsAreTyped proves unsupported types, statements, and mismatched metadata fail closed cleanly.
+law RefusalsAreTyped(k int) {
+	let u = sampleUnit(5) catch {
+	case ir.Malformed:
+		return false
+	}
+	let mut badSigs = u
+	badSigs.Sigs = []Sig{}
+	if !malformedFromIR(badSigs) {
+		return false
+	}
+	let mut badType = u
+	badType.Sigs = []Sig{Sig{Params: []string{"map[string]int"}, Results: []string{}}, u.Sigs[1]}
+	if !refusedFromIR(badType) {
+		return false
+	}
+	let mut initFn = u
+	let mut strs = []string{}
+	for s in u.IR.Strs {
+		strs = strs.Append(if s == "Touch" { "init" } else { s })
+	}
+	initFn.IR.Strs = strs
+	if !refusedFromIR(initFn) {
+		return false
+	}
+	let mut multiRes = u
+	multiRes.Sigs = []Sig{Sig{Params: []string{"int"}, Results: []string{"int", "int"}}, u.Sigs[1]}
+	if !refusedFromIR(multiRes) {
+		return false
+	}
+	let uVal = unitCallAsValueUnit() catch {
+	case ir.Malformed:
+		return false
+	}
+	if !refusedFromIR(uVal) {
+		return false
+	}
+	let fCall = foreignCallUnit() catch {
+	case ir.Malformed:
+		return false
+	}
+	if !refusedFromIR(fCall) {
+		return false
+	}
+	let initOnly = initDeclUnit() catch {
+	case ir.Malformed:
+		return false
+	}
+	if !refusedFromIR(initOnly) {
+		return false
+	}
+	let _ = k
+	true
+}
+
+// ArchiveBuildsVerifiedObject checks that lowered Stop 0 and Stop 1 units emit stock archives passing every Verify check.
+test ArchiveBuildsVerifiedObject {
+	let u = sampleUnit(6) catch {
+	case ir.Malformed:
+		assert false
+		return
+	}
+	let p = FromIR(u) catch {
+	case nativeobj.Refused, nativeobj.Malformed:
+		assert false
+		return
+	}
+	let built = Archive(u, nativeobj.SampleHeader) catch {
+	case nativeobj.Refused, nativeobj.Malformed, handoff.Malformed, handoff.UnknownVersion, handoff.WrongTarget, handoff.StaleImport, nativeobj.Undefined:
+		assert false
+		return
+	}
+	let errs = nativeobj.Verify(p, nativeobj.SampleHeader, built.Archive)
+	assert errs.Len() == 0
+
+	let u1 = stop1Unit(42) catch {
+	case ir.Malformed:
+		assert false
+		return
+	}
+	let p1 = FromIR(u1) catch {
+	case nativeobj.Refused, nativeobj.Malformed:
+		assert false
+		return
+	}
+	let built1 = Archive(u1, nativeobj.SampleHeader) catch {
+	case nativeobj.Refused, nativeobj.Malformed, handoff.Malformed, handoff.UnknownVersion, handoff.WrongTarget, handoff.StaleImport, nativeobj.Undefined:
+		assert false
+		return
+	}
+	let errs1 = nativeobj.Verify(p1, nativeobj.SampleHeader, built1.Archive)
+	assert errs1.Len() == 0
+
+	let ue = execUnit(19) catch {
+	case ir.Malformed:
+		assert false
+		return
+	}
+	let pe = FromIR(ue) catch {
+	case nativeobj.Refused, nativeobj.Malformed:
+		assert false
+		return
+	}
+	let builte = Archive(ue, nativeobj.SampleHeader) catch {
+	case nativeobj.Refused, nativeobj.Malformed, handoff.Malformed, handoff.UnknownVersion, handoff.WrongTarget, handoff.StaleImport, nativeobj.Undefined:
+		assert false
+		return
+	}
+	let errse = nativeobj.Verify(pe, nativeobj.SampleHeader, builte.Archive)
+	assert errse.Len() == 0
+}
+
+func execUnit(k int) Unit fails ir.Malformed {
+	let dep = nativeobj.SampleDep()
+	let mut b = ir.NewBuilder(2)
+	let _ = ir.FileOf(&b, "exec.ergo")
+
+	try ir.Begin(&b, "init.0", samplePos(1), samplePos(4))
+	let gLabel = try ir.Row(&b, ir.KindCode(ir.TExpr, "global"), samplePos(2), []uint32{ir.Text(&b, "bootMsg")})
+	let cReady = try ir.Row(&b, ir.KindCode(ir.TExpr, "const"), samplePos(2), []uint32{ir.Text(&b, "string"), ir.Text(&b, "ready"), 0})
+	let stGlob = try ir.Row(&b, ir.KindCode(ir.TStmt, "store"), samplePos(2), []uint32{gLabel, 0, cReady})
+	try ir.End(&b, ir.List(&b, []uint32{stGlob}))
+
+	try ir.Begin(&b, "(*Box).Get", samplePos(6), samplePos(8))
+	try ir.AddLocal(&b, "b", "*Box", samplePos(6))
+	let lb0 = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePos(7), []uint32{0})
+	let fVal = try ir.Row(&b, ir.KindCode(ir.TExpr, "field"), samplePos(7), []uint32{lb0, ir.Text(&b, "Val")})
+	let rBox = try ir.Row(&b, ir.KindCode(ir.TStmt, "ret"), samplePos(7), []uint32{fVal})
+	try ir.End(&b, ir.List(&b, []uint32{rBox}))
+
+	try ir.Begin(&b, "(*MyErr).Error", samplePos(10), samplePos(12))
+	try ir.AddLocal(&b, "e", "*MyErr", samplePos(10))
+	let le0 = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePos(11), []uint32{0})
+	let fMsg = try ir.Row(&b, ir.KindCode(ir.TExpr, "field"), samplePos(11), []uint32{le0, ir.Text(&b, "Msg")})
+	let rErr = try ir.Row(&b, ir.KindCode(ir.TStmt, "ret"), samplePos(11), []uint32{fMsg})
+	try ir.End(&b, ir.List(&b, []uint32{rErr}))
+
+	try ir.Begin(&b, "tryWork", samplePos(14), samplePos(40))
+	try ir.AddLocal(&b, "fn", "func(int) int", samplePos(15))
+	try ir.AddLocal(&b, "x", "int", samplePos(16))
+	try ir.AddLocal(&b, "res", "int", samplePos(17))
+	try ir.AddLocal(&b, "xs", "[]int", samplePos(18))
+	try ir.AddLocal(&b, "c", "Counter", samplePos(19))
+	try ir.AddLocal(&b, "bx", "Box", samplePos(20))
+	try ir.AddLocal(&b, "sub", "string", samplePos(21))
+	try ir.AddLocal(&b, "ch", "byte", samplePos(22))
+	try ir.AddLocal(&b, "anyV", "any", samplePos(23))
+	try ir.AddLocal(&b, "extracted", "int", samplePos(24))
+	try ir.AddLocal(&b, "ok", "bool", samplePos(24))
+	try ir.AddLocal(&b, "errVal", "*MyErr", samplePos(25))
+
+	let lxC = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePos(16), []uint32{4})
+	let lBiasC = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePos(16), []uint32{1})
+	let addC = try ir.Row(&b, ir.KindCode(ir.TExpr, "bin"), samplePos(16), []uint32{ir.Text(&b, "+"), lxC, lBiasC})
+	let retC = try ir.Row(&b, ir.KindCode(ir.TStmt, "ret"), samplePos(16), []uint32{addC})
+	let cloExpr = try ir.Row(&b, ir.KindCode(ir.TExpr, "func"), samplePos(16), []uint32{ir.Text(&b, "func(int) int"), ir.List(&b, []uint32{4}), ir.List(&b, []uint32{retC}), 0})
+	let defFn = try ir.Row(&b, ir.KindCode(ir.TStmt, "def"), samplePos(16), []uint32{3, cloExpr})
+
+	let ln0 = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePos(17), []uint32{0})
+	let lfn = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePos(17), []uint32{3})
+	let vc = try ir.Row(&b, ir.KindCode(ir.TExpr, "vcall"), samplePos(17), []uint32{lfn, ir.List(&b, []uint32{ln0})})
+	let defRes = try ir.Row(&b, ir.KindCode(ir.TStmt, "def"), samplePos(17), []uint32{5, vc})
+
+	let ckVal = try ir.Row(&b, ir.KindCode(ir.TExpr, "const"), samplePos(18), []uint32{ir.Text(&b, "int"), ir.Text(&b, strconv.Itoa(k)), 0})
+	let slInit = try ir.Row(&b, ir.KindCode(ir.TExpr, "lit"), samplePos(18), []uint32{ir.Text(&b, "[]int"), ir.List(&b, []uint32{ckVal}), 0})
+	let lresA = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePos(18), []uint32{5})
+	let slApp = try ir.Row(&b, ir.KindCode(ir.TExpr, "append"), samplePos(18), []uint32{ir.List(&b, []uint32{slInit, lresA})})
+	let c0 = try ir.Row(&b, ir.KindCode(ir.TExpr, "const"), samplePos(18), []uint32{ir.Text(&b, "int"), ir.Text(&b, "0"), 0})
+	let c1 = try ir.Row(&b, ir.KindCode(ir.TExpr, "const"), samplePos(18), []uint32{ir.Text(&b, "int"), ir.Text(&b, "1"), 0})
+	let slSub = try ir.Row(&b, ir.KindCode(ir.TExpr, "slice"), samplePos(18), []uint32{slApp, ir.List(&b, []uint32{c0, c1})})
+	let defXs = try ir.Row(&b, ir.KindCode(ir.TStmt, "def"), samplePos(18), []uint32{6, slSub})
+
+	let lresB = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePos(20), []uint32{5})
+	let boxLit = try ir.Row(&b, ir.KindCode(ir.TExpr, "lit"), samplePos(20), []uint32{ir.Text(&b, "Box"), ir.List(&b, []uint32{lresB}), ir.List(&b, []uint32{ir.Text(&b, "Val")})})
+	let defBx = try ir.Row(&b, ir.KindCode(ir.TStmt, "def"), samplePos(20), []uint32{8, boxLit})
+	let lbxPtr = try ir.Row(&b, ir.KindCode(ir.TExpr, "addr"), samplePos(20), []uint32{try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePos(20), []uint32{8})})
+	let boxToCtr = try ir.Row(&b, ir.KindCode(ir.TExpr, "toiface"), samplePos(20), []uint32{ir.Text(&b, "Counter"), lbxPtr})
+	let defCtr = try ir.Row(&b, ir.KindCode(ir.TStmt, "def"), samplePos(20), []uint32{7, boxToCtr})
+
+	let ls0 = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePos(21), []uint32{2})
+	let strSub = try ir.Row(&b, ir.KindCode(ir.TExpr, "slice"), samplePos(21), []uint32{ls0, ir.List(&b, []uint32{c0, c1})})
+	let defSub = try ir.Row(&b, ir.KindCode(ir.TStmt, "def"), samplePos(21), []uint32{9, strSub})
+	let lsub0 = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePos(22), []uint32{9})
+	let strIdx = try ir.Row(&b, ir.KindCode(ir.TExpr, "index"), samplePos(22), []uint32{lsub0, c0})
+	let defCh = try ir.Row(&b, ir.KindCode(ir.TStmt, "def"), samplePos(22), []uint32{10, strIdx})
+
+	let lch0 = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePos(23), []uint32{10})
+	let chInt = try ir.Row(&b, ir.KindCode(ir.TExpr, "conv"), samplePos(23), []uint32{ir.Text(&b, "int"), lch0})
+	let toAny = try ir.Row(&b, ir.KindCode(ir.TExpr, "toiface"), samplePos(23), []uint32{ir.Text(&b, "any"), chInt})
+	let defAny = try ir.Row(&b, ir.KindCode(ir.TStmt, "def"), samplePos(23), []uint32{11, toAny})
+	let lany0 = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePos(24), []uint32{11})
+	let asrt = try ir.Row(&b, ir.KindCode(ir.TExpr, "assert"), samplePos(24), []uint32{ir.Text(&b, "int"), lany0})
+	let defAsrt = try ir.Row(&b, ir.KindCode(ir.TStmt, "def2"), samplePos(24), []uint32{12, 14, asrt})
+
+	let lctr0 = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePos(26), []uint32{7})
+	let ifaceCall = try ir.Row(&b, ir.KindCode(ir.TExpr, "mcall"), samplePos(26), []uint32{lctr0, ir.Text(&b, "Get"), 0})
+	let lxs0 = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePos(26), []uint32{6})
+	let xsAt0 = try ir.Row(&b, ir.KindCode(ir.TExpr, "index"), samplePos(26), []uint32{lxs0, c0})
+	let lex0 = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePos(26), []uint32{12})
+	let sum1 = try ir.Row(&b, ir.KindCode(ir.TExpr, "bin"), samplePos(26), []uint32{ir.Text(&b, "+"), ifaceCall, xsAt0})
+	let sum2 = try ir.Row(&b, ir.KindCode(ir.TExpr, "bin"), samplePos(26), []uint32{ir.Text(&b, "+"), sum1, lex0})
+
+	let ln1 = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePos(28), []uint32{0})
+	let condFail = try ir.Row(&b, ir.KindCode(ir.TExpr, "bin"), samplePos(28), []uint32{ir.Text(&b, "<"), ln1, c0})
+	let msgStr = try ir.Row(&b, ir.KindCode(ir.TExpr, "const"), samplePos(29), []uint32{ir.Text(&b, "string"), ir.Text(&b, "neg"), 0})
+	let errLit = try ir.Row(&b, ir.KindCode(ir.TExpr, "lit"), samplePos(29), []uint32{ir.Text(&b, "MyErr"), ir.List(&b, []uint32{msgStr}), ir.List(&b, []uint32{ir.Text(&b, "Msg")})})
+	let defErrLit = try ir.Row(&b, ir.KindCode(ir.TStmt, "def"), samplePos(29), []uint32{14, try ir.Row(&b, ir.KindCode(ir.TExpr, "addr"), samplePos(29), []uint32{errLit})})
+	let failStmt = try ir.Row(&b, ir.KindCode(ir.TStmt, "fail"), samplePos(30), []uint32{try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePos(30), []uint32{14})})
+	let ifFail = try ir.Row(&b, ir.KindCode(ir.TStmt, "if"), samplePos(28), []uint32{condFail, ir.List(&b, []uint32{defErrLit, failStmt}), 0, ir.PosAt(&b, samplePos(31)), 0, 0})
+
+	let retOk = try ir.Row(&b, ir.KindCode(ir.TStmt, "ret"), samplePos(33), []uint32{sum2})
+	try ir.End(&b, ir.List(&b, []uint32{defFn, defRes, defXs, defBx, defCtr, defSub, defCh, defAny, defAsrt, ifFail, retOk}))
+
+	try ir.Begin(&b, "main", samplePos(42), samplePos(55))
+	try ir.AddLocal(&b, "v", "int", samplePos(43))
+	try ir.AddLocal(&b, "e", "error", samplePos(43))
+	let c5 = try ir.Row(&b, ir.KindCode(ir.TExpr, "const"), samplePos(43), []uint32{ir.Text(&b, "int"), ir.Text(&b, "5"), 0})
+	let c2 = try ir.Row(&b, ir.KindCode(ir.TExpr, "const"), samplePos(43), []uint32{ir.Text(&b, "int"), ir.Text(&b, "2"), 0})
+	let gBoot = try ir.Row(&b, ir.KindCode(ir.TExpr, "global"), samplePos(43), []uint32{ir.Text(&b, "bootMsg")})
+	let callTry = try ir.Row(&b, ir.KindCode(ir.TExpr, "call"), samplePos(43), []uint32{0, ir.Text(&b, "tryWork"), ir.List(&b, []uint32{c5, c2, gBoot})})
+	let defTry = try ir.Row(&b, ir.KindCode(ir.TStmt, "def2"), samplePos(43), []uint32{0, 2, callTry})
+	let lv0 = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePos(44), []uint32{0})
+	let callItoa = try ir.Row(&b, ir.KindCode(ir.TExpr, "pcall"), samplePos(44), []uint32{ir.Text(&b, "strconv"), 0, 0, ir.Text(&b, "Itoa"), ir.List(&b, []uint32{lv0})})
+	let itoaStmt = try ir.Row(&b, ir.KindCode(ir.TStmt, "discard"), samplePos(44), []uint32{callItoa})
+	let le1 = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePos(44), []uint32{1})
+	let nilE = try ir.Row(&b, ir.KindCode(ir.TExpr, "nil"), samplePos(44), []uint32{ir.Text(&b, "error")})
+	let errNeNil = try ir.Row(&b, ir.KindCode(ir.TExpr, "bin"), samplePos(44), []uint32{ir.Text(&b, "!="), le1, nilE})
+	let callExit = try ir.Row(&b, ir.KindCode(ir.TExpr, "pcall"), samplePos(45), []uint32{ir.Text(&b, "os"), 0, 0, ir.Text(&b, "Exit"), ir.List(&b, []uint32{c2})})
+	let exitStmt = try ir.Row(&b, ir.KindCode(ir.TStmt, "expr"), samplePos(45), []uint32{callExit})
+	let ifErr = try ir.Row(&b, ir.KindCode(ir.TStmt, "if"), samplePos(44), []uint32{errNeNil, ir.List(&b, []uint32{exitStmt}), 0, ir.PosAt(&b, samplePos(46)), 0, 0})
+	let retMain = try ir.Row(&b, ir.KindCode(ir.TStmt, "ret"), samplePos(47), []uint32{0})
+	try ir.End(&b, ir.List(&b, []uint32{defTry, itoaStmt, ifErr, retMain}))
+
+	Unit{
+		Path: "main",
+		Name: "main",
+		File: "exec.ergo",
+		IR:   try ir.Finish(b),
+		Sigs: []Sig{
+			Sig{Params: []string{}, Results: []string{}},
+			Sig{Params: []string{"*Box"}, Results: []string{"int"}},
+			Sig{Params: []string{"*MyErr"}, Results: []string{"string"}},
+			Sig{Params: []string{"int", "int", "string"}, Results: []string{"int", "error"}},
+			Sig{Params: []string{}, Results: []string{}},
+		},
+		Records: []RecordDecl{
+			RecordDecl{Name: "Box", PkgPath: "", Exported: true, Fields: []FieldDecl{FieldDecl{Name: "Val", Type: "int", Exported: true}}},
+			RecordDecl{Name: "MyErr", PkgPath: "", Exported: true, Fields: []FieldDecl{FieldDecl{Name: "Msg", Type: "string", Exported: true}}},
+		},
+		Unions:     []UnionDecl{},
+		Interfaces: []IfaceDecl{
+			IfaceDecl{Name: "Counter", PkgPath: "", Exported: true, Methods: []MethodDecl{MethodDecl{Name: "Get", Sig: Sig{Params: []string{}, Results: []string{"int"}}, Exported: true}}},
+		},
+		Globals: []GlobalDecl{
+			GlobalDecl{Name: "bootMsg", PkgPath: "", Type: "string"},
+		},
+		Inits:   []string{"init.0"},
+		Imports: []ImportUnit{
+			ImportUnit{
+				Path:        "strconv",
+				Name:        "strconv",
+				Fingerprint: dep.Fingerprint,
+				HasInit:     false,
+				Records:     []RecordDecl{},
+				Interfaces:  []IfaceDecl{},
+				Globals:     []GlobalDecl{},
+				Funcs:       []ImportFunc{ImportFunc{Name: "Itoa", Sig: Sig{Params: []string{"int"}, Results: []string{"string"}}}},
+			},
+			ImportUnit{
+				Path:        "os",
+				Name:        "os",
+				Fingerprint: dep.Fingerprint,
+				HasInit:     true,
+				Records:     []RecordDecl{},
+				Interfaces:  []IfaceDecl{},
+				Globals:     []GlobalDecl{},
+				Funcs:       []ImportFunc{ImportFunc{Name: "Exit", Sig: Sig{Params: []string{"int"}, Results: []string{}}}},
+			},
+		},
+	}
+}
+
+// ExecRoundTrips verifies standalone main/init IR packages with closures,
+// failures, append/slice/string-index, interfaces, and globals compile through EIR v1 cleanly.
+law ExecRoundTrips(k int) {
+	let s = ((k % 1000) + 1000) % 1000
+	let u = execUnit(s) catch {
+	case ir.Malformed:
+		return false
+	}
+	let p = FromIR(u) catch {
+	case nativeobj.Refused, nativeobj.Malformed:
+		return false
+	}
+	let decoded = roundTripHandoff(u) catch {
+	case handoff.Malformed, handoff.UnknownVersion, handoff.WrongTarget, handoff.StaleImport, nativeobj.Refused, nativeobj.Malformed:
+		return false
+	}
+	let built = Archive(u, nativeobj.SampleHeader) catch {
+	case nativeobj.Refused, nativeobj.Malformed, handoff.Malformed, handoff.UnknownVersion, handoff.WrongTarget, handoff.StaleImport, nativeobj.Undefined:
+		return false
+	}
+	p.Inits.Len() == 1 && decoded.Inits.Len() == 1 && nativeobj.Verify(p, nativeobj.SampleHeader, built.Archive).Len() == 0
+}

@@ -15,6 +15,12 @@
 //	go run ./scripts/buildcost dev [-work DIR] [-sizes 10,50] [-examples deps]
 //	go run ./scripts/buildcost tests [-work DIR] [-kinds property,diagnostics,built] [-rounds 5] [-kills] [-o FILE] [-data FILE] [-sets DIR]
 //	go run ./scripts/buildcost test [-work DIR] [-ergo PATH] [-packages example/pkg,...]
+//	go run ./scripts/buildcost native -subject PKG [-cells] [-edit body|signature] [-resident] [-ceiling] [-lower]
+//
+// `native` is the native budgets' harness (native.go, NB-B0): one build
+// of a subject split into the cells front, backend, link and write by the
+// build's regions (internal/stage, ERGO_STAGE_REGIONS), conserved against
+// the tree's total, and ratcheted. An unknown subcommand exits 2.
 //
 // The scenarios, for each generated program gN (internal/testinputs/
 // genprogram) and each named example: first build (Go's std archives are
@@ -73,8 +79,15 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "test" {
 		os.Exit(testCost(os.Args[2:]))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "native" {
+		os.Exit(nativeMain(os.Args[2:]))
+	}
 	if len(os.Args) > 1 && (os.Args[1] == "empty" || os.Args[1] == "start" || os.Args[1] == "reuse" || os.Args[1] == "pins" || os.Args[1] == "dev") {
 		os.Exit(run(os.Args[2:], os.Args[1]))
+	}
+	if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-") {
+		fmt.Fprintf(os.Stderr, "buildcost: unknown subcommand %q (gen, empty, start, count, reuse, pins, dev, tests, test, native; flags alone run the scenarios)\n", os.Args[1])
+		os.Exit(2)
 	}
 	os.Exit(run(os.Args[1:], ""))
 }

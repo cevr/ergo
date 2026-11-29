@@ -1,0 +1,8 @@
+# The native budgets' ratchet (docs/receipts/native-budgets.md): SUBJECT SCENARIO CELL INSTRUCTIONS.
+# Written by `go run ./scripts/buildcost native -subject S [-edit E] -lower`; a number may only fall.
+compiler/cmd/nativeab/testdata/subject cold backend 41197019757
+compiler/cmd/nativeab/testdata/subject cold front 38811669734
+compiler/cmd/nativeab/testdata/subject cold total 81108955519
+compiler/cmd/nativeab/testdata/subject edit-body backend 647519312
+compiler/cmd/nativeab/testdata/subject edit-body front 206709299
+compiler/cmd/nativeab/testdata/subject edit-body total 857515544

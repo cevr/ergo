@@ -1,3 +1,4 @@
+import math
 // Package piece is a piece table: a text kept as the original text, an
 // append-only buffer of added text, and a list of pieces that each name a
 // run of one of the two. An insert appends to the added buffer and splits
@@ -215,7 +216,7 @@ type hit { at int, k int, offset int }
 // seek is the first match of query at or after from, walking the pieces
 // from piece k, which starts at offset (at most from).
 func seek(b Buffer, query string, from int, k int, offset int) hit {
-	let lo = clampTo(from, 0, b.size)
+	let lo = math.Clamp(from, 0, b.size)
 	if query == "" {
 		return hit{at: lo, k: k, offset: offset}
 	}
@@ -251,7 +252,7 @@ func Insert(b Buffer, at int, text string) Buffer {
 	if text == "" {
 		return b
 	}
-	let pos = clampTo(at, 0, b.size)
+	let pos = math.Clamp(at, 0, b.size)
 	let start = b.added.Len()
 	let added = b.added + text
 	let mut out = []Piece{}
@@ -287,8 +288,8 @@ func Insert(b Buffer, at int, text string) Buffer {
 
 // Delete is b without the n bytes from at (both clamped to the text).
 func Delete(b Buffer, at int, n int) Buffer {
-	let lo = clampTo(at, 0, b.size)
-	let hi = clampTo(at+clampTo(n, 0, b.size), lo, b.size)
+	let lo = math.Clamp(at, 0, b.size)
+	let hi = math.Clamp(at+math.Clamp(n, 0, b.size), lo, b.size)
 	if lo == hi {
 		return b
 	}
@@ -320,16 +321,6 @@ func isAdded(p Piece) bool {
 	}
 }
 
-func clampTo(v int, lo int, hi int) int {
-	if v < lo {
-		return lo
-	}
-	if v > hi {
-		return hi
-	}
-	v
-}
-
 // Op is one edit of the model laws: an insert of Text at At, or a delete
 // of N bytes from At. Positions are taken modulo the text's length.
 type Op = Put{At int, Text string} | Cut{At int, N int}
@@ -342,7 +333,7 @@ func model(text string, op Op) string {
 		strings.Slice(text, 0, at) + p.Text + strings.Slice(text, at, text.Len())
 	case Cut as c:
 		let at = mod(c.At, text.Len()+1)
-		let end = clampTo(at+clampTo(c.N, 0, text.Len()), at, text.Len())
+		let end = math.Clamp(at+math.Clamp(c.N, 0, text.Len()), at, text.Len())
 		strings.Slice(text, 0, at) + strings.Slice(text, end, text.Len())
 	}
 }
@@ -417,7 +408,7 @@ law SearchEqualsModel(base string, unit string, ops []Op, from int, start int, s
 		text = model(text, op)
 	}
 	let lo = mod(start, text.Len()+1)
-	let hi = clampTo(lo+mod(size, 6)+1, lo, text.Len())
+	let hi = math.Clamp(lo+mod(size, 6)+1, lo, text.Len())
 	let query = match mod(pick, 3) {
 	case 0:
 		strings.Slice(text, lo, hi)

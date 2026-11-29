@@ -1,0 +1,5 @@
+kind cli
+generator ergo gen cli
+subject github.com/cevr/ergo/modules/orchestrate/orchestrate.Api
+contract sha256:323f5501da5cba6fcdb7b2568a09d558ad39eb938ac227e067eaae3e74a06970
+digest sha256:a721afcf60fae8921a6e9b6120167588737d759ba8e479f89809061d92eed959

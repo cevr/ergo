@@ -1,6 +1,7 @@
 import fs
 import json
 import rpc
+import scope
 import sync
 import github.com/cevr/ergo/modules/work/work
 
@@ -214,75 +215,68 @@ func Doc(op Op) string {
 	}
 }
 
-func valueOf(text string) json.Value {
-	json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, text) catch {
-	case _:
-		json.Null
-	}
-}
-
 // Schema is the JSON schema of op's arguments: an object whose keys are
 // its parameters' JSON keys, or the fields of its one record parameter.
 func Schema(op Op) json.Value {
 	match op {
 	case VersionOp:
-		valueOf("{\"type\":\"object\",\"properties\":{}}")
+		json.Literal("{\"type\":\"object\",\"properties\":{}}")
 	case InitOp:
-		valueOf("{\"type\":\"object\",\"properties\":{}}")
+		json.Literal("{\"type\":\"object\",\"properties\":{}}")
 	case NewOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"o\":{\"type\":\"object\",\"properties\":{\"copy\":{\"type\":\"boolean\"},\"from\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"branch\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"on\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"token\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"copy\",\"from\",\"branch\",\"on\",\"token\"]}},\"required\":[\"name\",\"o\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"o\":{\"type\":\"object\",\"properties\":{\"copy\":{\"type\":\"boolean\"},\"from\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"branch\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"on\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"token\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"copy\",\"from\",\"branch\",\"on\",\"token\"]}},\"required\":[\"name\",\"o\"]}")
 	case AdoptOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"},\"o\":{\"type\":\"object\",\"properties\":{\"name\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"name\"]}},\"required\":[\"dir\",\"o\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"},\"o\":{\"type\":\"object\",\"properties\":{\"name\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"name\"]}},\"required\":[\"dir\",\"o\"]}")
 	case AdoptRiftOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"registry\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"registry\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"registry\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"registry\"]}")
 	case ListOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"status\":{\"type\":\"boolean\"}},\"required\":[\"status\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"status\":{\"type\":\"boolean\"}},\"required\":[\"status\"]}")
 	case RmOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"o\":{\"type\":\"object\",\"properties\":{\"abandon\":{\"type\":\"boolean\"},\"expect\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"tree\":{\"type\":\"boolean\"}},\"required\":[\"abandon\",\"expect\",\"tree\"]}},\"required\":[\"name\",\"o\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"o\":{\"type\":\"object\",\"properties\":{\"abandon\":{\"type\":\"boolean\"},\"expect\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"tree\":{\"type\":\"boolean\"}},\"required\":[\"abandon\",\"expect\",\"tree\"]}},\"required\":[\"name\",\"o\"]}")
 	case GcOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"older\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"id\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"idle\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"archive\":{\"type\":\"boolean\"},\"dry\":{\"type\":\"boolean\"}},\"required\":[\"older\",\"id\",\"idle\",\"archive\",\"dry\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"older\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"id\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"idle\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"archive\":{\"type\":\"boolean\"},\"dry\":{\"type\":\"boolean\"}},\"required\":[\"older\",\"id\",\"idle\",\"archive\",\"dry\"]}")
 	case PinOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}")
 	case UnpinOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}")
 	case DuOp:
-		valueOf("{\"type\":\"object\",\"properties\":{}}")
+		json.Literal("{\"type\":\"object\",\"properties\":{}}")
 	case ReadyOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"name\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"request\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"name\",\"request\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"name\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"request\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"name\",\"request\"]}")
 	case RecordOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"tip\":{\"type\":\"string\"}},\"required\":[\"tip\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"tip\":{\"type\":\"string\"}},\"required\":[\"tip\"]}")
 	case SyncOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"name\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"name\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"name\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"name\"]}")
 	case EnvOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"name\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"name\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"name\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"name\"]}")
 	case MergeFileOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"class\":{\"type\":\"string\"},\"base\":{\"type\":\"string\"},\"ours\":{\"type\":\"string\"},\"theirs\":{\"type\":\"string\"},\"o\":{\"type\":\"object\",\"properties\":{\"path\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"path\"]}},\"required\":[\"class\",\"base\",\"ours\",\"theirs\",\"o\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"class\":{\"type\":\"string\"},\"base\":{\"type\":\"string\"},\"ours\":{\"type\":\"string\"},\"theirs\":{\"type\":\"string\"},\"o\":{\"type\":\"object\",\"properties\":{\"path\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"path\"]}},\"required\":[\"class\",\"base\",\"ours\",\"theirs\",\"o\"]}")
 	case MergeFoldersOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"base\":{\"type\":\"string\"},\"ours\":{\"type\":\"string\"},\"theirs\":{\"type\":\"string\"},\"out\":{\"type\":\"string\"}},\"required\":[\"base\",\"ours\",\"theirs\",\"out\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"base\":{\"type\":\"string\"},\"ours\":{\"type\":\"string\"},\"theirs\":{\"type\":\"string\"},\"out\":{\"type\":\"string\"}},\"required\":[\"base\",\"ours\",\"theirs\",\"out\"]}")
 	case DeriveOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"name\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"name\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"name\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"name\"]}")
 	case DepsOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"name\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"name\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"name\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"name\"]}")
 	case TrustOp:
-		valueOf("{\"type\":\"object\",\"properties\":{}}")
+		json.Literal("{\"type\":\"object\",\"properties\":{}}")
 	case DoctorOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"rift\":{\"type\":\"boolean\"},\"registry\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"unguard\":{\"type\":\"boolean\"},\"fix\":{\"type\":\"boolean\"},\"here\":{\"type\":\"boolean\"},\"repair\":{\"type\":\"boolean\"}},\"required\":[\"rift\",\"registry\",\"unguard\",\"fix\",\"here\",\"repair\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"rift\":{\"type\":\"boolean\"},\"registry\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"unguard\":{\"type\":\"boolean\"},\"fix\":{\"type\":\"boolean\"},\"here\":{\"type\":\"boolean\"},\"repair\":{\"type\":\"boolean\"}},\"required\":[\"rift\",\"registry\",\"unguard\",\"fix\",\"here\",\"repair\"]}")
 	case PluginTestOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"},\"o\":{\"type\":\"object\",\"properties\":{\"files\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"max\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"seed\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"files\",\"max\",\"seed\"]}},\"required\":[\"command\",\"o\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"},\"o\":{\"type\":\"object\",\"properties\":{\"files\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"max\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"seed\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"files\",\"max\",\"seed\"]}},\"required\":[\"command\",\"o\"]}")
 	case RefreshOp:
-		valueOf("{\"type\":\"object\",\"properties\":{}}")
+		json.Literal("{\"type\":\"object\",\"properties\":{}}")
 	case CloneOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"src\":{\"type\":\"string\"},\"dst\":{\"type\":\"string\"},\"o\":{\"type\":\"object\",\"properties\":{\"leaveOut\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"leaveOut\"]}},\"required\":[\"src\",\"dst\",\"o\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"src\":{\"type\":\"string\"},\"dst\":{\"type\":\"string\"},\"o\":{\"type\":\"object\",\"properties\":{\"leaveOut\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"leaveOut\"]}},\"required\":[\"src\",\"dst\",\"o\"]}")
 	case BasesOp:
-		valueOf("{\"type\":\"object\",\"properties\":{}}")
+		json.Literal("{\"type\":\"object\",\"properties\":{}}")
 	case ForgetBaseOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"base\":{\"type\":\"string\"}},\"required\":[\"base\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"base\":{\"type\":\"string\"}},\"required\":[\"base\"]}")
 	case PruneBasesOp:
-		valueOf("{\"type\":\"object\",\"properties\":{}}")
+		json.Literal("{\"type\":\"object\",\"properties\":{}}")
 	case ShellInitOp:
-		valueOf("{\"type\":\"object\",\"properties\":{}}")
+		json.Literal("{\"type\":\"object\",\"properties\":{}}")
 	case ImportRiftOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"file\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"file\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"file\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"file\"]}")
 	}
 }
 
@@ -796,7 +790,7 @@ func NewClient(inner work.Api) Client {
 
 // ClientInForce is the work.Api that invokes the provider currently in force.
 func ClientInForce() Client needs work.Api {
-	let held = InForce[work.Api]()
+	let held = scope.InForce[work.Api]()
 	Client{
 		opVersion:      func() string { with held { work.Api.Version() } },
 		opInit:         func() string fails work.Unkept | work.BadConfig | fs.Denied | fs.Failed { with held { try work.Api.Init() } },

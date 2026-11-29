@@ -2,6 +2,7 @@ import api
 import json
 import mcp
 import rpc
+import scope
 import pipeline/board
 import pipeline/pipeline
 import pipeline/pipeline/pipelineapi
@@ -10,29 +11,7 @@ import pipeline/run
 // Request is one call of pipeline.Pipeline: the hub's Request.
 type Request = pipelineapi.Request
 
-func valueOf(text string) json.Value {
-	json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, text) catch {
-	case _:
-		json.Null
-	}
-}
-
 func textOf(v json.Value) string { json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v) }
-
-func untagged(v json.Value) json.Value {
-	match v {
-	case json.Object as o:
-		let mut members = []json.Member{}
-		for m in o.Members {
-			if m.Key != "_tag" {
-				members = members.Append(m)
-			}
-		}
-		json.Object{Members: members}
-	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
-		v
-	}
-}
 
 // Names are the tools' names, one per operation of pipeline.Pipeline, in its order.
 let Names = []string{"submit", "cancel", "retry", "board", "run-of"}
@@ -72,7 +51,7 @@ func Input(name string) json.Value {
 	case "run-of":
 		pipelineapi.Schema(pipelineapi.RunOfOp)
 	case _:
-		valueOf("{\"type\":\"object\",\"properties\":{}}")
+		json.Literal("{\"type\":\"object\",\"properties\":{}}")
 	}
 }
 
@@ -105,15 +84,15 @@ func Call(name string, arguments json.Value) Request fails mcp.ToolError | mcp.U
 func Arguments(r Request) (string, json.Value) {
 	match r {
 	case pipelineapi.SubmitRequest as x:
-		("submit", untagged(valueOf(rpc.Encode(x.C))))
+		("submit", json.Omit(json.Literal(rpc.Encode(x.C)), "_tag"))
 	case pipelineapi.CancelRequest as x:
-		("cancel", untagged(valueOf(rpc.Encode(x.C))))
+		("cancel", json.Omit(json.Literal(rpc.Encode(x.C)), "_tag"))
 	case pipelineapi.RetryRequest as x:
-		("retry", untagged(valueOf(rpc.Encode(x.C))))
+		("retry", json.Omit(json.Literal(rpc.Encode(x.C)), "_tag"))
 	case pipelineapi.BoardRequest:
 		("board", json.Object{Members: []json.Member{}})
 	case pipelineapi.RunOfRequest as x:
-		("run-of", untagged(valueOf(rpc.Encode(x))))
+		("run-of", json.Omit(json.Literal(rpc.Encode(x)), "_tag"))
 	}
 }
 
@@ -125,15 +104,15 @@ func Show(o pipelineapi.Outcome) json.Value fails mcp.ToolError {
 	case pipelineapi.Done as done:
 		match done.Reply {
 		case pipelineapi.SubmitReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case pipelineapi.CancelReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case pipelineapi.RetryReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case pipelineapi.BoardReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case pipelineapi.RunOfReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		}
 	case pipelineapi.Rejected as rejected:
 		match rejected.Failure {
@@ -162,8 +141,8 @@ func Answer(r Request) json.Value fails mcp.ToolError needs pipeline.Pipeline {
 // JSON, or, when it is an error, an admitted failure's tagged JSON.
 // Invalid or missing replies fail Transport, outside the operation's own row.
 func ReadAnswer(r Request, result mcp.Called) pipelineapi.Outcome fails rpc.Transport {
-	if len(result.Content) != 1 {
-		return rpc.Transport{Reason: "a tool answered \(len(result.Content)) blocks, not one"}
+	if result.Content.Len() != 1 {
+		return rpc.Transport{Reason: "a tool answered \(result.Content.Len()) blocks, not one"}
 	}
 	let text = result.Content[0].Text
 	if !result.IsError {
@@ -291,28 +270,16 @@ func toolsOver(answer own func(r Request) pipelineapi.Outcome) []mcp.Tool {
 
 // Tools are the tools of the pipeline.Pipeline in force, one per operation, in its order.
 func Tools() []mcp.Tool needs pipeline.Pipeline {
-	let held = InForce[pipeline.Pipeline]()
+	let held = scope.InForce[pipeline.Pipeline]()
 	toolsOver(func(r Request) pipelineapi.Outcome {
 		with held { pipelineapi.Call(r) }
 	})
 }
 
 func carry(c Request, answer own func(c Request) pipelineapi.Outcome) pipelineapi.Outcome fails rpc.Transport {
-	let server = mcp.Server{Name: "carry", Version: "1", Tools: toolsOver(answer)}
 	let (name, arguments) = Arguments(c)
-	let message = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":" + rpc.Encode(name) + ",\"arguments\":" + textOf(arguments) + "}}"
-	match mcp.Handle(server, message) {
-	case mcp.Answered as a:
-		let result = json.Decode(json.Codec[mcp.Called]{MaxBytes: 0, MaxDepth: 0}, a.Result) catch {
-		case _:
-			return rpc.Transport{Reason: "a tool's result is not one: " + a.Result}
-		}
-		try ReadAnswer(c, result)
-	case mcp.Refused as e:
-		return rpc.Transport{Reason: "the server refused the call: " + e.Message}
-	case mcp.Silent:
-		return rpc.Transport{Reason: "the server did not answer the call"}
-	}
+	let result = try mcp.CallThrough(mcp.Server{Name: "carry", Version: "1", Tools: toolsOver(answer)}, name, arguments)
+	try ReadAnswer(c, result)
 }
 
 // Wire is the protocol as a transport of the hub's calls.

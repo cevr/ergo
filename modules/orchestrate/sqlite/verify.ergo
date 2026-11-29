@@ -4,8 +4,10 @@ import github.com/cevr/ergo/modules/sqlite/sqlite
 import option
 import sql
 import strconv
+import strings
 import sync
 import task
+import time
 
 type probeFailure {}
 
@@ -24,24 +26,48 @@ type PersistenceChecks {
 	// CheckConcurrentMultiWriter runs two concurrent WAL writer tasks on separate sqlite.Store connections and verifies zero SQLITE_BUSY failures, zero lost writes, and Fold(events) == Snapshot after reopen.
 	CheckConcurrentMultiWriter(tag int) bool,
 
+	// CheckMigrationV2ToV3 creates a v2 SQLite DB populated with existing units, receipts, commitments, queue, questions, commands, and events, opens it under v3, and verifies zero data loss and working v3 queries/writes.
+	CheckMigrationV2ToV3() bool,
+
+	// CheckMigrationV1ToV3 creates a v1 SQLite DB populated with existing v1 units, receipts, commitments, queue, and questions, opens it under v3, and verifies non-destructive upgrade to v3.
+	CheckMigrationV1ToV3() bool,
+
+	// CheckMigrationRunsEveryCommand creates a store of one earlier schema shape (1, 2 and 3 are those versions, 4 is schema 4 as first shipped with the landing_leases table holding a live lease, 5 is schema 4 with the lease in run_meta), opens it under the current schema, executes every command kind once, and opens it again.
+	CheckMigrationRunsEveryCommand(version int) bool,
+
 	// SqliteAgreesWithMemory verifies byte-identical state, events, queries, and refusals between memory.Store and WAL sqlite.Store including across reopen.
 	law SqliteAgreesWithMemory(steps []int) {
 		CheckAgreesWithMemory(steps)
 	},
 
 	// SchemaVersionFenceRefusesFutureVersion verifies that future schema versions are refused cleanly on Open.
-	law SchemaVersionFenceRefusesFutureVersion(futureBump int) {
-		CheckVersionFence(futureBump)
+	law SchemaVersionFenceRefusesFutureVersion() {
+		CheckVersionFence(1) && CheckVersionFence(2)
 	},
 
 	// RollbackAtomicityPreservesConsistency verifies that mid-transaction failures leave zero partial events or projection rows after reopen.
-	law RollbackAtomicityPreservesConsistency(tag int) {
-		CheckRollbackAtomicity(tag)
+	law RollbackAtomicityPreservesConsistency() {
+		CheckRollbackAtomicity(0)
 	},
 
 	// ConcurrentMultiWriterWAL verifies concurrent writers on a shared WAL file lose zero writes and keep Fold(events) == Snapshot.
-	law ConcurrentMultiWriterWAL(tag int) {
-		CheckConcurrentMultiWriter(tag)
+	law ConcurrentMultiWriterWAL() {
+		CheckConcurrentMultiWriter(0) && CheckConcurrentMultiWriter(1) && CheckConcurrentMultiWriter(2)
+	},
+
+	// MigrationV2ToV3PreservesExistingData verifies that opening a populated v2 SQLite database under the current schema upgrades cleanly, keeps every existing row intact, gives each unit the actor of its opening command as owner (else the unknown owner), and lets exactly one actor claim a unit of unknown owner.
+	law MigrationV2ToV3PreservesExistingData() {
+		CheckMigrationV2ToV3()
+	},
+
+	// MigrationV1ToV3PreservesExistingData verifies that opening a populated v1 SQLite database under v3 upgrades cleanly and keeps existing rows intact.
+	law MigrationV1ToV3PreservesExistingData() {
+		CheckMigrationV1ToV3()
+	},
+
+	// MigrationFromEachVersionRunsEveryCommand verifies that a store of each earlier schema version, opened under the current one, accepts every command kind once, keeps a landing lease held in the old landing_leases table, and opens again at the current version.
+	law MigrationFromEachVersionRunsEveryCommand() {
+		CheckMigrationRunsEveryCommand(1) && CheckMigrationRunsEveryCommand(2) && CheckMigrationRunsEveryCommand(3) && CheckMigrationRunsEveryCommand(4) && CheckMigrationRunsEveryCommand(5)
 	},
 }
 
@@ -53,16 +79,12 @@ func nextVerifyDBPath(prefix string) (string, string) fails orchestrate.StoreFai
 	let dir = try freshWALDir()
 	let n = sync.Modify(verifyCounter, func(cur int) (int, int) { (cur + 1, cur + 1) })
 	let name = prefix + "-" + strconv.Itoa(n) + ".db"
-	cleanFile(dir, name)
-	cleanFile(dir, name+"-wal")
-	cleanFile(dir, name+"-shm")
+	sqlite.RemoveDatabase(dir, name)
 	(dir, name)
 }
 
 func cleanupVerifyDB(dir string, name string) needs go.Foreign {
-	cleanFile(dir, name)
-	cleanFile(dir, name+"-wal")
-	cleanFile(dir, name+"-shm")
+	sqlite.RemoveDatabase(dir, name)
 }
 
 func execOutcomeTag(st orchestrate.Store, env orchestrate.Envelope) string {
@@ -73,8 +95,20 @@ func execOutcomeTag(st orchestrate.Store, env orchestrate.Envelope) string {
 		return "AlreadyExists:" + e.Kind + ":" + e.ID
 	case orchestrate.InvalidTransition as e:
 		return "InvalidTransition:" + e.Kind + ":" + e.ID + ":" + e.From + ":" + e.Action
-	case orchestrate.StaleClaim as e:
-		return "StaleClaim:" + e.UnitID + ":" + e.ExpectedOwner + ":" + e.ActualOwner
+	case orchestrate.Unverified as e:
+		return "Unverified:" + orchestrate.UnitKeyText(e.Unit) + ":" + e.Head + ":" + strings.Join(e.Missing, ",") + ":" + strings.Join(e.Red, ",")
+	case orchestrate.NotAcceptedHead as e:
+		return "NotAcceptedHead:" + orchestrate.UnitKeyText(e.Unit) + ":" + e.Accepted + ":" + e.Head
+	case orchestrate.LaneHeld as e:
+		return "LaneHeld:" + e.Lane + ":" + orchestrate.UnitKeyText(e.Unit) + ":" + e.Actor
+	case orchestrate.NotOwner as e:
+		return "NotOwner:" + orchestrate.UnitKeyText(e.Unit) + ":" + e.Owner + ":" + e.Actor
+	case orchestrate.LandingBusy as e:
+		return "LandingBusy:" + e.Actor + ":" + e.Since
+	case orchestrate.StaleHead as e:
+		return "StaleHead:" + e.Have + ":" + e.Want
+	case orchestrate.NoLease as e:
+		return "NoLease:" + e.Repo + ":" + e.Run + ":" + e.Actor
 	case orchestrate.CommandReused as e:
 		return "CommandReused:" + string(e.ID)
 	case orchestrate.InvalidInput as e:
@@ -85,6 +119,8 @@ func execOutcomeTag(st orchestrate.Store, env orchestrate.Envelope) string {
 	let dup = if res.Duplicate { "dup" } else { "new" }
 	"OK:" + dup + ":" + strconv.Itoa(res.Seq) + ":" + strconv.Itoa(res.Events.Len())
 }
+
+let agreeKey = orchestrate.UnitKey{Repo: "repo", Run: "agree", ID: "u-0"}
 
 func storesAgree(mem orchestrate.Store, sq orchestrate.Store) bool {
 	let memSnap = mem.Snapshot() catch {
@@ -106,27 +142,19 @@ func storesAgree(mem orchestrate.Store, sq orchestrate.Store) bool {
 	if memSnap != sqSnap || memEvs != sqEvs || orchestrate.Fold(orchestrate.EventList(sqEvs)) != sqSnap {
 		return false
 	}
-	let memUnits = mem.ListUnits(option.None) catch {
+	let memUnit = mem.Unit(agreeKey) catch {
 	case orchestrate.StoreFailed:
 		return false
 	}
-	let sqUnits = sq.ListUnits(option.None) catch {
+	let sqUnit = sq.Unit(agreeKey) catch {
 	case orchestrate.StoreFailed:
 		return false
 	}
-	let memClaimed = mem.ListUnits(option.Some[orchestrate.UnitStatus]{Value: orchestrate.UnitClaimed}) catch {
+	let memRecs = mem.Receipts(agreeKey) catch {
 	case orchestrate.StoreFailed:
 		return false
 	}
-	let sqClaimed = sq.ListUnits(option.Some[orchestrate.UnitStatus]{Value: orchestrate.UnitClaimed}) catch {
-	case orchestrate.StoreFailed:
-		return false
-	}
-	let memRecs = mem.Receipts("u-0", option.None) catch {
-	case orchestrate.StoreFailed:
-		return false
-	}
-	let sqRecs = sq.Receipts("u-0", option.None) catch {
+	let sqRecs = sq.Receipts(agreeKey) catch {
 	case orchestrate.StoreFailed:
 		return false
 	}
@@ -162,65 +190,112 @@ func storesAgree(mem orchestrate.Store, sq orchestrate.Store) bool {
 	case orchestrate.StoreFailed:
 		return false
 	}
-		memUnits == sqUnits &&
-		memClaimed == sqClaimed &&
+	let memRM = mem.RunMeta("repo", "agree") catch {
+	case orchestrate.StoreFailed:
+		return false
+	}
+	let sqRM = sq.RunMeta("repo", "agree") catch {
+	case orchestrate.StoreFailed:
+		return false
+	}
+	let memSum = mem.RunSummary("repo", "agree", 5) catch {
+	case orchestrate.StoreFailed:
+		return false
+	}
+	let sqSum = sq.RunSummary("repo", "agree", 5) catch {
+	case orchestrate.StoreFailed:
+		return false
+	}
+	let uf = orchestrate.UnitFilter{Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: "agree"}, Status: option.None, Limit: 2, Offset: 0}
+	let memUnits = mem.ListUnits(uf) catch {
+	case orchestrate.StoreFailed:
+		return false
+	}
+	let sqUnits = sq.ListUnits(uf) catch {
+	case orchestrate.StoreFailed:
+		return false
+	}
+	let df = orchestrate.DecisionFilter{Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: "agree"}, Category: option.None, Scope: option.None, UnitID: option.None, Status: option.None, Limit: 10, Offset: 0}
+	let memDecs = mem.ListDecisions(df) catch {
+	case orchestrate.StoreFailed:
+		return false
+	}
+	let sqDecs = sq.ListDecisions(df) catch {
+	case orchestrate.StoreFailed:
+		return false
+	}
+	let lf = orchestrate.LandingFilter{Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: "agree"}, Limit: 10, Offset: 0}
+	let memLands = mem.ListLandings(lf) catch {
+	case orchestrate.StoreFailed:
+		return false
+	}
+	let sqLands = sq.ListLandings(lf) catch {
+	case orchestrate.StoreFailed:
+		return false
+	}
+	let ef = orchestrate.EventLogFilter{Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: "agree"}, Kind: option.None, UnitID: option.None, Actor: option.None, Ascending: false, Limit: 10, Offset: 0}
+	let memEvLog = mem.ListEventLog(ef) catch {
+	case orchestrate.StoreFailed:
+		return false
+	}
+	let sqEvLog = sq.ListEventLog(ef) catch {
+	case orchestrate.StoreFailed:
+		return false
+	}
+		memUnit == sqUnit &&
 		memRecs == sqRecs &&
 		memCommits == sqCommits &&
 		memQueue == sqQueue &&
 		memQs == sqQs &&
-		memOpenQs == sqOpenQs
+		memOpenQs == sqOpenQs &&
+		memRM == sqRM &&
+		memSum == sqSum &&
+		memUnits == sqUnits &&
+		memDecs == sqDecs &&
+		memLands == sqLands &&
+		memEvLog == sqEvLog
 }
 
 func makeStepEnvelope(index int, code int, prevAccepted option.Option[orchestrate.Envelope]) orchestrate.Envelope {
-	let mode = ((code % 20) + 20) % 20
+	let mode = ((code % 24) + 24) % 24
 	match prevAccepted {
 	case option.Some[orchestrate.Envelope] as prev:
-		if mode == 18 {
+		if mode == 22 {
 			return prev.Value
 		}
-		if mode == 19 {
+		if mode == 23 {
 			return orchestrate.Envelope{
 				ID:      prev.Value.ID,
 				Actor:   "conflict-actor",
 				At:      "2026-11-24T23:59:59Z",
-				Command: orchestrate.OpenUnit{ID: "conflict-unit-\(index)", Title: "Conflicting", Area: "bad"},
+				Command: orchestrate.OpenUnit{Key: orchestrate.UnitKey{Repo: "repo", Run: "agree", ID: "conflict-unit-\(index)"}, Title: "Conflicting", Requires: []string{"acceptance"}, Lane: option.None, Branch: option.None},
 			}
 		}
 	case option.None:
 	}
-	let kind = ((code % 16) + 16) % 16
-	let slot = (((code / 16) % 3) + 3) % 3
+	let kind = ((code % 21) + 21) % 21
+	let slot = (((code / 21) % 3) + 3) % 3
 	let id = orchestrate.CommandID("agree-\(index)")
-	let at = "2026-11-24T01:00:\(index)Z"
-	let unitID = "u-\(slot)"
+	let at = time.Unix(int64(1795482000+index*20), 0).Format(time.RFC3339)
+	let key = orchestrate.UnitKey{Repo: "repo", Run: "agree", ID: "u-\(slot)"}
+	let head = "h-\(((code/63)%2 + 2) % 2)"
 	let commitID = "c-\(slot)"
 	let queueKey = "q-\(slot)"
 	let cmd orchestrate.Command = match kind {
 	case 0:
-		orchestrate.OpenUnit{ID: unitID, Title: "Unit \(slot)", Area: "core"}
+		orchestrate.OpenUnit{Key: key, Title: "Unit \(slot)", Requires: []string{"acceptance"}, Lane: option.Some[string]{Value: "/lanes/\(slot)"}, Branch: option.Some[string]{Value: "b-\(slot)"}}
 	case 1:
-		orchestrate.ClaimUnit{ID: unitID, Owner: "owner-\(slot)", Lane: "lane-\(slot)", Harness: "agy"}
+		orchestrate.RecordReceipt{Unit: key, Kind: "acceptance", Command: "ergo test", Head: head, ExitCode: 0, ExitLines: "ok"}
 	case 2:
-		orchestrate.AdvanceUnitRound{ID: unitID, Owner: option.Some[string]{Value: "owner-\(slot)"}, Round: 2, RequestPath: option.Some[string]{Value: "/tmp/r2.md"}, FindingsPath: option.None}
+		orchestrate.RecordReceipt{Unit: key, Kind: "acceptance", Command: "ergo test", Head: head, ExitCode: slot, ExitLines: "exit \(slot)"}
 	case 3:
-		orchestrate.HandBackUnit{ID: unitID, Owner: "owner-\(slot)", HeadSHA: "abcdef12", Summary: "done", RequestPath: option.None, FindingsPath: option.Some[string]{Value: "/tmp/f1.md"}}
+		orchestrate.AcceptUnit{Unit: key, Head: head}
 	case 4:
-		orchestrate.LandUnit{ID: unitID, HeadSHA: "abcdef12"}
+		orchestrate.LandUnit{Unit: key, Head: head}
 	case 5:
-		orchestrate.CloseUnit{ID: unitID, Summary: option.Some[string]{Value: "closed"}}
+		orchestrate.CloseUnit{Unit: key}
 	case 6:
-		orchestrate.RecordReceipt{
-			ID:             "rec-\(index)",
-			UnitID:         unitID,
-			Round:          1,
-			Kind:           "gate",
-			Command:        "ergo test",
-			CommitSHA:      "abcdef12",
-			ExitCode:       slot,
-			SummaryMetrics: "ok=1",
-			LogPath:        "/tmp/rec-\(index).log",
-			LogSHA256:      "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-		}
+		orchestrate.OpenUnit{Key: key, Title: "Unit \(slot)", Requires: []string{"acceptance", "gate"}, Lane: option.None, Branch: option.None}
 	case 7:
 		orchestrate.AddCommitment{ID: commitID, Title: "Commit \(slot)", Kind: "plan-part"}
 	case 8:
@@ -237,23 +312,69 @@ func makeStepEnvelope(index int, code int, prevAccepted option.Option[orchestrat
 		orchestrate.AskQuestion{ID: option.None, Prompt: "Question \(index)?", Assumption: "default", ConcreteAction: "reply yes"}
 	case 14:
 		orchestrate.AnswerQuestion{ID: slot + 1, Answer: "yes", Withdraw: slot == 2}
+	case 15:
+		match slot {
+		case 0:
+			orchestrate.BeginLanding{Repo: "repo", Run: "agree", ExpectedHead: head, LifetimeSeconds: 60}
+		case 1:
+			orchestrate.EndLanding{Repo: "repo", Run: "agree", NewHead: head}
+		case _:
+			orchestrate.TransferUnit{Unit: key, To: "actor-0"}
+		}
+	case 16:
+		let sup = if slot == 2 { option.Some[string]{Value: "dec-0"} } else { option.None }
+		orchestrate.RecordDecision{Repo: "repo", Run: "agree", ID: "dec-\(slot)", Category: "ruling", Scope: "run", UnitID: option.Some[string]{Value: "u-\(slot)"}, Title: "Decision \(slot)", Body: "Body \(slot)", Status: orchestrate.DecisionOpen, Supersedes: sup, CreatedAt: option.None}
+	case 17:
+		orchestrate.RecordLanding{Repo: "repo", Run: "agree", LandingNumber: slot + 1, GroupID: "grp-\(slot)", Head: "deadbeef\(slot)", Tips: []string{"tip-\(slot)"}, Summary: "Landing \(slot + 1)", LogPath: option.Some[string]{Value: "/logs/g\(slot).log"}, LandedAt: option.None}
+	case 18:
+		orchestrate.RecordLedgerEvent{Repo: "repo", Run: "agree", Kind: "hand-back", UnitID: option.Some[string]{Value: "u-\(slot)"}, Summary: "Hand back \(index)", SourceKey: option.Some[string]{Value: "sk-\(slot)"}, CreatedAt: option.None}
+	case 19:
+		let planText = "- 2026-11-26T10:00:0\(slot)Z RULED (Rule \(slot)): keep clean.\nMAIN MOVED 2026-11-26T10:01:0\(slot)Z: main = 1234ab\(slot)0 (Landing \(slot + 10), group g\(slot)). Tips: U-\(slot)\n- 2026-11-26T10:02:0\(slot)Z DISPATCHED (Worker) U-\(slot): run\n"
+		orchestrate.IngestPlan{Repo: "repo", Run: "agree", Text: planText}
 	case _:
-		orchestrate.HandBackUnit{ID: unitID, Owner: "wrong-owner", HeadSHA: "bad", Summary: "stale", RequestPath: option.None, FindingsPath: option.None}
+		orchestrate.RecordReceipt{Unit: key, Kind: "gate", Command: "go vet", Head: head, ExitCode: 0, ExitLines: "ok"}
 	}
-	orchestrate.Envelope{ID: id, Actor: "actor-\(slot)", At: at, Command: cmd}
+	let actor = if kind == 15 || kind == 4 { "actor-0" } else { "actor-\(slot)" }
+	orchestrate.Envelope{ID: id, Actor: actor, At: at, Command: cmd}
 }
 
+let agreeCachedStore = sync.NewRef[option.Option[Store]](option.None)
+
 func CheckAgreesWithMemory(_ livePersistence, steps []int) bool needs go.Foreign {
-	let (dir, name) = nextVerifyDBPath("agree") catch {
+	let dir = freshWALDir() catch {
 	case orchestrate.StoreFailed:
 		return false
 	}
+	let name = "agree.db"
 	let path = dir + "/" + name
 	let mem = memory.New()
-	let sq = Open(path) catch {
-	case orchestrate.StoreFailed:
-		cleanupVerifyDB(dir, name)
-		return false
+	let cached = sync.Modify(agreeCachedStore, func(cur option.Option[Store]) (option.Option[Store], option.Option[Store]) {
+		(cur, option.None)
+	})
+	let sq = match cached {
+	case option.Some[Store] as existing:
+		resetStoreData(existing.Value) catch {
+		case orchestrate.StoreFailed:
+			existing.Value.Close() catch {
+			case orchestrate.StoreFailed:
+			}
+			cleanupVerifyDB(dir, name)
+			return false
+		}
+	case option.None:
+		let opened = Open(path) catch {
+		case orchestrate.StoreFailed:
+			cleanupVerifyDB(dir, name)
+			return false
+		}
+		resetStoreData(opened) catch {
+		case orchestrate.StoreFailed:
+			opened.Close() catch {
+			case orchestrate.StoreFailed:
+			}
+			cleanupVerifyDB(dir, name)
+			return false
+		}
 	}
 	let mut prevAccepted option.Option[orchestrate.Envelope] = option.None
 	let mut ok = true
@@ -281,12 +402,27 @@ func CheckAgreesWithMemory(_ livePersistence, steps []int) bool needs go.Foreign
 			return false
 		}
 		ok = storesAgree(mem, reopened)
-		reopened.Close() catch {
-		case orchestrate.StoreFailed:
-			ok = false
+		if ok {
+			let kept = sync.Modify(agreeCachedStore, func(cur option.Option[Store]) (bool, option.Option[Store]) {
+				match cur {
+				case option.None:
+					(true, option.Some[Store]{Value: reopened})
+				case option.Some[Store]:
+					(false, cur)
+				}
+			})
+			if !kept {
+				reopened.Close() catch {
+				case orchestrate.StoreFailed:
+				}
+			}
+		} else {
+			reopened.Close() catch {
+			case orchestrate.StoreFailed:
+				ok = false
+			}
 		}
 	}
-	cleanupVerifyDB(dir, name)
 	ok
 }
 
@@ -307,7 +443,7 @@ func CheckVersionFence(_ livePersistence, futureBump int) bool needs go.Foreign 
 		ID:      orchestrate.CommandID("fence-open"),
 		Actor:   "root",
 		At:      "2026-11-24T10:00:00Z",
-		Command: orchestrate.OpenUnit{ID: "u-fence", Title: "Keep", Area: "sqlite"},
+		Command: orchestrate.OpenUnit{Key: orchestrate.UnitKey{Repo: "repo", Run: "fence", ID: "u-fence"}, Title: "Keep", Requires: []string{"acceptance"}, Lane: option.None, Branch: option.None},
 	}) catch {
 	case _:
 		st.Close() catch {
@@ -407,7 +543,7 @@ func CheckRollbackAtomicity(_ livePersistence, tag int) bool needs go.Foreign {
 		ID:      orchestrate.CommandID("rb-base-\(tag)"),
 		Actor:   "root",
 		At:      "2026-11-24T11:00:00Z",
-		Command: orchestrate.OpenUnit{ID: "rb-u-1", Title: "Committed", Area: "sqlite"},
+		Command: orchestrate.OpenUnit{Key: orchestrate.UnitKey{Repo: "repo", Run: "rollback", ID: "rb-u-1"}, Title: "Committed", Requires: []string{"acceptance"}, Lane: option.None, Branch: option.None},
 	}
 	let _ = st.Execute(baseEnv) catch {
 	case _:
@@ -449,7 +585,7 @@ func CheckRollbackAtomicity(_ livePersistence, tag int) bool needs go.Foreign {
 				[]sql.Value{sql.Int{N: 99}, sql.Text{S: "aborted-cmd"}, sql.Text{S: "deadbeef"}, sql.Text{S: "{}"}},
 			)
 			let _ = try execTx(
-				"INSERT INTO units (id, title, area, status, owner, lane, harness, round, head_sha, summary, request_path, findings_path, created_at, updated_at) VALUES ('ghost', 'Ghost', 'sqlite', 'open', NULL, NULL, NULL, 0, NULL, NULL, NULL, NULL, '2026-11-24T11:01:00Z', '2026-11-24T11:01:00Z')",
+				"INSERT INTO units (repo, run, id, title, requires_json, lane, branch, status, head, created_at, updated_at) VALUES ('repo', 'rollback', 'ghost', 'Ghost', '[\"acceptance\"]', NULL, NULL, 'open', NULL, '2026-11-24T11:01:00Z', '2026-11-24T11:01:00Z')",
 				[]sql.Value{},
 			)
 			try failMidTx()
@@ -486,7 +622,7 @@ func CheckRollbackAtomicity(_ livePersistence, tag int) bool needs go.Foreign {
 		cleanupVerifyDB(dir, name)
 		return false
 	}
-	let ghost = reopened.Unit("ghost") catch {
+	let ghost = reopened.Unit(orchestrate.UnitKey{Repo: "repo", Run: "rollback", ID: "ghost"}) catch {
 	case orchestrate.StoreFailed:
 		reopened.Close() catch {
 		case orchestrate.StoreFailed:
@@ -525,7 +661,6 @@ func CheckConcurrentMultiWriter(_ livePersistence, tag int) bool needs go.Foreig
 		cleanupVerifyDB(dir, name)
 		return false
 	}
-	let digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	let t1 = task.Go() {
 		let mut ok1 = true
 		for i in 0..4 {
@@ -534,7 +669,7 @@ func CheckConcurrentMultiWriter(_ livePersistence, tag int) bool needs go.Foreig
 				ID:      orchestrate.CommandID("cwa-u-\(tag)-\(i)"),
 				Actor:   "w1",
 				At:      "2026-11-24T12:00:\(i)Z",
-				Command: orchestrate.OpenUnit{ID: uid, Title: "A \(i)", Area: "wal"},
+				Command: orchestrate.OpenUnit{Key: orchestrate.UnitKey{Repo: "repo", Run: "wal", ID: uid}, Title: "A \(i)", Requires: []string{"gate"}, Lane: option.None, Branch: option.None},
 			}) catch {
 			case _:
 				ok1 = false
@@ -545,16 +680,12 @@ func CheckConcurrentMultiWriter(_ livePersistence, tag int) bool needs go.Foreig
 				Actor:   "w1",
 				At:      "2026-11-24T12:01:\(i)Z",
 				Command: orchestrate.RecordReceipt{
-					ID:             "rec-a-\(tag)-\(i)",
-					UnitID:         uid,
-					Round:          1,
-					Kind:           "gate",
-					Command:        "ergo test",
-					CommitSHA:      "aaaa1111",
-					ExitCode:       0,
-					SummaryMetrics: "ok=1",
-					LogPath:        "/tmp/a-\(i).log",
-					LogSHA256:      digest,
+					Unit:      orchestrate.UnitKey{Repo: "repo", Run: "wal", ID: uid},
+					Kind:      "gate",
+					Command:   "ergo test",
+					Head:      "aaaa1111",
+					ExitCode:  0,
+					ExitLines: "ok",
 				},
 			}) catch {
 			case _:
@@ -572,7 +703,7 @@ func CheckConcurrentMultiWriter(_ livePersistence, tag int) bool needs go.Foreig
 				ID:      orchestrate.CommandID("cwb-u-\(tag)-\(i)"),
 				Actor:   "w2",
 				At:      "2026-11-24T12:02:\(i)Z",
-				Command: orchestrate.OpenUnit{ID: uid, Title: "B \(i)", Area: "wal"},
+				Command: orchestrate.OpenUnit{Key: orchestrate.UnitKey{Repo: "repo", Run: "wal", ID: uid}, Title: "B \(i)", Requires: []string{"gate"}, Lane: option.None, Branch: option.None},
 			}) catch {
 			case _:
 				ok2 = false
@@ -611,7 +742,7 @@ func CheckConcurrentMultiWriter(_ livePersistence, tag int) bool needs go.Foreig
 		cleanupVerifyDB(dir, name)
 		return false
 	}
-	let units = reopened.ListUnits(option.None) catch {
+	let units = reopened.Snapshot() catch {
 	case orchestrate.StoreFailed:
 		reopened.Close() catch {
 		case orchestrate.StoreFailed:
@@ -653,5 +784,5 @@ func CheckConcurrentMultiWriter(_ livePersistence, tag int) bool needs go.Foreig
 			dense = false
 		}
 	}
-	r1 && r2 && units.Len() == 8 && queue.Len() == 4 && snap.Receipts.Len() == 4 && evs.Len() == 32 && dense && orchestrate.Fold(orchestrate.EventList(evs)) == snap
+	r1 && r2 && units.Units.Len() == 8 && queue.Len() == 4 && snap.Receipts.Len() == 4 && evs.Len() == 40 && dense && orchestrate.Fold(orchestrate.EventList(evs)) == snap
 }

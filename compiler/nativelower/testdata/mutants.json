@@ -1,0 +1,155 @@
+{
+  "about": "compiler/nativelower: checked compiler/ir to SysV AMD64 machine code and ELF64 executables (NB-4). Rows written unjudged in the backend crunch (2026-11-27); the judging run is owed.",
+  "mutants": [
+    {
+      "name": "nativelower-normalize-sign",
+      "origin": "nativelower",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "normalize",
+      "from": "\tshiftImm(a, if IntSigned(k) { uint32(7) } else { uint32(5) }, r, n)\n",
+      "to": "\tshiftImm(a, uint32(5), r, n)\n",
+      "rule": "A narrow signed result is sign-extended (SAR), an unsigned one zero-extended (SHR).",
+      "killers": ["compiler/nativelower:NativeArithAgreesWithEval"]
+    },
+    {
+      "name": "nativelower-signed-less",
+      "origin": "nativelower",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "condCode",
+      "from": "\t\treturn if signed { objfmt.X64CondL } else { uint8(0x2) }\n",
+      "to": "\t\treturn uint8(0x2)\n",
+      "rule": "A signed less-than branches on JL, never the unsigned JB.",
+      "killers": ["compiler/nativelower:NativeControlAgreesWithEval"]
+    },
+    {
+      "name": "nativelower-second-result-register",
+      "origin": "nativelower",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "emitCall",
+      "from": "\t\t\tstoreWord(a, c.fr, d, w, if rw == 0 { rax } else { rdx })\n",
+      "to": "\t\t\tstoreWord(a, c.fr, d, w, rax)\n",
+      "rule": "A two-word result comes back in RAX then RDX, as SysV returns a 16-byte value.",
+      "killers": ["compiler/nativelower:NativeRecordsAgreeWithEval"]
+    },
+    {
+      "name": "nativelower-record-field-order",
+      "origin": "nativelower",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "fieldWord",
+      "from": "\t\tn = n + try slotWords(p, p.Types[t].Fields[i].Type)\n",
+      "to": "\t\tn = n + 0\n",
+      "rule": "A field's word is the words of the fields before it.",
+      "killers": ["compiler/nativelower:NativeRecordsAgreeWithEval"]
+    },
+    {
+      "name": "nativelower-local-call-alias",
+      "origin": "nativelower",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "bindLocalCalls",
+      "from": "\t\t\t\to.SymValue[i] = o.SymValue[j]\n",
+      "to": "\t\t\t\to.SymValue[i] = uint64(0)\n",
+      "rule": "A call of a function of the package resolves to that function's offset in .text.",
+      "killers": ["compiler/nativelower:NativeControlAgreesWithEval"]
+    },
+    {
+      "name": "nativelower-write-pointer",
+      "origin": "nativelower",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "Executable",
+      "from": "\t\tobjfmt.MovRR(&a, objfmt.X64Rsi, rax)\n",
+      "to": "\t\tobjfmt.MovRR(&a, objfmt.X64Rsi, objfmt.X64Rdx)\n",
+      "rule": "The string entry writes Main's bytes: pointer in RSI, length in RDX, to ergo_write.",
+      "killers": ["compiler/nativelower:NativeHelloMatchesTheExampleCase"]
+    },
+    {
+      "name": "nativelower-union-payload-offset",
+      "origin": "nativelower r2",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "emitOp",
+      "from": "\t\tcopyWords(a, c.fr, x.Dst, 0, x.Src, 1, c.fr.words[x.Dst])\n",
+      "to": "\t\tcopyWords(a, c.fr, x.Dst, 0, x.Src, 0, c.fr.words[x.Dst])\n",
+      "rule": "A flat union's payload starts after its tag word; reading a variant takes words 1 onward.",
+      "killers": ["compiler/nativelower:NativeUnionsAgreeWithEval", "internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "nativelower-union-tag-dropped",
+      "origin": "nativelower r2",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "emitOp",
+      "from": "\t\tobjfmt.MovImm64(a, rax, uint64(x.Tag))\n",
+      "to": "\t\tobjfmt.MovImm64(a, rax, uint64(0))\n",
+      "rule": "An injection writes its variant's tag, which the match's tag switch reads.",
+      "killers": ["compiler/nativelower:NativeUnionsAgreeWithEval"]
+    },
+    {
+      "name": "nativelower-union-words-not-max",
+      "origin": "nativelower r2",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "slotWords",
+      "from": "\t\treturn 1 + most\n",
+      "to": "\t\treturn 2\n",
+      "rule": "A flat union's slot holds its tag and the largest variant's payload words.",
+      "killers": ["compiler/nativelower:NativeUnionsAgreeWithEval"]
+    },
+    {
+      "name": "nativelower-memory-class-ignored",
+      "origin": "nativelower r2",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "inMemory",
+      "from": "\t(k == nativeobj.KStruct || k == nativeobj.KUnion) && try slotWords(p, t) > 2\n",
+      "to": "\t(k == nativeobj.KStruct || k == nativeobj.KUnion) && try slotWords(p, t) > 3\n",
+      "rule": "An aggregate over 16 bytes is in the SysV memory class: it passes on the stack and returns through the hidden pointer.",
+      "killers": ["compiler/nativelower:NativeWideRecordsAgreeWithEval", "compiler/nativelower:NativeUnionsAgreeWithEval"]
+    },
+    {
+      "name": "nativelower-stack-arg-offset",
+      "origin": "nativelower r2",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "lowerFunc",
+      "from": "\t\t\t\tobjfmt.LoadMem(&a, rax, objfmt.X64Rbp, 16+8*(-places[k]-1+w))\n",
+      "to": "\t\t\t\tobjfmt.LoadMem(&a, rax, objfmt.X64Rbp, 8+8*(-places[k]-1+w))\n",
+      "rule": "A stack argument sits above the saved RBP and the return address, at RBP+16 onward.",
+      "killers": ["compiler/nativelower:NativeWideRecordsAgreeWithEval"]
+    },
+    {
+      "name": "nativelower-sret-not-first-register",
+      "origin": "nativelower r2",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "emitCall",
+      "from": "\tlet (places, sw) = try argPlaces(c.p, argTypes, if sret { 1 } else { 0 })\n",
+      "to": "\tlet (places, sw) = try argPlaces(c.p, argTypes, 0)\n",
+      "rule": "The hidden result pointer takes RDI, so the arguments start at RSI.",
+      "killers": ["compiler/nativelower:NativeWideRecordsAgreeWithEval"]
+    },
+    {
+      "name": "native-switch-default-first",
+      "origin": "nativelower r2",
+      "file": "compiler/native/native.ergo",
+      "decl": "stmt",
+      "from": "\t\ttry stmtList(st, if hasDef { defStmts } else { fallback })\n",
+      "to": "\t\ttry stmtList(st, fallback)\n",
+      "rule": "A switch none of whose cases match runs its default arm (a match's `case _`), not the fallback defect.",
+      "killers": ["compiler/nativelower:NativeUnionsAgreeWithEval"]
+    },
+    {
+      "name": "agree-fault-naming-swapped",
+      "origin": "nativelower r2",
+      "file": "internal/selfhostcheck/native_agree_test.go",
+      "decl": "nativeVerdict",
+      "from": "\tcase gk == ek:\n\t\treturn \"the native route is the faulty one: the Go route and eval agree against it\"\n",
+      "to": "\tcase gk == ek:\n\t\treturn \"\"\n",
+      "rule": "When the Go route and eval agree against the native route, the compliance check fails and names the native route.",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "nativelower-link-drops-runtime",
+      "origin": "nativelower link",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "LinkDev",
+      "from": "\tfor r in rt {\n\t\tobjs = objs.Append(r)\n\t}\n",
+      "to": "",
+      "rule": "The dev-tier link takes runtime/native's objects: ergo_write resolves to runtime/native's, never to nothing. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/nativelower:NativeHelloMatchesTheExampleCase"]
+    }
+  ]
+}

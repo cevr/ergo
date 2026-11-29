@@ -1,5 +1,6 @@
 import json
 import rpc
+import scope
 import sync
 import domain-search/domains
 
@@ -45,19 +46,12 @@ func Doc(op Op) string {
 	}
 }
 
-func valueOf(text string) json.Value {
-	json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, text) catch {
-	case _:
-		json.Null
-	}
-}
-
 // Schema is the JSON schema of op's arguments: an object whose keys are
 // its parameters' JSON keys, or the fields of its one record parameter.
 func Schema(op Op) json.Value {
 	match op {
 	case SearchDomainsOp:
-		valueOf("{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"offset\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Absent\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Present\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"]}]},\"limit\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Absent\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Present\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"]}]}},\"required\":[\"label\",\"offset\",\"limit\"]}")
+		json.Literal("{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"},\"offset\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Absent\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Present\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"]}]},\"limit\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Absent\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Present\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"]}]}},\"required\":[\"label\",\"offset\",\"limit\"]}")
 	}
 }
 
@@ -87,7 +81,7 @@ func NewClient(inner domains.Registry) Client {
 
 // ClientInForce is the domains.Registry that invokes the provider currently in force.
 func ClientInForce() Client needs domains.Registry {
-	let held = InForce[domains.Registry]()
+	let held = scope.InForce[domains.Registry]()
 	Client{
 		opSearchDomains: func(label domains.Label, offset json.Optional[domains.Offset], limit json.Optional[domains.Limit]) []domains.Listing fails domains.Down { with held { try domains.Registry.SearchDomains(label, offset, limit) } },
 	}

@@ -1,0 +1,451 @@
+import exec
+import github.com/cevr/ergo/modules/atlas/cutover
+import github.com/cevr/ergo/modules/atlas/handle
+import github.com/cevr/ergo/modules/atlas/memory
+import net
+import option
+import slices
+import strconv
+import strings
+
+func ioFailed(op string, reason string) HandoverIOFailed {
+	HandoverIOFailed{Operation: op, Reason: reason}
+}
+
+func raiseServeError[T own](err ServeError) T fails ServeError {
+	match err {
+	case InvalidServeConfig as e:
+		return e
+	case BindAddressRefused as e:
+		return e
+	case StoreOperationFailed as e:
+		return e
+	case CutoverProtocolFailed as e:
+		return e
+	case HandoverIOFailed as e:
+		return e
+	case SupervisionFailed as e:
+		return e
+	case ReconcileFailed as e:
+		return e
+	}
+}
+
+func appendAll(into own []net.FD, more own []net.FD) []net.FD {
+	let mut all = into
+	let mut cur = more
+	for cur.Len() > 0 {
+		let (fd, rest) = slices.Take(cur, 0)
+		cur = rest
+		all = all.Append(fd)
+	}
+	all
+}
+
+func readAckLine(conn net.UnixConn) string fails HandoverIOFailed {
+	let mut raw = ""
+	for !strings.Contains(raw, "\n") {
+		let chunk = conn.Read() catch {
+		case net.Failed as e:
+			return ioFailed("read_ack", e.Reason)
+		case net.Unsupported as e:
+			return ioFailed("read_ack", e.Reason)
+		}
+		if chunk == "" {
+			break
+		}
+		raw = raw + chunk
+	}
+	let line = strings.TrimSpace(raw)
+	if line == "" {
+		return ioFailed("read_ack", "successor closed without a commit")
+	}
+	line
+}
+
+// TerminalChild is a program the daemon runs on a pseudo-terminal: the terminal's master and the process on it. A cutover hands both to the successor (H3 of HandoverLifecycle), so the program keeps running and its session stays live.
+type TerminalChild {
+	Terminal exec.PTY,
+	Proc     exec.Detached,
+}
+
+// HandoverManifest is the text a cutover sends with its descriptors: the header line, then one line per terminal child naming its process (pid, start time, name), in the order of their terminals.
+func HandoverManifest(header string, children []TerminalChild) string {
+	let mut text = header
+	for c in children {
+		text = text + "\nterminal \(c.Proc.Pid) \(c.Proc.Start) \(c.Proc.Name)"
+	}
+	text
+}
+
+func closeAll(fds own []net.FD) {
+	let mut cur = fds
+	for cur.Len() > 0 {
+		let (fd, rest) = slices.Take(cur, 0)
+		cur = rest
+		fd.Close()
+	}
+}
+
+// Handover is what an old daemon sends its successor: the manifest and a duplicate of the listening socket (H1), the control socket (H2) and each terminal child's master (H3), in that order.
+type Handover {
+	Manifest    string,
+	Descriptors []net.FD,
+}
+
+// PrepareHandover duplicates ln, ctl and the terminal of each child (through host), and writes the manifest of header and children. It runs before the old daemon quiesces, since stopping its server closes ln; the old daemon keeps its own copies until the commit.
+func PrepareHandover(host net.Host, ln net.Listener, ctl net.UnixListener, header string, children []TerminalChild) Handover fails ServeError {
+	let lnFD = ln.DupFD() catch {
+	case net.Failed as e:
+		return ioFailed("dup_listener", e.Reason)
+	case net.Unsupported as e:
+		return ioFailed("dup_listener", e.Reason)
+	}
+	let ctlFD = ctl.DupFD() catch {
+	case net.Failed as e:
+		lnFD.Close()
+		return ioFailed("dup_control", e.Reason)
+	case net.Unsupported as e:
+		lnFD.Close()
+		return ioFailed("dup_control", e.Reason)
+	}
+	let ttyFDs = terminalFDs(host, children) catch {
+	case ServeError as e:
+		lnFD.Close()
+		ctlFD.Close()
+		return try raiseServeError[Handover](e)
+	}
+	Handover{Manifest: HandoverManifest(header, children), Descriptors: appendAll([]net.FD{lnFD, ctlFD}, ttyFDs)}
+}
+
+// DropHandover closes the duplicates of an offer that was never sent, so the old daemon's own copies are again the only ones (a terminal then gets its hangup when the old daemon closes its master).
+func DropHandover(offer own Handover) {
+	match offer {
+	case Handover{Manifest: _, Descriptors: fds}:
+		closeAll(fds)
+	}
+}
+
+// AwaitSuccessor waits on the control socket ctl until a successor dials it: an Accept, so a wait on an event, never a poll.
+func AwaitSuccessor(ctl net.UnixListener) net.UnixConn fails ServeError {
+	ctl.Accept() catch {
+	case net.Failed as e:
+		return ioFailed("accept_successor", e.Reason)
+	case net.Unsupported as e:
+		return ioFailed("accept_successor", e.Reason)
+	}
+}
+
+func terminalFDs(host net.Host, children []TerminalChild) []net.FD fails ServeError {
+	let mut fds = []net.FD{}
+	for c in children {
+		let fd = host.AdoptFD(c.Terminal.Fd()) catch {
+		case net.Failed as e:
+			closeAll(fds)
+			return ioFailed("dup_terminal", e.Reason)
+		case net.Denied as e:
+			closeAll(fds)
+			return ioFailed("dup_terminal", "denied: \(e.Addr)")
+		case net.Unsupported as e:
+			closeAll(fds)
+			return ioFailed("dup_terminal", e.Reason)
+		}
+		fds = fds.Append(fd)
+	}
+	fds
+}
+
+// OfferSockets is the old daemon's half of a live cutover, once AwaitSuccessor gave it conn and PrepareHandover the offer: it quiesces (stops accepting; new connections wait in the kernel backlog), sends the offer's descriptors with its manifest, and returns the successor's commit line; until that line the old daemon still owns all of them.
+func OfferSockets(conn own net.UnixConn, offer own Handover, quiesce func()) string fails ServeError {
+	quiesce()
+	match offer {
+	case Handover{Manifest: manifest, Descriptors: fds}:
+		try sendHandover(conn, manifest, fds)
+	}
+}
+
+func sendHandover(conn own net.UnixConn, manifest string, fds own []net.FD) string fails ServeError {
+	conn.SendFDs(manifest, fds) catch {
+	case net.Failed as e:
+		conn.Close()
+		return ioFailed("send_fds", e.Reason)
+	case net.Unsupported as e:
+		conn.Close()
+		return ioFailed("send_fds", e.Reason)
+	}
+	let ack = readAckLine(conn) catch {
+	case HandoverIOFailed as e:
+		conn.Close()
+		return e
+	}
+	conn.Close()
+	ack
+}
+
+// TakenSockets is what a successor adopted from its predecessor: the listening socket, the control socket, the terminal children, the connection to answer on, and the manifest's header.
+type TakenSockets {
+	Listener net.Listener,
+	Control  net.UnixListener,
+	Children []TerminalChild,
+	Conn     net.UnixConn,
+	Manifest string,
+}
+
+// MaxTerminals is how many terminal children one cutover hands over.
+func MaxTerminals() int { 6 }
+
+// TakeSockets is the new daemon's half: it dials the predecessor's control socket at ctlPath and adopts the listening and control sockets and the terminal children it is sent, reattaching each terminal through sessions.
+func TakeSockets(ctlPath string, sessions exec.Sessions) TakenSockets fails ServeError needs net.UnixNetwork {
+	let conn = net.UnixNetwork.DialUnix(ctlPath) catch {
+	case net.DialFailed as e:
+		return ioFailed("dial_predecessor", "\(e.Addr): \(e.Reason)")
+	case net.Denied as e:
+		return ioFailed("dial_predecessor", "denied: \(e.Addr)")
+	case net.Unsupported as e:
+		return ioFailed("dial_predecessor", e.Reason)
+	}
+	let rec = conn.RecvFDs(2 + MaxTerminals()) catch {
+	case net.Failed as e:
+		conn.Close()
+		return ioFailed("recv_fds", e.Reason)
+	case net.Unsupported as e:
+		conn.Close()
+		return ioFailed("recv_fds", e.Reason)
+	}
+	match rec {
+	case net.ReceivedFDs{Data: manifest, FDs: fds}:
+		try adoptSockets(conn, manifest, fds, sessions)
+	}
+}
+
+func closeChildren(children own []TerminalChild) {
+	let mut cur = children
+	for cur.Len() > 0 {
+		let (c, rest) = slices.Take(cur, 0)
+		cur = rest
+		match c {
+		case TerminalChild{Terminal: t, Proc: _}:
+			t.Close()
+		}
+	}
+}
+
+func terminalOf(line string) exec.Detached fails ServeError {
+	let parts = strings.SplitN(line, " ", 4)
+	if parts.Len() != 4 || parts[0] != "terminal" {
+		return CutoverProtocolFailed{Phase: "transfer", Reason: "bad terminal line: \(line)"}
+	}
+	let pid = strconv.Atoi(parts[1]) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return CutoverProtocolFailed{Phase: "transfer", Reason: "bad terminal pid: \(parts[1])"}
+	}
+	let start = strconv.ParseInt(parts[2], 10, 64) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return CutoverProtocolFailed{Phase: "transfer", Reason: "bad terminal start: \(parts[2])"}
+	}
+	exec.AdoptDetached(pid, start, parts[3]) catch {
+	case exec.Failed as e:
+		return CutoverProtocolFailed{Phase: "transfer", Reason: e.Reason}
+	}
+}
+
+func reattachTerminals(lines []string, fds own []net.FD, sessions exec.Sessions) []TerminalChild fails ServeError {
+	let mut children = []TerminalChild{}
+	let mut cur = fds
+	let mut i = 0
+	for cur.Len() > 0 {
+		let (fd, rest) = slices.Take(cur, 0)
+		cur = rest
+		let proc = terminalOf(lines[i]) catch {
+		case ServeError as e:
+			fd.Close()
+			closeAll(cur)
+			closeChildren(children)
+			return try raiseServeError[[]TerminalChild](e)
+		}
+		let tty = sessions.ReattachPTY(fd.Fd()) catch {
+		case exec.Failed as e:
+			fd.Close()
+			closeAll(cur)
+			closeChildren(children)
+			return ioFailed("reattach_terminal", e.Reason)
+		case exec.Denied as e:
+			fd.Close()
+			closeAll(cur)
+			closeChildren(children)
+			return ioFailed("reattach_terminal", "denied: \(e.Name)")
+		case exec.Unsupported as e:
+			fd.Close()
+			closeAll(cur)
+			closeChildren(children)
+			return ioFailed("reattach_terminal", e.Reason)
+		}
+		fd.Close()
+		children = children.Append(TerminalChild{Terminal: tty, Proc: proc})
+		i = i + 1
+	}
+	children
+}
+
+func adoptSockets(conn own net.UnixConn, manifest string, fds own []net.FD, sessions exec.Sessions) TakenSockets fails ServeError {
+	let lines = strings.Split(manifest, "\n")
+	if fds.Len() < 2 || fds.Len() != lines.Len()+1 {
+		closeAll(fds)
+		conn.Close()
+		return ioFailed("recv_fds", "want the listening and control sockets and one terminal per manifest line")
+	}
+	let (lnFD, rest) = slices.Take(fds, 0)
+	let (ctlFD, ttyFDs) = slices.Take(rest, 0)
+	let children = reattachTerminals(slices.Clone(lines[1:]), ttyFDs, sessions) catch {
+	case ServeError as e:
+		lnFD.Close()
+		ctlFD.Close()
+		conn.Close()
+		return try raiseServeError[TakenSockets](e)
+	}
+	let ln = net.ListenFromFD(lnFD) catch {
+	case net.Failed as e:
+		ctlFD.Close()
+		closeChildren(children)
+		conn.Close()
+		return ioFailed("adopt_listener", e.Reason)
+	case net.Unsupported as e:
+		ctlFD.Close()
+		closeChildren(children)
+		conn.Close()
+		return ioFailed("adopt_listener", e.Reason)
+	}
+	let ctl = net.UnixListenFromFD(ctlFD) catch {
+	case net.Failed as e:
+		ln.Close()
+		closeChildren(children)
+		conn.Close()
+		return ioFailed("adopt_control", e.Reason)
+	case net.Unsupported as e:
+		ln.Close()
+		closeChildren(children)
+		conn.Close()
+		return ioFailed("adopt_control", e.Reason)
+	}
+	TakenSockets{Listener: ln, Control: ctl, Children: children, Conn: conn, Manifest: lines[0]}
+}
+
+// RollBackListener is the old daemon's abort before the commit: the listening socket goes back to it (OwnerAfterRollback), from the copy keep it held through the handover, so no queued connection is lost. Its terminal children never left it: it sent duplicates of their terminals.
+func RollBackListener(keep own net.FD) net.Listener fails ServeError {
+	if OwnerAfterRollback(cutover.OwnerNew) != cutover.OwnerOld {
+		keep.Close()
+		return CutoverProtocolFailed{Phase: "rollback", Reason: "the listener does not return to the old daemon"}
+	}
+	net.ListenFromFD(keep) catch {
+	case net.Failed as e:
+		return ioFailed("rollback_listener", e.Reason)
+	case net.Unsupported as e:
+		return ioFailed("rollback_listener", e.Reason)
+	}
+}
+
+func adoptedOwner(adopted bool) cutover.LeaseOwner {
+	if adopted { cutover.OwnerNew } else { cutover.OwnerOld }
+}
+
+// Adopted is what a successor reports it adopted: the listening socket (H1), the control socket (H2) and every terminal child (H3).
+type Adopted {
+	Listener bool,
+	Control  bool,
+	Children bool,
+}
+
+// AdoptedAll is a successor that adopted everything TakeSockets gave it.
+func AdoptedAll() Adopted { Adopted{Listener: true, Control: true, Children: true} }
+
+// CommitTakeover persists the cutover commit for a successor that adopted the listener, the control socket and the terminal children: the lease advances to cfg's epoch, which fences every write of the predecessor. It refuses unless CommitReady holds.
+func CommitTakeover(store memory.Store, cfg DaemonConfig, nowMs int64, adopted Adopted) BootReport fails ServeError {
+	if !CommitReady(adoptedOwner(adopted.Listener), adoptedOwner(adopted.Control), adoptedOwner(adopted.Children)) {
+		return CutoverProtocolFailed{Phase: "transfer", Reason: "a transferred descriptor is not adopted"}
+	}
+	try BootReconcileDaemon(store, cfg, nowMs, "takeover:\(cfg.Epoch)")
+}
+
+// AckCommit tells the predecessor the commit persisted, so it may drain and exit.
+func AckCommit(conn net.UnixConn, epoch int) fails ServeError {
+	conn.Write("committed epoch=\(epoch)\n") catch {
+	case net.Failed as e:
+		return ioFailed("send_ack", e.Reason)
+	case net.Unsupported as e:
+		return ioFailed("send_ack", e.Reason)
+	}
+}
+
+// OldWriteFenced reports whether a write the predecessor makes under its old lease after the commit is refused by the store, as NoSplitBrainAfterCommit needs.
+func OldWriteFenced(store memory.Store, old LeaseState, nowMs int64) bool {
+	let probe = handle.ThreadID("fence-probe-\(old.Epoch)")
+	let env = memory.Envelope{
+		ID:         memory.CommandID("fence-probe:\(old.Epoch)"),
+		Actor:      "serve-old",
+		AtMs:       nowMs,
+		LeaseFence: option.Some[memory.LeaseFenceCheck]{Value: MakeLeaseFence(old)},
+		Command:    memory.CmdCreateThread{Spec: makeBootTestThreadSpec(probe), EdgeLabel: "fence-probe"},
+	}
+	let _ = store.Execute(env) catch {
+	case memory.LeaseFenced:
+		return true
+	case _:
+		return false
+	}
+	false
+}
+
+func hasLine(text string, want string) bool {
+	for line in strings.Split(text, "\n") {
+		if strings.TrimSpace(line) == want {
+			return true
+		}
+	}
+	false
+}
+
+// AskTerminal types command into the terminal t and reads what the program on it answers until a whole line equals want (true) or the terminal ends (false); the terminal's echo of command is never that line.
+func AskTerminal(t exec.PTY, command string, want string) bool fails ServeError {
+	t.Write("\(command)\n") catch {
+	case exec.Failed as e:
+		return ioFailed("write_terminal", e.Reason)
+	case exec.Unsupported as e:
+		return ioFailed("write_terminal", e.Reason)
+	}
+	let mut seen = ""
+	for {
+		let chunk = t.Read() catch {
+		case exec.Failed, exec.Unsupported:
+			return false
+		}
+		if chunk == "" {
+			return false
+		}
+		seen = seen + chunk
+		let at = strings.LastIndex(seen, "\n")
+		if at >= 0 {
+			if hasLine(strings.Slice(seen, 0, at), want) {
+				return true
+			}
+			seen = strings.Slice(seen, at+1, seen.Len())
+		}
+	}
+}
+
+// EndTerminal ends the terminal child of daemon me, which ownerOf says owns it: it closes the terminal's master, so the program gets its hangup once no other copy is open, and when ObservesChildExit lets me collect the exit, it waits for it (an event, not a poll). It reports whether me observed the exit.
+func EndTerminal(sessions exec.Sessions, child own TerminalChild, owner cutover.LeaseOwner, me cutover.LeaseOwner, committed bool) bool fails ServeError {
+	match child {
+	case TerminalChild{Terminal: t, Proc: proc}:
+		t.Close()
+		if !ObservesChildExit(owner, me, committed, 0) {
+			return false
+		}
+		let _ = sessions.WaitDetached(proc) catch {
+		case exec.Denied as e:
+			return ioFailed("wait_terminal", "denied: \(e.Name)")
+		case exec.Unsupported as e:
+			return ioFailed("wait_terminal", e.Reason)
+		}
+		true
+	}
+}

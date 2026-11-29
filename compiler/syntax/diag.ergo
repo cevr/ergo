@@ -11,8 +11,8 @@ let tokenNames = []string{
 	"&&", "||", "<-", "++", "--", "..", "==", "<", ">", "=", "!", "!=", "<=", ">=", ":=", "...",
 	"(", "[", "{", ",", ".", ")", "]", "}", ";", ":", "token(?)",
 	"break", "case", "continue", "else", "for", "func", "if", "import", "return", "type",
-	"try", "catch", "needs", "provides", "context", "machine", "let", "mut", "in", "match",
-	"escaping", "fails", "test", "law", "assert", "extern", "with", "takes", "as", "token(?)", "token(?)",
+	"try", "catch", "needs", "token(?)", "context", "machine", "let", "mut", "in", "match",
+	"token(?)", "fails", "test", "law", "assert", "extern", "with", "token(?)", "as", "token(?)", "token(?)",
 	"chan", "const", "default", "defer", "fallthrough", "go", "goto", "interface", "map", "package",
 	"range", "select", "struct", "switch", "var", "token(?)",
 	"~",
@@ -142,9 +142,6 @@ func keywordRule(src string, start int, end int) uint8 {
 		if c == 'r' {
 			return if w == "range" { KwRange } else { Ident }
 		}
-		if c == 't' {
-			return if w == "takes" { Takes } else { Ident }
-		}
 		return Ident
 	}
 	if n == 6 {
@@ -187,10 +184,7 @@ func keywordRule(src string, start int, end int) uint8 {
 		if w == "continue" {
 			return Continue
 		}
-		if w == "escaping" {
-			return Escaping
-		}
-		return if w == "provides" { Provides } else { Ident }
+		return Ident
 	}
 	if n == 9 {
 		return if w == "interface" { Interface } else { Ident }
@@ -214,24 +208,13 @@ func isReserved(k uint8) bool { k >= Chan && k <= Var }
 func isKeyword(k uint8) bool { k >= Break && k <= As }
 
 // precedence is the binary precedence of k, or 0 (Go's five levels).
-func precedence(k uint8) int {
-	if k == Lor {
-		return 1
-	}
-	if k == Land {
-		return 2
-	}
-	if k == Eql || k == Neq || k == Lss || k == Leq || k == Gtr || k == Geq {
-		return 3
-	}
-	if k == Add || k == Sub || k == Or || k == Xor {
-		return 4
-	}
-	if k == Mul || k == Quo || k == Rem || k == Shl || k == Shr || k == And || k == AndNot {
-		return 5
-	}
-	0
+let precTable = "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x04\x04\x05\x05\x05\x05\x04\x04\x05\x05\x05\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x01\x00\x00\x00\x00\x03\x03\x03\x00\x00\x03\x03\x03"
+
+func precAt(k int) int {
+	if k >= 0 && k <= 48 { int(precTable[k]) } else { 0 }
 }
+
+func precedence(k uint8) int { precAt(int(k)) }
 
 // isAssignOp reports `=` and the assignment operators.
 func isAssignOp(k uint8) bool { k == Assign || (k >= AddAssign && k <= AndNotAssign) }
@@ -388,6 +371,12 @@ func itoa(n int) string { strconv.Itoa(n) }
 
 // notAValue is the message for a bare type in value position.
 let notAValue = "a type is not a value; write a literal or a conversion"
+
+let oldEscapingText = "escaping is gone: write own before a parameter's function type, as in f own func() int; a field's or a result's function type is kept already, so write it bare"
+
+let oldTakesText = "takes is gone: write own before the type of each parameter the callee keeps, as in r own Res, and before an operation that keeps its receiver, as in own Close()"
+
+let oldProvidesText = "provides is gone: a context exposes every entry it binds; delete the provides clause"
 
 // needsKeywordText ends the S001 at a binder spelled needs.
 let needsKeywordText = "needs is a keyword (the capability row) and is not a name; choose another name"

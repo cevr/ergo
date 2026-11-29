@@ -14,7 +14,6 @@ import flag
 import fs
 import fstest
 import io
-import option
 import os
 import testing
 import time
@@ -39,7 +38,7 @@ let commands = []flag.Command[Cmd]{
 		Usage:    "print the next times an expression fires",
 		Set:      flag.Set{Name: "cron next", Usage: "", Flags: []flag.Flag{fromFlag, countFlag, zoneFlag}, Args: []flag.ArgSpec{exprArg}},
 		Build:    func(v flag.Values) Cmd fails flag.Help | flag.Unknown | flag.NeedsValue | flag.Invalid | flag.Missing | flag.Extra | flag.UnknownCommand {
-			NextCmd{Expr: argOf(exprArg, v), From: fromFlag.Get(v), Count: countFlag.Get(v), Zone: zoneFlag.Get(v)}
+			NextCmd{Expr: exprArg.Text(v), From: fromFlag.Get(v), Count: countFlag.Get(v), Zone: zoneFlag.Get(v)}
 		},
 	},
 	flag.Command[Cmd]{
@@ -48,19 +47,9 @@ let commands = []flag.Command[Cmd]{
 		Usage:    "fire the jobs of a table and print each firing",
 		Set:      flag.Set{Name: "cron run", Usage: "", Flags: []flag.Flag{fromFlag, untilFlag, liveFlag, zoneFlag}, Args: []flag.ArgSpec{tableArg}},
 		Build:    func(v flag.Values) Cmd fails flag.Help | flag.Unknown | flag.NeedsValue | flag.Invalid | flag.Missing | flag.Extra | flag.UnknownCommand {
-			RunCmd{Table: argOf(tableArg, v), From: fromFlag.Get(v), Until: untilFlag.Get(v), Live: liveFlag.Get(v), Zone: zoneFlag.Get(v)}
+			RunCmd{Table: tableArg.Text(v), From: fromFlag.Get(v), Until: untilFlag.Get(v), Live: liveFlag.Get(v), Zone: zoneFlag.Get(v)}
 		},
 	},
-}
-
-// argOf is the value of a required argument, which Parse has checked.
-func argOf(a flag.ArgSpec, v flag.Values) string {
-	match a.Get(v) {
-	case option.Some[string] as s:
-		s.Value
-	case option.None:
-		""
-	}
 }
 
 let usage = "usage: cron next EXPR [-from MINUTE] [-n N] [-tz ZONE] | cron run TABLE [-from MINUTE] [-until MINUTE] [-live] [-tz ZONE]"

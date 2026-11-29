@@ -3,13 +3,15 @@ package check
 import (
 	"fmt"
 	"io/fs"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
+	"weak"
 
-	"ergo.local/prototype/internal/sketch/derive"
 	"ergo.local/prototype/internal/sketch/stdlib"
 	"ergo.local/prototype/internal/sketch/syntax"
 )
@@ -95,20 +97,29 @@ func check(path string, files []*syntax.File, imp Importer, under *Package, opts
 	if imp == nil {
 		imp = Std
 	}
-	derived, derivedDiags := expandDerives(path, files, imp) // derive.go
-	order := canonicalFiles(files)
+	res := opts.expanded
+	if res == nil {
+		r := expandDerives(path, files, imp, opts) // derive.go
+		res = &r
+	}
+	allFiles := files
+	if len(res.GeneratedFiles) > 0 {
+		allFiles = cloneFileList(files, res.GeneratedFiles)
+	}
+	order := canonicalFiles(allFiles)
 	met := make([]*syntax.File, len(order))
 	rank := make([]int, len(order))
 	for i, k := range order {
-		met[i] = files[k]
+		met[i] = allFiles[k]
 		rank[k] = i
 	}
 	c := newChecker(path, imp, prelude().scope)
 	c.opts = opts
-	c.derive = derived
+	c.derive = res.Record
+	c.deriveRes = *res
 	c.pkg.module, c.pkg.trusted = module, trusted
 	c.pkg.testOf = under
-	c.placeLaws = lawPlacementReported || opts.placeLaws
+	c.placeLaws = lawPlacementReported || opts.PlaceLaws
 	pkg := c.run(met)
 	rewrite := len(c.mapSites) > 0 && !opts.mapsRewritten
 	shapes := !opts.shapesWritten && c.writeShapes() // mapshape.go
@@ -122,14 +133,33 @@ func check(path string, files []*syntax.File, imp Importer, under *Package, opts
 		// form has its derived function (mapshape.go): check the
 		// rewritten package.
 		opts.shapesWritten = true
+		opts.expanded = res
 		return check(path, files, imp, under, opts)
 	}
-	for _, d := range derivedDiags {
-		d.File = rank[d.File]
+	c.finishTypeBudget()
+	for i, d := range c.diags {
+		if d.File >= 0 && d.File < len(met) && isGeneratedFile(met[d.File], *res) && res.RemapDiag != nil {
+			if origIdx, mapped, ok := res.RemapDiag(met[d.File], d); ok && origIdx >= 0 && origIdx < len(files) {
+				mapped.File = rank[origIdx]
+				c.diags[i] = mapped
+			}
+		}
+	}
+	for _, d := range res.Diags {
+		if d.File >= 0 && d.File < len(files) {
+			d.File = rank[d.File]
+		}
 		c.diags = append(c.diags, d)
 	}
 	if pkg != nil {
-		pkg.Derive = derived
+		pkg.Derive = res.Record
+		if len(res.FileOrigins) > 0 {
+			gen := make(map[*syntax.File]bool, len(res.FileOrigins))
+			for gf := range res.FileOrigins {
+				gen[gf] = true
+			}
+			pkg.generatedFiles = gen
+		}
 		if opts.Infer {
 			pkg.Clauses = c.inferredClauses()
 			for i := range pkg.Clauses {
@@ -180,7 +210,8 @@ type checker struct {
 	// constraint, whose bound may name a parameter whose constraint is not
 	// set yet (`[T Ranked[T]]`; checked once all are set, boundsUnmet).
 	deferBounds int
-	derive      *derive.Package // the package's derive record (derive.go)
+	derive      *DeriveRecord      // the package's content-mapper derive record (derive.go)
+	deriveRes   DeriveExpandResult // active inline derive expansion state
 	// neverOrigins caches, per union origin, whether a variant holds a
 	// Never (switchUnion.mayHoldNever; types.md, Never).
 	neverOrigins map[*Union]bool
@@ -281,6 +312,7 @@ type checker struct {
 	// instance caches the instances of generic named types by their
 	// interned id: (origin, type argument ids), looked up before building.
 	instance map[int32]*Named
+	lazyMu   *sync.Mutex
 	// inferInstances and inferSubjects hold the instances and switch
 	// subjects whose ids depend on an unbound row variable: the current
 	// component's inference context, discarded when it is final (class F).
@@ -368,9 +400,7 @@ type checker struct {
 	// parameter (resource.go).
 	ownershipSites []ownershipSite
 	ownershipSeen  map[ownershipKey]bool
-	takesSeen      map[*syntax.TakesClause]bool
-	escapingSeen   map[*syntax.FuncType]bool // retired escaping words already reported (q168)
-	ownSeen        map[*syntax.Field]bool    // own parameter fields whose sites are recorded
+	ownSeen        map[*syntax.Field]bool // own parameter fields whose sites are recorded
 	mapKeysSeen    map[syntax.Expr]bool
 	// typeNodes are the expressions checked as types (a conversion's
 	// callee, a composite literal's type): the Task use rule skips them.
@@ -392,9 +422,11 @@ type checker struct {
 	// budget for a package of the given source size. withRefused is the
 	// first with operand whose push did not fit, in its file, reported
 	// once at the end of the run (reportWithBudget).
-	withs       *contextMeter
-	withLimit   func(size int) int
-	withRefused *withRefusal
+	withs        *contextMeter
+	withLimit    func(size int) int
+	withRefused  *withRefusal
+	hasTypeLimit bool
+	typeLimitVal int
 	// contextComp maps each named context to its embedding component (contextSummaries).
 	contextComp map[*Context]*contextComp
 	// contextBodies holds each context body's summary, decided once (contextSummaries,
@@ -615,6 +647,7 @@ func newChecker(path string, imp Importer, universe *Scope) *checker {
 		universe:       universe,
 		seen:           map[string]bool{},
 		instance:       map[int32]*Named{},
+		lazyMu:         new(sync.Mutex),
 		types:          newTypeTable(),
 		inferInstances: map[int32]*Named{},
 		inferSubjects:  map[any]*switchUnion{},
@@ -634,14 +667,134 @@ func newChecker(path string, imp Importer, universe *Scope) *checker {
 		inferredRefs:   map[*syntax.Ident]*Func{},
 		dupNames:       map[string]bool{},
 	}
+	c.types.c = c
 	c.types.substRow = c.substRow
 	return c
+}
+
+const (
+	typeBudgetPerNode = 16
+	typeBudgetFloor   = 1 << 16
+)
+
+// TypeLimit is the type budget of a package whose files hold nodes syntax nodes.
+func TypeLimit(nodes int) int { return typeBudgetPerNode*nodes + typeBudgetFloor }
+
+var (
+	typeWorkMu  sync.Mutex
+	typeWorkMap = map[weak.Pointer[Package]]int{}
+)
+
+func recordTypeWork(pkg *Package, work int) {
+	if pkg == nil {
+		return
+	}
+	wp := weak.Make(pkg)
+	typeWorkMu.Lock()
+	_, had := typeWorkMap[wp]
+	typeWorkMap[wp] = work
+	typeWorkMu.Unlock()
+	if !had {
+		runtime.AddCleanup(pkg, func(w weak.Pointer[Package]) {
+			typeWorkMu.Lock()
+			delete(typeWorkMap, w)
+			typeWorkMu.Unlock()
+		}, wp)
+	}
+}
+
+// TypeWork returns the type table work spent by this package's own check;
+// ok is false for a package not checked in this process (e.g. a snapshot).
+func (p *Package) TypeWork() (work int, ok bool) {
+	if p == nil {
+		return 0, false
+	}
+	wp := weak.Make(p)
+	typeWorkMu.Lock()
+	work, ok = typeWorkMap[wp]
+	typeWorkMu.Unlock()
+	return work, ok
+}
+
+func (c *checker) replayTypeBudget() *Func {
+	if len(c.funcs) == 0 {
+		return c.types.refusedFn
+	}
+	savedTypes := c.types
+	savedCur := c.cur
+	savedFn := c.fn
+	c.silent++
+	defer func() {
+		c.silent--
+		c.types = savedTypes
+		c.cur = savedCur
+		c.fn = savedFn
+	}()
+	tmp := newTypeTable()
+	tmp.c = c
+	tmp.limit = savedTypes.limit
+	tmp.limitSet = true
+	tmp.work = savedTypes.preBodyWork
+	tmp.substRow = c.substRow
+	tmp.rowOf = c.namedRowOf
+	c.types = tmp
+	if tmp.work > tmp.limit {
+		tmp.out = true
+		return nil
+	}
+	for _, f := range c.funcs {
+		if f.Decl == nil || f.Decl.Body == nil {
+			continue
+		}
+		c.checkFuncBody(f)
+		if tmp.out {
+			return f
+		}
+	}
+	return savedTypes.refusedFn
+}
+
+func (c *checker) finishTypeBudget() {
+	if c == nil || c.types == nil {
+		return
+	}
+	if c.pkg != nil {
+		recordTypeWork(c.pkg, c.types.work)
+	}
+	if !c.types.out || c.types.reported {
+		return
+	}
+	c.types.reported = true
+	savedCur := c.cur
+	c.types.reporting = true
+	defer func() {
+		c.types.reporting = false
+		c.cur = savedCur
+	}()
+	refFn := c.replayTypeBudget()
+	if refFn != nil && refFn.Decl != nil && refFn.Decl.Name != nil && refFn.file != nil {
+		c.cur = refFn.file
+		c.errorf(refFn.Decl.Name, CodeType, "the types of this package need more work than its type budget; the work passed it in function %s: split the function, or name the row it builds as a union and write that name (D16)", refFn.Name)
+		return
+	}
+	fi := c.types.refusedCur
+	if fi == nil && len(c.files) > 0 {
+		fi = c.files[0]
+	}
+	if fi != nil && fi.syntax != nil {
+		c.cur = fi
+		var at syntax.Node = fi.syntax
+		if len(fi.syntax.Decls) > 0 {
+			at = fi.syntax.Decls[0]
+		}
+		c.errorf(at, CodeType, "the types of this package need more work than its type budget: split large types or declarations (D16)")
+	}
 }
 
 // errorf reports a diagnostic at the node's span in the current file,
 // which must hold the node (owner.go).
 func (c *checker) errorf(n syntax.Node, code, format string, args ...any) {
-	if c.silent > 0 {
+	if c.silent > 0 || (c.types != nil && c.types.out && !c.types.reporting) {
 		return
 	}
 	c.assertOwner(n, code, format, args)
@@ -654,7 +807,7 @@ func (c *checker) errorf(n syntax.Node, code, format string, args ...any) {
 // at.Pos() <= pos <= end <= at.End(), both positions valid; an empty span
 // (end == pos) marks the one place pos, which may be at's end.
 func (c *checker) errorIn(at syntax.Node, pos, end syntax.Pos, code, format string, args ...any) {
-	if c.silent > 0 {
+	if c.silent > 0 || (c.types != nil && c.types.out && !c.types.reporting) {
 		return
 	}
 	c.assertOwner(at, code, format, args)
@@ -722,6 +875,7 @@ func (c *checker) report(pos, end syntax.Pos, code, format string, args ...any) 
 // message: one total order of what a diagnostic shows. File must still be
 // the index of the file as met.
 func (c *checker) sorted() []Diagnostic {
+	c.finishTypeBudget()
 	out := append([]Diagnostic(nil), c.diags...)
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i], out[j]
@@ -851,7 +1005,8 @@ type preludeResult struct {
 // preludeState is the prelude a process checks once (prelude).
 type preludeState struct {
 	sync.Once
-	r preludeResult
+	done atomic.Bool
+	r    preludeResult
 }
 
 var preludeOnce preludeState
@@ -911,6 +1066,7 @@ func prelude() preludeResult {
 			"TestLoopback": testAuthorityLoopback,
 		}
 		pkg := c.run(files)
+		c.finishTypeBudget()
 		pkg.qualify = false
 		// Install the language call forms once, on the canonical
 		// declarations. The lowering only sees the resulting action.
@@ -958,6 +1114,7 @@ func prelude() preludeResult {
 			scope.insert(name, o)
 		}
 		preludeOnce.r = preludeResult{scope: scope, pkg: pkg, core: corePkg, ops: ops, diags: c.sorted()}
+		preludeOnce.done.Store(true)
 	})
 	return preludeOnce.r
 }
@@ -1107,6 +1264,7 @@ func installPrelude(r preludeResult) {
 		}
 		r.pkg.std = true
 		preludeOnce.r = r
+		preludeOnce.done.Store(true)
 	})
 }
 
@@ -1197,6 +1355,7 @@ func (s *stdImporter) load(path string) (*Package, error) {
 	c.pkg.module = StdModule // its laws are judged over std as one module (lawmodule.go)
 	c.pkg.testOf = s.testOf(path)
 	pkg := c.run(files)
+	c.finishTypeBudget()
 	var err error
 	if len(c.diags) > 0 {
 		// The importer says why, with the first diagnostic and its file, so
@@ -1305,6 +1464,7 @@ func StdFixture(path string, files []*syntax.File) (*Package, []Diagnostic) {
 	c.pkg.module = StdModule
 	c.pkg.testOf = Std.(*stdImporter).testOf(path)
 	pkg := c.run(files)
+	c.finishTypeBudget()
 	return pkg, c.sorted()
 }
 

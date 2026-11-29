@@ -1,7 +1,5 @@
 import hex
 import option
-import sha1dc
-import sha256
 import slices
 import strings
 import github.com/cevr/ergo/modules/git/oid
@@ -23,50 +21,12 @@ func readU64BE(b []byte, off int) uint64 {
 	(uint64(readU32BE(b, off)) << uint64(32)) | uint64(readU32BE(b, off+4))
 }
 
-func sameFormat(a oid.Format, b oid.Format) bool {
-	match a {
-	case oid.Sha1:
-		match b {
-		case oid.Sha1:
-			true
-		case oid.Sha256:
-			false
-		}
-	case oid.Sha256:
-		match b {
-		case oid.Sha1:
-			false
-		case oid.Sha256:
-			true
-		}
-	}
-}
-
 func expectedHashVersion(format oid.Format) int {
 	match format {
 	case oid.Sha1:
 		1
 	case oid.Sha256:
 		2
-	}
-}
-
-func computeDigest(format oid.Format, data []byte) []byte fails ChecksumMismatch {
-	match format {
-	case oid.Sha1:
-		let d = sha1dc.Sum(data) catch {
-		case sha1dc.CollisionDetected as c:
-			return ChecksumMismatch{Expected: "collision-free", Got: hex.Encode(c.Digest)}
-		}
-		let mut out = slices.WithCapacity[byte](20)
-		for i in 0..20 {
-			out = out.Append(d[i])
-		}
-		out
-	case oid.Sha256:
-		let h = sha256.New()
-		h.Write(data.Text())
-		h.Digest().Bytes()
 	}
 }
 
@@ -77,7 +37,10 @@ func verifyChecksum(format oid.Format, raw []byte) oid.OID fails Truncated | Che
 	}
 	let bodyEnd = raw.Len() - hashLen
 	let want = raw[bodyEnd:]
-	let got = try computeDigest(format, raw[:bodyEnd])
+	let got = oid.Digest(format, raw[:bodyEnd]) catch {
+	case oid.Collision as c:
+		return ChecksumMismatch{Expected: "collision-free", Got: c.Digest}
+	}
 	if !slices.Equal(got, want) {
 		return ChecksumMismatch{
 			Expected: hex.Encode(want.Text()),
@@ -418,7 +381,7 @@ func fanoutBounds(fanout []uint32, firstByte int) (int, int) {
 // Lookup implements MIDXReader.Lookup on MIDX using O(log N) fan-out bounded
 // binary search.
 func Lookup(m MIDX, id oid.OID) option.Option[Location] {
-	if !sameFormat(m.format, id.Format) || id.Raw.Len() != oid.ByteLen(m.format) || m.fanout.Len() != 256 {
+	if !oid.SameFormat(m.format, id.Format) || id.Raw.Len() != oid.ByteLen(m.format) || m.fanout.Len() != 256 {
 		return option.None
 	}
 	let (initLo, initHi) = fanoutBounds(m.fanout, int(id.Raw[0]))

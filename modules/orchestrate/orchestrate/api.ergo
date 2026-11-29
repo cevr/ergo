@@ -1,142 +1,105 @@
+import json
 import option
+import os/host
+import time
 
-// UnitOpenInput is the wire-compatible input for opening a unit.
+// UnitOpenInput opens a unit: its key (repo, run, id), its title, the receipt kinds its verdict requires, and its lane path and branch as facts.
 type UnitOpenInput {
 	CommandID CommandID,
 	Actor     string,
-	At        string,
+	Repo      string,
+	Run       string,
 	ID        string,
 	Title     string,
-	Area      string,
+	Requires  []string,
+	Lane      json.Optional[string],
+	Branch    json.Optional[string],
 }
 
-// UnitClaimInput is the wire-compatible input for claiming a unit.
-type UnitClaimInput {
+// ReceiptRecordInput records one run of a check for the unit (repo, run, id): its kind, the command, the head it ran at, its exit code and exit lines.
+type ReceiptRecordInput {
 	CommandID CommandID,
 	Actor     string,
-	At        string,
+	Repo      string,
+	Run       string,
 	ID        string,
-	Owner     string,
-	Lane      string,
-	Harness   string,
+	Kind      string,
+	Command   string,
+	Head      string,
+	ExitCode  int,
+	ExitLines string,
 }
 
-// UnitRoundInput is the wire-compatible input for advancing a unit's round.
-type UnitRoundInput {
-	CommandID    CommandID,
-	Actor        string,
-	At           string,
-	ID           string,
-	Owner        option.Option[string],
-	Round        int,
-	RequestPath  option.Option[string],
-	FindingsPath option.Option[string],
-}
+// UnitStateInput names the unit (repo, run, id) to read.
+type UnitStateInput { Repo string, Run string, ID string }
 
-// UnitHandBackInput is the wire-compatible input for handing back a claimed unit.
-type UnitHandBackInput {
-	CommandID    CommandID,
-	Actor        string,
-	At           string,
-	ID           string,
-	Owner        string,
-	HeadSHA      string,
-	Summary      string,
-	RequestPath  option.Option[string],
-	FindingsPath option.Option[string],
-}
-
-// UnitLandInput is the wire-compatible input for marking a handed-back unit landed.
-type UnitLandInput {
+// UnitVerdictInput names the unit (repo, run, id) and the head a verdict is for.
+type UnitVerdictInput {
 	CommandID CommandID,
 	Actor     string,
-	At        string,
+	Repo      string,
+	Run       string,
 	ID        string,
-	HeadSHA   string,
+	Head      string,
 }
 
-// UnitCloseInput is the wire-compatible input for closing a non-terminal unit.
+// UnitView is a unit and its receipts in recorded order.
+type UnitView { Unit Unit, Receipts []Receipt }
+
+// UnitCloseInput closes a unit (repo, run, id) without landing.
 type UnitCloseInput {
 	CommandID CommandID,
 	Actor     string,
-	At        string,
+	Repo      string,
+	Run       string,
 	ID        string,
-	Summary   option.Option[string],
 }
 
-// UnitGetInput is the wire-compatible input for reading one unit by ID.
-type UnitGetInput { ID string }
-
-// UnitListInput is the wire-compatible input for listing units with an optional status filter.
-type UnitListInput { Status option.Option[string] }
-
-// ReceiptRecordInput is the wire-compatible input for recording a verification receipt.
-type ReceiptRecordInput {
-	CommandID      CommandID,
-	Actor          string,
-	At             string,
-	ID             string,
-	UnitID         string,
-	Round          int,
-	Kind           string,
-	Command        string,
-	CommitSHA      string,
-	ExitCode       int,
-	SummaryMetrics string,
-	LogPath        string,
-	LogSHA256      string,
-}
-
-// ReceiptReadInput is the wire-compatible input for reading receipts of a unit.
-type ReceiptReadInput { UnitID string, Round option.Option[int] }
-
-// CommitmentAddInput is the wire-compatible input for adding a commitment.
+// CommitmentAddInput registers a new tracked commitment.
 type CommitmentAddInput {
 	CommandID CommandID,
 	Actor     string,
-	At        string,
 	ID        string,
 	Title     string,
 	Kind      string,
 }
 
-// CommitmentAssignInput is the wire-compatible input for assigning a commitment.
+// CommitmentAssignInput assigns an open or assigned commitment to an owner and lane.
 type CommitmentAssignInput {
 	CommandID CommandID,
 	Actor     string,
-	At        string,
 	ID        string,
 	Owner     string,
 	Lane      string,
 }
 
-// CommitmentLandedInput is the wire-compatible input for marking a commitment landed.
-type CommitmentLandedInput {
+// CommitmentLandInput marks an open or assigned commitment as landed at a commit SHA.
+type CommitmentLandInput {
 	CommandID CommandID,
 	Actor     string,
-	At        string,
 	ID        string,
 	LandedSHA string,
 }
 
-// CommitmentDecideInput is the wire-compatible input for deciding or withdrawing a commitment.
+// CommitmentDecideInput resolves or withdraws an open or assigned commitment with a note.
 type CommitmentDecideInput {
 	CommandID CommandID,
 	Actor     string,
-	At        string,
 	ID        string,
 	Note      string,
 	Withdraw  bool,
 }
 
-// CommitmentListInput is the wire-compatible input for listing commitments by optional status and owner.
-type CommitmentListInput { Status option.Option[string], Owner option.Option[string] }
+// CommitmentListInput filters commitments optionally by status and owner.
+type CommitmentListInput {
+	Status json.Optional[string],
+	Owner  json.Optional[string],
+}
 
-// QueueUpsertInput is the wire-compatible input for inserting or replacing a queue item.
+// QueueUpsertInput inserts or replaces a prioritized queue entry by key.
 type QueueUpsertInput {
 	CommandID CommandID,
 	Actor     string,
-	At        string,
 	Key       string,
 	Priority  int,
 	Title     string,
@@ -145,465 +108,960 @@ type QueueUpsertInput {
 	Tags      []string,
 }
 
-// QueueRemoveInput is the wire-compatible input for deleting a queue item by key.
+// QueueRemoveInput deletes an existing queue entry by key.
 type QueueRemoveInput {
 	CommandID CommandID,
 	Actor     string,
-	At        string,
 	Key       string,
 }
 
-// QueueRemovedReply is the wire-compatible reply confirming a queue item removal.
-type QueueRemovedReply { Key string, Removed bool }
+// QueueListInput filters queue entries optionally by status.
+type QueueListInput {
+	Status json.Optional[string],
+}
 
-// QueueListInput is the wire-compatible input for listing queue items by optional status.
-type QueueListInput { Status option.Option[string] }
-
-// QuestionAskInput is the wire-compatible input for opening an async question.
+// QuestionAskInput opens an async question with an optional explicit monotonic ID, default assumption, and concrete action.
 type QuestionAskInput {
 	CommandID      CommandID,
 	Actor          string,
-	At             string,
-	ID             option.Option[int],
+	ID             json.Optional[int],
 	Prompt         string,
 	Assumption     string,
 	ConcreteAction string,
 }
 
-// QuestionAnswerInput is the wire-compatible input for answering or withdrawing an open question.
+// QuestionAnswerInput answers or withdraws an open async question.
 type QuestionAnswerInput {
 	CommandID CommandID,
 	Actor     string,
-	At        string,
 	ID        int,
 	Answer    string,
 	Withdraw  bool,
 }
 
-// QuestionListInput is the wire-compatible input for listing async questions.
-type QuestionListInput { OpenOnly bool }
+// QuestionListInput lists async questions, optionally restricting to open questions only.
+type QuestionListInput {
+	OpenOnly bool,
+}
 
-// Api is the wire-, CLI-, and MCP-projectable operation contract covering all 5 orchestrate v1 tool groups.
+// Api is the operation contract the orchestrate CLI and MCP tools are generated from: units, verdicts, commitments, queue entries, async questions, and progressive-disclosure ledger queries.
 type Api {
-	// UnitOpen opens a new work unit.
-	UnitOpen(input UnitOpenInput) Unit fails NotFound | AlreadyExists | InvalidTransition | StaleClaim | CommandReused | InvalidInput | StoreFailed,
+	// UnitOpen opens a unit with the receipt kinds its verdict requires.
+	UnitOpen(input UnitOpenInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
 
-	// UnitClaim claims an open or handed-back unit for an owner, lane, and harness.
-	UnitClaim(input UnitClaimInput) Unit fails NotFound | AlreadyExists | InvalidTransition | StaleClaim | CommandReused | InvalidInput | StoreFailed,
+	// ReceiptRecord records one run of a check: command, head, exit code and exit lines.
+	ReceiptRecord(input ReceiptRecordInput) Receipt fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
 
-	// UnitRound advances a unit to the next round and records optional request or findings paths.
-	UnitRound(input UnitRoundInput) Unit fails NotFound | AlreadyExists | InvalidTransition | StaleClaim | CommandReused | InvalidInput | StoreFailed,
+	// UnitState reads a unit and its receipts.
+	UnitState(input UnitStateInput) UnitView fails NotFound | InvalidInput | StoreFailed,
 
-	// UnitHandBack hands back a claimed unit with its commit head, summary, and artifact paths.
-	UnitHandBack(input UnitHandBackInput) Unit fails NotFound | AlreadyExists | InvalidTransition | StaleClaim | CommandReused | InvalidInput | StoreFailed,
+	// UnitAccept accepts a unit at a head; refused Unverified unless every required kind's latest receipt at that head exited 0.
+	UnitAccept(input UnitVerdictInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
 
-	// UnitLand marks a handed-back unit as landed.
-	UnitLand(input UnitLandInput) Unit fails NotFound | AlreadyExists | InvalidTransition | StaleClaim | CommandReused | InvalidInput | StoreFailed,
+	// UnitLand lands an accepted unit at its accepted head, whose required receipts must still be green.
+	UnitLand(input UnitVerdictInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
 
 	// UnitClose closes a non-terminal unit without landing.
-	UnitClose(input UnitCloseInput) Unit fails NotFound | AlreadyExists | InvalidTransition | StaleClaim | CommandReused | InvalidInput | StoreFailed,
+	UnitClose(input UnitCloseInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
 
-	// UnitGet returns one unit by ID.
-	UnitGet(input UnitGetInput) Unit fails NotFound | InvalidInput | StoreFailed,
-
-	// UnitList lists units filtered by optional status.
-	UnitList(input UnitListInput) []Unit fails InvalidInput | StoreFailed,
-
-	// ReceiptRecord records structured verification evidence pointing to an external log path and SHA-256 digest.
-	ReceiptRecord(input ReceiptRecordInput) Receipt fails NotFound | AlreadyExists | InvalidTransition | StaleClaim | CommandReused | InvalidInput | StoreFailed,
-
-	// ReceiptRead lists receipts recorded for a unit, optionally filtered by round.
-	ReceiptRead(input ReceiptReadInput) []Receipt fails InvalidInput | StoreFailed,
-
-	// CommitmentAdd registers a new commitment.
-	CommitmentAdd(input CommitmentAddInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | StaleClaim | CommandReused | InvalidInput | StoreFailed,
+	// CommitmentAdd registers a new tracked commitment.
+	CommitmentAdd(input CommitmentAddInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
 
 	// CommitmentAssign assigns an open or assigned commitment to an owner and lane.
-	CommitmentAssign(input CommitmentAssignInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | StaleClaim | CommandReused | InvalidInput | StoreFailed,
+	CommitmentAssign(input CommitmentAssignInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
 
-	// CommitmentLanded marks a commitment as landed at a commit SHA.
-	CommitmentLanded(input CommitmentLandedInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | StaleClaim | CommandReused | InvalidInput | StoreFailed,
+	// CommitmentLand marks an open or assigned commitment as landed at a commit SHA.
+	CommitmentLand(input CommitmentLandInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
 
 	// CommitmentDecide resolves or withdraws an open or assigned commitment with a note.
-	CommitmentDecide(input CommitmentDecideInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | StaleClaim | CommandReused | InvalidInput | StoreFailed,
+	CommitmentDecide(input CommitmentDecideInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
 
-	// CommitmentList lists commitments filtered by optional status and owner.
+	// CommitmentList lists commitments, optionally filtered by status and owner, sorted by ID.
 	CommitmentList(input CommitmentListInput) []Commitment fails InvalidInput | StoreFailed,
 
 	// QueueUpsert inserts or replaces a prioritized queue entry by key.
-	QueueUpsert(input QueueUpsertInput) QueueItem fails NotFound | AlreadyExists | InvalidTransition | StaleClaim | CommandReused | InvalidInput | StoreFailed,
+	QueueUpsert(input QueueUpsertInput) QueueItem fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
 
 	// QueueRemove deletes an existing queue entry by key.
-	QueueRemove(input QueueRemoveInput) QueueRemovedReply fails NotFound | AlreadyExists | InvalidTransition | StaleClaim | CommandReused | InvalidInput | StoreFailed,
+	QueueRemove(input QueueRemoveInput) fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
 
-	// QueueList lists queue items filtered by optional status, ordered by priority then key.
-	QueueList(input QueueListInput) []QueueItem fails StoreFailed,
+	// QueueList lists queue entries, optionally filtered by status, ordered by priority then key.
+	QueueList(input QueueListInput) []QueueItem fails InvalidInput | StoreFailed,
 
-	// QuestionAsk opens a new async question with a monotonic ID and default assumption.
-	QuestionAsk(input QuestionAskInput) Question fails NotFound | AlreadyExists | InvalidTransition | StaleClaim | CommandReused | InvalidInput | StoreFailed,
+	// QuestionAsk opens an async question with an optional explicit monotonic ID, default assumption, and concrete action.
+	QuestionAsk(input QuestionAskInput) Question fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
 
 	// QuestionAnswer answers or withdraws an open async question.
-	QuestionAnswer(input QuestionAnswerInput) Question fails NotFound | AlreadyExists | InvalidTransition | StaleClaim | CommandReused | InvalidInput | StoreFailed,
+	QuestionAnswer(input QuestionAnswerInput) Question fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
 
-	// QuestionList lists async questions, optionally restricted to open questions.
+	// QuestionList lists async questions, optionally restricting to open questions only.
 	QuestionList(input QuestionListInput) []Question fails StoreFailed,
 
-	// ApiUnitOpenIsIdempotent verifies that opening a unit through Api is idempotent on retry and readable via UnitGet.
+	// UnitTransfer hands a unit to another actor; only its owner may, or any actor claiming a unit of unknown owner for itself.
+	UnitTransfer(input UnitTransferInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+
+	// LandingBegin takes the run's landing lease from the run head; refused LandingBusy while another actor's lease is live and StaleHead when the expected head is not the run head.
+	LandingBegin(input LandingBeginInput) LandingLease fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+
+	// LandingEnd moves the run head and frees the caller's live landing lease, the only way a run head moves.
+	LandingEnd(input LandingEndInput) RunMeta fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+
+	// RunSummary returns a compact progressive-disclosure overview for a repository run.
+	RunSummary(input RunSummaryInput) RunOverview fails InvalidInput | StoreFailed,
+
+	// UnitList lists compact unit summaries filtered by repo, run, and status without receipt payloads.
+	UnitList(input UnitListInput) UnitPage fails InvalidInput | StoreFailed,
+
+	// DecisionRecord creates or updates a structured ruling, architectural decision, or owner directive.
+	DecisionRecord(input DecisionRecordInput) Decision fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+
+	// DecisionList lists structured decisions filtered and paginated.
+	DecisionList(input DecisionListInput) DecisionPage fails InvalidInput | StoreFailed,
+
+	// LandingRecord creates or updates a structured integration landing record.
+	LandingRecord(input LandingRecordInput) Landing fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+
+	// LandingList lists structured integration landing records filtered and paginated.
+	LandingList(input LandingListInput) LandingPage fails InvalidInput | StoreFailed,
+
+	// EventRecord appends an operational event to the structured event log.
+	EventRecord(input EventRecordInput) LedgerEvent fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+
+	// EventLog lists operational event log entries filtered, ordered, and paginated.
+	EventLog(input EventLogInput) EventPage fails InvalidInput | StoreFailed,
+
+	// ImportPlan idempotently parses run log or fallout markdown lines into structured decisions, landings, run head, and events.
+	ImportPlan(input ImportPlanInput) ImportReport fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed,
+
+	// HostStatus returns host CPU cores, run-queue load averages, physical memory, and requested volume capacities.
+	HostStatus(input HostStatusInput) HostStatusReport fails InvalidInput | host.Unavailable | host.Malformed,
+
+	// HostProcesses returns active operating-system process snapshots filtered optionally by comm, pid, and limit.
+	HostProcesses(input HostProcessesInput) HostProcessList fails InvalidInput | host.Unavailable | host.Malformed,
+
+	// HostReadiness evaluates host load, memory, and volume usage against readiness hysteresis thresholds.
+	HostReadiness(input HostReadinessInput) HostReadinessReport fails InvalidInput | host.Unavailable | host.Malformed,
+
+	// EventsSince queries cursor-ordered operational ledger and transition events strictly after Since.
+	EventsSince(input EventsSinceInput) EventStreamPage fails InvalidInput | StoreFailed,
+
+	// ApiUnitOpenIsIdempotent verifies that opening a unit through Api is idempotent on retry and readable via UnitState.
 	law ApiUnitOpenIsIdempotent(tag int) {
 		let input = UnitOpenInput{
 			CommandID: CommandID("api-open-\(tag)"),
 			Actor:     "root",
-			At:        "2026-11-24T11:00:00Z",
+			Repo:      "repo",
+			Run:       "api",
 			ID:        "api-u-\(tag)",
 			Title:     "Api Unit",
-			Area:      "orch",
+			Requires:  []string{"acceptance"},
+			Lane:      json.Absent,
+			Branch:    json.Absent,
 		}
 		let first = UnitOpen(input) catch {
-		case NotFound, AlreadyExists, InvalidTransition, StaleClaim, CommandReused, InvalidInput:
+		case _:
 			return false
-		case StoreFailed:
-			return true
 		}
 		let again = UnitOpen(input) catch {
-		case NotFound, AlreadyExists, InvalidTransition, StaleClaim, CommandReused, InvalidInput:
+		case _:
 			return false
-		case StoreFailed:
-			return true
 		}
-		let fetched = UnitGet(UnitGetInput{ID: input.ID}) catch {
-		case NotFound, InvalidInput:
+		let fetched = UnitState(UnitStateInput{Repo: input.Repo, Run: input.Run, ID: input.ID}) catch {
+		case _:
 			return false
-		case StoreFailed:
-			return true
 		}
-		first == again && fetched == first
+		first == again && fetched == UnitView{Unit: first, Receipts: []Receipt{}}
+	},
+
+	// ApiVerdictFollowsReceipts verifies through the Api that a red receipt refuses the verdict as Unverified and a green one at the same head accepts it.
+	law ApiVerdictFollowsReceipts(tag int) {
+		let key = UnitStateInput{Repo: "repo", Run: "api", ID: "api-v-\(tag)"}
+		let opened = UnitOpen(UnitOpenInput{CommandID: CommandID("api-v-open-\(tag)"), Actor: "root", Repo: key.Repo, Run: key.Run, ID: key.ID, Title: "Verdict", Requires: []string{"acceptance"}, Lane: json.Absent, Branch: json.Absent}) catch {
+		case _:
+			return false
+		}
+		let _ = ReceiptRecord(apiReceipt(key, "red-\(tag)", 1)) catch {
+		case _:
+			return false
+		}
+		let mut refused = false
+		let _ = UnitAccept(apiVerdict(key, "accept-red-\(tag)")) catch {
+		case Unverified as u:
+			refused = u.Red == []string{"acceptance"} && u.Missing.Len() == 0
+			opened
+		case _:
+			return false
+		}
+		let _ = ReceiptRecord(apiReceipt(key, "green-\(tag)", 0)) catch {
+		case _:
+			return false
+		}
+		let accepted = UnitAccept(apiVerdict(key, "accept-green-\(tag)")) catch {
+		case _:
+			return false
+		}
+		let view = UnitState(key) catch {
+		case _:
+			return false
+		}
+		refused && accepted.Status == UnitAccepted && accepted.Head == option.Some[string]{Value: "h"} && view.Unit == accepted && view.Receipts.Len() == 2
+	},
+
+	// ApiUnitCloseEndsLifecycle verifies through the Api that closing a unit is idempotent on replay, ends the unit as UnitClosed, and refuses subsequent closes.
+	law ApiUnitCloseEndsLifecycle(tag int) {
+		let key = UnitStateInput{Repo: "repo", Run: "api", ID: "api-close-\(tag)"}
+		let opened = UnitOpen(UnitOpenInput{CommandID: CommandID("api-cl-open-\(tag)"), Actor: "root", Repo: key.Repo, Run: key.Run, ID: key.ID, Title: "Close", Requires: []string{"acceptance"}, Lane: json.Present[string]{Value: "/lane/\(tag)"}, Branch: json.Absent}) catch {
+		case _:
+			return false
+		}
+		let closeReq = UnitCloseInput{CommandID: CommandID("api-cl-\(tag)"), Actor: "root", Repo: key.Repo, Run: key.Run, ID: key.ID}
+		let closed = UnitClose(closeReq) catch {
+		case _:
+			return false
+		}
+		let replayed = UnitClose(closeReq) catch {
+		case _:
+			return false
+		}
+		let mut blocked = false
+		let _ = UnitClose(UnitCloseInput{CommandID: CommandID("api-cl-2-\(tag)"), Actor: "root", Repo: key.Repo, Run: key.Run, ID: key.ID}) catch {
+		case InvalidTransition as t:
+			blocked = t.Kind == "unit" && t.From == "closed" && t.Action == "close"
+			closed
+		case _:
+			return false
+		}
+		let view = UnitState(key) catch {
+		case _:
+			return false
+		}
+		UnitStatusName(opened.Status) == "open" && closed.Status == UnitClosed && replayed == closed && blocked && view.Unit == closed
+	},
+
+	// ApiCommitmentLifecycleRoundTrips verifies commitment creation, assignment, landing, decision/withdrawal, invalid-status rejection, and filtered listing through Api.
+	law ApiCommitmentLifecycleRoundTrips(tag int) {
+		let idLand = "c-api-a-\(tag)"
+		let idDecide = "c-api-b-\(tag)"
+		let idWithdraw = "c-api-c-\(tag)"
+		let added = CommitmentAdd(CommitmentAddInput{CommandID: CommandID("api-ca-1-\(tag)"), Actor: "root", ID: idLand, Title: "Land work", Kind: "feature"}) catch {
+		case _:
+			return false
+		}
+		let _ = CommitmentAdd(CommitmentAddInput{CommandID: CommandID("api-ca-2-\(tag)"), Actor: "root", ID: idDecide, Title: "Decide work", Kind: "decision"}) catch {
+		case _:
+			return false
+		}
+		let _ = CommitmentAdd(CommitmentAddInput{CommandID: CommandID("api-ca-3-\(tag)"), Actor: "root", ID: idWithdraw, Title: "Withdraw work", Kind: "follow-up"}) catch {
+		case _:
+			return false
+		}
+		let assigned = CommitmentAssign(CommitmentAssignInput{CommandID: CommandID("api-cas-\(tag)"), Actor: "root", ID: idLand, Owner: "worker-1", Lane: "/lane/a"}) catch {
+		case _:
+			return false
+		}
+		let landed = CommitmentLand(CommitmentLandInput{CommandID: CommandID("api-cln-\(tag)"), Actor: "root", ID: idLand, LandedSHA: "abc1234"}) catch {
+		case _:
+			return false
+		}
+		let decided = CommitmentDecide(CommitmentDecideInput{CommandID: CommandID("api-cdc-\(tag)"), Actor: "root", ID: idDecide, Note: "done out of band", Withdraw: false}) catch {
+		case _:
+			return false
+		}
+		let withdrawn = CommitmentDecide(CommitmentDecideInput{CommandID: CommandID("api-cwd-\(tag)"), Actor: "root", ID: idWithdraw, Note: "superseded", Withdraw: true}) catch {
+		case _:
+			return false
+		}
+		let mut badTransition = false
+		let _ = CommitmentAssign(CommitmentAssignInput{CommandID: CommandID("api-cas-bad-\(tag)"), Actor: "root", ID: idLand, Owner: "worker-2", Lane: "/lane/b"}) catch {
+		case InvalidTransition:
+			badTransition = true
+			landed
+		case _:
+			return false
+		}
+		let mut badFilter = false
+		let _ = CommitmentList(CommitmentListInput{Status: json.Present[string]{Value: "bogus"}, Owner: json.Absent}) catch {
+		case InvalidInput as inv:
+			badFilter = inv.Field == "status"
+			[]Commitment{}
+		case _:
+			return false
+		}
+		let landedRows = CommitmentList(CommitmentListInput{Status: json.Present[string]{Value: "landed"}, Owner: json.Present[string]{Value: "worker-1"}}) catch {
+		case _:
+			return false
+		}
+		let allRows = CommitmentList(CommitmentListInput{Status: json.Absent, Owner: json.Absent}) catch {
+		case _:
+			return false
+		}
+		added.Status == CommitOpen && assigned.Status == CommitAssigned && landed.Status == CommitLanded && decided.Status == CommitDecided && withdrawn.Status == CommitWithdrawn && badTransition && badFilter && landedRows == []Commitment{landed} && allRows.Len() == 3
+	},
+
+	// ApiQueueRoundTrips verifies queue upsert, idempotent replay, filtered priority-sorted listing, and removal through Api.
+	law ApiQueueRoundTrips(tag int) {
+		let kHigh = "q-api-h-\(tag)"
+		let kLow = "q-api-l-\(tag)"
+		let reqHigh = QueueUpsertInput{CommandID: CommandID("api-qu-1-\(tag)"), Actor: "root", Key: kHigh, Priority: 5, Title: "High", Body: "first", Status: "ready", Tags: []string{"p0"}}
+		let first = QueueUpsert(reqHigh) catch {
+		case _:
+			return false
+		}
+		let replayed = QueueUpsert(reqHigh) catch {
+		case _:
+			return false
+		}
+		let low = QueueUpsert(QueueUpsertInput{CommandID: CommandID("api-qu-2-\(tag)"), Actor: "root", Key: kLow, Priority: 20, Title: "Low", Body: "", Status: "blocked", Tags: []string{}}) catch {
+		case _:
+			return false
+		}
+		let readyRows = QueueList(QueueListInput{Status: json.Present[string]{Value: "ready"}}) catch {
+		case _:
+			return false
+		}
+		let allBefore = QueueList(QueueListInput{Status: json.Absent}) catch {
+		case _:
+			return false
+		}
+		let rmReq = QueueRemoveInput{CommandID: CommandID("api-qr-1-\(tag)"), Actor: "root", Key: kHigh}
+		QueueRemove(rmReq) catch {
+		case _:
+			return false
+		}
+		QueueRemove(rmReq) catch {
+		case _:
+			return false
+		}
+		let mut missingAfter = false
+		QueueRemove(QueueRemoveInput{CommandID: CommandID("api-qr-2-\(tag)"), Actor: "root", Key: kHigh}) catch {
+		case NotFound as nf:
+			missingAfter = nf.Kind == "queue" && nf.ID == kHigh
+		case _:
+			return false
+		}
+		let allAfter = QueueList(QueueListInput{Status: json.Absent}) catch {
+		case _:
+			return false
+		}
+		first.Priority == 5 && replayed == first && low.Key == kLow && readyRows == []QueueItem{first} && allBefore == []QueueItem{first, low} && missingAfter && allAfter == []QueueItem{low}
+	},
+
+	// ApiQuestionRoundTrips verifies monotonic question creation (omitted and explicit IDs), idempotent replay, answer/withdrawal transitions, and open-only filtering through Api.
+	law ApiQuestionRoundTrips(tag int) {
+		let ask1 = QuestionAskInput{CommandID: CommandID("api-q-1-\(tag)"), Actor: "worker", ID: json.Absent, Prompt: "Pick storage?", Assumption: "SQLite", ConcreteAction: "Update schema"}
+		let q1 = QuestionAsk(ask1) catch {
+		case _:
+			return false
+		}
+		let q1Replay = QuestionAsk(ask1) catch {
+		case _:
+			return false
+		}
+		let q2 = QuestionAsk(QuestionAskInput{CommandID: CommandID("api-q-2-\(tag)"), Actor: "worker", ID: json.Present[int]{Value: q1.ID + 2}, Prompt: "Ship now?", Assumption: "Hold", ConcreteAction: "Push tag"}) catch {
+		case _:
+			return false
+		}
+		let mut nonMonotonic = false
+		let _ = QuestionAsk(QuestionAskInput{CommandID: CommandID("api-q-bad-\(tag)"), Actor: "worker", ID: json.Present[int]{Value: q1.ID}, Prompt: "Bad", Assumption: "None", ConcreteAction: "None"}) catch {
+		case InvalidInput as inv:
+			nonMonotonic = inv.Field == "id"
+			q1
+		case _:
+			return false
+		}
+		let openBefore = QuestionList(QuestionListInput{OpenOnly: true}) catch {
+		case _:
+			return false
+		}
+		let answered = QuestionAnswer(QuestionAnswerInput{CommandID: CommandID("api-qa-1-\(tag)"), Actor: "owner", ID: q1.ID, Answer: "Use SQLite", Withdraw: false}) catch {
+		case _:
+			return false
+		}
+		let withdrawn = QuestionAnswer(QuestionAnswerInput{CommandID: CommandID("api-qa-2-\(tag)"), Actor: "worker", ID: q2.ID, Answer: "", Withdraw: true}) catch {
+		case _:
+			return false
+		}
+		let mut reanswerBlocked = false
+		let _ = QuestionAnswer(QuestionAnswerInput{CommandID: CommandID("api-qa-3-\(tag)"), Actor: "owner", ID: q1.ID, Answer: "Changed mind", Withdraw: false}) catch {
+		case InvalidTransition:
+			reanswerBlocked = true
+			answered
+		case _:
+			return false
+		}
+		let openAfter = QuestionList(QuestionListInput{OpenOnly: true}) catch {
+		case _:
+			return false
+		}
+		let allAfter = QuestionList(QuestionListInput{OpenOnly: false}) catch {
+		case _:
+			return false
+		}
+		q1.ID >= 1 && q1Replay == q1 && q2.ID == q1.ID+2 && nonMonotonic && openBefore == []Question{q1, q2} && answered.Status == QuestionAnswered && withdrawn.Status == QuestionWithdrawn && reanswerBlocked && openAfter.Len() == 0 && allAfter == []Question{answered, withdrawn}
+	},
+
+	// ApiProgressiveDisclosureRoundTrips verifies RunHeadSet, UnitList filtering/pagination, DecisionRecord/DecisionList superseding, LandingRecord/LandingList, EventRecord/EventLog, and RunSummary through Api.
+	law ApiProgressiveDisclosureRoundTrips(tag int) {
+		let run = "pd-\(tag)"
+		let u1 = UnitStateInput{Repo: "repo", Run: run, ID: "u1"}
+		let u2 = UnitStateInput{Repo: "repo", Run: run, ID: "u2"}
+		let u3 = UnitStateInput{Repo: "repo", Run: run, ID: "u3"}
+		let _ = UnitOpen(UnitOpenInput{CommandID: CommandID("pd-o1-\(tag)"), Actor: "root", Repo: "repo", Run: run, ID: "u1", Title: "One", Requires: []string{"test"}, Lane: json.Absent, Branch: json.Absent}) catch {
+		case _:
+			return false
+		}
+		let _ = UnitOpen(UnitOpenInput{CommandID: CommandID("pd-o2-\(tag)"), Actor: "root", Repo: "repo", Run: run, ID: "u2", Title: "Two", Requires: []string{"test"}, Lane: json.Absent, Branch: json.Absent}) catch {
+		case _:
+			return false
+		}
+		let _ = UnitOpen(UnitOpenInput{CommandID: CommandID("pd-o3-\(tag)"), Actor: "root", Repo: "repo", Run: run, ID: "u3", Title: "Three", Requires: []string{"test"}, Lane: json.Absent, Branch: json.Absent}) catch {
+		case _:
+			return false
+		}
+		let _ = ReceiptRecord(ReceiptRecordInput{CommandID: CommandID("pd-r2-\(tag)"), Actor: "root", Repo: "repo", Run: run, ID: "u2", Kind: "test", Command: "ergo test", Head: "h2", ExitCode: 0, ExitLines: "PASS long-blob-omitted-in-unit-list"}) catch {
+		case _:
+			return false
+		}
+		let _ = UnitAccept(UnitVerdictInput{CommandID: CommandID("pd-a2-\(tag)"), Actor: "root", Repo: "repo", Run: run, ID: "u2", Head: "h2"}) catch {
+		case _:
+			return false
+		}
+		let _ = ReceiptRecord(ReceiptRecordInput{CommandID: CommandID("pd-r3-\(tag)"), Actor: "root", Repo: "repo", Run: run, ID: "u3", Kind: "test", Command: "ergo test", Head: "h3", ExitCode: 0, ExitLines: "PASS"}) catch {
+		case _:
+			return false
+		}
+		let _ = UnitAccept(UnitVerdictInput{CommandID: CommandID("pd-a3-\(tag)"), Actor: "root", Repo: "repo", Run: run, ID: "u3", Head: "h3"}) catch {
+		case _:
+			return false
+		}
+		let _ = LandingBegin(LandingBeginInput{CommandID: CommandID("pd-lb-\(tag)"), Actor: "root", Repo: "repo", Run: run, ExpectedHead: "main-sha-1", LifetimeSeconds: 600}) catch {
+		case _:
+			return false
+		}
+		let _ = UnitLand(UnitVerdictInput{CommandID: CommandID("pd-l3-\(tag)"), Actor: "root", Repo: "repo", Run: run, ID: "u3", Head: "h3"}) catch {
+		case _:
+			return false
+		}
+		let rm = LandingEnd(LandingEndInput{CommandID: CommandID("pd-rh-\(tag)"), Actor: "root", Repo: "repo", Run: run, NewHead: "main-sha-2"}) catch {
+		case _:
+			return false
+		}
+		let d1 = DecisionRecord(DecisionRecordInput{CommandID: CommandID("pd-d1-\(tag)"), Actor: "owner", Repo: "repo", Run: run, ID: "d1", Category: "ruling", Scope: "run", UnitID: json.Absent, Title: "Rule 1", Body: "First body", Status: json.Absent, Supersedes: json.Absent, CreatedAt: json.Present[string]{Value: "2026-11-26T10:00:00Z"}}) catch {
+		case _:
+			return false
+		}
+		let d2 = DecisionRecord(DecisionRecordInput{CommandID: CommandID("pd-d2-\(tag)"), Actor: "owner", Repo: "repo", Run: run, ID: "d2", Category: "directive", Scope: "u2", UnitID: json.Present[string]{Value: "u2"}, Title: "Rule 2", Body: "Superseding body", Status: json.Absent, Supersedes: json.Present[string]{Value: "d1"}, CreatedAt: json.Present[string]{Value: "2026-11-26T11:00:00Z"}}) catch {
+		case _:
+			return false
+		}
+		let _ = LandingRecord(LandingRecordInput{CommandID: CommandID("pd-ln1-\(tag)"), Actor: "root", Repo: "repo", Run: run, LandingNumber: 1, GroupID: "g1", Head: "main-sha-1", Tips: []string{"u1"}, Summary: "First land", LogPath: json.Absent, LandedAt: json.Present[string]{Value: "2026-11-26T09:00:00Z"}}) catch {
+		case _:
+			return false
+		}
+		let l2 = LandingRecord(LandingRecordInput{CommandID: CommandID("pd-ln2-\(tag)"), Actor: "root", Repo: "repo", Run: run, LandingNumber: 2, GroupID: "g2", Head: "main-sha-2", Tips: []string{"u2", "u3"}, Summary: "Second land", LogPath: json.Present[string]{Value: "/logs/g2.log"}, LandedAt: json.Present[string]{Value: "2026-11-26T12:00:00Z"}}) catch {
+		case _:
+			return false
+		}
+		let evReq = EventRecordInput{CommandID: CommandID("pd-ev1-\(tag)"), Actor: "w", Repo: "repo", Run: run, Kind: "hand-back", UnitID: json.Present[string]{Value: "u2"}, Summary: "Ready for merge", SourceKey: json.Present[string]{Value: "hb-u2-\(tag)"}, CreatedAt: json.Absent}
+		let ev1 = EventRecord(evReq) catch {
+		case _:
+			return false
+		}
+		let ev1Replay = EventRecord(evReq) catch {
+		case _:
+			return false
+		}
+		let p1 = UnitList(UnitListInput{Repo: json.Present[string]{Value: "repo"}, Run: json.Present[string]{Value: run}, Status: json.Absent, Limit: json.Present[int]{Value: 2}, Offset: json.Present[int]{Value: 0}}) catch {
+		case _:
+			return false
+		}
+		let p2 = UnitList(UnitListInput{Repo: json.Present[string]{Value: "repo"}, Run: json.Present[string]{Value: run}, Status: json.Absent, Limit: json.Present[int]{Value: 2}, Offset: json.Present[int]{Value: 2}}) catch {
+		case _:
+			return false
+		}
+		let acceptedOnly = UnitList(UnitListInput{Repo: json.Present[string]{Value: "repo"}, Run: json.Present[string]{Value: run}, Status: json.Present[string]{Value: "accepted"}, Limit: json.Absent, Offset: json.Absent}) catch {
+		case _:
+			return false
+		}
+		let openDecs = DecisionList(DecisionListInput{Repo: json.Present[string]{Value: "repo"}, Run: json.Present[string]{Value: run}, Category: json.Absent, Scope: json.Absent, UnitID: json.Absent, Status: json.Present[string]{Value: "open"}, Limit: json.Absent, Offset: json.Absent}) catch {
+		case _:
+			return false
+		}
+		let supDecs = DecisionList(DecisionListInput{Repo: json.Present[string]{Value: "repo"}, Run: json.Present[string]{Value: run}, Category: json.Absent, Scope: json.Absent, UnitID: json.Absent, Status: json.Present[string]{Value: "superseded"}, Limit: json.Absent, Offset: json.Absent}) catch {
+		case _:
+			return false
+		}
+		let landings = LandingList(LandingListInput{Repo: json.Present[string]{Value: "repo"}, Run: json.Present[string]{Value: run}, Limit: json.Present[int]{Value: 1}, Offset: json.Present[int]{Value: 0}}) catch {
+		case _:
+			return false
+		}
+		let evPage = EventLog(EventLogInput{Repo: json.Present[string]{Value: "repo"}, Run: json.Present[string]{Value: run}, Kind: json.Present[string]{Value: "hand-back"}, UnitID: json.Present[string]{Value: "u2"}, Actor: json.Absent, Order: json.Present[string]{Value: "desc"}, Limit: json.Present[int]{Value: 10}, Offset: json.Absent}) catch {
+		case _:
+			return false
+		}
+		let overview = RunSummary(RunSummaryInput{Repo: "repo", Run: run, LandingsLimit: json.Present[int]{Value: 1}}) catch {
+		case _:
+			return false
+		}
+		let mut badUnitStatus = false
+		let _ = UnitList(UnitListInput{Repo: json.Absent, Run: json.Absent, Status: json.Present[string]{Value: "bogus"}, Limit: json.Absent, Offset: json.Absent}) catch {
+		case InvalidInput as inv:
+			badUnitStatus = inv.Field == "status"
+			p1
+		case _:
+			return false
+		}
+		let mut badLimit = false
+		let _ = UnitList(UnitListInput{Repo: json.Absent, Run: json.Absent, Status: json.Absent, Limit: json.Present[int]{Value: 0}, Offset: json.Absent}) catch {
+		case InvalidInput as inv:
+			badLimit = inv.Field == "limit"
+			p1
+		case _:
+			return false
+		}
+		let mut badOrder = false
+		let _ = EventLog(EventLogInput{Repo: json.Absent, Run: json.Absent, Kind: json.Absent, UnitID: json.Absent, Actor: json.Absent, Order: json.Present[string]{Value: "sideways"}, Limit: json.Absent, Offset: json.Absent}) catch {
+		case InvalidInput as inv:
+			badOrder = inv.Field == "order"
+			evPage
+		case _:
+			return false
+		}
+		let drill = UnitState(u2) catch {
+		case _:
+			return false
+		}
+		let _ = u1
+		let _ = u3
+			rm.MainHead == option.Some[string]{Value: "main-sha-2"} &&
+			d1.ID == "d1" && d2.Status == DecisionOpen &&
+			ev1 == ev1Replay &&
+			p1.Total == 3 && p1.Items.Len() == 2 && p1.HasMore && p1.Items[0].ReceiptCount == 0 && p1.Items[1].ReceiptCount == 1 &&
+			p2.Total == 3 && p2.Items.Len() == 1 && !p2.HasMore &&
+			acceptedOnly.Items.Len() == 1 && acceptedOnly.Items[0].Key.ID == "u2" &&
+			openDecs.Items == []Decision{d2} &&
+			supDecs.Items.Len() == 1 && supDecs.Items[0].ID == "d1" && supDecs.Items[0].Status == DecisionSuperseded &&
+			landings.Total == 2 && landings.HasMore && landings.Items == []Landing{l2} &&
+			evPage.Total == 1 && evPage.Items == []LedgerEvent{ev1} &&
+			overview.MainHead == option.Some[string]{Value: "main-sha-2"} &&
+			overview.OpenUnits == 1 && overview.AcceptedUnits == 1 && overview.LandedUnits == 1 && overview.TotalUnits == 3 &&
+			overview.OpenDecisions == 1 && overview.RecentLandings.Len() == 1 && overview.RecentLandings[0].LandingNumber == 2 &&
+			overview.RecentLandings[0].TipCount == 2 &&
+			drill.Receipts.Len() == 1 &&
+			badUnitStatus && badLimit && badOrder
+	},
+
+	// ApiImportPlanIsIdempotent verifies that importing run log and fallout lines upserts decisions, landings, run head, and deduplicates events across replays and re-imports.
+	law ApiImportPlanIsIdempotent(tag int) {
+		let run = "imp-\(tag)"
+		let plan1 = "- 2026-11-26T18:39:45Z HAND-BACK CHECK-FOOTPRINTS r1 (head c4c78ce41): all green.\n" +
+			"- 2026-11-26T19:00:00Z RULED (Content Mapper Contract): Per owner follow-up, unify mapping.\n" +
+			"MAIN MOVED 2026-11-26T19:00:30Z: main = origin/main = base = 6ebc20fc2 (Landing 122, group group-a, orchestrator). Tips: 1202 MOD-A r1 32aaff7e6 + 1203 MOD-B r2 d63976b25. Check (/var/log/group-a.log): ALL exit 0.\n" +
+			"- 2026-11-26T19:06:00Z DISPATCHED (Worker, Slot 10) ORCH-LEDGER-PD (lane /work/orch): implement ledger.\n"
+		let req1 = ImportPlanInput{CommandID: CommandID("api-imp-1-\(tag)"), Actor: "orchestrator", Repo: "repo", Run: run, Text: plan1}
+		let r1 = ImportPlan(req1) catch {
+		case _:
+			return false
+		}
+		let r1Replay = ImportPlan(req1) catch {
+		case _:
+			return false
+		}
+		let plan2 = plan1 + "- 2026-11-26T19:10:00Z LANDING-START group-b: staged 1206 CHECK-FOOTPRINTS r1.\n"
+		let r2 = ImportPlan(ImportPlanInput{CommandID: CommandID("api-imp-2-\(tag)"), Actor: "orchestrator", Repo: "repo", Run: run, Text: plan2}) catch {
+		case _:
+			return false
+		}
+		let evs = EventLog(EventLogInput{Repo: json.Present[string]{Value: "repo"}, Run: json.Present[string]{Value: run}, Kind: json.Absent, UnitID: json.Absent, Actor: json.Absent, Order: json.Present[string]{Value: "asc"}, Limit: json.Absent, Offset: json.Absent}) catch {
+		case _:
+			return false
+		}
+		let sum = RunSummary(RunSummaryInput{Repo: "repo", Run: run, LandingsLimit: json.Absent}) catch {
+		case _:
+			return false
+		}
+			r1 == r1Replay &&
+			r1.DecisionsUpserted == 1 && r1.LandingsUpserted == 1 && r1.EventsAdded == 4 && r1.EventsSkipped == 0 &&
+			r1.MainHead == option.Some[string]{Value: "6ebc20fc2"} &&
+			r2.EventsAdded == 1 && r2.EventsSkipped == 4 &&
+			evs.Total == 5 &&
+			sum.MainHead == option.Some[string]{Value: "6ebc20fc2"} &&
+			sum.OpenDecisions == 1 && sum.RecentLandings.Len() == 1
+	},
+
+	// ApiHostStatusAgreesWithSystem verifies host status invariants, GiB conversions, blank-volume rejection, and unavailable-volume failure through Api.
+	law ApiHostStatusAgreesWithSystem(tag int) {
+		let base = HostStatus(HostStatusInput{Volumes: []string{}}) catch {
+		case _:
+			return false
+		}
+		if base.Cores < 0 || base.Volumes.Len() != 0 {
+			return false
+		}
+		if base.Memory.TotalBytes < int64(0) || base.Memory.AvailableBytes < int64(0) || base.Memory.FreeBytes < int64(0) || base.Memory.UsedBytes < int64(0) {
+			return false
+		}
+		if base.Memory.UsedBytes+base.Memory.AvailableBytes != base.Memory.TotalBytes {
+			return false
+		}
+		if base.Memory.TotalGiB != bytesToGiB(base.Memory.TotalBytes) || base.Memory.AvailableGiB != bytesToGiB(base.Memory.AvailableBytes) || base.Memory.FreeGiB != bytesToGiB(base.Memory.FreeBytes) || base.Memory.UsedGiB != bytesToGiB(base.Memory.UsedBytes) {
+			return false
+		}
+		let withRoot = HostStatus(HostStatusInput{Volumes: []string{"/"}}) catch {
+		case _:
+			return false
+		}
+		if withRoot.Volumes.Len() != 1 || withRoot.Volumes[0].Path != "/" {
+			return false
+		}
+		let v = withRoot.Volumes[0]
+		if v.UsedBytes+v.FreeBytes != v.TotalBytes || v.TotalGiB != bytesToGiB(v.TotalBytes) || v.AvailableGiB != bytesToGiB(v.AvailableBytes) || v.FreeGiB != bytesToGiB(v.FreeBytes) || v.UsedGiB != bytesToGiB(v.UsedBytes) {
+			return false
+		}
+		let mut blankRefused = false
+		let _ = HostStatus(HostStatusInput{Volumes: []string{""}}) catch {
+		case InvalidInput as inv:
+			blankRefused = inv.Field == "volumes"
+			base
+		case _:
+			return false
+		}
+		let mut missingRefused = false
+		let _ = HostStatus(HostStatusInput{Volumes: []string{"/no-such-volume-orch-\(tag)"}}) catch {
+		case host.Unavailable as u:
+			missingRefused = u.Target == "/no-such-volume-orch-\(tag)"
+			base
+		case _:
+			return false
+		}
+		blankRefused && missingRefused
+	},
+
+	// ApiHostProcessesAgreesWithSystem verifies host process listing, comm/pid/limit filters, tick sums, and invalid filter rejections through Api.
+	law ApiHostProcessesAgreesWithSystem(tag int) {
+		let all = HostProcesses(HostProcessesInput{Comm: json.Absent, PID: json.Absent, Limit: json.Absent}) catch {
+		case _:
+			return false
+		}
+		if all.Limit != defaultProcessLimit || all.Total < all.Items.Len() || all.Truncated != (all.Total > all.Items.Len()) || all.Items.Len() == 0 {
+			return false
+		}
+		let mut prevPID = 0
+		for item in all.Items {
+			if item.PID <= prevPID || item.Ticks != item.UserTicks+item.SysTicks {
+				return false
+			}
+			prevPID = item.PID
+		}
+		let first = all.Items[0]
+		let byPID = HostProcesses(HostProcessesInput{Comm: json.Absent, PID: json.Present[int]{Value: first.PID}, Limit: json.Absent}) catch {
+		case _:
+			return false
+		}
+		let byComm = HostProcesses(HostProcessesInput{Comm: json.Present[string]{Value: first.Comm}, PID: json.Absent, Limit: json.Absent}) catch {
+		case _:
+			return false
+		}
+		let limited = HostProcesses(HostProcessesInput{Comm: json.Absent, PID: json.Absent, Limit: json.Present[int]{Value: 1}}) catch {
+		case _:
+			return false
+		}
+		let unmatched = HostProcesses(HostProcessesInput{Comm: json.Present[string]{Value: "__missing_proc_\(tag)__"}, PID: json.Absent, Limit: json.Absent}) catch {
+		case _:
+			return false
+		}
+		let mut commMatchOK = byComm.Total >= 1 && byComm.Items.Len() >= 1
+		for item in byComm.Items {
+			if item.Comm != first.Comm {
+				commMatchOK = false
+			}
+		}
+		let mut badPID = false
+		let _ = HostProcesses(HostProcessesInput{Comm: json.Absent, PID: json.Present[int]{Value: 0}, Limit: json.Absent}) catch {
+		case InvalidInput as inv:
+			badPID = inv.Field == "pid"
+			all
+		case _:
+			return false
+		}
+		let mut badLimit = false
+		let _ = HostProcesses(HostProcessesInput{Comm: json.Absent, PID: json.Absent, Limit: json.Present[int]{Value: 0}}) catch {
+		case InvalidInput as inv:
+			badLimit = inv.Field == "limit"
+			all
+		case _:
+			return false
+		}
+		let mut badComm = false
+		let _ = HostProcesses(HostProcessesInput{Comm: json.Present[string]{Value: "   "}, PID: json.Absent, Limit: json.Absent}) catch {
+		case InvalidInput as inv:
+			badComm = inv.Field == "comm"
+			all
+		case _:
+			return false
+		}
+			byPID.Total == 1 && !byPID.Truncated && byPID.Items == []HostProcess{first} &&
+			commMatchOK &&
+			limited.Limit == 1 && limited.Items == []HostProcess{first} && limited.Truncated == (limited.Total > 1) &&
+			unmatched.Total == 0 && unmatched.Items.Len() == 0 && !unmatched.Truncated &&
+			badPID && badLimit && badComm
+	},
+
+	// ApiHostReadinessAndEventsSince verifies HostReadiness threshold hysteresis and EventsSince cursor progression through Api.
+	law ApiHostReadinessAndEventsSince(tag int) {
+		let r1 = HostReadiness(HostReadinessInput{Volume: json.Present[string]{Value: "/workspaces"}, MaxLoad: json.Present[string]{Value: "100"}, RecoveryMaxLoad: json.Absent, MinMemGiB: json.Present[string]{Value: "1"}, RecoveryMinMemGiB: json.Absent, MaxDiskPct: json.Present[string]{Value: "99"}, RecoveryMaxDiskPct: json.Absent, PreviousState: json.Absent}) catch {
+		case _:
+			return false
+		}
+		let r2 = HostReadiness(HostReadinessInput{Volume: json.Present[string]{Value: "/workspaces"}, MaxLoad: json.Present[string]{Value: "0.01"}, RecoveryMaxLoad: json.Absent, MinMemGiB: json.Present[string]{Value: "1"}, RecoveryMinMemGiB: json.Absent, MaxDiskPct: json.Present[string]{Value: "99"}, RecoveryMaxDiskPct: json.Absent, PreviousState: json.Present[string]{Value: "ready"}}) catch {
+		case _:
+			return false
+		}
+		let _ = EventRecord(EventRecordInput{CommandID: CommandID("ae-1-\(tag)"), Actor: "root", Repo: "repo", Run: "ae-\(tag)", Kind: "status", UnitID: json.Absent, Summary: "first", SourceKey: json.Absent, CreatedAt: json.Absent}) catch {
+		case _:
+			return false
+		}
+		let _ = EventRecord(EventRecordInput{CommandID: CommandID("ae-2-\(tag)"), Actor: "root", Repo: "repo", Run: "ae-\(tag)", Kind: "status", UnitID: json.Absent, Summary: "second", SourceKey: json.Absent, CreatedAt: json.Absent}) catch {
+		case _:
+			return false
+		}
+		let p0 = EventsSince(EventsSinceInput{Repo: json.Present[string]{Value: "repo"}, Run: json.Present[string]{Value: "ae-\(tag)"}, Kind: json.Absent, UnitID: json.Absent, Since: json.Present[int]{Value: 0}, Limit: json.Absent, Source: json.Absent}) catch {
+		case _:
+			return false
+		}
+		let p1 = EventsSince(EventsSinceInput{Repo: json.Present[string]{Value: "repo"}, Run: json.Present[string]{Value: "ae-\(tag)"}, Kind: json.Absent, UnitID: json.Absent, Since: json.Present[int]{Value: p0.Items[0].Cursor}, Limit: json.Absent, Source: json.Absent}) catch {
+		case _:
+			return false
+		}
+		let pTr = EventsSince(EventsSinceInput{Repo: json.Present[string]{Value: "repo"}, Run: json.Present[string]{Value: "ae-\(tag)"}, Kind: json.Absent, UnitID: json.Absent, Since: json.Present[int]{Value: 0}, Limit: json.Absent, Source: json.Present[string]{Value: "transitions"}}) catch {
+		case _:
+			return false
+		}
+			r1.Ready && r1.State == "ready" &&
+			!r2.Ready && r2.State == "backpressure" && r2.Transitioned &&
+			p0.Items.Len() == 2 && p1.Items.Len() == 1 && p1.Items[0].Summary == "second" &&
+			p1.NextCursor == p1.Items[0].Cursor && pTr.Items.Len() == 2
 	},
 }
 
-// Service implements Api over any Store provider.
-type Service { store Store } implements Api
+// Service implements Api over a Store provider, a clock, and an os/host.System capability.
+type Service { store Store, clock time.Clock, host host.System } implements Api
 
-// NewService constructs an Api Service backed by store.
-func NewService(store Store) Service {
-	Service{store: store}
+// NewService constructs an Api Service backed by store and clock, with host telemetry unconfigured.
+func NewService(store Store, clock time.Clock) Service {
+	Service{store: store, clock: clock, host: unconfiguredHost}
 }
 
-// UnitOpen executes OpenUnit and returns the resulting Unit projection.
-func UnitOpen(s Service, req UnitOpenInput) Unit fails NotFound | AlreadyExists | InvalidTransition | StaleClaim | CommandReused | InvalidInput | StoreFailed {
-	let env = Envelope{
-		ID:      req.CommandID,
-		Actor:   req.Actor,
-		At:      req.At,
-		Command: OpenUnit{ID: req.ID, Title: req.Title, Area: req.Area},
-	}
-	let _ = try s.store.Execute(env)
-	try mustUnit(s.store, req.ID)
+// NewServiceWithHost constructs an Api Service backed by store, clock, and sys.
+func NewServiceWithHost(store Store, clock time.Clock, sys host.System) Service {
+	Service{store: store, clock: clock, host: sys}
 }
 
-// UnitClaim executes ClaimUnit and returns the resulting Unit projection.
-func UnitClaim(s Service, req UnitClaimInput) Unit fails NotFound | AlreadyExists | InvalidTransition | StaleClaim | CommandReused | InvalidInput | StoreFailed {
-	let env = Envelope{
-		ID:      req.CommandID,
-		Actor:   req.Actor,
-		At:      req.At,
-		Command: ClaimUnit{ID: req.ID, Owner: req.Owner, Lane: req.Lane, Harness: req.Harness},
-	}
-	let _ = try s.store.Execute(env)
-	try mustUnit(s.store, req.ID)
+func envelope(s Service, id CommandID, actor string, cmd Command) Envelope {
+	Envelope{ID: id, Actor: actor, At: s.clock.Now().Format(time.RFC3339), Command: cmd}
 }
 
-// UnitRound executes AdvanceUnitRound and returns the resulting Unit projection.
-func UnitRound(s Service, req UnitRoundInput) Unit fails NotFound | AlreadyExists | InvalidTransition | StaleClaim | CommandReused | InvalidInput | StoreFailed {
-	let env = Envelope{
-		ID:      req.CommandID,
-		Actor:   req.Actor,
-		At:      req.At,
-		Command: AdvanceUnitRound{
-			ID:           req.ID,
-			Owner:        req.Owner,
-			Round:        req.Round,
-			RequestPath:  req.RequestPath,
-			FindingsPath: req.FindingsPath,
-		},
-	}
-	let _ = try s.store.Execute(env)
-	try mustUnit(s.store, req.ID)
+func apiReceipt(key UnitStateInput, n string, exit int) ReceiptRecordInput {
+	ReceiptRecordInput{CommandID: CommandID("api-v-\(n)"), Actor: "root", Repo: key.Repo, Run: key.Run, ID: key.ID, Kind: "acceptance", Command: "ergo test", Head: "h", ExitCode: exit, ExitLines: "exit \(exit)"}
 }
 
-// UnitHandBack executes HandBackUnit and returns the resulting Unit projection.
-func UnitHandBack(s Service, req UnitHandBackInput) Unit fails NotFound | AlreadyExists | InvalidTransition | StaleClaim | CommandReused | InvalidInput | StoreFailed {
-	let env = Envelope{
-		ID:      req.CommandID,
-		Actor:   req.Actor,
-		At:      req.At,
-		Command: HandBackUnit{
-			ID:           req.ID,
-			Owner:        req.Owner,
-			HeadSHA:      req.HeadSHA,
-			Summary:      req.Summary,
-			RequestPath:  req.RequestPath,
-			FindingsPath: req.FindingsPath,
-		},
-	}
-	let _ = try s.store.Execute(env)
-	try mustUnit(s.store, req.ID)
+func apiVerdict(key UnitStateInput, n string) UnitVerdictInput {
+	UnitVerdictInput{CommandID: CommandID("api-v-\(n)"), Actor: "root", Repo: key.Repo, Run: key.Run, ID: key.ID, Head: "h"}
 }
 
-// UnitLand executes LandUnit and returns the resulting Unit projection.
-func UnitLand(s Service, req UnitLandInput) Unit fails NotFound | AlreadyExists | InvalidTransition | StaleClaim | CommandReused | InvalidInput | StoreFailed {
-	let env = Envelope{
-		ID:      req.CommandID,
-		Actor:   req.Actor,
-		At:      req.At,
-		Command: LandUnit{ID: req.ID, HeadSHA: req.HeadSHA},
-	}
-	let _ = try s.store.Execute(env)
-	try mustUnit(s.store, req.ID)
-}
-
-// UnitClose executes CloseUnit and returns the resulting Unit projection.
-func UnitClose(s Service, req UnitCloseInput) Unit fails NotFound | AlreadyExists | InvalidTransition | StaleClaim | CommandReused | InvalidInput | StoreFailed {
-	let env = Envelope{
-		ID:      req.CommandID,
-		Actor:   req.Actor,
-		At:      req.At,
-		Command: CloseUnit{ID: req.ID, Summary: req.Summary},
-	}
-	let _ = try s.store.Execute(env)
-	try mustUnit(s.store, req.ID)
-}
-
-// UnitGet looks up one Unit by ID.
-func UnitGet(s Service, req UnitGetInput) Unit fails NotFound | InvalidInput | StoreFailed {
-	if req.ID == "" {
-		return InvalidInput{Field: "id", Why: "must not be empty"}
-	}
-	match try s.store.Unit(req.ID) {
-	case option.Some[Unit] as u:
-		u.Value
-	case option.None:
-		NotFound{Kind: "unit", ID: req.ID}
+func optionalToOption[T](f json.Optional[T]) option.Option[T] {
+	match f {
+	case json.Present[T] as p:
+		option.Some[T]{Value: p.Value}
+	case json.Absent:
+		option.None
 	}
 }
 
-// UnitList lists units filtered by optional status name.
-func UnitList(s Service, req UnitListInput) []Unit fails InvalidInput | StoreFailed {
-	let filter = match req.Status {
-	case option.Some[string] as raw:
-		match ParseUnitStatus(raw.Value) {
-		case option.Some[UnitStatus] as st:
-			option.Some[UnitStatus]{Value: st.Value}
+func keyOf(repo string, run string, id string) UnitKey {
+	UnitKey{Repo: repo, Run: run, ID: id}
+}
+
+func runUnitCommand(s Service, id CommandID, actor string, key UnitKey, cmd Command) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+	let _ = try s.store.Execute(envelope(s, id, actor, cmd))
+	try mustUnit(s.store, key)
+}
+
+func runCommitmentCommand(s Service, id CommandID, actor string, cid string, cmd Command) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+	let _ = try s.store.Execute(envelope(s, id, actor, cmd))
+	try mustCommitment(s.store, cid)
+}
+
+func parseCommitmentStatusFilter(status json.Optional[string]) option.Option[CommitmentStatus] fails InvalidInput {
+	let opt = optionalToOption[string](status)
+	try requireOptionalText("status", opt)
+	match opt {
+	case option.Some[string] as st:
+		match ParseCommitmentStatus(st.Value) {
+		case option.Some[CommitmentStatus] as parsed:
+			option.Some[CommitmentStatus]{Value: parsed.Value}
 		case option.None:
-			return InvalidInput{Field: "status", Why: "unknown unit status"}
+			InvalidInput{Field: "status", Why: "must be open, assigned, landed, decided, or withdrawn"}
 		}
 	case option.None:
 		option.None
 	}
-	try s.store.ListUnits(filter)
 }
 
-// ReceiptRecord executes RecordReceipt and returns the persisted Receipt.
-func ReceiptRecord(s Service, req ReceiptRecordInput) Receipt fails NotFound | AlreadyExists | InvalidTransition | StaleClaim | CommandReused | InvalidInput | StoreFailed {
-	let env = Envelope{
-		ID:      req.CommandID,
-		Actor:   req.Actor,
-		At:      req.At,
-		Command: RecordReceipt{
-			ID:             req.ID,
-			UnitID:         req.UnitID,
-			Round:          req.Round,
-			Kind:           req.Kind,
-			Command:        req.Command,
-			CommitSHA:      req.CommitSHA,
-			ExitCode:       req.ExitCode,
-			SummaryMetrics: req.SummaryMetrics,
-			LogPath:        req.LogPath,
-			LogSHA256:      req.LogSHA256,
-		},
+// UnitOpen executes OpenUnit and returns the opened Unit.
+func UnitOpen(s Service, req UnitOpenInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+	let key = keyOf(req.Repo, req.Run, req.ID)
+	runUnitCommand(s, req.CommandID, req.Actor, key, OpenUnit{Key: key, Title: req.Title, Requires: req.Requires, Lane: optionalToOption[string](req.Lane), Branch: optionalToOption[string](req.Branch)})
+}
+
+// ReceiptRecord executes RecordReceipt and returns the recorded Receipt, whose ID is the command ID.
+func ReceiptRecord(s Service, req ReceiptRecordInput) Receipt fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+	let key = keyOf(req.Repo, req.Run, req.ID)
+	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, RecordReceipt{Unit: key, Kind: req.Kind, Command: req.Command, Head: req.Head, ExitCode: req.ExitCode, ExitLines: req.ExitLines}))
+	for ev in done.Events {
+		match ev {
+		case ReceiptRecorded as e:
+			return e.Receipt
+		case _:
+		}
 	}
-	let _ = try s.store.Execute(env)
-	let list = try s.store.Receipts(req.UnitID, option.Some[int]{Value: req.Round})
-	for r in list {
-		if r.ID == req.ID {
+	for r in try s.store.Receipts(key) {
+		if r.ID == string(req.CommandID) {
 			return r
 		}
 	}
 	StoreFailed{Reason: "receipt missing after execute"}
 }
 
-// ReceiptRead reads receipts for a unit and optional round.
-func ReceiptRead(s Service, req ReceiptReadInput) []Receipt fails InvalidInput | StoreFailed {
-	if req.UnitID == "" {
-		return InvalidInput{Field: "unitId", Why: "must not be empty"}
-	}
-	try s.store.Receipts(req.UnitID, req.Round)
-}
-
-// CommitmentAdd executes AddCommitment and returns the resulting Commitment.
-func CommitmentAdd(s Service, req CommitmentAddInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | StaleClaim | CommandReused | InvalidInput | StoreFailed {
-	let env = Envelope{
-		ID:      req.CommandID,
-		Actor:   req.Actor,
-		At:      req.At,
-		Command: AddCommitment{ID: req.ID, Title: req.Title, Kind: req.Kind},
-	}
-	let _ = try s.store.Execute(env)
-	try mustCommitment(s.store, req.ID)
-}
-
-// CommitmentAssign executes AssignCommitment and returns the resulting Commitment.
-func CommitmentAssign(s Service, req CommitmentAssignInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | StaleClaim | CommandReused | InvalidInput | StoreFailed {
-	let env = Envelope{
-		ID:      req.CommandID,
-		Actor:   req.Actor,
-		At:      req.At,
-		Command: AssignCommitment{ID: req.ID, Owner: req.Owner, Lane: req.Lane},
-	}
-	let _ = try s.store.Execute(env)
-	try mustCommitment(s.store, req.ID)
-}
-
-// CommitmentLanded executes LandCommitment and returns the resulting Commitment.
-func CommitmentLanded(s Service, req CommitmentLandedInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | StaleClaim | CommandReused | InvalidInput | StoreFailed {
-	let env = Envelope{
-		ID:      req.CommandID,
-		Actor:   req.Actor,
-		At:      req.At,
-		Command: LandCommitment{ID: req.ID, LandedSHA: req.LandedSHA},
-	}
-	let _ = try s.store.Execute(env)
-	try mustCommitment(s.store, req.ID)
-}
-
-// CommitmentDecide executes DecideCommitment and returns the resulting Commitment.
-func CommitmentDecide(s Service, req CommitmentDecideInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | StaleClaim | CommandReused | InvalidInput | StoreFailed {
-	let env = Envelope{
-		ID:      req.CommandID,
-		Actor:   req.Actor,
-		At:      req.At,
-		Command: DecideCommitment{ID: req.ID, Note: req.Note, Withdraw: req.Withdraw},
-	}
-	let _ = try s.store.Execute(env)
-	try mustCommitment(s.store, req.ID)
-}
-
-// CommitmentList lists commitments filtered by optional status name and owner.
-func CommitmentList(s Service, req CommitmentListInput) []Commitment fails InvalidInput | StoreFailed {
-	let filter = match req.Status {
-	case option.Some[string] as raw:
-		match ParseCommitmentStatus(raw.Value) {
-		case option.Some[CommitmentStatus] as st:
-			option.Some[CommitmentStatus]{Value: st.Value}
-		case option.None:
-			return InvalidInput{Field: "status", Why: "unknown commitment status"}
-		}
+// UnitState reads one unit and its receipts.
+func UnitState(s Service, req UnitStateInput) UnitView fails NotFound | InvalidInput | StoreFailed {
+	let key = keyOf(req.Repo, req.Run, req.ID)
+	try requireKey(key)
+	match try s.store.Unit(key) {
+	case option.Some[Unit] as u:
+		UnitView{Unit: u.Value, Receipts: try s.store.Receipts(key)}
 	case option.None:
-		option.None
+		NotFound{Kind: "unit", ID: UnitKeyText(key)}
 	}
-	try s.store.ListCommitments(filter, req.Owner)
 }
 
-// QueueUpsert executes UpsertQueueItem and returns the stored QueueItem.
-func QueueUpsert(s Service, req QueueUpsertInput) QueueItem fails NotFound | AlreadyExists | InvalidTransition | StaleClaim | CommandReused | InvalidInput | StoreFailed {
-	let env = Envelope{
-		ID:      req.CommandID,
-		Actor:   req.Actor,
-		At:      req.At,
-		Command: UpsertQueueItem{
-			Key:      req.Key,
-			Priority: req.Priority,
-			Title:    req.Title,
-			Body:     req.Body,
-			Status:   req.Status,
-			Tags:     req.Tags,
-		},
+// UnitAccept executes AcceptUnit and returns the accepted Unit.
+func UnitAccept(s Service, req UnitVerdictInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+	let key = keyOf(req.Repo, req.Run, req.ID)
+	runUnitCommand(s, req.CommandID, req.Actor, key, AcceptUnit{Unit: key, Head: req.Head})
+}
+
+// UnitLand executes LandUnit and returns the landed Unit.
+func UnitLand(s Service, req UnitVerdictInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+	let key = keyOf(req.Repo, req.Run, req.ID)
+	runUnitCommand(s, req.CommandID, req.Actor, key, LandUnit{Unit: key, Head: req.Head})
+}
+
+// UnitClose executes CloseUnit and returns the closed Unit.
+func UnitClose(s Service, req UnitCloseInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+	let key = keyOf(req.Repo, req.Run, req.ID)
+	runUnitCommand(s, req.CommandID, req.Actor, key, CloseUnit{Unit: key})
+}
+
+// CommitmentAdd executes AddCommitment and returns the added Commitment.
+func CommitmentAdd(s Service, req CommitmentAddInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+	runCommitmentCommand(s, req.CommandID, req.Actor, req.ID, AddCommitment{ID: req.ID, Title: req.Title, Kind: req.Kind})
+}
+
+// CommitmentAssign executes AssignCommitment and returns the updated Commitment.
+func CommitmentAssign(s Service, req CommitmentAssignInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+	runCommitmentCommand(s, req.CommandID, req.Actor, req.ID, AssignCommitment{ID: req.ID, Owner: req.Owner, Lane: req.Lane})
+}
+
+// CommitmentLand executes LandCommitment and returns the landed Commitment.
+func CommitmentLand(s Service, req CommitmentLandInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+	runCommitmentCommand(s, req.CommandID, req.Actor, req.ID, LandCommitment{ID: req.ID, LandedSHA: req.LandedSHA})
+}
+
+// CommitmentDecide executes DecideCommitment and returns the decided or withdrawn Commitment.
+func CommitmentDecide(s Service, req CommitmentDecideInput) Commitment fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+	runCommitmentCommand(s, req.CommandID, req.Actor, req.ID, DecideCommitment{ID: req.ID, Note: req.Note, Withdraw: req.Withdraw})
+}
+
+// CommitmentList returns commitment projections optionally filtered by status and owner.
+func CommitmentList(s Service, req CommitmentListInput) []Commitment fails InvalidInput | StoreFailed {
+	let status = try parseCommitmentStatusFilter(req.Status)
+	let owner = optionalToOption[string](req.Owner)
+	try requireOptionalText("owner", owner)
+	try s.store.ListCommitments(status, owner)
+}
+
+// QueueUpsert executes UpsertQueueItem and returns the recorded QueueItem.
+func QueueUpsert(s Service, req QueueUpsertInput) QueueItem fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, UpsertQueueItem{Key: req.Key, Priority: req.Priority, Title: req.Title, Body: req.Body, Status: req.Status, Tags: req.Tags}))
+	for ev in done.Events {
+		match ev {
+		case QueueUpserted as e:
+			return e.Item
+		case _:
+		}
 	}
-	let _ = try s.store.Execute(env)
-	let items = try s.store.ListQueue(option.None)
-	for item in items {
-		if item.Key == req.Key {
-			return item
+	let mut matched = false
+	for stored in try s.store.Events(0) {
+		match stored.Event {
+		case CommandAccepted as e:
+			matched = e.ID == req.CommandID
+		case QueueUpserted as e:
+			if matched {
+				return e.Item
+			}
+			matched = false
+		case _:
+			matched = false
 		}
 	}
 	StoreFailed{Reason: "queue item missing after execute"}
 }
 
-// QueueRemove executes RemoveQueueItem and returns confirmation.
-func QueueRemove(s Service, req QueueRemoveInput) QueueRemovedReply fails NotFound | AlreadyExists | InvalidTransition | StaleClaim | CommandReused | InvalidInput | StoreFailed {
-	let env = Envelope{
-		ID:      req.CommandID,
-		Actor:   req.Actor,
-		At:      req.At,
-		Command: RemoveQueueItem{Key: req.Key},
-	}
-	let _ = try s.store.Execute(env)
-	QueueRemovedReply{Key: req.Key, Removed: true}
+// QueueRemove executes RemoveQueueItem.
+func QueueRemove(s Service, req QueueRemoveInput) fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+	let _ = try s.store.Execute(envelope(s, req.CommandID, req.Actor, RemoveQueueItem{Key: req.Key}))
 }
 
-// QueueList lists queue items filtered by optional status.
-func QueueList(s Service, req QueueListInput) []QueueItem fails StoreFailed {
-	try s.store.ListQueue(req.Status)
+// QueueList returns queue projections optionally filtered by status.
+func QueueList(s Service, req QueueListInput) []QueueItem fails InvalidInput | StoreFailed {
+	let status = optionalToOption[string](req.Status)
+	try requireOptionalText("status", status)
+	try s.store.ListQueue(status)
 }
 
-// QuestionAsk executes AskQuestion and returns the opened Question (including on idempotent retry).
-func QuestionAsk(s Service, req QuestionAskInput) Question fails NotFound | AlreadyExists | InvalidTransition | StaleClaim | CommandReused | InvalidInput | StoreFailed {
-	let env = Envelope{
-		ID:      req.CommandID,
-		Actor:   req.Actor,
-		At:      req.At,
-		Command: AskQuestion{
-			ID:             req.ID,
-			Prompt:         req.Prompt,
-			Assumption:     req.Assumption,
-			ConcreteAction: req.ConcreteAction,
-		},
-	}
-	let res = try s.store.Execute(env)
-	for ev in res.Events {
+// QuestionAsk executes AskQuestion and returns the opened Question.
+func QuestionAsk(s Service, req QuestionAskInput) Question fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, AskQuestion{ID: optionalToOption[int](req.ID), Prompt: req.Prompt, Assumption: req.Assumption, ConcreteAction: req.ConcreteAction}))
+	for ev in done.Events {
 		match ev {
-		case QuestionAsked as qa:
-			return qa.Question
-		case CommandAccepted, UnitOpened, UnitWasClaimed, UnitRoundAdvanced, UnitWasHandedBack, UnitWasLanded, UnitWasClosed, ReceiptRecorded, CommitmentAdded, CommitmentWasAssigned, CommitmentWasLanded, CommitmentWasDecided, CommitmentWasWithdrawn, QueueUpserted, QueueRemoved, QuestionWasAnswered, QuestionWasWithdrawn:
+		case QuestionAsked as e:
+			return e.Question
+		case _:
 		}
 	}
 	let snap = try s.store.Snapshot()
 	match snap.QuestionByCommand.Get(req.CommandID) {
-	case option.Some[int] as qid:
-		match try s.store.Question(qid.Value) {
-		case option.Some[Question] as q:
-			q.Value
-		case option.None:
-			StoreFailed{Reason: "question missing after execute"}
-		}
-	case option.None:
-		StoreFailed{Reason: "question command mapping missing after execute"}
-	}
-}
-
-// QuestionAnswer executes AnswerQuestion and returns the updated Question.
-func QuestionAnswer(s Service, req QuestionAnswerInput) Question fails NotFound | AlreadyExists | InvalidTransition | StaleClaim | CommandReused | InvalidInput | StoreFailed {
-	let env = Envelope{
-		ID:      req.CommandID,
-		Actor:   req.Actor,
-		At:      req.At,
-		Command: AnswerQuestion{ID: req.ID, Answer: req.Answer, Withdraw: req.Withdraw},
-	}
-	let _ = try s.store.Execute(env)
-	match try s.store.Question(req.ID) {
-	case option.Some[Question] as q:
-		q.Value
+	case option.Some[int] as id:
+		try mustQuestion(s.store, id.Value)
 	case option.None:
 		StoreFailed{Reason: "question missing after execute"}
 	}
 }
 
-// QuestionList lists async questions, optionally restricted to open ones.
+// QuestionAnswer executes AnswerQuestion and returns the updated Question.
+func QuestionAnswer(s Service, req QuestionAnswerInput) Question fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+	let _ = try s.store.Execute(envelope(s, req.CommandID, req.Actor, AnswerQuestion{ID: req.ID, Answer: req.Answer, Withdraw: req.Withdraw}))
+	try mustQuestion(s.store, req.ID)
+}
+
+// QuestionList returns async question projections, optionally filtered to open questions only.
 func QuestionList(s Service, req QuestionListInput) []Question fails StoreFailed {
 	try s.store.ListQuestions(req.OpenOnly)
 }
 
-func mustUnit(store Store, id string) Unit fails StoreFailed {
-	match try store.Unit(id) {
+func mustUnit(store Store, key UnitKey) Unit fails StoreFailed {
+	match try store.Unit(key) {
 	case option.Some[Unit] as u:
 		u.Value
 	case option.None:
@@ -617,5 +1075,14 @@ func mustCommitment(store Store, id string) Commitment fails StoreFailed {
 		c.Value
 	case option.None:
 		StoreFailed{Reason: "commitment missing after execute"}
+	}
+}
+
+func mustQuestion(store Store, id int) Question fails StoreFailed {
+	match try store.Question(id) {
+	case option.Some[Question] as q:
+		q.Value
+	case option.None:
+		StoreFailed{Reason: "question missing after execute"}
 	}
 }

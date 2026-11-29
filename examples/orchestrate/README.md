@@ -1,0 +1,47 @@
+# orchestrate
+
+The ledger of an orchestration run as one binary, used by OpenCode over
+MCP stdio and by hand on the command line. Its surfaces are generated from
+the operation type `orchestrate.Api` in `modules/orchestrate/orchestrate`
+(`ergo gen api|cli|mcp`), so the tools, the commands and the domain cannot
+drift apart.
+
+A unit is keyed by `repo`, `run` and `id`. It opens with the receipt kinds
+its verdict requires. A receipt is one run of a check: the command, the
+head it ran at, its exit code and its exit lines. The verdicts are a
+machine: open, accepted at a head, landed at the accepted head. Accept and
+land hold only when the latest receipt of every required kind at the head
+exited 0; otherwise they fail with a typed refusal, `Unverified` (the kinds
+missing or red at the head) or `NotAcceptedHead`.
+
+    orchestrate mcp [--store PATH]          MCP tools and subscribable resources on stdin/stdout
+    orchestrate serve --http ADDR [--store PATH]  Streamable HTTP MCP (/mcp SSE) + /readiness + /events
+    orchestrate wait [THRESHOLD FLAGS] [--json]   Edge-triggered readiness wait with hysteresis
+    orchestrate events [--repo R --run N] [--since CURSOR] [--follow] [--json]
+    orchestrate [--store PATH] [--json] COMMAND ...
+
+Commands cover units (`unit-open`, `receipt-record`, `unit-state`, `unit-list`, `unit-accept`, `unit-land`, `unit-close`, `unit-transfer`), run summaries (`run-summary`), landing leases (`landing-begin`, `landing-end`: the only way a run head moves), structured decisions (`decision-record`, `decision-list`), integration landings (`landing-record`, `landing-list`), operational events and incremental streams (`event-record`, `event-log`, `events-since`), log import (`import-plan`), commitments (`commitment-add`, `commitment-assign`, `commitment-land`, `commitment-decide`, `commitment-list`), queue items (`queue-upsert`, `queue-remove`, `queue-list`), async questions (`question-ask`, `question-answer`, `question-list`), and host telemetry & readiness (`host-status`, `host-processes`, `host-readiness`).
+MCP resources (`resources/list`, `resources/read`, `resources/subscribe`, `resources/unsubscribe`) expose `orchestrate://run/<repo>/<run>/summary`, `orchestrate://run/<repo>/<run>/events`, `orchestrate://host/readiness`, and `orchestrate://host/status`, pushing `notifications/resources/updated` and `notifications/message` on ledger state changes and readiness edges.
+
+The store is one SQLite file per host, written only by this binary:
+`--store PATH`, else `$XDG_STATE_HOME/orchestrate/ledger.db` (by default
+`~/.local/state/orchestrate/ledger.db`). Opening a v1 to v4 database migrates
+non-destructively to schema v5 (each unit gets the actor of its opening command as owner, else `unknown`; the landing lease moves into `run_meta`, keeping a lease held in the old `landing_leases` table); future schema versions are refused. A run with no head yet takes its first lease with `landing-begin --expected-head` set to the current main SHA, which becomes the run head. `:memory:` keeps a private store
+for the life of the process. `ORCHESTRATE_NOW` (a Unix second) fixes the
+clock and `ORCHESTRATE_HOST_STATIC` (a JSON host snapshot) fixes `os/host.Static`
+for deterministic case runs; by default `os/host.NewHost()` reads live host telemetry.
+
+The case `mcp-verdict` drives a whole MCP session: it opens a unit, records
+a red receipt and is refused the verdict as `Unverified`, then records a
+green one at the same head and is accepted. The case `mcp-ledger` exercises
+`unit-close`, commitments, queue items, and async questions over MCP stdio.
+The case `mcp-progressive` exercises progressive-disclosure queries (`import-plan`,
+`run-summary`, filtered/paginated `unit-list`, `decision-list`, `landing-list`,
+`event-log`, and `unit-state` drill-down). The cases `host-status`, `host-processes`,
+and `mcp-host` exercise `host-status` and `host-processes` over CLI and MCP stdio
+against a deterministic `os/host.Static` snapshot. The cases `wait-ready`, `wait-timeout`,
+`events-since`, and `mcp-subscribe` exercise edge-triggered readiness waits, cursor event
+queries, and live MCP resource subscriptions/notifications. The case `mcp-tandem` drives two
+orchestrators over one ledger: B is refused `LaneHeld` on A's lane, `NotOwner` on A's unit and
+`LandingBusy` during A's lease; A's `landing-end` moves the head, and B's `landing-begin` from
+the old head is refused `StaleHead`.

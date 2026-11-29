@@ -100,7 +100,10 @@ func args(s mut store.Store, k Pkg, t mut Typer, c syntax.CallExpr, params []den
 	for i in 0..syntax.Len(c.Args) {
 		let a = syntax.Item(tr, c.Args, i)
 		if i < params.Len() && syntax.Len(c.Args) == params.Len() {
+			let prevWhat = t.what
+			t.what = "argument"
 			expr(s, k, t, a, Exactly{T: infer.Unmarked(*s, params[i])})
+			t.what = prevWhat
 		} else {
 			expr(s, k, t, a, Unsure)
 		}
@@ -145,8 +148,59 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 		case option.None:
 		}
 	}
-	if c.Trailing == dense.NoID[syntax.Node]() && indexed && n == 1 && written.Len() == 1 && isBuiltin(k, *t, fun, "decode") {
+	if c.Trailing == dense.NoID[syntax.Node]() && isBuiltin(k, *t, fun, "encode") {
+		if indexed || n != 2 {
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "encode takes a value and a Writer: encode(v, w) (types.md, Codecs)"})
+			args(s, k, t, c, []dense.ID[store.TKey]{})
+			return option.None
+		}
+		let a0 = syntax.Item(tr, c.Args, 0)
+		let a1 = syntax.Item(tr, c.Args, 1)
+		match expr(s, k, t, a0, Free) {
+		case option.Some{Value: vt}:
+			let wr = WireReason(s, k, *t, currentParamCons(k, *t), vt)
+			if wr != "" {
+				t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: a0, Code: "S108", Message: "encode takes a wire type: \(wr)"})
+				markBadNode(k, t, x, uint8(1))
+			}
+		case option.None:
+		}
+		expr(s, k, t, a1, Unsure)
+		return option.None
+	}
+	if isBuiltin(k, *t, fun, "encode") {
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "encode takes a value and a Writer: encode(v, w) (types.md, Codecs)"})
+		args(s, k, t, c, []dense.ID[store.TKey]{})
+		return option.None
+	}
+	if isBuiltin(k, *t, fun, "decode") {
+		if c.Trailing != dense.NoID[syntax.Node]() || !indexed || written.Len() != 1 {
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "decode takes the type it builds: decode[T](r) (types.md, Codecs)"})
+			args(s, k, t, c, []dense.ID[store.TKey]{})
+			return option.None
+		}
+		let dt = types.Resolve(s, envOf(*s, k, *t), written[0])
+		if isInvalidT(*s, dt) {
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "decode takes the type it builds: decode[T](r) (types.md, Codecs)"})
+			args(s, k, t, c, []dense.ID[store.TKey]{})
+			return option.None
+		}
+		if n != 1 {
+			let dtStr = typePrint(*s, k, *t, dt)
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "decode[\(dtStr)] takes a Reader: decode[\(dtStr)](r) (types.md, Codecs)"})
+			args(s, k, t, c, []dense.ID[store.TKey]{})
+			return option.None
+		}
+		let wr = WireReason(s, k, *t, currentParamCons(k, *t), dt)
+		if wr != "" {
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: written[0], Code: "S108", Message: "decode takes a wire type: \(wr)"})
+		}
 		decodeCall(s, k, t, x, written[0])
+	}
+	if isBuiltin(k, *t, fun, "wired") {
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "wired[T] is a row, not a function: write it in a fails or needs row (types.md, Codecs 2, 8)"})
+		args(s, k, t, c, []dense.ID[store.TKey]{})
+		return option.None
 	}
 	if c.Trailing == dense.NoID[syntax.Node]() && !indexed && n == 1 {
 		let arg = syntax.Item(tr, c.Args, 0)
@@ -180,9 +234,110 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 	case option.None:
 	}
 	if c.Trailing == dense.NoID[syntax.Node]() && !isSome(callee) && syntax.KindOf(tr, fun) == syntax.KSelectorExpr {
-		return valueCall(s, k, t, x, c, fun, written)
+		match valueCall(s, k, t, x, c, fun, written) {
+		case option.Some{Value: vr}:
+			return option.Some{Value: vr}
+		case option.None:
+			if !c.TrailingFunc && !indexed {
+				match conversionTarget(s, k, t, unparen(tr, c.Fun)) {
+				case option.Some{Value: targetT}:
+					if n == 1 {
+						let arg = syntax.Item(tr, c.Args, 0)
+						let ak = syntax.KindOf(tr, unparen(tr, arg))
+						let argW = if ak == syntax.KTupleExpr || (ak == syntax.KCompositeLit && syntax.CompositeLitOf(tr, unparen(tr, arg)).Type == dense.NoID[syntax.Node]()) {
+							Exactly{T: targetT}
+						} else {
+							Free
+						}
+						let gotT = expr(s, k, t, arg, argW)
+						checkConversion(s, k, t, x, targetT, arg, gotT)
+					} else {
+						args(s, k, t, c, []dense.ID[store.TKey]{})
+					}
+					return option.None
+				case option.None:
+				}
+			}
+			return option.None
+		}
+	}
+	if c.Trailing == dense.NoID[syntax.Node]() && !c.TrailingFunc && !isSome(callee) {
+		match conversionTarget(s, k, t, unparen(tr, c.Fun)) {
+		case option.Some{Value: targetT}:
+			if n == 1 {
+				let arg = syntax.Item(tr, c.Args, 0)
+				let ak = syntax.KindOf(tr, unparen(tr, arg))
+				let argW = if ak == syntax.KTupleExpr || (ak == syntax.KCompositeLit && syntax.CompositeLitOf(tr, unparen(tr, arg)).Type == dense.NoID[syntax.Node]()) {
+					Exactly{T: targetT}
+				} else {
+					Free
+				}
+				let gotT = expr(s, k, t, arg, argW)
+				checkConversion(s, k, t, x, targetT, arg, gotT)
+			} else {
+				args(s, k, t, c, []dense.ID[store.TKey]{})
+			}
+			return option.None
+		case option.None:
+		}
+	}
+	if c.Trailing != dense.NoID[syntax.Node]() && !isSome(callee) && syntax.KindOf(tr, fun) == syntax.KIdent && nameAt(k, *t, fun) == "with" {
+		for i in 0..n {
+			let mut inner = unparen(tr, syntax.Item(tr, c.Args, i))
+			if syntax.KindOf(tr, inner) == syntax.KTryExpr {
+				inner = unparen(tr, syntax.TryExprOf(tr, inner).X)
+			}
+			let ik = syntax.KindOf(tr, inner)
+			if ik == syntax.KIdent {
+				match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, inner)) {
+				case bind.Declared as d:
+					if isSome(dense.Unpack(dense.Of(t.defs, d.At))) {
+						expr(s, k, t, inner, Free)
+					}
+				case bind.Outside:
+					let cname = nameAt(k, *t, inner)
+					if !inScope(*s, cname) {
+						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: inner, Code: "S104", Message: "unknown context \(cname)"})
+						markBadNode(k, t, inner, uint8(1))
+					}
+				case _:
+				}
+			} else if ik == syntax.KSelectorExpr {
+				let se = syntax.SelectorExprOf(tr, inner)
+				let mut isImportSel = false
+				if syntax.KindOf(tr, se.X) == syntax.KIdent {
+					match store.Lookup(*s, nameAt(k, *t, se.X)) {
+					case option.Some{Value: decl}:
+						isImportSel = store.KindName(int(store.DeclOf(*s, decl).Kind)) == "pkg"
+					case option.None:
+					}
+				}
+				if !isImportSel {
+					expr(s, k, t, inner, Unsure)
+				}
+			} else if ik == syntax.KContextLit {
+				walk(s, k, t, inner)
+			} else {
+				expr(s, k, t, inner, Unsure)
+			}
+		}
+		match dense.Unpack(c.Trailing) {
+		case option.Some[dense.ID[syntax.Node]] as b:
+			expr(s, k, t, b.Value, Unsure)
+		case option.None:
+		}
+		return option.None
 	}
 	if c.Trailing != dense.NoID[syntax.Node]() || !isSome(callee) {
+		if !isSome(callee) && syntax.KindOf(tr, fun) == syntax.KIdent && !isBuiltin(k, *t, fun, "with") && !isBuiltin(k, *t, fun, "within") && !isBuiltin(k, *t, fun, "encode") && !isBuiltin(k, *t, fun, "decode") && !isBuiltin(k, *t, fun, "wired") && !isBuiltin(k, *t, fun, "len") && !isBuiltin(k, *t, fun, "hash") {
+			match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, fun)) {
+			case bind.Outside:
+				if c.Trailing != dense.NoID[syntax.Node]() || indexed {
+					expr(s, k, t, fun, Free)
+				}
+			case _:
+			}
+		}
 		if c.Trailing == dense.NoID[syntax.Node]() && !indexed {
 			match expr(s, k, t, c.Fun, Free) {
 			case option.Some[dense.ID[store.TKey]] as ft:
@@ -484,6 +639,26 @@ func callMember(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], 
 	}
 }
 
+func hasParamCheck(s store.Store, rows []bool, t dense.ID[store.TKey], onlyRow bool, depth int) bool {
+	if depth > 32 {
+		return false
+	}
+	let kind = store.KindOfType(s, t)
+	if kind == store.KParam {
+		if !onlyRow {
+			return true
+		}
+		let pi = store.ArgOf(s, t)
+		return pi >= 0 && pi < rows.Len() && rows[pi]
+	}
+	for op in store.OperandsOf(s, t) {
+		if hasParamCheck(s, rows, op, onlyRow, depth+1) {
+			return true
+		}
+	}
+	false
+}
+
 // generic infers a call's type arguments from its typed arguments, then
 // types its constant arguments with the instantiated parameters. A call
 // x.f(…) of a function on x's type passes recv, x's type, as the first
@@ -515,8 +690,12 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 		}
 	}
 	let mut ins = []infer.Arg{}
+	let mut argOk = []bool{}
+	let mut argTypes = []dense.ID[store.TKey]{}
+	let mut deferredLits = []int{}
 	match recv {
 	case option.Some[dense.ID[store.TKey]] as rt:
+		argTypes = argTypes.Append(rt.Value)
 		if ok {
 			let p0 = if store.KindOfType(*s, renamed[0]) == store.KPointer || store.KindOfType(*s, rt.Value) == store.KPointer { receiverBase(*s, renamed[0]) } else { renamed[0] }
 			let a0 = if store.KindOfType(*s, renamed[0]) == store.KPointer || store.KindOfType(*s, rt.Value) == store.KPointer { receiverBase(*s, rt.Value) } else { rt.Value }
@@ -531,8 +710,10 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 			match constType(s, k, *t, a, Free) {
 			case option.Some[dense.ID[store.TKey]] as d:
 				ins = ins.Append(infer.Literal{Default: d.Value})
+				argOk = argOk.Append(true)
 			case option.None:
 				ins = ins.Append(infer.Unknown)
+				argOk = argOk.Append(false)
 				ok = false
 			}
 			continue
@@ -547,13 +728,71 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 		} else {
 			Free
 		}
-		match expr(s, k, t, a, want) {
+		let prevWhat = t.what
+		t.what = "argument"
+		let isLitArg = hasOmittedFuncParams(tr, unparen(tr, a)) && isFree(want)
+		let prevDefer = t.deferLitDiag
+		if isLitArg {
+			t.deferLitDiag = true
+		}
+		let pUnm = infer.Unmarked(*s, renamed[i+m])
+		let atRes = if ok && isFree(want) && syntax.KindOf(tr, a) == syntax.KFuncLit && !hasOmittedFuncParams(tr, a) && store.KindOfType(*s, pUnm) == store.KSig {
+			let deferHere = t.deferBranchHint
+			t.deferBranchHint = false
+			let litRes = typed(s, k, t, a, Exactly{T: pUnm})
+			t.deferBranchHint = deferHere
+			litRes
+		} else {
+			expr(s, k, t, a, want)
+		}
+		t.deferLitDiag = prevDefer
+		t.what = prevWhat
+		match atRes {
 		case option.Some[dense.ID[store.TKey]] as at:
+			argOk = argOk.Append(true)
+			argTypes = argTypes.Append(at.Value)
 			if ok {
 				ok = infer.Argument(s, &t.frame, k.Unions, frame, renamed[i+m], at.Value, all)
+				if !ok && !t.deferLitDiag && i+m < params.Len() {
+					let pt = params[i+m]
+					let gt = at.Value
+					if !hasInvalidT(*s, gt, 0) && !hasInvalidT(*s, pt, 0) && !anyGoForeign(*s, k, gt, 0) && !anyGoForeign(*s, k, pt, 0) && !anyRoleInType(*s, k, gt, 0) && !anyRoleInType(*s, k, pt, 0) && !hasParamCheck(*s, f.Rows, pt, true, 0) {
+						let mut substArgs = []dense.ID[store.TKey]{}
+						for pi in 0..f.Params.Len() {
+							match infer.Binding(t.frame, frame, pi) {
+							case option.Some{Value: bt}:
+								substArgs = substArgs.Append(bt)
+							case option.None:
+								substArgs = substArgs.Append(store.TParam(s, pi))
+							}
+						}
+						let wantT = store.TSubst(s, pt, substArgs)
+						if hasParamCheck(*s, []bool{}, wantT, false, 0) || assignRefusal(s, k, *t, a, wantT, gt) != "" {
+							let argStr = typePrint(*s, k, *t, gt)
+							let pNames = types.Names{Params: f.Params, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+							let ptStr = types.Text(*s, pNames, pt)
+							let wantStr = types.Text(*s, pNames, wantT)
+							let msg = if identicalType(*s, k, wantT, pt) || wantStr == ptStr {
+								"the argument has type \(argStr), which does not match \(ptStr) (D6; type inference)"
+							} else {
+								"the argument has type \(argStr), which does not match \(wantStr), inferred for \(ptStr) (D6; type inference)"
+							}
+							t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: a, Code: "S108", Message: msg})
+						}
+					}
+				}
 			}
 		case option.None:
-			ok = false
+			if hasBadNode(k, *t, unparen(tr, a), uint8(1)) {
+				markBadNode(k, t, x, uint8(1))
+			}
+			if isLitArg && !hasBadNode(k, *t, unparen(tr, a), uint8(1)) {
+				argOk = argOk.Append(true)
+				deferredLits = deferredLits.Append(i)
+			} else {
+				argOk = argOk.Append(false)
+				ok = false
+			}
 		}
 		ins = ins.Append(infer.Unknown)
 	}
@@ -562,6 +801,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 	infer.End(&t.frame, frame)
 	match inferred {
 	case option.Some[[]dense.ID[store.TKey]] as targs:
+		checkCallConstraints(s, k, t, x, unparen(tr, c.Fun), f, targs.Value)
 		// An import's function is named by its selector's name.
 		let named = match syntax.ViewOf(tr, fun) {
 		case syntax.SelectorExpr as se:
@@ -577,18 +817,45 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 			let shown = if m == 1 { withoutFirst(s, inst) } else { inst }
 			note(k, t, if written.Len() > 0 { unparen(tr, c.Fun) } else { fun }, shown)
 		}
+		for li in deferredLits {
+			if li+m < params.Len() {
+				let a = syntax.Item(tr, c.Args, li)
+				let p = store.TSubst(s, params[li+m], targs.Value)
+				let prevWhat = t.what
+				t.what = "argument"
+				expr(s, k, t, a, Exactly{T: infer.Unmarked(*s, p)})
+				t.what = prevWhat
+			}
+		}
 		for i in 0..n {
 			let a = syntax.Item(tr, c.Args, i)
 			if isConst(k, t.file, a) && i+m < params.Len() {
 				// The substitution writes the pool, so it runs before the
 				// store is read: read after, the store is not copied.
 				let p = store.TSubst(s, params[i+m], targs.Value)
+				let prevWhat = t.what
+				t.what = "argument"
 				expr(s, k, t, a, Exactly{T: infer.Unmarked(*s, p)})
+				t.what = prevWhat
 			}
 		}
 		let res = store.TSubst(s, r, targs.Value)
 		resultOf(*s, res)
 	case option.None:
+		if unbound < 0 {
+			let prevDefer = t.deferLitDiag
+			t.deferLitDiag = true
+			for li in deferredLits {
+				expr(s, k, t, syntax.Item(tr, c.Args, li), Free)
+			}
+			t.deferLitDiag = prevDefer
+			if ok {
+				let conflictSlot = litConflictSlot(*s, renamed, ins, base)
+				if conflictSlot >= 0 {
+					checkInferFailure(s, k, t, x, c, fun, written, f, conflictSlot, ins, argOk, argTypes)
+				}
+			}
+		}
 		if unbound >= 0 && unbound < f.SelfBounds.Len() && f.SelfBounds[unbound].Arity >= 0 {
 			let p = k.Parsed[t.file]
 			let mut placeholders = []string{}
@@ -597,6 +864,8 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 			}
 			let name = types.NameText(p, fun)
 			t.SelfInference = t.SelfInference.Append(SelfInference{File: t.file, At: x, Param: f.Params[unbound], Example: "\(name)[\(strings.Join(placeholders, ", "))](…)"})
+		} else if unbound >= 0 {
+			checkInferFailure(s, k, t, x, c, fun, written, f, unbound, ins, argOk, argTypes)
 		}
 		for i in 0..n {
 			let a = syntax.Item(tr, c.Args, i)
@@ -787,7 +1056,7 @@ func inferred(s mut store.Store, k Pkg, t mut Typer, g BareLit) option.Option[de
 // variant written without its type arguments, the type its expected type
 // fixes (types.Elided); a record's fields, a slice's elements and a map's
 // entries take their types.
-func composite(s mut store.Store, k Pkg, t mut Typer, cl syntax.CompositeLit, w Want) option.Option[dense.ID[store.TKey]] {
+func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], cl syntax.CompositeLit, w Want) option.Option[dense.ID[store.TKey]] {
 	let tr = tree(k, t.file)
 	let p = k.Parsed[t.file]
 	match dense.Unpack(cl.Base) {
@@ -797,30 +1066,108 @@ func composite(s mut store.Store, k Pkg, t mut Typer, cl syntax.CompositeLit, w 
 	}
 	let ty = match dense.Unpack(cl.Type) {
 	case option.Some{Value: tx}:
-		let r = types.Resolve(s, envOf(*s, k, *t), tx)
-		if valid(*s, r) {
-			some(r)
+		if hasBadNode(k, *t, tx, uint8(1)) {
+			option.None
 		} else {
-			match elided(s, k, *t, tx, w) {
-			case option.Some{Value: e}:
-				some(e)
-			case option.None:
-				// Only where nothing is expected: an expectation the typer
-				// does not read (Unsure) would fix the arguments instead.
-				match w {
-				case Free:
-					match inferable(s, k, *t, cl, tx) {
-					case option.Some{Value: g}:
-						return inferred(s, k, t, g)
-					case option.None:
+			let r = types.Resolve(s, envOf(*s, k, *t), tx)
+			if valid(*s, r) {
+				some(r)
+			} else {
+				match elided(s, k, *t, tx, w) {
+				case option.Some{Value: e}:
+					some(e)
+				case option.None:
+					match w {
+					case Free:
+						match inferable(s, k, *t, cl, tx) {
+						case option.Some{Value: g}:
+							return inferred(s, k, t, g)
+						case option.None:
+						}
+					case _:
 					}
-				case _:
+					option.None
 				}
-				option.None
 			}
 		}
 	case option.None:
 		option.None
+	}
+	match ty {
+	case option.Some[dense.ID[store.TKey]] as rt:
+		let authMsg = literalAuthorityMessage(s, k, *t, rt.Value, cl.Base != dense.NoID[syntax.Node]())
+		if authMsg != "" {
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S114", Message: authMsg})
+			markBadNode(k, t, x, uint8(1))
+			let prevLit = t.deferLitDiag
+			t.deferLitDiag = true
+			for i in 0..syntax.Len(cl.Elts) {
+				let e = syntax.Item(tr, cl.Elts, i)
+				match syntax.ViewOf(tr, e) {
+				case syntax.KeyValueExpr as kv:
+					expr(s, k, t, kv.Value, Unsure)
+				case _:
+					expr(s, k, t, e, Unsure)
+				}
+			}
+			t.deferLitDiag = prevLit
+			return option.None
+		}
+		if cl.Base == dense.NoID[syntax.Node]() && !outsideRec(*s, k, rt.Value) && !hasInvalidT(*s, rt.Value, 0) {
+			let (r, targs) = recordOf(*s, k, rt.Value)
+			if r >= 0 && targs.Len() == k.Recs[r].Params.Len() && !k.Recs[r].Op && !k.Recs[r].Derived {
+				let nElts = syntax.Len(cl.Elts)
+				let nFields = k.Recs[r].Fields.Len()
+				if nFields == 0 && nElts == 0 && cl.Type != dense.NoID[syntax.Node]() {
+					let bname = typeText(*s, k, *t, rt.Value)
+					t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "a record with no fields is written bare: \(bname) (types.md, Structs 2)"})
+					markBadNode(k, t, x, uint8(1))
+				} else if nElts > 0 && syntax.KindOf(tr, syntax.Item(tr, cl.Elts, 0)) != syntax.KKeyValueExpr {
+					let mut allPos = true
+					for j in 0..nElts {
+						if syntax.KindOf(tr, syntax.Item(tr, cl.Elts, j)) == syntax.KKeyValueExpr {
+							allPos = false
+							break
+						}
+					}
+					if allPos && nElts != nFields {
+						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "a positional literal of \(typeText(*s, k, *t, rt.Value)) lists all \(nFields) fields, not \(nElts) (types.md, Structs 2)"})
+					}
+				} else if nFields > 0 {
+					let mut setFields = slices.Repeat([]bool{false}, nFields)
+					for j in 0..nElts {
+						let e = syntax.Item(tr, cl.Elts, j)
+						if syntax.KindOf(tr, e) == syntax.KKeyValueExpr {
+							let kv = syntax.KeyValueExprOf(tr, e)
+							if syntax.KindOf(tr, kv.Key) == syntax.KIdent {
+								let fn = types.NameText(p, kv.Key)
+								for fi in 0..nFields {
+									if k.Recs[r].Fields[fi].Name == fn {
+										setFields[fi] = true
+									}
+								}
+							}
+						}
+					}
+					let mut missing = []string{}
+					for fi in 0..nFields {
+						if !setFields[fi] {
+							let ft = store.TSubst(s, k.Recs[r].Fields[fi].T, targs)
+							let mut zseen = []dense.ID[store.TKey]{}
+							if !hasZeroValue(s, k, ft, &zseen) {
+								missing = missing.Append(k.Recs[r].Fields[fi].Name)
+							}
+						}
+					}
+					if missing.Len() > 0 {
+						let rtStr = typeText(*s, k, *t, rt.Value)
+						let them = if missing.Len() == 1 { "it" } else { "them" }
+						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "\(rtStr){…} does not set \(joinAndNames(missing)): a record literal names every field; write \(missing[0]): …, or copy \(them) from a value with \(rtStr){..v, …} (types.md, Zero values 2)"})
+					}
+				}
+			}
+		}
+	case option.None:
 	}
 	for i in 0..syntax.Len(cl.Elts) {
 		let e = syntax.Item(tr, cl.Elts, i)
@@ -832,29 +1179,53 @@ func composite(s mut store.Store, k Pkg, t mut Typer, cl syntax.CompositeLit, w 
 			case syntax.KeyValueExpr as kv:
 				if kind == store.KMap {
 					let ops = store.OperandsOf(*s, rt.Value)
+					let prevWhat = t.what
+					t.what = "map key"
 					expr(s, k, t, kv.Key, Exactly{T: ops[0]})
+					t.what = "map value"
 					expr(s, k, t, kv.Value, Exactly{T: ops[1]})
+					t.what = prevWhat
 					done = true
 				} else if syntax.KindOf(tr, kv.Key) == syntax.KIdent {
 					match fieldType(s, k, rt.Value, types.NameText(p, kv.Key), -1) {
 					case option.Some[dense.ID[store.TKey]] as ft:
+						let prevWhat = t.what
+						t.what = "field " + types.NameText(p, kv.Key)
 						expr(s, k, t, kv.Value, Exactly{T: infer.Unmarked(*s, ft.Value)})
+						t.what = prevWhat
 						done = true
 					case option.None:
+						let fname = types.NameText(p, kv.Key)
+						let missingField = match fieldNames(*s, k, rt.Value) {
+						case option.Some{Value: fs}:
+							!slices.Contains(fs, fname)
+						case option.None:
+							false
+						}
+						if missingField && !outsideRec(*s, k, rt.Value) && !hasInvalidT(*s, rt.Value, 0) && isKnownRecord(*s, k, rt.Value) {
+							t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: kv.Key, Code: "S104", Message: "\(typeText(*s, k, *t, rt.Value)) has no field \(fname)"})
+							markBadNode(k, t, kv.Key, uint8(1))
+						}
 						unread(*s, k, t, rt.Value, kv.Value)
 					}
 				}
 			case _:
 				if kind == store.KSlice || kind == store.KArray {
 					let ops = store.OperandsOf(*s, rt.Value)
+					let prevWhat = t.what
+					t.what = "element"
 					expr(s, k, t, e, Exactly{T: ops[ops.Len()-1]})
+					t.what = prevWhat
 					done = true
 				} else {
 					// A record's values written in order take its fields'
 					// types (Some{v}).
 					match fieldType(s, k, rt.Value, "", i) {
 					case option.Some{Value: ft}:
+						let prevWhat = t.what
+						t.what = "field"
 						expr(s, k, t, e, Exactly{T: infer.Unmarked(*s, ft)})
+						t.what = prevWhat
 						done = true
 					case option.None:
 						unread(*s, k, t, rt.Value, e)
@@ -864,12 +1235,22 @@ func composite(s mut store.Store, k Pkg, t mut Typer, cl syntax.CompositeLit, w 
 		case option.None:
 		}
 		if !done {
+			let prevLit = t.deferLitDiag
+			match ty {
+			case option.Some{Value: ct}:
+				if outsideRec(*s, k, ct) || hasInvalidT(*s, ct, 0) {
+					t.deferLitDiag = true
+				}
+			case option.None:
+				t.deferLitDiag = true
+			}
 			match syntax.ViewOf(tr, e) {
 			case syntax.KeyValueExpr as kv:
 				expr(s, k, t, kv.Value, Unsure)
 			case _:
 				expr(s, k, t, e, Unsure)
 			}
+			t.deferLitDiag = prevLit
 		}
 	}
 	ty
@@ -903,7 +1284,33 @@ func selector(s mut store.Store, k Pkg, t mut Typer, se syntax.SelectorExpr) opt
 	}
 	match expr(s, k, t, se.X, Free) {
 	case option.Some[dense.ID[store.TKey]] as xt:
-		fieldType(s, k, xt.Value, types.NameText(k.Parsed[t.file], se.Sel), -1)
+		let name = types.NameText(k.Parsed[t.file], se.Sel)
+		match fieldType(s, k, xt.Value, name, -1) {
+		case option.Some{Value: ft}:
+			some(ft)
+		case option.None:
+			let knownField = match fieldNames(*s, k, xt.Value) {
+			case option.Some{Value: fs}:
+				slices.Contains(fs, name)
+			case option.None:
+				false
+			}
+			let hasMethod = knownField || isSome(methodOf(s, k, t, xt.Value, name)) || match claimLookup(s, k, *t, xt.Value, name) {
+			case ClaimNone:
+				false
+			case _:
+				true
+			}
+			if !hasMethod {
+				match unknownMethodDiag(*s, k, *t, xt.Value, name) {
+				case option.Some{Value: msg}:
+					t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: se.Sel, Code: "S104", Message: msg})
+					markBadNode(k, t, se.Sel, uint8(1))
+				case option.None:
+				}
+			}
+			option.None
+		}
 	case option.None:
 		option.None
 	}

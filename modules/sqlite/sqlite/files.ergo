@@ -1,0 +1,20 @@
+import go os
+
+// RemoveDatabase removes the database file name in dir and the files
+// SQLite keeps beside it (name-wal, name-shm, name-journal). A file that
+// is not there, or a dir that cannot be opened, is skipped: it leaves a
+// fresh path for Open.
+func RemoveDatabase(dir string, name string) needs go.Foreign {
+	let root = os.OpenRoot(dir) catch {
+	case go.Error:
+		return
+	}
+	for f in []string{name, name + "-wal", name + "-shm", name + "-journal"} {
+		root.Remove(f) catch {
+		case go.Error:
+		}
+	}
+	root.Close() catch {
+	case go.Error:
+	}
+}

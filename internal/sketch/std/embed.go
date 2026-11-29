@@ -13,9 +13,9 @@ import "embed"
 // Only stdlib reads them.
 //
 //go:embed prelude.ergo builtin.ergo collections/*.ergo option/*.ergo core/*.ergo timeout/*.ergo task/*.ergo scope/*.ergo slices/*.ergo queue/*.ergo log/*.ergo trace/*.ergo strings/*.ergo strconv/*.ergo
-//go:embed os/*.ergo signal/*.ergo
+//go:embed os/*.ergo os/host/*.ergo signal/*.ergo
 //go:embed fs/*.ergo fs/mapped/*.ergo fstest/*.ergo
-//go:embed io/*.ergo term/*.ergo prompt/*.ergo ansi/*.ergo
+//go:embed io/*.ergo term/*.ergo prompt/*.ergo
 //go:embed utf8/*.ergo url/*.ergo
 //go:embed flag/*.ergo api/*.ergo
 //go:embed maps/*.ergo cmp/*.ergo set/*.ergo
@@ -59,7 +59,15 @@ import "embed"
 //go:embed html/*.ergo xml/*.ergo
 //go:embed build/*.ergo
 //go:embed glob/*.ergo
+//go:embed color/*.ergo
+//go:embed yaml/*.ergo
+//go:embed markdown/*.ergo
 //go:embed zlib/*.ergo
+//go:embed archive/*.ergo
+//go:embed metric/*.ergo
+//go:embed content/*.ergo
+//go:embed regex/*.ergo
+//go:embed lsp/*.ergo
 var Sources embed.FS
 
 // LedgerText is the std law ledger (runtime.md, Tests 10), as

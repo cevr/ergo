@@ -53,8 +53,10 @@ func parseImportDecl(p mut parser) uint32 {
 	if p.tk == LParen {
 		habit(p, pos(p), 1, habitImportGroup)
 	}
+	let mut isGo = false
 	let mut namePos = none
 	if p.tk == Go {
+		isGo = true
 		namePos = someTok(p.i)
 		next(p)
 	}
@@ -77,6 +79,12 @@ func parseImportDecl(p mut parser) uint32 {
 		}
 		first = p.i
 		next(p)
+	}
+	if isGo {
+		let pText = lit(p, first)
+		if (pText.Len() >= 2 && pText[0] == '.' && pText[1] == '/') || (pText.Len() >= 3 && pText[0] == '.' && pText[1] == '.' && pText[2] == '/') {
+			errorAt(p, tpos(p, first), tend(p, first)-tpos(p, first), "expected a Go import path, found "+quote(pText))
+		}
 	}
 	let path = row(&p.t, KBasicLit, uint32(first), none, none)
 	let spec = row(&p.t, KImportSpec, namePos, name, path)
@@ -114,7 +122,17 @@ func parseTypeDecl(p mut parser, doc uint32) uint32 {
 	let mut wherePos = none
 	let mut wh = none
 	if p.tk == LBrace {
-		spec = some(parseMembersType(p))
+		let sp = parseMembersType(p)
+		spec = some(sp)
+		if atWhere(p) {
+			if kindAt(p, sp) != KStructType {
+				errorAt(p, pos(p), 5, "where constrains a record or defined type, not an operation type")
+			} else {
+				wherePos = someTok(p.i)
+				next(p)
+				wh = some(parseExpr(p))
+			}
+		}
 	} else if p.tk == KwMachine {
 		spec = some(parseMachineType(p))
 	} else if p.tk == Assign {
@@ -178,7 +196,7 @@ func parseDerive(p mut parser, m int, doc uint32, typ int, name uint32, tparams 
 		errorAt(p, tpos(p, at), 6, "a derived type has no type parameters: the plan fixes its shape (a Provider plan excepted)")
 	}
 	if atWhere(p) {
-		errorAt(p, tpos(p, at), 6, "derive does not combine with where: write the span in the plan, Refine(Of[B](), lo, hi)")
+		errorAt(p, tpos(p, at), 6, "derive does not combine with where: declare where on the type itself or generate it from the mapper")
 	}
 	if p.tk == LBrace {
 		errorAt(p, tpos(p, at), 6, "derive does not combine with a body: the plan gives the type its fields")
@@ -592,10 +610,10 @@ func restore(p mut parser, st state) {
 // tuple type: two or more unnamed parameters, no result, no failure row
 // and no capability row.
 func tupleShaped(p mut parser, ft uint32) bool {
-	if kindAt(p, ft) != KFuncType || fixed(p.t, ft, 8, 4) != none || fixed(p.t, ft, 8, 5) != none || fixed(p.t, ft, 8, 7) != none {
+	if kindAt(p, ft) != KFuncType || fixed(p.t, ft, 9, 4) != none || fixed(p.t, ft, 9, 5) != none || fixed(p.t, ft, 9, 6) != none || fixed(p.t, ft, 9, 7) != none || fixed(p.t, ft, 9, 8) != none || items(p.t, ft, 9) != 0 {
 		return false
 	}
-	let l = fixed(p.t, ft, 8, 3)
+	let l = fixed(p.t, ft, 9, 3)
 	if kindAt(p, l) != KFieldList || items(p.t, l, 2) < 2 {
 		return false
 	}
@@ -675,7 +693,7 @@ func parseFieldDecl(p mut parser, doc uint32) uint32 {
 }
 
 func groupsName(k uint8) bool {
-	k == Comma || k == Ident || k == LBrack || k == Mul || k == Func || k == Escaping || k == LParen || k == Go
+	k == Comma || k == Ident || k == LBrack || k == Mul || k == Func || k == LParen || k == Go
 }
 
 // parseMembersType parses the braced body of `type T { … }`: a record of
@@ -1187,14 +1205,13 @@ func parseLetDecl(p mut parser, doc uint32, top bool) uint32 {
 			}
 			// The literal's parts move to the declaration, and its row goes.
 			let ctxTok = int(p.t.tok[int(w)])
-			let prov = fixed(p.t, w, 4, 0)
 			let fl = fixed(p.t, w, 4, 1)
 			let nds = fixed(p.t, w, 4, 2)
 			let body = fixed(p.t, w, 4, 3)
 			dropLast(&p.t)
 			let name = p.t.stack[pm]
 			cutStack(&p.t, pm)
-			return mkContextDecl(&p.t, pm, doc, letTok, ctxTok, name, prov, fl, nds, body)
+			return mkContextDecl(&p.t, pm, doc, letTok, ctxTok, name, fl, nds, body)
 		}
 		value = some(parseExpr(p))
 	}
