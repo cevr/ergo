@@ -41,6 +41,8 @@
 import compiler/check/bind
 import compiler/check/expr
 import compiler/check/store
+import compiler/check/types
+import compiler/foldfacts
 import compiler/ir
 import compiler/syntax
 import dense
@@ -103,16 +105,22 @@ type fnb {
 	programRoot string,
 	idx         pkgFlatIndex,
 	cache       pkgMemo,
+	// folds is the build's fold of its closed calls (Go's ir_constfold.go),
+	// by site; a closed call it does not hold stops.
+	folds foldfacts.Table,
 }
 
 type localBinds {
 	params []dense.ID[store.PNode],
 	locals []int,
 	types  []dense.Opt[store.TKey],
+	merged []mergedCall,
 }
 
+type mergedCall { at dense.ID[syntax.Node], slot int }
+
 func emptyLocalBinds() localBinds {
-	localBinds{params: []dense.ID[store.PNode]{}, locals: []int{}, types: []dense.Opt[store.TKey]{}}
+	localBinds{params: []dense.ID[store.PNode]{}, locals: []int{}, types: []dense.Opt[store.TKey]{}, merged: []mergedCall{}}
 }
 
 // Package builds the IR of every function of the checked package k; paths
@@ -124,7 +132,7 @@ func Package(s store.Store, k expr.Pkg, t expr.Typer, paths []string, path strin
 }
 
 func PackageWithPlan(s store.Store, k expr.Pkg, t expr.Typer, paths []string, path string, root bool, imports option.Option[[]expr.Dep], direct []ImportCallFacts, shapeImports Map[string, expr.Dep], plan GeneratedBodyPlan) Out {
-	PackageInProgram(s, k, t, paths, path, root, imports, "", direct, shapeImports, plan)
+	PackageInProgram(s, k, t, paths, path, root, imports, "", direct, shapeImports, plan, foldfacts.Empty())
 }
 
 // PackageInProgram builds a package of a program whose root is another
@@ -134,7 +142,7 @@ func PackageWithPlan(s store.Store, k expr.Pkg, t expr.Typer, paths []string, pa
 // the Go builder lowers a library with the program that reaches it. Its
 // unions take the program's forms, its calls the program's rewrite laws.
 // For the root itself programRoot is "" and imports its import closure.
-func PackageInProgram(s store.Store, k expr.Pkg, t expr.Typer, paths []string, path string, root bool, imports option.Option[[]expr.Dep], programRoot string, direct []ImportCallFacts, shapeImports Map[string, expr.Dep], plan GeneratedBodyPlan) Out {
+func PackageInProgram(s store.Store, k expr.Pkg, t expr.Typer, paths []string, path string, root bool, imports option.Option[[]expr.Dep], programRoot string, direct []ImportCallFacts, shapeImports Map[string, expr.Dep], plan GeneratedBodyPlan, folds foldfacts.Table) Out {
 	let alias = if root || path == "prelude" { "" } else { pkgAlias(path) }
 	let mut prelude = []string{}
 	if path != "prelude" {
@@ -181,7 +189,7 @@ func PackageInProgram(s store.Store, k expr.Pkg, t expr.Typer, paths []string, p
 	let mut facts = EmptyCallFacts()
 	if k.Fns.Len() > 0 {
 		let zeroP = k.Parsed[k.Fns[0].File]
-		let baseSt = fnb{rootImports: imports, shapeImports: shapeImports, importCalls: direct, k: k, s: s, types: types, file: k.Fns[0].File, p: zeroP, lines: lines[k.Fns[0].File], fileIx: uint32(0), alias: alias, prelude: prelude, calls: t.Calls, callAt: callAt, capAt: capAt, frameRoot: root && path != "prelude", frame: rowlessFrame(0), plan: plan, generic: EmptyGenericPlan(), filePath: paths[k.Fns[0].File], pkgPath: path, programRoot: programRoot, idx: emptyPkgFlatIndex(), cache: emptyPkgMemo()}
+		let baseSt = fnb{rootImports: imports, shapeImports: shapeImports, importCalls: direct, k: k, s: s, types: types, file: k.Fns[0].File, p: zeroP, lines: lines[k.Fns[0].File], fileIx: uint32(0), alias: alias, prelude: prelude, calls: t.Calls, callAt: callAt, capAt: capAt, frameRoot: root && path != "prelude", frame: rowlessFrame(0), plan: plan, generic: EmptyGenericPlan(), filePath: paths[k.Fns[0].File], pkgPath: path, programRoot: programRoot, idx: emptyPkgFlatIndex(), cache: emptyPkgMemo(), folds: folds}
 		let (rootIdx, memo) = buildPkgMemo(baseSt, path)
 		for i, f in k.Fns {
 			let p = k.Parsed[f.File]
@@ -199,7 +207,9 @@ func PackageInProgram(s store.Store, k expr.Pkg, t expr.Typer, paths []string, p
 				false
 			}
 			if built {
-				sites = sites.Append(Site{File: f.File, At: at})
+				for _ in sites.Len()..ir.FuncCount(&b) {
+					sites = sites.Append(Site{File: f.File, At: at})
+				}
 			}
 		}
 	}
@@ -329,7 +339,17 @@ func genericMethodInfo(st fnb, t dense.ID[store.TKey]) option.Option[(string, []
 	if !genericStructDecl(st, recName) || runtimeRecordType(st, recName) != "" {
 		return option.None
 	}
-	let args = store.OperandsOf(st.s, t)
+	let kinds = localParamKinds(st, recName)
+	let all = store.OperandsOf(st.s, t)
+	if kinds.Len() != all.Len() {
+		return option.None
+	}
+	let mut args = []dense.ID[store.TKey]{}
+	for j, a in all {
+		if kinds[j] == types.KindType {
+			args = args.Append(a)
+		}
+	}
 	if args.Len() != st.generic.Binders.Len() {
 		return option.None
 	}
@@ -353,7 +373,14 @@ func genericMethodInfo(st fnb, t dense.ID[store.TKey]) option.Option[(string, []
 	}
 	let fnCons = match genericConstraintList(st, st.generic.File, fnTp) {
 	case option.Some{Value: cs}:
-		cs
+		let mut typed = []string{}
+		for b in st.generic.Binders {
+			if b.Index >= cs.Len() {
+				return option.None
+			}
+			typed = typed.Append(cs[b.Index])
+		}
+		typed
 	case option.None:
 		return option.None
 	}
@@ -369,7 +396,16 @@ func genericMethodInfo(st fnb, t dense.ID[store.TKey]) option.Option[(string, []
 	}
 	let recCons = match genericConstraintList(st, tdFile, tdTp) {
 	case option.Some{Value: cs}:
-		cs
+		if cs.Len() != kinds.Len() {
+			return option.None
+		}
+		let mut typed = []string{}
+		for j, c in cs {
+			if kinds[j] == types.KindType {
+				typed = typed.Append(c)
+			}
+		}
+		typed
 	case option.None:
 		return option.None
 	}
@@ -382,7 +418,7 @@ func genericMethodInfo(st fnb, t dense.ID[store.TKey]) option.Option[(string, []
 		}
 	}
 	for rec in st.k.Recs {
-		if rec.Name == recName && !rec.Op && rec.Params.Len() == st.generic.Binders.Len() {
+		if rec.Name == recName && !rec.Op && rec.Params.Len() == kinds.Len() {
 			return option.Some{Value: (recName, rec.Fields)}
 		}
 	}
@@ -390,7 +426,7 @@ func genericMethodInfo(st fnb, t dense.ID[store.TKey]) option.Option[(string, []
 }
 
 func recordMethodInfo(st fnb, t dense.ID[store.TKey]) option.Option[(string, []expr.Field)] {
-	if hasGenericBinders(st.generic) {
+	if genericDecl(st.generic) {
 		return genericMethodInfo(st, t)
 	}
 	let r = ordinaryRecord(st, t)
@@ -708,7 +744,7 @@ func function(st0 fnb, b mut ir.Builder, f expr.Fn, path string) bool fails Unpo
 	let n = ops.Len() - 3
 	let errs = !emptyRow(stG, ops[n+1])
 	let uses = !emptyRow(stG, ops[n+2])
-	if hasGenericBinders(stG.generic) && (errs || uses) {
+	if genericDecl(stG.generic) && (errs || uses) {
 		return stop("generic: fails or needs row")
 	}
 	if errs && uses {
@@ -736,12 +772,12 @@ func function(st0 fnb, b mut ir.Builder, f expr.Fn, path string) bool fails Unpo
 		sig = "result: " + typeCause(stF, ops[n])
 	}
 	let unit = !uses && isUnit(stF, ops[n])
-	let borrowUnit = unit && !hasGenericBinders(stF.generic) && controlUnitAdmitted(stF, f, body)
+	let borrowUnit = unit && !genericDecl(stF.generic) && controlUnitAdmitted(stF, f, body)
 	if unit {
 		sig = ""
 	}
 	for i in 0..n {
-		if hasGenericBinders(stF.generic) && i < f.Takes.Len() && f.Takes[i] {
+		if genericDecl(stF.generic) && i < f.Takes.Len() && f.Takes[i] {
 			return stop("generic: owned parameter")
 		}
 		if sig == "" && unit && i < f.Takes.Len() && f.Takes[i] {
@@ -749,7 +785,7 @@ func function(st0 fnb, b mut ir.Builder, f expr.Fn, path string) bool fails Unpo
 		}
 		if sig == "" && shapeGo(stF, ops[i]) == "" {
 			sig = "parameter: " + typeCause(stF, ops[i])
-			if !hasGenericBinders(stF.generic) && (!unit || borrowUnit) && admittedBorrowParam(stF, f, i, ops[i], !errs && !uses) {
+			if !genericDecl(stF.generic) && (!unit || borrowUnit) && admittedBorrowParam(stF, f, i, ops[i], !errs && !uses) {
 				sig = ""
 			}
 		}
@@ -789,6 +825,12 @@ func function(st0 fnb, b mut ir.Builder, f expr.Fn, path string) bool fails Unpo
 		return stop(sig + " / body passes")
 	}
 	let gname = try frameName(stF, f, name, ops[0:n], !errs && !uses)
+	let flat = match stF.frame.fallible {
+	case option.Some{Value: plan}:
+		if plan.flat { option.Some[flatSplit]{Value: try flatSplitOf(stF, prepared.plan, gname, ops, n, unit)} } else { option.None }
+	case option.None:
+		option.None
+	}
 	let st2 = fnb{..stF, fileIx: ir.FileOf(b, path)}
 	let fp = pos(st2, syntax.TokPos(p, d.Func))
 	let end = pos(st2, syntax.TokPos(p, rbrace))
@@ -797,7 +839,38 @@ func function(st0 fnb, b mut ir.Builder, f expr.Fn, path string) bool fails Unpo
 	let roots = try controlEmit(st2, b, prepared, end)
 	let rows = if roots.Len() == 0 { uint32(0) } else { ir.List(b, roots) }
 	try ir.End(b, rows)
+	match flat {
+	case option.Some{Value: split}:
+		if !(try ir.FlatSplit(b, split.worker, n, split.res, split.typ, unit)) {
+			ir.DropLast(b)
+			return stop("flat: worker form not known")
+		}
+	case option.None:
+	}
 	true
+}
+
+type flatSplit { worker string, res string, typ string }
+
+func flatSplitOf(st fnb, p controlPlan, gname string, ops []dense.ID[store.TKey], n int, unit bool) flatSplit fails Unported {
+	let worker = gname + "Flat"
+	if pkgDecl(st, worker) {
+		return stop("flat: worker name taken")
+	}
+	let members = store.OperandsOf(st.s, ops[n+1])
+	let failure = shapeGo(st, members[0])
+	let value = if unit { "struct{}" } else { shapeGo(st, ops[n]) }
+	if failure == "" || value == "" {
+		return stop("flat: unspelled out struct")
+	}
+	let sourceNames = if p.scannedNames { p.sourceNames } else { controlNames(st.p, p.body, []string{}) }
+	let mut res = "res"
+	let mut suffix = 0
+	for has(sourceNames, res) || has(p.taken, res) || goReserved(res) || has(fixedNames, res) || has(st.prelude, res) || pkgDecl(st, res) {
+		suffix += 1
+		res = "res_" + strconv.Itoa(suffix)
+	}
+	flatSplit{worker: worker, res: res, typ: "ergoFlat[" + value + ", " + failure + "]"}
 }
 
 // aLet is a let the slice builds: `let name = value` of an admitted type.
@@ -879,7 +952,7 @@ func letOf(st fnb, binds localBinds, s dense.ID[syntax.Node], local int) (aLet, 
 // aCall is a call the slice builds: the callee's Go name, whether it is
 // a Go method (the IR's mcall, on its first operand; name is then the
 // member's), and the operands in order, a method call's receiver first.
-type aCall { name string, method bool, args []dense.ID[syntax.Node] }
+type aCall { name string, method bool, args []dense.ID[syntax.Node], folded option.Option[Cv] }
 
 // callee checks the call x of a function the slice builds a call of: a
 // function check/expr resolved (Typer.Calls) of the package by its name,
@@ -986,7 +1059,18 @@ func callee(st fnb, binds localBinds, x dense.ID[syntax.Node], ce syntax.CallExp
 			return stop("call operand of a non-basic type")
 		}
 	}
-	if closed || nonleaf && !dynamic {
+	if closed {
+		match foldfacts.Lookup(st.folds, foldfacts.Key(st.pkgPath, st.file, syntax.NodePos(st.p, x))) {
+		case option.Some{Value: foldfacts.Folded as fv}:
+			return aCall{name: name, method: false, args: args, folded: option.Some[Cv]{Value: cvOf(fv.V)}}
+		case option.Some{Value: foldfacts.Kept}:
+			if nonleaf {
+				return stop("call on constants (fold)")
+			}
+		case option.None:
+			return stop("call on constants (fold)")
+		}
+	} else if nonleaf && !dynamic {
 		return stop("call on constants (fold)")
 	}
 	if !callAdmitsType(st, try typeOf(st, x, "CallExpr")) {
@@ -1002,9 +1086,20 @@ func callee(st fnb, binds localBinds, x dense.ID[syntax.Node], ce syntax.CallExp
 	let recv = if first { option.Some[dense.ID[store.TKey]]{Value: ops[0]} } else { option.None }
 	let g = try goName(cst, name, recv)
 	if strings.Contains(g, ".") {
-		return aCall{name: name, method: true, args: args}
+		return aCall{name: name, method: true, args: args, folded: option.None}
 	}
-	aCall{name: g, method: false, args: args}
+	aCall{name: g, method: false, args: args, folded: option.None}
+}
+
+func cvOf(c foldfacts.Const) Cv {
+	match c {
+	case foldfacts.Int as n:
+		CInt{I: n.I}
+	case foldfacts.Bool as v:
+		CBool{B: v.B}
+	case foldfacts.Str as s:
+		CStr{S: s.S}
+	}
 }
 
 // depOf is the build state of the Ergo package of the program that the
@@ -1653,6 +1748,9 @@ func checkWith(st fnb, binds localBinds, x dense.ID[syntax.Node], readOnly bool)
 		case option.None:
 		}
 		let c = try callee(st, binds, x, ce)
+		if c.folded != option.None {
+			return
+		}
 		for a in c.args {
 			try check(st, binds, a)
 		}
@@ -1789,7 +1887,22 @@ func value(st fnb, binds localBinds, b mut ir.Builder, x dense.ID[syntax.Node]) 
 			return try ir.Row(b, ir.KindCode(ir.TExpr, "pcall"), at, []uint32{ir.Text(b, pc.Value.path), 0, 0, ir.Text(b, pc.Value.name), ir.List(b, pids)})
 		case option.None:
 		}
+		for m in binds.merged {
+			if m.at == x {
+				return try ir.Row(b, ir.KindCode(ir.TExpr, "local"), at, []uint32{uint32(m.slot)})
+			}
+		}
 		let c = try callee(st, binds, x, ce)
+		match c.folded {
+		case option.Some{Value: v}:
+			let t = try typeOf(st, x, "folded call")
+			let gt = shapeGo(st, t)
+			if gt == "" {
+				return stop("constant of a non-basic type")
+			}
+			return try constRow(b, at, gt, try constText(st, t, v))
+		case option.None:
+		}
 		let mut ids = []uint32{}
 		for a in c.args {
 			ids = ids.Append(try value(st, binds, b, a))

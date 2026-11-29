@@ -15,6 +15,108 @@ func PortS4r3Tri(n int) int {
 	acc
 }
 
+type PortS4r3Bad { Code int }
+
+func PortS4r3Check(x int) int fails PortS4r3Bad {
+	if x < 0 {
+		return PortS4r3Bad{Code: x}
+	}
+	x * 2
+}
+
+func PortS4r3Pick(x int, y int) int fails PortS4r3Bad {
+	if x > y {
+		x - y
+	} else if x == y {
+		return PortS4r3Bad{Code: 0}
+	} else {
+		y - x
+	}
+}
+
+func PortS4r3Scaled(x int, k int) int fails PortS4r3Bad {
+	let y = x * k
+	if y > 1000 {
+		return PortS4r3Bad{Code: y}
+	}
+	y + 1
+}
+
+func PortS4r3Twice(x int) int { x*2 + 1 }
+
+func PortS4r3Branchy(x int) int {
+	if x > 0 {
+		PortS4r3Twice(x)
+	} else {
+		x - 1
+	}
+}
+
+func PortS4r3Merged(x int) int {
+	let a = PortS4r3Twice(x)
+	a + PortS4r3Twice(x)
+}
+
+func PortS4r3Moving(x int) int {
+	let mut m = x
+	let a = PortS4r3Twice(m)
+	m = m + 1
+	a + PortS4r3Twice(m)
+}
+
+func PortS4r3Both(x int, y int) int {
+	let a = PortS4r3Twice(x)
+	if y > 0 {
+		let b = PortS4r3Twice(y)
+		a + b + PortS4r3Twice(y)
+	} else {
+		PortS4r3Twice(x) - PortS4r3Twice(y)
+	}
+}
+
+type PortS4r3Job[F] { Run func() int fails F, Name string, Tries int }
+
+func PortS4r3JobName[F](j PortS4r3Job[F]) string { j.Name }
+
+func PortS4r3JobTries[T, F](j PortS4r3Job[F], v T, n int) T {
+	if j.Tries > n {
+		v
+	} else {
+		v
+	}
+}
+
+func PortS4r3Memo(x int, n int) int {
+	let mut acc = 0
+	for i in 0..n {
+		let t = PortS4r3Twice(x)
+		acc = acc + t + i
+	}
+	acc
+}
+
+func PortS4r3MemoSet(x int, n int) int {
+	let mut acc = 0
+	for i in 1..n {
+		acc += PortS4r3Twice(x)
+		acc = acc + PortS4r3Twice(i)
+	}
+	acc
+}
+
+func PortS4r3Doubled(x int) int fails PortS4r3Bad {
+	if x < 0 {
+		return PortS4r3Bad{Code: x}
+	}
+	PortS4r3Twice(x) + 1
+}
+
+func PortS4r3Guard(x int) fails PortS4r3Bad {
+	if x > 100 {
+		return PortS4r3Bad{Code: x}
+	}
+}
+
 func PortS4r3Span(lo int, hi int) int {
 	let mut acc = 0
 	for i in lo..hi {
@@ -38,3 +140,15 @@ func PortS4r3Steps(s string) int {
 	}
 	acc
 }
+
+func PortS4r3Seven() int { 7 }
+
+func PortS4r3Greet(s string) string { "hi " + s }
+
+func PortS4r3Ten(n int) int { 10 / n }
+
+func PortS4r3FoldSum(x int) int { PortS4r3Seven() + x }
+
+func PortS4r3FoldGreet() string { PortS4r3Greet("there") }
+
+func PortS4r3FoldKept(x int) int { PortS4r3Ten(0) + x }

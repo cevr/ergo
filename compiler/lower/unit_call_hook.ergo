@@ -80,5 +80,5 @@ func planUnitCall(st fnb, x dense.ID[syntax.Node], ce syntax.CallExpr) option.Op
 		}
 		args = args.Append(arg)
 	}
-	option.Some[aCall]{Value: aCall{name: try goName(st, name, option.None), method: false, args: args}}
+	option.Some[aCall]{Value: aCall{name: try goName(st, name, option.None), method: false, args: args, folded: option.None}}
 }
