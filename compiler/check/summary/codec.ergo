@@ -1103,7 +1103,7 @@ func makeSampleSummary(seed int) Summary {
 	c.DeclDirectives = []uint32{NoIdx, NoIdx}
 
 	c.FnNames = []uint32{fnName}
-	c.FnFlags = []uint32{FnFlagPure}
+	c.FnFlags = []uint32{if sSeed%2 == 0 { FnFlagPure } else { FnFlagPure | FnFlagExtern }}
 	c.FnTParamStarts = []uint32{uint32(0), uint32(0)}
 	c.FnParamStarts = []uint32{uint32(0), uint32(1)}
 	c.FnResults = []uint32{sliceItemT}
