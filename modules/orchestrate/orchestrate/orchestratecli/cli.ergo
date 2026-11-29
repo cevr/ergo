@@ -795,15 +795,6 @@ func commandEventsSince() flag.Command[Request] {
 	}, Commands: []flag.Command[Request]{}}
 }
 
-func argText(a flag.ArgSpec, v flag.Values) string {
-	match a.Get(v) {
-	case option.Some[string] as s:
-		s.Value
-	case option.None:
-		""
-	}
-}
-
 // Parse reads args as a command line of orchestrate.Api: a command and its
 // flags and arguments. It builds only the command args[0] names; the
 // list of every command is built only for help or an unknown command.
@@ -1507,29 +1498,6 @@ func Defaults() Policy {
 	Policy{Code: func(f orchestrateapi.Failure) int { 1 }, Text: func(r orchestrateapi.Reply) option.Option[string] { option.None }, Confirm: func(r Request) option.Option[string] { option.None }}
 }
 
-func answer(asJSON bool, plain string, encoded string) Output {
-	if asJSON {
-		Output{Out: encoded + "\n", Err: "", Code: 0}
-	} else {
-		Output{Out: line(plain), Err: "", Code: 0}
-	}
-}
-
-func line(s string) string {
-	if s == "" {
-		return ""
-	}
-	s + "\n"
-}
-
-func failed(asJSON bool, tagged string, status int) Output {
-	if asJSON {
-		Output{Out: tagged + "\n", Err: "", Code: status}
-	} else {
-		Output{Out: "", Err: rpc.TagOf(tagged) + ": " + tagged + "\n", Code: status}
-	}
-}
-
 // Show is what Run prints of the outcome o under the policy p: the value
 // (p's Text when it has one and there is no --json; else its text when it
 // is a basic value, else its JSON; its JSON with --json), or a typed
@@ -1540,7 +1508,7 @@ func Show(o orchestrateapi.Outcome, asJSON bool, p Policy) Output {
 		if !asJSON {
 			match p.Text(done.Reply) {
 			case option.Some[string] as s:
-				return Output{Out: line(s.Value), Err: "", Code: 0}
+				return Output{Out: api.OutLine(s.Value), Err: "", Code: 0}
 			case option.None:
 			}
 		}
@@ -1548,167 +1516,167 @@ func Show(o orchestrateapi.Outcome, asJSON bool, p Policy) Output {
 		case orchestrateapi.UnitOpenReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.ReceiptRecordReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.UnitStateReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.UnitAcceptReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.UnitLandReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.UnitCloseReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.CommitmentAddReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.CommitmentAssignReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.CommitmentLandReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.CommitmentDecideReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.CommitmentListReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.QueueUpsertReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.QueueRemoveReply:
-			answer(asJSON, "", "null")
+			api.Answer(asJSON, "", "null")
 		case orchestrateapi.QueueListReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.QuestionAskReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.QuestionAnswerReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.QuestionListReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.UnitTransferReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.LandingBeginReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.LandingEndReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.RunSummaryReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.UnitListReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.DecisionRecordReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.DecisionListReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.LandingRecordReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.LandingListReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.EventRecordReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.EventLogReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.ImportPlanReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.HostStatusReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.HostProcessesReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.HostReadinessReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		case orchestrateapi.EventsSinceReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
-			answer(asJSON, encoded, encoded)
+			api.Answer(asJSON, encoded, encoded)
 		}
 	case orchestrateapi.Rejected as rejected:
 		let status = p.Code(rejected.Failure)
 		match rejected.Failure {
 		case orchestrateapi.NotFound as failure:
-			failed(asJSON, rpc.Tagged("NotFound", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("NotFound", rpc.Encode(failure.E)), status)
 		case orchestrateapi.AlreadyExists as failure:
-			failed(asJSON, rpc.Tagged("AlreadyExists", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("AlreadyExists", rpc.Encode(failure.E)), status)
 		case orchestrateapi.InvalidTransition as failure:
-			failed(asJSON, rpc.Tagged("InvalidTransition", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("InvalidTransition", rpc.Encode(failure.E)), status)
 		case orchestrateapi.CommandReused as failure:
-			failed(asJSON, rpc.Tagged("CommandReused", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("CommandReused", rpc.Encode(failure.E)), status)
 		case orchestrateapi.InvalidInput as failure:
-			failed(asJSON, rpc.Tagged("InvalidInput", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("InvalidInput", rpc.Encode(failure.E)), status)
 		case orchestrateapi.Unverified as failure:
-			failed(asJSON, rpc.Tagged("Unverified", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("Unverified", rpc.Encode(failure.E)), status)
 		case orchestrateapi.NotAcceptedHead as failure:
-			failed(asJSON, rpc.Tagged("NotAcceptedHead", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("NotAcceptedHead", rpc.Encode(failure.E)), status)
 		case orchestrateapi.LaneHeld as failure:
-			failed(asJSON, rpc.Tagged("LaneHeld", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("LaneHeld", rpc.Encode(failure.E)), status)
 		case orchestrateapi.NotOwner as failure:
-			failed(asJSON, rpc.Tagged("NotOwner", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("NotOwner", rpc.Encode(failure.E)), status)
 		case orchestrateapi.LandingBusy as failure:
-			failed(asJSON, rpc.Tagged("LandingBusy", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("LandingBusy", rpc.Encode(failure.E)), status)
 		case orchestrateapi.StaleHead as failure:
-			failed(asJSON, rpc.Tagged("StaleHead", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("StaleHead", rpc.Encode(failure.E)), status)
 		case orchestrateapi.NoLease as failure:
-			failed(asJSON, rpc.Tagged("NoLease", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("NoLease", rpc.Encode(failure.E)), status)
 		case orchestrateapi.StoreFailed as failure:
-			failed(asJSON, rpc.Tagged("StoreFailed", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("StoreFailed", rpc.Encode(failure.E)), status)
 		case orchestrateapi.Unavailable as failure:
-			failed(asJSON, rpc.Tagged("Unavailable", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("Unavailable", rpc.Encode(failure.E)), status)
 		case orchestrateapi.Malformed as failure:
-			failed(asJSON, rpc.Tagged("Malformed", rpc.Encode(failure.E)), status)
+			api.Failed(asJSON, rpc.Tagged("Malformed", rpc.Encode(failure.E)), status)
 		}
 	}
 }
@@ -2866,35 +2834,12 @@ func Read(r Request, out Output) orchestrateapi.Outcome fails rpc.Transport {
 type front = asked{R Request, JSON bool, Yes bool} | ended{O Output}
 
 func frontOf(args []string) front {
-	let mut asJSON = false
-	let mut yes = false
-	let mut globals = true
-	let mut rest = []string{}
-	for a in args {
-		if globals && (a == "--json" || a == "-json") {
-			asJSON = true
-		} else if globals && (a == "--yes" || a == "-yes") {
-			yes = true
-		} else {
-			globals = false
-			rest = rest.Append(a)
-		}
-	}
-	let r = Parse(rest) catch {
-	case flag.Help as h:
-		return ended{O: Output{Out: h.Text, Err: "", Code: 0}}
+	let g = api.GlobalsOf(args)
+	let r = Parse(g.Rest) catch {
 	case err:
-		return ended{O: Output{Out: "", Err: flag.Describe(err) + "\n", Code: 2}}
+		return ended{O: api.Refused(err)}
 	}
-	asked{R: r, JSON: asJSON, Yes: yes}
-}
-
-func needsYes(question string) Output {
-	Output{Out: "", Err: question + " (no terminal to ask on: pass --yes to answer yes)\n", Code: 2}
-}
-
-func declined(question string) Output {
-	Output{Out: "", Err: question + ": not confirmed\n", Code: 1}
+	asked{R: r, JSON: g.JSON, Yes: g.Yes}
 }
 
 func runOver[R](args []string, p Policy, answer func(r Request) orchestrateapi.Outcome needs R) Output needs R {
@@ -2905,7 +2850,7 @@ func runOver[R](args []string, p Policy, answer func(r Request) orchestrateapi.O
 		if !a.Yes {
 			match p.Confirm(a.R) {
 			case option.Some[string] as q:
-				return needsYes(q.Value)
+				return api.NeedsYes(q.Value)
 			case option.None:
 			}
 		}
@@ -2936,14 +2881,14 @@ func RunOnTerminal(args []string, p Policy) Output needs orchestrate.Api | term.
 			case option.Some[string] as q:
 				let yes = prompt.Confirm(q.Value, false) catch {
 				case prompt.NotInteractive:
-					return needsYes(q.Value)
+					return api.NeedsYes(q.Value)
 				case prompt.Cancelled:
-					return declined(q.Value)
+					return api.Declined(q.Value)
 				case io.ReadFailed:
 					return Output{Out: "", Err: q.Value + ": the answer could not be read\n", Code: 2}
 				}
 				if !yes {
-					return declined(q.Value)
+					return api.Declined(q.Value)
 				}
 			case option.None:
 			}
@@ -2964,11 +2909,7 @@ type Wire {} implements api.Transport[Request, orchestrateapi.Outcome, rpc.Trans
 // status policy, and reads back the reply. Delivery can fail separately
 // from answer's outcome.
 func Carry(w Wire, c Request, answer own func(c Request) orchestrateapi.Outcome) orchestrateapi.Outcome fails rpc.Transport {
-	let mut args = []string{"--json"}
-	for a in Print(c) {
-		args = args.Append(a)
-	}
-	try Read(c, runOver(args, Defaults(), answer))
+	try Read(c, runOver(slices.Concat([]string{"--json"}, Print(c)), Defaults(), answer))
 }
 
 // Agrees: the command line carries every call and every outcome the
@@ -3000,7 +2941,7 @@ law TextIsThePolicy(r Request, g orchestrateapi.Given, t string) {
 	let same = Show(o, true, p) == Show(o, true, d)
 	match o {
 	case orchestrateapi.Done:
-		same && Show(o, false, p).Out == line(t)
+		same && Show(o, false, p).Out == api.OutLine(t)
 	case orchestrateapi.Rejected:
 		same && Show(o, false, p) == Show(o, false, d)
 	}

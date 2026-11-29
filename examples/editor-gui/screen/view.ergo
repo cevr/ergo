@@ -1,3 +1,4 @@
+import math
 import ergo.local/prototype/examples/editorgui/edit
 import ergo.local/prototype/examples/editorgui/piece
 import option
@@ -139,8 +140,8 @@ func Page(p mut ui.Paint, l ui.TextLayout, s edit.State, from int, to int) {
 	let d = edit.DocOf(s)
 	match s {
 	case edit.Selecting as x:
-		let lo = clamp(if x.Anchor < d.Caret { x.Anchor } else { d.Caret }, from, to)
-		let hi = clamp(if x.Anchor < d.Caret { d.Caret } else { x.Anchor }, from, to)
+		let lo = math.Clamp(if x.Anchor < d.Caret { x.Anchor } else { d.Caret }, from, to)
+		let hi = math.Clamp(if x.Anchor < d.Caret { d.Caret } else { x.Anchor }, from, to)
 		for r in ui.SelectionRects(Mono, l, lo-from, hi-from) {
 			ui.Fill(p, ui.RectPath(float64(r.X), float64(r.Y), float64(r.W), float64(r.H)), SelectionColor)
 		}
@@ -148,16 +149,6 @@ func Page(p mut ui.Paint, l ui.TextLayout, s edit.State, from int, to int) {
 	}
 	let c = ui.CaretAt(Mono, l, d.Caret-from)
 	ui.Fill(p, ui.RectPath(float64(c.X), float64(c.Top), 1.0, float64(c.Height)), CaretColor)
-}
-
-func clamp(v int, lo int, hi int) int {
-	if v < lo {
-		return lo
-	}
-	if v > hi {
-		return hi
-	}
-	v
 }
 
 // Keyed is the editor's signal of a key: the arrows move a rune or a

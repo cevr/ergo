@@ -2,4 +2,4 @@ kind llm
 generator ergo gen llm
 subject llmtools/tools.Search
 contract sha256:0fd9f7ad3319cb1491ce81948ff74861dbec89c8cfe32f88cecad9eccb9b6546
-digest sha256:209d05a5a6e9e9da60f2c3742deca7e50406449583f2f6288dca3727b6536166
+digest sha256:c8f07189fb64eee716f1a575125c1271e849ba1b89874d7c5449330317d45df6

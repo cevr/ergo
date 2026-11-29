@@ -1,0 +1,166 @@
+import compiler/check/bind
+import compiler/check/store
+import compiler/syntax
+import dense
+import option
+import slices
+
+// EscapingParams is S108 at a use of a function's non-escaping parameter
+// (a function type written without own) that keeps it past the call: a
+// record literal's field or element, a returned value, or the value that
+// ends the function's body (the Go checker's escape rule,
+// internal/sketch/check/escaping.go; types.md, Function values 2). This
+// part reads the uses in the function's own frame; a use inside a function
+// literal is the capture rule, which it does not decide.
+func EscapingParams(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
+	let mut out = []Diag{}
+	for f, file in files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		for d in topDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KFuncDecl {
+				continue
+			}
+			let fd = syntax.FuncDeclOf(p.Tree, d)
+			let body = match dense.Unpack(fd.Body) {
+			case option.Some{Value: b}:
+				b
+			case option.None:
+				continue
+			}
+			let ft = syntax.FuncTypeOf(p.Tree, fd.Type)
+			let params = nonEscapingParams(p, ps, f, ft.Params)
+			if params.Len() == 0 {
+				continue
+			}
+			let tail = bodyTail(p, body)
+			let valued = has(ft.Results)
+			for i in 0..syntax.NumNodes(p.Tree) {
+				let x = syntax.NodeAt(p.Tree, i)
+				let at = syntax.NodePos(p, x)
+				if at < syntax.NodePos(p, body) || at >= syntax.NodeEnd(p, body) || syntax.KindOf(p.Tree, x) != syntax.KIdent {
+					continue
+				}
+				match bind.ResolutionOf(u, ps, bind.PNodeOf(ps, f, x)) {
+				case bind.Declared as dc:
+					if !slices.Contains(params, dc.At) || !keeps(p, ps, f, x, tail, valued) {
+						continue
+					}
+					let name = textAt(p, x)
+					out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, x) - at, Code: CodeType, Message: "\(name) is a non-escaping function value: it may be called or passed to a non-escaping parameter, never stored, returned or passed where it may be kept; write own before its parameter's type to keep it (types.md, Function values 2)"})
+				case _:
+				}
+			}
+		}
+	}
+	out
+}
+
+func nonEscapingParams(p syntax.Parsed, ps bind.Parents, f int, l dense.ID[syntax.Node]) []dense.ID[store.PNode] {
+	let mut out = []dense.ID[store.PNode]{}
+	match syntax.ViewOf(p.Tree, l) {
+	case syntax.FieldList as fl:
+		for i in 0..syntax.Len(fl.List) {
+			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
+			case syntax.Field as fd:
+				match dense.Unpack(fd.Type) {
+				case option.Some{Value: t}:
+					if fd.Own < 0 && syntax.KindOf(p.Tree, t) == syntax.KFuncType {
+						for j in 0..syntax.Len(fd.Names) {
+							out = out.Append(bind.PNodeOf(ps, f, syntax.Item(p.Tree, fd.Names, j)))
+						}
+					}
+				case option.None:
+				}
+			case _:
+			}
+		}
+	case _:
+	}
+	out
+}
+
+func bodyTail(p syntax.Parsed, body dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] {
+	let l = syntax.BlockStmtOf(p.Tree, body).List
+	let n = syntax.Len(l)
+	if n == 0 {
+		return option.None
+	}
+	match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, l, n-1)) {
+	case syntax.ExprStmt as es:
+		option.Some{Value: es.X}
+	case _:
+		option.None
+	}
+}
+
+func keeps(p syntax.Parsed, ps bind.Parents, f int, x dense.ID[syntax.Node], tail option.Option[dense.ID[syntax.Node]], valued bool) bool {
+	match tail {
+	case option.Some{Value: t}:
+		if valued && t == x {
+			return true
+		}
+	case option.None:
+	}
+	let mut cur = bind.PNodeOf(ps, f, x)
+	let mut child = x
+	let mut first = true
+	for {
+		match dense.Unpack(bind.ParentOf(ps, cur)) {
+		case option.Some{Value: up}:
+			let (_, row) = bind.RowOf(ps, up)
+			let y = syntax.NodeAt(p.Tree, row)
+			let k = syntax.KindOf(p.Tree, y)
+			if k == syntax.KFuncLit || k == syntax.KFuncDecl {
+				return false
+			}
+			if first {
+				if k == syntax.KParenExpr {
+					child = y
+					cur = up
+					continue
+				}
+				first = false
+				if k == syntax.KReturnStmt || k == syntax.KCompositeLit {
+					return enclosedByDecl(p, ps, f, up)
+				}
+				if k == syntax.KKeyValueExpr && syntax.KeyValueExprOf(p.Tree, y).Value == child {
+					match dense.Unpack(bind.ParentOf(ps, up)) {
+					case option.Some{Value: gp}:
+						let (_, grow) = bind.RowOf(ps, gp)
+						if syntax.KindOf(p.Tree, syntax.NodeAt(p.Tree, grow)) == syntax.KCompositeLit {
+							return enclosedByDecl(p, ps, f, gp)
+						}
+					case option.None:
+					}
+				}
+				return false
+			}
+			cur = up
+		case option.None:
+			return false
+		}
+	}
+}
+
+func enclosedByDecl(p syntax.Parsed, ps bind.Parents, f int, n dense.ID[store.PNode]) bool {
+	let mut cur = n
+	for {
+		match dense.Unpack(bind.ParentOf(ps, cur)) {
+		case option.Some{Value: up}:
+			let (_, row) = bind.RowOf(ps, up)
+			let k = syntax.KindOf(p.Tree, syntax.NodeAt(p.Tree, row))
+			if k == syntax.KFuncLit {
+				return false
+			}
+			if k == syntax.KFuncDecl {
+				return true
+			}
+			cur = up
+		case option.None:
+			return false
+		}
+	}
+}

@@ -1,3 +1,4 @@
+import math
 // Package canvas is the model of a drawing app: shapes on layers, a
 // uniform grid that finds the shape under a point, a view that pans and
 // zooms, a Tool machine that turns pointer events into shapes, moves and
@@ -135,19 +136,8 @@ func least(a int, b int) int { if a < b { a } else { b } }
 // most is the larger of a and b.
 func most(a int, b int) int { if a > b { a } else { b } }
 
-// Clamp is v brought into lo..hi.
-func Clamp(v int, lo int, hi int) int {
-	if v < lo {
-		return lo
-	}
-	if v > hi {
-		return hi
-	}
-	v
-}
-
 // Bound is p brought into the world.
-func Bound(p Point) Point { Point{X: Clamp(p.X, -Limit, Limit), Y: Clamp(p.Y, -Limit, Limit)} }
+func Bound(p Point) Point { Point{X: math.Clamp(p.X, -Limit, Limit), Y: math.Clamp(p.Y, -Limit, Limit)} }
 
 // Tolerance is how far from a shape's outline, in world units, a point
 // still hits it.

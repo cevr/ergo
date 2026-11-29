@@ -44,12 +44,14 @@ type File struct {
 	Data []byte
 }
 
-// Variant is one mutant: the file it changes, as the mutant writes it.
-// ID is its switch id (> 0), Name the value of SwitchEnv that enables it.
+// Variant is one mutant: the files it changes, as the mutant writes them
+// (a file equal to the baseline's is unchanged; a file the variant omits
+// is the baseline's). ID is its switch id (> 0), Name the value of
+// SwitchEnv that enables it.
 type Variant struct {
-	ID   int
-	Name string
-	File File
+	ID    int
+	Name  string
+	Files []File
 }
 
 // Result is a folded tree: the files to write (the changed baseline files
@@ -91,28 +93,40 @@ func Fold(base []File, variants []Variant) Result {
 			res.Isolated[v.ID] = "a folded mutant needs a positive id and a name"
 			continue
 		}
-		fns, why := diffVariant(baseByPath, parseBase, v.File)
-		if why != "" {
+		perFile := map[string]map[string][]byte{}
+		why := ""
+		for _, f := range v.Files {
+			if b, ok := baseByPath[f.Path]; ok && bytes.Equal(b, f.Data) {
+				continue
+			}
+			fns, w := diffVariant(baseByPath, parseBase, f)
+			if w != "" {
+				why = w
+				break
+			}
+			if len(fns) > 0 {
+				perFile[f.Path] = fns
+			}
+		}
+		switch {
+		case why != "":
 			res.Isolated[v.ID] = why
 			continue
-		}
-		if len(fns) == 0 {
-			res.Isolated[v.ID] = "the mutated file equals the baseline's but for //line directives: no site to switch"
+		case len(perFile) == 0:
+			res.Isolated[v.ID] = "the mutant's Go equals the baseline's but for //line directives: no site to switch"
 			continue
 		}
-		keys := make([]string, 0, len(fns))
-		for k := range fns {
-			keys = append(keys, k)
-			res.Folded[v.ID] = append(res.Folded[v.ID], v.File.Path+":"+k)
+		for p, fns := range perFile {
+			if edits[p] == nil {
+				edits[p] = map[string][]funcEdit{}
+			}
+			for k, text := range fns {
+				res.Folded[v.ID] = append(res.Folded[v.ID], p+":"+k)
+				edits[p][k] = append(edits[p][k], funcEdit{id: v.ID, text: text})
+			}
+			names[p] = append(names[p], v)
 		}
 		sort.Strings(res.Folded[v.ID])
-		if edits[v.File.Path] == nil {
-			edits[v.File.Path] = map[string][]funcEdit{}
-		}
-		for _, k := range keys {
-			edits[v.File.Path][k] = append(edits[v.File.Path][k], funcEdit{id: v.ID, text: fns[k]})
-		}
-		names[v.File.Path] = append(names[v.File.Path], v)
 	}
 	paths := make([]string, 0, len(edits))
 	for p := range edits {

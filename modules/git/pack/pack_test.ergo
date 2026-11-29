@@ -49,20 +49,6 @@ func emptyCatalogRef() sync.Ref[packCatalog] {
 	sync.NewRef(packCatalog{packs: []PackPair{}})
 }
 
-type testFail {
-	reason string,
-}
-
-func runGitOk(dir string, args []string, stdin string, pathEnv Map[string, string], step int) string fails testFail | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
-	let base = oracle.GitCommand(dir, args, pathEnv, oracle.StepEpoch(step))
-	let cmd = if stdin == "" { base } else { exec.WithStdin(base, stdin) }
-	let res = try exec.Runner.Run(cmd)
-	if res.Status != 0 {
-		return testFail{reason: "git failed: " + res.Stderr}
-	}
-	res.Stdout
-}
-
 func makeRevisionText(rev int, lines int) string {
 	let mut out = []string{}
 	for i in 0..lines {
@@ -83,8 +69,8 @@ func makeBinaryPayload(seed int, size int) []byte {
 	out
 }
 
-func collectAllObjectHexes(repoDir string, pathEnv Map[string, string], step int) []string fails testFail | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
-	let raw = try runGitOk(repoDir, []string{"rev-list", "--objects", "--all"}, "", pathEnv, step)
+func collectAllObjectHexes(repoDir string, pathEnv Map[string, string], step int) []string fails oracle.Mismatch | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
+	let raw = try oracle.RunGitOkWith(repoDir, []string{"rev-list", "--objects", "--all"}, "", pathEnv, step)
 	let mut seen = Map[string, bool]{}
 	let mut out = []string{}
 	for line in strings.Split(strings.TrimSpace(raw), "\n") {
@@ -100,35 +86,35 @@ func collectAllObjectHexes(repoDir string, pathEnv Map[string, string], step int
 	out
 }
 
-func verifyAllAgainstBatch(repoDir string, odb ODB, hexIds []string, pathEnv Map[string, string], step int) fails testFail | Missing | Corrupt | MismatchedPair | Collision | LimitExceeded | DepthExceeded | IOFailed | oid.BadHex | oid.WrongLength | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner | fs.Files {
+func verifyAllAgainstBatch(repoDir string, odb ODB, hexIds []string, pathEnv Map[string, string], step int) fails oracle.Mismatch | Missing | Corrupt | MismatchedPair | Collision | LimitExceeded | DepthExceeded | IOFailed | oid.BadHex | oid.WrongLength | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner | fs.Files {
 	let stdin = strings.Join(hexIds, "\n") + "\n"
 
-	let batchCheckOut = try runGitOk(repoDir, []string{"cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)"}, stdin, pathEnv, step)
+	let batchCheckOut = try oracle.RunGitOkWith(repoDir, []string{"cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)"}, stdin, pathEnv, step)
 	let checkLines = strings.Split(strings.TrimSpace(batchCheckOut), "\n")
 	if checkLines.Len() != hexIds.Len() {
-		return testFail{reason: "batch-check line count mismatch"}
+		return oracle.Mismatch{Reason: "batch-check line count mismatch"}
 	}
 	for line in checkLines {
 		let parts = strings.Fields(line)
 		if parts.Len() != 3 {
-			return testFail{reason: "unexpected batch-check line: " + line}
+			return oracle.Mismatch{Reason: "unexpected batch-check line: " + line}
 		}
 		let id = try oid.ParseHex(odb.Format, parts[0])
 		let wantKind = parts[1]
 		let wantSize = strconv.Atoi(parts[2]) catch {
 		case strconv.Malformed, strconv.OutOfRange:
-			return testFail{reason: "bad size in batch-check: " + parts[2]}
+			return oracle.Mismatch{Reason: "bad size in batch-check: " + parts[2]}
 		}
 		if !ContainsObject(odb, id) {
-			return testFail{reason: "ContainsObject false for " + parts[0]}
+			return oracle.Mismatch{Reason: "ContainsObject false for " + parts[0]}
 		}
 		let hdr = try StatObject(odb, id, 16777216)
 		if oid.KindName(hdr.Kind) != wantKind || hdr.Size != wantSize {
-			return testFail{reason: "StatObject mismatch for " + parts[0]}
+			return oracle.Mismatch{Reason: "StatObject mismatch for " + parts[0]}
 		}
 	}
 
-	let batchRaw = (try runGitOk(repoDir, []string{"cat-file", "--batch"}, stdin, pathEnv, step)).Bytes()
+	let batchRaw = (try oracle.RunGitOkWith(repoDir, []string{"cat-file", "--batch"}, stdin, pathEnv, step)).Bytes()
 	let mut pos = 0
 	let totalLen = batchRaw.Len()
 	let mut count = 0
@@ -138,34 +124,34 @@ func verifyAllAgainstBatch(repoDir string, odb ODB, hexIds []string, pathEnv Map
 			nl = nl + 1
 		}
 		if nl >= totalLen {
-			return testFail{reason: "unterminated batch header"}
+			return oracle.Mismatch{Reason: "unterminated batch header"}
 		}
 		let hdrLine = batchRaw[pos:nl].Text()
 		let parts = strings.Fields(hdrLine)
 		if parts.Len() != 3 {
-			return testFail{reason: "unexpected batch header: " + hdrLine}
+			return oracle.Mismatch{Reason: "unexpected batch header: " + hdrLine}
 		}
 		let id = try oid.ParseHex(odb.Format, parts[0])
 		let wantKind = parts[1]
 		let wantSize = strconv.Atoi(parts[2]) catch {
 		case strconv.Malformed, strconv.OutOfRange:
-			return testFail{reason: "bad size in batch header"}
+			return oracle.Mismatch{Reason: "bad size in batch header"}
 		}
 		let bodyStart = nl + 1
 		let bodyEnd = bodyStart + wantSize
 		if bodyEnd >= totalLen {
-			return testFail{reason: "truncated batch body for " + parts[0]}
+			return oracle.Mismatch{Reason: "truncated batch body for " + parts[0]}
 		}
 		let wantBody = batchRaw[bodyStart:bodyEnd]
 		let obj = try ReadObject(odb, id, 16777216)
 		if oid.KindName(obj.Kind) != wantKind || obj.Size != wantSize || !slices.Equal(obj.Data, wantBody) {
-			return testFail{reason: "ReadObject mismatch for " + parts[0]}
+			return oracle.Mismatch{Reason: "ReadObject mismatch for " + parts[0]}
 		}
 		pos = bodyEnd + 1
 		count = count + 1
 	}
 	if count != hexIds.Len() {
-		return testFail{reason: "batch object count mismatch"}
+		return oracle.Mismatch{Reason: "batch object count mismatch"}
 	}
 }
 
@@ -178,10 +164,10 @@ func appendU32BE(out []byte, v uint32) []byte {
 	res
 }
 
-func sha1Bytes(data []byte) []byte fails testFail {
+func sha1Bytes(data []byte) []byte fails oracle.Mismatch {
 	let d = sha1dc.Sum(data) catch {
 	case sha1dc.CollisionDetected:
-		return testFail{reason: "unexpected sha1 collision"}
+		return oracle.Mismatch{Reason: "unexpected sha1 collision"}
 	}
 	let mut out = slices.WithCapacity[byte](20)
 	for i in 0..20 {
@@ -190,7 +176,7 @@ func sha1Bytes(data []byte) []byte fails testFail {
 	out
 }
 
-func buildSyntheticSingleBlobPackAndIdx(indexedOid oid.OID, actualPayload []byte) ([]byte, []byte) fails testFail {
+func buildSyntheticSingleBlobPackAndIdx(indexedOid oid.OID, actualPayload []byte) ([]byte, []byte) fails oracle.Mismatch {
 	let mut packBody = "PACK".Bytes()
 	packBody = appendU32BE(packBody, uint32(2))
 	packBody = appendU32BE(packBody, uint32(1))
@@ -216,7 +202,7 @@ func buildSyntheticSingleBlobPackAndIdx(indexedOid oid.OID, actualPayload []byte
 	(packRaw, idxRaw)
 }
 
-func verifyFormatLifecycle(base string, cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv Map[string, string]) fails testFail | Missing | Corrupt | MismatchedPair | Collision | LimitExceeded | DepthExceeded | IOFailed | oid.BadHex | oid.WrongLength | oracle.Missing | oracle.Corrupt | oracle.Ambiguous | oracle.InvalidRef | oracle.Conflict | oracle.CommandFailed | root.NotARepository | root.BadGitDirFile | root.BadCommonDir | root.UnsupportedVersion | root.UnsupportedExtension | root.UntrustedPath | root.PathEscape | root.AlternateCycle | root.AlternateDepthExceeded | root.ConfigSyntax | root.ConfigBadValue | root.IncludeCycle | root.IncludeDepthExceeded | root.IncludeRefused | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs exec.Runner | fs.Files | fs.Writes {
+func verifyFormatLifecycle(base string, cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv Map[string, string]) fails oracle.Mismatch | Missing | Corrupt | MismatchedPair | Collision | LimitExceeded | DepthExceeded | IOFailed | oid.BadHex | oid.WrongLength | oracle.Missing | oracle.Corrupt | oracle.Ambiguous | oracle.InvalidRef | oracle.Conflict | oracle.CommandFailed | root.NotARepository | root.BadGitDirFile | root.BadCommonDir | root.UnsupportedVersion | root.UnsupportedExtension | root.UntrustedPath | root.PathEscape | root.AlternateCycle | root.AlternateDepthExceeded | root.ConfigSyntax | root.ConfigBadValue | root.IncludeCycle | root.IncludeDepthExceeded | root.IncludeRefused | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs exec.Runner | fs.Files | fs.Writes {
 	let label = oracle.FormatName(oFmt)
 	let repoDir = try oracle.InitRepo(filepath.Join([]string{base, "main-" + label}), oracle.RepoSpec{Format: oFmt, Layout: oracle.Normal, DefaultBranch: "main"}, pathEnv, oracle.BaseEpoch)
 
@@ -228,16 +214,16 @@ func verifyFormatLifecycle(base string, cwd string, oFmt oracle.OidFormat, fmt o
 		if rev == 1 {
 			try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "bin.dat"}), makeBinaryPayload(rev, 2048).Text())
 		}
-		let _ = try runGitOk(repoDir, []string{"add", "."}, "", pathEnv, rev*2)
-		let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "rev \(rev)"}, "", pathEnv, rev*2+1)
+		let _ = try oracle.RunGitOkWith(repoDir, []string{"add", "."}, "", pathEnv, rev*2)
+		let _ = try oracle.RunGitOkWith(repoDir, []string{"commit", "-q", "-m", "rev \(rev)"}, "", pathEnv, rev*2+1)
 	}
-	let _ = try runGitOk(repoDir, []string{"tag", "-a", "v1", "-m", "annotated pack tag"}, "", pathEnv, 20)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"tag", "-a", "v1", "-m", "annotated pack tag"}, "", pathEnv, 20)
 
 	let layout = try root.Discover(repoDir, root.DiscoverOptions{CeilingDirs: []string{cwd}, Trust: root.ConfinedTrust(cwd)})
 	let odb = try FromLayout(layout)
 
 	let phase1All = try collectAllObjectHexes(repoDir, pathEnv, 21)
-	let tag1Hex = strings.TrimSpace(try runGitOk(repoDir, []string{"rev-parse", "refs/tags/v1"}, "", pathEnv, 21))
+	let tag1Hex = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"rev-parse", "refs/tags/v1"}, "", pathEnv, 21))
 	let mut hasTag1 = false
 	for h in phase1All {
 		if h == tag1Hex {
@@ -245,21 +231,21 @@ func verifyFormatLifecycle(base string, cwd string, oFmt oracle.OidFormat, fmt o
 		}
 	}
 	if !hasTag1 {
-		return testFail{reason: "tag1 missing from rev-list --objects --all"}
+		return oracle.Mismatch{Reason: "tag1 missing from rev-list --objects --all"}
 	}
 	try verifyAllAgainstBatch(repoDir, odb, phase1All, pathEnv, 22)
 
-	let _ = try runGitOk(repoDir, []string{"repack", "-ad", "-q"}, "", pathEnv, 23)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"repack", "-ad", "-q"}, "", pathEnv, 23)
 	try verifyAllAgainstBatch(repoDir, odb, phase1All, pathEnv, 24)
 	if PackCount(odb) == 0 {
-		return testFail{reason: "expected odb to refresh pack catalog after repack -ad"}
+		return oracle.Mismatch{Reason: "expected odb to refresh pack catalog after repack -ad"}
 	}
 
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "multi.txt"}), makeRevisionText(8, 120))
 	try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "fresh.txt"}), "created after first repack\r\n")
-	let _ = try runGitOk(repoDir, []string{"add", "."}, "", pathEnv, 25)
-	let _ = try runGitOk(repoDir, []string{"commit", "-q", "-m", "post-repack commit"}, "", pathEnv, 26)
-	let _ = try runGitOk(repoDir, []string{"repack", "-ad", "-q"}, "", pathEnv, 27)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"add", "."}, "", pathEnv, 25)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"commit", "-q", "-m", "post-repack commit"}, "", pathEnv, 26)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"repack", "-ad", "-q"}, "", pathEnv, 27)
 
 	let phase2All = try collectAllObjectHexes(repoDir, pathEnv, 28)
 	try verifyAllAgainstBatch(repoDir, odb, phase2All, pathEnv, 29)
@@ -268,14 +254,14 @@ func verifyFormatLifecycle(base string, cwd string, oFmt oracle.OidFormat, fmt o
 	let refPackDir = filepath.Join([]string{refOdbDir, "pack"})
 	try fs.Writes.MkdirAll(refPackDir)
 	let refStdin = strings.Join(phase2All, "\n") + "\n"
-	let refPackHash = strings.TrimSpace(try runGitOk(repoDir, []string{"pack-objects", "-q", filepath.Join([]string{refPackDir, "pack"})}, refStdin, pathEnv, 30))
+	let refPackHash = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"pack-objects", "-q", filepath.Join([]string{refPackDir, "pack"})}, refStdin, pathEnv, 30))
 	if refPackHash == "" {
-		return testFail{reason: "failed to create REF_DELTA pack"}
+		return oracle.Mismatch{Reason: "failed to create REF_DELTA pack"}
 	}
 	let refPackBytes = (try fs.Files.ReadFile(filepath.Join([]string{refPackDir, "pack-" + refPackHash + ".pack"}))).Bytes()
 	let refScanned = delta.ScanPackEntries(refPackBytes, fmt, delta.DefaultLimits()) catch {
 	case delta.Truncated, delta.BadPackHeader, delta.BadOfsDistance, delta.ZlibFailed, delta.LimitExceeded:
-		return testFail{reason: "failed to scan REF_DELTA pack"}
+		return oracle.Mismatch{Reason: "failed to scan REF_DELTA pack"}
 	}
 	let mut sawRefDelta = false
 	for e in refScanned {
@@ -286,7 +272,7 @@ func verifyFormatLifecycle(base string, cwd string, oFmt oracle.OidFormat, fmt o
 		}
 	}
 	if !sawRefDelta {
-		return testFail{reason: "expected at least one REF_DELTA in ref-only pack"}
+		return oracle.Mismatch{Reason: "expected at least one REF_DELTA in ref-only pack"}
 	}
 	let refOdb = try Open(fmt, refOdbDir, []string{}, delta.DefaultLimits())
 	try verifyAllAgainstBatch(repoDir, refOdb, phase2All, pathEnv, 31)
@@ -294,24 +280,24 @@ func verifyFormatLifecycle(base string, cwd string, oFmt oracle.OidFormat, fmt o
 	let samplePrefix = phase2All[0][:10]
 	let prefixMatches = try FindPrefix(odb, samplePrefix)
 	if prefixMatches.Len() == 0 {
-		return testFail{reason: "FindPrefix returned empty for " + samplePrefix}
+		return oracle.Mismatch{Reason: "FindPrefix returned empty for " + samplePrefix}
 	}
 	let listed = try ListObjects(odb)
 	if listed.Len() < phase2All.Len() {
-		return testFail{reason: "ListObjects missed packed objects"}
+		return oracle.Mismatch{Reason: "ListObjects missed packed objects"}
 	}
 
 	let altDir = try oracle.InitRepo(filepath.Join([]string{base, "alt-" + label}), oracle.RepoSpec{Format: oFmt, Layout: oracle.Alternates, DefaultBranch: "main"}, pathEnv, oracle.BaseEpoch)
 	let upstreamDir = filepath.Join([]string{base, "alt-" + label, "upstream"})
 	for rev in 0..4 {
 		try fs.Writes.WriteFile(filepath.Join([]string{upstreamDir, "up.txt"}), makeRevisionText(rev, 80))
-		let _ = try runGitOk(upstreamDir, []string{"add", "."}, "", pathEnv, 40+rev*2)
-		let _ = try runGitOk(upstreamDir, []string{"commit", "-q", "-m", "up \(rev)"}, "", pathEnv, 41+rev*2)
+		let _ = try oracle.RunGitOkWith(upstreamDir, []string{"add", "."}, "", pathEnv, 40+rev*2)
+		let _ = try oracle.RunGitOkWith(upstreamDir, []string{"commit", "-q", "-m", "up \(rev)"}, "", pathEnv, 41+rev*2)
 	}
-	let _ = try runGitOk(upstreamDir, []string{"repack", "-ad", "-q"}, "", pathEnv, 50)
+	let _ = try oracle.RunGitOkWith(upstreamDir, []string{"repack", "-ad", "-q"}, "", pathEnv, 50)
 	let upstreamHexes = try collectAllObjectHexes(upstreamDir, pathEnv, 51)
 
-	let _ = try runGitOk(altDir, []string{"hash-object", "-w", "--stdin"}, "downstream loose blob\n", pathEnv, 52)
+	let _ = try oracle.RunGitOkWith(altDir, []string{"hash-object", "-w", "--stdin"}, "downstream loose blob\n", pathEnv, 52)
 	let altLayout = try root.Discover(altDir, root.DiscoverOptions{CeilingDirs: []string{cwd}, Trust: root.ConfinedTrust(cwd)})
 	let altOdb = try FromLayout(altLayout)
 	try verifyAllAgainstBatch(altDir, altOdb, upstreamHexes, pathEnv, 53)
@@ -327,7 +313,7 @@ test UnifiedODBMatchesGitCatFileBatch {
 	}
 }
 
-func findSinglePackPair(packDir string) (string, string) fails testFail | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+func findSinglePackPair(packDir string) (string, string) fails oracle.Mismatch | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
 	let entries = try fs.Files.ReadDir(packDir)
 	for name in entries {
 		if strings.HasPrefix(name, "pack-") && strings.HasSuffix(name, ".idx") {
@@ -336,7 +322,7 @@ func findSinglePackPair(packDir string) (string, string) fails testFail | fs.Not
 			return (idxPath, packPath)
 		}
 	}
-	return testFail{reason: "no pack pair found in " + packDir}
+	return oracle.Mismatch{Reason: "no pack pair found in " + packDir}
 }
 
 test RejectsMismatchedPairAndCorruptPack {
@@ -347,15 +333,15 @@ test RejectsMismatchedPairAndCorruptPack {
 
 		let repoA = try oracle.InitRepo(filepath.Join([]string{base, "repo-a"}), oracle.RepoSpec{Format: oracle.Sha1, Layout: oracle.Normal, DefaultBranch: "main"}, pathEnv, oracle.BaseEpoch)
 		try fs.Writes.WriteFile(filepath.Join([]string{repoA, "a.txt"}), "repo A payload for pack checksum mismatch test\n")
-		let _ = try runGitOk(repoA, []string{"add", "."}, "", pathEnv, 1)
-		let _ = try runGitOk(repoA, []string{"commit", "-q", "-m", "a"}, "", pathEnv, 2)
-		let _ = try runGitOk(repoA, []string{"repack", "-ad", "-q"}, "", pathEnv, 3)
+		let _ = try oracle.RunGitOkWith(repoA, []string{"add", "."}, "", pathEnv, 1)
+		let _ = try oracle.RunGitOkWith(repoA, []string{"commit", "-q", "-m", "a"}, "", pathEnv, 2)
+		let _ = try oracle.RunGitOkWith(repoA, []string{"repack", "-ad", "-q"}, "", pathEnv, 3)
 
 		let repoB = try oracle.InitRepo(filepath.Join([]string{base, "repo-b"}), oracle.RepoSpec{Format: oracle.Sha1, Layout: oracle.Normal, DefaultBranch: "main"}, pathEnv, oracle.BaseEpoch)
 		try fs.Writes.WriteFile(filepath.Join([]string{repoB, "b.txt"}), "repo B distinct payload for pack checksum mismatch test\n")
-		let _ = try runGitOk(repoB, []string{"add", "."}, "", pathEnv, 4)
-		let _ = try runGitOk(repoB, []string{"commit", "-q", "-m", "b"}, "", pathEnv, 5)
-		let _ = try runGitOk(repoB, []string{"repack", "-ad", "-q"}, "", pathEnv, 6)
+		let _ = try oracle.RunGitOkWith(repoB, []string{"add", "."}, "", pathEnv, 4)
+		let _ = try oracle.RunGitOkWith(repoB, []string{"commit", "-q", "-m", "b"}, "", pathEnv, 5)
+		let _ = try oracle.RunGitOkWith(repoB, []string{"repack", "-ad", "-q"}, "", pathEnv, 6)
 
 		let packDirA = filepath.Join([]string{repoA, ".git", "objects", "pack"})
 		let packDirB = filepath.Join([]string{repoB, ".git", "objects", "pack"})

@@ -39,7 +39,7 @@ func isRootOrAuto(role subagent.AgentRole, isAutomation bool) bool {
 	match role {
 	case subagent.RoleRoot:
 		true
-	case subagent.RolePlanner, subagent.RoleImplementor, subagent.RoleVerifier, subagent.RoleReviewer, subagent.RoleWorker:
+	case subagent.RoleImplementor, subagent.RoleVerifier, subagent.RoleWorker:
 		false
 	}
 }
@@ -296,7 +296,7 @@ law SlotPool32WorkerAndRootExemptLaw() {
 	}
 	let (pWait1, rWait1) = RequestSlot(pool, SlotRequest{CellID: "w-32", Role: subagent.RoleVerifier, IsAutomation: false, NowMs: 1000, RemainingWaitMs: 5000})
 	pool = pWait1
-	let (pWait2, rWait2) = RequestSlot(pool, SlotRequest{CellID: "w-33", Role: subagent.RolePlanner, IsAutomation: false, NowMs: 1000, RemainingWaitMs: 10000})
+	let (pWait2, rWait2) = RequestSlot(pool, SlotRequest{CellID: "w-33", Role: subagent.RoleVerifier, IsAutomation: false, NowMs: 1000, RemainingWaitMs: 10000})
 	pool = pWait2
 	let q1OK = match rWait1 {
 	case SlotQueued as q:

@@ -1,0 +1,15 @@
+old: terminal started
+old: serving epoch=1
+request before: 200
+new: waiting for the handover
+old: cutover requested
+old: handed over: committed epoch=2
+old: old write fenced: true
+old: exit 0
+new: adopted: atlas-handover epoch=1 terminals=1
+new: serving epoch=2
+new: terminal answered: atlas-probe-42
+request after: 200
+same listener: true
+new: terminal exited, observed once by epoch=2
+new: exit 143
