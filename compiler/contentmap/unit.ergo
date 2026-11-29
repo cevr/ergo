@@ -58,7 +58,7 @@ func stdUnits(u load.Unit, std string) ([]load.Unit, []types.Iface) needs fs.Fil
 			continue
 		}
 		let i = strings.LastIndex(p.Path, "/")
-		let name = if i < 0 { p.Path } else { p.Path[i+1:p.Path.Len()] }
+		let name = if i < 0 { p.Path } else { p.Path[i+1 : p.Path.Len()] }
 		let mut tab = u.Tab
 		tab.PkgPath = p.Path
 		tab.PkgName = name
@@ -91,6 +91,30 @@ func shellOut(src string, p syntax.Parsed, declID dense.ID[syntax.Node]) string 
 		return src
 	}
 	src[0:pos] + head + strings.Repeat(" ", at-pos-head.Len()) + src[at:src.Len()]
+}
+
+func identOf(s string) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("T")
+	for i in 0..s.Len() {
+		let c = s[i]
+		if (c >= 97 && c <= 122) || (c >= 48 && c <= 57) {
+			b.WriteByte(c)
+		}
+	}
+	b.String()
+}
+
+// ShellKeepsEveryOffset: the shell of a replaced derive has the length,
+// the line breaks and the derive expression's offset of the declaration
+// it replaces, and still parses.
+law ShellKeepsEveryOffset(name string) {
+	let src = "type " + identOf(name) + " derive f(\"x\")\nfunc g() {}\n"
+	let p = syntax.Parse(src)
+	let decl = syntax.Item(p.Tree, syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls, 0)
+	let out = shellOut(src, p, decl)
+	let at = strings.Index(src, "f(")
+	out.Len() == src.Len() && strings.Index(out, "f(") == at && strings.Count(out, "\n") == strings.Count(src, "\n") && !syntax.Parse(out).Failed && strings.HasPrefix(out, "let _ = ")
 }
 
 // ExpandUnit expands the unit's inline derives (ExpandInlineDerives with
@@ -151,7 +175,7 @@ func RemapOf(x Expanded, file int, offset int, length int, code string, message 
 	let orig = SourceFile{Name: x.Unit.Files[int(g.OrigFileIndex)].Name, Src: x.Srcs[int(g.OrigFileIndex)]}
 	let d = RemapDeriveDiagnostic(g, orig, ContentDiagnostic{
 		FileIndex: uint32(file), File: g.File.Name, Offset: uint32(offset), Length: uint32(length),
-		Line: uint32(0), Column: uint32(0), Code: code, Message: message, Warning: false,
+		Line:      uint32(0), Column: uint32(0), Code: code, Message: message, Warning: false,
 	})
 	(int(d.FileIndex), int(d.Offset), int(d.Length), d.Message)
 }

@@ -51,9 +51,19 @@ func readField(r mut reader) string {
 		(*r).ok = false
 		return ""
 	}
-	let s = (*r).text[(*r).at:(*r).at+n]
+	let s = (*r).text[(*r).at : (*r).at+n]
 	(*r).at = (*r).at + n
 	s
+}
+
+// FieldReadsBack: a length-prefixed field, as deriveEvalSource writes
+// one, reads back as its text and leaves the reader at its end.
+law FieldReadsBack(s string, t string) {
+	let text = "\(s.Len()):" + s + "\(t.Len()):" + t
+	let mut r = reader{text: text, at: 0, ok: true}
+	let a = readField(&r)
+	let b = readField(&r)
+	r.ok && a == s && b == t && r.at == text.Len()
 }
 
 func readCount(r mut reader) int {
