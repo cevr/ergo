@@ -10,7 +10,7 @@
 //	fleet commits DIR N plain|tail|check [EVERY]
 //	fleet node STORE NAME DIR CELL...
 //	fleet route STORE
-//	fleet routecost STORE local|forward N
+//	fleet routecost STORE local|forward|unknown N
 //	fleet trace SEED [route]
 //
 // serve starts a node: a lease, then read, claim and restore of c (it
@@ -172,7 +172,7 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 		}
 		return
 	}
-	fail("usage: fleet serve [--every FRAMES] STORE NAME DIR hold|exit ID... | fleet resume STORE SESSION ID... | fleet takeover STORE | fleet replicate STORE N | fleet restart STORE N EVERY | fleet commits DIR N plain|tail|check [EVERY] | fleet node STORE NAME DIR CELL... | fleet route STORE | fleet routecost STORE local|forward N | fleet trace SEED [route]")
+	fail("usage: fleet serve [--every FRAMES] STORE NAME DIR hold|exit ID... | fleet resume STORE SESSION ID... | fleet takeover STORE | fleet replicate STORE N | fleet restart STORE N EVERY | fleet commits DIR N plain|tail|check [EVERY] | fleet node STORE NAME DIR CELL... | fleet route STORE | fleet routecost STORE local|forward|unknown N | fleet trace SEED [route]")
 }
 
 // checkpointEvery is the frames past which a node checkpoints its log, as

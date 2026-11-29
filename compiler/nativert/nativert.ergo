@@ -4,6 +4,7 @@
 // runs the runtime's own C tests).
 
 import embed
+import strings
 
 // Header is ergo_rt.h, the runtime's C ABI.
 let Header = embed.File[[]byte]("ergo_rt.h")
@@ -89,4 +90,77 @@ func Scheduler() []Source {
 // position-dependent code and no common symbols.
 func FreestandingFlags() []string {
 	[]string{"-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-ffreestanding", "-fno-stack-protector", "-fno-pie", "-fno-common"}
+}
+
+// Extern is one extern the runtime implements: the function an IR body
+// calls (an IR "pcall": the Go package Path and the function Name), the
+// runtime's C symbol for it and its ABI, its parameters' and results'
+// types in the IR's spelling. A string is two words, its bytes' address
+// then its length, as two System V arguments.
+type Extern { Path string, Name string, Symbol string, Params []string, Results []string }
+
+// SymbolPrefix starts every C symbol compiler/nativert defines and every
+// symbol an extern row names: a call target with it is the runtime's,
+// resolved by the link with nativert's objects.
+let SymbolPrefix = "ergo_"
+
+// ExternsFile is the file of extern rows a module root may hold
+// (ParseRows): a lane adds a native implementation of a Go-bound extern
+// by a row there, never by editing this table.
+let ExternsFile = "native.externs"
+
+// Row is one extern row of an ExternsFile: the extern Path.Name, and
+// either the C symbol (Extern) that implements it or the Ergo function
+// (Package, Function) that does, which the native route does not link
+// yet and refuses by name.
+type Row { Extern Extern, Package string, Function string }
+
+// MalformedRow is a row of an ExternsFile that is not one of its shapes.
+type MalformedRow { Line int, Why string }
+
+// ParseRows are the rows of an ExternsFile's text, tab-separated, one a
+// line ('#' starts a comment line): "PATH.NAME<TAB>c<TAB>SYMBOL<TAB>PARAMS
+// <TAB>RESULTS", PARAMS and RESULTS comma-separated types in the IR's
+// spelling (possibly empty), the symbol starting with SymbolPrefix; or
+// "PATH.NAME<TAB>PACKAGE<TAB>FUNCTION".
+func ParseRows(text string) []Row fails MalformedRow {
+	let mut out = []Row{}
+	for i, line in strings.Split(text, "\n") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		let cols = strings.Split(line, "\t")
+		let dot = strings.LastIndex(cols[0], ".")
+		if dot <= 0 || cols.Len() < 3 {
+			return MalformedRow{Line: i + 1, Why: "want PATH.NAME and two or four more columns"}
+		}
+		let path = cols[0][0:dot]
+		let name = cols[0][dot+1 : cols[0].Len()]
+		if cols[1] == "c" {
+			if cols.Len() != 5 || !strings.HasPrefix(cols[2], SymbolPrefix) {
+				return MalformedRow{Line: i + 1, Why: "a c row is PATH.NAME, c, a symbol starting \(SymbolPrefix), params, results"}
+			}
+			out = out.Append(Row{Extern: Extern{Path: path, Name: name, Symbol: cols[2], Params: typeList(cols[3]), Results: typeList(cols[4])}, Package: "", Function: ""})
+		} else {
+			if cols.Len() != 3 {
+				return MalformedRow{Line: i + 1, Why: "an Ergo row is PATH.NAME, the package, the function"}
+			}
+			out = out.Append(Row{Extern: Extern{Path: path, Name: name, Symbol: "", Params: []string{}, Results: []string{}}, Package: cols[1], Function: cols[2]})
+		}
+	}
+	out
+}
+
+func typeList(s string) []string {
+	if s == "" { []string{} } else { strings.Split(s, ",") }
+}
+
+// Externs is the table of the externs compiler/nativert itself
+// implements; with the rows of the build's ExternsFiles it is the one
+// table the native route links externs by. An extern absent from both is
+// not lowered: the native route refuses the program and names it.
+func Externs() []Extern {
+	[]Extern{
+		Extern{Path: "ergo.local/prototype/runtime/v1", Name: "IOPrint", Symbol: "ergo_io_print", Params: []string{"string"}, Results: []string{}},
+	}
 }

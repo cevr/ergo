@@ -267,6 +267,26 @@
       "killers": ["compiler/nativeabi:law:SchedLayoutHolds"]
     },
     {
+      "name": "nativeabi-defect-div-text-drifts",
+      "origin": "nativeabi",
+      "file": "compiler/nativeabi/defects.ergo",
+      "decl": "DivDefectText",
+      "from": "\"panic: runtime error: integer divide by zero\\n\"",
+      "to": "\"panic: runtime error: division by zero\\n\"",
+      "rule": "DivDefectText must be the report the Go route writes for a division by zero.",
+      "killers": ["compiler/nativeabi:law:DefectTextsAreTheGoRoutes"]
+    },
+    {
+      "name": "nativeabi-defect-index-length-drifts",
+      "origin": "nativeabi",
+      "file": "compiler/nativeabi/defects.ergo",
+      "decl": "IndexDefectLength",
+      "from": "\"] with length \"",
+      "to": "\"] of length \"",
+      "rule": "IndexDefectHead, IndexDefectLength and IndexDefectTail must spell the Go route's index-out-of-range report.",
+      "killers": ["compiler/nativeabi:law:DefectTextsAreTheGoRoutes"]
+    },
+    {
       "name": "nativeabi-actor-state-offset",
       "origin": "wf10 NB-5A (not-run-crunch)",
       "file": "compiler/nativeabi/actor.ergo",

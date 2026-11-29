@@ -419,6 +419,12 @@ func applyRuntimeEventSQL(ev memory.Event, seq int) fails memory.StoreFailed nee
 		let _ = try execTx("DELETE FROM owner_hold WHERE id = 1", []sql.Value{})
 	case memory.EvUnitStepped as e:
 		let _ = try execTx("INSERT INTO unit_steps (run, idx, step_json) VALUES (?, ?, ?)", []sql.Value{sql.Text{S: e.Run}, sql.Int{N: int64(e.Index)}, sql.Text{S: encodeWire(e.Step)}})
+	case memory.EvPlanStepped as e:
+		let _ = try execTx("INSERT INTO plan_steps (plan, idx, step_json) VALUES (?, ?, ?)", []sql.Value{sql.Text{S: e.Plan}, sql.Int{N: int64(e.Index)}, sql.Text{S: encodeWire(e.Step)}})
+	case memory.EvLandLeased as e:
+		let _ = try execTx("INSERT OR REPLACE INTO land_lease (id, lease_json, token) VALUES (1, ?, ?)", []sql.Value{sql.Text{S: encodeWire(e.Lease)}, sql.Int{N: int64(e.Lease.Token)}})
+	case memory.EvLandLeaseReleased:
+		let _ = try execTx("UPDATE land_lease SET lease_json = '' WHERE id = 1", []sql.Value{})
 	case memory.EvRunEnded as e:
 		let _ = try execTx("INSERT OR REPLACE INTO run_lives (session, life_json) VALUES (?, ?)", []sql.Value{sql.Text{S: e.Life.Session}, sql.Text{S: encodeWire(e.Life)}})
 	case memory.EvRunPhase as e:

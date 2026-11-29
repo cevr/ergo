@@ -232,24 +232,204 @@
       "killers": ["compiler/objfmt:Amd64UndefinedLabelAndEncodingExact", "compiler/objfmt:NativeLinkAndExecuteTwoObjectsPutsAndErgoAdd"]
     },
     {
-      "name": "objfmt-arm64-branch-imm26",
+      "name": "objfmt-a64-movewide-hw-shift",
       "origin": "objfmt",
       "file": "compiler/objfmt/arm64.ergo",
-      "decl": "FinishArm64",
-      "from": "\t\tlet dispWords = (target - pc) / 4\n",
-      "to": "\t\tlet dispWords = target - pc\n",
-      "rule": "FinishArm64 must scale branch offsets by instruction word size (4 bytes).",
-      "killers": ["compiler/objfmt:Arm64UndefinedLabelAndEncodingExact"]
+      "decl": "A64Encode",
+      "from": "(try a64U(op, \"hw\", i.Imm2, 2) << uint32(21))",
+      "to": "(try a64U(op, \"hw\", i.Imm2, 2) << uint32(22))",
+      "rule": "A MOVZ/MOVK/MOVN word carries its half-word index at bit 21 (wrong immediate shift). Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:law:A64EncodeDecodeRoundTrip", "compiler/objfmt:law:Arm64MoveImmMaterializes", "compiler/objfmt:EmitterCorpusRunsAlike"]
     },
     {
-      "name": "objfmt-arm64-prologue-stp",
+      "name": "objfmt-a64-addimm-imm12-shift",
       "origin": "objfmt",
       "file": "compiler/objfmt/arm64.ergo",
-      "decl": "A64Prologue",
-      "from": "\tlet imm7 = uint32(0x7e)\n",
-      "to": "\tlet imm7 = uint32(0x02)\n",
-      "rule": "A64Prologue must pre-decrement SP by 16 bytes (imm7 = -2 = 0x7e).",
-      "killers": ["compiler/objfmt:Arm64UndefinedLabelAndEncodingExact"]
+      "decl": "A64Encode",
+      "from": "(try a64U(op, \"imm12\", i.Imm, 12) << uint32(10))",
+      "to": "(try a64U(op, \"imm12\", i.Imm, 12) << uint32(11))",
+      "rule": "An ADD/SUB immediate word carries imm12 at bit 10 (wrong immediate shift). Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:law:A64EncodeDecodeRoundTrip", "compiler/objfmt:EmitterCorpusRunsAlike"]
+    },
+    {
+      "name": "objfmt-arm64-setif-cond-not-inverted",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64emit.ergo",
+      "decl": "SetIf",
+      "from": "Cond: cond ^ uint8(1)})",
+      "to": "Cond: cond})",
+      "rule": "SetIf is CSINC dst, xzr, xzr on the inverted condition, so dst is 1 when cond holds (wrong condition code). Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:EmitterCorpusRunsAlike"]
+    },
+    {
+      "name": "objfmt-arm64-jumpif-cond-inverted",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64emit.ergo",
+      "decl": "JumpIf",
+      "from": "uint32(0x54000000)|uint32(cond))",
+      "to": "uint32(0x54000000)|uint32(cond^uint8(1)))",
+      "rule": "JumpIf branches on cond itself, the neutral condition's A64 number (wrong condition code). Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:EmitterCorpusRunsAlike"]
+    },
+    {
+      "name": "objfmt-amd64-cond-map-swapped",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/amd64emit.ergo",
+      "decl": "x64Cond",
+      "from": "[]int{0x4, 0x5, 0x3, 0x2,",
+      "to": "[]int{0x4, 0x5, 0x2, 0x3,",
+      "rule": "CondHs is x86 AE (3) and CondLo is B (2) (wrong condition code). Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:EmitterCorpusRunsAlike"]
+    },
+    {
+      "name": "objfmt-arm64-branch-off-by-4",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64emit.ergo",
+      "decl": "Finish",
+      "from": "\t\tlet disp = int(a.Labels[idx]) - pc\n",
+      "to": "\t\tlet disp = int(a.Labels[idx]) - pc + 4\n",
+      "rule": "A branch's displacement is from the branch word itself (off-by-4 branch). Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:law:Arm64BranchesLand", "compiler/objfmt:EmitterCorpusRunsAlike"]
+    },
+    {
+      "name": "objfmt-a64-resolve-call-off-by-4",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64.ergo",
+      "decl": "A64Resolve",
+      "from": "Imm: int(target - place)})",
+      "to": "Imm: int(target - place) - 4})",
+      "rule": "A resolved CALL26/JUMP26 or BRANCH26 is the distance from the branch word to its target (off-by-4 branch). Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:law:LinkResolvesArm64", "compiler/objfmt:law:A64ResolvesMachOPairs", "compiler/objfmt:EmitterCorpusRunsAlike"]
+    },
+    {
+      "name": "objfmt-a64-resolve-page-from-place",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64.ergo",
+      "decl": "A64Resolve",
+      "from": "int(target>>uint64(12)) - int(place>>uint64(12))",
+      "to": "int((target - place) >> uint64(12))",
+      "rule": "ADRP's page delta is between the place's page and the target's page, not the byte distance's page count. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:law:LinkResolvesArm64", "compiler/objfmt:law:A64ResolvesMachOPairs", "compiler/objfmt:EmitterCorpusRunsAlike"]
+    },
+    {
+      "name": "objfmt-a64-unsigned-field-masked",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64.ergo",
+      "decl": "a64U",
+      "from": "\tif v < 0 || v >= (1<<bits) {\n",
+      "to": "\tif v < 0 {\n",
+      "rule": "An unsigned field past its bits (imm16, hw, imm12, sh, immr, imms, scaled offset, cond) is refused, never ORed into the neighbouring fields. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:law:A64RefusesOutOfRange"]
+    },
+    {
+      "name": "objfmt-a64-signed-field-masked",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64.ergo",
+      "decl": "a64S",
+      "from": "\tif v < -half || v >= half {\n",
+      "to": "\tif false {\n",
+      "rule": "A signed field past its reach (branch displacement, ADRP pages, imm9, pair offset) is refused, never masked to its low bits. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:law:A64RefusesOutOfRange"]
+    },
+    {
+      "name": "objfmt-a64-register-masked",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64.ergo",
+      "decl": "a64Reg",
+      "from": "\tif r > uint8(31) {\n",
+      "to": "\tif r > uint8(255) {\n",
+      "rule": "A register number above 31 is refused, never spilled into the next field. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:law:A64RefusesOutOfRange", "compiler/objfmt:Arm64RefusesWhatItCannotEncode"]
+    },
+    {
+      "name": "objfmt-a64-ldr-offset-unscaled",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64.ergo",
+      "decl": "A64Encode",
+      "from": "\t\tif i.Imm < 0 || i.Imm%scale != 0 {\n",
+      "to": "\t\tif i.Imm < 0 {\n",
+      "rule": "A scaled load or store offset that is not a multiple of the access size is refused, never truncated. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:law:A64RefusesOutOfRange"]
+    },
+    {
+      "name": "objfmt-a64-pair-offset-unscaled",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64.ergo",
+      "decl": "A64Encode",
+      "from": "\t\tif i.Imm%8 != 0 {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A pair offset that is not a multiple of 8 is refused, never truncated. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:law:A64RefusesOutOfRange"]
+    },
+    {
+      "name": "objfmt-a64-branch-disp-unaligned",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64.ergo",
+      "decl": "A64Encode",
+      "from": "\t\tif i.Imm%4 != 0 {\n\t\t\treturn a64Refuse(op, \"disp\", i.Imm)\n\t\t}\n\t\tlet base = if f == A64B",
+      "to": "\t\tif false {\n\t\t\treturn a64Refuse(op, \"disp\", i.Imm)\n\t\t}\n\t\tlet base = if f == A64B",
+      "rule": "A B/BL displacement that is not a multiple of 4 is refused, never truncated. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt:law:A64RefusesOutOfRange"]
+    },
+    {
+      "name": "objfmt-arm64-enter-frame-rule",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64emit.ergo",
+      "decl": "Enter",
+      "from": "\ta.Frame(FramePushed)\n",
+      "to": "\ta.Frame(FrameFp)\n",
+      "rule": "After arm64's stp the CFA is sp+16 with x29 saved at CFA-16, not x29+16. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt/debug:law:FrameTableUnwindsEveryPc", "compiler/objfmt/debug:law:MachOCarriesTheTables"]
+    },
+    {
+      "name": "objfmt-arm64-pos-off-by-one-word",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/arm64emit.ergo",
+      "decl": "Pos",
+      "from": "func Pos(a mut Arm64Asm, file string, line uint32, col uint32, stmt bool) {\n\tdbgPos(&a.Dbg, a.Code.Size(), file, line, col, stmt)\n",
+      "to": "func Pos(a mut Arm64Asm, file string, line uint32, col uint32, stmt bool) {\n\tdbgPos(&a.Dbg, a.Code.Size()+4, file, line, col, stmt)\n",
+      "rule": "arm64's Pos names the instruction emitted next. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt/debug:law:LineTableNamesEveryPc", "compiler/objfmt/debug:law:MachOCarriesTheTables"]
+    },
+    {
+      "name": "objfmt-emitfunc-drops-debug",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/emitter.ergo",
+      "decl": "EmitFunc",
+      "from": "\temitDebug(o, fnOff, code.Len(), e.Debug())\n",
+      "to": "",
+      "rule": "EmitFunc carries the positions and frame rules the emitter recorded into the object. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt/debug:law:LineTableNamesEveryPc", "compiler/objfmt/debug:law:FrameTableUnwindsEveryPc"]
+    },
+    {
+      "name": "objfmt-leaf-frame-ignores-calls",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/emitter.ergo",
+      "decl": "NeedsFrame",
+      "from": "\tf.Calls || f.Bytes > uint32(0)\n",
+      "to": "\tf.Bytes > uint32(0)\n",
+      "rule": "A function that calls keeps a frame: without one its return address (arm64 x30) and the frame chain are lost. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt/debug:DefectFramesNameErgoFrames", "compiler/objfmt/debug:DefectFramesNameArm64Frames"]
+    },
+    {
+      "name": "objfmt-leaf-close-leaves",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/emitter.ergo",
+      "decl": "Close",
+      "from": "\t} else {\n\t\te.Return()\n\t}\n",
+      "to": "\t} else {\n\t\te.Leave(f.Bytes)\n\t}\n",
+      "rule": "A frameless leaf returns with a bare return: popping a frame it never pushed breaks the caller's frame and the leaf's unwind rule. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt/debug:law:FrameTableUnwindsEveryPc", "compiler/objfmt/debug:DefectFramesNameArm64Frames"]
+    },
+    {
+      "name": "objfmt-link-arm64-abs32-refused",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkApply",
+      "from": "} else if t == RAArch64Abs32 && d.Machine == ElfMachineAArch64 {",
+      "to": "} else if t == RAArch64Abs32 && false {",
+      "rule": "The in-process link applies R_AARCH64_ABS32, the debug sections' offsets. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/objfmt/debug:law:LineTableNamesEveryPc"]
     },
     {
       "name": "objfmt-link-pc32-drops-place",
