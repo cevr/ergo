@@ -51,3 +51,19 @@ func Actors() []Source {
 func FreestandingFlags() []string {
 	[]string{"-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-ffreestanding", "-fno-stack-protector", "-fno-pie", "-fno-common"}
 }
+
+// Extern is one extern the runtime implements: the function an IR body
+// calls (an IR "pcall": the Go package Path and the function Name), the
+// runtime's C symbol for it and its ABI, its parameters' and results'
+// types in the IR's spelling. A string is two words, its bytes' address
+// then its length, as two System V arguments.
+type Extern { Path string, Name string, Symbol string, Params []string, Results []string }
+
+// Externs is the one table of the externs the native route links to the
+// runtime. An extern absent from it is not lowered: the native route
+// refuses the program and names it.
+func Externs() []Extern {
+	[]Extern{
+		Extern{Path: "ergo.local/prototype/runtime/v1", Name: "IOPrint", Symbol: "ergo_io_print", Params: []string{"string"}, Results: []string{}},
+	}
+}
