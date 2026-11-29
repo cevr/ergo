@@ -266,7 +266,33 @@ func loadStateTx() memory.State fails memory.StoreFailed needs sql.Tx {
 	let s2 = try loadThreadsAndTreesTx(s1)
 	let s3 = try loadRegistryAndWakesTx(s2)
 	let s4 = try loadQuestionsAndPoolTx(s3)
-	try loadMeterStateTx(try loadKernelAndLeasesTx(s4))
+	try loadRunLivesTx(try loadMeterStateTx(try loadKernelAndLeasesTx(s4)))
+}
+
+func queryRunLivesTx() []memory.RunLife fails memory.StoreFailed needs sql.Tx {
+	let rows = try queryTx("SELECT life_json FROM run_lives ORDER BY session ASC", []sql.Value{})
+	let mut out = []memory.RunLife{}
+	for _, row in rows {
+		out = out.Append(try decodeRunLife(try textAt(row, 0)))
+	}
+	out
+}
+
+func loadRunLivesTx(s memory.State) memory.State fails memory.StoreFailed needs sql.Tx {
+	let mut lives = s.RunLives
+	for _, l in try queryRunLivesTx() {
+		lives = lives.Put(l.Session, l)
+	}
+	memory.State{..s, RunLives: lives}
+}
+
+func loadOneRunTx(s memory.State, session string) memory.State fails memory.StoreFailed needs sql.Tx {
+	let rows = try queryTx("SELECT life_json FROM run_lives WHERE session = ?", []sql.Value{sql.Text{S: session}})
+	if rows.Len() == 0 {
+		return s
+	}
+	let l = try decodeRunLife(try textAt(rows[0], 0))
+	memory.State{..s, RunLives: s.RunLives.Put(session, l)}
 }
 
 func queryThreadViewTx(id handle.ThreadID) option.Option[memory.ThreadView] fails memory.StoreFailed needs sql.Tx {

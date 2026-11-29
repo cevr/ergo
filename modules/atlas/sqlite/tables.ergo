@@ -29,7 +29,7 @@ law RetiredRolesStayReadable(plain string) {
 
 // CurrentSchemaVersion returns the supported Atlas SQLite schema version.
 func CurrentSchemaVersion() int {
-	3
+	4
 }
 
 func commandDigest(payloadJSON string) string {
@@ -432,6 +432,7 @@ func schemaStatements() []string {
 		refusalLedgerDDL(),
 		meterLinesDDL(),
 		meterSessionsDDL(),
+		runLivesDDL(),
 		"CREATE TABLE leases (lease_id TEXT PRIMARY KEY, seq_order INTEGER NOT NULL, owner_server TEXT NOT NULL, owner_location TEXT NOT NULL, owner_epoch INTEGER NOT NULL, fencing_token INTEGER NOT NULL, cutover_phase TEXT NOT NULL, active_owner TEXT NOT NULL, commit_persisted INTEGER NOT NULL, lease_json TEXT NOT NULL)",
 	}
 }
@@ -450,6 +451,24 @@ func meterSessionsDDL() string {
 	"CREATE TABLE IF NOT EXISTS meter_sessions (session TEXT PRIMARY KEY, index_json TEXT NOT NULL)"
 }
 
+// runLivesDDL is each ended run's end of life: its phase and its spill directory, by session.
+func runLivesDDL() string {
+	"CREATE TABLE IF NOT EXISTS run_lives (session TEXT PRIMARY KEY, life_json TEXT NOT NULL)"
+}
+
+func decodeRunLife(text string) memory.RunLife fails memory.StoreFailed {
+	json.Decode(json.Codec[memory.RunLife]{MaxBytes: 0, MaxDepth: 0}, readableRoles(text)) catch {
+	case json.Malformed as e:
+		return memory.StoreFailed{Reason: "decode run_lives: \(e.Reason)"}
+	case WireMissingField as e:
+		return memory.StoreFailed{Reason: "decode run_lives: missing \(e.Field)"}
+	case WireUnknownTag as e:
+		return memory.StoreFailed{Reason: "decode run_lives: tag \(e.Tag)"}
+	case WireWrongKind as e:
+		return memory.StoreFailed{Reason: "decode run_lives: want \(e.Want)"}
+	}
+}
+
 func migrateSchema(from int) fails memory.StoreFailed needs sql.Tx {
 	if from < 2 {
 		let _ = try execTx(refusalLedgerDDL(), []sql.Value{})
@@ -457,6 +476,9 @@ func migrateSchema(from int) fails memory.StoreFailed needs sql.Tx {
 	if from < 3 {
 		let _ = try execTx(meterLinesDDL(), []sql.Value{})
 		let _ = try execTx(meterSessionsDDL(), []sql.Value{})
+	}
+	if from < 4 {
+		let _ = try execTx(runLivesDDL(), []sql.Value{})
 	}
 	let _ = try execTx("UPDATE schema_meta SET schema_version = ? WHERE id = 1", []sql.Value{sql.Int{N: int64(CurrentSchemaVersion())}})
 	let _ = try execTx("PRAGMA user_version = "+strconv.Itoa(CurrentSchemaVersion()), []sql.Value{})

@@ -5,19 +5,23 @@ import strings
 // TallyOptions configures TallyTree: Exclusive reads each file's extent
 // map for the bytes no other file shares; Stop and StopPrefixes name
 // entries that end the tally (a tree that holds one is not to be counted
-// as freeable, so the tally reports where it stopped); PageLimit is how
-// many children of a folder are held at once (at least 1).
+// as freeable, so the tally reports where it stopped); StopFiles name
+// entries that end it only when they are not a folder (a file named
+// credentials stops it, a folder of code named credentials is counted
+// and walked); PageLimit is how many children of a folder are held at
+// once (at least 1).
 type TallyOptions {
 	Exclusive    bool,
 	Stop         []string,
 	StopPrefixes []string,
+	StopFiles    []string,
 	PageLimit    int,
 }
 
 // DefaultTallyOptions counts allocated bytes only, stops nowhere and
 // reads folders 1024 children at a time.
 func DefaultTallyOptions() TallyOptions {
-	TallyOptions{Exclusive: false, Stop: []string{}, StopPrefixes: []string{}, PageLimit: 1024}
+	TallyOptions{Exclusive: false, Stop: []string{}, StopPrefixes: []string{}, StopFiles: []string{}, PageLimit: 1024}
 }
 
 // Tallied is what TallyTree counted of a tree, on the root's file system
@@ -79,11 +83,11 @@ func TallyTree(root string, o TallyOptions) Tallied fails NotFound | Denied | Fa
 		}
 		for c in page.Children {
 			let path = filepath.Join([]string{at.dir, c.Name})
-			if stops(o, c.Name) {
+			let e = c.Entry
+			if stops(o, c.Name) || stopsAsFile(o, c.Name, e.Kind) {
 				t.Stopped = option.Some[string]{Value: path}
 				return finished(t)
 			}
-			let e = c.Entry
 			if Dev(e.ID) != dev {
 				continue
 			}
@@ -149,4 +153,20 @@ func stops(o TallyOptions, name string) bool {
 		}
 	}
 	false
+}
+
+// stopsAsFile reports whether name, an entry of kind kind, is a StopFiles
+// name that is not a folder.
+func stopsAsFile(o TallyOptions, name string, kind EntryKind) bool {
+	match kind {
+	case DirEntry:
+		false
+	case FileEntry, SymlinkEntry, OtherEntry:
+		for s in o.StopFiles {
+			if name == s {
+				return true
+			}
+		}
+		false
+	}
 }

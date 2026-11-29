@@ -619,6 +619,12 @@ type PersistenceChecks {
 	CheckOldStoreOpens(tag int) bool,
 	CheckMeterSurvivesReopen(tag int) bool,
 	CheckMeterTwoWriters(tag int) bool,
+	CheckRunLivesSurviveReopen(tag int) bool,
+
+	// RunLivesSurviveReopen: over seeded run ends, removals and removal records on several sessions, SQLite's ended runs after a restart are the in-memory store's, and a replay of its events gives its snapshot.
+	law RunLivesSurviveReopen(tag int) {
+		CheckRunLivesSurviveReopen(tag)
+	},
 
 	// MeterReportSurvivesReopen: the context meter's report over a run recorded in SQLite is the in-memory store's over the same run, a restart (closing and reopening the file) reads the same report from the projection, and a replay of the ledger's events gives the same report again.
 	law MeterReportSurvivesReopen(tag int) {
@@ -710,6 +716,84 @@ func CheckMeterSurvivesReopen(_ localChecks, tag int) bool needs go.Foreign {
 	case memory.StoreFailed, memory.InvalidInput:
 		false
 	}
+}
+
+func CheckRunLivesSurviveReopen(_ localChecks, tag int) bool needs go.Foreign {
+	runLivesSurviveReopen(tag) catch {
+	case memory.StoreFailed:
+		false
+	}
+}
+
+func runCommands(tag int) []memory.Envelope {
+	let x = ((tag % 100000) + 100000) % 100000
+	let mut out = []memory.Envelope{}
+	let mut i = 0
+	for i < 4+x%9 {
+		let session = "s\((x + i*7) % 3)"
+		let k = (x/(i+1) + i) % 4
+		let cmd memory.Command = match k {
+		case 0:
+			memory.CmdEndRun{Session: session, SpillDir: "/ws/.atlas/spill/\(session)", Retain: (x+i)%2 == 0}
+		case 1:
+			memory.CmdRemoveRun{Session: session}
+		case 2:
+			memory.CmdRunRemoved{Session: session}
+		case _:
+			memory.CmdEndRun{Session: session, SpillDir: "/ws/.atlas/spill/\(session)", Retain: false}
+		}
+		out = out.Append(memory.Envelope{ID: memory.CommandID("run-\(i)"), Actor: "runs", AtMs: int64(100 + i), LeaseFence: option.None, Command: cmd})
+		i = i + 1
+	}
+	out
+}
+
+func runLivesSurviveReopen(tag int) bool fails memory.StoreFailed needs go.Foreign {
+	let (dir, name) = try nextVerifyDBPath("runs-\(tag)")
+	let path = dir + "/" + name
+	let mem = memory.NewMemStore()
+	let envs = runCommands(tag)
+	let half = envs.Len() / 2
+	let s = Open(path) catch {
+	case e:
+		cleanupVerifyDB(dir, name)
+		return e
+	}
+	let mut agree = true
+	for i, env in envs {
+		if i == half {
+			closeSafe(s)
+		}
+		let on = if i < half {
+			s
+		} else {
+			Open(path) catch {
+			case e:
+				cleanupVerifyDB(dir, name)
+				return e
+			}
+		}
+		let a = try execOutcomeTag(mem, env)
+		let b = try execOutcomeTag(on, env)
+		agree = agree && a == b
+		if i >= half {
+			closeSafe(on)
+		}
+	}
+	if half == 0 {
+		closeSafe(s)
+	}
+	let reopened = Open(path) catch {
+	case e:
+		cleanupVerifyDB(dir, name)
+		return e
+	}
+	let lives = try reopened.GetRunLives()
+	let evs = try reopened.Events(0)
+	let snap = try reopened.Snapshot()
+	closeSafe(reopened)
+	cleanupVerifyDB(dir, name)
+	agree && lives == try mem.GetRunLives() && memory.Fold(evs) == snap && memory.RunLivesOf(snap) == lives
 }
 
 func meterRun(s memory.Store, tag int) fails memory.StoreFailed | memory.InvalidInput {

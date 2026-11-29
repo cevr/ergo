@@ -2,10 +2,12 @@ import atlas/drill
 import atlas/settings
 import daemon github.com/cevr/ergo/modules/atlas/serve
 import exec
+import fs
 import github.com/cevr/ergo/modules/atlas/api
 import github.com/cevr/ergo/modules/atlas/api/serve
 import github.com/cevr/ergo/modules/atlas/cutover
 import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/providers/direct
 import github.com/cevr/ergo/modules/atlas/refusal
 import github.com/cevr/ergo/modules/atlas/sqlite
 import http
@@ -249,6 +251,15 @@ func runControlDaemon(srv serve.AtlasServer, store sqlite.Store, addr string, mo
 	let boot = daemon.BootReconcileDaemon(store, daemon.DefaultDaemonConfig("atlas-local", epoch), nowMs, "boot:\(epoch)") catch {
 	case daemon.ServeError as e:
 		return daemonFailed(e)
+	}
+	let host = fs.NewHost()
+	let _ = with context { fs.Files: host, fs.Writes: host } {
+		direct.FinishRunRemovals(store, nowMs) catch {
+		case memory.StoreFailed as f:
+			return failExit(1, "atlas serve: finishing run removals: \(f.Reason)")
+		case memory.InvalidInput as f:
+			return failExit(1, "atlas serve: finishing run removals: \(f.Reason)")
+		}
 	}
 	let ln = http.Listen(addr) catch {
 	case http.ListenFailed as e:

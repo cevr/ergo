@@ -423,7 +423,12 @@ func headOf(s store.Store, e Env, x dense.ID[syntax.Node]) head {
 			let i = declOf(e.deps[imp.Value-1], sel)
 			if i >= 0 && e.deps[imp.Value-1].Decls[i].Alias {
 				// An import's alias reads as its target's text
-				// (AliasEntries).
+				// (AliasEntries); an alias of a basic type is that
+				// type (types.md, Unions 7): board.MessageID is string.
+				let ab = basicOrdinal(e.deps[imp.Value-1].Decls[i].Print)
+				if ab > 0 && e.deps[imp.Value-1].Decls[i].Key == e.deps[imp.Value-1].Decls[i].Print {
+					return HBasic{Ord: ab}
+				}
 				let f = foreignIndex(e, q, sel)
 				return if f >= 0 { HForeign{At: f, Text: q + "." + sel} } else { HNone }
 			}
@@ -704,8 +709,8 @@ func wiredFields(s store.Store, e Env, l dense.ID[syntax.Node]) bool {
 }
 
 // members is the row a resolved row element t means: the variants of a
-// union, else t alone (decl.go rowMembers). A generic union's instance is
-// not expanded yet.
+// union (a listed union's, flat), else t alone (decl.go rowMembers). A
+// generic union's instance is not expanded yet.
 func members(s mut store.Store, e Env, t dense.ID[store.TKey]) []dense.ID[store.TKey] {
 	let k = store.KindOfType(*s, t)
 	// An Ergo import's union is an instance of no arguments whose origin
@@ -745,7 +750,16 @@ func members(s mut store.Store, e Env, t dense.ID[store.TKey]) []dense.ID[store.
 						out = out.Append(invalidType(s))
 					}
 				case _:
-					out = out.Append(Resolve(s, inner, m))
+					// A union of the package listed in a union means its
+					// variants, in its order, each once (decl.go
+					// listedUnion; types.md, Unions 1).
+					let r = Resolve(s, inner, m)
+					let listed = if e.depth < 64 && store.KindOfType(*s, r) == store.KNamed && r != t { members(s, Env{..inner, depth: e.depth + 1}, r) } else { []dense.ID[store.TKey]{r} }
+					for v in listed {
+						if !Has(out, v) {
+							out = out.Append(v)
+						}
+					}
 				}
 			}
 			out
