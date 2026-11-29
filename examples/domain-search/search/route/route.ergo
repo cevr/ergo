@@ -5,11 +5,11 @@
 // typo still opens the search. The URL keeps the filters and the order as
 // well as the query.
 
-import hex
+import domain-search/domains
 import http
 import option
 import strings
-import domain-search/domains
+import url
 
 // Order is the order of the results; Relevance is the catalog's order.
 type Order = Relevance{} | Length{} | PriceAscending{} | PriceDescending{} | Alphabetical{}
@@ -38,8 +38,8 @@ law UnknownPathIsNotFound(segment string, query string) {
 	if segment == "" {
 		return true
 	}
-	let path = "/" + Escape(segment)
-	Parse(path+"?q="+Escape(query)) == NotFound{Path: path}
+	let path = "/" + url.Escape(segment)
+	Parse(path+"?q="+url.Escape(query)) == NotFound{Path: path}
 }
 
 // orderName is the order's spelling in the URL.
@@ -163,19 +163,19 @@ func Print(r Route) string {
 	case NotFound as n:
 		n.Path
 	case Search as s:
-		let mut url = "/?q=" + Escape(s.Query)
+		let mut link = "/?q=" + url.Escape(s.Query)
 		if s.TLD != "" {
-			url = url + "&tld=" + Escape(s.TLD)
+			link = link + "&tld=" + url.Escape(s.TLD)
 		}
 		if s.AvailableOnly {
-			url = url + "&available=1"
+			link = link + "&available=1"
 		}
 		match s.Order {
 		case Relevance:
 		case _:
-			url = url + "&sort=" + orderName(s.Order)
+			link = link + "&sort=" + orderName(s.Order)
 		}
-		url
+		link
 	}
 }
 
@@ -199,18 +199,3 @@ law PrintParseIsCanonical(pairs []int) {
 let keys = []string{"q", "q", "tld", "available", "sort", "x", ""}
 
 let values = []string{"acme", "Foo%20bar", "a+b", "com", "zz", "1", "0", "price-asc", "length", "%zz", "%2F", "#frag", "a=b", ""}
-
-// Escape is s in a query value: the unreserved bytes (RFC 3986: letters,
-// digits, -, ., _ and ~) as they are, every other byte as %XX.
-func Escape(s string) string {
-	let mut out = ""
-	for i in 0..s.Len() {
-		let c = s[i]
-		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_' || c == '~' {
-			out = out + s[i:i+1]
-		} else {
-			out = out + "%" + strings.ToUpper(hex.Encode(s[i:i+1]))
-		}
-	}
-	out
-}

@@ -4,6 +4,7 @@
 import actor
 import ergo.local/prototype/examples/cells/grid
 import io
+import rand
 import strings
 import term
 import time
@@ -46,12 +47,12 @@ law PatchIsOneFrame(seed int) {
 }
 
 func oneFramePerPatch(seed int) bool needs time.Scheduler {
-	let mut r = rng{s: (seed%2147483648 + 2147483648) % 2147483648}
+	let mut r = rand.SplitMix(uint64(seed))
 	let choices = []term.Key{term.Tab, term.Return, term.Char{Text: " "}, term.Char{Text: "q"}, term.Backspace, term.Up}
 	// Tab, Return press "more" first: a patch of several ops
 	let mut keys = []term.Key{term.Tab, term.Return}
-	for _ in 0..pick(&r, 12) {
-		keys = keys.Append(choices[pick(&r, choices.Len())])
+	for _ in 0..r.IntN(12) {
+		keys = keys.Append(choices[r.IntN(choices.Len())])
 	}
 	let fake = NewFake(keys, 140, 40)
 	let a = actor.StartMachine(SampleMachine(seed), 4, func(o int) {})

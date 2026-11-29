@@ -9,7 +9,6 @@ import io
 import net
 import option
 import os
-import slices
 import strconv
 import strings
 import sync
@@ -64,18 +63,6 @@ func extractSessionProfile(args []string, envProfile string) (string, []string) 
 		i = i + 1
 	}
 	(profile, rest)
-}
-
-func jsonFirst(args []string) []string {
-	for i, a in args {
-		if a == "--" {
-			return args
-		}
-		if i > 0 && (a == "--json" || a == "-json") {
-			return slices.Concat([]string{a}, slices.Concat(args[0:i], args[i+1:]))
-		}
-	}
-	args
 }
 
 func clockOf(now option.Option[string]) time.Clock fails os.Exit needs os.Ambient {
@@ -209,7 +196,7 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	}
 	let handler = board.NewHandler(store, caller, clock)
 	let out = with context { board.Api: handler } {
-		boardcli.Run(jsonFirst(cliArgs), surfaces.CliPolicy())
+		boardcli.Run(api.JSONFirst(cliArgs), surfaces.CliPolicy())
 	}
 	sqlite.Close(raw) catch {
 	case board.StoreFailed:

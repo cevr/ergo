@@ -6,6 +6,7 @@
 import io
 import machines
 import option
+import rand
 import sync
 import term
 import ui
@@ -13,32 +14,22 @@ import ui
 // Piece is one node of a generated view.
 type Piece = Group{Row bool, Gap int, Pad int, Kids []Piece} | Words{Text string} | Button{Label string, Holds int} | Box{Label string} | Switch{Label string} | Field{Label string} | Picture{Label string} | Kit{Name string, Code int} | Said{Text string} | Pad{Label string} | Fade{Label string}
 
-// rng is the laws' generator.
-type rng { s int }
-
-func pick(r mut rng, n int) int {
-	r.s = (r.s*1103515245 + 12345) % 2147483648
-	if r.s < 0 {
-		r.s = -r.s
-	}
-	(r.s / 65536) % n
-}
 
 // pieces is a group of depth d of seed's generator: a column at even
 // depth, a row at odd depth, of one to four pieces; at depth 2 its pieces
 // are leaves. Labels are numbered from k, so every label is its own; the
 // next number follows the group.
-func pieces(r mut rng, d int, k int) (Piece, int) {
+func pieces(r mut rand.SplitMix64, d int, k int) (Piece, int) {
 	let mut kids = []Piece{}
 	let mut n = k
-	for _ in 0..pick(r, 4)+1 {
+	for _ in 0..r.IntN(4)+1 {
 		n = n + 1
 		let name = "\(n)"
 		if d >= 2 {
-			let which = pick(r, 12)
+			let which = r.IntN(12)
 			if which == 8 {
 				// a kit control: a drawn role and states (NS4)
-				kids = kids.Append(Kit{Name: "k" + name, Code: pick(r, 1048576)})
+				kids = kids.Append(Kit{Name: "k" + name, Code: r.IntN(1048576)})
 			} else if which == 9 {
 				kids = kids.Append(Said{Text: "a" + name})
 			} else if which == 10 {
@@ -49,7 +40,7 @@ func pieces(r mut rng, d int, k int) (Piece, int) {
 				kids = kids.Append(Words{Text: "t" + name})
 			} else if which <= 2 {
 				// 0: a Text inside, 1: a Canvas inside, 2: nothing inside
-				kids = kids.Append(Button{Label: "p" + name, Holds: pick(r, 3)})
+				kids = kids.Append(Button{Label: "p" + name, Holds: r.IntN(3)})
 			} else if which == 3 {
 				kids = kids.Append(Box{Label: "c" + name})
 			} else if which == 4 {
@@ -65,7 +56,7 @@ func pieces(r mut rng, d int, k int) (Piece, int) {
 			n = m
 		}
 	}
-	(Group{Row: d%2 == 1, Gap: pick(r, 14), Pad: pick(r, 14), Kids: kids}, n)
+	(Group{Row: d%2 == 1, Gap: r.IntN(14), Pad: r.IntN(14), Kids: kids}, n)
 }
 
 // Sample is the state of the generated app: its seed, how many rows it
@@ -96,7 +87,7 @@ func SampleMachine(seed int) machines.Machine[Sample, int, int] {
 // SampleView shows a count, a "more" button that adds a row of a text
 // and a button, the rows, and the seed's tree.
 func SampleView(f mut ui.Frame[int], s Sample) {
-	let mut r = rng{s: s.Seed % 2147483648}
+	let mut r = rand.SplitMix(uint64(s.Seed))
 	let (tree, _) = pieces(&r, 0, 0)
 	ui.Column(f, ui.Plain()) {
 		ui.Text(f, "taps \(s.Taps)")
