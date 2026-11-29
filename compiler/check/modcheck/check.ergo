@@ -54,6 +54,7 @@ func Check(store driver.PkgStore, workDir string, stdDir string, strict bool, en
 		}
 	}
 	let bootstrapCount = units.Len()
+	let (pext, pforeign) = PreludeTables(units, threads)
 	let mut expanded = []contentmap.Expanded{}
 	for uid in sched.Order {
 		let pkgPath = driver.PackagePath(store, uid)
@@ -87,7 +88,7 @@ func Check(store driver.PkgStore, workDir string, stdDir string, strict bool, en
 		})
 		revBuilder = revBuilder + pkgPath + "=" + aKey + "\n"
 		let x = contentmap.ExpandUnit(load.Unit{
-			Tab:   load.TablesOf("", "@pkg "+PkgName(pkgPath)+" "+pkgPath+" 1\n"),
+			Tab:   load.Tables{Ext: pext, Foreign: pforeign, PkgName: PkgName(pkgPath), PkgPath: pkgPath},
 			Files: bFiles,
 			Paths: filePaths,
 			Path:  pkgPath,
@@ -158,6 +159,15 @@ func isSome[T](o option.Option[T]) bool {
 	case option.None:
 		false
 	}
+}
+
+// PreludeTables is the tables a checked package reads the prelude's names
+// from (load.Prelude), of the bootstrap units boot loaded on their own.
+func PreludeTables(boot []load.Unit, threads int) ([]types.Ext, []types.Foreign) {
+	if boot.Len() == 0 {
+		return ([]types.Ext{}, []types.Foreign{})
+	}
+	load.Prelude(load.LoadAll(boot, []types.Iface{}, threads))
 }
 
 // PkgName is the name of the package at pkgPath: its last element, main

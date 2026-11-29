@@ -420,6 +420,7 @@ func loadLintWorkspace(
 		}
 	}
 	let bootstrapCount = units.Len()
+	let (pext, pforeign) = modcheck.PreludeTables(units, if opts.Jobs > 0 { opts.Jobs } else { 1 })
 
 	let mut pkgFiles = [][]lint.FileInput{}
 	let mut pkgBinds = [][]bind.File{}
@@ -468,7 +469,7 @@ func loadLintWorkspace(
 			srcs = srcs.Append(src)
 		}
 		units = units.Append(load.Unit{
-			Tab:   load.TablesOf("", "@pkg "+modcheck.PkgName(pkgPath)+" "+pkgPath+" 1\n"),
+			Tab:   load.Tables{Ext: pext, Foreign: pforeign, PkgName: modcheck.PkgName(pkgPath), PkgPath: pkgPath},
 			Files: bFiles,
 			Paths: filePaths,
 			Path:  pkgPath,

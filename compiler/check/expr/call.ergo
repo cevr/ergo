@@ -1179,36 +1179,15 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "a positional literal of \(typeText(*s, k, *t, rt.Value)) lists all \(nFields) fields, not \(nElts) (types.md, Structs 2)"})
 					}
 				} else if nFields > 0 {
-					let mut setFields = slices.Repeat([]bool{false}, nFields)
-					for j in 0..nElts {
-						let e = syntax.Item(tr, cl.Elts, j)
-						if syntax.KindOf(tr, e) == syntax.KKeyValueExpr {
-							let kv = syntax.KeyValueExprOf(tr, e)
-							if syntax.KindOf(tr, kv.Key) == syntax.KIdent {
-								let fn = types.NameText(p, kv.Key)
-								for fi in 0..nFields {
-									if k.Recs[r].Fields[fi].Name == fn {
-										setFields[fi] = true
-									}
-								}
-							}
-						}
+					unsetDiag(s, k, t, x, unsetFields(p, cl, namesOf(k.Recs[r].Fields)), rt.Value)
+				}
+			} else if r < 0 && !hiddenRec(*s, k, rt.Value) && (syntax.Len(cl.Elts) == 0 || syntax.KindOf(tr, syntax.Item(tr, cl.Elts, 0)) == syntax.KKeyValueExpr) {
+				match fieldNames(*s, k, rt.Value) {
+				case option.Some{Value: names}:
+					if names.Len() > 0 {
+						unsetDiag(s, k, t, x, unsetFields(p, cl, names), rt.Value)
 					}
-					let mut missing = []string{}
-					for fi in 0..nFields {
-						if !setFields[fi] {
-							let ft = store.TSubst(s, k.Recs[r].Fields[fi].T, targs)
-							let mut zseen = []dense.ID[store.TKey]{}
-							if !hasZeroValue(s, k, ft, &zseen) {
-								missing = missing.Append(k.Recs[r].Fields[fi].Name)
-							}
-						}
-					}
-					if missing.Len() > 0 {
-						let rtStr = typeText(*s, k, *t, rt.Value)
-						let them = if missing.Len() == 1 { "it" } else { "them" }
-						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "\(rtStr){…} does not set \(joinAndNames(missing)): a record literal names every field; write \(missing[0]): …, or copy \(them) from a value with \(rtStr){..v, …} (types.md, Zero values 2)"})
-					}
+				case option.None:
 				}
 			}
 		}
@@ -1372,4 +1351,50 @@ func namesParam(s store.Store, t dense.ID[store.TKey]) bool {
 		}
 	}
 	false
+}
+
+// unsetFields is the fields, named names in order, of a record that the
+// keyed literal cl does not set, whatever their types (types.md, Zero
+// values 2): of the package's record or an import's. A literal that
+// names a field the record lacks has its S104 only.
+func unsetFields(p syntax.Parsed, cl syntax.CompositeLit, names []string) []string {
+	let tr = p.Tree
+	let mut set = slices.Repeat([]bool{false}, names.Len())
+	for j in 0..syntax.Len(cl.Elts) {
+		let e = syntax.Item(tr, cl.Elts, j)
+		if syntax.KindOf(tr, e) == syntax.KKeyValueExpr {
+			let kv = syntax.KeyValueExprOf(tr, e)
+			if syntax.KindOf(tr, kv.Key) == syntax.KIdent {
+				let fn = types.NameText(p, kv.Key)
+				let mut known = false
+				for fi, n in names {
+					if n == fn {
+						set[fi] = true
+						known = true
+					}
+				}
+				if !known {
+					return []string{}
+				}
+			}
+		}
+	}
+	let mut missing = []string{}
+	for fi, n in names {
+		if !set[fi] {
+			missing = missing.Append(n)
+		}
+	}
+	missing
+}
+
+// unsetDiag reports the literal x of the record rt that leaves missing
+// unset.
+func unsetDiag(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], missing []string, rt dense.ID[store.TKey]) {
+	if missing.Len() == 0 {
+		return
+	}
+	let rtStr = typeText(*s, k, *t, rt)
+	let them = if missing.Len() == 1 { "it" } else { "them" }
+	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "\(rtStr){…} does not set \(joinAndNames(missing)): a record literal names every field; write \(missing[0]): …, or copy \(them) from a value with \(rtStr){..v, …} (types.md, Zero values 2)"})
 }

@@ -410,6 +410,9 @@ func TestCompilerCheckAgrees(t *testing.T) {
 	wasCases, wasSites := readSites(string(b))
 	var gone, added, fewer []string
 	for n := range wasCases {
+		if _, left := programExcluded[strings.TrimPrefix(n, "program ")]; left && strings.HasPrefix(n, "program ") {
+			continue // left out by name, with its reason (programExcluded)
+		}
 		if !nowCases[n] {
 			gone = append(gone, n)
 		}

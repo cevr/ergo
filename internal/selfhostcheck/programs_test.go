@@ -78,6 +78,8 @@ func goProgramLines(t *testing.T, ctx context.Context, ergo, target string) []ch
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	runErr := proclimit.Run(cmd, limit)
+	root := filepath.Join(repoRoot(), strings.TrimSuffix(target, "/..."))
+	seen := map[string]bool{}
 	var out []checkLine
 	dec := json.NewDecoder(strings.NewReader(stdout.String()))
 	for {
@@ -103,13 +105,35 @@ func goProgramLines(t *testing.T, ctx context.Context, ergo, target string) []ch
 		}
 		dir := strings.TrimPrefix(doc.Source.URI, "file://")
 		for _, d := range doc.Diagnostics {
-			f := d.File
-			if !filepath.IsAbs(f) {
-				f = filepath.Join(dir, f)
+			l := checkLine{File: rel(goFile(dir, root, d.File)), Line: d.Span.Line, Col: d.Span.Column, Code: d.Code, Message: d.Message}
+			if !seen[l.String()] {
+				seen[l.String()] = true
+				out = append(out, l)
 			}
-			out = append(out, checkLine{File: rel(f), Line: d.Span.Line, Col: d.Span.Column, Code: d.Code, Message: d.Message})
 		}
 	}
+}
+
+// goFile is the file a report names: relative to its package's folder dir,
+// or, for a diagnostic of an imported package of the module, to the
+// module's folder root. A diagnostic the importer's report repeats is the
+// imported package's once (goProgramLines keeps each line once).
+func goFile(dir, root, f string) string {
+	if filepath.IsAbs(f) {
+		return f
+	}
+	if p := filepath.Join(dir, f); fileExists(p) {
+		return p
+	}
+	if p := filepath.Join(root, f); fileExists(p) {
+		return p
+	}
+	return filepath.Join(dir, f)
+}
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
 }
 
 // firstLine is s's first line.
